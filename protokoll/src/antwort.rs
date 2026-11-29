@@ -250,6 +250,8 @@ pub enum Zustand {
 pub enum Abstand {
     /// Faktor, mit dem die Größe zu multiplizieren ist, bis die Auslastung 1 erreicht.
     Faktor(f64),
+    /// Der Faktor läge außerhalb von 0,1 bis 10; so weit trägt die erste Näherung nicht.
+    Fern,
     /// Die Größe hat keinen Einfluss auf die Auslastung.
     KeinEinfluss,
 }

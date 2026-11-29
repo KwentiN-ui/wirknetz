@@ -189,7 +189,15 @@ impl Uebersetzer<'_> {
                             Ok(AbstandErsterOrdnung {
                                 bekannt: s.g(a.bekannt())?,
                                 exponent: exponent(a.exponent()),
-                                abstand: a.faktor().map_or(Abstand::KeinEinfluss, Abstand::Faktor),
+                                abstand: match a.abstand() {
+                                    wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => {
+                                        Abstand::Faktor(f)
+                                    }
+                                    wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
+                                    wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => {
+                                        Abstand::KeinEinfluss
+                                    }
+                                },
                             })
                         })?,
                     }),

@@ -213,6 +213,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                         .map(|a| {
                             let faktor = match a.abstand {
                                 Abstand::Faktor(f) => zahl(f),
+                                Abstand::Fern => "fern (außerhalb 0.1 bis 10)".to_owned(),
                                 Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
                             };
                             view! {

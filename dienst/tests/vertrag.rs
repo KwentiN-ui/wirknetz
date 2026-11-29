@@ -89,9 +89,8 @@ fn exponent(antwort: &Antwort, gesucht: &str, ueber: &str) -> f64 {
         .eintraege()
         .iter()
         .find(|w| w.bekannt.als_str() == ueber)
-        .unwrap()
-        .exponent
-        .wert
+        // Die Antwort ist dünn: nicht genannte bekannte Größen wirken nicht.
+        .map_or(0.0, |w| w.exponent.wert)
 }
 
 fn nahe(ist: f64, soll: f64, toleranz: f64, was: &str) {
@@ -214,7 +213,7 @@ fn faktor(r: &protokoll::Reichweite, ueber: &str) -> f64 {
         .abstand
     {
         Abstand::Faktor(f) => f,
-        Abstand::KeinEinfluss => panic!("kein Einfluss über {ueber}"),
+        Abstand::Fern | Abstand::KeinEinfluss => panic!("kein naher Faktor über {ueber}"),
     }
 }
 
