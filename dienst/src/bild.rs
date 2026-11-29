@@ -14,7 +14,7 @@ use protokoll::{
     BildRolle, BlockName, Blockbild, GRENZE_BILD, GroesseName, Kante, Kasten, Knoten, KnotenArt,
     KnotenNr, Lage,
 };
-use wirknetz_kern::{BlockId, GepruefteFrage, GroesseId, Struktur};
+use wirknetz_kern::{Blockkennung, GepruefteFrage, GroesseId, Struktur};
 
 /// Breite einer Spalte.
 const SPALTE: f64 = 150.0;
@@ -25,24 +25,10 @@ const RAND: f64 = 12.0;
 
 /// Eine Gruppe einer Schicht: ein Teil (Paare aus Block und Größe) oder ein Nachweis.
 struct Gruppe {
-    paare: Vec<(BlockId, Option<GroesseId>)>,
+    paare: Vec<(Blockkennung, Option<GroesseId>)>,
     /// Größen außerhalb der Gruppe, von denen sie abhängt.
     vorgaenger: Vec<GroesseId>,
     ring: bool,
-}
-
-/// Ports eines Blocks im Bild: Gleichungen aus der Struktur, Nachweise aus dem Modell.
-fn ports(struktur: &Struktur<'_>, block: BlockId) -> Vec<GroesseId> {
-    let aus_struktur = struktur.groessen_von(block);
-    if aus_struktur.is_empty() {
-        struktur
-            .modell()
-            .block(block)
-            .map(wirknetz_kern::Block::ports)
-            .unwrap_or_default()
-    } else {
-        aus_struktur.to_vec()
-    }
 }
 
 /// Blockbild des Ausschnitts, oder die Zahlen, wenn er mehr als [`GRENZE_BILD`] Knoten hat.
@@ -58,7 +44,7 @@ pub(crate) fn blockbild(frage: &GepruefteFrage<'_>, struktur: &Struktur<'_>) -> 
             .chain(frage.nachweise().iter().copied())
     };
     if knoten_zahl > GRENZE_BILD {
-        let kanten = bloecke().map(|b| ports(struktur, b).len()).sum();
+        let kanten = bloecke().map(|b| frage.ports(b).len()).sum();
         return Some(Blockbild::ZuGross {
             knoten: knoten_zahl,
             kanten,
@@ -66,12 +52,12 @@ pub(crate) fn blockbild(frage: &GepruefteFrage<'_>, struktur: &Struktur<'_>) -> 
         });
     }
 
-    let schichten = schichten(frage, struktur)?;
+    let schichten = schichten(frage)?;
     lage(frage, struktur, &schichten, knoten_zahl).map(Blockbild::Bild)
 }
 
 /// Ordnet Teile und Nachweise den Schichten zu.
-fn schichten(frage: &GepruefteFrage<'_>, struktur: &Struktur<'_>) -> Option<Vec<Vec<Gruppe>>> {
+fn schichten(frage: &GepruefteFrage<'_>) -> Option<Vec<Vec<Gruppe>>> {
     // Schicht jeder Größe: bekannte 0, sonst die Schicht ihres Teils.
     let mut schicht_von: HashMap<GroesseId, u32> = frage
         .bekannt_im_ausschnitt()
@@ -98,7 +84,7 @@ fn schichten(frage: &GepruefteFrage<'_>, struktur: &Struktur<'_>) -> Option<Vec<
         let eigene: HashSet<GroesseId> = teil.groessen().collect();
         let mut vorgaenger: Vec<GroesseId> = teil
             .bloecke()
-            .flat_map(|b| ports(struktur, b))
+            .flat_map(|b| frage.ports(b))
             .filter(|g| !eigene.contains(g))
             .collect();
         vorgaenger.sort_unstable();
@@ -117,7 +103,7 @@ fn schichten(frage: &GepruefteFrage<'_>, struktur: &Struktur<'_>) -> Option<Vec<
     for &b in frage.nachweise() {
         let gruppe = Gruppe {
             paare: vec![(b, None)],
-            vorgaenger: ports(struktur, b),
+            vorgaenger: frage.ports(b),
             ring: false,
         };
         ordne_ein(gruppe, &schicht_von, letzte)?;
@@ -138,7 +124,7 @@ fn lage(
     let mut knoten: Vec<Knoten> = Vec::with_capacity(knoten_zahl);
     let mut nr_von_groesse: HashMap<GroesseId, KnotenNr> = HashMap::new();
     let mut zeile_von: HashMap<GroesseId, usize> = HashMap::new();
-    let mut block_knoten: Vec<(BlockId, KnotenNr)> = Vec::new();
+    let mut block_knoten: Vec<(Blockkennung, KnotenNr)> = Vec::new();
     let mut kaesten = Vec::new();
     let mitte_x = |spalte: usize| RAND + to_f64(spalte) * SPALTE + SPALTE / 2.0;
     let mitte_y = |zeile: usize| RAND + to_f64(zeile) * ZEILE + ZEILE / 2.0;
@@ -179,7 +165,7 @@ fn lage(
         for gruppe in geordnet {
             let erste = zeile;
             for &(b, g) in &gruppe.paare {
-                let name = BlockName::neu(modell.block(b)?.name());
+                let name = BlockName::neu(frage.blockname(b).name());
                 let nr = neuer_knoten(
                     &mut knoten,
                     KnotenArt::Block { name },
@@ -220,7 +206,7 @@ fn lage(
 
     let mut kanten = Vec::new();
     for (b, nr) in block_knoten {
-        for g in ports(struktur, b) {
+        for g in frage.ports(b) {
             kanten.push(Kante {
                 block: nr,
                 groesse: *nr_von_groesse.get(&g)?,
@@ -240,7 +226,7 @@ fn lage(
 /// Gruppen einer Schicht nach dem Mittel der Zeilen ihrer Vorgänger, bei Gleichstand nach
 /// dem ersten Block; Gruppen ohne Vorgänger nach oben.
 fn ordne<'g>(gruppen: &'g [Gruppe], zeile_von: &HashMap<GroesseId, usize>) -> Vec<&'g Gruppe> {
-    let mut geordnet: Vec<(f64, BlockId, &Gruppe)> = gruppen
+    let mut geordnet: Vec<(f64, Blockkennung, &Gruppe)> = gruppen
         .iter()
         .filter_map(|gr| {
             let (summe, zahl) = gr

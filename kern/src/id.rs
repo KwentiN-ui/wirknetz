@@ -55,6 +55,11 @@ kennung!(
     "B"
 );
 kennung!(
+    /// Kennung eines Zusatzblocks in einer [`crate::Frage`], in der Reihenfolge der Angabe.
+    ZusatzId,
+    "Z"
+);
+kennung!(
     /// Kennung einer Datenreihe in einem [`crate::Modell`].
     DatenreiheId,
     "D"

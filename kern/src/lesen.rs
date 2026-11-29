@@ -354,18 +354,46 @@ fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
     }
 }
 
-fn name_und_rest(rest: &str) -> Result<(&str, &str), LeseUrsache> {
+pub(crate) fn name_und_rest(rest: &str) -> Result<(&str, &str), LeseUrsache> {
     let (name, rest) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
     Ok((name.trim(), rest.trim()))
 }
 
 fn formel(
-    bauer: &ModellBauer,
+    finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
     text: &str,
     seite: Seite,
 ) -> Result<ausdruck::Ausdruck, LeseUrsache> {
-    ausdruck::lies(text, &|name| bauer.groesse_id(name))
+    ausdruck::lies(text, &|name| finde(name))
         .map_err(|fehler| LeseUrsache::Formel { seite, fehler })
+}
+
+/// Liest `a = b`, `a <= b` oder `a >= b` (als `b <= a`). `None`, wenn kein Vergleichszeichen
+/// vorkommt.
+pub(crate) fn lies_vergleich(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
+) -> Result<Option<Inhalt>, LeseUrsache> {
+    let inhalt = if let Some((links, rechts)) = text.split_once(">=") {
+        // a >= b ist b <= a.
+        Inhalt::Ungleichung {
+            links: formel(finde, rechts, Seite::Rechts)?,
+            rechts: formel(finde, links, Seite::Links)?,
+        }
+    } else if let Some((links, rechts)) = text.split_once("<=") {
+        Inhalt::Ungleichung {
+            links: formel(finde, links, Seite::Links)?,
+            rechts: formel(finde, rechts, Seite::Rechts)?,
+        }
+    } else if let Some((links, rechts)) = text.split_once('=') {
+        Inhalt::Gleichung {
+            links: formel(finde, links, Seite::Links)?,
+            rechts: formel(finde, rechts, Seite::Rechts)?,
+        }
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(inhalt))
 }
 
 fn liste(bauer: &ModellBauer, text: &str) -> Result<Vec<crate::id::GroesseId>, LeseUrsache> {
@@ -412,22 +440,9 @@ fn staerke(bauer: &ModellBauer, text: &str) -> Result<Vec<StaerkePort>, LeseUrsa
 
 fn lies_block(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
     let (name, text) = name_und_rest(rest)?;
-    let inhalt = if let Some((links, rechts)) = text.split_once(">=") {
-        // a >= b ist b <= a.
-        Inhalt::Ungleichung {
-            links: formel(bauer, rechts, Seite::Rechts)?,
-            rechts: formel(bauer, links, Seite::Links)?,
-        }
-    } else if let Some((links, rechts)) = text.split_once("<=") {
-        Inhalt::Ungleichung {
-            links: formel(bauer, links, Seite::Links)?,
-            rechts: formel(bauer, rechts, Seite::Rechts)?,
-        }
-    } else if let Some((links, rechts)) = text.split_once('=') {
-        Inhalt::Gleichung {
-            links: formel(bauer, links, Seite::Links)?,
-            rechts: formel(bauer, rechts, Seite::Rechts)?,
-        }
+    let finde = |name: &str| bauer.groesse_id(name);
+    let inhalt = if let Some(inhalt) = lies_vergleich(text, &finde)? {
+        inhalt
     } else if let Some(liste_text) = nach_schluesselwort(text, "abhaengig") {
         Inhalt::Abhaengigkeit {
             ports: liste(bauer, liste_text)?,
