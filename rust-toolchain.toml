@@ -1,0 +1,5 @@
+# Feste Toolchain, damit lokal und CI dieselben Lints prüfen.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
