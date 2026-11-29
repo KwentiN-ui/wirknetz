@@ -1,0 +1,27 @@
+[package]
+name = "server"
+description = "wirknetz-Server: axum, Leptos-Routen, statische Dateien"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "wirknetz-server"
+path = "src/main.rs"
+
+[dependencies]
+oberflaeche = { workspace = true, features = ["ssr"] }
+dienst.workspace = true
+protokoll.workspace = true
+leptos = { workspace = true, features = ["ssr"] }
+leptos_axum.workspace = true
+axum.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

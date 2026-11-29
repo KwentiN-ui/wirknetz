@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["kern"]
+members = ["kern", "protokoll", "dienst", "oberflaeche", "browser", "server"]
 
 [workspace.package]
 edition = "2024"
@@ -8,6 +8,22 @@ version = "0.1.0"
 license = "UNLICENSED"
 publish = false
 rust-version = "1.97"
+
+[workspace.dependencies]
+wirknetz-kern = { path = "kern" }
+protokoll = { path = "protokoll" }
+dienst = { path = "dienst" }
+oberflaeche = { path = "oberflaeche", default-features = false }
+serde = { version = "=1.0.229", features = ["derive"] }
+leptos = { version = "=0.8.23" }
+leptos_router = { version = "=0.8.17" }
+leptos_meta = { version = "=0.8.7" }
+leptos_axum = { version = "=0.8.10" }
+axum = { version = "=0.8.9" }
+tokio = { version = "=1.54.1" }
+tower = { version = "=0.5.3" }
+wasm-bindgen = { version = "=0.2.130" }
+console_error_panic_hook = { version = "=0.1.7" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -26,3 +42,27 @@ unreachable = "deny"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 pedantic = { level = "warn", priority = -1 }
+
+# Kleine WASM-Datei für den Browser.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# cargo-leptos: `cargo leptos build --release --precompress` baut zuerst die WASM-Datei
+# und das CSS, danach den Server, der sie einbettet (mit --precompress baut cargo-leptos
+# in dieser Reihenfolge statt gleichzeitig).
+[[workspace.metadata.leptos]]
+name = "wirknetz"
+bin-package = "server"
+bin-target = "wirknetz-server"
+bin-exe-name = "wirknetz-server"
+lib-package = "browser"
+site-root = "target/site"
+site-pkg-dir = "pkg"
+style-file = "stil/wirknetz.css"
+site-addr = "127.0.0.1:3000"
+reload-port = 3001
+lib-profile-release = "wasm-release"

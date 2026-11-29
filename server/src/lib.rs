@@ -1,0 +1,121 @@
+//! Der wirknetz-Server: axum mit den Leptos-Routen, den Server-Funktionen und den
+//! statischen Dateien. Gerechnet wird in `dienst`; hier ist nur Netz und Datei.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Path as Pfad, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use dienst::{Bestand, Quelle};
+use leptos::config::LeptosOptions;
+use leptos::prelude::provide_context;
+use leptos_axum::{LeptosRoutes, generate_route_list};
+use oberflaeche::{App, shell};
+use protokoll::ModellName;
+
+mod eingebettet {
+    include!(concat!(env!("OUT_DIR"), "/eingebettet.rs"));
+}
+
+/// Liest alle `.wn` eines Verzeichnisses. Eine unlesbare Datei wird als solche geführt
+/// und verhindert den Start nicht.
+///
+/// # Errors
+/// Nur wenn das Verzeichnis selbst nicht lesbar ist.
+pub fn lade_modelle(verzeichnis: &Path) -> std::io::Result<Bestand> {
+    let mut quellen = Vec::new();
+    for eintrag in std::fs::read_dir(verzeichnis)? {
+        let pfad = eintrag?.path();
+        if pfad.extension().and_then(|e| e.to_str()) != Some("wn") {
+            continue;
+        }
+        let Some(name) = pfad.file_stem().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let quelle = match std::fs::read_to_string(&pfad) {
+            Ok(text) => Quelle::Text(text),
+            Err(fehler) => Quelle::Unlesbar(fehler.to_string()),
+        };
+        quellen.push((ModellName::neu(name), quelle));
+    }
+    Ok(Bestand::aus_quellen(quellen))
+}
+
+/// Leptos-Einstellungen ohne Umgebungsvariablen, damit die Binary allein läuft.
+#[must_use]
+pub fn einstellungen(adresse: SocketAddr, site_root: &str) -> LeptosOptions {
+    LeptosOptions::builder()
+        .output_name(oberflaeche::AUSGABE)
+        .site_root(site_root)
+        .site_pkg_dir("pkg")
+        .site_addr(adresse)
+        .build()
+}
+
+/// Die Anwendung als axum-Router.
+pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
+    let routen = generate_route_list(App);
+    let kontext = move || provide_context(Arc::clone(&bestand));
+    Router::new()
+        .route("/pkg/{datei}", get(statisch))
+        .leptos_routes_with_context(&optionen, routen, kontext, {
+            let optionen = optionen.clone();
+            move || shell(optionen.clone())
+        })
+        .fallback(nicht_gefunden)
+        .with_state(optionen)
+}
+
+async fn nicht_gefunden() -> impl IntoResponse {
+    (StatusCode::NOT_FOUND, "nicht gefunden")
+}
+
+/// Liefert eine Datei unter `/pkg`: vom Datenträger, falls vorhanden (Entwicklung),
+/// sonst aus der Binary.
+async fn statisch(State(optionen): State<LeptosOptions>, Pfad(datei): Pfad<String>) -> Response {
+    let art = match Path::new(&datei).extension().and_then(|e| e.to_str()) {
+        Some("js") => "text/javascript",
+        Some("wasm") => "application/wasm",
+        Some("css") => "text/css",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    // Leptos verlangt `<name>_bg.wasm`, wenn es ohne cargo-leptos übersetzt wurde (etwa
+    // durch `cargo test`); cargo-leptos legt `<name>.wasm` ab. Beides ist dieselbe Datei.
+    let datei = if datei == format!("{}_bg.wasm", oberflaeche::AUSGABE) {
+        format!("{}.wasm", oberflaeche::AUSGABE)
+    } else {
+        datei
+    };
+    // Nur schlichte Dateinamen, kein Weg aus dem Verzeichnis heraus.
+    if datei.contains(['/', '\\']) || datei.starts_with('.') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pfad: PathBuf = [
+        optionen.site_root.as_ref(),
+        optionen.site_pkg_dir.as_ref(),
+        datei.as_str(),
+    ]
+    .iter()
+    .collect();
+    let inhalt = match tokio::fs::read(&pfad).await {
+        Ok(inhalt) => inhalt,
+        Err(_) => match eingebettet::DATEIEN.iter().find(|(name, _)| *name == datei) {
+            Some((_, inhalt)) => inhalt.to_vec(),
+            None => return StatusCode::NOT_FOUND.into_response(),
+        },
+    };
+    ([(header::CONTENT_TYPE, art)], inhalt).into_response()
+}
+
+/// Zahl der eingebetteten Dateien, für die Startmeldung.
+#[must_use]
+pub fn eingebettete_dateien() -> usize {
+    eingebettet::DATEIEN.len()
+}

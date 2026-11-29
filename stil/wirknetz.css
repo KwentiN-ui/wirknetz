@@ -1,0 +1,78 @@
+/* wirknetz: eine handgeschriebene Datei, Systemschriften, funktional. */
+:root {
+  --text: #1d1d1f;
+  --leise: #5f6368;
+  --linie: #c8ccd0;
+  --flaeche: #f5f6f7;
+  --akzent: #1f5fbf;
+  --steigt: #2e7d32;
+  --senkt: #c62828;
+  --fehler: #b00020;
+  --hervor: #ffe08a;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 15px;
+  color: var(--text);
+  background: #fff;
+}
+body { margin: 0; }
+main { padding: 0 1.25rem 2rem; }
+.kopf { padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--linie); background: var(--flaeche); }
+.kopf a { font-weight: 600; color: var(--text); text-decoration: none; }
+h1 { font-size: 1.35rem; margin: 1rem 0; }
+h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 0.4rem; }
+a { color: var(--akzent); }
+code, .name, .zahl { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+
+.arbeit { display: grid; grid-template-columns: minmax(28rem, 1fr) minmax(28rem, 1fr); gap: 1rem; }
+.bereich { border: 1px solid var(--linie); border-radius: 4px; padding: 0.75rem 1rem; min-width: 0; }
+.bereich:last-child { grid-column: 1 / -1; }
+
+table { border-collapse: collapse; margin: 0.25rem 0; user-select: text; }
+th, td { border-bottom: 1px solid var(--linie); padding: 0.2rem 0.6rem 0.2rem 0; text-align: left; vertical-align: middle; }
+th { font-weight: 600; color: var(--leise); }
+td.zahl { text-align: right; }
+tr.fehler td, li.fehler { background: #fde7ea; }
+
+input, select, button { font: inherit; }
+input, select { border: 1px solid var(--linie); border-radius: 3px; padding: 0.15rem 0.3rem; }
+input.wert { width: 8rem; }
+input:focus, select:focus, button:focus { outline: 2px solid var(--akzent); outline-offset: 1px; }
+button { border: 1px solid var(--linie); border-radius: 3px; background: var(--flaeche); padding: 0.15rem 0.6rem; cursor: pointer; }
+button.fragen { margin-top: 1rem; background: var(--akzent); color: #fff; border-color: var(--akzent); padding: 0.3rem 1.2rem; }
+.suche { display: block; margin: 0.5rem 0; }
+.treffer { list-style: none; padding: 0; margin: 0.25rem 0; max-height: 16rem; overflow-y: auto; }
+.treffer button { border: none; background: none; text-align: left; padding: 0.1rem 0; color: var(--akzent); }
+.punkte { margin: 0.75rem 0; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.start, .rest, .art { color: var(--leise); }
+.rest { font-size: 0.9rem; margin: 0.25rem 0; }
+
+.meldung { padding: 0.4rem 0.6rem; border-radius: 3px; margin: 0.5rem 0; }
+.meldung.hinweis { background: var(--flaeche); }
+.meldung.fehler { background: #fde7ea; color: var(--fehler); }
+
+.ergebnis { font-weight: 600; margin: 0.5rem 0 0.1rem; }
+.waage { margin: 0.5rem 0 0.75rem; }
+.waage-kopf { margin: 0.2rem 0; }
+.waage-zeile { display: grid; grid-template-columns: 8rem 8rem 5rem 1fr; align-items: center; gap: 0.4rem; padding: 1px 0; }
+.waage-zeile.hervor { background: var(--hervor); }
+.waage-links { display: flex; justify-content: flex-end; border-right: 1px solid var(--text); }
+.waage-rechts { display: flex; justify-content: flex-start; }
+.balken { display: inline-block; height: 0.8rem; }
+.balken.steigt { background: var(--steigt); }
+.balken.senkt { background: var(--senkt); }
+.waage-zahl { text-align: right; font-family: ui-monospace, Consolas, monospace; }
+.stuetzen { margin: 0.1rem 0 0.5rem; }
+
+.bild { overflow: auto; max-height: 70vh; }
+.bild svg { font-size: 12px; }
+.bild .ring { fill: #eef3fb; stroke: var(--akzent); stroke-dasharray: 4 3; }
+.bild .kante { stroke: var(--linie); stroke-width: 1; }
+.bild .groesse rect { fill: #fff; stroke: var(--leise); }
+.bild .groesse.bekannt rect { fill: var(--flaeche); }
+.bild .groesse.gesucht rect { fill: #e3ecfa; stroke: var(--akzent); stroke-width: 2; }
+.bild .block rect { fill: #fff; stroke: var(--text); }
+.bild .block.hervor rect { fill: var(--hervor); }
+.bild text { fill: var(--text); }
+
+@media (max-width: 62rem) { .arbeit { grid-template-columns: 1fr; } }

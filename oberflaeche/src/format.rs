@@ -1,0 +1,82 @@
+//! Die eine Formatierfunktion für Zahlen.
+
+/// Zahl mit vier signifikanten Stellen. Ab `1e5` und unter `1e-3` (Betrag) in technischer
+/// Schreibweise mit Exponent als Vielfaches von 3, etwa `210.0e9` oder `503.6e-6`.
+#[must_use]
+pub fn zahl(x: f64) -> String {
+    if !x.is_finite() {
+        return format!("{x}");
+    }
+    if x == 0.0 {
+        return "0".to_owned();
+    }
+    let betrag = x.abs();
+    if (1e-3..1e5).contains(&betrag) {
+        return mit_stellen(x);
+    }
+    let mut exponent = zehnerpotenz(betrag).div_euclid(3) * 3;
+    let mut mantisse = x / 10f64.powi(exponent);
+    // Rundung kann 999.95 zu 1000 machen: dann eine Stufe weiter.
+    if mit_stellen(mantisse.abs()).starts_with("1000") {
+        exponent += 3;
+        mantisse = x / 10f64.powi(exponent);
+    }
+    format!("{}e{exponent}", mit_stellen(mantisse))
+}
+
+/// Exponent mit Vorzeichen, etwa `+0.9500` oder `-1.850`.
+#[must_use]
+pub fn exponent(x: f64) -> String {
+    if x > 0.0 {
+        format!("+{}", zahl(x))
+    } else {
+        zahl(x)
+    }
+}
+
+/// `floor(log10(betrag))` für endliche positive Zahlen; liegt zwischen -324 und 308.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "log10 einer endlichen f64 liegt zwischen -324 und 309"
+)]
+fn zehnerpotenz(betrag: f64) -> i32 {
+    betrag.log10().floor() as i32
+}
+
+/// Vier signifikante Stellen ohne Exponent.
+fn mit_stellen(x: f64) -> String {
+    let vor = zehnerpotenz(x.abs()) + 1;
+    let nach = usize::try_from(4 - vor).unwrap_or(0);
+    let text = format!("{x:.nach$}");
+    // Rundet die Zahl über eine Zehnerpotenz (0.99996 zu 1.0000), eine Stelle weniger.
+    let uebergelaufen = text
+        .trim_start_matches('-')
+        .parse::<f64>()
+        .is_ok_and(|g| g >= 10f64.powi(vor));
+    if uebergelaufen && nach > 0 {
+        let nach = nach - 1;
+        format!("{x:.nach$}")
+    } else {
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vier_stellen_und_technisch() {
+        assert_eq!(zahl(0.0), "0");
+        assert_eq!(zahl(9454.3), "9454");
+        assert_eq!(zahl(1.587_2), "1.587");
+        assert_eq!(zahl(-0.050_57), "-0.05057");
+        assert_eq!(zahl(1.004_97e-3), "0.001005");
+        assert_eq!(zahl(5.036e-4), "503.6e-6");
+        assert_eq!(zahl(210e9), "210.0e9");
+        assert_eq!(zahl(1e5), "100.0e3");
+        assert_eq!(zahl(99_999.9), "100000");
+        assert_eq!(zahl(999.96e-6), "1.000e-3");
+        assert_eq!(exponent(0.95), "+0.9500");
+    }
+}
