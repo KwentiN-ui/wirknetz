@@ -7,6 +7,7 @@
 //! Datenreihen haben nur angelegte, verschiedene Spalten, Zeilen mit genau einem Wert
 //! je Spalte und nur positive, endliche Werte und Unschärfen.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
@@ -384,7 +385,13 @@ pub enum ModellFehler {
         /// Der Name.
         name: String,
     },
-    /// Der Name ist in Formeln eine Konstante (`pi`) und kann keine Größe benennen.
+    /// Ein Name enthält ein kombinierendes Zeichen (U+0300 bis U+036F), etwa `u` mit
+    /// nachgestelltem Trema statt `ü`.
+    ZusammengesetztesZeichen {
+        /// Der Name.
+        name: String,
+    },
+    /// Der Name ist in Formeln eine Konstante (`pi`, `π`) und kann keine Größe benennen.
     ReservierterName {
         /// Der Name.
         name: String,
@@ -492,6 +499,10 @@ pub enum ModellFehler {
 impl fmt::Display for ModellFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ZusammengesetztesZeichen { name } => write!(
+                f,
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+            ),
             Self::UngueltigerName { name } => write!(
                 f,
                 "\"{name}\" ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
@@ -560,15 +571,23 @@ impl fmt::Display for ModellFehler {
 
 impl Error for ModellFehler {}
 
-/// Namen, die in Formeln Konstanten sind und daher keine Größe benennen können.
-pub const KONSTANTEN: [&str; 1] = ["pi"];
+pub use crate::ausdruck::{DOPPELGAENGER, KONSTANTEN, ist_groessenname};
+use crate::ausdruck::{gefaltet, kombinierendes_zeichen};
 
-/// `true`, wenn `name` ein gültiger Name einer Größe ist.
-#[must_use]
-pub fn ist_groessenname(name: &str) -> bool {
-    let mut zeichen = name.chars();
-    zeichen.next().is_some_and(|z| z.is_ascii_alphabetic())
-        && zeichen.all(|z| z.is_ascii_alphanumeric() || z == '_')
+/// Prüft den Namen eines Blocks, Punkts oder einer Datenreihe: nicht leer, ohne
+/// kombinierende Zeichen. Leerzeichen und andere Zeichen sind erlaubt.
+fn pruefe_name(name: &str) -> Result<(), ModellFehler> {
+    if name.is_empty() {
+        return Err(ModellFehler::UngueltigerName {
+            name: name.to_owned(),
+        });
+    }
+    if kombinierendes_zeichen(name).is_some() {
+        return Err(ModellFehler::ZusammengesetztesZeichen {
+            name: name.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Baut ein [`Modell`] Eintrag für Eintrag und prüft dabei jeden Eintrag.
@@ -594,7 +613,13 @@ impl ModellBauer {
     ///
     /// # Errors
     /// Ungültiger oder doppelter Name, zu viele Größen.
-    pub fn groesse(&mut self, groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+    pub fn groesse(&mut self, mut groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+        if let Cow::Owned(name) = gefaltet(&groesse.name) {
+            groesse.name = name;
+        }
+        if kombinierendes_zeichen(&groesse.name).is_some() {
+            return Err(ModellFehler::ZusammengesetztesZeichen { name: groesse.name });
+        }
         if !ist_groessenname(&groesse.name) {
             return Err(ModellFehler::UngueltigerName { name: groesse.name });
         }
@@ -631,10 +656,8 @@ impl ModellBauer {
         name: impl Into<String>,
         inhalt: Inhalt,
     ) -> Result<BlockId, ModellFehler> {
-        let name = name.into().trim().to_owned();
-        if name.is_empty() {
-            return Err(ModellFehler::UngueltigerName { name });
-        }
+        let name = gefaltet(name.into().trim()).into_owned();
+        pruefe_name(&name)?;
         if self.modell.block_namen.contains_key(&name) {
             return Err(ModellFehler::DoppelterBlock { name });
         }
@@ -678,10 +701,8 @@ impl ModellBauer {
         name: impl Into<String>,
         werte: Vec<(GroesseId, f64)>,
     ) -> Result<(), ModellFehler> {
-        let name = name.into().trim().to_owned();
-        if name.is_empty() {
-            return Err(ModellFehler::UngueltigerName { name });
-        }
+        let name = gefaltet(name.into().trim()).into_owned();
+        pruefe_name(&name)?;
         if self.modell.punkte.iter().any(|p| p.name == name) {
             return Err(ModellFehler::DoppelterPunkt { name });
         }
@@ -711,10 +732,8 @@ impl ModellBauer {
         name: impl Into<String>,
         spalten: Vec<GroesseId>,
     ) -> Result<DatenreiheId, ModellFehler> {
-        let name = name.into().trim().to_owned();
-        if name.is_empty() {
-            return Err(ModellFehler::UngueltigerName { name });
-        }
+        let name = gefaltet(name.into().trim()).into_owned();
+        pruefe_name(&name)?;
         if self.modell.datenreihe_namen.contains_key(&name) {
             return Err(ModellFehler::DoppelteDatenreihe { name });
         }
@@ -891,7 +910,7 @@ impl Modell {
     /// Kennung der Datenreihe mit diesem Namen.
     #[must_use]
     pub fn datenreihe_id(&self, name: &str) -> Option<DatenreiheId> {
-        self.datenreihe_namen.get(name).copied()
+        self.datenreihe_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Block zur Kennung, `None` bei fremder Kennung.
@@ -903,13 +922,13 @@ impl Modell {
     /// Kennung der Größe mit diesem Namen.
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
-        self.groesse_namen.get(name).copied()
+        self.groesse_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Kennung des Blocks mit diesem Namen.
     #[must_use]
     pub fn block_id(&self, name: &str) -> Option<BlockId> {
-        self.block_namen.get(name).copied()
+        self.block_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Name einer Größe für Meldungen; bei fremder Kennung deren Kurzform.
@@ -932,6 +951,7 @@ impl Modell {
     /// Punkt mit diesem Namen.
     #[must_use]
     pub fn punkt(&self, name: &str) -> Option<&Punkt> {
+        let name = gefaltet(name);
         self.punkte.iter().find(|p| p.name == name)
     }
 

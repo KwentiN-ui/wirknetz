@@ -24,9 +24,35 @@
 //! wahlweise einmal `unschaerfe` mit der absoluten halben Breite je Spalte (`-` für keine
 //! Angabe), und je Messung eine `zeile` mit einem Wert je Spalte. Eine Zelle darf ihre
 //! eigene Unschärfe tragen: `0.030±0.005` (oder `0.030+-0.005`).
+//!
+//! Schlüsselwörter mit Umlaut gehen in beiden Schreibweisen: `größe`, `wählbar`,
+//! `unschärfe`, `abhängig`, `stärke` neben `groesse`, `waehlbar`, `unschaerfe`,
+//! `abhaengig`, `staerke` ([`SCHREIBWEISEN`]). Namen dürfen Umlaute und griechische
+//! Buchstaben enthalten, siehe [`crate::ausdruck`]. Doppelgänger wie `µ` (Mikro) und `μ`
+//! (My) sind derselbe Name ([`crate::ausdruck::DOPPELGAENGER`]). In Formeln gelten
+//! geschützte Leerzeichen, das Minuszeichen `−` und die Malpunkte `·` und `⋅` wie ihr
+//! ASCII-Gegenstück ([`crate::ausdruck::FORMELZEICHEN`]).
 
 use std::error::Error;
 use std::fmt;
+
+/// Schlüsselwörter mit Umlaut: Schreibweise ohne und mit Umlaut. Die einzige Stelle dieser
+/// Zuordnung; gelesen wird immer über [`normalform`].
+pub const SCHREIBWEISEN: [(&str, &str); 5] = [
+    ("groesse", "größe"),
+    ("waehlbar", "wählbar"),
+    ("unschaerfe", "unschärfe"),
+    ("abhaengig", "abhängig"),
+    ("staerke", "stärke"),
+];
+
+/// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
+fn normalform(wort: &str) -> &str {
+    SCHREIBWEISEN
+        .iter()
+        .find(|(_, mit)| *mit == wort)
+        .map_or(wort, |(ohne, _)| ohne)
+}
 
 use crate::ausdruck::{self, FormelFehler};
 use crate::modell::{
@@ -240,7 +266,7 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
 
     // Erster Durchgang: Größen, damit Blöcke sie unabhängig von der Reihenfolge finden.
     for &(zeile, wort, rest) in &zeilen {
-        match wort {
+        match normalform(wort) {
             "groesse" => {
                 let groesse = lies_groesse(rest).map_err(mit_zeile(zeile))?;
                 bauer
@@ -257,7 +283,7 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
     }
     // Zweiter Durchgang: Blöcke, Punkte und Datenreihen.
     for &(zeile, wort, rest) in &zeilen {
-        let ergebnis = match wort {
+        let ergebnis = match normalform(wort) {
             "block" => lies_block(rest, &mut bauer),
             "punkt" => lies_punkt(rest, &mut bauer),
             "daten" => lies_daten(rest, &mut bauer),
@@ -292,14 +318,11 @@ fn erstes_wort(text: &str) -> (&str, &str) {
     }
 }
 
-/// Rest nach dem Schlüsselwort, wenn `text` mit ihm als eigenem Wort beginnt.
+/// Rest nach dem Schlüsselwort (in der Schreibweise ohne Umlaut angegeben), wenn `text`
+/// mit ihm in einer seiner Schreibweisen als eigenem Wort beginnt.
 fn nach_schluesselwort<'a>(text: &'a str, wort: &str) -> Option<&'a str> {
-    let rest = text.strip_prefix(wort)?;
-    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
-        Some(rest.trim_start())
-    } else {
-        None
-    }
+    let (erstes, rest) = erstes_wort(text);
+    (normalform(erstes) == wort).then_some(rest)
 }
 
 fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
@@ -317,7 +340,7 @@ fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
-    let art = match wort {
+    let art = match normalform(wort) {
         "waehlbar" => Some(Art::Waehlbar),
         "abzudecken" => Some(Art::Abzudecken),
         "unsicher" => Some(Art::Unsicher),

@@ -1,0 +1,44 @@
+# Seilkraft-Messgerät mit Nachweisen, Namen mit Umlauten und griechischen Buchstaben.
+# Gleich messgeraet_nachweise.wn bis auf die Namen: ε, α, ρ, σ_zul, Rückenhöhe.
+# Seilkraft-Messgerät mit Nachweisen (Spannung, Mindestbreite)
+# Annahmen: Rollen reibungsfrei, Seil biegeweich, Rücken als Rechteckbalken b x h
+# in Dreipunktbiegung, Dehnmessstreifen in der Randfaser in Balkenmitte.
+
+größe S     [N]      abzudecken  "Seilkraft"
+größe L     [m]      wählbar    "Stützweite der äußeren Rollen"
+größe c     [m]      wählbar    "Zustellung der mittleren Rolle"
+größe b     [m]      wählbar    "Breite des Rückens"
+größe Rückenhöhe     [m]      wählbar    "Höhe des Rückens"
+größe E     [Pa]                 "Elastizitätsmodul des Rückens"
+größe ρ   [kg/m^3]             "Dichte des Rückens"
+größe W     [m^3]                "Widerstandsmoment"
+größe I     [m^4]                "Flächenmoment"
+größe α [1] 0.001..1.5       "Seilwinkel an der mittleren Rolle"
+größe d     [m] 1e-6..0.1        "Auslenkung des Seils"
+größe P     [N]                  "Querkraft auf den Rücken"
+größe w     [m] 1e-6..0.1        "Durchbiegung des Rückens"
+größe ε   [1]                  "Dehnung am Dehnmessstreifen"
+größe k     [N/m]                "Steifigkeit des Rückens"
+größe g     [1] 1e-4..100        "Ringverstärkung (Hilfsgröße)"
+größe N     [1] 1e-4..1          "Nichtlinearität der Kennlinie"
+größe m     [kg]                 "Masse des Rückens"
+
+block Widerstandsmoment:    W = b*Rückenhöhe^2/6
+block Flaechenmoment:       I = b*Rückenhöhe^3/12
+block Seildreieck:          tan(α) = 2*d/L
+block Querkraft:            P = 2*S*sin(α)
+block Steifigkeit Ruecken:  k = 48*E*I/L^3
+block Durchbiegung Ruecken: w = P/k
+block Auslenkung:           d + w = c
+block Dehnung am DMS:       ε = P*L/(4*E*W)
+block Ringverstaerkung:     g = 4*S/(L*k)
+block Nichtlinearitaet:     N = g/(1+g)
+block Masse Ruecken:        m = ρ*b*Rückenhöhe*L
+
+größe σ_zul [Pa]                 "Zulässige Spannung"
+größe b_min   [m]                  "Mindestbreite des Rückens"
+
+block Spannungsnachweis: ε*E <= σ_zul
+block Mindestbreite:     b_min <= b
+
+punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, Rückenhöhe = 0.0133, E = 210e9, ρ = 7850, σ_zul = 250e6, b_min = 0.030
