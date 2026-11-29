@@ -27,7 +27,7 @@ use std::fmt;
 
 use crate::ausdruck::{Ausdruck, Funktion};
 use crate::id::{BlockId, GroesseId};
-use crate::modell::{Groesse, Inhalt, Punkt};
+use crate::modell::{Groesse, Inhalt, Punkt, Rand};
 use crate::struktur::{GepruefteFrage, Teil};
 
 /// Höchstzahl der Newton-Schritte je Teil.
@@ -170,6 +170,9 @@ pub enum RechenFehler {
         bloecke: Vec<String>,
         /// Größter verbliebener skalierter Rest.
         rest: f64,
+        /// Unbekannte, deren Bereich den letzten Schritt begrenzt hat, mit dem Rand, auf
+        /// den der Schritt zeigte. Nicht leer heißt: Die Lösung liegt womöglich außerhalb.
+        am_rand: Vec<(String, Rand)>,
     },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
@@ -227,11 +230,28 @@ impl fmt::Display for RechenFehler {
             Self::Singulaer { bloecke } => {
                 write!(f, "Jacobi-Matrix singulär in: {}", bloecke.join(", "))
             }
-            Self::KeineKonvergenz { bloecke, rest } => write!(
-                f,
-                "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
-                bloecke.join(", ")
-            ),
+            Self::KeineKonvergenz {
+                bloecke,
+                rest,
+                am_rand,
+            } => {
+                write!(
+                    f,
+                    "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
+                    bloecke.join(", ")
+                )?;
+                if !am_rand.is_empty() {
+                    let namen: Vec<String> = am_rand
+                        .iter()
+                        .map(|(name, rand)| match rand {
+                            Rand::Unten => format!("{name} unten"),
+                            Rand::Oben => format!("{name} oben"),
+                        })
+                        .collect();
+                    write!(f, "; am Rand des Bereichs: {}", namen.join(", "))?;
+                }
+                Ok(())
+            }
             Self::Intern => write!(f, "innerer Fehler beim Rechnen"),
         }
     }
@@ -757,22 +777,48 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// Kürzt einen Schritt in `ln x`, damit jede Unbekannte in ihrem Bereich bleibt: Eine
     /// Unbekannte am Rand, deren Schritt nach außen zeigt, bleibt stehen; sonst geht der
     /// Schritt höchstens [`ANTEIL_BIS_RAND`] des Wegs bis zum Rand. Gibt den Faktor zurück,
-    /// mit dem `delta` danach zu multiplizieren ist.
-    fn bis_zum_rand(&self, unbekannt: &[usize], delta: &mut [f64]) -> f64 {
+    /// mit dem `delta` danach zu multiplizieren ist, und die Unbekannten (dichter Index), deren
+    /// Bereich den Schritt begrenzt hat, mit dem Rand, auf den er zeigte.
+    fn bis_zum_rand(&self, unbekannt: &[usize], delta: &mut [f64]) -> (f64, Vec<(usize, Rand)>) {
         let mut faktor: f64 = 1.0;
+        let mut am_rand = Vec::new();
+        let mut engste = None;
         for (&i, d) in unbekannt.iter().zip(delta.iter_mut()) {
             let (Some(&x), Some(Some((u, o)))) = (self.werte.get(i), self.grenzen.get(i)) else {
                 continue;
             };
             let ln_x = x.ln();
-            let weg = if *d > 0.0 { o - ln_x } else { u - ln_x };
+            let (weg, rand) = if *d > 0.0 {
+                (o - ln_x, Rand::Oben)
+            } else {
+                (u - ln_x, Rand::Unten)
+            };
             if weg * d.signum() <= 0.0 {
                 *d = 0.0;
+                am_rand.push((i, rand));
             } else if (*d).abs() > ANTEIL_BIS_RAND * weg.abs() {
-                faktor = faktor.min(ANTEIL_BIS_RAND * weg.abs() / d.abs());
+                let f = ANTEIL_BIS_RAND * weg.abs() / d.abs();
+                if f < faktor {
+                    faktor = f;
+                    engste = Some((i, rand));
+                }
             }
         }
-        faktor
+        am_rand.extend(engste);
+        (faktor, am_rand)
+    }
+
+    /// Namen und Ränder der Unbekannten, deren Bereich zuletzt begrenzt hat.
+    fn namen_am_rand(&self, am_rand: &[(usize, Rand)]) -> Vec<(String, Rand)> {
+        let modell = self.frage.modell();
+        am_rand
+            .iter()
+            .filter_map(|&(i, rand)| {
+                self.groessen
+                    .get(i)
+                    .map(|&g| (modell.name_oder_kennung(g), rand))
+            })
+            .collect()
     }
 
     fn reste(&self, zeilen: &[Zeile], stapel: &mut Vec<f64>) -> Option<Vec<Rest>> {
@@ -815,6 +861,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 .ok_or_else(|| RechenFehler::NichtAuswertbar {
                     bloecke: self.blocknamen(teil),
                 })?;
+        let mut letzte_begrenzung = Vec::new();
         for schritt in 0..HOECHSTE_SCHRITTE {
             let groesster = groesster_betrag(reste.iter().map(|r| r.wert));
             if geloest(&reste) {
@@ -831,7 +878,8 @@ impl<'f, 'm> Ort<'f, 'm> {
                     bloecke: self.blocknamen(teil),
                 })?;
             // Erst in den Bereichen halten, dann die Länge begrenzen.
-            let rand = self.bis_zum_rand(&unbekannt, &mut delta);
+            let (rand, begrenzend) = self.bis_zum_rand(&unbekannt, &mut delta);
+            letzte_begrenzung = begrenzend;
             for d in &mut delta {
                 *d *= rand;
             }
@@ -898,6 +946,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 return Err(RechenFehler::KeineKonvergenz {
                     bloecke: self.blocknamen(teil),
                     rest: groesster,
+                    am_rand: self.namen_am_rand(&letzte_begrenzung),
                 });
             };
             reste = neu;
@@ -909,6 +958,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         Err(RechenFehler::KeineKonvergenz {
             bloecke: self.blocknamen(teil),
             rest,
+            am_rand: self.namen_am_rand(&letzte_begrenzung),
         })
     }
 
