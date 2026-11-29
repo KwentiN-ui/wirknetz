@@ -2,7 +2,8 @@
 //! Nachweis Spannungsnachweis.
 #![expect(
     clippy::unwrap_used,
-    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::many_single_char_names,
     reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen"
 )]
 
