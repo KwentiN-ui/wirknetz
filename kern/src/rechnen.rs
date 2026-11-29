@@ -21,7 +21,7 @@
 //! Formeln werden für die innere Schleife in Programme in umgekehrter polnischer
 //! Notation übersetzt, die über eine dichte Belegung des Ausschnitts rechnen.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
@@ -523,10 +523,10 @@ impl<'f, 'm> Ort<'f, 'm> {
         for (teil, teil_zeilen) in frage.teile().iter().zip(&zeilen) {
             schritte += self.newton(teil, teil_zeilen)?;
         }
-        let exponenten = self.exponenten(&zeilen)?;
+        let empfindlichkeit = self.exponenten(&zeilen)?;
         Ok(Loesung {
             ort: self,
-            exponenten,
+            empfindlichkeit,
             schritte,
         })
     }
@@ -648,16 +648,15 @@ impl<'f, 'm> Ort<'f, 'm> {
         })
     }
 
-    /// Exponenten je gesuchter Größe über eine adjungierte Lösung rückwärts über die Teile.
-    fn exponenten(
+    /// Ableitungen jeder Zeile nach `ln x` am gelösten Ort, einmal für alle Ziele.
+    #[expect(clippy::type_complexity, reason = "je Teil, je Zeile: dünne Reihe")]
+    fn ln_jacobi(
         &self,
         zeilen: &[Vec<Zeile>],
-    ) -> Result<HashMap<GroesseId, HashMap<GroesseId, f64>>, RechenFehler> {
-        let frage = self.frage;
+    ) -> Result<Vec<Vec<Vec<(usize, f64)>>>, RechenFehler> {
         let mut stapel = Vec::new();
-        // Ableitungen jeder Zeile nach ln x am gelösten Ort, einmal für alle Gesuchten.
         let mut jacobi: Vec<Vec<Vec<(usize, f64)>>> = Vec::with_capacity(zeilen.len());
-        for (teil, teil_zeilen) in frage.teile().iter().zip(zeilen) {
+        for (teil, teil_zeilen) in self.frage.teile().iter().zip(zeilen) {
             let mut je_zeile = Vec::with_capacity(teil_zeilen.len());
             for zeile in teil_zeilen {
                 let rest = zeile.rest(&self.werte, &mut stapel);
@@ -670,6 +669,14 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
             jacobi.push(je_zeile);
         }
+        Ok(jacobi)
+    }
+
+    /// Exponenten je Ziel (gesuchte Größen und unbekannte Ports der Nachweise) über eine
+    /// adjungierte Lösung rückwärts über die Teile.
+    fn exponenten(&self, zeilen: &[Vec<Zeile>]) -> Result<Empfindlichkeit, RechenFehler> {
+        let frage = self.frage;
+        let jacobi = self.ln_jacobi(zeilen)?;
         // Teil jeder Unbekannten.
         let mut teil_von: HashMap<usize, usize> = HashMap::new();
         for (t, teil) in frage.teile().iter().enumerate() {
@@ -677,17 +684,36 @@ impl<'f, 'm> Ort<'f, 'm> {
                 teil_von.insert(*self.index.get(&g).ok_or(RechenFehler::Intern)?, t);
             }
         }
-        let bekannt: Vec<(GroesseId, Option<usize>)> = frage
-            .bekannt()
-            .iter()
-            .map(|g| (*g, self.index.get(g).copied()))
-            .collect();
+        let bekannt: HashSet<GroesseId> = frage.bekannt().iter().copied().collect();
+        // Fortlaufende Nummer jeder Zeile über alle Teile; Zeilen je bekannter Größe.
+        let mut erste_zeile = Vec::with_capacity(jacobi.len());
+        let mut zeilenbloecke = Vec::new();
+        let mut zeilen_von_bekannt: HashMap<usize, Vec<(usize, f64)>> = HashMap::new();
+        // Zeilen mit einer bekannten Größe; nur dort braucht die Waage die Adjungierte.
+        let mut mit_bekannten: Vec<bool> = Vec::new();
+        for (teil, teil_jacobi) in frage.teile().iter().zip(&jacobi) {
+            erste_zeile.push(zeilenbloecke.len());
+            for (block, ableitungen) in teil.bloecke().zip(teil_jacobi) {
+                let nummer = zeilenbloecke.len();
+                zeilenbloecke.push(block);
+                let mut hat_bekannte = false;
+                for &(i, d) in ableitungen {
+                    if !teil_von.contains_key(&i) {
+                        zeilen_von_bekannt.entry(i).or_default().push((nummer, d));
+                        hat_bekannte = true;
+                    }
+                }
+                mit_bekannten.push(hat_bekannte);
+            }
+        }
 
         let mut ergebnis = HashMap::new();
-        for &gesucht in frage.gesucht() {
+        let mut adjungierte = HashMap::new();
+        for &gesucht in frage.ziele() {
             let z = *self.index.get(&gesucht).ok_or(RechenFehler::Intern)?;
             let mut rechts: HashMap<usize, f64> = HashMap::from([(z, 1.0)]);
             let mut gradient: HashMap<usize, f64> = HashMap::new();
+            let mut lambda_je_zeile: HashMap<usize, f64> = HashMap::new();
             for ((teil, teil_jacobi), t) in frage
                 .teile()
                 .iter()
@@ -722,6 +748,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                 let lambda = loese_linear(matrix, b).ok_or_else(|| RechenFehler::Singulaer {
                     bloecke: self.blocknamen(teil),
                 })?;
+                let erste = *erste_zeile.get(t).ok_or(RechenFehler::Intern)?;
+                lambda_je_zeile.extend(
+                    lambda
+                        .iter()
+                        .enumerate()
+                        .map(|(e, l)| (erste + e, *l))
+                        .filter(|(nummer, _)| mit_bekannten.get(*nummer).copied().unwrap_or(false)),
+                );
                 for (l, ableitungen) in lambda.iter().zip(teil_jacobi) {
                     for &(i, d) in ableitungen {
                         match teil_von.get(&i) {
@@ -732,17 +766,37 @@ impl<'f, 'm> Ort<'f, 'm> {
                     }
                 }
             }
-            let exponenten: HashMap<GroesseId, f64> = bekannt
-                .iter()
-                .map(|(g, i)| {
-                    let wert = i.and_then(|i| gradient.get(&i).copied()).unwrap_or(0.0);
-                    (*g, wert)
-                })
-                .collect();
+            // Dünn: nur bekannte Größen, die über einen Block auf das Ziel wirken.
+            let mut exponenten: Vec<(usize, f64)> = gradient.into_iter().collect();
+            exponenten.sort_unstable_by_key(|(i, _)| *i);
             ergebnis.insert(gesucht, exponenten);
+            adjungierte.insert(gesucht, lambda_je_zeile);
         }
-        Ok(ergebnis)
+        Ok(Empfindlichkeit {
+            bekannt,
+            exponenten: ergebnis,
+            adjungierte,
+            zeilenbloecke,
+            zeilen_von_bekannt,
+        })
     }
+}
+
+/// Exponenten und die Daten ihrer Zerlegung nach Blöcken.
+#[derive(Debug, Clone)]
+struct Empfindlichkeit {
+    /// Bekannte Größen der Frage.
+    bekannt: HashSet<GroesseId>,
+    /// Je Ziel: Exponenten über die bekannten Größen, die strukturell auf es wirken, als
+    /// (dichter Index, Exponent), aufsteigend nach Index. Alle übrigen haben 0.
+    exponenten: HashMap<GroesseId, Vec<(usize, f64)>>,
+    /// Je Ziel: Adjungierte je Zeilennummer, nur für Zeilen mit einer bekannten Größe;
+    /// fehlende Zeilen haben den Wert 0.
+    adjungierte: HashMap<GroesseId, HashMap<usize, f64>>,
+    /// Block jeder Zeilennummer.
+    zeilenbloecke: Vec<BlockId>,
+    /// Je bekannter Größe (dichter Index): Zeilennummern und Ableitung des Rests nach `ln x`.
+    zeilen_von_bekannt: HashMap<usize, Vec<(usize, f64)>>,
 }
 
 /// Die Lösung einer Frage am Ort: Werte aller Größen des Ausschnitts und die lokalen
@@ -750,7 +804,7 @@ impl<'f, 'm> Ort<'f, 'm> {
 #[derive(Debug, Clone)]
 pub struct Loesung<'f, 'm> {
     ort: Ort<'f, 'm>,
-    exponenten: HashMap<GroesseId, HashMap<GroesseId, f64>>,
+    empfindlichkeit: Empfindlichkeit,
     schritte: usize,
 }
 
@@ -769,11 +823,71 @@ impl<'f, 'm> Loesung<'f, 'm> {
 
     /// Lokaler Exponent `d ln(gesucht) / d ln(bekannt)`.
     ///
-    /// `None`, wenn `gesucht` nicht gesucht oder `bekannt` nicht bekannt ist.
-    /// Eine bekannte Größe außerhalb des Ausschnitts hat den Exponenten 0.
+    /// `gesucht` ist ein Ziel der Frage (eine gesuchte Größe oder ein unbekannter Port eines
+    /// Nachweises, siehe [`GepruefteFrage::ziele`]). `None`, wenn `gesucht` kein Ziel oder
+    /// `bekannt` nicht bekannt ist. Eine bekannte Größe außerhalb des Ausschnitts hat den
+    /// Exponenten 0.
     #[must_use]
     pub fn exponent(&self, gesucht: GroesseId, bekannt: GroesseId) -> Option<f64> {
-        self.exponenten.get(&gesucht)?.get(&bekannt).copied()
+        let e = &self.empfindlichkeit;
+        let liste = e.exponenten.get(&gesucht)?;
+        if !e.bekannt.contains(&bekannt) {
+            return None;
+        }
+        let wert = self
+            .ort
+            .index
+            .get(&bekannt)
+            .and_then(|i| liste.binary_search_by_key(i, |(j, _)| *j).ok())
+            .and_then(|k| liste.get(k))
+            .map_or(0.0, |(_, w)| *w);
+        Some(wert)
+    }
+
+    /// Die bekannten Größen, die strukturell auf das Ziel wirken, mit ihrem Exponenten, in
+    /// der Reihenfolge des Ausschnitts. `None`, wenn `ziel` kein Ziel der Frage ist.
+    pub(crate) fn wirkungen(&self, ziel: GroesseId) -> Option<Vec<(GroesseId, f64)>> {
+        self.empfindlichkeit
+            .exponenten
+            .get(&ziel)?
+            .iter()
+            .map(|&(i, w)| Some((*self.ort.groessen.get(i)?, w)))
+            .collect()
+    }
+
+    /// Position einer Größe in der Reihenfolge des Ausschnitts.
+    pub(crate) fn rang(&self, groesse: GroesseId) -> Option<usize> {
+        self.ort.index.get(&groesse).copied()
+    }
+
+    /// Zerlegung des Exponenten von `gesucht` über `bekannt` nach den Blöcken des
+    /// Ausschnitts, in denen `bekannt` steht: Beitrag von Block B ist
+    /// `-(Adjungierte von gesucht, Zeile B) * d Rest_B / d ln(bekannt)`. Die Summe ist der
+    /// Exponent. Das Produkt hängt nicht von der Skalierung der Zeile ab, weil die
+    /// Adjungierte mit dem Kehrwert skaliert.
+    ///
+    /// Nur Blöcke, von denen `gesucht` abhängt. Reihenfolge wie im Ausschnitt. `None`, wenn
+    /// `gesucht` kein Ziel ist; leer, wenn `bekannt` nicht im Ausschnitt vorkommt.
+    pub(crate) fn zerlegung(
+        &self,
+        gesucht: GroesseId,
+        bekannt: GroesseId,
+    ) -> Option<Vec<(BlockId, f64)>> {
+        let e = &self.empfindlichkeit;
+        let lambda = e.adjungierte.get(&gesucht)?;
+        let Some(zeilen) = self
+            .ort
+            .index
+            .get(&bekannt)
+            .and_then(|i| e.zeilen_von_bekannt.get(i))
+        else {
+            return Some(Vec::new());
+        };
+        zeilen
+            .iter()
+            .filter_map(|&(nummer, d)| Some((*lambda.get(&nummer)?, nummer, d)))
+            .map(|(l, nummer, d)| Some((*e.zeilenbloecke.get(nummer)?, -l * d)))
+            .collect()
     }
 
     /// Alle Werte des Ausschnitts als Belegung, etwa als Startwerte einer weiteren Frage.

@@ -149,7 +149,7 @@ impl<'m> Struktur<'m> {
                 return Err(StrukturFehler::FremdeKennung { groesse: g });
             }
         }
-        if frage.gesucht.is_empty() {
+        if frage.gesucht.is_empty() && frage.nachweise.is_empty() {
             return Err(StrukturFehler::NichtsGesucht);
         }
         let bekannt: HashSet<GroesseId> = frage.bekannt.iter().copied().collect();
@@ -158,16 +158,47 @@ impl<'m> Struktur<'m> {
                 name: modell.name_oder_kennung(g),
             });
         }
+        // Ziele: gesuchte Größen und unbekannte Ports der Nachweise. Bekannte Ports der
+        // Nachweise brauchen einen Wert am Ort.
+        let mut ziele = frage.gesucht.clone();
+        let mut ist_ziel: HashSet<GroesseId> = ziele.iter().copied().collect();
+        let mut bekannte_ports = Vec::new();
+        let mut ist_bekannter_port: HashSet<GroesseId> = HashSet::new();
+        for &block in &frage.nachweise {
+            let eintrag = modell
+                .block(block)
+                .ok_or(StrukturFehler::FremderBlock { block })?;
+            match eintrag.inhalt() {
+                Inhalt::Ungleichung { .. } => {}
+                Inhalt::Gleichung { .. }
+                | Inhalt::Abhaengigkeit { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Staerke { .. } => {
+                    return Err(StrukturFehler::KeineUngleichung {
+                        block: eintrag.name().to_owned(),
+                    });
+                }
+            }
+            for g in eintrag.ports() {
+                if bekannt.contains(&g) {
+                    if ist_bekannter_port.insert(g) {
+                        bekannte_ports.push(g);
+                    }
+                } else if ist_ziel.insert(g) {
+                    ziele.push(g);
+                }
+            }
+        }
 
         let mut lokal = Zuordnung::neu(self, &bekannt);
-        for &g in &frage.gesucht {
+        for &g in &ziele {
             lokal.neue_unbekannte(g);
         }
         let zuordnung = if lokal.ordne_zu()? {
             lokal
         } else {
             let bisher = lokal.besuchte_nachbarn;
-            match Zuordnung::genau(self, &bekannt, &frage.gesucht, bisher)? {
+            match Zuordnung::genau(self, &bekannt, &ziele, bisher)? {
                 Genau::Bestimmt(zuordnung) => zuordnung,
                 Genau::Unbestimmt { gesucht, frei } => {
                     let namen = |v: Vec<GroesseId>| {
@@ -182,12 +213,16 @@ impl<'m> Struktur<'m> {
         };
 
         let ringe = zuordnung.ringe()?;
-        let (teile, bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &frage.gesucht)?;
+        let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
+        let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
+        bekannt_im_ausschnitt.extend(bekannte_ports.into_iter().filter(|g| !schon.contains(g)));
 
         let frage = GepruefteFrage {
             modell,
             bekannt: frage.bekannt.clone(),
             gesucht: frage.gesucht.clone(),
+            nachweise: frage.nachweise.clone(),
+            ziele,
             teile,
             bekannt_im_ausschnitt,
             besuchte_nachbarn: zuordnung.besuchte_nachbarn,
@@ -250,11 +285,13 @@ impl<'m> Struktur<'m> {
     }
 }
 
-/// Eine ungeprüfte Frage: welche Größen bekannt und welche gesucht sind.
+/// Eine ungeprüfte Frage: welche Größen bekannt und welche gesucht sind, dazu
+/// Ungleichungs-Blöcke, die als Nachweise ausgewertet werden sollen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frage {
     bekannt: Vec<GroesseId>,
     gesucht: Vec<GroesseId>,
+    nachweise: Vec<BlockId>,
 }
 
 impl Frage {
@@ -269,7 +306,41 @@ impl Frage {
         Self {
             bekannt: ohne_doppelte(bekannt),
             gesucht: ohne_doppelte(gesucht),
+            nachweise: Vec::new(),
         }
+    }
+
+    /// Dieselbe Frage mit diesen Ungleichungs-Blöcken als Nachweisen. Doppelte werden
+    /// entfernt. Ihre unbekannten Ports werden bei der Prüfung wie gesuchte Größen
+    /// behandelt, damit sie im Ausschnitt liegen.
+    #[must_use]
+    pub fn mit_nachweisen(mut self, mut nachweise: Vec<BlockId>) -> Self {
+        let mut gesehen = HashSet::new();
+        nachweise.retain(|b| gesehen.insert(*b));
+        self.nachweise = nachweise;
+        self
+    }
+
+    /// Wie [`Frage::mit_nachweisen`], Blöcke per Name.
+    ///
+    /// # Errors
+    /// [`StrukturFehler::UnbekannterBlock`], wenn ein Name nicht im Modell ist.
+    pub fn mit_nachweisen_aus_namen(
+        self,
+        modell: &Modell,
+        namen: &[&str],
+    ) -> Result<Self, StrukturFehler> {
+        let ids = namen
+            .iter()
+            .map(|n| {
+                modell
+                    .block_id(n)
+                    .ok_or_else(|| StrukturFehler::UnbekannterBlock {
+                        name: (*n).to_owned(),
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self.mit_nachweisen(ids))
     }
 
     /// Frage aus Namen.
@@ -306,6 +377,12 @@ impl Frage {
     #[must_use]
     pub fn gesucht(&self) -> &[GroesseId] {
         &self.gesucht
+    }
+
+    /// Ungleichungs-Blöcke, die als Nachweise ausgewertet werden.
+    #[must_use]
+    pub fn nachweise(&self) -> &[BlockId] {
+        &self.nachweise
     }
 }
 
@@ -356,6 +433,8 @@ pub struct GepruefteFrage<'m> {
     modell: &'m Modell,
     bekannt: Vec<GroesseId>,
     gesucht: Vec<GroesseId>,
+    nachweise: Vec<BlockId>,
+    ziele: Vec<GroesseId>,
     teile: Vec<Teil>,
     bekannt_im_ausschnitt: Vec<GroesseId>,
     besuchte_nachbarn: usize,
@@ -380,13 +459,27 @@ impl<'m> GepruefteFrage<'m> {
         &self.gesucht
     }
 
+    /// Ungleichungs-Blöcke der Frage, die als Nachweise ausgewertet werden. Jeder ist
+    /// garantiert eine Ungleichung des Modells.
+    #[must_use]
+    pub fn nachweise(&self) -> &[BlockId] {
+        &self.nachweise
+    }
+
+    /// Größen, deren Exponenten die Lösung bestimmt: die gesuchten, danach die unbekannten
+    /// Ports der Nachweise.
+    #[must_use]
+    pub fn ziele(&self) -> &[GroesseId] {
+        &self.ziele
+    }
+
     /// Teile des Ausschnitts in Lösungsreihenfolge.
     #[must_use]
     pub fn teile(&self) -> &[Teil] {
         &self.teile
     }
 
-    /// Bekannte Größen, die im Ausschnitt vorkommen.
+    /// Bekannte Größen, die im Ausschnitt oder als Port eines Nachweises vorkommen.
     #[must_use]
     pub fn bekannt_im_ausschnitt(&self) -> &[GroesseId] {
         &self.bekannt_im_ausschnitt
@@ -431,7 +524,22 @@ pub enum StrukturFehler {
         /// Die Kennung.
         groesse: GroesseId,
     },
-    /// Die Frage sucht keine Größe.
+    /// Ein Blockname ist nicht im Modell.
+    UnbekannterBlock {
+        /// Der Name.
+        name: String,
+    },
+    /// Eine Blockkennung gehört nicht zum Modell der Struktur.
+    FremderBlock {
+        /// Die Kennung.
+        block: BlockId,
+    },
+    /// Ein als Nachweis genannter Block ist keine Ungleichung.
+    KeineUngleichung {
+        /// Name des Blocks.
+        block: String,
+    },
+    /// Die Frage sucht keine Größe und nennt keinen Nachweis.
     NichtsGesucht,
     /// Eine gesuchte Größe ist zugleich bekannt.
     GesuchtIstBekannt {
@@ -463,7 +571,17 @@ impl fmt::Display for StrukturFehler {
             Self::FremdeKennung { groesse } => {
                 write!(f, "Kennung {groesse:?} gehört nicht zu diesem Modell")
             }
-            Self::NichtsGesucht => write!(f, "die Frage sucht keine Größe"),
+            Self::UnbekannterBlock { name } => write!(f, "Block \"{name}\" ist nicht angelegt"),
+            Self::FremderBlock { block } => {
+                write!(f, "Kennung {block:?} gehört zu keinem Block dieses Modells")
+            }
+            Self::KeineUngleichung { block } => write!(
+                f,
+                "Block \"{block}\" ist keine Ungleichung und kann kein Nachweis sein"
+            ),
+            Self::NichtsGesucht => {
+                write!(f, "die Frage sucht keine Größe und nennt keinen Nachweis")
+            }
             Self::GesuchtIstBekannt { name } => {
                 write!(f, "Größe \"{name}\" ist zugleich gesucht und bekannt")
             }
