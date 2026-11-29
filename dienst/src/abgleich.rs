@@ -244,6 +244,12 @@ fn abgleichsfrage(
                     eingabe: text.clone(),
                     text: f.to_string(),
                 })?;
+                if !(wert.is_finite() && wert > 0.0) {
+                    return Err(FrageFehler::WertNichtPositiv {
+                        groesse: name.clone(),
+                        eingabe: text.clone(),
+                    });
+                }
                 Ok((id(name)?, wert))
             })
             .collect::<Result<Vec<_>, FrageFehler>>()

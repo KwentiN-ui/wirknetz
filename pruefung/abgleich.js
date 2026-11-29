@@ -59,6 +59,15 @@ const FOLGEN = [
     if (await p.locator('tr.fehler').count() !== 1) throw new Error('Zeile kd nicht markiert');
     await wert(p, 'kd', '1000'); await abgleichen(p);
   }, /162/, false],
+  ['Startwert -5 und 0, dann richtig', async p => {
+    await grundstellung(p);
+    for (const start of ['-5', '0']) {
+      await wert(p, 'kd', start); await abgleichen(p);
+      if (await p.locator('tr.fehler').count() !== 1) throw new Error(`Zeile kd bei ${start} nicht markiert`);
+      if (!/für kd muss positiv sein/.test(await vorschlagText(p))) throw new Error(`Meldung bei ${start} fehlt`);
+    }
+    await wert(p, 'kd', '1000'); await abgleichen(p);
+  }, /162/, false],
   ['Suche, Entfernen, Reihe wechseln', async p => {
     await grundstellung(p); await groesse(p, 'rho');
     await p.click('tr:has(td.name:text-is("rho")) button:has-text("Entfernen")');

@@ -82,6 +82,7 @@ a.knopf { display: inline-block; margin-top: 0.75rem; border: 1px solid var(--ak
 .freiheiten li.offen { color: var(--fehler); }
 tr.ausserhalb td { background: #fff4e5; }
 .kurve .achse { stroke: var(--leise); }
+.kurve .gitter { stroke: var(--linie); stroke-width: 0.5; }
 .kurve .modell { fill: none; stroke: var(--akzent); stroke-width: 2; }
 .kurve .messpunkt circle { fill: var(--text); }
 .kurve .unschaerfe { stroke: var(--text); stroke-width: 1; }

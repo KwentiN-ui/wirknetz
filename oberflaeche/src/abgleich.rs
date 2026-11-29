@@ -12,7 +12,7 @@ use protokoll::{
 use crate::abgleich_ergebnis::{AbgleichBild, ErgebnisBereich};
 use crate::api::{self, Abgleichstand};
 use crate::arbeit::GroessenSuche;
-use crate::format::zahl;
+use crate::format::{mit_unschaerfe, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
 
 /// Eine feste oder freie Größe der Tabelle. Die Signale zählen ihre Verweise und hängen an
@@ -417,7 +417,7 @@ fn Spalten(reihe: Datenreihe, rollen: RwSignal<Vec<(GroesseInfo, SpaltenRolle)>>
                 .iter()
                 .map(|z| {
                     let text = match z.unschaerfe {
-                        Some(u) => format!("{} ± {}", zahl(z.wert), zahl(u)),
+                        Some(u) => mit_unschaerfe(z.wert, u),
                         None => zahl(z.wert),
                     };
                     view! { <td class="zahl">{text}</td> }

@@ -207,6 +207,14 @@ fn fehler_nach_ursache() {
     assert!(matches!(f, FrageFehler::EingabeUnlesbar { .. }), "{f:?}");
     assert!(f.betrifft_groesse(&GroesseName::neu("kd")));
 
+    // Nicht positiver Start: Fehler der Eingabe, nicht der Reihe.
+    for start in ["-5", "0"] {
+        unbekannt.frei = paare(&[("kd", start)]);
+        let f = b.gleiche_ab(&unbekannt).unwrap_err();
+        assert!(matches!(f, FrageFehler::WertNichtPositiv { .. }), "{f:?}");
+        assert!(f.betrifft_groesse(&GroesseName::neu("kd")));
+    }
+
     // Spalte zugleich fest: Fehler des Abgleichs, der die Spalte nennt.
     let mut fest: Vec<(&str, &str)> = FEST.to_vec();
     fest.push(("U", "0.1"));

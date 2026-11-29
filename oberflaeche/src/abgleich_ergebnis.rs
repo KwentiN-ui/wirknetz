@@ -6,7 +6,8 @@ use protokoll::{
     AbgleichAntwort, Festlegung, Freiheit, GroesseName, Halt, Kurve, Rand, Stand, Verzeichnis,
 };
 
-use crate::format::zahl;
+use crate::achsen;
+use crate::format::{mit_unschaerfe, zahl};
 use crate::teile::{Meldung, MeldungArt, Rest, mit_einheit};
 
 /// Anteil, ab dem eine Größe an einer Kombination beteiligt heißt (wie im Kern).
@@ -237,7 +238,7 @@ const BREITE: f64 = 560.0;
 const HOEHE: f64 = 320.0;
 const LINKS: f64 = 70.0;
 const RECHTS: f64 = 20.0;
-const OBEN: f64 = 20.0;
+const OBEN: f64 = 28.0;
 const UNTEN: f64 = 45.0;
 
 /// Bereich `[min, max]` mit Rand; gleiche Grenzen werden auseinandergezogen.
@@ -293,7 +294,8 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
                 "{} = {}: gemessen {}, Modell {}",
                 k.x.as_ref().map_or_else(|| "Zeile".to_owned(), ToString::to_string),
                 zahl(p.x),
-                zahl(p.messung),
+                p.unschaerfe
+                    .map_or_else(|| zahl(p.messung), |u| mit_unschaerfe(p.messung, u)),
                 zahl(p.modell)
             );
             view! {
@@ -311,6 +313,21 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
         }
     });
     let unten = HOEHE - UNTEN;
+    let senkrecht = achsen::linear(x0, x1).into_iter().map(|t| {
+        let x = px(t.wert);
+        view! {
+            <line class="gitter" x1=x y1=OBEN x2=x y2=unten/>
+            <text x=x y=unten + 16.0 text-anchor="middle">{t.text}</text>
+        }
+    });
+    let waagerecht = achsen::linear(y0, y1).into_iter().map(|t| {
+        let y = py(t.wert);
+        view! {
+            <line class="gitter" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/>
+            <text x=LINKS - 6.0 y=y + 4.0 text-anchor="end">{t.text}</text>
+        }
+    });
+    let gitter = view! { {senkrecht.collect_view()} {waagerecht.collect_view()} };
     view! {
         <div class="bild kurve">
             <svg
@@ -322,12 +339,9 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
             >
                 <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
                 <line class="achse" x1=LINKS y1=OBEN x2=LINKS y2=unten/>
-                <text x=LINKS y=unten + 16.0 text-anchor="start">{zahl(x0)}</text>
-                <text x=BREITE - RECHTS y=unten + 16.0 text-anchor="end">{zahl(x1)}</text>
+                {gitter}
                 <text x=(LINKS + BREITE - RECHTS) / 2.0 y=HOEHE - 8.0 text-anchor="middle">{x_titel.clone()}</text>
-                <text x=LINKS - 6.0 y=unten text-anchor="end">{zahl(y0)}</text>
-                <text x=LINKS - 6.0 y=OBEN + 10.0 text-anchor="end">{zahl(y1)}</text>
-                <text x=LINKS + 6.0 y=OBEN + 10.0 text-anchor="start">{y_titel}</text>
+                <text x=LINKS y=OBEN - 6.0 text-anchor="start">{y_titel}</text>
                 <polyline class="modell" points=linie/>
                 {punkte}
             </svg>

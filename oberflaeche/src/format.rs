@@ -44,6 +44,32 @@ pub fn wirkung(e: protokoll::Exponent) -> String {
     }
 }
 
+/// Wert mit Unschärfe im selben Format: dieselbe Schreibweise und Zehnerpotenz wie
+/// [`zahl`] für den Wert, beide mit so vielen Nachkommastellen, dass auch die erste
+/// geltende Stelle der Unschärfe steht, etwa `0.06200 ± 0.00050` oder `210.0e9 ± 5.0e9`.
+#[must_use]
+pub fn mit_unschaerfe(wert: f64, unschaerfe: f64) -> String {
+    let text = zahl(wert);
+    if !wert.is_finite() || !unschaerfe.is_finite() || unschaerfe <= 0.0 {
+        return format!("{text} ± {}", zahl(unschaerfe));
+    }
+    let (mantisse, hoch) = match text.split_once('e') {
+        Some((m, e)) => (m, e.parse::<i32>().unwrap_or(0)),
+        None => (text.as_str(), 0),
+    };
+    let stellen = mantisse.split_once('.').map_or(0, |(_, n)| n.len());
+    let teiler = 10f64.powi(hoch);
+    let u = unschaerfe / teiler;
+    let noetig = usize::try_from(-zehnerpotenz(u)).unwrap_or(0);
+    let nach = stellen.max(noetig);
+    let w = wert / teiler;
+    if hoch == 0 {
+        format!("{w:.nach$} ± {u:.nach$}")
+    } else {
+        format!("{w:.nach$}e{hoch} ± {u:.nach$}e{hoch}")
+    }
+}
+
 /// `floor(log10(betrag))` für endliche positive Zahlen; liegt zwischen -324 und 308.
 #[expect(
     clippy::cast_possible_truncation,
@@ -93,5 +119,13 @@ mod tests {
             richtung: protokoll::Richtung::KeinEinfluss,
         };
         assert_eq!(wirkung(rauschen), "0");
+    }
+
+    #[test]
+    fn unschaerfe_im_format_des_werts() {
+        assert_eq!(mit_unschaerfe(0.062, 0.0005), "0.06200 ± 0.00050");
+        assert_eq!(mit_unschaerfe(0.030, 0.005), "0.03000 ± 0.00500");
+        assert_eq!(mit_unschaerfe(40.0, 0.25), "40.00 ± 0.25");
+        assert_eq!(mit_unschaerfe(210e9, 5e9), "210.0e9 ± 5.0e9");
     }
 }

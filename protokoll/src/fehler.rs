@@ -79,6 +79,14 @@ pub enum FrageFehler {
         /// Meldung des Kerns.
         text: String,
     },
+    /// Ein fester Wert oder Startwert ist lesbar, aber nicht positiv und endlich. Der Abgleich
+    /// rechnet in `ln`.
+    WertNichtPositiv {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Die Eingabe.
+        eingabe: String,
+    },
     /// Die Angaben eines Abgleichs passen nicht zusammen (Rollen, freie Größen, Unschärfen).
     Abgleich {
         /// Betroffene Größen.
@@ -99,7 +107,8 @@ impl FrageFehler {
     pub fn betrifft_groesse(&self, name: &GroesseName) -> bool {
         match self {
             Self::UnbekannteKennung(Kennung::Groesse(g))
-            | Self::EingabeUnlesbar { groesse: g, .. } => g == name,
+            | Self::EingabeUnlesbar { groesse: g, .. }
+            | Self::WertNichtPositiv { groesse: g, .. } => g == name,
             Self::Struktur { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
             | Self::Abgleich { betroffen, .. } => betroffen.groessen.eintraege().contains(name),
@@ -123,6 +132,7 @@ impl FrageFehler {
                 Kennung::Modell(_) | Kennung::Groesse(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
             )
             | Self::EingabeUnlesbar { .. }
+            | Self::WertNichtPositiv { .. }
             | Self::ModellNichtGeladen { .. }
             | Self::Intern { .. } => false,
         }
@@ -141,6 +151,10 @@ impl fmt::Display for FrageFehler {
                 eingabe,
                 text,
             } => write!(f, "Wert \"{eingabe}\" für {groesse} ist unlesbar: {text}"),
+            Self::WertNichtPositiv { groesse, eingabe } => write!(
+                f,
+                "Wert \"{eingabe}\" für {groesse} muss positiv sein: der Abgleich rechnet mit dem Logarithmus"
+            ),
             Self::Struktur { text, .. }
             | Self::Rechnen { text, .. }
             | Self::Abgleich { text, .. }
