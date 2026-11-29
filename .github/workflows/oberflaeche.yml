@@ -1,0 +1,84 @@
+# Server und Oberfläche. Läuft bei Änderungen an protokoll, dienst, oberflaeche, browser,
+# server, dem Stil oder am Kern (die Tests hier sind die Verträge zwischen Kern und
+# Server). Die Testsuite des Kerns läuft hier nicht.
+name: Oberfläche
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kern/src/**"
+      - "protokoll/**"
+      - "dienst/**"
+      - "oberflaeche/**"
+      - "browser/**"
+      - "server/**"
+      - "stil/**"
+      - "modelle/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - ".github/workflows/oberflaeche.yml"
+  pull_request:
+    paths:
+      - "kern/src/**"
+      - "protokoll/**"
+      - "dienst/**"
+      - "oberflaeche/**"
+      - "browser/**"
+      - "server/**"
+      - "stil/**"
+      - "modelle/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - ".github/workflows/oberflaeche.yml"
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  PAKETE: -p protokoll -p dienst -p oberflaeche -p browser -p server
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml, dazu das WASM-Ziel
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: oberflaeche
+      - uses: cargo-bins/cargo-binstall@main
+      - name: cargo-leptos 0.3.12 (vorgebaut)
+        run: |
+          cargo binstall --no-confirm --locked cargo-leptos@0.3.12
+          cargo leptos --version
+      - name: Format
+        run: cargo fmt $PAKETE --check
+      - name: Kern und Dienst nicht im WASM
+        run: |
+          baum=$(cargo tree -p browser --target wasm32-unknown-unknown -e normal --prefix none)
+          if echo "$baum" | grep -E '^(wirknetz-kern|dienst) '; then
+            echo "::error::wirknetz-kern oder dienst im Abhängigkeitsbaum des Browsers"
+            exit 1
+          fi
+      - name: Clippy nativ
+        run: cargo clippy -p protokoll -p dienst -p server --all-targets -- -D warnings
+      - name: Clippy oberflaeche (Server und Browser)
+        run: |
+          cargo clippy -p oberflaeche --all-targets --features ssr -- -D warnings
+          cargo clippy -p oberflaeche -p browser --target wasm32-unknown-unknown --features oberflaeche/hydrate -- -D warnings
+      - name: Bauen (cargo leptos build --release)
+        run: cargo leptos build --release --precompress
+      - name: Größe der WASM-Datei
+        run: |
+          ls -l target/site/pkg/
+          echo "WASM: $(stat -c %s target/site/pkg/wirknetz.wasm) Bytes, Brotli $(stat -c %s target/site/pkg/wirknetz.wasm.br) Bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tests (Verträge, Seiten, große Kette)
+        run: cargo test -p protokoll -p dienst -p oberflaeche -p server --release -- --nocapture
