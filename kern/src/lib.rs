@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod antwort;
 pub mod ausdruck;
 pub mod id;
 pub mod lesen;
@@ -16,6 +17,11 @@ pub mod modell;
 pub mod rechnen;
 pub mod struktur;
 
+pub use antwort::{
+    AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Ergebnis, Exponent, Nachweis,
+    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe,
+    Wirkung, Zustand,
+};
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion};
 pub use id::{BlockId, GroesseId, TypVec};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};

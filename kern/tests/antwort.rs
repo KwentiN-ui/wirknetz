@@ -1,0 +1,440 @@
+//! Abnahme M3: Antwort in fester Gestalt (Ergebnis, Waage, Stützen, Reichweite) am
+//! Messgerät mit Nachweisen. Toleranz 0,01, sofern nicht anders genannt.
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use std::fmt::Write as _;
+
+use wirknetz_kern::{
+    Antwort, Belegung, Frage, GepruefteFrage, GroesseId, Modell, NachweisFehler, Ort, Reichweite,
+    Richtung, Struktur, StrukturFehler, Zustand, lies_modell,
+};
+
+const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
+
+const BEKANNT_A: [&str; 9] = ["S", "L", "c", "b", "h", "E", "rho", "sig_zul", "b_min"];
+const BEKANNT_B: [&str; 8] = ["S", "L", "c", "E", "rho", "eps", "N", "b_min"];
+
+fn id(modell: &Modell, name: &str) -> GroesseId {
+    modell.groesse_id(name).unwrap()
+}
+
+fn nahe(ist: f64, soll: f64, toleranz: f64, was: &str) {
+    assert!(
+        (ist - soll).abs() <= toleranz,
+        "{was}: {ist:+.4} statt {soll:+.4}"
+    );
+}
+
+fn frage<'m>(
+    struktur: &Struktur<'m>,
+    bekannt: &[&str],
+    gesucht: &[&str],
+    nachweise: &[&str],
+) -> GepruefteFrage<'m> {
+    let modell = struktur.modell();
+    let frage = Frage::aus_namen(modell, bekannt, gesucht)
+        .unwrap()
+        .mit_nachweisen_aus_namen(modell, nachweise)
+        .unwrap();
+    struktur.pruefe(&frage).unwrap()
+}
+
+/// Startwerte der Unbekannten grob wie im Python-Skript.
+fn startwerte(modell: &Modell) -> Belegung {
+    let mut belegung = Belegung::aus_punkt(modell.punkt("Bezug").unwrap());
+    for (name, wert) in [
+        ("W", 2e-6),
+        ("I", 1.5e-8),
+        ("alpha", 0.1),
+        ("d", 0.009),
+        ("P", 9e3),
+        ("w", 5e-4),
+        ("eps", 1e-3),
+        ("k", 2e7),
+        ("g", 0.05),
+        ("N", 0.05),
+        ("m", 1.5),
+    ] {
+        belegung.setze(id(modell, name), wert);
+    }
+    belegung
+}
+
+fn antwort(frage: &GepruefteFrage<'_>, belegung: &Belegung) -> (Antwort, Belegung) {
+    let loesung = Ort::neu(frage, belegung).unwrap().loese().unwrap();
+    (Antwort::aus(&loesung).unwrap(), loesung.belegung())
+}
+
+fn reichweite<'a>(modell: &Modell, antwort: &'a Antwort, block: &str) -> &'a Reichweite {
+    antwort
+        .nachweis(modell.block_id(block).unwrap())
+        .unwrap()
+        .reichweite()
+        .unwrap()
+}
+
+fn faktor(modell: &Modell, r: &Reichweite, ueber: &str) -> f64 {
+    r.abstand(id(modell, ueber)).unwrap().faktor().unwrap()
+}
+
+/// Waage als (Blockname, Beitrag), wie sie die Antwort liefert.
+fn waage(modell: &Modell, antwort: &Antwort, gesucht: &str, ueber: &str) -> Vec<(String, f64)> {
+    antwort
+        .ergebnis(id(modell, gesucht))
+        .unwrap()
+        .wirkung(id(modell, ueber))
+        .unwrap()
+        .waage()
+        .iter()
+        .map(|b| (modell.block(b.block()).unwrap().name().to_owned(), b.wert()))
+        .collect()
+}
+
+/// Prüft die Waage: genannte Blöcke mit Sollwert, alle übrigen höchstens 1e-9.
+fn pruefe_waage(
+    modell: &Modell,
+    antwort: &Antwort,
+    gesucht: &str,
+    ueber: &str,
+    soll: &[(&str, f64)],
+) {
+    let ist = waage(modell, antwort, gesucht, ueber);
+    for (block, wert) in &ist {
+        match soll.iter().find(|(b, _)| b == block) {
+            Some((_, s)) => nahe(*wert, *s, 0.01, &format!("{gesucht} über {ueber}, {block}")),
+            None => assert!(
+                wert.abs() <= 1e-9,
+                "{gesucht} über {ueber}: unerwarteter Beitrag {block} {wert}"
+            ),
+        }
+    }
+    for (block, _) in soll {
+        assert!(
+            ist.iter().any(|(b, _)| b == block),
+            "{gesucht} über {ueber}: {block} fehlt in {ist:?}"
+        );
+    }
+}
+
+/// Jede Waage summiert sich auf ihren Exponenten.
+fn pruefe_summen(antwort: &Antwort) {
+    for ergebnis in antwort.ergebnisse() {
+        for wirkung in ergebnis.wirkungen() {
+            let summe: f64 = wirkung
+                .waage()
+                .iter()
+                .map(wirknetz_kern::Beitrag::wert)
+                .sum();
+            let exponent = wirkung.exponent().wert();
+            assert!(
+                (summe - exponent).abs() <= 1e-9,
+                "Waage {summe} statt Exponent {exponent}"
+            );
+            let betraege: Vec<f64> = wirkung.waage().iter().map(|b| b.wert().abs()).collect();
+            assert!(betraege.windows(2).all(|w| w[0] >= w[1]), "{betraege:?}");
+        }
+    }
+}
+
+#[test]
+fn frage_a_antwort() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &BEKANNT_A, &["eps", "N"], &["Spannungsnachweis"]);
+    let (antwort, _) = antwort(&frage, &startwerte(&modell));
+    pruefe_summen(&antwort);
+
+    // Waage.
+    pruefe_waage(
+        &modell,
+        &antwort,
+        "eps",
+        "h",
+        &[("Widerstandsmoment", -2.00), ("Flaechenmoment", 0.15)],
+    );
+    let eps = antwort.ergebnis(id(&modell, "eps")).unwrap();
+    let ueber_h = eps.wirkung(id(&modell, "h")).unwrap();
+    nahe(ueber_h.exponent().wert(), -1.85, 0.01, "eps über h");
+    assert_eq!(ueber_h.exponent().richtung(), Richtung::Faellt);
+    pruefe_waage(
+        &modell,
+        &antwort,
+        "eps",
+        "b",
+        &[("Widerstandsmoment", -1.00), ("Flaechenmoment", 0.05)],
+    );
+    pruefe_waage(&modell, &antwort, "N", "h", &[("Flaechenmoment", -2.85)]);
+
+    // Stützen von eps: h, c, dann S, b, E gleichauf (Reihenfolge offen), dann L.
+    let stuetzen: Vec<(String, f64)> = antwort
+        .stuetzen_von(id(&modell, "eps"))
+        .unwrap()
+        .liste()
+        .iter()
+        .map(|s| {
+            assert!(s.unschaerfe().is_none());
+            (
+                modell.name(s.bekannt()).unwrap().to_owned(),
+                s.exponent().wert(),
+            )
+        })
+        .collect();
+    let namen: Vec<&str> = stuetzen.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(&namen[..2], &["h", "c"], "{stuetzen:?}");
+    let mut gruppe = namen[2..5].to_vec();
+    gruppe.sort_unstable();
+    assert_eq!(gruppe, vec!["E", "S", "b"], "{stuetzen:?}");
+    for (_, e) in &stuetzen[2..5] {
+        nahe(e.abs(), 0.95, 0.01, "Gruppe S, b, E");
+    }
+    assert_eq!(namen[5], "L", "{stuetzen:?}");
+    // Danach nur Größen ohne Einfluss auf eps.
+    for (name, e) in &stuetzen[6..] {
+        assert!(e.abs() <= 1e-9, "{name}: {e}");
+    }
+    let rho = eps.wirkung(id(&modell, "rho"));
+    assert!(rho.is_none_or(|w| w.exponent().richtung() == Richtung::KeinEinfluss));
+
+    // Spannungsnachweis.
+    let r = reichweite(&modell, &antwort, "Spannungsnachweis");
+    nahe(r.auslastung(), 0.844, 0.01, "eta");
+    assert_eq!(r.zustand(), Zustand::Erfuellt);
+    nahe(faktor(&modell, r, "S"), 1.195, 0.01, "Faktor S");
+    nahe(faktor(&modell, r, "h"), 0.912, 0.01, "Faktor h");
+    // rho wirkt nicht auf eps: kein Abstand.
+    if let Some(a) = r.abstand(id(&modell, "rho")) {
+        assert_eq!(a.exponent().richtung(), Richtung::KeinEinfluss);
+        assert!(a.faktor().is_none());
+    }
+}
+
+#[test]
+fn frage_a_gegenprobe_ueber_s() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &BEKANNT_A, &["eps"], &["Spannungsnachweis"]);
+    let start = startwerte(&modell);
+    let (antwort, geloest) = antwort(&frage, &start);
+    let f = faktor(
+        &modell,
+        reichweite(&modell, &antwort, "Spannungsnachweis"),
+        "S",
+    );
+    let mut neu = geloest.clone();
+    let s = id(&modell, "S");
+    neu.setze(s, start.wert(s).unwrap() * f);
+    let (antwort, _) = self::antwort(&frage, &neu);
+    let eta = reichweite(&modell, &antwort, "Spannungsnachweis").auslastung();
+    assert!((0.97..=1.03).contains(&eta), "eta = {eta}");
+}
+
+fn frage_b_start(modell: &Modell) -> Belegung {
+    let struktur = Struktur::neu(modell);
+    let a = frage(&struktur, &BEKANNT_A, &["eps", "N"], &[]);
+    let (_, mut belegung) = antwort(&a, &startwerte(modell));
+    for (name, wert) in [("eps", 1e-3), ("N", 0.05), ("b_min", 0.030)] {
+        belegung.setze(id(modell, name), wert);
+    }
+    for g in ["S", "L", "c", "E", "rho"] {
+        let bezug = modell.punkt("Bezug").unwrap();
+        let wert = Belegung::aus_punkt(bezug).wert(id(modell, g)).unwrap();
+        belegung.setze(id(modell, g), wert);
+    }
+    belegung
+}
+
+#[test]
+fn frage_b_antwort_und_gegenprobe() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &BEKANNT_B, &["b", "h"], &["Mindestbreite"]);
+    let start = frage_b_start(&modell);
+    let (antwort, geloest) = antwort(&frage, &start);
+    pruefe_summen(&antwort);
+    let r = reichweite(&modell, &antwort, "Mindestbreite");
+    nahe(r.auslastung(), 0.398, 0.01, "eta");
+    assert_eq!(r.zustand(), Zustand::Erfuellt);
+    nahe(faktor(&modell, r, "L"), 1.26, 0.01, "Faktor L");
+    nahe(faktor(&modell, r, "c"), 0.733, 0.01, "Faktor c");
+    nahe(faktor(&modell, r, "eps"), 1.36, 0.01, "Faktor eps");
+    // b_min ist selbst Port: Exponent 1, Faktor 1/eta.
+    let b_min = r.abstand(id(&modell, "b_min")).unwrap();
+    nahe(b_min.exponent().wert(), 1.0, 1e-12, "eta über b_min");
+
+    // Gegenprobe über L.
+    let f = faktor(&modell, r, "L");
+    let mut neu = geloest;
+    let l = id(&modell, "L");
+    neu.setze(l, start.wert(l).unwrap() * f);
+    let (antwort, _) = self::antwort(&frage, &neu);
+    let eta = reichweite(&modell, &antwort, "Mindestbreite").auslastung();
+    assert!((0.97..=1.03).contains(&eta), "eta = {eta}");
+}
+
+/// Dieselbe Gleichung in zwei Schreibweisen: gleiche Beiträge, unabhängig von der
+/// Zeilenskalierung des Lösers.
+#[test]
+fn waage_haengt_nicht_von_der_schreibweise_ab() {
+    let mut beitraege = Vec::new();
+    for gleichung in ["W = b*h^2/6", "6*W - b*h^2 = 0", "W*1e9 = b*h^2/6*1e9"] {
+        let text = format!(
+            "groesse W [1]\ngroesse b [1]\ngroesse h [1]\ngroesse z [1]\n\
+             block Moment: {gleichung}\nblock Ziel: z = 3/W + W\n"
+        );
+        let modell = lies_modell(&text).unwrap();
+        let struktur = Struktur::neu(&modell);
+        let frage = frage(&struktur, &["b", "h"], &["z"], &[]);
+        let mut belegung = Belegung::neu();
+        for (name, wert) in [("b", 0.5), ("h", 0.3), ("W", 1.0), ("z", 1.0)] {
+            belegung.setze(id(&modell, name), wert);
+        }
+        let (antwort, _) = antwort(&frage, &belegung);
+        pruefe_summen(&antwort);
+        let w = waage(&modell, &antwort, "z", "h");
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].0, "Moment");
+        beitraege.push(w[0].1);
+    }
+    for b in &beitraege[1..] {
+        assert!((b - beitraege[0]).abs() <= 1e-12, "{beitraege:?}");
+    }
+}
+
+#[test]
+fn nachweis_muss_ungleichung_sein() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let gleichung = Frage::aus_namen(&modell, &BEKANNT_A, &["eps"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(&modell, &["Widerstandsmoment"])
+        .unwrap();
+    assert_eq!(
+        struktur.pruefe(&gleichung).unwrap_err(),
+        StrukturFehler::KeineUngleichung {
+            block: "Widerstandsmoment".to_owned()
+        }
+    );
+    assert_eq!(
+        Frage::aus_namen(&modell, &BEKANNT_A, &["eps"])
+            .unwrap()
+            .mit_nachweisen_aus_namen(&modell, &["Gibtsnicht"])
+            .unwrap_err(),
+        StrukturFehler::UnbekannterBlock {
+            name: "Gibtsnicht".to_owned()
+        }
+    );
+}
+
+#[test]
+fn nachweis_bringt_seine_ports_in_den_ausschnitt() {
+    // Gesucht nur N; der Spannungsnachweis braucht eps, das dadurch mitgelöst wird.
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &BEKANNT_A, &["N"], &["Spannungsnachweis"]);
+    assert_eq!(frage.gesucht(), &[id(&modell, "N")]);
+    assert!(frage.ziele().contains(&id(&modell, "eps")));
+    let (antwort, _) = antwort(&frage, &startwerte(&modell));
+    assert_eq!(antwort.ergebnisse().len(), 1);
+    let r = reichweite(&modell, &antwort, "Spannungsnachweis");
+    nahe(r.auslastung(), 0.844, 0.01, "eta");
+}
+
+#[test]
+fn nicht_positive_seite_betrifft_nur_den_nachweis() {
+    let modell = lies_modell(
+        "groesse x [1]\ngroesse k [1]\nblock A: x = 2*k\n\
+         block Unsinn: x - 3*k <= k\nblock Gut: x <= 4*k\n",
+    )
+    .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &["k"], &["x"], &["Unsinn", "Gut"]);
+    let mut belegung = Belegung::neu();
+    belegung.setze(id(&modell, "k"), 1.0);
+    belegung.setze(id(&modell, "x"), 1.0);
+    let (antwort, _) = antwort(&frage, &belegung);
+    let unsinn = antwort
+        .nachweis(modell.block_id("Unsinn").unwrap())
+        .unwrap()
+        .reichweite();
+    let Err(NachweisFehler::SeiteNichtPositiv { links, .. }) = unsinn else {
+        panic!("SeiteNichtPositiv erwartet, nicht {unsinn:?}");
+    };
+    assert!((links + 1.0).abs() < 1e-12);
+    assert!(unsinn.unwrap_err().to_string().contains("positiv"));
+    let gut = reichweite(&modell, &antwort, "Gut");
+    nahe(gut.auslastung(), 0.5, 1e-12, "eta");
+    // x = 2k, eta = x / 4k hängt nicht von k ab.
+    let k = gut.abstand(id(&modell, "k")).unwrap();
+    assert_eq!(k.exponent().richtung(), Richtung::KeinEinfluss);
+    assert!(k.faktor().is_none());
+    assert_eq!(
+        antwort.ergebnisse()[0].wirkungen()[0].exponent().richtung(),
+        Richtung::Steigt
+    );
+}
+
+#[test]
+fn verletzter_nachweis() {
+    let modell =
+        lies_modell("groesse x [1]\ngroesse k [1]\nblock A: x = k^2\nblock Grenze: x <= 3\n")
+            .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &["k"], &["x"], &["Grenze"]);
+    let mut belegung = Belegung::neu();
+    belegung.setze(id(&modell, "k"), 2.0);
+    belegung.setze(id(&modell, "x"), 1.0);
+    let (antwort, _) = antwort(&frage, &belegung);
+    let r = reichweite(&modell, &antwort, "Grenze");
+    assert_eq!(r.zustand(), Zustand::Verletzt);
+    nahe(r.auslastung(), 4.0 / 3.0, 1e-12, "eta");
+    // eta = k^2/3: Faktor sqrt(3/4) exakt, da der Exponent konstant ist.
+    nahe(
+        faktor(&modell, r, "k"),
+        (0.75_f64).sqrt(),
+        1e-12,
+        "Faktor k",
+    );
+}
+
+/// Kette `x0 = k`, `x_i = 1.001 * x_(i-1)`: Antwort für das letzte Glied.
+#[test]
+fn antwort_fuer_lange_kette() {
+    let mut zeiten = Vec::new();
+    for glieder in [999_usize, 99_999] {
+        let mut text = String::from("groesse k [1]\ngroesse x0 [1]\nblock K: x0 = k\n");
+        for i in 1..=glieder {
+            let p = i - 1;
+            writeln!(text, "groesse x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
+        }
+        let modell = lies_modell(&text).unwrap();
+        let struktur = Struktur::neu(&modell);
+        let letzte = format!("x{glieder}");
+        let frage = frage(&struktur, &["k"], &[&letzte], &[]);
+        let mut belegung = Belegung::neu();
+        for g in frage.groessen_im_ausschnitt() {
+            belegung.setze(g, 1.0);
+        }
+        let t = std::time::Instant::now();
+        let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
+        let zeit_loesen = t.elapsed();
+        let t = std::time::Instant::now();
+        let antwort = Antwort::aus(&loesung).unwrap();
+        let zeit = t.elapsed();
+        println!(
+            "Kette mit {} Blöcken: lösen mit Adjungierter {zeit_loesen:.2?}, Antwort {zeit:.2?}",
+            frage.anzahl_bloecke()
+        );
+        zeiten.push(zeit.as_secs_f64());
+        let w = waage(&modell, &antwort, &letzte, "k");
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].0, "K");
+        nahe(w[0].1, 1.0, 1e-9, "Beitrag K");
+    }
+    // Linear: 100-mal so lang darf höchstens grob 100-mal so lange dauern (quadratisch
+    // wären 10 000). Untere Grenze gegen Messrauschen bei sehr kurzen Zeiten.
+    assert!(zeiten[1] <= 1000.0 * zeiten[0].max(1e-4), "{zeiten:?}");
+}
