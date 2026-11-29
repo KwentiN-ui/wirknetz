@@ -1,0 +1,254 @@
+//! Bereich 2: Antwort in fester Gestalt, immer in dieser Reihenfolge: Ergebnis, Waage,
+//! Stützen, Reichweite.
+
+use std::fmt::Write as _;
+
+use leptos::prelude::*;
+use protokoll::{Abstand, Antwort, NachweisStand, Verzeichnis};
+
+use crate::arbeit::Hervor;
+use crate::format::{wirkung, zahl};
+use crate::teile::{Balken, Meldung, MeldungArt, Rest, mit_einheit, richtung, zustand};
+
+fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
+    verzeichnis.groesse(name).map_or("", |g| g.einheit.as_str())
+}
+
+/// Die Antwort.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Leptos-Komponenten erhalten ihre Eigenschaften als Wert"
+)]
+#[component]
+pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
+    let v = &antwort.verzeichnis;
+    let hinweis = {
+        let a = &antwort.ausschnitt;
+        let mut text = format!(
+            "Ausschnitt: {} Größen, {} Blöcke, {} Newton-Schritte.",
+            a.groessen, a.bloecke, a.schritte
+        );
+        let s = antwort.start_auskunft;
+        let mut herkunft = Vec::new();
+        if s.aus_werten > 0 {
+            herkunft.push(format!("{} aus Werten", s.aus_werten));
+        }
+        if s.bereichsmitte > 0 {
+            herkunft.push(format!("{} aus Bereichsmitte", s.bereichsmitte));
+        }
+        if s.bei_eins > 0 {
+            herkunft.push(format!("{} bei 1", s.bei_eins));
+        }
+        if s.nach_anlauf > 0 {
+            herkunft.push(format!("{} erst nach weiterem Anlauf", s.nach_anlauf));
+        }
+        if !herkunft.is_empty() {
+            let _ = write!(text, " Start der Teile: {}", herkunft.join(", "));
+            if s.anlaeufe > 0 {
+                let _ = write!(text, "; {} weitere Anläufe", s.anlaeufe);
+            }
+            text.push('.');
+        }
+        text
+    };
+    view! {
+        <p class="rest">{hinweis}</p>
+        <h3>"Ergebnis"</h3>
+        {ergebnis(&antwort)}
+        <h3>"Waage"</h3>
+        {waage(&antwort)}
+        <h3>"Stützen"</h3>
+        {stuetzen(&antwort)}
+        <h3>"Reichweite"</h3>
+        {reichweite(&antwort, v)}
+    }
+}
+
+fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
+    let v = &antwort.verzeichnis;
+    antwort
+        .ergebnisse
+        .iter()
+        .map(|e| {
+            let kopf = format!(
+                "{} = {}",
+                e.gesucht,
+                mit_einheit(e.wert, einheit(v, &e.gesucht))
+            );
+            let zeilen = e
+                .wirkungen
+                .eintraege()
+                .iter()
+                .map(|w| {
+                    view! {
+                        <tr>
+                            <td class="name">{w.bekannt.to_string()}</td>
+                            <td>{richtung(w.exponent.richtung)}</td>
+                            <td class="zahl">{wirkung(w.exponent)}</td>
+                        </tr>
+                    }
+                })
+                .collect_view();
+            let gezeigt = e.wirkungen.eintraege().len();
+            let gesamt = e.wirkungen.gesamt();
+            view! {
+                <p class="ergebnis">{kopf}</p>
+                <table>
+                    <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Exponent"</th></tr></thead>
+                    <tbody>{zeilen}</tbody>
+                </table>
+                <Rest gezeigt gesamt/>
+            }
+        })
+        .collect_view()
+}
+
+fn waage(antwort: &Antwort) -> impl IntoView + use<> {
+    let hervor = use_context::<Hervor>();
+    antwort
+        .ergebnisse
+        .iter()
+        .flat_map(|e| e.wirkungen.eintraege().iter().map(move |w| (e, w)))
+        .filter(|(_, w)| !w.waage.eintraege().is_empty())
+        .map(|(e, w)| {
+            let groesster = w
+                .waage
+                .eintraege()
+                .iter()
+                .map(|b| b.wert.abs())
+                .fold(0.0, f64::max);
+            let balken = w
+                .waage
+                .eintraege()
+                .iter()
+                .map(|b| {
+                    let name = b.block.clone();
+                    let ist_hervor = {
+                        let name = name.clone();
+                        Signal::derive(move || {
+                            hervor.is_some_and(|h| h.0.with(|x| x.as_ref() == Some(&name)))
+                        })
+                    };
+                    let rein = {
+                        let name = name.clone();
+                        move |_| {
+                            if let Some(h) = hervor {
+                                h.0.set(Some(name.clone()));
+                            }
+                        }
+                    };
+                    let raus = move |_| {
+                        if let Some(h) = hervor {
+                            h.0.set(None);
+                        }
+                    };
+                    let anteil = if groesster > 0.0 { b.wert.abs() / groesster } else { 0.0 };
+                    view! {
+                        <div on:mouseenter=rein on:mouseleave=raus>
+                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor/>
+                        </div>
+                    }
+                })
+                .collect_view();
+            let kopf = format!(
+                "{} über {}: Exponent {}",
+                e.gesucht,
+                w.bekannt,
+                wirkung(w.exponent)
+            );
+            let gezeigt = w.waage.eintraege().len();
+            let gesamt = w.waage.gesamt();
+            view! {
+                <div class="waage">
+                    <p class="waage-kopf">{kopf}</p>
+                    {balken}
+                    <Rest gezeigt gesamt/>
+                </div>
+            }
+        })
+        .collect_view()
+}
+
+fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
+    antwort
+        .stuetzen
+        .iter()
+        .map(|s| {
+            let reihe = s
+                .liste
+                .eintraege()
+                .iter()
+                .map(|st| {
+                    view! {
+                        <li><span class="name">{st.bekannt.to_string()}</span> " " {wirkung(st.exponent)}</li>
+                    }
+                })
+                .collect_view();
+            let gezeigt = s.liste.eintraege().len();
+            let gesamt = s.liste.gesamt();
+            view! {
+                <p>{format!("{}:", s.gesucht)}</p>
+                <ol class="stuetzen">{reihe}</ol>
+                <Rest gezeigt gesamt/>
+            }
+        })
+        .collect_view()
+}
+
+fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
+    if antwort.nachweise.is_empty() {
+        return view! { <p class="rest">"Kein Nachweis gewählt."</p> }.into_any();
+    }
+    antwort
+        .nachweise
+        .iter()
+        .map(|n| {
+            let formel = v.block(&n.block).map(|b| b.formel.clone()).unwrap_or_default();
+            let inhalt = match &n.stand {
+                NachweisStand::NichtBewertbar { text } => {
+                    view! { <Meldung art=MeldungArt::Fehler text=text.clone()/> }.into_any()
+                }
+                NachweisStand::Bewertet(r) => {
+                    let zeilen = r
+                        .abstaende
+                        .eintraege()
+                        .iter()
+                        .map(|a| {
+                            let faktor = match a.abstand {
+                                Abstand::Faktor(f) => zahl(f),
+                                Abstand::Fern => "fern (außerhalb 0.1 bis 10)".to_owned(),
+                                Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
+                            };
+                            view! {
+                                <tr>
+                                    <td class="name">{a.bekannt.to_string()}</td>
+                                    <td class="zahl">{wirkung(a.exponent)}</td>
+                                    <td class="zahl">{faktor}</td>
+                                </tr>
+                            }
+                        })
+                        .collect_view();
+                    let gezeigt = r.abstaende.eintraege().len();
+                    let gesamt = r.abstaende.gesamt();
+                    view! {
+                        <p>{format!("Auslastung {}, {}", zahl(r.auslastung), zustand(r.zustand))}</p>
+                        <table>
+                            <thead><tr><th>"über"</th><th>"Exponent der Auslastung"</th><th>"Faktor bis Auslastung 1"</th></tr></thead>
+                            <tbody>{zeilen}</tbody>
+                        </table>
+                        <Rest gezeigt gesamt/>
+                        <p class="rest">"Abstandsfaktoren: Näherung erster Ordnung."</p>
+                    }
+                    .into_any()
+                }
+            };
+            view! {
+                <div class="nachweis">
+                    <p><span class="name">{n.block.to_string()}</span> ": " <code>{formel}</code></p>
+                    {inhalt}
+                </div>
+            }
+        })
+        .collect_view()
+        .into_any()
+}

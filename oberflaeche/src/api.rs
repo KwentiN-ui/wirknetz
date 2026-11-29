@@ -1,0 +1,130 @@
+//! Server-Funktionen. Im Browser sind sie Netzaufrufe, auf dem Server rufen sie nur
+//! `dienst` auf. Rechnen läuft auf einem Faden für blockierende Arbeit, nicht auf dem
+//! Laufzeit-Faden.
+
+use protokoll::{BlockInfo, Frage, GroesseInfo, Liste, ModellName, PunktInfo};
+use serde::{Deserialize, Serialize};
+
+/// Was die Arbeitsseite beim Öffnen braucht: Angaben zu den Größen und Nachweisen aus der
+/// Adresse und die Punkte des Modells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Startdaten {
+    /// Größen der Frage in der Adresse.
+    pub groessen: Vec<GroesseInfo>,
+    /// Nachweise der Frage in der Adresse.
+    pub nachweise: Vec<BlockInfo>,
+    /// Punkte des Modells.
+    pub punkte: Liste<PunktInfo>,
+}
+
+pub use endpunkte::*;
+
+/// Die Server-Funktionen. Das Makro `server` erzeugt je Funktion eine Struktur für die
+/// Argumente, deren Felder keine Doku tragen können.
+#[expect(
+    missing_docs,
+    reason = "Felder der vom Makro server erzeugten Argument-Strukturen"
+)]
+mod endpunkte {
+    #[cfg(feature = "ssr")]
+    use leptos::prelude::use_context;
+    use leptos::prelude::{ServerFnError, server};
+    use leptos::server_fn::codec::Json;
+    use protokoll::{
+        Antwort, BlockInfo, Frage, FrageFehler, GroesseInfo, Liste, ModellEintrag, SuchAnfrage,
+    };
+    #[cfg(feature = "ssr")]
+    use protokoll::{BlockName, GroesseName};
+
+    use super::Startdaten;
+
+    #[cfg(feature = "ssr")]
+    async fn im_dienst<T: Send + 'static>(
+        arbeit: impl FnOnce(&dienst::Bestand) -> T + Send + 'static,
+    ) -> Result<T, ServerFnError> {
+        let bestand: std::sync::Arc<dienst::Bestand> =
+            use_context().ok_or_else(|| ServerFnError::new("Bestand fehlt im Kontext"))?;
+        tokio::task::spawn_blocking(move || arbeit(&bestand))
+            .await
+            .map_err(|f| ServerFnError::new(f.to_string()))
+    }
+
+    /// Anfrage 1: Modellliste.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json)]
+    pub async fn modellliste() -> Result<Liste<ModellEintrag>, ServerFnError> {
+        im_dienst(dienst::Bestand::modellliste).await
+    }
+
+    /// Anfrage 2: Größen suchen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn groessen_suchen(
+        anfrage: SuchAnfrage,
+    ) -> Result<Result<Liste<GroesseInfo>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.suche_groessen(&anfrage)).await
+    }
+
+    /// Ungleichungs-Blöcke suchen, die als Nachweis gewählt werden können.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn nachweise_suchen(
+        anfrage: SuchAnfrage,
+    ) -> Result<Result<Liste<BlockInfo>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.suche_nachweise(&anfrage)).await
+    }
+
+    /// Anfrage 3 und die Angaben zu den Kennungen der Adresse.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn arbeitsstand(
+        frage: Frage,
+    ) -> Result<Result<Startdaten, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| {
+            let namen: Vec<GroesseName> =
+                frage.groessen.iter().map(|e| e.groesse.clone()).collect();
+            let nachweise: Vec<BlockName> = frage.nachweise.clone();
+            Ok(Startdaten {
+                groessen: b.beschreibe_groessen(&frage.modell, &namen)?,
+                nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
+                punkte: b.punkte(&frage.modell)?,
+            })
+        })
+        .await
+    }
+
+    /// Anfrage 4: Frage stellen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn frage_stellen(
+        frage: Frage,
+    ) -> Result<Result<Antwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.frage(&frage)).await
+    }
+}
+
+/// Die Adresse der Arbeitsseite für eine Frage.
+#[must_use]
+pub fn adresse(frage: &Frage) -> String {
+    let abfrage: leptos_router::params::ParamsMap = frage.als_abfrage().into_iter().collect();
+    format!("/modell/{}{}", frage.modell, abfrage.to_query_string())
+}
+
+/// Liest die Frage aus Modellname und Abfrageteil.
+#[must_use]
+pub fn frage_aus(modell: &ModellName, abfrage: &leptos_router::params::ParamsMap) -> Frage {
+    Frage::aus_abfrage(
+        modell.clone(),
+        abfrage.into_iter().map(|(k, v)| (k.as_ref(), v)),
+    )
+}

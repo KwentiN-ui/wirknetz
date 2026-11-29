@@ -3,3 +3,42 @@
 wirknetz ist ein Werkzeug für die Auslegung technischer Systeme, in dem ein Modell aus Größen und ungerichteten Blöcken besteht, die beschreiben, wie diese Größen zusammenhängen.
 Eine Frage legt fest, welche Größen bekannt und welche gesucht sind, und wirknetz rechnet nur den Ausschnitt des Modells, von dem die Antwort abhängt.
 Die Antwort nennt Werte und lokale Exponenten (wie stark jede gesuchte Größe auf jede bekannte reagiert), damit Zusammenhänge auch in sehr großen Modellen sichtbar bleiben.
+
+## Starten
+
+Voraussetzung ist `rustup`; die Toolchain steht in `rust-toolchain.toml`.
+
+```sh
+./starten.sh
+```
+
+baut alles und startet den Server auf <http://127.0.0.1:3000> mit den Modellen aus `modelle/`. Beim ersten Mal installiert das Skript `cargo-leptos` 0.3.12. Weitere Argumente gehen an den Server, etwa `./starten.sh --adresse 127.0.0.1:8080`.
+
+Dasselbe in zwei Befehlen:
+
+```sh
+cargo leptos build --release --precompress
+target/release/wirknetz-server --modelle modelle [--adresse 127.0.0.1:3000]
+```
+
+`--precompress` sorgt dafür, dass cargo-leptos zuerst WASM und CSS und danach den Server baut. Der Server bettet diese Dateien ein, `target/release/wirknetz-server` läuft danach auch allein, an jedem Ort. Liegt `target/site/pkg` neben dem Aufruf, liefert der Server die Dateien von dort (praktisch beim Entwickeln).
+
+## Aufbau
+
+| Crate | Aufgabe |
+| --- | --- |
+| `kern` | Rechenkern: Formeln, Modell, Textformat, Strukturanalyse, Rechnen, Antwort. Keine Ein- und Ausgabe. |
+| `protokoll` | Datentypen auf der Leitung zwischen Server und Browser (serde), ohne Kern. |
+| `dienst` | Hält die Modelle, übersetzt Protokoll in Kern-Aufrufe und zurück, rechnet die Lage des Blockbilds. Nur nativ. |
+| `oberflaeche` | Leptos-Komponenten und Server-Funktionen. |
+| `browser` | Einstieg für die Hydration im Browser (WASM). Kern und Dienst kommen darin nicht vor. |
+| `server` | Binary `wirknetz-server`: axum, Leptos-Routen, statische Dateien. |
+
+## Klickfolgen im Browser
+
+`pruefung/folgen.js` klickt Folgen aus Suche, Punkt, Nachweis und „Fragen“ gegen einen
+laufenden Server und meldet Panik, Seitenfehler und Fehlermeldungen. Es läuft nicht in
+der CI, sondern lokal mit Playwright:
+
+    ./starten.sh --adresse 127.0.0.1:3000 &
+    node pruefung/folgen.js http://127.0.0.1:3000

@@ -22,7 +22,7 @@ pub use antwort::{
     FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
     SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe, Wirkung, Zustand,
 };
-pub use ausdruck::{Ausdruck, FormelFehler, Funktion};
+pub use ausdruck::{Ausdruck, FormelFehler, Funktion, lies_zahl};
 pub use id::{BlockId, GroesseId, TypVec};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{

@@ -1,0 +1,35 @@
+//! Datentypen, die zwischen Server und Browser über die Leitung gehen.
+//!
+//! Das Protokoll kennt den Rechenkern nicht. Kennungen auf der Leitung sind die Namen aus
+//! dem Modell, jeweils als eigener Typ ([`GroesseName`], [`BlockName`], ...). Der Server
+//! prüft jede Kennung gegen das Modell, bevor er damit rechnet.
+//!
+//! Richtung Server gehen Zahlen als Text, so wie eingegeben; der Server liest sie mit der
+//! Zahlenregel des Kerns. Richtung Browser gehen Zahlen als `f64`.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod antwort;
+mod bild;
+mod fehler;
+mod frage;
+mod kennung;
+
+pub use antwort::{
+    Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, BlockForm, BlockInfo,
+    Ergebnis, Exponent, GroesseInfo, LadeFehler, Liste, ModellEintrag, ModellZustand, Nachweis,
+    NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Startauskunft, Stuetze, Stuetzen,
+    Verzeichnis, Wirkung, Zustand,
+};
+pub use bild::{BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage};
+pub use fehler::{Betroffen, FrageFehler, Kennung};
+pub use frage::{Eintrag, Frage, Rolle, SuchAnfrage};
+pub use kennung::{BlockName, GroesseName, ModellName, PunktName};
+
+/// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem
+/// Modell wächst, geht unbegrenzt zum Browser.
+pub const HOECHSTENS: usize = 50;
+
+/// Höchstzahl der Knoten eines Blockbilds. Größere Ausschnitte kommen ohne Bild.
+pub const GRENZE_BILD: usize = 300;

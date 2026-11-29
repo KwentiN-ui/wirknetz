@@ -1,9 +1,25 @@
+# Rechenkern. Läuft nur, wenn sich der Kern, die Modelle oder der Bau ändern; Änderungen
+# nur an Server und Oberfläche lösen ihn nicht aus.
 name: CI
 
 on:
   push:
     branches: [main]
+    paths:
+      - "kern/**"
+      - "modelle/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - ".github/workflows/ci.yml"
   pull_request:
+    paths:
+      - "kern/**"
+      - "modelle/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "clippy.toml"
+      - ".github/workflows/ci.yml"
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,11 +33,13 @@ jobs:
       - name: Toolchain aus rust-toolchain.toml
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: kern
       - name: Format
-        run: cargo fmt --all --check
+        run: cargo fmt -p wirknetz-kern --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy -p wirknetz-kern --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test -p wirknetz-kern
       - name: Tests (Release, mit Zeitmessung)
-        run: cargo test --workspace --release -- --nocapture
+        run: cargo test -p wirknetz-kern --release -- --nocapture

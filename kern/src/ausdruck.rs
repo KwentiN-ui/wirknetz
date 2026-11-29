@@ -434,6 +434,41 @@ where
     Ok(ergebnis)
 }
 
+/// Liest eine einzelne Zahl mit derselben Zahlenregel wie die Formeln (`50e3`, `1.5e-3`,
+/// `.5`), wahlweise mit Vorzeichen und umgebendem Leerraum. Gedacht für Eingaben von
+/// außen, damit es nur eine Grammatik für Zahlen gibt.
+///
+/// # Errors
+/// [`FormelFehler`]: leer ([`FormelFehler::EndeZuFrueh`]), keine Zahl
+/// ([`FormelFehler::WertErwartet`], [`FormelFehler::KeineZahl`]), nicht endlich
+/// ([`FormelFehler::ZahlNichtEndlich`]) oder Text nach der Zahl
+/// ([`FormelFehler::UnerwartetesZeichen`]).
+pub fn lies_zahl(text: &str) -> Result<f64, FormelFehler> {
+    let finde = |_: &str| None::<GroesseId>;
+    let mut leser = Leser {
+        text,
+        pos: 0,
+        tiefe: 0,
+        finde: &finde,
+    };
+    let vorzeichen = if leser.nimm(b'-') {
+        -1.0
+    } else {
+        leser.nimm(b'+');
+        1.0
+    };
+    match leser.naechstes() {
+        Some(z) if z.is_ascii_digit() || z == b'.' => {}
+        Some(_) => return Err(FormelFehler::WertErwartet { stelle: leser.pos }),
+        None => return Err(FormelFehler::EndeZuFrueh { stelle: leser.pos }),
+    }
+    let wert = leser.zahl_wert()?;
+    if leser.naechstes().is_some() {
+        return Err(FormelFehler::UnerwartetesZeichen { stelle: leser.pos });
+    }
+    Ok(vorzeichen * wert)
+}
+
 struct Leser<'a, F> {
     text: &'a str,
     pos: usize,
@@ -576,6 +611,10 @@ where
     }
 
     fn zahl(&mut self) -> Result<Ausdruck, FormelFehler> {
+        self.zahl_wert().map(Zahl)
+    }
+
+    fn zahl_wert(&mut self) -> Result<f64, FormelFehler> {
         let start = self.pos;
         self.solange(|z| z.is_ascii_digit());
         if self.byte() == Some(b'.') {
@@ -606,7 +645,7 @@ where
                 text: stueck.to_owned(),
             });
         }
-        Ok(Zahl(zahl))
+        Ok(zahl)
     }
 
     fn name(&mut self) -> Result<Knoten, FormelFehler> {
