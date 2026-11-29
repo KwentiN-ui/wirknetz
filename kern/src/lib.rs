@@ -1,0 +1,22 @@
+//! Rechenkern von wirknetz.
+//!
+//! Ein [`Modell`] besteht aus [`Groesse`]n und ungerichteten [`Block`]en. Es entsteht
+//! aus dem Textformat ([`lesen::lies_modell`]) oder über den [`ModellBauer`] und ist danach
+//! immer gültig: alle Kennungen zeigen auf vorhandene Einträge, Namen sind eindeutig.
+//!
+//! Die Bibliothek liest und schreibt keine Dateien und gibt nichts auf die Konsole aus.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod ausdruck;
+pub mod id;
+pub mod lesen;
+pub mod modell;
+
+pub use ausdruck::{Ausdruck, FormelFehler, Funktion};
+pub use id::{BlockId, GroesseId, TypVec};
+pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
+pub use modell::{
+    Art, Bereich, Block, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt, StaerkePort,
+};
