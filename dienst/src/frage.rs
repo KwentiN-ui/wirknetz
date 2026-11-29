@@ -5,10 +5,10 @@ use std::collections::BTreeSet;
 use protokoll::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BlockName, Ergebnis,
     Exponent, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis, NachweisStand, Reichweite,
-    Richtung, Rolle, Stuetze, Stuetzen, Verzeichnis, Wirkung, Zustand,
+    Richtung, Rolle, Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wirkung, Zustand,
 };
 use wirknetz_kern::{
-    Belegung, BlockId, GepruefteFrage, GroesseId, Modell, Ort, RechenFehler, StrukturFehler,
+    Belegung, BlockId, GepruefteFrage, GroesseId, Modell, Ort, RechenFehler, Start, StrukturFehler,
     lies_zahl,
 };
 
@@ -18,7 +18,7 @@ use crate::text::{block_info, groesse_info};
 
 impl Bestand {
     /// Stellt eine Frage. Jede Kennung wird gegen das Modell geprüft, jede Zahl mit der
-    /// Zahlenregel des Kerns gelesen. Unbekannte ohne Startwert starten bei 1.
+    /// Zahlenregel des Kerns gelesen. Startwerte wählt der Kern; die Antwort sagt, woher sie kamen.
     ///
     /// # Errors
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
@@ -77,14 +77,6 @@ impl Bestand {
             .pruefe(&kern_frage)
             .map_err(|f| struktur_fehler(&f))?;
 
-        let mut start_bei_eins = Vec::new();
-        for g in geprueft.unbekannte() {
-            if belegung.wert(g).is_none() {
-                belegung.setze(g, 1.0);
-                start_bei_eins.push(g);
-            }
-        }
-
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
             .map_err(|f| rechen_fehler(&f))?;
@@ -101,14 +93,7 @@ impl Bestand {
             verzeichnis_g: BTreeSet::new(),
             verzeichnis_b: BTreeSet::new(),
         }
-        .antwort(
-            frage,
-            &geprueft,
-            &loesung,
-            &antwort,
-            blockbild,
-            &start_bei_eins,
-        )
+        .antwort(frage, &geprueft, &loesung, &antwort, blockbild)
     }
 }
 
@@ -220,7 +205,6 @@ impl Uebersetzer<'_> {
         loesung: &wirknetz_kern::Loesung<'_, '_>,
         antwort: &wirknetz_kern::Antwort,
         blockbild: protokoll::Blockbild,
-        start_bei_eins: &[GroesseId],
     ) -> Result<Antwort, FrageFehler> {
         let ergebnisse = antwort
             .ergebnisse()
@@ -260,7 +244,6 @@ impl Uebersetzer<'_> {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let nachweise = self.nachweise(antwort)?;
-        let start_bei_eins = self.liste(start_bei_eins, |s, g| s.g(*g))?;
         if let protokoll::Blockbild::Bild(lage) = &blockbild {
             for knoten in &lage.knoten {
                 match &knoten.art {
@@ -299,7 +282,7 @@ impl Uebersetzer<'_> {
                 bloecke: geprueft.anzahl_bloecke(),
                 schritte: loesung.schritte(),
             },
-            start_bei_eins,
+            start_auskunft: startauskunft(loesung),
             start: frage.start.clone(),
             ergebnisse,
             stuetzen,
@@ -308,6 +291,22 @@ impl Uebersetzer<'_> {
             verzeichnis,
         })
     }
+}
+
+fn startauskunft(loesung: &wirknetz_kern::Loesung<'_, '_>) -> Startauskunft {
+    let mut auskunft = Startauskunft {
+        anlaeufe: loesung.anlaeufe(),
+        ..Startauskunft::default()
+    };
+    for start in loesung.starts() {
+        match start {
+            Start::Belegung => auskunft.aus_werten += 1,
+            Start::Bereichsmitte => auskunft.bereichsmitte += 1,
+            Start::Eins => auskunft.bei_eins += 1,
+            Start::Anlauf(_) => auskunft.nach_anlauf += 1,
+        }
+    }
+    auskunft
 }
 
 fn betroffen(groessen: &[&String], bloecke: &[&String]) -> Betroffen {
@@ -356,7 +355,17 @@ fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     match f {
         RechenFehler::FehlenderWert { name }
         | RechenFehler::NichtEndlich { name }
-        | RechenFehler::NichtPositiv { name, .. } => rechnen(&[name], &[]),
+        | RechenFehler::NichtPositiv { name, .. }
+        | RechenFehler::AusserhalbBereich { name, .. } => rechnen(&[name], &[]),
+        RechenFehler::KeineLoesung {
+            bloecke,
+            ohne_bereich,
+            ..
+        } => {
+            let g: Vec<&String> = ohne_bereich.iter().collect();
+            let b: Vec<&String> = bloecke.iter().collect();
+            rechnen(&g, &b)
+        }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
         RechenFehler::NichtAuswertbar { bloecke }
         | RechenFehler::Singulaer { bloecke }

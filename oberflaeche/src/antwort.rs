@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use protokoll::{Abstand, Antwort, NachweisStand, Verzeichnis};
 
 use crate::arbeit::Hervor;
-use crate::format::{exponent, zahl};
+use crate::format::{wirkung, zahl};
 use crate::teile::{Balken, Meldung, MeldungArt, Rest, mit_einheit, richtung, zustand};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
@@ -28,23 +28,26 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
             "Ausschnitt: {} Größen, {} Blöcke, {} Newton-Schritte.",
             a.groessen, a.bloecke, a.schritte
         );
-        if antwort.start_bei_eins.gesamt() > 0 {
-            let namen: Vec<String> = antwort
-                .start_bei_eins
-                .eintraege()
-                .iter()
-                .map(ToString::to_string)
-                .collect();
-            let _ = write!(
-                text,
-                " Ohne Startwert, daher bei 1 gestartet: {}{}.",
-                namen.join(", "),
-                if antwort.start_bei_eins.weggelassen() > 0 {
-                    " …"
-                } else {
-                    ""
-                }
-            );
+        let s = antwort.start_auskunft;
+        let mut herkunft = Vec::new();
+        if s.aus_werten > 0 {
+            herkunft.push(format!("{} aus Werten", s.aus_werten));
+        }
+        if s.bereichsmitte > 0 {
+            herkunft.push(format!("{} aus Bereichsmitte", s.bereichsmitte));
+        }
+        if s.bei_eins > 0 {
+            herkunft.push(format!("{} bei 1", s.bei_eins));
+        }
+        if s.nach_anlauf > 0 {
+            herkunft.push(format!("{} erst nach weiterem Anlauf", s.nach_anlauf));
+        }
+        if !herkunft.is_empty() {
+            let _ = write!(text, " Start der Teile: {}", herkunft.join(", "));
+            if s.anlaeufe > 0 {
+                let _ = write!(text, "; {} weitere Anläufe", s.anlaeufe);
+            }
+            text.push('.');
         }
         text
     };
@@ -81,7 +84,7 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                         <tr>
                             <td class="name">{w.bekannt.to_string()}</td>
                             <td>{richtung(w.exponent.richtung)}</td>
-                            <td class="zahl">{exponent(w.exponent.wert)}</td>
+                            <td class="zahl">{wirkung(w.exponent)}</td>
                         </tr>
                     }
                 })
@@ -151,7 +154,7 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
                 "{} über {}: Exponent {}",
                 e.gesucht,
                 w.bekannt,
-                exponent(w.exponent.wert)
+                wirkung(w.exponent)
             );
             let gezeigt = w.waage.eintraege().len();
             let gesamt = w.waage.gesamt();
@@ -177,7 +180,7 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
                 .iter()
                 .map(|st| {
                     view! {
-                        <li><span class="name">{st.bekannt.to_string()}</span> " " {exponent(st.exponent.wert)}</li>
+                        <li><span class="name">{st.bekannt.to_string()}</span> " " {wirkung(st.exponent)}</li>
                     }
                 })
                 .collect_view();
@@ -219,7 +222,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                             view! {
                                 <tr>
                                     <td class="name">{a.bekannt.to_string()}</td>
-                                    <td class="zahl">{exponent(a.exponent.wert)}</td>
+                                    <td class="zahl">{wirkung(a.exponent)}</td>
                                     <td class="zahl">{faktor}</td>
                                 </tr>
                             }

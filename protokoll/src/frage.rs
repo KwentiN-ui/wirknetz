@@ -57,13 +57,15 @@ impl Frage {
         }
     }
 
-    /// `true`, wenn die Frage etwas sucht und damit gestellt werden kann.
+    /// `true`, wenn die Frage etwas sucht und damit gestellt werden kann: eine gesuchte
+    /// Größe oder ein Nachweis.
     #[must_use]
     pub fn sucht_etwas(&self) -> bool {
-        self.groessen.iter().any(|e| match e.rolle {
-            Rolle::Gesucht => true,
-            Rolle::Bekannt(_) | Rolle::Frei => false,
-        })
+        !self.nachweise.is_empty()
+            || self.groessen.iter().any(|e| match e.rolle {
+                Rolle::Gesucht => true,
+                Rolle::Bekannt(_) | Rolle::Frei => false,
+            })
     }
 
     /// Die Frage als Schlüssel-Wert-Paare für den Abfrageteil der Adresse, ohne Modell

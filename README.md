@@ -33,3 +33,12 @@ target/release/wirknetz-server --modelle modelle [--adresse 127.0.0.1:3000]
 | `oberflaeche` | Leptos-Komponenten und Server-Funktionen. |
 | `browser` | Einstieg für die Hydration im Browser (WASM). Kern und Dienst kommen darin nicht vor. |
 | `server` | Binary `wirknetz-server`: axum, Leptos-Routen, statische Dateien. |
+
+## Klickfolgen im Browser
+
+`pruefung/folgen.js` klickt Folgen aus Suche, Punkt, Nachweis und „Fragen“ gegen einen
+laufenden Server und meldet Panik, Seitenfehler und Fehlermeldungen. Es läuft nicht in
+der CI, sondern lokal mit Playwright:
+
+    ./starten.sh --adresse 127.0.0.1:3000 &
+    node pruefung/folgen.js http://127.0.0.1:3000

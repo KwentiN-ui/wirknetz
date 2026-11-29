@@ -34,6 +34,16 @@ pub fn exponent(x: f64) -> String {
     }
 }
 
+/// Exponent einer Wirkung: ohne Einfluss genau `0`, sonst wie [`exponent`]. Der Kern meldet
+/// „kein Einfluss“ mit einer Toleranz; der Rest der Rechnung (etwa `-111.0e-18`) ist Rauschen.
+#[must_use]
+pub fn wirkung(e: protokoll::Exponent) -> String {
+    match e.richtung {
+        protokoll::Richtung::KeinEinfluss => "0".to_owned(),
+        protokoll::Richtung::Steigt | protokoll::Richtung::Faellt => exponent(e.wert),
+    }
+}
+
 /// `floor(log10(betrag))` für endliche positive Zahlen; liegt zwischen -324 und 308.
 #[expect(
     clippy::cast_possible_truncation,
@@ -78,5 +88,10 @@ mod tests {
         assert_eq!(zahl(99_999.9), "100000");
         assert_eq!(zahl(999.96e-6), "1.000e-3");
         assert_eq!(exponent(0.95), "+0.9500");
+        let rauschen = protokoll::Exponent {
+            wert: -111.0e-18,
+            richtung: protokoll::Richtung::KeinEinfluss,
+        };
+        assert_eq!(wirkung(rauschen), "0");
     }
 }

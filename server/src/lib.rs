@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{Path as Pfad, State};
+use axum::extract::{Path as Pfad, Request, State};
 use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use dienst::{Bestand, Quelle};
@@ -62,6 +63,7 @@ pub fn einstellungen(adresse: SocketAddr, site_root: &str) -> LeptosOptions {
 /// Die Anwendung als axum-Router.
 pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
     let routen = generate_route_list(App);
+    let pruefung = Arc::clone(&bestand);
     let kontext = move || provide_context(Arc::clone(&bestand));
     Router::new()
         .route("/pkg/{datei}", get(statisch))
@@ -70,7 +72,29 @@ pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
             move || shell(optionen.clone())
         })
         .fallback(nicht_gefunden)
+        .layer(middleware::from_fn(
+            move |anfrage: Request, weiter: Next| {
+                let bestand = Arc::clone(&pruefung);
+                async move { unbekanntes_modell(&bestand, anfrage, weiter).await }
+            },
+        ))
         .with_state(optionen)
+}
+
+/// `/modell/<name>` mit einem Namen, den der Bestand nicht führt, antwortet mit 404. Die
+/// Seite selbst (mit ihrer Meldung) bleibt dieselbe.
+async fn unbekanntes_modell(bestand: &Bestand, anfrage: Request, weiter: Next) -> Response {
+    let unbekannt = anfrage
+        .uri()
+        .path()
+        .strip_prefix("/modell/")
+        .map(|rest| rest.trim_end_matches('/'))
+        .is_some_and(|name| !name.contains('/') && !bestand.kennt(&ModellName::neu(name)));
+    let mut antwort = weiter.run(anfrage).await;
+    if unbekannt && antwort.status() == StatusCode::OK {
+        *antwort.status_mut() = StatusCode::NOT_FOUND;
+    }
+    antwort
 }
 
 async fn nicht_gefunden() -> impl IntoResponse {

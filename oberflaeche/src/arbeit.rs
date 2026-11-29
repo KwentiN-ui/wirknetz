@@ -41,11 +41,15 @@ impl Wahl {
 }
 
 /// Eine Zeile der Tabelle mit eigenen Signalen, damit Tippen nicht die Tabelle neu baut.
+///
+/// Die Signale zählen ihre Verweise (`ArcRwSignal`) und hängen an keinem Besitzer. Zeilen
+/// entstehen in Klick-Handlern unter Suchtreffern; ein besitzergebundenes Signal würde mit
+/// der nächsten Trefferliste verworfen, und „Fragen“ läse danach ein totes Signal.
 #[derive(Debug, Clone)]
 struct Zeile {
     info: GroesseInfo,
-    wahl: RwSignal<Wahl>,
-    wert: RwSignal<String>,
+    wahl: ArcRwSignal<Wahl>,
+    wert: ArcRwSignal<String>,
 }
 
 impl Zeile {
@@ -57,8 +61,8 @@ impl Zeile {
         };
         Self {
             info,
-            wahl: RwSignal::new(wahl),
-            wert: RwSignal::new(wert),
+            wahl: ArcRwSignal::new(wahl),
+            wert: ArcRwSignal::new(wert),
         }
     }
 
@@ -135,7 +139,7 @@ pub fn Arbeitsseite() -> impl IntoView {
                     {move || Suspend::new(async move {
                         match antwort.await {
                             None => view! {
-                                <Meldung art=MeldungArt::Hinweis text="Noch keine Frage: mindestens eine Größe als gesucht wählen.".to_owned()/>
+                                <Meldung art=MeldungArt::Hinweis text="Noch keine Frage: eine Größe als gesucht oder einen Nachweis wählen.".to_owned()/>
                             }
                             .into_any(),
                             Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -262,7 +266,7 @@ fn FrageBereich(
                 <span class="start">
                     {move || match start.get() {
                         Some(p) => format!("Startwerte aus Punkt {p}"),
-                        None => "Startwerte: 1 für alle Unbekannten".to_owned(),
+                        None => "Startwerte wählt der Kern (Bereichsmitte, sonst 1)".to_owned(),
                     }}
                 </span>
                 {move || start.get().map(|_| view! {
@@ -287,9 +291,10 @@ fn GroessenZeile(
         let name = name.clone();
         move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_groesse(&name)))
     };
-    let wahl = zeile.wahl;
-    let wert = zeile.wert;
+    let wahl = zeile.wahl.clone();
+    let wert = zeile.wert.clone();
     let feld = format!("wert-{name}");
+    let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     view! {
         <tr class:fehler=markiert>
             <td class="name">{name.to_string()}</td>
@@ -298,8 +303,8 @@ fn GroessenZeile(
             <td>
                 <select
                     aria-label=format!("Rolle von {name}")
-                    prop:value=move || wahl.get().als_text()
-                    on:change:target=move |ev| wahl.set(Wahl::aus_text(&ev.target().value()))
+                    prop:value=move || wahl_zeigen.get().als_text()
+                    on:change:target=move |ev| wahl_setzen.set(Wahl::aus_text(&ev.target().value()))
                 >
                     <option value="bekannt">"bekannt"</option>
                     <option value="gesucht">"gesucht"</option>
@@ -307,14 +312,17 @@ fn GroessenZeile(
                 </select>
             </td>
             <td>
-                {move || (wahl.get() == Wahl::Bekannt).then(|| view! {
-                    <input
-                        id=feld.clone()
-                        class="wert"
-                        aria-label=format!("Wert von {name}")
-                        prop:value=move || wert.get()
-                        on:input:target=move |ev| wert.set(ev.target().value())
-                    />
+                {move || (wahl_feld.get() == Wahl::Bekannt).then(|| {
+                    let (lesen, schreiben) = (wert.clone(), wert.clone());
+                    view! {
+                        <input
+                            id=feld.clone()
+                            class="wert"
+                            aria-label=format!("Wert von {name}")
+                            prop:value=move || lesen.get()
+                            on:input:target=move |ev| schreiben.set(ev.target().value())
+                        />
+                    }
                 })}
             </td>
             <td>

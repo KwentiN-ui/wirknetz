@@ -55,6 +55,10 @@ async fn modellliste_und_arbeitsseite() {
         assert!(text.contains(ueberschrift), "{ueberschrift} fehlt");
     }
 
+    let (status, text) = hole(app.clone(), "/modell/gibt_es_nicht").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(text.contains("gibt_es_nicht"), "Meldung zum Modell fehlt");
+
     // Die vom Server gelieferte Seite enthält die Antwort bereits: eps = 1.005e-3.
     let (status, text) = hole(app, FRAGE_A).await;
     assert_eq!(status, StatusCode::OK);

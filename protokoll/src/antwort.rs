@@ -338,6 +338,21 @@ impl Verzeichnis {
     }
 }
 
+/// Woher die Startwerte kamen: Zahl der Teile je Herkunft und die weiteren Anläufe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Startauskunft {
+    /// Teile, deren Unbekannte alle einen Wert aus Startpunkt oder Frage hatten.
+    pub aus_werten: usize,
+    /// Teile mit mindestens einer Unbekannten in der Mitte ihres Bereichs.
+    pub bereichsmitte: usize,
+    /// Teile mit mindestens einer Unbekannten ohne Wert und ohne Bereich, gestartet bei 1.
+    pub bei_eins: usize,
+    /// Teile, die erst ein weiterer Anlauf gelöst hat.
+    pub nach_anlauf: usize,
+    /// Weitere Anläufe über alle Teile.
+    pub anlaeufe: u32,
+}
+
 /// Antwort auf eine Frage der Art "Verhalten", in fester Gestalt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Antwort {
@@ -345,9 +360,8 @@ pub struct Antwort {
     pub modell: ModellName,
     /// Größe des Ausschnitts.
     pub ausschnitt: Ausschnitt,
-    /// Unbekannte, für die weder der Startpunkt noch die Frage einen Wert hatte; sie
-    /// starteten bei 1.
-    pub start_bei_eins: Liste<GroesseName>,
+    /// Woher die Startwerte der Teile kamen und wie viele weitere Anläufe nötig waren.
+    pub start_auskunft: Startauskunft,
     /// Startpunkt, falls einer genannt war.
     pub start: Option<PunktName>,
     /// Ergebnis je gesuchter Größe (Wert und Exponenten mit Waage).

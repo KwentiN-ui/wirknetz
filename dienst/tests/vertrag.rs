@@ -377,3 +377,16 @@ fn fehlerhaftes_modell_ist_gelistet_und_nicht_geladen() {
         FrageFehler::ModellNichtGeladen { .. }
     ));
 }
+
+/// Eine Frage nur mit Nachweis: keine gesuchte Größe, die Reichweite kommt trotzdem.
+#[test]
+fn nur_nachweis() {
+    let mut groessen = bezug_ohne(&[]);
+    groessen.extend([bekannt("sig_zul", "250e6"), bekannt("b_min", "0.030")]);
+    let a = bestand()
+        .frage(&frage("nachweise", groessen, &["Spannungsnachweis"]))
+        .unwrap();
+    assert!(a.ergebnisse.is_empty());
+    let r = reichweite(&a, "Spannungsnachweis");
+    assert!(r.auslastung > 0.0);
+}

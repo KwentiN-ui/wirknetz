@@ -121,6 +121,12 @@ impl Bestand {
         }))
     }
 
+    /// `true`, wenn der Bestand ein Modell dieses Namens führt, geladen oder fehlerhaft.
+    #[must_use]
+    pub fn kennt(&self, name: &ModellName) -> bool {
+        self.modelle.binary_search_by(|e| e.name.cmp(name)).is_ok()
+    }
+
     /// Das geladene Modell zu einem Namen.
     pub(crate) fn geladen(&self, name: &ModellName) -> Result<&Geladen, FrageFehler> {
         let eintrag = self
