@@ -2,13 +2,17 @@
 // der CI).
 //
 //   ./starten.sh --adresse 127.0.0.1:3000 &
-//   node pruefung/verlauf.js http://127.0.0.1:3000
+//   target/release/wirknetz-server --modelle pruefung/modelle --adresse 127.0.0.1:3001 &
+//   node pruefung/verlauf.js http://127.0.0.1:3000 http://127.0.0.1:3001
 //
+// Der zweite Server trägt das Faltenmodell aus pruefung/modelle; ohne ihn entfällt die
+// Folge zum früh endenden Verlauf (mit Hinweis).
 // Jede Folge startet auf Frage A von messgeraet_nachweise und verlangt: keine Panik, kein
 // Seitenfehler, am Ende den erwarteten Text im Antwortbereich und die erwartete Adresse.
 const { chromium } = require('playwright');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
+const falteBasis = process.argv[3];
 const FRAGE_A = `${basis}/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01`
   + '&bekannt=b:0.076&bekannt=h:0.0133&bekannt=E:210e9&bekannt=rho:7850'
   + '&bekannt=sig_zul:250e6&bekannt=b_min:0.030&gesucht=eps&gesucht=N'
@@ -41,10 +45,10 @@ async function bild(p, gesucht, ueber) {
 const FOLGEN = [
   ['eps über S wählen', async p => {
     await zeile(p, 'eps', 'S'); adresse(p, 'eps:S'); await bild(p, 'eps', 'S');
-  }, /Spannungsnachweis: Auslastung 1 bei Faktor 1\.19\d/],
+  }, /Spannungsnachweis: Auslastung 1 bei Faktor 1,2 \(S = 59800\); erste Näherung 1,2/],
   ['… andere Zeile: eps über h', async p => {
     await zeile(p, 'eps', 'S'); await zeile(p, 'eps', 'h'); adresse(p, 'eps:h'); await bild(p, 'eps', 'h');
-  }, /Spannungsnachweis: Auslastung 1 bei Faktor 0\.\d+/],
+  }, /Spannungsnachweis: Auslastung 1 bei Faktor 0,911/],
   ['… andere Gesuchte: N über S', async p => {
     await zeile(p, 'eps', 'S'); await zeile(p, 'N', 'S'); adresse(p, 'N:S'); await bild(p, 'N', 'S');
   }, /Verlauf von N über S/],
@@ -72,6 +76,22 @@ const FOLGEN = [
     await zeile(p, 'eps', 'S'); await bild(p, 'eps', 'S');
   }, /Verlauf von eps über S/],
 ];
+if (falteBasis) {
+  FOLGEN.push(['Früh endend auf beiden Seiten (Falte)', async p => {
+    await p.goto(`${falteBasis}/modell/falte?bekannt=a:2&bekannt=lim:2&gesucht=y&nachweis=N&start=Start`); await ruhig(p);
+    await zeile(p, 'y', 'a'); adresse(p, 'y:a'); await bild(p, 'y', 'a');
+    const t = await antwortText(p);
+    if (!/Nach oben endet der Lösungsast bei Faktor 2,\d+, vor Faktor/.test(t)) throw new Error('Ast-Ende oben fehlt');
+    if (/Falte/.test(t)) throw new Error('"Falte" im Text');
+    if (!/Nach unten/.test(t)) throw new Error('Ende unten fehlt');
+    const punkte = (await p.locator('.verlauf-bild polyline.modell').getAttribute('points')).split(' ').length;
+    if (punkte < 150) throw new Error(`nur ${punkte} Punkte in der Kurve`);
+    if (await p.locator('.verlauf-zahlen tbody tr').count() > 41) throw new Error('Tabelle über 41 Zeilen');
+    if (await p.locator('.verlauf-bild g.ende').count() !== 2) throw new Error('zwei Enden im Bild erwartet');
+  }, /jede \d+\. Zeile/]);
+} else {
+  console.log('Hinweis: ohne zweiten Server (pruefung/modelle) entfällt die Folge zur Falte.');
+}
 
 (async () => {
   const b = await chromium.launch();

@@ -115,7 +115,7 @@ pub fn satz(aussage: Aussage<'_>) -> String {
                 };
                 format!(
                     "1 % mehr {bekannt} gibt {} % {wie} {gesucht}",
-                    deutsch(exponent.wert.abs())
+                    kurz(exponent.wert.abs())
                 )
             }
         },
@@ -139,11 +139,11 @@ pub fn satz(aussage: Aussage<'_>) -> String {
                 match zustand {
                     Zustand::Erfuellt => format!(
                         "{bekannt} darf um {} % {wie}, bis {nachweis} erreicht ist (erste Näherung)",
-                        deutsch(prozent)
+                        kurz(prozent)
                     ),
                     Zustand::Verletzt => format!(
                         "{bekannt} muss um {} % {wie}, bis {nachweis} erfüllt ist (erste Näherung)",
-                        deutsch(prozent)
+                        kurz(prozent)
                     ),
                 }
             }
@@ -151,9 +151,33 @@ pub fn satz(aussage: Aussage<'_>) -> String {
     }
 }
 
-/// Zahl für einen Satz: vier geltende Stellen ohne Nullen am Ende, mit Dezimalkomma.
-fn deutsch(x: f64) -> String {
-    let text = zahl(x);
+/// Zahl für einen Satz: drei geltende Stellen ohne Nullen am Ende, mit Dezimalkomma,
+/// etwa `1,85`, `0,0914`, `20`. Außerhalb von 1e-3 bis 1e5 wie [`zahl`] mit Komma.
+#[must_use]
+pub fn kurz(x: f64) -> String {
+    let text = if x.is_finite() && x != 0.0 && (1e-3..1e5).contains(&x.abs()) {
+        let p = zehnerpotenz(x.abs());
+        if p > 2 {
+            // Ganze Zahl mit drei geltenden Stellen, etwa 59833 zu 59800.
+            let stufe = 10f64.powi(p - 2);
+            let gerundet = (x / stufe).round() * stufe;
+            return format!("{gerundet:.0}");
+        }
+        let mut nach = usize::try_from(2 - p).unwrap_or(0);
+        let mut text = format!("{x:.nach$}");
+        // 9.996 wird zu 10.00: eine Stelle weniger.
+        let uebergelaufen = text
+            .trim_start_matches('-')
+            .parse::<f64>()
+            .is_ok_and(|g| g >= 10f64.powi(zehnerpotenz(x.abs()) + 1));
+        if uebergelaufen && nach > 0 {
+            nach -= 1;
+            text = format!("{x:.nach$}");
+        }
+        text
+    } else {
+        zahl(x)
+    };
     let (mantisse, rest) = text
         .split_once('e')
         .map_or((text.as_str(), None), |(m, e)| (m, Some(e)));
@@ -327,6 +351,17 @@ mod tests {
             satz(wirkung(1.0, Richtung::Steigt)),
             "1 % mehr h gibt 1 % mehr eps"
         );
+        assert_eq!(
+            satz(wirkung(-0.091_37, Richtung::Faellt)),
+            "1 % mehr h gibt 0,0914 % weniger eps"
+        );
+        assert_eq!(
+            satz(wirkung(0.9501, Richtung::Steigt)),
+            "1 % mehr h gibt 0,95 % mehr eps"
+        );
+        assert_eq!(kurz(9.996), "10");
+        assert_eq!(kurz(1.1967), "1,2");
+        assert_eq!(kurz(59_833.0), "59800");
         assert_eq!(
             satz(wirkung(1e-18, Richtung::KeinEinfluss)),
             "h wirkt nicht auf eps"

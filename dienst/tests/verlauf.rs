@@ -197,3 +197,48 @@ fn fehler_nach_ursache() {
         Err(FrageFehler::EingabeUnlesbar { .. })
     ));
 }
+
+/// Früh endender Verlauf: der zweite Lauf legt alle Punkte in den gelösten Bereich, die
+/// Enden bleiben die des ersten Laufs.
+#[test]
+fn frueh_endend_mit_zweitem_lauf() {
+    let b = Bestand::aus_quellen([(
+        ModellName::neu("falte"),
+        Quelle::Text(include_str!("../../pruefung/modelle/falte.wn").into()),
+    )]);
+    let eintrag = |n: &str, rolle| Eintrag {
+        groesse: GroesseName::neu(n),
+        rolle,
+    };
+    let frage = Frage {
+        modell: ModellName::neu("falte"),
+        groessen: vec![
+            eintrag("a", Rolle::Bekannt("2".into())),
+            eintrag("lim", Rolle::Bekannt("2".into())),
+            eintrag("y", Rolle::Gesucht),
+        ],
+        nachweise: vec![BlockName::neu("N")],
+        start: Some(PunktName::neu("Start")),
+    };
+    let v = b
+        .verlauf(&VerlaufAnfrage {
+            frage,
+            ueber: GroesseName::neu("a"),
+            faktoren: None,
+        })
+        .unwrap();
+    assert_ne!(v.ende_unten, VerlaufEnde::Vollstaendig);
+    assert!(
+        matches!(v.ende_oben, VerlaufEnde::AstEndet { .. }),
+        "{:?}",
+        v.ende_oben
+    );
+    let (erster, letzter) = (v.punkte.first().unwrap(), v.punkte.last().unwrap());
+    assert!(
+        erster.faktor > 0.5 && letzter.faktor < 2.6,
+        "{} bis {}",
+        erster.faktor,
+        letzter.faktor
+    );
+    assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
+}

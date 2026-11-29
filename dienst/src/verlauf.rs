@@ -34,8 +34,16 @@ impl Bestand {
         let auftrag = Verlaufsfrage::neu(ueber)
             .mit_faktoren(unten, oben)
             .mit_punkten(VERLAUF_PUNKTE);
-        let verlauf = wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag)
+        let erster = wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag)
             .map_err(|f| verlauf_fehler(&f, anfrage))?;
+        // Endet eine Seite vor dem verlangten Rand, trifft das Raster den gelösten Bereich
+        // nur mit wenigen Punkten: ein zweiter Lauf über genau diesen Bereich, mit derselben
+        // Punktzahl. Die Enden (Art und Meldung) bleiben die des ersten Laufs.
+        let zweiter = feiner_bereich(&erster, unten, oben).and_then(|(u, o)| {
+            wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag.mit_faktoren(u, o)).ok()
+        });
+        let (ende_unten, ende_oben) = (ende(erster.ende_unten()), ende(erster.ende_oben()));
+        let verlauf = zweiter.unwrap_or(erster);
 
         let mut t = Uebersetzer::neu(geladen);
         let ueber = t.g(verlauf.ueber())?;
@@ -98,13 +106,27 @@ impl Bestand {
             nachweise,
             punkte,
             ort: verlauf.ort_index(),
-            ende_unten: ende(verlauf.ende_unten()),
-            ende_oben: ende(verlauf.ende_oben()),
+            ende_unten,
+            ende_oben,
             tragweiten,
             uebergaenge,
             verzeichnis: t.verzeichnis(),
         })
     }
+}
+
+/// Faktoren des gelösten Bereichs, wenn eine Seite früh endet und der Bereich spürbar
+/// enger ist als verlangt; sonst `None`.
+fn feiner_bereich(v: &wirknetz_kern::Verlauf, unten: f64, oben: f64) -> Option<(f64, f64)> {
+    let frueh = |e: &Ende| !matches!(e, Ende::Vollstaendig);
+    if !frueh(v.ende_unten()) && !frueh(v.ende_oben()) {
+        return None;
+    }
+    let u = v.punkte().first()?.faktor().min(1.0);
+    let o = v.punkte().last()?.faktor().max(1.0);
+    let breit = (oben / unten).ln();
+    let eng = (o / u).ln();
+    (eng > 1e-3 && eng < 0.99 * breit).then_some((u, o))
 }
 
 fn faktoren(anfrage: &VerlaufAnfrage) -> Result<(f64, f64), FrageFehler> {

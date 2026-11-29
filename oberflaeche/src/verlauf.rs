@@ -10,7 +10,7 @@ use protokoll::{
 };
 
 use crate::achsen;
-use crate::format::{spalte, zahl};
+use crate::format::{kurz, spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt};
 
 /// Antwort auf die Verlaufsanfrage, wie der Server sie liefert.
@@ -97,7 +97,7 @@ fn seite(oben: bool) -> &'static str {
 }
 
 /// Ende einer Seite in Worten; `None`, wenn alle Punkte gelöst sind. `AstEndet` und
-/// `NichtLoesbar` sind verschieden benannt: Das eine ist eine Falte, das andere ein Fehler.
+/// `NichtLoesbar` sind verschieden benannt: Der Ast hört auf, oder der Löser scheitert.
 fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<String> {
     let s = seite(oben);
     match ende {
@@ -111,13 +111,13 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             fehler,
         } => Some(format!(
             "{s} gelöst bis Faktor {}; der Punkt bei Faktor {} ist nicht lösbar: {fehler}",
-            zahl(*erreicht),
-            zahl(*faktor)
+            kurz(*erreicht),
+            kurz(*faktor)
         )),
         VerlaufEnde::AstEndet { faktor, erreicht } => Some(format!(
-            "{s} endet der Lösungsast bei Faktor {}, vor Faktor {} (etwa an einer Falte); der Verlauf springt nicht auf einen anderen Ast.",
-            zahl(*erreicht),
-            zahl(*faktor)
+            "{s} endet der Lösungsast bei Faktor {}, vor Faktor {}; der Verlauf springt nicht auf einen anderen Ast.",
+            kurz(*erreicht),
+            kurz(*faktor)
         )),
     }
 }
@@ -139,24 +139,38 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
         .iter()
         .find(|t| v.gesucht.get(k) == Some(&t.gesucht))
     {
-        let grenze = |g: Tragweitengrenze| match g {
-            Tragweitengrenze::Bei(f) => format!("Faktor {}", zahl(f)),
-            Tragweitengrenze::BisRandDesVerlaufs => "Rand des Verlaufs".to_owned(),
+        let gesucht = &t.gesucht;
+        let satz = if t.exponent.abs() < 1e-6 {
+            format!("{} wirkt in diesem Verlauf nicht auf {gesucht}.", v.ueber)
+        } else {
+            let bereich = match (t.unten, t.oben) {
+                (Tragweitengrenze::BisRandDesVerlaufs, Tragweitengrenze::BisRandDesVerlaufs) => {
+                    "im ganzen Verlauf".to_owned()
+                }
+                (Tragweitengrenze::Bei(u), Tragweitengrenze::BisRandDesVerlaufs) => {
+                    format!("von Faktor {} bis zum Rand des Verlaufs", kurz(u))
+                }
+                (Tragweitengrenze::BisRandDesVerlaufs, Tragweitengrenze::Bei(o)) => {
+                    format!("vom Rand des Verlaufs bis Faktor {}", kurz(o))
+                }
+                (Tragweitengrenze::Bei(u), Tragweitengrenze::Bei(o)) => {
+                    format!("von Faktor {} bis {}", kurz(u), kurz(o))
+                }
+            };
+            format!(
+                "Die Kurzform mit Exponent {} weicht {bereich} höchstens 5 % vom Verlauf ab.",
+                kurz(t.exponent)
+            )
         };
-        saetze.push(format!(
-            "Die Kurzform mit Exponent {} weicht von {} bis {} höchstens 5 % vom Verlauf ab.",
-            zahl(t.exponent),
-            grenze(t.unten),
-            grenze(t.oben)
-        ));
+        saetze.push(satz);
     }
     for u in &v.uebergaenge {
         let mut kreuzungen = Vec::new();
         for k in [u.unten, u.oben] {
             if let Kreuzung::Bei(f) = k {
                 let x = x_bei(v, f)
-                    .map_or_else(String::new, |x| format!(" ({} = {})", v.ueber, zahl(x)));
-                kreuzungen.push(format!("Faktor {}{x}", zahl(f)));
+                    .map_or_else(String::new, |x| format!(" ({} = {})", v.ueber, kurz(x)));
+                kreuzungen.push(format!("Faktor {}{x}", kurz(f)));
             }
         }
         let wahr = if kreuzungen.is_empty() {
@@ -165,7 +179,7 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
             format!("Auslastung 1 bei {}", kreuzungen.join(" und "))
         };
         let erste = match u.erste_ordnung {
-            Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", zahl(f)),
+            Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", kurz(f)),
             Some(Abstand::Fern) => "; erste Näherung: fern".to_owned(),
             Some(Abstand::KeinEinfluss) => "; erste Näherung: kein Einfluss".to_owned(),
             None => String::new(),
@@ -330,8 +344,7 @@ fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
 
 /// Senkrechte Linien: Übergang jedes Nachweises mit Namen, Ende jeder unvollständigen Seite.
 fn marken(v: &VerlaufAntwort, lx: Log, x0: f64, werte: &[(f64, f64)]) -> impl IntoView + use<> {
-    let unten = HOEHE - UNTEN;
-    let uebergaenge = v
+    let mut marken: Vec<Marke> = v
         .uebergaenge
         .iter()
         .flat_map(|u| {
@@ -342,31 +355,85 @@ fn marken(v: &VerlaufAntwort, lx: Log, x0: f64, werte: &[(f64, f64)]) -> impl In
                     Kreuzung::KeinUebergangImVerlauf => None,
                 })
         })
-        .map(|(name, f)| {
-            let x = lx.px(x0 * f);
+        .map(|(name, f)| Marke {
+            x: lx.px(x0 * f),
+            titel: format!("{name}: Auslastung 1 bei Faktor {}", zahl(f)),
+            text: name,
+            klasse: "uebergang",
+        })
+        .collect();
+    for (ende, rand) in [(&v.ende_unten, werte.first()), (&v.ende_oben, werte.last())] {
+        if let (Some(text), Some((x, _))) = (ende_marke(ende), rand) {
+            marken.push(Marke {
+                x: lx.px(*x),
+                text: text.to_owned(),
+                titel: text.to_owned(),
+                klasse: "ende",
+            });
+        }
+    }
+    let unten = HOEHE - UNTEN;
+    staffeln(&mut marken)
+        .into_iter()
+        .map(|(m, links, y)| {
             view! {
-                <g class="uebergang">
-                    <title>{format!("{name}: Auslastung 1 bei Faktor {}", zahl(f))}</title>
-                    <line x1=x y1=OBEN x2=x y2=unten/>
-                    <text x=x + 3.0 y=OBEN + 12.0>{name}</text>
+                <g class=m.klasse>
+                    <title>{m.titel.clone()}</title>
+                    <line x1=m.x y1=OBEN x2=m.x y2=unten/>
+                    <text x=links y=y>{m.text.clone()}</text>
                 </g>
             }
         })
-        .collect_view();
-    let enden = [(&v.ende_unten, werte.first()), (&v.ende_oben, werte.last())]
-        .into_iter()
-        .filter_map(|(ende, rand)| {
-            let marke = ende_marke(ende)?;
-            let x = lx.px(rand?.0);
-            Some(view! {
-                <g class="ende">
-                    <line x1=x y1=OBEN x2=x y2=unten/>
-                    <text x=x y=unten - 4.0 text-anchor="middle">{marke}</text>
-                </g>
-            })
+        .collect_view()
+}
+
+/// Eine senkrechte Linie mit Beschriftung am oberen Bildrand.
+struct Marke {
+    x: f64,
+    text: String,
+    titel: String,
+    klasse: &'static str,
+}
+
+/// Ungefähre Breite einer Beschriftung in Pixeln (0.75rem).
+fn textbreite(text: &str) -> f64 {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Länge einer Beschriftung, klein"
+    )]
+    let zeichen = text.chars().count() as f64;
+    zeichen * 6.5
+}
+
+/// Legt die Beschriftungen von links nach rechts in Zeilen am oberen Bildrand: rechts der
+/// Linie, am rechten Rand links davon; kommt eine der vorigen in derselben Zeile zu nahe,
+/// eine Zeile tiefer. Gibt je Marke den linken Rand des Texts und seine Höhe.
+fn staffeln(marken: &mut [Marke]) -> Vec<(&Marke, f64, f64)> {
+    marken.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let mut zeilen: Vec<f64> = Vec::new();
+    marken
+        .iter()
+        .map(|m| {
+            let breite = textbreite(&m.text);
+            let links = if m.x + 3.0 + breite > BREITE - RECHTS {
+                m.x - 3.0 - breite
+            } else {
+                m.x + 3.0
+            };
+            let zeile = if let Some(i) = zeilen.iter().position(|rechts| links > rechts + 4.0) {
+                if let Some(rechts) = zeilen.get_mut(i) {
+                    *rechts = links + breite;
+                }
+                i
+            } else {
+                zeilen.push(links + breite);
+                zeilen.len() - 1
+            };
+            #[expect(clippy::cast_precision_loss, reason = "wenige Zeilen")]
+            let y = OBEN + 12.0 + 13.0 * zeile as f64;
+            (m, links, y)
         })
-        .collect_view();
-    view! { {uebergaenge} {enden} }
+        .collect()
 }
 
 fn gitter(lx: Log, ly: Log) -> impl IntoView + use<> {
@@ -440,7 +507,10 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
         );
         koepfe.push(format!("Auslastung {n}"));
     }
-    let zeilen = (0..v.punkte.len())
+    let (jede, gewaehlt) = zeilen_auswahl(v.punkte.len(), v.ort);
+    let anzahl = gewaehlt.len();
+    let zeilen = gewaehlt
+        .into_iter()
         .map(|i| {
             let klasse = (i == v.ort).then_some("ort");
             let zellen = spalten
@@ -454,6 +524,14 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
         .into_iter()
         .map(|t| view! { <th>{t}</th> })
         .collect_view();
+    let hinweis = if jede > 1 {
+        format!(
+            "{anzahl} von {} Punkten: jede {jede}. Zeile, dazu Ort und beide Enden; die Zeile des Orts ist hervorgehoben.",
+            v.punkte.len()
+        )
+    } else {
+        format!("{anzahl} Punkte; die Zeile des Orts ist hervorgehoben.")
+    };
     view! {
         <div class="verlauf-zahlen">
             <table>
@@ -461,6 +539,47 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
                 <tbody>{zeilen}</tbody>
             </table>
         </div>
-        <p class="rest">{format!("{} Punkte; die Zeile des Orts ist hervorgehoben.", v.punkte.len())}</p>
+        <p class="rest">{hinweis}</p>
+    }
+}
+
+/// Höchstzahl der Zeilen der Zahlentabelle; die Kurve zeigt alle Punkte.
+const TABELLE_ZEILEN: usize = 41;
+
+/// Zeilen der Tabelle: jede n-te vom Ort aus, dazu Ort und beide Enden, höchstens
+/// [`TABELLE_ZEILEN`]. Gibt n und die Indizes aufsteigend.
+fn zeilen_auswahl(anzahl: usize, ort: usize) -> (usize, Vec<usize>) {
+    if anzahl <= TABELLE_ZEILEN {
+        return (1, (0..anzahl).collect());
+    }
+    // Vom Ort aus je Seite höchstens (anzahl - 1) / jede Zeilen, mit den Enden zusammen
+    // höchstens TABELLE_ZEILEN.
+    let jede = (anzahl - 1).div_ceil(TABELLE_ZEILEN - 3);
+    let indizes = (0..anzahl)
+        .filter(|&i| i == 0 || i + 1 == anzahl || i.abs_diff(ort) % jede == 0)
+        .collect();
+    (jede, indizes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tabelle_hoechstens_41_zeilen() {
+        for (anzahl, ort) in [
+            (201, 100),
+            (201, 0),
+            (201, 200),
+            (150, 37),
+            (41, 20),
+            (5, 2),
+        ] {
+            let (_, z) = zeilen_auswahl(anzahl, ort);
+            assert!(z.len() <= TABELLE_ZEILEN, "{anzahl}/{ort}: {}", z.len());
+            assert!(z.contains(&0) && z.contains(&ort) && z.contains(&(anzahl - 1)));
+            assert!(z.windows(2).all(|w| w[0] < w[1]));
+        }
+        assert_eq!(zeilen_auswahl(201, 100).0, 6);
     }
 }
