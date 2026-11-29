@@ -79,6 +79,15 @@ impl Bereich {
     }
 }
 
+/// Welcher Rand eines Bereichs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Rand {
+    /// Untere Grenze.
+    Unten,
+    /// Obere Grenze.
+    Oben,
+}
+
 /// Eine Größe des Modells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Groesse {

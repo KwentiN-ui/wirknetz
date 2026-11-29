@@ -25,7 +25,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::id::{DatenreiheId, GroesseId};
-use crate::modell::{Bereich, Datenreihe, Groesse, Modell};
+use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand};
 use crate::rechnen::{Belegung, Ort, RechenFehler};
 use crate::struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler};
 
@@ -290,15 +290,6 @@ impl Error for AbgleichFehler {
     }
 }
 
-/// Welcher Rand eines Bereichs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Rand {
-    /// Untere Grenze.
-    Unten,
-    /// Obere Grenze.
-    Oben,
-}
-
 /// Wie fest die Daten eine freie Größe halten.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Halt {
@@ -315,6 +306,10 @@ pub enum Halt {
     /// Die Größe hat Anteil (Betrag über [`ANTEIL_UNBESTIMMT`]) an einer Richtung, die die
     /// Daten nicht festlegen.
     Unbestimmt,
+    /// Die Daten legen die Größe fest, aber ihre Streuung ist nicht schätzbar: Es gibt keine
+    /// Unschärfen und nicht mehr Messwerte als bestimmte Richtungen. Das Modell trifft die
+    /// Messung dann exakt, das sagt nichts über die Genauigkeit.
+    OhneStreuung,
     /// Der Abgleich endet am Rand ihres Bereichs.
     AmRand {
         /// Welcher Rand.
@@ -368,6 +363,9 @@ pub enum Festlegung {
     /// Eigenwert unter [`SCHWELLE_UNBESTIMMT`] mal dem größten: die Daten legen diese
     /// Kombination nicht fest. Sie ist am Start geblieben.
     Unbestimmt,
+    /// Die Richtung ist festgelegt, ihre Streuung aber nicht schätzbar (keine Unschärfen und
+    /// nicht mehr Messwerte als bestimmte Richtungen), siehe [`Halt::OhneStreuung`].
+    OhneStreuung,
 }
 
 /// Eine Eigenrichtung von `JᵀJ`: eine Kombination der freien Größen in `ln`.
@@ -451,6 +449,27 @@ impl Vergleich {
     }
 }
 
+/// Eine Größe, deren Bereich einen Schritt des Abgleichs verhindert hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Begrenzung {
+    groesse: GroesseId,
+    rand: Rand,
+}
+
+impl Begrenzung {
+    /// Die Größe, eine Unbekannte der Frage.
+    #[must_use]
+    pub fn groesse(&self) -> GroesseId {
+        self.groesse
+    }
+
+    /// Der Rand, an dem der Löser stand.
+    #[must_use]
+    pub fn rand(&self) -> Rand {
+        self.rand
+    }
+}
+
 /// Ergebnis eines Abgleichs. Ein Vorschlag: die Werte mit ihrem Halt und den Freiheiten.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Abgleich {
@@ -461,6 +480,7 @@ pub struct Abgleich {
     summe_normiert: f64,
     auswertungen: usize,
     gewichtet: bool,
+    begrenzt_durch: Vec<Begrenzung>,
     belegung: Belegung,
 }
 
@@ -513,6 +533,15 @@ impl Abgleich {
     #[must_use]
     pub fn gewichtet(&self) -> bool {
         self.gewichtet
+    }
+
+    /// Größen außerhalb der freien, deren Bereich den Abgleich aufgehalten hat: Ein Schritt
+    /// wurde verworfen, weil eine Zeile nicht lösbar war und der Löser dabei am Rand ihres
+    /// Bereichs stand. Leer, wenn kein Bereich einer solchen Größe gebremst hat. Ist sie nicht
+    /// leer, liegt das beste Ergebnis womöglich jenseits dieses Rands.
+    #[must_use]
+    pub fn begrenzt_durch(&self) -> &[Begrenzung] {
+        &self.begrenzt_durch
     }
 
     /// Feste und freie Größen mit ihren Werten am Abgleich. Mit Werten für die eingestellten
@@ -686,6 +715,33 @@ struct Rechner<'a, 'm> {
 }
 
 impl Rechner<'_, '_> {
+    /// Merkt sich aus einem Fehler einer Zeile die Größen, deren Bereich den Löser
+    /// begrenzt hat.
+    fn sammle_begrenzung(&self, fehler: &AbgleichFehler, begrenzt: &mut Vec<Begrenzung>) {
+        let AbgleichFehler::Rechnen { fehler, .. } = fehler else {
+            return;
+        };
+        let mut fehler = fehler;
+        while let RechenFehler::KeineLoesung { erster, .. } = fehler {
+            fehler = erster;
+        }
+        let RechenFehler::KeineKonvergenz { am_rand, .. } = fehler else {
+            return;
+        };
+        let modell = self.frage.modell();
+        for (name, rand) in am_rand {
+            if let Some(groesse) = modell.groesse_id(name) {
+                let neu = Begrenzung {
+                    groesse,
+                    rand: *rand,
+                };
+                if !begrenzt.contains(&neu) {
+                    begrenzt.push(neu);
+                }
+            }
+        }
+    }
+
     fn auswerten(&self, theta: &[f64], starts: &[Belegung]) -> Result<Auswertung, AbgleichFehler> {
         let p = self.frei.len();
         let zeilen = self.aufbau.reihe.zeilenzahl();
@@ -951,6 +1007,8 @@ struct Verlauf {
     theta: Vec<f64>,
     aktuell: Auswertung,
     auswertungen: usize,
+    /// Größen, deren Bereich einen Schritt verhindert hat, ohne Doppelte.
+    begrenzt: Vec<Begrenzung>,
 }
 
 /// Levenberg-Marquardt mit Bereichen als Schranken.
@@ -1002,7 +1060,11 @@ fn minimiere(
                     mu = (mu / 3.0).max(UNTERSTE_DAEMPFUNG * groesster);
                     break;
                 }
-                Ok(_) | Err(_) => mu *= 4.0,
+                Ok(_) => mu *= 4.0,
+                Err(fehler) => {
+                    rechner.sammle_begrenzung(&fehler, &mut verlauf.begrenzt);
+                    mu *= 4.0;
+                }
             }
         }
         daempfung = Some(mu);
@@ -1067,6 +1129,7 @@ pub fn gleiche_ab(
             theta,
             aktuell,
             auswertungen: 1,
+            begrenzt: Vec::new(),
         },
     );
     Ok(ergebnis(frage, &aufbau, &grenzen, &verlauf))
@@ -1077,7 +1140,9 @@ struct Zerlegung {
     werte: Vec<f64>,
     vektoren: Matrix,
     bestimmt: Vec<bool>,
-    streuung: f64,
+    /// Varianz eines normierten Rests; `None`, wenn sie ohne Unschärfen nicht schätzbar ist
+    /// (so viele Messwerte wie bestimmte Richtungen).
+    streuung: Option<f64>,
 }
 
 impl Zerlegung {
@@ -1090,10 +1155,13 @@ impl Zerlegung {
             .map(|&l| groesster > 0.0 && l >= SCHWELLE_UNBESTIMMT * groesster)
             .collect();
         let rang = bestimmt.iter().filter(|b| **b).count();
+        let freiheitsgrade = aus.reste.len().saturating_sub(rang);
         let streuung = if gewichtet {
-            1.0
+            Some(1.0)
+        } else if freiheitsgrade == 0 {
+            None
         } else {
-            aus.kosten / als_zahl(aus.reste.len().saturating_sub(rang).max(1))
+            Some(aus.kosten / als_zahl(freiheitsgrade))
         };
         Self {
             werte,
@@ -1127,12 +1195,13 @@ impl Zerlegung {
             .filter(|(_, (_, b))| **b)
             .map(|(i, (l, _))| self.vektoren.get(j, i).powi(2) / l)
             .sum();
-        let sigma_ln = (self.streuung * varianz).sqrt();
-        match (am_rand, unbestimmt) {
-            (Some(rand), _) => Halt::AmRand { rand },
-            (None, true) => Halt::Unbestimmt,
-            (None, false) if sigma_ln < GRENZE_FEST => Halt::Fest { sigma_ln },
-            (None, false) => Halt::Schwach { sigma_ln },
+        let sigma_ln = self.streuung.map(|s| (s * varianz).sqrt());
+        match (am_rand, unbestimmt, sigma_ln) {
+            (Some(rand), _, _) => Halt::AmRand { rand },
+            (None, true, _) => Halt::Unbestimmt,
+            (None, false, None) => Halt::OhneStreuung,
+            (None, false, Some(sigma_ln)) if sigma_ln < GRENZE_FEST => Halt::Fest { sigma_ln },
+            (None, false, Some(sigma_ln)) => Halt::Schwach { sigma_ln },
         }
     }
 
@@ -1161,13 +1230,16 @@ impl Zerlegung {
                         *w = -*w;
                     }
                 }
-                let festlegung = if self.bestimmt.get(i).copied().unwrap_or(false) {
-                    let lambda = self.werte.get(i).copied().unwrap_or(0.0);
-                    Festlegung::Bestimmt {
-                        sigma_ln: (self.streuung / lambda).sqrt(),
-                    }
-                } else {
-                    Festlegung::Unbestimmt
+                let lambda = self.werte.get(i).copied().unwrap_or(0.0);
+                let festlegung = match (
+                    self.bestimmt.get(i).copied().unwrap_or(false),
+                    self.streuung,
+                ) {
+                    (false, _) => Festlegung::Unbestimmt,
+                    (true, None) => Festlegung::OhneStreuung,
+                    (true, Some(s)) => Festlegung::Bestimmt {
+                        sigma_ln: (s / lambda).sqrt(),
+                    },
                 };
                 Freiheit {
                     anteile,
@@ -1238,6 +1310,7 @@ fn ergebnis(
         summe_normiert: aus.kosten,
         auswertungen: verlauf.auswertungen,
         gewichtet: aufbau.gewichtet,
+        begrenzt_durch: verlauf.begrenzt.clone(),
         belegung,
     }
 }

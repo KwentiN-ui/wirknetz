@@ -58,7 +58,7 @@ fn wert(modell: &Modell, abgleich: &Abgleich, name: &str) -> f64 {
 fn sigma(modell: &Modell, abgleich: &Abgleich, name: &str) -> f64 {
     match abgleich.frei(id(modell, name)).unwrap().halt() {
         Halt::Fest { sigma_ln } | Halt::Schwach { sigma_ln } => sigma_ln,
-        andere @ (Halt::Unbestimmt | Halt::AmRand { .. }) => {
+        andere @ (Halt::Unbestimmt | Halt::OhneStreuung | Halt::AmRand { .. }) => {
             panic!("{name}: Halt {andere:?}")
         }
     }
@@ -128,6 +128,7 @@ fn fall_2_alle_fuenf_ungewichtet() {
         ergebnis.frei(id(&modell, "E")).unwrap().halt(),
         Halt::AmRand { rand: Rand::Oben }
     );
+    assert!(ergebnis.begrenzt_durch().is_empty());
     nahe(ergebnis.rms_ln(), 0.042, 0.002, "rms");
     nahe(
         100.0 * ergebnis.vergleiche()[0].abweichung(),
@@ -355,4 +356,37 @@ fn lange_reihe() {
     nahe(wert(&modell, &ergebnis, "kd") / 160.0, 1.0, 0.05, "kd");
     nahe(wert(&modell, &ergebnis, "E") / 4.4e9, 1.0, 0.05, "E");
     assert_eq!(ergebnis.vergleiche().len(), ZEILEN);
+}
+
+#[test]
+fn ohne_freiheitsgrad_keine_streuung() {
+    let text = format!("{MODELL}\ndaten Einzeln: last, U\nzeile Einzeln: 40, 0.062\n");
+    let modell = lies_modell(&text).unwrap();
+    let fest: Vec<(&str, f64)> = FEST.iter().copied().chain([("E", 4.4e9)]).collect();
+    let ergebnis = abgleich(&modell, "Einzeln", &fest, &[("kd", 1000.0)]).unwrap();
+    assert_eq!(
+        ergebnis.frei(id(&modell, "kd")).unwrap().halt(),
+        Halt::OhneStreuung
+    );
+    assert_eq!(
+        ergebnis.freiheiten()[0].festlegung(),
+        Festlegung::OhneStreuung
+    );
+}
+
+#[test]
+fn bereich_einer_unbekannten_bremst() {
+    // Der Bereich von w aus dem Messgerät (1e-6..0.1) verbietet große E.
+    let alt = "groesse w     [m] 1e-9..0.1";
+    assert!(MODELL.contains(alt));
+    let text = MODELL.replace(alt, "groesse w     [m] 1e-6..0.1");
+    let modell = lies_modell(&text).unwrap();
+    let ergebnis = abgleich(&modell, "Feldversuch", &FEST, &[("kd", 1000.0), ("E", 3e9)]).unwrap();
+    assert!(wert(&modell, &ergebnis, "E") < 1e12);
+    let begrenzt: Vec<(GroesseId, Rand)> = ergebnis
+        .begrenzt_durch()
+        .iter()
+        .map(|b| (b.groesse(), b.rand()))
+        .collect();
+    assert_eq!(begrenzt, vec![(id(&modell, "w"), Rand::Unten)]);
 }

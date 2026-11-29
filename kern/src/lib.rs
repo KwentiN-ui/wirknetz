@@ -19,8 +19,9 @@ pub mod rechnen;
 pub mod struktur;
 
 pub use abgleich::{
-    ANTEIL_UNBESTIMMT, Abgleich, AbgleichFehler, Abgleichsfrage, Festlegung, FreierWert, Freiheit,
-    GRENZE_FEST, Halt, Rand, Rolle, SCHWELLE_UNBESTIMMT, Stand, Vergleich, gleiche_ab,
+    ANTEIL_UNBESTIMMT, Abgleich, AbgleichFehler, Abgleichsfrage, Begrenzung, Festlegung,
+    FreierWert, Freiheit, GRENZE_FEST, Halt, Rolle, SCHWELLE_UNBESTIMMT, Stand, Vergleich,
+    gleiche_ab,
 };
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Ergebnis, Exponent, FAKTOR_NAH_MAX,
@@ -32,7 +33,7 @@ pub use id::{BlockId, DatenreiheId, GroesseId, TypVec};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt,
-    StaerkePort, Zelle,
+    Rand, StaerkePort, Zelle,
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
