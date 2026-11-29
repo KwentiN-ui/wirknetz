@@ -259,3 +259,30 @@ fn ort_lehnt_fehlende_und_nicht_positive_werte_ab() {
     let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
     pruefe_wert(&modell, &loesung, "m", 1.587);
 }
+
+#[test]
+fn frage_a_mit_startwerten_eins() {
+    // Alle Unbekannten starten bei 1 statt bei groben Schätzwerten.
+    let modell = lies_modell(MESSGERAET).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = struktur
+        .pruefe(&Frage::aus_namen(&modell, &BEKANNT_A, &GESUCHT_A).unwrap())
+        .unwrap();
+    let mut belegung = Belegung::aus_punkt(modell.punkt("Bezug").unwrap());
+    for g in frage.unbekannte() {
+        belegung.setze(g, 1.0);
+    }
+    let ergebnis = Ort::neu(&frage, &belegung).unwrap().loese();
+    match ergebnis {
+        Ok(loesung) => {
+            println!(
+                "Frage A mit Startwerten 1: {} Newton-Schritte",
+                loesung.schritte()
+            );
+            for (name, soll) in [("P", 9454.0), ("eps", 1.005e-3), ("N", 0.05057)] {
+                pruefe_wert(&modell, &loesung, name, soll);
+            }
+        }
+        Err(fehler) => panic!("Frage A mit Startwerten 1: {fehler}"),
+    }
+}

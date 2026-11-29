@@ -322,6 +322,11 @@ enum Form {
 struct Rest {
     wert: f64,
     form: Form,
+    /// Zeilenskala am Punkt des Rests: `max(|links|, |rechts|, Beträge der Summanden)`.
+    /// Sie wird innerhalb eines Newton-Schritts festgehalten, siehe [`Zeile::fester_rest`].
+    skala: f64,
+    /// `links - rechts` am Punkt des Rests.
+    differenz: f64,
     /// Rundungsrauschen des Rests: unter diesem Betrag ist er nicht mehr sicher von null
     /// zu unterscheiden (etwa bei der Differenz großer Zahlen).
     rauschen: f64,
@@ -334,6 +339,9 @@ impl Zeile {
         let bl = self.betrag_links.wert(werte, stapel)?;
         let br = self.betrag_rechts.wert(werte, stapel)?;
         let quotient = l / r;
+        let groesste = bl.max(br).max(l.abs()).max(r.abs());
+        let skala = if groesste > 0.0 { groesste } else { 1.0 };
+        let differenz = l - r;
         let rest = if quotient > 0.0 && quotient.is_finite() {
             Rest {
                 wert: quotient.ln(),
@@ -341,18 +349,31 @@ impl Zeile {
                     links: l,
                     rechts: r,
                 },
+                skala,
+                differenz,
                 rauschen: f64::EPSILON * (bl / l.abs() + br / r.abs()),
             }
         } else {
-            let groesste = bl.max(br).max(l.abs()).max(r.abs());
-            let skala = if groesste > 0.0 { groesste } else { 1.0 };
             Rest {
-                wert: (l - r) / skala,
+                wert: differenz / skala,
                 form: Form::Skaliert { skala },
+                skala,
+                differenz,
                 rauschen: f64::EPSILON * (bl + br) / skala,
             }
         };
         (rest.wert.is_finite() && rest.rauschen.is_finite()).then_some(rest)
+    }
+
+    /// `links - rechts` an einem neuen Punkt, geteilt durch die festgehaltene Skala `skala`
+    /// eines früheren Punkts. Damit vergleicht die Schrittweitenregel alten und neuen Rest
+    /// mit demselben Maß; eine mitwandernde Skala ließe richtige Schritte wie Stillstand
+    /// aussehen, solange ein Summand dominiert.
+    fn fester_rest(&self, werte: &[f64], skala: f64, stapel: &mut Vec<f64>) -> Option<f64> {
+        let l = self.links.wert(werte, stapel)?;
+        let r = self.rechts.wert(werte, stapel)?;
+        let wert = (l - r) / skala;
+        wert.is_finite().then_some(wert)
     }
 
     /// Ableitungen des Rests nach `ln x` jeder Größe, in der Form von `rest`.
@@ -573,16 +594,30 @@ impl<'f, 'm> Ort<'f, 'm> {
                 .iter()
                 .map(|&i| self.werte.get(i).copied().ok_or(RechenFehler::Intern))
                 .collect::<Result<_, _>>()?;
-            let alt = quadratsumme(&reste);
+            // Abstiegsprüfung mit den Zeilenskalen des alten Punkts.
+            let skalen: Vec<f64> = reste.iter().map(|r| r.skala).collect();
+            let alt: f64 = reste.iter().map(|r| (r.differenz / r.skala).powi(2)).sum();
             let mut faktor = 1.0;
             let mut angenommen = None;
             for _ in 0..HOECHSTE_HALBIERUNGEN {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0 * (faktor * d).exp();
                 }
-                if let Some(neu) = self.reste(zeilen, &mut stapel)
-                    && quadratsumme(&neu) < alt * (1.0 - 1e-4 * faktor * anteil)
-                {
+                let neu_fest: Option<f64> = zeilen
+                    .iter()
+                    .zip(&skalen)
+                    .map(|(z, &skala)| {
+                        z.fester_rest(&self.werte, skala, &mut stapel)
+                            .map(|w| w * w)
+                    })
+                    .sum();
+                // Voller Newton-Schritt: Armijo. Begrenzter Schritt weit weg von der Lösung:
+                // kein Anstieg genügt, denn sein Fortschritt kann unter der Auflösung des
+                // dominierenden Summanden liegen.
+                let abstieg = neu_fest.is_some_and(|neu| {
+                    neu < alt * (1.0 - 1e-4 * faktor * anteil) || (anteil < 1.0 && neu <= alt)
+                });
+                if abstieg && let Some(neu) = self.reste(zeilen, &mut stapel) {
                     angenommen = Some(neu);
                     break;
                 }
@@ -770,10 +805,6 @@ fn im_rauschen(reste: &[Rest]) -> bool {
     reste
         .iter()
         .all(|r| r.wert.abs() < (1e3 * TOLERANZ).max(64.0 * r.rauschen))
-}
-
-fn quadratsumme(reste: &[Rest]) -> f64 {
-    reste.iter().map(|r| r.wert * r.wert).sum()
 }
 
 /// Löst `a x = b` durch Gauß-Elimination mit Spaltenpivot. `None` bei singulärer Matrix

@@ -108,3 +108,35 @@ fn differenz_grosser_zahlen() {
     );
     nahe(a, 1e9 + 1.5, 1e-15);
 }
+
+#[test]
+fn linear_mit_grossem_faktor() {
+    let x = loese(
+        "x k",
+        "block A: x*1e12 - k = 0\n",
+        &["k"],
+        &[("k", 1e-9)],
+        "x",
+    );
+    nahe(x, 1e-21, 1e-12);
+    let x = loese(
+        "x k",
+        "block A: x*1e-12 - k = 0\n",
+        &["k"],
+        &[("k", 1e9)],
+        "x",
+    );
+    nahe(x, 1e21, 1e-12);
+}
+
+#[test]
+fn exponentialfunktion_weit_weg() {
+    let x = loese(
+        "x k",
+        "block A: exp(x) - k = 0\n",
+        &["k"],
+        &[("k", 1e30)],
+        "x",
+    );
+    nahe(x, 1e30_f64.ln(), 1e-12);
+}
