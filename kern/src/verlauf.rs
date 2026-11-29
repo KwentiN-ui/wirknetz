@@ -5,10 +5,11 @@
 //! Kurzform trägt und wo ein Nachweis wirklich kippt.
 //!
 //! Vom Ort aus wird nach beiden Seiten gelöst, jeder Punkt startet aus der Lösung seines
-//! Nachbarn. Scheitert ein Punkt, endet der Verlauf auf dieser Seite. Ein Punkt gilt nur
-//! als gelöst, wenn er vom Nachbarn aus ohne weiteren Anlauf konvergiert; braucht er einen,
-//! endet die Seite mit [`Ende::AstEndet`], statt auf einen anderen Lösungsast zu springen.
-//! Der Ort selbst darf Anläufe brauchen. Grenzen zwischen
+//! Nachbarn. Ein Punkt gilt nur als gelöst, wenn er vom Nachbarn aus ohne weiteren Anlauf
+//! konvergiert und zur Vorhersage aus Wert und Exponent beider Enden passt; sonst wird der
+//! Schritt halbiert. Erreicht auch der kleinste Schritt den Punkt nicht auf demselben Ast,
+//! endet die Seite mit [`Ende::AstEndet`] oder [`Ende::NichtLoesbar`], statt auf einen
+//! anderen Lösungsast zu springen. Der Ort selbst darf Anläufe brauchen. Grenzen zwischen
 //! zwei Punkten (Tragweite, Übergang) werden durch Bisektion mit echtem Lösen bestimmt,
 //! nicht durch Interpolation. Aufwand: Punktzahl plus Bisektionsschritte mal Aufwand
 //! einer Frage; nichts wächst mit dem Modell.
@@ -37,6 +38,14 @@ pub const ABWEICHUNG_KURZFORM: f64 = 0.05;
 const BISEKTION_BREITE: f64 = 1e-7;
 /// Höchstzahl der Bisektionsschritte je Grenze.
 const BISEKTION_SCHRITTE: usize = 60;
+/// Ein Schritt passt zum Ast, wenn jedes Ziel der Frage in `ln z` höchstens so weit von der
+/// Vorhersage aus Wert und Exponent an beiden Enden abweicht (Trapezregel).
+pub const ABWEICHUNG_VORHERSAGE: f64 = 0.05;
+/// Kleinste Schrittweite in `ln f` beim Halbieren eines Schritts, der nicht zum Ast passt.
+pub const KLEINSTER_SCHRITT: f64 = 1e-4;
+/// Höchstzahl der Lösungen für einen Schritt zum nächsten Punkt, Zwischenpunkte
+/// eingeschlossen. Begrenzt den Aufwand einer stark gekrümmten Kurve.
+const HOECHSTE_ZWISCHENSCHRITTE: usize = 200;
 
 /// Was der Verlauf zeigen soll: über welcher bekannten Größe, in welchem Faktorbereich um
 /// den Ort, mit wie vielen Punkten.
@@ -166,11 +175,13 @@ pub enum Ende {
         /// Fehler des Lösers, der seinerseits Bereiche nennt.
         fehler: RechenFehler,
     },
-    /// Der Lösungsast, auf dem der Verlauf läuft, endet hier: Vom Nachbarn aus konvergiert
-    /// der Löser nicht, erst ein weiterer Anlauf findet eine Lösung, und die liegt auf
-    /// einem anderen Ast (etwa hinter einer Falte). Der Verlauf springt nicht dorthin.
+    /// Der Lösungsast, auf dem der Verlauf läuft, endet vor diesem Punkt (etwa an einer
+    /// Falte): Auch mit halbierten Schritten bis [`KLEINSTER_SCHRITT`] findet der Löser vom
+    /// Nachbarn aus nur eine Lösung, die nicht zur Vorhersage passt
+    /// ([`ABWEICHUNG_VORHERSAGE`]) oder einen weiteren Anlauf braucht. Der Verlauf springt
+    /// nicht auf den anderen Ast.
     AstEndet {
-        /// Faktor des ersten Punkts, der nur per Anlauf lösbar war.
+        /// Faktor des Punkts, den der Ast nicht mehr erreicht.
         faktor: f64,
     },
 }
@@ -179,6 +190,9 @@ pub enum Ende {
 enum Fehlschlag {
     /// Nur ein weiterer Anlauf fand eine Lösung, also womöglich auf einem anderen Ast.
     Anlauf,
+    /// Die Lösung passt nicht zur Vorhersage aus dem Nachbarn, auch nicht mit kleinsten
+    /// Schritten: Der Löser ist auf einen anderen Ast gesprungen.
+    Ast,
     /// Auch mit Anläufen keine Lösung.
     Rechnen(RechenFehler),
 }
@@ -426,9 +440,31 @@ impl Error for VerlaufFehler {
 }
 
 /// Ein gelöster Punkt mit seiner Belegung als Start für Nachbarn.
+#[derive(Clone)]
 struct Stand {
     punkt: Verlaufspunkt,
     belegung: Belegung,
+    /// Je Ziel der Frage `ln z` und der Exponent über x, für die Prüfung des nächsten
+    /// Schritts.
+    ziele: Vec<(f64, f64)>,
+}
+
+impl Stand {
+    /// `true`, wenn `neu` zum Ast dieses Stands passt: Jedes Ziel liegt in `ln z` höchstens
+    /// [`ABWEICHUNG_VORHERSAGE`] neben der Vorhersage mit dem mittleren Exponenten beider
+    /// Enden. Auf einem stetigen Ast wird die Abweichung beim Halbieren kleiner (dritte
+    /// Ordnung in der Schrittweite), ein Sprung auf einen anderen Ast bleibt.
+    fn passt(&self, neu: &Self) -> bool {
+        let schritt = neu.punkt.faktor.ln() - self.punkt.faktor.ln();
+        self.ziele.len() == neu.ziele.len()
+            && self
+                .ziele
+                .iter()
+                .zip(&neu.ziele)
+                .all(|(&(alt, ea), &(jetzt, en))| {
+                    (jetzt - alt - 0.5 * (ea + en) * schritt).abs() <= ABWEICHUNG_VORHERSAGE
+                })
+    }
 }
 
 /// Eine Seite des Verlaufs: gelöste Punkte vom Ort aus nach außen, ohne den Ort.
@@ -456,11 +492,66 @@ impl Rechner<'_, '_> {
         if loesung.anlaeufe() > 0 {
             return Err(Fehlschlag::Anlauf);
         }
-        let punkt = self.punkt(faktor, x, &loesung)?;
+        Ok(self.stand(faktor, x, &loesung)?)
+    }
+
+    fn stand(&self, faktor: f64, x: f64, loesung: &Loesung<'_, '_>) -> Result<Stand, RechenFehler> {
+        let ziele = self
+            .frage
+            .ziele()
+            .iter()
+            .map(|&g| {
+                let z = loesung.wert(g).ok_or(RechenFehler::Intern)?;
+                let e = loesung
+                    .exponent(g, self.ueber)
+                    .ok_or(RechenFehler::Intern)?;
+                Ok((z.ln(), e))
+            })
+            .collect::<Result<_, RechenFehler>>()?;
         Ok(Stand {
-            punkt,
+            punkt: self.punkt(faktor, x, loesung)?,
             belegung: loesung.belegung(),
+            ziele,
         })
+    }
+
+    /// Geht von `von` zum Faktor `ziel` auf demselben Ast. Passt ein Schritt nicht zum Ast
+    /// (siehe [`Stand::passt`]), braucht er einen Anlauf oder scheitert er, wird er
+    /// halbiert und vom letzten passenden Zwischenpunkt aus weitergegangen, bis
+    /// [`KLEINSTER_SCHRITT`] unterschritten ist. Zwischenpunkte dienen nur der Prüfung.
+    fn schreite(&self, von: &Stand, ziel: f64) -> Result<Stand, Fehlschlag> {
+        let ln_ziel = ziel.ln();
+        let mut aktuell = von.clone();
+        let mut schritt = ln_ziel - von.punkt.faktor.ln();
+        let mut letzter = Fehlschlag::Ast;
+        for _ in 0..HOECHSTE_ZWISCHENSCHRITTE {
+            let ln_aktuell = aktuell.punkt.faktor.ln();
+            let rest = ln_ziel - ln_aktuell;
+            let am_ziel = schritt.abs() >= rest.abs();
+            let faktor = if am_ziel {
+                ziel
+            } else {
+                (ln_aktuell + schritt).exp()
+            };
+            match self.loese(faktor, &aktuell.belegung) {
+                Ok(neu) if aktuell.passt(&neu) => {
+                    if am_ziel {
+                        return Ok(neu);
+                    }
+                    // Passender Zwischenpunkt: von dort mit doppelter Weite weiter.
+                    aktuell = neu;
+                    schritt *= 2.0;
+                    continue;
+                }
+                Ok(_) => letzter = Fehlschlag::Ast,
+                Err(f) => letzter = f,
+            }
+            schritt = 0.5 * if am_ziel { rest } else { schritt };
+            if schritt.abs() < KLEINSTER_SCHRITT {
+                return Err(letzter);
+            }
+        }
+        Err(letzter)
     }
 
     fn punkt(
@@ -500,12 +591,12 @@ impl Rechner<'_, '_> {
     fn seite(&self, ort: &Stand, faktoren: &[f64], beschnitten: bool) -> Seite {
         let mut staende: Vec<Stand> = Vec::with_capacity(faktoren.len());
         for &faktor in faktoren {
-            let start = staende.last().map_or(&ort.belegung, |s| &s.belegung);
-            match self.loese(faktor, start) {
+            let von = staende.last().unwrap_or(ort);
+            match self.schreite(von, faktor) {
                 Ok(stand) => staende.push(stand),
                 Err(fehlschlag) => {
                     let ende = match fehlschlag {
-                        Fehlschlag::Anlauf => Ende::AstEndet { faktor },
+                        Fehlschlag::Anlauf | Fehlschlag::Ast => Ende::AstEndet { faktor },
                         Fehlschlag::Rechnen(fehler) => Ende::NichtLoesbar { faktor, fehler },
                     };
                     return Seite { staende, ende };
@@ -523,21 +614,22 @@ impl Rechner<'_, '_> {
     }
 
     /// Bisektion in `ln f` zwischen einem Stand, an dem `innen` gilt, und einem Faktor
-    /// außen, an dem es nicht gilt. Liefert den Faktor der Grenze. Ein Zwischenpunkt, der
-    /// nicht lösbar ist oder einen Anlauf braucht, zählt als außen.
+    /// außen, an dem es nicht gilt. Liefert den Faktor der Grenze. Jeder Zwischenpunkt geht
+    /// über [`Rechner::schreite`] vom inneren Stand aus; einer, der nicht auf demselben Ast
+    /// erreichbar ist, zählt als außen.
     fn bisektion(&self, innen: &Stand, aussen: f64, gilt: &dyn Fn(&Verlaufspunkt) -> bool) -> f64 {
         let mut a = innen.punkt.faktor.ln();
         let mut b = aussen.ln();
-        let mut start = innen.belegung.clone();
+        let mut start = innen.clone();
         for _ in 0..BISEKTION_SCHRITTE {
             if (b - a).abs() < BISEKTION_BREITE {
                 break;
             }
             let mitte = 0.5 * (a + b);
-            match self.loese(mitte.exp(), &start) {
+            match self.schreite(&start, mitte.exp()) {
                 Ok(stand) if gilt(&stand.punkt) => {
                     a = mitte;
-                    start = stand.belegung;
+                    start = stand;
                 }
                 Ok(_) | Err(_) => b = mitte,
             }
@@ -636,12 +728,9 @@ pub fn verlauf(
         .map_err(VerlaufFehler::Ort)?;
     let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::Intern)?;
     let rechner = Rechner { frage, ueber, x0 };
-    let ort = Stand {
-        punkt: rechner
-            .punkt(1.0, x0, &loesung)
-            .map_err(VerlaufFehler::Ort)?,
-        belegung: loesung.belegung(),
-    };
+    let ort = rechner
+        .stand(1.0, x0, &loesung)
+        .map_err(VerlaufFehler::Ort)?;
 
     // Beschnitt auf den Bereich der Größe.
     let bereich = modell
