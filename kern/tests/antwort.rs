@@ -94,7 +94,12 @@ fn waage(modell: &Modell, antwort: &Antwort, gesucht: &str, ueber: &str) -> Vec<
         .unwrap()
         .waage()
         .iter()
-        .map(|b| (modell.block(b.block()).unwrap().name().to_owned(), b.wert()))
+        .map(|b| {
+            let wirknetz_kern::Blockkennung::Modell(block) = b.block() else {
+                panic!("Zusatzblock in der Waage")
+            };
+            (modell.block(block).unwrap().name().to_owned(), b.wert())
+        })
         .collect()
 }
 
@@ -319,7 +324,7 @@ fn nachweis_muss_ungleichung_sein() {
     assert_eq!(
         struktur.pruefe(&gleichung).unwrap_err(),
         StrukturFehler::KeineUngleichung {
-            block: "Widerstandsmoment".to_owned()
+            block: wirknetz_kern::Blockname::Modell("Widerstandsmoment".to_owned())
         }
     );
     assert_eq!(

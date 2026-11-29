@@ -34,7 +34,7 @@ fn bloecke_im_ausschnitt(frage: &GepruefteFrage<'_>) -> Vec<String> {
         .teile()
         .iter()
         .flat_map(wirknetz_kern::Teil::bloecke)
-        .map(|b| frage.modell().block(b).unwrap().name().to_owned())
+        .map(|b| frage.blockname(b).name().to_owned())
         .collect();
     namen.sort();
     namen

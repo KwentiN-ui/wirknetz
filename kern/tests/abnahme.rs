@@ -6,7 +6,8 @@
 )]
 
 use wirknetz_kern::{
-    Belegung, Frage, GroesseId, Loesung, Modell, Ort, Struktur, StrukturFehler, lies_modell,
+    Belegung, Blockname, Frage, GroesseId, Loesung, Modell, Ort, Struktur, StrukturFehler,
+    lies_modell,
 };
 
 const MESSGERAET: &str = include_str!("../../modelle/messgeraet.wn");
@@ -211,7 +212,7 @@ fn verstaendliche_strukturfehler() {
     assert_eq!(
         fehler,
         StrukturFehler::Ueberzaehlig {
-            bloecke: vec!["Querkraft".into()]
+            bloecke: vec![Blockname::Modell("Querkraft".into())]
         }
     );
     // Nur eps gesucht: der Ring wird nicht gebraucht und nicht angefasst.

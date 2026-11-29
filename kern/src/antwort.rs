@@ -20,9 +20,10 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
-use crate::id::{BlockId, GroesseId};
-use crate::modell::Inhalt;
+use crate::id::{GroesseId, ZusatzId};
 use crate::rechnen::Loesung;
+use crate::struktur::Seiten;
+use crate::zusatz::{Blockkennung, Blockname};
 
 /// Ab diesem Betrag hat ein Exponent einen Einfluss; darunter gilt [`Richtung::KeinEinfluss`].
 pub const SCHWELLE_EINFLUSS: f64 = 1e-9;
@@ -83,14 +84,15 @@ impl Exponent {
 /// Beitrag eines Blocks zum Exponenten (ein Wirkpfad der Waage).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Beitrag {
-    block: BlockId,
+    block: Blockkennung,
     wert: f64,
 }
 
 impl Beitrag {
-    /// Der Block, in dem die bekannte Größe steht.
+    /// Der Block, in dem die bekannte Größe steht: ein Block des Modells oder ein
+    /// Zusatzblock der Frage.
     #[must_use]
-    pub fn block(&self) -> BlockId {
+    pub fn block(&self) -> Blockkennung {
         self.block
     }
 
@@ -352,14 +354,14 @@ impl Reichweite {
 /// Ein Nachweis der Frage mit seiner Reichweite oder dem Grund, warum sie fehlt.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nachweis {
-    block: BlockId,
+    block: Blockkennung,
     reichweite: Result<Reichweite, NachweisFehler>,
 }
 
 impl Nachweis {
-    /// Der Ungleichungs-Block.
+    /// Die Ungleichung: ein Block des Modells oder ein Zusatzblock der Frage.
     #[must_use]
-    pub fn block(&self) -> BlockId {
+    pub fn block(&self) -> Blockkennung {
         self.block
     }
 
@@ -378,12 +380,12 @@ pub enum NachweisFehler {
     /// Eine Seite ist am Ort nicht auswertbar oder nicht endlich.
     NichtAuswertbar {
         /// Name des Blocks.
-        block: String,
+        block: Blockname,
     },
     /// Eine Seite ist nicht positiv; die Auslastung ist dann kein Verhältnis.
     SeiteNichtPositiv {
         /// Name des Blocks.
-        block: String,
+        block: Blockname,
         /// Wert der linken Seite.
         links: f64,
         /// Wert der rechten Seite.
@@ -395,7 +397,7 @@ impl fmt::Display for NachweisFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NichtAuswertbar { block } => {
-                write!(f, "Nachweis \"{block}\" ist am Ort nicht auswertbar")
+                write!(f, "Nachweis {block} ist am Ort nicht auswertbar")
             }
             Self::SeiteNichtPositiv {
                 block,
@@ -403,7 +405,7 @@ impl fmt::Display for NachweisFehler {
                 rechts,
             } => write!(
                 f,
-                "Nachweis \"{block}\": beide Seiten müssen positiv sein, links {links}, rechts {rechts}"
+                "Nachweis {block}: beide Seiten müssen positiv sein, links {links}, rechts {rechts}"
             ),
         }
     }
@@ -434,6 +436,7 @@ pub struct Antwort {
     ergebnisse: Vec<Ergebnis>,
     stuetzen: Vec<Stuetzen>,
     nachweise: Vec<Nachweis>,
+    ungenutzt: Vec<ZusatzId>,
 }
 
 impl Antwort {
@@ -495,6 +498,7 @@ impl Antwort {
             ergebnisse,
             stuetzen,
             nachweise,
+            ungenutzt: frage.ungenutzte_zusatzbloecke().to_vec(),
         })
     }
 
@@ -530,8 +534,16 @@ impl Antwort {
 
     /// Ein bestimmter Nachweis.
     #[must_use]
-    pub fn nachweis(&self, block: BlockId) -> Option<&Nachweis> {
+    pub fn nachweis(&self, block: impl Into<Blockkennung>) -> Option<&Nachweis> {
+        let block = block.into();
         self.nachweise.iter().find(|n| n.block == block)
+    }
+
+    /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
+    /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
+    #[must_use]
+    pub fn ungenutzte_zusatzbloecke(&self) -> &[ZusatzId] {
+        &self.ungenutzt
     }
 }
 
@@ -544,14 +556,13 @@ fn nach_betrag(a: f64, b: f64) -> Ordering {
 /// betrifft nur diesen Nachweis.
 fn reichweite(
     loesung: &Loesung<'_, '_>,
-    block: BlockId,
+    block: Blockkennung,
 ) -> Result<Result<Reichweite, NachweisFehler>, AntwortFehler> {
     let frage = loesung.ort().frage();
-    let eintrag = frage.modell().block(block).ok_or(AntwortFehler::Intern)?;
-    let Inhalt::Ungleichung { links, rechts } = eintrag.inhalt() else {
+    let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
         return Err(AntwortFehler::Intern);
     };
-    let name = || eintrag.name().to_owned();
+    let name = || frage.blockname(block);
     let nicht_auswertbar = || Ok(Err(NachweisFehler::NichtAuswertbar { block: name() }));
     let wert = |g: GroesseId| loesung.wert(g);
     let (Some(l), Some(r)) = (links.wert(&wert), rechts.wert(&wert)) else {
@@ -571,7 +582,7 @@ fn reichweite(
 
     // d ln eta / d ln p für jeden Port p.
     let mut je_port: Vec<(GroesseId, f64)> = Vec::new();
-    for p in eintrag.ports() {
+    for p in frage.ports(block) {
         let x = loesung.wert(p).ok_or(AntwortFehler::Intern)?;
         let (Some(dl), Some(dr)) = (
             links.ableitung(p).wert(&wert),

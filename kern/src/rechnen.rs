@@ -26,9 +26,10 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::{Ausdruck, Funktion};
-use crate::id::{BlockId, GroesseId};
-use crate::modell::{Groesse, Inhalt, Punkt, Rand};
-use crate::struktur::{GepruefteFrage, Teil};
+use crate::id::GroesseId;
+use crate::modell::{Groesse, Punkt, Rand};
+use crate::struktur::{GepruefteFrage, Seiten, Teil};
+use crate::zusatz::{Blockkennung, Blockname};
 
 /// Höchstzahl der Newton-Schritte je Teil.
 const HOECHSTE_SCHRITTE: usize = 200;
@@ -140,8 +141,8 @@ pub enum RechenFehler {
     },
     /// Ein Teil scheitert vom ersten Start aus und bei allen weiteren Anläufen.
     KeineLoesung {
-        /// Namen der Blöcke des Teils.
-        bloecke: Vec<String>,
+        /// Namen der Blöcke des Teils, Zusatzblöcke als solche gekennzeichnet.
+        bloecke: Vec<Blockname>,
         /// Zahl der weiteren Anläufe nach dem ersten Start.
         anlaeufe: u32,
         /// Unbekannte des Teils ohne Bereich. Für sie hilft ein Bereich oder ein Startwert.
@@ -152,22 +153,22 @@ pub enum RechenFehler {
     /// Ein Block des Ausschnitts ist keine Gleichung.
     KeineGleichung {
         /// Name des Blocks.
-        block: String,
+        block: Blockname,
     },
     /// Die Formeln eines Teils lassen sich am Startwert nicht auswerten.
     NichtAuswertbar {
-        /// Namen der Blöcke des Teils.
-        bloecke: Vec<String>,
+        /// Namen der Blöcke des Teils, Zusatzblöcke als solche gekennzeichnet.
+        bloecke: Vec<Blockname>,
     },
     /// Die Jacobi-Matrix eines Teils ist singulär.
     Singulaer {
-        /// Namen der Blöcke des Teils.
-        bloecke: Vec<String>,
+        /// Namen der Blöcke des Teils, Zusatzblöcke als solche gekennzeichnet.
+        bloecke: Vec<Blockname>,
     },
     /// Newton findet für einen Teil keine Lösung.
     KeineKonvergenz {
-        /// Namen der Blöcke des Teils.
-        bloecke: Vec<String>,
+        /// Namen der Blöcke des Teils, Zusatzblöcke als solche gekennzeichnet.
+        bloecke: Vec<Blockname>,
         /// Größter verbliebener skalierter Rest.
         rest: f64,
         /// Unbekannte, deren Bereich den letzten Schritt begrenzt hat, mit dem Rand, auf
@@ -176,6 +177,15 @@ pub enum RechenFehler {
     },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
+}
+
+/// Blocknamen für Meldungen, durch Komma getrennt.
+fn namen(bloecke: &[Blockname]) -> String {
+    bloecke
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl fmt::Display for RechenFehler {
@@ -210,7 +220,7 @@ impl fmt::Display for RechenFehler {
                 write!(
                     f,
                     " nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
-                    bloecke.join(", ")
+                    namen(bloecke)
                 )?;
                 if !ohne_bereich.is_empty() {
                     write!(
@@ -221,14 +231,14 @@ impl fmt::Display for RechenFehler {
                 }
                 Ok(())
             }
-            Self::KeineGleichung { block } => write!(f, "Block \"{block}\" ist keine Gleichung"),
+            Self::KeineGleichung { block } => write!(f, "{block} ist keine Gleichung"),
             Self::NichtAuswertbar { bloecke } => write!(
                 f,
                 "Formeln nicht auswertbar am Startwert: {}",
-                bloecke.join(", ")
+                namen(bloecke)
             ),
             Self::Singulaer { bloecke } => {
-                write!(f, "Jacobi-Matrix singulär in: {}", bloecke.join(", "))
+                write!(f, "Jacobi-Matrix singulär in: {}", namen(bloecke))
             }
             Self::KeineKonvergenz {
                 bloecke,
@@ -238,7 +248,7 @@ impl fmt::Display for RechenFehler {
                 write!(
                     f,
                     "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
-                    bloecke.join(", ")
+                    namen(bloecke)
                 )?;
                 if !am_rand.is_empty() {
                     let namen: Vec<String> = am_rand
@@ -621,23 +631,22 @@ impl<'f, 'm> Ort<'f, 'm> {
         }
     }
 
-    fn blocknamen(&self, teil: &Teil) -> Vec<String> {
-        let modell = self.frage.modell();
-        teil.bloecke()
-            .map(|b| modell.blockname_oder_kennung(b))
-            .collect()
+    fn blocknamen(&self, teil: &Teil) -> Vec<Blockname> {
+        teil.bloecke().map(|b| self.frage.blockname(b)).collect()
     }
 
-    fn zeile(&self, block: BlockId) -> Result<Zeile, RechenFehler> {
-        let modell = self.frage.modell();
-        let eintrag = modell.block(block).ok_or(RechenFehler::Intern)?;
-        let Inhalt::Gleichung { links, rechts } = eintrag.inhalt() else {
-            return Err(RechenFehler::KeineGleichung {
-                block: eintrag.name().to_owned(),
-            });
+    fn zeile(&self, block: Blockkennung) -> Result<Zeile, RechenFehler> {
+        let frage = self.frage;
+        let (links, rechts) = match frage.seiten(block).ok_or(RechenFehler::Intern)? {
+            Seiten::Gleichung(links, rechts) => (links, rechts),
+            Seiten::Ungleichung(..) | Seiten::Keine => {
+                return Err(RechenFehler::KeineGleichung {
+                    block: frage.blockname(block),
+                });
+            }
         };
-        let ableitungen = eintrag
-            .ports()
+        let ableitungen = frage
+            .ports(block)
             .into_iter()
             .map(|g| {
                 let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
@@ -1208,7 +1217,7 @@ struct Empfindlichkeit {
     /// fehlende Zeilen haben den Wert 0.
     adjungierte: HashMap<GroesseId, HashMap<usize, f64>>,
     /// Block jeder Zeilennummer.
-    zeilenbloecke: Vec<BlockId>,
+    zeilenbloecke: Vec<Blockkennung>,
     /// Je bekannter Größe (dichter Index): Zeilennummern und Ableitung des Rests nach `ln x`.
     zeilen_von_bekannt: HashMap<usize, Vec<(usize, f64)>>,
 }
@@ -1288,7 +1297,7 @@ impl<'f, 'm> Loesung<'f, 'm> {
         &self,
         gesucht: GroesseId,
         bekannt: GroesseId,
-    ) -> Option<Vec<(BlockId, f64)>> {
+    ) -> Option<Vec<(Blockkennung, f64)>> {
         let e = &self.empfindlichkeit;
         let lambda = e.adjungierte.get(&gesucht)?;
         let Some(zeilen) = self

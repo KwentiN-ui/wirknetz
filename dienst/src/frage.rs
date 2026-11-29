@@ -8,8 +8,8 @@ use protokoll::{
     Richtung, Rolle, Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wirkung, Zustand,
 };
 use wirknetz_kern::{
-    Belegung, BlockId, GepruefteFrage, GroesseId, Modell, Ort, RechenFehler, Start, StrukturFehler,
-    lies_zahl,
+    Belegung, BlockId, Blockkennung, Blockname, GepruefteFrage, GroesseId, Modell, Ort,
+    RechenFehler, Start, StrukturFehler, lies_zahl,
 };
 
 use crate::bestand::{Bestand, Geladen};
@@ -133,7 +133,11 @@ impl Uebersetzer<'_> {
         Ok(GroesseName::neu(name))
     }
 
-    fn b(&mut self, id: BlockId) -> Result<BlockName, FrageFehler> {
+    fn b(&mut self, kennung: Blockkennung) -> Result<BlockName, FrageFehler> {
+        // Zusatzblöcke kommen erst mit Teil B ins Protokoll; bis dahin trägt der Dienst keine.
+        let Blockkennung::Modell(id) = kennung else {
+            return Err(intern());
+        };
         let block = self.modell().block(id).ok_or_else(intern)?;
         self.verzeichnis_b.insert(id);
         Ok(BlockName::neu(block.name()))
@@ -309,16 +313,16 @@ fn startauskunft(loesung: &wirknetz_kern::Loesung<'_, '_>) -> Startauskunft {
     auskunft
 }
 
-fn betroffen(groessen: &[&String], bloecke: &[&String]) -> Betroffen {
+fn betroffen(groessen: &[&String], bloecke: &[&Blockname]) -> Betroffen {
     Betroffen {
         groessen: Liste::aus(groessen.iter().map(|n| GroesseName::neu(n.as_str()))),
-        bloecke: Liste::aus(bloecke.iter().map(|n| BlockName::neu(n.as_str()))),
+        bloecke: Liste::aus(bloecke.iter().map(|n| BlockName::neu(n.name()))),
     }
 }
 
 fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
     let text = f.to_string();
-    let struktur = |groessen: &[&String], bloecke: &[&String]| FrageFehler::Struktur {
+    let struktur = |groessen: &[&String], bloecke: &[&Blockname]| FrageFehler::Struktur {
         betroffen: betroffen(groessen, bloecke),
         text: text.clone(),
     };
@@ -337,18 +341,19 @@ fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
             struktur(&alle, &[])
         }
         StrukturFehler::Ueberzaehlig { bloecke } => {
-            let alle: Vec<&String> = bloecke.iter().collect();
+            let alle: Vec<&Blockname> = bloecke.iter().collect();
             struktur(&[], &alle)
         }
         StrukturFehler::FremdeKennung { .. }
         | StrukturFehler::FremderBlock { .. }
+        | StrukturFehler::FremderZusatzblock { .. }
         | StrukturFehler::Intern => FrageFehler::Intern { text },
     }
 }
 
 fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     let text = f.to_string();
-    let rechnen = |groessen: &[&String], bloecke: &[&String]| FrageFehler::Rechnen {
+    let rechnen = |groessen: &[&String], bloecke: &[&Blockname]| FrageFehler::Rechnen {
         betroffen: betroffen(groessen, bloecke),
         text: text.clone(),
     };
@@ -363,14 +368,14 @@ fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             ..
         } => {
             let g: Vec<&String> = ohne_bereich.iter().collect();
-            let b: Vec<&String> = bloecke.iter().collect();
+            let b: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
         RechenFehler::NichtAuswertbar { bloecke }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {
-            let alle: Vec<&String> = bloecke.iter().collect();
+            let alle: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&[], &alle)
         }
         RechenFehler::Intern => FrageFehler::Intern { text },
