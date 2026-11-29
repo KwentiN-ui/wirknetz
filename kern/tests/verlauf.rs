@@ -443,3 +443,79 @@ fn erste_kreuzung_vom_ort_aus() {
         .any(|p| p.faktor() > 5.0 && p.auslastungen()[0].unwrap() < 1.0);
     assert!(zurueck);
 }
+
+/// Grobes Raster an der Falte ohne Bereich: Newton spränge ohne Anlauf direkt auf den
+/// oberen Ast. Die Prüfung gegen die Vorhersage hält den Verlauf auf seinem Ast.
+#[test]
+fn kein_sprung_bei_grobem_raster() {
+    for punkte in [2, 3] {
+        let v = pruefe_falte(false, 2.0, 0.1, 1.0, 4.0, punkte);
+        let ende = v.ende_oben();
+        println!("Falte grob, {punkte} Punkte: {ende:?}");
+        assert!(
+            matches!(ende, Ende::AstEndet { .. } | Ende::NichtLoesbar { .. }),
+            "{ende:?}"
+        );
+    }
+}
+
+/// Gegenproben, die vollständig bleiben müssen: stetige Kurven bei grobem Raster.
+#[test]
+fn grobes_raster_auf_stetigen_kurven() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage_a(&struktur);
+    let auftrag = Verlaufsfrage::neu(id(&modell, "S")).mit_punkten(3);
+    let v = verlauf(&frage, &startwerte(&modell), &auftrag).unwrap();
+    assert_eq!(v.ende_unten(), &Ende::Vollstaendig);
+    assert_eq!(v.ende_oben(), &Ende::Vollstaendig);
+    relativ(
+        eps_bei(&v, id(&modell, "eps"), 10.0),
+        6.9237e-3,
+        1e-3,
+        "eps bei 10",
+    );
+
+    let quadrat = lies_modell("groesse a [1]\ngroesse y [1]\nblock A: y = a^2\n").unwrap();
+    let struktur = Struktur::neu(&quadrat);
+    let frage = struktur
+        .pruefe(&Frage::aus_namen(&quadrat, &["a"], &["y"]).unwrap())
+        .unwrap();
+    let mut b = Belegung::neu();
+    b.setze(id(&quadrat, "a"), 1.0);
+    let auftrag = Verlaufsfrage::neu(id(&quadrat, "a")).mit_punkten(2);
+    let v = verlauf(&frage, &b, &auftrag).unwrap();
+    assert_eq!(v.punkte().len(), 2);
+    assert!(
+        v.ende_unten() == &Ende::Vollstaendig && v.ende_oben() == &Ende::Vollstaendig,
+        "{:?} {:?}",
+        v.ende_unten(),
+        v.ende_oben()
+    );
+
+    let sinus = lies_modell(
+        "groesse a [1]\ngroesse y [1]\ngroesse lim [1]\n\
+         block F: y = 1.2 + sin(a)\nblock N: y <= lim\n",
+    )
+    .unwrap();
+    let struktur = Struktur::neu(&sinus);
+    let frage = Frage::aus_namen(&sinus, &["a", "lim"], &["y"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(&sinus, &["N"])
+        .unwrap();
+    let frage = struktur.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    b.setze(id(&sinus, "a"), 0.5);
+    b.setze(id(&sinus, "lim"), 2.0);
+    let auftrag = Verlaufsfrage::neu(id(&sinus, "a"))
+        .mit_faktoren(0.5, 12.0)
+        .mit_punkten(5);
+    let v = verlauf(&frage, &b, &auftrag).unwrap();
+    assert_eq!(v.ende_unten(), &Ende::Vollstaendig);
+    assert_eq!(v.ende_oben(), &Ende::Vollstaendig);
+    let y = id(&sinus, "y");
+    for p in v.punkte() {
+        let a = 0.5 * p.faktor();
+        nahe(p.wert(y).unwrap().wert(), 1.2 + a.sin(), 1e-9, "y");
+    }
+}
