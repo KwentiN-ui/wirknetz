@@ -23,6 +23,29 @@ impl Bestand {
     /// # Errors
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
+        let Vorbereitet {
+            geladen,
+            geprueft,
+            belegung,
+        } = self.bereite_vor(frage)?;
+
+        let loesung = Ort::neu(&geprueft, &belegung)
+            .and_then(Ort::loese)
+            .map_err(|f| rechen_fehler(&f))?;
+        let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
+            text: f.to_string(),
+        })?;
+        let blockbild =
+            bild::blockbild(&geprueft, &geladen.struktur).ok_or_else(|| FrageFehler::Intern {
+                text: "Blockbild nicht berechenbar".to_owned(),
+            })?;
+
+        Uebersetzer::neu(geladen).antwort(frage, &geprueft, &loesung, &antwort, blockbild)
+    }
+
+    /// Prüft die Frage gegen das Modell und baut die Belegung des Orts: Werte des
+    /// Startpunkts, darüber die eingegebenen Werte.
+    pub(crate) fn bereite_vor(&self, frage: &Frage) -> Result<Vorbereitet<'_>, FrageFehler> {
         let geladen = self.geladen(&frage.modell)?;
         let modell = geladen.modell;
         let groesse = |name: &GroesseName| {
@@ -76,30 +99,24 @@ impl Bestand {
             .struktur
             .pruefe(&kern_frage)
             .map_err(|f| struktur_fehler(&f))?;
-
-        let loesung = Ort::neu(&geprueft, &belegung)
-            .and_then(Ort::loese)
-            .map_err(|f| rechen_fehler(&f))?;
-        let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
-            text: f.to_string(),
-        })?;
-        let blockbild =
-            bild::blockbild(&geprueft, &geladen.struktur).ok_or_else(|| FrageFehler::Intern {
-                text: "Blockbild nicht berechenbar".to_owned(),
-            })?;
-
-        Uebersetzer {
+        Ok(Vorbereitet {
             geladen,
-            verzeichnis_g: BTreeSet::new(),
-            verzeichnis_b: BTreeSet::new(),
-        }
-        .antwort(frage, &geprueft, &loesung, &antwort, blockbild)
+            geprueft,
+            belegung,
+        })
     }
+}
+
+/// Eine gegen das Modell geprüfte Frage mit der Belegung ihres Orts.
+pub(crate) struct Vorbereitet<'b> {
+    pub(crate) geladen: &'b Geladen,
+    pub(crate) geprueft: GepruefteFrage<'static>,
+    pub(crate) belegung: Belegung,
 }
 
 /// Übersetzt Kern-Ergebnisse in Protokoll-Typen und merkt sich jede genannte Größe und
 /// jeden genannten Block für das Verzeichnis.
-struct Uebersetzer<'g> {
+pub(crate) struct Uebersetzer<'g> {
     geladen: &'g Geladen,
     verzeichnis_g: BTreeSet<GroesseId>,
     verzeichnis_b: BTreeSet<BlockId>,
@@ -108,6 +125,14 @@ struct Uebersetzer<'g> {
 fn intern() -> FrageFehler {
     FrageFehler::Intern {
         text: "Kennung aus dem Kern ohne Namen".to_owned(),
+    }
+}
+
+pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Abstand {
+    match a {
+        wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => Abstand::Faktor(f),
+        wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
+        wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => Abstand::KeinEinfluss,
     }
 }
 
@@ -122,18 +147,45 @@ fn exponent(e: wirknetz_kern::Exponent) -> Exponent {
     }
 }
 
-impl Uebersetzer<'_> {
+impl<'g> Uebersetzer<'g> {
+    pub(crate) fn neu(geladen: &'g Geladen) -> Self {
+        Self {
+            geladen,
+            verzeichnis_g: BTreeSet::new(),
+            verzeichnis_b: BTreeSet::new(),
+        }
+    }
+
+    /// Angaben zu allen bisher genannten Größen und Blöcken.
+    pub(crate) fn verzeichnis(&self) -> Verzeichnis {
+        let modell = self.modell();
+        Verzeichnis {
+            groessen: self
+                .verzeichnis_g
+                .iter()
+                .filter_map(|id| modell.groesse(*id))
+                .map(groesse_info)
+                .collect(),
+            bloecke: self
+                .verzeichnis_b
+                .iter()
+                .filter_map(|id| modell.block(*id))
+                .map(|b| block_info(modell, b))
+                .collect(),
+        }
+    }
+
     fn modell(&self) -> &'static Modell {
         self.geladen.modell
     }
 
-    fn g(&mut self, id: GroesseId) -> Result<GroesseName, FrageFehler> {
+    pub(crate) fn g(&mut self, id: GroesseId) -> Result<GroesseName, FrageFehler> {
         let name = self.modell().name(id).ok_or_else(intern)?;
         self.verzeichnis_g.insert(id);
         Ok(GroesseName::neu(name))
     }
 
-    fn b(&mut self, kennung: Blockkennung) -> Result<BlockName, FrageFehler> {
+    pub(crate) fn b(&mut self, kennung: Blockkennung) -> Result<BlockName, FrageFehler> {
         // Zusatzblöcke kommen erst mit Teil B ins Protokoll; bis dahin trägt der Dienst keine.
         let Blockkennung::Modell(id) = kennung else {
             return Err(intern());
@@ -178,15 +230,7 @@ impl Uebersetzer<'_> {
                             Ok(AbstandErsterOrdnung {
                                 bekannt: s.g(a.bekannt())?,
                                 exponent: exponent(a.exponent()),
-                                abstand: match a.abstand() {
-                                    wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => {
-                                        Abstand::Faktor(f)
-                                    }
-                                    wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
-                                    wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => {
-                                        Abstand::KeinEinfluss
-                                    }
-                                },
+                                abstand: abstand(a.abstand()),
                             })
                         })?,
                     }),
@@ -264,21 +308,7 @@ impl Uebersetzer<'_> {
                 }
             }
         }
-        let modell = self.modell();
-        let verzeichnis = Verzeichnis {
-            groessen: self
-                .verzeichnis_g
-                .iter()
-                .filter_map(|id| modell.groesse(*id))
-                .map(groesse_info)
-                .collect(),
-            bloecke: self
-                .verzeichnis_b
-                .iter()
-                .filter_map(|id| modell.block(*id))
-                .map(|b| block_info(modell, b))
-                .collect(),
-        };
+        let verzeichnis = self.verzeichnis();
         Ok(Antwort {
             modell: frage.modell.clone(),
             ausschnitt: Ausschnitt {

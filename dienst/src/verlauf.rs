@@ -1,0 +1,170 @@
+//! Verlauf (Meilenstein 7): die gesuchten Größen über einer bekannten Größe.
+
+use protokoll::{
+    Betroffen, FrageFehler, Kennung, Kreuzung, Liste, Tragweite, Tragweitengrenze, Uebergang,
+    VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
+};
+use wirknetz_kern::{
+    Ende, FAKTOR_OBEN_VORGABE, FAKTOR_UNTEN_VORGABE, VerlaufFehler, Verlaufsfrage, lies_zahl,
+};
+
+use crate::bestand::Bestand;
+use crate::frage::{Uebersetzer, Vorbereitet, abstand, rechen_fehler};
+
+impl Bestand {
+    /// Bildet den Verlauf einer Frage über einer ihrer bekannten Größen, mit höchstens
+    /// [`VERLAUF_PUNKTE`] Punkten.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`], dazu: Größe nicht bekannt oder ohne
+    /// Einfluss (Struktur), Faktoren unlesbar oder ungültig (Eingabe).
+    pub fn verlauf(&self, anfrage: &VerlaufAnfrage) -> Result<VerlaufAntwort, FrageFehler> {
+        let Vorbereitet {
+            geladen,
+            geprueft,
+            belegung,
+        } = self.bereite_vor(&anfrage.frage)?;
+        let ueber = geladen
+            .modell
+            .groesse_id(anfrage.ueber.als_str())
+            .ok_or_else(|| {
+                FrageFehler::UnbekannteKennung(Kennung::Groesse(anfrage.ueber.clone()))
+            })?;
+        let (unten, oben) = faktoren(anfrage)?;
+        let auftrag = Verlaufsfrage::neu(ueber)
+            .mit_faktoren(unten, oben)
+            .mit_punkten(VERLAUF_PUNKTE);
+        let verlauf = wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag)
+            .map_err(|f| verlauf_fehler(&f, anfrage))?;
+
+        let mut t = Uebersetzer::neu(geladen);
+        let ueber = t.g(verlauf.ueber())?;
+        let gesucht = geprueft
+            .gesucht()
+            .iter()
+            .map(|id| t.g(*id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let nachweise = geprueft
+            .nachweise()
+            .iter()
+            .map(|id| t.b(*id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let punkte = verlauf
+            .punkte()
+            .iter()
+            .map(|p| Verlaufspunkt {
+                faktor: p.faktor(),
+                x: p.x(),
+                werte: p
+                    .werte()
+                    .iter()
+                    .map(wirknetz_kern::Punktwert::wert)
+                    .collect(),
+                exponenten: p
+                    .werte()
+                    .iter()
+                    .map(wirknetz_kern::Punktwert::exponent)
+                    .collect(),
+                auslastungen: p.auslastungen().to_vec(),
+            })
+            .collect();
+        let tragweiten = verlauf
+            .tragweiten()
+            .iter()
+            .map(|w| {
+                Ok(Tragweite {
+                    gesucht: t.g(w.gesucht())?,
+                    exponent: w.exponent(),
+                    unten: grenze(w.unten()),
+                    oben: grenze(w.oben()),
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let uebergaenge = verlauf
+            .uebergaenge()
+            .iter()
+            .map(|u| {
+                Ok(Uebergang {
+                    block: t.b(u.block())?,
+                    unten: kreuzung(u.unten()),
+                    oben: kreuzung(u.oben()),
+                    erste_ordnung: u.erste_ordnung().map(abstand),
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        Ok(VerlaufAntwort {
+            ueber,
+            gesucht,
+            nachweise,
+            punkte,
+            ort: verlauf.ort_index(),
+            ende_unten: ende(verlauf.ende_unten()),
+            ende_oben: ende(verlauf.ende_oben()),
+            tragweiten,
+            uebergaenge,
+            verzeichnis: t.verzeichnis(),
+        })
+    }
+}
+
+fn faktoren(anfrage: &VerlaufAnfrage) -> Result<(f64, f64), FrageFehler> {
+    let Some((unten, oben)) = &anfrage.faktoren else {
+        return Ok((FAKTOR_UNTEN_VORGABE, FAKTOR_OBEN_VORGABE));
+    };
+    let lies = |text: &String| {
+        lies_zahl(text).map_err(|f| FrageFehler::EingabeUnlesbar {
+            groesse: anfrage.ueber.clone(),
+            eingabe: text.clone(),
+            text: format!("Faktor des Verlaufs: {f}"),
+        })
+    };
+    Ok((lies(unten)?, lies(oben)?))
+}
+
+fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
+    let text = f.to_string();
+    match f {
+        VerlaufFehler::NichtBekannt { .. } | VerlaufFehler::KeinEinfluss { .. } => {
+            FrageFehler::Struktur {
+                betroffen: Betroffen {
+                    groessen: Liste::aus([anfrage.ueber.clone()]),
+                    bloecke: Liste::aus(std::iter::empty()),
+                },
+                text,
+            }
+        }
+        VerlaufFehler::FaktorenUngueltig { unten, oben } => FrageFehler::EingabeUnlesbar {
+            groesse: anfrage.ueber.clone(),
+            eingabe: format!("{unten} bis {oben}"),
+            text,
+        },
+        VerlaufFehler::Ort(r) => rechen_fehler(r),
+        VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
+    }
+}
+
+fn grenze(g: wirknetz_kern::Tragweitengrenze) -> Tragweitengrenze {
+    match g {
+        wirknetz_kern::Tragweitengrenze::Bei(f) => Tragweitengrenze::Bei(f),
+        wirknetz_kern::Tragweitengrenze::BisRandDesVerlaufs => Tragweitengrenze::BisRandDesVerlaufs,
+    }
+}
+
+fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
+    match k {
+        wirknetz_kern::Kreuzung::Bei(f) => Kreuzung::Bei(f),
+        wirknetz_kern::Kreuzung::KeinUebergangImVerlauf => Kreuzung::KeinUebergangImVerlauf,
+    }
+}
+
+fn ende(e: &Ende) -> VerlaufEnde {
+    match e {
+        Ende::Vollstaendig => VerlaufEnde::Vollstaendig,
+        Ende::BereichVonX => VerlaufEnde::BereichVonX,
+        Ende::NichtLoesbar { faktor, fehler } => VerlaufEnde::NichtLoesbar {
+            faktor: *faktor,
+            fehler: rechen_fehler(fehler),
+        },
+        Ende::AstEndet { faktor } => VerlaufEnde::AstEndet { faktor: *faktor },
+    }
+}

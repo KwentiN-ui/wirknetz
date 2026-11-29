@@ -1,0 +1,199 @@
+//! Vertrag für den Verlauf: die Abnahmefälle 1 und 2 aus M7 über die Protokoll-Typen,
+//! dazu die Fehler nach Ursache.
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use dienst::{Bestand, Quelle};
+use protokoll::{
+    Abstand, BlockName, Eintrag, Frage, FrageFehler, GroesseName, Kreuzung, ModellName, PunktName,
+    Rolle, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde,
+};
+
+const NACHWEISE: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
+/// Bekannte Größen der Frage A mit den Werten des Punkts Bezug.
+const BEKANNT_A: [(&str, &str); 9] = [
+    ("S", "50e3"),
+    ("L", "0.2"),
+    ("c", "0.01"),
+    ("b", "0.076"),
+    ("h", "0.0133"),
+    ("E", "210e9"),
+    ("rho", "7850"),
+    ("sig_zul", "250e6"),
+    ("b_min", "0.030"),
+];
+
+fn bestand() -> Bestand {
+    Bestand::aus_quellen([(ModellName::neu("nachweise"), Quelle::Text(NACHWEISE.into()))])
+}
+
+/// Frage A am Punkt Bezug mit Nachweis Spannungsnachweis.
+fn frage_a() -> Frage {
+    let mut groessen: Vec<Eintrag> = BEKANNT_A
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).to_owned()),
+        })
+        .collect();
+    groessen.push(Eintrag {
+        groesse: GroesseName::neu("eps"),
+        rolle: Rolle::Gesucht,
+    });
+    Frage {
+        modell: ModellName::neu("nachweise"),
+        groessen,
+        nachweise: vec![BlockName::neu("Spannungsnachweis")],
+        start: Some(PunktName::neu("Bezug")),
+    }
+}
+
+fn anfrage(ueber: &str, faktoren: Option<(&str, &str)>) -> VerlaufAnfrage {
+    VerlaufAnfrage {
+        frage: frage_a(),
+        ueber: GroesseName::neu(ueber),
+        faktoren: faktoren.map(|(u, o)| (u.to_owned(), o.to_owned())),
+    }
+}
+
+fn verlauf(ueber: &str, faktoren: Option<(&str, &str)>) -> VerlaufAntwort {
+    bestand().verlauf(&anfrage(ueber, faktoren)).unwrap()
+}
+
+fn nahe(ist: f64, soll: f64, toleranz: f64, was: &str) {
+    assert!(
+        (ist - soll).abs() <= toleranz,
+        "{was}: {ist} statt {soll} (±{toleranz})"
+    );
+}
+
+fn eps_bei(v: &VerlaufAntwort, faktor: f64) -> f64 {
+    let p = v
+        .punkte
+        .iter()
+        .find(|p| (p.faktor / faktor - 1.0).abs() < 1e-9)
+        .unwrap_or_else(|| panic!("kein Punkt bei {faktor}"));
+    *p.werte.first().unwrap()
+}
+
+fn relativ(ist: f64, soll: f64, was: &str) {
+    nahe(ist / soll, 1.0, 1e-3, was);
+}
+
+fn bei(g: Tragweitengrenze) -> f64 {
+    match g {
+        Tragweitengrenze::Bei(f) => f,
+        Tragweitengrenze::BisRandDesVerlaufs => panic!("Grenze erwartet"),
+    }
+}
+
+fn uebergang_oben(v: &VerlaufAntwort) -> f64 {
+    let u = v.uebergaenge.first().unwrap();
+    match u.oben {
+        Kreuzung::Bei(f) => f,
+        Kreuzung::KeinUebergangImVerlauf => panic!("Übergang oben erwartet"),
+    }
+}
+
+/// Gemeinsame Form jeder Antwort: Punkte aufsteigend, Ort bei Faktor 1, Spalten passend.
+fn pruefe_form(v: &VerlaufAntwort) {
+    assert!(v.punkte.len() <= VERLAUF_PUNKTE as usize);
+    assert!(v.punkte.windows(2).all(|w| match w {
+        [a, b] => a.faktor < b.faktor,
+        _ => false,
+    }));
+    nahe(v.punkte.get(v.ort).unwrap().faktor, 1.0, 1e-12, "Ort");
+    assert_eq!(v.gesucht, vec![GroesseName::neu("eps")]);
+    assert_eq!(v.nachweise, vec![BlockName::neu("Spannungsnachweis")]);
+    assert_eq!(
+        v.uebergaenge.first().unwrap().block.als_str(),
+        "Spannungsnachweis"
+    );
+    for p in &v.punkte {
+        assert_eq!(p.werte.len(), 1);
+        assert_eq!(p.exponenten.len(), 1);
+        assert_eq!(p.auslastungen.len(), 1);
+    }
+    let namen: Vec<&str> = v
+        .verzeichnis
+        .groessen
+        .iter()
+        .map(|g| g.name.als_str())
+        .collect();
+    assert!(namen.contains(&"eps") && namen.contains(&v.ueber.als_str()));
+}
+
+/// Fall 1: eps über S, 0.1 bis 10 (Vorgabe).
+#[test]
+fn fall_1_eps_ueber_s() {
+    let v = verlauf("S", None);
+    pruefe_form(&v);
+    assert_eq!(v.punkte.len(), VERLAUF_PUNKTE as usize);
+    assert_eq!(v.ende_unten, VerlaufEnde::Vollstaendig);
+    assert_eq!(v.ende_oben, VerlaufEnde::Vollstaendig);
+    relativ(eps_bei(&v, 0.1), 1.0518e-4, "eps bei 0.1");
+    relativ(eps_bei(&v, 10.0), 6.9237e-3, "eps bei 10");
+    let enger = verlauf("S", Some(("0.5", "2")));
+    relativ(eps_bei(&enger, 0.5), 5.1516e-4, "eps bei 0.5");
+    relativ(eps_bei(&enger, 2.0), 1.9136e-3, "eps bei 2");
+
+    let t = v.tragweiten.first().unwrap();
+    assert_eq!(t.gesucht.als_str(), "eps");
+    nahe(bei(t.unten), 0.160, 0.01, "Tragweite unten");
+    nahe(bei(t.oben), 3.29, 0.01, "Tragweite oben");
+    nahe(uebergang_oben(&v), 1.1967, 0.001, "Übergang");
+    let u = v.uebergaenge.first().unwrap();
+    assert_eq!(u.unten, Kreuzung::KeinUebergangImVerlauf);
+    let Some(Abstand::Faktor(erste)) = u.erste_ordnung else {
+        panic!("erste Ordnung erwartet");
+    };
+    nahe(erste, 1.196, 0.001, "erste Ordnung");
+}
+
+/// Fall 2: eps über h, 0.5 bis 2.
+#[test]
+fn fall_2_eps_ueber_h() {
+    let v = verlauf("h", Some(("0.5", "2")));
+    pruefe_form(&v);
+    relativ(eps_bei(&v, 0.5), 2.9754e-3, "eps bei 0.5");
+    relativ(eps_bei(&v, 2.0), 2.6262e-4, "eps bei 2");
+    let t = v.tragweiten.first().unwrap();
+    nahe(bei(t.unten), 0.673, 0.01, "Tragweite unten");
+    nahe(bei(t.oben), 1.844, 0.01, "Tragweite oben");
+    // Dünnerer Rücken: eps steigt, der Nachweis kippt unterhalb des Orts.
+    let u = v.uebergaenge.first().unwrap();
+    assert_eq!(u.oben, Kreuzung::KeinUebergangImVerlauf);
+    let Kreuzung::Bei(f) = u.unten else {
+        panic!("Übergang unten erwartet");
+    };
+    nahe(f, 0.9113, 0.001, "Übergang");
+}
+
+/// Fehler nach Ursache: Größe ohne Rolle, Größe ohne Einfluss, Faktoren.
+#[test]
+fn fehler_nach_ursache() {
+    let b = bestand();
+    match b.verlauf(&anfrage("eps", None)) {
+        Err(FrageFehler::Struktur { betroffen, .. }) => {
+            assert_eq!(betroffen.groessen.eintraege(), [GroesseName::neu("eps")]);
+        }
+        anders => panic!("Strukturfehler erwartet: {anders:?}"),
+    }
+    match b.verlauf(&anfrage("rho", None)) {
+        Err(FrageFehler::Struktur { betroffen, .. }) => {
+            assert_eq!(betroffen.groessen.eintraege(), [GroesseName::neu("rho")]);
+        }
+        anders => panic!("Strukturfehler erwartet: {anders:?}"),
+    }
+    assert!(matches!(
+        b.verlauf(&anfrage("S", Some(("2", "10")))),
+        Err(FrageFehler::EingabeUnlesbar { .. })
+    ));
+    assert!(matches!(
+        b.verlauf(&anfrage("S", Some(("x", "10")))),
+        Err(FrageFehler::EingabeUnlesbar { .. })
+    ));
+}
