@@ -105,12 +105,18 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
         VerlaufEnde::BereichVonX => {
             Some(format!("{s} endet der Verlauf am Bereich von {}.", v.ueber))
         }
-        VerlaufEnde::NichtLoesbar { faktor, fehler } => Some(format!(
-            "{s} ist der Punkt bei Faktor {} nicht lösbar: {fehler}",
+        VerlaufEnde::NichtLoesbar {
+            faktor,
+            erreicht,
+            fehler,
+        } => Some(format!(
+            "{s} gelöst bis Faktor {}; der Punkt bei Faktor {} ist nicht lösbar: {fehler}",
+            zahl(*erreicht),
             zahl(*faktor)
         )),
-        VerlaufEnde::AstEndet { faktor } => Some(format!(
-            "{s} endet der Lösungsast vor Faktor {} (etwa an einer Falte); der Verlauf springt nicht auf einen anderen Ast.",
+        VerlaufEnde::AstEndet { faktor, erreicht } => Some(format!(
+            "{s} endet der Lösungsast bei Faktor {}, vor Faktor {} (etwa an einer Falte); der Verlauf springt nicht auf einen anderen Ast.",
+            zahl(*erreicht),
             zahl(*faktor)
         )),
     }

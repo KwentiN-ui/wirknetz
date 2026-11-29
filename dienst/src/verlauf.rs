@@ -161,10 +161,18 @@ fn ende(e: &Ende) -> VerlaufEnde {
     match e {
         Ende::Vollstaendig => VerlaufEnde::Vollstaendig,
         Ende::BereichVonX => VerlaufEnde::BereichVonX,
-        Ende::NichtLoesbar { faktor, fehler } => VerlaufEnde::NichtLoesbar {
+        Ende::NichtLoesbar {
+            faktor,
+            erreicht,
+            fehler,
+        } => VerlaufEnde::NichtLoesbar {
             faktor: *faktor,
+            erreicht: *erreicht,
             fehler: rechen_fehler(fehler),
         },
-        Ende::AstEndet { faktor } => VerlaufEnde::AstEndet { faktor: *faktor },
+        Ende::AstEndet { faktor, erreicht } => VerlaufEnde::AstEndet {
+            faktor: *faktor,
+            erreicht: *erreicht,
+        },
     }
 }

@@ -49,6 +49,8 @@ pub enum VerlaufEnde {
     NichtLoesbar {
         /// Faktor des Punkts.
         faktor: f64,
+        /// Faktor des letzten gelösten Punkts dieser Seite (1 für den Ort).
+        erreicht: f64,
         /// Fehler des Lösers mit den betroffenen Größen und Blöcken.
         fehler: FrageFehler,
     },
@@ -57,6 +59,8 @@ pub enum VerlaufEnde {
     AstEndet {
         /// Faktor des Punkts, den der Ast nicht mehr erreicht.
         faktor: f64,
+        /// Faktor des letzten Punkts auf dem Ast (1 für den Ort).
+        erreicht: f64,
     },
 }
 
