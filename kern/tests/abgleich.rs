@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 
 use wirknetz_kern::{
     Abgleich, AbgleichFehler, Abgleichsfrage, Festlegung, Frage, GroesseId, Halt, Modell, Ort,
-    Rand, Rolle, Stand, Struktur, Vergleich, gleiche_ab, lies_modell,
+    Rand, Rolle, Stand, Struktur, Vergleich, Vorgabe, gleiche_ab, lies_modell,
 };
 
 const MODELL: &str = include_str!("../../modelle/messgeraet_feld.wn");
@@ -299,10 +299,15 @@ fn fall_6_fehler() {
         mit("Feld_ab_zwei", &ROLLEN, &ohne("h"), &frei),
         AbgleichFehler::Struktur(_)
     ));
+    // Ein nicht positiver fester Wert hat seit dem Nachtrag zu M5 eine eigene Variante,
+    // siehe `ungueltige_werte`.
     let negativ: Vec<(&str, f64)> = ohne("L").into_iter().chain([("L", -0.2)]).collect();
     assert!(matches!(
         mit("Feld_ab_zwei", &ROLLEN, &negativ, &frei),
-        AbgleichFehler::Rechnen { zeile: 1, .. }
+        AbgleichFehler::UngueltigerWert {
+            vorgabe: Vorgabe::Fest,
+            ..
+        }
     ));
     // Kennung einer Reihe aus einem anderen Modell.
     let ohne_reihen = lies_modell(include_str!("../../modelle/messgeraet.wn")).unwrap();
@@ -389,4 +394,108 @@ fn bereich_einer_unbekannten_bremst() {
         .map(|b| (b.groesse(), b.rand()))
         .collect();
     assert_eq!(begrenzt, vec![(id(&modell, "w"), Rand::Unten)]);
+}
+
+/// Nachtrag M5, Teil 1: Mit S fest wirkt `last` nicht mehr; der Abgleich liefe gegen ein
+/// Modell, das für jede Zeile denselben Wert gibt.
+#[test]
+fn eingestellte_spalte_ohne_wirkung() {
+    let modell = modell();
+    let fest: Vec<(&str, f64)> = FEST.iter().copied().chain([("S", 50e3)]).collect();
+    let frei = [("kd", 100.0), ("E", 1e10)];
+    let fehler = abgleich(&modell, "Feld_ab_zwei", &fest, &frei).unwrap_err();
+    assert_eq!(
+        fehler,
+        AbgleichFehler::KeineEingestellteWirkt {
+            spalten: vec!["last".into()],
+            abgeschnitten_durch: vec!["S".into()],
+        }
+    );
+    assert!(fehler.to_string().contains("\"S\""), "{fehler}");
+
+    // Eine zweite eingestellte Spalte c, die wirkt: Ergebnis, last wird als wirkungslos genannt.
+    let (kd, e) = (162.0, 4.43e9);
+    let struktur = Struktur::neu(&modell);
+    let frage = Frage::aus_namen(&modell, &["S", "L", "c", "b", "h", "E", "kd"], &["U"]).unwrap();
+    let frage = struktur.pruefe(&frage).unwrap();
+    let mut zeilen = String::new();
+    for (last, c) in [(40.0, 0.008), (60.0, 0.01), (80.0, 0.012), (95.5, 0.014)] {
+        let mut belegung = wirknetz_kern::Belegung::neu();
+        for (name, wert) in [
+            ("S", 50e3),
+            ("L", 0.2),
+            ("c", c),
+            ("b", 0.076),
+            ("h", 0.0133),
+            ("E", e),
+            ("kd", kd),
+        ] {
+            belegung.setze(id(&modell, name), wert);
+        }
+        let u = Ort::neu(&frage, &belegung)
+            .unwrap()
+            .loese()
+            .unwrap()
+            .wert(id(&modell, "U"))
+            .unwrap();
+        writeln!(zeilen, "zeile Zwei: {last}, {c}, {u}").unwrap();
+    }
+    let modell = lies_modell(&format!("{MODELL}\ndaten Zwei: last, c, U\n{zeilen}")).unwrap();
+    let rollen = [
+        ("last", Rolle::Eingestellt),
+        ("c", Rolle::Eingestellt),
+        ("U", Rolle::Gemessen),
+    ];
+    let fest: Vec<(&str, f64)> = fest.into_iter().filter(|(n, _)| *n != "c").collect();
+    let frage = Abgleichsfrage::aus_namen(&modell, "Zwei", &rollen, &fest, &frei).unwrap();
+    let ergebnis = gleiche_ab(&Struktur::neu(&modell), &frage).unwrap();
+    assert_eq!(ergebnis.wirkungslose_spalten(), &[id(&modell, "last")]);
+    nahe(wert(&modell, &ergebnis, "kd") / kd, 1.0, 1e-3, "kd");
+    // Ohne S fest wirkt last wieder, die Liste ist leer.
+    let ergebnis = abgleich(&modell, "Feld_ab_zwei", &FEST, &frei).unwrap();
+    assert!(ergebnis.wirkungslose_spalten().is_empty());
+}
+
+/// Nachtrag M5, Teil 2: nicht positive oder nicht endliche feste Werte und Startwerte.
+#[test]
+fn ungueltige_werte() {
+    let modell = modell();
+    for wert in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        let fest: Vec<(&str, f64)> = FEST
+            .iter()
+            .map(|&(n, w)| (n, if n == "L" { wert } else { w }))
+            .collect();
+        let fehler = abgleich(
+            &modell,
+            "Feld_ab_zwei",
+            &fest,
+            &[("kd", 100.0), ("E", 1e10)],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                &fehler,
+                AbgleichFehler::UngueltigerWert { name, vorgabe: Vorgabe::Fest, wert: w }
+                    if name == "L" && (w.to_bits() == wert.to_bits())
+            ),
+            "{fehler:?}"
+        );
+        assert!(fehler.to_string().contains("fester Wert"), "{fehler}");
+        let fehler = abgleich(
+            &modell,
+            "Feld_ab_zwei",
+            &FEST,
+            &[("kd", 100.0), ("E", wert)],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                &fehler,
+                AbgleichFehler::UngueltigerWert { name, vorgabe: Vorgabe::Frei, wert: w }
+                    if name == "E" && (w.to_bits() == wert.to_bits())
+            ),
+            "{fehler:?}"
+        );
+        assert!(fehler.to_string().contains("Startwert"), "{fehler}");
+    }
 }
