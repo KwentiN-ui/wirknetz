@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use wirknetz_kern::{
     AbstandErsterOrdnung, Antwort, Belegung, Blockkennung, Blockname, FormelFehler, Frage,
-    GepruefteFrage, GroesseId, LeseUrsache, Modell, Ort, Struktur, StrukturFehler, ZusatzFehler,
-    Zusatzblock, Zustand, lies_modell,
+    GepruefteFrage, GroesseId, LeseUrsache, Modell, Ort, RechenFehler, Struktur, StrukturFehler,
+    ZusatzFehler, Zusatzblock, Zustand, lies_modell,
 };
 
 const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -345,4 +345,44 @@ fn zusatzblock_in_langer_kette() {
     // Gleicher Aufwand in der kurzen und der langen Kette.
     assert_eq!(besucht[0], besucht[1]);
     assert!(besucht[1].iter().all(|&n| n < 100), "{besucht:?}");
+}
+
+/// Zwei widersprüchliche Zusatzblöcke: singulär in allen Anläufen, ohne den Rat zu
+/// Bereich oder Startwert.
+#[test]
+fn widerspruechliche_zusatzbloecke_sind_singulaer() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = frage(
+        &modell,
+        &["S", "L", "c", "E", "rho"],
+        &["b", "h", "m", "eps"],
+        &["V1: h = 0.175*b", "V2: h = 0.2*b"],
+        &[],
+    );
+    let geprueft = struktur.pruefe(&f).unwrap();
+    let fehler = Ort::neu(&geprueft, &startwerte(&modell))
+        .unwrap()
+        .loese()
+        .unwrap_err();
+    let RechenFehler::KeineLoesung {
+        immer_singulaer,
+        ref ohne_bereich,
+        ref bloecke,
+        ..
+    } = fehler
+    else {
+        panic!("KeineLoesung erwartet: {fehler}");
+    };
+    assert!(immer_singulaer, "{fehler}");
+    assert!(ohne_bereich.is_empty());
+    assert!(
+        bloecke.contains(&Blockname::Zusatz("V1".into())),
+        "{bloecke:?}"
+    );
+    let text = fehler.to_string();
+    assert!(
+        text.contains("singulär") && !text.contains("hilft"),
+        "{text}"
+    );
 }

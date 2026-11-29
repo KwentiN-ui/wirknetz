@@ -1,0 +1,759 @@
+//! Verlauf: die gesuchten Größen über einer bekannten Größe, Punkt für Punkt gelöst.
+//!
+//! Ein Ergebnis ist Kurve plus Kurzform. Die Antwort ([`crate::Antwort`]) gibt die Kurzform,
+//! den örtlichen Exponenten. Der Verlauf gibt die Kurve dazu und sagt, wie weit die
+//! Kurzform trägt und wo ein Nachweis wirklich kippt.
+//!
+//! Vom Ort aus wird nach beiden Seiten gelöst, jeder Punkt startet aus der Lösung seines
+//! Nachbarn. Scheitert ein Punkt, endet der Verlauf auf dieser Seite. Grenzen zwischen
+//! zwei Punkten (Tragweite, Übergang) werden durch Bisektion mit echtem Lösen bestimmt,
+//! nicht durch Interpolation. Aufwand: Punktzahl plus Bisektionsschritte mal Aufwand
+//! einer Frage; nichts wächst mit dem Modell.
+
+use std::error::Error;
+use std::fmt;
+
+use crate::antwort::{AbstandErsterOrdnung, Antwort};
+use crate::id::GroesseId;
+use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler};
+use crate::struktur::{GepruefteFrage, Seiten};
+use crate::zusatz::Blockkennung;
+
+/// Vorgabe für den unteren Faktor um den Ort.
+pub const FAKTOR_UNTEN_VORGABE: f64 = 0.1;
+/// Vorgabe für den oberen Faktor um den Ort.
+pub const FAKTOR_OBEN_VORGABE: f64 = 10.0;
+/// Vorgabe für die Zahl der Punkte, den Ort eingeschlossen.
+pub const PUNKTE_VORGABE: u32 = 41;
+/// Höchstzahl der Punkte.
+pub const PUNKTE_HOECHSTENS: u32 = 201;
+/// Die Kurzform trägt, solange sie höchstens um diesen Anteil vom Verlauf abweicht,
+/// gemessen am Verlauf: `|kurz / verlauf - 1| <= ABWEICHUNG_KURZFORM`.
+pub const ABWEICHUNG_KURZFORM: f64 = 0.05;
+/// Bisektion endet, wenn die Klammer in `ln f` schmaler ist.
+const BISEKTION_BREITE: f64 = 1e-7;
+/// Höchstzahl der Bisektionsschritte je Grenze.
+const BISEKTION_SCHRITTE: usize = 60;
+
+/// Was der Verlauf zeigen soll: über welcher bekannten Größe, in welchem Faktorbereich um
+/// den Ort, mit wie vielen Punkten.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Verlaufsfrage {
+    ueber: GroesseId,
+    unten: f64,
+    oben: f64,
+    punkte: u32,
+}
+
+impl Verlaufsfrage {
+    /// Verlauf über `ueber` mit den Vorgaben: Faktoren 0.1 bis 10, 41 Punkte.
+    #[must_use]
+    pub fn neu(ueber: GroesseId) -> Self {
+        Self {
+            ueber,
+            unten: FAKTOR_UNTEN_VORGABE,
+            oben: FAKTOR_OBEN_VORGABE,
+            punkte: PUNKTE_VORGABE,
+        }
+    }
+
+    /// Dieselbe Frage mit diesen Faktoren um den Ort (`unten <= 1 <= oben`).
+    #[must_use]
+    pub fn mit_faktoren(mut self, unten: f64, oben: f64) -> Self {
+        self.unten = unten;
+        self.oben = oben;
+        self
+    }
+
+    /// Dieselbe Frage mit dieser Punktzahl (1 bis [`PUNKTE_HOECHSTENS`], der Ort zählt mit).
+    #[must_use]
+    pub fn mit_punkten(mut self, punkte: u32) -> Self {
+        self.punkte = punkte;
+        self
+    }
+
+    /// Die bekannte Größe, über der der Verlauf läuft.
+    #[must_use]
+    pub fn ueber(&self) -> GroesseId {
+        self.ueber
+    }
+}
+
+/// Wert einer gesuchten Größe an einem Punkt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Punktwert {
+    gesucht: GroesseId,
+    wert: f64,
+    exponent: f64,
+}
+
+impl Punktwert {
+    /// Die gesuchte Größe.
+    #[must_use]
+    pub fn gesucht(&self) -> GroesseId {
+        self.gesucht
+    }
+
+    /// Ihr Wert an diesem Punkt.
+    #[must_use]
+    pub fn wert(&self) -> f64 {
+        self.wert
+    }
+
+    /// Ihr örtlicher Exponent über der Größe des Verlaufs an diesem Punkt.
+    #[must_use]
+    pub fn exponent(&self) -> f64 {
+        self.exponent
+    }
+}
+
+/// Ein gelöster Punkt des Verlaufs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verlaufspunkt {
+    faktor: f64,
+    x: f64,
+    werte: Vec<Punktwert>,
+    auslastungen: Vec<Option<f64>>,
+}
+
+impl Verlaufspunkt {
+    /// Faktor gegenüber dem Ort.
+    #[must_use]
+    pub fn faktor(&self) -> f64 {
+        self.faktor
+    }
+
+    /// Wert der Größe des Verlaufs.
+    #[must_use]
+    pub fn x(&self) -> f64 {
+        self.x
+    }
+
+    /// Werte der gesuchten Größen, in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn werte(&self) -> &[Punktwert] {
+        &self.werte
+    }
+
+    /// Wert einer bestimmten gesuchten Größe.
+    #[must_use]
+    pub fn wert(&self, gesucht: GroesseId) -> Option<&Punktwert> {
+        self.werte.iter().find(|w| w.gesucht == gesucht)
+    }
+
+    /// Auslastung jedes Nachweises, in der Reihenfolge der Frage; `None`, wo eine Seite
+    /// nicht auswertbar oder nicht positiv ist.
+    #[must_use]
+    pub fn auslastungen(&self) -> &[Option<f64>] {
+        &self.auslastungen
+    }
+}
+
+/// Wie eine Seite des Verlaufs endet.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ende {
+    /// Alle verlangten Punkte sind gelöst.
+    Vollstaendig,
+    /// Der Bereich der Größe des Verlaufs hat die Seite beschnitten; bis zu ihm ist gelöst.
+    BereichVonX,
+    /// Ein Punkt war nicht lösbar; die Seite endet davor.
+    NichtLoesbar {
+        /// Faktor des Punkts, der nicht lösbar war.
+        faktor: f64,
+        /// Fehler des Lösers, der seinerseits Bereiche nennt.
+        fehler: RechenFehler,
+    },
+}
+
+/// Eine Grenze der Tragweite der Kurzform.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Tragweitengrenze {
+    /// Bei diesem Faktor erreicht die Abweichung [`ABWEICHUNG_KURZFORM`].
+    Bei(f64),
+    /// Bis zum Rand des Verlaufs bleibt die Abweichung darunter.
+    BisRandDesVerlaufs,
+}
+
+/// Wie weit die Kurzform `z0 * (x/x0)^exponent` einer gesuchten Größe trägt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tragweite {
+    gesucht: GroesseId,
+    exponent: f64,
+    unten: Tragweitengrenze,
+    oben: Tragweitengrenze,
+}
+
+impl Tragweite {
+    /// Die gesuchte Größe.
+    #[must_use]
+    pub fn gesucht(&self) -> GroesseId {
+        self.gesucht
+    }
+
+    /// Exponent am Ort, der die Kurzform bildet.
+    #[must_use]
+    pub fn exponent(&self) -> f64 {
+        self.exponent
+    }
+
+    /// Grenze unterhalb des Orts.
+    #[must_use]
+    pub fn unten(&self) -> Tragweitengrenze {
+        self.unten
+    }
+
+    /// Grenze oberhalb des Orts.
+    #[must_use]
+    pub fn oben(&self) -> Tragweitengrenze {
+        self.oben
+    }
+}
+
+/// Wo die Auslastung eines Nachweises auf einer Seite 1 kreuzt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kreuzung {
+    /// Bei diesem Faktor.
+    Bei(f64),
+    /// Im Verlauf dieser Seite kreuzt sie nicht.
+    KeinUebergangImVerlauf,
+}
+
+/// Der wahre Übergang eines Nachweises, daneben die erste Näherung aus der Antwort.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Uebergang {
+    block: Blockkennung,
+    unten: Kreuzung,
+    oben: Kreuzung,
+    erste_ordnung: Option<AbstandErsterOrdnung>,
+}
+
+impl Uebergang {
+    /// Der Nachweis.
+    #[must_use]
+    pub fn block(&self) -> Blockkennung {
+        self.block
+    }
+
+    /// Kreuzung unterhalb des Orts.
+    #[must_use]
+    pub fn unten(&self) -> Kreuzung {
+        self.unten
+    }
+
+    /// Kreuzung oberhalb des Orts.
+    #[must_use]
+    pub fn oben(&self) -> Kreuzung {
+        self.oben
+    }
+
+    /// Der Abstand erster Ordnung über die Größe des Verlaufs, wie ihn die Antwort am Ort
+    /// nennt; `None`, wenn der Nachweis am Ort keine Reichweite hat.
+    #[must_use]
+    pub fn erste_ordnung(&self) -> Option<AbstandErsterOrdnung> {
+        self.erste_ordnung
+    }
+}
+
+/// Der Verlauf einer geprüften Frage über einer bekannten Größe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verlauf {
+    ueber: GroesseId,
+    ort: usize,
+    punkte: Vec<Verlaufspunkt>,
+    unten: Ende,
+    oben: Ende,
+    tragweiten: Vec<Tragweite>,
+    uebergaenge: Vec<Uebergang>,
+}
+
+impl Verlauf {
+    /// Die bekannte Größe des Verlaufs.
+    #[must_use]
+    pub fn ueber(&self) -> GroesseId {
+        self.ueber
+    }
+
+    /// Gelöste Punkte, aufsteigend im Faktor.
+    #[must_use]
+    pub fn punkte(&self) -> &[Verlaufspunkt] {
+        &self.punkte
+    }
+
+    /// Der Punkt am Ort (Faktor 1).
+    #[must_use]
+    pub fn ort(&self) -> Option<&Verlaufspunkt> {
+        self.punkte.get(self.ort)
+    }
+
+    /// Stelle des Orts in [`Verlauf::punkte`].
+    #[must_use]
+    pub fn ort_index(&self) -> usize {
+        self.ort
+    }
+
+    /// Wie die Seite unterhalb des Orts endet.
+    #[must_use]
+    pub fn ende_unten(&self) -> &Ende {
+        &self.unten
+    }
+
+    /// Wie die Seite oberhalb des Orts endet.
+    #[must_use]
+    pub fn ende_oben(&self) -> &Ende {
+        &self.oben
+    }
+
+    /// Tragweite der Kurzform je gesuchter Größe, in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn tragweiten(&self) -> &[Tragweite] {
+        &self.tragweiten
+    }
+
+    /// Tragweite einer bestimmten gesuchten Größe.
+    #[must_use]
+    pub fn tragweite(&self, gesucht: GroesseId) -> Option<&Tragweite> {
+        self.tragweiten.iter().find(|t| t.gesucht == gesucht)
+    }
+
+    /// Übergang je Nachweis, in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn uebergaenge(&self) -> &[Uebergang] {
+        &self.uebergaenge
+    }
+
+    /// Übergang eines bestimmten Nachweises.
+    #[must_use]
+    pub fn uebergang(&self, block: impl Into<Blockkennung>) -> Option<&Uebergang> {
+        let block = block.into();
+        self.uebergaenge.iter().find(|u| u.block == block)
+    }
+}
+
+/// Fehler beim Bilden eines Verlaufs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VerlaufFehler {
+    /// Die Größe ist in der Frage nicht bekannt.
+    NichtBekannt {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Die Größe ist bekannt, kommt aber im Ausschnitt nicht vor: Sie hat keinen Einfluss,
+    /// ein Verlauf zeigte nur Waagerechte.
+    KeinEinfluss {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Die Faktoren sind nicht endlich und positiv oder umschließen den Ort nicht.
+    FaktorenUngueltig {
+        /// Unterer Faktor.
+        unten: f64,
+        /// Oberer Faktor.
+        oben: f64,
+    },
+    /// Die Punktzahl ist 0 oder größer als [`PUNKTE_HOECHSTENS`].
+    Punktzahl {
+        /// Die verlangte Zahl.
+        punkte: u32,
+    },
+    /// Der Ort selbst ist nicht lösbar.
+    Ort(RechenFehler),
+    /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
+    Intern,
+}
+
+impl fmt::Display for VerlaufFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NichtBekannt { name } => write!(
+                f,
+                "Größe \"{name}\" ist in der Frage nicht bekannt, ein Verlauf braucht eine bekannte Größe"
+            ),
+            Self::KeinEinfluss { name } => write!(
+                f,
+                "Größe \"{name}\" wirkt in dieser Frage nicht, ihr Verlauf wäre waagerecht"
+            ),
+            Self::FaktorenUngueltig { unten, oben } => write!(
+                f,
+                "Faktoren {unten} bis {oben} ungültig: beide positiv, unten höchstens 1, oben mindestens 1"
+            ),
+            Self::Punktzahl { punkte } => {
+                write!(f, "{punkte} Punkte: erlaubt sind 1 bis {PUNKTE_HOECHSTENS}")
+            }
+            Self::Ort(fehler) => write!(f, "am Ort nicht lösbar: {fehler}"),
+            Self::Intern => write!(f, "innerer Fehler des Verlaufs"),
+        }
+    }
+}
+
+impl Error for VerlaufFehler {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Ort(fehler) => Some(fehler),
+            Self::NichtBekannt { .. }
+            | Self::KeinEinfluss { .. }
+            | Self::FaktorenUngueltig { .. }
+            | Self::Punktzahl { .. }
+            | Self::Intern => None,
+        }
+    }
+}
+
+/// Ein gelöster Punkt mit seiner Belegung als Start für Nachbarn.
+struct Stand {
+    punkt: Verlaufspunkt,
+    belegung: Belegung,
+}
+
+/// Eine Seite des Verlaufs: gelöste Punkte vom Ort aus nach außen, ohne den Ort.
+struct Seite {
+    staende: Vec<Stand>,
+    ende: Ende,
+}
+
+/// Rechnet Punkte der Frage bei verschiedenen Werten von x.
+struct Rechner<'f, 'm> {
+    frage: &'f GepruefteFrage<'m>,
+    ueber: GroesseId,
+    x0: f64,
+}
+
+impl Rechner<'_, '_> {
+    fn loese(&self, faktor: f64, start: &Belegung) -> Result<Stand, RechenFehler> {
+        let mut belegung = start.clone();
+        let x = self.x0 * faktor;
+        belegung.setze(self.ueber, x);
+        let loesung = Ort::neu(self.frage, &belegung)?.loese()?;
+        let punkt = self.punkt(faktor, x, &loesung)?;
+        Ok(Stand {
+            punkt,
+            belegung: loesung.belegung(),
+        })
+    }
+
+    fn punkt(
+        &self,
+        faktor: f64,
+        x: f64,
+        loesung: &Loesung<'_, '_>,
+    ) -> Result<Verlaufspunkt, RechenFehler> {
+        let frage = self.frage;
+        let werte = frage
+            .gesucht()
+            .iter()
+            .map(|&g| {
+                Ok(Punktwert {
+                    gesucht: g,
+                    wert: loesung.wert(g).ok_or(RechenFehler::Intern)?,
+                    exponent: loesung
+                        .exponent(g, self.ueber)
+                        .ok_or(RechenFehler::Intern)?,
+                })
+            })
+            .collect::<Result<_, RechenFehler>>()?;
+        let auslastungen = frage
+            .nachweise()
+            .iter()
+            .map(|&b| auslastung(frage, b, loesung))
+            .collect();
+        Ok(Verlaufspunkt {
+            faktor,
+            x,
+            werte,
+            auslastungen,
+        })
+    }
+
+    /// Löst eine Seite Punkt für Punkt, Start jeweils aus dem Nachbarn.
+    fn seite(&self, ort: &Stand, faktoren: &[f64], beschnitten: bool) -> Seite {
+        let mut staende: Vec<Stand> = Vec::with_capacity(faktoren.len());
+        for &faktor in faktoren {
+            let start = staende.last().map_or(&ort.belegung, |s| &s.belegung);
+            match self.loese(faktor, start) {
+                Ok(stand) => staende.push(stand),
+                Err(fehler) => {
+                    return Seite {
+                        staende,
+                        ende: Ende::NichtLoesbar { faktor, fehler },
+                    };
+                }
+            }
+        }
+        Seite {
+            staende,
+            ende: if beschnitten {
+                Ende::BereichVonX
+            } else {
+                Ende::Vollstaendig
+            },
+        }
+    }
+
+    /// Bisektion in `ln f` zwischen einem Stand, an dem `innen` gilt, und einem Faktor
+    /// außen, an dem es nicht gilt. Liefert den Faktor der Grenze. Ein nicht lösbarer
+    /// Zwischenpunkt zählt als außen.
+    fn bisektion(&self, innen: &Stand, aussen: f64, gilt: &dyn Fn(&Verlaufspunkt) -> bool) -> f64 {
+        let mut a = innen.punkt.faktor.ln();
+        let mut b = aussen.ln();
+        let mut start = innen.belegung.clone();
+        for _ in 0..BISEKTION_SCHRITTE {
+            if (b - a).abs() < BISEKTION_BREITE {
+                break;
+            }
+            let mitte = 0.5 * (a + b);
+            match self.loese(mitte.exp(), &start) {
+                Ok(stand) if gilt(&stand.punkt) => {
+                    a = mitte;
+                    start = stand.belegung;
+                }
+                Ok(_) | Err(_) => b = mitte,
+            }
+        }
+        (0.5 * (a + b)).exp()
+    }
+}
+
+/// Auslastung `links / rechts` eines Nachweises in einer Lösung.
+fn auslastung(
+    frage: &GepruefteFrage<'_>,
+    block: Blockkennung,
+    loesung: &Loesung<'_, '_>,
+) -> Option<f64> {
+    let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
+        return None;
+    };
+    let wert = |g: GroesseId| loesung.wert(g);
+    let (l, r) = (links.wert(&wert)?, rechts.wert(&wert)?);
+    (l.is_finite() && r.is_finite() && l > 0.0 && r > 0.0).then_some(l / r)
+}
+
+/// Faktoren einer Seite: `anzahl` gleich verteilte Schritte in `ln f` bis `ln_rand`.
+fn faktoren(ln_rand: f64, anzahl: u32) -> Vec<f64> {
+    (1..=anzahl)
+        .map(|j| (ln_rand * f64::from(j) / f64::from(anzahl)).exp())
+        .collect()
+}
+
+/// Teilt die Punkte außer dem Ort nach der Länge der Seiten in `ln f` auf.
+fn aufteilung(rest: u32, laenge_unten: f64, laenge_oben: f64) -> (u32, u32) {
+    let summe = laenge_unten + laenge_oben;
+    if rest == 0 || summe <= 0.0 {
+        return (0, 0);
+    }
+    let soll = laenge_unten / summe;
+    let mut beste = 0;
+    let mut abstand = f64::INFINITY;
+    for m in 0..=rest {
+        let a = (f64::from(m) / f64::from(rest) - soll).abs();
+        if a < abstand {
+            abstand = a;
+            beste = m;
+        }
+    }
+    // Eine Seite mit Länge bekommt mindestens einen Punkt, wenn es genug gibt.
+    if rest >= 2 {
+        if laenge_unten > 0.0 && beste == 0 {
+            beste = 1;
+        }
+        if laenge_oben > 0.0 && beste == rest {
+            beste = rest - 1;
+        }
+    }
+    (beste, rest - beste)
+}
+
+/// Bildet den Verlauf einer geprüften Frage über einer bekannten Größe.
+///
+/// Die Belegung ist der Ort, wie für [`Ort::neu`]. Die Faktoren werden auf den Bereich
+/// der Größe beschnitten, falls sie einen hat.
+///
+/// # Errors
+/// [`VerlaufFehler`], wenn die Größe nicht bekannt ist oder nicht wirkt, die Faktoren oder
+/// die Punktzahl ungültig sind oder der Ort selbst nicht lösbar ist.
+pub fn verlauf(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auftrag: &Verlaufsfrage,
+) -> Result<Verlauf, VerlaufFehler> {
+    let modell = frage.modell();
+    let ueber = auftrag.ueber;
+    let name = || {
+        modell
+            .name(ueber)
+            .map_or_else(|| format!("{ueber:?}"), ToOwned::to_owned)
+    };
+    if !frage.bekannt().contains(&ueber) {
+        return Err(VerlaufFehler::NichtBekannt { name: name() });
+    }
+    if !frage.bekannt_im_ausschnitt().contains(&ueber) {
+        return Err(VerlaufFehler::KeinEinfluss { name: name() });
+    }
+    let (unten, oben) = (auftrag.unten, auftrag.oben);
+    if !(unten.is_finite() && oben.is_finite() && unten > 0.0 && unten <= 1.0 && oben >= 1.0) {
+        return Err(VerlaufFehler::FaktorenUngueltig { unten, oben });
+    }
+    if auftrag.punkte == 0 || auftrag.punkte > PUNKTE_HOECHSTENS {
+        return Err(VerlaufFehler::Punktzahl {
+            punkte: auftrag.punkte,
+        });
+    }
+
+    let loesung = Ort::neu(frage, belegung)
+        .and_then(Ort::loese)
+        .map_err(VerlaufFehler::Ort)?;
+    let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::Intern)?;
+    let rechner = Rechner { frage, ueber, x0 };
+    let ort = Stand {
+        punkt: rechner
+            .punkt(1.0, x0, &loesung)
+            .map_err(VerlaufFehler::Ort)?,
+        belegung: loesung.belegung(),
+    };
+
+    // Beschnitt auf den Bereich der Größe.
+    let bereich = modell
+        .groesse(ueber)
+        .and_then(crate::modell::Groesse::bereich);
+    let mut ln_unten = unten.ln();
+    let mut ln_oben = oben.ln();
+    let mut beschnitten_unten = false;
+    let mut beschnitten_oben = false;
+    if let Some(b) = bereich {
+        let grenze_unten = (b.untere() / x0).ln();
+        let grenze_oben = (b.obere() / x0).ln();
+        if grenze_unten > ln_unten {
+            ln_unten = grenze_unten.min(0.0);
+            beschnitten_unten = true;
+        }
+        if grenze_oben < ln_oben {
+            ln_oben = grenze_oben.max(0.0);
+            beschnitten_oben = true;
+        }
+    }
+    let (anzahl_unten, anzahl_oben) = aufteilung(auftrag.punkte - 1, -ln_unten, ln_oben);
+    let unten_seite = rechner.seite(&ort, &faktoren(ln_unten, anzahl_unten), beschnitten_unten);
+    let oben_seite = rechner.seite(&ort, &faktoren(ln_oben, anzahl_oben), beschnitten_oben);
+
+    let tragweiten = tragweiten(&rechner, &ort, &unten_seite, &oben_seite)?;
+    let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
+    let uebergaenge = uebergaenge(&rechner, &ort, &unten_seite, &oben_seite, &antwort);
+
+    let ort_index = unten_seite.staende.len();
+    let mut punkte: Vec<Verlaufspunkt> = unten_seite
+        .staende
+        .into_iter()
+        .rev()
+        .map(|s| s.punkt)
+        .collect();
+    punkte.push(ort.punkt);
+    punkte.extend(oben_seite.staende.into_iter().map(|s| s.punkt));
+    Ok(Verlauf {
+        ueber,
+        ort: ort_index,
+        punkte,
+        unten: unten_seite.ende,
+        oben: oben_seite.ende,
+        tragweiten,
+        uebergaenge,
+    })
+}
+
+/// Erste Grenze einer Eigenschaft auf einer Seite: Vom Ort nach außen gilt sie bis zu
+/// einem Punkt, am nächsten nicht mehr; dazwischen per Bisektion. `None`, wenn sie bis zum
+/// letzten gelösten Punkt gilt.
+fn grenze_auf(
+    rechner: &Rechner<'_, '_>,
+    ort: &Stand,
+    seite: &Seite,
+    gilt: &dyn Fn(&Verlaufspunkt) -> bool,
+) -> Option<f64> {
+    let mut innen = ort;
+    for stand in &seite.staende {
+        if !gilt(&stand.punkt) {
+            return Some(rechner.bisektion(innen, stand.punkt.faktor, gilt));
+        }
+        innen = stand;
+    }
+    None
+}
+
+/// Tragweite der Kurzform je gesuchter Größe.
+fn tragweiten(
+    rechner: &Rechner<'_, '_>,
+    ort: &Stand,
+    unten_seite: &Seite,
+    oben_seite: &Seite,
+) -> Result<Vec<Tragweite>, VerlaufFehler> {
+    let frage = rechner.frage;
+    frage
+        .gesucht()
+        .iter()
+        .enumerate()
+        .map(|(i, &g)| {
+            let start = ort.punkt.werte.get(i).ok_or(VerlaufFehler::Intern)?;
+            let (z0, exponent) = (start.wert, start.exponent);
+            let traegt = move |p: &Verlaufspunkt| {
+                p.werte.get(i).is_some_and(|w| {
+                    let kurz = z0 * p.faktor.powf(exponent);
+                    (kurz / w.wert - 1.0).abs() <= ABWEICHUNG_KURZFORM
+                })
+            };
+            let grenze = |seite: &Seite| match grenze_auf(rechner, ort, seite, &traegt) {
+                Some(f) => Tragweitengrenze::Bei(f),
+                None => Tragweitengrenze::BisRandDesVerlaufs,
+            };
+            Ok(Tragweite {
+                gesucht: g,
+                exponent,
+                unten: grenze(unten_seite),
+                oben: grenze(oben_seite),
+            })
+        })
+        .collect()
+}
+
+/// Wahrer Übergang je Nachweis, daneben die erste Näherung der Antwort am Ort.
+fn uebergaenge(
+    rechner: &Rechner<'_, '_>,
+    ort: &Stand,
+    unten_seite: &Seite,
+    oben_seite: &Seite,
+    antwort: &Antwort,
+) -> Vec<Uebergang> {
+    let (frage, ueber) = (rechner.frage, rechner.ueber);
+    frage
+        .nachweise()
+        .iter()
+        .enumerate()
+        .map(|(i, &block)| {
+            let eta0 = ort.punkt.auslastungen.get(i).copied().flatten();
+            let kreuzung = |seite: &Seite| {
+                let Some(eta0) = eta0 else {
+                    return Kreuzung::KeinUebergangImVerlauf;
+                };
+                let darunter = eta0 <= 1.0;
+                let gleiche_seite = move |p: &Verlaufspunkt| {
+                    p.auslastungen
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .is_some_and(|eta| (eta <= 1.0) == darunter)
+                };
+                match grenze_auf(rechner, ort, seite, &gleiche_seite) {
+                    Some(f) => Kreuzung::Bei(f),
+                    None => Kreuzung::KeinUebergangImVerlauf,
+                }
+            };
+            let erste_ordnung = antwort
+                .nachweis(block)
+                .and_then(|n| n.reichweite().ok())
+                .and_then(|r| r.abstand(ueber))
+                .map(crate::antwort::Grenzabstand::abstand);
+            Uebergang {
+                block,
+                unten: kreuzung(unten_seite),
+                oben: kreuzung(oben_seite),
+                erste_ordnung,
+            }
+        })
+        .collect()
+}
