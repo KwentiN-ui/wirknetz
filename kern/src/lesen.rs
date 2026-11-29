@@ -1,0 +1,699 @@
+//! Textformat `.wn` lesen.
+//!
+//! ```text
+//! groesse <name> [<einheit>] [waehlbar|abzudecken|unsicher] [<von>..<bis>] ["Beschreibung"]
+//! block <Name>: <ausdruck> = <ausdruck>
+//! block <Name>: <ausdruck> <= <ausdruck>
+//! block <Name>: abhaengig a, b, c
+//! block <Name>: waage a, b | c, d
+//! block <Name>: staerke a^1 * b^-0.75 * c^2
+//! punkt <Name>: a = 1.0, b = 2e3
+//! ```
+//! `a >= b` wird als Ungleichung `b <= a` gespeichert.
+//! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
+//! (dimensionslos: `[1]`),
+//! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
+//! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
+//! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
+//! Zuerst werden alle `groesse`-Zeilen gelesen, danach Blöcke und Punkte.
+
+use std::error::Error;
+use std::fmt;
+
+use crate::ausdruck::{self, FormelFehler};
+use crate::modell::{
+    Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
+};
+
+/// Seite einer Gleichung oder Ungleichung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seite {
+    /// Links vom Vergleichszeichen.
+    Links,
+    /// Rechts vom Vergleichszeichen.
+    Rechts,
+}
+
+/// Ursache eines Lesefehlers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LeseUrsache {
+    /// Die Zeile beginnt nicht mit `groesse`, `block` oder `punkt`.
+    UnbekannteZeile {
+        /// Das erste Wort der Zeile.
+        wort: String,
+    },
+    /// Nach `groesse` fehlt der Name.
+    NameFehlt,
+    /// Die Einheit in eckigen Klammern fehlt oder ist nicht geschlossen.
+    EinheitFehlt,
+    /// Die Einheit ist leer; dimensionslose Größen haben `[1]`.
+    EinheitLeer,
+    /// Ein Bereich `von..bis` enthält keine Zahl.
+    BereichUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine Beschreibung beginnt mit `"`, endet aber nicht damit.
+    BeschreibungOffen,
+    /// Am Ende der Zeile steht noch Text, der nicht passt.
+    UnerwarteterText {
+        /// Der übrige Text.
+        text: String,
+    },
+    /// Nach dem Namen eines Blocks oder Punkts fehlt der Doppelpunkt.
+    DoppelpunktFehlt,
+    /// Der Inhalt eines Blocks ist weder Formel noch Schlüsselwort.
+    UnbekannterInhalt {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine Waage hat kein `|` zwischen den Seiten.
+    WaageOhneTrenner,
+    /// Ein Glied eines Stärke-Blocks ist nicht `name^zahl`.
+    StaerkeUnlesbar {
+        /// Das Glied.
+        text: String,
+    },
+    /// Eine Größe ist nicht angelegt.
+    UnbekannteGroesse {
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Punkt nennt eine Größe, die nicht angelegt ist.
+    UnbekannteGroesseImPunkt {
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Wert eines Punkts ist nicht `name = zahl`.
+    PunktwertUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine Seite einer Formel ist fehlerhaft.
+    Formel {
+        /// Welche Seite.
+        seite: Seite,
+        /// Der Fehler der Formel.
+        fehler: FormelFehler,
+    },
+    /// Das Modell lehnt den Eintrag ab.
+    Modell(ModellFehler),
+}
+
+/// Ein Lesefehler mit Zeilennummer (ab 1) und Ursache.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LeseFehler {
+    /// Zeilennummer, ab 1 gezählt.
+    pub zeile: usize,
+    /// Ursache.
+    pub ursache: LeseUrsache,
+}
+
+impl fmt::Display for LeseUrsache {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnbekannteZeile { wort } => write!(
+                f,
+                "\"{wort}\": Zeile muss mit groesse, block oder punkt beginnen"
+            ),
+            Self::NameFehlt => write!(f, "Name der Größe fehlt"),
+            Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
+            Self::EinheitLeer => write!(
+                f,
+                "Einheit ist leer, für dimensionslose Größen [1] schreiben"
+            ),
+            Self::BereichUnlesbar { text } => {
+                write!(f, "Bereich \"{text}\" ist nicht von der Form von..bis")
+            }
+            Self::BeschreibungOffen => write!(f, "Beschreibung endet nicht mit \""),
+            Self::UnerwarteterText { text } => write!(f, "unerwarteter Text \"{text}\""),
+            Self::DoppelpunktFehlt => write!(f, "Doppelpunkt nach dem Namen fehlt"),
+            Self::UnbekannterInhalt { text } => write!(
+                f,
+                "\"{text}\" ist weder Gleichung, Ungleichung noch abhaengig, waage oder staerke"
+            ),
+            Self::WaageOhneTrenner => write!(f, "Waage braucht | zwischen den Seiten"),
+            Self::StaerkeUnlesbar { text } => {
+                write!(f, "\"{text}\" ist nicht von der Form name^exponent")
+            }
+            Self::UnbekannteGroesse { name } => write!(f, "Größe \"{name}\" ist nicht angelegt"),
+            Self::UnbekannteGroesseImPunkt { name } => {
+                write!(f, "Punkt nennt Größe \"{name}\", die nicht angelegt ist")
+            }
+            Self::PunktwertUnlesbar { text } => {
+                write!(f, "\"{text}\" ist nicht von der Form name = zahl")
+            }
+            Self::Formel { seite, fehler } => {
+                let seite = match seite {
+                    Seite::Links => "linke",
+                    Seite::Rechts => "rechte",
+                };
+                write!(f, "{seite} Seite, {fehler}")
+            }
+            Self::Modell(fehler) => write!(f, "{fehler}"),
+        }
+    }
+}
+
+impl fmt::Display for LeseFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Zeile {}: {}", self.zeile, self.ursache)
+    }
+}
+
+impl Error for LeseFehler {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match &self.ursache {
+            LeseUrsache::Formel { fehler, .. } => Some(fehler),
+            LeseUrsache::Modell(fehler) => Some(fehler),
+            LeseUrsache::UnbekannteZeile { .. }
+            | LeseUrsache::NameFehlt
+            | LeseUrsache::EinheitFehlt
+            | LeseUrsache::EinheitLeer
+            | LeseUrsache::BereichUnlesbar { .. }
+            | LeseUrsache::BeschreibungOffen
+            | LeseUrsache::UnerwarteterText { .. }
+            | LeseUrsache::DoppelpunktFehlt
+            | LeseUrsache::UnbekannterInhalt { .. }
+            | LeseUrsache::WaageOhneTrenner
+            | LeseUrsache::StaerkeUnlesbar { .. }
+            | LeseUrsache::UnbekannteGroesse { .. }
+            | LeseUrsache::UnbekannteGroesseImPunkt { .. }
+            | LeseUrsache::PunktwertUnlesbar { .. } => None,
+        }
+    }
+}
+
+impl From<ModellFehler> for LeseUrsache {
+    fn from(fehler: ModellFehler) -> Self {
+        Self::Modell(fehler)
+    }
+}
+
+/// Liest ein Modell aus dem Textformat.
+///
+/// # Errors
+/// Der erste [`LeseFehler`] mit Zeilennummer und Ursache.
+pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
+    let zeilen: Vec<(usize, &str, &str)> = text
+        .lines()
+        .enumerate()
+        .filter_map(|(nummer, zeile)| {
+            let inhalt = ohne_kommentar(zeile).trim();
+            if inhalt.is_empty() {
+                return None;
+            }
+            let (wort, rest) = erstes_wort(inhalt);
+            Some((nummer + 1, wort, rest))
+        })
+        .collect();
+
+    let mut bauer = ModellBauer::neu();
+    let mit_zeile = |zeile: usize| move |ursache: LeseUrsache| LeseFehler { zeile, ursache };
+
+    // Erster Durchgang: Größen, damit Blöcke sie unabhängig von der Reihenfolge finden.
+    for &(zeile, wort, rest) in &zeilen {
+        match wort {
+            "groesse" => {
+                let groesse = lies_groesse(rest).map_err(mit_zeile(zeile))?;
+                bauer
+                    .groesse(groesse)
+                    .map_err(|f| mit_zeile(zeile)(f.into()))?;
+            }
+            "block" | "punkt" => {}
+            andere => {
+                return Err(mit_zeile(zeile)(LeseUrsache::UnbekannteZeile {
+                    wort: andere.to_owned(),
+                }));
+            }
+        }
+    }
+    // Zweiter Durchgang: Blöcke und Punkte.
+    for &(zeile, wort, rest) in &zeilen {
+        let ergebnis = match wort {
+            "block" => lies_block(rest, &mut bauer),
+            "punkt" => lies_punkt(rest, &mut bauer),
+            _ => Ok(()),
+        };
+        ergebnis.map_err(mit_zeile(zeile))?;
+    }
+    Ok(bauer.fertig())
+}
+
+/// Schneidet einen Kommentar ab. Ein `#` innerhalb von Anführungszeichen zählt nicht.
+fn ohne_kommentar(zeile: &str) -> &str {
+    let mut in_text = false;
+    for (stelle, zeichen) in zeile.char_indices() {
+        match zeichen {
+            '"' => in_text = !in_text,
+            '#' if !in_text => return zeile.get(..stelle).unwrap_or(zeile),
+            _ => {}
+        }
+    }
+    zeile
+}
+
+/// Erstes Wort und Rest (ohne führenden Leerraum).
+fn erstes_wort(text: &str) -> (&str, &str) {
+    let text = text.trim_start();
+    match text.split_once(char::is_whitespace) {
+        Some((wort, rest)) => (wort, rest.trim_start()),
+        None => (text, ""),
+    }
+}
+
+/// Rest nach dem Schlüsselwort, wenn `text` mit ihm als eigenem Wort beginnt.
+fn nach_schluesselwort<'a>(text: &'a str, wort: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(wort)?;
+    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+        Some(rest.trim_start())
+    } else {
+        None
+    }
+}
+
+fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
+    let (name, rest) = erstes_wort(rest);
+    if name.is_empty() {
+        return Err(LeseUrsache::NameFehlt);
+    }
+    let rest = rest.strip_prefix('[').ok_or(LeseUrsache::EinheitFehlt)?;
+    let (einheit, rest) = rest.split_once(']').ok_or(LeseUrsache::EinheitFehlt)?;
+    let einheit = einheit.trim();
+    if einheit.is_empty() {
+        return Err(LeseUrsache::EinheitLeer);
+    }
+    let mut groesse = Groesse::neu(name, einheit);
+    let mut rest = rest.trim_start();
+
+    let (wort, danach) = erstes_wort(rest);
+    let art = match wort {
+        "waehlbar" => Some(Art::Waehlbar),
+        "abzudecken" => Some(Art::Abzudecken),
+        "unsicher" => Some(Art::Unsicher),
+        _ => None,
+    };
+    if let Some(art) = art {
+        groesse = groesse.mit_art(art);
+        rest = danach;
+    }
+
+    let (wort, danach) = erstes_wort(rest);
+    if let Some((von, bis)) = wort.split_once("..") {
+        let unlesbar = || LeseUrsache::BereichUnlesbar {
+            text: wort.to_owned(),
+        };
+        let von: f64 = von.parse().map_err(|_| unlesbar())?;
+        let bis: f64 = bis.parse().map_err(|_| unlesbar())?;
+        groesse = groesse.mit_bereich(Bereich::neu(von, bis)?);
+        rest = danach;
+    }
+
+    if let Some(text) = rest.strip_prefix('"') {
+        let (beschreibung, danach) = text.split_once('"').ok_or(LeseUrsache::BeschreibungOffen)?;
+        groesse = groesse.mit_beschreibung(beschreibung);
+        rest = danach.trim_start();
+    }
+
+    if rest.is_empty() {
+        Ok(groesse)
+    } else {
+        Err(LeseUrsache::UnerwarteterText {
+            text: rest.to_owned(),
+        })
+    }
+}
+
+fn name_und_rest(rest: &str) -> Result<(&str, &str), LeseUrsache> {
+    let (name, rest) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
+    Ok((name.trim(), rest.trim()))
+}
+
+fn formel(
+    bauer: &ModellBauer,
+    text: &str,
+    seite: Seite,
+) -> Result<ausdruck::Ausdruck, LeseUrsache> {
+    ausdruck::lies(text, &|name| bauer.groesse_id(name))
+        .map_err(|fehler| LeseUrsache::Formel { seite, fehler })
+}
+
+fn liste(bauer: &ModellBauer, text: &str) -> Result<Vec<crate::id::GroesseId>, LeseUrsache> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|name| {
+            bauer
+                .groesse_id(name)
+                .ok_or_else(|| LeseUrsache::UnbekannteGroesse {
+                    name: name.to_owned(),
+                })
+        })
+        .collect()
+}
+
+fn staerke(bauer: &ModellBauer, text: &str) -> Result<Vec<StaerkePort>, LeseUrsache> {
+    text.split('*')
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .map(|glied| {
+            let (name, exponent) = match glied.split_once('^') {
+                Some((name, exponent)) => {
+                    let exponent: f64 =
+                        exponent
+                            .trim()
+                            .parse()
+                            .map_err(|_| LeseUrsache::StaerkeUnlesbar {
+                                text: glied.to_owned(),
+                            })?;
+                    (name.trim(), exponent)
+                }
+                None => (glied, 1.0),
+            };
+            let groesse = bauer
+                .groesse_id(name)
+                .ok_or_else(|| LeseUrsache::UnbekannteGroesse {
+                    name: name.to_owned(),
+                })?;
+            Ok(StaerkePort { groesse, exponent })
+        })
+        .collect()
+}
+
+fn lies_block(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
+    let (name, text) = name_und_rest(rest)?;
+    let inhalt = if let Some((links, rechts)) = text.split_once(">=") {
+        // a >= b ist b <= a.
+        Inhalt::Ungleichung {
+            links: formel(bauer, rechts, Seite::Rechts)?,
+            rechts: formel(bauer, links, Seite::Links)?,
+        }
+    } else if let Some((links, rechts)) = text.split_once("<=") {
+        Inhalt::Ungleichung {
+            links: formel(bauer, links, Seite::Links)?,
+            rechts: formel(bauer, rechts, Seite::Rechts)?,
+        }
+    } else if let Some((links, rechts)) = text.split_once('=') {
+        Inhalt::Gleichung {
+            links: formel(bauer, links, Seite::Links)?,
+            rechts: formel(bauer, rechts, Seite::Rechts)?,
+        }
+    } else if let Some(liste_text) = nach_schluesselwort(text, "abhaengig") {
+        Inhalt::Abhaengigkeit {
+            ports: liste(bauer, liste_text)?,
+        }
+    } else if let Some(seiten) = nach_schluesselwort(text, "waage") {
+        let (links, rechts) = seiten
+            .split_once('|')
+            .ok_or(LeseUrsache::WaageOhneTrenner)?;
+        Inhalt::Richtung {
+            links: liste(bauer, links)?,
+            rechts: liste(bauer, rechts)?,
+        }
+    } else if let Some(glieder) = nach_schluesselwort(text, "staerke") {
+        Inhalt::Staerke {
+            ports: staerke(bauer, glieder)?,
+        }
+    } else {
+        return Err(LeseUrsache::UnbekannterInhalt {
+            text: text.to_owned(),
+        });
+    };
+    bauer.block(name, inhalt)?;
+    Ok(())
+}
+
+fn lies_punkt(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
+    let (name, text) = name_und_rest(rest)?;
+    let werte =
+        text.split(',')
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(|eintrag| {
+                let unlesbar = || LeseUrsache::PunktwertUnlesbar {
+                    text: eintrag.to_owned(),
+                };
+                let (groesse, wert) = eintrag.split_once('=').ok_or_else(unlesbar)?;
+                let groesse = groesse.trim();
+                let wert: f64 = wert.trim().parse().map_err(|_| unlesbar())?;
+                let id = bauer.groesse_id(groesse).ok_or_else(|| {
+                    LeseUrsache::UnbekannteGroesseImPunkt {
+                        name: groesse.to_owned(),
+                    }
+                })?;
+                Ok((id, wert))
+            })
+            .collect::<Result<Vec<_>, LeseUrsache>>()?;
+    bauer.punkt(name, werte)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modell::Art;
+
+    fn fehler(text: &str) -> LeseFehler {
+        lies_modell(text).unwrap_err()
+    }
+
+    const KOPF: &str = "groesse a [m]\ngroesse b [1]\n";
+
+    #[test]
+    fn liest_groesse_mit_allen_teilen() {
+        let modell = lies_modell(
+            "# Kommentar\n\ngroesse h_1 [mm] waehlbar 2..30 \"Höhe # mit Raute\" # Rest\n\
+             groesse S [N] abzudecken\ngroesse t [K] 1..2\ngroesse u [N/mm^2] unsicher\n",
+        )
+        .unwrap();
+        let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
+        assert_eq!(h.einheit(), "mm");
+        assert_eq!(h.art(), Some(Art::Waehlbar));
+        assert_eq!(
+            h.bereich().map(|b| (b.untere(), b.obere())),
+            Some((2.0, 30.0))
+        );
+        assert_eq!(h.beschreibung(), Some("Höhe # mit Raute"));
+        let s = modell.groesse(modell.groesse_id("S").unwrap()).unwrap();
+        assert_eq!((s.art(), s.bereich()), (Some(Art::Abzudecken), None));
+        let u = modell.groesse(modell.groesse_id("u").unwrap()).unwrap();
+        assert_eq!(u.einheit(), "N/mm^2");
+    }
+
+    #[test]
+    fn liest_alle_fuenf_inhalte() {
+        let text = format!(
+            "{KOPF}groesse c [1]\n\
+             block Gleichung eins: a*b = c\n\
+             block Ungleichung: a <= 2*b\n\
+             block Abh: abhaengig a, c\n\
+             block Waage: waage a | b, c\n\
+             block Stark: staerke a^1 * b^-0.75 * c\n"
+        );
+        let modell = lies_modell(&text).unwrap();
+        let inhalt = |n: &str| {
+            modell
+                .block(modell.block_id(n).unwrap())
+                .unwrap()
+                .inhalt()
+                .clone()
+        };
+        assert!(matches!(inhalt("Gleichung eins"), Inhalt::Gleichung { .. }));
+        assert!(matches!(inhalt("Ungleichung"), Inhalt::Ungleichung { .. }));
+        assert!(matches!(inhalt("Abh"), Inhalt::Abhaengigkeit { ports } if ports.len() == 2));
+        assert!(
+            matches!(inhalt("Waage"), Inhalt::Richtung { links, rechts } if links.len() == 1 && rechts.len() == 2)
+        );
+        let Inhalt::Staerke { ports } = inhalt("Stark") else {
+            panic!("Stärke erwartet");
+        };
+        let exponenten: Vec<f64> = ports.iter().map(|p| p.exponent).collect();
+        assert_eq!(exponenten, vec![1.0, -0.75, 1.0]);
+    }
+
+    #[test]
+    fn groesser_gleich_wird_getauscht() {
+        let modell = lies_modell(&format!("{KOPF}block U: a >= 2*b\n")).unwrap();
+        let block = modell.block(modell.block_id("U").unwrap()).unwrap();
+        let Inhalt::Ungleichung { links, rechts } = block.inhalt() else {
+            panic!("Ungleichung erwartet");
+        };
+        let a = modell.groesse_id("a").unwrap();
+        assert_eq!(rechts, &crate::Ausdruck::Groesse(a));
+        assert_eq!(links.groessen(), vec![modell.groesse_id("b").unwrap()]);
+    }
+
+    #[test]
+    fn fehler_formel_zu_tief_oder_unendlich() {
+        let tief = format!(
+            "{KOPF}block X: a = {}b{}\n",
+            "(".repeat(100_000),
+            ")".repeat(100_000)
+        );
+        let f = fehler(&tief);
+        assert_eq!(f.zeile, 3);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Formel {
+                seite: Seite::Rechts,
+                fehler: FormelFehler::ZuTief { .. }
+            }
+        ));
+        let f = fehler(&format!("{KOPF}\nblock X: a = 1e400*b\n"));
+        assert_eq!(f.zeile, 4);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Formel {
+                seite: Seite::Rechts,
+                fehler: FormelFehler::ZahlNichtEndlich { stelle: 1, .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn groessen_duerfen_nach_den_bloecken_stehen() {
+        let modell = lies_modell("block B: a = 2*b\ngroesse a [m]\ngroesse b [m]\n").unwrap();
+        assert_eq!(modell.bloecke().len(), 1);
+    }
+
+    #[test]
+    fn fehler_doppelte_groesse() {
+        let f = fehler("groesse a [m]\n\ngroesse a [s]\n");
+        assert_eq!(f.zeile, 3);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Modell(ModellFehler::DoppelteGroesse { .. })
+        ));
+        assert_eq!(f.to_string(), "Zeile 3: Größe \"a\" ist doppelt angelegt");
+    }
+
+    #[test]
+    fn fehler_doppelter_block() {
+        let f = fehler(&format!("{KOPF}block X: a = b\nblock X: a = 2*b\n"));
+        assert_eq!(f.zeile, 4);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Modell(ModellFehler::DoppelterBlock { .. })
+        ));
+    }
+
+    #[test]
+    fn fehler_doppelter_punkt() {
+        let f = fehler(&format!("{KOPF}punkt P: a = 1\npunkt P: b = 2\n"));
+        assert_eq!(f.zeile, 4);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Modell(ModellFehler::DoppelterPunkt { .. })
+        ));
+    }
+
+    #[test]
+    fn fehler_nicht_angelegte_groesse_in_formel() {
+        let f = fehler(&format!("{KOPF}block X: a = b * q\n"));
+        assert_eq!(f.zeile, 3);
+        assert!(matches!(
+            &f.ursache,
+            LeseUrsache::Formel { seite: Seite::Rechts, fehler: FormelFehler::UnbekannteGroesse { name, .. } } if name == "q"
+        ));
+        assert_eq!(
+            f.to_string(),
+            "Zeile 3: rechte Seite, Zeichen 6: Größe \"q\" ist nicht angelegt"
+        );
+    }
+
+    #[test]
+    fn fehler_nicht_angelegte_groesse_in_liste() {
+        let f = fehler(&format!("{KOPF}block X: waage a | q\n"));
+        assert_eq!(f.zeile, 3);
+        assert!(matches!(&f.ursache, LeseUrsache::UnbekannteGroesse { name } if name == "q"));
+        let f = fehler(&format!("{KOPF}block X: staerke a^2 * q^-1\n"));
+        assert!(matches!(&f.ursache, LeseUrsache::UnbekannteGroesse { name } if name == "q"));
+    }
+
+    #[test]
+    fn fehler_leerer_block() {
+        let f = fehler(&format!("{KOPF}\nblock Leer: abhaengig\n"));
+        assert_eq!(f.zeile, 4);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Modell(ModellFehler::LeererBlock { .. })
+        ));
+        let f = fehler(&format!("{KOPF}block Konstant: 1 = 1\n"));
+        assert_eq!(f.zeile, 3);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Modell(ModellFehler::LeererBlock { .. })
+        ));
+    }
+
+    #[test]
+    fn fehler_bereich_verkehrt() {
+        let f = fehler("groesse a [m]\ngroesse b [m] 5..1\n");
+        assert_eq!(f.zeile, 2);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Modell(ModellFehler::BereichVerkehrt { .. })
+        ));
+    }
+
+    #[test]
+    fn fehler_punktwert_fuer_unbekannte_groesse() {
+        let f = fehler(&format!("{KOPF}punkt P: a = 1, q = 2\n"));
+        assert_eq!(f.zeile, 3);
+        assert!(
+            matches!(&f.ursache, LeseUrsache::UnbekannteGroesseImPunkt { name } if name == "q")
+        );
+    }
+
+    #[test]
+    fn fehler_der_schreibweise() {
+        let zeile_und = |text: &str| {
+            let f = fehler(text);
+            (f.zeile, f.ursache)
+        };
+        assert!(matches!(
+            zeile_und("gruesse a [m]"),
+            (1, LeseUrsache::UnbekannteZeile { .. })
+        ));
+        assert!(matches!(
+            zeile_und("groesse a m"),
+            (1, LeseUrsache::EinheitFehlt)
+        ));
+        assert!(matches!(
+            zeile_und("groesse a [ ]"),
+            (1, LeseUrsache::EinheitLeer)
+        ));
+        assert!(matches!(
+            zeile_und("groesse a [m] 1..x"),
+            (1, LeseUrsache::BereichUnlesbar { .. })
+        ));
+        assert!(matches!(
+            zeile_und("groesse a [m] \"offen"),
+            (1, LeseUrsache::BeschreibungOffen)
+        ));
+        assert!(matches!(
+            zeile_und("groesse a [m] zuviel"),
+            (1, LeseUrsache::UnerwarteterText { .. })
+        ));
+        assert!(matches!(
+            zeile_und(&format!("{KOPF}block X a = b")),
+            (3, LeseUrsache::DoppelpunktFehlt)
+        ));
+        assert!(matches!(
+            zeile_und(&format!("{KOPF}block X: a > b")),
+            (3, LeseUrsache::UnbekannterInhalt { .. })
+        ));
+        assert!(matches!(
+            zeile_und(&format!("{KOPF}block X: waage a, b")),
+            (3, LeseUrsache::WaageOhneTrenner)
+        ));
+        assert!(matches!(
+            zeile_und(&format!("{KOPF}block X: staerke a^x")),
+            (3, LeseUrsache::StaerkeUnlesbar { .. })
+        ));
+        assert!(matches!(
+            zeile_und(&format!("{KOPF}punkt P: a 1")),
+            (3, LeseUrsache::PunktwertUnlesbar { .. })
+        ));
+    }
+}

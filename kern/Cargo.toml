@@ -1,0 +1,13 @@
+[package]
+name = "wirknetz-kern"
+description = "Rechenkern von wirknetz: Formeln, Modell, Textformat, Strukturanalyse und Rechnen am Ort"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

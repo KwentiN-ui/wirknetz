@@ -1,0 +1,836 @@
+//! Formeln: lesen, auswerten und exakt ableiten.
+//!
+//! Formeln liegen als Baum vor. Ableitungen entstehen symbolisch und nicht über
+//! Differenzenquotienten, damit Vorzeichen und Exponenten ohne Rundungsfehler stimmen.
+//!
+//! Grammatik (von schwach nach stark bindend):
+//! ```text
+//! summe     = produkt (("+" | "-") produkt)*
+//! produkt   = vorzeichen (("*" | "/") vorzeichen)*
+//! vorzeichen= "-" vorzeichen | potenz
+//! potenz    = atom ("^" vorzeichen)?          rechtsassoziativ, bindet stärker als "-"
+//! atom      = zahl | "pi" | name | funktion "(" summe ")" | "(" summe ")"
+//! ```
+
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fmt;
+
+use crate::id::GroesseId;
+
+/// Einstellige Funktionen, die in Formeln erlaubt sind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Funktion {
+    /// Sinus (Bogenmaß).
+    Sin,
+    /// Kosinus (Bogenmaß).
+    Cos,
+    /// Tangens (Bogenmaß).
+    Tan,
+    /// Exponentialfunktion.
+    Exp,
+    /// Natürlicher Logarithmus.
+    Ln,
+    /// Quadratwurzel.
+    Sqrt,
+}
+
+impl Funktion {
+    fn aus_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "sin" => Self::Sin,
+            "cos" => Self::Cos,
+            "tan" => Self::Tan,
+            "exp" => Self::Exp,
+            "ln" => Self::Ln,
+            "sqrt" => Self::Sqrt,
+            _ => return None,
+        })
+    }
+
+    /// Name der Funktion, wie er in Formeln steht.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sin => "sin",
+            Self::Cos => "cos",
+            Self::Tan => "tan",
+            Self::Exp => "exp",
+            Self::Ln => "ln",
+            Self::Sqrt => "sqrt",
+        }
+    }
+
+    fn wert(self, x: f64) -> f64 {
+        match self {
+            Self::Sin => x.sin(),
+            Self::Cos => x.cos(),
+            Self::Tan => x.tan(),
+            Self::Exp => x.exp(),
+            Self::Ln => x.ln(),
+            Self::Sqrt => x.sqrt(),
+        }
+    }
+}
+
+/// Ein Ausdruck über Größen eines Modells.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ausdruck {
+    /// Feste Zahl.
+    Zahl(f64),
+    /// Wert einer Größe.
+    Groesse(GroesseId),
+    /// Einstelliges Minus.
+    Neg(Box<Ausdruck>),
+    /// Summe.
+    Add(Box<Ausdruck>, Box<Ausdruck>),
+    /// Differenz.
+    Sub(Box<Ausdruck>, Box<Ausdruck>),
+    /// Produkt.
+    Mul(Box<Ausdruck>, Box<Ausdruck>),
+    /// Quotient.
+    Div(Box<Ausdruck>, Box<Ausdruck>),
+    /// Potenz, Basis hoch Exponent.
+    Pot(Box<Ausdruck>, Box<Ausdruck>),
+    /// Einstellige Funktion.
+    Fkt(Funktion, Box<Ausdruck>),
+}
+
+use Ausdruck::{Add, Div, Fkt, Groesse, Mul, Neg, Pot, Sub, Zahl};
+
+/// `true`, wenn `x` genau den Wert `ziel` hat. Gedacht für die Vereinfachung mit 0 und 1.
+#[expect(
+    clippy::float_cmp,
+    reason = "Vereinfachung nur bei exakt 0 oder 1, Rundung ist hier gewollt ausgeschlossen"
+)]
+fn ist(x: f64, ziel: f64) -> bool {
+    x == ziel
+}
+
+fn add(a: Ausdruck, b: Ausdruck) -> Ausdruck {
+    match (&a, &b) {
+        (Zahl(x), Zahl(y)) => Zahl(x + y),
+        (Zahl(x), _) if ist(*x, 0.0) => b,
+        (_, Zahl(y)) if ist(*y, 0.0) => a,
+        _ => Add(Box::new(a), Box::new(b)),
+    }
+}
+
+fn sub(a: Ausdruck, b: Ausdruck) -> Ausdruck {
+    match (&a, &b) {
+        (Zahl(x), Zahl(y)) => Zahl(x - y),
+        (_, Zahl(y)) if ist(*y, 0.0) => a,
+        (Zahl(x), _) if ist(*x, 0.0) => neg(b),
+        _ => Sub(Box::new(a), Box::new(b)),
+    }
+}
+
+fn mul(a: Ausdruck, b: Ausdruck) -> Ausdruck {
+    match (&a, &b) {
+        (Zahl(x), Zahl(y)) => Zahl(x * y),
+        (Zahl(x), _) | (_, Zahl(x)) if ist(*x, 0.0) => Zahl(0.0),
+        (Zahl(x), _) if ist(*x, 1.0) => b,
+        (_, Zahl(y)) if ist(*y, 1.0) => a,
+        _ => Mul(Box::new(a), Box::new(b)),
+    }
+}
+
+fn div(a: Ausdruck, b: Ausdruck) -> Ausdruck {
+    match (&a, &b) {
+        (Zahl(x), _) if ist(*x, 0.0) => Zahl(0.0),
+        (_, Zahl(y)) if ist(*y, 1.0) => a,
+        _ => Div(Box::new(a), Box::new(b)),
+    }
+}
+
+fn pot(a: Ausdruck, b: Ausdruck) -> Ausdruck {
+    match &b {
+        Zahl(y) if ist(*y, 1.0) => a,
+        Zahl(y) if ist(*y, 0.0) => Zahl(1.0),
+        _ => Pot(Box::new(a), Box::new(b)),
+    }
+}
+
+fn neg(a: Ausdruck) -> Ausdruck {
+    match a {
+        Zahl(x) => Zahl(-x),
+        Neg(innen) => *innen,
+        andere => Neg(Box::new(andere)),
+    }
+}
+
+impl Ausdruck {
+    /// Wert des Ausdrucks. `belegung` liefert den Wert einer Größe.
+    ///
+    /// Gibt `None` zurück, wenn eine Größe ohne Wert vorkommt. Ein nicht endliches
+    /// Ergebnis (etwa `ln` einer negativen Zahl) wird als `NaN` oder unendlich zurückgegeben
+    /// und muss vom Aufrufer geprüft werden.
+    pub fn wert<F>(&self, belegung: &F) -> Option<f64>
+    where
+        F: Fn(GroesseId) -> Option<f64>,
+    {
+        Some(match self {
+            Zahl(x) => *x,
+            Groesse(id) => belegung(*id)?,
+            Neg(a) => -a.wert(belegung)?,
+            Add(a, b) => a.wert(belegung)? + b.wert(belegung)?,
+            Sub(a, b) => a.wert(belegung)? - b.wert(belegung)?,
+            Mul(a, b) => a.wert(belegung)? * b.wert(belegung)?,
+            Div(a, b) => a.wert(belegung)? / b.wert(belegung)?,
+            Pot(a, b) => a.wert(belegung)?.powf(b.wert(belegung)?),
+            Fkt(f, a) => f.wert(a.wert(belegung)?),
+        })
+    }
+
+    /// Exakte partielle Ableitung nach der Größe `nach`, leicht vereinfacht.
+    #[must_use]
+    pub fn ableitung(&self, nach: GroesseId) -> Ausdruck {
+        match self {
+            Zahl(_) => Zahl(0.0),
+            Groesse(id) => Zahl(if *id == nach { 1.0 } else { 0.0 }),
+            Neg(a) => neg(a.ableitung(nach)),
+            Add(a, b) => add(a.ableitung(nach), b.ableitung(nach)),
+            Sub(a, b) => sub(a.ableitung(nach), b.ableitung(nach)),
+            Mul(a, b) => add(
+                mul(a.ableitung(nach), (**b).clone()),
+                mul((**a).clone(), b.ableitung(nach)),
+            ),
+            Div(a, b) => {
+                // (a/b)' = a'/b - a*b'/b^2
+                let links = div(a.ableitung(nach), (**b).clone());
+                let rechts = div(
+                    mul((**a).clone(), b.ableitung(nach)),
+                    pot((**b).clone(), Zahl(2.0)),
+                );
+                sub(links, rechts)
+            }
+            Pot(a, b) => {
+                let da = a.ableitung(nach);
+                if let Zahl(n) = **b {
+                    // (a^n)' = n * a^(n-1) * a'
+                    mul(mul(Zahl(n), pot((**a).clone(), Zahl(n - 1.0))), da)
+                } else {
+                    // (a^b)' = a^b * (b' * ln a + b * a'/a)
+                    let db = b.ableitung(nach);
+                    let innen = add(
+                        mul(db, Fkt(Funktion::Ln, a.clone())),
+                        mul((**b).clone(), div(da, (**a).clone())),
+                    );
+                    mul(self.clone(), innen)
+                }
+            }
+            Fkt(f, a) => {
+                let aussen = match f {
+                    Funktion::Sin => Fkt(Funktion::Cos, a.clone()),
+                    Funktion::Cos => neg(Fkt(Funktion::Sin, a.clone())),
+                    Funktion::Tan => div(Zahl(1.0), pot(Fkt(Funktion::Cos, a.clone()), Zahl(2.0))),
+                    Funktion::Exp => self.clone(),
+                    Funktion::Ln => div(Zahl(1.0), (**a).clone()),
+                    Funktion::Sqrt => div(Zahl(0.5), self.clone()),
+                };
+                mul(aussen, a.ableitung(nach))
+            }
+        }
+    }
+
+    /// Alle Größen, die im Ausdruck vorkommen, aufsteigend und ohne Doppelte.
+    #[must_use]
+    pub fn groessen(&self) -> Vec<GroesseId> {
+        let mut gefunden = BTreeSet::new();
+        self.sammle(&mut gefunden);
+        gefunden.into_iter().collect()
+    }
+
+    pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId>) {
+        match self {
+            Zahl(_) => {}
+            Groesse(id) => {
+                ziel.insert(*id);
+            }
+            Neg(a) | Fkt(_, a) => a.sammle(ziel),
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
+                a.sammle(ziel);
+                b.sammle(ziel);
+            }
+        }
+    }
+
+    /// Schreibt den Ausdruck mit Namen. `name` übersetzt eine Größe in ihren Namen.
+    pub fn schreibe<'a, F>(&'a self, name: &'a F) -> impl fmt::Display + 'a
+    where
+        F: Fn(GroesseId) -> Option<&'a str>,
+    {
+        Schreiber {
+            ausdruck: self,
+            name,
+        }
+    }
+}
+
+struct Schreiber<'a, F> {
+    ausdruck: &'a Ausdruck,
+    name: &'a F,
+}
+
+impl<'a, F> fmt::Display for Schreiber<'a, F>
+where
+    F: Fn(GroesseId) -> Option<&'a str>,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let teil = |a: &'a Ausdruck| Schreiber {
+            ausdruck: a,
+            name: self.name,
+        };
+        match self.ausdruck {
+            Zahl(x) => write!(f, "{x}"),
+            Groesse(id) => match (self.name)(*id) {
+                Some(n) => write!(f, "{n}"),
+                None => write!(f, "{id:?}"),
+            },
+            Neg(a) => write!(f, "-({})", teil(a)),
+            Add(a, b) => write!(f, "({} + {})", teil(a), teil(b)),
+            Sub(a, b) => write!(f, "({} - {})", teil(a), teil(b)),
+            Mul(a, b) => write!(f, "({} * {})", teil(a), teil(b)),
+            Div(a, b) => write!(f, "({} / {})", teil(a), teil(b)),
+            Pot(a, b) => write!(f, "({} ^ {})", teil(a), teil(b)),
+            Fkt(funktion, a) => write!(f, "{}({})", funktion.name(), teil(a)),
+        }
+    }
+}
+
+/// Fehler beim Lesen einer Formel. `stelle` zählt Zeichen ab 0 vom Beginn der Formel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormelFehler {
+    /// Nach einer vollständigen Formel folgt noch Text.
+    UnerwartetesZeichen {
+        /// Stelle des Zeichens.
+        stelle: usize,
+    },
+    /// Eine geöffnete Klammer wird nicht geschlossen.
+    KlammerFehlt {
+        /// Stelle, an der die Klammer erwartet wurde.
+        stelle: usize,
+    },
+    /// An dieser Stelle muss eine Zahl, eine Größe oder eine Klammer stehen.
+    WertErwartet {
+        /// Stelle des Fehlers.
+        stelle: usize,
+    },
+    /// Die Formel endet, obwohl noch ein Wert fehlt.
+    EndeZuFrueh {
+        /// Länge der Formel.
+        stelle: usize,
+    },
+    /// Eine Ziffernfolge ist keine gültige Zahl.
+    KeineZahl {
+        /// Beginn der Zahl.
+        stelle: usize,
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Ein Name vor einer Klammer ist keine bekannte Funktion.
+    UnbekannteFunktion {
+        /// Beginn des Namens.
+        stelle: usize,
+        /// Der Name.
+        name: String,
+    },
+    /// Eine Zahl ist nicht endlich, etwa `1e400`.
+    ZahlNichtEndlich {
+        /// Beginn der Zahl.
+        stelle: usize,
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Die Formel ist tiefer geschachtelt als [`HOECHSTE_TIEFE`].
+    ZuTief {
+        /// Stelle, an der die Grenze überschritten wurde.
+        stelle: usize,
+    },
+    /// Eine Größe ist im Modell nicht angelegt.
+    UnbekannteGroesse {
+        /// Beginn des Namens.
+        stelle: usize,
+        /// Der Name.
+        name: String,
+    },
+}
+
+impl FormelFehler {
+    /// Stelle des Fehlers in der Formel, ab 0 gezählt.
+    #[must_use]
+    pub fn stelle(&self) -> usize {
+        match self {
+            Self::UnerwartetesZeichen { stelle }
+            | Self::KlammerFehlt { stelle }
+            | Self::WertErwartet { stelle }
+            | Self::EndeZuFrueh { stelle }
+            | Self::KeineZahl { stelle, .. }
+            | Self::ZahlNichtEndlich { stelle, .. }
+            | Self::ZuTief { stelle }
+            | Self::UnbekannteFunktion { stelle, .. }
+            | Self::UnbekannteGroesse { stelle, .. } => *stelle,
+        }
+    }
+}
+
+impl fmt::Display for FormelFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Zeichen {}: ", self.stelle() + 1)?;
+        match self {
+            Self::UnerwartetesZeichen { .. } => write!(f, "unerwartetes Zeichen"),
+            Self::KlammerFehlt { .. } => write!(f, "schließende Klammer fehlt"),
+            Self::WertErwartet { .. } => write!(f, "Zahl, Größe oder Klammer erwartet"),
+            Self::EndeZuFrueh { .. } => write!(f, "Formel endet zu früh"),
+            Self::KeineZahl { text, .. } => write!(f, "\"{text}\" ist keine Zahl"),
+            Self::ZahlNichtEndlich { text, .. } => {
+                write!(f, "\"{text}\" ist keine endliche Zahl")
+            }
+            Self::ZuTief { .. } => write!(
+                f,
+                "Formel ist tiefer als {HOECHSTE_TIEFE} Stufen geschachtelt"
+            ),
+            Self::UnbekannteFunktion { name, .. } => write!(f, "unbekannte Funktion \"{name}\""),
+            Self::UnbekannteGroesse { name, .. } => {
+                write!(f, "Größe \"{name}\" ist nicht angelegt")
+            }
+        }
+    }
+}
+
+impl Error for FormelFehler {}
+
+/// Höchste Schachtelungstiefe einer gelesenen Formel.
+///
+/// Begrenzt sowohl die Rekursion des Lesers (Klammern, Minus, Exponenten, Funktionen)
+/// als auch die Tiefe des entstehenden Baums (lange Ketten wie `a+a+...+a`). Damit
+/// bleiben auch [`Ausdruck::wert`], [`Ausdruck::ableitung`] und das Freigeben des Baums
+/// in ihrer Rekursion begrenzt, und eine Datei kann keinen Stapelüberlauf auslösen.
+pub const HOECHSTE_TIEFE: usize = 200;
+
+/// Ausdruck mit der Tiefe seines Baums.
+type Knoten = (Ausdruck, usize);
+
+/// Liest eine Formel. `finde` übersetzt den Namen einer Größe in ihre Kennung.
+///
+/// # Errors
+/// [`FormelFehler`] mit der Stelle, an der der Text nicht zur Grammatik passt
+/// oder eine Größe nicht angelegt ist, eine Zahl nicht endlich ist oder die Formel
+/// tiefer als [`HOECHSTE_TIEFE`] geschachtelt ist.
+pub fn lies<F>(text: &str, finde: &F) -> Result<Ausdruck, FormelFehler>
+where
+    F: Fn(&str) -> Option<GroesseId>,
+{
+    let mut leser = Leser {
+        text,
+        pos: 0,
+        tiefe: 0,
+        finde,
+    };
+    let (ergebnis, _) = leser.summe()?;
+    if leser.naechstes().is_some() {
+        return Err(FormelFehler::UnerwartetesZeichen { stelle: leser.pos });
+    }
+    Ok(ergebnis)
+}
+
+struct Leser<'a, F> {
+    text: &'a str,
+    pos: usize,
+    /// Aktuelle Rekursionstiefe des Lesers.
+    tiefe: usize,
+    finde: &'a F,
+}
+
+impl<F> Leser<'_, F>
+where
+    F: Fn(&str) -> Option<GroesseId>,
+{
+    fn byte(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.pos).copied()
+    }
+
+    fn leerraum(&mut self) {
+        while self.byte().is_some_and(|z| z.is_ascii_whitespace()) {
+            self.pos += 1;
+        }
+    }
+
+    fn naechstes(&mut self) -> Option<u8> {
+        self.leerraum();
+        self.byte()
+    }
+
+    fn nimm(&mut self, zeichen: u8) -> bool {
+        if self.naechstes() == Some(zeichen) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn solange(&mut self, bedingung: impl Fn(u8) -> bool) {
+        while self.byte().is_some_and(&bedingung) {
+            self.pos += 1;
+        }
+    }
+
+    fn stueck(&self, start: usize) -> &str {
+        // Grenzen liegen immer an ASCII-Zeichen, `get` scheitert daher nicht.
+        self.text.get(start..self.pos).unwrap_or_default()
+    }
+
+    /// Prüft die Baumtiefe eines neuen Knotens.
+    fn knoten(&self, ausdruck: Ausdruck, tiefe: usize) -> Result<Knoten, FormelFehler> {
+        if tiefe > HOECHSTE_TIEFE {
+            return Err(FormelFehler::ZuTief { stelle: self.pos });
+        }
+        Ok((ausdruck, tiefe))
+    }
+
+    /// Führt `schritt` eine Rekursionsstufe tiefer aus.
+    fn tiefer(
+        &mut self,
+        schritt: impl FnOnce(&mut Self) -> Result<Knoten, FormelFehler>,
+    ) -> Result<Knoten, FormelFehler> {
+        if self.tiefe >= HOECHSTE_TIEFE {
+            return Err(FormelFehler::ZuTief { stelle: self.pos });
+        }
+        self.tiefe += 1;
+        let ergebnis = schritt(self);
+        self.tiefe -= 1;
+        ergebnis
+    }
+
+    fn summe(&mut self) -> Result<Knoten, FormelFehler> {
+        let (mut links, mut tiefe) = self.produkt()?;
+        loop {
+            let art: fn(Box<Ausdruck>, Box<Ausdruck>) -> Ausdruck = if self.nimm(b'+') {
+                Add
+            } else if self.nimm(b'-') {
+                Sub
+            } else {
+                return Ok((links, tiefe));
+            };
+            let (rechts, t) = self.produkt()?;
+            (links, tiefe) =
+                self.knoten(art(Box::new(links), Box::new(rechts)), 1 + tiefe.max(t))?;
+        }
+    }
+
+    fn produkt(&mut self) -> Result<Knoten, FormelFehler> {
+        let (mut links, mut tiefe) = self.vorzeichen()?;
+        loop {
+            let art: fn(Box<Ausdruck>, Box<Ausdruck>) -> Ausdruck = if self.nimm(b'*') {
+                Mul
+            } else if self.nimm(b'/') {
+                Div
+            } else {
+                return Ok((links, tiefe));
+            };
+            let (rechts, t) = self.vorzeichen()?;
+            (links, tiefe) =
+                self.knoten(art(Box::new(links), Box::new(rechts)), 1 + tiefe.max(t))?;
+        }
+    }
+
+    fn vorzeichen(&mut self) -> Result<Knoten, FormelFehler> {
+        if self.nimm(b'-') {
+            let (innen, t) = self.tiefer(Self::vorzeichen)?;
+            return self.knoten(neg(innen), t + 1);
+        }
+        self.potenz()
+    }
+
+    fn potenz(&mut self) -> Result<Knoten, FormelFehler> {
+        let (basis, tb) = self.atom()?;
+        if self.nimm(b'^') {
+            let (hoch, th) = self.tiefer(Self::vorzeichen)?;
+            return self.knoten(Pot(Box::new(basis), Box::new(hoch)), 1 + tb.max(th));
+        }
+        Ok((basis, tb))
+    }
+
+    fn klammer_zu(&mut self) -> Result<(), FormelFehler> {
+        if self.nimm(b')') {
+            Ok(())
+        } else {
+            Err(FormelFehler::KlammerFehlt { stelle: self.pos })
+        }
+    }
+
+    fn atom(&mut self) -> Result<Knoten, FormelFehler> {
+        match self.naechstes() {
+            Some(b'(') => {
+                self.pos += 1;
+                let innen = self.tiefer(Self::summe)?;
+                self.klammer_zu()?;
+                Ok(innen)
+            }
+            Some(z) if z.is_ascii_digit() || z == b'.' => Ok((self.zahl()?, 1)),
+            Some(z) if z.is_ascii_alphabetic() => self.name(),
+            Some(_) => Err(FormelFehler::WertErwartet { stelle: self.pos }),
+            None => Err(FormelFehler::EndeZuFrueh { stelle: self.pos }),
+        }
+    }
+
+    fn zahl(&mut self) -> Result<Ausdruck, FormelFehler> {
+        let start = self.pos;
+        self.solange(|z| z.is_ascii_digit());
+        if self.byte() == Some(b'.') {
+            self.pos += 1;
+            self.solange(|z| z.is_ascii_digit());
+        }
+        if matches!(self.byte(), Some(b'e' | b'E')) {
+            let vor_exponent = self.pos;
+            self.pos += 1;
+            if matches!(self.byte(), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if self.byte().is_some_and(|z| z.is_ascii_digit()) {
+                self.solange(|z| z.is_ascii_digit());
+            } else {
+                // Kein Exponent: das "e" gehört nicht zur Zahl.
+                self.pos = vor_exponent;
+            }
+        }
+        let stueck = self.stueck(start);
+        let zahl: f64 = stueck.parse().map_err(|_| FormelFehler::KeineZahl {
+            stelle: start,
+            text: stueck.to_owned(),
+        })?;
+        if !zahl.is_finite() {
+            return Err(FormelFehler::ZahlNichtEndlich {
+                stelle: start,
+                text: stueck.to_owned(),
+            });
+        }
+        Ok(Zahl(zahl))
+    }
+
+    fn name(&mut self) -> Result<Knoten, FormelFehler> {
+        let start = self.pos;
+        self.solange(|z| z.is_ascii_alphanumeric() || z == b'_');
+        let name = self.stueck(start).to_owned();
+        if self.naechstes() == Some(b'(') {
+            let Some(funktion) = Funktion::aus_name(&name) else {
+                return Err(FormelFehler::UnbekannteFunktion {
+                    stelle: start,
+                    name,
+                });
+            };
+            self.pos += 1;
+            let (innen, t) = self.tiefer(Self::summe)?;
+            self.klammer_zu()?;
+            return self.knoten(Fkt(funktion, Box::new(innen)), t + 1);
+        }
+        if name == "pi" {
+            return Ok((Zahl(std::f64::consts::PI), 1));
+        }
+        match (self.finde)(&name) {
+            Some(id) => Ok((Groesse(id), 1)),
+            None => Err(FormelFehler::UnbekannteGroesse {
+                stelle: start,
+                name,
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::float_cmp,
+    reason = "Tests vergleichen exakt darstellbare Werte"
+)]
+mod tests {
+    use super::*;
+    use crate::id::{Kennung, TypVec};
+
+    const NAMEN: [&str; 4] = ["x", "y", "E", "e"];
+
+    fn id(nummer: usize) -> GroesseId {
+        GroesseId::aus_nummer(nummer).unwrap()
+    }
+
+    fn finde(name: &str) -> Option<GroesseId> {
+        NAMEN.iter().position(|n| *n == name).map(id)
+    }
+
+    fn lies_test(text: &str) -> Ausdruck {
+        lies(text, &finde).unwrap()
+    }
+
+    fn wert(ausdruck: &Ausdruck, werte: &[f64]) -> f64 {
+        let tabelle: TypVec<GroesseId, f64> = {
+            let mut t = TypVec::neu();
+            for w in werte {
+                t.anhaengen(*w);
+            }
+            t
+        };
+        ausdruck.wert(&|g| tabelle.get(g).copied()).unwrap()
+    }
+
+    #[test]
+    fn rechnet_mit_ueblichem_vorrang() {
+        assert_eq!(wert(&lies_test("1 + 2 * 3"), &[]), 7.0);
+        assert_eq!(wert(&lies_test("-2^2"), &[]), -4.0);
+        assert_eq!(wert(&lies_test("2^-1"), &[]), 0.5);
+        assert_eq!(wert(&lies_test("2^3^2"), &[]), 512.0);
+        assert_eq!(wert(&lies_test("(1 + 2) * 3"), &[]), 9.0);
+        assert_eq!(wert(&lies_test("8 / 4 / 2"), &[]), 1.0);
+        assert_eq!(wert(&lies_test("10 - 4 - 3"), &[]), 3.0);
+        assert_eq!(wert(&lies_test("-(-3)"), &[]), 3.0);
+        assert_eq!(wert(&lies_test("2 * -3"), &[]), -6.0);
+        assert!((wert(&lies_test("cos(pi)"), &[]) + 1.0).abs() < 1e-15);
+        assert!((wert(&lies_test("sqrt(16) + ln(exp(2))"), &[]) - 6.0).abs() < 1e-15);
+    }
+
+    #[test]
+    fn liest_zahlenformate() {
+        assert_eq!(wert(&lies_test("50e3"), &[]), 50_000.0);
+        assert_eq!(wert(&lies_test("1.5e-3"), &[]), 0.0015);
+        assert_eq!(wert(&lies_test("2E+2"), &[]), 200.0);
+        assert_eq!(wert(&lies_test(".5"), &[]), 0.5);
+        assert_eq!(wert(&lies_test("3."), &[]), 3.0);
+        assert_eq!(wert(&lies_test("0.25"), &[]), 0.25);
+    }
+
+    #[test]
+    fn groesse_e_ist_kein_exponent() {
+        let werte = [0.0, 0.0, 210.0, 3.0];
+        assert_eq!(wert(&lies_test("2*E"), &werte), 420.0);
+        assert_eq!(wert(&lies_test("E*e"), &werte), 630.0);
+        assert_eq!(wert(&lies_test("e^2"), &werte), 9.0);
+        assert_eq!(wert(&lies_test("2*e - 1e1"), &werte), -4.0);
+        // "2e" ohne Ziffer danach ist keine Zahl mit Exponent, sondern 2 gefolgt von e.
+        assert_eq!(
+            lies("2e", &finde),
+            Err(FormelFehler::UnerwartetesZeichen { stelle: 1 })
+        );
+    }
+
+    #[test]
+    fn meldet_fehler_mit_stelle() {
+        assert_eq!(
+            lies("x + q", &finde),
+            Err(FormelFehler::UnbekannteGroesse {
+                stelle: 4,
+                name: "q".into()
+            })
+        );
+        assert_eq!(
+            lies("(x + y", &finde),
+            Err(FormelFehler::KlammerFehlt { stelle: 6 })
+        );
+        assert_eq!(
+            lies("x * ", &finde),
+            Err(FormelFehler::EndeZuFrueh { stelle: 4 })
+        );
+        assert_eq!(
+            lies("x * )", &finde),
+            Err(FormelFehler::WertErwartet { stelle: 4 })
+        );
+        assert_eq!(
+            lies("foo(x)", &finde),
+            Err(FormelFehler::UnbekannteFunktion {
+                stelle: 0,
+                name: "foo".into()
+            })
+        );
+        assert_eq!(
+            lies(".", &finde),
+            Err(FormelFehler::KeineZahl {
+                stelle: 0,
+                text: ".".into()
+            })
+        );
+        let text = lies("x + q", &finde).unwrap_err().to_string();
+        assert_eq!(text, "Zeichen 5: Größe \"q\" ist nicht angelegt");
+    }
+
+    #[test]
+    fn ableitung_stimmt_mit_differenzenquotient() {
+        let formeln = [
+            "x^2 * y / 6",
+            "tan(x) - 2*y/x",
+            "x / (1 + x/y)",
+            "sqrt(x) * exp(-y) + ln(x*y)",
+            "x^y",
+            "sin(x) * cos(y)",
+            "48*E*x/y^3",
+            "-x^-0.75 * (y - 3)^2",
+        ];
+        let punkt = [0.7, 1.3, 2.1, 0.0];
+        for formel in formeln {
+            let ausdruck = lies_test(formel);
+            for nach in 0..3 {
+                let exakt = wert(&ausdruck.ableitung(id(nach)), &punkt);
+                let schritt = 1e-6;
+                let mut vor = punkt;
+                let mut zurueck = punkt;
+                vor[nach] += schritt;
+                zurueck[nach] -= schritt;
+                let genaehert =
+                    (wert(&ausdruck, &vor) - wert(&ausdruck, &zurueck)) / (2.0 * schritt);
+                let grenze = 1e-7 * (1.0 + exakt.abs());
+                assert!(
+                    (exakt - genaehert).abs() < grenze,
+                    "{formel} nach {nach}: {exakt} gegen {genaehert}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn begrenzt_die_tiefe() {
+        let n = 100_000;
+        let klammern = format!("{}y{}", "(".repeat(n), ")".repeat(n));
+        let minus = format!("{}y", "-".repeat(n));
+        let potenzen = format!("y{}", "^2".repeat(n));
+        let kette = format!("y{}", "+y".repeat(n));
+        let funktionen = format!("{}y{}", "sin(".repeat(n), ")".repeat(n));
+        for text in [klammern, minus, potenzen, kette, funktionen] {
+            let fehler = lies(&text, &finde).unwrap_err();
+            assert!(matches!(fehler, FormelFehler::ZuTief { .. }), "{fehler}");
+        }
+        // Knapp unter der Grenze geht es noch.
+        let tief = format!("{}y{}", "(".repeat(150), ")".repeat(150));
+        assert_eq!(wert(&lies_test(&tief), &[0.0, 2.0]), 2.0);
+        let kette = format!("y{}", "+y".repeat(150));
+        assert_eq!(wert(&lies_test(&kette), &[0.0, 1.0]), 151.0);
+    }
+
+    #[test]
+    fn lehnt_nicht_endliche_zahlen_ab() {
+        assert_eq!(
+            lies("1e400*y", &finde),
+            Err(FormelFehler::ZahlNichtEndlich {
+                stelle: 0,
+                text: "1e400".into()
+            })
+        );
+    }
+
+    #[test]
+    fn ableitung_vereinfacht_konstanten() {
+        assert_eq!(lies_test("3*y").ableitung(id(0)), Zahl(0.0));
+        assert_eq!(lies_test("x + 1").ableitung(id(0)), Zahl(1.0));
+    }
+
+    #[test]
+    fn groessen_ohne_doppelte() {
+        assert_eq!(lies_test("x*y + x/E").groessen(), vec![id(0), id(1), id(2)]);
+    }
+
+    #[test]
+    fn schreibt_mit_namen() {
+        let ausdruck = lies_test("x*y^2 - sin(E)");
+        let name = |g: GroesseId| NAMEN.get(g.nummer()).copied();
+        assert_eq!(
+            ausdruck.schreibe(&name).to_string(),
+            "((x * (y ^ 2)) - sin(E))"
+        );
+    }
+}
