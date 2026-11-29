@@ -11,9 +11,9 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use wirknetz_kern::{
-    AbstandErsterOrdnung, Antwort, Belegung, Ende, Frage, GepruefteFrage, GroesseId, Kreuzung,
-    Modell, Ort, Struktur, Tragweitengrenze, Verlauf, VerlaufFehler, Verlaufsfrage, lies_modell,
-    verlauf,
+    AbstandErsterOrdnung, AmRand, Antwort, Belegung, Ende, Frage, GepruefteFrage, GroesseId,
+    Kreuzung, Modell, Ort, Struktur, Tragweitengrenze, Verlauf, VerlaufFehler, Verlaufsfrage,
+    lies_modell, verlauf,
 };
 
 const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -390,7 +390,9 @@ fn kein_astwechsel_an_der_falte() {
             let ende = v.ende_oben();
             println!("Falte aufwärts, Bereich {mit_bereich}, {punkte} Punkte: {ende:?}");
             match ende {
-                Ende::AstEndet { faktor, erreicht }
+                Ende::AstEndet {
+                    faktor, erreicht, ..
+                }
                 | Ende::NichtLoesbar {
                     faktor, erreicht, ..
                 } => {
@@ -538,4 +540,51 @@ fn grobes_raster_auf_stetigen_kurven() {
         let a = 0.5 * p.faktor();
         nahe(p.wert(y).unwrap().wert(), 1.2 + a.sin(), 1e-9, "y");
     }
+}
+
+/// Größen am Rand ihres Bereichs, wo eine Seite endet.
+fn am_rand(ende: &Ende) -> &[AmRand] {
+    match ende {
+        Ende::AstEndet { am_rand, .. } | Ende::NichtLoesbar { am_rand, .. } => am_rand,
+        Ende::Vollstaendig | Ende::BereichVonX => panic!("Ende erwartet: {ende:?}"),
+    }
+}
+
+/// Ende am Bereich: Am Faltenmodell nach unten läuft y an 0.01, nach oben endet der Ast an
+/// der Falte ohne Bereich. Am Messgerät läuft w bei großem h an seinen unteren Rand.
+#[test]
+fn ende_am_rand_eines_bereichs() {
+    let y = id(&falte(true), "y");
+    for punkte in [15, 201] {
+        let v = pruefe_falte(true, 2.0, 0.1, 0.1, 1.0, punkte);
+        let ende = v.ende_unten();
+        println!("Falte nach unten, {punkte} Punkte: {ende:?}");
+        let rand = am_rand(ende);
+        assert_eq!(rand.len(), 1, "{ende:?}");
+        assert_eq!(rand[0].groesse(), y);
+        assert_eq!(rand[0].rand(), wirknetz_kern::Rand::Unten);
+        for mit_bereich in [true, false] {
+            let v = pruefe_falte(mit_bereich, 2.0, 0.1, 1.0, 4.0, punkte);
+            assert!(am_rand(v.ende_oben()).is_empty(), "{:?}", v.ende_oben());
+        }
+    }
+
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage_a(&struktur);
+    let v = verlauf(
+        &frage,
+        &startwerte(&modell),
+        &Verlaufsfrage::neu(id(&modell, "h")),
+    )
+    .unwrap();
+    let ende = v.ende_oben();
+    println!("eps über h nach oben: {ende:?}");
+    let w = id(&modell, "w");
+    assert!(
+        am_rand(ende)
+            .iter()
+            .any(|r| r.groesse() == w && r.rand() == wirknetz_kern::Rand::Unten),
+        "{ende:?}"
+    );
 }

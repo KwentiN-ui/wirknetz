@@ -9,7 +9,9 @@
 //! konvergiert und zur Vorhersage aus Wert und Exponent beider Enden passt; sonst wird der
 //! Schritt halbiert. Erreicht auch der kleinste Schritt den Punkt nicht auf demselben Ast,
 //! endet die Seite mit [`Ende::AstEndet`] oder [`Ende::NichtLoesbar`], statt auf einen
-//! anderen Lösungsast zu springen. Der Ort selbst darf Anläufe brauchen. Grenzen zwischen
+//! anderen Lösungsast zu springen. Beide nennen die Unbekannten, die dort am Rand ihres
+//! Bereichs liegen ([`AmRand`]); ist die Liste leer, endet der Ast von selbst. Der Ort
+//! selbst darf Anläufe brauchen. Grenzen zwischen
 //! zwei Punkten (Tragweite, Übergang) werden durch Bisektion mit echtem Lösen bestimmt,
 //! nicht durch Interpolation. Aufwand: Punktzahl plus Bisektionsschritte mal Aufwand
 //! einer Frage; nichts wächst mit dem Modell.
@@ -19,6 +21,7 @@ use std::fmt;
 
 use crate::antwort::{AbstandErsterOrdnung, Antwort};
 use crate::id::GroesseId;
+use crate::modell::Rand;
 use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler};
 use crate::struktur::{GepruefteFrage, Seiten};
 use crate::zusatz::Blockkennung;
@@ -46,6 +49,10 @@ pub const KLEINSTER_SCHRITT: f64 = 1e-4;
 /// Höchstzahl der Lösungen für einen Schritt zum nächsten Punkt, Zwischenpunkte
 /// eingeschlossen. Begrenzt den Aufwand einer stark gekrümmten Kurve.
 const HOECHSTE_ZWISCHENSCHRITTE: usize = 200;
+/// Abstand in `ln` (also relativ), bis zu dem eine Größe am Ende einer Seite als am Rand
+/// ihres Bereichs gilt. Die kleinsten Schritte ([`KLEINSTER_SCHRITT`] in `ln f`) kommen
+/// nahe an den Rand, treffen ihn aber nicht genau.
+pub const NAEHE_RAND: f64 = 1e-2;
 
 /// Was der Verlauf zeigen soll: über welcher bekannten Größe, in welchem Faktorbereich um
 /// den Ort, mit wie vielen Punkten.
@@ -178,6 +185,9 @@ pub enum Ende {
         erreicht: f64,
         /// Fehler des Lösers, der seinerseits Bereiche nennt.
         fehler: RechenFehler,
+        /// Unbekannte am Rand ihres Bereichs, siehe [`AmRand`]. Leer heißt: Kein Bereich
+        /// ist beteiligt, der Löser findet hier keine Lösung.
+        am_rand: Vec<AmRand>,
     },
     /// Der Lösungsast, auf dem der Verlauf läuft, endet vor diesem Punkt (etwa an einer
     /// Falte): Auch mit halbierten Schritten bis [`KLEINSTER_SCHRITT`] findet der Löser vom
@@ -191,16 +201,44 @@ pub enum Ende {
         /// Schrittsuche jenseits des letzten Rasterpunkts steht als letzter Punkt im
         /// Verlauf, damit die Kurve bis an das Ende des Astes reicht.
         erreicht: f64,
+        /// Unbekannte am Rand ihres Bereichs, siehe [`AmRand`]. Leer heißt: Kein Bereich
+        /// ist beteiligt, der Ast endet von selbst (etwa an einer Falte).
+        am_rand: Vec<AmRand>,
     },
+}
+
+/// Eine unbekannte Größe am Rand ihres Bereichs, wo eine Seite endet: Am letzten
+/// erreichten Punkt liegt sie höchstens [`NAEHE_RAND`] (in `ln`) neben dem Rand, oder der
+/// gescheiterte Schritt hat sie an den Rand gedrückt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AmRand {
+    groesse: GroesseId,
+    rand: Rand,
+}
+
+impl AmRand {
+    /// Die Größe.
+    #[must_use]
+    pub fn groesse(&self) -> GroesseId {
+        self.groesse
+    }
+
+    /// Welcher Rand.
+    #[must_use]
+    pub fn rand(&self) -> Rand {
+        self.rand
+    }
 }
 
 /// Warum ein Punkt des Verlaufs nicht als gelöst gilt.
 enum Fehlschlag {
     /// Nur ein weiterer Anlauf fand eine Lösung, also womöglich auf einem anderen Ast.
-    Anlauf,
+    /// Dabei die verworfene Lösung.
+    Anlauf(Belegung),
     /// Die Lösung passt nicht zur Vorhersage aus dem Nachbarn, auch nicht mit kleinsten
-    /// Schritten: Der Löser ist auf einen anderen Ast gesprungen.
-    Ast,
+    /// Schritten: Der Löser ist auf einen anderen Ast gesprungen. Dabei die verworfene
+    /// Lösung.
+    Ast(Belegung),
     /// Auch mit Anläufen keine Lösung.
     Rechnen(RechenFehler),
 }
@@ -505,7 +543,7 @@ impl Rechner<'_, '_> {
         belegung.setze(self.ueber, x);
         let loesung = Ort::neu(self.frage, &belegung)?.loese()?;
         if loesung.anlaeufe() > 0 {
-            return Err(Fehlschlag::Anlauf);
+            return Err(Fehlschlag::Anlauf(loesung.belegung()));
         }
         Ok(self.stand(faktor, x, &loesung)?)
     }
@@ -538,7 +576,7 @@ impl Rechner<'_, '_> {
         let ln_ziel = ziel.ln();
         let mut aktuell = von.clone();
         let mut schritt = ln_ziel - von.punkt.faktor.ln();
-        let mut letzter = Fehlschlag::Ast;
+        let mut letzter = Fehlschlag::Ast(Belegung::neu());
         for _ in 0..HOECHSTE_ZWISCHENSCHRITTE {
             let ln_aktuell = aktuell.punkt.faktor.ln();
             let rest = ln_ziel - ln_aktuell;
@@ -558,7 +596,7 @@ impl Rechner<'_, '_> {
                     schritt *= 2.0;
                     continue;
                 }
-                Ok(_) => letzter = Fehlschlag::Ast,
+                Ok(neu) => letzter = Fehlschlag::Ast(neu.belegung),
                 Err(f) => letzter = f,
             }
             schritt = 0.5 * if am_ziel { rest } else { schritt };
@@ -619,14 +657,34 @@ impl Rechner<'_, '_> {
                         zwischen,
                     } = *abbruch;
                     staende.extend(zwischen);
-                    let erreicht = staende.last().unwrap_or(ort).punkt.faktor;
+                    let letzter = staende.last().unwrap_or(ort);
+                    let erreicht = letzter.punkt.faktor;
+                    let mut am_rand = self.am_rand(&letzter.belegung);
+                    let mut dazu = |neu: Vec<AmRand>| {
+                        for r in neu {
+                            if !am_rand.contains(&r) {
+                                am_rand.push(r);
+                            }
+                        }
+                    };
                     let ende = match fehlschlag {
-                        Fehlschlag::Anlauf | Fehlschlag::Ast => Ende::AstEndet { faktor, erreicht },
-                        Fehlschlag::Rechnen(fehler) => Ende::NichtLoesbar {
-                            faktor,
-                            erreicht,
-                            fehler,
-                        },
+                        Fehlschlag::Anlauf(verworfen) | Fehlschlag::Ast(verworfen) => {
+                            dazu(self.am_rand(&verworfen));
+                            Ende::AstEndet {
+                                faktor,
+                                erreicht,
+                                am_rand,
+                            }
+                        }
+                        Fehlschlag::Rechnen(fehler) => {
+                            dazu(self.vom_fehler(&fehler));
+                            Ende::NichtLoesbar {
+                                faktor,
+                                erreicht,
+                                fehler,
+                                am_rand,
+                            }
+                        }
                     };
                     return Seite { staende, ende };
                 }
@@ -640,6 +698,48 @@ impl Rechner<'_, '_> {
                 Ende::Vollstaendig
             },
         }
+    }
+
+    /// Unbekannte der Frage, die in `belegung` höchstens [`NAEHE_RAND`] neben einem Rand
+    /// ihres Bereichs liegen.
+    fn am_rand(&self, belegung: &Belegung) -> Vec<AmRand> {
+        let modell = self.frage.modell();
+        self.frage
+            .unbekannte()
+            .filter_map(|groesse| {
+                let bereich = modell.groesse(groesse)?.bereich()?;
+                let ln_wert = belegung.wert(groesse)?.ln();
+                let rand = if (ln_wert - bereich.untere().ln()).abs() <= NAEHE_RAND {
+                    Rand::Unten
+                } else if (bereich.obere().ln() - ln_wert).abs() <= NAEHE_RAND {
+                    Rand::Oben
+                } else {
+                    return None;
+                };
+                Some(AmRand { groesse, rand })
+            })
+            .collect()
+    }
+
+    /// Unbekannte, die der gescheiterte Schritt des Lösers an den Rand gedrückt hat.
+    fn vom_fehler(&self, fehler: &RechenFehler) -> Vec<AmRand> {
+        let mut fehler = fehler;
+        while let RechenFehler::KeineLoesung { erster, .. } = fehler {
+            fehler = erster;
+        }
+        let RechenFehler::KeineKonvergenz { am_rand, .. } = fehler else {
+            return Vec::new();
+        };
+        let modell = self.frage.modell();
+        am_rand
+            .iter()
+            .filter_map(|(name, rand)| {
+                Some(AmRand {
+                    groesse: modell.groesse_id(name)?,
+                    rand: *rand,
+                })
+            })
+            .collect()
     }
 
     /// Bisektion in `ln f` zwischen einem Stand, an dem `innen` gilt, und einem Faktor

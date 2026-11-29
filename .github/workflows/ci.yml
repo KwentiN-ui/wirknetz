@@ -1,5 +1,6 @@
 # Rechenkern. Läuft nur, wenn sich der Kern, die Modelle oder der Bau ändern; Änderungen
-# nur an Server und Oberfläche lösen ihn nicht aus.
+# nur an Server und Oberfläche lösen ihn nicht aus. Protokoll, Dienst und Server werden
+# dabei nur gebaut (`cargo check`), damit ein Kern-PR deren Bau nicht unbemerkt bricht.
 name: CI
 
 on:
@@ -39,6 +40,8 @@ jobs:
         run: cargo fmt -p wirknetz-kern --check
       - name: Clippy
         run: cargo clippy -p wirknetz-kern --all-targets -- -D warnings
+      - name: Arbeitsbereich bauen (Verträge des Kerns mit Protokoll, Dienst und Server)
+        run: cargo check -p protokoll -p dienst -p server --all-targets
       - name: Tests
         run: cargo test -p wirknetz-kern
       - name: Tests (Release, mit Zeitmessung)
