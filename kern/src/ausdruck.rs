@@ -61,7 +61,7 @@ impl Funktion {
         }
     }
 
-    fn wert(self, x: f64) -> f64 {
+    pub(crate) fn wert(self, x: f64) -> f64 {
         match self {
             Self::Sin => x.sin(),
             Self::Cos => x.cos(),

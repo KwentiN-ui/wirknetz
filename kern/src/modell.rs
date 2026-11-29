@@ -552,6 +552,23 @@ impl Modell {
         self.block_namen.get(name).copied()
     }
 
+    /// Name einer Größe für Meldungen; bei fremder Kennung deren Kurzform.
+    pub(crate) fn name_oder_kennung(&self, id: GroesseId) -> String {
+        self.name(id)
+            .map_or_else(|| format!("{id:?}"), ToOwned::to_owned)
+    }
+
+    /// Name eines Blocks für Meldungen; bei fremder Kennung dessen Kurzform.
+    pub(crate) fn blockname_oder_kennung(&self, id: BlockId) -> String {
+        self.block(id)
+            .map_or_else(|| format!("{id:?}"), |b| b.name().to_owned())
+    }
+
+    /// `true`, wenn die Größe zu diesem Modell gehört.
+    pub(crate) fn kennt(&self, id: GroesseId) -> bool {
+        self.groessen.get(id).is_some()
+    }
+
     /// Punkt mit diesem Namen.
     #[must_use]
     pub fn punkt(&self, name: &str) -> Option<&Punkt> {

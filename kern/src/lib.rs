@@ -13,6 +13,8 @@ pub mod ausdruck;
 pub mod id;
 pub mod lesen;
 pub mod modell;
+pub mod rechnen;
+pub mod struktur;
 
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion};
 pub use id::{BlockId, GroesseId, TypVec};
@@ -20,3 +22,5 @@ pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt, StaerkePort,
 };
+pub use rechnen::{Belegung, Loesung, Ort, RechenFehler};
+pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
