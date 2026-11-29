@@ -5,7 +5,8 @@
 //! Größe seines Ausschnitts. [`Ort::loese`] löst die Teile der Frage nacheinander und
 //! bestimmt die Exponenten; das Ergebnis ist eine [`Loesung`].
 //!
-//! **Skalierung.** Unbekannte werden in `ln x` geführt, jede Zeile `links = rechts`
+//! **Skalierung.** Unbekannte werden in `ln x` geführt. Eine Zeile `links = rechts` mit
+//! gleichem Vorzeichen beider Seiten wird als `ln(links/rechts) = 0` gerechnet, sonst
 //! wird durch `max(|links|, |rechts|)` geteilt. So arbeiten Größen von 1e-9 bis 1e11
 //! gemeinsam, und die Jacobi-Matrix enthält direkt die lokalen Exponenten.
 //! Größen mit Wert null oder negativem Wert werden vorerst mit Fehler abgelehnt.
@@ -249,39 +250,68 @@ impl Programm {
 struct Zeile {
     links: Programm,
     rechts: Programm,
-    /// Ableitung von `links - rechts` nach jeder Größe der Zeile (dichter Index).
-    ableitungen: Vec<(usize, Programm)>,
+    /// Ableitungen von `links` und `rechts` nach jeder Größe der Zeile (dichter Index).
+    ableitungen: Vec<(usize, Programm, Programm)>,
 }
 
-/// Rest und Skalierung einer Zeile an einer Belegung.
+/// Form, in der eine Zeile an einer Belegung gerechnet wird.
+#[derive(Debug, Clone, Copy)]
+enum Form {
+    /// Beide Seiten mit gleichem Vorzeichen: Rest `ln(links / rechts)`. Gut skaliert über
+    /// viele Größenordnungen, für Produkte und Potenzen linear in `ln x`.
+    Log { links: f64, rechts: f64 },
+    /// Sonst: Rest `(links - rechts) / max(|links|, |rechts|)`.
+    Skaliert { skala: f64 },
+}
+
+/// Rest einer Zeile an einer Belegung.
 #[derive(Debug, Clone, Copy)]
 struct Rest {
-    /// `(links - rechts) / skala`.
     wert: f64,
-    skala: f64,
+    form: Form,
 }
 
 impl Zeile {
     fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
         let l = self.links.wert(werte, stapel)?;
         let r = self.rechts.wert(werte, stapel)?;
-        let groesste = l.abs().max(r.abs());
-        let skala = if groesste > 0.0 { groesste } else { 1.0 };
-        let wert = (l - r) / skala;
-        wert.is_finite().then_some(Rest { wert, skala })
+        let quotient = l / r;
+        let rest = if quotient > 0.0 && quotient.is_finite() {
+            Rest {
+                wert: quotient.ln(),
+                form: Form::Log {
+                    links: l,
+                    rechts: r,
+                },
+            }
+        } else {
+            let groesste = l.abs().max(r.abs());
+            let skala = if groesste > 0.0 { groesste } else { 1.0 };
+            Rest {
+                wert: (l - r) / skala,
+                form: Form::Skaliert { skala },
+            }
+        };
+        rest.wert.is_finite().then_some(rest)
     }
 
-    /// Ableitungen der skalierten Zeile nach `ln x` jeder Größe.
+    /// Ableitungen des Rests nach `ln x` jeder Größe, in der Form von `rest`.
     fn ln_ableitungen(
         &self,
         werte: &[f64],
-        skala: f64,
+        rest: &Rest,
         stapel: &mut Vec<f64>,
     ) -> Option<Vec<(usize, f64)>> {
         self.ableitungen
             .iter()
-            .map(|(i, programm)| {
-                let d = programm.wert(werte, stapel)? * werte.get(*i)? / skala;
+            .map(|(i, dl, dr)| {
+                let x = *werte.get(*i)?;
+                let dl = dl.wert(werte, stapel)?;
+                let dr = dr.wert(werte, stapel)?;
+                let d = match rest.form {
+                    Form::Log { links, rechts } => x * (dl / links - dr / rechts),
+                    Form::Skaliert { skala } => x * (dl - dr) / skala,
+                };
                 d.is_finite().then_some((*i, d))
             })
             .collect()
@@ -373,13 +403,16 @@ impl<'f, 'm> Ort<'f, 'm> {
                 block: eintrag.name().to_owned(),
             });
         };
-        let differenz = Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()));
         let ableitungen = eintrag
             .ports()
             .into_iter()
             .map(|g| {
                 let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
-                Ok((i, Programm::aus(&differenz.ableitung(g), &self.index)?))
+                Ok((
+                    i,
+                    Programm::aus(&links.ableitung(g), &self.index)?,
+                    Programm::aus(&rechts.ableitung(g), &self.index)?,
+                ))
             })
             .collect::<Result<Vec<_>, RechenFehler>>()?;
         Ok(Zeile {
@@ -442,7 +475,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             let mut matrix = vec![vec![0.0; unbekannt.len()]; zeilen.len()];
             for ((zeile, rest), reihe) in zeilen.iter().zip(&reste).zip(&mut matrix) {
                 let ableitungen = zeile
-                    .ln_ableitungen(&self.werte, rest.skala, &mut stapel)
+                    .ln_ableitungen(&self.werte, rest, &mut stapel)
                     .ok_or_else(|| RechenFehler::NichtAuswertbar {
                         bloecke: self.blocknamen(teil),
                     })?;
@@ -460,6 +493,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                     bloecke: self.blocknamen(teil),
                 })?;
             let laenge = groesster_betrag(delta.iter().copied());
+            // Anteil des vollen Newton-Schritts, der nach dem Begrenzen bleibt. Er geht in
+            // die geforderte Abnahme ein, sonst scheitert ein begrenzter Schritt weit weg
+            // von der Lösung an einer zu strengen Bedingung.
+            let anteil = if laenge > HOECHSTER_SCHRITT {
+                HOECHSTER_SCHRITT / laenge
+            } else {
+                1.0
+            };
             if laenge > HOECHSTER_SCHRITT {
                 for d in &mut delta {
                     *d *= HOECHSTER_SCHRITT / laenge;
@@ -478,7 +519,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0 * (faktor * d).exp();
                 }
                 if let Some(neu) = self.reste(zeilen, &mut stapel)
-                    && quadratsumme(&neu) < alt * (1.0 - 1e-4 * faktor)
+                    && quadratsumme(&neu) < alt * (1.0 - 1e-4 * faktor * anteil)
                 {
                     angenommen = Some(neu);
                     break;
@@ -524,7 +565,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             for zeile in teil_zeilen {
                 let rest = zeile.rest(&self.werte, &mut stapel);
                 let ableitungen = rest
-                    .and_then(|r| zeile.ln_ableitungen(&self.werte, r.skala, &mut stapel))
+                    .and_then(|r| zeile.ln_ableitungen(&self.werte, &r, &mut stapel))
                     .ok_or_else(|| RechenFehler::NichtAuswertbar {
                         bloecke: self.blocknamen(teil),
                     })?;

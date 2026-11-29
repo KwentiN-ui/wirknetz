@@ -3,24 +3,28 @@
 //! [`Struktur`] hält den zweiteiligen Graphen Gleichungs-Blöcke zu Größen als dünn
 //! besetzte Nachbarschaft (CSR) in beide Richtungen. Sie wird einmal je Modell gebaut.
 //!
-//! Eine [`Frage`] (bekannt, gesucht) wird mit [`Struktur::pruefe`] geprüft. Die Prüfung
-//! arbeitet nur lokal um die gesuchten Größen:
+//! Eine [`Frage`] (bekannt, gesucht) wird mit [`Struktur::pruefe`] geprüft:
 //!
-//! 1. **Zuordnung über erweiternde Pfade.** Jede noch nicht zugeordnete unbekannte Größe
-//!    sucht einen erweiternden Pfad durch die schon zugeordneten Blöcke. Der Pfad endet an
-//!    einem neuen Block; unter allen erreichbaren neuen Blöcken wird der genommen, der die
-//!    wenigsten neuen Unbekannten mitbringt. Neue Unbekannte kommen in die Warteschlange.
-//!    So wächst ein geschlossenes, quadratisches Teilsystem, bis jede seiner Unbekannten
-//!    einen Block hat. Der Rest des Modells wird nicht angefasst.
-//! 2. **Ringe.** Aus der Zuordnung folgt ein gerichteter Graph (Block braucht Block).
+//! 1. **Zuordnung, zuerst lokal.** Ab den gesuchten Größen wächst ein Teilsystem über
+//!    erweiternde Pfade. Jede offene Unbekannte sucht per Breitensuche durch das schon
+//!    zugeordnete Teilsystem einen neuen Block; die Suche hält auf der ersten Stufe an,
+//!    auf der überhaupt ein neuer Block erreichbar ist, und nimmt dort den mit den
+//!    wenigsten neuen Unbekannten. In Ketten und Bäumen liest jede Größe so nur ihre
+//!    eigenen Nachbarn, der Aufwand ist linear im Teilsystem und unabhängig vom Modell.
+//! 2. **Genau, falls die lokale Suche in eine Sackgasse läuft.** Findet eine Unbekannte
+//!    keinen Block mehr, wird nicht sofort "unbestimmt" gemeldet. Stattdessen wird auf der
+//!    Zusammenhangskomponente der gesuchten Größen (über unbekannte Größen) eine größte
+//!    Zuordnung bestimmt und nach Dulmage-Mendelsohn geprüft: Unbestimmt ist eine gesuchte
+//!    Größe nur, wenn sie über abwechselnde Pfade von einer unzugeordneten Größe aus
+//!    erreichbar ist. Alle anderen Alternativen sind damit ausgeschöpft.
+//! 3. **Ringe.** Aus der Zuordnung folgt ein gerichteter Graph (Block braucht Block).
 //!    Seine stark zusammenhängenden Teile (Tarjan, ohne Rekursion) sind die Ringe, die
 //!    gemeinsam gelöst werden müssen; Tarjan liefert sie schon in Lösungsreihenfolge.
-//! 3. **Ausschnitt.** Nur die Teile, von denen die gesuchten Größen abhängen.
+//! 4. **Ausschnitt.** Nur die Teile, von denen die gesuchten Größen abhängen.
 //!
-//! Die Kosten wachsen mit der Größe des Teilsystems, nicht mit der des Modells.
-//! Grenze: Die Wahl des neuen Blocks ist gierig. Sie findet in Ketten und Bäumen von
-//! Ringen das kleinste Teilsystem, ist aber nicht in jedem Graphen minimal. Das Ergebnis
-//! ist auch dann ein gültiges, lösbar aufgebautes Teilsystem.
+//! Grenze: Die lokale Wahl ist gierig und kann ein größeres Teilsystem als nötig bilden
+//! (gültig bleibt es, der Ausschnitt wird danach beschnitten). Der genaue Weg kostet so
+//! viel wie die Zusammenhangskomponente, im schlimmsten Fall das ganze Modell.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
@@ -71,9 +75,10 @@ impl<V: Kennung, N: Copy> Csr<V, N> {
     /// Nachbarn von `von`; leer für eine fremde Kennung.
     fn nachbarn(&self, von: V) -> &[N] {
         let i = von.nummer();
-        match (self.anfang.get(i), self.anfang.get(i + 1)) {
-            (Some(&a), Some(&b)) => self.daten.get(a..b).unwrap_or(&[]),
-            _ => &[],
+        if let (Some(&a), Some(&b)) = (self.anfang.get(i), self.anfang.get(i + 1)) {
+            self.daten.get(a..b).unwrap_or(&[])
+        } else {
+            &[]
         }
     }
 }
@@ -154,20 +159,27 @@ impl<'m> Struktur<'m> {
             });
         }
 
-        let mut zuordnung = Zuordnung::neu(self, &bekannt);
+        let mut lokal = Zuordnung::neu(self, &bekannt);
         for &g in &frage.gesucht {
-            zuordnung.neue_unbekannte(g);
+            lokal.neue_unbekannte(g);
         }
-        let unbestimmt = zuordnung.ordne_zu()?;
-        if !unbestimmt.is_empty() {
-            return Err(StrukturFehler::Unbestimmt {
-                groessen: zuordnung
-                    .kuerze_unbestimmte(&frage.gesucht)?
-                    .into_iter()
-                    .map(|g| modell.name_oder_kennung(g))
-                    .collect(),
-            });
-        }
+        let zuordnung = if lokal.ordne_zu()? {
+            lokal
+        } else {
+            let bisher = lokal.besuchte_nachbarn;
+            match Zuordnung::genau(self, &bekannt, &frage.gesucht, bisher)? {
+                Genau::Bestimmt(zuordnung) => zuordnung,
+                Genau::Unbestimmt { gesucht, frei } => {
+                    let namen = |v: Vec<GroesseId>| {
+                        v.into_iter().map(|g| modell.name_oder_kennung(g)).collect()
+                    };
+                    return Err(StrukturFehler::Unbestimmt {
+                        gesucht: namen(gesucht),
+                        frei: namen(frei),
+                    });
+                }
+            }
+        };
 
         let ringe = zuordnung.ringe()?;
         let (teile, bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &frage.gesucht)?;
@@ -426,10 +438,14 @@ pub enum StrukturFehler {
         /// Name der Größe.
         name: String,
     },
-    /// Für diese Größen findet sich kein Block, der sie festlegt.
+    /// Gesuchte Größen, die das Modell bei diesen bekannten Größen nicht festlegt.
     Unbestimmt {
-        /// Namen der Größen.
-        groessen: Vec<String>,
+        /// Namen der unbestimmten gesuchten Größen.
+        gesucht: Vec<String>,
+        /// Größen, die nach einer größten Zuordnung ohne Block bleiben. Ihre Zahl ist die
+        /// Zahl der fehlenden Gleichungen oder bekannten Größen; welche es genau sind, ist
+        /// eine von mehreren gleichwertigen Möglichkeiten.
+        frei: Vec<String>,
     },
     /// Diese Blöcke legen Größen fest, die schon festliegen.
     Ueberzaehlig {
@@ -451,11 +467,28 @@ impl fmt::Display for StrukturFehler {
             Self::GesuchtIstBekannt { name } => {
                 write!(f, "Größe \"{name}\" ist zugleich gesucht und bekannt")
             }
-            Self::Unbestimmt { groessen } => write!(
-                f,
-                "unbestimmt, es fehlt je eine Gleichung für: {}",
-                groessen.join(", ")
-            ),
+            Self::Unbestimmt { gesucht, frei } => {
+                write!(
+                    f,
+                    "unbestimmt: {}; es fehlen {} Gleichungen oder bekannte Größen, offen bleibt etwa: ",
+                    gesucht.join(", "),
+                    frei.len()
+                )?;
+                let gezeigt = 10;
+                write!(
+                    f,
+                    "{}",
+                    frei.iter()
+                        .take(gezeigt)
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )?;
+                if frei.len() > gezeigt {
+                    write!(f, " und {} weitere", frei.len() - gezeigt)?;
+                }
+                Ok(())
+            }
             Self::Ueberzaehlig { bloecke } => write!(
                 f,
                 "überzählig, diese Blöcke legen bereits bestimmte Größen erneut fest: {}",
@@ -475,6 +508,178 @@ fn hol<T: Copy>(v: &[T], i: usize) -> Result<T, StrukturFehler> {
 fn setz<T>(v: &mut [T], i: usize, wert: T) -> Result<(), StrukturFehler> {
     *v.get_mut(i).ok_or(StrukturFehler::Intern)? = wert;
     Ok(())
+}
+
+/// Ergebnis der genauen Zuordnung.
+enum Genau<'s, 'm> {
+    /// Die gesuchten Größen sind bestimmt; die Zuordnung umfasst den bestimmten Teil.
+    Bestimmt(Zuordnung<'s, 'm>),
+    /// Mindestens eine gesuchte Größe ist unbestimmt.
+    Unbestimmt {
+        gesucht: Vec<GroesseId>,
+        frei: Vec<GroesseId>,
+    },
+}
+
+/// Zusammenhangskomponente der gesuchten Größen für die genaue Zuordnung.
+struct Komponente {
+    groessen: Vec<GroesseId>,
+    groesse_index: HashMap<GroesseId, usize>,
+    bloecke: Vec<BlockId>,
+    /// Zu jeder Größe ihre Blöcke als lokale Indizes.
+    nachbarn: Vec<Vec<usize>>,
+}
+
+impl Komponente {
+    fn sammle(
+        struktur: &Struktur<'_>,
+        bekannt: &HashSet<GroesseId>,
+        gesucht: &[GroesseId],
+        besucht: &mut usize,
+    ) -> Self {
+        let mut groessen: Vec<GroesseId> = Vec::new();
+        let mut groesse_index: HashMap<GroesseId, usize> = HashMap::new();
+        let mut bloecke: Vec<BlockId> = Vec::new();
+        let mut block_index: HashMap<BlockId, usize> = HashMap::new();
+        let mut neu = |g: GroesseId, groessen: &mut Vec<GroesseId>| {
+            if let std::collections::hash_map::Entry::Vacant(platz) = groesse_index.entry(g) {
+                platz.insert(groessen.len());
+                groessen.push(g);
+            }
+        };
+        for &g in gesucht {
+            neu(g, &mut groessen);
+        }
+        let mut naechste = 0;
+        while let Some(&g) = groessen.get(naechste) {
+            naechste += 1;
+            for &block in struktur.bloecke_von(g) {
+                *besucht += 1;
+                if let std::collections::hash_map::Entry::Vacant(platz) = block_index.entry(block) {
+                    platz.insert(bloecke.len());
+                    bloecke.push(block);
+                    for &w in struktur.groessen_von(block) {
+                        if !bekannt.contains(&w) {
+                            neu(w, &mut groessen);
+                        }
+                    }
+                }
+            }
+        }
+        let nachbarn = groessen
+            .iter()
+            .map(|&g| {
+                let liste: Vec<usize> = struktur
+                    .bloecke_von(g)
+                    .iter()
+                    .filter_map(|b| block_index.get(b).copied())
+                    .collect();
+                *besucht += liste.len();
+                liste
+            })
+            .collect();
+        Self {
+            groessen,
+            groesse_index,
+            bloecke,
+            nachbarn,
+        }
+    }
+
+    fn nachbarn_von(&self, v: usize) -> Result<&[usize], StrukturFehler> {
+        self.nachbarn
+            .get(v)
+            .map(Vec::as_slice)
+            .ok_or(StrukturFehler::Intern)
+    }
+
+    /// Größte Zuordnung: erst gierig, dann erweiternde Pfade per Breitensuche.
+    #[expect(
+        clippy::type_complexity,
+        reason = "Zuordnung in beide Richtungen, nur innerhalb des Moduls"
+    )]
+    fn groesste_zuordnung(
+        &self,
+        besucht: &mut usize,
+    ) -> Result<(Vec<Option<usize>>, Vec<Option<usize>>), StrukturFehler> {
+        let mut groesse_zu: Vec<Option<usize>> = vec![None; self.groessen.len()];
+        let mut block_zu: Vec<Option<usize>> = vec![None; self.bloecke.len()];
+        for (v, liste) in self.nachbarn.iter().enumerate() {
+            for &e in liste {
+                if hol(&block_zu, e)?.is_none() {
+                    setz(&mut block_zu, e, Some(v))?;
+                    setz(&mut groesse_zu, v, Some(e))?;
+                    break;
+                }
+            }
+        }
+        for start in 0..self.groessen.len() {
+            if hol(&groesse_zu, start)?.is_some() {
+                continue;
+            }
+            let mut vorgaenger: HashMap<usize, usize> = HashMap::new();
+            let mut erreicht: HashSet<usize> = HashSet::from([start]);
+            let mut schlange = VecDeque::from([start]);
+            let mut ende: Option<(usize, usize)> = None;
+            'suche: while let Some(v) = schlange.pop_front() {
+                for &e in self.nachbarn_von(v)? {
+                    *besucht += 1;
+                    match hol(&block_zu, e)? {
+                        None => {
+                            ende = Some((v, e));
+                            break 'suche;
+                        }
+                        Some(w) => {
+                            if erreicht.insert(w) {
+                                vorgaenger.insert(w, v);
+                                schlange.push_back(w);
+                            }
+                        }
+                    }
+                }
+            }
+            let Some((mut groesse, mut zu)) = ende else {
+                continue;
+            };
+            loop {
+                let alt = hol(&groesse_zu, groesse)?;
+                setz(&mut groesse_zu, groesse, Some(zu))?;
+                setz(&mut block_zu, zu, Some(groesse))?;
+                if groesse == start {
+                    break;
+                }
+                zu = alt.ok_or(StrukturFehler::Intern)?;
+                groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::Intern)?;
+            }
+        }
+        Ok((groesse_zu, block_zu))
+    }
+
+    /// Unterbestimmter Teil: Größen, die von einer unzugeordneten Größe über abwechselnde
+    /// Pfade (Block des Nachbarn, dessen zugeordnete Größe) erreichbar sind.
+    fn unterbestimmt(
+        &self,
+        groesse_zu: &[Option<usize>],
+        block_zu: &[Option<usize>],
+        besucht: &mut usize,
+    ) -> Result<Vec<bool>, StrukturFehler> {
+        let mut unter: Vec<bool> = groesse_zu.iter().map(Option::is_none).collect();
+        let mut stapel: Vec<usize> = (0..unter.len())
+            .filter(|&v| unter.get(v).copied().unwrap_or(false))
+            .collect();
+        while let Some(v) = stapel.pop() {
+            for &e in self.nachbarn_von(v)? {
+                *besucht += 1;
+                if let Some(w) = hol(block_zu, e)?
+                    && !hol(&unter, w)?
+                {
+                    setz(&mut unter, w, true)?;
+                    stapel.push(w);
+                }
+            }
+        }
+        Ok(unter)
+    }
 }
 
 /// Lokales Teilsystem mit Zuordnung. Indizes sind lokal und verlassen das Modul nicht.
@@ -527,9 +732,9 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             .count()
     }
 
-    /// Ordnet jeder offenen Unbekannten einen Block zu. Gibt die unbestimmten zurück.
-    fn ordne_zu(&mut self) -> Result<Vec<GroesseId>, StrukturFehler> {
-        let mut unbestimmt = Vec::new();
+    /// Ordnet jeder offenen Unbekannten einen Block zu. `false`, sobald eine Unbekannte
+    /// keinen Block mehr findet (dann entscheidet die genaue Zuordnung).
+    fn ordne_zu(&mut self) -> Result<bool, StrukturFehler> {
         while let Some(start) = self.offen.pop_front() {
             if hol(&self.groesse_zu, start)?.is_some() {
                 continue;
@@ -538,14 +743,16 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                 Some((ende, block, vorgaenger)) => {
                     self.erweitere(start, ende, block, &vorgaenger)?;
                 }
-                None => unbestimmt.push(hol(&self.groessen, start)?),
+                None => return Ok(false),
             }
         }
-        Ok(unbestimmt)
+        Ok(true)
     }
 
-    /// Breitensuche über abwechselnde Pfade ab `start`. Liefert die lokale Größe am Ende
-    /// des besten Pfads, den neuen Block, der sie aufnimmt, und die Vorgänger auf dem Pfad.
+    /// Breitensuche über abwechselnde Pfade ab `start`, Stufe für Stufe. Auf der ersten
+    /// Stufe, auf der ein neuer Block erreichbar ist, wird der mit den wenigsten neuen
+    /// Unbekannten genommen. Liefert die lokale Größe am Ende des Pfads, den neuen Block
+    /// und die Vorgänger auf dem Pfad.
     #[expect(
         clippy::type_complexity,
         reason = "inneres Zwischenergebnis, kein eigener Typ nötig"
@@ -556,31 +763,35 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
     ) -> Result<Option<(usize, BlockId, HashMap<usize, usize>)>, StrukturFehler> {
         let mut vorgaenger: HashMap<usize, usize> = HashMap::new();
         let mut erreicht: HashSet<usize> = HashSet::from([start]);
-        let mut schlange = VecDeque::from([start]);
-        // (neue Unbekannte, Ende des Pfads, neuer Block)
-        let mut bester: Option<(usize, usize, BlockId)> = None;
-        'suche: while let Some(v) = schlange.pop_front() {
-            let g = hol(&self.groessen, v)?;
-            for &block in self.struktur.bloecke_von(g) {
-                self.besuchte_nachbarn += 1;
-                if let Some(&e) = self.block_index.get(&block) {
-                    let w = hol(&self.block_zu, e)?;
-                    if erreicht.insert(w) {
-                        vorgaenger.insert(w, v);
-                        schlange.push_back(w);
-                    }
-                } else {
-                    let kosten = self.neue_in(block);
-                    if bester.is_none_or(|(k, _, _)| kosten < k) {
-                        bester = Some((kosten, v, block));
-                        if kosten == 0 {
-                            break 'suche;
+        let mut stufe = vec![start];
+        while !stufe.is_empty() {
+            // (neue Unbekannte, Ende des Pfads, neuer Block)
+            let mut bester: Option<(usize, usize, BlockId)> = None;
+            let mut naechste = Vec::new();
+            for &v in &stufe {
+                let g = hol(&self.groessen, v)?;
+                for &block in self.struktur.bloecke_von(g) {
+                    self.besuchte_nachbarn += 1;
+                    if let Some(&e) = self.block_index.get(&block) {
+                        let w = hol(&self.block_zu, e)?;
+                        if erreicht.insert(w) {
+                            vorgaenger.insert(w, v);
+                            naechste.push(w);
+                        }
+                    } else {
+                        let kosten = self.neue_in(block);
+                        if bester.is_none_or(|(k, _, _)| kosten < k) {
+                            bester = Some((kosten, v, block));
                         }
                     }
                 }
             }
+            if let Some((_, ende, block)) = bester {
+                return Ok(Some((ende, block, vorgaenger)));
+            }
+            stufe = naechste;
         }
-        Ok(bester.map(|(_, ende, block)| (ende, block, vorgaenger)))
+        Ok(None)
     }
 
     /// Nimmt `block` auf, ordnet ihn `ende` zu und dreht die Zuordnung entlang des Pfads
@@ -615,67 +826,61 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
         Ok(())
     }
 
-    /// Nach einer gescheiterten Zuordnung: Blöcke, die mehrere sonst nirgends gebrauchte
-    /// unbestimmte Größen mitgebracht haben, wieder entfernen. Ihre zugeordnete Größe ist
-    /// dann die eine unbestimmte. So nennt der Fehler die wirklich fehlenden Freiheitsgrade
-    /// (etwa die Höhe statt Dichte und Masse, wenn der Masse-Block die Höhe aufnehmen sollte).
-    fn kuerze_unbestimmte(&self, gesucht: &[GroesseId]) -> Result<Vec<GroesseId>, StrukturFehler> {
-        let mut aktiv = vec![true; self.bloecke.len()];
-        let mut zu = self.groesse_zu.clone();
-        let gesucht: HashSet<GroesseId> = gesucht.iter().copied().collect();
-        let mut geaendert = true;
-        while geaendert {
-            geaendert = false;
-            // Wie oft jede lokale Größe in aktiven Blöcken vorkommt.
-            let mut vorkommen = vec![0_usize; self.groessen.len()];
-            for (e, &block) in self.bloecke.iter().enumerate() {
-                if hol(&aktiv, e)? {
-                    for g in self.struktur.groessen_von(block) {
-                        if let Some(&v) = self.groesse_index.get(g) {
-                            *vorkommen.get_mut(v).ok_or(StrukturFehler::Intern)? += 1;
-                        }
-                    }
+    /// Genaue Zuordnung auf der Zusammenhangskomponente der gesuchten Größen
+    /// (Blöcke und unbekannte Größen) mit Prüfung nach Dulmage-Mendelsohn.
+    fn genau(
+        struktur: &'s Struktur<'m>,
+        bekannt: &'s HashSet<GroesseId>,
+        gesucht: &[GroesseId],
+        bisher: usize,
+    ) -> Result<Genau<'s, 'm>, StrukturFehler> {
+        let mut besucht = bisher;
+        let komponente = Komponente::sammle(struktur, bekannt, gesucht, &mut besucht);
+        let (groesse_zu, block_zu) = komponente.groesste_zuordnung(&mut besucht)?;
+        let unter = komponente.unterbestimmt(&groesse_zu, &block_zu, &mut besucht)?;
+
+        let unbestimmt: Vec<GroesseId> = gesucht
+            .iter()
+            .copied()
+            .filter(|g| {
+                komponente
+                    .groesse_index
+                    .get(g)
+                    .is_some_and(|&v| unter.get(v).copied().unwrap_or(true))
+            })
+            .collect();
+        if !unbestimmt.is_empty() {
+            let mut frei = Vec::new();
+            for (v, zu) in groesse_zu.iter().enumerate() {
+                if zu.is_none() {
+                    frei.push(hol(&komponente.groessen, v)?);
                 }
             }
-            for (e, &block) in self.bloecke.iter().enumerate() {
-                if !hol(&aktiv, e)? {
-                    continue;
-                }
-                let mut haengend = 0;
-                for g in self.struktur.groessen_von(block) {
-                    if let Some(&v) = self.groesse_index.get(g)
-                        && hol(&zu, v)?.is_none()
-                        && hol(&vorkommen, v)? == 1
-                        && !gesucht.contains(g)
-                    {
-                        haengend += 1;
-                    }
-                }
-                if haengend >= 2 {
-                    setz(&mut aktiv, e, false)?;
-                    setz(&mut zu, hol(&self.block_zu, e)?, None)?;
-                    geaendert = true;
-                    break;
-                }
-            }
+            return Ok(Genau::Unbestimmt {
+                gesucht: unbestimmt,
+                frei,
+            });
         }
-        // Offen bleiben die unzugeordneten Größen, die noch in aktiven Blöcken vorkommen
-        // oder gesucht sind.
-        let mut offen = Vec::new();
-        for (v, &g) in self.groessen.iter().enumerate() {
-            if hol(&zu, v)?.is_some() {
+
+        // Bestimmter Teil als Zuordnung; seine Blöcke enthalten keine unterbestimmten Größen.
+        let mut zuordnung = Self::neu(struktur, bekannt);
+        zuordnung.besuchte_nachbarn = besucht;
+        for (v, &g) in komponente.groessen.iter().enumerate() {
+            if hol(&unter, v)? {
                 continue;
             }
-            let kommt_vor = self.struktur.bloecke_von(g).iter().any(|b| {
-                self.block_index
-                    .get(b)
-                    .is_some_and(|&e| aktiv.get(e).copied().unwrap_or(false))
-            });
-            if kommt_vor || gesucht.contains(&g) {
-                offen.push(g);
-            }
+            let e = hol(&groesse_zu, v)?.ok_or(StrukturFehler::Intern)?;
+            let lokal_v = zuordnung.groessen.len();
+            let lokal_e = zuordnung.bloecke.len();
+            zuordnung.groessen.push(g);
+            zuordnung.groesse_index.insert(g, lokal_v);
+            zuordnung.groesse_zu.push(Some(lokal_e));
+            let block = hol(&komponente.bloecke, e)?;
+            zuordnung.bloecke.push(block);
+            zuordnung.block_index.insert(block, lokal_e);
+            zuordnung.block_zu.push(lokal_v);
         }
-        Ok(offen)
+        Ok(Genau::Bestimmt(zuordnung))
     }
 
     /// Gerichteter Graph: Block braucht den Block, dem eine seiner anderen Größen zugeordnet ist.

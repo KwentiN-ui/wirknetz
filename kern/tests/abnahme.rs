@@ -196,12 +196,14 @@ fn verstaendliche_strukturfehler() {
         struktur.pruefe(&Frage::aus_namen(&modell, bekannt, gesucht).unwrap())
     };
 
-    // Ohne h bleibt eine Größe offen.
+    // Ohne h (und ohne rho) bleibt eps offen.
     let fehler = pruefe(&["S", "L", "c", "b", "E"], &["eps"]).unwrap_err();
-    let StrukturFehler::Unbestimmt { groessen } = &fehler else {
+    let StrukturFehler::Unbestimmt { gesucht, frei } = &fehler else {
         panic!("Unbestimmt erwartet, nicht {fehler}");
     };
-    assert_eq!(groessen, &vec!["h".to_owned()], "{fehler}");
+    assert_eq!(gesucht, &vec!["eps".to_owned()], "{fehler}");
+    // In der Komponente fehlen h und rho (rho hängt über die Masse mit h zusammen).
+    assert_eq!(frei.len(), 2, "{fehler}");
 
     // P zusätzlich bekannt: d aus der Auslenkung, alpha aus dem Seildreieck,
     // dann legt die Querkraft P = 2 S sin(alpha) das bekannte P ein zweites Mal fest.
