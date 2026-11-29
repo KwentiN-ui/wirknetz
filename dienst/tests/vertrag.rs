@@ -291,7 +291,7 @@ fn fehler(f: Frage) -> FrageFehler {
 
 #[test]
 fn unlesbare_eingaben() {
-    for eingabe in ["abc", "1e400", "", "2*3"] {
+    for eingabe in ["abc", "1e400", "", "2*b", "1/0"] {
         let mut groessen = bezug_ohne(&["S"]);
         groessen.push(bekannt("S", eingabe));
         groessen.push(gesucht("eps"));
@@ -302,6 +302,22 @@ fn unlesbare_eingaben() {
         );
         assert!(f.betrifft_groesse(&GroesseName::neu("S")));
     }
+}
+
+#[test]
+fn konstanter_ausdruck_als_wert() {
+    let frage_mit = |s: &str| {
+        let mut groessen = bezug_ohne(&["S"]);
+        groessen.push(bekannt("S", s));
+        groessen.push(gesucht("eps"));
+        wert(
+            &bestand()
+                .frage(&frage("messgeraet", groessen, &[]))
+                .unwrap(),
+            "eps",
+        )
+    };
+    relativ(frage_mit("5*10^4"), frage_mit("50e3"), "eps");
 }
 
 #[test]
