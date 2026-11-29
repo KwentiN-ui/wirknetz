@@ -21,7 +21,7 @@
 //! Formeln werden für die innere Schleife in Programme in umgekehrter polnischer
 //! Notation übersetzt, die über eine dichte Belegung des Ausschnitts rechnen.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
@@ -535,6 +535,28 @@ impl<'f, 'm> Ort<'f, 'm> {
         zeilen.iter().map(|z| z.rest(&self.werte, stapel)).collect()
     }
 
+    /// Jacobi-Matrix der Unbekannten eines Teils nach `ln x`; `spalte` ordnet dem dichten
+    /// Index jeder Unbekannten ihre Spalte zu.
+    fn jacobi_matrix(
+        &self,
+        zeilen: &[Zeile],
+        reste: &[Rest],
+        spalte: &HashMap<usize, usize>,
+        stapel: &mut Vec<f64>,
+    ) -> Option<Vec<Vec<f64>>> {
+        let mut matrix = vec![vec![0.0; spalte.len()]; zeilen.len()];
+        for ((zeile, rest), reihe) in zeilen.iter().zip(reste).zip(&mut matrix) {
+            for (i, d) in zeile.ln_ableitungen(&self.werte, rest, stapel)? {
+                if let Some(&j) = spalte.get(&i)
+                    && let Some(platz) = reihe.get_mut(j)
+                {
+                    *platz = d;
+                }
+            }
+        }
+        Some(matrix)
+    }
+
     /// Newton in `ln x` für einen Teil. Gibt die Zahl der Schritte zurück.
     fn newton(&mut self, teil: &Teil, zeilen: &[Zeile]) -> Result<usize, RechenFehler> {
         let unbekannt: Vec<usize> = teil
@@ -554,22 +576,11 @@ impl<'f, 'm> Ort<'f, 'm> {
             if geloest(&reste) {
                 return Ok(schritt);
             }
-            // Jacobi-Matrix der Unbekannten dieses Teils.
-            let mut matrix = vec![vec![0.0; unbekannt.len()]; zeilen.len()];
-            for ((zeile, rest), reihe) in zeilen.iter().zip(&reste).zip(&mut matrix) {
-                let ableitungen = zeile
-                    .ln_ableitungen(&self.werte, rest, &mut stapel)
-                    .ok_or_else(|| RechenFehler::NichtAuswertbar {
-                        bloecke: self.blocknamen(teil),
-                    })?;
-                for (i, d) in ableitungen {
-                    if let Some(&j) = spalte.get(&i)
-                        && let Some(platz) = reihe.get_mut(j)
-                    {
-                        *platz = d;
-                    }
-                }
-            }
+            let matrix = self
+                .jacobi_matrix(zeilen, &reste, &spalte, &mut stapel)
+                .ok_or_else(|| RechenFehler::NichtAuswertbar {
+                    bloecke: self.blocknamen(teil),
+                })?;
             let rechts: Vec<f64> = reste.iter().map(|r| -r.wert).collect();
             let mut delta =
                 loese_linear(matrix, rechts).ok_or_else(|| RechenFehler::Singulaer {
@@ -597,9 +608,14 @@ impl<'f, 'm> Ort<'f, 'm> {
             // Abstiegsprüfung mit den Zeilenskalen des alten Punkts.
             let skalen: Vec<f64> = reste.iter().map(|r| r.skala).collect();
             let alt: f64 = reste.iter().map(|r| (r.differenz / r.skala).powi(2)).sum();
-            let mut faktor = 1.0;
+            // Ist der Schritt begrenzt, wird zuerst der volle Newton-Schritt versucht: Bei
+            // Potenzgesetzen ist er in `ln x` exakt, und ein Startwert viele Größenordnungen
+            // daneben kostet sonst einen begrenzten Schritt je Faktor e^3.
+            let voll = (anteil < 1.0).then(|| 1.0 / anteil);
+            let halbierungen =
+                std::iter::successors(Some(1.0_f64), |f| Some(f * 0.5)).take(HOECHSTE_HALBIERUNGEN);
             let mut angenommen = None;
-            for _ in 0..HOECHSTE_HALBIERUNGEN {
+            for faktor in voll.into_iter().chain(halbierungen) {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0 * (faktor * d).exp();
                 }
@@ -614,14 +630,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                 // Voller Newton-Schritt: Armijo. Begrenzter Schritt weit weg von der Lösung:
                 // kein Anstieg genügt, denn sein Fortschritt kann unter der Auflösung des
                 // dominierenden Summanden liegen.
+                let begrenzt = anteil < 1.0 && faktor <= 1.0;
                 let abstieg = neu_fest.is_some_and(|neu| {
-                    neu < alt * (1.0 - 1e-4 * faktor * anteil) || (anteil < 1.0 && neu <= alt)
+                    neu < alt * (1.0 - 1e-4 * faktor * anteil) || (begrenzt && neu <= alt)
                 });
                 if abstieg && let Some(neu) = self.reste(zeilen, &mut stapel) {
                     angenommen = Some(neu);
                     break;
                 }
-                faktor *= 0.5;
             }
             let Some(neu) = angenommen else {
                 // Kein Abstieg mehr möglich: zurück zum letzten Stand.
@@ -677,11 +693,12 @@ impl<'f, 'm> Ort<'f, 'm> {
     fn exponenten(&self, zeilen: &[Vec<Zeile>]) -> Result<Empfindlichkeit, RechenFehler> {
         let frage = self.frage;
         let jacobi = self.ln_jacobi(zeilen)?;
-        // Teil jeder Unbekannten.
-        let mut teil_von: HashMap<usize, usize> = HashMap::new();
+        // Teil jeder Unbekannten (dichter Index); `None` für bekannte Größen.
+        let mut teil_von: Vec<Option<usize>> = vec![None; self.werte.len()];
         for (t, teil) in frage.teile().iter().enumerate() {
             for g in teil.groessen() {
-                teil_von.insert(*self.index.get(&g).ok_or(RechenFehler::Intern)?, t);
+                let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
+                *teil_von.get_mut(i).ok_or(RechenFehler::Intern)? = Some(t);
             }
         }
         let bekannt: HashSet<GroesseId> = frage.bekannt().iter().copied().collect();
@@ -698,7 +715,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 zeilenbloecke.push(block);
                 let mut hat_bekannte = false;
                 for &(i, d) in ableitungen {
-                    if !teil_von.contains_key(&i) {
+                    if teil_von.get(i).copied().flatten().is_none() {
                         zeilen_von_bekannt.entry(i).or_default().push((nummer, d));
                         hat_bekannte = true;
                     }
@@ -707,65 +724,48 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
 
+        // Transponierte Matrix jedes Teils, einmal für alle Ziele.
+        let mut teile = Vec::with_capacity(jacobi.len());
+        for (teil, teil_jacobi) in frage.teile().iter().zip(&jacobi) {
+            let spalten: Vec<usize> = teil
+                .groessen()
+                .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
+                .collect::<Result<_, _>>()?;
+            let mut matrix = vec![vec![0.0; teil_jacobi.len()]; spalten.len()];
+            for (e, ableitungen) in teil_jacobi.iter().enumerate() {
+                for &(i, d) in ableitungen {
+                    if let Some(j) = spalten.iter().position(|&s| s == i)
+                        && let Some(platz) = matrix.get_mut(j).and_then(|r| r.get_mut(e))
+                    {
+                        *platz = d;
+                    }
+                }
+            }
+            teile.push(AdjungierterTeil { spalten, matrix });
+        }
+
+        let mut rueckwaerts = Rueckwaerts {
+            jacobi: &jacobi,
+            teile: &teile,
+            teil_von: &teil_von,
+            erste_zeile: &erste_zeile,
+            mit_bekannten: &mit_bekannten,
+            rechts: vec![0.0; self.werte.len()],
+            vorgemerkt: vec![false; teile.len()],
+            beruehrt: Vec::new(),
+        };
+        let singulaer = |t: usize| RechenFehler::Singulaer {
+            bloecke: frage
+                .teile()
+                .get(t)
+                .map(|teil| self.blocknamen(teil))
+                .unwrap_or_default(),
+        };
         let mut ergebnis = HashMap::new();
         let mut adjungierte = HashMap::new();
         for &gesucht in frage.ziele() {
             let z = *self.index.get(&gesucht).ok_or(RechenFehler::Intern)?;
-            let mut rechts: HashMap<usize, f64> = HashMap::from([(z, 1.0)]);
-            let mut gradient: HashMap<usize, f64> = HashMap::new();
-            let mut lambda_je_zeile: HashMap<usize, f64> = HashMap::new();
-            for ((teil, teil_jacobi), t) in frage
-                .teile()
-                .iter()
-                .zip(&jacobi)
-                .zip(0..frage.teile().len())
-                .rev()
-            {
-                let spalten: Vec<usize> = teil
-                    .groessen()
-                    .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
-                    .collect::<Result<_, _>>()?;
-                let b: Vec<f64> = spalten
-                    .iter()
-                    .map(|i| rechts.get(i).copied().unwrap_or(0.0))
-                    .collect();
-                if b.iter().all(|x| *x == 0.0) {
-                    continue;
-                }
-                // Transponierte Matrix des Teils: Reihe je Unbekannte, Spalte je Zeile.
-                let spalte_von: HashMap<usize, usize> =
-                    spalten.iter().enumerate().map(|(j, i)| (*i, j)).collect();
-                let mut matrix = vec![vec![0.0; teil_jacobi.len()]; spalten.len()];
-                for (e, ableitungen) in teil_jacobi.iter().enumerate() {
-                    for (i, d) in ableitungen {
-                        if let Some(&j) = spalte_von.get(i)
-                            && let Some(platz) = matrix.get_mut(j).and_then(|r| r.get_mut(e))
-                        {
-                            *platz = *d;
-                        }
-                    }
-                }
-                let lambda = loese_linear(matrix, b).ok_or_else(|| RechenFehler::Singulaer {
-                    bloecke: self.blocknamen(teil),
-                })?;
-                let erste = *erste_zeile.get(t).ok_or(RechenFehler::Intern)?;
-                lambda_je_zeile.extend(
-                    lambda
-                        .iter()
-                        .enumerate()
-                        .map(|(e, l)| (erste + e, *l))
-                        .filter(|(nummer, _)| mit_bekannten.get(*nummer).copied().unwrap_or(false)),
-                );
-                for (l, ableitungen) in lambda.iter().zip(teil_jacobi) {
-                    for &(i, d) in ableitungen {
-                        match teil_von.get(&i) {
-                            Some(&u) if u == t => {}
-                            Some(_) => *rechts.entry(i).or_insert(0.0) -= l * d,
-                            None => *gradient.entry(i).or_insert(0.0) -= l * d,
-                        }
-                    }
-                }
-            }
+            let (gradient, lambda_je_zeile) = rueckwaerts.ziel(z, &singulaer)?;
             // Dünn: nur bekannte Größen, die über einen Block auf das Ziel wirken.
             let mut exponenten: Vec<(usize, f64)> = gradient.into_iter().collect();
             exponenten.sort_unstable_by_key(|(i, _)| *i);
@@ -780,6 +780,122 @@ impl<'f, 'm> Ort<'f, 'm> {
             zeilen_von_bekannt,
         })
     }
+}
+
+/// Ein Teil für die adjungierte Lösung: Spalten (dichter Index der Unbekannten) und
+/// transponierte Jacobi-Matrix am gelösten Ort.
+struct AdjungierterTeil {
+    spalten: Vec<usize>,
+    matrix: Vec<Vec<f64>>,
+}
+
+impl AdjungierterTeil {
+    /// Löst `matrix * lambda = b`; ein einzelner Block ohne Elimination.
+    fn loese(&self, b: Vec<f64>) -> Option<Vec<f64>> {
+        if let ([reihe], [bi]) = (self.matrix.as_slice(), b.as_slice())
+            && let [a] = reihe.as_slice()
+        {
+            let l = bi / a;
+            return (*a != 0.0 && l.is_finite()).then(|| vec![l]);
+        }
+        loese_linear(self.matrix.clone(), b)
+    }
+}
+
+/// Adjungierte Lösung rückwärts über die Teile, für ein Ziel nach dem anderen. Die dichten
+/// Arbeitsfelder werden nach jedem Ziel nur an den berührten Stellen zurückgesetzt, der
+/// Aufwand je Ziel ist daher die Größe seines Vorgängerbereichs.
+struct Rueckwaerts<'a> {
+    jacobi: &'a [Vec<Vec<(usize, f64)>>],
+    teile: &'a [AdjungierterTeil],
+    teil_von: &'a [Option<usize>],
+    erste_zeile: &'a [usize],
+    mit_bekannten: &'a [bool],
+    rechts: Vec<f64>,
+    vorgemerkt: Vec<bool>,
+    beruehrt: Vec<usize>,
+}
+
+impl Rueckwaerts<'_> {
+    /// Gradient von `ln z` nach `ln x` der bekannten Größen (dichter Index) und die
+    /// Adjungierte je Zeilennummer, nur für Zeilen mit bekannten Größen.
+    #[expect(clippy::type_complexity, reason = "zwei dünne Tabellen, nur im Modul")]
+    fn ziel(
+        &mut self,
+        z: usize,
+        singulaer: &dyn Fn(usize) -> RechenFehler,
+    ) -> Result<(HashMap<usize, f64>, HashMap<usize, f64>), RechenFehler> {
+        let mut gradient: HashMap<usize, f64> = HashMap::new();
+        let mut lambda_je_zeile: HashMap<usize, f64> = HashMap::new();
+        // Teile mit rechter Seite ungleich null, der späteste zuerst: Ein Teil erhält
+        // Beiträge nur von späteren Teilen, die dann schon verarbeitet sind.
+        let mut offen: BinaryHeap<usize> = BinaryHeap::new();
+        let tz = hol_teil(self.teil_von, z)?;
+        *self.rechts.get_mut(z).ok_or(RechenFehler::Intern)? = 1.0;
+        self.beruehrt.push(z);
+        *self.vorgemerkt.get_mut(tz).ok_or(RechenFehler::Intern)? = true;
+        offen.push(tz);
+        while let Some(t) = offen.pop() {
+            let teil = self.teile.get(t).ok_or(RechenFehler::Intern)?;
+            let teil_jacobi = self.jacobi.get(t).ok_or(RechenFehler::Intern)?;
+            let b: Vec<f64> = teil
+                .spalten
+                .iter()
+                .map(|&i| self.rechts.get(i).copied().ok_or(RechenFehler::Intern))
+                .collect::<Result<_, _>>()?;
+            if b.iter().all(|x| *x == 0.0) {
+                continue;
+            }
+            let lambda = teil.loese(b).ok_or_else(|| singulaer(t))?;
+            let erste = *self.erste_zeile.get(t).ok_or(RechenFehler::Intern)?;
+            lambda_je_zeile.extend(
+                lambda
+                    .iter()
+                    .enumerate()
+                    .map(|(e, l)| (erste + e, *l))
+                    .filter(|(nummer, _)| {
+                        self.mit_bekannten.get(*nummer).copied().unwrap_or(false)
+                    }),
+            );
+            for (l, ableitungen) in lambda.iter().zip(teil_jacobi) {
+                for &(i, d) in ableitungen {
+                    match self.teil_von.get(i).copied().flatten() {
+                        Some(u) if u == t => {}
+                        Some(u) => {
+                            *self.rechts.get_mut(i).ok_or(RechenFehler::Intern)? -= l * d;
+                            self.beruehrt.push(i);
+                            let platz = self.vorgemerkt.get_mut(u).ok_or(RechenFehler::Intern)?;
+                            if !*platz {
+                                *platz = true;
+                                offen.push(u);
+                            }
+                        }
+                        None => *gradient.entry(i).or_insert(0.0) -= l * d,
+                    }
+                }
+            }
+        }
+        for i in self.beruehrt.drain(..) {
+            if let Some(x) = self.rechts.get_mut(i) {
+                *x = 0.0;
+            }
+            if let Some(u) = self.teil_von.get(i).copied().flatten()
+                && let Some(v) = self.vorgemerkt.get_mut(u)
+            {
+                *v = false;
+            }
+        }
+        Ok((gradient, lambda_je_zeile))
+    }
+}
+
+/// Teil einer Unbekannten.
+fn hol_teil(teil_von: &[Option<usize>], i: usize) -> Result<usize, RechenFehler> {
+    teil_von
+        .get(i)
+        .copied()
+        .flatten()
+        .ok_or(RechenFehler::Intern)
 }
 
 /// Exponenten und die Daten ihrer Zerlegung nach Blöcken.
