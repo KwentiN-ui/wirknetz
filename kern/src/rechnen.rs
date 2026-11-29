@@ -149,6 +149,10 @@ pub enum RechenFehler {
         ohne_bereich: Vec<String>,
         /// Fehler des ersten Starts.
         erster: Box<RechenFehler>,
+        /// Alle Anläufe scheiterten an einer singulären Jacobi-Matrix. Dann helfen weder
+        /// Bereich noch Startwert: Die Gleichungen des Teils widersprechen sich oder hängen
+        /// voneinander ab. `ohne_bereich` ist dann leer.
+        immer_singulaer: bool,
     },
     /// Ein Block des Ausschnitts ist keine Gleichung.
     KeineGleichung {
@@ -211,7 +215,15 @@ impl fmt::Display for RechenFehler {
                 anlaeufe,
                 ohne_bereich,
                 erster,
+                immer_singulaer,
             } => {
+                if *immer_singulaer {
+                    return write!(
+                        f,
+                        "keine Lösung: am ersten Start und in {anlaeufe} weiteren Anläufen singulär, die Gleichungen widersprechen sich oder hängen voneinander ab, in: {}",
+                        namen(bloecke)
+                    );
+                }
                 if ohne_bereich.is_empty() {
                     write!(f, "keine Lösung im Bereich")?;
                 } else {
@@ -737,6 +749,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             Err(f) if wiederholbar(&f) => f,
             Err(f) => return Err(f),
         };
+        let mut immer_singulaer = matches!(erster, RechenFehler::Singulaer { .. });
         for n in 1..=HOECHSTE_ANLAEUFE {
             for ((j, &i), &x0) in unbekannt.iter().enumerate().zip(&erster_start) {
                 let basis = HALTON_BASEN
@@ -761,7 +774,9 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
             match self.newton(teil, zeilen) {
                 Ok(s) => return Ok((s, Start::Anlauf(n))),
-                Err(f) if wiederholbar(&f) => {}
+                Err(f) if wiederholbar(&f) => {
+                    immer_singulaer &= matches!(f, RechenFehler::Singulaer { .. });
+                }
                 Err(f) => return Err(f),
             }
         }
@@ -771,6 +786,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let modell = self.frage.modell();
         let ohne_bereich = unbekannt
             .iter()
+            .filter(|_| !immer_singulaer)
             .filter(|&&i| matches!(self.grenzen.get(i), Some(None)))
             .filter_map(|&i| self.groessen.get(i))
             .map(|&g| modell.name_oder_kennung(g))
@@ -780,6 +796,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             anlaeufe: HOECHSTE_ANLAEUFE,
             ohne_bereich,
             erster: Box::new(erster),
+            immer_singulaer,
         })
     }
 
