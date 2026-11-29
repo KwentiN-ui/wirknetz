@@ -335,6 +335,18 @@ pub enum FormelFehler {
         /// Der Name.
         name: String,
     },
+    /// Eine Zahl ist nicht endlich, etwa `1e400`.
+    ZahlNichtEndlich {
+        /// Beginn der Zahl.
+        stelle: usize,
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Die Formel ist tiefer geschachtelt als [`HOECHSTE_TIEFE`].
+    ZuTief {
+        /// Stelle, an der die Grenze überschritten wurde.
+        stelle: usize,
+    },
     /// Eine Größe ist im Modell nicht angelegt.
     UnbekannteGroesse {
         /// Beginn des Namens.
@@ -354,6 +366,8 @@ impl FormelFehler {
             | Self::WertErwartet { stelle }
             | Self::EndeZuFrueh { stelle }
             | Self::KeineZahl { stelle, .. }
+            | Self::ZahlNichtEndlich { stelle, .. }
+            | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. } => *stelle,
         }
@@ -369,6 +383,13 @@ impl fmt::Display for FormelFehler {
             Self::WertErwartet { .. } => write!(f, "Zahl, Größe oder Klammer erwartet"),
             Self::EndeZuFrueh { .. } => write!(f, "Formel endet zu früh"),
             Self::KeineZahl { text, .. } => write!(f, "\"{text}\" ist keine Zahl"),
+            Self::ZahlNichtEndlich { text, .. } => {
+                write!(f, "\"{text}\" ist keine endliche Zahl")
+            }
+            Self::ZuTief { .. } => write!(
+                f,
+                "Formel ist tiefer als {HOECHSTE_TIEFE} Stufen geschachtelt"
+            ),
             Self::UnbekannteFunktion { name, .. } => write!(f, "unbekannte Funktion \"{name}\""),
             Self::UnbekannteGroesse { name, .. } => {
                 write!(f, "Größe \"{name}\" ist nicht angelegt")
@@ -379,11 +400,23 @@ impl fmt::Display for FormelFehler {
 
 impl Error for FormelFehler {}
 
+/// Höchste Schachtelungstiefe einer gelesenen Formel.
+///
+/// Begrenzt sowohl die Rekursion des Lesers (Klammern, Minus, Exponenten, Funktionen)
+/// als auch die Tiefe des entstehenden Baums (lange Ketten wie `a+a+...+a`). Damit
+/// bleiben auch [`Ausdruck::wert`], [`Ausdruck::ableitung`] und das Freigeben des Baums
+/// in ihrer Rekursion begrenzt, und eine Datei kann keinen Stapelüberlauf auslösen.
+pub const HOECHSTE_TIEFE: usize = 200;
+
+/// Ausdruck mit der Tiefe seines Baums.
+type Knoten = (Ausdruck, usize);
+
 /// Liest eine Formel. `finde` übersetzt den Namen einer Größe in ihre Kennung.
 ///
 /// # Errors
 /// [`FormelFehler`] mit der Stelle, an der der Text nicht zur Grammatik passt
-/// oder eine Größe nicht angelegt ist.
+/// oder eine Größe nicht angelegt ist, eine Zahl nicht endlich ist oder die Formel
+/// tiefer als [`HOECHSTE_TIEFE`] geschachtelt ist.
 pub fn lies<F>(text: &str, finde: &F) -> Result<Ausdruck, FormelFehler>
 where
     F: Fn(&str) -> Option<GroesseId>,
@@ -391,9 +424,10 @@ where
     let mut leser = Leser {
         text,
         pos: 0,
+        tiefe: 0,
         finde,
     };
-    let ergebnis = leser.summe()?;
+    let (ergebnis, _) = leser.summe()?;
     if leser.naechstes().is_some() {
         return Err(FormelFehler::UnerwartetesZeichen { stelle: leser.pos });
     }
@@ -403,6 +437,8 @@ where
 struct Leser<'a, F> {
     text: &'a str,
     pos: usize,
+    /// Aktuelle Rekursionstiefe des Lesers.
+    tiefe: usize,
     finde: &'a F,
 }
 
@@ -445,46 +481,75 @@ where
         self.text.get(start..self.pos).unwrap_or_default()
     }
 
-    fn summe(&mut self) -> Result<Ausdruck, FormelFehler> {
-        let mut links = self.produkt()?;
+    /// Prüft die Baumtiefe eines neuen Knotens.
+    fn knoten(&self, ausdruck: Ausdruck, tiefe: usize) -> Result<Knoten, FormelFehler> {
+        if tiefe > HOECHSTE_TIEFE {
+            return Err(FormelFehler::ZuTief { stelle: self.pos });
+        }
+        Ok((ausdruck, tiefe))
+    }
+
+    /// Führt `schritt` eine Rekursionsstufe tiefer aus.
+    fn tiefer(
+        &mut self,
+        schritt: impl FnOnce(&mut Self) -> Result<Knoten, FormelFehler>,
+    ) -> Result<Knoten, FormelFehler> {
+        if self.tiefe >= HOECHSTE_TIEFE {
+            return Err(FormelFehler::ZuTief { stelle: self.pos });
+        }
+        self.tiefe += 1;
+        let ergebnis = schritt(self);
+        self.tiefe -= 1;
+        ergebnis
+    }
+
+    fn summe(&mut self) -> Result<Knoten, FormelFehler> {
+        let (mut links, mut tiefe) = self.produkt()?;
         loop {
-            if self.nimm(b'+') {
-                links = Add(Box::new(links), Box::new(self.produkt()?));
+            let art: fn(Box<Ausdruck>, Box<Ausdruck>) -> Ausdruck = if self.nimm(b'+') {
+                Add
             } else if self.nimm(b'-') {
-                links = Sub(Box::new(links), Box::new(self.produkt()?));
+                Sub
             } else {
-                return Ok(links);
-            }
+                return Ok((links, tiefe));
+            };
+            let (rechts, t) = self.produkt()?;
+            (links, tiefe) =
+                self.knoten(art(Box::new(links), Box::new(rechts)), 1 + tiefe.max(t))?;
         }
     }
 
-    fn produkt(&mut self) -> Result<Ausdruck, FormelFehler> {
-        let mut links = self.vorzeichen()?;
+    fn produkt(&mut self) -> Result<Knoten, FormelFehler> {
+        let (mut links, mut tiefe) = self.vorzeichen()?;
         loop {
-            if self.nimm(b'*') {
-                links = Mul(Box::new(links), Box::new(self.vorzeichen()?));
+            let art: fn(Box<Ausdruck>, Box<Ausdruck>) -> Ausdruck = if self.nimm(b'*') {
+                Mul
             } else if self.nimm(b'/') {
-                links = Div(Box::new(links), Box::new(self.vorzeichen()?));
+                Div
             } else {
-                return Ok(links);
-            }
+                return Ok((links, tiefe));
+            };
+            let (rechts, t) = self.vorzeichen()?;
+            (links, tiefe) =
+                self.knoten(art(Box::new(links), Box::new(rechts)), 1 + tiefe.max(t))?;
         }
     }
 
-    fn vorzeichen(&mut self) -> Result<Ausdruck, FormelFehler> {
+    fn vorzeichen(&mut self) -> Result<Knoten, FormelFehler> {
         if self.nimm(b'-') {
-            return Ok(neg(self.vorzeichen()?));
+            let (innen, t) = self.tiefer(Self::vorzeichen)?;
+            return self.knoten(neg(innen), t + 1);
         }
         self.potenz()
     }
 
-    fn potenz(&mut self) -> Result<Ausdruck, FormelFehler> {
-        let basis = self.atom()?;
+    fn potenz(&mut self) -> Result<Knoten, FormelFehler> {
+        let (basis, tb) = self.atom()?;
         if self.nimm(b'^') {
-            let hoch = self.vorzeichen()?;
-            return Ok(Pot(Box::new(basis), Box::new(hoch)));
+            let (hoch, th) = self.tiefer(Self::vorzeichen)?;
+            return self.knoten(Pot(Box::new(basis), Box::new(hoch)), 1 + tb.max(th));
         }
-        Ok(basis)
+        Ok((basis, tb))
     }
 
     fn klammer_zu(&mut self) -> Result<(), FormelFehler> {
@@ -495,15 +560,15 @@ where
         }
     }
 
-    fn atom(&mut self) -> Result<Ausdruck, FormelFehler> {
+    fn atom(&mut self) -> Result<Knoten, FormelFehler> {
         match self.naechstes() {
             Some(b'(') => {
                 self.pos += 1;
-                let innen = self.summe()?;
+                let innen = self.tiefer(Self::summe)?;
                 self.klammer_zu()?;
                 Ok(innen)
             }
-            Some(z) if z.is_ascii_digit() || z == b'.' => self.zahl(),
+            Some(z) if z.is_ascii_digit() || z == b'.' => Ok((self.zahl()?, 1)),
             Some(z) if z.is_ascii_alphabetic() => self.name(),
             Some(_) => Err(FormelFehler::WertErwartet { stelle: self.pos }),
             None => Err(FormelFehler::EndeZuFrueh { stelle: self.pos }),
@@ -531,16 +596,20 @@ where
             }
         }
         let stueck = self.stueck(start);
-        stueck
-            .parse()
-            .map(Zahl)
-            .map_err(|_| FormelFehler::KeineZahl {
+        let zahl: f64 = stueck.parse().map_err(|_| FormelFehler::KeineZahl {
+            stelle: start,
+            text: stueck.to_owned(),
+        })?;
+        if !zahl.is_finite() {
+            return Err(FormelFehler::ZahlNichtEndlich {
                 stelle: start,
                 text: stueck.to_owned(),
-            })
+            });
+        }
+        Ok(Zahl(zahl))
     }
 
-    fn name(&mut self) -> Result<Ausdruck, FormelFehler> {
+    fn name(&mut self) -> Result<Knoten, FormelFehler> {
         let start = self.pos;
         self.solange(|z| z.is_ascii_alphanumeric() || z == b'_');
         let name = self.stueck(start).to_owned();
@@ -552,15 +621,15 @@ where
                 });
             };
             self.pos += 1;
-            let innen = self.summe()?;
+            let (innen, t) = self.tiefer(Self::summe)?;
             self.klammer_zu()?;
-            return Ok(Fkt(funktion, Box::new(innen)));
+            return self.knoten(Fkt(funktion, Box::new(innen)), t + 1);
         }
         if name == "pi" {
-            return Ok(Zahl(std::f64::consts::PI));
+            return Ok((Zahl(std::f64::consts::PI), 1));
         }
         match (self.finde)(&name) {
-            Some(id) => Ok(Groesse(id)),
+            Some(id) => Ok((Groesse(id), 1)),
             None => Err(FormelFehler::UnbekannteGroesse {
                 stelle: start,
                 name,
@@ -712,6 +781,36 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn begrenzt_die_tiefe() {
+        let n = 100_000;
+        let klammern = format!("{}y{}", "(".repeat(n), ")".repeat(n));
+        let minus = format!("{}y", "-".repeat(n));
+        let potenzen = format!("y{}", "^2".repeat(n));
+        let kette = format!("y{}", "+y".repeat(n));
+        let funktionen = format!("{}y{}", "sin(".repeat(n), ")".repeat(n));
+        for text in [klammern, minus, potenzen, kette, funktionen] {
+            let fehler = lies(&text, &finde).unwrap_err();
+            assert!(matches!(fehler, FormelFehler::ZuTief { .. }), "{fehler}");
+        }
+        // Knapp unter der Grenze geht es noch.
+        let tief = format!("{}y{}", "(".repeat(150), ")".repeat(150));
+        assert_eq!(wert(&lies_test(&tief), &[0.0, 2.0]), 2.0);
+        let kette = format!("y{}", "+y".repeat(150));
+        assert_eq!(wert(&lies_test(&kette), &[0.0, 1.0]), 151.0);
+    }
+
+    #[test]
+    fn lehnt_nicht_endliche_zahlen_ab() {
+        assert_eq!(
+            lies("1e400*y", &finde),
+            Err(FormelFehler::ZahlNichtEndlich {
+                stelle: 0,
+                text: "1e400".into()
+            })
+        );
     }
 
     #[test]

@@ -9,7 +9,9 @@
 //! block <Name>: staerke a^1 * b^-0.75 * c^2
 //! punkt <Name>: a = 1.0, b = 2e3
 //! ```
-//! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht,
+//! `a >= b` wird als Ungleichung `b <= a` gespeichert.
+//! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
+//! (dimensionslos: `[1]`),
 //! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
 //! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
 //! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
@@ -44,6 +46,8 @@ pub enum LeseUrsache {
     NameFehlt,
     /// Die Einheit in eckigen Klammern fehlt oder ist nicht geschlossen.
     EinheitFehlt,
+    /// Die Einheit ist leer; dimensionslose Größen haben `[1]`.
+    EinheitLeer,
     /// Ein Bereich `von..bis` enthält keine Zahl.
     BereichUnlesbar {
         /// Der gelesene Text.
@@ -114,6 +118,10 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::NameFehlt => write!(f, "Name der Größe fehlt"),
             Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
+            Self::EinheitLeer => write!(
+                f,
+                "Einheit ist leer, für dimensionslose Größen [1] schreiben"
+            ),
             Self::BereichUnlesbar { text } => {
                 write!(f, "Bereich \"{text}\" ist nicht von der Form von..bis")
             }
@@ -161,6 +169,7 @@ impl Error for LeseFehler {
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::NameFehlt
             | LeseUrsache::EinheitFehlt
+            | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
             | LeseUrsache::UnerwarteterText { .. }
@@ -270,7 +279,11 @@ fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
     }
     let rest = rest.strip_prefix('[').ok_or(LeseUrsache::EinheitFehlt)?;
     let (einheit, rest) = rest.split_once(']').ok_or(LeseUrsache::EinheitFehlt)?;
-    let mut groesse = Groesse::neu(name, einheit.trim());
+    let einheit = einheit.trim();
+    if einheit.is_empty() {
+        return Err(LeseUrsache::EinheitLeer);
+    }
+    let mut groesse = Groesse::neu(name, einheit);
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
@@ -369,7 +382,13 @@ fn staerke(bauer: &ModellBauer, text: &str) -> Result<Vec<StaerkePort>, LeseUrsa
 
 fn lies_block(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
     let (name, text) = name_und_rest(rest)?;
-    let inhalt = if let Some((links, rechts)) = text.split_once("<=") {
+    let inhalt = if let Some((links, rechts)) = text.split_once(">=") {
+        // a >= b ist b <= a.
+        Inhalt::Ungleichung {
+            links: formel(bauer, rechts, Seite::Rechts)?,
+            rechts: formel(bauer, links, Seite::Links)?,
+        }
+    } else if let Some((links, rechts)) = text.split_once("<=") {
         Inhalt::Ungleichung {
             links: formel(bauer, links, Seite::Links)?,
             rechts: formel(bauer, rechts, Seite::Rechts)?,
@@ -493,6 +512,45 @@ mod tests {
     }
 
     #[test]
+    fn groesser_gleich_wird_getauscht() {
+        let modell = lies_modell(&format!("{KOPF}block U: a >= 2*b\n")).unwrap();
+        let block = modell.block(modell.block_id("U").unwrap()).unwrap();
+        let Inhalt::Ungleichung { links, rechts } = block.inhalt() else {
+            panic!("Ungleichung erwartet");
+        };
+        let a = modell.groesse_id("a").unwrap();
+        assert_eq!(rechts, &crate::Ausdruck::Groesse(a));
+        assert_eq!(links.groessen(), vec![modell.groesse_id("b").unwrap()]);
+    }
+
+    #[test]
+    fn fehler_formel_zu_tief_oder_unendlich() {
+        let tief = format!(
+            "{KOPF}block X: a = {}b{}\n",
+            "(".repeat(100_000),
+            ")".repeat(100_000)
+        );
+        let f = fehler(&tief);
+        assert_eq!(f.zeile, 3);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Formel {
+                seite: Seite::Rechts,
+                fehler: FormelFehler::ZuTief { .. }
+            }
+        ));
+        let f = fehler(&format!("{KOPF}\nblock X: a = 1e400*b\n"));
+        assert_eq!(f.zeile, 4);
+        assert!(matches!(
+            f.ursache,
+            LeseUrsache::Formel {
+                seite: Seite::Rechts,
+                fehler: FormelFehler::ZahlNichtEndlich { stelle: 1, .. }
+            }
+        ));
+    }
+
+    #[test]
     fn groessen_duerfen_nach_den_bloecken_stehen() {
         let modell = lies_modell("block B: a = 2*b\ngroesse a [m]\ngroesse b [m]\n").unwrap();
         assert_eq!(modell.bloecke().len(), 1);
@@ -600,6 +658,10 @@ mod tests {
         assert!(matches!(
             zeile_und("groesse a m"),
             (1, LeseUrsache::EinheitFehlt)
+        ));
+        assert!(matches!(
+            zeile_und("groesse a [ ]"),
+            (1, LeseUrsache::EinheitLeer)
         ));
         assert!(matches!(
             zeile_und("groesse a [m] 1..x"),
