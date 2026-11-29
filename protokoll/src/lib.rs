@@ -33,8 +33,8 @@ pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{Eintrag, Frage, Rolle, SuchAnfrage};
 pub use kennung::{BlockName, GroesseName, ModellName, PunktName, ReiheName};
 pub use verlauf::{
-    Kreuzung, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage,
-    VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
+    Kreuzung, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL,
+    VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt,
 };
 
 /// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem

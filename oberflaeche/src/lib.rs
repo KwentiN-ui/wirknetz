@@ -20,6 +20,7 @@ mod bild;
 pub mod format;
 mod liste;
 mod teile;
+mod verlauf;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};

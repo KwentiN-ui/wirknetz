@@ -6,13 +6,14 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use protokoll::{
     Art, BlockInfo, BlockName, Eintrag, Frage, FrageFehler, GroesseInfo, ModellName, PunktInfo,
-    Rolle, SuchAnfrage,
+    Rolle, SuchAnfrage, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl,
 };
 
 use crate::antwort::AntwortBereich;
 use crate::api::{self, Startdaten};
 use crate::bild::Blockbild;
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
+use crate::verlauf::VerlaufStand;
 
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +110,30 @@ pub fn Arbeitsseite() -> impl IntoView {
     );
     let hervor = Hervor(RwSignal::new(None));
     provide_context(hervor);
+    // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
+    let wahl = Memo::new(move |_| {
+        abfrage.with(|q| {
+            q.get_str(VERLAUF_SCHLUESSEL)
+                .and_then(VerlaufWahl::aus_wert)
+        })
+    });
+    let ergebnis = Resource::new(
+        move || (frage.get(), wahl.get()),
+        |(f, w)| async move {
+            match w {
+                Some(w) if f.sucht_etwas() => Some(
+                    api::verlauf_rechnen(VerlaufAnfrage {
+                        frage: f,
+                        ueber: w.ueber,
+                        faktoren: None,
+                    })
+                    .await,
+                ),
+                Some(_) | None => None,
+            }
+        },
+    );
+    provide_context(VerlaufStand { wahl, ergebnis });
     // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
     let letzter_fehler = Memo::new(move |_| match antwort.get() {
         Some(Some(Ok(Err(f)))) => Some(f),

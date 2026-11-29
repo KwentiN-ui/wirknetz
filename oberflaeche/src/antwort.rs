@@ -4,11 +4,13 @@
 use std::fmt::Write as _;
 
 use leptos::prelude::*;
-use protokoll::{Abstand, Antwort, NachweisStand, Verzeichnis};
+use leptos_router::hooks::use_query_map;
+use protokoll::{Abstand, Antwort, NachweisStand, VerlaufWahl, Verzeichnis};
 
 use crate::arbeit::Hervor;
-use crate::format::{wirkung, zahl};
+use crate::format::{Aussage, satz, wirkung, zahl};
 use crate::teile::{Balken, Meldung, MeldungArt, Rest, mit_einheit, richtung, zustand};
+use crate::verlauf::{VerlaufBereich, VerlaufStand, adresse_mit};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
     verzeichnis.groesse(name).map_or("", |g| g.einheit.as_str())
@@ -66,6 +68,8 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
 
 fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
     let v = &antwort.verzeichnis;
+    let abfrage = use_query_map();
+    let stand = use_context::<VerlaufStand>();
     antwort
         .ergebnisse
         .iter()
@@ -80,11 +84,30 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                 .eintraege()
                 .iter()
                 .map(|w| {
+                    let wahl = VerlaufWahl {
+                        gesucht: e.gesucht.clone(),
+                        ueber: w.bekannt.clone(),
+                    };
+                    let modell = antwort.modell.clone();
+                    let ziel = {
+                        let wahl = wahl.clone();
+                        move || adresse_mit(&modell, &abfrage.get(), Some(&wahl))
+                    };
+                    let gewaehlt =
+                        move || stand.is_some_and(|s| s.wahl.with(|x| x.as_ref() == Some(&wahl)));
+                    let text = satz(Aussage::Wirkung {
+                        bekannt: &w.bekannt,
+                        gesucht: &e.gesucht,
+                        exponent: w.exponent,
+                    });
                     view! {
-                        <tr>
-                            <td class="name">{w.bekannt.to_string()}</td>
+                        <tr class:gewaehlt=gewaehlt>
+                            <td class="name">
+                                <a href=ziel title="Verlauf zeigen">{w.bekannt.to_string()}</a>
+                            </td>
                             <td>{richtung(w.exponent.richtung)}</td>
                             <td class="zahl">{wirkung(w.exponent)}</td>
+                            <td class="satz">{text}</td>
                         </tr>
                     }
                 })
@@ -94,10 +117,11 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
             view! {
                 <p class="ergebnis">{kopf}</p>
                 <table>
-                    <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Exponent"</th></tr></thead>
+                    <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Exponent"</th><th>"Satz"</th></tr></thead>
                     <tbody>{zeilen}</tbody>
                 </table>
                 <Rest gezeigt gesamt/>
+                <VerlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
             }
         })
         .collect_view()
@@ -219,11 +243,18 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                                 Abstand::Fern => "fern (außerhalb 0.1 bis 10)".to_owned(),
                                 Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
                             };
+                            let text = satz(Aussage::Reichweite {
+                                bekannt: &a.bekannt,
+                                nachweis: &n.block,
+                                zustand: r.zustand,
+                                abstand: a.abstand,
+                            });
                             view! {
                                 <tr>
                                     <td class="name">{a.bekannt.to_string()}</td>
                                     <td class="zahl">{wirkung(a.exponent)}</td>
                                     <td class="zahl">{faktor}</td>
+                                    <td class="satz">{text}</td>
                                 </tr>
                             }
                         })
@@ -233,7 +264,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                     view! {
                         <p>{format!("Auslastung {}, {}", zahl(r.auslastung), zustand(r.zustand))}</p>
                         <table>
-                            <thead><tr><th>"über"</th><th>"Exponent der Auslastung"</th><th>"Faktor bis Auslastung 1"</th></tr></thead>
+                            <thead><tr><th>"über"</th><th>"Exponent der Auslastung"</th><th>"Faktor bis Auslastung 1"</th><th>"Satz"</th></tr></thead>
                             <tbody>{zeilen}</tbody>
                         </table>
                         <Rest gezeigt gesamt/>

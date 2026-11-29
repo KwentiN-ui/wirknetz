@@ -128,3 +128,50 @@ pub struct VerlaufAntwort {
     /// Angaben zu den genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
 }
+
+/// Schlüssel der Verlaufswahl im Abfrageteil der Arbeitsseite, Wert `gesucht:über`.
+pub const VERLAUF_SCHLUESSEL: &str = "verlauf";
+
+/// Der gewählte Verlauf der Arbeitsseite: eine Zeile "über x" der Ergebnistabelle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerlaufWahl {
+    /// Die gesuchte Größe der Zeile.
+    pub gesucht: GroesseName,
+    /// Die bekannte Größe der Zeile.
+    pub ueber: GroesseName,
+}
+
+impl VerlaufWahl {
+    /// Wert für den Abfrageteil: `gesucht:über`.
+    #[must_use]
+    pub fn als_wert(&self) -> String {
+        format!("{}:{}", self.gesucht, self.ueber)
+    }
+
+    /// Liest `gesucht:über`; ohne Doppelpunkt oder mit leerem Teil keine Wahl.
+    #[must_use]
+    pub fn aus_wert(wert: &str) -> Option<Self> {
+        let (gesucht, ueber) = wert.split_once(':')?;
+        (!gesucht.is_empty() && !ueber.is_empty()).then(|| Self {
+            gesucht: GroesseName::neu(gesucht),
+            ueber: GroesseName::neu(ueber),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wahl_hin_und_zurueck() {
+        let w = VerlaufWahl {
+            gesucht: GroesseName::neu("eps"),
+            ueber: GroesseName::neu("S"),
+        };
+        assert_eq!(w.als_wert(), "eps:S");
+        assert_eq!(VerlaufWahl::aus_wert("eps:S"), Some(w));
+        assert_eq!(VerlaufWahl::aus_wert("eps"), None);
+        assert_eq!(VerlaufWahl::aus_wert(":S"), None);
+    }
+}

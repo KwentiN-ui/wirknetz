@@ -131,3 +131,29 @@ async fn abgleichseite() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+#[tokio::test]
+async fn arbeitsseite_mit_verlauf() {
+    let app = anwendung(modelle());
+    let (status, text) = hole(app.clone(), FRAGE_A).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        text.contains("verlauf=eps%3AS") || text.contains("verlauf=eps:S"),
+        "Verweis auf den Verlauf fehlt"
+    );
+    assert!(!text.contains("verlauf-bild"), "Bild ohne Wahl");
+
+    let (status, text) = hole(app, &format!("{FRAGE_A}&verlauf=eps:S")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "Verlauf von eps über S",
+        "verlauf-bild",
+        "class=\"kurzform\"",
+        "class=\"tragweite\"",
+        "class=\"uebergang\"",
+        "Spannungsnachweis: Auslastung 1 bei Faktor",
+        "verlauf-zahlen",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+}
