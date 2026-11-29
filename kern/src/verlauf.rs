@@ -5,7 +5,10 @@
 //! Kurzform trägt und wo ein Nachweis wirklich kippt.
 //!
 //! Vom Ort aus wird nach beiden Seiten gelöst, jeder Punkt startet aus der Lösung seines
-//! Nachbarn. Scheitert ein Punkt, endet der Verlauf auf dieser Seite. Grenzen zwischen
+//! Nachbarn. Scheitert ein Punkt, endet der Verlauf auf dieser Seite. Ein Punkt gilt nur
+//! als gelöst, wenn er vom Nachbarn aus ohne weiteren Anlauf konvergiert; braucht er einen,
+//! endet die Seite mit [`Ende::AstEndet`], statt auf einen anderen Lösungsast zu springen.
+//! Der Ort selbst darf Anläufe brauchen. Grenzen zwischen
 //! zwei Punkten (Tragweite, Übergang) werden durch Bisektion mit echtem Lösen bestimmt,
 //! nicht durch Interpolation. Aufwand: Punktzahl plus Bisektionsschritte mal Aufwand
 //! einer Frage; nichts wächst mit dem Modell.
@@ -163,6 +166,27 @@ pub enum Ende {
         /// Fehler des Lösers, der seinerseits Bereiche nennt.
         fehler: RechenFehler,
     },
+    /// Der Lösungsast, auf dem der Verlauf läuft, endet hier: Vom Nachbarn aus konvergiert
+    /// der Löser nicht, erst ein weiterer Anlauf findet eine Lösung, und die liegt auf
+    /// einem anderen Ast (etwa hinter einer Falte). Der Verlauf springt nicht dorthin.
+    AstEndet {
+        /// Faktor des ersten Punkts, der nur per Anlauf lösbar war.
+        faktor: f64,
+    },
+}
+
+/// Warum ein Punkt des Verlaufs nicht als gelöst gilt.
+enum Fehlschlag {
+    /// Nur ein weiterer Anlauf fand eine Lösung, also womöglich auf einem anderen Ast.
+    Anlauf,
+    /// Auch mit Anläufen keine Lösung.
+    Rechnen(RechenFehler),
+}
+
+impl From<RechenFehler> for Fehlschlag {
+    fn from(fehler: RechenFehler) -> Self {
+        Self::Rechnen(fehler)
+    }
 }
 
 /// Eine Grenze der Tragweite der Kurzform.
@@ -209,16 +233,19 @@ impl Tragweite {
     }
 }
 
-/// Wo die Auslastung eines Nachweises auf einer Seite 1 kreuzt.
+/// Wo die Auslastung eines Nachweises auf einer Seite zum ersten Mal 1 kreuzt, vom Ort aus
+/// nach außen gesehen. Spätere Kreuzungen (bei nicht monotoner Auslastung) werden nicht
+/// genannt; die Punkte des Verlaufs zeigen sie.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kreuzung {
-    /// Bei diesem Faktor.
+    /// Erste Kreuzung vom Ort aus bei diesem Faktor.
     Bei(f64),
-    /// Im Verlauf dieser Seite kreuzt sie nicht.
+    /// Im Verlauf dieser Seite kreuzt sie nicht, bis zu ihrem Ende.
     KeinUebergangImVerlauf,
 }
 
-/// Der wahre Übergang eines Nachweises, daneben die erste Näherung aus der Antwort.
+/// Der wahre Übergang eines Nachweises (je Seite die erste Kreuzung vom Ort aus), daneben
+/// die erste Näherung aus der Antwort.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Uebergang {
     block: Blockkennung,
@@ -234,13 +261,13 @@ impl Uebergang {
         self.block
     }
 
-    /// Kreuzung unterhalb des Orts.
+    /// Erste Kreuzung unterhalb des Orts.
     #[must_use]
     pub fn unten(&self) -> Kreuzung {
         self.unten
     }
 
-    /// Kreuzung oberhalb des Orts.
+    /// Erste Kreuzung oberhalb des Orts.
     #[must_use]
     pub fn oben(&self) -> Kreuzung {
         self.oben
@@ -418,11 +445,17 @@ struct Rechner<'f, 'm> {
 }
 
 impl Rechner<'_, '_> {
-    fn loese(&self, faktor: f64, start: &Belegung) -> Result<Stand, RechenFehler> {
+    /// Löst einen Punkt vom Start des Nachbarn aus. Er gilt nur als gelöst, wenn jeder
+    /// Teil von diesem Start aus konvergiert, ohne weiteren Anlauf; sonst läge die Lösung
+    /// womöglich auf einem anderen Ast.
+    fn loese(&self, faktor: f64, start: &Belegung) -> Result<Stand, Fehlschlag> {
         let mut belegung = start.clone();
         let x = self.x0 * faktor;
         belegung.setze(self.ueber, x);
         let loesung = Ort::neu(self.frage, &belegung)?.loese()?;
+        if loesung.anlaeufe() > 0 {
+            return Err(Fehlschlag::Anlauf);
+        }
         let punkt = self.punkt(faktor, x, &loesung)?;
         Ok(Stand {
             punkt,
@@ -470,11 +503,12 @@ impl Rechner<'_, '_> {
             let start = staende.last().map_or(&ort.belegung, |s| &s.belegung);
             match self.loese(faktor, start) {
                 Ok(stand) => staende.push(stand),
-                Err(fehler) => {
-                    return Seite {
-                        staende,
-                        ende: Ende::NichtLoesbar { faktor, fehler },
+                Err(fehlschlag) => {
+                    let ende = match fehlschlag {
+                        Fehlschlag::Anlauf => Ende::AstEndet { faktor },
+                        Fehlschlag::Rechnen(fehler) => Ende::NichtLoesbar { faktor, fehler },
                     };
+                    return Seite { staende, ende };
                 }
             }
         }
@@ -489,8 +523,8 @@ impl Rechner<'_, '_> {
     }
 
     /// Bisektion in `ln f` zwischen einem Stand, an dem `innen` gilt, und einem Faktor
-    /// außen, an dem es nicht gilt. Liefert den Faktor der Grenze. Ein nicht lösbarer
-    /// Zwischenpunkt zählt als außen.
+    /// außen, an dem es nicht gilt. Liefert den Faktor der Grenze. Ein Zwischenpunkt, der
+    /// nicht lösbar ist oder einen Anlauf braucht, zählt als außen.
     fn bisektion(&self, innen: &Stand, aussen: f64, gilt: &dyn Fn(&Verlaufspunkt) -> bool) -> f64 {
         let mut a = innen.punkt.faktor.ln();
         let mut b = aussen.ln();
