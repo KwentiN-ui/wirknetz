@@ -113,6 +113,8 @@ impl Zusatzblock {
     /// [`ZusatzFehler::NameImModell`], wenn ein Block des Modells den Namen trägt.
     pub fn lies(modell: &Modell, text: &str) -> Result<Self, ZusatzFehler> {
         let (name, formel) = name_und_rest(text.trim()).map_err(ZusatzFehler::Lesen)?;
+        let name = crate::ausdruck::gefaltet(name);
+        let name = name.as_ref();
         if name.is_empty() {
             return Err(ZusatzFehler::NameLeer);
         }

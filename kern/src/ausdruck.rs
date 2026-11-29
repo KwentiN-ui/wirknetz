@@ -20,6 +20,7 @@
 //! `pi` und `π` sind dieselbe Konstante ([`KONSTANTEN`]) und kein Größenname; eine Größe
 //! dieser Namen lehnt der [`crate::ModellBauer`] ab.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
@@ -51,6 +52,49 @@ fn ist_namenszeichen(zeichen: char) -> bool {
 pub fn ist_groessenname(name: &str) -> bool {
     let mut zeichen = name.chars();
     zeichen.next().is_some_and(ist_namensanfang) && zeichen.all(ist_namenszeichen)
+}
+
+/// Zeichen, die wie ein anderes aussehen und in Namen als dieses gelesen werden: Mikro als
+/// griechisches My, Ohm als Omega, Kelvin als K, Ångström als Å. Die einzige Stelle dieser
+/// Zuordnung; `µ` von der deutschen Tastatur und `μ` aus Unterlagen sind so eine Größe.
+pub const DOPPELGAENGER: [(char, char); 4] = [
+    ('\u{b5}', '\u{3bc}'),
+    ('\u{2126}', '\u{3a9}'),
+    ('\u{212a}', 'K'),
+    ('\u{212b}', '\u{c5}'),
+];
+
+/// Zeichen aus Unterlagen, die in Formeln als ihr ASCII-Gegenstück gelesen werden:
+/// geschützte Leerzeichen als Leerzeichen, das Minuszeichen als `-`, Malpunkte als `*`.
+pub const FORMELZEICHEN: [(char, char); 5] = [
+    ('\u{a0}', ' '),
+    ('\u{202f}', ' '),
+    ('\u{2212}', '-'),
+    ('\u{b7}', '*'),
+    ('\u{22c5}', '*'),
+];
+
+fn ersetze<'a>(text: &'a str, tabellen: &[&[(char, char)]]) -> Cow<'a, str> {
+    let ersatz = |z: char| {
+        tabellen
+            .iter()
+            .flat_map(|tabelle| tabelle.iter())
+            .find(|(von, _)| *von == z)
+            .map(|(_, zu)| *zu)
+    };
+    // Alle Ersatzzeichen liegen außerhalb von ASCII; der häufige Fall kostet so fast nichts.
+    if !text.is_ascii() && text.chars().any(|z| ersatz(z).is_some()) {
+        Cow::Owned(text.chars().map(|z| ersatz(z).unwrap_or(z)).collect())
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// Der Name mit gefalteten [`DOPPELGAENGER`]n, so wie er im Modell steht und gesucht wird.
+/// Jedes Zeichen wird durch genau eines ersetzt, Stellen in Zeichen bleiben gleich.
+#[must_use]
+pub fn gefaltet(name: &str) -> Cow<'_, str> {
+    ersetze(name, &[&DOPPELGAENGER])
 }
 
 /// Stelle des ersten kombinierenden Zeichens in `text`, in Zeichen gezählt.
@@ -514,6 +558,9 @@ pub fn lies<F>(text: &str, finde: &F) -> Result<Ausdruck, FormelFehler>
 where
     F: Fn(&str) -> Option<GroesseId>,
 {
+    // Zeichen für Zeichen ersetzt: Stellen in Zeichen gelten auch für den Originaltext.
+    let text = ersetze(text, &[&FORMELZEICHEN, &DOPPELGAENGER]);
+    let text = text.as_ref();
     let mut leser = Leser {
         text,
         pos: 0,

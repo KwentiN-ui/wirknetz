@@ -28,7 +28,10 @@
 //! Schlüsselwörter mit Umlaut gehen in beiden Schreibweisen: `größe`, `wählbar`,
 //! `unschärfe`, `abhängig`, `stärke` neben `groesse`, `waehlbar`, `unschaerfe`,
 //! `abhaengig`, `staerke` ([`SCHREIBWEISEN`]). Namen dürfen Umlaute und griechische
-//! Buchstaben enthalten, siehe [`crate::ausdruck`].
+//! Buchstaben enthalten, siehe [`crate::ausdruck`]. Doppelgänger wie `µ` (Mikro) und `μ`
+//! (My) sind derselbe Name ([`crate::ausdruck::DOPPELGAENGER`]). In Formeln gelten
+//! geschützte Leerzeichen, das Minuszeichen `−` und die Malpunkte `·` und `⋅` wie ihr
+//! ASCII-Gegenstück ([`crate::ausdruck::FORMELZEICHEN`]).
 
 use std::error::Error;
 use std::fmt;

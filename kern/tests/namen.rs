@@ -277,3 +277,69 @@ fn namensregeln_und_schluesselwoerter() {
     assert_eq!(modell.groessen().len(), 3);
     assert_eq!(modell.bloecke().len(), 3);
 }
+
+/// Fall 7: Doppelgänger (Mikro und My, Ohm und Omega, Kelvin und K, Ångström und Å) sind
+/// dieselbe Größe, an jeder Stelle, an der ein Name gelesen oder gesucht wird.
+#[test]
+fn doppelgaenger_sind_ein_name() {
+    let mikro = '\u{b5}';
+    let my = '\u{3bc}';
+    // Angelegt mit Mikro (AltGr+M), in der Formel mit My.
+    let modell = lies_modell(&format!(
+        "größe {mikro} [1]\ngröße y [1]\nblock A: y = 2*{my}\n\
+         punkt P{mikro}: {my} = 1, y = 2\ndaten R{my}: {mikro}, y\nzeile R{mikro}: 1, 2\n"
+    ))
+    .unwrap();
+    let id = modell.groesse_id(&mikro.to_string()).unwrap();
+    assert_eq!(modell.groesse_id(&my.to_string()), Some(id));
+    assert_eq!(modell.name(id), Some("\u{3bc}"));
+    assert!(modell.punkt(&format!("P{my}")).is_some());
+    assert!(modell.punkt(&format!("P{mikro}")).is_some());
+    assert!(modell.datenreihe_id(&format!("R{mikro}")).is_some());
+    let zusatz = Zusatzblock::lies(&modell, &format!("Z{mikro}: y = 3*{mikro}")).unwrap();
+    assert_eq!(zusatz.name(), "Z\u{3bc}");
+    // Beide Schreibweisen nebeneinander sind ein doppelter Name.
+    for (a, b) in [
+        (mikro, my),
+        ('\u{2126}', '\u{3a9}'),
+        ('\u{212a}', 'K'),
+        ('\u{212b}', '\u{c5}'),
+    ] {
+        let fehler = lies_modell(&format!("größe {a} [1]\ngröße {b} [1]\n")).unwrap_err();
+        assert!(
+            matches!(
+                fehler.ursache,
+                LeseUrsache::Modell(ModellFehler::DoppelteGroesse { .. })
+            ),
+            "{a} {b}: {fehler:?}"
+        );
+        let modell = lies_modell(&format!("größe {b} [1]\n")).unwrap();
+        assert!(modell.groesse_id(&a.to_string()).is_some(), "{a}");
+    }
+}
+
+/// Fall 8: Zeichen aus Unterlagen in Formeln: geschützte Leerzeichen, Minuszeichen, Malpunkte.
+#[test]
+fn formelzeichen_aus_unterlagen() {
+    for (text, wert) in [
+        ("2\u{a0}*\u{a0}3", 6.0),
+        ("2\u{202f}*\u{202f}3", 6.0),
+        ("5\u{2212}3", 2.0),
+        ("\u{2212}3", -3.0),
+        ("2e\u{2212}3", 2e-3),
+        ("2\u{b7}3", 6.0),
+        ("2\u{22c5}3", 6.0),
+    ] {
+        assert_eq!(lies_zahl(text), Ok(wert), "{text}");
+    }
+    let modell = lies_modell("größe a [1]\ngröße y [1]\nblock A: y = 2\u{22c5}a\u{2212}1\n");
+    assert!(modell.is_ok(), "{modell:?}");
+    // Stellen bleiben in Zeichen: "2·\u{a0}x", der Name beginnt an Zeichen 3.
+    assert_eq!(
+        lies_zahl("2\u{b7}\u{a0}x"),
+        Err(FormelFehler::GroesseImWert {
+            stelle: 3,
+            name: "x".into()
+        })
+    );
+}

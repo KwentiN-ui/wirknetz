@@ -7,6 +7,7 @@
 //! Datenreihen haben nur angelegte, verschiedene Spalten, Zeilen mit genau einem Wert
 //! je Spalte und nur positive, endliche Werte und Unschärfen.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
@@ -570,8 +571,8 @@ impl fmt::Display for ModellFehler {
 
 impl Error for ModellFehler {}
 
-use crate::ausdruck::kombinierendes_zeichen;
-pub use crate::ausdruck::{KONSTANTEN, ist_groessenname};
+pub use crate::ausdruck::{DOPPELGAENGER, KONSTANTEN, ist_groessenname};
+use crate::ausdruck::{gefaltet, kombinierendes_zeichen};
 
 /// Prüft den Namen eines Blocks, Punkts oder einer Datenreihe: nicht leer, ohne
 /// kombinierende Zeichen. Leerzeichen und andere Zeichen sind erlaubt.
@@ -612,7 +613,10 @@ impl ModellBauer {
     ///
     /// # Errors
     /// Ungültiger oder doppelter Name, zu viele Größen.
-    pub fn groesse(&mut self, groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+    pub fn groesse(&mut self, mut groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+        if let Cow::Owned(name) = gefaltet(&groesse.name) {
+            groesse.name = name;
+        }
         if kombinierendes_zeichen(&groesse.name).is_some() {
             return Err(ModellFehler::ZusammengesetztesZeichen { name: groesse.name });
         }
@@ -652,7 +656,7 @@ impl ModellBauer {
         name: impl Into<String>,
         inhalt: Inhalt,
     ) -> Result<BlockId, ModellFehler> {
-        let name = name.into().trim().to_owned();
+        let name = gefaltet(name.into().trim()).into_owned();
         pruefe_name(&name)?;
         if self.modell.block_namen.contains_key(&name) {
             return Err(ModellFehler::DoppelterBlock { name });
@@ -697,7 +701,7 @@ impl ModellBauer {
         name: impl Into<String>,
         werte: Vec<(GroesseId, f64)>,
     ) -> Result<(), ModellFehler> {
-        let name = name.into().trim().to_owned();
+        let name = gefaltet(name.into().trim()).into_owned();
         pruefe_name(&name)?;
         if self.modell.punkte.iter().any(|p| p.name == name) {
             return Err(ModellFehler::DoppelterPunkt { name });
@@ -728,7 +732,7 @@ impl ModellBauer {
         name: impl Into<String>,
         spalten: Vec<GroesseId>,
     ) -> Result<DatenreiheId, ModellFehler> {
-        let name = name.into().trim().to_owned();
+        let name = gefaltet(name.into().trim()).into_owned();
         pruefe_name(&name)?;
         if self.modell.datenreihe_namen.contains_key(&name) {
             return Err(ModellFehler::DoppelteDatenreihe { name });
@@ -906,7 +910,7 @@ impl Modell {
     /// Kennung der Datenreihe mit diesem Namen.
     #[must_use]
     pub fn datenreihe_id(&self, name: &str) -> Option<DatenreiheId> {
-        self.datenreihe_namen.get(name).copied()
+        self.datenreihe_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Block zur Kennung, `None` bei fremder Kennung.
@@ -918,13 +922,13 @@ impl Modell {
     /// Kennung der Größe mit diesem Namen.
     #[must_use]
     pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
-        self.groesse_namen.get(name).copied()
+        self.groesse_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Kennung des Blocks mit diesem Namen.
     #[must_use]
     pub fn block_id(&self, name: &str) -> Option<BlockId> {
-        self.block_namen.get(name).copied()
+        self.block_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Name einer Größe für Meldungen; bei fremder Kennung deren Kurzform.
@@ -947,6 +951,7 @@ impl Modell {
     /// Punkt mit diesem Namen.
     #[must_use]
     pub fn punkt(&self, name: &str) -> Option<&Punkt> {
+        let name = gefaltet(name);
         self.punkte.iter().find(|p| p.name == name)
     }
 
