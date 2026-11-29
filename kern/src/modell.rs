@@ -1,16 +1,18 @@
-//! Datenmodell (Kern v5, Teilmenge): Größen, Blöcke und Punkte.
+//! Datenmodell (Kern v5, Teilmenge): Größen, Blöcke, Punkte und Datenreihen.
 //!
 //! Ein [`Modell`] entsteht nur über den [`ModellBauer`] (oder den Leser in
 //! [`crate::lesen`], der ihn benutzt). Der Bauer prüft jeden Eintrag beim Anlegen.
 //! Ein fertiges Modell hat daher nur gültige Kennungen, eindeutige Namen,
 //! keine leeren Blöcke, geordnete Bereiche und Punkte nur mit angelegten Größen.
+//! Datenreihen haben nur angelegte, verschiedene Spalten, Zeilen mit genau einem Wert
+//! je Spalte und nur positive, endliche Werte und Unschärfen.
 
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
-use crate::id::{BlockId, GroesseId, TypVec};
+use crate::id::{BlockId, DatenreiheId, GroesseId, TypVec};
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,6 +282,91 @@ impl Punkt {
     }
 }
 
+/// Ein Wert einer Datenreihe, wahlweise mit eigener Unschärfe.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zelle {
+    wert: f64,
+    unschaerfe: Option<f64>,
+}
+
+impl Zelle {
+    /// Zelle mit Wert und wahlweise eigener Unschärfe (absolute halbe Breite).
+    /// Geprüft wird beim Anlegen der Zeile im [`ModellBauer`].
+    #[must_use]
+    pub fn neu(wert: f64, unschaerfe: Option<f64>) -> Self {
+        Self { wert, unschaerfe }
+    }
+
+    /// Der Wert, positiv und endlich.
+    #[must_use]
+    pub fn wert(&self) -> f64 {
+        self.wert
+    }
+
+    /// Die eigene Unschärfe der Zelle, ohne die der Spalte.
+    #[must_use]
+    pub fn eigene_unschaerfe(&self) -> Option<f64> {
+        self.unschaerfe
+    }
+}
+
+/// Eine Datenreihe: Spalten (Größen des Modells) und Zeilen mit je einem Wert pro Spalte.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Datenreihe {
+    name: String,
+    spalten: Vec<GroesseId>,
+    unschaerfe: Vec<Option<f64>>,
+    unschaerfe_gesetzt: bool,
+    zellen: Vec<Zelle>,
+}
+
+impl Datenreihe {
+    /// Name, im Modell eindeutig.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Die Spalten, jede Größe höchstens einmal, mindestens eine.
+    #[must_use]
+    pub fn spalten(&self) -> &[GroesseId] {
+        &self.spalten
+    }
+
+    /// Unschärfe je Spalte (absolute halbe Breite), `None` ohne Angabe.
+    #[must_use]
+    pub fn spalten_unschaerfe(&self) -> &[Option<f64>] {
+        &self.unschaerfe
+    }
+
+    /// Stelle der Spalte einer Größe.
+    #[must_use]
+    pub fn spalte(&self, groesse: GroesseId) -> Option<usize> {
+        self.spalten.iter().position(|g| *g == groesse)
+    }
+
+    /// Anzahl der Zeilen.
+    #[must_use]
+    pub fn zeilenzahl(&self) -> usize {
+        self.zellen.len() / self.spalten.len().max(1)
+    }
+
+    /// Die Zeilen in der Reihenfolge der Angabe, jede mit genau einer Zelle je Spalte.
+    #[must_use]
+    pub fn zeilen(&self) -> impl ExactSizeIterator<Item = &[Zelle]> {
+        self.zellen.chunks_exact(self.spalten.len().max(1))
+    }
+
+    /// Wirksame Unschärfe einer Zelle in der Spalte an Stelle `spalte`:
+    /// ihre eigene, sonst die der Spalte.
+    #[must_use]
+    pub fn unschaerfe(&self, spalte: usize, zelle: &Zelle) -> Option<f64> {
+        zelle
+            .unschaerfe
+            .or_else(|| self.unschaerfe.get(spalte).copied().flatten())
+    }
+}
+
 /// Fehler beim Aufbau eines Modells.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModellFehler {
@@ -343,6 +430,49 @@ pub enum ModellFehler {
     },
     /// Mehr Einträge, als eine Kennung fassen kann.
     ZuVieleEintraege,
+    /// Eine Datenreihe dieses Namens ist schon angelegt.
+    DoppelteDatenreihe {
+        /// Der Name.
+        name: String,
+    },
+    /// Eine Datenreihe hat keine Spalte.
+    DatenreiheOhneSpalte {
+        /// Name der Datenreihe.
+        name: String,
+    },
+    /// Eine Datenreihe nennt eine Größe mehrfach als Spalte.
+    DoppelteSpalte {
+        /// Name der Datenreihe.
+        reihe: String,
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Eine Kennung einer Datenreihe gehört nicht zu diesem Modell.
+    FremdeDatenreihe {
+        /// Die Kennung.
+        reihe: DatenreiheId,
+    },
+    /// Eine Zeile oder Unschärfe-Angabe hat nicht so viele Werte, wie die Reihe Spalten hat.
+    FalscheWertezahl {
+        /// Name der Datenreihe.
+        reihe: String,
+        /// Zahl der Spalten.
+        erwartet: usize,
+        /// Zahl der Werte.
+        gefunden: usize,
+    },
+    /// Ein Wert oder eine Unschärfe einer Datenreihe ist null oder negativ.
+    DatenNichtPositiv {
+        /// Name der Datenreihe.
+        reihe: String,
+        /// Der Wert.
+        wert: f64,
+    },
+    /// Eine Datenreihe hat schon eine Unschärfe je Spalte.
+    DoppelteUnschaerfe {
+        /// Name der Datenreihe.
+        reihe: String,
+    },
 }
 
 impl fmt::Display for ModellFehler {
@@ -377,6 +507,35 @@ impl fmt::Display for ModellFehler {
                 write!(f, "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach")
             }
             Self::ZuVieleEintraege => write!(f, "zu viele Einträge für eine Kennung"),
+            Self::DoppelteDatenreihe { name } => {
+                write!(f, "Datenreihe \"{name}\" ist doppelt angelegt")
+            }
+            Self::DatenreiheOhneSpalte { name } => {
+                write!(f, "Datenreihe \"{name}\" hat keine Spalte")
+            }
+            Self::DoppelteSpalte { reihe, groesse } => write!(
+                f,
+                "Datenreihe \"{reihe}\" nennt Größe \"{groesse}\" mehrfach als Spalte"
+            ),
+            Self::FremdeDatenreihe { reihe } => {
+                write!(f, "Kennung {reihe:?} gehört nicht zu diesem Modell")
+            }
+            Self::FalscheWertezahl {
+                reihe,
+                erwartet,
+                gefunden,
+            } => write!(
+                f,
+                "Datenreihe \"{reihe}\" hat {erwartet} Spalten, angegeben sind {gefunden} Werte"
+            ),
+            Self::DatenNichtPositiv { reihe, wert } => write!(
+                f,
+                "Datenreihe \"{reihe}\": {wert} ist nicht positiv, Werte und Unschärfen müssen über null liegen"
+            ),
+            Self::DoppelteUnschaerfe { reihe } => write!(
+                f,
+                "Datenreihe \"{reihe}\" hat ihre Unschärfe je Spalte schon"
+            ),
         }
     }
 }
@@ -519,11 +678,141 @@ impl ModellBauer {
         Ok(())
     }
 
+    /// Legt eine leere Datenreihe mit ihren Spalten an.
+    ///
+    /// # Errors
+    /// Leerer oder doppelter Name, keine Spalte, fremde Kennung, Spalte doppelt.
+    pub fn datenreihe(
+        &mut self,
+        name: impl Into<String>,
+        spalten: Vec<GroesseId>,
+    ) -> Result<DatenreiheId, ModellFehler> {
+        let name = name.into().trim().to_owned();
+        if name.is_empty() {
+            return Err(ModellFehler::UngueltigerName { name });
+        }
+        if self.modell.datenreihe_namen.contains_key(&name) {
+            return Err(ModellFehler::DoppelteDatenreihe { name });
+        }
+        if spalten.is_empty() {
+            return Err(ModellFehler::DatenreiheOhneSpalte { name });
+        }
+        let mut gesehen = BTreeSet::new();
+        for groesse in &spalten {
+            let eintrag = self.pruefe_kennung(*groesse)?;
+            if !gesehen.insert(*groesse) {
+                return Err(ModellFehler::DoppelteSpalte {
+                    reihe: name,
+                    groesse: eintrag.name.clone(),
+                });
+            }
+        }
+        let id = self
+            .modell
+            .datenreihen
+            .anhaengen(Datenreihe {
+                name: name.clone(),
+                unschaerfe: vec![None; spalten.len()],
+                unschaerfe_gesetzt: false,
+                spalten,
+                zellen: Vec::new(),
+            })
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        self.modell.datenreihe_namen.insert(name, id);
+        Ok(id)
+    }
+
+    /// Kennung einer schon angelegten Datenreihe.
+    #[must_use]
+    pub fn datenreihe_id(&self, name: &str) -> Option<DatenreiheId> {
+        self.modell.datenreihe_id(name)
+    }
+
+    /// Setzt die Unschärfe je Spalte (absolute halbe Breite, `None` ohne Angabe), einmal je Reihe.
+    ///
+    /// # Errors
+    /// Fremde Kennung, schon gesetzt, falsche Zahl der Werte, Wert nicht positiv oder nicht endlich.
+    pub fn datenreihe_unschaerfe(
+        &mut self,
+        reihe: DatenreiheId,
+        unschaerfe: Vec<Option<f64>>,
+    ) -> Result<(), ModellFehler> {
+        let eintrag = self
+            .modell
+            .datenreihen
+            .get_mut(reihe)
+            .ok_or(ModellFehler::FremdeDatenreihe { reihe })?;
+        if eintrag.unschaerfe_gesetzt {
+            return Err(ModellFehler::DoppelteUnschaerfe {
+                reihe: eintrag.name.clone(),
+            });
+        }
+        pruefe_daten(
+            &eintrag.name,
+            eintrag.spalten.len(),
+            unschaerfe.iter().flatten().copied(),
+            unschaerfe.len(),
+        )?;
+        eintrag.unschaerfe = unschaerfe;
+        eintrag.unschaerfe_gesetzt = true;
+        Ok(())
+    }
+
+    /// Hängt eine Zeile an eine Datenreihe an.
+    ///
+    /// # Errors
+    /// Fremde Kennung, falsche Zahl der Werte, Wert oder Unschärfe nicht positiv oder nicht endlich.
+    pub fn datenreihe_zeile(
+        &mut self,
+        reihe: DatenreiheId,
+        zeile: Vec<Zelle>,
+    ) -> Result<(), ModellFehler> {
+        let eintrag = self
+            .modell
+            .datenreihen
+            .get_mut(reihe)
+            .ok_or(ModellFehler::FremdeDatenreihe { reihe })?;
+        let zahlen = zeile
+            .iter()
+            .flat_map(|z| std::iter::once(z.wert).chain(z.unschaerfe));
+        pruefe_daten(&eintrag.name, eintrag.spalten.len(), zahlen, zeile.len())?;
+        eintrag.zellen.extend(zeile);
+        Ok(())
+    }
+
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
     pub fn fertig(self) -> Modell {
         self.modell
     }
+}
+
+/// Prüft Zahl und Werte einer Zeile oder Unschärfe-Angabe einer Datenreihe.
+fn pruefe_daten(
+    reihe: &str,
+    erwartet: usize,
+    zahlen: impl Iterator<Item = f64>,
+    gefunden: usize,
+) -> Result<(), ModellFehler> {
+    if gefunden != erwartet {
+        return Err(ModellFehler::FalscheWertezahl {
+            reihe: reihe.to_owned(),
+            erwartet,
+            gefunden,
+        });
+    }
+    for wert in zahlen {
+        if !wert.is_finite() {
+            return Err(ModellFehler::NichtEndlich);
+        }
+        if wert <= 0.0 {
+            return Err(ModellFehler::DatenNichtPositiv {
+                reihe: reihe.to_owned(),
+                wert,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Ein geprüftes Modell. Entsteht nur über [`ModellBauer`] oder den Leser.
@@ -532,8 +821,10 @@ pub struct Modell {
     groessen: TypVec<GroesseId, Groesse>,
     bloecke: TypVec<BlockId, Block>,
     punkte: Vec<Punkt>,
+    datenreihen: TypVec<DatenreiheId, Datenreihe>,
     groesse_namen: HashMap<String, GroesseId>,
     block_namen: HashMap<String, BlockId>,
+    datenreihe_namen: HashMap<String, DatenreiheId>,
 }
 
 impl Modell {
@@ -559,6 +850,24 @@ impl Modell {
     #[must_use]
     pub fn groesse(&self, id: GroesseId) -> Option<&Groesse> {
         self.groessen.get(id)
+    }
+
+    /// Alle Datenreihen.
+    #[must_use]
+    pub fn datenreihen(&self) -> &TypVec<DatenreiheId, Datenreihe> {
+        &self.datenreihen
+    }
+
+    /// Datenreihe zur Kennung, `None` bei fremder Kennung.
+    #[must_use]
+    pub fn datenreihe(&self, id: DatenreiheId) -> Option<&Datenreihe> {
+        self.datenreihen.get(id)
+    }
+
+    /// Kennung der Datenreihe mit diesem Namen.
+    #[must_use]
+    pub fn datenreihe_id(&self, name: &str) -> Option<DatenreiheId> {
+        self.datenreihe_namen.get(name).copied()
     }
 
     /// Block zur Kennung, `None` bei fremder Kennung.

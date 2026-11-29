@@ -8,6 +8,9 @@
 //! block <Name>: waage a, b | c, d
 //! block <Name>: staerke a^1 * b^-0.75 * c^2
 //! punkt <Name>: a = 1.0, b = 2e3
+//! daten <Name>: a, b
+//! unschaerfe <Name>: 0.25, -
+//! zeile <Name>: 21.5, 0.030±0.005
 //! ```
 //! `a >= b` wird als Ungleichung `b <= a` gespeichert.
 //! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
@@ -15,14 +18,19 @@
 //! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
 //! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
 //! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
-//! Zuerst werden alle `groesse`-Zeilen gelesen, danach Blöcke und Punkte.
+//! Zuerst werden alle `groesse`-Zeilen gelesen, danach Blöcke, Punkte und Datenreihen.
+//!
+//! Eine Datenreihe beginnt mit `daten` und ihren Spalten. Danach, unter ihrem Namen:
+//! wahlweise einmal `unschaerfe` mit der absoluten halben Breite je Spalte (`-` für keine
+//! Angabe), und je Messung eine `zeile` mit einem Wert je Spalte. Eine Zelle darf ihre
+//! eigene Unschärfe tragen: `0.030±0.005` (oder `0.030+-0.005`).
 
 use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::{self, FormelFehler};
 use crate::modell::{
-    Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
+    Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Zelle,
 };
 
 /// Seite einer Gleichung oder Ungleichung.
@@ -37,7 +45,7 @@ pub enum Seite {
 /// Ursache eines Lesefehlers.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LeseUrsache {
-    /// Die Zeile beginnt nicht mit `groesse`, `block` oder `punkt`.
+    /// Die Zeile beginnt nicht mit einem bekannten Schlüsselwort.
     UnbekannteZeile {
         /// Das erste Wort der Zeile.
         wort: String,
@@ -89,6 +97,16 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
+    /// `unschaerfe` oder `zeile` nennt eine Datenreihe, die (noch) nicht mit `daten` angelegt ist.
+    UnbekannteDatenreihe {
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Wert einer Datenreihe ist weder Zahl noch `zahl±zahl` (in `unschaerfe`: Zahl oder `-`).
+    DatenwertUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
     /// Eine Seite einer Formel ist fehlerhaft.
     Formel {
         /// Welche Seite.
@@ -114,7 +132,7 @@ impl fmt::Display for LeseUrsache {
         match self {
             Self::UnbekannteZeile { wort } => write!(
                 f,
-                "\"{wort}\": Zeile muss mit groesse, block oder punkt beginnen"
+                "\"{wort}\": Zeile muss mit groesse, block, punkt, daten, unschaerfe oder zeile beginnen"
             ),
             Self::NameFehlt => write!(f, "Name der Größe fehlt"),
             Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
@@ -142,6 +160,13 @@ impl fmt::Display for LeseUrsache {
             }
             Self::PunktwertUnlesbar { text } => {
                 write!(f, "\"{text}\" ist nicht von der Form name = zahl")
+            }
+            Self::UnbekannteDatenreihe { name } => write!(
+                f,
+                "Datenreihe \"{name}\" ist nicht angelegt, zuerst daten {name}: ... schreiben"
+            ),
+            Self::DatenwertUnlesbar { text } => {
+                write!(f, "\"{text}\" ist weder Zahl noch zahl±unschärfe")
             }
             Self::Formel { seite, fehler } => {
                 let seite = match seite {
@@ -179,7 +204,9 @@ impl Error for LeseFehler {
             | LeseUrsache::StaerkeUnlesbar { .. }
             | LeseUrsache::UnbekannteGroesse { .. }
             | LeseUrsache::UnbekannteGroesseImPunkt { .. }
-            | LeseUrsache::PunktwertUnlesbar { .. } => None,
+            | LeseUrsache::PunktwertUnlesbar { .. }
+            | LeseUrsache::UnbekannteDatenreihe { .. }
+            | LeseUrsache::DatenwertUnlesbar { .. } => None,
         }
     }
 }
@@ -220,7 +247,7 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
                     .groesse(groesse)
                     .map_err(|f| mit_zeile(zeile)(f.into()))?;
             }
-            "block" | "punkt" => {}
+            "block" | "punkt" | "daten" | "unschaerfe" | "zeile" => {}
             andere => {
                 return Err(mit_zeile(zeile)(LeseUrsache::UnbekannteZeile {
                     wort: andere.to_owned(),
@@ -228,11 +255,14 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
             }
         }
     }
-    // Zweiter Durchgang: Blöcke und Punkte.
+    // Zweiter Durchgang: Blöcke, Punkte und Datenreihen.
     for &(zeile, wort, rest) in &zeilen {
         let ergebnis = match wort {
             "block" => lies_block(rest, &mut bauer),
             "punkt" => lies_punkt(rest, &mut bauer),
+            "daten" => lies_daten(rest, &mut bauer),
+            "unschaerfe" => lies_unschaerfe(rest, &mut bauer),
+            "zeile" => lies_zeile(rest, &mut bauer),
             _ => Ok(()),
         };
         ergebnis.map_err(mit_zeile(zeile))?;
@@ -445,6 +475,67 @@ fn lies_punkt(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
             })
             .collect::<Result<Vec<_>, LeseUrsache>>()?;
     bauer.punkt(name, werte)?;
+    Ok(())
+}
+
+fn lies_daten(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
+    let (name, text) = name_und_rest(rest)?;
+    let spalten = liste(bauer, text)?;
+    bauer.datenreihe(name, spalten)?;
+    Ok(())
+}
+
+fn reihe(
+    bauer: &ModellBauer,
+    rest: &str,
+) -> Result<(crate::id::DatenreiheId, Vec<String>), LeseUrsache> {
+    let (name, text) = name_und_rest(rest)?;
+    let id = bauer
+        .datenreihe_id(name)
+        .ok_or_else(|| LeseUrsache::UnbekannteDatenreihe {
+            name: name.to_owned(),
+        })?;
+    let werte = text.split(',').map(|w| w.trim().to_owned()).collect();
+    Ok((id, werte))
+}
+
+fn zahl(text: &str) -> Result<f64, LeseUrsache> {
+    text.trim()
+        .parse()
+        .map_err(|_| LeseUrsache::DatenwertUnlesbar {
+            text: text.trim().to_owned(),
+        })
+}
+
+fn lies_unschaerfe(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
+    let (id, werte) = reihe(bauer, rest)?;
+    let unschaerfe = werte
+        .iter()
+        .map(|w| {
+            if w == "-" {
+                Ok(None)
+            } else {
+                zahl(w).map(Some)
+            }
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    bauer.datenreihe_unschaerfe(id, unschaerfe)?;
+    Ok(())
+}
+
+fn lies_zeile(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
+    let (id, werte) = reihe(bauer, rest)?;
+    let zellen = werte
+        .iter()
+        .map(|w| {
+            let geteilt = w.split_once('±').or_else(|| w.split_once("+-"));
+            match geteilt {
+                Some((wert, unschaerfe)) => Ok(Zelle::neu(zahl(wert)?, Some(zahl(unschaerfe)?))),
+                None => Ok(Zelle::neu(zahl(w)?, None)),
+            }
+        })
+        .collect::<Result<Vec<_>, LeseUrsache>>()?;
+    bauer.datenreihe_zeile(id, zellen)?;
     Ok(())
 }
 
@@ -694,6 +785,76 @@ mod tests {
         assert!(matches!(
             zeile_und(&format!("{KOPF}punkt P: a 1")),
             (3, LeseUrsache::PunktwertUnlesbar { .. })
+        ));
+    }
+
+    #[test]
+    fn liest_datenreihe() {
+        let modell = lies_modell(&format!(
+            "{KOPF}daten R: a, b\nunschaerfe R: -, 0.5\nzeile R: 1, 2\nzeile R: 3, 4±0.1\nzeile R: 5+-0.2, 6\n"
+        ))
+        .unwrap();
+        let reihe = modell
+            .datenreihe(modell.datenreihe_id("R").unwrap())
+            .unwrap();
+        assert_eq!(reihe.zeilenzahl(), 3);
+        let zeilen: Vec<&[Zelle]> = reihe.zeilen().collect();
+        let wirksam: Vec<(f64, Option<f64>)> = zeilen
+            .iter()
+            .flat_map(|z| z.iter().enumerate())
+            .map(|(spalte, zelle)| (zelle.wert(), reihe.unschaerfe(spalte, zelle)))
+            .collect();
+        assert_eq!(
+            wirksam,
+            vec![
+                (1.0, None),
+                (2.0, Some(0.5)),
+                (3.0, None),
+                (4.0, Some(0.1)),
+                (5.0, Some(0.2)),
+                (6.0, Some(0.5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn fehler_in_datenreihen() {
+        let zeile_und = |rest: &str| {
+            let f = fehler(&format!("{KOPF}daten R: a, b\n{rest}"));
+            (f.zeile, f.ursache)
+        };
+        assert!(matches!(
+            zeile_und("zeile Q: 1, 2"),
+            (4, LeseUrsache::UnbekannteDatenreihe { .. })
+        ));
+        assert!(matches!(
+            zeile_und("zeile R: 1, x"),
+            (4, LeseUrsache::DatenwertUnlesbar { .. })
+        ));
+        assert!(matches!(
+            zeile_und("zeile R: 1"),
+            (
+                4,
+                LeseUrsache::Modell(ModellFehler::FalscheWertezahl { .. })
+            )
+        ));
+        assert!(matches!(
+            zeile_und("zeile R: 1, 0"),
+            (
+                4,
+                LeseUrsache::Modell(ModellFehler::DatenNichtPositiv { .. })
+            )
+        ));
+        assert!(matches!(
+            zeile_und("unschaerfe R: 1, 1\nunschaerfe R: 1, 1"),
+            (
+                5,
+                LeseUrsache::Modell(ModellFehler::DoppelteUnschaerfe { .. })
+            )
+        ));
+        assert!(matches!(
+            zeile_und("daten S: a, a"),
+            (4, LeseUrsache::Modell(ModellFehler::DoppelteSpalte { .. }))
         ));
     }
 }

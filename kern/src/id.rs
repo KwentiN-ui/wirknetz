@@ -54,6 +54,11 @@ kennung!(
     BlockId,
     "B"
 );
+kennung!(
+    /// Kennung einer Datenreihe in einem [`crate::Modell`].
+    DatenreiheId,
+    "D"
+);
 
 /// Ein Vektor, der nur über seinen Kennungstyp `I` adressiert wird.
 #[derive(Clone, PartialEq)]

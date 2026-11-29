@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod abgleich;
 pub mod antwort;
 pub mod ausdruck;
 pub mod id;
@@ -17,16 +18,21 @@ pub mod modell;
 pub mod rechnen;
 pub mod struktur;
 
+pub use abgleich::{
+    ANTEIL_UNBESTIMMT, Abgleich, AbgleichFehler, Abgleichsfrage, Festlegung, FreierWert, Freiheit,
+    GRENZE_FEST, Halt, Rand, Rolle, SCHWELLE_UNBESTIMMT, Stand, Vergleich, gleiche_ab,
+};
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Ergebnis, Exponent, FAKTOR_NAH_MAX,
     FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
     SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion, lies_zahl};
-pub use id::{BlockId, GroesseId, TypVec};
+pub use id::{BlockId, DatenreiheId, GroesseId, TypVec};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
-    Art, Bereich, Block, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt, StaerkePort,
+    Art, Bereich, Block, Datenreihe, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt,
+    StaerkePort, Zelle,
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
