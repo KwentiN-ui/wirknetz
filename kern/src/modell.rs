@@ -384,7 +384,13 @@ pub enum ModellFehler {
         /// Der Name.
         name: String,
     },
-    /// Der Name ist in Formeln eine Konstante (`pi`) und kann keine Größe benennen.
+    /// Ein Name enthält ein kombinierendes Zeichen (U+0300 bis U+036F), etwa `u` mit
+    /// nachgestelltem Trema statt `ü`.
+    ZusammengesetztesZeichen {
+        /// Der Name.
+        name: String,
+    },
+    /// Der Name ist in Formeln eine Konstante (`pi`, `π`) und kann keine Größe benennen.
     ReservierterName {
         /// Der Name.
         name: String,
@@ -492,6 +498,10 @@ pub enum ModellFehler {
 impl fmt::Display for ModellFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ZusammengesetztesZeichen { name } => write!(
+                f,
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+            ),
             Self::UngueltigerName { name } => write!(
                 f,
                 "\"{name}\" ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
@@ -560,15 +570,23 @@ impl fmt::Display for ModellFehler {
 
 impl Error for ModellFehler {}
 
-/// Namen, die in Formeln Konstanten sind und daher keine Größe benennen können.
-pub const KONSTANTEN: [&str; 1] = ["pi"];
+use crate::ausdruck::kombinierendes_zeichen;
+pub use crate::ausdruck::{KONSTANTEN, ist_groessenname};
 
-/// `true`, wenn `name` ein gültiger Name einer Größe ist.
-#[must_use]
-pub fn ist_groessenname(name: &str) -> bool {
-    let mut zeichen = name.chars();
-    zeichen.next().is_some_and(|z| z.is_ascii_alphabetic())
-        && zeichen.all(|z| z.is_ascii_alphanumeric() || z == '_')
+/// Prüft den Namen eines Blocks, Punkts oder einer Datenreihe: nicht leer, ohne
+/// kombinierende Zeichen. Leerzeichen und andere Zeichen sind erlaubt.
+fn pruefe_name(name: &str) -> Result<(), ModellFehler> {
+    if name.is_empty() {
+        return Err(ModellFehler::UngueltigerName {
+            name: name.to_owned(),
+        });
+    }
+    if kombinierendes_zeichen(name).is_some() {
+        return Err(ModellFehler::ZusammengesetztesZeichen {
+            name: name.to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// Baut ein [`Modell`] Eintrag für Eintrag und prüft dabei jeden Eintrag.
@@ -595,6 +613,9 @@ impl ModellBauer {
     /// # Errors
     /// Ungültiger oder doppelter Name, zu viele Größen.
     pub fn groesse(&mut self, groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+        if kombinierendes_zeichen(&groesse.name).is_some() {
+            return Err(ModellFehler::ZusammengesetztesZeichen { name: groesse.name });
+        }
         if !ist_groessenname(&groesse.name) {
             return Err(ModellFehler::UngueltigerName { name: groesse.name });
         }
@@ -632,9 +653,7 @@ impl ModellBauer {
         inhalt: Inhalt,
     ) -> Result<BlockId, ModellFehler> {
         let name = name.into().trim().to_owned();
-        if name.is_empty() {
-            return Err(ModellFehler::UngueltigerName { name });
-        }
+        pruefe_name(&name)?;
         if self.modell.block_namen.contains_key(&name) {
             return Err(ModellFehler::DoppelterBlock { name });
         }
@@ -679,9 +698,7 @@ impl ModellBauer {
         werte: Vec<(GroesseId, f64)>,
     ) -> Result<(), ModellFehler> {
         let name = name.into().trim().to_owned();
-        if name.is_empty() {
-            return Err(ModellFehler::UngueltigerName { name });
-        }
+        pruefe_name(&name)?;
         if self.modell.punkte.iter().any(|p| p.name == name) {
             return Err(ModellFehler::DoppelterPunkt { name });
         }
@@ -712,9 +729,7 @@ impl ModellBauer {
         spalten: Vec<GroesseId>,
     ) -> Result<DatenreiheId, ModellFehler> {
         let name = name.into().trim().to_owned();
-        if name.is_empty() {
-            return Err(ModellFehler::UngueltigerName { name });
-        }
+        pruefe_name(&name)?;
         if self.modell.datenreihe_namen.contains_key(&name) {
             return Err(ModellFehler::DoppelteDatenreihe { name });
         }

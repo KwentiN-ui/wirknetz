@@ -172,6 +172,10 @@ pub enum Ende {
     NichtLoesbar {
         /// Faktor des Punkts, der nicht lösbar war.
         faktor: f64,
+        /// Faktor des letzten gelösten Punkts dieser Seite (1 für den Ort). Ein
+        /// Zwischenpunkt der Schrittsuche jenseits des letzten Rasterpunkts steht als
+        /// letzter Punkt im Verlauf.
+        erreicht: f64,
         /// Fehler des Lösers, der seinerseits Bereiche nennt.
         fehler: RechenFehler,
     },
@@ -183,6 +187,10 @@ pub enum Ende {
     AstEndet {
         /// Faktor des Punkts, den der Ast nicht mehr erreicht.
         faktor: f64,
+        /// Faktor des letzten Punkts auf dem Ast (1 für den Ort). Ein Zwischenpunkt der
+        /// Schrittsuche jenseits des letzten Rasterpunkts steht als letzter Punkt im
+        /// Verlauf, damit die Kurve bis an das Ende des Astes reicht.
+        erreicht: f64,
     },
 }
 
@@ -195,6 +203,13 @@ enum Fehlschlag {
     Ast,
     /// Auch mit Anläufen keine Lösung.
     Rechnen(RechenFehler),
+}
+
+/// Ein Schritt, der sein Ziel nicht erreicht: der Grund und der letzte passende
+/// Zwischenpunkt, falls einer über den Start hinaus kam.
+struct Abbruch {
+    grund: Fehlschlag,
+    zwischen: Option<Stand>,
 }
 
 impl From<RechenFehler> for Fehlschlag {
@@ -519,7 +534,7 @@ impl Rechner<'_, '_> {
     /// (siehe [`Stand::passt`]), braucht er einen Anlauf oder scheitert er, wird er
     /// halbiert und vom letzten passenden Zwischenpunkt aus weitergegangen, bis
     /// [`KLEINSTER_SCHRITT`] unterschritten ist. Zwischenpunkte dienen nur der Prüfung.
-    fn schreite(&self, von: &Stand, ziel: f64) -> Result<Stand, Fehlschlag> {
+    fn schreite(&self, von: &Stand, ziel: f64) -> Result<Stand, Box<Abbruch>> {
         let ln_ziel = ziel.ln();
         let mut aktuell = von.clone();
         let mut schritt = ln_ziel - von.punkt.faktor.ln();
@@ -548,10 +563,14 @@ impl Rechner<'_, '_> {
             }
             schritt = 0.5 * if am_ziel { rest } else { schritt };
             if schritt.abs() < KLEINSTER_SCHRITT {
-                return Err(letzter);
+                break;
             }
         }
-        Err(letzter)
+        let weiter = (aktuell.punkt.faktor.ln() - von.punkt.faktor.ln()).abs() > 0.0;
+        Err(Box::new(Abbruch {
+            grund: letzter,
+            zwischen: weiter.then_some(aktuell),
+        }))
     }
 
     fn punkt(
@@ -594,10 +613,20 @@ impl Rechner<'_, '_> {
             let von = staende.last().unwrap_or(ort);
             match self.schreite(von, faktor) {
                 Ok(stand) => staende.push(stand),
-                Err(fehlschlag) => {
+                Err(abbruch) => {
+                    let Abbruch {
+                        grund: fehlschlag,
+                        zwischen,
+                    } = *abbruch;
+                    staende.extend(zwischen);
+                    let erreicht = staende.last().unwrap_or(ort).punkt.faktor;
                     let ende = match fehlschlag {
-                        Fehlschlag::Anlauf | Fehlschlag::Ast => Ende::AstEndet { faktor },
-                        Fehlschlag::Rechnen(fehler) => Ende::NichtLoesbar { faktor, fehler },
+                        Fehlschlag::Anlauf | Fehlschlag::Ast => Ende::AstEndet { faktor, erreicht },
+                        Fehlschlag::Rechnen(fehler) => Ende::NichtLoesbar {
+                            faktor,
+                            erreicht,
+                            fehler,
+                        },
                     };
                     return Seite { staende, ende };
                 }

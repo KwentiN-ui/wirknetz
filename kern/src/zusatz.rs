@@ -116,6 +116,11 @@ impl Zusatzblock {
         if name.is_empty() {
             return Err(ZusatzFehler::NameLeer);
         }
+        if crate::ausdruck::kombinierendes_zeichen(name).is_some() {
+            return Err(ZusatzFehler::ZusammengesetztesZeichen {
+                name: name.to_owned(),
+            });
+        }
         if modell.block_id(name).is_some() {
             return Err(ZusatzFehler::NameImModell {
                 name: name.to_owned(),
@@ -223,6 +228,11 @@ pub enum ZusatzFehler {
     },
     /// Mehr Zusatzblöcke, als eine Kennung fassen kann.
     ZuViele,
+    /// Der Name enthält ein kombinierendes Zeichen (U+0300 bis U+036F).
+    ZusammengesetztesZeichen {
+        /// Der Name.
+        name: String,
+    },
 }
 
 impl fmt::Display for ZusatzFehler {
@@ -245,6 +255,10 @@ impl fmt::Display for ZusatzFehler {
                 write!(f, "zwei Zusatzblöcke heißen \"{name}\"")
             }
             Self::ZuViele => write!(f, "zu viele Zusatzblöcke"),
+            Self::ZusammengesetztesZeichen { name } => write!(
+                f,
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+            ),
         }
     }
 }
@@ -258,7 +272,8 @@ impl Error for ZusatzFehler {
             | Self::OhneGroesse { .. }
             | Self::NameImModell { .. }
             | Self::Doppelt { .. }
-            | Self::ZuViele => None,
+            | Self::ZuViele
+            | Self::ZusammengesetztesZeichen { .. } => None,
         }
     }
 }
