@@ -22,7 +22,7 @@ pub mod zusatz;
 
 pub use abgleich::{
     ANTEIL_UNBESTIMMT, Abgleich, AbgleichFehler, Abgleichsfrage, Begrenzung, Festlegung,
-    FreierWert, Freiheit, GRENZE_FEST, Halt, Rolle, SCHWELLE_UNBESTIMMT, Stand, Vergleich,
+    FreierWert, Freiheit, GRENZE_FEST, Halt, Rolle, SCHWELLE_UNBESTIMMT, Stand, Vergleich, Vorgabe,
     gleiche_ab,
 };
 pub use antwort::{

@@ -20,7 +20,7 @@
 //! [`Halt`], die Eigenrichtungen von `JᵀJ` als [`Freiheit`]en und je Messwert der
 //! [`Vergleich`] mit dem Modell. Es enthält nur Kennungen und Zahlen.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
@@ -69,6 +69,24 @@ pub enum Rolle {
     Eingestellt,
     /// Wird mit dem Modell verglichen; gesuchte Größe der Frage.
     Gemessen,
+}
+
+/// Woher ein vorgegebener Wert einer Größe im Abgleich kommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Vorgabe {
+    /// Fester Wert.
+    Fest,
+    /// Startwert einer freien Größe.
+    Frei,
+}
+
+impl fmt::Display for Vorgabe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Fest => write!(f, "fester Wert"),
+            Self::Frei => write!(f, "Startwert"),
+        }
+    }
 }
 
 /// Eingaben eines Abgleichs.
@@ -201,6 +219,24 @@ pub enum AbgleichFehler {
     KeineGemesseneSpalte,
     /// Keine Größe ist frei.
     KeineFreieGroesse,
+    /// Ein fester Wert oder Startwert ist nicht positiv oder nicht endlich.
+    UngueltigerWert {
+        /// Name der Größe.
+        name: String,
+        /// Fester Wert oder Startwert.
+        vorgabe: Vorgabe,
+        /// Der Wert.
+        wert: f64,
+    },
+    /// Keine eingestellte Spalte wirkt auf eine gemessene, die Reihe hat aber mehrere Zeilen:
+    /// Das Modell gäbe für jede Zeile denselben Wert.
+    KeineEingestellteWirkt {
+        /// Namen der eingestellten Spalten.
+        spalten: Vec<String>,
+        /// Feste Größen im Ausschnitt, an denen der Weg von den Spalten zu den gemessenen
+        /// endet; leer, wenn die Struktur keine solche zeigt.
+        abgeschnitten_durch: Vec<String>,
+    },
     /// Weniger Messwerte als freie Größen.
     ZuWenigMesswerte {
         /// Zahl der Messwerte (Zeilen mal gemessene Spalten).
@@ -254,6 +290,32 @@ impl fmt::Display for AbgleichFehler {
             Self::KeineFreieGroesse => {
                 write!(f, "keine Größe ist frei, es gibt nichts abzugleichen")
             }
+            Self::UngueltigerWert {
+                name,
+                vorgabe,
+                wert,
+            } => write!(
+                f,
+                "{vorgabe} von \"{name}\" ist {wert}, er muss positiv und endlich sein"
+            ),
+            Self::KeineEingestellteWirkt {
+                spalten,
+                abgeschnitten_durch,
+            } => {
+                write!(
+                    f,
+                    "eingestellte Spalten {} wirken auf keine gemessene Spalte, das Modell gibt für jede Zeile denselben Wert",
+                    liste(spalten)
+                )?;
+                if !abgeschnitten_durch.is_empty() {
+                    write!(
+                        f,
+                        "; den Weg schneidet {} ab, diese Größen nicht fest vorgeben",
+                        liste(abgeschnitten_durch)
+                    )?;
+                }
+                Ok(())
+            }
             Self::ZuWenigMesswerte { messwerte, freie } => write!(
                 f,
                 "{messwerte} Messwerte reichen nicht für {freie} freie Größen"
@@ -267,6 +329,15 @@ impl fmt::Display for AbgleichFehler {
             Self::Intern => write!(f, "interner Fehler im Abgleich"),
         }
     }
+}
+
+/// Namen in Anführungszeichen, durch Komma getrennt.
+fn liste(namen: &[String]) -> String {
+    namen
+        .iter()
+        .map(|n| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Error for AbgleichFehler {
@@ -283,6 +354,8 @@ impl Error for AbgleichFehler {
             | Self::SpalteFreiOderFest { .. }
             | Self::KeineGemesseneSpalte
             | Self::KeineFreieGroesse
+            | Self::UngueltigerWert { .. }
+            | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
             | Self::TeilweiseUnschaerfe { .. }
             | Self::Intern => None,
@@ -481,6 +554,7 @@ pub struct Abgleich {
     auswertungen: usize,
     gewichtet: bool,
     begrenzt_durch: Vec<Begrenzung>,
+    wirkungslos: Vec<GroesseId>,
     belegung: Belegung,
 }
 
@@ -542,6 +616,13 @@ impl Abgleich {
     #[must_use]
     pub fn begrenzt_durch(&self) -> &[Begrenzung] {
         &self.begrenzt_durch
+    }
+
+    /// Eingestellte Spalten, die auf keine gemessene Spalte wirken (nicht im Ausschnitt der
+    /// Frage), in der Reihenfolge der Reihe. Ihre Werte gehen in den Abgleich nicht ein.
+    #[must_use]
+    pub fn wirkungslose_spalten(&self) -> &[GroesseId] {
+        &self.wirkungslos
     }
 
     /// Feste und freie Größen mit ihren Werten am Abgleich. Mit Werten für die eingestellten
@@ -618,6 +699,20 @@ fn baue_auf<'m>(modell: &'m Modell, frage: &Abgleichsfrage) -> Result<Aufbau<'m>
     for g in alle {
         if !gesehen.insert(g) {
             return Err(AbgleichFehler::MehrfachAngegeben { name: name(g) });
+        }
+    }
+    let vorgaben = frage
+        .fest
+        .iter()
+        .map(|w| (w, Vorgabe::Fest))
+        .chain(frage.frei.iter().map(|w| (w, Vorgabe::Frei)));
+    for (&(g, wert), vorgabe) in vorgaben {
+        if !(wert.is_finite() && wert > 0.0) {
+            return Err(AbgleichFehler::UngueltigerWert {
+                name: name(g),
+                vorgabe,
+                wert,
+            });
         }
     }
     let rollen: HashMap<GroesseId, Rolle> = frage.rollen.iter().copied().collect();
@@ -1105,6 +1200,7 @@ pub fn gleiche_ab(
     let gepruefte = struktur
         .pruefe(&Frage::neu(bekannt, gesucht))
         .map_err(AbgleichFehler::Struktur)?;
+    let wirkungslos = wirkungslose_spalten(struktur, frage, &aufbau, &gepruefte)?;
     let grenzen = grenzen(&aufbau.bereiche);
     let theta: Vec<f64> = frage
         .frei
@@ -1132,7 +1228,78 @@ pub fn gleiche_ab(
             begrenzt: Vec::new(),
         },
     );
-    Ok(ergebnis(frage, &aufbau, &grenzen, &verlauf))
+    Ok(ergebnis(frage, &aufbau, &grenzen, &verlauf, &wirkungslos))
+}
+
+/// Eingestellte Spalten außerhalb des Ausschnitts. Wirkt keine und hat die Reihe mehrere
+/// Zeilen, ist das [`AbgleichFehler::KeineEingestellteWirkt`]. Nur Struktur, nichts je Zeile.
+fn wirkungslose_spalten(
+    struktur: &Struktur<'_>,
+    frage: &Abgleichsfrage,
+    aufbau: &Aufbau<'_>,
+    gepruefte: &GepruefteFrage<'_>,
+) -> Result<Vec<GroesseId>, AbgleichFehler> {
+    let im_ausschnitt: HashSet<GroesseId> = gepruefte.groessen_im_ausschnitt().collect();
+    let wirkungslos: Vec<GroesseId> = aufbau
+        .eingestellt
+        .iter()
+        .map(|(_, g)| *g)
+        .filter(|g| !im_ausschnitt.contains(g))
+        .collect();
+    if wirkungslos.is_empty()
+        || wirkungslos.len() < aufbau.eingestellt.len()
+        || aufbau.reihe.zeilenzahl() <= 1
+    {
+        return Ok(wirkungslos);
+    }
+    let modell = struktur.modell();
+    Err(AbgleichFehler::KeineEingestellteWirkt {
+        spalten: wirkungslos
+            .iter()
+            .map(|g| modell.name_oder_kennung(*g))
+            .collect(),
+        abgeschnitten_durch: abschneidende(struktur, frage, &wirkungslos, &im_ausschnitt)
+            .into_iter()
+            .map(|g| modell.name_oder_kennung(g))
+            .collect(),
+    })
+}
+
+/// Feste Größen im Ausschnitt, die von den Spalten aus über Blöcke und Größen außerhalb des
+/// Ausschnitts erreicht werden: Wären sie nicht fest, liefe die Wirkung der Spalten über sie
+/// in den Ausschnitt. Aufsteigend nach Kennung.
+fn abschneidende(
+    struktur: &Struktur<'_>,
+    frage: &Abgleichsfrage,
+    spalten: &[GroesseId],
+    im_ausschnitt: &HashSet<GroesseId>,
+) -> Vec<GroesseId> {
+    let fest: HashSet<GroesseId> = frage.fest.iter().map(|(g, _)| *g).collect();
+    let bekannt: HashSet<GroesseId> = frage
+        .fest
+        .iter()
+        .chain(&frage.frei)
+        .map(|(g, _)| *g)
+        .chain(frage.rollen.iter().map(|(g, _)| *g))
+        .collect();
+    let mut besucht: HashSet<GroesseId> = spalten.iter().copied().collect();
+    let mut offen: Vec<GroesseId> = spalten.to_vec();
+    let mut gefunden = BTreeSet::new();
+    while let Some(groesse) = offen.pop() {
+        for &block in struktur.bloecke_von(groesse) {
+            for &nachbar in struktur.groessen_von(block) {
+                if fest.contains(&nachbar) && im_ausschnitt.contains(&nachbar) {
+                    gefunden.insert(nachbar);
+                } else if !bekannt.contains(&nachbar)
+                    && !im_ausschnitt.contains(&nachbar)
+                    && besucht.insert(nachbar)
+                {
+                    offen.push(nachbar);
+                }
+            }
+        }
+    }
+    gefunden.into_iter().collect()
 }
 
 /// Eigenzerlegung von `JᵀJ` am Ende des Verfahrens mit der Streuung.
@@ -1256,6 +1423,7 @@ fn ergebnis(
     aufbau: &Aufbau<'_>,
     grenzen: &[Option<(f64, f64)>],
     verlauf: &Verlauf,
+    wirkungslos: &[GroesseId],
 ) -> Abgleich {
     let aus = &verlauf.aktuell;
     let zerlegung = Zerlegung::neu(aus, frage.frei.len(), aufbau.gewichtet);
@@ -1311,6 +1479,7 @@ fn ergebnis(
         auswertungen: verlauf.auswertungen,
         gewichtet: aufbau.gewichtet,
         begrenzt_durch: verlauf.begrenzt.clone(),
+        wirkungslos: wirkungslos.to_vec(),
         belegung,
     }
 }
