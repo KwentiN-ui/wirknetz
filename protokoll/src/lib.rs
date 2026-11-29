@@ -10,12 +10,17 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod abgleich;
 mod antwort;
 mod bild;
 mod fehler;
 mod frage;
 mod kennung;
 
+pub use abgleich::{
+    AbgleichAnfrage, AbgleichAntwort, Begrenzung, Datenreihe, Festlegung, FreiesErgebnis, Freiheit,
+    Halt, Kurve, Kurvenpunkt, Rand, SpaltenRolle, Stand, StartVorschlag, Vergleich, Zelle,
+};
 pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, BlockForm, BlockInfo,
     Ergebnis, Exponent, GroesseInfo, LadeFehler, Liste, ModellEintrag, ModellZustand, Nachweis,
@@ -25,7 +30,7 @@ pub use antwort::{
 pub use bild::{BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage};
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{Eintrag, Frage, Rolle, SuchAnfrage};
-pub use kennung::{BlockName, GroesseName, ModellName, PunktName};
+pub use kennung::{BlockName, GroesseName, ModellName, PunktName, ReiheName};
 
 /// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem
 /// Modell wächst, geht unbegrenzt zum Browser.

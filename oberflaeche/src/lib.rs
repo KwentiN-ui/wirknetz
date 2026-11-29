@@ -10,6 +10,8 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod abgleich;
+mod abgleich_ergebnis;
 mod antwort;
 pub mod api;
 mod arbeit;
@@ -45,7 +47,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
     }
 }
 
-/// Die Anwendung mit ihren zwei Seiten.
+/// Die Anwendung mit ihren Seiten: Modellliste, Frage, Abgleich.
 #[expect(
     clippy::must_use_candidate,
     reason = "das Makro component übernimmt must_use nicht auf die erzeugte Funktion"
@@ -66,6 +68,7 @@ pub fn App() -> impl IntoView {
                 }>
                     <Route path=StaticSegment("") view=liste::Modellliste/>
                     <Route path=(StaticSegment("modell"), ParamSegment("name")) view=arbeit::Arbeitsseite/>
+                    <Route path=(StaticSegment("modell"), ParamSegment("name"), StaticSegment("abgleich")) view=abgleich::Abgleichseite/>
                 </Routes>
             </main>
         </Router>

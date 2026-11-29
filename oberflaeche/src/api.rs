@@ -2,7 +2,10 @@
 //! `dienst` auf. Rechnen läuft auf einem Faden für blockierende Arbeit, nicht auf dem
 //! Laufzeit-Faden.
 
-use protokoll::{BlockInfo, Frage, GroesseInfo, Liste, ModellName, PunktInfo};
+use protokoll::{
+    AbgleichAnfrage, BlockInfo, Datenreihe, Frage, GroesseInfo, Liste, ModellName, PunktInfo,
+    StartVorschlag,
+};
 use serde::{Deserialize, Serialize};
 
 /// Was die Arbeitsseite beim Öffnen braucht: Angaben zu den Größen und Nachweisen aus der
@@ -15,6 +18,21 @@ pub struct Startdaten {
     pub nachweise: Vec<BlockInfo>,
     /// Punkte des Modells.
     pub punkte: Liste<PunktInfo>,
+}
+
+/// Was die Abgleichseite beim Öffnen braucht.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Abgleichstand {
+    /// Datenreihen des Modells mit ihren ersten Zeilen.
+    pub reihen: Liste<Datenreihe>,
+    /// Feste Größen der Anfrage in der Adresse.
+    pub fest: Vec<GroesseInfo>,
+    /// Freie Größen der Anfrage in der Adresse.
+    pub frei: Vec<GroesseInfo>,
+    /// Punkte des Modells.
+    pub punkte: Liste<PunktInfo>,
+    /// Größen der Art "unsicher" mit Startwert.
+    pub vorschlaege: Liste<StartVorschlag>,
 }
 
 pub use endpunkte::*;
@@ -31,12 +49,13 @@ mod endpunkte {
     use leptos::prelude::{ServerFnError, server};
     use leptos::server_fn::codec::Json;
     use protokoll::{
-        Antwort, BlockInfo, Frage, FrageFehler, GroesseInfo, Liste, ModellEintrag, SuchAnfrage,
+        AbgleichAnfrage, AbgleichAntwort, Antwort, BlockInfo, Frage, FrageFehler, GroesseInfo,
+        Liste, ModellEintrag, SuchAnfrage,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
 
-    use super::Startdaten;
+    use super::{Abgleichstand, Startdaten};
 
     #[cfg(feature = "ssr")]
     async fn im_dienst<T: Send + 'static>(
@@ -111,6 +130,41 @@ mod endpunkte {
     ) -> Result<Result<Antwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.frage(&frage)).await
     }
+
+    /// Datenreihen, Punkte und Vorschläge für die Abgleichseite, dazu die Angaben zu den
+    /// Größen der Adresse.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn abgleich_vorbereiten(
+        anfrage: AbgleichAnfrage,
+    ) -> Result<Result<Abgleichstand, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| {
+            let namen = |liste: &[(GroesseName, String)]| -> Vec<GroesseName> {
+                liste.iter().map(|(g, _)| g.clone()).collect()
+            };
+            Ok(Abgleichstand {
+                reihen: b.datenreihen(&anfrage.modell)?,
+                fest: b.beschreibe_groessen(&anfrage.modell, &namen(&anfrage.fest))?,
+                frei: b.beschreibe_groessen(&anfrage.modell, &namen(&anfrage.frei))?,
+                punkte: b.punkte(&anfrage.modell)?,
+                vorschlaege: b.startvorschlaege(&anfrage.modell)?,
+            })
+        })
+        .await
+    }
+
+    /// Abgleich rechnen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler des Abgleichs stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn abgleich_rechnen(
+        anfrage: AbgleichAnfrage,
+    ) -> Result<Result<AbgleichAntwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.gleiche_ab(&anfrage)).await
+    }
 }
 
 /// Die Adresse der Arbeitsseite für eine Frage.
@@ -124,6 +178,29 @@ pub fn adresse(frage: &Frage) -> String {
 #[must_use]
 pub fn frage_aus(modell: &ModellName, abfrage: &leptos_router::params::ParamsMap) -> Frage {
     Frage::aus_abfrage(
+        modell.clone(),
+        abfrage.into_iter().map(|(k, v)| (k.as_ref(), v)),
+    )
+}
+
+/// Die Adresse der Abgleichseite für eine Anfrage.
+#[must_use]
+pub fn abgleich_adresse(anfrage: &AbgleichAnfrage) -> String {
+    let paare: leptos_router::params::ParamsMap = anfrage.als_abfrage().into_iter().collect();
+    format!(
+        "/modell/{}/abgleich{}",
+        anfrage.modell,
+        paare.to_query_string()
+    )
+}
+
+/// Liest die Abgleich-Anfrage aus Modellname und Abfrageteil.
+#[must_use]
+pub fn abgleich_aus(
+    modell: &ModellName,
+    abfrage: &leptos_router::params::ParamsMap,
+) -> AbgleichAnfrage {
+    AbgleichAnfrage::aus_abfrage(
         modell.clone(),
         abfrage.into_iter().map(|(k, v)| (k.as_ref(), v)),
     )

@@ -49,3 +49,7 @@ name!(
     /// Name eines Punkts eines Modells.
     PunktName
 );
+name!(
+    /// Name einer Datenreihe eines Modells.
+    ReiheName
+);

@@ -81,15 +81,15 @@ pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
         .with_state(optionen)
 }
 
-/// `/modell/<name>` mit einem Namen, den der Bestand nicht führt, antwortet mit 404. Die
+/// `/modell/<name>` und `/modell/<name>/abgleich` mit einem Namen, den der Bestand nicht führt, antwortet mit 404. Die
 /// Seite selbst (mit ihrer Meldung) bleibt dieselbe.
 async fn unbekanntes_modell(bestand: &Bestand, anfrage: Request, weiter: Next) -> Response {
     let unbekannt = anfrage
         .uri()
         .path()
         .strip_prefix("/modell/")
-        .map(|rest| rest.trim_end_matches('/'))
-        .is_some_and(|name| !name.contains('/') && !bestand.kennt(&ModellName::neu(name)));
+        .and_then(|rest| rest.split('/').next())
+        .is_some_and(|name| !name.is_empty() && !bestand.kennt(&ModellName::neu(name)));
     let mut antwort = weiter.run(anfrage).await;
     if unbekannt && antwort.status() == StatusCode::OK {
         *antwort.status_mut() = StatusCode::NOT_FOUND;

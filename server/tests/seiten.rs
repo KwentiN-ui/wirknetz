@@ -59,6 +59,9 @@ async fn modellliste_und_arbeitsseite() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(text.contains("gibt_es_nicht"), "Meldung zum Modell fehlt");
 
+    let (status, _) = hole(app.clone(), "/modell/gibt_es_nicht/abgleich").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     // Die vom Server gelieferte Seite enthält die Antwort bereits: eps = 1.005e-3.
     let (status, text) = hole(app, FRAGE_A).await;
     assert_eq!(status, StatusCode::OK);
@@ -98,5 +101,33 @@ async fn kette_mit_100_000_bloecken_bleibt_klein() {
             text.len(),
             t.elapsed()
         );
+    }
+}
+
+/// Fall 1 aus M5 über die Adresse: Die Seite kommt mit Vorschlag, Freiheiten, Zeilen und
+/// Bild schon vom Server.
+const ABGLEICH: &str = "/modell/messgeraet_feld/abgleich?reihe=Feld_ab_zwei\
+    &eingestellt=last&gemessen=U&fest=L:0.2&fest=c:0.01&fest=b:0.076&fest=h:0.0133\
+    &fest=gE:9.81&frei=kd:1000&frei=E:3e9";
+
+#[tokio::test]
+async fn abgleichseite() {
+    let app = anwendung(modelle());
+    let (status, text) = hole(app.clone(), "/modell/messgeraet_feld/abgleich").await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in ["<h2>Eingabe</h2>", "Feld_gewichtet", "Noch kein Abgleich"] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+
+    let (status, text) = hole(app, ABGLEICH).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "Vorschlag aus den Daten",
+        "schwach, etwa",
+        "Freiheiten",
+        "Als Frage öffnen",
+        "<polyline",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
     }
 }

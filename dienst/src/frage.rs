@@ -309,14 +309,14 @@ fn startauskunft(loesung: &wirknetz_kern::Loesung<'_, '_>) -> Startauskunft {
     auskunft
 }
 
-fn betroffen(groessen: &[&String], bloecke: &[&String]) -> Betroffen {
+pub(crate) fn betroffen(groessen: &[&String], bloecke: &[&String]) -> Betroffen {
     Betroffen {
         groessen: Liste::aus(groessen.iter().map(|n| GroesseName::neu(n.as_str()))),
         bloecke: Liste::aus(bloecke.iter().map(|n| BlockName::neu(n.as_str()))),
     }
 }
 
-fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
+pub(crate) fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
     let text = f.to_string();
     let struktur = |groessen: &[&String], bloecke: &[&String]| FrageFehler::Struktur {
         betroffen: betroffen(groessen, bloecke),
@@ -346,7 +346,7 @@ fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
     }
 }
 
-fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
+pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     let text = f.to_string();
     let rechnen = |groessen: &[&String], bloecke: &[&String]| FrageFehler::Rechnen {
         betroffen: betroffen(groessen, bloecke),

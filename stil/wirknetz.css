@@ -75,4 +75,15 @@ button.fragen { margin-top: 1rem; background: var(--akzent); color: #fff; border
 .bild .block.hervor rect { fill: var(--hervor); }
 .bild text { fill: var(--text); }
 
+a.knopf { display: inline-block; margin-top: 0.75rem; border: 1px solid var(--akzent); border-radius: 3px; padding: 0.3rem 1.2rem; background: var(--akzent); color: #fff; text-decoration: none; }
+.reihe { max-height: 14rem; overflow: auto; margin: 0.5rem 0; }
+.vorschlag { font-weight: 600; }
+.freiheiten { margin: 0.2rem 0 0.5rem; padding-left: 1.2rem; }
+.freiheiten li.offen { color: var(--fehler); }
+tr.ausserhalb td { background: #fff4e5; }
+.kurve .achse { stroke: var(--leise); }
+.kurve .modell { fill: none; stroke: var(--akzent); stroke-width: 2; }
+.kurve .messpunkt circle { fill: var(--text); }
+.kurve .unschaerfe { stroke: var(--text); stroke-width: 1; }
+
 @media (max-width: 62rem) { .arbeit { grid-template-columns: 1fr; } }

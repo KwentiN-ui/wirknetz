@@ -5,7 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::antwort::Liste;
-use crate::kennung::{BlockName, GroesseName, ModellName, PunktName};
+use crate::kennung::{BlockName, GroesseName, ModellName, PunktName, ReiheName};
 
 /// Eine Kennung aus der Anfrage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +18,8 @@ pub enum Kennung {
     Block(BlockName),
     /// Ein Punkt.
     Punkt(PunktName),
+    /// Eine Datenreihe.
+    Reihe(ReiheName),
 }
 
 impl fmt::Display for Kennung {
@@ -27,6 +29,7 @@ impl fmt::Display for Kennung {
             Self::Groesse(n) => write!(f, "Größe \"{n}\""),
             Self::Block(n) => write!(f, "Block \"{n}\""),
             Self::Punkt(n) => write!(f, "Punkt \"{n}\""),
+            Self::Reihe(n) => write!(f, "Datenreihe \"{n}\""),
         }
     }
 }
@@ -76,6 +79,13 @@ pub enum FrageFehler {
         /// Meldung des Kerns.
         text: String,
     },
+    /// Die Angaben eines Abgleichs passen nicht zusammen (Rollen, freie Größen, Unschärfen).
+    Abgleich {
+        /// Betroffene Größen.
+        betroffen: Betroffen,
+        /// Meldung des Kerns.
+        text: String,
+    },
     /// Fehler des Servers selbst, nicht der Frage.
     Intern {
         /// Meldung.
@@ -90,10 +100,12 @@ impl FrageFehler {
         match self {
             Self::UnbekannteKennung(Kennung::Groesse(g))
             | Self::EingabeUnlesbar { groesse: g, .. } => g == name,
-            Self::Struktur { betroffen, .. } | Self::Rechnen { betroffen, .. } => {
-                betroffen.groessen.eintraege().contains(name)
-            }
-            Self::UnbekannteKennung(Kennung::Modell(_) | Kennung::Block(_) | Kennung::Punkt(_))
+            Self::Struktur { betroffen, .. }
+            | Self::Rechnen { betroffen, .. }
+            | Self::Abgleich { betroffen, .. } => betroffen.groessen.eintraege().contains(name),
+            Self::UnbekannteKennung(
+                Kennung::Modell(_) | Kennung::Block(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
+            )
             | Self::ModellNichtGeladen { .. }
             | Self::Intern { .. } => false,
         }
@@ -104,11 +116,11 @@ impl FrageFehler {
     pub fn betrifft_block(&self, name: &BlockName) -> bool {
         match self {
             Self::UnbekannteKennung(Kennung::Block(b)) => b == name,
-            Self::Struktur { betroffen, .. } | Self::Rechnen { betroffen, .. } => {
-                betroffen.bloecke.eintraege().contains(name)
-            }
+            Self::Struktur { betroffen, .. }
+            | Self::Rechnen { betroffen, .. }
+            | Self::Abgleich { betroffen, .. } => betroffen.bloecke.eintraege().contains(name),
             Self::UnbekannteKennung(
-                Kennung::Modell(_) | Kennung::Groesse(_) | Kennung::Punkt(_),
+                Kennung::Modell(_) | Kennung::Groesse(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
             )
             | Self::EingabeUnlesbar { .. }
             | Self::ModellNichtGeladen { .. }
@@ -129,9 +141,10 @@ impl fmt::Display for FrageFehler {
                 eingabe,
                 text,
             } => write!(f, "Wert \"{eingabe}\" für {groesse} ist unlesbar: {text}"),
-            Self::Struktur { text, .. } | Self::Rechnen { text, .. } | Self::Intern { text } => {
-                f.write_str(text)
-            }
+            Self::Struktur { text, .. }
+            | Self::Rechnen { text, .. }
+            | Self::Abgleich { text, .. }
+            | Self::Intern { text } => f.write_str(text),
         }
     }
 }
