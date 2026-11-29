@@ -384,6 +384,11 @@ pub enum ModellFehler {
         /// Der Name.
         name: String,
     },
+    /// Der Name ist in Formeln eine Konstante (`pi`) und kann keine Größe benennen.
+    ReservierterName {
+        /// Der Name.
+        name: String,
+    },
     /// Eine Größe dieses Namens ist schon angelegt.
     DoppelteGroesse {
         /// Der Name.
@@ -491,6 +496,10 @@ impl fmt::Display for ModellFehler {
                 f,
                 "\"{name}\" ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
             ),
+            Self::ReservierterName { name } => write!(
+                f,
+                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen"
+            ),
             Self::DoppelteGroesse { name } => write!(f, "Größe \"{name}\" ist doppelt angelegt"),
             Self::DoppelterBlock { name } => write!(f, "Block \"{name}\" ist doppelt angelegt"),
             Self::DoppelterPunkt { name } => write!(f, "Punkt \"{name}\" ist doppelt angelegt"),
@@ -551,6 +560,9 @@ impl fmt::Display for ModellFehler {
 
 impl Error for ModellFehler {}
 
+/// Namen, die in Formeln Konstanten sind und daher keine Größe benennen können.
+pub const KONSTANTEN: [&str; 1] = ["pi"];
+
 /// `true`, wenn `name` ein gültiger Name einer Größe ist.
 #[must_use]
 pub fn ist_groessenname(name: &str) -> bool {
@@ -585,6 +597,9 @@ impl ModellBauer {
     pub fn groesse(&mut self, groesse: Groesse) -> Result<GroesseId, ModellFehler> {
         if !ist_groessenname(&groesse.name) {
             return Err(ModellFehler::UngueltigerName { name: groesse.name });
+        }
+        if KONSTANTEN.contains(&groesse.name.as_str()) {
+            return Err(ModellFehler::ReservierterName { name: groesse.name });
         }
         if self.modell.groesse_namen.contains_key(&groesse.name) {
             return Err(ModellFehler::DoppelteGroesse { name: groesse.name });
@@ -1009,6 +1024,10 @@ mod tests {
         assert!(matches!(
             bauer.groesse(Groesse::neu("1x", "m")),
             Err(ModellFehler::UngueltigerName { .. })
+        ));
+        assert!(matches!(
+            bauer.groesse(Groesse::neu("pi", "1")),
+            Err(ModellFehler::ReservierterName { .. })
         ));
         assert!(matches!(
             bauer.block("leer", Inhalt::Abhaengigkeit { ports: vec![] }),

@@ -11,6 +11,8 @@
 //! potenz    = atom ("^" vorzeichen)?          rechtsassoziativ, bindet stärker als "-"
 //! atom      = zahl | "pi" | name | funktion "(" summe ")" | "(" summe ")"
 //! ```
+//! `pi` ist eine Konstante und kein Größenname; eine Größe dieses Namens lehnt der
+//! [`crate::ModellBauer`] ab.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -335,7 +337,8 @@ pub enum FormelFehler {
         /// Der Name.
         name: String,
     },
-    /// Eine Zahl ist nicht endlich, etwa `1e400`.
+    /// Eine Zahl ist nicht endlich, etwa `1e400`, oder ein Wert aus [`lies_zahl`] ergibt
+    /// keine endliche Zahl, etwa `1/0`.
     ZahlNichtEndlich {
         /// Beginn der Zahl.
         stelle: usize,
@@ -349,6 +352,13 @@ pub enum FormelFehler {
     },
     /// Eine Größe ist im Modell nicht angelegt.
     UnbekannteGroesse {
+        /// Beginn des Namens.
+        stelle: usize,
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Wert ([`lies_zahl`]) enthält einen Namen, der keine Konstante ist.
+    GroesseImWert {
         /// Beginn des Namens.
         stelle: usize,
         /// Der Name.
@@ -369,8 +379,26 @@ impl FormelFehler {
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
-            | Self::UnbekannteGroesse { stelle, .. } => *stelle,
+            | Self::UnbekannteGroesse { stelle, .. }
+            | Self::GroesseImWert { stelle, .. } => *stelle,
         }
+    }
+
+    /// Derselbe Fehler, die Stelle um `versatz` Zeichen nach hinten geschoben.
+    fn verschoben(mut self, versatz: usize) -> Self {
+        match &mut self {
+            Self::UnerwartetesZeichen { stelle }
+            | Self::KlammerFehlt { stelle }
+            | Self::WertErwartet { stelle }
+            | Self::EndeZuFrueh { stelle }
+            | Self::KeineZahl { stelle, .. }
+            | Self::ZahlNichtEndlich { stelle, .. }
+            | Self::ZuTief { stelle }
+            | Self::UnbekannteFunktion { stelle, .. }
+            | Self::UnbekannteGroesse { stelle, .. }
+            | Self::GroesseImWert { stelle, .. } => *stelle += versatz,
+        }
+        self
     }
 }
 
@@ -393,6 +421,9 @@ impl fmt::Display for FormelFehler {
             Self::UnbekannteFunktion { name, .. } => write!(f, "unbekannte Funktion \"{name}\""),
             Self::UnbekannteGroesse { name, .. } => {
                 write!(f, "Größe \"{name}\" ist nicht angelegt")
+            }
+            Self::GroesseImWert { name, .. } => {
+                write!(f, "Wert darf keine Größe enthalten: {name}")
             }
         }
     }
@@ -434,39 +465,32 @@ where
     Ok(ergebnis)
 }
 
-/// Liest eine einzelne Zahl mit derselben Zahlenregel wie die Formeln (`50e3`, `1.5e-3`,
-/// `.5`), wahlweise mit Vorzeichen und umgebendem Leerraum. Gedacht für Eingaben von
-/// außen, damit es nur eine Grammatik für Zahlen gibt.
+/// Liest einen konstanten Wert: alles, was die Formelgrammatik kann (Zahlen wie `50e3`,
+/// `+ - * / ^`, Klammern, Funktionen, die Konstante `pi`), solange keine Größe vorkommt,
+/// etwa `5*pi/180` oder `2^10`. Ein führendes `+` ist erlaubt, Leerraum ebenso. Gedacht für
+/// Eingaben von außen, damit es nur eine Grammatik für Zahlen gibt.
 ///
 /// # Errors
-/// [`FormelFehler`]: leer ([`FormelFehler::EndeZuFrueh`]), keine Zahl
-/// ([`FormelFehler::WertErwartet`], [`FormelFehler::KeineZahl`]), nicht endlich
-/// ([`FormelFehler::ZahlNichtEndlich`]) oder Text nach der Zahl
-/// ([`FormelFehler::UnerwartetesZeichen`]).
+/// [`FormelFehler`] wie bei [`lies`]; statt einer nicht angelegten Größe
+/// [`FormelFehler::GroesseImWert`], und [`FormelFehler::ZahlNichtEndlich`] für ein nicht
+/// endliches Ergebnis wie `1/0`.
 pub fn lies_zahl(text: &str) -> Result<f64, FormelFehler> {
-    let finde = |_: &str| None::<GroesseId>;
-    let mut leser = Leser {
-        text,
-        pos: 0,
-        tiefe: 0,
-        finde: &finde,
-    };
-    let vorzeichen = if leser.nimm(b'-') {
-        -1.0
-    } else {
-        leser.nimm(b'+');
-        1.0
-    };
-    match leser.naechstes() {
-        Some(z) if z.is_ascii_digit() || z == b'.' => {}
-        Some(_) => return Err(FormelFehler::WertErwartet { stelle: leser.pos }),
-        None => return Err(FormelFehler::EndeZuFrueh { stelle: leser.pos }),
+    let ohne_plus = text.trim_start().strip_prefix('+').unwrap_or(text);
+    let versatz = text.len() - ohne_plus.len();
+    let ausdruck = lies(ohne_plus, &|_| None).map_err(|fehler| match fehler {
+        FormelFehler::UnbekannteGroesse { stelle, name } => FormelFehler::GroesseImWert {
+            stelle: stelle + versatz,
+            name,
+        },
+        andere => andere.verschoben(versatz),
+    })?;
+    match ausdruck.wert(&|_| None) {
+        Some(wert) if wert.is_finite() => Ok(wert),
+        Some(_) | None => Err(FormelFehler::ZahlNichtEndlich {
+            stelle: 0,
+            text: text.trim().to_owned(),
+        }),
     }
-    let wert = leser.zahl_wert()?;
-    if leser.naechstes().is_some() {
-        return Err(FormelFehler::UnerwartetesZeichen { stelle: leser.pos });
-    }
-    Ok(vorzeichen * wert)
 }
 
 struct Leser<'a, F> {
@@ -871,5 +895,38 @@ mod tests {
             ausdruck.schreibe(&name).to_string(),
             "((x * (y ^ 2)) - sin(E))"
         );
+    }
+
+    #[test]
+    fn konstante_werte() {
+        let nahe = |text: &str, soll: f64| {
+            let ist = lies_zahl(text).unwrap();
+            assert!((ist - soll).abs() <= 1e-15 * soll.abs(), "{text}: {ist}");
+        };
+        nahe("5*pi/180", 5.0 * std::f64::consts::PI / 180.0);
+        nahe("210e9", 210e9);
+        nahe(" +50e3 ", 50e3);
+        nahe("-1.5e-3", -1.5e-3);
+        nahe("2^10", 1024.0);
+        nahe("sin(pi/6)", 0.5);
+        assert!(matches!(
+            lies_zahl("1/0"),
+            Err(FormelFehler::ZahlNichtEndlich { .. })
+        ));
+        assert_eq!(
+            lies_zahl("2*b"),
+            Err(FormelFehler::GroesseImWert {
+                stelle: 2,
+                name: "b".into()
+            })
+        );
+        assert_eq!(
+            lies_zahl("+ 2*b").unwrap_err().to_string(),
+            "Zeichen 5: Wert darf keine Größe enthalten: b"
+        );
+        assert!(matches!(
+            lies_zahl(""),
+            Err(FormelFehler::EndeZuFrueh { .. })
+        ));
     }
 }
