@@ -17,6 +17,7 @@ pub mod lesen;
 pub mod modell;
 pub mod rechnen;
 pub mod struktur;
+pub mod zusatz;
 
 pub use abgleich::{
     ANTEIL_UNBESTIMMT, Abgleich, AbgleichFehler, Abgleichsfrage, Begrenzung, Festlegung,
@@ -29,7 +30,7 @@ pub use antwort::{
     SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion, lies_zahl};
-pub use id::{BlockId, DatenreiheId, GroesseId, TypVec};
+pub use id::{BlockId, DatenreiheId, GroesseId, TypVec, ZusatzId};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt,
@@ -37,3 +38,4 @@ pub use modell::{
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
+pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};

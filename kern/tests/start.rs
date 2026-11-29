@@ -9,8 +9,8 @@
 )]
 
 use wirknetz_kern::{
-    Belegung, Frage, GepruefteFrage, GroesseId, Modell, Ort, RechenFehler, Start, Struktur,
-    lies_modell,
+    Belegung, Blockname, Frage, GepruefteFrage, GroesseId, Modell, Ort, RechenFehler, Start,
+    Struktur, lies_modell,
 };
 
 const MESSGERAET: &str = include_str!("../../modelle/messgeraet.wn");
@@ -252,7 +252,12 @@ fn bereiche_binden() {
         panic!("KeineLoesung erwartet, nicht {fehler}");
     };
     assert_eq!(*anlaeufe, wirknetz_kern::HOECHSTE_ANLAEUFE);
-    assert!(bloecke.iter().any(|b| b == "Seildreieck"), "{bloecke:?}");
+    assert!(
+        bloecke
+            .iter()
+            .any(|b| *b == Blockname::Modell("Seildreieck".into())),
+        "{bloecke:?}"
+    );
     // P hat im Ring keinen Bereich; der Fehler nennt es.
     assert_eq!(ohne_bereich, &vec!["P".to_owned()]);
 }

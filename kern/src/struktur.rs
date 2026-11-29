@@ -30,8 +30,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::fmt;
 
-use crate::id::{BlockId, GroesseId, Kennung};
-use crate::modell::{Inhalt, Modell};
+use crate::ausdruck::Ausdruck;
+use crate::id::{BlockId, GroesseId, Kennung, TypVec, ZusatzId};
+use crate::modell::{Block, Inhalt, Modell};
+use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
 
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
 #[derive(Debug, Clone)]
@@ -138,6 +140,9 @@ impl<'m> Struktur<'m> {
 
     /// Prüft eine Frage und bestimmt ihren Ausschnitt.
     ///
+    /// Zusatz-Gleichungen der Frage gehen wie Gleichungen des Modells ein, ohne dass die
+    /// Struktur neu gebaut wird. Zusatz-Ungleichungen gehen nur als genannte Nachweise ein.
+    ///
     /// # Errors
     /// [`StrukturFehler`], wenn die Frage fremde Kennungen enthält, nichts sucht,
     /// eine gesuchte Größe zugleich bekannt ist, Größen unbestimmt bleiben oder
@@ -146,6 +151,11 @@ impl<'m> Struktur<'m> {
         let modell = self.modell;
         for &g in frage.bekannt.iter().chain(&frage.gesucht) {
             if !modell.kennt(g) {
+                return Err(StrukturFehler::FremdeKennung { groesse: g });
+            }
+        }
+        for (_, zusatz) in frage.zusatz.iter() {
+            if let Some(&g) = zusatz.ports().iter().find(|&&g| !modell.kennt(g)) {
                 return Err(StrukturFehler::FremdeKennung { groesse: g });
             }
         }
@@ -165,21 +175,7 @@ impl<'m> Struktur<'m> {
         let mut bekannte_ports = Vec::new();
         let mut ist_bekannter_port: HashSet<GroesseId> = HashSet::new();
         for &block in &frage.nachweise {
-            let eintrag = modell
-                .block(block)
-                .ok_or(StrukturFehler::FremderBlock { block })?;
-            match eintrag.inhalt() {
-                Inhalt::Ungleichung { .. } => {}
-                Inhalt::Gleichung { .. }
-                | Inhalt::Abhaengigkeit { .. }
-                | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. } => {
-                    return Err(StrukturFehler::KeineUngleichung {
-                        block: eintrag.name().to_owned(),
-                    });
-                }
-            }
-            for g in eintrag.ports() {
+            for g in nachweis_ports(modell, &frage.zusatz, block)? {
                 if bekannt.contains(&g) {
                     if ist_bekannter_port.insert(g) {
                         bekannte_ports.push(g);
@@ -190,7 +186,8 @@ impl<'m> Struktur<'m> {
             }
         }
 
-        let mut lokal = Zuordnung::neu(self, &bekannt);
+        let sicht = Sicht::neu(self, &frage.zusatz);
+        let mut lokal = Zuordnung::neu(&sicht, &bekannt);
         for &g in &ziele {
             lokal.neue_unbekannte(g);
         }
@@ -198,7 +195,7 @@ impl<'m> Struktur<'m> {
             lokal
         } else {
             let bisher = lokal.besuchte_nachbarn;
-            match Zuordnung::genau(self, &bekannt, &ziele, bisher)? {
+            match Zuordnung::genau(&sicht, &bekannt, &ziele, bisher)? {
                 Genau::Bestimmt(zuordnung) => zuordnung,
                 Genau::Unbestimmt { gesucht, frei } => {
                     let namen = |v: Vec<GroesseId>| {
@@ -216,82 +213,209 @@ impl<'m> Struktur<'m> {
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
         let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
         bekannt_im_ausschnitt.extend(bekannte_ports.into_iter().filter(|g| !schon.contains(g)));
+        let besuchte_nachbarn = zuordnung.besuchte_nachbarn;
 
-        let frage = GepruefteFrage {
-            modell,
-            bekannt: frage.bekannt.clone(),
-            gesucht: frage.gesucht.clone(),
-            nachweise: frage.nachweise.clone(),
-            ziele,
-            teile,
-            bekannt_im_ausschnitt,
-            besuchte_nachbarn: zuordnung.besuchte_nachbarn,
-        };
-        let ueberzaehlig = self.ueberzaehlige(&frage, &bekannt);
+        let ueberzaehlig = ueberzaehlige(&sicht, &teile, &bekannt);
         if !ueberzaehlig.is_empty() {
             return Err(StrukturFehler::Ueberzaehlig {
                 bloecke: ueberzaehlig
                     .into_iter()
-                    .map(|b| modell.blockname_oder_kennung(b))
+                    .map(|b| blockname(modell, &frage.zusatz, b))
                     .collect(),
             });
         }
-        Ok(frage)
-    }
-
-    /// Überzählige Blöcke außerhalb des Ausschnitts.
-    ///
-    /// Ausgehend von den im Ausschnitt bestimmten Größen wird weitergeschlossen: Ein Block
-    /// mit genau einer noch freien Größe legt diese fest, ein Block ohne freie Größe legt
-    /// bereits Festgelegtes erneut fest und ist überzählig. Gelesen wird nur, was aus dem
-    /// Ausschnitt folgt; Blöcke mit zwei oder mehr freien Größen beenden die Suche.
-    fn ueberzaehlige(
-        &self,
-        frage: &GepruefteFrage<'_>,
-        bekannt: &HashSet<GroesseId>,
-    ) -> Vec<BlockId> {
-        let im_ausschnitt: HashSet<BlockId> = frage.teile.iter().flat_map(Teil::bloecke).collect();
-        let mut bestimmt: HashSet<GroesseId> =
-            frage.teile.iter().flat_map(Teil::groessen).collect();
-        let mut erledigt: HashSet<BlockId> = HashSet::new();
-        let mut schlange: VecDeque<BlockId> = bestimmt
-            .iter()
-            .flat_map(|&g| self.bloecke_von(g).iter().copied())
+        let im_ausschnitt: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+        let genannt: HashSet<Blockkennung> = frage.nachweise.iter().copied().collect();
+        let ungenutzt = frage
+            .zusatz
+            .ids()
+            .filter(|&z| {
+                let b = Blockkennung::Zusatz(z);
+                !im_ausschnitt.contains(&b) && !genannt.contains(&b)
+            })
             .collect();
-        let mut gefunden = Vec::new();
-        while let Some(block) = schlange.pop_front() {
-            if im_ausschnitt.contains(&block) || erledigt.contains(&block) {
-                continue;
-            }
-            let mut frei = self
-                .groessen_von(block)
-                .iter()
-                .filter(|g| !bekannt.contains(g) && !bestimmt.contains(g));
-            match (frei.next(), frei.next()) {
-                (None, _) => {
-                    erledigt.insert(block);
-                    gefunden.push(block);
-                }
-                (Some(&g), None) => {
-                    erledigt.insert(block);
-                    bestimmt.insert(g);
-                    schlange.extend(self.bloecke_von(g).iter().copied());
-                }
-                (Some(_), Some(_)) => {}
+        Ok(GepruefteFrage {
+            modell,
+            bekannt: frage.bekannt.clone(),
+            gesucht: frage.gesucht.clone(),
+            nachweise: frage.nachweise.clone(),
+            zusatz: frage.zusatz.clone(),
+            ungenutzt,
+            ziele,
+            teile,
+            bekannt_im_ausschnitt,
+            besuchte_nachbarn,
+        })
+    }
+}
+
+/// Ports eines Nachweises; prüft, dass der Block eine Ungleichung ist.
+fn nachweis_ports(
+    modell: &Modell,
+    zusatz: &TypVec<ZusatzId, Zusatzblock>,
+    block: Blockkennung,
+) -> Result<Vec<GroesseId>, StrukturFehler> {
+    match block {
+        Blockkennung::Modell(b) => {
+            let eintrag = modell
+                .block(b)
+                .ok_or(StrukturFehler::FremderBlock { block: b })?;
+            match eintrag.inhalt() {
+                Inhalt::Ungleichung { .. } => Ok(eintrag.ports()),
+                Inhalt::Gleichung { .. }
+                | Inhalt::Abhaengigkeit { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Staerke { .. } => Err(StrukturFehler::KeineUngleichung {
+                    block: Blockname::Modell(eintrag.name().to_owned()),
+                }),
             }
         }
-        gefunden.sort_unstable();
-        gefunden
+        Blockkennung::Zusatz(z) => {
+            let eintrag = zusatz
+                .get(z)
+                .ok_or(StrukturFehler::FremderZusatzblock { zusatz: z })?;
+            match eintrag.inhalt() {
+                Zusatzinhalt::Ungleichung { .. } => Ok(eintrag.ports().to_vec()),
+                Zusatzinhalt::Gleichung { .. } => Err(StrukturFehler::KeineUngleichung {
+                    block: Blockname::Zusatz(eintrag.name().to_owned()),
+                }),
+            }
+        }
+    }
+}
+
+/// Name eines Blocks der Frage für Meldungen; bei fremder Kennung deren Kurzform.
+fn blockname(
+    modell: &Modell,
+    zusatz: &TypVec<ZusatzId, Zusatzblock>,
+    block: Blockkennung,
+) -> Blockname {
+    match block {
+        Blockkennung::Modell(b) => Blockname::Modell(modell.blockname_oder_kennung(b)),
+        Blockkennung::Zusatz(z) => Blockname::Zusatz(
+            zusatz
+                .get(z)
+                .map_or_else(|| format!("{z:?}"), |b| b.name().to_owned()),
+        ),
+    }
+}
+
+/// Überzählige Blöcke außerhalb des Ausschnitts.
+///
+/// Ausgehend von den im Ausschnitt bestimmten Größen und den Zusatz-Gleichungen wird
+/// weitergeschlossen: Ein Block mit genau einer noch freien Größe legt diese fest, ein
+/// Block ohne freie Größe legt bereits Festgelegtes erneut fest und ist überzählig.
+/// Gelesen wird nur, was aus dem Ausschnitt und den Zusatzblöcken folgt; Blöcke mit zwei
+/// oder mehr freien Größen beenden die Suche.
+fn ueberzaehlige(
+    sicht: &Sicht<'_, '_>,
+    teile: &[Teil],
+    bekannt: &HashSet<GroesseId>,
+) -> Vec<Blockkennung> {
+    let im_ausschnitt: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+    let mut bestimmt: HashSet<GroesseId> = teile.iter().flat_map(Teil::groessen).collect();
+    let mut erledigt: HashSet<Blockkennung> = HashSet::new();
+    let mut schlange: VecDeque<Blockkennung> = bestimmt
+        .iter()
+        .flat_map(|&g| sicht.bloecke_von(g))
+        .chain(sicht.zusatz_gleichungen())
+        .collect();
+    let mut gefunden = Vec::new();
+    while let Some(block) = schlange.pop_front() {
+        if im_ausschnitt.contains(&block) || erledigt.contains(&block) {
+            continue;
+        }
+        let mut frei = sicht
+            .groessen_von(block)
+            .iter()
+            .filter(|g| !bekannt.contains(g) && !bestimmt.contains(g));
+        match (frei.next(), frei.next()) {
+            (None, _) => {
+                erledigt.insert(block);
+                gefunden.push(block);
+            }
+            (Some(&g), None) => {
+                erledigt.insert(block);
+                bestimmt.insert(g);
+                schlange.extend(sicht.bloecke_von(g));
+            }
+            (Some(_), Some(_)) => {}
+        }
+    }
+    gefunden.sort_unstable();
+    gefunden
+}
+
+/// Die Struktur des Modells mit den Zusatz-Gleichungen einer Frage als dünne Schicht
+/// darüber. Kostet so viel wie die Zusatzblöcke, die Struktur wird nicht kopiert.
+struct Sicht<'s, 'm> {
+    struktur: &'s Struktur<'m>,
+    zusatz: &'s TypVec<ZusatzId, Zusatzblock>,
+    /// Zusatz-Gleichungen je Größe.
+    zusatz_von: HashMap<GroesseId, Vec<ZusatzId>>,
+}
+
+impl<'s, 'm> Sicht<'s, 'm> {
+    fn neu(struktur: &'s Struktur<'m>, zusatz: &'s TypVec<ZusatzId, Zusatzblock>) -> Self {
+        let mut zusatz_von: HashMap<GroesseId, Vec<ZusatzId>> = HashMap::new();
+        for (id, block) in zusatz.iter() {
+            if block.ist_gleichung() {
+                for &g in block.ports() {
+                    zusatz_von.entry(g).or_default().push(id);
+                }
+            }
+        }
+        Self {
+            struktur,
+            zusatz,
+            zusatz_von,
+        }
+    }
+
+    /// Gleichungs-Blöcke, in denen die Größe vorkommt: die des Modells, dann Zusatzblöcke.
+    fn bloecke_von(&self, groesse: GroesseId) -> impl Iterator<Item = Blockkennung> + '_ {
+        self.struktur
+            .bloecke_von(groesse)
+            .iter()
+            .map(|&b| Blockkennung::Modell(b))
+            .chain(
+                self.zusatz_von
+                    .get(&groesse)
+                    .into_iter()
+                    .flatten()
+                    .map(|&z| Blockkennung::Zusatz(z)),
+            )
+    }
+
+    /// Größen eines Gleichungs-Blocks; leer für andere Blöcke.
+    fn groessen_von(&self, block: Blockkennung) -> &[GroesseId] {
+        match block {
+            Blockkennung::Modell(b) => self.struktur.groessen_von(b),
+            Blockkennung::Zusatz(z) => match self.zusatz.get(z) {
+                Some(eintrag) if eintrag.ist_gleichung() => eintrag.ports(),
+                Some(_) | None => &[],
+            },
+        }
+    }
+
+    /// Alle Zusatz-Gleichungen.
+    fn zusatz_gleichungen(&self) -> impl Iterator<Item = Blockkennung> + '_ {
+        self.zusatz
+            .iter()
+            .filter(|(_, b)| b.ist_gleichung())
+            .map(|(z, _)| Blockkennung::Zusatz(z))
     }
 }
 
 /// Eine ungeprüfte Frage: welche Größen bekannt und welche gesucht sind, dazu
-/// Ungleichungs-Blöcke, die als Nachweise ausgewertet werden sollen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Zusatzblöcke, die nur für diese Frage gelten, und Ungleichungen (des Modells oder
+/// Zusatzblöcke), die als Nachweise ausgewertet werden sollen.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Frage {
     bekannt: Vec<GroesseId>,
     gesucht: Vec<GroesseId>,
-    nachweise: Vec<BlockId>,
+    nachweise: Vec<Blockkennung>,
+    zusatz: TypVec<ZusatzId, Zusatzblock>,
 }
 
 impl Frage {
@@ -307,24 +431,55 @@ impl Frage {
             bekannt: ohne_doppelte(bekannt),
             gesucht: ohne_doppelte(gesucht),
             nachweise: Vec::new(),
+            zusatz: TypVec::neu(),
         }
     }
 
-    /// Dieselbe Frage mit diesen Ungleichungs-Blöcken als Nachweisen. Doppelte werden
-    /// entfernt. Ihre unbekannten Ports werden bei der Prüfung wie gesuchte Größen
-    /// behandelt, damit sie im Ausschnitt liegen.
+    /// Dieselbe Frage mit diesen Zusatzblöcken, die ersten bekommen die ersten Kennungen.
+    /// Ersetzt frühere Zusatzblöcke; Nachweise auf Zusatzblöcke werden dabei verworfen.
+    ///
+    /// # Errors
+    /// [`ZusatzFehler::Doppelt`], wenn zwei Zusatzblöcke denselben Namen tragen,
+    /// [`ZusatzFehler::ZuViele`], wenn die Kennungen nicht reichen.
+    pub fn mit_zusatzbloecken(mut self, bloecke: Vec<Zusatzblock>) -> Result<Self, ZusatzFehler> {
+        let mut namen = HashSet::new();
+        let mut zusatz = TypVec::neu();
+        for block in bloecke {
+            if !namen.insert(block.name().to_owned()) {
+                return Err(ZusatzFehler::Doppelt {
+                    name: block.name().to_owned(),
+                });
+            }
+            zusatz.anhaengen(block).ok_or(ZusatzFehler::ZuViele)?;
+        }
+        self.zusatz = zusatz;
+        self.nachweise.retain(|b| match b {
+            Blockkennung::Modell(_) => true,
+            Blockkennung::Zusatz(_) => false,
+        });
+        Ok(self)
+    }
+
+    /// Dieselbe Frage mit diesen Ungleichungen als Nachweisen. Doppelte werden entfernt.
+    /// Ihre unbekannten Ports werden bei der Prüfung wie gesuchte Größen behandelt, damit
+    /// sie im Ausschnitt liegen.
     #[must_use]
-    pub fn mit_nachweisen(mut self, mut nachweise: Vec<BlockId>) -> Self {
+    pub fn mit_nachweisen<B: Into<Blockkennung>>(mut self, nachweise: Vec<B>) -> Self {
         let mut gesehen = HashSet::new();
-        nachweise.retain(|b| gesehen.insert(*b));
-        self.nachweise = nachweise;
+        self.nachweise = nachweise
+            .into_iter()
+            .map(Into::into)
+            .filter(|b| gesehen.insert(*b))
+            .collect();
         self
     }
 
-    /// Wie [`Frage::mit_nachweisen`], Blöcke per Name.
+    /// Wie [`Frage::mit_nachweisen`], Blöcke per Name: zuerst Blöcke des Modells, dann
+    /// Zusatzblöcke dieser Frage. Zusatzblöcke müssen also vorher gesetzt sein.
     ///
     /// # Errors
-    /// [`StrukturFehler::UnbekannterBlock`], wenn ein Name nicht im Modell ist.
+    /// [`StrukturFehler::UnbekannterBlock`], wenn ein Name weder im Modell noch unter den
+    /// Zusatzblöcken ist.
     pub fn mit_nachweisen_aus_namen(
         self,
         modell: &Modell,
@@ -335,6 +490,8 @@ impl Frage {
             .map(|n| {
                 modell
                     .block_id(n)
+                    .map(Blockkennung::Modell)
+                    .or_else(|| self.zusatz_id(n).map(Blockkennung::Zusatz))
                     .ok_or_else(|| StrukturFehler::UnbekannterBlock {
                         name: (*n).to_owned(),
                     })
@@ -379,10 +536,25 @@ impl Frage {
         &self.gesucht
     }
 
-    /// Ungleichungs-Blöcke, die als Nachweise ausgewertet werden.
+    /// Ungleichungen, die als Nachweise ausgewertet werden.
     #[must_use]
-    pub fn nachweise(&self) -> &[BlockId] {
+    pub fn nachweise(&self) -> &[Blockkennung] {
         &self.nachweise
+    }
+
+    /// Zusatzblöcke der Frage.
+    #[must_use]
+    pub fn zusatzbloecke(&self) -> &TypVec<ZusatzId, Zusatzblock> {
+        &self.zusatz
+    }
+
+    /// Kennung des Zusatzblocks mit diesem Namen.
+    #[must_use]
+    pub fn zusatz_id(&self, name: &str) -> Option<ZusatzId> {
+        self.zusatz
+            .iter()
+            .find(|(_, b)| b.name() == name)
+            .map(|(z, _)| z)
     }
 }
 
@@ -391,18 +563,18 @@ impl Frage {
 /// Ein Teil mit mehr als einem Block ist ein Ring.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Teil {
-    paare: Vec<(BlockId, GroesseId)>,
+    paare: Vec<(Blockkennung, GroesseId)>,
 }
 
 impl Teil {
     /// Paare aus Block und zugeordneter Größe.
     #[must_use]
-    pub fn paare(&self) -> &[(BlockId, GroesseId)] {
+    pub fn paare(&self) -> &[(Blockkennung, GroesseId)] {
         &self.paare
     }
 
     /// Blöcke des Teils.
-    pub fn bloecke(&self) -> impl Iterator<Item = BlockId> + '_ {
+    pub fn bloecke(&self) -> impl Iterator<Item = Blockkennung> + '_ {
         self.paare.iter().map(|(b, _)| *b)
     }
 
@@ -424,6 +596,17 @@ impl Teil {
     }
 }
 
+/// Die beiden Seiten eines Blocks der Frage.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Seiten<'a> {
+    /// `links = rechts`.
+    Gleichung(&'a Ausdruck, &'a Ausdruck),
+    /// `links <= rechts`.
+    Ungleichung(&'a Ausdruck, &'a Ausdruck),
+    /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage, Stärke).
+    Keine,
+}
+
 /// Eine geprüfte Frage. Garantiert ein lösbar aufgebautes Teilsystem:
 /// jede Unbekannte des Ausschnitts ist genau einem Block zugeordnet, jeder Block genau
 /// einer Unbekannten, und die Teile stehen in Lösungsreihenfolge (jeder Teil braucht nur
@@ -433,7 +616,9 @@ pub struct GepruefteFrage<'m> {
     modell: &'m Modell,
     bekannt: Vec<GroesseId>,
     gesucht: Vec<GroesseId>,
-    nachweise: Vec<BlockId>,
+    nachweise: Vec<Blockkennung>,
+    zusatz: TypVec<ZusatzId, Zusatzblock>,
+    ungenutzt: Vec<ZusatzId>,
     ziele: Vec<GroesseId>,
     teile: Vec<Teil>,
     bekannt_im_ausschnitt: Vec<GroesseId>,
@@ -459,11 +644,60 @@ impl<'m> GepruefteFrage<'m> {
         &self.gesucht
     }
 
-    /// Ungleichungs-Blöcke der Frage, die als Nachweise ausgewertet werden. Jeder ist
-    /// garantiert eine Ungleichung des Modells.
+    /// Ungleichungen der Frage, die als Nachweise ausgewertet werden. Jede ist garantiert
+    /// eine Ungleichung des Modells oder eine Zusatz-Ungleichung dieser Frage.
     #[must_use]
-    pub fn nachweise(&self) -> &[BlockId] {
+    pub fn nachweise(&self) -> &[Blockkennung] {
         &self.nachweise
+    }
+
+    /// Zusatzblöcke der Frage.
+    #[must_use]
+    pub fn zusatzbloecke(&self) -> &TypVec<ZusatzId, Zusatzblock> {
+        &self.zusatz
+    }
+
+    /// Zusatzblöcke, die in die Antwort nicht eingehen: Ungleichungen, die nicht als
+    /// Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
+    #[must_use]
+    pub fn ungenutzte_zusatzbloecke(&self) -> &[ZusatzId] {
+        &self.ungenutzt
+    }
+
+    /// Name eines Blocks der Frage mit seiner Herkunft.
+    #[must_use]
+    pub fn blockname(&self, block: Blockkennung) -> Blockname {
+        blockname(self.modell, &self.zusatz, block)
+    }
+
+    /// Ports eines Blocks der Frage, aufsteigend; leer für eine fremde Kennung.
+    #[must_use]
+    pub fn ports(&self, block: Blockkennung) -> Vec<GroesseId> {
+        match block {
+            Blockkennung::Modell(b) => self.modell.block(b).map(Block::ports).unwrap_or_default(),
+            Blockkennung::Zusatz(z) => self
+                .zusatz
+                .get(z)
+                .map(|b| b.ports().to_vec())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Seiten eines Blocks der Frage, `None` für eine fremde Kennung.
+    pub(crate) fn seiten(&self, block: Blockkennung) -> Option<Seiten<'_>> {
+        match block {
+            Blockkennung::Modell(b) => Some(match self.modell.block(b)?.inhalt() {
+                Inhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
+                Inhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
+                Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } | Inhalt::Staerke { .. } => {
+                    Seiten::Keine
+                }
+            }),
+            Blockkennung::Zusatz(z) => Some(match self.zusatz.get(z)?.inhalt() {
+                Zusatzinhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
+                Zusatzinhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
+            }),
+        }
     }
 
     /// Größen, deren Exponenten die Lösung bestimmt: die gesuchten, danach die unbekannten
@@ -524,7 +758,7 @@ pub enum StrukturFehler {
         /// Die Kennung.
         groesse: GroesseId,
     },
-    /// Ein Blockname ist nicht im Modell.
+    /// Ein Blockname ist weder im Modell noch unter den Zusatzblöcken der Frage.
     UnbekannterBlock {
         /// Der Name.
         name: String,
@@ -534,10 +768,15 @@ pub enum StrukturFehler {
         /// Die Kennung.
         block: BlockId,
     },
+    /// Eine Zusatzkennung gehört zu keinem Zusatzblock der Frage.
+    FremderZusatzblock {
+        /// Die Kennung.
+        zusatz: ZusatzId,
+    },
     /// Ein als Nachweis genannter Block ist keine Ungleichung.
     KeineUngleichung {
         /// Name des Blocks.
-        block: String,
+        block: Blockname,
     },
     /// Die Frage sucht keine Größe und nennt keinen Nachweis.
     NichtsGesucht,
@@ -557,8 +796,8 @@ pub enum StrukturFehler {
     },
     /// Diese Blöcke legen Größen fest, die schon festliegen.
     Ueberzaehlig {
-        /// Namen der Blöcke.
-        bloecke: Vec<String>,
+        /// Namen der Blöcke, Zusatzblöcke als solche gekennzeichnet.
+        bloecke: Vec<Blockname>,
     },
     /// Eine innere Annahme der Analyse ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
@@ -575,9 +814,15 @@ impl fmt::Display for StrukturFehler {
             Self::FremderBlock { block } => {
                 write!(f, "Kennung {block:?} gehört zu keinem Block dieses Modells")
             }
+            Self::FremderZusatzblock { zusatz } => {
+                write!(
+                    f,
+                    "Kennung {zusatz:?} gehört zu keinem Zusatzblock der Frage"
+                )
+            }
             Self::KeineUngleichung { block } => write!(
                 f,
-                "Block \"{block}\" ist keine Ungleichung und kann kein Nachweis sein"
+                "{block} ist keine Ungleichung und kann kein Nachweis sein"
             ),
             Self::NichtsGesucht => {
                 write!(f, "die Frage sucht keine Größe und nennt keinen Nachweis")
@@ -610,7 +855,11 @@ impl fmt::Display for StrukturFehler {
             Self::Ueberzaehlig { bloecke } => write!(
                 f,
                 "überzählig, diese Blöcke legen bereits bestimmte Größen erneut fest: {}",
-                bloecke.join(", ")
+                bloecke
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Self::Intern => write!(f, "innerer Fehler der Strukturanalyse"),
         }
@@ -643,22 +892,22 @@ enum Genau<'s, 'm> {
 struct Komponente {
     groessen: Vec<GroesseId>,
     groesse_index: HashMap<GroesseId, usize>,
-    bloecke: Vec<BlockId>,
+    bloecke: Vec<Blockkennung>,
     /// Zu jeder Größe ihre Blöcke als lokale Indizes.
     nachbarn: Vec<Vec<usize>>,
 }
 
 impl Komponente {
     fn sammle(
-        struktur: &Struktur<'_>,
+        sicht: &Sicht<'_, '_>,
         bekannt: &HashSet<GroesseId>,
         gesucht: &[GroesseId],
         besucht: &mut usize,
     ) -> Self {
         let mut groessen: Vec<GroesseId> = Vec::new();
         let mut groesse_index: HashMap<GroesseId, usize> = HashMap::new();
-        let mut bloecke: Vec<BlockId> = Vec::new();
-        let mut block_index: HashMap<BlockId, usize> = HashMap::new();
+        let mut bloecke: Vec<Blockkennung> = Vec::new();
+        let mut block_index: HashMap<Blockkennung, usize> = HashMap::new();
         let mut neu = |g: GroesseId, groessen: &mut Vec<GroesseId>| {
             if let std::collections::hash_map::Entry::Vacant(platz) = groesse_index.entry(g) {
                 platz.insert(groessen.len());
@@ -671,12 +920,12 @@ impl Komponente {
         let mut naechste = 0;
         while let Some(&g) = groessen.get(naechste) {
             naechste += 1;
-            for &block in struktur.bloecke_von(g) {
+            for block in sicht.bloecke_von(g) {
                 *besucht += 1;
                 if let std::collections::hash_map::Entry::Vacant(platz) = block_index.entry(block) {
                     platz.insert(bloecke.len());
                     bloecke.push(block);
-                    for &w in struktur.groessen_von(block) {
+                    for &w in sicht.groessen_von(block) {
                         if !bekannt.contains(&w) {
                             neu(w, &mut groessen);
                         }
@@ -687,10 +936,9 @@ impl Komponente {
         let nachbarn = groessen
             .iter()
             .map(|&g| {
-                let liste: Vec<usize> = struktur
+                let liste: Vec<usize> = sicht
                     .bloecke_von(g)
-                    .iter()
-                    .filter_map(|b| block_index.get(b).copied())
+                    .filter_map(|b| block_index.get(&b).copied())
                     .collect();
                 *besucht += liste.len();
                 liste
@@ -802,22 +1050,22 @@ impl Komponente {
 
 /// Lokales Teilsystem mit Zuordnung. Indizes sind lokal und verlassen das Modul nicht.
 struct Zuordnung<'s, 'm> {
-    struktur: &'s Struktur<'m>,
+    sicht: &'s Sicht<'s, 'm>,
     bekannt: &'s HashSet<GroesseId>,
     groessen: Vec<GroesseId>,
     groesse_index: HashMap<GroesseId, usize>,
     groesse_zu: Vec<Option<usize>>,
-    bloecke: Vec<BlockId>,
-    block_index: HashMap<BlockId, usize>,
+    bloecke: Vec<Blockkennung>,
+    block_index: HashMap<Blockkennung, usize>,
     block_zu: Vec<usize>,
     offen: VecDeque<usize>,
     besuchte_nachbarn: usize,
 }
 
 impl<'s, 'm> Zuordnung<'s, 'm> {
-    fn neu(struktur: &'s Struktur<'m>, bekannt: &'s HashSet<GroesseId>) -> Self {
+    fn neu(sicht: &'s Sicht<'s, 'm>, bekannt: &'s HashSet<GroesseId>) -> Self {
         Self {
-            struktur,
+            sicht,
             bekannt,
             groessen: Vec::new(),
             groesse_index: HashMap::new(),
@@ -842,8 +1090,8 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
     }
 
     /// Zahl der Unbekannten eines Blocks, die noch nicht im Teilsystem sind.
-    fn neue_in(&self, block: BlockId) -> usize {
-        self.struktur
+    fn neue_in(&self, block: Blockkennung) -> usize {
+        self.sicht
             .groessen_von(block)
             .iter()
             .filter(|g| !self.bekannt.contains(g) && !self.groesse_index.contains_key(g))
@@ -878,17 +1126,17 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
     fn suche_pfad(
         &mut self,
         start: usize,
-    ) -> Result<Option<(usize, BlockId, HashMap<usize, usize>)>, StrukturFehler> {
+    ) -> Result<Option<(usize, Blockkennung, HashMap<usize, usize>)>, StrukturFehler> {
         let mut vorgaenger: HashMap<usize, usize> = HashMap::new();
         let mut erreicht: HashSet<usize> = HashSet::from([start]);
         let mut stufe = vec![start];
         while !stufe.is_empty() {
             // (neue Unbekannte, Ende des Pfads, neuer Block)
-            let mut bester: Option<(usize, usize, BlockId)> = None;
+            let mut bester: Option<(usize, usize, Blockkennung)> = None;
             let mut naechste = Vec::new();
             for &v in &stufe {
                 let g = hol(&self.groessen, v)?;
-                for &block in self.struktur.bloecke_von(g) {
+                for block in self.sicht.bloecke_von(g) {
                     self.besuchte_nachbarn += 1;
                     if let Some(&e) = self.block_index.get(&block) {
                         let w = hol(&self.block_zu, e)?;
@@ -918,7 +1166,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
         &mut self,
         start: usize,
         ende: usize,
-        block: BlockId,
+        block: Blockkennung,
         vorgaenger: &HashMap<usize, usize>,
     ) -> Result<(), StrukturFehler> {
         let neu = self.bloecke.len();
@@ -937,7 +1185,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             zu = alt.ok_or(StrukturFehler::Intern)?;
             groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::Intern)?;
         }
-        let neue: Vec<GroesseId> = self.struktur.groessen_von(block).to_vec();
+        let neue: Vec<GroesseId> = self.sicht.groessen_von(block).to_vec();
         for g in neue {
             self.neue_unbekannte(g);
         }
@@ -947,13 +1195,13 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
     /// Genaue Zuordnung auf der Zusammenhangskomponente der gesuchten Größen
     /// (Blöcke und unbekannte Größen) mit Prüfung nach Dulmage-Mendelsohn.
     fn genau(
-        struktur: &'s Struktur<'m>,
+        sicht: &'s Sicht<'s, 'm>,
         bekannt: &'s HashSet<GroesseId>,
         gesucht: &[GroesseId],
         bisher: usize,
     ) -> Result<Genau<'s, 'm>, StrukturFehler> {
         let mut besucht = bisher;
-        let komponente = Komponente::sammle(struktur, bekannt, gesucht, &mut besucht);
+        let komponente = Komponente::sammle(sicht, bekannt, gesucht, &mut besucht);
         let (groesse_zu, block_zu) = komponente.groesste_zuordnung(&mut besucht)?;
         let unter = komponente.unterbestimmt(&groesse_zu, &block_zu, &mut besucht)?;
 
@@ -981,7 +1229,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
         }
 
         // Bestimmter Teil als Zuordnung; seine Blöcke enthalten keine unterbestimmten Größen.
-        let mut zuordnung = Self::neu(struktur, bekannt);
+        let mut zuordnung = Self::neu(sicht, bekannt);
         zuordnung.besuchte_nachbarn = besucht;
         for (v, &g) in komponente.groessen.iter().enumerate() {
             if hol(&unter, v)? {
@@ -1007,7 +1255,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
         for (e, &block) in self.bloecke.iter().enumerate() {
             let eigene = hol(&self.block_zu, e)?;
             let mut ziele = Vec::new();
-            for g in self.struktur.groessen_von(block) {
+            for g in self.sicht.groessen_von(block) {
                 if let Some(&v) = self.groesse_index.get(g)
                     && v != eigene
                 {
@@ -1133,7 +1381,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                 let block = hol(&self.bloecke, e)?;
                 let groesse = hol(&self.groessen, hol(&self.block_zu, e)?)?;
                 paare.push((block, groesse));
-                for g in self.struktur.groessen_von(block) {
+                for g in self.sicht.groessen_von(block) {
                     if self.bekannt.contains(g) && gesehen.insert(*g) {
                         bekannt_im_ausschnitt.push(*g);
                     }
