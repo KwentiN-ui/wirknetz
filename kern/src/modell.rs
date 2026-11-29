@@ -23,7 +23,9 @@ pub enum Art {
     Unsicher,
 }
 
-/// Geschlossener Bereich mit endlichen Grenzen und `untere <= obere`.
+/// Geschlossener Bereich mit endlichen Grenzen und `0 < untere <= obere`.
+///
+/// Die untere Grenze ist positiv, solange der Rechenkern nur positive Werte kennt.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bereich {
     untere: f64,
@@ -35,6 +37,7 @@ impl Bereich {
     ///
     /// # Errors
     /// [`ModellFehler::BereichVerkehrt`], wenn `untere > obere`,
+    /// [`ModellFehler::BereichNichtPositiv`], wenn `untere <= 0`,
     /// [`ModellFehler::NichtEndlich`], wenn eine Grenze nicht endlich ist.
     pub fn neu(untere: f64, obere: f64) -> Result<Self, ModellFehler> {
         if !untere.is_finite() || !obere.is_finite() {
@@ -42,6 +45,9 @@ impl Bereich {
         }
         if untere > obere {
             return Err(ModellFehler::BereichVerkehrt { untere, obere });
+        }
+        if untere <= 0.0 {
+            return Err(ModellFehler::BereichNichtPositiv { untere });
         }
         Ok(Self { untere, obere })
     }
@@ -56,6 +62,18 @@ impl Bereich {
     #[must_use]
     pub fn obere(&self) -> f64 {
         self.obere
+    }
+
+    /// Geometrisches Mittel der Grenzen.
+    #[must_use]
+    pub fn mitte(&self) -> f64 {
+        (self.untere * self.obere).sqrt()
+    }
+
+    /// `true`, wenn der Wert im Bereich liegt (Grenzen eingeschlossen).
+    #[must_use]
+    pub fn enthaelt(&self, wert: f64) -> bool {
+        (self.untere..=self.obere).contains(&wert)
     }
 }
 
@@ -309,6 +327,11 @@ pub enum ModellFehler {
         /// Obere Grenze.
         obere: f64,
     },
+    /// Ein Bereich hat eine untere Grenze von null oder darunter.
+    BereichNichtPositiv {
+        /// Untere Grenze.
+        untere: f64,
+    },
     /// Eine Zahl ist nicht endlich.
     NichtEndlich,
     /// Ein Punkt nennt dieselbe Größe mehrfach.
@@ -345,6 +368,10 @@ impl fmt::Display for ModellFehler {
                     "Bereich {untere}..{obere}: untere Grenze liegt über der oberen"
                 )
             }
+            Self::BereichNichtPositiv { untere } => write!(
+                f,
+                "Bereich mit unterer Grenze {untere}: vorerst rechnet der Kern nur mit positiven Werten"
+            ),
             Self::NichtEndlich => write!(f, "Zahl ist nicht endlich"),
             Self::DoppelterPunktwert { punkt, groesse } => {
                 write!(f, "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach")

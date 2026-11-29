@@ -238,7 +238,7 @@ fn verstaendliche_strukturfehler() {
 
 #[test]
 fn ort_lehnt_fehlende_und_nicht_positive_werte_ab() {
-    use wirknetz_kern::RechenFehler;
+    use wirknetz_kern::{RechenFehler, Start};
     let modell = lies_modell(MESSGERAET).unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = struktur
@@ -246,18 +246,26 @@ fn ort_lehnt_fehlende_und_nicht_positive_werte_ab() {
         .unwrap();
     assert_eq!(frage.anzahl_bloecke(), 1);
     let mut belegung = Belegung::aus_punkt(modell.punkt("Bezug").unwrap());
-    assert!(matches!(
-        Ort::neu(&frage, &belegung),
-        Err(RechenFehler::FehlenderWert { name }) if name == "m"
-    ));
+    // Ohne Startwert für die Unbekannte m: Start bei 1.
+    let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
+    pruefe_wert(&modell, &loesung, "m", 1.587);
+    assert_eq!(loesung.starts(), &[Start::Eins]);
     belegung.setze(id(&modell, "m"), -1.0);
     assert!(matches!(
         Ort::neu(&frage, &belegung),
         Err(RechenFehler::NichtPositiv { .. })
     ));
-    belegung.setze(id(&modell, "m"), 1.0);
-    let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
-    pruefe_wert(&modell, &loesung, "m", 1.587);
+    // Eine bekannte Größe ohne Wert.
+    let rho = id(&modell, "rho");
+    let mut ohne_rho = Belegung::neu();
+    for (g, w) in belegung.iter().filter(|(g, _)| *g != rho) {
+        ohne_rho.setze(g, w);
+    }
+    ohne_rho.setze(id(&modell, "m"), 1.0);
+    assert!(matches!(
+        Ort::neu(&frage, &ohne_rho),
+        Err(RechenFehler::FehlenderWert { name }) if name == "rho"
+    ));
 }
 
 #[test]

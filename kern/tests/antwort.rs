@@ -425,6 +425,12 @@ fn antwort_fuer_lange_kette() {
         let t = std::time::Instant::now();
         let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
         let zeit_loesen = t.elapsed();
+        // Startwert 1, Lösung bis 1.001^99999 = e^100: ein voller Newton-Schritt je Block.
+        assert!(
+            loesung.schritte() <= 2 * (glieder + 1),
+            "{}",
+            loesung.schritte()
+        );
         let t = std::time::Instant::now();
         let antwort = Antwort::aus(&loesung).unwrap();
         let zeit = t.elapsed();
