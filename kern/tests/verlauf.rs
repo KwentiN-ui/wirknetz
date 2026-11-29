@@ -1,0 +1,322 @@
+//! Abnahme M7 Teil A: Verlauf am Messgerät mit Nachweisen, Frage A am Punkt Bezug mit
+//! Nachweis Spannungsnachweis.
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use std::fmt::Write as _;
+use std::time::Instant;
+
+use wirknetz_kern::{
+    AbstandErsterOrdnung, Antwort, Belegung, Ende, Frage, GepruefteFrage, GroesseId, Kreuzung,
+    Modell, Ort, Struktur, Tragweitengrenze, Verlauf, VerlaufFehler, Verlaufsfrage, lies_modell,
+    verlauf,
+};
+
+const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
+const BEKANNT_A: [&str; 9] = ["S", "L", "c", "b", "h", "E", "rho", "sig_zul", "b_min"];
+
+fn id(modell: &Modell, name: &str) -> GroesseId {
+    modell.groesse_id(name).unwrap()
+}
+
+fn nahe(ist: f64, soll: f64, toleranz: f64, was: &str) {
+    assert!(
+        (ist - soll).abs() <= toleranz,
+        "{was}: {ist:.6} statt {soll:.6}"
+    );
+}
+
+fn relativ(ist: f64, soll: f64, toleranz: f64, was: &str) {
+    nahe(ist / soll, 1.0, toleranz, was);
+}
+
+fn frage_a<'m>(struktur: &Struktur<'m>) -> GepruefteFrage<'m> {
+    let modell = struktur.modell();
+    let frage = Frage::aus_namen(modell, &BEKANNT_A, &["eps"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(modell, &["Spannungsnachweis"])
+        .unwrap();
+    struktur.pruefe(&frage).unwrap()
+}
+
+/// Startwerte wie in der Abnahme M3.
+fn startwerte(modell: &Modell) -> Belegung {
+    let mut belegung = Belegung::aus_punkt(modell.punkt("Bezug").unwrap());
+    for (name, wert) in [
+        ("W", 2e-6),
+        ("I", 1.5e-8),
+        ("alpha", 0.1),
+        ("d", 0.009),
+        ("P", 9e3),
+        ("w", 5e-4),
+        ("eps", 1e-3),
+        ("k", 2e7),
+    ] {
+        belegung.setze(id(modell, name), wert);
+    }
+    belegung
+}
+
+/// eps am Punkt mit diesem Faktor.
+fn eps_bei(verlauf: &Verlauf, eps: GroesseId, faktor: f64) -> f64 {
+    let p = verlauf
+        .punkte()
+        .iter()
+        .find(|p| (p.faktor() / faktor - 1.0).abs() < 1e-9)
+        .unwrap_or_else(|| panic!("kein Punkt bei {faktor}"));
+    p.wert(eps).unwrap().wert()
+}
+
+fn bei(grenze: Tragweitengrenze) -> f64 {
+    match grenze {
+        Tragweitengrenze::Bei(f) => f,
+        Tragweitengrenze::BisRandDesVerlaufs => panic!("Grenze erwartet"),
+    }
+}
+
+/// Fall 1: eps über S, 0.1 bis 10.
+#[test]
+fn verlauf_ueber_s() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage_a(&struktur);
+    let eps = id(&modell, "eps");
+    let s = id(&modell, "S");
+    let v = verlauf(&frage, &startwerte(&modell), &Verlaufsfrage::neu(s)).unwrap();
+    assert_eq!(v.punkte().len(), 41);
+    assert_eq!(v.ort_index(), 20);
+    assert_eq!(v.ende_unten(), &Ende::Vollstaendig);
+    assert_eq!(v.ende_oben(), &Ende::Vollstaendig);
+    relativ(eps_bei(&v, eps, 0.1), 1.0518e-4, 1e-3, "eps bei 0.1");
+    relativ(eps_bei(&v, eps, 10.0), 6.9237e-3, 1e-3, "eps bei 10");
+    // 0.5 und 2 mit eigenem Verlauf, der sie trifft: 0.5 bis 2 mit drei Punkten.
+    let v2 = verlauf(
+        &frage,
+        &startwerte(&modell),
+        &Verlaufsfrage::neu(s).mit_faktoren(0.5, 2.0).mit_punkten(3),
+    )
+    .unwrap();
+    relativ(eps_bei(&v2, eps, 0.5), 5.1516e-4, 1e-3, "eps bei 0.5");
+    relativ(eps_bei(&v2, eps, 2.0), 1.9136e-3, 1e-3, "eps bei 2");
+
+    let t = v.tragweite(eps).unwrap();
+    nahe(bei(t.unten()), 0.160, 0.01, "Tragweite unten");
+    nahe(bei(t.oben()), 3.29, 0.01, "Tragweite oben");
+    let u = v.uebergaenge()[0];
+    assert_eq!(u.unten(), Kreuzung::KeinUebergangImVerlauf);
+    let Kreuzung::Bei(f) = u.oben() else {
+        panic!("Übergang oben erwartet");
+    };
+    nahe(f, 1.1967, 0.001, "Übergang");
+    let Some(AbstandErsterOrdnung::Faktor(erste)) = u.erste_ordnung() else {
+        panic!("erste Ordnung erwartet");
+    };
+    nahe(erste, 1.196, 0.001, "erste Ordnung");
+    println!(
+        "eps über S: Tragweite {:.4} bis {:.4}, Übergang {f:.5}, erste Ordnung {erste:.5}",
+        bei(t.unten()),
+        bei(t.oben())
+    );
+}
+
+/// Fall 2 und 3: eps über h, 0.5 bis 2; Exponenten gegen Antwort und Differenzenquotient.
+#[test]
+fn verlauf_ueber_h() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage_a(&struktur);
+    let eps = id(&modell, "eps");
+    let h = id(&modell, "h");
+    let start = startwerte(&modell);
+    let v = verlauf(
+        &frage,
+        &start,
+        &Verlaufsfrage::neu(h).mit_faktoren(0.5, 2.0),
+    )
+    .unwrap();
+    relativ(eps_bei(&v, eps, 0.5), 2.9754e-3, 1e-3, "eps bei 0.5");
+    relativ(eps_bei(&v, eps, 2.0), 2.6262e-4, 1e-3, "eps bei 2");
+    let t = v.tragweite(eps).unwrap();
+    nahe(bei(t.unten()), 0.673, 0.01, "Tragweite unten");
+    nahe(bei(t.oben()), 1.844, 0.01, "Tragweite oben");
+    let u = v.uebergaenge()[0];
+    let Kreuzung::Bei(f) = u.unten() else {
+        panic!("Übergang unten erwartet");
+    };
+    nahe(f, 0.9113, 0.001, "Übergang");
+    assert_eq!(u.oben(), Kreuzung::KeinUebergangImVerlauf);
+    println!(
+        "eps über h: Tragweite {:.4} bis {:.4}, Übergang {f:.5}",
+        bei(t.unten()),
+        bei(t.oben())
+    );
+
+    // Fall 3: am Ort wie die Antwort, sonst wie der Differenzenquotient.
+    let loesung = Ort::neu(&frage, &start).unwrap().loese().unwrap();
+    let antwort = Antwort::aus(&loesung).unwrap();
+    let soll = antwort
+        .ergebnis(eps)
+        .unwrap()
+        .wirkung(h)
+        .unwrap()
+        .exponent()
+        .wert();
+    let ort = v.ort().unwrap();
+    nahe(
+        ort.wert(eps).unwrap().exponent(),
+        soll,
+        1e-12,
+        "Exponent am Ort",
+    );
+    let geloest = loesung.belegung();
+    let h0 = start.wert(h).unwrap();
+    let ln_eps = |x: f64| {
+        let mut b = geloest.clone();
+        b.setze(h, x);
+        Ort::neu(&frage, &b)
+            .unwrap()
+            .loese()
+            .unwrap()
+            .wert(eps)
+            .unwrap()
+            .ln()
+    };
+    let d = 1e-5_f64;
+    for p in v.punkte().iter().step_by(5) {
+        let x = h0 * p.faktor();
+        let quotient = (ln_eps(x * d.exp()) - ln_eps(x * (-d).exp())) / (2.0 * d);
+        nahe(
+            p.wert(eps).unwrap().exponent(),
+            quotient,
+            1e-5,
+            &format!("Exponent bei {}", p.faktor()),
+        );
+    }
+}
+
+/// Fall 4: Verlauf über c nach oben.
+#[test]
+fn verlauf_ueber_c() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage_a(&struktur);
+    let c = id(&modell, "c");
+    let v = verlauf(&frage, &startwerte(&modell), &Verlaufsfrage::neu(c)).unwrap();
+    let letzter = v.punkte().last().unwrap();
+    println!(
+        "eps über c: Ende oben {:?}, letzter Punkt Faktor {:.4}, eps {:.4e}",
+        v.ende_oben(),
+        letzter.faktor(),
+        letzter.wert(id(&modell, "eps")).unwrap().wert()
+    );
+    match v.ende_oben() {
+        Ende::Vollstaendig => nahe(letzter.faktor(), 10.0, 1e-9, "letzter Faktor"),
+        Ende::NichtLoesbar { fehler, .. } => {
+            assert!(fehler.to_string().contains('d'), "{fehler}");
+        }
+        Ende::BereichVonX => panic!("c hat keinen Bereich"),
+    }
+}
+
+/// Fall 5: Fehler.
+#[test]
+fn fehlerfaelle() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage_a(&struktur);
+    let start = startwerte(&modell);
+    let v = |auftrag: Verlaufsfrage| verlauf(&frage, &start, &auftrag).unwrap_err();
+    assert_eq!(
+        v(Verlaufsfrage::neu(id(&modell, "eps"))),
+        VerlaufFehler::NichtBekannt { name: "eps".into() }
+    );
+    // rho ist bekannt, wirkt aber nicht auf eps.
+    assert_eq!(
+        v(Verlaufsfrage::neu(id(&modell, "rho"))),
+        VerlaufFehler::KeinEinfluss { name: "rho".into() }
+    );
+    let s = id(&modell, "S");
+    assert_eq!(
+        v(Verlaufsfrage::neu(s).mit_faktoren(10.0, 0.1)),
+        VerlaufFehler::FaktorenUngueltig {
+            unten: 10.0,
+            oben: 0.1
+        }
+    );
+    assert_eq!(
+        v(Verlaufsfrage::neu(s).mit_punkten(0)),
+        VerlaufFehler::Punktzahl { punkte: 0 }
+    );
+    assert_eq!(
+        v(Verlaufsfrage::neu(s).mit_punkten(202)),
+        VerlaufFehler::Punktzahl { punkte: 202 }
+    );
+}
+
+/// Bereich von x beschneidet die Faktoren.
+#[test]
+fn bereich_von_x_beschneidet() {
+    let modell =
+        lies_modell("groesse a [1] 0.5..2\ngroesse y [1]\nblock A: y = a^2\nblock G: y <= 3\n")
+            .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = Frage::aus_namen(&modell, &["a"], &["y"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(&modell, &["G"])
+        .unwrap();
+    let frage = struktur.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    b.setze(id(&modell, "a"), 1.0);
+    let v = verlauf(&frage, &b, &Verlaufsfrage::neu(id(&modell, "a"))).unwrap();
+    assert_eq!(v.ende_unten(), &Ende::BereichVonX);
+    assert_eq!(v.ende_oben(), &Ende::BereichVonX);
+    nahe(v.punkte()[0].x(), 0.5, 1e-12, "unten");
+    nahe(v.punkte().last().unwrap().x(), 2.0, 1e-12, "oben");
+    // Potenzgesetz exakt: Kurzform trägt überall.
+    let t = v.tragweite(id(&modell, "y")).unwrap();
+    assert_eq!(t.unten(), Tragweitengrenze::BisRandDesVerlaufs);
+    assert_eq!(t.oben(), Tragweitengrenze::BisRandDesVerlaufs);
+    // y = a^2 = 3 bei a = sqrt(3).
+    let Kreuzung::Bei(f) = v.uebergaenge()[0].oben() else {
+        panic!("Übergang erwartet");
+    };
+    nahe(f, 3_f64.sqrt(), 1e-6, "Übergang");
+}
+
+/// Fall 6: Kette mit 100 000 Blöcken, Verlauf mit 41 Punkten am Ende.
+#[test]
+fn verlauf_in_langer_kette() {
+    let glieder = 99_999_usize;
+    let mut text = String::from("groesse x0 [1]\n");
+    for i in 1..=glieder {
+        let p = i - 1;
+        writeln!(text, "groesse x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}^1.1").unwrap();
+    }
+    let modell = lies_modell(&text).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let bekannt = format!("x{}", glieder - 9);
+    let letzte = format!("x{glieder}");
+    let frage = struktur
+        .pruefe(&Frage::aus_namen(&modell, &[&bekannt], &[&letzte]).unwrap())
+        .unwrap();
+    let mut b = Belegung::neu();
+    for g in frage.groessen_im_ausschnitt() {
+        b.setze(g, 1.0);
+    }
+    let t = Instant::now();
+    let v = verlauf(&frage, &b, &Verlaufsfrage::neu(id(&modell, &bekannt))).unwrap();
+    let zeit = t.elapsed();
+    println!(
+        "Kette mit {} Blöcken, Ausschnitt {} Blöcke: Verlauf mit {} Punkten in {zeit:.2?}",
+        glieder,
+        frage.anzahl_bloecke(),
+        v.punkte().len()
+    );
+    assert_eq!(v.punkte().len(), 41);
+    // x_n = c * x_(n-9)^(1.1^9): Exponent überall 1.1^9.
+    let e = v.ort().unwrap().werte()[0].exponent();
+    nahe(e, 1.1_f64.powi(9), 1e-9, "Exponent");
+}
