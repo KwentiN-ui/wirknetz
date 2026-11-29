@@ -18,9 +18,9 @@ pub mod rechnen;
 pub mod struktur;
 
 pub use antwort::{
-    AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Ergebnis, Exponent, Nachweis,
-    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe,
-    Wirkung, Zustand,
+    AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Ergebnis, Exponent, FAKTOR_NAH_MAX,
+    FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
+    SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion};
 pub use id::{BlockId, GroesseId, TypVec};

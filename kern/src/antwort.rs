@@ -4,15 +4,19 @@
 //! Eine [`Antwort`] entsteht aus einer [`Loesung`] und enthält nur Kennungen und Zahlen.
 //! Darstellung und Texte für Menschen sind Sache von Server und Oberfläche.
 //!
-//! - **Ergebnis**: je Paar aus gesuchter Größe `z` und bekannter Größe `x` des Ausschnitts
+//! - **Ergebnis**: je Paar aus gesuchter Größe `z` und bekannter Größe `x`, die auf `z` wirkt,
 //!   der Exponent `d ln z / d ln x` und seine [`Richtung`].
 //! - **Waage**: derselbe Exponent, exakt zerlegt nach den Blöcken, in denen `x` steht.
 //! - **Stützen**: je gesuchter Größe die bekannten Größen, nach Betrag des Exponenten.
 //! - **Reichweite**: je Nachweis (Ungleichung `links <= rechts`) die Auslastung
-//!   `links / rechts` und je bekannter Größe der Abstand zur Grenze in erster Näherung.
+//!   `links / rechts` und je wirkender bekannter Größe der Abstand zur Grenze in erster
+//!   Näherung.
+//!
+//! Aufgeführt werden nur bekannte Größen, die strukturell wirken. So bleibt die Antwort
+//! dünn, auch wenn viele Nachweise viele eigene bekannte Größen haben.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
@@ -118,7 +122,8 @@ impl Wirkung {
         self.exponent
     }
 
-    /// Beiträge der Blöcke des Ausschnitts, in denen die bekannte Größe steht, nach Betrag
+    /// Beiträge der Blöcke, von denen die gesuchte Größe abhängt und in denen die bekannte
+    /// Größe steht, nach Betrag
     /// absteigend. Ihre Summe ist der Exponent.
     #[must_use]
     pub fn waage(&self) -> &[Beitrag] {
@@ -147,7 +152,9 @@ impl Ergebnis {
         self.wert
     }
 
-    /// Wirkung jeder bekannten Größe des Ausschnitts, in der Reihenfolge des Ausschnitts.
+    /// Wirkung jeder bekannten Größe, die strukturell auf die gesuchte wirkt, in der
+    /// Reihenfolge des Ausschnitts. Ein Exponent mit [`Richtung::KeinEinfluss`] ist hier eine
+    /// numerische Null; bekannte Größen ohne Weg zur gesuchten fehlen.
     #[must_use]
     pub fn wirkungen(&self) -> &[Wirkung] {
         &self.wirkungen
@@ -207,7 +214,7 @@ impl Stuetzen {
         self.gesucht
     }
 
-    /// Die bekannten Größen des Ausschnitts nach Betrag des Exponenten absteigend; bei
+    /// Die wirkenden bekannten Größen nach Betrag des Exponenten absteigend; bei
     /// gleichem Betrag in der Reihenfolge des Ausschnitts.
     #[must_use]
     pub fn liste(&self) -> &[Stuetze] {
@@ -224,15 +231,55 @@ pub enum Zustand {
     Verletzt,
 }
 
-/// Abstand zur Grenze über eine bekannte Größe, in erster Näherung.
+/// Kleinster Faktor, den [`AbstandErsterOrdnung::Faktor`] noch nennt; darunter
+/// [`AbstandErsterOrdnung::Fern`].
+pub const FAKTOR_NAH_MIN: f64 = 0.1;
+/// Größter Faktor, den [`AbstandErsterOrdnung::Faktor`] noch nennt; darüber
+/// [`AbstandErsterOrdnung::Fern`].
+pub const FAKTOR_NAH_MAX: f64 = 10.0;
+
+/// Abstand zur Grenze `eta = 1` über eine bekannte Größe, in erster Näherung: Die
+/// Auslastung wird mit ihrem Exponenten am Ort fortgeschrieben, `eta * f^exponent = 1`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AbstandErsterOrdnung {
-    bekannt: GroesseId,
-    exponent: Exponent,
-    faktor: Option<f64>,
+pub enum AbstandErsterOrdnung {
+    /// Faktor `f = eta^(-1/exponent)`, mit dem die bekannte Größe zu multiplizieren ist,
+    /// zwischen [`FAKTOR_NAH_MIN`] und [`FAKTOR_NAH_MAX`]. Gültig, solange der Exponent auf
+    /// dem Weg dorthin etwa gleich bleibt.
+    Faktor(f64),
+    /// Der Faktor läge außerhalb von [`FAKTOR_NAH_MIN`] bis [`FAKTOR_NAH_MAX`]; so weit
+    /// trägt die erste Näherung nicht.
+    Fern,
+    /// Der Exponent ist [`Richtung::KeinEinfluss`]: Die Größe verschiebt die Auslastung
+    /// am Ort nicht.
+    KeinEinfluss,
 }
 
 impl AbstandErsterOrdnung {
+    fn aus(auslastung: f64, exponent: Exponent) -> Self {
+        match exponent.richtung {
+            Richtung::KeinEinfluss => Self::KeinEinfluss,
+            Richtung::Steigt | Richtung::Faellt => {
+                let faktor = auslastung.powf(-1.0 / exponent.wert);
+                if faktor.is_finite() && (FAKTOR_NAH_MIN..=FAKTOR_NAH_MAX).contains(&faktor) {
+                    Self::Faktor(faktor)
+                } else {
+                    Self::Fern
+                }
+            }
+        }
+    }
+}
+
+/// Grenzabstand über eine bekannte Größe, die über die Ports des Nachweises auf seine
+/// Auslastung wirkt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grenzabstand {
+    bekannt: GroesseId,
+    exponent: Exponent,
+    abstand: AbstandErsterOrdnung,
+}
+
+impl Grenzabstand {
     /// Die bekannte Größe.
     #[must_use]
     pub fn bekannt(&self) -> GroesseId {
@@ -245,13 +292,10 @@ impl AbstandErsterOrdnung {
         self.exponent
     }
 
-    /// Faktor, mit dem die bekannte Größe zu multiplizieren ist, bis die Auslastung 1
-    /// erreicht: `eta^(-1/exponent)`. Das ist eine Näherung erster Ordnung, gültig, solange
-    /// der Exponent auf dem Weg dorthin etwa gleich bleibt. `None` bei
-    /// [`Richtung::KeinEinfluss`].
+    /// Abstand zur Grenze in erster Näherung.
     #[must_use]
-    pub fn faktor(&self) -> Option<f64> {
-        self.faktor
+    pub fn abstand(&self) -> AbstandErsterOrdnung {
+        self.abstand
     }
 }
 
@@ -262,7 +306,7 @@ pub struct Reichweite {
     rechts: f64,
     auslastung: f64,
     zustand: Zustand,
-    abstaende: Vec<AbstandErsterOrdnung>,
+    abstaende: Vec<Grenzabstand>,
 }
 
 impl Reichweite {
@@ -290,16 +334,17 @@ impl Reichweite {
         self.zustand
     }
 
-    /// Abstand zur Grenze je bekannter Größe des Ausschnitts, in der Reihenfolge des
-    /// Ausschnitts.
+    /// Grenzabstand je bekannter Größe, die über die Ports auf die Auslastung wirkt, in der
+    /// Reihenfolge des Ausschnitts. Andere bekannte Größen fehlen.
     #[must_use]
-    pub fn abstaende(&self) -> &[AbstandErsterOrdnung] {
+    pub fn abstaende(&self) -> &[Grenzabstand] {
         &self.abstaende
     }
 
-    /// Abstand über eine bestimmte bekannte Größe.
+    /// Grenzabstand über eine bestimmte bekannte Größe; `None`, wenn sie nicht über die
+    /// Ports wirkt.
     #[must_use]
-    pub fn abstand(&self, bekannt: GroesseId) -> Option<&AbstandErsterOrdnung> {
+    pub fn abstand(&self, bekannt: GroesseId) -> Option<&Grenzabstand> {
         self.abstaende.iter().find(|a| a.bekannt == bekannt)
     }
 }
@@ -392,21 +437,21 @@ pub struct Antwort {
 }
 
 impl Antwort {
-    /// Bildet die Antwort aus einer Lösung. Aufwand: je gesuchter Größe linear in der Zahl
-    /// der Einträge bekannter Größen in den Blöcken des Ausschnitts, dazu je Nachweis die
-    /// Zahl seiner Ports mal der bekannten Größen des Ausschnitts.
+    /// Bildet die Antwort aus einer Lösung. Aufgeführt werden nur bekannte Größen, die
+    /// strukturell wirken: über einen Block, von dem die gesuchte Größe abhängt, oder über
+    /// einen Port des Nachweises. Aufwand je gesuchter Größe: ihre wirkenden bekannten
+    /// Größen mal deren Blöcke; je Nachweis: seine Ports mal deren wirkende bekannte Größen.
     ///
     /// # Errors
     /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
     pub fn aus(loesung: &Loesung<'_, '_>) -> Result<Self, AntwortFehler> {
         let frage = loesung.ort().frage();
-        let bekannt = frage.bekannt_im_ausschnitt();
         let mut ergebnisse = Vec::with_capacity(frage.gesucht().len());
         let mut stuetzen = Vec::with_capacity(frage.gesucht().len());
         for &gesucht in frage.gesucht() {
-            let mut wirkungen = Vec::with_capacity(bekannt.len());
-            for &x in bekannt {
-                let exponent = loesung.exponent(gesucht, x).ok_or(AntwortFehler::Intern)?;
+            let wirkend = loesung.wirkungen(gesucht).ok_or(AntwortFehler::Intern)?;
+            let mut wirkungen = Vec::with_capacity(wirkend.len());
+            for (x, exponent) in wirkend {
                 let mut waage: Vec<Beitrag> = loesung
                     .zerlegung(gesucht, x)
                     .ok_or(AntwortFehler::Intern)?
@@ -540,32 +585,35 @@ fn reichweite(
         }
         je_port.push((p, d));
     }
-    // Verkettung: unbekannte Ports über ihre Exponenten, bekannte direkt.
-    let ziele: HashSet<GroesseId> = frage.ziele().iter().copied().collect();
-    let mut abstaende = Vec::with_capacity(frage.bekannt_im_ausschnitt().len());
-    for &x in frage.bekannt_im_ausschnitt() {
-        let mut summe = 0.0;
-        for &(p, d) in &je_port {
-            let e = if ziele.contains(&p) {
-                loesung.exponent(p, x).ok_or(AntwortFehler::Intern)?
-            } else if p == x {
-                1.0
-            } else {
-                0.0
-            };
-            summe += d * e;
+    // Verkettung: unbekannte Ports (Ziele) über ihre Exponenten, bekannte direkt.
+    let mut summen: HashMap<GroesseId, f64> = HashMap::new();
+    for &(p, d) in &je_port {
+        match loesung.wirkungen(p) {
+            Some(wirkend) => {
+                for (x, e) in wirkend {
+                    *summen.entry(x).or_insert(0.0) += d * e;
+                }
+            }
+            None => *summen.entry(p).or_insert(0.0) += d,
         }
-        let exponent = Exponent::neu(summe);
-        let faktor = match exponent.richtung {
-            Richtung::Steigt | Richtung::Faellt => Some(auslastung.powf(-1.0 / summe)),
-            Richtung::KeinEinfluss => None,
-        };
-        abstaende.push(AbstandErsterOrdnung {
-            bekannt: x,
-            exponent,
-            faktor,
-        });
     }
+    let mut abstaende = summen
+        .into_iter()
+        .map(|(x, summe)| {
+            let exponent = Exponent::neu(summe);
+            let rang = loesung.rang(x).ok_or(AntwortFehler::Intern)?;
+            Ok((
+                rang,
+                Grenzabstand {
+                    bekannt: x,
+                    exponent,
+                    abstand: AbstandErsterOrdnung::aus(auslastung, exponent),
+                },
+            ))
+        })
+        .collect::<Result<Vec<_>, AntwortFehler>>()?;
+    abstaende.sort_unstable_by_key(|(rang, _)| *rang);
+    let abstaende = abstaende.into_iter().map(|(_, a)| a).collect();
     Ok(Ok(Reichweite {
         links: l,
         rechts: r,
