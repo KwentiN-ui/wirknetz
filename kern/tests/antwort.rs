@@ -2,6 +2,7 @@
 //! Messgerät mit Nachweisen. Toleranz 0,01, sofern nicht anders genannt.
 #![expect(
     clippy::unwrap_used,
+    clippy::panic,
     clippy::indexing_slicing,
     reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen"
 )]
@@ -9,8 +10,8 @@
 use std::fmt::Write as _;
 
 use wirknetz_kern::{
-    Antwort, Belegung, Frage, GepruefteFrage, GroesseId, Modell, NachweisFehler, Ort, Reichweite,
-    Richtung, Struktur, StrukturFehler, Zustand, lies_modell,
+    AbstandErsterOrdnung, Antwort, Belegung, Frage, GepruefteFrage, GroesseId, Modell,
+    NachweisFehler, Ort, Reichweite, Richtung, Struktur, StrukturFehler, Zustand, lies_modell,
 };
 
 const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -78,7 +79,10 @@ fn reichweite<'a>(modell: &Modell, antwort: &'a Antwort, block: &str) -> &'a Rei
 }
 
 fn faktor(modell: &Modell, r: &Reichweite, ueber: &str) -> f64 {
-    r.abstand(id(modell, ueber)).unwrap().faktor().unwrap()
+    match r.abstand(id(modell, ueber)).unwrap().abstand() {
+        AbstandErsterOrdnung::Faktor(f) => f,
+        anders => panic!("Faktor über {ueber} erwartet, nicht {anders:?}"),
+    }
 }
 
 /// Waage als (Blockname, Beitrag), wie sie die Antwort liefert.
@@ -192,12 +196,9 @@ fn frage_a_antwort() {
         nahe(e.abs(), 0.95, 0.01, "Gruppe S, b, E");
     }
     assert_eq!(namen[5], "L", "{stuetzen:?}");
-    // Danach nur Größen ohne Einfluss auf eps.
-    for (name, e) in &stuetzen[6..] {
-        assert!(e.abs() <= 1e-9, "{name}: {e}");
-    }
-    let rho = eps.wirkung(id(&modell, "rho"));
-    assert!(rho.is_none_or(|w| w.exponent().richtung() == Richtung::KeinEinfluss));
+    // Dünn: sig_zul und b_min wirken nicht auf eps und fehlen.
+    assert_eq!(namen.len(), 6, "{stuetzen:?}");
+    assert!(eps.wirkung(id(&modell, "sig_zul")).is_none());
 
     // Spannungsnachweis.
     let r = reichweite(&modell, &antwort, "Spannungsnachweis");
@@ -205,11 +206,14 @@ fn frage_a_antwort() {
     assert_eq!(r.zustand(), Zustand::Erfuellt);
     nahe(faktor(&modell, r, "S"), 1.195, 0.01, "Faktor S");
     nahe(faktor(&modell, r, "h"), 0.912, 0.01, "Faktor h");
-    // rho wirkt nicht auf eps: kein Abstand.
-    if let Some(a) = r.abstand(id(&modell, "rho")) {
-        assert_eq!(a.exponent().richtung(), Richtung::KeinEinfluss);
-        assert!(a.faktor().is_none());
-    }
+    // sig_zul wirkt direkt als Port, b_min gar nicht.
+    nahe(
+        r.abstand(id(&modell, "sig_zul")).unwrap().exponent().wert(),
+        -1.0,
+        1e-12,
+        "eta über sig_zul",
+    );
+    assert!(r.abstand(id(&modell, "b_min")).is_none());
 }
 
 #[test]
@@ -370,7 +374,7 @@ fn nicht_positive_seite_betrifft_nur_den_nachweis() {
     // x = 2k, eta = x / 4k hängt nicht von k ab.
     let k = gut.abstand(id(&modell, "k")).unwrap();
     assert_eq!(k.exponent().richtung(), Richtung::KeinEinfluss);
-    assert!(k.faktor().is_none());
+    assert_eq!(k.abstand(), AbstandErsterOrdnung::KeinEinfluss);
     assert_eq!(
         antwort.ergebnisse()[0].wirkungen()[0].exponent().richtung(),
         Richtung::Steigt
@@ -437,4 +441,99 @@ fn antwort_fuer_lange_kette() {
     // Linear: 100-mal so lang darf höchstens grob 100-mal so lange dauern (quadratisch
     // wären 10 000). Untere Grenze gegen Messrauschen bei sehr kurzen Zeiten.
     assert!(zeiten[1] <= 1000.0 * zeiten[0].max(1e-4), "{zeiten:?}");
+}
+
+#[test]
+fn ferner_abstand() {
+    // eta = 1e-3 mit Exponent 1: Faktor 1000 liegt außerhalb der ersten Näherung.
+    let modell =
+        lies_modell("groesse x [1]\ngroesse k [1]\nblock A: x = k\nblock Grenze: x <= 1000\n")
+            .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = frage(&struktur, &["k"], &[], &["Grenze"]);
+    let mut belegung = Belegung::neu();
+    belegung.setze(id(&modell, "k"), 1.0);
+    belegung.setze(id(&modell, "x"), 1.0);
+    let (antwort, _) = antwort(&frage, &belegung);
+    let r = reichweite(&modell, &antwort, "Grenze");
+    assert_eq!(
+        r.abstand(id(&modell, "k")).unwrap().abstand(),
+        AbstandErsterOrdnung::Fern
+    );
+}
+
+#[test]
+fn frage_nur_mit_nachweisen() {
+    let modell = lies_modell(MODELL).unwrap();
+    let struktur = Struktur::neu(&modell);
+    // Unbekannter Port eps wird mitgelöst.
+    let frage_s = frage(&struktur, &BEKANNT_A, &[], &["Spannungsnachweis"]);
+    let (antwort, _) = antwort(&frage_s, &startwerte(&modell));
+    assert!(antwort.ergebnisse().is_empty());
+    let r = reichweite(&modell, &antwort, "Spannungsnachweis");
+    nahe(r.auslastung(), 0.844, 0.01, "eta");
+    // Nur bekannte Ports: nichts zu lösen.
+    let frage_b = frage(&struktur, &BEKANNT_A, &[], &["Mindestbreite"]);
+    assert_eq!(frage_b.anzahl_bloecke(), 0);
+    let (antwort, _) = self::antwort(&frage_b, &startwerte(&modell));
+    let r = reichweite(&modell, &antwort, "Mindestbreite");
+    nahe(r.auslastung(), 0.030 / 0.076, 1e-12, "eta");
+    nahe(
+        r.abstand(id(&modell, "b")).unwrap().exponent().wert(),
+        -1.0,
+        1e-12,
+        "eta über b",
+    );
+}
+
+/// Kette `x0 = k`, `x_i = 1.001 * x_(i-1)` mit Nachweisen `x_i <= g_i` und lauter
+/// bekannten `g_i`. Die Antwort bleibt dünn: je Nachweis genau `k` und sein `g_i`.
+#[test]
+fn nachweis_kette_bleibt_duenn() {
+    for glieder in [200_usize, 2000] {
+        let mut text = String::from("groesse k [1]\ngroesse x0 [1]\nblock K: x0 = k\n");
+        let mut bekannt = vec!["k".to_owned()];
+        let mut nachweise = Vec::new();
+        for i in 1..=glieder {
+            let p = i - 1;
+            writeln!(
+                text,
+                "groesse x{i} [1]\ngroesse g{i} [1]\nblock G{i}: x{i} = 1.001*x{p}\nblock N{i}: x{i} <= g{i}"
+            )
+            .unwrap();
+            bekannt.push(format!("g{i}"));
+            nachweise.push(format!("N{i}"));
+        }
+        let modell = lies_modell(&text).unwrap();
+        let struktur = Struktur::neu(&modell);
+        let bekannt: Vec<&str> = bekannt.iter().map(String::as_str).collect();
+        let nachweise: Vec<&str> = nachweise.iter().map(String::as_str).collect();
+        let t = std::time::Instant::now();
+        let frage = frage(&struktur, &bekannt, &[], &nachweise);
+        let zeit_pruefen = t.elapsed();
+        let mut belegung = Belegung::neu();
+        for g in frage.groessen_im_ausschnitt() {
+            belegung.setze(g, 2.0);
+        }
+        let t = std::time::Instant::now();
+        let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
+        let zeit_loesen = t.elapsed();
+        let t = std::time::Instant::now();
+        let antwort = Antwort::aus(&loesung).unwrap();
+        let zeit_antwort = t.elapsed();
+        println!(
+            "Nachweis-Kette mit {glieder} Nachweisen: prüfen {zeit_pruefen:.2?}, lösen {zeit_loesen:.2?}, Antwort {zeit_antwort:.2?}"
+        );
+        assert_eq!(antwort.nachweise().len(), glieder);
+        for n in antwort.nachweise() {
+            let r = n.reichweite().unwrap();
+            assert_eq!(r.abstaende().len(), 2);
+            nahe(
+                r.abstand(id(&modell, "k")).unwrap().exponent().wert(),
+                1.0,
+                1e-9,
+                "k",
+            );
+        }
+    }
 }

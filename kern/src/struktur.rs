@@ -149,7 +149,7 @@ impl<'m> Struktur<'m> {
                 return Err(StrukturFehler::FremdeKennung { groesse: g });
             }
         }
-        if frage.gesucht.is_empty() {
+        if frage.gesucht.is_empty() && frage.nachweise.is_empty() {
             return Err(StrukturFehler::NichtsGesucht);
         }
         let bekannt: HashSet<GroesseId> = frage.bekannt.iter().copied().collect();
@@ -161,7 +161,9 @@ impl<'m> Struktur<'m> {
         // Ziele: gesuchte Größen und unbekannte Ports der Nachweise. Bekannte Ports der
         // Nachweise brauchen einen Wert am Ort.
         let mut ziele = frage.gesucht.clone();
+        let mut ist_ziel: HashSet<GroesseId> = ziele.iter().copied().collect();
         let mut bekannte_ports = Vec::new();
+        let mut ist_bekannter_port: HashSet<GroesseId> = HashSet::new();
         for &block in &frage.nachweise {
             let eintrag = modell
                 .block(block)
@@ -178,13 +180,12 @@ impl<'m> Struktur<'m> {
                 }
             }
             for g in eintrag.ports() {
-                let liste = if bekannt.contains(&g) {
-                    &mut bekannte_ports
-                } else {
-                    &mut ziele
-                };
-                if !liste.contains(&g) {
-                    liste.push(g);
+                if bekannt.contains(&g) {
+                    if ist_bekannter_port.insert(g) {
+                        bekannte_ports.push(g);
+                    }
+                } else if ist_ziel.insert(g) {
+                    ziele.push(g);
                 }
             }
         }
@@ -213,11 +214,8 @@ impl<'m> Struktur<'m> {
 
         let ringe = zuordnung.ringe()?;
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
-        for g in bekannte_ports {
-            if !bekannt_im_ausschnitt.contains(&g) {
-                bekannt_im_ausschnitt.push(g);
-            }
-        }
+        let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
+        bekannt_im_ausschnitt.extend(bekannte_ports.into_iter().filter(|g| !schon.contains(g)));
 
         let frage = GepruefteFrage {
             modell,
@@ -541,7 +539,7 @@ pub enum StrukturFehler {
         /// Name des Blocks.
         block: String,
     },
-    /// Die Frage sucht keine Größe.
+    /// Die Frage sucht keine Größe und nennt keinen Nachweis.
     NichtsGesucht,
     /// Eine gesuchte Größe ist zugleich bekannt.
     GesuchtIstBekannt {
@@ -581,7 +579,9 @@ impl fmt::Display for StrukturFehler {
                 f,
                 "Block \"{block}\" ist keine Ungleichung und kann kein Nachweis sein"
             ),
-            Self::NichtsGesucht => write!(f, "die Frage sucht keine Größe"),
+            Self::NichtsGesucht => {
+                write!(f, "die Frage sucht keine Größe und nennt keinen Nachweis")
+            }
             Self::GesuchtIstBekannt { name } => {
                 write!(f, "Größe \"{name}\" ist zugleich gesucht und bekannt")
             }
