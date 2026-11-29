@@ -28,5 +28,5 @@ pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt, StaerkePort,
 };
-pub use rechnen::{Belegung, Loesung, Ort, RechenFehler};
+pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};

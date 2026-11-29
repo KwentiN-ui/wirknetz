@@ -21,13 +21,13 @@
 //! Formeln werden für die innere Schleife in Programme in umgekehrter polnischer
 //! Notation übersetzt, die über eine dichte Belegung des Ausschnitts rechnen.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::{Ausdruck, Funktion};
 use crate::id::{BlockId, GroesseId};
-use crate::modell::{Inhalt, Punkt};
+use crate::modell::{Groesse, Inhalt, Punkt};
 use crate::struktur::{GepruefteFrage, Teil};
 
 /// Höchstzahl der Newton-Schritte je Teil.
@@ -38,6 +38,36 @@ const HOECHSTE_HALBIERUNGEN: usize = 60;
 const TOLERANZ: f64 = 1e-13;
 /// Ein Schritt in `ln x` wird auf diese Länge begrenzt (Faktor e^3 je Schritt).
 const HOECHSTER_SCHRITT: f64 = 3.0;
+/// Höchstzahl weiterer Anläufe für einen Teil, der vom ersten Start aus scheitert.
+pub const HOECHSTE_ANLAEUFE: u32 = 16;
+/// Ein Schritt geht höchstens diesen Anteil des Wegs bis zum Rand eines Bereichs.
+const ANTEIL_BIS_RAND: f64 = 0.9;
+/// Weitere Anläufe ohne Bereich streuen stufenweise weiter um den ersten Start: je
+/// [`ANLAEUFE_JE_STUFE`] Anläufe ±3, ±6, ±12 und ±24 Dekaden (in `ln x`).
+const STREUUNG_OHNE_BEREICH: [f64; 4] = [
+    3.0 * std::f64::consts::LN_10,
+    6.0 * std::f64::consts::LN_10,
+    12.0 * std::f64::consts::LN_10,
+    24.0 * std::f64::consts::LN_10,
+];
+/// Anläufe je Stufe der Streuung ohne Bereich.
+const ANLAEUFE_JE_STUFE: u32 = HOECHSTE_ANLAEUFE / 4;
+/// Basen der Halton-Folge für die weiteren Anläufe, je Unbekannte eines Teils reihum.
+const HALTON_BASEN: [u32; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+
+/// Woher der Startwert eines Teils kommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Start {
+    /// Alle Unbekannten des Teils hatten einen Wert in der Belegung.
+    Belegung,
+    /// Mindestens eine Unbekannte startete in der Mitte ihres Bereichs (geometrisches
+    /// Mittel), keine bei 1.
+    Bereichsmitte,
+    /// Mindestens eine Unbekannte ohne Wert und ohne Bereich startete bei 1.
+    Eins,
+    /// Der erste Start scheiterte; gelöst hat der n-te weitere Anlauf (ab 1).
+    Anlauf(u32),
+}
 
 /// Werte für einige Größen, etwa aus einem Punkt oder einer früheren Lösung.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -80,7 +110,7 @@ impl Belegung {
 /// Fehler beim Rechnen am Ort.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RechenFehler {
-    /// Eine Größe des Ausschnitts hat keinen Wert (bekannt) oder keinen Startwert (gesucht).
+    /// Eine bekannte Größe des Ausschnitts hat keinen Wert.
     FehlenderWert {
         /// Name der Größe.
         name: String,
@@ -96,6 +126,28 @@ pub enum RechenFehler {
         name: String,
         /// Der Wert.
         wert: f64,
+    },
+    /// Eine bekannte Größe liegt außerhalb ihres Bereichs.
+    AusserhalbBereich {
+        /// Name der Größe.
+        name: String,
+        /// Der Wert.
+        wert: f64,
+        /// Untere Grenze des Bereichs.
+        untere: f64,
+        /// Obere Grenze des Bereichs.
+        obere: f64,
+    },
+    /// Ein Teil scheitert vom ersten Start aus und bei allen weiteren Anläufen.
+    KeineLoesung {
+        /// Namen der Blöcke des Teils.
+        bloecke: Vec<String>,
+        /// Zahl der weiteren Anläufe nach dem ersten Start.
+        anlaeufe: u32,
+        /// Unbekannte des Teils ohne Bereich. Für sie hilft ein Bereich oder ein Startwert.
+        ohne_bereich: Vec<String>,
+        /// Fehler des ersten Starts.
+        erster: Box<RechenFehler>,
     },
     /// Ein Block des Ausschnitts ist keine Gleichung.
     KeineGleichung {
@@ -132,6 +184,40 @@ impl fmt::Display for RechenFehler {
                 f,
                 "Wert {wert} von \"{name}\" ist nicht positiv; vorerst rechnet der Kern nur mit positiven Werten"
             ),
+            Self::AusserhalbBereich {
+                name,
+                wert,
+                untere,
+                obere,
+            } => write!(
+                f,
+                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {untere}..{obere}"
+            ),
+            Self::KeineLoesung {
+                bloecke,
+                anlaeufe,
+                ohne_bereich,
+                erster,
+            } => {
+                if ohne_bereich.is_empty() {
+                    write!(f, "keine Lösung im Bereich")?;
+                } else {
+                    write!(f, "keine Lösung gefunden")?;
+                }
+                write!(
+                    f,
+                    " nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
+                    bloecke.join(", ")
+                )?;
+                if !ohne_bereich.is_empty() {
+                    write!(
+                        f,
+                        "; ohne Bereich sind {}, ein Bereich oder Startwert dafür hilft",
+                        ohne_bereich.join(", ")
+                    )?;
+                }
+                Ok(())
+            }
             Self::KeineGleichung { block } => write!(f, "Block \"{block}\" ist keine Gleichung"),
             Self::NichtAuswertbar { bloecke } => write!(
                 f,
@@ -407,30 +493,74 @@ pub struct Ort<'f, 'm> {
     groessen: Vec<GroesseId>,
     index: HashMap<GroesseId, usize>,
     werte: Vec<f64>,
+    /// Bereich jeder Größe in `ln x`, falls angegeben.
+    grenzen: Vec<Option<(f64, f64)>>,
+    /// Herkunft des Startwerts jeder Größe (bekannte: `Belegung`).
+    herkunft: Vec<Start>,
 }
 
 impl<'f, 'm> Ort<'f, 'm> {
     /// Prüft die Belegung gegen den Ausschnitt der Frage.
     ///
+    /// Bekannte Größen brauchen einen Wert in ihrem Bereich. Für Unbekannte ist die
+    /// Belegung ein Startwert und darf fehlen; dann startet die Größe in der Mitte ihres
+    /// Bereichs (geometrisches Mittel), ohne Bereich bei 1. Ein Startwert außerhalb des
+    /// Bereichs wird auf den nächsten Rand gesetzt.
+    ///
     /// # Errors
-    /// [`RechenFehler::FehlenderWert`], [`RechenFehler::NichtEndlich`] oder
-    /// [`RechenFehler::NichtPositiv`] für die erste Größe ohne brauchbaren Wert.
+    /// [`RechenFehler::FehlenderWert`] für eine bekannte Größe ohne Wert,
+    /// [`RechenFehler::AusserhalbBereich`] für eine bekannte Größe außerhalb ihres Bereichs,
+    /// [`RechenFehler::NichtEndlich`] oder [`RechenFehler::NichtPositiv`] für einen
+    /// unbrauchbaren Wert.
     pub fn neu(frage: &'f GepruefteFrage<'m>, belegung: &Belegung) -> Result<Self, RechenFehler> {
         let modell = frage.modell();
+        let anzahl_bekannt = frage.bekannt_im_ausschnitt().len();
         let groessen: Vec<GroesseId> = frage.groessen_im_ausschnitt().collect();
         let mut werte = Vec::with_capacity(groessen.len());
-        for &g in &groessen {
+        let mut grenzen = Vec::with_capacity(groessen.len());
+        let mut herkunft = Vec::with_capacity(groessen.len());
+        for (position, &g) in groessen.iter().enumerate() {
             let name = || modell.name_oder_kennung(g);
-            let wert = belegung
-                .wert(g)
-                .ok_or_else(|| RechenFehler::FehlenderWert { name: name() })?;
-            if !wert.is_finite() {
-                return Err(RechenFehler::NichtEndlich { name: name() });
-            }
-            if wert <= 0.0 {
-                return Err(RechenFehler::NichtPositiv { name: name(), wert });
-            }
+            let bereich = modell.groesse(g).and_then(Groesse::bereich);
+            let pruefe = |wert: f64| {
+                if !wert.is_finite() {
+                    return Err(RechenFehler::NichtEndlich { name: name() });
+                }
+                if wert <= 0.0 {
+                    return Err(RechenFehler::NichtPositiv { name: name(), wert });
+                }
+                Ok(wert)
+            };
+            let (wert, start) = if position < anzahl_bekannt {
+                let wert = pruefe(
+                    belegung
+                        .wert(g)
+                        .ok_or_else(|| RechenFehler::FehlenderWert { name: name() })?,
+                )?;
+                if let Some(b) = bereich
+                    && !b.enthaelt(wert)
+                {
+                    return Err(RechenFehler::AusserhalbBereich {
+                        name: name(),
+                        wert,
+                        untere: b.untere(),
+                        obere: b.obere(),
+                    });
+                }
+                (wert, Start::Belegung)
+            } else {
+                match (belegung.wert(g), bereich) {
+                    (Some(wert), Some(b)) => {
+                        (pruefe(wert)?.clamp(b.untere(), b.obere()), Start::Belegung)
+                    }
+                    (Some(wert), None) => (pruefe(wert)?, Start::Belegung),
+                    (None, Some(b)) => (b.mitte(), Start::Bereichsmitte),
+                    (None, None) => (1.0, Start::Eins),
+                }
+            };
             werte.push(wert);
+            grenzen.push(bereich.map(|b| (b.untere().ln(), b.obere().ln())));
+            herkunft.push(start);
         }
         let index = groessen.iter().enumerate().map(|(i, g)| (*g, i)).collect();
         Ok(Self {
@@ -438,6 +568,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             groessen,
             index,
             werte,
+            grenzen,
+            herkunft,
         })
     }
 
@@ -507,8 +639,19 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     /// Löst alle Teile der Frage nacheinander und bestimmt die Exponenten.
     ///
+    /// Jeder Schritt bleibt in den Bereichen der Unbekannten, eine Lösung liegt daher immer
+    /// darin. Scheitert ein Teil vom ersten Start aus, folgen bis zu [`HOECHSTE_ANLAEUFE`]
+    /// weitere Anläufe für diesen Teil mit festen Startwerten (Halton-Folge in `ln x` über
+    /// die Bereiche, ohne Bereich stufenweise ±3 bis ±24 Dekaden um den ersten Start);
+    /// frühere Teile bleiben.
+    ///
+    /// Eindeutigkeit ist nicht zugesichert: Hat ein Teil mehrere Lösungen in den Bereichen,
+    /// liefert der Löser die vom Start aus gefundene.
+    ///
     /// # Errors
-    /// [`RechenFehler`], wenn ein Teil nicht auswertbar, singulär oder nicht lösbar ist.
+    /// [`RechenFehler::KeineLoesung`], wenn ein Teil bei allen Anläufen scheitert;
+    /// [`RechenFehler::Singulaer`], wenn die Exponenten am gelösten Ort nicht bestimmbar sind;
+    /// sonst [`RechenFehler`] für Formeln, die sich nicht übersetzen lassen.
     pub fn loese(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
         let frage = self.frage;
         let mut zeilen: Vec<Vec<Zeile>> = Vec::with_capacity(frage.teile().len());
@@ -520,19 +663,142 @@ impl<'f, 'm> Ort<'f, 'm> {
             );
         }
         let mut schritte = 0;
+        let mut starts = Vec::with_capacity(frage.teile().len());
+        let mut anlaeufe = 0;
         for (teil, teil_zeilen) in frage.teile().iter().zip(&zeilen) {
-            schritte += self.newton(teil, teil_zeilen)?;
+            let (s, start) = self.loese_teil(teil, teil_zeilen)?;
+            schritte += s;
+            if let Start::Anlauf(n) = start {
+                anlaeufe += n;
+            }
+            starts.push(start);
         }
         let empfindlichkeit = self.exponenten(&zeilen)?;
         Ok(Loesung {
             ort: self,
             empfindlichkeit,
             schritte,
+            starts,
+            anlaeufe,
         })
+    }
+
+    /// Löst einen Teil vom ersten Start aus, bei Scheitern mit weiteren Anläufen.
+    fn loese_teil(
+        &mut self,
+        teil: &Teil,
+        zeilen: &[Zeile],
+    ) -> Result<(usize, Start), RechenFehler> {
+        let unbekannt: Vec<usize> = teil
+            .groessen()
+            .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
+            .collect::<Result<_, _>>()?;
+        let mut erster_start = Vec::with_capacity(unbekannt.len());
+        let mut start = Start::Belegung;
+        for &i in &unbekannt {
+            erster_start.push(*self.werte.get(i).ok_or(RechenFehler::Intern)?);
+            match self.herkunft.get(i).copied().ok_or(RechenFehler::Intern)? {
+                Start::Eins => start = Start::Eins,
+                Start::Bereichsmitte if start == Start::Belegung => start = Start::Bereichsmitte,
+                Start::Bereichsmitte | Start::Belegung | Start::Anlauf(_) => {}
+            }
+        }
+        let erster = match self.newton(teil, zeilen) {
+            Ok(s) => return Ok((s, start)),
+            Err(f) if wiederholbar(&f) => f,
+            Err(f) => return Err(f),
+        };
+        for n in 1..=HOECHSTE_ANLAEUFE {
+            for ((j, &i), &x0) in unbekannt.iter().enumerate().zip(&erster_start) {
+                let basis = HALTON_BASEN
+                    .get(j % HALTON_BASEN.len())
+                    .copied()
+                    .ok_or(RechenFehler::Intern)?;
+                let h = van_der_corput(n, basis);
+                let grenzen = self.grenzen.get(i).copied().ok_or(RechenFehler::Intern)?;
+                let ln_x = if let Some((u, o)) = grenzen {
+                    u + h * (o - u)
+                } else {
+                    let stufe = usize::try_from((n - 1) / ANLAEUFE_JE_STUFE)
+                        .map_err(|_| RechenFehler::Intern)?;
+                    let streuung = STREUUNG_OHNE_BEREICH
+                        .get(stufe)
+                        .or(STREUUNG_OHNE_BEREICH.last())
+                        .copied()
+                        .ok_or(RechenFehler::Intern)?;
+                    x0.ln() + (2.0 * h - 1.0) * streuung
+                };
+                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = ln_x.exp();
+            }
+            match self.newton(teil, zeilen) {
+                Ok(s) => return Ok((s, Start::Anlauf(n))),
+                Err(f) if wiederholbar(&f) => {}
+                Err(f) => return Err(f),
+            }
+        }
+        for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
+            *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+        }
+        let modell = self.frage.modell();
+        let ohne_bereich = unbekannt
+            .iter()
+            .filter(|&&i| matches!(self.grenzen.get(i), Some(None)))
+            .filter_map(|&i| self.groessen.get(i))
+            .map(|&g| modell.name_oder_kennung(g))
+            .collect();
+        Err(RechenFehler::KeineLoesung {
+            bloecke: self.blocknamen(teil),
+            anlaeufe: HOECHSTE_ANLAEUFE,
+            ohne_bereich,
+            erster: Box::new(erster),
+        })
+    }
+
+    /// Kürzt einen Schritt in `ln x`, damit jede Unbekannte in ihrem Bereich bleibt: Eine
+    /// Unbekannte am Rand, deren Schritt nach außen zeigt, bleibt stehen; sonst geht der
+    /// Schritt höchstens [`ANTEIL_BIS_RAND`] des Wegs bis zum Rand. Gibt den Faktor zurück,
+    /// mit dem `delta` danach zu multiplizieren ist.
+    fn bis_zum_rand(&self, unbekannt: &[usize], delta: &mut [f64]) -> f64 {
+        let mut faktor: f64 = 1.0;
+        for (&i, d) in unbekannt.iter().zip(delta.iter_mut()) {
+            let (Some(&x), Some(Some((u, o)))) = (self.werte.get(i), self.grenzen.get(i)) else {
+                continue;
+            };
+            let ln_x = x.ln();
+            let weg = if *d > 0.0 { o - ln_x } else { u - ln_x };
+            if weg * d.signum() <= 0.0 {
+                *d = 0.0;
+            } else if (*d).abs() > ANTEIL_BIS_RAND * weg.abs() {
+                faktor = faktor.min(ANTEIL_BIS_RAND * weg.abs() / d.abs());
+            }
+        }
+        faktor
     }
 
     fn reste(&self, zeilen: &[Zeile], stapel: &mut Vec<f64>) -> Option<Vec<Rest>> {
         zeilen.iter().map(|z| z.rest(&self.werte, stapel)).collect()
+    }
+
+    /// Jacobi-Matrix der Unbekannten eines Teils nach `ln x`; `spalte` ordnet dem dichten
+    /// Index jeder Unbekannten ihre Spalte zu.
+    fn jacobi_matrix(
+        &self,
+        zeilen: &[Zeile],
+        reste: &[Rest],
+        spalte: &HashMap<usize, usize>,
+        stapel: &mut Vec<f64>,
+    ) -> Option<Vec<Vec<f64>>> {
+        let mut matrix = vec![vec![0.0; spalte.len()]; zeilen.len()];
+        for ((zeile, rest), reihe) in zeilen.iter().zip(reste).zip(&mut matrix) {
+            for (i, d) in zeile.ln_ableitungen(&self.werte, rest, stapel)? {
+                if let Some(&j) = spalte.get(&i)
+                    && let Some(platz) = reihe.get_mut(j)
+                {
+                    *platz = d;
+                }
+            }
+        }
+        Some(matrix)
     }
 
     /// Newton in `ln x` für einen Teil. Gibt die Zahl der Schritte zurück.
@@ -554,41 +820,34 @@ impl<'f, 'm> Ort<'f, 'm> {
             if geloest(&reste) {
                 return Ok(schritt);
             }
-            // Jacobi-Matrix der Unbekannten dieses Teils.
-            let mut matrix = vec![vec![0.0; unbekannt.len()]; zeilen.len()];
-            for ((zeile, rest), reihe) in zeilen.iter().zip(&reste).zip(&mut matrix) {
-                let ableitungen = zeile
-                    .ln_ableitungen(&self.werte, rest, &mut stapel)
-                    .ok_or_else(|| RechenFehler::NichtAuswertbar {
-                        bloecke: self.blocknamen(teil),
-                    })?;
-                for (i, d) in ableitungen {
-                    if let Some(&j) = spalte.get(&i)
-                        && let Some(platz) = reihe.get_mut(j)
-                    {
-                        *platz = d;
-                    }
-                }
-            }
+            let matrix = self
+                .jacobi_matrix(zeilen, &reste, &spalte, &mut stapel)
+                .ok_or_else(|| RechenFehler::NichtAuswertbar {
+                    bloecke: self.blocknamen(teil),
+                })?;
             let rechts: Vec<f64> = reste.iter().map(|r| -r.wert).collect();
             let mut delta =
                 loese_linear(matrix, rechts).ok_or_else(|| RechenFehler::Singulaer {
                     bloecke: self.blocknamen(teil),
                 })?;
+            // Erst in den Bereichen halten, dann die Länge begrenzen.
+            let rand = self.bis_zum_rand(&unbekannt, &mut delta);
+            for d in &mut delta {
+                *d *= rand;
+            }
             let laenge = groesster_betrag(delta.iter().copied());
-            // Anteil des vollen Newton-Schritts, der nach dem Begrenzen bleibt. Er geht in
-            // die geforderte Abnahme ein, sonst scheitert ein begrenzter Schritt weit weg
-            // von der Lösung an einer zu strengen Bedingung.
-            let anteil = if laenge > HOECHSTER_SCHRITT {
+            let begrenzung = if laenge > HOECHSTER_SCHRITT {
                 HOECHSTER_SCHRITT / laenge
             } else {
                 1.0
             };
-            if laenge > HOECHSTER_SCHRITT {
-                for d in &mut delta {
-                    *d *= HOECHSTER_SCHRITT / laenge;
-                }
+            for d in &mut delta {
+                *d *= begrenzung;
             }
+            // Anteil des vollen Newton-Schritts, der nach Rand und Begrenzung bleibt. Er geht
+            // in die geforderte Abnahme ein, sonst scheitert ein begrenzter Schritt weit weg
+            // von der Lösung an einer zu strengen Bedingung.
+            let anteil = rand * begrenzung;
             // Gedämpfter Schritt: halbieren, bis der Rest kleiner wird.
             let vorher: Vec<f64> = unbekannt
                 .iter()
@@ -597,9 +856,14 @@ impl<'f, 'm> Ort<'f, 'm> {
             // Abstiegsprüfung mit den Zeilenskalen des alten Punkts.
             let skalen: Vec<f64> = reste.iter().map(|r| r.skala).collect();
             let alt: f64 = reste.iter().map(|r| (r.differenz / r.skala).powi(2)).sum();
-            let mut faktor = 1.0;
+            // Ist der Schritt begrenzt, wird zuerst der volle Newton-Schritt versucht: Bei
+            // Potenzgesetzen ist er in `ln x` exakt, und ein Startwert viele Größenordnungen
+            // daneben kostet sonst einen begrenzten Schritt je Faktor e^3.
+            let voll = (begrenzung < 1.0).then(|| 1.0 / begrenzung);
+            let halbierungen =
+                std::iter::successors(Some(1.0_f64), |f| Some(f * 0.5)).take(HOECHSTE_HALBIERUNGEN);
             let mut angenommen = None;
-            for _ in 0..HOECHSTE_HALBIERUNGEN {
+            for faktor in voll.into_iter().chain(halbierungen) {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0 * (faktor * d).exp();
                 }
@@ -614,14 +878,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                 // Voller Newton-Schritt: Armijo. Begrenzter Schritt weit weg von der Lösung:
                 // kein Anstieg genügt, denn sein Fortschritt kann unter der Auflösung des
                 // dominierenden Summanden liegen.
+                let begrenzt = anteil < 1.0 && faktor <= 1.0;
                 let abstieg = neu_fest.is_some_and(|neu| {
-                    neu < alt * (1.0 - 1e-4 * faktor * anteil) || (anteil < 1.0 && neu <= alt)
+                    neu < alt * (1.0 - 1e-4 * faktor * anteil) || (begrenzt && neu <= alt)
                 });
                 if abstieg && let Some(neu) = self.reste(zeilen, &mut stapel) {
                     angenommen = Some(neu);
                     break;
                 }
-                faktor *= 0.5;
             }
             let Some(neu) = angenommen else {
                 // Kein Abstieg mehr möglich: zurück zum letzten Stand.
@@ -677,11 +941,12 @@ impl<'f, 'm> Ort<'f, 'm> {
     fn exponenten(&self, zeilen: &[Vec<Zeile>]) -> Result<Empfindlichkeit, RechenFehler> {
         let frage = self.frage;
         let jacobi = self.ln_jacobi(zeilen)?;
-        // Teil jeder Unbekannten.
-        let mut teil_von: HashMap<usize, usize> = HashMap::new();
+        // Teil jeder Unbekannten (dichter Index); `None` für bekannte Größen.
+        let mut teil_von: Vec<Option<usize>> = vec![None; self.werte.len()];
         for (t, teil) in frage.teile().iter().enumerate() {
             for g in teil.groessen() {
-                teil_von.insert(*self.index.get(&g).ok_or(RechenFehler::Intern)?, t);
+                let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
+                *teil_von.get_mut(i).ok_or(RechenFehler::Intern)? = Some(t);
             }
         }
         let bekannt: HashSet<GroesseId> = frage.bekannt().iter().copied().collect();
@@ -698,7 +963,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 zeilenbloecke.push(block);
                 let mut hat_bekannte = false;
                 for &(i, d) in ableitungen {
-                    if !teil_von.contains_key(&i) {
+                    if teil_von.get(i).copied().flatten().is_none() {
                         zeilen_von_bekannt.entry(i).or_default().push((nummer, d));
                         hat_bekannte = true;
                     }
@@ -707,65 +972,48 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
 
+        // Transponierte Matrix jedes Teils, einmal für alle Ziele.
+        let mut teile = Vec::with_capacity(jacobi.len());
+        for (teil, teil_jacobi) in frage.teile().iter().zip(&jacobi) {
+            let spalten: Vec<usize> = teil
+                .groessen()
+                .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
+                .collect::<Result<_, _>>()?;
+            let mut matrix = vec![vec![0.0; teil_jacobi.len()]; spalten.len()];
+            for (e, ableitungen) in teil_jacobi.iter().enumerate() {
+                for &(i, d) in ableitungen {
+                    if let Some(j) = spalten.iter().position(|&s| s == i)
+                        && let Some(platz) = matrix.get_mut(j).and_then(|r| r.get_mut(e))
+                    {
+                        *platz = d;
+                    }
+                }
+            }
+            teile.push(AdjungierterTeil { spalten, matrix });
+        }
+
+        let mut rueckwaerts = Rueckwaerts {
+            jacobi: &jacobi,
+            teile: &teile,
+            teil_von: &teil_von,
+            erste_zeile: &erste_zeile,
+            mit_bekannten: &mit_bekannten,
+            rechts: vec![0.0; self.werte.len()],
+            vorgemerkt: vec![false; teile.len()],
+            beruehrt: Vec::new(),
+        };
+        let singulaer = |t: usize| RechenFehler::Singulaer {
+            bloecke: frage
+                .teile()
+                .get(t)
+                .map(|teil| self.blocknamen(teil))
+                .unwrap_or_default(),
+        };
         let mut ergebnis = HashMap::new();
         let mut adjungierte = HashMap::new();
         for &gesucht in frage.ziele() {
             let z = *self.index.get(&gesucht).ok_or(RechenFehler::Intern)?;
-            let mut rechts: HashMap<usize, f64> = HashMap::from([(z, 1.0)]);
-            let mut gradient: HashMap<usize, f64> = HashMap::new();
-            let mut lambda_je_zeile: HashMap<usize, f64> = HashMap::new();
-            for ((teil, teil_jacobi), t) in frage
-                .teile()
-                .iter()
-                .zip(&jacobi)
-                .zip(0..frage.teile().len())
-                .rev()
-            {
-                let spalten: Vec<usize> = teil
-                    .groessen()
-                    .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
-                    .collect::<Result<_, _>>()?;
-                let b: Vec<f64> = spalten
-                    .iter()
-                    .map(|i| rechts.get(i).copied().unwrap_or(0.0))
-                    .collect();
-                if b.iter().all(|x| *x == 0.0) {
-                    continue;
-                }
-                // Transponierte Matrix des Teils: Reihe je Unbekannte, Spalte je Zeile.
-                let spalte_von: HashMap<usize, usize> =
-                    spalten.iter().enumerate().map(|(j, i)| (*i, j)).collect();
-                let mut matrix = vec![vec![0.0; teil_jacobi.len()]; spalten.len()];
-                for (e, ableitungen) in teil_jacobi.iter().enumerate() {
-                    for (i, d) in ableitungen {
-                        if let Some(&j) = spalte_von.get(i)
-                            && let Some(platz) = matrix.get_mut(j).and_then(|r| r.get_mut(e))
-                        {
-                            *platz = *d;
-                        }
-                    }
-                }
-                let lambda = loese_linear(matrix, b).ok_or_else(|| RechenFehler::Singulaer {
-                    bloecke: self.blocknamen(teil),
-                })?;
-                let erste = *erste_zeile.get(t).ok_or(RechenFehler::Intern)?;
-                lambda_je_zeile.extend(
-                    lambda
-                        .iter()
-                        .enumerate()
-                        .map(|(e, l)| (erste + e, *l))
-                        .filter(|(nummer, _)| mit_bekannten.get(*nummer).copied().unwrap_or(false)),
-                );
-                for (l, ableitungen) in lambda.iter().zip(teil_jacobi) {
-                    for &(i, d) in ableitungen {
-                        match teil_von.get(&i) {
-                            Some(&u) if u == t => {}
-                            Some(_) => *rechts.entry(i).or_insert(0.0) -= l * d,
-                            None => *gradient.entry(i).or_insert(0.0) -= l * d,
-                        }
-                    }
-                }
-            }
+            let (gradient, lambda_je_zeile) = rueckwaerts.ziel(z, &singulaer)?;
             // Dünn: nur bekannte Größen, die über einen Block auf das Ziel wirken.
             let mut exponenten: Vec<(usize, f64)> = gradient.into_iter().collect();
             exponenten.sort_unstable_by_key(|(i, _)| *i);
@@ -780,6 +1028,122 @@ impl<'f, 'm> Ort<'f, 'm> {
             zeilen_von_bekannt,
         })
     }
+}
+
+/// Ein Teil für die adjungierte Lösung: Spalten (dichter Index der Unbekannten) und
+/// transponierte Jacobi-Matrix am gelösten Ort.
+struct AdjungierterTeil {
+    spalten: Vec<usize>,
+    matrix: Vec<Vec<f64>>,
+}
+
+impl AdjungierterTeil {
+    /// Löst `matrix * lambda = b`; ein einzelner Block ohne Elimination.
+    fn loese(&self, b: Vec<f64>) -> Option<Vec<f64>> {
+        if let ([reihe], [bi]) = (self.matrix.as_slice(), b.as_slice())
+            && let [a] = reihe.as_slice()
+        {
+            let l = bi / a;
+            return (*a != 0.0 && l.is_finite()).then(|| vec![l]);
+        }
+        loese_linear(self.matrix.clone(), b)
+    }
+}
+
+/// Adjungierte Lösung rückwärts über die Teile, für ein Ziel nach dem anderen. Die dichten
+/// Arbeitsfelder werden nach jedem Ziel nur an den berührten Stellen zurückgesetzt, der
+/// Aufwand je Ziel ist daher die Größe seines Vorgängerbereichs.
+struct Rueckwaerts<'a> {
+    jacobi: &'a [Vec<Vec<(usize, f64)>>],
+    teile: &'a [AdjungierterTeil],
+    teil_von: &'a [Option<usize>],
+    erste_zeile: &'a [usize],
+    mit_bekannten: &'a [bool],
+    rechts: Vec<f64>,
+    vorgemerkt: Vec<bool>,
+    beruehrt: Vec<usize>,
+}
+
+impl Rueckwaerts<'_> {
+    /// Gradient von `ln z` nach `ln x` der bekannten Größen (dichter Index) und die
+    /// Adjungierte je Zeilennummer, nur für Zeilen mit bekannten Größen.
+    #[expect(clippy::type_complexity, reason = "zwei dünne Tabellen, nur im Modul")]
+    fn ziel(
+        &mut self,
+        z: usize,
+        singulaer: &dyn Fn(usize) -> RechenFehler,
+    ) -> Result<(HashMap<usize, f64>, HashMap<usize, f64>), RechenFehler> {
+        let mut gradient: HashMap<usize, f64> = HashMap::new();
+        let mut lambda_je_zeile: HashMap<usize, f64> = HashMap::new();
+        // Teile mit rechter Seite ungleich null, der späteste zuerst: Ein Teil erhält
+        // Beiträge nur von späteren Teilen, die dann schon verarbeitet sind.
+        let mut offen: BinaryHeap<usize> = BinaryHeap::new();
+        let tz = hol_teil(self.teil_von, z)?;
+        *self.rechts.get_mut(z).ok_or(RechenFehler::Intern)? = 1.0;
+        self.beruehrt.push(z);
+        *self.vorgemerkt.get_mut(tz).ok_or(RechenFehler::Intern)? = true;
+        offen.push(tz);
+        while let Some(t) = offen.pop() {
+            let teil = self.teile.get(t).ok_or(RechenFehler::Intern)?;
+            let teil_jacobi = self.jacobi.get(t).ok_or(RechenFehler::Intern)?;
+            let b: Vec<f64> = teil
+                .spalten
+                .iter()
+                .map(|&i| self.rechts.get(i).copied().ok_or(RechenFehler::Intern))
+                .collect::<Result<_, _>>()?;
+            if b.iter().all(|x| *x == 0.0) {
+                continue;
+            }
+            let lambda = teil.loese(b).ok_or_else(|| singulaer(t))?;
+            let erste = *self.erste_zeile.get(t).ok_or(RechenFehler::Intern)?;
+            lambda_je_zeile.extend(
+                lambda
+                    .iter()
+                    .enumerate()
+                    .map(|(e, l)| (erste + e, *l))
+                    .filter(|(nummer, _)| {
+                        self.mit_bekannten.get(*nummer).copied().unwrap_or(false)
+                    }),
+            );
+            for (l, ableitungen) in lambda.iter().zip(teil_jacobi) {
+                for &(i, d) in ableitungen {
+                    match self.teil_von.get(i).copied().flatten() {
+                        Some(u) if u == t => {}
+                        Some(u) => {
+                            *self.rechts.get_mut(i).ok_or(RechenFehler::Intern)? -= l * d;
+                            self.beruehrt.push(i);
+                            let platz = self.vorgemerkt.get_mut(u).ok_or(RechenFehler::Intern)?;
+                            if !*platz {
+                                *platz = true;
+                                offen.push(u);
+                            }
+                        }
+                        None => *gradient.entry(i).or_insert(0.0) -= l * d,
+                    }
+                }
+            }
+        }
+        for i in self.beruehrt.drain(..) {
+            if let Some(x) = self.rechts.get_mut(i) {
+                *x = 0.0;
+            }
+            if let Some(u) = self.teil_von.get(i).copied().flatten()
+                && let Some(v) = self.vorgemerkt.get_mut(u)
+            {
+                *v = false;
+            }
+        }
+        Ok((gradient, lambda_je_zeile))
+    }
+}
+
+/// Teil einer Unbekannten.
+fn hol_teil(teil_von: &[Option<usize>], i: usize) -> Result<usize, RechenFehler> {
+    teil_von
+        .get(i)
+        .copied()
+        .flatten()
+        .ok_or(RechenFehler::Intern)
 }
 
 /// Exponenten und die Daten ihrer Zerlegung nach Blöcken.
@@ -806,6 +1170,8 @@ pub struct Loesung<'f, 'm> {
     ort: Ort<'f, 'm>,
     empfindlichkeit: Empfindlichkeit,
     schritte: usize,
+    starts: Vec<Start>,
+    anlaeufe: u32,
 }
 
 impl<'f, 'm> Loesung<'f, 'm> {
@@ -896,11 +1262,52 @@ impl<'f, 'm> Loesung<'f, 'm> {
         self.ort.belegung()
     }
 
-    /// Summe der Newton-Schritte über alle Teile.
+    /// Summe der Newton-Schritte über alle Teile, je Teil die des erfolgreichen Anlaufs.
     #[must_use]
     pub fn schritte(&self) -> usize {
         self.schritte
     }
+
+    /// Woher der Start jedes Teils kam, in der Reihenfolge von [`GepruefteFrage::teile`].
+    #[must_use]
+    pub fn starts(&self) -> &[Start] {
+        &self.starts
+    }
+
+    /// Zahl der weiteren Anläufe über alle Teile (0, wenn jeder Teil vom ersten Start aus
+    /// gelöst wurde).
+    #[must_use]
+    pub fn anlaeufe(&self) -> u32 {
+        self.anlaeufe
+    }
+}
+
+/// Fehler eines Teils, nach dem ein weiterer Anlauf sinnvoll ist.
+fn wiederholbar(fehler: &RechenFehler) -> bool {
+    match fehler {
+        RechenFehler::NichtAuswertbar { .. }
+        | RechenFehler::Singulaer { .. }
+        | RechenFehler::KeineKonvergenz { .. } => true,
+        RechenFehler::FehlenderWert { .. }
+        | RechenFehler::NichtEndlich { .. }
+        | RechenFehler::NichtPositiv { .. }
+        | RechenFehler::AusserhalbBereich { .. }
+        | RechenFehler::KeineLoesung { .. }
+        | RechenFehler::KeineGleichung { .. }
+        | RechenFehler::Intern => false,
+    }
+}
+
+/// `n`-tes Glied der Van-der-Corput-Folge zur Basis `basis`, in (0, 1) für `n >= 1`.
+fn van_der_corput(mut n: u32, basis: u32) -> f64 {
+    let mut wert = 0.0;
+    let mut stelle = 1.0 / f64::from(basis);
+    while n > 0 {
+        wert += f64::from(n % basis) * stelle;
+        n /= basis;
+        stelle /= f64::from(basis);
+    }
+    wert
 }
 
 fn groesster_betrag(werte: impl Iterator<Item = f64>) -> f64 {
