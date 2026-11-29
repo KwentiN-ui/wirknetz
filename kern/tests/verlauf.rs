@@ -219,6 +219,7 @@ fn verlauf_ueber_c() {
             assert!(fehler.to_string().contains('d'), "{fehler}");
         }
         Ende::BereichVonX => panic!("c hat keinen Bereich"),
+        Ende::AstEndet { faktor } => panic!("Ast endet bei {faktor}"),
     }
 }
 
@@ -320,4 +321,125 @@ fn verlauf_in_langer_kette() {
     // x_n = c * x_(n-9)^(1.1^9): Exponent überall 1.1^9.
     let e = v.ort().unwrap().werte()[0].exponent();
     nahe(e, 1.1_f64.powi(9), 1e-9, "Exponent");
+}
+
+/// Modell mit Falte: y^3 - 6y^2 + 9y + 1 = a hat zwei Äste, der untere endet bei a = 5
+/// (y = 1), der obere bei a = 1 (y = 3).
+fn falte(mit_bereich: bool) -> Modell {
+    let bereich = if mit_bereich { " 0.01..10" } else { "" };
+    lies_modell(&format!(
+        "groesse a [1]\ngroesse y [1]{bereich}\ngroesse lim [1]\n\
+         block F: y^3 - 6*y^2 + 9*y + 1 = a\nblock N: y <= lim\n"
+    ))
+    .unwrap()
+}
+
+/// Verlauf über a am Modell mit Falte; prüft, dass kein Punkt springt und N nicht kreuzt.
+fn pruefe_falte(
+    mit_bereich: bool,
+    a0: f64,
+    y0: f64,
+    unten: f64,
+    oben: f64,
+    punkte: u32,
+) -> Verlauf {
+    let modell = falte(mit_bereich);
+    let struktur = Struktur::neu(&modell);
+    let frage = Frage::aus_namen(&modell, &["a", "lim"], &["y"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(&modell, &["N"])
+        .unwrap();
+    let frage = struktur.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    b.setze(id(&modell, "a"), a0);
+    b.setze(id(&modell, "lim"), 2.0);
+    b.setze(id(&modell, "y"), y0);
+    let auftrag = Verlaufsfrage::neu(id(&modell, "a"))
+        .mit_faktoren(unten, oben)
+        .mit_punkten(punkte);
+    let v = verlauf(&frage, &b, &auftrag).unwrap();
+    let y = id(&modell, "y");
+    let werte: Vec<f64> = v
+        .punkte()
+        .iter()
+        .map(|p| p.wert(y).unwrap().wert())
+        .collect();
+    // Alle Punkte auf dem Ast des Orts: unter 1 oder über 3.
+    let unterer = y0 < 2.0;
+    assert!(
+        werte.iter().all(|&w| if unterer {
+            w <= 1.0 + 1e-6
+        } else {
+            w >= 3.0 - 1e-6
+        }),
+        "Sprung: {werte:?}"
+    );
+    let u = *v.uebergaenge().first().unwrap();
+    assert_eq!(u.unten(), Kreuzung::KeinUebergangImVerlauf);
+    assert_eq!(u.oben(), Kreuzung::KeinUebergangImVerlauf);
+    v
+}
+
+/// Kein stiller Astwechsel an einer Falte, mit und ohne Bereich an y, in beide Richtungen.
+#[test]
+fn kein_astwechsel_an_der_falte() {
+    for mit_bereich in [true, false] {
+        for punkte in [15, 201] {
+            // Aufwärts vom unteren Ast: endet vor a = 5, also vor Faktor 2.5.
+            let v = pruefe_falte(mit_bereich, 2.0, 0.1, 1.0, 4.0, punkte);
+            let ende = v.ende_oben();
+            println!("Falte aufwärts, Bereich {mit_bereich}, {punkte} Punkte: {ende:?}");
+            match ende {
+                Ende::AstEndet { faktor } | Ende::NichtLoesbar { faktor, .. } => {
+                    assert!(*faktor >= 2.5 - 1e-9, "Ende bei {faktor}");
+                }
+                Ende::Vollstaendig | Ende::BereichVonX => panic!("Ende erwartet: {ende:?}"),
+            }
+            if mit_bereich {
+                assert!(matches!(ende, Ende::AstEndet { .. }), "{ende:?}");
+            }
+            assert!(v.punkte().last().unwrap().faktor() < 2.5);
+            // Abwärts vom oberen Ast: endet vor a = 1, also vor Faktor 1/8.
+            let v = pruefe_falte(mit_bereich, 8.0, 4.5, 0.1, 1.0, punkte);
+            let ende = v.ende_unten();
+            println!("Falte abwärts, Bereich {mit_bereich}, {punkte} Punkte: {ende:?}");
+            assert!(
+                matches!(ende, Ende::AstEndet { .. } | Ende::NichtLoesbar { .. }),
+                "{ende:?}"
+            );
+            assert!(v.punkte()[0].faktor() > 0.125);
+        }
+    }
+}
+
+/// Nicht monotone Auslastung: genannt wird die erste Kreuzung vom Ort aus.
+#[test]
+fn erste_kreuzung_vom_ort_aus() {
+    let modell = lies_modell(
+        "groesse a [1]\ngroesse y [1]\ngroesse lim [1]\n\
+         block F: y = 1.2 + sin(a)\nblock N: y <= lim\n",
+    )
+    .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let frage = Frage::aus_namen(&modell, &["a", "lim"], &["y"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(&modell, &["N"])
+        .unwrap();
+    let frage = struktur.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    b.setze(id(&modell, "a"), 0.5);
+    b.setze(id(&modell, "lim"), 2.0);
+    let auftrag = Verlaufsfrage::neu(id(&modell, "a")).mit_faktoren(0.5, 12.0);
+    let v = verlauf(&frage, &b, &auftrag).unwrap();
+    // eta = 1 bei sin(a) = 0.8: a = asin(0.8) = 0.9273 (hinauf) und pi - 0.9273 (zurück).
+    let Kreuzung::Bei(f) = v.uebergaenge()[0].oben() else {
+        panic!("Kreuzung erwartet");
+    };
+    nahe(f * 0.5, 0.8_f64.asin(), 1e-6, "erste Kreuzung");
+    // Die Punkte zeigen auch die Rückkehr unter 1.
+    let zurueck = v
+        .punkte()
+        .iter()
+        .any(|p| p.faktor() > 5.0 && p.auslastungen()[0].unwrap() < 1.0);
+    assert!(zurueck);
 }
