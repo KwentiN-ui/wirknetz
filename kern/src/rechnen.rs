@@ -165,6 +165,7 @@ enum Befehl {
     Div,
     Pot,
     Fkt(Funktion),
+    Abs,
 }
 
 /// Eine übersetzte Formel über die dichte Belegung des Ausschnitts.
@@ -178,6 +179,49 @@ impl Programm {
         let mut befehle = Vec::new();
         Self::schreibe(ausdruck, index, &mut befehle)?;
         Ok(Self { befehle })
+    }
+
+    /// Betragsprogramm: Summe der Beträge aller Summanden, Produkte der Beträge.
+    /// Es misst die Größenordnung einer Seite auch dann, wenn ihr Wert null ist
+    /// oder sich große Summanden fast aufheben.
+    fn betrag(
+        ausdruck: &Ausdruck,
+        index: &HashMap<GroesseId, usize>,
+    ) -> Result<Self, RechenFehler> {
+        let mut befehle = Vec::new();
+        Self::schreibe_betrag(ausdruck, index, &mut befehle)?;
+        Ok(Self { befehle })
+    }
+
+    fn schreibe_betrag(
+        ausdruck: &Ausdruck,
+        index: &HashMap<GroesseId, usize>,
+        ziel: &mut Vec<Befehl>,
+    ) -> Result<(), RechenFehler> {
+        let zwei = |a: &Ausdruck, b: &Ausdruck, befehl, ziel: &mut Vec<Befehl>| {
+            Self::schreibe_betrag(a, index, ziel)?;
+            Self::schreibe_betrag(b, index, ziel)?;
+            ziel.push(befehl);
+            Ok(())
+        };
+        match ausdruck {
+            Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(x.abs())),
+            Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => {
+                Self::schreibe(ausdruck, index, ziel)?;
+                ziel.push(Befehl::Abs);
+            }
+            Ausdruck::Neg(a) => Self::schreibe_betrag(a, index, ziel)?,
+            Ausdruck::Add(a, b) | Ausdruck::Sub(a, b) => zwei(a, b, Befehl::Add, ziel)?,
+            Ausdruck::Mul(a, b) => zwei(a, b, Befehl::Mul, ziel)?,
+            Ausdruck::Div(a, b) => zwei(a, b, Befehl::Div, ziel)?,
+            Ausdruck::Pot(a, b) => {
+                // Basis als Betrag, Exponent mit seinem Wert.
+                Self::schreibe_betrag(a, index, ziel)?;
+                Self::schreibe(b, index, ziel)?;
+                ziel.push(Befehl::Pot);
+            }
+        }
+        Ok(())
     }
 
     /// Rekursion über den Baum; seine Tiefe ist durch den Leser begrenzt.
@@ -222,6 +266,7 @@ impl Programm {
                 Befehl::Zahl(x) => x,
                 Befehl::Wert(i) => *werte.get(i)?,
                 Befehl::Neg => -stapel.pop()?,
+                Befehl::Abs => stapel.pop()?.abs(),
                 Befehl::Fkt(f) => f.wert(stapel.pop()?),
                 Befehl::Add | Befehl::Sub | Befehl::Mul | Befehl::Div | Befehl::Pot => {
                     let b = stapel.pop()?;
@@ -232,7 +277,11 @@ impl Programm {
                         Befehl::Mul => a * b,
                         Befehl::Div => a / b,
                         Befehl::Pot => a.powf(b),
-                        Befehl::Zahl(_) | Befehl::Wert(_) | Befehl::Neg | Befehl::Fkt(_) => {
+                        Befehl::Zahl(_)
+                        | Befehl::Wert(_)
+                        | Befehl::Neg
+                        | Befehl::Fkt(_)
+                        | Befehl::Abs => {
                             return None;
                         }
                     }
@@ -250,6 +299,9 @@ impl Programm {
 struct Zeile {
     links: Programm,
     rechts: Programm,
+    /// Größenordnung der Seiten (Beträge der Summanden), siehe [`Programm::betrag`].
+    betrag_links: Programm,
+    betrag_rechts: Programm,
     /// Ableitungen von `links` und `rechts` nach jeder Größe der Zeile (dichter Index).
     ableitungen: Vec<(usize, Programm, Programm)>,
 }
@@ -260,7 +312,8 @@ enum Form {
     /// Beide Seiten mit gleichem Vorzeichen: Rest `ln(links / rechts)`. Gut skaliert über
     /// viele Größenordnungen, für Produkte und Potenzen linear in `ln x`.
     Log { links: f64, rechts: f64 },
-    /// Sonst: Rest `(links - rechts) / max(|links|, |rechts|)`.
+    /// Sonst: Rest `(links - rechts) / skala`, `skala` aus den Beträgen der Summanden
+    /// beider Seiten. Sie sättigt nicht, wenn eine Seite null oder fast null ist.
     Skaliert { skala: f64 },
 }
 
@@ -269,12 +322,17 @@ enum Form {
 struct Rest {
     wert: f64,
     form: Form,
+    /// Rundungsrauschen des Rests: unter diesem Betrag ist er nicht mehr sicher von null
+    /// zu unterscheiden (etwa bei der Differenz großer Zahlen).
+    rauschen: f64,
 }
 
 impl Zeile {
     fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
         let l = self.links.wert(werte, stapel)?;
         let r = self.rechts.wert(werte, stapel)?;
+        let bl = self.betrag_links.wert(werte, stapel)?;
+        let br = self.betrag_rechts.wert(werte, stapel)?;
         let quotient = l / r;
         let rest = if quotient > 0.0 && quotient.is_finite() {
             Rest {
@@ -283,16 +341,18 @@ impl Zeile {
                     links: l,
                     rechts: r,
                 },
+                rauschen: f64::EPSILON * (bl / l.abs() + br / r.abs()),
             }
         } else {
-            let groesste = l.abs().max(r.abs());
+            let groesste = bl.max(br).max(l.abs()).max(r.abs());
             let skala = if groesste > 0.0 { groesste } else { 1.0 };
             Rest {
                 wert: (l - r) / skala,
                 form: Form::Skaliert { skala },
+                rauschen: f64::EPSILON * (bl + br) / skala,
             }
         };
-        rest.wert.is_finite().then_some(rest)
+        (rest.wert.is_finite() && rest.rauschen.is_finite()).then_some(rest)
     }
 
     /// Ableitungen des Rests nach `ln x` jeder Größe, in der Form von `rest`.
@@ -416,6 +476,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             })
             .collect::<Result<Vec<_>, RechenFehler>>()?;
         Ok(Zeile {
+            betrag_links: Programm::betrag(links, &self.index)?,
+            betrag_rechts: Programm::betrag(rechts, &self.index)?,
             links: Programm::aus(links, &self.index)?,
             rechts: Programm::aus(rechts, &self.index)?,
             ableitungen,
@@ -468,7 +530,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 })?;
         for schritt in 0..HOECHSTE_SCHRITTE {
             let groesster = groesster_betrag(reste.iter().map(|r| r.wert));
-            if groesster < TOLERANZ {
+            if geloest(&reste) {
                 return Ok(schritt);
             }
             // Jacobi-Matrix der Unbekannten dieses Teils.
@@ -531,7 +593,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 for (&i, &x0) in unbekannt.iter().zip(&vorher) {
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
                 }
-                if groesster < 1e3 * TOLERANZ {
+                if im_rauschen(&reste) {
                     return Ok(schritt);
                 }
                 return Err(RechenFehler::KeineKonvergenz {
@@ -542,7 +604,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             reste = neu;
         }
         let rest = groesster_betrag(reste.iter().map(|r| r.wert));
-        if rest < 1e3 * TOLERANZ {
+        if im_rauschen(&reste) {
             return Ok(HOECHSTE_SCHRITTE);
         }
         Err(RechenFehler::KeineKonvergenz {
@@ -694,6 +756,20 @@ impl<'f, 'm> Loesung<'f, 'm> {
 
 fn groesster_betrag(werte: impl Iterator<Item = f64>) -> f64 {
     werte.fold(0.0, |m, x| m.max(x.abs()))
+}
+
+/// Jede Zeile ist kleiner als die Toleranz oder liegt im Rundungsrauschen.
+fn geloest(reste: &[Rest]) -> bool {
+    reste
+        .iter()
+        .all(|r| r.wert.abs() < TOLERANZ.max(4.0 * r.rauschen))
+}
+
+/// Wie [`geloest`], mit mehr Spielraum, wenn kein Abstieg mehr möglich ist.
+fn im_rauschen(reste: &[Rest]) -> bool {
+    reste
+        .iter()
+        .all(|r| r.wert.abs() < (1e3 * TOLERANZ).max(64.0 * r.rauschen))
 }
 
 fn quadratsumme(reste: &[Rest]) -> f64 {
