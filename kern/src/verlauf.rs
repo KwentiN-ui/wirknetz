@@ -210,6 +210,10 @@ pub enum Ende {
 /// Eine unbekannte Größe am Rand ihres Bereichs, wo eine Seite endet: Am letzten
 /// erreichten Punkt liegt sie höchstens [`NAEHE_RAND`] (in `ln`) neben dem Rand, oder der
 /// gescheiterte Schritt hat sie an den Rand gedrückt.
+///
+/// Eine leere Liste kann auch heißen: Eine Größe läuft steil auf null zu und ist am letzten
+/// erreichten Punkt noch weit von ihrem Rand entfernt (in `ln` fällt sie dort sehr steil).
+/// Dahinter steht dann die Grenze „nur positive Werte“, nicht ihr Bereich.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AmRand {
     groesse: GroesseId,

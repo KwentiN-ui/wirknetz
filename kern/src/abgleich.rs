@@ -1267,7 +1267,8 @@ fn wirkungslose_spalten(
 
 /// Feste Größen im Ausschnitt, die von den Spalten aus über Blöcke und Größen außerhalb des
 /// Ausschnitts erreicht werden: Wären sie nicht fest, liefe die Wirkung der Spalten über sie
-/// in den Ausschnitt. Aufsteigend nach Kennung.
+/// in den Ausschnitt. Aufsteigend nach Kennung. Läuft nur im Fehlerfall und kann dann über
+/// das ganze Modell außerhalb des Ausschnitts gehen; im Erfolgsfall kostet sie nichts.
 fn abschneidende(
     struktur: &Struktur<'_>,
     frage: &Abgleichsfrage,
