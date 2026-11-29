@@ -1,0 +1,361 @@
+//! Frage stellen (Anfrage 4): Protokoll-Frage prüfen, rechnen, Antwort übersetzen.
+
+use std::collections::BTreeSet;
+
+use protokoll::{
+    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BlockName, Ergebnis,
+    Exponent, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis, NachweisStand, Reichweite,
+    Richtung, Rolle, Stuetze, Stuetzen, Verzeichnis, Wirkung, Zustand,
+};
+use wirknetz_kern::{
+    Belegung, BlockId, GepruefteFrage, GroesseId, Modell, Ort, RechenFehler, StrukturFehler,
+    lies_zahl,
+};
+
+use crate::bestand::{Bestand, Geladen};
+use crate::bild;
+use crate::text::{block_info, groesse_info};
+
+impl Bestand {
+    /// Stellt eine Frage. Jede Kennung wird gegen das Modell geprüft, jede Zahl mit der
+    /// Zahlenregel des Kerns gelesen. Unbekannte ohne Startwert starten bei 1.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
+    pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
+        let geladen = self.geladen(&frage.modell)?;
+        let modell = geladen.modell;
+        let groesse = |name: &GroesseName| {
+            modell
+                .groesse_id(name.als_str())
+                .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(name.clone())))
+        };
+
+        let mut bekannt = Vec::new();
+        let mut gesucht = Vec::new();
+        let mut werte = Belegung::neu();
+        for eintrag in &frage.groessen {
+            let id = groesse(&eintrag.groesse)?;
+            match &eintrag.rolle {
+                Rolle::Bekannt(text) => {
+                    let wert = lies_zahl(text).map_err(|f| FrageFehler::EingabeUnlesbar {
+                        groesse: eintrag.groesse.clone(),
+                        eingabe: text.clone(),
+                        text: f.to_string(),
+                    })?;
+                    bekannt.push(id);
+                    werte.setze(id, wert);
+                }
+                Rolle::Gesucht => gesucht.push(id),
+                Rolle::Frei => {}
+            }
+        }
+        let nachweise = frage
+            .nachweise
+            .iter()
+            .map(|name| {
+                modell
+                    .block_id(name.als_str())
+                    .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(name.clone())))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut belegung = match &frage.start {
+            Some(name) => Belegung::aus_punkt(
+                modell
+                    .punkt(name.als_str())
+                    .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Punkt(name.clone())))?,
+            ),
+            None => Belegung::neu(),
+        };
+        for (g, w) in werte.iter() {
+            belegung.setze(g, w);
+        }
+
+        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht).mit_nachweisen(nachweise);
+        let geprueft = geladen
+            .struktur
+            .pruefe(&kern_frage)
+            .map_err(|f| struktur_fehler(&f))?;
+
+        let mut start_bei_eins = Vec::new();
+        for g in geprueft.unbekannte() {
+            if belegung.wert(g).is_none() {
+                belegung.setze(g, 1.0);
+                start_bei_eins.push(g);
+            }
+        }
+
+        let loesung = Ort::neu(&geprueft, &belegung)
+            .and_then(Ort::loese)
+            .map_err(|f| rechen_fehler(&f))?;
+        let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
+            text: f.to_string(),
+        })?;
+        let blockbild =
+            bild::blockbild(&geprueft, &geladen.struktur).ok_or_else(|| FrageFehler::Intern {
+                text: "Blockbild nicht berechenbar".to_owned(),
+            })?;
+
+        Uebersetzer {
+            geladen,
+            verzeichnis_g: BTreeSet::new(),
+            verzeichnis_b: BTreeSet::new(),
+        }
+        .antwort(
+            frage,
+            &geprueft,
+            &loesung,
+            &antwort,
+            blockbild,
+            &start_bei_eins,
+        )
+    }
+}
+
+/// Übersetzt Kern-Ergebnisse in Protokoll-Typen und merkt sich jede genannte Größe und
+/// jeden genannten Block für das Verzeichnis.
+struct Uebersetzer<'g> {
+    geladen: &'g Geladen,
+    verzeichnis_g: BTreeSet<GroesseId>,
+    verzeichnis_b: BTreeSet<BlockId>,
+}
+
+fn intern() -> FrageFehler {
+    FrageFehler::Intern {
+        text: "Kennung aus dem Kern ohne Namen".to_owned(),
+    }
+}
+
+fn exponent(e: wirknetz_kern::Exponent) -> Exponent {
+    Exponent {
+        wert: e.wert(),
+        richtung: match e.richtung() {
+            wirknetz_kern::Richtung::Steigt => Richtung::Steigt,
+            wirknetz_kern::Richtung::Faellt => Richtung::Faellt,
+            wirknetz_kern::Richtung::KeinEinfluss => Richtung::KeinEinfluss,
+        },
+    }
+}
+
+impl Uebersetzer<'_> {
+    fn modell(&self) -> &'static Modell {
+        self.geladen.modell
+    }
+
+    fn g(&mut self, id: GroesseId) -> Result<GroesseName, FrageFehler> {
+        let name = self.modell().name(id).ok_or_else(intern)?;
+        self.verzeichnis_g.insert(id);
+        Ok(GroesseName::neu(name))
+    }
+
+    fn b(&mut self, id: BlockId) -> Result<BlockName, FrageFehler> {
+        let block = self.modell().block(id).ok_or_else(intern)?;
+        self.verzeichnis_b.insert(id);
+        Ok(BlockName::neu(block.name()))
+    }
+
+    /// Erste [`protokoll::HOECHSTENS`] Einträge übersetzen, alle zählen.
+    fn liste<T, U>(
+        &mut self,
+        alle: &[T],
+        mut f: impl FnMut(&mut Self, &T) -> Result<U, FrageFehler>,
+    ) -> Result<Liste<U>, FrageFehler> {
+        let gezeigt = alle
+            .iter()
+            .take(protokoll::HOECHSTENS)
+            .map(|t| f(self, t))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Liste::begrenzt(gezeigt, alle.len()))
+    }
+
+    fn nachweise(
+        &mut self,
+        antwort: &wirknetz_kern::Antwort,
+    ) -> Result<Vec<Nachweis>, FrageFehler> {
+        antwort
+            .nachweise()
+            .iter()
+            .map(|n| {
+                let stand = match n.reichweite() {
+                    Ok(r) => NachweisStand::Bewertet(Reichweite {
+                        links: r.links(),
+                        rechts: r.rechts(),
+                        auslastung: r.auslastung(),
+                        zustand: match r.zustand() {
+                            wirknetz_kern::Zustand::Erfuellt => Zustand::Erfuellt,
+                            wirknetz_kern::Zustand::Verletzt => Zustand::Verletzt,
+                        },
+                        abstaende: self.liste(r.abstaende(), |s, a| {
+                            Ok(AbstandErsterOrdnung {
+                                bekannt: s.g(a.bekannt())?,
+                                exponent: exponent(a.exponent()),
+                                abstand: a.faktor().map_or(Abstand::KeinEinfluss, Abstand::Faktor),
+                            })
+                        })?,
+                    }),
+                    Err(f) => NachweisStand::NichtBewertbar {
+                        text: f.to_string(),
+                    },
+                };
+                Ok(Nachweis {
+                    block: self.b(n.block())?,
+                    stand,
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()
+    }
+
+    fn antwort(
+        mut self,
+        frage: &Frage,
+        geprueft: &GepruefteFrage<'_>,
+        loesung: &wirknetz_kern::Loesung<'_, '_>,
+        antwort: &wirknetz_kern::Antwort,
+        blockbild: protokoll::Blockbild,
+        start_bei_eins: &[GroesseId],
+    ) -> Result<Antwort, FrageFehler> {
+        let ergebnisse = antwort
+            .ergebnisse()
+            .iter()
+            .map(|e| {
+                Ok(Ergebnis {
+                    gesucht: self.g(e.gesucht())?,
+                    wert: e.wert(),
+                    wirkungen: self.liste(e.wirkungen(), |s, w| {
+                        Ok(Wirkung {
+                            bekannt: s.g(w.bekannt())?,
+                            exponent: exponent(w.exponent()),
+                            waage: s.liste(w.waage(), |s, b| {
+                                Ok(Beitrag {
+                                    block: s.b(b.block())?,
+                                    wert: b.wert(),
+                                })
+                            })?,
+                        })
+                    })?,
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let stuetzen = antwort
+            .stuetzen()
+            .iter()
+            .map(|s| {
+                Ok(Stuetzen {
+                    gesucht: self.g(s.gesucht())?,
+                    liste: self.liste(s.liste(), |u, st| {
+                        Ok(Stuetze {
+                            bekannt: u.g(st.bekannt())?,
+                            exponent: exponent(st.exponent()),
+                        })
+                    })?,
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let nachweise = self.nachweise(antwort)?;
+        let start_bei_eins = self.liste(start_bei_eins, |s, g| s.g(*g))?;
+        if let protokoll::Blockbild::Bild(lage) = &blockbild {
+            for knoten in &lage.knoten {
+                match &knoten.art {
+                    protokoll::KnotenArt::Groesse { name, .. } => {
+                        if let Some(id) = self.modell().groesse_id(name.als_str()) {
+                            self.verzeichnis_g.insert(id);
+                        }
+                    }
+                    protokoll::KnotenArt::Block { name } => {
+                        if let Some(id) = self.modell().block_id(name.als_str()) {
+                            self.verzeichnis_b.insert(id);
+                        }
+                    }
+                }
+            }
+        }
+        let modell = self.modell();
+        let verzeichnis = Verzeichnis {
+            groessen: self
+                .verzeichnis_g
+                .iter()
+                .filter_map(|id| modell.groesse(*id))
+                .map(groesse_info)
+                .collect(),
+            bloecke: self
+                .verzeichnis_b
+                .iter()
+                .filter_map(|id| modell.block(*id))
+                .map(|b| block_info(modell, b))
+                .collect(),
+        };
+        Ok(Antwort {
+            modell: frage.modell.clone(),
+            ausschnitt: Ausschnitt {
+                groessen: geprueft.groessen_im_ausschnitt().count(),
+                bloecke: geprueft.anzahl_bloecke(),
+                schritte: loesung.schritte(),
+            },
+            start_bei_eins,
+            start: frage.start.clone(),
+            ergebnisse,
+            stuetzen,
+            nachweise,
+            blockbild,
+            verzeichnis,
+        })
+    }
+}
+
+fn betroffen(groessen: &[&String], bloecke: &[&String]) -> Betroffen {
+    Betroffen {
+        groessen: Liste::aus(groessen.iter().map(|n| GroesseName::neu(n.as_str()))),
+        bloecke: Liste::aus(bloecke.iter().map(|n| BlockName::neu(n.as_str()))),
+    }
+}
+
+fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
+    let text = f.to_string();
+    let struktur = |groessen: &[&String], bloecke: &[&String]| FrageFehler::Struktur {
+        betroffen: betroffen(groessen, bloecke),
+        text: text.clone(),
+    };
+    match f {
+        StrukturFehler::UnbekannterName { name } => {
+            FrageFehler::UnbekannteKennung(Kennung::Groesse(GroesseName::neu(name.as_str())))
+        }
+        StrukturFehler::UnbekannterBlock { name } => {
+            FrageFehler::UnbekannteKennung(Kennung::Block(BlockName::neu(name.as_str())))
+        }
+        StrukturFehler::KeineUngleichung { block } => struktur(&[], &[block]),
+        StrukturFehler::NichtsGesucht => struktur(&[], &[]),
+        StrukturFehler::GesuchtIstBekannt { name } => struktur(&[name], &[]),
+        StrukturFehler::Unbestimmt { gesucht, frei } => {
+            let alle: Vec<&String> = gesucht.iter().chain(frei).collect();
+            struktur(&alle, &[])
+        }
+        StrukturFehler::Ueberzaehlig { bloecke } => {
+            let alle: Vec<&String> = bloecke.iter().collect();
+            struktur(&[], &alle)
+        }
+        StrukturFehler::FremdeKennung { .. }
+        | StrukturFehler::FremderBlock { .. }
+        | StrukturFehler::Intern => FrageFehler::Intern { text },
+    }
+}
+
+fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
+    let text = f.to_string();
+    let rechnen = |groessen: &[&String], bloecke: &[&String]| FrageFehler::Rechnen {
+        betroffen: betroffen(groessen, bloecke),
+        text: text.clone(),
+    };
+    match f {
+        RechenFehler::FehlenderWert { name }
+        | RechenFehler::NichtEndlich { name }
+        | RechenFehler::NichtPositiv { name, .. } => rechnen(&[name], &[]),
+        RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
+        RechenFehler::NichtAuswertbar { bloecke }
+        | RechenFehler::Singulaer { bloecke }
+        | RechenFehler::KeineKonvergenz { bloecke, .. } => {
+            let alle: Vec<&String> = bloecke.iter().collect();
+            rechnen(&[], &alle)
+        }
+        RechenFehler::Intern => FrageFehler::Intern { text },
+    }
+}

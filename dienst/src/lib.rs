@@ -1,0 +1,15 @@
+//! Zustand des Servers und Übersetzung zwischen Protokoll und Rechenkern.
+//!
+//! Alles hier sind reine Funktionen ohne Netz, ohne Dateien und ohne Leptos, damit sie
+//! nativ testbar sind. Der [`Bestand`] hält die Modelle unveränderlich; Anfragen lesen
+//! ihn nur und brauchen keine Sperre.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod bestand;
+mod bild;
+mod frage;
+mod text;
+
+pub use bestand::{Bestand, Quelle};

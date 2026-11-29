@@ -1,0 +1,137 @@
+//! Fehler einer Anfrage, nach Ursache.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::antwort::Liste;
+use crate::kennung::{BlockName, GroesseName, ModellName, PunktName};
+
+/// Eine Kennung aus der Anfrage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kennung {
+    /// Ein Modell.
+    Modell(ModellName),
+    /// Eine Größe.
+    Groesse(GroesseName),
+    /// Ein Block.
+    Block(BlockName),
+    /// Ein Punkt.
+    Punkt(PunktName),
+}
+
+impl fmt::Display for Kennung {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Modell(n) => write!(f, "Modell \"{n}\""),
+            Self::Groesse(n) => write!(f, "Größe \"{n}\""),
+            Self::Block(n) => write!(f, "Block \"{n}\""),
+            Self::Punkt(n) => write!(f, "Punkt \"{n}\""),
+        }
+    }
+}
+
+/// Größen und Blöcke, die ein Fehler betrifft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Betroffen {
+    /// Größen.
+    pub groessen: Liste<GroesseName>,
+    /// Blöcke.
+    pub bloecke: Liste<BlockName>,
+}
+
+/// Fehler einer Anfrage. Jede Variante trägt die betroffenen Kennungen und den deutschen
+/// Text aus dem Kern, damit die Oberfläche das Feld markieren kann.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum FrageFehler {
+    /// Das Modell ist auf dem Server, aber nicht geladen.
+    ModellNichtGeladen {
+        /// Das Modell.
+        modell: ModellName,
+        /// Grund.
+        text: String,
+    },
+    /// Eine Kennung der Anfrage steht nicht im Modell.
+    UnbekannteKennung(Kennung),
+    /// Die Eingabe einer Größe ist keine lesbare Zahl.
+    EingabeUnlesbar {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Die Eingabe.
+        eingabe: String,
+        /// Meldung des Kerns.
+        text: String,
+    },
+    /// Die Frage ist so nicht lösbar aufgebaut (unbestimmt, überzählig, ...).
+    Struktur {
+        /// Betroffene Größen und Blöcke.
+        betroffen: Betroffen,
+        /// Meldung des Kerns.
+        text: String,
+    },
+    /// Das Rechnen am Ort scheiterte.
+    Rechnen {
+        /// Betroffene Größen und Blöcke.
+        betroffen: Betroffen,
+        /// Meldung des Kerns.
+        text: String,
+    },
+    /// Fehler des Servers selbst, nicht der Frage.
+    Intern {
+        /// Meldung.
+        text: String,
+    },
+}
+
+impl FrageFehler {
+    /// `true`, wenn der Fehler diese Größe nennt. Damit markiert die Oberfläche das Feld.
+    #[must_use]
+    pub fn betrifft_groesse(&self, name: &GroesseName) -> bool {
+        match self {
+            Self::UnbekannteKennung(Kennung::Groesse(g))
+            | Self::EingabeUnlesbar { groesse: g, .. } => g == name,
+            Self::Struktur { betroffen, .. } | Self::Rechnen { betroffen, .. } => {
+                betroffen.groessen.eintraege().contains(name)
+            }
+            Self::UnbekannteKennung(Kennung::Modell(_) | Kennung::Block(_) | Kennung::Punkt(_))
+            | Self::ModellNichtGeladen { .. }
+            | Self::Intern { .. } => false,
+        }
+    }
+
+    /// `true`, wenn der Fehler diesen Block nennt.
+    #[must_use]
+    pub fn betrifft_block(&self, name: &BlockName) -> bool {
+        match self {
+            Self::UnbekannteKennung(Kennung::Block(b)) => b == name,
+            Self::Struktur { betroffen, .. } | Self::Rechnen { betroffen, .. } => {
+                betroffen.bloecke.eintraege().contains(name)
+            }
+            Self::UnbekannteKennung(
+                Kennung::Modell(_) | Kennung::Groesse(_) | Kennung::Punkt(_),
+            )
+            | Self::EingabeUnlesbar { .. }
+            | Self::ModellNichtGeladen { .. }
+            | Self::Intern { .. } => false,
+        }
+    }
+}
+
+impl fmt::Display for FrageFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ModellNichtGeladen { modell, text } => {
+                write!(f, "Modell \"{modell}\" ist nicht geladen: {text}")
+            }
+            Self::UnbekannteKennung(kennung) => write!(f, "{kennung} gibt es nicht"),
+            Self::EingabeUnlesbar {
+                groesse,
+                eingabe,
+                text,
+            } => write!(f, "Wert \"{eingabe}\" für {groesse} ist unlesbar: {text}"),
+            Self::Struktur { text, .. } | Self::Rechnen { text, .. } | Self::Intern { text } => {
+                f.write_str(text)
+            }
+        }
+    }
+}
