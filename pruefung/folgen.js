@@ -47,7 +47,7 @@ const FOLGEN = {
   'Punkt, eps, N, eps entfernen, m, Fragen': async p => {
     await punkt(p); await groesse(p, 'eps'); await groesse(p, 'N'); await entferne(p, 'eps'); await groesse(p, 'm'); await fragen(p);
   },
-  'Punkt, eps, N, Fragen, N auf frei, eps, Fragen': async p => {
+  'Punkt, eps, N, Fragen, N auf frei, m, Fragen': async p => {
     await punkt(p); await groesse(p, 'eps'); await groesse(p, 'N'); await fragen(p); await rolle(p, 'N', 'frei'); await groesse(p, 'm'); await fragen(p);
   },
   'Punkt, eps, Fragen, Zurück, N, Fragen': async p => {
