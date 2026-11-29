@@ -219,7 +219,7 @@ fn verlauf_ueber_c() {
             assert!(fehler.to_string().contains('d'), "{fehler}");
         }
         Ende::BereichVonX => panic!("c hat keinen Bereich"),
-        Ende::AstEndet { faktor } => panic!("Ast endet bei {faktor}"),
+        Ende::AstEndet { faktor, .. } => panic!("Ast endet bei {faktor}"),
     }
 }
 
@@ -390,8 +390,12 @@ fn kein_astwechsel_an_der_falte() {
             let ende = v.ende_oben();
             println!("Falte aufwärts, Bereich {mit_bereich}, {punkte} Punkte: {ende:?}");
             match ende {
-                Ende::AstEndet { faktor } | Ende::NichtLoesbar { faktor, .. } => {
+                Ende::AstEndet { faktor, erreicht }
+                | Ende::NichtLoesbar {
+                    faktor, erreicht, ..
+                } => {
                     assert!(*faktor >= 2.5 - 1e-9, "Ende bei {faktor}");
+                    pruefe_erreicht(&v, *erreicht, 2.5, true);
                 }
                 Ende::Vollstaendig | Ende::BereichVonX => panic!("Ende erwartet: {ende:?}"),
             }
@@ -408,8 +412,24 @@ fn kein_astwechsel_an_der_falte() {
                 "{ende:?}"
             );
             assert!(v.punkte()[0].faktor() > 0.125);
+            let (Ende::AstEndet { erreicht, .. } | Ende::NichtLoesbar { erreicht, .. }) = ende
+            else {
+                panic!("{ende:?}");
+            };
+            pruefe_erreicht(&v, *erreicht, 0.125, false);
         }
     }
+}
+
+/// Der Ast reicht bis nahe an die Falte, und der letzte Punkt dort ist `erreicht`.
+fn pruefe_erreicht(v: &Verlauf, erreicht: f64, falte: f64, oben: bool) {
+    let rand = if oben {
+        v.punkte().last().unwrap()
+    } else {
+        v.punkte().first().unwrap()
+    };
+    nahe(rand.faktor(), erreicht, 1e-12, "letzter Punkt");
+    nahe(erreicht / falte, 1.0, 0.01, "erreicht");
 }
 
 /// Nicht monotone Auslastung: genannt wird die erste Kreuzung vom Ort aus.
@@ -452,10 +472,10 @@ fn kein_sprung_bei_grobem_raster() {
         let v = pruefe_falte(false, 2.0, 0.1, 1.0, 4.0, punkte);
         let ende = v.ende_oben();
         println!("Falte grob, {punkte} Punkte: {ende:?}");
-        assert!(
-            matches!(ende, Ende::AstEndet { .. } | Ende::NichtLoesbar { .. }),
-            "{ende:?}"
-        );
+        let (Ende::AstEndet { erreicht, .. } | Ende::NichtLoesbar { erreicht, .. }) = ende else {
+            panic!("{ende:?}");
+        };
+        pruefe_erreicht(&v, *erreicht, 2.5, true);
     }
 }
 

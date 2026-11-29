@@ -9,16 +9,99 @@
 //! produkt   = vorzeichen (("*" | "/") vorzeichen)*
 //! vorzeichen= "-" vorzeichen | potenz
 //! potenz    = atom ("^" vorzeichen)?          rechtsassoziativ, bindet stärker als "-"
-//! atom      = zahl | "pi" | name | funktion "(" summe ")" | "(" summe ")"
+//! atom      = zahl | konstante | name | funktion "(" summe ")" | "(" summe ")"
+//! name      = buchstabe (buchstabe | ziffer | "_")*
 //! ```
-//! `pi` ist eine Konstante und kein Größenname; eine Größe dieses Namens lehnt der
-//! [`crate::ModellBauer`] ab.
+//! Buchstaben und Ziffern sind die von Unicode ([`char::is_alphabetic`],
+//! [`char::is_alphanumeric`]), also auch `ü`, `ß` oder `σ`. Kombinierende Zeichen
+//! (U+0300 bis U+036F) sind in Namen verboten, damit `ü` als ein Zeichen und `u` mit
+//! Trema nie zwei verschiedene Namen sind. Funktionsnamen bleiben ASCII.
+//!
+//! `pi` und `π` sind dieselbe Konstante ([`KONSTANTEN`]) und kein Größenname; eine Größe
+//! dieser Namen lehnt der [`crate::ModellBauer`] ab.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
 use crate::id::GroesseId;
+
+/// Namen, die in Formeln die Konstante π sind und daher keine Größe benennen können.
+pub const KONSTANTEN: [&str; 2] = ["pi", "π"];
+
+/// `true` für ein kombinierendes Zeichen (U+0300 bis U+036F), das in Namen verboten ist.
+#[must_use]
+pub fn ist_kombinierend(zeichen: char) -> bool {
+    ('\u{300}'..='\u{36f}').contains(&zeichen)
+}
+
+/// `true`, wenn ein Name mit diesem Zeichen beginnen darf: ein Buchstabe.
+fn ist_namensanfang(zeichen: char) -> bool {
+    zeichen.is_alphabetic()
+}
+
+/// `true`, wenn das Zeichen nach dem ersten in einem Namen stehen darf.
+fn ist_namenszeichen(zeichen: char) -> bool {
+    zeichen.is_alphanumeric() || zeichen == '_'
+}
+
+/// `true`, wenn `name` ein gültiger Name einer Größe ist: ein Buchstabe, dann Buchstaben,
+/// Ziffern und `_`, ohne kombinierende Zeichen. Die einzige Stelle dieser Regel.
+#[must_use]
+pub fn ist_groessenname(name: &str) -> bool {
+    let mut zeichen = name.chars();
+    zeichen.next().is_some_and(ist_namensanfang) && zeichen.all(ist_namenszeichen)
+}
+
+/// Zeichen, die wie ein anderes aussehen und in Namen als dieses gelesen werden: Mikro als
+/// griechisches My, Ohm als Omega, Kelvin als K, Ångström als Å. Die einzige Stelle dieser
+/// Zuordnung; `µ` von der deutschen Tastatur und `μ` aus Unterlagen sind so eine Größe.
+pub const DOPPELGAENGER: [(char, char); 4] = [
+    ('\u{b5}', '\u{3bc}'),
+    ('\u{2126}', '\u{3a9}'),
+    ('\u{212a}', 'K'),
+    ('\u{212b}', '\u{c5}'),
+];
+
+/// Zeichen aus Unterlagen, die in Formeln als ihr ASCII-Gegenstück gelesen werden:
+/// geschützte Leerzeichen als Leerzeichen, das Minuszeichen als `-`, Malpunkte als `*`.
+pub const FORMELZEICHEN: [(char, char); 5] = [
+    ('\u{a0}', ' '),
+    ('\u{202f}', ' '),
+    ('\u{2212}', '-'),
+    ('\u{b7}', '*'),
+    ('\u{22c5}', '*'),
+];
+
+fn ersetze<'a>(text: &'a str, tabellen: &[&[(char, char)]]) -> Cow<'a, str> {
+    let ersatz = |z: char| {
+        tabellen
+            .iter()
+            .flat_map(|tabelle| tabelle.iter())
+            .find(|(von, _)| *von == z)
+            .map(|(_, zu)| *zu)
+    };
+    // Alle Ersatzzeichen liegen außerhalb von ASCII; der häufige Fall kostet so fast nichts.
+    if !text.is_ascii() && text.chars().any(|z| ersatz(z).is_some()) {
+        Cow::Owned(text.chars().map(|z| ersatz(z).unwrap_or(z)).collect())
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// Der Name mit gefalteten [`DOPPELGAENGER`]n, so wie er im Modell steht und gesucht wird.
+/// Jedes Zeichen wird durch genau eines ersetzt, Stellen in Zeichen bleiben gleich.
+#[must_use]
+pub fn gefaltet(name: &str) -> Cow<'_, str> {
+    ersetze(name, &[&DOPPELGAENGER])
+}
+
+/// Stelle des ersten kombinierenden Zeichens in `text`, in Zeichen gezählt.
+#[must_use]
+pub fn kombinierendes_zeichen(text: &str) -> Option<usize> {
+    text.chars().position(ist_kombinierend)
+}
 
 /// Einstellige Funktionen, die in Formeln erlaubt sind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,7 +383,8 @@ where
     }
 }
 
-/// Fehler beim Lesen einer Formel. `stelle` zählt Zeichen ab 0 vom Beginn der Formel.
+/// Fehler beim Lesen einer Formel. `stelle` zählt Zeichen (nicht Bytes) ab 0 vom Beginn
+/// der Formel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FormelFehler {
     /// Nach einer vollständigen Formel folgt noch Text.
@@ -364,6 +448,13 @@ pub enum FormelFehler {
         /// Der Name.
         name: String,
     },
+    /// Ein Name enthält ein kombinierendes Zeichen (etwa `u` mit nachgestelltem Trema).
+    ZusammengesetztesZeichen {
+        /// Stelle des kombinierenden Zeichens.
+        stelle: usize,
+        /// Der Name bis einschließlich dieses Zeichens.
+        name: String,
+    },
 }
 
 impl FormelFehler {
@@ -380,12 +471,22 @@ impl FormelFehler {
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
-            | Self::GroesseImWert { stelle, .. } => *stelle,
+            | Self::GroesseImWert { stelle, .. }
+            | Self::ZusammengesetztesZeichen { stelle, .. } => *stelle,
         }
     }
 
     /// Derselbe Fehler, die Stelle um `versatz` Zeichen nach hinten geschoben.
-    fn verschoben(mut self, versatz: usize) -> Self {
+    fn verschoben(self, versatz: usize) -> Self {
+        self.mit_stelle(|stelle| stelle + versatz)
+    }
+
+    /// Rechnet die Stelle von Bytes in Zeichen von `text` um.
+    fn in_zeichen(self, text: &str) -> Self {
+        self.mit_stelle(|byte| text.get(..byte).map_or(byte, |t| t.chars().count()))
+    }
+
+    fn mit_stelle(mut self, neu: impl FnOnce(usize) -> usize) -> Self {
         match &mut self {
             Self::UnerwartetesZeichen { stelle }
             | Self::KlammerFehlt { stelle }
@@ -396,7 +497,8 @@ impl FormelFehler {
             | Self::ZuTief { stelle }
             | Self::UnbekannteFunktion { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
-            | Self::GroesseImWert { stelle, .. } => *stelle += versatz,
+            | Self::GroesseImWert { stelle, .. }
+            | Self::ZusammengesetztesZeichen { stelle, .. } => *stelle = neu(*stelle),
         }
         self
     }
@@ -425,6 +527,10 @@ impl fmt::Display for FormelFehler {
             Self::GroesseImWert { name, .. } => {
                 write!(f, "Wert darf keine Größe enthalten: {name}")
             }
+            Self::ZusammengesetztesZeichen { name, .. } => write!(
+                f,
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+            ),
         }
     }
 }
@@ -452,17 +558,23 @@ pub fn lies<F>(text: &str, finde: &F) -> Result<Ausdruck, FormelFehler>
 where
     F: Fn(&str) -> Option<GroesseId>,
 {
+    // Zeichen für Zeichen ersetzt: Stellen in Zeichen gelten auch für den Originaltext.
+    let text = ersetze(text, &[&FORMELZEICHEN, &DOPPELGAENGER]);
+    let text = text.as_ref();
     let mut leser = Leser {
         text,
         pos: 0,
         tiefe: 0,
         finde,
     };
-    let (ergebnis, _) = leser.summe()?;
-    if leser.naechstes().is_some() {
-        return Err(FormelFehler::UnerwartetesZeichen { stelle: leser.pos });
-    }
-    Ok(ergebnis)
+    let gelesen = leser.summe().and_then(|(ergebnis, _)| {
+        if leser.naechstes().is_some() {
+            Err(FormelFehler::UnerwartetesZeichen { stelle: leser.pos })
+        } else {
+            Ok(ergebnis)
+        }
+    });
+    gelesen.map_err(|fehler| fehler.in_zeichen(text))
 }
 
 /// Liest einen konstanten Wert: alles, was die Formelgrammatik kann (Zahlen wie `50e3`,
@@ -476,7 +588,7 @@ where
 /// endliches Ergebnis wie `1/0`.
 pub fn lies_zahl(text: &str) -> Result<f64, FormelFehler> {
     let ohne_plus = text.trim_start().strip_prefix('+').unwrap_or(text);
-    let versatz = text.len() - ohne_plus.len();
+    let versatz = text.chars().count() - ohne_plus.chars().count();
     let ausdruck = lies(ohne_plus, &|_| None).map_err(|fehler| match fehler {
         FormelFehler::UnbekannteGroesse { stelle, name } => FormelFehler::GroesseImWert {
             stelle: stelle + versatz,
@@ -535,8 +647,15 @@ where
         }
     }
 
+    /// Das Zeichen an der aktuellen Stelle.
+    fn zeichen(&self) -> Option<char> {
+        self.text
+            .get(self.pos..)
+            .and_then(|rest| rest.chars().next())
+    }
+
     fn stueck(&self, start: usize) -> &str {
-        // Grenzen liegen immer an ASCII-Zeichen, `get` scheitert daher nicht.
+        // Grenzen liegen immer an Zeichengrenzen, `get` scheitert daher nicht.
         self.text.get(start..self.pos).unwrap_or_default()
     }
 
@@ -628,7 +747,7 @@ where
                 Ok(innen)
             }
             Some(z) if z.is_ascii_digit() || z == b'.' => Ok((self.zahl()?, 1)),
-            Some(z) if z.is_ascii_alphabetic() => self.name(),
+            Some(_) if self.zeichen().is_some_and(ist_namensanfang) => self.name(),
             Some(_) => Err(FormelFehler::WertErwartet { stelle: self.pos }),
             None => Err(FormelFehler::EndeZuFrueh { stelle: self.pos }),
         }
@@ -674,7 +793,19 @@ where
 
     fn name(&mut self) -> Result<Knoten, FormelFehler> {
         let start = self.pos;
-        self.solange(|z| z.is_ascii_alphanumeric() || z == b'_');
+        while let Some(z) = self.zeichen() {
+            if ist_kombinierend(z) {
+                self.pos += z.len_utf8();
+                return Err(FormelFehler::ZusammengesetztesZeichen {
+                    stelle: self.pos - z.len_utf8(),
+                    name: self.stueck(start).to_owned(),
+                });
+            }
+            if !ist_namenszeichen(z) {
+                break;
+            }
+            self.pos += z.len_utf8();
+        }
         let name = self.stueck(start).to_owned();
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
@@ -688,7 +819,7 @@ where
             self.klammer_zu()?;
             return self.knoten(Fkt(funktion, Box::new(innen)), t + 1);
         }
-        if name == "pi" {
+        if KONSTANTEN.contains(&name.as_str()) {
             return Ok((Zahl(std::f64::consts::PI), 1));
         }
         match (self.finde)(&name) {
