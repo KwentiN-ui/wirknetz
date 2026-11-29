@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod abgleich;
 mod bestand;
 mod bild;
 mod frage;

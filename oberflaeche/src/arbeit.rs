@@ -117,6 +117,7 @@ pub fn Arbeitsseite() -> impl IntoView {
 
     view! {
         <h1>{move || format!("Modell {}", modell.get())}</h1>
+        <p><a href=move || format!("/modell/{}/abgleich", modell.get())>"Abgleich mit einer Datenreihe"</a></p>
         <div class="arbeit">
             <section class="bereich">
                 <h2>"Frage"</h2>
@@ -347,7 +348,7 @@ fn art_aus_text(text: &str) -> Option<Art> {
 
 /// Suchfeld für Größen mit höchstens 50 Treffern.
 #[component]
-fn GroessenSuche(
+pub(crate) fn GroessenSuche(
     modell: ModellName,
     waehle: impl Fn(GroesseInfo) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
