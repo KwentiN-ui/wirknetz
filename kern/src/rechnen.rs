@@ -42,9 +42,16 @@ const HOECHSTER_SCHRITT: f64 = 3.0;
 pub const HOECHSTE_ANLAEUFE: u32 = 16;
 /// Ein Schritt geht höchstens diesen Anteil des Wegs bis zum Rand eines Bereichs.
 const ANTEIL_BIS_RAND: f64 = 0.9;
-/// Weitere Anläufe ohne Bereich streuen so weit um den ersten Start (in `ln x`, drei
-/// Dekaden zu jeder Seite).
-const STREUUNG_OHNE_BEREICH: f64 = 3.0 * std::f64::consts::LN_10;
+/// Weitere Anläufe ohne Bereich streuen stufenweise weiter um den ersten Start: je
+/// [`ANLAEUFE_JE_STUFE`] Anläufe ±3, ±6, ±12 und ±24 Dekaden (in `ln x`).
+const STREUUNG_OHNE_BEREICH: [f64; 4] = [
+    3.0 * std::f64::consts::LN_10,
+    6.0 * std::f64::consts::LN_10,
+    12.0 * std::f64::consts::LN_10,
+    24.0 * std::f64::consts::LN_10,
+];
+/// Anläufe je Stufe der Streuung ohne Bereich.
+const ANLAEUFE_JE_STUFE: u32 = HOECHSTE_ANLAEUFE / 4;
 /// Basen der Halton-Folge für die weiteren Anläufe, je Unbekannte eines Teils reihum.
 const HALTON_BASEN: [u32; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
 
@@ -137,6 +144,8 @@ pub enum RechenFehler {
         bloecke: Vec<String>,
         /// Zahl der weiteren Anläufe nach dem ersten Start.
         anlaeufe: u32,
+        /// Unbekannte des Teils ohne Bereich. Für sie hilft ein Bereich oder ein Startwert.
+        ohne_bereich: Vec<String>,
         /// Fehler des ersten Starts.
         erster: Box<RechenFehler>,
     },
@@ -187,12 +196,28 @@ impl fmt::Display for RechenFehler {
             Self::KeineLoesung {
                 bloecke,
                 anlaeufe,
+                ohne_bereich,
                 erster,
-            } => write!(
-                f,
-                "keine Lösung im Bereich nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
-                bloecke.join(", ")
-            ),
+            } => {
+                if ohne_bereich.is_empty() {
+                    write!(f, "keine Lösung im Bereich")?;
+                } else {
+                    write!(f, "keine Lösung gefunden")?;
+                }
+                write!(
+                    f,
+                    " nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
+                    bloecke.join(", ")
+                )?;
+                if !ohne_bereich.is_empty() {
+                    write!(
+                        f,
+                        "; ohne Bereich sind {}, ein Bereich oder Startwert dafür hilft",
+                        ohne_bereich.join(", ")
+                    )?;
+                }
+                Ok(())
+            }
             Self::KeineGleichung { block } => write!(f, "Block \"{block}\" ist keine Gleichung"),
             Self::NichtAuswertbar { bloecke } => write!(
                 f,
@@ -617,7 +642,8 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// Jeder Schritt bleibt in den Bereichen der Unbekannten, eine Lösung liegt daher immer
     /// darin. Scheitert ein Teil vom ersten Start aus, folgen bis zu [`HOECHSTE_ANLAEUFE`]
     /// weitere Anläufe für diesen Teil mit festen Startwerten (Halton-Folge in `ln x` über
-    /// die Bereiche, ohne Bereich drei Dekaden um den ersten Start); frühere Teile bleiben.
+    /// die Bereiche, ohne Bereich stufenweise ±3 bis ±24 Dekaden um den ersten Start);
+    /// frühere Teile bleiben.
     ///
     /// Eindeutigkeit ist nicht zugesichert: Hat ein Teil mehrere Lösungen in den Bereichen,
     /// liefert der Löser die vom Start aus gefundene.
@@ -689,9 +715,18 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .copied()
                     .ok_or(RechenFehler::Intern)?;
                 let h = van_der_corput(n, basis);
-                let ln_x = match self.grenzen.get(i).copied().ok_or(RechenFehler::Intern)? {
-                    Some((u, o)) => u + h * (o - u),
-                    None => x0.ln() + (2.0 * h - 1.0) * STREUUNG_OHNE_BEREICH,
+                let grenzen = self.grenzen.get(i).copied().ok_or(RechenFehler::Intern)?;
+                let ln_x = if let Some((u, o)) = grenzen {
+                    u + h * (o - u)
+                } else {
+                    let stufe = usize::try_from((n - 1) / ANLAEUFE_JE_STUFE)
+                        .map_err(|_| RechenFehler::Intern)?;
+                    let streuung = STREUUNG_OHNE_BEREICH
+                        .get(stufe)
+                        .or(STREUUNG_OHNE_BEREICH.last())
+                        .copied()
+                        .ok_or(RechenFehler::Intern)?;
+                    x0.ln() + (2.0 * h - 1.0) * streuung
                 };
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = ln_x.exp();
             }
@@ -704,9 +739,17 @@ impl<'f, 'm> Ort<'f, 'm> {
         for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
             *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
         }
+        let modell = self.frage.modell();
+        let ohne_bereich = unbekannt
+            .iter()
+            .filter(|&&i| matches!(self.grenzen.get(i), Some(None)))
+            .filter_map(|&i| self.groessen.get(i))
+            .map(|&g| modell.name_oder_kennung(g))
+            .collect();
         Err(RechenFehler::KeineLoesung {
             bloecke: self.blocknamen(teil),
             anlaeufe: HOECHSTE_ANLAEUFE,
+            ohne_bereich,
             erster: Box::new(erster),
         })
     }
