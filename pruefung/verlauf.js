@@ -83,7 +83,7 @@ if (falteBasis) {
     const t = await antwortText(p);
     if (!/Nach oben endet der Lösungsast bei Faktor 2,\d+, vor Faktor/.test(t)) throw new Error('Ast-Ende oben fehlt');
     if (/Falte/.test(t)) throw new Error('"Falte" im Text');
-    if (!/Nach unten/.test(t)) throw new Error('Ende unten fehlt');
+    if (!/Nach unten .*, weil y den unteren Rand seines Bereichs erreicht/.test(t)) throw new Error('Ende unten mit Grund fehlt');
     const punkte = (await p.locator('.verlauf-bild polyline.modell').getAttribute('points')).split(' ').length;
     if (punkte < 150) throw new Error(`nur ${punkte} Punkte in der Kurve`);
     if (await p.locator('.verlauf-zahlen tbody tr').count() > 41) throw new Error('Tabelle über 41 Zeilen');

@@ -389,7 +389,7 @@ fn intern() -> FrageFehler {
     }
 }
 
-fn rand(r: wirknetz_kern::Rand) -> Rand {
+pub(crate) fn rand(r: wirknetz_kern::Rand) -> Rand {
     match r {
         wirknetz_kern::Rand::Unten => Rand::Unten,
         wirknetz_kern::Rand::Oben => Rand::Oben,

@@ -5,8 +5,8 @@ use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Abstand, FrageFehler, GroesseName, Kreuzung, ModellName, Tragweitengrenze, VERLAUF_SCHLUESSEL,
-    VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verzeichnis,
+    Abstand, AmRand, FrageFehler, GroesseName, Kreuzung, ModellName, Rand, Tragweitengrenze,
+    VERLAUF_SCHLUESSEL, VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verzeichnis,
 };
 
 use crate::achsen;
@@ -108,18 +108,44 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
         VerlaufEnde::NichtLoesbar {
             faktor,
             erreicht,
+            am_rand,
             fehler,
-        } => Some(format!(
-            "{s} gelöst bis Faktor {}; der Punkt bei Faktor {} ist nicht lösbar: {fehler}",
-            kurz(*erreicht),
-            kurz(*faktor)
-        )),
-        VerlaufEnde::AstEndet { faktor, erreicht } => Some(format!(
-            "{s} endet der Lösungsast bei Faktor {}, vor Faktor {}; der Verlauf springt nicht auf einen anderen Ast.",
-            kurz(*erreicht),
-            kurz(*faktor)
-        )),
+        } => {
+            let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
+            Some(format!(
+                "{s} gelöst bis Faktor {}; der Punkt bei Faktor {} ist nicht lösbar{grund}: {fehler}",
+                kurz(*erreicht),
+                kurz(*faktor)
+            ))
+        }
+        VerlaufEnde::AstEndet {
+            faktor,
+            erreicht,
+            am_rand,
+        } => {
+            let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
+            Some(format!(
+                "{s} endet der Lösungsast bei Faktor {}, vor Faktor {}{grund}; der Verlauf springt nicht auf einen anderen Ast.",
+                kurz(*erreicht),
+                kurz(*faktor)
+            ))
+        }
     }
+}
+
+/// "y den unteren Rand seines Bereichs erreicht", mehrere mit "und"; `None` ohne Größe am Rand.
+fn randgrund(am_rand: &[AmRand]) -> Option<String> {
+    let teile: Vec<String> = am_rand
+        .iter()
+        .map(|r| {
+            let welcher = match r.rand {
+                Rand::Unten => "unteren",
+                Rand::Oben => "oberen",
+            };
+            format!("{} den {welcher} Rand seines Bereichs erreicht", r.groesse)
+        })
+        .collect();
+    (!teile.is_empty()).then(|| teile.join(" und "))
 }
 
 /// Kurzbeschriftung des Endes im Bild.

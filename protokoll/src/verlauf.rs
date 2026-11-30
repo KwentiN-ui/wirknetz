@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::abgleich::Rand;
 use crate::antwort::{Abstand, Verzeichnis};
 use crate::fehler::FrageFehler;
 use crate::frage::Frage;
@@ -51,6 +52,8 @@ pub enum VerlaufEnde {
         faktor: f64,
         /// Faktor des letzten gelösten Punkts dieser Seite (1 für den Ort).
         erreicht: f64,
+        /// Unbekannte Größen am Rand ihres Bereichs, wo die Seite endet.
+        am_rand: Vec<AmRand>,
         /// Fehler des Lösers mit den betroffenen Größen und Blöcken.
         fehler: FrageFehler,
     },
@@ -61,7 +64,18 @@ pub enum VerlaufEnde {
         faktor: f64,
         /// Faktor des letzten Punkts auf dem Ast (1 für den Ort).
         erreicht: f64,
+        /// Unbekannte Größen am Rand ihres Bereichs, wo der Ast endet.
+        am_rand: Vec<AmRand>,
     },
+}
+
+/// Eine unbekannte Größe am Rand ihres Bereichs, wo eine Seite des Verlaufs endet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmRand {
+    /// Die Größe.
+    pub groesse: GroesseName,
+    /// Welcher Rand.
+    pub rand: Rand,
 }
 
 /// Grenze der Tragweite der Kurzform.

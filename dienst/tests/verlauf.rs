@@ -8,8 +8,9 @@
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    Abstand, BlockName, Eintrag, Frage, FrageFehler, GroesseName, Kreuzung, ModellName, PunktName,
-    Rolle, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde,
+    Abstand, AmRand, BlockName, Eintrag, Frage, FrageFehler, GroesseName, Kreuzung, ModellName,
+    PunktName, Rand, Rolle, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort,
+    VerlaufEnde,
 };
 
 const NACHWEISE: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -227,7 +228,20 @@ fn frueh_endend_mit_zweitem_lauf() {
             faktoren: None,
         })
         .unwrap();
-    assert_ne!(v.ende_unten, VerlaufEnde::Vollstaendig);
+    // Nach unten läuft y an den unteren Rand seines Bereichs.
+    let am_rand = match &v.ende_unten {
+        VerlaufEnde::AstEndet { am_rand, .. } | VerlaufEnde::NichtLoesbar { am_rand, .. } => {
+            am_rand
+        }
+        anders => panic!("früher Abbruch unten erwartet: {anders:?}"),
+    };
+    assert_eq!(
+        am_rand,
+        &[AmRand {
+            groesse: GroesseName::neu("y"),
+            rand: Rand::Unten,
+        }]
+    );
     assert!(
         matches!(v.ende_oben, VerlaufEnde::AstEndet { .. }),
         "{:?}",

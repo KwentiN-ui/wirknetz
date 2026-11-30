@@ -1,13 +1,14 @@
 //! Verlauf (Meilenstein 7): die gesuchten Größen über einer bekannten Größe.
 
 use protokoll::{
-    Betroffen, FrageFehler, Kennung, Kreuzung, Liste, Tragweite, Tragweitengrenze, Uebergang,
-    VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
+    AmRand, Betroffen, FrageFehler, Kennung, Kreuzung, Liste, Tragweite, Tragweitengrenze,
+    Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
 };
 use wirknetz_kern::{
     Ende, FAKTOR_OBEN_VORGABE, FAKTOR_UNTEN_VORGABE, VerlaufFehler, Verlaufsfrage, lies_zahl,
 };
 
+use crate::abgleich::rand;
 use crate::bestand::Bestand;
 use crate::frage::{Uebersetzer, Vorbereitet, abstand, rechen_fehler};
 
@@ -42,10 +43,12 @@ impl Bestand {
         let zweiter = feiner_bereich(&erster, unten, oben).and_then(|(u, o)| {
             wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag.mit_faktoren(u, o)).ok()
         });
-        let (ende_unten, ende_oben) = (ende(erster.ende_unten()), ende(erster.ende_oben()));
+        let enden = (erster.ende_unten().clone(), erster.ende_oben().clone());
         let verlauf = zweiter.unwrap_or(erster);
 
         let mut t = Uebersetzer::neu(geladen);
+        let ende_unten = ende(&mut t, &enden.0)?;
+        let ende_oben = ende(&mut t, &enden.1)?;
         let ueber = t.g(verlauf.ueber())?;
         let gesucht = geprueft
             .gesucht()
@@ -179,22 +182,40 @@ fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
     }
 }
 
-fn ende(e: &Ende) -> VerlaufEnde {
-    match e {
+fn ende(t: &mut Uebersetzer<'_>, e: &Ende) -> Result<VerlaufEnde, FrageFehler> {
+    let mut am_rand = |liste: &[wirknetz_kern::AmRand]| {
+        liste
+            .iter()
+            .map(|r| {
+                Ok(AmRand {
+                    groesse: t.g(r.groesse())?,
+                    rand: rand(r.rand()),
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()
+    };
+    Ok(match e {
         Ende::Vollstaendig => VerlaufEnde::Vollstaendig,
         Ende::BereichVonX => VerlaufEnde::BereichVonX,
         Ende::NichtLoesbar {
             faktor,
             erreicht,
             fehler,
+            am_rand: liste,
         } => VerlaufEnde::NichtLoesbar {
             faktor: *faktor,
             erreicht: *erreicht,
+            am_rand: am_rand(liste)?,
             fehler: rechen_fehler(fehler),
         },
-        Ende::AstEndet { faktor, erreicht } => VerlaufEnde::AstEndet {
+        Ende::AstEndet {
+            faktor,
+            erreicht,
+            am_rand: liste,
+        } => VerlaufEnde::AstEndet {
             faktor: *faktor,
             erreicht: *erreicht,
+            am_rand: am_rand(liste)?,
         },
-    }
+    })
 }
