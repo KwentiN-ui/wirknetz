@@ -9,7 +9,7 @@ use protokoll::{Abstand, Antwort, NachweisStand, VerlaufWahl, Verzeichnis};
 
 use crate::arbeit::Hervor;
 use crate::format::{Aussage, satz, wirkung, zahl};
-use crate::teile::{Balken, Meldung, MeldungArt, Rest, mit_einheit, richtung, zustand};
+use crate::teile::{Balken, Meldung, MeldungArt, Rest, blockname, mit_einheit, richtung, zustand};
 use crate::verlauf::{VerlaufBereich, VerlaufStand, adresse_mit};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
@@ -53,8 +53,21 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
         }
         text
     };
+    let ungenutzt = (!antwort.ungenutzte_zusatzbloecke.is_empty()).then(|| {
+        let namen: Vec<String> = antwort
+            .ungenutzte_zusatzbloecke
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let text = format!(
+            "Zusatzblock {} geht nicht in die Antwort ein: eine Ungleichung, die nicht als Nachweis gewählt ist, oder eine Gleichung außerhalb des Ausschnitts.",
+            namen.join(", ")
+        );
+        view! { <Meldung art=MeldungArt::Hinweis text/> }
+    });
     view! {
         <p class="rest">{hinweis}</p>
+        {ungenutzt}
         <h3>"Ergebnis"</h3>
         {ergebnis(&antwort)}
         <h3>"Waage"</h3>
@@ -169,7 +182,7 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
                     let anteil = if groesster > 0.0 { b.wert.abs() / groesster } else { 0.0 };
                     view! {
                         <div on:mouseenter=rein on:mouseleave=raus>
-                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor/>
+                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz()/>
                         </div>
                     }
                 })
@@ -227,7 +240,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
         .nachweise
         .iter()
         .map(|n| {
-            let formel = v.block(&n.block).map(|b| b.formel.clone()).unwrap_or_default();
+            let formel = v.block(n.block.name()).map(|b| b.formel.clone()).unwrap_or_default();
             let inhalt = match &n.stand {
                 NachweisStand::NichtBewertbar { text } => {
                     view! { <Meldung art=MeldungArt::Fehler text=text.clone()/> }.into_any()
@@ -245,7 +258,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                             };
                             let text = satz(Aussage::Reichweite {
                                 bekannt: &a.bekannt,
-                                nachweis: &n.block,
+                                nachweis: n.block.name(),
                                 zustand: r.zustand,
                                 abstand: a.abstand,
                             });
@@ -275,7 +288,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
             };
             view! {
                 <div class="nachweis">
-                    <p><span class="name">{n.block.to_string()}</span> ": " <code>{formel}</code></p>
+                    <p>{blockname(&n.block)} ": " <code>{formel}</code></p>
                     {inhalt}
                 </div>
             }

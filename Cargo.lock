@@ -1243,6 +1243,7 @@ dependencies = [
  "protokoll",
  "serde",
  "tokio",
+ "web-sys",
 ]
 
 [[package]]

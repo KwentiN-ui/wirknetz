@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::kennung::{BlockName, GroesseName};
+use crate::kennung::{Blockkennung, GroesseName};
 
 /// Nummer eines Knotens in [`Lage::knoten`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -40,8 +40,8 @@ pub enum KnotenArt {
     },
     /// Ein Block.
     Block {
-        /// Name.
-        name: BlockName,
+        /// Name, mit Herkunft (Modell oder Zusatzblock).
+        name: Blockkennung,
     },
 }
 

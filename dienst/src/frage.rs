@@ -9,12 +9,12 @@ use protokoll::{
 };
 use wirknetz_kern::{
     Belegung, BlockId, Blockkennung, Blockname, GepruefteFrage, GroesseId, Modell, Ort,
-    RechenFehler, Start, StrukturFehler, lies_zahl,
+    RechenFehler, Start, StrukturFehler, TypVec, ZusatzFehler, ZusatzId, Zusatzblock, lies_zahl,
 };
 
 use crate::bestand::{Bestand, Geladen};
 use crate::bild;
-use crate::text::{block_info, groesse_info};
+use crate::text::{block_info, groesse_info, zusatz_info};
 
 impl Bestand {
     /// Stellt eine Frage. Jede Kennung wird gegen das Modell geprüft, jede Zahl mit der
@@ -40,7 +40,8 @@ impl Bestand {
                 text: "Blockbild nicht berechenbar".to_owned(),
             })?;
 
-        Uebersetzer::neu(geladen).antwort(frage, &geprueft, &loesung, &antwort, blockbild)
+        Uebersetzer::neu(geladen, geprueft.zusatzbloecke())
+            .antwort(frage, &geprueft, &loesung, &antwort, blockbild)
     }
 
     /// Prüft die Frage gegen das Modell und baut die Belegung des Orts: Werte des
@@ -61,11 +62,7 @@ impl Bestand {
             let id = groesse(&eintrag.groesse)?;
             match &eintrag.rolle {
                 Rolle::Bekannt(text) => {
-                    let wert = lies_zahl(text).map_err(|f| FrageFehler::EingabeUnlesbar {
-                        groesse: eintrag.groesse.clone(),
-                        eingabe: text.clone(),
-                        text: f.to_string(),
-                    })?;
+                    let wert = lies_zahl(text).map_err(|f| unlesbar(modell, eintrag, text, &f))?;
                     bekannt.push(id);
                     werte.setze(id, wert);
                 }
@@ -73,12 +70,18 @@ impl Bestand {
                 Rolle::Frei => {}
             }
         }
+        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht)
+            .mit_zusatzbloecken(zusatzbloecke(modell, &frage.zusatz)?)
+            .map_err(|f| zusatz_fehler(frage.zusatz.last().map_or("", String::as_str), &f))?;
+        // Zusatzblöcke tragen keinen Namen eines Modellblocks; der Name ist also eindeutig.
         let nachweise = frage
             .nachweise
             .iter()
             .map(|name| {
-                modell
-                    .block_id(name.als_str())
+                kern_frage
+                    .zusatz_id(name.als_str())
+                    .map(Blockkennung::Zusatz)
+                    .or_else(|| modell.block_id(name.als_str()).map(Blockkennung::Modell))
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(name.clone())))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -94,7 +97,7 @@ impl Bestand {
             belegung.setze(g, w);
         }
 
-        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht).mit_nachweisen(nachweise);
+        let kern_frage = kern_frage.mit_nachweisen(nachweise);
         let geprueft = geladen
             .struktur
             .pruefe(&kern_frage)
@@ -104,6 +107,53 @@ impl Bestand {
             geprueft,
             belegung,
         })
+    }
+}
+
+/// Fehler einer unlesbaren Eingabe. Ist sie eine Formel über Größen des Modells, schlägt der
+/// Fehler den Zusatzblock vor, der sie übernimmt.
+fn unlesbar(
+    modell: &Modell,
+    eintrag: &protokoll::Eintrag,
+    text: &str,
+    f: &impl std::fmt::Display,
+) -> FrageFehler {
+    let zusatz = protokoll::zusatz_aus_wertfeld(&eintrag.groesse, text);
+    match Zusatzblock::lies(modell, &zusatz) {
+        Ok(_) => FrageFehler::EingabeIstFormel {
+            groesse: eintrag.groesse.clone(),
+            eingabe: text.to_owned(),
+            zusatz,
+        },
+        Err(_) => FrageFehler::EingabeUnlesbar {
+            groesse: eintrag.groesse.clone(),
+            eingabe: text.to_owned(),
+            text: f.to_string(),
+        },
+    }
+}
+
+/// Liest die Zusatzblöcke der Frage. Ein doppelter Name wird an seiner zweiten Eingabe
+/// gemeldet.
+fn zusatzbloecke(modell: &Modell, texte: &[String]) -> Result<Vec<Zusatzblock>, FrageFehler> {
+    let mut bloecke: Vec<Zusatzblock> = Vec::with_capacity(texte.len());
+    for text in texte {
+        let block = Zusatzblock::lies(modell, text).map_err(|f| zusatz_fehler(text, &f))?;
+        if bloecke.iter().any(|b| b.name() == block.name()) {
+            let f = ZusatzFehler::Doppelt {
+                name: block.name().to_owned(),
+            };
+            return Err(zusatz_fehler(text, &f));
+        }
+        bloecke.push(block);
+    }
+    Ok(bloecke)
+}
+
+fn zusatz_fehler(eingabe: &str, f: &ZusatzFehler) -> FrageFehler {
+    FrageFehler::Zusatzblock {
+        eingabe: eingabe.to_owned(),
+        text: f.to_string(),
     }
 }
 
@@ -118,8 +168,10 @@ pub(crate) struct Vorbereitet<'b> {
 /// jeden genannten Block für das Verzeichnis.
 pub(crate) struct Uebersetzer<'g> {
     geladen: &'g Geladen,
+    zusatz: &'g TypVec<ZusatzId, Zusatzblock>,
     verzeichnis_g: BTreeSet<GroesseId>,
     verzeichnis_b: BTreeSet<BlockId>,
+    verzeichnis_z: BTreeSet<ZusatzId>,
 }
 
 fn intern() -> FrageFehler {
@@ -148,11 +200,13 @@ fn exponent(e: wirknetz_kern::Exponent) -> Exponent {
 }
 
 impl<'g> Uebersetzer<'g> {
-    pub(crate) fn neu(geladen: &'g Geladen) -> Self {
+    pub(crate) fn neu(geladen: &'g Geladen, zusatz: &'g TypVec<ZusatzId, Zusatzblock>) -> Self {
         Self {
             geladen,
+            zusatz,
             verzeichnis_g: BTreeSet::new(),
             verzeichnis_b: BTreeSet::new(),
+            verzeichnis_z: BTreeSet::new(),
         }
     }
 
@@ -171,6 +225,12 @@ impl<'g> Uebersetzer<'g> {
                 .iter()
                 .filter_map(|id| modell.block(*id))
                 .map(|b| block_info(modell, b))
+                .chain(
+                    self.verzeichnis_z
+                        .iter()
+                        .filter_map(|id| self.zusatz.get(*id))
+                        .map(zusatz_info),
+                )
                 .collect(),
         }
     }
@@ -185,14 +245,42 @@ impl<'g> Uebersetzer<'g> {
         Ok(GroesseName::neu(name))
     }
 
-    pub(crate) fn b(&mut self, kennung: Blockkennung) -> Result<BlockName, FrageFehler> {
-        // Zusatzblöcke kommen erst mit Teil B ins Protokoll; bis dahin trägt der Dienst keine.
-        let Blockkennung::Modell(id) = kennung else {
-            return Err(intern());
-        };
-        let block = self.modell().block(id).ok_or_else(intern)?;
-        self.verzeichnis_b.insert(id);
-        Ok(BlockName::neu(block.name()))
+    pub(crate) fn b(
+        &mut self,
+        kennung: Blockkennung,
+    ) -> Result<protokoll::Blockkennung, FrageFehler> {
+        match kennung {
+            Blockkennung::Modell(id) => {
+                let block = self.modell().block(id).ok_or_else(intern)?;
+                self.verzeichnis_b.insert(id);
+                Ok(protokoll::Blockkennung::Modell(BlockName::neu(
+                    block.name(),
+                )))
+            }
+            Blockkennung::Zusatz(id) => {
+                let block = self.zusatz.get(id).ok_or_else(intern)?;
+                self.verzeichnis_z.insert(id);
+                Ok(protokoll::Blockkennung::Zusatz(BlockName::neu(
+                    block.name(),
+                )))
+            }
+        }
+    }
+
+    /// Nimmt einen Block des Blockbilds ins Verzeichnis auf.
+    fn merke_block(&mut self, name: &protokoll::Blockkennung) {
+        match name {
+            protokoll::Blockkennung::Modell(n) => {
+                if let Some(id) = self.modell().block_id(n.als_str()) {
+                    self.verzeichnis_b.insert(id);
+                }
+            }
+            protokoll::Blockkennung::Zusatz(n) => {
+                if let Some((id, _)) = self.zusatz.iter().find(|(_, b)| b.name() == n.als_str()) {
+                    self.verzeichnis_z.insert(id);
+                }
+            }
+        }
     }
 
     /// Erste [`protokoll::HOECHSTENS`] Einträge übersetzen, alle zählen.
@@ -300,14 +388,16 @@ impl<'g> Uebersetzer<'g> {
                             self.verzeichnis_g.insert(id);
                         }
                     }
-                    protokoll::KnotenArt::Block { name } => {
-                        if let Some(id) = self.modell().block_id(name.als_str()) {
-                            self.verzeichnis_b.insert(id);
-                        }
-                    }
+                    protokoll::KnotenArt::Block { name } => self.merke_block(name),
                 }
             }
         }
+        let ungenutzte_zusatzbloecke = geprueft
+            .ungenutzte_zusatzbloecke()
+            .iter()
+            .filter_map(|id| self.zusatz.get(*id))
+            .map(|b| BlockName::neu(b.name()))
+            .collect();
         let verzeichnis = self.verzeichnis();
         Ok(Antwort {
             modell: frage.modell.clone(),
@@ -323,6 +413,7 @@ impl<'g> Uebersetzer<'g> {
             nachweise,
             blockbild,
             verzeichnis,
+            ungenutzte_zusatzbloecke,
         })
     }
 }
@@ -346,7 +437,17 @@ fn startauskunft(loesung: &wirknetz_kern::Loesung<'_, '_>) -> Startauskunft {
 pub(crate) fn betroffen(groessen: &[&String], bloecke: &[&Blockname]) -> Betroffen {
     Betroffen {
         groessen: Liste::aus(groessen.iter().map(|n| GroesseName::neu(n.as_str()))),
-        bloecke: Liste::aus(bloecke.iter().map(|n| BlockName::neu(n.name()))),
+        bloecke: Liste::aus(bloecke.iter().map(|n| kennung(n))),
+    }
+}
+
+/// Protokoll-Kennung eines Blocknamens aus dem Kern, mit Herkunft.
+pub(crate) fn kennung(name: &Blockname) -> protokoll::Blockkennung {
+    let n = BlockName::neu(name.name());
+    if name.ist_zusatz() {
+        protokoll::Blockkennung::Zusatz(n)
+    } else {
+        protokoll::Blockkennung::Modell(n)
     }
 }
 

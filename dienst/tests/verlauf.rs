@@ -8,9 +8,9 @@
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    Abstand, AmRand, BlockName, Eintrag, Frage, FrageFehler, GroesseName, Kreuzung, ModellName,
-    PunktName, Rand, Rolle, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort,
-    VerlaufEnde,
+    Abstand, AmRand, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseName, Kreuzung,
+    ModellName, PunktName, Rand, Rolle, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage,
+    VerlaufAntwort, VerlaufEnde,
 };
 
 const NACHWEISE: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -49,6 +49,7 @@ fn frage_a() -> Frage {
         groessen,
         nachweise: vec![BlockName::neu("Spannungsnachweis")],
         start: Some(PunktName::neu("Bezug")),
+        zusatz: vec![],
     }
 }
 
@@ -108,9 +109,12 @@ fn pruefe_form(v: &VerlaufAntwort) {
     }));
     nahe(v.punkte.get(v.ort).unwrap().faktor, 1.0, 1e-12, "Ort");
     assert_eq!(v.gesucht, vec![GroesseName::neu("eps")]);
-    assert_eq!(v.nachweise, vec![BlockName::neu("Spannungsnachweis")]);
     assert_eq!(
-        v.uebergaenge.first().unwrap().block.als_str(),
+        v.nachweise,
+        vec![Blockkennung::Modell(BlockName::neu("Spannungsnachweis"))]
+    );
+    assert_eq!(
+        v.uebergaenge.first().unwrap().block.name().als_str(),
         "Spannungsnachweis"
     );
     for p in &v.punkte {
@@ -220,6 +224,7 @@ fn frueh_endend_mit_zweitem_lauf() {
         ],
         nachweise: vec![BlockName::neu("N")],
         start: Some(PunktName::neu("Start")),
+        zusatz: vec![],
     };
     let v = b
         .verlauf(&VerlaufAnfrage {

@@ -360,6 +360,7 @@ fn als_frage(
         groessen,
         nachweise: Vec::new(),
         start: None,
+        zusatz: Vec::new(),
     })
 }
 

@@ -3,8 +3,8 @@
 
 use std::fmt::Write as _;
 
-use protokoll::{Art, BlockForm, BlockInfo, BlockName, GroesseInfo, GroesseName};
-use wirknetz_kern::{Ausdruck, Block, Groesse, GroesseId, Inhalt, Modell};
+use protokoll::{Art, BlockForm, BlockInfo, BlockName, Blockkennung, GroesseInfo, GroesseName};
+use wirknetz_kern::{Ausdruck, Block, Groesse, GroesseId, Inhalt, Modell, Zusatzblock};
 
 /// Angaben zu einer Größe.
 pub(crate) fn groesse_info(groesse: &Groesse) -> GroesseInfo {
@@ -55,9 +55,22 @@ pub(crate) fn block_info(modell: &Modell, block: &Block) -> BlockInfo {
         ),
     };
     BlockInfo {
-        name: BlockName::neu(block.name()),
+        name: Blockkennung::Modell(BlockName::neu(block.name())),
         form,
         formel,
+    }
+}
+
+/// Angaben zu einem Zusatzblock, die Formel wie eingegeben.
+pub(crate) fn zusatz_info(block: &Zusatzblock) -> BlockInfo {
+    BlockInfo {
+        name: Blockkennung::Zusatz(BlockName::neu(block.name())),
+        form: if block.ist_gleichung() {
+            BlockForm::Gleichung
+        } else {
+            BlockForm::Ungleichung
+        },
+        formel: block.formel().to_owned(),
     }
 }
 

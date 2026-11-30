@@ -6,7 +6,7 @@ use crate::abgleich::Rand;
 use crate::antwort::{Abstand, Verzeichnis};
 use crate::fehler::FrageFehler;
 use crate::frage::Frage;
-use crate::kennung::{BlockName, GroesseName};
+use crate::kennung::{Blockkennung, GroesseName};
 
 /// Höchstzahl der Punkte eines Verlaufs.
 pub const VERLAUF_PUNKTE: u32 = 201;
@@ -113,7 +113,7 @@ pub enum Kreuzung {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Uebergang {
     /// Der Nachweis.
-    pub block: BlockName,
+    pub block: Blockkennung,
     /// Unterhalb des Orts.
     pub unten: Kreuzung,
     /// Oberhalb des Orts.
@@ -130,7 +130,7 @@ pub struct VerlaufAntwort {
     /// Die gesuchten Größen, Reihenfolge der Werte je Punkt.
     pub gesucht: Vec<GroesseName>,
     /// Die Nachweise, Reihenfolge der Auslastungen je Punkt.
-    pub nachweise: Vec<BlockName>,
+    pub nachweise: Vec<Blockkennung>,
     /// Höchstens [`VERLAUF_PUNKTE`] Punkte, aufsteigend im Faktor.
     pub punkte: Vec<Verlaufspunkt>,
     /// Stelle des Orts in `punkte`.

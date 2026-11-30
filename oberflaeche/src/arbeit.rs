@@ -5,8 +5,9 @@ use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use protokoll::{
-    Art, BlockInfo, BlockName, Eintrag, Frage, FrageFehler, GroesseInfo, ModellName, PunktInfo,
-    Rolle, SuchAnfrage, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl,
+    Art, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo, GroesseName,
+    ModellName, PunktInfo, Rolle, SuchAnfrage, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl,
+    zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::antwort::AntwortBereich;
@@ -79,9 +80,33 @@ impl Zeile {
     }
 }
 
+/// Ein Zusatzblock der Frage, als Text `Name: Formel` wie eingegeben.
+#[derive(Debug, Clone)]
+struct ZusatzZeile {
+    text: String,
+    /// Als Nachweis gewählt; zählt nur für eine Ungleichung.
+    nachweis: ArcRwSignal<bool>,
+}
+
+impl ZusatzZeile {
+    fn neu(text: String, nachweis: bool) -> Self {
+        Self {
+            text,
+            nachweis: ArcRwSignal::new(nachweis),
+        }
+    }
+
+    /// Name, wenn er sich lesen lässt und die Zeile als Nachweis gewählte Ungleichung ist.
+    fn nachweis(&self) -> Option<BlockName> {
+        let name = zusatz_name(&self.text)?;
+        (zusatz_ist_ungleichung(&self.text) && self.nachweis.get_untracked())
+            .then(|| BlockName::neu(name))
+    }
+}
+
 /// Block, auf den gerade gezeigt wird; Waage und Blockbild heben ihn hervor.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Hervor(pub(crate) RwSignal<Option<BlockName>>);
+pub(crate) struct Hervor(pub(crate) RwSignal<Option<Blockkennung>>);
 
 /// Die Arbeitsseite.
 #[component]
@@ -211,6 +236,17 @@ fn FrageBereich(
             .collect::<Vec<_>>(),
     );
     let nachweise = RwSignal::new(stand.nachweise.clone());
+    let zusatz = RwSignal::new(
+        frage
+            .zusatz
+            .iter()
+            .map(|text| {
+                let gewaehlt = zusatz_name(text)
+                    .is_some_and(|n| frage.nachweise.iter().any(|b| b.als_str() == n));
+                ZusatzZeile::neu(text.clone(), gewaehlt)
+            })
+            .collect::<Vec<_>>(),
+    );
     let start = RwSignal::new(frage.start.clone());
     let punkte = StoredValue::new(stand.punkte.clone());
 
@@ -222,8 +258,18 @@ fn FrageBereich(
             let frage = Frage {
                 modell: modell.clone(),
                 groessen: zeilen.with_untracked(|z| z.iter().map(Zeile::eintrag).collect()),
-                nachweise: nachweise.with_untracked(|n| n.iter().map(|b| b.name.clone()).collect()),
+                nachweise: nachweise.with_untracked(|n| {
+                    n.iter()
+                        .map(|b| b.name.name().clone())
+                        .chain(zusatz.with_untracked(|z| {
+                            z.iter()
+                                .filter_map(ZusatzZeile::nachweis)
+                                .collect::<Vec<_>>()
+                        }))
+                        .collect()
+                }),
                 start: start.get_untracked(),
+                zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
             };
             navigate(&api::adresse(&frage), NavigateOptions::default());
         }
@@ -267,7 +313,12 @@ fn FrageBereich(
                 </thead>
                 <tbody>
                     <For each=move || zeilen.get() key=|z| z.info.name.clone() let(zeile)>
-                        <GroessenZeile zeile=zeile.clone() fehler entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))/>
+                        <GroessenZeile
+                            zeile=zeile.clone()
+                            fehler
+                            entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+                            uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
+                        />
                     </For>
                 </tbody>
             </table>
@@ -300,22 +351,63 @@ fn FrageBereich(
                 })}
             </div>
             <NachweisWahl modell=modell.clone() nachweise fehler/>
+            <ZusatzWahl zusatz fehler/>
             <button type="submit" class="fragen">"Fragen"</button>
         </form>
     }
 }
 
-/// Eine Zeile der Tabelle gewählter Größen.
+/// Hängt einen Zusatzblock an, wenn derselbe Text noch fehlt.
+fn zusatz_hinzu(zusatz: RwSignal<Vec<ZusatzZeile>>, text: &str) {
+    let text = text.trim().to_owned();
+    if text.is_empty() {
+        return;
+    }
+    zusatz.update(|z| {
+        if !z.iter().any(|zeile| zeile.text == text) {
+            z.push(ZusatzZeile::neu(text, false));
+        }
+    });
+}
+
+/// Eine Zeile der Tabelle gewählter Größen. Ist der Wert eine Formel über Größen des
+/// Modells, bietet die Zeile an, sie als Zusatzblock zu übernehmen: ein Klick legt den
+/// Zusatzblock an, setzt die Größe frei und fragt.
 #[component]
 fn GroessenZeile(
     zeile: Zeile,
     fehler: Memo<Option<FrageFehler>>,
-    entfernen: impl Fn(protokoll::GroesseName) + 'static,
+    entfernen: impl Fn(GroesseName) + 'static,
+    uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let name = zeile.info.name.clone();
     let markiert = {
         let name = name.clone();
         move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_groesse(&name)))
+    };
+    let angebot = {
+        let name = name.clone();
+        let wahl = zeile.wahl.clone();
+        move || {
+            let vorschlag = fehler.with(|f| match f {
+                Some(FrageFehler::EingabeIstFormel {
+                    groesse, zusatz, ..
+                }) if *groesse == name => Some(zusatz.clone()),
+                _ => None,
+            })?;
+            let wahl = wahl.clone();
+            let titel = format!("Als Zusatzblock „{vorschlag}“ übernehmen und {name} frei setzen");
+            Some(view! {
+                <p class="angebot">
+                    "Der Wert ist eine Formel. "
+                    // Ein Absendeknopf: erst der Klick (Zusatzblock, Rolle), dann die Frage.
+                    <button type="submit" title=titel on:click=move |_| {
+                        uebernehmen(vorschlag.clone());
+                        wahl.set(Wahl::Frei);
+                    }>"Als Zusatzblock übernehmen"</button>
+                </p>
+            })
+        }
     };
     let wahl = zeile.wahl.clone();
     let wert = zeile.wert.clone();
@@ -350,6 +442,7 @@ fn GroessenZeile(
                         />
                     }
                 })}
+                {angebot}
             </td>
             <td>
                 <button type="button" on:click={
@@ -486,7 +579,7 @@ fn NachweisWahl(
                     let name = b.name.clone();
                     let markiert = {
                         let name = name.clone();
-                        move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_block(&name)))
+                        move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_block(name.name())))
                     };
                     view! {
                         <li class:fehler=markiert>
@@ -528,3 +621,113 @@ fn NachweisWahl(
         </Transition>
     }
 }
+
+/// Zusatzblöcke der Frage: Eingabe `Name: Formel`, Liste mit Nachweis-Wahl für
+/// Ungleichungen, Modellzeile und Entfernen. Ein Fehler, der einen Zusatzblock nennt,
+/// markiert seine Zeile.
+#[component]
+fn ZusatzWahl(
+    zusatz: RwSignal<Vec<ZusatzZeile>>,
+    fehler: Memo<Option<FrageFehler>>,
+) -> impl IntoView {
+    let eingabe = RwSignal::new(String::new());
+    let hinzu = move || {
+        eingabe.with_untracked(|e| zusatz_hinzu(zusatz, e));
+        eingabe.set(String::new());
+    };
+    view! {
+        <h3>"Zusatzblöcke"</h3>
+        <ul class="zusatzbloecke">
+            <For each=move || zusatz.get() key=|z| z.text.clone() let(z)>
+                <ZusatzEintrag zeile=z zusatz fehler/>
+            </For>
+        </ul>
+        <label class="suche">
+            "Zusatzblock "
+            <input
+                class="zusatz"
+                placeholder="Name: Formel, etwa Verhaeltnis: h = 0.175*b"
+                prop:value=move || eingabe.get()
+                on:input:target=move |ev| eingabe.set(ev.target().value())
+                on:keydown=move |ev: leptos::ev::KeyboardEvent| {
+                    if ev.key() == "Enter" {
+                        ev.prevent_default();
+                        hinzu();
+                    }
+                }
+            />
+            " "
+            <button type="button" on:click=move |_| hinzu()>"Hinzufügen"</button>
+        </label>
+    }
+}
+
+/// Ein Zusatzblock in der Liste.
+#[component]
+fn ZusatzEintrag(
+    zeile: ZusatzZeile,
+    zusatz: RwSignal<Vec<ZusatzZeile>>,
+    fehler: Memo<Option<FrageFehler>>,
+) -> impl IntoView {
+    let text = zeile.text.clone();
+    let name = zusatz_name(&text).map(BlockName::neu);
+    let markiert = {
+        let text = text.clone();
+        move || {
+            fehler.with(|f| match f {
+                Some(FrageFehler::Zusatzblock { eingabe, .. }) => *eingabe == text,
+                Some(f) => name.as_ref().is_some_and(|n| f.betrifft_block(n)),
+                None => false,
+            })
+        }
+    };
+    let nachweis = zusatz_ist_ungleichung(&text).then(|| {
+        let (lesen, schreiben) = (zeile.nachweis.clone(), zeile.nachweis.clone());
+        view! {
+            <label>
+                <input
+                    type="checkbox"
+                    prop:checked=move || lesen.get()
+                    on:change:target=move |ev| schreiben.set(ev.target().checked())
+                />
+                " als Nachweis"
+            </label>
+        }
+    });
+    let modellzeile = format!("block {text}");
+    let zeigen = RwSignal::new(false);
+    let kopieren = {
+        let modellzeile = modellzeile.clone();
+        move |_| {
+            in_zwischenablage(&modellzeile);
+            zeigen.set(true);
+        }
+    };
+    let entfernen = {
+        let text = text.clone();
+        move |_| zusatz.update(|z| z.retain(|x| x.text != text))
+    };
+    view! {
+        <li class:fehler=markiert>
+            <code>{text.clone()}</code>
+            {nachweis}
+            <button type="button" on:click=kopieren>"Als Modellzeile kopieren"</button>
+            <button type="button" on:click=entfernen>"Entfernen"</button>
+            {move || zeigen.get().then(|| view! {
+                <input class="modellzeile" readonly aria-label="Modellzeile" prop:value=modellzeile.clone()/>
+            })}
+        </li>
+    }
+}
+
+/// Legt den Text in die Zwischenablage, wo der Browser es erlaubt; sonst bleibt die
+/// gezeigte Zeile zum Kopieren.
+#[cfg(feature = "hydrate")]
+fn in_zwischenablage(text: &str) {
+    if let Some(fenster) = web_sys::window() {
+        drop(fenster.navigator().clipboard().write_text(text));
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn in_zwischenablage(_: &str) {}

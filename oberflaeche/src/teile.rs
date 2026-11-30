@@ -1,7 +1,7 @@
 //! Die wenigen gemeinsamen Bausteine: Meldung, Rest-Hinweis, Balken, Wörter für Enums.
 
 use leptos::prelude::*;
-use protokoll::{Art, FrageFehler, Richtung, Zustand};
+use protokoll::{Art, Blockkennung, FrageFehler, Richtung, Zustand};
 
 use crate::format::zahl;
 
@@ -43,9 +43,16 @@ pub fn Rest(gezeigt: usize, gesamt: usize) -> impl IntoView {
 }
 
 /// Waagerechter Balken einer Waage: steigernde Beiträge nach rechts, senkende nach links.
-/// `anteil` ist der Betrag relativ zum größten Beitrag (0 bis 1).
+/// `anteil` ist der Betrag relativ zum größten Beitrag (0 bis 1). `zusatz` setzt das Etikett
+/// eines Zusatzblocks hinter die Beschriftung.
 #[component]
-pub fn Balken(wert: f64, anteil: f64, beschriftung: String, hervor: Signal<bool>) -> impl IntoView {
+pub fn Balken(
+    wert: f64,
+    anteil: f64,
+    beschriftung: String,
+    hervor: Signal<bool>,
+    #[prop(optional)] zusatz: bool,
+) -> impl IntoView {
     let breite = format!("width: {:.1}%", (anteil.clamp(0.0, 1.0) * 100.0));
     let seite = if wert < 0.0 {
         "balken senkt"
@@ -61,8 +68,22 @@ pub fn Balken(wert: f64, anteil: f64, beschriftung: String, hervor: Signal<bool>
                 {(wert >= 0.0).then(|| view! { <span class=seite style=breite.clone()></span> })}
             </span>
             <span class="waage-zahl">{crate::format::exponent(wert)}</span>
-            <span class="waage-name">{beschriftung}</span>
+            <span class="waage-name">{beschriftung} {zusatz.then(zusatz_etikett)}</span>
         </div>
+    }
+}
+
+/// Etikett, das einen Zusatzblock überall von den Blöcken des Modells unterscheidet.
+fn zusatz_etikett() -> AnyView {
+    view! { <span class="etikett">"Zusatz"</span> }.into_any()
+}
+
+/// Name eines Blocks, für einen Zusatzblock mit dem Etikett „Zusatz“.
+#[must_use]
+pub fn blockname(k: &Blockkennung) -> impl IntoView + use<> {
+    view! {
+        <span class="name">{k.name().to_string()}</span>
+        {k.ist_zusatz().then(|| view! { " " {zusatz_etikett()} })}
     }
 }
 

@@ -110,7 +110,18 @@ mod endpunkte {
         im_dienst(move |b| {
             let namen: Vec<GroesseName> =
                 frage.groessen.iter().map(|e| e.groesse.clone()).collect();
-            let nachweise: Vec<BlockName> = frage.nachweise.clone();
+            // Nachweise auf Zusatzblöcke beschreibt die Frage selbst.
+            let zusatz: Vec<&str> = frage
+                .zusatz
+                .iter()
+                .filter_map(|z| protokoll::zusatz_name(z))
+                .collect();
+            let nachweise: Vec<BlockName> = frage
+                .nachweise
+                .iter()
+                .filter(|n| !zusatz.contains(&n.als_str()))
+                .cloned()
+                .collect();
             Ok(Startdaten {
                 groessen: b.beschreibe_groessen(&frage.modell, &namen)?,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,

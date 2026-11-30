@@ -87,11 +87,16 @@ pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
                         h.0.set(None);
                     }
                 };
+                let (klasse, titel) = if name.ist_zusatz() {
+                    ("block zusatz", format!("Zusatzblock {name}"))
+                } else {
+                    ("block", name.to_string())
+                };
                 view! {
-                    <g class="block" class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
-                        <title>{name.to_string()}</title>
+                    <g class=klasse class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
+                        <title>{titel}</title>
                         <rect x=k.x - 65.0 y=k.y - 14.0 width="130" height="28"/>
-                        <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(name.als_str())}</text>
+                        <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(name.name().als_str())}</text>
                     </g>
                 }
                 .into_any()

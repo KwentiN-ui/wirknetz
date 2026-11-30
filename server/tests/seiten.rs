@@ -183,3 +183,17 @@ async fn namen_mit_umlauten() {
         "Verlauf fehlt"
     );
 }
+
+#[tokio::test]
+async fn zusatzblock_in_der_adresse() {
+    let app = anwendung(modelle());
+    let adresse = "/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01\
+        &bekannt=b:0.076&bekannt=h:0.0133&bekannt=E:210e9&bekannt=rho:7850&gesucht=eps\
+        &zusatz=Probe%3A%20eps*E%20%3C%3D%20200e6&nachweis=Probe&start=Bezug";
+    let (status, text) = hole(app, adresse).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("eps = 0.001005"), "Antwort fehlt");
+    assert!(text.contains("Probe: eps*E &lt;= 200e6"), "Zusatzblock fehlt");
+    assert!(text.contains(">Zusatz</span>"), "Etikett fehlt");
+    assert!(text.contains("verletzt"), "Nachweis fehlt");
+}

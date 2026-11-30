@@ -63,6 +63,12 @@ button.fragen { margin-top: 1rem; background: var(--akzent); color: #fff; border
 .balken.senkt { background: var(--senkt); }
 .waage-zahl { text-align: right; font-family: ui-monospace, Consolas, monospace; }
 .stuetzen { margin: 0.1rem 0 0.5rem; }
+.etikett { font-size: 0.75rem; border: 1px dashed var(--akzent); color: var(--akzent); border-radius: 3px; padding: 0 0.3rem; font-family: system-ui, sans-serif; }
+.zusatzbloecke { list-style: none; padding: 0; margin: 0.25rem 0; }
+.zusatzbloecke li { padding: 0.15rem 0.3rem; border-left: 3px dashed var(--akzent); margin: 0.2rem 0; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.zusatzbloecke input.modellzeile { width: 22rem; font-family: ui-monospace, Consolas, monospace; }
+input.zusatz { width: 22rem; }
+.angebot { margin: 0.2rem 0 0; font-size: 0.9rem; }
 
 .bild { overflow: auto; max-height: 70vh; }
 .bild svg { font-size: 12px; }
@@ -73,6 +79,7 @@ button.fragen { margin-top: 1rem; background: var(--akzent); color: #fff; border
 .bild .groesse.gesucht rect { fill: #e3ecfa; stroke: var(--akzent); stroke-width: 2; }
 .bild .block rect { fill: #fff; stroke: var(--text); }
 .bild .block.hervor rect { fill: var(--hervor); }
+.bild .block.zusatz rect { stroke: var(--akzent); stroke-dasharray: 5 3; stroke-width: 1.5; }
 .bild text { fill: var(--text); }
 
 a.knopf { display: inline-block; margin-top: 0.75rem; border: 1px solid var(--akzent); border-radius: 3px; padding: 0.3rem 1.2rem; background: var(--akzent); color: #fff; text-decoration: none; }

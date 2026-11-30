@@ -49,6 +49,7 @@ fn frage(modell: &str, groessen: Vec<Eintrag>, nachweise: &[&str]) -> Frage {
         groessen,
         nachweise: nachweise.iter().map(|n| BlockName::neu(*n)).collect(),
         start: Some(PunktName::neu("Bezug")),
+        zusatz: vec![],
     }
 }
 
@@ -187,7 +188,7 @@ fn beitrag(a: &Antwort, gesucht: &str, ueber: &str, block: &str) -> f64 {
         .waage
         .eintraege()
         .iter()
-        .find(|b| b.block.als_str() == block)
+        .find(|b| b.block.name().als_str() == block)
         .map_or(0.0, |b| b.wert)
 }
 
@@ -195,7 +196,7 @@ fn reichweite(a: &Antwort, block: &str) -> protokoll::Reichweite {
     let n = a
         .nachweise
         .iter()
-        .find(|n| n.block.als_str() == block)
+        .find(|n| n.block.name().als_str() == block)
         .unwrap();
     match &n.stand {
         NachweisStand::Bewertet(r) => r.clone(),

@@ -11,8 +11,8 @@
 use std::collections::{HashMap, HashSet};
 
 use protokoll::{
-    BildRolle, BlockName, Blockbild, GRENZE_BILD, GroesseName, Kante, Kasten, Knoten, KnotenArt,
-    KnotenNr, Lage,
+    BildRolle, Blockbild, GRENZE_BILD, GroesseName, Kante, Kasten, Knoten, KnotenArt, KnotenNr,
+    Lage,
 };
 use wirknetz_kern::{Blockkennung, GepruefteFrage, GroesseId, Struktur};
 
@@ -165,7 +165,7 @@ fn lage(
         for gruppe in geordnet {
             let erste = zeile;
             for &(b, g) in &gruppe.paare {
-                let name = BlockName::neu(frage.blockname(b).name());
+                let name = crate::frage::kennung(&frage.blockname(b));
                 let nr = neuer_knoten(
                     &mut knoten,
                     KnotenArt::Block { name },

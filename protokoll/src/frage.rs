@@ -36,6 +36,10 @@ pub struct Frage {
     pub nachweise: Vec<BlockName>,
     /// Punkt, dessen Werte als Startwerte der Unbekannten dienen.
     pub start: Option<PunktName>,
+    /// Zusatzblöcke der Frage als Text `Name: Formel`, etwa `Verhaeltnis: h = 0.175*b`.
+    /// Sie gelten nur für diese Frage; eine Zusatz-Ungleichung wird Nachweis, wenn ihr Name
+    /// unter [`Frage::nachweise`] steht.
+    pub zusatz: Vec<String>,
 }
 
 /// Schlüssel im Abfrageteil der Adresse.
@@ -44,6 +48,7 @@ const GESUCHT: &str = "gesucht";
 const FREI: &str = "frei";
 const NACHWEIS: &str = "nachweis";
 const START: &str = "start";
+const ZUSATZ: &str = "zusatz";
 
 impl Frage {
     /// Leere Frage an ein Modell.
@@ -54,6 +59,7 @@ impl Frage {
             groessen: Vec::new(),
             nachweise: Vec::new(),
             start: None,
+            zusatz: Vec::new(),
         }
     }
 
@@ -81,6 +87,7 @@ impl Frage {
                 Rolle::Frei => (FREI, e.groesse.to_string()),
             })
             .collect();
+        paare.extend(self.zusatz.iter().map(|z| (ZUSATZ, z.clone())));
         paare.extend(self.nachweise.iter().map(|b| (NACHWEIS, b.to_string())));
         if let Some(start) = &self.start {
             paare.push((START, start.to_string()));
@@ -113,11 +120,36 @@ impl Frage {
                 FREI => frage.groessen.push(eintrag(Rolle::Frei)),
                 NACHWEIS => frage.nachweise.push(BlockName::neu(wert)),
                 START => frage.start = Some(PunktName::neu(wert)),
+                ZUSATZ => frage.zusatz.push(wert.to_owned()),
                 _ => {}
             }
         }
         frage
     }
+}
+
+/// Name eines Zusatzblocks aus seiner Eingabe `Name: Formel`, `None` ohne Doppelpunkt oder
+/// ohne Namen. Den Zusatzblock selbst liest der Server.
+#[must_use]
+pub fn zusatz_name(eingabe: &str) -> Option<&str> {
+    let (name, _) = eingabe.split_once(':')?;
+    let name = name.trim();
+    (!name.is_empty()).then_some(name)
+}
+
+/// `true`, wenn die Eingabe eines Zusatzblocks eine Ungleichung ist (`<=` oder `>=`); nur
+/// eine Ungleichung kann Nachweis sein.
+#[must_use]
+pub fn zusatz_ist_ungleichung(eingabe: &str) -> bool {
+    eingabe
+        .split_once(':')
+        .is_some_and(|(_, formel)| formel.contains("<=") || formel.contains(">="))
+}
+
+/// Vorgeschlagener Zusatzblock für eine Formel im Wertfeld einer Größe: `Formel g: g = Formel`.
+#[must_use]
+pub fn zusatz_aus_wertfeld(groesse: &GroesseName, eingabe: &str) -> String {
+    format!("Formel {groesse}: {groesse} = {}", eingabe.trim())
 }
 
 /// Suche nach Größen oder Nachweis-Blöcken eines Modells.
@@ -155,6 +187,10 @@ mod tests {
             ],
             nachweise: vec![BlockName::neu("Spannungs nachweis, 1")],
             start: Some(PunktName::neu("Bezug")),
+            zusatz: vec![
+                "Verhaeltnis: h = 0.175*b".into(),
+                "Probe: eps*E <= 200e6".into(),
+            ],
         };
         let paare = frage.als_abfrage();
         let zurueck = Frage::aus_abfrage(
