@@ -1,9 +1,5 @@
 //! Vertrag M8 Teil B: Namen mit Umlauten und griechischen Buchstaben auf dem Weg
 //! Adresse, Dienst, Antwort, Adresse.
-#![expect(
-    clippy::unwrap_used,
-    reason = "Tests dürfen bei verletzter Annahme abbrechen"
-)]
 
 use dienst::{Bestand, Quelle};
 use protokoll::{Frage, GroesseName, ModellName, SuchAnfrage, VerlaufWahl};
