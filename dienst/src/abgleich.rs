@@ -430,7 +430,15 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::KeineSpalte { name }
         | AbgleichFehler::OhneRolle { name }
         | AbgleichFehler::MehrfachAngegeben { name }
-        | AbgleichFehler::SpalteFreiOderFest { name } => eingabe(&[name]),
+        | AbgleichFehler::SpalteFreiOderFest { name }
+        | AbgleichFehler::UngueltigerWert { name, .. } => eingabe(&[name]),
+        AbgleichFehler::KeineEingestellteWirkt {
+            spalten,
+            abgeschnitten_durch,
+        } => {
+            let alle: Vec<&String> = spalten.iter().chain(abgeschnitten_durch).collect();
+            eingabe(&alle)
+        }
         AbgleichFehler::KeineGemesseneSpalte
         | AbgleichFehler::KeineFreieGroesse
         | AbgleichFehler::ZuWenigMesswerte { .. }
