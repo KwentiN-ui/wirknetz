@@ -724,8 +724,21 @@ fn ZusatzEintrag(
 /// gezeigte Zeile zum Kopieren.
 #[cfg(feature = "hydrate")]
 fn in_zwischenablage(text: &str) {
+    use web_sys::wasm_bindgen::JsValue;
+    use web_sys::wasm_bindgen::closure::Closure;
+
     if let Some(fenster) = web_sys::window() {
-        drop(fenster.navigator().clipboard().write_text(text));
+        // Verweigert der Browser das Schreiben, bleibt die gezeigte Zeile; die Ablehnung
+        // wird abgefangen, damit sie nicht als Seitenfehler erscheint.
+        let still = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
+        drop(
+            fenster
+                .navigator()
+                .clipboard()
+                .write_text(text)
+                .catch(&still),
+        );
+        still.forget();
     }
 }
 

@@ -292,13 +292,15 @@ fn fehler(f: Frage) -> FrageFehler {
 
 #[test]
 fn unlesbare_eingaben() {
+    // `2*b` ist keine Zahl, sondern eine Formel: eigener Fehler mit Vorschlag (M6 Teil B).
     for eingabe in ["abc", "1e400", "", "2*b", "1/0"] {
         let mut groessen = bezug_ohne(&["S"]);
         groessen.push(bekannt("S", eingabe));
         groessen.push(gesucht("eps"));
         let f = fehler(frage("messgeraet", groessen, &[]));
         assert!(
-            matches!(&f, FrageFehler::EingabeUnlesbar { groesse, .. } if groesse.als_str() == "S"),
+            matches!(&f, FrageFehler::EingabeUnlesbar { groesse, .. }
+                | FrageFehler::EingabeIstFormel { groesse, .. } if groesse.als_str() == "S"),
             "{eingabe:?}: {f:?}"
         );
         assert!(f.betrifft_groesse(&GroesseName::neu("S")));

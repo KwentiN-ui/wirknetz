@@ -193,7 +193,10 @@ async fn zusatzblock_in_der_adresse() {
     let (status, text) = hole(app, adresse).await;
     assert_eq!(status, StatusCode::OK);
     assert!(text.contains("eps = 0.001005"), "Antwort fehlt");
-    assert!(text.contains("Probe: eps*E &lt;= 200e6"), "Zusatzblock fehlt");
+    assert!(
+        text.contains("Probe: eps*E &lt;= 200e6"),
+        "Zusatzblock fehlt"
+    );
     assert!(text.contains(">Zusatz</span>"), "Etikett fehlt");
     assert!(text.contains("verletzt"), "Nachweis fehlt");
 }
