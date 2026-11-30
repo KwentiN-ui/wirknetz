@@ -45,7 +45,7 @@ async function bild(p, gesucht, ueber) {
 const FOLGEN = [
   ['eps über S wählen', async p => {
     await zeile(p, 'eps', 'S'); adresse(p, 'eps:S'); await bild(p, 'eps', 'S');
-  }, /Spannungsnachweis: Auslastung 1 bei Faktor 1,2 \(S = 59800\); erste Näherung 1,2/],
+  }, /Spannungsnachweis: Auslastung 1 bei Faktor 1,197 \(S = 59800\); erste Näherung 1,196/],
   ['… andere Zeile: eps über h', async p => {
     await zeile(p, 'eps', 'S'); await zeile(p, 'eps', 'h'); adresse(p, 'eps:h'); await bild(p, 'eps', 'h');
   }, /Spannungsnachweis: Auslastung 1 bei Faktor 0,911/],

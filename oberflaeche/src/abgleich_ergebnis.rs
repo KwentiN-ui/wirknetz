@@ -120,6 +120,38 @@ fn prozent(x: f64) -> String {
     format!("{:+.1} %", x * 100.0)
 }
 
+/// Hinweise zum Vorschlag: aufhaltende Bereiche, wirkungslose eingestellte Spalten.
+fn hinweise(antwort: &AbgleichAntwort) -> impl IntoView + use<> {
+    let begrenzt = antwort
+        .begrenzt_durch
+        .iter()
+        .map(|b| {
+            let text = format!(
+                "Aufgehalten durch den Bereich von {} (am {} Rand): Das beste Ergebnis liegt womöglich jenseits.",
+                b.groesse,
+                rand(b.rand)
+            );
+            view! { <Meldung art=MeldungArt::Hinweis text/> }
+        })
+        .collect_view();
+    let wirkungslos = (!antwort.wirkungslos.is_empty()).then(|| {
+        let namen: Vec<String> = antwort.wirkungslos.iter().map(ToString::to_string).collect();
+        let text = if namen.len() == 1 {
+            format!(
+                "Die eingestellte Spalte {} wirkt auf keine gemessene: Ihre Werte gehen in den Abgleich nicht ein.",
+                namen.join("")
+            )
+        } else {
+            format!(
+                "Die eingestellten Spalten {} wirken auf keine gemessene: Ihre Werte gehen in den Abgleich nicht ein.",
+                namen.join(", ")
+            )
+        };
+        view! { <Meldung art=MeldungArt::Hinweis text/> }
+    });
+    view! { {begrenzt} {wirkungslos} }
+}
+
 /// Bereich 2: Vorschlag, Freiheiten, Zeilen.
 #[expect(
     clippy::needless_pass_by_value,
@@ -158,18 +190,7 @@ pub fn ErgebnisBereich(antwort: AbgleichAntwort) -> impl IntoView {
             antwort.auswertungen
         )
     };
-    let begrenzt = antwort
-        .begrenzt_durch
-        .iter()
-        .map(|b| {
-            let text = format!(
-                "Aufgehalten durch den Bereich von {} (am {} Rand): Das beste Ergebnis liegt womöglich jenseits.",
-                b.groesse,
-                rand(b.rand)
-            );
-            view! { <Meldung art=MeldungArt::Hinweis text/> }
-        })
-        .collect_view();
+    let hinweise = hinweise(&antwort);
     let freiheiten = antwort
         .freiheiten
         .iter()
@@ -207,7 +228,7 @@ pub fn ErgebnisBereich(antwort: AbgleichAntwort) -> impl IntoView {
             <tbody>{freie}</tbody>
         </table>
         <p class="rest">{gesamt}</p>
-        {begrenzt}
+        {hinweise}
         <h3>"Freiheiten"</h3>
         <ul class="freiheiten">{freiheiten}</ul>
         <h3>"Zeilen"</h3>

@@ -10,7 +10,7 @@ use protokoll::{
 };
 
 use crate::achsen;
-use crate::format::{kurz, spalte, zahl};
+use crate::format::{self, kurz, spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt};
 
 /// Antwort auf die Verlaufsanfrage, wie der Server sie liefert.
@@ -114,8 +114,8 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
             Some(format!(
                 "{s} gelöst bis Faktor {}; der Punkt bei Faktor {} ist nicht lösbar{grund}: {fehler}",
-                kurz(*erreicht),
-                kurz(*faktor)
+                format::faktor(*erreicht),
+                format::faktor(*faktor)
             ))
         }
         VerlaufEnde::AstEndet {
@@ -126,8 +126,8 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
             Some(format!(
                 "{s} endet der Lösungsast bei Faktor {}, vor Faktor {}{grund}; der Verlauf springt nicht auf einen anderen Ast.",
-                kurz(*erreicht),
-                kurz(*faktor)
+                format::faktor(*erreicht),
+                format::faktor(*faktor)
             ))
         }
     }
@@ -174,13 +174,13 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
                     "im ganzen Verlauf".to_owned()
                 }
                 (Tragweitengrenze::Bei(u), Tragweitengrenze::BisRandDesVerlaufs) => {
-                    format!("von Faktor {} bis zum Rand des Verlaufs", kurz(u))
+                    format!("von Faktor {} bis zum Rand des Verlaufs", format::faktor(u))
                 }
                 (Tragweitengrenze::BisRandDesVerlaufs, Tragweitengrenze::Bei(o)) => {
-                    format!("vom Rand des Verlaufs bis Faktor {}", kurz(o))
+                    format!("vom Rand des Verlaufs bis Faktor {}", format::faktor(o))
                 }
                 (Tragweitengrenze::Bei(u), Tragweitengrenze::Bei(o)) => {
-                    format!("von Faktor {} bis {}", kurz(u), kurz(o))
+                    format!("von Faktor {} bis {}", format::faktor(u), format::faktor(o))
                 }
             };
             format!(
@@ -196,7 +196,7 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
             if let Kreuzung::Bei(f) = k {
                 let x = x_bei(v, f)
                     .map_or_else(String::new, |x| format!(" ({} = {})", v.ueber, kurz(x)));
-                kreuzungen.push(format!("Faktor {}{x}", kurz(f)));
+                kreuzungen.push(format!("Faktor {}{x}", format::faktor(f)));
             }
         }
         let wahr = if kreuzungen.is_empty() {
@@ -205,7 +205,7 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
             format!("Auslastung 1 bei {}", kreuzungen.join(" und "))
         };
         let erste = match u.erste_ordnung {
-            Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", kurz(f)),
+            Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", format::faktor(f)),
             Some(Abstand::Fern) => "; erste Näherung: fern".to_owned(),
             Some(Abstand::KeinEinfluss) => "; erste Näherung: kein Einfluss".to_owned(),
             None => String::new(),

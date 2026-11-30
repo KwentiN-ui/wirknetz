@@ -91,6 +91,11 @@ impl Bestand {
         };
 
         let (freie, freiheiten, begrenzt_durch) = vorschlag(&abgleich, &mut name)?;
+        let wirkungslos = abgleich
+            .wirkungslose_spalten()
+            .iter()
+            .map(|g| name(*g))
+            .collect::<Result<Vec<_>, _>>()?;
 
         let eingestellt: Vec<GroesseId> = frage
             .rollen()
@@ -156,6 +161,7 @@ impl Bestand {
             auswertungen: abgleich.auswertungen(),
             gewichtet: abgleich.gewichtet(),
             begrenzt_durch,
+            wirkungslos,
             als_frage,
             verzeichnis,
         })
@@ -244,12 +250,6 @@ fn abgleichsfrage(
                     eingabe: text.clone(),
                     text: f.to_string(),
                 })?;
-                if !(wert.is_finite() && wert > 0.0) {
-                    return Err(FrageFehler::WertNichtPositiv {
-                        groesse: name.clone(),
-                        eingabe: text.clone(),
-                    });
-                }
                 Ok((id(name)?, wert))
             })
             .collect::<Result<Vec<_>, FrageFehler>>()
@@ -430,8 +430,12 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::KeineSpalte { name }
         | AbgleichFehler::OhneRolle { name }
         | AbgleichFehler::MehrfachAngegeben { name }
-        | AbgleichFehler::SpalteFreiOderFest { name }
-        | AbgleichFehler::UngueltigerWert { name, .. } => eingabe(&[name]),
+        | AbgleichFehler::SpalteFreiOderFest { name } => eingabe(&[name]),
+        // Der Kern prüft feste Werte und Startwerte; die Meldung bleibt die der Eingabe.
+        AbgleichFehler::UngueltigerWert { name, wert, .. } => FrageFehler::WertNichtPositiv {
+            groesse: GroesseName::neu(name.as_str()),
+            eingabe: wert.to_string(),
+        },
         AbgleichFehler::KeineEingestellteWirkt {
             spalten,
             abgeschnitten_durch,

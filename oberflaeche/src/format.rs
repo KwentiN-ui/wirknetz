@@ -155,15 +155,26 @@ pub fn satz(aussage: Aussage<'_>) -> String {
 /// etwa `1,85`, `0,0914`, `20`. Außerhalb von 1e-3 bis 1e5 wie [`zahl`] mit Komma.
 #[must_use]
 pub fn kurz(x: f64) -> String {
+    geltend(x, 3)
+}
+
+/// Faktor für einen Satz: wie [`kurz`], aber mit vier geltenden Stellen, etwa `1,197`.
+#[must_use]
+pub fn faktor(x: f64) -> String {
+    geltend(x, 4)
+}
+
+/// `stellen` geltende Stellen (2 bis 4) ohne Nullen am Ende, mit Dezimalkomma.
+fn geltend(x: f64, stellen: i32) -> String {
     let text = if x.is_finite() && x != 0.0 && (1e-3..1e5).contains(&x.abs()) {
         let p = zehnerpotenz(x.abs());
-        if p > 2 {
-            // Ganze Zahl mit drei geltenden Stellen, etwa 59833 zu 59800.
-            let stufe = 10f64.powi(p - 2);
+        if p >= stellen - 1 {
+            // Ganze Zahl mit den geltenden Stellen, etwa 59833 zu 59800.
+            let stufe = 10f64.powi(p - stellen + 1);
             let gerundet = (x / stufe).round() * stufe;
             return format!("{gerundet:.0}");
         }
-        let mut nach = usize::try_from(2 - p).unwrap_or(0);
+        let mut nach = usize::try_from(stellen - 1 - p).unwrap_or(0);
         let mut text = format!("{x:.nach$}");
         // 9.996 wird zu 10.00: eine Stelle weniger.
         let uebergelaufen = text
@@ -362,6 +373,9 @@ mod tests {
         assert_eq!(kurz(9.996), "10");
         assert_eq!(kurz(1.1967), "1,2");
         assert_eq!(kurz(59_833.0), "59800");
+        assert_eq!(faktor(1.1967), "1,197");
+        assert_eq!(faktor(1.196), "1,196");
+        assert_eq!(faktor(0.5447), "0,5447");
         assert_eq!(
             satz(wirkung(1e-18, Richtung::KeinEinfluss)),
             "h wirkt nicht auf eps"
