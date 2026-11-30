@@ -1704,6 +1704,7 @@ dependencies = [
  "leptos",
  "leptos_axum",
  "oberflaeche",
+ "percent-encoding",
  "protokoll",
  "tokio",
  "tower",

@@ -157,3 +157,29 @@ async fn arbeitsseite_mit_verlauf() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+#[tokio::test]
+async fn namen_mit_umlauten() {
+    let app = anwendung(modelle());
+    let (status, _) = hole(app.clone(), "/modell/messger%C3%A4t_umlaute").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = hole(app.clone(), "/modell/messger%C3%A4t_gibt_es_nicht").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let adresse = "/modell/messger%C3%A4t_umlaute?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01\
+        &bekannt=b:0.076&bekannt=R%C3%BCckenh%C3%B6he:0.0133&bekannt=E:210e9\
+        &bekannt=%CF%81:7850&bekannt=%CF%83_zul:250e6&bekannt=b_min:0.030&gesucht=%CE%B5\
+        &nachweis=Spannungsnachweis&start=Bezug";
+    let (status, text) = hole(app.clone(), adresse).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("ε = 0.001005"), "Antwort fehlt");
+    let (status, text) = hole(
+        app,
+        &format!("{adresse}&verlauf=%CE%B5:R%C3%BCckenh%C3%B6he"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        text.contains("Verlauf von ε über Rückenhöhe"),
+        "Verlauf fehlt"
+    );
+}
