@@ -8,12 +8,14 @@
 //! je Spalte und nur positive, endliche Werte und Unschärfen.
 
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::ausdruck::Ausdruck;
-use crate::id::{BlockId, DatenreiheId, GroesseId, TypVec};
+use crate::id::{BlockId, DatenreiheId, GroesseId, Kennung, TeilId, TypVec};
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,10 +135,24 @@ impl Groesse {
         self
     }
 
-    /// Name, im Modell eindeutig.
+    /// Name, im Modell eindeutig. In einem Teil der volle Pfad, etwa `s1.z1`; Pfad und
+    /// Name im Baustein einzeln gibt [`Modell::herkunft`].
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Dieselbe Größe unter anderem Namen (Verwendung in einem Teil).
+    pub(crate) fn umbenannt(&self, name: String) -> Self {
+        Self {
+            name,
+            ..self.clone()
+        }
+    }
+
+    /// Setzt den Bereich auf einen schon geprüften Wert.
+    pub(crate) fn setze_bereich(&mut self, bereich: Bereich) {
+        self.bereich = Some(bereich);
     }
 
     /// Einheit als Text (noch ohne Dimensionsprüfung).
@@ -210,6 +226,39 @@ pub enum Inhalt {
 }
 
 impl Inhalt {
+    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe nicht kennt.
+    pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+        let liste = |l: &[GroesseId]| l.iter().map(|g| neu(*g)).collect::<Option<Vec<_>>>();
+        Some(match self {
+            Self::Abhaengigkeit { ports } => Self::Abhaengigkeit {
+                ports: liste(ports)?,
+            },
+            Self::Richtung { links, rechts } => Self::Richtung {
+                links: liste(links)?,
+                rechts: liste(rechts)?,
+            },
+            Self::Staerke { ports } => Self::Staerke {
+                ports: ports
+                    .iter()
+                    .map(|p| {
+                        Some(StaerkePort {
+                            groesse: neu(p.groesse)?,
+                            exponent: p.exponent,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+            },
+            Self::Gleichung { links, rechts } => Self::Gleichung {
+                links: links.umbenannt(neu)?,
+                rechts: rechts.umbenannt(neu)?,
+            },
+            Self::Ungleichung { links, rechts } => Self::Ungleichung {
+                links: links.umbenannt(neu)?,
+                rechts: rechts.umbenannt(neu)?,
+            },
+        })
+    }
+
     /// Alle Größen des Inhalts in der Reihenfolge des Auftretens, mit Doppelten.
     fn alle_ports(&self) -> Vec<GroesseId> {
         match self {
@@ -590,6 +639,221 @@ fn pruefe_name(name: &str) -> Result<(), ModellFehler> {
     Ok(())
 }
 
+/// Prüft den Namen einer Größe, die keinem Teil angehört, und gibt ihn gefaltet zurück.
+pub(crate) fn pruefe_groessenname(name: &str) -> Result<Cow<'_, str>, ModellFehler> {
+    let name = gefaltet(name);
+    if kombinierendes_zeichen(&name).is_some() {
+        return Err(ModellFehler::ZusammengesetztesZeichen {
+            name: name.into_owned(),
+        });
+    }
+    if !ist_groessenname(&name) {
+        return Err(ModellFehler::UngueltigerName {
+            name: name.into_owned(),
+        });
+    }
+    if KONSTANTEN.contains(&name.as_ref()) {
+        return Err(ModellFehler::ReservierterName {
+            name: name.into_owned(),
+        });
+    }
+    Ok(name)
+}
+
+/// Prüft den Namen eines Blocks und gibt ihn gefaltet zurück.
+pub(crate) fn pruefe_blockname(name: &str) -> Result<String, ModellFehler> {
+    let name = gefaltet(name.trim()).into_owned();
+    pruefe_name(&name)?;
+    Ok(name)
+}
+
+/// Prüft den Inhalt eines Blocks: mindestens eine Größe, keine doppelt, endliche Exponenten.
+/// `name_von` gibt den Namen einer Größe für die Meldung, `None` bei fremder Kennung.
+fn pruefe_inhalt<'a>(
+    block: &str,
+    inhalt: &Inhalt,
+    name_von: &dyn Fn(GroesseId) -> Option<&'a str>,
+) -> Result<(), ModellFehler> {
+    let alle = inhalt.alle_ports();
+    if alle.is_empty() {
+        return Err(ModellFehler::LeererBlock {
+            name: block.to_owned(),
+        });
+    }
+    let mut gesehen = BTreeSet::new();
+    for groesse in alle {
+        let name = name_von(groesse).ok_or(ModellFehler::FremdeKennung { groesse })?;
+        if !gesehen.insert(groesse) {
+            return Err(ModellFehler::DoppelterPort {
+                block: block.to_owned(),
+                groesse: name.to_owned(),
+            });
+        }
+    }
+    if let Inhalt::Staerke { ports } = inhalt
+        && ports.iter().any(|p| !p.exponent.is_finite())
+    {
+        return Err(ModellFehler::NichtEndlich);
+    }
+    Ok(())
+}
+
+/// `praefix.name` ohne den Umweg über `format!`.
+fn pfadname(praefix: &str, name: &str) -> String {
+    let mut pfad = String::with_capacity(praefix.len() + 1 + name.len());
+    pfad.push_str(praefix);
+    pfad.push('.');
+    pfad.push_str(name);
+    pfad
+}
+
+/// Ursprung eines Eintrags in einem Teil: das innerste Teil und der Name im Baustein.
+/// Einträge direkt im Modell haben keinen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Ursprung {
+    teil: TeilId,
+    name: Arc<str>,
+}
+
+/// Woher eine Größe oder ein Block stammt: der Pfad der Teile von außen nach innen und der
+/// Name im Baustein. Ohne Teil ist der Pfad leer und der Name der Name im Modell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Herkunft<'m> {
+    pfad: &'m [TeilId],
+    name: &'m str,
+}
+
+impl<'m> Herkunft<'m> {
+    /// Teile von außen nach innen; leer, wenn der Eintrag direkt im Modell steht.
+    #[must_use]
+    pub fn pfad(&self) -> &'m [TeilId] {
+        self.pfad
+    }
+
+    /// Das innerste Teil, `None` direkt im Modell.
+    #[must_use]
+    pub fn teil(&self) -> Option<TeilId> {
+        self.pfad.last().copied()
+    }
+
+    /// Name im Baustein (ohne Pfad).
+    #[must_use]
+    pub fn name(&self) -> &'m str {
+        self.name
+    }
+}
+
+/// Eine Verwendung eines Bausteins im Modell, ein Knoten im Baum der Teile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TeilKnoten {
+    name: String,
+    baustein: Arc<str>,
+    pfad: Vec<TeilId>,
+    kinder: Vec<TeilId>,
+    groessen: Vec<GroesseId>,
+    bloecke: Vec<BlockId>,
+    gleichgesetzt: Vec<(Arc<str>, GroesseId)>,
+}
+
+impl TeilKnoten {
+    /// Name des Teils in seinem Sichtbereich, etwa `s1`.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Name des Bausteins, den das Teil verwendet.
+    #[must_use]
+    pub fn baustein(&self) -> &str {
+        &self.baustein
+    }
+
+    /// Teile von außen nach innen bis einschließlich dieses.
+    #[must_use]
+    pub fn pfad(&self) -> &[TeilId] {
+        &self.pfad
+    }
+
+    /// Das umgebende Teil, `None` direkt im Modell.
+    #[must_use]
+    pub fn eltern(&self) -> Option<TeilId> {
+        self.pfad.iter().rev().nth(1).copied()
+    }
+
+    /// Teile in diesem Teil, in der Reihenfolge der Datei.
+    #[must_use]
+    pub fn kinder(&self) -> &[TeilId] {
+        &self.kinder
+    }
+
+    /// Größen, die das Teil selbst anlegt (ohne die seiner Kinder und ohne gleichgesetzte).
+    #[must_use]
+    pub fn groessen(&self) -> &[GroesseId] {
+        &self.groessen
+    }
+
+    /// Blöcke des Teils selbst (ohne die seiner Kinder).
+    #[must_use]
+    pub fn bloecke(&self) -> &[BlockId] {
+        &self.bloecke
+    }
+
+    /// Gleichgesetzte Größen: Name im Baustein und die Größe außerhalb, die sie ist.
+    #[must_use]
+    pub fn gleichgesetzt(&self) -> impl ExactSizeIterator<Item = (&str, GroesseId)> + '_ {
+        self.gleichgesetzt.iter().map(|(n, id)| (n.as_ref(), *id))
+    }
+}
+
+/// Ein gelesener Baustein, bereit zum Einsetzen: sein Netz als kleines Modell mit eigenen
+/// Kennungen und je Größe und Block das innerste Teil und der Name im Baustein, einmal
+/// angelegt und von allen Teilen geteilt.
+#[derive(Debug)]
+pub(crate) struct Vorlage {
+    name: Arc<str>,
+    modell: Modell,
+    groessen: Vec<(Option<TeilId>, Arc<str>)>,
+    bloecke: Vec<(Option<TeilId>, Arc<str>)>,
+}
+
+impl Vorlage {
+    /// Vorlage aus dem gelesenen Netz des Bausteins `name`.
+    pub(crate) fn neu(name: &str, modell: Modell) -> Self {
+        let eintrag = |u: &Option<Ursprung>, eigen: &str| match u {
+            Some(u) => (Some(u.teil), Arc::clone(&u.name)),
+            None => (None, Arc::from(eigen)),
+        };
+        let groessen = modell
+            .groessen
+            .iter()
+            .zip(&modell.groesse_ursprung)
+            .map(|((_, g), u)| eintrag(u, &g.name))
+            .collect();
+        let bloecke = modell
+            .bloecke
+            .iter()
+            .zip(&modell.block_ursprung)
+            .map(|((_, b), u)| eintrag(u, &b.name))
+            .collect();
+        Self {
+            name: Arc::from(name),
+            modell,
+            groessen,
+            bloecke,
+        }
+    }
+
+    /// Name des Bausteins.
+    pub(crate) fn name(&self) -> &Arc<str> {
+        &self.name
+    }
+
+    /// Das Netz des Bausteins.
+    pub(crate) fn modell(&self) -> &Modell {
+        &self.modell
+    }
+}
+
 /// Baut ein [`Modell`] Eintrag für Eintrag und prüft dabei jeden Eintrag.
 #[derive(Debug, Default)]
 pub struct ModellBauer {
@@ -614,29 +878,190 @@ impl ModellBauer {
     /// # Errors
     /// Ungültiger oder doppelter Name, zu viele Größen.
     pub fn groesse(&mut self, mut groesse: Groesse) -> Result<GroesseId, ModellFehler> {
-        if let Cow::Owned(name) = gefaltet(&groesse.name) {
+        if let Cow::Owned(name) = pruefe_groessenname(&groesse.name)? {
             groesse.name = name;
         }
-        if kombinierendes_zeichen(&groesse.name).is_some() {
-            return Err(ModellFehler::ZusammengesetztesZeichen { name: groesse.name });
-        }
-        if !ist_groessenname(&groesse.name) {
-            return Err(ModellFehler::UngueltigerName { name: groesse.name });
-        }
-        if KONSTANTEN.contains(&groesse.name.as_str()) {
-            return Err(ModellFehler::ReservierterName { name: groesse.name });
-        }
-        if self.modell.groesse_namen.contains_key(&groesse.name) {
-            return Err(ModellFehler::DoppelteGroesse { name: groesse.name });
-        }
-        let name = groesse.name.clone();
-        let id = self
-            .modell
+        self.groesse_anlegen(groesse, None)
+    }
+
+    /// Legt eine Größe an, deren Name schon geprüft ist (direkt im Modell) oder ein Pfad ist
+    /// (in einem Teil).
+    fn groesse_anlegen(
+        &mut self,
+        groesse: Groesse,
+        ursprung: Option<Ursprung>,
+    ) -> Result<GroesseId, ModellFehler> {
+        let id = GroesseId::aus_nummer(self.modell.groessen.len())
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        match self.modell.groesse_namen.entry(groesse.name.clone()) {
+            Entry::Occupied(_) => return Err(ModellFehler::DoppelteGroesse { name: groesse.name }),
+            Entry::Vacant(platz) => platz.insert(id),
+        };
+        self.modell
             .groessen
             .anhaengen(groesse)
             .ok_or(ModellFehler::ZuVieleEintraege)?;
-        self.modell.groesse_namen.insert(name, id);
+        if let Some(teil) = ursprung
+            .as_ref()
+            .and_then(|u| self.modell.teile.get_mut(u.teil))
+        {
+            teil.groessen.push(id);
+        }
+        self.modell.groesse_ursprung.push(ursprung);
         Ok(id)
+    }
+
+    /// Zweiter Name einer Größe: der Pfad einer gleichgesetzten Größe in einem Teil.
+    pub(crate) fn alias(&mut self, name: String, id: GroesseId) -> Result<(), ModellFehler> {
+        match self.modell.groesse_namen.entry(name) {
+            Entry::Occupied(platz) => Err(ModellFehler::DoppelteGroesse {
+                name: platz.key().clone(),
+            }),
+            Entry::Vacant(platz) => {
+                platz.insert(id);
+                Ok(())
+            }
+        }
+    }
+
+    /// Setzt den Bereich einer angelegten Größe auf einen schon geprüften Wert.
+    pub(crate) fn setze_bereich(&mut self, id: GroesseId, bereich: Bereich) {
+        if let Some(groesse) = self.modell.groessen.get_mut(id) {
+            groesse.setze_bereich(bereich);
+        }
+    }
+
+    /// Größe zur Kennung.
+    pub(crate) fn groesse_von(&self, id: GroesseId) -> Option<&Groesse> {
+        self.modell.groessen.get(id)
+    }
+
+    /// Legt ein Teil an, unter `eltern` oder direkt im Modell.
+    pub(crate) fn teil(
+        &mut self,
+        name: String,
+        baustein: Arc<str>,
+        eltern: Option<TeilId>,
+    ) -> Result<TeilId, ModellFehler> {
+        let id =
+            TeilId::aus_nummer(self.modell.teile.len()).ok_or(ModellFehler::ZuVieleEintraege)?;
+        let mut pfad = match eltern.and_then(|e| self.modell.teile.get(e)) {
+            Some(e) => Vec::with_capacity(e.pfad.len() + 1),
+            None => Vec::with_capacity(1),
+        };
+        if let Some(e) = eltern.and_then(|e| self.modell.teile.get(e)) {
+            pfad.extend_from_slice(&e.pfad);
+        }
+        pfad.push(id);
+        self.modell
+            .teile
+            .anhaengen(TeilKnoten {
+                name,
+                baustein,
+                pfad,
+                kinder: Vec::new(),
+                groessen: Vec::new(),
+                bloecke: Vec::new(),
+                gleichgesetzt: Vec::new(),
+            })
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        if let Some(e) = eltern.and_then(|e| self.modell.teile.get_mut(e)) {
+            e.kinder.push(id);
+        }
+        Ok(id)
+    }
+
+    /// Hält fest, dass die Größe `innen` des Teils die Größe `id` außerhalb ist.
+    pub(crate) fn gleichgesetzt(&mut self, teil: TeilId, innen: Arc<str>, id: GroesseId) {
+        if let Some(t) = self.modell.teile.get_mut(teil) {
+            t.gleichgesetzt.push((innen, id));
+        }
+    }
+
+    /// Setzt eine Vorlage (das gelesene Netz eines Bausteins) in das schon angelegte Teil
+    /// `teil` ein. `gebunden` gibt je Größe der Vorlage (nach ihrer Nummer) die Größe
+    /// außerhalb, mit der sie gleichgesetzt ist; die übrigen entstehen neu unter dem
+    /// Pfadnamen `teil.name`. Blöcke werden nicht neu gelesen, nur umbenannt.
+    /// Aufwand linear in der Größe der Vorlage.
+    pub(crate) fn setze_ein(
+        &mut self,
+        vorlage: &Vorlage,
+        teil: TeilId,
+        praefix: &str,
+        gebunden: &[Option<GroesseId>],
+    ) -> Result<(), ModellFehler> {
+        let netz = &vorlage.modell;
+        // Teile der Vorlage, Eltern vor Kindern.
+        let mut teile: Vec<TeilId> = Vec::with_capacity(netz.teile.len());
+        for (_, innen) in netz.teile.iter() {
+            let eltern = match innen.eltern() {
+                Some(e) => teile.get(e.nummer()).copied(),
+                None => Some(teil),
+            };
+            let id = self.teil(innen.name.clone(), Arc::clone(&innen.baustein), eltern)?;
+            teile.push(id);
+        }
+        let ursprung = |(lokal, name): &(Option<TeilId>, Arc<str>)| {
+            Some(Ursprung {
+                teil: lokal
+                    .and_then(|t| teile.get(t.nummer()).copied())
+                    .unwrap_or(teil),
+                name: Arc::clone(name),
+            })
+        };
+        // Größen: gleichgesetzte übernehmen, übrige neu anlegen.
+        let mut neu: Vec<GroesseId> = Vec::with_capacity(netz.groessen.len());
+        for ((lokal, groesse), herkunft) in netz.groessen.iter().zip(&vorlage.groessen) {
+            if let Some(Some(aussen)) = gebunden.get(lokal.nummer()) {
+                neu.push(*aussen);
+                // Direkt im Baustein ist der Name im Baustein der Name der Größe.
+                let innen = match herkunft {
+                    (None, name) => Arc::clone(name),
+                    (Some(_), _) => Arc::from(groesse.name.as_str()),
+                };
+                self.gleichgesetzt(teil, innen, *aussen);
+                continue;
+            }
+            let name = pfadname(praefix, &groesse.name);
+            neu.push(self.groesse_anlegen(groesse.umbenannt(name), ursprung(herkunft))?);
+        }
+        // Zweite Namen: Pfade auf gleichgesetzte Größen, auch in inneren Teilen.
+        for (name, lokal) in &netz.groesse_namen {
+            let eigen = netz.groessen.get(*lokal).is_some_and(|g| &g.name == name)
+                && gebunden.get(lokal.nummer()).is_none_or(Option::is_none);
+            if let (false, Some(id)) = (eigen, neu.get(lokal.nummer())) {
+                self.alias(pfadname(praefix, name), *id)?;
+            }
+        }
+        for ((_, innen), ziel) in netz.teile.iter().zip(&teile) {
+            for (name, lokal) in &innen.gleichgesetzt {
+                if let Some(id) = neu.get(lokal.nummer()) {
+                    self.gleichgesetzt(*ziel, Arc::clone(name), *id);
+                }
+            }
+        }
+        // Blöcke: umbenennen. Die Vorlage hat sie geprüft; neu zu prüfen sind sie nur, wenn
+        // zwei Größen der Vorlage mit derselben Größe gleichgesetzt sind und so zwei
+        // Anschlüsse eines Blocks zusammenfallen können.
+        let pruefen = gebunden.iter().flatten().nth(1).is_some() && {
+            let mut aussen: Vec<GroesseId> = gebunden.iter().flatten().copied().collect();
+            aussen.sort_unstable();
+            aussen
+                .windows(2)
+                .any(|paar| matches!(paar, [a, b] if a == b))
+        };
+        for ((_, block), herkunft) in netz.bloecke.iter().zip(&vorlage.bloecke) {
+            // `neu` hat einen Eintrag je Größe der Vorlage, der Fehler tritt nicht auf.
+            let inhalt = block
+                .inhalt
+                .umbenannt(&|g| neu.get(g.nummer()).copied())
+                .ok_or_else(|| ModellFehler::LeererBlock {
+                    name: block.name.clone(),
+                })?;
+            let name = pfadname(praefix, &block.name);
+            self.block_anlegen(name, inhalt, ursprung(herkunft), pruefen)?;
+        }
+        Ok(())
     }
 
     fn pruefe_kennung(&self, groesse: GroesseId) -> Result<&Groesse, ModellFehler> {
@@ -656,39 +1081,41 @@ impl ModellBauer {
         name: impl Into<String>,
         inhalt: Inhalt,
     ) -> Result<BlockId, ModellFehler> {
-        let name = gefaltet(name.into().trim()).into_owned();
-        pruefe_name(&name)?;
-        if self.modell.block_namen.contains_key(&name) {
-            return Err(ModellFehler::DoppelterBlock { name });
+        let name = pruefe_blockname(&name.into())?;
+        self.block_anlegen(name, inhalt, None, true)
+    }
+
+    /// Legt einen Block an, dessen Name schon geprüft ist oder ein Pfad ist. Den Inhalt
+    /// prüft er nur mit `pruefen`, sonst ist er schon geprüft.
+    fn block_anlegen(
+        &mut self,
+        name: String,
+        inhalt: Inhalt,
+        ursprung: Option<Ursprung>,
+        pruefen: bool,
+    ) -> Result<BlockId, ModellFehler> {
+        if pruefen {
+            pruefe_inhalt(&name, &inhalt, &|g| {
+                self.modell.groessen.get(g).map(Groesse::name)
+            })?;
         }
-        let alle = inhalt.alle_ports();
-        if alle.is_empty() {
-            return Err(ModellFehler::LeererBlock { name });
-        }
-        let mut gesehen = BTreeSet::new();
-        for groesse in alle {
-            let eintrag = self.pruefe_kennung(groesse)?;
-            if !gesehen.insert(groesse) {
-                return Err(ModellFehler::DoppelterPort {
-                    block: name,
-                    groesse: eintrag.name.clone(),
-                });
-            }
-        }
-        if let Inhalt::Staerke { ports } = &inhalt
-            && ports.iter().any(|p| !p.exponent.is_finite())
-        {
-            return Err(ModellFehler::NichtEndlich);
-        }
-        let id = self
-            .modell
+        let id =
+            BlockId::aus_nummer(self.modell.bloecke.len()).ok_or(ModellFehler::ZuVieleEintraege)?;
+        match self.modell.block_namen.entry(name.clone()) {
+            Entry::Occupied(_) => return Err(ModellFehler::DoppelterBlock { name }),
+            Entry::Vacant(platz) => platz.insert(id),
+        };
+        self.modell
             .bloecke
-            .anhaengen(Block {
-                name: name.clone(),
-                inhalt,
-            })
+            .anhaengen(Block { name, inhalt })
             .ok_or(ModellFehler::ZuVieleEintraege)?;
-        self.modell.block_namen.insert(name, id);
+        if let Some(teil) = ursprung
+            .as_ref()
+            .and_then(|u| self.modell.teile.get_mut(u.teil))
+        {
+            teil.bloecke.push(id);
+        }
+        self.modell.block_ursprung.push(ursprung);
         Ok(id)
     }
 
@@ -868,6 +1295,11 @@ pub struct Modell {
     groesse_namen: HashMap<String, GroesseId>,
     block_namen: HashMap<String, BlockId>,
     datenreihe_namen: HashMap<String, DatenreiheId>,
+    /// Je Größe ihr Ursprung in einem Teil, in der Reihenfolge der Kennungen.
+    groesse_ursprung: Vec<Option<Ursprung>>,
+    /// Je Block sein Ursprung in einem Teil, in der Reihenfolge der Kennungen.
+    block_ursprung: Vec<Option<Ursprung>>,
+    teile: TypVec<TeilId, TeilKnoten>,
 }
 
 impl Modell {
@@ -959,6 +1391,54 @@ impl Modell {
     #[must_use]
     pub fn name(&self, id: GroesseId) -> Option<&str> {
         self.groessen.get(id).map(Groesse::name)
+    }
+
+    /// Herkunft einer Größe: Pfad der Teile und Name im Baustein.
+    #[must_use]
+    pub fn herkunft(&self, id: GroesseId) -> Option<Herkunft<'_>> {
+        let groesse = self.groessen.get(id)?;
+        Some(self.herkunft_aus(self.groesse_ursprung.get(id.nummer()), &groesse.name))
+    }
+
+    /// Herkunft eines Blocks: Pfad der Teile und Name im Baustein.
+    #[must_use]
+    pub fn block_herkunft(&self, id: BlockId) -> Option<Herkunft<'_>> {
+        let block = self.bloecke.get(id)?;
+        Some(self.herkunft_aus(self.block_ursprung.get(id.nummer()), &block.name))
+    }
+
+    fn herkunft_aus<'m>(
+        &'m self,
+        ursprung: Option<&'m Option<Ursprung>>,
+        name: &'m str,
+    ) -> Herkunft<'m> {
+        match ursprung {
+            Some(Some(u)) => Herkunft {
+                pfad: self.teile.get(u.teil).map_or(&[], |t| &t.pfad),
+                name: &u.name,
+            },
+            Some(None) | None => Herkunft { pfad: &[], name },
+        }
+    }
+
+    /// Alle Teile, Eltern vor Kindern.
+    #[must_use]
+    pub fn teile(&self) -> &TypVec<TeilId, TeilKnoten> {
+        &self.teile
+    }
+
+    /// Teil zur Kennung.
+    #[must_use]
+    pub fn teil(&self, id: TeilId) -> Option<&TeilKnoten> {
+        self.teile.get(id)
+    }
+
+    /// Teile direkt im Modell, die Wurzeln des Baums der Teile.
+    pub fn oberste_teile(&self) -> impl Iterator<Item = TeilId> + '_ {
+        self.teile
+            .iter()
+            .filter(|(_, t)| t.pfad.len() == 1)
+            .map(|(id, _)| id)
     }
 }
 
