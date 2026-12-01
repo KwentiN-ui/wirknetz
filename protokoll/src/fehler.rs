@@ -5,7 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::antwort::Liste;
-use crate::kennung::{BlockName, GroesseName, ModellName, PunktName, ReiheName};
+use crate::kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName};
 
 /// Eine Kennung aus der Anfrage.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,8 +39,8 @@ impl fmt::Display for Kennung {
 pub struct Betroffen {
     /// Größen.
     pub groessen: Liste<GroesseName>,
-    /// Blöcke.
-    pub bloecke: Liste<BlockName>,
+    /// Blöcke, mit Herkunft (Modell oder Zusatzblock).
+    pub bloecke: Liste<Blockkennung>,
 }
 
 /// Fehler einer Anfrage. Jede Variante trägt die betroffenen Kennungen und den deutschen
@@ -79,6 +79,17 @@ pub enum FrageFehler {
         /// Meldung des Kerns.
         text: String,
     },
+    /// Die Eingabe einer bekannten Größe ist keine Zahl, aber eine Formel über Größen des
+    /// Modells. Die Oberfläche bietet an, sie als Zusatzblock zu übernehmen und die Größe
+    /// frei zu setzen.
+    EingabeIstFormel {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Die Eingabe.
+        eingabe: String,
+        /// Der vorgeschlagene Zusatzblock, etwa `Formel h: h = 0.175*b`.
+        zusatz: String,
+    },
     /// Ein fester Wert oder Startwert ist lesbar, aber nicht positiv und endlich. Der Abgleich
     /// rechnet in `ln`.
     WertNichtPositiv {
@@ -91,6 +102,14 @@ pub enum FrageFehler {
     Abgleich {
         /// Betroffene Größen.
         betroffen: Betroffen,
+        /// Meldung des Kerns.
+        text: String,
+    },
+    /// Ein Zusatzblock der Frage ist nicht lesbar oder passt nicht (Name doppelt, Name
+    /// eines Modellblocks, Größe unbekannt, kein Vergleich).
+    Zusatzblock {
+        /// Die Eingabe des Zusatzblocks, wie in der Frage.
+        eingabe: String,
         /// Meldung des Kerns.
         text: String,
     },
@@ -108,6 +127,7 @@ impl FrageFehler {
         match self {
             Self::UnbekannteKennung(Kennung::Groesse(g))
             | Self::EingabeUnlesbar { groesse: g, .. }
+            | Self::EingabeIstFormel { groesse: g, .. }
             | Self::WertNichtPositiv { groesse: g, .. } => g == name,
             Self::Struktur { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
@@ -116,22 +136,29 @@ impl FrageFehler {
                 Kennung::Modell(_) | Kennung::Block(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
             )
             | Self::ModellNichtGeladen { .. }
+            | Self::Zusatzblock { .. }
             | Self::Intern { .. } => false,
         }
     }
 
-    /// `true`, wenn der Fehler diesen Block nennt.
+    /// `true`, wenn der Fehler diesen Block nennt (des Modells oder Zusatzblock).
     #[must_use]
     pub fn betrifft_block(&self, name: &BlockName) -> bool {
         match self {
             Self::UnbekannteKennung(Kennung::Block(b)) => b == name,
             Self::Struktur { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
-            | Self::Abgleich { betroffen, .. } => betroffen.bloecke.eintraege().contains(name),
+            | Self::Abgleich { betroffen, .. } => betroffen
+                .bloecke
+                .eintraege()
+                .iter()
+                .any(|b| b.name() == name),
             Self::UnbekannteKennung(
                 Kennung::Modell(_) | Kennung::Groesse(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
             )
+            | Self::Zusatzblock { .. }
             | Self::EingabeUnlesbar { .. }
+            | Self::EingabeIstFormel { .. }
             | Self::WertNichtPositiv { .. }
             | Self::ModellNichtGeladen { .. }
             | Self::Intern { .. } => false,
@@ -151,10 +178,19 @@ impl fmt::Display for FrageFehler {
                 eingabe,
                 text,
             } => write!(f, "Wert \"{eingabe}\" für {groesse} ist unlesbar: {text}"),
+            Self::EingabeIstFormel {
+                groesse, eingabe, ..
+            } => write!(
+                f,
+                "Wert \"{eingabe}\" für {groesse} ist keine Zahl, sondern eine Formel über Größen des Modells"
+            ),
             Self::WertNichtPositiv { groesse, eingabe } => write!(
                 f,
                 "Wert \"{eingabe}\" für {groesse} muss positiv sein: der Abgleich rechnet mit dem Logarithmus"
             ),
+            Self::Zusatzblock { eingabe, text } => {
+                write!(f, "Zusatzblock \"{eingabe}\": {text}")
+            }
             Self::Struktur { text, .. }
             | Self::Rechnen { text, .. }
             | Self::Abgleich { text, .. }

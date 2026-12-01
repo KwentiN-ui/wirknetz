@@ -1,0 +1,9 @@
+# Modell mit Falte für die Klickfolgen zum Verlauf (pruefung/verlauf.js).
+# y^3 - 6y^2 + 9y + 1 = a hat zwei Äste. Der untere (y < 1) endet nach oben an der
+# Falte bei a = 5, nach unten am Bereich von y (a = 1.09 bei y = 0.01).
+groesse a   [1]                "Eingang"
+groesse y   [1] 0.01..10       "Ausgang"
+groesse lim [1]                "Grenze für y"
+block F: y^3 - 6*y^2 + 9*y + 1 = a
+block N: y <= lim
+punkt Start: a = 2, lim = 2, y = 0.13

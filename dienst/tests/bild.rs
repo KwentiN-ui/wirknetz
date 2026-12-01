@@ -43,6 +43,7 @@ fn frage_a() -> Frage {
         groessen,
         nachweise: vec![],
         start: Some(PunktName::neu("Bezug")),
+        zusatz: vec![],
     }
 }
 
@@ -160,6 +161,7 @@ fn kettenfrage(bekannt: usize, gesucht: usize) -> Frage {
         ],
         nachweise: vec![],
         start: None,
+        zusatz: vec![],
     }
 }
 

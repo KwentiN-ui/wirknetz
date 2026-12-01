@@ -229,3 +229,21 @@ fn fehler_nach_ursache() {
         .unwrap_err();
     assert!(matches!(f, FrageFehler::Abgleich { .. }), "{f:?}");
 }
+
+/// Fest vorgegebenes S schneidet die Spalte last ab: Sie wird als wirkungslos genannt, c
+/// trägt den Abgleich.
+#[test]
+fn wirkungslose_spalte() {
+    let text = format!(
+        "{FELD}\ndaten Zwei: last, c, U\nzeile Zwei: 40, 0.008, 0.050\nzeile Zwei: 60, 0.010, 0.062\n\
+         zeile Zwei: 80, 0.012, 0.075\nzeile Zwei: 95.5, 0.014, 0.087\n"
+    );
+    let b = Bestand::aus_quellen([(ModellName::neu("feld"), Quelle::Text(text))]);
+    let mut fest: Vec<(&str, &str)> = FEST.iter().copied().filter(|(n, _)| *n != "c").collect();
+    fest.push(("S", "50e3"));
+    let mut a = anfrage("Zwei", &fest, &[("kd", "1000"), ("E", "3e9")]);
+    a.rollen
+        .insert(1, (GroesseName::neu("c"), SpaltenRolle::Eingestellt));
+    let antwort = b.gleiche_ab(&a).unwrap();
+    assert_eq!(antwort.wirkungslos, vec![GroesseName::neu("last")]);
+}

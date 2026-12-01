@@ -50,7 +50,7 @@ mod endpunkte {
     use leptos::server_fn::codec::Json;
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BlockInfo, Frage, FrageFehler, GroesseInfo,
-        Liste, ModellEintrag, SuchAnfrage,
+        Liste, ModellEintrag, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
@@ -110,7 +110,18 @@ mod endpunkte {
         im_dienst(move |b| {
             let namen: Vec<GroesseName> =
                 frage.groessen.iter().map(|e| e.groesse.clone()).collect();
-            let nachweise: Vec<BlockName> = frage.nachweise.clone();
+            // Nachweise auf Zusatzblöcke beschreibt die Frage selbst.
+            let zusatz: Vec<&str> = frage
+                .zusatz
+                .iter()
+                .filter_map(|z| protokoll::zusatz_name(z))
+                .collect();
+            let nachweise: Vec<BlockName> = frage
+                .nachweise
+                .iter()
+                .filter(|n| !zusatz.contains(&n.als_str()))
+                .cloned()
+                .collect();
             Ok(Startdaten {
                 groessen: b.beschreibe_groessen(&frage.modell, &namen)?,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
@@ -129,6 +140,17 @@ mod endpunkte {
         frage: Frage,
     ) -> Result<Result<Antwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.frage(&frage)).await
+    }
+
+    /// Verlauf einer Frage über einer bekannten Größe.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler des Verlaufs stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn verlauf_rechnen(
+        anfrage: VerlaufAnfrage,
+    ) -> Result<Result<VerlaufAntwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.verlauf(&anfrage)).await
     }
 
     /// Datenreihen, Punkte und Vorschläge für die Abgleichseite, dazu die Angaben zu den

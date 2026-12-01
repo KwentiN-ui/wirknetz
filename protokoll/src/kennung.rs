@@ -45,6 +45,41 @@ name!(
     /// Name eines Blocks eines Modells.
     BlockName
 );
+/// Ein Block, wie die Antwort ihn nennt: ein Block des Modells oder ein Zusatzblock der
+/// Frage. Die Namen beider Arten sind in einer Frage verschieden.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Blockkennung {
+    /// Ein Block des Modells.
+    Modell(BlockName),
+    /// Ein Zusatzblock der Frage.
+    Zusatz(BlockName),
+}
+
+impl Blockkennung {
+    /// Der Name.
+    #[must_use]
+    pub fn name(&self) -> &BlockName {
+        match self {
+            Self::Modell(n) | Self::Zusatz(n) => n,
+        }
+    }
+
+    /// `true` für einen Zusatzblock der Frage.
+    #[must_use]
+    pub fn ist_zusatz(&self) -> bool {
+        match self {
+            Self::Modell(_) => false,
+            Self::Zusatz(_) => true,
+        }
+    }
+}
+
+impl fmt::Display for Blockkennung {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.name())
+    }
+}
+
 name!(
     /// Name eines Punkts eines Modells.
     PunktName

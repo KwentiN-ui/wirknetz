@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::bild::Blockbild;
-use crate::kennung::{BlockName, GroesseName, ModellName, PunktName};
+use crate::kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName};
 
 /// Eine begrenzte Liste: höchstens [`crate::HOECHSTENS`] Einträge und die Gesamtzahl.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,8 +98,8 @@ pub enum BlockForm {
 /// Was der Browser über einen Block zeigt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockInfo {
-    /// Name.
-    pub name: BlockName,
+    /// Name, mit Herkunft (Modell oder Zusatzblock).
+    pub name: Blockkennung,
     /// Wissensform.
     pub form: BlockForm,
     /// Inhalt als Text, etwa `W = b*h^2/6`.
@@ -191,7 +191,7 @@ pub struct Exponent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Beitrag {
     /// Der Block.
-    pub block: BlockName,
+    pub block: Blockkennung,
     /// Sein Beitrag; positiv steigert, negativ senkt.
     pub wert: f64,
 }
@@ -298,7 +298,7 @@ pub enum NachweisStand {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Nachweis {
     /// Der Ungleichungs-Block.
-    pub block: BlockName,
+    pub block: Blockkennung,
     /// Bewertung.
     pub stand: NachweisStand,
 }
@@ -334,7 +334,7 @@ impl Verzeichnis {
     /// Angaben zu einem Block.
     #[must_use]
     pub fn block(&self, name: &BlockName) -> Option<&BlockInfo> {
-        self.bloecke.iter().find(|b| &b.name == name)
+        self.bloecke.iter().find(|b| b.name.name() == name)
     }
 }
 
@@ -372,6 +372,9 @@ pub struct Antwort {
     pub nachweise: Vec<Nachweis>,
     /// Blockbild des Ausschnitts.
     pub blockbild: Blockbild,
+    /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
+    /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
+    pub ungenutzte_zusatzbloecke: Vec<BlockName>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
 }

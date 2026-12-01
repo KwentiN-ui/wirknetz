@@ -16,6 +16,7 @@ mod bild;
 mod fehler;
 mod frage;
 mod kennung;
+mod verlauf;
 
 pub use abgleich::{
     AbgleichAnfrage, AbgleichAntwort, Begrenzung, Datenreihe, Festlegung, FreiesErgebnis, Freiheit,
@@ -29,8 +30,14 @@ pub use antwort::{
 };
 pub use bild::{BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage};
 pub use fehler::{Betroffen, FrageFehler, Kennung};
-pub use frage::{Eintrag, Frage, Rolle, SuchAnfrage};
-pub use kennung::{BlockName, GroesseName, ModellName, PunktName, ReiheName};
+pub use frage::{
+    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_ungleichung, zusatz_name,
+};
+pub use kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName};
+pub use verlauf::{
+    AmRand, Kreuzung, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL,
+    VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt,
+};
 
 /// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem
 /// Modell wächst, geht unbegrenzt zum Browser.

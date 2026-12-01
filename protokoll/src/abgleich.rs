@@ -287,6 +287,8 @@ pub struct AbgleichAntwort {
     pub gewichtet: bool,
     /// Bereiche anderer Größen, die den Abgleich aufgehalten haben.
     pub begrenzt_durch: Vec<Begrenzung>,
+    /// Eingestellte Spalten, die auf keine gemessene wirken; ihre Werte gehen nicht ein.
+    pub wirkungslos: Vec<GroesseName>,
     /// Die Frage mit den abgeglichenen Werten: feste und freie Größen bekannt, die erste
     /// eingestellte Spalte mit dem Wert der letzten Zeile, die gemessenen gesucht.
     pub als_frage: Frage,

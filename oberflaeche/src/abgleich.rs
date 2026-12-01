@@ -12,7 +12,7 @@ use protokoll::{
 use crate::abgleich_ergebnis::{AbgleichBild, ErgebnisBereich};
 use crate::api::{self, Abgleichstand};
 use crate::arbeit::GroessenSuche;
-use crate::format::{mit_unschaerfe, zahl};
+use crate::format::{spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
 
 /// Eine feste oder freie Größe der Tabelle. Die Signale zählen ihre Verweise und hängen an
@@ -408,18 +408,32 @@ fn Spalten(reihe: Datenreihe, rollen: RwSignal<Vec<(GroesseInfo, SpaltenRolle)>>
             }
         })
         .collect_view();
-    let zeilen = reihe
+    // Je Spalte einheitliche Zehnerpotenz und Nachkommastellen.
+    let breite = reihe
         .zeilen
         .eintraege()
         .iter()
-        .map(|zeile| {
-            let zellen = zeile
+        .map(Vec::len)
+        .max()
+        .unwrap_or(0);
+    let spalten: Vec<Vec<String>> = (0..breite)
+        .map(|j| {
+            let zellen: Vec<(f64, Option<f64>)> = reihe
+                .zeilen
+                .eintraege()
                 .iter()
-                .map(|z| {
-                    let text = match z.unschaerfe {
-                        Some(u) => mit_unschaerfe(z.wert, u),
-                        None => zahl(z.wert),
-                    };
+                .filter_map(|zeile| zeile.get(j))
+                .map(|z| (z.wert, z.unschaerfe))
+                .collect();
+            spalte(&zellen)
+        })
+        .collect();
+    let zeilen = (0..reihe.zeilen.eintraege().len())
+        .map(|i| {
+            let zellen = spalten
+                .iter()
+                .map(|texte| {
+                    let text = texte.get(i).cloned().unwrap_or_default();
                     view! { <td class="zahl">{text}</td> }
                 })
                 .collect_view();

@@ -131,3 +131,72 @@ async fn abgleichseite() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+#[tokio::test]
+async fn arbeitsseite_mit_verlauf() {
+    let app = anwendung(modelle());
+    let (status, text) = hole(app.clone(), FRAGE_A).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        text.contains("verlauf=eps%3AS") || text.contains("verlauf=eps:S"),
+        "Verweis auf den Verlauf fehlt"
+    );
+    assert!(!text.contains("verlauf-bild"), "Bild ohne Wahl");
+
+    let (status, text) = hole(app, &format!("{FRAGE_A}&verlauf=eps:S")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "Verlauf von eps über S",
+        "verlauf-bild",
+        "class=\"kurzform\"",
+        "class=\"tragweite\"",
+        "class=\"uebergang\"",
+        "Spannungsnachweis: Auslastung 1 bei Faktor",
+        "verlauf-zahlen",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+}
+
+#[tokio::test]
+async fn namen_mit_umlauten() {
+    let app = anwendung(modelle());
+    let (status, _) = hole(app.clone(), "/modell/messger%C3%A4t_umlaute").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = hole(app.clone(), "/modell/messger%C3%A4t_gibt_es_nicht").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let adresse = "/modell/messger%C3%A4t_umlaute?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01\
+        &bekannt=b:0.076&bekannt=R%C3%BCckenh%C3%B6he:0.0133&bekannt=E:210e9\
+        &bekannt=%CF%81:7850&bekannt=%CF%83_zul:250e6&bekannt=b_min:0.030&gesucht=%CE%B5\
+        &nachweis=Spannungsnachweis&start=Bezug";
+    let (status, text) = hole(app.clone(), adresse).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("ε = 0.001005"), "Antwort fehlt");
+    let (status, text) = hole(
+        app,
+        &format!("{adresse}&verlauf=%CE%B5:R%C3%BCckenh%C3%B6he"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        text.contains("Verlauf von ε über Rückenhöhe"),
+        "Verlauf fehlt"
+    );
+}
+
+#[tokio::test]
+async fn zusatzblock_in_der_adresse() {
+    let app = anwendung(modelle());
+    let adresse = "/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01\
+        &bekannt=b:0.076&bekannt=h:0.0133&bekannt=E:210e9&bekannt=rho:7850&gesucht=eps\
+        &zusatz=Probe%3A%20eps*E%20%3C%3D%20200e6&nachweis=Probe&start=Bezug";
+    let (status, text) = hole(app, adresse).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("eps = 0.001005"), "Antwort fehlt");
+    assert!(
+        text.contains("Probe: eps*E &lt;= 200e6"),
+        "Zusatzblock fehlt"
+    );
+    assert!(text.contains(">Zusatz</span>"), "Etikett fehlt");
+    assert!(text.contains("verletzt"), "Nachweis fehlt");
+}

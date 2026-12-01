@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+use percent_encoding::percent_decode_str;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -81,7 +82,7 @@ pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
         .with_state(optionen)
 }
 
-/// `/modell/<name>` und `/modell/<name>/abgleich` mit einem Namen, den der Bestand nicht führt, antwortet mit 404. Die
+/// `/modell/<name>` und `/modell/<name>/abgleich` mit einem (prozentkodierten) Namen, den der Bestand nicht führt, antwortet mit 404. Die
 /// Seite selbst (mit ihrer Meldung) bleibt dieselbe.
 async fn unbekanntes_modell(bestand: &Bestand, anfrage: Request, weiter: Next) -> Response {
     let unbekannt = anfrage
@@ -89,7 +90,9 @@ async fn unbekanntes_modell(bestand: &Bestand, anfrage: Request, weiter: Next) -
         .path()
         .strip_prefix("/modell/")
         .and_then(|rest| rest.split('/').next())
-        .is_some_and(|name| !name.is_empty() && !bestand.kennt(&ModellName::neu(name)));
+        // Der Pfad kommt prozentkodiert: `messger%C3%A4t_umlaute` ist `messgerät_umlaute`.
+        .map(|name| percent_decode_str(name).decode_utf8_lossy())
+        .is_some_and(|name| !name.is_empty() && !bestand.kennt(&ModellName::neu(&*name)));
     let mut antwort = weiter.run(anfrage).await;
     if unbekannt && antwort.status() == StatusCode::OK {
         *antwort.status_mut() = StatusCode::NOT_FOUND;

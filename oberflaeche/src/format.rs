@@ -70,6 +70,201 @@ pub fn mit_unschaerfe(wert: f64, unschaerfe: f64) -> String {
     }
 }
 
+/// Eine Zeile der Antwort, die [`satz`] in Worte fasst.
+#[derive(Debug, Clone, Copy)]
+pub enum Aussage<'a> {
+    /// Zeile der Ergebnistabelle: `gesucht` über `bekannt`.
+    Wirkung {
+        /// Die bekannte Größe.
+        bekannt: &'a protokoll::GroesseName,
+        /// Die gesuchte Größe.
+        gesucht: &'a protokoll::GroesseName,
+        /// Exponent der Wirkung.
+        exponent: protokoll::Exponent,
+    },
+    /// Zeile der Reichweite: Abstand eines Nachweises über `bekannt`.
+    Reichweite {
+        /// Die bekannte Größe.
+        bekannt: &'a protokoll::GroesseName,
+        /// Der Nachweis.
+        nachweis: &'a protokoll::BlockName,
+        /// Ob der Nachweis am Ort erfüllt ist.
+        zustand: protokoll::Zustand,
+        /// Abstand erster Ordnung bis Auslastung 1.
+        abstand: protokoll::Abstand,
+    },
+}
+
+/// Ein Satz je Zeile, allein aus den Zahlen: „1 % mehr h gibt 1,85 % weniger eps“, „S darf
+/// um 19,6 % steigen, bis Spannungsnachweis erreicht ist (erste Näherung)“.
+#[must_use]
+pub fn satz(aussage: Aussage<'_>) -> String {
+    use protokoll::{Abstand, Richtung, Zustand};
+    match aussage {
+        Aussage::Wirkung {
+            bekannt,
+            gesucht,
+            exponent,
+        } => match exponent.richtung {
+            Richtung::KeinEinfluss => format!("{bekannt} wirkt nicht auf {gesucht}"),
+            Richtung::Steigt | Richtung::Faellt => {
+                let wie = if exponent.wert > 0.0 {
+                    "mehr"
+                } else {
+                    "weniger"
+                };
+                format!(
+                    "1 % mehr {bekannt} gibt {} % {wie} {gesucht}",
+                    kurz(exponent.wert.abs())
+                )
+            }
+        },
+        Aussage::Reichweite {
+            bekannt,
+            nachweis,
+            zustand,
+            abstand,
+        } => match abstand {
+            Abstand::KeinEinfluss => format!("{bekannt} wirkt nicht auf {nachweis}"),
+            Abstand::Fern => format!(
+                "Auch ein Zehntel oder das Zehnfache von {bekannt} bringt {nachweis} nicht auf \
+                 Auslastung 1 (erste Näherung)"
+            ),
+            Abstand::Faktor(f) => {
+                let (wie, prozent) = if f >= 1.0 {
+                    ("steigen", (f - 1.0) * 100.0)
+                } else {
+                    ("sinken", (1.0 - f) * 100.0)
+                };
+                match zustand {
+                    Zustand::Erfuellt => format!(
+                        "{bekannt} darf um {} % {wie}, bis {nachweis} erreicht ist (erste Näherung)",
+                        kurz(prozent)
+                    ),
+                    Zustand::Verletzt => format!(
+                        "{bekannt} muss um {} % {wie}, bis {nachweis} erfüllt ist (erste Näherung)",
+                        kurz(prozent)
+                    ),
+                }
+            }
+        },
+    }
+}
+
+/// Zahl für einen Satz: drei geltende Stellen ohne Nullen am Ende, mit Dezimalkomma,
+/// etwa `1,85`, `0,0914`, `20`. Außerhalb von 1e-3 bis 1e5 wie [`zahl`] mit Komma.
+#[must_use]
+pub fn kurz(x: f64) -> String {
+    geltend(x, 3)
+}
+
+/// Faktor für einen Satz: wie [`kurz`], aber mit vier geltenden Stellen, etwa `1,197`.
+#[must_use]
+pub fn faktor(x: f64) -> String {
+    geltend(x, 4)
+}
+
+/// `stellen` geltende Stellen (2 bis 4) ohne Nullen am Ende, mit Dezimalkomma.
+fn geltend(x: f64, stellen: i32) -> String {
+    let text = if x.is_finite() && x != 0.0 && (1e-3..1e5).contains(&x.abs()) {
+        let p = zehnerpotenz(x.abs());
+        if p >= stellen - 1 {
+            // Ganze Zahl mit den geltenden Stellen, etwa 59833 zu 59800.
+            let stufe = 10f64.powi(p - stellen + 1);
+            let gerundet = (x / stufe).round() * stufe;
+            return format!("{gerundet:.0}");
+        }
+        let mut nach = usize::try_from(stellen - 1 - p).unwrap_or(0);
+        let mut text = format!("{x:.nach$}");
+        // 9.996 wird zu 10.00: eine Stelle weniger.
+        let uebergelaufen = text
+            .trim_start_matches('-')
+            .parse::<f64>()
+            .is_ok_and(|g| g >= 10f64.powi(zehnerpotenz(x.abs()) + 1));
+        if uebergelaufen && nach > 0 {
+            nach -= 1;
+            text = format!("{x:.nach$}");
+        }
+        text
+    } else {
+        zahl(x)
+    };
+    let (mantisse, rest) = text
+        .split_once('e')
+        .map_or((text.as_str(), None), |(m, e)| (m, Some(e)));
+    let mantisse = if mantisse.contains('.') {
+        mantisse.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        mantisse
+    };
+    let mantisse = mantisse.replace('.', ",");
+    match rest {
+        Some(e) => format!("{mantisse}e{e}"),
+        None => mantisse,
+    }
+}
+
+/// Eine Spalte von Zahlen mit wahlweiser Unschärfe in einheitlicher Schreibweise: dieselbe
+/// Zehnerpotenz und dieselben Nachkommastellen für alle Zeilen. Die Stellen reichen für
+/// vier geltende Stellen des größten Werts und die erste geltende Stelle jeder Unschärfe,
+/// ohne Unschärfe auch für kleinere Werte, höchstens drei Stellen mehr.
+#[must_use]
+pub fn spalte(zellen: &[(f64, Option<f64>)]) -> Vec<String> {
+    let endlich = |x: &f64| x.is_finite() && *x != 0.0;
+    let groesster = zellen
+        .iter()
+        .map(|(w, _)| w.abs())
+        .filter(endlich)
+        .fold(0.0, f64::max);
+    if groesster == 0.0 {
+        return zellen
+            .iter()
+            .map(|(w, u)| u.map_or_else(|| zahl(*w), |u| mit_unschaerfe(*w, u)))
+            .collect();
+    }
+    let hoch = if (1e-3..1e5).contains(&groesster) {
+        0
+    } else {
+        zehnerpotenz(groesster).div_euclid(3) * 3
+    };
+    let teiler = 10f64.powi(hoch);
+    let stellen =
+        |x: f64, geltend: i32| usize::try_from(geltend - 1 - zehnerpotenz(x / teiler)).unwrap_or(0);
+    let mut nach = stellen(groesster, 4);
+    let unschaerfen: Vec<f64> = zellen
+        .iter()
+        .filter_map(|(_, u)| *u)
+        .filter(endlich)
+        .collect();
+    if unschaerfen.is_empty() {
+        let grenze = nach + 3;
+        for (w, _) in zellen {
+            if endlich(w) {
+                nach = nach.max(stellen(w.abs(), 4).min(grenze));
+            }
+        }
+    } else {
+        for u in unschaerfen {
+            nach = nach.max(stellen(u.abs(), 1));
+        }
+    }
+    let mit = |x: f64| {
+        let m = x / teiler;
+        if hoch == 0 {
+            format!("{m:.nach$}")
+        } else {
+            format!("{m:.nach$}e{hoch}")
+        }
+    };
+    zellen
+        .iter()
+        .map(|(w, u)| match u {
+            Some(u) => format!("{} ± {}", mit(*w), mit(*u)),
+            None => mit(*w),
+        })
+        .collect()
+}
+
 /// `floor(log10(betrag))` für endliche positive Zahlen; liegt zwischen -324 und 308.
 #[expect(
     clippy::cast_possible_truncation,
@@ -127,5 +322,77 @@ mod tests {
         assert_eq!(mit_unschaerfe(0.030, 0.005), "0.03000 ± 0.00500");
         assert_eq!(mit_unschaerfe(40.0, 0.25), "40.00 ± 0.25");
         assert_eq!(mit_unschaerfe(210e9, 5e9), "210.0e9 ± 5.0e9");
+    }
+
+    #[test]
+    fn spalte_einheitlich() {
+        assert_eq!(
+            spalte(&[(0.118, Some(0.0005)), (0.062, Some(0.0005))]),
+            ["0.1180 ± 0.0005", "0.0620 ± 0.0005"]
+        );
+        assert_eq!(
+            spalte(&[(100.0, None), (0.01, None)]),
+            ["100.0000", "0.0100"]
+        );
+        assert_eq!(
+            spalte(&[(210e9, None), (200e9, None)]),
+            ["210.0e9", "200.0e9"]
+        );
+    }
+
+    #[test]
+    fn saetze() {
+        use protokoll::{Abstand, BlockName, Exponent, GroesseName, Richtung, Zustand};
+        let (h, eps, s) = (
+            GroesseName::neu("h"),
+            GroesseName::neu("eps"),
+            GroesseName::neu("S"),
+        );
+        let n = BlockName::neu("Spannungsnachweis");
+        let wirkung = |wert, richtung| Aussage::Wirkung {
+            bekannt: &h,
+            gesucht: &eps,
+            exponent: Exponent { wert, richtung },
+        };
+        assert_eq!(
+            satz(wirkung(-1.85, Richtung::Faellt)),
+            "1 % mehr h gibt 1,85 % weniger eps"
+        );
+        assert_eq!(
+            satz(wirkung(1.0, Richtung::Steigt)),
+            "1 % mehr h gibt 1 % mehr eps"
+        );
+        assert_eq!(
+            satz(wirkung(-0.091_37, Richtung::Faellt)),
+            "1 % mehr h gibt 0,0914 % weniger eps"
+        );
+        assert_eq!(
+            satz(wirkung(0.9501, Richtung::Steigt)),
+            "1 % mehr h gibt 0,95 % mehr eps"
+        );
+        assert_eq!(kurz(9.996), "10");
+        assert_eq!(kurz(1.1967), "1,2");
+        assert_eq!(kurz(59_833.0), "59800");
+        assert_eq!(faktor(1.1967), "1,197");
+        assert_eq!(faktor(1.196), "1,196");
+        assert_eq!(faktor(0.5447), "0,5447");
+        assert_eq!(
+            satz(wirkung(1e-18, Richtung::KeinEinfluss)),
+            "h wirkt nicht auf eps"
+        );
+        let reichweite = |zustand, abstand| Aussage::Reichweite {
+            bekannt: &s,
+            nachweis: &n,
+            zustand,
+            abstand,
+        };
+        assert_eq!(
+            satz(reichweite(Zustand::Erfuellt, Abstand::Faktor(1.2))),
+            "S darf um 20 % steigen, bis Spannungsnachweis erreicht ist (erste Näherung)"
+        );
+        assert_eq!(
+            satz(reichweite(Zustand::Verletzt, Abstand::Faktor(0.8))),
+            "S muss um 20 % sinken, bis Spannungsnachweis erfüllt ist (erste Näherung)"
+        );
     }
 }

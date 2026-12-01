@@ -49,6 +49,7 @@ fn frage(modell: &str, groessen: Vec<Eintrag>, nachweise: &[&str]) -> Frage {
         groessen,
         nachweise: nachweise.iter().map(|n| BlockName::neu(*n)).collect(),
         start: Some(PunktName::neu("Bezug")),
+        zusatz: vec![],
     }
 }
 
@@ -187,7 +188,7 @@ fn beitrag(a: &Antwort, gesucht: &str, ueber: &str, block: &str) -> f64 {
         .waage
         .eintraege()
         .iter()
-        .find(|b| b.block.als_str() == block)
+        .find(|b| b.block.name().als_str() == block)
         .map_or(0.0, |b| b.wert)
 }
 
@@ -195,7 +196,7 @@ fn reichweite(a: &Antwort, block: &str) -> protokoll::Reichweite {
     let n = a
         .nachweise
         .iter()
-        .find(|n| n.block.als_str() == block)
+        .find(|n| n.block.name().als_str() == block)
         .unwrap();
     match &n.stand {
         NachweisStand::Bewertet(r) => r.clone(),
@@ -291,13 +292,15 @@ fn fehler(f: Frage) -> FrageFehler {
 
 #[test]
 fn unlesbare_eingaben() {
+    // `2*b` ist keine Zahl, sondern eine Formel: eigener Fehler mit Vorschlag (M6 Teil B).
     for eingabe in ["abc", "1e400", "", "2*b", "1/0"] {
         let mut groessen = bezug_ohne(&["S"]);
         groessen.push(bekannt("S", eingabe));
         groessen.push(gesucht("eps"));
         let f = fehler(frage("messgeraet", groessen, &[]));
         assert!(
-            matches!(&f, FrageFehler::EingabeUnlesbar { groesse, .. } if groesse.als_str() == "S"),
+            matches!(&f, FrageFehler::EingabeUnlesbar { groesse, .. }
+                | FrageFehler::EingabeIstFormel { groesse, .. } if groesse.als_str() == "S"),
             "{eingabe:?}: {f:?}"
         );
         assert!(f.betrifft_groesse(&GroesseName::neu("S")));

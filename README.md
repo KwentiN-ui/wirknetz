@@ -43,5 +43,11 @@ der CI, sondern lokal mit Playwright:
     ./starten.sh --adresse 127.0.0.1:3000 &
     node pruefung/folgen.js http://127.0.0.1:3000
     node pruefung/abgleich.js http://127.0.0.1:3000
+    node pruefung/verlauf.js http://127.0.0.1:3000
+    node pruefung/namen.js http://127.0.0.1:3000
+    node pruefung/zusatz.js http://127.0.0.1:3000
 
-`pruefung/abgleich.js` tut dasselbe für die Abgleichseite `/modell/<name>/abgleich`.
+`pruefung/abgleich.js` tut dasselbe für die Abgleichseite `/modell/<name>/abgleich`,
+`pruefung/verlauf.js` für den Verlauf einer Ergebniszeile (Adresse `verlauf=gesucht:über`),
+`pruefung/namen.js` für Namen mit Umlauten und griechischen Buchstaben (`messgerät_umlaute`),
+`pruefung/zusatz.js` für Zusatzblöcke der Frage (`messgeraet_nachweise`).
