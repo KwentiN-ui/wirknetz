@@ -11,6 +11,9 @@
 //! daten <Name>: a, b
 //! unschaerfe <Name>: 0.25, -
 //! zeile <Name>: 21.5, 0.030±0.005
+//! baustein <Name>
+//! teil <name>: <Baustein> (innen = außen, ...)
+//! ende
 //! ```
 //! `a >= b` wird als Ungleichung `b <= a` gespeichert.
 //! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
@@ -24,6 +27,12 @@
 //! wahlweise einmal `unschaerfe` mit der absoluten halben Breite je Spalte (`-` für keine
 //! Angabe), und je Messung eine `zeile` mit einem Wert je Spalte. Eine Zelle darf ihre
 //! eigene Unschärfe tragen: `0.030±0.005` (oder `0.030+-0.005`).
+//!
+//! Ein Baustein reicht von `baustein` bis `ende` und enthält nur `groesse`, `block` und
+//! `teil`. Ein Teil verwendet einen Baustein, der vor ihm steht; seine Größen und Blöcke
+//! heißen dann `teil.name`. Gleichgesetzte Größen in Klammern sind die Größen außen. Pfade
+//! wie `s1.z1` stehen überall, wo ein Größenname steht. Den Baum der Teile und die
+//! Herkunft jeder Größe gibt das [`Modell`] heraus.
 //!
 //! Schlüsselwörter mit Umlaut gehen in beiden Schreibweisen: `größe`, `wählbar`,
 //! `unschärfe`, `abhängig`, `stärke` neben `groesse`, `waehlbar`, `unschaerfe`,
@@ -47,14 +56,17 @@ pub const SCHREIBWEISEN: [(&str, &str); 5] = [
 ];
 
 /// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
-fn normalform(wort: &str) -> &str {
+pub(crate) fn normalform(wort: &str) -> &str {
     SCHREIBWEISEN
         .iter()
         .find(|(_, mit)| *mit == wort)
         .map_or(wort, |(ohne, _)| ohne)
 }
 
+use std::collections::HashSet;
+
 use crate::ausdruck::{self, FormelFehler};
+use crate::baustein::{self, BausteinFehler, Vorlagen, Zeile};
 use crate::modell::{
     Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Zelle,
 };
@@ -142,6 +154,8 @@ pub enum LeseUrsache {
     },
     /// Das Modell lehnt den Eintrag ab.
     Modell(ModellFehler),
+    /// Fehler an Bausteinen und Teilen.
+    Baustein(BausteinFehler),
 }
 
 /// Ein Lesefehler mit Zeilennummer (ab 1) und Ursache.
@@ -158,7 +172,7 @@ impl fmt::Display for LeseUrsache {
         match self {
             Self::UnbekannteZeile { wort } => write!(
                 f,
-                "\"{wort}\": Zeile muss mit groesse, block, punkt, daten, unschaerfe oder zeile beginnen"
+                "\"{wort}\": Zeile muss mit groesse, block, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
             ),
             Self::NameFehlt => write!(f, "Name der Größe fehlt"),
             Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
@@ -202,6 +216,7 @@ impl fmt::Display for LeseUrsache {
                 write!(f, "{seite} Seite, {fehler}")
             }
             Self::Modell(fehler) => write!(f, "{fehler}"),
+            Self::Baustein(fehler) => write!(f, "{fehler}"),
         }
     }
 }
@@ -217,6 +232,7 @@ impl Error for LeseFehler {
         match &self.ursache {
             LeseUrsache::Formel { fehler, .. } => Some(fehler),
             LeseUrsache::Modell(fehler) => Some(fehler),
+            LeseUrsache::Baustein(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::NameFehlt
             | LeseUrsache::EinheitFehlt
@@ -237,6 +253,12 @@ impl Error for LeseFehler {
     }
 }
 
+impl From<BausteinFehler> for LeseUrsache {
+    fn from(fehler: BausteinFehler) -> Self {
+        Self::Baustein(fehler)
+    }
+}
+
 impl From<ModellFehler> for LeseUrsache {
     fn from(fehler: ModellFehler) -> Self {
         Self::Modell(fehler)
@@ -248,7 +270,7 @@ impl From<ModellFehler> for LeseUrsache {
 /// # Errors
 /// Der erste [`LeseFehler`] mit Zeilennummer und Ursache.
 pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
-    let zeilen: Vec<(usize, &str, &str)> = text
+    let zeilen: Vec<Zeile<'_>> = text
         .lines()
         .enumerate()
         .filter_map(|(nummer, zeile)| {
@@ -261,11 +283,30 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
         })
         .collect();
 
+    let gliederung = baustein::gliedere(&zeilen)?;
+    baustein::pruefe_kreise(&gliederung.bausteine)?;
+    let mut vorlagen = Vorlagen::neu(&gliederung.bausteine);
+    for roh in &gliederung.bausteine {
+        let mut bauer = ModellBauer::neu();
+        lies_bereich(&roh.zeilen, &mut bauer, &vorlagen)?;
+        vorlagen.ablegen(&roh.name, bauer.fertig());
+    }
     let mut bauer = ModellBauer::neu();
+    lies_bereich(&gliederung.wurzel, &mut bauer, &vorlagen)?;
+    Ok(bauer.fertig())
+}
+
+/// Liest einen Sichtbereich: das Modell selbst oder einen Baustein (dort sind Punkte und
+/// Datenreihen schon ausgeschlossen).
+fn lies_bereich(
+    zeilen: &[Zeile<'_>],
+    bauer: &mut ModellBauer,
+    vorlagen: &Vorlagen,
+) -> Result<(), LeseFehler> {
     let mit_zeile = |zeile: usize| move |ursache: LeseUrsache| LeseFehler { zeile, ursache };
 
     // Erster Durchgang: Größen, damit Blöcke sie unabhängig von der Reihenfolge finden.
-    for &(zeile, wort, rest) in &zeilen {
+    for &(zeile, wort, rest) in zeilen {
         match normalform(wort) {
             "groesse" => {
                 let groesse = lies_groesse(rest).map_err(mit_zeile(zeile))?;
@@ -273,7 +314,7 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
                     .groesse(groesse)
                     .map_err(|f| mit_zeile(zeile)(f.into()))?;
             }
-            "block" | "punkt" | "daten" | "unschaerfe" | "zeile" => {}
+            "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" => {}
             andere => {
                 return Err(mit_zeile(zeile)(LeseUrsache::UnbekannteZeile {
                     wort: andere.to_owned(),
@@ -281,19 +322,28 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
             }
         }
     }
-    // Zweiter Durchgang: Blöcke, Punkte und Datenreihen.
-    for &(zeile, wort, rest) in &zeilen {
+    // Zweiter Durchgang: Teile in der Reihenfolge der Datei. Ein Teil darf beim
+    // Gleichsetzen Größen früherer Teile nennen.
+    let mut teile = HashSet::new();
+    for &(zeile, wort, rest) in zeilen {
+        if wort == "teil" {
+            baustein::lies_teil(rest, zeile, bauer, vorlagen, &mut teile)
+                .map_err(mit_zeile(zeile))?;
+        }
+    }
+    // Dritter Durchgang: Blöcke, Punkte und Datenreihen.
+    for &(zeile, wort, rest) in zeilen {
         let ergebnis = match normalform(wort) {
-            "block" => lies_block(rest, &mut bauer),
-            "punkt" => lies_punkt(rest, &mut bauer),
-            "daten" => lies_daten(rest, &mut bauer),
-            "unschaerfe" => lies_unschaerfe(rest, &mut bauer),
-            "zeile" => lies_zeile(rest, &mut bauer),
+            "block" => lies_block(rest, bauer),
+            "punkt" => lies_punkt(rest, bauer),
+            "daten" => lies_daten(rest, bauer),
+            "unschaerfe" => lies_unschaerfe(rest, bauer),
+            "zeile" => lies_zeile(rest, bauer),
             _ => Ok(()),
         };
         ergebnis.map_err(mit_zeile(zeile))?;
     }
-    Ok(bauer.fertig())
+    Ok(())
 }
 
 /// Schneidet einen Kommentar ab. Ein `#` innerhalb von Anführungszeichen zählt nicht.

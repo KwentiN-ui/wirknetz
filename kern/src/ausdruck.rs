@@ -326,6 +326,24 @@ impl Ausdruck {
         gefunden.into_iter().collect()
     }
 
+    /// Derselbe Ausdruck mit anderen Kennungen: `neu` übersetzt jede Größe. Für die
+    /// Verwendung eines Bausteins, dessen Formeln einmal gelesen und je Teil nur umbenannt
+    /// werden. `None`, wenn `neu` eine Größe nicht kennt.
+    pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+        let b = |a: &Self| a.umbenannt(neu).map(Box::new);
+        Some(match self {
+            Zahl(x) => Zahl(*x),
+            Groesse(id) => Groesse(neu(*id)?),
+            Neg(a) => Neg(b(a)?),
+            Fkt(f, a) => Fkt(*f, b(a)?),
+            Add(x, y) => Add(b(x)?, b(y)?),
+            Sub(x, y) => Sub(b(x)?, b(y)?),
+            Mul(x, y) => Mul(b(x)?, b(y)?),
+            Div(x, y) => Div(b(x)?, b(y)?),
+            Pot(x, y) => Pot(b(x)?, b(y)?),
+        })
+    }
+
     pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId>) {
         match self {
             Zahl(_) => {}
@@ -791,20 +809,32 @@ where
         Ok(zahl)
     }
 
+    /// Liest einen Namen, auch einen Pfad wie `s1.z1` oder `p.s1.z1`: Jeder Abschnitt
+    /// hinter einem Punkt beginnt mit einem Buchstaben, sonst endet der Name vor dem Punkt.
     fn name(&mut self) -> Result<Knoten, FormelFehler> {
         let start = self.pos;
-        while let Some(z) = self.zeichen() {
-            if ist_kombinierend(z) {
+        loop {
+            while let Some(z) = self.zeichen() {
+                if ist_kombinierend(z) {
+                    self.pos += z.len_utf8();
+                    return Err(FormelFehler::ZusammengesetztesZeichen {
+                        stelle: self.pos - z.len_utf8(),
+                        name: self.stueck(start).to_owned(),
+                    });
+                }
+                if !ist_namenszeichen(z) {
+                    break;
+                }
                 self.pos += z.len_utf8();
-                return Err(FormelFehler::ZusammengesetztesZeichen {
-                    stelle: self.pos - z.len_utf8(),
-                    name: self.stueck(start).to_owned(),
-                });
             }
-            if !ist_namenszeichen(z) {
+            let weiter = self.text.get(self.pos..).is_some_and(|rest| {
+                let mut zeichen = rest.chars();
+                zeichen.next() == Some('.') && zeichen.next().is_some_and(ist_namensanfang)
+            });
+            if !weiter {
                 break;
             }
-            self.pos += z.len_utf8();
+            self.pos += 1;
         }
         let name = self.stueck(start).to_owned();
         if self.naechstes() == Some(b'(') {

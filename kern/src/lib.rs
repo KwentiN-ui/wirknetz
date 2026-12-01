@@ -12,6 +12,7 @@
 pub mod abgleich;
 pub mod antwort;
 pub mod ausdruck;
+mod baustein;
 pub mod id;
 pub mod lesen;
 pub mod modell;
@@ -31,11 +32,12 @@ pub use antwort::{
     SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion, gefaltet, lies_zahl};
-pub use id::{BlockId, DatenreiheId, GroesseId, TypVec, ZusatzId};
+pub use baustein::BausteinFehler;
+pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
-    Art, Bereich, Block, Datenreihe, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, Punkt,
-    Rand, StaerkePort, Zelle,
+    Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,
+    Punkt, Rand, StaerkePort, TeilKnoten, Zelle,
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
