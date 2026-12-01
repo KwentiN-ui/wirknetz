@@ -297,9 +297,13 @@ fn FrageBereich(
         start.set(Some(punkt.name.clone()));
     };
 
+    let gelistet = Signal::derive(move || {
+        zeilen.with(|z| z.iter().map(|zeile| zeile.info.name.clone()).collect::<Vec<_>>())
+    });
+
     view! {
         <form on:submit=fragen class="frage">
-            <GroessenSuche modell=modell.clone() waehle=hinzufuegen/>
+            <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen/>
             <table class="gewaehlt">
                 <thead>
                     <tr>
@@ -464,17 +468,19 @@ fn art_aus_text(text: &str) -> Option<Art> {
     }
 }
 
-/// Suchfeld für Größen mit höchstens 50 Treffern.
+/// Suchfeld für Größen mit höchstens 50 Treffern. Größen aus `gelistet` stehen schon
+/// in der Auflistung und erscheinen nicht unter den Treffern.
 #[component]
 pub(crate) fn GroessenSuche(
     modell: ModellName,
+    #[prop(into)] gelistet: Signal<Vec<GroesseName>>,
     waehle: impl Fn(GroesseInfo) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
     let art_filter = RwSignal::new(None::<Art>);
     let treffer = Resource::new(
-        move || (text.get(), art_filter.get()),
-        move |(t, art)| {
+        move || (text.get(), art_filter.get(), gelistet.get()),
+        move |(t, art, ohne)| {
             let modell = modell.clone();
             async move {
                 if t.trim().is_empty() {
@@ -485,6 +491,7 @@ pub(crate) fn GroessenSuche(
                             modell,
                             text: t,
                             art,
+                            ohne,
                         })
                         .await,
                     )
@@ -557,6 +564,7 @@ fn NachweisWahl(
                             modell,
                             text: t,
                             art: None,
+                            ohne: Vec::new(),
                         })
                         .await,
                     )
