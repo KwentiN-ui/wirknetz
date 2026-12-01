@@ -163,6 +163,7 @@ pub fn Arbeitsseite() -> impl IntoView {
     provide_context(VerlaufStand { wahl, ergebnis });
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
+    crate::verlauf::ziehen_verfolgen(erkunden);
     merke_gueltiges(antwort, ergebnis, erkunden);
     // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
     let letzter_fehler = Memo::new(move |_| match antwort.get() {
@@ -266,11 +267,10 @@ fn FrageBereich(
     };
     let erkunden = use_context::<Erkunden>();
     let navigate = use_navigate();
-    let fragen = {
+    let stellen = {
         let baue = baue.clone();
         let navigate = navigate.clone();
-        move |ev: leptos::ev::SubmitEvent| {
-            ev.prevent_default();
+        move || {
             if let Some(e) = erkunden {
                 e.aktiv.set(false);
                 e.blass.set(None);
@@ -278,6 +278,23 @@ fn FrageBereich(
             navigate(&api::adresse(&baue()), NavigateOptions::default());
         }
     };
+    let fragen = {
+        let stellen = stellen.clone();
+        move |ev: leptos::ev::SubmitEvent| {
+            ev.prevent_default();
+            stellen();
+        }
+    };
+    // Knöpfe, die beim Klick verschwinden, können das Formular nicht mehr absenden; sie
+    // zählen diesen Auslöser hoch.
+    let neu_fragen = RwSignal::new(0_u32);
+    Effect::new(move |vorher: Option<u32>| {
+        let n = neu_fragen.get();
+        if vorher.is_some_and(|v| v != n) {
+            stellen();
+        }
+        n
+    });
     erkunden_umsetzen(erkunden, zeilen, baue, navigate);
 
     let hinzufuegen = move |info: GroesseInfo| {
@@ -358,8 +375,10 @@ fn FrageBereich(
                         let titel = format!("zurück zu Punkt {p}");
                         view! {
                             <span class="abweichend">{format!("abweichend von Punkt {p}")}</span>
-                            // Ein Absendeknopf: erst die Werte des Punkts, dann die Frage.
-                            <button type="submit" on:click=move |_| punkt_uebernehmen(punkt.clone())>{titel}</button>
+                            <button type="button" on:click=move |_| {
+                                punkt_uebernehmen(punkt.clone());
+                                neu_fragen.update(|n| *n += 1);
+                            }>{titel}</button>
                         }
                     })
                 }}
@@ -811,7 +830,11 @@ fn erkunden_umsetzen(
         }
         zeilen.with_untracked(|z| {
             if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == v.groesse) {
-                zeile.wahl.set(Wahl::Bekannt);
+                // Nur bei Änderung setzen: ein gesetztes Signal baut das Feld und den
+                // Schieber neu, mitten in der Geste.
+                if zeile.wahl.get_untracked() != Wahl::Bekannt {
+                    zeile.wahl.set(Wahl::Bekannt);
+                }
                 zeile.wert.set(format!("{}", v.wert));
             }
         });

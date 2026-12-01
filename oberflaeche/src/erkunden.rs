@@ -39,6 +39,8 @@ pub(crate) struct Erkunden {
     pub(crate) letzter_verlauf: RwSignal<Option<VerlaufAntwort>>,
     /// Letzte gültige Antwort.
     pub(crate) letzte_antwort: RwSignal<Option<Antwort>>,
+    /// Ziehen des Arbeitspunkts im Verlauf.
+    pub(crate) zug: crate::verlauf::Zug,
 }
 
 impl Erkunden {
@@ -49,6 +51,7 @@ impl Erkunden {
             blass: RwSignal::new(None),
             letzter_verlauf: RwSignal::new(None),
             letzte_antwort: RwSignal::new(None),
+            zug: crate::verlauf::Zug::neu(),
         }
     }
 

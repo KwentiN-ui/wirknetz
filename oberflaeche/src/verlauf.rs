@@ -41,11 +41,68 @@ pub(crate) fn adresse_mit(
 
 /// Ziehen des Arbeitspunkts: der gezeigte Punkt während der Geste und die Lage des
 /// zuletzt gezeichneten Bilds.
+///
+/// Gehört zur Arbeitsseite, nicht zum Bild: jede neue Antwort baut das Bild neu, die Geste
+/// läuft weiter. Bewegung und Loslassen hört das Fenster.
 #[derive(Clone, Copy)]
-struct Zug {
+pub(crate) struct Zug {
     punkt: RwSignal<Option<(f64, f64)>>,
     lage: StoredValue<Option<Lage>>,
     zieht: StoredValue<bool>,
+}
+
+impl Zug {
+    pub(crate) fn neu() -> Self {
+        Self {
+            punkt: RwSignal::new(None),
+            lage: StoredValue::new(None),
+            zieht: StoredValue::new(false),
+        }
+    }
+
+    /// Ein Schritt der Geste an der Pixelspalte `px` des Bilds.
+    fn bewege(self, erkunden: Erkunden, px: f64, ende: bool) {
+        let Some((ueber, (x, y))) = self.lage.with_value(|l| {
+            l.as_ref()
+                .and_then(|l| Some((l.ueber.clone(), l.punkt(px)?)))
+        }) else {
+            return;
+        };
+        self.punkt.set((!ende).then_some((x, y)));
+        erkunden.schritt(ueber, x, ende);
+    }
+}
+
+/// Hört Bewegung und Loslassen im ganzen Fenster, solange der Arbeitspunkt gezogen wird.
+pub(crate) fn ziehen_verfolgen(erkunden: Erkunden) {
+    let zug = erkunden.zug;
+    let ziehen = move |ev: leptos::ev::PointerEvent| {
+        if zug.zieht.get_value()
+            && let Some(px) = spalte_im_bild(&ev, false)
+        {
+            zug.bewege(erkunden, px, false);
+        }
+    };
+    let loslassen = move |ev: leptos::ev::PointerEvent| {
+        if zug.zieht.get_value() {
+            zug.zieht.set_value(false);
+            match spalte_im_bild(&ev, false) {
+                Some(px) => zug.bewege(erkunden, px, true),
+                None => zug.punkt.set(None),
+            }
+        }
+    };
+    // Mit der Seite enden auch die Hörer; sonst läsen sie verworfene Signale.
+    let hoerer = [
+        window_event_listener(leptos::ev::pointermove, ziehen),
+        window_event_listener(leptos::ev::pointerup, loslassen),
+        window_event_listener(leptos::ev::pointercancel, loslassen),
+    ];
+    on_cleanup(move || {
+        for h in hoerer {
+            h.remove();
+        }
+    });
 }
 
 /// Lage des gezeichneten Bilds: Abbildung der x-Achse und die Kurve, aufsteigend in x.
@@ -83,11 +140,11 @@ fn auf_kurve(kurve: &[(f64, f64)], stelle: f64) -> Option<f64> {
     }
 }
 
-/// Pixelspalte des Zeigers im Bild, `None` außerhalb des Bilds.
+/// Pixelspalte des Zeigers im Bild des Verlaufs; mit `nur_im_bild` `None`, wenn der Zeiger
+/// nicht über dem Bild steht.
 fn spalte_im_bild(ev: &leptos::ev::PointerEvent, nur_im_bild: bool) -> Option<f64> {
     use web_sys::wasm_bindgen::JsCast;
-    let rahmen = ev.current_target()?.dyn_into::<web_sys::Element>().ok()?;
-    let svg = rahmen.query_selector("svg.verlauf-svg").ok()??;
+    let svg = document().query_selector("svg.verlauf-svg").ok()??;
     if nur_im_bild {
         let ziel = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
         if !svg.contains(Some(&ziel)) {
@@ -111,59 +168,25 @@ pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl I
         let gesucht = gesucht.clone();
         let modell = modell.clone();
         let schliessen = move || adresse_mit(&modell, &abfrage.get(), None);
-        let zug = Zug {
-            punkt: RwSignal::new(None),
-            lage: StoredValue::new(None),
-            zieht: StoredValue::new(false),
-        };
-        let bewege = move |ev: &leptos::ev::PointerEvent, ende: bool| {
-            let Some(px) = spalte_im_bild(ev, false) else {
-                return;
-            };
-            let Some((lage, (x, y))) = zug.lage.with_value(|l| {
-                l.as_ref()
-                    .and_then(|l| Some((l.ueber.clone(), l.punkt(px)?)))
-            }) else {
-                return;
-            };
-            zug.punkt.set((!ende).then_some((x, y)));
-            if let Some(e) = erkunden {
-                e.schritt(lage, x, ende);
-            }
-        };
         let druecken = move |ev: leptos::ev::PointerEvent| {
-            use web_sys::wasm_bindgen::JsCast;
-            if ev.button() != 0 || spalte_im_bild(&ev, true).is_none() {
+            let Some(e) = erkunden else {
+                return;
+            };
+            if ev.button() != 0 {
                 return;
             }
+            let Some(px) = spalte_im_bild(&ev, true) else {
+                return;
+            };
             ev.prevent_default();
-            if let Some(rahmen) = ev
-                .current_target()
-                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            {
-                let _ = rahmen.set_pointer_capture(ev.pointer_id());
-            }
-            zug.zieht.set_value(true);
-            bewege(&ev, false);
+            e.zug.zieht.set_value(true);
+            e.zug.bewege(e, px, false);
         };
-        let ziehen = move |ev: leptos::ev::PointerEvent| {
-            if zug.zieht.get_value() {
-                bewege(&ev, false);
-            }
-        };
-        let loslassen = move |ev: leptos::ev::PointerEvent| {
-            if zug.zieht.get_value() {
-                zug.zieht.set_value(false);
-                bewege(&ev, true);
-            }
-        };
+        let zug = erkunden.map_or_else(Zug::neu, |e| e.zug);
         Some(view! {
             <div
                 class="verlauf"
                 on:pointerdown=druecken
-                on:pointermove=ziehen
-                on:pointerup=loslassen
-                on:pointercancel=loslassen
             >
                 <p class="verlauf-kopf">
                     {format!("Verlauf von {} über {}", wahl.gesucht, wahl.ueber)}
