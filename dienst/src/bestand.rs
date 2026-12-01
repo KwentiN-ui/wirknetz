@@ -37,7 +37,11 @@ impl Geladen {
             .groessen()
             .iter()
             .map(|(_, g)| {
-                format!("{}\n{}", g.name(), g.beschreibung().unwrap_or_default()).to_lowercase()
+                suchform(&format!(
+                    "{}\n{}",
+                    g.name(),
+                    g.beschreibung().unwrap_or_default()
+                ))
             })
             .collect();
         let suchtext_nachweise = modell
@@ -52,7 +56,7 @@ impl Geladen {
             })
             .map(|(id, b)| {
                 let info = block_info(modell, b);
-                (id, format!("{}\n{}", info.name, info.formel).to_lowercase())
+                (id, suchform(&format!("{}\n{}", info.name, info.formel)))
             })
             .collect();
         Self {
@@ -154,7 +158,7 @@ impl Bestand {
     /// Unbekanntes oder nicht geladenes Modell.
     pub fn suche_groessen(&self, anfrage: &SuchAnfrage) -> Result<Liste<GroesseInfo>, FrageFehler> {
         let geladen = self.geladen(&anfrage.modell)?;
-        let nadel = anfrage.text.trim().to_lowercase();
+        let nadel = suchform(anfrage.text.trim());
         Ok(Liste::aus(
             geladen
                 .modell
@@ -173,7 +177,7 @@ impl Bestand {
     /// Unbekanntes oder nicht geladenes Modell.
     pub fn suche_nachweise(&self, anfrage: &SuchAnfrage) -> Result<Liste<BlockInfo>, FrageFehler> {
         let geladen = self.geladen(&anfrage.modell)?;
-        let nadel = anfrage.text.trim().to_lowercase();
+        let nadel = suchform(anfrage.text.trim());
         Ok(Liste::aus(
             geladen
                 .suchtext_nachweise
@@ -247,4 +251,9 @@ impl Bestand {
             })
             .collect()
     }
+}
+
+/// Form eines Texts für die Suche: klein geschrieben, Doppelgänger gefaltet (µ wie μ).
+fn suchform(text: &str) -> String {
+    wirknetz_kern::gefaltet(&text.to_lowercase()).into_owned()
 }
