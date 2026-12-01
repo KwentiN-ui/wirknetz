@@ -92,6 +92,7 @@ fn suche_ohne_gross_und_klein_auch_bei_umlauten() {
                 modell: ModellName::neu("messgerät_umlaute"),
                 text: text.to_owned(),
                 art: None,
+                ohne: Vec::new(),
             })
             .unwrap();
         assert!(!treffer.eintraege().is_empty(), "{text}: kein Treffer");
@@ -110,6 +111,7 @@ fn suche_faltet_doppelgaenger() {
                 modell: ModellName::neu("reibung"),
                 text: text.into(),
                 art: None,
+                ohne: Vec::new(),
             })
             .unwrap();
         assert!(
@@ -120,4 +122,23 @@ fn suche_faltet_doppelgaenger() {
             "{text:?} findet μ nicht"
         );
     }
+}
+
+#[test]
+fn suche_laesst_gelistete_groessen_weg() {
+    let b = bestand();
+    let suche = |ohne: Vec<GroesseName>| {
+        b.suche_groessen(&SuchAnfrage {
+            modell: ModellName::neu("messgerät_umlaute"),
+            text: "rücken".to_owned(),
+            art: None,
+            ohne,
+        })
+        .unwrap()
+    };
+    let alle = suche(Vec::new());
+    let erste = alle.eintraege().first().expect("ein Treffer").name.clone();
+    let ohne_erste = suche(vec![erste.clone()]);
+    assert_eq!(ohne_erste.gesamt() + 1, alle.gesamt());
+    assert!(ohne_erste.eintraege().iter().all(|i| i.name != erste));
 }

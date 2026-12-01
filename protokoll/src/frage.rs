@@ -161,6 +161,9 @@ pub struct SuchAnfrage {
     pub text: String,
     /// Nur Größen dieser Art; bei der Suche nach Blöcken ohne Bedeutung.
     pub art: Option<Art>,
+    /// Größen, die schon in der Auflistung stehen; sie zählen nicht als Treffer.
+    /// Bei der Suche nach Blöcken ohne Bedeutung.
+    pub ohne: Vec<GroesseName>,
 }
 
 #[cfg(test)]
