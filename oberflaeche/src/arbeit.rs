@@ -298,7 +298,11 @@ fn FrageBereich(
     };
 
     let gelistet = Signal::derive(move || {
-        zeilen.with(|z| z.iter().map(|zeile| zeile.info.name.clone()).collect::<Vec<_>>())
+        zeilen.with(|z| {
+            z.iter()
+                .map(|zeile| zeile.info.name.clone())
+                .collect::<Vec<_>>()
+        })
     });
 
     view! {

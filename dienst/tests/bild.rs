@@ -178,7 +178,7 @@ fn kette_mit_100_000_bloecken() {
             modell: ModellName::neu("kette"),
             text: "X1".into(),
             art: None,
-        ohne: Vec::new(),
+            ohne: Vec::new(),
         })
         .unwrap();
     let suche = t.elapsed();

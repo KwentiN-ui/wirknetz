@@ -92,7 +92,7 @@ fn suche_ohne_gross_und_klein_auch_bei_umlauten() {
                 modell: ModellName::neu("messgerät_umlaute"),
                 text: text.to_owned(),
                 art: None,
-            ohne: Vec::new(),
+                ohne: Vec::new(),
             })
             .unwrap();
         assert!(!treffer.eintraege().is_empty(), "{text}: kein Treffer");
