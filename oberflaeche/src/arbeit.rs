@@ -4,6 +4,7 @@
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+use leptos_router::params::ParamsMap;
 use protokoll::{
     Art, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo, GroesseName,
     ModellName, PunktInfo, Rolle, SuchAnfrage, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl,
@@ -13,8 +14,9 @@ use protokoll::{
 use crate::antwort::AntwortBereich;
 use crate::api::{self, Startdaten};
 use crate::bild::Blockbild;
+use crate::erkunden::{Erkunden, STUFEN, Skala, TAKT_MS, jetzt_ms};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
-use crate::verlauf::VerlaufStand;
+use crate::verlauf::{VerlaufStand, adresse_mit};
 
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +161,9 @@ pub fn Arbeitsseite() -> impl IntoView {
         },
     );
     provide_context(VerlaufStand { wahl, ergebnis });
+    let erkunden = Erkunden::neu();
+    provide_context(erkunden);
+    merke_gueltiges(antwort, ergebnis, erkunden);
     // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
     let letzter_fehler = Memo::new(move |_| match antwort.get() {
         Some(Some(Ok(Err(f)))) => Some(f),
@@ -186,23 +191,13 @@ pub fn Arbeitsseite() -> impl IntoView {
             </section>
             <section class="bereich">
                 <h2>"Antwort"</h2>
-                <Suspense fallback=|| view! { <p>"Rechne …"</p> }>
-                    {move || Suspend::new(async move {
-                        match antwort.await {
-                            None => view! {
-                                <Meldung art=MeldungArt::Hinweis text="Noch keine Frage: eine Größe als gesucht oder einen Nachweis wählen.".to_owned()/>
-                            }
-                            .into_any(),
-                            Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                            Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
-                            Some(Ok(Ok(a))) => view! { <AntwortBereich antwort=a/> }.into_any(),
-                        }
-                    })}
-                </Suspense>
+                <Transition fallback=|| view! { <p>"Rechne …"</p> }>
+                    {move || Suspend::new(async move { antwort_inhalt(antwort.await, erkunden) })}
+                </Transition>
             </section>
             <section class="bereich">
                 <h2>"Blockbild"</h2>
-                <Suspense fallback=|| view! { <p>"Rechne …"</p> }>
+                <Transition fallback=|| view! { <p>"Rechne …"</p> }>
                     {move || Suspend::new(async move {
                         match antwort.await {
                             Some(Ok(Ok(a))) => view! { <Blockbild bild=a.blockbild/> }.into_any(),
@@ -212,7 +207,7 @@ pub fn Arbeitsseite() -> impl IntoView {
                             .into_any(),
                         }
                     })}
-                </Suspense>
+                </Transition>
             </section>
         </div>
     }
@@ -250,30 +245,40 @@ fn FrageBereich(
     let start = RwSignal::new(frage.start.clone());
     let punkte = StoredValue::new(stand.punkte.clone());
 
-    let navigate = use_navigate();
-    let fragen = {
+    let baue = {
         let modell = modell.clone();
-        move |ev: leptos::ev::SubmitEvent| {
-            ev.prevent_default();
-            let frage = Frage {
-                modell: modell.clone(),
-                groessen: zeilen.with_untracked(|z| z.iter().map(Zeile::eintrag).collect()),
-                nachweise: nachweise.with_untracked(|n| {
-                    n.iter()
-                        .map(|b| b.name.name().clone())
-                        .chain(zusatz.with_untracked(|z| {
-                            z.iter()
-                                .filter_map(ZusatzZeile::nachweis)
-                                .collect::<Vec<_>>()
-                        }))
-                        .collect()
-                }),
-                start: start.get_untracked(),
-                zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
-            };
-            navigate(&api::adresse(&frage), NavigateOptions::default());
+        move || Frage {
+            modell: modell.clone(),
+            groessen: zeilen.with_untracked(|z| z.iter().map(Zeile::eintrag).collect()),
+            nachweise: nachweise.with_untracked(|n| {
+                n.iter()
+                    .map(|b| b.name.name().clone())
+                    .chain(zusatz.with_untracked(|z| {
+                        z.iter()
+                            .filter_map(ZusatzZeile::nachweis)
+                            .collect::<Vec<_>>()
+                    }))
+                    .collect()
+            }),
+            start: start.get_untracked(),
+            zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
         }
     };
+    let erkunden = use_context::<Erkunden>();
+    let navigate = use_navigate();
+    let fragen = {
+        let baue = baue.clone();
+        let navigate = navigate.clone();
+        move |ev: leptos::ev::SubmitEvent| {
+            ev.prevent_default();
+            if let Some(e) = erkunden {
+                e.aktiv.set(false);
+                e.blass.set(None);
+            }
+            navigate(&api::adresse(&baue()), NavigateOptions::default());
+        }
+    };
+    erkunden_umsetzen(erkunden, zeilen, baue, navigate);
 
     let hinzufuegen = move |info: GroesseInfo| {
         zeilen.update(|z| {
@@ -346,6 +351,18 @@ fn FrageBereich(
                         None => "Startwerte wählt der Kern (Bereichsmitte, sonst 1)".to_owned(),
                     }}
                 </span>
+                {move || {
+                    let p = start.get()?;
+                    let punkt = punkte.with_value(|l| l.eintraege().iter().find(|x| x.name == p).cloned())?;
+                    abweichend(&punkt, zeilen).then(|| {
+                        let titel = format!("zurück zu Punkt {p}");
+                        view! {
+                            <span class="abweichend">{format!("abweichend von Punkt {p}")}</span>
+                            // Ein Absendeknopf: erst die Werte des Punkts, dann die Frage.
+                            <button type="submit" on:click=move |_| punkt_uebernehmen(punkt.clone())>{titel}</button>
+                        }
+                    })
+                }}
                 {move || start.get().map(|_| view! {
                     <button type="button" on:click=move |_| start.set(None)>"ohne Startpunkt"</button>
                 })}
@@ -412,6 +429,7 @@ fn GroessenZeile(
     let wahl = zeile.wahl.clone();
     let wert = zeile.wert.clone();
     let feld = format!("wert-{name}");
+    let bereich = zeile.info.bereich;
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     view! {
         <tr class:fehler=markiert>
@@ -440,6 +458,7 @@ fn GroessenZeile(
                             prop:value=move || lesen.get()
                             on:input:target=move |ev| schreiben.set(ev.target().value())
                         />
+                        <Schieber name=name.clone() bereich wert=wert.clone()/>
                     }
                 })}
                 {angebot}
@@ -744,3 +763,177 @@ fn in_zwischenablage(text: &str) {
 
 #[cfg(not(feature = "hydrate"))]
 fn in_zwischenablage(_: &str) {}
+
+/// `true`, wenn eine bekannte Größe der Tabelle einen anderen Wert hat als der Punkt.
+fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
+    zeilen.with(|z| {
+        punkt.werte.eintraege().iter().any(|pw| {
+            z.iter()
+                .find(|zeile| zeile.info.name == pw.groesse.name)
+                .is_some_and(|zeile| {
+                    zeile.wahl.get() == Wahl::Bekannt
+                        && zeile.wert.with(|w| {
+                            w.trim()
+                                .parse::<f64>()
+                                .map_or(true, |x| (x - pw.wert).abs() > 1e-9 * pw.wert.abs())
+                        })
+                })
+        })
+    })
+}
+
+/// Setzt die Schritte des Erkundens um: Wertfeld setzen, Adresse ersetzen (höchstens alle
+/// [`TAKT_MS`]), beim ersten Schritt einer Geste einen neuen Eintrag im Verlauf des
+/// Browsers anlegen. Die gewählte Kurve bleibt in der Adresse.
+fn erkunden_umsetzen(
+    erkunden: Option<Erkunden>,
+    zeilen: RwSignal<Vec<Zeile>>,
+    baue: impl Fn() -> Frage + 'static,
+    navigate: impl Fn(&str, NavigateOptions) + 'static,
+) {
+    let Some(erkunden) = erkunden else {
+        return;
+    };
+    let stand = use_context::<VerlaufStand>();
+    // (Geste läuft, Zeit des letzten Absendens)
+    let geste = StoredValue::new((false, 0.0_f64));
+    Effect::new(move |_| {
+        let Some(v) = erkunden.verstellen.get() else {
+            return;
+        };
+        let wahl = stand.and_then(|s| s.wahl.get_untracked());
+        let (laeuft, zuletzt) = geste.get_value();
+        if !laeuft && wahl.as_ref().is_some_and(|w| w.ueber != v.groesse) {
+            erkunden.blass.set(erkunden.letzter_verlauf.get_untracked());
+        }
+        if !laeuft && wahl.as_ref().is_some_and(|w| w.ueber == v.groesse) {
+            erkunden.blass.set(None);
+        }
+        zeilen.with_untracked(|z| {
+            if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == v.groesse) {
+                zeile.wahl.set(Wahl::Bekannt);
+                zeile.wert.set(format!("{}", v.wert));
+            }
+        });
+        let jetzt = jetzt_ms();
+        if v.ende || !laeuft || jetzt - zuletzt >= TAKT_MS {
+            erkunden.aktiv.set(true);
+            let frage = baue();
+            let paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+            navigate(
+                &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
+                NavigateOptions {
+                    replace: laeuft,
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
+            geste.set_value((!v.ende, jetzt));
+        }
+    });
+}
+
+/// Logarithmischer Schieber am Wertfeld einer bekannten Größe: über ihren Bereich, ohne
+/// Bereich eine Dekade zu jeder Seite des Werts zu Beginn der Geste.
+#[component]
+fn Schieber(
+    name: GroesseName,
+    bereich: Option<protokoll::Bereich>,
+    wert: ArcRwSignal<String>,
+) -> impl IntoView {
+    let erkunden = use_context::<Erkunden>();
+    let anker = StoredValue::new(None::<f64>);
+    let zahl = move |w: &ArcRwSignal<String>| {
+        w.with(|t| t.trim().parse::<f64>().ok())
+            .filter(|x| x.is_finite() && *x > 0.0)
+    };
+    let skala = move |jetzt: f64| Skala::neu(bereich, anker.get_value().unwrap_or(jetzt));
+    let lesen = wert.clone();
+    let gueltig = Memo::new(move |_| zahl(&lesen).is_some());
+    let stellung = {
+        let w = wert.clone();
+        move || {
+            zahl(&w).map_or(STUFEN / 2.0, |x| {
+                skala(x).map_or(STUFEN / 2.0, |s| s.stellung(x))
+            })
+        }
+    };
+    let schritt = move |w: &ArcRwSignal<String>, stelle: &str, groesse: GroesseName, ende: bool| {
+        let (Some(e), Ok(p)) = (erkunden, stelle.parse::<f64>()) else {
+            return;
+        };
+        if let Some(s) = zahl(w).and_then(skala) {
+            e.schritt(groesse, s.wert(p), ende);
+        }
+    };
+    move || {
+        gueltig.get().then(|| {
+            let (w_start, w_zug, w_ende) = (wert.clone(), wert.clone(), wert.clone());
+            let (n_zug, n_ende) = (name.clone(), name.clone());
+            let stellung = stellung.clone();
+            view! {
+                <input
+                    type="range"
+                    class="schieber"
+                    min="0"
+                    max=STUFEN
+                    aria-label=format!("{name} stufenlos verstellen")
+                    prop:value=stellung
+                    on:pointerdown=move |_| anker.set_value(zahl(&w_start))
+                    on:input:target=move |ev| schritt(&w_zug, &ev.target().value(), n_zug.clone(), false)
+                    on:change:target=move |ev| {
+                        schritt(&w_ende, &ev.target().value(), n_ende.clone(), true);
+                        anker.set_value(None);
+                    }
+                />
+            }
+        })
+    }
+}
+
+/// Inhalt des Antwortbereichs. Beim Erkunden bleibt bei einem Fehler der letzte gültige
+/// Stand stehen, darüber der Grund.
+fn antwort_inhalt(
+    ergebnis: Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>,
+    erkunden: Erkunden,
+) -> AnyView {
+    match ergebnis {
+                            Some(Ok(Err(f))) if erkunden.aktiv.get_untracked() => {
+                                match erkunden.letzte_antwort.get_untracked() {
+                                    Some(a) => view! {
+                                        <FehlerMeldung fehler=f/>
+                                        <p class="rest">"Letzter gültiger Stand:"</p>
+                                        <div class="veraltet"><AntwortBereich antwort=a/></div>
+                                    }
+                                    .into_any(),
+                                    None => view! { <FehlerMeldung fehler=f/> }.into_any(),
+                                }
+                            }
+                            None => view! {
+                                <Meldung art=MeldungArt::Hinweis text="Noch keine Frage: eine Größe als gesucht oder einen Nachweis wählen.".to_owned()/>
+                            }
+                            .into_any(),
+                            Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
+                            Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
+                            Some(Ok(Ok(a))) => view! { <AntwortBereich antwort=a/> }.into_any(),
+                        }
+}
+
+/// Merkt sich die letzte gültige Antwort und den letzten gültigen Verlauf; beim Erkunden
+/// bleiben sie stehen, wenn ein Schritt scheitert.
+fn merke_gueltiges(
+    antwort: Resource<Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>>,
+    ergebnis: Resource<crate::verlauf::Verlaufsergebnis>,
+    erkunden: Erkunden,
+) {
+    Effect::new(move |_| {
+        if let Some(Some(Ok(Ok(a)))) = antwort.get() {
+            erkunden.letzte_antwort.set(Some(a));
+        }
+    });
+    Effect::new(move |_| {
+        if let Some(Some(Ok(Ok(v)))) = ergebnis.get() {
+            erkunden.letzter_verlauf.set(Some(v));
+        }
+    });
+}

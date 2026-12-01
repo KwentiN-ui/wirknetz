@@ -95,7 +95,15 @@ tr.ausserhalb td { background: #fff4e5; }
 .kurve .unschaerfe { stroke: var(--text); stroke-width: 1; }
 .kurve .kurzform { fill: none; stroke: var(--leise); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .kurve .tragweite { fill: #eef3fb; }
-.kurve .ort { fill: var(--akzent); stroke: #fff; stroke-width: 1.5; }
+.kurve .ort { fill: var(--akzent); stroke: #fff; stroke-width: 1.5; cursor: ew-resize; }
+.kurve .verletzt { fill: var(--senkt); fill-opacity: 0.12; }
+.kurve .blass { fill: none; stroke: var(--akzent); stroke-width: 1.5; stroke-opacity: 0.3; }
+.kurve circle.zug { fill: none; stroke: var(--akzent); stroke-width: 2; }
+.kurve text.zug { fill: var(--akzent); font-size: 0.75rem; }
+.verlauf-svg { touch-action: none; user-select: none; cursor: crosshair; }
+input.schieber { width: 8rem; vertical-align: middle; margin-left: 0.4rem; }
+.abweichend { color: var(--senkt); }
+.veraltet { opacity: 0.55; }
 .kurve .uebergang line { stroke: var(--senkt); stroke-width: 1.2; }
 .kurve .uebergang text { fill: var(--senkt); font-size: 0.75rem; }
 .kurve .ende line { stroke: var(--leise); stroke-dasharray: 2 3; }

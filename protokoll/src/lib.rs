@@ -23,10 +23,10 @@ pub use abgleich::{
     Halt, Kurve, Kurvenpunkt, Rand, SpaltenRolle, Stand, StartVorschlag, Vergleich, Zelle,
 };
 pub use antwort::{
-    Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, BlockForm, BlockInfo,
-    Ergebnis, Exponent, GroesseInfo, LadeFehler, Liste, ModellEintrag, ModellZustand, Nachweis,
-    NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Startauskunft, Stuetze, Stuetzen,
-    Verzeichnis, Wirkung, Zustand,
+    Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, BlockForm,
+    BlockInfo, Ergebnis, Exponent, GroesseInfo, LadeFehler, Liste, ModellEintrag, ModellZustand,
+    Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Startauskunft, Stuetze,
+    Stuetzen, Verzeichnis, Wirkung, Zustand,
 };
 pub use bild::{BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage};
 pub use fehler::{Betroffen, FrageFehler, Kennung};

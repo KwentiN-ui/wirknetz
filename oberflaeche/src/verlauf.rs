@@ -10,6 +10,7 @@ use protokoll::{
 };
 
 use crate::achsen;
+use crate::erkunden::Erkunden;
 use crate::format::{self, kurz, spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt};
 
@@ -38,48 +39,189 @@ pub(crate) fn adresse_mit(
     format!("/modell/{modell}{}", abfrage.to_query_string())
 }
 
-/// Der Verlauf unter der Tabelle der gesuchten Größe, falls die Wahl sie betrifft.
+/// Ziehen des Arbeitspunkts: der gezeigte Punkt während der Geste und die Lage des
+/// zuletzt gezeichneten Bilds.
+#[derive(Clone, Copy)]
+struct Zug {
+    punkt: RwSignal<Option<(f64, f64)>>,
+    lage: StoredValue<Option<Lage>>,
+    zieht: StoredValue<bool>,
+}
+
+/// Lage des gezeichneten Bilds: Abbildung der x-Achse und die Kurve, aufsteigend in x.
+#[derive(Clone)]
+struct Lage {
+    lx: Log,
+    kurve: Vec<(f64, f64)>,
+    ueber: GroesseName,
+}
+
+impl Lage {
+    /// Punkt auf der Kurve zur Pixelspalte, nie über ein Ende der Kurve hinaus.
+    fn punkt(&self, px: f64) -> Option<(f64, f64)> {
+        let (erster, letzter) = (self.kurve.first()?, self.kurve.last()?);
+        let x = self
+            .lx
+            .wert(px.clamp(LINKS, BREITE - RECHTS))
+            .clamp(erster.0, letzter.0);
+        Some((x, auf_kurve(&self.kurve, x)?))
+    }
+}
+
+/// Wert der Kurve bei x, linear zwischen Nachbarpunkten in doppelt logarithmischer Lage.
+fn auf_kurve(kurve: &[(f64, f64)], stelle: f64) -> Option<f64> {
+    let rechts = kurve.partition_point(|p| p.0 < stelle);
+    let links = rechts.checked_sub(1).and_then(|j| kurve.get(j));
+    match (links, kurve.get(rechts)) {
+        (Some(l), Some(r)) if r.0 > l.0 => {
+            let anteil = (stelle.ln() - l.0.ln()) / (r.0.ln() - l.0.ln());
+            Some((l.1.ln() + anteil * (r.1.ln() - l.1.ln())).exp())
+        }
+        (_, Some(r)) => Some(r.1),
+        (Some(l), None) => Some(l.1),
+        (None, None) => None,
+    }
+}
+
+/// Pixelspalte des Zeigers im Bild, `None` außerhalb des Bilds.
+fn spalte_im_bild(ev: &leptos::ev::PointerEvent, nur_im_bild: bool) -> Option<f64> {
+    use web_sys::wasm_bindgen::JsCast;
+    let rahmen = ev.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let svg = rahmen.query_selector("svg.verlauf-svg").ok()??;
+    if nur_im_bild {
+        let ziel = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
+        if !svg.contains(Some(&ziel)) {
+            return None;
+        }
+    }
+    let r = svg.get_bounding_client_rect();
+    (r.width() > 0.0).then(|| (f64::from(ev.client_x()) - r.left()) * BREITE / r.width())
+}
+
+/// Der Verlauf unter der Tabelle der gesuchten Größe, falls die Wahl sie betrifft. Der
+/// Arbeitspunkt lässt sich im Bild waagerecht ziehen; er bleibt auf der Kurve.
 #[component]
 pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl IntoView {
     let stand = use_context::<VerlaufStand>();
+    let erkunden = use_context::<Erkunden>();
     let abfrage = use_query_map();
     move || {
         let stand = stand?;
         let wahl = stand.wahl.get().filter(|w| w.gesucht == gesucht)?;
         let gesucht = gesucht.clone();
-        let schliessen = adresse_mit(&modell, &abfrage.get(), None);
+        let modell = modell.clone();
+        let schliessen = move || adresse_mit(&modell, &abfrage.get(), None);
+        let zug = Zug {
+            punkt: RwSignal::new(None),
+            lage: StoredValue::new(None),
+            zieht: StoredValue::new(false),
+        };
+        let bewege = move |ev: &leptos::ev::PointerEvent, ende: bool| {
+            let Some(px) = spalte_im_bild(ev, false) else {
+                return;
+            };
+            let Some((lage, (x, y))) = zug.lage.with_value(|l| {
+                l.as_ref()
+                    .and_then(|l| Some((l.ueber.clone(), l.punkt(px)?)))
+            }) else {
+                return;
+            };
+            zug.punkt.set((!ende).then_some((x, y)));
+            if let Some(e) = erkunden {
+                e.schritt(lage, x, ende);
+            }
+        };
+        let druecken = move |ev: leptos::ev::PointerEvent| {
+            use web_sys::wasm_bindgen::JsCast;
+            if ev.button() != 0 || spalte_im_bild(&ev, true).is_none() {
+                return;
+            }
+            ev.prevent_default();
+            if let Some(rahmen) = ev
+                .current_target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            {
+                let _ = rahmen.set_pointer_capture(ev.pointer_id());
+            }
+            zug.zieht.set_value(true);
+            bewege(&ev, false);
+        };
+        let ziehen = move |ev: leptos::ev::PointerEvent| {
+            if zug.zieht.get_value() {
+                bewege(&ev, false);
+            }
+        };
+        let loslassen = move |ev: leptos::ev::PointerEvent| {
+            if zug.zieht.get_value() {
+                zug.zieht.set_value(false);
+                bewege(&ev, true);
+            }
+        };
         Some(view! {
-            <div class="verlauf">
+            <div
+                class="verlauf"
+                on:pointerdown=druecken
+                on:pointermove=ziehen
+                on:pointerup=loslassen
+                on:pointercancel=loslassen
+            >
                 <p class="verlauf-kopf">
                     {format!("Verlauf von {} über {}", wahl.gesucht, wahl.ueber)}
                     " " <a href=schliessen>"schließen"</a>
                 </p>
-                <Suspense fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
+                <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
                         let gesucht = gesucht.clone();
                         Suspend::new(async move {
+                            let blass = erkunden.and_then(|e| e.blass.get_untracked());
                             match stand.ergebnis.await {
                                 None => ().into_any(),
                                 Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                                Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
-                                Some(Ok(Ok(v))) => verlauf(&v, &gesucht),
+                                Some(Ok(Err(f))) => {
+                                    // Beim Erkunden bleibt der letzte gültige Stand stehen.
+                                    let letzter = erkunden
+                                        .filter(|e| e.aktiv.get_untracked())
+                                        .and_then(|e| e.letzter_verlauf.get_untracked());
+                                    match letzter {
+                                        Some(v) => view! {
+                                            <FehlerMeldung fehler=f/>
+                                            <p class="rest">"Letzter gültiger Stand:"</p>
+                                            {verlauf(&v, &gesucht, zug, blass.as_ref())}
+                                        }
+                                        .into_any(),
+                                        None => view! { <FehlerMeldung fehler=f/> }.into_any(),
+                                    }
+                                }
+                                Some(Ok(Ok(v))) => verlauf(&v, &gesucht, zug, blass.as_ref()),
                             }
                         })
                     }}
-                </Suspense>
+                </Transition>
             </div>
         })
     }
 }
 
 /// Bild, Sätze zu Tragweite und Übergängen, Zahlentabelle.
-fn verlauf(v: &VerlaufAntwort, gesucht: &GroesseName) -> AnyView {
+fn verlauf(
+    v: &VerlaufAntwort,
+    gesucht: &GroesseName,
+    zug: Zug,
+    blass: Option<&VerlaufAntwort>,
+) -> AnyView {
     let Some(k) = v.gesucht.iter().position(|g| g == gesucht) else {
         return view! { <Meldung art=MeldungArt::Hinweis text=format!("{gesucht} ist im Verlauf nicht gesucht.")/> }.into_any();
     };
     let saetze = saetze(v, k);
+    // Die blasse Kurve vor dem Verstellen, wenn sie dieselbe Wahl zeigt.
+    let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
+        b.gesucht
+            .iter()
+            .position(|g| g == gesucht)
+            .map(|j| kurve(b, j))
+    });
     view! {
-        {bild(v, k)}
+        {bild(v, k, zug, blass.as_deref())}
         <ul class="verlauf-saetze">{saetze.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
         {tabelle(v, k)}
     }
@@ -265,6 +407,61 @@ impl Log {
     fn oben(self) -> f64 {
         self.hi.exp()
     }
+
+    /// Wert zur Pixelstelle, die Umkehrung von [`Log::px`].
+    fn wert(self, px: f64) -> f64 {
+        (self.lo + (px - self.von) / (self.bis - self.von) * (self.hi - self.lo)).exp()
+    }
+}
+
+/// Positive Punkte (x, y) der k-ten Gesuchten, aufsteigend in x.
+fn kurve(v: &VerlaufAntwort, k: usize) -> Vec<(f64, f64)> {
+    let mut werte: Vec<(f64, f64)> = v
+        .punkte
+        .iter()
+        .filter_map(|p| p.werte.get(k).map(|y| (p.x, *y)))
+        .filter(|(x, y)| *x > 0.0 && *y > 0.0 && x.is_finite() && y.is_finite())
+        .collect();
+    werte.sort_by(|a, b| a.0.total_cmp(&b.0));
+    werte
+}
+
+/// Bereiche von x, in denen ein Nachweis verletzt ist (Auslastung über 1): je Nachweis
+/// die Strecken zwischen den Kreuzungen, in doppelt logarithmischer Lage eingeschätzt.
+fn verletzte_strecken(v: &VerlaufAntwort) -> Vec<(String, f64, f64)> {
+    let mut strecken = Vec::new();
+    for (j, name) in v.nachweise.iter().enumerate() {
+        let mut punkte: Vec<(f64, f64)> = v
+            .punkte
+            .iter()
+            .filter_map(|p| Some((p.x, p.auslastungen.get(j).copied().flatten()?)))
+            .filter(|(x, a)| *x > 0.0 && *a > 0.0 && a.is_finite())
+            .collect();
+        punkte.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let kreuzung = |a: (f64, f64), b: (f64, f64)| {
+            let t = -a.1.ln() / (b.1.ln() - a.1.ln());
+            (a.0.ln() + t * (b.0.ln() - a.0.ln())).exp()
+        };
+        let mut anfang: Option<f64> = None;
+        let mut vorher: Option<(f64, f64)> = None;
+        for &p in &punkte {
+            let verletzt = p.1 > 1.0;
+            match (vorher, anfang, verletzt) {
+                (None, _, true) => anfang = Some(p.0),
+                (Some(a), None, true) => anfang = Some(kreuzung(a, p)),
+                (Some(a), Some(von), false) => {
+                    strecken.push((name.to_string(), von, kreuzung(a, p)));
+                    anfang = None;
+                }
+                _ => {}
+            }
+            vorher = Some(p);
+        }
+        if let (Some(von), Some(letzter)) = (anfang, vorher) {
+            strecken.push((name.to_string(), von, letzter.0));
+        }
+    }
+    strecken
 }
 
 fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
@@ -274,14 +471,11 @@ fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
     }
 }
 
-/// Das Bild: Gitter, Tragweite, Übergänge, Kurzform, Verlauf, Ort, Enden.
-fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
-    let werte: Vec<(f64, f64)> = v
-        .punkte
-        .iter()
-        .filter_map(|p| p.werte.get(k).map(|y| (p.x, *y)))
-        .filter(|(x, y)| *x > 0.0 && *y > 0.0)
-        .collect();
+/// Das Bild: Gitter, Tragweite, verletzte Strecken, Übergänge, Kurzform, Verlauf, blasse
+/// Kurve vor dem Verstellen, Ort (ziehbar), Enden.
+fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) -> AnyView {
+    let werte = kurve(v, k);
+    let alle = || werte.iter().chain(blass.into_iter().flatten());
     let ort = v
         .punkte
         .get(v.ort)
@@ -292,8 +486,8 @@ fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
         .cloned()
         .unwrap_or_else(|| GroesseName::neu(""));
     let (Some(lx), Some(ly), Some((x0, y0))) = (
-        Log::neu(werte.iter().map(|w| w.0), LINKS, BREITE - RECHTS),
-        Log::neu(werte.iter().map(|w| w.1), HOEHE - UNTEN, OBEN),
+        Log::neu(alle().map(|w| w.0), LINKS, BREITE - RECHTS),
+        Log::neu(alle().map(|w| w.1), HOEHE - UNTEN, OBEN),
         ort.filter(|(x, y)| *x > 0.0 && *y > 0.0),
     ) else {
         return view! {
@@ -331,6 +525,12 @@ fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
         view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=HOEHE - OBEN - UNTEN><title>"Tragweite der Kurzform"</title></rect> }
     });
     let unten = HOEHE - UNTEN;
+    zug.lage.set_value(Some(Lage {
+        lx,
+        kurve: werte.clone(),
+        ueber: v.ueber.clone(),
+    }));
+    let (verletzt, blasse_linie, gezogen) = ueberlagerung(v, lx, ly, zug, blass);
     let marken = marken(v, lx, x0, &werte);
     let gitter = gitter(lx, ly);
     let x_titel = titel(&v.verzeichnis, &v.ueber);
@@ -338,6 +538,7 @@ fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
     view! {
         <div class="bild kurve verlauf-bild">
             <svg
+                class="verlauf-svg"
                 width=BREITE
                 height=HOEHE
                 viewBox=format!("0 0 {BREITE} {HOEHE}")
@@ -350,6 +551,7 @@ fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
                     </clipPath>
                 </defs>
                 {tragweite}
+                {verletzt}
                 {gitter}
                 <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
                 <line class="achse" x1=LINKS y1=OBEN x2=LINKS y2=unten/>
@@ -357,15 +559,62 @@ fn bild(v: &VerlaufAntwort, k: usize) -> AnyView {
                 <text x=LINKS y=OBEN - 6.0 text-anchor="start">{y_titel}</text>
                 {marken}
                 <g clip-path="url(#verlauf-flaeche)">
+                    {blasse_linie}
                     <polyline class="kurzform" points=gerade/>
                     <polyline class="modell" points=linie/>
                 </g>
-                <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="4"><title>{format!("Ort: {} = {}, {gesucht} = {}", v.ueber, zahl(x0), zahl(y0))}</title></circle>
+                <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Waagerecht ziehen, um {} zu verstellen.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
+                {gezogen}
             </svg>
-            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Exponenten am Ort. Punkt: Ort. Hinterlegt: Tragweite der Kurzform (höchstens 5 % Abweichung). Senkrecht: Auslastung 1 eines Nachweises."</p>
+            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Exponenten am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform (höchstens 5 % Abweichung). Rot getönt: ein Nachweis ist verletzt. Senkrecht: Auslastung 1 eines Nachweises. Blass: Verlauf vor dem Verstellen einer anderen Größe."</p>
         </div>
     }
     .into_any()
+}
+
+/// Was über dem Gitter liegt: verletzte Strecken, die blasse Kurve vor dem Verstellen und
+/// der Punkt, der gerade gezogen wird.
+fn ueberlagerung(
+    v: &VerlaufAntwort,
+    lx: Log,
+    ly: Log,
+    zug: Zug,
+    blass: Option<&[(f64, f64)]>,
+) -> (
+    impl IntoView + use<>,
+    impl IntoView + use<>,
+    impl IntoView + use<>,
+) {
+    let unten = HOEHE - UNTEN;
+    let verletzt = verletzte_strecken(v)
+        .into_iter()
+        .map(|(name, a, b)| {
+            let (pa, pb) = (lx.px(a).max(LINKS), lx.px(b).min(BREITE - RECHTS));
+            view! {
+                <rect class="verletzt" x=pa y=OBEN width=(pb - pa).max(0.0) height=unten - OBEN>
+                    <title>{format!("{name} verletzt (Auslastung über 1)")}</title>
+                </rect>
+            }
+        })
+        .collect_view();
+    let blasse_linie = blass.map(|b| {
+        let punkte = b
+            .iter()
+            .map(|(x, y)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*y)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        view! { <polyline class="blass" points=punkte><title>"Verlauf vor dem Verstellen"</title></polyline> }
+    });
+    let ueber_name = v.ueber.clone();
+    let gezogen = move || {
+        zug.punkt.get().map(|(x, y)| {
+            view! {
+                <circle class="zug" cx=lx.px(x) cy=ly.px(y) r="6"/>
+                <text class="zug" x=lx.px(x) + 8.0 y=ly.px(y) - 8.0>{format!("{ueber_name} = {}", zahl(x))}</text>
+            }
+        })
+    };
+    (verletzt, blasse_linie, gezogen)
 }
 
 /// Senkrechte Linien: Übergang jedes Nachweises mit Namen, Ende jeder unvollständigen Seite.
