@@ -148,7 +148,8 @@ impl Bestand {
     }
 
     /// Größen suchen (Anfrage 2): höchstens [`protokoll::HOECHSTENS`] Treffer und ihre
-    /// Gesamtzahl. Ein Durchlauf über die Größen, ohne Kopie des Modells.
+    /// Gesamtzahl. Ein Durchlauf über die Größen, ohne Kopie des Modells. Größen aus
+    /// [`SuchAnfrage::ohne`] stehen schon in der Auflistung und zählen nicht mit.
     ///
     /// # Errors
     /// Unbekanntes oder nicht geladenes Modell.
@@ -163,7 +164,8 @@ impl Bestand {
                 .zip(&geladen.suchtext_groessen)
                 .filter(|(_, text)| text.contains(&nadel))
                 .map(|((_, g), _)| groesse_info(g))
-                .filter(|info| anfrage.art.is_none_or(|art| art == info.art)),
+                .filter(|info| anfrage.art.is_none_or(|art| art == info.art))
+                .filter(|info| !anfrage.ohne.contains(&info.name)),
         ))
     }
 

@@ -258,6 +258,14 @@ fn EingabeBereich(
         }
     };
 
+    // Schon aufgeführt: die Spalten der Reihe und die festen und freien Größen.
+    let gelistet = Signal::derive(move || {
+        let mut namen: Vec<GroesseName> =
+            rollen.with(|r| r.iter().map(|(i, _)| i.name.clone()).collect());
+        wahlen.with(|w| namen.extend(w.iter().map(|x| x.info.name.clone())));
+        namen
+    });
+
     view! {
         <form on:submit=abgleichen class="frage">
             <label class="suche">
@@ -285,7 +293,7 @@ fn EingabeBereich(
                     .map(|r| view! { <Spalten reihe=r rollen/> })
             }}
             <h3>"Feste und freie Größen"</h3>
-            <GroessenSuche modell=modell.clone() waehle=hinzufuegen/>
+            <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen/>
             <table class="gewaehlt">
                 <thead>
                     <tr>
