@@ -4,15 +4,36 @@
 //! Jede Verstellung ändert die Frage selbst: Wertfeld und Adresse. Während einer Geste
 //! wird die Adresse höchstens alle [`TAKT_MS`] ersetzt; die Geste hinterlässt genau einen
 //! Eintrag im Verlauf des Browsers. Gespeicherte Punkte und das Modell bleiben unberührt.
+//! Ist der Stand beim Loslassen nicht lösbar, springt die Frage auf den letzten gültigen
+//! Wert der Geste zurück; der Grund bleibt als Hinweis stehen.
 
 use leptos::prelude::*;
-use protokoll::{Antwort, Bereich, GroesseName, VerlaufAntwort};
+use protokoll::{Antwort, Bereich, Frage, FrageFehler, GroesseName, Rolle, VerlaufAntwort};
 
 /// Kürzester Abstand zweier Neuberechnungen während einer Geste.
 pub(crate) const TAKT_MS: f64 = 100.0;
 
 /// Stufen eines Schiebers.
 pub(crate) const STUFEN: f64 = 1000.0;
+
+/// Faktor, um den ein Schieber den Wert nach jeder Seite über die volle Breite verstellt.
+pub(crate) const SPANNE: f64 = 2.0;
+
+/// Pause, nach der eine Folge von Tastendrücken am Schieber als losgelassen gilt.
+pub(crate) const TASTEN_PAUSE_MS: u64 = 600;
+
+/// Eine Geste endete auf einem nicht lösbaren Stand.
+#[derive(Debug, Clone)]
+pub(crate) struct Gescheitert {
+    /// Die verstellte Größe.
+    pub(crate) groesse: GroesseName,
+    /// Wert, bei dem es scheiterte.
+    pub(crate) wert: f64,
+    /// Der Grund.
+    pub(crate) fehler: FrageFehler,
+    /// Letzter gültiger Wert, auf den die Frage zurücksprang; ohne ihn bleibt sie stehen.
+    pub(crate) zurueck: Option<f64>,
+}
 
 /// Ein Schritt einer Geste: neuer Wert einer bekannten Größe.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +62,14 @@ pub(crate) struct Erkunden {
     pub(crate) letzte_antwort: RwSignal<Option<Antwort>>,
     /// Ziehen des Arbeitspunkts im Verlauf.
     pub(crate) zug: crate::verlauf::Zug,
+    /// Frage der letzten gültigen Antwort.
+    pub(crate) gueltige_frage: StoredValue<Option<Frage>>,
+    /// Jüngste eingetroffene Antwort: ihre Frage und, falls sie scheiterte, der Grund.
+    pub(crate) eingetroffen: RwSignal<Option<(Frage, Option<FrageFehler>)>>,
+    /// Ende der letzten Geste, bis seine Antwort eingetroffen ist.
+    pub(crate) offen: StoredValue<Option<(GroesseName, f64)>>,
+    /// Hinweis nach einer Geste, die auf einem nicht lösbaren Stand endete.
+    pub(crate) gescheitert: RwSignal<Option<Gescheitert>>,
 }
 
 impl Erkunden {
@@ -52,6 +81,10 @@ impl Erkunden {
             letzter_verlauf: RwSignal::new(None),
             letzte_antwort: RwSignal::new(None),
             zug: crate::verlauf::Zug::neu(),
+            gueltige_frage: StoredValue::new(None),
+            eingetroffen: RwSignal::new(None),
+            offen: StoredValue::new(None),
+            gescheitert: RwSignal::new(None),
         }
     }
 
@@ -85,37 +118,54 @@ pub(crate) fn jetzt_ms() -> f64 {
     }
 }
 
-/// Logarithmische Skala eines Schiebers.
+/// Wert einer bekannten Größe in der Frage.
+#[must_use]
+pub(crate) fn bekannter_wert(frage: &Frage, groesse: &GroesseName) -> Option<f64> {
+    frage
+        .groessen
+        .iter()
+        .find(|e| &e.groesse == groesse)
+        .and_then(|e| match &e.rolle {
+            Rolle::Bekannt(w) => w.trim().parse().ok(),
+            Rolle::Gesucht | Rolle::Frei => None,
+        })
+}
+
+/// `true`, wenn zwei Werte bis auf Rundung gleich sind.
+#[must_use]
+pub(crate) fn gleich(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
+}
+
+/// Logarithmische Skala eines Schiebers, relativ zum Wert beim Beginn der Geste: der Anker
+/// steht in der Mitte, die Enden sind Anker durch und mal [`SPANNE`]. Werte außerhalb des
+/// Bereichs der Größe werden auf ihn begrenzt.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Skala {
+    anker: f64,
     unten: f64,
     oben: f64,
 }
 
 impl Skala {
-    /// Über den Bereich der Größe, ohne Bereich eine Dekade zu jeder Seite des Ankers.
     #[must_use]
     pub(crate) fn neu(bereich: Option<Bereich>, anker: f64) -> Option<Self> {
-        let (unten, oben) = match bereich {
-            Some(b) => (b.unten, b.oben),
-            None => (anker / 10.0, anker * 10.0),
-        };
-        (unten.is_finite() && oben.is_finite() && unten > 0.0 && oben > unten)
-            .then_some(Self { unten, oben })
+        let (unten, oben) = bereich.map_or((0.0, f64::INFINITY), |b| (b.unten, b.oben));
+        (anker.is_finite() && anker > 0.0 && oben >= unten).then_some(Self { anker, unten, oben })
     }
 
     /// Stellung des Schiebers für einen Wert, zwischen 0 und [`STUFEN`].
     #[must_use]
     pub(crate) fn stellung(self, wert: f64) -> f64 {
-        let t = (wert.ln() - self.unten.ln()) / (self.oben.ln() - self.unten.ln());
-        (t.clamp(0.0, 1.0) * STUFEN).round()
+        let t = (wert / self.anker).ln() / SPANNE.ln();
+        ((0.5 + t / 2.0).clamp(0.0, 1.0) * STUFEN).round()
     }
 
-    /// Wert zu einer Stellung.
+    /// Wert zu einer Stellung, im Bereich der Größe.
     #[must_use]
     pub(crate) fn wert(self, stellung: f64) -> f64 {
-        let t = (stellung / STUFEN).clamp(0.0, 1.0);
-        (self.unten.ln() + t * (self.oben.ln() - self.unten.ln())).exp()
+        let t = (stellung / STUFEN).clamp(0.0, 1.0) * 2.0 - 1.0;
+        (self.anker * SPANNE.powf(t)).clamp(self.unten, self.oben)
     }
 }
 
@@ -125,18 +175,21 @@ mod tests {
 
     #[test]
     fn skala_hin_und_zurueck() {
-        let s = Skala::neu(None, 50e3).unwrap();
-        assert!((s.wert(s.stellung(50e3)) / 50e3 - 1.0).abs() < 1e-9);
-        assert!((s.wert(0.0) - 5e3).abs() < 1e-6);
+        let s = Skala::neu(None, 3.0).unwrap();
+        assert!((s.stellung(3.0) - STUFEN / 2.0).abs() < 1e-9);
+        assert!((s.wert(STUFEN / 2.0) - 3.0).abs() < 1e-9);
+        assert!((s.wert(0.0) - 1.5).abs() < 1e-9);
+        assert!((s.wert(STUFEN) - 6.0).abs() < 1e-9);
+        assert!((s.wert(s.stellung(3.5)) / 3.5 - 1.0).abs() < 2e-3);
         let b = Skala::neu(
             Some(Bereich {
                 unten: 0.01,
-                oben: 10.0,
+                oben: 4.0,
             }),
-            1.0,
+            3.0,
         )
         .unwrap();
-        assert!((b.stellung(100.0) - STUFEN).abs() < 1e-9);
+        assert!((b.wert(STUFEN) - 4.0).abs() < 1e-9);
         assert!(Skala::neu(None, 0.0).is_none());
         assert!((gerundet(51234.567) - 51230.0).abs() < 1e-9);
     }

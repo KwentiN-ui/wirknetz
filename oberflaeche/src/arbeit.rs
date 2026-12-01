@@ -14,7 +14,10 @@ use protokoll::{
 use crate::antwort::AntwortBereich;
 use crate::api::{self, Startdaten};
 use crate::bild::Blockbild;
-use crate::erkunden::{Erkunden, STUFEN, Skala, TAKT_MS, jetzt_ms};
+use crate::erkunden::{
+    Erkunden, Gescheitert, STUFEN, Skala, TAKT_MS, TASTEN_PAUSE_MS, bekannter_wert, gleich,
+    jetzt_ms,
+};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
 use crate::verlauf::{VerlaufStand, adresse_mit};
 
@@ -164,7 +167,7 @@ pub fn Arbeitsseite() -> impl IntoView {
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
     crate::verlauf::ziehen_verfolgen(erkunden);
-    merke_gueltiges(antwort, ergebnis, erkunden);
+    merke_gueltiges(frage, antwort, ergebnis, erkunden);
     // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
     let letzter_fehler = Memo::new(move |_| match antwort.get() {
         Some(Some(Ok(Err(f)))) => Some(f),
@@ -192,6 +195,7 @@ pub fn Arbeitsseite() -> impl IntoView {
             </section>
             <section class="bereich">
                 <h2>"Antwort"</h2>
+                {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
                 <Transition fallback=|| view! { <p>"Rechne …"</p> }>
                     {move || Suspend::new(async move { antwort_inhalt(antwort.await, erkunden) })}
                 </Transition>
@@ -274,6 +278,8 @@ fn FrageBereich(
             if let Some(e) = erkunden {
                 e.aktiv.set(false);
                 e.blass.set(None);
+                e.gescheitert.set(None);
+                e.offen.set_value(None);
             }
             navigate(&api::adresse(&baue()), NavigateOptions::default());
         }
@@ -814,6 +820,52 @@ fn erkunden_umsetzen(
         return;
     };
     let stand = use_context::<VerlaufStand>();
+    let baue = std::rc::Rc::new(baue);
+    let navigate = std::rc::Rc::new(navigate);
+    // Ist das Ende der letzten Geste nicht lösbar: zurück auf den letzten gültigen Wert.
+    let pruefen = {
+        let (baue, navigate) = (baue.clone(), navigate.clone());
+        move |eingetroffen: Option<(Frage, Option<FrageFehler>)>| {
+            let (Some((g, w)), Some((frage, fehler))) = (erkunden.offen.get_value(), eingetroffen)
+            else {
+                return;
+            };
+            if !bekannter_wert(&frage, &g).is_some_and(|x| gleich(x, w)) {
+                return;
+            }
+            erkunden.offen.set_value(None);
+            let Some(fehler) = fehler else {
+                return;
+            };
+            let zurueck = erkunden
+                .gueltige_frage
+                .with_value(|f| f.as_ref().and_then(|f| bekannter_wert(f, &g)));
+            if let Some(z) = zurueck {
+                setze_wert(zeilen, &g, z);
+                let frage = baue();
+                let paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+                let wahl = stand.and_then(|s| s.wahl.get_untracked());
+                navigate(
+                    &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
+                    NavigateOptions {
+                        replace: true,
+                        scroll: false,
+                        ..NavigateOptions::default()
+                    },
+                );
+            }
+            erkunden.gescheitert.set(Some(Gescheitert {
+                groesse: g,
+                wert: w,
+                fehler,
+                zurueck,
+            }));
+        }
+    };
+    {
+        let pruefen = pruefen.clone();
+        Effect::new(move |_| pruefen(erkunden.eingetroffen.get()));
+    }
     // (Geste läuft, Zeit des letzten Absendens)
     let geste = StoredValue::new((false, 0.0_f64));
     Effect::new(move |_| {
@@ -822,22 +874,17 @@ fn erkunden_umsetzen(
         };
         let wahl = stand.and_then(|s| s.wahl.get_untracked());
         let (laeuft, zuletzt) = geste.get_value();
+        if !laeuft {
+            erkunden.gescheitert.set(None);
+            erkunden.offen.set_value(None);
+        }
         if !laeuft && wahl.as_ref().is_some_and(|w| w.ueber != v.groesse) {
             erkunden.blass.set(erkunden.letzter_verlauf.get_untracked());
         }
         if !laeuft && wahl.as_ref().is_some_and(|w| w.ueber == v.groesse) {
             erkunden.blass.set(None);
         }
-        zeilen.with_untracked(|z| {
-            if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == v.groesse) {
-                // Nur bei Änderung setzen: ein gesetztes Signal baut das Feld und den
-                // Schieber neu, mitten in der Geste.
-                if zeile.wahl.get_untracked() != Wahl::Bekannt {
-                    zeile.wahl.set(Wahl::Bekannt);
-                }
-                zeile.wert.set(format!("{}", v.wert));
-            }
-        });
+        setze_wert(zeilen, &v.groesse, v.wert);
         let jetzt = jetzt_ms();
         if v.ende || !laeuft || jetzt - zuletzt >= TAKT_MS {
             erkunden.aktiv.set(true);
@@ -852,12 +899,51 @@ fn erkunden_umsetzen(
                 },
             );
             geste.set_value((!v.ende, jetzt));
+            if v.ende {
+                // Die Antwort kann schon da sein, wenn sich die Frage nicht änderte.
+                erkunden.offen.set_value(Some((v.groesse.clone(), v.wert)));
+                pruefen(erkunden.eingetroffen.get_untracked());
+            }
         }
     });
 }
 
-/// Logarithmischer Schieber am Wertfeld einer bekannten Größe: über ihren Bereich, ohne
-/// Bereich eine Dekade zu jeder Seite des Werts zu Beginn der Geste.
+/// Setzt den Wert einer Größe der Tabelle und macht sie bekannt.
+fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
+    zeilen.with_untracked(|z| {
+        if let Some(zeile) = z.iter().find(|zeile| &zeile.info.name == groesse) {
+            // Nur bei Änderung setzen: ein gesetztes Signal baut das Feld und den
+            // Schieber neu, mitten in der Geste.
+            if zeile.wahl.get_untracked() != Wahl::Bekannt {
+                zeile.wahl.set(Wahl::Bekannt);
+            }
+            zeile.wert.set(format!("{wert}"));
+        }
+    });
+}
+
+/// Hinweis nach einer Geste, die auf einem nicht lösbaren Stand endete.
+fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
+    let text = match g.zurueck {
+        Some(z) => format!(
+            "Bei {} = {} gibt es keine Lösung; zurück auf den letzten gültigen Wert {} = {z}.",
+            g.groesse, g.wert, g.groesse
+        ),
+        None => format!("Bei {} = {} gibt es keine Lösung.", g.groesse, g.wert),
+    };
+    view! {
+        <div class="gescheitert">
+            <Meldung art=MeldungArt::Hinweis text=text/>
+            <FehlerMeldung fehler=g.fehler/>
+        </div>
+    }
+    .into_any()
+}
+
+/// Logarithmischer Schieber am Wertfeld einer bekannten Größe, relativ zum Wert beim
+/// Beginn der Geste: Faktor [`crate::erkunden::SPANNE`] nach jeder Seite, am Bereich der
+/// Größe begrenzt. Ohne Geste steht er in der Mitte. Eine Folge von Tastendrücken ohne
+/// Pause zählt als eine Geste.
 #[component]
 fn Schieber(
     name: GroesseName,
@@ -865,34 +951,57 @@ fn Schieber(
     wert: ArcRwSignal<String>,
 ) -> impl IntoView {
     let erkunden = use_context::<Erkunden>();
-    let anker = StoredValue::new(None::<f64>);
+    // Wert beim Beginn der Geste; `None` ohne Geste.
+    let anker = RwSignal::new(None::<f64>);
+    // Zählt Tastendrücke, damit nur der letzte einer Folge die Geste beendet.
+    let tasten = StoredValue::new(0_u32);
+    let per_taste = StoredValue::new(false);
     let zahl = move |w: &ArcRwSignal<String>| {
-        w.with(|t| t.trim().parse::<f64>().ok())
+        w.with_untracked(|t| t.trim().parse::<f64>().ok())
             .filter(|x| x.is_finite() && *x > 0.0)
     };
-    let skala = move |jetzt: f64| Skala::neu(bereich, anker.get_value().unwrap_or(jetzt));
     let lesen = wert.clone();
-    let gueltig = Memo::new(move |_| zahl(&lesen).is_some());
+    let gueltig = Memo::new(move |_| {
+        lesen
+            .with(|t| t.trim().parse::<f64>().ok())
+            .is_some_and(|x| x.is_finite() && x > 0.0)
+    });
+    let beginne = {
+        let w = wert.clone();
+        move || {
+            if anker.get_untracked().is_none() {
+                anker.set(zahl(&w));
+            }
+        }
+    };
     let stellung = {
         let w = wert.clone();
         move || {
-            zahl(&w).map_or(STUFEN / 2.0, |x| {
-                skala(x).map_or(STUFEN / 2.0, |s| s.stellung(x))
-            })
+            let jetzt = w.with(|t| t.trim().parse::<f64>().ok());
+            match (anker.get(), jetzt) {
+                (Some(a), Some(x)) => {
+                    Skala::neu(bereich, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
+                }
+                _ => STUFEN / 2.0,
+            }
         }
     };
-    let schritt = move |w: &ArcRwSignal<String>, stelle: &str, groesse: GroesseName, ende: bool| {
-        let (Some(e), Ok(p)) = (erkunden, stelle.parse::<f64>()) else {
+    let schritt = move |groesse: GroesseName, stelle: &str, ende: bool| {
+        let (Some(e), Some(a), Ok(p)) = (erkunden, anker.get_untracked(), stelle.parse::<f64>())
+        else {
             return;
         };
-        if let Some(s) = zahl(w).and_then(skala) {
+        if let Some(s) = Skala::neu(bereich, a) {
             e.schritt(groesse, s.wert(p), ende);
+        }
+        if ende {
+            anker.set(None);
         }
     };
     move || {
         gueltig.get().then(|| {
-            let (w_start, w_zug, w_ende) = (wert.clone(), wert.clone(), wert.clone());
             let (n_zug, n_ende) = (name.clone(), name.clone());
+            let (b_zeiger, b_taste) = (beginne.clone(), beginne.clone());
             let stellung = stellung.clone();
             view! {
                 <input
@@ -902,11 +1011,41 @@ fn Schieber(
                     max=STUFEN
                     aria-label=format!("{name} stufenlos verstellen")
                     prop:value=stellung
-                    on:pointerdown=move |_| anker.set_value(zahl(&w_start))
-                    on:input:target=move |ev| schritt(&w_zug, &ev.target().value(), n_zug.clone(), false)
+                    on:pointerdown=move |_| {
+                        tasten.update_value(|n| *n = n.wrapping_add(1));
+                        per_taste.set_value(false);
+                        b_zeiger();
+                    }
+                    on:keydown=move |ev| {
+                        if ev.key().starts_with("Arrow")
+                            || matches!(ev.key().as_str(), "PageUp" | "PageDown" | "Home" | "End")
+                        {
+                            per_taste.set_value(true);
+                            b_taste();
+                        }
+                    }
+                    on:input:target=move |ev| schritt(n_zug.clone(), &ev.target().value(), false)
                     on:change:target=move |ev| {
-                        schritt(&w_ende, &ev.target().value(), n_ende.clone(), true);
-                        anker.set_value(None);
+                        let stelle = ev.target().value();
+                        if anker.get_untracked().is_none() {
+                            return;
+                        }
+                        // Losgelassen ist der Zeiger sofort, die Tasten erst nach einer Pause.
+                        if per_taste.get_value() {
+                            tasten.update_value(|n| *n = n.wrapping_add(1));
+                            let nr = tasten.get_value();
+                            let name = n_ende.clone();
+                            set_timeout(
+                                move || {
+                                    if tasten.get_value() == nr {
+                                        schritt(name, &stelle, true);
+                                    }
+                                },
+                                std::time::Duration::from_millis(TASTEN_PAUSE_MS),
+                            );
+                        } else {
+                            schritt(n_ende.clone(), &stelle, true);
+                        }
                     }
                 />
             }
@@ -945,13 +1084,27 @@ fn antwort_inhalt(
 /// Merkt sich die letzte gültige Antwort und den letzten gültigen Verlauf; beim Erkunden
 /// bleiben sie stehen, wenn ein Schritt scheitert.
 fn merke_gueltiges(
+    frage: Memo<Frage>,
     antwort: Resource<Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>>,
     ergebnis: Resource<crate::verlauf::Verlaufsergebnis>,
     erkunden: Erkunden,
 ) {
     Effect::new(move |_| {
-        if let Some(Some(Ok(Ok(a)))) = antwort.get() {
-            erkunden.letzte_antwort.set(Some(a));
+        // Veraltete Antworten verwirft die Ressource; die eingetroffene gehört also zur
+        // Frage der Adresse.
+        match antwort.get() {
+            Some(Some(Ok(Ok(a)))) => {
+                let f = frage.get_untracked();
+                erkunden.gueltige_frage.set_value(Some(f.clone()));
+                erkunden.letzte_antwort.set(Some(a));
+                erkunden.eingetroffen.set(Some((f, None)));
+            }
+            Some(Some(Ok(Err(fehler)))) => {
+                erkunden
+                    .eingetroffen
+                    .set(Some((frage.get_untracked(), Some(fehler))));
+            }
+            _ => {}
         }
     });
     Effect::new(move |_| {
