@@ -548,9 +548,11 @@ impl Frage {
         &self.zusatz
     }
 
-    /// Kennung des Zusatzblocks mit diesem Namen.
+    /// Kennung des Zusatzblocks mit diesem Namen. Der Name wird gefaltet wie beim Anlegen
+    /// ([`crate::ausdruck::gefaltet`]).
     #[must_use]
     pub fn zusatz_id(&self, name: &str) -> Option<ZusatzId> {
+        let name = crate::ausdruck::gefaltet(name);
         self.zusatz
             .iter()
             .find(|(_, b)| b.name() == name)

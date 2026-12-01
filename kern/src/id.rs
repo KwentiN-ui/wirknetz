@@ -64,6 +64,11 @@ kennung!(
     DatenreiheId,
     "D"
 );
+kennung!(
+    /// Kennung eines Teils (einer Verwendung eines Bausteins) in einem [`crate::Modell`].
+    TeilId,
+    "T"
+);
 
 /// Ein Vektor, der nur über seinen Kennungstyp `I` adressiert wird.
 #[derive(Clone, PartialEq)]

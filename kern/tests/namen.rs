@@ -343,3 +343,23 @@ fn formelzeichen_aus_unterlagen() {
         })
     );
 }
+
+/// Fall 9: Die Suche nach dem Namen eines Zusatzblocks faltet wie das Anlegen.
+#[test]
+fn nachweis_findet_zusatzblock_in_beiden_schreibweisen() {
+    let modell = lies_modell(ASCII).unwrap();
+    for (angelegt, gesucht) in [('\u{b5}', '\u{3bc}'), ('\u{3bc}', '\u{b5}')] {
+        let zusatz =
+            Zusatzblock::lies(&modell, &format!("Pr{angelegt}fung: eps*E <= 200e6")).unwrap();
+        let frage = Frage::aus_namen(&modell, &["S", "L", "c", "b", "h", "E"], &["eps"])
+            .unwrap()
+            .mit_zusatzbloecken(vec![zusatz])
+            .unwrap();
+        let name = format!("Pr{gesucht}fung");
+        let id = frage.zusatz_id(&name);
+        assert!(id.is_some(), "{angelegt} -> {gesucht}");
+        let frage = frage.mit_nachweisen_aus_namen(&modell, &[&name]).unwrap();
+        assert_eq!(frage.nachweise().len(), 1);
+    }
+    assert_eq!(wirknetz_kern::gefaltet("Pr\u{b5}fung"), "Pr\u{3bc}fung");
+}

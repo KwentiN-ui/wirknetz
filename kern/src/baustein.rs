@@ -1,0 +1,618 @@
+//! Bausteine: benannte Teilnetze, die als Teile verwendet werden.
+//!
+//! ```text
+//! baustein Stufe
+//! groesse T1 [N*m]
+//! block Verhaeltnis: u = z2/z1
+//! teil innen: Anderer (x = T1)
+//! ende
+//!
+//! teil s1: Stufe (alpha = alpha)
+//! teil s2: Stufe (alpha = alpha, n = s1.n2)
+//! ```
+//! Der Leser löst Bausteine beim Lesen in das flache [`Modell`] auf. Jeder Baustein wird
+//! einmal gelesen und geprüft (auch ein nie verwendeter) und als Vorlage, selbst ein
+//! kleines Modell mit eigenen Kennungen, aufbewahrt. Ein Teil setzt die Vorlage ein: Seine
+//! Größen und Blöcke entstehen unter dem Pfadnamen `teil.name`, gleichgesetzte Größen sind
+//! die Größen außerhalb. Formeln werden je Teil nur umbenannt, nicht neu gelesen.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::error::Error;
+use std::fmt;
+use std::sync::Arc;
+
+use crate::ausdruck::gefaltet;
+use crate::id::{GroesseId, Kennung};
+use crate::lesen::{LeseFehler, LeseUrsache, name_und_rest, normalform};
+use crate::modell::{Art, Bereich, Modell, ModellBauer, Vorlage, pruefe_groessenname};
+
+/// Fehler an Bausteinen und Teilen, als [`LeseUrsache::Baustein`] gemeldet.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BausteinFehler {
+    /// Ein Teil nennt einen Baustein, den es in der Datei nicht gibt.
+    UnbekannterBaustein {
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Teil nennt einen Baustein, der erst nach ihm steht.
+    BausteinSpaeter {
+        /// Der Name.
+        name: String,
+        /// Zeile, in der der Baustein beginnt.
+        zeile: usize,
+    },
+    /// Ein Baustein ist zweimal angelegt.
+    BausteinDoppelt {
+        /// Der Name.
+        name: String,
+    },
+    /// Ein Baustein endet nicht mit `ende`.
+    EndeFehlt {
+        /// Der Baustein.
+        baustein: String,
+    },
+    /// `ende` steht außerhalb eines Bausteins.
+    EndeAllein,
+    /// In einem Baustein steht, was dort nicht erlaubt ist: `punkt`, `daten`,
+    /// `unschaerfe`, `zeile` oder ein weiterer `baustein`.
+    VerbotenImBaustein {
+        /// Das Schlüsselwort.
+        wort: String,
+        /// Der Baustein.
+        baustein: String,
+    },
+    /// Ein Baustein enthält sich selbst mittelbar oder unmittelbar.
+    BausteinKreis {
+        /// Die Bausteine des Kreises, der erste steht auch am Ende.
+        kreis: Vec<String>,
+    },
+    /// Gleichsetzen nennt innen eine Größe, die der Baustein nicht hat.
+    GleichsetzenInnenUnbekannt {
+        /// Das Teil.
+        teil: String,
+        /// Der Name im Baustein.
+        name: String,
+    },
+    /// Gleichsetzen nennt außen eine Größe, die im umgebenden Sichtbereich nicht angelegt ist.
+    GleichsetzenAussenUnbekannt {
+        /// Das Teil.
+        teil: String,
+        /// Der Name außen.
+        name: String,
+    },
+    /// Gleichgesetzte Größen haben verschiedene Einheiten.
+    EinheitUngleich {
+        /// Das Teil.
+        teil: String,
+        /// Größe im Baustein.
+        innen: String,
+        /// Größe außen.
+        aussen: String,
+        /// Die Einheiten innen und außen.
+        einheiten: Box<[String; 2]>,
+    },
+    /// Die Bereiche gleichgesetzter Größen haben keinen gemeinsamen Wert.
+    BereichLeer {
+        /// Das Teil.
+        teil: String,
+        /// Größe im Baustein.
+        innen: String,
+        /// Größe außen.
+        aussen: String,
+    },
+    /// Die Größe im Baustein und die Größe außen haben verschiedene Arten. Hat nur die
+    /// Größe im Baustein eine Art, gilt die (fehlende) Art außen.
+    ArtWiderspruch {
+        /// Das Teil.
+        teil: String,
+        /// Größe im Baustein.
+        innen: String,
+        /// Ihre Art.
+        art_innen: Art,
+        /// Größe außen.
+        aussen: String,
+        /// Ihre Art.
+        art_aussen: Art,
+    },
+    /// Dieselbe Größe im Baustein ist zweimal gleichgesetzt.
+    InnenDoppelt {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe im Baustein.
+        name: String,
+    },
+    /// Ein Teil heißt wie eine Größe im selben Sichtbereich.
+    TeilWieGroesse {
+        /// Der Name.
+        name: String,
+    },
+    /// Zwei Teile im selben Sichtbereich heißen gleich.
+    TeilDoppelt {
+        /// Der Name.
+        name: String,
+    },
+    /// Eine `teil`-Zeile ist nicht von der Form `name: Baustein (innen = außen, ...)`.
+    TeilUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+}
+
+impl fmt::Display for BausteinFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnbekannterBaustein { name } => {
+                write!(f, "Baustein \"{name}\" gibt es nicht")
+            }
+            Self::BausteinSpaeter { name, zeile } => write!(
+                f,
+                "Baustein \"{name}\" steht erst in Zeile {zeile}, er muss vor seiner Verwendung stehen"
+            ),
+            Self::BausteinDoppelt { name } => {
+                write!(f, "Baustein \"{name}\" ist doppelt angelegt")
+            }
+            Self::EndeFehlt { baustein } => {
+                write!(f, "Baustein \"{baustein}\" endet nicht mit ende")
+            }
+            Self::EndeAllein => write!(f, "ende steht außerhalb eines Bausteins"),
+            Self::VerbotenImBaustein { wort, baustein } => write!(
+                f,
+                "\"{wort}\" ist im Baustein \"{baustein}\" nicht erlaubt, dort stehen nur groesse, block und teil"
+            ),
+            Self::BausteinKreis { kreis } => {
+                write!(f, "Baustein enthält sich selbst: {}", kreis.join(" > "))
+            }
+            Self::GleichsetzenInnenUnbekannt { teil, name } => write!(
+                f,
+                "Teil \"{teil}\": Baustein hat keine Größe \"{name}\" zum Gleichsetzen"
+            ),
+            Self::GleichsetzenAussenUnbekannt { teil, name } => write!(
+                f,
+                "Teil \"{teil}\": Größe \"{name}\" zum Gleichsetzen ist nicht angelegt"
+            ),
+            Self::EinheitUngleich {
+                teil,
+                innen,
+                aussen,
+                einheiten,
+            } => {
+                let [einheit_innen, einheit_aussen] = einheiten.as_ref();
+                write!(
+                    f,
+                    "Teil \"{teil}\": {teil}.{innen} [{einheit_innen}] und {aussen} [{einheit_aussen}] haben verschiedene Einheiten"
+                )
+            }
+            Self::BereichLeer {
+                teil,
+                innen,
+                aussen,
+            } => write!(
+                f,
+                "Teil \"{teil}\": Bereiche von {teil}.{innen} und {aussen} haben keinen gemeinsamen Wert"
+            ),
+            Self::ArtWiderspruch {
+                teil,
+                innen,
+                art_innen,
+                aussen,
+                art_aussen,
+            } => write!(
+                f,
+                "Teil \"{teil}\": {teil}.{innen} ist {}, {aussen} ist {}, die Art kommt von außen",
+                art_wort(*art_innen),
+                art_wort(*art_aussen)
+            ),
+            Self::InnenDoppelt { teil, name } => write!(
+                f,
+                "Teil \"{teil}\": {teil}.{name} ist zweimal gleichgesetzt"
+            ),
+            Self::TeilWieGroesse { name } => {
+                write!(f, "Teil \"{name}\" heißt wie eine Größe")
+            }
+            Self::TeilDoppelt { name } => write!(f, "Teil \"{name}\" ist doppelt angelegt"),
+            Self::TeilUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist nicht von der Form name: Baustein (innen = außen, ...)"
+            ),
+        }
+    }
+}
+
+impl Error for BausteinFehler {}
+
+/// Farbe eines Bausteins bei der Suche nach Kreisen.
+#[derive(Clone, Copy, PartialEq)]
+enum Farbe {
+    Neu,
+    Offen,
+    Fertig,
+}
+
+/// Eine Zeile ohne Kommentar: Nummer (ab 1), erstes Wort, Rest.
+pub(crate) type Zeile<'a> = (usize, &'a str, &'a str);
+
+/// Ein Baustein, wie er in der Datei steht, noch ungelesen.
+pub(crate) struct RohBaustein<'a> {
+    /// Name, gefaltet.
+    pub(crate) name: String,
+    /// Zeile von `baustein`.
+    pub(crate) zeile: usize,
+    /// Die Zeilen zwischen `baustein` und `ende`.
+    pub(crate) zeilen: Vec<Zeile<'a>>,
+}
+
+/// Die Datei, aufgeteilt in Bausteine und die Zeilen des Modells selbst.
+pub(crate) struct Gliederung<'a> {
+    /// Bausteine in der Reihenfolge der Datei.
+    pub(crate) bausteine: Vec<RohBaustein<'a>>,
+    /// Zeilen außerhalb aller Bausteine.
+    pub(crate) wurzel: Vec<Zeile<'a>>,
+}
+
+/// Was in einem Baustein nicht stehen darf (Schreibweise ohne Umlaut).
+const VERBOTEN_IM_BAUSTEIN: [&str; 5] = ["baustein", "punkt", "daten", "unschaerfe", "zeile"];
+
+/// Teilt die Zeilen in Bausteine und den Rest. Prüft `baustein` und `ende`, doppelte
+/// Bausteine und Verbotenes im Baustein.
+pub(crate) fn gliedere<'a>(zeilen: &[Zeile<'a>]) -> Result<Gliederung<'a>, LeseFehler> {
+    let mut gliederung = Gliederung {
+        bausteine: Vec::new(),
+        wurzel: Vec::new(),
+    };
+    let mut offen: Option<RohBaustein<'a>> = None;
+    let mut namen = HashSet::new();
+    for &(zeile, wort, rest) in zeilen {
+        let fehler = |ursache: BausteinFehler| LeseFehler {
+            zeile,
+            ursache: ursache.into(),
+        };
+        let wort_normal = normalform(wort);
+        match (wort_normal, offen.take()) {
+            ("ende", None) => return Err(fehler(BausteinFehler::EndeAllein)),
+            ("ende", Some(baustein)) => {
+                if !rest.is_empty() {
+                    return Err(LeseFehler {
+                        zeile,
+                        ursache: LeseUrsache::UnerwarteterText {
+                            text: rest.to_owned(),
+                        },
+                    });
+                }
+                gliederung.bausteine.push(baustein);
+            }
+            ("baustein", None) => {
+                let name = baustein_name(rest).map_err(|ursache| LeseFehler { zeile, ursache })?;
+                if !namen.insert(name.clone()) {
+                    return Err(fehler(BausteinFehler::BausteinDoppelt { name }));
+                }
+                offen = Some(RohBaustein {
+                    name,
+                    zeile,
+                    zeilen: Vec::new(),
+                });
+            }
+            (_, Some(mut baustein)) => {
+                if VERBOTEN_IM_BAUSTEIN.contains(&wort_normal) {
+                    return Err(fehler(BausteinFehler::VerbotenImBaustein {
+                        wort: wort.to_owned(),
+                        baustein: baustein.name,
+                    }));
+                }
+                baustein.zeilen.push((zeile, wort, rest));
+                offen = Some(baustein);
+            }
+            (_, None) => gliederung.wurzel.push((zeile, wort, rest)),
+        }
+    }
+    if let Some(baustein) = offen {
+        return Err(LeseFehler {
+            zeile: baustein.zeile,
+            ursache: BausteinFehler::EndeFehlt {
+                baustein: baustein.name,
+            }
+            .into(),
+        });
+    }
+    Ok(gliederung)
+}
+
+/// Name nach `baustein`: ein gültiger Name ohne weiteren Text.
+fn baustein_name(rest: &str) -> Result<String, LeseUrsache> {
+    let mut woerter = rest.split_whitespace();
+    let name = woerter.next().ok_or(LeseUrsache::NameFehlt)?;
+    if let Some(mehr) = woerter.next() {
+        let stelle = rest.find(mehr).unwrap_or(0);
+        return Err(LeseUrsache::UnerwarteterText {
+            text: rest.get(stelle..).unwrap_or(mehr).to_owned(),
+        });
+    }
+    Ok(pruefe_groessenname(name)?.into_owned())
+}
+
+/// Kopf einer `teil`-Zeile: `name: Baustein (innen = außen, ...)`.
+pub(crate) struct TeilKopf<'a> {
+    ganz: &'a str,
+    name: &'a str,
+    baustein: &'a str,
+    bindungen: &'a str,
+}
+
+impl<'a> TeilKopf<'a> {
+    /// Die Paare `innen = außen` in der Klammer.
+    fn bindungen(&self) -> impl Iterator<Item = Result<(&'a str, &'a str), BausteinFehler>> {
+        let ganz = self.ganz;
+        self.bindungen
+            .split(',')
+            .map(str::trim)
+            .filter(|b| !b.is_empty())
+            .map(move |bindung| {
+                let unlesbar = || BausteinFehler::TeilUnlesbar {
+                    text: ganz.trim().to_owned(),
+                };
+                let (innen, aussen) = bindung.split_once('=').ok_or_else(unlesbar)?;
+                let (innen, aussen) = (innen.trim(), aussen.trim());
+                if innen.is_empty() || aussen.is_empty() {
+                    return Err(unlesbar());
+                }
+                Ok((innen, aussen))
+            })
+    }
+}
+
+/// Liest den Kopf einer `teil`-Zeile, ohne Namen nachzuschlagen.
+pub(crate) fn lies_teil_kopf(rest: &str) -> Result<TeilKopf<'_>, LeseUrsache> {
+    let (name, text) = name_und_rest(rest)?;
+    let unlesbar = || BausteinFehler::TeilUnlesbar {
+        text: rest.trim().to_owned(),
+    };
+    let (baustein, klammer) = match text.split_once('(') {
+        Some((baustein, klammer)) => {
+            let innen = klammer.trim_end().strip_suffix(')').ok_or_else(unlesbar)?;
+            (baustein.trim(), innen)
+        }
+        None => (text, ""),
+    };
+    if name.is_empty() || baustein.is_empty() || baustein.contains(char::is_whitespace) {
+        return Err(unlesbar().into());
+    }
+    Ok(TeilKopf {
+        ganz: rest,
+        name,
+        baustein,
+        bindungen: klammer,
+    })
+}
+
+/// Prüft, dass kein Baustein sich selbst mittelbar oder unmittelbar enthält. Unbekannte
+/// Bausteine und unlesbare `teil`-Zeilen übergeht die Prüfung, sie meldet das Lesen.
+pub(crate) fn pruefe_kreise(bausteine: &[RohBaustein<'_>]) -> Result<(), LeseFehler> {
+    let index: HashMap<&str, usize> = bausteine
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.name.as_str(), i))
+        .collect();
+    // Je Baustein die verwendeten Bausteine mit der Zeile des Teils.
+    let kanten: Vec<Vec<(usize, usize)>> = bausteine
+        .iter()
+        .map(|b| {
+            b.zeilen
+                .iter()
+                .filter(|(_, wort, _)| *wort == "teil")
+                .filter_map(|&(zeile, _, rest)| {
+                    let kopf = lies_teil_kopf(rest).ok()?;
+                    let ziel = index.get(gefaltet(kopf.baustein).as_ref())?;
+                    Some((*ziel, zeile))
+                })
+                .collect()
+        })
+        .collect();
+    let mut farbe = vec![Farbe::Neu; bausteine.len()];
+    for start in 0..bausteine.len() {
+        if farbe.get(start) != Some(&Farbe::Neu) {
+            continue;
+        }
+        // Tiefensuche ohne Rekursion: Knoten und nächste Kante.
+        let mut stapel: Vec<(usize, usize)> = vec![(start, 0)];
+        if let Some(f) = farbe.get_mut(start) {
+            *f = Farbe::Offen;
+        }
+        while let Some(&mut (knoten, ref mut naechste)) = stapel.last_mut() {
+            let kante = kanten.get(knoten).and_then(|k| k.get(*naechste)).copied();
+            *naechste += 1;
+            let Some((ziel, zeile)) = kante else {
+                if let Some(f) = farbe.get_mut(knoten) {
+                    *f = Farbe::Fertig;
+                }
+                stapel.pop();
+                continue;
+            };
+            match farbe.get(ziel).copied() {
+                Some(Farbe::Neu) => {
+                    if let Some(f) = farbe.get_mut(ziel) {
+                        *f = Farbe::Offen;
+                    }
+                    stapel.push((ziel, 0));
+                }
+                Some(Farbe::Offen) => {
+                    let ab = stapel.iter().position(|(k, _)| *k == ziel).unwrap_or(0);
+                    let mut kreis: Vec<String> = stapel
+                        .get(ab..)
+                        .unwrap_or_default()
+                        .iter()
+                        .filter_map(|(k, _)| bausteine.get(*k).map(|b| b.name.clone()))
+                        .collect();
+                    if let Some(b) = bausteine.get(ziel) {
+                        kreis.push(b.name.clone());
+                    }
+                    return Err(LeseFehler {
+                        zeile,
+                        ursache: BausteinFehler::BausteinKreis { kreis }.into(),
+                    });
+                }
+                Some(Farbe::Fertig) | None => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Die gelesenen Bausteine als Vorlagen, dazu die Zeilen aller Bausteine der Datei.
+#[derive(Default)]
+pub(crate) struct Vorlagen {
+    /// Je Baustein der Datei seine Zeile und, sobald gelesen, seine Vorlage.
+    bausteine: HashMap<String, (usize, Option<Vorlage>)>,
+}
+
+impl Vorlagen {
+    /// Kennt die Namen und Zeilen aller Bausteine, noch ohne Vorlage.
+    pub(crate) fn neu(bausteine: &[RohBaustein<'_>]) -> Self {
+        Self {
+            bausteine: bausteine
+                .iter()
+                .map(|b| (b.name.clone(), (b.zeile, None)))
+                .collect(),
+        }
+    }
+
+    /// Legt die gelesene Vorlage eines Bausteins ab.
+    pub(crate) fn ablegen(&mut self, name: &str, vorlage: Modell) {
+        let vorlage = Vorlage::neu(name, vorlage);
+        if let Some((_, platz)) = self.bausteine.get_mut(name) {
+            *platz = Some(vorlage);
+        }
+    }
+
+    /// Vorlage für ein Teil in Zeile `zeile`. Der Baustein muss vorher stehen.
+    fn finde(&self, name: &str, zeile: usize) -> Result<&Vorlage, BausteinFehler> {
+        let name = gefaltet(name);
+        match self.bausteine.get(name.as_ref()) {
+            None => Err(BausteinFehler::UnbekannterBaustein {
+                name: name.into_owned(),
+            }),
+            Some((steht, Some(vorlage))) if *steht < zeile => Ok(vorlage),
+            Some((steht, _)) => Err(BausteinFehler::BausteinSpaeter {
+                name: name.into_owned(),
+                zeile: *steht,
+            }),
+        }
+    }
+}
+
+/// Liest eine `teil`-Zeile in Zeile `zeile` und setzt die Vorlage in `bauer` ein.
+/// `teile` sind die Namen der schon angelegten Teile dieses Sichtbereichs.
+pub(crate) fn lies_teil<'a>(
+    rest: &'a str,
+    zeile: usize,
+    bauer: &mut ModellBauer,
+    vorlagen: &Vorlagen,
+    teile: &mut HashSet<Cow<'a, str>>,
+) -> Result<(), LeseUrsache> {
+    let kopf = lies_teil_kopf(rest)?;
+    let name = pruefe_groessenname(kopf.name)?;
+    if bauer.groesse_id(&name).is_some() {
+        return Err(BausteinFehler::TeilWieGroesse {
+            name: name.into_owned(),
+        }
+        .into());
+    }
+    if !teile.insert(name.clone()) {
+        return Err(BausteinFehler::TeilDoppelt {
+            name: name.into_owned(),
+        }
+        .into());
+    }
+    let vorlage = vorlagen.finde(kopf.baustein, zeile)?;
+    let netz = vorlage.modell();
+
+    let mut gebunden: Vec<Option<GroesseId>> = vec![None; netz.groessen().len()];
+    for bindung in kopf.bindungen() {
+        let (innen, aussen) = bindung?;
+        let innen_id =
+            netz.groesse_id(innen)
+                .ok_or_else(|| BausteinFehler::GleichsetzenInnenUnbekannt {
+                    teil: name.to_string(),
+                    name: innen.to_owned(),
+                })?;
+        let aussen_id = bauer.groesse_id(aussen).ok_or_else(|| {
+            BausteinFehler::GleichsetzenAussenUnbekannt {
+                teil: name.to_string(),
+                name: aussen.to_owned(),
+            }
+        })?;
+        let (Some(platz), Some(i), Some(a)) = (
+            gebunden.get_mut(innen_id.nummer()),
+            netz.groesse(innen_id),
+            bauer.groesse_von(aussen_id),
+        ) else {
+            return Err(BausteinFehler::GleichsetzenInnenUnbekannt {
+                teil: name.into_owned(),
+                name: innen.to_owned(),
+            }
+            .into());
+        };
+        if platz.is_some() {
+            return Err(BausteinFehler::InnenDoppelt {
+                teil: name.into_owned(),
+                name: i.name().to_owned(),
+            }
+            .into());
+        }
+        *platz = Some(aussen_id);
+        if i.einheit() != a.einheit() {
+            return Err(BausteinFehler::EinheitUngleich {
+                teil: name.into_owned(),
+                innen: i.name().to_owned(),
+                aussen: a.name().to_owned(),
+                einheiten: Box::new([i.einheit().to_owned(), a.einheit().to_owned()]),
+            }
+            .into());
+        }
+        // Die Art kommt von außen: Widerspruch nur, wenn beide eine Art haben.
+        if let (Some(art), Some(art_aussen)) = (i.art(), a.art())
+            && art != art_aussen
+        {
+            return Err(BausteinFehler::ArtWiderspruch {
+                teil: name.into_owned(),
+                innen: i.name().to_owned(),
+                art_innen: art,
+                aussen: a.name().to_owned(),
+                art_aussen,
+            }
+            .into());
+        }
+        let schnitt = match (i.bereich(), a.bereich()) {
+            (Some(bi), Some(ba)) => {
+                let untere = bi.untere().max(ba.untere());
+                let obere = bi.obere().min(ba.obere());
+                if untere > obere {
+                    return Err(BausteinFehler::BereichLeer {
+                        teil: name.into_owned(),
+                        innen: i.name().to_owned(),
+                        aussen: a.name().to_owned(),
+                    }
+                    .into());
+                }
+                Some(Bereich::neu(untere, obere)?)
+            }
+            (Some(bi), None) => Some(bi),
+            (None, Some(_) | None) => None,
+        };
+        if let Some(bereich) = schnitt {
+            bauer.setze_bereich(aussen_id, bereich);
+        }
+    }
+
+    let teil = bauer.teil(name.to_string(), Arc::clone(vorlage.name()), None)?;
+    bauer.setze_ein(vorlage, teil, &name, &gebunden)?;
+    Ok(())
+}
+
+/// Für Meldungen: eine Art als Wort der Datei.
+fn art_wort(art: Art) -> &'static str {
+    match art {
+        Art::Waehlbar => "waehlbar",
+        Art::Abzudecken => "abzudecken",
+        Art::Unsicher => "unsicher",
+    }
+}
