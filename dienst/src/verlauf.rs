@@ -163,13 +163,14 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
             eingabe: format!("{unten} bis {oben}"),
             text,
         },
-        VerlaufFehler::VorzeichenNochNicht { name } => FrageFehler::Struktur {
-            betroffen: Betroffen {
-                groessen: Liste::aus([protokoll::GroesseName::neu(name.as_str())]),
-                bloecke: Liste::aus(std::iter::empty()),
-            },
-            text,
-        },
+        // Verläufe über Werte bildet das Protokoll noch nicht ab.
+        VerlaufFehler::WerteUngueltig { .. } | VerlaufFehler::SpanneUnpassend { .. } => {
+            FrageFehler::EingabeUnlesbar {
+                groesse: anfrage.ueber.clone(),
+                eingabe: String::new(),
+                text,
+            }
+        }
         VerlaufFehler::Ort(r) => rechen_fehler(r),
         VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
     }

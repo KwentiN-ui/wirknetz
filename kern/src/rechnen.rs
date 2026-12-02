@@ -315,7 +315,7 @@ pub(crate) enum Mass {
 impl Mass {
     /// Maß einer Größe nach ihrer Wertart. Eine Größe mit Vorzeichen hat immer einen
     /// Bereich; ohne ihn ist sie positiv.
-    fn von(groesse: Option<&Groesse>) -> Self {
+    pub(crate) fn von(groesse: Option<&Groesse>) -> Self {
         match groesse.and_then(Groesse::bereich) {
             Some(b) => match b.wertart() {
                 Wertart::Positiv => Self::Log,
@@ -334,7 +334,7 @@ impl Mass {
     }
 
     /// `u` zum Wert `x`.
-    fn u(self, x: f64) -> f64 {
+    pub(crate) fn u(self, x: f64) -> f64 {
         match self {
             Self::Log => x.ln(),
             Self::Linear { breite } => x / breite,
@@ -1459,7 +1459,7 @@ impl<'f, 'm> Loesung<'f, 'm> {
     }
 
     /// Wirkung `du(gesucht) / du(bekannt)` im Maß des Lösers.
-    fn wirkung_roh(&self, gesucht: GroesseId, bekannt: GroesseId) -> Option<f64> {
+    pub(crate) fn wirkung_roh(&self, gesucht: GroesseId, bekannt: GroesseId) -> Option<f64> {
         let e = &self.empfindlichkeit;
         let liste = e.exponenten.get(&gesucht)?;
         if !e.bekannt.contains(&bekannt) {
