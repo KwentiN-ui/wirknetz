@@ -103,8 +103,9 @@ pub enum BausteinFehler {
         /// Größe außen.
         aussen: String,
     },
-    /// Die Größe im Baustein und die Größe außen haben verschiedene Wertarten: eine ist
-    /// positiv, die andere mit Vorzeichen. Ohne Bereich ist eine Größe positiv.
+    /// Die Bereiche der Größe im Baustein und der Größe außen haben verschiedene Wertarten:
+    /// einer ist positiv, der andere mit Vorzeichen. Hat nur eine Seite einen Bereich, gilt
+    /// er für die Größe außen.
     WertartUngleich {
         /// Das Teil.
         teil: String,
@@ -617,24 +618,24 @@ pub(crate) fn lies_teil<'a>(
     Ok(())
 }
 
-/// Bereich der gleichgesetzten Größe außen: Schnitt der Bereiche innen und außen. Beide
-/// brauchen dieselbe Wertart.
+/// Bereich der gleichgesetzten Größe außen: Schnitt der Bereiche innen und außen; hat nur
+/// eine Seite einen Bereich, dieser. Zwei Bereiche brauchen dieselbe Wertart.
 fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, LeseUrsache> {
-    if i.wertart() != a.wertart() {
-        return Err(BausteinFehler::WertartUngleich {
-            teil: teil.to_owned(),
-            innen: i.name().to_owned(),
-            aussen: a.name().to_owned(),
-            wertarten: [i.wertart(), a.wertart()],
-        }
-        .into());
-    }
     Ok(match (i.bereich(), a.bereich()) {
         (Some(bi), Some(ba)) => {
+            if bi.wertart() != ba.wertart() {
+                return Err(BausteinFehler::WertartUngleich {
+                    teil: teil.to_owned(),
+                    innen: i.name().to_owned(),
+                    aussen: a.name().to_owned(),
+                    wertarten: [bi.wertart(), ba.wertart()],
+                }
+                .into());
+            }
             let untere = bi.untere().max(ba.untere());
             let obere = bi.obere().min(ba.obere());
             // Mit Vorzeichen braucht der Schnitt eine Breite, sonst gibt er keinen Maßstab.
-            let leer = match i.wertart() {
+            let leer = match bi.wertart() {
                 Wertart::Positiv => untere > obere,
                 Wertart::MitVorzeichen => untere >= obere,
             };

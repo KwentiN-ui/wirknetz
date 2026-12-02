@@ -99,7 +99,7 @@ impl Bestand {
                     block: t.b(u.block())?,
                     unten: kreuzung(u.unten()),
                     oben: kreuzung(u.oben()),
-                    erste_ordnung: u.erste_ordnung().map(abstand),
+                    erste_ordnung: u.erste_ordnung().map(abstand).transpose()?,
                 })
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;

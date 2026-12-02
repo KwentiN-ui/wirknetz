@@ -163,7 +163,7 @@ fn verlauf_ueber_h() {
         .unwrap()
         .wirkung(h)
         .unwrap()
-        .exponent()
+        .einfluss()
         .wert();
     let ort = v.ort().unwrap();
     nahe(

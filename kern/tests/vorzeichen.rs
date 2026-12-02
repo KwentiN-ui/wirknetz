@@ -10,8 +10,8 @@
 
 use wirknetz_kern::{
     AbgleichFehler, Abgleichsfrage, AbstandErsterOrdnung, Antwort, BausteinFehler, Belegung,
-    Bewertung, Frage, GroesseId, LeseUrsache, Modell, NachweisFehler, Ort, RechenFehler, Richtung,
-    Rolle, Struktur, Wertart, Wirkform, Zustand, gleiche_ab, lies_modell,
+    Bewertung, Frage, GroesseId, LeseUrsache, Modell, Ort, RechenFehler, Richtung, Rolle, Struktur,
+    Wertart, Wirkform, Zustand, gleiche_ab, lies_modell,
 };
 
 const GERADE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
@@ -240,7 +240,6 @@ fn abnahme_5_wirkung_und_waage_in_ihrer_form() {
     let ueber_a = x2.wirkung(id(&modell, "a")).unwrap();
     let einfluss = ueber_a.einfluss();
     assert_eq!(einfluss.form(), Wirkform::EinheitenJeRelativ);
-    assert_eq!(ueber_a.exponent(), einfluss);
     // dx2 / d ln a gegen den Differenzenquotienten.
     let h = 1e-6;
     let x2_bei = |a: f64| {
@@ -326,13 +325,10 @@ fn abnahme_6_nachweis_mit_abstand() {
     };
     assert!(flanke.auslastung() > 0.0);
 
-    // Der Weg über die Reichweite nennt den Grund, statt eine Auslastung vorzutäuschen.
-    let fall = rechne(&modell, &fall_2(&modell, 0.125, -0.3), &["x2"], &nachweise).unwrap();
-    let nachweis = fall
-        .antwort
-        .nachweis(modell.block_id("Unterschnitt Rad").unwrap())
-        .unwrap();
-    assert_eq!(nachweis.reichweite(), Err(&NachweisFehler::MitAbstand));
+    // Ein Abstand hat keine Auslastung.
+    let unterschnitt = bewertung(-0.3, "Unterschnitt Rad");
+    assert!(unterschnitt.auslastung().is_none());
+    assert!(unterschnitt.abstand().is_some());
 }
 
 /// Kleines Modell mit Größen mit Vorzeichen.
@@ -489,20 +485,30 @@ ende
             andere => panic!("Bausteinfehler erwartet, nicht {andere:?}"),
         }
     };
+    // Zwei Bereiche verschiedener Wertart passen nicht zusammen.
     assert!(matches!(
-        fehler("groesse q [1]\nteil g: Glied (x = q)"),
+        fehler("groesse q [1] 0.5..2\nteil g: Glied (x = q)"),
         BausteinFehler::WertartUngleich {
             wertarten: [Wertart::MitVorzeichen, Wertart::Positiv],
             ..
         }
     ));
-    assert!(matches!(
-        fehler("groesse q [1] -1..1\nteil g: Glied (y = q)"),
-        BausteinFehler::WertartUngleich {
-            wertarten: [Wertart::Positiv, Wertart::MitVorzeichen],
-            ..
-        }
-    ));
+    // Hat nur eine Seite einen Bereich, gilt er: innen -1..1, außen ohne Bereich macht
+    // die Größe außen zu einer mit Vorzeichen.
+    let modell = lies_modell(&format!("{baustein}groesse q [1]\nteil g: Glied (x = q)")).unwrap();
+    let q = modell.groesse(id(&modell, "q")).unwrap();
+    assert_eq!(q.wertart(), Wertart::MitVorzeichen);
+    let r = rechne(&modell, &[("q".to_owned(), 0.0)], &["g.y"], &[]).unwrap();
+    absolut(r.werte[0], 2.0, 1e-12, "g.y");
+    // Außen mit Bereich, innen ohne: der Bereich außen bleibt.
+    let modell = lies_modell(&format!(
+        "{baustein}groesse q [1] -1..1\nteil g: Glied (y = q)"
+    ))
+    .unwrap();
+    assert_eq!(
+        modell.groesse(id(&modell, "q")).unwrap().wertart(),
+        Wertart::MitVorzeichen
+    );
     // Der Schnitt zweier Bereiche mit Vorzeichen braucht eine Breite.
     assert!(matches!(
         fehler("groesse q [1] -2..-1\nteil g: Glied (x = q)"),
