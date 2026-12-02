@@ -16,12 +16,22 @@ use dienst::{Bestand, Quelle};
 use protokoll::ModellName;
 use tower::ServiceExt;
 
-fn anwendung(bestand: Bestand) -> axum::Router {
+/// Sperre zwischen dem Bau eines Routers und dem Rendern von Seiten. Der Bau erzeugt mit
+/// `generate_route_list` die Routenliste, indem er die Anwendung einmal rendert. Rendert zur
+/// selben Zeit ein anderer Test eine Seite, kann deren Rendern für immer warten (beobachtet
+/// in etwa jedem vierten parallelen Lauf). Der Server baut seinen Router einmal vor dem
+/// ersten Horchen und ist davon nicht betroffen; nur parallele Tests bauen Router, während
+/// andere Seiten rendern.
+static BAU: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+async fn anwendung(bestand: Bestand) -> axum::Router {
+    let _bauen = BAU.write().await;
     let optionen = server::einstellungen(SocketAddr::from(([127, 0, 0, 1], 3000)), "target/site");
     server::anwendung(Arc::new(bestand), optionen)
 }
 
 async fn hole(app: axum::Router, adresse: &str) -> (StatusCode, String) {
+    let _rendern = BAU.read().await;
     let antwort = app
         .oneshot(Request::get(adresse).body(Body::empty()).unwrap())
         .await
@@ -44,7 +54,7 @@ const FRAGE_A: &str = "/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0.2
 
 #[tokio::test]
 async fn modellliste_und_arbeitsseite() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), "/").await;
     assert_eq!(status, StatusCode::OK);
     assert!(text.contains("messgeraet") && text.contains("messgeraet_nachweise"));
@@ -86,7 +96,8 @@ async fn kette_mit_100_000_bloecken_bleibt_klein() {
     let app = anwendung(Bestand::aus_quellen([(
         ModellName::neu("kette"),
         Quelle::Text(kette),
-    )]));
+    )]))
+    .await;
     for adresse in [
         "/modell/kette",
         "/modell/kette?bekannt=x100:1&gesucht=x166",
@@ -112,7 +123,7 @@ const ABGLEICH: &str = "/modell/messgeraet_feld/abgleich?reihe=Feld_ab_zwei\
 
 #[tokio::test]
 async fn abgleichseite() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), "/modell/messgeraet_feld/abgleich").await;
     assert_eq!(status, StatusCode::OK);
     for teil in ["<h2>Eingabe</h2>", "Feld_gewichtet", "Noch kein Abgleich"] {
@@ -134,7 +145,7 @@ async fn abgleichseite() {
 
 #[tokio::test]
 async fn arbeitsseite_mit_verlauf() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), FRAGE_A).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
@@ -160,7 +171,7 @@ async fn arbeitsseite_mit_verlauf() {
 
 #[tokio::test]
 async fn namen_mit_umlauten() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, _) = hole(app.clone(), "/modell/messger%C3%A4t_umlaute").await;
     assert_eq!(status, StatusCode::OK);
     let (status, _) = hole(app.clone(), "/modell/messger%C3%A4t_gibt_es_nicht").await;
@@ -186,7 +197,7 @@ async fn namen_mit_umlauten() {
 
 #[tokio::test]
 async fn zusatzblock_in_der_adresse() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let adresse = "/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01\
         &bekannt=b:0.076&bekannt=h:0.0133&bekannt=E:210e9&bekannt=rho:7850&gesucht=eps\
         &zusatz=Probe%3A%20eps*E%20%3C%3D%20200e6&nachweis=Probe&start=Bezug";
