@@ -33,6 +33,7 @@ use std::fmt;
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, Kennung, TypVec, ZusatzId};
+use crate::kennlinie::Kennlinie;
 use crate::modell::{Block, Inhalt, Modell};
 use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
 
@@ -110,7 +111,7 @@ impl<'m> Struktur<'m> {
         let mut nur_bedingung = HashMap::new();
         for (id, block) in modell.bloecke().iter() {
             match block.inhalt() {
-                Inhalt::Gleichung { .. } => {
+                Inhalt::Gleichung { .. } | Inhalt::Kennlinie(_) => {
                     paare_b.extend(block.ports().into_iter().map(|g| (id, g)));
                 }
                 Inhalt::Faelle(faelle) => {
@@ -298,7 +299,8 @@ fn nachweis_ports(
                 | Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
-                | Inhalt::Faelle(_) => Err(StrukturFehler::KeineUngleichung {
+                | Inhalt::Faelle(_)
+                | Inhalt::Kennlinie(_) => Err(StrukturFehler::KeineUngleichung {
                     block: Blockname::Modell(eintrag.name().to_owned()),
                 }),
             }
@@ -349,7 +351,8 @@ fn bedingungsgroessen(
                 | Inhalt::Ungleichung { .. }
                 | Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. },
+                | Inhalt::Staerke { .. }
+                | Inhalt::Kennlinie(_),
             )
             | None => Vec::new(),
         },
@@ -696,6 +699,8 @@ pub(crate) enum Seiten<'a> {
     Ungleichung(&'a Ausdruck, &'a Ausdruck),
     /// Ein Fallblock.
     Faelle(&'a Faelle),
+    /// Eine Kennlinie.
+    Kennlinie(&'a Kennlinie),
     /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage, Stärke).
     Keine,
 }
@@ -783,6 +788,7 @@ impl<'m> GepruefteFrage<'m> {
                 Inhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
                 Inhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
                 Inhalt::Faelle(faelle) => Seiten::Faelle(faelle),
+                Inhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
                 Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } | Inhalt::Staerke { .. } => {
                     Seiten::Keine
                 }

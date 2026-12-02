@@ -74,6 +74,19 @@ pub(crate) fn block_info(modell: &Modell, block: &Block) -> BlockInfo {
                 .collect::<Vec<_>>()
                 .join("; "),
         ),
+        // Eine Kennlinie legt Werte fest wie eine Gleichung; im Text Größen und Bereich.
+        Inhalt::Kennlinie(kennlinie) => {
+            let (von, bis) = kennlinie.bereich();
+            (
+                BlockForm::Gleichung,
+                format!(
+                    "kennlinie {} ueber {} von {von} bis {bis}, {} Stützpunkte",
+                    name(kennlinie.y()),
+                    name(kennlinie.x()),
+                    kennlinie.stellen().len()
+                ),
+            )
+        }
     };
     BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),

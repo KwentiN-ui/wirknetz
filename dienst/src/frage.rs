@@ -524,6 +524,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         RechenFehler::KeineGleichung { block } | RechenFehler::Fallsprung { block, .. } => {
             rechnen(&[], &[block])
         }
+        RechenFehler::AusserhalbKennlinie { block, groesse, .. } => rechnen(&[groesse], &[block]),
         RechenFehler::NichtAuswertbar { bloecke, .. }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {

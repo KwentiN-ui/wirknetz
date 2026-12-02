@@ -368,6 +368,7 @@ fn abnahme_9_rechengang_im_fall() {
             block: stufen,
             fall: 1,
         }],
+        segmente: Vec::new(),
         ast_des_orts: false,
     };
     let Some(Schritt::Formel {

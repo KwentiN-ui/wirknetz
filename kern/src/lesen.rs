@@ -20,11 +20,16 @@
 //! stufen <Name>: <größe> ueber <größe>
 //!   bis <wert>: <wert>
 //!   sonst: <wert>
+//! kennlinie <Name>: <größe> ueber <größe>
+//!   <stelle>: <wert>
 //! ```
 //! Ein Fallblock (`faelle`) und eine Stufentabelle (`stufen`) nehmen die direkt folgenden
 //! Zeilen mit `wenn`, `sonst` beziehungsweise `bis`, `sonst` als ihre Fälle, siehe
 //! [`crate::fall`]. Ein Vergleich ist `<`, `<=`, `>` oder `>=`; `bis g` heißt `<= g`.
-//! `a >= b` wird als Ungleichung `b <= a` gespeichert.
+//! `a >= b` wird als Ungleichung `b <= a` gespeichert. Eine Kennlinie (`kennlinie`) nimmt
+//! die direkt folgenden Zeilen `<stelle>: <wert>` als Stützpunkte, siehe
+//! [`crate::kennlinie`]; eine solche Zeile beginnt mit einer Ziffer, einem Vorzeichen oder
+//! einem Punkt.
 //! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
 //! (dimensionslos: `[1]`),
 //! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
@@ -80,6 +85,7 @@ use crate::ausdruck::{self, Ausdruck, FormelFehler};
 use crate::baustein::{self, BausteinFehler, Vorlagen, Zeile};
 use crate::fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Vergleichsart};
 use crate::id::GroesseId;
+use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
     Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Zelle,
 };
@@ -201,6 +207,13 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
+    /// Die Stützpunkte ergeben keine Kennlinie.
+    Kennlinie(KennlinieFehler),
+    /// Eine Zeile `<stelle>: <wert>` steht nicht unter einer Kennlinie.
+    StuetzpunktOhneKennlinie {
+        /// Der gelesene Text.
+        text: String,
+    },
     /// Das Modell lehnt den Eintrag ab.
     Modell(ModellFehler),
     /// Fehler an Bausteinen und Teilen.
@@ -221,7 +234,7 @@ impl fmt::Display for LeseUrsache {
         match self {
             Self::UnbekannteZeile { wort } => write!(
                 f,
-                "\"{wort}\": Zeile muss mit groesse, block, faelle, stufen, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
+                "\"{wort}\": Zeile muss mit groesse, block, faelle, stufen, kennlinie, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
             ),
             Self::FallblockLeer { name } => write!(
                 f,
@@ -246,6 +259,11 @@ impl fmt::Display for LeseUrsache {
             Self::StufenKopfUnlesbar { text } => write!(
                 f,
                 "\"{text}\" ist nicht von der Form Name: größe ueber größe"
+            ),
+            Self::Kennlinie(fehler) => write!(f, "{fehler}"),
+            Self::StuetzpunktOhneKennlinie { text } => write!(
+                f,
+                "\"{text}\" steht nicht unter einer Kennlinie (kennlinie Name: größe ueber größe)"
             ),
             Self::NameFehlt => write!(f, "Name der Größe fehlt"),
             Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
@@ -306,7 +324,9 @@ impl Error for LeseFehler {
             LeseUrsache::Formel { fehler, .. } => Some(fehler),
             LeseUrsache::Modell(fehler) => Some(fehler),
             LeseUrsache::Baustein(fehler) => Some(fehler),
+            LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
+            | LeseUrsache::StuetzpunktOhneKennlinie { .. }
             | LeseUrsache::NameFehlt
             | LeseUrsache::EinheitFehlt
             | LeseUrsache::EinheitLeer
@@ -394,9 +414,9 @@ fn lies_bereich(
                     .groesse(groesse)
                     .map_err(|f| mit_zeile(zeile)(f.into()))?;
             }
-            "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" | "faelle" | "stufen" => {
-            }
-            _ if Fallzeile::von(wort).is_some() => {}
+            "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" | "faelle" | "stufen"
+            | "kennlinie" => {}
+            _ if Fallzeile::von(wort).is_some() || ist_stuetzpunkt(wort) => {}
             andere => {
                 return Err(mit_zeile(zeile)(LeseUrsache::UnbekannteZeile {
                     wort: andere.to_owned(),
@@ -450,6 +470,26 @@ fn lies_bereich(
                 .map_err(|f| mit_zeile(zeile)(f.into()))?;
             continue;
         }
+        if normalform(wort) == "kennlinie" {
+            let anfang = naechste;
+            while zeilen
+                .get(naechste)
+                .is_some_and(|&(_, w, _)| ist_stuetzpunkt(w))
+            {
+                naechste += 1;
+            }
+            let punkte = zeilen.get(anfang..naechste).unwrap_or_default();
+            let finde = |name: &str| bauer.groesse_id(name);
+            let (name, inhalt) =
+                lies_kennlinie(rest, punkte, &finde).map_err(|(nummer, ursache)| LeseFehler {
+                    zeile: nummer.unwrap_or(zeile),
+                    ursache,
+                })?;
+            bauer
+                .block(name, Inhalt::Kennlinie(inhalt))
+                .map_err(|f| mit_zeile(zeile)(f.into()))?;
+            continue;
+        }
         let ergebnis = match normalform(wort) {
             "block" => lies_block(rest, bauer),
             "punkt" => lies_punkt(rest, bauer),
@@ -459,11 +499,78 @@ fn lies_bereich(
             _ if Fallzeile::von(wort).is_some() => Err(LeseUrsache::FallzeileOhneBlock {
                 wort: wort.to_owned(),
             }),
+            _ if ist_stuetzpunkt(wort) => Err(LeseUrsache::StuetzpunktOhneKennlinie {
+                text: format!("{wort} {rest}").trim().to_owned(),
+            }),
             _ => Ok(()),
         };
         ergebnis.map_err(mit_zeile(zeile))?;
     }
     Ok(())
+}
+
+/// Ob eine Zeile mit diesem ersten Wort ein Stützpunkt `<stelle>: <wert>` ist: Sie beginnt
+/// mit einer Ziffer, einem Vorzeichen oder einem Punkt.
+fn ist_stuetzpunkt(wort: &str) -> bool {
+    wort.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
+}
+
+/// Eine Zahl eines Stützpunkts: zuerst als einfache Zahl, sonst wie ein Wert in einem Punkt
+/// (etwa `1e-3`, `2*pi`).
+fn stuetzwert(text: &str, seite: Seite) -> Result<f64, LeseUrsache> {
+    match text.trim().parse::<f64>() {
+        Ok(zahl) if zahl.is_finite() => Ok(zahl),
+        Ok(_) | Err(_) => stufenwert(text, seite),
+    }
+}
+
+/// Liest eine Kennlinie: den Kopf `Name: y ueber x` und die Stützpunktzeilen als
+/// (Zeilennummer, erstes Wort, Rest). Ein Fehler trägt die Zeile, `None` für den Kopf.
+fn lies_kennlinie(
+    kopf: &str,
+    zeilen: &[Zeile<'_>],
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<(String, Kennlinie), (Option<usize>, LeseUrsache)> {
+    let (name, rest) = name_und_rest(kopf).map_err(|u| (None, u))?;
+    let (y, x) = stufenkopf(rest, finde).map_err(|u| (None, u))?;
+    let mut punkte = Vec::with_capacity(zeilen.len());
+    for &(zeile, wort, rest) in zeilen {
+        let punkt = || {
+            // `0.01: 120` oder `0.01 : 120`: Der Doppelpunkt hängt am Wort oder steht im Rest.
+            let (stelle, wert) = match wort.split_once(':') {
+                Some((stelle, nach)) => (stelle, if nach.is_empty() { rest } else { nach }),
+                None => (
+                    wort,
+                    rest.trim_start()
+                        .strip_prefix(':')
+                        .ok_or(LeseUrsache::DoppelpunktFehlt)?,
+                ),
+            };
+            if wort
+                .split_once(':')
+                .is_some_and(|(_, nach)| !nach.is_empty())
+                && !rest.is_empty()
+            {
+                return Err(LeseUrsache::UnerwarteterText {
+                    text: rest.to_owned(),
+                });
+            }
+            Ok((
+                stuetzwert(stelle, Seite::Links)?,
+                stuetzwert(wert, Seite::Rechts)?,
+            ))
+        };
+        punkte.push(punkt().map_err(|u| (Some(zeile), u))?);
+    }
+    let kennlinie = Kennlinie::neu(y, x, &punkte).map_err(|fehler| {
+        let zeile = match fehler {
+            KennlinieFehler::NichtSteigend { punkt, .. }
+            | KennlinieFehler::NichtEndlich { punkt } => zeilen.get(punkt).map(|&(z, _, _)| z),
+            KennlinieFehler::ZuWenigPunkte { .. } => None,
+        };
+        (zeile, LeseUrsache::Kennlinie(fehler))
+    })?;
+    Ok((name.to_owned(), kennlinie))
 }
 
 /// Art eines Blocks mit Fallzeilen.
@@ -723,7 +830,8 @@ fn gleichung(
             | Inhalt::Abhaengigkeit { .. }
             | Inhalt::Richtung { .. }
             | Inhalt::Staerke { .. }
-            | Inhalt::Faelle(_),
+            | Inhalt::Faelle(_)
+            | Inhalt::Kennlinie(_),
         )
         | None => Err(LeseUrsache::FallOhneGleichung {
             text: text.trim().to_owned(),

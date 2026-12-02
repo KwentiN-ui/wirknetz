@@ -15,6 +15,7 @@ pub mod ausdruck;
 mod baustein;
 pub mod fall;
 pub mod id;
+pub mod kennlinie;
 pub mod lesen;
 pub mod modell;
 pub mod rechengang;
@@ -31,13 +32,14 @@ pub use abgleich::{
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
     FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Nachweis,
-    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Spielraum, Stuetze, Stuetzen,
-    Unschaerfe, Wirkform, Wirkung, Zustand,
+    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
+    Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
 pub use fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Vergleichsart};
 pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
+pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,

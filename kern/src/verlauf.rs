@@ -28,7 +28,9 @@
 //! danach stehen im Verlauf, ein Sprung einer gesuchten Größe also mit beiden Werten. Über
 //! den Wechsel hinweg gilt die Vorhersageprüfung nicht, danach wieder. Jeder Punkt trägt
 //! seine Fälle ([`Verlaufspunkt::faelle`]). Gibt es jenseits des Wechsels keine Lösung,
-//! endet die Seite wie sonst, der Fehler des Lösers nennt dann den Fallblock.
+//! endet die Seite wie sonst, der Fehler des Lösers nennt dann den Fallblock. Segmente
+//! einer Kennlinie wechseln ohne Ereignis; außerhalb ihrer Stellen endet die Seite mit
+//! [`RechenFehler::AusserhalbKennlinie`].
 
 use std::error::Error;
 use std::fmt;
@@ -584,7 +586,7 @@ pub struct Fallwechsel {
 }
 
 impl Fallwechsel {
-    /// Stelle des Wechsels, auf [`BISEKTION_BREITE`] in `t` genau.
+    /// Stelle des Wechsels, durch Bisektion auf 1e-7 in `t` genau.
     #[must_use]
     pub fn stelle(&self) -> Stelle {
         self.stelle

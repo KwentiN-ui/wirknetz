@@ -259,9 +259,10 @@ pub enum AbgleichFehler {
         /// Zellen ohne Unschärfe.
         ohne: usize,
     },
-    /// Fallblöcke im Ausschnitt unterstützt der Abgleich noch nicht.
+    /// Fallblöcke, Stufentabellen und Kennlinien im Ausschnitt unterstützt der Abgleich
+    /// noch nicht.
     FallblockNochNicht {
-        /// Namen der Fallblöcke.
+        /// Namen der Fallblöcke und Kennlinien.
         bloecke: Vec<Blockname>,
     },
     /// Die Frage des Abgleichs ist strukturell nicht stellbar.
@@ -305,7 +306,7 @@ impl fmt::Display for AbgleichFehler {
             }
             Self::FallblockNochNicht { bloecke } => write!(
                 f,
-                "Fallblöcke im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                "Fallblöcke und Kennlinien im Ausschnitt unterstützt der Abgleich noch nicht: {}",
                 bloecke
                     .iter()
                     .map(ToString::to_string)
@@ -1254,7 +1255,12 @@ pub fn gleiche_ab(
         .teile()
         .iter()
         .flat_map(Teil::bloecke)
-        .filter(|&b| matches!(gepruefte.seiten(b), Some(Seiten::Faelle(_))))
+        .filter(|&b| {
+            matches!(
+                gepruefte.seiten(b),
+                Some(Seiten::Faelle(_) | Seiten::Kennlinie(_))
+            )
+        })
         .map(|b| gepruefte.blockname(b))
         .collect();
     if !fallbloecke.is_empty() {

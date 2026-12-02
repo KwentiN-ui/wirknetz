@@ -53,7 +53,8 @@ impl Geladen {
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
                 | Inhalt::Gleichung { .. }
-                | Inhalt::Faelle(_) => false,
+                | Inhalt::Faelle(_)
+                | Inhalt::Kennlinie(_) => false,
             })
             .map(|(id, b)| {
                 let info = block_info(modell, b);

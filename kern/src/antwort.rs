@@ -20,6 +20,8 @@
 //!   (aller Fälle bis einschließlich des aktiven), bewertet wie ein Nachweis. Wirkung, Waage
 //!   und Stützen gelten im aktiven Fall; eine bekannte Größe, die nur über eine Bedingung
 //!   wirkt, steht daher in keiner Wirkung, aber in den Grenzabständen der Vergleiche.
+//! - **Segmente**: je Kennlinie des Ausschnitts das aktive Segment mit seinen beiden
+//!   Stützpunkten. Ein Segment ist kein Fall; Wirkungen gelten mit seiner Steigung.
 //!
 //! Aufgeführt werden nur bekannte Größen, die strukturell wirken. So bleibt die Antwort
 //! dünn, auch wenn viele Nachweise viele eigene bekannte Größen haben.
@@ -630,6 +632,42 @@ impl Fallstand {
     }
 }
 
+/// Stand einer Kennlinie am Ort: das aktive Segment mit seinen beiden Stützpunkten.
+/// Segmentwechsel sind keine Fälle; die Antwort nennt sie nur.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Segmentstand {
+    block: Blockkennung,
+    segment: usize,
+    von: (f64, f64),
+    bis: (f64, f64),
+}
+
+impl Segmentstand {
+    /// Die Kennlinie.
+    #[must_use]
+    pub fn block(&self) -> Blockkennung {
+        self.block
+    }
+
+    /// Nummer des aktiven Segments, ab 0.
+    #[must_use]
+    pub fn segment(&self) -> usize {
+        self.segment
+    }
+
+    /// Unterer Stützpunkt `(x, y)` des Segments.
+    #[must_use]
+    pub fn von(&self) -> (f64, f64) {
+        self.von
+    }
+
+    /// Oberer Stützpunkt `(x, y)` des Segments.
+    #[must_use]
+    pub fn bis(&self) -> (f64, f64) {
+        self.bis
+    }
+}
+
 /// Ein Nachweis der Frage mit seiner Bewertung oder dem Grund, warum sie fehlt.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nachweis {
@@ -716,6 +754,7 @@ pub struct Antwort {
     stuetzen: Vec<Stuetzen>,
     nachweise: Vec<Nachweis>,
     faelle: Vec<Fallstand>,
+    segmente: Vec<Segmentstand>,
     ungenutzt: Vec<ZusatzId>,
 }
 
@@ -786,11 +825,28 @@ impl Antwort {
             .iter()
             .map(|wahl| fallstand(loesung, wahl.block, wahl.fall))
             .collect::<Result<_, AntwortFehler>>()?;
+        let segmente = loesung
+            .segmente()
+            .iter()
+            .map(|wahl| {
+                let Some(Seiten::Kennlinie(kennlinie)) = frage.seiten(wahl.block) else {
+                    return Err(AntwortFehler::Intern);
+                };
+                let (von, bis) = kennlinie.enden(wahl.segment).ok_or(AntwortFehler::Intern)?;
+                Ok(Segmentstand {
+                    block: wahl.block,
+                    segment: wahl.segment,
+                    von,
+                    bis,
+                })
+            })
+            .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
             ergebnisse,
             stuetzen,
             nachweise,
             faelle,
+            segmente,
             ungenutzt: frage.ungenutzte_zusatzbloecke().to_vec(),
         })
     }
@@ -843,6 +899,19 @@ impl Antwort {
     pub fn fallstand(&self, block: impl Into<Blockkennung>) -> Option<&Fallstand> {
         let block = block.into();
         self.faelle.iter().find(|f| f.block == block)
+    }
+
+    /// Aktives Segment jeder Kennlinie des Ausschnitts, in Lösungsreihenfolge.
+    #[must_use]
+    pub fn segmente(&self) -> &[Segmentstand] {
+        &self.segmente
+    }
+
+    /// Aktives Segment einer bestimmten Kennlinie.
+    #[must_use]
+    pub fn segmentstand(&self, block: impl Into<Blockkennung>) -> Option<&Segmentstand> {
+        let block = block.into();
+        self.segmente.iter().find(|s| s.block == block)
     }
 
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht

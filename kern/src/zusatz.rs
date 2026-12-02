@@ -148,7 +148,8 @@ impl Zusatzblock {
                 Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
-                | Inhalt::Faelle(_),
+                | Inhalt::Faelle(_)
+                | Inhalt::Kennlinie(_),
             )
             | None => {
                 return Err(ZusatzFehler::KeinVergleich {
