@@ -134,3 +134,14 @@ td.satz { color: var(--leise); }
 @media (max-width: 62rem) { .arbeit { grid-template-columns: 1fr; } }
 p.verletzt { color: var(--senkt); font-weight: 600; }
 .bereich-angabe { color: var(--grau, #666); font-size: 0.85em; margin-left: 0.4em; white-space: nowrap; }
+.rechengang { margin: 0.4rem 0 0.8rem; }
+.rechengang > summary { cursor: pointer; color: var(--akzent); }
+table.gang td { vertical-align: baseline; }
+table.gang td.formel { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+table.gang td.block { color: var(--leise); font-size: 0.85rem; }
+table.gang tr.numerisch td.formel { font-family: system-ui, sans-serif; color: var(--leise); }
+.rechengang .bekannt { color: var(--text); font-weight: 600; }
+.rechengang .berechnet { color: var(--akzent); font-style: italic; }
+.rechengang .ast { display: block; font-family: system-ui, sans-serif; font-size: 0.8rem; color: var(--senkt); }
+.gang-legende { font-size: 0.85rem; color: var(--leise); margin: 0.3rem 0; }
+.eingesetzt, .naeherung { margin: 0.4rem 0; overflow-wrap: anywhere; }

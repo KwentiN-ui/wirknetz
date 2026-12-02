@@ -167,6 +167,7 @@ pub fn Arbeitsseite() -> impl IntoView {
         },
     );
     provide_context(VerlaufStand { wahl, ergebnis });
+    provide_context(crate::rechengang::GangStand::neu(frage, abfrage));
     let bild = bild_ressource(frage, abfrage);
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
@@ -879,7 +880,7 @@ fn ZusatzEintrag(
 /// Legt den Text in die Zwischenablage, wo der Browser es erlaubt; sonst bleibt die
 /// gezeigte Zeile zum Kopieren.
 #[cfg(feature = "hydrate")]
-fn in_zwischenablage(text: &str) {
+pub(crate) fn in_zwischenablage(text: &str) {
     use web_sys::wasm_bindgen::JsValue;
     use web_sys::wasm_bindgen::closure::Closure;
 
@@ -899,7 +900,7 @@ fn in_zwischenablage(text: &str) {
 }
 
 #[cfg(not(feature = "hydrate"))]
-fn in_zwischenablage(_: &str) {}
+pub(crate) fn in_zwischenablage(_: &str) {}
 
 /// `true`, wenn eine bekannte Größe der Tabelle einen anderen Wert hat als der Punkt.
 fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
@@ -920,7 +921,7 @@ fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
 }
 
 /// Abfrageteil der Frage mit der Ansicht der Adresse: gewählter Verlauf, seine Spanne und
-/// aufgeklappte Teile bleiben beim Erkunden stehen.
+/// aufgeklappte Teile und Rechengänge bleiben beim Erkunden stehen.
 fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
     let mut paare: ParamsMap = frage.als_abfrage().into_iter().collect();
     for k in [
@@ -928,6 +929,7 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         protokoll::FAKTOREN_SCHLUESSEL,
         protokoll::WERTE_SCHLUESSEL,
         protokoll::OFFEN_SCHLUESSEL,
+        protokoll::GANG_SCHLUESSEL,
     ] {
         for w in abfrage.get_all(k).unwrap_or_default() {
             paare.insert(k, w);

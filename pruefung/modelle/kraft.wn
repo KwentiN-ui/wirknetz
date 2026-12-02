@@ -1,0 +1,10 @@
+# Kleines Modell für die Klickfolgen zum Rechengang (pruefung/rechengang.js):
+# eingesetzt ergibt sig = m*g/A.
+groesse m   [kg]     "Masse"
+groesse g   [m/s^2]  "Fallbeschleunigung"
+groesse A   [m^2]    "Querschnitt"
+groesse F   [N]      "Gewichtskraft"
+groesse sig [Pa]     "Spannung"
+block Last:     F = m*g
+block Spannung: sig = F/A
+punkt Start: m = 2, g = 9.81, A = 0.01

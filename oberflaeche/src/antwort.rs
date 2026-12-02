@@ -12,6 +12,7 @@ use protokoll::{
 
 use crate::arbeit::Hervor;
 use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
+use crate::rechengang::RechengangBereich;
 use crate::teile::{
     Balken, Meldung, MeldungArt, Rest, blockname, gezeigt, groessenname, mit_einheit, mit_pfad_und,
     richtung, zustand,
@@ -174,6 +175,7 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                 </table>
                 <Rest gezeigt gesamt/>
                 <VerlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
+                <RechengangBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
             }
         })
         .collect_view()

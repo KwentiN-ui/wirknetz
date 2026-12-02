@@ -17,6 +17,7 @@ mod fehler;
 mod frage;
 mod herkunft;
 mod kennung;
+mod rechengang;
 mod verlauf;
 
 pub use abgleich::{
@@ -39,6 +40,10 @@ pub use frage::{
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{
     BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName, TeilName, TeilPfad,
+};
+pub use rechengang::{
+    Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
+    RechengangAnfrage, RechengangAntwort, Schritt, Term,
 };
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,

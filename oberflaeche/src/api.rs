@@ -52,8 +52,8 @@ mod endpunkte {
     use leptos::server_fn::codec::Json;
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BildAnfrage, BlockInfo, Blockbild, Frage,
-        FrageFehler, GroesseInfo, Liste, ModellEintrag, SuchAnfrage, VerlaufAnfrage,
-        VerlaufAntwort,
+        FrageFehler, GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort,
+        SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
@@ -166,6 +166,17 @@ mod endpunkte {
         anfrage: VerlaufAnfrage,
     ) -> Result<Result<VerlaufAntwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.verlauf(&anfrage)).await
+    }
+
+    /// Rechengang einer gesuchten Größe.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler des Rechengangs stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn rechengang_rechnen(
+        anfrage: RechengangAnfrage,
+    ) -> Result<Result<RechengangAntwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.rechengang(&anfrage)).await
     }
 
     /// Datenreihen, Punkte und Vorschläge für die Abgleichseite, dazu die Angaben zu den
