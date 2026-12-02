@@ -1064,7 +1064,9 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// frühere Teile bleiben.
     ///
     /// Eindeutigkeit ist nicht zugesichert: Hat ein Teil mehrere Lösungen in den Bereichen,
-    /// liefert der Löser die vom Start aus gefundene.
+    /// liefert der Löser die vom Start aus gefundene. Das gilt auch für Fallblöcke: Sind
+    /// zwei Fälle stimmig (die Lösung im einen Fall erfüllt dessen Bedingung, die im anderen
+    /// ebenso), nimmt der Löser ohne Meldung den, in dem er vom Start aus landet.
     ///
     /// # Errors
     /// [`RechenFehler::KeineLoesung`], wenn ein Teil bei allen Anläufen scheitert;

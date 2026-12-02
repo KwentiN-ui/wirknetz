@@ -36,7 +36,7 @@ pub use antwort::{
 };
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
-pub use fall::{Bedingung, Faelle, Fall, FallFehler, Fallwahl, Vergleichsart};
+pub use fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Vergleichsart};
 pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{

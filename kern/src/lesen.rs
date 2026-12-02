@@ -78,7 +78,7 @@ use std::collections::HashSet;
 
 use crate::ausdruck::{self, Ausdruck, FormelFehler};
 use crate::baustein::{self, BausteinFehler, Vorlagen, Zeile};
-use crate::fall::{Bedingung, Faelle, Fall, FallFehler, Vergleich, Vergleichsart};
+use crate::fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Vergleichsart};
 use crate::id::GroesseId;
 use crate::modell::{
     Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Zelle,
@@ -640,7 +640,7 @@ fn bis_fall(
     let wert = stufenwert(wert_text, Seite::Rechts)?;
     Ok(Fall::neu(
         format!("bis {}", grenze_text.trim()),
-        Bedingung::Wenn(vec![Vergleich {
+        Bedingung::Wenn(vec![Fallvergleich {
             links: Ausdruck::Groesse(ueber),
             art: Vergleichsart::KleinerGleich,
             rechts: Ausdruck::Zahl(grenze),
@@ -736,7 +736,7 @@ fn gleichung(
 fn lies_bedingung(
     text: &str,
     finde: &dyn Fn(&str) -> Option<GroesseId>,
-) -> Result<Vec<Vergleich>, LeseUrsache> {
+) -> Result<Vec<Fallvergleich>, LeseUrsache> {
     let normal = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let unlesbar = || LeseUrsache::BedingungUnlesbar {
         text: normal.clone(),
@@ -766,7 +766,7 @@ fn lies_bedingung(
         }
         let links = teil.get(..stelle).ok_or_else(unlesbar)?;
         let rechts = teil.get(stelle + laenge..).ok_or_else(unlesbar)?;
-        vergleiche.push(Vergleich {
+        vergleiche.push(Fallvergleich {
             links: formel(finde, links, Seite::Links)?,
             art,
             rechts: formel(finde, rechts, Seite::Rechts)?,

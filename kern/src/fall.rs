@@ -3,7 +3,7 @@
 //! Ein Fallblock ([`Faelle`]) ist eine geordnete Liste von [`Fall`]en. Jeder Fall hat eine
 //! [`Bedingung`] und genau eine Gleichung. Es gilt der erste Fall, dessen Bedingung zutrifft;
 //! ein Fall `sonst` darf nur als letzter stehen. Eine Bedingung ist ein oder mehrere
-//! [`Vergleich`]e, die alle zutreffen müssen (`und`).
+//! [`Fallvergleich`]e, die alle zutreffen müssen (`und`).
 //!
 //! ```text
 //! faelle Name:
@@ -64,7 +64,7 @@ impl Vergleichsart {
 
 /// Ein Vergleich `links <art> rechts` in einer Bedingung.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Vergleich {
+pub struct Fallvergleich {
     /// Linke Seite.
     pub links: Ausdruck,
     /// Art des Vergleichs.
@@ -73,7 +73,7 @@ pub struct Vergleich {
     pub rechts: Ausdruck,
 }
 
-impl Vergleich {
+impl Fallvergleich {
     /// Ob der Vergleich bei dieser Belegung zutrifft; `None`, wenn eine Seite keinen Wert
     /// hat.
     pub fn gilt<F>(&self, belegung: &F) -> Option<bool>
@@ -111,7 +111,7 @@ impl Vergleich {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Bedingung {
     /// Alle Vergleiche müssen zutreffen; mindestens einer.
-    Wenn(Vec<Vergleich>),
+    Wenn(Vec<Fallvergleich>),
     /// Trifft immer zu; nur als letzter Fall.
     Sonst,
 }
@@ -119,7 +119,7 @@ pub enum Bedingung {
 impl Bedingung {
     /// Die Vergleiche; leer für `sonst`.
     #[must_use]
-    pub fn vergleiche(&self) -> &[Vergleich] {
+    pub fn vergleiche(&self) -> &[Fallvergleich] {
         match self {
             Self::Wenn(vergleiche) => vergleiche,
             Self::Sonst => &[],
