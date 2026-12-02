@@ -118,6 +118,12 @@ pub enum Funktion {
     Ln,
     /// Quadratwurzel.
     Sqrt,
+    /// Arkussinus, Hauptwert in `[-pi/2, pi/2]`.
+    Asin,
+    /// Arkuskosinus, Hauptwert in `[0, pi]`.
+    Acos,
+    /// Arkustangens, Hauptwert in `(-pi/2, pi/2)`.
+    Atan,
 }
 
 impl Funktion {
@@ -129,6 +135,9 @@ impl Funktion {
             "exp" => Self::Exp,
             "ln" => Self::Ln,
             "sqrt" => Self::Sqrt,
+            "asin" => Self::Asin,
+            "acos" => Self::Acos,
+            "atan" => Self::Atan,
             _ => return None,
         })
     }
@@ -143,6 +152,9 @@ impl Funktion {
             Self::Exp => "exp",
             Self::Ln => "ln",
             Self::Sqrt => "sqrt",
+            Self::Asin => "asin",
+            Self::Acos => "acos",
+            Self::Atan => "atan",
         }
     }
 
@@ -154,6 +166,9 @@ impl Funktion {
             Self::Exp => x.exp(),
             Self::Ln => x.ln(),
             Self::Sqrt => x.sqrt(),
+            Self::Asin => x.asin(),
+            Self::Acos => x.acos(),
+            Self::Atan => x.atan(),
         }
     }
 }
@@ -236,6 +251,23 @@ fn pot(a: Ausdruck, b: Ausdruck) -> Ausdruck {
     }
 }
 
+/// Minus eines vereinfachten Ausdrucks: Zahlen gefaltet, doppeltes Minus aufgehoben.
+fn einfach_neg(a: Ausdruck) -> Ausdruck {
+    match a {
+        Zahl(x) => Zahl(-x),
+        Neg(innen) => *innen,
+        andere => Neg(Box::new(andere)),
+    }
+}
+
+/// `sqrt(1 - a^2)`, für die Ableitungen von `asin` und `acos`.
+fn wurzel_eins_minus_quadrat(a: &Ausdruck) -> Ausdruck {
+    Fkt(
+        Funktion::Sqrt,
+        Box::new(sub(Zahl(1.0), pot(a.clone(), Zahl(2.0)))),
+    )
+}
+
 fn neg(a: Ausdruck) -> Ausdruck {
     match a {
         Zahl(x) => Zahl(-x),
@@ -312,6 +344,10 @@ impl Ausdruck {
                     Funktion::Exp => self.clone(),
                     Funktion::Ln => div(Zahl(1.0), (**a).clone()),
                     Funktion::Sqrt => div(Zahl(0.5), self.clone()),
+                    // asin' = 1/sqrt(1 - a^2), acos' = -1/sqrt(1 - a^2), atan' = 1/(1 + a^2)
+                    Funktion::Asin => div(Zahl(1.0), wurzel_eins_minus_quadrat(a)),
+                    Funktion::Acos => neg(div(Zahl(1.0), wurzel_eins_minus_quadrat(a))),
+                    Funktion::Atan => div(Zahl(1.0), add(Zahl(1.0), pot((**a).clone(), Zahl(2.0)))),
                 };
                 mul(aussen, a.ableitung(nach))
             }
@@ -342,6 +378,81 @@ impl Ausdruck {
             Div(x, y) => Div(b(x)?, b(y)?),
             Pot(x, y) => Pot(b(x)?, b(y)?),
         })
+    }
+
+    /// Wie oft die Größe `groesse` im Ausdruck vorkommt.
+    #[must_use]
+    pub fn vorkommen(&self, groesse: GroesseId) -> usize {
+        match self {
+            Zahl(_) => 0,
+            Groesse(id) => usize::from(*id == groesse),
+            Neg(a) | Fkt(_, a) => a.vorkommen(groesse),
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
+                a.vorkommen(groesse) + b.vorkommen(groesse)
+            }
+        }
+    }
+
+    /// Anzahl der Knoten des Baums: Zahlen, Größen, Rechenzeichen und Funktionen.
+    #[must_use]
+    pub fn knoten(&self) -> usize {
+        match self {
+            Zahl(_) | Groesse(_) => 1,
+            Neg(a) | Fkt(_, a) => 1 + a.knoten(),
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
+                1 + a.knoten() + b.knoten()
+            }
+        }
+    }
+
+    /// Derselbe Ausdruck, nur so weit vereinfacht, dass umgestellte Formeln lesbar bleiben:
+    /// Rechnungen nur mit Zahlen gefaltet (wenn das Ergebnis endlich ist), `x*1`, `1*x`,
+    /// `x/1`, `x+0`, `0+x`, `x-0`, `x^1` weggelassen, `--x` zu `x`, `0-x` zu `-x`,
+    /// `a+(-b)` zu `a-b` und `a-(-b)` zu `a+b`. Kein Ausmultiplizieren, kein Kürzen, und
+    /// `0*x` bleibt stehen, weil es für unendliches `x` nicht 0 ist. Funktionen von Zahlen
+    /// bleiben stehen, damit etwa `ln(2)` lesbar bleibt. Jede Regel erhält den Wert.
+    #[must_use]
+    pub fn vereinfacht(&self) -> Ausdruck {
+        let falte = |wert: f64, sonst: Ausdruck| {
+            if wert.is_finite() { Zahl(wert) } else { sonst }
+        };
+        let kiste = Box::new;
+        match self {
+            Zahl(x) => Zahl(*x),
+            Groesse(id) => Groesse(*id),
+            Neg(a) => einfach_neg(a.vereinfacht()),
+            Fkt(f, a) => Fkt(*f, kiste(a.vereinfacht())),
+            Add(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
+                (Zahl(p), Zahl(q)) => falte(p + q, Add(kiste(Zahl(p)), kiste(Zahl(q)))),
+                (Zahl(p), y) if ist(p, 0.0) => y,
+                (x, Zahl(q)) if ist(q, 0.0) => x,
+                (x, Neg(y)) => Sub(kiste(x), y),
+                (x, y) => Add(kiste(x), kiste(y)),
+            },
+            Sub(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
+                (Zahl(p), Zahl(q)) => falte(p - q, Sub(kiste(Zahl(p)), kiste(Zahl(q)))),
+                (x, Zahl(q)) if ist(q, 0.0) => x,
+                (Zahl(p), y) if ist(p, 0.0) => einfach_neg(y),
+                (x, Neg(y)) => Add(kiste(x), y),
+                (x, y) => Sub(kiste(x), kiste(y)),
+            },
+            Mul(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
+                (Zahl(p), Zahl(q)) => falte(p * q, Mul(kiste(Zahl(p)), kiste(Zahl(q)))),
+                (Zahl(p), y) if ist(p, 1.0) => y,
+                (x, Zahl(q)) if ist(q, 1.0) => x,
+                (x, y) => Mul(kiste(x), kiste(y)),
+            },
+            Div(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
+                (Zahl(p), Zahl(q)) => falte(p / q, Div(kiste(Zahl(p)), kiste(Zahl(q)))),
+                (x, Zahl(q)) if ist(q, 1.0) => x,
+                (x, y) => Div(kiste(x), kiste(y)),
+            },
+            Pot(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
+                (Zahl(p), Zahl(q)) => falte(p.powf(q), Pot(kiste(Zahl(p)), kiste(Zahl(q)))),
+                (x, Zahl(q)) if ist(q, 1.0) => x,
+                (x, y) => Pot(kiste(x), kiste(y)),
+            },
+        }
     }
 
     pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId>) {
@@ -983,6 +1094,7 @@ mod tests {
             "sqrt(x) * exp(-y) + ln(x*y)",
             "x^y",
             "sin(x) * cos(y)",
+            "asin(x/3) + acos(y/2) * atan(x*y)",
             "48*E*x/y^3",
             "-x^-0.75 * (y - 3)^2",
         ];
@@ -1005,6 +1117,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn vereinfachen_erhaelt_den_wert() {
+        let formeln = [
+            ("x*1 + 0 - (0 - y)", "x + y"),
+            ("1*x/1 - 0", "x"),
+            ("(x + 0)^1 * (2 + 3)", "x * 5"),
+            ("--x + -(-(y))", "x + y"),
+            ("0 - x - -y", "-x + y"),
+            ("x + -y", "x - y"),
+            ("2^3 * ln(2) / (4 - 2)", "8 * ln(2) / 2"),
+            ("0*x + y/1", "0*x + y"),
+            ("sin(x*1)^1 - E*0", "sin(x) - E*0"),
+            ("x^(1/0)", "x^(1/0)"),
+        ];
+        // Kleiner fester Zufallsgenerator (lineare Kongruenz), Werte in (-3, 3).
+        let mut zustand: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut zufall = || {
+            zustand = zustand
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let anteil = f64::from(u32::try_from(zustand >> 40).unwrap()) / f64::from(1_u32 << 24);
+            6.0 * anteil - 3.0
+        };
+        for (formel, soll) in formeln {
+            let ausdruck = lies_test(formel);
+            let einfach = ausdruck.vereinfacht();
+            assert_eq!(einfach, lies_test(soll).vereinfacht(), "{formel}");
+            assert!(einfach.knoten() <= ausdruck.knoten(), "{formel}");
+            for _ in 0..200 {
+                let werte = [zufall(), zufall(), zufall(), zufall()];
+                let tabelle = |g: GroesseId| werte.get(g.nummer()).copied();
+                let a = ausdruck.wert(&tabelle).unwrap();
+                let b = einfach.wert(&tabelle).unwrap();
+                assert!(
+                    a == b || (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-14 * a.abs(),
+                    "{formel} bei {werte:?}: {a} gegen {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn zaehlt_vorkommen_und_knoten() {
+        let ausdruck = lies_test("x * (x + y) - sin(x)");
+        assert_eq!(ausdruck.vorkommen(id(0)), 3);
+        assert_eq!(ausdruck.vorkommen(id(1)), 1);
+        assert_eq!(ausdruck.vorkommen(id(2)), 0);
+        assert_eq!(ausdruck.knoten(), 8);
     }
 
     #[test]

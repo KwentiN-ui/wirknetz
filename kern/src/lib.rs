@@ -16,6 +16,7 @@ mod baustein;
 pub mod id;
 pub mod lesen;
 pub mod modell;
+pub mod rechengang;
 pub mod rechnen;
 pub mod struktur;
 pub mod verlauf;
@@ -38,6 +39,10 @@ pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,
     Punkt, Rand, StaerkePort, TeilKnoten, Wertart, Zelle,
+};
+pub use rechengang::{
+    Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Naeherung, Rechengang, Schritt, Term,
+    Weg,
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
