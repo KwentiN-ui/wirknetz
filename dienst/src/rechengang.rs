@@ -120,8 +120,10 @@ struct Schreiber<'s, 'g> {
 }
 
 impl Schreiber<'_, '_> {
-    fn wert(&self, g: GroesseId) -> f64 {
-        self.loesung.wert(g).unwrap_or(f64::NAN)
+    fn wert(&self, g: GroesseId) -> Result<f64, FrageFehler> {
+        self.loesung.wert(g).ok_or_else(|| FrageFehler::Intern {
+            text: "Größe eines Schritts ohne gelösten Wert".to_owned(),
+        })
     }
 
     fn schritt(&mut self, s: &wirknetz_kern::Schritt) -> Result<Schritt, FrageFehler> {
@@ -133,7 +135,7 @@ impl Schreiber<'_, '_> {
                 gueltigkeit: g,
             } => Schritt::Formel {
                 groesse: self.t.g(*groesse)?,
-                wert: self.wert(*groesse),
+                wert: self.wert(*groesse)?,
                 block: self.t.b(*block)?,
                 formel: self.formel(ausdruck)?,
                 gueltigkeit: gueltigkeit(*g),
@@ -144,7 +146,7 @@ impl Schreiber<'_, '_> {
                 grund: g,
             } => Schritt::Numerisch {
                 groesse: self.t.g(*groesse)?,
-                wert: self.wert(*groesse),
+                wert: self.wert(*groesse)?,
                 block: self.t.b(*block)?,
                 grund: grund(*g),
             },
@@ -155,7 +157,7 @@ impl Schreiber<'_, '_> {
                         Ok(Paar {
                             block: self.t.b(*b)?,
                             groesse: self.t.g(*g)?,
-                            wert: self.wert(*g),
+                            wert: self.wert(*g)?,
                         })
                     })
                     .collect::<Result<_, FrageFehler>>()?,

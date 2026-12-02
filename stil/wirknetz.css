@@ -136,12 +136,17 @@ p.verletzt { color: var(--senkt); font-weight: 600; }
 .bereich-angabe { color: var(--grau, #666); font-size: 0.85em; margin-left: 0.4em; white-space: nowrap; }
 .rechengang { margin: 0.4rem 0 0.8rem; }
 .rechengang > summary { cursor: pointer; color: var(--akzent); }
+.gang-rahmen { overflow-x: auto; }
+table.gang { width: 100%; }
 table.gang td { vertical-align: baseline; }
-table.gang td.formel { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
-table.gang td.block { color: var(--leise); font-size: 0.85rem; }
+table.gang td.name { white-space: nowrap; }
+table.gang td.formel { width: 100%; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; overflow-wrap: normal; word-break: normal; }
+table.gang td.zahl .block { display: block; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; font-family: system-ui, sans-serif; font-size: 0.75em; color: var(--leise); }
+table.gang td.zahl .block .name { font-family: inherit; }
 table.gang tr.numerisch td.formel { font-family: system-ui, sans-serif; color: var(--leise); }
+.rechengang .bekannt, .rechengang .berechnet { white-space: nowrap; }
 .rechengang .bekannt { color: var(--text); font-weight: 600; }
 .rechengang .berechnet { color: var(--akzent); font-style: italic; }
-.rechengang .ast { display: block; font-family: system-ui, sans-serif; font-size: 0.8rem; color: var(--senkt); }
+.rechengang .ast { display: block; font-family: system-ui, sans-serif; font-size: 0.8rem; color: var(--leise); }
 .gang-legende { font-size: 0.85rem; color: var(--leise); margin: 0.3rem 0; }
-.eingesetzt, .naeherung { margin: 0.4rem 0; overflow-wrap: anywhere; }
+.eingesetzt, .naeherung { margin: 0.4rem 0; }

@@ -157,9 +157,9 @@ fn inhalt(g: &RechengangAntwort, modell: &ModellName) -> AnyView {
             <span class="berechnet">"aus einem früheren Schritt"</span>
             " " <button class="kopieren" on:click=kopieren>"Als Text kopieren"</button>
         </p>
-        <table class="gang">
+        <div class="gang-rahmen"><table class="gang">
             <tbody>{zeilen}</tbody>
-        </table>
+        </table></div>
         {(mehr > 0).then(|| view! { <p class="rest">{format!("… und {mehr} weitere Schritte")}</p> })}
         <p class="eingesetzt">{eingesetzt(g)}</p>
         {naeherung(g, modell)}
@@ -217,8 +217,10 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
                     "= " {formel_ansicht(formel, v)}
                     {(*gueltigkeit == Gueltigkeit::AstDesOrts).then(|| view! { <span class="ast">{AST}</span> })}
                 </td>
-                <td class="zahl">{wert_mit_einheit(v, groesse, *wert)}</td>
-                <td class="block">{block(b, v)}</td>
+                <td class="zahl">
+                    {wert_mit_einheit(v, groesse, *wert)}
+                    <span class="block">{block(b, v)}</span>
+                </td>
             </tr>
         }
         .into_any(),
@@ -231,8 +233,10 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
             <tr class="numerisch">
                 <td class="name">{groessenname(groesse, v)}</td>
                 <td class="formel">{numerisch_satz(groesse, b, *grund)}</td>
-                <td class="zahl">{wert_mit_einheit(v, groesse, *wert)}</td>
-                <td class="block">{block(b, v)}</td>
+                <td class="zahl">
+                    {wert_mit_einheit(v, groesse, *wert)}
+                    <span class="block">{block(b, v)}</span>
+                </td>
             </tr>
         }
         .into_any(),
@@ -247,7 +251,6 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
                     <td class="name">{namen.join(", ")}</td>
                     <td class="formel">{gemeinsam_satz(s)}</td>
                     <td class="zahl">{werte.join(", ")}</td>
-                    <td class="block"></td>
                 </tr>
             }
             .into_any()
