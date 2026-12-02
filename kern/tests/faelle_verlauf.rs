@@ -54,13 +54,9 @@ const LINIENLAST: f64 = 205.0593e-3 / (0.035 * 0.063) * 1.1;
 /// Die beiden Punkte direkt an einem Wechsel, unterhalb und oberhalb.
 fn an_der_stelle(v: &Verlauf, w: &Fallwechsel) -> (usize, usize) {
     let f = faktor(w.stelle());
-    let oben = v
-        .punkte()
-        .iter()
-        .position(|p| faktor(p.stelle()) > f)
-        .unwrap();
-    assert!(oben > 0);
-    let unten = oben - 1;
+    let (unten, oben) = (w.punkt_unten(), w.punkt_oben());
+    assert_eq!(oben, unten + 1);
+    assert!(faktor(v.punkte()[unten].stelle()) <= f && f <= faktor(v.punkte()[oben].stelle()));
     let breite = faktor(v.punkte()[oben].stelle()) / faktor(v.punkte()[unten].stelle()) - 1.0;
     assert!(breite < 1e-6, "Punkte am Wechsel {breite} auseinander");
     (unten, oben)

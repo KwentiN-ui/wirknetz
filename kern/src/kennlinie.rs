@@ -12,7 +12,8 @@
 //! Stellen hat die Kennlinie keinen Wert; sie wird nicht fortgesetzt. Ein Segment ist das
 //! Stück zwischen zwei benachbarten Stützpunkten; gesucht wird es durch Halbieren, also
 //! logarithmisch in der Zahl der Punkte. An einer Stützstelle gilt das Segment darüber,
-//! an der letzten das letzte.
+//! an der letzten das letzte. Ist die Kennlinie nicht monoton, kann `x` aus `y` mehrere
+//! Lösungen haben; der Löser liefert die vom Start aus gefundene.
 
 use std::error::Error;
 use std::fmt;
@@ -28,6 +29,8 @@ pub struct Kennlinie {
     x: GroesseId,
     stellen: Arc<[f64]>,
     werte: Arc<[f64]>,
+    /// Kleinster und größter Stützwert.
+    wertebereich: (f64, f64),
 }
 
 /// Warum Stützpunkte keine Kennlinie ergeben.
@@ -107,11 +110,17 @@ impl Kennlinie {
             }
             vorher = Some(stelle);
         }
+        let wertebereich = punkte
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+                (a.min(p.1), b.max(p.1))
+            });
         Ok(Self {
             y,
             x,
             stellen: punkte.iter().map(|p| p.0).collect(),
             werte: punkte.iter().map(|p| p.1).collect(),
+            wertebereich,
         })
     }
 
@@ -146,6 +155,12 @@ impl Kennlinie {
             self.stellen.first().copied().unwrap_or(f64::NAN),
             self.stellen.last().copied().unwrap_or(f64::NAN),
         )
+    }
+
+    /// Kleinster und größter Stützwert.
+    #[must_use]
+    pub fn wertebereich(&self) -> (f64, f64) {
+        self.wertebereich
     }
 
     /// Zahl der Segmente, eins weniger als Stützpunkte.
@@ -199,6 +214,7 @@ impl Kennlinie {
             x: neu(self.x)?,
             stellen: Arc::clone(&self.stellen),
             werte: Arc::clone(&self.werte),
+            wertebereich: self.wertebereich,
         })
     }
 }

@@ -583,13 +583,31 @@ pub struct Fallwechsel {
     block: Blockkennung,
     von: usize,
     nach: usize,
+    unten: usize,
+    oben: usize,
 }
 
 impl Fallwechsel {
-    /// Stelle des Wechsels, durch Bisektion auf 1e-7 in `t` genau.
+    /// Stelle des Wechsels: die Mitte der letzten Klammer der Bisektion, deren Breite in
+    /// `t` unter 1e-7 liegt. Die wahre Grenze liegt also höchstens 5e-8 in `t` daneben
+    /// (über Faktoren relativ, über Werte in Bereichsbreiten). Die beiden Enden der Klammer
+    /// sind die Punkte [`Fallwechsel::punkt_unten`] und [`Fallwechsel::punkt_oben`].
     #[must_use]
     pub fn stelle(&self) -> Stelle {
         self.stelle
+    }
+
+    /// Index in [`Verlauf::punkte`] des Punkts direkt unterhalb der Stelle, im Fall `von`.
+    #[must_use]
+    pub fn punkt_unten(&self) -> usize {
+        self.unten
+    }
+
+    /// Index in [`Verlauf::punkte`] des Punkts direkt oberhalb der Stelle, im Fall `nach`;
+    /// stets `punkt_unten() + 1`.
+    #[must_use]
+    pub fn punkt_oben(&self) -> usize {
+        self.oben
     }
 
     /// Der Fallblock.
@@ -1005,6 +1023,9 @@ impl Rechner<'_, '_> {
                         block: n.block,
                         von,
                         nach,
+                        // Gesetzt, wenn die Punkte des Verlaufs stehen.
+                        unten: 0,
+                        oben: 0,
                     }
                 })
             })
@@ -1414,6 +1435,11 @@ pub fn verlauf(
         .collect();
     punkte.push(ort.punkt);
     punkte.extend(oben_seite.staende.into_iter().map(|s| s.punkt));
+    for w in &mut fallwechsel {
+        let stelle = w.stelle.zahl();
+        w.oben = punkte.partition_point(|p| p.zahl() < stelle);
+        w.unten = w.oben.checked_sub(1).ok_or(VerlaufFehler::Intern)?;
+    }
     Ok(Verlauf {
         ueber,
         ort: ort_index,

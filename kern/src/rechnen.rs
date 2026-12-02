@@ -203,18 +203,20 @@ pub enum RechenFehler {
         /// Fall, in den der nächste Schritt führte.
         nach: String,
     },
-    /// Eine bekannte Größe liegt außerhalb der Stellen einer Kennlinie; dort hat sie keinen
-    /// Wert, sie wird nicht fortgesetzt.
+    /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
+    /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
+    /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
+    /// (kleinster bis größter Stützwert).
     AusserhalbKennlinie {
         /// Name der Kennlinie.
         block: Blockname,
-        /// Name der Größe, über der die Kennlinie steht.
+        /// Name der bekannten Größe.
         groesse: String,
         /// Ihr Wert.
         wert: f64,
-        /// Erste Stelle der Kennlinie.
+        /// Untere Grenze: erste Stelle oder kleinster Stützwert.
         von: f64,
-        /// Letzte Stelle der Kennlinie.
+        /// Obere Grenze: letzte Stelle oder größter Stützwert.
         bis: f64,
     },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
@@ -1286,6 +1288,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             .groessen()
             .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
             .collect::<Result<_, _>>()?;
+        self.im_wertebereich(teil, zeilen, &unbekannt)?;
         let mut erster_start = Vec::with_capacity(unbekannt.len());
         let mut start = Start::Belegung;
         for &i in &unbekannt {
@@ -1358,6 +1361,36 @@ impl<'f, 'm> Ort<'f, 'm> {
             ohne_bereich,
             erster: Box::new(erster),
             immer_singulaer,
+        })
+    }
+
+    /// Ein Teil, der allein aus einer Kennlinie `x` aus bekanntem `y` bestimmt: Liegt `y`
+    /// außerhalb der Stützwerte, gibt es keine Lösung, und die Meldung nennt den Wertebereich.
+    fn im_wertebereich(
+        &self,
+        teil: &Teil,
+        zeilen: &[Zeile],
+        unbekannt: &[usize],
+    ) -> Result<(), RechenFehler> {
+        let ([Zeile::Kennlinie(k)], [x]) = (zeilen, unbekannt) else {
+            return Ok(());
+        };
+        if *x != k.x.0 {
+            return Ok(());
+        }
+        let wert = *self.werte.get(k.y.0).ok_or(RechenFehler::Intern)?;
+        let (von, bis) = k.kennlinie.wertebereich();
+        if von <= wert && wert <= bis {
+            return Ok(());
+        }
+        let block = teil.bloecke().next().ok_or(RechenFehler::Intern)?;
+        let g = *self.groessen.get(k.y.0).ok_or(RechenFehler::Intern)?;
+        Err(RechenFehler::AusserhalbKennlinie {
+            block: self.frage.blockname(block),
+            groesse: self.frage.modell().name_oder_kennung(g),
+            wert,
+            von,
+            bis,
         })
     }
 

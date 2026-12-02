@@ -91,6 +91,15 @@ fn abnahme_15_kennlinie_in_beide_richtungen() {
     let l = loese(&rueckwaerts, f, 60.0).unwrap();
     nahe(l.wert(s).unwrap(), 0.005, "s(F = 60)");
     assert_eq!(l.segment(feder(&modell)), Some(0));
+    // Rückwärts außerhalb der Stützwerte: dieselbe klare Meldung mit dem Wertebereich.
+    let fehler = loese(&rueckwaerts, f, 350.0).unwrap_err();
+    let RechenFehler::AusserhalbKennlinie {
+        groesse, von, bis, ..
+    } = &fehler
+    else {
+        panic!("{fehler}");
+    };
+    assert_eq!((groesse.as_str(), *von, *bis), ("F", 0.0, 300.0));
 
     // Außerhalb der Stellen kein Wert; die Meldung nennt Kennlinie und Bereich.
     let fehler = loese(&vorwaerts, s, 0.03).unwrap_err();
