@@ -183,12 +183,14 @@ fn intern() -> FrageFehler {
 pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Abstand {
     match a {
         wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => Abstand::Faktor(f),
-        wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
+        // Werte für Größen mit Vorzeichen bildet das Protokoll noch nicht ab.
+        wirknetz_kern::AbstandErsterOrdnung::Fern
+        | wirknetz_kern::AbstandErsterOrdnung::Wert(_) => Abstand::Fern,
         wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => Abstand::KeinEinfluss,
     }
 }
 
-fn exponent(e: wirknetz_kern::Exponent) -> Exponent {
+fn exponent(e: wirknetz_kern::Einfluss) -> Exponent {
     Exponent {
         wert: e.wert(),
         richtung: match e.richtung() {
@@ -503,7 +505,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
-        RechenFehler::NichtAuswertbar { bloecke }
+        RechenFehler::NichtAuswertbar { bloecke, .. }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {
             let alle: Vec<&Blockname> = bloecke.iter().collect();

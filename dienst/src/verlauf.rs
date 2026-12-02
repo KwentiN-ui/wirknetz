@@ -163,6 +163,13 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
             eingabe: format!("{unten} bis {oben}"),
             text,
         },
+        VerlaufFehler::VorzeichenNochNicht { name } => FrageFehler::Struktur {
+            betroffen: Betroffen {
+                groessen: Liste::aus([protokoll::GroesseName::neu(name.as_str())]),
+                bloecke: Liste::aus(std::iter::empty()),
+            },
+            text,
+        },
         VerlaufFehler::Ort(r) => rechen_fehler(r),
         VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
     }

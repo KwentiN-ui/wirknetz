@@ -27,9 +27,9 @@ pub use abgleich::{
     gleiche_ab,
 };
 pub use antwort::{
-    AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Ergebnis, Exponent, FAKTOR_NAH_MAX,
-    FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
-    SCHWELLE_EINFLUSS, Stuetze, Stuetzen, Unschaerfe, Wirkung, Zustand,
+    AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
+    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
+    SCHWELLE_EINFLUSS, Spielraum, Stuetze, Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
@@ -37,7 +37,7 @@ pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,
-    Punkt, Rand, StaerkePort, TeilKnoten, Zelle,
+    Punkt, Rand, StaerkePort, TeilKnoten, Wertart, Zelle,
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};

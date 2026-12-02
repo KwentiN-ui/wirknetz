@@ -453,6 +453,11 @@ pub enum VerlaufFehler {
         /// Die verlangte Zahl.
         punkte: u32,
     },
+    /// Eine Größe der Frage hat ein Vorzeichen; Verläufe mit solchen Größen folgen.
+    VorzeichenNochNicht {
+        /// Name der Größe.
+        name: String,
+    },
     /// Der Ort selbst ist nicht lösbar.
     Ort(RechenFehler),
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
@@ -477,6 +482,10 @@ impl fmt::Display for VerlaufFehler {
             Self::Punktzahl { punkte } => {
                 write!(f, "{punkte} Punkte: erlaubt sind 1 bis {PUNKTE_HOECHSTENS}")
             }
+            Self::VorzeichenNochNicht { name } => write!(
+                f,
+                "Größe \"{name}\" hat ein Vorzeichen; Verläufe mit solchen Größen unterstützt der Kern noch nicht"
+            ),
             Self::Ort(fehler) => write!(f, "am Ort nicht lösbar: {fehler}"),
             Self::Intern => write!(f, "innerer Fehler des Verlaufs"),
         }
@@ -491,6 +500,7 @@ impl Error for VerlaufFehler {
             | Self::KeinEinfluss { .. }
             | Self::FaktorenUngueltig { .. }
             | Self::Punktzahl { .. }
+            | Self::VorzeichenNochNicht { .. }
             | Self::Intern => None,
         }
     }
@@ -845,6 +855,18 @@ pub fn verlauf(
     }
     if !frage.bekannt_im_ausschnitt().contains(&ueber) {
         return Err(VerlaufFehler::KeinEinfluss { name: name() });
+    }
+    if let Some(g) = frage
+        .groessen_im_ausschnitt()
+        .chain(frage.nachweise().iter().flat_map(|&b| frage.ports(b)))
+        .find(|&g| {
+            modell.groesse(g).map(crate::modell::Groesse::wertart)
+                == Some(crate::modell::Wertart::MitVorzeichen)
+        })
+    {
+        return Err(VerlaufFehler::VorzeichenNochNicht {
+            name: modell.name_oder_kennung(g),
+        });
     }
     let (unten, oben) = (auftrag.unten, auftrag.oben);
     if !(unten.is_finite() && oben.is_finite() && unten > 0.0 && unten <= 1.0 && oben >= 1.0) {

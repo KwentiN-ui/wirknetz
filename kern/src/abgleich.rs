@@ -25,7 +25,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::id::{DatenreiheId, GroesseId};
-use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand};
+use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand, Wertart};
 use crate::rechnen::{Belegung, Ort, RechenFehler};
 use crate::struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler};
 
@@ -219,7 +219,14 @@ pub enum AbgleichFehler {
     KeineGemesseneSpalte,
     /// Keine Größe ist frei.
     KeineFreieGroesse,
-    /// Ein fester Wert oder Startwert ist nicht positiv oder nicht endlich.
+    /// Eine Größe mit Vorzeichen ist frei, eingestellt oder gemessen. Das unterstützt der
+    /// Abgleich noch nicht; fest oder bekannt im Ausschnitt ist sie erlaubt.
+    VorzeichenNochNicht {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Ein fester Wert oder Startwert ist nicht endlich, oder er ist für eine positive Größe
+    /// nicht positiv.
     UngueltigerWert {
         /// Name der Größe.
         name: String,
@@ -290,6 +297,10 @@ impl fmt::Display for AbgleichFehler {
             Self::KeineFreieGroesse => {
                 write!(f, "keine Größe ist frei, es gibt nichts abzugleichen")
             }
+            Self::VorzeichenNochNicht { name } => write!(
+                f,
+                "Größe \"{name}\" hat ein Vorzeichen; frei, eingestellt oder gemessen unterstützt der Abgleich solche Größen noch nicht, fest vorgegeben schon"
+            ),
             Self::UngueltigerWert {
                 name,
                 vorgabe,
@@ -354,6 +365,7 @@ impl Error for AbgleichFehler {
             | Self::SpalteFreiOderFest { .. }
             | Self::KeineGemesseneSpalte
             | Self::KeineFreieGroesse
+            | Self::VorzeichenNochNicht { .. }
             | Self::UngueltigerWert { .. }
             | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
@@ -676,6 +688,41 @@ struct Messung {
     unschaerfe: Option<f64>,
 }
 
+/// Größen mit Vorzeichen sind weder frei noch Spalte; feste Werte und Startwerte sind
+/// endlich, für positive Größen positiv.
+fn pruefe_vorgaben(modell: &Modell, frage: &Abgleichsfrage) -> Result<(), AbgleichFehler> {
+    let name = |g: GroesseId| modell.name_oder_kennung(g);
+    let wertart = |g: GroesseId| modell.groesse(g).map_or(Wertart::Positiv, Groesse::wertart);
+    if let Some(g) = frage
+        .frei
+        .iter()
+        .map(|(g, _)| *g)
+        .chain(frage.rollen.iter().map(|(g, _)| *g))
+        .find(|g| wertart(*g) == Wertart::MitVorzeichen)
+    {
+        return Err(AbgleichFehler::VorzeichenNochNicht { name: name(g) });
+    }
+    let vorgaben = frage
+        .fest
+        .iter()
+        .map(|w| (w, Vorgabe::Fest))
+        .chain(frage.frei.iter().map(|w| (w, Vorgabe::Frei)));
+    for (&(g, wert), vorgabe) in vorgaben {
+        let erlaubt = match wertart(g) {
+            Wertart::Positiv => wert > 0.0,
+            Wertart::MitVorzeichen => true,
+        };
+        if !(wert.is_finite() && erlaubt) {
+            return Err(AbgleichFehler::UngueltigerWert {
+                name: name(g),
+                vorgabe,
+                wert,
+            });
+        }
+    }
+    Ok(())
+}
+
 fn baue_auf<'m>(modell: &'m Modell, frage: &Abgleichsfrage) -> Result<Aufbau<'m>, AbgleichFehler> {
     let name = |g: GroesseId| modell.name_oder_kennung(g);
     let reihe = modell
@@ -701,20 +748,7 @@ fn baue_auf<'m>(modell: &'m Modell, frage: &Abgleichsfrage) -> Result<Aufbau<'m>
             return Err(AbgleichFehler::MehrfachAngegeben { name: name(g) });
         }
     }
-    let vorgaben = frage
-        .fest
-        .iter()
-        .map(|w| (w, Vorgabe::Fest))
-        .chain(frage.frei.iter().map(|w| (w, Vorgabe::Frei)));
-    for (&(g, wert), vorgabe) in vorgaben {
-        if !(wert.is_finite() && wert > 0.0) {
-            return Err(AbgleichFehler::UngueltigerWert {
-                name: name(g),
-                vorgabe,
-                wert,
-            });
-        }
-    }
+    pruefe_vorgaben(modell, frage)?;
     let rollen: HashMap<GroesseId, Rolle> = frage.rollen.iter().copied().collect();
     if let Some((g, _)) = frage
         .rollen

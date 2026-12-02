@@ -5,11 +5,15 @@
 //! Darstellung und Texte für Menschen sind Sache von Server und Oberfläche.
 //!
 //! - **Ergebnis**: je Paar aus gesuchter Größe `z` und bekannter Größe `x`, die auf `z` wirkt,
-//!   der Exponent `d ln z / d ln x` und seine [`Richtung`].
-//! - **Waage**: derselbe Exponent, exakt zerlegt nach den Blöcken, in denen `x` steht.
-//! - **Stützen**: je gesuchter Größe die bekannten Größen, nach Betrag des Exponenten.
-//! - **Reichweite**: je Nachweis (Ungleichung `links <= rechts`) die Auslastung
-//!   `links / rechts` und je wirkender bekannter Größe der Abstand zur Grenze in erster
+//!   der [`Einfluss`] und seine [`Richtung`]. Seine [`Wirkform`] folgt aus den Wertarten:
+//!   zwischen positiven Größen der Exponent `d ln z / d ln x`, sonst eine der drei Formen
+//!   mit Vorzeichen.
+//! - **Waage**: derselbe Einfluss, exakt zerlegt nach den Blöcken, in denen `x` steht.
+//! - **Stützen**: je gesuchter Größe die bekannten Größen, nach Betrag des bezogenen
+//!   Einflusses.
+//! - **Nachweise**: je Ungleichung `links <= rechts` ohne Größe mit Vorzeichen die
+//!   [`Reichweite`] mit der Auslastung `links / rechts`, sonst der [`Spielraum`] mit dem
+//!   Abstand `rechts - links`; je wirkender bekannter Größe der Abstand zur Grenze in erster
 //!   Näherung.
 //!
 //! Aufgeführt werden nur bekannte Größen, die strukturell wirken. So bleibt die Antwort
@@ -21,11 +25,19 @@ use std::error::Error;
 use std::fmt;
 
 use crate::id::{GroesseId, ZusatzId};
-use crate::rechnen::Loesung;
+use crate::modell::{Bereich, Groesse, Wertart};
+use crate::rechnen::{Loesung, Mass};
 use crate::struktur::Seiten;
 use crate::zusatz::{Blockkennung, Blockname};
 
-/// Ab diesem Betrag hat ein Exponent einen Einfluss; darunter gilt [`Richtung::KeinEinfluss`].
+/// Ab diesem Betrag des bezogenen Einflusses ([`Einfluss::bezogen`]) hat eine Größe einen
+/// Einfluss; darunter gilt [`Richtung::KeinEinfluss`].
+///
+/// Der bezogene Einfluss ist dimensionslos: Änderung je relativer Änderung für positive
+/// Größen, je Bereichsbreite für Größen mit Vorzeichen, für den Abstand eines Nachweises
+/// je Größenordnung seiner Seiten. Zwischen positiven Größen ist er der Exponent. So gilt
+/// dieselbe Schwelle für alle Formen: Sie liegt weit über dem Rundungsrauschen des Lösers
+/// (Toleranz 1e-13 je Zeile) und weit unter jeder Wirkung, die ein Mensch bemerkt.
 pub const SCHWELLE_EINFLUSS: f64 = 1e-9;
 
 /// Richtung, in die eine Größe einer anderen folgt.
@@ -40,7 +52,7 @@ pub enum Richtung {
 }
 
 impl Richtung {
-    /// Richtung eines Exponenten.
+    /// Richtung eines Exponenten oder eines bezogenen Einflusses.
     #[must_use]
     pub fn aus_exponent(exponent: f64) -> Self {
         if exponent > SCHWELLE_EINFLUSS {
@@ -53,35 +65,97 @@ impl Richtung {
     }
 }
 
-/// Lokaler Exponent mit seiner Richtung.
+/// Form der Wirkung einer Größe `x` auf eine Größe `z`, nach ihren Wertarten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Wirkform {
+    /// `z` und `x` positiv: Exponent `d ln z / d ln x` (Prozent je Prozent).
+    Exponent,
+    /// `z` positiv, `x` mit Vorzeichen: relative Änderung von `z` je Einheit von `x`,
+    /// `d ln z / dx`.
+    RelativJeEinheit,
+    /// `z` mit Vorzeichen, `x` positiv: Änderung von `z` in seinen Einheiten je relativer
+    /// Änderung von `x`, `dz / d ln x`.
+    EinheitenJeRelativ,
+    /// `z` und `x` mit Vorzeichen: Steigung `dz / dx`.
+    Steigung,
+}
+
+impl Wirkform {
+    /// Form der Wirkung von `x` auf `z`.
+    #[must_use]
+    pub fn aus(z: Wertart, x: Wertart) -> Self {
+        match (z, x) {
+            (Wertart::Positiv, Wertart::Positiv) => Self::Exponent,
+            (Wertart::Positiv, Wertart::MitVorzeichen) => Self::RelativJeEinheit,
+            (Wertart::MitVorzeichen, Wertart::Positiv) => Self::EinheitenJeRelativ,
+            (Wertart::MitVorzeichen, Wertart::MitVorzeichen) => Self::Steigung,
+        }
+    }
+}
+
+/// Lokaler Einfluss einer Größe auf eine andere: Wert in seiner [`Wirkform`] und Richtung.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Exponent {
+pub struct Einfluss {
+    form: Wirkform,
     wert: f64,
+    bezogen: f64,
     richtung: Richtung,
 }
 
-impl Exponent {
-    fn neu(wert: f64) -> Self {
+impl Einfluss {
+    /// Einfluss aus Form, Wert und bezogenem Wert; die Richtung folgt aus dem bezogenen.
+    fn neu(form: Wirkform, wert: f64, bezogen: f64) -> Self {
         Self {
+            form,
             wert,
-            richtung: Richtung::aus_exponent(wert),
+            bezogen,
+            richtung: Richtung::aus_exponent(bezogen),
         }
     }
 
-    /// `d ln z / d ln x` am Ort.
+    /// Aus der Wirkung `du_z / du_x` im Maß des Lösers.
+    pub(crate) fn aus_roh(roh: f64, z: Mass, x: Mass) -> Self {
+        Self::neu(
+            Wirkform::aus(z.wertart(), x.wertart()),
+            umrechnung(z, x) * roh,
+            roh,
+        )
+    }
+
+    /// Form des Werts.
+    #[must_use]
+    pub fn form(&self) -> Wirkform {
+        self.form
+    }
+
+    /// Wert am Ort in seiner [`Wirkform`]; zwischen positiven Größen `d ln z / d ln x`.
     #[must_use]
     pub fn wert(&self) -> f64 {
         self.wert
     }
 
-    /// Richtung des Exponenten.
+    /// Dimensionsloser Wert: Änderung von `z` je Änderung von `x`, beide relativ (positive
+    /// Größen) oder in Bereichsbreiten (Größen mit Vorzeichen); für den Abstand eines
+    /// Nachweises bezogen auf die Größenordnung seiner Seiten. Zwischen positiven Größen
+    /// gleich [`Einfluss::wert`]. Er bestimmt die Richtung und ordnet die Stützen.
+    #[must_use]
+    pub fn bezogen(&self) -> f64 {
+        self.bezogen
+    }
+
+    /// Richtung des Einflusses.
     #[must_use]
     pub fn richtung(&self) -> Richtung {
         self.richtung
     }
 }
 
-/// Beitrag eines Blocks zum Exponenten (ein Wirkpfad der Waage).
+/// Faktor von `du_z / du_x` zur Wirkung in ihrer Form: `einheit(z) / einheit(x)`.
+fn umrechnung(z: Mass, x: Mass) -> f64 {
+    z.einheit() / x.einheit()
+}
+
+/// Beitrag eines Blocks zum Einfluss (ein Wirkpfad der Waage), in dessen Form.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Beitrag {
     block: Blockkennung,
@@ -96,18 +170,19 @@ impl Beitrag {
         self.block
     }
 
-    /// Sein Anteil am Exponenten. Rückkopplungen über andere Blöcke sind enthalten.
+    /// Sein Anteil am Einfluss, in dessen [`Wirkform`]. Rückkopplungen über andere Blöcke
+    /// sind enthalten.
     #[must_use]
     pub fn wert(&self) -> f64 {
         self.wert
     }
 }
 
-/// Wirkung einer bekannten Größe auf eine gesuchte: Exponent und Waage.
+/// Wirkung einer bekannten Größe auf eine gesuchte: Einfluss und Waage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wirkung {
     bekannt: GroesseId,
-    exponent: Exponent,
+    einfluss: Einfluss,
     waage: Vec<Beitrag>,
 }
 
@@ -118,15 +193,22 @@ impl Wirkung {
         self.bekannt
     }
 
-    /// Exponent der gesuchten über die bekannte Größe.
+    /// Einfluss der bekannten auf die gesuchte Größe.
     #[must_use]
-    pub fn exponent(&self) -> Exponent {
-        self.exponent
+    pub fn einfluss(&self) -> Einfluss {
+        self.einfluss
+    }
+
+    /// Dasselbe wie [`Wirkung::einfluss`]. Zwischen zwei positiven Größen ist sein Wert der
+    /// Exponent; die [`Wirkform`] sagt, ob er es ist.
+    #[must_use]
+    pub fn exponent(&self) -> Einfluss {
+        self.einfluss
     }
 
     /// Beiträge der Blöcke, von denen die gesuchte Größe abhängt und in denen die bekannte
-    /// Größe steht, nach Betrag
-    /// absteigend. Ihre Summe ist der Exponent.
+    /// Größe steht, nach Betrag absteigend, in der Form des Einflusses. Ihre Summe ist der
+    /// Einfluss.
     #[must_use]
     pub fn waage(&self) -> &[Beitrag] {
         &self.waage
@@ -155,7 +237,7 @@ impl Ergebnis {
     }
 
     /// Wirkung jeder bekannten Größe, die strukturell auf die gesuchte wirkt, in der
-    /// Reihenfolge des Ausschnitts. Ein Exponent mit [`Richtung::KeinEinfluss`] ist hier eine
+    /// Reihenfolge des Ausschnitts. Ein Einfluss mit [`Richtung::KeinEinfluss`] ist hier eine
     /// numerische Null; bekannte Größen ohne Weg zur gesuchten fehlen.
     #[must_use]
     pub fn wirkungen(&self) -> &[Wirkung] {
@@ -178,7 +260,7 @@ pub enum Unschaerfe {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stuetze {
     bekannt: GroesseId,
-    exponent: Exponent,
+    einfluss: Einfluss,
     unschaerfe: Option<Unschaerfe>,
 }
 
@@ -189,10 +271,16 @@ impl Stuetze {
         self.bekannt
     }
 
-    /// Exponent der gesuchten über diese Größe.
+    /// Einfluss dieser Größe auf die gesuchte.
     #[must_use]
-    pub fn exponent(&self) -> Exponent {
-        self.exponent
+    pub fn einfluss(&self) -> Einfluss {
+        self.einfluss
+    }
+
+    /// Dasselbe wie [`Stuetze::einfluss`]; zwischen positiven Größen der Exponent.
+    #[must_use]
+    pub fn exponent(&self) -> Einfluss {
+        self.einfluss
     }
 
     /// Unschärfe der bekannten Größe; noch nicht bestimmt, daher immer `None`.
@@ -216,8 +304,9 @@ impl Stuetzen {
         self.gesucht
     }
 
-    /// Die wirkenden bekannten Größen nach Betrag des Exponenten absteigend; bei
-    /// gleichem Betrag in der Reihenfolge des Ausschnitts.
+    /// Die wirkenden bekannten Größen nach Betrag des bezogenen Einflusses
+    /// ([`Einfluss::bezogen`]) absteigend; bei gleichem Betrag in der Reihenfolge des
+    /// Ausschnitts.
     #[must_use]
     pub fn liste(&self) -> &[Stuetze] {
         &self.liste
@@ -227,9 +316,9 @@ impl Stuetzen {
 /// Zustand eines Nachweises am Ort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Zustand {
-    /// `links <= rechts`.
+    /// `links <= rechts` (Abstand mindestens null).
     Erfuellt,
-    /// `links > rechts`.
+    /// `links > rechts` (Abstand negativ).
     Verletzt,
 }
 
@@ -240,44 +329,73 @@ pub const FAKTOR_NAH_MIN: f64 = 0.1;
 /// [`AbstandErsterOrdnung::Fern`].
 pub const FAKTOR_NAH_MAX: f64 = 10.0;
 
-/// Abstand zur Grenze `eta = 1` über eine bekannte Größe, in erster Näherung: Die
-/// Auslastung wird mit ihrem Exponenten am Ort fortgeschrieben, `eta * f^exponent = 1`.
+/// Abstand zur Grenze über eine bekannte Größe, in erster Näherung: Das Maß des Nachweises
+/// (`ln` der Auslastung oder der Abstand) wird mit dem Einfluss am Ort fortgeschrieben, bis
+/// es die Grenze erreicht (`eta = 1` oder Abstand null). Die Form folgt der Wertart der
+/// bekannten Größe: ein Faktor für positive, ein Wert für Größen mit Vorzeichen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AbstandErsterOrdnung {
-    /// Faktor `f = eta^(-1/exponent)`, mit dem die bekannte Größe zu multiplizieren ist,
-    /// zwischen [`FAKTOR_NAH_MIN`] und [`FAKTOR_NAH_MAX`]. Gültig, solange der Exponent auf
-    /// dem Weg dorthin etwa gleich bleibt.
+    /// Faktor, mit dem die positive bekannte Größe zu multiplizieren ist, zwischen
+    /// [`FAKTOR_NAH_MIN`] und [`FAKTOR_NAH_MAX`]; mit Auslastung `f = eta^(-1/exponent)`.
+    /// Gültig, solange der Einfluss auf dem Weg dorthin etwa gleich bleibt.
     Faktor(f64),
-    /// Der Faktor läge außerhalb von [`FAKTOR_NAH_MIN`] bis [`FAKTOR_NAH_MAX`]; so weit
-    /// trägt die erste Näherung nicht.
+    /// Wert, den die bekannte Größe mit Vorzeichen an der Grenze hätte, innerhalb ihres
+    /// Bereichs. Gültig, solange der Einfluss auf dem Weg dorthin etwa gleich bleibt.
+    Wert(f64),
+    /// Der Faktor läge außerhalb von [`FAKTOR_NAH_MIN`] bis [`FAKTOR_NAH_MAX`], der Wert
+    /// außerhalb des Bereichs; so weit trägt die erste Näherung nicht.
     Fern,
-    /// Der Exponent ist [`Richtung::KeinEinfluss`]: Die Größe verschiebt die Auslastung
-    /// am Ort nicht.
+    /// Der Einfluss ist [`Richtung::KeinEinfluss`]: Die Größe verschiebt das Maß des
+    /// Nachweises am Ort nicht.
     KeinEinfluss,
 }
 
 impl AbstandErsterOrdnung {
-    fn aus(auslastung: f64, exponent: Exponent) -> Self {
-        match exponent.richtung {
+    /// Aus dem Maß des Nachweises (`ln eta` oder Abstand mit umgekehrtem Vorzeichen, so
+    /// dass die Grenze bei null liegt und positive Werte verletzt sind), seiner Ableitung
+    /// nach `u` der bekannten Größe und dem Maß der Größe.
+    fn aus(ueberschuss: f64, je_u: f64, richtung: Richtung, x: f64, bereich: Bereichslage) -> Self {
+        match richtung {
             Richtung::KeinEinfluss => Self::KeinEinfluss,
             Richtung::Steigt | Richtung::Faellt => {
-                let faktor = auslastung.powf(-1.0 / exponent.wert);
-                if faktor.is_finite() && (FAKTOR_NAH_MIN..=FAKTOR_NAH_MAX).contains(&faktor) {
-                    Self::Faktor(faktor)
-                } else {
-                    Self::Fern
+                let du = -ueberschuss / je_u;
+                match bereich.mass {
+                    Mass::Log => {
+                        let faktor = du.exp();
+                        if faktor.is_finite() && (FAKTOR_NAH_MIN..=FAKTOR_NAH_MAX).contains(&faktor)
+                        {
+                            Self::Faktor(faktor)
+                        } else {
+                            Self::Fern
+                        }
+                    }
+                    Mass::Linear { breite } => {
+                        let wert = x + du * breite;
+                        if wert.is_finite() && bereich.bereich.is_some_and(|b| b.enthaelt(wert)) {
+                            Self::Wert(wert)
+                        } else {
+                            Self::Fern
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/// Grenzabstand über eine bekannte Größe, die über die Ports des Nachweises auf seine
-/// Auslastung wirkt.
+/// Maß und Bereich einer bekannten Größe, für den Abstand zur Grenze.
+#[derive(Debug, Clone, Copy)]
+struct Bereichslage {
+    mass: Mass,
+    bereich: Option<Bereich>,
+}
+
+/// Grenzabstand über eine bekannte Größe, die über die Ports des Nachweises auf sein Maß
+/// (Auslastung oder Abstand) wirkt.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grenzabstand {
     bekannt: GroesseId,
-    exponent: Exponent,
+    einfluss: Einfluss,
     abstand: AbstandErsterOrdnung,
 }
 
@@ -288,10 +406,18 @@ impl Grenzabstand {
         self.bekannt
     }
 
-    /// Exponent der Auslastung über diese Größe.
+    /// Einfluss dieser Größe auf das Maß des Nachweises: auf die Auslastung (positiv) oder
+    /// auf den Abstand (mit Vorzeichen, in den Einheiten der Ungleichung).
     #[must_use]
-    pub fn exponent(&self) -> Exponent {
-        self.exponent
+    pub fn einfluss(&self) -> Einfluss {
+        self.einfluss
+    }
+
+    /// Dasselbe wie [`Grenzabstand::einfluss`]; für die Auslastung über eine positive Größe
+    /// der Exponent.
+    #[must_use]
+    pub fn exponent(&self) -> Einfluss {
+        self.einfluss
     }
 
     /// Abstand zur Grenze in erster Näherung.
@@ -351,11 +477,94 @@ impl Reichweite {
     }
 }
 
-/// Ein Nachweis der Frage mit seiner Reichweite oder dem Grund, warum sie fehlt.
+/// Spielraum eines Nachweises `links <= rechts` mit einer Größe mit Vorzeichen: Statt einer
+/// Auslastung, die bei Seiten nahe null oder mit Vorzeichenwechsel nichts sagt, der Abstand
+/// `rechts - links` in den Einheiten der Ungleichung.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spielraum {
+    links: f64,
+    rechts: f64,
+    zustand: Zustand,
+    abstaende: Vec<Grenzabstand>,
+}
+
+impl Spielraum {
+    /// Wert der linken Seite (beansprucht).
+    #[must_use]
+    pub fn links(&self) -> f64 {
+        self.links
+    }
+
+    /// Wert der rechten Seite (zulässig).
+    #[must_use]
+    pub fn rechts(&self) -> f64 {
+        self.rechts
+    }
+
+    /// Abstand `rechts - links`: zulässige minus beanspruchte Seite, erfüllt ab null.
+    #[must_use]
+    pub fn abstand(&self) -> f64 {
+        self.rechts - self.links
+    }
+
+    /// Erfüllt oder verletzt.
+    #[must_use]
+    pub fn zustand(&self) -> Zustand {
+        self.zustand
+    }
+
+    /// Grenzabstand je bekannter Größe, die über die Ports auf den Abstand wirkt, in der
+    /// Reihenfolge des Ausschnitts. Andere bekannte Größen fehlen.
+    #[must_use]
+    pub fn grenzabstaende(&self) -> &[Grenzabstand] {
+        &self.abstaende
+    }
+
+    /// Grenzabstand über eine bestimmte bekannte Größe; `None`, wenn sie nicht über die
+    /// Ports wirkt.
+    #[must_use]
+    pub fn grenzabstand(&self, bekannt: GroesseId) -> Option<&Grenzabstand> {
+        self.abstaende.iter().find(|a| a.bekannt == bekannt)
+    }
+}
+
+/// Bewertung eines Nachweises am Ort, nach den Wertarten seiner Größen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Bewertung {
+    /// Keine Größe des Nachweises hat ein Vorzeichen: Auslastung.
+    Auslastung(Reichweite),
+    /// Mindestens eine Größe hat ein Vorzeichen: Abstand.
+    Abstand(Spielraum),
+}
+
+impl Bewertung {
+    /// Erfüllt oder verletzt.
+    #[must_use]
+    pub fn zustand(&self) -> Zustand {
+        match self {
+            Self::Auslastung(r) => r.zustand,
+            Self::Abstand(s) => s.zustand,
+        }
+    }
+
+    /// Grenzabstände je wirkender bekannter Größe.
+    #[must_use]
+    pub fn grenzabstaende(&self) -> &[Grenzabstand] {
+        match self {
+            Self::Auslastung(r) => &r.abstaende,
+            Self::Abstand(s) => &s.abstaende,
+        }
+    }
+}
+
+/// Fehler, den [`Nachweis::reichweite`] für einen Nachweis mit Abstand gibt.
+static MIT_ABSTAND: NachweisFehler = NachweisFehler::MitAbstand;
+
+/// Ein Nachweis der Frage mit seiner Bewertung oder dem Grund, warum sie fehlt.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nachweis {
     block: Blockkennung,
-    reichweite: Result<Reichweite, NachweisFehler>,
+    bewertung: Result<Bewertung, NachweisFehler>,
 }
 
 impl Nachweis {
@@ -365,12 +574,26 @@ impl Nachweis {
         self.block
     }
 
-    /// Reichweite am Ort. Ein Fehler betrifft nur diesen Nachweis.
+    /// Bewertung am Ort: Auslastung oder Abstand. Ein Fehler betrifft nur diesen Nachweis.
     ///
     /// # Errors
     /// [`NachweisFehler`], wenn der Nachweis am Ort nicht auswertbar ist.
+    pub fn bewertung(&self) -> Result<&Bewertung, &NachweisFehler> {
+        self.bewertung.as_ref()
+    }
+
+    /// Reichweite eines Nachweises mit Auslastung.
+    ///
+    /// # Errors
+    /// [`NachweisFehler`], wenn der Nachweis am Ort nicht auswertbar ist;
+    /// [`NachweisFehler::MitAbstand`], wenn er eine Größe mit Vorzeichen hat und daher
+    /// einen [`Spielraum`] statt einer Auslastung (siehe [`Nachweis::bewertung`]).
     pub fn reichweite(&self) -> Result<&Reichweite, &NachweisFehler> {
-        self.reichweite.as_ref()
+        match &self.bewertung {
+            Ok(Bewertung::Auslastung(r)) => Ok(r),
+            Ok(Bewertung::Abstand(_)) => Err(&MIT_ABSTAND),
+            Err(f) => Err(f),
+        }
     }
 }
 
@@ -391,6 +614,9 @@ pub enum NachweisFehler {
         /// Wert der rechten Seite.
         rechts: f64,
     },
+    /// Der Nachweis hat eine Größe mit Vorzeichen und wird mit einem Abstand bewertet, nicht
+    /// mit einer Auslastung. Nur [`Nachweis::reichweite`] gibt diesen Fehler.
+    MitAbstand,
 }
 
 impl fmt::Display for NachweisFehler {
@@ -406,6 +632,10 @@ impl fmt::Display for NachweisFehler {
             } => write!(
                 f,
                 "Nachweis {block}: beide Seiten müssen positiv sein, links {links}, rechts {rechts}"
+            ),
+            Self::MitAbstand => write!(
+                f,
+                "Nachweis mit einer Größe mit Vorzeichen: bewertet mit Abstand statt Auslastung"
             ),
         }
     }
@@ -454,17 +684,24 @@ impl Antwort {
         for &gesucht in frage.gesucht() {
             let wirkend = loesung.wirkungen(gesucht).ok_or(AntwortFehler::Intern)?;
             let mut wirkungen = Vec::with_capacity(wirkend.len());
-            for (x, exponent) in wirkend {
+            let mass_z = loesung.mass(gesucht).ok_or(AntwortFehler::Intern)?;
+            for (x, roh) in wirkend {
+                let mass_x = loesung.mass(x).ok_or(AntwortFehler::Intern)?;
+                let einfluss = Einfluss::aus_roh(roh, mass_z, mass_x);
+                let faktor = umrechnung(mass_z, mass_x);
                 let mut waage: Vec<Beitrag> = loesung
                     .zerlegung(gesucht, x)
                     .ok_or(AntwortFehler::Intern)?
                     .into_iter()
-                    .map(|(block, wert)| Beitrag { block, wert })
+                    .map(|(block, wert)| Beitrag {
+                        block,
+                        wert: faktor * wert,
+                    })
                     .collect();
                 waage.sort_by(|a, b| nach_betrag(a.wert, b.wert));
                 wirkungen.push(Wirkung {
                     bekannt: x,
-                    exponent: Exponent::neu(exponent),
+                    einfluss,
                     waage,
                 });
             }
@@ -472,11 +709,11 @@ impl Antwort {
                 .iter()
                 .map(|w| Stuetze {
                     bekannt: w.bekannt,
-                    exponent: w.exponent,
+                    einfluss: w.einfluss,
                     unschaerfe: None,
                 })
                 .collect();
-            liste.sort_by(|a, b| nach_betrag(a.exponent.wert, b.exponent.wert));
+            liste.sort_by(|a, b| nach_betrag(a.einfluss.bezogen, b.einfluss.bezogen));
             stuetzen.push(Stuetzen { gesucht, liste });
             ergebnisse.push(Ergebnis {
                 gesucht,
@@ -490,7 +727,7 @@ impl Antwort {
             .map(|&block| {
                 Ok(Nachweis {
                     block,
-                    reichweite: reichweite(loesung, block)?,
+                    bewertung: bewerte(loesung, block)?,
                 })
             })
             .collect::<Result<_, AntwortFehler>>()?;
@@ -552,12 +789,66 @@ fn nach_betrag(a: f64, b: f64) -> Ordering {
     b.abs().total_cmp(&a.abs())
 }
 
-/// Reichweite eines Nachweises. Der äußere Fehler ist ein innerer Fehler, der innere
+/// Grenzabstand je wirkender bekannter Größe aus der Ableitung `je_u` des Maßes nach ihrem
+/// `u`, in der Reihenfolge des Ausschnitts.
+fn grenzabstaende(
+    loesung: &Loesung<'_, '_>,
+    summen: HashMap<GroesseId, f64>,
+    ueberschuss: f64,
+    skala: f64,
+    mit_abstand: bool,
+) -> Result<Vec<Grenzabstand>, AntwortFehler> {
+    let modell = loesung.ort().frage().modell();
+    let mut abstaende = summen
+        .into_iter()
+        .map(|(x, je_u)| {
+            let lage = Bereichslage {
+                mass: loesung.mass(x).ok_or(AntwortFehler::Intern)?,
+                bereich: modell.groesse(x).and_then(Groesse::bereich),
+            };
+            let wert_x = loesung.wert(x).ok_or(AntwortFehler::Intern)?;
+            // Einfluss auf das Maß in der Form der Wertarten: Die Auslastung ist positiv,
+            // der Abstand hat ein Vorzeichen und die Einheit der Ungleichung.
+            let z = if mit_abstand {
+                Wertart::MitVorzeichen
+            } else {
+                Wertart::Positiv
+            };
+            // `ueberschuss` wächst, wo das Maß des Nachweises wächst; die Wirkung auf den
+            // Abstand ist die umgekehrte.
+            let auf_mass = if mit_abstand { -je_u } else { je_u };
+            let einfluss = Einfluss::neu(
+                Wirkform::aus(z, lage.mass.wertart()),
+                auf_mass / lage.mass.einheit(),
+                auf_mass / skala,
+            );
+            let rang = loesung.rang(x).ok_or(AntwortFehler::Intern)?;
+            Ok((
+                rang,
+                Grenzabstand {
+                    bekannt: x,
+                    einfluss,
+                    abstand: AbstandErsterOrdnung::aus(
+                        ueberschuss,
+                        je_u,
+                        einfluss.richtung,
+                        wert_x,
+                        lage,
+                    ),
+                },
+            ))
+        })
+        .collect::<Result<Vec<_>, AntwortFehler>>()?;
+    abstaende.sort_unstable_by_key(|(rang, _)| *rang);
+    Ok(abstaende.into_iter().map(|(_, a)| a).collect())
+}
+
+/// Bewertung eines Nachweises. Der äußere Fehler ist ein innerer Fehler, der innere
 /// betrifft nur diesen Nachweis.
-fn reichweite(
+fn bewerte(
     loesung: &Loesung<'_, '_>,
     block: Blockkennung,
-) -> Result<Result<Reichweite, NachweisFehler>, AntwortFehler> {
+) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
     let frage = loesung.ort().frage();
     let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
         return Err(AntwortFehler::Intern);
@@ -571,18 +862,32 @@ fn reichweite(
     if !(l.is_finite() && r.is_finite()) {
         return nicht_auswertbar();
     }
-    if l <= 0.0 || r <= 0.0 {
+    let ports = frage.ports(block);
+    let mut masse = Vec::with_capacity(ports.len());
+    for &p in &ports {
+        masse.push(loesung.mass(p).ok_or(AntwortFehler::Intern)?);
+    }
+    let mit_abstand = masse.iter().any(|m| matches!(m, Mass::Linear { .. }));
+    if !mit_abstand && (l <= 0.0 || r <= 0.0) {
         return Ok(Err(NachweisFehler::SeiteNichtPositiv {
             block: name(),
             links: l,
             rechts: r,
         }));
     }
-    let auslastung = l / r;
+    // Maß des Nachweises, so dass die Grenze bei null liegt und positive Werte verletzt
+    // sind: `ln eta` oder `links - rechts`. Für den Abstand bezogen auf die Größenordnung
+    // der Seiten.
+    let (ueberschuss, skala) = if mit_abstand {
+        let groesste = l.abs().max(r.abs());
+        (l - r, if groesste > 0.0 { groesste } else { 1.0 })
+    } else {
+        ((l / r).ln(), 1.0)
+    };
 
-    // d ln eta / d ln p für jeden Port p.
-    let mut je_port: Vec<(GroesseId, f64)> = Vec::new();
-    for p in frage.ports(block) {
+    // Ableitung des Maßes nach `u` jedes Ports.
+    let mut je_port: Vec<(GroesseId, f64)> = Vec::with_capacity(ports.len());
+    for (&p, mass) in ports.iter().zip(&masse) {
         let x = loesung.wert(p).ok_or(AntwortFehler::Intern)?;
         let (Some(dl), Some(dr)) = (
             links.ableitung(p).wert(&wert),
@@ -590,13 +895,18 @@ fn reichweite(
         ) else {
             return nicht_auswertbar();
         };
-        let d = x * (dl / l - dr / r);
+        let d_dx = if mit_abstand {
+            dl - dr
+        } else {
+            dl / l - dr / r
+        };
+        let d = d_dx * mass.dx_du(x);
         if !d.is_finite() {
             return nicht_auswertbar();
         }
         je_port.push((p, d));
     }
-    // Verkettung: unbekannte Ports (Ziele) über ihre Exponenten, bekannte direkt.
+    // Verkettung: unbekannte Ports (Ziele) über ihre Wirkungen, bekannte direkt.
     let mut summen: HashMap<GroesseId, f64> = HashMap::new();
     for &(p, d) in &je_port {
         match loesung.wirkungen(p) {
@@ -608,32 +918,26 @@ fn reichweite(
             None => *summen.entry(p).or_insert(0.0) += d,
         }
     }
-    let mut abstaende = summen
-        .into_iter()
-        .map(|(x, summe)| {
-            let exponent = Exponent::neu(summe);
-            let rang = loesung.rang(x).ok_or(AntwortFehler::Intern)?;
-            Ok((
-                rang,
-                Grenzabstand {
-                    bekannt: x,
-                    exponent,
-                    abstand: AbstandErsterOrdnung::aus(auslastung, exponent),
-                },
-            ))
+    let abstaende = grenzabstaende(loesung, summen, ueberschuss, skala, mit_abstand)?;
+    let zustand = if l <= r {
+        Zustand::Erfuellt
+    } else {
+        Zustand::Verletzt
+    };
+    Ok(Ok(if mit_abstand {
+        Bewertung::Abstand(Spielraum {
+            links: l,
+            rechts: r,
+            zustand,
+            abstaende,
         })
-        .collect::<Result<Vec<_>, AntwortFehler>>()?;
-    abstaende.sort_unstable_by_key(|(rang, _)| *rang);
-    let abstaende = abstaende.into_iter().map(|(_, a)| a).collect();
-    Ok(Ok(Reichweite {
-        links: l,
-        rechts: r,
-        auslastung,
-        zustand: if l <= r {
-            Zustand::Erfuellt
-        } else {
-            Zustand::Verletzt
-        },
-        abstaende,
+    } else {
+        Bewertung::Auslastung(Reichweite {
+            links: l,
+            rechts: r,
+            auslastung: l / r,
+            zustand,
+            abstaende,
+        })
     }))
 }
