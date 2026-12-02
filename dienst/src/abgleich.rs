@@ -431,7 +431,8 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::KeineSpalte { name }
         | AbgleichFehler::OhneRolle { name }
         | AbgleichFehler::MehrfachAngegeben { name }
-        | AbgleichFehler::SpalteFreiOderFest { name } => eingabe(&[name]),
+        | AbgleichFehler::SpalteFreiOderFest { name }
+        | AbgleichFehler::VorzeichenNochNicht { name } => eingabe(&[name]),
         // Der Kern prüft feste Werte und Startwerte; die Meldung bleibt die der Eingabe.
         AbgleichFehler::UngueltigerWert { name, wert, .. } => FrageFehler::WertNichtPositiv {
             groesse: GroesseName::neu(name.as_str()),

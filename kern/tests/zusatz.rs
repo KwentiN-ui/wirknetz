@@ -138,7 +138,7 @@ fn waage_ueber_zusatzblock() {
     let (antwort, geloest) = loese(&geprueft, &start);
     let eps = antwort.ergebnis(id(&modell, "eps")).unwrap();
     let ueber_l = eps.wirkung(id(&modell, "L")).unwrap();
-    nahe(ueber_l.exponent().wert(), 0.900, 0.01, "eps über L");
+    nahe(ueber_l.einfluss().wert(), 0.900, 0.01, "eps über L");
 
     let beitrag = |b: Blockkennung| {
         ueber_l
@@ -173,7 +173,7 @@ fn waage_ueber_zusatzblock() {
         .iter()
         .map(wirknetz_kern::Beitrag::wert)
         .sum();
-    nahe(summe, ueber_l.exponent().wert(), 1e-9, "Summe der Waage");
+    nahe(summe, ueber_l.einfluss().wert(), 1e-9, "Summe der Waage");
 
     // Differenzenquotient in ln L, zentral.
     let l = id(&modell, "L");
@@ -186,7 +186,7 @@ fn waage_ueber_zusatzblock() {
     let quotient = (eps_bei(h.exp()).ln() - eps_bei((-h).exp()).ln()) / (2.0 * h);
     nahe(
         quotient,
-        ueber_l.exponent().wert(),
+        ueber_l.einfluss().wert(),
         1e-6,
         "Differenzenquotient",
     );
@@ -205,7 +205,7 @@ fn zusatz_ungleichung_als_nachweis() {
     let (antwort, _) = loese(&geprueft, &startwerte(&modell));
     let nachweis = antwort.nachweis(kennung).unwrap();
     assert_eq!(nachweis.block(), Blockkennung::Zusatz(kennung));
-    let r = nachweis.reichweite().unwrap();
+    let r = nachweis.bewertung().unwrap().auslastung().unwrap();
     nahe(r.auslastung(), 1.055, 0.01, "Auslastung");
     assert_eq!(r.zustand(), Zustand::Verletzt);
     let AbstandErsterOrdnung::Faktor(faktor) = r.abstand(id(&modell, "S")).unwrap().abstand()

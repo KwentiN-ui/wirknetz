@@ -25,7 +25,9 @@ use std::sync::Arc;
 use crate::ausdruck::gefaltet;
 use crate::id::{GroesseId, Kennung};
 use crate::lesen::{LeseFehler, LeseUrsache, name_und_rest, normalform};
-use crate::modell::{Art, Bereich, Modell, ModellBauer, Vorlage, pruefe_groessenname};
+use crate::modell::{
+    Art, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, pruefe_groessenname,
+};
 
 /// Fehler an Bausteinen und Teilen, als [`LeseUrsache::Baustein`] gemeldet.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,6 +102,19 @@ pub enum BausteinFehler {
         innen: String,
         /// Größe außen.
         aussen: String,
+    },
+    /// Die Bereiche der Größe im Baustein und der Größe außen haben verschiedene Wertarten:
+    /// einer ist positiv, der andere mit Vorzeichen. Hat nur eine Seite einen Bereich, gilt
+    /// er für die Größe außen.
+    WertartUngleich {
+        /// Das Teil.
+        teil: String,
+        /// Größe im Baustein.
+        innen: String,
+        /// Größe außen.
+        aussen: String,
+        /// Die Wertarten innen und außen.
+        wertarten: [Wertart; 2],
     },
     /// Die Größe im Baustein und die Größe außen haben verschiedene Arten. Hat nur die
     /// Größe im Baustein eine Art, gilt die (fehlende) Art außen.
@@ -190,6 +205,17 @@ impl fmt::Display for BausteinFehler {
             } => write!(
                 f,
                 "Teil \"{teil}\": Bereiche von {teil}.{innen} und {aussen} haben keinen gemeinsamen Wert"
+            ),
+            Self::WertartUngleich {
+                teil,
+                innen,
+                aussen,
+                wertarten: [wertart_innen, wertart_aussen],
+            } => write!(
+                f,
+                "Teil \"{teil}\": {teil}.{innen} ist {} und {aussen} ist {}; gleichgesetzte Größen brauchen dieselbe Wertart",
+                wertart_wort(*wertart_innen),
+                wertart_wort(*wertart_aussen)
             ),
             Self::ArtWiderspruch {
                 teil,
@@ -581,23 +607,7 @@ pub(crate) fn lies_teil<'a>(
             }
             .into());
         }
-        let schnitt = match (i.bereich(), a.bereich()) {
-            (Some(bi), Some(ba)) => {
-                let untere = bi.untere().max(ba.untere());
-                let obere = bi.obere().min(ba.obere());
-                if untere > obere {
-                    return Err(BausteinFehler::BereichLeer {
-                        teil: name.into_owned(),
-                        innen: i.name().to_owned(),
-                        aussen: a.name().to_owned(),
-                    }
-                    .into());
-                }
-                Some(Bereich::neu(untere, obere)?)
-            }
-            (Some(bi), None) => Some(bi),
-            (None, Some(_) | None) => None,
-        };
+        let schnitt = schnitt(&name, i, a)?;
         if let Some(bereich) = schnitt {
             bauer.setze_bereich(aussen_id, bereich);
         }
@@ -606,6 +616,50 @@ pub(crate) fn lies_teil<'a>(
     let teil = bauer.teil(name.to_string(), Arc::clone(vorlage.name()), None)?;
     bauer.setze_ein(vorlage, teil, &name, &gebunden)?;
     Ok(())
+}
+
+/// Bereich der gleichgesetzten Größe außen: Schnitt der Bereiche innen und außen; hat nur
+/// eine Seite einen Bereich, dieser. Zwei Bereiche brauchen dieselbe Wertart.
+fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, LeseUrsache> {
+    Ok(match (i.bereich(), a.bereich()) {
+        (Some(bi), Some(ba)) => {
+            if bi.wertart() != ba.wertart() {
+                return Err(BausteinFehler::WertartUngleich {
+                    teil: teil.to_owned(),
+                    innen: i.name().to_owned(),
+                    aussen: a.name().to_owned(),
+                    wertarten: [bi.wertart(), ba.wertart()],
+                }
+                .into());
+            }
+            let untere = bi.untere().max(ba.untere());
+            let obere = bi.obere().min(ba.obere());
+            // Mit Vorzeichen braucht der Schnitt eine Breite, sonst gibt er keinen Maßstab.
+            let leer = match bi.wertart() {
+                Wertart::Positiv => untere > obere,
+                Wertart::MitVorzeichen => untere >= obere,
+            };
+            if leer {
+                return Err(BausteinFehler::BereichLeer {
+                    teil: teil.to_owned(),
+                    innen: i.name().to_owned(),
+                    aussen: a.name().to_owned(),
+                }
+                .into());
+            }
+            Some(Bereich::neu(untere, obere)?)
+        }
+        (Some(bi), None) => Some(bi),
+        (None, Some(_) | None) => None,
+    })
+}
+
+/// Für Meldungen: eine Wertart in Worten.
+fn wertart_wort(wertart: Wertart) -> &'static str {
+    match wertart {
+        Wertart::Positiv => "positiv",
+        Wertart::MitVorzeichen => "mit Vorzeichen",
+    }
 }
 
 /// Für Meldungen: eine Art als Wort der Datei.
