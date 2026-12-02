@@ -8,8 +8,8 @@
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    Abstand, Antwort, BlockName, Eintrag, Frage, FrageFehler, GroesseName, Kennung, ModellName,
-    NachweisStand, PunktName, Rolle, Zustand,
+    Abstand, Antwort, Bewertung, BlockName, Eintrag, Frage, FrageFehler, GroesseName, Kennung,
+    ModellName, NachweisStand, PunktName, Rolle, Zustand,
 };
 
 const MESSGERAET: &str = include_str!("../../modelle/messgeraet.wn");
@@ -91,7 +91,7 @@ fn exponent(antwort: &Antwort, gesucht: &str, ueber: &str) -> f64 {
         .iter()
         .find(|w| w.bekannt.als_str() == ueber)
         // Die Antwort ist dünn: nicht genannte bekannte Größen wirken nicht.
-        .map_or(0.0, |w| w.exponent.wert)
+        .map_or(0.0, |w| w.einfluss.wert)
 }
 
 fn nahe(ist: f64, soll: f64, toleranz: f64, was: &str) {
@@ -199,7 +199,8 @@ fn reichweite(a: &Antwort, block: &str) -> protokoll::Reichweite {
         .find(|n| n.block.name().als_str() == block)
         .unwrap();
     match &n.stand {
-        NachweisStand::Bewertet(r) => r.clone(),
+        NachweisStand::Bewertet(Bewertung::Auslastung(r)) => r.clone(),
+        NachweisStand::Bewertet(Bewertung::Abstand(s)) => panic!("Abstand statt Auslastung: {s:?}"),
         NachweisStand::NichtBewertbar { text } => panic!("{text}"),
     }
 }
@@ -214,7 +215,9 @@ fn faktor(r: &protokoll::Reichweite, ueber: &str) -> f64 {
         .abstand
     {
         Abstand::Faktor(f) => f,
-        Abstand::Fern | Abstand::KeinEinfluss => panic!("kein naher Faktor über {ueber}"),
+        Abstand::Wert(_) | Abstand::Fern | Abstand::KeinEinfluss => {
+            panic!("kein naher Faktor über {ueber}")
+        }
     }
 }
 

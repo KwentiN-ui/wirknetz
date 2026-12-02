@@ -119,7 +119,7 @@ fn fall_2_waage_ueber_zusatzblock() {
         .iter()
         .find(|w| w.bekannt.als_str() == "L")
         .unwrap();
-    nahe(ueber_l.exponent.wert, 0.900, 0.01, "eps über L");
+    nahe(ueber_l.einfluss.wert, 0.900, 0.01, "eps über L");
     let beitrag = |k: Blockkennung| {
         ueber_l
             .waage
@@ -152,7 +152,7 @@ fn fall_3_zusatz_ungleichung_als_nachweis() {
     let antwort = bestand().frage(&frage_a(&probe, &["Probe"])).unwrap();
     let nachweis = antwort.nachweise.first().unwrap();
     assert_eq!(nachweis.block, zusatz("Probe"));
-    let NachweisStand::Bewertet(r) = &nachweis.stand else {
+    let NachweisStand::Bewertet(protokoll::Bewertung::Auslastung(r)) = &nachweis.stand else {
         panic!("Probe nicht bewertet");
     };
     nahe(r.auslastung, 1.055, 0.01, "Auslastung");

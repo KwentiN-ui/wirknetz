@@ -39,8 +39,17 @@ pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo
             unten: b.untere(),
             oben: b.obere(),
         }),
+        wertart: wertart(groesse.wertart()),
         herkunft: herkunft(modell, modell.herkunft(id)?),
     })
+}
+
+/// Wertart im Protokoll.
+pub(crate) fn wertart(w: wirknetz_kern::Wertart) -> protokoll::Wertart {
+    match w {
+        wirknetz_kern::Wertart::Positiv => protokoll::Wertart::Positiv,
+        wirknetz_kern::Wertart::MitVorzeichen => protokoll::Wertart::MitVorzeichen,
+    }
 }
 
 /// Angaben zu einem Block mit seinem Inhalt als Text, `None` bei fremder Kennung.

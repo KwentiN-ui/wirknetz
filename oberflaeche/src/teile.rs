@@ -2,7 +2,8 @@
 
 use leptos::prelude::*;
 use protokoll::{
-    Art, Blockkennung, FrageFehler, GroesseName, Herkunft, Richtung, Verzeichnis, Zustand,
+    Art, Bereich, Blockkennung, FrageFehler, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
+    Richtung, Verzeichnis, Wertart, Zustand,
 };
 
 use crate::format::zahl;
@@ -101,7 +102,7 @@ pub fn blockname(k: &Blockkennung, herkunft: Option<&Herkunft>) -> impl IntoView
 pub fn mit_pfad(voll: &str, herkunft: Option<&Herkunft>) -> AnyView {
     match herkunft.and_then(|h| h.teil().map(|p| (p, h.name.clone()))) {
         Some((pfad, name)) => view! {
-            <span class="pfad">{format!("{pfad}.")}</span>{name}
+            <span class="pfad">{format!("{pfad}{PFAD_TRENNER}")}</span>{name}
         }
         .into_any(),
         None => voll.to_owned().into_any(),
@@ -113,7 +114,7 @@ pub fn mit_pfad(voll: &str, herkunft: Option<&Herkunft>) -> AnyView {
 pub fn mit_pfad_und(voll: &str, herkunft: Option<&Herkunft>, rest: &str) -> AnyView {
     match herkunft.and_then(|h| h.teil().map(|p| (p, h.name.clone()))) {
         Some((pfad, name)) => view! {
-            <span class="pfad">{format!("{pfad}.")}</span>{format!("{name}{rest}")}
+            <span class="pfad">{format!("{pfad}{PFAD_TRENNER}")}</span>{format!("{name}{rest}")}
         }
         .into_any(),
         None => format!("{voll}{rest}").into_any(),
@@ -159,7 +160,33 @@ pub fn art(a: Art) -> &'static str {
     }
 }
 
-/// Wert mit Einheit.
+/// Wert einer Größe zum Zeigen: Für eine Größe mit Vorzeichen gilt ein Betrag unter
+/// [`NULL_IM_BEREICH`] mal ihrer Bereichsbreite als null (Rauschen der Rechnung, etwa
+/// `1e-17` statt `0`).
+#[must_use]
+pub fn gezeigt(wert: f64, info: Option<&GroesseInfo>) -> f64 {
+    match info {
+        Some(GroesseInfo {
+            wertart: Wertart::MitVorzeichen,
+            bereich: Some(b),
+            ..
+        }) if wert.abs() < NULL_IM_BEREICH * (b.oben - b.unten) => 0.0,
+        _ => wert,
+    }
+}
+
+/// Anteil der Bereichsbreite, unter dem ein Wert mit Vorzeichen als null gezeigt wird; der
+/// Kern löst auf 1e-10 genau.
+pub const NULL_IM_BEREICH: f64 = 1e-9;
+
+/// Bereich einer Größe als Text, etwa `-1 … 2`; leer ohne Bereich.
+#[must_use]
+pub fn bereich_text(bereich: Option<Bereich>) -> String {
+    // Wie im Modell geschrieben, ohne aufgefüllte Stellen.
+    bereich.map_or_else(String::new, |b| format!("{} … {}", b.unten, b.oben))
+}
+
+/// Wert mit Einheit; `1` und leer werden nicht genannt.
 #[must_use]
 pub fn mit_einheit(wert: f64, einheit: &str) -> String {
     if einheit.is_empty() || einheit == "1" {

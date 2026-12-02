@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use protokoll::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BildAnfrage, BlockName,
-    Blockbild, Ergebnis, Exponent, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis,
-    NachweisStand, Reichweite, Richtung, Rolle, Startauskunft, Stuetze, Stuetzen, Verzeichnis,
-    Wirkung, Zustand,
+    Blockbild, Einfluss, Ergebnis, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis,
+    NachweisStand, Reichweite, Richtung, Rolle, Spielraum, Startauskunft, Stuetze, Stuetzen,
+    Verzeichnis, Wirkform, Wirkung, Zustand,
 };
 use wirknetz_kern::{
     Belegung, BlockId, Blockkennung, Blockname, GepruefteFrage, GroesseId, Modell, Ort,
@@ -192,39 +192,37 @@ fn intern() -> FrageFehler {
     }
 }
 
-/// Bis das Protokoll Größen mit Vorzeichen abbildet: ein klarer Fehler statt einer Zahl
-/// in falscher Form.
-pub(crate) fn vorzeichen_fehlt() -> FrageFehler {
-    FrageFehler::Rechnen {
-        betroffen: betroffen(&[], &[]),
-        text: "Größen mit Vorzeichen zeigt die Oberfläche noch nicht".to_owned(),
-    }
-}
-
-pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Result<Abstand, FrageFehler> {
-    Ok(match a {
+pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Abstand {
+    match a {
         wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => Abstand::Faktor(f),
-        wirknetz_kern::AbstandErsterOrdnung::Wert(_) => return Err(vorzeichen_fehlt()),
+        wirknetz_kern::AbstandErsterOrdnung::Wert(x) => Abstand::Wert(x),
         wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
         wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => Abstand::KeinEinfluss,
-    })
+    }
 }
 
-fn exponent(e: wirknetz_kern::Einfluss) -> Result<Exponent, FrageFehler> {
-    match e.form() {
-        wirknetz_kern::Wirkform::Exponent => {}
-        wirknetz_kern::Wirkform::RelativJeEinheit
-        | wirknetz_kern::Wirkform::EinheitenJeRelativ
-        | wirknetz_kern::Wirkform::Steigung => return Err(vorzeichen_fehlt()),
-    }
-    Ok(Exponent {
+pub(crate) fn einfluss(e: wirknetz_kern::Einfluss) -> Einfluss {
+    Einfluss {
+        form: match e.form() {
+            wirknetz_kern::Wirkform::Exponent => Wirkform::Exponent,
+            wirknetz_kern::Wirkform::RelativJeEinheit => Wirkform::RelativJeEinheit,
+            wirknetz_kern::Wirkform::EinheitenJeRelativ => Wirkform::EinheitenJeRelativ,
+            wirknetz_kern::Wirkform::Steigung => Wirkform::Steigung,
+        },
         wert: e.wert(),
         richtung: match e.richtung() {
             wirknetz_kern::Richtung::Steigt => Richtung::Steigt,
             wirknetz_kern::Richtung::Faellt => Richtung::Faellt,
             wirknetz_kern::Richtung::KeinEinfluss => Richtung::KeinEinfluss,
         },
-    })
+    }
+}
+
+fn zustand(z: wirknetz_kern::Zustand) -> Zustand {
+    match z {
+        wirknetz_kern::Zustand::Erfuellt => Zustand::Erfuellt,
+        wirknetz_kern::Zustand::Verletzt => Zustand::Verletzt,
+    }
 }
 
 impl<'g> Uebersetzer<'g> {
@@ -307,6 +305,19 @@ impl<'g> Uebersetzer<'g> {
         Ok(Liste::begrenzt(gezeigt, alle.len()))
     }
 
+    fn abstaende(
+        &mut self,
+        alle: &[wirknetz_kern::Grenzabstand],
+    ) -> Result<Liste<AbstandErsterOrdnung>, FrageFehler> {
+        self.liste(alle, |s, a| {
+            Ok(AbstandErsterOrdnung {
+                bekannt: s.g(a.bekannt())?,
+                einfluss: einfluss(a.einfluss()),
+                abstand: abstand(a.abstand()),
+            })
+        })
+    }
+
     fn nachweise(
         &mut self,
         antwort: &wirknetz_kern::Antwort,
@@ -316,25 +327,24 @@ impl<'g> Uebersetzer<'g> {
             .iter()
             .map(|n| {
                 let stand = match n.bewertung() {
-                    Ok(wirknetz_kern::Bewertung::Auslastung(r)) => NachweisStand::Bewertet(Reichweite {
-                        links: r.links(),
-                        rechts: r.rechts(),
-                        auslastung: r.auslastung(),
-                        zustand: match r.zustand() {
-                            wirknetz_kern::Zustand::Erfuellt => Zustand::Erfuellt,
-                            wirknetz_kern::Zustand::Verletzt => Zustand::Verletzt,
-                        },
-                        abstaende: self.liste(r.abstaende(), |s, a| {
-                            Ok(AbstandErsterOrdnung {
-                                bekannt: s.g(a.bekannt())?,
-                                exponent: exponent(a.einfluss())?,
-                                abstand: abstand(a.abstand())?,
-                            })
-                        })?,
-                    }),
-                    Ok(wirknetz_kern::Bewertung::Abstand(_)) => NachweisStand::NichtBewertbar {
-                        text: "Nachweis mit einer Größe mit Vorzeichen: den Abstand zeigt die Oberfläche noch nicht".to_owned(),
-                    },
+                    Ok(wirknetz_kern::Bewertung::Auslastung(r)) => {
+                        NachweisStand::Bewertet(protokoll::Bewertung::Auslastung(Reichweite {
+                            links: r.links(),
+                            rechts: r.rechts(),
+                            auslastung: r.auslastung(),
+                            zustand: zustand(r.zustand()),
+                            abstaende: self.abstaende(r.abstaende())?,
+                        }))
+                    }
+                    Ok(wirknetz_kern::Bewertung::Abstand(s)) => {
+                        NachweisStand::Bewertet(protokoll::Bewertung::Abstand(Spielraum {
+                            links: s.links(),
+                            rechts: s.rechts(),
+                            abstand: s.abstand(),
+                            zustand: zustand(s.zustand()),
+                            abstaende: self.abstaende(s.grenzabstaende())?,
+                        }))
+                    }
                     Err(f) => NachweisStand::NichtBewertbar {
                         text: f.to_string(),
                     },
@@ -396,7 +406,7 @@ impl<'g> Uebersetzer<'g> {
                     wirkungen: self.liste(e.wirkungen(), |s, w| {
                         Ok(Wirkung {
                             bekannt: s.g(w.bekannt())?,
-                            exponent: exponent(w.einfluss())?,
+                            einfluss: einfluss(w.einfluss()),
                             waage: s.liste(w.waage(), |s, b| {
                                 Ok(Beitrag {
                                     block: s.b(b.block())?,
@@ -417,7 +427,7 @@ impl<'g> Uebersetzer<'g> {
                     liste: self.liste(s.liste(), |u, st| {
                         Ok(Stuetze {
                             bekannt: u.g(st.bekannt())?,
-                            exponent: exponent(st.einfluss())?,
+                            einfluss: einfluss(st.einfluss()),
                         })
                     })?,
                 })

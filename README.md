@@ -48,6 +48,7 @@ der CI, sondern lokal mit Playwright:
     node pruefung/zusatz.js http://127.0.0.1:3000
     node pruefung/erkunden.js http://127.0.0.1:3000
     node pruefung/bausteine.js http://127.0.0.1:3000 http://127.0.0.1:3001
+    node pruefung/vorzeichen.js http://127.0.0.1:3000
 
 `pruefung/abgleich.js` tut dasselbe für die Abgleichseite `/modell/<name>/abgleich`,
 `pruefung/verlauf.js` für den Verlauf einer Ergebniszeile (Adresse `verlauf=gesucht:über`),
@@ -55,4 +56,6 @@ der CI, sondern lokal mit Playwright:
 `pruefung/zusatz.js` für Zusatzblöcke der Frage (`messgeraet_nachweise`),
 `pruefung/erkunden.js` für das Ziehen des Arbeitspunkts und die Schieber an den Bekannten,
 `pruefung/bausteine.js` für Teile auf `getriebe_kette` und dem geschachtelten
-`pruefung/modelle/getriebe_paar.wn` (zweiter Server mit `--modelle pruefung/modelle`).
+`pruefung/modelle/getriebe_paar.wn` (zweiter Server mit `--modelle pruefung/modelle`),
+`pruefung/vorzeichen.js` für Größen mit Vorzeichen auf `getriebestufe_vorzeichen` (Sätze je
+Wirkform, Nachweis mit Abstand, lineare Achsen und Schieber, Spanne `faktoren=`/`werte=`).

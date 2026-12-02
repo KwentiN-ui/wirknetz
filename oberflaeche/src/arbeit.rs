@@ -18,7 +18,9 @@ use crate::erkunden::{
     Erkunden, Gescheitert, STUFEN, Skala, TAKT_MS, TASTEN_PAUSE_MS, bekannter_wert, gleich,
     jetzt_ms,
 };
-use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art, blockname, mit_pfad};
+use crate::teile::{
+    FehlerMeldung, Meldung, MeldungArt, Rest, art, bereich_text, blockname, mit_pfad,
+};
 use crate::verlauf::{VerlaufStand, adresse_mit};
 
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
@@ -147,15 +149,16 @@ pub fn Arbeitsseite() -> impl IntoView {
                 .and_then(VerlaufWahl::aus_wert)
         })
     });
+    let spanne = Memo::new(move |_| abfrage.with(crate::verlauf::spanne_aus));
     let ergebnis = Resource::new(
-        move || (frage.get(), wahl.get()),
-        |(f, w)| async move {
+        move || (frage.get(), wahl.get(), spanne.get()),
+        |(f, w, spanne)| async move {
             match w {
                 Some(w) if f.sucht_etwas() => Some(
                     api::verlauf_rechnen(VerlaufAnfrage {
                         frage: f,
                         ueber: w.ueber,
-                        faktoren: None,
+                        spanne,
                     })
                     .await,
                 ),
@@ -489,6 +492,10 @@ fn GroessenZeile(
     let wert = zeile.wert.clone();
     let feld = format!("wert-{name}");
     let bereich = zeile.info.bereich;
+    let wertart = zeile.info.wertart;
+    let bereich_angabe = bereich.map(|b| {
+        view! { <span class="bereich-angabe" title="Bereich">{bereich_text(Some(b))}</span> }
+    });
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     view! {
         <tr class:fehler=markiert>
@@ -517,9 +524,10 @@ fn GroessenZeile(
                             prop:value=move || lesen.get()
                             on:input:target=move |ev| schreiben.set(ev.target().value())
                         />
-                        <Schieber name=name.clone() bereich wert=wert.clone()/>
+                        <Schieber name=name.clone() bereich wertart wert=wert.clone()/>
                     }
                 })}
+                {bereich_angabe}
                 {angebot}
             </td>
             <td>
@@ -665,7 +673,10 @@ pub(crate) fn GroessenSuche(
                             .cloned()
                             .map(|info| {
                                 let name = mit_pfad(info.name.als_str(), Some(&info.herkunft));
-                                let rest = format!(" [{}] {}", info.einheit, info.beschreibung);
+                                let bereich = info
+                                    .bereich
+                                    .map_or_else(String::new, |b| format!("{} ", bereich_text(Some(b))));
+                                let rest = format!(" [{}] {bereich}{}", info.einheit, info.beschreibung);
                                 view! {
                                     <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
                                 }
@@ -908,6 +919,23 @@ fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
     })
 }
 
+/// Abfrageteil der Frage mit der Ansicht der Adresse: gewählter Verlauf, seine Spanne und
+/// aufgeklappte Teile bleiben beim Erkunden stehen.
+fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
+    let mut paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+    for k in [
+        VERLAUF_SCHLUESSEL,
+        protokoll::FAKTOREN_SCHLUESSEL,
+        protokoll::WERTE_SCHLUESSEL,
+        protokoll::OFFEN_SCHLUESSEL,
+    ] {
+        for w in abfrage.get_all(k).unwrap_or_default() {
+            paare.insert(k, w);
+        }
+    }
+    paare
+}
+
 /// Setzt die Schritte des Erkundens um: Wertfeld setzen, Adresse ersetzen (höchstens alle
 /// [`TAKT_MS`]), beim ersten Schritt einer Geste einen neuen Eintrag im Verlauf des
 /// Browsers anlegen. Die gewählte Kurve bleibt in der Adresse.
@@ -921,6 +949,7 @@ fn erkunden_umsetzen(
         return;
     };
     let stand = use_context::<VerlaufStand>();
+    let abfrage = use_query_map();
     let baue = std::rc::Rc::new(baue);
     let navigate = std::rc::Rc::new(navigate);
     // Ist das Ende der letzten Geste nicht lösbar: zurück auf den letzten gültigen Wert.
@@ -944,7 +973,7 @@ fn erkunden_umsetzen(
             if let Some(z) = zurueck {
                 setze_wert(zeilen, &g, z);
                 let frage = baue();
-                let paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+                let paare = abfrage.with_untracked(|q| mit_ansicht(&frage, q));
                 let wahl = stand.and_then(|s| s.wahl.get_untracked());
                 navigate(
                     &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
@@ -990,7 +1019,7 @@ fn erkunden_umsetzen(
         if v.ende || !laeuft || jetzt - zuletzt >= TAKT_MS {
             erkunden.aktiv.set(true);
             let frage = baue();
-            let paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+            let paare = abfrage.with_untracked(|q| mit_ansicht(&frage, q));
             navigate(
                 &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
                 NavigateOptions {
@@ -1049,8 +1078,17 @@ fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
 fn Schieber(
     name: GroesseName,
     bereich: Option<protokoll::Bereich>,
+    wertart: protokoll::Wertart,
     wert: ArcRwSignal<String>,
 ) -> impl IntoView {
+    // Positive Größen nur mit positivem Wert; mit Vorzeichen jeder endliche.
+    let passt = move |x: f64| {
+        x.is_finite()
+            && match wertart {
+                protokoll::Wertart::Positiv => x > 0.0,
+                protokoll::Wertart::MitVorzeichen => true,
+            }
+    };
     let erkunden = use_context::<Erkunden>();
     // Wert beim Beginn der Geste; `None` ohne Geste.
     let anker = RwSignal::new(None::<f64>);
@@ -1059,13 +1097,13 @@ fn Schieber(
     let per_taste = StoredValue::new(false);
     let zahl = move |w: &ArcRwSignal<String>| {
         w.with_untracked(|t| t.trim().parse::<f64>().ok())
-            .filter(|x| x.is_finite() && *x > 0.0)
+            .filter(|x| passt(*x))
     };
     let lesen = wert.clone();
     let gueltig = Memo::new(move |_| {
         lesen
             .with(|t| t.trim().parse::<f64>().ok())
-            .is_some_and(|x| x.is_finite() && x > 0.0)
+            .is_some_and(passt)
     });
     let beginne = {
         let w = wert.clone();
@@ -1081,7 +1119,7 @@ fn Schieber(
             let jetzt = w.with(|t| t.trim().parse::<f64>().ok());
             match (anker.get(), jetzt) {
                 (Some(a), Some(x)) => {
-                    Skala::neu(bereich, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
+                    Skala::neu(bereich, wertart, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
                 }
                 _ => STUFEN / 2.0,
             }
@@ -1092,7 +1130,7 @@ fn Schieber(
         else {
             return;
         };
-        if let Some(s) = Skala::neu(bereich, a) {
+        if let Some(s) = Skala::neu(bereich, wertart, a) {
             e.schritt(groesse, s.wert(p), ende);
         }
         if ende {

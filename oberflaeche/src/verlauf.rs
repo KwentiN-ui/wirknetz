@@ -1,17 +1,21 @@
-//! Verlauf einer Zeile "über x" der Ergebnistabelle: Bild mit beiden Achsen logarithmisch,
-//! darunter die Zahlen. Die Wahl steht im Abfrageteil der Adresse (`verlauf=gesucht:über`).
+//! Verlauf einer Zeile "über x" der Ergebnistabelle: Bild mit logarithmischen Achsen für
+//! positive Größen und linearen für Größen mit Vorzeichen, darunter die Zahlen. Die Wahl
+//! steht im Abfrageteil der Adresse (`verlauf=gesucht:über`), die Spanne wahlweise daneben
+//! (`faktoren=0.99:1.01` oder `werte=-0.5:0`).
 
 use leptos::prelude::*;
-use leptos_router::hooks::use_query_map;
+use leptos_router::NavigateOptions;
+use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Abstand, AmRand, FrageFehler, GroesseName, Kreuzung, ModellName, Rand, Tragweitengrenze,
-    VERLAUF_SCHLUESSEL, VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verzeichnis,
+    Abstand, AmRand, FAKTOREN_SCHLUESSEL, FrageFehler, GroesseName, Kreuzung, ModellName,
+    Nachweiswert, Rand, Richtung, Spanne, Stelle, Tragweitengrenze, VERLAUF_SCHLUESSEL,
+    VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verzeichnis, WERTE_SCHLUESSEL, Wertart,
 };
 
 use crate::achsen;
 use crate::erkunden::Erkunden;
-use crate::format::{self, kurz, spalte, zahl};
+use crate::format::{self, form, kurz, spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt};
 
 /// Antwort auf die Verlaufsanfrage, wie der Server sie liefert.
@@ -26,16 +30,41 @@ pub(crate) struct VerlaufStand {
 }
 
 /// Adresse der Arbeitsseite mit der gegebenen Wahl (oder ohne Wahl), sonst unverändert.
+/// Eine neue Wahl beginnt ohne Spanne.
 pub(crate) fn adresse_mit(
     modell: &ModellName,
     abfrage: &ParamsMap,
     wahl: Option<&VerlaufWahl>,
 ) -> String {
     let mut abfrage = abfrage.clone();
+    let gleich =
+        wahl.is_some_and(|w| abfrage.get_str(VERLAUF_SCHLUESSEL) == Some(w.als_wert().as_str()));
     abfrage.remove(VERLAUF_SCHLUESSEL);
+    if !gleich {
+        abfrage.remove(FAKTOREN_SCHLUESSEL);
+        abfrage.remove(WERTE_SCHLUESSEL);
+    }
     if let Some(w) = wahl {
         abfrage.insert(VERLAUF_SCHLUESSEL, w.als_wert());
     }
+    format!("/modell/{modell}{}", abfrage.to_query_string())
+}
+
+/// Spanne des Verlaufs aus dem Abfrageteil; Faktoren vor Werten.
+#[must_use]
+pub(crate) fn spanne_aus(abfrage: &ParamsMap) -> Option<Spanne> {
+    [FAKTOREN_SCHLUESSEL, WERTE_SCHLUESSEL]
+        .into_iter()
+        .find_map(|k| Spanne::aus_abfrage(k, abfrage.get_str(k)?))
+}
+
+/// Adresse der Arbeitsseite mit dieser Spanne statt der bisherigen.
+fn adresse_spanne(modell: &ModellName, abfrage: &ParamsMap, spanne: &Spanne) -> String {
+    let mut abfrage = abfrage.clone();
+    abfrage.remove(FAKTOREN_SCHLUESSEL);
+    abfrage.remove(WERTE_SCHLUESSEL);
+    let (k, w) = spanne.als_abfrage();
+    abfrage.insert(k, w);
     format!("/modell/{modell}{}", abfrage.to_query_string())
 }
 
@@ -108,7 +137,8 @@ pub(crate) fn ziehen_verfolgen(erkunden: Erkunden) {
 /// Lage des gezeichneten Bilds: Abbildung der x-Achse und die Kurve, aufsteigend in x.
 #[derive(Clone)]
 struct Lage {
-    lx: Log,
+    lx: Achse,
+    my: Mass,
     kurve: Vec<(f64, f64)>,
     ueber: GroesseName,
 }
@@ -121,18 +151,18 @@ impl Lage {
             .lx
             .wert(px.clamp(LINKS, BREITE - RECHTS))
             .clamp(erster.0, letzter.0);
-        Some((x, auf_kurve(&self.kurve, x)?))
+        Some((x, auf_kurve(&self.kurve, x, self.lx.mass, self.my)?))
     }
 }
 
-/// Wert der Kurve bei x, linear zwischen Nachbarpunkten in doppelt logarithmischer Lage.
-fn auf_kurve(kurve: &[(f64, f64)], stelle: f64) -> Option<f64> {
+/// Wert der Kurve bei x, linear zwischen Nachbarpunkten im Maß beider Achsen.
+fn auf_kurve(kurve: &[(f64, f64)], stelle: f64, mx: Mass, my: Mass) -> Option<f64> {
     let rechts = kurve.partition_point(|p| p.0 < stelle);
     let links = rechts.checked_sub(1).and_then(|j| kurve.get(j));
     match (links, kurve.get(rechts)) {
         (Some(l), Some(r)) if r.0 > l.0 => {
-            let anteil = (stelle.ln() - l.0.ln()) / (r.0.ln() - l.0.ln());
-            Some((l.1.ln() + anteil * (r.1.ln() - l.1.ln())).exp())
+            let anteil = (mx.hin(stelle) - mx.hin(l.0)) / (mx.hin(r.0) - mx.hin(l.0));
+            Some(my.her(my.hin(l.1) + anteil * (my.hin(r.1) - my.hin(l.1))))
         }
         (_, Some(r)) => Some(r.1),
         (Some(l), None) => Some(l.1),
@@ -167,7 +197,8 @@ pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl I
         let wahl = stand.wahl.get().filter(|w| w.gesucht == gesucht)?;
         let gesucht = gesucht.clone();
         let modell = modell.clone();
-        let schliessen = move || adresse_mit(&modell, &abfrage.get(), None);
+        let modell_zu = modell.clone();
+        let schliessen = move || adresse_mit(&modell_zu, &abfrage.get(), None);
         let druecken = move |ev: leptos::ev::PointerEvent| {
             let Some(e) = erkunden else {
                 return;
@@ -195,6 +226,7 @@ pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl I
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
                         let gesucht = gesucht.clone();
+                        let modell = modell.clone();
                         Suspend::new(async move {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
                             match stand.ergebnis.await {
@@ -209,13 +241,13 @@ pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl I
                                         Some(v) => view! {
                                             <FehlerMeldung fehler=f/>
                                             <p class="rest">"Letzter gültiger Stand:"</p>
-                                            {verlauf(&v, &gesucht, zug, blass.as_ref())}
+                                            {verlauf(&v, &gesucht, zug, blass.as_ref(), &modell)}
                                         }
                                         .into_any(),
                                         None => view! { <FehlerMeldung fehler=f/> }.into_any(),
                                     }
                                 }
-                                Some(Ok(Ok(v))) => verlauf(&v, &gesucht, zug, blass.as_ref()),
+                                Some(Ok(Ok(v))) => verlauf(&v, &gesucht, zug, blass.as_ref(), &modell),
                             }
                         })
                     }}
@@ -225,40 +257,94 @@ pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl I
     }
 }
 
-/// Bild, Sätze zu Tragweite und Übergängen, Zahlentabelle.
+/// Bild, Sätze zu Tragweite und Übergängen, Spanne, Zahlentabelle.
 fn verlauf(
     v: &VerlaufAntwort,
     gesucht: &GroesseName,
     zug: Zug,
     blass: Option<&VerlaufAntwort>,
+    modell: &ModellName,
 ) -> AnyView {
     let Some(k) = v.gesucht.iter().position(|g| g == gesucht) else {
         return view! { <Meldung art=MeldungArt::Hinweis text=format!("{gesucht} ist im Verlauf nicht gesucht.")/> }.into_any();
     };
     let saetze = saetze(v, k);
+    let (mx, my) = (mass_x(v), mass_von(&v.verzeichnis, gesucht));
     // Die blasse Kurve vor dem Verstellen, wenn sie dieselbe Wahl zeigt.
     let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
         b.gesucht
             .iter()
             .position(|g| g == gesucht)
-            .map(|j| kurve(b, j))
+            .map(|j| kurve(b, j, mx, my))
     });
     view! {
         {bild(v, k, zug, blass.as_deref())}
         <ul class="verlauf-saetze">{saetze.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
+        {spanne_feld(v, modell)}
         {tabelle(v, k)}
     }
     .into_any()
 }
 
-/// Der Wert von x bei einem Faktor um den Ort.
-fn x_bei(v: &VerlaufAntwort, faktor: f64) -> Option<f64> {
-    v.punkte.get(v.ort).map(|o| o.x * faktor)
+/// Eingabe der Spanne: Faktoren über eine positive Größe, Werte über eine mit Vorzeichen.
+/// Vorbelegt mit den Enden des gezeigten Verlaufs; „Spanne setzen“ schreibt sie in die
+/// Adresse.
+fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<> {
+    let werte = mass_x(v) == Mass::Linear;
+    let enden = |p: Option<&protokoll::Verlaufspunkt>| {
+        p.map_or_else(String::new, |p| match p.stelle {
+            Stelle::Faktor(f) => format!("{}", crate::erkunden::gerundet(f)),
+            Stelle::Wert(x) => format!("{}", crate::erkunden::gerundet(x)),
+        })
+    };
+    let unten = RwSignal::new(enden(v.punkte.first()));
+    let oben = RwSignal::new(enden(v.punkte.last()));
+    let abfrage = use_query_map();
+    let navigate = use_navigate();
+    let modell = modell.clone();
+    let setzen = move |_| {
+        let (a, b) = (unten.get_untracked(), oben.get_untracked());
+        let spanne = if werte {
+            Spanne::Werte { von: a, bis: b }
+        } else {
+            Spanne::Faktoren { unten: a, oben: b }
+        };
+        let ziel = abfrage.with_untracked(|q| adresse_spanne(&modell, q, &spanne));
+        navigate(
+            &ziel,
+            NavigateOptions {
+                scroll: false,
+                ..NavigateOptions::default()
+            },
+        );
+    };
+    let (art, was) = if werte {
+        ("Werte", format!("Werte von {}", v.ueber))
+    } else {
+        ("Faktoren", format!("Faktoren um den Ort von {}", v.ueber))
+    };
+    view! {
+        <p class="spanne">
+            {format!("{was}: ")}
+            <input class="spanne" aria-label=format!("{art} von") size="8" prop:value=move || unten.get() on:input:target=move |ev| unten.set(ev.target().value())/>
+            " bis "
+            <input class="spanne" aria-label=format!("{art} bis") size="8" prop:value=move || oben.get() on:input:target=move |ev| oben.set(ev.target().value())/>
+            " " <button type="button" on:click=setzen>"Spanne setzen"</button>
+        </p>
+    }
 }
 
 /// Seitenname für Sätze.
 fn seite(oben: bool) -> &'static str {
     if oben { "Nach oben" } else { "Nach unten" }
+}
+
+/// Stelle auf der Achse in Worten: „Faktor 1,197“ oder „`x_min` = -0,2567“ (vier Stellen).
+fn stelle_text(v: &VerlaufAntwort, s: Stelle) -> String {
+    match s {
+        Stelle::Faktor(f) => format!("Faktor {}", format::faktor(f)),
+        Stelle::Wert(x) => format!("{} = {}", v.ueber, format::faktor(x)),
+    }
 }
 
 /// Ende einer Seite in Worten; `None`, wenn alle Punkte gelöst sind. `AstEndet` und
@@ -271,28 +357,28 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             Some(format!("{s} endet der Verlauf am Bereich von {}.", v.ueber))
         }
         VerlaufEnde::NichtLoesbar {
-            faktor,
+            stelle,
             erreicht,
             am_rand,
             fehler,
         } => {
             let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
             Some(format!(
-                "{s} gelöst bis Faktor {}; der Punkt bei Faktor {} ist nicht lösbar{grund}: {fehler}",
-                format::faktor(*erreicht),
-                format::faktor(*faktor)
+                "{s} gelöst bis {}; der Punkt bei {} ist nicht lösbar{grund}: {fehler}",
+                stelle_text(v, *erreicht),
+                stelle_text(v, *stelle)
             ))
         }
         VerlaufEnde::AstEndet {
-            faktor,
+            stelle,
             erreicht,
             am_rand,
         } => {
             let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
             Some(format!(
-                "{s} endet der Lösungsast bei Faktor {}, vor Faktor {}{grund}; der Verlauf springt nicht auf einen anderen Ast.",
-                format::faktor(*erreicht),
-                format::faktor(*faktor)
+                "{s} endet der Lösungsast bei {}, vor {}{grund}; der Verlauf springt nicht auf einen anderen Ast.",
+                stelle_text(v, *erreicht),
+                stelle_text(v, *stelle)
             ))
         }
     }
@@ -323,6 +409,40 @@ fn ende_marke(ende: &VerlaufEnde) -> Option<&'static str> {
     }
 }
 
+/// Maß eines Nachweises im Verlauf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Grenzmass {
+    Auslastung,
+    Abstand,
+}
+
+impl Grenzmass {
+    /// Die Grenze in Worten.
+    fn grenze(self) -> &'static str {
+        match self {
+            Self::Auslastung => "Auslastung 1",
+            Self::Abstand => "Abstand null",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Auslastung => "Auslastung",
+            Self::Abstand => "Abstand",
+        }
+    }
+}
+
+/// Maß des j-ten Nachweises, nach seinem Wert am Ort.
+fn grenzmass(v: &VerlaufAntwort, j: usize) -> Grenzmass {
+    match v.punkte.get(v.ort).and_then(|p| p.nachweise.get(j)) {
+        Some(Nachweiswert::Abstand(_)) => Grenzmass::Abstand,
+        Some(Nachweiswert::Auslastung(_) | Nachweiswert::NichtBewertbar) | None => {
+            Grenzmass::Auslastung
+        }
+    }
+}
+
 fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
     let mut saetze = Vec::new();
     if let Some(t) = v
@@ -331,7 +451,7 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
         .find(|t| v.gesucht.get(k) == Some(&t.gesucht))
     {
         let gesucht = &t.gesucht;
-        let satz = if t.exponent.abs() < 1e-6 {
+        let satz = if t.einfluss.richtung == Richtung::KeinEinfluss {
             format!("{} wirkt in diesem Verlauf nicht auf {gesucht}.", v.ueber)
         } else {
             let bereich = match (t.unten, t.oben) {
@@ -339,38 +459,55 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
                     "im ganzen Verlauf".to_owned()
                 }
                 (Tragweitengrenze::Bei(u), Tragweitengrenze::BisRandDesVerlaufs) => {
-                    format!("von Faktor {} bis zum Rand des Verlaufs", format::faktor(u))
+                    format!("von {} bis zum Rand des Verlaufs", stelle_text(v, u))
                 }
                 (Tragweitengrenze::BisRandDesVerlaufs, Tragweitengrenze::Bei(o)) => {
-                    format!("vom Rand des Verlaufs bis Faktor {}", format::faktor(o))
+                    format!("vom Rand des Verlaufs bis {}", stelle_text(v, o))
                 }
                 (Tragweitengrenze::Bei(u), Tragweitengrenze::Bei(o)) => {
-                    format!("von Faktor {} bis {}", format::faktor(u), format::faktor(o))
+                    format!("von {} bis {}", stelle_text(v, u), stelle_text(v, o))
                 }
             };
+            let wie_weit = match mass_von(&v.verzeichnis, gesucht) {
+                Mass::Log => "höchstens 5 %",
+                Mass::Linear => "höchstens 5 % der Spanne der Kurve",
+            };
             format!(
-                "Die Kurzform mit Exponent {} weicht {bereich} höchstens 5 % vom Verlauf ab.",
-                kurz(t.exponent)
+                "Die Kurzform mit {} {} weicht {bereich} {wie_weit} vom Verlauf ab.",
+                form(t.einfluss.form),
+                kurz(t.einfluss.wert)
             )
         };
         saetze.push(satz);
     }
-    for u in &v.uebergaenge {
+    for (j, u) in v.uebergaenge.iter().enumerate() {
         let mut kreuzungen = Vec::new();
         for k in [u.unten, u.oben] {
-            if let Kreuzung::Bei(f) = k {
-                let x = x_bei(v, f)
-                    .map_or_else(String::new, |x| format!(" ({} = {})", v.ueber, kurz(x)));
-                kreuzungen.push(format!("Faktor {}{x}", format::faktor(f)));
+            if let Kreuzung::Bei(s) = k {
+                kreuzungen.push(match s {
+                    Stelle::Faktor(f) => {
+                        let x = x_bei(v, f)
+                            .map_or_else(String::new, |x| format!(" ({} = {})", v.ueber, kurz(x)));
+                        format!("{}{x}", stelle_text(v, s))
+                    }
+                    Stelle::Wert(_) => stelle_text(v, s),
+                });
             }
         }
         let wahr = if kreuzungen.is_empty() {
             "im Verlauf kein Übergang".to_owned()
         } else {
-            format!("Auslastung 1 bei {}", kreuzungen.join(" und "))
+            format!(
+                "{} bei {}",
+                grenzmass(v, j).grenze(),
+                kreuzungen.join(" und ")
+            )
         };
         let erste = match u.erste_ordnung {
             Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", format::faktor(f)),
+            Some(Abstand::Wert(x)) => {
+                format!("; erste Näherung {} = {}", v.ueber, format::faktor(x))
+            }
             Some(Abstand::Fern) => "; erste Näherung: fern".to_owned(),
             Some(Abstand::KeinEinfluss) => "; erste Näherung: kein Einfluss".to_owned(),
             None => String::new(),
@@ -382,6 +519,11 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
     saetze
 }
 
+/// Der Wert von x bei einem Faktor um den Ort.
+fn x_bei(v: &VerlaufAntwort, faktor: f64) -> Option<f64> {
+    v.punkte.get(v.ort).map(|o| o.x * faktor)
+}
+
 const BREITE: f64 = 560.0;
 const HOEHE: f64 = 320.0;
 const LINKS: f64 = 70.0;
@@ -389,29 +531,99 @@ const RECHTS: f64 = 20.0;
 const OBEN: f64 = 28.0;
 const UNTEN: f64 = 45.0;
 
-/// Logarithmische Abbildung eines Wertebereichs auf eine Strecke in Pixeln.
+/// Maß einer Achse: logarithmisch für positive Größen, linear für Größen mit Vorzeichen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mass {
+    Log,
+    Linear,
+}
+
+impl Mass {
+    /// Wert im Maß der Achse.
+    fn hin(self, w: f64) -> f64 {
+        match self {
+            Self::Log => w.ln(),
+            Self::Linear => w,
+        }
+    }
+
+    /// Wert zurück aus dem Maß der Achse.
+    fn her(self, m: f64) -> f64 {
+        match self {
+            Self::Log => m.exp(),
+            Self::Linear => m,
+        }
+    }
+
+    /// Ob der Wert auf einer Achse dieses Maßes liegen kann.
+    fn gilt(self, w: f64) -> bool {
+        w.is_finite()
+            && match self {
+                Self::Log => w > 0.0,
+                Self::Linear => true,
+            }
+    }
+}
+
+/// Maß einer Größe nach ihrer Wertart im Verzeichnis.
+fn mass_von(v: &Verzeichnis, name: &GroesseName) -> Mass {
+    match v.groesse(name).map(|g| g.wertart) {
+        Some(Wertart::MitVorzeichen) => Mass::Linear,
+        Some(Wertart::Positiv) | None => Mass::Log,
+    }
+}
+
+/// Maß der x-Achse: linear, wenn die Stellen Werte sind.
+fn mass_x(v: &VerlaufAntwort) -> Mass {
+    match v.punkte.get(v.ort).map(|p| p.stelle) {
+        Some(Stelle::Wert(_)) => Mass::Linear,
+        Some(Stelle::Faktor(_)) => Mass::Log,
+        None => mass_von(&v.verzeichnis, &v.ueber),
+    }
+}
+
+/// Abbildung eines Wertebereichs auf eine Strecke in Pixeln, im Maß der Achse.
 #[derive(Clone, Copy)]
-struct Log {
+struct Achse {
+    mass: Mass,
     lo: f64,
     hi: f64,
     von: f64,
     bis: f64,
 }
 
-impl Log {
-    /// Bereich der positiven Werte mit 5 % Rand in der Dekade.
-    fn neu(werte: impl Iterator<Item = f64>, von: f64, bis: f64) -> Option<Self> {
-        let (lo, hi) = werte
-            .filter(|w| w.is_finite() && *w > 0.0)
-            .map(f64::ln)
+impl Achse {
+    /// Bereich der Werte mit 5 % Rand; eine lineare y-Achse schließt die Null ein.
+    fn neu(
+        mass: Mass,
+        werte: impl Iterator<Item = f64>,
+        mit_null: bool,
+        von: f64,
+        bis: f64,
+    ) -> Option<Self> {
+        let (mut lo, mut hi) = werte
+            .filter(|w| mass.gilt(*w))
+            .map(|w| mass.hin(w))
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
                 (lo.min(x), hi.max(x))
             });
         if !lo.is_finite() || !hi.is_finite() {
             return None;
         }
-        let rand = if hi > lo { (hi - lo) * 0.05 } else { 0.1 };
+        if mit_null && mass == Mass::Linear {
+            lo = lo.min(0.0);
+            hi = hi.max(0.0);
+        }
+        let rand = if hi > lo {
+            (hi - lo) * 0.05
+        } else {
+            match mass {
+                Mass::Log => 0.1,
+                Mass::Linear => (lo.abs() * 0.1).max(1e-9),
+            }
+        };
         Some(Self {
+            mass,
             lo: lo - rand,
             hi: hi + rand,
             von,
@@ -420,55 +632,75 @@ impl Log {
     }
 
     fn px(self, w: f64) -> f64 {
-        self.von + (w.ln() - self.lo) / (self.hi - self.lo) * (self.bis - self.von)
+        self.von + (self.mass.hin(w) - self.lo) / (self.hi - self.lo) * (self.bis - self.von)
     }
 
     fn unten(self) -> f64 {
-        self.lo.exp()
+        self.mass.her(self.lo)
     }
 
     fn oben(self) -> f64 {
-        self.hi.exp()
+        self.mass.her(self.hi)
     }
 
-    /// Wert zur Pixelstelle, die Umkehrung von [`Log::px`].
+    /// Wert zur Pixelstelle, die Umkehrung von [`Achse::px`].
     fn wert(self, px: f64) -> f64 {
-        (self.lo + (px - self.von) / (self.bis - self.von) * (self.hi - self.lo)).exp()
+        self.mass
+            .her(self.lo + (px - self.von) / (self.bis - self.von) * (self.hi - self.lo))
+    }
+
+    fn striche(self) -> Vec<achsen::Teilstrich> {
+        match self.mass {
+            Mass::Log => achsen::logarithmisch(self.unten(), self.oben()),
+            Mass::Linear => achsen::linear(self.unten(), self.oben()),
+        }
     }
 }
 
-/// Positive Punkte (x, y) der k-ten Gesuchten, aufsteigend in x.
-fn kurve(v: &VerlaufAntwort, k: usize) -> Vec<(f64, f64)> {
+/// Punkte (x, y) der k-ten Gesuchten, die auf den Achsen liegen können, aufsteigend in x.
+fn kurve(v: &VerlaufAntwort, k: usize, mx: Mass, my: Mass) -> Vec<(f64, f64)> {
     let mut werte: Vec<(f64, f64)> = v
         .punkte
         .iter()
         .filter_map(|p| p.werte.get(k).map(|y| (p.x, *y)))
-        .filter(|(x, y)| *x > 0.0 && *y > 0.0 && x.is_finite() && y.is_finite())
+        .filter(|(x, y)| mx.gilt(*x) && my.gilt(*y))
         .collect();
     werte.sort_by(|a, b| a.0.total_cmp(&b.0));
     werte
 }
 
-/// Bereiche von x, in denen ein Nachweis verletzt ist (Auslastung über 1): je Nachweis
-/// die Strecken zwischen den Kreuzungen, in doppelt logarithmischer Lage eingeschätzt.
-fn verletzte_strecken(v: &VerlaufAntwort) -> Vec<(String, f64, f64)> {
+/// Maß eines Nachweises an einem Punkt, mit der Grenze bei null und positiven Werten
+/// verletzt: `ln` der Auslastung oder der Abstand mit umgekehrtem Vorzeichen.
+fn ueberschuss(n: Nachweiswert) -> Option<f64> {
+    match n {
+        Nachweiswert::Auslastung(a) if a > 0.0 && a.is_finite() => Some(a.ln()),
+        Nachweiswert::Abstand(d) if d.is_finite() => Some(-d),
+        Nachweiswert::Auslastung(_) | Nachweiswert::Abstand(_) | Nachweiswert::NichtBewertbar => {
+            None
+        }
+    }
+}
+
+/// Bereiche von x, in denen ein Nachweis verletzt ist: je Nachweis die Strecken zwischen
+/// den Kreuzungen der Grenze, im Maß der x-Achse eingeschätzt.
+fn verletzte_strecken(v: &VerlaufAntwort, mx: Mass) -> Vec<(String, f64, f64)> {
     let mut strecken = Vec::new();
     for (j, name) in v.nachweise.iter().enumerate() {
         let mut punkte: Vec<(f64, f64)> = v
             .punkte
             .iter()
-            .filter_map(|p| Some((p.x, p.auslastungen.get(j).copied().flatten()?)))
-            .filter(|(x, a)| *x > 0.0 && *a > 0.0 && a.is_finite())
+            .filter_map(|p| Some((p.x, ueberschuss(*p.nachweise.get(j)?)?)))
+            .filter(|(x, _)| mx.gilt(*x))
             .collect();
         punkte.sort_by(|a, b| a.0.total_cmp(&b.0));
         let kreuzung = |a: (f64, f64), b: (f64, f64)| {
-            let t = -a.1.ln() / (b.1.ln() - a.1.ln());
-            (a.0.ln() + t * (b.0.ln() - a.0.ln())).exp()
+            let t = -a.1 / (b.1 - a.1);
+            mx.her(mx.hin(a.0) + t * (mx.hin(b.0) - mx.hin(a.0)))
         };
         let mut anfang: Option<f64> = None;
         let mut vorher: Option<(f64, f64)> = None;
         for &p in &punkte {
-            let verletzt = p.1 > 1.0;
+            let verletzt = p.1 > 0.0;
             match (vorher, anfang, verletzt) {
                 (None, _, true) => anfang = Some(p.0),
                 (Some(a), None, true) => anfang = Some(kreuzung(a, p)),
@@ -494,24 +726,25 @@ fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
     }
 }
 
-/// Das Bild: Gitter, Tragweite, verletzte Strecken, Übergänge, Kurzform, Verlauf, blasse
-/// Kurve vor dem Verstellen, Ort (ziehbar), Enden.
+/// Das Bild: Gitter, Nulllinie, Tragweite, verletzte Strecken, Übergänge, Kurzform,
+/// Verlauf, blasse Kurve vor dem Verstellen, Ort (ziehbar), Enden.
 fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) -> AnyView {
-    let werte = kurve(v, k);
-    let alle = || werte.iter().chain(blass.into_iter().flatten());
-    let ort = v
-        .punkte
-        .get(v.ort)
-        .and_then(|p| p.werte.get(k).map(|y| (p.x, *y)));
     let gesucht = v
         .gesucht
         .get(k)
         .cloned()
         .unwrap_or_else(|| GroesseName::neu(""));
+    let (mx, my) = (mass_x(v), mass_von(&v.verzeichnis, &gesucht));
+    let werte = kurve(v, k, mx, my);
+    let alle = || werte.iter().chain(blass.into_iter().flatten());
+    let ort = v
+        .punkte
+        .get(v.ort)
+        .and_then(|p| p.werte.get(k).map(|y| (p.x, *y)));
     let (Some(lx), Some(ly), Some((x0, y0))) = (
-        Log::neu(alle().map(|w| w.0), LINKS, BREITE - RECHTS),
-        Log::neu(alle().map(|w| w.1), HOEHE - UNTEN, OBEN),
-        ort.filter(|(x, y)| *x > 0.0 && *y > 0.0),
+        Achse::neu(mx, alle().map(|w| w.0), false, LINKS, BREITE - RECHTS),
+        Achse::neu(my, alle().map(|w| w.1), true, HOEHE - UNTEN, OBEN),
+        ort.filter(|(x, y)| mx.gilt(*x) && my.gilt(*y)),
     ) else {
         return view! {
             <Meldung art=MeldungArt::Hinweis text="Werte nicht positiv: kein logarithmisches Bild, nur die Tabelle.".to_owned()/>
@@ -523,13 +756,13 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         .map(|(x, y)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*y)))
         .collect::<Vec<_>>()
         .join(" ");
-    let exponent = v
+    let steigung = v
         .punkte
         .get(v.ort)
-        .and_then(|p| p.exponenten.get(k))
-        .copied()
-        .unwrap_or(0.0);
-    let kurzform = |x: f64| y0 * (x / x0).powf(exponent);
+        .and_then(|p| p.einfluesse.get(k))
+        .map_or(0.0, |e| e.wert);
+    // Kurzform: Gerade im Maß beider Achsen durch den Ort.
+    let kurzform = |x: f64| my.her(my.hin(y0) + steigung * (mx.hin(x) - mx.hin(x0)));
     let (xa, xb) = (lx.unten(), lx.oben());
     let gerade = format!(
         "{:.1},{:.1} {:.1},{:.1}",
@@ -538,24 +771,21 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         lx.px(xb),
         ly.px(kurzform(xb))
     );
-    let tragweite = v.tragweiten.iter().find(|t| t.gesucht == gesucht).map(|t| {
-        let rand = |g: Tragweitengrenze, ende: f64| match g {
-            Tragweitengrenze::Bei(f) => lx.px(x0 * f),
-            Tragweitengrenze::BisRandDesVerlaufs => ende,
-        };
-        let a = rand(t.unten, LINKS).max(LINKS);
-        let b = rand(t.oben, BREITE - RECHTS).min(BREITE - RECHTS);
-        view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=HOEHE - OBEN - UNTEN><title>"Tragweite der Kurzform"</title></rect> }
-    });
+    let tragweite = tragweite(v, &gesucht, lx, x0);
     let unten = HOEHE - UNTEN;
     zug.lage.set_value(Some(Lage {
         lx,
+        my,
         kurve: werte.clone(),
         ueber: v.ueber.clone(),
     }));
     let (verletzt, blasse_linie, gezogen) = ueberlagerung(v, lx, ly, zug, blass);
     let marken = marken(v, lx, x0, &werte);
     let gitter = gitter(lx, ly);
+    let nulllinie = (my == Mass::Linear).then(|| {
+        let y = ly.px(0.0);
+        view! { <line class="null" x1=LINKS y1=y x2=BREITE - RECHTS y2=y><title>"Null"</title></line> }
+    });
     let x_titel = titel(&v.verzeichnis, &v.ueber);
     let y_titel = titel(&v.verzeichnis, &gesucht);
     view! {
@@ -576,6 +806,7 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
                 {tragweite}
                 {verletzt}
                 {gitter}
+                {nulllinie}
                 <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
                 <line class="achse" x1=LINKS y1=OBEN x2=LINKS y2=unten/>
                 <text x=(LINKS + BREITE - RECHTS) / 2.0 y=HOEHE - 8.0 text-anchor="middle">{x_titel}</text>
@@ -589,18 +820,36 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
                 <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Waagerecht ziehen, um {} zu verstellen.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
                 {gezogen}
             </svg>
-            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Exponenten am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform (höchstens 5 % Abweichung). Rot getönt: ein Nachweis ist verletzt. Senkrecht: Auslastung 1 eines Nachweises. Blass: Verlauf vor dem Verstellen einer anderen Größe."</p>
+            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null). Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."</p>
         </div>
     }
     .into_any()
+}
+
+/// Hinterlegte Tragweite der Kurzform der gesuchten Größe.
+fn tragweite(
+    v: &VerlaufAntwort,
+    gesucht: &GroesseName,
+    lx: Achse,
+    x0: f64,
+) -> impl IntoView + use<> {
+    v.tragweiten.iter().find(|t| &t.gesucht == gesucht).map(|t| {
+        let rand = |g: Tragweitengrenze, ende: f64| match g {
+            Tragweitengrenze::Bei(s) => lx.px(s.x(x0)),
+            Tragweitengrenze::BisRandDesVerlaufs => ende,
+        };
+        let a = rand(t.unten, LINKS).max(LINKS);
+        let b = rand(t.oben, BREITE - RECHTS).min(BREITE - RECHTS);
+        view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=HOEHE - OBEN - UNTEN><title>"Tragweite der Kurzform"</title></rect> }
+    })
 }
 
 /// Was über dem Gitter liegt: verletzte Strecken, die blasse Kurve vor dem Verstellen und
 /// der Punkt, der gerade gezogen wird.
 fn ueberlagerung(
     v: &VerlaufAntwort,
-    lx: Log,
-    ly: Log,
+    lx: Achse,
+    ly: Achse,
     zug: Zug,
     blass: Option<&[(f64, f64)]>,
 ) -> (
@@ -609,13 +858,13 @@ fn ueberlagerung(
     impl IntoView + use<>,
 ) {
     let unten = HOEHE - UNTEN;
-    let verletzt = verletzte_strecken(v)
+    let verletzt = verletzte_strecken(v, lx.mass)
         .into_iter()
         .map(|(name, a, b)| {
             let (pa, pb) = (lx.px(a).max(LINKS), lx.px(b).min(BREITE - RECHTS));
             view! {
                 <rect class="verletzt" x=pa y=OBEN width=(pb - pa).max(0.0) height=unten - OBEN>
-                    <title>{format!("{name} verletzt (Auslastung über 1)")}</title>
+                    <title>{format!("{name} verletzt")}</title>
                 </rect>
             }
         })
@@ -641,21 +890,26 @@ fn ueberlagerung(
 }
 
 /// Senkrechte Linien: Übergang jedes Nachweises mit Namen, Ende jeder unvollständigen Seite.
-fn marken(v: &VerlaufAntwort, lx: Log, x0: f64, werte: &[(f64, f64)]) -> impl IntoView + use<> {
+fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl IntoView + use<> {
     let mut marken: Vec<Marke> = v
         .uebergaenge
         .iter()
-        .flat_map(|u| {
+        .enumerate()
+        .flat_map(|(j, u)| {
             [u.unten, u.oben]
                 .into_iter()
                 .filter_map(move |kr| match kr {
-                    Kreuzung::Bei(f) => Some((u.block.to_string(), f)),
+                    Kreuzung::Bei(s) => Some((j, u.block.to_string(), s)),
                     Kreuzung::KeinUebergangImVerlauf => None,
                 })
         })
-        .map(|(name, f)| Marke {
-            x: lx.px(x0 * f),
-            titel: format!("{name}: Auslastung 1 bei Faktor {}", zahl(f)),
+        .map(|(j, name, s)| Marke {
+            x: lx.px(s.x(x0)),
+            titel: format!(
+                "{name}: {} bei {}",
+                grenzmass(v, j).grenze(),
+                stelle_text(v, s)
+            ),
             text: name,
             klasse: "uebergang",
         })
@@ -734,26 +988,22 @@ fn staffeln(marken: &mut [Marke]) -> Vec<(&Marke, f64, f64)> {
         .collect()
 }
 
-fn gitter(lx: Log, ly: Log) -> impl IntoView + use<> {
+fn gitter(lx: Achse, ly: Achse) -> impl IntoView + use<> {
     let unten = HOEHE - UNTEN;
-    let senkrecht = achsen::logarithmisch(lx.unten(), lx.oben())
-        .into_iter()
-        .map(move |t| {
-            let x = lx.px(t.wert);
-            view! {
-                <line class="gitter" x1=x y1=OBEN x2=x y2=unten/>
-                <text x=x y=unten + 16.0 text-anchor="middle">{t.text}</text>
-            }
-        });
-    let waagerecht = achsen::logarithmisch(ly.unten(), ly.oben())
-        .into_iter()
-        .map(move |t| {
-            let y = ly.px(t.wert);
-            view! {
-                <line class="gitter" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/>
-                <text x=LINKS - 6.0 y=y + 4.0 text-anchor="end">{t.text}</text>
-            }
-        });
+    let senkrecht = lx.striche().into_iter().map(move |t| {
+        let x = lx.px(t.wert);
+        view! {
+            <line class="gitter" x1=x y1=OBEN x2=x y2=unten/>
+            <text x=x y=unten + 16.0 text-anchor="middle">{t.text}</text>
+        }
+    });
+    let waagerecht = ly.striche().into_iter().map(move |t| {
+        let y = ly.px(t.wert);
+        view! {
+            <line class="gitter" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/>
+            <text x=LINKS - 6.0 y=y + 4.0 text-anchor="end">{t.text}</text>
+        }
+    });
     view! { {senkrecht.collect_view()} {waagerecht.collect_view()} }
 }
 
@@ -767,43 +1017,58 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
     let ohne = |werte: Vec<f64>| -> Vec<String> {
         spalte(&werte.into_iter().map(|w| (w, None)).collect::<Vec<_>>())
     };
-    let mut spalten = vec![
-        ohne(v.punkte.iter().map(|p| p.faktor).collect()),
-        ohne(v.punkte.iter().map(|p| p.x).collect()),
-        ohne(
+    let mut spalten = Vec::new();
+    let mut koepfe = Vec::new();
+    if mass_x(v) == Mass::Log {
+        spalten.push(ohne(
             v.punkte
                 .iter()
-                .filter_map(|p| p.werte.get(k).copied())
+                .map(|p| p.stelle.faktor().unwrap_or(f64::NAN))
                 .collect(),
-        ),
-        ohne(
-            v.punkte
-                .iter()
-                .filter_map(|p| p.exponenten.get(k).copied())
-                .collect(),
-        ),
-    ];
-    let mut koepfe = vec![
-        "Faktor".to_owned(),
+        ));
+        koepfe.push("Faktor".to_owned());
+    }
+    spalten.push(ohne(v.punkte.iter().map(|p| p.x).collect()));
+    spalten.push(ohne(
+        v.punkte
+            .iter()
+            .filter_map(|p| p.werte.get(k).copied())
+            .collect(),
+    ));
+    spalten.push(ohne(
+        v.punkte
+            .iter()
+            .filter_map(|p| p.einfluesse.get(k).map(|e| e.wert))
+            .collect(),
+    ));
+    let form_am_ort = v
+        .punkte
+        .get(v.ort)
+        .and_then(|p| p.einfluesse.get(k))
+        .map_or("Einfluss", |e| form(e.form));
+    koepfe.extend([
         titel(&v.verzeichnis, &v.ueber),
         titel(&v.verzeichnis, &gesucht),
-        format!("Exponent über {}", v.ueber),
-    ];
+        format!("{form_am_ort} über {}", v.ueber),
+    ]);
     for (j, n) in v.nachweise.iter().enumerate() {
-        let auslastungen: Vec<Option<f64>> = v
+        let stand: Vec<Option<f64>> = v
             .punkte
             .iter()
-            .map(|p| p.auslastungen.get(j).copied().flatten())
+            .map(|p| match p.nachweise.get(j) {
+                Some(Nachweiswert::Auslastung(a) | Nachweiswert::Abstand(a)) => Some(*a),
+                Some(Nachweiswert::NichtBewertbar) | None => None,
+            })
             .collect();
-        let texte = ohne(auslastungen.iter().map(|a| a.unwrap_or(0.0)).collect());
+        let texte = ohne(stand.iter().map(|a| a.unwrap_or(0.0)).collect());
         spalten.push(
             texte
                 .into_iter()
-                .zip(auslastungen)
+                .zip(stand)
                 .map(|(t, a)| if a.is_some() { t } else { "–".to_owned() })
                 .collect(),
         );
-        koepfe.push(format!("Auslastung {n}"));
+        koepfe.push(format!("{} {n}", grenzmass(v, j).name()));
     }
     let (jede, gewaehlt) = zeilen_auswahl(v.punkte.len(), v.ort);
     let anzahl = gewaehlt.len();

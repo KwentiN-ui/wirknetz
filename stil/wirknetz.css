@@ -31,7 +31,8 @@ code, .name, .zahl { font-family: ui-monospace, "SFMono-Regular", Consolas, mono
 table { border-collapse: collapse; margin: 0.25rem 0; user-select: text; }
 th, td { border-bottom: 1px solid var(--linie); padding: 0.2rem 0.6rem 0.2rem 0; text-align: left; vertical-align: middle; }
 th { font-weight: 600; color: var(--leise); }
-td.zahl { text-align: right; }
+td.zahl { text-align: right; white-space: nowrap; }
+td.zahl .form { display: block; font-family: system-ui, sans-serif; font-size: 0.75em; color: #666; }
 tr.fehler td, li.fehler { background: #fde7ea; }
 
 input, select, button { font: inherit; }
@@ -54,14 +55,14 @@ button.fragen { margin-top: 1rem; background: var(--akzent); color: #fff; border
 .ergebnis { font-weight: 600; margin: 0.5rem 0 0.1rem; }
 .waage { margin: 0.5rem 0 0.75rem; }
 .waage-kopf { margin: 0.2rem 0; }
-.waage-zeile { display: grid; grid-template-columns: 8rem 8rem 5rem 1fr; align-items: center; gap: 0.4rem; padding: 1px 0; }
+.waage-zeile { display: grid; grid-template-columns: 8rem 8rem 6.5rem 1fr; align-items: center; gap: 0.4rem; padding: 1px 0; }
 .waage-zeile.hervor { background: var(--hervor); }
 .waage-links { display: flex; justify-content: flex-end; border-right: 1px solid var(--text); }
 .waage-rechts { display: flex; justify-content: flex-start; }
 .balken { display: inline-block; height: 0.8rem; }
 .balken.steigt { background: var(--steigt); }
 .balken.senkt { background: var(--senkt); }
-.waage-zahl { text-align: right; font-family: ui-monospace, Consolas, monospace; }
+.waage-zahl { white-space: nowrap; text-align: right; font-family: ui-monospace, Consolas, monospace; }
 .stuetzen { margin: 0.1rem 0 0.5rem; }
 .etikett { font-size: 0.75rem; border: 1px dashed var(--akzent); color: var(--akzent); border-radius: 3px; padding: 0 0.3rem; font-family: system-ui, sans-serif; }
 .zusatzbloecke { list-style: none; padding: 0; margin: 0.25rem 0; }
@@ -131,3 +132,5 @@ td.satz { color: var(--leise); }
 .verlauf-zahlen tr.ort td { background: var(--flaeche); font-weight: 600; }
 
 @media (max-width: 62rem) { .arbeit { grid-template-columns: 1fr; } }
+p.verletzt { color: var(--senkt); font-weight: 600; }
+.bereich-angabe { color: var(--grau, #666); font-size: 0.85em; margin-left: 0.4em; white-space: nowrap; }

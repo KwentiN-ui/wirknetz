@@ -98,6 +98,30 @@ async fn teile_in_uebersicht_und_antwort() {
     assert!(auf.contains("Teil s1 zuklappen") && auf.contains("Teil s2 aufklappen"));
 }
 
+/// Fall 2 mit Vorzeichen: `AP2_Stufe1` mit z2 = 70 und m = 0.00275, gesucht `xs` und `x2`.
+const VORZEICHEN: &str = "/modell/getriebestufe_vorzeichen?bekannt=T:205.0593&bekannt=n:25\
+    &bekannt=z1:21&bekannt=z2:70&bekannt=m:0.00275&bekannt=a:0.125&bekannt=bw:0.035\
+    &bekannt=alpha:0.3490658503988659&bekannt=KA:1.1&bekannt=KHb:1.7&bekannt=fK:290.58\
+    &bekannt=ZE:0.1898&bekannt=sigHzul:1200&bekannt=x_max:1.5&bekannt=x_min:-0.3\
+    &gesucht=xs&gesucht=x2&nachweis=Unterschnitt%20Rad&start=AP2_Stufe1";
+
+#[tokio::test]
+async fn groessen_mit_vorzeichen() {
+    let (status, text) = hole(anwendung(modelle()), VORZEICHEN).await;
+    assert_eq!(status, StatusCode::OK);
+    // Negative Werte, ein Satz der Form „Einheiten je relativ“ über a, der Abstand.
+    for teil in [
+        "xs = -0.04528",
+        "x2 = -0.2567",
+        "1 % mehr a gibt xs um ",
+        "Abstand 0.04325, erfüllt",
+        "Grenze bei x_min = -0.2567",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+    assert!(!text.contains("noch nicht"), "Platzhalter in der Antwort");
+}
+
 #[tokio::test]
 async fn kette_mit_100_000_bloecken_bleibt_klein() {
     let mut kette = String::from("groesse x0 [1]\n");
