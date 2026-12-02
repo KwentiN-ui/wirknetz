@@ -57,7 +57,8 @@ const FOLGEN = [
   ['Suche in Großbuchstaben: "RÜCKEN" findet Rückenhöhe', async p => {
     await p.click('text=Punkt übernehmen: Bezug'); await groesse(p, 'ε', 'ε');
     await p.locator('input[type=search]').nth(0).fill('RÜCKEN');
-    if (await p.locator('ul.treffer button', { hasText: /^Rückenhöhe \[/ }).count() < 1) throw new Error('Rückenhöhe nicht gefunden');
+    // Auf die Treffer warten: zählen allein liest die Liste vor der Antwort.
+    await p.locator('ul.treffer button', { hasText: /^Rückenhöhe \[/ }).first().waitFor().catch(() => { throw new Error('Rückenhöhe nicht gefunden'); });
     await fragen(p);
   }, /ε = 0\.001005/],
   ['Verlauf ε über Rückenhöhe', async p => {

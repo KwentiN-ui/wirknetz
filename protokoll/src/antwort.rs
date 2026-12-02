@@ -68,7 +68,7 @@ pub enum Art {
 }
 
 /// Was der Browser über eine Größe zeigt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GroesseInfo {
     /// Name.
     pub name: GroesseName,
@@ -78,6 +78,17 @@ pub struct GroesseInfo {
     pub art: Art,
     /// Beschreibung, leer wenn keine angegeben ist.
     pub beschreibung: String,
+    /// Bereich, falls im Modell angegeben.
+    pub bereich: Option<Bereich>,
+}
+
+/// Bereich einer Größe: untere und obere Grenze, beide positiv.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Bereich {
+    /// Untere Grenze.
+    pub unten: f64,
+    /// Obere Grenze.
+    pub oben: f64,
 }
 
 /// Wissensform eines Blocks.
@@ -316,7 +327,7 @@ pub struct Ausschnitt {
 
 /// Name, Einheit, Beschreibung und Formeltext aller Größen und Blöcke, die die Antwort
 /// nennt, damit der Browser nichts nachladen muss.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Verzeichnis {
     /// Größen.
     pub groessen: Vec<GroesseInfo>,

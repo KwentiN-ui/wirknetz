@@ -18,6 +18,10 @@ pub(crate) fn groesse_info(groesse: &Groesse) -> GroesseInfo {
             None => Art::Folgt,
         },
         beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
+        bereich: groesse.bereich().map(|b| protokoll::Bereich {
+            unten: b.untere(),
+            oben: b.obere(),
+        }),
     }
 }
 

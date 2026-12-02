@@ -1,0 +1,196 @@
+//! Erkunden: den Ort der Frage stufenlos verschieben. Der Punkt im Verlauf zieht die Größe
+//! der x-Achse, Schieber an den Wertfeldern verstellen die übrigen bekannten Größen.
+//!
+//! Jede Verstellung ändert die Frage selbst: Wertfeld und Adresse. Während einer Geste
+//! wird die Adresse höchstens alle [`TAKT_MS`] ersetzt; die Geste hinterlässt genau einen
+//! Eintrag im Verlauf des Browsers. Gespeicherte Punkte und das Modell bleiben unberührt.
+//! Ist der Stand beim Loslassen nicht lösbar, springt die Frage auf den letzten gültigen
+//! Wert der Geste zurück; der Grund bleibt als Hinweis stehen.
+
+use leptos::prelude::*;
+use protokoll::{Antwort, Bereich, Frage, FrageFehler, GroesseName, Rolle, VerlaufAntwort};
+
+/// Kürzester Abstand zweier Neuberechnungen während einer Geste.
+pub(crate) const TAKT_MS: f64 = 100.0;
+
+/// Stufen eines Schiebers.
+pub(crate) const STUFEN: f64 = 1000.0;
+
+/// Faktor, um den ein Schieber den Wert nach jeder Seite über die volle Breite verstellt.
+pub(crate) const SPANNE: f64 = 2.0;
+
+/// Pause, nach der eine Folge von Tastendrücken am Schieber als losgelassen gilt.
+pub(crate) const TASTEN_PAUSE_MS: u64 = 600;
+
+/// Eine Geste endete auf einem nicht lösbaren Stand.
+#[derive(Debug, Clone)]
+pub(crate) struct Gescheitert {
+    /// Die verstellte Größe.
+    pub(crate) groesse: GroesseName,
+    /// Wert, bei dem es scheiterte.
+    pub(crate) wert: f64,
+    /// Der Grund.
+    pub(crate) fehler: FrageFehler,
+    /// Letzter gültiger Wert, auf den die Frage zurücksprang; ohne ihn bleibt sie stehen.
+    pub(crate) zurueck: Option<f64>,
+}
+
+/// Ein Schritt einer Geste: neuer Wert einer bekannten Größe.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Verstellung {
+    /// Die bekannte Größe.
+    pub(crate) groesse: GroesseName,
+    /// Ihr neuer Wert.
+    pub(crate) wert: f64,
+    /// `true` beim Loslassen: letzter Schritt der Geste.
+    pub(crate) ende: bool,
+}
+
+/// Zustand des Erkundens; die Arbeitsseite stellt ihn bereit.
+#[derive(Clone, Copy)]
+pub(crate) struct Erkunden {
+    /// Jüngster Schritt; die Frage setzt ihn um.
+    pub(crate) verstellen: RwSignal<Option<Verstellung>>,
+    /// `true`, seit verstellt wurde, bis zum nächsten „Fragen“. Dann bleibt bei einem
+    /// Fehler der letzte gültige Stand stehen.
+    pub(crate) aktiv: RwSignal<bool>,
+    /// Verlauf vor der Verstellung einer anderen Größe als der x-Achse, blass gezeigt.
+    pub(crate) blass: RwSignal<Option<VerlaufAntwort>>,
+    /// Letzter gültiger Verlauf.
+    pub(crate) letzter_verlauf: RwSignal<Option<VerlaufAntwort>>,
+    /// Letzte gültige Antwort.
+    pub(crate) letzte_antwort: RwSignal<Option<Antwort>>,
+    /// Ziehen des Arbeitspunkts im Verlauf.
+    pub(crate) zug: crate::verlauf::Zug,
+    /// Frage der letzten gültigen Antwort.
+    pub(crate) gueltige_frage: StoredValue<Option<Frage>>,
+    /// Jüngste eingetroffene Antwort: ihre Frage und, falls sie scheiterte, der Grund.
+    pub(crate) eingetroffen: RwSignal<Option<(Frage, Option<FrageFehler>)>>,
+    /// Ende der letzten Geste, bis seine Antwort eingetroffen ist.
+    pub(crate) offen: StoredValue<Option<(GroesseName, f64)>>,
+    /// Hinweis nach einer Geste, die auf einem nicht lösbaren Stand endete.
+    pub(crate) gescheitert: RwSignal<Option<Gescheitert>>,
+}
+
+impl Erkunden {
+    pub(crate) fn neu() -> Self {
+        Self {
+            verstellen: RwSignal::new(None),
+            aktiv: RwSignal::new(false),
+            blass: RwSignal::new(None),
+            letzter_verlauf: RwSignal::new(None),
+            letzte_antwort: RwSignal::new(None),
+            zug: crate::verlauf::Zug::neu(),
+            gueltige_frage: StoredValue::new(None),
+            eingetroffen: RwSignal::new(None),
+            offen: StoredValue::new(None),
+            gescheitert: RwSignal::new(None),
+        }
+    }
+
+    /// Setzt einen Schritt ab.
+    pub(crate) fn schritt(self, groesse: GroesseName, wert: f64, ende: bool) {
+        if wert.is_finite() && wert > 0.0 {
+            self.verstellen.set(Some(Verstellung {
+                groesse,
+                wert: gerundet(wert),
+                ende,
+            }));
+        }
+    }
+}
+
+/// Auf vier geltende Stellen gerundet, damit Adresse und Wertfeld lesbar bleiben.
+#[must_use]
+pub(crate) fn gerundet(x: f64) -> f64 {
+    format!("{x:.3e}").parse().unwrap_or(x)
+}
+
+/// Uhrzeit in Millisekunden; im Server nie gerufen (Effekte laufen nur im Browser).
+pub(crate) fn jetzt_ms() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::js_sys::Date::now()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0.0
+    }
+}
+
+/// Wert einer bekannten Größe in der Frage.
+#[must_use]
+pub(crate) fn bekannter_wert(frage: &Frage, groesse: &GroesseName) -> Option<f64> {
+    frage
+        .groessen
+        .iter()
+        .find(|e| &e.groesse == groesse)
+        .and_then(|e| match &e.rolle {
+            Rolle::Bekannt(w) => w.trim().parse().ok(),
+            Rolle::Gesucht | Rolle::Frei => None,
+        })
+}
+
+/// `true`, wenn zwei Werte bis auf Rundung gleich sind.
+#[must_use]
+pub(crate) fn gleich(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
+}
+
+/// Logarithmische Skala eines Schiebers, relativ zum Wert beim Beginn der Geste: der Anker
+/// steht in der Mitte, die Enden sind Anker durch und mal [`SPANNE`]. Werte außerhalb des
+/// Bereichs der Größe werden auf ihn begrenzt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Skala {
+    anker: f64,
+    unten: f64,
+    oben: f64,
+}
+
+impl Skala {
+    #[must_use]
+    pub(crate) fn neu(bereich: Option<Bereich>, anker: f64) -> Option<Self> {
+        let (unten, oben) = bereich.map_or((0.0, f64::INFINITY), |b| (b.unten, b.oben));
+        (anker.is_finite() && anker > 0.0 && oben >= unten).then_some(Self { anker, unten, oben })
+    }
+
+    /// Stellung des Schiebers für einen Wert, zwischen 0 und [`STUFEN`].
+    #[must_use]
+    pub(crate) fn stellung(self, wert: f64) -> f64 {
+        let t = (wert / self.anker).ln() / SPANNE.ln();
+        ((0.5 + t / 2.0).clamp(0.0, 1.0) * STUFEN).round()
+    }
+
+    /// Wert zu einer Stellung, im Bereich der Größe.
+    #[must_use]
+    pub(crate) fn wert(self, stellung: f64) -> f64 {
+        let t = (stellung / STUFEN).clamp(0.0, 1.0) * 2.0 - 1.0;
+        (self.anker * SPANNE.powf(t)).clamp(self.unten, self.oben)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skala_hin_und_zurueck() {
+        let s = Skala::neu(None, 3.0).unwrap();
+        assert!((s.stellung(3.0) - STUFEN / 2.0).abs() < 1e-9);
+        assert!((s.wert(STUFEN / 2.0) - 3.0).abs() < 1e-9);
+        assert!((s.wert(0.0) - 1.5).abs() < 1e-9);
+        assert!((s.wert(STUFEN) - 6.0).abs() < 1e-9);
+        assert!((s.wert(s.stellung(3.5)) / 3.5 - 1.0).abs() < 2e-3);
+        let b = Skala::neu(
+            Some(Bereich {
+                unten: 0.01,
+                oben: 4.0,
+            }),
+            3.0,
+        )
+        .unwrap();
+        assert!((b.wert(STUFEN) - 4.0).abs() < 1e-9);
+        assert!(Skala::neu(None, 0.0).is_none());
+        assert!((gerundet(51234.567) - 51230.0).abs() < 1e-9);
+    }
+}
