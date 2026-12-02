@@ -74,6 +74,73 @@ pub fn schritt(bereich: Option<protokoll::Bereich>) -> f64 {
         .unwrap_or(basis)
 }
 
+/// Faktor, mit dem der Wert eines Einflusses in das Maß seines Satzes übergeht: 1 für den
+/// Exponenten, 0.01 für „je 1 %“, Δ für „je Δ“, Δ·100 für „% je Δ“.
+#[must_use]
+pub fn mass_faktor(f: protokoll::Wirkform, bereich_x: Option<protokoll::Bereich>) -> f64 {
+    match f {
+        protokoll::Wirkform::Exponent => 1.0,
+        protokoll::Wirkform::EinheitenJeRelativ => 0.01,
+        protokoll::Wirkform::RelativJeEinheit => schritt(bereich_x) * 100.0,
+        protokoll::Wirkform::Steigung => schritt(bereich_x),
+    }
+}
+
+/// Einheit hinter einer Zahl, mit Leerzeichen davor; `1` und leer ohne.
+fn einheit_dahinter(einheit: &str) -> String {
+    match einheit {
+        "" | "1" => String::new(),
+        e => format!(" {e}"),
+    }
+}
+
+/// Runder Schritt als Text mit Punkt, etwa `0.05` oder `20`.
+fn schritt_text(d: f64) -> String {
+    let p = zehnerpotenz(d.abs());
+    let nach = usize::try_from(-p).unwrap_or(0);
+    format!("{d:.nach$}")
+}
+
+/// Was hinter der Zahl eines Einflusses im Maß seines Satzes steht: leer beim Exponenten,
+/// sonst etwa ` je 1 %`, ` m je 1 %`, ` % je 0.05` oder ` m je 0.05`.
+#[must_use]
+pub fn mass_zusatz(
+    f: protokoll::Wirkform,
+    bereich_x: Option<protokoll::Bereich>,
+    einheit_x: &str,
+    einheit_z: &str,
+) -> String {
+    let delta = || {
+        format!(
+            "{}{}",
+            schritt_text(schritt(bereich_x)),
+            einheit_dahinter(einheit_x)
+        )
+    };
+    match f {
+        protokoll::Wirkform::Exponent => String::new(),
+        protokoll::Wirkform::EinheitenJeRelativ => {
+            format!("{} je 1 %", einheit_dahinter(einheit_z))
+        }
+        protokoll::Wirkform::RelativJeEinheit => format!(" % je {}", delta()),
+        protokoll::Wirkform::Steigung => format!("{} je {}", einheit_dahinter(einheit_z), delta()),
+    }
+}
+
+/// Einfluss in dem Maß, in dem sein Satz ihn nennt: `+2.176` (Exponent), `-0.1042 je 1 %`,
+/// `+2.000 % je 0.05`, `-0.03000 m je 0.05`; ohne Einfluss `0`.
+#[must_use]
+pub fn einfluss_text(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> String {
+    match e.richtung {
+        protokoll::Richtung::KeinEinfluss => "0".to_owned(),
+        protokoll::Richtung::Steigt | protokoll::Richtung::Faellt => format!(
+            "{}{}",
+            exponent(e.wert * mass_faktor(e.form, x.bereich)),
+            mass_zusatz(e.form, x.bereich, x.einheit, einheit_z)
+        ),
+    }
+}
+
 /// Wert mit Unschärfe im selben Format: dieselbe Schreibweise und Zehnerpotenz wie
 /// [`zahl`] für den Wert, beide mit so vielen Nachkommastellen, dass auch die erste
 /// geltende Stelle der Unschärfe steht, etwa `0.06200 ± 0.00050` oder `210.0e9 ± 5.0e9`.
@@ -565,6 +632,18 @@ mod tests {
                 einfluss: e(Wirkform::Steigung, -0.6)
             }),
             "x_min um 0,05 größer gibt z um 0,03 m kleiner"
+        );
+        assert_eq!(
+            einfluss_text(e(Wirkform::EinheitenJeRelativ, -10.42), pos, "1"),
+            "-0.1042 je 1 %"
+        );
+        assert_eq!(
+            einfluss_text(e(Wirkform::RelativJeEinheit, 0.4), mit, "m"),
+            "+2.000 % je 0.05"
+        );
+        assert_eq!(
+            einfluss_text(e(Wirkform::Steigung, -0.6), mit, "m"),
+            "-0.03000 m je 0.05"
         );
         let n = BlockName::neu("Unterschnitt Rad");
         assert_eq!(

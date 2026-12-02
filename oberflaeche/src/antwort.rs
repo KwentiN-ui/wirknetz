@@ -11,7 +11,7 @@ use protokoll::{
 };
 
 use crate::arbeit::Hervor;
-use crate::format::{Aussage, Satzgroesse, form, satz, wirkung, zahl};
+use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
 use crate::teile::{
     Balken, Meldung, MeldungArt, Rest, blockname, gezeigt, groessenname, mit_einheit, mit_pfad_und,
     richtung, zustand,
@@ -34,11 +34,21 @@ fn satzgroesse<'a>(
     }
 }
 
-/// Wert eines Einflusses mit seiner Form als Titel; außer dem Exponenten mit Formname.
-fn einfluss_zelle(e: protokoll::Einfluss) -> impl IntoView + use<> {
-    let name = (e.form != protokoll::Wirkform::Exponent)
-        .then(|| view! { <span class="form">{form(e.form)}</span> });
-    view! { <td class="zahl" title=form(e.form)>{wirkung(e)}{name}</td> }
+/// Wert eines Einflusses im Maß seines Satzes, die Form als Titel.
+fn einfluss_zelle(
+    e: protokoll::Einfluss,
+    x: Satzgroesse<'_>,
+    einheit_z: &str,
+) -> impl IntoView + use<> {
+    view! { <td class="zahl" title=form(e.form)>{einfluss_text(e, x, einheit_z)}</td> }
+}
+
+/// Kopf einer Waage: der Exponent mit Namen, sonst im Maß des Satzes.
+fn waage_mass(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> String {
+    match e.form {
+        protokoll::Wirkform::Exponent => format!("Exponent {}", wirkung(e)),
+        _ => einfluss_text(e, x, einheit_z),
+    }
 }
 
 /// Die Antwort.
@@ -148,7 +158,7 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                                 <a href=ziel title="Verlauf zeigen">{name}</a>
                             </td>
                             <td>{richtung(w.einfluss.richtung)}</td>
-                            {einfluss_zelle(w.einfluss)}
+                            {einfluss_zelle(w.einfluss, satzgroesse(v, &w.bekannt), einheit(v, &e.gesucht))}
                             <td class="satz">{text}</td>
                         </tr>
                     }
@@ -178,11 +188,13 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
         .flat_map(|e| e.wirkungen.eintraege().iter().map(move |w| (e, w)))
         .filter(|(_, w)| !w.waage.eintraege().is_empty())
         .map(|(e, w)| {
+            // Beiträge im Maß der Überschrift, damit ihre Summe zu ihr passt.
+            let mass = mass_faktor(w.einfluss.form, satzgroesse(v, &w.bekannt).bereich);
             let groesster = w
                 .waage
                 .eintraege()
                 .iter()
-                .map(|b| b.wert.abs())
+                .map(|b| (b.wert * mass).abs())
                 .fold(0.0, f64::max);
             let balken = w
                 .waage
@@ -209,18 +221,18 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
                             h.0.set(None);
                         }
                     };
-                    let anteil = if groesster > 0.0 { b.wert.abs() / groesster } else { 0.0 };
+                    let anteil = if groesster > 0.0 { (b.wert * mass).abs() / groesster } else { 0.0 };
                     let herkunft = v.block(name.name()).map(|i| i.herkunft.clone());
                     view! {
                         <div on:mouseenter=rein on:mouseleave=raus>
-                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz() herkunft=herkunft/>
+                            <Balken wert=b.wert * mass anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz() herkunft=herkunft/>
                         </div>
                     }
                 })
                 .collect_view();
             let kopf = view! {
                 {groessenname(&e.gesucht, v)} " über " {groessenname(&w.bekannt, v)}
-                {format!(": {} {}", form(w.einfluss.form), wirkung(w.einfluss))}
+                {format!(": {}", waage_mass(w.einfluss, satzgroesse(v, &w.bekannt), einheit(v, &e.gesucht)))}
             };
             let gezeigt = w.waage.eintraege().len();
             let gesamt = w.waage.gesamt();
@@ -247,7 +259,7 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
                 .iter()
                 .map(|st| {
                     view! {
-                        <li><span class="name">{groessenname(&st.bekannt, v)}</span> {format!(" {}", stuetze_text(st.einfluss))}</li>
+                        <li><span class="name">{groessenname(&st.bekannt, v)}</span> {format!(" {}", stuetze_text(st.einfluss, satzgroesse(v, &st.bekannt), einheit(v, &s.gesucht)))}</li>
                     }
                 })
                 .collect_view();
@@ -262,12 +274,9 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
         .collect_view()
 }
 
-/// Einfluss einer Stütze: Wert, außer beim Exponenten mit Form.
-fn stuetze_text(e: protokoll::Einfluss) -> String {
-    match e.form {
-        protokoll::Wirkform::Exponent => wirkung(e),
-        _ => format!("{} ({})", wirkung(e), form(e.form)),
-    }
+/// Einfluss einer Stütze im Maß ihres Satzes.
+fn stuetze_text(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> String {
+    einfluss_text(e, x, einheit_z)
 }
 
 fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
@@ -356,7 +365,7 @@ fn abstaende(
             view! {
                 <tr>
                     <td class="name">{groessenname(&a.bekannt, v)}</td>
-                    {einfluss_zelle(a.einfluss)}
+                    {einfluss_zelle(a.einfluss, satzgroesse(v, &a.bekannt), "")}
                     <td class="zahl">{grenze}</td>
                     <td class="satz">{text}</td>
                 </tr>

@@ -70,7 +70,8 @@ const FOLGEN = [
     const t = await antwortText(p);
     if (!/x2 = -0\.2567/.test(t)) throw new Error('x2 negativ fehlt');
     if (!/1 % mehr a gibt xs um [\d,]+ (größer|kleiner)/.test(t)) throw new Error('Satz „Einheiten je relativ“ über a fehlt');
-    if (!/Einheiten je relativ/.test(t)) throw new Error('Form fehlt');
+    if (!/\+0\.4511 je 1 %/.test(t)) throw new Error('Einfluss im Maß des Satzes fehlt');
+    if (!/xs über a: \+0\.4511 je 1 %/.test(t)) throw new Error('Waage im Maß des Satzes fehlt');
     // Der Bereich steht beim Feld einer Größe mit Vorzeichen.
     if (await p.locator('tr', { has: p.locator('td.name:text-is("x_min")') }).locator('.bereich-angabe').innerText() !== '-2 … 2') throw new Error('Bereich von x_min am Feld fehlt');
   }, /xs = -0\.04528/, SEITE, 'm10b_antwort_vorzeichen.png'],
@@ -107,7 +108,10 @@ const FOLGEN = [
     if (!await kreuztNull(p)) throw new Error('Kurve kreuzt die Nulllinie nicht');
     const t = await antwortText(p);
     if (/nicht lösbar|Lösungsast/.test(t)) throw new Error('Ende im Verlauf');
-    if (!/Die Kurzform mit Einheiten je relativ/.test(t)) throw new Error('Kurzform fehlt');
+    if (!/Die Gerade mit 0,45\d? je 1 %/.test(t)) throw new Error('Gerade fehlt');
+    if (!/\(a = 0,1248\)/.test(t)) throw new Error('Wert neben dem Faktor nicht mit 4 Stellen');
+    const striche = await p.locator('svg.verlauf-svg > text').evaluateAll(es => es.map(e => e.textContent));
+    if (!striche.includes('0.1250') || striche.some(x => /e-1$/.test(x))) throw new Error('Achse: ' + striche.join(' '));
     if (!/Unterschnitt Rad: (im Verlauf kein Übergang|Abstand null bei)/.test(t)) throw new Error('Übergang fehlt');
     await p.reload(); await ruhig(p);
     if (!await kreuztNull(p)) throw new Error('nach Neuladen kein Bild');

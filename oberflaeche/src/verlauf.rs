@@ -15,7 +15,7 @@ use protokoll::{
 
 use crate::achsen;
 use crate::erkunden::Erkunden;
-use crate::format::{self, form, kurz, spalte, zahl};
+use crate::format::{self, kurz, spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt};
 
 /// Antwort auf die Verlaufsanfrage, wie der Server sie liefert.
@@ -334,6 +334,21 @@ fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<>
     }
 }
 
+/// Bereich und Einheit der Größe des Verlaufs, Einheit der gesuchten Größe.
+fn einheiten<'v>(
+    v: &'v VerlaufAntwort,
+    gesucht: &GroesseName,
+) -> (Option<protokoll::Bereich>, &'v str, &'v str) {
+    let x = v.verzeichnis.groesse(&v.ueber);
+    (
+        x.and_then(|g| g.bereich),
+        x.map_or("", |g| g.einheit.as_str()),
+        v.verzeichnis
+            .groesse(gesucht)
+            .map_or("", |g| g.einheit.as_str()),
+    )
+}
+
 /// Seitenname für Sätze.
 fn seite(oben: bool) -> &'static str {
     if oben { "Nach oben" } else { "Nach unten" }
@@ -472,11 +487,18 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
                 Mass::Log => "höchstens 5 %",
                 Mass::Linear => "höchstens 5 % der Spanne der Kurve",
             };
-            format!(
-                "Die Kurzform mit {} {} weicht {bereich} {wie_weit} vom Verlauf ab.",
-                form(t.einfluss.form),
-                kurz(t.einfluss.wert)
-            )
+            let (bereich_x, einheit_x, einheit_z) = einheiten(v, gesucht);
+            match t.einfluss.form {
+                protokoll::Wirkform::Exponent => format!(
+                    "Die Kurzform mit Exponent {} weicht {bereich} {wie_weit} vom Verlauf ab.",
+                    kurz(t.einfluss.wert)
+                ),
+                f => format!(
+                    "Die Gerade mit {}{} weicht {bereich} {wie_weit} vom Verlauf ab.",
+                    kurz(t.einfluss.wert * format::mass_faktor(f, bereich_x)),
+                    format::mass_zusatz(f, bereich_x, einheit_x, einheit_z)
+                ),
+            }
         };
         saetze.push(satz);
     }
@@ -486,8 +508,9 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
             if let Kreuzung::Bei(s) = k {
                 kreuzungen.push(match s {
                     Stelle::Faktor(f) => {
-                        let x = x_bei(v, f)
-                            .map_or_else(String::new, |x| format!(" ({} = {})", v.ueber, kurz(x)));
+                        let x = x_bei(v, f).map_or_else(String::new, |x| {
+                            format!(" ({} = {})", v.ueber, format::faktor(x))
+                        });
                         format!("{}{x}", stelle_text(v, s))
                     }
                     Stelle::Wert(_) => stelle_text(v, s),
@@ -1007,6 +1030,35 @@ fn gitter(lx: Achse, ly: Achse) -> impl IntoView + use<> {
     view! { {senkrecht.collect_view()} {waagerecht.collect_view()} }
 }
 
+/// Einflüsse der k-ten Gesuchten je Punkt im Maß ihres Satzes, mit Kopf nach der Form am
+/// Ort.
+fn einfluss_spalte(v: &VerlaufAntwort, k: usize, gesucht: &GroesseName) -> (Vec<f64>, String) {
+    let (bereich_x, einheit_x, einheit_z) = einheiten(v, gesucht);
+    let werte = v
+        .punkte
+        .iter()
+        .filter_map(|p| {
+            p.einfluesse
+                .get(k)
+                .map(|e| e.wert * format::mass_faktor(e.form, bereich_x))
+        })
+        .collect();
+    let form_am_ort = v
+        .punkte
+        .get(v.ort)
+        .and_then(|p| p.einfluesse.get(k))
+        .map(|e| e.form);
+    let kopf = match form_am_ort {
+        Some(protokoll::Wirkform::Exponent) | None => format!("Exponent über {}", v.ueber),
+        Some(f) => format!(
+            "über {} ({})",
+            v.ueber,
+            format::mass_zusatz(f, bereich_x, einheit_x, einheit_z).trim()
+        ),
+    };
+    (werte, kopf)
+}
+
 /// Die Zahlen des Verlaufs, markierbar zum Kopieren.
 fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
     let gesucht = v
@@ -1035,21 +1087,12 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
             .filter_map(|p| p.werte.get(k).copied())
             .collect(),
     ));
-    spalten.push(ohne(
-        v.punkte
-            .iter()
-            .filter_map(|p| p.einfluesse.get(k).map(|e| e.wert))
-            .collect(),
-    ));
-    let form_am_ort = v
-        .punkte
-        .get(v.ort)
-        .and_then(|p| p.einfluesse.get(k))
-        .map_or("Einfluss", |e| form(e.form));
+    let (einfluesse, kopf_einfluss) = einfluss_spalte(v, k, &gesucht);
+    spalten.push(ohne(einfluesse));
     koepfe.extend([
         titel(&v.verzeichnis, &v.ueber),
         titel(&v.verzeichnis, &gesucht),
-        format!("{form_am_ort} über {}", v.ueber),
+        kopf_einfluss,
     ]);
     for (j, n) in v.nachweise.iter().enumerate() {
         let stand: Vec<Option<f64>> = v
