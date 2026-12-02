@@ -99,6 +99,31 @@ fn suche_ohne_gross_und_klein_auch_bei_umlauten() {
     }
 }
 
+/// µ von der Tastatur findet eine Größe μ (griechisch) und umgekehrt, in Name und
+/// Beschreibung, groß wie klein.
+#[test]
+fn suche_faltet_doppelgaenger() {
+    let modell = "groesse μ [1] \"Reibwert µ der Paarung\"\ngroesse F [N]\ngroesse N [N]\nblock R: F = μ*N\n";
+    let b = Bestand::aus_quellen([(ModellName::neu("reibung"), Quelle::Text(modell.into()))]);
+    for text in ["µ", "μ", "Μ", "reibwert µ"] {
+        let treffer = b
+            .suche_groessen(&SuchAnfrage {
+                modell: ModellName::neu("reibung"),
+                text: text.into(),
+                art: None,
+                ohne: Vec::new(),
+            })
+            .unwrap();
+        assert!(
+            treffer
+                .eintraege()
+                .iter()
+                .any(|g| g.name == GroesseName::neu("μ")),
+            "{text:?} findet μ nicht"
+        );
+    }
+}
+
 #[test]
 fn suche_laesst_gelistete_groessen_weg() {
     let b = bestand();
