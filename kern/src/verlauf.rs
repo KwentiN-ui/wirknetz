@@ -19,7 +19,7 @@
 //! **Achse.** Über eine positive Größe läuft der Verlauf in Faktoren um den Ort, gerechnet
 //! in `t = ln f`. Über eine Größe mit Vorzeichen läuft er linear in Werten von `von` bis
 //! `bis`, gerechnet in `t = (x - x0) / b` mit der Breite `b` ihres Bereichs. Stellen auf der
-//! Achse (Punkte, Enden, Grenzen) sind Faktoren oder Werte, siehe [`Verlauf::achse`].
+//! Achse (Punkte, Enden, Grenzen) sind eine [`Stelle`]: Faktor oder Wert.
 //! Gesuchte Größen mit Vorzeichen werden in der Vorhersageprüfung auf ihre Bereichsbreite
 //! bezogen, positive weiter in `ln z`.
 
@@ -168,30 +168,82 @@ impl Punktwert {
     pub fn einfluss(&self) -> Einfluss {
         self.einfluss
     }
+}
 
-    /// Wert des Einflusses; zwischen positiven Größen der örtliche Exponent.
+/// Eine Stelle auf der Achse eines Verlaufs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stelle {
+    /// Faktor gegenüber dem Ort, im Verlauf über eine positive Größe.
+    Faktor(f64),
+    /// Wert der Größe des Verlaufs, im Verlauf über eine Größe mit Vorzeichen.
+    Wert(f64),
+}
+
+impl Stelle {
+    /// Der Faktor, wenn die Stelle einer ist.
     #[must_use]
-    pub fn exponent(&self) -> f64 {
-        self.einfluss.wert()
+    pub fn faktor(self) -> Option<f64> {
+        match self {
+            Self::Faktor(f) => Some(f),
+            Self::Wert(_) => None,
+        }
+    }
+
+    /// Der Wert, wenn die Stelle einer ist.
+    #[must_use]
+    pub fn wert(self) -> Option<f64> {
+        match self {
+            Self::Faktor(_) => None,
+            Self::Wert(x) => Some(x),
+        }
+    }
+
+    /// Die Zahl im Maß ihrer Achse, für die Rechnung innerhalb des Verlaufs.
+    fn zahl(self) -> f64 {
+        match self {
+            Self::Faktor(z) | Self::Wert(z) => z,
+        }
+    }
+}
+
+/// Bewertung eines Nachweises an einem Punkt des Verlaufs, nach den Wertarten seiner Ports
+/// wie in der Antwort.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Nachweiswert {
+    /// Auslastung `links / rechts`.
+    Auslastung(f64),
+    /// Abstand `rechts - links` eines Nachweises mit einer Größe mit Vorzeichen.
+    Abstand(f64),
+    /// Eine Seite ist nicht auswertbar, oder für die Auslastung nicht positiv.
+    NichtBewertbar,
+}
+
+impl Nachweiswert {
+    /// Ob der Nachweis erfüllt ist; `None`, wenn er nicht bewertbar ist.
+    #[must_use]
+    pub fn erfuellt(self) -> Option<bool> {
+        match self {
+            Self::Auslastung(eta) => Some(eta <= 1.0),
+            Self::Abstand(abstand) => Some(abstand >= 0.0),
+            Self::NichtBewertbar => None,
+        }
     }
 }
 
 /// Ein gelöster Punkt des Verlaufs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verlaufspunkt {
-    faktor: f64,
+    stelle: Stelle,
     x: f64,
     werte: Vec<Punktwert>,
-    auslastungen: Vec<Option<f64>>,
-    abstaende: Vec<Option<f64>>,
+    nachweise: Vec<Nachweiswert>,
 }
 
 impl Verlaufspunkt {
-    /// Stelle auf der Achse: Faktor gegenüber dem Ort bei [`Achsenart::Faktoren`], der Wert
-    /// von x bei [`Achsenart::Werte`].
+    /// Stelle auf der Achse.
     #[must_use]
-    pub fn faktor(&self) -> f64 {
-        self.faktor
+    pub fn stelle(&self) -> Stelle {
+        self.stelle
     }
 
     /// Wert der Größe des Verlaufs.
@@ -212,36 +264,24 @@ impl Verlaufspunkt {
         self.werte.iter().find(|w| w.gesucht == gesucht)
     }
 
-    /// Auslastung jedes Nachweises, in der Reihenfolge der Frage; `None`, wo eine Seite
-    /// nicht auswertbar oder nicht positiv ist, und für Nachweise mit Abstand.
+    /// Bewertung jedes Nachweises, in der Reihenfolge der Frage.
     #[must_use]
-    pub fn auslastungen(&self) -> &[Option<f64>] {
-        &self.auslastungen
-    }
-
-    /// Abstand `rechts - links` jedes Nachweises mit einer Größe mit Vorzeichen, in der
-    /// Reihenfolge der Frage; `None`, wo eine Seite nicht auswertbar ist, und für
-    /// Nachweise mit Auslastung.
-    #[must_use]
-    pub fn abstaende(&self) -> &[Option<f64>] {
-        &self.abstaende
+    pub fn nachweise(&self) -> &[Nachweiswert] {
+        &self.nachweise
     }
 
     /// Ob Nachweis `i` erfüllt ist; `None`, wenn er nicht bewertbar ist.
     fn erfuellt(&self, i: usize) -> Option<bool> {
-        let eta = self.auslastungen.get(i).copied().flatten();
-        let abstand = self.abstaende.get(i).copied().flatten();
-        eta.map(|e| e <= 1.0).or_else(|| abstand.map(|a| a >= 0.0))
+        self.nachweise
+            .get(i)
+            .copied()
+            .and_then(Nachweiswert::erfuellt)
     }
-}
 
-/// Wie die Stellen eines Verlaufs zu lesen sind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Achsenart {
-    /// Faktoren gegenüber dem Ort (Verlauf über eine positive Größe).
-    Faktoren,
-    /// Werte der Größe des Verlaufs (Verlauf über eine Größe mit Vorzeichen).
-    Werte,
+    /// Stelle als Zahl im Maß der Achse.
+    fn zahl(&self) -> f64 {
+        self.stelle.zahl()
+    }
 }
 
 /// Die Achse eines Verlaufs mit ihrem Rechenmaß `t`.
@@ -283,10 +323,11 @@ impl Achse {
         }
     }
 
-    fn art(self) -> Achsenart {
+    /// Eine Zahl im Maß der Achse als Stelle.
+    fn als_stelle(self, zahl: f64) -> Stelle {
         match self {
-            Self::Faktoren { .. } => Achsenart::Faktoren,
-            Self::Werte { .. } => Achsenart::Werte,
+            Self::Faktoren { .. } => Stelle::Faktor(zahl),
+            Self::Werte { .. } => Stelle::Wert(zahl),
         }
     }
 }
@@ -301,11 +342,11 @@ pub enum Ende {
     /// Ein Punkt war nicht lösbar; die Seite endet davor.
     NichtLoesbar {
         /// Stelle des Punkts, der nicht lösbar war.
-        faktor: f64,
+        stelle: Stelle,
         /// Stelle des letzten gelösten Punkts dieser Seite (die des Orts, wenn keiner). Ein
         /// Zwischenpunkt der Schrittsuche jenseits des letzten Rasterpunkts steht als
         /// letzter Punkt im Verlauf.
-        erreicht: f64,
+        erreicht: Stelle,
         /// Fehler des Lösers, der seinerseits Bereiche nennt.
         fehler: RechenFehler,
         /// Unbekannte am Rand ihres Bereichs, siehe [`AmRand`]. Leer heißt: Kein Bereich
@@ -319,11 +360,11 @@ pub enum Ende {
     /// nicht auf den anderen Ast.
     AstEndet {
         /// Stelle des Punkts, den der Ast nicht mehr erreicht.
-        faktor: f64,
+        stelle: Stelle,
         /// Stelle des letzten Punkts auf dem Ast (die des Orts, wenn keiner). Ein Zwischenpunkt der
         /// Schrittsuche jenseits des letzten Rasterpunkts steht als letzter Punkt im
         /// Verlauf, damit die Kurve bis an das Ende des Astes reicht.
-        erreicht: f64,
+        erreicht: Stelle,
         /// Unbekannte am Rand ihres Bereichs, siehe [`AmRand`]. Leer heißt: Kein Bereich
         /// ist beteiligt, der Ast endet von selbst (etwa an einer Falte).
         am_rand: Vec<AmRand>,
@@ -388,7 +429,7 @@ impl From<RechenFehler> for Fehlschlag {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Tragweitengrenze {
     /// An dieser Stelle erreicht die Abweichung [`ABWEICHUNG_KURZFORM`].
-    Bei(f64),
+    Bei(Stelle),
     /// Bis zum Rand des Verlaufs bleibt die Abweichung darunter.
     BisRandDesVerlaufs,
 }
@@ -417,12 +458,6 @@ impl Tragweite {
         self.einfluss
     }
 
-    /// Wert des Einflusses am Ort; zwischen positiven Größen der Exponent.
-    #[must_use]
-    pub fn exponent(&self) -> f64 {
-        self.einfluss.wert()
-    }
-
     /// Grenze unterhalb des Orts.
     #[must_use]
     pub fn unten(&self) -> Tragweitengrenze {
@@ -442,7 +477,7 @@ impl Tragweite {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kreuzung {
     /// Erste Kreuzung vom Ort aus an dieser Stelle.
-    Bei(f64),
+    Bei(Stelle),
     /// Im Verlauf dieser Seite kreuzt sie nicht, bis zu ihrem Ende.
     KeinUebergangImVerlauf,
 }
@@ -488,7 +523,6 @@ impl Uebergang {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verlauf {
     ueber: GroesseId,
-    achse: Achsenart,
     ort: usize,
     punkte: Vec<Verlaufspunkt>,
     unten: Ende,
@@ -502,12 +536,6 @@ impl Verlauf {
     #[must_use]
     pub fn ueber(&self) -> GroesseId {
         self.ueber
-    }
-
-    /// Wie die Stellen zu lesen sind: Faktoren oder Werte.
-    #[must_use]
-    pub fn achse(&self) -> Achsenart {
-        self.achse
     }
 
     /// Gelöste Punkte, aufsteigend in der Stelle.
@@ -811,22 +839,16 @@ impl Rechner<'_, '_> {
                 })
             })
             .collect::<Result<_, RechenFehler>>()?;
-        let mut auslastungen = Vec::with_capacity(frage.nachweise().len());
-        let mut abstaende = Vec::with_capacity(frage.nachweise().len());
-        for &b in frage.nachweise() {
-            let (eta, abstand) = match nachweismass(frage, b, loesung) {
-                Nachweismass::Auslastung(eta) => (eta, None),
-                Nachweismass::Abstand(abstand) => (None, abstand),
-            };
-            auslastungen.push(eta);
-            abstaende.push(abstand);
-        }
+        let nachweise = frage
+            .nachweise()
+            .iter()
+            .map(|&b| nachweiswert(frage, b, loesung))
+            .collect();
         Ok(Verlaufspunkt {
-            faktor,
+            stelle: self.achse.als_stelle(faktor),
             x,
             werte,
-            auslastungen,
-            abstaende,
+            nachweise,
         })
     }
 
@@ -844,7 +866,7 @@ impl Rechner<'_, '_> {
                     } = *abbruch;
                     staende.extend(zwischen);
                     let letzter = staende.last().unwrap_or(ort);
-                    let erreicht = letzter.punkt.faktor;
+                    let erreicht = self.achse.als_stelle(letzter.punkt.zahl());
                     let mut am_rand = self.am_rand(&letzter.belegung);
                     let mut dazu = |neu: Vec<AmRand>| {
                         for r in neu {
@@ -857,7 +879,7 @@ impl Rechner<'_, '_> {
                         Fehlschlag::Anlauf(verworfen) | Fehlschlag::Ast(verworfen) => {
                             dazu(self.am_rand(&verworfen));
                             Ende::AstEndet {
-                                faktor,
+                                stelle: self.achse.als_stelle(faktor),
                                 erreicht,
                                 am_rand,
                             }
@@ -865,7 +887,7 @@ impl Rechner<'_, '_> {
                         Fehlschlag::Rechnen(fehler) => {
                             dazu(self.vom_fehler(&fehler));
                             Ende::NichtLoesbar {
-                                faktor,
+                                stelle: self.achse.als_stelle(faktor),
                                 erreicht,
                                 fehler,
                                 am_rand,
@@ -955,20 +977,12 @@ impl Rechner<'_, '_> {
     }
 }
 
-/// Maß eines Nachweises an einem Punkt, nach den Wertarten seiner Ports wie in der
-/// Antwort; `None`, wo eine Seite nicht auswertbar ist (oder für die Auslastung nicht
-/// positiv).
-enum Nachweismass {
-    Auslastung(Option<f64>),
-    Abstand(Option<f64>),
-}
-
 /// Auslastung `links / rechts` oder Abstand `rechts - links` eines Nachweises.
-fn nachweismass(
+fn nachweiswert(
     frage: &GepruefteFrage<'_>,
     block: Blockkennung,
     loesung: &Loesung<'_, '_>,
-) -> Nachweismass {
+) -> Nachweiswert {
     let modell = frage.modell();
     let mit_abstand = frage
         .ports(block)
@@ -982,15 +996,14 @@ fn nachweismass(
         let (l, r) = (links.wert(&wert)?, rechts.wert(&wert)?);
         (l.is_finite() && r.is_finite()).then_some((l, r))
     };
-    if mit_abstand {
-        Nachweismass::Abstand(seiten().map(|(l, r)| r - l))
+    let wert = if mit_abstand {
+        seiten().map(|(l, r)| Nachweiswert::Abstand(r - l))
     } else {
-        Nachweismass::Auslastung(
-            seiten()
-                .filter(|&(l, r)| l > 0.0 && r > 0.0)
-                .map(|(l, r)| l / r),
-        )
-    }
+        seiten()
+            .filter(|&(l, r)| l > 0.0 && r > 0.0)
+            .map(|(l, r)| Nachweiswert::Auslastung(l / r))
+    };
+    wert.unwrap_or(Nachweiswert::NichtBewertbar)
 }
 
 /// Stellen einer Seite: `anzahl` gleich verteilte Schritte in `t` bis `t_rand`.
@@ -1189,7 +1202,6 @@ pub fn verlauf(
     punkte.extend(oben_seite.staende.into_iter().map(|s| s.punkt));
     Ok(Verlauf {
         ueber,
-        achse: achse.art(),
         ort: ort_index,
         punkte,
         unten: unten_seite.ende,
@@ -1211,7 +1223,7 @@ fn grenze_auf(
     let mut innen = ort;
     for stand in &seite.staende {
         if !gilt(&stand.punkt) {
-            return Some(rechner.bisektion(innen, stand.punkt.faktor, gilt));
+            return Some(rechner.bisektion(innen, stand.punkt.zahl(), gilt));
         }
         innen = stand;
     }
@@ -1258,19 +1270,19 @@ fn tragweiten(
                 p.werte.get(i).is_some_and(|w| match mass {
                     Mass::Log => {
                         let kurz = match achse {
-                            Achse::Faktoren { .. } => z0 * p.faktor.powf(je_t),
-                            Achse::Werte { .. } => z0 * (je_t * achse.t(p.faktor)).exp(),
+                            Achse::Faktoren { .. } => z0 * p.zahl().powf(je_t),
+                            Achse::Werte { .. } => z0 * (je_t * achse.t(p.zahl())).exp(),
                         };
                         (kurz / w.wert - 1.0).abs() <= ABWEICHUNG_KURZFORM
                     }
                     Mass::Linear { breite } => {
-                        let kurz = z0 + je_t * breite * achse.t(p.faktor);
+                        let kurz = z0 + je_t * breite * achse.t(p.zahl());
                         (kurz - w.wert).abs() <= ABWEICHUNG_KURZFORM * spanne
                     }
                 })
             };
             let grenze = |seite: &Seite| match grenze_auf(rechner, ort, seite, &traegt) {
-                Some(f) => Tragweitengrenze::Bei(f),
+                Some(f) => Tragweitengrenze::Bei(achse.als_stelle(f)),
                 None => Tragweitengrenze::BisRandDesVerlaufs,
             };
             Ok(Tragweite {
@@ -1304,7 +1316,7 @@ fn uebergaenge(
                 };
                 let gleiche_seite = move |p: &Verlaufspunkt| p.erfuellt(i) == Some(erfuellt0);
                 match grenze_auf(rechner, ort, seite, &gleiche_seite) {
-                    Some(f) => Kreuzung::Bei(f),
+                    Some(f) => Kreuzung::Bei(rechner.achse.als_stelle(f)),
                     None => Kreuzung::KeinUebergangImVerlauf,
                 }
             };

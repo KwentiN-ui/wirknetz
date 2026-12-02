@@ -42,9 +42,9 @@ pub use modell::{
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
 pub use verlauf::{
-    ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, Achsenart, AmRand, Ende, FAKTOR_OBEN_VORGABE,
-    FAKTOR_UNTEN_VORGABE, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, PUNKTE_HOECHSTENS,
-    PUNKTE_VORGABE, Punktwert, Spanne, Tragweite, Tragweitengrenze, Uebergang, Verlauf,
+    ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
+    FAKTOR_UNTEN_VORGABE, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert, PUNKTE_HOECHSTENS,
+    PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze, Uebergang, Verlauf,
     VerlaufFehler, Verlaufsfrage, Verlaufspunkt, verlauf,
 };
 pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};

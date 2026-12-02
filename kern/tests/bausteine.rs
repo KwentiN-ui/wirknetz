@@ -317,7 +317,7 @@ fn fall_5_verlauf_und_zusatzblock() {
         let sig = id(modell, &sig);
         v.punkte()
             .iter()
-            .map(|p| (p.faktor(), p.wert(sig).unwrap().wert()))
+            .map(|p| (p.stelle().faktor().unwrap(), p.wert(sig).unwrap().wert()))
             .collect::<Vec<_>>()
     };
     let soll = verlauf_von(&flach, "");

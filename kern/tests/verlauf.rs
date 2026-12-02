@@ -12,8 +12,8 @@ use std::time::Instant;
 
 use wirknetz_kern::{
     AbstandErsterOrdnung, AmRand, Antwort, Belegung, Ende, Frage, GepruefteFrage, GroesseId,
-    Kreuzung, Modell, Ort, Struktur, Tragweitengrenze, Verlauf, VerlaufFehler, Verlaufsfrage,
-    lies_modell, verlauf,
+    Kreuzung, Modell, Nachweiswert, Ort, Stelle, Struktur, Tragweitengrenze, Verlauf,
+    VerlaufFehler, Verlaufsfrage, lies_modell, verlauf,
 };
 
 const MODELL: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -66,14 +66,14 @@ fn eps_bei(verlauf: &Verlauf, eps: GroesseId, faktor: f64) -> f64 {
     let p = verlauf
         .punkte()
         .iter()
-        .find(|p| (p.faktor() / faktor - 1.0).abs() < 1e-9)
+        .find(|p| (p.stelle().faktor().unwrap() / faktor - 1.0).abs() < 1e-9)
         .unwrap_or_else(|| panic!("kein Punkt bei {faktor}"));
     p.wert(eps).unwrap().wert()
 }
 
 fn bei(grenze: Tragweitengrenze) -> f64 {
     match grenze {
-        Tragweitengrenze::Bei(f) => f,
+        Tragweitengrenze::Bei(f) => f.faktor().unwrap(),
         Tragweitengrenze::BisRandDesVerlaufs => panic!("Grenze erwartet"),
     }
 }
@@ -108,7 +108,7 @@ fn verlauf_ueber_s() {
     nahe(bei(t.oben()), 3.29, 0.01, "Tragweite oben");
     let u = v.uebergaenge()[0];
     assert_eq!(u.unten(), Kreuzung::KeinUebergangImVerlauf);
-    let Kreuzung::Bei(f) = u.oben() else {
+    let Kreuzung::Bei(Stelle::Faktor(f)) = u.oben() else {
         panic!("Übergang oben erwartet");
     };
     nahe(f, 1.1967, 0.001, "Übergang");
@@ -144,7 +144,7 @@ fn verlauf_ueber_h() {
     nahe(bei(t.unten()), 0.673, 0.01, "Tragweite unten");
     nahe(bei(t.oben()), 1.844, 0.01, "Tragweite oben");
     let u = v.uebergaenge()[0];
-    let Kreuzung::Bei(f) = u.unten() else {
+    let Kreuzung::Bei(Stelle::Faktor(f)) = u.unten() else {
         panic!("Übergang unten erwartet");
     };
     nahe(f, 0.9113, 0.001, "Übergang");
@@ -167,7 +167,7 @@ fn verlauf_ueber_h() {
         .wert();
     let ort = v.ort().unwrap();
     nahe(
-        ort.wert(eps).unwrap().exponent(),
+        ort.wert(eps).unwrap().einfluss().wert(),
         soll,
         1e-12,
         "Exponent am Ort",
@@ -187,13 +187,13 @@ fn verlauf_ueber_h() {
     };
     let d = 1e-5_f64;
     for p in v.punkte().iter().step_by(5) {
-        let x = h0 * p.faktor();
+        let x = h0 * p.stelle().faktor().unwrap();
         let quotient = (ln_eps(x * d.exp()) - ln_eps(x * (-d).exp())) / (2.0 * d);
         nahe(
-            p.wert(eps).unwrap().exponent(),
+            p.wert(eps).unwrap().einfluss().wert(),
             quotient,
             1e-5,
-            &format!("Exponent bei {}", p.faktor()),
+            &format!("Exponent bei {}", p.stelle().faktor().unwrap()),
         );
     }
 }
@@ -210,16 +210,21 @@ fn verlauf_ueber_c() {
     println!(
         "eps über c: Ende oben {:?}, letzter Punkt Faktor {:.4}, eps {:.4e}",
         v.ende_oben(),
-        letzter.faktor(),
+        letzter.stelle().faktor().unwrap(),
         letzter.wert(id(&modell, "eps")).unwrap().wert()
     );
     match v.ende_oben() {
-        Ende::Vollstaendig => nahe(letzter.faktor(), 10.0, 1e-9, "letzter Faktor"),
+        Ende::Vollstaendig => nahe(
+            letzter.stelle().faktor().unwrap(),
+            10.0,
+            1e-9,
+            "letzter Faktor",
+        ),
         Ende::NichtLoesbar { fehler, .. } => {
             assert!(fehler.to_string().contains('d'), "{fehler}");
         }
         Ende::BereichVonX => panic!("c hat keinen Bereich"),
-        Ende::AstEndet { faktor, .. } => panic!("Ast endet bei {faktor}"),
+        Ende::AstEndet { stelle, .. } => panic!("Ast endet bei {stelle:?}"),
     }
 }
 
@@ -282,7 +287,7 @@ fn bereich_von_x_beschneidet() {
     assert_eq!(t.unten(), Tragweitengrenze::BisRandDesVerlaufs);
     assert_eq!(t.oben(), Tragweitengrenze::BisRandDesVerlaufs);
     // y = a^2 = 3 bei a = sqrt(3).
-    let Kreuzung::Bei(f) = v.uebergaenge()[0].oben() else {
+    let Kreuzung::Bei(Stelle::Faktor(f)) = v.uebergaenge()[0].oben() else {
         panic!("Übergang erwartet");
     };
     nahe(f, 3_f64.sqrt(), 1e-6, "Übergang");
@@ -319,7 +324,7 @@ fn verlauf_in_langer_kette() {
     );
     assert_eq!(v.punkte().len(), 41);
     // x_n = c * x_(n-9)^(1.1^9): Exponent überall 1.1^9.
-    let e = v.ort().unwrap().werte()[0].exponent();
+    let e = v.ort().unwrap().werte()[0].einfluss().wert();
     nahe(e, 1.1_f64.powi(9), 1e-9, "Exponent");
 }
 
@@ -391,12 +396,15 @@ fn kein_astwechsel_an_der_falte() {
             println!("Falte aufwärts, Bereich {mit_bereich}, {punkte} Punkte: {ende:?}");
             match ende {
                 Ende::AstEndet {
-                    faktor, erreicht, ..
+                    stelle, erreicht, ..
                 }
                 | Ende::NichtLoesbar {
-                    faktor, erreicht, ..
+                    stelle, erreicht, ..
                 } => {
-                    assert!(*faktor >= 2.5 - 1e-9, "Ende bei {faktor}");
+                    assert!(
+                        stelle.faktor().unwrap() >= 2.5 - 1e-9,
+                        "Ende bei {stelle:?}"
+                    );
                     pruefe_erreicht(&v, *erreicht, 2.5, true);
                 }
                 Ende::Vollstaendig | Ende::BereichVonX => panic!("Ende erwartet: {ende:?}"),
@@ -404,7 +412,7 @@ fn kein_astwechsel_an_der_falte() {
             if mit_bereich {
                 assert!(matches!(ende, Ende::AstEndet { .. }), "{ende:?}");
             }
-            assert!(v.punkte().last().unwrap().faktor() < 2.5);
+            assert!(v.punkte().last().unwrap().stelle().faktor().unwrap() < 2.5);
             // Abwärts vom oberen Ast: endet vor a = 1, also vor Faktor 1/8.
             let v = pruefe_falte(mit_bereich, 8.0, 4.5, 0.1, 1.0, punkte);
             let ende = v.ende_unten();
@@ -413,7 +421,7 @@ fn kein_astwechsel_an_der_falte() {
                 matches!(ende, Ende::AstEndet { .. } | Ende::NichtLoesbar { .. }),
                 "{ende:?}"
             );
-            assert!(v.punkte()[0].faktor() > 0.125);
+            assert!(v.punkte()[0].stelle().faktor().unwrap() > 0.125);
             let (Ende::AstEndet { erreicht, .. } | Ende::NichtLoesbar { erreicht, .. }) = ende
             else {
                 panic!("{ende:?}");
@@ -424,13 +432,19 @@ fn kein_astwechsel_an_der_falte() {
 }
 
 /// Der Ast reicht bis nahe an die Falte, und der letzte Punkt dort ist `erreicht`.
-fn pruefe_erreicht(v: &Verlauf, erreicht: f64, falte: f64, oben: bool) {
+fn pruefe_erreicht(v: &Verlauf, erreicht: Stelle, falte: f64, oben: bool) {
+    let erreicht = erreicht.faktor().unwrap();
     let rand = if oben {
         v.punkte().last().unwrap()
     } else {
         v.punkte().first().unwrap()
     };
-    nahe(rand.faktor(), erreicht, 1e-12, "letzter Punkt");
+    nahe(
+        rand.stelle().faktor().unwrap(),
+        erreicht,
+        1e-12,
+        "letzter Punkt",
+    );
     nahe(erreicht / falte, 1.0, 0.01, "erreicht");
 }
 
@@ -454,15 +468,15 @@ fn erste_kreuzung_vom_ort_aus() {
     let auftrag = Verlaufsfrage::neu(id(&modell, "a")).mit_faktoren(0.5, 12.0);
     let v = verlauf(&frage, &b, &auftrag).unwrap();
     // eta = 1 bei sin(a) = 0.8: a = asin(0.8) = 0.9273 (hinauf) und pi - 0.9273 (zurück).
-    let Kreuzung::Bei(f) = v.uebergaenge()[0].oben() else {
+    let Kreuzung::Bei(Stelle::Faktor(f)) = v.uebergaenge()[0].oben() else {
         panic!("Kreuzung erwartet");
     };
     nahe(f * 0.5, 0.8_f64.asin(), 1e-6, "erste Kreuzung");
     // Die Punkte zeigen auch die Rückkehr unter 1.
-    let zurueck = v
-        .punkte()
-        .iter()
-        .any(|p| p.faktor() > 5.0 && p.auslastungen()[0].unwrap() < 1.0);
+    let zurueck = v.punkte().iter().any(|p| {
+        p.stelle().faktor().unwrap() > 5.0
+            && matches!(p.nachweise()[0], Nachweiswert::Auslastung(a) if a < 1.0)
+    });
     assert!(zurueck);
 }
 
@@ -537,7 +551,7 @@ fn grobes_raster_auf_stetigen_kurven() {
     assert_eq!(v.ende_oben(), &Ende::Vollstaendig);
     let y = id(&sinus, "y");
     for p in v.punkte() {
-        let a = 0.5 * p.faktor();
+        let a = 0.5 * p.stelle().faktor().unwrap();
         nahe(p.wert(y).unwrap().wert(), 1.2 + a.sin(), 1e-9, "y");
     }
 }

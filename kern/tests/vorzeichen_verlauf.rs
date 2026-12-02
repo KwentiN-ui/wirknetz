@@ -4,13 +4,13 @@
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
-    clippy::float_cmp,
     reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen; exakte Werte"
 )]
 
 use wirknetz_kern::{
-    Achsenart, Belegung, Ende, Frage, GroesseId, Kreuzung, Modell, Ort, Struktur, Tragweitengrenze,
-    Verlauf, VerlaufFehler, Verlaufsfrage, Wertart, Wirkform, lies_modell, verlauf,
+    Belegung, Ende, Frage, GroesseId, Kreuzung, Modell, Nachweiswert, Ort, Stelle, Struktur,
+    Tragweitengrenze, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wertart, Wirkform,
+    lies_modell, verlauf,
 };
 
 const VORZEICHEN: &str = include_str!("../../modelle/getriebestufe_vorzeichen.wn");
@@ -33,6 +33,18 @@ fn absolut(ist: f64, soll: f64, toleranz: f64, was: &str) {
         (ist - soll).abs() <= toleranz,
         "{was}: {ist:.15e} statt {soll:.15e}"
     );
+}
+
+/// Faktor eines Punkts in einem Verlauf über eine positive Größe.
+fn faktor(p: &Verlaufspunkt) -> f64 {
+    p.stelle().faktor().unwrap()
+}
+
+/// Ob alle Punkte eines Verlaufs Stellen der Art `werte` (sonst Faktoren) haben.
+fn stellen_sind_werte(v: &Verlauf, werte: bool) -> bool {
+    v.punkte()
+        .iter()
+        .all(|p| matches!(p.stelle(), Stelle::Wert(_)) == werte)
 }
 
 /// Verlauf einer Frage mit bekannten Werten, gesuchten Größen und Nachweisen.
@@ -108,7 +120,7 @@ fn abnahme_12_und_13_xs_ueber_a_durch_null() {
         "a",
     )
     .unwrap();
-    assert_eq!(v.achse(), Achsenart::Faktoren);
+    assert!(stellen_sind_werte(&v, false));
     assert_eq!(v.ende_unten(), &Ende::Vollstaendig);
     assert_eq!(v.ende_oben(), &Ende::Vollstaendig);
     assert_eq!(v.punkte().len(), 41);
@@ -130,20 +142,21 @@ fn abnahme_12_und_13_xs_ueber_a_durch_null() {
     let spanne = werte.iter().copied().fold(f64::NEG_INFINITY, f64::max)
         - werte.iter().copied().fold(f64::INFINITY, f64::min);
     for p in v.punkte() {
-        let kurz = xs0 + tragweite.exponent() * p.faktor().ln();
+        let kurz = xs0 + tragweite.einfluss().wert() * faktor(p).ln();
         let traegt = (kurz - p.wert(xs).unwrap().wert()).abs() <= 0.05 * spanne;
         let innen = |g: Tragweitengrenze, unten: bool| match g {
             Tragweitengrenze::Bei(f) => {
+                let f = f.faktor().unwrap();
                 if unten {
-                    p.faktor() >= f
+                    faktor(p) >= f
                 } else {
-                    p.faktor() <= f
+                    faktor(p) <= f
                 }
             }
             Tragweitengrenze::BisRandDesVerlaufs => true,
         };
         if innen(tragweite.unten(), true) && innen(tragweite.oben(), false) {
-            assert!(traegt, "Kurzform trägt nicht bei {}", p.faktor());
+            assert!(traegt, "Kurzform trägt nicht bei {}", faktor(p));
         }
     }
 
@@ -151,7 +164,7 @@ fn abnahme_12_und_13_xs_ueber_a_durch_null() {
     let uebergang = v
         .uebergang(modell.block_id("Unterschnitt Rad").unwrap())
         .unwrap();
-    let Kreuzung::Bei(f) = uebergang.unten() else {
+    let Kreuzung::Bei(Stelle::Faktor(f)) = uebergang.unten() else {
         panic!("Übergang unten erwartet: {uebergang:?}");
     };
     assert_eq!(uebergang.oben(), Kreuzung::KeinUebergangImVerlauf);
@@ -167,9 +180,10 @@ fn abnahme_12_und_13_xs_ueber_a_durch_null() {
     relativ(0.125 * f, a, 1e-6, "a am Übergang");
     // Die Abstände der Punkte wechseln dort das Vorzeichen.
     for p in v.punkte() {
-        let abstand = p.abstaende()[0].unwrap();
-        assert_eq!(abstand >= 0.0, p.faktor() >= f, "bei {}", p.faktor());
-        assert_eq!(p.auslastungen()[0], None);
+        let Nachweiswert::Abstand(abstand) = p.nachweise()[0] else {
+            panic!("Abstand erwartet: {:?}", p.nachweise());
+        };
+        assert_eq!(abstand >= 0.0, faktor(p) >= f, "bei {}", faktor(p));
     }
 }
 
@@ -186,7 +200,7 @@ fn abnahme_14_parabel_ueber_werte() {
         "x",
     )
     .unwrap();
-    assert_eq!(v.achse(), Achsenart::Werte);
+    assert!(stellen_sind_werte(&v, true));
     assert_eq!(v.ende_unten(), &Ende::Vollstaendig);
     assert_eq!(v.ende_oben(), &Ende::Vollstaendig);
     let punkte = v.punkte();
@@ -211,11 +225,11 @@ fn abnahme_14_parabel_ueber_werte() {
         absolut(links.1, links.0 * links.0 - 4.0, 1e-10, "y = x^2 - 4");
     }
     // Stellen sind Werte; am Ort ist die Steigung null, die Gerade trägt nur nahe dabei.
-    assert_eq!(punkte[20].faktor(), punkte[20].x());
+    assert_eq!(punkte[20].stelle(), Stelle::Wert(punkte[20].x()));
     let tragweite = v.tragweite(y).unwrap();
     assert_eq!(tragweite.einfluss().form(), Wirkform::Steigung);
-    absolut(tragweite.exponent(), 0.0, 1e-12, "Steigung am Ort");
-    let Tragweitengrenze::Bei(oben) = tragweite.oben() else {
+    absolut(tragweite.einfluss().wert(), 0.0, 1e-12, "Steigung am Ort");
+    let Tragweitengrenze::Bei(Stelle::Wert(oben)) = tragweite.oben() else {
         panic!("Grenze oben erwartet");
     };
     // |x^2| = 0.05 * Spanne (von -4 bis 5, also 9): x = sqrt(0.45).
@@ -235,7 +249,7 @@ fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
         "s",
     )
     .unwrap();
-    assert_eq!(v.achse(), Achsenart::Werte);
+    assert!(stellen_sind_werte(&v, true));
     let p = id(&modell, "p");
     for punkt in v.punkte() {
         absolut(punkt.wert(p).unwrap().wert(), punkt.x() + 2.0, 1e-12, "p");
@@ -246,7 +260,7 @@ fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
     }
     // Kurzform 2 * exp(x / 2): weicht bei x = ±0.5 um rund 3 % ab, trägt also überall.
     let tragweite = v.tragweite(p).unwrap();
-    relativ(tragweite.exponent(), 0.5, 1e-12, "d ln p / ds");
+    relativ(tragweite.einfluss().wert(), 0.5, 1e-12, "d ln p / ds");
     assert_eq!(tragweite.unten(), Tragweitengrenze::BisRandDesVerlaufs);
     assert_eq!(tragweite.oben(), Tragweitengrenze::BisRandDesVerlaufs);
     // Vorgabe über eine Größe mit Vorzeichen: ihr ganzer Bereich.
@@ -259,11 +273,7 @@ fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
         "s",
     )
     .unwrap();
-    let xs: Vec<f64> = ganz
-        .punkte()
-        .iter()
-        .map(wirknetz_kern::Verlaufspunkt::x)
-        .collect();
+    let xs: Vec<f64> = ganz.punkte().iter().map(Verlaufspunkt::x).collect();
     assert_eq!(xs, vec![-1.0, -0.5, 0.0, 0.5, 1.0]);
 
     // Gesuchte mit Vorzeichen über eine positive Größe: s = ln q ist eine Gerade in ln f.
@@ -277,19 +287,19 @@ fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
         "q",
     )
     .unwrap();
-    assert_eq!(v.achse(), Achsenart::Faktoren);
+    assert!(stellen_sind_werte(&v, false));
     let s = id(&modell, "s");
     for punkt in v.punkte() {
         absolut(
             punkt.wert(s).unwrap().wert(),
-            punkt.faktor().ln(),
+            faktor(punkt).ln(),
             1e-12,
             "s",
         );
     }
     let tragweite = v.tragweite(s).unwrap();
     assert_eq!(tragweite.einfluss().form(), Wirkform::EinheitenJeRelativ);
-    relativ(tragweite.exponent(), 1.0, 1e-12, "ds / d ln q");
+    relativ(tragweite.einfluss().wert(), 1.0, 1e-12, "ds / d ln q");
     assert_eq!(tragweite.unten(), Tragweitengrenze::BisRandDesVerlaufs);
     assert_eq!(tragweite.oben(), Tragweitengrenze::BisRandDesVerlaufs);
 }
