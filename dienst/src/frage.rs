@@ -328,6 +328,38 @@ impl<'g> Uebersetzer<'g> {
             .collect::<Result<Vec<_>, FrageFehler>>()
     }
 
+    /// Nimmt die Größen und Blöcke des Ausschnitts ins Verzeichnis auf, wenn er klein genug
+    /// für ein Blockbild ist: das Bild nennt sie mit Namen.
+    fn merke_ausschnitt(&mut self, geprueft: &GepruefteFrage<'_>) {
+        let paare: usize = geprueft.teile().iter().map(wirknetz_kern::Teil::len).sum();
+        let zahl = geprueft.bekannt_im_ausschnitt().len() + 2 * paare + geprueft.nachweise().len();
+        if zahl > protokoll::GRENZE_BILD {
+            return;
+        }
+        self.verzeichnis_g
+            .extend(geprueft.bekannt_im_ausschnitt().iter().copied());
+        let bloecke = geprueft
+            .teile()
+            .iter()
+            .flat_map(|t| t.paare().iter().copied())
+            .map(|(b, g)| {
+                self.verzeichnis_g.insert(g);
+                b
+            })
+            .chain(geprueft.nachweise().iter().copied())
+            .collect::<Vec<_>>();
+        for b in bloecke {
+            match b {
+                Blockkennung::Modell(id) => {
+                    self.verzeichnis_b.insert(id);
+                }
+                Blockkennung::Zusatz(id) => {
+                    self.verzeichnis_z.insert(id);
+                }
+            }
+        }
+    }
+
     fn antwort(
         mut self,
         frage: &Frage,
@@ -373,6 +405,7 @@ impl<'g> Uebersetzer<'g> {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let nachweise = self.nachweise(antwort)?;
+        self.merke_ausschnitt(geprueft);
         let ungenutzte_zusatzbloecke = geprueft
             .ungenutzte_zusatzbloecke()
             .iter()
