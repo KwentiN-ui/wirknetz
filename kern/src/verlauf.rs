@@ -22,11 +22,19 @@
 //! Achse (Punkte, Enden, Grenzen) sind eine [`Stelle`]: Faktor oder Wert.
 //! Gesuchte Größen mit Vorzeichen werden in der Vorhersageprüfung auf ihre Bereichsbreite
 //! bezogen, positive weiter in `ln z`.
+//!
+//! **Fallwechsel.** Wechselt ein Fallblock zwischen zwei Punkten den Fall, sucht der Verlauf
+//! die Stelle durch Bisektion und meldet einen [`Fallwechsel`]. Die Punkte direkt davor und
+//! danach stehen im Verlauf, ein Sprung einer gesuchten Größe also mit beiden Werten. Über
+//! den Wechsel hinweg gilt die Vorhersageprüfung nicht, danach wieder. Jeder Punkt trägt
+//! seine Fälle ([`Verlaufspunkt::faelle`]). Gibt es jenseits des Wechsels keine Lösung,
+//! endet die Seite wie sonst, der Fehler des Lösers nennt dann den Fallblock.
 
 use std::error::Error;
 use std::fmt;
 
 use crate::antwort::{AbstandErsterOrdnung, Antwort, Einfluss};
+use crate::fall::Fallwahl;
 use crate::id::GroesseId;
 use crate::modell::{Groesse, Rand, Wertart};
 use crate::rechnen::{Belegung, Loesung, Mass, Ort, RechenFehler};
@@ -237,6 +245,7 @@ pub struct Verlaufspunkt {
     x: f64,
     werte: Vec<Punktwert>,
     nachweise: Vec<Nachweiswert>,
+    faelle: Vec<Fallwahl>,
 }
 
 impl Verlaufspunkt {
@@ -268,6 +277,22 @@ impl Verlaufspunkt {
     #[must_use]
     pub fn nachweise(&self) -> &[Nachweiswert] {
         &self.nachweise
+    }
+
+    /// Aktiver Fall jedes Fallblocks der Frage an diesem Punkt.
+    #[must_use]
+    pub fn faelle(&self) -> &[Fallwahl] {
+        &self.faelle
+    }
+
+    /// Aktiver Fall eines Fallblocks an diesem Punkt.
+    #[must_use]
+    pub fn fall(&self, block: impl Into<Blockkennung>) -> Option<usize> {
+        let block = block.into();
+        self.faelle
+            .iter()
+            .find(|w| w.block == block)
+            .map(|w| w.fall)
     }
 
     /// Ob Nachweis `i` erfüllt ist; `None`, wenn er nicht bewertbar ist.
@@ -412,11 +437,40 @@ enum Fehlschlag {
     Rechnen(RechenFehler),
 }
 
-/// Ein Schritt, der sein Ziel nicht erreicht: der Grund und der letzte passende
-/// Zwischenpunkt, falls einer über den Start hinaus kam.
+/// Ein Schritt, der sein Ziel nicht erreicht: der Grund, die Punkte an Fallwechseln bis
+/// dahin und der letzte passende Zwischenpunkt, falls einer über den letzten dieser Punkte
+/// (oder den Start) hinaus kam.
 struct Abbruch {
     grund: Fehlschlag,
+    unterwegs: Unterwegs,
     zwischen: Option<Stand>,
+}
+
+/// Was ein Schritt unterwegs an Fallwechseln findet: die Punkte davor und danach, in der
+/// Reihenfolge des Wegs, und die Wechsel.
+#[derive(Default)]
+struct Unterwegs {
+    staende: Vec<Stand>,
+    wechsel: Vec<Fallwechsel>,
+}
+
+/// Ein Schritt, der sein Ziel erreicht.
+struct Schritt {
+    stand: Stand,
+    unterwegs: Unterwegs,
+}
+
+/// Ergebnis der Suche eines Fallwechsels: Punkt davor, Punkt danach und die Wechsel; oder
+/// der Punkt davor und der Grund, warum danach kein Punkt lösbar ist.
+type Fallgrenze = Result<(Stand, Stand, Vec<Fallwechsel>), Box<(Stand, Fehlschlag)>>;
+
+/// Wie ein Schritt einen Fallwechsel behandelt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImWechsel {
+    /// Stelle suchen, Punkte davor und danach festhalten und weitergehen.
+    Folgen,
+    /// Der Schritt scheitert; für die Suche der Stelle selbst.
+    Scheitern,
 }
 
 impl From<RechenFehler> for Fehlschlag {
@@ -519,6 +573,42 @@ impl Uebergang {
     }
 }
 
+/// Ein Fallblock wechselt an dieser Stelle den Fall. `von` gilt unterhalb der Stelle,
+/// `nach` oberhalb, unabhängig von der Seite des Orts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fallwechsel {
+    stelle: Stelle,
+    block: Blockkennung,
+    von: usize,
+    nach: usize,
+}
+
+impl Fallwechsel {
+    /// Stelle des Wechsels, auf [`BISEKTION_BREITE`] in `t` genau.
+    #[must_use]
+    pub fn stelle(&self) -> Stelle {
+        self.stelle
+    }
+
+    /// Der Fallblock.
+    #[must_use]
+    pub fn block(&self) -> Blockkennung {
+        self.block
+    }
+
+    /// Nummer des Falls unterhalb der Stelle.
+    #[must_use]
+    pub fn von(&self) -> usize {
+        self.von
+    }
+
+    /// Nummer des Falls oberhalb der Stelle.
+    #[must_use]
+    pub fn nach(&self) -> usize {
+        self.nach
+    }
+}
+
 /// Der Verlauf einer geprüften Frage über einer bekannten Größe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verlauf {
@@ -529,6 +619,7 @@ pub struct Verlauf {
     oben: Ende,
     tragweiten: Vec<Tragweite>,
     uebergaenge: Vec<Uebergang>,
+    fallwechsel: Vec<Fallwechsel>,
 }
 
 impl Verlauf {
@@ -591,6 +682,12 @@ impl Verlauf {
     pub fn uebergang(&self, block: impl Into<Blockkennung>) -> Option<&Uebergang> {
         let block = block.into();
         self.uebergaenge.iter().find(|u| u.block == block)
+    }
+
+    /// Fallwechsel beider Seiten, aufsteigend in der Stelle.
+    #[must_use]
+    pub fn fallwechsel(&self) -> &[Fallwechsel] {
+        &self.fallwechsel
     }
 }
 
@@ -726,10 +823,12 @@ impl Stand {
     }
 }
 
-/// Eine Seite des Verlaufs: gelöste Punkte vom Ort aus nach außen, ohne den Ort.
+/// Eine Seite des Verlaufs: gelöste Punkte vom Ort aus nach außen, ohne den Ort, und die
+/// Fallwechsel in dieser Reihenfolge.
 struct Seite {
     staende: Vec<Stand>,
     ende: Ende,
+    wechsel: Vec<Fallwechsel>,
 }
 
 /// Rechnet Punkte der Frage bei verschiedenen Werten von x.
@@ -781,11 +880,23 @@ impl Rechner<'_, '_> {
     /// (siehe [`Stand::passt`]), braucht er einen Anlauf oder scheitert er, wird er
     /// halbiert und vom letzten passenden Zwischenpunkt aus weitergegangen, bis
     /// [`KLEINSTER_SCHRITT`] unterschritten ist. Zwischenpunkte dienen nur der Prüfung.
-    fn schreite(&self, von: &Stand, ziel: f64) -> Result<Stand, Box<Abbruch>> {
+    ///
+    /// Landet ein Schritt in einem anderen Fall, gilt die Vorhersageprüfung für ihn nicht:
+    /// Mit [`ImWechsel::Folgen`] sucht [`Rechner::fallgrenze`] die Stelle, und der Weg geht
+    /// vom Punkt danach weiter; mit [`ImWechsel::Scheitern`] endet der Schritt dort.
+    fn schreite(
+        &self,
+        von: &Stand,
+        ziel: f64,
+        im_wechsel: ImWechsel,
+    ) -> Result<Schritt, Box<Abbruch>> {
         let t_ziel = self.achse.t(ziel);
         let mut aktuell = von.clone();
         let mut schritt = t_ziel - von.t;
         let mut letzter = Fehlschlag::Ast(Belegung::neu());
+        let mut unterwegs = Unterwegs::default();
+        // Stelle des letzten Punkts, der schon im Verlauf steht.
+        let mut gezeigt = von.t;
         for _ in 0..HOECHSTE_ZWISCHENSCHRITTE {
             let rest = t_ziel - aktuell.t;
             let am_ziel = schritt.abs() >= rest.abs();
@@ -795,9 +906,37 @@ impl Rechner<'_, '_> {
                 self.achse.stelle(aktuell.t + schritt)
             };
             match self.loese(faktor, &aktuell.belegung) {
+                Ok(neu) if neu.punkt.faelle != aktuell.punkt.faelle => match im_wechsel {
+                    ImWechsel::Scheitern => {
+                        letzter = Fehlschlag::Ast(neu.belegung);
+                        break;
+                    }
+                    ImWechsel::Folgen => match self.fallgrenze(&aktuell, &neu) {
+                        Ok((davor, danach, wechsel)) => {
+                            if (davor.t - gezeigt).abs() > 0.0 {
+                                unterwegs.staende.push(davor);
+                            }
+                            gezeigt = danach.t;
+                            aktuell = danach.clone();
+                            unterwegs.staende.push(danach);
+                            unterwegs.wechsel.extend(wechsel);
+                            schritt = t_ziel - aktuell.t;
+                            continue;
+                        }
+                        Err(gescheitert) => {
+                            let (davor, grund) = *gescheitert;
+                            aktuell = davor;
+                            letzter = grund;
+                            break;
+                        }
+                    },
+                },
                 Ok(neu) if aktuell.passt(&neu) => {
                     if am_ziel {
-                        return Ok(neu);
+                        return Ok(Schritt {
+                            stand: neu,
+                            unterwegs,
+                        });
                     }
                     // Passender Zwischenpunkt: von dort mit doppelter Weite weiter.
                     aktuell = neu;
@@ -812,11 +951,68 @@ impl Rechner<'_, '_> {
                 break;
             }
         }
-        let weiter = (aktuell.t - von.t).abs() > 0.0;
+        let weiter = (aktuell.t - gezeigt).abs() > 0.0;
         Err(Box::new(Abbruch {
             grund: letzter,
+            unterwegs,
             zwischen: weiter.then_some(aktuell),
         }))
+    }
+
+    /// Sucht zwischen `innen` und `aussen` (in verschiedenen Fällen) die Stelle des
+    /// Fallwechsels durch Bisektion in `t` bis [`BISEKTION_BREITE`]. Die Punkte davor
+    /// gehen über [`Rechner::schreite`] im Fall von `innen`; der Punkt danach wird vom
+    /// Punkt davor aus gelöst, ohne Vorhersageprüfung. Liefert beide Punkte und je
+    /// gewechseltem Fallblock einen [`Fallwechsel`]; ist der Punkt danach nicht lösbar,
+    /// den Punkt davor und den Grund.
+    fn fallgrenze(&self, innen: &Stand, aussen: &Stand) -> Fallgrenze {
+        let mut davor = innen.clone();
+        let mut b = aussen.t;
+        for _ in 0..BISEKTION_SCHRITTE {
+            if (b - davor.t).abs() < BISEKTION_BREITE {
+                break;
+            }
+            let mitte = 0.5 * (davor.t + b);
+            match self.schreite(&davor, self.achse.stelle(mitte), ImWechsel::Scheitern) {
+                Ok(schritt) => davor = schritt.stand,
+                Err(_) => b = mitte,
+            }
+        }
+        let danach = match self.loese(self.achse.stelle(b), &davor.belegung) {
+            Ok(danach) => danach,
+            Err(grund) => return Err(Box::new((davor, grund))),
+        };
+        let stelle = self
+            .achse
+            .als_stelle(self.achse.stelle(0.5 * (davor.t + b)));
+        let aufwaerts = b > davor.t;
+        let wechsel: Vec<Fallwechsel> = danach
+            .punkt
+            .faelle
+            .iter()
+            .filter_map(|n| {
+                let alt = davor.punkt.fall(n.block)?;
+                (alt != n.fall).then(|| {
+                    let (von, nach) = if aufwaerts {
+                        (alt, n.fall)
+                    } else {
+                        (n.fall, alt)
+                    };
+                    Fallwechsel {
+                        stelle,
+                        block: n.block,
+                        von,
+                        nach,
+                    }
+                })
+            })
+            .collect();
+        if wechsel.is_empty() {
+            // Am Ende der Suche doch derselbe Fall: kein Wechsel, sondern ein Ast, der
+            // vom Nachbarn aus nicht erreichbar ist.
+            return Err(Box::new((davor, Fehlschlag::Ast(danach.belegung))));
+        }
+        Ok((davor, danach, wechsel))
     }
 
     fn punkt(
@@ -849,21 +1045,30 @@ impl Rechner<'_, '_> {
             x,
             werte,
             nachweise,
+            faelle: loesung.faelle().to_vec(),
         })
     }
 
     /// Löst eine Seite Punkt für Punkt, Start jeweils aus dem Nachbarn.
     fn seite(&self, ort: &Stand, faktoren: &[f64], beschnitten: bool) -> Seite {
         let mut staende: Vec<Stand> = Vec::with_capacity(faktoren.len());
+        let mut wechsel = Vec::new();
         for &faktor in faktoren {
             let von = staende.last().unwrap_or(ort);
-            match self.schreite(von, faktor) {
-                Ok(stand) => staende.push(stand),
+            match self.schreite(von, faktor, ImWechsel::Folgen) {
+                Ok(Schritt { stand, unterwegs }) => {
+                    staende.extend(unterwegs.staende);
+                    wechsel.extend(unterwegs.wechsel);
+                    staende.push(stand);
+                }
                 Err(abbruch) => {
                     let Abbruch {
                         grund: fehlschlag,
+                        unterwegs,
                         zwischen,
                     } = *abbruch;
+                    staende.extend(unterwegs.staende);
+                    wechsel.extend(unterwegs.wechsel);
                     staende.extend(zwischen);
                     let letzter = staende.last().unwrap_or(ort);
                     let erreicht = self.achse.als_stelle(letzter.punkt.zahl());
@@ -894,7 +1099,11 @@ impl Rechner<'_, '_> {
                             }
                         }
                     };
-                    return Seite { staende, ende };
+                    return Seite {
+                        staende,
+                        ende,
+                        wechsel,
+                    };
                 }
             }
         }
@@ -905,6 +1114,7 @@ impl Rechner<'_, '_> {
             } else {
                 Ende::Vollstaendig
             },
+            wechsel,
         }
     }
 
@@ -965,8 +1175,8 @@ impl Rechner<'_, '_> {
                 break;
             }
             let mitte = 0.5 * (a + b);
-            match self.schreite(&start, self.achse.stelle(mitte)) {
-                Ok(stand) if gilt(&stand.punkt) => {
+            match self.schreite(&start, self.achse.stelle(mitte), ImWechsel::Folgen) {
+                Ok(Schritt { stand, .. }) if gilt(&stand.punkt) => {
                     a = mitte;
                     start = stand;
                 }
@@ -1191,6 +1401,8 @@ pub fn verlauf(
     let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
     let uebergaenge = uebergaenge(&rechner, &ort, &unten_seite, &oben_seite, &antwort);
 
+    let mut fallwechsel: Vec<Fallwechsel> = unten_seite.wechsel.into_iter().rev().collect();
+    fallwechsel.extend(oben_seite.wechsel);
     let ort_index = unten_seite.staende.len();
     let mut punkte: Vec<Verlaufspunkt> = unten_seite
         .staende
@@ -1208,6 +1420,7 @@ pub fn verlauf(
         oben: oben_seite.ende,
         tragweiten,
         uebergaenge,
+        fallwechsel,
     })
 }
 
@@ -1266,20 +1479,23 @@ fn tragweiten(
                 .filter_map(|s| s.punkt.werte.get(i).map(|w| w.wert));
             let (kleinster, groesster) = alle.fold((z0, z0), |(a, b), w| (a.min(w), b.max(w)));
             let spanne = groesster - kleinster;
+            // Die Kurzform trägt höchstens bis zum ersten Fallwechsel.
+            let faelle_ort = &ort.punkt.faelle;
             let traegt = move |p: &Verlaufspunkt| {
-                p.werte.get(i).is_some_and(|w| match mass {
-                    Mass::Log => {
-                        let kurz = match achse {
-                            Achse::Faktoren { .. } => z0 * p.zahl().powf(je_t),
-                            Achse::Werte { .. } => z0 * (je_t * achse.t(p.zahl())).exp(),
-                        };
-                        (kurz / w.wert - 1.0).abs() <= ABWEICHUNG_KURZFORM
-                    }
-                    Mass::Linear { breite } => {
-                        let kurz = z0 + je_t * breite * achse.t(p.zahl());
-                        (kurz - w.wert).abs() <= ABWEICHUNG_KURZFORM * spanne
-                    }
-                })
+                p.faelle == *faelle_ort
+                    && p.werte.get(i).is_some_and(|w| match mass {
+                        Mass::Log => {
+                            let kurz = match achse {
+                                Achse::Faktoren { .. } => z0 * p.zahl().powf(je_t),
+                                Achse::Werte { .. } => z0 * (je_t * achse.t(p.zahl())).exp(),
+                            };
+                            (kurz / w.wert - 1.0).abs() <= ABWEICHUNG_KURZFORM
+                        }
+                        Mass::Linear { breite } => {
+                            let kurz = z0 + je_t * breite * achse.t(p.zahl());
+                            (kurz - w.wert).abs() <= ABWEICHUNG_KURZFORM * spanne
+                        }
+                    })
             };
             let grenze = |seite: &Seite| match grenze_auf(rechner, ort, seite, &traegt) {
                 Some(f) => Tragweitengrenze::Bei(achse.als_stelle(f)),
