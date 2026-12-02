@@ -69,7 +69,11 @@ const FOLGEN = [
     await wert(p, 'kd', '1000'); await abgleichen(p);
   }, /162/, false],
   ['Suche, Entfernen, Reihe wechseln', async p => {
-    await grundstellung(p); await groesse(p, 'rho');
+    // rho steht nach dem Punkt schon da und fehlt deshalb unter den Treffern: erst
+    // entfernen, dann wieder suchen.
+    await grundstellung(p);
+    await p.click('tr:has(td.name:text-is("rho")) button:has-text("Entfernen")');
+    await groesse(p, 'rho');
     await p.click('tr:has(td.name:text-is("rho")) button:has-text("Entfernen")');
     await reihe(p, 'Feldversuch'); await reihe(p, 'Feld_gewichtet'); await abgleichen(p);
   }, /fest, etwa/, false],

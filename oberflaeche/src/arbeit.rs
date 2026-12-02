@@ -6,9 +6,9 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo, GroesseName,
-    ModellName, PunktInfo, Rolle, SuchAnfrage, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl,
-    zusatz_ist_ungleichung, zusatz_name,
+    Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
+    GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL,
+    VerlaufAnfrage, VerlaufWahl, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::antwort::AntwortBereich;
@@ -18,7 +18,7 @@ use crate::erkunden::{
     Erkunden, Gescheitert, STUFEN, Skala, TAKT_MS, TASTEN_PAUSE_MS, bekannter_wert, gleich,
     jetzt_ms,
 };
-use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
+use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art, blockname, mit_pfad};
 use crate::verlauf::{VerlaufStand, adresse_mit};
 
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
@@ -164,6 +164,7 @@ pub fn Arbeitsseite() -> impl IntoView {
         },
     );
     provide_context(VerlaufStand { wahl, ergebnis });
+    let bild = bild_ressource(frage, abfrage);
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
     crate::verlauf::ziehen_verfolgen(erkunden);
@@ -204,8 +205,8 @@ pub fn Arbeitsseite() -> impl IntoView {
                 <h2>"Blockbild"</h2>
                 <Transition fallback=|| view! { <p>"Rechne …"</p> }>
                     {move || Suspend::new(async move {
-                        match antwort.await {
-                            Some(Ok(Ok(a))) => view! { <Blockbild bild=a.blockbild/> }.into_any(),
+                        match bild.await {
+                            Some(Ok(Ok(b))) => view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any(),
                             None | Some(Err(_) | Ok(Err(_))) => view! {
                                 <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
                             }
@@ -216,6 +217,25 @@ pub fn Arbeitsseite() -> impl IntoView {
             </section>
         </div>
     }
+}
+
+/// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
+/// Aufklappen, wird nicht neu gerechnet, nur neu gezeichnet.
+fn bild_ressource(
+    frage: Memo<Frage>,
+    abfrage: Memo<ParamsMap>,
+) -> Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>> {
+    let offen = Memo::new(move |_| abfrage.with(crate::bild::offen_aus));
+    Resource::new(
+        move || (frage.get(), offen.get()),
+        |(f, offen)| async move {
+            if f.sucht_etwas() {
+                Some(api::bild_zeichnen(BildAnfrage { frage: f, offen }).await)
+            } else {
+                None
+            }
+        },
+    )
 }
 
 /// Bereich 1: Größen suchen und wählen, Punkte übernehmen, Nachweise wählen, fragen.
@@ -333,9 +353,15 @@ fn FrageBereich(
         })
     });
 
+    let suchtext = RwSignal::new(String::new());
+    let teile = (!stand.teile.is_empty()).then(|| {
+        view! { <TeileUebersicht teile=stand.teile.clone() waehle=move |p: TeilPfad| suchtext.set(format!("{p}."))/> }
+    });
+
     view! {
         <form on:submit=fragen class="frage">
-            <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen/>
+            {teile}
+            <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
             <table class="gewaehlt">
                 <thead>
                     <tr>
@@ -466,7 +492,7 @@ fn GroessenZeile(
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     view! {
         <tr class:fehler=markiert>
-            <td class="name">{name.to_string()}</td>
+            <td class="name">{mit_pfad(name.als_str(), Some(&zeile.info.herkunft))}</td>
             <td>{zeile.info.beschreibung.clone()} " " <span class="art">{art(zeile.info.art)}</span></td>
             <td>{zeile.info.einheit.clone()}</td>
             <td>
@@ -506,6 +532,64 @@ fn GroessenZeile(
     }
 }
 
+/// Baum der Teile des Modells, auf- und zuklappbar. Ein Klick auf ein Teil setzt die
+/// Größensuche auf dieses Teil.
+#[component]
+fn TeileUebersicht(
+    teile: Vec<TeilInfo>,
+    waehle: impl Fn(TeilPfad) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    view! {
+        <details class="teile-uebersicht" open>
+            <summary>"Teile"</summary>
+            <ul class="teilbaum">{teile.into_iter().map(|t| teil_eintrag(t, waehle)).collect_view()}</ul>
+        </details>
+    }
+}
+
+/// Ein Teil der Übersicht mit seinen Kindern.
+fn teil_eintrag(
+    teil: TeilInfo,
+    waehle: impl Fn(TeilPfad) + Copy + Send + Sync + 'static,
+) -> AnyView {
+    let pfad = teil.pfad.clone();
+    let zahlen = format!(" ({} Größen, {} Blöcke)", teil.groessen, teil.bloecke);
+    let gleich = (!teil.gleichgesetzt.is_empty()).then(|| {
+        let text = teil
+            .gleichgesetzt
+            .iter()
+            .map(|g| format!("{} = {}", g.innen, g.aussen))
+            .collect::<Vec<_>>()
+            .join(", ");
+        view! { <p class="gleichgesetzt">"gleichgesetzt: " {text}</p> }
+    });
+    let kopf = view! {
+        <button type="button" class="teil-wahl" title=format!("Größen von {pfad} suchen") on:click=move |_| waehle(pfad.clone())>
+            {teil.name.to_string()}
+        </button>
+        ": " {teil.baustein.clone()} <span class="rest">{zahlen}</span>
+    };
+    if teil.kinder.is_empty() {
+        view! { <li>{kopf} {gleich}</li> }.into_any()
+    } else {
+        let kinder = teil
+            .kinder
+            .into_iter()
+            .map(|k| teil_eintrag(k, waehle))
+            .collect_view();
+        view! {
+            <li>
+                <details open>
+                    <summary>{kopf}</summary>
+                    {gleich}
+                    <ul class="teilbaum">{kinder}</ul>
+                </details>
+            </li>
+        }
+        .into_any()
+    }
+}
+
 fn art_aus_text(text: &str) -> Option<Art> {
     match text {
         "waehlbar" => Some(Art::Waehlbar),
@@ -523,8 +607,11 @@ pub(crate) fn GroessenSuche(
     modell: ModellName,
     #[prop(into)] gelistet: Signal<Vec<GroesseName>>,
     waehle: impl Fn(GroesseInfo) + Copy + Send + Sync + 'static,
+    /// Suchtext, wenn ihn auch andere setzen (die Teile-Übersicht).
+    #[prop(optional)]
+    text: Option<RwSignal<String>>,
 ) -> impl IntoView {
-    let text = RwSignal::new(String::new());
+    let text = text.unwrap_or_else(|| RwSignal::new(String::new()));
     let art_filter = RwSignal::new(None::<Art>);
     let treffer = Resource::new(
         move || (text.get(), art_filter.get(), gelistet.get()),
@@ -577,9 +664,10 @@ pub(crate) fn GroessenSuche(
                             .iter()
                             .cloned()
                             .map(|info| {
-                                let titel = format!("{} [{}] {}", info.name, info.einheit, info.beschreibung);
+                                let name = mit_pfad(info.name.als_str(), Some(&info.herkunft));
+                                let rest = format!(" [{}] {}", info.einheit, info.beschreibung);
                                 view! {
-                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{titel}</button></li>
+                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
                                 }
                             })
                             .collect_view();
@@ -639,7 +727,7 @@ fn NachweisWahl(
                     };
                     view! {
                         <li class:fehler=markiert>
-                            <span class="name">{b.name.to_string()}</span> ": " <code>{b.formel.clone()}</code> " "
+                            {blockname(&b.name, Some(&b.herkunft))} ": " <code>{b.formel.clone()}</code> " "
                             <button type="button" on:click=move |_| nachweise.update(|n| n.retain(|x| x.name != name))>"Entfernen"</button>
                         </li>
                     }
@@ -664,9 +752,10 @@ fn NachweisWahl(
                             .iter()
                             .cloned()
                             .map(|info| {
-                                let titel = format!("{}: {}", info.name, info.formel);
+                                let name = mit_pfad(&info.name.to_string(), Some(&info.herkunft));
+                                let rest = format!(": {}", info.formel);
                                 view! {
-                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{titel}</button></li>
+                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
                                 }
                             })
                             .collect_view();

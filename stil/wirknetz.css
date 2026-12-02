@@ -81,6 +81,21 @@ input.zusatz { width: 22rem; }
 .bild .block.hervor rect { fill: var(--hervor); }
 .bild .block.zusatz rect { stroke: var(--akzent); stroke-dasharray: 5 3; stroke-width: 1.5; }
 .bild text { fill: var(--text); }
+.bild .rahmen > rect { fill: none; stroke: var(--leise); stroke-width: 1.2; }
+.bild .rahmen-kopf { cursor: pointer; }
+.bild .rahmen-kopf text { font-weight: 600; fill: var(--leise); }
+.bild .teil { cursor: pointer; }
+.bild .teil rect { fill: var(--flaeche); stroke: var(--leise); stroke-width: 1.5; }
+.bild .teil.beteiligt rect { fill: #e3ecfa; stroke: var(--akzent); }
+.bild .teil text.baustein { fill: var(--leise); font-size: 10px; }
+.bild .teil:focus rect, .bild .rahmen-kopf:focus text { outline: none; stroke-width: 2.5; }
+.pfad { color: var(--leise); }
+.teile-uebersicht { margin-bottom: 0.6rem; }
+.teile-uebersicht > summary { font-weight: 600; cursor: pointer; }
+.teilbaum { list-style: none; margin: 0.2rem 0 0.2rem 0.4rem; padding-left: 0.8rem; border-left: 1px solid var(--linie); }
+.teilbaum summary { cursor: pointer; }
+.teil-wahl { border: none; background: none; padding: 0; color: var(--akzent); font-weight: 600; }
+.gleichgesetzt { margin: 0.1rem 0 0.2rem; color: var(--leise); font-size: 0.85rem; }
 
 a.knopf { display: inline-block; margin-top: 0.75rem; border: 1px solid var(--akzent); border-radius: 3px; padding: 0.3rem 1.2rem; background: var(--akzent); color: #fff; text-decoration: none; }
 .reihe { max-height: 14rem; overflow: auto; margin: 0.5rem 0; }

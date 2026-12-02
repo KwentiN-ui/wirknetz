@@ -47,9 +47,12 @@ der CI, sondern lokal mit Playwright:
     node pruefung/namen.js http://127.0.0.1:3000
     node pruefung/zusatz.js http://127.0.0.1:3000
     node pruefung/erkunden.js http://127.0.0.1:3000
+    node pruefung/bausteine.js http://127.0.0.1:3000 http://127.0.0.1:3001
 
 `pruefung/abgleich.js` tut dasselbe für die Abgleichseite `/modell/<name>/abgleich`,
 `pruefung/verlauf.js` für den Verlauf einer Ergebniszeile (Adresse `verlauf=gesucht:über`),
 `pruefung/namen.js` für Namen mit Umlauten und griechischen Buchstaben (`messgerät_umlaute`),
 `pruefung/zusatz.js` für Zusatzblöcke der Frage (`messgeraet_nachweise`),
-`pruefung/erkunden.js` für das Ziehen des Arbeitspunkts und die Schieber an den Bekannten.
+`pruefung/erkunden.js` für das Ziehen des Arbeitspunkts und die Schieber an den Bekannten,
+`pruefung/bausteine.js` für Teile auf `getriebe_kette` und dem geschachtelten
+`pruefung/modelle/getriebe_paar.wn` (zweiter Server mit `--modelle pruefung/modelle`).

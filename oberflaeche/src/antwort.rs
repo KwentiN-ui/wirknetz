@@ -9,7 +9,10 @@ use protokoll::{Abstand, Antwort, NachweisStand, VerlaufWahl, Verzeichnis};
 
 use crate::arbeit::Hervor;
 use crate::format::{Aussage, satz, wirkung, zahl};
-use crate::teile::{Balken, Meldung, MeldungArt, Rest, blockname, mit_einheit, richtung, zustand};
+use crate::teile::{
+    Balken, Meldung, MeldungArt, Rest, blockname, groessenname, mit_einheit, mit_pfad_und,
+    richtung, zustand,
+};
 use crate::verlauf::{VerlaufBereich, VerlaufStand, adresse_mit};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
@@ -87,10 +90,10 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
         .ergebnisse
         .iter()
         .map(|e| {
-            let kopf = format!(
-                "{} = {}",
-                e.gesucht,
-                mit_einheit(e.wert, einheit(v, &e.gesucht))
+            let kopf = mit_pfad_und(
+                e.gesucht.als_str(),
+                v.groesse(&e.gesucht).map(|g| &g.herkunft),
+                &format!(" = {}", mit_einheit(e.wert, einheit(v, &e.gesucht))),
             );
             let zeilen = e
                 .wirkungen
@@ -108,6 +111,7 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     };
                     let gewaehlt =
                         move || stand.is_some_and(|s| s.wahl.with(|x| x.as_ref() == Some(&wahl)));
+                    let name = groessenname(&w.bekannt, v);
                     let text = satz(Aussage::Wirkung {
                         bekannt: &w.bekannt,
                         gesucht: &e.gesucht,
@@ -116,7 +120,7 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     view! {
                         <tr class:gewaehlt=gewaehlt>
                             <td class="name">
-                                <a href=ziel title="Verlauf zeigen">{w.bekannt.to_string()}</a>
+                                <a href=ziel title="Verlauf zeigen">{name}</a>
                             </td>
                             <td>{richtung(w.exponent.richtung)}</td>
                             <td class="zahl">{wirkung(w.exponent)}</td>
@@ -142,6 +146,7 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
 
 fn waage(antwort: &Antwort) -> impl IntoView + use<> {
     let hervor = use_context::<Hervor>();
+    let v = &antwort.verzeichnis;
     antwort
         .ergebnisse
         .iter()
@@ -180,19 +185,18 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
                         }
                     };
                     let anteil = if groesster > 0.0 { b.wert.abs() / groesster } else { 0.0 };
+                    let herkunft = v.block(name.name()).map(|i| i.herkunft.clone());
                     view! {
                         <div on:mouseenter=rein on:mouseleave=raus>
-                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz()/>
+                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz() herkunft=herkunft/>
                         </div>
                     }
                 })
                 .collect_view();
-            let kopf = format!(
-                "{} über {}: Exponent {}",
-                e.gesucht,
-                w.bekannt,
-                wirkung(w.exponent)
-            );
+            let kopf = view! {
+                {groessenname(&e.gesucht, v)} " über " {groessenname(&w.bekannt, v)}
+                {format!(": Exponent {}", wirkung(w.exponent))}
+            };
             let gezeigt = w.waage.eintraege().len();
             let gesamt = w.waage.gesamt();
             view! {
@@ -207,6 +211,7 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
 }
 
 fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
+    let v = &antwort.verzeichnis;
     antwort
         .stuetzen
         .iter()
@@ -217,14 +222,14 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
                 .iter()
                 .map(|st| {
                     view! {
-                        <li><span class="name">{st.bekannt.to_string()}</span> " " {wirkung(st.exponent)}</li>
+                        <li><span class="name">{groessenname(&st.bekannt, v)}</span> " " {wirkung(st.exponent)}</li>
                     }
                 })
                 .collect_view();
             let gezeigt = s.liste.eintraege().len();
             let gesamt = s.liste.gesamt();
             view! {
-                <p>{format!("{}:", s.gesucht)}</p>
+                <p>{groessenname(&s.gesucht, v)} ":"</p>
                 <ol class="stuetzen">{reihe}</ol>
                 <Rest gezeigt gesamt/>
             }
@@ -240,7 +245,9 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
         .nachweise
         .iter()
         .map(|n| {
-            let formel = v.block(n.block.name()).map(|b| b.formel.clone()).unwrap_or_default();
+            let info = v.block(n.block.name());
+            let formel = info.map(|b| b.formel.clone()).unwrap_or_default();
+            let name = blockname(&n.block, info.map(|b| &b.herkunft));
             let inhalt = match &n.stand {
                 NachweisStand::NichtBewertbar { text } => {
                     view! { <Meldung art=MeldungArt::Fehler text=text.clone()/> }.into_any()
@@ -264,7 +271,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                             });
                             view! {
                                 <tr>
-                                    <td class="name">{a.bekannt.to_string()}</td>
+                                    <td class="name">{groessenname(&a.bekannt, v)}</td>
                                     <td class="zahl">{wirkung(a.exponent)}</td>
                                     <td class="zahl">{faktor}</td>
                                     <td class="satz">{text}</td>
@@ -288,7 +295,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
             };
             view! {
                 <div class="nachweis">
-                    <p>{blockname(&n.block)} ": " <code>{formel}</code></p>
+                    <p>{name} ": " <code>{formel}</code></p>
                     {inhalt}
                 </div>
             }

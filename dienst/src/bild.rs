@@ -101,6 +101,9 @@ impl Stueck {
     }
 }
 
+/// Einheiten einer Schicht: Nummer, Breite, Höhe und bei einem offenen Teil sein Plan.
+type Spalte = Vec<(usize, f64, f64, Option<Plan>)>;
+
 /// Lage einer Ebene.
 struct Plan {
     breite: f64,
@@ -249,13 +252,68 @@ impl<'a, 'm> Bild<'a, 'm> {
         let einheit_von: HashMap<Element, usize> = einheiten
             .iter()
             .enumerate()
-            .flat_map(|(i, (einheit, _))| self.glieder(einheit, &kinder).map(move |e| (e, i)))
+            .flat_map(|(i, (einheit, _))| Self::glieder(einheit, &kinder).map(move |e| (e, i)))
             .collect();
 
+        let schicht = self.schichten(einheiten.len(), &einheit_von);
+
+        // Größen und Pläne der Einheiten, dann Spalten.
+        let mut spalten: BTreeMap<usize, Spalte> = BTreeMap::new();
+        for (u, (einheit, _)) in einheiten.iter().enumerate() {
+            let (breite, hoehe, innen) = match einheit {
+                Einheit::Paar(..) => (2.0 * SPALTE, ZEILE, None),
+                Einheit::Ring(paare) => (2.0 * SPALTE, to_f64(paare.len()) * ZEILE, None),
+                Einheit::Teil(t) if self.offen.contains(t) => {
+                    let plan = self.lege(tiefe + 1, kinder.get(t).map_or(&[], Vec::as_slice));
+                    (
+                        plan.breite + 2.0 * POLSTER,
+                        plan.hoehe + POLSTER + TITEL,
+                        Some(plan),
+                    )
+                }
+                Einheit::Groesse(_) | Einheit::Block(_) | Einheit::Teil(_) => (SPALTE, ZEILE, None),
+            };
+            let s = schicht.get(u).copied().flatten().unwrap_or(0);
+            spalten
+                .entry(s)
+                .or_default()
+                .push((u, breite, hoehe, innen));
+        }
+
+        let mut stuecke = Vec::new();
+        let mut x0 = 0.0;
+        let mut hoehe_gesamt: f64 = 0.0;
+        for (s, spalte) in spalten {
+            let schicht = u32::try_from(s).unwrap_or(u32::MAX);
+            let breite = spalte.iter().map(|(_, b, _, _)| *b).fold(0.0, f64::max);
+            let mut y = 0.0;
+            for (u, b, h, innen) in spalte {
+                if let Some((einheit, _)) = einheiten.get(u) {
+                    Self::setze(einheit, schicht, x0, y, b, h, innen, &mut stuecke);
+                }
+                y += h + ABSTAND;
+            }
+            hoehe_gesamt = hoehe_gesamt.max(y - ABSTAND);
+            x0 += breite + ABSTAND;
+        }
+        Plan {
+            breite: (x0 - ABSTAND).max(0.0),
+            hoehe: hoehe_gesamt.max(0.0),
+            stuecke,
+        }
+    }
+
+    /// Schicht je Einheit: ohne Vorgänger und ohne Block 0, sonst eine nach dem spätesten
+    /// Vorgänger, mindestens 1. Die Einheiten stehen in der Reihenfolge der Lösung.
+    fn schichten(
+        &self,
+        anzahl: usize,
+        einheit_von: &HashMap<Element, usize>,
+    ) -> Vec<Option<usize>> {
         // Vorgänger je Einheit auf dieser Ebene.
-        let mut vor: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); einheiten.len()];
-        let mut mit_block = vec![false; einheiten.len()];
-        for (&e, &u) in &einheit_von {
+        let mut vor: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); anzahl];
+        let mut mit_block = vec![false; anzahl];
+        for (&e, &u) in einheit_von {
             let mut merke = |v: Option<&usize>| {
                 if let (Some(&v), Some(menge)) = (v, vor.get_mut(u))
                     && v != u
@@ -280,11 +338,43 @@ impl<'a, 'm> Bild<'a, 'm> {
             }
         }
 
-        // Schichten in der Reihenfolge der Lösung.
-        let mut schicht: Vec<Option<usize>> = vec![None; einheiten.len()];
-        for u in 0..einheiten.len() {
-            let (Some(v), Some(&m)) = (vor.get(u), mit_block.get(u)) else {
+        // Schichten in topologischer Folge der Einheiten; ein Kreis (etwa ein Teil, das über
+        // eine äußere Größe auf sich selbst zurückwirkt) wird in der Reihenfolge der Lösung
+        // aufgebrochen: die früheste offene Einheit kommt mit den schon gesetzten Vorgängern.
+        let mut nach: Vec<Vec<usize>> = vec![Vec::new(); anzahl];
+        let mut offen_vor: Vec<usize> = vec![0; anzahl];
+        for (u, v) in vor.iter().enumerate() {
+            for &p in v {
+                if let Some(n) = nach.get_mut(p) {
+                    n.push(u);
+                }
+            }
+            if let Some(z) = offen_vor.get_mut(u) {
+                *z = v.len();
+            }
+        }
+        let mut schicht: Vec<Option<usize>> = vec![None; anzahl];
+        let mut bereit: BTreeSet<usize> = (0..anzahl)
+            .filter(|u| offen_vor.get(*u) == Some(&0))
+            .collect();
+        let mut naechste_offene = 0;
+        loop {
+            let u = if let Some(u) = bereit.pop_first() {
+                u
+            } else {
+                while schicht.get(naechste_offene).is_some_and(Option::is_some) {
+                    naechste_offene += 1;
+                }
+                if naechste_offene >= anzahl {
+                    break;
+                }
+                naechste_offene
+            };
+            if schicht.get(u).is_some_and(Option::is_some) {
                 continue;
+            }
+            let (Some(v), Some(&m)) = (vor.get(u), mit_block.get(u)) else {
+                break;
             };
             let s = if v.is_empty() && !m {
                 0
@@ -299,53 +389,17 @@ impl<'a, 'm> Bild<'a, 'm> {
             if let Some(platz) = schicht.get_mut(u) {
                 *platz = Some(s);
             }
-        }
-
-        // Größen und Pläne der Einheiten, dann Spalten.
-        let mut spalten: BTreeMap<usize, Vec<(usize, f64, f64, Option<Plan>)>> = BTreeMap::new();
-        for (u, (einheit, _)) in einheiten.iter().enumerate() {
-            let (breite, hoehe, innen) = match einheit {
-                Einheit::Groesse(_) | Einheit::Block(_) => (SPALTE, ZEILE, None),
-                Einheit::Paar(..) => (2.0 * SPALTE, ZEILE, None),
-                Einheit::Ring(paare) => (2.0 * SPALTE, to_f64(paare.len()) * ZEILE, None),
-                Einheit::Teil(t) if self.offen.contains(t) => {
-                    let plan = self.lege(tiefe + 1, kinder.get(t).map_or(&[], Vec::as_slice));
-                    (
-                        plan.breite + 2.0 * POLSTER,
-                        plan.hoehe + POLSTER + TITEL,
-                        Some(plan),
-                    )
+            for &n in nach.get(u).map_or(&[][..], Vec::as_slice) {
+                if let Some(z) = offen_vor.get_mut(n) {
+                    *z = z.saturating_sub(1);
+                    if *z == 0 && schicht.get(n).is_some_and(Option::is_none) {
+                        bereit.insert(n);
+                    }
                 }
-                Einheit::Teil(_) => (SPALTE, ZEILE, None),
-            };
-            let s = schicht.get(u).copied().flatten().unwrap_or(0);
-            spalten
-                .entry(s)
-                .or_default()
-                .push((u, breite, hoehe, innen));
-        }
-
-        let mut stuecke = Vec::new();
-        let mut x0 = 0.0;
-        let mut hoehe_gesamt: f64 = 0.0;
-        for (s, spalte) in spalten {
-            let schicht = u32::try_from(s).unwrap_or(u32::MAX);
-            let breite = spalte.iter().map(|(_, b, _, _)| *b).fold(0.0, f64::max);
-            let mut y = 0.0;
-            for (u, b, h, innen) in spalte {
-                if let Some((einheit, _)) = einheiten.get(u) {
-                    self.setze(einheit, schicht, x0, y, b, h, innen, &mut stuecke);
-                }
-                y += h + ABSTAND;
             }
-            hoehe_gesamt = hoehe_gesamt.max(y - ABSTAND);
-            x0 += breite + ABSTAND;
         }
-        Plan {
-            breite: (x0 - ABSTAND).max(0.0),
-            hoehe: hoehe_gesamt.max(0.0),
-            stuecke,
-        }
+
+        schicht
     }
 
     /// Einheiten einer Ebene mit dem kleinsten Schritt ihrer Glieder, nach diesem geordnet.
@@ -407,7 +461,6 @@ impl<'a, 'm> Bild<'a, 'm> {
 
     /// Alle Elemente einer Einheit, bei einem Teil auch die seiner Kinder.
     fn glieder<'e>(
-        &self,
         einheit: &'e Einheit,
         kinder: &'e BTreeMap<TeilId, Vec<Element>>,
     ) -> Box<dyn Iterator<Item = Element> + 'e> {
@@ -430,7 +483,6 @@ impl<'a, 'm> Bild<'a, 'm> {
         reason = "Platz und Größe der Einheit gehören zusammen zum Setzen"
     )]
     fn setze(
-        &self,
         einheit: &Einheit,
         schicht: u32,
         x: f64,
@@ -462,8 +514,8 @@ impl<'a, 'm> Bild<'a, 'm> {
                     hoehe: hoehe - 4.0,
                 }));
             }
-            Einheit::Teil(t) => match innen {
-                Some(plan) => {
+            Einheit::Teil(t) => {
+                if let Some(plan) = innen {
                     stuecke.push(Stueck::Rahmen {
                         t: *t,
                         kasten: Kasten {
@@ -478,8 +530,7 @@ impl<'a, 'm> Bild<'a, 'm> {
                             .into_iter()
                             .map(|s| s.verschoben(x + POLSTER, y + TITEL)),
                     );
-                }
-                None => {
+                } else {
                     let (mx, my) = mitte(0.0, 0.0);
                     stuecke.push(Stueck::Kasten {
                         t: *t,
@@ -487,7 +538,7 @@ impl<'a, 'm> Bild<'a, 'm> {
                         y: my,
                     });
                 }
-            },
+            }
         }
     }
 
@@ -531,6 +582,7 @@ impl<'a, 'm> Bild<'a, 'm> {
                     knoten.push(Knoten {
                         art: KnotenArt::Teil {
                             pfad: teil_pfad(self.modell, t),
+                            name: TeilName::neu(teil.name()),
                             baustein: teil.baustein().to_owned(),
                             bloecke,
                             groessen,
@@ -541,11 +593,15 @@ impl<'a, 'm> Bild<'a, 'm> {
                     });
                 }
                 Stueck::Ring(k) => kaesten.push(k),
-                Stueck::Rahmen { t, kasten } => rahmen.push(Rahmen {
-                    kasten,
-                    pfad: teil_pfad(self.modell, t),
-                    baustein: self.modell.teil(t)?.baustein().to_owned(),
-                }),
+                Stueck::Rahmen { t, kasten } => {
+                    let teil = self.modell.teil(t)?;
+                    rahmen.push(Rahmen {
+                        kasten,
+                        pfad: teil_pfad(self.modell, t),
+                        name: TeilName::neu(teil.name()),
+                        baustein: teil.baustein().to_owned(),
+                    });
+                }
             }
         }
         let kanten = kanten

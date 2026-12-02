@@ -54,11 +54,12 @@ const FOLGEN = [
     if (frage(p).gesucht.includes('ε')) throw new Error('nach Zurück noch ε');
     await p.goForward(); await ruhig(p);
   }, /ε = 0\.001005/],
-  ['Suche in Großbuchstaben: "RÜCKEN" findet Rückenhöhe', async p => {
+  ['Suche in Großbuchstaben: "RÜCKEN" findet die Masse des Rückens', async p => {
+    // Rückenhöhe steht nach dem Punkt schon in der Frage und fehlt unter den Treffern.
     await p.click('text=Punkt übernehmen: Bezug'); await groesse(p, 'ε', 'ε');
     await p.locator('input[type=search]').nth(0).fill('RÜCKEN');
     // Auf die Treffer warten: zählen allein liest die Liste vor der Antwort.
-    await p.locator('ul.treffer button', { hasText: /^Rückenhöhe \[/ }).first().waitFor().catch(() => { throw new Error('Rückenhöhe nicht gefunden'); });
+    await p.locator('ul.treffer button', { hasText: /^m \[kg\] Masse des Rückens/ }).first().waitFor().catch(() => { throw new Error('Masse des Rückens nicht gefunden'); });
     await fragen(p);
   }, /ε = 0\.001005/],
   ['Verlauf ε über Rückenhöhe', async p => {

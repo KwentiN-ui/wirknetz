@@ -69,6 +69,35 @@ async fn modellliste_und_arbeitsseite() {
     assert!(text.contains("Spannungsnachweis"));
 }
 
+/// Zweite Stufe des Getriebes aus Teilen: erste Stufe aus `AP2_Stufe1`, gesucht `s2.sigH1`.
+const KETTE_S2: &str = "/modell/getriebe_kette?bekannt=s1.T:205.0593&bekannt=s1.n:25\
+    &bekannt=s1.z1:21&bekannt=s1.z2:60&bekannt=s1.m:0.003&bekannt=s1.a:0.125&bekannt=s1.bw:0.035\
+    &bekannt=s1.KHb:1.7&bekannt=s1.fK:290.58&bekannt=alpha:0.3490658503988659&bekannt=KA:1.1\
+    &bekannt=ZE:0.1898&bekannt=sigHzul:1200&bekannt=x_max:1.5&bekannt=s2.T:585.9&bekannt=s2.z1:21\
+    &bekannt=s2.z2:60&bekannt=s2.m:0.004&bekannt=s2.a:0.165&bekannt=s2.bw:0.045&bekannt=s2.KHb:1.7\
+    &bekannt=s2.fK:290.58&gesucht=s2.sigH1&start=AP2_Stufe1";
+
+#[tokio::test]
+async fn teile_in_uebersicht_und_antwort() {
+    let app = anwendung(modelle());
+    let (status, text) = hole(app.clone(), KETTE_S2).await;
+    assert_eq!(status, StatusCode::OK);
+    // Antwort im HTML, der Pfad abgesetzt vor dem Namen im Baustein.
+    assert!(
+        text.contains(r#"<span class="pfad">s2.</span>sigH1 = "#),
+        "Antwort zu s2.sigH1 fehlt"
+    );
+    // Beide Teile in der Übersicht.
+    let uebersicht = text.split("teile-uebersicht").nth(1).unwrap();
+    for teil in ["Größen von s1 suchen", "Größen von s2 suchen"] {
+        assert!(uebersicht.contains(teil), "{teil} fehlt");
+    }
+    // Blockbild: zugeklappt zwei Kästen, mit offen=s1 ein Rahmen.
+    assert!(text.contains("Teil s1 aufklappen") && text.contains("Teil s2 aufklappen"));
+    let (_, auf) = hole(app, &format!("{KETTE_S2}&offen=s1")).await;
+    assert!(auf.contains("Teil s1 zuklappen") && auf.contains("Teil s2 aufklappen"));
+}
+
 #[tokio::test]
 async fn kette_mit_100_000_bloecken_bleibt_klein() {
     let mut kette = String::from("groesse x0 [1]\n");

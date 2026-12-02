@@ -22,7 +22,7 @@ fn bestand() -> Bestand {
     ])
 }
 
-/// Frage nach `<vorne>s2.sigH1` mit den Werten von AP2_Stufe1 für die erste Stufe und
+/// Frage nach `<vorne>s2.sigH1` mit den Werten von `AP2_Stufe1` für die erste Stufe und
 /// eigenen Werten für die zweite.
 fn frage(modell: &str, vorne: &str) -> Frage {
     let stufe1 = [
@@ -179,7 +179,10 @@ fn blockbild_mit_teilen() {
     let f = frage("kette", "");
     // Die Antwort nennt Herkunft für Größen und Blöcke in ihrem Verzeichnis.
     let a = b.frage(&f).unwrap();
-    let sig = a.verzeichnis.groesse(&GroesseName::neu("s2.sigH1")).unwrap();
+    let sig = a
+        .verzeichnis
+        .groesse(&GroesseName::neu("s2.sigH1"))
+        .unwrap();
     assert_eq!(sig.herkunft.teil(), Some(TeilPfad::neu("s2")));
     assert_eq!(sig.herkunft.name, "sigH1");
     assert!(

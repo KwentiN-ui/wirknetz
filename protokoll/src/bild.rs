@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::frage::Frage;
-use crate::kennung::{Blockkennung, GroesseName, TeilPfad};
+use crate::kennung::{Blockkennung, GroesseName, TeilName, TeilPfad};
 
 /// Nummer eines Knotens in [`Lage::knoten`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -52,6 +52,8 @@ pub enum KnotenArt {
     Teil {
         /// Pfad des Teils.
         pfad: TeilPfad,
+        /// Name des Teils in seinem Sichtbereich.
+        name: TeilName,
         /// Name des Bausteins.
         baustein: String,
         /// Blöcke des Ausschnitts im Teil; ohne sie trägt es nur bekannte Größen bei.
@@ -121,6 +123,8 @@ pub struct Rahmen {
     pub kasten: Kasten,
     /// Pfad des Teils.
     pub pfad: TeilPfad,
+    /// Name des Teils in seinem Sichtbereich.
+    pub name: TeilName,
     /// Name des Bausteins.
     pub baustein: String,
 }
