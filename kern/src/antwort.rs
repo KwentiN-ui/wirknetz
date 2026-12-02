@@ -38,6 +38,10 @@ use crate::zusatz::{Blockkennung, Blockname};
 /// je Größenordnung seiner Seiten. Zwischen positiven Größen ist er der Exponent. So gilt
 /// dieselbe Schwelle für alle Formen: Sie liegt weit über dem Rundungsrauschen des Lösers
 /// (Toleranz 1e-13 je Zeile) und weit unter jeder Wirkung, die ein Mensch bemerkt.
+///
+/// Bekannte Grenze: Für Größen mit Vorzeichen hängt der bezogene Einfluss von der
+/// angegebenen Bereichsbreite ab. Ein sehr weit gefasster Bereich drückt eine echte Wirkung
+/// unter die Schwelle (Bereich ±1e9 bei Steigung 1 gibt 5e-10).
 pub const SCHWELLE_EINFLUSS: f64 = 1e-9;
 
 /// Richtung, in die eine Größe einer anderen folgt.
@@ -138,6 +142,10 @@ impl Einfluss {
     /// Größen) oder in Bereichsbreiten (Größen mit Vorzeichen); für den Abstand eines
     /// Nachweises bezogen auf die Größenordnung seiner Seiten. Zwischen positiven Größen
     /// gleich [`Einfluss::wert`]. Er bestimmt die Richtung und ordnet die Stützen.
+    ///
+    /// Für Größen mit Vorzeichen hängt er von der angegebenen Bereichsbreite ab: Ein weiter
+    /// gefasster Bereich macht ihn kleiner, bis unter [`SCHWELLE_EINFLUSS`], und die
+    /// Reihenfolge der Stützen hängt dann von den Bereichen ab.
     #[must_use]
     pub fn bezogen(&self) -> f64 {
         self.bezogen
@@ -196,13 +204,6 @@ impl Wirkung {
     /// Einfluss der bekannten auf die gesuchte Größe.
     #[must_use]
     pub fn einfluss(&self) -> Einfluss {
-        self.einfluss
-    }
-
-    /// Dasselbe wie [`Wirkung::einfluss`]. Zwischen zwei positiven Größen ist sein Wert der
-    /// Exponent; die [`Wirkform`] sagt, ob er es ist.
-    #[must_use]
-    pub fn exponent(&self) -> Einfluss {
         self.einfluss
     }
 
@@ -274,12 +275,6 @@ impl Stuetze {
     /// Einfluss dieser Größe auf die gesuchte.
     #[must_use]
     pub fn einfluss(&self) -> Einfluss {
-        self.einfluss
-    }
-
-    /// Dasselbe wie [`Stuetze::einfluss`]; zwischen positiven Größen der Exponent.
-    #[must_use]
-    pub fn exponent(&self) -> Einfluss {
         self.einfluss
     }
 
@@ -413,13 +408,6 @@ impl Grenzabstand {
         self.einfluss
     }
 
-    /// Dasselbe wie [`Grenzabstand::einfluss`]; für die Auslastung über eine positive Größe
-    /// der Exponent.
-    #[must_use]
-    pub fn exponent(&self) -> Einfluss {
-        self.einfluss
-    }
-
     /// Abstand zur Grenze in erster Näherung.
     #[must_use]
     pub fn abstand(&self) -> AbstandErsterOrdnung {
@@ -547,6 +535,24 @@ impl Bewertung {
         }
     }
 
+    /// Die Reichweite, wenn der Nachweis eine Auslastung hat.
+    #[must_use]
+    pub fn auslastung(&self) -> Option<&Reichweite> {
+        match self {
+            Self::Auslastung(r) => Some(r),
+            Self::Abstand(_) => None,
+        }
+    }
+
+    /// Der Spielraum, wenn der Nachweis einen Abstand hat.
+    #[must_use]
+    pub fn abstand(&self) -> Option<&Spielraum> {
+        match self {
+            Self::Auslastung(_) => None,
+            Self::Abstand(s) => Some(s),
+        }
+    }
+
     /// Grenzabstände je wirkender bekannter Größe.
     #[must_use]
     pub fn grenzabstaende(&self) -> &[Grenzabstand] {
@@ -556,9 +562,6 @@ impl Bewertung {
         }
     }
 }
-
-/// Fehler, den [`Nachweis::reichweite`] für einen Nachweis mit Abstand gibt.
-static MIT_ABSTAND: NachweisFehler = NachweisFehler::MitAbstand;
 
 /// Ein Nachweis der Frage mit seiner Bewertung oder dem Grund, warum sie fehlt.
 #[derive(Debug, Clone, PartialEq)]
@@ -581,20 +584,6 @@ impl Nachweis {
     pub fn bewertung(&self) -> Result<&Bewertung, &NachweisFehler> {
         self.bewertung.as_ref()
     }
-
-    /// Reichweite eines Nachweises mit Auslastung.
-    ///
-    /// # Errors
-    /// [`NachweisFehler`], wenn der Nachweis am Ort nicht auswertbar ist;
-    /// [`NachweisFehler::MitAbstand`], wenn er eine Größe mit Vorzeichen hat und daher
-    /// einen [`Spielraum`] statt einer Auslastung (siehe [`Nachweis::bewertung`]).
-    pub fn reichweite(&self) -> Result<&Reichweite, &NachweisFehler> {
-        match &self.bewertung {
-            Ok(Bewertung::Auslastung(r)) => Ok(r),
-            Ok(Bewertung::Abstand(_)) => Err(&MIT_ABSTAND),
-            Err(f) => Err(f),
-        }
-    }
 }
 
 /// Grund, warum ein einzelner Nachweis keine Reichweite hat.
@@ -614,9 +603,6 @@ pub enum NachweisFehler {
         /// Wert der rechten Seite.
         rechts: f64,
     },
-    /// Der Nachweis hat eine Größe mit Vorzeichen und wird mit einem Abstand bewertet, nicht
-    /// mit einer Auslastung. Nur [`Nachweis::reichweite`] gibt diesen Fehler.
-    MitAbstand,
 }
 
 impl fmt::Display for NachweisFehler {
@@ -632,10 +618,6 @@ impl fmt::Display for NachweisFehler {
             } => write!(
                 f,
                 "Nachweis {block}: beide Seiten müssen positiv sein, links {links}, rechts {rechts}"
-            ),
-            Self::MitAbstand => write!(
-                f,
-                "Nachweis mit einer Größe mit Vorzeichen: bewertet mit Abstand statt Auslastung"
             ),
         }
     }

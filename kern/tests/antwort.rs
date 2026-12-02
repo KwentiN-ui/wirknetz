@@ -74,7 +74,9 @@ fn reichweite<'a>(modell: &Modell, antwort: &'a Antwort, block: &str) -> &'a Rei
     antwort
         .nachweis(modell.block_id(block).unwrap())
         .unwrap()
-        .reichweite()
+        .bewertung()
+        .unwrap()
+        .auslastung()
         .unwrap()
 }
 
@@ -138,7 +140,7 @@ fn pruefe_summen(antwort: &Antwort) {
                 .iter()
                 .map(wirknetz_kern::Beitrag::wert)
                 .sum();
-            let exponent = wirkung.exponent().wert();
+            let exponent = wirkung.einfluss().wert();
             assert!(
                 (summe - exponent).abs() <= 1e-9,
                 "Waage {summe} statt Exponent {exponent}"
@@ -167,8 +169,8 @@ fn frage_a_antwort() {
     );
     let eps = antwort.ergebnis(id(&modell, "eps")).unwrap();
     let ueber_h = eps.wirkung(id(&modell, "h")).unwrap();
-    nahe(ueber_h.exponent().wert(), -1.85, 0.01, "eps über h");
-    assert_eq!(ueber_h.exponent().richtung(), Richtung::Faellt);
+    nahe(ueber_h.einfluss().wert(), -1.85, 0.01, "eps über h");
+    assert_eq!(ueber_h.einfluss().richtung(), Richtung::Faellt);
     pruefe_waage(
         &modell,
         &antwort,
@@ -188,7 +190,7 @@ fn frage_a_antwort() {
             assert!(s.unschaerfe().is_none());
             (
                 modell.name(s.bekannt()).unwrap().to_owned(),
-                s.exponent().wert(),
+                s.einfluss().wert(),
             )
         })
         .collect();
@@ -213,7 +215,7 @@ fn frage_a_antwort() {
     nahe(faktor(&modell, r, "h"), 0.912, 0.01, "Faktor h");
     // sig_zul wirkt direkt als Port, b_min gar nicht.
     nahe(
-        r.abstand(id(&modell, "sig_zul")).unwrap().exponent().wert(),
+        r.abstand(id(&modell, "sig_zul")).unwrap().einfluss().wert(),
         -1.0,
         1e-12,
         "eta über sig_zul",
@@ -272,7 +274,7 @@ fn frage_b_antwort_und_gegenprobe() {
     nahe(faktor(&modell, r, "eps"), 1.36, 0.01, "Faktor eps");
     // b_min ist selbst Port: Exponent 1, Faktor 1/eta.
     let b_min = r.abstand(id(&modell, "b_min")).unwrap();
-    nahe(b_min.exponent().wert(), 1.0, 1e-12, "eta über b_min");
+    nahe(b_min.einfluss().wert(), 1.0, 1e-12, "eta über b_min");
 
     // Gegenprobe über L.
     let f = faktor(&modell, r, "L");
@@ -368,7 +370,7 @@ fn nicht_positive_seite_betrifft_nur_den_nachweis() {
     let unsinn = antwort
         .nachweis(modell.block_id("Unsinn").unwrap())
         .unwrap()
-        .reichweite();
+        .bewertung();
     let Err(NachweisFehler::SeiteNichtPositiv { links, .. }) = unsinn else {
         panic!("SeiteNichtPositiv erwartet, nicht {unsinn:?}");
     };
@@ -378,10 +380,10 @@ fn nicht_positive_seite_betrifft_nur_den_nachweis() {
     nahe(gut.auslastung(), 0.5, 1e-12, "eta");
     // x = 2k, eta = x / 4k hängt nicht von k ab.
     let k = gut.abstand(id(&modell, "k")).unwrap();
-    assert_eq!(k.exponent().richtung(), Richtung::KeinEinfluss);
+    assert_eq!(k.einfluss().richtung(), Richtung::KeinEinfluss);
     assert_eq!(k.abstand(), AbstandErsterOrdnung::KeinEinfluss);
     assert_eq!(
-        antwort.ergebnisse()[0].wirkungen()[0].exponent().richtung(),
+        antwort.ergebnisse()[0].wirkungen()[0].einfluss().richtung(),
         Richtung::Steigt
     );
 }
@@ -490,7 +492,7 @@ fn frage_nur_mit_nachweisen() {
     let r = reichweite(&modell, &antwort, "Mindestbreite");
     nahe(r.auslastung(), 0.030 / 0.076, 1e-12, "eta");
     nahe(
-        r.abstand(id(&modell, "b")).unwrap().exponent().wert(),
+        r.abstand(id(&modell, "b")).unwrap().einfluss().wert(),
         -1.0,
         1e-12,
         "eta über b",
@@ -537,10 +539,10 @@ fn nachweis_kette_bleibt_duenn() {
         );
         assert_eq!(antwort.nachweise().len(), glieder);
         for n in antwort.nachweise() {
-            let r = n.reichweite().unwrap();
+            let r = n.bewertung().unwrap().auslastung().unwrap();
             assert_eq!(r.abstaende().len(), 2);
             nahe(
-                r.abstand(id(&modell, "k")).unwrap().exponent().wert(),
+                r.abstand(id(&modell, "k")).unwrap().einfluss().wert(),
                 1.0,
                 1e-9,
                 "k",

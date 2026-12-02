@@ -1023,8 +1023,8 @@ fn uebergaenge(
             };
             let erste_ordnung = antwort
                 .nachweis(block)
-                .and_then(|n| n.reichweite().ok())
-                .and_then(|r| r.abstand(ueber))
+                .and_then(|n| n.bewertung().ok())
+                .and_then(|b| b.grenzabstaende().iter().find(|a| a.bekannt() == ueber))
                 .map(crate::antwort::Grenzabstand::abstand);
             Uebergang {
                 block,
