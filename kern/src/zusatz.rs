@@ -6,13 +6,16 @@
 //! oder ein Zusatzblock ist; Namen in Fehlern tragen dasselbe als [`Blockname`].
 //!
 //! Textform wie eine `block`-Zeile ohne das Schlüsselwort: `Verhaeltnis: h = 0.175*b`,
-//! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`).
+//! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`). Ein Fallblock oder eine Stufentabelle
+//! steht wie in der Datei, mit Schlüsselwort und ihren Zeilen darunter:
+//! `faelle Y:\n wenn x < 1: y = 0\n sonst: y = 1`.
 
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
+use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, ZusatzId};
 use crate::lesen::{LeseUrsache, lies_vergleich, name_und_rest};
 use crate::modell::{Inhalt, Modell};
@@ -92,6 +95,8 @@ pub enum Zusatzinhalt {
         /// Rechte Seite.
         rechts: Ausdruck,
     },
+    /// Fallblock oder Stufentabelle, siehe [`crate::fall`].
+    Faelle(Faelle),
 }
 
 /// Ein Zusatzblock: Name, Inhalt über Größen des Modells, der Text der Formel.
@@ -101,6 +106,8 @@ pub struct Zusatzblock {
     formel: String,
     inhalt: Zusatzinhalt,
     ports: Vec<GroesseId>,
+    /// Größen, die gepaart werden können: die der Gleichung oder der Gleichungen der Fälle.
+    paarbar: Vec<GroesseId>,
 }
 
 impl Zusatzblock {
@@ -112,6 +119,9 @@ impl Zusatzblock {
     /// [`ZusatzFehler::OhneGroesse`] für eine Formel ohne Größe,
     /// [`ZusatzFehler::NameImModell`], wenn ein Block des Modells den Namen trägt.
     pub fn lies(modell: &Modell, text: &str) -> Result<Self, ZusatzFehler> {
+        if let Some(block) = Self::lies_faelle(modell, text)? {
+            return Ok(block);
+        }
         let (name, formel) = name_und_rest(text.trim()).map_err(ZusatzFehler::Lesen)?;
         let name = crate::ausdruck::gefaltet(name);
         let name = name.as_ref();
@@ -135,7 +145,10 @@ impl Zusatzblock {
                 Zusatzinhalt::Ungleichung { links, rechts }
             }
             Some(
-                Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } | Inhalt::Staerke { .. },
+                Inhalt::Abhaengigkeit { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Staerke { .. }
+                | Inhalt::Faelle(_),
             )
             | None => {
                 return Err(ZusatzFehler::KeinVergleich {
@@ -143,22 +156,59 @@ impl Zusatzblock {
                 });
             }
         };
-        let (Zusatzinhalt::Gleichung { links, rechts }
-        | Zusatzinhalt::Ungleichung { links, rechts }) = &inhalt;
         let mut menge = BTreeSet::new();
-        links.sammle(&mut menge);
-        rechts.sammle(&mut menge);
+        if let Zusatzinhalt::Gleichung { links, rechts }
+        | Zusatzinhalt::Ungleichung { links, rechts } = &inhalt
+        {
+            links.sammle(&mut menge);
+            rechts.sammle(&mut menge);
+        }
         if menge.is_empty() {
             return Err(ZusatzFehler::OhneGroesse {
                 name: name.to_owned(),
             });
         }
+        let ports: Vec<GroesseId> = menge.into_iter().collect();
         Ok(Self {
             name: name.to_owned(),
             formel: formel.to_owned(),
             inhalt,
-            ports: menge.into_iter().collect(),
+            paarbar: ports.clone(),
+            ports,
         })
+    }
+
+    /// Liest einen Fallblock `faelle Name:` oder eine Stufentabelle `stufen Name: ...` mit
+    /// ihren Zeilen darunter, eine je Zeile des Texts. `None`, wenn der Text nicht mit
+    /// `faelle` oder `stufen` beginnt.
+    fn lies_faelle(modell: &Modell, text: &str) -> Result<Option<Self>, ZusatzFehler> {
+        let finde = |n: &str| modell.groesse_id(n);
+        let Some((name, faelle)) =
+            crate::lesen::lies_fallblock_text(text, &finde).map_err(ZusatzFehler::Lesen)?
+        else {
+            return Ok(None);
+        };
+        let name = crate::ausdruck::gefaltet(&name).into_owned();
+        if name.is_empty() {
+            return Err(ZusatzFehler::NameLeer);
+        }
+        if crate::ausdruck::kombinierendes_zeichen(&name).is_some() {
+            return Err(ZusatzFehler::ZusammengesetztesZeichen { name });
+        }
+        if modell.block_id(&name).is_some() {
+            return Err(ZusatzFehler::NameImModell { name });
+        }
+        let ports = faelle.groessen();
+        if ports.is_empty() {
+            return Err(ZusatzFehler::OhneGroesse { name });
+        }
+        Ok(Some(Self {
+            name,
+            formel: text.trim().to_owned(),
+            paarbar: faelle.gleichungsgroessen(),
+            inhalt: Zusatzinhalt::Faelle(faelle),
+            ports,
+        }))
     }
 
     /// Name, in der Frage eindeutig und verschieden von den Blöcken des Modells.
@@ -173,10 +223,16 @@ impl Zusatzblock {
         &self.formel
     }
 
-    /// Die Zeile, die diesen Block ins Modell übernimmt: `block Name: Formel`.
+    /// Die Zeile, die diesen Block ins Modell übernimmt: `block Name: Formel`; für einen
+    /// Fallblock der Text, wie er eingegeben wurde, mit seinen Zeilen.
     #[must_use]
     pub fn als_modellzeile(&self) -> String {
-        format!("block {}: {}", self.name, self.formel)
+        match self.inhalt {
+            Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. } => {
+                format!("block {}: {}", self.name, self.formel)
+            }
+            Zusatzinhalt::Faelle(_) => self.formel.clone(),
+        }
     }
 
     /// Inhalt des Blocks.
@@ -191,11 +247,18 @@ impl Zusatzblock {
         &self.ports
     }
 
-    /// `true` für eine Gleichung.
+    /// Ports, die gepaart werden können, aufsteigend: bei einem Fallblock nur die Größen
+    /// der Gleichungen, sonst alle.
+    #[must_use]
+    pub fn paarbare_ports(&self) -> &[GroesseId] {
+        &self.paarbar
+    }
+
+    /// `true` für eine Gleichung oder einen Fallblock: Blöcke, die Werte festlegen.
     #[must_use]
     pub fn ist_gleichung(&self) -> bool {
         match self.inhalt {
-            Zusatzinhalt::Gleichung { .. } => true,
+            Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Faelle(_) => true,
             Zusatzinhalt::Ungleichung { .. } => false,
         }
     }

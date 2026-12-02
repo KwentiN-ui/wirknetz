@@ -57,6 +57,23 @@ pub(crate) fn block_info(modell: &Modell, block: &Block) -> BlockInfo {
             BlockForm::Ungleichung,
             format!("{} <= {}", formel(modell, links), formel(modell, rechts)),
         ),
+        // Ein Fallblock legt Werte fest wie eine Gleichung; die Fälle stehen hintereinander.
+        Inhalt::Faelle(faelle) => (
+            BlockForm::Gleichung,
+            faelle
+                .faelle()
+                .iter()
+                .map(|fall| {
+                    format!(
+                        "{}: {} = {}",
+                        fall.name(),
+                        formel(modell, fall.links()),
+                        formel(modell, fall.rechts())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; "),
+        ),
     };
     BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
@@ -82,7 +99,12 @@ pub(crate) fn zusatz_info(block: &Zusatzblock) -> BlockInfo {
 fn rang(a: &Ausdruck) -> u8 {
     match a {
         Ausdruck::Zahl(x) if *x < 0.0 => 3,
-        Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => 5,
+        Ausdruck::Zahl(_)
+        | Ausdruck::Pi
+        | Ausdruck::Groesse(_)
+        | Ausdruck::Fkt(..)
+        | Ausdruck::Extrem(..)
+        | Ausdruck::Zweig { .. } => 5,
         Ausdruck::Pot(..) => 4,
         Ausdruck::Neg(_) => 3,
         Ausdruck::Mul(..) | Ausdruck::Div(..) => 2,
@@ -133,6 +155,17 @@ fn schreibe(modell: &Modell, a: &Ausdruck, text: &mut String) {
             text.push('(');
             schreibe(modell, x, text);
             text.push(')');
+        }
+        Ausdruck::Extrem(e, l, r) => {
+            text.push_str(e.name());
+            text.push('(');
+            schreibe(modell, l, text);
+            text.push_str(", ");
+            schreibe(modell, r, text);
+            text.push(')');
+        }
+        Ausdruck::Zweig { .. } => {
+            let _ = write!(text, "{}", a.schreibe(&|g| modell.name(g)));
         }
     }
 }

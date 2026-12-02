@@ -33,7 +33,8 @@ use std::error::Error;
 use std::fmt;
 
 use crate::antwort::{Einfluss, Wirkform};
-use crate::ausdruck::{Ausdruck, Funktion};
+use crate::ausdruck::{Ausdruck, Extrem, Funktion};
+use crate::fall::{Fallwahl, Vergleichsart};
 use crate::id::GroesseId;
 use crate::modell::{Groesse, Punkt, Rand, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
@@ -191,6 +192,16 @@ pub enum RechenFehler {
         /// den der Schritt zeigte. Nicht leer heißt: Die Lösung liegt womöglich außerhalb.
         am_rand: Vec<(String, Rand)>,
     },
+    /// Der Löser springt bis zuletzt zwischen zwei Fällen eines Fallblocks und findet in
+    /// keinem eine Lösung: Im einen Fall liegt die Lösung im anderen und umgekehrt.
+    Fallsprung {
+        /// Name des Fallblocks.
+        block: Blockname,
+        /// Fall am letzten Stand.
+        von: String,
+        /// Fall, in den der nächste Schritt führte.
+        nach: String,
+    },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
 }
@@ -293,6 +304,10 @@ impl fmt::Display for RechenFehler {
                 }
                 Ok(())
             }
+            Self::Fallsprung { block, von, nach } => write!(
+                f,
+                "keine Lösung in {block}: der Löser springt zwischen den Fällen \"{von}\" und \"{nach}\", die Lösung des einen liegt jeweils im anderen"
+            ),
             Self::Intern => write!(f, "innerer Fehler beim Rechnen"),
         }
     }
@@ -388,6 +403,9 @@ enum Befehl {
     Pot,
     Fkt(Funktion),
     Abs,
+    Ext(Extrem),
+    /// Nimmt `links, rechts, dann, sonst` und lässt `dann` stehen, wenn `links <= rechts`.
+    Zweig,
 }
 
 /// Eine übersetzte Formel über die dichte Belegung des Ausschnitts.
@@ -429,7 +447,10 @@ impl Programm {
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(x.abs())),
             Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
-            Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => {
+            Ausdruck::Groesse(_)
+            | Ausdruck::Fkt(..)
+            | Ausdruck::Extrem(..)
+            | Ausdruck::Zweig { .. } => {
                 Self::schreibe(ausdruck, index, ziel)?;
                 ziel.push(Befehl::Abs);
             }
@@ -478,6 +499,18 @@ impl Programm {
                 Self::schreibe(a, index, ziel)?;
                 ziel.push(Befehl::Fkt(*f));
             }
+            Ausdruck::Extrem(e, a, b) => zwei(a, b, Befehl::Ext(*e), ziel)?,
+            Ausdruck::Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => {
+                for teil in [links, rechts, dann, sonst] {
+                    Self::schreibe(teil, index, ziel)?;
+                }
+                ziel.push(Befehl::Zweig);
+            }
         }
         Ok(())
     }
@@ -492,7 +525,19 @@ impl Programm {
                 Befehl::Neg => -stapel.pop()?,
                 Befehl::Abs => stapel.pop()?.abs(),
                 Befehl::Fkt(f) => f.wert(stapel.pop()?),
-                Befehl::Add | Befehl::Sub | Befehl::Mul | Befehl::Div | Befehl::Pot => {
+                Befehl::Zweig => {
+                    let sonst = stapel.pop()?;
+                    let dann = stapel.pop()?;
+                    let rechts = stapel.pop()?;
+                    let links = stapel.pop()?;
+                    if links <= rechts { dann } else { sonst }
+                }
+                Befehl::Add
+                | Befehl::Sub
+                | Befehl::Mul
+                | Befehl::Div
+                | Befehl::Pot
+                | Befehl::Ext(_) => {
                     let b = stapel.pop()?;
                     let a = stapel.pop()?;
                     match *befehl {
@@ -501,11 +546,13 @@ impl Programm {
                         Befehl::Mul => a * b,
                         Befehl::Div => a / b,
                         Befehl::Pot => a.powf(b),
+                        Befehl::Ext(e) => e.wert(a, b),
                         Befehl::Zahl(_)
                         | Befehl::Wert(_)
                         | Befehl::Neg
                         | Befehl::Fkt(_)
-                        | Befehl::Abs => {
+                        | Befehl::Abs
+                        | Befehl::Zweig => {
                             return None;
                         }
                     }
@@ -518,9 +565,184 @@ impl Programm {
     }
 }
 
+/// Ein Block des Ausschnitts, übersetzt: eine Gleichung oder ein Fallblock.
+#[derive(Debug, Clone)]
+enum Zeile {
+    Gleichung(Gleichungszeile),
+    Faelle(Fallzeile),
+}
+
+/// Ein Fallblock, übersetzt. Der Fall wird an jedem Stand aus den Werten bestimmt.
+#[derive(Debug, Clone)]
+struct Fallzeile {
+    faelle: Vec<Fallprogramm>,
+    /// Alle Größen des Blocks (dichter Index), für Meldungen.
+    groessen: Vec<usize>,
+}
+
+/// Ein Fall: Vergleiche der Bedingung (leer für `sonst`) und die Gleichung.
+#[derive(Debug, Clone)]
+struct Fallprogramm {
+    vergleiche: Vec<(Programm, Vergleichsart, Programm)>,
+    zeile: Gleichungszeile,
+}
+
+impl Fallzeile {
+    /// Nummer des ersten zutreffenden Falls; `None`, wenn keiner zutrifft oder eine
+    /// Bedingung keinen Wert hat. Ein Vergleich mit `NaN` trifft nicht zu.
+    fn aktiv(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<usize> {
+        'faelle: for (nummer, fall) in self.faelle.iter().enumerate() {
+            for (links, art, rechts) in &fall.vergleiche {
+                let l = links.wert(werte, stapel)?;
+                let r = rechts.wert(werte, stapel)?;
+                if !art.gilt(l, r) {
+                    continue 'faelle;
+                }
+            }
+            return Some(nummer);
+        }
+        None
+    }
+}
+
+impl Zeile {
+    /// Die Gleichung, die an diesem Stand gilt: die Gleichung selbst oder die des aktiven
+    /// Falls. `None`, wenn kein Fall zutrifft; das wirkt wie eine Formel ohne Wert.
+    fn gleichung(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<&Gleichungszeile> {
+        match self {
+            Self::Gleichung(zeile) => Some(zeile),
+            Self::Faelle(faelle) => faelle
+                .faelle
+                .get(faelle.aktiv(werte, stapel)?)
+                .map(|f| &f.zeile),
+        }
+    }
+
+    fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
+        self.gleichung(werte, stapel)?.rest(werte, stapel)
+    }
+
+    fn fester_rest(&self, werte: &[f64], skala: f64, stapel: &mut Vec<f64>) -> Option<f64> {
+        self.gleichung(werte, stapel)?
+            .fester_rest(werte, skala, stapel)
+    }
+
+    fn u_ableitungen(
+        &self,
+        werte: &[f64],
+        rest: &Rest,
+        stapel: &mut Vec<f64>,
+    ) -> Option<Vec<(usize, f64)>> {
+        self.gleichung(werte, stapel)?
+            .u_ableitungen(werte, rest, stapel)
+    }
+
+    /// Alle Größen der Zeile (dichter Index), für Meldungen.
+    fn groessen(&self) -> Vec<usize> {
+        match self {
+            Self::Gleichung(zeile) => zeile.ableitungen.iter().map(|(i, ..)| *i).collect(),
+            Self::Faelle(faelle) => faelle.groessen.clone(),
+        }
+    }
+
+    /// Der aktive Fall eines Fallblocks; `None` für eine Gleichung oder wenn keiner zutrifft.
+    fn fall(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<usize> {
+        match self {
+            Self::Gleichung(_) => None,
+            Self::Faelle(faelle) => faelle.aktiv(werte, stapel),
+        }
+    }
+
+    fn ist_fallblock(&self) -> bool {
+        match self {
+            Self::Gleichung(_) => false,
+            Self::Faelle(_) => true,
+        }
+    }
+}
+
+/// Beobachtet die Fälle der Fallblöcke eines Teils während Newton, um ein Springen
+/// zwischen Fällen zu erkennen. Ohne Fallblock tut sie nichts.
+struct Fallbeobachtung {
+    mit_faellen: bool,
+    /// Aktiver Fall je Zeile am letzten angenommenen Stand (`None` für Gleichungen).
+    faelle: Vec<Option<usize>>,
+    /// Fälle am ersten Versuch des laufenden Schritts.
+    erster_versuch: Option<Vec<Option<usize>>>,
+    /// Wechsel angenommener Schritte: (Zeile, von, nach).
+    wechsel: Vec<(usize, usize, usize)>,
+}
+
+/// Aktiver Fall jeder Zeile (`None` für Gleichungen).
+fn faelle_am_stand(zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) -> Vec<Option<usize>> {
+    zeilen.iter().map(|z| z.fall(werte, stapel)).collect()
+}
+
+impl Fallbeobachtung {
+    fn neu(zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) -> Self {
+        let mit_faellen = zeilen.iter().any(Zeile::ist_fallblock);
+        Self {
+            mit_faellen,
+            faelle: if mit_faellen {
+                faelle_am_stand(zeilen, werte, stapel)
+            } else {
+                Vec::new()
+            },
+            erster_versuch: None,
+            wechsel: Vec::new(),
+        }
+    }
+
+    fn neuer_schritt(&mut self) {
+        self.erster_versuch = None;
+    }
+
+    /// Merkt sich die Fälle am ersten Versuch eines Schritts.
+    fn versuch(&mut self, zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) {
+        if self.mit_faellen && self.erster_versuch.is_none() {
+            self.erster_versuch = Some(faelle_am_stand(zeilen, werte, stapel));
+        }
+    }
+
+    /// Zählt die Wechsel eines angenommenen Schritts.
+    fn angenommen(&mut self, zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) {
+        if !self.mit_faellen {
+            return;
+        }
+        let jetzt = faelle_am_stand(zeilen, werte, stapel);
+        for (z, (alt, neu)) in self.faelle.iter().zip(&jetzt).enumerate() {
+            if let (Some(a), Some(n)) = (alt, neu)
+                && a != n
+            {
+                self.wechsel.push((z, *a, *n));
+            }
+        }
+        self.faelle = jetzt;
+    }
+
+    /// Ein Fallblock, dessen Fall am ersten Versuch des letzten Schritts ein anderer war.
+    fn sprung_im_versuch(&self) -> Option<(usize, usize, usize)> {
+        let versuch = self.erster_versuch.as_ref()?;
+        self.faelle
+            .iter()
+            .zip(versuch)
+            .enumerate()
+            .find_map(|(z, paar)| match paar {
+                (Some(von), Some(nach)) if von != nach => Some((z, *von, *nach)),
+                _ => None,
+            })
+    }
+
+    /// Ein Fallblock, der mehr als einmal den Fall wechselte, mit seinem letzten Wechsel.
+    fn sprung_im_verlauf(&self) -> Option<(usize, usize, usize)> {
+        let &(z, von, nach) = self.wechsel.last()?;
+        (self.wechsel.iter().filter(|(w, ..)| *w == z).count() > 1).then_some((z, von, nach))
+    }
+}
+
 /// Eine Gleichung des Ausschnitts, übersetzt.
 #[derive(Debug, Clone)]
-struct Zeile {
+struct Gleichungszeile {
     links: Programm,
     rechts: Programm,
     /// Größenordnung der Seiten (Beträge der Summanden), siehe [`Programm::betrag`].
@@ -560,7 +782,7 @@ struct Rest {
     rauschen: f64,
 }
 
-impl Zeile {
+impl Gleichungszeile {
     fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
         let l = self.links.wert(werte, stapel)?;
         let r = self.rechts.wert(werte, stapel)?;
@@ -757,16 +979,57 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     fn zeile(&self, block: Blockkennung) -> Result<Zeile, RechenFehler> {
         let frage = self.frage;
-        let (links, rechts) = match frage.seiten(block).ok_or(RechenFehler::Intern)? {
-            Seiten::Gleichung(links, rechts) => (links, rechts),
-            Seiten::Ungleichung(..) | Seiten::Keine => {
-                return Err(RechenFehler::KeineGleichung {
-                    block: frage.blockname(block),
-                });
+        match frage.seiten(block).ok_or(RechenFehler::Intern)? {
+            Seiten::Gleichung(links, rechts) => Ok(Zeile::Gleichung(self.gleichungszeile(
+                links,
+                rechts,
+                frage.ports(block),
+            )?)),
+            Seiten::Faelle(faelle) => {
+                let index = |g: &GroesseId| self.index.get(g).copied().ok_or(RechenFehler::Intern);
+                let programm = |a: &Ausdruck| Programm::aus(a, &self.index);
+                let faelle_programme = faelle
+                    .faelle()
+                    .iter()
+                    .map(|fall| {
+                        Ok(Fallprogramm {
+                            vergleiche: fall
+                                .bedingung()
+                                .vergleiche()
+                                .iter()
+                                .map(|v| Ok((programm(&v.links)?, v.art, programm(&v.rechts)?)))
+                                .collect::<Result<_, RechenFehler>>()?,
+                            zeile: self.gleichungszeile(
+                                fall.links(),
+                                fall.rechts(),
+                                fall.gleichungsgroessen(),
+                            )?,
+                        })
+                    })
+                    .collect::<Result<_, RechenFehler>>()?;
+                Ok(Zeile::Faelle(Fallzeile {
+                    faelle: faelle_programme,
+                    groessen: faelle
+                        .groessen()
+                        .iter()
+                        .map(index)
+                        .collect::<Result<_, _>>()?,
+                }))
             }
-        };
-        let ableitungen = frage
-            .ports(block)
+            Seiten::Ungleichung(..) | Seiten::Keine => Err(RechenFehler::KeineGleichung {
+                block: frage.blockname(block),
+            }),
+        }
+    }
+
+    /// Übersetzt `links = rechts` mit den Ableitungen nach `ports`.
+    fn gleichungszeile(
+        &self,
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+        ports: Vec<GroesseId>,
+    ) -> Result<Gleichungszeile, RechenFehler> {
+        let ableitungen = ports
             .into_iter()
             .map(|g| {
                 let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
@@ -781,7 +1044,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let vorzeichen = ableitungen
             .iter()
             .any(|(_, mass, _, _)| matches!(mass, Mass::Linear { .. }));
-        Ok(Zeile {
+        Ok(Gleichungszeile {
             vorzeichen,
             betrag_links: Programm::betrag(links, &self.index)?,
             betrag_rechts: Programm::betrag(rechts, &self.index)?,
@@ -829,12 +1092,26 @@ impl<'f, 'm> Ort<'f, 'm> {
             starts.push(start);
         }
         let empfindlichkeit = self.exponenten(&zeilen)?;
+        // Der Fall der letzten Zeilenrechnung ist der Fall an der Lösung.
+        let mut stapel = Vec::new();
+        let mut faelle = Vec::new();
+        for (teil, teil_zeilen) in frage.teile().iter().zip(&zeilen) {
+            for (block, zeile) in teil.bloecke().zip(teil_zeilen) {
+                if zeile.ist_fallblock() {
+                    let fall = zeile
+                        .fall(&self.werte, &mut stapel)
+                        .ok_or(RechenFehler::Intern)?;
+                    faelle.push(Fallwahl { block, fall });
+                }
+            }
+        }
         Ok(Loesung {
             ort: self,
             empfindlichkeit,
             schritte,
             starts,
             anlaeufe,
+            faelle,
         })
     }
 
@@ -863,6 +1140,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             Err(f) if wiederholbar(&f) => f,
             Err(f) => return Err(f),
         };
+        // Der erste Sprung zwischen Fällen; scheitern alle Anläufe, ist er die Meldung.
+        let mut sprung = matches!(erster, RechenFehler::Fallsprung { .. }).then(|| erster.clone());
         let mut immer_singulaer = matches!(erster, RechenFehler::Singulaer { .. });
         for n in 1..=HOECHSTE_ANLAEUFE {
             for ((j, &i), &x0) in unbekannt.iter().enumerate().zip(&erster_start) {
@@ -891,12 +1170,18 @@ impl<'f, 'm> Ort<'f, 'm> {
                 Ok(s) => return Ok((s, Start::Anlauf(n))),
                 Err(f) if wiederholbar(&f) => {
                     immer_singulaer &= matches!(f, RechenFehler::Singulaer { .. });
+                    if sprung.is_none() && matches!(f, RechenFehler::Fallsprung { .. }) {
+                        sprung = Some(f);
+                    }
                 }
                 Err(f) => return Err(f),
             }
         }
         for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
             *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+        }
+        if let Some(sprung) = sprung {
+            return Err(sprung);
         }
         let modell = self.frage.modell();
         let ohne_bereich = unbekannt
@@ -951,6 +1236,32 @@ impl<'f, 'm> Ort<'f, 'm> {
         (faktor, am_rand)
     }
 
+    /// Kürzt einen Newton-Schritt: erst in den Bereichen halten ([`Ort::bis_zum_rand`],
+    /// die begrenzenden Unbekannten landen in `begrenzend`), dann die Länge auf
+    /// [`HOECHSTER_SCHRITT`] begrenzen. Gibt beide Faktoren zurück.
+    fn kuerze(
+        &self,
+        unbekannt: &[usize],
+        delta: &mut [f64],
+        begrenzend: &mut Vec<(usize, Rand)>,
+    ) -> (f64, f64) {
+        let (rand, am_rand) = self.bis_zum_rand(unbekannt, delta);
+        *begrenzend = am_rand;
+        for d in delta.iter_mut() {
+            *d *= rand;
+        }
+        let laenge = groesster_betrag(delta.iter().copied());
+        let begrenzung = if laenge > HOECHSTER_SCHRITT {
+            HOECHSTER_SCHRITT / laenge
+        } else {
+            1.0
+        };
+        for d in delta.iter_mut() {
+            *d *= begrenzung;
+        }
+        (rand, begrenzung)
+    }
+
     /// Namen und Ränder der Unbekannten, deren Bereich zuletzt begrenzt hat.
     fn namen_am_rand(&self, am_rand: &[(usize, Rand)]) -> Vec<(String, Rand)> {
         let modell = self.frage.modell();
@@ -962,6 +1273,31 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .map(|&g| (modell.name_oder_kennung(g), rand))
             })
             .collect()
+    }
+
+    /// [`RechenFehler::Fallsprung`] für einen Sprung (Zeile, von, nach) eines Teils.
+    fn kein_sprung(
+        &self,
+        teil: &Teil,
+        sprung: Option<(usize, usize, usize)>,
+    ) -> Result<(), RechenFehler> {
+        let Some((z, von, nach)) = sprung else {
+            return Ok(());
+        };
+        let block = teil.bloecke().nth(z).ok_or(RechenFehler::Intern)?;
+        let name = |n: usize| match self.frage.seiten(block) {
+            Some(Seiten::Faelle(faelle)) => faelle
+                .fall(n)
+                .map_or_else(|| format!("{}", n + 1), |f| f.name().to_owned()),
+            Some(Seiten::Gleichung(..) | Seiten::Ungleichung(..) | Seiten::Keine) | None => {
+                format!("{}", n + 1)
+            }
+        };
+        Err(RechenFehler::Fallsprung {
+            block: self.frage.blockname(block),
+            von: name(von),
+            nach: name(nach),
+        })
     }
 
     fn reste(&self, zeilen: &[Zeile], stapel: &mut Vec<f64>) -> Option<Vec<Rest>> {
@@ -987,10 +1323,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             gewaehlt = teil.bloecke().zip(zeilen).collect();
         }
         let modell = self.frage.modell();
-        let mut indizes: Vec<usize> = gewaehlt
-            .iter()
-            .flat_map(|(_, z)| z.ableitungen.iter().map(|(i, ..)| *i))
-            .collect();
+        let mut indizes: Vec<usize> = gewaehlt.iter().flat_map(|(_, z)| z.groessen()).collect();
         indizes.sort_unstable();
         indizes.dedup();
         RechenFehler::NichtAuswertbar {
@@ -1045,6 +1378,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             .reste(zeilen, &mut stapel)
             .ok_or_else(|| self.ohne_wert(teil, zeilen))?;
         let mut letzte_begrenzung = Vec::new();
+        let mut faelle = Fallbeobachtung::neu(zeilen, &self.werte, &mut stapel);
         for schritt in 0..HOECHSTE_SCHRITTE {
             let groesster = groesster_betrag(reste.iter().map(|r| r.wert));
             if geloest(&reste) {
@@ -1058,21 +1392,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 loese_linear(matrix, rechts).ok_or_else(|| RechenFehler::Singulaer {
                     bloecke: self.blocknamen(teil),
                 })?;
-            // Erst in den Bereichen halten, dann die Länge begrenzen.
-            let (rand, begrenzend) = self.bis_zum_rand(&unbekannt, &mut delta);
-            letzte_begrenzung = begrenzend;
-            for d in &mut delta {
-                *d *= rand;
-            }
-            let laenge = groesster_betrag(delta.iter().copied());
-            let begrenzung = if laenge > HOECHSTER_SCHRITT {
-                HOECHSTER_SCHRITT / laenge
-            } else {
-                1.0
-            };
-            for d in &mut delta {
-                *d *= begrenzung;
-            }
+            let (rand, begrenzung) = self.kuerze(&unbekannt, &mut delta, &mut letzte_begrenzung);
             // Anteil des vollen Newton-Schritts, der nach Rand und Begrenzung bleibt. Er geht
             // in die geforderte Abnahme ein, sonst scheitert ein begrenzter Schritt weit weg
             // von der Lösung an einer zu strengen Bedingung.
@@ -1092,12 +1412,14 @@ impl<'f, 'm> Ort<'f, 'm> {
             let halbierungen =
                 std::iter::successors(Some(1.0_f64), |f| Some(f * 0.5)).take(HOECHSTE_HALBIERUNGEN);
             let mut angenommen = None;
+            faelle.neuer_schritt();
             for faktor in voll.into_iter().chain(halbierungen) {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
                     let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? =
                         mass.schritt(x0, faktor * d);
                 }
+                faelle.versuch(zeilen, &self.werte, &mut stapel);
                 let neu_fest: Option<f64> = zeilen
                     .iter()
                     .zip(&skalen)
@@ -1126,6 +1448,8 @@ impl<'f, 'm> Ort<'f, 'm> {
                 if im_rauschen(&reste) {
                     return Ok(schritt);
                 }
+                // Führte der volle Schritt in einen anderen Fall, springt der Löser.
+                self.kein_sprung(teil, faelle.sprung_im_versuch())?;
                 return Err(RechenFehler::KeineKonvergenz {
                     bloecke: self.blocknamen(teil),
                     rest: groesster,
@@ -1133,11 +1457,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                 });
             };
             reste = neu;
+            faelle.angenommen(zeilen, &self.werte, &mut stapel);
         }
         let rest = groesster_betrag(reste.iter().map(|r| r.wert));
         if im_rauschen(&reste) {
             return Ok(HOECHSTE_SCHRITTE);
         }
+        // Wechselte ein Fallblock mehr als einmal, sprang der Löser zwischen seinen Fällen.
+        self.kein_sprung(teil, faelle.sprung_im_verlauf())?;
         Err(RechenFehler::KeineKonvergenz {
             bloecke: self.blocknamen(teil),
             rest,
@@ -1400,6 +1727,8 @@ pub struct Loesung<'f, 'm> {
     schritte: usize,
     starts: Vec<Start>,
     anlaeufe: u32,
+    /// Aktiver Fall je Fallblock des Ausschnitts, in Lösungsreihenfolge.
+    faelle: Vec<Fallwahl>,
 }
 
 impl<'f, 'm> Loesung<'f, 'm> {
@@ -1548,6 +1877,23 @@ impl<'f, 'm> Loesung<'f, 'm> {
     pub fn anlaeufe(&self) -> u32 {
         self.anlaeufe
     }
+
+    /// Aktiver Fall je Fallblock des Ausschnitts, in Lösungsreihenfolge.
+    #[must_use]
+    pub fn faelle(&self) -> &[Fallwahl] {
+        &self.faelle
+    }
+
+    /// Nummer des aktiven Falls eines Fallblocks; `None` für andere Blöcke und Blöcke
+    /// außerhalb des Ausschnitts.
+    #[must_use]
+    pub fn fall(&self, block: impl Into<Blockkennung>) -> Option<usize> {
+        let block = block.into();
+        self.faelle
+            .iter()
+            .find(|w| w.block == block)
+            .map(|w| w.fall)
+    }
 }
 
 /// Fehler eines Teils, nach dem ein weiterer Anlauf sinnvoll ist.
@@ -1555,7 +1901,8 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
     match fehler {
         RechenFehler::NichtAuswertbar { .. }
         | RechenFehler::Singulaer { .. }
-        | RechenFehler::KeineKonvergenz { .. } => true,
+        | RechenFehler::KeineKonvergenz { .. }
+        | RechenFehler::Fallsprung { .. } => true,
         RechenFehler::FehlenderWert { .. }
         | RechenFehler::NichtEndlich { .. }
         | RechenFehler::NichtPositiv { .. }

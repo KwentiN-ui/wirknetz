@@ -96,7 +96,7 @@ fn formel_von(gang: &Rechengang, groesse: GroesseId) -> &Ausdruck {
 
 fn gueltigkeit_von(gang: &Rechengang, groesse: GroesseId) -> Gueltigkeit {
     match gang.schritt(groesse).unwrap() {
-        Schritt::Formel { gueltigkeit, .. } => *gueltigkeit,
+        Schritt::Formel { gueltigkeit, .. } => gueltigkeit.clone(),
         andere => panic!("Formel erwartet: {andere:?}"),
     }
 }

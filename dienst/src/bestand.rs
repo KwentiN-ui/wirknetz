@@ -52,7 +52,8 @@ impl Geladen {
                 Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
-                | Inhalt::Gleichung { .. } => false,
+                | Inhalt::Gleichung { .. }
+                | Inhalt::Faelle(_) => false,
             })
             .map(|(id, b)| {
                 let info = block_info(modell, b);

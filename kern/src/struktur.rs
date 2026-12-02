@@ -31,6 +31,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
+use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, Kennung, TypVec, ZusatzId};
 use crate::modell::{Block, Inhalt, Modell};
 use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
@@ -87,13 +88,18 @@ impl<V: Kennung, N: Copy> Csr<V, N> {
 
 /// Strukturgraph eines Modells: Gleichungs-Blöcke und ihre Größen.
 ///
-/// Nur Blöcke mit Inhalt `Gleichung` gehen ein. Abhängigkeit, Waage, Stärke und
-/// Ungleichung legen keinen Wert fest und bleiben in der Strukturanalyse unberücksichtigt.
+/// Nur Blöcke mit Inhalt `Gleichung` und Fallblöcke gehen ein. Abhängigkeit, Waage, Stärke
+/// und Ungleichung legen keinen Wert fest und bleiben in der Strukturanalyse
+/// unberücksichtigt. Von einem Fallblock gehen nur die Größen seiner Gleichungen in die
+/// Nachbarschaft ein; Größen, die nur in seinen Bedingungen stehen, werden nie ihm
+/// zugeordnet, gehören aber zum Ausschnitt.
 #[derive(Debug, Clone)]
 pub struct Struktur<'m> {
     modell: &'m Modell,
     groesse_zu_bloecken: Csr<GroesseId, BlockId>,
     block_zu_groessen: Csr<BlockId, GroesseId>,
+    /// Je Fallblock die Größen, die nur in seinen Bedingungen stehen (nur nicht leere).
+    nur_bedingung: HashMap<BlockId, Vec<GroesseId>>,
 }
 
 impl<'m> Struktur<'m> {
@@ -101,10 +107,18 @@ impl<'m> Struktur<'m> {
     #[must_use]
     pub fn neu(modell: &'m Modell) -> Self {
         let mut paare_b: Vec<(BlockId, GroesseId)> = Vec::new();
+        let mut nur_bedingung = HashMap::new();
         for (id, block) in modell.bloecke().iter() {
             match block.inhalt() {
                 Inhalt::Gleichung { .. } => {
                     paare_b.extend(block.ports().into_iter().map(|g| (id, g)));
+                }
+                Inhalt::Faelle(faelle) => {
+                    paare_b.extend(faelle.gleichungsgroessen().into_iter().map(|g| (id, g)));
+                    let nur = faelle.nur_in_bedingungen();
+                    if !nur.is_empty() {
+                        nur_bedingung.insert(id, nur);
+                    }
                 }
                 Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
@@ -117,6 +131,7 @@ impl<'m> Struktur<'m> {
             modell,
             groesse_zu_bloecken: Csr::aus_paaren(modell.groessen().len(), &paare_g),
             block_zu_groessen: Csr::aus_paaren(modell.bloecke().len(), &paare_b),
+            nur_bedingung,
         }
     }
 
@@ -132,10 +147,18 @@ impl<'m> Struktur<'m> {
         self.groesse_zu_bloecken.nachbarn(groesse)
     }
 
-    /// Größen eines Gleichungs-Blocks, aufsteigend; leer für andere Blöcke.
+    /// Größen eines Gleichungs-Blocks, aufsteigend; leer für andere Blöcke. Für einen
+    /// Fallblock die Größen seiner Gleichungen.
     #[must_use]
     pub fn groessen_von(&self, block: BlockId) -> &[GroesseId] {
         self.block_zu_groessen.nachbarn(block)
+    }
+
+    /// Größen, die nur in den Bedingungen eines Fallblocks stehen, aufsteigend; leer für
+    /// andere Blöcke.
+    #[must_use]
+    pub fn nur_in_bedingungen(&self, block: BlockId) -> &[GroesseId] {
+        self.nur_bedingung.get(&block).map_or(&[], Vec::as_slice)
     }
 
     /// Prüft eine Frage und bestimmt ihren Ausschnitt.
@@ -211,6 +234,15 @@ impl<'m> Struktur<'m> {
 
         let ringe = zuordnung.ringe()?;
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
+        // Unbekannte Größen in Bedingungen von Fallblöcken werden Ziele, damit ihre Vergleiche
+        // Grenzabstände über die bekannten Größen haben.
+        for block in teile.iter().flat_map(Teil::bloecke) {
+            for g in bedingungsgroessen(modell, &frage.zusatz, block) {
+                if !bekannt.contains(&g) && ist_ziel.insert(g) {
+                    ziele.push(g);
+                }
+            }
+        }
         let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
         bekannt_im_ausschnitt.extend(bekannte_ports.into_iter().filter(|g| !schon.contains(g)));
         let besuchte_nachbarn = zuordnung.besuchte_nachbarn;
@@ -265,7 +297,8 @@ fn nachweis_ports(
                 Inhalt::Gleichung { .. }
                 | Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. } => Err(StrukturFehler::KeineUngleichung {
+                | Inhalt::Staerke { .. }
+                | Inhalt::Faelle(_) => Err(StrukturFehler::KeineUngleichung {
                     block: Blockname::Modell(eintrag.name().to_owned()),
                 }),
             }
@@ -276,9 +309,11 @@ fn nachweis_ports(
                 .ok_or(StrukturFehler::FremderZusatzblock { zusatz: z })?;
             match eintrag.inhalt() {
                 Zusatzinhalt::Ungleichung { .. } => Ok(eintrag.ports().to_vec()),
-                Zusatzinhalt::Gleichung { .. } => Err(StrukturFehler::KeineUngleichung {
-                    block: Blockname::Zusatz(eintrag.name().to_owned()),
-                }),
+                Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Faelle(_) => {
+                    Err(StrukturFehler::KeineUngleichung {
+                        block: Blockname::Zusatz(eintrag.name().to_owned()),
+                    })
+                }
             }
         }
     }
@@ -297,6 +332,33 @@ fn blockname(
                 .get(z)
                 .map_or_else(|| format!("{z:?}"), |b| b.name().to_owned()),
         ),
+    }
+}
+
+/// Größen in den Bedingungen eines Fallblocks der Frage; leer für andere Blöcke.
+fn bedingungsgroessen(
+    modell: &Modell,
+    zusatz: &TypVec<ZusatzId, Zusatzblock>,
+    block: Blockkennung,
+) -> Vec<GroesseId> {
+    match block {
+        Blockkennung::Modell(b) => match modell.block(b).map(Block::inhalt) {
+            Some(Inhalt::Faelle(faelle)) => faelle.bedingungsgroessen(),
+            Some(
+                Inhalt::Gleichung { .. }
+                | Inhalt::Ungleichung { .. }
+                | Inhalt::Abhaengigkeit { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Staerke { .. },
+            )
+            | None => Vec::new(),
+        },
+        Blockkennung::Zusatz(z) => match zusatz.get(z).map(Zusatzblock::inhalt) {
+            Some(Zusatzinhalt::Faelle(faelle)) => faelle.bedingungsgroessen(),
+            Some(Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. }) | None => {
+                Vec::new()
+            }
+        },
     }
 }
 
@@ -353,14 +415,23 @@ struct Sicht<'s, 'm> {
     zusatz: &'s TypVec<ZusatzId, Zusatzblock>,
     /// Zusatz-Gleichungen je Größe.
     zusatz_von: HashMap<GroesseId, Vec<ZusatzId>>,
+    /// Je Zusatz-Fallblock die Größen nur in Bedingungen (nur nicht leere).
+    zusatz_bedingung: HashMap<ZusatzId, Vec<GroesseId>>,
 }
 
 impl<'s, 'm> Sicht<'s, 'm> {
     fn neu(struktur: &'s Struktur<'m>, zusatz: &'s TypVec<ZusatzId, Zusatzblock>) -> Self {
         let mut zusatz_von: HashMap<GroesseId, Vec<ZusatzId>> = HashMap::new();
+        let mut zusatz_bedingung = HashMap::new();
         for (id, block) in zusatz.iter() {
+            if let Zusatzinhalt::Faelle(faelle) = block.inhalt() {
+                let nur = faelle.nur_in_bedingungen();
+                if !nur.is_empty() {
+                    zusatz_bedingung.insert(id, nur);
+                }
+            }
             if block.ist_gleichung() {
-                for &g in block.ports() {
+                for &g in block.paarbare_ports() {
                     zusatz_von.entry(g).or_default().push(id);
                 }
             }
@@ -369,6 +440,7 @@ impl<'s, 'm> Sicht<'s, 'm> {
             struktur,
             zusatz,
             zusatz_von,
+            zusatz_bedingung,
         }
     }
 
@@ -387,15 +459,32 @@ impl<'s, 'm> Sicht<'s, 'm> {
             )
     }
 
-    /// Größen eines Gleichungs-Blocks; leer für andere Blöcke.
+    /// Paarbare Größen eines Gleichungs-Blocks; leer für andere Blöcke.
     fn groessen_von(&self, block: Blockkennung) -> &[GroesseId] {
         match block {
             Blockkennung::Modell(b) => self.struktur.groessen_von(b),
             Blockkennung::Zusatz(z) => match self.zusatz.get(z) {
-                Some(eintrag) if eintrag.ist_gleichung() => eintrag.ports(),
+                Some(eintrag) if eintrag.ist_gleichung() => eintrag.paarbare_ports(),
                 Some(_) | None => &[],
             },
         }
+    }
+
+    /// Größen, die nur in den Bedingungen eines Fallblocks stehen: Sie brauchen einen Wert,
+    /// werden aber nie diesem Block zugeordnet. Leer für andere Blöcke.
+    fn nur_bedingung(&self, block: Blockkennung) -> &[GroesseId] {
+        match block {
+            Blockkennung::Modell(b) => self.struktur.nur_in_bedingungen(b),
+            Blockkennung::Zusatz(z) => self.zusatz_bedingung.get(&z).map_or(&[], Vec::as_slice),
+        }
+    }
+
+    /// Alle Größen, von denen ein Block abhängt: paarbare und nur in Bedingungen.
+    fn abhaengig_von(&self, block: Blockkennung) -> impl Iterator<Item = GroesseId> + '_ {
+        self.groessen_von(block)
+            .iter()
+            .chain(self.nur_bedingung(block))
+            .copied()
     }
 
     /// Alle Zusatz-Gleichungen.
@@ -605,6 +694,8 @@ pub(crate) enum Seiten<'a> {
     Gleichung(&'a Ausdruck, &'a Ausdruck),
     /// `links <= rechts`.
     Ungleichung(&'a Ausdruck, &'a Ausdruck),
+    /// Ein Fallblock.
+    Faelle(&'a Faelle),
     /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage, Stärke).
     Keine,
 }
@@ -691,6 +782,7 @@ impl<'m> GepruefteFrage<'m> {
             Blockkennung::Modell(b) => Some(match self.modell.block(b)?.inhalt() {
                 Inhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
                 Inhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
+                Inhalt::Faelle(faelle) => Seiten::Faelle(faelle),
                 Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } | Inhalt::Staerke { .. } => {
                     Seiten::Keine
                 }
@@ -698,6 +790,7 @@ impl<'m> GepruefteFrage<'m> {
             Blockkennung::Zusatz(z) => Some(match self.zusatz.get(z)?.inhalt() {
                 Zusatzinhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
                 Zusatzinhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
+                Zusatzinhalt::Faelle(faelle) => Seiten::Faelle(faelle),
             }),
         }
     }
@@ -927,7 +1020,7 @@ impl Komponente {
                 if let std::collections::hash_map::Entry::Vacant(platz) = block_index.entry(block) {
                     platz.insert(bloecke.len());
                     bloecke.push(block);
-                    for &w in sicht.groessen_von(block) {
+                    for w in sicht.abhaengig_von(block) {
                         if !bekannt.contains(&w) {
                             neu(w, &mut groessen);
                         }
@@ -1187,7 +1280,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             zu = alt.ok_or(StrukturFehler::Intern)?;
             groesse = *vorgaenger.get(&groesse).ok_or(StrukturFehler::Intern)?;
         }
-        let neue: Vec<GroesseId> = self.sicht.groessen_von(block).to_vec();
+        let neue: Vec<GroesseId> = self.sicht.abhaengig_von(block).collect();
         for g in neue {
             self.neue_unbekannte(g);
         }
@@ -1263,6 +1356,21 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                 {
                     ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::Intern)?);
                 }
+            }
+            // Größen nur in Bedingungen: Sie brauchen einen Block, der sie bestimmt. Nach der
+            // genauen Zuordnung kann eine davon unterbestimmt geblieben sein.
+            for &g in self.sicht.nur_bedingung(block) {
+                if self.bekannt.contains(&g) {
+                    continue;
+                }
+                let Some(&v) = self.groesse_index.get(&g) else {
+                    let name = self.sicht.struktur.modell.name_oder_kennung(g);
+                    return Err(StrukturFehler::Unbestimmt {
+                        gesucht: vec![name.clone()],
+                        frei: vec![name],
+                    });
+                };
+                ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::Intern)?);
             }
             kanten.push(ziele);
         }
@@ -1383,9 +1491,9 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                 let block = hol(&self.bloecke, e)?;
                 let groesse = hol(&self.groessen, hol(&self.block_zu, e)?)?;
                 paare.push((block, groesse));
-                for g in self.sicht.groessen_von(block) {
-                    if self.bekannt.contains(g) && gesehen.insert(*g) {
-                        bekannt_im_ausschnitt.push(*g);
+                for g in self.sicht.abhaengig_von(block) {
+                    if self.bekannt.contains(&g) && gesehen.insert(g) {
+                        bekannt_im_ausschnitt.push(g);
                     }
                 }
             }

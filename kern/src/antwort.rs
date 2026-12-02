@@ -16,14 +16,20 @@
 //!   Abstand `rechts - links`; je wirkender bekannter Größe der Abstand zur Grenze in erster
 //!   Näherung.
 //!
+//! - **Fälle**: je Fallblock des Ausschnitts der aktive Fall und jeder geprüfte Vergleich
+//!   (aller Fälle bis einschließlich des aktiven), bewertet wie ein Nachweis. Wirkung, Waage
+//!   und Stützen gelten im aktiven Fall; eine bekannte Größe, die nur über eine Bedingung
+//!   wirkt, steht daher in keiner Wirkung, aber in den Grenzabständen der Vergleiche.
+//!
 //! Aufgeführt werden nur bekannte Größen, die strukturell wirken. So bleibt die Antwort
 //! dünn, auch wenn viele Nachweise viele eigene bekannte Größen haben.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::error::Error;
 use std::fmt;
 
+use crate::ausdruck::Ausdruck;
 use crate::id::{GroesseId, ZusatzId};
 use crate::modell::{Bereich, Groesse, Wertart};
 use crate::rechnen::{Loesung, Mass};
@@ -563,6 +569,67 @@ impl Bewertung {
     }
 }
 
+/// Ein geprüfter Vergleich der Bedingung eines Falls, bewertet wie ein Nachweis: erfüllt
+/// heißt, der Vergleich trifft zu. `a > b` wird als `b < a` bewertet, `a >= b` als `b <= a`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fallpruefung {
+    fall: usize,
+    vergleich: usize,
+    bewertung: Result<Bewertung, NachweisFehler>,
+}
+
+impl Fallpruefung {
+    /// Nummer des Falls im Fallblock, ab 0.
+    #[must_use]
+    pub fn fall(&self) -> usize {
+        self.fall
+    }
+
+    /// Nummer des Vergleichs in der Bedingung des Falls, ab 0.
+    #[must_use]
+    pub fn vergleich(&self) -> usize {
+        self.vergleich
+    }
+
+    /// Bewertung am Ort.
+    ///
+    /// # Errors
+    /// [`NachweisFehler`], wenn der Vergleich am Ort nicht auswertbar ist.
+    pub fn bewertung(&self) -> Result<&Bewertung, &NachweisFehler> {
+        self.bewertung.as_ref()
+    }
+}
+
+/// Stand eines Fallblocks am Ort: der aktive Fall und die geprüften Vergleiche.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fallstand {
+    block: Blockkennung,
+    aktiv: usize,
+    pruefungen: Vec<Fallpruefung>,
+}
+
+impl Fallstand {
+    /// Der Fallblock.
+    #[must_use]
+    pub fn block(&self) -> Blockkennung {
+        self.block
+    }
+
+    /// Nummer des aktiven Falls, ab 0.
+    #[must_use]
+    pub fn aktiv(&self) -> usize {
+        self.aktiv
+    }
+
+    /// Jeder Vergleich der Fälle bis einschließlich des aktiven, in der Reihenfolge des
+    /// Blocks. Bei den Fällen vor dem aktiven ist mindestens einer verletzt, beim aktiven
+    /// sind alle erfüllt.
+    #[must_use]
+    pub fn pruefungen(&self) -> &[Fallpruefung] {
+        &self.pruefungen
+    }
+}
+
 /// Ein Nachweis der Frage mit seiner Bewertung oder dem Grund, warum sie fehlt.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Nachweis {
@@ -648,6 +715,7 @@ pub struct Antwort {
     ergebnisse: Vec<Ergebnis>,
     stuetzen: Vec<Stuetzen>,
     nachweise: Vec<Nachweis>,
+    faelle: Vec<Fallstand>,
     ungenutzt: Vec<ZusatzId>,
 }
 
@@ -713,10 +781,16 @@ impl Antwort {
                 })
             })
             .collect::<Result<_, AntwortFehler>>()?;
+        let faelle = loesung
+            .faelle()
+            .iter()
+            .map(|wahl| fallstand(loesung, wahl.block, wahl.fall))
+            .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
             ergebnisse,
             stuetzen,
             nachweise,
+            faelle,
             ungenutzt: frage.ungenutzte_zusatzbloecke().to_vec(),
         })
     }
@@ -758,12 +832,54 @@ impl Antwort {
         self.nachweise.iter().find(|n| n.block == block)
     }
 
+    /// Stand jedes Fallblocks des Ausschnitts, in Lösungsreihenfolge.
+    #[must_use]
+    pub fn faelle(&self) -> &[Fallstand] {
+        &self.faelle
+    }
+
+    /// Stand eines bestimmten Fallblocks.
+    #[must_use]
+    pub fn fallstand(&self, block: impl Into<Blockkennung>) -> Option<&Fallstand> {
+        let block = block.into();
+        self.faelle.iter().find(|f| f.block == block)
+    }
+
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
     /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
     #[must_use]
     pub fn ungenutzte_zusatzbloecke(&self) -> &[ZusatzId] {
         &self.ungenutzt
     }
+}
+
+/// Stand eines Fallblocks: jeder Vergleich der Fälle bis einschließlich des aktiven.
+fn fallstand(
+    loesung: &Loesung<'_, '_>,
+    block: Blockkennung,
+    aktiv: usize,
+) -> Result<Fallstand, AntwortFehler> {
+    let frage = loesung.ort().frage();
+    let Some(Seiten::Faelle(faelle)) = frage.seiten(block) else {
+        return Err(AntwortFehler::Intern);
+    };
+    let name = || frage.blockname(block);
+    let mut pruefungen = Vec::new();
+    for (fall, eintrag) in faelle.faelle().iter().enumerate().take(aktiv + 1) {
+        for (vergleich, v) in eintrag.bedingung().vergleiche().iter().enumerate() {
+            let (links, rechts, streng) = v.als_nachweis();
+            pruefungen.push(Fallpruefung {
+                fall,
+                vergleich,
+                bewertung: bewerte_seiten(loesung, links, rechts, streng, &name)?,
+            });
+        }
+    }
+    Ok(Fallstand {
+        block,
+        aktiv,
+        pruefungen,
+    })
 }
 
 /// Absteigend nach Betrag; gleiche Beträge behalten ihre Reihenfolge (stabile Sortierung).
@@ -835,7 +951,18 @@ fn bewerte(
     let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
         return Err(AntwortFehler::Intern);
     };
-    let name = || frage.blockname(block);
+    bewerte_seiten(loesung, links, rechts, false, &|| frage.blockname(block))
+}
+
+/// Bewertung von `links <= rechts` (mit `streng`: `links < rechts`) am Ort. `name` nennt den
+/// Block in Fehlern.
+fn bewerte_seiten(
+    loesung: &Loesung<'_, '_>,
+    links: &Ausdruck,
+    rechts: &Ausdruck,
+    streng: bool,
+    name: &dyn Fn() -> Blockname,
+) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
     let nicht_auswertbar = || Ok(Err(NachweisFehler::NichtAuswertbar { block: name() }));
     let wert = |g: GroesseId| loesung.wert(g);
     let (Some(l), Some(r)) = (links.wert(&wert), rechts.wert(&wert)) else {
@@ -844,7 +971,12 @@ fn bewerte(
     if !(l.is_finite() && r.is_finite()) {
         return nicht_auswertbar();
     }
-    let ports = frage.ports(block);
+    let ports = {
+        let mut menge = BTreeSet::new();
+        links.sammle(&mut menge);
+        rechts.sammle(&mut menge);
+        menge.into_iter().collect::<Vec<GroesseId>>()
+    };
     let mut masse = Vec::with_capacity(ports.len());
     for &p in &ports {
         masse.push(loesung.mass(p).ok_or(AntwortFehler::Intern)?);
@@ -901,7 +1033,8 @@ fn bewerte(
         }
     }
     let abstaende = grenzabstaende(loesung, summen, ueberschuss, skala, mit_abstand)?;
-    let zustand = if l <= r {
+    let erfuellt = if streng { l < r } else { l <= r };
+    let zustand = if erfuellt {
         Zustand::Erfuellt
     } else {
         Zustand::Verletzt

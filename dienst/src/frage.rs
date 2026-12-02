@@ -521,7 +521,9 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             let b: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&g, &b)
         }
-        RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
+        RechenFehler::KeineGleichung { block } | RechenFehler::Fallsprung { block, .. } => {
+            rechnen(&[], &[block])
+        }
         RechenFehler::NichtAuswertbar { bloecke, .. }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {

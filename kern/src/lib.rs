@@ -13,6 +13,7 @@ pub mod abgleich;
 pub mod antwort;
 pub mod ausdruck;
 mod baustein;
+pub mod fall;
 pub mod id;
 pub mod lesen;
 pub mod modell;
@@ -29,11 +30,13 @@ pub use abgleich::{
 };
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
-    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
-    SCHWELLE_EINFLUSS, Spielraum, Stuetze, Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
+    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Nachweis,
+    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Spielraum, Stuetze, Stuetzen,
+    Unschaerfe, Wirkform, Wirkung, Zustand,
 };
-pub use ausdruck::{Ausdruck, FormelFehler, Funktion, gefaltet, lies_zahl};
+pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
+pub use fall::{Bedingung, Faelle, Fall, FallFehler, Fallwahl, Vergleichsart};
 pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
