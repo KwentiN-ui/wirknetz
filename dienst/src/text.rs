@@ -82,7 +82,7 @@ pub(crate) fn zusatz_info(block: &Zusatzblock) -> BlockInfo {
 fn rang(a: &Ausdruck) -> u8 {
     match a {
         Ausdruck::Zahl(x) if *x < 0.0 => 3,
-        Ausdruck::Zahl(_) | Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => 5,
+        Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => 5,
         Ausdruck::Pot(..) => 4,
         Ausdruck::Neg(_) => 3,
         Ausdruck::Mul(..) | Ausdruck::Div(..) => 2,
@@ -117,6 +117,7 @@ fn schreibe(modell: &Modell, a: &Ausdruck, text: &mut String) {
         Ausdruck::Zahl(x) => {
             let _ = write!(text, "{x}");
         }
+        Ausdruck::Pi => text.push_str("pi"),
         Ausdruck::Groesse(g) => text.push_str(modell.name(*g).unwrap_or("?")),
         Ausdruck::Neg(x) => {
             text.push('-');

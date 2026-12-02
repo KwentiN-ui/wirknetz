@@ -178,6 +178,8 @@ impl Funktion {
 pub enum Ausdruck {
     /// Feste Zahl.
     Zahl(f64),
+    /// Die Konstante π, benannt, damit sie als `pi` geschrieben wird.
+    Pi,
     /// Wert einer Größe.
     Groesse(GroesseId),
     /// Einstelliges Minus.
@@ -196,7 +198,7 @@ pub enum Ausdruck {
     Fkt(Funktion, Box<Ausdruck>),
 }
 
-use Ausdruck::{Add, Div, Fkt, Groesse, Mul, Neg, Pot, Sub, Zahl};
+use Ausdruck::{Add, Div, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Zahl};
 
 /// `true`, wenn `x` genau den Wert `ziel` hat. Gedacht für die Vereinfachung mit 0 und 1.
 #[expect(
@@ -251,6 +253,31 @@ fn pot(a: Ausdruck, b: Ausdruck) -> Ausdruck {
     }
 }
 
+/// Summe zweier vereinfachter Ausdrücke, vereinfacht. Jede Regel nimmt ein Minus weg.
+fn einfach_add(x: Ausdruck, y: Ausdruck) -> Ausdruck {
+    match (x, y) {
+        (Zahl(p), Zahl(q)) if (p + q).is_finite() => Zahl(p + q),
+        (Zahl(p), y) if ist(p, 0.0) => y,
+        (x, Zahl(q)) if ist(q, 0.0) => x,
+        (x, Zahl(q)) if q < 0.0 => einfach_sub(x, Zahl(-q)),
+        (x, Neg(y)) => einfach_sub(x, *y),
+        (Neg(x), y) => einfach_sub(y, *x),
+        (x, y) => Add(Box::new(x), Box::new(y)),
+    }
+}
+
+/// Differenz zweier vereinfachter Ausdrücke, vereinfacht.
+fn einfach_sub(x: Ausdruck, y: Ausdruck) -> Ausdruck {
+    match (x, y) {
+        (Zahl(p), Zahl(q)) if (p - q).is_finite() => Zahl(p - q),
+        (x, Zahl(q)) if ist(q, 0.0) => x,
+        (Zahl(p), y) if ist(p, 0.0) => einfach_neg(y),
+        (x, Zahl(q)) if q < 0.0 => einfach_add(x, Zahl(-q)),
+        (x, Neg(y)) => einfach_add(x, *y),
+        (x, y) => Sub(Box::new(x), Box::new(y)),
+    }
+}
+
 /// Minus eines vereinfachten Ausdrucks: Zahlen gefaltet, doppeltes Minus aufgehoben.
 fn einfach_neg(a: Ausdruck) -> Ausdruck {
     match a {
@@ -288,6 +315,7 @@ impl Ausdruck {
     {
         Some(match self {
             Zahl(x) => *x,
+            Pi => std::f64::consts::PI,
             Groesse(id) => belegung(*id)?,
             Neg(a) => -a.wert(belegung)?,
             Add(a, b) => a.wert(belegung)? + b.wert(belegung)?,
@@ -303,7 +331,7 @@ impl Ausdruck {
     #[must_use]
     pub fn ableitung(&self, nach: GroesseId) -> Ausdruck {
         match self {
-            Zahl(_) => Zahl(0.0),
+            Zahl(_) | Pi => Zahl(0.0),
             Groesse(id) => Zahl(if *id == nach { 1.0 } else { 0.0 }),
             Neg(a) => neg(a.ableitung(nach)),
             Add(a, b) => add(a.ableitung(nach), b.ableitung(nach)),
@@ -369,6 +397,7 @@ impl Ausdruck {
         let b = |a: &Self| a.umbenannt(neu).map(Box::new);
         Some(match self {
             Zahl(x) => Zahl(*x),
+            Pi => Pi,
             Groesse(id) => Groesse(neu(*id)?),
             Neg(a) => Neg(b(a)?),
             Fkt(f, a) => Fkt(*f, b(a)?),
@@ -384,7 +413,7 @@ impl Ausdruck {
     #[must_use]
     pub fn vorkommen(&self, groesse: GroesseId) -> usize {
         match self {
-            Zahl(_) => 0,
+            Zahl(_) | Pi => 0,
             Groesse(id) => usize::from(*id == groesse),
             Neg(a) | Fkt(_, a) => a.vorkommen(groesse),
             Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
@@ -397,7 +426,7 @@ impl Ausdruck {
     #[must_use]
     pub fn knoten(&self) -> usize {
         match self {
-            Zahl(_) | Groesse(_) => 1,
+            Zahl(_) | Pi | Groesse(_) => 1,
             Neg(a) | Fkt(_, a) => 1 + a.knoten(),
             Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
                 1 + a.knoten() + b.knoten()
@@ -408,7 +437,8 @@ impl Ausdruck {
     /// Derselbe Ausdruck, nur so weit vereinfacht, dass umgestellte Formeln lesbar bleiben:
     /// Rechnungen nur mit Zahlen gefaltet (wenn das Ergebnis endlich ist), `x*1`, `1*x`,
     /// `x/1`, `x+0`, `0+x`, `x-0`, `x^1` weggelassen, `--x` zu `x`, `0-x` zu `-x`,
-    /// `a+(-b)` zu `a-b` und `a-(-b)` zu `a+b`. Kein Ausmultiplizieren, kein Kürzen, und
+    /// `a+(-b)` zu `a-b`, `-a+b` zu `b-a` und `a-(-b)` zu `a+b`; ebenso mit negativen
+    /// Zahlen, `x + -2` zu `x - 2`. `pi` bleibt stehen. Kein Ausmultiplizieren, kein Kürzen, und
     /// `0*x` bleibt stehen, weil es für unendliches `x` nicht 0 ist. Funktionen von Zahlen
     /// bleiben stehen, damit etwa `ln(2)` lesbar bleibt. Jede Regel erhält den Wert.
     #[must_use]
@@ -419,23 +449,12 @@ impl Ausdruck {
         let kiste = Box::new;
         match self {
             Zahl(x) => Zahl(*x),
+            Pi => Pi,
             Groesse(id) => Groesse(*id),
             Neg(a) => einfach_neg(a.vereinfacht()),
             Fkt(f, a) => Fkt(*f, kiste(a.vereinfacht())),
-            Add(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
-                (Zahl(p), Zahl(q)) => falte(p + q, Add(kiste(Zahl(p)), kiste(Zahl(q)))),
-                (Zahl(p), y) if ist(p, 0.0) => y,
-                (x, Zahl(q)) if ist(q, 0.0) => x,
-                (x, Neg(y)) => Sub(kiste(x), y),
-                (x, y) => Add(kiste(x), kiste(y)),
-            },
-            Sub(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
-                (Zahl(p), Zahl(q)) => falte(p - q, Sub(kiste(Zahl(p)), kiste(Zahl(q)))),
-                (x, Zahl(q)) if ist(q, 0.0) => x,
-                (Zahl(p), y) if ist(p, 0.0) => einfach_neg(y),
-                (x, Neg(y)) => Add(kiste(x), y),
-                (x, y) => Sub(kiste(x), kiste(y)),
-            },
+            Add(x, y) => einfach_add(x.vereinfacht(), y.vereinfacht()),
+            Sub(x, y) => einfach_sub(x.vereinfacht(), y.vereinfacht()),
             Mul(x, y) => match (x.vereinfacht(), y.vereinfacht()) {
                 (Zahl(p), Zahl(q)) => falte(p * q, Mul(kiste(Zahl(p)), kiste(Zahl(q)))),
                 (Zahl(p), y) if ist(p, 1.0) => y,
@@ -457,7 +476,7 @@ impl Ausdruck {
 
     pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId>) {
         match self {
-            Zahl(_) => {}
+            Zahl(_) | Pi => {}
             Groesse(id) => {
                 ziel.insert(*id);
             }
@@ -469,7 +488,9 @@ impl Ausdruck {
         }
     }
 
-    /// Schreibt den Ausdruck mit Namen. `name` übersetzt eine Größe in ihren Namen.
+    /// Schreibt den Ausdruck mit Namen, in der Schreibweise des Textformats und mit so
+    /// wenig Klammern wie nötig: Wieder gelesen ergibt der Text denselben Baum. `name`
+    /// übersetzt eine Größe in ihren Namen.
     pub fn schreibe<'a, F>(&'a self, name: &'a F) -> impl fmt::Display + 'a
     where
         F: Fn(GroesseId) -> Option<&'a str>,
@@ -486,28 +507,90 @@ struct Schreiber<'a, F> {
     name: &'a F,
 }
 
+/// Bindungsstärke eines Ausdrucks beim Schreiben, wie beim Lesen: Summe 1, Produkt 2,
+/// Minus 3, Potenz 4, Zahl, Größe, `pi` und Funktion 5. Eine negative Zahl schreibt sich
+/// mit Minus.
+fn rang(a: &Ausdruck) -> u8 {
+    match a {
+        Zahl(x) if x.is_sign_negative() => 3,
+        Zahl(_) | Pi | Groesse(_) | Fkt(..) => 5,
+        Pot(..) => 4,
+        Neg(_) => 3,
+        Mul(..) | Div(..) => 2,
+        Add(..) | Sub(..) => 1,
+    }
+}
+
+impl<'a, F> Schreiber<'a, F>
+where
+    F: Fn(GroesseId) -> Option<&'a str>,
+{
+    /// Schreibt `a`, in Klammern, wenn es schwächer bindet als `mindestens`. Ein Minus
+    /// rechts eines Rechenzeichens steht immer in Klammern (`a - (-b)`, `2^(-x)`).
+    fn teil(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        a: &'a Ausdruck,
+        mindestens: u8,
+        rechts: bool,
+    ) -> fmt::Result {
+        let teil = Schreiber {
+            ausdruck: a,
+            name: self.name,
+        };
+        let r = rang(a);
+        if r < mindestens || (rechts && r == 3) {
+            write!(f, "({teil})")
+        } else {
+            write!(f, "{teil}")
+        }
+    }
+
+    fn zwei(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        (l, links): (&'a Ausdruck, u8),
+        zeichen: &str,
+        (r, rechts): (&'a Ausdruck, u8),
+    ) -> fmt::Result {
+        self.teil(f, l, links, false)?;
+        write!(f, "{zeichen}")?;
+        self.teil(f, r, rechts, true)
+    }
+}
+
 impl<'a, F> fmt::Display for Schreiber<'a, F>
 where
     F: Fn(GroesseId) -> Option<&'a str>,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let teil = |a: &'a Ausdruck| Schreiber {
-            ausdruck: a,
-            name: self.name,
-        };
         match self.ausdruck {
             Zahl(x) => write!(f, "{x}"),
+            Pi => write!(f, "pi"),
             Groesse(id) => match (self.name)(*id) {
                 Some(n) => write!(f, "{n}"),
                 None => write!(f, "{id:?}"),
             },
-            Neg(a) => write!(f, "-({})", teil(a)),
-            Add(a, b) => write!(f, "({} + {})", teil(a), teil(b)),
-            Sub(a, b) => write!(f, "({} - {})", teil(a), teil(b)),
-            Mul(a, b) => write!(f, "({} * {})", teil(a), teil(b)),
-            Div(a, b) => write!(f, "({} / {})", teil(a), teil(b)),
-            Pot(a, b) => write!(f, "({} ^ {})", teil(a), teil(b)),
-            Fkt(funktion, a) => write!(f, "{}({})", funktion.name(), teil(a)),
+            Neg(a) => {
+                write!(f, "-")?;
+                self.teil(f, a, 3, false)
+            }
+            // Links gebunden: rechts eine Stufe stärker, damit a-(b-c) und a/(b*c) bleiben.
+            Add(a, b) => self.zwei(f, (a, 1), " + ", (b, 2)),
+            Sub(a, b) => self.zwei(f, (a, 1), " - ", (b, 2)),
+            Mul(a, b) => self.zwei(f, (a, 2), "*", (b, 3)),
+            Div(a, b) => self.zwei(f, (a, 2), "/", (b, 3)),
+            // Rechts gebunden: a^b^c ist a^(b^c); die Basis ist ein Atom.
+            Pot(a, b) => self.zwei(f, (a, 5), "^", (b, 4)),
+            Fkt(funktion, a) => write!(
+                f,
+                "{}({})",
+                funktion.name(),
+                Schreiber {
+                    ausdruck: a,
+                    name: self.name,
+                }
+            ),
         }
     }
 }
@@ -961,7 +1044,7 @@ where
             return self.knoten(Fkt(funktion, Box::new(innen)), t + 1);
         }
         if KONSTANTEN.contains(&name.as_str()) {
-            return Ok((Zahl(std::f64::consts::PI), 1));
+            return Ok((Pi, 1));
         }
         match (self.finde)(&name) {
             Some(id) => Ok((Groesse(id), 1)),
@@ -1126,8 +1209,12 @@ mod tests {
             ("1*x/1 - 0", "x"),
             ("(x + 0)^1 * (2 + 3)", "x * 5"),
             ("--x + -(-(y))", "x + y"),
-            ("0 - x - -y", "-x + y"),
+            ("0 - x - -y", "y - x"),
             ("x + -y", "x - y"),
+            ("-(sqrt(y)) + 1", "1 - sqrt(y)"),
+            ("-x + -y", "-x - y"),
+            ("x + -2 - -3", "x - 2 + 3"),
+            ("2*pi + 0", "2*pi"),
             ("2^3 * ln(2) / (4 - 2)", "8 * ln(2) / 2"),
             ("0*x + y/1", "0*x + y"),
             ("sin(x*1)^1 - E*0", "sin(x) - E*0"),
@@ -1156,6 +1243,75 @@ mod tests {
                     a == b || (a.is_nan() && b.is_nan()) || (a - b).abs() <= 1e-14 * a.abs(),
                     "{formel} bei {werte:?}: {a} gegen {b}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn schreibt_mit_wenig_klammern() {
+        let faelle = [
+            ("x - (y - E)", "x - (y - E)"),
+            ("x/(y*E)", "x/(y*E)"),
+            ("x/(y/E)", "x/(y/E)"),
+            ("(x/y)/E", "x/y/E"),
+            ("-(x^2)", "-x^2"),
+            ("(-x)^2", "(-x)^2"),
+            ("2^(-x)", "2^(-x)"),
+            ("x^(y^E)", "x^y^E"),
+            ("(x^y)^E", "(x^y)^E"),
+            ("x*(y + E)*cos(e)/(2*x)", "x*(y + E)*cos(e)/(2*x)"),
+            ("x - (-y)", "x - (-y)"),
+            ("x * -2", "x*(-2)"),
+            ("-(x + y)", "-(x + y)"),
+            ("2*pi", "2*pi"),
+            ("(x + y) + (E + e)", "x + y + (E + e)"),
+        ];
+        for (formel, soll) in faelle {
+            let ausdruck = lies_test(formel);
+            let text = ausdruck
+                .schreibe(&|g: GroesseId| NAMEN.get(g.nummer()).copied())
+                .to_string();
+            assert_eq!(text, soll, "{formel}");
+            assert_eq!(lies_test(&text), ausdruck, "{formel}");
+        }
+    }
+
+    #[test]
+    fn geschrieben_und_gelesen_gleich() {
+        // Zusammensetzungen aus Rechenzeichen, Minus, Konstante und Funktion.
+        let blaetter = ["x", "-y", "2", "pi", "E^2", "-(x + y)", "x/y", "sin(x - y)"];
+        let verbinde = ["+", "-", "*", "/", "^"];
+        let mut zustand: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut zufall = || {
+            zustand = zustand
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            f64::from(u32::try_from(zustand >> 40).unwrap()) / f64::from(1_u32 << 24)
+        };
+        for a in blaetter {
+            for b in blaetter {
+                for op in verbinde {
+                    for c in blaetter {
+                        for op2 in verbinde {
+                            for formel in [
+                                format!("({a}) {op} (({b}) {op2} ({c}))"),
+                                format!("(({a}) {op} ({b})) {op2} ({c})"),
+                            ] {
+                                let ausdruck = lies_test(&formel);
+                                let text = ausdruck
+                                    .schreibe(&|g: GroesseId| NAMEN.get(g.nummer()).copied())
+                                    .to_string();
+                                let wieder = lies_test(&text);
+                                assert_eq!(wieder, ausdruck, "{formel} als {text}");
+                                let werte = [0.5 + zufall(), 0.5 + zufall(), 0.5 + zufall()];
+                                let tabelle = |g: GroesseId| werte.get(g.nummer()).copied();
+                                let x = ausdruck.wert(&tabelle).unwrap();
+                                let y = wieder.wert(&tabelle).unwrap();
+                                assert!(x.to_bits() == y.to_bits() || (x.is_nan() && y.is_nan()));
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1214,10 +1370,7 @@ mod tests {
     fn schreibt_mit_namen() {
         let ausdruck = lies_test("x*y^2 - sin(E)");
         let name = |g: GroesseId| NAMEN.get(g.nummer()).copied();
-        assert_eq!(
-            ausdruck.schreibe(&name).to_string(),
-            "((x * (y ^ 2)) - sin(E))"
-        );
+        assert_eq!(ausdruck.schreibe(&name).to_string(), "x*y^2 - sin(E)");
     }
 
     #[test]

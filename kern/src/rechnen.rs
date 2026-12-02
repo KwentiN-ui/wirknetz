@@ -428,6 +428,7 @@ impl Programm {
         };
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(x.abs())),
+            Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => {
                 Self::schreibe(ausdruck, index, ziel)?;
                 ziel.push(Befehl::Abs);
@@ -460,6 +461,7 @@ impl Programm {
         };
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(*x)),
+            Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(g) => {
                 ziel.push(Befehl::Wert(*index.get(g).ok_or(RechenFehler::Intern)?));
             }

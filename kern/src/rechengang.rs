@@ -48,6 +48,8 @@ pub enum Grund {
     ProbeGescheitert,
     /// Der Block ist keine Gleichung. Kommt in einer gelösten Frage nicht vor.
     KeineGleichung,
+    /// Das Umstellen fand die Unbekannte nicht, obwohl sie einmal vorkommt. Kommt nicht vor.
+    Intern,
 }
 
 impl fmt::Display for Grund {
@@ -65,6 +67,29 @@ impl fmt::Display for Grund {
                 "die umgestellte Formel ergibt am Ort nicht den gelösten Wert"
             ),
             Self::KeineGleichung => write!(f, "der Block ist keine Gleichung"),
+            Self::Intern => write!(f, "interner Fehler beim Umstellen"),
+        }
+    }
+}
+
+/// Wo eine umgestellte oder eingesetzte Formel gilt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gueltigkeit {
+    /// Überall, wo sie einen Wert hat.
+    Allgemein,
+    /// Nur auf dem Ast des Orts: Beim Umstellen wurde das Vorzeichen einer Wurzel gewählt
+    /// (Potenz mit der Unbekannten in der Basis) oder der Hauptwert einer Winkelfunktion
+    /// genommen. Auf einem anderen Ast hat die Gleichung weitere Lösungen.
+    AstDesOrts,
+}
+
+impl Gueltigkeit {
+    /// Die engere zweier Gültigkeiten.
+    #[must_use]
+    pub fn und(self, andere: Self) -> Self {
+        match (self, andere) {
+            (Self::Allgemein, Self::Allgemein) => Self::Allgemein,
+            (Self::AstDesOrts, _) | (_, Self::AstDesOrts) => Self::AstDesOrts,
         }
     }
 }
@@ -81,6 +106,8 @@ pub enum Schritt {
         block: Blockkennung,
         /// `groesse = ausdruck`.
         ausdruck: Ausdruck,
+        /// Ob die Formel allgemein gilt oder nur auf dem Ast des Orts.
+        gueltigkeit: Gueltigkeit,
     },
     /// Teil mit einem Block, der nicht umgestellt wird; die Größe wird numerisch gelöst.
     Numerisch {
@@ -148,7 +175,12 @@ impl<'r> Weg<'r> {
 pub enum Eingesetzt {
     /// Alle Schritte auf dem Weg sind Formeln; eingesetzt bleiben nur bekannte Größen.
     /// Die Formel besteht die Probe am Ort.
-    Geschlossen(Ausdruck),
+    Geschlossen {
+        /// Die Formel.
+        ausdruck: Ausdruck,
+        /// Nur auf dem Ast des Orts, sobald ein Schritt auf dem Weg es ist.
+        gueltigkeit: Gueltigkeit,
+    },
     /// Ein Schritt auf dem Weg ist numerisch oder gemeinsam; der erste davon.
     NichtGeschlossen {
         /// Der erste solche Schritt in Lösereihenfolge.
@@ -209,10 +241,11 @@ impl Rechengang {
                 [(block, groesse)] => {
                     let mass = loesung.mass_oder_log(*groesse);
                     match umgestellt(frage, *block, *groesse, &werte, mass) {
-                        Ok(ausdruck) => Schritt::Formel {
+                        Ok((ausdruck, gueltigkeit)) => Schritt::Formel {
                             groesse: *groesse,
                             block: *block,
                             ausdruck,
+                            gueltigkeit,
                         },
                         Err(grund) => Schritt::Numerisch {
                             groesse: *groesse,
@@ -304,9 +337,17 @@ impl Rechengang {
     pub fn eingesetzt(&self, ziel: GroesseId) -> Option<Eingesetzt> {
         let (indizes, _) = self.weg(ziel)?;
         let mut formeln = Vec::with_capacity(indizes.len());
+        let mut gesamt_gueltig = Gueltigkeit::Allgemein;
         for i in &indizes {
             match self.schritte.get(*i)? {
-                Schritt::Formel { ausdruck, .. } => formeln.push((*i, ausdruck)),
+                Schritt::Formel {
+                    ausdruck,
+                    gueltigkeit,
+                    ..
+                } => {
+                    gesamt_gueltig = gesamt_gueltig.und(*gueltigkeit);
+                    formeln.push((*i, ausdruck));
+                }
                 andere @ (Schritt::Numerisch { .. } | Schritt::Gemeinsam { .. }) => {
                     return Some(Eingesetzt::NichtGeschlossen {
                         schritt: andere.clone(),
@@ -345,7 +386,10 @@ impl Rechengang {
         let mass = *self.masse.get(&ziel)?;
         let soll = self.werte.wert(ziel)?;
         Some(if trifft(&formel, &self.werte, soll, mass) {
-            Eingesetzt::Geschlossen(formel)
+            Eingesetzt::Geschlossen {
+                ausdruck: formel,
+                gueltigkeit: gesamt_gueltig,
+            }
         } else {
             Eingesetzt::ProbeGescheitert
         })
@@ -402,7 +446,7 @@ impl Rechengang {
 /// Knoten eines Ausdrucks, eine Größe mit dem Gewicht `je`, gesättigt.
 fn gewichtet(ausdruck: &Ausdruck, je: &impl Fn(GroesseId) -> u64) -> u64 {
     match ausdruck {
-        Ausdruck::Zahl(_) => 1,
+        Ausdruck::Zahl(_) | Ausdruck::Pi => 1,
         Ausdruck::Groesse(g) => je(*g),
         Ausdruck::Neg(a) | Ausdruck::Fkt(_, a) => gewichtet(a, je).saturating_add(1),
         Ausdruck::Add(a, b)
@@ -420,6 +464,7 @@ fn ersetzt(ausdruck: &Ausdruck, neu: &impl Fn(GroesseId) -> Option<Ausdruck>) ->
     let b = |a: &Ausdruck| Box::new(ersetzt(a, neu));
     match ausdruck {
         Ausdruck::Zahl(x) => Ausdruck::Zahl(*x),
+        Ausdruck::Pi => Ausdruck::Pi,
         Ausdruck::Groesse(g) => neu(*g).unwrap_or(Ausdruck::Groesse(*g)),
         Ausdruck::Neg(a) => Ausdruck::Neg(b(a)),
         Ausdruck::Fkt(f, a) => Ausdruck::Fkt(*f, b(a)),
@@ -453,14 +498,15 @@ fn umgestellt(
     u: GroesseId,
     werte: &Belegung,
     mass: Mass,
-) -> Result<Ausdruck, Grund> {
+) -> Result<(Ausdruck, Gueltigkeit), Grund> {
     let Some(Seiten::Gleichung(links, rechts)) = frage.seiten(block) else {
         return Err(Grund::KeineGleichung);
     };
-    let ausdruck = stelle_um(links, rechts, u, werte)?.vereinfacht();
+    let (ausdruck, gueltigkeit) = stelle_um(links, rechts, u, werte)?;
+    let ausdruck = ausdruck.vereinfacht();
     let soll = werte.wert(u).ok_or(Grund::ProbeGescheitert)?;
     if trifft(&ausdruck, werte, soll, mass) {
-        Ok(ausdruck)
+        Ok((ausdruck, gueltigkeit))
     } else {
         Err(Grund::ProbeGescheitert)
     }
@@ -468,13 +514,13 @@ fn umgestellt(
 
 /// Stellt `links = rechts` nach `u` um, wenn `u` genau einmal vorkommt: entlang des Pfads
 /// zu `u` wird jede Rechnung umgekehrt. Mehrdeutige Umkehrungen nehmen den Ast des gelösten
-/// Werts.
+/// Werts; dann gilt die Formel nur auf dem Ast des Orts.
 fn stelle_um(
     links: &Ausdruck,
     rechts: &Ausdruck,
     u: GroesseId,
     werte: &Belegung,
-) -> Result<Ausdruck, Grund> {
+) -> Result<(Ausdruck, Gueltigkeit), Grund> {
     let anzahl = links.vorkommen(u) + rechts.vorkommen(u);
     if anzahl != 1 {
         return Err(Grund::Mehrfach { anzahl });
@@ -487,12 +533,13 @@ fn stelle_um(
     let wert = |a: &Ausdruck| a.wert(&|g| werte.wert(g)).unwrap_or(f64::NAN);
     let kiste = |a: Ausdruck| Box::new(a);
     let kopie = |a: &Ausdruck| Box::new(a.clone());
+    let mut gueltigkeit = Gueltigkeit::Allgemein;
     loop {
         // `seite = andere`; `seite` enthält `u` genau einmal.
         (seite, andere) = match seite {
-            Ausdruck::Groesse(g) if *g == u => return Ok(andere),
-            Ausdruck::Zahl(_) | Ausdruck::Groesse(_) => {
-                return Err(Grund::Mehrfach { anzahl: 0 });
+            Ausdruck::Groesse(g) if *g == u => return Ok((andere, gueltigkeit)),
+            Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::Groesse(_) => {
+                return Err(Grund::Intern);
             }
             Ausdruck::Neg(a) => (&**a, Ausdruck::Neg(kiste(andere))),
             Ausdruck::Add(x, y) => {
@@ -525,6 +572,11 @@ fn stelle_um(
             }
             Ausdruck::Pot(x, y) => {
                 if x.vorkommen(u) > 0 {
+                    // Nur ein Exponent, der keine ganze Zahl ist, lässt einer reellen Basis
+                    // kein zweites Vorzeichen.
+                    if !matches!(&**y, Ausdruck::Zahl(n) if n.fract() != 0.0) {
+                        gueltigkeit = Gueltigkeit::AstDesOrts;
+                    }
                     let o = wert(&andere);
                     (&**x, wurzel(andere, y, wert(x), o))
                 } else {
@@ -534,7 +586,12 @@ fn stelle_um(
                     (&**y, Ausdruck::Div(kiste(zaehler), kiste(nenner)))
                 }
             }
-            Ausdruck::Fkt(f, a) => (&**a, umkehrung(*f, andere, wert(a))?),
+            Ausdruck::Fkt(f, a) => {
+                if matches!(f, Funktion::Sin | Funktion::Cos | Funktion::Tan) {
+                    gueltigkeit = Gueltigkeit::AstDesOrts;
+                }
+                (&**a, umkehrung(*f, andere, wert(a))?)
+            }
         };
     }
 }

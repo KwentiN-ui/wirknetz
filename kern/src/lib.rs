@@ -41,8 +41,8 @@ pub use modell::{
     Punkt, Rand, StaerkePort, TeilKnoten, Wertart, Zelle,
 };
 pub use rechengang::{
-    Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Naeherung, Rechengang, Schritt, Term,
-    Weg,
+    Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,
+    Schritt, Term, Weg,
 };
 pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};

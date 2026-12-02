@@ -14,7 +14,8 @@ use std::time::Instant;
 use wirknetz_kern::ausdruck::lies;
 use wirknetz_kern::{
     Antwort, Ausdruck, Belegung, Blockkennung, Eingesetzt, Frage, GepruefteFrage, GroesseId, Grund,
-    Loesung, Modell, Naeherung, Ort, Rechengang, Schritt, Struktur, Wertart, lies_modell,
+    Gueltigkeit, Loesung, Modell, Naeherung, Ort, Rechengang, Schritt, Struktur, Wertart,
+    lies_modell,
 };
 
 const GERADE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
@@ -93,6 +94,13 @@ fn formel_von(gang: &Rechengang, groesse: GroesseId) -> &Ausdruck {
     }
 }
 
+fn gueltigkeit_von(gang: &Rechengang, groesse: GroesseId) -> Gueltigkeit {
+    match gang.schritt(groesse).unwrap() {
+        Schritt::Formel { gueltigkeit, .. } => *gueltigkeit,
+        andere => panic!("Formel erwartet: {andere:?}"),
+    }
+}
+
 /// Wert eines Ausdrucks mit den Werten einer Lösung.
 fn wert_in(ausdruck: &Ausdruck, loesung: &Loesung<'_, '_>) -> f64 {
     ausdruck.wert(&|g| loesung.wert(g)).unwrap()
@@ -119,9 +127,12 @@ fn abnahme_1_kraft_und_spannung() {
     );
     assert_eq!(
         gang.eingesetzt(id(&modell, "sig")),
-        Some(Eingesetzt::Geschlossen(formel(&modell, "m*g/A")))
+        Some(Eingesetzt::Geschlossen {
+            ausdruck: formel(&modell, "m*g/A"),
+            gueltigkeit: Gueltigkeit::Allgemein,
+        })
     );
-    assert_eq!(gang.text(&f), "F = (m * g)\nsig = (F / A)\n");
+    assert_eq!(gang.text(&f), "F = m*g\nsig = F/A\n");
 
     let f = frage(&modell, &["m", "g", "sig"], &["A"]);
     let l = loese(
@@ -135,7 +146,10 @@ fn abnahme_1_kraft_und_spannung() {
     );
     assert_eq!(
         gang.eingesetzt(id(&modell, "A")),
-        Some(Eingesetzt::Geschlossen(formel(&modell, "m*g/sig")))
+        Some(Eingesetzt::Geschlossen {
+            ausdruck: formel(&modell, "m*g/sig"),
+            gueltigkeit: Gueltigkeit::Allgemein,
+        })
     );
 }
 
@@ -160,6 +174,23 @@ fn abnahme_2_getriebe_vorwaerts() {
     assert_eq!(
         formel_von(&gang, id(&modell, "x2")),
         &formel(&modell, "xs - x1")
+    );
+    let text = gang.text(&f);
+    for zeile in [
+        "atw = acos(m*(z1 + z2)*cos(alpha)/(2*a))",
+        "v = d1*pi*n",
+        "x2 = xs - x1",
+        "epsa = (z1*(tan(a01) - tan(atw)) + z2*(tan(a02) - tan(atw)))/(2*pi)",
+    ] {
+        assert!(text.lines().any(|z| z == zeile), "{zeile} fehlt in\n{text}");
+    }
+    assert_eq!(
+        gueltigkeit_von(&gang, id(&modell, "atw")),
+        Gueltigkeit::AstDesOrts
+    );
+    assert_eq!(
+        gueltigkeit_von(&gang, id(&modell, "x2")),
+        Gueltigkeit::Allgemein
     );
     let sig = id(&modell, "sigH1");
     let Some(Eingesetzt::ZuGross { knoten }) = gang.eingesetzt(sig) else {
@@ -242,6 +273,10 @@ fn abnahme_5_wurzel_nach_dem_ast() {
             &formel(&modell, soll),
             "{bereich}"
         );
+        assert_eq!(
+            gueltigkeit_von(&gang, id(&modell, "x")),
+            Gueltigkeit::AstDesOrts
+        );
     }
 }
 
@@ -265,6 +300,7 @@ fn abnahme_6_sinus_nur_im_hauptwert() {
     let l = loese(&f, &belegung(&modell, &[("y", 0.5_f64.sin()), ("x", 0.5)]));
     let gang = Rechengang::aus(&l);
     assert_eq!(formel_von(&gang, x), &formel(&modell, "asin(y)"));
+    assert_eq!(gueltigkeit_von(&gang, x), Gueltigkeit::AstDesOrts);
 }
 
 #[test]
@@ -276,6 +312,10 @@ fn abnahme_7_exponent_und_dritte_wurzel() {
     assert_eq!(
         formel_von(&gang, id(&modell, "x")),
         &formel(&modell, "ln(y)/ln(2)")
+    );
+    assert_eq!(
+        gueltigkeit_von(&gang, id(&modell, "x")),
+        Gueltigkeit::Allgemein
     );
 
     let modell =
@@ -319,7 +359,12 @@ fn abnahme_8_vorzeichen_fall_2() {
             gang.text(&f)
         );
     }
-    let Some(Eingesetzt::Geschlossen(eingesetzt)) = gang.eingesetzt(x2) else {
+    // atw über acos: nur auf dem Ast des Orts, und das erbt die eingesetzte Formel.
+    let Some(Eingesetzt::Geschlossen {
+        ausdruck: eingesetzt,
+        gueltigkeit: Gueltigkeit::AstDesOrts,
+    }) = gang.eingesetzt(x2)
+    else {
         panic!("geschlossen erwartet: {:?}", gang.eingesetzt(x2));
     };
     assert!((wert_in(&eingesetzt, &l) - l.wert(x2).unwrap()).abs() < 1e-9);
