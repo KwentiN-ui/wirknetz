@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::kennung::{Blockkennung, GroesseName};
+use crate::frage::Frage;
+use crate::kennung::{Blockkennung, GroesseName, TeilPfad};
 
 /// Nummer eines Knotens in [`Lage::knoten`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -35,6 +36,8 @@ pub enum KnotenArt {
     Groesse {
         /// Name.
         name: GroesseName,
+        /// Name im Baustein; der Knoten steht im Rahmen seines Teils.
+        kurz: String,
         /// Rolle.
         rolle: BildRolle,
     },
@@ -42,6 +45,19 @@ pub enum KnotenArt {
     Block {
         /// Name, mit Herkunft (Modell oder Zusatzblock).
         name: Blockkennung,
+        /// Name im Baustein.
+        kurz: String,
+    },
+    /// Ein zugeklapptes Teil als ein Kasten.
+    Teil {
+        /// Pfad des Teils.
+        pfad: TeilPfad,
+        /// Name des Bausteins.
+        baustein: String,
+        /// Blöcke des Ausschnitts im Teil; ohne sie trägt es nur bekannte Größen bei.
+        bloecke: usize,
+        /// Größen des Ausschnitts im Teil.
+        groessen: usize,
     },
 }
 
@@ -58,7 +74,8 @@ pub struct Knoten {
     pub y: f64,
 }
 
-/// Kante "verwendet" zwischen einem Block und einer Größe.
+/// Kante "verwendet" zwischen einem Block und einer Größe. Liegt eines der Enden in einem
+/// zugeklappten Teil, zeigt die Kante auf dessen Kasten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kante {
     /// Der Block.
@@ -93,6 +110,28 @@ pub struct Lage {
     pub kanten: Vec<Kante>,
     /// Kästen der Ringe.
     pub kaesten: Vec<Kasten>,
+    /// Rahmen der aufgeklappten Teile, äußere vor inneren.
+    pub rahmen: Vec<Rahmen>,
+}
+
+/// Rahmen eines aufgeklappten Teils um seinen Inhalt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rahmen {
+    /// Lage des Rahmens.
+    pub kasten: Kasten,
+    /// Pfad des Teils.
+    pub pfad: TeilPfad,
+    /// Name des Bausteins.
+    pub baustein: String,
+}
+
+/// Anfrage des Blockbilds einer Frage: welche Teile aufgeklappt sind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BildAnfrage {
+    /// Die Frage, deren Ausschnitt gezeichnet wird.
+    pub frage: Frage,
+    /// Aufgeklappte Teile; ein inneres Teil zählt nur, wenn alle äußeren offen sind.
+    pub offen: Vec<TeilPfad>,
 }
 
 impl Lage {

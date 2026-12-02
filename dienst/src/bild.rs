@@ -1,20 +1,21 @@
-//! Lage des Blockbilds eines Ausschnitts.
+//! Lage des Blockbilds eines Ausschnitts, mit Teilen als Kästen oder aufgeklappt.
 //!
-//! Schichten folgen der Lösungsreihenfolge: bekannte Größen in Schicht 0, jeder Teil eine
-//! Schicht nach dem spätesten Teil, von dem er abhängt. In einer Schicht stehen links die
-//! Blöcke, rechts die Größen, die sie bestimmen, Block und Größe eines Paars auf einer
-//! Zeile. Die Teile einer Schicht sind nach dem Mittel der Zeilen ihrer Vorgänger
-//! geordnet (ein Durchlauf). Ein Ring belegt zusammenhängende Zeilen und bekommt einen
-//! Kasten. Nachweise stehen in einer letzten Schicht. Aufwand linear in Knoten plus
+//! Jedes Element des Ausschnitts (bekannte Größe, Paar aus Block und bestimmter Größe,
+//! Nachweis) liegt in seinem innersten Teil. Ein zugeklapptes Teil ist ein Kasten, ein
+//! aufgeklapptes ein Rahmen, in dem sein Inhalt nach derselben Regel liegt. Auf jeder
+//! Ebene stehen die Einheiten in Schichten: bekannte Größen links, jede Einheit eine
+//! Schicht nach der spätesten, von der sie abhängt (in der Reihenfolge der Lösung).
+//! Block und bestimmte Größe auf derselben Ebene bilden ein Paar auf einer Zeile, ein Ring
+//! auf einer Ebene bekommt einen Kasten. Aufwand linear in Elementen mal Tiefe plus
 //! Kanten, ohne Zufall: gleiche Frage, gleiches Bild.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use protokoll::{
     BildRolle, Blockbild, GRENZE_BILD, GroesseName, Kante, Kasten, Knoten, KnotenArt, KnotenNr,
-    Lage,
+    Lage, Rahmen, TeilName, TeilPfad, pfad_aus,
 };
-use wirknetz_kern::{Blockkennung, GepruefteFrage, GroesseId, Struktur};
+use wirknetz_kern::{Blockkennung, GepruefteFrage, GroesseId, Modell, Struktur, TeilId};
 
 /// Breite einer Spalte.
 const SPALTE: f64 = 150.0;
@@ -22,228 +23,596 @@ const SPALTE: f64 = 150.0;
 const ZEILE: f64 = 44.0;
 /// Rand der Zeichenfläche.
 const RAND: f64 = 12.0;
+/// Innenabstand eines Rahmens.
+const POLSTER: f64 = 10.0;
+/// Höhe der Titelzeile eines Rahmens.
+const TITEL: f64 = 24.0;
+/// Abstand zwischen Einheiten in einer Schicht.
+const ABSTAND: f64 = 8.0;
 
-/// Eine Gruppe einer Schicht: ein Teil (Paare aus Block und Größe) oder ein Nachweis.
-struct Gruppe {
-    paare: Vec<(Blockkennung, Option<GroesseId>)>,
-    /// Größen außerhalb der Gruppe, von denen sie abhängt.
-    vorgaenger: Vec<GroesseId>,
-    ring: bool,
+/// Eine Größe oder ein Block des Ausschnitts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Element {
+    Groesse(GroesseId),
+    Block(Blockkennung),
 }
 
-/// Blockbild des Ausschnitts, oder die Zahlen, wenn er mehr als [`GRENZE_BILD`] Knoten hat.
-/// `None` nur bei verletzter innerer Annahme.
-pub(crate) fn blockbild(frage: &GepruefteFrage<'_>, struktur: &Struktur<'_>) -> Option<Blockbild> {
-    let paare: usize = frage.teile().iter().map(wirknetz_kern::Teil::len).sum();
-    let knoten_zahl = frage.bekannt_im_ausschnitt().len() + 2 * paare + frage.nachweise().len();
-    let bloecke = || {
-        frage
-            .teile()
-            .iter()
-            .flat_map(wirknetz_kern::Teil::bloecke)
-            .chain(frage.nachweise().iter().copied())
-    };
-    if knoten_zahl > GRENZE_BILD {
-        let kanten = bloecke().map(|b| frage.ports(b).len()).sum();
+/// Wofür ein Element im Bild steht: sich selbst oder den Kasten seines zugeklappten Teils.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Vertreter {
+    Selbst(Element),
+    Kasten(TeilId),
+}
+
+/// Eine Einheit auf einer Ebene.
+enum Einheit {
+    Groesse(GroesseId),
+    Block(Blockkennung),
+    Paar(Blockkennung, GroesseId),
+    Ring(Vec<(Blockkennung, GroesseId)>),
+    Teil(TeilId),
+}
+
+/// Ein Stück der Lage, relativ zum Ursprung seiner Ebene.
+enum Stueck {
+    Knoten {
+        e: Element,
+        schicht: u32,
+        x: f64,
+        y: f64,
+    },
+    Kasten {
+        t: TeilId,
+        x: f64,
+        y: f64,
+    },
+    Ring(Kasten),
+    Rahmen {
+        t: TeilId,
+        kasten: Kasten,
+    },
+}
+
+impl Stueck {
+    fn verschoben(self, dx: f64, dy: f64) -> Self {
+        let k = |k: Kasten| Kasten {
+            x: k.x + dx,
+            y: k.y + dy,
+            ..k
+        };
+        match self {
+            Self::Knoten { e, schicht, x, y } => Self::Knoten {
+                e,
+                schicht,
+                x: x + dx,
+                y: y + dy,
+            },
+            Self::Kasten { t, x, y } => Self::Kasten {
+                t,
+                x: x + dx,
+                y: y + dy,
+            },
+            Self::Ring(r) => Self::Ring(k(r)),
+            Self::Rahmen { t, kasten } => Self::Rahmen {
+                t,
+                kasten: k(kasten),
+            },
+        }
+    }
+}
+
+/// Lage einer Ebene.
+struct Plan {
+    breite: f64,
+    hoehe: f64,
+    stuecke: Vec<Stueck>,
+}
+
+/// Der Ausschnitt mit allem, was die Lage braucht.
+struct Bild<'a, 'm> {
+    frage: &'a GepruefteFrage<'m>,
+    modell: &'m Modell,
+    /// Schritt der Lösung: bekannte 0, Teile der Lösung ab 1, Nachweise zuletzt.
+    schritt: HashMap<Element, usize>,
+    /// Block, der eine Größe bestimmt, und umgekehrt.
+    bestimmt: HashMap<GroesseId, Blockkennung>,
+    bestimmt_von: HashMap<Blockkennung, GroesseId>,
+    /// Ringe der Lösung (Teile mit mehr als einem Paar).
+    ringe: Vec<Vec<(Blockkennung, GroesseId)>>,
+    offen: HashSet<TeilId>,
+}
+
+/// Blockbild des Ausschnitts, oder die Zahlen, wenn mehr als [`GRENZE_BILD`] Knoten zu
+/// zeichnen wären. Ein zugeklapptes Teil zählt als ein Knoten. `None` nur bei verletzter
+/// innerer Annahme.
+pub(crate) fn blockbild(
+    frage: &GepruefteFrage<'_>,
+    struktur: &Struktur<'_>,
+    offen: &[TeilPfad],
+) -> Option<Blockbild> {
+    let bild = Bild::neu(frage, struktur.modell(), offen);
+    let elemente = bild.elemente();
+    let vertreter: Vec<Vertreter> = elemente.iter().map(|e| bild.vertreter(*e)).collect();
+    let zahl = vertreter.iter().collect::<BTreeSet<_>>().len();
+    let kanten = bild.kanten(&elemente);
+    if zahl > GRENZE_BILD {
         return Some(Blockbild::ZuGross {
-            knoten: knoten_zahl,
-            kanten,
+            knoten: zahl,
+            kanten: kanten.len(),
             grenze: GRENZE_BILD,
         });
     }
-
-    let schichten = schichten(frage)?;
-    lage(frage, struktur, &schichten, knoten_zahl).map(Blockbild::Bild)
+    let plan = bild.lege(0, &elemente);
+    bild.lage(&elemente, plan, &kanten).map(Blockbild::Bild)
 }
 
-/// Ordnet Teile und Nachweise den Schichten zu.
-fn schichten(frage: &GepruefteFrage<'_>) -> Option<Vec<Vec<Gruppe>>> {
-    // Schicht jeder Größe: bekannte 0, sonst die Schicht ihres Teils.
-    let mut schicht_von: HashMap<GroesseId, u32> = frage
-        .bekannt_im_ausschnitt()
-        .iter()
-        .map(|g| (*g, 0))
-        .collect();
-    let mut schichten: Vec<Vec<Gruppe>> = vec![Vec::new()];
-    let mut ordne_ein = |gruppe: Gruppe, schicht_von: &HashMap<GroesseId, u32>, mindestens: u32| {
-        let schicht = gruppe
-            .vorgaenger
-            .iter()
-            .filter_map(|g| schicht_von.get(g))
-            .max()
-            .map_or(1, |s| s + 1)
-            .max(mindestens);
-        let stelle = usize::try_from(schicht).ok()?;
-        while schichten.len() <= stelle {
-            schichten.push(Vec::new());
+impl<'a, 'm> Bild<'a, 'm> {
+    fn neu(frage: &'a GepruefteFrage<'m>, modell: &'m Modell, offen: &[TeilPfad]) -> Self {
+        let mut schritt = HashMap::new();
+        let mut bestimmt = HashMap::new();
+        let mut bestimmt_von = HashMap::new();
+        let mut ringe = Vec::new();
+        for g in frage.bekannt_im_ausschnitt() {
+            schritt.insert(Element::Groesse(*g), 0);
         }
-        schichten.get_mut(stelle)?.push(gruppe);
-        Some(schicht)
-    };
-    for teil in frage.teile() {
-        let eigene: HashSet<GroesseId> = teil.groessen().collect();
-        let mut vorgaenger: Vec<GroesseId> = teil
-            .bloecke()
-            .flat_map(|b| frage.ports(b))
-            .filter(|g| !eigene.contains(g))
-            .collect();
-        vorgaenger.sort_unstable();
-        vorgaenger.dedup();
-        let gruppe = Gruppe {
-            paare: teil.paare().iter().map(|(b, g)| (*b, Some(*g))).collect(),
-            vorgaenger,
-            ring: teil.len() > 1,
-        };
-        let schicht = ordne_ein(gruppe, &schicht_von, 1)?;
-        for g in teil.groessen() {
-            schicht_von.insert(g, schicht);
-        }
-    }
-    let letzte = schicht_von.values().copied().max().unwrap_or(0) + 1;
-    for &b in frage.nachweise() {
-        let gruppe = Gruppe {
-            paare: vec![(b, None)],
-            vorgaenger: frage.ports(b),
-            ring: false,
-        };
-        ordne_ein(gruppe, &schicht_von, letzte)?;
-    }
-    Some(schichten)
-}
-
-/// Rechnet die Lage aus den Schichten.
-fn lage(
-    frage: &GepruefteFrage<'_>,
-    struktur: &Struktur<'_>,
-    schichten: &[Vec<Gruppe>],
-    knoten_zahl: usize,
-) -> Option<Lage> {
-    let modell = struktur.modell();
-
-    let gesucht: HashSet<GroesseId> = frage.gesucht().iter().copied().collect();
-    let mut knoten: Vec<Knoten> = Vec::with_capacity(knoten_zahl);
-    let mut nr_von_groesse: HashMap<GroesseId, KnotenNr> = HashMap::new();
-    let mut zeile_von: HashMap<GroesseId, usize> = HashMap::new();
-    let mut block_knoten: Vec<(Blockkennung, KnotenNr)> = Vec::new();
-    let mut kaesten = Vec::new();
-    let mitte_x = |spalte: usize| RAND + to_f64(spalte) * SPALTE + SPALTE / 2.0;
-    let mitte_y = |zeile: usize| RAND + to_f64(zeile) * ZEILE + ZEILE / 2.0;
-    let neuer_knoten = |knoten: &mut Vec<Knoten>, art, schicht, spalte, zeile| {
-        let nr = KnotenNr::aus_stelle(knoten.len())?;
-        knoten.push(Knoten {
-            art,
-            schicht,
-            x: mitte_x(spalte),
-            y: mitte_y(zeile),
-        });
-        Some(nr)
-    };
-    let groesse_art = |g: GroesseId, rolle| {
-        modell.name(g).map(|n| KnotenArt::Groesse {
-            name: GroesseName::neu(n),
-            rolle,
-        })
-    };
-
-    for (zeile, &g) in frage.bekannt_im_ausschnitt().iter().enumerate() {
-        let nr = neuer_knoten(
-            &mut knoten,
-            groesse_art(g, BildRolle::Bekannt)?,
-            0,
-            0,
-            zeile,
-        )?;
-        nr_von_groesse.insert(g, nr);
-        zeile_von.insert(g, zeile);
-    }
-    let mut zeilen_gesamt = frage.bekannt_im_ausschnitt().len();
-    for (stelle, gruppen) in schichten.iter().enumerate().skip(1) {
-        let schicht = u32::try_from(stelle).ok()?;
-        let geordnet = ordne(gruppen, &zeile_von);
-        let spalte_block = 2 * stelle - 1;
-        let mut zeile = 0;
-        for gruppe in geordnet {
-            let erste = zeile;
-            for &(b, g) in &gruppe.paare {
-                let name = crate::frage::kennung(&frage.blockname(b));
-                let nr = neuer_knoten(
-                    &mut knoten,
-                    KnotenArt::Block { name },
-                    schicht,
-                    spalte_block,
-                    zeile,
-                )?;
-                block_knoten.push((b, nr));
-                if let Some(g) = g {
-                    let rolle = if gesucht.contains(&g) {
-                        BildRolle::Gesucht
-                    } else {
-                        BildRolle::Zwischen
-                    };
-                    let nr = neuer_knoten(
-                        &mut knoten,
-                        groesse_art(g, rolle)?,
-                        schicht,
-                        spalte_block + 1,
-                        zeile,
-                    )?;
-                    nr_von_groesse.insert(g, nr);
-                    zeile_von.insert(g, zeile);
-                }
-                zeile += 1;
+        for (i, teil) in frage.teile().iter().enumerate() {
+            for &(b, g) in teil.paare() {
+                schritt.insert(Element::Block(b), i + 1);
+                schritt.insert(Element::Groesse(g), i + 1);
+                bestimmt.insert(g, b);
+                bestimmt_von.insert(b, g);
             }
-            if gruppe.ring {
-                kaesten.push(Kasten {
-                    x: RAND + to_f64(spalte_block) * SPALTE + 4.0,
-                    y: RAND + to_f64(erste) * ZEILE + 2.0,
-                    breite: 2.0 * SPALTE - 8.0,
-                    hoehe: to_f64(zeile - erste) * ZEILE - 4.0,
-                });
+            if teil.len() > 1 {
+                ringe.push(teil.paare().to_vec());
             }
         }
-        zeilen_gesamt = zeilen_gesamt.max(zeile);
-    }
-
-    let mut kanten = Vec::new();
-    for (b, nr) in block_knoten {
-        for g in frage.ports(b) {
-            kanten.push(Kante {
-                block: nr,
-                groesse: *nr_von_groesse.get(&g)?,
-            });
+        let letzter = frage.teile().len() + 1;
+        for b in frage.nachweise() {
+            schritt.insert(Element::Block(*b), letzter);
         }
-    }
-    let spalten = (2 * schichten.len()).saturating_sub(1).max(1);
-    Some(Lage {
-        breite: 2.0 * RAND + to_f64(spalten) * SPALTE,
-        hoehe: 2.0 * RAND + to_f64(zeilen_gesamt.max(1)) * ZEILE,
-        knoten,
-        kanten,
-        kaesten,
-    })
-}
-
-/// Gruppen einer Schicht nach dem Mittel der Zeilen ihrer Vorgänger, bei Gleichstand nach
-/// dem ersten Block; Gruppen ohne Vorgänger nach oben.
-fn ordne<'g>(gruppen: &'g [Gruppe], zeile_von: &HashMap<GroesseId, usize>) -> Vec<&'g Gruppe> {
-    let mut geordnet: Vec<(f64, Blockkennung, &Gruppe)> = gruppen
-        .iter()
-        .filter_map(|gr| {
-            let (summe, zahl) = gr
-                .vorgaenger
+        let offen: HashSet<TeilId> = if offen.is_empty() {
+            HashSet::new()
+        } else {
+            let gesucht: HashSet<&TeilPfad> = offen.iter().collect();
+            modell
+                .teile()
                 .iter()
-                .filter_map(|g| zeile_von.get(g))
-                .fold((0, 0), |(s, z), zeile| (s + zeile, z + 1));
-            let mittel = if zahl == 0 {
-                0.0
-            } else {
-                to_f64(summe) / to_f64(zahl)
+                .filter(|(id, _)| gesucht.contains(&teil_pfad(modell, *id)))
+                .map(|(id, _)| id)
+                .collect()
+        };
+        Self {
+            frage,
+            modell,
+            schritt,
+            bestimmt,
+            bestimmt_von,
+            ringe,
+            offen,
+        }
+    }
+
+    /// Alle Elemente in der Reihenfolge der Lösung.
+    fn elemente(&self) -> Vec<Element> {
+        let mut e: Vec<Element> = self.schritt.keys().copied().collect();
+        e.sort_by_key(|e| (self.schritt.get(e).copied().unwrap_or(0), *e));
+        e
+    }
+
+    /// Teile von außen nach innen, in denen das Element liegt.
+    fn pfad(&self, e: Element) -> &'m [TeilId] {
+        match e {
+            Element::Groesse(g) => self.modell.herkunft(g).map_or(&[], |h| h.pfad()),
+            Element::Block(Blockkennung::Modell(b)) => {
+                self.modell.block_herkunft(b).map_or(&[], |h| h.pfad())
+            }
+            Element::Block(Blockkennung::Zusatz(_)) => &[],
+        }
+    }
+
+    fn vertreter(&self, e: Element) -> Vertreter {
+        self.pfad(e)
+            .iter()
+            .find(|t| !self.offen.contains(t))
+            .map_or(Vertreter::Selbst(e), |t| Vertreter::Kasten(*t))
+    }
+
+    /// Kanten zwischen den Vertretern, ohne Kanten innerhalb eines Kastens.
+    fn kanten(&self, elemente: &[Element]) -> BTreeSet<(Vertreter, Vertreter)> {
+        let mut kanten = BTreeSet::new();
+        for e in elemente {
+            if let Element::Block(b) = e {
+                let vb = self.vertreter(*e);
+                for g in self.frage.ports(*b) {
+                    let vg = self.vertreter(Element::Groesse(g));
+                    if vb != vg {
+                        kanten.insert((vb, vg));
+                    }
+                }
+            }
+        }
+        kanten
+    }
+
+    /// Lage der Ebene in der Tiefe `tiefe` mit diesen Elementen (alle mit demselben Pfad
+    /// bis zu dieser Tiefe).
+    fn lege(&self, tiefe: usize, elemente: &[Element]) -> Plan {
+        let mut direkt: Vec<Element> = Vec::new();
+        let mut kinder: BTreeMap<TeilId, Vec<Element>> = BTreeMap::new();
+        for &e in elemente {
+            match self.pfad(e).get(tiefe) {
+                Some(t) => kinder.entry(*t).or_default().push(e),
+                None => direkt.push(e),
+            }
+        }
+        let einheiten = self.einheiten(&direkt, &kinder);
+        let einheit_von: HashMap<Element, usize> = einheiten
+            .iter()
+            .enumerate()
+            .flat_map(|(i, (einheit, _))| self.glieder(einheit, &kinder).map(move |e| (e, i)))
+            .collect();
+
+        // Vorgänger je Einheit auf dieser Ebene.
+        let mut vor: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); einheiten.len()];
+        let mut mit_block = vec![false; einheiten.len()];
+        for (&e, &u) in &einheit_von {
+            let mut merke = |v: Option<&usize>| {
+                if let (Some(&v), Some(menge)) = (v, vor.get_mut(u))
+                    && v != u
+                {
+                    menge.insert(v);
+                }
             };
-            gr.paare.first().map(|(b, _)| (mittel, *b, gr))
+            match e {
+                Element::Block(b) => {
+                    if let Some(m) = mit_block.get_mut(u) {
+                        *m = true;
+                    }
+                    for g in self.frage.ports(b) {
+                        merke(einheit_von.get(&Element::Groesse(g)));
+                    }
+                }
+                Element::Groesse(g) => {
+                    if let Some(b) = self.bestimmt.get(&g) {
+                        merke(einheit_von.get(&Element::Block(*b)));
+                    }
+                }
+            }
+        }
+
+        // Schichten in der Reihenfolge der Lösung.
+        let mut schicht: Vec<Option<usize>> = vec![None; einheiten.len()];
+        for u in 0..einheiten.len() {
+            let (Some(v), Some(&m)) = (vor.get(u), mit_block.get(u)) else {
+                continue;
+            };
+            let s = if v.is_empty() && !m {
+                0
+            } else {
+                v.iter()
+                    .filter_map(|p| schicht.get(*p).copied().flatten())
+                    .map(|s| s + 1)
+                    .max()
+                    .unwrap_or(1)
+                    .max(1)
+            };
+            if let Some(platz) = schicht.get_mut(u) {
+                *platz = Some(s);
+            }
+        }
+
+        // Größen und Pläne der Einheiten, dann Spalten.
+        let mut spalten: BTreeMap<usize, Vec<(usize, f64, f64, Option<Plan>)>> = BTreeMap::new();
+        for (u, (einheit, _)) in einheiten.iter().enumerate() {
+            let (breite, hoehe, innen) = match einheit {
+                Einheit::Groesse(_) | Einheit::Block(_) => (SPALTE, ZEILE, None),
+                Einheit::Paar(..) => (2.0 * SPALTE, ZEILE, None),
+                Einheit::Ring(paare) => (2.0 * SPALTE, to_f64(paare.len()) * ZEILE, None),
+                Einheit::Teil(t) if self.offen.contains(t) => {
+                    let plan = self.lege(tiefe + 1, kinder.get(t).map_or(&[], Vec::as_slice));
+                    (
+                        plan.breite + 2.0 * POLSTER,
+                        plan.hoehe + POLSTER + TITEL,
+                        Some(plan),
+                    )
+                }
+                Einheit::Teil(_) => (SPALTE, ZEILE, None),
+            };
+            let s = schicht.get(u).copied().flatten().unwrap_or(0);
+            spalten
+                .entry(s)
+                .or_default()
+                .push((u, breite, hoehe, innen));
+        }
+
+        let mut stuecke = Vec::new();
+        let mut x0 = 0.0;
+        let mut hoehe_gesamt: f64 = 0.0;
+        for (s, spalte) in spalten {
+            let schicht = u32::try_from(s).unwrap_or(u32::MAX);
+            let breite = spalte.iter().map(|(_, b, _, _)| *b).fold(0.0, f64::max);
+            let mut y = 0.0;
+            for (u, b, h, innen) in spalte {
+                if let Some((einheit, _)) = einheiten.get(u) {
+                    self.setze(einheit, schicht, x0, y, b, h, innen, &mut stuecke);
+                }
+                y += h + ABSTAND;
+            }
+            hoehe_gesamt = hoehe_gesamt.max(y - ABSTAND);
+            x0 += breite + ABSTAND;
+        }
+        Plan {
+            breite: (x0 - ABSTAND).max(0.0),
+            hoehe: hoehe_gesamt.max(0.0),
+            stuecke,
+        }
+    }
+
+    /// Einheiten einer Ebene mit dem kleinsten Schritt ihrer Glieder, nach diesem geordnet.
+    fn einheiten(
+        &self,
+        direkt: &[Element],
+        kinder: &BTreeMap<TeilId, Vec<Element>>,
+    ) -> Vec<(Einheit, usize)> {
+        let hier: HashSet<Element> = direkt.iter().copied().collect();
+        let mut belegt: HashSet<Element> = HashSet::new();
+        let mut einheiten: Vec<(Einheit, usize)> = Vec::new();
+        let schritt = |e: &Element| self.schritt.get(e).copied().unwrap_or(0);
+        for ring in &self.ringe {
+            let ganz = ring.iter().all(|(b, g)| {
+                hier.contains(&Element::Block(*b)) && hier.contains(&Element::Groesse(*g))
+            });
+            if let (true, Some((b, _))) = (ganz, ring.first()) {
+                for (b, g) in ring {
+                    belegt.insert(Element::Block(*b));
+                    belegt.insert(Element::Groesse(*g));
+                }
+                einheiten.push((Einheit::Ring(ring.clone()), schritt(&Element::Block(*b))));
+            }
+        }
+        for &e in direkt {
+            if belegt.contains(&e) {
+                continue;
+            }
+            let paar = match e {
+                Element::Block(b) => self.bestimmt_von.get(&b).map(|g| (b, *g)),
+                Element::Groesse(g) => self.bestimmt.get(&g).map(|b| (*b, g)),
+            }
+            .filter(|(b, g)| {
+                let (eb, eg) = (Element::Block(*b), Element::Groesse(*g));
+                hier.contains(&eb)
+                    && hier.contains(&eg)
+                    && !belegt.contains(&eb)
+                    && !belegt.contains(&eg)
+            });
+            let einheit = match (paar, e) {
+                (Some((b, g)), _) => {
+                    belegt.insert(Element::Block(b));
+                    belegt.insert(Element::Groesse(g));
+                    Einheit::Paar(b, g)
+                }
+                (None, Element::Block(b)) => Einheit::Block(b),
+                (None, Element::Groesse(g)) => Einheit::Groesse(g),
+            };
+            belegt.insert(e);
+            einheiten.push((einheit, schritt(&e)));
+        }
+        for (t, glieder) in kinder {
+            let s = glieder.iter().map(schritt).min().unwrap_or(0);
+            einheiten.push((Einheit::Teil(*t), s));
+        }
+        einheiten.sort_by_key(|(_, s)| *s);
+        einheiten
+    }
+
+    /// Alle Elemente einer Einheit, bei einem Teil auch die seiner Kinder.
+    fn glieder<'e>(
+        &self,
+        einheit: &'e Einheit,
+        kinder: &'e BTreeMap<TeilId, Vec<Element>>,
+    ) -> Box<dyn Iterator<Item = Element> + 'e> {
+        match einheit {
+            Einheit::Groesse(g) => Box::new(std::iter::once(Element::Groesse(*g))),
+            Einheit::Block(b) => Box::new(std::iter::once(Element::Block(*b))),
+            Einheit::Paar(b, g) => Box::new([Element::Block(*b), Element::Groesse(*g)].into_iter()),
+            Einheit::Ring(paare) => Box::new(
+                paare
+                    .iter()
+                    .flat_map(|(b, g)| [Element::Block(*b), Element::Groesse(*g)]),
+            ),
+            Einheit::Teil(t) => Box::new(kinder.get(t).into_iter().flatten().copied()),
+        }
+    }
+
+    /// Legt die Stücke einer Einheit an ihren Platz (linke obere Ecke `x`, `y`).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Platz und Größe der Einheit gehören zusammen zum Setzen"
+    )]
+    fn setze(
+        &self,
+        einheit: &Einheit,
+        schicht: u32,
+        x: f64,
+        y: f64,
+        breite: f64,
+        hoehe: f64,
+        innen: Option<Plan>,
+        stuecke: &mut Vec<Stueck>,
+    ) {
+        let mitte =
+            |spalte: f64, zeile: f64| (x + (spalte + 0.5) * SPALTE, y + (zeile + 0.5) * ZEILE);
+        let knoten = |e: Element, (x, y): (f64, f64)| Stueck::Knoten { e, schicht, x, y };
+        match einheit {
+            Einheit::Groesse(g) => stuecke.push(knoten(Element::Groesse(*g), mitte(0.0, 0.0))),
+            Einheit::Block(b) => stuecke.push(knoten(Element::Block(*b), mitte(0.0, 0.0))),
+            Einheit::Paar(b, g) => {
+                stuecke.push(knoten(Element::Block(*b), mitte(0.0, 0.0)));
+                stuecke.push(knoten(Element::Groesse(*g), mitte(1.0, 0.0)));
+            }
+            Einheit::Ring(paare) => {
+                for (i, (b, g)) in paare.iter().enumerate() {
+                    stuecke.push(knoten(Element::Block(*b), mitte(0.0, to_f64(i))));
+                    stuecke.push(knoten(Element::Groesse(*g), mitte(1.0, to_f64(i))));
+                }
+                stuecke.push(Stueck::Ring(Kasten {
+                    x: x + 4.0,
+                    y: y + 2.0,
+                    breite: breite - 8.0,
+                    hoehe: hoehe - 4.0,
+                }));
+            }
+            Einheit::Teil(t) => match innen {
+                Some(plan) => {
+                    stuecke.push(Stueck::Rahmen {
+                        t: *t,
+                        kasten: Kasten {
+                            x,
+                            y,
+                            breite,
+                            hoehe,
+                        },
+                    });
+                    stuecke.extend(
+                        plan.stuecke
+                            .into_iter()
+                            .map(|s| s.verschoben(x + POLSTER, y + TITEL)),
+                    );
+                }
+                None => {
+                    let (mx, my) = mitte(0.0, 0.0);
+                    stuecke.push(Stueck::Kasten {
+                        t: *t,
+                        x: mx,
+                        y: my,
+                    });
+                }
+            },
+        }
+    }
+
+    /// Fertige Lage aus dem Plan der obersten Ebene.
+    fn lage(
+        &self,
+        elemente: &[Element],
+        plan: Plan,
+        kanten: &BTreeSet<(Vertreter, Vertreter)>,
+    ) -> Option<Lage> {
+        let gesucht: HashSet<GroesseId> = self.frage.gesucht().iter().copied().collect();
+        let bekannt: HashSet<GroesseId> =
+            self.frage.bekannt_im_ausschnitt().iter().copied().collect();
+        // Glieder je zugeklapptem Teil: (Größen, Blöcke).
+        let mut zahl: HashMap<TeilId, (usize, usize)> = HashMap::new();
+        for &e in elemente {
+            if let Vertreter::Kasten(t) = self.vertreter(e) {
+                let z = zahl.entry(t).or_default();
+                match e {
+                    Element::Groesse(_) => z.0 += 1,
+                    Element::Block(_) => z.1 += 1,
+                }
+            }
+        }
+
+        let mut knoten = Vec::new();
+        let mut nr_von: HashMap<Vertreter, KnotenNr> = HashMap::new();
+        let mut kaesten = Vec::new();
+        let mut rahmen = Vec::new();
+        for stueck in plan.stuecke {
+            match stueck.verschoben(RAND, RAND) {
+                Stueck::Knoten { e, schicht, x, y } => {
+                    let art = self.knoten_art(e, &gesucht, &bekannt)?;
+                    nr_von.insert(Vertreter::Selbst(e), KnotenNr::aus_stelle(knoten.len())?);
+                    knoten.push(Knoten { art, schicht, x, y });
+                }
+                Stueck::Kasten { t, x, y } => {
+                    let teil = self.modell.teil(t)?;
+                    let (groessen, bloecke) = zahl.get(&t).copied().unwrap_or_default();
+                    nr_von.insert(Vertreter::Kasten(t), KnotenNr::aus_stelle(knoten.len())?);
+                    knoten.push(Knoten {
+                        art: KnotenArt::Teil {
+                            pfad: teil_pfad(self.modell, t),
+                            baustein: teil.baustein().to_owned(),
+                            bloecke,
+                            groessen,
+                        },
+                        schicht: 0,
+                        x,
+                        y,
+                    });
+                }
+                Stueck::Ring(k) => kaesten.push(k),
+                Stueck::Rahmen { t, kasten } => rahmen.push(Rahmen {
+                    kasten,
+                    pfad: teil_pfad(self.modell, t),
+                    baustein: self.modell.teil(t)?.baustein().to_owned(),
+                }),
+            }
+        }
+        let kanten = kanten
+            .iter()
+            .map(|(b, g)| {
+                Some(Kante {
+                    block: *nr_von.get(b)?,
+                    groesse: *nr_von.get(g)?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Lage {
+            breite: 2.0 * RAND + plan.breite.max(SPALTE),
+            hoehe: 2.0 * RAND + plan.hoehe.max(ZEILE),
+            knoten,
+            kanten,
+            kaesten,
+            rahmen,
         })
-        .collect();
-    geordnet.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    geordnet.into_iter().map(|(_, _, gr)| gr).collect()
+    }
+
+    fn knoten_art(
+        &self,
+        e: Element,
+        gesucht: &HashSet<GroesseId>,
+        bekannt: &HashSet<GroesseId>,
+    ) -> Option<KnotenArt> {
+        Some(match e {
+            Element::Groesse(g) => {
+                let rolle = if bekannt.contains(&g) {
+                    BildRolle::Bekannt
+                } else if gesucht.contains(&g) {
+                    BildRolle::Gesucht
+                } else {
+                    BildRolle::Zwischen
+                };
+                KnotenArt::Groesse {
+                    name: GroesseName::neu(self.modell.name(g)?),
+                    kurz: self.modell.herkunft(g)?.name().to_owned(),
+                    rolle,
+                }
+            }
+            Element::Block(b) => {
+                let name = crate::frage::kennung(&self.frage.blockname(b));
+                let kurz = match b {
+                    Blockkennung::Modell(id) => self.modell.block_herkunft(id)?.name().to_owned(),
+                    Blockkennung::Zusatz(_) => name.name().to_string(),
+                };
+                KnotenArt::Block { name, kurz }
+            }
+        })
+    }
+}
+
+/// Pfad eines Teils als Kennung auf der Leitung.
+pub(crate) fn teil_pfad(modell: &Modell, t: TeilId) -> TeilPfad {
+    let namen: Vec<TeilName> = modell
+        .teil(t)
+        .map(|k| {
+            k.pfad()
+                .iter()
+                .filter_map(|p| modell.teil(*p))
+                .map(|p| TeilName::neu(p.name()))
+                .collect()
+        })
+        .unwrap_or_default();
+    pfad_aus(&namen)
 }
 
 /// Zeilen und Spalten bleiben unter [`GRENZE_BILD`] und sind in `f64` exakt.

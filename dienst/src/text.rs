@@ -3,12 +3,29 @@
 
 use std::fmt::Write as _;
 
-use protokoll::{Art, BlockForm, BlockInfo, BlockName, Blockkennung, GroesseInfo, GroesseName};
-use wirknetz_kern::{Ausdruck, Block, Groesse, GroesseId, Inhalt, Modell, Zusatzblock};
+use protokoll::{
+    Art, BlockForm, BlockInfo, BlockName, Blockkennung, GroesseInfo, GroesseName, Herkunft,
+    TeilName,
+};
+use wirknetz_kern::{Ausdruck, BlockId, GroesseId, Inhalt, Modell, Zusatzblock};
 
-/// Angaben zu einer Größe.
-pub(crate) fn groesse_info(groesse: &Groesse) -> GroesseInfo {
-    GroesseInfo {
+/// Herkunft auf der Leitung: Namen der Teile statt ihrer Kennungen.
+pub(crate) fn herkunft(modell: &Modell, h: wirknetz_kern::Herkunft<'_>) -> Herkunft {
+    Herkunft {
+        pfad: h
+            .pfad()
+            .iter()
+            .filter_map(|t| modell.teil(*t))
+            .map(|t| TeilName::neu(t.name()))
+            .collect(),
+        name: h.name().to_owned(),
+    }
+}
+
+/// Angaben zu einer Größe, `None` bei fremder Kennung.
+pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo> {
+    let groesse = modell.groesse(id)?;
+    Some(GroesseInfo {
         name: GroesseName::neu(groesse.name()),
         einheit: groesse.einheit().to_owned(),
         art: match groesse.art() {
@@ -22,11 +39,13 @@ pub(crate) fn groesse_info(groesse: &Groesse) -> GroesseInfo {
             unten: b.untere(),
             oben: b.obere(),
         }),
-    }
+        herkunft: herkunft(modell, modell.herkunft(id)?),
+    })
 }
 
-/// Angaben zu einem Block mit seinem Inhalt als Text.
-pub(crate) fn block_info(modell: &Modell, block: &Block) -> BlockInfo {
+/// Angaben zu einem Block mit seinem Inhalt als Text, `None` bei fremder Kennung.
+pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
+    let block = modell.block(id)?;
     let name = |g: GroesseId| modell.name(g).unwrap_or("?");
     let liste = |gs: &[GroesseId]| gs.iter().map(|g| name(*g)).collect::<Vec<_>>().join(", ");
     let (form, formel) = match block.inhalt() {
@@ -58,11 +77,12 @@ pub(crate) fn block_info(modell: &Modell, block: &Block) -> BlockInfo {
             format!("{} <= {}", formel(modell, links), formel(modell, rechts)),
         ),
     };
-    BlockInfo {
+    Some(BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
         form,
         formel,
-    }
+        herkunft: herkunft(modell, modell.block_herkunft(id)?),
+    })
 }
 
 /// Angaben zu einem Zusatzblock, die Formel wie eingegeben.
@@ -75,6 +95,7 @@ pub(crate) fn zusatz_info(block: &Zusatzblock) -> BlockInfo {
             BlockForm::Ungleichung
         },
         formel: block.formel().to_owned(),
+        herkunft: Herkunft::direkt(block.name()),
     }
 }
 
@@ -149,8 +170,8 @@ mod tests {
              block X: a = b*c^2/6 - (b - c) + -(b + c)*2^-1 + sin(a/b)/(b*c)\n",
         )
         .unwrap();
-        let block = modell.bloecke().iter().next().unwrap().1;
-        let info = block_info(&modell, block);
+        let (id, block) = modell.bloecke().iter().next().unwrap();
+        let info = block_info(&modell, id).unwrap();
         assert_eq!(
             info.formel,
             "a = b*c^2/6 - (b - c) + -(b + c)*2^-1 + sin(a/b)/(b*c)"

@@ -3,9 +3,10 @@
 use std::collections::BTreeSet;
 
 use protokoll::{
-    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BlockName, Ergebnis,
-    Exponent, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis, NachweisStand, Reichweite,
-    Richtung, Rolle, Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wirkung, Zustand,
+    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BildAnfrage, BlockName,
+    Blockbild, Ergebnis, Exponent, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis,
+    NachweisStand, Reichweite, Richtung, Rolle, Startauskunft, Stuetze, Stuetzen, Verzeichnis,
+    Wirkung, Zustand,
 };
 use wirknetz_kern::{
     Belegung, BlockId, Blockkennung, Blockname, GepruefteFrage, GroesseId, Modell, Ort,
@@ -35,13 +36,24 @@ impl Bestand {
         let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
             text: f.to_string(),
         })?;
-        let blockbild =
-            bild::blockbild(&geprueft, &geladen.struktur).ok_or_else(|| FrageFehler::Intern {
-                text: "Blockbild nicht berechenbar".to_owned(),
-            })?;
-
         Uebersetzer::neu(geladen, geprueft.zusatzbloecke())
-            .antwort(frage, &geprueft, &loesung, &antwort, blockbild)
+            .antwort(frage, &geprueft, &loesung, &antwort)
+    }
+
+    /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen. Gerechnet wird
+    /// nicht; das Bild folgt aus der Struktur.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`], ohne Rechenfehler.
+    pub fn blockbild(&self, anfrage: &BildAnfrage) -> Result<Blockbild, FrageFehler> {
+        let Vorbereitet {
+            geladen, geprueft, ..
+        } = self.bereite_vor(&anfrage.frage)?;
+        bild::blockbild(&geprueft, &geladen.struktur, &anfrage.offen).ok_or_else(|| {
+            FrageFehler::Intern {
+                text: "Blockbild nicht berechenbar".to_owned(),
+            }
+        })
     }
 
     /// Prüft die Frage gegen das Modell und baut die Belegung des Orts: Werte des
@@ -217,14 +229,12 @@ impl<'g> Uebersetzer<'g> {
             groessen: self
                 .verzeichnis_g
                 .iter()
-                .filter_map(|id| modell.groesse(*id))
-                .map(groesse_info)
+                .filter_map(|id| groesse_info(modell, *id))
                 .collect(),
             bloecke: self
                 .verzeichnis_b
                 .iter()
-                .filter_map(|id| modell.block(*id))
-                .map(|b| block_info(modell, b))
+                .filter_map(|id| block_info(modell, *id))
                 .chain(
                     self.verzeichnis_z
                         .iter()
@@ -263,22 +273,6 @@ impl<'g> Uebersetzer<'g> {
                 Ok(protokoll::Blockkennung::Zusatz(BlockName::neu(
                     block.name(),
                 )))
-            }
-        }
-    }
-
-    /// Nimmt einen Block des Blockbilds ins Verzeichnis auf.
-    fn merke_block(&mut self, name: &protokoll::Blockkennung) {
-        match name {
-            protokoll::Blockkennung::Modell(n) => {
-                if let Some(id) = self.modell().block_id(n.als_str()) {
-                    self.verzeichnis_b.insert(id);
-                }
-            }
-            protokoll::Blockkennung::Zusatz(n) => {
-                if let Some((id, _)) = self.zusatz.iter().find(|(_, b)| b.name() == n.als_str()) {
-                    self.verzeichnis_z.insert(id);
-                }
             }
         }
     }
@@ -340,7 +334,6 @@ impl<'g> Uebersetzer<'g> {
         geprueft: &GepruefteFrage<'_>,
         loesung: &wirknetz_kern::Loesung<'_, '_>,
         antwort: &wirknetz_kern::Antwort,
-        blockbild: protokoll::Blockbild,
     ) -> Result<Antwort, FrageFehler> {
         let ergebnisse = antwort
             .ergebnisse()
@@ -380,18 +373,6 @@ impl<'g> Uebersetzer<'g> {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let nachweise = self.nachweise(antwort)?;
-        if let protokoll::Blockbild::Bild(lage) = &blockbild {
-            for knoten in &lage.knoten {
-                match &knoten.art {
-                    protokoll::KnotenArt::Groesse { name, .. } => {
-                        if let Some(id) = self.modell().groesse_id(name.als_str()) {
-                            self.verzeichnis_g.insert(id);
-                        }
-                    }
-                    protokoll::KnotenArt::Block { name } => self.merke_block(name),
-                }
-            }
-        }
         let ungenutzte_zusatzbloecke = geprueft
             .ungenutzte_zusatzbloecke()
             .iter()
@@ -411,7 +392,6 @@ impl<'g> Uebersetzer<'g> {
             ergebnisse,
             stuetzen,
             nachweise,
-            blockbild,
             verzeichnis,
             ungenutzte_zusatzbloecke,
         })

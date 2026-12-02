@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::bild::Blockbild;
+use crate::herkunft::Herkunft;
 use crate::kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName};
 
 /// Eine begrenzte Liste: höchstens [`crate::HOECHSTENS`] Einträge und die Gesamtzahl.
@@ -80,6 +80,8 @@ pub struct GroesseInfo {
     pub beschreibung: String,
     /// Bereich, falls im Modell angegeben.
     pub bereich: Option<Bereich>,
+    /// Herkunft aus Teilen.
+    pub herkunft: Herkunft,
 }
 
 /// Bereich einer Größe: untere und obere Grenze, beide positiv.
@@ -115,6 +117,8 @@ pub struct BlockInfo {
     pub form: BlockForm,
     /// Inhalt als Text, etwa `W = b*h^2/6`.
     pub formel: String,
+    /// Herkunft aus Teilen; ein Zusatzblock steht direkt in der Frage.
+    pub herkunft: Herkunft,
 }
 
 /// Warum ein Modell nicht geladen ist.
@@ -381,8 +385,6 @@ pub struct Antwort {
     pub stuetzen: Vec<Stuetzen>,
     /// Reichweite je Nachweis.
     pub nachweise: Vec<Nachweis>,
-    /// Blockbild des Ausschnitts.
-    pub blockbild: Blockbild,
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
     /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
     pub ungenutzte_zusatzbloecke: Vec<BlockName>,

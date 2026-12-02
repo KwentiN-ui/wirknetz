@@ -1,11 +1,15 @@
 //! Die geladenen Modelle des Servers.
 
 use protokoll::{
-    BlockInfo, FrageFehler, GroesseInfo, GroesseName, Kennung, LadeFehler, Liste, ModellEintrag,
-    ModellName, ModellZustand, PunktInfo, PunktName, PunktWert, SuchAnfrage,
+    BlockInfo, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName, Kennung, LadeFehler, Liste,
+    ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert, SuchAnfrage,
+    TeilInfo, TeilName,
 };
-use wirknetz_kern::{BlockId, Inhalt, Modell, Struktur, lies_modell};
+use std::collections::HashMap;
 
+use wirknetz_kern::{BlockId, GroesseId, Inhalt, Modell, Struktur, TeilId, lies_modell};
+
+use crate::bild::teil_pfad;
 use crate::text::{block_info, groesse_info};
 
 /// Inhalt einer Modelldatei, wie der Server sie vorfindet.
@@ -33,14 +37,27 @@ impl Geladen {
         // Meilenstein nicht zur Laufzeit. So kann die `Struktur` das Modell ohne
         // Selbstreferenz und ohne `unsafe` leihen.
         let modell: &'static Modell = Box::leak(Box::new(modell));
+        // Gleichgesetzte Größen sind auch unter ihren Namen in den Teilen zu finden.
+        let mut innen: HashMap<GroesseId, String> = HashMap::new();
+        for (t, teil) in modell.teile().iter() {
+            let pfad = teil_pfad(modell, t);
+            for (name, aussen) in teil.gleichgesetzt() {
+                let text = innen.entry(aussen).or_default();
+                text.push('\n');
+                text.push_str(pfad.als_str());
+                text.push(protokoll::PFAD_TRENNER);
+                text.push_str(name);
+            }
+        }
         let suchtext_groessen = modell
             .groessen()
             .iter()
-            .map(|(_, g)| {
+            .map(|(id, g)| {
                 suchform(&format!(
-                    "{}\n{}",
+                    "{}\n{}{}",
                     g.name(),
-                    g.beschreibung().unwrap_or_default()
+                    g.beschreibung().unwrap_or_default(),
+                    innen.get(&id).map_or("", String::as_str)
                 ))
             })
             .collect();
@@ -54,9 +71,9 @@ impl Geladen {
                 | Inhalt::Staerke { .. }
                 | Inhalt::Gleichung { .. } => false,
             })
-            .map(|(id, b)| {
-                let info = block_info(modell, b);
-                (id, suchform(&format!("{}\n{}", info.name, info.formel)))
+            .filter_map(|(id, _)| {
+                let info = block_info(modell, id)?;
+                Some((id, suchform(&format!("{}\n{}", info.name, info.formel))))
             })
             .collect();
         Self {
@@ -167,7 +184,7 @@ impl Bestand {
                 .iter()
                 .zip(&geladen.suchtext_groessen)
                 .filter(|(_, text)| text.contains(&nadel))
-                .map(|((_, g), _)| groesse_info(g))
+                .filter_map(|((id, _), _)| groesse_info(geladen.modell, id))
                 .filter(|info| anfrage.art.is_none_or(|art| art == info.art))
                 .filter(|info| !anfrage.ohne.contains(&info.name)),
         ))
@@ -185,9 +202,17 @@ impl Bestand {
                 .suchtext_nachweise
                 .iter()
                 .filter(|(_, text)| text.contains(&nadel))
-                .filter_map(|(id, _)| geladen.modell.block(*id))
-                .map(|b| block_info(geladen.modell, b)),
+                .filter_map(|(id, _)| block_info(geladen.modell, *id)),
         ))
+    }
+
+    /// Baum der Teile eines Modells, die obersten in der Reihenfolge der Datei.
+    ///
+    /// # Errors
+    /// Unbekanntes oder nicht geladenes Modell.
+    pub fn teile(&self, modell: &ModellName) -> Result<Vec<TeilInfo>, FrageFehler> {
+        let m = self.geladen(modell)?.modell;
+        Ok(m.oberste_teile().filter_map(|t| teil_info(m, t)).collect())
     }
 
     /// Punkte eines Modells mit ihren Werten (Anfrage 3).
@@ -200,8 +225,8 @@ impl Bestand {
         Ok(Liste::aus(m.punkte().iter().map(|p| PunktInfo {
             name: PunktName::neu(p.name()),
             werte: Liste::aus(p.werte().iter().filter_map(|(g, wert)| {
-                m.groesse(*g).map(|groesse| PunktWert {
-                    groesse: groesse_info(groesse),
+                groesse_info(m, *g).map(|groesse| PunktWert {
+                    groesse,
                     wert: *wert,
                 })
             })),
@@ -224,8 +249,7 @@ impl Bestand {
                 geladen
                     .modell
                     .groesse_id(n.als_str())
-                    .and_then(|id| geladen.modell.groesse(id))
-                    .map(groesse_info)
+                    .and_then(|id| groesse_info(geladen.modell, id))
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(n.clone())))
             })
             .collect()
@@ -247,12 +271,37 @@ impl Bestand {
                 geladen
                     .modell
                     .block_id(n.als_str())
-                    .and_then(|id| geladen.modell.block(id))
-                    .map(|b| block_info(geladen.modell, b))
+                    .and_then(|id| block_info(geladen.modell, id))
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(n.clone())))
             })
             .collect()
     }
+}
+
+/// Ein Teil mit seinen Kindern.
+fn teil_info(modell: &Modell, t: TeilId) -> Option<TeilInfo> {
+    let teil = modell.teil(t)?;
+    Some(TeilInfo {
+        pfad: teil_pfad(modell, t),
+        name: TeilName::neu(teil.name()),
+        baustein: teil.baustein().to_owned(),
+        groessen: teil.groessen().len(),
+        bloecke: teil.bloecke().len(),
+        gleichgesetzt: teil
+            .gleichgesetzt()
+            .filter_map(|(innen, aussen)| {
+                Some(Gleichsetzung {
+                    innen: innen.to_owned(),
+                    aussen: GroesseName::neu(modell.name(aussen)?),
+                })
+            })
+            .collect(),
+        kinder: teil
+            .kinder()
+            .iter()
+            .filter_map(|k| teil_info(modell, *k))
+            .collect(),
+    })
 }
 
 /// Form eines Texts für die Suche: klein geschrieben, Doppelgänger gefaltet (µ wie μ).

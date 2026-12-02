@@ -15,6 +15,7 @@ mod antwort;
 mod bild;
 mod fehler;
 mod frage;
+mod herkunft;
 mod kennung;
 mod verlauf;
 
@@ -28,12 +29,17 @@ pub use antwort::{
     Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Startauskunft, Stuetze,
     Stuetzen, Verzeichnis, Wirkung, Zustand,
 };
-pub use bild::{BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage};
+pub use bild::{
+    BildAnfrage, BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage, Rahmen,
+};
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{
     Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_ungleichung, zusatz_name,
 };
-pub use kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName};
+pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
+pub use kennung::{
+    BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName, TeilName, TeilPfad,
+};
 pub use verlauf::{
     AmRand, Kreuzung, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL,
     VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt,

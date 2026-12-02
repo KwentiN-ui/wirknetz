@@ -27,7 +27,7 @@ impl Bestand {
                 spalten: r
                     .spalten()
                     .iter()
-                    .filter_map(|g| m.groesse(*g).map(groesse_info))
+                    .filter_map(|g| groesse_info(m, *g))
                     .collect(),
                 zeilen: Liste::begrenzt(
                     r.zeilen()
@@ -62,9 +62,11 @@ impl Bestand {
             m.groessen()
                 .iter()
                 .filter(|(_, g)| g.art() == Some(wirknetz_kern::Art::Unsicher))
-                .map(|(_, g)| StartVorschlag {
-                    groesse: groesse_info(g),
-                    start: g.bereich().map_or(1.0, |b| b.mitte()),
+                .filter_map(|(id, g)| {
+                    Some(StartVorschlag {
+                        groesse: groesse_info(m, id)?,
+                        start: g.bereich().map_or(1.0, |b| b.mitte()),
+                    })
                 }),
         ))
     }
@@ -147,7 +149,7 @@ impl Bestand {
         let verzeichnis = Verzeichnis {
             groessen: genannt
                 .iter()
-                .filter_map(|g| modell.groesse(*g).map(groesse_info))
+                .filter_map(|g| groesse_info(modell, *g))
                 .collect(),
             bloecke: Vec::new(),
         };

@@ -11,8 +11,8 @@ use std::time::Instant;
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    Blockbild, Eintrag, Frage, GroesseName, KnotenArt, Lage, ModellName, PunktName, Rolle,
-    SuchAnfrage,
+    BildAnfrage, Blockbild, Eintrag, Frage, GroesseName, KnotenArt, Lage, ModellName, PunktName,
+    Rolle, SuchAnfrage,
 };
 
 const MESSGERAET: &str = include_str!("../../modelle/messgeraet.wn");
@@ -47,8 +47,17 @@ fn frage_a() -> Frage {
     }
 }
 
+fn blockbild(bestand: &Bestand, frage: &Frage) -> Blockbild {
+    bestand
+        .blockbild(&BildAnfrage {
+            frage: frage.clone(),
+            offen: Vec::new(),
+        })
+        .unwrap()
+}
+
 fn bild(bestand: &Bestand, frage: &Frage) -> Lage {
-    match bestand.frage(frage).unwrap().blockbild {
+    match blockbild(bestand, frage) {
         Blockbild::Bild(lage) => lage,
         Blockbild::ZuGross { knoten, .. } => panic!("kein Bild bei {knoten} Knoten"),
     }
@@ -68,7 +77,8 @@ fn blockbild_frage_a() {
     for k in &lage.knoten {
         let neu = match &k.art {
             KnotenArt::Groesse { name, .. } => groessen.insert(name.to_string()),
-            KnotenArt::Block { name } => bloecke.insert(name.to_string()),
+            KnotenArt::Block { name, .. } => bloecke.insert(name.to_string()),
+            KnotenArt::Teil { .. } => panic!("Teil in einem Modell ohne Teile"),
         };
         assert!(neu, "doppelt: {:?}", k.art);
     }
@@ -110,7 +120,8 @@ fn blockbild_frage_a() {
         .filter(|k| drin(k))
         .map(|k| match &k.art {
             KnotenArt::Groesse { name, .. } => name.to_string(),
-            KnotenArt::Block { name } => name.to_string(),
+            KnotenArt::Block { name, .. } => name.to_string(),
+            KnotenArt::Teil { pfad, .. } => pfad.to_string(),
         })
         .collect();
     let soll: HashSet<String> = ring
@@ -189,8 +200,9 @@ fn kette_mit_100_000_bloecken() {
     let t = Instant::now();
     let gross = bestand.frage(&kettenfrage(100, 166)).unwrap();
     let frage_gross = t.elapsed();
+    assert!(gross.ausschnitt.bloecke > 100);
     assert!(matches!(
-        gross.blockbild,
+        blockbild(&bestand, &kettenfrage(100, 166)),
         Blockbild::ZuGross { knoten, .. } if knoten > protokoll::GRENZE_BILD
     ));
 
@@ -198,7 +210,10 @@ fn kette_mit_100_000_bloecken() {
     let t = Instant::now();
     let klein = bestand.frage(&kettenfrage(RINGE - 3, RINGE)).unwrap();
     let frage_klein = t.elapsed();
-    assert!(matches!(klein.blockbild, Blockbild::Bild(_)));
+    assert!(matches!(
+        blockbild(&bestand, &kettenfrage(RINGE - 3, RINGE)),
+        Blockbild::Bild(_)
+    ));
     assert!((klein.ergebnisse[0].wert - 1.0).abs() < 1e-9);
 
     println!(
