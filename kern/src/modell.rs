@@ -28,9 +28,22 @@ pub enum Art {
     Unsicher,
 }
 
-/// Geschlossener Bereich mit endlichen Grenzen und `0 < untere <= obere`.
+/// Wertart einer Größe: ob sie nur positive Werte hat oder auch null und negative.
 ///
-/// Die untere Grenze ist positiv, solange der Rechenkern nur positive Werte kennt.
+/// Eine Größe ist [`Wertart::MitVorzeichen`] genau dann, wenn ihr Bereich eine untere
+/// Grenze von null oder darunter hat; ohne Bereich ist sie [`Wertart::Positiv`]. Der Löser
+/// rechnet positive Größen in `ln x`, Größen mit Vorzeichen in `x` bezogen auf die Breite
+/// ihres Bereichs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Wertart {
+    /// Nur positive Werte (der Normalfall).
+    Positiv,
+    /// Auch null und negative Werte; der Bereich gibt den Maßstab.
+    MitVorzeichen,
+}
+
+/// Geschlossener Bereich mit endlichen Grenzen. Mit positiver unterer Grenze gilt
+/// `untere <= obere` (Wertart positiv), sonst `untere < obere` (Wertart mit Vorzeichen).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bereich {
     untere: f64,
@@ -41,20 +54,33 @@ impl Bereich {
     /// Prüft und legt einen Bereich an.
     ///
     /// # Errors
-    /// [`ModellFehler::BereichVerkehrt`], wenn `untere > obere`,
-    /// [`ModellFehler::BereichNichtPositiv`], wenn `untere <= 0`,
+    /// [`ModellFehler::BereichVerkehrt`], wenn `untere > obere` oder, bei einer unteren
+    /// Grenze von null oder darunter, `untere == obere` (der Bereich gäbe keinen Maßstab),
     /// [`ModellFehler::NichtEndlich`], wenn eine Grenze nicht endlich ist.
     pub fn neu(untere: f64, obere: f64) -> Result<Self, ModellFehler> {
         if !untere.is_finite() || !obere.is_finite() {
             return Err(ModellFehler::NichtEndlich);
         }
-        if untere > obere {
+        if untere > obere || (untere <= 0.0 && untere >= obere) {
             return Err(ModellFehler::BereichVerkehrt { untere, obere });
         }
-        if untere <= 0.0 {
-            return Err(ModellFehler::BereichNichtPositiv { untere });
-        }
         Ok(Self { untere, obere })
+    }
+
+    /// Wertart der Größen mit diesem Bereich.
+    #[must_use]
+    pub fn wertart(&self) -> Wertart {
+        if self.untere > 0.0 {
+            Wertart::Positiv
+        } else {
+            Wertart::MitVorzeichen
+        }
+    }
+
+    /// Breite `obere - untere`.
+    #[must_use]
+    pub fn breite(&self) -> f64 {
+        self.obere - self.untere
     }
 
     /// Untere Grenze.
@@ -69,10 +95,14 @@ impl Bereich {
         self.obere
     }
 
-    /// Geometrisches Mittel der Grenzen.
+    /// Mitte im Maß der Wertart: geometrisches Mittel der Grenzen für positive Größen,
+    /// arithmetisches für Größen mit Vorzeichen.
     #[must_use]
     pub fn mitte(&self) -> f64 {
-        (self.untere * self.obere).sqrt()
+        match self.wertart() {
+            Wertart::Positiv => (self.untere * self.obere).sqrt(),
+            Wertart::MitVorzeichen => 0.5 * (self.untere + self.obere),
+        }
     }
 
     /// `true`, wenn der Wert im Bereich liegt (Grenzen eingeschlossen).
@@ -171,6 +201,13 @@ impl Groesse {
     #[must_use]
     pub fn bereich(&self) -> Option<Bereich> {
         self.bereich
+    }
+
+    /// Wertart: mit Vorzeichen genau dann, wenn der Bereich eine untere Grenze von null
+    /// oder darunter hat.
+    #[must_use]
+    pub fn wertart(&self) -> Wertart {
+        self.bereich.map_or(Wertart::Positiv, |b| b.wertart())
     }
 
     /// Beschreibung, falls angegeben.
@@ -484,11 +521,6 @@ pub enum ModellFehler {
         /// Obere Grenze.
         obere: f64,
     },
-    /// Ein Bereich hat eine untere Grenze von null oder darunter.
-    BereichNichtPositiv {
-        /// Untere Grenze.
-        untere: f64,
-    },
     /// Eine Zahl ist nicht endlich.
     NichtEndlich,
     /// Ein Punkt nennt dieselbe Größe mehrfach.
@@ -576,10 +608,6 @@ impl fmt::Display for ModellFehler {
                     "Bereich {untere}..{obere}: untere Grenze liegt über der oberen"
                 )
             }
-            Self::BereichNichtPositiv { untere } => write!(
-                f,
-                "Bereich mit unterer Grenze {untere}: vorerst rechnet der Kern nur mit positiven Werten"
-            ),
             Self::NichtEndlich => write!(f, "Zahl ist nicht endlich"),
             Self::DoppelterPunktwert { punkt, groesse } => {
                 write!(f, "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach")
@@ -1220,7 +1248,7 @@ impl ModellBauer {
         pruefe_daten(
             &eintrag.name,
             eintrag.spalten.len(),
-            unschaerfe.iter().flatten().copied(),
+            unschaerfe.iter().flatten().map(|u| (*u, Wertart::Positiv)),
             unschaerfe.len(),
         )?;
         eintrag.unschaerfe = unschaerfe;
@@ -1237,14 +1265,17 @@ impl ModellBauer {
         reihe: DatenreiheId,
         zeile: Vec<Zelle>,
     ) -> Result<(), ModellFehler> {
+        let groessen = &self.modell.groessen;
         let eintrag = self
             .modell
             .datenreihen
             .get_mut(reihe)
             .ok_or(ModellFehler::FremdeDatenreihe { reihe })?;
-        let zahlen = zeile
-            .iter()
-            .flat_map(|z| std::iter::once(z.wert).chain(z.unschaerfe));
+        // Werte in der Wertart ihrer Spalte, Unschärfen immer positiv.
+        let zahlen = zeile.iter().zip(&eintrag.spalten).flat_map(|(z, g)| {
+            let wertart = groessen.get(*g).map_or(Wertart::Positiv, Groesse::wertart);
+            std::iter::once((z.wert, wertart)).chain(z.unschaerfe.map(|u| (u, Wertart::Positiv)))
+        });
         pruefe_daten(&eintrag.name, eintrag.spalten.len(), zahlen, zeile.len())?;
         eintrag.zellen.extend(zeile);
         Ok(())
@@ -1257,11 +1288,12 @@ impl ModellBauer {
     }
 }
 
-/// Prüft Zahl und Werte einer Zeile oder Unschärfe-Angabe einer Datenreihe.
+/// Prüft Zahl und Werte einer Zeile oder Unschärfe-Angabe einer Datenreihe. Jeder Wert
+/// kommt mit der Wertart, in der er liegen muss: positiv oder beliebig endlich.
 fn pruefe_daten(
     reihe: &str,
     erwartet: usize,
-    zahlen: impl Iterator<Item = f64>,
+    zahlen: impl Iterator<Item = (f64, Wertart)>,
     gefunden: usize,
 ) -> Result<(), ModellFehler> {
     if gefunden != erwartet {
@@ -1271,11 +1303,11 @@ fn pruefe_daten(
             gefunden,
         });
     }
-    for wert in zahlen {
+    for (wert, wertart) in zahlen {
         if !wert.is_finite() {
             return Err(ModellFehler::NichtEndlich);
         }
-        if wert <= 0.0 {
+        if wert <= 0.0 && wertart == Wertart::Positiv {
             return Err(ModellFehler::DatenNichtPositiv {
                 reihe: reihe.to_owned(),
                 wert,

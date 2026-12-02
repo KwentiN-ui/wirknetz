@@ -192,23 +192,39 @@ fn intern() -> FrageFehler {
     }
 }
 
-pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Abstand {
-    match a {
-        wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => Abstand::Faktor(f),
-        wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
-        wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => Abstand::KeinEinfluss,
+/// Bis das Protokoll Größen mit Vorzeichen abbildet: ein klarer Fehler statt einer Zahl
+/// in falscher Form.
+pub(crate) fn vorzeichen_fehlt() -> FrageFehler {
+    FrageFehler::Rechnen {
+        betroffen: betroffen(&[], &[]),
+        text: "Größen mit Vorzeichen zeigt die Oberfläche noch nicht".to_owned(),
     }
 }
 
-fn exponent(e: wirknetz_kern::Exponent) -> Exponent {
-    Exponent {
+pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Result<Abstand, FrageFehler> {
+    Ok(match a {
+        wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => Abstand::Faktor(f),
+        wirknetz_kern::AbstandErsterOrdnung::Wert(_) => return Err(vorzeichen_fehlt()),
+        wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
+        wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => Abstand::KeinEinfluss,
+    })
+}
+
+fn exponent(e: wirknetz_kern::Einfluss) -> Result<Exponent, FrageFehler> {
+    match e.form() {
+        wirknetz_kern::Wirkform::Exponent => {}
+        wirknetz_kern::Wirkform::RelativJeEinheit
+        | wirknetz_kern::Wirkform::EinheitenJeRelativ
+        | wirknetz_kern::Wirkform::Steigung => return Err(vorzeichen_fehlt()),
+    }
+    Ok(Exponent {
         wert: e.wert(),
         richtung: match e.richtung() {
             wirknetz_kern::Richtung::Steigt => Richtung::Steigt,
             wirknetz_kern::Richtung::Faellt => Richtung::Faellt,
             wirknetz_kern::Richtung::KeinEinfluss => Richtung::KeinEinfluss,
         },
-    }
+    })
 }
 
 impl<'g> Uebersetzer<'g> {
@@ -299,8 +315,8 @@ impl<'g> Uebersetzer<'g> {
             .nachweise()
             .iter()
             .map(|n| {
-                let stand = match n.reichweite() {
-                    Ok(r) => NachweisStand::Bewertet(Reichweite {
+                let stand = match n.bewertung() {
+                    Ok(wirknetz_kern::Bewertung::Auslastung(r)) => NachweisStand::Bewertet(Reichweite {
                         links: r.links(),
                         rechts: r.rechts(),
                         auslastung: r.auslastung(),
@@ -311,11 +327,14 @@ impl<'g> Uebersetzer<'g> {
                         abstaende: self.liste(r.abstaende(), |s, a| {
                             Ok(AbstandErsterOrdnung {
                                 bekannt: s.g(a.bekannt())?,
-                                exponent: exponent(a.exponent()),
-                                abstand: abstand(a.abstand()),
+                                exponent: exponent(a.einfluss())?,
+                                abstand: abstand(a.abstand())?,
                             })
                         })?,
                     }),
+                    Ok(wirknetz_kern::Bewertung::Abstand(_)) => NachweisStand::NichtBewertbar {
+                        text: "Nachweis mit einer Größe mit Vorzeichen: den Abstand zeigt die Oberfläche noch nicht".to_owned(),
+                    },
                     Err(f) => NachweisStand::NichtBewertbar {
                         text: f.to_string(),
                     },
@@ -377,7 +396,7 @@ impl<'g> Uebersetzer<'g> {
                     wirkungen: self.liste(e.wirkungen(), |s, w| {
                         Ok(Wirkung {
                             bekannt: s.g(w.bekannt())?,
-                            exponent: exponent(w.exponent()),
+                            exponent: exponent(w.einfluss())?,
                             waage: s.liste(w.waage(), |s, b| {
                                 Ok(Beitrag {
                                     block: s.b(b.block())?,
@@ -398,7 +417,7 @@ impl<'g> Uebersetzer<'g> {
                     liste: self.liste(s.liste(), |u, st| {
                         Ok(Stuetze {
                             bekannt: u.g(st.bekannt())?,
-                            exponent: exponent(st.exponent()),
+                            exponent: exponent(st.einfluss())?,
                         })
                     })?,
                 })
@@ -516,7 +535,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
-        RechenFehler::NichtAuswertbar { bloecke }
+        RechenFehler::NichtAuswertbar { bloecke, .. }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {
             let alle: Vec<&Blockname> = bloecke.iter().collect();

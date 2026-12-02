@@ -5,17 +5,24 @@
 //! Größe seines Ausschnitts. [`Ort::loese`] löst die Teile der Frage nacheinander und
 //! bestimmt die Exponenten; das Ergebnis ist eine [`Loesung`].
 //!
-//! **Skalierung.** Unbekannte werden in `ln x` geführt. Eine Zeile `links = rechts` mit
-//! gleichem Vorzeichen beider Seiten wird als `ln(links/rechts) = 0` gerechnet, sonst
-//! wird durch `max(|links|, |rechts|)` geteilt. So arbeiten Größen von 1e-9 bis 1e11
-//! gemeinsam, und die Jacobi-Matrix enthält direkt die lokalen Exponenten.
-//! Größen mit Wert null oder negativem Wert werden vorerst mit Fehler abgelehnt.
+//! **Skalierung.** Positive Größen werden in `u = ln x` geführt, Größen mit Vorzeichen
+//! ([`Wertart::MitVorzeichen`]) in `u = x / b` mit der Breite `b` ihres Bereichs. Eine
+//! Zeile `links = rechts` nur über positive Größen mit gleichem Vorzeichen beider Seiten
+//! wird als `ln(links/rechts) = 0` gerechnet, sonst wird durch die Größenordnung der Seiten
+//! geteilt. So arbeiten Größen von 1e-9 bis 1e11 gemeinsam, und die Jacobi-Matrix enthält
+//! zwischen positiven Größen direkt die lokalen Exponenten.
+//!
+//! **Ohne Wert.** `ln`, `sqrt` und nicht ganzzahlige Potenzen negativer Werte, `ln(0)` und
+//! Teilen durch null haben keinen Wert. Im Löser verkürzt das den Schritt; scheitert ein
+//! Start daran, nennt [`RechenFehler::NichtAuswertbar`] die Blöcke und die Werte ihrer
+//! Größen.
 //!
 //! **Newton je Teil.** Exakte Jacobi-Matrix aus den symbolischen Ableitungen, Schritt
 //! durch Halbieren gedämpft, bis der Rest kleiner wird.
 //!
-//! **Exponenten** `d ln(gesucht) / d ln(bekannt)`: je gesuchter Größe eine adjungierte
-//! Lösung rückwärts über die Teile (`J_u^T λ = e_gesucht`, dann `-λ^T J_bekannt`).
+//! **Wirkungen** `d u(gesucht) / d u(bekannt)`: je gesuchter Größe eine adjungierte
+//! Lösung rückwärts über die Teile (`J_u^T λ = e_gesucht`, dann `-λ^T J_bekannt`). Zwischen
+//! positiven Größen ist das der Exponent; die Antwort rechnet die übrigen Formen daraus.
 //! Es entsteht nie eine volle Inverse; gelöst werden nur die kleinen Blöcke der Teile.
 //!
 //! Formeln werden für die innere Schleife in Programme in umgekehrter polnischer
@@ -25,9 +32,10 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
+use crate::antwort::{Einfluss, Wirkform};
 use crate::ausdruck::{Ausdruck, Funktion};
 use crate::id::GroesseId;
-use crate::modell::{Groesse, Punkt, Rand};
+use crate::modell::{Groesse, Punkt, Rand, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
 use crate::zusatz::{Blockkennung, Blockname};
 
@@ -37,7 +45,8 @@ const HOECHSTE_SCHRITTE: usize = 200;
 const HOECHSTE_HALBIERUNGEN: usize = 60;
 /// Ein Teil gilt als gelöst, wenn jede skalierte Zeile kleiner ist.
 const TOLERANZ: f64 = 1e-13;
-/// Ein Schritt in `ln x` wird auf diese Länge begrenzt (Faktor e^3 je Schritt).
+/// Ein Schritt in `u` wird auf diese Länge begrenzt (Faktor e^3 je Schritt in `ln x`, drei
+/// Bereichsbreiten für Größen mit Vorzeichen, die der Bereich ohnehin enger hält).
 const HOECHSTER_SCHRITT: f64 = 3.0;
 /// Höchstzahl weiterer Anläufe für einen Teil, der vom ersten Start aus scheitert.
 pub const HOECHSTE_ANLAEUFE: u32 = 16;
@@ -62,7 +71,7 @@ pub enum Start {
     /// Alle Unbekannten des Teils hatten einen Wert in der Belegung.
     Belegung,
     /// Mindestens eine Unbekannte startete in der Mitte ihres Bereichs (geometrisches
-    /// Mittel), keine bei 1.
+    /// Mittel für positive Größen, arithmetisches für Größen mit Vorzeichen), keine bei 1.
     Bereichsmitte,
     /// Mindestens eine Unbekannte ohne Wert und ohne Bereich startete bei 1.
     Eins,
@@ -121,7 +130,7 @@ pub enum RechenFehler {
         /// Name der Größe.
         name: String,
     },
-    /// Ein Wert ist null oder negativ; das Rechnen in `ln x` braucht positive Werte.
+    /// Ein Wert einer positiven Größe ist null oder negativ.
     NichtPositiv {
         /// Name der Größe.
         name: String,
@@ -159,10 +168,13 @@ pub enum RechenFehler {
         /// Name des Blocks.
         block: Blockname,
     },
-    /// Die Formeln eines Teils lassen sich am Startwert nicht auswerten.
+    /// Formeln eines Teils haben am Startwert keinen Wert (etwa Wurzel oder `ln` einer
+    /// negativen Zahl, Teilen durch null) oder keine endliche Ableitung.
     NichtAuswertbar {
-        /// Namen der Blöcke des Teils, Zusatzblöcke als solche gekennzeichnet.
+        /// Namen der Blöcke ohne Wert, Zusatzblöcke als solche gekennzeichnet.
         bloecke: Vec<Blockname>,
+        /// Die Größen dieser Blöcke mit ihrem Wert an der Stelle.
+        werte: Vec<(String, f64)>,
     },
     /// Die Jacobi-Matrix eines Teils ist singulär.
     Singulaer {
@@ -199,7 +211,7 @@ impl fmt::Display for RechenFehler {
             Self::NichtEndlich { name } => write!(f, "Wert von \"{name}\" ist nicht endlich"),
             Self::NichtPositiv { name, wert } => write!(
                 f,
-                "Wert {wert} von \"{name}\" ist nicht positiv; vorerst rechnet der Kern nur mit positiven Werten"
+                "Wert {wert} von \"{name}\" ist nicht positiv; null und negative Werte brauchen einen Bereich mit unterer Grenze von null oder darunter"
             ),
             Self::AusserhalbBereich {
                 name,
@@ -244,11 +256,18 @@ impl fmt::Display for RechenFehler {
                 Ok(())
             }
             Self::KeineGleichung { block } => write!(f, "{block} ist keine Gleichung"),
-            Self::NichtAuswertbar { bloecke } => write!(
-                f,
-                "Formeln nicht auswertbar am Startwert: {}",
-                namen(bloecke)
-            ),
+            Self::NichtAuswertbar { bloecke, werte } => {
+                write!(f, "Formeln ohne Wert in: {}", namen(bloecke))?;
+                if !werte.is_empty() {
+                    let werte: Vec<String> =
+                        werte.iter().map(|(n, w)| format!("{n} = {w}")).collect();
+                    write!(f, " bei {}", werte.join(", "))?;
+                }
+                write!(
+                    f,
+                    " (etwa Wurzel oder ln einer negativen Zahl, ln(0), Teilen durch null)"
+                )
+            }
             Self::Singulaer { bloecke } => {
                 write!(f, "Jacobi-Matrix singulär in: {}", namen(bloecke))
             }
@@ -280,6 +299,81 @@ impl fmt::Display for RechenFehler {
 }
 
 impl Error for RechenFehler {}
+
+/// Maß, in dem der Löser eine Größe führt: `u = ln x` oder `u = x / breite`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Mass {
+    /// Positive Größe, `u = ln x`.
+    Log,
+    /// Größe mit Vorzeichen, `u = x / breite` mit der Breite ihres Bereichs.
+    Linear {
+        /// Breite des Bereichs, positiv.
+        breite: f64,
+    },
+}
+
+impl Mass {
+    /// Maß einer Größe nach ihrer Wertart. Eine Größe mit Vorzeichen hat immer einen
+    /// Bereich; ohne ihn ist sie positiv.
+    pub(crate) fn von(groesse: Option<&Groesse>) -> Self {
+        match groesse.and_then(Groesse::bereich) {
+            Some(b) => match b.wertart() {
+                Wertart::Positiv => Self::Log,
+                Wertart::MitVorzeichen => Self::Linear { breite: b.breite() },
+            },
+            None => Self::Log,
+        }
+    }
+
+    /// Die Wertart zu diesem Maß.
+    pub(crate) fn wertart(self) -> Wertart {
+        match self {
+            Self::Log => Wertart::Positiv,
+            Self::Linear { .. } => Wertart::MitVorzeichen,
+        }
+    }
+
+    /// `u` zum Wert `x`.
+    pub(crate) fn u(self, x: f64) -> f64 {
+        match self {
+            Self::Log => x.ln(),
+            Self::Linear { breite } => x / breite,
+        }
+    }
+
+    /// Wert `x` zu `u`.
+    fn x(self, u: f64) -> f64 {
+        match self {
+            Self::Log => u.exp(),
+            Self::Linear { breite } => u * breite,
+        }
+    }
+
+    /// `dx / du` am Wert `x`.
+    pub(crate) fn dx_du(self, x: f64) -> f64 {
+        match self {
+            Self::Log => x,
+            Self::Linear { breite } => breite,
+        }
+    }
+
+    /// Wert nach einem Schritt `du` von `x0` aus.
+    fn schritt(self, x0: f64, du: f64) -> f64 {
+        match self {
+            Self::Log => x0 * du.exp(),
+            Self::Linear { breite } => x0 + du * breite,
+        }
+    }
+
+    /// Einheit der Wirkungsform: 1 für `ln x`, die Breite für `x / breite`. Eine Wirkung
+    /// `du_z / du_x` wird mit `einheit(z) / einheit(x)` zur Wirkung in ihrer Form.
+    pub(crate) fn einheit(self) -> f64 {
+        match self {
+            Self::Log => 1.0,
+            Self::Linear { breite } => breite,
+        }
+    }
+}
 
 /// Ein Befehl eines Programms in umgekehrter polnischer Notation.
 #[derive(Debug, Clone, Copy)]
@@ -334,6 +428,7 @@ impl Programm {
         };
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(x.abs())),
+            Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => {
                 Self::schreibe(ausdruck, index, ziel)?;
                 ziel.push(Befehl::Abs);
@@ -366,6 +461,7 @@ impl Programm {
         };
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(*x)),
+            Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(g) => {
                 ziel.push(Befehl::Wert(*index.get(g).ok_or(RechenFehler::Intern)?));
             }
@@ -430,15 +526,19 @@ struct Zeile {
     /// Größenordnung der Seiten (Beträge der Summanden), siehe [`Programm::betrag`].
     betrag_links: Programm,
     betrag_rechts: Programm,
-    /// Ableitungen von `links` und `rechts` nach jeder Größe der Zeile (dichter Index).
-    ableitungen: Vec<(usize, Programm, Programm)>,
+    /// Ableitungen von `links` und `rechts` nach jeder Größe der Zeile (dichter Index, Maß).
+    ableitungen: Vec<(usize, Mass, Programm, Programm)>,
+    /// Eine Größe der Zeile hat ein Vorzeichen: Die Zeile wird immer in der Form
+    /// [`Form::Skaliert`] gerechnet, denn ihre Seiten dürfen null werden und das Vorzeichen
+    /// wechseln, ohne dass die Form springt.
+    vorzeichen: bool,
 }
 
 /// Form, in der eine Zeile an einer Belegung gerechnet wird.
 #[derive(Debug, Clone, Copy)]
 enum Form {
-    /// Beide Seiten mit gleichem Vorzeichen: Rest `ln(links / rechts)`. Gut skaliert über
-    /// viele Größenordnungen, für Produkte und Potenzen linear in `ln x`.
+    /// Nur positive Größen, beide Seiten mit gleichem Vorzeichen: Rest `ln(links / rechts)`.
+    /// Gut skaliert über viele Größenordnungen, für Produkte und Potenzen linear in `ln x`.
     Log { links: f64, rechts: f64 },
     /// Sonst: Rest `(links - rechts) / skala`, `skala` aus den Beträgen der Summanden
     /// beider Seiten. Sie sättigt nicht, wenn eine Seite null oder fast null ist.
@@ -470,7 +570,7 @@ impl Zeile {
         let groesste = bl.max(br).max(l.abs()).max(r.abs());
         let skala = if groesste > 0.0 { groesste } else { 1.0 };
         let differenz = l - r;
-        let rest = if quotient > 0.0 && quotient.is_finite() {
+        let rest = if !self.vorzeichen && quotient > 0.0 && quotient.is_finite() {
             Rest {
                 wert: quotient.ln(),
                 form: Form::Log {
@@ -504,8 +604,8 @@ impl Zeile {
         wert.is_finite().then_some(wert)
     }
 
-    /// Ableitungen des Rests nach `ln x` jeder Größe, in der Form von `rest`.
-    fn ln_ableitungen(
+    /// Ableitungen des Rests nach `u` jeder Größe, in der Form von `rest`.
+    fn u_ableitungen(
         &self,
         werte: &[f64],
         rest: &Rest,
@@ -513,13 +613,13 @@ impl Zeile {
     ) -> Option<Vec<(usize, f64)>> {
         self.ableitungen
             .iter()
-            .map(|(i, dl, dr)| {
-                let x = *werte.get(*i)?;
+            .map(|(i, mass, dl, dr)| {
+                let dx_du = mass.dx_du(*werte.get(*i)?);
                 let dl = dl.wert(werte, stapel)?;
                 let dr = dr.wert(werte, stapel)?;
                 let d = match rest.form {
-                    Form::Log { links, rechts } => x * (dl / links - dr / rechts),
-                    Form::Skaliert { skala } => x * (dl - dr) / skala,
+                    Form::Log { links, rechts } => dx_du * (dl / links - dr / rechts),
+                    Form::Skaliert { skala } => dx_du * (dl - dr) / skala,
                 };
                 d.is_finite().then_some((*i, d))
             })
@@ -527,15 +627,17 @@ impl Zeile {
     }
 }
 
-/// Ein Ort: eine geprüfte Frage mit einem endlichen, positiven Wert für jede Größe ihres
-/// Ausschnitts (bekannte Werte und Startwerte der Unbekannten).
+/// Ein Ort: eine geprüfte Frage mit einem endlichen Wert für jede Größe ihres Ausschnitts
+/// (bekannte Werte und Startwerte der Unbekannten), positiv für positive Größen.
 #[derive(Debug, Clone)]
 pub struct Ort<'f, 'm> {
     frage: &'f GepruefteFrage<'m>,
     groessen: Vec<GroesseId>,
     index: HashMap<GroesseId, usize>,
     werte: Vec<f64>,
-    /// Bereich jeder Größe in `ln x`, falls angegeben.
+    /// Maß jeder Größe.
+    masse: Vec<Mass>,
+    /// Bereich jeder Größe in `u`, falls angegeben.
     grenzen: Vec<Option<(f64, f64)>>,
     /// Herkunft des Startwerts jeder Größe (bekannte: `Belegung`).
     herkunft: Vec<Start>,
@@ -546,8 +648,9 @@ impl<'f, 'm> Ort<'f, 'm> {
     ///
     /// Bekannte Größen brauchen einen Wert in ihrem Bereich. Für Unbekannte ist die
     /// Belegung ein Startwert und darf fehlen; dann startet die Größe in der Mitte ihres
-    /// Bereichs (geometrisches Mittel), ohne Bereich bei 1. Ein Startwert außerhalb des
-    /// Bereichs wird auf den nächsten Rand gesetzt.
+    /// Bereichs (siehe [`crate::Bereich::mitte`]), ohne Bereich bei 1. Ein Startwert außerhalb
+    /// des Bereichs wird auf den nächsten Rand gesetzt. Null und negative Werte sind nur für
+    /// Größen mit Vorzeichen erlaubt.
     ///
     /// # Errors
     /// [`RechenFehler::FehlenderWert`] für eine bekannte Größe ohne Wert,
@@ -559,16 +662,19 @@ impl<'f, 'm> Ort<'f, 'm> {
         let anzahl_bekannt = frage.bekannt_im_ausschnitt().len();
         let groessen: Vec<GroesseId> = frage.groessen_im_ausschnitt().collect();
         let mut werte = Vec::with_capacity(groessen.len());
+        let mut masse = Vec::with_capacity(groessen.len());
         let mut grenzen = Vec::with_capacity(groessen.len());
         let mut herkunft = Vec::with_capacity(groessen.len());
         for (position, &g) in groessen.iter().enumerate() {
             let name = || modell.name_oder_kennung(g);
-            let bereich = modell.groesse(g).and_then(Groesse::bereich);
+            let groesse = modell.groesse(g);
+            let bereich = groesse.and_then(Groesse::bereich);
+            let mass = Mass::von(groesse);
             let pruefe = |wert: f64| {
                 if !wert.is_finite() {
                     return Err(RechenFehler::NichtEndlich { name: name() });
                 }
-                if wert <= 0.0 {
+                if wert <= 0.0 && mass == Mass::Log {
                     return Err(RechenFehler::NichtPositiv { name: name(), wert });
                 }
                 Ok(wert)
@@ -601,7 +707,8 @@ impl<'f, 'm> Ort<'f, 'm> {
                 }
             };
             werte.push(wert);
-            grenzen.push(bereich.map(|b| (b.untere().ln(), b.obere().ln())));
+            masse.push(mass);
+            grenzen.push(bereich.map(|b| (mass.u(b.untere()), mass.u(b.obere()))));
             herkunft.push(start);
         }
         let index = groessen.iter().enumerate().map(|(i, g)| (*g, i)).collect();
@@ -610,6 +717,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             groessen,
             index,
             werte,
+            masse,
             grenzen,
             herkunft,
         })
@@ -664,12 +772,17 @@ impl<'f, 'm> Ort<'f, 'm> {
                 let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
                 Ok((
                     i,
+                    *self.masse.get(i).ok_or(RechenFehler::Intern)?,
                     Programm::aus(&links.ableitung(g), &self.index)?,
                     Programm::aus(&rechts.ableitung(g), &self.index)?,
                 ))
             })
             .collect::<Result<Vec<_>, RechenFehler>>()?;
+        let vorzeichen = ableitungen
+            .iter()
+            .any(|(_, mass, _, _)| matches!(mass, Mass::Linear { .. }));
         Ok(Zeile {
+            vorzeichen,
             betrag_links: Programm::betrag(links, &self.index)?,
             betrag_rechts: Programm::betrag(rechts, &self.index)?,
             links: Programm::aus(links, &self.index)?,
@@ -682,8 +795,9 @@ impl<'f, 'm> Ort<'f, 'm> {
     ///
     /// Jeder Schritt bleibt in den Bereichen der Unbekannten, eine Lösung liegt daher immer
     /// darin. Scheitert ein Teil vom ersten Start aus, folgen bis zu [`HOECHSTE_ANLAEUFE`]
-    /// weitere Anläufe für diesen Teil mit festen Startwerten (Halton-Folge in `ln x` über
-    /// die Bereiche, ohne Bereich stufenweise ±3 bis ±24 Dekaden um den ersten Start);
+    /// weitere Anläufe für diesen Teil mit festen Startwerten (Halton-Folge in `u` über die
+    /// Bereiche, also in `ln x` für positive Größen und linear für Größen mit Vorzeichen,
+    /// ohne Bereich stufenweise ±3 bis ±24 Dekaden um den ersten Start);
     /// frühere Teile bleiben.
     ///
     /// Eindeutigkeit ist nicht zugesichert: Hat ein Teil mehrere Lösungen in den Bereichen,
@@ -758,7 +872,8 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .ok_or(RechenFehler::Intern)?;
                 let h = van_der_corput(n, basis);
                 let grenzen = self.grenzen.get(i).copied().ok_or(RechenFehler::Intern)?;
-                let ln_x = if let Some((u, o)) = grenzen {
+                let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
+                let u = if let Some((u, o)) = grenzen {
                     u + h * (o - u)
                 } else {
                     let stufe = usize::try_from((n - 1) / ANLAEUFE_JE_STUFE)
@@ -768,9 +883,9 @@ impl<'f, 'm> Ort<'f, 'm> {
                         .or(STREUUNG_OHNE_BEREICH.last())
                         .copied()
                         .ok_or(RechenFehler::Intern)?;
-                    x0.ln() + (2.0 * h - 1.0) * streuung
+                    mass.u(x0) + (2.0 * h - 1.0) * streuung
                 };
-                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = ln_x.exp();
+                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = mass.x(u);
             }
             match self.newton(teil, zeilen) {
                 Ok(s) => return Ok((s, Start::Anlauf(n))),
@@ -800,7 +915,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         })
     }
 
-    /// Kürzt einen Schritt in `ln x`, damit jede Unbekannte in ihrem Bereich bleibt: Eine
+    /// Kürzt einen Schritt in `u`, damit jede Unbekannte in ihrem Bereich bleibt: Eine
     /// Unbekannte am Rand, deren Schritt nach außen zeigt, bleibt stehen; sonst geht der
     /// Schritt höchstens [`ANTEIL_BIS_RAND`] des Wegs bis zum Rand. Gibt den Faktor zurück,
     /// mit dem `delta` danach zu multiplizieren ist, und die Unbekannten (dichter Index), deren
@@ -810,14 +925,16 @@ impl<'f, 'm> Ort<'f, 'm> {
         let mut am_rand = Vec::new();
         let mut engste = None;
         for (&i, d) in unbekannt.iter().zip(delta.iter_mut()) {
-            let (Some(&x), Some(Some((u, o)))) = (self.werte.get(i), self.grenzen.get(i)) else {
+            let (Some(&x), Some(&mass), Some(Some((u, o)))) =
+                (self.werte.get(i), self.masse.get(i), self.grenzen.get(i))
+            else {
                 continue;
             };
-            let ln_x = x.ln();
+            let ux = mass.u(x);
             let (weg, rand) = if *d > 0.0 {
-                (o - ln_x, Rand::Oben)
+                (o - ux, Rand::Oben)
             } else {
-                (u - ln_x, Rand::Unten)
+                (u - ux, Rand::Unten)
             };
             if weg * d.signum() <= 0.0 {
                 *d = 0.0;
@@ -851,7 +968,49 @@ impl<'f, 'm> Ort<'f, 'm> {
         zeilen.iter().map(|z| z.rest(&self.werte, stapel)).collect()
     }
 
-    /// Jacobi-Matrix der Unbekannten eines Teils nach `ln x`; `spalte` ordnet dem dichten
+    /// Fehler für Zeilen eines Teils ohne Wert oder ohne endliche Ableitung am jetzigen
+    /// Stand: Er nennt diese Blöcke (alle des Teils, wenn keiner einzeln scheitert) und die
+    /// Werte ihrer Größen.
+    fn ohne_wert(&self, teil: &Teil, zeilen: &[Zeile]) -> RechenFehler {
+        let mut stapel = Vec::new();
+        let mut scheitert = |z: &Zeile| {
+            z.rest(&self.werte, &mut stapel)
+                .and_then(|r| z.u_ableitungen(&self.werte, &r, &mut stapel))
+                .is_none()
+        };
+        let mut gewaehlt: Vec<(Blockkennung, &Zeile)> = teil
+            .bloecke()
+            .zip(zeilen)
+            .filter(|(_, z)| scheitert(z))
+            .collect();
+        if gewaehlt.is_empty() {
+            gewaehlt = teil.bloecke().zip(zeilen).collect();
+        }
+        let modell = self.frage.modell();
+        let mut indizes: Vec<usize> = gewaehlt
+            .iter()
+            .flat_map(|(_, z)| z.ableitungen.iter().map(|(i, ..)| *i))
+            .collect();
+        indizes.sort_unstable();
+        indizes.dedup();
+        RechenFehler::NichtAuswertbar {
+            bloecke: gewaehlt
+                .iter()
+                .map(|(b, _)| self.frage.blockname(*b))
+                .collect(),
+            werte: indizes
+                .into_iter()
+                .filter_map(|i| {
+                    Some((
+                        modell.name_oder_kennung(*self.groessen.get(i)?),
+                        *self.werte.get(i)?,
+                    ))
+                })
+                .collect(),
+        }
+    }
+
+    /// Jacobi-Matrix der Unbekannten eines Teils nach `u`; `spalte` ordnet dem dichten
     /// Index jeder Unbekannten ihre Spalte zu.
     fn jacobi_matrix(
         &self,
@@ -862,7 +1021,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     ) -> Option<Vec<Vec<f64>>> {
         let mut matrix = vec![vec![0.0; spalte.len()]; zeilen.len()];
         for ((zeile, rest), reihe) in zeilen.iter().zip(reste).zip(&mut matrix) {
-            for (i, d) in zeile.ln_ableitungen(&self.werte, rest, stapel)? {
+            for (i, d) in zeile.u_ableitungen(&self.werte, rest, stapel)? {
                 if let Some(&j) = spalte.get(&i)
                     && let Some(platz) = reihe.get_mut(j)
                 {
@@ -873,7 +1032,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         Some(matrix)
     }
 
-    /// Newton in `ln x` für einen Teil. Gibt die Zahl der Schritte zurück.
+    /// Newton in `u` für einen Teil. Gibt die Zahl der Schritte zurück.
     fn newton(&mut self, teil: &Teil, zeilen: &[Zeile]) -> Result<usize, RechenFehler> {
         let unbekannt: Vec<usize> = teil
             .groessen()
@@ -882,11 +1041,9 @@ impl<'f, 'm> Ort<'f, 'm> {
         let spalte: HashMap<usize, usize> =
             unbekannt.iter().enumerate().map(|(j, i)| (*i, j)).collect();
         let mut stapel = Vec::new();
-        let mut reste =
-            self.reste(zeilen, &mut stapel)
-                .ok_or_else(|| RechenFehler::NichtAuswertbar {
-                    bloecke: self.blocknamen(teil),
-                })?;
+        let mut reste = self
+            .reste(zeilen, &mut stapel)
+            .ok_or_else(|| self.ohne_wert(teil, zeilen))?;
         let mut letzte_begrenzung = Vec::new();
         for schritt in 0..HOECHSTE_SCHRITTE {
             let groesster = groesster_betrag(reste.iter().map(|r| r.wert));
@@ -895,9 +1052,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
             let matrix = self
                 .jacobi_matrix(zeilen, &reste, &spalte, &mut stapel)
-                .ok_or_else(|| RechenFehler::NichtAuswertbar {
-                    bloecke: self.blocknamen(teil),
-                })?;
+                .ok_or_else(|| self.ohne_wert(teil, zeilen))?;
             let rechts: Vec<f64> = reste.iter().map(|r| -r.wert).collect();
             let mut delta =
                 loese_linear(matrix, rechts).ok_or_else(|| RechenFehler::Singulaer {
@@ -931,7 +1086,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             let skalen: Vec<f64> = reste.iter().map(|r| r.skala).collect();
             let alt: f64 = reste.iter().map(|r| (r.differenz / r.skala).powi(2)).sum();
             // Ist der Schritt begrenzt, wird zuerst der volle Newton-Schritt versucht: Bei
-            // Potenzgesetzen ist er in `ln x` exakt, und ein Startwert viele Größenordnungen
+            // Potenzgesetzen positiver Größen ist er in `ln x` exakt, und ein Startwert viele Größenordnungen
             // daneben kostet sonst einen begrenzten Schritt je Faktor e^3.
             let voll = (begrenzung < 1.0).then(|| 1.0 / begrenzung);
             let halbierungen =
@@ -939,7 +1094,9 @@ impl<'f, 'm> Ort<'f, 'm> {
             let mut angenommen = None;
             for faktor in voll.into_iter().chain(halbierungen) {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
-                    *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0 * (faktor * d).exp();
+                    let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
+                    *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? =
+                        mass.schritt(x0, faktor * d);
                 }
                 let neu_fest: Option<f64> = zeilen
                     .iter()
@@ -988,12 +1145,9 @@ impl<'f, 'm> Ort<'f, 'm> {
         })
     }
 
-    /// Ableitungen jeder Zeile nach `ln x` am gelösten Ort, einmal für alle Ziele.
+    /// Ableitungen jeder Zeile nach `u` am gelösten Ort, einmal für alle Ziele.
     #[expect(clippy::type_complexity, reason = "je Teil, je Zeile: dünne Reihe")]
-    fn ln_jacobi(
-        &self,
-        zeilen: &[Vec<Zeile>],
-    ) -> Result<Vec<Vec<Vec<(usize, f64)>>>, RechenFehler> {
+    fn u_jacobi(&self, zeilen: &[Vec<Zeile>]) -> Result<Vec<Vec<Vec<(usize, f64)>>>, RechenFehler> {
         let mut stapel = Vec::new();
         let mut jacobi: Vec<Vec<Vec<(usize, f64)>>> = Vec::with_capacity(zeilen.len());
         for (teil, teil_zeilen) in self.frage.teile().iter().zip(zeilen) {
@@ -1001,10 +1155,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             for zeile in teil_zeilen {
                 let rest = zeile.rest(&self.werte, &mut stapel);
                 let ableitungen = rest
-                    .and_then(|r| zeile.ln_ableitungen(&self.werte, &r, &mut stapel))
-                    .ok_or_else(|| RechenFehler::NichtAuswertbar {
-                        bloecke: self.blocknamen(teil),
-                    })?;
+                    .and_then(|r| zeile.u_ableitungen(&self.werte, &r, &mut stapel))
+                    .ok_or_else(|| self.ohne_wert(teil, teil_zeilen))?;
                 je_zeile.push(ableitungen);
             }
             jacobi.push(je_zeile);
@@ -1016,7 +1168,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// adjungierte Lösung rückwärts über die Teile.
     fn exponenten(&self, zeilen: &[Vec<Zeile>]) -> Result<Empfindlichkeit, RechenFehler> {
         let frage = self.frage;
-        let jacobi = self.ln_jacobi(zeilen)?;
+        let jacobi = self.u_jacobi(zeilen)?;
         // Teil jeder Unbekannten (dichter Index); `None` für bekannte Größen.
         let mut teil_von: Vec<Option<usize>> = vec![None; self.werte.len()];
         for (t, teil) in frage.teile().iter().enumerate() {
@@ -1141,7 +1293,7 @@ struct Rueckwaerts<'a> {
 }
 
 impl Rueckwaerts<'_> {
-    /// Gradient von `ln z` nach `ln x` der bekannten Größen (dichter Index) und die
+    /// Gradient von `u(z)` nach `u(x)` der bekannten Größen (dichter Index) und die
     /// Adjungierte je Zeilennummer, nur für Zeilen mit bekannten Größen.
     #[expect(clippy::type_complexity, reason = "zwei dünne Tabellen, nur im Modul")]
     fn ziel(
@@ -1227,15 +1379,15 @@ fn hol_teil(teil_von: &[Option<usize>], i: usize) -> Result<usize, RechenFehler>
 struct Empfindlichkeit {
     /// Bekannte Größen der Frage.
     bekannt: HashSet<GroesseId>,
-    /// Je Ziel: Exponenten über die bekannten Größen, die strukturell auf es wirken, als
-    /// (dichter Index, Exponent), aufsteigend nach Index. Alle übrigen haben 0.
+    /// Je Ziel: Wirkungen `du_z / du_x` der bekannten Größen, die strukturell auf es wirken,
+    /// als (dichter Index, Wirkung), aufsteigend nach Index. Alle übrigen haben 0.
     exponenten: HashMap<GroesseId, Vec<(usize, f64)>>,
     /// Je Ziel: Adjungierte je Zeilennummer, nur für Zeilen mit einer bekannten Größe;
     /// fehlende Zeilen haben den Wert 0.
     adjungierte: HashMap<GroesseId, HashMap<usize, f64>>,
     /// Block jeder Zeilennummer.
     zeilenbloecke: Vec<Blockkennung>,
-    /// Je bekannter Größe (dichter Index): Zeilennummern und Ableitung des Rests nach `ln x`.
+    /// Je bekannter Größe (dichter Index): Zeilennummern und Ableitung des Rests nach `u`.
     zeilen_von_bekannt: HashMap<usize, Vec<(usize, f64)>>,
 }
 
@@ -1263,14 +1415,53 @@ impl<'f, 'm> Loesung<'f, 'm> {
         self.ort.wert(groesse)
     }
 
-    /// Lokaler Exponent `d ln(gesucht) / d ln(bekannt)`.
+    /// Lokaler Exponent `d ln(gesucht) / d ln(bekannt)` zwischen zwei positiven Größen.
     ///
     /// `gesucht` ist ein Ziel der Frage (eine gesuchte Größe oder ein unbekannter Port eines
     /// Nachweises, siehe [`GepruefteFrage::ziele`]). `None`, wenn `gesucht` kein Ziel oder
-    /// `bekannt` nicht bekannt ist. Eine bekannte Größe außerhalb des Ausschnitts hat den
+    /// `bekannt` nicht bekannt ist oder eine der beiden ein Vorzeichen hat (dann gilt
+    /// [`Loesung::einfluss`]). Eine bekannte Größe außerhalb des Ausschnitts hat den
     /// Exponenten 0.
     #[must_use]
     pub fn exponent(&self, gesucht: GroesseId, bekannt: GroesseId) -> Option<f64> {
+        let einfluss = self.einfluss(gesucht, bekannt)?;
+        match einfluss.form() {
+            Wirkform::Exponent => Some(einfluss.wert()),
+            Wirkform::RelativJeEinheit | Wirkform::EinheitenJeRelativ | Wirkform::Steigung => None,
+        }
+    }
+
+    /// Wirkung von `bekannt` auf `gesucht` in der Form nach ihren Wertarten.
+    ///
+    /// `None` wie bei [`Loesung::exponent`], außer dass jede Wertart erlaubt ist. Eine
+    /// bekannte Größe außerhalb des Ausschnitts hat die Wirkung 0.
+    #[must_use]
+    pub fn einfluss(&self, gesucht: GroesseId, bekannt: GroesseId) -> Option<Einfluss> {
+        let roh = self.wirkung_roh(gesucht, bekannt)?;
+        Some(Einfluss::aus_roh(
+            roh,
+            self.mass(gesucht)?,
+            self.mass_oder_log(bekannt),
+        ))
+    }
+
+    /// Maß einer Größe des Ausschnitts.
+    pub(crate) fn mass(&self, groesse: GroesseId) -> Option<Mass> {
+        self.ort
+            .index
+            .get(&groesse)
+            .and_then(|i| self.ort.masse.get(*i))
+            .copied()
+    }
+
+    /// Maß einer Größe, auch außerhalb des Ausschnitts (nach ihrer Wertart im Modell).
+    pub(crate) fn mass_oder_log(&self, groesse: GroesseId) -> Mass {
+        self.mass(groesse)
+            .unwrap_or_else(|| Mass::von(self.ort.frage.modell().groesse(groesse)))
+    }
+
+    /// Wirkung `du(gesucht) / du(bekannt)` im Maß des Lösers.
+    pub(crate) fn wirkung_roh(&self, gesucht: GroesseId, bekannt: GroesseId) -> Option<f64> {
         let e = &self.empfindlichkeit;
         let liste = e.exponenten.get(&gesucht)?;
         if !e.bekannt.contains(&bekannt) {
@@ -1286,8 +1477,9 @@ impl<'f, 'm> Loesung<'f, 'm> {
         Some(wert)
     }
 
-    /// Die bekannten Größen, die strukturell auf das Ziel wirken, mit ihrem Exponenten, in
-    /// der Reihenfolge des Ausschnitts. `None`, wenn `ziel` kein Ziel der Frage ist.
+    /// Die bekannten Größen, die strukturell auf das Ziel wirken, mit ihrer Wirkung
+    /// `du_z / du_x` im Maß des Lösers, in der Reihenfolge des Ausschnitts. `None`, wenn
+    /// `ziel` kein Ziel der Frage ist.
     pub(crate) fn wirkungen(&self, ziel: GroesseId) -> Option<Vec<(GroesseId, f64)>> {
         self.empfindlichkeit
             .exponenten
@@ -1302,10 +1494,10 @@ impl<'f, 'm> Loesung<'f, 'm> {
         self.ort.index.get(&groesse).copied()
     }
 
-    /// Zerlegung des Exponenten von `gesucht` über `bekannt` nach den Blöcken des
-    /// Ausschnitts, in denen `bekannt` steht: Beitrag von Block B ist
-    /// `-(Adjungierte von gesucht, Zeile B) * d Rest_B / d ln(bekannt)`. Die Summe ist der
-    /// Exponent. Das Produkt hängt nicht von der Skalierung der Zeile ab, weil die
+    /// Zerlegung der Wirkung `du(gesucht) / du(bekannt)` nach den Blöcken des Ausschnitts,
+    /// in denen `bekannt` steht: Beitrag von Block B ist
+    /// `-(Adjungierte von gesucht, Zeile B) * d Rest_B / du(bekannt)`. Die Summe ist die
+    /// Wirkung. Das Produkt hängt nicht von der Skalierung der Zeile ab, weil die
     /// Adjungierte mit dem Kehrwert skaliert.
     ///
     /// Nur Blöcke, von denen `gesucht` abhängt. Reihenfolge wie im Ausschnitt. `None`, wenn

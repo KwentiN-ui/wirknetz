@@ -5,12 +5,13 @@ use protokoll::{
     Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
 };
 use wirknetz_kern::{
-    Ende, FAKTOR_OBEN_VORGABE, FAKTOR_UNTEN_VORGABE, VerlaufFehler, Verlaufsfrage, lies_zahl,
+    Einfluss, Ende, FAKTOR_OBEN_VORGABE, FAKTOR_UNTEN_VORGABE, Nachweiswert, Stelle, VerlaufFehler,
+    Verlaufsfrage, Wirkform, lies_zahl,
 };
 
 use crate::abgleich::rand;
 use crate::bestand::Bestand;
-use crate::frage::{Uebersetzer, Vorbereitet, abstand, rechen_fehler};
+use crate::frage::{Uebersetzer, Vorbereitet, abstand, rechen_fehler, vorzeichen_fehlt};
 
 impl Bestand {
     /// Bildet den Verlauf einer Frage über einer ihrer bekannten Größen, mit höchstens
@@ -63,31 +64,33 @@ impl Bestand {
         let punkte = verlauf
             .punkte()
             .iter()
-            .map(|p| Verlaufspunkt {
-                faktor: p.faktor(),
-                x: p.x(),
-                werte: p
-                    .werte()
-                    .iter()
-                    .map(wirknetz_kern::Punktwert::wert)
-                    .collect(),
-                exponenten: p
-                    .werte()
-                    .iter()
-                    .map(wirknetz_kern::Punktwert::exponent)
-                    .collect(),
-                auslastungen: p.auslastungen().to_vec(),
+            .map(|p| {
+                Ok(Verlaufspunkt {
+                    faktor: faktor(p.stelle())?,
+                    x: p.x(),
+                    werte: p
+                        .werte()
+                        .iter()
+                        .map(wirknetz_kern::Punktwert::wert)
+                        .collect(),
+                    exponenten: p
+                        .werte()
+                        .iter()
+                        .map(|w| exponent(w.einfluss()))
+                        .collect::<Result<_, _>>()?,
+                    auslastungen: p.nachweise().iter().map(auslastung).collect(),
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
         let tragweiten = verlauf
             .tragweiten()
             .iter()
             .map(|w| {
                 Ok(Tragweite {
                     gesucht: t.g(w.gesucht())?,
-                    exponent: w.exponent(),
-                    unten: grenze(w.unten()),
-                    oben: grenze(w.oben()),
+                    exponent: exponent(w.einfluss())?,
+                    unten: grenze(w.unten())?,
+                    oben: grenze(w.oben())?,
                 })
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
@@ -97,9 +100,9 @@ impl Bestand {
             .map(|u| {
                 Ok(Uebergang {
                     block: t.b(u.block())?,
-                    unten: kreuzung(u.unten()),
-                    oben: kreuzung(u.oben()),
-                    erste_ordnung: u.erste_ordnung().map(abstand),
+                    unten: kreuzung(u.unten())?,
+                    oben: kreuzung(u.oben())?,
+                    erste_ordnung: u.erste_ordnung().map(abstand).transpose()?,
                 })
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
@@ -125,8 +128,8 @@ fn feiner_bereich(v: &wirknetz_kern::Verlauf, unten: f64, oben: f64) -> Option<(
     if !frueh(v.ende_unten()) && !frueh(v.ende_oben()) {
         return None;
     }
-    let u = v.punkte().first()?.faktor().min(1.0);
-    let o = v.punkte().last()?.faktor().max(1.0);
+    let u = v.punkte().first()?.stelle().faktor()?.min(1.0);
+    let o = v.punkte().last()?.stelle().faktor()?.max(1.0);
     let breit = (oben / unten).ln();
     let eng = (o / u).ln();
     (eng > 1e-3 && eng < 0.99 * breit).then_some((u, o))
@@ -163,23 +166,58 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
             eingabe: format!("{unten} bis {oben}"),
             text,
         },
+        // Verläufe über Werte bildet das Protokoll noch nicht ab.
+        VerlaufFehler::WerteUngueltig { .. } | VerlaufFehler::SpanneUnpassend { .. } => {
+            FrageFehler::EingabeUnlesbar {
+                groesse: anfrage.ueber.clone(),
+                eingabe: String::new(),
+                text,
+            }
+        }
         VerlaufFehler::Ort(r) => rechen_fehler(r),
         VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
     }
 }
 
-fn grenze(g: wirknetz_kern::Tragweitengrenze) -> Tragweitengrenze {
-    match g {
-        wirknetz_kern::Tragweitengrenze::Bei(f) => Tragweitengrenze::Bei(f),
-        wirknetz_kern::Tragweitengrenze::BisRandDesVerlaufs => Tragweitengrenze::BisRandDesVerlaufs,
+/// Faktor einer Stelle; Stellen als Werte (über Größen mit Vorzeichen) zeigt die
+/// Oberfläche noch nicht.
+fn faktor(s: Stelle) -> Result<f64, FrageFehler> {
+    match s {
+        Stelle::Faktor(f) => Ok(f),
+        Stelle::Wert(_) => Err(vorzeichen_fehlt()),
     }
 }
 
-fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
-    match k {
-        wirknetz_kern::Kreuzung::Bei(f) => Kreuzung::Bei(f),
-        wirknetz_kern::Kreuzung::KeinUebergangImVerlauf => Kreuzung::KeinUebergangImVerlauf,
+/// Exponent eines Einflusses; andere Wirkformen zeigt die Oberfläche noch nicht.
+fn exponent(e: Einfluss) -> Result<f64, FrageFehler> {
+    match e.form() {
+        Wirkform::Exponent => Ok(e.wert()),
+        Wirkform::RelativJeEinheit | Wirkform::EinheitenJeRelativ | Wirkform::Steigung => {
+            Err(vorzeichen_fehlt())
+        }
     }
+}
+
+/// Auslastung eines Nachweises am Punkt; Abstände zeigt die Oberfläche noch nicht.
+fn auslastung(n: &Nachweiswert) -> Option<f64> {
+    match n {
+        Nachweiswert::Auslastung(a) => Some(*a),
+        Nachweiswert::Abstand(_) | Nachweiswert::NichtBewertbar => None,
+    }
+}
+
+fn grenze(g: wirknetz_kern::Tragweitengrenze) -> Result<Tragweitengrenze, FrageFehler> {
+    Ok(match g {
+        wirknetz_kern::Tragweitengrenze::Bei(s) => Tragweitengrenze::Bei(faktor(s)?),
+        wirknetz_kern::Tragweitengrenze::BisRandDesVerlaufs => Tragweitengrenze::BisRandDesVerlaufs,
+    })
+}
+
+fn kreuzung(k: wirknetz_kern::Kreuzung) -> Result<Kreuzung, FrageFehler> {
+    Ok(match k {
+        wirknetz_kern::Kreuzung::Bei(s) => Kreuzung::Bei(faktor(s)?),
+        wirknetz_kern::Kreuzung::KeinUebergangImVerlauf => Kreuzung::KeinUebergangImVerlauf,
+    })
 }
 
 fn ende(t: &mut Uebersetzer<'_>, e: &Ende) -> Result<VerlaufEnde, FrageFehler> {
@@ -198,23 +236,23 @@ fn ende(t: &mut Uebersetzer<'_>, e: &Ende) -> Result<VerlaufEnde, FrageFehler> {
         Ende::Vollstaendig => VerlaufEnde::Vollstaendig,
         Ende::BereichVonX => VerlaufEnde::BereichVonX,
         Ende::NichtLoesbar {
-            faktor,
+            stelle,
             erreicht,
             fehler,
             am_rand: liste,
         } => VerlaufEnde::NichtLoesbar {
-            faktor: *faktor,
-            erreicht: *erreicht,
+            faktor: faktor(*stelle)?,
+            erreicht: faktor(*erreicht)?,
             am_rand: am_rand(liste)?,
             fehler: rechen_fehler(fehler),
         },
         Ende::AstEndet {
-            faktor,
+            stelle,
             erreicht,
             am_rand: liste,
         } => VerlaufEnde::AstEndet {
-            faktor: *faktor,
-            erreicht: *erreicht,
+            faktor: faktor(*stelle)?,
+            erreicht: faktor(*erreicht)?,
             am_rand: am_rand(liste)?,
         },
     })
