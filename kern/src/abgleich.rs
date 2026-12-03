@@ -27,7 +27,8 @@ use std::fmt;
 use crate::id::{DatenreiheId, GroesseId};
 use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand, Wertart};
 use crate::rechnen::{Belegung, Ort, RechenFehler};
-use crate::struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler};
+use crate::struktur::{Frage, GepruefteFrage, Seiten, Struktur, StrukturFehler, Teil};
+use crate::zusatz::Blockname;
 
 /// Unter dieser Standardabweichung in `ln` hält eine freie Größe [`Halt::Fest`].
 pub const GRENZE_FEST: f64 = 0.3;
@@ -258,6 +259,12 @@ pub enum AbgleichFehler {
         /// Zellen ohne Unschärfe.
         ohne: usize,
     },
+    /// Fallblöcke, Stufentabellen und Kennlinien im Ausschnitt unterstützt der Abgleich
+    /// noch nicht.
+    FallblockNochNicht {
+        /// Namen der Fallblöcke und Kennlinien.
+        bloecke: Vec<Blockname>,
+    },
     /// Die Frage des Abgleichs ist strukturell nicht stellbar.
     Struktur(StrukturFehler),
     /// Eine Zeile lässt sich am Start nicht rechnen.
@@ -297,6 +304,15 @@ impl fmt::Display for AbgleichFehler {
             Self::KeineFreieGroesse => {
                 write!(f, "keine Größe ist frei, es gibt nichts abzugleichen")
             }
+            Self::FallblockNochNicht { bloecke } => write!(
+                f,
+                "Fallblöcke und Kennlinien im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                bloecke
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             Self::VorzeichenNochNicht { name } => write!(
                 f,
                 "Größe \"{name}\" hat ein Vorzeichen; frei, eingestellt oder gemessen unterstützt der Abgleich solche Größen noch nicht, fest vorgegeben schon"
@@ -366,6 +382,7 @@ impl Error for AbgleichFehler {
             | Self::KeineGemesseneSpalte
             | Self::KeineFreieGroesse
             | Self::VorzeichenNochNicht { .. }
+            | Self::FallblockNochNicht { .. }
             | Self::UngueltigerWert { .. }
             | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
@@ -1234,6 +1251,23 @@ pub fn gleiche_ab(
     let gepruefte = struktur
         .pruefe(&Frage::neu(bekannt, gesucht))
         .map_err(AbgleichFehler::Struktur)?;
+    let fallbloecke: Vec<Blockname> = gepruefte
+        .teile()
+        .iter()
+        .flat_map(Teil::bloecke)
+        .filter(|&b| {
+            matches!(
+                gepruefte.seiten(b),
+                Some(Seiten::Faelle(_) | Seiten::Kennlinie(_))
+            )
+        })
+        .map(|b| gepruefte.blockname(b))
+        .collect();
+    if !fallbloecke.is_empty() {
+        return Err(AbgleichFehler::FallblockNochNicht {
+            bloecke: fallbloecke,
+        });
+    }
     let wirkungslos = wirkungslose_spalten(struktur, frage, &aufbau, &gepruefte)?;
     let grenzen = grenzen(&aufbau.bereiche);
     let theta: Vec<f64> = frage

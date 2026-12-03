@@ -69,7 +69,9 @@ impl Geladen {
                 Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
-                | Inhalt::Gleichung { .. } => false,
+                | Inhalt::Gleichung { .. }
+                | Inhalt::Faelle(_)
+                | Inhalt::Kennlinie(_) => false,
             })
             .filter_map(|(id, _)| {
                 let info = block_info(modell, id)?;

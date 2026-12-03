@@ -33,8 +33,10 @@ use std::error::Error;
 use std::fmt;
 
 use crate::antwort::{Einfluss, Wirkform};
-use crate::ausdruck::{Ausdruck, Funktion};
+use crate::ausdruck::{Ausdruck, Extrem, Funktion};
+use crate::fall::{Fallwahl, Vergleichsart};
 use crate::id::GroesseId;
+use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Groesse, Punkt, Rand, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
 use crate::zusatz::{Blockkennung, Blockname};
@@ -191,8 +193,49 @@ pub enum RechenFehler {
         /// den der Schritt zeigte. Nicht leer heißt: Die Lösung liegt womöglich außerhalb.
         am_rand: Vec<(String, Rand)>,
     },
+    /// Der Löser springt bis zuletzt zwischen zwei Fällen eines Fallblocks und findet in
+    /// keinem eine Lösung: Im einen Fall liegt die Lösung im anderen und umgekehrt.
+    Fallsprung {
+        /// Name des Fallblocks.
+        block: Blockname,
+        /// Fall am letzten Stand.
+        von: String,
+        /// Fall, in den der nächste Schritt führte.
+        nach: String,
+    },
+    /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
+    /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
+    /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
+    /// (kleinster bis größter Stützwert).
+    AusserhalbKennlinie {
+        /// Name der Kennlinie.
+        block: Blockname,
+        /// Name der bekannten Größe.
+        groesse: String,
+        /// Ihr Wert.
+        wert: f64,
+        /// Untere Grenze: erste Stelle oder kleinster Stützwert.
+        von: f64,
+        /// Obere Grenze: letzte Stelle oder größter Stützwert.
+        bis: f64,
+    },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
+}
+
+/// `; am Rand des Bereichs: a unten, b oben`, nichts ohne Größen am Rand.
+fn schreibe_am_rand(f: &mut fmt::Formatter<'_>, am_rand: &[(String, Rand)]) -> fmt::Result {
+    if am_rand.is_empty() {
+        return Ok(());
+    }
+    let namen: Vec<String> = am_rand
+        .iter()
+        .map(|(name, rand)| match rand {
+            Rand::Unten => format!("{name} unten"),
+            Rand::Oben => format!("{name} oben"),
+        })
+        .collect();
+    write!(f, "; am Rand des Bereichs: {}", namen.join(", "))
 }
 
 /// Blocknamen für Meldungen, durch Komma getrennt.
@@ -281,18 +324,22 @@ impl fmt::Display for RechenFehler {
                     "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
                     namen(bloecke)
                 )?;
-                if !am_rand.is_empty() {
-                    let namen: Vec<String> = am_rand
-                        .iter()
-                        .map(|(name, rand)| match rand {
-                            Rand::Unten => format!("{name} unten"),
-                            Rand::Oben => format!("{name} oben"),
-                        })
-                        .collect();
-                    write!(f, "; am Rand des Bereichs: {}", namen.join(", "))?;
-                }
-                Ok(())
+                schreibe_am_rand(f, am_rand)
             }
+            Self::Fallsprung { block, von, nach } => write!(
+                f,
+                "keine Lösung in {block}: der Löser springt zwischen den Fällen \"{von}\" und \"{nach}\", die Lösung des einen liegt jeweils im anderen"
+            ),
+            Self::AusserhalbKennlinie {
+                block,
+                groesse,
+                wert,
+                von,
+                bis,
+            } => write!(
+                f,
+                "{groesse} = {wert} liegt außerhalb der Kennlinie {block}, die von {von} bis {bis} reicht"
+            ),
             Self::Intern => write!(f, "innerer Fehler beim Rechnen"),
         }
     }
@@ -388,6 +435,9 @@ enum Befehl {
     Pot,
     Fkt(Funktion),
     Abs,
+    Ext(Extrem),
+    /// Nimmt `links, rechts, dann, sonst` und lässt `dann` stehen, wenn `links <= rechts`.
+    Zweig,
 }
 
 /// Eine übersetzte Formel über die dichte Belegung des Ausschnitts.
@@ -429,7 +479,10 @@ impl Programm {
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(x.abs())),
             Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
-            Ausdruck::Groesse(_) | Ausdruck::Fkt(..) => {
+            Ausdruck::Groesse(_)
+            | Ausdruck::Fkt(..)
+            | Ausdruck::Extrem(..)
+            | Ausdruck::Zweig { .. } => {
                 Self::schreibe(ausdruck, index, ziel)?;
                 ziel.push(Befehl::Abs);
             }
@@ -478,6 +531,18 @@ impl Programm {
                 Self::schreibe(a, index, ziel)?;
                 ziel.push(Befehl::Fkt(*f));
             }
+            Ausdruck::Extrem(e, a, b) => zwei(a, b, Befehl::Ext(*e), ziel)?,
+            Ausdruck::Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => {
+                for teil in [links, rechts, dann, sonst] {
+                    Self::schreibe(teil, index, ziel)?;
+                }
+                ziel.push(Befehl::Zweig);
+            }
         }
         Ok(())
     }
@@ -492,7 +557,19 @@ impl Programm {
                 Befehl::Neg => -stapel.pop()?,
                 Befehl::Abs => stapel.pop()?.abs(),
                 Befehl::Fkt(f) => f.wert(stapel.pop()?),
-                Befehl::Add | Befehl::Sub | Befehl::Mul | Befehl::Div | Befehl::Pot => {
+                Befehl::Zweig => {
+                    let sonst = stapel.pop()?;
+                    let dann = stapel.pop()?;
+                    let rechts = stapel.pop()?;
+                    let links = stapel.pop()?;
+                    if links <= rechts { dann } else { sonst }
+                }
+                Befehl::Add
+                | Befehl::Sub
+                | Befehl::Mul
+                | Befehl::Div
+                | Befehl::Pot
+                | Befehl::Ext(_) => {
                     let b = stapel.pop()?;
                     let a = stapel.pop()?;
                     match *befehl {
@@ -501,11 +578,13 @@ impl Programm {
                         Befehl::Mul => a * b,
                         Befehl::Div => a / b,
                         Befehl::Pot => a.powf(b),
+                        Befehl::Ext(e) => e.wert(a, b),
                         Befehl::Zahl(_)
                         | Befehl::Wert(_)
                         | Befehl::Neg
                         | Befehl::Fkt(_)
-                        | Befehl::Abs => {
+                        | Befehl::Abs
+                        | Befehl::Zweig => {
                             return None;
                         }
                     }
@@ -518,9 +597,279 @@ impl Programm {
     }
 }
 
+/// Ein Block des Ausschnitts, übersetzt: eine Gleichung oder ein Fallblock.
+#[derive(Debug, Clone)]
+enum Zeile {
+    Gleichung(Gleichungszeile),
+    Faelle(Fallzeile),
+    Kennlinie(Kennlinienzeile),
+}
+
+/// Eine Kennlinie, übersetzt: im Segment `k` an der Stelle `x` gilt
+/// `y = y_k + m_k (x - x_k)`. Außerhalb der Stellen hat die Zeile keinen Wert.
+#[derive(Debug, Clone)]
+struct Kennlinienzeile {
+    kennlinie: Kennlinie,
+    /// Dichter Index und Maß von `y` und `x`.
+    y: (usize, Mass),
+    x: (usize, Mass),
+    /// Eine der beiden Größen hat ein Vorzeichen, siehe [`Gleichungszeile::vorzeichen`].
+    vorzeichen: bool,
+}
+
+/// Werte einer Kennlinienzeile an einem Stand: `y`, `f(x)`, Beträge der Summanden beider
+/// Seiten und die Steigung.
+struct Kennlinienseiten {
+    links: f64,
+    rechts: f64,
+    betrag_links: f64,
+    betrag_rechts: f64,
+    steigung: f64,
+}
+
+impl Kennlinienzeile {
+    fn x_wert(&self, werte: &[f64]) -> Option<f64> {
+        werte.get(self.x.0).copied()
+    }
+
+    /// Segment am Stand; `None` außerhalb der Stellen.
+    fn segment(&self, werte: &[f64]) -> Option<usize> {
+        self.kennlinie.segment(self.x_wert(werte)?)
+    }
+
+    fn seiten(&self, werte: &[f64]) -> Option<Kennlinienseiten> {
+        let x = self.x_wert(werte)?;
+        let y = *werte.get(self.y.0)?;
+        let segment = self.kennlinie.segment(x)?;
+        let ((x0, y0), _) = self.kennlinie.enden(segment)?;
+        let steigung = self.kennlinie.steigung(segment)?;
+        let anstieg = steigung * (x - x0);
+        Some(Kennlinienseiten {
+            links: y,
+            rechts: y0 + anstieg,
+            betrag_links: y.abs(),
+            betrag_rechts: y0.abs() + anstieg.abs(),
+            steigung,
+        })
+    }
+
+    fn rest(&self, werte: &[f64]) -> Option<Rest> {
+        let s = self.seiten(werte)?;
+        Rest::aus(
+            s.links,
+            s.rechts,
+            s.betrag_links,
+            s.betrag_rechts,
+            self.vorzeichen,
+        )
+    }
+
+    fn fester_rest(&self, werte: &[f64], skala: f64) -> Option<f64> {
+        let s = self.seiten(werte)?;
+        let wert = (s.links - s.rechts) / skala;
+        wert.is_finite().then_some(wert)
+    }
+
+    fn u_ableitungen(&self, werte: &[f64], rest: &Rest) -> Option<Vec<(usize, f64)>> {
+        let s = self.seiten(werte)?;
+        let (iy, my) = self.y;
+        let (ix, mx) = self.x;
+        Some(vec![
+            (iy, rest.u_ableitung(my.dx_du(*werte.get(iy)?), 1.0, 0.0)?),
+            (
+                ix,
+                rest.u_ableitung(mx.dx_du(*werte.get(ix)?), 0.0, s.steigung)?,
+            ),
+        ])
+    }
+}
+
+/// Ein Fallblock, übersetzt. Der Fall wird an jedem Stand aus den Werten bestimmt.
+#[derive(Debug, Clone)]
+struct Fallzeile {
+    faelle: Vec<Fallprogramm>,
+    /// Alle Größen des Blocks (dichter Index), für Meldungen.
+    groessen: Vec<usize>,
+}
+
+/// Ein Fall: Vergleiche der Bedingung (leer für `sonst`) und die Gleichung.
+#[derive(Debug, Clone)]
+struct Fallprogramm {
+    vergleiche: Vec<(Programm, Vergleichsart, Programm)>,
+    zeile: Gleichungszeile,
+}
+
+impl Fallzeile {
+    /// Nummer des ersten zutreffenden Falls; `None`, wenn keiner zutrifft oder eine
+    /// Bedingung keinen Wert hat. Ein Vergleich mit `NaN` trifft nicht zu.
+    fn aktiv(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<usize> {
+        'faelle: for (nummer, fall) in self.faelle.iter().enumerate() {
+            for (links, art, rechts) in &fall.vergleiche {
+                let l = links.wert(werte, stapel)?;
+                let r = rechts.wert(werte, stapel)?;
+                if !art.gilt(l, r) {
+                    continue 'faelle;
+                }
+            }
+            return Some(nummer);
+        }
+        None
+    }
+}
+
+/// Woraus eine Zeile an einem Stand rechnet.
+enum Geltend<'z> {
+    Gleichung(&'z Gleichungszeile),
+    Kennlinie(&'z Kennlinienzeile),
+}
+
+impl Zeile {
+    /// Was an diesem Stand gilt: die Gleichung selbst, die des aktiven Falls oder die
+    /// Kennlinie. `None`, wenn kein Fall zutrifft; das wirkt wie eine Formel ohne Wert.
+    fn geltend(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Geltend<'_>> {
+        match self {
+            Self::Gleichung(zeile) => Some(Geltend::Gleichung(zeile)),
+            Self::Faelle(faelle) => faelle
+                .faelle
+                .get(faelle.aktiv(werte, stapel)?)
+                .map(|f| Geltend::Gleichung(&f.zeile)),
+            Self::Kennlinie(zeile) => Some(Geltend::Kennlinie(zeile)),
+        }
+    }
+
+    fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
+        match self.geltend(werte, stapel)? {
+            Geltend::Gleichung(zeile) => zeile.rest(werte, stapel),
+            Geltend::Kennlinie(zeile) => zeile.rest(werte),
+        }
+    }
+
+    fn fester_rest(&self, werte: &[f64], skala: f64, stapel: &mut Vec<f64>) -> Option<f64> {
+        match self.geltend(werte, stapel)? {
+            Geltend::Gleichung(zeile) => zeile.fester_rest(werte, skala, stapel),
+            Geltend::Kennlinie(zeile) => zeile.fester_rest(werte, skala),
+        }
+    }
+
+    fn u_ableitungen(
+        &self,
+        werte: &[f64],
+        rest: &Rest,
+        stapel: &mut Vec<f64>,
+    ) -> Option<Vec<(usize, f64)>> {
+        match self.geltend(werte, stapel)? {
+            Geltend::Gleichung(zeile) => zeile.u_ableitungen(werte, rest, stapel),
+            Geltend::Kennlinie(zeile) => zeile.u_ableitungen(werte, rest),
+        }
+    }
+
+    /// Alle Größen der Zeile (dichter Index), für Meldungen.
+    fn groessen(&self) -> Vec<usize> {
+        match self {
+            Self::Gleichung(zeile) => zeile.ableitungen.iter().map(|(i, ..)| *i).collect(),
+            Self::Faelle(faelle) => faelle.groessen.clone(),
+            Self::Kennlinie(zeile) => vec![zeile.y.0, zeile.x.0],
+        }
+    }
+
+    /// Der aktive Fall eines Fallblocks; `None` für andere Zeilen oder wenn keiner zutrifft.
+    fn fall(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<usize> {
+        match self {
+            Self::Gleichung(_) | Self::Kennlinie(_) => None,
+            Self::Faelle(faelle) => faelle.aktiv(werte, stapel),
+        }
+    }
+
+    fn ist_fallblock(&self) -> bool {
+        match self {
+            Self::Gleichung(_) | Self::Kennlinie(_) => false,
+            Self::Faelle(_) => true,
+        }
+    }
+}
+
+/// Beobachtet die Fälle der Fallblöcke eines Teils während Newton, um ein Springen
+/// zwischen Fällen zu erkennen. Ohne Fallblock tut sie nichts.
+struct Fallbeobachtung {
+    mit_faellen: bool,
+    /// Aktiver Fall je Zeile am letzten angenommenen Stand (`None` für Gleichungen).
+    faelle: Vec<Option<usize>>,
+    /// Fälle am ersten Versuch des laufenden Schritts.
+    erster_versuch: Option<Vec<Option<usize>>>,
+    /// Wechsel angenommener Schritte: (Zeile, von, nach).
+    wechsel: Vec<(usize, usize, usize)>,
+}
+
+/// Aktiver Fall jeder Zeile (`None` für Gleichungen).
+fn faelle_am_stand(zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) -> Vec<Option<usize>> {
+    zeilen.iter().map(|z| z.fall(werte, stapel)).collect()
+}
+
+impl Fallbeobachtung {
+    fn neu(zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) -> Self {
+        let mit_faellen = zeilen.iter().any(Zeile::ist_fallblock);
+        Self {
+            mit_faellen,
+            faelle: if mit_faellen {
+                faelle_am_stand(zeilen, werte, stapel)
+            } else {
+                Vec::new()
+            },
+            erster_versuch: None,
+            wechsel: Vec::new(),
+        }
+    }
+
+    fn neuer_schritt(&mut self) {
+        self.erster_versuch = None;
+    }
+
+    /// Merkt sich die Fälle am ersten Versuch eines Schritts.
+    fn versuch(&mut self, zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) {
+        if self.mit_faellen && self.erster_versuch.is_none() {
+            self.erster_versuch = Some(faelle_am_stand(zeilen, werte, stapel));
+        }
+    }
+
+    /// Zählt die Wechsel eines angenommenen Schritts.
+    fn angenommen(&mut self, zeilen: &[Zeile], werte: &[f64], stapel: &mut Vec<f64>) {
+        if !self.mit_faellen {
+            return;
+        }
+        let jetzt = faelle_am_stand(zeilen, werte, stapel);
+        for (z, (alt, neu)) in self.faelle.iter().zip(&jetzt).enumerate() {
+            if let (Some(a), Some(n)) = (alt, neu)
+                && a != n
+            {
+                self.wechsel.push((z, *a, *n));
+            }
+        }
+        self.faelle = jetzt;
+    }
+
+    /// Ein Fallblock, dessen Fall am ersten Versuch des letzten Schritts ein anderer war.
+    fn sprung_im_versuch(&self) -> Option<(usize, usize, usize)> {
+        let versuch = self.erster_versuch.as_ref()?;
+        self.faelle
+            .iter()
+            .zip(versuch)
+            .enumerate()
+            .find_map(|(z, paar)| match paar {
+                (Some(von), Some(nach)) if von != nach => Some((z, *von, *nach)),
+                _ => None,
+            })
+    }
+
+    /// Ein Fallblock, der mehr als einmal den Fall wechselte, mit seinem letzten Wechsel.
+    fn sprung_im_verlauf(&self) -> Option<(usize, usize, usize)> {
+        let &(z, von, nach) = self.wechsel.last()?;
+        (self.wechsel.iter().filter(|(w, ..)| *w == z).count() > 1).then_some((z, von, nach))
+    }
+}
+
 /// Eine Gleichung des Ausschnitts, übersetzt.
 #[derive(Debug, Clone)]
-struct Zeile {
+struct Gleichungszeile {
     links: Programm,
     rechts: Programm,
     /// Größenordnung der Seiten (Beträge der Summanden), siehe [`Programm::betrag`].
@@ -560,18 +909,16 @@ struct Rest {
     rauschen: f64,
 }
 
-impl Zeile {
-    fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
-        let l = self.links.wert(werte, stapel)?;
-        let r = self.rechts.wert(werte, stapel)?;
-        let bl = self.betrag_links.wert(werte, stapel)?;
-        let br = self.betrag_rechts.wert(werte, stapel)?;
+impl Rest {
+    /// Rest aus beiden Seiten `l`, `r` und den Beträgen ihrer Summanden `bl`, `br`; mit
+    /// `vorzeichen` immer in der Form [`Form::Skaliert`].
+    fn aus(l: f64, r: f64, bl: f64, br: f64, vorzeichen: bool) -> Option<Self> {
         let quotient = l / r;
         let groesste = bl.max(br).max(l.abs()).max(r.abs());
         let skala = if groesste > 0.0 { groesste } else { 1.0 };
         let differenz = l - r;
-        let rest = if !self.vorzeichen && quotient > 0.0 && quotient.is_finite() {
-            Rest {
+        let rest = if !vorzeichen && quotient > 0.0 && quotient.is_finite() {
+            Self {
                 wert: quotient.ln(),
                 form: Form::Log {
                     links: l,
@@ -582,7 +929,7 @@ impl Zeile {
                 rauschen: f64::EPSILON * (bl / l.abs() + br / r.abs()),
             }
         } else {
-            Rest {
+            Self {
                 wert: differenz / skala,
                 form: Form::Skaliert { skala },
                 skala,
@@ -591,6 +938,26 @@ impl Zeile {
             }
         };
         (rest.wert.is_finite() && rest.rauschen.is_finite()).then_some(rest)
+    }
+
+    /// Ableitung des Rests nach `u` einer Größe aus `dx/du` und den Ableitungen beider
+    /// Seiten nach ihr.
+    fn u_ableitung(&self, dx_du: f64, dl: f64, dr: f64) -> Option<f64> {
+        let d = match self.form {
+            Form::Log { links, rechts } => dx_du * (dl / links - dr / rechts),
+            Form::Skaliert { skala } => dx_du * (dl - dr) / skala,
+        };
+        d.is_finite().then_some(d)
+    }
+}
+
+impl Gleichungszeile {
+    fn rest(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<Rest> {
+        let l = self.links.wert(werte, stapel)?;
+        let r = self.rechts.wert(werte, stapel)?;
+        let bl = self.betrag_links.wert(werte, stapel)?;
+        let br = self.betrag_rechts.wert(werte, stapel)?;
+        Rest::aus(l, r, bl, br, self.vorzeichen)
     }
 
     /// `links - rechts` an einem neuen Punkt, geteilt durch die festgehaltene Skala `skala`
@@ -617,11 +984,7 @@ impl Zeile {
                 let dx_du = mass.dx_du(*werte.get(*i)?);
                 let dl = dl.wert(werte, stapel)?;
                 let dr = dr.wert(werte, stapel)?;
-                let d = match rest.form {
-                    Form::Log { links, rechts } => dx_du * (dl / links - dr / rechts),
-                    Form::Skaliert { skala } => dx_du * (dl - dr) / skala,
-                };
-                d.is_finite().then_some((*i, d))
+                Some((*i, rest.u_ableitung(dx_du, dl, dr)?))
             })
             .collect()
     }
@@ -757,16 +1120,71 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     fn zeile(&self, block: Blockkennung) -> Result<Zeile, RechenFehler> {
         let frage = self.frage;
-        let (links, rechts) = match frage.seiten(block).ok_or(RechenFehler::Intern)? {
-            Seiten::Gleichung(links, rechts) => (links, rechts),
-            Seiten::Ungleichung(..) | Seiten::Keine => {
-                return Err(RechenFehler::KeineGleichung {
-                    block: frage.blockname(block),
-                });
+        match frage.seiten(block).ok_or(RechenFehler::Intern)? {
+            Seiten::Gleichung(links, rechts) => Ok(Zeile::Gleichung(self.gleichungszeile(
+                links,
+                rechts,
+                frage.ports(block),
+            )?)),
+            Seiten::Faelle(faelle) => {
+                let index = |g: &GroesseId| self.index.get(g).copied().ok_or(RechenFehler::Intern);
+                let programm = |a: &Ausdruck| Programm::aus(a, &self.index);
+                let faelle_programme = faelle
+                    .faelle()
+                    .iter()
+                    .map(|fall| {
+                        Ok(Fallprogramm {
+                            vergleiche: fall
+                                .bedingung()
+                                .vergleiche()
+                                .iter()
+                                .map(|v| Ok((programm(&v.links)?, v.art, programm(&v.rechts)?)))
+                                .collect::<Result<_, RechenFehler>>()?,
+                            zeile: self.gleichungszeile(
+                                fall.links(),
+                                fall.rechts(),
+                                fall.gleichungsgroessen(),
+                            )?,
+                        })
+                    })
+                    .collect::<Result<_, RechenFehler>>()?;
+                Ok(Zeile::Faelle(Fallzeile {
+                    faelle: faelle_programme,
+                    groessen: faelle
+                        .groessen()
+                        .iter()
+                        .map(index)
+                        .collect::<Result<_, _>>()?,
+                }))
             }
-        };
-        let ableitungen = frage
-            .ports(block)
+            Seiten::Kennlinie(kennlinie) => {
+                let ort = |g: GroesseId| {
+                    let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
+                    Ok::<_, RechenFehler>((i, *self.masse.get(i).ok_or(RechenFehler::Intern)?))
+                };
+                let (y, x) = (ort(kennlinie.y())?, ort(kennlinie.x())?);
+                Ok(Zeile::Kennlinie(Kennlinienzeile {
+                    kennlinie: kennlinie.clone(),
+                    vorzeichen: matches!(y.1, Mass::Linear { .. })
+                        || matches!(x.1, Mass::Linear { .. }),
+                    y,
+                    x,
+                }))
+            }
+            Seiten::Ungleichung(..) | Seiten::Keine => Err(RechenFehler::KeineGleichung {
+                block: frage.blockname(block),
+            }),
+        }
+    }
+
+    /// Übersetzt `links = rechts` mit den Ableitungen nach `ports`.
+    fn gleichungszeile(
+        &self,
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+        ports: Vec<GroesseId>,
+    ) -> Result<Gleichungszeile, RechenFehler> {
+        let ableitungen = ports
             .into_iter()
             .map(|g| {
                 let i = *self.index.get(&g).ok_or(RechenFehler::Intern)?;
@@ -781,7 +1199,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let vorzeichen = ableitungen
             .iter()
             .any(|(_, mass, _, _)| matches!(mass, Mass::Linear { .. }));
-        Ok(Zeile {
+        Ok(Gleichungszeile {
             vorzeichen,
             betrag_links: Programm::betrag(links, &self.index)?,
             betrag_rechts: Programm::betrag(rechts, &self.index)?,
@@ -801,7 +1219,9 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// frühere Teile bleiben.
     ///
     /// Eindeutigkeit ist nicht zugesichert: Hat ein Teil mehrere Lösungen in den Bereichen,
-    /// liefert der Löser die vom Start aus gefundene.
+    /// liefert der Löser die vom Start aus gefundene. Das gilt auch für Fallblöcke: Sind
+    /// zwei Fälle stimmig (die Lösung im einen Fall erfüllt dessen Bedingung, die im anderen
+    /// ebenso), nimmt der Löser ohne Meldung den, in dem er vom Start aus landet.
     ///
     /// # Errors
     /// [`RechenFehler::KeineLoesung`], wenn ein Teil bei allen Anläufen scheitert;
@@ -829,12 +1249,32 @@ impl<'f, 'm> Ort<'f, 'm> {
             starts.push(start);
         }
         let empfindlichkeit = self.exponenten(&zeilen)?;
+        // Der Fall der letzten Zeilenrechnung ist der Fall an der Lösung.
+        let mut stapel = Vec::new();
+        let mut faelle = Vec::new();
+        let mut segmente = Vec::new();
+        for (teil, teil_zeilen) in frage.teile().iter().zip(&zeilen) {
+            for (block, zeile) in teil.bloecke().zip(teil_zeilen) {
+                if zeile.ist_fallblock() {
+                    let fall = zeile
+                        .fall(&self.werte, &mut stapel)
+                        .ok_or(RechenFehler::Intern)?;
+                    faelle.push(Fallwahl { block, fall });
+                }
+                if let Zeile::Kennlinie(k) = zeile {
+                    let segment = k.segment(&self.werte).ok_or(RechenFehler::Intern)?;
+                    segmente.push(Segmentwahl { block, segment });
+                }
+            }
+        }
         Ok(Loesung {
             ort: self,
             empfindlichkeit,
             schritte,
             starts,
             anlaeufe,
+            faelle,
+            segmente,
         })
     }
 
@@ -848,6 +1288,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             .groessen()
             .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
             .collect::<Result<_, _>>()?;
+        self.im_wertebereich(teil, zeilen, &unbekannt)?;
         let mut erster_start = Vec::with_capacity(unbekannt.len());
         let mut start = Start::Belegung;
         for &i in &unbekannt {
@@ -863,6 +1304,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             Err(f) if wiederholbar(&f) => f,
             Err(f) => return Err(f),
         };
+        // Der erste Sprung zwischen Fällen; scheitern alle Anläufe, ist er die Meldung.
+        let mut sprung = matches!(erster, RechenFehler::Fallsprung { .. }).then(|| erster.clone());
         let mut immer_singulaer = matches!(erster, RechenFehler::Singulaer { .. });
         for n in 1..=HOECHSTE_ANLAEUFE {
             for ((j, &i), &x0) in unbekannt.iter().enumerate().zip(&erster_start) {
@@ -891,12 +1334,18 @@ impl<'f, 'm> Ort<'f, 'm> {
                 Ok(s) => return Ok((s, Start::Anlauf(n))),
                 Err(f) if wiederholbar(&f) => {
                     immer_singulaer &= matches!(f, RechenFehler::Singulaer { .. });
+                    if sprung.is_none() && matches!(f, RechenFehler::Fallsprung { .. }) {
+                        sprung = Some(f);
+                    }
                 }
                 Err(f) => return Err(f),
             }
         }
         for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
             *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+        }
+        if let Some(sprung) = sprung {
+            return Err(sprung);
         }
         let modell = self.frage.modell();
         let ohne_bereich = unbekannt
@@ -912,6 +1361,36 @@ impl<'f, 'm> Ort<'f, 'm> {
             ohne_bereich,
             erster: Box::new(erster),
             immer_singulaer,
+        })
+    }
+
+    /// Ein Teil, der allein aus einer Kennlinie `x` aus bekanntem `y` bestimmt: Liegt `y`
+    /// außerhalb der Stützwerte, gibt es keine Lösung, und die Meldung nennt den Wertebereich.
+    fn im_wertebereich(
+        &self,
+        teil: &Teil,
+        zeilen: &[Zeile],
+        unbekannt: &[usize],
+    ) -> Result<(), RechenFehler> {
+        let ([Zeile::Kennlinie(k)], [x]) = (zeilen, unbekannt) else {
+            return Ok(());
+        };
+        if *x != k.x.0 {
+            return Ok(());
+        }
+        let wert = *self.werte.get(k.y.0).ok_or(RechenFehler::Intern)?;
+        let (von, bis) = k.kennlinie.wertebereich();
+        if von <= wert && wert <= bis {
+            return Ok(());
+        }
+        let block = teil.bloecke().next().ok_or(RechenFehler::Intern)?;
+        let g = *self.groessen.get(k.y.0).ok_or(RechenFehler::Intern)?;
+        Err(RechenFehler::AusserhalbKennlinie {
+            block: self.frage.blockname(block),
+            groesse: self.frage.modell().name_oder_kennung(g),
+            wert,
+            von,
+            bis,
         })
     }
 
@@ -951,6 +1430,32 @@ impl<'f, 'm> Ort<'f, 'm> {
         (faktor, am_rand)
     }
 
+    /// Kürzt einen Newton-Schritt: erst in den Bereichen halten ([`Ort::bis_zum_rand`],
+    /// die begrenzenden Unbekannten landen in `begrenzend`), dann die Länge auf
+    /// [`HOECHSTER_SCHRITT`] begrenzen. Gibt beide Faktoren zurück.
+    fn kuerze(
+        &self,
+        unbekannt: &[usize],
+        delta: &mut [f64],
+        begrenzend: &mut Vec<(usize, Rand)>,
+    ) -> (f64, f64) {
+        let (rand, am_rand) = self.bis_zum_rand(unbekannt, delta);
+        *begrenzend = am_rand;
+        for d in delta.iter_mut() {
+            *d *= rand;
+        }
+        let laenge = groesster_betrag(delta.iter().copied());
+        let begrenzung = if laenge > HOECHSTER_SCHRITT {
+            HOECHSTER_SCHRITT / laenge
+        } else {
+            1.0
+        };
+        for d in delta.iter_mut() {
+            *d *= begrenzung;
+        }
+        (rand, begrenzung)
+    }
+
     /// Namen und Ränder der Unbekannten, deren Bereich zuletzt begrenzt hat.
     fn namen_am_rand(&self, am_rand: &[(usize, Rand)]) -> Vec<(String, Rand)> {
         let modell = self.frage.modell();
@@ -962,6 +1467,35 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .map(|&g| (modell.name_oder_kennung(g), rand))
             })
             .collect()
+    }
+
+    /// [`RechenFehler::Fallsprung`] für einen Sprung (Zeile, von, nach) eines Teils.
+    fn kein_sprung(
+        &self,
+        teil: &Teil,
+        sprung: Option<(usize, usize, usize)>,
+    ) -> Result<(), RechenFehler> {
+        let Some((z, von, nach)) = sprung else {
+            return Ok(());
+        };
+        let block = teil.bloecke().nth(z).ok_or(RechenFehler::Intern)?;
+        let name = |n: usize| match self.frage.seiten(block) {
+            Some(Seiten::Faelle(faelle)) => faelle
+                .fall(n)
+                .map_or_else(|| format!("{}", n + 1), |f| f.name().to_owned()),
+            Some(
+                Seiten::Gleichung(..)
+                | Seiten::Ungleichung(..)
+                | Seiten::Kennlinie(_)
+                | Seiten::Keine,
+            )
+            | None => format!("{}", n + 1),
+        };
+        Err(RechenFehler::Fallsprung {
+            block: self.frage.blockname(block),
+            von: name(von),
+            nach: name(nach),
+        })
     }
 
     fn reste(&self, zeilen: &[Zeile], stapel: &mut Vec<f64>) -> Option<Vec<Rest>> {
@@ -983,14 +1517,28 @@ impl<'f, 'm> Ort<'f, 'm> {
             .zip(zeilen)
             .filter(|(_, z)| scheitert(z))
             .collect();
+        // Eine Kennlinie über einer Größe, die der Teil nicht bestimmt, außerhalb ihrer
+        // Stellen: Kein Anlauf hilft, die Meldung nennt Kennlinie und Bereich.
+        for (block, zeile) in &gewaehlt {
+            if let Zeile::Kennlinie(k) = zeile
+                && !teil.groessen().any(|g| self.index.get(&g) == Some(&k.x.0))
+                && let (Some(wert), Some(&g)) = (k.x_wert(&self.werte), self.groessen.get(k.x.0))
+            {
+                let (von, bis) = k.kennlinie.bereich();
+                return RechenFehler::AusserhalbKennlinie {
+                    block: self.frage.blockname(*block),
+                    groesse: self.frage.modell().name_oder_kennung(g),
+                    wert,
+                    von,
+                    bis,
+                };
+            }
+        }
         if gewaehlt.is_empty() {
             gewaehlt = teil.bloecke().zip(zeilen).collect();
         }
         let modell = self.frage.modell();
-        let mut indizes: Vec<usize> = gewaehlt
-            .iter()
-            .flat_map(|(_, z)| z.ableitungen.iter().map(|(i, ..)| *i))
-            .collect();
+        let mut indizes: Vec<usize> = gewaehlt.iter().flat_map(|(_, z)| z.groessen()).collect();
         indizes.sort_unstable();
         indizes.dedup();
         RechenFehler::NichtAuswertbar {
@@ -1045,6 +1593,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             .reste(zeilen, &mut stapel)
             .ok_or_else(|| self.ohne_wert(teil, zeilen))?;
         let mut letzte_begrenzung = Vec::new();
+        let mut faelle = Fallbeobachtung::neu(zeilen, &self.werte, &mut stapel);
         for schritt in 0..HOECHSTE_SCHRITTE {
             let groesster = groesster_betrag(reste.iter().map(|r| r.wert));
             if geloest(&reste) {
@@ -1058,21 +1607,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 loese_linear(matrix, rechts).ok_or_else(|| RechenFehler::Singulaer {
                     bloecke: self.blocknamen(teil),
                 })?;
-            // Erst in den Bereichen halten, dann die Länge begrenzen.
-            let (rand, begrenzend) = self.bis_zum_rand(&unbekannt, &mut delta);
-            letzte_begrenzung = begrenzend;
-            for d in &mut delta {
-                *d *= rand;
-            }
-            let laenge = groesster_betrag(delta.iter().copied());
-            let begrenzung = if laenge > HOECHSTER_SCHRITT {
-                HOECHSTER_SCHRITT / laenge
-            } else {
-                1.0
-            };
-            for d in &mut delta {
-                *d *= begrenzung;
-            }
+            let (rand, begrenzung) = self.kuerze(&unbekannt, &mut delta, &mut letzte_begrenzung);
             // Anteil des vollen Newton-Schritts, der nach Rand und Begrenzung bleibt. Er geht
             // in die geforderte Abnahme ein, sonst scheitert ein begrenzter Schritt weit weg
             // von der Lösung an einer zu strengen Bedingung.
@@ -1092,12 +1627,14 @@ impl<'f, 'm> Ort<'f, 'm> {
             let halbierungen =
                 std::iter::successors(Some(1.0_f64), |f| Some(f * 0.5)).take(HOECHSTE_HALBIERUNGEN);
             let mut angenommen = None;
+            faelle.neuer_schritt();
             for faktor in voll.into_iter().chain(halbierungen) {
                 for ((&i, &x0), &d) in unbekannt.iter().zip(&vorher).zip(&delta) {
                     let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
                     *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? =
                         mass.schritt(x0, faktor * d);
                 }
+                faelle.versuch(zeilen, &self.werte, &mut stapel);
                 let neu_fest: Option<f64> = zeilen
                     .iter()
                     .zip(&skalen)
@@ -1126,6 +1663,8 @@ impl<'f, 'm> Ort<'f, 'm> {
                 if im_rauschen(&reste) {
                     return Ok(schritt);
                 }
+                // Führte der volle Schritt in einen anderen Fall, springt der Löser.
+                self.kein_sprung(teil, faelle.sprung_im_versuch())?;
                 return Err(RechenFehler::KeineKonvergenz {
                     bloecke: self.blocknamen(teil),
                     rest: groesster,
@@ -1133,11 +1672,14 @@ impl<'f, 'm> Ort<'f, 'm> {
                 });
             };
             reste = neu;
+            faelle.angenommen(zeilen, &self.werte, &mut stapel);
         }
         let rest = groesster_betrag(reste.iter().map(|r| r.wert));
         if im_rauschen(&reste) {
             return Ok(HOECHSTE_SCHRITTE);
         }
+        // Wechselte ein Fallblock mehr als einmal, sprang der Löser zwischen seinen Fällen.
+        self.kein_sprung(teil, faelle.sprung_im_verlauf())?;
         Err(RechenFehler::KeineKonvergenz {
             bloecke: self.blocknamen(teil),
             rest,
@@ -1400,6 +1942,10 @@ pub struct Loesung<'f, 'm> {
     schritte: usize,
     starts: Vec<Start>,
     anlaeufe: u32,
+    /// Aktiver Fall je Fallblock des Ausschnitts, in Lösungsreihenfolge.
+    faelle: Vec<Fallwahl>,
+    /// Aktives Segment je Kennlinie des Ausschnitts, in Lösungsreihenfolge.
+    segmente: Vec<Segmentwahl>,
 }
 
 impl<'f, 'm> Loesung<'f, 'm> {
@@ -1548,6 +2094,40 @@ impl<'f, 'm> Loesung<'f, 'm> {
     pub fn anlaeufe(&self) -> u32 {
         self.anlaeufe
     }
+
+    /// Aktiver Fall je Fallblock des Ausschnitts, in Lösungsreihenfolge.
+    #[must_use]
+    pub fn faelle(&self) -> &[Fallwahl] {
+        &self.faelle
+    }
+
+    /// Aktives Segment je Kennlinie des Ausschnitts, in Lösungsreihenfolge.
+    #[must_use]
+    pub fn segmente(&self) -> &[Segmentwahl] {
+        &self.segmente
+    }
+
+    /// Nummer des aktiven Segments einer Kennlinie; `None` für andere Blöcke und Blöcke
+    /// außerhalb des Ausschnitts.
+    #[must_use]
+    pub fn segment(&self, block: impl Into<Blockkennung>) -> Option<usize> {
+        let block = block.into();
+        self.segmente
+            .iter()
+            .find(|w| w.block == block)
+            .map(|w| w.segment)
+    }
+
+    /// Nummer des aktiven Falls eines Fallblocks; `None` für andere Blöcke und Blöcke
+    /// außerhalb des Ausschnitts.
+    #[must_use]
+    pub fn fall(&self, block: impl Into<Blockkennung>) -> Option<usize> {
+        let block = block.into();
+        self.faelle
+            .iter()
+            .find(|w| w.block == block)
+            .map(|w| w.fall)
+    }
 }
 
 /// Fehler eines Teils, nach dem ein weiterer Anlauf sinnvoll ist.
@@ -1555,13 +2135,15 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
     match fehler {
         RechenFehler::NichtAuswertbar { .. }
         | RechenFehler::Singulaer { .. }
-        | RechenFehler::KeineKonvergenz { .. } => true,
+        | RechenFehler::KeineKonvergenz { .. }
+        | RechenFehler::Fallsprung { .. } => true,
         RechenFehler::FehlenderWert { .. }
         | RechenFehler::NichtEndlich { .. }
         | RechenFehler::NichtPositiv { .. }
         | RechenFehler::AusserhalbBereich { .. }
         | RechenFehler::KeineLoesung { .. }
         | RechenFehler::KeineGleichung { .. }
+        | RechenFehler::AusserhalbKennlinie { .. }
         | RechenFehler::Intern => false,
     }
 }

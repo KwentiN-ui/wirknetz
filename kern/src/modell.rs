@@ -15,7 +15,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ausdruck::Ausdruck;
+use crate::fall::Faelle;
 use crate::id::{BlockId, DatenreiheId, GroesseId, Kennung, TeilId, TypVec};
+use crate::kennlinie::Kennlinie;
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -260,6 +262,10 @@ pub enum Inhalt {
         /// Rechte Seite.
         rechts: Ausdruck,
     },
+    /// Fallblock: geordnete Fälle, es gilt der erste zutreffende (siehe [`crate::fall`]).
+    Faelle(Faelle),
+    /// Kennlinie aus Stützpunkten (siehe [`crate::kennlinie`]).
+    Kennlinie(Kennlinie),
 }
 
 impl Inhalt {
@@ -293,6 +299,8 @@ impl Inhalt {
                 links: links.umbenannt(neu)?,
                 rechts: rechts.umbenannt(neu)?,
             },
+            Self::Faelle(faelle) => Self::Faelle(faelle.umbenannt(neu)?),
+            Self::Kennlinie(kennlinie) => Self::Kennlinie(kennlinie.umbenannt(neu)?),
         })
     }
 
@@ -308,6 +316,8 @@ impl Inhalt {
                 rechts.sammle(&mut menge);
                 menge.into_iter().collect()
             }
+            Self::Faelle(faelle) => faelle.groessen(),
+            Self::Kennlinie(kennlinie) => vec![kennlinie.y(), kennlinie.x()],
         }
     }
 

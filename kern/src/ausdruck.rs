@@ -10,6 +10,7 @@
 //! vorzeichen= "-" vorzeichen | potenz
 //! potenz    = atom ("^" vorzeichen)?          rechtsassoziativ, bindet stärker als "-"
 //! atom      = zahl | konstante | name | funktion "(" summe ")" | "(" summe ")"
+//!           | ("min" | "max") "(" summe "," summe ")"
 //! name      = buchstabe (buchstabe | ziffer | "_")*
 //! ```
 //! Buchstaben und Ziffern sind die von Unicode ([`char::is_alphabetic`],
@@ -124,6 +125,60 @@ pub enum Funktion {
     Acos,
     /// Arkustangens, Hauptwert in `(-pi/2, pi/2)`.
     Atan,
+    /// Betrag. Hat bei null einen Knick; die Ableitung folgt dem Zweig am Ort.
+    Abs,
+}
+
+/// Zweistellige Auswahl `min(a, b)` oder `max(a, b)`. Die Ableitung folgt dem gewählten
+/// Zweig; bei Gleichstand gilt `a` für `min` und `b` für `max`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extrem {
+    /// Der kleinere Wert.
+    Min,
+    /// Der größere Wert.
+    Max,
+}
+
+impl Extrem {
+    fn aus_name(name: &str) -> Option<Self> {
+        match name {
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            _ => None,
+        }
+    }
+
+    /// Name, wie er in Formeln steht.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Min => "min",
+            Self::Max => "max",
+        }
+    }
+
+    pub(crate) fn wert(self, a: f64, b: f64) -> f64 {
+        // Ein NaN bleibt NaN, statt still durch den anderen Wert ersetzt zu werden.
+        if a.is_nan() || b.is_nan() {
+            return f64::NAN;
+        }
+        match self {
+            Self::Min => {
+                if a <= b {
+                    a
+                } else {
+                    b
+                }
+            }
+            Self::Max => {
+                if a <= b {
+                    b
+                } else {
+                    a
+                }
+            }
+        }
+    }
 }
 
 impl Funktion {
@@ -138,6 +193,7 @@ impl Funktion {
             "asin" => Self::Asin,
             "acos" => Self::Acos,
             "atan" => Self::Atan,
+            "abs" => Self::Abs,
             _ => return None,
         })
     }
@@ -155,6 +211,7 @@ impl Funktion {
             Self::Asin => "asin",
             Self::Acos => "acos",
             Self::Atan => "atan",
+            Self::Abs => "abs",
         }
     }
 
@@ -169,6 +226,7 @@ impl Funktion {
             Self::Asin => x.asin(),
             Self::Acos => x.acos(),
             Self::Atan => x.atan(),
+            Self::Abs => x.abs(),
         }
     }
 }
@@ -196,9 +254,33 @@ pub enum Ausdruck {
     Pot(Box<Ausdruck>, Box<Ausdruck>),
     /// Einstellige Funktion.
     Fkt(Funktion, Box<Ausdruck>),
+    /// `min(a, b)` oder `max(a, b)`.
+    Extrem(Extrem, Box<Ausdruck>, Box<Ausdruck>),
+    /// Fallweise: `dann`, wenn `links <= rechts`, sonst `sonst`. Entsteht nur beim Ableiten
+    /// von `min`, `max` und `abs` und wird nicht gelesen.
+    Zweig {
+        /// Linke Seite des Vergleichs.
+        links: Box<Ausdruck>,
+        /// Rechte Seite des Vergleichs.
+        rechts: Box<Ausdruck>,
+        /// Wert, wenn `links <= rechts`.
+        dann: Box<Ausdruck>,
+        /// Wert sonst.
+        sonst: Box<Ausdruck>,
+    },
 }
 
-use Ausdruck::{Add, Div, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Zahl};
+use Ausdruck::{Add, Div, Extrem as Ext, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Zahl, Zweig};
+
+/// `dann`, wenn `links <= rechts`, sonst `sonst`.
+fn zweig(links: Ausdruck, rechts: Ausdruck, dann: Ausdruck, sonst: Ausdruck) -> Ausdruck {
+    Zweig {
+        links: Box::new(links),
+        rechts: Box::new(rechts),
+        dann: Box::new(dann),
+        sonst: Box::new(sonst),
+    }
+}
 
 /// `true`, wenn `x` genau den Wert `ziel` hat. Gedacht für die Vereinfachung mit 0 und 1.
 #[expect(
@@ -324,6 +406,19 @@ impl Ausdruck {
             Div(a, b) => a.wert(belegung)? / b.wert(belegung)?,
             Pot(a, b) => a.wert(belegung)?.powf(b.wert(belegung)?),
             Fkt(f, a) => f.wert(a.wert(belegung)?),
+            Ext(e, a, b) => e.wert(a.wert(belegung)?, b.wert(belegung)?),
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => {
+                if links.wert(belegung)? <= rechts.wert(belegung)? {
+                    dann.wert(belegung)?
+                } else {
+                    sonst.wert(belegung)?
+                }
+            }
         })
     }
 
@@ -376,9 +471,29 @@ impl Ausdruck {
                     Funktion::Asin => div(Zahl(1.0), wurzel_eins_minus_quadrat(a)),
                     Funktion::Acos => neg(div(Zahl(1.0), wurzel_eins_minus_quadrat(a))),
                     Funktion::Atan => div(Zahl(1.0), add(Zahl(1.0), pot((**a).clone(), Zahl(2.0)))),
+                    // abs' = 1 für a >= 0, sonst -1.
+                    Funktion::Abs => zweig(Zahl(0.0), (**a).clone(), Zahl(1.0), Zahl(-1.0)),
                 };
                 mul(aussen, a.ableitung(nach))
             }
+            Ext(e, a, b) => {
+                let (da, db) = (a.ableitung(nach), b.ableitung(nach));
+                match e {
+                    Extrem::Min => zweig((**a).clone(), (**b).clone(), da, db),
+                    Extrem::Max => zweig((**a).clone(), (**b).clone(), db, da),
+                }
+            }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => zweig(
+                (**links).clone(),
+                (**rechts).clone(),
+                dann.ableitung(nach),
+                sonst.ableitung(nach),
+            ),
         }
     }
 
@@ -406,6 +521,18 @@ impl Ausdruck {
             Mul(x, y) => Mul(b(x)?, b(y)?),
             Div(x, y) => Div(b(x)?, b(y)?),
             Pot(x, y) => Pot(b(x)?, b(y)?),
+            Ext(e, x, y) => Ext(*e, b(x)?, b(y)?),
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => Zweig {
+                links: b(links)?,
+                rechts: b(rechts)?,
+                dann: b(dann)?,
+                sonst: b(sonst)?,
+            },
         })
     }
 
@@ -416,8 +543,19 @@ impl Ausdruck {
             Zahl(_) | Pi => 0,
             Groesse(id) => usize::from(*id == groesse),
             Neg(a) | Fkt(_, a) => a.vorkommen(groesse),
-            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
                 a.vorkommen(groesse) + b.vorkommen(groesse)
+            }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => {
+                links.vorkommen(groesse)
+                    + rechts.vorkommen(groesse)
+                    + dann.vorkommen(groesse)
+                    + sonst.vorkommen(groesse)
             }
         }
     }
@@ -428,9 +566,15 @@ impl Ausdruck {
         match self {
             Zahl(_) | Pi | Groesse(_) => 1,
             Neg(a) | Fkt(_, a) => 1 + a.knoten(),
-            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
                 1 + a.knoten() + b.knoten()
             }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => 1 + links.knoten() + rechts.knoten() + dann.knoten() + sonst.knoten(),
         }
     }
 
@@ -471,6 +615,18 @@ impl Ausdruck {
                 (x, Zahl(q)) if ist(q, 1.0) => x,
                 (x, y) => Pot(kiste(x), kiste(y)),
             },
+            Ext(e, x, y) => Ext(*e, kiste(x.vereinfacht()), kiste(y.vereinfacht())),
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => zweig(
+                links.vereinfacht(),
+                rechts.vereinfacht(),
+                dann.vereinfacht(),
+                sonst.vereinfacht(),
+            ),
         }
     }
 
@@ -481,9 +637,19 @@ impl Ausdruck {
                 ziel.insert(*id);
             }
             Neg(a) | Fkt(_, a) => a.sammle(ziel),
-            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) => {
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
                 a.sammle(ziel);
                 b.sammle(ziel);
+            }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => {
+                for teil in [links, rechts, dann, sonst] {
+                    teil.sammle(ziel);
+                }
             }
         }
     }
@@ -513,7 +679,7 @@ struct Schreiber<'a, F> {
 fn rang(a: &Ausdruck) -> u8 {
     match a {
         Zahl(x) if x.is_sign_negative() => 3,
-        Zahl(_) | Pi | Groesse(_) | Fkt(..) => 5,
+        Zahl(_) | Pi | Groesse(_) | Fkt(..) | Ext(..) | Zweig { .. } => 5,
         Pot(..) => 4,
         Neg(_) => 3,
         Mul(..) | Div(..) => 2,
@@ -543,6 +709,14 @@ where
             write!(f, "({teil})")
         } else {
             write!(f, "{teil}")
+        }
+    }
+
+    /// Ein Teilausdruck ohne äußere Klammern, etwa als Argument einer Funktion.
+    fn ohne(&self, a: &'a Ausdruck) -> Schreiber<'a, F> {
+        Schreiber {
+            ausdruck: a,
+            name: self.name,
         }
     }
 
@@ -591,6 +765,21 @@ where
                     name: self.name,
                 }
             ),
+            Ext(e, a, b) => write!(f, "{}({}, {})", e.name(), self.ohne(a), self.ohne(b)),
+            // Nur für Fehlersuche, nicht wieder lesbar.
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => write!(
+                f,
+                "[{} wenn {} <= {}, sonst {}]",
+                self.ohne(dann),
+                self.ohne(links),
+                self.ohne(rechts),
+                self.ohne(sonst)
+            ),
         }
     }
 }
@@ -625,6 +814,11 @@ pub enum FormelFehler {
         stelle: usize,
         /// Der gelesene Text.
         text: String,
+    },
+    /// `min` und `max` brauchen zwei Werte, durch ein Komma getrennt.
+    KommaFehlt {
+        /// Stelle, an der das Komma erwartet wurde.
+        stelle: usize,
     },
     /// Ein Name vor einer Klammer ist keine bekannte Funktion.
     UnbekannteFunktion {
@@ -678,6 +872,7 @@ impl FormelFehler {
             | Self::KlammerFehlt { stelle }
             | Self::WertErwartet { stelle }
             | Self::EndeZuFrueh { stelle }
+            | Self::KommaFehlt { stelle }
             | Self::KeineZahl { stelle, .. }
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
@@ -704,6 +899,7 @@ impl FormelFehler {
             | Self::KlammerFehlt { stelle }
             | Self::WertErwartet { stelle }
             | Self::EndeZuFrueh { stelle }
+            | Self::KommaFehlt { stelle }
             | Self::KeineZahl { stelle, .. }
             | Self::ZahlNichtEndlich { stelle, .. }
             | Self::ZuTief { stelle }
@@ -724,6 +920,9 @@ impl fmt::Display for FormelFehler {
             Self::KlammerFehlt { .. } => write!(f, "schließende Klammer fehlt"),
             Self::WertErwartet { .. } => write!(f, "Zahl, Größe oder Klammer erwartet"),
             Self::EndeZuFrueh { .. } => write!(f, "Formel endet zu früh"),
+            Self::KommaFehlt { .. } => {
+                write!(f, "Komma erwartet, min und max brauchen zwei Werte")
+            }
             Self::KeineZahl { text, .. } => write!(f, "\"{text}\" ist keine Zahl"),
             Self::ZahlNichtEndlich { text, .. } => {
                 write!(f, "\"{text}\" ist keine endliche Zahl")
@@ -1031,6 +1230,18 @@ where
             self.pos += 1;
         }
         let name = self.stueck(start).to_owned();
+        if self.naechstes() == Some(b'(')
+            && let Some(extrem) = Extrem::aus_name(&name)
+        {
+            self.pos += 1;
+            let (a, ta) = self.tiefer(Self::summe)?;
+            if !self.nimm(b',') {
+                return Err(FormelFehler::KommaFehlt { stelle: self.pos });
+            }
+            let (b, tb) = self.tiefer(Self::summe)?;
+            self.klammer_zu()?;
+            return self.knoten(Ext(extrem, Box::new(a), Box::new(b)), 1 + ta.max(tb));
+        }
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
                 return Err(FormelFehler::UnbekannteFunktion {
@@ -1314,6 +1525,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn liest_min_max_abs() {
+        let ausdruck = lies_test("max(x, -y) + min(2, x*y) - abs(x - y)");
+        assert_eq!(wert(&ausdruck, &[0.5, 2.0]), 0.5 + 1.0 - 1.5);
+        let text = ausdruck
+            .schreibe(&|g: GroesseId| NAMEN.get(g.nummer()).copied())
+            .to_string();
+        assert_eq!(text, "max(x, -y) + min(2, x*y) - abs(x - y)");
+        assert_eq!(lies_test(&text), ausdruck);
+        assert_eq!(
+            lies("min(x)", &finde),
+            Err(FormelFehler::KommaFehlt { stelle: 5 })
+        );
+        // Die Ableitung folgt dem Zweig: links vom Knick, rechts davon.
+        let d = lies_test("abs(x) + max(x, y)").ableitung(id(0));
+        assert_eq!(wert(&d, &[-1.0, 0.0]), -1.0);
+        assert_eq!(wert(&d, &[1.0, 0.0]), 2.0);
+        assert_eq!(wert(&d, &[1.0, 3.0]), 1.0);
     }
 
     #[test]

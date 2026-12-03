@@ -13,7 +13,9 @@ pub mod abgleich;
 pub mod antwort;
 pub mod ausdruck;
 mod baustein;
+pub mod fall;
 pub mod id;
+pub mod kennlinie;
 pub mod lesen;
 pub mod modell;
 pub mod rechengang;
@@ -29,12 +31,15 @@ pub use abgleich::{
 };
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
-    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Grenzabstand, Nachweis, NachweisFehler, Reichweite, Richtung,
-    SCHWELLE_EINFLUSS, Spielraum, Stuetze, Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
+    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Nachweis,
+    NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
+    Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
 };
-pub use ausdruck::{Ausdruck, FormelFehler, Funktion, gefaltet, lies_zahl};
+pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
+pub use fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Vergleichsart};
 pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
+pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,
@@ -48,8 +53,8 @@ pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
-    FAKTOR_UNTEN_VORGABE, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert, PUNKTE_HOECHSTENS,
-    PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze, Uebergang, Verlauf,
-    VerlaufFehler, Verlaufsfrage, Verlaufspunkt, verlauf,
+    FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
+    PUNKTE_HOECHSTENS, PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze,
+    Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, verlauf,
 };
 pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};

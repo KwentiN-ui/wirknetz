@@ -14,8 +14,22 @@
 //! baustein <Name>
 //! teil <name>: <Baustein> (innen = außen, ...)
 //! ende
+//! faelle <Name>:
+//!   wenn <vergleich> [und <vergleich> ...]: <ausdruck> = <ausdruck>
+//!   sonst: <ausdruck> = <ausdruck>
+//! stufen <Name>: <größe> ueber <größe>
+//!   bis <wert>: <wert>
+//!   sonst: <wert>
+//! kennlinie <Name>: <größe> ueber <größe>
+//!   <stelle>: <wert>
 //! ```
-//! `a >= b` wird als Ungleichung `b <= a` gespeichert.
+//! Ein Fallblock (`faelle`) und eine Stufentabelle (`stufen`) nehmen die direkt folgenden
+//! Zeilen mit `wenn`, `sonst` beziehungsweise `bis`, `sonst` als ihre Fälle, siehe
+//! [`crate::fall`]. Ein Vergleich ist `<`, `<=`, `>` oder `>=`; `bis g` heißt `<= g`.
+//! `a >= b` wird als Ungleichung `b <= a` gespeichert. Eine Kennlinie (`kennlinie`) nimmt
+//! die direkt folgenden Zeilen `<stelle>: <wert>` als Stützpunkte, siehe
+//! [`crate::kennlinie`]; eine solche Zeile beginnt mit einer Ziffer, einem Vorzeichen oder
+//! einem Punkt.
 //! Die eckigen Klammern um die Einheit stehen wörtlich im Text und sind Pflicht
 //! (dimensionslos: `[1]`),
 //! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
@@ -47,12 +61,14 @@ use std::fmt;
 
 /// Schlüsselwörter mit Umlaut: Schreibweise ohne und mit Umlaut. Die einzige Stelle dieser
 /// Zuordnung; gelesen wird immer über [`normalform`].
-pub const SCHREIBWEISEN: [(&str, &str); 5] = [
+pub const SCHREIBWEISEN: [(&str, &str); 7] = [
     ("groesse", "größe"),
     ("waehlbar", "wählbar"),
     ("unschaerfe", "unschärfe"),
     ("abhaengig", "abhängig"),
     ("staerke", "stärke"),
+    ("faelle", "fälle"),
+    ("ueber", "über"),
 ];
 
 /// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
@@ -65,8 +81,11 @@ pub(crate) fn normalform(wort: &str) -> &str {
 
 use std::collections::HashSet;
 
-use crate::ausdruck::{self, FormelFehler};
+use crate::ausdruck::{self, Ausdruck, FormelFehler};
 use crate::baustein::{self, BausteinFehler, Vorlagen, Zeile};
+use crate::fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Vergleichsart};
+use crate::id::GroesseId;
+use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
     Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Zelle,
 };
@@ -152,6 +171,49 @@ pub enum LeseUrsache {
         /// Der Fehler der Formel.
         fehler: FormelFehler,
     },
+    /// Ein Fallblock oder eine Stufentabelle ohne Fall.
+    FallblockLeer {
+        /// Name des Blocks.
+        name: String,
+    },
+    /// `sonst` steht nicht als letzter Fall (die Zeile ist die von `sonst`).
+    SonstNichtZuletzt,
+    /// Die Grenzen einer Stufentabelle steigen nicht streng.
+    StufenNichtSteigend {
+        /// Die Grenze dieser Zeile.
+        grenze: f64,
+        /// Die Grenze davor.
+        vorher: f64,
+    },
+    /// Eine Bedingung ist nicht ein oder mehrere Vergleiche `<`, `<=`, `>`, `>=`, mit `und`
+    /// verbunden.
+    BedingungUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Ein Fall hat keine Gleichung `a = b`.
+    FallOhneGleichung {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine Zeile mit `wenn`, `sonst` oder `bis` steht nicht unter einem passenden
+    /// `faelle` oder `stufen`.
+    FallzeileOhneBlock {
+        /// Das erste Wort der Zeile.
+        wort: String,
+    },
+    /// Der Kopf einer Stufentabelle ist nicht `Name: größe ueber größe`.
+    StufenKopfUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Die Stützpunkte ergeben keine Kennlinie.
+    Kennlinie(KennlinieFehler),
+    /// Eine Zeile `<stelle>: <wert>` steht nicht unter einer Kennlinie.
+    StuetzpunktOhneKennlinie {
+        /// Der gelesene Text.
+        text: String,
+    },
     /// Das Modell lehnt den Eintrag ab.
     Modell(ModellFehler),
     /// Fehler an Bausteinen und Teilen.
@@ -172,7 +234,36 @@ impl fmt::Display for LeseUrsache {
         match self {
             Self::UnbekannteZeile { wort } => write!(
                 f,
-                "\"{wort}\": Zeile muss mit groesse, block, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
+                "\"{wort}\": Zeile muss mit groesse, block, faelle, stufen, kennlinie, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
+            ),
+            Self::FallblockLeer { name } => write!(
+                f,
+                "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit wenn, bis oder sonst"
+            ),
+            Self::SonstNichtZuletzt => write!(f, "sonst muss der letzte Fall sein"),
+            Self::StufenNichtSteigend { grenze, vorher } => write!(
+                f,
+                "Grenze {grenze} ist nicht größer als die Grenze {vorher} davor, die Grenzen müssen steigen"
+            ),
+            Self::BedingungUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist keine Bedingung: ein oder mehrere Vergleiche mit <, <=, > oder >=, verbunden mit und"
+            ),
+            Self::FallOhneGleichung { text } => {
+                write!(f, "\"{text}\" ist keine Gleichung a = b")
+            }
+            Self::FallzeileOhneBlock { wort } => write!(
+                f,
+                "\"{wort}\" steht nicht unter faelle (wenn, sonst) oder stufen (bis, sonst)"
+            ),
+            Self::StufenKopfUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist nicht von der Form Name: größe ueber größe"
+            ),
+            Self::Kennlinie(fehler) => write!(f, "{fehler}"),
+            Self::StuetzpunktOhneKennlinie { text } => write!(
+                f,
+                "\"{text}\" steht nicht unter einer Kennlinie (kennlinie Name: größe ueber größe)"
             ),
             Self::NameFehlt => write!(f, "Name der Größe fehlt"),
             Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
@@ -233,7 +324,9 @@ impl Error for LeseFehler {
             LeseUrsache::Formel { fehler, .. } => Some(fehler),
             LeseUrsache::Modell(fehler) => Some(fehler),
             LeseUrsache::Baustein(fehler) => Some(fehler),
+            LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
+            | LeseUrsache::StuetzpunktOhneKennlinie { .. }
             | LeseUrsache::NameFehlt
             | LeseUrsache::EinheitFehlt
             | LeseUrsache::EinheitLeer
@@ -248,7 +341,14 @@ impl Error for LeseFehler {
             | LeseUrsache::UnbekannteGroesseImPunkt { .. }
             | LeseUrsache::PunktwertUnlesbar { .. }
             | LeseUrsache::UnbekannteDatenreihe { .. }
-            | LeseUrsache::DatenwertUnlesbar { .. } => None,
+            | LeseUrsache::DatenwertUnlesbar { .. }
+            | LeseUrsache::FallblockLeer { .. }
+            | LeseUrsache::SonstNichtZuletzt
+            | LeseUrsache::StufenNichtSteigend { .. }
+            | LeseUrsache::BedingungUnlesbar { .. }
+            | LeseUrsache::FallOhneGleichung { .. }
+            | LeseUrsache::FallzeileOhneBlock { .. }
+            | LeseUrsache::StufenKopfUnlesbar { .. } => None,
         }
     }
 }
@@ -314,7 +414,9 @@ fn lies_bereich(
                     .groesse(groesse)
                     .map_err(|f| mit_zeile(zeile)(f.into()))?;
             }
-            "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" => {}
+            "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" | "faelle" | "stufen"
+            | "kennlinie" => {}
+            _ if Fallzeile::von(wort).is_some() || ist_stuetzpunkt(wort) => {}
             andere => {
                 return Err(mit_zeile(zeile)(LeseUrsache::UnbekannteZeile {
                     wort: andere.to_owned(),
@@ -331,19 +433,454 @@ fn lies_bereich(
                 .map_err(mit_zeile(zeile))?;
         }
     }
-    // Dritter Durchgang: Blöcke, Punkte und Datenreihen.
-    for &(zeile, wort, rest) in zeilen {
+    // Dritter Durchgang: Blöcke, Punkte und Datenreihen. Ein Fallblock nimmt die direkt
+    // folgenden Fallzeilen mit.
+    let mut naechste = 0;
+    while let Some(&(zeile, wort, rest)) = zeilen.get(naechste) {
+        naechste += 1;
+        let art = match normalform(wort) {
+            "faelle" => Some(Blockart::Faelle),
+            "stufen" => Some(Blockart::Stufen),
+            _ => None,
+        };
+        if let Some(art) = art {
+            let anfang = naechste;
+            while let Some(&(_, w, _)) = zeilen.get(naechste) {
+                if !Fallzeile::von(w).is_some_and(|z| z.passt_zu(art)) {
+                    break;
+                }
+                naechste += 1;
+            }
+            let faelle = zeilen.get(anfang..naechste).unwrap_or_default();
+            let finde = |name: &str| bauer.groesse_id(name);
+            let fortsetzung: Vec<(&str, &str)> = faelle.iter().map(|&(_, w, r)| (w, r)).collect();
+            let (name, inhalt) =
+                lies_fallblock(art, rest, &fortsetzung, &finde).map_err(|(k, ursache)| {
+                    let nummer = k
+                        .checked_sub(1)
+                        .and_then(|i| faelle.get(i))
+                        .map_or(zeile, |&(n, _, _)| n);
+                    LeseFehler {
+                        zeile: nummer,
+                        ursache,
+                    }
+                })?;
+            bauer
+                .block(name, Inhalt::Faelle(inhalt))
+                .map_err(|f| mit_zeile(zeile)(f.into()))?;
+            continue;
+        }
+        if normalform(wort) == "kennlinie" {
+            let anfang = naechste;
+            while zeilen
+                .get(naechste)
+                .is_some_and(|&(_, w, _)| ist_stuetzpunkt(w))
+            {
+                naechste += 1;
+            }
+            let punkte = zeilen.get(anfang..naechste).unwrap_or_default();
+            let finde = |name: &str| bauer.groesse_id(name);
+            let (name, inhalt) =
+                lies_kennlinie(rest, punkte, &finde).map_err(|(nummer, ursache)| LeseFehler {
+                    zeile: nummer.unwrap_or(zeile),
+                    ursache,
+                })?;
+            bauer
+                .block(name, Inhalt::Kennlinie(inhalt))
+                .map_err(|f| mit_zeile(zeile)(f.into()))?;
+            continue;
+        }
         let ergebnis = match normalform(wort) {
             "block" => lies_block(rest, bauer),
             "punkt" => lies_punkt(rest, bauer),
             "daten" => lies_daten(rest, bauer),
             "unschaerfe" => lies_unschaerfe(rest, bauer),
             "zeile" => lies_zeile(rest, bauer),
+            _ if Fallzeile::von(wort).is_some() => Err(LeseUrsache::FallzeileOhneBlock {
+                wort: wort.to_owned(),
+            }),
+            _ if ist_stuetzpunkt(wort) => Err(LeseUrsache::StuetzpunktOhneKennlinie {
+                text: format!("{wort} {rest}").trim().to_owned(),
+            }),
             _ => Ok(()),
         };
         ergebnis.map_err(mit_zeile(zeile))?;
     }
     Ok(())
+}
+
+/// Ob eine Zeile mit diesem ersten Wort ein Stützpunkt `<stelle>: <wert>` ist: Sie beginnt
+/// mit einer Ziffer, einem Vorzeichen oder einem Punkt.
+fn ist_stuetzpunkt(wort: &str) -> bool {
+    wort.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
+}
+
+/// Eine Zahl eines Stützpunkts: zuerst als einfache Zahl, sonst wie ein Wert in einem Punkt
+/// (etwa `1e-3`, `2*pi`).
+fn stuetzwert(text: &str, seite: Seite) -> Result<f64, LeseUrsache> {
+    match text.trim().parse::<f64>() {
+        Ok(zahl) if zahl.is_finite() => Ok(zahl),
+        Ok(_) | Err(_) => stufenwert(text, seite),
+    }
+}
+
+/// Liest eine Kennlinie: den Kopf `Name: y ueber x` und die Stützpunktzeilen als
+/// (Zeilennummer, erstes Wort, Rest). Ein Fehler trägt die Zeile, `None` für den Kopf.
+fn lies_kennlinie(
+    kopf: &str,
+    zeilen: &[Zeile<'_>],
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<(String, Kennlinie), (Option<usize>, LeseUrsache)> {
+    let (name, rest) = name_und_rest(kopf).map_err(|u| (None, u))?;
+    let (y, x) = stufenkopf(rest, finde).map_err(|u| (None, u))?;
+    let mut punkte = Vec::with_capacity(zeilen.len());
+    for &(zeile, wort, rest) in zeilen {
+        let punkt = || {
+            // `0.01: 120` oder `0.01 : 120`: Der Doppelpunkt hängt am Wort oder steht im Rest.
+            let (stelle, wert) = match wort.split_once(':') {
+                Some((stelle, nach)) => (stelle, if nach.is_empty() { rest } else { nach }),
+                None => (
+                    wort,
+                    rest.trim_start()
+                        .strip_prefix(':')
+                        .ok_or(LeseUrsache::DoppelpunktFehlt)?,
+                ),
+            };
+            if wort
+                .split_once(':')
+                .is_some_and(|(_, nach)| !nach.is_empty())
+                && !rest.is_empty()
+            {
+                return Err(LeseUrsache::UnerwarteterText {
+                    text: rest.to_owned(),
+                });
+            }
+            Ok((
+                stuetzwert(stelle, Seite::Links)?,
+                stuetzwert(wert, Seite::Rechts)?,
+            ))
+        };
+        punkte.push(punkt().map_err(|u| (Some(zeile), u))?);
+    }
+    let kennlinie = Kennlinie::neu(y, x, &punkte).map_err(|fehler| {
+        let zeile = match fehler {
+            KennlinieFehler::NichtSteigend { punkt, .. }
+            | KennlinieFehler::NichtEndlich { punkt } => zeilen.get(punkt).map(|&(z, _, _)| z),
+            KennlinieFehler::ZuWenigPunkte { .. } => None,
+        };
+        (zeile, LeseUrsache::Kennlinie(fehler))
+    })?;
+    Ok((name.to_owned(), kennlinie))
+}
+
+/// Art eines Blocks mit Fallzeilen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Blockart {
+    /// `faelle`: Zeilen `wenn` und `sonst`.
+    Faelle,
+    /// `stufen`: Zeilen `bis` und `sonst`.
+    Stufen,
+}
+
+/// Eine Zeile unter einem Fallblock, nach ihrem ersten Wort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fallzeile {
+    Wenn,
+    Bis,
+    Sonst,
+}
+
+impl Fallzeile {
+    /// Art der Zeile nach dem ersten Wort; `sonst` darf den Doppelpunkt direkt tragen.
+    fn von(wort: &str) -> Option<Self> {
+        match wort {
+            "wenn" => Some(Self::Wenn),
+            "bis" => Some(Self::Bis),
+            _ if wort
+                .strip_prefix("sonst")
+                .is_some_and(|r| r.is_empty() || r.starts_with(':')) =>
+            {
+                Some(Self::Sonst)
+            }
+            _ => None,
+        }
+    }
+
+    fn passt_zu(self, art: Blockart) -> bool {
+        match (self, art) {
+            (Self::Sonst, _) | (Self::Wenn, Blockart::Faelle) | (Self::Bis, Blockart::Stufen) => {
+                true
+            }
+            (Self::Wenn, Blockart::Stufen) | (Self::Bis, Blockart::Faelle) => false,
+        }
+    }
+}
+
+/// Ein Fehler eines Fallblocks: 0 für den Kopf, sonst die Nummer der Fallzeile ab 1.
+type Fallblockfehler = (usize, LeseUrsache);
+
+/// Liest einen Fallblock oder eine Stufentabelle: den Kopf nach dem Schlüsselwort und die
+/// Fallzeilen als (erstes Wort, Rest). Gibt Name und Fälle zurück.
+pub(crate) fn lies_fallblock(
+    art: Blockart,
+    kopf: &str,
+    zeilen: &[(&str, &str)],
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<(String, Faelle), Fallblockfehler> {
+    let (name, rest) = name_und_rest(kopf).map_err(|u| (0, u))?;
+    let stufen = match art {
+        Blockart::Faelle => {
+            if !rest.is_empty() {
+                return Err((
+                    0,
+                    LeseUrsache::UnerwarteterText {
+                        text: rest.to_owned(),
+                    },
+                ));
+            }
+            None
+        }
+        Blockart::Stufen => Some(stufenkopf(rest, finde).map_err(|u| (0, u))?),
+    };
+    let mut faelle = Vec::with_capacity(zeilen.len());
+    let mut sonst_in: Option<usize> = None;
+    let mut letzte_grenze: Option<f64> = None;
+    for (k, &(wort, rest)) in zeilen.iter().enumerate() {
+        let nummer = k + 1;
+        if let Some(s) = sonst_in {
+            return Err((s, LeseUrsache::SonstNichtZuletzt));
+        }
+        let fall = match (Fallzeile::von(wort), stufen) {
+            (Some(Fallzeile::Sonst), _) => {
+                sonst_in = Some(nummer);
+                sonst_fall(wort, rest, stufen, finde)
+            }
+            (Some(Fallzeile::Wenn), None) => wenn_fall(rest, finde),
+            (Some(Fallzeile::Bis), Some(kopf)) => bis_fall(rest, kopf, &mut letzte_grenze),
+            (Some(Fallzeile::Wenn | Fallzeile::Bis) | None, _) => {
+                Err(LeseUrsache::FallzeileOhneBlock {
+                    wort: wort.to_owned(),
+                })
+            }
+        }
+        .map_err(|u| (nummer, u))?;
+        faelle.push(fall);
+    }
+    let faelle = Faelle::neu(faelle).map_err(|fehler| match fehler {
+        FallFehler::Leer => (
+            0,
+            LeseUrsache::FallblockLeer {
+                name: name.to_owned(),
+            },
+        ),
+        FallFehler::SonstNichtZuletzt { fall } => (fall + 1, LeseUrsache::SonstNichtZuletzt),
+        FallFehler::BedingungLeer { fall } => (
+            fall + 1,
+            LeseUrsache::BedingungUnlesbar {
+                text: String::new(),
+            },
+        ),
+    })?;
+    Ok((name.to_owned(), faelle))
+}
+
+/// Fall `sonst: gleichung` oder in einer Stufentabelle `sonst: wert`.
+fn sonst_fall(
+    wort: &str,
+    rest: &str,
+    stufen: Option<(GroesseId, GroesseId)>,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<Fall, LeseUrsache> {
+    let ganz = if rest.is_empty() {
+        wort.to_owned()
+    } else {
+        format!("{wort} {rest}")
+    };
+    let nach = ganz
+        .strip_prefix("sonst")
+        .unwrap_or_default()
+        .trim_start()
+        .strip_prefix(':')
+        .ok_or(LeseUrsache::DoppelpunktFehlt)?;
+    Ok(match stufen {
+        None => {
+            let (links, rechts) = gleichung(nach, finde)?;
+            Fall::neu("sonst", Bedingung::Sonst, links, rechts)
+        }
+        Some((ziel, _)) => Fall::neu(
+            "sonst",
+            Bedingung::Sonst,
+            Ausdruck::Groesse(ziel),
+            Ausdruck::Zahl(stufenwert(nach, Seite::Rechts)?),
+        ),
+    })
+}
+
+/// Fall `wenn bedingung: gleichung`.
+fn wenn_fall(rest: &str, finde: &dyn Fn(&str) -> Option<GroesseId>) -> Result<Fall, LeseUrsache> {
+    let (bedingung, nach) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
+    let vergleiche = lies_bedingung(bedingung, finde)?;
+    let (links, rechts) = gleichung(nach, finde)?;
+    let text = bedingung.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok(Fall::neu(
+        format!("wenn {text}"),
+        Bedingung::Wenn(vergleiche),
+        links,
+        rechts,
+    ))
+}
+
+/// Fall `bis grenze: wert` einer Stufentabelle `ziel ueber groesse`; die Grenzen steigen.
+fn bis_fall(
+    rest: &str,
+    (ziel, ueber): (GroesseId, GroesseId),
+    letzte_grenze: &mut Option<f64>,
+) -> Result<Fall, LeseUrsache> {
+    let (grenze_text, wert_text) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
+    let grenze = stufenwert(grenze_text, Seite::Links)?;
+    if let Some(vorher) = *letzte_grenze
+        && grenze <= vorher
+    {
+        return Err(LeseUrsache::StufenNichtSteigend { grenze, vorher });
+    }
+    *letzte_grenze = Some(grenze);
+    let wert = stufenwert(wert_text, Seite::Rechts)?;
+    Ok(Fall::neu(
+        format!("bis {}", grenze_text.trim()),
+        Bedingung::Wenn(vec![Fallvergleich {
+            links: Ausdruck::Groesse(ueber),
+            art: Vergleichsart::KleinerGleich,
+            rechts: Ausdruck::Zahl(grenze),
+        }]),
+        Ausdruck::Groesse(ziel),
+        Ausdruck::Zahl(wert),
+    ))
+}
+
+/// Liest einen Fallblock aus einem Text mit einer Zeile je Fall, etwa für einen
+/// Zusatzblock. `None`, wenn die erste Zeile nicht mit `faelle` oder `stufen` beginnt.
+///
+/// # Errors
+/// [`LeseUrsache`] wie beim Lesen eines Modells.
+pub(crate) fn lies_fallblock_text(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<Option<(String, Faelle)>, LeseUrsache> {
+    let mut zeilen = text
+        .lines()
+        .map(|z| ohne_kommentar(z).trim())
+        .filter(|z| !z.is_empty())
+        .map(erstes_wort);
+    let Some((wort, kopf)) = zeilen.next() else {
+        return Ok(None);
+    };
+    let art = match normalform(wort) {
+        "faelle" => Blockart::Faelle,
+        "stufen" => Blockart::Stufen,
+        _ => return Ok(None),
+    };
+    let rest: Vec<(&str, &str)> = zeilen.collect();
+    lies_fallblock(art, kopf, &rest, finde)
+        .map(Some)
+        .map_err(|(_, ursache)| ursache)
+}
+
+/// Kopf einer Stufentabelle `ziel ueber groesse`: die Kennungen beider Größen.
+fn stufenkopf(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<(GroesseId, GroesseId), LeseUrsache> {
+    let unlesbar = || LeseUrsache::StufenKopfUnlesbar {
+        text: text.to_owned(),
+    };
+    let mut woerter = text.split_whitespace();
+    let (Some(ziel), Some(ueber), Some(groesse), None) = (
+        woerter.next(),
+        woerter.next(),
+        woerter.next(),
+        woerter.next(),
+    ) else {
+        return Err(unlesbar());
+    };
+    if normalform(ueber) != "ueber" {
+        return Err(unlesbar());
+    }
+    let id = |name: &str| {
+        finde(name).ok_or_else(|| LeseUrsache::UnbekannteGroesse {
+            name: name.to_owned(),
+        })
+    };
+    Ok((id(ziel)?, id(groesse)?))
+}
+
+/// Eine Zahl oder ein konstanter Ausdruck einer Stufentabelle.
+fn stufenwert(text: &str, seite: Seite) -> Result<f64, LeseUrsache> {
+    ausdruck::lies_zahl(text).map_err(|fehler| LeseUrsache::Formel { seite, fehler })
+}
+
+/// Die Gleichung eines Falls.
+fn gleichung(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<(Ausdruck, Ausdruck), LeseUrsache> {
+    match lies_vergleich(text, finde)? {
+        Some(Inhalt::Gleichung { links, rechts }) => Ok((links, rechts)),
+        Some(
+            Inhalt::Ungleichung { .. }
+            | Inhalt::Abhaengigkeit { .. }
+            | Inhalt::Richtung { .. }
+            | Inhalt::Staerke { .. }
+            | Inhalt::Faelle(_)
+            | Inhalt::Kennlinie(_),
+        )
+        | None => Err(LeseUrsache::FallOhneGleichung {
+            text: text.trim().to_owned(),
+        }),
+    }
+}
+
+/// Liest eine Bedingung: Vergleiche `<`, `<=`, `>`, `>=`, mit `und` verbunden. Kein `=`,
+/// kein `oder`, je Vergleich genau ein Zeichen.
+fn lies_bedingung(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<Vec<Fallvergleich>, LeseUrsache> {
+    let normal = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let unlesbar = || LeseUrsache::BedingungUnlesbar {
+        text: normal.clone(),
+    };
+    let woerter: Vec<&str> = normal.split(' ').collect();
+    if woerter.contains(&"oder") {
+        return Err(unlesbar());
+    }
+    let mut vergleiche = Vec::new();
+    for teil in woerter.split(|w| *w == "und") {
+        let teil = teil.join(" ");
+        let mut zeichen = teil
+            .char_indices()
+            .filter(|(_, z)| matches!(z, '<' | '>' | '='));
+        let (Some((stelle, erstes)), weiter) = (zeichen.next(), zeichen.next()) else {
+            return Err(unlesbar());
+        };
+        let (art, laenge) = match (erstes, weiter) {
+            ('<', Some((s, '='))) if s == stelle + 1 => (Vergleichsart::KleinerGleich, 2),
+            ('>', Some((s, '='))) if s == stelle + 1 => (Vergleichsart::GroesserGleich, 2),
+            ('<', None) => (Vergleichsart::Kleiner, 1),
+            ('>', None) => (Vergleichsart::Groesser, 1),
+            _ => return Err(unlesbar()),
+        };
+        if laenge == 2 && zeichen.next().is_some() {
+            return Err(unlesbar());
+        }
+        let links = teil.get(..stelle).ok_or_else(unlesbar)?;
+        let rechts = teil.get(stelle + laenge..).ok_or_else(unlesbar)?;
+        vergleiche.push(Fallvergleich {
+            links: formel(finde, links, Seite::Links)?,
+            art,
+            rechts: formel(finde, rechts, Seite::Rechts)?,
+        });
+    }
+    Ok(vergleiche)
 }
 
 /// Schneidet einen Kommentar ab. Ein `#` innerhalb von Anführungszeichen zählt nicht.
