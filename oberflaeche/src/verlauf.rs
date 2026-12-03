@@ -576,10 +576,33 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
         };
         saetze.push(format!("{}: {wahr}{erste}.", u.block));
     }
-    saetze.extend(v.fallwechsel.iter().map(|w| wechsel_text(v, w, k)));
+    let nummern = v.fallwechsel.len() > VIELE_WECHSEL;
+    saetze.extend(v.fallwechsel.iter().enumerate().map(|(i, w)| {
+        let text = wechsel_text(v, w, k);
+        if nummern {
+            format!("({}) {text}", i + 1)
+        } else {
+            text
+        }
+    }));
     saetze.extend(ende_text(v, &v.ende_unten, false));
     saetze.extend(ende_text(v, &v.ende_oben, true));
     saetze
+}
+
+/// Ab so vielen Fallwechseln tragen ihre Linien nur Nummern; die Sätze unter dem Bild
+/// nennen sie mit derselben Nummer.
+const VIELE_WECHSEL: usize = 4;
+
+/// Beschriftung der Linie eines Fallwechsels: kurz, damit sie an ihrer Linie Platz hat.
+fn wechsel_marke(v: &VerlaufAntwort, i: usize, w: &Fallwechsel) -> String {
+    if v.fallwechsel.len() > VIELE_WECHSEL {
+        format!("({})", i + 1)
+    } else if v.fallbloecke.len() > 1 {
+        format!("{}: {} → {}", w.block, w.von, w.nach)
+    } else {
+        format!("{} → {}", w.von, w.nach)
+    }
 }
 
 /// Werte der k-ten Gesuchten direkt vor und nach einem Fallwechsel, wenn sie springt.
@@ -1035,7 +1058,7 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl 
             klasse: "uebergang",
         })
         .collect();
-    marken.extend(v.fallwechsel.iter().map(|w| Marke {
+    marken.extend(v.fallwechsel.iter().enumerate().map(|(i, w)| Marke {
         x: lx.px(w.stelle.x(x0)),
         titel: format!(
             "{}: Fallwechsel bei {} von „{}“ zu „{}“",
@@ -1044,7 +1067,7 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl 
             w.von,
             w.nach
         ),
-        text: format!("{}: {} → {}", w.block, w.von, w.nach),
+        text: wechsel_marke(v, i, w),
         klasse: "fallwechsel",
     }));
     for (ende, rand) in [(&v.ende_unten, werte.first()), (&v.ende_oben, werte.last())] {

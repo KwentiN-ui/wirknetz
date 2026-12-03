@@ -156,6 +156,11 @@ pub(crate) fn faelle_abschnitt(antwort: &Antwort) -> Option<AnyView> {
     if antwort.faelle.gesamt() == 0 && antwort.segmente.gesamt() == 0 {
         return None;
     }
+    let ueberschrift = match (antwort.faelle.gesamt() > 0, antwort.segmente.gesamt() > 0) {
+        (true, true) => "Fälle und Kennlinien",
+        (false, true) => "Kennlinien",
+        (_, false) => "Fälle",
+    };
     let v = &antwort.verzeichnis;
     let zeilen = antwort
         .faelle
@@ -171,7 +176,7 @@ pub(crate) fn faelle_abschnitt(antwort: &Antwort) -> Option<AnyView> {
         .collect_view();
     Some(
         view! {
-            <h3>"Fälle"</h3>
+            <h3>{ueberschrift}</h3>
             <div class="faelle">
                 {zeilen}
                 <Rest gezeigt=antwort.faelle.eintraege().len() gesamt=antwort.faelle.gesamt()/>

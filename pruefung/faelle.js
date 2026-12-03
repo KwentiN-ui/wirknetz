@@ -89,6 +89,12 @@ const FOLGEN = [
   ['4 Verlauf sigH1 über bw: Fallwechsel gestrichelt, Kurve unterbrochen, ziehen über den Wechsel', async p => {
     if (await p.locator('.kurve g.fallwechsel').count() < 2) throw new Error('keine Linien an den Fallwechseln');
     if (await p.locator('.verlauf-svg polyline.modell').count() < 3) throw new Error('Kurve nicht unterbrochen');
+    // Jede Beschriftung steht an ihrer Linie.
+    for (const g of await p.locator('.kurve g.fallwechsel').all()) {
+      const linie = await g.locator('line').boundingBox(), text = await g.locator('text').boundingBox();
+      const abstand = Math.min(Math.abs(text.x - linie.x), Math.abs(text.x + text.width - linie.x));
+      if (abstand > 8) throw new Error(`Beschriftung ${abstand.toFixed(0)} px neben ihrer Linie`);
+    }
     const saetze = await p.locator('ul.verlauf-saetze').first().innerText();
     if (!/Fallwechsel bei Faktor 1,02\d* \(bw = [\d,]+\) von „bis 200“ zu „bis 100“; sigH1 springt von \d+ auf \d+/.test(saetze)) throw new Error('Zeile zum Wechsel: ' + saetze);
     if (bilder) await p.locator('.verlauf-bild').first().screenshot({ path: `${bilder}/m12b_verlauf.png` });
@@ -107,6 +113,7 @@ const FOLGEN = [
     if (await wert(p, 'F') !== 210) throw new Error('F: ' + await wert(p, 'F'));
     const t = await p.locator('div.faelle').innerText();
     if (!/Feder: zwischen s = 0\.01 und 0\.02/.test(t)) throw new Error('Segmentzeile: ' + t);
+    if (!/^Kennlinien$/m.test(await antwortText(p))) throw new Error('Überschrift Kennlinien fehlt');
     if (await p.locator('.kurve g.fallwechsel').count()) throw new Error('Knick als Linie');
     const saetze = await p.locator('ul.verlauf-saetze').first().innerText();
     if ((saetze.match(/am Rand der Kennlinie Feder/g) || []).length !== 2) throw new Error('Endsätze: ' + saetze);

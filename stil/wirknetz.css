@@ -130,7 +130,7 @@ input.schieber { width: 8rem; vertical-align: middle; margin: 0; }
 .kurve .uebergang line { stroke: var(--senkt); stroke-width: 1.2; }
 .kurve .uebergang text { fill: var(--senkt); font-size: 0.75rem; }
 .kurve .fallwechsel line { stroke: var(--akzent); stroke-width: 1.2; stroke-dasharray: 6 4; }
-.kurve .fallwechsel text { fill: var(--akzent); font-size: 0.75rem; }
+.kurve .fallwechsel text { fill: var(--akzent); font-size: 0.75rem; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
 .kurve .ende line { stroke: var(--leise); stroke-dasharray: 2 3; }
 .kurve .ende text { fill: var(--leise); font-size: 0.75rem; }
 tr.gewaehlt td { background: var(--hervor); }
