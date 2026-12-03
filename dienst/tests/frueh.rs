@@ -10,9 +10,9 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{
     AbgleichAnfrage, Antwort, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, Fruehergebnis,
-    GroesseName, Gueltigkeit, LadeFehler, ModellName, ModellZustand, NichtBewertet, OhneZahl, PunktName,
-    RechengangAnfrage, ReiheName, Rolle, Schritt, SpaltenRolle, Spanne, Tendenz, VerlaufAnfrage,
-    Wissensform,
+    GroesseName, Gueltigkeit, LadeFehler, ModellName, ModellZustand, NichtBewertet, OhneZahl,
+    PunktName, RechengangAnfrage, ReiheName, Rolle, Schritt, SpaltenRolle, Spanne, Tendenz,
+    VerlaufAnfrage, Wissensform,
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
