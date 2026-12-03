@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 
 use protokoll::{
-    Betroffen, Eingesetzt, Formel, FormelStueck, FrageFehler, Grund, Gueltigkeit, Kennung, Liste,
-    Naeherung, Paar, RechengangAnfrage, RechengangAntwort, Schritt, Term, Wahl,
+    Betroffen, Eingesetzt, Fallwahl, Formel, FormelStueck, FrageFehler, Grund, Gueltigkeit,
+    Kennung, Liste, Naeherung, Paar, RechengangAnfrage, RechengangAntwort, Schritt, Segmentwahl,
+    Term,
 };
 use wirknetz_kern::{Ausdruck, GRENZE_EINGESETZT, GroesseId, Ort, Rechengang};
 
@@ -177,18 +178,26 @@ impl Schreiber<'_, '_> {
                 faelle: faelle
                     .iter()
                     .map(|f| {
-                        Ok(Wahl {
+                        Ok(Fallwahl {
+                            fall: self.t.fall(f.block, f.fall)?,
                             block: self.t.b(f.block)?,
-                            nummer: f.fall,
                         })
                     })
                     .collect::<Result<_, FrageFehler>>()?,
                 segmente: segmente
                     .iter()
                     .map(|w| {
-                        Ok(Wahl {
+                        let ((von, _), (bis, _)) = self
+                            .t
+                            .kennlinie_von(w.block)
+                            .and_then(|k| k.enden(w.segment))
+                            .ok_or_else(|| FrageFehler::Intern {
+                                text: "Segment ohne Kennlinie".to_owned(),
+                            })?;
+                        Ok(Segmentwahl {
                             block: self.t.b(w.block)?,
-                            nummer: w.segment,
+                            von,
+                            bis,
                         })
                     })
                     .collect::<Result<_, FrageFehler>>()?,

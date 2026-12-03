@@ -293,3 +293,26 @@ async fn rechengang_aufgeklappt() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+const TABELLEN: &str = "/modell/getriebestufe_tabellen?bekannt=T:205.0593&bekannt=n:25\
+    &bekannt=z1:21&bekannt=z2:60&bekannt=m:0.003&bekannt=a:0.125&bekannt=bw:0.035\
+    &bekannt=alpha:0.3490658503988659&bekannt=KA:1.1&bekannt=KHb:1.7&bekannt=K:174\
+    &bekannt=ZE:0.1898&gesucht=sigH1&start=AP2_Stufe1";
+
+#[tokio::test]
+async fn faelle_mit_aktivem_fall_und_grenzabstand() {
+    let app = anwendung(modelle()).await;
+    let (status, text) = hole(app, &format!("{TABELLEN}&fall=Linienlastfaktor")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "<h3>Fälle</h3>",
+        "bis 200",
+        "fF = 1.67",
+        "Wechsel zu „bis 100“ bei bw mal ",
+        "„bis 200“ endet bei bw mal ",
+        "linienlast &lt;= 200",
+        "<table class=\"stufen\">",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+}

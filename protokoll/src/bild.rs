@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::antwort::BlockForm;
+
 use crate::frage::Frage;
 use crate::kennung::{Blockkennung, GroesseName, TeilName, TeilPfad};
 
@@ -47,6 +49,8 @@ pub enum KnotenArt {
         name: Blockkennung,
         /// Name im Baustein.
         kurz: String,
+        /// Wissensform; Fallblöcke und Kennlinien sehen anders aus als Gleichungen.
+        form: BlockForm,
     },
     /// Ein zugeklapptes Teil als ein Kasten.
     Teil {

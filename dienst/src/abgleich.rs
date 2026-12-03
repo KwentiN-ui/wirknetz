@@ -11,7 +11,7 @@ use protokoll::{
 use wirknetz_kern::{AbgleichFehler, Abgleichsfrage, GroesseId, Modell, gleiche_ab, lies_zahl};
 
 use crate::bestand::Bestand;
-use crate::frage::{betroffen, rechen_fehler, struktur_fehler};
+use crate::frage::{betroffen, kennung, rechen_fehler, struktur_fehler};
 use crate::text::groesse_info;
 
 impl Bestand {
@@ -451,9 +451,11 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         | AbgleichFehler::KeineFreieGroesse
         | AbgleichFehler::ZuWenigMesswerte { .. }
         | AbgleichFehler::TeilweiseUnschaerfe { .. }
-        | AbgleichFehler::FallblockNochNicht { .. }
         | AbgleichFehler::WissensformNochNicht { .. }
         | AbgleichFehler::DiskretNochNicht { .. } => eingabe(&[]),
+        AbgleichFehler::FallblockNochNicht { bloecke } => FrageFehler::FallblockImAbgleich {
+            bloecke: Liste::aus(bloecke.iter().map(kennung)),
+        },
         AbgleichFehler::Struktur(s) => struktur_fehler(s),
         AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {

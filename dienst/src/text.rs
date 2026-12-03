@@ -4,10 +4,14 @@
 use std::fmt::Write as _;
 
 use protokoll::{
-    Art, BlockForm, BlockInfo, BlockName, Blockkennung, GroesseInfo, GroesseName, Herkunft,
-    TeilName,
+    Art, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt, Blockkennung, FallInfo, FallName,
+    Fallvergleich, GroesseInfo, GroesseName, Herkunft, KennlinieInfo, Liste, SKIZZE_PUNKTE,
+    Stuetzpunkt, StufenInfo, Stufenzeile, TeilName,
 };
-use wirknetz_kern::{Ausdruck, BlockId, GroesseId, Inhalt, Modell, Zusatzblock};
+use wirknetz_kern::{
+    Ausdruck, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Stufengrenze,
+    Vergleichsart, Zusatzblock, Zusatzinhalt,
+};
 
 /// Herkunft auf der Leitung: Namen der Teile statt ihrer Kennungen.
 pub(crate) fn herkunft(modell: &Modell, h: wirknetz_kern::Herkunft<'_>) -> Herkunft {
@@ -85,23 +89,8 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
             BlockForm::Ungleichung,
             format!("{} <= {}", formel(modell, links), formel(modell, rechts)),
         ),
-        // Ein Fallblock legt Werte fest wie eine Gleichung; die Fälle stehen hintereinander.
-        Inhalt::Faelle(faelle) => (
-            BlockForm::Gleichung,
-            faelle
-                .faelle()
-                .iter()
-                .map(|fall| {
-                    format!(
-                        "{}: {} = {}",
-                        fall.name(),
-                        formel(modell, fall.links()),
-                        formel(modell, fall.rechts())
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("; "),
-        ),
+        // Die Fälle hintereinander in einer Zeile, zum Suchen; einzeln im Inhalt.
+        Inhalt::Faelle(faelle) => (BlockForm::Fallblock, faelle_text(modell, faelle)),
         // Eine Katalogspalte legt ihre Größe fest wie eine Gleichung; im Text die Werte je
         // Zeile.
         Inhalt::Katalogspalte {
@@ -129,7 +118,7 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
         Inhalt::Kennlinie(kennlinie) => {
             let (von, bis) = kennlinie.bereich();
             (
-                BlockForm::Gleichung,
+                BlockForm::Kennlinie,
                 format!(
                     "kennlinie {} ueber {} von {von} bis {bis}, {} Stützpunkte",
                     name(kennlinie.y()),
@@ -139,26 +128,196 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
             )
         }
     };
+    let inhalt = match block.inhalt() {
+        Inhalt::Faelle(faelle) => faelle_inhalt(modell, faelle),
+        Inhalt::Kennlinie(kennlinie) => Blockinhalt::Kennlinie(kennlinie_info(modell, kennlinie)),
+        Inhalt::Abhaengigkeit { .. }
+        | Inhalt::Richtung { .. }
+        | Inhalt::Staerke { .. }
+        | Inhalt::Gleichung { .. }
+        | Inhalt::Ungleichung { .. }
+        | Inhalt::Katalogspalte { .. } => Blockinhalt::Formel,
+    };
     Some(BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
         form,
         formel,
+        inhalt,
         herkunft: herkunft(modell, modell.block_herkunft(id)?),
     })
 }
 
 /// Angaben zu einem Zusatzblock, die Formel wie eingegeben.
-pub(crate) fn zusatz_info(block: &Zusatzblock) -> BlockInfo {
+pub(crate) fn zusatz_info(modell: &Modell, block: &Zusatzblock) -> BlockInfo {
+    let (form, formel, inhalt) = match block.inhalt() {
+        Zusatzinhalt::Gleichung { .. } => (
+            BlockForm::Gleichung,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Ungleichung { .. } => (
+            BlockForm::Ungleichung,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Abhaengigkeit { .. } => (
+            BlockForm::Abhaengigkeit,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Richtung { .. } => (
+            BlockForm::Waage,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Staerke { .. } => (
+            BlockForm::Staerke,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Faelle(faelle) => (
+            BlockForm::Fallblock,
+            faelle_text(modell, faelle),
+            faelle_inhalt(modell, faelle),
+        ),
+        Zusatzinhalt::Kennlinie(kennlinie) => (
+            BlockForm::Kennlinie,
+            block.formel().to_owned(),
+            Blockinhalt::Kennlinie(kennlinie_info(modell, kennlinie)),
+        ),
+    };
     BlockInfo {
         name: Blockkennung::Zusatz(BlockName::neu(block.name())),
-        form: if block.ist_gleichung() {
-            BlockForm::Gleichung
-        } else {
-            BlockForm::Ungleichung
-        },
-        formel: block.formel().to_owned(),
+        form,
+        formel,
+        inhalt,
         herkunft: Herkunft::direkt(block.name()),
     }
+}
+
+fn faelle_text(modell: &Modell, faelle: &Faelle) -> String {
+    faelle
+        .faelle()
+        .iter()
+        .map(|fall| {
+            format!(
+                "{}: {} = {}",
+                fall.name(),
+                formel(modell, fall.links()),
+                formel(modell, fall.rechts())
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Ein Vergleich der Bedingung eines Falls auf der Leitung.
+pub(crate) fn fallvergleich(modell: &Modell, v: &wirknetz_kern::Fallvergleich) -> Fallvergleich {
+    Fallvergleich {
+        links: formel(modell, &v.links),
+        art: match v.art {
+            Vergleichsart::Kleiner => protokoll::Vergleichsart::Kleiner,
+            Vergleichsart::KleinerGleich => protokoll::Vergleichsart::KleinerGleich,
+            Vergleichsart::Groesser => protokoll::Vergleichsart::Groesser,
+            Vergleichsart::GroesserGleich => protokoll::Vergleichsart::GroesserGleich,
+        },
+        rechts: formel(modell, &v.rechts),
+    }
+}
+
+/// Gleichung eines Falls als Text.
+pub(crate) fn fallgleichung(modell: &Modell, fall: &Fall) -> String {
+    format!(
+        "{} = {}",
+        formel(modell, fall.links()),
+        formel(modell, fall.rechts())
+    )
+}
+
+fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
+    let name = |g: GroesseId| GroesseName::neu(modell.name(g).unwrap_or("?"));
+    // Zeile i der Stufentabelle bildet Fall i des Fallblocks.
+    let stufen =
+        faelle.stufentabelle().map(|t| StufenInfo {
+            ziel: name(t.ziel()),
+            ueber: name(t.ueber()),
+            spalten: t.spalten().map_or_else(Vec::new, |sp| {
+                let auswahl = modell.auswahl(sp.auswahl);
+                sp.zeilen
+                    .iter()
+                    .map(|z| {
+                        auswahl
+                            .and_then(|a| a.zeilenname(*z))
+                            .unwrap_or("?")
+                            .to_owned()
+                    })
+                    .collect()
+            }),
+            zeilen: Liste::aus(t.zeilen().iter().zip(faelle.faelle()).map(|(z, fall)| {
+                Stufenzeile {
+                    fall: FallName::neu(fall.name()),
+                    bis: match z.grenze {
+                        Stufengrenze::Bis(g) => Some(g),
+                        Stufengrenze::Sonst => None,
+                    },
+                    werte: z.werte.iter().map(|w| formel(modell, w)).collect(),
+                }
+            })),
+        });
+    Blockinhalt::Faelle {
+        faelle: Liste::aus(faelle.faelle().iter().map(|fall| {
+            FallInfo {
+                name: FallName::neu(fall.name()),
+                bedingung: match fall.bedingung() {
+                    // Wahlen einer Auswahl (`ist`) zeigt erst M14 Teil B; hier die Vergleiche.
+                    wirknetz_kern::Bedingung::Wenn { vergleiche, .. } => Bedingung::Wenn(
+                        vergleiche
+                            .iter()
+                            .map(|v| fallvergleich(modell, v))
+                            .collect(),
+                    ),
+                    wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
+                },
+                gleichung: fallgleichung(modell, fall),
+            }
+        })),
+        stufen,
+    }
+}
+
+fn kennlinie_info(modell: &Modell, k: &Kennlinie) -> KennlinieInfo {
+    let name = |g: GroesseId| GroesseName::neu(modell.name(g).unwrap_or("?"));
+    let (von, bis) = k.bereich();
+    let (unten, oben) = k.wertebereich();
+    KennlinieInfo {
+        y: name(k.y()),
+        x: name(k.x()),
+        bereich: protokoll::Bereich {
+            unten: von,
+            oben: bis,
+        },
+        wertebereich: protokoll::Bereich { unten, oben },
+        punkte: k.stellen().len(),
+        skizze: skizze(k.stellen(), k.werte()),
+    }
+}
+
+/// Höchstens [`SKIZZE_PUNKTE`] Stützpunkte, gleichmäßig über die Nummern verteilt, erster
+/// und letzter immer dabei.
+pub(crate) fn skizze(stellen: &[f64], werte: &[f64]) -> Vec<Stuetzpunkt> {
+    let n = stellen.len().min(werte.len());
+    let punkt = |i: usize| {
+        Some(Stuetzpunkt {
+            x: *stellen.get(i)?,
+            y: *werte.get(i)?,
+        })
+    };
+    if n <= SKIZZE_PUNKTE {
+        return (0..n).filter_map(punkt).collect();
+    }
+    (0..SKIZZE_PUNKTE)
+        .filter_map(|k| punkt(k * (n - 1) / (SKIZZE_PUNKTE - 1)))
+        .collect()
 }
 
 /// Bindungsstärke eines Ausdrucks: je höher, desto weniger Klammern braucht er.

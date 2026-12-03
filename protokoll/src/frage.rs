@@ -128,22 +128,42 @@ impl Frage {
     }
 }
 
-/// Name eines Zusatzblocks aus seiner Eingabe `Name: Formel`, `None` ohne Doppelpunkt oder
-/// ohne Namen. Den Zusatzblock selbst liest der Server.
+/// Name eines Zusatzblocks aus seiner Eingabe `Name: Formel` oder `faelle Name:` bzw.
+/// `stufen Name: y ueber x` mit Zeilen darunter, `None` ohne Doppelpunkt oder ohne Namen.
+/// Den Zusatzblock selbst liest der Server.
 #[must_use]
 pub fn zusatz_name(eingabe: &str) -> Option<&str> {
     let (name, _) = eingabe.split_once(':')?;
     let name = name.trim();
+    let name = zusatz_fallwort(eingabe).map_or(name, |w| name[w.len()..].trim_start());
     (!name.is_empty()).then_some(name)
 }
 
+/// Schlüsselwort eines Blocks aus mehreren Zeilen (`faelle`, `stufen`, `kennlinie`) am
+/// Anfang der Eingabe.
+fn zusatz_fallwort(eingabe: &str) -> Option<&'static str> {
+    let erstes = eingabe.split_whitespace().next()?;
+    ["faelle", "stufen", "kennlinie"]
+        .into_iter()
+        .find(|w| *w == erstes)
+}
+
+/// `true`, wenn die Eingabe ein Block aus mehreren Zeilen ist: ein Fallblock, eine
+/// Stufentabelle oder eine Kennlinie (`faelle Name:`, `stufen Name: y ueber x`,
+/// `kennlinie Name: y ueber x`, Fälle oder Stützpunkte in den Zeilen darunter).
+#[must_use]
+pub fn zusatz_ist_mehrzeilig(eingabe: &str) -> bool {
+    zusatz_fallwort(eingabe).is_some()
+}
+
 /// `true`, wenn die Eingabe eines Zusatzblocks eine Ungleichung ist (`<=` oder `>=`); nur
-/// eine Ungleichung kann Nachweis sein.
+/// eine Ungleichung kann Nachweis sein. Ein Block aus mehreren Zeilen ist keine.
 #[must_use]
 pub fn zusatz_ist_ungleichung(eingabe: &str) -> bool {
-    eingabe
-        .split_once(':')
-        .is_some_and(|(_, formel)| formel.contains("<=") || formel.contains(">="))
+    !zusatz_ist_mehrzeilig(eingabe)
+        && eingabe
+            .split_once(':')
+            .is_some_and(|(_, formel)| formel.contains("<=") || formel.contains(">="))
 }
 
 /// Vorgeschlagener Zusatzblock für eine Formel im Wertfeld einer Größe: `Formel g: g = Formel`.
@@ -169,6 +189,22 @@ pub struct SuchAnfrage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zusatz_fallblock_name() {
+        let t = "stufen Z: f ueber q\n  bis 1: 5\n  sonst: 7";
+        assert_eq!(zusatz_name(t), Some("Z"));
+        assert!(zusatz_ist_mehrzeilig(t));
+        let f = "faelle Y:\n  wenn x <= 1: y = 0\n  sonst: y = 1";
+        assert_eq!(zusatz_name(f), Some("Y"));
+        assert!(!zusatz_ist_ungleichung(f));
+        assert_eq!(zusatz_name("Probe: a <= b"), Some("Probe"));
+        assert!(zusatz_ist_ungleichung("Probe: a <= b"));
+        assert!(!zusatz_ist_mehrzeilig("faellig: a = b"));
+        let k = "kennlinie K: F ueber s\n  0: 0\n  0.01: 100";
+        assert_eq!(zusatz_name(k), Some("K"));
+        assert!(zusatz_ist_mehrzeilig(k));
+    }
 
     #[test]
     fn adresse_hin_und_zurueck() {

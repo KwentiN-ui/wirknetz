@@ -8,7 +8,7 @@ use leptos_router::params::ParamsMap;
 use protokoll::{
     Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
     GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL,
-    VerlaufAnfrage, VerlaufWahl, zusatz_ist_ungleichung, zusatz_name,
+    VerlaufAnfrage, VerlaufWahl, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::antwort::AntwortBereich;
@@ -171,6 +171,7 @@ pub fn Arbeitsseite() -> impl IntoView {
     let bild = bild_ressource(frage, abfrage);
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
+    provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
     crate::verlauf::ziehen_verfolgen(erkunden);
     merke_gueltiges(frage, antwort, ergebnis, erkunden);
     // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
@@ -799,20 +800,23 @@ fn ZusatzWahl(
                 <ZusatzEintrag zeile=z zusatz fehler/>
             </For>
         </ul>
-        <label class="suche">
+        <label class="suche zusatz-eingabe">
             "Zusatzblock "
-            <input
+            <textarea
                 class="zusatz"
-                placeholder="Name: Formel, etwa Verhaeltnis: h = 0.175*b"
+                rows="2"
+                placeholder="Name: Formel, etwa Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: stufen oder kennlinie Name: y ueber x, darunter die Zeilen …"
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {
-                    if ev.key() == "Enter" {
+                    // Eingabe legt an; in einem Block aus mehreren Zeilen erst Strg+Eingabe.
+                    let mehrzeilig = eingabe.with_untracked(|e| zusatz_ist_mehrzeilig(e));
+                    if ev.key() == "Enter" && (ev.ctrl_key() || !mehrzeilig) {
                         ev.prevent_default();
                         hinzu();
                     }
                 }
-            />
+            ></textarea>
             " "
             <button type="button" on:click=move |_| hinzu()>"Hinzufügen"</button>
         </label>
@@ -851,7 +855,26 @@ fn ZusatzEintrag(
             </label>
         }
     });
-    let modellzeile = format!("block {text}");
+    let modellzeile = if zusatz_ist_mehrzeilig(&text) {
+        text.clone()
+    } else {
+        format!("block {text}")
+    };
+    // Lesefehler des Kerns stehen am Eintrag.
+    let lesefehler = {
+        let text = text.clone();
+        move || {
+            fehler.with(|f| match f {
+                Some(FrageFehler::Zusatzblock {
+                    eingabe,
+                    text: meldung,
+                }) if *eingabe == text => {
+                    Some(view! { <span class="lesefehler">{meldung.clone()}</span> })
+                }
+                _ => None,
+            })
+        }
+    };
     let zeigen = RwSignal::new(false);
     let kopieren = {
         let modellzeile = modellzeile.clone();
@@ -866,12 +889,13 @@ fn ZusatzEintrag(
     };
     view! {
         <li class:fehler=markiert>
-            <code>{text.clone()}</code>
+            <code class="zusatztext">{text.clone()}</code>
+            {lesefehler}
             {nachweis}
             <button type="button" on:click=kopieren>"Als Modellzeile kopieren"</button>
             <button type="button" on:click=entfernen>"Entfernen"</button>
             {move || zeigen.get().then(|| view! {
-                <input class="modellzeile" readonly aria-label="Modellzeile" prop:value=modellzeile.clone()/>
+                <textarea class="modellzeile" readonly aria-label="Modellzeile" prop:value=modellzeile.clone()></textarea>
             })}
         </li>
     }
@@ -930,6 +954,7 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         protokoll::WERTE_SCHLUESSEL,
         protokoll::OFFEN_SCHLUESSEL,
         protokoll::GANG_SCHLUESSEL,
+        protokoll::FALL_SCHLUESSEL,
     ] {
         for w in abfrage.get_all(k).unwrap_or_default() {
             paare.insert(k, w);
@@ -1139,12 +1164,41 @@ fn Schieber(
             anker.set(None);
         }
     };
+    // Nächster Fallwechsel über diese Größe als Marke über dem Schieber, relativ zum Wert der
+    // letzten gültigen Antwort.
+    let marke = {
+        let w = wert.clone();
+        let name = name.clone();
+        move || {
+            let e = erkunden?;
+            let (abstand, titel) = e.letzte_antwort.with(|a| {
+                a.as_ref()
+                    .and_then(|a| crate::faelle::naechster_wechsel(a, &name))
+            })?;
+            let jetzt = w.with(|t| t.trim().parse::<f64>().ok())?;
+            let ziel = match abstand {
+                protokoll::Abstand::Faktor(f) => jetzt * f,
+                protokoll::Abstand::Wert(x) => x,
+                protokoll::Abstand::Fern | protokoll::Abstand::KeinEinfluss => return None,
+            };
+            let s = Skala::neu(bereich, wertart, anker.get().unwrap_or(jetzt))?;
+            let p = s.stellung(ziel) / STUFEN;
+            (0.0..=1.0).contains(&p).then(|| {
+                view! {
+                    <span class="fallmarke" style=format!("left: {:.1}%", p * 100.0) title=titel></span>
+                }
+            })
+        }
+    };
     move || {
+        let marke = marke.clone();
         gueltig.get().then(|| {
             let (n_zug, n_ende) = (name.clone(), name.clone());
             let (b_zeiger, b_taste) = (beginne.clone(), beginne.clone());
             let stellung = stellung.clone();
             view! {
+                <span class="schieber-rahmen">
+                {marke}
                 <input
                     type="range"
                     class="schieber"
@@ -1189,6 +1243,7 @@ fn Schieber(
                         }
                     }
                 />
+                </span>
             }
         })
     }
@@ -1236,6 +1291,15 @@ fn merke_gueltiges(
         match antwort.get() {
             Some(Some(Ok(Ok(a)))) => {
                 let f = frage.get_untracked();
+                if let Some(w) = use_context::<crate::faelle::Fallwechsel>() {
+                    let neu = erkunden.letzte_antwort.with_untracked(|v| match v {
+                        Some(v) if erkunden.aktiv.get_untracked() => {
+                            crate::faelle::gewechselt(v, &a)
+                        }
+                        Some(_) | None => Vec::new(),
+                    });
+                    w.0.set(neu);
+                }
                 erkunden.gueltige_frage.set_value(Some(f.clone()));
                 erkunden.letzte_antwort.set(Some(a));
                 erkunden.eingetroffen.set(Some((f, None)));

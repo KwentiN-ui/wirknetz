@@ -19,7 +19,7 @@ async function rolle(p, name, wahl, wert) {
   if (wert !== undefined) await p.fill(`input[aria-label="Wert von ${name}"]`, wert);
 }
 async function zusatz(p, text) {
-  await p.fill('input.zusatz', text);
+  await p.fill('textarea.zusatz', text);
   await p.click('button:text-is("Hinzufügen")');
 }
 const zeile = (p, text) => p.locator('ul.zusatzbloecke li', { hasText: text });
@@ -79,7 +79,7 @@ const FOLGEN = [
   ['Modellzeile kopieren', async p => {
     await grundfrage(p); await zusatz(p, PROBE);
     await zeile(p, 'Probe').locator('button:text-is("Als Modellzeile kopieren")').click();
-    const wert = await p.locator('input.modellzeile').inputValue();
+    const wert = await p.locator('.modellzeile').inputValue();
     if (wert !== 'block ' + PROBE) throw new Error('Modellzeile: ' + wert);
     await fragen(p);
   }, /Ergebnis/],

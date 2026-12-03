@@ -1,5 +1,5 @@
 //! Bereich 2: Antwort in fester Gestalt, immer in dieser Reihenfolge: Ergebnis, Waage,
-//! Stützen, Reichweite.
+//! Stützen, Reichweite, Fälle.
 
 use std::fmt::Write as _;
 
@@ -11,6 +11,7 @@ use protokoll::{
 };
 
 use crate::arbeit::Hervor;
+use crate::faelle::faelle_abschnitt;
 use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
 use crate::rechengang::RechengangBereich;
 use crate::teile::{
@@ -112,6 +113,7 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
         {stuetzen(&antwort)}
         <h3>"Reichweite"</h3>
         {reichweite(&antwort, v)}
+        {faelle_abschnitt(&antwort)}
     }
 }
 

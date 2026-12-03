@@ -2,8 +2,8 @@
 
 use protokoll::{
     BlockInfo, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName, Kennung, LadeFehler, Liste,
-    ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert, SuchAnfrage,
-    TeilInfo, TeilName,
+    ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert, Stuetzpunkt,
+    StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
 };
 use std::collections::HashMap;
 
@@ -191,6 +191,38 @@ impl Bestand {
                 .filter(|info| anfrage.art.is_none_or(|art| art == info.art))
                 .filter(|info| !anfrage.ohne.contains(&info.name)),
         ))
+    }
+
+    /// Stützpunkte einer Kennlinie ab einer Nummer, höchstens [`protokoll::HOECHSTENS`];
+    /// die Gesamtzahl zählt ab dieser Nummer.
+    ///
+    /// # Errors
+    /// Unbekanntes oder nicht geladenes Modell, unbekannter Block oder keine Kennlinie.
+    pub fn stuetzpunkte(
+        &self,
+        anfrage: &StuetzpunktAnfrage,
+    ) -> Result<Liste<Stuetzpunkt>, FrageFehler> {
+        let geladen = self.geladen(&anfrage.modell)?;
+        let unbekannt = || FrageFehler::UnbekannteKennung(Kennung::Block(anfrage.block.clone()));
+        let block = geladen
+            .modell
+            .block_id(anfrage.block.als_str())
+            .and_then(|id| geladen.modell.block(id))
+            .ok_or_else(unbekannt)?;
+        let Inhalt::Kennlinie(k) = block.inhalt() else {
+            return Err(unbekannt());
+        };
+        let n = k.stellen().len();
+        let ab = anfrage.ab.min(n);
+        let punkte = k
+            .stellen()
+            .iter()
+            .zip(k.werte())
+            .skip(ab)
+            .take(protokoll::HOECHSTENS)
+            .map(|(x, y)| Stuetzpunkt { x: *x, y: *y })
+            .collect();
+        Ok(Liste::begrenzt(punkte, n - ab))
     }
 
     /// Ungleichungs-Blöcke suchen, die als Nachweis gewählt werden können.

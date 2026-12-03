@@ -6,7 +6,7 @@ use crate::abgleich::Rand;
 use crate::antwort::{Abstand, Einfluss, Verzeichnis};
 use crate::fehler::FrageFehler;
 use crate::frage::Frage;
-use crate::kennung::{Blockkennung, GroesseName};
+use crate::kennung::{Blockkennung, FallName, GroesseName};
 
 /// Höchstzahl der Punkte eines Verlaufs.
 pub const VERLAUF_PUNKTE: u32 = 201;
@@ -140,6 +140,26 @@ pub struct Verlaufspunkt {
     pub einfluesse: Vec<Einfluss>,
     /// Stand der Nachweise, in der Reihenfolge von [`VerlaufAntwort::nachweise`].
     pub nachweise: Vec<Nachweiswert>,
+    /// Aktiver Fall je Fallblock, in der Reihenfolge von [`VerlaufAntwort::fallbloecke`].
+    pub faelle: Vec<FallName>,
+}
+
+/// Ein Fallblock wechselt an dieser Stelle den Fall. `von` gilt unterhalb, `nach` oberhalb.
+/// Die Punkte direkt davor und danach stehen im Verlauf; springt eine gesuchte Größe, hat
+/// sie dort zwei verschiedene Werte.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fallwechsel {
+    /// Stelle des Wechsels.
+    pub stelle: Stelle,
+    /// Der Fallblock.
+    pub block: Blockkennung,
+    /// Fall unterhalb der Stelle.
+    pub von: FallName,
+    /// Fall oberhalb der Stelle.
+    pub nach: FallName,
+    /// Index in [`VerlaufAntwort::punkte`] des Punkts direkt unterhalb; der Punkt direkt
+    /// oberhalb hat den nächsten Index.
+    pub punkt_unten: usize,
 }
 
 /// Wie eine Seite des Verlaufs endet.
@@ -248,6 +268,11 @@ pub struct VerlaufAntwort {
     pub tragweiten: Vec<Tragweite>,
     /// Übergang je Nachweis.
     pub uebergaenge: Vec<Uebergang>,
+    /// Die Fallblöcke des Ausschnitts, Reihenfolge ihrer Fälle je Punkt; höchstens
+    /// [`crate::HOECHSTENS`].
+    pub fallbloecke: Vec<Blockkennung>,
+    /// Fallwechsel, aufsteigend in der Stelle; höchstens [`crate::HOECHSTENS`].
+    pub fallwechsel: Vec<Fallwechsel>,
     /// Angaben zu den genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
 }
