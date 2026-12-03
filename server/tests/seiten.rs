@@ -117,7 +117,7 @@ const VORZEICHEN: &str = "/modell/getriebestufe_vorzeichen?bekannt=T:205.0593&be
 
 #[tokio::test]
 async fn groessen_mit_vorzeichen() {
-    let (status, text) = hole(anwendung(modelle()), VORZEICHEN).await;
+    let (status, text) = hole(anwendung(modelle()).await, VORZEICHEN).await;
     assert_eq!(status, StatusCode::OK);
     // Negative Werte, ein Satz der Form „Einheiten je relativ“ über a, der Abstand.
     for teil in [
