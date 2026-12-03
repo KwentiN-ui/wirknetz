@@ -235,20 +235,86 @@ pub(crate) fn nachbarn(
     Some(Nachbarn { darunter, darueber })
 }
 
-/// Schrittwirkung jeder bekannten Größe des Ausschnitts mit Wertemenge, in der
-/// Reihenfolge des Ausschnitts.
-pub(crate) fn schrittwirkungen(
-    loesung: &Loesung<'_, '_>,
-) -> Result<Vec<Schrittwirkung>, AntwortFehler> {
-    let frage = loesung.ort().frage();
-    let modell = frage.modell();
-    let mut wirkungen = Vec::new();
-    for &bekannt in frage.bekannt_im_ausschnitt() {
-        let Some(groesse) = modell.groesse(bekannt) else {
-            return Err(AntwortFehler::Intern);
-        };
+/// Schritt- und Wahlwirkungen einer Lösung, getrennt von der [`crate::Antwort`], weil jeder
+/// Nachbar und jede andere Zeile eine weitere Lösung kostet. Der Dienst holt sie als eigene
+/// Anfrage, wie Blockbild und Rechengang; einzeln geht es mit [`Schrittwirkung::aus`] und
+/// [`Wahlwirkung::aus`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wirkungen {
+    schritte: Vec<Schrittwirkung>,
+    wahlen: Vec<Wahlwirkung>,
+}
+
+impl Wirkungen {
+    /// Schrittwirkung jeder bekannten Größe des Ausschnitts mit Wertemenge, in der
+    /// Reihenfolge des Ausschnitts, und Wahlwirkung jeder Auswahl des Ausschnitts,
+    /// aufsteigend nach Kennung. Aufwand: eine Lösung je Nachbar und je anderer Zeile.
+    ///
+    /// # Errors
+    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    pub fn aus(loesung: &Loesung<'_, '_>) -> Result<Self, AntwortFehler> {
+        let frage = loesung.ort().frage();
+        let mut schritte = Vec::new();
+        for &bekannt in frage.bekannt_im_ausschnitt() {
+            if let Some(schritt) = Schrittwirkung::aus(loesung, bekannt)? {
+                schritte.push(schritt);
+            }
+        }
+        let wahlen = loesung
+            .ort()
+            .wahlen()
+            .iter()
+            .map(|&(auswahl, gewaehlt)| wahlwirkung(loesung, auswahl, gewaehlt))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { schritte, wahlen })
+    }
+
+    /// Alle Schrittwirkungen in der Reihenfolge des Ausschnitts.
+    #[must_use]
+    pub fn schrittwirkungen(&self) -> &[Schrittwirkung] {
+        &self.schritte
+    }
+
+    /// Schrittwirkung einer bestimmten bekannten Größe.
+    #[must_use]
+    pub fn schrittwirkung(&self, bekannt: GroesseId) -> Option<&Schrittwirkung> {
+        self.schritte.iter().find(|s| s.bekannt == bekannt)
+    }
+
+    /// Alle Wahlwirkungen, aufsteigend nach Auswahl.
+    #[must_use]
+    pub fn wahlwirkungen(&self) -> &[Wahlwirkung] {
+        &self.wahlen
+    }
+
+    /// Wahlwirkung einer bestimmten Auswahl.
+    #[must_use]
+    pub fn wahlwirkung(&self, auswahl: AuswahlId) -> Option<&Wahlwirkung> {
+        self.wahlen.iter().find(|w| w.wahl.auswahl == auswahl)
+    }
+}
+
+impl Schrittwirkung {
+    /// Schrittwirkung einer bekannten Größe des Ausschnitts: der nächste erlaubte Wert nach
+    /// unten und oben, je erneut gelöst. `None`, wenn die Größe stetig oder nicht bekannt im
+    /// Ausschnitt ist. Aufwand: höchstens zwei Lösungen.
+    ///
+    /// # Errors
+    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    pub fn aus(
+        loesung: &Loesung<'_, '_>,
+        bekannt: GroesseId,
+    ) -> Result<Option<Self>, AntwortFehler> {
+        let frage = loesung.ort().frage();
+        if !frage.bekannt_im_ausschnitt().contains(&bekannt) {
+            return Ok(None);
+        }
+        let groesse = frage
+            .modell()
+            .groesse(bekannt)
+            .ok_or(AntwortFehler::Intern)?;
         if groesse.wertemenge().ist_stetig() {
-            continue;
+            return Ok(None);
         }
         let wert = loesung.wert(bekannt).ok_or(AntwortFehler::Intern)?;
         let (unten, oben) = groesse
@@ -263,46 +329,63 @@ pub(crate) fn schrittwirkungen(
                 ergebnis: nachgerechnet(loesung, |b| b.setze(bekannt, neu))?,
             }))
         };
-        wirkungen.push(Schrittwirkung {
+        Ok(Some(Self {
             bekannt,
             unten: nachbar(unten)?,
             oben: nachbar(oben)?,
-        });
+        }))
     }
-    Ok(wirkungen)
 }
 
-/// Wahlwirkung jeder Auswahl des Ausschnitts, aufsteigend nach Kennung.
-pub(crate) fn wahlwirkungen(loesung: &Loesung<'_, '_>) -> Result<Vec<Wahlwirkung>, AntwortFehler> {
-    let ort = loesung.ort();
-    let modell = ort.frage().modell();
-    let mut wirkungen = Vec::with_capacity(ort.wahlen().len());
-    for &(auswahl, gewaehlt) in ort.wahlen() {
-        let anzahl = modell
-            .auswahl(auswahl)
-            .ok_or(AntwortFehler::Intern)?
-            .zeilen()
-            .len();
-        let (zeilen, gekuerzt) = andere_zeilen(anzahl, gewaehlt);
-        let zeilen = zeilen
-            .into_iter()
-            .map(|zeile| {
-                Ok(Zeilenwirkung {
-                    zeile,
-                    ergebnis: nachgerechnet(loesung, |b| b.waehle(auswahl, zeile))?,
-                })
-            })
-            .collect::<Result<_, AntwortFehler>>()?;
-        wirkungen.push(Wahlwirkung {
-            wahl: Zeilenwahl {
-                auswahl,
-                zeile: gewaehlt,
-            },
-            zeilen,
-            gekuerzt,
-        });
+impl Wahlwirkung {
+    /// Wahlwirkung einer Auswahl des Ausschnitts: jede andere Zeile, höchstens
+    /// [`GRENZE_WAHLWIRKUNG`], je erneut gelöst. `None`, wenn die Auswahl nicht im
+    /// Ausschnitt ist. Aufwand: eine Lösung je anderer Zeile.
+    ///
+    /// # Errors
+    /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    pub fn aus(
+        loesung: &Loesung<'_, '_>,
+        auswahl: AuswahlId,
+    ) -> Result<Option<Self>, AntwortFehler> {
+        match loesung.ort().wahl(auswahl) {
+            Some(gewaehlt) => wahlwirkung(loesung, auswahl, gewaehlt).map(Some),
+            None => Ok(None),
+        }
     }
-    Ok(wirkungen)
+}
+
+fn wahlwirkung(
+    loesung: &Loesung<'_, '_>,
+    auswahl: AuswahlId,
+    gewaehlt: usize,
+) -> Result<Wahlwirkung, AntwortFehler> {
+    let anzahl = loesung
+        .ort()
+        .frage()
+        .modell()
+        .auswahl(auswahl)
+        .ok_or(AntwortFehler::Intern)?
+        .zeilen()
+        .len();
+    let (zeilen, gekuerzt) = andere_zeilen(anzahl, gewaehlt);
+    let zeilen = zeilen
+        .into_iter()
+        .map(|zeile| {
+            Ok(Zeilenwirkung {
+                zeile,
+                ergebnis: nachgerechnet(loesung, |b| b.waehle(auswahl, zeile))?,
+            })
+        })
+        .collect::<Result<_, AntwortFehler>>()?;
+    Ok(Wahlwirkung {
+        wahl: Zeilenwahl {
+            auswahl,
+            zeile: gewaehlt,
+        },
+        zeilen,
+        gekuerzt,
+    })
 }
 
 /// Die anderen Zeilen außer `gewaehlt`, höchstens [`GRENZE_WAHLWIRKUNG`] der nächsten,

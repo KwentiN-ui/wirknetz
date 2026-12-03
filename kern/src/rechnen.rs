@@ -868,6 +868,17 @@ impl Fallzeile {
     }
 }
 
+thread_local! {
+    static LOESUNGEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Wie oft [`Ort::loese`] in diesem Thread aufgerufen wurde. Für Messungen und Tests, etwa
+/// dass eine Antwort keine weitere Lösung auslöst.
+#[must_use]
+pub fn loesungen_im_thread() -> u64 {
+    LOESUNGEN.with(std::cell::Cell::get)
+}
+
 /// Woraus eine Zeile an einem Stand rechnet.
 enum Geltend<'z> {
     Gleichung(&'z Gleichungszeile),
@@ -1453,6 +1464,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// [`RechenFehler::Singulaer`], wenn die Exponenten am gelösten Ort nicht bestimmbar sind;
     /// sonst [`RechenFehler`] für Formeln, die sich nicht übersetzen lassen.
     pub fn loese(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
+        LOESUNGEN.with(|zahl| zahl.set(zahl.get().saturating_add(1)));
         let frage = self.frage;
         let mut zeilen: Vec<Vec<Zeile>> = Vec::with_capacity(frage.teile().len());
         for teil in frage.teile() {

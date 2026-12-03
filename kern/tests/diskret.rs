@@ -12,7 +12,7 @@ use wirknetz_kern::{
     AbgleichFehler, Abgleichsfrage, Antwort, AuswahlId, BausteinFehler, Belegung, Blockkennung,
     Blockname, Eingesetzt, Frage, GepruefteFrage, GroesseId, Gueltigkeit, Inhalt, LeseUrsache,
     Loesung, Modell, ModellFehler, Ort, RechenFehler, Rechengang, Rolle, Schritt, Struktur,
-    StrukturFehler, Wertemenge, Zeilenwahl, Zustand, gleiche_ab, lies_modell,
+    StrukturFehler, Wertemenge, Wirkungen, Zeilenwahl, Zustand, gleiche_ab, lies_modell,
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
@@ -264,6 +264,7 @@ fn abnahme_3_schrittwirkung() {
     let f1 = 8.0;
     let l = loese(&frage, &belegung(&modell, &[("n", 3.0), ("F1", f1)])).unwrap();
     let antwort = Antwort::aus(&l).unwrap();
+    let wirkungen = Wirkungen::aus(&l).unwrap();
     // Der Einfluss bleibt wie bisher die Ableitung.
     relativ(
         antwort
@@ -277,7 +278,7 @@ fn abnahme_3_schrittwirkung() {
         1e-12,
         "Exponent",
     );
-    let schritt = antwort.schrittwirkung(n).unwrap();
+    let schritt = wirkungen.schrittwirkung(n).unwrap();
     let unten = schritt.unten().unwrap();
     let oben = schritt.oben().unwrap();
     assert_eq!((unten.wert(), oben.wert()), (2.0, 4.0));
@@ -314,8 +315,8 @@ fn abnahme_3_schrittwirkung() {
 
     // Am Rand nur nach unten.
     let l = loese(&frage, &belegung(&modell, &[("n", 8.0), ("F1", f1)])).unwrap();
-    let antwort = Antwort::aus(&l).unwrap();
-    let schritt = antwort.schrittwirkung(n).unwrap();
+    let wirkungen = Wirkungen::aus(&l).unwrap();
+    let schritt = wirkungen.schrittwirkung(n).unwrap();
     assert!(schritt.oben().is_none());
     assert_eq!(schritt.unten().unwrap().wert(), 7.0);
     relativ(
@@ -331,7 +332,7 @@ fn abnahme_3_schrittwirkung() {
         "F(7)",
     );
     // Eine stetige Größe hat keine Schrittwirkung.
-    assert!(antwort.schrittwirkung(id(&modell, "F1")).is_none());
+    assert!(wirkungen.schrittwirkung(id(&modell, "F1")).is_none());
 }
 
 // ---------------------------------------------------------------------------------------
@@ -392,8 +393,9 @@ fn abnahme_4_kran_mit_katalog() {
     relativ(l.wert(k).unwrap(), kosten, 1e-12, "K");
 
     let antwort = Antwort::aus(&l).unwrap();
+    let wirkungen = Wirkungen::aus(&l).unwrap();
     // Wahlwirkung: die anderen Sorten in Katalogreihenfolge, erneut gelöst.
-    let wahl = antwort.wahlwirkung(werkstoff).unwrap();
+    let wahl = wirkungen.wahlwirkung(werkstoff).unwrap();
     assert_eq!(
         wahl.wahl(),
         Zeilenwahl {
@@ -437,7 +439,7 @@ fn abnahme_4_kran_mit_katalog() {
     assert!(antwort.stuetzen_von(eta_r).unwrap().wahlen().is_empty());
 
     // Schrittwirkung der Räder nach 1 und 3; mit einem Rad ist die Radlast zu hoch.
-    let schritt = antwort.schrittwirkung(n_r).unwrap();
+    let schritt = wirkungen.schrittwirkung(n_r).unwrap();
     for (nachbar, n) in [
         (schritt.unten().unwrap(), 1.0),
         (schritt.oben().unwrap(), 3.0),
@@ -590,8 +592,8 @@ fn abnahme_5_getriebe_diskret() {
 
     // Mit festem Achsabstand passt kein anderer Modul: Der Grund steht statt der Zahl, wie
     // bei direkter Rechnung.
-    let antwort = Antwort::aus(&l).unwrap();
-    let schritt = antwort.schrittwirkung(m).unwrap();
+    let wirkungen = Wirkungen::aus(&l).unwrap();
+    let schritt = wirkungen.schrittwirkung(m).unwrap();
     for nachbar in [schritt.unten().unwrap(), schritt.oben().unwrap()] {
         let (_, direkt) = getriebe_punkt(&modell, &[("m", nachbar.wert())]);
         match (nachbar.ergebnis(), sig_h1(&modell, &bekannt, &direkt)) {
@@ -624,8 +626,8 @@ fn abnahme_5_getriebe_diskret() {
     let f = frage(&struktur, &mit_xs, &["sigH1"]);
     let l = loese(&f, &b_xs).unwrap();
     relativ(l.wert(sig).unwrap(), 1221.78, 1e-4, "sigH1 mit xs");
-    let antwort = Antwort::aus(&l).unwrap();
-    let schritt = antwort.schrittwirkung(m).unwrap();
+    let wirkungen = Wirkungen::aus(&l).unwrap();
+    let schritt = wirkungen.schrittwirkung(m).unwrap();
     for nachbar in [schritt.unten().unwrap(), schritt.oben().unwrap()] {
         let mut direkt = b_xs.clone();
         direkt.setze(m, nachbar.wert());
@@ -737,9 +739,9 @@ fn abnahme_8_baustein_mit_katalog() {
         1e-14,
         "s2",
     );
-    let antwort = Antwort::aus(&l).unwrap();
-    assert_eq!(antwort.wahlwirkungen().len(), 2);
-    let andere = antwort.wahlwirkung(w2).unwrap().zeile(0).unwrap();
+    let wirkungen = Wirkungen::aus(&l).unwrap();
+    assert_eq!(wirkungen.wahlwirkungen().len(), 2);
+    let andere = wirkungen.wahlwirkung(w2).unwrap().zeile(0).unwrap();
     relativ(
         andere
             .ergebnis()
@@ -834,4 +836,53 @@ fn fruehe_auslegung_mit_katalog() {
         antwort.ergebnis(id(&modell, "eta_sig")),
         Some(wirknetz_kern::Fruehergebnis::OhneZahl(_))
     ));
+}
+
+#[test]
+fn antwort_loest_nicht_nach_wirkungen_schon() {
+    use wirknetz_kern::{Schrittwirkung, Wahlwirkung, loesungen_im_thread};
+    // Getriebe mit z1, z2 und m bekannt: Die Antwort löst nicht erneut, die Wirkungen je
+    // Nachbar einmal.
+    let modell = lies_modell(GETRIEBE).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let (namen, b) = getriebe_punkt(&modell, &[]);
+    let bekannt: Vec<&str> = namen.iter().map(String::as_str).collect();
+    let f = frage(&struktur, &bekannt, &["sigH1"]);
+    let l = loese(&f, &b).unwrap();
+    let vorher = loesungen_im_thread();
+    Antwort::aus(&l).unwrap();
+    assert_eq!(loesungen_im_thread(), vorher, "Antwort::aus löst nicht erneut");
+    let wirkungen = Wirkungen::aus(&l).unwrap();
+    let nachbarn: usize = wirkungen
+        .schrittwirkungen()
+        .iter()
+        .map(|s| usize::from(s.unten().is_some()) + usize::from(s.oben().is_some()))
+        .sum();
+    assert_eq!(wirkungen.schrittwirkungen().len(), 3, "z1, z2 und m");
+    assert_eq!(
+        loesungen_im_thread() - vorher,
+        u64::try_from(nachbarn).unwrap(),
+        "eine Lösung je Nachbar"
+    );
+    // Einzeln abgerufen dasselbe.
+    let m = id(&modell, "m");
+    assert_eq!(
+        Schrittwirkung::aus(&l, m).unwrap().as_ref(),
+        wirkungen.schrittwirkung(m)
+    );
+    assert!(Schrittwirkung::aus(&l, id(&modell, "sigH1")).unwrap().is_none());
+
+    // Kran: Wahlwirkung einzeln wie im Ganzen.
+    let modell = lies_modell(KRAN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = kran_frage(&struktur, &["eta_R", "K"]);
+    let l = loese(&f, &Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap())).unwrap();
+    let werkstoff = auswahl(&modell, "Werkstoff");
+    let vorher = loesungen_im_thread();
+    let einzeln = Wahlwirkung::aus(&l, werkstoff).unwrap().unwrap();
+    assert_eq!(loesungen_im_thread() - vorher, 2, "zwei andere Sorten");
+    assert_eq!(
+        Some(&einzeln),
+        Wirkungen::aus(&l).unwrap().wahlwirkung(werkstoff)
+    );
 }

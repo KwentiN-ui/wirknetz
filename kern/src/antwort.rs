@@ -32,11 +32,11 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
-use crate::id::{AuswahlId, GroesseId, ZusatzId};
+use crate::id::{GroesseId, ZusatzId};
 use crate::modell::{Bereich, Groesse, Wertart, Wissensform, Zeilenwahl};
 use crate::rechnen::{Loesung, Mass};
 use crate::struktur::Seiten;
-use crate::wahl::{self, Nachbarn, Schrittwirkung, Wahlwirkung};
+use crate::wahl::{self, Nachbarn};
 use crate::zusatz::{Blockkennung, Blockname};
 
 /// Ab diesem Betrag des bezogenen Einflusses ([`Einfluss::bezogen`]) hat eine Größe einen
@@ -365,7 +365,7 @@ impl Stuetzen {
 
     /// Die Auswahlen, auf die sich die gesuchte Größe stützt, mit ihrer Wahl, aufsteigend
     /// nach Auswahl. Eine Auswahl hat keinen Einfluss als Zahl; was eine andere Zeile
-    /// ändert, steht in [`Antwort::wahlwirkungen`].
+    /// ändert, steht in [`crate::Wirkungen`].
     #[must_use]
     pub fn wahlen(&self) -> &[Zeilenwahl] {
         &self.wahlen
@@ -806,8 +806,6 @@ impl Error for AntwortFehler {}
 /// Antwort auf die Frageart "Verhalten".
 #[derive(Debug, Clone, PartialEq)]
 pub struct Antwort {
-    schritte: Vec<Schrittwirkung>,
-    wahlwirkungen: Vec<Wahlwirkung>,
     ergebnisse: Vec<Ergebnis>,
     stuetzen: Vec<Stuetzen>,
     nachweise: Vec<Nachweis>,
@@ -911,8 +909,6 @@ impl Antwort {
             })
             .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
-            schritte: wahl::schrittwirkungen(loesung)?,
-            wahlwirkungen: wahl::wahlwirkungen(loesung)?,
             stuetzen,
             nachweise,
             faelle,
@@ -932,34 +928,6 @@ impl Antwort {
     #[must_use]
     pub fn bezug(&self) -> Option<&str> {
         self.bezug.as_deref()
-    }
-
-    /// Schrittwirkung jeder bekannten Größe des Ausschnitts mit Wertemenge: was der
-    /// nächste erlaubte Wert nach unten und oben ergibt, erneut gelöst.
-    #[must_use]
-    pub fn schrittwirkungen(&self) -> &[Schrittwirkung] {
-        &self.schritte
-    }
-
-    /// Schrittwirkung einer bestimmten bekannten Größe.
-    #[must_use]
-    pub fn schrittwirkung(&self, bekannt: GroesseId) -> Option<&Schrittwirkung> {
-        self.schritte.iter().find(|s| s.bekannt() == bekannt)
-    }
-
-    /// Wahlwirkung jeder Auswahl des Ausschnitts: was jede andere Zeile ergibt, erneut
-    /// gelöst.
-    #[must_use]
-    pub fn wahlwirkungen(&self) -> &[Wahlwirkung] {
-        &self.wahlwirkungen
-    }
-
-    /// Wahlwirkung einer bestimmten Auswahl.
-    #[must_use]
-    pub fn wahlwirkung(&self, auswahl: AuswahlId) -> Option<&Wahlwirkung> {
-        self.wahlwirkungen
-            .iter()
-            .find(|w| w.wahl().auswahl == auswahl)
     }
 
     /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage.

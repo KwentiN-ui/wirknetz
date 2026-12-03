@@ -55,7 +55,9 @@ pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,
     Schritt, Term, Weg,
 };
-pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
+pub use rechnen::{
+    Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, loesungen_im_thread,
+};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
 pub use tendenz::{Fruehantwort, Fruehergebnis, OhneZahl, Tendenz};
 pub use verlauf::{
@@ -66,6 +68,6 @@ pub use verlauf::{
 };
 pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung,
-    Zeilenwirkung,
+    Wirkungen, Zeilenwirkung,
 };
 pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
