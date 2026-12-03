@@ -327,6 +327,39 @@ fn schleife_aus_formeln_am_punkt() {
 }
 
 #[test]
+fn schleife_aus_formel_und_staerke() {
+    // y = x + z und z proportional zu y: am Punkt dy = dx + dz, dz = dy/2, also dy = 2 dx.
+    let modell = lies_modell(
+        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\ngroesse v [1]\n\
+         block G: y = x + z\nblock S: staerke z * y^-1\nblock W: waage v | y\n\
+         punkt P: x = 1, y = 2, z = 1, v = 1\n",
+    )
+    .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = frage(&struktur, &["x"], &["v"], Some("P"));
+    assert!(f.teile().iter().any(|t| t.len() == 2), "eine Schleife");
+    let antwort = Fruehantwort::aus(&f, &Belegung::neu()).unwrap();
+    let Fruehergebnis::OhneZahl(o) = antwort.ergebnis(id(&modell, "v")).unwrap() else {
+        panic!();
+    };
+    assert_eq!(o.tendenz(id(&modell, "x")), Some(&Tendenz::Steigt));
+    // Mit z proportional zu y^4 ist dz = 4 z/y dy = 2 dy, also dy = dx + 2 dy und dy = -dx.
+    let modell = lies_modell(
+        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\ngroesse v [1]\n\
+         block G: y = x + z\nblock S: staerke z * y^-4\nblock W: waage v | y\n\
+         punkt P: x = 1, y = 2, z = 1, v = 1\n",
+    )
+    .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = frage(&struktur, &["x"], &["v"], Some("P"));
+    let antwort = Fruehantwort::aus(&f, &Belegung::neu()).unwrap();
+    let Fruehergebnis::OhneZahl(o) = antwort.ergebnis(id(&modell, "v")).unwrap() else {
+        panic!();
+    };
+    assert_eq!(o.tendenz(id(&modell, "x")), Some(&Tendenz::Faellt));
+}
+
+#[test]
 fn abnahme_12_heben() {
     let modell = lies_modell(KRAN).unwrap();
     let struktur = Struktur::neu(&modell);

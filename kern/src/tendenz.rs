@@ -19,8 +19,9 @@
 //! der Teile und führt je Größe die Vorzeichen der Wege dorthin zusammen (steigend,
 //! fallend, offen); je gesuchter Größe ein Durchgang rückwärts. Der Aufwand ist linear im
 //! Ausschnitt je bekannter und je gesuchter Größe. Ein Teil mit mehreren Blöcken (Schleife)
-//! ist offen mit allen seinen Blöcken, außer alle sind Verlauf und am Punkt auswertbar;
-//! dann geben die Ableitungen am Punkt, linear gelöst, die Vorzeichen.
+//! ist offen mit allen seinen Blöcken, außer alle sind Verlauf oder Stärke und am Punkt
+//! auswertbar; dann geben die Ableitungen am Punkt, linear gelöst, die Vorzeichen. Eine
+//! Stärke hat am Punkt die Ableitung `e_i / x_i` wie eine Formel.
 
 use std::collections::{HashMap, HashSet};
 
@@ -539,7 +540,19 @@ fn ableitungen(
             gleichung(fall.links(), fall.rechts())
         }
         Seiten::Kennlinie(kennlinie) => kennlinie_ableitungen(kennlinie, nach, am_punkt),
-        Seiten::Staerke(_) | Seiten::Ungleichung(..) | Seiten::Keine => None,
+        // Σ e_i ln x_i = const: Ableitung e_i / x_i am Punkt.
+        Seiten::Staerke(ports) => nach
+            .iter()
+            .map(|&g| {
+                let e = ports
+                    .iter()
+                    .find(|p| p.groesse == g)
+                    .map_or(0.0, |p| p.exponent);
+                let d = e / am_punkt(g)?;
+                d.is_finite().then_some(d)
+            })
+            .collect(),
+        Seiten::Ungleichung(..) | Seiten::Keine => None,
     }
 }
 
@@ -572,7 +585,7 @@ fn kennlinie_ableitungen(
 }
 
 /// Kanten eines Teils mit mehreren Blöcken: aus den Ableitungen am Punkt linear gelöst,
-/// wenn alle Blöcke Verlauf und dort auswertbar sind, sonst offen.
+/// wenn alle Blöcke Verlauf oder Stärke und dort auswertbar sind, sonst offen.
 fn schleife(
     frage: &GepruefteFrage<'_>,
     paare: &[(Blockkennung, GroesseId)],
@@ -608,7 +621,8 @@ fn schleife(
 }
 
 /// `d o_j / d p_k` je Eingang `k` (äußere Liste) und Größe des Teils `j`; `None`, wenn ein
-/// Block nicht Verlauf oder am Punkt nicht auswertbar ist oder die Ableitungen singulär sind.
+/// Block weder Verlauf noch Stärke oder am Punkt nicht auswertbar ist oder die Ableitungen
+/// singulär sind.
 fn schleife_geloest(
     frage: &GepruefteFrage<'_>,
     paare: &[(Blockkennung, GroesseId)],
@@ -619,7 +633,7 @@ fn schleife_geloest(
     let mut j_eigen = Vec::with_capacity(paare.len());
     let mut j_ein = Vec::with_capacity(paare.len());
     for &(block, _) in paare {
-        if !matches!(wissen(frage, block)?, Wissen::Verlauf) {
+        if !matches!(wissen(frage, block)?, Wissen::Verlauf | Wissen::Staerke(_)) {
             return None;
         }
         j_eigen.push(ableitungen(frage, block, &eigene, am_punkt)?);
