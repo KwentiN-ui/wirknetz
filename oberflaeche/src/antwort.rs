@@ -5,15 +5,51 @@ use std::fmt::Write as _;
 
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
-use protokoll::{Abstand, Antwort, NachweisStand, VerlaufWahl, Verzeichnis};
+use protokoll::{
+    Abstand, AbstandErsterOrdnung, Antwort, Bewertung, Liste, NachweisStand, VerlaufWahl,
+    Verzeichnis, Zustand,
+};
 
 use crate::arbeit::Hervor;
-use crate::format::{Aussage, satz, wirkung, zahl};
-use crate::teile::{Balken, Meldung, MeldungArt, Rest, blockname, mit_einheit, richtung, zustand};
+use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
+use crate::rechengang::RechengangBereich;
+use crate::teile::{
+    Balken, Meldung, MeldungArt, Rest, blockname, gezeigt, groessenname, mit_einheit, mit_pfad_und,
+    richtung, zustand,
+};
 use crate::verlauf::{VerlaufBereich, VerlaufStand, adresse_mit};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
     verzeichnis.groesse(name).map_or("", |g| g.einheit.as_str())
+}
+
+/// Eine Größe für einen Satz, mit Einheit und Bereich aus dem Verzeichnis.
+fn satzgroesse<'a>(
+    verzeichnis: &'a Verzeichnis,
+    name: &'a protokoll::GroesseName,
+) -> Satzgroesse<'a> {
+    Satzgroesse {
+        name,
+        einheit: einheit(verzeichnis, name),
+        bereich: verzeichnis.groesse(name).and_then(|g| g.bereich),
+    }
+}
+
+/// Wert eines Einflusses im Maß seines Satzes, die Form als Titel.
+fn einfluss_zelle(
+    e: protokoll::Einfluss,
+    x: Satzgroesse<'_>,
+    einheit_z: &str,
+) -> impl IntoView + use<> {
+    view! { <td class="zahl" title=form(e.form)>{einfluss_text(e, x, einheit_z)}</td> }
+}
+
+/// Kopf einer Waage: der Exponent mit Namen, sonst im Maß des Satzes.
+fn waage_mass(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> String {
+    match e.form {
+        protokoll::Wirkform::Exponent => format!("Exponent {}", wirkung(e)),
+        _ => einfluss_text(e, x, einheit_z),
+    }
 }
 
 /// Die Antwort.
@@ -87,10 +123,13 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
         .ergebnisse
         .iter()
         .map(|e| {
-            let kopf = format!(
-                "{} = {}",
-                e.gesucht,
-                mit_einheit(e.wert, einheit(v, &e.gesucht))
+            let kopf = mit_pfad_und(
+                e.gesucht.als_str(),
+                v.groesse(&e.gesucht).map(|g| &g.herkunft),
+                &format!(
+                    " = {}",
+                    mit_einheit(gezeigt(e.wert, v.groesse(&e.gesucht)), einheit(v, &e.gesucht))
+                ),
             );
             let zeilen = e
                 .wirkungen
@@ -108,18 +147,19 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     };
                     let gewaehlt =
                         move || stand.is_some_and(|s| s.wahl.with(|x| x.as_ref() == Some(&wahl)));
+                    let name = groessenname(&w.bekannt, v);
                     let text = satz(Aussage::Wirkung {
-                        bekannt: &w.bekannt,
-                        gesucht: &e.gesucht,
-                        exponent: w.exponent,
+                        bekannt: satzgroesse(v, &w.bekannt),
+                        gesucht: satzgroesse(v, &e.gesucht),
+                        einfluss: w.einfluss,
                     });
                     view! {
                         <tr class:gewaehlt=gewaehlt>
                             <td class="name">
-                                <a href=ziel title="Verlauf zeigen">{w.bekannt.to_string()}</a>
+                                <a href=ziel title="Verlauf zeigen">{name}</a>
                             </td>
-                            <td>{richtung(w.exponent.richtung)}</td>
-                            <td class="zahl">{wirkung(w.exponent)}</td>
+                            <td>{richtung(w.einfluss.richtung)}</td>
+                            {einfluss_zelle(w.einfluss, satzgroesse(v, &w.bekannt), einheit(v, &e.gesucht))}
                             <td class="satz">{text}</td>
                         </tr>
                     }
@@ -130,11 +170,12 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
             view! {
                 <p class="ergebnis">{kopf}</p>
                 <table>
-                    <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Exponent"</th><th>"Satz"</th></tr></thead>
+                    <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Einfluss"</th><th>"Satz"</th></tr></thead>
                     <tbody>{zeilen}</tbody>
                 </table>
                 <Rest gezeigt gesamt/>
                 <VerlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
+                <RechengangBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
             }
         })
         .collect_view()
@@ -142,17 +183,20 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
 
 fn waage(antwort: &Antwort) -> impl IntoView + use<> {
     let hervor = use_context::<Hervor>();
+    let v = &antwort.verzeichnis;
     antwort
         .ergebnisse
         .iter()
         .flat_map(|e| e.wirkungen.eintraege().iter().map(move |w| (e, w)))
         .filter(|(_, w)| !w.waage.eintraege().is_empty())
         .map(|(e, w)| {
+            // Beiträge im Maß der Überschrift, damit ihre Summe zu ihr passt.
+            let mass = mass_faktor(w.einfluss.form, satzgroesse(v, &w.bekannt).bereich);
             let groesster = w
                 .waage
                 .eintraege()
                 .iter()
-                .map(|b| b.wert.abs())
+                .map(|b| (b.wert * mass).abs())
                 .fold(0.0, f64::max);
             let balken = w
                 .waage
@@ -179,20 +223,19 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
                             h.0.set(None);
                         }
                     };
-                    let anteil = if groesster > 0.0 { b.wert.abs() / groesster } else { 0.0 };
+                    let anteil = if groesster > 0.0 { (b.wert * mass).abs() / groesster } else { 0.0 };
+                    let herkunft = v.block(name.name()).map(|i| i.herkunft.clone());
                     view! {
                         <div on:mouseenter=rein on:mouseleave=raus>
-                            <Balken wert=b.wert anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz()/>
+                            <Balken wert=b.wert * mass anteil beschriftung=name.to_string() hervor=ist_hervor zusatz=name.ist_zusatz() herkunft=herkunft/>
                         </div>
                     }
                 })
                 .collect_view();
-            let kopf = format!(
-                "{} über {}: Exponent {}",
-                e.gesucht,
-                w.bekannt,
-                wirkung(w.exponent)
-            );
+            let kopf = view! {
+                {groessenname(&e.gesucht, v)} " über " {groessenname(&w.bekannt, v)}
+                {format!(": {}", waage_mass(w.einfluss, satzgroesse(v, &w.bekannt), einheit(v, &e.gesucht)))}
+            };
             let gezeigt = w.waage.eintraege().len();
             let gesamt = w.waage.gesamt();
             view! {
@@ -207,6 +250,7 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
 }
 
 fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
+    let v = &antwort.verzeichnis;
     antwort
         .stuetzen
         .iter()
@@ -217,19 +261,24 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
                 .iter()
                 .map(|st| {
                     view! {
-                        <li><span class="name">{st.bekannt.to_string()}</span> " " {wirkung(st.exponent)}</li>
+                        <li><span class="name">{groessenname(&st.bekannt, v)}</span> {format!(" {}", stuetze_text(st.einfluss, satzgroesse(v, &st.bekannt), einheit(v, &s.gesucht)))}</li>
                     }
                 })
                 .collect_view();
             let gezeigt = s.liste.eintraege().len();
             let gesamt = s.liste.gesamt();
             view! {
-                <p>{format!("{}:", s.gesucht)}</p>
+                <p>{groessenname(&s.gesucht, v)} ":"</p>
                 <ol class="stuetzen">{reihe}</ol>
                 <Rest gezeigt gesamt/>
             }
         })
         .collect_view()
+}
+
+/// Einfluss einer Stütze im Maß ihres Satzes.
+fn stuetze_text(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> String {
+    einfluss_text(e, x, einheit_z)
 }
 
 fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
@@ -240,59 +289,89 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
         .nachweise
         .iter()
         .map(|n| {
-            let formel = v.block(n.block.name()).map(|b| b.formel.clone()).unwrap_or_default();
+            let info = v.block(n.block.name());
+            let formel = info.map(|b| b.formel.clone()).unwrap_or_default();
+            let name = blockname(&n.block, info.map(|b| &b.herkunft));
             let inhalt = match &n.stand {
                 NachweisStand::NichtBewertbar { text } => {
                     view! { <Meldung art=MeldungArt::Fehler text=text.clone()/> }.into_any()
                 }
-                NachweisStand::Bewertet(r) => {
-                    let zeilen = r
-                        .abstaende
-                        .eintraege()
-                        .iter()
-                        .map(|a| {
-                            let faktor = match a.abstand {
-                                Abstand::Faktor(f) => zahl(f),
-                                Abstand::Fern => "fern (außerhalb 0.1 bis 10)".to_owned(),
-                                Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
-                            };
-                            let text = satz(Aussage::Reichweite {
-                                bekannt: &a.bekannt,
-                                nachweis: n.block.name(),
-                                zustand: r.zustand,
-                                abstand: a.abstand,
-                            });
-                            view! {
-                                <tr>
-                                    <td class="name">{a.bekannt.to_string()}</td>
-                                    <td class="zahl">{wirkung(a.exponent)}</td>
-                                    <td class="zahl">{faktor}</td>
-                                    <td class="satz">{text}</td>
-                                </tr>
-                            }
-                        })
-                        .collect_view();
-                    let gezeigt = r.abstaende.eintraege().len();
-                    let gesamt = r.abstaende.gesamt();
-                    view! {
-                        <p>{format!("Auslastung {}, {}", zahl(r.auslastung), zustand(r.zustand))}</p>
-                        <table>
-                            <thead><tr><th>"über"</th><th>"Exponent der Auslastung"</th><th>"Faktor bis Auslastung 1"</th><th>"Satz"</th></tr></thead>
-                            <tbody>{zeilen}</tbody>
-                        </table>
-                        <Rest gezeigt gesamt/>
-                        <p class="rest">"Abstandsfaktoren: Näherung erster Ordnung."</p>
-                    }
-                    .into_any()
-                }
+                NachweisStand::Bewertet(b) => bewertung(b, n.block.name(), v),
             };
             view! {
                 <div class="nachweis">
-                    <p>{blockname(&n.block)} ": " <code>{formel}</code></p>
+                    <p>{name} ": " <code>{formel}</code></p>
                     {inhalt}
                 </div>
             }
         })
         .collect_view()
         .into_any()
+}
+
+/// Kopf und Tabelle eines bewerteten Nachweises: Auslastung oder Abstand, je bekannter
+/// Größe der Abstand zur Grenze.
+fn bewertung(b: &Bewertung, nachweis: &protokoll::BlockName, v: &Verzeichnis) -> AnyView {
+    let (kopf, spalte) = match b {
+        Bewertung::Auslastung(r) => (
+            format!("Auslastung {}, {}", zahl(r.auslastung), zustand(r.zustand)),
+            "Einfluss auf die Auslastung",
+        ),
+        Bewertung::Abstand(s) => (
+            format!(
+                "Abstand {}, {} (links {}, rechts {})",
+                zahl(s.abstand),
+                zustand(s.zustand),
+                zahl(s.links),
+                zahl(s.rechts)
+            ),
+            "Einfluss auf den Abstand",
+        ),
+    };
+    let verletzt = b.zustand() == Zustand::Verletzt;
+    let tabelle = abstaende(b.abstaende(), b.zustand(), nachweis, v);
+    view! {
+        <p class:verletzt=verletzt>{kopf}</p>
+        <table>
+            <thead><tr><th>"über"</th><th>{spalte}</th><th>"bis zur Grenze"</th><th>"Satz"</th></tr></thead>
+            <tbody>{tabelle}</tbody>
+        </table>
+        <Rest gezeigt=b.abstaende().eintraege().len() gesamt=b.abstaende().gesamt()/>
+        <p class="rest">"Abstand zur Grenze: Näherung erster Ordnung, als Faktor für positive Größen, als Wert für Größen mit Vorzeichen."</p>
+    }
+    .into_any()
+}
+
+fn abstaende(
+    liste: &Liste<AbstandErsterOrdnung>,
+    zustand: Zustand,
+    nachweis: &protokoll::BlockName,
+    v: &Verzeichnis,
+) -> impl IntoView + use<> {
+    liste
+        .eintraege()
+        .iter()
+        .map(|a| {
+            let grenze = match a.abstand {
+                Abstand::Faktor(f) => format!("Faktor {}", zahl(f)),
+                Abstand::Wert(x) => format!("Grenze bei {} = {}", a.bekannt, zahl(x)),
+                Abstand::Fern => "fern".to_owned(),
+                Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
+            };
+            let text = satz(Aussage::Reichweite {
+                bekannt: &a.bekannt,
+                nachweis,
+                zustand,
+                abstand: a.abstand,
+            });
+            view! {
+                <tr>
+                    <td class="name">{groessenname(&a.bekannt, v)}</td>
+                    {einfluss_zelle(a.einfluss, satzgroesse(v, &a.bekannt), "")}
+                    <td class="zahl">{grenze}</td>
+                    <td class="satz">{text}</td>
+                </tr>
+            }
+        })
+        .collect_view()
 }

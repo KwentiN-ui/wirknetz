@@ -4,7 +4,7 @@
 
 use protokoll::{
     AbgleichAnfrage, BlockInfo, Datenreihe, Frage, GroesseInfo, Liste, ModellName, PunktInfo,
-    StartVorschlag,
+    StartVorschlag, TeilInfo,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,8 @@ pub struct Startdaten {
     pub nachweise: Vec<BlockInfo>,
     /// Punkte des Modells.
     pub punkte: Liste<PunktInfo>,
+    /// Baum der Teile des Modells.
+    pub teile: Vec<TeilInfo>,
 }
 
 /// Was die Abgleichseite beim Öffnen braucht.
@@ -49,8 +51,9 @@ mod endpunkte {
     use leptos::prelude::{ServerFnError, server};
     use leptos::server_fn::codec::Json;
     use protokoll::{
-        AbgleichAnfrage, AbgleichAntwort, Antwort, BlockInfo, Frage, FrageFehler, GroesseInfo,
-        Liste, ModellEintrag, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
+        AbgleichAnfrage, AbgleichAntwort, Antwort, BildAnfrage, BlockInfo, Blockbild, Frage,
+        FrageFehler, GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort,
+        SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
@@ -126,6 +129,7 @@ mod endpunkte {
                 groessen: b.beschreibe_groessen(&frage.modell, &namen)?,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
                 punkte: b.punkte(&frage.modell)?,
+                teile: b.teile(&frage.modell)?,
             })
         })
         .await
@@ -142,6 +146,17 @@ mod endpunkte {
         im_dienst(move |b| b.frage(&frage)).await
     }
 
+    /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bild_zeichnen(
+        anfrage: BildAnfrage,
+    ) -> Result<Result<Blockbild, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.blockbild(&anfrage)).await
+    }
+
     /// Verlauf einer Frage über einer bekannten Größe.
     ///
     /// # Errors
@@ -151,6 +166,17 @@ mod endpunkte {
         anfrage: VerlaufAnfrage,
     ) -> Result<Result<VerlaufAntwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.verlauf(&anfrage)).await
+    }
+
+    /// Rechengang einer gesuchten Größe.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler des Rechengangs stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn rechengang_rechnen(
+        anfrage: RechengangAnfrage,
+    ) -> Result<Result<RechengangAntwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.rechengang(&anfrage)).await
     }
 
     /// Datenreihen, Punkte und Vorschläge für die Abgleichseite, dazu die Angaben zu den

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::bild::Blockbild;
+use crate::herkunft::Herkunft;
 use crate::kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName};
 
 /// Eine begrenzte Liste: höchstens [`crate::HOECHSTENS`] Einträge und die Gesamtzahl.
@@ -80,9 +80,23 @@ pub struct GroesseInfo {
     pub beschreibung: String,
     /// Bereich, falls im Modell angegeben.
     pub bereich: Option<Bereich>,
+    /// Wertart: positiv oder mit Vorzeichen (Bereich mit unterer Grenze ≤ 0).
+    pub wertart: Wertart,
+    /// Herkunft aus Teilen.
+    pub herkunft: Herkunft,
 }
 
-/// Bereich einer Größe: untere und obere Grenze, beide positiv.
+/// Wertart einer Größe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Wertart {
+    /// Nur positive Werte (der Normalfall).
+    Positiv,
+    /// Auch null und negative Werte; der Bereich gibt den Maßstab.
+    MitVorzeichen,
+}
+
+/// Bereich einer Größe: untere und obere Grenze; die untere ist für Größen mit Vorzeichen
+/// null oder negativ.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Bereich {
     /// Untere Grenze.
@@ -115,6 +129,8 @@ pub struct BlockInfo {
     pub form: BlockForm,
     /// Inhalt als Text, etwa `W = b*h^2/6`.
     pub formel: String,
+    /// Herkunft aus Teilen; ein Zusatzblock steht direkt in der Frage.
+    pub herkunft: Herkunft,
 }
 
 /// Warum ein Modell nicht geladen ist.
@@ -189,16 +205,33 @@ pub enum Richtung {
     KeinEinfluss,
 }
 
-/// Lokaler Exponent `d ln z / d ln x` mit Richtung.
+/// Form der Wirkung einer Größe `x` auf eine Größe `z`, nach ihren Wertarten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Wirkform {
+    /// `z` und `x` positiv: Exponent `d ln z / d ln x` (Prozent je Prozent).
+    Exponent,
+    /// `z` positiv, `x` mit Vorzeichen: relative Änderung von `z` je Einheit von `x`,
+    /// `d ln z / dx`.
+    RelativJeEinheit,
+    /// `z` mit Vorzeichen, `x` positiv: Änderung von `z` in seinen Einheiten je relativer
+    /// Änderung von `x`, `dz / d ln x`.
+    EinheitenJeRelativ,
+    /// `z` und `x` mit Vorzeichen: Steigung `dz / dx`.
+    Steigung,
+}
+
+/// Lokaler Einfluss einer Größe auf eine andere: Wert in seiner Form, mit Richtung.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Exponent {
-    /// Wert.
+pub struct Einfluss {
+    /// Form des Werts.
+    pub form: Wirkform,
+    /// Wert in dieser Form.
     pub wert: f64,
     /// Richtung.
     pub richtung: Richtung,
 }
 
-/// Beitrag eines Blocks zu einem Exponenten (Waage).
+/// Beitrag eines Blocks zu einem Einfluss (Waage), in der Form des Einflusses.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Beitrag {
     /// Der Block.
@@ -212,8 +245,8 @@ pub struct Beitrag {
 pub struct Wirkung {
     /// Die bekannte Größe.
     pub bekannt: GroesseName,
-    /// Exponent.
-    pub exponent: Exponent,
+    /// Einfluss.
+    pub einfluss: Einfluss,
     /// Waage: Beiträge der Blöcke, nach Betrag absteigend.
     pub waage: Liste<Beitrag>,
 }
@@ -229,16 +262,16 @@ pub struct Ergebnis {
     pub wirkungen: Liste<Wirkung>,
 }
 
-/// Eine Stütze: bekannte Größe mit ihrem Exponenten.
+/// Eine Stütze: bekannte Größe mit ihrem Einfluss.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stuetze {
     /// Die bekannte Größe.
     pub bekannt: GroesseName,
-    /// Exponent.
-    pub exponent: Exponent,
+    /// Einfluss.
+    pub einfluss: Einfluss,
 }
 
-/// Stützen einer gesuchten Größe, nach Betrag des Exponenten absteigend.
+/// Stützen einer gesuchten Größe, nach Betrag des bezogenen Einflusses absteigend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stuetzen {
     /// Die gesuchte Größe.
@@ -259,11 +292,15 @@ pub enum Zustand {
 /// Abstand zur Grenze über eine bekannte Größe, Näherung erster Ordnung.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Abstand {
-    /// Faktor, mit dem die Größe zu multiplizieren ist, bis die Auslastung 1 erreicht.
+    /// Faktor, mit dem die positive Größe zu multiplizieren ist, bis die Grenze erreicht
+    /// ist (Auslastung 1 oder Abstand null).
     Faktor(f64),
-    /// Der Faktor läge außerhalb von 0,1 bis 10; so weit trägt die erste Näherung nicht.
+    /// Wert, den die Größe mit Vorzeichen an der Grenze hätte.
+    Wert(f64),
+    /// Der Faktor läge außerhalb von 0,1 bis 10, der Wert außerhalb des Bereichs; so weit
+    /// trägt die erste Näherung nicht.
     Fern,
-    /// Die Größe hat keinen Einfluss auf die Auslastung.
+    /// Die Größe hat keinen Einfluss auf den Nachweis.
     KeinEinfluss,
 }
 
@@ -272,8 +309,8 @@ pub enum Abstand {
 pub struct AbstandErsterOrdnung {
     /// Die bekannte Größe.
     pub bekannt: GroesseName,
-    /// Exponent der Auslastung über diese Größe.
-    pub exponent: Exponent,
+    /// Einfluss der Größe auf die Auslastung oder den Abstand.
+    pub einfluss: Einfluss,
     /// Abstand in erster Näherung.
     pub abstand: Abstand,
 }
@@ -293,11 +330,56 @@ pub struct Reichweite {
     pub abstaende: Liste<AbstandErsterOrdnung>,
 }
 
+/// Spielraum eines Nachweises mit einer Größe mit Vorzeichen: statt einer Auslastung der
+/// Abstand zulässige minus beanspruchte Seite, in der Einheit der Ungleichung.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Spielraum {
+    /// Linke Seite.
+    pub links: f64,
+    /// Rechte Seite.
+    pub rechts: f64,
+    /// Abstand; erfüllt bei ≥ 0.
+    pub abstand: f64,
+    /// Erfüllt oder verletzt.
+    pub zustand: Zustand,
+    /// Abstände zur Grenze je bekannter Größe.
+    pub abstaende: Liste<AbstandErsterOrdnung>,
+}
+
+/// Bewertung eines auswertbaren Nachweises.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Bewertung {
+    /// Auslastung, wenn keine Größe mit Vorzeichen vorkommt.
+    Auslastung(Reichweite),
+    /// Abstand, sonst.
+    Abstand(Spielraum),
+}
+
+impl Bewertung {
+    /// Erfüllt oder verletzt.
+    #[must_use]
+    pub fn zustand(&self) -> Zustand {
+        match self {
+            Self::Auslastung(r) => r.zustand,
+            Self::Abstand(s) => s.zustand,
+        }
+    }
+
+    /// Abstände zur Grenze je bekannter Größe.
+    #[must_use]
+    pub fn abstaende(&self) -> &Liste<AbstandErsterOrdnung> {
+        match self {
+            Self::Auslastung(r) => &r.abstaende,
+            Self::Abstand(s) => &s.abstaende,
+        }
+    }
+}
+
 /// Bewertung eines Nachweises.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum NachweisStand {
-    /// Bewertet.
-    Bewertet(Reichweite),
+    /// Bewertet, mit Auslastung oder Abstand.
+    Bewertet(Bewertung),
     /// Am Ort nicht bewertbar; die übrige Antwort gilt.
     NichtBewertbar {
         /// Meldung des Kerns.
@@ -381,8 +463,6 @@ pub struct Antwort {
     pub stuetzen: Vec<Stuetzen>,
     /// Reichweite je Nachweis.
     pub nachweise: Vec<Nachweis>,
-    /// Blockbild des Ausschnitts.
-    pub blockbild: Blockbild,
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
     /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
     pub ungenutzte_zusatzbloecke: Vec<BlockName>,

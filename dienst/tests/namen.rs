@@ -75,7 +75,7 @@ fn umlaute_ueberstehen_den_weg() {
         .iter()
         .find(|w| w.bekannt.als_str() == "Rückenhöhe")
         .unwrap();
-    assert!((h.exponent.wert + 1.85).abs() < 0.01, "{}", h.exponent.wert);
+    assert!((h.einfluss.wert + 1.85).abs() < 0.01, "{}", h.einfluss.wert);
     assert!(a.verzeichnis.groesse(&GroesseName::neu("σ_zul")).is_some());
 
     // Wahl eines Verlaufs mit griechischem und umgelautetem Namen.

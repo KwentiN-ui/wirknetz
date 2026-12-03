@@ -79,6 +79,59 @@ async fn modellliste_und_arbeitsseite() {
     assert!(text.contains("Spannungsnachweis"));
 }
 
+/// Zweite Stufe des Getriebes aus Teilen: erste Stufe aus `AP2_Stufe1`, gesucht `s2.sigH1`.
+const KETTE_S2: &str = "/modell/getriebe_kette?bekannt=s1.T:205.0593&bekannt=s1.n:25\
+    &bekannt=s1.z1:21&bekannt=s1.z2:60&bekannt=s1.m:0.003&bekannt=s1.a:0.125&bekannt=s1.bw:0.035\
+    &bekannt=s1.KHb:1.7&bekannt=s1.fK:290.58&bekannt=alpha:0.3490658503988659&bekannt=KA:1.1\
+    &bekannt=ZE:0.1898&bekannt=sigHzul:1200&bekannt=x_max:1.5&bekannt=s2.T:585.9&bekannt=s2.z1:21\
+    &bekannt=s2.z2:60&bekannt=s2.m:0.004&bekannt=s2.a:0.165&bekannt=s2.bw:0.045&bekannt=s2.KHb:1.7\
+    &bekannt=s2.fK:290.58&gesucht=s2.sigH1&start=AP2_Stufe1";
+
+#[tokio::test]
+async fn teile_in_uebersicht_und_antwort() {
+    let app = anwendung(modelle());
+    let (status, text) = hole(app.clone(), KETTE_S2).await;
+    assert_eq!(status, StatusCode::OK);
+    // Antwort im HTML, der Pfad abgesetzt vor dem Namen im Baustein.
+    assert!(
+        text.contains(r#"<span class="pfad">s2.</span>sigH1 = "#),
+        "Antwort zu s2.sigH1 fehlt"
+    );
+    // Beide Teile in der Übersicht.
+    let uebersicht = text.split("teile-uebersicht").nth(1).unwrap();
+    for teil in ["Größen von s1 suchen", "Größen von s2 suchen"] {
+        assert!(uebersicht.contains(teil), "{teil} fehlt");
+    }
+    // Blockbild: zugeklappt zwei Kästen, mit offen=s1 ein Rahmen.
+    assert!(text.contains("Teil s1 aufklappen") && text.contains("Teil s2 aufklappen"));
+    let (_, auf) = hole(app, &format!("{KETTE_S2}&offen=s1")).await;
+    assert!(auf.contains("Teil s1 zuklappen") && auf.contains("Teil s2 aufklappen"));
+}
+
+/// Fall 2 mit Vorzeichen: `AP2_Stufe1` mit z2 = 70 und m = 0.00275, gesucht `xs` und `x2`.
+const VORZEICHEN: &str = "/modell/getriebestufe_vorzeichen?bekannt=T:205.0593&bekannt=n:25\
+    &bekannt=z1:21&bekannt=z2:70&bekannt=m:0.00275&bekannt=a:0.125&bekannt=bw:0.035\
+    &bekannt=alpha:0.3490658503988659&bekannt=KA:1.1&bekannt=KHb:1.7&bekannt=fK:290.58\
+    &bekannt=ZE:0.1898&bekannt=sigHzul:1200&bekannt=x_max:1.5&bekannt=x_min:-0.3\
+    &gesucht=xs&gesucht=x2&nachweis=Unterschnitt%20Rad&start=AP2_Stufe1";
+
+#[tokio::test]
+async fn groessen_mit_vorzeichen() {
+    let (status, text) = hole(anwendung(modelle()), VORZEICHEN).await;
+    assert_eq!(status, StatusCode::OK);
+    // Negative Werte, ein Satz der Form „Einheiten je relativ“ über a, der Abstand.
+    for teil in [
+        "xs = -0.04528",
+        "x2 = -0.2567",
+        "1 % mehr a gibt xs um ",
+        "Abstand 0.04325, erfüllt",
+        "Grenze bei x_min = -0.2567",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+    assert!(!text.contains("noch nicht"), "Platzhalter in der Antwort");
+}
+
 #[tokio::test]
 async fn kette_mit_100_000_bloecken_bleibt_klein() {
     let mut kette = String::from("groesse x0 [1]\n");
@@ -210,4 +263,33 @@ async fn zusatzblock_in_der_adresse() {
     );
     assert!(text.contains(">Zusatz</span>"), "Etikett fehlt");
     assert!(text.contains("verletzt"), "Nachweis fehlt");
+}
+
+const GERADE: &str = "/modell/getriebestufe_gerade?bekannt=T:205.0593&bekannt=n:25&bekannt=z1:21\
+    &bekannt=z2:60&bekannt=m:0.003&bekannt=a:0.125&bekannt=bw:0.035\
+    &bekannt=alpha:0.3490658503988659&bekannt=KA:1.1&bekannt=KHb:1.7&bekannt=fK:290.58\
+    &bekannt=ZE:0.1898&bekannt=sigHzul:1200&bekannt=x_max:1.5&gesucht=sigH1&start=AP2_Stufe1";
+
+#[tokio::test]
+async fn rechengang_aufgeklappt() {
+    let app = anwendung(modelle());
+    let (status, text) = hole(app.clone(), GERADE).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("Rechengang von sigH1"), "Rechengang fehlt");
+    assert!(
+        !text.contains("acos("),
+        "Rechengang zugeklappt schon gerechnet"
+    );
+
+    let (status, text) = hole(app, &format!("{GERADE}&gang=sigH1")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "atw = acos(m*(z1 + z2)*cos(alpha)/(2*a))",
+        "zu groß",
+        "sigH1 ≈ ",
+        "class=\"berechnet\"",
+        "gilt auf dem Ast dieses Arbeitspunkts",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
 }

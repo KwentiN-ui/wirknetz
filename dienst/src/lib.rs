@@ -11,6 +11,7 @@ mod abgleich;
 mod bestand;
 mod bild;
 mod frage;
+mod rechengang;
 mod text;
 mod verlauf;
 

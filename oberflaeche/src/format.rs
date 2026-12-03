@@ -34,13 +34,110 @@ pub fn exponent(x: f64) -> String {
     }
 }
 
-/// Exponent einer Wirkung: ohne Einfluss genau `0`, sonst wie [`exponent`]. Der Kern meldet
+/// Wert eines Einflusses: ohne Einfluss genau `0`, sonst wie [`exponent`]. Der Kern meldet
 /// „kein Einfluss“ mit einer Toleranz; der Rest der Rechnung (etwa `-111.0e-18`) ist Rauschen.
 #[must_use]
-pub fn wirkung(e: protokoll::Exponent) -> String {
+pub fn wirkung(e: protokoll::Einfluss) -> String {
     match e.richtung {
         protokoll::Richtung::KeinEinfluss => "0".to_owned(),
         protokoll::Richtung::Steigt | protokoll::Richtung::Faellt => exponent(e.wert),
+    }
+}
+
+/// Name der Form eines Einflusses für Köpfe und Titel.
+#[must_use]
+pub fn form(f: protokoll::Wirkform) -> &'static str {
+    match f {
+        protokoll::Wirkform::Exponent => "Exponent",
+        protokoll::Wirkform::RelativJeEinheit => "relativ je Einheit",
+        protokoll::Wirkform::EinheitenJeRelativ => "Einheiten je relativ",
+        protokoll::Wirkform::Steigung => "Steigung",
+    }
+}
+
+/// Runder Schritt einer Größe mit Vorzeichen für Sätze: 1 % der Bereichsbreite, auf 1, 2
+/// oder 5 mal eine Zehnerpotenz gerundet (nächster im logarithmischen Maß). Ohne Bereich 1.
+#[must_use]
+pub fn schritt(bereich: Option<protokoll::Bereich>) -> f64 {
+    let Some(b) = bereich else {
+        return 1.0;
+    };
+    let roh = 0.01 * (b.oben - b.unten);
+    if !(roh.is_finite() && roh > 0.0) {
+        return 1.0;
+    }
+    let basis = 10f64.powi(zehnerpotenz(roh));
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|f| f * basis)
+        .min_by(|a, b| (a / roh).ln().abs().total_cmp(&(b / roh).ln().abs()))
+        .unwrap_or(basis)
+}
+
+/// Faktor, mit dem der Wert eines Einflusses in das Maß seines Satzes übergeht: 1 für den
+/// Exponenten, 0.01 für „je 1 %“, Δ für „je Δ“, Δ·100 für „% je Δ“.
+#[must_use]
+pub fn mass_faktor(f: protokoll::Wirkform, bereich_x: Option<protokoll::Bereich>) -> f64 {
+    match f {
+        protokoll::Wirkform::Exponent => 1.0,
+        protokoll::Wirkform::EinheitenJeRelativ => 0.01,
+        protokoll::Wirkform::RelativJeEinheit => schritt(bereich_x) * 100.0,
+        protokoll::Wirkform::Steigung => schritt(bereich_x),
+    }
+}
+
+/// Einheit hinter einer Zahl, mit Leerzeichen davor; `1` und leer ohne.
+fn einheit_dahinter(einheit: &str) -> String {
+    match einheit {
+        "" | "1" => String::new(),
+        e => format!(" {e}"),
+    }
+}
+
+/// Runder Schritt als Text mit Punkt, etwa `0.05` oder `20`.
+fn schritt_text(d: f64) -> String {
+    let p = zehnerpotenz(d.abs());
+    let nach = usize::try_from(-p).unwrap_or(0);
+    format!("{d:.nach$}")
+}
+
+/// Was hinter der Zahl eines Einflusses im Maß seines Satzes steht: leer beim Exponenten,
+/// sonst etwa ` je 1 %`, ` m je 1 %`, ` % je 0.05` oder ` m je 0.05`.
+#[must_use]
+pub fn mass_zusatz(
+    f: protokoll::Wirkform,
+    bereich_x: Option<protokoll::Bereich>,
+    einheit_x: &str,
+    einheit_z: &str,
+) -> String {
+    let delta = || {
+        format!(
+            "{}{}",
+            schritt_text(schritt(bereich_x)),
+            einheit_dahinter(einheit_x)
+        )
+    };
+    match f {
+        protokoll::Wirkform::Exponent => String::new(),
+        protokoll::Wirkform::EinheitenJeRelativ => {
+            format!("{} je 1 %", einheit_dahinter(einheit_z))
+        }
+        protokoll::Wirkform::RelativJeEinheit => format!(" % je {}", delta()),
+        protokoll::Wirkform::Steigung => format!("{} je {}", einheit_dahinter(einheit_z), delta()),
+    }
+}
+
+/// Einfluss in dem Maß, in dem sein Satz ihn nennt: `+2.176` (Exponent), `-0.1042 je 1 %`,
+/// `+2.000 % je 0.05`, `-0.03000 m je 0.05`; ohne Einfluss `0`.
+#[must_use]
+pub fn einfluss_text(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> String {
+    match e.richtung {
+        protokoll::Richtung::KeinEinfluss => "0".to_owned(),
+        protokoll::Richtung::Steigt | protokoll::Richtung::Faellt => format!(
+            "{}{}",
+            exponent(e.wert * mass_faktor(e.form, x.bereich)),
+            mass_zusatz(e.form, x.bereich, x.einheit, einheit_z)
+        ),
     }
 }
 
@@ -70,17 +167,38 @@ pub fn mit_unschaerfe(wert: f64, unschaerfe: f64) -> String {
     }
 }
 
+/// Eine Größe in einem Satz: Name, Einheit und Bereich (für den Schritt Δ).
+#[derive(Debug, Clone, Copy)]
+pub struct Satzgroesse<'a> {
+    /// Name.
+    pub name: &'a protokoll::GroesseName,
+    /// Einheit; `1` und leer werden nicht genannt.
+    pub einheit: &'a str,
+    /// Bereich.
+    pub bereich: Option<protokoll::Bereich>,
+}
+
+impl Satzgroesse<'_> {
+    /// Betrag mit Einheit, etwa `0,05` oder `0,002 m`.
+    fn menge(&self, x: f64) -> String {
+        match self.einheit {
+            "" | "1" => kurz(x),
+            e => format!("{} {e}", kurz(x)),
+        }
+    }
+}
+
 /// Eine Zeile der Antwort, die [`satz`] in Worte fasst.
 #[derive(Debug, Clone, Copy)]
 pub enum Aussage<'a> {
     /// Zeile der Ergebnistabelle: `gesucht` über `bekannt`.
     Wirkung {
         /// Die bekannte Größe.
-        bekannt: &'a protokoll::GroesseName,
+        bekannt: Satzgroesse<'a>,
         /// Die gesuchte Größe.
-        gesucht: &'a protokoll::GroesseName,
-        /// Exponent der Wirkung.
-        exponent: protokoll::Exponent,
+        gesucht: Satzgroesse<'a>,
+        /// Einfluss in seiner Form.
+        einfluss: protokoll::Einfluss,
     },
     /// Zeile der Reichweite: Abstand eines Nachweises über `bekannt`.
     Reichweite {
@@ -90,63 +208,115 @@ pub enum Aussage<'a> {
         nachweis: &'a protokoll::BlockName,
         /// Ob der Nachweis am Ort erfüllt ist.
         zustand: protokoll::Zustand,
-        /// Abstand erster Ordnung bis Auslastung 1.
+        /// Abstand erster Ordnung bis zur Grenze.
         abstand: protokoll::Abstand,
     },
 }
 
-/// Ein Satz je Zeile, allein aus den Zahlen: „1 % mehr h gibt 1,85 % weniger eps“, „S darf
-/// um 19,6 % steigen, bis Spannungsnachweis erreicht ist (erste Näherung)“.
+/// Ein Satz je Zeile, allein aus den Zahlen, in der Form des Einflusses: „1 % mehr h gibt
+/// 1,85 % weniger eps“, „x um 0,05 größer gibt 2 % mehr z“, „1 % mehr a gibt xs um 0,11
+/// größer“, „x um 0,05 größer gibt z um 0,03 kleiner“; „S darf um 19,6 % steigen, bis
+/// Spannungsnachweis erreicht ist (erste Näherung)“.
 #[must_use]
 pub fn satz(aussage: Aussage<'_>) -> String {
-    use protokoll::{Abstand, Richtung, Zustand};
     match aussage {
         Aussage::Wirkung {
             bekannt,
             gesucht,
-            exponent,
-        } => match exponent.richtung {
-            Richtung::KeinEinfluss => format!("{bekannt} wirkt nicht auf {gesucht}"),
-            Richtung::Steigt | Richtung::Faellt => {
-                let wie = if exponent.wert > 0.0 {
-                    "mehr"
-                } else {
-                    "weniger"
-                };
-                format!(
-                    "1 % mehr {bekannt} gibt {} % {wie} {gesucht}",
-                    kurz(exponent.wert.abs())
-                )
-            }
-        },
+            einfluss,
+        } => wirkungssatz(bekannt, gesucht, einfluss),
         Aussage::Reichweite {
             bekannt,
             nachweis,
             zustand,
             abstand,
-        } => match abstand {
-            Abstand::KeinEinfluss => format!("{bekannt} wirkt nicht auf {nachweis}"),
-            Abstand::Fern => format!(
-                "Auch ein Zehntel oder das Zehnfache von {bekannt} bringt {nachweis} nicht auf \
-                 Auslastung 1 (erste Näherung)"
-            ),
-            Abstand::Faktor(f) => {
-                let (wie, prozent) = if f >= 1.0 {
-                    ("steigen", (f - 1.0) * 100.0)
-                } else {
-                    ("sinken", (1.0 - f) * 100.0)
-                };
-                match zustand {
-                    Zustand::Erfuellt => format!(
-                        "{bekannt} darf um {} % {wie}, bis {nachweis} erreicht ist (erste Näherung)",
-                        kurz(prozent)
-                    ),
-                    Zustand::Verletzt => format!(
-                        "{bekannt} muss um {} % {wie}, bis {nachweis} erfüllt ist (erste Näherung)",
-                        kurz(prozent)
-                    ),
-                }
+        } => reichweitensatz(bekannt, nachweis, zustand, abstand),
+    }
+}
+
+fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) -> String {
+    use protokoll::{Richtung, Wirkform};
+    let (bekannt, gesucht) = (x.name, z.name);
+    if e.richtung == Richtung::KeinEinfluss {
+        return format!("{bekannt} wirkt nicht auf {gesucht}");
+    }
+    let mehr = |w: f64| if w > 0.0 { "mehr" } else { "weniger" };
+    let groesser = |w: f64| if w > 0.0 { "größer" } else { "kleiner" };
+    let delta = schritt(x.bereich);
+    match e.form {
+        Wirkform::Exponent => format!(
+            "1 % mehr {bekannt} gibt {} % {} {gesucht}",
+            kurz(e.wert.abs()),
+            mehr(e.wert)
+        ),
+        Wirkform::RelativJeEinheit => {
+            let p = e.wert * delta * 100.0;
+            format!(
+                "{bekannt} um {} größer gibt {} % {} {gesucht}",
+                x.menge(delta),
+                kurz(p.abs()),
+                mehr(p)
+            )
+        }
+        Wirkform::EinheitenJeRelativ => {
+            let w = e.wert * 0.01;
+            format!(
+                "1 % mehr {bekannt} gibt {gesucht} um {} {}",
+                z.menge(w.abs()),
+                groesser(w)
+            )
+        }
+        Wirkform::Steigung => {
+            let w = e.wert * delta;
+            format!(
+                "{bekannt} um {} größer gibt {gesucht} um {} {}",
+                x.menge(delta),
+                z.menge(w.abs()),
+                groesser(w)
+            )
+        }
+    }
+}
+
+fn reichweitensatz(
+    bekannt: &protokoll::GroesseName,
+    nachweis: &protokoll::BlockName,
+    zustand: protokoll::Zustand,
+    abstand: protokoll::Abstand,
+) -> String {
+    use protokoll::{Abstand, Zustand};
+    match abstand {
+        Abstand::KeinEinfluss => format!("{bekannt} wirkt nicht auf {nachweis}"),
+        Abstand::Fern => format!(
+            "In seiner Reichweite (Faktor 0,1 bis 10 oder Bereich) bringt {bekannt} \
+             {nachweis} nicht an die Grenze (erste Näherung)"
+        ),
+        Abstand::Faktor(f) => {
+            let (wie, prozent) = if f >= 1.0 {
+                ("steigen", (f - 1.0) * 100.0)
+            } else {
+                ("sinken", (1.0 - f) * 100.0)
+            };
+            match zustand {
+                Zustand::Erfuellt => format!(
+                    "{bekannt} darf um {} % {wie}, bis {nachweis} erreicht ist (erste Näherung)",
+                    kurz(prozent)
+                ),
+                Zustand::Verletzt => format!(
+                    "{bekannt} muss um {} % {wie}, bis {nachweis} erfüllt ist (erste Näherung)",
+                    kurz(prozent)
+                ),
             }
+        }
+        Abstand::Wert(x) => match zustand {
+            Zustand::Erfuellt => format!(
+                "{bekannt} darf bis {} gehen, bis {nachweis} erreicht ist (erste Näherung)",
+                kurz(x)
+            ),
+            Zustand::Verletzt => format!(
+                "{bekannt} muss auf {} gehen, bis {nachweis} erfüllt ist (erste Näherung)",
+                kurz(x)
+            ),
         },
     }
 }
@@ -309,7 +479,8 @@ mod tests {
         assert_eq!(zahl(99_999.9), "100000");
         assert_eq!(zahl(999.96e-6), "1.000e-3");
         assert_eq!(exponent(0.95), "+0.9500");
-        let rauschen = protokoll::Exponent {
+        let rauschen = protokoll::Einfluss {
+            form: protokoll::Wirkform::Exponent,
             wert: -111.0e-18,
             richtung: protokoll::Richtung::KeinEinfluss,
         };
@@ -342,17 +513,26 @@ mod tests {
 
     #[test]
     fn saetze() {
-        use protokoll::{Abstand, BlockName, Exponent, GroesseName, Richtung, Zustand};
+        use protokoll::{Abstand, BlockName, Einfluss, GroesseName, Richtung, Wirkform, Zustand};
         let (h, eps, s) = (
             GroesseName::neu("h"),
             GroesseName::neu("eps"),
             GroesseName::neu("S"),
         );
         let n = BlockName::neu("Spannungsnachweis");
+        let g = |name| Satzgroesse {
+            name,
+            einheit: "1",
+            bereich: None,
+        };
         let wirkung = |wert, richtung| Aussage::Wirkung {
-            bekannt: &h,
-            gesucht: &eps,
-            exponent: Exponent { wert, richtung },
+            bekannt: g(&h),
+            gesucht: g(&eps),
+            einfluss: Einfluss {
+                form: Wirkform::Exponent,
+                wert,
+                richtung,
+            },
         };
         assert_eq!(
             satz(wirkung(-1.85, Richtung::Faellt)),
@@ -393,6 +573,87 @@ mod tests {
         assert_eq!(
             satz(reichweite(Zustand::Verletzt, Abstand::Faktor(0.8))),
             "S muss um 20 % sinken, bis Spannungsnachweis erfüllt ist (erste Näherung)"
+        );
+    }
+
+    #[test]
+    fn saetze_mit_vorzeichen() {
+        use protokoll::{
+            Abstand, Bereich, BlockName, Einfluss, GroesseName, Richtung, Wirkform, Zustand,
+        };
+        let (x, z) = (GroesseName::neu("x_min"), GroesseName::neu("z"));
+        let mit = Satzgroesse {
+            name: &x,
+            einheit: "1",
+            bereich: Some(Bereich {
+                unten: -2.0,
+                oben: 2.0,
+            }),
+        };
+        let pos = Satzgroesse {
+            name: &z,
+            einheit: "m",
+            bereich: None,
+        };
+        assert!((schritt(mit.bereich) - 0.05).abs() < 1e-15);
+        assert!(
+            (schritt(Some(Bereich {
+                unten: -1.0,
+                oben: 10.0
+            })) - 0.1)
+                .abs()
+                < 1e-15
+        );
+        let e = |form, wert| Einfluss {
+            form,
+            wert,
+            richtung: Richtung::Steigt,
+        };
+        assert_eq!(
+            satz(Aussage::Wirkung {
+                bekannt: mit,
+                gesucht: pos,
+                einfluss: e(Wirkform::RelativJeEinheit, 0.4)
+            }),
+            "x_min um 0,05 größer gibt 2 % mehr z"
+        );
+        assert_eq!(
+            satz(Aussage::Wirkung {
+                bekannt: pos,
+                gesucht: mit,
+                einfluss: e(Wirkform::EinheitenJeRelativ, -11.4)
+            }),
+            "1 % mehr z gibt x_min um 0,114 kleiner"
+        );
+        assert_eq!(
+            satz(Aussage::Wirkung {
+                bekannt: mit,
+                gesucht: pos,
+                einfluss: e(Wirkform::Steigung, -0.6)
+            }),
+            "x_min um 0,05 größer gibt z um 0,03 m kleiner"
+        );
+        assert_eq!(
+            einfluss_text(e(Wirkform::EinheitenJeRelativ, -10.42), pos, "1"),
+            "-0.1042 je 1 %"
+        );
+        assert_eq!(
+            einfluss_text(e(Wirkform::RelativJeEinheit, 0.4), mit, "m"),
+            "+2.000 % je 0.05"
+        );
+        assert_eq!(
+            einfluss_text(e(Wirkform::Steigung, -0.6), mit, "m"),
+            "-0.03000 m je 0.05"
+        );
+        let n = BlockName::neu("Unterschnitt Rad");
+        assert_eq!(
+            satz(Aussage::Reichweite {
+                bekannt: &x,
+                nachweis: &n,
+                zustand: Zustand::Erfuellt,
+                abstand: Abstand::Wert(-0.256_75),
+            }),
+            "x_min darf bis -0,257 gehen, bis Unterschnitt Rad erreicht ist (erste Näherung)"
         );
     }
 }

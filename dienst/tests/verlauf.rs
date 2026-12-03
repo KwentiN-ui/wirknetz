@@ -9,7 +9,7 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{
     Abstand, AmRand, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseName, Kreuzung,
-    ModellName, PunktName, Rand, Rolle, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage,
+    ModellName, PunktName, Rand, Rolle, Spanne, Tragweitengrenze, VERLAUF_PUNKTE, VerlaufAnfrage,
     VerlaufAntwort, VerlaufEnde,
 };
 
@@ -57,12 +57,20 @@ fn anfrage(ueber: &str, faktoren: Option<(&str, &str)>) -> VerlaufAnfrage {
     VerlaufAnfrage {
         frage: frage_a(),
         ueber: GroesseName::neu(ueber),
-        faktoren: faktoren.map(|(u, o)| (u.to_owned(), o.to_owned())),
+        spanne: faktoren.map(|(u, o)| Spanne::Faktoren {
+            unten: u.to_owned(),
+            oben: o.to_owned(),
+        }),
     }
 }
 
 fn verlauf(ueber: &str, faktoren: Option<(&str, &str)>) -> VerlaufAntwort {
     bestand().verlauf(&anfrage(ueber, faktoren)).unwrap()
+}
+
+/// Faktor eines Punkts im Verlauf über eine positive Größe.
+fn f(p: &protokoll::Verlaufspunkt) -> f64 {
+    p.stelle.faktor().unwrap()
 }
 
 fn nahe(ist: f64, soll: f64, toleranz: f64, was: &str) {
@@ -76,7 +84,7 @@ fn eps_bei(v: &VerlaufAntwort, faktor: f64) -> f64 {
     let p = v
         .punkte
         .iter()
-        .find(|p| (p.faktor / faktor - 1.0).abs() < 1e-9)
+        .find(|p| (f(p) / faktor - 1.0).abs() < 1e-9)
         .unwrap_or_else(|| panic!("kein Punkt bei {faktor}"));
     *p.werte.first().unwrap()
 }
@@ -87,7 +95,7 @@ fn relativ(ist: f64, soll: f64, was: &str) {
 
 fn bei(g: Tragweitengrenze) -> f64 {
     match g {
-        Tragweitengrenze::Bei(f) => f,
+        Tragweitengrenze::Bei(s) => s.faktor().unwrap(),
         Tragweitengrenze::BisRandDesVerlaufs => panic!("Grenze erwartet"),
     }
 }
@@ -95,7 +103,7 @@ fn bei(g: Tragweitengrenze) -> f64 {
 fn uebergang_oben(v: &VerlaufAntwort) -> f64 {
     let u = v.uebergaenge.first().unwrap();
     match u.oben {
-        Kreuzung::Bei(f) => f,
+        Kreuzung::Bei(s) => s.faktor().unwrap(),
         Kreuzung::KeinUebergangImVerlauf => panic!("Übergang oben erwartet"),
     }
 }
@@ -104,10 +112,10 @@ fn uebergang_oben(v: &VerlaufAntwort) -> f64 {
 fn pruefe_form(v: &VerlaufAntwort) {
     assert!(v.punkte.len() <= VERLAUF_PUNKTE as usize);
     assert!(v.punkte.windows(2).all(|w| match w {
-        [a, b] => a.faktor < b.faktor,
+        [a, b] => f(a) < f(b),
         _ => false,
     }));
-    nahe(v.punkte.get(v.ort).unwrap().faktor, 1.0, 1e-12, "Ort");
+    nahe(f(v.punkte.get(v.ort).unwrap()), 1.0, 1e-12, "Ort");
     assert_eq!(v.gesucht, vec![GroesseName::neu("eps")]);
     assert_eq!(
         v.nachweise,
@@ -119,8 +127,8 @@ fn pruefe_form(v: &VerlaufAntwort) {
     );
     for p in &v.punkte {
         assert_eq!(p.werte.len(), 1);
-        assert_eq!(p.exponenten.len(), 1);
-        assert_eq!(p.auslastungen.len(), 1);
+        assert_eq!(p.einfluesse.len(), 1);
+        assert_eq!(p.nachweise.len(), 1);
     }
     let namen: Vec<&str> = v
         .verzeichnis
@@ -174,7 +182,7 @@ fn fall_2_eps_ueber_h() {
     let Kreuzung::Bei(f) = u.unten else {
         panic!("Übergang unten erwartet");
     };
-    nahe(f, 0.9113, 0.001, "Übergang");
+    nahe(f.faktor().unwrap(), 0.9113, 0.001, "Übergang");
 }
 
 /// Fehler nach Ursache: Größe ohne Rolle, Größe ohne Einfluss, Faktoren.
@@ -230,7 +238,7 @@ fn frueh_endend_mit_zweitem_lauf() {
         .verlauf(&VerlaufAnfrage {
             frage,
             ueber: GroesseName::neu("a"),
-            faktoren: None,
+            spanne: None,
         })
         .unwrap();
     // Nach unten läuft y an den unteren Rand seines Bereichs.
@@ -254,10 +262,10 @@ fn frueh_endend_mit_zweitem_lauf() {
     );
     let (erster, letzter) = (v.punkte.first().unwrap(), v.punkte.last().unwrap());
     assert!(
-        erster.faktor > 0.5 && letzter.faktor < 2.6,
+        f(erster) > 0.5 && f(letzter) < 2.6,
         "{} bis {}",
-        erster.faktor,
-        letzter.faktor
+        f(erster),
+        f(letzter)
     );
     assert!(v.punkte.len() > 150, "nur {} Punkte", v.punkte.len());
 }

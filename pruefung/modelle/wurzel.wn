@@ -1,0 +1,6 @@
+# Wurzel auf einem Ast für die Klickfolgen zum Rechengang (pruefung/rechengang.js):
+# Mit x im Bereich -5..0 stellt sich y = x^2 - 4 nach x = -sqrt(y + 4) um.
+groesse x [1] -5..0   "Ausgang"
+groesse y [1] -10..30 "Eingang"
+block P: y = x^2 - 4
+punkt Start: y = 5

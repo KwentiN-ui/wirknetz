@@ -1,7 +1,10 @@
 //! Die wenigen gemeinsamen Bausteine: Meldung, Rest-Hinweis, Balken, Wörter für Enums.
 
 use leptos::prelude::*;
-use protokoll::{Art, Blockkennung, FrageFehler, Richtung, Zustand};
+use protokoll::{
+    Art, Bereich, Blockkennung, FrageFehler, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
+    Richtung, Verzeichnis, Wertart, Zustand,
+};
 
 use crate::format::zahl;
 
@@ -45,6 +48,10 @@ pub fn Rest(gezeigt: usize, gesamt: usize) -> impl IntoView {
 /// Waagerechter Balken einer Waage: steigernde Beiträge nach rechts, senkende nach links.
 /// `anteil` ist der Betrag relativ zum größten Beitrag (0 bis 1). `zusatz` setzt das Etikett
 /// eines Zusatzblocks hinter die Beschriftung.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Leptos-Komponenten erhalten ihre Eigenschaften als Wert"
+)]
 #[component]
 pub fn Balken(
     wert: f64,
@@ -52,6 +59,7 @@ pub fn Balken(
     beschriftung: String,
     hervor: Signal<bool>,
     #[prop(optional)] zusatz: bool,
+    herkunft: Option<Herkunft>,
 ) -> impl IntoView {
     let breite = format!("width: {:.1}%", (anteil.clamp(0.0, 1.0) * 100.0));
     let seite = if wert < 0.0 {
@@ -68,7 +76,7 @@ pub fn Balken(
                 {(wert >= 0.0).then(|| view! { <span class=seite style=breite.clone()></span> })}
             </span>
             <span class="waage-zahl">{crate::format::exponent(wert)}</span>
-            <span class="waage-name">{beschriftung} {zusatz.then(zusatz_etikett)}</span>
+            <span class="waage-name">{mit_pfad(&beschriftung, herkunft.as_ref())} {zusatz.then(zusatz_etikett)}</span>
         </div>
     }
 }
@@ -78,13 +86,48 @@ fn zusatz_etikett() -> AnyView {
     view! { <span class="etikett">"Zusatz"</span> }.into_any()
 }
 
-/// Name eines Blocks, für einen Zusatzblock mit dem Etikett „Zusatz“.
+/// Name eines Blocks, der Pfad seines Teils abgesetzt; ein Zusatzblock mit dem Etikett
+/// „Zusatz“.
 #[must_use]
-pub fn blockname(k: &Blockkennung) -> impl IntoView + use<> {
+pub fn blockname(k: &Blockkennung, herkunft: Option<&Herkunft>) -> impl IntoView + use<> {
     view! {
-        <span class="name">{k.name().to_string()}</span>
+        <span class="name">{mit_pfad(k.name().als_str(), herkunft)}</span>
         {k.ist_zusatz().then(|| view! { " " {zusatz_etikett()} })}
     }
+}
+
+/// Ein voller Name mit dem Pfad seines Teils abgesetzt (grau `s1.` vor `sigH1`). Der
+/// Pfad kommt aus der Herkunft, nie aus dem Namen.
+#[must_use]
+pub fn mit_pfad(voll: &str, herkunft: Option<&Herkunft>) -> AnyView {
+    match herkunft.and_then(|h| h.teil().map(|p| (p, h.name.clone()))) {
+        Some((pfad, name)) => view! {
+            <span class="pfad">{format!("{pfad}{PFAD_TRENNER}")}</span>{name}
+        }
+        .into_any(),
+        None => voll.to_owned().into_any(),
+    }
+}
+
+/// Wie [`mit_pfad`], dahinter ein Text; ohne Pfad als ein einziger Text.
+#[must_use]
+pub fn mit_pfad_und(voll: &str, herkunft: Option<&Herkunft>, rest: &str) -> AnyView {
+    match herkunft.and_then(|h| h.teil().map(|p| (p, h.name.clone()))) {
+        Some((pfad, name)) => view! {
+            <span class="pfad">{format!("{pfad}{PFAD_TRENNER}")}</span>{format!("{name}{rest}")}
+        }
+        .into_any(),
+        None => format!("{voll}{rest}").into_any(),
+    }
+}
+
+/// Name einer Größe der Antwort, mit Pfad aus dem Verzeichnis.
+#[must_use]
+pub fn groessenname(name: &GroesseName, verzeichnis: &Verzeichnis) -> AnyView {
+    mit_pfad(
+        name.als_str(),
+        verzeichnis.groesse(name).map(|g| &g.herkunft),
+    )
 }
 
 /// Wort für eine Richtung.
@@ -117,7 +160,33 @@ pub fn art(a: Art) -> &'static str {
     }
 }
 
-/// Wert mit Einheit.
+/// Wert einer Größe zum Zeigen: Für eine Größe mit Vorzeichen gilt ein Betrag unter
+/// [`NULL_IM_BEREICH`] mal ihrer Bereichsbreite als null (Rauschen der Rechnung, etwa
+/// `1e-17` statt `0`).
+#[must_use]
+pub fn gezeigt(wert: f64, info: Option<&GroesseInfo>) -> f64 {
+    match info {
+        Some(GroesseInfo {
+            wertart: Wertart::MitVorzeichen,
+            bereich: Some(b),
+            ..
+        }) if wert.abs() < NULL_IM_BEREICH * (b.oben - b.unten) => 0.0,
+        _ => wert,
+    }
+}
+
+/// Anteil der Bereichsbreite, unter dem ein Wert mit Vorzeichen als null gezeigt wird; der
+/// Kern löst auf 1e-10 genau.
+pub const NULL_IM_BEREICH: f64 = 1e-9;
+
+/// Bereich einer Größe als Text, etwa `-1 … 2`; leer ohne Bereich.
+#[must_use]
+pub fn bereich_text(bereich: Option<Bereich>) -> String {
+    // Wie im Modell geschrieben, ohne aufgefüllte Stellen.
+    bereich.map_or_else(String::new, |b| format!("{} … {}", b.unten, b.oben))
+}
+
+/// Wert mit Einheit; `1` und leer werden nicht genannt.
 #[must_use]
 pub fn mit_einheit(wert: f64, einheit: &str) -> String {
     if einheit.is_empty() || einheit == "1" {

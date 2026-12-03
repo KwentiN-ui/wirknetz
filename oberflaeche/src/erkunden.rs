@@ -8,7 +8,9 @@
 //! Wert der Geste zurück; der Grund bleibt als Hinweis stehen.
 
 use leptos::prelude::*;
-use protokoll::{Antwort, Bereich, Frage, FrageFehler, GroesseName, Rolle, VerlaufAntwort};
+use protokoll::{
+    Antwort, Bereich, Frage, FrageFehler, GroesseName, Rolle, VerlaufAntwort, Wertart,
+};
 
 /// Kürzester Abstand zweier Neuberechnungen während einer Geste.
 pub(crate) const TAKT_MS: f64 = 100.0;
@@ -18,6 +20,10 @@ pub(crate) const STUFEN: f64 = 1000.0;
 
 /// Faktor, um den ein Schieber den Wert nach jeder Seite über die volle Breite verstellt.
 pub(crate) const SPANNE: f64 = 2.0;
+
+/// Anteil der Bereichsbreite, um den ein linearer Schieber (Größe mit Vorzeichen) den Wert
+/// nach jeder Seite über die volle Breite verstellt.
+pub(crate) const SPANNE_LINEAR: f64 = 0.1;
 
 /// Pause, nach der eine Folge von Tastendrücken am Schieber als losgelassen gilt.
 pub(crate) const TASTEN_PAUSE_MS: u64 = 600;
@@ -88,9 +94,10 @@ impl Erkunden {
         }
     }
 
-    /// Setzt einen Schritt ab.
+    /// Setzt einen Schritt ab. Ob der Wert zur Größe passt (positiv oder im Bereich), prüft
+    /// der Server; Skala und Kurve liefern nur passende.
     pub(crate) fn schritt(self, groesse: GroesseName, wert: f64, ende: bool) {
-        if wert.is_finite() && wert > 0.0 {
+        if wert.is_finite() {
             self.verstellen.set(Some(Verstellung {
                 groesse,
                 wert: gerundet(wert),
@@ -137,27 +144,56 @@ pub(crate) fn gleich(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
 }
 
-/// Logarithmische Skala eines Schiebers, relativ zum Wert beim Beginn der Geste: der Anker
-/// steht in der Mitte, die Enden sind Anker durch und mal [`SPANNE`]. Werte außerhalb des
-/// Bereichs der Größe werden auf ihn begrenzt.
+/// Skala eines Schiebers, relativ zum Wert beim Beginn der Geste: der Anker steht in der
+/// Mitte. Für eine positive Größe logarithmisch, die Enden sind Anker durch und mal
+/// [`SPANNE`]; für eine Größe mit Vorzeichen linear, die Enden liegen [`SPANNE_LINEAR`] mal
+/// der Bereichsbreite neben dem Anker. Werte außerhalb des Bereichs werden auf ihn begrenzt.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Skala {
-    anker: f64,
-    unten: f64,
-    oben: f64,
+pub(crate) enum Skala {
+    /// Logarithmisch um den Anker.
+    Log {
+        /// Wert beim Beginn der Geste.
+        anker: f64,
+        /// Untere Grenze.
+        unten: f64,
+        /// Obere Grenze.
+        oben: f64,
+    },
+    /// Linear um den Anker.
+    Linear {
+        /// Wert beim Beginn der Geste.
+        anker: f64,
+        /// Bereich der Größe.
+        bereich: Bereich,
+    },
 }
 
 impl Skala {
     #[must_use]
-    pub(crate) fn neu(bereich: Option<Bereich>, anker: f64) -> Option<Self> {
-        let (unten, oben) = bereich.map_or((0.0, f64::INFINITY), |b| (b.unten, b.oben));
-        (anker.is_finite() && anker > 0.0 && oben >= unten).then_some(Self { anker, unten, oben })
+    pub(crate) fn neu(bereich: Option<Bereich>, wertart: Wertart, anker: f64) -> Option<Self> {
+        match (wertart, bereich) {
+            (Wertart::MitVorzeichen, Some(b)) => (anker.is_finite() && b.oben > b.unten)
+                .then_some(Self::Linear { anker, bereich: b }),
+            (Wertart::MitVorzeichen, None) | (Wertart::Positiv, _) => {
+                let (unten, oben) = bereich.map_or((0.0, f64::INFINITY), |b| (b.unten, b.oben));
+                (anker.is_finite() && anker > 0.0 && oben >= unten).then_some(Self::Log {
+                    anker,
+                    unten,
+                    oben,
+                })
+            }
+        }
     }
 
     /// Stellung des Schiebers für einen Wert, zwischen 0 und [`STUFEN`].
     #[must_use]
     pub(crate) fn stellung(self, wert: f64) -> f64 {
-        let t = (wert / self.anker).ln() / SPANNE.ln();
+        let t = match self {
+            Self::Log { anker, .. } => (wert / anker).ln() / SPANNE.ln(),
+            Self::Linear { anker, bereich } => {
+                (wert - anker) / (SPANNE_LINEAR * (bereich.oben - bereich.unten))
+            }
+        };
         ((0.5 + t / 2.0).clamp(0.0, 1.0) * STUFEN).round()
     }
 
@@ -165,7 +201,12 @@ impl Skala {
     #[must_use]
     pub(crate) fn wert(self, stellung: f64) -> f64 {
         let t = (stellung / STUFEN).clamp(0.0, 1.0) * 2.0 - 1.0;
-        (self.anker * SPANNE.powf(t)).clamp(self.unten, self.oben)
+        match self {
+            Self::Log { anker, unten, oben } => (anker * SPANNE.powf(t)).clamp(unten, oben),
+            Self::Linear { anker, bereich } => (anker
+                + t * SPANNE_LINEAR * (bereich.oben - bereich.unten))
+                .clamp(bereich.unten, bereich.oben),
+        }
     }
 }
 
@@ -175,7 +216,7 @@ mod tests {
 
     #[test]
     fn skala_hin_und_zurueck() {
-        let s = Skala::neu(None, 3.0).unwrap();
+        let s = Skala::neu(None, Wertart::Positiv, 3.0).unwrap();
         assert!((s.stellung(3.0) - STUFEN / 2.0).abs() < 1e-9);
         assert!((s.wert(STUFEN / 2.0) - 3.0).abs() < 1e-9);
         assert!((s.wert(0.0) - 1.5).abs() < 1e-9);
@@ -186,11 +227,45 @@ mod tests {
                 unten: 0.01,
                 oben: 4.0,
             }),
+            Wertart::Positiv,
             3.0,
         )
         .unwrap();
         assert!((b.wert(STUFEN) - 4.0).abs() < 1e-9);
-        assert!(Skala::neu(None, 0.0).is_none());
+        assert!(Skala::neu(None, Wertart::Positiv, 0.0).is_none());
+        // Mit Vorzeichen linear: ±10 % der Bereichsbreite, null als Anker erlaubt.
+        let l = Skala::neu(
+            Some(Bereich {
+                unten: -2.0,
+                oben: 2.0,
+            }),
+            Wertart::MitVorzeichen,
+            -0.3,
+        )
+        .unwrap();
+        assert!((l.wert(STUFEN) - 0.1).abs() < 1e-9);
+        assert!((l.wert(0.0) + 0.7).abs() < 1e-9);
+        assert!((l.stellung(-0.3) - STUFEN / 2.0).abs() < 1e-9);
+        let null = Skala::neu(
+            Some(Bereich {
+                unten: -2.0,
+                oben: 2.0,
+            }),
+            Wertart::MitVorzeichen,
+            0.0,
+        )
+        .unwrap();
+        assert!((null.wert(STUFEN) - 0.4).abs() < 1e-9);
+        let rand = Skala::neu(
+            Some(Bereich {
+                unten: -2.0,
+                oben: 2.0,
+            }),
+            Wertart::MitVorzeichen,
+            1.9,
+        )
+        .unwrap();
+        assert!((rand.wert(STUFEN) - 2.0).abs() < 1e-9);
         assert!((gerundet(51234.567) - 51230.0).abs() < 1e-9);
     }
 }

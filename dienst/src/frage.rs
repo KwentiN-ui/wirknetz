@@ -3,9 +3,10 @@
 use std::collections::BTreeSet;
 
 use protokoll::{
-    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BlockName, Ergebnis,
-    Exponent, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis, NachweisStand, Reichweite,
-    Richtung, Rolle, Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wirkung, Zustand,
+    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BildAnfrage, BlockName,
+    Blockbild, Einfluss, Ergebnis, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis,
+    NachweisStand, Reichweite, Richtung, Rolle, Spielraum, Startauskunft, Stuetze, Stuetzen,
+    Verzeichnis, Wirkform, Wirkung, Zustand,
 };
 use wirknetz_kern::{
     Belegung, BlockId, Blockkennung, Blockname, GepruefteFrage, GroesseId, Modell, Ort,
@@ -35,13 +36,24 @@ impl Bestand {
         let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
             text: f.to_string(),
         })?;
-        let blockbild =
-            bild::blockbild(&geprueft, &geladen.struktur).ok_or_else(|| FrageFehler::Intern {
-                text: "Blockbild nicht berechenbar".to_owned(),
-            })?;
-
         Uebersetzer::neu(geladen, geprueft.zusatzbloecke())
-            .antwort(frage, &geprueft, &loesung, &antwort, blockbild)
+            .antwort(frage, &geprueft, &loesung, &antwort)
+    }
+
+    /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen. Gerechnet wird
+    /// nicht; das Bild folgt aus der Struktur.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`], ohne Rechenfehler.
+    pub fn blockbild(&self, anfrage: &BildAnfrage) -> Result<Blockbild, FrageFehler> {
+        let Vorbereitet {
+            geladen, geprueft, ..
+        } = self.bereite_vor(&anfrage.frage)?;
+        bild::blockbild(&geprueft, &geladen.struktur, &anfrage.offen).ok_or_else(|| {
+            FrageFehler::Intern {
+                text: "Blockbild nicht berechenbar".to_owned(),
+            }
+        })
     }
 
     /// Prüft die Frage gegen das Modell und baut die Belegung des Orts: Werte des
@@ -180,39 +192,37 @@ fn intern() -> FrageFehler {
     }
 }
 
-/// Bis das Protokoll Größen mit Vorzeichen abbildet: ein klarer Fehler statt einer Zahl
-/// in falscher Form.
-pub(crate) fn vorzeichen_fehlt() -> FrageFehler {
-    FrageFehler::Rechnen {
-        betroffen: betroffen(&[], &[]),
-        text: "Größen mit Vorzeichen zeigt die Oberfläche noch nicht".to_owned(),
-    }
-}
-
-pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Result<Abstand, FrageFehler> {
-    Ok(match a {
+pub(crate) fn abstand(a: wirknetz_kern::AbstandErsterOrdnung) -> Abstand {
+    match a {
         wirknetz_kern::AbstandErsterOrdnung::Faktor(f) => Abstand::Faktor(f),
-        wirknetz_kern::AbstandErsterOrdnung::Wert(_) => return Err(vorzeichen_fehlt()),
+        wirknetz_kern::AbstandErsterOrdnung::Wert(x) => Abstand::Wert(x),
         wirknetz_kern::AbstandErsterOrdnung::Fern => Abstand::Fern,
         wirknetz_kern::AbstandErsterOrdnung::KeinEinfluss => Abstand::KeinEinfluss,
-    })
+    }
 }
 
-fn exponent(e: wirknetz_kern::Einfluss) -> Result<Exponent, FrageFehler> {
-    match e.form() {
-        wirknetz_kern::Wirkform::Exponent => {}
-        wirknetz_kern::Wirkform::RelativJeEinheit
-        | wirknetz_kern::Wirkform::EinheitenJeRelativ
-        | wirknetz_kern::Wirkform::Steigung => return Err(vorzeichen_fehlt()),
-    }
-    Ok(Exponent {
+pub(crate) fn einfluss(e: wirknetz_kern::Einfluss) -> Einfluss {
+    Einfluss {
+        form: match e.form() {
+            wirknetz_kern::Wirkform::Exponent => Wirkform::Exponent,
+            wirknetz_kern::Wirkform::RelativJeEinheit => Wirkform::RelativJeEinheit,
+            wirknetz_kern::Wirkform::EinheitenJeRelativ => Wirkform::EinheitenJeRelativ,
+            wirknetz_kern::Wirkform::Steigung => Wirkform::Steigung,
+        },
         wert: e.wert(),
         richtung: match e.richtung() {
             wirknetz_kern::Richtung::Steigt => Richtung::Steigt,
             wirknetz_kern::Richtung::Faellt => Richtung::Faellt,
             wirknetz_kern::Richtung::KeinEinfluss => Richtung::KeinEinfluss,
         },
-    })
+    }
+}
+
+fn zustand(z: wirknetz_kern::Zustand) -> Zustand {
+    match z {
+        wirknetz_kern::Zustand::Erfuellt => Zustand::Erfuellt,
+        wirknetz_kern::Zustand::Verletzt => Zustand::Verletzt,
+    }
 }
 
 impl<'g> Uebersetzer<'g> {
@@ -233,14 +243,12 @@ impl<'g> Uebersetzer<'g> {
             groessen: self
                 .verzeichnis_g
                 .iter()
-                .filter_map(|id| modell.groesse(*id))
-                .map(groesse_info)
+                .filter_map(|id| groesse_info(modell, *id))
                 .collect(),
             bloecke: self
                 .verzeichnis_b
                 .iter()
-                .filter_map(|id| modell.block(*id))
-                .map(|b| block_info(modell, b))
+                .filter_map(|id| block_info(modell, *id))
                 .chain(
                     self.verzeichnis_z
                         .iter()
@@ -283,22 +291,6 @@ impl<'g> Uebersetzer<'g> {
         }
     }
 
-    /// Nimmt einen Block des Blockbilds ins Verzeichnis auf.
-    fn merke_block(&mut self, name: &protokoll::Blockkennung) {
-        match name {
-            protokoll::Blockkennung::Modell(n) => {
-                if let Some(id) = self.modell().block_id(n.als_str()) {
-                    self.verzeichnis_b.insert(id);
-                }
-            }
-            protokoll::Blockkennung::Zusatz(n) => {
-                if let Some((id, _)) = self.zusatz.iter().find(|(_, b)| b.name() == n.als_str()) {
-                    self.verzeichnis_z.insert(id);
-                }
-            }
-        }
-    }
-
     /// Erste [`protokoll::HOECHSTENS`] Einträge übersetzen, alle zählen.
     fn liste<T, U>(
         &mut self,
@@ -313,6 +305,19 @@ impl<'g> Uebersetzer<'g> {
         Ok(Liste::begrenzt(gezeigt, alle.len()))
     }
 
+    fn abstaende(
+        &mut self,
+        alle: &[wirknetz_kern::Grenzabstand],
+    ) -> Result<Liste<AbstandErsterOrdnung>, FrageFehler> {
+        self.liste(alle, |s, a| {
+            Ok(AbstandErsterOrdnung {
+                bekannt: s.g(a.bekannt())?,
+                einfluss: einfluss(a.einfluss()),
+                abstand: abstand(a.abstand()),
+            })
+        })
+    }
+
     fn nachweise(
         &mut self,
         antwort: &wirknetz_kern::Antwort,
@@ -322,25 +327,24 @@ impl<'g> Uebersetzer<'g> {
             .iter()
             .map(|n| {
                 let stand = match n.bewertung() {
-                    Ok(wirknetz_kern::Bewertung::Auslastung(r)) => NachweisStand::Bewertet(Reichweite {
-                        links: r.links(),
-                        rechts: r.rechts(),
-                        auslastung: r.auslastung(),
-                        zustand: match r.zustand() {
-                            wirknetz_kern::Zustand::Erfuellt => Zustand::Erfuellt,
-                            wirknetz_kern::Zustand::Verletzt => Zustand::Verletzt,
-                        },
-                        abstaende: self.liste(r.abstaende(), |s, a| {
-                            Ok(AbstandErsterOrdnung {
-                                bekannt: s.g(a.bekannt())?,
-                                exponent: exponent(a.einfluss())?,
-                                abstand: abstand(a.abstand())?,
-                            })
-                        })?,
-                    }),
-                    Ok(wirknetz_kern::Bewertung::Abstand(_)) => NachweisStand::NichtBewertbar {
-                        text: "Nachweis mit einer Größe mit Vorzeichen: den Abstand zeigt die Oberfläche noch nicht".to_owned(),
-                    },
+                    Ok(wirknetz_kern::Bewertung::Auslastung(r)) => {
+                        NachweisStand::Bewertet(protokoll::Bewertung::Auslastung(Reichweite {
+                            links: r.links(),
+                            rechts: r.rechts(),
+                            auslastung: r.auslastung(),
+                            zustand: zustand(r.zustand()),
+                            abstaende: self.abstaende(r.abstaende())?,
+                        }))
+                    }
+                    Ok(wirknetz_kern::Bewertung::Abstand(s)) => {
+                        NachweisStand::Bewertet(protokoll::Bewertung::Abstand(Spielraum {
+                            links: s.links(),
+                            rechts: s.rechts(),
+                            abstand: s.abstand(),
+                            zustand: zustand(s.zustand()),
+                            abstaende: self.abstaende(s.grenzabstaende())?,
+                        }))
+                    }
                     Err(f) => NachweisStand::NichtBewertbar {
                         text: f.to_string(),
                     },
@@ -353,13 +357,44 @@ impl<'g> Uebersetzer<'g> {
             .collect::<Result<Vec<_>, FrageFehler>>()
     }
 
+    /// Nimmt die Größen und Blöcke des Ausschnitts ins Verzeichnis auf, wenn er klein genug
+    /// für ein Blockbild ist: das Bild nennt sie mit Namen.
+    fn merke_ausschnitt(&mut self, geprueft: &GepruefteFrage<'_>) {
+        let paare: usize = geprueft.teile().iter().map(wirknetz_kern::Teil::len).sum();
+        let zahl = geprueft.bekannt_im_ausschnitt().len() + 2 * paare + geprueft.nachweise().len();
+        if zahl > protokoll::GRENZE_BILD {
+            return;
+        }
+        self.verzeichnis_g
+            .extend(geprueft.bekannt_im_ausschnitt().iter().copied());
+        let bloecke = geprueft
+            .teile()
+            .iter()
+            .flat_map(|t| t.paare().iter().copied())
+            .map(|(b, g)| {
+                self.verzeichnis_g.insert(g);
+                b
+            })
+            .chain(geprueft.nachweise().iter().copied())
+            .collect::<Vec<_>>();
+        for b in bloecke {
+            match b {
+                Blockkennung::Modell(id) => {
+                    self.verzeichnis_b.insert(id);
+                }
+                Blockkennung::Zusatz(id) => {
+                    self.verzeichnis_z.insert(id);
+                }
+            }
+        }
+    }
+
     fn antwort(
         mut self,
         frage: &Frage,
         geprueft: &GepruefteFrage<'_>,
         loesung: &wirknetz_kern::Loesung<'_, '_>,
         antwort: &wirknetz_kern::Antwort,
-        blockbild: protokoll::Blockbild,
     ) -> Result<Antwort, FrageFehler> {
         let ergebnisse = antwort
             .ergebnisse()
@@ -371,7 +406,7 @@ impl<'g> Uebersetzer<'g> {
                     wirkungen: self.liste(e.wirkungen(), |s, w| {
                         Ok(Wirkung {
                             bekannt: s.g(w.bekannt())?,
-                            exponent: exponent(w.einfluss())?,
+                            einfluss: einfluss(w.einfluss()),
                             waage: s.liste(w.waage(), |s, b| {
                                 Ok(Beitrag {
                                     block: s.b(b.block())?,
@@ -392,25 +427,14 @@ impl<'g> Uebersetzer<'g> {
                     liste: self.liste(s.liste(), |u, st| {
                         Ok(Stuetze {
                             bekannt: u.g(st.bekannt())?,
-                            exponent: exponent(st.einfluss())?,
+                            einfluss: einfluss(st.einfluss()),
                         })
                     })?,
                 })
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let nachweise = self.nachweise(antwort)?;
-        if let protokoll::Blockbild::Bild(lage) = &blockbild {
-            for knoten in &lage.knoten {
-                match &knoten.art {
-                    protokoll::KnotenArt::Groesse { name, .. } => {
-                        if let Some(id) = self.modell().groesse_id(name.als_str()) {
-                            self.verzeichnis_g.insert(id);
-                        }
-                    }
-                    protokoll::KnotenArt::Block { name } => self.merke_block(name),
-                }
-            }
-        }
+        self.merke_ausschnitt(geprueft);
         let ungenutzte_zusatzbloecke = geprueft
             .ungenutzte_zusatzbloecke()
             .iter()
@@ -430,7 +454,6 @@ impl<'g> Uebersetzer<'g> {
             ergebnisse,
             stuetzen,
             nachweise,
-            blockbild,
             verzeichnis,
             ungenutzte_zusatzbloecke,
         })

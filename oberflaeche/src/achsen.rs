@@ -31,13 +31,14 @@ fn ganz(x: f64) -> i64 {
     x as i64
 }
 
-/// Runde Beschriftung zum Schritt: feste Stellen zwischen 1e-3 und 1e5, sonst mit Exponent.
+/// Runde Beschriftung zum Schritt: feste Stellen zwischen 1e-3 und 1e4 (so viele, wie der
+/// Schritt verlangt), sonst mit Exponent.
 fn beschriftung(wert: f64, schritt: f64) -> String {
     if wert == 0.0 {
         return "0".to_owned();
     }
     let betrag = wert.abs();
-    if (1e-3..1e5).contains(&betrag) && schritt >= 1e-3 {
+    if (1e-3..1e4).contains(&betrag) && schritt >= 1e-7 {
         let nach = usize::try_from(-potenz(schritt)).unwrap_or(0);
         format!("{wert:.nach$}")
     } else {

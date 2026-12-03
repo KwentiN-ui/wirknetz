@@ -88,3 +88,12 @@ name!(
     /// Name einer Datenreihe eines Modells.
     ReiheName
 );
+name!(
+    /// Name eines Teils in seinem Sichtbereich, etwa `s1`.
+    TeilName
+);
+name!(
+    /// Pfad eines Teils von außen nach innen, wie der Server ihn bildet (`p.s1`). Kennung
+    /// eines Teils auf der Leitung und in der Adresse (`offen`).
+    TeilPfad
+);

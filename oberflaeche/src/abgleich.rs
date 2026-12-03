@@ -477,7 +477,7 @@ fn WahlZeile(
     let (wert_lesen, wert_schreiben) = (wahl.wert.clone(), wahl.wert.clone());
     view! {
         <tr class:fehler=markiert>
-            <td class="name">{name.to_string()}</td>
+            <td class="name">{crate::teile::mit_pfad(name.als_str(), Some(&wahl.info.herkunft))}</td>
             <td>{wahl.info.beschreibung.clone()} " " <span class="art">{art(wahl.info.art)}</span></td>
             <td>{wahl.info.einheit.clone()}</td>
             <td>

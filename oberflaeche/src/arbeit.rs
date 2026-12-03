@@ -6,9 +6,9 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo, GroesseName,
-    ModellName, PunktInfo, Rolle, SuchAnfrage, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl,
-    zusatz_ist_ungleichung, zusatz_name,
+    Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
+    GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL,
+    VerlaufAnfrage, VerlaufWahl, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::antwort::AntwortBereich;
@@ -18,7 +18,9 @@ use crate::erkunden::{
     Erkunden, Gescheitert, STUFEN, Skala, TAKT_MS, TASTEN_PAUSE_MS, bekannter_wert, gleich,
     jetzt_ms,
 };
-use crate::teile::{FehlerMeldung, Meldung, MeldungArt, Rest, art};
+use crate::teile::{
+    FehlerMeldung, Meldung, MeldungArt, Rest, art, bereich_text, blockname, mit_pfad,
+};
 use crate::verlauf::{VerlaufStand, adresse_mit};
 
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
@@ -147,15 +149,16 @@ pub fn Arbeitsseite() -> impl IntoView {
                 .and_then(VerlaufWahl::aus_wert)
         })
     });
+    let spanne = Memo::new(move |_| abfrage.with(crate::verlauf::spanne_aus));
     let ergebnis = Resource::new(
-        move || (frage.get(), wahl.get()),
-        |(f, w)| async move {
+        move || (frage.get(), wahl.get(), spanne.get()),
+        |(f, w, spanne)| async move {
             match w {
                 Some(w) if f.sucht_etwas() => Some(
                     api::verlauf_rechnen(VerlaufAnfrage {
                         frage: f,
                         ueber: w.ueber,
-                        faktoren: None,
+                        spanne,
                     })
                     .await,
                 ),
@@ -164,6 +167,8 @@ pub fn Arbeitsseite() -> impl IntoView {
         },
     );
     provide_context(VerlaufStand { wahl, ergebnis });
+    provide_context(crate::rechengang::GangStand::neu(frage, abfrage));
+    let bild = bild_ressource(frage, abfrage);
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
     crate::verlauf::ziehen_verfolgen(erkunden);
@@ -204,8 +209,8 @@ pub fn Arbeitsseite() -> impl IntoView {
                 <h2>"Blockbild"</h2>
                 <Transition fallback=|| view! { <p>"Rechne …"</p> }>
                     {move || Suspend::new(async move {
-                        match antwort.await {
-                            Some(Ok(Ok(a))) => view! { <Blockbild bild=a.blockbild/> }.into_any(),
+                        match bild.await {
+                            Some(Ok(Ok(b))) => view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any(),
                             None | Some(Err(_) | Ok(Err(_))) => view! {
                                 <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
                             }
@@ -216,6 +221,25 @@ pub fn Arbeitsseite() -> impl IntoView {
             </section>
         </div>
     }
+}
+
+/// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
+/// Aufklappen, wird nicht neu gerechnet, nur neu gezeichnet.
+fn bild_ressource(
+    frage: Memo<Frage>,
+    abfrage: Memo<ParamsMap>,
+) -> Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>> {
+    let offen = Memo::new(move |_| abfrage.with(crate::bild::offen_aus));
+    Resource::new(
+        move || (frage.get(), offen.get()),
+        |(f, offen)| async move {
+            if f.sucht_etwas() {
+                Some(api::bild_zeichnen(BildAnfrage { frage: f, offen }).await)
+            } else {
+                None
+            }
+        },
+    )
 }
 
 /// Bereich 1: Größen suchen und wählen, Punkte übernehmen, Nachweise wählen, fragen.
@@ -333,9 +357,15 @@ fn FrageBereich(
         })
     });
 
+    let suchtext = RwSignal::new(String::new());
+    let teile = (!stand.teile.is_empty()).then(|| {
+        view! { <TeileUebersicht teile=stand.teile.clone() waehle=move |p: TeilPfad| suchtext.set(format!("{p}."))/> }
+    });
+
     view! {
         <form on:submit=fragen class="frage">
-            <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen/>
+            {teile}
+            <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
             <table class="gewaehlt">
                 <thead>
                     <tr>
@@ -463,10 +493,14 @@ fn GroessenZeile(
     let wert = zeile.wert.clone();
     let feld = format!("wert-{name}");
     let bereich = zeile.info.bereich;
+    let wertart = zeile.info.wertart;
+    let bereich_angabe = bereich.map(|b| {
+        view! { <span class="bereich-angabe" title="Bereich">{bereich_text(Some(b))}</span> }
+    });
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     view! {
         <tr class:fehler=markiert>
-            <td class="name">{name.to_string()}</td>
+            <td class="name">{mit_pfad(name.als_str(), Some(&zeile.info.herkunft))}</td>
             <td>{zeile.info.beschreibung.clone()} " " <span class="art">{art(zeile.info.art)}</span></td>
             <td>{zeile.info.einheit.clone()}</td>
             <td>
@@ -491,9 +525,10 @@ fn GroessenZeile(
                             prop:value=move || lesen.get()
                             on:input:target=move |ev| schreiben.set(ev.target().value())
                         />
-                        <Schieber name=name.clone() bereich wert=wert.clone()/>
+                        <Schieber name=name.clone() bereich wertart wert=wert.clone()/>
                     }
                 })}
+                {bereich_angabe}
                 {angebot}
             </td>
             <td>
@@ -503,6 +538,64 @@ fn GroessenZeile(
                 }>"Entfernen"</button>
             </td>
         </tr>
+    }
+}
+
+/// Baum der Teile des Modells, auf- und zuklappbar. Ein Klick auf ein Teil setzt die
+/// Größensuche auf dieses Teil.
+#[component]
+fn TeileUebersicht(
+    teile: Vec<TeilInfo>,
+    waehle: impl Fn(TeilPfad) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    view! {
+        <details class="teile-uebersicht" open>
+            <summary>"Teile"</summary>
+            <ul class="teilbaum">{teile.into_iter().map(|t| teil_eintrag(t, waehle)).collect_view()}</ul>
+        </details>
+    }
+}
+
+/// Ein Teil der Übersicht mit seinen Kindern.
+fn teil_eintrag(
+    teil: TeilInfo,
+    waehle: impl Fn(TeilPfad) + Copy + Send + Sync + 'static,
+) -> AnyView {
+    let pfad = teil.pfad.clone();
+    let zahlen = format!(" ({} Größen, {} Blöcke)", teil.groessen, teil.bloecke);
+    let gleich = (!teil.gleichgesetzt.is_empty()).then(|| {
+        let text = teil
+            .gleichgesetzt
+            .iter()
+            .map(|g| format!("{} = {}", g.innen, g.aussen))
+            .collect::<Vec<_>>()
+            .join(", ");
+        view! { <p class="gleichgesetzt">"gleichgesetzt: " {text}</p> }
+    });
+    let kopf = view! {
+        <button type="button" class="teil-wahl" title=format!("Größen von {pfad} suchen") on:click=move |_| waehle(pfad.clone())>
+            {teil.name.to_string()}
+        </button>
+        ": " {teil.baustein.clone()} <span class="rest">{zahlen}</span>
+    };
+    if teil.kinder.is_empty() {
+        view! { <li>{kopf} {gleich}</li> }.into_any()
+    } else {
+        let kinder = teil
+            .kinder
+            .into_iter()
+            .map(|k| teil_eintrag(k, waehle))
+            .collect_view();
+        view! {
+            <li>
+                <details open>
+                    <summary>{kopf}</summary>
+                    {gleich}
+                    <ul class="teilbaum">{kinder}</ul>
+                </details>
+            </li>
+        }
+        .into_any()
     }
 }
 
@@ -523,8 +616,11 @@ pub(crate) fn GroessenSuche(
     modell: ModellName,
     #[prop(into)] gelistet: Signal<Vec<GroesseName>>,
     waehle: impl Fn(GroesseInfo) + Copy + Send + Sync + 'static,
+    /// Suchtext, wenn ihn auch andere setzen (die Teile-Übersicht).
+    #[prop(optional)]
+    text: Option<RwSignal<String>>,
 ) -> impl IntoView {
-    let text = RwSignal::new(String::new());
+    let text = text.unwrap_or_else(|| RwSignal::new(String::new()));
     let art_filter = RwSignal::new(None::<Art>);
     let treffer = Resource::new(
         move || (text.get(), art_filter.get(), gelistet.get()),
@@ -577,9 +673,13 @@ pub(crate) fn GroessenSuche(
                             .iter()
                             .cloned()
                             .map(|info| {
-                                let titel = format!("{} [{}] {}", info.name, info.einheit, info.beschreibung);
+                                let name = mit_pfad(info.name.als_str(), Some(&info.herkunft));
+                                let bereich = info
+                                    .bereich
+                                    .map_or_else(String::new, |b| format!("{} ", bereich_text(Some(b))));
+                                let rest = format!(" [{}] {bereich}{}", info.einheit, info.beschreibung);
                                 view! {
-                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{titel}</button></li>
+                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
                                 }
                             })
                             .collect_view();
@@ -639,7 +739,7 @@ fn NachweisWahl(
                     };
                     view! {
                         <li class:fehler=markiert>
-                            <span class="name">{b.name.to_string()}</span> ": " <code>{b.formel.clone()}</code> " "
+                            {blockname(&b.name, Some(&b.herkunft))} ": " <code>{b.formel.clone()}</code> " "
                             <button type="button" on:click=move |_| nachweise.update(|n| n.retain(|x| x.name != name))>"Entfernen"</button>
                         </li>
                     }
@@ -664,9 +764,10 @@ fn NachweisWahl(
                             .iter()
                             .cloned()
                             .map(|info| {
-                                let titel = format!("{}: {}", info.name, info.formel);
+                                let name = mit_pfad(&info.name.to_string(), Some(&info.herkunft));
+                                let rest = format!(": {}", info.formel);
                                 view! {
-                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{titel}</button></li>
+                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
                                 }
                             })
                             .collect_view();
@@ -779,7 +880,7 @@ fn ZusatzEintrag(
 /// Legt den Text in die Zwischenablage, wo der Browser es erlaubt; sonst bleibt die
 /// gezeigte Zeile zum Kopieren.
 #[cfg(feature = "hydrate")]
-fn in_zwischenablage(text: &str) {
+pub(crate) fn in_zwischenablage(text: &str) {
     use web_sys::wasm_bindgen::JsValue;
     use web_sys::wasm_bindgen::closure::Closure;
 
@@ -799,7 +900,7 @@ fn in_zwischenablage(text: &str) {
 }
 
 #[cfg(not(feature = "hydrate"))]
-fn in_zwischenablage(_: &str) {}
+pub(crate) fn in_zwischenablage(_: &str) {}
 
 /// `true`, wenn eine bekannte Größe der Tabelle einen anderen Wert hat als der Punkt.
 fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
@@ -819,6 +920,24 @@ fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
     })
 }
 
+/// Abfrageteil der Frage mit der Ansicht der Adresse: gewählter Verlauf, seine Spanne und
+/// aufgeklappte Teile und Rechengänge bleiben beim Erkunden stehen.
+fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
+    let mut paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+    for k in [
+        VERLAUF_SCHLUESSEL,
+        protokoll::FAKTOREN_SCHLUESSEL,
+        protokoll::WERTE_SCHLUESSEL,
+        protokoll::OFFEN_SCHLUESSEL,
+        protokoll::GANG_SCHLUESSEL,
+    ] {
+        for w in abfrage.get_all(k).unwrap_or_default() {
+            paare.insert(k, w);
+        }
+    }
+    paare
+}
+
 /// Setzt die Schritte des Erkundens um: Wertfeld setzen, Adresse ersetzen (höchstens alle
 /// [`TAKT_MS`]), beim ersten Schritt einer Geste einen neuen Eintrag im Verlauf des
 /// Browsers anlegen. Die gewählte Kurve bleibt in der Adresse.
@@ -832,6 +951,7 @@ fn erkunden_umsetzen(
         return;
     };
     let stand = use_context::<VerlaufStand>();
+    let abfrage = use_query_map();
     let baue = std::rc::Rc::new(baue);
     let navigate = std::rc::Rc::new(navigate);
     // Ist das Ende der letzten Geste nicht lösbar: zurück auf den letzten gültigen Wert.
@@ -855,7 +975,7 @@ fn erkunden_umsetzen(
             if let Some(z) = zurueck {
                 setze_wert(zeilen, &g, z);
                 let frage = baue();
-                let paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+                let paare = abfrage.with_untracked(|q| mit_ansicht(&frage, q));
                 let wahl = stand.and_then(|s| s.wahl.get_untracked());
                 navigate(
                     &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
@@ -901,7 +1021,7 @@ fn erkunden_umsetzen(
         if v.ende || !laeuft || jetzt - zuletzt >= TAKT_MS {
             erkunden.aktiv.set(true);
             let frage = baue();
-            let paare: ParamsMap = frage.als_abfrage().into_iter().collect();
+            let paare = abfrage.with_untracked(|q| mit_ansicht(&frage, q));
             navigate(
                 &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
                 NavigateOptions {
@@ -960,8 +1080,17 @@ fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
 fn Schieber(
     name: GroesseName,
     bereich: Option<protokoll::Bereich>,
+    wertart: protokoll::Wertart,
     wert: ArcRwSignal<String>,
 ) -> impl IntoView {
+    // Positive Größen nur mit positivem Wert; mit Vorzeichen jeder endliche.
+    let passt = move |x: f64| {
+        x.is_finite()
+            && match wertart {
+                protokoll::Wertart::Positiv => x > 0.0,
+                protokoll::Wertart::MitVorzeichen => true,
+            }
+    };
     let erkunden = use_context::<Erkunden>();
     // Wert beim Beginn der Geste; `None` ohne Geste.
     let anker = RwSignal::new(None::<f64>);
@@ -970,13 +1099,13 @@ fn Schieber(
     let per_taste = StoredValue::new(false);
     let zahl = move |w: &ArcRwSignal<String>| {
         w.with_untracked(|t| t.trim().parse::<f64>().ok())
-            .filter(|x| x.is_finite() && *x > 0.0)
+            .filter(|x| passt(*x))
     };
     let lesen = wert.clone();
     let gueltig = Memo::new(move |_| {
         lesen
             .with(|t| t.trim().parse::<f64>().ok())
-            .is_some_and(|x| x.is_finite() && x > 0.0)
+            .is_some_and(passt)
     });
     let beginne = {
         let w = wert.clone();
@@ -992,7 +1121,7 @@ fn Schieber(
             let jetzt = w.with(|t| t.trim().parse::<f64>().ok());
             match (anker.get(), jetzt) {
                 (Some(a), Some(x)) => {
-                    Skala::neu(bereich, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
+                    Skala::neu(bereich, wertart, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
                 }
                 _ => STUFEN / 2.0,
             }
@@ -1003,7 +1132,7 @@ fn Schieber(
         else {
             return;
         };
-        if let Some(s) = Skala::neu(bereich, a) {
+        if let Some(s) = Skala::neu(bereich, wertart, a) {
             e.schritt(groesse, s.wert(p), ende);
         }
         if ende {

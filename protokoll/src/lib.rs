@@ -15,7 +15,9 @@ mod antwort;
 mod bild;
 mod fehler;
 mod frage;
+mod herkunft;
 mod kennung;
+mod rechengang;
 mod verlauf;
 
 pub use abgleich::{
@@ -23,20 +25,30 @@ pub use abgleich::{
     Halt, Kurve, Kurvenpunkt, Rand, SpaltenRolle, Stand, StartVorschlag, Vergleich, Zelle,
 };
 pub use antwort::{
-    Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, BlockForm,
-    BlockInfo, Ergebnis, Exponent, GroesseInfo, LadeFehler, Liste, ModellEintrag, ModellZustand,
-    Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Startauskunft, Stuetze,
-    Stuetzen, Verzeichnis, Wirkung, Zustand,
+    Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, Bewertung,
+    BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Liste, ModellEintrag,
+    ModellZustand, Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Spielraum,
+    Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wertart, Wirkform, Wirkung, Zustand,
 };
-pub use bild::{BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage};
+pub use bild::{
+    BildAnfrage, BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage, Rahmen,
+};
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{
     Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_ungleichung, zusatz_name,
 };
-pub use kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName};
+pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
+pub use kennung::{
+    BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName, TeilName, TeilPfad,
+};
+pub use rechengang::{
+    Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
+    RechengangAnfrage, RechengangAntwort, Schritt, Term,
+};
 pub use verlauf::{
-    AmRand, Kreuzung, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL,
-    VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt,
+    AmRand, FAKTOREN_SCHLUESSEL, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
+    Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL, VerlaufAnfrage,
+    VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL,
 };
 
 /// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem

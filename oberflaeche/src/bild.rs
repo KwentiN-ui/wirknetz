@@ -1,7 +1,11 @@
-//! Bereich 3: Blockbild als SVG. Die Lage kommt fertig vom Server.
+//! Bereich 3: Blockbild als SVG. Die Lage kommt fertig vom Server; aufgeklappte Teile
+//! stehen in der Adresse (`offen=s1`, mehrfach).
 
 use leptos::prelude::*;
-use protokoll::{BildRolle, KnotenArt};
+use leptos_router::NavigateOptions;
+use leptos_router::hooks::{use_navigate, use_query_map};
+use leptos_router::params::ParamsMap;
+use protokoll::{BildRolle, Knoten, KnotenArt, ModellName, OFFEN_SCHLUESSEL, Rahmen, TeilPfad};
 
 use crate::arbeit::Hervor;
 use crate::teile::{Meldung, MeldungArt};
@@ -19,9 +23,35 @@ fn kurz(name: &str) -> String {
     }
 }
 
+/// Aufgeklappte Teile aus dem Abfrageteil.
+#[must_use]
+pub(crate) fn offen_aus(abfrage: &ParamsMap) -> Vec<TeilPfad> {
+    abfrage
+        .get_all(OFFEN_SCHLUESSEL)
+        .unwrap_or_default()
+        .into_iter()
+        .map(TeilPfad::neu)
+        .collect()
+}
+
+/// Adresse mit dem Teil auf- oder zugeklappt, sonst unverändert.
+fn adresse_offen(modell: &ModellName, abfrage: &ParamsMap, pfad: &TeilPfad, auf: bool) -> String {
+    let mut offen = offen_aus(abfrage);
+    offen.retain(|p| p != pfad);
+    if auf {
+        offen.push(pfad.clone());
+    }
+    let mut abfrage = abfrage.clone();
+    abfrage.remove(OFFEN_SCHLUESSEL);
+    for p in offen {
+        abfrage.insert(OFFEN_SCHLUESSEL, p.to_string());
+    }
+    format!("/modell/{modell}{}", abfrage.to_query_string())
+}
+
 /// Zeichnet das Blockbild oder nennt den Grund, warum es fehlt.
 #[component]
-pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
+pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoView {
     let lage = match bild {
         protokoll::Blockbild::ZuGross {
             knoten,
@@ -31,7 +61,7 @@ pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
             return view! {
                 <Meldung
                     art=MeldungArt::Hinweis
-                    text=format!("Der Ausschnitt hat {knoten} Knoten und {kanten} Kanten, mehr als {grenze}: kein Bild.")
+                    text=format!("Der Ausschnitt hat {knoten} Knoten und {kanten} Kanten, mehr als {grenze}: kein Bild. Zugeklappte Teile zählen als ein Knoten.")
                 />
             }
             .into_any();
@@ -39,6 +69,27 @@ pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
         protokoll::Blockbild::Bild(lage) => lage,
     };
     let hervor = use_context::<Hervor>();
+    let abfrage = use_query_map();
+    let navigate = use_navigate();
+    let klappe = move |pfad: TeilPfad, auf: bool| {
+        let navigate = navigate.clone();
+        let modell = modell.clone();
+        move || {
+            let ziel = abfrage.with_untracked(|q| adresse_offen(&modell, q, &pfad, auf));
+            navigate(
+                &ziel,
+                NavigateOptions {
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
+        }
+    };
+    let rahmen = lage
+        .rahmen
+        .iter()
+        .map(|r| rahmen_ansicht(r, &klappe))
+        .collect_view();
     let kaesten = lage
         .kaesten
         .iter()
@@ -53,55 +104,7 @@ pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
     let knoten = lage
         .knoten
         .iter()
-        .map(|k| match &k.art {
-            KnotenArt::Groesse { name, rolle } => {
-                let klasse = match rolle {
-                    BildRolle::Bekannt => "groesse bekannt",
-                    BildRolle::Gesucht => "groesse gesucht",
-                    BildRolle::Zwischen => "groesse",
-                };
-                view! {
-                    <g class=klasse>
-                        <title>{name.to_string()}</title>
-                        <rect x=k.x - 45.0 y=k.y - 13.0 width="90" height="26" rx="13"/>
-                        <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(name.als_str())}</text>
-                    </g>
-                }
-                .into_any()
-            }
-            KnotenArt::Block { name } => {
-                let ist = {
-                    let name = name.clone();
-                    move || hervor.is_some_and(|h| h.0.with(|x| x.as_ref() == Some(&name)))
-                };
-                let rein = {
-                    let name = name.clone();
-                    move |_| {
-                        if let Some(h) = hervor {
-                            h.0.set(Some(name.clone()));
-                        }
-                    }
-                };
-                let raus = move |_| {
-                    if let Some(h) = hervor {
-                        h.0.set(None);
-                    }
-                };
-                let (klasse, titel) = if name.ist_zusatz() {
-                    ("block zusatz", format!("Zusatzblock {name}"))
-                } else {
-                    ("block", name.to_string())
-                };
-                view! {
-                    <g class=klasse class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
-                        <title>{titel}</title>
-                        <rect x=k.x - 65.0 y=k.y - 14.0 width="130" height="28"/>
-                        <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(name.name().als_str())}</text>
-                    </g>
-                }
-                .into_any()
-            }
-        })
+        .map(|k| knoten_ansicht(k, hervor, &klappe))
         .collect_view();
     view! {
         <div class="bild">
@@ -112,6 +115,7 @@ pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
                 role="img"
                 aria-label="Blockbild des Ausschnitts"
             >
+                {rahmen}
                 {kaesten}
                 {kanten}
                 {knoten}
@@ -119,4 +123,128 @@ pub fn Blockbild(bild: protokoll::Blockbild) -> impl IntoView {
         </div>
     }
     .into_any()
+}
+
+/// Rahmen eines aufgeklappten Teils; sein Kopf klappt es zu.
+fn rahmen_ansicht<K, F>(r: &Rahmen, klappe: &K) -> impl IntoView + use<K, F>
+where
+    K: Fn(TeilPfad, bool) -> F,
+    F: Fn() + Clone + 'static,
+{
+    let k = r.kasten;
+    let zu = klappe(r.pfad.clone(), false);
+    let zu_taste = zu.clone();
+    view! {
+        <g class="rahmen">
+            <rect x=k.x y=k.y width=k.breite height=k.hoehe rx="8"/>
+            <g
+                class="rahmen-kopf"
+                role="button"
+                tabindex="0"
+                aria-label=format!("Teil {} zuklappen", r.pfad)
+                on:click=move |_| zu()
+                on:keydown=move |ev| if ev.key() == "Enter" { zu_taste() }
+            >
+                <title>{format!("Teil {} (Baustein {}): zuklappen", r.pfad, r.baustein)}</title>
+                <text x=k.x + 8.0 y=k.y + 16.0>{format!("▾ {}: {}", r.name, r.baustein)}</text>
+            </g>
+        </g>
+    }
+}
+
+/// Ein Knoten: Größe, Block oder zugeklapptes Teil (ein Klick klappt es auf).
+fn knoten_ansicht<K, F>(k: &Knoten, hervor: Option<Hervor>, klappe: &K) -> AnyView
+where
+    K: Fn(TeilPfad, bool) -> F,
+    F: Fn() + Clone + 'static,
+{
+    match &k.art {
+        KnotenArt::Groesse {
+            name,
+            kurz: n,
+            rolle,
+        } => {
+            let klasse = match rolle {
+                BildRolle::Bekannt => "groesse bekannt",
+                BildRolle::Gesucht => "groesse gesucht",
+                BildRolle::Zwischen => "groesse",
+            };
+            view! {
+                <g class=klasse>
+                    <title>{name.to_string()}</title>
+                    <rect x=k.x - 45.0 y=k.y - 13.0 width="90" height="26" rx="13"/>
+                    <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>
+                </g>
+            }
+            .into_any()
+        }
+        KnotenArt::Block { name, kurz: n } => {
+            let ist = {
+                let name = name.clone();
+                move || hervor.is_some_and(|h| h.0.with(|x| x.as_ref() == Some(&name)))
+            };
+            let rein = {
+                let name = name.clone();
+                move |_| {
+                    if let Some(h) = hervor {
+                        h.0.set(Some(name.clone()));
+                    }
+                }
+            };
+            let raus = move |_| {
+                if let Some(h) = hervor {
+                    h.0.set(None);
+                }
+            };
+            let (klasse, titel) = if name.ist_zusatz() {
+                ("block zusatz", format!("Zusatzblock {name}"))
+            } else {
+                ("block", name.to_string())
+            };
+            view! {
+                <g class=klasse class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
+                    <title>{titel}</title>
+                    <rect x=k.x - 65.0 y=k.y - 14.0 width="130" height="28"/>
+                    <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>
+                </g>
+            }
+            .into_any()
+        }
+        KnotenArt::Teil {
+            pfad,
+            name,
+            baustein,
+            bloecke,
+            groessen,
+        } => {
+            let auf = klappe(pfad.clone(), true);
+            let auf_taste = auf.clone();
+            let beteiligt = *bloecke > 0;
+            let titel = if beteiligt {
+                format!(
+                    "Teil {pfad} (Baustein {baustein}): {bloecke} Blöcke und {groessen} Größen des Ausschnitts. Aufklappen."
+                )
+            } else {
+                format!(
+                    "Teil {pfad} (Baustein {baustein}): {groessen} bekannte Größen. Aufklappen."
+                )
+            };
+            view! {
+                    <g
+                        class=if beteiligt { "teil beteiligt" } else { "teil" }
+                        role="button"
+                        tabindex="0"
+                        aria-label=format!("Teil {pfad} aufklappen")
+                        on:click=move |_| auf()
+                        on:keydown=move |ev| if ev.key() == "Enter" { auf_taste() }
+                    >
+                        <title>{titel}</title>
+                        <rect x=k.x - 65.0 y=k.y - 17.0 width="130" height="34" rx="4"/>
+                        <text x=k.x y=k.y - 2.0 text-anchor="middle">{format!("▸ {}", kurz(name.als_str()))}</text>
+                        <text class="baustein" x=k.x y=k.y + 11.0 text-anchor="middle">{kurz(baustein)}</text>
+                    </g>
+                }
+                .into_any()
+        }
+    }
 }
