@@ -1,11 +1,13 @@
 //! Verlauf (Meilenstein 7): die gesuchten Größen über einer bekannten Größe.
 
 use protokoll::{
-    AmRand, Betroffen, FrageFehler, Kennung, Kreuzung, Liste, Nachweiswert, Spanne, Stelle,
-    Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VerlaufAnfrage, VerlaufAntwort,
-    VerlaufEnde, Verlaufspunkt,
+    AmRand, Betroffen, Blockkennung, FallName, Fallwechsel, FrageFehler, Kennung, Kreuzung, Liste,
+    Nachweiswert, Spanne, Stelle, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE,
+    VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
 };
-use wirknetz_kern::{Ende, GroesseId, Modell, VerlaufFehler, Verlaufsfrage, lies_zahl};
+use wirknetz_kern::{
+    Ende, GepruefteFrage, GroesseId, Modell, VerlaufFehler, Verlaufsfrage, lies_zahl,
+};
 
 use crate::abgleich::rand;
 use crate::bestand::Bestand;
@@ -36,7 +38,7 @@ impl Bestand {
             spanne(anfrage)?,
         );
         let erster = wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag)
-            .map_err(|f| verlauf_fehler(&f, anfrage))?;
+            .map_err(|f| verlauf_fehler(&f, anfrage, geladen.modell, &geprueft))?;
         // Endet eine Seite vor dem verlangten Rand, trifft das Raster den gelösten Bereich
         // nur mit wenigen Punkten: ein zweiter Lauf über genau diesen Bereich, mit derselben
         // Punktzahl. Die Enden (Art und Meldung) bleiben die des ersten Laufs.
@@ -48,8 +50,9 @@ impl Bestand {
         let verlauf = zweiter.unwrap_or(erster);
 
         let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
-        let ende_unten = ende(&mut t, &enden.0)?;
-        let ende_oben = ende(&mut t, &enden.1)?;
+        let ende_unten = ende(&mut t, &enden.0, &geprueft)?;
+        let ende_oben = ende(&mut t, &enden.1, &geprueft)?;
+        let (fallbloecke, namen, fallwechsel) = faelle(&mut t, &verlauf)?;
         let ueber = t.g(verlauf.ueber())?;
         let gesucht = geprueft
             .gesucht()
@@ -64,7 +67,8 @@ impl Bestand {
         let punkte = verlauf
             .punkte()
             .iter()
-            .map(|p| Verlaufspunkt {
+            .zip(namen)
+            .map(|(p, faelle)| Verlaufspunkt {
                 stelle: stelle(p.stelle()),
                 x: p.x(),
                 werte: p
@@ -74,6 +78,7 @@ impl Bestand {
                     .collect(),
                 einfluesse: p.werte().iter().map(|w| einfluss(w.einfluss())).collect(),
                 nachweise: p.nachweise().iter().map(nachweiswert).collect(),
+                faelle,
             })
             .collect();
         let tragweiten = verlauf
@@ -110,9 +115,68 @@ impl Bestand {
             ende_oben,
             tragweiten,
             uebergaenge,
+            fallbloecke,
+            fallwechsel,
             verzeichnis: t.verzeichnis(),
         })
     }
+}
+
+/// Fallblöcke des Verlaufs, der Fall je Punkt und Fallblock, die Fallwechsel.
+type Faelle = (Vec<Blockkennung>, Vec<Vec<FallName>>, Vec<Fallwechsel>);
+
+fn faelle(
+    t: &mut Uebersetzer<'_>,
+    verlauf: &wirknetz_kern::Verlauf,
+) -> Result<Faelle, FrageFehler> {
+    // Fallblöcke in der Reihenfolge, in der der Ort sie nennt.
+    let fallbloecke: Vec<wirknetz_kern::Blockkennung> = verlauf
+        .ort()
+        .map(|p| {
+            p.faelle()
+                .iter()
+                .map(|w| w.block)
+                .take(protokoll::HOECHSTENS)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut namen = Vec::with_capacity(verlauf.punkte().len());
+    for p in verlauf.punkte() {
+        let faelle = fallbloecke
+            .iter()
+            .map(|b| {
+                let nummer = p
+                    .faelle()
+                    .iter()
+                    .find(|w| w.block == *b)
+                    .map(|w| w.fall)
+                    .ok_or_else(|| FrageFehler::Intern {
+                        text: "Punkt des Verlaufs ohne Fall".to_owned(),
+                    })?;
+                t.fall(*b, nummer)
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        namen.push(faelle);
+    }
+    let fallwechsel = verlauf
+        .fallwechsel()
+        .iter()
+        .take(protokoll::HOECHSTENS)
+        .map(|w| {
+            Ok(Fallwechsel {
+                stelle: stelle(w.stelle()),
+                block: t.b(w.block())?,
+                von: t.fall(w.block(), w.von())?,
+                nach: t.fall(w.block(), w.nach())?,
+                punkt_unten: w.punkt_unten(),
+            })
+        })
+        .collect::<Result<Vec<_>, FrageFehler>>()?;
+    let fallbloecke = fallbloecke
+        .into_iter()
+        .map(|b| t.b(b))
+        .collect::<Result<Vec<_>, FrageFehler>>()?;
+    Ok((fallbloecke, namen, fallwechsel))
 }
 
 fn mit_spanne(auftrag: Verlaufsfrage, spanne: wirknetz_kern::Spanne) -> Verlaufsfrage {
@@ -186,7 +250,12 @@ fn spanne(anfrage: &VerlaufAnfrage) -> Result<wirknetz_kern::Spanne, FrageFehler
     })
 }
 
-fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
+fn verlauf_fehler(
+    f: &VerlaufFehler,
+    anfrage: &VerlaufAnfrage,
+    modell: &Modell,
+    geprueft: &GepruefteFrage<'_>,
+) -> FrageFehler {
     let text = f.to_string();
     match f {
         VerlaufFehler::NichtBekannt { .. } | VerlaufFehler::KeinEinfluss { .. } => {
@@ -217,7 +286,7 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
                 .unwrap_or_default(),
             text,
         },
-        VerlaufFehler::Ort(r) => rechen_fehler(r),
+        VerlaufFehler::Ort(r) => rechen_fehler(r, modell, Some(geprueft.zusatzbloecke())),
         VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
     }
 }
@@ -251,7 +320,12 @@ fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
     }
 }
 
-fn ende(t: &mut Uebersetzer<'_>, e: &Ende) -> Result<VerlaufEnde, FrageFehler> {
+fn ende(
+    t: &mut Uebersetzer<'_>,
+    e: &Ende,
+    geprueft: &GepruefteFrage<'_>,
+) -> Result<VerlaufEnde, FrageFehler> {
+    let modell = t.modell();
     let mut am_rand = |liste: &[wirknetz_kern::AmRand]| {
         liste
             .iter()
@@ -275,7 +349,7 @@ fn ende(t: &mut Uebersetzer<'_>, e: &Ende) -> Result<VerlaufEnde, FrageFehler> {
             stelle: self::stelle(*stelle),
             erreicht: self::stelle(*erreicht),
             am_rand: am_rand(liste)?,
-            fehler: rechen_fehler(fehler),
+            fehler: rechen_fehler(fehler, modell, Some(geprueft.zusatzbloecke())),
         },
         Ende::AstEndet {
             stelle,

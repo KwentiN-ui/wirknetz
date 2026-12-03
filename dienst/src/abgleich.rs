@@ -11,7 +11,7 @@ use protokoll::{
 use wirknetz_kern::{AbgleichFehler, Abgleichsfrage, GroesseId, Modell, gleiche_ab, lies_zahl};
 
 use crate::bestand::Bestand;
-use crate::frage::{betroffen, rechen_fehler, struktur_fehler};
+use crate::frage::{betroffen, kennung, rechen_fehler, struktur_fehler};
 use crate::text::groesse_info;
 
 impl Bestand {
@@ -81,7 +81,8 @@ impl Bestand {
         let modell = geladen.modell;
         let frage = abgleichsfrage(modell, anfrage)?;
         let reihe = modell.datenreihe(frage.reihe()).ok_or_else(intern)?;
-        let abgleich = gleiche_ab(&geladen.struktur, &frage).map_err(|f| abgleich_fehler(&f))?;
+        let abgleich = gleiche_ab(&geladen.struktur, &frage)
+            .map_err(|f| abgleich_fehler(&f, geladen.modell))?;
 
         let mut genannt = BTreeSet::new();
         let mut name = |g: GroesseId| -> Result<GroesseName, FrageFehler> {
@@ -417,7 +418,7 @@ fn stand(s: wirknetz_kern::Stand) -> Stand {
     }
 }
 
-fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
+fn abgleich_fehler(f: &AbgleichFehler, modell: &wirknetz_kern::Modell) -> FrageFehler {
     let text = f.to_string();
     let eingabe = |groessen: &[&String]| FrageFehler::Abgleich {
         betroffen: betroffen(groessen, &[]),
@@ -450,10 +451,12 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::KeineGemesseneSpalte
         | AbgleichFehler::KeineFreieGroesse
         | AbgleichFehler::ZuWenigMesswerte { .. }
-        | AbgleichFehler::TeilweiseUnschaerfe { .. }
-        | AbgleichFehler::FallblockNochNicht { .. } => eingabe(&[]),
+        | AbgleichFehler::TeilweiseUnschaerfe { .. } => eingabe(&[]),
+        AbgleichFehler::FallblockNochNicht { bloecke } => FrageFehler::FallblockImAbgleich {
+            bloecke: Liste::aus(bloecke.iter().map(kennung)),
+        },
         AbgleichFehler::Struktur(s) => struktur_fehler(s),
-        AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
+        AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler, modell, None) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {
                 betroffen,
                 text: format!("Zeile {zeile} der Reihe: {text}"),

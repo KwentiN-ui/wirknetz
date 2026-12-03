@@ -6,6 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::antwort::{Einfluss, Liste, Verzeichnis, Wertart};
+use crate::fall::{Fallwahl, Segmentwahl};
 use crate::frage::Frage;
 use crate::kennung::{Blockkennung, GroesseName};
 
@@ -53,17 +54,8 @@ impl fmt::Display for Formel {
     }
 }
 
-/// Ein gewählter Fall eines Fallblocks oder ein Segment einer Kennlinie.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct Wahl {
-    /// Der Fallblock oder die Kennlinie.
-    pub block: Blockkennung,
-    /// Nummer des Falls oder Segments, ab 0.
-    pub nummer: usize,
-}
-
 /// Wo eine umgestellte oder eingesetzte Formel gilt.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Gueltigkeit {
     /// Überall, wo sie einen Wert hat.
     Allgemein,
@@ -73,9 +65,9 @@ pub enum Gueltigkeit {
     /// Nur im Fall oder Segment des Orts; außerhalb gilt eine andere Gleichung.
     ImFall {
         /// Die Fälle, in der Reihenfolge des Rechengangs.
-        faelle: Vec<Wahl>,
+        faelle: Vec<Fallwahl>,
         /// Die Segmente von Kennlinien, in der Reihenfolge des Rechengangs.
-        segmente: Vec<Wahl>,
+        segmente: Vec<Segmentwahl>,
         /// Zusätzlich nur auf dem Ast des Orts.
         ast_des_orts: bool,
     },

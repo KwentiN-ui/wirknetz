@@ -88,7 +88,7 @@ const FOLGEN = [
     await p.mouse.up(); await ruhig(p);
     const bw = Number((abfrage(p).getAll('bekannt').find(b => b.startsWith('s2.bw:')) || '').split(':')[1]);
     if (!(bw > 0.045)) throw new Error('s2.bw nicht verstellt: ' + bw);
-    await p.fill('input.zusatz', 'Probe: s2.sigH1 <= 900');
+    await p.fill('textarea.zusatz', 'Probe: s2.sigH1 <= 900');
     await p.click('button:text-is("Hinzufügen")');
     await p.locator('ul.zusatzbloecke li', { hasText: 'Probe' }).locator('input[type=checkbox]').check();
     await p.click('button.fragen'); await ruhig(p);

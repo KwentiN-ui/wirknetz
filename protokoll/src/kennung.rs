@@ -97,3 +97,8 @@ name!(
     /// eines Teils auf der Leitung und in der Adresse (`offen`).
     TeilPfad
 );
+name!(
+    /// Name eines Falls in seinem Fallblock, wie der Kern ihn bildet: `bis 200`, `sonst`,
+    /// `wenn epsb < 1`.
+    FallName
+);

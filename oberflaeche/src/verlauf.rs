@@ -8,8 +8,8 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Abstand, AmRand, FAKTOREN_SCHLUESSEL, FrageFehler, GroesseName, Kreuzung, ModellName,
-    Nachweiswert, Rand, Richtung, Spanne, Stelle, Tragweitengrenze, VERLAUF_SCHLUESSEL,
+    Abstand, AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, FrageFehler, GroesseName, Kreuzung,
+    ModellName, Nachweiswert, Rand, Richtung, Spanne, Stelle, Tragweitengrenze, VERLAUF_SCHLUESSEL,
     VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verzeichnis, WERTE_SCHLUESSEL, Wertart,
 };
 
@@ -372,6 +372,37 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             Some(format!("{s} endet der Verlauf am Bereich von {}.", v.ueber))
         }
         VerlaufEnde::NichtLoesbar {
+            erreicht,
+            fehler:
+                FrageFehler::AusserhalbKennlinie {
+                    block,
+                    groesse,
+                    bereich,
+                    ..
+                },
+            ..
+        } => Some(format!(
+            "{s} endet der Verlauf bei {} am Rand der Kennlinie {block}: sie reicht für {groesse} von {} bis {}.",
+            stelle_text(v, *erreicht),
+            format::faktor(bereich.unten),
+            format::faktor(bereich.oben)
+        )),
+        VerlaufEnde::NichtLoesbar {
+            erreicht,
+            fehler: FrageFehler::KeinFall {
+                block, ohne_sonst, ..
+            },
+            ..
+        } => Some(format!(
+            "{s} endet der Verlauf bei {}: dahinter trifft in {block} kein Fall zu{}.",
+            stelle_text(v, *erreicht),
+            if *ohne_sonst {
+                "; der Block hat keinen Fall „sonst“"
+            } else {
+                ""
+            }
+        )),
+        VerlaufEnde::NichtLoesbar {
             stelle,
             erreicht,
             am_rand,
@@ -419,6 +450,14 @@ fn ende_marke(ende: &VerlaufEnde) -> Option<&'static str> {
     match ende {
         VerlaufEnde::Vollstaendig => None,
         VerlaufEnde::BereichVonX => Some("Bereich"),
+        VerlaufEnde::NichtLoesbar {
+            fehler: FrageFehler::AusserhalbKennlinie { .. },
+            ..
+        } => Some("Rand der Kennlinie"),
+        VerlaufEnde::NichtLoesbar {
+            fehler: FrageFehler::KeinFall { .. },
+            ..
+        } => Some("kein Fall"),
         VerlaufEnde::NichtLoesbar { .. } => Some("nicht lösbar"),
         VerlaufEnde::AstEndet { .. } => Some("Ast endet"),
     }
@@ -537,9 +576,42 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
         };
         saetze.push(format!("{}: {wahr}{erste}.", u.block));
     }
+    saetze.extend(v.fallwechsel.iter().map(|w| wechsel_text(v, w, k)));
     saetze.extend(ende_text(v, &v.ende_unten, false));
     saetze.extend(ende_text(v, &v.ende_oben, true));
     saetze
+}
+
+/// Werte der k-ten Gesuchten direkt vor und nach einem Fallwechsel, wenn sie springt.
+fn sprung(v: &VerlaufAntwort, wechsel: &Fallwechsel, k: usize) -> Option<(f64, f64)> {
+    let davor = *v.punkte.get(wechsel.punkt_unten)?.werte.get(k)?;
+    let danach = *v.punkte.get(wechsel.punkt_unten + 1)?.werte.get(k)?;
+    ((davor - danach).abs() > 1e-6 * davor.abs().max(danach.abs())).then_some((davor, danach))
+}
+
+/// Ein Fallwechsel in Worten, mit den Werten davor und danach, wenn die Gesuchte springt.
+fn wechsel_text(v: &VerlaufAntwort, wechsel: &Fallwechsel, k: usize) -> String {
+    let stelle = match wechsel.stelle {
+        Stelle::Faktor(faktor) => {
+            let wert = x_bei(v, faktor).map_or_else(String::new, |x| {
+                format!(" ({} = {})", v.ueber, format::faktor(x))
+            });
+            format!("{}{wert}", stelle_text(v, wechsel.stelle))
+        }
+        Stelle::Wert(_) => stelle_text(v, wechsel.stelle),
+    };
+    let springt = match (sprung(v, wechsel, k), v.gesucht.get(k)) {
+        (Some((davor, danach)), Some(name)) => format!(
+            "; {name} springt von {} auf {}",
+            format::faktor(davor),
+            format::faktor(danach)
+        ),
+        _ => String::new(),
+    };
+    format!(
+        "{}: Fallwechsel bei {stelle} von „{}“ zu „{}“{springt}.",
+        wechsel.block, wechsel.von, wechsel.nach
+    )
 }
 
 /// Der Wert von x bei einem Faktor um den Ort.
@@ -774,11 +846,7 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         }
         .into_any();
     };
-    let linie = werte
-        .iter()
-        .map(|(x, y)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*y)))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let linien = kurvenstuecke(v, k, &werte, lx, ly);
     let steigung = v
         .punkte
         .get(v.ort)
@@ -838,15 +906,45 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
                 <g clip-path="url(#verlauf-flaeche)">
                     {blasse_linie}
                     <polyline class="kurzform" points=gerade/>
-                    <polyline class="modell" points=linie/>
+                    {linien}
                 </g>
                 <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Waagerecht ziehen, um {} zu verstellen.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
                 {gezogen}
             </svg>
-            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null). Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."</p>
+            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null); blau gestrichelt: Fallwechsel, dort gilt eine andere Gleichung, eine Lücke in der Linie ist ein Sprung. Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."</p>
         </div>
     }
     .into_any()
+}
+
+/// Die Kurve der k-ten Gesuchten; an einem Sprung unterbrochen, ein Kurvenstück je Seite.
+fn kurvenstuecke(
+    v: &VerlaufAntwort,
+    k: usize,
+    werte: &[(f64, f64)],
+    lx: Achse,
+    ly: Achse,
+) -> impl IntoView + use<> {
+    let spruenge: Vec<f64> = v
+        .fallwechsel
+        .iter()
+        .filter(|w| sprung(v, w, k).is_some())
+        .filter_map(|w| v.punkte.get(w.punkt_unten + 1).map(|p| p.x))
+        .collect();
+    let mut stuecke: Vec<Vec<String>> = vec![Vec::new()];
+    for (x, y) in werte {
+        if spruenge.contains(x) && stuecke.last().is_some_and(|s| !s.is_empty()) {
+            stuecke.push(Vec::new());
+        }
+        if let Some(s) = stuecke.last_mut() {
+            s.push(format!("{:.1},{:.1}", lx.px(*x), ly.px(*y)));
+        }
+    }
+    stuecke
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| view! { <polyline class="modell" points=s.join(" ")/> })
+        .collect_view()
 }
 
 /// Hinterlegte Tragweite der Kurzform der gesuchten Größe.
@@ -937,6 +1035,18 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl 
             klasse: "uebergang",
         })
         .collect();
+    marken.extend(v.fallwechsel.iter().map(|w| Marke {
+        x: lx.px(w.stelle.x(x0)),
+        titel: format!(
+            "{}: Fallwechsel bei {} von „{}“ zu „{}“",
+            w.block,
+            stelle_text(v, w.stelle),
+            w.von,
+            w.nach
+        ),
+        text: format!("{}: {} → {}", w.block, w.von, w.nach),
+        klasse: "fallwechsel",
+    }));
     for (ende, rand) in [(&v.ende_unten, werte.first()), (&v.ende_oben, werte.last())] {
         if let (Some(text), Some((x, _))) = (ende_marke(ende), rand) {
             marken.push(Marke {

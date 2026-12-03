@@ -18,6 +18,7 @@ pub mod api;
 mod arbeit;
 mod bild;
 mod erkunden;
+mod faelle;
 pub mod format;
 mod liste;
 mod rechengang;

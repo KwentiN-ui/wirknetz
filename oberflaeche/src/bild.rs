@@ -5,7 +5,9 @@ use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
-use protokoll::{BildRolle, Knoten, KnotenArt, ModellName, OFFEN_SCHLUESSEL, Rahmen, TeilPfad};
+use protokoll::{
+    BildRolle, BlockForm, Knoten, KnotenArt, ModellName, OFFEN_SCHLUESSEL, Rahmen, TeilPfad,
+};
 
 use crate::arbeit::Hervor;
 use crate::teile::{Meldung, MeldungArt};
@@ -106,8 +108,26 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
         .iter()
         .map(|k| knoten_ansicht(k, hervor, &klappe))
         .collect_view();
+    let besondere = |f: BlockForm| {
+        lage.knoten
+            .iter()
+            .any(|k| matches!(&k.art, KnotenArt::Block { form, .. } if *form == f))
+    };
+    let legende = (besondere(BlockForm::Fallblock) || besondere(BlockForm::Kennlinie)).then(|| {
+        view! {
+            <p class="legende">
+                <svg width="26" height="14" class="block"><rect x="1" y="1" width="24" height="12"/></svg>
+                " Gleichung "
+                <svg width="26" height="14" class="block fall"><polygon points="1,7 5,1 21,1 25,7 21,13 5,13"/></svg>
+                " Fallblock "
+                <svg width="26" height="14" class="block kennlinie"><rect x="1" y="1" width="24" height="12" rx="4"/><polyline class="knick" points="4,10 8,8 12,3"/></svg>
+                " Kennlinie"
+            </p>
+        }
+    });
     view! {
         <div class="bild">
+            {legende}
             <svg
                 width=lage.breite
                 height=lage.hoehe
@@ -152,6 +172,46 @@ where
     }
 }
 
+/// Umriss eines Blocks nach seiner Form: Fallblock mit abgeschrägten Ecken, Kennlinie mit
+/// runden Ecken und kleinem Knick, sonst ein Rechteck. Gibt Klasse, Titel und Umriss.
+fn blockform(form: BlockForm, x: f64, y: f64, titel: String) -> (&'static str, String, AnyView) {
+    match form {
+        BlockForm::Fallblock => (
+            "fall",
+            format!("{titel} (Fallblock)"),
+            view! {
+                <polygon points=format!(
+                    "{},{} {},{} {},{} {},{} {},{} {},{}",
+                    x - 65.0, y, x - 55.0, y - 14.0, x + 55.0, y - 14.0,
+                    x + 65.0, y, x + 55.0, y + 14.0, x - 55.0, y + 14.0
+                )/>
+            }
+            .into_any(),
+        ),
+        BlockForm::Kennlinie => (
+            "kennlinie",
+            format!("{titel} (Kennlinie)"),
+            view! {
+                <rect x=x - 65.0 y=y - 14.0 width="130" height="28" rx="8"/>
+                <polyline class="knick" points=format!(
+                    "{},{} {},{} {},{}",
+                    x - 61.0, y + 8.0, x - 55.0, y + 4.0, x - 49.0, y - 8.0
+                )/>
+            }
+            .into_any(),
+        ),
+        BlockForm::Abhaengigkeit
+        | BlockForm::Waage
+        | BlockForm::Staerke
+        | BlockForm::Gleichung
+        | BlockForm::Ungleichung => (
+            "",
+            titel,
+            view! { <rect x=x - 65.0 y=y - 14.0 width="130" height="28"/> }.into_any(),
+        ),
+    }
+}
+
 /// Ein Knoten: Größe, Block oder zugeklapptes Teil (ein Klick klappt es auf).
 fn knoten_ansicht<K, F>(k: &Knoten, hervor: Option<Hervor>, klappe: &K) -> AnyView
 where
@@ -178,7 +238,11 @@ where
             }
             .into_any()
         }
-        KnotenArt::Block { name, kurz: n } => {
+        KnotenArt::Block {
+            name,
+            kurz: n,
+            form,
+        } => {
             let ist = {
                 let name = name.clone();
                 move || hervor.is_some_and(|h| h.0.with(|x| x.as_ref() == Some(&name)))
@@ -201,10 +265,11 @@ where
             } else {
                 ("block", name.to_string())
             };
+            let (form_klasse, titel, zeichen) = blockform(*form, k.x, k.y, titel);
             view! {
-                <g class=klasse class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
+                <g class=format!("{klasse} {form_klasse}") class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
                     <title>{titel}</title>
-                    <rect x=k.x - 65.0 y=k.y - 14.0 width="130" height="28"/>
+                    {zeichen}
                     <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>
                 </g>
             }
