@@ -43,7 +43,7 @@ pub use kennung::{
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
-    RechengangAnfrage, RechengangAntwort, Schritt, Term,
+    RechengangAnfrage, RechengangAntwort, Schritt, Term, Wahl,
 };
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,

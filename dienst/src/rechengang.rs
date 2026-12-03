@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use protokoll::{
     Betroffen, Eingesetzt, Formel, FormelStueck, FrageFehler, Grund, Gueltigkeit, Kennung, Liste,
-    Naeherung, Paar, RechengangAnfrage, RechengangAntwort, Schritt, Term,
+    Naeherung, Paar, RechengangAnfrage, RechengangAntwort, Schritt, Term, Wahl,
 };
 use wirknetz_kern::{Ausdruck, GRENZE_EINGESETZT, GroesseId, Ort, Rechengang};
 
@@ -73,7 +73,7 @@ impl Bestand {
                 gueltigkeit: g,
             } => Eingesetzt::Geschlossen {
                 formel: s.formel(&ausdruck)?,
-                gueltigkeit: gueltigkeit(g),
+                gueltigkeit: s.gueltigkeit(&g)?,
             },
             wirknetz_kern::Eingesetzt::NichtGeschlossen { schritt } => {
                 Eingesetzt::NichtGeschlossen {
@@ -138,7 +138,7 @@ impl Schreiber<'_, '_> {
                 wert: self.wert(*groesse)?,
                 block: self.t.b(*block)?,
                 formel: self.formel(ausdruck)?,
-                gueltigkeit: gueltigkeit(*g),
+                gueltigkeit: self.gueltigkeit(g)?,
             },
             wirknetz_kern::Schritt::Numerisch {
                 groesse,
@@ -161,6 +161,38 @@ impl Schreiber<'_, '_> {
                         })
                     })
                     .collect::<Result<_, FrageFehler>>()?,
+            },
+        })
+    }
+
+    fn gueltigkeit(&mut self, g: &wirknetz_kern::Gueltigkeit) -> Result<Gueltigkeit, FrageFehler> {
+        Ok(match g {
+            wirknetz_kern::Gueltigkeit::Allgemein => Gueltigkeit::Allgemein,
+            wirknetz_kern::Gueltigkeit::AstDesOrts => Gueltigkeit::AstDesOrts,
+            wirknetz_kern::Gueltigkeit::ImFall {
+                faelle,
+                segmente,
+                ast_des_orts,
+            } => Gueltigkeit::ImFall {
+                faelle: faelle
+                    .iter()
+                    .map(|f| {
+                        Ok(Wahl {
+                            block: self.t.b(f.block)?,
+                            nummer: f.fall,
+                        })
+                    })
+                    .collect::<Result<_, FrageFehler>>()?,
+                segmente: segmente
+                    .iter()
+                    .map(|w| {
+                        Ok(Wahl {
+                            block: self.t.b(w.block)?,
+                            nummer: w.segment,
+                        })
+                    })
+                    .collect::<Result<_, FrageFehler>>()?,
+                ast_des_orts: *ast_des_orts,
             },
         })
     }
@@ -212,18 +244,12 @@ fn fehlende_marke() -> FrageFehler {
     }
 }
 
-fn gueltigkeit(g: wirknetz_kern::Gueltigkeit) -> Gueltigkeit {
-    match g {
-        wirknetz_kern::Gueltigkeit::Allgemein => Gueltigkeit::Allgemein,
-        wirknetz_kern::Gueltigkeit::AstDesOrts => Gueltigkeit::AstDesOrts,
-    }
-}
-
 fn grund(g: wirknetz_kern::Grund) -> Grund {
     match g {
         wirknetz_kern::Grund::Mehrfach { anzahl } => Grund::Mehrfach { anzahl },
         wirknetz_kern::Grund::AndererAst => Grund::AndererAst,
         wirknetz_kern::Grund::ProbeGescheitert => Grund::ProbeGescheitert,
+        wirknetz_kern::Grund::Knick => Grund::Knick,
         wirknetz_kern::Grund::KeineGleichung => Grund::KeineGleichung,
         wirknetz_kern::Grund::Intern => Grund::Intern,
     }

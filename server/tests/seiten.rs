@@ -89,7 +89,7 @@ const KETTE_S2: &str = "/modell/getriebe_kette?bekannt=s1.T:205.0593&bekannt=s1.
 
 #[tokio::test]
 async fn teile_in_uebersicht_und_antwort() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), KETTE_S2).await;
     assert_eq!(status, StatusCode::OK);
     // Antwort im HTML, der Pfad abgesetzt vor dem Namen im Baustein.
@@ -117,7 +117,7 @@ const VORZEICHEN: &str = "/modell/getriebestufe_vorzeichen?bekannt=T:205.0593&be
 
 #[tokio::test]
 async fn groessen_mit_vorzeichen() {
-    let (status, text) = hole(anwendung(modelle()), VORZEICHEN).await;
+    let (status, text) = hole(anwendung(modelle()).await, VORZEICHEN).await;
     assert_eq!(status, StatusCode::OK);
     // Negative Werte, ein Satz der Form „Einheiten je relativ“ über a, der Abstand.
     for teil in [
@@ -272,7 +272,7 @@ const GERADE: &str = "/modell/getriebestufe_gerade?bekannt=T:205.0593&bekannt=n:
 
 #[tokio::test]
 async fn rechengang_aufgeklappt() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), GERADE).await;
     assert_eq!(status, StatusCode::OK);
     assert!(text.contains("Rechengang von sigH1"), "Rechengang fehlt");

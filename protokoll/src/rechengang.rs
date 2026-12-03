@@ -53,14 +53,32 @@ impl fmt::Display for Formel {
     }
 }
 
+/// Ein gewählter Fall eines Fallblocks oder ein Segment einer Kennlinie.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Wahl {
+    /// Der Fallblock oder die Kennlinie.
+    pub block: Blockkennung,
+    /// Nummer des Falls oder Segments, ab 0.
+    pub nummer: usize,
+}
+
 /// Wo eine umgestellte oder eingesetzte Formel gilt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Gueltigkeit {
     /// Überall, wo sie einen Wert hat.
     Allgemein,
     /// Nur auf dem Ast des Orts (Vorzeichen einer Wurzel oder Hauptwert einer
     /// Winkelfunktion gewählt).
     AstDesOrts,
+    /// Nur im Fall oder Segment des Orts; außerhalb gilt eine andere Gleichung.
+    ImFall {
+        /// Die Fälle, in der Reihenfolge des Rechengangs.
+        faelle: Vec<Wahl>,
+        /// Die Segmente von Kennlinien, in der Reihenfolge des Rechengangs.
+        segmente: Vec<Wahl>,
+        /// Zusätzlich nur auf dem Ast des Orts.
+        ast_des_orts: bool,
+    },
 }
 
 /// Warum ein Schritt nicht als Formel umgestellt wird.
@@ -75,6 +93,8 @@ pub enum Grund {
     AndererAst,
     /// Die umgestellte Formel ergibt am Ort nicht den gelösten Wert.
     ProbeGescheitert,
+    /// Die Größe steht in `min`, `max` oder `abs`; diese werden nicht umgestellt.
+    Knick,
     /// Der Block ist keine Gleichung.
     KeineGleichung,
     /// Interner Fehler beim Umstellen.
