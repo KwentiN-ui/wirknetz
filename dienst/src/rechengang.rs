@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use protokoll::{
     Betroffen, Eingesetzt, Fallwahl, Formel, FormelStueck, FrageFehler, Grund, Gueltigkeit,
-    Kennung, Liste, Naeherung, Paar, RechengangAnfrage, RechengangAntwort, Schritt, Segmentwahl,
-    Term,
+    Kennung, Liste, Naeherung, Paar, PunktName, RechengangAnfrage, RechengangAntwort, Schritt,
+    Segmentwahl, Term,
 };
 use wirknetz_kern::{Ausdruck, GRENZE_EINGESETZT, GroesseId, Ort, Rechengang};
 
@@ -33,7 +33,7 @@ impl Bestand {
             geladen,
             geprueft,
             belegung,
-        } = self.bereite_vor(&anfrage.frage)?;
+        } = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ziel = geladen
             .modell
             .groesse_id(anfrage.ziel.als_str())
@@ -60,6 +60,7 @@ impl Bestand {
             t: &mut t,
             gang: &gang,
             loesung: &loesung,
+            bezug: anfrage.frage.start.clone(),
         };
         let schritte: Vec<Schritt> = weg
             .schritte()
@@ -118,6 +119,8 @@ struct Schreiber<'s, 'g> {
     t: &'s mut Uebersetzer<'g>,
     gang: &'s Rechengang,
     loesung: &'s wirknetz_kern::Loesung<'s, 's>,
+    /// Der Bezug der Frage, für Schritte aus Stärke-Blöcken.
+    bezug: Option<PunktName>,
 }
 
 impl Schreiber<'_, '_> {
@@ -166,6 +169,44 @@ impl Schreiber<'_, '_> {
         })
     }
 
+    fn fallwahlen(
+        &mut self,
+        faelle: &[wirknetz_kern::Fallwahl],
+    ) -> Result<Vec<Fallwahl>, FrageFehler> {
+        faelle
+            .iter()
+            .map(|f| {
+                Ok(Fallwahl {
+                    fall: self.t.fall(f.block, f.fall)?,
+                    block: self.t.b(f.block)?,
+                })
+            })
+            .collect()
+    }
+
+    fn segmentwahlen(
+        &mut self,
+        segmente: &[wirknetz_kern::Segmentwahl],
+    ) -> Result<Vec<Segmentwahl>, FrageFehler> {
+        segmente
+            .iter()
+            .map(|w| {
+                let ((von, _), (bis, _)) = self
+                    .t
+                    .kennlinie_von(w.block)
+                    .and_then(|k| k.enden(w.segment))
+                    .ok_or_else(|| FrageFehler::Intern {
+                        text: "Segment ohne Kennlinie".to_owned(),
+                    })?;
+                Ok(Segmentwahl {
+                    block: self.t.b(w.block)?,
+                    von,
+                    bis,
+                })
+            })
+            .collect()
+    }
+
     fn gueltigkeit(&mut self, g: &wirknetz_kern::Gueltigkeit) -> Result<Gueltigkeit, FrageFehler> {
         Ok(match g {
             wirknetz_kern::Gueltigkeit::Allgemein => Gueltigkeit::Allgemein,
@@ -175,41 +216,20 @@ impl Schreiber<'_, '_> {
                 segmente,
                 ast_des_orts,
             } => Gueltigkeit::ImFall {
-                faelle: faelle
-                    .iter()
-                    .map(|f| {
-                        Ok(Fallwahl {
-                            fall: self.t.fall(f.block, f.fall)?,
-                            block: self.t.b(f.block)?,
-                        })
-                    })
-                    .collect::<Result<_, FrageFehler>>()?,
-                segmente: segmente
-                    .iter()
-                    .map(|w| {
-                        let ((von, _), (bis, _)) = self
-                            .t
-                            .kennlinie_von(w.block)
-                            .and_then(|k| k.enden(w.segment))
-                            .ok_or_else(|| FrageFehler::Intern {
-                                text: "Segment ohne Kennlinie".to_owned(),
-                            })?;
-                        Ok(Segmentwahl {
-                            block: self.t.b(w.block)?,
-                            von,
-                            bis,
-                        })
-                    })
-                    .collect::<Result<_, FrageFehler>>()?,
+                faelle: self.fallwahlen(faelle)?,
+                segmente: self.segmentwahlen(segmente)?,
                 ast_des_orts: *ast_des_orts,
             },
-            // Das Protokoll kennt die Näherung um den Bezug noch nicht; lieber keine Formel
-            // als eine, die allgemein gültig aussieht.
-            wirknetz_kern::Gueltigkeit::NaheBezug { .. } => {
-                return Err(FrageFehler::Intern {
-                    text: "Formeln aus Stärke-Blöcken zeigt der Dienst noch nicht".to_owned(),
-                });
-            }
+            wirknetz_kern::Gueltigkeit::NaheBezug {
+                faelle,
+                segmente,
+                ast_des_orts,
+            } => Gueltigkeit::NaheBezug {
+                bezug: self.bezug.clone(),
+                faelle: self.fallwahlen(faelle)?,
+                segmente: self.segmentwahlen(segmente)?,
+                ast_des_orts: *ast_des_orts,
+            },
             // Ebenso die Wahl einer Zeile eines Katalogs.
             wirknetz_kern::Gueltigkeit::FuerDieWahl { .. } => {
                 return Err(FrageFehler::Intern {

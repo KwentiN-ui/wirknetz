@@ -188,7 +188,13 @@ fn spalte_im_bild(ev: &leptos::ev::PointerEvent, nur_im_bild: bool) -> Option<f6
 /// Der Verlauf unter der Tabelle der gesuchten Größe, falls die Wahl sie betrifft. Der
 /// Arbeitspunkt lässt sich im Bild waagerecht ziehen; er bleibt auf der Kurve.
 #[component]
-pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl IntoView {
+pub(crate) fn VerlaufBereich(
+    modell: ModellName,
+    gesucht: GroesseName,
+    /// Hinweis, wenn der Wert eine Näherung um den Bezug ist (Stärke auf dem Weg).
+    #[prop(optional_no_strip)]
+    naeherung: Option<String>,
+) -> impl IntoView {
     let stand = use_context::<VerlaufStand>();
     let erkunden = use_context::<Erkunden>();
     let abfrage = use_query_map();
@@ -223,6 +229,7 @@ pub(crate) fn VerlaufBereich(modell: ModellName, gesucht: GroesseName) -> impl I
                     {format!("Verlauf von {} über {}", wahl.gesucht, wahl.ueber)}
                     " " <a href=schliessen>"schließen"</a>
                 </p>
+                {naeherung.clone().map(|t| view! { <p class="kennzeichnung">{t}</p> })}
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
                         let gesucht = gesucht.clone();

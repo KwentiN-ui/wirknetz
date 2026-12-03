@@ -108,23 +108,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
         .iter()
         .map(|k| knoten_ansicht(k, hervor, &klappe))
         .collect_view();
-    let besondere = |f: BlockForm| {
-        lage.knoten
-            .iter()
-            .any(|k| matches!(&k.art, KnotenArt::Block { form, .. } if *form == f))
-    };
-    let legende = (besondere(BlockForm::Fallblock) || besondere(BlockForm::Kennlinie)).then(|| {
-        view! {
-            <p class="legende">
-                <svg width="26" height="14" class="block"><rect x="1" y="1" width="24" height="12"/></svg>
-                " Gleichung "
-                <svg width="26" height="14" class="block fall"><polygon points="1,7 5,1 21,1 25,7 21,13 5,13"/></svg>
-                " Fallblock "
-                <svg width="26" height="14" class="block kennlinie"><rect x="1" y="1" width="24" height="12" rx="4"/><polyline class="knick" points="4,10 8,8 12,3"/></svg>
-                " Kennlinie"
-            </p>
-        }
-    });
+    let legende = legende(&lage);
     view! {
         <div class="bild">
             {legende}
@@ -200,16 +184,73 @@ fn blockform(form: BlockForm, x: f64, y: f64, titel: String) -> (&'static str, S
             }
             .into_any(),
         ),
-        BlockForm::Abhaengigkeit
-        | BlockForm::Waage
-        | BlockForm::Staerke
-        | BlockForm::Gleichung
-        | BlockForm::Ungleichung => (
+        // Unterhalb von Verlauf: eigene Zeichen; Waage und Abhängigkeit fehlen für Zahlen
+        // und sind hervorgehoben (Klasse heben).
+        BlockForm::Waage => (
+            "waage heben",
+            format!("{titel} (Waage, fehlt für Zahlen)"),
+            view! {
+                <rect x=x - 65.0 y=y - 14.0 width="130" height="28" rx="14"/>
+                <line class="teiler" x1=x - 59.0 y1=y - 14.0 x2=x - 59.0 y2=y + 14.0/>
+                <line class="teiler" x1=x + 59.0 y1=y - 14.0 x2=x + 59.0 y2=y + 14.0/>
+            }
+            .into_any(),
+        ),
+        BlockForm::Abhaengigkeit => (
+            "abhaengig heben",
+            format!("{titel} (Abhängigkeit, fehlt für Zahlen)"),
+            view! { <ellipse cx=x cy=y rx="67" ry="16"/> }.into_any(),
+        ),
+        BlockForm::Staerke => (
+            "staerke",
+            format!("{titel} (Stärke, Näherung um den Bezug)"),
+            view! {
+                <rect x=x - 65.0 y=y - 14.0 width="130" height="28"/>
+                <rect class="innen" x=x - 61.0 y=y - 10.0 width="122" height="20"/>
+            }
+            .into_any(),
+        ),
+        BlockForm::Gleichung | BlockForm::Ungleichung => (
             "",
             titel,
             view! { <rect x=x - 65.0 y=y - 14.0 width="130" height="28"/> }.into_any(),
         ),
     }
+}
+
+/// Legende, sobald eine Form neben der Gleichung vorkommt; je Form ein Zeichen.
+fn legende(lage: &protokoll::Lage) -> Option<impl IntoView + use<>> {
+    let besondere = |f: BlockForm| {
+        lage.knoten
+            .iter()
+            .any(|k| matches!(&k.art, KnotenArt::Block { form, .. } if *form == f))
+    };
+    let fall = besondere(BlockForm::Fallblock) || besondere(BlockForm::Kennlinie);
+    let frueh = besondere(BlockForm::Staerke)
+        || besondere(BlockForm::Waage)
+        || besondere(BlockForm::Abhaengigkeit);
+    (fall || frueh).then(|| {
+        view! {
+            <p class="legende">
+                <svg width="26" height="14" class="block"><rect x="1" y="1" width="24" height="12"/></svg>
+                " Gleichung "
+                {fall.then(|| view! {
+                    <svg width="26" height="14" class="block fall"><polygon points="1,7 5,1 21,1 25,7 21,13 5,13"/></svg>
+                    " Fallblock "
+                    <svg width="26" height="14" class="block kennlinie"><rect x="1" y="1" width="24" height="12" rx="4"/><polyline class="knick" points="4,10 8,8 12,3"/></svg>
+                    " Kennlinie "
+                })}
+                {frueh.then(|| view! {
+                    <svg width="26" height="14" class="block staerke"><rect x="1" y="1" width="24" height="12"/><rect class="innen" x="3" y="3" width="20" height="8"/></svg>
+                    " Stärke "
+                    <svg width="26" height="14" class="block waage heben"><rect x="1" y="1" width="24" height="12" rx="6"/><line class="teiler" x1="6" y1="1" x2="6" y2="13"/><line class="teiler" x1="20" y1="1" x2="20" y2="13"/></svg>
+                    " Waage "
+                    <svg width="26" height="14" class="block abhaengig heben"><ellipse cx="13" cy="7" rx="12" ry="6"/></svg>
+                    " Abhängigkeit (hervorgehoben: fehlt für Zahlen)"
+                })}
+            </p>
+        }
+    })
 }
 
 /// Ein Knoten: Größe, Block oder zugeklapptes Teil (ein Klick klappt es auf).

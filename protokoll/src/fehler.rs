@@ -151,6 +151,23 @@ pub enum FrageFehler {
         /// Die Fallblöcke und Kennlinien.
         bloecke: Liste<Blockkennung>,
     },
+    /// Blöcke unterhalb von Verlauf (Stärke, Waage, Abhängigkeit) im Ausschnitt unterstützt
+    /// der Abgleich noch nicht.
+    WissensformImAbgleich {
+        /// Diese Blöcke.
+        bloecke: Liste<Blockkennung>,
+    },
+    /// Ein Stärke-Block braucht einen Punkt als Bezug, der seine Größen belegt.
+    OhneBezug {
+        /// Der Stärke-Block.
+        block: Blockkennung,
+        /// Der Punkt der Frage; `None` ohne Punkt.
+        punkt: Option<PunktName>,
+        /// Größen des Blocks ohne Wert am Punkt, in der Reihenfolge des Blocks.
+        fehlend: Liste<GroesseName>,
+        /// Ein Punkt des Modells, der alle Größen des Blocks belegt, falls es einen gibt.
+        passend: Option<PunktName>,
+    },
     /// Fehler des Servers selbst, nicht der Frage.
     Intern {
         /// Meldung.
@@ -169,6 +186,7 @@ impl FrageFehler {
             | Self::WertNichtPositiv { groesse: g, .. }
             | Self::AusserhalbKennlinie { groesse: g, .. } => g == name,
             Self::KeinFall { werte, .. } => werte.eintraege().iter().any(|b| &b.groesse == name),
+            Self::OhneBezug { fehlend, .. } => fehlend.eintraege().contains(name),
             Self::Struktur { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
             | Self::Abgleich { betroffen, .. } => betroffen.groessen.eintraege().contains(name),
@@ -179,6 +197,7 @@ impl FrageFehler {
             | Self::Zusatzblock { .. }
             | Self::Fallsprung { .. }
             | Self::FallblockImAbgleich { .. }
+            | Self::WissensformImAbgleich { .. }
             | Self::Intern { .. } => false,
         }
     }
@@ -197,8 +216,9 @@ impl FrageFehler {
                 .any(|b| b.name() == name),
             Self::Fallsprung { block, .. }
             | Self::KeinFall { block, .. }
-            | Self::AusserhalbKennlinie { block, .. } => block.name() == name,
-            Self::FallblockImAbgleich { bloecke } => {
+            | Self::AusserhalbKennlinie { block, .. }
+            | Self::OhneBezug { block, .. } => block.name() == name,
+            Self::FallblockImAbgleich { bloecke } | Self::WissensformImAbgleich { bloecke } => {
                 bloecke.eintraege().iter().any(|b| b.name() == name)
             }
             Self::UnbekannteKennung(
@@ -287,10 +307,51 @@ impl fmt::Display for FrageFehler {
                     namen.join(", ")
                 )
             }
+            Self::WissensformImAbgleich { bloecke } => write!(
+                f,
+                "Stärken, Waagen und Abhängigkeiten im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                namen(bloecke).join(", ")
+            ),
+            Self::OhneBezug {
+                block,
+                punkt,
+                fehlend,
+                ..
+            } => f.write_str(&ohne_bezug(block, punkt.as_ref(), fehlend)),
             Self::Struktur { text, .. }
             | Self::Rechnen { text, .. }
             | Self::Abgleich { text, .. }
             | Self::Intern { text } => f.write_str(text),
         }
+    }
+}
+
+/// Die Namen einer Liste als Text.
+fn namen<T: fmt::Display>(liste: &Liste<T>) -> Vec<String> {
+    liste.eintraege().iter().map(ToString::to_string).collect()
+}
+
+/// Satz zu einer Stärke ohne Bezug.
+fn ohne_bezug(
+    block: &Blockkennung,
+    punkt: Option<&PunktName>,
+    fehlend: &Liste<GroesseName>,
+) -> String {
+    let namen = und_liste(&namen(fehlend));
+    let satz = format!(
+        "Der Block {block} ist eine Stärke und braucht einen Punkt als Bezug, der {namen} belegt"
+    );
+    match punkt {
+        None => satz,
+        Some(p) => format!("{satz}; der Punkt {p} belegt nicht alle"),
+    }
+}
+
+/// Namen als Aufzählung: `a`, `a und b`, `a, b und c`.
+fn und_liste(namen: &[String]) -> String {
+    match namen.split_last() {
+        None => String::new(),
+        Some((letzter, [])) => letzter.clone(),
+        Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
     }
 }

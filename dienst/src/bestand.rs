@@ -1,9 +1,9 @@
 //! Die geladenen Modelle des Servers.
 
 use protokoll::{
-    BlockInfo, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName, Kennung, LadeFehler, Liste,
-    ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert, Stuetzpunkt,
-    StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
+    BlockInfo, BlockName, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName, Kennung,
+    LadeFehler, Liste, ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert,
+    Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
 };
 use std::collections::HashMap;
 
@@ -116,10 +116,7 @@ impl Bestand {
                     Quelle::Unlesbar(text) => Stand::Fehlerhaft(LadeFehler::Datei { text }),
                     Quelle::Text(text) => match lies_modell(&text) {
                         Ok(modell) => Stand::Geladen(Box::new(Geladen::neu(modell))),
-                        Err(fehler) => Stand::Fehlerhaft(LadeFehler::Lesen {
-                            zeile: fehler.zeile,
-                            text: fehler.ursache.to_string(),
-                        }),
+                        Err(fehler) => Stand::Fehlerhaft(lade_fehler(&fehler)),
                     },
                 };
                 Eintrag { name, stand }
@@ -166,6 +163,11 @@ impl Bestand {
                 text: match f {
                     LadeFehler::Datei { text } => text.clone(),
                     LadeFehler::Lesen { zeile, text } => format!("Zeile {zeile}: {text}"),
+                    LadeFehler::StaerkeMitVorzeichen {
+                        zeile,
+                        block,
+                        groesse,
+                    } => format!("Zeile {zeile}: {}", staerke_mit_vorzeichen(block, groesse)),
                 },
             }),
         }
@@ -342,4 +344,29 @@ fn teil_info(modell: &Modell, t: TeilId) -> Option<TeilInfo> {
 /// Form eines Texts für die Suche: klein geschrieben, Doppelgänger gefaltet (µ wie μ).
 fn suchform(text: &str) -> String {
     wirknetz_kern::gefaltet(&text.to_lowercase()).into_owned()
+}
+
+/// Ladefehler auf der Leitung; die Stärke mit Vorzeichen als eigene Variante.
+fn lade_fehler(fehler: &wirknetz_kern::LeseFehler) -> LadeFehler {
+    match &fehler.ursache {
+        wirknetz_kern::LeseUrsache::Modell(wirknetz_kern::ModellFehler::StaerkeMitVorzeichen {
+            block,
+            groesse,
+        }) => LadeFehler::StaerkeMitVorzeichen {
+            zeile: fehler.zeile,
+            block: BlockName::neu(block.as_str()),
+            groesse: GroesseName::neu(groesse.as_str()),
+        },
+        ursache => LadeFehler::Lesen {
+            zeile: fehler.zeile,
+            text: ursache.to_string(),
+        },
+    }
+}
+
+/// Satz zu einer Stärke mit einer Größe mit Vorzeichen.
+pub(crate) fn staerke_mit_vorzeichen(block: &BlockName, groesse: &GroesseName) -> String {
+    format!(
+        "Der Stärke-Block {block} enthält {groesse}, eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur positive Größen"
+    )
 }

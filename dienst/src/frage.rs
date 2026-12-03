@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 use protokoll::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Belegt, Betroffen, BildAnfrage,
     BlockName, Blockbild, Einfluss, Ergebnis, FallName, Fallpruefung, Fallstand, Frage,
-    FrageFehler, GroesseName, Kennung, Liste, Nachweis, NachweisStand, Reichweite, Richtung, Rolle,
-    Segmentstand, Spielraum, Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Verzeichnis, Wirkform,
-    Wirkung, Zustand,
+    FrageFehler, Fruehergebnis, GroesseName, Kennung, Kennzeichnung, Liste, Nachweis,
+    NachweisStand, OhneZahl, PunktName, Reichweite, Richtung, Rolle, Segmentstand, Spielraum,
+    Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Tendenz, Tendenzzeile, Verzeichnis, Wirkform,
+    Wirkung, Wissensform, Zustand,
 };
 use wirknetz_kern::{
     Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId, Inhalt,
@@ -26,20 +27,43 @@ impl Bestand {
     /// # Errors
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
-        let Vorbereitet {
-            geladen,
-            geprueft,
-            belegung,
-        } = self.bereite_vor(frage)?;
+        let voll = self.bereite_vor(frage)?;
+        let t = Uebersetzer::neu(voll.geladen, voll.geprueft.zusatzbloecke());
+        // Ohne Block unterhalb von Stärke hat jede gesuchte Größe eine Zahl: Die Frühantwort
+        // wäre die Antwort des Orts, also wird nur einmal gelöst.
+        let Some(teilfrage) = teilfrage_mit_zahl(&voll, frage) else {
+            let (loesung, antwort) = loese(&voll)?;
+            return t.antwort(frage, &voll.geprueft, Some((&loesung, &antwort)), None);
+        };
+        let frueh = wirknetz_kern::Fruehantwort::aus(&voll.geprueft, &voll.belegung)
+            .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), &voll))?;
+        // Die Größen mit Zahl, ihre Stützen, Fälle und Startauskunft aus der Teilfrage ohne
+        // die Größen ohne Zahl; dieselben Werte wie in der Frühantwort.
+        if !teilfrage.groessen.iter().any(|e| e.rolle == Rolle::Gesucht) {
+            return t.antwort(frage, &voll.geprueft, None, Some(&frueh));
+        }
+        let teil = self.bereite_vor(&teilfrage)?;
+        let (loesung, antwort) = loese(&teil)?;
+        t.antwort(
+            frage,
+            &voll.geprueft,
+            Some((&loesung, &antwort)),
+            Some(&frueh),
+        )
+    }
 
-        let loesung = Ort::neu(&geprueft, &belegung)
-            .and_then(Ort::loese)
-            .map_err(|f| rechen_fehler(&f))?;
-        let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
-            text: f.to_string(),
-        })?;
-        Uebersetzer::neu(geladen, geprueft.zusatzbloecke())
-            .antwort(frage, &geprueft, &loesung, &antwort)
+    /// Wie [`Bestand::bereite_vor`], aber mit der Teilfrage der Größen mit Zahl, wenn im
+    /// Ausschnitt ein Block unterhalb von Stärke liegt: für Rechengang und Verlauf, die es
+    /// nur für Größen mit Zahl gibt.
+    pub(crate) fn bereite_vor_mit_zahl(
+        &self,
+        frage: &Frage,
+    ) -> Result<Vorbereitet<'_>, FrageFehler> {
+        let voll = self.bereite_vor(frage)?;
+        match teilfrage_mit_zahl(&voll, frage) {
+            Some(teil) => self.bereite_vor(&teil),
+            None => Ok(voll),
+        }
     }
 
     /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen. Gerechnet wird
@@ -476,55 +500,72 @@ impl<'g> Uebersetzer<'g> {
         }
     }
 
+    /// Die Antwort auf der Leitung. `geloest` ist die Lösung der Größen mit Zahl (`None`,
+    /// wenn keine eine hat), `frueh` die Frühantwort, wenn ein Block unterhalb von Stärke
+    /// im Ausschnitt liegt. Ergebnisse in der Reihenfolge der Frage.
     fn antwort(
         mut self,
         frage: &Frage,
-        geprueft: &GepruefteFrage<'_>,
-        loesung: &wirknetz_kern::Loesung<'_, '_>,
-        antwort: &wirknetz_kern::Antwort,
+        voll: &GepruefteFrage<'_>,
+        geloest: Option<(&wirknetz_kern::Loesung<'_, '_>, &wirknetz_kern::Antwort)>,
+        frueh: Option<&wirknetz_kern::Fruehantwort>,
     ) -> Result<Antwort, FrageFehler> {
-        let ergebnisse = antwort
-            .ergebnisse()
+        let ergebnisse = voll
+            .gesucht()
             .iter()
-            .map(|e| {
-                Ok(Ergebnis {
-                    gesucht: self.g(e.gesucht())?,
-                    wert: e.wert(),
-                    wirkungen: self.liste(e.wirkungen(), |s, w| {
-                        Ok(Wirkung {
-                            bekannt: s.g(w.bekannt())?,
-                            einfluss: einfluss(w.einfluss()),
-                            waage: s.liste(w.waage(), |s, b| {
-                                Ok(Beitrag {
-                                    block: s.b(b.block())?,
-                                    wert: b.wert(),
+            .map(|&g| {
+                if let Some(e) = geloest.and_then(|(_, a)| a.ergebnis(g)) {
+                    return Ok(Fruehergebnis::MitZahl(self.ergebnis(e)?));
+                }
+                match frueh.and_then(|f| f.ergebnis(g)) {
+                    Some(wirknetz_kern::Fruehergebnis::OhneZahl(o)) => {
+                        Ok(Fruehergebnis::OhneZahl(self.ohne_zahl(o)?))
+                    }
+                    Some(wirknetz_kern::Fruehergebnis::MitZahl(e)) => {
+                        Ok(Fruehergebnis::MitZahl(self.ergebnis(e)?))
+                    }
+                    None => Err(intern()),
+                }
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let (stuetzen, nachweise, faelle, segmente) = match geloest {
+            Some((_, antwort)) => (
+                antwort
+                    .stuetzen()
+                    .iter()
+                    .map(|s| {
+                        Ok(Stuetzen {
+                            gesucht: self.g(s.gesucht())?,
+                            liste: self.liste(s.liste(), |u, st| {
+                                Ok(Stuetze {
+                                    bekannt: u.g(st.bekannt())?,
+                                    einfluss: einfluss(st.einfluss()),
                                 })
                             })?,
                         })
-                    })?,
-                })
-            })
-            .collect::<Result<Vec<_>, FrageFehler>>()?;
-        let stuetzen = antwort
-            .stuetzen()
-            .iter()
-            .map(|s| {
-                Ok(Stuetzen {
-                    gesucht: self.g(s.gesucht())?,
-                    liste: self.liste(s.liste(), |u, st| {
-                        Ok(Stuetze {
-                            bekannt: u.g(st.bekannt())?,
-                            einfluss: einfluss(st.einfluss()),
-                        })
-                    })?,
-                })
-            })
-            .collect::<Result<Vec<_>, FrageFehler>>()?;
-        let nachweise = self.nachweise(antwort)?;
-        let faelle = self.liste(antwort.faelle(), Self::fallstand)?;
-        let segmente = self.liste(antwort.segmente(), Self::segmentstand)?;
-        self.merke_ausschnitt(geprueft);
-        let ungenutzte_zusatzbloecke = geprueft
+                    })
+                    .collect::<Result<Vec<_>, FrageFehler>>()?,
+                self.nachweise(antwort)?,
+                self.liste(antwort.faelle(), Self::fallstand)?,
+                self.liste(antwort.segmente(), Self::segmentstand)?,
+            ),
+            None => (
+                Vec::new(),
+                Vec::new(),
+                Liste::aus(std::iter::empty()),
+                Liste::aus(std::iter::empty()),
+            ),
+        };
+        let heben = frueh
+            .map(|f| f.heben().iter().map(|b| self.b(*b)).collect())
+            .transpose()?
+            .unwrap_or_default();
+        let bezug = frueh
+            .and_then(wirknetz_kern::Fruehantwort::bezug)
+            .or_else(|| geloest.and_then(|(_, a)| a.bezug()))
+            .map(PunktName::neu);
+        self.merke_ausschnitt(voll);
+        let ungenutzte_zusatzbloecke = voll
             .ungenutzte_zusatzbloecke()
             .iter()
             .filter_map(|id| self.zusatz.get(*id))
@@ -534,13 +575,15 @@ impl<'g> Uebersetzer<'g> {
         Ok(Antwort {
             modell: frage.modell.clone(),
             ausschnitt: Ausschnitt {
-                groessen: geprueft.groessen_im_ausschnitt().count(),
-                bloecke: geprueft.anzahl_bloecke(),
-                schritte: loesung.schritte(),
+                groessen: voll.groessen_im_ausschnitt().count(),
+                bloecke: voll.anzahl_bloecke(),
+                schritte: geloest.map_or(0, |(l, _)| l.schritte()),
             },
-            start_auskunft: startauskunft(loesung),
+            start_auskunft: geloest.map_or_else(Startauskunft::default, |(l, _)| startauskunft(l)),
             start: frage.start.clone(),
             ergebnisse,
+            bezug,
+            heben,
             stuetzen,
             nachweise,
             faelle,
@@ -548,6 +591,85 @@ impl<'g> Uebersetzer<'g> {
             verzeichnis,
             ungenutzte_zusatzbloecke,
         })
+    }
+
+    /// Ein Ergebnis mit Zahl.
+    fn ergebnis(&mut self, e: &wirknetz_kern::Ergebnis) -> Result<Ergebnis, FrageFehler> {
+        Ok(Ergebnis {
+            gesucht: self.g(e.gesucht())?,
+            wert: e.wert(),
+            wirkungen: self.liste(e.wirkungen(), |s, w| {
+                Ok(Wirkung {
+                    bekannt: s.g(w.bekannt())?,
+                    einfluss: einfluss(w.einfluss()),
+                    waage: s.liste(w.waage(), |s, b| {
+                        Ok(Beitrag {
+                            block: s.b(b.block())?,
+                            wert: b.wert(),
+                        })
+                    })?,
+                })
+            })?,
+            kennzeichnung: self.kennzeichnung(e.kennzeichnung())?,
+        })
+    }
+
+    /// Wie genau ein Wert gilt.
+    pub(crate) fn kennzeichnung(
+        &mut self,
+        k: &wirknetz_kern::Kennzeichnung,
+    ) -> Result<Kennzeichnung, FrageFehler> {
+        Ok(Kennzeichnung {
+            form: wissensform(k.form()),
+            bloecke: k
+                .bloecke()
+                .iter()
+                .map(|b| self.b(*b))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    /// Ein Ergebnis ohne Zahl mit seinen Tendenzen.
+    fn ohne_zahl(&mut self, o: &wirknetz_kern::OhneZahl) -> Result<OhneZahl, FrageFehler> {
+        let bloecke = |s: &mut Self, liste: &[Blockkennung]| {
+            liste
+                .iter()
+                .map(|b| s.b(*b))
+                .collect::<Result<Vec<_>, FrageFehler>>()
+        };
+        Ok(OhneZahl {
+            gesucht: self.g(o.gesucht())?,
+            wegen: bloecke(self, o.wegen())?,
+            tendenzen: self.liste(o.tendenzen(), |s, (x, t)| {
+                Ok(Tendenzzeile {
+                    bekannt: s.g(*x)?,
+                    tendenz: match t {
+                        wirknetz_kern::Tendenz::Steigt => Tendenz::Steigt,
+                        wirknetz_kern::Tendenz::Faellt => Tendenz::Faellt,
+                        wirknetz_kern::Tendenz::Gegenlaeufig { steigend, fallend } => {
+                            Tendenz::Gegenlaeufig {
+                                steigend: bloecke(s, steigend)?,
+                                fallend: bloecke(s, fallend)?,
+                            }
+                        }
+                        wirknetz_kern::Tendenz::Offen { wegen } => Tendenz::Offen {
+                            wegen: bloecke(s, wegen)?,
+                        },
+                        wirknetz_kern::Tendenz::KeinEinfluss => Tendenz::KeinEinfluss,
+                    },
+                })
+            })?,
+        })
+    }
+}
+
+/// Wissensform auf der Leitung.
+pub(crate) fn wissensform(f: wirknetz_kern::Wissensform) -> Wissensform {
+    match f {
+        wirknetz_kern::Wissensform::Abhaengigkeit => Wissensform::Abhaengigkeit,
+        wirknetz_kern::Wissensform::Richtung => Wissensform::Richtung,
+        wirknetz_kern::Wissensform::Staerke => Wissensform::Staerke,
+        wirknetz_kern::Wissensform::Verlauf => Wissensform::Verlauf,
     }
 }
 
@@ -638,6 +760,107 @@ pub(crate) fn faelle_von<'m>(
     }
 }
 
+/// Die Frage ohne die gesuchten Größen ohne Zahl und ohne Nachweise, wenn im Ausschnitt
+/// ein Block unterhalb von Stärke liegt; sonst `None`. Mit ihr rechnen Antwort,
+/// Rechengang und Verlauf die Größen mit Zahl.
+fn teilfrage_mit_zahl(voll: &Vorbereitet<'_>, frage: &Frage) -> Option<Frage> {
+    if !hat_schwache(&voll.geprueft) {
+        return None;
+    }
+    let ohne: Vec<&str> = ohne_zahl(&voll.geprueft)
+        .into_iter()
+        .filter_map(|g| voll.geladen.modell.name(g))
+        .collect();
+    let mut teil = frage.clone();
+    teil.groessen
+        .retain(|e| !(e.rolle == Rolle::Gesucht && ohne.contains(&e.groesse.als_str())));
+    teil.nachweise.clear();
+    Some(teil)
+}
+
+/// Löst die vorbereitete Frage am Ort und bildet die Antwort des Kerns.
+fn loese<'v>(
+    v: &'v Vorbereitet<'_>,
+) -> Result<(wirknetz_kern::Loesung<'v, 'v>, wirknetz_kern::Antwort), FrageFehler> {
+    let loesung = Ort::neu(&v.geprueft, &v.belegung)
+        .and_then(Ort::loese)
+        .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), v))?;
+    let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
+        text: f.to_string(),
+    })?;
+    Ok((loesung, antwort))
+}
+
+/// Ergänzt [`FrageFehler::OhneBezug`] um einen Punkt des Modells, der alle Größen des
+/// Stärke-Blocks belegt; mit ihm lässt sich der Fehler beheben.
+pub(crate) fn mit_passendem_punkt(f: FrageFehler, v: &Vorbereitet<'_>) -> FrageFehler {
+    let FrageFehler::OhneBezug {
+        block,
+        punkt,
+        fehlend,
+        passend: None,
+    } = f
+    else {
+        return f;
+    };
+    let modell = v.geladen.modell;
+    let ports = match &block {
+        protokoll::Blockkennung::Modell(name) => modell
+            .block_id(name.als_str())
+            .and_then(|id| modell.block(id))
+            .map(|b| b.inhalt().ports()),
+        protokoll::Blockkennung::Zusatz(name) => v
+            .geprueft
+            .zusatzbloecke()
+            .iter()
+            .find(|(_, z)| z.name() == name.als_str())
+            .map(|(_, z)| z.ports().to_vec()),
+    };
+    let passend = ports.and_then(|ports| {
+        modell
+            .punkte()
+            .iter()
+            .find(|p| ports.iter().all(|g| p.wert(*g).is_some()))
+            .map(|p| PunktName::neu(p.name()))
+    });
+    FrageFehler::OhneBezug {
+        block,
+        punkt,
+        fehlend,
+        passend,
+    }
+}
+
+/// `true` für einen Block unterhalb von Stärke: Waage oder Abhängigkeit.
+fn schwach(geprueft: &GepruefteFrage<'_>, b: Blockkennung) -> bool {
+    geprueft
+        .wissensform(b)
+        .is_some_and(|f| f < wirknetz_kern::Wissensform::Staerke)
+}
+
+/// `true`, wenn im Ausschnitt ein Block unterhalb von Stärke liegt.
+fn hat_schwache(geprueft: &GepruefteFrage<'_>) -> bool {
+    geprueft
+        .teile()
+        .iter()
+        .flat_map(wirknetz_kern::Teil::bloecke)
+        .any(|b| schwach(geprueft, b))
+}
+
+/// Gesuchte Größen, deren Weg über einen Block unterhalb von Stärke führt.
+fn ohne_zahl(geprueft: &GepruefteFrage<'_>) -> Vec<GroesseId> {
+    geprueft
+        .gesucht()
+        .iter()
+        .copied()
+        .filter(|&g| {
+            geprueft
+                .bloecke_auf_dem_weg(g)
+                .is_some_and(|weg| weg.into_iter().any(|b| schwach(geprueft, b)))
+        })
+        .collect()
+}
+
 /// Fehler des Rechnens auf der Leitung.
 pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     let text = f.to_string();
@@ -710,10 +933,16 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             let alle: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&[], &alle)
         }
-        RechenFehler::OhneBezug { block, fehlend, .. } => {
-            let g: Vec<&String> = fehlend.iter().collect();
-            rechnen(&g, &[block])
-        }
+        RechenFehler::OhneBezug {
+            block,
+            punkt,
+            fehlend,
+        } => FrageFehler::OhneBezug {
+            block: kennung(block),
+            punkt: punkt.as_deref().map(PunktName::neu),
+            fehlend: Liste::aus(fehlend.iter().map(|g| GroesseName::neu(g.as_str()))),
+            passend: None,
+        },
         // Eine Auswahl ist keine Größe des Protokolls; der Text nennt sie.
         RechenFehler::WahlFehlt { .. } => rechnen(&[], &[]),
         RechenFehler::Intern => FrageFehler::Intern { text },

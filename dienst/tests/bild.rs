@@ -214,7 +214,7 @@ fn kette_mit_100_000_bloecken() {
         blockbild(&bestand, &kettenfrage(RINGE - 3, RINGE)),
         Blockbild::Bild(_)
     ));
-    assert!((klein.ergebnisse[0].wert - 1.0).abs() < 1e-9);
+    assert!((klein.mit_zahl().next().unwrap().wert - 1.0).abs() < 1e-9);
 
     println!(
         "Kette {} Blöcke: Laden {laden:.2?}, Suche {suche:.2?} ({} Treffer), \

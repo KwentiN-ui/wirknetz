@@ -84,6 +84,11 @@ textarea.zusatz { width: 22rem; font-family: ui-monospace, Consolas, monospace; 
 .bild .block.hervor rect, .bild .block.hervor polygon { fill: var(--hervor); }
 .bild .block.zusatz rect, .bild .block.zusatz polygon { stroke: var(--akzent); stroke-dasharray: 5 3; stroke-width: 1.5; }
 .bild .block .knick { fill: none; stroke: var(--text); stroke-width: 1.2; }
+.bild .block ellipse { fill: #fff; stroke: var(--text); stroke-dasharray: 2 2; }
+.bild .block .teiler { stroke: var(--text); stroke-width: 1; }
+.bild .block.staerke .innen { fill: none; stroke: var(--text); stroke-width: 0.8; }
+.bild .block.heben rect, .bild .block.heben ellipse { fill: #fdf1e2; stroke: #c26a00; stroke-width: 1.5; }
+.bild .block.hervor ellipse, .bild .block.heben.hervor rect { fill: var(--hervor); }
 .bild .legende { font-size: 0.8em; color: var(--leise); margin: 0.2rem 0; display: flex; align-items: center; gap: 0.2rem; }
 .bild .legende svg { vertical-align: middle; }
 .bild text { fill: var(--text); }
@@ -181,3 +186,11 @@ svg.skizze { border: 1px solid var(--linie); background: #fff; }
 svg.skizze polyline { fill: none; stroke: var(--text); stroke-width: 1; }
 svg.skizze line.aktiv { stroke: var(--akzent); stroke-width: 3; }
 table.stuetzpunkte { font-size: 0.85em; }
+/* Frühe Auslegung: Kennzeichnung gedämpft, nicht als Fehler; Blöcke anklickbar. */
+p.kennzeichnung { color: var(--leise); font-size: 0.9em; margin: 0 0 0.3rem; }
+.blockknopf { cursor: pointer; text-decoration: underline dotted; }
+.blockknopf:hover, .blockknopf:focus { background: var(--hervor); }
+ul.heben { margin: 0.2rem 0 0.4rem 1.2rem; padding: 0; font-size: 0.9em; }
+ul.heben li { margin: 0.15rem 0; }
+table.tendenzen td.satz { font-size: 0.9em; }
+button.bezug { margin: 0.2rem 0 0.4rem; }

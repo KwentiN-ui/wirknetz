@@ -88,8 +88,7 @@ fn getriebe() -> Frage {
 }
 
 fn wert(a: &Antwort, name: &str) -> f64 {
-    a.ergebnisse
-        .iter()
+    a.mit_zahl()
         .find(|e| e.gesucht.als_str() == name)
         .unwrap()
         .wert

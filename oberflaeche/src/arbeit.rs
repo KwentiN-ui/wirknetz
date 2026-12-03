@@ -142,6 +142,7 @@ pub fn Arbeitsseite() -> impl IntoView {
     );
     let hervor = Hervor(RwSignal::new(None));
     provide_context(hervor);
+    provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
     // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
     let wahl = Memo::new(move |_| {
         abfrage.with(|q| {
@@ -349,6 +350,18 @@ fn FrageBereich(
         });
         start.set(Some(punkt.name.clone()));
     };
+    // Ein Punkt, um den die Antwort bittet (fehlender Bezug einer Stärke): als Startpunkt und
+    // damit als Bezug nehmen und neu fragen. Die eingegebenen Werte bleiben.
+    if let Some(anfrage) = use_context::<crate::teile::PunktAnfrage>() {
+        Effect::new(move |_| {
+            let Some(name) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            start.set(Some(name));
+            neu_fragen.update(|n| *n += 1);
+        });
+    }
 
     let gelistet = Signal::derive(move || {
         zeilen.with(|z| {

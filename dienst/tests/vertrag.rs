@@ -73,8 +73,7 @@ fn bezug_ohne(ohne: &[&str]) -> Vec<Eintrag> {
 
 fn wert(antwort: &Antwort, name: &str) -> f64 {
     antwort
-        .ergebnisse
-        .iter()
+        .mit_zahl()
         .find(|e| e.gesucht.als_str() == name)
         .unwrap()
         .wert
@@ -82,8 +81,7 @@ fn wert(antwort: &Antwort, name: &str) -> f64 {
 
 fn exponent(antwort: &Antwort, gesucht: &str, ueber: &str) -> f64 {
     antwort
-        .ergebnisse
-        .iter()
+        .mit_zahl()
         .find(|e| e.gesucht.als_str() == gesucht)
         .unwrap()
         .wirkungen
@@ -176,8 +174,7 @@ fn m3_frage_a() -> Frage {
 }
 
 fn beitrag(a: &Antwort, gesucht: &str, ueber: &str, block: &str) -> f64 {
-    a.ergebnisse
-        .iter()
+    a.mit_zahl()
         .find(|e| e.gesucht.als_str() == gesucht)
         .unwrap()
         .wirkungen

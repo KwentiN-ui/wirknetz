@@ -34,8 +34,30 @@ pub fn Meldung(art: MeldungArt, text: String) -> impl IntoView {
 )]
 #[component]
 pub fn FehlerMeldung(fehler: FrageFehler) -> impl IntoView {
-    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> }
+    // Fehlt einer Stärke der Bezug und hat das Modell einen passenden Punkt, behebt ihn
+    // ein Knopf.
+    let knopf = match (&fehler, use_context::<PunktAnfrage>()) {
+        (
+            FrageFehler::OhneBezug {
+                passend: Some(p), ..
+            },
+            Some(anfrage),
+        ) => {
+            let p = p.clone();
+            let titel = format!("Punkt {p} als Bezug übernehmen");
+            Some(view! {
+                <button type="button" class="bezug" on:click=move |_| anfrage.0.set(Some(p.clone()))>{titel}</button>
+            })
+        }
+        _ => None,
+    };
+    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} }
 }
+
+/// Bitte an den Frage-Bereich, einen Punkt als Startpunkt (Bezug) zu nehmen und neu zu
+/// fragen; gesetzt vom Knopf an einem fehlenden Bezug.
+#[derive(Clone, Copy)]
+pub struct PunktAnfrage(pub RwSignal<Option<protokoll::PunktName>>);
 
 /// Hinweis auf nicht gezeigte Einträge einer begrenzten Liste.
 #[component]

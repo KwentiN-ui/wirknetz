@@ -64,8 +64,8 @@ fn umlaute_ueberstehen_den_weg() {
         ))
         .unwrap();
     let (e, e_ascii) = (
-        a.ergebnisse.first().unwrap(),
-        ascii.ergebnisse.first().unwrap(),
+        a.mit_zahl().next().unwrap(),
+        ascii.mit_zahl().next().unwrap(),
     );
     assert_eq!(e.gesucht, GroesseName::neu("ε"));
     assert!((e.wert / e_ascii.wert - 1.0).abs() < 1e-12);

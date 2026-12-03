@@ -141,6 +141,22 @@ pub struct BlockInfo {
     pub herkunft: Herkunft,
 }
 
+impl Antwort {
+    /// Die Ergebnisse mit Zahl, in der Reihenfolge der Frage.
+    pub fn mit_zahl(&self) -> impl Iterator<Item = &Ergebnis> {
+        self.ergebnisse
+            .iter()
+            .filter_map(crate::Fruehergebnis::mit_zahl)
+    }
+
+    /// Die Ergebnisse ohne Zahl, in der Reihenfolge der Frage.
+    pub fn ohne_zahl(&self) -> impl Iterator<Item = &crate::OhneZahl> {
+        self.ergebnisse
+            .iter()
+            .filter_map(crate::Fruehergebnis::ohne_zahl)
+    }
+}
+
 /// Warum ein Modell nicht geladen ist.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LadeFehler {
@@ -155,6 +171,16 @@ pub enum LadeFehler {
         zeile: usize,
         /// Meldung des Kerns.
         text: String,
+    },
+    /// Ein Stärke-Block enthält eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur
+    /// positive Größen.
+    StaerkeMitVorzeichen {
+        /// Zeile, ab 1 gezählt.
+        zeile: usize,
+        /// Der Block.
+        block: BlockName,
+        /// Die Größe mit Vorzeichen.
+        groesse: GroesseName,
     },
 }
 
@@ -268,6 +294,8 @@ pub struct Ergebnis {
     pub wert: f64,
     /// Wirkung jeder bekannten Größe des Ausschnitts.
     pub wirkungen: Liste<Wirkung>,
+    /// Wie genau der Wert gilt; auf Stärke eine Näherung um [`Antwort::bezug`].
+    pub kennzeichnung: crate::Kennzeichnung,
 }
 
 /// Eine Stütze: bekannte Größe mit ihrem Einfluss.
@@ -465,8 +493,14 @@ pub struct Antwort {
     pub start_auskunft: Startauskunft,
     /// Startpunkt, falls einer genannt war.
     pub start: Option<PunktName>,
-    /// Ergebnis je gesuchter Größe (Wert und Exponenten mit Waage).
-    pub ergebnisse: Vec<Ergebnis>,
+    /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage: mit Zahl (Wert und
+    /// Exponenten mit Waage) oder ohne Zahl (Tendenzen).
+    pub ergebnisse: Vec<crate::Fruehergebnis>,
+    /// Der Punkt, um den Werte mit Zahl genähert sind, wenn einer auf einer Stärke steht.
+    pub bezug: Option<PunktName>,
+    /// Was fehlt für Zahlen: Blöcke unterhalb von Stärke im Ausschnitt, in
+    /// Lösungsreihenfolge; leer, wenn jede gesuchte Größe eine Zahl hat.
+    pub heben: Vec<Blockkennung>,
     /// Stützen je gesuchter Größe.
     pub stuetzen: Vec<Stuetzen>,
     /// Reichweite je Nachweis.

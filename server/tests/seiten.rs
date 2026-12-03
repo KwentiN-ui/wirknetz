@@ -316,3 +316,27 @@ async fn faelle_mit_aktivem_fall_und_grenzabstand() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+const KRAN_FRUEH: &str = "/modell/kran_frueh?bekannt=Q:10000&bekannt=L:22&bekannt=HK:1\
+    &bekannt=v_h:0.13&bekannt=H_max:2&bekannt=R_zul:80000&bekannt=h:1&bekannt=b:0.5\
+    &bekannt=t_w:0.005757585914120929&bekannt=t_f:0.0058645107948606685&bekannt=a:2\
+    &bekannt=sig_y:235000000&bekannt=n_R:1.0849336447381461&bekannt=D_R:0.4\
+    &gesucht=eta_sig&gesucht=m_ges&start=Beispielkran";
+
+#[tokio::test]
+async fn fruehe_auslegung_mit_und_ohne_zahl() {
+    let app = anwendung(modelle()).await;
+    let (status, text) = hole(app, KRAN_FRUEH).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "m_ges = 4",
+        "Näherung um den Punkt Beispielkran, über Stärke-Blöcke: ",
+        "Katzmasse",
+        "keine Zahl, weil: ",
+        "gegenläufig",
+        "Widerstandsmoment",
+        "<h3>Was fehlt für Zahlen</h3>",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+}

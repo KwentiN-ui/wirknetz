@@ -86,8 +86,7 @@ fn n_am_abgleich(a: &AbgleichAntwort) -> f64 {
     });
     let antwort = bestand().frage(&frage).unwrap();
     antwort
-        .ergebnisse
-        .iter()
+        .mit_zahl()
         .find(|e| e.gesucht.als_str() == "N")
         .unwrap()
         .wert

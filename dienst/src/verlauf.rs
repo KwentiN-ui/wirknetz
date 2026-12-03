@@ -24,7 +24,7 @@ impl Bestand {
             geladen,
             geprueft,
             belegung,
-        } = self.bereite_vor(&anfrage.frage)?;
+        } = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ueber = geladen
             .modell
             .groesse_id(anfrage.ueber.als_str())

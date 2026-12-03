@@ -16,6 +16,7 @@ mod bild;
 mod fall;
 mod fehler;
 mod frage;
+mod frueh;
 mod herkunft;
 mod kennung;
 mod rechengang;
@@ -44,6 +45,7 @@ pub use frage::{
     Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig,
     zusatz_ist_ungleichung, zusatz_name,
 };
+pub use frueh::{Fruehergebnis, Kennzeichnung, OhneZahl, Tendenz, Tendenzzeile, Wissensform};
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{
     BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName, TeilName,

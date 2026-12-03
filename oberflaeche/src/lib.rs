@@ -20,6 +20,7 @@ mod bild;
 mod erkunden;
 mod faelle;
 pub mod format;
+mod frueh;
 mod liste;
 mod rechengang;
 mod teile;
