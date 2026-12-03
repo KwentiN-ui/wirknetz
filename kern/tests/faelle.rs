@@ -317,7 +317,11 @@ fn stufentabelle_erkennbar() {
     assert_eq!(tabelle.ziel(), id(&modell, "fF"));
     assert_eq!(tabelle.ueber(), id(&modell, "linienlast"));
     let grenzen: Vec<Stufengrenze> = tabelle.zeilen().iter().map(|z| z.grenze).collect();
-    let werte: Vec<Ausdruck> = tabelle.zeilen().iter().map(|z| z.wert.clone()).collect();
+    let werte: Vec<Ausdruck> = tabelle
+        .zeilen()
+        .iter()
+        .map(|z| z.wert(0).unwrap().clone())
+        .collect();
     assert_eq!(
         grenzen,
         [100.0, 200.0, 350.0, 500.0, 800.0, 1200.0, 1500.0, 2000.0].map(Stufengrenze::Bis)

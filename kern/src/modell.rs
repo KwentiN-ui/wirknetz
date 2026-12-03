@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
-use crate::id::{BlockId, DatenreiheId, GroesseId, Kennung, TeilId, TypVec};
+use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId, Kennung, TeilId, TypVec};
 use crate::kennlinie::Kennlinie;
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
@@ -123,6 +123,148 @@ pub enum Rand {
     Oben,
 }
 
+/// Toleranz, mit der ein Wert in einer [`Wertemenge`] liegt: absolut für ganze Zahlen,
+/// relativ für eine Liste.
+pub const TOLERANZ_MENGE: f64 = 1e-9;
+
+/// Welche Werte eine Größe annimmt. Innerhalb der Menge rechnet der Kern stetig; die Menge
+/// bestimmt, welche bekannten Werte erlaubt sind und welche Nachbarn eine Antwort nennt.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Wertemenge {
+    /// Jeder Wert (im Bereich).
+    #[default]
+    Stetig,
+    /// Ganze Zahlen im Bereich; eine Größe mit `Ganz` hat immer einen Bereich.
+    Ganz,
+    /// Die Werte einer Liste, streng steigend, nicht leer, alle im Bereich.
+    Liste(Arc<[f64]>),
+}
+
+impl Wertemenge {
+    /// `true` für [`Wertemenge::Stetig`].
+    #[must_use]
+    pub fn ist_stetig(&self) -> bool {
+        matches!(self, Self::Stetig)
+    }
+
+    /// Der erlaubte Wert, auf dem `wert` liegt (mit [`TOLERANZ_MENGE`]), sonst `None`.
+    /// Stetig: `wert` selbst, wenn er im Bereich liegt.
+    #[must_use]
+    pub fn trifft(&self, wert: f64, bereich: Option<Bereich>) -> Option<f64> {
+        let (darunter, darueber) = self.nachbarn(wert, bereich);
+        match (darunter, darueber) {
+            (Some(a), Some(b)) if a.total_cmp(&b).is_eq() => Some(a),
+            _ => None,
+        }
+    }
+
+    /// Die erlaubten Werte um `wert`: der größte nicht darüber und der kleinste nicht
+    /// darunter. Liegt `wert` auf einem erlaubten Wert, sind beide dieser Wert; am Rand der
+    /// Menge fehlt einer. Stetig: `wert` selbst, wenn er im Bereich liegt.
+    #[must_use]
+    pub fn nachbarn(&self, wert: f64, bereich: Option<Bereich>) -> (Option<f64>, Option<f64>) {
+        match self {
+            Self::Stetig => {
+                let drin = bereich.is_none_or(|b| b.enthaelt(wert)).then_some(wert);
+                (drin, drin)
+            }
+            Self::Ganz => {
+                let Some((unten, oben)) = bereich.and_then(ganze_grenzen) else {
+                    return (None, None);
+                };
+                let gerundet = wert.round();
+                let (a, b) = if (wert - gerundet).abs() <= TOLERANZ_MENGE {
+                    (gerundet, gerundet)
+                } else {
+                    (wert.floor(), wert.ceil())
+                };
+                let a = a.min(oben);
+                let b = b.max(unten);
+                (
+                    (a >= unten && a <= wert + TOLERANZ_MENGE).then_some(a),
+                    (b <= oben && b >= wert - TOLERANZ_MENGE).then_some(b),
+                )
+            }
+            Self::Liste(werte) => {
+                let nah = |v: f64| (wert - v).abs() <= TOLERANZ_MENGE * v.abs();
+                // Erster Wert, der nicht unter `wert` liegt.
+                let i = werte.partition_point(|&v| v < wert && !nah(v));
+                let darueber = werte.get(i).copied();
+                if let Some(v) = darueber
+                    && nah(v)
+                {
+                    return (Some(v), Some(v));
+                }
+                let darunter = i.checked_sub(1).and_then(|j| werte.get(j)).copied();
+                (darunter, darueber)
+            }
+        }
+    }
+
+    /// Die nächsten erlaubten Werte echt unter und echt über `wert`, für einen Schritt in
+    /// der Menge. Stetig: keine.
+    #[must_use]
+    pub fn schritte(&self, wert: f64, bereich: Option<Bereich>) -> (Option<f64>, Option<f64>) {
+        match self {
+            Self::Stetig => (None, None),
+            Self::Ganz => {
+                let Some((unten, oben)) = bereich.and_then(ganze_grenzen) else {
+                    return (None, None);
+                };
+                let a = (wert - TOLERANZ_MENGE).ceil() - 1.0;
+                let b = (wert + TOLERANZ_MENGE).floor() + 1.0;
+                (
+                    (a >= unten).then_some(a.min(oben)),
+                    (b <= oben).then_some(b.max(unten)),
+                )
+            }
+            Self::Liste(werte) => {
+                let nah = |v: f64| (wert - v).abs() <= TOLERANZ_MENGE * v.abs();
+                let unten = werte.iter().rev().find(|&&v| v < wert && !nah(v)).copied();
+                let oben = werte.iter().find(|&&v| v > wert && !nah(v)).copied();
+                (unten, oben)
+            }
+        }
+    }
+
+    /// Alle erlaubten Werte in `von..=bis`, aufsteigend; leer für stetig.
+    #[must_use]
+    pub fn werte_in(&self, bereich: Option<Bereich>, von: f64, bis: f64) -> Vec<f64> {
+        let (von, bis) = (von.min(bis), von.max(bis));
+        match self {
+            Self::Stetig => Vec::new(),
+            Self::Ganz => {
+                let Some((unten, oben)) = bereich.and_then(ganze_grenzen) else {
+                    return Vec::new();
+                };
+                let a = (von - TOLERANZ_MENGE).ceil().max(unten);
+                let b = (bis + TOLERANZ_MENGE).floor().min(oben);
+                let mut werte = Vec::new();
+                let mut k = a;
+                while k <= b {
+                    werte.push(k);
+                    k += 1.0;
+                }
+                werte
+            }
+            Self::Liste(werte) => werte
+                .iter()
+                .copied()
+                .filter(|&v| {
+                    v >= von - TOLERANZ_MENGE * v.abs() && v <= bis + TOLERANZ_MENGE * v.abs()
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Kleinste und größte ganze Zahl im Bereich, `None`, wenn keine darin liegt.
+fn ganze_grenzen(bereich: Bereich) -> Option<(f64, f64)> {
+    let unten = (bereich.untere() - TOLERANZ_MENGE).ceil();
+    let oben = (bereich.obere() + TOLERANZ_MENGE).floor();
+    (unten <= oben).then_some((unten, oben))
+}
+
 /// Eine Größe des Modells.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Groesse {
@@ -130,6 +272,7 @@ pub struct Groesse {
     einheit: String,
     art: Option<Art>,
     bereich: Option<Bereich>,
+    wertemenge: Wertemenge,
     beschreibung: Option<String>,
 }
 
@@ -142,8 +285,27 @@ impl Groesse {
             einheit: einheit.into(),
             art: None,
             bereich: None,
+            wertemenge: Wertemenge::Stetig,
             beschreibung: None,
         }
+    }
+
+    /// Setzt die Wertemenge. Geprüft wird sie beim Anlegen ([`ModellBauer::groesse`]).
+    #[must_use]
+    pub fn mit_wertemenge(mut self, wertemenge: Wertemenge) -> Self {
+        self.wertemenge = wertemenge;
+        self
+    }
+
+    /// Welche Werte die Größe annimmt.
+    #[must_use]
+    pub fn wertemenge(&self) -> &Wertemenge {
+        &self.wertemenge
+    }
+
+    /// Setzt die Wertemenge auf einen schon geprüften Wert.
+    pub(crate) fn setze_wertemenge(&mut self, wertemenge: Wertemenge) {
+        self.wertemenge = wertemenge;
     }
 
     /// Setzt die Art.
@@ -228,6 +390,32 @@ pub struct StaerkePort {
     pub exponent: f64,
 }
 
+/// Wie genau ein Block einen Zusammenhang kennt, vom schwächsten zum stärksten Wissen.
+/// Die Reihenfolge der Varianten ist die Ordnung: Eine Antwort ist nie genauer als ihr
+/// schwächster Block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Wissensform {
+    /// Die Größen hängen zusammen, mehr ist nicht bekannt (`abhaengig`).
+    Abhaengigkeit,
+    /// Bekannt ist, welche Größen gleich- und welche gegenläufig wirken (`waage`).
+    Richtung,
+    /// Bekannt sind die Exponenten eines Potenzgesetzes um einen Bezugspunkt (`staerke`).
+    Staerke,
+    /// Der volle Verlauf: Gleichung, Ungleichung, Fallblock oder Kennlinie.
+    Verlauf,
+}
+
+impl fmt::Display for Wissensform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Abhaengigkeit => "Abhängigkeit",
+            Self::Richtung => "Richtung",
+            Self::Staerke => "Stärke",
+            Self::Verlauf => "Verlauf",
+        })
+    }
+}
+
 /// Der Inhalt eines Blocks, genau eine Wissensform.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inhalt {
@@ -266,11 +454,56 @@ pub enum Inhalt {
     Faelle(Faelle),
     /// Kennlinie aus Stützpunkten (siehe [`crate::kennlinie`]).
     Kennlinie(Kennlinie),
+    /// Eine Spalte eines Katalogs: `groesse` ist der Wert der gewählten Zeile der Auswahl.
+    /// Der Katalog als Ganzes steht in [`Modell::kataloge`].
+    Katalogspalte {
+        /// Die Auswahl des Katalogs.
+        auswahl: AuswahlId,
+        /// Die Spaltengröße.
+        groesse: GroesseId,
+        /// Ihr Wert je Zeile der Auswahl, in deren Reihenfolge.
+        werte: Arc<[f64]>,
+    },
 }
 
 impl Inhalt {
-    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe nicht kennt.
-    pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+    /// Die Wissensform des Inhalts.
+    #[must_use]
+    pub fn wissensform(&self) -> Wissensform {
+        match self {
+            Self::Abhaengigkeit { .. } => Wissensform::Abhaengigkeit,
+            Self::Richtung { .. } => Wissensform::Richtung,
+            Self::Staerke { .. } => Wissensform::Staerke,
+            Self::Gleichung { .. }
+            | Self::Ungleichung { .. }
+            | Self::Faelle(_)
+            | Self::Kennlinie(_)
+            | Self::Katalogspalte { .. } => Wissensform::Verlauf,
+        }
+    }
+
+    /// Die Auswahlen, von denen der Inhalt abhängt.
+    #[must_use]
+    pub fn auswahlen(&self) -> Vec<AuswahlId> {
+        match self {
+            Self::Katalogspalte { auswahl, .. } => vec![*auswahl],
+            Self::Faelle(faelle) => faelle.auswahlen(),
+            Self::Abhaengigkeit { .. }
+            | Self::Richtung { .. }
+            | Self::Staerke { .. }
+            | Self::Gleichung { .. }
+            | Self::Ungleichung { .. }
+            | Self::Kennlinie(_) => Vec::new(),
+        }
+    }
+
+    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe oder `wahl`
+    /// eine Auswahl nicht kennt.
+    pub(crate) fn umbenannt(
+        &self,
+        neu: &impl Fn(GroesseId) -> Option<GroesseId>,
+        wahl: &impl Fn(AuswahlId) -> Option<AuswahlId>,
+    ) -> Option<Self> {
         let liste = |l: &[GroesseId]| l.iter().map(|g| neu(*g)).collect::<Option<Vec<_>>>();
         Some(match self {
             Self::Abhaengigkeit { ports } => Self::Abhaengigkeit {
@@ -299,8 +532,17 @@ impl Inhalt {
                 links: links.umbenannt(neu)?,
                 rechts: rechts.umbenannt(neu)?,
             },
-            Self::Faelle(faelle) => Self::Faelle(faelle.umbenannt(neu)?),
+            Self::Faelle(faelle) => Self::Faelle(faelle.umbenannt(neu, wahl)?),
             Self::Kennlinie(kennlinie) => Self::Kennlinie(kennlinie.umbenannt(neu)?),
+            Self::Katalogspalte {
+                auswahl,
+                groesse,
+                werte,
+            } => Self::Katalogspalte {
+                auswahl: wahl(*auswahl)?,
+                groesse: neu(*groesse)?,
+                werte: Arc::clone(werte),
+            },
         })
     }
 
@@ -318,6 +560,7 @@ impl Inhalt {
             }
             Self::Faelle(faelle) => faelle.groessen(),
             Self::Kennlinie(kennlinie) => vec![kennlinie.y(), kennlinie.x()],
+            Self::Katalogspalte { groesse, .. } => vec![*groesse],
         }
     }
 
@@ -356,6 +599,12 @@ impl Block {
     pub fn ports(&self) -> Vec<GroesseId> {
         self.inhalt.ports()
     }
+
+    /// Wissensform des Blocks.
+    #[must_use]
+    pub fn wissensform(&self) -> Wissensform {
+        self.inhalt.wissensform()
+    }
 }
 
 /// Ein benannter Satz von Werten für einige Größen.
@@ -363,6 +612,7 @@ impl Block {
 pub struct Punkt {
     name: String,
     werte: Vec<(GroesseId, f64)>,
+    wahlen: Vec<(AuswahlId, usize)>,
 }
 
 impl Punkt {
@@ -386,6 +636,94 @@ impl Punkt {
             .find(|(g, _)| *g == groesse)
             .map(|(_, w)| *w)
     }
+
+    /// Gewählte Zeilen (nach Nummer in der Auswahl) in der Reihenfolge der Angabe, jede
+    /// Auswahl höchstens einmal.
+    #[must_use]
+    pub fn wahlen(&self) -> &[(AuswahlId, usize)] {
+        &self.wahlen
+    }
+
+    /// Gewählte Zeile einer Auswahl in diesem Punkt.
+    #[must_use]
+    pub fn wahl(&self, auswahl: AuswahlId) -> Option<usize> {
+        self.wahlen
+            .iter()
+            .find(|(a, _)| *a == auswahl)
+            .map(|(_, z)| *z)
+    }
+}
+
+/// Eine Auswahl: eine Größe ohne Zahl, deren Wert einer ihrer Zeilennamen ist.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Auswahl {
+    name: String,
+    zeilen: Arc<[String]>,
+}
+
+impl Auswahl {
+    /// Name, im Modell eindeutig und verschieden von allen Größen; in einem Teil der Pfad.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Zeilennamen in der Reihenfolge der Angabe, eindeutig, mindestens einer.
+    #[must_use]
+    pub fn zeilen(&self) -> &[String] {
+        &self.zeilen
+    }
+
+    /// Nummer einer Zeile nach ihrem Namen.
+    #[must_use]
+    pub fn zeile(&self, name: &str) -> Option<usize> {
+        let name = gefaltet(name.trim());
+        self.zeilen.iter().position(|z| *z == name)
+    }
+
+    /// Name einer Zeile nach ihrer Nummer.
+    #[must_use]
+    pub fn zeilenname(&self, zeile: usize) -> Option<&str> {
+        self.zeilen.get(zeile).map(String::as_str)
+    }
+}
+
+/// Eine gewählte Zeile einer Auswahl.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Zeilenwahl {
+    /// Die Auswahl.
+    pub auswahl: AuswahlId,
+    /// Nummer der gewählten Zeile, ab 0.
+    pub zeile: usize,
+}
+
+/// Ein Katalog: eine Auswahl und je Spaltengröße ein Block
+/// ([`Inhalt::Katalogspalte`]), der sie auf den Wert der gewählten Zeile setzt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Katalog {
+    auswahl: AuswahlId,
+    spalten: Vec<(GroesseId, BlockId)>,
+}
+
+impl Katalog {
+    /// Die Auswahl des Katalogs; ihr Name ist der Name des Katalogs.
+    #[must_use]
+    pub fn auswahl(&self) -> AuswahlId {
+        self.auswahl
+    }
+
+    /// Je Spalte die Größe und ihr Block, in der Reihenfolge der Angabe.
+    #[must_use]
+    pub fn spalten(&self) -> &[(GroesseId, BlockId)] {
+        &self.spalten
+    }
+}
+
+/// Name des Blocks einer Katalogspalte: `Katalog (spalte)`. Kein gültiger Größenname und
+/// ohne Punkt, also nicht mit einem Pfad zu verwechseln.
+#[must_use]
+pub fn katalogspalte_name(katalog: &str, spalte: &str) -> String {
+    format!("{katalog} ({spalte})")
 }
 
 /// Ein Wert einer Datenreihe, wahlweise mit eigener Unschärfe.
@@ -585,6 +923,100 @@ pub enum ModellFehler {
         /// Name der Datenreihe.
         reihe: String,
     },
+    /// Ein Stärke-Block enthält eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur
+    /// positive Größen.
+    StaerkeMitVorzeichen {
+        /// Name des Blocks.
+        block: String,
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Eine Größe mit ganzen Zahlen hat keinen Bereich.
+    GanzOhneBereich {
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Die Wertemenge einer Größe ist leer: eine leere Liste oder ein Bereich ohne ganze Zahl.
+    MengeLeer {
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Die Liste einer Größe steigt nicht streng.
+    ListeNichtSteigend {
+        /// Name der Größe.
+        groesse: String,
+        /// Der Wert, der nicht über dem davor liegt.
+        wert: f64,
+        /// Der Wert davor.
+        vorher: f64,
+    },
+    /// Ein Wert der Liste einer Größe liegt nicht in ihrem Bereich.
+    ListeAusserhalbBereich {
+        /// Name der Größe.
+        groesse: String,
+        /// Der Wert.
+        wert: f64,
+    },
+    /// Eine Auswahl dieses Namens ist schon angelegt, oder eine Größe heißt so.
+    DoppelteAuswahl {
+        /// Der Name.
+        name: String,
+    },
+    /// Eine Auswahl oder ein Katalog hat keine Zeile.
+    AuswahlOhneZeile {
+        /// Name der Auswahl.
+        name: String,
+    },
+    /// Eine Auswahl oder ein Katalog nennt einen Zeilennamen mehrfach.
+    DoppelteZeile {
+        /// Name der Auswahl.
+        auswahl: String,
+        /// Der Zeilenname.
+        zeile: String,
+    },
+    /// Ein Zeilenname ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend
+    /// mit Buchstabe).
+    UngueltigeZeile {
+        /// Name der Auswahl.
+        auswahl: String,
+        /// Der Zeilenname.
+        zeile: String,
+    },
+    /// Ein Katalog hat keine Spalte.
+    KatalogOhneSpalte {
+        /// Name des Katalogs.
+        name: String,
+    },
+    /// Ein Katalog nennt eine Größe mehrfach als Spalte.
+    DoppelteKatalogspalte {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Eine Zeile eines Katalogs hat nicht so viele Werte, wie der Katalog Spalten hat.
+    KatalogzeileUnvollstaendig {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Der Zeilenname.
+        zeile: String,
+        /// Zahl der Spalten.
+        erwartet: usize,
+        /// Zahl der Werte.
+        gefunden: usize,
+    },
+    /// Eine Kennung einer Auswahl gehört nicht zu diesem Modell.
+    FremdeAuswahl {
+        /// Die Kennung.
+        auswahl: AuswahlId,
+    },
+    /// Ein Punkt wählt eine Zeile, die die Auswahl nicht hat, oder dieselbe Auswahl mehrfach.
+    FalscheWahl {
+        /// Name des Punkts.
+        punkt: String,
+        /// Name der Auswahl.
+        auswahl: String,
+    },
 }
 
 impl fmt::Display for ModellFehler {
@@ -652,6 +1084,107 @@ impl fmt::Display for ModellFehler {
                 f,
                 "Datenreihe \"{reihe}\" hat ihre Unschärfe je Spalte schon"
             ),
+            Self::StaerkeMitVorzeichen { block, groesse } => write!(
+                f,
+                "Block \"{block}\": Größe \"{groesse}\" hat ein Vorzeichen, eine Stärke verbindet nur positive Größen"
+            ),
+            Self::GanzOhneBereich { .. }
+            | Self::MengeLeer { .. }
+            | Self::ListeNichtSteigend { .. }
+            | Self::ListeAusserhalbBereich { .. }
+            | Self::DoppelteAuswahl { .. }
+            | Self::AuswahlOhneZeile { .. }
+            | Self::DoppelteZeile { .. }
+            | Self::UngueltigeZeile { .. }
+            | Self::KatalogOhneSpalte { .. }
+            | Self::DoppelteKatalogspalte { .. }
+            | Self::KatalogzeileUnvollstaendig { .. }
+            | Self::FremdeAuswahl { .. }
+            | Self::FalscheWahl { .. } => self.schreibe_diskret(f),
+        }
+    }
+}
+
+impl ModellFehler {
+    /// Meldungen zu Wertemengen, Auswahlen und Katalogen.
+    fn schreibe_diskret(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ModellFehler::GanzOhneBereich { groesse } => write!(
+                f,
+                "Größe \"{groesse}\" ist ganz und braucht einen Bereich, etwa 1..8"
+            ),
+            ModellFehler::MengeLeer { groesse } => {
+                write!(f, "Größe \"{groesse}\" hat keinen erlaubten Wert")
+            }
+            ModellFehler::ListeNichtSteigend {
+                groesse,
+                wert,
+                vorher,
+            } => write!(
+                f,
+                "Größe \"{groesse}\": {wert} liegt nicht über {vorher} davor, die Liste muss streng steigen"
+            ),
+            ModellFehler::ListeAusserhalbBereich { groesse, wert } => write!(
+                f,
+                "Größe \"{groesse}\": {wert} liegt nicht in ihrem Bereich"
+            ),
+            ModellFehler::DoppelteAuswahl { name } => write!(
+                f,
+                "Auswahl \"{name}\" ist doppelt angelegt oder heißt wie eine Größe"
+            ),
+            ModellFehler::AuswahlOhneZeile { name } => write!(f, "\"{name}\" hat keine Zeile"),
+            ModellFehler::DoppelteZeile { auswahl, zeile } => {
+                write!(f, "\"{auswahl}\" nennt die Zeile \"{zeile}\" mehrfach")
+            }
+            ModellFehler::UngueltigeZeile { auswahl, zeile } => write!(
+                f,
+                "\"{auswahl}\": \"{zeile}\" ist kein gültiger Zeilenname (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
+            ),
+            ModellFehler::KatalogOhneSpalte { name } => {
+                write!(f, "Katalog \"{name}\" hat keine Spalte")
+            }
+            ModellFehler::DoppelteKatalogspalte { katalog, groesse } => write!(
+                f,
+                "Katalog \"{katalog}\" nennt Größe \"{groesse}\" mehrfach als Spalte"
+            ),
+            ModellFehler::KatalogzeileUnvollstaendig {
+                katalog,
+                zeile,
+                erwartet,
+                gefunden,
+            } => write!(
+                f,
+                "Katalog \"{katalog}\", Zeile \"{zeile}\": {gefunden} Werte, der Katalog hat {erwartet} Spalten"
+            ),
+            ModellFehler::FremdeAuswahl { auswahl } => {
+                write!(f, "Kennung {auswahl:?} gehört nicht zu diesem Modell")
+            }
+            ModellFehler::FalscheWahl { punkt, auswahl } => write!(
+                f,
+                "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Auswahl oder doppelt"
+            ),
+            // Die übrigen schreibt `fmt` selbst.
+            ModellFehler::UngueltigerName { .. }
+            | ModellFehler::ZusammengesetztesZeichen { .. }
+            | ModellFehler::ReservierterName { .. }
+            | ModellFehler::DoppelteGroesse { .. }
+            | ModellFehler::DoppelterBlock { .. }
+            | ModellFehler::DoppelterPunkt { .. }
+            | ModellFehler::FremdeKennung { .. }
+            | ModellFehler::LeererBlock { .. }
+            | ModellFehler::DoppelterPort { .. }
+            | ModellFehler::BereichVerkehrt { .. }
+            | ModellFehler::NichtEndlich
+            | ModellFehler::DoppelterPunktwert { .. }
+            | ModellFehler::ZuVieleEintraege
+            | ModellFehler::DoppelteDatenreihe { .. }
+            | ModellFehler::DatenreiheOhneSpalte { .. }
+            | ModellFehler::DoppelteSpalte { .. }
+            | ModellFehler::FremdeDatenreihe { .. }
+            | ModellFehler::FalscheWertezahl { .. }
+            | ModellFehler::DatenNichtPositiv { .. }
+            | ModellFehler::DoppelteUnschaerfe { .. }
+            | ModellFehler::StaerkeMitVorzeichen { .. } => Ok(()),
         }
     }
 }
@@ -707,7 +1240,7 @@ pub(crate) fn pruefe_blockname(name: &str) -> Result<String, ModellFehler> {
 
 /// Prüft den Inhalt eines Blocks: mindestens eine Größe, keine doppelt, endliche Exponenten.
 /// `name_von` gibt den Namen einer Größe für die Meldung, `None` bei fremder Kennung.
-fn pruefe_inhalt<'a>(
+pub(crate) fn pruefe_inhalt<'a>(
     block: &str,
     inhalt: &Inhalt,
     name_von: &dyn Fn(GroesseId) -> Option<&'a str>,
@@ -734,6 +1267,77 @@ fn pruefe_inhalt<'a>(
         return Err(ModellFehler::NichtEndlich);
     }
     Ok(())
+}
+
+/// Prüft, dass ein Stärke-Block nur positive Größen verbindet. `groesse_von` gibt die
+/// Größe zur Kennung; fremde Kennungen prüft [`pruefe_inhalt`].
+pub(crate) fn pruefe_staerke<'a>(
+    block: &str,
+    inhalt: &Inhalt,
+    groesse_von: &dyn Fn(GroesseId) -> Option<&'a Groesse>,
+) -> Result<(), ModellFehler> {
+    let Inhalt::Staerke { ports } = inhalt else {
+        return Ok(());
+    };
+    for port in ports {
+        if let Some(groesse) = groesse_von(port.groesse)
+            && groesse.wertart() == Wertart::MitVorzeichen
+        {
+            return Err(ModellFehler::StaerkeMitVorzeichen {
+                block: block.to_owned(),
+                groesse: groesse.name().to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Prüft die Wertemenge einer Größe; eine Liste ohne Bereich gibt ihm ihre Enden.
+fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehler> {
+    let name = || groesse.name.clone();
+    match &groesse.wertemenge {
+        Wertemenge::Stetig => Ok(()),
+        Wertemenge::Ganz => {
+            let bereich = groesse
+                .bereich
+                .ok_or_else(|| ModellFehler::GanzOhneBereich { groesse: name() })?;
+            if ganze_grenzen(bereich).is_none() {
+                return Err(ModellFehler::MengeLeer { groesse: name() });
+            }
+            Ok(())
+        }
+        Wertemenge::Liste(werte) => {
+            let (Some(&erster), Some(&letzter)) = (werte.first(), werte.last()) else {
+                return Err(ModellFehler::MengeLeer { groesse: name() });
+            };
+            if werte.iter().any(|w| !w.is_finite()) {
+                return Err(ModellFehler::NichtEndlich);
+            }
+            for paar in werte.windows(2) {
+                if let [vorher, wert] = *paar
+                    && wert <= vorher
+                {
+                    return Err(ModellFehler::ListeNichtSteigend {
+                        groesse: name(),
+                        wert,
+                        vorher,
+                    });
+                }
+            }
+            match groesse.bereich {
+                Some(bereich) => {
+                    if let Some(&wert) = werte.iter().find(|w| !bereich.enthaelt(**w)) {
+                        return Err(ModellFehler::ListeAusserhalbBereich {
+                            groesse: name(),
+                            wert,
+                        });
+                    }
+                }
+                None => groesse.bereich = Some(Bereich::neu(erster, letzter)?),
+            }
+            Ok(())
+        }
+    }
 }
 
 /// `praefix.name` ohne den Umweg über `format!`.
@@ -919,6 +1523,7 @@ impl ModellBauer {
         if let Cow::Owned(name) = pruefe_groessenname(&groesse.name)? {
             groesse.name = name;
         }
+        pruefe_wertemenge(&mut groesse)?;
         self.groesse_anlegen(groesse, None)
     }
 
@@ -931,6 +1536,11 @@ impl ModellBauer {
     ) -> Result<GroesseId, ModellFehler> {
         let id = GroesseId::aus_nummer(self.modell.groessen.len())
             .ok_or(ModellFehler::ZuVieleEintraege)?;
+        if !self.modell.auswahl_namen.is_empty()
+            && self.modell.auswahl_namen.contains_key(&groesse.name)
+        {
+            return Err(ModellFehler::DoppelteGroesse { name: groesse.name });
+        }
         match self.modell.groesse_namen.entry(groesse.name.clone()) {
             Entry::Occupied(_) => return Err(ModellFehler::DoppelteGroesse { name: groesse.name }),
             Entry::Vacant(platz) => platz.insert(id),
@@ -966,6 +1576,13 @@ impl ModellBauer {
     pub(crate) fn setze_bereich(&mut self, id: GroesseId, bereich: Bereich) {
         if let Some(groesse) = self.modell.groessen.get_mut(id) {
             groesse.setze_bereich(bereich);
+        }
+    }
+
+    /// Setzt die Wertemenge einer angelegten Größe auf einen schon geprüften Wert.
+    pub(crate) fn setze_wertemenge(&mut self, id: GroesseId, wertemenge: Wertemenge) {
+        if let Some(groesse) = self.modell.groessen.get_mut(id) {
+            groesse.setze_wertemenge(wertemenge);
         }
     }
 
@@ -1027,6 +1644,7 @@ impl ModellBauer {
         teil: TeilId,
         praefix: &str,
         gebunden: &[Option<GroesseId>],
+        gebunden_wahl: &[Option<AuswahlId>],
     ) -> Result<(), ModellFehler> {
         let netz = &vorlage.modell;
         // Teile der Vorlage, Eltern vor Kindern.
@@ -1071,6 +1689,7 @@ impl ModellBauer {
                 self.alias(pfadname(praefix, name), *id)?;
             }
         }
+        let wahl = self.setze_auswahlen_ein(netz, praefix, gebunden_wahl)?;
         for ((_, innen), ziel) in netz.teile.iter().zip(&teile) {
             for (name, lokal) in &innen.gleichgesetzt {
                 if let Some(id) = neu.get(lokal.nummer()) {
@@ -1088,18 +1707,73 @@ impl ModellBauer {
                 .windows(2)
                 .any(|paar| matches!(paar, [a, b] if a == b))
         };
+        let mut bloecke: Vec<BlockId> = Vec::with_capacity(netz.bloecke.len());
         for ((_, block), herkunft) in netz.bloecke.iter().zip(&vorlage.bloecke) {
-            // `neu` hat einen Eintrag je Größe der Vorlage, der Fehler tritt nicht auf.
+            // `neu` und `wahl` haben einen Eintrag je Größe und Auswahl der Vorlage, der
+            // Fehler tritt nicht auf.
             let inhalt = block
                 .inhalt
-                .umbenannt(&|g| neu.get(g.nummer()).copied())
+                .umbenannt(&|g| neu.get(g.nummer()).copied(), &|a| {
+                    wahl.get(a.nummer()).copied()
+                })
                 .ok_or_else(|| ModellFehler::LeererBlock {
                     name: block.name.clone(),
                 })?;
             let name = pfadname(praefix, &block.name);
-            self.block_anlegen(name, inhalt, ursprung(herkunft), pruefen)?;
+            bloecke.push(self.block_anlegen(name, inhalt, ursprung(herkunft), pruefen)?);
+        }
+        for katalog in &netz.kataloge {
+            let spalten = katalog
+                .spalten
+                .iter()
+                .filter_map(|(g, b)| Some((*neu.get(g.nummer())?, *bloecke.get(b.nummer())?)))
+                .collect();
+            if let Some(&auswahl) = wahl.get(katalog.auswahl.nummer()) {
+                self.modell.kataloge.push(Katalog { auswahl, spalten });
+            }
         }
         Ok(())
+    }
+
+    /// Auswahlen einer Vorlage: gebundene übernehmen, übrige unter dem Pfadnamen neu
+    /// anlegen; dazu Pfade auf gebundene Auswahlen als zweite Namen. Gibt je Auswahl der
+    /// Vorlage (nach Nummer) die Auswahl im Modell.
+    fn setze_auswahlen_ein(
+        &mut self,
+        netz: &Modell,
+        praefix: &str,
+        gebunden_wahl: &[Option<AuswahlId>],
+    ) -> Result<Vec<AuswahlId>, ModellFehler> {
+        let mut wahl: Vec<AuswahlId> = Vec::with_capacity(netz.auswahlen.len());
+        for (lokal, auswahl) in netz.auswahlen.iter() {
+            if let Some(Some(aussen)) = gebunden_wahl.get(lokal.nummer()) {
+                wahl.push(*aussen);
+                continue;
+            }
+            wahl.push(self.auswahl_anlegen(Auswahl {
+                name: pfadname(praefix, &auswahl.name),
+                zeilen: Arc::clone(&auswahl.zeilen),
+            })?);
+        }
+        for (name, lokal) in &netz.auswahl_namen {
+            let eigen = netz.auswahlen.get(*lokal).is_some_and(|a| &a.name == name)
+                && gebunden_wahl
+                    .get(lokal.nummer())
+                    .is_none_or(Option::is_none);
+            if let (false, Some(id)) = (eigen, wahl.get(lokal.nummer())) {
+                match self.modell.auswahl_namen.entry(pfadname(praefix, name)) {
+                    Entry::Occupied(platz) => {
+                        return Err(ModellFehler::DoppelteAuswahl {
+                            name: platz.key().clone(),
+                        });
+                    }
+                    Entry::Vacant(platz) => {
+                        platz.insert(*id);
+                    }
+                }
+            }
+        }
+        Ok(wahl)
     }
 
     fn pruefe_kennung(&self, groesse: GroesseId) -> Result<&Groesse, ModellFehler> {
@@ -1137,6 +1811,8 @@ impl ModellBauer {
                 self.modell.groessen.get(g).map(Groesse::name)
             })?;
         }
+        // Auch in Bausteinen: Ein Port kann an eine Größe mit Vorzeichen gebunden sein.
+        pruefe_staerke(&name, &inhalt, &|g| self.modell.groessen.get(g))?;
         let id =
             BlockId::aus_nummer(self.modell.bloecke.len()).ok_or(ModellFehler::ZuVieleEintraege)?;
         match self.modell.block_namen.entry(name.clone()) {
@@ -1157,6 +1833,139 @@ impl ModellBauer {
         Ok(id)
     }
 
+    /// Kennung einer schon angelegten Auswahl.
+    #[must_use]
+    pub fn auswahl_id(&self, name: &str) -> Option<AuswahlId> {
+        self.modell.auswahl_id(name)
+    }
+
+    /// Auswahl zur Kennung.
+    #[must_use]
+    pub fn auswahl_von(&self, id: AuswahlId) -> Option<&Auswahl> {
+        self.modell.auswahlen.get(id)
+    }
+
+    /// Legt eine Auswahl mit ihren Zeilennamen an.
+    ///
+    /// # Errors
+    /// Ungültiger Name, Name einer Größe oder Auswahl, keine Zeile, ungültiger oder
+    /// doppelter Zeilenname.
+    pub fn auswahl(&mut self, name: &str, zeilen: Vec<String>) -> Result<AuswahlId, ModellFehler> {
+        let name = pruefe_groessenname(name)?.into_owned();
+        let mut geprueft: Vec<String> = Vec::with_capacity(zeilen.len());
+        for zeile in zeilen {
+            let zeile = gefaltet(zeile.trim()).into_owned();
+            if !ist_groessenname(&zeile) || kombinierendes_zeichen(&zeile).is_some() {
+                return Err(ModellFehler::UngueltigeZeile {
+                    auswahl: name,
+                    zeile,
+                });
+            }
+            if geprueft.contains(&zeile) {
+                return Err(ModellFehler::DoppelteZeile {
+                    auswahl: name,
+                    zeile,
+                });
+            }
+            geprueft.push(zeile);
+        }
+        if geprueft.is_empty() {
+            return Err(ModellFehler::AuswahlOhneZeile { name });
+        }
+        self.auswahl_anlegen(Auswahl {
+            name,
+            zeilen: geprueft.into(),
+        })
+    }
+
+    /// Legt eine geprüfte Auswahl an.
+    fn auswahl_anlegen(&mut self, auswahl: Auswahl) -> Result<AuswahlId, ModellFehler> {
+        if self.modell.groesse_namen.contains_key(&auswahl.name)
+            || self.modell.auswahl_namen.contains_key(&auswahl.name)
+        {
+            return Err(ModellFehler::DoppelteAuswahl { name: auswahl.name });
+        }
+        let name = auswahl.name.clone();
+        let id = self
+            .modell
+            .auswahlen
+            .anhaengen(auswahl)
+            .ok_or(ModellFehler::ZuVieleEintraege)?;
+        self.modell.auswahl_namen.insert(name, id);
+        Ok(id)
+    }
+
+    /// Legt einen Katalog an: die Auswahl `name` mit den Zeilennamen und je Spalte einen
+    /// Block `name (spalte)` ([`Inhalt::Katalogspalte`]). `zeilen` gibt je Zeile ihren
+    /// Namen und einen Wert je Spalte.
+    ///
+    /// # Errors
+    /// Wie [`ModellBauer::auswahl`], dazu keine Spalte, fremde oder doppelte Spalte,
+    /// unvollständige Zeile, nicht endlicher Wert.
+    pub fn katalog(
+        &mut self,
+        name: &str,
+        spalten: &[GroesseId],
+        zeilen: &[(String, Vec<f64>)],
+    ) -> Result<AuswahlId, ModellFehler> {
+        let katalog = pruefe_groessenname(name)?.into_owned();
+        if spalten.is_empty() {
+            return Err(ModellFehler::KatalogOhneSpalte { name: katalog });
+        }
+        let mut gesehen = BTreeSet::new();
+        for &g in spalten {
+            let eintrag = self.pruefe_kennung(g)?;
+            if !gesehen.insert(g) {
+                return Err(ModellFehler::DoppelteKatalogspalte {
+                    katalog,
+                    groesse: eintrag.name.clone(),
+                });
+            }
+        }
+        if zeilen.is_empty() {
+            return Err(ModellFehler::AuswahlOhneZeile { name: katalog });
+        }
+        for (zeile, werte) in zeilen {
+            if werte.len() != spalten.len() {
+                return Err(ModellFehler::KatalogzeileUnvollstaendig {
+                    katalog,
+                    zeile: zeile.clone(),
+                    erwartet: spalten.len(),
+                    gefunden: werte.len(),
+                });
+            }
+            if werte.iter().any(|w| !w.is_finite()) {
+                return Err(ModellFehler::NichtEndlich);
+            }
+        }
+        let namen = zeilen.iter().map(|(z, _)| z.clone()).collect();
+        let auswahl = self.auswahl(&katalog, namen)?;
+        let mut eintraege = Vec::with_capacity(spalten.len());
+        for (k, &groesse) in spalten.iter().enumerate() {
+            let werte: Arc<[f64]> = zeilen
+                .iter()
+                .map(|(_, w)| w.get(k).copied().ok_or(ModellFehler::NichtEndlich))
+                .collect::<Result<_, _>>()?;
+            let spalte = self.pruefe_kennung(groesse)?.name.clone();
+            let block = self.block_anlegen(
+                katalogspalte_name(&katalog, &spalte),
+                Inhalt::Katalogspalte {
+                    auswahl,
+                    groesse,
+                    werte,
+                },
+                None,
+                false,
+            )?;
+            eintraege.push((groesse, block));
+        }
+        self.modell.kataloge.push(Katalog {
+            auswahl,
+            spalten: eintraege,
+        });
+        Ok(auswahl)
+    }
+
     /// Legt einen Punkt an.
     ///
     /// # Errors
@@ -1165,6 +1974,20 @@ impl ModellBauer {
         &mut self,
         name: impl Into<String>,
         werte: Vec<(GroesseId, f64)>,
+    ) -> Result<(), ModellFehler> {
+        self.punkt_mit_wahlen(name, werte, Vec::new())
+    }
+
+    /// Legt einen Punkt mit Werten und gewählten Zeilen (nach Nummer) an.
+    ///
+    /// # Errors
+    /// Wie [`ModellBauer::punkt`], dazu fremde Auswahl, Zeile außerhalb der Auswahl oder
+    /// Auswahl mehrfach.
+    pub fn punkt_mit_wahlen(
+        &mut self,
+        name: impl Into<String>,
+        werte: Vec<(GroesseId, f64)>,
+        wahlen: Vec<(AuswahlId, usize)>,
     ) -> Result<(), ModellFehler> {
         let name = gefaltet(name.into().trim()).into_owned();
         pruefe_name(&name)?;
@@ -1184,7 +2007,25 @@ impl ModellBauer {
                 return Err(ModellFehler::NichtEndlich);
             }
         }
-        self.modell.punkte.push(Punkt { name, werte });
+        let mut gewaehlt = BTreeSet::new();
+        for &(auswahl, zeile) in &wahlen {
+            let eintrag = self
+                .modell
+                .auswahlen
+                .get(auswahl)
+                .ok_or(ModellFehler::FremdeAuswahl { auswahl })?;
+            if !gewaehlt.insert(auswahl) || zeile >= eintrag.zeilen.len() {
+                return Err(ModellFehler::FalscheWahl {
+                    punkt: name,
+                    auswahl: eintrag.name.clone(),
+                });
+            }
+        }
+        self.modell.punkte.push(Punkt {
+            name,
+            werte,
+            wahlen,
+        });
         Ok(())
     }
 
@@ -1342,9 +2183,55 @@ pub struct Modell {
     /// Je Block sein Ursprung in einem Teil, in der Reihenfolge der Kennungen.
     block_ursprung: Vec<Option<Ursprung>>,
     teile: TypVec<TeilId, TeilKnoten>,
+    auswahlen: TypVec<AuswahlId, Auswahl>,
+    auswahl_namen: HashMap<String, AuswahlId>,
+    kataloge: Vec<Katalog>,
 }
 
 impl Modell {
+    /// Alle Auswahlen.
+    #[must_use]
+    pub fn auswahlen(&self) -> &TypVec<AuswahlId, Auswahl> {
+        &self.auswahlen
+    }
+
+    /// Auswahl zur Kennung.
+    #[must_use]
+    pub fn auswahl(&self, id: AuswahlId) -> Option<&Auswahl> {
+        self.auswahlen.get(id)
+    }
+
+    /// Kennung einer Auswahl nach ihrem Namen (in einem Teil der Pfad, etwa `s1.Werkstoff`).
+    #[must_use]
+    pub fn auswahl_id(&self, name: &str) -> Option<AuswahlId> {
+        self.auswahl_namen
+            .get(gefaltet(name.trim()).as_ref())
+            .copied()
+    }
+
+    /// Alle Kataloge, in der Reihenfolge des Anlegens.
+    #[must_use]
+    pub fn kataloge(&self) -> &[Katalog] {
+        &self.kataloge
+    }
+
+    /// Der Katalog, zu dem ein Block als Spalte gehört.
+    #[must_use]
+    pub fn katalog_von(&self, block: BlockId) -> Option<&Katalog> {
+        let Inhalt::Katalogspalte { auswahl, .. } = self.block(block)?.inhalt() else {
+            return None;
+        };
+        self.kataloge
+            .iter()
+            .find(|k| k.auswahl == *auswahl && k.spalten.iter().any(|(_, b)| *b == block))
+    }
+
+    /// Name einer Auswahl oder ihre Kennung, für Meldungen.
+    pub(crate) fn auswahlname_oder_kennung(&self, id: AuswahlId) -> String {
+        self.auswahl(id)
+            .map_or_else(|| format!("{id:?}"), |a| a.name.clone())
+    }
+
     /// Alle Größen.
     #[must_use]
     pub fn groessen(&self) -> &TypVec<GroesseId, Groesse> {

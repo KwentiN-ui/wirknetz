@@ -112,8 +112,9 @@ pub struct Stufenzeile {
     pub fall: FallName,
     /// Die Grenze `bis`; `None` für `sonst`.
     pub bis: Option<f64>,
-    /// Der Wert der Zielgröße in dieser Stufe, als Formel.
-    pub wert: String,
+    /// Der Wert der Zielgröße in dieser Stufe als Formel, je Spalte einer; ohne Spalten
+    /// genau einer.
+    pub werte: Vec<String>,
 }
 
 /// Eine Stufentabelle `stufen Name: ziel ueber ueber`.
@@ -123,6 +124,8 @@ pub struct StufenInfo {
     pub ziel: GroesseName,
     /// Die Größe, über der die Tabelle steht.
     pub ueber: GroesseName,
+    /// Bei `je Auswahl` die Namen der Spalten (Zeilen der Auswahl); sonst leer.
+    pub spalten: Vec<String>,
     /// Die Zeilen in ihrer Reihenfolge, eine je Fall.
     pub zeilen: Liste<Stufenzeile>,
 }

@@ -288,18 +288,35 @@ fn stufentabelle(t: &StufenInfo, aktiv: &FallName) -> AnyView {
             let grenze = z
                 .bis
                 .map_or_else(|| "sonst".to_owned(), |b| format!("bis {}", knapp(b)));
+            let werte = z
+                .werte
+                .iter()
+                .map(|w| view! { <td class="zahl"><code>{w.clone()}</code></td> })
+                .collect_view();
             view! {
                 <tr class:aktiv=ist>
                     <td>{grenze}</td>
-                    <td class="zahl"><code>{z.wert.clone()}</code></td>
+                    {werte}
                 </tr>
             }
         })
         .collect_view();
+    // Ohne Spalten eine Spalte der Zielgröße; mit `je Auswahl` eine je Zeile der Auswahl.
+    let kopf = if t.spalten.is_empty() {
+        vec![t.ziel.to_string()]
+    } else {
+        t.spalten
+            .iter()
+            .map(|s| format!("{} {s}", t.ziel))
+            .collect()
+    }
+    .into_iter()
+    .map(|k| view! { <th>{k}</th> })
+    .collect_view();
     view! {
         <table class="stufen">
             <thead>
-                <tr><th>{t.ueber.to_string()}</th><th>{t.ziel.to_string()}</th></tr>
+                <tr><th>{t.ueber.to_string()}</th>{kopf}</tr>
             </thead>
             <tbody>{zeilen}</tbody>
         </table>

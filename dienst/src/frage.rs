@@ -99,19 +99,25 @@ impl Bestand {
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(name.clone())))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut belegung = match &frage.start {
-            Some(name) => Belegung::aus_punkt(
+        let start = match &frage.start {
+            Some(name) => Some(
                 modell
                     .punkt(name.als_str())
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Punkt(name.clone())))?,
             ),
-            None => Belegung::neu(),
+            None => None,
         };
+        let mut belegung = start.map_or_else(Belegung::neu, Belegung::aus_punkt);
         for (g, w) in werte.iter() {
             belegung.setze(g, w);
         }
 
+        // Der Startpunkt ist der Bezug der Stärke-Blöcke.
         let kern_frage = kern_frage.mit_nachweisen(nachweise);
+        let kern_frage = match start {
+            Some(punkt) => kern_frage.mit_bezug(punkt),
+            None => kern_frage,
+        };
         let geprueft = geladen
             .struktur
             .pruefe(&kern_frage)
@@ -381,7 +387,10 @@ impl<'g> Uebersetzer<'g> {
                 Zusatzinhalt::Kennlinie(k) => Some(k),
                 Zusatzinhalt::Gleichung { .. }
                 | Zusatzinhalt::Ungleichung { .. }
-                | Zusatzinhalt::Faelle(_) => None,
+                | Zusatzinhalt::Faelle(_)
+                | Zusatzinhalt::Abhaengigkeit { .. }
+                | Zusatzinhalt::Richtung { .. }
+                | Zusatzinhalt::Staerke { .. } => None,
             },
         }
     }
@@ -621,7 +630,10 @@ pub(crate) fn faelle_von<'m>(
             Zusatzinhalt::Faelle(f) => Some(f),
             Zusatzinhalt::Gleichung { .. }
             | Zusatzinhalt::Ungleichung { .. }
-            | Zusatzinhalt::Kennlinie(_) => None,
+            | Zusatzinhalt::Kennlinie(_)
+            | Zusatzinhalt::Abhaengigkeit { .. }
+            | Zusatzinhalt::Richtung { .. }
+            | Zusatzinhalt::Staerke { .. } => None,
         },
     }
 }
@@ -635,6 +647,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     };
     match f {
         RechenFehler::FehlenderWert { name }
+        | RechenFehler::NichtInMenge { name, .. }
         | RechenFehler::NichtEndlich { name }
         | RechenFehler::NichtPositiv { name, .. }
         | RechenFehler::AusserhalbBereich { name, .. } => rechnen(&[name], &[]),
@@ -697,6 +710,12 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             let alle: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&[], &alle)
         }
+        RechenFehler::OhneBezug { block, fehlend, .. } => {
+            let g: Vec<&String> = fehlend.iter().collect();
+            rechnen(&g, &[block])
+        }
+        // Eine Auswahl ist keine Größe des Protokolls; der Text nennt sie.
+        RechenFehler::WahlFehlt { .. } => rechnen(&[], &[]),
         RechenFehler::Intern => FrageFehler::Intern { text },
     }
 }

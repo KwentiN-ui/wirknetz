@@ -203,6 +203,19 @@ impl Schreiber<'_, '_> {
                     .collect::<Result<_, FrageFehler>>()?,
                 ast_des_orts: *ast_des_orts,
             },
+            // Das Protokoll kennt die Näherung um den Bezug noch nicht; lieber keine Formel
+            // als eine, die allgemein gültig aussieht.
+            wirknetz_kern::Gueltigkeit::NaheBezug { .. } => {
+                return Err(FrageFehler::Intern {
+                    text: "Formeln aus Stärke-Blöcken zeigt der Dienst noch nicht".to_owned(),
+                });
+            }
+            // Ebenso die Wahl einer Zeile eines Katalogs.
+            wirknetz_kern::Gueltigkeit::FuerDieWahl { .. } => {
+                return Err(FrageFehler::Intern {
+                    text: "Formeln aus Katalogen zeigt der Dienst noch nicht".to_owned(),
+                });
+            }
         })
     }
 

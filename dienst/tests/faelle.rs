@@ -151,7 +151,8 @@ fn fallstand_mit_lesbarem_fall_und_grenzabstand() {
     let zeile = stufen.zeilen.eintraege().first().unwrap();
     assert_eq!(zeile.fall.als_str(), "bis 100");
     assert_eq!(zeile.bis, Some(100.0));
-    assert_eq!(zeile.wert, "3.22");
+    assert_eq!(zeile.werte, ["3.22"]);
+    assert!(stufen.spalten.is_empty());
     assert_eq!(liste.gesamt(), 8);
     let erster = liste.eintraege().first().unwrap();
     assert_eq!(erster.name.als_str(), "bis 100");

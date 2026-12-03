@@ -658,7 +658,8 @@ impl<'a, 'm> Bild<'a, 'm> {
                         wirknetz_kern::Inhalt::Abhaengigkeit { .. } => BlockForm::Abhaengigkeit,
                         wirknetz_kern::Inhalt::Richtung { .. } => BlockForm::Waage,
                         wirknetz_kern::Inhalt::Staerke { .. } => BlockForm::Staerke,
-                        wirknetz_kern::Inhalt::Gleichung { .. } => BlockForm::Gleichung,
+                        wirknetz_kern::Inhalt::Gleichung { .. }
+                        | wirknetz_kern::Inhalt::Katalogspalte { .. } => BlockForm::Gleichung,
                     },
                     Blockkennung::Zusatz(id) => {
                         match self.frage.zusatzbloecke().get(id)?.inhalt() {
@@ -668,6 +669,11 @@ impl<'a, 'm> Bild<'a, 'm> {
                                 BlockForm::Ungleichung
                             }
                             wirknetz_kern::Zusatzinhalt::Gleichung { .. } => BlockForm::Gleichung,
+                            wirknetz_kern::Zusatzinhalt::Abhaengigkeit { .. } => {
+                                BlockForm::Abhaengigkeit
+                            }
+                            wirknetz_kern::Zusatzinhalt::Richtung { .. } => BlockForm::Waage,
+                            wirknetz_kern::Zusatzinhalt::Staerke { .. } => BlockForm::Staerke,
                         }
                     }
                 };
