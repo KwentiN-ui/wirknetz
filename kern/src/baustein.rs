@@ -23,12 +23,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
+use crate::bibliothek::Sicht;
 use crate::id::{AuswahlId, GroesseId, Kennung};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, normalform, roh};
 use crate::modell::{
     Art, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge, pruefe_groessenname,
 };
-use crate::textstelle::{Element, Fundort, Karte, Spanne, umfasst};
+use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, umfasst};
 
 /// Fehler an Bausteinen und Teilen, als [`LeseUrsache::Baustein`] gemeldet.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,21 +74,21 @@ pub enum BausteinFehler {
     /// Gleichsetzen nennt innen eine Größe, die der Baustein nicht hat.
     GleichsetzenInnenUnbekannt {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Der Name im Baustein.
         name: String,
     },
     /// Gleichsetzen nennt außen eine Größe, die im umgebenden Sichtbereich nicht angelegt ist.
     GleichsetzenAussenUnbekannt {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Der Name außen.
         name: String,
     },
     /// Gleichgesetzte Größen haben verschiedene Einheiten.
     EinheitUngleich {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Größe im Baustein.
         innen: String,
         /// Größe außen.
@@ -98,7 +99,7 @@ pub enum BausteinFehler {
     /// Die Bereiche gleichgesetzter Größen haben keinen gemeinsamen Wert.
     BereichLeer {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Größe im Baustein.
         innen: String,
         /// Größe außen.
@@ -109,7 +110,7 @@ pub enum BausteinFehler {
     /// er für die Größe außen.
     WertartUngleich {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Größe im Baustein.
         innen: String,
         /// Größe außen.
@@ -121,7 +122,7 @@ pub enum BausteinFehler {
     /// Größe im Baustein eine Art, gilt die (fehlende) Art außen.
     ArtWiderspruch {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Größe im Baustein.
         innen: String,
         /// Ihre Art.
@@ -134,7 +135,7 @@ pub enum BausteinFehler {
     /// Dieselbe Größe im Baustein ist zweimal gleichgesetzt.
     InnenDoppelt {
         /// Das Teil.
-        teil: String,
+        teil: Box<str>,
         /// Die Größe im Baustein.
         name: String,
     },
@@ -157,7 +158,7 @@ pub enum BausteinFehler {
     /// übergeben, oder an etwas, das keine Auswahl ist.
     AuswahlUngleich {
         /// Name des Teils.
-        teil: String,
+        teil: Box<str>,
         /// Name der Auswahl im Baustein.
         innen: String,
         /// Name außen.
@@ -166,7 +167,7 @@ pub enum BausteinFehler {
     /// Gleichgesetzte Größen haben verschiedene Wertemengen (ganz, Liste).
     WertemengeUngleich {
         /// Name des Teils.
-        teil: String,
+        teil: Box<str>,
         /// Name der Größe im Baustein.
         innen: String,
         /// Name der Größe außen.
@@ -301,6 +302,8 @@ pub(crate) struct RohBaustein<'a> {
     pub(crate) name: String,
     /// Der Name im Text.
     pub(crate) name_stueck: &'a str,
+    /// Datei des Bausteins.
+    pub(crate) datei: Datei,
     /// Zeile von `baustein`.
     pub(crate) zeile: usize,
     /// Zeile von `ende` (fehlt sie, die letzte Zeile des Bausteins).
@@ -321,7 +324,8 @@ pub(crate) struct Gliederung<'a> {
 }
 
 /// Was in einem Baustein nicht stehen darf (Schreibweise ohne Umlaut).
-const VERBOTEN_IM_BAUSTEIN: [&str; 5] = ["baustein", "punkt", "daten", "unschaerfe", "zeile"];
+const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
+    ["baustein", "punkt", "daten", "unschaerfe", "zeile", "nutze"];
 
 /// Teilt die Zeilen in Bausteine und den Rest. Prüft `baustein` und `ende`, doppelte
 /// Bausteine und Verbotenes im Baustein. Ein Baustein mit Fehler wird als `kaputt`
@@ -377,6 +381,7 @@ pub(crate) fn gliedere<'a>(
                     RohBaustein {
                         name,
                         name_stueck,
+                        datei: zeile.datei,
                         zeile: zeile.nummer,
                         ende: zeile.nummer,
                         zeilen: Vec::new(),
@@ -516,9 +521,10 @@ pub(crate) fn lies_teil_kopf(rest: &str) -> Result<TeilKopf<'_>, Roh<'_>> {
 /// werden `kaputt`.
 pub(crate) fn pruefe_kreise(
     bausteine: &mut [RohBaustein<'_>],
+    sicht: &Sicht,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
-    while let Some((kreis, stueck)) = finde_kreis(bausteine) {
+    while let Some((kreis, stueck)) = finde_kreis(bausteine, sicht) {
         let namen = kreis
             .iter()
             .filter_map(|k| bausteine.get(*k).map(|b| b.name.clone()))
@@ -535,7 +541,7 @@ pub(crate) fn pruefe_kreise(
 
 /// Ein Kreis unter den heilen Bausteinen: die Bausteine (der erste zuletzt noch einmal)
 /// und der Name des Bausteins in der `teil`-Zeile, die ihn schließt.
-fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>]) -> Option<(Vec<usize>, &'a str)> {
+fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>], sicht: &Sicht) -> Option<(Vec<usize>, &'a str)> {
     let index: HashMap<&str, usize> = bausteine
         .iter()
         .enumerate()
@@ -554,8 +560,9 @@ fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>]) -> Option<(Vec<usize>, &'a str
                 .filter(|z| z.wort == "teil")
                 .filter_map(|z| {
                     let kopf = lies_teil_kopf(z.rest).ok()?;
-                    let ziel = index.get(gefaltet(kopf.baustein).as_ref())?;
-                    Some((*ziel, kopf.baustein))
+                    let ziel = *index.get(gefaltet(kopf.baustein).as_ref())?;
+                    let datei = bausteine.get(ziel)?.datei;
+                    sicht.sieht(b.datei, datei).then_some((ziel, kopf.baustein))
                 })
                 .collect()
         })
@@ -608,39 +615,44 @@ fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>]) -> Option<(Vec<usize>, &'a str
 /// Die gelesenen Bausteine als Vorlagen, dazu die Zeilen aller Bausteine der Datei.
 #[derive(Default)]
 pub(crate) struct Vorlagen {
-    /// Je Baustein der Datei seine Zeile und, sobald fehlerfrei gelesen, seine Vorlage.
-    bausteine: HashMap<String, (usize, Option<Vorlage>)>,
+    /// Je Baustein seine Datei, seine Zeile und, sobald fehlerfrei gelesen, seine Vorlage.
+    bausteine: HashMap<String, (Datei, usize, Option<Vorlage>)>,
+    sicht: Sicht,
 }
 
 impl Vorlagen {
     /// Kennt die Namen und Zeilen aller Bausteine, noch ohne Vorlage.
-    pub(crate) fn neu(bausteine: &[RohBaustein<'_>]) -> Self {
+    pub(crate) fn neu(bausteine: &[RohBaustein<'_>], sicht: Sicht) -> Self {
         Self {
             bausteine: bausteine
                 .iter()
-                .map(|b| (b.name.clone(), (b.zeile, None)))
+                .map(|b| (b.name.clone(), (b.datei, b.zeile, None)))
                 .collect(),
+            sicht,
         }
     }
 
     /// Legt die gelesene Vorlage eines Bausteins ab.
     pub(crate) fn ablegen(&mut self, name: &str, vorlage: Modell) {
         let vorlage = Vorlage::neu(name, vorlage);
-        if let Some((_, platz)) = self.bausteine.get_mut(name) {
+        if let Some((_, _, platz)) = self.bausteine.get_mut(name) {
             *platz = Some(vorlage);
         }
     }
 
-    /// Vorlage für ein Teil in Zeile `zeile`. Der Baustein muss vorher stehen; ein
-    /// fehlerhafter Baustein hat keine Vorlage und gilt als unbekannt.
-    fn finde(&self, name: &str, zeile: usize) -> Result<&Vorlage, BausteinFehler> {
+    /// Vorlage für ein Teil in Zeile `zeile` der Datei `datei`. Ein Baustein derselben
+    /// Datei muss vorher stehen, einer aus einer anderen Datei muss in einer Datei stehen,
+    /// die diese nutzt; ein fehlerhafter Baustein hat keine Vorlage und gilt als unbekannt.
+    fn finde(&self, name: &str, datei: Datei, zeile: usize) -> Result<&Vorlage, BausteinFehler> {
         let name = gefaltet(name);
         match self.bausteine.get(name.as_ref()) {
-            Some((steht, Some(vorlage))) if *steht < zeile => Ok(vorlage),
-            Some((steht, _)) if *steht >= zeile => Err(BausteinFehler::BausteinSpaeter {
-                name: name.into_owned(),
-                zeile: *steht,
-            }),
+            Some((d, steht, _)) if *d == datei && *steht >= zeile => {
+                Err(BausteinFehler::BausteinSpaeter {
+                    name: name.into_owned(),
+                    zeile: *steht,
+                })
+            }
+            Some((d, _, Some(vorlage))) if self.sicht.sieht(datei, *d) => Ok(vorlage),
             Some(_) | None => Err(BausteinFehler::UnbekannterBaustein {
                 name: name.into_owned(),
             }),
@@ -660,7 +672,7 @@ pub(crate) fn lies_teil<'a>(
     bauer: &mut ModellBauer,
     vorlagen: &Vorlagen,
     teile: &mut HashSet<Cow<'a, str>>,
-    karte: &Karte<'_>,
+    karten: &Karten<'_>,
     verdorben: &mut bool,
 ) -> Result<(), Roh<'a>> {
     let kopf = lies_teil_kopf(zeile.rest)?;
@@ -677,7 +689,7 @@ pub(crate) fn lies_teil<'a>(
         }));
     }
     let vorlage = vorlagen
-        .finde(kopf.baustein, zeile.nummer)
+        .finde(kopf.baustein, zeile.datei, zeile.nummer)
         .an(kopf.baustein)?;
     let netz = vorlage.modell();
 
@@ -701,7 +713,7 @@ pub(crate) fn lies_teil<'a>(
             roh(
                 innen,
                 BausteinFehler::GleichsetzenInnenUnbekannt {
-                    teil: name.to_string(),
+                    teil: name.to_string().into(),
                     name: innen.to_owned(),
                 },
             )
@@ -710,7 +722,7 @@ pub(crate) fn lies_teil<'a>(
             roh(
                 aussen,
                 BausteinFehler::GleichsetzenAussenUnbekannt {
-                    teil: name.to_string(),
+                    teil: name.to_string().into(),
                     name: aussen.to_owned(),
                 },
             )
@@ -724,7 +736,7 @@ pub(crate) fn lies_teil<'a>(
             return Err(roh(
                 innen,
                 BausteinFehler::GleichsetzenInnenUnbekannt {
-                    teil: name.into_owned(),
+                    teil: name.into_owned().into(),
                     name: innen.to_owned(),
                 },
             ));
@@ -733,7 +745,7 @@ pub(crate) fn lies_teil<'a>(
             return Err(roh(
                 innen,
                 BausteinFehler::InnenDoppelt {
-                    teil: name.into_owned(),
+                    teil: name.into_owned().into(),
                     name: i.name().to_owned(),
                 },
             ));
@@ -741,7 +753,7 @@ pub(crate) fn lies_teil<'a>(
         *platz = Some(aussen_id);
         if i.einheit() != a.einheit() {
             return Err(am_paar(BausteinFehler::EinheitUngleich {
-                teil: name.into_owned(),
+                teil: name.into_owned().into(),
                 innen: i.name().to_owned(),
                 aussen: a.name().to_owned(),
                 einheiten: Box::new([i.einheit().to_owned(), a.einheit().to_owned()]),
@@ -752,7 +764,7 @@ pub(crate) fn lies_teil<'a>(
             && art != art_aussen
         {
             return Err(am_paar(BausteinFehler::ArtWiderspruch {
-                teil: name.into_owned(),
+                teil: name.into_owned().into(),
                 innen: i.name().to_owned(),
                 art_innen: art,
                 aussen: a.name().to_owned(),
@@ -767,7 +779,7 @@ pub(crate) fn lies_teil<'a>(
             (Wertemenge::Stetig, _) => None,
             (Wertemenge::Ganz | Wertemenge::Liste(_), Wertemenge::Ganz | Wertemenge::Liste(_)) => {
                 return Err(am_paar(BausteinFehler::WertemengeUngleich {
-                    teil: name.into_owned(),
+                    teil: name.into_owned().into(),
                     innen: i.name().to_owned(),
                     aussen: a.name().to_owned(),
                 }));
@@ -787,7 +799,7 @@ pub(crate) fn lies_teil<'a>(
     bauer.fundort(
         Element::Teil(teil),
         Fundort {
-            name: karte.stelle(kopf.name),
+            name: karten.stelle(kopf.name),
             zeilen: Spanne {
                 erste: zeile.nummer,
                 letzte: zeile.nummer,
@@ -816,7 +828,7 @@ fn binde_auswahl(
 ) -> Result<(), BausteinFehler> {
     let innen_name = netz.auswahl(innen).map_or("", |a| a.name()).to_owned();
     let ungleich = || BausteinFehler::AuswahlUngleich {
-        teil: teil.to_owned(),
+        teil: teil.to_owned().into(),
         innen: innen_name.clone(),
         aussen: aussen.to_owned(),
     };
@@ -825,7 +837,7 @@ fn binde_auswahl(
             ungleich()
         } else {
             BausteinFehler::GleichsetzenAussenUnbekannt {
-                teil: teil.to_owned(),
+                teil: teil.to_owned().into(),
                 name: aussen.to_owned(),
             }
         }
@@ -840,7 +852,7 @@ fn binde_auswahl(
     let platz = gebunden.get_mut(innen.nummer()).ok_or_else(ungleich)?;
     if platz.is_some() {
         return Err(BausteinFehler::InnenDoppelt {
-            teil: teil.to_owned(),
+            teil: teil.to_owned().into(),
             name: innen_name,
         });
     }
@@ -855,7 +867,7 @@ fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, Lese
         (Some(bi), Some(ba)) => {
             if bi.wertart() != ba.wertart() {
                 return Err(BausteinFehler::WertartUngleich {
-                    teil: teil.to_owned(),
+                    teil: teil.to_owned().into(),
                     innen: i.name().to_owned(),
                     aussen: a.name().to_owned(),
                     wertarten: [bi.wertart(), ba.wertart()],
@@ -871,7 +883,7 @@ fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, Lese
             };
             if leer {
                 return Err(BausteinFehler::BereichLeer {
-                    teil: teil.to_owned(),
+                    teil: teil.to_owned().into(),
                     innen: i.name().to_owned(),
                     aussen: a.name().to_owned(),
                 }

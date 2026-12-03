@@ -2273,6 +2273,18 @@ impl Modell {
         self.fundorte.von(element)
     }
 
+    /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach
+    /// [`crate::textstelle::Datei::nummer`]: die gelesene Datei (leer), dann die über
+    /// `nutze` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
+    #[must_use]
+    pub fn dateien(&self) -> &[String] {
+        &self.fundorte.dateien
+    }
+
+    pub(crate) fn setze_dateien(&mut self, dateien: Vec<String>) {
+        self.fundorte.dateien = dateien;
+    }
+
     /// Alle Auswahlen.
     #[must_use]
     pub fn auswahlen(&self) -> &TypVec<AuswahlId, Auswahl> {

@@ -429,11 +429,11 @@ fn fall_6_lesefehler_mit_zeile() {
     ));
     assert!(matches!(
         baustein_fehler(&mit("teil g: Glied (z = y)")),
-        (6, B::GleichsetzenInnenUnbekannt { teil, name }) if teil == "g" && name == "z"
+        (6, B::GleichsetzenInnenUnbekannt { teil, name }) if &*teil == "g" && name == "z"
     ));
     assert!(matches!(
         baustein_fehler(&mit("teil g: Glied (x = q)")),
-        (6, B::GleichsetzenAussenUnbekannt { teil, name }) if teil == "g" && name == "q"
+        (6, B::GleichsetzenAussenUnbekannt { teil, name }) if &*teil == "g" && name == "q"
     ));
     assert!(matches!(
         baustein_fehler(&mit("groesse q [s]\nteil g: Glied (x = q)")),

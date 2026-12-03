@@ -24,17 +24,18 @@
 //! Stellen der Datei (etwa weil ein Name noch fehlt) verhindern sie nicht; eine Datei darf
 //! während des Bearbeitens unfertig sein.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
+use crate::bibliothek::{KeineQuelle, Quelle, lade};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
-    lies_modell_alles, normalform, ohne_kommentar,
+    lies_modell_alles_mit, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
-use crate::textstelle::Stelle;
+use crate::textstelle::{Datei, Stelle};
 
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +62,8 @@ pub enum Elementart {
     Baustein,
     /// `ende` eines Bausteins.
     Ende,
+    /// `nutze` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
+    Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
     Unbekannt,
 }
@@ -219,6 +222,8 @@ pub struct Quelltext {
     stuecke: Vec<Stueck>,
     /// Zeilenende der Datei (`\n` oder `\r\n`), für neue Zeilen.
     zeilenende: &'static str,
+    /// Die Texte der genutzten Dateien nach Pfad, wie beim Lesen geladen.
+    bibliothek: BTreeMap<String, String>,
 }
 
 /// Eine Zeile mit ihrem Zeilenende.
@@ -250,6 +255,7 @@ fn kopfart(wort: &str) -> Elementart {
         "zeile" => Elementart::Messung,
         "baustein" => Elementart::Baustein,
         "ende" => Elementart::Ende,
+        "nutze" => Elementart::Nutze,
         _ => Elementart::Unbekannt,
     }
 }
@@ -259,6 +265,7 @@ fn kopfname(art: Elementart, rest: &str) -> String {
     let name = match art {
         Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
         Elementart::Ende | Elementart::Unbekannt => "",
+        Elementart::Nutze => return rest.trim().trim_matches('"').to_owned(),
         _ => rest.split_once(':').map_or("", |(n, _)| n.trim()),
     };
     gefaltet(name).into_owned()
@@ -343,10 +350,26 @@ impl Quelltext {
     /// erst [`Quelltext::modell`]. Linear in der Länge des Texts.
     #[must_use]
     pub fn lies(text: &str) -> Self {
+        Self::lies_mit(text, &KeineQuelle)
+    }
+
+    /// Liest einen Text, der mit `nutze` andere Dateien nutzt, und hält deren Texte aus
+    /// `quelle` fest: [`Quelltext::modell`] und die Prüfung der Änderungen lesen sie von
+    /// dort, nicht erneut aus der Quelle. Eine Datei, die erst eine Änderung nutzt, fehlt
+    /// also; dann den Quelltext neu lesen.
+    #[must_use]
+    pub fn lies_mit(text: &str, quelle: &dyn Quelle) -> Self {
         let zeilenende = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let bibliothek = lade(text, quelle)
+            .dateien
+            .into_iter()
+            .skip(1)
+            .map(|d| (d.pfad, d.text.into_owned()))
+            .collect();
         Self {
             stuecke: gliedere(&rohzeilen(text), None),
             zeilenende,
+            bibliothek,
         }
     }
 
@@ -363,7 +386,7 @@ impl Quelltext {
     /// Liest das Modell aus dem Quelltext, mit allen Fehlern.
     #[must_use]
     pub fn modell(&self) -> Gelesen {
-        lies_modell_alles(&self.schreibe())
+        lies_modell_alles_mit(&self.schreibe(), &self.bibliothek)
     }
 
     /// Die Stücke in der Reihenfolge der Datei.
@@ -447,12 +470,10 @@ impl Quelltext {
         let mut kandidat = self.stuecke.clone();
         kandidat.splice(von..bis, neu);
         let text: String = kandidat.iter().map(|s| s.text.as_str()).collect();
-        let gelesen = lies_modell_alles(&text);
-        if let Some(fehler) = gelesen
-            .fehler
-            .into_iter()
-            .find(|f| (erste..erste + zeilen).contains(&f.stelle.zeile))
-        {
+        let gelesen = lies_modell_alles_mit(&text, &self.bibliothek);
+        if let Some(fehler) = gelesen.fehler.into_iter().find(|f| {
+            f.stelle.datei == Datei::HAUPT && (erste..erste + zeilen).contains(&f.stelle.zeile)
+        }) {
             return Err(Aenderungsfehler::Lesen(LeseFehler {
                 stelle: Stelle {
                     zeile: fehler.stelle.zeile + 1 - erste,

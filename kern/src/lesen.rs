@@ -14,6 +14,7 @@
 //! daten <Name>: a, b
 //! unschaerfe <Name>: 0.25, -
 //! zeile <Name>: 21.5, 0.030±0.005
+//! nutze "<pfad>"
 //! baustein <Name>
 //! teil <name>: <Baustein> (innen = außen, ...)
 //! ende
@@ -58,7 +59,8 @@
 //! `teil`. Ein Teil verwendet einen Baustein, der vor ihm steht; seine Größen und Blöcke
 //! heißen dann `teil.name`. Gleichgesetzte Größen in Klammern sind die Größen außen. Pfade
 //! wie `s1.z1` stehen überall, wo ein Größenname steht. Den Baum der Teile und die
-//! Herkunft jeder Größe gibt das [`Modell`] heraus.
+//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `nutze "pfad"` kommen Bausteine
+//! aus anderen Dateien dazu ([`crate::bibliothek`], [`lies_modell_mit`]).
 //!
 //! Schlüsselwörter mit Umlaut gehen in beiden Schreibweisen: `größe`, `wählbar`,
 //! `unschärfe`, `abhängig`, `stärke` neben `groesse`, `waehlbar`, `unschaerfe`,
@@ -96,10 +98,11 @@ pub(crate) fn normalform(wort: &str) -> &str {
         .map_or(wort, |(ohne, _)| ohne)
 }
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::ausdruck::{self, Ausdruck, FormelFehler, gefaltet, lies_zahl};
-use crate::baustein::{self, BausteinFehler, Vorlagen};
+use crate::baustein::{self, BausteinFehler, RohBaustein, Vorlagen};
+use crate::bibliothek::{self, KeineQuelle, Ladung, NutzeFehler, Quelle};
 use crate::fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Stufe, Stufengrenze, Stufenspalten,
     Stufentabelle, Vergleichsart,
@@ -110,7 +113,7 @@ use crate::modell::{
     Art, Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
     Wertemenge, Zeilenwahl, Zelle,
 };
-use crate::textstelle::{Element, Fundort, Karte, Spanne, Stelle, umfasst};
+use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, Stelle, umfasst};
 
 /// Seite einer Gleichung oder Ungleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,6 +287,8 @@ pub enum LeseUrsache {
     Modell(ModellFehler),
     /// Fehler an Bausteinen und Teilen.
     Baustein(BausteinFehler),
+    /// Fehler an `nutze` und genutzten Dateien.
+    Nutze(NutzeFehler),
     /// Ab [`HOECHSTENS_FEHLER`] Fehlern liest [`lies_modell_alles`] nicht weiter; dieser
     /// Eintrag steht dann zuletzt.
     WeitereAusgelassen,
@@ -322,8 +327,12 @@ pub struct Gelesen {
     /// Das Modell ohne die fehlerhaften Elemente; `None`, wenn das Lesen abgebrochen ist
     /// ([`HOECHSTENS_FEHLER`]) oder ein Teil nur halb eingesetzt werden konnte.
     pub modell: Option<Modell>,
-    /// Die Fehler in der Reihenfolge des Texts, je fehlerhaftem Element höchstens einer.
+    /// Die Fehler in der Reihenfolge des Texts, je fehlerhaftem Element höchstens einer;
+    /// die der gelesenen Datei zuerst, dann die der genutzten Dateien.
     pub fehler: Vec<LeseFehler>,
+    /// Die Pfade der gelesenen Dateien nach [`Datei::nummer`]: die gelesene Datei selbst
+    /// (leer) und die genutzten (relativ zu ihrem Ordner).
+    pub dateien: Vec<String>,
 }
 
 impl fmt::Display for LeseUrsache {
@@ -435,6 +444,7 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::Modell(fehler) => write!(f, "{fehler}"),
             Self::Baustein(fehler) => write!(f, "{fehler}"),
+            Self::Nutze(fehler) => write!(f, "{fehler}"),
             Self::WeitereAusgelassen => write!(f, "weitere Fehler ausgelassen"),
         }
     }
@@ -456,6 +466,7 @@ impl Error for LeseFehler {
             LeseUrsache::Formel { fehler, .. } => Some(fehler),
             LeseUrsache::Modell(fehler) => Some(fehler),
             LeseUrsache::Baustein(fehler) => Some(fehler),
+            LeseUrsache::Nutze(fehler) => Some(fehler),
             LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
@@ -508,6 +519,8 @@ impl From<ModellFehler> for LeseUrsache {
 /// Eine Zeile ohne Kommentar. Alle Texte sind Stücke des gelesenen Texts.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Zeile<'a> {
+    /// Datei der Zeile.
+    pub(crate) datei: Datei,
     /// Nummer, ab 1.
     pub(crate) nummer: usize,
     /// Erstes Wort.
@@ -519,7 +532,7 @@ pub(crate) struct Zeile<'a> {
 }
 
 /// Die Zeilen eines Texts ohne Kommentare und Leerzeilen.
-pub(crate) fn zerlege(text: &str) -> Vec<Zeile<'_>> {
+pub(crate) fn zerlege(text: &str, datei: Datei) -> Vec<Zeile<'_>> {
     text.lines()
         .enumerate()
         .filter_map(|(nummer, zeile)| {
@@ -529,6 +542,7 @@ pub(crate) fn zerlege(text: &str) -> Vec<Zeile<'_>> {
             }
             let (wort, rest) = erstes_wort(ganz);
             Some(Zeile {
+                datei,
                 nummer: nummer + 1,
                 wort,
                 rest,
@@ -590,7 +604,7 @@ enum Namensart {
 
 /// Sammelt die Fehler einer Datei und merkt sich, welche Elemente fehlen.
 pub(crate) struct Sammler<'k, 'a> {
-    pub(crate) karte: &'k Karte<'a>,
+    pub(crate) karten: &'k Karten<'a>,
     modus: Modus,
     fehler: Vec<LeseFehler>,
     /// Art und gefalteter Name der fehlerhaften Elemente im laufenden Sichtbereich.
@@ -604,9 +618,9 @@ pub(crate) struct Sammler<'k, 'a> {
 }
 
 impl<'k, 'a> Sammler<'k, 'a> {
-    fn neu(karte: &'k Karte<'a>, modus: Modus) -> Self {
+    fn neu(karten: &'k Karten<'a>, modus: Modus) -> Self {
         Self {
-            karte,
+            karten,
             modus,
             fehler: Vec::new(),
             namen: HashSet::new(),
@@ -728,17 +742,17 @@ impl<'k, 'a> Sammler<'k, 'a> {
             LeseUrsache::Formel { fehler, .. } => {
                 let zeichen = fehler.stelle();
                 let rest = roh.stueck.chars().count().saturating_sub(zeichen);
-                self.karte
+                self.karten
                     .stelle_in(roh.stueck, zeichen, formel_laenge(fehler).min(rest))
             }
-            _ => self.karte.stelle(roh.stueck),
+            _ => self.karten.stelle(roh.stueck),
         }
     }
 
     /// Fundort eines Elements mit dem Namen `name` über die Zeilen `erste` bis `letzte`.
     pub(crate) fn fundort(&self, name: &str, erste: usize, letzte: usize) -> Fundort {
         Fundort {
-            name: self.karte.stelle(name),
+            name: self.karten.stelle(name),
             zeilen: Spanne { erste, letzte },
             teile: Box::default(),
         }
@@ -764,20 +778,32 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
     }
 }
 
-/// Liest ein Modell aus dem Textformat.
+/// Liest ein Modell aus dem Textformat. Eine `nutze`-Zeile ist hier ein Fehler (die Datei
+/// fehlt), siehe [`lies_modell_mit`].
 ///
 /// # Errors
 /// Der erste [`LeseFehler`] mit Stelle und Ursache, in der Reihenfolge, in der der Leser
 /// die Zeilen durchgeht (Bausteine, dann Größen und Auswahlen, Kataloge, Teile, zuletzt
 /// Blöcke, Punkte und Datenreihen).
 pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
-    let Gelesen { modell, fehler } = lies(text, Modus::Erster);
+    lies_modell_mit(text, &KeineQuelle)
+}
+
+/// Liest ein Modell, das mit `nutze` Bausteine aus anderen Dateien verwendet; deren Text
+/// kommt aus `quelle` ([`crate::bibliothek`]).
+///
+/// # Errors
+/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `nutze`-Zeilen zuerst. Den
+/// Pfad zur Datei eines Fehlers nennt [`lies_modell_alles_mit`].
+pub fn lies_modell_mit(text: &str, quelle: &dyn Quelle) -> Result<Modell, LeseFehler> {
+    let Gelesen { modell, fehler, .. } = lies(text, quelle, Modus::Erster);
     match (fehler.into_iter().next(), modell) {
         (None, Some(modell)) => Ok(modell),
         (Some(fehler), _) => Err(fehler),
         // Ohne Fehler gibt es immer ein Modell; der Zweig bleibt für den Typ.
         (None, None) => Err(LeseFehler {
             stelle: Stelle {
+                datei: Datei::HAUPT,
                 zeile: 1,
                 spalte: 1,
                 laenge: 0,
@@ -794,7 +820,15 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
 /// ganz ausgelassen. Das Modell aus dem Rest kommt mit, siehe [`Gelesen::modell`].
 #[must_use]
 pub fn lies_modell_alles(text: &str) -> Gelesen {
-    let mut gelesen = lies(text, Modus::Alle);
+    lies_modell_alles_mit(text, &KeineQuelle)
+}
+
+/// Wie [`lies_modell_alles`] mit Bausteinen aus anderen Dateien ([`lies_modell_mit`]). Die
+/// Fehler der gelesenen Datei stehen zuerst, danach die jeder genutzten Datei; den Pfad zu
+/// [`Stelle::datei`] nennt [`Gelesen::dateien`].
+#[must_use]
+pub fn lies_modell_alles_mit(text: &str, quelle: &dyn Quelle) -> Gelesen {
+    let mut gelesen = lies(text, quelle, Modus::Alle);
     // Die Durchgänge des Lesers folgen nicht der Reihenfolge des Texts; ein Abbruch nach
     // zu vielen Fehlern bleibt zuletzt.
     let ende = match gelesen.fehler.last() {
@@ -806,26 +840,91 @@ pub fn lies_modell_alles(text: &str) -> Gelesen {
     gelesen
 }
 
-fn lies(text: &str, modus: Modus) -> Gelesen {
-    let karte = Karte::neu(text);
-    let mut sammler = Sammler::neu(&karte, modus);
-    let modell = lies_mit(text, &mut sammler).ok().flatten();
+fn lies(text: &str, quelle: &dyn Quelle, modus: Modus) -> Gelesen {
+    let ladung = bibliothek::lade(text, quelle);
+    let karten = Karten::neu(ladung.dateien.iter().map(|d| d.text.as_ref()));
+    let mut sammler = Sammler::neu(&karten, modus);
+    let modell = lies_mit(&ladung, &mut sammler).ok();
     let modell = modell.filter(|_| match modus {
         Modus::Erster => sammler.fehler.is_empty(),
         Modus::Alle => !sammler.verdorben,
     });
+    let fehler = sammler.fehler;
     Gelesen {
         modell,
-        fehler: sammler.fehler,
+        fehler,
+        dateien: ladung.dateien.into_iter().map(|d| d.pfad).collect(),
     }
 }
 
-fn lies_mit(text: &str, sammler: &mut Sammler<'_, '_>) -> Result<Option<Modell>, Abbruch> {
-    let zeilen = zerlege(text);
-    let mut gliederung = baustein::gliedere(&zeilen, sammler)?;
-    baustein::pruefe_kreise(&mut gliederung.bausteine, sammler)?;
-    let mut vorlagen = Vorlagen::neu(&gliederung.bausteine);
-    for roh in &gliederung.bausteine {
+/// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
+/// (jede Datei nach denen, die sie nutzt) und die Zeilen der gelesenen Datei außerhalb von
+/// Bausteinen. Eine genutzte Datei darf außerhalb von Bausteinen nur `nutze` enthalten; ein
+/// Baustein, dessen Name schon in einer anderen Datei vorkommt, fällt weg.
+fn gliedere_alle<'a>(
+    ladung: &'a Ladung<'_>,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<(Vec<RohBaustein<'a>>, Vec<Zeile<'a>>), Abbruch> {
+    let mut bausteine: Vec<RohBaustein<'a>> = Vec::new();
+    let mut herkunft: HashMap<String, usize> = HashMap::new();
+    let mut wurzel = Vec::new();
+    for &nummer in &ladung.reihenfolge {
+        let Some(datei) = ladung.dateien.get(nummer) else {
+            continue;
+        };
+        let zeilen = zerlege(&datei.text, Datei(nummer));
+        let gliederung = baustein::gliedere(&zeilen, sammler)?;
+        if nummer == Datei::HAUPT.nummer() {
+            wurzel = gliederung.wurzel;
+        } else {
+            for zeile in &gliederung.wurzel {
+                if normalform(zeile.wort) != "nutze" {
+                    sammler.melde(roh(
+                        zeile.wort,
+                        NutzeFehler::NurBausteine {
+                            wort: zeile.wort.to_owned(),
+                        },
+                    ))?;
+                }
+            }
+        }
+        for gelesen in gliederung.bausteine {
+            if let Some(&erste) = herkunft.get(&gelesen.name) {
+                let pfad = ladung
+                    .dateien
+                    .get(erste)
+                    .map(|d| d.pfad.clone())
+                    .unwrap_or_default();
+                sammler.melde(roh(
+                    gelesen.name_stueck,
+                    NutzeFehler::BausteinInZweiDateien {
+                        name: gelesen.name.clone(),
+                        dateien: Box::new([pfad, datei.pfad.clone()]),
+                    },
+                ))?;
+                continue;
+            }
+            herkunft.insert(gelesen.name.clone(), nummer);
+            bausteine.push(gelesen);
+        }
+    }
+    Ok((bausteine, wurzel))
+}
+
+fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell, Abbruch> {
+    for fehler in &ladung.fehler {
+        let stueck = ladung
+            .dateien
+            .get(fehler.datei)
+            .and_then(|d| d.text.get(fehler.von..fehler.bis))
+            .unwrap_or_default();
+        sammler.melde(roh(stueck, fehler.ursache.clone()))?;
+    }
+    let (mut bausteine, wurzel) = gliedere_alle(ladung, sammler)?;
+    let sicht = ladung.sicht();
+    baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
+    let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
+    for roh in &bausteine {
         sammler.neuer_bereich();
         let vorher = sammler.anzahl();
         let mut bauer = ModellBauer::neu();
@@ -840,14 +939,16 @@ fn lies_mit(text: &str, sammler: &mut Sammler<'_, '_>) -> Result<Option<Modell>,
     }
     sammler.neuer_bereich();
     let mut bauer = ModellBauer::neu();
-    for roh in &gliederung.bausteine {
+    for roh in &bausteine {
         bauer.fundort(
             Element::Baustein(&roh.name),
             sammler.fundort(roh.name_stueck, roh.zeile, roh.ende),
         );
     }
-    lies_bereich(&gliederung.wurzel, &mut bauer, &vorlagen, sammler)?;
-    Ok(Some(bauer.fertig()))
+    lies_bereich(&wurzel, &mut bauer, &vorlagen, sammler)?;
+    let mut modell = bauer.fertig();
+    modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
+    Ok(modell)
 }
 
 /// Ein gelesener Katalog vor dem Anlegen: Kopfzeile und seine Zeilen.
@@ -896,7 +997,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 kataloge.push((*zeile, zeilen.get(anfang..naechste).unwrap_or_default()));
             }
             "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" | "faelle" | "stufen"
-            | "kennlinie" => {}
+            | "kennlinie" | "nutze" => {}
             _ if Fallzeile::von(zeile.wort).is_some() || ist_stuetzpunkt(zeile.wort) => {}
             andere => sammler.melde(roh(
                 zeile.wort,
@@ -946,7 +1047,7 @@ fn lies_bereich(
                 bauer,
                 vorlagen,
                 &mut teile,
-                sammler.karte,
+                sammler.karten,
                 &mut verdorben,
             );
             sammler.verdorben |= verdorben;
@@ -1086,6 +1187,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "kennlinie"
             | "baustein"
             | "ende"
+            | "nutze"
     ) || Fallzeile::von(wort).is_some()
         || ist_stuetzpunkt(wort)
 }
@@ -1610,7 +1712,7 @@ pub(crate) fn lies_kennlinie_text<'a>(
     text: &'a str,
     finde: &dyn Fn(&str) -> Option<GroesseId>,
 ) -> Result<Option<(&'a str, Kennlinie)>, LeseUrsache> {
-    let zeilen = zerlege(text);
+    let zeilen = zerlege(text, Datei::HAUPT);
     let Some((kopf, punkte)) = zeilen.split_first() else {
         return Ok(None);
     };
@@ -1636,7 +1738,7 @@ pub(crate) fn lies_fallblock_text<'a>(
     text: &'a str,
     namen: &Namen<'_>,
 ) -> Result<Option<(&'a str, Faelle)>, LeseUrsache> {
-    let zeilen = zerlege(text);
+    let zeilen = zerlege(text, Datei::HAUPT);
     let Some((kopf, rest)) = zeilen.split_first() else {
         return Ok(None);
     };

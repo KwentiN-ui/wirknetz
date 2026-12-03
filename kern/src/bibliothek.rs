@@ -1,0 +1,386 @@
+//! Bausteine aus anderen Dateien: `nutze "pfad"`.
+//!
+//! ```text
+//! nutze "bibliothek/stufe.wn"
+//! ```
+//! macht die Bausteine einer anderen Datei verwendbar. Der Kern liest selbst keine Dateien:
+//! [`crate::lies_modell_mit`] fragt eine [`Quelle`] nach dem Text zu einem Pfad.
+//!
+//! - Pfade stehen in Anführungszeichen und gelten relativ zur nutzenden Datei, getrennt mit
+//!   `/` (auch unter Windows). `.` und `..` sind erlaubt, aber nicht über den Ordner der
+//!   gelesenen Datei hinaus; absolute Pfade und `\` sind Fehler. Die Quelle bekommt den
+//!   Pfad relativ zum Ordner der gelesenen Datei, ohne `.` und `..`.
+//! - Eine genutzte Datei enthält nur Bausteine und eigene `nutze`-Zeilen.
+//! - Eine Datei sieht ihre eigenen Bausteine (die vor dem Teil stehen) und die Bausteine der
+//!   Dateien, die sie selbst nutzt, nicht die der Dateien, die jene nutzen.
+//! - Kreise aus `nutze` sind ein Fehler, der den Kreis nennt.
+//! - Dieselbe Datei über zwei Wege wird einmal gelesen; ihre Bausteine sind dieselben. Zwei
+//!   verschiedene Bausteine gleichen Namens in zwei Dateien sind ein Fehler, der beide
+//!   Dateien nennt.
+//! - `nutze` steht nur außerhalb von Bausteinen.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+use std::error::Error;
+use std::fmt;
+
+use crate::lesen::{LeseUrsache, erstes_wort, normalform, ohne_kommentar};
+use crate::textstelle::Datei;
+
+/// Woher der Leser den Text einer genutzten Datei bekommt.
+pub trait Quelle {
+    /// Der Text der Datei unter `pfad` (relativ zum Ordner der gelesenen Datei, mit `/`);
+    /// `None`, wenn es sie nicht gibt oder sie nicht lesbar ist.
+    fn text(&self, pfad: &str) -> Option<String>;
+}
+
+/// Eine Quelle ohne Dateien: Jede `nutze`-Zeile nennt eine fehlende Datei.
+pub struct KeineQuelle;
+
+impl Quelle for KeineQuelle {
+    fn text(&self, _pfad: &str) -> Option<String> {
+        None
+    }
+}
+
+impl<S: std::hash::BuildHasher> Quelle for HashMap<String, String, S> {
+    fn text(&self, pfad: &str) -> Option<String> {
+        self.get(pfad).cloned()
+    }
+}
+
+impl Quelle for BTreeMap<String, String> {
+    fn text(&self, pfad: &str) -> Option<String> {
+        self.get(pfad).cloned()
+    }
+}
+
+/// Fehler an `nutze`-Zeilen und genutzten Dateien, als [`LeseUrsache::Nutze`] gemeldet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NutzeFehler {
+    /// Nach `nutze` steht nicht genau ein Pfad in Anführungszeichen.
+    PfadFehlt,
+    /// Der Pfad ist leer, absolut oder enthält `\`.
+    UngueltigerPfad {
+        /// Der Pfad, wie er dasteht.
+        pfad: String,
+    },
+    /// Der Pfad führt mit `..` über den Ordner der gelesenen Datei hinaus.
+    UeberDieWurzel {
+        /// Der Pfad, wie er dasteht.
+        pfad: String,
+    },
+    /// Die Quelle kennt die Datei nicht.
+    DateiFehlt {
+        /// Der Pfad relativ zum Ordner der gelesenen Datei.
+        pfad: String,
+    },
+    /// Dateien nutzen sich im Kreis.
+    Kreis {
+        /// Die Dateien des Kreises (relativ zum Ordner der gelesenen Datei, die gelesene
+        /// Datei selbst als leerer Pfad), die erste steht auch am Ende.
+        dateien: Vec<String>,
+    },
+    /// In einer genutzten Datei steht etwas anderes als Bausteine und `nutze`.
+    NurBausteine {
+        /// Das erste Wort der Zeile.
+        wort: String,
+    },
+    /// Zwei verschiedene Bausteine gleichen Namens in zwei Dateien.
+    BausteinInZweiDateien {
+        /// Der Name, gefaltet.
+        name: String,
+        /// Die Datei des ersten und die des zweiten.
+        dateien: Box<[String; 2]>,
+    },
+}
+
+impl fmt::Display for NutzeFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let datei = |pfad: &str| {
+            if pfad.is_empty() {
+                "die gelesene Datei".to_owned()
+            } else {
+                format!("\"{pfad}\"")
+            }
+        };
+        match self {
+            Self::PfadFehlt => write!(
+                f,
+                "nach nutze fehlt der Pfad in Anführungszeichen, etwa nutze \"bibliothek/stufe.wn\""
+            ),
+            Self::UngueltigerPfad { pfad } => write!(
+                f,
+                "Pfad \"{pfad}\" ist leer, absolut oder enthält \\; Pfade sind relativ und mit / getrennt"
+            ),
+            Self::UeberDieWurzel { pfad } => write!(
+                f,
+                "Pfad \"{pfad}\" führt mit .. über den Ordner der gelesenen Datei hinaus"
+            ),
+            Self::DateiFehlt { pfad } => write!(f, "Datei \"{pfad}\" gibt es nicht"),
+            Self::Kreis { dateien } => {
+                let kreis: Vec<String> = dateien.iter().map(|d| datei(d)).collect();
+                write!(f, "Dateien nutzen sich im Kreis: {}", kreis.join(" → "))
+            }
+            Self::NurBausteine { wort } => write!(
+                f,
+                "\"{wort}\" in einer genutzten Datei: sie darf nur Bausteine und nutze enthalten"
+            ),
+            Self::BausteinInZweiDateien { name, dateien } => {
+                let [erste, zweite] = dateien.as_ref();
+                write!(
+                    f,
+                    "Baustein \"{name}\" steht in {} und in {}",
+                    datei(erste),
+                    datei(zweite)
+                )
+            }
+        }
+    }
+}
+
+impl Error for NutzeFehler {}
+
+impl From<NutzeFehler> for LeseUrsache {
+    fn from(fehler: NutzeFehler) -> Self {
+        Self::Nutze(fehler)
+    }
+}
+
+/// Eine Datei, die das Modell liest.
+pub(crate) struct Geladen<'t> {
+    /// Pfad relativ zum Ordner der gelesenen Datei; leer für sie selbst.
+    pub(crate) pfad: String,
+    pub(crate) text: Cow<'t, str>,
+    /// Nummern der Dateien, die sie nutzt.
+    pub(crate) nutzt: Vec<usize>,
+}
+
+/// Ein Fehler beim Laden, als Bytes in einer Datei, bis die Karten stehen.
+pub(crate) struct Ladefehler {
+    pub(crate) datei: usize,
+    pub(crate) von: usize,
+    pub(crate) bis: usize,
+    pub(crate) ursache: NutzeFehler,
+}
+
+/// Alle Dateien eines Modells: die gelesene als erste, die genutzten danach.
+pub(crate) struct Ladung<'t> {
+    pub(crate) dateien: Vec<Geladen<'t>>,
+    /// Die Dateien so geordnet, dass jede nach allen steht, die sie nutzt; die gelesene
+    /// zuletzt.
+    pub(crate) reihenfolge: Vec<usize>,
+    pub(crate) fehler: Vec<Ladefehler>,
+}
+
+impl Ladung<'_> {
+    /// Welche Datei welche sieht.
+    pub(crate) fn sicht(&self) -> Sicht {
+        Sicht(self.dateien.iter().map(|d| d.nutzt.clone()).collect())
+    }
+}
+
+/// Je Datei die Dateien, die sie nutzt: Deren Bausteine sieht sie.
+#[derive(Default)]
+pub(crate) struct Sicht(Vec<Vec<usize>>);
+
+impl Sicht {
+    /// Ob die Datei `von` die Bausteine der Datei `zu` sieht: ihre eigenen und die der
+    /// Dateien, die sie nutzt.
+    pub(crate) fn sieht(&self, von: Datei, zu: Datei) -> bool {
+        von == zu
+            || self
+                .0
+                .get(von.nummer())
+                .is_some_and(|n| n.contains(&zu.nummer()))
+    }
+}
+
+/// Eine `nutze`-Zeile: das Stück, an dem ein Fehler steht, und der aufgelöste Pfad.
+struct Verweis {
+    von: usize,
+    bis: usize,
+    pfad: Result<String, NutzeFehler>,
+}
+
+/// Byte, an dem `stueck` in `text` beginnt.
+fn versatz(text: &str, stueck: &str) -> usize {
+    stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr())
+}
+
+/// Die `nutze`-Zeilen außerhalb von Bausteinen, mit den Pfaden aufgelöst gegen den Ordner
+/// `ordner` der Datei.
+fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
+    let mut verweise = Vec::new();
+    let mut im_baustein = false;
+    for zeile in text.lines() {
+        let ganz = ohne_kommentar(zeile).trim();
+        let (wort, rest) = erstes_wort(ganz);
+        match normalform(wort) {
+            "baustein" => im_baustein = true,
+            "ende" => im_baustein = false,
+            "nutze" if !im_baustein => {
+                let (stueck, pfad) = match in_anfuehrung(rest) {
+                    Some(pfad) => (pfad, loese_auf(ordner, pfad)),
+                    None if rest.is_empty() => (wort, Err(NutzeFehler::PfadFehlt)),
+                    None => (rest, Err(NutzeFehler::PfadFehlt)),
+                };
+                let von = versatz(text, stueck);
+                verweise.push(Verweis {
+                    von,
+                    bis: von + stueck.len(),
+                    pfad,
+                });
+            }
+            _ => {}
+        }
+    }
+    verweise
+}
+
+/// Der Text zwischen den Anführungszeichen, wenn `rest` genau `"…"` ist.
+fn in_anfuehrung(rest: &str) -> Option<&str> {
+    let innen = rest.strip_prefix('"')?.strip_suffix('"')?;
+    (!innen.contains('"')).then_some(innen)
+}
+
+/// Ordner einer Datei als Teile ihres Pfads.
+fn ordner_von(pfad: &str) -> Vec<&str> {
+    let mut teile: Vec<&str> = pfad.split('/').collect();
+    teile.pop();
+    teile
+}
+
+/// Löst `pfad` gegen `ordner` auf.
+fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehler> {
+    let ungueltig = || NutzeFehler::UngueltigerPfad {
+        pfad: pfad.to_owned(),
+    };
+    if pfad.trim().is_empty() || pfad.starts_with('/') || pfad.contains(['\\', ':']) {
+        return Err(ungueltig());
+    }
+    let mut teile: Vec<&str> = ordner.to_vec();
+    for teil in pfad.split('/') {
+        match teil {
+            "" | "." => {}
+            ".." => {
+                teile.pop().ok_or_else(|| NutzeFehler::UeberDieWurzel {
+                    pfad: pfad.to_owned(),
+                })?;
+            }
+            name => teile.push(name),
+        }
+    }
+    if teile.is_empty() {
+        return Err(ungueltig());
+    }
+    Ok(teile.join("/"))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Farbe {
+    Offen,
+    Fertig,
+}
+
+/// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
+/// geladen; Kreise und fehlende Dateien kommen als Fehler mit.
+pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle) -> Ladung<'t> {
+    let mut ladung = Ladung {
+        dateien: vec![Geladen {
+            pfad: String::new(),
+            text: Cow::Borrowed(text),
+            nutzt: Vec::new(),
+        }],
+        reihenfolge: Vec::new(),
+        fehler: Vec::new(),
+    };
+    let mut nummern: HashMap<String, usize> = HashMap::new();
+    let mut farben = vec![Farbe::Offen];
+    // Tiefensuche ohne Rekursion: Datei, ihre Verweise und der nächste.
+    let mut stapel: Vec<(usize, Vec<Verweis>, usize)> = vec![(0, verweise(text, &[]), 0)];
+    while let Some((datei, liste, naechster)) = stapel.last_mut() {
+        let datei = *datei;
+        let Some(verweis) = liste.get(*naechster) else {
+            if let Some(f) = farben.get_mut(datei) {
+                *f = Farbe::Fertig;
+            }
+            ladung.reihenfolge.push(datei);
+            stapel.pop();
+            continue;
+        };
+        *naechster += 1;
+        let (von, bis) = (verweis.von, verweis.bis);
+        let fehler = |ursache| Ladefehler {
+            datei,
+            von,
+            bis,
+            ursache,
+        };
+        let pfad = match &verweis.pfad {
+            Ok(pfad) => pfad.clone(),
+            Err(ursache) => {
+                ladung.fehler.push(fehler(ursache.clone()));
+                continue;
+            }
+        };
+        if let Some(&ziel) = nummern.get(&pfad) {
+            if farben.get(ziel) == Some(&Farbe::Offen) {
+                let ab = stapel.iter().position(|(d, _, _)| *d == ziel).unwrap_or(0);
+                let mut kreis: Vec<String> = stapel
+                    .get(ab..)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|(d, _, _)| ladung.dateien.get(*d).map(|g| g.pfad.clone()))
+                    .collect();
+                kreis.push(pfad);
+                ladung
+                    .fehler
+                    .push(fehler(NutzeFehler::Kreis { dateien: kreis }));
+            } else if let Some(g) = ladung.dateien.get_mut(datei) {
+                g.nutzt.push(ziel);
+            }
+            continue;
+        }
+        let Some(inhalt) = quelle.text(&pfad) else {
+            ladung.fehler.push(fehler(NutzeFehler::DateiFehlt { pfad }));
+            continue;
+        };
+        let ziel = ladung.dateien.len();
+        if let Some(g) = ladung.dateien.get_mut(datei) {
+            g.nutzt.push(ziel);
+        }
+        let liste = verweise(&inhalt, &ordner_von(&pfad));
+        nummern.insert(pfad.clone(), ziel);
+        farben.push(Farbe::Offen);
+        ladung.dateien.push(Geladen {
+            pfad,
+            text: Cow::Owned(inhalt),
+            nutzt: Vec::new(),
+        });
+        stapel.push((ziel, liste, 0));
+    }
+    ladung
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pfade() {
+        let ordner = ["a", "b"];
+        assert_eq!(loese_auf(&ordner, "c.wn").unwrap(), "a/b/c.wn");
+        assert_eq!(loese_auf(&ordner, "../c.wn").unwrap(), "a/c.wn");
+        assert_eq!(loese_auf(&ordner, "./../../c.wn").unwrap(), "c.wn");
+        assert_eq!(
+            loese_auf(&ordner, "../../../c.wn"),
+            Err(NutzeFehler::UeberDieWurzel {
+                pfad: "../../../c.wn".into()
+            })
+        );
+        for falsch in ["/c.wn", "a\\c.wn", "C:/c.wn", "", ".."] {
+            assert!(loese_auf(&[], falsch).is_err(), "{falsch}");
+        }
+    }
+}

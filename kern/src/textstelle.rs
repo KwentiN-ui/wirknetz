@@ -16,9 +16,28 @@ use crate::ausdruck::gefaltet;
 
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId, Kennung, TeilId};
 
+/// Eine Datei, die ein Modell liest: die gelesene Datei selbst ([`Datei::HAUPT`]) oder eine
+/// über `nutze` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
+/// [`crate::Modell::dateien`] unter [`Datei::nummer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct Datei(pub(crate) usize);
+
+impl Datei {
+    /// Die gelesene Datei selbst.
+    pub const HAUPT: Self = Self(0);
+
+    /// Platz in der Liste der Dateien.
+    #[must_use]
+    pub fn nummer(self) -> usize {
+        self.0
+    }
+}
+
 /// Ein Stück einer Zeile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Stelle {
+    /// Die Datei, in der das Stück steht.
+    pub datei: Datei,
     /// Zeile, ab 1.
     pub zeile: usize,
     /// Spalte des ersten Zeichens, ab 1, in Zeichen.
@@ -80,6 +99,8 @@ pub(crate) struct Fundorte {
     teile: Vec<Option<Fundort>>,
     /// Nach gefaltetem Namen.
     bausteine: HashMap<String, Fundort>,
+    /// Pfade der Dateien nach [`Datei::nummer`].
+    pub(crate) dateien: Vec<String>,
 }
 
 impl Fundorte {
@@ -143,13 +164,14 @@ pub enum Element<'a> {
 
 /// Zeilenanfänge eines Texts: macht aus einem Stück des Texts eine [`Stelle`].
 pub(crate) struct Karte<'a> {
+    datei: Datei,
     text: &'a str,
     /// Byte, an dem jede Zeile beginnt.
     anfaenge: Vec<usize>,
 }
 
 impl<'a> Karte<'a> {
-    pub(crate) fn neu(text: &'a str) -> Self {
+    pub(crate) fn neu(text: &'a str, datei: Datei) -> Self {
         let mut anfaenge = Vec::with_capacity(text.len() / 24 + 1);
         anfaenge.push(0);
         anfaenge.extend(
@@ -158,7 +180,11 @@ impl<'a> Karte<'a> {
                 .filter(|&(_, b)| b == b'\n')
                 .map(|(i, _)| i + 1),
         );
-        Self { text, anfaenge }
+        Self {
+            datei,
+            text,
+            anfaenge,
+        }
     }
 
     /// Byte, an dem `stueck` im Text beginnt; `None`, wenn es kein Stück dieses Texts ist.
@@ -168,17 +194,9 @@ impl<'a> Karte<'a> {
         (von + stueck.len() <= self.text.len()).then_some(von)
     }
 
-    /// Stelle eines Stücks des Texts. Ein Stück eines anderen Texts gibt die erste Zeile
-    /// (das kommt im Leser nicht vor).
-    pub(crate) fn stelle(&self, stueck: &str) -> Stelle {
-        let Some(von) = self.versatz(stueck) else {
-            debug_assert!(false, "Stück stammt nicht aus dem Text");
-            return Stelle {
-                zeile: 1,
-                spalte: 1,
-                laenge: 0,
-            };
-        };
+    /// Stelle eines Stücks dieses Texts; `None` für ein Stück eines anderen Texts.
+    fn stelle(&self, stueck: &str) -> Option<Stelle> {
+        let von = self.versatz(stueck)?;
         let zeile = self.anfaenge.partition_point(|&a| a <= von);
         let anfang = self
             .anfaenge
@@ -186,10 +204,42 @@ impl<'a> Karte<'a> {
             .copied()
             .unwrap_or(0);
         let spalte = self.text.get(anfang..von).map_or(0, |t| t.chars().count()) + 1;
-        Stelle {
+        Some(Stelle {
+            datei: self.datei,
             zeile,
             spalte,
             laenge: stueck.chars().count(),
+        })
+    }
+}
+
+/// Die Karten aller Dateien, die ein Modell liest.
+pub(crate) struct Karten<'a>(Vec<Karte<'a>>);
+
+impl<'a> Karten<'a> {
+    /// Karten der Texte, je Text mit seiner Nummer als [`Datei`].
+    pub(crate) fn neu(texte: impl IntoIterator<Item = &'a str>) -> Self {
+        Self(
+            texte
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| Karte::neu(text, Datei(i)))
+                .collect(),
+        )
+    }
+
+    /// Stelle eines Stücks eines der Texte. Ein Stück eines anderen Texts gibt die erste
+    /// Zeile der Hauptdatei (das kommt im Leser nicht vor).
+    pub(crate) fn stelle(&self, stueck: &str) -> Stelle {
+        if let Some(stelle) = self.0.iter().find_map(|k| k.stelle(stueck)) {
+            return stelle;
+        }
+        debug_assert!(false, "Stück stammt aus keinem der Texte");
+        Stelle {
+            datei: Datei::HAUPT,
+            zeile: 1,
+            spalte: 1,
+            laenge: 0,
         }
     }
 
@@ -223,7 +273,7 @@ mod tests {
     #[test]
     fn spalten_in_zeichen() {
         let text = "groesse a [1]\r\nblock Größe: ä = b\n\tx";
-        let karte = Karte::neu(text);
+        let karte = Karten::neu([text]);
         let ae = text.find('ä').unwrap();
         let s = karte.stelle(&text[ae..ae + 'ä'.len_utf8()]);
         assert_eq!((s.zeile, s.spalte, s.laenge), (2, 14, 1));

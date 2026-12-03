@@ -14,6 +14,7 @@ pub mod antwort;
 pub mod ausdruck;
 mod baustein;
 pub mod bestes;
+pub mod bibliothek;
 pub mod fall;
 pub mod id;
 pub mod kennlinie;
@@ -46,6 +47,7 @@ pub use bestes::{
     Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_SCHRITTE, Gefunden, Guete, Lastfall,
     Loesbarkeitsgrenze, NichtErfuellbar, Suche, Suchort, Suchstand, Verletzt, Ziel, Zielrichtung,
 };
+pub use bibliothek::{NutzeFehler, Quelle};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,
@@ -54,6 +56,7 @@ pub use id::{AuswahlId, BlockId, DatenreiheId, GroesseId, TeilId, TypVec, Zusatz
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
     Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, lies_modell, lies_modell_alles,
+    lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
     Art, Auswahl, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
