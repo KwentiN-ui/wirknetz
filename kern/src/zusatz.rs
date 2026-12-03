@@ -20,8 +20,7 @@ use crate::id::{BlockId, GroesseId, Kennung, ZusatzId};
 use crate::kennlinie::Kennlinie;
 use crate::lesen::{LeseUrsache, lies_inhalt, name_und_rest};
 use crate::modell::{
-    Groesse, Inhalt, Modell, ModellFehler, StaerkePort, Wissensform, pruefe_inhalt,
-    pruefe_staerke,
+    Groesse, Inhalt, Modell, ModellFehler, StaerkePort, Wissensform, pruefe_inhalt, pruefe_staerke,
 };
 
 /// Kennung eines Blocks, der aus einer Frage herauskommt.
@@ -156,8 +155,7 @@ impl Zusatzblock {
     ) -> Result<Self, ZusatzFehler> {
         let finde = |n: &str| modell.groesse_id(n).or_else(|| zusatzgroessen.id(n));
         let name_von = |g: GroesseId| modell.name(g).or_else(|| zusatzgroessen.name(g));
-        let groesse_von =
-            |g: GroesseId| modell.groesse(g).or_else(|| zusatzgroessen.groesse(g));
+        let groesse_von = |g: GroesseId| modell.groesse(g).or_else(|| zusatzgroessen.groesse(g));
         if let Some(block) = Self::lies_faelle(modell, &finde, text)? {
             return Ok(block);
         }
@@ -516,8 +514,8 @@ impl Zusatzgroessen {
         if self.id(&name).is_some() {
             return Err(ZusatzFehler::GroesseDoppelt { name });
         }
-        let id = GroesseId::aus_nummer(self.erste + self.groessen.len())
-            .ok_or(ZusatzFehler::ZuViele)?;
+        let id =
+            GroesseId::aus_nummer(self.erste + self.groessen.len()).ok_or(ZusatzFehler::ZuViele)?;
         self.groessen.push(groesse);
         Ok(id)
     }

@@ -536,7 +536,7 @@ impl Mass {
     }
 
     /// Wert `x` zu `u`.
-    fn x(self, u: f64) -> f64 {
+    pub(crate) fn x(self, u: f64) -> f64 {
         match self {
             Self::Log => u.exp(),
             Self::Linear { breite } => u * breite,

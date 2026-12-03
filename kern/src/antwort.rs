@@ -1159,15 +1159,45 @@ pub(crate) fn bewerte(
     bewerte_seiten(loesung, links, rechts, false, &|| frage.blockname(block))
 }
 
-/// Bewertung von `links <= rechts` (mit `streng`: `links < rechts`) am Ort. `name` nennt den
-/// Block in Fehlern.
-fn bewerte_seiten(
+/// Maß eines Nachweises am Ort: die Seiten, sein Überschuss (`ln(links/rechts)` oder
+/// `links - rechts`, positiv heißt verletzt) und dessen Ableitung nach `u` jeder bekannten
+/// Größe, die auf ihn wirkt.
+#[derive(Debug, Clone)]
+pub(crate) struct Nachweismass {
+    /// Wert der linken Seite.
+    pub(crate) links: f64,
+    /// Wert der rechten Seite.
+    pub(crate) rechts: f64,
+    /// `true`, wenn eine Größe des Nachweises ein Vorzeichen hat: Überschuss `links - rechts`.
+    pub(crate) mit_abstand: bool,
+    /// `ln(links/rechts)` oder `links - rechts`.
+    pub(crate) ueberschuss: f64,
+    /// Größenordnung der Seiten beim Abstand, sonst 1.
+    pub(crate) skala: f64,
+    /// Ableitung des Überschusses nach `u` je bekannter Größe.
+    pub(crate) je_bekannt: HashMap<GroesseId, f64>,
+}
+
+/// Maß eines Nachweises der Frage am Ort. Der äußere Fehler ist ein innerer Fehler, der
+/// innere betrifft nur diesen Nachweis.
+pub(crate) fn nachweismass(
+    loesung: &Loesung<'_, '_>,
+    block: Blockkennung,
+) -> Result<Result<Nachweismass, NachweisFehler>, AntwortFehler> {
+    let frage = loesung.ort().frage();
+    let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
+        return Err(AntwortFehler::Intern);
+    };
+    miss_seiten(loesung, links, rechts, &|| frage.blockname(block))
+}
+
+/// Maß von `links <= rechts` am Ort. `name` nennt den Block in Fehlern.
+fn miss_seiten(
     loesung: &Loesung<'_, '_>,
     links: &Ausdruck,
     rechts: &Ausdruck,
-    streng: bool,
     name: &dyn Fn() -> Blockname,
-) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
+) -> Result<Result<Nachweismass, NachweisFehler>, AntwortFehler> {
     let nicht_auswertbar = || Ok(Err(NachweisFehler::NichtAuswertbar { block: name() }));
     let wert = |g: GroesseId| loesung.wert(g);
     let (Some(l), Some(r)) = (links.wert(&wert), rechts.wert(&wert)) else {
@@ -1237,6 +1267,36 @@ fn bewerte_seiten(
             None => *summen.entry(p).or_insert(0.0) += d,
         }
     }
+    Ok(Ok(Nachweismass {
+        links: l,
+        rechts: r,
+        mit_abstand,
+        ueberschuss,
+        skala,
+        je_bekannt: summen,
+    }))
+}
+
+/// Bewertung von `links <= rechts` (mit `streng`: `links < rechts`) am Ort. `name` nennt den
+/// Block in Fehlern.
+fn bewerte_seiten(
+    loesung: &Loesung<'_, '_>,
+    links: &Ausdruck,
+    rechts: &Ausdruck,
+    streng: bool,
+    name: &dyn Fn() -> Blockname,
+) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
+    let Nachweismass {
+        links: l,
+        rechts: r,
+        mit_abstand,
+        ueberschuss,
+        skala,
+        je_bekannt: summen,
+    } = match miss_seiten(loesung, links, rechts, name)? {
+        Ok(mass) => mass,
+        Err(fehler) => return Ok(Err(fehler)),
+    };
     let abstaende = grenzabstaende(loesung, summen, ueberschuss, skala, mit_abstand)?;
     let erfuellt = if streng { l < r } else { l <= r };
     let zustand = if erfuellt {

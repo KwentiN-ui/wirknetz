@@ -106,6 +106,31 @@ pub struct Struktur<'m> {
     nur_bedingung: HashMap<BlockId, Vec<GroesseId>>,
 }
 
+/// Name einer Größe des Modells oder einer Zusatzgröße; bei fremder Kennung deren Kurzform.
+fn name_mit_zusatz(
+    modell: &Modell,
+    zusatzgroessen: Option<&Zusatzgroessen>,
+    g: GroesseId,
+) -> String {
+    match zusatzgroessen.and_then(|z| z.name(g)) {
+        Some(name) => name.to_owned(),
+        None => modell.name_oder_kennung(g),
+    }
+}
+
+/// Zusatzgrößen einer Frage passen zum Modell, wenn sie für es angelegt sind.
+fn pruefe_zusatzgroessen<'z>(
+    modell: &Modell,
+    zusatzgroessen: &'z Zusatzgroessen,
+) -> Result<&'z Zusatzgroessen, StrukturFehler> {
+    if zusatzgroessen.passt_zu(modell) || zusatzgroessen.is_empty() {
+        Ok(zusatzgroessen)
+    } else {
+        let groesse = zusatzgroessen.ids().next().ok_or(StrukturFehler::Intern)?;
+        Err(StrukturFehler::FremdeKennung { groesse })
+    }
+}
+
 impl<'m> Struktur<'m> {
     /// Baut den Strukturgraphen eines Modells. Aufwand linear in der Modellgröße.
     #[must_use]
@@ -204,29 +229,23 @@ impl<'m> Struktur<'m> {
     /// Blöcke im Ausschnitt überzählig sind.
     pub fn pruefe(&self, frage: &Frage) -> Result<GepruefteFrage<'m>, StrukturFehler> {
         let modell = self.modell;
-        let zusatzgroessen = match &frage.zusatzgroessen {
-            Some(z) if z.passt_zu(modell) || z.is_empty() => Some(z),
-            Some(z) => {
-                let groesse = z.ids().next().ok_or(StrukturFehler::Intern)?;
-                return Err(StrukturFehler::FremdeKennung { groesse });
-            }
-            None => None,
+        let zusatzgroessen = frage
+            .zusatzgroessen
+            .as_ref()
+            .map(|z| pruefe_zusatzgroessen(modell, z))
+            .transpose()?;
+        let kennt = |g: GroesseId| {
+            modell.kennt(g) || zusatzgroessen.is_some_and(|z| z.groesse(g).is_some())
         };
-        let kennt =
-            |g: GroesseId| modell.kennt(g) || zusatzgroessen.is_some_and(|z| z.groesse(g).is_some());
-        let name_oder_kennung = |g: GroesseId| match zusatzgroessen.and_then(|z| z.name(g)) {
-            Some(name) => name.to_owned(),
-            None => modell.name_oder_kennung(g),
-        };
-        for &g in frage.bekannt.iter().chain(&frage.gesucht) {
-            if !kennt(g) {
-                return Err(StrukturFehler::FremdeKennung { groesse: g });
-            }
-        }
-        for (_, zusatz) in frage.zusatz.iter() {
-            if let Some(&g) = zusatz.ports().iter().find(|&&g| !kennt(g)) {
-                return Err(StrukturFehler::FremdeKennung { groesse: g });
-            }
+        let name_oder_kennung = |g| name_mit_zusatz(modell, zusatzgroessen, g);
+        let fremd = frage
+            .bekannt
+            .iter()
+            .chain(&frage.gesucht)
+            .chain(frage.zusatz.iter().flat_map(|(_, z)| z.ports()))
+            .find(|&&g| !kennt(g));
+        if let Some(&groesse) = fremd {
+            return Err(StrukturFehler::FremdeKennung { groesse });
         }
         if frage.gesucht.is_empty() && frage.nachweise.is_empty() {
             return Err(StrukturFehler::NichtsGesucht);
@@ -268,9 +287,7 @@ impl<'m> Struktur<'m> {
             match Zuordnung::genau(&sicht, &bekannt, &ziele, bisher)? {
                 Genau::Bestimmt(zuordnung) => zuordnung,
                 Genau::Unbestimmt { gesucht, frei } => {
-                    let namen = |v: Vec<GroesseId>| {
-                        v.into_iter().map(name_oder_kennung).collect()
-                    };
+                    let namen = |v: Vec<GroesseId>| v.into_iter().map(name_oder_kennung).collect();
                     return Err(StrukturFehler::Unbestimmt {
                         gesucht: namen(gesucht),
                         frei: namen(frei),

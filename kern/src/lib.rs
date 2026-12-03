@@ -13,6 +13,7 @@ pub mod abgleich;
 pub mod antwort;
 pub mod ausdruck;
 mod baustein;
+pub mod bestes;
 pub mod fall;
 pub mod id;
 pub mod kennlinie;
@@ -39,6 +40,10 @@ pub use antwort::{
 };
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
+pub use bestes::{
+    Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_SCHRITTE, Gefunden, HINWEIS_LOKAL,
+    NichtErfuellbar, Suche, Suchort, Suchstand, Verletzt, Ziel, Zielrichtung,
+};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,

@@ -416,5 +416,10 @@ fn zusatzgroesse_als_gesuchte() {
     let (antwort, geloest) = loese(&geprueft, &startwerte(&modell));
     let b = geloest.wert(id(&modell, "b")).unwrap();
     let h = geloest.wert(id(&modell, "h")).unwrap();
-    nahe(antwort.ergebnis(summe).unwrap().wert(), b + h, 1e-12, "summe");
+    nahe(
+        antwort.ergebnis(summe).unwrap().wert(),
+        b + h,
+        1e-12,
+        "summe",
+    );
 }
