@@ -1,4 +1,5 @@
-//! Abnahme M14 Teil 1: Zahlen aus einer Menge, Auswahl und Katalog.
+//! Abnahme M14: Zahlen aus einer Menge, Auswahl und Katalog (Teil 1); Fälle und Tabellen
+//! über eine Auswahl, Verlauf über diskrete Größen (Teil 2).
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -184,7 +185,7 @@ fn abnahme_1_lesefehler() {
     );
     assert_eq!(
         lesefehler("auswahl Q: Q8, Q10\npunkt P: Q = Q9\n"),
-        LeseUrsache::UnbekannteZeileImPunkt {
+        LeseUrsache::UnbekannteAuswahlzeile {
             auswahl: "Q".into(),
             zeile: "Q9".into()
         }
@@ -562,6 +563,9 @@ fn getriebe_punkt(modell: &Modell, ersetzt: &[(&str, f64)]) -> (Vec<String>, Bel
         namen.push(name.to_owned());
         b.setze(g, wert);
     }
+    for &(a, z) in p.wahlen() {
+        b.waehle(a, z);
+    }
     (namen, b)
 }
 
@@ -585,7 +589,11 @@ fn abnahme_5_getriebe_diskret() {
     let alt = lies_modell(include_str!("../../modelle/getriebestufe_tabellen.wn")).unwrap();
     relativ(
         l.wert(sig).unwrap(),
-        sig_h1(&alt, &bekannt, &getriebe_punkt(&alt, &[]).1).unwrap(),
+        {
+            let (alt_namen, alt_b) = getriebe_punkt(&alt, &[]);
+            let alt_bekannt: Vec<&str> = alt_namen.iter().map(String::as_str).collect();
+            sig_h1(&alt, &alt_bekannt, &alt_b).unwrap()
+        },
         1e-14,
         "sigH1 wie M12",
     );
@@ -841,8 +849,8 @@ fn fruehe_auslegung_mit_katalog() {
 #[test]
 fn antwort_loest_nicht_nach_wirkungen_schon() {
     use wirknetz_kern::{Schrittwirkung, Wahlwirkung, loesungen_im_thread};
-    // Getriebe mit z1, z2 und m bekannt: Die Antwort löst nicht erneut, die Wirkungen je
-    // Nachbar einmal.
+    // Getriebe mit z1, z2, m und Qualität bekannt: Die Antwort löst nicht erneut, die
+    // Wirkungen je Nachbar und je anderer Zeile einmal.
     let modell = lies_modell(GETRIEBE).unwrap();
     let struktur = Struktur::neu(&modell);
     let (namen, b) = getriebe_punkt(&modell, &[]);
@@ -862,11 +870,17 @@ fn antwort_loest_nicht_nach_wirkungen_schon() {
         .iter()
         .map(|s| usize::from(s.unten().is_some()) + usize::from(s.oben().is_some()))
         .sum();
+    let andere_zeilen: usize = wirkungen
+        .wahlwirkungen()
+        .iter()
+        .map(|w| w.zeilen().len())
+        .sum();
     assert_eq!(wirkungen.schrittwirkungen().len(), 3, "z1, z2 und m");
+    assert_eq!(andere_zeilen, 2, "Q8 und Q12");
     assert_eq!(
         loesungen_im_thread() - vorher,
-        u64::try_from(nachbarn).unwrap(),
-        "eine Lösung je Nachbar"
+        u64::try_from(nachbarn + andere_zeilen).unwrap(),
+        "eine Lösung je Nachbar und je anderer Zeile"
     );
     // Einzeln abgerufen dasselbe.
     let m = id(&modell, "m");
@@ -897,4 +911,400 @@ fn antwort_loest_nicht_nach_wirkungen_schon() {
         Some(&einzeln),
         Wirkungen::aus(&l).unwrap().wahlwirkung(werkstoff)
     );
+}
+
+// ---------------------------------------------------------------------------------------
+// Teil 2, Abnahme 10: Fall über eine Auswahl
+
+const STEG: &str = "auswahl Bauart: Kasten, Offen\n\
+groesse h [m]\ngroesse t_w [m]\ngroesse b [m]\ngroesse t_f [m]\ngroesse A [m^2]\n\
+faelle Stegform:\n\
+  wenn Bauart ist Kasten: A = 2*h*t_w + 2*b*t_f\n\
+  sonst:                  A = h*t_w + 2*b*t_f\n\
+punkt P: Bauart = Kasten, h = 1, t_w = 0.01, b = 0.5, t_f = 0.02\n";
+
+#[test]
+fn abnahme_10_fall_ueber_auswahl() {
+    let modell = lies_modell(STEG).unwrap();
+    let bauart = auswahl(&modell, "Bauart");
+    let stegform = modell.block_id("Stegform").unwrap();
+    let Some(Inhalt::Faelle(faelle)) = modell.block(stegform).map(wirknetz_kern::Block::inhalt)
+    else {
+        panic!("kein Fallblock");
+    };
+    assert_eq!(faelle.auswahlen(), [bauart]);
+    assert_eq!(
+        faelle.faelle()[0].bedingung().ist(),
+        [Zeilenwahl {
+            auswahl: bauart,
+            zeile: 0
+        }]
+    );
+    let struktur = Struktur::neu(&modell);
+    let f = frage(&struktur, &["h", "t_w", "b", "t_f"], &["A"]);
+    let a = id(&modell, "A");
+    let mut b = Belegung::aus_punkt(modell.punkt("P").unwrap());
+    // Beide Zweige.
+    for (zeile, soll, aktiv) in [(0, 2.0 * 0.01 + 2.0 * 0.5 * 0.02, 0), (1, 0.01 + 0.02, 1)] {
+        b.waehle(bauart, zeile);
+        let l = loese(&f, &b).unwrap();
+        relativ(l.wert(a).unwrap(), soll, 1e-14, "A");
+        let antwort = Antwort::aus(&l).unwrap();
+        let stand = antwort.fallstand(stegform).unwrap();
+        assert_eq!(stand.aktiv(), aktiv);
+        // Die Wahl ist ein geprüfter Vergleich ohne Abstand.
+        let pruefung = stand.wahlpruefungen()[0];
+        assert_eq!(pruefung.fall(), 0);
+        assert_eq!(pruefung.trifft_zu(), zeile == 0);
+        assert!(stand.pruefungen().is_empty());
+    }
+    // Ohne Wahl: eigener Fehler.
+    let ohne = belegung(
+        &modell,
+        &[("h", 1.0), ("t_w", 0.01), ("b", 0.5), ("t_f", 0.02)],
+    );
+    assert!(matches!(
+        loese(&f, &ohne),
+        Err(RechenFehler::WahlFehlt { .. })
+    ));
+    // Wahlwirkung der anderen Bauart.
+    b.waehle(bauart, 0);
+    let l = loese(&f, &b).unwrap();
+    let w = Wirkungen::aus(&l).unwrap();
+    relativ(
+        w.wahlwirkung(bauart)
+            .unwrap()
+            .zeile(1)
+            .unwrap()
+            .ergebnis()
+            .unwrap()
+            .wert(a)
+            .unwrap(),
+        0.03,
+        1e-14,
+        "A offen",
+    );
+
+    // Mit Vergleich verbunden.
+    let text = STEG.replace(
+        "wenn Bauart ist Kasten:",
+        "wenn Bauart ist Kasten und h > 2:",
+    );
+    let modell = lies_modell(&text).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = frage(&struktur, &["h", "t_w", "b", "t_f"], &["A"]);
+    let l = loese(&f, &Belegung::aus_punkt(modell.punkt("P").unwrap())).unwrap();
+    relativ(l.wert(id(&modell, "A")).unwrap(), 0.03, 1e-14, "h <= 2");
+
+    // Lesefehler: unbekannte Zeile, ist auf eine Zahlgröße, ist ohne Zeile.
+    assert_eq!(
+        lesefehler(&STEG.replace("ist Kasten", "ist Gitter")),
+        LeseUrsache::UnbekannteAuswahlzeile {
+            auswahl: "Bauart".into(),
+            zeile: "Gitter".into()
+        }
+    );
+    assert_eq!(
+        lesefehler(&STEG.replace("Bauart ist Kasten", "h ist Kasten")),
+        LeseUrsache::KeineAuswahl { name: "h".into() }
+    );
+    assert!(matches!(
+        lesefehler(&STEG.replace("Bauart ist Kasten", "Bauart ist")),
+        LeseUrsache::BedingungUnlesbar { .. }
+    ));
+}
+
+#[test]
+fn fall_ueber_auswahl_im_baustein() {
+    let text = "baustein Steg\nauswahl Bauart: Kasten, Offen\n\
+                groesse h [m]\ngroesse A [m^2]\n\
+                faelle Form:\n  wenn Bauart ist Kasten: A = 2*h\n  sonst: A = h\nende\n\
+                groesse h [m]\n\
+                teil s1: Steg (h = h)\nteil s2: Steg (h = h)\n\
+                punkt P: h = 1, s1.Bauart = Kasten, s2.Bauart = Offen\n";
+    let modell = lies_modell(text).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = frage(&struktur, &["h"], &["s1.A", "s2.A"]);
+    let l = loese(&f, &Belegung::aus_punkt(modell.punkt("P").unwrap())).unwrap();
+    assert_eq!(l.wert(id(&modell, "s1.A")), Some(2.0));
+    assert_eq!(l.wert(id(&modell, "s2.A")), Some(1.0));
+}
+
+// ---------------------------------------------------------------------------------------
+// Teil 2, Abnahme 11: Stufentabelle mit Spalten am Getriebe
+
+/// Linienlastfaktor des alten Rechengangs, gerade Zähne, für Q8, Q10, Q12.
+fn linienlastfaktor(linienlast: f64, spalte: usize) -> f64 {
+    let tabelle: [(f64, [f64; 3]); 8] = [
+        (100.0, [2.95, 3.22, 3.37]),
+        (200.0, [1.59, 1.67, 1.71]),
+        (350.0, [1.0, 1.0, 1.0]),
+        (500.0, [0.77, 0.73, 0.72]),
+        (800.0, [0.56, 0.5, 0.47]),
+        (1200.0, [0.45, 0.37, 0.33]),
+        (1500.0, [0.4, 0.32, 0.27]),
+        (2000.0, [0.35, 0.27, 0.22]),
+    ];
+    tabelle
+        .iter()
+        .find(|(grenze, _)| linienlast <= *grenze)
+        .and_then(|(_, werte)| werte.get(spalte).copied())
+        .unwrap()
+}
+
+#[test]
+fn abnahme_11_stufentabelle_je_qualitaet() {
+    let modell = lies_modell(GETRIEBE).unwrap();
+    let qualitaet = auswahl(&modell, "Qualitaet");
+    let Some(Inhalt::Faelle(faelle)) = modell
+        .block(modell.block_id("Linienlastfaktor").unwrap())
+        .map(wirknetz_kern::Block::inhalt)
+    else {
+        panic!("kein Fallblock");
+    };
+    let tabelle = faelle.stufentabelle().unwrap();
+    assert_eq!(tabelle.spaltenzahl(), 3);
+    let spalten = tabelle.spalten().unwrap();
+    assert_eq!(spalten.auswahl, qualitaet);
+    assert_eq!(spalten.zeilen, [0, 1, 2]);
+    assert_eq!(tabelle.zeilen().len(), 8);
+    assert_eq!(
+        tabelle.zeilen()[0].werte,
+        [2.95, 3.22, 3.37].map(wirknetz_kern::Ausdruck::Zahl)
+    );
+    assert_eq!(faelle.faelle().len(), 24);
+    assert_eq!(faelle.faelle()[8].name(), "bis 100 (Q10)");
+
+    // Mit Q10 dieselben Zahlen wie M12.
+    let struktur = Struktur::neu(&modell);
+    let (namen, b) = getriebe_punkt(&modell, &[]);
+    let bekannt: Vec<&str> = namen.iter().map(String::as_str).collect();
+    let gesucht = ["KV", "sigH1", "linienlast", "v", "u", "z1"];
+    let f = frage(&struktur, &bekannt, &gesucht[..5]);
+    let l = loese(&f, &b).unwrap();
+    let alt = lies_modell(include_str!("../../modelle/getriebestufe_tabellen.wn")).unwrap();
+    let alt_struktur = Struktur::neu(&alt);
+    let (alt_namen, alt_b) = getriebe_punkt(&alt, &[]);
+    let alt_bekannt: Vec<&str> = alt_namen.iter().map(String::as_str).collect();
+    let alt_f = frage(&alt_struktur, &alt_bekannt, &gesucht[..5]);
+    let alt_l = loese(&alt_f, &alt_b).unwrap();
+    for name in &gesucht[..5] {
+        relativ(
+            l.wert(id(&modell, name)).unwrap(),
+            alt_l.wert(id(&alt, name)).unwrap(),
+            1e-14,
+            name,
+        );
+    }
+
+    // Wahlwirkung von Q8 und Q12 auf KV gegen direkte Rechnung.
+    let wert = |name: &str| l.wert(id(&modell, name)).unwrap();
+    let (last, v, u, z1) = (wert("linienlast"), wert("v"), wert("u"), 21.0);
+    let wirkungen = Wirkungen::aus(&l).unwrap();
+    let wahl = wirkungen.wahlwirkung(qualitaet).unwrap();
+    assert_eq!(wahl.wahl().zeile, 1);
+    for (zeile, k) in [(0, 90.0), (2, 400.0)] {
+        let direkt = 1.0
+            + linienlastfaktor(last, zeile) * k * z1 * v * (u * u / (1.0 + u * u)).sqrt() * 1e-5;
+        let ergebnis = wahl.zeile(zeile).unwrap().ergebnis().unwrap();
+        relativ(
+            ergebnis.wert(id(&modell, "KV")).unwrap(),
+            direkt,
+            1e-12,
+            "KV",
+        );
+    }
+}
+
+#[test]
+fn stufentabelle_je_auswahl_lesen() {
+    // Lesefehler der Spalten.
+    let tabelle_text = "groesse q [1]\ngroesse f [1]\nauswahl Q: A, B\n";
+    for (zeilen, erwartet) in [
+        (
+            "  je: A\n  bis 1: 2\n",
+            LeseUrsache::SpaltenUngleichAuswahl {
+                auswahl: "Q".into(),
+                spalten: "A".into(),
+            },
+        ),
+        (
+            "  je: A, C\n  bis 1: 2, 3\n",
+            LeseUrsache::UnbekannteAuswahlzeile {
+                auswahl: "Q".into(),
+                zeile: "C".into(),
+            },
+        ),
+        (
+            "  je: A, B\n  bis 1: 2\n",
+            LeseUrsache::StufenzeileUnvollstaendig {
+                erwartet: 2,
+                gelesen: 1,
+            },
+        ),
+        (
+            "  bis 1: 2, 3\n",
+            LeseUrsache::JeZeileFehlt {
+                auswahl: "Q".into(),
+            },
+        ),
+    ] {
+        let text = format!("{tabelle_text}stufen S: f ueber q je Q\n{zeilen}");
+        assert_eq!(lesefehler(&text), erwartet, "{zeilen}");
+    }
+    assert_eq!(
+        lesefehler(&format!(
+            "{tabelle_text}stufen S: f ueber q je f\n  je: A, B\n"
+        )),
+        LeseUrsache::KeineAuswahl { name: "f".into() }
+    );
+    // Spalten in anderer Reihenfolge und sonst je Spalte.
+    let modell = lies_modell(&format!(
+        "{tabelle_text}stufen S: f ueber q je Q\n  je: B, A\n  bis 1: 2, 3\n  sonst: 4, 5\n\
+         punkt P: q = 2, Q = A\n"
+    ))
+    .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = frage(&struktur, &["q"], &["f"]);
+    let mut b = Belegung::aus_punkt(modell.punkt("P").unwrap());
+    let q = auswahl(&modell, "Q");
+    for (zeile, q_wert, soll) in [(0, 2.0, 5.0), (1, 2.0, 4.0), (0, 0.5, 3.0), (1, 0.5, 2.0)] {
+        b.waehle(q, zeile);
+        b.setze(id(&modell, "q"), q_wert);
+        relativ(
+            loese(&f, &b).unwrap().wert(id(&modell, "f")).unwrap(),
+            soll,
+            1e-14,
+            "f",
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Teil 2, Abnahmen 12 bis 14: Verlauf
+
+#[test]
+fn abnahme_12_verlauf_ueber_ganze_zahl() {
+    use wirknetz_kern::{Ende, Kreuzung, Stelle, Verlaufsfrage, verlauf};
+    let modell = lies_modell(KRAN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = kran_frage(&struktur, &["eta_R"]);
+    let (eta_r, n_r) = (id(&modell, "eta_R"), id(&modell, "n_R"));
+    let b = Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap());
+    let v = verlauf(&f, &b, &Verlaufsfrage::neu(n_r)).unwrap();
+    let xs: Vec<f64> = v
+        .punkte()
+        .iter()
+        .map(wirknetz_kern::Verlaufspunkt::x)
+        .collect();
+    assert_eq!(xs, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    assert_eq!(v.ort_index(), 1);
+    for p in v.punkte() {
+        relativ(
+            p.wert(eta_r).unwrap().wert(),
+            kran_direkt(p.x(), 1.0).0,
+            1e-9,
+            "eta_R",
+        );
+        assert_eq!(p.stelle(), Stelle::Faktor(p.x() / 2.0));
+    }
+    // Keine Tragweite der Kurzform; der Bereich 1..8 beschneidet beide Seiten.
+    assert!(v.tragweiten().is_empty());
+    assert_eq!(v.ende_unten(), &Ende::BereichVonX);
+    assert_eq!(v.ende_oben(), &Ende::BereichVonX);
+    // Der Nachweis kippt zwischen n_R = 2 und n_R = 1.
+    assert!(kran_direkt(1.0, 1.0).0 > 1.0);
+    let u = &v.uebergaenge()[0];
+    assert_eq!(
+        u.unten(),
+        Kreuzung::Zwischen {
+            innen: Stelle::Faktor(1.0),
+            aussen: Stelle::Faktor(0.5)
+        }
+    );
+    assert_eq!(u.oben(), Kreuzung::KeinUebergangImVerlauf);
+
+    // Mit weniger Punkten als Werten: ausgedünnt, der äußerste bleibt.
+    let v = verlauf(&f, &b, &Verlaufsfrage::neu(n_r).mit_punkten(4)).unwrap();
+    let xs: Vec<f64> = v
+        .punkte()
+        .iter()
+        .map(wirknetz_kern::Verlaufspunkt::x)
+        .collect();
+    assert_eq!(xs.len(), 4);
+    assert_eq!(xs.first(), Some(&1.0));
+    assert_eq!(xs.last(), Some(&8.0));
+    assert!(xs.contains(&2.0));
+}
+
+#[test]
+fn abnahme_13_verlauf_ueber_auswahl() {
+    use wirknetz_kern::wahlverlauf;
+    let modell = lies_modell(KRAN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let f = kran_frage(&struktur, &["eta_R", "K"]);
+    let k = id(&modell, "K");
+    let werkstoff = auswahl(&modell, "Werkstoff");
+    let b = Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap());
+    let v = wahlverlauf(&f, &b, werkstoff).unwrap();
+    assert_eq!(v.auswahl(), werkstoff);
+    assert_eq!(v.ort_index(), 0);
+    let zeilen: Vec<usize> = v
+        .punkte()
+        .iter()
+        .map(wirknetz_kern::Wahlpunkt::zeile)
+        .collect();
+    assert_eq!(zeilen, [0, 1, 2]);
+    for (p, preis) in v.punkte().iter().zip([1.0, 1.15, 1.35]) {
+        relativ(
+            p.ergebnis().unwrap().wert(k).unwrap(),
+            kran_direkt(2.0, preis).1,
+            1e-9,
+            "K",
+        );
+    }
+    // Eine Auswahl außerhalb des Ausschnitts wirkt nicht.
+    let f = kran_frage(&struktur, &["eta_R"]);
+    assert!(matches!(
+        wahlverlauf(&f, &b, werkstoff),
+        Err(wirknetz_kern::VerlaufFehler::KeinEinfluss { .. })
+    ));
+}
+
+#[test]
+fn abnahme_14_verlauf_ueber_stetige_groesse_wie_m12() {
+    use wirknetz_kern::{Verlaufsfrage, verlauf};
+    let neu = lies_modell(GETRIEBE).unwrap();
+    let alt = lies_modell(include_str!("../../modelle/getriebestufe_tabellen.wn")).unwrap();
+    let verlauf_von = |modell: &Modell| {
+        let struktur = Struktur::neu(modell);
+        let (namen, b) = getriebe_punkt(modell, &[]);
+        let bekannt: Vec<&str> = namen.iter().map(String::as_str).collect();
+        let f = frage(&struktur, &bekannt, &["sigH1", "fF"]);
+        verlauf(
+            &f,
+            &b,
+            &Verlaufsfrage::neu(id(modell, "bw")).mit_faktoren(0.3, 3.0),
+        )
+        .unwrap()
+    };
+    let (v, w) = (verlauf_von(&neu), verlauf_von(&alt));
+    assert_eq!(v.punkte().len(), w.punkte().len());
+    for (p, q) in v.punkte().iter().zip(w.punkte()) {
+        assert_eq!(p.stelle(), q.stelle());
+        for (a, b) in p.werte().iter().zip(q.werte()) {
+            relativ(a.wert(), b.wert(), 1e-12, "Wert am Punkt");
+        }
+    }
+    assert_eq!(v.tragweiten().len(), w.tragweiten().len());
+    // Dieselben Fallwechsel; im neuen Modell sind die Fälle von Q10 die Nummern 8 bis 15.
+    assert_eq!(v.fallwechsel().len(), 2);
+    for (a, b) in v.fallwechsel().iter().zip(w.fallwechsel()) {
+        assert_eq!(a.stelle(), b.stelle());
+        assert_eq!((a.von(), a.nach()), (b.von() + 8, b.nach() + 8));
+        assert_eq!(
+            (a.punkt_unten(), a.punkt_oben()),
+            (b.punkt_unten(), b.punkt_oben())
+        );
+    }
 }

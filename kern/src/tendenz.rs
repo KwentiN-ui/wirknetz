@@ -537,7 +537,7 @@ fn ableitungen(
     match frage.seiten(block)? {
         Seiten::Gleichung(links, rechts) => gleichung(links, rechts),
         Seiten::Faelle(faelle) => {
-            let fall = aktiver_fall(faelle, am_punkt)?;
+            let fall = aktiver_fall(frage, faelle, am_punkt)?;
             gleichung(fall.links(), fall.rechts())
         }
         Seiten::Kennlinie(kennlinie) => kennlinie_ableitungen(kennlinie, nach, am_punkt),
@@ -563,11 +563,14 @@ fn ableitungen(
     }
 }
 
+/// Der Fall, der am Punkt der Frage gilt, mit dessen Werten und Wahlen.
 fn aktiver_fall<'a>(
+    frage: &GepruefteFrage<'_>,
     faelle: &'a Faelle,
     am_punkt: &dyn Fn(GroesseId) -> Option<f64>,
 ) -> Option<&'a crate::Fall> {
-    faelle.fall(faelle.aktiv(&am_punkt)??)
+    let wahl = |a| frage.bezug()?.wahl(a);
+    faelle.fall(faelle.aktiv(&am_punkt, &wahl)??)
 }
 
 fn kennlinie_ableitungen(

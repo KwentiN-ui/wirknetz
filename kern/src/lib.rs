@@ -35,13 +35,13 @@ pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
     FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Kennzeichnung, Nachweis,
     NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
-    Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
+    Stuetzen, Unschaerfe, Wahlpruefung, Wirkform, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
-    Stufentabelle, Vergleichsart,
+    Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use id::{AuswahlId, BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
@@ -64,7 +64,8 @@ pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
     FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
     PUNKTE_HOECHSTENS, PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze,
-    Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, verlauf,
+    Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wahlpunkt, Wahlstand,
+    Wahlverlauf, verlauf, wahlverlauf,
 };
 pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,

@@ -95,12 +95,15 @@ use std::collections::HashSet;
 
 use crate::ausdruck::{self, Ausdruck, FormelFehler, gefaltet, lies_zahl};
 use crate::baustein::{self, BausteinFehler, Vorlagen, Zeile};
-use crate::fall::{Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Vergleichsart};
-use crate::id::GroesseId;
+use crate::fall::{
+    Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Stufe, Stufengrenze, Stufenspalten,
+    Stufentabelle, Vergleichsart,
+};
+use crate::id::{AuswahlId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
-    Art, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort, Wertemenge,
-    Zelle,
+    Art, Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
+    Wertemenge, Zeilenwahl, Zelle,
 };
 
 /// Seite einer Gleichung oder Ungleichung.
@@ -215,7 +218,8 @@ pub enum LeseUrsache {
         /// Das erste Wort der Zeile.
         wort: String,
     },
-    /// Der Kopf einer Stufentabelle ist nicht `Name: größe ueber größe`.
+    /// Der Kopf einer Stufentabelle ist nicht `Name: größe ueber größe` mit oder ohne
+    /// `je Auswahl`.
     StufenKopfUnlesbar {
         /// Der gelesene Text.
         text: String,
@@ -237,12 +241,38 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
-    /// Ein Punkt wählt eine Zeile, die die Auswahl nicht hat.
-    UnbekannteZeileImPunkt {
+    /// Ein Punkt, eine Bedingung `ist` oder eine Spalte einer Stufentabelle nennt eine
+    /// Zeile, die die Auswahl nicht hat.
+    UnbekannteAuswahlzeile {
         /// Name der Auswahl.
         auswahl: String,
         /// Der Zeilenname.
         zeile: String,
+    },
+    /// `ist` oder `je` nennt etwas, das keine Auswahl ist, etwa eine Größe mit Zahl.
+    KeineAuswahl {
+        /// Der gelesene Name.
+        name: String,
+    },
+    /// Die Zeile `je:` einer Stufentabelle nennt nicht genau die Zeilen der Auswahl, jede
+    /// einmal.
+    SpaltenUngleichAuswahl {
+        /// Name der Auswahl.
+        auswahl: String,
+        /// Die gelesenen Spalten.
+        spalten: String,
+    },
+    /// Eine Stufentabelle `je Auswahl` ohne Zeile `je:` als erste Zeile.
+    JeZeileFehlt {
+        /// Name der Auswahl.
+        auswahl: String,
+    },
+    /// Eine Zeile einer Stufentabelle mit Spalten hat nicht je Spalte einen Wert.
+    StufenzeileUnvollstaendig {
+        /// Zahl der Spalten.
+        erwartet: usize,
+        /// Zahl der gelesenen Werte.
+        gelesen: usize,
     },
     /// Das Modell lehnt den Eintrag ab.
     Modell(ModellFehler),
@@ -260,6 +290,7 @@ pub struct LeseFehler {
 }
 
 impl fmt::Display for LeseUrsache {
+    #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnbekannteZeile { wort } => write!(
@@ -284,11 +315,11 @@ impl fmt::Display for LeseUrsache {
             }
             Self::FallzeileOhneBlock { wort } => write!(
                 f,
-                "\"{wort}\" steht nicht unter faelle (wenn, sonst) oder stufen (bis, sonst)"
+                "\"{wort}\" steht nicht unter faelle (wenn, sonst) oder stufen (je, bis, sonst)"
             ),
             Self::StufenKopfUnlesbar { text } => write!(
                 f,
-                "\"{text}\" ist nicht von der Form Name: größe ueber größe"
+                "\"{text}\" ist nicht von der Form Name: größe ueber größe (je Auswahl)"
             ),
             Self::Kennlinie(fehler) => write!(f, "{fehler}"),
             Self::StuetzpunktOhneKennlinie { text } => write!(
@@ -344,9 +375,27 @@ impl fmt::Display for LeseUrsache {
                 f,
                 "\"{text}\" ist keine Katalogzeile der Form Name: wert, wert, ..."
             ),
-            Self::UnbekannteZeileImPunkt { auswahl, zeile } => {
+            Self::UnbekannteAuswahlzeile { auswahl, zeile } => {
                 write!(f, "Auswahl \"{auswahl}\" hat keine Zeile \"{zeile}\"")
             }
+            Self::KeineAuswahl { name } => write!(
+                f,
+                "\"{name}\" ist keine Auswahl; ist und je gehen nur mit einer Auswahl"
+            ),
+            Self::SpaltenUngleichAuswahl { auswahl, spalten } => write!(
+                f,
+                "die Spalten \"{spalten}\" sind nicht genau die Zeilen der Auswahl \"{auswahl}\", \
+                 jede einmal"
+            ),
+            Self::JeZeileFehlt { auswahl } => write!(
+                f,
+                "die Stufentabelle je \"{auswahl}\" braucht als erste Zeile je: mit den \
+                 Spalten"
+            ),
+            Self::StufenzeileUnvollstaendig { erwartet, gelesen } => write!(
+                f,
+                "die Zeile hat {gelesen} Werte, die Tabelle {erwartet} Spalten"
+            ),
             Self::Modell(fehler) => write!(f, "{fehler}"),
             Self::Baustein(fehler) => write!(f, "{fehler}"),
         }
@@ -392,7 +441,11 @@ impl Error for LeseFehler {
             | LeseUrsache::StufenKopfUnlesbar { .. }
             | LeseUrsache::ListeUnlesbar { .. }
             | LeseUrsache::KatalogzeileUnlesbar { .. }
-            | LeseUrsache::UnbekannteZeileImPunkt { .. } => None,
+            | LeseUrsache::UnbekannteAuswahlzeile { .. }
+            | LeseUrsache::KeineAuswahl { .. }
+            | LeseUrsache::SpaltenUngleichAuswahl { .. }
+            | LeseUrsache::JeZeileFehlt { .. }
+            | LeseUrsache::StufenzeileUnvollstaendig { .. } => None,
         }
     }
 }
@@ -533,9 +586,17 @@ fn lies_bereich(
             }
             let faelle = zeilen.get(anfang..naechste).unwrap_or_default();
             let finde = |name: &str| bauer.groesse_id(name);
+            let auswahl = |name: &str| {
+                let id = bauer.auswahl_id(name)?;
+                Some((id, bauer.auswahl_von(id)?.clone()))
+            };
+            let namen = Namen {
+                groesse: &finde,
+                auswahl: &auswahl,
+            };
             let fortsetzung: Vec<(&str, &str)> = faelle.iter().map(|&(_, w, r)| (w, r)).collect();
             let (name, inhalt) =
-                lies_fallblock(art, rest, &fortsetzung, &finde).map_err(|(k, ursache)| {
+                lies_fallblock(art, rest, &fortsetzung, &namen).map_err(|(k, ursache)| {
                     let nummer = k
                         .checked_sub(1)
                         .and_then(|i| faelle.get(i))
@@ -702,7 +763,7 @@ fn lies_kennlinie(
     finde: &dyn Fn(&str) -> Option<GroesseId>,
 ) -> Result<(String, Kennlinie), (Option<usize>, LeseUrsache)> {
     let (name, rest) = name_und_rest(kopf).map_err(|u| (None, u))?;
-    let (y, x) = stufenkopf(rest, finde).map_err(|u| (None, u))?;
+    let (y, x) = ueberkopf(rest, rest, finde).map_err(|u| (None, u))?;
     let mut punkte = Vec::with_capacity(zeilen.len());
     for &(zeile, wort, rest) in zeilen {
         let punkt = || {
@@ -757,6 +818,7 @@ pub(crate) enum Blockart {
 enum Fallzeile {
     Wenn,
     Bis,
+    Je,
     Sonst,
 }
 
@@ -766,6 +828,12 @@ impl Fallzeile {
         match wort {
             "wenn" => Some(Self::Wenn),
             "bis" => Some(Self::Bis),
+            _ if wort
+                .strip_prefix("je")
+                .is_some_and(|r| r.is_empty() || r.starts_with(':')) =>
+            {
+                Some(Self::Je)
+            }
             _ if wort
                 .strip_prefix("sonst")
                 .is_some_and(|r| r.is_empty() || r.starts_with(':')) =>
@@ -778,10 +846,10 @@ impl Fallzeile {
 
     fn passt_zu(self, art: Blockart) -> bool {
         match (self, art) {
-            (Self::Sonst, _) | (Self::Wenn, Blockart::Faelle) | (Self::Bis, Blockart::Stufen) => {
-                true
-            }
-            (Self::Wenn, Blockart::Stufen) | (Self::Bis, Blockart::Faelle) => false,
+            (Self::Sonst, _)
+            | (Self::Wenn, Blockart::Faelle)
+            | (Self::Bis | Self::Je, Blockart::Stufen) => true,
+            (Self::Wenn, Blockart::Stufen) | (Self::Bis | Self::Je, Blockart::Faelle) => false,
         }
     }
 }
@@ -789,16 +857,24 @@ impl Fallzeile {
 /// Ein Fehler eines Fallblocks: 0 für den Kopf, sonst die Nummer der Fallzeile ab 1.
 type Fallblockfehler = (usize, LeseUrsache);
 
+/// Namen, die Fallzeilen kennen: Größen und Auswahlen.
+pub(crate) struct Namen<'a> {
+    /// Kennung einer Größe nach Namen.
+    pub(crate) groesse: &'a dyn Fn(&str) -> Option<GroesseId>,
+    /// Kennung und Auswahl nach Namen.
+    pub(crate) auswahl: &'a dyn Fn(&str) -> Option<(AuswahlId, Auswahl)>,
+}
+
 /// Liest einen Fallblock oder eine Stufentabelle: den Kopf nach dem Schlüsselwort und die
 /// Fallzeilen als (erstes Wort, Rest). Gibt Name und Fälle zurück.
 pub(crate) fn lies_fallblock(
     art: Blockart,
     kopf: &str,
     zeilen: &[(&str, &str)],
-    finde: &dyn Fn(&str) -> Option<GroesseId>,
+    namen: &Namen<'_>,
 ) -> Result<(String, Faelle), Fallblockfehler> {
     let (name, rest) = name_und_rest(kopf).map_err(|u| (0, u))?;
-    let stufen = match art {
+    let faelle = match art {
         Blockart::Faelle => {
             if !rest.is_empty() {
                 return Err((
@@ -808,35 +884,16 @@ pub(crate) fn lies_fallblock(
                     },
                 ));
             }
-            None
+            faelle_aus_zeilen(name, zeilen, namen)?
         }
-        Blockart::Stufen => Some(stufenkopf(rest, finde).map_err(|u| (0, u))?),
+        Blockart::Stufen => lies_stufen(name, rest, zeilen, namen)?,
     };
-    let mut faelle = Vec::with_capacity(zeilen.len());
-    let mut sonst_in: Option<usize> = None;
-    let mut letzte_grenze: Option<f64> = None;
-    for (k, &(wort, rest)) in zeilen.iter().enumerate() {
-        let nummer = k + 1;
-        if let Some(s) = sonst_in {
-            return Err((s, LeseUrsache::SonstNichtZuletzt));
-        }
-        let fall = match (Fallzeile::von(wort), stufen) {
-            (Some(Fallzeile::Sonst), _) => {
-                sonst_in = Some(nummer);
-                sonst_fall(wort, rest, stufen, finde)
-            }
-            (Some(Fallzeile::Wenn), None) => wenn_fall(rest, finde),
-            (Some(Fallzeile::Bis), Some(kopf)) => bis_fall(rest, kopf, &mut letzte_grenze),
-            (Some(Fallzeile::Wenn | Fallzeile::Bis) | None, _) => {
-                Err(LeseUrsache::FallzeileOhneBlock {
-                    wort: wort.to_owned(),
-                })
-            }
-        }
-        .map_err(|u| (nummer, u))?;
-        faelle.push(fall);
-    }
-    let faelle = Faelle::neu(faelle).map_err(|fehler| match fehler {
+    Ok((name.to_owned(), faelle))
+}
+
+/// Ein Fehler beim Bilden der Fälle als Fehler des Fallblocks.
+fn fallfehler(name: &str, fehler: FallFehler) -> Fallblockfehler {
+    match fehler {
         FallFehler::Leer => (
             0,
             LeseUrsache::FallblockLeer {
@@ -850,72 +907,200 @@ pub(crate) fn lies_fallblock(
                 text: String::new(),
             },
         ),
-    })?;
-    let faelle = match stufen {
-        None => faelle,
-        // Die Fälle stammen aus den Stufenzeilen und haben daher deren Form.
-        Some((ziel, ueber)) => faelle.mit_stufen(ziel, ueber).ok_or((
-            0,
-            LeseUrsache::StufenKopfUnlesbar {
-                text: rest.to_owned(),
-            },
-        ))?,
-    };
-    Ok((name.to_owned(), faelle))
+    }
 }
 
-/// Fall `sonst: gleichung` oder in einer Stufentabelle `sonst: wert`.
-fn sonst_fall(
-    wort: &str,
-    rest: &str,
-    stufen: Option<(GroesseId, GroesseId)>,
-    finde: &dyn Fn(&str) -> Option<GroesseId>,
-) -> Result<Fall, LeseUrsache> {
-    let ganz = if rest.is_empty() {
-        wort.to_owned()
-    } else {
-        format!("{wort} {rest}")
-    };
-    let nach = ganz
-        .strip_prefix("sonst")
-        .unwrap_or_default()
-        .trim_start()
-        .strip_prefix(':')
-        .ok_or(LeseUrsache::DoppelpunktFehlt)?;
-    Ok(match stufen {
-        None => {
-            let (links, rechts) = gleichung(nach, finde)?;
-            Fall::neu("sonst", Bedingung::Sonst, links, rechts)
+/// Die Zeilen `wenn` und `sonst` eines Fallblocks.
+fn faelle_aus_zeilen(
+    name: &str,
+    zeilen: &[(&str, &str)],
+    namen: &Namen<'_>,
+) -> Result<Faelle, Fallblockfehler> {
+    let mut faelle = Vec::with_capacity(zeilen.len());
+    let mut sonst_in: Option<usize> = None;
+    for (k, &(wort, rest)) in zeilen.iter().enumerate() {
+        let nummer = k + 1;
+        if let Some(s) = sonst_in {
+            return Err((s, LeseUrsache::SonstNichtZuletzt));
         }
-        Some((ziel, _)) => Fall::neu(
-            "sonst",
-            Bedingung::Sonst,
-            Ausdruck::Groesse(ziel),
-            Ausdruck::Zahl(stufenwert(nach, Seite::Rechts)?),
-        ),
-    })
+        let fall = match Fallzeile::von(wort) {
+            Some(Fallzeile::Sonst) => {
+                sonst_in = Some(nummer);
+                sonst_fall(wort, rest, namen.groesse)
+            }
+            Some(Fallzeile::Wenn) => wenn_fall(rest, namen),
+            Some(Fallzeile::Bis | Fallzeile::Je) | None => Err(LeseUrsache::FallzeileOhneBlock {
+                wort: wort.to_owned(),
+            }),
+        }
+        .map_err(|u| (nummer, u))?;
+        faelle.push(fall);
+    }
+    Faelle::neu(faelle).map_err(|f| fallfehler(name, f))
 }
 
-/// Fall `wenn bedingung: gleichung`.
-fn wenn_fall(rest: &str, finde: &dyn Fn(&str) -> Option<GroesseId>) -> Result<Fall, LeseUrsache> {
-    let (bedingung, nach) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
-    let vergleiche = lies_bedingung(bedingung, finde)?;
-    let (links, rechts) = gleichung(nach, finde)?;
-    let text = bedingung.split_whitespace().collect::<Vec<_>>().join(" ");
-    Ok(Fall::neu(
-        format!("wenn {text}"),
-        Bedingung::Wenn(vergleiche),
-        links,
-        rechts,
-    ))
+/// Text nach einem Schlüsselwort, das den Doppelpunkt direkt tragen darf (`sonst:`, `je:`).
+fn nach_doppelpunkt<'t>(
+    wort: &str,
+    rest: &'t str,
+    schluessel: &str,
+) -> Result<std::borrow::Cow<'t, str>, LeseUrsache> {
+    let ohne = wort.strip_prefix(schluessel).unwrap_or_default();
+    if ohne.is_empty() {
+        return rest
+            .trim_start()
+            .strip_prefix(':')
+            .map(std::borrow::Cow::Borrowed)
+            .ok_or(LeseUrsache::DoppelpunktFehlt);
+    }
+    let ganz = format!("{ohne} {rest}");
+    ganz.strip_prefix(':')
+        .map(|t| std::borrow::Cow::Owned(t.to_owned()))
+        .ok_or(LeseUrsache::DoppelpunktFehlt)
 }
 
-/// Fall `bis grenze: wert` einer Stufentabelle `ziel ueber groesse`; die Grenzen steigen.
-fn bis_fall(
+/// Spalten einer Stufentabelle `je Auswahl`: die Auswahl, je Spalte die Zeile der Auswahl
+/// und ihr Name.
+type Spaltenkopf = (AuswahlId, Vec<usize>, Vec<String>);
+
+/// Liest eine Stufentabelle: Kopf `ziel ueber größe` oder `ziel ueber größe je Auswahl`,
+/// bei Spalten zuerst die Zeile `je:`, dann Zeilen `bis` mit steigenden Grenzen und
+/// höchstens zuletzt `sonst`.
+fn lies_stufen(
+    name: &str,
+    kopf: &str,
+    zeilen: &[(&str, &str)],
+    namen: &Namen<'_>,
+) -> Result<Faelle, Fallblockfehler> {
+    let (ziel, ueber, je) = stufenkopf(kopf, namen).map_err(|u| (0, u))?;
+    let mut erste = 0;
+    let spalten: Option<Spaltenkopf> = match je {
+        None => None,
+        Some((auswahl_name, auswahl, a)) => {
+            let je_zeile = zeilen
+                .first()
+                .filter(|(w, _)| Fallzeile::von(w) == Some(Fallzeile::Je));
+            let Some(&(wort, rest)) = je_zeile else {
+                return Err((
+                    1,
+                    LeseUrsache::JeZeileFehlt {
+                        auswahl: auswahl_name,
+                    },
+                ));
+            };
+            erste = 1;
+            let text = nach_doppelpunkt(wort, rest, "je").map_err(|u| (1, u))?;
+            Some(spaltenkopf(&text, auswahl, &auswahl_name, &a).map_err(|u| (1, u))?)
+        }
+    };
+    let spaltenzahl = spalten.as_ref().map_or(1, |(_, z, _)| z.len());
+    let mut stufen = Vec::with_capacity(zeilen.len());
+    let mut zeilennamen = Vec::with_capacity(zeilen.len());
+    let mut sonst_in: Option<usize> = None;
+    let mut letzte_grenze: Option<f64> = None;
+    for (k, &(wort, rest)) in zeilen.iter().enumerate().skip(erste) {
+        let nummer = k + 1;
+        if let Some(s) = sonst_in {
+            return Err((s, LeseUrsache::SonstNichtZuletzt));
+        }
+        let (zeilenname, stufe) = match Fallzeile::von(wort) {
+            Some(Fallzeile::Sonst) => {
+                sonst_in = Some(nummer);
+                nach_doppelpunkt(wort, rest, "sonst").and_then(|werte| {
+                    Ok((
+                        "sonst".to_owned(),
+                        Stufe {
+                            grenze: Stufengrenze::Sonst,
+                            werte: stufenwerte(&werte, spaltenzahl, spalten.is_some())?,
+                        },
+                    ))
+                })
+            }
+            Some(Fallzeile::Bis) => {
+                bis_stufe(rest, spaltenzahl, spalten.is_some(), &mut letzte_grenze)
+            }
+            Some(Fallzeile::Wenn | Fallzeile::Je) | None => Err(LeseUrsache::FallzeileOhneBlock {
+                wort: wort.to_owned(),
+            }),
+        }
+        .map_err(|u| (nummer, u))?;
+        zeilennamen.push(zeilenname);
+        stufen.push(stufe);
+    }
+    let (spalten, spaltennamen) = match spalten {
+        Some((auswahl, zeilen, namen)) => (Some(Stufenspalten { auswahl, zeilen }), namen),
+        None => (None, Vec::new()),
+    };
+    Faelle::aus_stufen(
+        Stufentabelle::neu(ziel, ueber, spalten, stufen),
+        &zeilennamen,
+        &spaltennamen,
+    )
+    .map_err(|f| fallfehler(name, f))
+}
+
+/// Die Spalten der Zeile `je:`: genau die Zeilen der Auswahl, jede einmal.
+fn spaltenkopf(
+    text: &str,
+    auswahl: AuswahlId,
+    auswahl_name: &str,
+    a: &Auswahl,
+) -> Result<Spaltenkopf, LeseUrsache> {
+    let ungleich = || LeseUrsache::SpaltenUngleichAuswahl {
+        auswahl: auswahl_name.to_owned(),
+        spalten: text.trim().to_owned(),
+    };
+    let mut zeilen = Vec::with_capacity(a.zeilen().len());
+    let mut namen = Vec::with_capacity(a.zeilen().len());
+    for spalte in text.split(',').map(str::trim) {
+        let zeile = a
+            .zeile(spalte)
+            .ok_or_else(|| LeseUrsache::UnbekannteAuswahlzeile {
+                auswahl: auswahl_name.to_owned(),
+                zeile: spalte.to_owned(),
+            })?;
+        if zeilen.contains(&zeile) {
+            return Err(ungleich());
+        }
+        zeilen.push(zeile);
+        namen.push(spalte.to_owned());
+    }
+    if zeilen.len() != a.zeilen().len() {
+        return Err(ungleich());
+    }
+    Ok((auswahl, zeilen, namen))
+}
+
+/// Die Werte einer Zeile einer Stufentabelle: mit Spalten durch Komma getrennt, je Spalte
+/// einer; ohne Spalten genau einer.
+fn stufenwerte(
+    text: &str,
+    spaltenzahl: usize,
+    mit_spalten: bool,
+) -> Result<Vec<Ausdruck>, LeseUrsache> {
+    if !mit_spalten {
+        return Ok(vec![Ausdruck::Zahl(stufenwert(text, Seite::Rechts)?)]);
+    }
+    let werte = text
+        .split(',')
+        .map(|w| stufenwert(w, Seite::Rechts).map(Ausdruck::Zahl))
+        .collect::<Result<Vec<_>, _>>()?;
+    if werte.len() != spaltenzahl {
+        return Err(LeseUrsache::StufenzeileUnvollstaendig {
+            erwartet: spaltenzahl,
+            gelesen: werte.len(),
+        });
+    }
+    Ok(werte)
+}
+
+/// Zeile `bis grenze: werte` einer Stufentabelle; die Grenzen steigen.
+fn bis_stufe(
     rest: &str,
-    (ziel, ueber): (GroesseId, GroesseId),
+    spaltenzahl: usize,
+    mit_spalten: bool,
     letzte_grenze: &mut Option<f64>,
-) -> Result<Fall, LeseUrsache> {
+) -> Result<(String, Stufe), LeseUrsache> {
     let (grenze_text, wert_text) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
     let grenze = stufenwert(grenze_text, Seite::Links)?;
     if let Some(vorher) = *letzte_grenze
@@ -924,16 +1109,37 @@ fn bis_fall(
         return Err(LeseUrsache::StufenNichtSteigend { grenze, vorher });
     }
     *letzte_grenze = Some(grenze);
-    let wert = stufenwert(wert_text, Seite::Rechts)?;
-    Ok(Fall::neu(
+    Ok((
         format!("bis {}", grenze_text.trim()),
-        Bedingung::Wenn(vec![Fallvergleich {
-            links: Ausdruck::Groesse(ueber),
-            art: Vergleichsart::KleinerGleich,
-            rechts: Ausdruck::Zahl(grenze),
-        }]),
-        Ausdruck::Groesse(ziel),
-        Ausdruck::Zahl(wert),
+        Stufe {
+            grenze: Stufengrenze::Bis(grenze),
+            werte: stufenwerte(wert_text, spaltenzahl, mit_spalten)?,
+        },
+    ))
+}
+
+/// Fall `sonst: gleichung`.
+fn sonst_fall(
+    wort: &str,
+    rest: &str,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<Fall, LeseUrsache> {
+    let nach = nach_doppelpunkt(wort, rest, "sonst")?;
+    let (links, rechts) = gleichung(&nach, finde)?;
+    Ok(Fall::neu("sonst", Bedingung::Sonst, links, rechts))
+}
+
+/// Fall `wenn bedingung: gleichung`.
+fn wenn_fall(rest: &str, namen: &Namen<'_>) -> Result<Fall, LeseUrsache> {
+    let (bedingung, nach) = rest.split_once(':').ok_or(LeseUrsache::DoppelpunktFehlt)?;
+    let (vergleiche, ist) = lies_bedingung(bedingung, namen)?;
+    let (links, rechts) = gleichung(nach, namen.groesse)?;
+    let text = bedingung.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok(Fall::neu(
+        format!("wenn {text}"),
+        Bedingung::Wenn { vergleiche, ist },
+        links,
+        rechts,
     ))
 }
 
@@ -974,7 +1180,7 @@ pub(crate) fn lies_kennlinie_text(
 
 pub(crate) fn lies_fallblock_text(
     text: &str,
-    finde: &dyn Fn(&str) -> Option<GroesseId>,
+    namen: &Namen<'_>,
 ) -> Result<Option<(String, Faelle)>, LeseUrsache> {
     let mut zeilen = text
         .lines()
@@ -990,18 +1196,48 @@ pub(crate) fn lies_fallblock_text(
         _ => return Ok(None),
     };
     let rest: Vec<(&str, &str)> = zeilen.collect();
-    lies_fallblock(art, kopf, &rest, finde)
+    lies_fallblock(art, kopf, &rest, namen)
         .map(Some)
         .map_err(|(_, ursache)| ursache)
 }
 
-/// Kopf einer Stufentabelle `ziel ueber groesse`: die Kennungen beider Größen.
+/// Die Auswahl nach `je` einer Stufentabelle: Name, Kennung und Auswahl.
+type Je = (String, AuswahlId, Auswahl);
+
+/// Kopf einer Stufentabelle `ziel ueber groesse` oder `ziel ueber groesse je Auswahl`:
+/// die Kennungen beider Größen und die Auswahl der Spalten.
 fn stufenkopf(
     text: &str,
+    namen: &Namen<'_>,
+) -> Result<(GroesseId, GroesseId, Option<Je>), LeseUrsache> {
+    let woerter: Vec<&str> = text.split_whitespace().collect();
+    let (vorn, je) = match woerter.as_slice() {
+        [vorn @ .., je, auswahl] if normalform(je) == "je" => (vorn, Some(*auswahl)),
+        vorn => (vorn, None),
+    };
+    let (ziel, ueber) = ueberkopf(&vorn.join(" "), text, namen.groesse)?;
+    let je = match je {
+        None => None,
+        Some(name) => {
+            let (kennung, auswahl) =
+                (namen.auswahl)(name).ok_or_else(|| LeseUrsache::KeineAuswahl {
+                    name: name.to_owned(),
+                })?;
+            Some((name.to_owned(), kennung, auswahl))
+        }
+    };
+    Ok((ziel, ueber, je))
+}
+
+/// Kopf `y ueber x` einer Stufentabelle oder Kennlinie: die Kennungen beider Größen.
+/// `ganz` ist der ganze Kopf für die Meldung.
+fn ueberkopf(
+    text: &str,
+    ganz: &str,
     finde: &dyn Fn(&str) -> Option<GroesseId>,
 ) -> Result<(GroesseId, GroesseId), LeseUrsache> {
     let unlesbar = || LeseUrsache::StufenKopfUnlesbar {
-        text: text.to_owned(),
+        text: ganz.to_owned(),
     };
     let mut woerter = text.split_whitespace();
     let (Some(ziel), Some(ueber), Some(groesse), None) = (
@@ -1050,12 +1286,12 @@ fn gleichung(
     }
 }
 
-/// Liest eine Bedingung: Vergleiche `<`, `<=`, `>`, `>=`, mit `und` verbunden. Kein `=`,
-/// kein `oder`, je Vergleich genau ein Zeichen.
+/// Liest eine Bedingung: Vergleiche `<`, `<=`, `>`, `>=` und Wahlen `Auswahl ist Zeile`,
+/// mit `und` verbunden. Kein `=`, kein `oder`, je Vergleich genau ein Zeichen.
 fn lies_bedingung(
     text: &str,
-    finde: &dyn Fn(&str) -> Option<GroesseId>,
-) -> Result<Vec<Fallvergleich>, LeseUrsache> {
+    namen: &Namen<'_>,
+) -> Result<(Vec<Fallvergleich>, Vec<Zeilenwahl>), LeseUrsache> {
     let normal = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let unlesbar = || LeseUrsache::BedingungUnlesbar {
         text: normal.clone(),
@@ -1065,7 +1301,28 @@ fn lies_bedingung(
         return Err(unlesbar());
     }
     let mut vergleiche = Vec::new();
+    let mut ist = Vec::new();
     for teil in woerter.split(|w| *w == "und") {
+        if teil.contains(&"ist") {
+            let [auswahl, "ist", zeile] = teil else {
+                return Err(unlesbar());
+            };
+            let (kennung, a) =
+                (namen.auswahl)(auswahl).ok_or_else(|| LeseUrsache::KeineAuswahl {
+                    name: (*auswahl).to_owned(),
+                })?;
+            let nummer = a
+                .zeile(zeile)
+                .ok_or_else(|| LeseUrsache::UnbekannteAuswahlzeile {
+                    auswahl: (*auswahl).to_owned(),
+                    zeile: (*zeile).to_owned(),
+                })?;
+            ist.push(Zeilenwahl {
+                auswahl: kennung,
+                zeile: nummer,
+            });
+            continue;
+        }
         let teil = teil.join(" ");
         let mut zeichen = teil
             .char_indices()
@@ -1086,12 +1343,12 @@ fn lies_bedingung(
         let links = teil.get(..stelle).ok_or_else(unlesbar)?;
         let rechts = teil.get(stelle + laenge..).ok_or_else(unlesbar)?;
         vergleiche.push(Fallvergleich {
-            links: formel(finde, links, Seite::Links)?,
+            links: formel(namen.groesse, links, Seite::Links)?,
             art,
-            rechts: formel(finde, rechts, Seite::Rechts)?,
+            rechts: formel(namen.groesse, rechts, Seite::Rechts)?,
         });
     }
-    Ok(vergleiche)
+    Ok((vergleiche, ist))
 }
 
 /// Schneidet einen Kommentar ab. Ein `#` innerhalb von Anführungszeichen zählt nicht.
@@ -1332,7 +1589,7 @@ fn lies_punkt(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
             let zeile = bauer
                 .auswahl_von(auswahl)
                 .and_then(|a| a.zeile(wert))
-                .ok_or_else(|| LeseUrsache::UnbekannteZeileImPunkt {
+                .ok_or_else(|| LeseUrsache::UnbekannteAuswahlzeile {
                     auswahl: groesse.to_owned(),
                     zeile: wert.to_owned(),
                 })?;

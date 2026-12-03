@@ -1011,15 +1011,36 @@ impl<'m> GepruefteFrage<'m> {
             .teile
             .iter()
             .flat_map(Teil::bloecke)
-            .filter_map(|b| match b {
-                Blockkennung::Modell(b) => self.modell.block(b).map(|b| b.inhalt().auswahlen()),
-                Blockkennung::Zusatz(_) => None,
-            })
-            .flatten()
+            .flat_map(|b| self.auswahlen_von(b))
             .collect();
         auswahlen.sort_unstable();
         auswahlen.dedup();
         auswahlen
+    }
+
+    /// Die Auswahlen, von denen ein Block abhängt: die Auswahl einer Katalogspalte und die
+    /// Auswahlen der Bedingungen `ist` eines Fallblocks. Leer für eine fremde Kennung.
+    #[must_use]
+    pub fn auswahlen_von(&self, block: Blockkennung) -> Vec<AuswahlId> {
+        match block {
+            Blockkennung::Modell(b) => self
+                .modell
+                .block(b)
+                .map(|b| b.inhalt().auswahlen())
+                .unwrap_or_default(),
+            Blockkennung::Zusatz(z) => match self.zusatz.get(z).map(Zusatzblock::inhalt) {
+                Some(Zusatzinhalt::Faelle(faelle)) => faelle.auswahlen(),
+                Some(
+                    Zusatzinhalt::Abhaengigkeit { .. }
+                    | Zusatzinhalt::Richtung { .. }
+                    | Zusatzinhalt::Staerke { .. }
+                    | Zusatzinhalt::Gleichung { .. }
+                    | Zusatzinhalt::Ungleichung { .. }
+                    | Zusatzinhalt::Kennlinie(_),
+                )
+                | None => Vec::new(),
+            },
+        }
     }
 
     /// Wissensform eines Blocks der Frage, `None` für eine fremde Kennung.

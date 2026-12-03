@@ -658,12 +658,42 @@ impl Fallpruefung {
     }
 }
 
-/// Stand eines Fallblocks am Ort: der aktive Fall und die geprüften Vergleiche.
+/// Eine geprüfte Wahl `Auswahl ist Zeile` der Bedingung eines Falls. Sie trifft zu oder
+/// nicht; einen Abstand hat sie nicht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wahlpruefung {
+    fall: usize,
+    wahl: Zeilenwahl,
+    trifft_zu: bool,
+}
+
+impl Wahlpruefung {
+    /// Nummer des Falls im Fallblock, ab 0.
+    #[must_use]
+    pub fn fall(&self) -> usize {
+        self.fall
+    }
+
+    /// Die geprüfte Wahl: Auswahl und Zeile der Bedingung.
+    #[must_use]
+    pub fn wahl(&self) -> Zeilenwahl {
+        self.wahl
+    }
+
+    /// Ob die Auswahl am Ort diese Zeile hat.
+    #[must_use]
+    pub fn trifft_zu(&self) -> bool {
+        self.trifft_zu
+    }
+}
+
+/// Stand eines Fallblocks am Ort: der aktive Fall und die geprüften Vergleiche und Wahlen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fallstand {
     block: Blockkennung,
     aktiv: usize,
     pruefungen: Vec<Fallpruefung>,
+    wahlpruefungen: Vec<Wahlpruefung>,
 }
 
 impl Fallstand {
@@ -680,11 +710,19 @@ impl Fallstand {
     }
 
     /// Jeder Vergleich der Fälle bis einschließlich des aktiven, in der Reihenfolge des
-    /// Blocks. Bei den Fällen vor dem aktiven ist mindestens einer verletzt, beim aktiven
-    /// sind alle erfüllt.
+    /// Blocks. Bei den Fällen vor dem aktiven ist mindestens ein Vergleich verletzt oder
+    /// eine Wahl trifft nicht zu, beim aktiven sind alle erfüllt. Die Vergleiche eines Falls,
+    /// dessen Wahl nicht zutrifft, fehlen: Sie entscheiden nichts.
     #[must_use]
     pub fn pruefungen(&self) -> &[Fallpruefung] {
         &self.pruefungen
+    }
+
+    /// Jede Wahl `Auswahl ist Zeile` der Fälle bis einschließlich des aktiven, in der
+    /// Reihenfolge des Blocks.
+    #[must_use]
+    pub fn wahlpruefungen(&self) -> &[Wahlpruefung] {
+        &self.wahlpruefungen
     }
 }
 
@@ -1013,7 +1051,25 @@ fn fallstand(
     };
     let name = || frage.blockname(block);
     let mut pruefungen = Vec::new();
+    let mut wahlpruefungen = Vec::new();
     for (fall, eintrag) in faelle.faelle().iter().enumerate().take(aktiv + 1) {
+        let mut wahl_trifft = true;
+        for &wahl in eintrag.bedingung().ist() {
+            let trifft_zu = loesung
+                .ort()
+                .wahl(wahl.auswahl)
+                .ok_or(AntwortFehler::Intern)?
+                == wahl.zeile;
+            wahl_trifft &= trifft_zu;
+            wahlpruefungen.push(Wahlpruefung {
+                fall,
+                wahl,
+                trifft_zu,
+            });
+        }
+        if !wahl_trifft {
+            continue;
+        }
         for (vergleich, v) in eintrag.bedingung().vergleiche().iter().enumerate() {
             let (links, rechts, streng) = v.als_nachweis();
             pruefungen.push(Fallpruefung {
@@ -1027,6 +1083,7 @@ fn fallstand(
         block,
         aktiv,
         pruefungen,
+        wahlpruefungen,
     })
 }
 

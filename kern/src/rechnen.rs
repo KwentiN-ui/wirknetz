@@ -843,9 +843,11 @@ struct Fallzeile {
     mit_sonst: bool,
 }
 
-/// Ein Fall: Vergleiche der Bedingung (leer für `sonst`) und die Gleichung.
+/// Ein Fall: ob seine Wahlen am Ort zutreffen, Vergleiche der Bedingung (leer für `sonst`)
+/// und die Gleichung.
 #[derive(Debug, Clone)]
 struct Fallprogramm {
+    wahl_trifft: bool,
     vergleiche: Vec<(Programm, Vergleichsart, Programm)>,
     zeile: Gleichungszeile,
 }
@@ -855,6 +857,9 @@ impl Fallzeile {
     /// Bedingung keinen Wert hat. Ein Vergleich mit `NaN` trifft nicht zu.
     fn aktiv(&self, werte: &[f64], stapel: &mut Vec<f64>) -> Option<usize> {
         'faelle: for (nummer, fall) in self.faelle.iter().enumerate() {
+            if !fall.wahl_trifft {
+                continue;
+            }
             for (links, art, rechts) in &fall.vergleiche {
                 let l = links.wert(werte, stapel)?;
                 let r = rechts.wert(werte, stapel)?;
@@ -1340,6 +1345,11 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .iter()
                     .map(|fall| {
                         Ok(Fallprogramm {
+                            // Die Wahlen stehen am Ort fest; Ort::neu hat sie geprüft.
+                            wahl_trifft: fall
+                                .bedingung()
+                                .wahl_trifft(&|a| self.wahl(a))
+                                .ok_or(RechenFehler::Intern)?,
                             vergleiche: fall
                                 .bedingung()
                                 .vergleiche()

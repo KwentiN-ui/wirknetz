@@ -1,9 +1,11 @@
 # Stirnradstufe, geradverzahnt, mit Profilverschiebung: Geometrie und Flankennachweis.
 # Wie getriebestufe_tabellen.wn, aber mit diskreten Größen: Die Zähnezahlen sind ganz, der
-# Modul kommt aus der Normreihe (DIN 780, Reihe 1, 1 bis 10 mm). Der Beiwert fK des
-# Dynamikfaktors folgt aus der Linienlast über eine Stufentabelle (Qualität 10, gerade
-# Zähne) und dem Faktor K.
-# Herausgelesen aus KwentiN-ui/Beleg_Antriebselemente (beleg/getriebestufe.py, K_V), dort nur gelesen.
+# Modul kommt aus der Normreihe (DIN 780, Reihe 1, 1 bis 10 mm). Die Verzahnungsqualität ist
+# ein Katalog (Q8, Q10, Q12) mit dem Faktor K des Dynamikfaktors und dem Breitenfaktor KHb.
+# Der Beiwert fK des Dynamikfaktors folgt aus der Linienlast über eine Stufentabelle je
+# Qualität (gerade Zähne) und dem Faktor K.
+# Herausgelesen aus KwentiN-ui/Beleg_Antriebselemente (beleg/getriebestufe.py, K_V, und
+# beleg/daten.py, KHBeta), dort nur gelesen.
 # Dort ist die Linienlast T*1e-3/(b_w*d1)*KA; über 2000 setzt der alte Rechengang KV = 1.2.
 # Hier hat die Tabelle darüber keinen Wert.
 # Nicht enthalten: Schrägverzahnung, Fußnachweis, Werkstofftabellen.
@@ -18,8 +20,8 @@ groesse a      [m]     waehlbar    "Achsabstand"
 groesse bw     [m]     waehlbar    "Gemeinsame Zahnbreite"
 groesse alpha  [1]                 "Eingriffswinkel"
 groesse KA     [1]                 "Anwendungsfaktor"
-groesse KHb    [1]                 "Breitenfaktor Flanke (Tabelle, Qualität)"
-groesse K      [1]                 "Faktor K des Dynamikfaktors (Tabelle, Qualität)"
+groesse KHb    [1]                 "Breitenfaktor Flanke (Katalog Qualitaet)"
+groesse K      [1]                 "Faktor K des Dynamikfaktors (Katalog Qualitaet)"
 groesse ZE     [1]                 "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
 groesse sigHzul [MPa]              "Zulässige Flankenpressung"
 groesse x_max  [1]                 "Größte zulässige Profilverschiebung"
@@ -70,16 +72,23 @@ block Linienlast:            linienlast = T*1e-3/(bw*d1)*KA
 block Beiwert Dynamikfaktor: fK = fF*K
 block Dynamikfaktor:         KV = 1 + fK*z1*v*sqrt(u^2/(1+u^2))*1e-5
 
-# Linienlastfaktor, Qualität 10, gerade Zähne.
-stufen Linienlastfaktor: fF ueber linienlast
-  bis 100: 3.22
-  bis 200: 1.67
-  bis 350: 1
-  bis 500: 0.73
-  bis 800: 0.5
-  bis 1200: 0.37
-  bis 1500: 0.32
-  bis 2000: 0.27
+# Verzahnungsqualität: Faktor K (K_V) und Breitenfaktor (KHBeta) des alten Rechengangs.
+katalog Qualitaet: K, KHb
+  Q8:  90,  1.5
+  Q10: 174, 1.7
+  Q12: 400, 2
+
+# Linienlastfaktor je Qualität, gerade Zähne.
+stufen Linienlastfaktor: fF ueber linienlast je Qualitaet
+  je:       Q8,   Q10,  Q12
+  bis 100:  2.95, 3.22, 3.37
+  bis 200:  1.59, 1.67, 1.71
+  bis 350:  1,    1,    1
+  bis 500:  0.77, 0.73, 0.72
+  bis 800:  0.56, 0.5,  0.47
+  bis 1200: 0.45, 0.37, 0.33
+  bis 1500: 0.4,  0.32, 0.27
+  bis 2000: 0.35, 0.27, 0.22
 block Zonenfaktor:           ZH = sqrt(2/tan(atw))/cos(alpha)
 block Ueberdeckungsfaktor:   Zeps = sqrt((4-epsa)/3)
 block Pressung Ritzel:       sigH1 = sqrt(Ft/(bw*d1)*(u+1)/u*KA*KV*KHb)*ZE*ZH*Zeps
@@ -92,4 +101,4 @@ block Verschiebung Rad:      x2 <= x_max
 block Unterschnitt Rad:      x2 >= x_min
 
 # Stufe 1 des Getriebes aus AP2 (i = 60/21, Qualität 10, Stahl auf Stahl, 17CrNiMo6 einsatzgehärtet)
-punkt AP2_Stufe1: T = 205.0593, n = 25, z1 = 21, z2 = 60, m = 0.003, a = 0.125, bw = 0.035, alpha = 0.3490658503988659, KA = 1.1, KHb = 1.7, K = 174, ZE = 0.1898, sigHzul = 1200, x_max = 1.5, x_min = -2
+punkt AP2_Stufe1: Qualitaet = Q10, T = 205.0593, n = 25, z1 = 21, z2 = 60, m = 0.003, a = 0.125, bw = 0.035, alpha = 0.3490658503988659, KA = 1.1, ZE = 0.1898, sigHzul = 1200, x_max = 1.5, x_min = -2

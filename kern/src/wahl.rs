@@ -413,11 +413,7 @@ pub(crate) fn wahlen_von(loesung: &Loesung<'_, '_>, gesucht: GroesseId) -> Vec<Z
         .bloecke_auf_dem_weg(gesucht)
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|b| match b {
-            Blockkennung::Modell(b) => frage.modell().block(b).map(|b| b.inhalt().auswahlen()),
-            Blockkennung::Zusatz(_) => None,
-        })
-        .flatten()
+        .flat_map(|b| frage.auswahlen_von(b))
         .collect();
     auswahlen.sort_unstable();
     auswahlen.dedup();

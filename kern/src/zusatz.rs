@@ -203,8 +203,16 @@ impl Zusatzblock {
     /// `faelle` oder `stufen` beginnt.
     fn lies_faelle(modell: &Modell, text: &str) -> Result<Option<Self>, ZusatzFehler> {
         let finde = |n: &str| modell.groesse_id(n);
+        let auswahl = |n: &str| {
+            let id = modell.auswahl_id(n)?;
+            Some((id, modell.auswahl(id)?.clone()))
+        };
+        let namen = crate::lesen::Namen {
+            groesse: &finde,
+            auswahl: &auswahl,
+        };
         let Some((name, faelle)) =
-            crate::lesen::lies_fallblock_text(text, &finde).map_err(ZusatzFehler::Lesen)?
+            crate::lesen::lies_fallblock_text(text, &namen).map_err(ZusatzFehler::Lesen)?
         else {
             return Ok(None);
         };
