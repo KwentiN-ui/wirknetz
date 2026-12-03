@@ -387,7 +387,7 @@ ende
 fn fehler(text: &str) -> (usize, LeseUrsache) {
     let f = lies_modell(text).unwrap_err();
     assert!(!f.to_string().is_empty());
-    (f.zeile, f.ursache)
+    (f.stelle.zeile, f.ursache)
 }
 
 fn baustein_fehler(text: &str) -> (usize, BausteinFehler) {

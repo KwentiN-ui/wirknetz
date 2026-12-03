@@ -23,6 +23,7 @@ pub mod rechengang;
 pub mod rechnen;
 pub mod struktur;
 pub mod tendenz;
+pub mod textstelle;
 pub mod verlauf;
 pub mod wahl;
 pub mod zusatz;
@@ -50,7 +51,9 @@ pub use fall::{
 };
 pub use id::{AuswahlId, BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
-pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
+pub use lesen::{
+    Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, lies_modell, lies_modell_alles,
+};
 pub use modell::{
     Art, Auswahl, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
     ModellBauer, ModellFehler, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,

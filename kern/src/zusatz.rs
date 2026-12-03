@@ -179,7 +179,7 @@ impl Zusatzblock {
             });
         }
         let gelesen = lies_inhalt(formel, &finde)
-            .map_err(ZusatzFehler::Lesen)?
+            .map_err(|r| ZusatzFehler::Lesen(r.ursache))?
             .ok_or_else(|| ZusatzFehler::KeinVergleich {
                 text: formel.to_owned(),
             })?;
@@ -233,7 +233,7 @@ impl Zusatzblock {
         else {
             return Ok(None);
         };
-        let name = Self::pruefe_name(modell, &name)?;
+        let name = Self::pruefe_name(modell, name)?;
         let ports = faelle.groessen();
         if ports.is_empty() {
             return Err(ZusatzFehler::OhneGroesse { name });
@@ -259,7 +259,7 @@ impl Zusatzblock {
         else {
             return Ok(None);
         };
-        let name = Self::pruefe_name(modell, &name)?;
+        let name = Self::pruefe_name(modell, name)?;
         let mut ports = vec![kennlinie.y(), kennlinie.x()];
         ports.sort_unstable();
         ports.dedup();
@@ -496,7 +496,8 @@ impl Zusatzgroessen {
     /// [`ZusatzFehler::Lesen`] für Fehler der Schreibweise, sonst wie
     /// [`Zusatzgroessen::dazu`].
     pub fn lies(&mut self, modell: &Modell, text: &str) -> Result<GroesseId, ZusatzFehler> {
-        let groesse = crate::lesen::lies_groesse(text.trim()).map_err(ZusatzFehler::Lesen)?;
+        let groesse =
+            crate::lesen::lies_groesse(text.trim()).map_err(|r| ZusatzFehler::Lesen(r.ursache))?;
         self.dazu(modell, groesse)
     }
 

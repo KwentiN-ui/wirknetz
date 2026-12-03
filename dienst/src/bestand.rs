@@ -117,7 +117,7 @@ impl Bestand {
                     Quelle::Text(text) => match lies_modell(&text) {
                         Ok(modell) => Stand::Geladen(Box::new(Geladen::neu(modell))),
                         Err(fehler) => Stand::Fehlerhaft(LadeFehler::Lesen {
-                            zeile: fehler.zeile,
+                            zeile: fehler.stelle.zeile,
                             text: fehler.ursache.to_string(),
                         }),
                     },

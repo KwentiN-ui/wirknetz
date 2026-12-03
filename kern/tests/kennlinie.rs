@@ -164,7 +164,7 @@ fn abnahme_15_kennlinie_in_beide_richtungen() {
 fn abnahme_15_lesefehler() {
     let fehler =
         lies_modell("groesse s [m]\ngroesse F [N]\nkennlinie K: F ueber s\n  0: 1\n").unwrap_err();
-    assert_eq!(fehler.zeile, 3);
+    assert_eq!(fehler.stelle.zeile, 3);
     assert!(
         matches!(fehler.ursache, LeseUrsache::Kennlinie(_)),
         "{fehler}"
@@ -173,9 +173,9 @@ fn abnahme_15_lesefehler() {
         "groesse s [m]\ngroesse F [N]\nkennlinie K: F ueber s\n  0: 1\n  0.5: 2\n  0.5: 3\n",
     )
     .unwrap_err();
-    assert_eq!(fehler.zeile, 6, "{fehler}");
+    assert_eq!(fehler.stelle.zeile, 6, "{fehler}");
     let fehler = lies_modell("groesse s [m]\n0.5: 2\n").unwrap_err();
-    assert_eq!(fehler.zeile, 2);
+    assert_eq!(fehler.stelle.zeile, 2);
     assert!(
         matches!(fehler.ursache, LeseUrsache::StuetzpunktOhneKennlinie { .. }),
         "{fehler}"

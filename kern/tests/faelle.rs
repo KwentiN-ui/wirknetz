@@ -567,7 +567,7 @@ fn abnahme_10_lesefehler() {
         ),
     ] {
         let fehler = lies_modell(&format!("{kopf}{text}")).unwrap_err();
-        assert_eq!(fehler.zeile, zeile, "{text}: {fehler}");
+        assert_eq!(fehler.stelle.zeile, zeile, "{text}: {fehler}");
         assert!(pruefe(&fehler.ursache), "{text}: {fehler}");
     }
     // Ein `sonst` mitten in einer Stufentabelle; Bedingungen mit `und`, `>=` und `>`.
@@ -576,7 +576,7 @@ fn abnahme_10_lesefehler() {
     ))
     .unwrap_err();
     assert_eq!(
-        (fehler.zeile, &fehler.ursache),
+        (fehler.stelle.zeile, &fehler.ursache),
         (5, &LeseUrsache::SonstNichtZuletzt)
     );
     let modell = lies_modell(&format!(
