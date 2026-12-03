@@ -215,7 +215,7 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
                 <td class="name">{groessenname(groesse, v)}</td>
                 <td class="formel">
                     "= " {formel_ansicht(formel, v)}
-                    {(*gueltigkeit == Gueltigkeit::AstDesOrts).then(|| view! { <span class="ast">{AST}</span> })}
+                    {gilt(gueltigkeit).map(|t| view! { <span class="ast">{t}</span> })}
                 </td>
                 <td class="zahl">
                     {wert_mit_einheit(v, groesse, *wert)}
@@ -241,10 +241,19 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
         }
         .into_any(),
         Schritt::Gemeinsam { paare } => {
-            let namen = paare.iter().map(|p| p.groesse.to_string()).collect::<Vec<_>>();
+            let namen = paare
+                .iter()
+                .map(|p| p.groesse.to_string())
+                .collect::<Vec<_>>();
             let werte = paare
                 .iter()
-                .map(|p| format!("{} = {}", p.groesse, wert_mit_einheit(v, &p.groesse, p.wert)))
+                .map(|p| {
+                    format!(
+                        "{} = {}",
+                        p.groesse,
+                        wert_mit_einheit(v, &p.groesse, p.wert)
+                    )
+                })
                 .collect::<Vec<_>>();
             view! {
                 <tr class="numerisch">
@@ -254,6 +263,37 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
                 </tr>
             }
             .into_any()
+        }
+    }
+}
+
+/// Satz zur Gültigkeit einer Formel; keiner, wenn sie allgemein gilt.
+fn gilt(g: &Gueltigkeit) -> Option<String> {
+    match g {
+        Gueltigkeit::Allgemein => None,
+        Gueltigkeit::AstDesOrts => Some(AST.to_owned()),
+        Gueltigkeit::ImFall {
+            faelle,
+            segmente,
+            ast_des_orts,
+        } => {
+            let teile: Vec<String> = faelle
+                .iter()
+                .map(|w| format!("im Fall {} von Block {}", w.nummer + 1, w.block.name()))
+                .chain(segmente.iter().map(|w| {
+                    format!(
+                        "im Segment {} der Kennlinie {}",
+                        w.nummer + 1,
+                        w.block.name()
+                    )
+                }))
+                .collect();
+            let ast = if *ast_des_orts {
+                " und nur auf dem Ast dieses Arbeitspunkts"
+            } else {
+                ""
+            };
+            Some(format!("gilt {}{ast}", teile.join(", ")))
         }
     }
 }
@@ -278,6 +318,9 @@ fn numerisch_satz(groesse: &GroesseName, block: &Blockkennung, grund: Grund) -> 
             .to_owned(),
         Grund::ProbeGescheitert => {
             "weil die umgestellte Formel am Arbeitspunkt nicht den gelösten Wert ergibt".to_owned()
+        }
+        Grund::Knick => {
+            format!("weil {groesse} dort in min, max oder abs steht, die nicht umgestellt werden")
         }
         Grund::KeineGleichung => "weil der Block keine Gleichung ist".to_owned(),
         Grund::Intern => "weil das Umstellen intern scheiterte".to_owned(),
@@ -306,11 +349,7 @@ fn schritt_text(s: &Schritt, v: &Verzeichnis) -> String {
             gueltigkeit,
             ..
         } => {
-            let ast = if *gueltigkeit == Gueltigkeit::AstDesOrts {
-                format!(", {AST}")
-            } else {
-                String::new()
-            };
+            let ast = gilt(gueltigkeit).map_or_else(String::new, |t| format!(", {t}"));
             format!(
                 "{groesse} = {formel}   ({}{ast})",
                 wert_mit_einheit(v, groesse, *wert)
@@ -344,11 +383,7 @@ fn eingesetzt_text(g: &RechengangAntwort) -> String {
             formel,
             gueltigkeit,
         } => {
-            let ast = if *gueltigkeit == Gueltigkeit::AstDesOrts {
-                format!(" ({AST})")
-            } else {
-                String::new()
-            };
+            let ast = gilt(gueltigkeit).map_or_else(String::new, |t| format!(" ({t})"));
             format!("Eingesetzt: {ziel} = {formel}{ast}")
         }
         Eingesetzt::NichtGeschlossen { schritt } => {
@@ -384,7 +419,7 @@ fn eingesetzt(g: &RechengangAntwort) -> AnyView {
         } => view! {
             "Eingesetzt: " <span class="name">{groessenname(&g.ziel, &g.verzeichnis)}</span>
             " = " {formel_ansicht(formel, &g.verzeichnis)}
-            {(*gueltigkeit == Gueltigkeit::AstDesOrts).then(|| view! { <span class="ast">{AST}</span> })}
+            {gilt(gueltigkeit).map(|t| view! { <span class="ast">{t}</span> })}
         }
         .into_any(),
         Eingesetzt::NichtGeschlossen { .. }
