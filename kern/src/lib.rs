@@ -67,7 +67,7 @@ pub use verlauf::{
     Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, verlauf,
 };
 pub use wahl::{
-    GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung,
-    Wirkungen, Zeilenwirkung,
+    GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
+    Zeilenwirkung,
 };
 pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};

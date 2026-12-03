@@ -872,8 +872,9 @@ thread_local! {
     static LOESUNGEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Wie oft [`Ort::loese`] in diesem Thread aufgerufen wurde. Für Messungen und Tests, etwa
-/// dass eine Antwort keine weitere Lösung auslöst.
+/// Wie oft [`Ort::loese`] in diesem Thread aufgerufen wurde. Nur für Messungen und Tests,
+/// etwa dass eine Antwort keine weitere Lösung auslöst; nicht Teil der Schnittstelle.
+#[doc(hidden)]
 #[must_use]
 pub fn loesungen_im_thread() -> u64 {
     LOESUNGEN.with(std::cell::Cell::get)

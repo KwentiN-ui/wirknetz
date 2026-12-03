@@ -851,7 +851,11 @@ fn antwort_loest_nicht_nach_wirkungen_schon() {
     let l = loese(&f, &b).unwrap();
     let vorher = loesungen_im_thread();
     Antwort::aus(&l).unwrap();
-    assert_eq!(loesungen_im_thread(), vorher, "Antwort::aus löst nicht erneut");
+    assert_eq!(
+        loesungen_im_thread(),
+        vorher,
+        "Antwort::aus löst nicht erneut"
+    );
     let wirkungen = Wirkungen::aus(&l).unwrap();
     let nachbarn: usize = wirkungen
         .schrittwirkungen()
@@ -870,13 +874,21 @@ fn antwort_loest_nicht_nach_wirkungen_schon() {
         Schrittwirkung::aus(&l, m).unwrap().as_ref(),
         wirkungen.schrittwirkung(m)
     );
-    assert!(Schrittwirkung::aus(&l, id(&modell, "sigH1")).unwrap().is_none());
+    assert!(
+        Schrittwirkung::aus(&l, id(&modell, "sigH1"))
+            .unwrap()
+            .is_none()
+    );
 
     // Kran: Wahlwirkung einzeln wie im Ganzen.
     let modell = lies_modell(KRAN).unwrap();
     let struktur = Struktur::neu(&modell);
     let f = kran_frage(&struktur, &["eta_R", "K"]);
-    let l = loese(&f, &Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap())).unwrap();
+    let l = loese(
+        &f,
+        &Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap()),
+    )
+    .unwrap();
     let werkstoff = auswahl(&modell, "Werkstoff");
     let vorher = loesungen_im_thread();
     let einzeln = Wahlwirkung::aus(&l, werkstoff).unwrap().unwrap();
