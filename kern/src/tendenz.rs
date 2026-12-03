@@ -23,14 +23,15 @@
 //! auswertbar; dann geben die Ableitungen am Punkt, linear gelöst, die Vorzeichen. Eine
 //! Stärke hat am Punkt die Ableitung `e_i / x_i` wie eine Formel.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use crate::antwort::{Antwort, Ergebnis};
+use crate::antwort::{Antwort, Ergebnis, Nachweis};
 use crate::fall::Faelle;
 use crate::id::GroesseId;
 use crate::kennlinie::Kennlinie;
 use crate::modell::{Inhalt, Punkt, StaerkePort, Wissensform};
-use crate::rechnen::{Belegung, Ort, RechenFehler, loese_linear};
+use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler, loese_linear};
 use crate::struktur::{GepruefteFrage, Seiten};
 use crate::zusatz::{Blockkennung, Zusatzinhalt};
 
@@ -119,73 +120,223 @@ impl Fruehergebnis {
     }
 }
 
-/// Antwort einer Frage, in deren Ausschnitt Blöcke jeder Wissensform liegen dürfen.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Fruehantwort {
-    ergebnisse: Vec<Fruehergebnis>,
-    heben: Vec<Blockkennung>,
-    bezug: Option<String>,
+/// Ob ein Nachweis eine Bewertung bekommt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Nachweisteilung {
+    /// Sein Weg kommt ohne Block unterhalb von Stärke aus: Er gehört zur Teilfrage und wird
+    /// gewöhnlich bewertet.
+    Bewertbar,
+    /// Auf seinem Weg liegen Blöcke unterhalb von Stärke.
+    NichtBewertbar {
+        /// Genau diese Blöcke, in Lösungsreihenfolge.
+        wegen: Vec<Blockkennung>,
+    },
 }
 
-impl Fruehantwort {
-    /// Bildet die Antwort. Gesuchte Größen, deren Weg ohne Waage und Abhängigkeit
-    /// auskommt, werden an `belegung` gelöst; die anderen bekommen Tendenzen.
+/// Die Teilung einer Frage in das, was eine Zahl bekommt, und das, was keine bekommt: je
+/// gesuchter Größe und je Nachweis nach den Blöcken unterhalb von Stärke auf ihrem Weg.
+/// Die eine Stelle dieser Teilung; die Teilfrage dazu gibt
+/// [`GepruefteFrage::teilfrage`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Teilung {
+    mit_zahl: Vec<GroesseId>,
+    ohne_zahl: Vec<(GroesseId, Vec<Blockkennung>)>,
+    nachweise: Vec<(Blockkennung, Nachweisteilung)>,
+    schwach_im_ausschnitt: bool,
+}
+
+impl Teilung {
+    /// Die gesuchten Größen mit Zahl, in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn mit_zahl(&self) -> &[GroesseId] {
+        &self.mit_zahl
+    }
+
+    /// Die gesuchten Größen ohne Zahl mit den Blöcken unterhalb von Stärke auf ihrem Weg,
+    /// in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn ohne_zahl(&self) -> &[(GroesseId, Vec<Blockkennung>)] {
+        &self.ohne_zahl
+    }
+
+    /// Je Nachweis der Frage, in ihrer Reihenfolge, ob er bewertbar ist.
+    #[must_use]
+    pub fn nachweise(&self) -> &[(Blockkennung, Nachweisteilung)] {
+        &self.nachweise
+    }
+
+    /// Die bewertbaren Nachweise.
+    pub fn bewertbar(&self) -> impl Iterator<Item = Blockkennung> + '_ {
+        self.nachweise
+            .iter()
+            .filter(|(_, t)| *t == Nachweisteilung::Bewertbar)
+            .map(|(b, _)| *b)
+    }
+
+    /// Ob die Teilfrage etwas zu lösen hat (eine Größe mit Zahl oder ein bewertbarer
+    /// Nachweis).
+    #[must_use]
+    pub fn hat_teilfrage(&self) -> bool {
+        !self.mit_zahl.is_empty() || self.bewertbar().next().is_some()
+    }
+}
+
+impl GepruefteFrage<'_> {
+    fn ist_schwach(&self, block: Blockkennung) -> bool {
+        self.wissensform(block)
+            .is_some_and(|f| f < Wissensform::Staerke)
+    }
+
+    /// Teilt die gesuchten Größen und Nachweise nach den Blöcken unterhalb von Stärke auf
+    /// ihrem Weg. Linear im Ausschnitt je gesuchter Größe und je Nachweis.
     ///
     /// # Errors
-    /// [`RechenFehler`] aus dem Lösen der Größen mit Zahl, wie bei [`Ort::loese`].
-    pub fn aus(frage: &GepruefteFrage<'_>, belegung: &Belegung) -> Result<Self, RechenFehler> {
-        let schwach = |b: Blockkennung| {
-            frage
-                .wissensform(b)
-                .is_some_and(|f| f < Wissensform::Staerke)
-        };
-        let mut mit_zahl = Vec::new();
-        let mut ohne_zahl = Vec::new();
-        for &g in frage.gesucht() {
-            let wegen: Vec<Blockkennung> = frage
-                .bloecke_auf_dem_weg(g)
+    /// [`RechenFehler::Intern`], wenn die Frage in sich nicht stimmt (kommt nicht vor).
+    pub fn teilung(&self) -> Result<Teilung, RechenFehler> {
+        let schwach_auf = |ziele: &[GroesseId]| -> Result<Vec<Blockkennung>, RechenFehler> {
+            Ok(self
+                .bloecke_auf_den_wegen(ziele)
                 .ok_or(RechenFehler::Intern)?
                 .into_iter()
-                .filter(|&b| schwach(b))
-                .collect();
+                .filter(|&b| self.ist_schwach(b))
+                .collect())
+        };
+        let schwach_im_ausschnitt = self
+            .teile()
+            .iter()
+            .flat_map(crate::Teil::bloecke)
+            .any(|b| self.ist_schwach(b));
+        let mut mit_zahl = Vec::new();
+        let mut ohne_zahl = Vec::new();
+        let mut nachweise = Vec::new();
+        for &g in self.gesucht() {
+            let wegen = if schwach_im_ausschnitt {
+                schwach_auf(&[g])?
+            } else {
+                Vec::new()
+            };
             if wegen.is_empty() {
                 mit_zahl.push(g);
             } else {
                 ohne_zahl.push((g, wegen));
             }
         }
+        for &block in self.nachweise() {
+            let (_, unbekannt) = self.nachweisports(block).ok_or(RechenFehler::Intern)?;
+            let wegen = if schwach_im_ausschnitt {
+                schwach_auf(&unbekannt)?
+            } else {
+                Vec::new()
+            };
+            let teilung = if wegen.is_empty() {
+                Nachweisteilung::Bewertbar
+            } else {
+                Nachweisteilung::NichtBewertbar { wegen }
+            };
+            nachweise.push((block, teilung));
+        }
+        Ok(Teilung {
+            mit_zahl,
+            ohne_zahl,
+            nachweise,
+            schwach_im_ausschnitt,
+        })
+    }
+
+    /// Die Teilfrage der Größen mit Zahl und der bewertbaren Nachweise einer `teilung`
+    /// dieser Frage. Ohne Block unterhalb von Stärke im Ausschnitt ist sie die Frage selbst
+    /// (geliehen, ohne Kopie); `None`, wenn sie nichts zu lösen hat.
+    ///
+    /// # Errors
+    /// [`RechenFehler::Intern`], wenn die Teilung nicht zu dieser Frage gehört.
+    pub fn teilfrage(&self, teilung: &Teilung) -> Result<Option<Cow<'_, Self>>, RechenFehler> {
+        if !teilung.hat_teilfrage() {
+            return Ok(None);
+        }
+        if !teilung.schwach_im_ausschnitt {
+            return Ok(Some(Cow::Borrowed(self)));
+        }
+        let nachweise: Vec<Blockkennung> = teilung.bewertbar().collect();
+        self.eingeschraenkt(&teilung.mit_zahl, &nachweise)
+            .map(|f| Some(Cow::Owned(f)))
+            .ok_or(RechenFehler::Intern)
+    }
+}
+
+/// Antwort einer Frage, in deren Ausschnitt Blöcke jeder Wissensform liegen dürfen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fruehantwort {
+    ergebnisse: Vec<Fruehergebnis>,
+    nachweise: Vec<Nachweis>,
+    nicht_bewertbar: Vec<(Blockkennung, Vec<Blockkennung>)>,
+    heben: Vec<Blockkennung>,
+    bezug: Option<String>,
+}
+
+impl Fruehantwort {
+    /// Bildet die Antwort. Gesuchte Größen und Nachweise, deren Weg ohne Block unterhalb
+    /// von Stärke auskommt, werden an `belegung` gelöst (einmal, über
+    /// [`GepruefteFrage::teilfrage`]); die anderen Größen bekommen Tendenzen, die anderen
+    /// Nachweise heißen nicht bewertbar. Wer aus derselben Lösung auch Rechengang oder
+    /// Verlauf bildet, löst selbst und nimmt [`Fruehantwort::aus_loesung`].
+    ///
+    /// # Errors
+    /// [`RechenFehler`] aus dem Lösen der Teilfrage, wie bei [`Ort::loese`].
+    pub fn aus(frage: &GepruefteFrage<'_>, belegung: &Belegung) -> Result<Self, RechenFehler> {
+        let teilung = frage.teilung()?;
+        match frage.teilfrage(&teilung)? {
+            Some(teilfrage) => {
+                let loesung = Ort::neu(&teilfrage, belegung)?.loese()?;
+                Self::aus_loesung(frage, &teilung, Some(&loesung))
+            }
+            None => Self::aus_loesung(frage, &teilung, None),
+        }
+    }
+
+    /// Bildet die Antwort aus der Lösung der Teilfrage (`None`, wenn sie nichts zu lösen
+    /// hat), ohne selbst zu lösen.
+    ///
+    /// # Errors
+    /// [`RechenFehler::Intern`], wenn die Lösung nicht zur Teilfrage der `teilung` gehört.
+    pub fn aus_loesung(
+        frage: &GepruefteFrage<'_>,
+        teilung: &Teilung,
+        loesung: Option<&Loesung<'_, '_>>,
+    ) -> Result<Self, RechenFehler> {
         let mut zahlen: HashMap<GroesseId, Ergebnis> = HashMap::new();
+        let mut nachweise = Vec::new();
         let mut bezug = None;
-        if !mit_zahl.is_empty() {
-            let teilfrage = frage
-                .eingeschraenkt(&mit_zahl)
-                .ok_or(RechenFehler::Intern)?;
-            let loesung = Ort::neu(&teilfrage, belegung)?.loese()?;
-            let antwort = Antwort::aus(&loesung).map_err(|_| RechenFehler::Intern)?;
+        if let Some(loesung) = loesung {
+            let antwort = Antwort::aus(loesung).map_err(|_| RechenFehler::Intern)?;
             bezug = antwort.bezug().map(str::to_owned);
             for e in antwort.ergebnisse() {
                 zahlen.insert(e.gesucht(), e.clone());
             }
+            nachweise = antwort.nachweise().to_vec();
+        } else if teilung.hat_teilfrage() {
+            return Err(RechenFehler::Intern);
         }
-        let netz = Netz::aus(frage);
-        let bekannt = frage.bekannt();
-        let vorwaerts: Vec<Vec<u8>> = bekannt.iter().map(|&x| netz.vorwaerts(x)).collect();
         let mut tendenzen_von: HashMap<GroesseId, OhneZahl> = HashMap::new();
-        for (z, wegen) in ohne_zahl {
-            let rueckwaerts = netz.rueckwaerts(z);
-            let tendenzen = bekannt
-                .iter()
-                .zip(&vorwaerts)
-                .map(|(&x, vor)| (x, netz.tendenz(vor, &rueckwaerts, z)))
-                .collect();
-            tendenzen_von.insert(
-                z,
-                OhneZahl {
-                    gesucht: z,
-                    wegen,
-                    tendenzen,
-                },
-            );
+        if !teilung.ohne_zahl.is_empty() {
+            let netz = Netz::aus(frage);
+            let bekannt = frage.bekannt();
+            let vorwaerts: Vec<Vec<u8>> = bekannt.iter().map(|&x| netz.vorwaerts(x)).collect();
+            for (z, wegen) in &teilung.ohne_zahl {
+                let rueckwaerts = netz.rueckwaerts(*z);
+                let tendenzen = bekannt
+                    .iter()
+                    .zip(&vorwaerts)
+                    .map(|(&x, vor)| (x, netz.tendenz(vor, &rueckwaerts, *z)))
+                    .collect();
+                tendenzen_von.insert(
+                    *z,
+                    OhneZahl {
+                        gesucht: *z,
+                        wegen: wegen.clone(),
+                        tendenzen,
+                    },
+                );
+            }
         }
         let ergebnisse = frage
             .gesucht()
@@ -198,17 +349,41 @@ impl Fruehantwort {
                     .ok_or(RechenFehler::Intern)
             })
             .collect::<Result<_, _>>()?;
+        let nicht_bewertbar = teilung
+            .nachweise
+            .iter()
+            .filter_map(|(b, t)| match t {
+                Nachweisteilung::Bewertbar => None,
+                Nachweisteilung::NichtBewertbar { wegen } => Some((*b, wegen.clone())),
+            })
+            .collect();
         let heben = frage
             .teile()
             .iter()
             .flat_map(crate::Teil::bloecke)
-            .filter(|&b| schwach(b))
+            .filter(|&b| frage.ist_schwach(b))
             .collect();
         Ok(Self {
             ergebnisse,
+            nachweise,
+            nicht_bewertbar,
             heben,
             bezug,
         })
+    }
+
+    /// Die bewertbaren Nachweise mit ihrer Bewertung, wie in der [`Antwort`], in der
+    /// Reihenfolge der Frage.
+    #[must_use]
+    pub fn nachweise(&self) -> &[Nachweis] {
+        &self.nachweise
+    }
+
+    /// Die Nachweise, die nicht bewertbar sind, mit den Blöcken unterhalb von Stärke auf
+    /// ihrem Weg.
+    #[must_use]
+    pub fn nicht_bewertbar(&self) -> &[(Blockkennung, Vec<Blockkennung>)] {
+        &self.nicht_bewertbar
     }
 
     /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage.

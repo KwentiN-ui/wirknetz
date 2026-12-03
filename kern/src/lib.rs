@@ -71,7 +71,7 @@ pub use rechnen::{
     Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, loesungen_im_thread,
 };
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
-pub use tendenz::{Fruehantwort, Fruehergebnis, OhneZahl, Tendenz};
+pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilung, Tendenz};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
     FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
