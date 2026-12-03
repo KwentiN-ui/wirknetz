@@ -1053,7 +1053,7 @@ fn lies_bereich(
 
 /// Ob ein erstes Wort eine Zeile eigener Art beginnt (Schlüsselwort, Fallzeile oder
 /// Stützpunkt); alle anderen Zeilen nach `katalog` sind seine Zeilen.
-fn ist_schluesselwort(wort: &str) -> bool {
+pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
     matches!(
         normalform(wort),
         "groesse"
@@ -1171,7 +1171,7 @@ fn lies_katalog<'a>(
 
 /// Ob eine Zeile mit diesem ersten Wort ein Stützpunkt `<stelle>: <wert>` ist: Sie beginnt
 /// mit einer Ziffer, einem Vorzeichen oder einem Punkt.
-fn ist_stuetzpunkt(wort: &str) -> bool {
+pub(crate) fn ist_stuetzpunkt(wort: &str) -> bool {
     wort.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
 }
 
@@ -1243,7 +1243,7 @@ pub(crate) enum Blockart {
 
 /// Eine Zeile unter einem Fallblock, nach ihrem ersten Wort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fallzeile {
+pub(crate) enum Fallzeile {
     Wenn,
     Bis,
     Je,
@@ -1252,7 +1252,7 @@ enum Fallzeile {
 
 impl Fallzeile {
     /// Art der Zeile nach dem ersten Wort; `sonst` darf den Doppelpunkt direkt tragen.
-    fn von(wort: &str) -> Option<Self> {
+    pub(crate) fn von(wort: &str) -> Option<Self> {
         match wort {
             "wenn" => Some(Self::Wenn),
             "bis" => Some(Self::Bis),
@@ -1272,7 +1272,7 @@ impl Fallzeile {
         }
     }
 
-    fn passt_zu(self, art: Blockart) -> bool {
+    pub(crate) fn passt_zu(self, art: Blockart) -> bool {
         match (self, art) {
             (Self::Sonst, _)
             | (Self::Wenn, Blockart::Faelle)
@@ -1823,7 +1823,7 @@ fn lies_bedingung<'a>(
 }
 
 /// Schneidet einen Kommentar ab. Ein `#` innerhalb von Anführungszeichen zählt nicht.
-fn ohne_kommentar(zeile: &str) -> &str {
+pub(crate) fn ohne_kommentar(zeile: &str) -> &str {
     let mut in_text = false;
     for (stelle, zeichen) in zeile.char_indices() {
         match zeichen {
@@ -1836,7 +1836,7 @@ fn ohne_kommentar(zeile: &str) -> &str {
 }
 
 /// Erstes Wort und Rest (ohne führenden Leerraum).
-fn erstes_wort(text: &str) -> (&str, &str) {
+pub(crate) fn erstes_wort(text: &str) -> (&str, &str) {
     let text = text.trim_start();
     match text.split_once(char::is_whitespace) {
         Some((wort, rest)) => (wort, rest.trim_start()),

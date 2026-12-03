@@ -20,6 +20,9 @@ use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId, Kennung, TeilId, Ty
 use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Element, Fundort, Fundorte};
 
+mod schreiben;
+pub use schreiben::zahl;
+
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Art {
@@ -1396,6 +1399,7 @@ pub struct TeilKnoten {
     groessen: Vec<GroesseId>,
     bloecke: Vec<BlockId>,
     gleichgesetzt: Vec<(Arc<str>, GroesseId)>,
+    gleichgesetzte_wahlen: Vec<(Arc<str>, AuswahlId)>,
 }
 
 impl TeilKnoten {
@@ -1445,6 +1449,14 @@ impl TeilKnoten {
     #[must_use]
     pub fn gleichgesetzt(&self) -> impl ExactSizeIterator<Item = (&str, GroesseId)> + '_ {
         self.gleichgesetzt.iter().map(|(n, id)| (n.as_ref(), *id))
+    }
+
+    /// Gleichgesetzte Auswahlen: Name im Baustein und die Auswahl außerhalb.
+    #[must_use]
+    pub fn gleichgesetzte_wahlen(&self) -> impl ExactSizeIterator<Item = (&str, AuswahlId)> + '_ {
+        self.gleichgesetzte_wahlen
+            .iter()
+            .map(|(n, id)| (n.as_ref(), *id))
     }
 }
 
@@ -1619,6 +1631,7 @@ impl ModellBauer {
                 groessen: Vec::new(),
                 bloecke: Vec::new(),
                 gleichgesetzt: Vec::new(),
+                gleichgesetzte_wahlen: Vec::new(),
             })
             .ok_or(ModellFehler::ZuVieleEintraege)?;
         if let Some(e) = eltern.and_then(|e| self.modell.teile.get_mut(e)) {
@@ -1716,7 +1729,7 @@ impl ModellBauer {
                 self.alias(pfadname(praefix, name), *id)?;
             }
         }
-        let wahl = self.setze_auswahlen_ein(netz, praefix, gebunden_wahl)?;
+        let wahl = self.setze_auswahlen_ein(netz, praefix, gebunden_wahl, teil)?;
         for ((lokal, _), ziel) in netz.auswahlen.iter().zip(&wahl) {
             let eigen = gebunden_wahl
                 .get(lokal.nummer())
@@ -1782,11 +1795,16 @@ impl ModellBauer {
         netz: &Modell,
         praefix: &str,
         gebunden_wahl: &[Option<AuswahlId>],
+        teil: TeilId,
     ) -> Result<Vec<AuswahlId>, ModellFehler> {
         let mut wahl: Vec<AuswahlId> = Vec::with_capacity(netz.auswahlen.len());
         for (lokal, auswahl) in netz.auswahlen.iter() {
             if let Some(Some(aussen)) = gebunden_wahl.get(lokal.nummer()) {
                 wahl.push(*aussen);
+                if let Some(t) = self.modell.teile.get_mut(teil) {
+                    t.gleichgesetzte_wahlen
+                        .push((Arc::from(auswahl.name.as_str()), *aussen));
+                }
                 continue;
             }
             wahl.push(self.auswahl_anlegen(Auswahl {

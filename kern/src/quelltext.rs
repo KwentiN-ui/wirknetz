@@ -1,0 +1,908 @@
+//! Der Text einer `.wn`-Datei als Folge von Stücken, verlustfrei lesbar und schreibbar.
+//!
+//! Ein [`Quelltext`] teilt die Datei in Stücke: Elemente mit ihrem Text (eine Zeile oder,
+//! bei `faelle`, `stufen`, `kennlinie` und `katalog`, der Kopf mit seinen Zeilen), ganze
+//! Kommentarzeilen und Leerzeilen. [`Quelltext::schreibe`] gibt den gelesenen Text
+//! zeichengenau zurück, mit Umlauten, beiden Schreibweisen der Schlüsselwörter,
+//! Tabulatoren und `\r\n`. Der Quelltext hält kein Modell; das Modell entsteht aus ihm
+//! ([`Quelltext::modell`]).
+//!
+//! Vier Grundhandlungen ändern ihn, jede nur in den Zeilen, die sie betrifft, und jede
+//! lässt ihn bei einem Fehler unverändert:
+//! - [`Quelltext::ersetze`] ersetzt den Text eines Elements,
+//! - [`Quelltext::fuege_ein`] fügt ein Element nach einem anderen, am Ende eines Bausteins
+//!   oder am Ende der Datei ein,
+//! - [`Quelltext::entferne`] entfernt ein Element. **Ein Kommentar direkt über dem
+//!   Element (ohne Leerzeile dazwischen) geht mit**; das ist die einzige Regel dieser Art.
+//!   Ein Baustein geht mit allem bis zu seinem `ende`.
+//! - [`Quelltext::benenne_um`] benennt eine Größe, einen Block, einen Baustein oder ein Teil
+//!   um, mit allen Verweisen (Formeln, Fälle, Punkte, Datenreihen, Übergaben an Teile und
+//!   Pfade wie `s1.x`). Kommentare und Beschreibungen bleiben unberührt.
+//!
+//! Neuer Text eines Elements wird gelesen und geprüft wie in der Datei: Ein Fehler, der in
+//! ihm liegt, verhindert die Änderung und nennt die Stelle im neuen Text. Fehler an anderen
+//! Stellen der Datei (etwa weil ein Name noch fehlt) verhindern sie nicht; eine Datei darf
+//! während des Bearbeitens unfertig sein.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use crate::ausdruck::gefaltet;
+use crate::baustein::lies_teil_kopf;
+use crate::lesen::{
+    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
+    lies_modell_alles, normalform, ohne_kommentar,
+};
+use crate::modell::pruefe_groessenname;
+use crate::textstelle::Stelle;
+
+/// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Elementart {
+    /// `groesse`.
+    Groesse,
+    /// `auswahl`.
+    Auswahl,
+    /// `katalog` mit seinen Zeilen.
+    Katalog,
+    /// `block`, `faelle`, `stufen`, `kennlinie`.
+    Block,
+    /// `teil`.
+    Teil,
+    /// `punkt`.
+    Punkt,
+    /// `daten`.
+    Daten,
+    /// `unschaerfe` einer Datenreihe (Name ist der der Reihe).
+    Unschaerfe,
+    /// `zeile` einer Datenreihe (Name ist der der Reihe).
+    Messung,
+    /// `baustein`: nur die Kopfzeile, sein Inhalt sind eigene Stücke.
+    Baustein,
+    /// `ende` eines Bausteins.
+    Ende,
+    /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
+    Unbekannt,
+}
+
+/// Woran ein Element im Modell zu erkennen ist: Art, gefalteter Name und der Baustein, in
+/// dem es steht. Größen, Auswahlen, Teile, Blöcke, Punkte und Datenreihen sind über
+/// diesen Schlüssel eindeutig.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Schluessel {
+    /// Art.
+    pub art: Elementart,
+    /// Name, gefaltet (für `unschaerfe` und `zeile` der Name der Reihe).
+    pub name: String,
+    /// Der Baustein (gefaltet), in dem das Element steht; `None` im Modell selbst.
+    pub baustein: Option<String>,
+}
+
+/// Was ein Stück ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stueckart {
+    /// Ein Element mit seinem Schlüssel.
+    Element(Schluessel),
+    /// Eine Zeile nur mit Kommentar.
+    Kommentar,
+    /// Eine leere Zeile (oder nur Leerraum).
+    Leerzeile,
+}
+
+/// Ein Stück des Quelltexts: seine Art und sein Text mit Zeilenenden.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stueck {
+    art: Stueckart,
+    text: String,
+}
+
+impl Stueck {
+    /// Was das Stück ist.
+    #[must_use]
+    pub fn art(&self) -> &Stueckart {
+        &self.art
+    }
+
+    /// Sein Text, mit Zeilenenden.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    fn schluessel(&self) -> Option<&Schluessel> {
+        match &self.art {
+            Stueckart::Element(s) => Some(s),
+            Stueckart::Kommentar | Stueckart::Leerzeile => None,
+        }
+    }
+}
+
+/// Platz eines Stücks im Quelltext. Nach einer Änderung gelten alte Plätze nicht mehr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Platz(usize);
+
+impl Platz {
+    /// Nummer des Stücks, ab 0.
+    #[must_use]
+    pub fn nummer(self) -> usize {
+        self.0
+    }
+}
+
+/// Wo ein neues Element hinkommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Einfuegeort<'a> {
+    /// Direkt nach diesem Element (bei einem Baustein: nach seinem `ende`).
+    Nach(Platz),
+    /// Als letztes Element des Bausteins mit diesem Namen, vor `ende`.
+    EndeVon(&'a str),
+    /// Am Ende der Datei.
+    Dateiende,
+}
+
+/// Was umbenannt wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Umbenennung<'a> {
+    /// Eine Größe im Modell (`None`) oder im Baustein mit diesem Namen.
+    Groesse(Option<&'a str>),
+    /// Ein Block im Modell oder in einem Baustein.
+    Block(Option<&'a str>),
+    /// Ein Teil im Modell oder in einem Baustein.
+    Teil(Option<&'a str>),
+    /// Ein Baustein.
+    Baustein,
+}
+
+/// Warum eine Änderung nicht geht. Der Quelltext ist dann unverändert.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Aenderungsfehler {
+    /// Der neue Text hat einen Fehler. Die Stelle zählt im neuen Text, Zeile 1 ist seine
+    /// erste Zeile.
+    Lesen(LeseFehler),
+    /// Der neue Text ist nicht genau ein Element (ohne Kommentarzeilen und Leerzeilen
+    /// darum).
+    KeinElement {
+        /// Zahl der Stücke im neuen Text, die Elemente sind.
+        stuecke: usize,
+    },
+    /// Der neue Text ist ein `baustein` oder `ende`; Bausteine werden zeilenweise gebaut.
+    Bausteinzeile,
+    /// Kein Element an diesem Platz.
+    KeinPlatz {
+        /// Der Platz.
+        platz: Platz,
+    },
+    /// Kein Baustein dieses Namens.
+    UnbekannterBaustein {
+        /// Der Name.
+        name: String,
+    },
+    /// Nichts dieses Namens zum Umbenennen.
+    UnbekannterName {
+        /// Der Name.
+        name: String,
+    },
+    /// Der neue Name ist schon vergeben.
+    NameVergeben {
+        /// Der Name.
+        name: String,
+    },
+    /// Der neue Name ist ein Schlüsselwort oder kein gültiger Name.
+    UngueltigerName {
+        /// Der Name.
+        name: String,
+    },
+}
+
+impl fmt::Display for Aenderungsfehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lesen(fehler) => write!(f, "im neuen Text, {fehler}"),
+            Self::KeinElement { stuecke } => {
+                write!(f, "der neue Text hat {stuecke} Stücke statt eines Elements")
+            }
+            Self::Bausteinzeile => write!(f, "`baustein` und `ende` gehen nur als eigene Zeilen"),
+            Self::KeinPlatz { platz } => write!(f, "kein Element an Platz {}", platz.0),
+            Self::UnbekannterBaustein { name } => write!(f, "kein Baustein \"{name}\""),
+            Self::UnbekannterName { name } => write!(f, "nichts heißt \"{name}\""),
+            Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
+            Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+        }
+    }
+}
+
+impl std::error::Error for Aenderungsfehler {}
+
+/// Die Datei als Folge von Stücken.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Quelltext {
+    stuecke: Vec<Stueck>,
+    /// Zeilenende der Datei (`\n` oder `\r\n`), für neue Zeilen.
+    zeilenende: &'static str,
+}
+
+/// Eine Zeile mit ihrem Zeilenende.
+struct Rohzeile<'a> {
+    ganz: &'a str,
+    inhalt: &'a str,
+}
+
+fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
+    text.split_inclusive('\n')
+        .map(|ganz| Rohzeile {
+            ganz,
+            inhalt: ohne_kommentar(ganz.trim_end_matches(['\n', '\r'])).trim(),
+        })
+        .collect()
+}
+
+/// Art einer nicht leeren Zeile als Kopf eines Elements.
+fn kopfart(wort: &str) -> Elementart {
+    match normalform(wort) {
+        "groesse" => Elementart::Groesse,
+        "auswahl" => Elementart::Auswahl,
+        "katalog" => Elementart::Katalog,
+        "block" | "faelle" | "stufen" | "kennlinie" => Elementart::Block,
+        "teil" => Elementart::Teil,
+        "punkt" => Elementart::Punkt,
+        "daten" => Elementart::Daten,
+        "unschaerfe" => Elementart::Unschaerfe,
+        "zeile" => Elementart::Messung,
+        "baustein" => Elementart::Baustein,
+        "ende" => Elementart::Ende,
+        _ => Elementart::Unbekannt,
+    }
+}
+
+/// Name eines Elements aus seiner Kopfzeile, gefaltet.
+fn kopfname(art: Elementart, rest: &str) -> String {
+    let name = match art {
+        Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
+        Elementart::Ende | Elementart::Unbekannt => "",
+        _ => rest.split_once(':').map_or("", |(n, _)| n.trim()),
+    };
+    gefaltet(name).into_owned()
+}
+
+/// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
+fn gehoert_zu(kopf: &str, wort: &str) -> bool {
+    match normalform(kopf) {
+        "katalog" => !ist_schluesselwort(wort),
+        "faelle" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
+        "stufen" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
+        "kennlinie" => ist_stuetzpunkt(wort),
+        _ => false,
+    }
+}
+
+/// Teilt Zeilen in Stücke. `baustein` ist der Baustein, in dem die erste Zeile steht.
+fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck> {
+    let mut stuecke = Vec::with_capacity(zeilen.len());
+    let mut i = 0;
+    while let Some(zeile) = zeilen.get(i) {
+        i += 1;
+        if zeile.inhalt.is_empty() {
+            let art = if zeile.ganz.trim().is_empty() {
+                Stueckart::Leerzeile
+            } else {
+                Stueckart::Kommentar
+            };
+            stuecke.push(Stueck {
+                art,
+                text: zeile.ganz.to_owned(),
+            });
+            continue;
+        }
+        let (wort, rest) = erstes_wort(zeile.inhalt);
+        let mut text = zeile.ganz.to_owned();
+        // Zeilen, die zum Element gehören, auch über Kommentare und Leerzeilen hinweg.
+        let mut j = i;
+        while let Some(z) = zeilen.get(j) {
+            if z.inhalt.is_empty() {
+                j += 1;
+                continue;
+            }
+            if !gehoert_zu(wort, erstes_wort(z.inhalt).0) {
+                break;
+            }
+            for dazwischen in zeilen.get(i..=j).unwrap_or_default() {
+                text.push_str(dazwischen.ganz);
+            }
+            j += 1;
+            i = j;
+        }
+        let art = if Fallzeile::von(wort).is_some() || ist_stuetzpunkt(wort) {
+            Elementart::Unbekannt
+        } else {
+            kopfart(wort)
+        };
+        let name = kopfname(art, rest);
+        let schluessel = Schluessel {
+            art,
+            name: name.clone(),
+            baustein: match art {
+                Elementart::Baustein => None,
+                _ => baustein.clone(),
+            },
+        };
+        match art {
+            Elementart::Baustein => baustein = Some(name),
+            Elementart::Ende => baustein = None,
+            _ => {}
+        }
+        stuecke.push(Stueck {
+            art: Stueckart::Element(schluessel),
+            text,
+        });
+    }
+    stuecke
+}
+
+impl Quelltext {
+    /// Liest einen Text. Jeder Text ist ein Quelltext, auch ein fehlerhafter; Fehler meldet
+    /// erst [`Quelltext::modell`]. Linear in der Länge des Texts.
+    #[must_use]
+    pub fn lies(text: &str) -> Self {
+        let zeilenende = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        Self {
+            stuecke: gliedere(&rohzeilen(text), None),
+            zeilenende,
+        }
+    }
+
+    /// Der Text, zeichengenau wie gelesen (mit den Änderungen).
+    #[must_use]
+    pub fn schreibe(&self) -> String {
+        let mut text = String::with_capacity(self.stuecke.iter().map(|s| s.text.len()).sum());
+        for stueck in &self.stuecke {
+            text.push_str(&stueck.text);
+        }
+        text
+    }
+
+    /// Liest das Modell aus dem Quelltext, mit allen Fehlern.
+    #[must_use]
+    pub fn modell(&self) -> Gelesen {
+        lies_modell_alles(&self.schreibe())
+    }
+
+    /// Die Stücke in der Reihenfolge der Datei.
+    #[must_use]
+    pub fn stuecke(&self) -> &[Stueck] {
+        &self.stuecke
+    }
+
+    /// Das Stück an einem Platz.
+    #[must_use]
+    pub fn stueck(&self, platz: Platz) -> Option<&Stueck> {
+        self.stuecke.get(platz.0)
+    }
+
+    /// Platz des ersten Elements mit diesem Schlüssel (der Name darf ungefaltet sein).
+    #[must_use]
+    pub fn finde(&self, art: Elementart, name: &str, baustein: Option<&str>) -> Option<Platz> {
+        let name = gefaltet(name.trim());
+        let baustein = baustein.map(|b| gefaltet(b.trim()));
+        self.stuecke
+            .iter()
+            .position(|s| {
+                s.schluessel().is_some_and(|k| {
+                    k.art == art
+                        && k.name == name.as_ref()
+                        && k.baustein.as_deref() == baustein.as_deref()
+                })
+            })
+            .map(Platz)
+    }
+
+    /// Erste Zeile (ab 1) des Stücks an `platz`.
+    fn erste_zeile(&self, platz: usize) -> usize {
+        self.stuecke
+            .get(..platz)
+            .unwrap_or_default()
+            .iter()
+            .map(|s| s.text.matches('\n').count())
+            .sum::<usize>()
+            + 1
+    }
+
+    /// Liest neuen Text als genau ein Element im Baustein `baustein`.
+    fn neues_element(
+        &self,
+        text: &str,
+        baustein: Option<&String>,
+    ) -> Result<Stueck, Aenderungsfehler> {
+        let mut text = text.to_owned();
+        if !text.ends_with('\n') {
+            text.push_str(self.zeilenende);
+        }
+        let stuecke = gliedere(&rohzeilen(&text), baustein.cloned());
+        let [element] = stuecke.as_slice() else {
+            return Err(Aenderungsfehler::KeinElement {
+                stuecke: stuecke.len(),
+            });
+        };
+        if element.schluessel().is_none() {
+            return Err(Aenderungsfehler::KeinElement { stuecke: 0 });
+        }
+        if matches!(
+            element.schluessel().map(|s| s.art),
+            Some(Elementart::Baustein | Elementart::Ende)
+        ) {
+            return Err(Aenderungsfehler::Bausteinzeile);
+        }
+        Ok(element.clone())
+    }
+
+    /// Setzt `neu` an die Stelle `von..bis` (Stücke) und prüft das neue Element an `von`:
+    /// Ein Fehler darin verhindert die Änderung.
+    fn setze(&mut self, von: usize, bis: usize, neu: Stueck) -> Result<(), Aenderungsfehler> {
+        let erste = self.erste_zeile(von);
+        let zeilen = neu.text.matches('\n').count();
+        let mut kandidat = self.stuecke.clone();
+        kandidat.splice(von..bis, [neu]);
+        let text: String = kandidat.iter().map(|s| s.text.as_str()).collect();
+        let gelesen = lies_modell_alles(&text);
+        if let Some(fehler) = gelesen
+            .fehler
+            .into_iter()
+            .find(|f| (erste..erste + zeilen).contains(&f.stelle.zeile))
+        {
+            return Err(Aenderungsfehler::Lesen(LeseFehler {
+                stelle: Stelle {
+                    zeile: fehler.stelle.zeile + 1 - erste,
+                    ..fehler.stelle
+                },
+                ..fehler
+            }));
+        }
+        self.stuecke = kandidat;
+        Ok(())
+    }
+
+    /// Ersetzt den Text des Elements an `platz`. Der neue Text ist genau ein Element und
+    /// bleibt im selben Baustein.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler`], der Quelltext bleibt dann unverändert.
+    pub fn ersetze(&mut self, platz: Platz, text: &str) -> Result<(), Aenderungsfehler> {
+        let alt = self
+            .stuecke
+            .get(platz.0)
+            .and_then(Stueck::schluessel)
+            .filter(|s| !matches!(s.art, Elementart::Baustein | Elementart::Ende))
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        let neu = self.neues_element(text, alt.baustein.as_ref())?;
+        self.setze(platz.0, platz.0 + 1, neu)
+    }
+
+    /// Fügt ein Element ein.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler`], der Quelltext bleibt dann unverändert.
+    pub fn fuege_ein(&mut self, ort: Einfuegeort<'_>, text: &str) -> Result<(), Aenderungsfehler> {
+        let (stelle, baustein) = match ort {
+            Einfuegeort::Nach(platz) => {
+                let schluessel = self
+                    .stuecke
+                    .get(platz.0)
+                    .and_then(Stueck::schluessel)
+                    .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+                match schluessel.art {
+                    Elementart::Baustein => (self.ende_von(platz.0) + 1, None),
+                    Elementart::Ende => (platz.0 + 1, None),
+                    _ => (platz.0 + 1, schluessel.baustein.clone()),
+                }
+            }
+            Einfuegeort::EndeVon(name) => {
+                let kopf = self
+                    .finde(Elementart::Baustein, name, None)
+                    .ok_or_else(|| Aenderungsfehler::UnbekannterBaustein {
+                        name: name.to_owned(),
+                    })?;
+                let ende = self.ende_von(kopf.0);
+                (ende, Some(gefaltet(name.trim()).into_owned()))
+            }
+            Einfuegeort::Dateiende => (self.stuecke.len(), None),
+        };
+        let neu = self.neues_element(text, baustein.as_ref())?;
+        // Eine letzte Zeile ohne Zeilenende bekommt eins, damit das Neue eine eigene Zeile ist.
+        let mut vorher = None;
+        if let Some(davor) = stelle.checked_sub(1).and_then(|i| self.stuecke.get_mut(i))
+            && !davor.text.ends_with('\n')
+        {
+            vorher = Some(davor.text.clone());
+            davor.text.push_str(self.zeilenende);
+        }
+        let ergebnis = self.setze(stelle, stelle, neu);
+        if let (Err(_), Some(text)) = (&ergebnis, vorher)
+            && let Some(davor) = stelle.checked_sub(1).and_then(|i| self.stuecke.get_mut(i))
+        {
+            davor.text = text;
+        }
+        ergebnis
+    }
+
+    /// Platz des `ende` zum Baustein an `kopf` (oder das letzte Stück, wenn es fehlt).
+    fn ende_von(&self, kopf: usize) -> usize {
+        self.stuecke
+            .iter()
+            .enumerate()
+            .skip(kopf + 1)
+            .find(|(_, s)| {
+                s.schluessel()
+                    .is_some_and(|k| matches!(k.art, Elementart::Ende | Elementart::Baustein))
+            })
+            .map_or(self.stuecke.len().saturating_sub(1), |(i, _)| i)
+    }
+
+    /// Entfernt das Element an `platz` mit einem Kommentar direkt darüber (ohne Leerzeile
+    /// dazwischen). Ein Baustein geht mit allem bis zu seinem `ende`.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::KeinPlatz`], wenn dort kein Element steht.
+    pub fn entferne(&mut self, platz: Platz) -> Result<(), Aenderungsfehler> {
+        let schluessel = self
+            .stuecke
+            .get(platz.0)
+            .and_then(Stueck::schluessel)
+            .filter(|s| s.art != Elementart::Ende)
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        let bis = match schluessel.art {
+            Elementart::Baustein => self.ende_von(platz.0) + 1,
+            _ => platz.0 + 1,
+        };
+        let mut von = platz.0;
+        while von > 0
+            && self
+                .stuecke
+                .get(von - 1)
+                .is_some_and(|s| s.art == Stueckart::Kommentar)
+        {
+            von -= 1;
+        }
+        self.stuecke.drain(von..bis.min(self.stuecke.len()));
+        Ok(())
+    }
+
+    /// Benennt eine Größe, einen Block, ein Teil oder einen Baustein um, mit allen
+    /// Verweisen. Linear in der Länge des Texts.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler`]: unbekannter alter Name, vergebener oder ungültiger neuer Name.
+    pub fn benenne_um(
+        &mut self,
+        was: Umbenennung<'_>,
+        alt: &str,
+        neu: &str,
+    ) -> Result<(), Aenderungsfehler> {
+        let alt_g = gefaltet(alt.trim()).into_owned();
+        let neu = neu.trim();
+        let neu_g = gefaltet(neu).into_owned();
+        let (arten, bereich): (&[Elementart], Option<String>) = match was {
+            Umbenennung::Groesse(b) => {
+                (&[Elementart::Groesse], b.map(|b| gefaltet(b).into_owned()))
+            }
+            Umbenennung::Block(b) => (&[Elementart::Block], b.map(|b| gefaltet(b).into_owned())),
+            Umbenennung::Teil(b) => (&[Elementart::Teil], b.map(|b| gefaltet(b).into_owned())),
+            Umbenennung::Baustein => (&[Elementart::Baustein], None),
+        };
+        let gibt = |art: Elementart, name: &str| {
+            self.stuecke
+                .iter()
+                .filter_map(Stueck::schluessel)
+                .any(|k| k.art == art && k.name == name && k.baustein == bereich)
+        };
+        if !arten.iter().any(|a| gibt(*a, &alt_g)) {
+            return Err(Aenderungsfehler::UnbekannterName {
+                name: alt.to_owned(),
+            });
+        }
+        let gueltig = match was {
+            Umbenennung::Block(_) => !neu.is_empty() && !neu.contains(':'),
+            _ => pruefe_groessenname(neu).is_ok(),
+        };
+        if !gueltig || ist_schluesselwort(neu) || RESERVIERT.contains(&normalform(neu)) {
+            return Err(Aenderungsfehler::UngueltigerName {
+                name: neu.to_owned(),
+            });
+        }
+        // Größen, Auswahlen und Teile teilen sich die Namen eines Sichtbereichs.
+        let mitbewerber: &[Elementart] = match was {
+            Umbenennung::Groesse(_) | Umbenennung::Teil(_) => &[
+                Elementart::Groesse,
+                Elementart::Auswahl,
+                Elementart::Katalog,
+                Elementart::Teil,
+            ],
+            Umbenennung::Block(_) => &[Elementart::Block],
+            Umbenennung::Baustein => &[Elementart::Baustein],
+        };
+        if neu_g != alt_g && mitbewerber.iter().any(|a| gibt(*a, &neu_g)) {
+            return Err(Aenderungsfehler::NameVergeben {
+                name: neu.to_owned(),
+            });
+        }
+        let ziel = Ziel {
+            was,
+            bereich,
+            alt: alt_g,
+        };
+        let teile = self.teile_je_bereich();
+        let mut text = String::with_capacity(self.stuecke.iter().map(|s| s.text.len()).sum());
+        for stueck in &self.stuecke {
+            match stueck.schluessel() {
+                Some(k) => benenne_im_stueck(&stueck.text, k, &ziel, neu, &teile, &mut text),
+                None => text.push_str(&stueck.text),
+            }
+        }
+        let zeilenende = self.zeilenende;
+        *self = Self::lies(&text);
+        self.zeilenende = zeilenende;
+        Ok(())
+    }
+
+    /// Je Sichtbereich (Modell `None` oder Baustein) die Teile mit ihrem Baustein, gefaltet.
+    fn teile_je_bereich(&self) -> HashMap<Option<String>, HashMap<String, String>> {
+        let mut teile: HashMap<Option<String>, HashMap<String, String>> = HashMap::new();
+        for stueck in &self.stuecke {
+            let Some(k) = stueck.schluessel().filter(|k| k.art == Elementart::Teil) else {
+                continue;
+            };
+            let (_, rest) = erstes_wort(ohne_kommentar(stueck.text.trim_end()).trim());
+            if let Ok(kopf) = lies_teil_kopf(rest) {
+                teile
+                    .entry(k.baustein.clone())
+                    .or_default()
+                    .insert(k.name.clone(), gefaltet(kopf.baustein).into_owned());
+            }
+        }
+        teile
+    }
+}
+
+/// Wörter, die in Köpfen und Bedingungen eine Bedeutung haben und kein Name sein dürfen.
+const RESERVIERT: [&str; 12] = [
+    "ueber",
+    "je",
+    "ist",
+    "und",
+    "oder",
+    "aus",
+    "ganz",
+    "waehlbar",
+    "abzudecken",
+    "unsicher",
+    "abhaengig",
+    "waage",
+];
+
+/// Was umbenannt wird, gefaltet.
+struct Ziel<'a> {
+    was: Umbenennung<'a>,
+    bereich: Option<String>,
+    alt: String,
+}
+
+/// Wie ein Stück einer Zeile zu lesen ist.
+#[derive(Clone)]
+enum Bezug {
+    /// Name eines Elements dieser Art im Sichtbereich der Zeile.
+    Name(Elementart),
+    /// Name eines Bausteins.
+    Baustein,
+    /// Größen und Pfade im Sichtbereich der Zeile.
+    Groessen,
+    /// Größen und Pfade im Baustein mit diesem Namen (innere Seite einer Übergabe).
+    GroessenIn(String),
+}
+
+/// Byte, an dem `teil` in `ganz` beginnt.
+fn versatz(ganz: &str, teil: &str) -> Option<usize> {
+    teil.as_ptr().addr().checked_sub(ganz.as_ptr().addr())
+}
+
+/// Die Stücke einer Zeile, die Namen tragen, mit ihrer Lesart.
+fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
+    let (wort, rest) = erstes_wort(inhalt);
+    let vor_und_nach = |art| match rest.split_once(':') {
+        Some((name, nach)) => vec![(name.trim(), Bezug::Name(art)), (nach, Bezug::Groessen)],
+        None => Vec::new(),
+    };
+    // Zeilen unter einem Kopf.
+    if !std::ptr::eq(inhalt, kopf) && !normalform(kopf).is_empty() {
+        return match Fallzeile::von(wort) {
+            Some(Fallzeile::Wenn | Fallzeile::Sonst) => vec![(rest, Bezug::Groessen)],
+            Some(Fallzeile::Bis | Fallzeile::Je) | None => Vec::new(),
+        };
+    }
+    match normalform(wort) {
+        "groesse" => vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))],
+        "block" | "faelle" | "stufen" | "kennlinie" => vor_und_nach(Elementart::Block),
+        "katalog" => vor_und_nach(Elementart::Katalog),
+        "daten" => vor_und_nach(Elementart::Daten),
+        "punkt" => match rest.split_once(':') {
+            Some((_, nach)) => nach
+                .split(',')
+                .filter_map(|e| e.split_once('=').map(|(g, _)| (g, Bezug::Groessen)))
+                .collect(),
+            None => Vec::new(),
+        },
+        "baustein" => vec![(erstes_wort(rest).0, Bezug::Baustein)],
+        "teil" => {
+            let Ok(kopf) = lies_teil_kopf(rest) else {
+                return Vec::new();
+            };
+            let mut liste = vec![
+                (kopf.name, Bezug::Name(Elementart::Teil)),
+                (kopf.baustein, Bezug::Baustein),
+            ];
+            let baustein = gefaltet(kopf.baustein).into_owned();
+            if let Some((_, klammer)) = rest.split_once('(') {
+                for paar in klammer.trim_end_matches(')').split(',') {
+                    if let Some((innen, aussen)) = paar.split_once('=') {
+                        liste.push((innen, Bezug::GroessenIn(baustein.clone())));
+                        liste.push((aussen, Bezug::Groessen));
+                    }
+                }
+            }
+            liste
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Schreibt den Text eines Stücks mit umbenannten Namen nach `aus`.
+fn benenne_im_stueck(
+    text: &str,
+    schluessel: &Schluessel,
+    ziel: &Ziel<'_>,
+    neu: &str,
+    teile: &HashMap<Option<String>, HashMap<String, String>>,
+    aus: &mut String,
+) {
+    let bereich = schluessel.baustein.clone();
+    let mut kopf: Option<&str> = None;
+    for zeile in text.split_inclusive('\n') {
+        let inhalt = ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim();
+        if inhalt.is_empty() {
+            aus.push_str(zeile);
+            continue;
+        }
+        let kopfzeile = *kopf.get_or_insert(inhalt);
+        let mut ersetzungen: Vec<(usize, usize)> = Vec::new();
+        for (stueck, bezug) in bezuege(inhalt, kopfzeile) {
+            let Some(anfang) = versatz(zeile, stueck) else {
+                continue;
+            };
+            match bezug {
+                Bezug::Name(art) => {
+                    let name = stueck.trim();
+                    let passt = match (ziel.was, art) {
+                        (Umbenennung::Groesse(_), Elementart::Groesse)
+                        | (Umbenennung::Block(_), Elementart::Block)
+                        | (Umbenennung::Teil(_), Elementart::Teil) => bereich == ziel.bereich,
+                        _ => false,
+                    };
+                    if passt
+                        && gefaltet(name) == ziel.alt.as_str()
+                        && let Some(a) = versatz(zeile, name)
+                    {
+                        ersetzungen.push((a, a + name.len()));
+                    }
+                }
+                Bezug::Baustein => {
+                    let name = stueck.trim();
+                    if ziel.was == Umbenennung::Baustein
+                        && gefaltet(name) == ziel.alt.as_str()
+                        && let Some(a) = versatz(zeile, name)
+                    {
+                        ersetzungen.push((a, a + name.len()));
+                    }
+                }
+                Bezug::Groessen => {
+                    pfade(
+                        stueck,
+                        anfang,
+                        bereich.as_ref(),
+                        ziel,
+                        teile,
+                        &mut ersetzungen,
+                    );
+                }
+                Bezug::GroessenIn(baustein) => {
+                    pfade(
+                        stueck,
+                        anfang,
+                        Some(&baustein),
+                        ziel,
+                        teile,
+                        &mut ersetzungen,
+                    );
+                }
+            }
+        }
+        ersetzungen.sort_unstable();
+        let mut bisher = 0;
+        for (a, e) in ersetzungen {
+            if a < bisher {
+                continue;
+            }
+            aus.push_str(zeile.get(bisher..a).unwrap_or_default());
+            aus.push_str(neu);
+            bisher = e;
+        }
+        aus.push_str(zeile.get(bisher..).unwrap_or_default());
+    }
+}
+
+/// Sucht in `text` (ab Byte `anfang` der Zeile) Namen und Pfade, die auf das Ziel zeigen,
+/// und vermerkt die Bytes der zu ersetzenden Glieder.
+fn pfade(
+    text: &str,
+    anfang: usize,
+    bereich: Option<&String>,
+    ziel: &Ziel<'_>,
+    teile: &HashMap<Option<String>, HashMap<String, String>>,
+    ersetzungen: &mut Vec<(usize, usize)>,
+) {
+    let mut wortanfang = None;
+    let ist_namenszeichen = |c: char| {
+        c.is_alphanumeric() || c == '_' || c == '.' || crate::ausdruck::ist_kombinierend(c)
+    };
+    let mut woerter = Vec::new();
+    for (i, c) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
+        match (wortanfang, ist_namenszeichen(c)) {
+            (None, true) => wortanfang = Some(i),
+            (Some(a), false) => {
+                woerter.push((a, i));
+                wortanfang = None;
+            }
+            _ => {}
+        }
+    }
+    for (a, e) in woerter {
+        let Some(wort) = text.get(a..e) else { continue };
+        if wort.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            continue;
+        }
+        // Glied für Glied: Teile führen in ihren Baustein, das letzte ist die Größe.
+        let mut sicht = bereich.cloned();
+        let mut glied_anfang = a;
+        let glieder: Vec<&str> = wort.split('.').collect();
+        for (k, glied) in glieder.iter().enumerate() {
+            let letztes = k + 1 == glieder.len();
+            let g = gefaltet(glied);
+            let trifft = match ziel.was {
+                Umbenennung::Groesse(_) => letztes,
+                Umbenennung::Teil(_) => !letztes,
+                Umbenennung::Block(_) | Umbenennung::Baustein => false,
+            } && sicht == ziel.bereich
+                && g == ziel.alt.as_str();
+            if trifft {
+                ersetzungen.push((anfang + glied_anfang, anfang + glied_anfang + glied.len()));
+            }
+            if !letztes {
+                let naechste = teile.get(&sicht).and_then(|t| t.get(g.as_ref())).cloned();
+                let Some(naechste) = naechste else { break };
+                sicht = Some(naechste);
+            }
+            glied_anfang += glied.len() + 1;
+        }
+    }
+}
+
+/// Die gefalteten Namen der Elemente einer Art im Quelltext, für Tests und Prüfungen.
+#[must_use]
+pub fn namen(quelltext: &Quelltext, art: Elementart) -> HashSet<String> {
+    quelltext
+        .stuecke
+        .iter()
+        .filter_map(Stueck::schluessel)
+        .filter(|k| k.art == art)
+        .map(|k| k.name.clone())
+        .collect()
+}

@@ -19,6 +19,7 @@ pub mod id;
 pub mod kennlinie;
 pub mod lesen;
 pub mod modell;
+pub mod quelltext;
 pub mod rechengang;
 pub mod rechnen;
 pub mod struktur;
