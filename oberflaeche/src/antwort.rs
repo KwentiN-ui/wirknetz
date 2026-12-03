@@ -13,7 +13,9 @@ use protokoll::{
 use crate::arbeit::Hervor;
 use crate::faelle::faelle_abschnitt;
 use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
-use crate::frueh::{heben_abschnitt, kennzeichnung, naeherung_text, ohne_zahl};
+use crate::frueh::{
+    heben_abschnitt, kennzeichnung, naeherung_text, nicht_bewertet_satz, ohne_zahl,
+};
 use crate::rechengang::RechengangBereich;
 use crate::teile::{
     Balken, Meldung, MeldungArt, Rest, blockname, gezeigt, groessenname, mit_einheit, mit_pfad_und,
@@ -308,10 +310,15 @@ fn stuetze_text(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> 
 }
 
 fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
-    if antwort.nachweise.is_empty() {
+    if antwort.nachweise.is_empty() && antwort.nicht_bewertet.is_empty() {
         return view! { <p class="rest">"Kein Nachweis gewählt."</p> }.into_any();
     }
-    antwort
+    let nicht_bewertet = antwort
+        .nicht_bewertet
+        .iter()
+        .map(|n| view! { <p class="nachweis nicht-bewertet">{nicht_bewertet_satz(n)}</p> })
+        .collect_view();
+    let bewertet = antwort
         .nachweise
         .iter()
         .map(|n| {
@@ -331,8 +338,8 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                 </div>
             }
         })
-        .collect_view()
-        .into_any()
+        .collect_view();
+    view! { {bewertet} {nicht_bewertet} }.into_any()
 }
 
 /// Kopf und Tabelle eines bewerteten Nachweises: Auslastung oder Abstand, je bekannter

@@ -6,9 +6,9 @@ use protokoll::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Belegt, Betroffen, BildAnfrage,
     BlockName, Blockbild, Einfluss, Ergebnis, FallName, Fallpruefung, Fallstand, Frage,
     FrageFehler, Fruehergebnis, GroesseName, Kennung, Kennzeichnung, Liste, Nachweis,
-    NachweisStand, OhneZahl, PunktName, Reichweite, Richtung, Rolle, Segmentstand, Spielraum,
-    Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Tendenz, Tendenzzeile, Verzeichnis, Wirkform,
-    Wirkung, Wissensform, Zustand,
+    NachweisStand, NichtBewertet, OhneZahl, PunktName, Reichweite, Richtung, Rolle, Segmentstand,
+    Spielraum, Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Tendenz, Tendenzzeile, Verzeichnis,
+    Wirkform, Wirkung, Wissensform, Zustand,
 };
 use wirknetz_kern::{
     Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId, Inhalt,
@@ -55,14 +55,15 @@ impl Bestand {
     /// Wie [`Bestand::bereite_vor`], aber mit der Teilfrage der Größen mit Zahl, wenn im
     /// Ausschnitt ein Block unterhalb von Stärke liegt: für Rechengang und Verlauf, die es
     /// nur für Größen mit Zahl gibt.
+    /// Dazu die gewählten Nachweise, die die Teilfrage weglässt.
     pub(crate) fn bereite_vor_mit_zahl(
         &self,
         frage: &Frage,
-    ) -> Result<Vorbereitet<'_>, FrageFehler> {
+    ) -> Result<(Vorbereitet<'_>, Weggelassen), FrageFehler> {
         let voll = self.bereite_vor(frage)?;
         match teilfrage_mit_zahl(&voll, frage) {
-            Some(teil) => self.bereite_vor(&teil),
-            None => Ok(voll),
+            Some(teil) => Ok((self.bereite_vor(&teil)?, Weggelassen::aus(&voll.geprueft))),
+            None => Ok((voll, Weggelassen::default())),
         }
     }
 
@@ -564,6 +565,7 @@ impl<'g> Uebersetzer<'g> {
             .and_then(wirknetz_kern::Fruehantwort::bezug)
             .or_else(|| geloest.and_then(|(_, a)| a.bezug()))
             .map(PunktName::neu);
+        let nicht_bewertet = Weggelassen::aus(voll).auf_leitung(&mut self)?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = voll
             .ungenutzte_zusatzbloecke()
@@ -586,6 +588,7 @@ impl<'g> Uebersetzer<'g> {
             heben,
             stuetzen,
             nachweise,
+            nicht_bewertet,
             faelle,
             segmente,
             verzeichnis,
@@ -763,6 +766,11 @@ pub(crate) fn faelle_von<'m>(
 /// Die Frage ohne die gesuchten Größen ohne Zahl und ohne Nachweise, wenn im Ausschnitt
 /// ein Block unterhalb von Stärke liegt; sonst `None`. Mit ihr rechnen Antwort,
 /// Rechengang und Verlauf die Größen mit Zahl.
+///
+/// Übergang bis zur Teilfrage im Kern (Auftrag M13c, `auftrag_m13c_kern_teilfrage.md`):
+/// Dann bildet der Kern die Teilfrage selbst und bewertet auch die Nachweise, deren Weg nur
+/// über Größen mit Zahl führt. Bis dahin lässt sie jeden Nachweis weg, und die Antwort
+/// nennt ihn in [`protokoll::NichtBewertet`].
 fn teilfrage_mit_zahl(voll: &Vorbereitet<'_>, frage: &Frage) -> Option<Frage> {
     if !hat_schwache(&voll.geprueft) {
         return None;
@@ -776,6 +784,46 @@ fn teilfrage_mit_zahl(voll: &Vorbereitet<'_>, frage: &Frage) -> Option<Frage> {
         .retain(|e| !(e.rolle == Rolle::Gesucht && ohne.contains(&e.groesse.als_str())));
     teil.nachweise.clear();
     Some(teil)
+}
+
+/// Gewählte Nachweise, die die Teilfrage weglässt, mit den gesuchten Größen ohne Zahl.
+#[derive(Default)]
+pub(crate) struct Weggelassen {
+    nachweise: Vec<Blockkennung>,
+    ohne_zahl: Vec<GroesseId>,
+}
+
+impl Weggelassen {
+    /// Leer, wenn kein Block unterhalb von Stärke im Ausschnitt liegt.
+    fn aus(geprueft: &GepruefteFrage<'_>) -> Self {
+        if !hat_schwache(geprueft) {
+            return Self::default();
+        }
+        Self {
+            nachweise: geprueft.nachweise().to_vec(),
+            ohne_zahl: ohne_zahl(geprueft),
+        }
+    }
+
+    pub(crate) fn auf_leitung(
+        &self,
+        t: &mut Uebersetzer<'_>,
+    ) -> Result<Vec<NichtBewertet>, FrageFehler> {
+        let ohne_zahl = self
+            .ohne_zahl
+            .iter()
+            .map(|g| t.g(*g))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.nachweise
+            .iter()
+            .map(|b| {
+                Ok(NichtBewertet {
+                    nachweis: t.b(*b)?,
+                    ohne_zahl: ohne_zahl.clone(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// Löst die vorbereitete Frage am Ort und bildet die Antwort des Kerns.

@@ -4,8 +4,8 @@
 
 use leptos::prelude::*;
 use protokoll::{
-    Antwort, BlockForm, BlockInfo, Blockkennung, Ergebnis, GroesseName, OhneZahl, PunktName,
-    Tendenz, Verzeichnis, Wissensform,
+    Antwort, BlockForm, BlockInfo, Blockkennung, Ergebnis, GroesseName, NichtBewertet, OhneZahl,
+    PunktName, Tendenz, Verzeichnis, Wissensform,
 };
 
 use crate::arbeit::Hervor;
@@ -48,6 +48,20 @@ pub(crate) fn naeherung_text(e: &Ergebnis, bezug: Option<&PunktName>) -> Option<
             "Näherung um {um}: Die Kurve folgt dem Potenzgesetz der Stärke-Blöcke und wird mit dem Abstand vom Bezug ungenauer."
         )
     })
+}
+
+/// Satz zu einem gewählten Nachweis, der nicht bewertet ist.
+pub(crate) fn nicht_bewertet_satz(n: &NichtBewertet) -> String {
+    let warum = if n.ohne_zahl.is_empty() {
+        "solange im Ausschnitt ein Block unterhalb von Stärke liegt".to_owned()
+    } else {
+        let namen: Vec<&str> = n.ohne_zahl.iter().map(GroesseName::als_str).collect();
+        format!(
+            "solange eine gesuchte Größe keine Zahl hat ({})",
+            namen.join(", ")
+        )
+    };
+    format!("{}: nicht bewertet, {warum}.", n.nachweis.name())
 }
 
 /// Ein Ergebnis ohne Zahl: der Satz, warum, und je bekannter Größe die Tendenz.

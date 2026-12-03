@@ -10,7 +10,7 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{
     AbgleichAnfrage, Antwort, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, Fruehergebnis,
-    GroesseName, Gueltigkeit, LadeFehler, ModellName, ModellZustand, OhneZahl, PunktName,
+    GroesseName, Gueltigkeit, LadeFehler, ModellName, ModellZustand, NichtBewertet, OhneZahl, PunktName,
     RechengangAnfrage, ReiheName, Rolle, Schritt, SpaltenRolle, Spanne, Tendenz, VerlaufAnfrage,
     Wissensform,
 };
@@ -159,6 +159,40 @@ fn modell_nur_aus_formeln_unveraendert() {
         [Fruehergebnis::MitZahl(_)]
     ));
     assert!(a.ohne_zahl().next().is_none());
+}
+
+#[test]
+fn gewaehlter_nachweis_ohne_zahl_nicht_bewertet() {
+    // Solange eta_sig keine Zahl hat, bewertet die Antwort den Nachweis Z nicht und sagt das.
+    let mut f = kran(&["m_ges", "eta_sig"]);
+    f.zusatz = vec!["Z: R <= R_zul".to_owned()];
+    f.nachweise = vec![BlockName::neu("Z")];
+    let b = bestand();
+    let a = b.frage(&f).unwrap();
+    assert!(a.nachweise.is_empty());
+    let erwartet = [NichtBewertet {
+        nachweis: Blockkennung::Zusatz(BlockName::neu("Z")),
+        ohne_zahl: vec![GroesseName::neu("eta_sig")],
+    }];
+    assert_eq!(a.nicht_bewertet, erwartet);
+    assert!(a.verzeichnis.block(&BlockName::neu("Z")).is_some());
+
+    // Der Verlauf trägt denselben Satz statt Werten des Nachweises.
+    let v = b
+        .verlauf(&VerlaufAnfrage {
+            frage: f.clone(),
+            ueber: GroesseName::neu("Q"),
+            spanne: None,
+        })
+        .unwrap();
+    assert!(v.nachweise.is_empty());
+    assert_eq!(v.nicht_bewertet, erwartet);
+
+    // Mit Zahl für alle gesuchten Größen wird Z bewertet, nichts bleibt liegen.
+    f.groessen.retain(|e| e.groesse.als_str() != "eta_sig");
+    let a = b.frage(&f).unwrap();
+    assert!(a.nicht_bewertet.is_empty());
+    assert_eq!(a.nachweise.len(), 1);
 }
 
 #[test]

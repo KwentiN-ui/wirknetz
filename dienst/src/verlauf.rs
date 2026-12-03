@@ -20,11 +20,14 @@ impl Bestand {
     /// Einfluss (Struktur), Spanne unlesbar, ungültig oder nicht zur Wertart passend
     /// (Eingabe).
     pub fn verlauf(&self, anfrage: &VerlaufAnfrage) -> Result<VerlaufAntwort, FrageFehler> {
-        let Vorbereitet {
-            geladen,
-            geprueft,
-            belegung,
-        } = self.bereite_vor_mit_zahl(&anfrage.frage)?;
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            weggelassen,
+        ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ueber = geladen
             .modell
             .groesse_id(anfrage.ueber.als_str())
@@ -62,6 +65,7 @@ impl Bestand {
             .iter()
             .map(|id| t.b(*id))
             .collect::<Result<Vec<_>, _>>()?;
+        let nicht_bewertet = weggelassen.auf_leitung(&mut t)?;
         let punkte = verlauf
             .punkte()
             .iter()
@@ -107,6 +111,7 @@ impl Bestand {
             ueber,
             gesucht,
             nachweise,
+            nicht_bewertet,
             punkte,
             ort: verlauf.ort_index(),
             ende_unten,

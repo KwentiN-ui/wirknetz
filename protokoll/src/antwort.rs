@@ -505,6 +505,8 @@ pub struct Antwort {
     pub stuetzen: Vec<Stuetzen>,
     /// Reichweite je Nachweis.
     pub nachweise: Vec<Nachweis>,
+    /// Gewählte Nachweise, die nicht bewertet sind, weil eine gesuchte Größe keine Zahl hat.
+    pub nicht_bewertet: Vec<crate::NichtBewertet>,
     /// Stand je Fallblock des Ausschnitts.
     pub faelle: Liste<Fallstand>,
     /// Aktives Segment je Kennlinie des Ausschnitts.

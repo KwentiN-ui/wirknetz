@@ -256,6 +256,8 @@ pub struct VerlaufAntwort {
     pub gesucht: Vec<GroesseName>,
     /// Die Nachweise, Reihenfolge ihrer Werte je Punkt.
     pub nachweise: Vec<Blockkennung>,
+    /// Gewählte Nachweise ohne Werte, weil eine gesuchte Größe keine Zahl hat.
+    pub nicht_bewertet: Vec<crate::NichtBewertet>,
     /// Höchstens [`VERLAUF_PUNKTE`] Punkte, aufsteigend in x.
     pub punkte: Vec<Verlaufspunkt>,
     /// Stelle des Orts in `punkte`.

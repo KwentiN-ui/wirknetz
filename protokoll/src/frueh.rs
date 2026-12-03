@@ -118,6 +118,17 @@ pub struct OhneZahl {
     pub tendenzen: Liste<Tendenzzeile>,
 }
 
+/// Ein gewählter Nachweis, den die Antwort nicht bewertet: Solange eine gesuchte Größe keine
+/// Zahl hat, rechnet der Dienst nur die Teilfrage der Größen mit Zahl, ohne Nachweise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NichtBewertet {
+    /// Der gewählte Nachweis.
+    pub nachweis: Blockkennung,
+    /// Die gesuchten Größen ohne Zahl; leer, wenn nur ein Block unterhalb von Stärke im
+    /// Ausschnitt den Nachweis verhindert.
+    pub ohne_zahl: Vec<GroesseName>,
+}
+
 /// Ergebnis einer gesuchten Größe: mit Zahl oder ohne.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Fruehergebnis {

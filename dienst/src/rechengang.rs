@@ -29,11 +29,14 @@ impl Bestand {
         &self,
         anfrage: &RechengangAnfrage,
     ) -> Result<RechengangAntwort, FrageFehler> {
-        let Vorbereitet {
-            geladen,
-            geprueft,
-            belegung,
-        } = self.bereite_vor_mit_zahl(&anfrage.frage)?;
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            _,
+        ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ziel = geladen
             .modell
             .groesse_id(anfrage.ziel.als_str())

@@ -505,7 +505,11 @@ fn grenzmass(v: &VerlaufAntwort, j: usize) -> Grenzmass {
 }
 
 fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
-    let mut saetze = Vec::new();
+    let mut saetze: Vec<String> = v
+        .nicht_bewertet
+        .iter()
+        .map(crate::frueh::nicht_bewertet_satz)
+        .collect();
     if let Some(t) = v
         .tragweiten
         .iter()
