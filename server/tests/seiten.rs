@@ -89,7 +89,7 @@ const KETTE_S2: &str = "/modell/getriebe_kette?bekannt=s1.T:205.0593&bekannt=s1.
 
 #[tokio::test]
 async fn teile_in_uebersicht_und_antwort() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), KETTE_S2).await;
     assert_eq!(status, StatusCode::OK);
     // Antwort im HTML, der Pfad abgesetzt vor dem Namen im Baustein.
