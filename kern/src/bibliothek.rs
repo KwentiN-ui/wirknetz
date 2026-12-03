@@ -75,6 +75,12 @@ pub enum NutzeFehler {
         /// Der Pfad relativ zum Ordner der gelesenen Datei.
         pfad: String,
     },
+    /// Ein [`crate::quelltext::Quelltext`] hat die Datei nicht geladen: Sie kam erst mit
+    /// einer Änderung ohne Quelle dazu (siehe [`crate::quelltext::Quelltext::fuege_ein_mit`]).
+    DateiNichtGeladen {
+        /// Der Pfad relativ zum Ordner der gelesenen Datei.
+        pfad: String,
+    },
     /// Dateien nutzen sich im Kreis.
     Kreis {
         /// Die Dateien des Kreises (relativ zum Ordner der gelesenen Datei, die gelesene
@@ -97,9 +103,9 @@ pub enum NutzeFehler {
 
 impl fmt::Display for NutzeFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let datei = |pfad: &str| {
+        let datei = |pfad: &str, gelesene: &str| {
             if pfad.is_empty() {
-                "die gelesene Datei".to_owned()
+                gelesene.to_owned()
             } else {
                 format!("\"{pfad}\"")
             }
@@ -118,8 +124,15 @@ impl fmt::Display for NutzeFehler {
                 "Pfad \"{pfad}\" führt mit .. über den Ordner der gelesenen Datei hinaus"
             ),
             Self::DateiFehlt { pfad } => write!(f, "Datei \"{pfad}\" gibt es nicht"),
+            Self::DateiNichtGeladen { pfad } => write!(
+                f,
+                "Datei \"{pfad}\" ist nicht geladen; mit einer Quelle einfügen oder neu lesen"
+            ),
             Self::Kreis { dateien } => {
-                let kreis: Vec<String> = dateien.iter().map(|d| datei(d)).collect();
+                let kreis: Vec<String> = dateien
+                    .iter()
+                    .map(|d| datei(d, "die gelesene Datei"))
+                    .collect();
                 write!(f, "Dateien nutzen sich im Kreis: {}", kreis.join(" → "))
             }
             Self::NurBausteine { wort } => write!(
@@ -131,8 +144,8 @@ impl fmt::Display for NutzeFehler {
                 write!(
                     f,
                     "Baustein \"{name}\" steht in {} und in {}",
-                    datei(erste),
-                    datei(zweite)
+                    datei(erste, "der gelesenen Datei"),
+                    datei(zweite, "der gelesenen Datei")
                 )
             }
         }
@@ -283,9 +296,28 @@ enum Farbe {
     Fertig,
 }
 
+/// Was eine Datei ist, die die Quelle nicht kennt.
+#[derive(Clone, Copy)]
+pub(crate) enum Fehlend {
+    /// Es gibt sie nicht ([`NutzeFehler::DateiFehlt`]).
+    Fehlt,
+    /// Die Quelle hält nur, was beim Lesen geladen wurde
+    /// ([`NutzeFehler::DateiNichtGeladen`]).
+    NichtGeladen,
+}
+
+/// Erst die eine Quelle, dann die andere.
+pub(crate) struct Verbund<'q>(pub(crate) &'q dyn Quelle, pub(crate) &'q dyn Quelle);
+
+impl Quelle for Verbund<'_> {
+    fn text(&self, pfad: &str) -> Option<String> {
+        self.0.text(pfad).or_else(|| self.1.text(pfad))
+    }
+}
+
 /// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
 /// geladen; Kreise und fehlende Dateien kommen als Fehler mit.
-pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle) -> Ladung<'t> {
+pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> Ladung<'t> {
     let mut ladung = Ladung {
         dateien: vec![Geladen {
             pfad: String::new(),
@@ -343,7 +375,11 @@ pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle) -> Ladung<'t> {
             continue;
         }
         let Some(inhalt) = quelle.text(&pfad) else {
-            ladung.fehler.push(fehler(NutzeFehler::DateiFehlt { pfad }));
+            let ursache = match fehlend {
+                Fehlend::Fehlt => NutzeFehler::DateiFehlt { pfad },
+                Fehlend::NichtGeladen => NutzeFehler::DateiNichtGeladen { pfad },
+            };
+            ladung.fehler.push(fehler(ursache));
             continue;
         };
         let ziel = ladung.dateien.len();

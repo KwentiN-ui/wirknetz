@@ -303,3 +303,73 @@ fn quelltext_mit_genutzten_dateien() {
     assert!(quelltext.modell().fehler.is_empty());
     assert!(quelltext.ersetze(platz, "teil s2: Stuf").is_err());
 }
+
+#[test]
+fn umbenennen_in_der_bibliothek_nennt_die_datei() {
+    use wirknetz_kern::quelltext::{Aenderungsfehler, Umbenennung};
+    let bibliothek = quelle(&[("bibliothek/stufe.wn", STUFE)]);
+    let mut quelltext = Quelltext::lies_mit(KETTE_GETEILT, &bibliothek);
+    let erwartet = |name: &str| Aenderungsfehler::InAndererDatei {
+        name: name.into(),
+        datei: "bibliothek/stufe.wn".into(),
+    };
+    assert_eq!(
+        quelltext.benenne_um(Umbenennung::Baustein, "Stufe", "X"),
+        Err(erwartet("Stufe"))
+    );
+    assert_eq!(
+        quelltext.benenne_um(Umbenennung::Groesse(Some("Stufe")), "T", "M"),
+        Err(erwartet("T"))
+    );
+    assert!(matches!(
+        quelltext.benenne_um(Umbenennung::Baustein, "Gibtsnicht", "X"),
+        Err(Aenderungsfehler::UnbekannterName { .. })
+    ));
+    // Umbenennen in der gelesenen Datei behält die genutzten Texte.
+    quelltext
+        .benenne_um(Umbenennung::Groesse(None), "n2", "n_zw")
+        .unwrap();
+    assert!(quelltext.modell().fehler.is_empty());
+}
+
+#[test]
+fn bibliothek_hinzufuegen() {
+    use wirknetz_kern::quelltext::{Aenderungsfehler, Einfuegeort};
+    let haupt = "groesse x [m]\n";
+    let s = "baustein S\n  groesse x [m]\n  groesse y [m]\n  block B: y = 2*x\nende\n";
+    let bibliothek = quelle(&[("lib/s.wn", s)]);
+    let mut quelltext = Quelltext::lies_mit(haupt, &bibliothek);
+    // Ohne Quelle ist die Datei nicht geladen, nicht fehlend.
+    let ohne = quelltext
+        .clone()
+        .fuege_ein(Einfuegeort::Dateiende, "nutze \"lib/s.wn\"");
+    let Err(Aenderungsfehler::Lesen(fehler)) = ohne else {
+        panic!("{ohne:?}");
+    };
+    assert_eq!(
+        fehler.ursache,
+        LeseUrsache::Nutze(NutzeFehler::DateiNichtGeladen {
+            pfad: "lib/s.wn".into()
+        })
+    );
+    quelltext
+        .fuege_ein_mit(Einfuegeort::Dateiende, "nutze \"lib/s.wn\"", &bibliothek)
+        .unwrap();
+    quelltext
+        .fuege_ein(Einfuegeort::Dateiende, "teil s: S (x = x)")
+        .unwrap();
+    let gelesen = quelltext.modell();
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(gelesen.modell.unwrap().groesse_id("s.y").is_some());
+}
+
+#[test]
+fn baustein_in_gelesener_datei_und_bibliothek() {
+    let haupt = "nutze \"a.wn\"\nbaustein S\n  groesse y [m]\nende\n";
+    let gelesen = alles(haupt, &[("a.wn", "baustein S\n  groesse x [m]\nende\n")]);
+    let text = gelesen.fehler[0].ursache.to_string();
+    assert!(
+        text.ends_with("in \"a.wn\" und in der gelesenen Datei"),
+        "{text}"
+    );
+}

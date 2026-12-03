@@ -29,10 +29,10 @@ use std::fmt;
 
 use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
-use crate::bibliothek::{KeineQuelle, Quelle, lade};
+use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
-    lies_modell_alles_mit, normalform, ohne_kommentar,
+    lies_modell_alles_gehalten, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
 use crate::textstelle::{Datei, Stelle};
@@ -185,6 +185,14 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Der Name steht in einer genutzten Datei (ein Baustein oder etwas in einem Baustein
+    /// dort); Umbenennen über Dateien hinweg geht nicht.
+    InAndererDatei {
+        /// Der Name.
+        name: String,
+        /// Pfad der Datei.
+        datei: String,
+    },
     /// Der neue Name ist schon vergeben.
     NameVergeben {
         /// Der Name.
@@ -208,6 +216,10 @@ impl fmt::Display for Aenderungsfehler {
             Self::KeinPlatz { platz } => write!(f, "kein Element an Platz {}", platz.0),
             Self::UnbekannterBaustein { name } => write!(f, "kein Baustein \"{name}\""),
             Self::UnbekannterName { name } => write!(f, "nichts heißt \"{name}\""),
+            Self::InAndererDatei { name, datei } => write!(
+                f,
+                "\"{name}\" steht in der genutzten Datei \"{datei}\" und wird dort umbenannt"
+            ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
         }
@@ -360,7 +372,7 @@ impl Quelltext {
     #[must_use]
     pub fn lies_mit(text: &str, quelle: &dyn Quelle) -> Self {
         let zeilenende = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let bibliothek = lade(text, quelle)
+        let bibliothek = lade(text, quelle, Fehlend::Fehlt)
             .dateien
             .into_iter()
             .skip(1)
@@ -386,7 +398,7 @@ impl Quelltext {
     /// Liest das Modell aus dem Quelltext, mit allen Fehlern.
     #[must_use]
     pub fn modell(&self) -> Gelesen {
-        lies_modell_alles_mit(&self.schreibe(), &self.bibliothek)
+        lies_modell_alles_gehalten(&self.schreibe(), &self.bibliothek)
     }
 
     /// Die Stücke in der Reihenfolge der Datei.
@@ -464,13 +476,35 @@ impl Quelltext {
 
     /// Setzt `neu` an die Stelle `von..bis` (Stücke) und prüft die neuen Zeilen: Ein
     /// Fehler darin verhindert die Änderung.
-    fn setze(&mut self, von: usize, bis: usize, neu: Vec<Stueck>) -> Result<(), Aenderungsfehler> {
+    /// Mit `quelle` werden Dateien nachgeladen, die erst die Änderung nutzt.
+    fn setze(
+        &mut self,
+        von: usize,
+        bis: usize,
+        neu: Vec<Stueck>,
+        quelle: Option<&dyn Quelle>,
+    ) -> Result<(), Aenderungsfehler> {
         let erste = self.erste_zeile(von);
         let zeilen: usize = neu.iter().map(|s| s.text.matches('\n').count()).sum();
         let mut kandidat = self.stuecke.clone();
         kandidat.splice(von..bis, neu);
         let text: String = kandidat.iter().map(|s| s.text.as_str()).collect();
-        let gelesen = lies_modell_alles_mit(&text, &self.bibliothek);
+        let mut bibliothek = None;
+        if let Some(quelle) = quelle {
+            let verbund = Verbund(&self.bibliothek, quelle);
+            let mut neue = self.bibliothek.clone();
+            for datei in lade(&text, &verbund, Fehlend::Fehlt)
+                .dateien
+                .into_iter()
+                .skip(1)
+            {
+                neue.entry(datei.pfad)
+                    .or_insert_with(|| datei.text.into_owned());
+            }
+            bibliothek = Some(neue);
+        }
+        let gelesen =
+            lies_modell_alles_gehalten(&text, bibliothek.as_ref().unwrap_or(&self.bibliothek));
         if let Some(fehler) = gelesen.fehler.into_iter().find(|f| {
             f.stelle.datei == Datei::HAUPT && (erste..erste + zeilen).contains(&f.stelle.zeile)
         }) {
@@ -483,6 +517,9 @@ impl Quelltext {
             }));
         }
         self.stuecke = kandidat;
+        if let Some(bibliothek) = bibliothek {
+            self.bibliothek = bibliothek;
+        }
         Ok(())
     }
 
@@ -492,6 +529,29 @@ impl Quelltext {
     /// # Errors
     /// [`Aenderungsfehler`], der Quelltext bleibt dann unverändert.
     pub fn ersetze(&mut self, platz: Platz, text: &str) -> Result<(), Aenderungsfehler> {
+        self.ersetze_aus(platz, text, None)
+    }
+
+    /// Wie [`Quelltext::ersetze`]; nutzt der neue Text eine Datei, die noch nicht geladen
+    /// ist, kommt sie aus `quelle`.
+    ///
+    /// # Errors
+    /// Wie [`Quelltext::ersetze`].
+    pub fn ersetze_mit(
+        &mut self,
+        platz: Platz,
+        text: &str,
+        quelle: &dyn Quelle,
+    ) -> Result<(), Aenderungsfehler> {
+        self.ersetze_aus(platz, text, Some(quelle))
+    }
+
+    fn ersetze_aus(
+        &mut self,
+        platz: Platz,
+        text: &str,
+        quelle: Option<&dyn Quelle>,
+    ) -> Result<(), Aenderungsfehler> {
         let alt = self
             .stuecke
             .get(platz.0)
@@ -499,7 +559,7 @@ impl Quelltext {
             .filter(|s| !matches!(s.art, Elementart::Baustein | Elementart::Ende))
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
         let neu = self.neues_element(text, alt.baustein.as_ref())?;
-        self.setze(platz.0, platz.0 + 1, neu)
+        self.setze(platz.0, platz.0 + 1, neu, quelle)
     }
 
     /// Fügt ein Element ein.
@@ -507,6 +567,30 @@ impl Quelltext {
     /// # Errors
     /// [`Aenderungsfehler`], der Quelltext bleibt dann unverändert.
     pub fn fuege_ein(&mut self, ort: Einfuegeort<'_>, text: &str) -> Result<(), Aenderungsfehler> {
+        self.fuege_ein_aus(ort, text, None)
+    }
+
+    /// Wie [`Quelltext::fuege_ein`]; nutzt der neue Text eine Datei, die noch nicht
+    /// geladen ist (etwa eine neue `nutze`-Zeile), kommt sie aus `quelle`. Ohne Quelle ist
+    /// sie [`crate::NutzeFehler::DateiNichtGeladen`].
+    ///
+    /// # Errors
+    /// Wie [`Quelltext::fuege_ein`].
+    pub fn fuege_ein_mit(
+        &mut self,
+        ort: Einfuegeort<'_>,
+        text: &str,
+        quelle: &dyn Quelle,
+    ) -> Result<(), Aenderungsfehler> {
+        self.fuege_ein_aus(ort, text, Some(quelle))
+    }
+
+    fn fuege_ein_aus(
+        &mut self,
+        ort: Einfuegeort<'_>,
+        text: &str,
+        quelle: Option<&dyn Quelle>,
+    ) -> Result<(), Aenderungsfehler> {
         let (stelle, baustein) = match ort {
             Einfuegeort::Nach(platz) => {
                 let schluessel = self
@@ -540,7 +624,7 @@ impl Quelltext {
             vorher = Some(davor.text.clone());
             davor.text.push_str(self.zeilenende);
         }
-        let ergebnis = self.setze(stelle, stelle, neu);
+        let ergebnis = self.setze(stelle, stelle, neu, quelle);
         if let (Err(_), Some(text)) = (&ergebnis, vorher)
             && let Some(davor) = stelle.checked_sub(1).and_then(|i| self.stuecke.get_mut(i))
         {
@@ -620,6 +704,17 @@ impl Quelltext {
                 .any(|k| k.art == art && k.name == name && k.baustein == bereich)
         };
         if !arten.iter().any(|a| gibt(*a, &alt_g)) {
+            // Ein Baustein, oder der Baustein des Namens, in einer genutzten Datei.
+            let baustein = match was {
+                Umbenennung::Baustein => Some(alt_g.as_str()),
+                _ => bereich.as_deref(),
+            };
+            if let Some(datei) = baustein.and_then(|b| self.datei_mit_baustein(b)) {
+                return Err(Aenderungsfehler::InAndererDatei {
+                    name: alt.to_owned(),
+                    datei: datei.to_owned(),
+                });
+            }
             return Err(Aenderungsfehler::UnbekannterName {
                 name: alt.to_owned(),
             });
@@ -666,10 +761,19 @@ impl Quelltext {
                 None => text.push_str(&stueck.text),
             }
         }
-        let zeilenende = self.zeilenende;
-        *self = Self::lies(&text);
-        self.zeilenende = zeilenende;
+        self.stuecke = gliedere(&rohzeilen(&text), None);
         Ok(())
+    }
+
+    /// Pfad der genutzten Datei, in der der Baustein `name` (gefaltet) steht.
+    fn datei_mit_baustein(&self, name: &str) -> Option<&str> {
+        self.bibliothek.iter().find_map(|(pfad, text)| {
+            gliedere(&rohzeilen(text), None)
+                .iter()
+                .filter_map(Stueck::schluessel)
+                .any(|k| k.art == Elementart::Baustein && k.name == name)
+                .then_some(pfad.as_str())
+        })
     }
 
     /// Je Sichtbereich (Modell `None` oder Baustein) die Teile mit ihrem Baustein, gefaltet.

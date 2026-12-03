@@ -102,7 +102,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ausdruck::{self, Ausdruck, FormelFehler, gefaltet, lies_zahl};
 use crate::baustein::{self, BausteinFehler, RohBaustein, Vorlagen};
-use crate::bibliothek::{self, KeineQuelle, Ladung, NutzeFehler, Quelle};
+use crate::bibliothek::{self, Fehlend, KeineQuelle, Ladung, NutzeFehler, Quelle};
 use crate::fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Stufe, Stufengrenze, Stufenspalten,
     Stufentabelle, Vergleichsart,
@@ -796,7 +796,7 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
 /// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `nutze`-Zeilen zuerst. Den
 /// Pfad zur Datei eines Fehlers nennt [`lies_modell_alles_mit`].
 pub fn lies_modell_mit(text: &str, quelle: &dyn Quelle) -> Result<Modell, LeseFehler> {
-    let Gelesen { modell, fehler, .. } = lies(text, quelle, Modus::Erster);
+    let Gelesen { modell, fehler, .. } = lies(text, quelle, Modus::Erster, Fehlend::Fehlt);
     match (fehler.into_iter().next(), modell) {
         (None, Some(modell)) => Ok(modell),
         (Some(fehler), _) => Err(fehler),
@@ -828,7 +828,17 @@ pub fn lies_modell_alles(text: &str) -> Gelesen {
 /// [`Stelle::datei`] nennt [`Gelesen::dateien`].
 #[must_use]
 pub fn lies_modell_alles_mit(text: &str, quelle: &dyn Quelle) -> Gelesen {
-    let mut gelesen = lies(text, quelle, Modus::Alle);
+    lies_alles(text, quelle, Fehlend::Fehlt)
+}
+
+/// Wie [`lies_modell_alles_mit`]; eine Datei, die `quelle` nicht kennt, ist
+/// [`NutzeFehler::DateiNichtGeladen`] statt fehlend.
+pub(crate) fn lies_modell_alles_gehalten(text: &str, quelle: &dyn Quelle) -> Gelesen {
+    lies_alles(text, quelle, Fehlend::NichtGeladen)
+}
+
+fn lies_alles(text: &str, quelle: &dyn Quelle, fehlend: Fehlend) -> Gelesen {
+    let mut gelesen = lies(text, quelle, Modus::Alle, fehlend);
     // Die Durchgänge des Lesers folgen nicht der Reihenfolge des Texts; ein Abbruch nach
     // zu vielen Fehlern bleibt zuletzt.
     let ende = match gelesen.fehler.last() {
@@ -840,8 +850,8 @@ pub fn lies_modell_alles_mit(text: &str, quelle: &dyn Quelle) -> Gelesen {
     gelesen
 }
 
-fn lies(text: &str, quelle: &dyn Quelle, modus: Modus) -> Gelesen {
-    let ladung = bibliothek::lade(text, quelle);
+fn lies(text: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehlend) -> Gelesen {
+    let ladung = bibliothek::lade(text, quelle, fehlend);
     let karten = Karten::neu(ladung.dateien.iter().map(|d| d.text.as_ref()));
     let mut sammler = Sammler::neu(&karten, modus);
     let modell = lies_mit(&ladung, &mut sammler).ok();
