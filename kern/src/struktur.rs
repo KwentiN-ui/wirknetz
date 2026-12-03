@@ -32,10 +32,12 @@ use std::fmt;
 
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
-use crate::id::{BlockId, GroesseId, Kennung, TypVec, ZusatzId};
+use crate::id::{AuswahlId, BlockId, GroesseId, Kennung, TypVec, ZusatzId};
 use crate::kennlinie::Kennlinie;
-use crate::modell::{Block, Inhalt, Modell};
-use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
+use crate::modell::{Block, Groesse, Inhalt, Modell, Punkt, StaerkePort, Wissensform};
+use crate::zusatz::{
+    Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
+};
 
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
 #[derive(Debug, Clone)]
@@ -89,9 +91,10 @@ impl<V: Kennung, N: Copy> Csr<V, N> {
 
 /// Strukturgraph eines Modells: Gleichungs-Blöcke und ihre Größen.
 ///
-/// Nur Blöcke mit Inhalt `Gleichung` und Fallblöcke gehen ein. Abhängigkeit, Waage, Stärke
-/// und Ungleichung legen keinen Wert fest und bleiben in der Strukturanalyse
-/// unberücksichtigt. Von einem Fallblock gehen nur die Größen seiner Gleichungen in die
+/// Alle Blöcke außer Ungleichungen gehen ein, jede Wissensform: Ein Block bestimmt seine
+/// zugeordnete Größe aus seinen anderen, ob mit Zahl (Gleichung, Fallblock, Kennlinie,
+/// Stärke) oder nur der Richtung nach (Waage, Abhängigkeit). Ungleichungen legen keinen
+/// Wert fest und bleiben in der Strukturanalyse unberücksichtigt. Von einem Fallblock gehen nur die Größen seiner Gleichungen in die
 /// Nachbarschaft ein; Größen, die nur in seinen Bedingungen stehen, werden nie ihm
 /// zugeordnet, gehören aber zum Ausschnitt.
 #[derive(Debug, Clone)]
@@ -103,6 +106,31 @@ pub struct Struktur<'m> {
     nur_bedingung: HashMap<BlockId, Vec<GroesseId>>,
 }
 
+/// Name einer Größe des Modells oder einer Zusatzgröße; bei fremder Kennung deren Kurzform.
+fn name_mit_zusatz(
+    modell: &Modell,
+    zusatzgroessen: Option<&Zusatzgroessen>,
+    g: GroesseId,
+) -> String {
+    match zusatzgroessen.and_then(|z| z.name(g)) {
+        Some(name) => name.to_owned(),
+        None => modell.name_oder_kennung(g),
+    }
+}
+
+/// Zusatzgrößen einer Frage passen zum Modell, wenn sie für es angelegt sind.
+fn pruefe_zusatzgroessen<'z>(
+    modell: &Modell,
+    zusatzgroessen: &'z Zusatzgroessen,
+) -> Result<&'z Zusatzgroessen, StrukturFehler> {
+    if zusatzgroessen.passt_zu(modell) || zusatzgroessen.is_empty() {
+        Ok(zusatzgroessen)
+    } else {
+        let groesse = zusatzgroessen.ids().next().ok_or(StrukturFehler::Intern)?;
+        Err(StrukturFehler::FremdeKennung { groesse })
+    }
+}
+
 impl<'m> Struktur<'m> {
     /// Baut den Strukturgraphen eines Modells. Aufwand linear in der Modellgröße.
     #[must_use]
@@ -111,7 +139,12 @@ impl<'m> Struktur<'m> {
         let mut nur_bedingung = HashMap::new();
         for (id, block) in modell.bloecke().iter() {
             match block.inhalt() {
-                Inhalt::Gleichung { .. } | Inhalt::Kennlinie(_) => {
+                Inhalt::Gleichung { .. }
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. }
+                | Inhalt::Staerke { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Abhaengigkeit { .. } => {
                     paare_b.extend(block.ports().into_iter().map(|g| (id, g)));
                 }
                 Inhalt::Faelle(faelle) => {
@@ -121,10 +154,7 @@ impl<'m> Struktur<'m> {
                         nur_bedingung.insert(id, nur);
                     }
                 }
-                Inhalt::Abhaengigkeit { .. }
-                | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. }
-                | Inhalt::Ungleichung { .. } => {}
+                Inhalt::Ungleichung { .. } => {}
             }
         }
         let paare_g: Vec<(GroesseId, BlockId)> = paare_b.iter().map(|&(b, g)| (g, b)).collect();
@@ -162,6 +192,32 @@ impl<'m> Struktur<'m> {
         self.nur_bedingung.get(&block).map_or(&[], Vec::as_slice)
     }
 
+    /// Eine bekannte Spaltengröße eines Katalogs ist doppelt festgelegt: durch die Frage und
+    /// durch die gewählte Zeile. Der Fehler nennt die Blöcke `Katalog (spalte)`.
+    fn pruefe_katalogspalten(&self, frage: &Frage) -> Result<(), StrukturFehler> {
+        let modell = self.modell;
+        if modell.kataloge().is_empty() {
+            return Ok(());
+        }
+        let bloecke: Vec<Blockname> = frage
+            .bekannt
+            .iter()
+            .flat_map(|&g| self.bloecke_von(g))
+            .filter(|&&b| {
+                matches!(
+                    modell.block(b).map(Block::inhalt),
+                    Some(Inhalt::Katalogspalte { .. })
+                )
+            })
+            .map(|&b| Blockname::Modell(modell.blockname_oder_kennung(b)))
+            .collect();
+        if bloecke.is_empty() {
+            Ok(())
+        } else {
+            Err(StrukturFehler::Ueberzaehlig { bloecke })
+        }
+    }
+
     /// Prüft eine Frage und bestimmt ihren Ausschnitt.
     ///
     /// Zusatz-Gleichungen der Frage gehen wie Gleichungen des Modells ein, ohne dass die
@@ -173,15 +229,23 @@ impl<'m> Struktur<'m> {
     /// Blöcke im Ausschnitt überzählig sind.
     pub fn pruefe(&self, frage: &Frage) -> Result<GepruefteFrage<'m>, StrukturFehler> {
         let modell = self.modell;
-        for &g in frage.bekannt.iter().chain(&frage.gesucht) {
-            if !modell.kennt(g) {
-                return Err(StrukturFehler::FremdeKennung { groesse: g });
-            }
-        }
-        for (_, zusatz) in frage.zusatz.iter() {
-            if let Some(&g) = zusatz.ports().iter().find(|&&g| !modell.kennt(g)) {
-                return Err(StrukturFehler::FremdeKennung { groesse: g });
-            }
+        let zusatzgroessen = frage
+            .zusatzgroessen
+            .as_ref()
+            .map(|z| pruefe_zusatzgroessen(modell, z))
+            .transpose()?;
+        let kennt = |g: GroesseId| {
+            modell.kennt(g) || zusatzgroessen.is_some_and(|z| z.groesse(g).is_some())
+        };
+        let name_oder_kennung = |g| name_mit_zusatz(modell, zusatzgroessen, g);
+        let fremd = frage
+            .bekannt
+            .iter()
+            .chain(&frage.gesucht)
+            .chain(frage.zusatz.iter().flat_map(|(_, z)| z.ports()))
+            .find(|&&g| !kennt(g));
+        if let Some(&groesse) = fremd {
+            return Err(StrukturFehler::FremdeKennung { groesse });
         }
         if frage.gesucht.is_empty() && frage.nachweise.is_empty() {
             return Err(StrukturFehler::NichtsGesucht);
@@ -189,9 +253,10 @@ impl<'m> Struktur<'m> {
         let bekannt: HashSet<GroesseId> = frage.bekannt.iter().copied().collect();
         if let Some(&g) = frage.gesucht.iter().find(|g| bekannt.contains(g)) {
             return Err(StrukturFehler::GesuchtIstBekannt {
-                name: modell.name_oder_kennung(g),
+                name: name_oder_kennung(g),
             });
         }
+        self.pruefe_katalogspalten(frage)?;
         // Ziele: gesuchte Größen und unbekannte Ports der Nachweise. Bekannte Ports der
         // Nachweise brauchen einen Wert am Ort.
         let mut ziele = frage.gesucht.clone();
@@ -222,9 +287,7 @@ impl<'m> Struktur<'m> {
             match Zuordnung::genau(&sicht, &bekannt, &ziele, bisher)? {
                 Genau::Bestimmt(zuordnung) => zuordnung,
                 Genau::Unbestimmt { gesucht, frei } => {
-                    let namen = |v: Vec<GroesseId>| {
-                        v.into_iter().map(|g| modell.name_oder_kennung(g)).collect()
-                    };
+                    let namen = |v: Vec<GroesseId>| v.into_iter().map(name_oder_kennung).collect();
                     return Err(StrukturFehler::Unbestimmt {
                         gesucht: namen(gesucht),
                         frei: namen(frei),
@@ -257,22 +320,15 @@ impl<'m> Struktur<'m> {
                     .collect(),
             });
         }
-        let im_ausschnitt: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
-        let genannt: HashSet<Blockkennung> = frage.nachweise.iter().copied().collect();
-        let ungenutzt = frage
-            .zusatz
-            .ids()
-            .filter(|&z| {
-                let b = Blockkennung::Zusatz(z);
-                !im_ausschnitt.contains(&b) && !genannt.contains(&b)
-            })
-            .collect();
+        let ungenutzt = ungenutzte_zusatzbloecke(frage, &teile);
         Ok(GepruefteFrage {
             modell,
             bekannt: frage.bekannt.clone(),
             gesucht: frage.gesucht.clone(),
             nachweise: frage.nachweise.clone(),
             zusatz: frage.zusatz.clone(),
+            zusatzgroessen: frage.zusatzgroessen.clone(),
+            bezug: frage.bezug.clone(),
             ungenutzt,
             ziele,
             teile,
@@ -280,6 +336,20 @@ impl<'m> Struktur<'m> {
             besuchte_nachbarn,
         })
     }
+}
+
+/// Zusatzblöcke, die weder im Ausschnitt liegen noch als Nachweis genannt sind.
+fn ungenutzte_zusatzbloecke(frage: &Frage, teile: &[Teil]) -> Vec<ZusatzId> {
+    let im_ausschnitt: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+    let genannt: HashSet<Blockkennung> = frage.nachweise.iter().copied().collect();
+    frage
+        .zusatz
+        .ids()
+        .filter(|&z| {
+            let b = Blockkennung::Zusatz(z);
+            !im_ausschnitt.contains(&b) && !genannt.contains(&b)
+        })
+        .collect()
 }
 
 /// Ports eines Nachweises; prüft, dass der Block eine Ungleichung ist.
@@ -300,7 +370,8 @@ fn nachweis_ports(
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
                 | Inhalt::Faelle(_)
-                | Inhalt::Kennlinie(_) => Err(StrukturFehler::KeineUngleichung {
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. } => Err(StrukturFehler::KeineUngleichung {
                     block: Blockname::Modell(eintrag.name().to_owned()),
                 }),
             }
@@ -313,7 +384,10 @@ fn nachweis_ports(
                 Zusatzinhalt::Ungleichung { .. } => Ok(eintrag.ports().to_vec()),
                 Zusatzinhalt::Gleichung { .. }
                 | Zusatzinhalt::Faelle(_)
-                | Zusatzinhalt::Kennlinie(_) => Err(StrukturFehler::KeineUngleichung {
+                | Zusatzinhalt::Kennlinie(_)
+                | Zusatzinhalt::Abhaengigkeit { .. }
+                | Zusatzinhalt::Richtung { .. }
+                | Zusatzinhalt::Staerke { .. } => Err(StrukturFehler::KeineUngleichung {
                     block: Blockname::Zusatz(eintrag.name().to_owned()),
                 }),
             }
@@ -352,7 +426,8 @@ fn bedingungsgroessen(
                 | Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
-                | Inhalt::Kennlinie(_),
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. },
             )
             | None => Vec::new(),
         },
@@ -361,7 +436,10 @@ fn bedingungsgroessen(
             Some(
                 Zusatzinhalt::Gleichung { .. }
                 | Zusatzinhalt::Ungleichung { .. }
-                | Zusatzinhalt::Kennlinie(_),
+                | Zusatzinhalt::Kennlinie(_)
+                | Zusatzinhalt::Abhaengigkeit { .. }
+                | Zusatzinhalt::Richtung { .. }
+                | Zusatzinhalt::Staerke { .. },
             )
             | None => Vec::new(),
         },
@@ -511,6 +589,8 @@ pub struct Frage {
     gesucht: Vec<GroesseId>,
     nachweise: Vec<Blockkennung>,
     zusatz: TypVec<ZusatzId, Zusatzblock>,
+    zusatzgroessen: Option<Zusatzgroessen>,
+    bezug: Option<Punkt>,
 }
 
 impl Frage {
@@ -527,7 +607,50 @@ impl Frage {
             gesucht: ohne_doppelte(gesucht),
             nachweise: Vec::new(),
             zusatz: TypVec::neu(),
+            zusatzgroessen: None,
+            bezug: None,
         }
+    }
+
+    /// Dieselbe Frage mit diesen Zusatzgrößen; ersetzt frühere. Zusatzblöcke, die sie
+    /// nennen, liest [`Zusatzblock::lies_mit`] mit denselben Zusatzgrößen.
+    #[must_use]
+    pub fn mit_zusatzgroessen(mut self, zusatzgroessen: Zusatzgroessen) -> Self {
+        self.zusatzgroessen = Some(zusatzgroessen);
+        self
+    }
+
+    /// Die Zusatzgrößen der Frage, falls gesetzt.
+    #[must_use]
+    pub fn zusatzgroessen(&self) -> Option<&Zusatzgroessen> {
+        self.zusatzgroessen.as_ref()
+    }
+
+    /// Dieselbe Frage, die dazu diese Größen sucht, etwa Zusatzgrößen. Doppelte werden
+    /// entfernt.
+    #[must_use]
+    pub fn sucht_auch(mut self, gesucht: &[GroesseId]) -> Self {
+        for &g in gesucht {
+            if !self.gesucht.contains(&g) {
+                self.gesucht.push(g);
+            }
+        }
+        self
+    }
+
+    /// Dieselbe Frage mit dem Punkt, von dem sie ausgeht. Er ist der Bezug der
+    /// Stärke-Blöcke: Ein Block `staerke Π x_i^e_i` hält das Produkt der Potenzen auf dem
+    /// Wert, den es an diesem Punkt hat. Ersetzt einen früheren Bezug.
+    #[must_use]
+    pub fn mit_bezug(mut self, punkt: &Punkt) -> Self {
+        self.bezug = Some(punkt.clone());
+        self
+    }
+
+    /// Der Punkt, von dem die Frage ausgeht, falls angegeben.
+    #[must_use]
+    pub fn bezug(&self) -> Option<&Punkt> {
+        self.bezug.as_ref()
     }
 
     /// Dieselbe Frage mit diesen Zusatzblöcken, die ersten bekommen die ersten Kennungen.
@@ -704,7 +827,18 @@ pub(crate) enum Seiten<'a> {
     Faelle(&'a Faelle),
     /// Eine Kennlinie.
     Kennlinie(&'a Kennlinie),
-    /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage, Stärke).
+    /// Ein Stärke-Block: Größen mit Exponenten, bezogen auf den Punkt der Frage.
+    Staerke(&'a [StaerkePort]),
+    /// Eine Katalogspalte: `groesse` ist der Wert der gewählten Zeile.
+    Katalogspalte {
+        /// Die Auswahl.
+        auswahl: AuswahlId,
+        /// Die Spaltengröße.
+        groesse: GroesseId,
+        /// Wert je Zeile.
+        werte: &'a [f64],
+    },
+    /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage).
     Keine,
 }
 
@@ -719,6 +853,8 @@ pub struct GepruefteFrage<'m> {
     gesucht: Vec<GroesseId>,
     nachweise: Vec<Blockkennung>,
     zusatz: TypVec<ZusatzId, Zusatzblock>,
+    zusatzgroessen: Option<Zusatzgroessen>,
+    bezug: Option<Punkt>,
     ungenutzt: Vec<ZusatzId>,
     ziele: Vec<GroesseId>,
     teile: Vec<Teil>,
@@ -731,6 +867,40 @@ impl<'m> GepruefteFrage<'m> {
     #[must_use]
     pub fn modell(&self) -> &'m Modell {
         self.modell
+    }
+
+    /// Eine Größe des Modells oder eine Zusatzgröße der Frage.
+    #[must_use]
+    pub fn groesse(&self, id: GroesseId) -> Option<&Groesse> {
+        self.modell
+            .groesse(id)
+            .or_else(|| self.zusatzgroessen.as_ref()?.groesse(id))
+    }
+
+    /// Kennung einer Größe des Modells oder einer Zusatzgröße der Frage nach ihrem Namen.
+    #[must_use]
+    pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
+        self.modell
+            .groesse_id(name)
+            .or_else(|| self.zusatzgroessen.as_ref()?.id(name))
+    }
+
+    /// Name einer Größe des Modells oder einer Zusatzgröße der Frage.
+    #[must_use]
+    pub fn name(&self, id: GroesseId) -> Option<&str> {
+        self.groesse(id).map(Groesse::name)
+    }
+
+    /// Name für Meldungen; bei fremder Kennung deren Kurzform.
+    pub(crate) fn name_oder_kennung(&self, id: GroesseId) -> String {
+        self.name(id)
+            .map_or_else(|| format!("{id:?}"), ToOwned::to_owned)
+    }
+
+    /// Die Zusatzgrößen der Frage, falls gesetzt.
+    #[must_use]
+    pub fn zusatzgroessen(&self) -> Option<&Zusatzgroessen> {
+        self.zusatzgroessen.as_ref()
     }
 
     /// Bekannte Größen der Frage.
@@ -784,6 +954,202 @@ impl<'m> GepruefteFrage<'m> {
         }
     }
 
+    /// Der Punkt, von dem die Frage ausgeht: Bezug der Stärke-Blöcke.
+    #[must_use]
+    pub fn bezug(&self) -> Option<&Punkt> {
+        self.bezug.as_ref()
+    }
+
+    /// Die schwächste Wissensform der Blöcke, von denen `ziel` abhängt, und die Blöcke
+    /// dieser Form in Lösungsreihenfolge. Dieselbe Menge wie der Weg im Rechengang
+    /// ([`crate::Rechengang::fuer`]). Bei [`Wissensform::Verlauf`] bleibt die Liste leer:
+    /// Der volle Verlauf schränkt nichts ein. `None`, wenn `ziel` keine Unbekannte ist.
+    ///
+    /// Aufwand: Ohne Block unterhalb von Verlauf im Ausschnitt ein Durchgang über dessen
+    /// Blöcke, sonst zusätzlich linear im Weg.
+    #[must_use]
+    pub fn schwaechste_form(&self, ziel: GroesseId) -> Option<(Wissensform, Vec<Blockkennung>)> {
+        if self.schwaechste_im_ausschnitt() == Wissensform::Verlauf {
+            return self
+                .unbekannte()
+                .any(|g| g == ziel)
+                .then(|| (Wissensform::Verlauf, Vec::new()));
+        }
+        let mut form = Wissensform::Verlauf;
+        let mut bloecke = Vec::new();
+        for block in self.bloecke_auf_dem_weg(ziel)? {
+            let f = self.wissensform(block)?;
+            if f < form {
+                form = f;
+                bloecke.clear();
+            }
+            if f == form && f < Wissensform::Verlauf {
+                bloecke.push(block);
+            }
+        }
+        Some((form, bloecke))
+    }
+
+    /// Die schwächste Wissensform aller Blöcke im Ausschnitt; [`Wissensform::Verlauf`] für
+    /// einen leeren Ausschnitt.
+    #[must_use]
+    pub fn schwaechste_im_ausschnitt(&self) -> Wissensform {
+        self.teile
+            .iter()
+            .flat_map(Teil::bloecke)
+            .filter_map(|b| self.wissensform(b))
+            .min()
+            .unwrap_or(Wissensform::Verlauf)
+    }
+
+    /// Die Blöcke, von denen `ziel` abhängt, in Lösungsreihenfolge; `None`, wenn `ziel`
+    /// keine Unbekannte ist. Linear im Ausschnitt.
+    #[must_use]
+    pub fn bloecke_auf_dem_weg(&self, ziel: GroesseId) -> Option<Vec<Blockkennung>> {
+        let besucht = self.teile_auf_dem_weg(&[ziel])?;
+        Some(
+            self.teile
+                .iter()
+                .zip(&besucht)
+                .filter(|(_, b)| **b)
+                .flat_map(|(t, _)| t.bloecke())
+                .collect(),
+        )
+    }
+
+    /// Je Teil, ob eines der `ziele` von ihm abhängt; `None`, wenn ein Ziel keine
+    /// Unbekannte ist.
+    fn teile_auf_dem_weg(&self, ziele: &[GroesseId]) -> Option<Vec<bool>> {
+        let teil_von: HashMap<GroesseId, usize> = self
+            .teile
+            .iter()
+            .enumerate()
+            .flat_map(|(i, t)| t.groessen().map(move |g| (g, i)))
+            .collect();
+        let mut besucht = vec![false; self.teile.len()];
+        let mut offen = Vec::new();
+        for ziel in ziele {
+            let start = *teil_von.get(ziel)?;
+            if let Some(b) = besucht.get_mut(start)
+                && !*b
+            {
+                *b = true;
+                offen.push(start);
+            }
+        }
+        while let Some(i) = offen.pop() {
+            for block in self.teile.get(i).into_iter().flat_map(Teil::bloecke) {
+                for g in self.ports(block) {
+                    if let Some(&j) = teil_von.get(&g)
+                        && let Some(b) = besucht.get_mut(j)
+                        && !*b
+                    {
+                        *b = true;
+                        offen.push(j);
+                    }
+                }
+            }
+        }
+        Some(besucht)
+    }
+
+    /// Dieselbe Frage mit denselben Zuordnungen, beschränkt auf die Teile, von denen
+    /// `gesucht` abhängt, ohne Nachweise. So bekommen gesuchte Größen eine Zahl, deren Weg
+    /// ohne Waage und Abhängigkeit auskommt, auch wenn andere einen solchen Block brauchen.
+    /// `None`, wenn eine Größe keine Unbekannte ist.
+    pub(crate) fn eingeschraenkt(&self, gesucht: &[GroesseId]) -> Option<Self> {
+        let besucht = self.teile_auf_dem_weg(gesucht)?;
+        let teile: Vec<Teil> = self
+            .teile
+            .iter()
+            .zip(&besucht)
+            .filter(|(_, b)| **b)
+            .map(|(t, _)| t.clone())
+            .collect();
+        let bekannt: HashSet<GroesseId> = self.bekannt.iter().copied().collect();
+        let mut ziele = gesucht.to_vec();
+        let mut ports: HashSet<GroesseId> = HashSet::new();
+        for block in teile.iter().flat_map(Teil::bloecke) {
+            ports.extend(self.ports(block));
+            for g in bedingungsgroessen(self.modell, &self.zusatz, block) {
+                if !bekannt.contains(&g) && !ziele.contains(&g) {
+                    ziele.push(g);
+                }
+            }
+        }
+        Some(Self {
+            modell: self.modell,
+            bekannt: self.bekannt.clone(),
+            gesucht: gesucht.to_vec(),
+            nachweise: Vec::new(),
+            zusatz: self.zusatz.clone(),
+            zusatzgroessen: self.zusatzgroessen.clone(),
+            bezug: self.bezug.clone(),
+            ungenutzt: self.ungenutzt.clone(),
+            ziele,
+            bekannt_im_ausschnitt: self
+                .bekannt_im_ausschnitt
+                .iter()
+                .copied()
+                .filter(|g| ports.contains(g))
+                .collect(),
+            teile,
+            besuchte_nachbarn: self.besuchte_nachbarn,
+        })
+    }
+
+    /// Die Auswahlen, von denen Blöcke des Ausschnitts abhängen, aufsteigend und ohne
+    /// Doppelte. Ohne Auswahl im Modell sofort leer, sonst linear im Ausschnitt.
+    #[must_use]
+    pub fn auswahlen_im_ausschnitt(&self) -> Vec<AuswahlId> {
+        if self.modell.auswahlen().is_empty() {
+            return Vec::new();
+        }
+        let mut auswahlen: Vec<AuswahlId> = self
+            .teile
+            .iter()
+            .flat_map(Teil::bloecke)
+            .flat_map(|b| self.auswahlen_von(b))
+            .collect();
+        auswahlen.sort_unstable();
+        auswahlen.dedup();
+        auswahlen
+    }
+
+    /// Die Auswahlen, von denen ein Block abhängt: die Auswahl einer Katalogspalte und die
+    /// Auswahlen der Bedingungen `ist` eines Fallblocks. Leer für eine fremde Kennung.
+    #[must_use]
+    pub fn auswahlen_von(&self, block: Blockkennung) -> Vec<AuswahlId> {
+        match block {
+            Blockkennung::Modell(b) => self
+                .modell
+                .block(b)
+                .map(|b| b.inhalt().auswahlen())
+                .unwrap_or_default(),
+            Blockkennung::Zusatz(z) => match self.zusatz.get(z).map(Zusatzblock::inhalt) {
+                Some(Zusatzinhalt::Faelle(faelle)) => faelle.auswahlen(),
+                Some(
+                    Zusatzinhalt::Abhaengigkeit { .. }
+                    | Zusatzinhalt::Richtung { .. }
+                    | Zusatzinhalt::Staerke { .. }
+                    | Zusatzinhalt::Gleichung { .. }
+                    | Zusatzinhalt::Ungleichung { .. }
+                    | Zusatzinhalt::Kennlinie(_),
+                )
+                | None => Vec::new(),
+            },
+        }
+    }
+
+    /// Wissensform eines Blocks der Frage, `None` für eine fremde Kennung.
+    #[must_use]
+    pub fn wissensform(&self, block: Blockkennung) -> Option<Wissensform> {
+        match block {
+            Blockkennung::Modell(b) => self.modell.block(b).map(Block::wissensform),
+            Blockkennung::Zusatz(z) => self.zusatz.get(z).map(Zusatzblock::wissensform),
+        }
+    }
+
     /// Seiten eines Blocks der Frage, `None` für eine fremde Kennung.
     pub(crate) fn seiten(&self, block: Blockkennung) -> Option<Seiten<'_>> {
         match block {
@@ -792,15 +1158,25 @@ impl<'m> GepruefteFrage<'m> {
                 Inhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
                 Inhalt::Faelle(faelle) => Seiten::Faelle(faelle),
                 Inhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
-                Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } | Inhalt::Staerke { .. } => {
-                    Seiten::Keine
-                }
+                Inhalt::Staerke { ports } => Seiten::Staerke(ports),
+                Inhalt::Katalogspalte {
+                    auswahl,
+                    groesse,
+                    werte,
+                } => Seiten::Katalogspalte {
+                    auswahl: *auswahl,
+                    groesse: *groesse,
+                    werte,
+                },
+                Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } => Seiten::Keine,
             }),
             Blockkennung::Zusatz(z) => Some(match self.zusatz.get(z)?.inhalt() {
                 Zusatzinhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
                 Zusatzinhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
                 Zusatzinhalt::Faelle(faelle) => Seiten::Faelle(faelle),
                 Zusatzinhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
+                Zusatzinhalt::Staerke { ports } => Seiten::Staerke(ports),
+                Zusatzinhalt::Abhaengigkeit { .. } | Zusatzinhalt::Richtung { .. } => Seiten::Keine,
             }),
         }
     }

@@ -25,7 +25,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::id::{DatenreiheId, GroesseId};
-use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand, Wertart};
+use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand, Wertart, Wissensform};
 use crate::rechnen::{Belegung, Ort, RechenFehler};
 use crate::struktur::{Frage, GepruefteFrage, Seiten, Struktur, StrukturFehler, Teil};
 use crate::zusatz::Blockname;
@@ -265,6 +265,18 @@ pub enum AbgleichFehler {
         /// Namen der Fallblöcke und Kennlinien.
         bloecke: Vec<Blockname>,
     },
+    /// Blöcke unterhalb der Wissensform Verlauf (Stärke, Waage, Abhängigkeit) im
+    /// Ausschnitt unterstützt der Abgleich noch nicht.
+    WissensformNochNicht {
+        /// Namen dieser Blöcke.
+        bloecke: Vec<Blockname>,
+    },
+    /// Diskrete Größen im Ausschnitt (Auswahlen, Größen mit Wertemenge) unterstützt der
+    /// Abgleich noch nicht.
+    DiskretNochNicht {
+        /// Namen der Auswahlen und Größen, in dieser Reihenfolge.
+        namen: Vec<String>,
+    },
     /// Die Frage des Abgleichs ist strukturell nicht stellbar.
     Struktur(StrukturFehler),
     /// Eine Zeile lässt sich am Start nicht rechnen.
@@ -312,6 +324,20 @@ impl fmt::Display for AbgleichFehler {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
+            ),
+            Self::WissensformNochNicht { bloecke } => write!(
+                f,
+                "Stärke, Waage und Abhängigkeit im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                bloecke
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::DiskretNochNicht { namen } => write!(
+                f,
+                "Auswahlen und Größen mit Wertemenge (ganz, aus) unterstützt der Abgleich noch nicht: {}",
+                namen.join(", ")
             ),
             Self::VorzeichenNochNicht { name } => write!(
                 f,
@@ -383,6 +409,8 @@ impl Error for AbgleichFehler {
             | Self::KeineFreieGroesse
             | Self::VorzeichenNochNicht { .. }
             | Self::FallblockNochNicht { .. }
+            | Self::WissensformNochNicht { .. }
+            | Self::DiskretNochNicht { .. }
             | Self::UngueltigerWert { .. }
             | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
@@ -1267,6 +1295,39 @@ pub fn gleiche_ab(
         return Err(AbgleichFehler::FallblockNochNicht {
             bloecke: fallbloecke,
         });
+    }
+    let schwache: Vec<Blockname> = gepruefte
+        .teile()
+        .iter()
+        .flat_map(Teil::bloecke)
+        .filter(|&b| {
+            gepruefte
+                .wissensform(b)
+                .is_some_and(|f| f < Wissensform::Verlauf)
+        })
+        .map(|b| gepruefte.blockname(b))
+        .collect();
+    if !schwache.is_empty() {
+        return Err(AbgleichFehler::WissensformNochNicht { bloecke: schwache });
+    }
+    let modell = gepruefte.modell();
+    let diskret: Vec<String> = gepruefte
+        .auswahlen_im_ausschnitt()
+        .into_iter()
+        .map(|a| modell.auswahlname_oder_kennung(a))
+        .chain(
+            gepruefte
+                .groessen_im_ausschnitt()
+                .filter(|&g| {
+                    modell
+                        .groesse(g)
+                        .is_some_and(|g| !g.wertemenge().ist_stetig())
+                })
+                .map(|g| modell.name_oder_kennung(g)),
+        )
+        .collect();
+    if !diskret.is_empty() {
+        return Err(AbgleichFehler::DiskretNochNicht { namen: diskret });
     }
     let wirkungslos = wirkungslose_spalten(struktur, frage, &aufbau, &gepruefte)?;
     let grenzen = grenzen(&aufbau.bereiche);

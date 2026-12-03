@@ -309,6 +309,9 @@ fn grenze(g: wirknetz_kern::Tragweitengrenze) -> Tragweitengrenze {
 fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
     match k {
         wirknetz_kern::Kreuzung::Bei(s) => Kreuzung::Bei(stelle(s)),
+        // Über diskrete Werte: Das Protokoll kennt noch keine Kreuzung zwischen zwei Werten;
+        // gezeigt wird der erste Wert jenseits der Grenze, an dem der Nachweis gekippt ist.
+        wirknetz_kern::Kreuzung::Zwischen { aussen, .. } => Kreuzung::Bei(stelle(aussen)),
         wirknetz_kern::Kreuzung::KeinUebergangImVerlauf => Kreuzung::KeinUebergangImVerlauf,
     }
 }

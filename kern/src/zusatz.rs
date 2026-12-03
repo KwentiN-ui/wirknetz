@@ -6,20 +6,22 @@
 //! oder ein Zusatzblock ist; Namen in Fehlern tragen dasselbe als [`Blockname`].
 //!
 //! Textform wie eine `block`-Zeile ohne das Schlüsselwort: `Verhaeltnis: h = 0.175*b`,
-//! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`). Ein Fallblock oder eine Stufentabelle
+//! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`), ebenso jede andere Wissensform:
+//! `Ahnung: abhaengig a, b`, `Richtung: waage a | b`, `Gesetz: staerke y * x^-2`. Ein Fallblock oder eine Stufentabelle
 //! steht wie in der Datei, mit Schlüsselwort und ihren Zeilen darunter:
 //! `faelle Y:\n wenn x < 1: y = 0\n sonst: y = 1`.
 
-use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
-use crate::id::{BlockId, GroesseId, ZusatzId};
+use crate::id::{BlockId, GroesseId, Kennung, ZusatzId};
 use crate::kennlinie::Kennlinie;
-use crate::lesen::{LeseUrsache, lies_vergleich, name_und_rest};
-use crate::modell::{Inhalt, Modell};
+use crate::lesen::{LeseUrsache, lies_inhalt, name_und_rest};
+use crate::modell::{
+    Groesse, Inhalt, Modell, ModellFehler, StaerkePort, Wissensform, pruefe_inhalt, pruefe_staerke,
+};
 
 /// Kennung eines Blocks, der aus einer Frage herauskommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -79,9 +81,26 @@ impl fmt::Display for Blockname {
     }
 }
 
-/// Inhalt eines Zusatzblocks: nur Gleichung oder Ungleichung.
+/// Inhalt eines Zusatzblocks: jede Wissensform wie ein Block des Modells.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Zusatzinhalt {
+    /// Die Größen hängen zusammen, mehr ist nicht bekannt.
+    Abhaengigkeit {
+        /// Beteiligte Größen.
+        ports: Vec<GroesseId>,
+    },
+    /// Waage: Größen auf verschiedenen Seiten bewegen sich gleich, auf derselben gegenläufig.
+    Richtung {
+        /// Linke Seite.
+        links: Vec<GroesseId>,
+        /// Rechte Seite.
+        rechts: Vec<GroesseId>,
+    },
+    /// Stärke: Summe Exponent mal d ln x = 0 um den Bezug der Frage.
+    Staerke {
+        /// Größen mit Exponent.
+        ports: Vec<StaerkePort>,
+    },
     /// `links = rechts`.
     Gleichung {
         /// Linke Seite.
@@ -122,10 +141,25 @@ impl Zusatzblock {
     /// [`ZusatzFehler::OhneGroesse`] für eine Formel ohne Größe,
     /// [`ZusatzFehler::NameImModell`], wenn ein Block des Modells den Namen trägt.
     pub fn lies(modell: &Modell, text: &str) -> Result<Self, ZusatzFehler> {
-        if let Some(block) = Self::lies_faelle(modell, text)? {
+        Self::lies_mit(modell, &Zusatzgroessen::neu(modell), text)
+    }
+
+    /// Wie [`Zusatzblock::lies`], die Formel darf dazu die Zusatzgrößen der Frage nennen.
+    ///
+    /// # Errors
+    /// Wie [`Zusatzblock::lies`].
+    pub fn lies_mit(
+        modell: &Modell,
+        zusatzgroessen: &Zusatzgroessen,
+        text: &str,
+    ) -> Result<Self, ZusatzFehler> {
+        let finde = |n: &str| modell.groesse_id(n).or_else(|| zusatzgroessen.id(n));
+        let name_von = |g: GroesseId| modell.name(g).or_else(|| zusatzgroessen.name(g));
+        let groesse_von = |g: GroesseId| modell.groesse(g).or_else(|| zusatzgroessen.groesse(g));
+        if let Some(block) = Self::lies_faelle(modell, &finde, text)? {
             return Ok(block);
         }
-        if let Some(block) = Self::lies_kennlinie(modell, text)? {
+        if let Some(block) = Self::lies_kennlinie(modell, &finde, text)? {
             return Ok(block);
         }
         let (name, formel) = name_und_rest(text.trim()).map_err(ZusatzFehler::Lesen)?;
@@ -144,38 +178,31 @@ impl Zusatzblock {
                 name: name.to_owned(),
             });
         }
-        let finde = |n: &str| modell.groesse_id(n);
-        let inhalt = match lies_vergleich(formel, &finde).map_err(ZusatzFehler::Lesen)? {
-            Some(Inhalt::Gleichung { links, rechts }) => Zusatzinhalt::Gleichung { links, rechts },
-            Some(Inhalt::Ungleichung { links, rechts }) => {
-                Zusatzinhalt::Ungleichung { links, rechts }
-            }
-            Some(
-                Inhalt::Abhaengigkeit { .. }
-                | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. }
-                | Inhalt::Faelle(_)
-                | Inhalt::Kennlinie(_),
-            )
-            | None => {
+        let gelesen = lies_inhalt(formel, &finde)
+            .map_err(ZusatzFehler::Lesen)?
+            .ok_or_else(|| ZusatzFehler::KeinVergleich {
+                text: formel.to_owned(),
+            })?;
+        let ports = gelesen.ports();
+        if ports.is_empty() {
+            return Err(ZusatzFehler::OhneGroesse {
+                name: name.to_owned(),
+            });
+        }
+        pruefe_inhalt(name, &gelesen, &name_von).map_err(ZusatzFehler::Inhalt)?;
+        pruefe_staerke(name, &gelesen, &groesse_von).map_err(ZusatzFehler::Inhalt)?;
+        let inhalt = match gelesen {
+            Inhalt::Gleichung { links, rechts } => Zusatzinhalt::Gleichung { links, rechts },
+            Inhalt::Ungleichung { links, rechts } => Zusatzinhalt::Ungleichung { links, rechts },
+            Inhalt::Abhaengigkeit { ports } => Zusatzinhalt::Abhaengigkeit { ports },
+            Inhalt::Richtung { links, rechts } => Zusatzinhalt::Richtung { links, rechts },
+            Inhalt::Staerke { ports } => Zusatzinhalt::Staerke { ports },
+            Inhalt::Faelle(_) | Inhalt::Kennlinie(_) | Inhalt::Katalogspalte { .. } => {
                 return Err(ZusatzFehler::KeinVergleich {
                     text: formel.to_owned(),
                 });
             }
         };
-        let mut menge = BTreeSet::new();
-        if let Zusatzinhalt::Gleichung { links, rechts }
-        | Zusatzinhalt::Ungleichung { links, rechts } = &inhalt
-        {
-            links.sammle(&mut menge);
-            rechts.sammle(&mut menge);
-        }
-        if menge.is_empty() {
-            return Err(ZusatzFehler::OhneGroesse {
-                name: name.to_owned(),
-            });
-        }
-        let ports: Vec<GroesseId> = menge.into_iter().collect();
         Ok(Self {
             name: name.to_owned(),
             formel: formel.to_owned(),
@@ -188,10 +215,21 @@ impl Zusatzblock {
     /// Liest einen Fallblock `faelle Name:` oder eine Stufentabelle `stufen Name: ...` mit
     /// ihren Zeilen darunter, eine je Zeile des Texts. `None`, wenn der Text nicht mit
     /// `faelle` oder `stufen` beginnt.
-    fn lies_faelle(modell: &Modell, text: &str) -> Result<Option<Self>, ZusatzFehler> {
-        let finde = |n: &str| modell.groesse_id(n);
+    fn lies_faelle(
+        modell: &Modell,
+        finde: &dyn Fn(&str) -> Option<GroesseId>,
+        text: &str,
+    ) -> Result<Option<Self>, ZusatzFehler> {
+        let auswahl = |n: &str| {
+            let id = modell.auswahl_id(n)?;
+            Some((id, modell.auswahl(id)?.clone()))
+        };
+        let namen = crate::lesen::Namen {
+            groesse: finde,
+            auswahl: &auswahl,
+        };
         let Some((name, faelle)) =
-            crate::lesen::lies_fallblock_text(text, &finde).map_err(ZusatzFehler::Lesen)?
+            crate::lesen::lies_fallblock_text(text, &namen).map_err(ZusatzFehler::Lesen)?
         else {
             return Ok(None);
         };
@@ -211,10 +249,13 @@ impl Zusatzblock {
 
     /// Liest eine Kennlinie `kennlinie Name: y ueber x` mit ihren Stützpunkten darunter,
     /// einer je Zeile des Texts. `None`, wenn der Text nicht mit `kennlinie` beginnt.
-    fn lies_kennlinie(modell: &Modell, text: &str) -> Result<Option<Self>, ZusatzFehler> {
-        let finde = |n: &str| modell.groesse_id(n);
+    fn lies_kennlinie(
+        modell: &Modell,
+        finde: &dyn Fn(&str) -> Option<GroesseId>,
+        text: &str,
+    ) -> Result<Option<Self>, ZusatzFehler> {
         let Some((name, kennlinie)) =
-            crate::lesen::lies_kennlinie_text(text, &finde).map_err(ZusatzFehler::Lesen)?
+            crate::lesen::lies_kennlinie_text(text, finde).map_err(ZusatzFehler::Lesen)?
         else {
             return Ok(None);
         };
@@ -263,7 +304,11 @@ impl Zusatzblock {
     #[must_use]
     pub fn als_modellzeile(&self) -> String {
         match self.inhalt {
-            Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. } => {
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Ungleichung { .. }
+            | Zusatzinhalt::Abhaengigkeit { .. }
+            | Zusatzinhalt::Richtung { .. }
+            | Zusatzinhalt::Staerke { .. } => {
                 format!("block {}: {}", self.name, self.formel)
             }
             Zusatzinhalt::Faelle(_) | Zusatzinhalt::Kennlinie(_) => self.formel.clone(),
@@ -289,15 +334,32 @@ impl Zusatzblock {
         &self.paarbar
     }
 
-    /// `true` für eine Gleichung, einen Fallblock oder eine Kennlinie: Blöcke, die Werte
-    /// festlegen.
+    /// `true` für jeden Block außer einer Ungleichung: Blöcke, die in die Zuordnung
+    /// eingehen (Gleichung, Fallblock, Kennlinie, Stärke, Waage, Abhängigkeit).
     #[must_use]
     pub fn ist_gleichung(&self) -> bool {
         match self.inhalt {
             Zusatzinhalt::Gleichung { .. }
             | Zusatzinhalt::Faelle(_)
-            | Zusatzinhalt::Kennlinie(_) => true,
+            | Zusatzinhalt::Kennlinie(_)
+            | Zusatzinhalt::Abhaengigkeit { .. }
+            | Zusatzinhalt::Richtung { .. }
+            | Zusatzinhalt::Staerke { .. } => true,
             Zusatzinhalt::Ungleichung { .. } => false,
+        }
+    }
+
+    /// Wissensform des Zusatzblocks.
+    #[must_use]
+    pub fn wissensform(&self) -> Wissensform {
+        match self.inhalt {
+            Zusatzinhalt::Abhaengigkeit { .. } => Wissensform::Abhaengigkeit,
+            Zusatzinhalt::Richtung { .. } => Wissensform::Richtung,
+            Zusatzinhalt::Staerke { .. } => Wissensform::Staerke,
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Ungleichung { .. }
+            | Zusatzinhalt::Faelle(_)
+            | Zusatzinhalt::Kennlinie(_) => Wissensform::Verlauf,
         }
     }
 }
@@ -331,11 +393,24 @@ pub enum ZusatzFehler {
     },
     /// Mehr Zusatzblöcke, als eine Kennung fassen kann.
     ZuViele,
+    /// Eine Zusatzgröße trägt den Namen einer Größe oder Auswahl des Modells.
+    GroesseImModell {
+        /// Der Name.
+        name: String,
+    },
+    /// Zwei Zusatzgrößen der Frage tragen denselben Namen.
+    GroesseDoppelt {
+        /// Der Name.
+        name: String,
+    },
     /// Der Name enthält ein kombinierendes Zeichen (U+0300 bis U+036F).
     ZusammengesetztesZeichen {
         /// Der Name.
         name: String,
     },
+    /// Der Inhalt ist ungültig wie bei einem Block des Modells: eine Größe doppelt, ein
+    /// Exponent nicht endlich, eine Größe mit Vorzeichen in einer Stärke.
+    Inhalt(ModellFehler),
 }
 
 impl fmt::Display for ZusatzFehler {
@@ -345,8 +420,9 @@ impl fmt::Display for ZusatzFehler {
             Self::NameLeer => write!(f, "Zusatzblock braucht einen Namen vor dem Doppelpunkt"),
             Self::KeinVergleich { text } => write!(
                 f,
-                "\"{text}\" ist weder Gleichung noch Ungleichung (=, <= oder >=)"
+                "\"{text}\" ist weder Gleichung noch Ungleichung (=, <= oder >=) noch abhaengig, waage oder staerke"
             ),
+            Self::Inhalt(fehler) => write!(f, "{fehler}"),
             Self::OhneGroesse { name } => {
                 write!(f, "Zusatzblock \"{name}\" enthält keine Größe des Modells")
             }
@@ -358,6 +434,11 @@ impl fmt::Display for ZusatzFehler {
                 write!(f, "zwei Zusatzblöcke heißen \"{name}\"")
             }
             Self::ZuViele => write!(f, "zu viele Zusatzblöcke"),
+            Self::GroesseImModell { name } => write!(
+                f,
+                "\"{name}\" ist schon eine Größe oder Auswahl des Modells, die Zusatzgröße braucht einen anderen Namen"
+            ),
+            Self::GroesseDoppelt { name } => write!(f, "zwei Zusatzgrößen heißen \"{name}\""),
             Self::ZusammengesetztesZeichen { name } => write!(
                 f,
                 "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
@@ -376,7 +457,110 @@ impl Error for ZusatzFehler {
             | Self::NameImModell { .. }
             | Self::Doppelt { .. }
             | Self::ZuViele
+            | Self::GroesseImModell { .. }
+            | Self::GroesseDoppelt { .. }
             | Self::ZusammengesetztesZeichen { .. } => None,
+            Self::Inhalt(fehler) => Some(fehler),
         }
+    }
+}
+
+/// Zusatzgrößen einer Frage: Größen (Name, Einheit, Bereich), die nur für sie gelten, wie
+/// Zusatzblöcke. Ein Zusatzblock kann sie nennen ([`Zusatzblock::lies_mit`]), die Frage
+/// kann sie suchen, etwa ein zusammengesetztes Ziel für [`crate::BestesFrage`].
+///
+/// Ihre Kennungen sind [`GroesseId`]s hinter denen des Modells, für das sie angelegt sind;
+/// sie gelten nur zusammen mit der Frage, die sie trägt ([`crate::Frage::mit_zusatzgroessen`]).
+/// Das Modell kennt sie nicht, die geprüfte Frage schon
+/// ([`crate::GepruefteFrage::groesse`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Zusatzgroessen {
+    erste: usize,
+    groessen: Vec<Groesse>,
+}
+
+impl Zusatzgroessen {
+    /// Keine Zusatzgrößen, für dieses Modell.
+    #[must_use]
+    pub fn neu(modell: &Modell) -> Self {
+        Self {
+            erste: modell.groessen().len(),
+            groessen: Vec::new(),
+        }
+    }
+
+    /// Liest eine Zusatzgröße wie eine `groesse`-Zeile ohne das Schlüsselwort, etwa
+    /// `vol [m^3] "Bauvolumen"`, und legt sie an.
+    ///
+    /// # Errors
+    /// [`ZusatzFehler::Lesen`] für Fehler der Schreibweise, sonst wie
+    /// [`Zusatzgroessen::dazu`].
+    pub fn lies(&mut self, modell: &Modell, text: &str) -> Result<GroesseId, ZusatzFehler> {
+        let groesse = crate::lesen::lies_groesse(text.trim()).map_err(ZusatzFehler::Lesen)?;
+        self.dazu(modell, groesse)
+    }
+
+    /// Legt eine Zusatzgröße an.
+    ///
+    /// # Errors
+    /// [`ZusatzFehler::GroesseImModell`], wenn das Modell eine Größe oder Auswahl dieses
+    /// Namens hat; [`ZusatzFehler::GroesseDoppelt`] bei gleichem Namen;
+    /// [`ZusatzFehler::ZuViele`], wenn die Kennungen nicht reichen.
+    pub fn dazu(&mut self, modell: &Modell, groesse: Groesse) -> Result<GroesseId, ZusatzFehler> {
+        let name = groesse.name().to_owned();
+        if modell.groesse_id(&name).is_some() || modell.auswahl_id(&name).is_some() {
+            return Err(ZusatzFehler::GroesseImModell { name });
+        }
+        if self.id(&name).is_some() {
+            return Err(ZusatzFehler::GroesseDoppelt { name });
+        }
+        let id =
+            GroesseId::aus_nummer(self.erste + self.groessen.len()).ok_or(ZusatzFehler::ZuViele)?;
+        self.groessen.push(groesse);
+        Ok(id)
+    }
+
+    /// Kennung einer Zusatzgröße nach Namen.
+    #[must_use]
+    pub fn id(&self, name: &str) -> Option<GroesseId> {
+        let name = crate::ausdruck::gefaltet(name);
+        self.groessen
+            .iter()
+            .position(|g| g.name() == name.as_ref())
+            .and_then(|k| GroesseId::aus_nummer(self.erste + k))
+    }
+
+    /// Die Zusatzgröße zu einer Kennung.
+    #[must_use]
+    pub fn groesse(&self, id: GroesseId) -> Option<&Groesse> {
+        self.groessen.get(id.nummer().checked_sub(self.erste)?)
+    }
+
+    /// Name einer Zusatzgröße.
+    #[must_use]
+    pub fn name(&self, id: GroesseId) -> Option<&str> {
+        self.groesse(id).map(Groesse::name)
+    }
+
+    /// Alle Kennungen, in der Reihenfolge des Anlegens.
+    pub fn ids(&self) -> impl Iterator<Item = GroesseId> + '_ {
+        (0..self.groessen.len()).filter_map(|k| GroesseId::aus_nummer(self.erste + k))
+    }
+
+    /// `true`, wenn die Kennungen für dieses Modell angelegt sind.
+    pub(crate) fn passt_zu(&self, modell: &Modell) -> bool {
+        self.erste == modell.groessen().len()
+    }
+
+    /// Zahl der Zusatzgrößen.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.groessen.len()
+    }
+
+    /// `true` ohne Zusatzgröße.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.groessen.is_empty()
     }
 }

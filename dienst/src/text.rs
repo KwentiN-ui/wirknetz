@@ -91,6 +91,30 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
         ),
         // Die Fälle hintereinander in einer Zeile, zum Suchen; einzeln im Inhalt.
         Inhalt::Faelle(faelle) => (BlockForm::Fallblock, faelle_text(modell, faelle)),
+        // Eine Katalogspalte legt ihre Größe fest wie eine Gleichung; im Text die Werte je
+        // Zeile.
+        Inhalt::Katalogspalte {
+            auswahl,
+            groesse,
+            werte,
+        } => {
+            let zeilen = modell.auswahl(*auswahl).map_or(&[][..], |a| a.zeilen());
+            (
+                BlockForm::Gleichung,
+                format!(
+                    "{} aus {}: {}",
+                    name(*groesse),
+                    modell.auswahl(*auswahl).map_or("?", |a| a.name()),
+                    zeilen
+                        .iter()
+                        .zip(werte.iter())
+                        .map(|(z, w)| format!("{z} {w}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        }
+        // Eine Kennlinie legt Werte fest wie eine Gleichung; im Text Größen und Bereich.
         Inhalt::Kennlinie(kennlinie) => {
             let (von, bis) = kennlinie.bereich();
             (
@@ -111,7 +135,8 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
         | Inhalt::Richtung { .. }
         | Inhalt::Staerke { .. }
         | Inhalt::Gleichung { .. }
-        | Inhalt::Ungleichung { .. } => Blockinhalt::Formel,
+        | Inhalt::Ungleichung { .. }
+        | Inhalt::Katalogspalte { .. } => Blockinhalt::Formel,
     };
     Some(BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
@@ -132,6 +157,21 @@ pub(crate) fn zusatz_info(modell: &Modell, block: &Zusatzblock) -> BlockInfo {
         ),
         Zusatzinhalt::Ungleichung { .. } => (
             BlockForm::Ungleichung,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Abhaengigkeit { .. } => (
+            BlockForm::Abhaengigkeit,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Richtung { .. } => (
+            BlockForm::Waage,
+            block.formel().to_owned(),
+            Blockinhalt::Formel,
+        ),
+        Zusatzinhalt::Staerke { .. } => (
+            BlockForm::Staerke,
             block.formel().to_owned(),
             Blockinhalt::Formel,
         ),
@@ -195,15 +235,21 @@ pub(crate) fn fallgleichung(modell: &Modell, fall: &Fall) -> String {
 }
 
 fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
-    Blockinhalt::Faelle(Liste::aus(faelle.faelle().iter().map(|fall| FallInfo {
-        name: FallName::neu(fall.name()),
-        bedingung: match fall.bedingung() {
-            wirknetz_kern::Bedingung::Wenn(v) => {
-                Bedingung::Wenn(v.iter().map(|v| fallvergleich(modell, v)).collect())
-            }
-            wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
-        },
-        gleichung: fallgleichung(modell, fall),
+    Blockinhalt::Faelle(Liste::aus(faelle.faelle().iter().map(|fall| {
+        FallInfo {
+            name: FallName::neu(fall.name()),
+            bedingung: match fall.bedingung() {
+                // Wahlen einer Auswahl (`ist`) zeigt erst M14 Teil B; hier die Vergleiche.
+                wirknetz_kern::Bedingung::Wenn { vergleiche, .. } => Bedingung::Wenn(
+                    vergleiche
+                        .iter()
+                        .map(|v| fallvergleich(modell, v))
+                        .collect(),
+                ),
+                wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
+            },
+            gleichung: fallgleichung(modell, fall),
+        }
     })))
 }
 

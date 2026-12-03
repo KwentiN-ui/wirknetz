@@ -71,7 +71,8 @@ impl Geladen {
                 | Inhalt::Staerke { .. }
                 | Inhalt::Gleichung { .. }
                 | Inhalt::Faelle(_)
-                | Inhalt::Kennlinie(_) => false,
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. } => false,
             })
             .filter_map(|(id, _)| {
                 let info = block_info(modell, id)?;

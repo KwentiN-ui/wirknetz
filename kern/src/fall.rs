@@ -3,7 +3,9 @@
 //! Ein Fallblock ([`Faelle`]) ist eine geordnete Liste von [`Fall`]en. Jeder Fall hat eine
 //! [`Bedingung`] und genau eine Gleichung. Es gilt der erste Fall, dessen Bedingung zutrifft;
 //! ein Fall `sonst` darf nur als letzter stehen. Eine Bedingung ist ein oder mehrere
-//! [`Fallvergleich`]e, die alle zutreffen müssen (`und`).
+//! [`Fallvergleich`]e und Wahlen `Auswahl ist Zeile`, die alle zutreffen müssen (`und`).
+//! Eine Wahl ist kein Vergleich von Zahlen: Sie trifft zu oder nicht, ohne Abstand, und
+//! wechselt in einem Verlauf über stetige Größen nie (Meilenstein 14).
 //!
 //! ```text
 //! faelle Name:
@@ -16,6 +18,18 @@
 //! Fallblock; ein aus `stufen` gelesener Fallblock trägt dazu seine [`Stufentabelle`]. Ein
 //! von Hand geschriebener `faelle`-Block gleicher Wirkung trägt keine.
 //!
+//! Eine Stufentabelle mit Spalten je Zeile einer Auswahl
+//!
+//! ```text
+//! stufen Linienlastfaktor: fF ueber linienlast je Qualitaet
+//!   je:      Q8,  Q10,  Q12
+//!   bis 100: 2.1, 3.22, 4.5
+//! ```
+//!
+//! heißt je Spalte und Zeile `wenn Qualitaet ist Q8 und linienlast <= 100: fF = 2.1`, Spalte
+//! um Spalte in der Reihenfolge der Tabelle; `sonst` wird je Spalte zu
+//! `wenn Qualitaet ist Q8`.
+//!
 //! Ports eines Fallblocks sind alle Größen aller Fälle und Bedingungen. Gepaart werden nur
 //! Größen der Gleichungen; eine Größe, die nur in Bedingungen steht, gehört zum Ausschnitt,
 //! wird aber nie diesem Block zugeordnet.
@@ -25,7 +39,8 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
-use crate::id::GroesseId;
+use crate::id::{AuswahlId, GroesseId};
+use crate::modell::Zeilenwahl;
 
 /// Art eines Vergleichs in einer Bedingung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -112,27 +127,67 @@ impl Fallvergleich {
 /// Die Bedingung eines Falls.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Bedingung {
-    /// Alle Vergleiche müssen zutreffen; mindestens einer.
-    Wenn(Vec<Fallvergleich>),
+    /// Alle Vergleiche und alle Wahlen müssen zutreffen; zusammen mindestens eins.
+    Wenn {
+        /// Vergleiche von Zahlen.
+        vergleiche: Vec<Fallvergleich>,
+        /// Wahlen `Auswahl ist Zeile`.
+        ist: Vec<Zeilenwahl>,
+    },
     /// Trifft immer zu; nur als letzter Fall.
     Sonst,
 }
 
 impl Bedingung {
+    /// Eine Bedingung `wenn` nur aus Vergleichen.
+    #[must_use]
+    pub fn wenn(vergleiche: Vec<Fallvergleich>) -> Self {
+        Self::Wenn {
+            vergleiche,
+            ist: Vec::new(),
+        }
+    }
+
     /// Die Vergleiche; leer für `sonst`.
     #[must_use]
     pub fn vergleiche(&self) -> &[Fallvergleich] {
         match self {
-            Self::Wenn(vergleiche) => vergleiche,
+            Self::Wenn { vergleiche, .. } => vergleiche,
             Self::Sonst => &[],
         }
     }
 
-    /// Ob die Bedingung zutrifft; `None`, wenn ein Vergleich keinen Wert hat.
-    pub fn gilt<F>(&self, belegung: &F) -> Option<bool>
+    /// Die Wahlen `Auswahl ist Zeile`; leer für `sonst`.
+    #[must_use]
+    pub fn ist(&self) -> &[Zeilenwahl] {
+        match self {
+            Self::Wenn { ist, .. } => ist,
+            Self::Sonst => &[],
+        }
+    }
+
+    /// Ob alle Wahlen zutreffen; `None`, wenn eine Auswahl keine Wahl hat.
+    pub fn wahl_trifft<W>(&self, wahl: &W) -> Option<bool>
+    where
+        W: Fn(AuswahlId) -> Option<usize>,
+    {
+        let mut alle = true;
+        for w in self.ist() {
+            alle &= wahl(w.auswahl)? == w.zeile;
+        }
+        Some(alle)
+    }
+
+    /// Ob die Bedingung zutrifft; `None`, wenn ein Vergleich keinen Wert oder eine Auswahl
+    /// keine Wahl hat. Trifft eine Wahl nicht zu, werden die Vergleiche nicht geprüft.
+    pub fn gilt<F, W>(&self, belegung: &F, wahl: &W) -> Option<bool>
     where
         F: Fn(GroesseId) -> Option<f64>,
+        W: Fn(AuswahlId) -> Option<usize>,
     {
+        if !self.wahl_trifft(wahl)? {
+            return Some(false);
+        }
         let mut alle = true;
         for vergleich in self.vergleiche() {
             alle &= vergleich.gilt(belegung)?;
@@ -212,7 +267,7 @@ pub enum FallFehler {
         /// Nummer des Falls `sonst`.
         fall: usize,
     },
-    /// Eine Bedingung `wenn` ohne Vergleich; die Nummer zählt ab 0.
+    /// Eine Bedingung `wenn` ohne Vergleich und ohne Wahl; die Nummer zählt ab 0.
     BedingungLeer {
         /// Nummer des Falls.
         fall: usize,
@@ -246,25 +301,72 @@ pub enum Stufengrenze {
     Sonst,
 }
 
-/// Eine Zeile einer Stufentabelle: Grenze und Wert.
+/// Eine Zeile einer Stufentabelle: Grenze und Werte.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stufe {
     /// Die Grenze.
     pub grenze: Stufengrenze,
-    /// Der Wert der Größe in dieser Stufe.
-    pub wert: Ausdruck,
+    /// Der Wert der Größe in dieser Stufe, je Spalte einer; ohne Spalten genau einer.
+    pub werte: Vec<Ausdruck>,
 }
 
-/// Eine Stufentabelle `stufen Name: ziel ueber ueber`, wie sie gelesen wurde. Garantiert
-/// streng steigende Grenzen und `sonst` höchstens als letzte Zeile, wie ihr Fallblock.
+impl Stufe {
+    /// Der Wert in einer Spalte, ab 0; ohne Spalten ist die Spalte 0.
+    #[must_use]
+    pub fn wert(&self, spalte: usize) -> Option<&Ausdruck> {
+        self.werte.get(spalte)
+    }
+}
+
+/// Die Spalten einer Stufentabelle `je Auswahl`: genau die Zeilen der Auswahl, jede einmal,
+/// in der Reihenfolge der Tabelle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stufenspalten {
+    /// Die Auswahl.
+    pub auswahl: AuswahlId,
+    /// Je Spalte die Nummer der Zeile der Auswahl.
+    pub zeilen: Vec<usize>,
+}
+
+/// Eine Stufentabelle `stufen Name: ziel ueber ueber`, mit oder ohne `je Auswahl`, wie sie
+/// gelesen wurde. Garantiert streng steigende Grenzen, `sonst` höchstens als letzte Zeile
+/// und je Zeile einen Wert je Spalte, wie ihr Fallblock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stufentabelle {
     ziel: GroesseId,
     ueber: GroesseId,
+    spalten: Option<Stufenspalten>,
     zeilen: Vec<Stufe>,
 }
 
 impl Stufentabelle {
+    /// Eine Tabelle; der Leser prüft Grenzen und Zahl der Werte.
+    pub(crate) fn neu(
+        ziel: GroesseId,
+        ueber: GroesseId,
+        spalten: Option<Stufenspalten>,
+        zeilen: Vec<Stufe>,
+    ) -> Self {
+        Self {
+            ziel,
+            ueber,
+            spalten,
+            zeilen,
+        }
+    }
+
+    /// Die Spalten je Zeile einer Auswahl; `None` für eine Tabelle ohne `je`.
+    #[must_use]
+    pub fn spalten(&self) -> Option<&Stufenspalten> {
+        self.spalten.as_ref()
+    }
+
+    /// Zahl der Spalten: die der Auswahl oder 1.
+    #[must_use]
+    pub fn spaltenzahl(&self) -> usize {
+        self.spalten.as_ref().map_or(1, |s| s.zeilen.len())
+    }
+
     /// Die Größe, deren Werte die Tabelle angibt.
     #[must_use]
     pub fn ziel(&self) -> GroesseId {
@@ -283,17 +385,32 @@ impl Stufentabelle {
         &self.zeilen
     }
 
-    fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+    fn umbenannt(
+        &self,
+        neu: &impl Fn(GroesseId) -> Option<GroesseId>,
+        wahl: &impl Fn(AuswahlId) -> Option<AuswahlId>,
+    ) -> Option<Self> {
         Some(Self {
             ziel: neu(self.ziel)?,
             ueber: neu(self.ueber)?,
+            spalten: match &self.spalten {
+                Some(s) => Some(Stufenspalten {
+                    auswahl: wahl(s.auswahl)?,
+                    zeilen: s.zeilen.clone(),
+                }),
+                None => None,
+            },
             zeilen: self
                 .zeilen
                 .iter()
                 .map(|z| {
                     Some(Stufe {
                         grenze: z.grenze,
-                        wert: z.wert.umbenannt(neu)?,
+                        werte: z
+                            .werte
+                            .iter()
+                            .map(|w| w.umbenannt(neu))
+                            .collect::<Option<_>>()?,
                     })
                 })
                 .collect::<Option<_>>()?,
@@ -303,7 +420,7 @@ impl Stufentabelle {
 
 /// Ein Fallblock: geordnete Fälle, es gilt der erste zutreffende. Garantiert mindestens einen
 /// Fall, `sonst` höchstens als letzten, und jede Bedingung `wenn` mit mindestens einem
-/// Vergleich.
+/// Vergleich oder einer Wahl.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Faelle {
     faelle: Vec<Fall>,
@@ -315,7 +432,7 @@ impl Faelle {
     ///
     /// # Errors
     /// [`FallFehler`], wenn kein Fall da ist, `sonst` nicht zuletzt steht oder eine
-    /// Bedingung keinen Vergleich hat.
+    /// Bedingung weder Vergleich noch Wahl hat.
     pub fn neu(faelle: Vec<Fall>) -> Result<Self, FallFehler> {
         if faelle.is_empty() {
             return Err(FallFehler::Leer);
@@ -326,10 +443,10 @@ impl Faelle {
                 Bedingung::Sonst if nummer != letzter => {
                     return Err(FallFehler::SonstNichtZuletzt { fall: nummer });
                 }
-                Bedingung::Wenn(vergleiche) if vergleiche.is_empty() => {
+                Bedingung::Wenn { vergleiche, ist } if vergleiche.is_empty() && ist.is_empty() => {
                     return Err(FallFehler::BedingungLeer { fall: nummer });
                 }
-                Bedingung::Sonst | Bedingung::Wenn(_) => {}
+                Bedingung::Sonst | Bedingung::Wenn { .. } => {}
             }
         }
         Ok(Self {
@@ -338,41 +455,73 @@ impl Faelle {
         })
     }
 
-    /// Hängt die Stufentabelle an, aus der die Fälle gelesen wurden: je Fall `ziel = wert`
-    /// unter `ueber <= g` oder `sonst`. `None`, wenn ein Fall nicht diese Form hat.
-    pub(crate) fn mit_stufen(mut self, ziel: GroesseId, ueber: GroesseId) -> Option<Self> {
-        let zeilen = self
-            .faelle
-            .iter()
-            .map(|fall| {
-                if fall.links != Ausdruck::Groesse(ziel) {
-                    return None;
+    /// Der Fallblock einer Stufentabelle. Ohne Spalten je Zeile `ziel = wert` unter
+    /// `ueber <= g` oder `sonst`; mit Spalten Spalte um Spalte je Zeile
+    /// `wenn Auswahl ist Spalte und ueber <= g` oder `wenn Auswahl ist Spalte`. Die Namen der
+    /// Fälle sind die der Zeilen, mit Spalten dazu der Spaltenname in Klammern.
+    ///
+    /// # Errors
+    /// [`FallFehler`] wie bei [`Faelle::neu`], etwa für eine Tabelle ohne Zeile.
+    pub(crate) fn aus_stufen(
+        tabelle: Stufentabelle,
+        zeilennamen: &[String],
+        spaltennamen: &[String],
+    ) -> Result<Self, FallFehler> {
+        let ziel = Ausdruck::Groesse(tabelle.ziel);
+        let vergleiche = |grenze: Stufengrenze| match grenze {
+            Stufengrenze::Bis(g) => vec![Fallvergleich {
+                links: Ausdruck::Groesse(tabelle.ueber),
+                art: Vergleichsart::KleinerGleich,
+                rechts: Ausdruck::Zahl(g),
+            }],
+            Stufengrenze::Sonst => Vec::new(),
+        };
+        let mut faelle = Vec::with_capacity(tabelle.zeilen.len() * tabelle.spaltenzahl());
+        match &tabelle.spalten {
+            None => {
+                for (stufe, name) in tabelle.zeilen.iter().zip(zeilennamen) {
+                    let Some(wert) = stufe.wert(0) else {
+                        continue;
+                    };
+                    let bedingung = match stufe.grenze {
+                        Stufengrenze::Sonst => Bedingung::Sonst,
+                        Stufengrenze::Bis(_) => Bedingung::wenn(vergleiche(stufe.grenze)),
+                    };
+                    faelle.push(Fall::neu(
+                        name.clone(),
+                        bedingung,
+                        ziel.clone(),
+                        wert.clone(),
+                    ));
                 }
-                let grenze = match &fall.bedingung {
-                    Bedingung::Sonst => Stufengrenze::Sonst,
-                    Bedingung::Wenn(vergleiche) => match vergleiche.as_slice() {
-                        [
-                            Fallvergleich {
-                                links: Ausdruck::Groesse(g),
-                                art: Vergleichsart::KleinerGleich,
-                                rechts: Ausdruck::Zahl(grenze),
+            }
+            Some(spalten) => {
+                for ((spalte, &zeile), spaltenname) in
+                    spalten.zeilen.iter().enumerate().zip(spaltennamen)
+                {
+                    for (stufe, name) in tabelle.zeilen.iter().zip(zeilennamen) {
+                        let Some(wert) = stufe.wert(spalte) else {
+                            continue;
+                        };
+                        faelle.push(Fall::neu(
+                            format!("{name} ({spaltenname})"),
+                            Bedingung::Wenn {
+                                vergleiche: vergleiche(stufe.grenze),
+                                ist: vec![Zeilenwahl {
+                                    auswahl: spalten.auswahl,
+                                    zeile,
+                                }],
                             },
-                        ] if *g == ueber => Stufengrenze::Bis(*grenze),
-                        _ => return None,
-                    },
-                };
-                Some(Stufe {
-                    grenze,
-                    wert: fall.rechts.clone(),
-                })
-            })
-            .collect::<Option<_>>()?;
-        self.stufen = Some(Stufentabelle {
-            ziel,
-            ueber,
-            zeilen,
-        });
-        Some(self)
+                            ziel.clone(),
+                            wert.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+        let mut faelle = Self::neu(faelle)?;
+        faelle.stufen = Some(tabelle);
+        Ok(faelle)
     }
 
     /// Die Stufentabelle, wenn der Fallblock aus `stufen` gelesen wurde.
@@ -394,13 +543,14 @@ impl Faelle {
     }
 
     /// Nummer des ersten zutreffenden Falls. Außen `None`, wenn eine geprüfte Bedingung
-    /// keinen Wert hat; innen `None`, wenn kein Fall zutrifft.
-    pub fn aktiv<F>(&self, belegung: &F) -> Option<Option<usize>>
+    /// keinen Wert oder eine Auswahl keine Wahl hat; innen `None`, wenn kein Fall zutrifft.
+    pub fn aktiv<F, W>(&self, belegung: &F, wahl: &W) -> Option<Option<usize>>
     where
         F: Fn(GroesseId) -> Option<f64>,
+        W: Fn(AuswahlId) -> Option<usize>,
     {
         for (nummer, fall) in self.faelle.iter().enumerate() {
-            if fall.bedingung.gilt(belegung)? {
+            if fall.bedingung.gilt(belegung, wahl)? {
                 return Some(Some(nummer));
             }
         }
@@ -456,7 +606,21 @@ impl Faelle {
             .collect()
     }
 
-    pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+    /// Auswahlen, die die Bedingungen vergleichen, aufsteigend und ohne Doppelte.
+    #[must_use]
+    pub fn auswahlen(&self) -> Vec<AuswahlId> {
+        let mut menge = BTreeSet::new();
+        for fall in &self.faelle {
+            menge.extend(fall.bedingung.ist().iter().map(|w| w.auswahl));
+        }
+        menge.into_iter().collect()
+    }
+
+    pub(crate) fn umbenannt(
+        &self,
+        neu: &impl Fn(GroesseId) -> Option<GroesseId>,
+        wahl: &impl Fn(AuswahlId) -> Option<AuswahlId>,
+    ) -> Option<Self> {
         let faelle = self
             .faelle
             .iter()
@@ -464,12 +628,21 @@ impl Faelle {
                 Some(Fall {
                     name: fall.name.clone(),
                     bedingung: match &fall.bedingung {
-                        Bedingung::Wenn(vergleiche) => Bedingung::Wenn(
-                            vergleiche
+                        Bedingung::Wenn { vergleiche, ist } => Bedingung::Wenn {
+                            vergleiche: vergleiche
                                 .iter()
                                 .map(|v| v.umbenannt(neu))
                                 .collect::<Option<_>>()?,
-                        ),
+                            ist: ist
+                                .iter()
+                                .map(|w| {
+                                    Some(Zeilenwahl {
+                                        auswahl: wahl(w.auswahl)?,
+                                        zeile: w.zeile,
+                                    })
+                                })
+                                .collect::<Option<_>>()?,
+                        },
                         Bedingung::Sonst => Bedingung::Sonst,
                     },
                     links: fall.links.umbenannt(neu)?,
@@ -478,7 +651,7 @@ impl Faelle {
             })
             .collect::<Option<_>>()?;
         let stufen = match &self.stufen {
-            Some(t) => Some(t.umbenannt(neu)?),
+            Some(t) => Some(t.umbenannt(neu, wahl)?),
             None => None,
         };
         Some(Self { faelle, stufen })

@@ -65,6 +65,12 @@ kennung!(
     "D"
 );
 kennung!(
+    /// Kennung einer Auswahl (einer Größe ohne Zahl, deren Wert ein Zeilenname ist) in
+    /// einem [`crate::Modell`].
+    AuswahlId,
+    "A"
+);
+kennung!(
     /// Kennung eines Teils (einer Verwendung eines Bausteins) in einem [`crate::Modell`].
     TeilId,
     "T"

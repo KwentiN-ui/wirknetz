@@ -33,9 +33,10 @@ use std::fmt;
 
 use crate::ausdruck::Ausdruck;
 use crate::id::{GroesseId, ZusatzId};
-use crate::modell::{Bereich, Groesse, Wertart};
+use crate::modell::{Bereich, Groesse, Wertart, Wissensform, Zeilenwahl};
 use crate::rechnen::{Loesung, Mass};
 use crate::struktur::Seiten;
+use crate::wahl::{self, Nachbarn};
 use crate::zusatz::{Blockkennung, Blockname};
 
 /// Ab diesem Betrag des bezogenen Einflusses ([`Einfluss::bezogen`]) hat eine Größe einen
@@ -224,12 +225,45 @@ impl Wirkung {
     }
 }
 
+/// Wie genau ein Wert gilt: die schwächste Wissensform der Blöcke, von denen er abhängt.
+/// Eine Antwort ist nie genauer als ihr schwächster Block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kennzeichnung {
+    form: Wissensform,
+    bloecke: Vec<Blockkennung>,
+}
+
+impl Kennzeichnung {
+    /// Die schwächste Wissensform auf dem Weg. In einer gelösten Frage
+    /// [`Wissensform::Staerke`] oder [`Wissensform::Verlauf`]; bei Stärke ist der Wert eine
+    /// Näherung um den Bezug der Frage ([`Antwort::bezug`]).
+    #[must_use]
+    pub fn form(&self) -> Wissensform {
+        self.form
+    }
+
+    /// Die Blöcke dieser Form auf dem Weg, in Lösungsreihenfolge; leer bei
+    /// [`Wissensform::Verlauf`].
+    #[must_use]
+    pub fn bloecke(&self) -> &[Blockkennung] {
+        &self.bloecke
+    }
+
+    /// `true`, wenn der Wert eine Näherung um den Bezug ist.
+    #[must_use]
+    pub fn ist_naeherung(&self) -> bool {
+        self.form < Wissensform::Verlauf
+    }
+}
+
 /// Ergebnis für eine gesuchte Größe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ergebnis {
     gesucht: GroesseId,
     wert: f64,
     wirkungen: Vec<Wirkung>,
+    kennzeichnung: Kennzeichnung,
+    nachbarn: Option<Nachbarn>,
 }
 
 impl Ergebnis {
@@ -257,6 +291,19 @@ impl Ergebnis {
     #[must_use]
     pub fn wirkung(&self, bekannt: GroesseId) -> Option<&Wirkung> {
         self.wirkungen.iter().find(|w| w.bekannt == bekannt)
+    }
+
+    /// Wie genau der Wert gilt.
+    #[must_use]
+    pub fn kennzeichnung(&self) -> &Kennzeichnung {
+        &self.kennzeichnung
+    }
+
+    /// Für eine Größe mit Wertemenge: die erlaubten Werte um den stetig gelösten Wert.
+    /// Gerundet wird nicht. `None` für eine stetige Größe.
+    #[must_use]
+    pub fn nachbarn(&self) -> Option<Nachbarn> {
+        self.nachbarn
     }
 }
 
@@ -298,6 +345,7 @@ impl Stuetze {
 pub struct Stuetzen {
     gesucht: GroesseId,
     liste: Vec<Stuetze>,
+    wahlen: Vec<Zeilenwahl>,
 }
 
 impl Stuetzen {
@@ -313,6 +361,14 @@ impl Stuetzen {
     #[must_use]
     pub fn liste(&self) -> &[Stuetze] {
         &self.liste
+    }
+
+    /// Die Auswahlen, auf die sich die gesuchte Größe stützt, mit ihrer Wahl, aufsteigend
+    /// nach Auswahl. Eine Auswahl hat keinen Einfluss als Zahl; was eine andere Zeile
+    /// ändert, steht in [`crate::Wirkungen`].
+    #[must_use]
+    pub fn wahlen(&self) -> &[Zeilenwahl] {
+        &self.wahlen
     }
 }
 
@@ -602,12 +658,42 @@ impl Fallpruefung {
     }
 }
 
-/// Stand eines Fallblocks am Ort: der aktive Fall und die geprüften Vergleiche.
+/// Eine geprüfte Wahl `Auswahl ist Zeile` der Bedingung eines Falls. Sie trifft zu oder
+/// nicht; einen Abstand hat sie nicht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wahlpruefung {
+    fall: usize,
+    wahl: Zeilenwahl,
+    trifft_zu: bool,
+}
+
+impl Wahlpruefung {
+    /// Nummer des Falls im Fallblock, ab 0.
+    #[must_use]
+    pub fn fall(&self) -> usize {
+        self.fall
+    }
+
+    /// Die geprüfte Wahl: Auswahl und Zeile der Bedingung.
+    #[must_use]
+    pub fn wahl(&self) -> Zeilenwahl {
+        self.wahl
+    }
+
+    /// Ob die Auswahl am Ort diese Zeile hat.
+    #[must_use]
+    pub fn trifft_zu(&self) -> bool {
+        self.trifft_zu
+    }
+}
+
+/// Stand eines Fallblocks am Ort: der aktive Fall und die geprüften Vergleiche und Wahlen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fallstand {
     block: Blockkennung,
     aktiv: usize,
     pruefungen: Vec<Fallpruefung>,
+    wahlpruefungen: Vec<Wahlpruefung>,
 }
 
 impl Fallstand {
@@ -624,11 +710,19 @@ impl Fallstand {
     }
 
     /// Jeder Vergleich der Fälle bis einschließlich des aktiven, in der Reihenfolge des
-    /// Blocks. Bei den Fällen vor dem aktiven ist mindestens einer verletzt, beim aktiven
-    /// sind alle erfüllt.
+    /// Blocks. Bei den Fällen vor dem aktiven ist mindestens ein Vergleich verletzt oder
+    /// eine Wahl trifft nicht zu, beim aktiven sind alle erfüllt. Die Vergleiche eines Falls,
+    /// dessen Wahl nicht zutrifft, fehlen: Sie entscheiden nichts.
     #[must_use]
     pub fn pruefungen(&self) -> &[Fallpruefung] {
         &self.pruefungen
+    }
+
+    /// Jede Wahl `Auswahl ist Zeile` der Fälle bis einschließlich des aktiven, in der
+    /// Reihenfolge des Blocks.
+    #[must_use]
+    pub fn wahlpruefungen(&self) -> &[Wahlpruefung] {
+        &self.wahlpruefungen
     }
 }
 
@@ -756,6 +850,7 @@ pub struct Antwort {
     faelle: Vec<Fallstand>,
     segmente: Vec<Segmentstand>,
     ungenutzt: Vec<ZusatzId>,
+    bezug: Option<String>,
 }
 
 impl Antwort {
@@ -803,11 +898,21 @@ impl Antwort {
                 })
                 .collect();
             liste.sort_by(|a, b| nach_betrag(a.einfluss.bezogen, b.einfluss.bezogen));
-            stuetzen.push(Stuetzen { gesucht, liste });
+            stuetzen.push(Stuetzen {
+                gesucht,
+                liste,
+                wahlen: wahl::wahlen_von(loesung, gesucht),
+            });
+            let (form, bloecke) = frage
+                .schwaechste_form(gesucht)
+                .ok_or(AntwortFehler::Intern)?;
+            let wert = loesung.wert(gesucht).ok_or(AntwortFehler::Intern)?;
             ergebnisse.push(Ergebnis {
                 gesucht,
-                wert: loesung.wert(gesucht).ok_or(AntwortFehler::Intern)?,
+                wert,
                 wirkungen,
+                kennzeichnung: Kennzeichnung { form, bloecke },
+                nachbarn: wahl::nachbarn(frage, gesucht, wert),
             });
         }
         let nachweise = frage
@@ -842,13 +947,25 @@ impl Antwort {
             })
             .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
-            ergebnisse,
             stuetzen,
             nachweise,
             faelle,
             segmente,
             ungenutzt: frage.ungenutzte_zusatzbloecke().to_vec(),
+            bezug: ergebnisse
+                .iter()
+                .any(|e| e.kennzeichnung.ist_naeherung())
+                .then(|| frage.bezug().map(|p| p.name().to_owned()))
+                .flatten(),
+            ergebnisse,
         })
+    }
+
+    /// Der Punkt, um den die Werte genähert sind: der Bezug der Frage, wenn ein Ergebnis auf
+    /// einem Stärke-Block steht ([`Kennzeichnung::ist_naeherung`]); sonst `None`.
+    #[must_use]
+    pub fn bezug(&self) -> Option<&str> {
+        self.bezug.as_deref()
     }
 
     /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage.
@@ -934,7 +1051,25 @@ fn fallstand(
     };
     let name = || frage.blockname(block);
     let mut pruefungen = Vec::new();
+    let mut wahlpruefungen = Vec::new();
     for (fall, eintrag) in faelle.faelle().iter().enumerate().take(aktiv + 1) {
+        let mut wahl_trifft = true;
+        for &wahl in eintrag.bedingung().ist() {
+            let trifft_zu = loesung
+                .ort()
+                .wahl(wahl.auswahl)
+                .ok_or(AntwortFehler::Intern)?
+                == wahl.zeile;
+            wahl_trifft &= trifft_zu;
+            wahlpruefungen.push(Wahlpruefung {
+                fall,
+                wahl,
+                trifft_zu,
+            });
+        }
+        if !wahl_trifft {
+            continue;
+        }
         for (vergleich, v) in eintrag.bedingung().vergleiche().iter().enumerate() {
             let (links, rechts, streng) = v.als_nachweis();
             pruefungen.push(Fallpruefung {
@@ -948,6 +1083,7 @@ fn fallstand(
         block,
         aktiv,
         pruefungen,
+        wahlpruefungen,
     })
 }
 
@@ -965,13 +1101,13 @@ fn grenzabstaende(
     skala: f64,
     mit_abstand: bool,
 ) -> Result<Vec<Grenzabstand>, AntwortFehler> {
-    let modell = loesung.ort().frage().modell();
+    let frage = loesung.ort().frage();
     let mut abstaende = summen
         .into_iter()
         .map(|(x, je_u)| {
             let lage = Bereichslage {
                 mass: loesung.mass(x).ok_or(AntwortFehler::Intern)?,
-                bereich: modell.groesse(x).and_then(Groesse::bereich),
+                bereich: frage.groesse(x).and_then(Groesse::bereich),
             };
             let wert_x = loesung.wert(x).ok_or(AntwortFehler::Intern)?;
             // Einfluss auf das Maß in der Form der Wertarten: Die Auslastung ist positiv,
@@ -1012,7 +1148,7 @@ fn grenzabstaende(
 
 /// Bewertung eines Nachweises. Der äußere Fehler ist ein innerer Fehler, der innere
 /// betrifft nur diesen Nachweis.
-fn bewerte(
+pub(crate) fn bewerte(
     loesung: &Loesung<'_, '_>,
     block: Blockkennung,
 ) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
@@ -1023,15 +1159,45 @@ fn bewerte(
     bewerte_seiten(loesung, links, rechts, false, &|| frage.blockname(block))
 }
 
-/// Bewertung von `links <= rechts` (mit `streng`: `links < rechts`) am Ort. `name` nennt den
-/// Block in Fehlern.
-fn bewerte_seiten(
+/// Maß eines Nachweises am Ort: die Seiten, sein Überschuss (`ln(links/rechts)` oder
+/// `links - rechts`, positiv heißt verletzt) und dessen Ableitung nach `u` jeder bekannten
+/// Größe, die auf ihn wirkt.
+#[derive(Debug, Clone)]
+pub(crate) struct Nachweismass {
+    /// Wert der linken Seite.
+    pub(crate) links: f64,
+    /// Wert der rechten Seite.
+    pub(crate) rechts: f64,
+    /// `true`, wenn eine Größe des Nachweises ein Vorzeichen hat: Überschuss `links - rechts`.
+    pub(crate) mit_abstand: bool,
+    /// `ln(links/rechts)` oder `links - rechts`.
+    pub(crate) ueberschuss: f64,
+    /// Größenordnung der Seiten beim Abstand, sonst 1.
+    pub(crate) skala: f64,
+    /// Ableitung des Überschusses nach `u` je bekannter Größe.
+    pub(crate) je_bekannt: HashMap<GroesseId, f64>,
+}
+
+/// Maß eines Nachweises der Frage am Ort. Der äußere Fehler ist ein innerer Fehler, der
+/// innere betrifft nur diesen Nachweis.
+pub(crate) fn nachweismass(
+    loesung: &Loesung<'_, '_>,
+    block: Blockkennung,
+) -> Result<Result<Nachweismass, NachweisFehler>, AntwortFehler> {
+    let frage = loesung.ort().frage();
+    let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
+        return Err(AntwortFehler::Intern);
+    };
+    miss_seiten(loesung, links, rechts, &|| frage.blockname(block))
+}
+
+/// Maß von `links <= rechts` am Ort. `name` nennt den Block in Fehlern.
+fn miss_seiten(
     loesung: &Loesung<'_, '_>,
     links: &Ausdruck,
     rechts: &Ausdruck,
-    streng: bool,
     name: &dyn Fn() -> Blockname,
-) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
+) -> Result<Result<Nachweismass, NachweisFehler>, AntwortFehler> {
     let nicht_auswertbar = || Ok(Err(NachweisFehler::NichtAuswertbar { block: name() }));
     let wert = |g: GroesseId| loesung.wert(g);
     let (Some(l), Some(r)) = (links.wert(&wert), rechts.wert(&wert)) else {
@@ -1101,6 +1267,36 @@ fn bewerte_seiten(
             None => *summen.entry(p).or_insert(0.0) += d,
         }
     }
+    Ok(Ok(Nachweismass {
+        links: l,
+        rechts: r,
+        mit_abstand,
+        ueberschuss,
+        skala,
+        je_bekannt: summen,
+    }))
+}
+
+/// Bewertung von `links <= rechts` (mit `streng`: `links < rechts`) am Ort. `name` nennt den
+/// Block in Fehlern.
+fn bewerte_seiten(
+    loesung: &Loesung<'_, '_>,
+    links: &Ausdruck,
+    rechts: &Ausdruck,
+    streng: bool,
+    name: &dyn Fn() -> Blockname,
+) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
+    let Nachweismass {
+        links: l,
+        rechts: r,
+        mit_abstand,
+        ueberschuss,
+        skala,
+        je_bekannt: summen,
+    } = match miss_seiten(loesung, links, rechts, name)? {
+        Ok(mass) => mass,
+        Err(fehler) => return Ok(Err(fehler)),
+    };
     let abstaende = grenzabstaende(loesung, summen, ueberschuss, skala, mit_abstand)?;
     let erfuellt = if streng { l < r } else { l <= r };
     let zustand = if erfuellt {

@@ -450,7 +450,9 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::KeineGemesseneSpalte
         | AbgleichFehler::KeineFreieGroesse
         | AbgleichFehler::ZuWenigMesswerte { .. }
-        | AbgleichFehler::TeilweiseUnschaerfe { .. } => eingabe(&[]),
+        | AbgleichFehler::TeilweiseUnschaerfe { .. }
+        | AbgleichFehler::WissensformNochNicht { .. }
+        | AbgleichFehler::DiskretNochNicht { .. } => eingabe(&[]),
         AbgleichFehler::FallblockNochNicht { bloecke } => FrageFehler::FallblockImAbgleich {
             bloecke: Liste::aus(bloecke.iter().map(kennung)),
         },
