@@ -3,6 +3,9 @@
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+// Die Ansichtstypen von Leptos sind tief verschachtelt; im Debug-Bau des ganzen Workspace
+// (Merkmale ssr und hydrate zusammen) reicht die Vorgabe 128 nicht.
+#![recursion_limit = "256"]
 
 use percent_encoding::percent_decode_str;
 use std::net::SocketAddr;
