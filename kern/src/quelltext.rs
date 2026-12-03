@@ -159,8 +159,8 @@ pub enum Aenderungsfehler {
     /// Der neue Text hat einen Fehler. Die Stelle zählt im neuen Text, Zeile 1 ist seine
     /// erste Zeile.
     Lesen(LeseFehler),
-    /// Der neue Text ist nicht genau ein Element (ohne Kommentarzeilen und Leerzeilen
-    /// darum).
+    /// Der neue Text ist nicht genau ein Element, davor höchstens Kommentarzeilen (keine
+    /// Leerzeilen, nichts danach).
     KeinElement {
         /// Zahl der Stücke im neuen Text, die Elemente sind.
         stuecke: usize,
@@ -411,36 +411,41 @@ impl Quelltext {
         &self,
         text: &str,
         baustein: Option<&String>,
-    ) -> Result<Stueck, Aenderungsfehler> {
+    ) -> Result<Vec<Stueck>, Aenderungsfehler> {
         let mut text = text.to_owned();
         if !text.ends_with('\n') {
             text.push_str(self.zeilenende);
         }
         let stuecke = gliedere(&rohzeilen(&text), baustein.cloned());
-        let [element] = stuecke.as_slice() else {
-            return Err(Aenderungsfehler::KeinElement {
-                stuecke: stuecke.len(),
-            });
-        };
-        if element.schluessel().is_none() {
-            return Err(Aenderungsfehler::KeinElement { stuecke: 0 });
+        // Kommentarzeilen direkt davor gehen mit, damit Entferntes in einem Zug
+        // zurückkommt; Leerzeilen nicht.
+        let elemente = stuecke.iter().filter(|s| s.schluessel().is_some()).count();
+        let passt = matches!(
+            stuecke.split_last(),
+            Some((element, davor))
+                if element.schluessel().is_some()
+                    && davor.iter().all(|s| s.art == Stueckart::Kommentar)
+        );
+        if !passt {
+            return Err(Aenderungsfehler::KeinElement { stuecke: elemente });
         }
-        if matches!(
-            element.schluessel().map(|s| s.art),
-            Some(Elementart::Baustein | Elementart::Ende)
-        ) {
+        if stuecke
+            .iter()
+            .filter_map(Stueck::schluessel)
+            .any(|s| matches!(s.art, Elementart::Baustein | Elementart::Ende))
+        {
             return Err(Aenderungsfehler::Bausteinzeile);
         }
-        Ok(element.clone())
+        Ok(stuecke)
     }
 
-    /// Setzt `neu` an die Stelle `von..bis` (Stücke) und prüft das neue Element an `von`:
-    /// Ein Fehler darin verhindert die Änderung.
-    fn setze(&mut self, von: usize, bis: usize, neu: Stueck) -> Result<(), Aenderungsfehler> {
+    /// Setzt `neu` an die Stelle `von..bis` (Stücke) und prüft die neuen Zeilen: Ein
+    /// Fehler darin verhindert die Änderung.
+    fn setze(&mut self, von: usize, bis: usize, neu: Vec<Stueck>) -> Result<(), Aenderungsfehler> {
         let erste = self.erste_zeile(von);
-        let zeilen = neu.text.matches('\n').count();
+        let zeilen: usize = neu.iter().map(|s| s.text.matches('\n').count()).sum();
         let mut kandidat = self.stuecke.clone();
-        kandidat.splice(von..bis, [neu]);
+        kandidat.splice(von..bis, neu);
         let text: String = kandidat.iter().map(|s| s.text.as_str()).collect();
         let gelesen = lies_modell_alles(&text);
         if let Some(fehler) = gelesen
@@ -602,7 +607,11 @@ impl Quelltext {
             Umbenennung::Block(_) => !neu.is_empty() && !neu.contains(':'),
             _ => pruefe_groessenname(neu).is_ok(),
         };
-        if !gueltig || ist_schluesselwort(neu) || RESERVIERT.contains(&normalform(neu)) {
+        if !gueltig
+            || ist_schluesselwort(neu)
+            || RESERVIERT.contains(&normalform(neu))
+            || FUNKTIONEN.contains(&neu_g.as_str())
+        {
             return Err(Aenderungsfehler::UngueltigerName {
                 name: neu.to_owned(),
             });
@@ -675,6 +684,12 @@ const RESERVIERT: [&str; 12] = [
     "unsicher",
     "abhaengig",
     "waage",
+];
+
+/// Namen der Funktionen in Formeln: kein neuer Name, und ein Name vor `(` ist nie ein
+/// Verweis.
+const FUNKTIONEN: [&str; 12] = [
+    "sin", "cos", "tan", "exp", "ln", "sqrt", "asin", "acos", "atan", "abs", "min", "max",
 ];
 
 /// Was umbenannt wird, gefaltet.
@@ -867,6 +882,13 @@ fn pfade(
     for (a, e) in woerter {
         let Some(wort) = text.get(a..e) else { continue };
         if wort.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            continue;
+        }
+        // Ein Name direkt vor einer Klammer ist ein Funktionsaufruf.
+        if text
+            .get(e..)
+            .is_some_and(|danach| danach.trim_start().starts_with('('))
+        {
             continue;
         }
         // Glied für Glied: Teile führen in ihren Baustein, das letzte ist die Größe.

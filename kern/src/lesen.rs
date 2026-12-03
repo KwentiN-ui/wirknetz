@@ -579,13 +579,22 @@ pub(crate) enum Modus {
     Alle,
 }
 
+/// Welche Art Name ein fehlerhaftes Element trägt: Nur ein fehlender Name derselben Art
+/// ist eine Folge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Namensart {
+    Groesse,
+    Auswahl,
+    Datenreihe,
+}
+
 /// Sammelt die Fehler einer Datei und merkt sich, welche Elemente fehlen.
 pub(crate) struct Sammler<'k, 'a> {
     pub(crate) karte: &'k Karte<'a>,
     modus: Modus,
     fehler: Vec<LeseFehler>,
-    /// Gefaltete Namen der fehlerhaften Elemente im laufenden Sichtbereich.
-    namen: HashSet<String>,
+    /// Art und gefalteter Name der fehlerhaften Elemente im laufenden Sichtbereich.
+    namen: HashSet<(Namensart, String)>,
     /// Gefaltete Namen fehlerhafter Teile im laufenden Sichtbereich, mit Punkt.
     teile: Vec<String>,
     /// Gefaltete Namen fehlerhafter Bausteine.
@@ -663,20 +672,23 @@ impl<'k, 'a> Sammler<'k, 'a> {
 
     /// Vermerkt das Element einer Zeile als fehlend.
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
-        let name = match normalform(zeile.wort) {
-            "groesse" => erstes_wort(zeile.rest).0,
-            "teil" | "auswahl" | "katalog" | "block" | "faelle" | "stufen" | "kennlinie"
-            | "punkt" | "daten" => zeile.rest.split_once(':').map_or("", |(n, _)| n.trim()),
-            _ => "",
+        let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
+        let (art, name) = match normalform(zeile.wort) {
+            "groesse" => (Namensart::Groesse, erstes_wort(zeile.rest).0),
+            "auswahl" | "katalog" => (Namensart::Auswahl, nach_doppelpunkt()),
+            "daten" => (Namensart::Datenreihe, nach_doppelpunkt()),
+            "teil" => {
+                let name = nach_doppelpunkt();
+                if !name.is_empty() {
+                    self.teile.push(format!("{}.", gefaltet(name)));
+                }
+                return;
+            }
+            _ => return,
         };
-        if name.is_empty() {
-            return;
+        if !name.is_empty() {
+            self.namen.insert((art, gefaltet(name).into_owned()));
         }
-        let name = gefaltet(name).into_owned();
-        if normalform(zeile.wort) == "teil" {
-            self.teile.push(format!("{name}."));
-        }
-        self.namen.insert(name);
     }
 
     /// Vermerkt einen Baustein als fehlerhaft.
@@ -686,25 +698,29 @@ impl<'k, 'a> Sammler<'k, 'a> {
 
     /// Ob ein Fehler nur einen fehlenden Namen meldet, dessen Element fehlerhaft war.
     fn ist_folge(&self, ursache: &LeseUrsache) -> bool {
-        let name = match ursache {
+        use Namensart::{Auswahl, Datenreihe, Groesse};
+        let (arten, name): (&[Namensart], _) = match ursache {
             LeseUrsache::UnbekannteGroesse { name }
             | LeseUrsache::UnbekannteGroesseImPunkt { name }
-            | LeseUrsache::KeineAuswahl { name }
-            | LeseUrsache::UnbekannteDatenreihe { name }
             | LeseUrsache::Formel {
                 fehler: FormelFehler::UnbekannteGroesse { name, .. },
                 ..
-            }
-            | LeseUrsache::Baustein(BausteinFehler::GleichsetzenAussenUnbekannt { name, .. }) => {
-                name
+            } => (&[Groesse], name),
+            LeseUrsache::KeineAuswahl { name } => (&[Auswahl], name),
+            LeseUrsache::UnbekannteDatenreihe { name } => (&[Datenreihe], name),
+            LeseUrsache::Baustein(BausteinFehler::GleichsetzenAussenUnbekannt { name, .. }) => {
+                (&[Groesse, Auswahl], name)
             }
             LeseUrsache::Baustein(BausteinFehler::UnbekannterBaustein { name }) => {
                 return self.bausteine.contains(gefaltet(name.trim()).as_ref());
             }
             _ => return false,
         };
-        let name = gefaltet(name.trim());
-        self.namen.contains(name.as_ref()) || self.teile.iter().any(|t| name.starts_with(t))
+        let name = gefaltet(name.trim()).into_owned();
+        let teil = self.teile.iter().any(|t| name.starts_with(t));
+        teil || arten
+            .iter()
+            .any(|art| self.namen.contains(&(*art, name.clone())))
     }
 
     fn stelle_von(&self, roh: &Roh<'_>) -> Stelle {

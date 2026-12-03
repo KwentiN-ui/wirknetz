@@ -752,3 +752,17 @@ fn stellen_aller_elemente_beginnen_mit_ihrem_namen() {
     let ende = text.lines().nth(fundort.zeilen.letzte - 1).unwrap().trim();
     assert!(ende.starts_with("ende"), "{ende}");
 }
+
+#[test]
+fn folge_nur_bei_fehlerhaftem_element_derselben_art() {
+    // Ein fehlerhafter Block `a1` macht eine fehlende Größe `a1` nicht zur Folge.
+    let text = "groesse b [m]\nblock a1: q = 2\npunkt P: a1 = 1\n";
+    let gelesen = lies_modell_alles(text);
+    let arten: Vec<Fehlerart> = gelesen.fehler.iter().map(|f| f.art).collect();
+    assert_eq!(
+        arten,
+        [Fehlerart::Eigen, Fehlerart::Eigen],
+        "{:?}",
+        gelesen.fehler
+    );
+}

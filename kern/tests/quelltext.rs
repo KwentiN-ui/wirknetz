@@ -451,3 +451,52 @@ fn zeit_linear() {
     assert!(l2 < l1 * 25 + std::time::Duration::from_millis(50));
     assert!(s2 < s1 * 25 + std::time::Duration::from_millis(50));
 }
+
+#[test]
+fn funktionsnamen_werden_nie_umbenannt() {
+    let text = "groesse s [1]\ngroesse a1 [1]\ngroesse a [1]\nblock B: a1 = a*sin(s)\n";
+    let mut q = Quelltext::lies(text);
+    assert!(matches!(
+        q.benenne_um(Umbenennung::Groesse(None), "s", "sin"),
+        Err(Aenderungsfehler::UngueltigerName { .. })
+    ));
+    assert_eq!(q.schreibe(), text);
+    // Eine Größe, die (heute erlaubt) wie eine Funktion heißt: Der Aufruf bleibt.
+    let text = "groesse sin [1]\ngroesse a [1]\nblock B: a = sin(sin) + sin\n";
+    let mut q = Quelltext::lies(text);
+    q.benenne_um(Umbenennung::Groesse(None), "sin", "s")
+        .unwrap();
+    assert_eq!(
+        q.schreibe(),
+        "groesse s [1]\ngroesse a [1]\nblock B: a = sin(s) + s\n"
+    );
+    assert!(q.modell().fehler.is_empty());
+}
+
+#[test]
+fn entferntes_kommt_mit_seinem_kommentar_in_einem_zug_zurueck() {
+    let text = "groesse a [m]\n# zu b\n# noch zu b\ngroesse b [m]\ngroesse c [m]\n";
+    let mut q = Quelltext::lies(text);
+    q.entferne(q.finde(Elementart::Groesse, "b", None).unwrap())
+        .unwrap();
+    let nach = q.finde(Elementart::Groesse, "a", None).unwrap();
+    q.fuege_ein(
+        Einfuegeort::Nach(nach),
+        "# zu b\n# noch zu b\ngroesse b [m]",
+    )
+    .unwrap();
+    assert_eq!(q.schreibe(), text);
+    // Ersetzen nimmt Kommentare davor ebenso, Leerzeilen nicht.
+    let platz = q.finde(Elementart::Groesse, "c", None).unwrap();
+    q.ersetze(platz, "# neu\ngroesse c [s]").unwrap();
+    assert!(q.schreibe().ends_with("# neu\ngroesse c [s]\n"));
+    let platz = q.finde(Elementart::Groesse, "c", None).unwrap();
+    assert!(matches!(
+        q.ersetze(platz, "\ngroesse c [s]"),
+        Err(Aenderungsfehler::KeinElement { .. })
+    ));
+    assert!(matches!(
+        q.ersetze(platz, "groesse c [s]\n# danach"),
+        Err(Aenderungsfehler::KeinElement { .. })
+    ));
+}
