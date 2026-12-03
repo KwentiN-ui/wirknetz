@@ -11,7 +11,7 @@ use std::time::Instant;
 use wirknetz_kern::{
     Antwort, Belegung, Blockkennung, Blockname, Ende, Frage, GepruefteFrage, GroesseId,
     Gueltigkeit, LeseUrsache, Loesung, Modell, Ort, RechenFehler, Rechengang, Schritt, Segmentwahl,
-    Struktur, Verlaufsfrage, lies_modell, verlauf,
+    Struktur, Verlaufsfrage, ZusatzFehler, Zusatzblock, Zusatzinhalt, lies_modell, verlauf,
 };
 
 const FEDER: &str = "groesse s [m] -0.01..0.05\ngroesse F [N] -100..400\n\
@@ -221,4 +221,37 @@ fn abnahme_16_kennlinie_mit_100000_punkten() {
     assert!((x - 1.5).abs() < 1e-9, "{x}");
     // Großzügig, damit der Test auch ohne Optimierung hält.
     assert!(lesen.as_secs_f64() < 5.0 && frage_rueck.as_secs_f64() < 1.0);
+}
+
+#[test]
+fn kennlinie_als_zusatzblock() {
+    let modell = lies_modell("groesse s [m] -0.01..0.05\ngroesse F [N] -100..400\n").unwrap();
+    let text = "kennlinie Feder: F ueber s\n  0:    0\n  0.01: 120\n  0.02: 300\n";
+    let zusatz = Zusatzblock::lies(&modell, text).unwrap();
+    assert!(matches!(zusatz.inhalt(), Zusatzinhalt::Kennlinie(_)));
+    assert!(zusatz.ist_gleichung());
+    assert_eq!(zusatz.als_modellzeile(), text.trim());
+    let struktur = Struktur::neu(&modell);
+    let frage = struktur
+        .pruefe(
+            &Frage::aus_namen(&modell, &["s"], &["F"])
+                .unwrap()
+                .mit_zusatzbloecken(vec![zusatz])
+                .unwrap(),
+        )
+        .unwrap();
+    let l = loese(&frage, id(&modell, "s"), 0.015).unwrap();
+    nahe(l.wert(id(&modell, "F")).unwrap(), 210.0, "F(0.015)");
+    // Dieselben Lesefehler wie in der Datei.
+    let fehler = Zusatzblock::lies(&modell, "kennlinie K: F ueber s\n  0: 1\n").unwrap_err();
+    assert!(
+        matches!(fehler, ZusatzFehler::Lesen(LeseUrsache::Kennlinie(_))),
+        "{fehler}"
+    );
+    let fehler =
+        Zusatzblock::lies(&modell, "kennlinie K: F ueber s\n  0: 1\n  0.5 2\n").unwrap_err();
+    assert!(
+        matches!(fehler, ZusatzFehler::Lesen(LeseUrsache::DoppelpunktFehlt)),
+        "{fehler}"
+    );
 }

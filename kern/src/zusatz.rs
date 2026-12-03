@@ -17,6 +17,7 @@ use std::fmt;
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, ZusatzId};
+use crate::kennlinie::Kennlinie;
 use crate::lesen::{LeseUrsache, lies_vergleich, name_und_rest};
 use crate::modell::{Inhalt, Modell};
 
@@ -97,6 +98,8 @@ pub enum Zusatzinhalt {
     },
     /// Fallblock oder Stufentabelle, siehe [`crate::fall`].
     Faelle(Faelle),
+    /// Kennlinie aus Stützpunkten, siehe [`crate::kennlinie`].
+    Kennlinie(Kennlinie),
 }
 
 /// Ein Zusatzblock: Name, Inhalt über Größen des Modells, der Text der Formel.
@@ -120,6 +123,9 @@ impl Zusatzblock {
     /// [`ZusatzFehler::NameImModell`], wenn ein Block des Modells den Namen trägt.
     pub fn lies(modell: &Modell, text: &str) -> Result<Self, ZusatzFehler> {
         if let Some(block) = Self::lies_faelle(modell, text)? {
+            return Ok(block);
+        }
+        if let Some(block) = Self::lies_kennlinie(modell, text)? {
             return Ok(block);
         }
         let (name, formel) = name_und_rest(text.trim()).map_err(ZusatzFehler::Lesen)?;
@@ -189,16 +195,7 @@ impl Zusatzblock {
         else {
             return Ok(None);
         };
-        let name = crate::ausdruck::gefaltet(&name).into_owned();
-        if name.is_empty() {
-            return Err(ZusatzFehler::NameLeer);
-        }
-        if crate::ausdruck::kombinierendes_zeichen(&name).is_some() {
-            return Err(ZusatzFehler::ZusammengesetztesZeichen { name });
-        }
-        if modell.block_id(&name).is_some() {
-            return Err(ZusatzFehler::NameImModell { name });
-        }
+        let name = Self::pruefe_name(modell, &name)?;
         let ports = faelle.groessen();
         if ports.is_empty() {
             return Err(ZusatzFehler::OhneGroesse { name });
@@ -210,6 +207,43 @@ impl Zusatzblock {
             inhalt: Zusatzinhalt::Faelle(faelle),
             ports,
         }))
+    }
+
+    /// Liest eine Kennlinie `kennlinie Name: y ueber x` mit ihren Stützpunkten darunter,
+    /// einer je Zeile des Texts. `None`, wenn der Text nicht mit `kennlinie` beginnt.
+    fn lies_kennlinie(modell: &Modell, text: &str) -> Result<Option<Self>, ZusatzFehler> {
+        let finde = |n: &str| modell.groesse_id(n);
+        let Some((name, kennlinie)) =
+            crate::lesen::lies_kennlinie_text(text, &finde).map_err(ZusatzFehler::Lesen)?
+        else {
+            return Ok(None);
+        };
+        let name = Self::pruefe_name(modell, &name)?;
+        let mut ports = vec![kennlinie.y(), kennlinie.x()];
+        ports.sort_unstable();
+        ports.dedup();
+        Ok(Some(Self {
+            name,
+            formel: text.trim().to_owned(),
+            paarbar: ports.clone(),
+            inhalt: Zusatzinhalt::Kennlinie(kennlinie),
+            ports,
+        }))
+    }
+
+    /// Name eines Zusatzblocks aus mehreren Zeilen, gefaltet und geprüft.
+    fn pruefe_name(modell: &Modell, name: &str) -> Result<String, ZusatzFehler> {
+        let name = crate::ausdruck::gefaltet(name).into_owned();
+        if name.is_empty() {
+            return Err(ZusatzFehler::NameLeer);
+        }
+        if crate::ausdruck::kombinierendes_zeichen(&name).is_some() {
+            return Err(ZusatzFehler::ZusammengesetztesZeichen { name });
+        }
+        if modell.block_id(&name).is_some() {
+            return Err(ZusatzFehler::NameImModell { name });
+        }
+        Ok(name)
     }
 
     /// Name, in der Frage eindeutig und verschieden von den Blöcken des Modells.
@@ -225,14 +259,14 @@ impl Zusatzblock {
     }
 
     /// Die Zeile, die diesen Block ins Modell übernimmt: `block Name: Formel`; für einen
-    /// Fallblock der Text, wie er eingegeben wurde, mit seinen Zeilen.
+    /// Fallblock oder eine Kennlinie der Text, wie er eingegeben wurde, mit seinen Zeilen.
     #[must_use]
     pub fn als_modellzeile(&self) -> String {
         match self.inhalt {
             Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. } => {
                 format!("block {}: {}", self.name, self.formel)
             }
-            Zusatzinhalt::Faelle(_) => self.formel.clone(),
+            Zusatzinhalt::Faelle(_) | Zusatzinhalt::Kennlinie(_) => self.formel.clone(),
         }
     }
 
@@ -255,11 +289,14 @@ impl Zusatzblock {
         &self.paarbar
     }
 
-    /// `true` für eine Gleichung oder einen Fallblock: Blöcke, die Werte festlegen.
+    /// `true` für eine Gleichung, einen Fallblock oder eine Kennlinie: Blöcke, die Werte
+    /// festlegen.
     #[must_use]
     pub fn ist_gleichung(&self) -> bool {
         match self.inhalt {
-            Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Faelle(_) => true,
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Faelle(_)
+            | Zusatzinhalt::Kennlinie(_) => true,
             Zusatzinhalt::Ungleichung { .. } => false,
         }
     }

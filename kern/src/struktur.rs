@@ -311,11 +311,11 @@ fn nachweis_ports(
                 .ok_or(StrukturFehler::FremderZusatzblock { zusatz: z })?;
             match eintrag.inhalt() {
                 Zusatzinhalt::Ungleichung { .. } => Ok(eintrag.ports().to_vec()),
-                Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Faelle(_) => {
-                    Err(StrukturFehler::KeineUngleichung {
-                        block: Blockname::Zusatz(eintrag.name().to_owned()),
-                    })
-                }
+                Zusatzinhalt::Gleichung { .. }
+                | Zusatzinhalt::Faelle(_)
+                | Zusatzinhalt::Kennlinie(_) => Err(StrukturFehler::KeineUngleichung {
+                    block: Blockname::Zusatz(eintrag.name().to_owned()),
+                }),
             }
         }
     }
@@ -358,9 +358,12 @@ fn bedingungsgroessen(
         },
         Blockkennung::Zusatz(z) => match zusatz.get(z).map(Zusatzblock::inhalt) {
             Some(Zusatzinhalt::Faelle(faelle)) => faelle.bedingungsgroessen(),
-            Some(Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. }) | None => {
-                Vec::new()
-            }
+            Some(
+                Zusatzinhalt::Gleichung { .. }
+                | Zusatzinhalt::Ungleichung { .. }
+                | Zusatzinhalt::Kennlinie(_),
+            )
+            | None => Vec::new(),
         },
     }
 }
@@ -797,6 +800,7 @@ impl<'m> GepruefteFrage<'m> {
                 Zusatzinhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
                 Zusatzinhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
                 Zusatzinhalt::Faelle(faelle) => Seiten::Faelle(faelle),
+                Zusatzinhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
             }),
         }
     }
