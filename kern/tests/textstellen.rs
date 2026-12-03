@@ -80,11 +80,37 @@ fn jede_leseursache_trifft_ihr_stueck() {
         L::UnbekannteGroesseImPunkt { .. }
     );
     fall!(
-        k("punkt P: a = x\n"),
+        k("punkt P: a = x1, b = 2\n"),
         3,
-        "a = x",
+        "x1",
         L::PunktwertUnlesbar { .. }
     );
+    fall!(k("punkt P: a 1\n"), 3, "a 1", L::PunktwertUnlesbar { .. });
+    fall!(
+        k("daten D: a, b\nunschaerfe D: 1, y\n"),
+        4,
+        "y",
+        L::DatenwertUnlesbar { .. }
+    );
+    fall!(
+        k("daten D: a, b\nzeile D: 1, 2±z\n"),
+        4,
+        "z",
+        L::DatenwertUnlesbar { .. }
+    );
+    fall!(
+        k("kennlinie L: a ueber b\n  1: 2\n  +x: 3\n"),
+        5,
+        "x",
+        L::Formel { .. }
+    );
+    fall!(
+        k("kennlinie L: a ueber b\n  1: 2\n  2: 3y\n"),
+        5,
+        "y",
+        L::Formel { .. }
+    );
+    fall!(k("katalog W: a, b\n  x: 1, 2q\n"), 4, "q", L::Formel { .. });
     fall!(k("zeile D: 1, 2\n"), 3, "D", L::UnbekannteDatenreihe { .. });
     fall!(
         k("daten D: a, b\nzeile D: 1, x\n"),

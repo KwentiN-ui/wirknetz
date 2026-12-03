@@ -2159,7 +2159,14 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
             wahlen.push((auswahl, zeile));
             continue;
         }
-        let zahl: f64 = wert.parse().map_err(|_| unlesbar())?;
+        let zahl: f64 = wert.parse().map_err(|_| {
+            roh(
+                wert,
+                LeseUrsache::PunktwertUnlesbar {
+                    text: eintrag.to_owned(),
+                },
+            )
+        })?;
         let id = bauer.groesse_id(groesse).ok_or_else(|| {
             roh(
                 groesse,
