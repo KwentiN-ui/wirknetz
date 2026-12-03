@@ -15,7 +15,7 @@ use protokoll::{
 };
 
 use crate::api;
-use crate::format::zahl;
+use crate::format::knapp;
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt, blockname, groessenname, mit_einheit};
 use crate::verlauf::adresse_mit;
 
@@ -279,11 +279,12 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
         } => {
             let teile: Vec<String> = faelle
                 .iter()
-                .map(|w| format!("im Fall {} von Block {}", w.nummer + 1, w.block.name()))
+                .map(|w| format!("im Fall {} von {}", w.fall, w.block.name()))
                 .chain(segmente.iter().map(|w| {
                     format!(
-                        "im Segment {} der Kennlinie {}",
-                        w.nummer + 1,
+                        "im Segment {} bis {} von {}",
+                        knapp(w.von),
+                        knapp(w.bis),
                         w.block.name()
                     )
                 }))
@@ -426,20 +427,6 @@ fn eingesetzt(g: &RechengangAntwort) -> AnyView {
         | Eingesetzt::ZuGross { .. }
         | Eingesetzt::ProbeGescheitert => eingesetzt_text(g).into_any(),
     }
-}
-
-/// Zahl wie [`zahl`], ohne Nullen am Ende der Mantisse: `2`, `0.125`, `210e9`.
-fn knapp(x: f64) -> String {
-    let text = zahl(x);
-    let (mantisse, exponent) = text
-        .split_once('e')
-        .map_or((text.as_str(), None), |(m, e)| (m, Some(e)));
-    let mantisse = if mantisse.contains('.') {
-        mantisse.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        mantisse
-    };
-    exponent.map_or_else(|| mantisse.to_owned(), |e| format!("{mantisse}e{e}"))
 }
 
 /// `x − x0`, mit `+` bei negativem `x0`.

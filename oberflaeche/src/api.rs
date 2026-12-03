@@ -53,7 +53,7 @@ mod endpunkte {
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BildAnfrage, BlockInfo, Blockbild, Frage,
         FrageFehler, GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort,
-        SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
+        Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
@@ -177,6 +177,17 @@ mod endpunkte {
         anfrage: RechengangAnfrage,
     ) -> Result<Result<RechengangAntwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.rechengang(&anfrage)).await
+    }
+
+    /// Stützpunkte einer Kennlinie ab einer Nummer.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn stuetzpunkte_holen(
+        anfrage: StuetzpunktAnfrage,
+    ) -> Result<Result<Liste<Stuetzpunkt>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.stuetzpunkte(&anfrage)).await
     }
 
     /// Datenreihen, Punkte und Vorschläge für die Abgleichseite, dazu die Angaben zu den

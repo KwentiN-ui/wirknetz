@@ -67,8 +67,10 @@ button.fragen { margin-top: 1rem; background: var(--akzent); color: #fff; border
 .etikett { font-size: 0.75rem; border: 1px dashed var(--akzent); color: var(--akzent); border-radius: 3px; padding: 0 0.3rem; font-family: system-ui, sans-serif; }
 .zusatzbloecke { list-style: none; padding: 0; margin: 0.25rem 0; }
 .zusatzbloecke li { padding: 0.15rem 0.3rem; border-left: 3px dashed var(--akzent); margin: 0.2rem 0; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
-.zusatzbloecke input.modellzeile { width: 22rem; font-family: ui-monospace, Consolas, monospace; }
-input.zusatz { width: 22rem; }
+.zusatzbloecke .modellzeile { width: 22rem; font-family: ui-monospace, Consolas, monospace; }
+.zusatzbloecke code.zusatztext { white-space: pre-wrap; }
+.zusatzbloecke .lesefehler { color: var(--fehler); font-size: 0.85em; flex-basis: 100%; }
+textarea.zusatz { width: 22rem; font-family: ui-monospace, Consolas, monospace; vertical-align: top; }
 .angebot { margin: 0.2rem 0 0; font-size: 0.9rem; }
 
 .bild { overflow: auto; max-height: 70vh; }
@@ -78,9 +80,12 @@ input.zusatz { width: 22rem; }
 .bild .groesse rect { fill: #fff; stroke: var(--leise); }
 .bild .groesse.bekannt rect { fill: var(--flaeche); }
 .bild .groesse.gesucht rect { fill: #e3ecfa; stroke: var(--akzent); stroke-width: 2; }
-.bild .block rect { fill: #fff; stroke: var(--text); }
-.bild .block.hervor rect { fill: var(--hervor); }
-.bild .block.zusatz rect { stroke: var(--akzent); stroke-dasharray: 5 3; stroke-width: 1.5; }
+.bild .block rect, .bild .block polygon { fill: #fff; stroke: var(--text); }
+.bild .block.hervor rect, .bild .block.hervor polygon { fill: var(--hervor); }
+.bild .block.zusatz rect, .bild .block.zusatz polygon { stroke: var(--akzent); stroke-dasharray: 5 3; stroke-width: 1.5; }
+.bild .block .knick { fill: none; stroke: var(--text); stroke-width: 1.2; }
+.bild .legende { font-size: 0.8em; color: var(--leise); margin: 0.2rem 0; display: flex; align-items: center; gap: 0.2rem; }
+.bild .legende svg { vertical-align: middle; }
 .bild text { fill: var(--text); }
 .bild .rahmen > rect { fill: none; stroke: var(--leise); stroke-width: 1.2; }
 .bild .rahmen-kopf { cursor: pointer; }
@@ -117,11 +122,15 @@ tr.ausserhalb td { background: #fff4e5; }
 .kurve circle.zug { fill: none; stroke: var(--akzent); stroke-width: 2; }
 .kurve text.zug { fill: var(--akzent); font-size: 0.75rem; }
 .verlauf-svg { touch-action: none; user-select: none; cursor: crosshair; }
-input.schieber { width: 8rem; vertical-align: middle; margin-left: 0.4rem; }
+input.schieber { width: 8rem; vertical-align: middle; margin: 0; }
+.schieber-rahmen { position: relative; display: inline-block; vertical-align: middle; margin-left: 0.4rem; }
+.fallmarke { position: absolute; top: -0.35rem; width: 0; height: 0.5rem; border-left: 2px dashed var(--akzent); pointer-events: auto; }
 .abweichend { color: var(--senkt); }
 .veraltet { opacity: 0.55; }
 .kurve .uebergang line { stroke: var(--senkt); stroke-width: 1.2; }
 .kurve .uebergang text { fill: var(--senkt); font-size: 0.75rem; }
+.kurve .fallwechsel line { stroke: var(--akzent); stroke-width: 1.2; stroke-dasharray: 6 4; }
+.kurve .fallwechsel text { fill: var(--akzent); font-size: 0.75rem; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
 .kurve .ende line { stroke: var(--leise); stroke-dasharray: 2 3; }
 .kurve .ende text { fill: var(--leise); font-size: 0.75rem; }
 tr.gewaehlt td { background: var(--hervor); }
@@ -150,3 +159,20 @@ table.gang tr.numerisch td.formel { font-family: system-ui, sans-serif; color: v
 .rechengang .ast { display: block; font-family: system-ui, sans-serif; font-size: 0.8rem; color: var(--leise); }
 .gang-legende { font-size: 0.85rem; color: var(--leise); margin: 0.3rem 0; }
 .eingesetzt, .naeherung { margin: 0.4rem 0; }
+
+/* Fälle (M12 Teil B): wie Nachweise, aber ohne Farbe der Verletzung. */
+.faelle details.fall { margin: 0.3rem 0; }
+.faelle details.fall > summary { cursor: pointer; }
+.faelle .aktiv { font-weight: 600; }
+.faelle details.fall.gewechselt > summary { animation: fallwechsel 1.6s ease-out; }
+@keyframes fallwechsel { from { background: var(--hervor); } to { background: transparent; } }
+ol.faelle-liste { margin: 0.2rem 0 0.4rem 1.2rem; padding: 0; font-size: 0.9em; }
+ol.faelle-liste li { color: var(--leise); }
+ol.faelle-liste li.aktiv { color: var(--text); font-weight: 600; }
+table.pruefungen ul.wechsel { margin: 0; padding-left: 1rem; }
+.faelle .segment p { margin: 0.3rem 0 0.1rem; }
+.kennlinie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.1rem 0 0.4rem; }
+svg.skizze { border: 1px solid var(--linie); background: #fff; }
+svg.skizze polyline { fill: none; stroke: var(--text); stroke-width: 1; }
+svg.skizze line.aktiv { stroke: var(--akzent); stroke-width: 3; }
+table.stuetzpunkte { font-size: 0.85em; }

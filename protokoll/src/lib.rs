@@ -13,6 +13,7 @@
 mod abgleich;
 mod antwort;
 mod bild;
+mod fall;
 mod fehler;
 mod frage;
 mod herkunft;
@@ -33,20 +34,27 @@ pub use antwort::{
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage, Rahmen,
 };
+pub use fall::{
+    Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
+    Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
+    StuetzpunktAnfrage, Vergleichsart,
+};
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{
-    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_ungleichung, zusatz_name,
+    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_fallblock,
+    zusatz_ist_ungleichung, zusatz_name,
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{
-    BlockName, Blockkennung, GroesseName, ModellName, PunktName, ReiheName, TeilName, TeilPfad,
+    BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName, TeilName,
+    TeilPfad,
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
-    RechengangAnfrage, RechengangAntwort, Schritt, Term, Wahl,
+    RechengangAnfrage, RechengangAntwort, Schritt, Term,
 };
 pub use verlauf::{
-    AmRand, FAKTOREN_SCHLUESSEL, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
+    AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
     Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL, VerlaufAnfrage,
     VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL,
 };

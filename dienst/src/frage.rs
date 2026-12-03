@@ -3,19 +3,21 @@
 use std::collections::BTreeSet;
 
 use protokoll::{
-    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Betroffen, BildAnfrage, BlockName,
-    Blockbild, Einfluss, Ergebnis, Frage, FrageFehler, GroesseName, Kennung, Liste, Nachweis,
-    NachweisStand, Reichweite, Richtung, Rolle, Spielraum, Startauskunft, Stuetze, Stuetzen,
-    Verzeichnis, Wirkform, Wirkung, Zustand,
+    Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Belegt, Betroffen, BildAnfrage,
+    BlockName, Blockbild, Einfluss, Ergebnis, FallName, Fallpruefung, Fallstand, Frage,
+    FrageFehler, GroesseName, Kennung, Liste, Nachweis, NachweisStand, Reichweite, Richtung, Rolle,
+    Segmentstand, Spielraum, Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Verzeichnis, Wirkform,
+    Wirkung, Zustand,
 };
 use wirknetz_kern::{
-    Belegung, BlockId, Blockkennung, Blockname, GepruefteFrage, GroesseId, Modell, Ort,
-    RechenFehler, Start, StrukturFehler, TypVec, ZusatzFehler, ZusatzId, Zusatzblock, lies_zahl,
+    Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId, Inhalt,
+    Kennlinie, Modell, Ort, RechenFehler, Start, StrukturFehler, TypVec, ZusatzFehler, ZusatzId,
+    Zusatzblock, Zusatzinhalt, lies_zahl,
 };
 
 use crate::bestand::{Bestand, Geladen};
 use crate::bild;
-use crate::text::{block_info, groesse_info, zusatz_info};
+use crate::text::{block_info, fallgleichung, fallvergleich, groesse_info, zusatz_info};
 
 impl Bestand {
     /// Stellt eine Frage. Jede Kennung wird gegen das Modell geprüft, jede Zahl mit der
@@ -259,13 +261,13 @@ impl<'g> Uebersetzer<'g> {
                     self.verzeichnis_z
                         .iter()
                         .filter_map(|id| self.zusatz.get(*id))
-                        .map(zusatz_info),
+                        .map(|b| zusatz_info(modell, b)),
                 )
                 .collect(),
         }
     }
 
-    fn modell(&self) -> &'static Modell {
+    pub(crate) fn modell(&self) -> &'static Modell {
         self.geladen.modell
     }
 
@@ -324,6 +326,35 @@ impl<'g> Uebersetzer<'g> {
         })
     }
 
+    fn stand(
+        &mut self,
+        bewertung: Result<&wirknetz_kern::Bewertung, &wirknetz_kern::NachweisFehler>,
+    ) -> Result<NachweisStand, FrageFehler> {
+        Ok(match bewertung {
+            Ok(wirknetz_kern::Bewertung::Auslastung(r)) => {
+                NachweisStand::Bewertet(protokoll::Bewertung::Auslastung(Reichweite {
+                    links: r.links(),
+                    rechts: r.rechts(),
+                    auslastung: r.auslastung(),
+                    zustand: zustand(r.zustand()),
+                    abstaende: self.abstaende(r.abstaende())?,
+                }))
+            }
+            Ok(wirknetz_kern::Bewertung::Abstand(s)) => {
+                NachweisStand::Bewertet(protokoll::Bewertung::Abstand(Spielraum {
+                    links: s.links(),
+                    rechts: s.rechts(),
+                    abstand: s.abstand(),
+                    zustand: zustand(s.zustand()),
+                    abstaende: self.abstaende(s.grenzabstaende())?,
+                }))
+            }
+            Err(f) => NachweisStand::NichtBewertbar {
+                text: f.to_string(),
+            },
+        })
+    }
+
     fn nachweise(
         &mut self,
         antwort: &wirknetz_kern::Antwort,
@@ -332,35 +363,85 @@ impl<'g> Uebersetzer<'g> {
             .nachweise()
             .iter()
             .map(|n| {
-                let stand = match n.bewertung() {
-                    Ok(wirknetz_kern::Bewertung::Auslastung(r)) => {
-                        NachweisStand::Bewertet(protokoll::Bewertung::Auslastung(Reichweite {
-                            links: r.links(),
-                            rechts: r.rechts(),
-                            auslastung: r.auslastung(),
-                            zustand: zustand(r.zustand()),
-                            abstaende: self.abstaende(r.abstaende())?,
-                        }))
-                    }
-                    Ok(wirknetz_kern::Bewertung::Abstand(s)) => {
-                        NachweisStand::Bewertet(protokoll::Bewertung::Abstand(Spielraum {
-                            links: s.links(),
-                            rechts: s.rechts(),
-                            abstand: s.abstand(),
-                            zustand: zustand(s.zustand()),
-                            abstaende: self.abstaende(s.grenzabstaende())?,
-                        }))
-                    }
-                    Err(f) => NachweisStand::NichtBewertbar {
-                        text: f.to_string(),
-                    },
-                };
                 Ok(Nachweis {
+                    stand: self.stand(n.bewertung())?,
                     block: self.b(n.block())?,
-                    stand,
                 })
             })
             .collect::<Result<Vec<_>, FrageFehler>>()
+    }
+
+    /// Die Fälle eines Fallblocks, des Modells oder der Frage.
+    pub(crate) fn faelle_von(&self, block: Blockkennung) -> Option<&'g Faelle> {
+        faelle_von(self.modell(), Some(self.zusatz), block)
+    }
+
+    /// Eine Kennlinie, des Modells oder der Frage.
+    pub(crate) fn kennlinie_von(&self, block: Blockkennung) -> Option<&'g Kennlinie> {
+        match block {
+            Blockkennung::Modell(id) => match self.modell().block(id)?.inhalt() {
+                Inhalt::Kennlinie(k) => Some(k),
+                _ => None,
+            },
+            Blockkennung::Zusatz(id) => match self.zusatz.get(id)?.inhalt() {
+                Zusatzinhalt::Kennlinie(k) => Some(k),
+                Zusatzinhalt::Gleichung { .. }
+                | Zusatzinhalt::Ungleichung { .. }
+                | Zusatzinhalt::Faelle(_)
+                | Zusatzinhalt::Abhaengigkeit { .. }
+                | Zusatzinhalt::Richtung { .. }
+                | Zusatzinhalt::Staerke { .. } => None,
+            },
+        }
+    }
+
+    /// Name eines Falls.
+    pub(crate) fn fall(&self, block: Blockkennung, nummer: usize) -> Result<FallName, FrageFehler> {
+        let fall = self
+            .faelle_von(block)
+            .and_then(|f| f.fall(nummer))
+            .ok_or_else(intern)?;
+        Ok(FallName::neu(fall.name()))
+    }
+
+    fn fallstand(&mut self, f: &wirknetz_kern::Fallstand) -> Result<Fallstand, FrageFehler> {
+        let modell = self.modell();
+        let faelle = self.faelle_von(f.block()).ok_or_else(intern)?;
+        let aktiv = faelle.fall(f.aktiv()).ok_or_else(intern)?;
+        let pruefungen = self.liste(f.pruefungen(), |s, p| {
+            let fall = faelle.fall(p.fall()).ok_or_else(intern)?;
+            let vergleich = fall
+                .bedingung()
+                .vergleiche()
+                .get(p.vergleich())
+                .ok_or_else(intern)?;
+            Ok(Fallpruefung {
+                fall: FallName::neu(fall.name()),
+                vergleich: fallvergleich(modell, vergleich),
+                stand: s.stand(p.bewertung())?,
+            })
+        })?;
+        Ok(Fallstand {
+            block: self.b(f.block())?,
+            aktiv: FallName::neu(aktiv.name()),
+            gleichung: fallgleichung(modell, aktiv),
+            pruefungen,
+        })
+    }
+
+    fn segmentstand(
+        &mut self,
+        s: &wirknetz_kern::Segmentstand,
+    ) -> Result<Segmentstand, FrageFehler> {
+        let k = self.kennlinie_von(s.block()).ok_or_else(intern)?;
+        let punkt = |(x, y): (f64, f64)| Stuetzpunkt { x, y };
+        Ok(Segmentstand {
+            block: self.b(s.block())?,
+            x: self.g(k.x())?,
+            y: self.g(k.y())?,
+            von: punkt(s.von()),
+            bis: punkt(s.bis()),
+        })
     }
 
     /// Nimmt die Größen und Blöcke des Ausschnitts ins Verzeichnis auf, wenn er klein genug
@@ -440,6 +521,8 @@ impl<'g> Uebersetzer<'g> {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let nachweise = self.nachweise(antwort)?;
+        let faelle = self.liste(antwort.faelle(), Self::fallstand)?;
+        let segmente = self.liste(antwort.segmente(), Self::segmentstand)?;
         self.merke_ausschnitt(geprueft);
         let ungenutzte_zusatzbloecke = geprueft
             .ungenutzte_zusatzbloecke()
@@ -460,6 +543,8 @@ impl<'g> Uebersetzer<'g> {
             ergebnisse,
             stuetzen,
             nachweise,
+            faelle,
+            segmente,
             verzeichnis,
             ungenutzte_zusatzbloecke,
         })
@@ -530,6 +615,30 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
     }
 }
 
+/// Die Fälle eines Fallblocks, des Modells oder einer Frage.
+pub(crate) fn faelle_von<'m>(
+    modell: &'m Modell,
+    zusatz: Option<&'m TypVec<ZusatzId, Zusatzblock>>,
+    block: Blockkennung,
+) -> Option<&'m Faelle> {
+    match block {
+        Blockkennung::Modell(id) => match modell.block(id)?.inhalt() {
+            Inhalt::Faelle(f) => Some(f),
+            _ => None,
+        },
+        Blockkennung::Zusatz(id) => match zusatz?.get(id)?.inhalt() {
+            Zusatzinhalt::Faelle(f) => Some(f),
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Ungleichung { .. }
+            | Zusatzinhalt::Kennlinie(_)
+            | Zusatzinhalt::Abhaengigkeit { .. }
+            | Zusatzinhalt::Richtung { .. }
+            | Zusatzinhalt::Staerke { .. } => None,
+        },
+    }
+}
+
+/// Fehler des Rechnens auf der Leitung.
 pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     let text = f.to_string();
     let rechnen = |groessen: &[&String], bloecke: &[&Blockname]| FrageFehler::Rechnen {
@@ -545,20 +654,56 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         RechenFehler::KeineLoesung {
             bloecke,
             ohne_bereich,
+            erster,
             ..
         } => {
+            // Trifft am ersten Start kein Fall zu, springt ein Fall oder liegt eine Größe
+            // außerhalb einer Kennlinie, ist das die Auskunft, nicht die Anläufe.
+            if matches!(
+                erster.as_ref(),
+                RechenFehler::KeinFall { .. }
+                    | RechenFehler::Fallsprung { .. }
+                    | RechenFehler::AusserhalbKennlinie { .. }
+            ) {
+                return rechen_fehler(erster);
+            }
             let g: Vec<&String> = ohne_bereich.iter().collect();
             let b: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&g, &b)
         }
-        RechenFehler::KeineGleichung { block } | RechenFehler::Fallsprung { block, .. } => {
-            rechnen(&[], &[block])
-        }
-        RechenFehler::AusserhalbKennlinie { block, groesse, .. } => rechnen(&[groesse], &[block]),
-        RechenFehler::KeinFall { block, werte, .. } => {
-            let g: Vec<&String> = werte.iter().map(|(n, _)| n).collect();
-            rechnen(&g, &[block])
-        }
+        RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
+        RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
+            block: kennung(block),
+            von: FallName::neu(von.as_str()),
+            nach: FallName::neu(nach.as_str()),
+        },
+        RechenFehler::AusserhalbKennlinie {
+            block,
+            groesse,
+            wert,
+            von,
+            bis,
+        } => FrageFehler::AusserhalbKennlinie {
+            block: kennung(block),
+            groesse: GroesseName::neu(groesse.as_str()),
+            wert: *wert,
+            bereich: protokoll::Bereich {
+                unten: *von,
+                oben: *bis,
+            },
+        },
+        RechenFehler::KeinFall {
+            block,
+            werte,
+            mit_sonst,
+        } => FrageFehler::KeinFall {
+            block: kennung(block),
+            werte: Liste::aus(werte.iter().map(|(n, w)| Belegt {
+                groesse: GroesseName::neu(n.as_str()),
+                wert: *w,
+            })),
+            ohne_sonst: !mit_sonst,
+        },
         RechenFehler::NichtAuswertbar { bloecke, .. }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {

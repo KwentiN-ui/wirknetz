@@ -1,0 +1,9 @@
+# Abnahme 6 des Kernauftrags M12: Im Fall "wenn x < 1" liegt die Lösung bei x >= 1, im Fall
+# "sonst" bei x < 1. Für s = 5 gibt es keine Lösung, der Löser springt zwischen den Fällen.
+groesse x [1] 0..20
+groesse y [1] -20..20
+groesse s [1]
+faelle S:
+  wenn x < 1: y = 0
+  sonst: y = 10
+block Summe: x + y = s

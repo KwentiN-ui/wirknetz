@@ -321,6 +321,21 @@ fn reichweitensatz(
     }
 }
 
+/// Zahl wie [`zahl`], ohne Nullen am Ende der Mantisse: `2`, `0.125`, `210e9`.
+#[must_use]
+pub fn knapp(x: f64) -> String {
+    let text = zahl(x);
+    let (mantisse, exponent) = text
+        .split_once('e')
+        .map_or((text.as_str(), None), |(m, e)| (m, Some(e)));
+    let mantisse = if mantisse.contains('.') {
+        mantisse.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        mantisse
+    };
+    exponent.map_or_else(|| mantisse.to_owned(), |e| format!("{mantisse}e{e}"))
+}
+
 /// Zahl für einen Satz: drei geltende Stellen ohne Nullen am Ende, mit Dezimalkomma,
 /// etwa `1,85`, `0,0914`, `20`. Außerhalb von 1e-3 bis 1e5 wie [`zahl`] mit Komma.
 #[must_use]

@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::fall::{Blockinhalt, Fallstand, Segmentstand};
 use crate::herkunft::Herkunft;
 use crate::kennung::{BlockName, Blockkennung, GroesseName, ModellName, PunktName};
 
@@ -118,17 +119,24 @@ pub enum BlockForm {
     Gleichung,
     /// Ungleichung.
     Ungleichung,
+    /// Fallblock oder Stufentabelle: je Fall eine Gleichung.
+    Fallblock,
+    /// Kennlinie aus Stützpunkten.
+    Kennlinie,
 }
 
 /// Was der Browser über einen Block zeigt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BlockInfo {
     /// Name, mit Herkunft (Modell oder Zusatzblock).
     pub name: Blockkennung,
     /// Wissensform.
     pub form: BlockForm,
-    /// Inhalt als Text, etwa `W = b*h^2/6`.
+    /// Inhalt als Text in einer Zeile, etwa `W = b*h^2/6`; bei Fallblock und Kennlinie eine
+    /// Zusammenfassung zum Suchen.
     pub formel: String,
+    /// Fälle oder Kennlinie, sonst nur die Formel.
+    pub inhalt: Blockinhalt,
     /// Herkunft aus Teilen; ein Zusatzblock steht direkt in der Frage.
     pub herkunft: Herkunft,
 }
@@ -463,6 +471,10 @@ pub struct Antwort {
     pub stuetzen: Vec<Stuetzen>,
     /// Reichweite je Nachweis.
     pub nachweise: Vec<Nachweis>,
+    /// Stand je Fallblock des Ausschnitts.
+    pub faelle: Liste<Fallstand>,
+    /// Aktives Segment je Kennlinie des Ausschnitts.
+    pub segmente: Liste<Segmentstand>,
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
     /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
     pub ungenutzte_zusatzbloecke: Vec<BlockName>,

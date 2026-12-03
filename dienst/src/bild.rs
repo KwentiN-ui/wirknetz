@@ -12,8 +12,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use protokoll::{
-    BildRolle, Blockbild, GRENZE_BILD, GroesseName, Kante, Kasten, Knoten, KnotenArt, KnotenNr,
-    Lage, Rahmen, TeilName, TeilPfad, pfad_aus,
+    BildRolle, BlockForm, Blockbild, GRENZE_BILD, GroesseName, Kante, Kasten, Knoten, KnotenArt,
+    KnotenNr, Lage, Rahmen, TeilName, TeilPfad, pfad_aus,
 };
 use wirknetz_kern::{Blockkennung, GepruefteFrage, GroesseId, Modell, Struktur, TeilId};
 
@@ -650,7 +650,34 @@ impl<'a, 'm> Bild<'a, 'm> {
                     Blockkennung::Modell(id) => self.modell.block_herkunft(id)?.name().to_owned(),
                     Blockkennung::Zusatz(_) => name.name().to_string(),
                 };
-                KnotenArt::Block { name, kurz }
+                let form = match b {
+                    Blockkennung::Modell(id) => match self.modell.block(id)?.inhalt() {
+                        wirknetz_kern::Inhalt::Faelle(_) => BlockForm::Fallblock,
+                        wirknetz_kern::Inhalt::Kennlinie(_) => BlockForm::Kennlinie,
+                        wirknetz_kern::Inhalt::Ungleichung { .. } => BlockForm::Ungleichung,
+                        wirknetz_kern::Inhalt::Abhaengigkeit { .. } => BlockForm::Abhaengigkeit,
+                        wirknetz_kern::Inhalt::Richtung { .. } => BlockForm::Waage,
+                        wirknetz_kern::Inhalt::Staerke { .. } => BlockForm::Staerke,
+                        wirknetz_kern::Inhalt::Gleichung { .. }
+                        | wirknetz_kern::Inhalt::Katalogspalte { .. } => BlockForm::Gleichung,
+                    },
+                    Blockkennung::Zusatz(id) => {
+                        match self.frage.zusatzbloecke().get(id)?.inhalt() {
+                            wirknetz_kern::Zusatzinhalt::Faelle(_) => BlockForm::Fallblock,
+                            wirknetz_kern::Zusatzinhalt::Kennlinie(_) => BlockForm::Kennlinie,
+                            wirknetz_kern::Zusatzinhalt::Ungleichung { .. } => {
+                                BlockForm::Ungleichung
+                            }
+                            wirknetz_kern::Zusatzinhalt::Gleichung { .. } => BlockForm::Gleichung,
+                            wirknetz_kern::Zusatzinhalt::Abhaengigkeit { .. } => {
+                                BlockForm::Abhaengigkeit
+                            }
+                            wirknetz_kern::Zusatzinhalt::Richtung { .. } => BlockForm::Waage,
+                            wirknetz_kern::Zusatzinhalt::Staerke { .. } => BlockForm::Staerke,
+                        }
+                    }
+                };
+                KnotenArt::Block { name, kurz, form }
             }
         })
     }
