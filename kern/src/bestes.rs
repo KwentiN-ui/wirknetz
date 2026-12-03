@@ -33,8 +33,12 @@ use qp::{Bedingung, QpLoesung};
 /// Höchstzahl der Schritte einer Suche; danach endet sie mit [`Bestes::Schrittgrenze`].
 pub const GRENZE_SCHRITTE: usize = 500;
 
-/// Hinweis, den jedes Ergebnis trägt.
-pub const HINWEIS_LOKAL: &str = "lokal, vom Arbeitspunkt aus";
+/// Wofür ein Ergebnis gilt. Der Kern behauptet nie ein globales Optimum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Guete {
+    /// Lokal, vom Arbeitspunkt aus.
+    LokalVomArbeitspunkt,
+}
 
 /// Kleinster Vertrauensbereich im Maß der Wertart; darunter endet die Suche.
 const KLEINSTER_BEREICH: f64 = 1e-10;
@@ -377,6 +381,14 @@ pub enum Bindend {
         /// Einfluss des Rands auf das Ziel.
         preis: Einfluss,
     },
+    /// Eine Grenze der Lösbarkeit: Jenseits hat das Netz keine Lösung, etwa weil eine
+    /// Unbekannte ihren Bereich verlässt. Ohne Preis.
+    Loesbarkeit {
+        /// Nummer des Lastfalls, ab 0.
+        lastfall: usize,
+        /// Der Grund.
+        grenze: Loesbarkeitsgrenze,
+    },
     /// Eine Fallgrenze: Jenseits gilt in einem Fallblock ein anderer Fall, und das Ziel
     /// wird dort nicht besser.
     Fallgrenze {
@@ -389,6 +401,63 @@ pub enum Bindend {
         /// Fall jenseits der Grenze, ab 0.
         nachbar: usize,
     },
+}
+
+/// Woran die Lösbarkeit jenseits des Ergebnisses scheitert.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Loesbarkeitsgrenze {
+    /// Eine Unbekannte verlässt dort ihren Bereich.
+    Bereich {
+        /// Die Unbekannte.
+        groesse: GroesseId,
+        /// Welche Seite ihres Bereichs.
+        rand: Rand,
+    },
+    /// Ein anderer Grund; der Fehler nennt die Blöcke oder den Teil.
+    Fehler(RechenFehler),
+}
+
+impl Loesbarkeitsgrenze {
+    fn aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Self {
+        match bereich_aus(frage, fehler) {
+            Some((groesse, rand)) => Self::Bereich { groesse, rand },
+            None => Self::Fehler(fehler.clone()),
+        }
+    }
+}
+
+/// Unbekannte und Bereichsseite, wenn ein Bereich der Grund des Fehlers ist.
+fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(GroesseId, Rand)> {
+    match fehler {
+        RechenFehler::AusserhalbBereich {
+            name, wert, untere, ..
+        } => {
+            let rand = if wert < untere {
+                Rand::Unten
+            } else {
+                Rand::Oben
+            };
+            Some((frage.groesse_id(name)?, rand))
+        }
+        RechenFehler::KeineKonvergenz { am_rand, .. } => {
+            let (name, rand) = am_rand.first()?;
+            Some((frage.groesse_id(name)?, *rand))
+        }
+        RechenFehler::KeineLoesung { erster, .. } => bereich_aus(frage, erster),
+        RechenFehler::FehlenderWert { .. }
+        | RechenFehler::NichtEndlich { .. }
+        | RechenFehler::NichtPositiv { .. }
+        | RechenFehler::KeineGleichung { .. }
+        | RechenFehler::NichtAuswertbar { .. }
+        | RechenFehler::Singulaer { .. }
+        | RechenFehler::Fallsprung { .. }
+        | RechenFehler::KeinFall { .. }
+        | RechenFehler::AusserhalbKennlinie { .. }
+        | RechenFehler::OhneBezug { .. }
+        | RechenFehler::NichtInMenge { .. }
+        | RechenFehler::WahlFehlt { .. }
+        | RechenFehler::Intern => None,
+    }
 }
 
 /// Ein am Ergebnis verletzter Nachweis.
@@ -430,7 +499,7 @@ pub struct NichtErfuellbar {
     pub loesungen: u64,
 }
 
-/// Ergebnis einer Suche. Jedes gilt lokal, vom Arbeitspunkt aus ([`HINWEIS_LOKAL`]).
+/// Ergebnis einer Suche. Jedes gilt lokal, vom Arbeitspunkt aus ([`Guete`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Bestes {
     /// Ein lokal bester zulässiger Ort.
@@ -443,10 +512,10 @@ pub enum Bestes {
 }
 
 impl Bestes {
-    /// Jedes Ergebnis gilt lokal, vom Arbeitspunkt aus.
+    /// Wofür das Ergebnis gilt: immer lokal, vom Arbeitspunkt aus.
     #[must_use]
-    pub fn hinweis(&self) -> &'static str {
-        HINWEIS_LOKAL
+    pub fn guete(&self) -> Guete {
+        Guete::LokalVomArbeitspunkt
     }
 
     /// Der Ort des Ergebnisses.
@@ -585,6 +654,9 @@ pub struct Suche<'f, 'm> {
     ziel_vorher: f64,
     /// Fälle des zuletzt abgelehnten Probepunkts, je Lastfall.
     abgelehnt_faelle: Option<Vec<Vec<Fallwahl>>>,
+    /// Fehler des zuletzt abgelehnten Probepunkts ohne Lösung seit dem letzten angenommenen
+    /// Schritt, mit Lastfall.
+    abgelehnt_fehler: Option<(usize, RechenFehler)>,
     /// Multiplikatoren des letzten zulässigen quadratischen Programms.
     letzte_lambda: Option<Vec<f64>>,
     ende: Option<Bestes>,
@@ -637,6 +709,7 @@ impl<'f, 'm> Suche<'f, 'm> {
             schritte: 0,
             loesungen,
             abgelehnt_faelle: None,
+            abgelehnt_fehler: None,
             letzte_lambda: None,
             ende: None,
         })
@@ -770,11 +843,20 @@ impl<'f, 'm> Suche<'f, 'm> {
             .collect()
     }
 
-    fn lehne_ab(&mut self, d: &[f64], probe: Option<&Auswertung>) {
+    fn lehne_ab(&mut self, d: &[f64], probe: Result<&Auswertung, Option<&Probefehler>>) {
         self.bereich = 0.5 * self.bereich.min(groesste(d));
         self.abgelehnt_faelle = probe
+            .ok()
             .map(|p| p.faelle.clone())
             .filter(|f| *f != self.aktuell.faelle);
+        // Ein gescheitertes quadratisches Programm ändert nichts an der letzten Probe.
+        match probe {
+            Err(Some(Probefehler::Rechnen(e))) => self.abgelehnt_fehler = Some((0, e.clone())),
+            Ok(_) | Err(Some(Probefehler::Nachweis(_) | Probefehler::Intern)) => {
+                self.abgelehnt_fehler = None;
+            }
+            Err(None) => {}
+        }
     }
 
     /// Schritt bei zulässigem Ort: quadratisches Programm um das Ziel.
@@ -784,7 +866,7 @@ impl<'f, 'm> Suche<'f, 'm> {
         bedingungen.extend(self.kasten(0, true));
         let Ok(QpLoesung { d, lambda }) = qp::loese(&self.b, &self.aktuell.grad_f, &bedingungen)
         else {
-            self.lehne_ab(&[self.bereich], None);
+            self.lehne_ab(&[self.bereich], Err(None));
             return (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_gefunden());
         };
         let lambda_neben: Vec<f64> = lambda.iter().take(zahl_neben).copied().collect();
@@ -841,14 +923,15 @@ impl<'f, 'm> Suche<'f, 'm> {
                 }
                 self.aktuell = p;
                 self.abgelehnt_faelle = None;
+                self.abgelehnt_fehler = None;
                 None
             }
             Ok(p) => {
-                self.lehne_ab(&d, Some(&p));
+                self.lehne_ab(&d, Ok(&p));
                 (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_gefunden())
             }
-            Err(_) => {
-                self.lehne_ab(&d, None);
+            Err(e) => {
+                self.lehne_ab(&d, Err(Some(&e)));
                 (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_gefunden())
             }
         }
@@ -885,7 +968,7 @@ impl<'f, 'm> Suche<'f, 'm> {
             *x = 1.0;
         }
         let Ok(QpLoesung { d: ds, .. }) = qp::loese(&g_matrix, &g, &bedingungen) else {
-            self.lehne_ab(&[self.bereich], None);
+            self.lehne_ab(&[self.bereich], Err(None));
             return (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_nicht_erfuellbar());
         };
         let d: Vec<f64> = ds.iter().take(n).copied().collect();
@@ -901,14 +984,15 @@ impl<'f, 'm> Suche<'f, 'm> {
                 }
                 self.aktuell = p;
                 self.abgelehnt_faelle = None;
+                self.abgelehnt_fehler = None;
                 None
             }
             Ok(p) => {
-                self.lehne_ab(&d, Some(&p));
+                self.lehne_ab(&d, Ok(&p));
                 (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_nicht_erfuellbar())
             }
-            Err(_) => {
-                self.lehne_ab(&d, None);
+            Err(e) => {
+                self.lehne_ab(&d, Err(Some(&e)));
                 (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_nicht_erfuellbar())
             }
         }
@@ -1092,6 +1176,12 @@ impl<'f, 'm> Suche<'f, 'm> {
                     preis: Einfluss::aus_roh(richtung * unten, mass_ziel, mass),
                 });
             }
+        }
+        if let Some((lastfall, fehler)) = &self.abgelehnt_fehler {
+            bindend.push(Bindend::Loesbarkeit {
+                lastfall: *lastfall,
+                grenze: Loesbarkeitsgrenze::aus(self.frage.frage, fehler),
+            });
         }
         if let Some(nachbar) = &self.abgelehnt_faelle {
             for (k, (hier, dort)) in self.aktuell.faelle.iter().zip(nachbar).enumerate() {
