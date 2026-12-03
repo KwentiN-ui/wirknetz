@@ -1046,21 +1046,25 @@ pub(crate) fn lies_vergleich(
     Ok(Some(inhalt))
 }
 
-fn liste(bauer: &ModellBauer, text: &str) -> Result<Vec<crate::id::GroesseId>, LeseUrsache> {
+fn liste(
+    finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
+    text: &str,
+) -> Result<Vec<crate::id::GroesseId>, LeseUrsache> {
     text.split(',')
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .map(|name| {
-            bauer
-                .groesse_id(name)
-                .ok_or_else(|| LeseUrsache::UnbekannteGroesse {
-                    name: name.to_owned(),
-                })
+            finde(name).ok_or_else(|| LeseUrsache::UnbekannteGroesse {
+                name: name.to_owned(),
+            })
         })
         .collect()
 }
 
-fn staerke(bauer: &ModellBauer, text: &str) -> Result<Vec<StaerkePort>, LeseUrsache> {
+fn staerke(
+    finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
+    text: &str,
+) -> Result<Vec<StaerkePort>, LeseUrsache> {
     text.split('*')
         .map(str::trim)
         .filter(|g| !g.is_empty())
@@ -1078,42 +1082,49 @@ fn staerke(bauer: &ModellBauer, text: &str) -> Result<Vec<StaerkePort>, LeseUrsa
                 }
                 None => (glied, 1.0),
             };
-            let groesse = bauer
-                .groesse_id(name)
-                .ok_or_else(|| LeseUrsache::UnbekannteGroesse {
-                    name: name.to_owned(),
-                })?;
+            let groesse = finde(name).ok_or_else(|| LeseUrsache::UnbekannteGroesse {
+                name: name.to_owned(),
+            })?;
             Ok(StaerkePort { groesse, exponent })
         })
         .collect()
 }
 
-fn lies_block(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
-    let (name, text) = name_und_rest(rest)?;
-    let finde = |name: &str| bauer.groesse_id(name);
-    let inhalt = if let Some(inhalt) = lies_vergleich(text, &finde)? {
+/// Liest den Inhalt einer `block`-Zeile nach dem Doppelpunkt: Gleichung, Ungleichung,
+/// `abhaengig`, `waage` oder `staerke`. `None` für einen anderen Text.
+pub(crate) fn lies_inhalt(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
+) -> Result<Option<Inhalt>, LeseUrsache> {
+    Ok(Some(if let Some(inhalt) = lies_vergleich(text, finde)? {
         inhalt
     } else if let Some(liste_text) = nach_schluesselwort(text, "abhaengig") {
         Inhalt::Abhaengigkeit {
-            ports: liste(bauer, liste_text)?,
+            ports: liste(finde, liste_text)?,
         }
     } else if let Some(seiten) = nach_schluesselwort(text, "waage") {
         let (links, rechts) = seiten
             .split_once('|')
             .ok_or(LeseUrsache::WaageOhneTrenner)?;
         Inhalt::Richtung {
-            links: liste(bauer, links)?,
-            rechts: liste(bauer, rechts)?,
+            links: liste(finde, links)?,
+            rechts: liste(finde, rechts)?,
         }
     } else if let Some(glieder) = nach_schluesselwort(text, "staerke") {
         Inhalt::Staerke {
-            ports: staerke(bauer, glieder)?,
+            ports: staerke(finde, glieder)?,
         }
     } else {
-        return Err(LeseUrsache::UnbekannterInhalt {
-            text: text.to_owned(),
-        });
-    };
+        return Ok(None);
+    }))
+}
+
+fn lies_block(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
+    let (name, text) = name_und_rest(rest)?;
+    let finde = |name: &str| bauer.groesse_id(name);
+    let inhalt = lies_inhalt(text, &finde)?.ok_or_else(|| LeseUrsache::UnbekannterInhalt {
+        text: text.to_owned(),
+    })?;
     bauer.block(name, inhalt)?;
     Ok(())
 }
@@ -1145,7 +1156,7 @@ fn lies_punkt(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
 
 fn lies_daten(rest: &str, bauer: &mut ModellBauer) -> Result<(), LeseUrsache> {
     let (name, text) = name_und_rest(rest)?;
-    let spalten = liste(bauer, text)?;
+    let spalten = liste(&|n| bauer.groesse_id(n), text)?;
     bauer.datenreihe(name, spalten)?;
     Ok(())
 }

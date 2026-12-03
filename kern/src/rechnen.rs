@@ -2374,7 +2374,7 @@ fn im_rauschen(reste: &[Rest]) -> bool {
 
 /// Löst `a x = b` durch Gauß-Elimination mit Spaltenpivot. `None` bei singulärer Matrix
 /// oder unpassenden Maßen. Ohne Indexzugriff, der paniken kann.
-fn loese_linear(mut a: Vec<Vec<f64>>, b: Vec<f64>) -> Option<Vec<f64>> {
+pub(crate) fn loese_linear(mut a: Vec<Vec<f64>>, b: Vec<f64>) -> Option<Vec<f64>> {
     let n = b.len();
     if a.len() != n || a.iter().any(|r| r.len() != n) {
         return None;

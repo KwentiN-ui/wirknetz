@@ -89,9 +89,10 @@ impl<V: Kennung, N: Copy> Csr<V, N> {
 
 /// Strukturgraph eines Modells: Gleichungs-Blöcke und ihre Größen.
 ///
-/// Nur Blöcke mit Inhalt `Gleichung` und Fallblöcke gehen ein. Abhängigkeit, Waage, Stärke
-/// und Ungleichung legen keinen Wert fest und bleiben in der Strukturanalyse
-/// unberücksichtigt. Von einem Fallblock gehen nur die Größen seiner Gleichungen in die
+/// Alle Blöcke außer Ungleichungen gehen ein, jede Wissensform: Ein Block bestimmt seine
+/// zugeordnete Größe aus seinen anderen, ob mit Zahl (Gleichung, Fallblock, Kennlinie,
+/// Stärke) oder nur der Richtung nach (Waage, Abhängigkeit). Ungleichungen legen keinen
+/// Wert fest und bleiben in der Strukturanalyse unberücksichtigt. Von einem Fallblock gehen nur die Größen seiner Gleichungen in die
 /// Nachbarschaft ein; Größen, die nur in seinen Bedingungen stehen, werden nie ihm
 /// zugeordnet, gehören aber zum Ausschnitt.
 #[derive(Debug, Clone)]
@@ -111,7 +112,11 @@ impl<'m> Struktur<'m> {
         let mut nur_bedingung = HashMap::new();
         for (id, block) in modell.bloecke().iter() {
             match block.inhalt() {
-                Inhalt::Gleichung { .. } | Inhalt::Kennlinie(_) | Inhalt::Staerke { .. } => {
+                Inhalt::Gleichung { .. }
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Staerke { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Abhaengigkeit { .. } => {
                     paare_b.extend(block.ports().into_iter().map(|g| (id, g)));
                 }
                 Inhalt::Faelle(faelle) => {
@@ -121,9 +126,7 @@ impl<'m> Struktur<'m> {
                         nur_bedingung.insert(id, nur);
                     }
                 }
-                Inhalt::Abhaengigkeit { .. }
-                | Inhalt::Richtung { .. }
-                | Inhalt::Ungleichung { .. } => {}
+                Inhalt::Ungleichung { .. } => {}
             }
         }
         let paare_g: Vec<(GroesseId, BlockId)> = paare_b.iter().map(|&(b, g)| (g, b)).collect();
@@ -318,7 +321,10 @@ fn nachweis_ports(
                 Zusatzinhalt::Ungleichung { .. } => Ok(eintrag.ports().to_vec()),
                 Zusatzinhalt::Gleichung { .. }
                 | Zusatzinhalt::Faelle(_)
-                | Zusatzinhalt::Kennlinie(_) => Err(StrukturFehler::KeineUngleichung {
+                | Zusatzinhalt::Kennlinie(_)
+                | Zusatzinhalt::Abhaengigkeit { .. }
+                | Zusatzinhalt::Richtung { .. }
+                | Zusatzinhalt::Staerke { .. } => Err(StrukturFehler::KeineUngleichung {
                     block: Blockname::Zusatz(eintrag.name().to_owned()),
                 }),
             }
@@ -366,7 +372,10 @@ fn bedingungsgroessen(
             Some(
                 Zusatzinhalt::Gleichung { .. }
                 | Zusatzinhalt::Ungleichung { .. }
-                | Zusatzinhalt::Kennlinie(_),
+                | Zusatzinhalt::Kennlinie(_)
+                | Zusatzinhalt::Abhaengigkeit { .. }
+                | Zusatzinhalt::Richtung { .. }
+                | Zusatzinhalt::Staerke { .. },
             )
             | None => Vec::new(),
         },
@@ -824,28 +833,73 @@ impl<'m> GepruefteFrage<'m> {
     /// Blöcke, sonst zusätzlich linear im Weg.
     #[must_use]
     pub fn schwaechste_form(&self, ziel: GroesseId) -> Option<(Wissensform, Vec<Blockkennung>)> {
-        let alle_verlauf = self
-            .teile
-            .iter()
-            .flat_map(Teil::bloecke)
-            .all(|b| self.wissensform(b) == Some(Wissensform::Verlauf));
-        if alle_verlauf {
+        if self.schwaechste_im_ausschnitt() == Wissensform::Verlauf {
             return self
                 .unbekannte()
                 .any(|g| g == ziel)
                 .then(|| (Wissensform::Verlauf, Vec::new()));
         }
+        let mut form = Wissensform::Verlauf;
+        let mut bloecke = Vec::new();
+        for block in self.bloecke_auf_dem_weg(ziel)? {
+            let f = self.wissensform(block)?;
+            if f < form {
+                form = f;
+                bloecke.clear();
+            }
+            if f == form && f < Wissensform::Verlauf {
+                bloecke.push(block);
+            }
+        }
+        Some((form, bloecke))
+    }
+
+    /// Die schwächste Wissensform aller Blöcke im Ausschnitt; [`Wissensform::Verlauf`] für
+    /// einen leeren Ausschnitt.
+    #[must_use]
+    pub fn schwaechste_im_ausschnitt(&self) -> Wissensform {
+        self.teile
+            .iter()
+            .flat_map(Teil::bloecke)
+            .filter_map(|b| self.wissensform(b))
+            .min()
+            .unwrap_or(Wissensform::Verlauf)
+    }
+
+    /// Die Blöcke, von denen `ziel` abhängt, in Lösungsreihenfolge; `None`, wenn `ziel`
+    /// keine Unbekannte ist. Linear im Ausschnitt.
+    #[must_use]
+    pub fn bloecke_auf_dem_weg(&self, ziel: GroesseId) -> Option<Vec<Blockkennung>> {
+        let besucht = self.teile_auf_dem_weg(&[ziel])?;
+        Some(
+            self.teile
+                .iter()
+                .zip(&besucht)
+                .filter(|(_, b)| **b)
+                .flat_map(|(t, _)| t.bloecke())
+                .collect(),
+        )
+    }
+
+    /// Je Teil, ob eines der `ziele` von ihm abhängt; `None`, wenn ein Ziel keine
+    /// Unbekannte ist.
+    fn teile_auf_dem_weg(&self, ziele: &[GroesseId]) -> Option<Vec<bool>> {
         let teil_von: HashMap<GroesseId, usize> = self
             .teile
             .iter()
             .enumerate()
             .flat_map(|(i, t)| t.groessen().map(move |g| (g, i)))
             .collect();
-        let start = *teil_von.get(&ziel)?;
         let mut besucht = vec![false; self.teile.len()];
-        let mut offen = vec![start];
-        if let Some(b) = besucht.get_mut(start) {
-            *b = true;
+        let mut offen = Vec::new();
+        for ziel in ziele {
+            let start = *teil_von.get(ziel)?;
+            if let Some(b) = besucht.get_mut(start)
+                && !*b
+            {
+                *b = true;
+                offen.push(start);
+            }
         }
         while let Some(i) = offen.pop() {
             for block in self.teile.get(i).into_iter().flat_map(Teil::bloecke) {
@@ -860,21 +914,51 @@ impl<'m> GepruefteFrage<'m> {
                 }
             }
         }
-        let mut form = Wissensform::Verlauf;
-        let mut bloecke = Vec::new();
-        for (teil, _) in self.teile.iter().zip(&besucht).filter(|(_, b)| **b) {
-            for block in teil.bloecke() {
-                let f = self.wissensform(block)?;
-                if f < form {
-                    form = f;
-                    bloecke.clear();
-                }
-                if f == form && f < Wissensform::Verlauf {
-                    bloecke.push(block);
+        Some(besucht)
+    }
+
+    /// Dieselbe Frage mit denselben Zuordnungen, beschränkt auf die Teile, von denen
+    /// `gesucht` abhängt, ohne Nachweise. So bekommen gesuchte Größen eine Zahl, deren Weg
+    /// ohne Waage und Abhängigkeit auskommt, auch wenn andere einen solchen Block brauchen.
+    /// `None`, wenn eine Größe keine Unbekannte ist.
+    pub(crate) fn eingeschraenkt(&self, gesucht: &[GroesseId]) -> Option<Self> {
+        let besucht = self.teile_auf_dem_weg(gesucht)?;
+        let teile: Vec<Teil> = self
+            .teile
+            .iter()
+            .zip(&besucht)
+            .filter(|(_, b)| **b)
+            .map(|(t, _)| t.clone())
+            .collect();
+        let bekannt: HashSet<GroesseId> = self.bekannt.iter().copied().collect();
+        let mut ziele = gesucht.to_vec();
+        let mut ports: HashSet<GroesseId> = HashSet::new();
+        for block in teile.iter().flat_map(Teil::bloecke) {
+            ports.extend(self.ports(block));
+            for g in bedingungsgroessen(self.modell, &self.zusatz, block) {
+                if !bekannt.contains(&g) && !ziele.contains(&g) {
+                    ziele.push(g);
                 }
             }
         }
-        Some((form, bloecke))
+        Some(Self {
+            modell: self.modell,
+            bekannt: self.bekannt.clone(),
+            gesucht: gesucht.to_vec(),
+            nachweise: Vec::new(),
+            zusatz: self.zusatz.clone(),
+            bezug: self.bezug.clone(),
+            ungenutzt: self.ungenutzt.clone(),
+            ziele,
+            bekannt_im_ausschnitt: self
+                .bekannt_im_ausschnitt
+                .iter()
+                .copied()
+                .filter(|g| ports.contains(g))
+                .collect(),
+            teile,
+            besuchte_nachbarn: self.besuchte_nachbarn,
+        })
     }
 
     /// Wissensform eines Blocks der Frage, `None` für eine fremde Kennung.
@@ -902,6 +986,8 @@ impl<'m> GepruefteFrage<'m> {
                 Zusatzinhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
                 Zusatzinhalt::Faelle(faelle) => Seiten::Faelle(faelle),
                 Zusatzinhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
+                Zusatzinhalt::Staerke { ports } => Seiten::Staerke(ports),
+                Zusatzinhalt::Abhaengigkeit { .. } | Zusatzinhalt::Richtung { .. } => Seiten::Keine,
             }),
         }
     }

@@ -765,7 +765,7 @@ pub(crate) fn pruefe_blockname(name: &str) -> Result<String, ModellFehler> {
 
 /// Prüft den Inhalt eines Blocks: mindestens eine Größe, keine doppelt, endliche Exponenten.
 /// `name_von` gibt den Namen einer Größe für die Meldung, `None` bei fremder Kennung.
-fn pruefe_inhalt<'a>(
+pub(crate) fn pruefe_inhalt<'a>(
     block: &str,
     inhalt: &Inhalt,
     name_von: &dyn Fn(GroesseId) -> Option<&'a str>,

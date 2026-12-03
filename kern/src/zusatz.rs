@@ -6,11 +6,11 @@
 //! oder ein Zusatzblock ist; Namen in Fehlern tragen dasselbe als [`Blockname`].
 //!
 //! Textform wie eine `block`-Zeile ohne das Schlüsselwort: `Verhaeltnis: h = 0.175*b`,
-//! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`). Ein Fallblock oder eine Stufentabelle
+//! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`), ebenso jede andere Wissensform:
+//! `Ahnung: abhaengig a, b`, `Richtung: waage a | b`, `Gesetz: staerke y * x^-2`. Ein Fallblock oder eine Stufentabelle
 //! steht wie in der Datei, mit Schlüsselwort und ihren Zeilen darunter:
 //! `faelle Y:\n wenn x < 1: y = 0\n sonst: y = 1`.
 
-use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
@@ -18,8 +18,10 @@ use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, ZusatzId};
 use crate::kennlinie::Kennlinie;
-use crate::lesen::{LeseUrsache, lies_vergleich, name_und_rest};
-use crate::modell::{Inhalt, Modell, Wissensform};
+use crate::lesen::{LeseUrsache, lies_inhalt, name_und_rest};
+use crate::modell::{
+    Inhalt, Modell, ModellFehler, StaerkePort, Wissensform, pruefe_inhalt, pruefe_staerke,
+};
 
 /// Kennung eines Blocks, der aus einer Frage herauskommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -79,9 +81,26 @@ impl fmt::Display for Blockname {
     }
 }
 
-/// Inhalt eines Zusatzblocks: nur Gleichung oder Ungleichung.
+/// Inhalt eines Zusatzblocks: jede Wissensform wie ein Block des Modells.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Zusatzinhalt {
+    /// Die Größen hängen zusammen, mehr ist nicht bekannt.
+    Abhaengigkeit {
+        /// Beteiligte Größen.
+        ports: Vec<GroesseId>,
+    },
+    /// Waage: Größen auf verschiedenen Seiten bewegen sich gleich, auf derselben gegenläufig.
+    Richtung {
+        /// Linke Seite.
+        links: Vec<GroesseId>,
+        /// Rechte Seite.
+        rechts: Vec<GroesseId>,
+    },
+    /// Stärke: Summe Exponent mal d ln x = 0 um den Bezug der Frage.
+    Staerke {
+        /// Größen mit Exponent.
+        ports: Vec<StaerkePort>,
+    },
     /// `links = rechts`.
     Gleichung {
         /// Linke Seite.
@@ -145,37 +164,31 @@ impl Zusatzblock {
             });
         }
         let finde = |n: &str| modell.groesse_id(n);
-        let inhalt = match lies_vergleich(formel, &finde).map_err(ZusatzFehler::Lesen)? {
-            Some(Inhalt::Gleichung { links, rechts }) => Zusatzinhalt::Gleichung { links, rechts },
-            Some(Inhalt::Ungleichung { links, rechts }) => {
-                Zusatzinhalt::Ungleichung { links, rechts }
-            }
-            Some(
-                Inhalt::Abhaengigkeit { .. }
-                | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. }
-                | Inhalt::Faelle(_)
-                | Inhalt::Kennlinie(_),
-            )
-            | None => {
+        let gelesen = lies_inhalt(formel, &finde)
+            .map_err(ZusatzFehler::Lesen)?
+            .ok_or_else(|| ZusatzFehler::KeinVergleich {
+                text: formel.to_owned(),
+            })?;
+        let ports = gelesen.ports();
+        if ports.is_empty() {
+            return Err(ZusatzFehler::OhneGroesse {
+                name: name.to_owned(),
+            });
+        }
+        pruefe_inhalt(name, &gelesen, &|g| modell.name(g)).map_err(ZusatzFehler::Inhalt)?;
+        pruefe_staerke(name, &gelesen, &|g| modell.groesse(g)).map_err(ZusatzFehler::Inhalt)?;
+        let inhalt = match gelesen {
+            Inhalt::Gleichung { links, rechts } => Zusatzinhalt::Gleichung { links, rechts },
+            Inhalt::Ungleichung { links, rechts } => Zusatzinhalt::Ungleichung { links, rechts },
+            Inhalt::Abhaengigkeit { ports } => Zusatzinhalt::Abhaengigkeit { ports },
+            Inhalt::Richtung { links, rechts } => Zusatzinhalt::Richtung { links, rechts },
+            Inhalt::Staerke { ports } => Zusatzinhalt::Staerke { ports },
+            Inhalt::Faelle(_) | Inhalt::Kennlinie(_) => {
                 return Err(ZusatzFehler::KeinVergleich {
                     text: formel.to_owned(),
                 });
             }
         };
-        let mut menge = BTreeSet::new();
-        if let Zusatzinhalt::Gleichung { links, rechts }
-        | Zusatzinhalt::Ungleichung { links, rechts } = &inhalt
-        {
-            links.sammle(&mut menge);
-            rechts.sammle(&mut menge);
-        }
-        if menge.is_empty() {
-            return Err(ZusatzFehler::OhneGroesse {
-                name: name.to_owned(),
-            });
-        }
-        let ports: Vec<GroesseId> = menge.into_iter().collect();
         Ok(Self {
             name: name.to_owned(),
             formel: formel.to_owned(),
@@ -263,7 +276,11 @@ impl Zusatzblock {
     #[must_use]
     pub fn als_modellzeile(&self) -> String {
         match self.inhalt {
-            Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. } => {
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Ungleichung { .. }
+            | Zusatzinhalt::Abhaengigkeit { .. }
+            | Zusatzinhalt::Richtung { .. }
+            | Zusatzinhalt::Staerke { .. } => {
                 format!("block {}: {}", self.name, self.formel)
             }
             Zusatzinhalt::Faelle(_) | Zusatzinhalt::Kennlinie(_) => self.formel.clone(),
@@ -289,14 +306,17 @@ impl Zusatzblock {
         &self.paarbar
     }
 
-    /// `true` für eine Gleichung, einen Fallblock oder eine Kennlinie: Blöcke, die Werte
-    /// festlegen.
+    /// `true` für jeden Block außer einer Ungleichung: Blöcke, die in die Zuordnung
+    /// eingehen (Gleichung, Fallblock, Kennlinie, Stärke, Waage, Abhängigkeit).
     #[must_use]
     pub fn ist_gleichung(&self) -> bool {
         match self.inhalt {
             Zusatzinhalt::Gleichung { .. }
             | Zusatzinhalt::Faelle(_)
-            | Zusatzinhalt::Kennlinie(_) => true,
+            | Zusatzinhalt::Kennlinie(_)
+            | Zusatzinhalt::Abhaengigkeit { .. }
+            | Zusatzinhalt::Richtung { .. }
+            | Zusatzinhalt::Staerke { .. } => true,
             Zusatzinhalt::Ungleichung { .. } => false,
         }
     }
@@ -305,6 +325,9 @@ impl Zusatzblock {
     #[must_use]
     pub fn wissensform(&self) -> Wissensform {
         match self.inhalt {
+            Zusatzinhalt::Abhaengigkeit { .. } => Wissensform::Abhaengigkeit,
+            Zusatzinhalt::Richtung { .. } => Wissensform::Richtung,
+            Zusatzinhalt::Staerke { .. } => Wissensform::Staerke,
             Zusatzinhalt::Gleichung { .. }
             | Zusatzinhalt::Ungleichung { .. }
             | Zusatzinhalt::Faelle(_)
@@ -347,6 +370,9 @@ pub enum ZusatzFehler {
         /// Der Name.
         name: String,
     },
+    /// Der Inhalt ist ungültig wie bei einem Block des Modells: eine Größe doppelt, ein
+    /// Exponent nicht endlich, eine Größe mit Vorzeichen in einer Stärke.
+    Inhalt(ModellFehler),
 }
 
 impl fmt::Display for ZusatzFehler {
@@ -356,8 +382,9 @@ impl fmt::Display for ZusatzFehler {
             Self::NameLeer => write!(f, "Zusatzblock braucht einen Namen vor dem Doppelpunkt"),
             Self::KeinVergleich { text } => write!(
                 f,
-                "\"{text}\" ist weder Gleichung noch Ungleichung (=, <= oder >=)"
+                "\"{text}\" ist weder Gleichung noch Ungleichung (=, <= oder >=) noch abhaengig, waage oder staerke"
             ),
+            Self::Inhalt(fehler) => write!(f, "{fehler}"),
             Self::OhneGroesse { name } => {
                 write!(f, "Zusatzblock \"{name}\" enthält keine Größe des Modells")
             }
@@ -388,6 +415,7 @@ impl Error for ZusatzFehler {
             | Self::Doppelt { .. }
             | Self::ZuViele
             | Self::ZusammengesetztesZeichen { .. } => None,
+            Self::Inhalt(fehler) => Some(fehler),
         }
     }
 }
