@@ -35,7 +35,7 @@ use std::fmt;
 use crate::antwort::{Einfluss, Wirkform};
 use crate::ausdruck::{Ausdruck, Extrem, Funktion};
 use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
-use crate::id::GroesseId;
+use crate::id::{AuswahlId, GroesseId};
 use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Groesse, Punkt, Rand, StaerkePort, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
@@ -85,6 +85,7 @@ pub enum Start {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Belegung {
     werte: HashMap<GroesseId, f64>,
+    wahlen: HashMap<AuswahlId, usize>,
 }
 
 impl Belegung {
@@ -99,7 +100,24 @@ impl Belegung {
     pub fn aus_punkt(punkt: &Punkt) -> Self {
         Self {
             werte: punkt.werte().iter().copied().collect(),
+            wahlen: punkt.wahlen().iter().copied().collect(),
         }
+    }
+
+    /// Wählt eine Zeile (nach Nummer) einer Auswahl oder ersetzt die Wahl.
+    pub fn waehle(&mut self, auswahl: AuswahlId, zeile: usize) {
+        self.wahlen.insert(auswahl, zeile);
+    }
+
+    /// Gewählte Zeile einer Auswahl.
+    #[must_use]
+    pub fn wahl(&self, auswahl: AuswahlId) -> Option<usize> {
+        self.wahlen.get(&auswahl).copied()
+    }
+
+    /// Alle Wahlen, ohne feste Reihenfolge.
+    pub fn wahlen(&self) -> impl Iterator<Item = (AuswahlId, usize)> + '_ {
+        self.wahlen.iter().map(|(a, z)| (*a, *z))
     }
 
     /// Setzt oder ersetzt einen Wert.
@@ -241,8 +259,76 @@ pub enum RechenFehler {
         /// Größen des Blocks ohne Wert am Punkt, in der Reihenfolge des Blocks.
         fehlend: Vec<String>,
     },
+    /// Eine bekannte Größe mit Wertemenge hat einen Wert außerhalb der Menge.
+    NichtInMenge {
+        /// Name der Größe.
+        name: String,
+        /// Der Wert.
+        wert: f64,
+        /// Der nächste erlaubte Wert darunter, falls es ihn gibt.
+        darunter: Option<f64>,
+        /// Der nächste erlaubte Wert darüber, falls es ihn gibt.
+        darueber: Option<f64>,
+    },
+    /// Eine Auswahl, die der Ausschnitt braucht, hat keine Wahl.
+    WahlFehlt {
+        /// Name der Auswahl.
+        auswahl: String,
+    },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
+}
+
+/// Meldung zu [`RechenFehler::KeineLoesung`].
+fn schreibe_keine_loesung(
+    f: &mut fmt::Formatter<'_>,
+    bloecke: &[Blockname],
+    anlaeufe: u32,
+    ohne_bereich: &[String],
+    erster: &RechenFehler,
+    immer_singulaer: bool,
+) -> fmt::Result {
+    if immer_singulaer {
+        return write!(
+            f,
+            "keine Lösung: am ersten Start und in {anlaeufe} weiteren Anläufen singulär, die Gleichungen widersprechen sich oder hängen voneinander ab, in: {}",
+            namen(bloecke)
+        );
+    }
+    if ohne_bereich.is_empty() {
+        write!(f, "keine Lösung im Bereich")?;
+    } else {
+        write!(f, "keine Lösung gefunden")?;
+    }
+    write!(
+        f,
+        " nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
+        namen(bloecke)
+    )?;
+    if !ohne_bereich.is_empty() {
+        write!(
+            f,
+            "; ohne Bereich sind {}, ein Bereich oder Startwert dafür hilft",
+            ohne_bereich.join(", ")
+        )?;
+    }
+    Ok(())
+}
+
+/// Meldung zu [`RechenFehler::NichtInMenge`].
+fn schreibe_nicht_in_menge(
+    f: &mut fmt::Formatter<'_>,
+    name: &str,
+    wert: f64,
+    darunter: Option<f64>,
+    darueber: Option<f64>,
+) -> fmt::Result {
+    write!(f, "Wert {wert} von \"{name}\" ist kein erlaubter Wert")?;
+    match (darunter, darueber) {
+        (Some(a), Some(b)) => write!(f, ", die nächsten sind {a} und {b}"),
+        (Some(a), None) | (None, Some(a)) => write!(f, ", der nächste ist {a}"),
+        (None, None) => Ok(()),
+    }
 }
 
 /// Meldung zu [`RechenFehler::OhneBezug`].
@@ -315,6 +401,16 @@ impl fmt::Display for RechenFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::FehlenderWert { name } => write!(f, "Größe \"{name}\" hat keinen Wert"),
+            Self::NichtInMenge {
+                name,
+                wert,
+                darunter,
+                darueber,
+            } => schreibe_nicht_in_menge(f, name, *wert, *darunter, *darueber),
+            Self::WahlFehlt { auswahl } => write!(
+                f,
+                "Auswahl \"{auswahl}\" hat keine Wahl, etwa {auswahl} = Zeilenname im Punkt"
+            ),
             Self::NichtEndlich { name } => write!(f, "Wert von \"{name}\" ist nicht endlich"),
             Self::NichtPositiv { name, wert } => write!(
                 f,
@@ -335,33 +431,14 @@ impl fmt::Display for RechenFehler {
                 ohne_bereich,
                 erster,
                 immer_singulaer,
-            } => {
-                if *immer_singulaer {
-                    return write!(
-                        f,
-                        "keine Lösung: am ersten Start und in {anlaeufe} weiteren Anläufen singulär, die Gleichungen widersprechen sich oder hängen voneinander ab, in: {}",
-                        namen(bloecke)
-                    );
-                }
-                if ohne_bereich.is_empty() {
-                    write!(f, "keine Lösung im Bereich")?;
-                } else {
-                    write!(f, "keine Lösung gefunden")?;
-                }
-                write!(
-                    f,
-                    " nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
-                    namen(bloecke)
-                )?;
-                if !ohne_bereich.is_empty() {
-                    write!(
-                        f,
-                        "; ohne Bereich sind {}, ein Bereich oder Startwert dafür hilft",
-                        ohne_bereich.join(", ")
-                    )?;
-                }
-                Ok(())
-            }
+            } => schreibe_keine_loesung(
+                f,
+                bloecke,
+                *anlaeufe,
+                ohne_bereich,
+                erster,
+                *immer_singulaer,
+            ),
             Self::KeineGleichung { block } => write!(f, "{block} ist keine Gleichung"),
             Self::OhneBezug {
                 block,
@@ -1078,6 +1155,8 @@ pub struct Ort<'f, 'm> {
     grenzen: Vec<Option<(f64, f64)>>,
     /// Herkunft des Startwerts jeder Größe (bekannte: `Belegung`).
     herkunft: Vec<Start>,
+    /// Gewählte Zeile jeder Auswahl des Ausschnitts.
+    wahlen: Vec<(AuswahlId, usize)>,
 }
 
 impl<'f, 'm> Ort<'f, 'm> {
@@ -1132,6 +1211,18 @@ impl<'f, 'm> Ort<'f, 'm> {
                         obere: b.obere(),
                     });
                 }
+                if let Some(menge) = groesse.map(Groesse::wertemenge)
+                    && !menge.ist_stetig()
+                    && menge.trifft(wert, bereich).is_none()
+                {
+                    let (darunter, darueber) = menge.nachbarn(wert, bereich);
+                    return Err(RechenFehler::NichtInMenge {
+                        name: name(),
+                        wert,
+                        darunter,
+                        darueber,
+                    });
+                }
                 (wert, Start::Belegung)
             } else {
                 match (belegung.wert(g), bereich) {
@@ -1149,6 +1240,18 @@ impl<'f, 'm> Ort<'f, 'm> {
             herkunft.push(start);
         }
         let index = groessen.iter().enumerate().map(|(i, g)| (*g, i)).collect();
+        let wahlen = frage
+            .auswahlen_im_ausschnitt()
+            .into_iter()
+            .map(|a| {
+                belegung
+                    .wahl(a)
+                    .map(|z| (a, z))
+                    .ok_or_else(|| RechenFehler::WahlFehlt {
+                        auswahl: modell.auswahlname_oder_kennung(a),
+                    })
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             frage,
             groessen,
@@ -1157,6 +1260,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             masse,
             grenzen,
             herkunft,
+            wahlen,
         })
     }
 
@@ -1185,7 +1289,23 @@ impl<'f, 'm> Ort<'f, 'm> {
                 .copied()
                 .zip(self.werte.iter().copied())
                 .collect(),
+            wahlen: self.wahlen.iter().copied().collect(),
         }
+    }
+
+    /// Gewählte Zeile einer Auswahl des Ausschnitts.
+    #[must_use]
+    pub fn wahl(&self, auswahl: AuswahlId) -> Option<usize> {
+        self.wahlen
+            .iter()
+            .find(|(a, _)| *a == auswahl)
+            .map(|(_, z)| *z)
+    }
+
+    /// Gewählte Zeile jeder Auswahl des Ausschnitts.
+    #[must_use]
+    pub fn wahlen(&self) -> &[(AuswahlId, usize)] {
+        &self.wahlen
     }
 
     fn blocknamen(&self, teil: &Teil) -> Vec<Blockname> {
@@ -1261,6 +1381,19 @@ impl<'f, 'm> Ort<'f, 'm> {
                     &links,
                     &rechts,
                     frage.ports(block),
+                )?))
+            }
+            Seiten::Katalogspalte {
+                auswahl,
+                groesse,
+                werte,
+            } => {
+                let zeile = self.wahl(auswahl).ok_or(RechenFehler::Intern)?;
+                let wert = *werte.get(zeile).ok_or(RechenFehler::Intern)?;
+                Ok(Zeile::Gleichung(self.gleichungszeile(
+                    &Ausdruck::Groesse(groesse),
+                    &Ausdruck::Zahl(wert),
+                    vec![groesse],
                 )?))
             }
             Seiten::Ungleichung(..) | Seiten::Keine => Err(RechenFehler::KeineGleichung {
@@ -1580,6 +1713,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 | Seiten::Ungleichung(..)
                 | Seiten::Kennlinie(_)
                 | Seiten::Staerke(_)
+                | Seiten::Katalogspalte { .. }
                 | Seiten::Keine,
             )
             | None => format!("{}", n + 1),
@@ -2338,6 +2472,8 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::KeineGleichung { .. }
         | RechenFehler::AusserhalbKennlinie { .. }
         | RechenFehler::OhneBezug { .. }
+        | RechenFehler::NichtInMenge { .. }
+        | RechenFehler::WahlFehlt { .. }
         | RechenFehler::Intern => false,
     }
 }

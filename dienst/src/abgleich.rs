@@ -452,7 +452,8 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         | AbgleichFehler::ZuWenigMesswerte { .. }
         | AbgleichFehler::TeilweiseUnschaerfe { .. }
         | AbgleichFehler::FallblockNochNicht { .. }
-        | AbgleichFehler::WissensformNochNicht { .. } => eingabe(&[]),
+        | AbgleichFehler::WissensformNochNicht { .. }
+        | AbgleichFehler::DiskretNochNicht { .. } => eingabe(&[]),
         AbgleichFehler::Struktur(s) => struktur_fehler(s),
         AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {

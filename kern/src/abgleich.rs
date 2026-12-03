@@ -271,6 +271,12 @@ pub enum AbgleichFehler {
         /// Namen dieser Blöcke.
         bloecke: Vec<Blockname>,
     },
+    /// Diskrete Größen im Ausschnitt (Auswahlen, Größen mit Wertemenge) unterstützt der
+    /// Abgleich noch nicht.
+    DiskretNochNicht {
+        /// Namen der Auswahlen und Größen, in dieser Reihenfolge.
+        namen: Vec<String>,
+    },
     /// Die Frage des Abgleichs ist strukturell nicht stellbar.
     Struktur(StrukturFehler),
     /// Eine Zeile lässt sich am Start nicht rechnen.
@@ -327,6 +333,11 @@ impl fmt::Display for AbgleichFehler {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
+            ),
+            Self::DiskretNochNicht { namen } => write!(
+                f,
+                "Auswahlen und Größen mit Wertemenge (ganz, aus) unterstützt der Abgleich noch nicht: {}",
+                namen.join(", ")
             ),
             Self::VorzeichenNochNicht { name } => write!(
                 f,
@@ -399,6 +410,7 @@ impl Error for AbgleichFehler {
             | Self::VorzeichenNochNicht { .. }
             | Self::FallblockNochNicht { .. }
             | Self::WissensformNochNicht { .. }
+            | Self::DiskretNochNicht { .. }
             | Self::UngueltigerWert { .. }
             | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
@@ -1297,6 +1309,25 @@ pub fn gleiche_ab(
         .collect();
     if !schwache.is_empty() {
         return Err(AbgleichFehler::WissensformNochNicht { bloecke: schwache });
+    }
+    let modell = gepruefte.modell();
+    let diskret: Vec<String> = gepruefte
+        .auswahlen_im_ausschnitt()
+        .into_iter()
+        .map(|a| modell.auswahlname_oder_kennung(a))
+        .chain(
+            gepruefte
+                .groessen_im_ausschnitt()
+                .filter(|&g| {
+                    modell
+                        .groesse(g)
+                        .is_some_and(|g| !g.wertemenge().ist_stetig())
+                })
+                .map(|g| modell.name_oder_kennung(g)),
+        )
+        .collect();
+    if !diskret.is_empty() {
+        return Err(AbgleichFehler::DiskretNochNicht { namen: diskret });
     }
     let wirkungslos = wirkungslose_spalten(struktur, frage, &aufbau, &gepruefte)?;
     let grenzen = grenzen(&aufbau.bereiche);

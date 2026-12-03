@@ -102,6 +102,29 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
                 .collect::<Vec<_>>()
                 .join("; "),
         ),
+        // Eine Katalogspalte legt ihre Größe fest wie eine Gleichung; im Text die Werte je
+        // Zeile.
+        Inhalt::Katalogspalte {
+            auswahl,
+            groesse,
+            werte,
+        } => {
+            let zeilen = modell.auswahl(*auswahl).map_or(&[][..], |a| a.zeilen());
+            (
+                BlockForm::Gleichung,
+                format!(
+                    "{} aus {}: {}",
+                    name(*groesse),
+                    modell.auswahl(*auswahl).map_or("?", |a| a.name()),
+                    zeilen
+                        .iter()
+                        .zip(werte.iter())
+                        .map(|(z, w)| format!("{z} {w}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        }
         // Eine Kennlinie legt Werte fest wie eine Gleichung; im Text Größen und Bereich.
         Inhalt::Kennlinie(kennlinie) => {
             let (von, bis) = kennlinie.bereich();

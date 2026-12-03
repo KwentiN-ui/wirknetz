@@ -20,9 +20,10 @@ use std::fmt::{self, Write as _};
 use crate::antwort::{Einfluss, Richtung, Wirkform};
 use crate::ausdruck::{Ausdruck, Funktion};
 use crate::fall::Fallwahl;
+use crate::id::AuswahlId;
 use crate::id::GroesseId;
 use crate::kennlinie::{Kennlinie, Segmentwahl};
-use crate::modell::{StaerkePort, Wertart};
+use crate::modell::{StaerkePort, Wertart, Zeilenwahl};
 use crate::rechnen::{Belegung, Loesung, Mass, bezugswerte};
 use crate::struktur::{GepruefteFrage, Seiten};
 use crate::zusatz::Blockkennung;
@@ -114,6 +115,15 @@ pub enum Gueltigkeit {
         /// Zusätzlich nur auf dem Ast des Orts, siehe [`Gueltigkeit::AstDesOrts`].
         ast_des_orts: bool,
     },
+    /// Nur für die Wahl des Orts: Die Formel stammt aus einer Katalogspalte (der Wert der
+    /// gewählten Zeile) oder eine eingesetzte Formel enthält einen solchen Schritt. Mit
+    /// einer anderen Zeile gilt ein anderer Wert.
+    FuerDieWahl {
+        /// Die Wahlen, in der Reihenfolge des Rechengangs, mindestens eine.
+        wahlen: Vec<Zeilenwahl>,
+        /// Was außerdem gilt; nie selbst `FuerDieWahl`.
+        dazu: Box<Gueltigkeit>,
+    },
 }
 
 impl Gueltigkeit {
@@ -121,8 +131,45 @@ impl Gueltigkeit {
     /// zum Bezug, wenn eine sie verlangt.
     #[must_use]
     pub fn und(self, andere: Self) -> Self {
+        let (mut wahlen, ohne) = self.ohne_wahl();
+        let (weitere, andere) = andere.ohne_wahl();
+        for wahl in weitere {
+            if !wahlen.contains(&wahl) {
+                wahlen.push(wahl);
+            }
+        }
+        let dazu = ohne.und_ohne_wahl(andere);
+        if wahlen.is_empty() {
+            dazu
+        } else {
+            Self::FuerDieWahl {
+                wahlen,
+                dazu: Box::new(dazu),
+            }
+        }
+    }
+
+    /// Die Wahlen und was ohne sie gilt.
+    fn ohne_wahl(self) -> (Vec<Zeilenwahl>, Self) {
+        match self {
+            Self::FuerDieWahl { wahlen, dazu } => {
+                let (mehr, dazu) = dazu.ohne_wahl();
+                let mut alle = wahlen;
+                alle.extend(mehr);
+                (alle, dazu)
+            }
+            andere @ (Self::Allgemein
+            | Self::AstDesOrts
+            | Self::ImFall { .. }
+            | Self::NaheBezug { .. }) => (Vec::new(), andere),
+        }
+    }
+
+    /// [`Gueltigkeit::und`] für zwei Gültigkeiten ohne Wahl.
+    fn und_ohne_wahl(self, andere: Self) -> Self {
         let teile = |g: Self| match g {
-            Self::Allgemein => (Vec::new(), Vec::new(), false, false),
+            // `FuerDieWahl` kommt nicht vor: `und` nimmt die Wahlen vorher heraus.
+            Self::Allgemein | Self::FuerDieWahl { .. } => (Vec::new(), Vec::new(), false, false),
             Self::AstDesOrts => (Vec::new(), Vec::new(), true, false),
             Self::ImFall {
                 faelle,
@@ -316,6 +363,7 @@ impl Rechengang {
                     let wahl = Wahl {
                         fall: loesung.fall(*block),
                         segment: loesung.segment(*block),
+                        wahlen: loesung.ort().wahlen(),
                     };
                     match umgestellt(frage, *block, *groesse, &werte, mass, wahl) {
                         Ok((ausdruck, gueltigkeit)) => Schritt::Formel {
@@ -529,6 +577,30 @@ impl Rechengang {
 fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> String {
     match gueltigkeit {
         Gueltigkeit::Allgemein | Gueltigkeit::AstDesOrts => String::new(),
+        Gueltigkeit::FuerDieWahl { wahlen, dazu } => {
+            let modell = frage.modell();
+            let namen: Vec<String> = wahlen
+                .iter()
+                .map(|w| {
+                    let auswahl = modell.auswahl(w.auswahl);
+                    format!(
+                        "für die Wahl {} ({})",
+                        auswahl
+                            .and_then(|a| a.zeilenname(w.zeile))
+                            .map_or_else(|| (w.zeile + 1).to_string(), str::to_owned),
+                        auswahl.map_or("?", |a| a.name())
+                    )
+                })
+                .collect();
+            let rest = gueltigkeit_text(dazu, frage);
+            let rest = rest
+                .trim()
+                .strip_prefix('(')
+                .and_then(|r| r.strip_suffix(')'))
+                .map(|r| format!(", {r}"))
+                .unwrap_or_default();
+            format!(" ({}{rest})", namen.join(", "))
+        }
         Gueltigkeit::ImFall {
             faelle,
             segmente,
@@ -547,6 +619,7 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                         | Seiten::Ungleichung(..)
                         | Seiten::Kennlinie(_)
                         | Seiten::Staerke(_)
+                        | Seiten::Katalogspalte { .. }
                         | Seiten::Keine,
                     )
                     | None => None,
@@ -565,6 +638,7 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                         | Seiten::Ungleichung(..)
                         | Seiten::Faelle(_)
                         | Seiten::Staerke(_)
+                        | Seiten::Katalogspalte { .. }
                         | Seiten::Keine,
                     )
                     | None => None,
@@ -666,9 +740,10 @@ fn trifft(formel: &Ausdruck, werte: &Belegung, soll: f64, mass: Mass) -> bool {
 
 /// Aktiver Fall und aktives Segment eines Blocks am Ort.
 #[derive(Debug, Clone, Copy)]
-struct Wahl {
+struct Wahl<'w> {
     fall: Option<usize>,
     segment: Option<usize>,
+    wahlen: &'w [(AuswahlId, usize)],
 }
 
 /// Die Gleichung eines Segments einer Kennlinie: `y = y0 + m * (x - x0)`.
@@ -698,7 +773,7 @@ fn umgestellt(
     u: GroesseId,
     werte: &Belegung,
     mass: Mass,
-    wahl: Wahl,
+    wahl: Wahl<'_>,
 ) -> Result<(Ausdruck, Gueltigkeit), Grund> {
     let segment_seiten: (Ausdruck, Ausdruck);
     let (links, rechts, dort) = match frage.seiten(block) {
@@ -734,6 +809,29 @@ fn umgestellt(
         }
         Some(Seiten::Staerke(ports)) => {
             return staerke_umgestellt(frage, block, ports, u, werte, mass);
+        }
+        Some(Seiten::Katalogspalte {
+            auswahl, werte: w, ..
+        }) => {
+            let zeile = wahl
+                .wahlen
+                .iter()
+                .find(|(a, _)| *a == auswahl)
+                .map(|(_, z)| *z)
+                .ok_or(Grund::Intern)?;
+            let ausdruck = Ausdruck::Zahl(*w.get(zeile).ok_or(Grund::Intern)?);
+            let soll = werte.wert(u).ok_or(Grund::ProbeGescheitert)?;
+            return if trifft(&ausdruck, werte, soll, mass) {
+                Ok((
+                    ausdruck,
+                    Gueltigkeit::FuerDieWahl {
+                        wahlen: vec![Zeilenwahl { auswahl, zeile }],
+                        dazu: Box::new(Gueltigkeit::Allgemein),
+                    },
+                ))
+            } else {
+                Err(Grund::ProbeGescheitert)
+            };
         }
         Some(Seiten::Ungleichung(..) | Seiten::Keine) | None => {
             return Err(Grund::KeineGleichung);

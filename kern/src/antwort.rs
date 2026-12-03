@@ -32,10 +32,11 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
-use crate::id::{GroesseId, ZusatzId};
-use crate::modell::{Bereich, Groesse, Wertart, Wissensform};
+use crate::id::{AuswahlId, GroesseId, ZusatzId};
+use crate::modell::{Bereich, Groesse, Wertart, Wissensform, Zeilenwahl};
 use crate::rechnen::{Loesung, Mass};
 use crate::struktur::Seiten;
+use crate::wahl::{self, Nachbarn, Schrittwirkung, Wahlwirkung};
 use crate::zusatz::{Blockkennung, Blockname};
 
 /// Ab diesem Betrag des bezogenen Einflusses ([`Einfluss::bezogen`]) hat eine Größe einen
@@ -262,6 +263,7 @@ pub struct Ergebnis {
     wert: f64,
     wirkungen: Vec<Wirkung>,
     kennzeichnung: Kennzeichnung,
+    nachbarn: Option<Nachbarn>,
 }
 
 impl Ergebnis {
@@ -295,6 +297,13 @@ impl Ergebnis {
     #[must_use]
     pub fn kennzeichnung(&self) -> &Kennzeichnung {
         &self.kennzeichnung
+    }
+
+    /// Für eine Größe mit Wertemenge: die erlaubten Werte um den stetig gelösten Wert.
+    /// Gerundet wird nicht. `None` für eine stetige Größe.
+    #[must_use]
+    pub fn nachbarn(&self) -> Option<Nachbarn> {
+        self.nachbarn
     }
 }
 
@@ -336,6 +345,7 @@ impl Stuetze {
 pub struct Stuetzen {
     gesucht: GroesseId,
     liste: Vec<Stuetze>,
+    wahlen: Vec<Zeilenwahl>,
 }
 
 impl Stuetzen {
@@ -351,6 +361,14 @@ impl Stuetzen {
     #[must_use]
     pub fn liste(&self) -> &[Stuetze] {
         &self.liste
+    }
+
+    /// Die Auswahlen, auf die sich die gesuchte Größe stützt, mit ihrer Wahl, aufsteigend
+    /// nach Auswahl. Eine Auswahl hat keinen Einfluss als Zahl; was eine andere Zeile
+    /// ändert, steht in [`Antwort::wahlwirkungen`].
+    #[must_use]
+    pub fn wahlen(&self) -> &[Zeilenwahl] {
+        &self.wahlen
     }
 }
 
@@ -788,6 +806,8 @@ impl Error for AntwortFehler {}
 /// Antwort auf die Frageart "Verhalten".
 #[derive(Debug, Clone, PartialEq)]
 pub struct Antwort {
+    schritte: Vec<Schrittwirkung>,
+    wahlwirkungen: Vec<Wahlwirkung>,
     ergebnisse: Vec<Ergebnis>,
     stuetzen: Vec<Stuetzen>,
     nachweise: Vec<Nachweis>,
@@ -842,15 +862,21 @@ impl Antwort {
                 })
                 .collect();
             liste.sort_by(|a, b| nach_betrag(a.einfluss.bezogen, b.einfluss.bezogen));
-            stuetzen.push(Stuetzen { gesucht, liste });
+            stuetzen.push(Stuetzen {
+                gesucht,
+                liste,
+                wahlen: wahl::wahlen_von(loesung, gesucht),
+            });
             let (form, bloecke) = frage
                 .schwaechste_form(gesucht)
                 .ok_or(AntwortFehler::Intern)?;
+            let wert = loesung.wert(gesucht).ok_or(AntwortFehler::Intern)?;
             ergebnisse.push(Ergebnis {
                 gesucht,
-                wert: loesung.wert(gesucht).ok_or(AntwortFehler::Intern)?,
+                wert,
                 wirkungen,
                 kennzeichnung: Kennzeichnung { form, bloecke },
+                nachbarn: wahl::nachbarn(frage, gesucht, wert),
             });
         }
         let nachweise = frage
@@ -885,6 +911,8 @@ impl Antwort {
             })
             .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
+            schritte: wahl::schrittwirkungen(loesung)?,
+            wahlwirkungen: wahl::wahlwirkungen(loesung)?,
             stuetzen,
             nachweise,
             faelle,
@@ -904,6 +932,34 @@ impl Antwort {
     #[must_use]
     pub fn bezug(&self) -> Option<&str> {
         self.bezug.as_deref()
+    }
+
+    /// Schrittwirkung jeder bekannten Größe des Ausschnitts mit Wertemenge: was der
+    /// nächste erlaubte Wert nach unten und oben ergibt, erneut gelöst.
+    #[must_use]
+    pub fn schrittwirkungen(&self) -> &[Schrittwirkung] {
+        &self.schritte
+    }
+
+    /// Schrittwirkung einer bestimmten bekannten Größe.
+    #[must_use]
+    pub fn schrittwirkung(&self, bekannt: GroesseId) -> Option<&Schrittwirkung> {
+        self.schritte.iter().find(|s| s.bekannt() == bekannt)
+    }
+
+    /// Wahlwirkung jeder Auswahl des Ausschnitts: was jede andere Zeile ergibt, erneut
+    /// gelöst.
+    #[must_use]
+    pub fn wahlwirkungen(&self) -> &[Wahlwirkung] {
+        &self.wahlwirkungen
+    }
+
+    /// Wahlwirkung einer bestimmten Auswahl.
+    #[must_use]
+    pub fn wahlwirkung(&self, auswahl: AuswahlId) -> Option<&Wahlwirkung> {
+        self.wahlwirkungen
+            .iter()
+            .find(|w| w.wahl().auswahl == auswahl)
     }
 
     /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage.
@@ -1067,7 +1123,7 @@ fn grenzabstaende(
 
 /// Bewertung eines Nachweises. Der äußere Fehler ist ein innerer Fehler, der innere
 /// betrifft nur diesen Nachweis.
-fn bewerte(
+pub(crate) fn bewerte(
     loesung: &Loesung<'_, '_>,
     block: Blockkennung,
 ) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {

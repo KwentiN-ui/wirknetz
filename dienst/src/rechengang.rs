@@ -201,6 +201,12 @@ impl Schreiber<'_, '_> {
                     text: "Formeln aus Stärke-Blöcken zeigt der Dienst noch nicht".to_owned(),
                 });
             }
+            // Ebenso die Wahl einer Zeile eines Katalogs.
+            wirknetz_kern::Gueltigkeit::FuerDieWahl { .. } => {
+                return Err(FrageFehler::Intern {
+                    text: "Formeln aus Katalogen zeigt der Dienst noch nicht".to_owned(),
+                });
+            }
         })
     }
 

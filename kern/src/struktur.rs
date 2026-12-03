@@ -32,7 +32,7 @@ use std::fmt;
 
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
-use crate::id::{BlockId, GroesseId, Kennung, TypVec, ZusatzId};
+use crate::id::{AuswahlId, BlockId, GroesseId, Kennung, TypVec, ZusatzId};
 use crate::kennlinie::Kennlinie;
 use crate::modell::{Block, Inhalt, Modell, Punkt, StaerkePort, Wissensform};
 use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
@@ -114,6 +114,7 @@ impl<'m> Struktur<'m> {
             match block.inhalt() {
                 Inhalt::Gleichung { .. }
                 | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. }
                 | Inhalt::Staerke { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Abhaengigkeit { .. } => {
@@ -164,6 +165,32 @@ impl<'m> Struktur<'m> {
         self.nur_bedingung.get(&block).map_or(&[], Vec::as_slice)
     }
 
+    /// Eine bekannte Spaltengröße eines Katalogs ist doppelt festgelegt: durch die Frage und
+    /// durch die gewählte Zeile. Der Fehler nennt die Blöcke `Katalog (spalte)`.
+    fn pruefe_katalogspalten(&self, frage: &Frage) -> Result<(), StrukturFehler> {
+        let modell = self.modell;
+        if modell.kataloge().is_empty() {
+            return Ok(());
+        }
+        let bloecke: Vec<Blockname> = frage
+            .bekannt
+            .iter()
+            .flat_map(|&g| self.bloecke_von(g))
+            .filter(|&&b| {
+                matches!(
+                    modell.block(b).map(Block::inhalt),
+                    Some(Inhalt::Katalogspalte { .. })
+                )
+            })
+            .map(|&b| Blockname::Modell(modell.blockname_oder_kennung(b)))
+            .collect();
+        if bloecke.is_empty() {
+            Ok(())
+        } else {
+            Err(StrukturFehler::Ueberzaehlig { bloecke })
+        }
+    }
+
     /// Prüft eine Frage und bestimmt ihren Ausschnitt.
     ///
     /// Zusatz-Gleichungen der Frage gehen wie Gleichungen des Modells ein, ohne dass die
@@ -194,6 +221,7 @@ impl<'m> Struktur<'m> {
                 name: modell.name_oder_kennung(g),
             });
         }
+        self.pruefe_katalogspalten(frage)?;
         // Ziele: gesuchte Größen und unbekannte Ports der Nachweise. Bekannte Ports der
         // Nachweise brauchen einen Wert am Ort.
         let mut ziele = frage.gesucht.clone();
@@ -308,7 +336,8 @@ fn nachweis_ports(
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
                 | Inhalt::Faelle(_)
-                | Inhalt::Kennlinie(_) => Err(StrukturFehler::KeineUngleichung {
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. } => Err(StrukturFehler::KeineUngleichung {
                     block: Blockname::Modell(eintrag.name().to_owned()),
                 }),
             }
@@ -363,7 +392,8 @@ fn bedingungsgroessen(
                 | Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Staerke { .. }
-                | Inhalt::Kennlinie(_),
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. },
             )
             | None => Vec::new(),
         },
@@ -737,6 +767,15 @@ pub(crate) enum Seiten<'a> {
     Kennlinie(&'a Kennlinie),
     /// Ein Stärke-Block: Größen mit Exponenten, bezogen auf den Punkt der Frage.
     Staerke(&'a [StaerkePort]),
+    /// Eine Katalogspalte: `groesse` ist der Wert der gewählten Zeile.
+    Katalogspalte {
+        /// Die Auswahl.
+        auswahl: AuswahlId,
+        /// Die Spaltengröße.
+        groesse: GroesseId,
+        /// Wert je Zeile.
+        werte: &'a [f64],
+    },
     /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage).
     Keine,
 }
@@ -961,6 +1000,28 @@ impl<'m> GepruefteFrage<'m> {
         })
     }
 
+    /// Die Auswahlen, von denen Blöcke des Ausschnitts abhängen, aufsteigend und ohne
+    /// Doppelte. Ohne Auswahl im Modell sofort leer, sonst linear im Ausschnitt.
+    #[must_use]
+    pub fn auswahlen_im_ausschnitt(&self) -> Vec<AuswahlId> {
+        if self.modell.auswahlen().is_empty() {
+            return Vec::new();
+        }
+        let mut auswahlen: Vec<AuswahlId> = self
+            .teile
+            .iter()
+            .flat_map(Teil::bloecke)
+            .filter_map(|b| match b {
+                Blockkennung::Modell(b) => self.modell.block(b).map(|b| b.inhalt().auswahlen()),
+                Blockkennung::Zusatz(_) => None,
+            })
+            .flatten()
+            .collect();
+        auswahlen.sort_unstable();
+        auswahlen.dedup();
+        auswahlen
+    }
+
     /// Wissensform eines Blocks der Frage, `None` für eine fremde Kennung.
     #[must_use]
     pub fn wissensform(&self, block: Blockkennung) -> Option<Wissensform> {
@@ -979,6 +1040,15 @@ impl<'m> GepruefteFrage<'m> {
                 Inhalt::Faelle(faelle) => Seiten::Faelle(faelle),
                 Inhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
                 Inhalt::Staerke { ports } => Seiten::Staerke(ports),
+                Inhalt::Katalogspalte {
+                    auswahl,
+                    groesse,
+                    werte,
+                } => Seiten::Katalogspalte {
+                    auswahl: *auswahl,
+                    groesse: *groesse,
+                    werte,
+                },
                 Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } => Seiten::Keine,
             }),
             Blockkennung::Zusatz(z) => Some(match self.zusatz.get(z)?.inhalt() {

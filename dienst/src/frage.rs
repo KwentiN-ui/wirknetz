@@ -538,6 +538,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     };
     match f {
         RechenFehler::FehlenderWert { name }
+        | RechenFehler::NichtInMenge { name, .. }
         | RechenFehler::NichtEndlich { name }
         | RechenFehler::NichtPositiv { name, .. }
         | RechenFehler::AusserhalbBereich { name, .. } => rechnen(&[name], &[]),
@@ -568,6 +569,8 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             let g: Vec<&String> = fehlend.iter().collect();
             rechnen(&g, &[block])
         }
+        // Eine Auswahl ist keine Größe des Protokolls; der Text nennt sie.
+        RechenFehler::WahlFehlt { .. } => rechnen(&[], &[]),
         RechenFehler::Intern => FrageFehler::Intern { text },
     }
 }

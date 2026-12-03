@@ -454,7 +454,8 @@ fn wissen<'a>(frage: &'a GepruefteFrage<'_>, block: Blockkennung) -> Option<Wiss
             Inhalt::Gleichung { .. }
             | Inhalt::Ungleichung { .. }
             | Inhalt::Faelle(_)
-            | Inhalt::Kennlinie(_) => Wissen::Verlauf,
+            | Inhalt::Kennlinie(_)
+            | Inhalt::Katalogspalte { .. } => Wissen::Verlauf,
         },
         Blockkennung::Zusatz(z) => match frage.zusatzbloecke().get(z)?.inhalt() {
             Zusatzinhalt::Abhaengigkeit { .. } => Wissen::Abhaengigkeit,
@@ -552,6 +553,12 @@ fn ableitungen(
                 d.is_finite().then_some(d)
             })
             .collect(),
+        // groesse = Wert der Zeile: Ableitung 1 nach der Spalte, sonst 0.
+        Seiten::Katalogspalte { groesse, .. } => Some(
+            nach.iter()
+                .map(|&g| if g == groesse { 1.0 } else { 0.0 })
+                .collect(),
+        ),
         Seiten::Ungleichung(..) | Seiten::Keine => None,
     }
 }

@@ -183,7 +183,7 @@ impl Zusatzblock {
             Inhalt::Abhaengigkeit { ports } => Zusatzinhalt::Abhaengigkeit { ports },
             Inhalt::Richtung { links, rechts } => Zusatzinhalt::Richtung { links, rechts },
             Inhalt::Staerke { ports } => Zusatzinhalt::Staerke { ports },
-            Inhalt::Faelle(_) | Inhalt::Kennlinie(_) => {
+            Inhalt::Faelle(_) | Inhalt::Kennlinie(_) | Inhalt::Katalogspalte { .. } => {
                 return Err(ZusatzFehler::KeinVergleich {
                     text: formel.to_owned(),
                 });

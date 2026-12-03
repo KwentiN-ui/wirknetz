@@ -25,7 +25,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::Ausdruck;
-use crate::id::GroesseId;
+use crate::id::{AuswahlId, GroesseId};
 
 /// Art eines Vergleichs in einer Bedingung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -456,7 +456,17 @@ impl Faelle {
             .collect()
     }
 
-    pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+    /// Auswahlen, die die Bedingungen vergleichen, aufsteigend und ohne Doppelte.
+    #[must_use]
+    pub fn auswahlen(&self) -> Vec<AuswahlId> {
+        Vec::new()
+    }
+
+    pub(crate) fn umbenannt(
+        &self,
+        neu: &impl Fn(GroesseId) -> Option<GroesseId>,
+        _wahl: &impl Fn(AuswahlId) -> Option<AuswahlId>,
+    ) -> Option<Self> {
         let faelle = self
             .faelle
             .iter()
