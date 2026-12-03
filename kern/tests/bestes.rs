@@ -89,7 +89,7 @@ fn abnahme_1_kleines_modell() {
     relativ(frei(&bestes, 0), 1.0, 1e-6, "x");
     relativ(frei(&bestes, 1), 1.0, 1e-6, "y");
     relativ(g.ort.ziel(), 2.0, 1e-9, "s");
-    assert_eq!(bestes.hinweis(), "lokal, vom Arbeitspunkt aus");
+    assert_eq!(bestes.guete(), wirknetz_kern::Guete::LokalVomArbeitspunkt);
     let [Bindend::Nachweis { preis, .. }] = g.bindend.as_slice() else {
         panic!("bindend: {:?}", g.bindend);
     };
@@ -441,6 +441,18 @@ fn abnahme_9_probepunkte_ohne_loesung() {
     assert!(g.ort.ziel().is_finite());
     assert!(g.ort.frei().iter().all(|(_, x)| x.is_finite()));
     assert!(g.ort.ziel() < 0.125 && g.ort.ziel() > 0.114);
+    // Jenseits verlässt eine Unbekannte ihren Bereich; das Ergebnis sagt es.
+    assert!(
+        g.bindend.iter().any(|b| matches!(
+            b,
+            Bindend::Loesbarkeit {
+                grenze: wirknetz_kern::Loesbarkeitsgrenze::Bereich { .. },
+                ..
+            }
+        )),
+        "{:?}",
+        g.bindend
+    );
     println!(
         "a {} nach {} Schritten, {} Lösungen, bindend {:?}",
         g.ort.ziel(),
@@ -513,7 +525,7 @@ fn abnahme_6_leichtester_kran() {
         .iter()
         .filter_map(|b| match b {
             Bindend::Nachweis { block, .. } => Some(geprueft.blockname(*block).to_string()),
-            Bindend::Rand { .. } | Bindend::Fallgrenze { .. } => None,
+            Bindend::Rand { .. } | Bindend::Fallgrenze { .. } | Bindend::Loesbarkeit { .. } => None,
         })
         .collect();
     println!("bindend: {namen:?}");
@@ -962,7 +974,7 @@ fn abnahme_13_kran_mit_zwei_lastfaellen() {
         .iter()
         .filter_map(|b| match b {
             Bindend::Nachweis { lastfall, .. } => Some(*lastfall),
-            Bindend::Rand { .. } | Bindend::Fallgrenze { .. } => None,
+            Bindend::Rand { .. } | Bindend::Fallgrenze { .. } | Bindend::Loesbarkeit { .. } => None,
         })
         .collect();
     assert!(lastfaelle.contains(&1), "{:?}", g.bindend);
