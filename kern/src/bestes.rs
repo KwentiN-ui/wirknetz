@@ -1,0 +1,1462 @@
+//! Frageart "Bestes": lokale Optimierung vom Arbeitspunkt aus.
+//!
+//! Eine [`BestesFrage`] ist eine gewöhnliche Frage mit einem [`Ziel`] und freien Größen.
+//! Innen löst der Kern das Netz wie immer und liefert die exakten Einflüsse der freien
+//! Größen auf Ziel und Nachweise. Außen sucht [`Suche`] nur über die freien Größen, im Maß
+//! ihrer Wertart (`ln x` für positive, `x / Breite` für Größen mit Vorzeichen).
+//!
+//! Verfahren: sequentielle quadratische Programme mit gedämpfter BFGS-Näherung der zweiten
+//! Ableitung und einem Vertrauensbereich. Ein unzulässiger Arbeitspunkt baut zuerst die
+//! größte Verletzung ab. Angenommen wird nur ein Schritt, der zulässig ist und das Ziel
+//! echt verbessert; so kann die Suche nicht pendeln, auch nicht an Fallgrenzen. Ein
+//! Probepunkt ohne Lösung verkürzt den Schritt.
+//!
+//! Jedes Ergebnis gilt lokal, vom Arbeitspunkt aus; der Kern behauptet nie ein globales
+//! Optimum.
+
+mod qp;
+
+use std::collections::HashSet;
+use std::error::Error;
+use std::fmt;
+
+use crate::antwort::{AntwortFehler, Bewertung, Einfluss, NachweisFehler, bewerte, nachweismass};
+use crate::fall::Fallwahl;
+use crate::id::GroesseId;
+use crate::modell::{Rand, Wertemenge, Wissensform};
+use crate::rechnen::{Belegung, Mass, Ort, RechenFehler};
+use crate::struktur::GepruefteFrage;
+use crate::zusatz::{Blockkennung, Blockname};
+
+use qp::{Bedingung, QpLoesung};
+
+/// Höchstzahl der Schritte einer Suche; danach endet sie mit [`Bestes::Schrittgrenze`].
+pub const GRENZE_SCHRITTE: usize = 500;
+
+/// Wofür ein Ergebnis gilt. Der Kern behauptet nie ein globales Optimum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Guete {
+    /// Lokal, vom Arbeitspunkt aus.
+    LokalVomArbeitspunkt,
+}
+
+/// Kleinster Vertrauensbereich im Maß der Wertart; darunter endet die Suche.
+const KLEINSTER_BEREICH: f64 = 1e-10;
+/// Vertrauensbereich zu Beginn.
+const ERSTER_BEREICH: f64 = 0.5;
+/// Größter Vertrauensbereich.
+const GROESSTER_BEREICH: f64 = 4.0;
+/// Ein Schritt bis zu dieser Länge (größte Komponente) gilt als Stillstand.
+const KLEINSTER_SCHRITT: f64 = 1e-10;
+/// Abstand nach innen, den die linearisierten Nachweise höchstens halten.
+const RAND_INNEN: f64 = 1e-12;
+/// Höchstzahl der Korrekturen zweiter Ordnung je Schritt.
+const KORREKTUREN: usize = 3;
+/// Abstand von einer Grenze im Maß des Lösers, bis zu dem sie als bindend gilt.
+const NAEHE_GRENZE: f64 = 1e-8;
+/// Gewicht des quadratischen Glieds beim Abbau einer Verletzung.
+const GEWICHT_VERLETZUNG: f64 = 1e-3;
+
+/// Ob das Ziel möglichst klein oder möglichst groß werden soll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Zielrichtung {
+    /// Kleinster Wert.
+    Kleinstes,
+    /// Größter Wert.
+    Groesstes,
+}
+
+impl Zielrichtung {
+    /// Vorzeichen der zu verkleinernden Funktion.
+    fn vorzeichen(self) -> f64 {
+        match self {
+            Self::Kleinstes => 1.0,
+            Self::Groesstes => -1.0,
+        }
+    }
+}
+
+/// Das Ziel einer Suche: eine gesuchte Größe der Frage und ihre Richtung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Ziel {
+    /// Die Größe, gesucht in der Frage.
+    pub groesse: GroesseId,
+    /// Kleinstes oder größtes.
+    pub richtung: Zielrichtung,
+}
+
+/// Fehler beim Bau einer [`BestesFrage`] oder am Arbeitspunkt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BestesFehler {
+    /// Die Frage nennt keine freie Größe.
+    KeineFreieGroesse,
+    /// Das Ziel ist keine gesuchte Größe der Frage.
+    ZielNichtGesucht {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Eine freie Größe ist keine bekannte Größe der Frage.
+    FreieNichtBekannt {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Eine freie Größe hat keinen Bereich.
+    FreieOhneBereich {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Eine freie Größe hat eine Wertemenge oder kommt aus einer Auswahl (noch nicht
+    /// unterstützt).
+    FreieDiskret {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Das Ziel hängt von keiner freien Größe ab.
+    ZielOhneFreie {
+        /// Name des Ziels.
+        name: String,
+    },
+    /// Auf dem Weg zum Ziel oder zu einem Nachweis liegen Blöcke unterhalb der Wissensform
+    /// Stärke.
+    UnterStaerke {
+        /// Die Blöcke.
+        bloecke: Vec<Blockname>,
+    },
+    /// Der Arbeitspunkt ist nicht lösbar.
+    Arbeitspunkt(RechenFehler),
+    /// Ein Nachweis ist am Arbeitspunkt nicht auswertbar.
+    NachweisAmArbeitspunkt(NachweisFehler),
+    /// Die Liste der Lastfälle ist leer.
+    KeinLastfall,
+    /// Ein Lastfall belegt eine freie Größe.
+    LastfallBelegtFreie {
+        /// Name des Lastfalls.
+        lastfall: String,
+        /// Name der Größe.
+        name: String,
+    },
+    /// Ein Lastfall belegt eine Größe, die in der Frage nicht bekannt ist.
+    LastfallBelegtUnbekannte {
+        /// Name des Lastfalls.
+        lastfall: String,
+        /// Name der Größe.
+        name: String,
+    },
+    /// Der Arbeitspunkt ist in einem Lastfall nicht lösbar.
+    LastfallNichtLoesbar {
+        /// Name des Lastfalls.
+        lastfall: String,
+        /// Der Fehler beim Lösen.
+        fehler: RechenFehler,
+    },
+    /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
+    Intern,
+}
+
+impl fmt::Display for BestesFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::KeineFreieGroesse => write!(f, "keine freie Größe angegeben"),
+            Self::ZielNichtGesucht { name } => {
+                write!(f, "Ziel {name} ist keine gesuchte Größe der Frage")
+            }
+            Self::FreieNichtBekannt { name } => {
+                write!(f, "freie Größe {name} ist keine bekannte Größe der Frage")
+            }
+            Self::FreieOhneBereich { name } => write!(f, "freie Größe {name} hat keinen Bereich"),
+            Self::FreieDiskret { name } => write!(
+                f,
+                "freie Größe {name} hat eine Wertemenge oder kommt aus einer Auswahl; das ist \
+                 noch nicht unterstützt"
+            ),
+            Self::ZielOhneFreie { name } => {
+                write!(f, "Ziel {name} hängt von keiner freien Größe ab")
+            }
+            Self::UnterStaerke { bloecke } => {
+                write!(
+                    f,
+                    "auf dem Weg zum Ziel oder zu einem Nachweis liegen Blöcke unterhalb der \
+                     Wissensform Stärke:"
+                )?;
+                for b in bloecke {
+                    write!(f, " {b}")?;
+                }
+                Ok(())
+            }
+            Self::Arbeitspunkt(e) => write!(f, "Arbeitspunkt nicht lösbar: {e}"),
+            Self::NachweisAmArbeitspunkt(e) => write!(f, "am Arbeitspunkt: {e}"),
+            Self::KeinLastfall => write!(f, "keine Lastfälle angegeben"),
+            Self::LastfallBelegtFreie { lastfall, name } => {
+                write!(f, "Lastfall {lastfall} belegt die freie Größe {name}")
+            }
+            Self::LastfallBelegtUnbekannte { lastfall, name } => write!(
+                f,
+                "Lastfall {lastfall} belegt {name}, das in der Frage nicht bekannt ist"
+            ),
+            Self::LastfallNichtLoesbar { lastfall, fehler } => {
+                write!(
+                    f,
+                    "Arbeitspunkt im Lastfall {lastfall} nicht lösbar: {fehler}"
+                )
+            }
+            Self::Intern => write!(f, "innerer Fehler bei der Suche"),
+        }
+    }
+}
+
+impl Error for BestesFehler {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Arbeitspunkt(e) => Some(e),
+            Self::NachweisAmArbeitspunkt(e) => Some(e),
+            Self::LastfallNichtLoesbar { fehler, .. } => Some(fehler),
+            Self::KeineFreieGroesse
+            | Self::ZielNichtGesucht { .. }
+            | Self::FreieNichtBekannt { .. }
+            | Self::FreieOhneBereich { .. }
+            | Self::FreieDiskret { .. }
+            | Self::ZielOhneFreie { .. }
+            | Self::UnterStaerke { .. }
+            | Self::KeinLastfall
+            | Self::LastfallBelegtFreie { .. }
+            | Self::LastfallBelegtUnbekannte { .. }
+            | Self::Intern => None,
+        }
+    }
+}
+
+/// Ein Lastfall: bekannte, nicht freie Größen mit Werten, die vom Arbeitspunkt abweichen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lastfall {
+    /// Name, etwa `Volllast`.
+    pub name: String,
+    /// Abweichende Werte.
+    pub werte: Vec<(GroesseId, f64)>,
+}
+
+impl Lastfall {
+    /// Lastfall mit Namen und abweichenden Werten.
+    #[must_use]
+    pub fn neu(name: impl Into<String>, werte: Vec<(GroesseId, f64)>) -> Self {
+        Self {
+            name: name.into(),
+            werte,
+        }
+    }
+}
+
+/// Eine Frage nach dem Besten: gewöhnliche Frage, Ziel, freie Größen, Arbeitspunkt und
+/// Lastfälle. Ohne angegebene Lastfälle gilt einer ohne Abweichung, `Arbeitspunkt`.
+#[derive(Debug, Clone)]
+pub struct BestesFrage<'f, 'm> {
+    frage: &'f GepruefteFrage<'m>,
+    ziel: Ziel,
+    frei: Vec<GroesseId>,
+    arbeitspunkt: Belegung,
+    lastfaelle: Vec<Lastfall>,
+    /// `true`, wenn die Lastfälle angegeben wurden; dann nennen Fehler den Lastfall.
+    mit_lastfaellen: bool,
+}
+
+impl<'f, 'm> BestesFrage<'f, 'm> {
+    /// Prüft und baut die Frage. Doppelt genannte freie Größen zählen einmal.
+    ///
+    /// # Errors
+    /// Je Verstoß eine Variante von [`BestesFehler`]; der Arbeitspunkt wird erst von
+    /// [`Suche::neu`] gelöst.
+    pub fn neu(
+        frage: &'f GepruefteFrage<'m>,
+        ziel: Ziel,
+        frei: &[GroesseId],
+        arbeitspunkt: Belegung,
+    ) -> Result<Self, BestesFehler> {
+        let name = |g: GroesseId| frage.name_oder_kennung(g);
+        let mut eindeutig = Vec::with_capacity(frei.len());
+        for &g in frei {
+            if !eindeutig.contains(&g) {
+                eindeutig.push(g);
+            }
+        }
+        if eindeutig.is_empty() {
+            return Err(BestesFehler::KeineFreieGroesse);
+        }
+        if !frage.gesucht().contains(&ziel.groesse) {
+            return Err(BestesFehler::ZielNichtGesucht {
+                name: name(ziel.groesse),
+            });
+        }
+        let katalogspalten: HashSet<GroesseId> = frage
+            .modell()
+            .kataloge()
+            .iter()
+            .flat_map(|k| k.spalten().iter().map(|(g, _)| *g))
+            .collect();
+        for &g in &eindeutig {
+            if !frage.bekannt().contains(&g) {
+                return Err(BestesFehler::FreieNichtBekannt { name: name(g) });
+            }
+            let groesse = frage.groesse(g).ok_or(BestesFehler::Intern)?;
+            if groesse.bereich().is_none() {
+                return Err(BestesFehler::FreieOhneBereich { name: name(g) });
+            }
+            let diskret = match groesse.wertemenge() {
+                Wertemenge::Stetig => false,
+                Wertemenge::Ganz | Wertemenge::Liste(_) => true,
+            };
+            if diskret || katalogspalten.contains(&g) {
+                return Err(BestesFehler::FreieDiskret { name: name(g) });
+            }
+        }
+        // Struktur: Blöcke auf dem Weg zum Ziel und zu den unbekannten Größen der Nachweise.
+        let weg_ziel = frage
+            .bloecke_auf_dem_weg(ziel.groesse)
+            .ok_or(BestesFehler::Intern)?;
+        let wirkt = weg_ziel
+            .iter()
+            .flat_map(|&b| frage.ports(b))
+            .any(|g| eindeutig.contains(&g));
+        if !wirkt {
+            return Err(BestesFehler::ZielOhneFreie {
+                name: name(ziel.groesse),
+            });
+        }
+        let unbekannt: HashSet<GroesseId> = frage.unbekannte().collect();
+        let mut bloecke: Vec<Blockkennung> = weg_ziel;
+        for &nachweis in frage.nachweise() {
+            bloecke.push(nachweis);
+            for port in frage.ports(nachweis) {
+                if unbekannt.contains(&port) {
+                    bloecke.extend(
+                        frage
+                            .bloecke_auf_dem_weg(port)
+                            .ok_or(BestesFehler::Intern)?,
+                    );
+                }
+            }
+        }
+        let mut schwach: Vec<Blockkennung> = Vec::new();
+        for b in bloecke {
+            let form = frage.wissensform(b).ok_or(BestesFehler::Intern)?;
+            if form < Wissensform::Staerke && !schwach.contains(&b) {
+                schwach.push(b);
+            }
+        }
+        if !schwach.is_empty() {
+            return Err(BestesFehler::UnterStaerke {
+                bloecke: schwach.into_iter().map(|b| frage.blockname(b)).collect(),
+            });
+        }
+        Ok(Self {
+            frage,
+            ziel,
+            frei: eindeutig,
+            arbeitspunkt,
+            lastfaelle: vec![Lastfall::neu("Arbeitspunkt", Vec::new())],
+            mit_lastfaellen: false,
+        })
+    }
+
+    /// Die gewöhnliche Frage.
+    #[must_use]
+    pub fn frage(&self) -> &'f GepruefteFrage<'m> {
+        self.frage
+    }
+
+    /// Das Ziel.
+    #[must_use]
+    pub fn ziel(&self) -> Ziel {
+        self.ziel
+    }
+
+    /// Die freien Größen, ohne Doppelte, in der Reihenfolge der Angabe.
+    #[must_use]
+    pub fn frei(&self) -> &[GroesseId] {
+        &self.frei
+    }
+
+    /// Der Arbeitspunkt.
+    #[must_use]
+    pub fn arbeitspunkt(&self) -> &Belegung {
+        &self.arbeitspunkt
+    }
+
+    /// Dieselbe Frage mit diesen Lastfällen; ersetzt frühere. Jeder Nachweis muss in jedem
+    /// Lastfall gelten, das Ziel zählt im ersten.
+    ///
+    /// # Errors
+    /// [`BestesFehler::KeinLastfall`] für eine leere Liste,
+    /// [`BestesFehler::LastfallBelegtFreie`], wenn ein Lastfall eine freie Größe belegt,
+    /// [`BestesFehler::LastfallBelegtUnbekannte`] für eine Größe, die in der Frage nicht
+    /// bekannt ist.
+    pub fn mit_lastfaellen(mut self, lastfaelle: Vec<Lastfall>) -> Result<Self, BestesFehler> {
+        if lastfaelle.is_empty() {
+            return Err(BestesFehler::KeinLastfall);
+        }
+        for lastfall in &lastfaelle {
+            for &(g, _) in &lastfall.werte {
+                let name = || self.frage.name_oder_kennung(g);
+                if self.frei.contains(&g) {
+                    return Err(BestesFehler::LastfallBelegtFreie {
+                        lastfall: lastfall.name.clone(),
+                        name: name(),
+                    });
+                }
+                if !self.frage.bekannt().contains(&g) {
+                    return Err(BestesFehler::LastfallBelegtUnbekannte {
+                        lastfall: lastfall.name.clone(),
+                        name: name(),
+                    });
+                }
+            }
+        }
+        self.lastfaelle = lastfaelle;
+        self.mit_lastfaellen = true;
+        Ok(self)
+    }
+
+    /// Die Lastfälle, mindestens einer.
+    #[must_use]
+    pub fn lastfaelle(&self) -> &[Lastfall] {
+        &self.lastfaelle
+    }
+
+    /// Startbelegung je Lastfall: der Arbeitspunkt mit den Werten des Lastfalls.
+    fn startbelegungen(&self) -> Vec<Belegung> {
+        self.lastfaelle
+            .iter()
+            .map(|l| {
+                let mut b = self.arbeitspunkt.clone();
+                for &(g, x) in &l.werte {
+                    b.setze(g, x);
+                }
+                b
+            })
+            .collect()
+    }
+}
+
+/// Ein Stand der Suche: ein Ort, an dem alle Lastfälle gelöst sind.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suchort {
+    belegung: Belegung,
+    weitere: Vec<Belegung>,
+    frei: Vec<(GroesseId, f64)>,
+    ziel: f64,
+    groesste_verletzung: f64,
+    zulaessig: bool,
+}
+
+impl Suchort {
+    /// Die gelöste Belegung: freie Größen, übrige bekannte und alle Unbekannten. Ein
+    /// gültiger Ort für die gewöhnliche Frage.
+    #[must_use]
+    pub fn belegung(&self) -> &Belegung {
+        &self.belegung
+    }
+
+    /// Die gelösten Belegungen der Lastfälle nach dem ersten, in ihrer Reihenfolge.
+    #[must_use]
+    pub fn weitere_lastfaelle(&self) -> &[Belegung] {
+        &self.weitere
+    }
+
+    /// Werte der freien Größen.
+    #[must_use]
+    pub fn frei(&self) -> &[(GroesseId, f64)] {
+        &self.frei
+    }
+
+    /// Wert des Ziels.
+    #[must_use]
+    pub fn ziel(&self) -> f64 {
+        self.ziel
+    }
+
+    /// Größte Verletzung eines Nachweises, im Maß des Nachweises (`ln(links/rechts)` oder
+    /// `links - rechts` bezogen auf die Größenordnung der Seiten am Arbeitspunkt); nicht
+    /// positiv, wenn alle erfüllt sind.
+    #[must_use]
+    pub fn groesste_verletzung(&self) -> f64 {
+        self.groesste_verletzung
+    }
+
+    /// `true`, wenn alle Nachweise erfüllt sind.
+    #[must_use]
+    pub fn zulaessig(&self) -> bool {
+        self.zulaessig
+    }
+}
+
+/// Etwas, das das Ergebnis festhält.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Bindend {
+    /// Ein Nachweis an seiner Grenze. Preis: Einfluss seiner rechten Seite auf das Ziel,
+    /// wenn das Ergebnis neu gesucht würde ("1 % mehr Grenze gibt p % weniger Ziel").
+    Nachweis {
+        /// Der Nachweis.
+        block: Blockkennung,
+        /// Nummer des Lastfalls, ab 0.
+        lastfall: usize,
+        /// Einfluss der Grenze auf das Ziel.
+        preis: Einfluss,
+    },
+    /// Eine freie Größe an einem Rand ihres Bereichs. Preis: Einfluss des Rands auf das Ziel.
+    Rand {
+        /// Die freie Größe.
+        groesse: GroesseId,
+        /// Welcher Rand.
+        rand: Rand,
+        /// Einfluss des Rands auf das Ziel.
+        preis: Einfluss,
+    },
+    /// Eine Grenze der Lösbarkeit: Jenseits hat das Netz keine Lösung, etwa weil eine
+    /// Unbekannte ihren Bereich verlässt. Ohne Preis.
+    Loesbarkeit {
+        /// Nummer des Lastfalls, ab 0.
+        lastfall: usize,
+        /// Der Grund.
+        grenze: Loesbarkeitsgrenze,
+    },
+    /// Eine Fallgrenze: Jenseits gilt in einem Fallblock ein anderer Fall, und das Ziel
+    /// wird dort nicht besser.
+    Fallgrenze {
+        /// Der Fallblock.
+        block: Blockkennung,
+        /// Nummer des Lastfalls, ab 0.
+        lastfall: usize,
+        /// Fall am Ergebnis, ab 0.
+        fall: usize,
+        /// Fall jenseits der Grenze, ab 0.
+        nachbar: usize,
+    },
+}
+
+/// Woran die Lösbarkeit jenseits des Ergebnisses scheitert.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Loesbarkeitsgrenze {
+    /// Eine Unbekannte verlässt dort ihren Bereich.
+    Bereich {
+        /// Die Unbekannte.
+        groesse: GroesseId,
+        /// Welche Seite ihres Bereichs.
+        rand: Rand,
+    },
+    /// Ein anderer Grund; der Fehler nennt die Blöcke oder den Teil.
+    Fehler(RechenFehler),
+}
+
+impl Loesbarkeitsgrenze {
+    fn aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Self {
+        match bereich_aus(frage, fehler) {
+            Some((groesse, rand)) => Self::Bereich { groesse, rand },
+            None => Self::Fehler(fehler.clone()),
+        }
+    }
+}
+
+/// Unbekannte und Bereichsseite, wenn ein Bereich der Grund des Fehlers ist.
+fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(GroesseId, Rand)> {
+    match fehler {
+        RechenFehler::AusserhalbBereich {
+            name, wert, untere, ..
+        } => {
+            let rand = if wert < untere {
+                Rand::Unten
+            } else {
+                Rand::Oben
+            };
+            Some((frage.groesse_id(name)?, rand))
+        }
+        RechenFehler::KeineKonvergenz { am_rand, .. } => {
+            let (name, rand) = am_rand.first()?;
+            Some((frage.groesse_id(name)?, *rand))
+        }
+        RechenFehler::KeineLoesung { erster, .. } => bereich_aus(frage, erster),
+        RechenFehler::FehlenderWert { .. }
+        | RechenFehler::NichtEndlich { .. }
+        | RechenFehler::NichtPositiv { .. }
+        | RechenFehler::KeineGleichung { .. }
+        | RechenFehler::NichtAuswertbar { .. }
+        | RechenFehler::Singulaer { .. }
+        | RechenFehler::Fallsprung { .. }
+        | RechenFehler::KeinFall { .. }
+        | RechenFehler::AusserhalbKennlinie { .. }
+        | RechenFehler::OhneBezug { .. }
+        | RechenFehler::NichtInMenge { .. }
+        | RechenFehler::WahlFehlt { .. }
+        | RechenFehler::Intern => None,
+    }
+}
+
+/// Ein am Ergebnis verletzter Nachweis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verletzt {
+    /// Der Nachweis.
+    pub block: Blockkennung,
+    /// Nummer des Lastfalls, ab 0.
+    pub lastfall: usize,
+    /// Seine Bewertung am Ort.
+    pub bewertung: Bewertung,
+}
+
+/// Ein Ergebnis mit Ort.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gefunden {
+    /// Der Ort.
+    pub ort: Suchort,
+    /// Wert des Ziels am Arbeitspunkt.
+    pub ziel_vorher: f64,
+    /// Zahl der Schritte.
+    pub schritte: usize,
+    /// Zahl der Lösungen des Netzes.
+    pub loesungen: u64,
+    /// Was das Ergebnis festhält, je mit Preis.
+    pub bindend: Vec<Bindend>,
+}
+
+/// Ergebnis, wenn kein Ort alle Nachweise erfüllt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NichtErfuellbar {
+    /// Der Ort mit der kleinsten größten Verletzung.
+    pub ort: Suchort,
+    /// Die dort verletzten Nachweise.
+    pub verletzt: Vec<Verletzt>,
+    /// Zahl der Schritte.
+    pub schritte: usize,
+    /// Zahl der Lösungen des Netzes.
+    pub loesungen: u64,
+}
+
+/// Ergebnis einer Suche. Jedes gilt lokal, vom Arbeitspunkt aus ([`Guete`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Bestes {
+    /// Ein lokal bester zulässiger Ort.
+    Gefunden(Gefunden),
+    /// Kein Ort in der Nähe erfüllt alle Nachweise.
+    NichtErfuellbar(NichtErfuellbar),
+    /// Nach [`GRENZE_SCHRITTE`] Schritten nicht konvergiert: der beste Stand bisher, ohne
+    /// bindende Dinge. Er ist zulässig, wenn ein zulässiger Ort erreicht wurde.
+    Schrittgrenze(Gefunden),
+}
+
+impl Bestes {
+    /// Wofür das Ergebnis gilt: immer lokal, vom Arbeitspunkt aus.
+    #[must_use]
+    pub fn guete(&self) -> Guete {
+        Guete::LokalVomArbeitspunkt
+    }
+
+    /// Der Ort des Ergebnisses.
+    #[must_use]
+    pub fn ort(&self) -> &Suchort {
+        match self {
+            Self::Gefunden(g) | Self::Schrittgrenze(g) => &g.ort,
+            Self::NichtErfuellbar(n) => &n.ort,
+        }
+    }
+}
+
+/// Zwischenstand oder Ende einer Suche.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Suchstand {
+    /// Die Suche läuft.
+    Laeuft {
+        /// Zahl der Schritte bisher.
+        schritt: usize,
+        /// Der beste Stand bisher: zulässig, sobald einer erreicht ist, sonst der mit der
+        /// kleinsten größten Verletzung.
+        bester: Suchort,
+    },
+    /// Die Suche ist zu Ende.
+    Fertig(Bestes),
+}
+
+/// Ein Nachweis in einem Lastfall, linearisiert am Ort.
+#[derive(Debug, Clone)]
+struct Nebenbedingung {
+    lastfall: usize,
+    block: Blockkennung,
+    /// Überschuss, positiv heißt verletzt.
+    c: f64,
+    /// Ableitung nach `u` jeder freien Größe.
+    a: Vec<f64>,
+    erfuellt: bool,
+}
+
+/// Alles, was die Suche an einem Ort braucht.
+#[derive(Debug, Clone)]
+struct Auswertung {
+    u: Vec<f64>,
+    belegungen: Vec<Belegung>,
+    faelle: Vec<Vec<Fallwahl>>,
+    ziel: f64,
+    f: f64,
+    grad_f: Vec<f64>,
+    neben: Vec<Nebenbedingung>,
+    /// Bezugsgröße der Abstandsnachweise, je Lastfall und Nachweis.
+    skalen: Vec<Vec<f64>>,
+}
+
+impl Auswertung {
+    fn verletzung(&self) -> f64 {
+        self.neben
+            .iter()
+            .map(|n| n.c)
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    fn zulaessig(&self) -> bool {
+        self.neben.iter().all(|n| n.erfuellt)
+    }
+
+    fn suchort(&self, frei: &[GroesseId], masse: &[Frei]) -> Suchort {
+        Suchort {
+            belegung: self
+                .belegungen
+                .first()
+                .cloned()
+                .unwrap_or_else(Belegung::neu),
+            weitere: self.belegungen.iter().skip(1).cloned().collect(),
+            frei: frei
+                .iter()
+                .zip(masse)
+                .zip(&self.u)
+                .map(|((&g, m), &u)| (g, m.x(u)))
+                .collect(),
+            ziel: self.ziel,
+            groesste_verletzung: self.verletzung(),
+            zulaessig: self.zulaessig(),
+        }
+    }
+}
+
+/// Maß und Bereich einer freien Größe.
+#[derive(Debug, Clone, Copy)]
+struct Frei {
+    mass: Mass,
+    /// Unterer und oberer Rand im Maß des Lösers.
+    u: (f64, f64),
+    /// Unterer und oberer Rand als Wert.
+    x: (f64, f64),
+}
+
+impl Frei {
+    /// Wert zu `u`; an den Rändern genau deren Wert.
+    fn x(self, u: f64) -> f64 {
+        if u <= self.u.0 {
+            self.x.0
+        } else if u >= self.u.1 {
+            self.x.1
+        } else {
+            self.mass.x(u)
+        }
+    }
+}
+
+/// Warum ein Probepunkt nicht taugt.
+#[derive(Debug)]
+enum Probefehler {
+    Rechnen(usize, RechenFehler),
+    Nachweis(NachweisFehler),
+    Intern,
+}
+
+impl From<AntwortFehler> for Probefehler {
+    fn from(fehler: AntwortFehler) -> Self {
+        match fehler {
+            AntwortFehler::Intern => Self::Intern,
+        }
+    }
+}
+
+/// Eine laufende Suche nach dem Besten. Der Aufrufer treibt sie mit [`Suche::schritt`] und
+/// darf zwischen zwei Schritten aufhören; ohne Fäden und ohne Uhr.
+#[derive(Debug, Clone)]
+pub struct Suche<'f, 'm> {
+    frage: BestesFrage<'f, 'm>,
+    masse: Vec<Frei>,
+    aktuell: Auswertung,
+    b: Vec<Vec<f64>>,
+    bereich: f64,
+    schritte: usize,
+    loesungen: u64,
+    ziel_vorher: f64,
+    /// Fälle des zuletzt abgelehnten Probepunkts, je Lastfall.
+    abgelehnt_faelle: Option<Vec<Vec<Fallwahl>>>,
+    /// Fehler des zuletzt abgelehnten Probepunkts ohne Lösung seit dem letzten angenommenen
+    /// Schritt, mit Lastfall.
+    abgelehnt_fehler: Option<(usize, RechenFehler)>,
+    /// Multiplikatoren des letzten zulässigen quadratischen Programms.
+    letzte_lambda: Option<Vec<f64>>,
+    ende: Option<Bestes>,
+}
+
+impl<'f, 'm> Suche<'f, 'm> {
+    /// Beginnt eine Suche: löst den Arbeitspunkt.
+    ///
+    /// # Errors
+    /// [`BestesFehler::Arbeitspunkt`], wenn er nicht lösbar ist,
+    /// [`BestesFehler::NachweisAmArbeitspunkt`], wenn ein Nachweis dort nicht auswertbar ist.
+    pub fn neu(frage: &BestesFrage<'f, 'm>) -> Result<Self, BestesFehler> {
+        let frage = frage.clone();
+        let mut masse = Vec::with_capacity(frage.frei.len());
+        let mut start = Vec::with_capacity(frage.frei.len());
+        for &g in &frage.frei {
+            let groesse = frage.frage.groesse(g).ok_or(BestesFehler::Intern)?;
+            let bereich = groesse.bereich().ok_or(BestesFehler::Intern)?;
+            let mass = Mass::von(Some(groesse));
+            let (u0, u1) = (mass.u(bereich.untere()), mass.u(bereich.obere()));
+            let x = frage.arbeitspunkt.wert(g).ok_or_else(|| {
+                BestesFehler::Arbeitspunkt(RechenFehler::FehlenderWert {
+                    name: frage.frage.name_oder_kennung(g),
+                })
+            })?;
+            // Ein Startwert außerhalb des Bereichs wird an den Rand gelegt.
+            start.push(mass.u(x).clamp(u0, u1));
+            masse.push(Frei {
+                mass,
+                u: (u0, u1),
+                x: (bereich.untere(), bereich.obere()),
+            });
+        }
+        let n = frage.frei.len();
+        let mut loesungen = 0;
+        let belegungen = frage.startbelegungen();
+        let aktuell = werte_aus(&frage, &masse, &start, &belegungen, None, &mut loesungen)
+            .map_err(|e| match e {
+                Probefehler::Rechnen(k, fehler) if frage.mit_lastfaellen => {
+                    BestesFehler::LastfallNichtLoesbar {
+                        lastfall: frage
+                            .lastfaelle
+                            .get(k)
+                            .map(|l| l.name.clone())
+                            .unwrap_or_default(),
+                        fehler,
+                    }
+                }
+                Probefehler::Rechnen(_, e) => BestesFehler::Arbeitspunkt(e),
+                Probefehler::Nachweis(e) => BestesFehler::NachweisAmArbeitspunkt(e),
+                Probefehler::Intern => BestesFehler::Intern,
+            })?;
+        Ok(Self {
+            ziel_vorher: aktuell.ziel,
+            frage,
+            masse,
+            aktuell,
+            b: einheit(n),
+            bereich: ERSTER_BEREICH,
+            schritte: 0,
+            loesungen,
+            abgelehnt_faelle: None,
+            abgelehnt_fehler: None,
+            letzte_lambda: None,
+            ende: None,
+        })
+    }
+
+    /// Der beste Stand bisher.
+    #[must_use]
+    pub fn bester(&self) -> Suchort {
+        self.aktuell.suchort(&self.frage.frei, &self.masse)
+    }
+
+    /// Zahl der Lösungen des Netzes bisher.
+    #[must_use]
+    pub fn loesungen(&self) -> u64 {
+        self.loesungen
+    }
+
+    /// Treibt die Suche bis zum Ende.
+    #[must_use]
+    pub fn loese(mut self) -> Bestes {
+        loop {
+            if let Suchstand::Fertig(bestes) = self.schritt() {
+                return bestes;
+            }
+        }
+    }
+
+    /// Ein Schritt der Suche: höchstens wenige Lösungen des Netzes.
+    pub fn schritt(&mut self) -> Suchstand {
+        if let Some(ende) = &self.ende {
+            return Suchstand::Fertig(ende.clone());
+        }
+        if self.schritte >= GRENZE_SCHRITTE {
+            return self.beende_schrittgrenze();
+        }
+        self.schritte += 1;
+        let ende = if self.aktuell.zulaessig() {
+            self.schritt_zulaessig()
+        } else {
+            self.schritt_unzulaessig()
+        };
+        match ende {
+            Some(bestes) => {
+                self.ende = Some(bestes.clone());
+                Suchstand::Fertig(bestes)
+            }
+            None => Suchstand::Laeuft {
+                schritt: self.schritte,
+                bester: self.bester(),
+            },
+        }
+    }
+
+    /// Schranken der freien Größen und Vertrauensbereich als Bedingungen an `d`; `extra`
+    /// Nullen hinten an jeder Zeile.
+    fn kasten(&self, extra: usize, mit_bereich: bool) -> Vec<Bedingung> {
+        let n = self.masse.len();
+        let mut bedingungen = Vec::with_capacity(4 * n);
+        for i in 0..n {
+            let zeile = |s: f64| {
+                let mut a = vec![0.0; n + extra];
+                if let Some(x) = a.get_mut(i) {
+                    *x = s;
+                }
+                a
+            };
+            let u = self.aktuell.u.get(i).copied().unwrap_or(0.0);
+            let (unten, oben) = self.masse.get(i).map_or((u, u), |f| f.u);
+            bedingungen.push(Bedingung {
+                a: zeile(1.0),
+                b: (oben - u).max(0.0),
+            });
+            bedingungen.push(Bedingung {
+                a: zeile(-1.0),
+                b: (u - unten).max(0.0),
+            });
+            if mit_bereich {
+                bedingungen.push(Bedingung {
+                    a: zeile(1.0),
+                    b: self.bereich,
+                });
+                bedingungen.push(Bedingung {
+                    a: zeile(-1.0),
+                    b: self.bereich,
+                });
+            }
+        }
+        bedingungen
+    }
+
+    /// Linearisierte Nachweise am aktuellen Ort, `c + a·d <= -rand`; `korrektur` ersetzt
+    /// je Nachweis den Überschuss und gibt zusätzlichen Abstand nach innen (Korrektur
+    /// zweiter Ordnung).
+    fn nachweisbedingungen(&self, korrektur: Option<&[(f64, f64)]>) -> Vec<Bedingung> {
+        self.aktuell
+            .neben
+            .iter()
+            .enumerate()
+            .map(|(j, n)| {
+                let (c, mehr) = korrektur
+                    .and_then(|k| k.get(j).copied())
+                    .unwrap_or((n.c, 0.0));
+                let rand = RAND_INNEN.min((-n.c).max(0.0)) + mehr;
+                Bedingung {
+                    a: n.a.clone(),
+                    b: -c - rand,
+                }
+            })
+            .collect()
+    }
+
+    fn probe(&mut self, u: &[f64]) -> Result<Auswertung, Probefehler> {
+        werte_aus(
+            &self.frage,
+            &self.masse,
+            u,
+            &self.aktuell.belegungen,
+            Some(&self.aktuell.skalen),
+            &mut self.loesungen,
+        )
+    }
+
+    /// Punkt `u + d`, genau in die Schranken gelegt.
+    fn ziel_u(&self, d: &[f64]) -> Vec<f64> {
+        self.aktuell
+            .u
+            .iter()
+            .zip(d)
+            .zip(&self.masse)
+            .map(|((u, d), f)| (u + d).clamp(f.u.0, f.u.1))
+            .collect()
+    }
+
+    fn lehne_ab(&mut self, d: &[f64], probe: Result<&Auswertung, Option<&Probefehler>>) {
+        self.bereich = 0.5 * self.bereich.min(groesste(d));
+        self.abgelehnt_faelle = probe
+            .ok()
+            .map(|p| p.faelle.clone())
+            .filter(|f| *f != self.aktuell.faelle);
+        // Ein gescheitertes quadratisches Programm ändert nichts an der letzten Probe.
+        match probe {
+            Err(Some(Probefehler::Rechnen(k, e))) => self.abgelehnt_fehler = Some((*k, e.clone())),
+            Ok(_) | Err(Some(Probefehler::Nachweis(_) | Probefehler::Intern)) => {
+                self.abgelehnt_fehler = None;
+            }
+            Err(None) => {}
+        }
+    }
+
+    /// Schritt bei zulässigem Ort: quadratisches Programm um das Ziel.
+    fn schritt_zulaessig(&mut self) -> Option<Bestes> {
+        let mut bedingungen = self.nachweisbedingungen(None);
+        let zahl_neben = bedingungen.len();
+        bedingungen.extend(self.kasten(0, true));
+        let Ok(QpLoesung { d, lambda }) = qp::loese(&self.b, &self.aktuell.grad_f, &bedingungen)
+        else {
+            self.lehne_ab(&[self.bereich], Err(None));
+            return (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_gefunden());
+        };
+        let lambda_neben: Vec<f64> = lambda.iter().take(zahl_neben).copied().collect();
+        self.letzte_lambda = Some(lambda.clone());
+        let vorhersage = -(skalar(&self.aktuell.grad_f, &d) + 0.5 * quadrat(&self.b, &d));
+        if groesste(&d) <= KLEINSTER_SCHRITT || vorhersage <= 1e-15 * (1.0 + self.aktuell.f.abs()) {
+            return Some(self.beende_gefunden());
+        }
+        let u_neu = self.ziel_u(&d);
+        let mut probe = self.probe(&u_neu);
+        // Korrektur zweiter Ordnung, wenn die Krümmung eines Nachweises den Probepunkt
+        // hinausträgt: Überschuss am Probepunkt statt der Linearisierung, dazu etwas Abstand
+        // nach innen in Höhe der Verletzung; höchstens dreimal.
+        let mut schritt_probe = d.clone();
+        for _ in 0..KORREKTUREN {
+            let Ok(p) = &probe else { break };
+            if p.zulaessig() || p.neben.len() != zahl_neben {
+                break;
+            }
+            let korrektur: Vec<(f64, f64)> = p
+                .neben
+                .iter()
+                .zip(&self.aktuell.neben)
+                .map(|(neu, alt)| (neu.c - skalar(&alt.a, &schritt_probe), 0.5 * neu.c.max(0.0)))
+                .collect();
+            let mut korr = self.nachweisbedingungen(Some(&korrektur));
+            korr.extend(self.kasten(0, true));
+            let Ok(l) = qp::loese(&self.b, &self.aktuell.grad_f, &korr) else {
+                break;
+            };
+            let u_korr = self.ziel_u(&l.d);
+            schritt_probe = l.d;
+            probe = self.probe(&u_korr);
+        }
+        match probe {
+            Ok(p) if p.zulaessig() && p.f < self.aktuell.f => {
+                let tatsaechlich = self.aktuell.f - p.f;
+                let schritt: Vec<f64> =
+                    p.u.iter()
+                        .zip(&self.aktuell.u)
+                        .map(|(a, b)| a - b)
+                        .collect();
+                if p.faelle == self.aktuell.faelle {
+                    self.bfgs(&schritt, &p, &lambda_neben);
+                } else {
+                    self.b = einheit(self.masse.len());
+                }
+                let rho = tatsaechlich / vorhersage;
+                let laenge = groesste(&schritt);
+                if rho > 0.75 && laenge >= 0.9 * self.bereich {
+                    self.bereich = (2.0 * self.bereich).min(GROESSTER_BEREICH);
+                } else if rho < 0.25 {
+                    self.bereich = (0.5 * laenge).max(0.5 * KLEINSTER_BEREICH);
+                }
+                self.aktuell = p;
+                self.abgelehnt_faelle = None;
+                self.abgelehnt_fehler = None;
+                None
+            }
+            Ok(p) => {
+                self.lehne_ab(&d, Ok(&p));
+                (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_gefunden())
+            }
+            Err(e) => {
+                self.lehne_ab(&d, Err(Some(&e)));
+                (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_gefunden())
+            }
+        }
+    }
+
+    /// Schritt bei unzulässigem Ort: größte Verletzung abbauen.
+    #[expect(
+        clippy::many_single_char_names,
+        reason = "Formelzeichen des Verfahrens"
+    )]
+    fn schritt_unzulaessig(&mut self) -> Option<Bestes> {
+        let n = self.masse.len();
+        let verletzung = self.aktuell.verletzung();
+        // Unbekannte (d, s): min s + ½ w (|d|² + s²) unter c + a·d <= s.
+        let mut bedingungen: Vec<Bedingung> = self
+            .aktuell
+            .neben
+            .iter()
+            .map(|nb| {
+                let mut a = nb.a.clone();
+                a.push(-1.0);
+                Bedingung { a, b: -nb.c }
+            })
+            .collect();
+        bedingungen.extend(self.kasten(1, true));
+        let mut g_matrix = einheit(n + 1);
+        for (i, zeile) in g_matrix.iter_mut().enumerate() {
+            if let Some(x) = zeile.get_mut(i) {
+                *x = GEWICHT_VERLETZUNG;
+            }
+        }
+        let mut g = vec![0.0; n + 1];
+        if let Some(x) = g.get_mut(n) {
+            *x = 1.0;
+        }
+        let Ok(QpLoesung { d: ds, .. }) = qp::loese(&g_matrix, &g, &bedingungen) else {
+            self.lehne_ab(&[self.bereich], Err(None));
+            return (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_nicht_erfuellbar());
+        };
+        let d: Vec<f64> = ds.iter().take(n).copied().collect();
+        let s = ds.get(n).copied().unwrap_or(verletzung);
+        if groesste(&d) <= KLEINSTER_SCHRITT || s >= verletzung - 1e-12 * (1.0 + verletzung.abs()) {
+            return Some(self.beende_nicht_erfuellbar());
+        }
+        let u_neu = self.ziel_u(&d);
+        match self.probe(&u_neu) {
+            Ok(p) if p.verletzung() < verletzung => {
+                if p.zulaessig() {
+                    self.bereich = ERSTER_BEREICH.max(self.bereich);
+                }
+                self.aktuell = p;
+                self.abgelehnt_faelle = None;
+                self.abgelehnt_fehler = None;
+                None
+            }
+            Ok(p) => {
+                self.lehne_ab(&d, Ok(&p));
+                (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_nicht_erfuellbar())
+            }
+            Err(e) => {
+                self.lehne_ab(&d, Err(Some(&e)));
+                (self.bereich < KLEINSTER_BEREICH).then(|| self.beende_nicht_erfuellbar())
+            }
+        }
+    }
+
+    /// Gedämpfte BFGS-Aufdatierung (Powell) mit dem Gradienten der Lagrange-Funktion.
+    fn bfgs(&mut self, s: &[f64], neu: &Auswertung, lambda: &[f64]) {
+        let gradient = |a: &Auswertung| -> Vec<f64> {
+            let mut g = a.grad_f.clone();
+            for (nb, l) in a.neben.iter().zip(lambda) {
+                for (gi, ai) in g.iter_mut().zip(&nb.a) {
+                    *gi += l * ai;
+                }
+            }
+            g
+        };
+        let y: Vec<f64> = gradient(neu)
+            .iter()
+            .zip(gradient(&self.aktuell))
+            .map(|(a, b)| a - b)
+            .collect();
+        let bs = mal(&self.b, s);
+        let sbs = skalar(s, &bs);
+        if !(sbs > 0.0 && sbs.is_finite()) {
+            return;
+        }
+        let sy = skalar(s, &y);
+        let theta = if sy >= 0.2 * sbs {
+            1.0
+        } else {
+            0.8 * sbs / (sbs - sy)
+        };
+        let r: Vec<f64> = y
+            .iter()
+            .zip(&bs)
+            .map(|(yi, bsi)| theta * yi + (1.0 - theta) * bsi)
+            .collect();
+        let sr = skalar(s, &r);
+        if !(sr > 0.0 && sr.is_finite()) {
+            return;
+        }
+        let mut neu_b = self.b.clone();
+        for (i, zeile) in neu_b.iter_mut().enumerate() {
+            for (j, x) in zeile.iter_mut().enumerate() {
+                let (bsi, bsj) = (
+                    bs.get(i).copied().unwrap_or(0.0),
+                    bs.get(j).copied().unwrap_or(0.0),
+                );
+                let (ri, rj) = (
+                    r.get(i).copied().unwrap_or(0.0),
+                    r.get(j).copied().unwrap_or(0.0),
+                );
+                *x += -bsi * bsj / sbs + ri * rj / sr;
+            }
+        }
+        if neu_b.iter().flatten().all(|x| x.is_finite()) {
+            self.b = neu_b;
+        }
+    }
+
+    fn beende_gefunden(&mut self) -> Bestes {
+        Bestes::Gefunden(Gefunden {
+            ort: self.bester(),
+            ziel_vorher: self.ziel_vorher,
+            schritte: self.schritte,
+            loesungen: self.loesungen,
+            bindend: self.bindend(),
+        })
+    }
+
+    fn beende_schrittgrenze(&mut self) -> Suchstand {
+        let bestes = Bestes::Schrittgrenze(Gefunden {
+            ort: self.bester(),
+            ziel_vorher: self.ziel_vorher,
+            schritte: self.schritte,
+            loesungen: self.loesungen,
+            bindend: Vec::new(),
+        });
+        self.ende = Some(bestes.clone());
+        Suchstand::Fertig(bestes)
+    }
+
+    fn beende_nicht_erfuellbar(&mut self) -> Bestes {
+        let mut verletzt = Vec::new();
+        for (k, belegung) in self.aktuell.belegungen.iter().enumerate() {
+            if self
+                .aktuell
+                .neben
+                .iter()
+                .all(|n| n.lastfall != k || n.erfuellt)
+            {
+                continue;
+            }
+            self.loesungen += 1;
+            let Ok(loesung) = Ort::neu(self.frage.frage, belegung).and_then(Ort::loese) else {
+                continue;
+            };
+            for n in self.aktuell.neben.iter().filter(|n| n.lastfall == k) {
+                if n.erfuellt {
+                    continue;
+                }
+                if let Ok(Ok(bewertung)) = bewerte(&loesung, n.block) {
+                    verletzt.push(Verletzt {
+                        block: n.block,
+                        lastfall: k,
+                        bewertung,
+                    });
+                }
+            }
+        }
+        Bestes::NichtErfuellbar(NichtErfuellbar {
+            ort: self.bester(),
+            verletzt,
+            schritte: self.schritte,
+            loesungen: self.loesungen,
+        })
+    }
+
+    /// Bindende Dinge am aktuellen Ort mit Preisen aus den Multiplikatoren eines
+    /// quadratischen Programms ohne Vertrauensbereich.
+    fn bindend(&self) -> Vec<Bindend> {
+        let mut bedingungen = self.nachweisbedingungen(None);
+        for (b, n) in bedingungen.iter_mut().zip(&self.aktuell.neben) {
+            b.b = -n.c;
+        }
+        let zahl_neben = bedingungen.len();
+        bedingungen.extend(self.kasten(0, false));
+        let lambda = match qp::loese(&self.b, &self.aktuell.grad_f, &bedingungen) {
+            Ok(l) => l.lambda,
+            Err(_) => self.letzte_lambda.clone().unwrap_or_default(),
+        };
+        let richtung = self.frage.ziel.richtung.vorzeichen();
+        let mass_ziel = self.mass_ziel();
+        let mut bindend = Vec::new();
+        for (nb, &l) in self.aktuell.neben.iter().zip(&lambda) {
+            if l > 0.0 && nb.c >= -NAEHE_GRENZE {
+                let skala = self
+                    .aktuell
+                    .skalen
+                    .get(nb.lastfall)
+                    .and_then(|s| {
+                        let j = self
+                            .frage
+                            .frage
+                            .nachweise()
+                            .iter()
+                            .position(|&b| b == nb.block)?;
+                        s.get(j).copied()
+                    })
+                    .unwrap_or(0.0);
+                let mass_grenze = if skala > 0.0 {
+                    Mass::Linear { breite: skala }
+                } else {
+                    Mass::Log
+                };
+                bindend.push(Bindend::Nachweis {
+                    block: nb.block,
+                    lastfall: nb.lastfall,
+                    preis: Einfluss::aus_roh(-richtung * l, mass_ziel, mass_grenze),
+                });
+            }
+        }
+        // Schranken: je freie Größe oben, unten.
+        for (i, (&g, frei)) in self.frage.frei.iter().zip(&self.masse).enumerate() {
+            let mass = frei.mass;
+            let oben = lambda.get(zahl_neben + 2 * i).copied().unwrap_or(0.0);
+            let unten = lambda.get(zahl_neben + 2 * i + 1).copied().unwrap_or(0.0);
+            let u = self.aktuell.u.get(i).copied().unwrap_or(f64::NAN);
+            let am = |grenze: f64| (u - grenze).abs() <= NAEHE_GRENZE;
+            if oben > 0.0 && am(frei.u.1) {
+                bindend.push(Bindend::Rand {
+                    groesse: g,
+                    rand: Rand::Oben,
+                    preis: Einfluss::aus_roh(-richtung * oben, mass_ziel, mass),
+                });
+            }
+            if unten > 0.0 && am(frei.u.0) {
+                bindend.push(Bindend::Rand {
+                    groesse: g,
+                    rand: Rand::Unten,
+                    preis: Einfluss::aus_roh(richtung * unten, mass_ziel, mass),
+                });
+            }
+        }
+        if let Some((lastfall, fehler)) = &self.abgelehnt_fehler {
+            bindend.push(Bindend::Loesbarkeit {
+                lastfall: *lastfall,
+                grenze: Loesbarkeitsgrenze::aus(self.frage.frage, fehler),
+            });
+        }
+        if let Some(nachbar) = &self.abgelehnt_faelle {
+            for (k, (hier, dort)) in self.aktuell.faelle.iter().zip(nachbar).enumerate() {
+                for w in hier {
+                    if let Some(v) = dort.iter().find(|v| v.block == w.block)
+                        && v.fall != w.fall
+                    {
+                        bindend.push(Bindend::Fallgrenze {
+                            block: w.block,
+                            lastfall: k,
+                            fall: w.fall,
+                            nachbar: v.fall,
+                        });
+                    }
+                }
+            }
+        }
+        bindend
+    }
+
+    fn mass_ziel(&self) -> Mass {
+        Mass::von(self.frage.frage.groesse(self.frage.ziel.groesse))
+    }
+}
+
+/// Löst alle Lastfälle bei `u` und linearisiert Ziel und Nachweise.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Formelzeichen des Verfahrens"
+)]
+fn werte_aus(
+    frage: &BestesFrage<'_, '_>,
+    masse: &[Frei],
+    u: &[f64],
+    von: &[Belegung],
+    skalen: Option<&[Vec<f64>]>,
+    loesungen: &mut u64,
+) -> Result<Auswertung, Probefehler> {
+    let gf = frage.frage;
+    let richtung = frage.ziel.richtung.vorzeichen();
+    let mut belegungen = Vec::with_capacity(von.len());
+    let mut faelle = Vec::with_capacity(von.len());
+    let mut neben = Vec::new();
+    let mut alle_skalen = Vec::with_capacity(von.len());
+    let mut ziel = None;
+    for (k, start) in von.iter().enumerate() {
+        let mut b = start.clone();
+        for ((&g, m), &ui) in frage.frei.iter().zip(masse).zip(u) {
+            b.setze(g, m.x(ui));
+        }
+        *loesungen += 1;
+        let loesung = Ort::neu(gf, &b)
+            .and_then(Ort::loese)
+            .map_err(|e| Probefehler::Rechnen(k, e))?;
+        if k == 0 {
+            let z = loesung
+                .wert(frage.ziel.groesse)
+                .ok_or(Probefehler::Intern)?;
+            let mass = loesung
+                .mass(frage.ziel.groesse)
+                .ok_or(Probefehler::Intern)?;
+            let grad: Vec<f64> = frage
+                .frei
+                .iter()
+                .map(|&p| richtung * loesung.wirkung_roh(frage.ziel.groesse, p).unwrap_or(0.0))
+                .collect();
+            let f = richtung * mass.u(z);
+            if !f.is_finite() || grad.iter().any(|g| !g.is_finite()) {
+                return Err(Probefehler::Intern);
+            }
+            ziel = Some((z, f, grad));
+        }
+        let mut skalen_k = Vec::with_capacity(gf.nachweise().len());
+        for (j, &block) in gf.nachweise().iter().enumerate() {
+            let m = nachweismass(&loesung, block)?.map_err(Probefehler::Nachweis)?;
+            let skala = if m.mit_abstand {
+                skalen
+                    .and_then(|s| s.get(k)?.get(j).copied())
+                    .unwrap_or(m.skala)
+            } else {
+                0.0
+            };
+            let teiler = if skala > 0.0 { skala } else { 1.0 };
+            let a: Vec<f64> = frage
+                .frei
+                .iter()
+                .map(|p| m.je_bekannt.get(p).copied().unwrap_or(0.0) / teiler)
+                .collect();
+            let c = m.ueberschuss / teiler;
+            if !c.is_finite() || a.iter().any(|x| !x.is_finite()) {
+                return Err(Probefehler::Intern);
+            }
+            neben.push(Nebenbedingung {
+                lastfall: k,
+                block,
+                c,
+                a,
+                erfuellt: m.links <= m.rechts,
+            });
+            skalen_k.push(skala);
+        }
+        alle_skalen.push(skalen_k);
+        faelle.push(loesung.faelle().to_vec());
+        belegungen.push(loesung.belegung());
+    }
+    let (z, f, grad_f) = ziel.ok_or(Probefehler::Intern)?;
+    Ok(Auswertung {
+        u: u.to_vec(),
+        belegungen,
+        faelle,
+        ziel: z,
+        f,
+        grad_f,
+        neben,
+        skalen: alle_skalen,
+    })
+}
+
+fn einheit(n: usize) -> Vec<Vec<f64>> {
+    (0..n)
+        .map(|i| (0..n).map(|j| if i == j { 1.0 } else { 0.0 }).collect())
+        .collect()
+}
+
+fn skalar(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn mal(m: &[Vec<f64>], v: &[f64]) -> Vec<f64> {
+    m.iter().map(|z| skalar(z, v)).collect()
+}
+
+fn quadrat(m: &[Vec<f64>], v: &[f64]) -> f64 {
+    skalar(v, &mal(m, v))
+}
+
+fn groesste(v: &[f64]) -> f64 {
+    v.iter().fold(0.0, |a: f64, x| a.max(x.abs()))
+}

@@ -23,10 +23,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
-use crate::id::{GroesseId, Kennung};
+use crate::id::{AuswahlId, GroesseId, Kennung};
 use crate::lesen::{LeseFehler, LeseUrsache, name_und_rest, normalform};
 use crate::modell::{
-    Art, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, pruefe_groessenname,
+    Art, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge, pruefe_groessenname,
 };
 
 /// Fehler an Bausteinen und Teilen, als [`LeseUrsache::Baustein`] gemeldet.
@@ -152,9 +152,32 @@ pub enum BausteinFehler {
         /// Der gelesene Text.
         text: String,
     },
+    /// Eine Auswahl wird an eine Auswahl mit anderen Zeilen (oder anderer Reihenfolge)
+    /// übergeben, oder an etwas, das keine Auswahl ist.
+    AuswahlUngleich {
+        /// Name des Teils.
+        teil: String,
+        /// Name der Auswahl im Baustein.
+        innen: String,
+        /// Name außen.
+        aussen: String,
+    },
+    /// Gleichgesetzte Größen haben verschiedene Wertemengen (ganz, Liste).
+    WertemengeUngleich {
+        /// Name des Teils.
+        teil: String,
+        /// Name der Größe im Baustein.
+        innen: String,
+        /// Name der Größe außen.
+        aussen: String,
+    },
 }
 
 impl fmt::Display for BausteinFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Variante, jede für sich kurz"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnbekannterBaustein { name } => {
@@ -241,6 +264,22 @@ impl fmt::Display for BausteinFehler {
                 f,
                 "\"{text}\" ist nicht von der Form name: Baustein (innen = außen, ...)"
             ),
+            Self::AuswahlUngleich {
+                teil,
+                innen,
+                aussen,
+            } => paar(
+                f,
+                teil,
+                innen,
+                aussen,
+                "haben nicht dieselben Zeilen in derselben Reihenfolge",
+            ),
+            Self::WertemengeUngleich {
+                teil,
+                innen,
+                aussen,
+            } => paar(f, teil, innen, aussen, "haben verschiedene Wertemengen"),
         }
     }
 }
@@ -552,8 +591,13 @@ pub(crate) fn lies_teil<'a>(
     let netz = vorlage.modell();
 
     let mut gebunden: Vec<Option<GroesseId>> = vec![None; netz.groessen().len()];
+    let mut gebunden_wahl: Vec<Option<AuswahlId>> = vec![None; netz.auswahlen().len()];
     for bindung in kopf.bindungen() {
         let (innen, aussen) = bindung?;
+        if let Some(innen_id) = netz.auswahl_id(innen) {
+            binde_auswahl(&name, innen_id, aussen, netz, bauer, &mut gebunden_wahl)?;
+            continue;
+        }
         let innen_id =
             netz.groesse_id(innen)
                 .ok_or_else(|| BausteinFehler::GleichsetzenInnenUnbekannt {
@@ -608,13 +652,75 @@ pub(crate) fn lies_teil<'a>(
             .into());
         }
         let schnitt = schnitt(&name, i, a)?;
+        // Die Wertemenge kommt von innen, wenn außen stetig ist.
+        let menge = match (i.wertemenge(), a.wertemenge()) {
+            (innen_menge, aussen_menge) if innen_menge == aussen_menge => None,
+            (innen_menge, Wertemenge::Stetig) => Some(innen_menge.clone()),
+            (Wertemenge::Stetig, _) => None,
+            (Wertemenge::Ganz | Wertemenge::Liste(_), Wertemenge::Ganz | Wertemenge::Liste(_)) => {
+                return Err(BausteinFehler::WertemengeUngleich {
+                    teil: name.into_owned(),
+                    innen: i.name().to_owned(),
+                    aussen: a.name().to_owned(),
+                }
+                .into());
+            }
+        };
         if let Some(bereich) = schnitt {
             bauer.setze_bereich(aussen_id, bereich);
+        }
+        if let Some(menge) = menge {
+            bauer.setze_wertemenge(aussen_id, menge);
         }
     }
 
     let teil = bauer.teil(name.to_string(), Arc::clone(vorlage.name()), None)?;
-    bauer.setze_ein(vorlage, teil, &name, &gebunden)?;
+    bauer.setze_ein(vorlage, teil, &name, &gebunden, &gebunden_wahl)?;
+    Ok(())
+}
+
+/// Bindet die Auswahl `innen` des Bausteins an die Auswahl `aussen`: Beide brauchen
+/// dieselben Zeilen in derselben Reihenfolge.
+fn binde_auswahl(
+    teil: &str,
+    innen: AuswahlId,
+    aussen: &str,
+    netz: &Modell,
+    bauer: &ModellBauer,
+    gebunden: &mut [Option<AuswahlId>],
+) -> Result<(), LeseUrsache> {
+    let innen_name = netz.auswahl(innen).map_or("", |a| a.name()).to_owned();
+    let ungleich = || BausteinFehler::AuswahlUngleich {
+        teil: teil.to_owned(),
+        innen: innen_name.clone(),
+        aussen: aussen.to_owned(),
+    };
+    let aussen_id = bauer.auswahl_id(aussen).ok_or_else(|| {
+        if bauer.groesse_id(aussen).is_some() {
+            ungleich()
+        } else {
+            BausteinFehler::GleichsetzenAussenUnbekannt {
+                teil: teil.to_owned(),
+                name: aussen.to_owned(),
+            }
+        }
+    })?;
+    let gleich = matches!(
+        (netz.auswahl(innen), bauer.auswahl_von(aussen_id)),
+        (Some(i), Some(a)) if i.zeilen() == a.zeilen()
+    );
+    if !gleich {
+        return Err(ungleich().into());
+    }
+    let platz = gebunden.get_mut(innen.nummer()).ok_or_else(ungleich)?;
+    if platz.is_some() {
+        return Err(BausteinFehler::InnenDoppelt {
+            teil: teil.to_owned(),
+            name: innen_name,
+        }
+        .into());
+    }
+    *platz = Some(aussen_id);
     Ok(())
 }
 
@@ -652,6 +758,17 @@ fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, Lese
         (Some(bi), None) => Some(bi),
         (None, Some(_) | None) => None,
     })
+}
+
+/// Meldung über ein gleichgesetztes Paar `teil.innen` und `aussen`.
+fn paar(
+    f: &mut fmt::Formatter<'_>,
+    teil: &str,
+    innen: &str,
+    aussen: &str,
+    was: &str,
+) -> fmt::Result {
+    write!(f, "Teil \"{teil}\": {teil}.{innen} und {aussen} {was}")
 }
 
 /// Für Meldungen: eine Wertart in Worten.

@@ -31,14 +31,21 @@
 //! endet die Seite wie sonst, der Fehler des Lösers nennt dann den Fallblock. Segmente
 //! einer Kennlinie wechseln ohne Ereignis; außerhalb ihrer Stellen endet die Seite mit
 //! [`RechenFehler::AusserhalbKennlinie`].
+//!
+//! **Diskrete Größen (Meilenstein 14).** Über eine Größe mit Menge ([`crate::Wertemenge`])
+//! hat der Verlauf Punkte genau an den erlaubten Werten in der Spanne, ohne Zwischenpunkte,
+//! Vorhersageprüfung, Bisektion und Tragweite. Gibt es mehr Werte als Punkte, werden sie je
+//! Seite gleichmäßig ausgedünnt, der äußerste bleibt. Ein Nachweis kippt
+//! [`Kreuzung::Zwischen`] zwei Werten; ein Fallwechsel steht in der Mitte (in `t`) zwischen
+//! seinen beiden Punkten. Über eine Auswahl gibt [`wahlverlauf`] einen Punkt je Zeile.
 
 use std::error::Error;
 use std::fmt;
 
 use crate::antwort::{AbstandErsterOrdnung, Antwort, Einfluss};
 use crate::fall::Fallwahl;
-use crate::id::GroesseId;
-use crate::modell::{Groesse, Rand, Wertart};
+use crate::id::{AuswahlId, GroesseId};
+use crate::modell::{Groesse, Rand, TOLERANZ_MENGE, Wertart};
 use crate::rechnen::{Belegung, Loesung, Mass, Ort, RechenFehler};
 use crate::struktur::{GepruefteFrage, Seiten};
 use crate::zusatz::Blockkennung;
@@ -534,6 +541,14 @@ impl Tragweite {
 pub enum Kreuzung {
     /// Erste Kreuzung vom Ort aus an dieser Stelle.
     Bei(Stelle),
+    /// Im Verlauf über eine Größe mit Menge: Die erste Kreuzung vom Ort aus liegt zwischen
+    /// zwei erlaubten Werten. Dazwischen hat die Größe keinen Wert, also keine Stelle.
+    Zwischen {
+        /// Der letzte Wert auf der Seite des Orts.
+        innen: Stelle,
+        /// Der erste Wert jenseits der Grenze.
+        aussen: Stelle,
+    },
     /// Im Verlauf dieser Seite kreuzt sie nicht, bis zu ihrem Ende.
     KeinUebergangImVerlauf,
 }
@@ -591,7 +606,9 @@ impl Fallwechsel {
     /// Stelle des Wechsels: die Mitte der letzten Klammer der Bisektion, deren Breite in
     /// `t` unter 1e-7 liegt. Die wahre Grenze liegt also höchstens 5e-8 in `t` daneben
     /// (über Faktoren relativ, über Werte in Bereichsbreiten). Die beiden Enden der Klammer
-    /// sind die Punkte [`Fallwechsel::punkt_unten`] und [`Fallwechsel::punkt_oben`].
+    /// sind die Punkte [`Fallwechsel::punkt_unten`] und [`Fallwechsel::punkt_oben`]. Im
+    /// Verlauf über eine Größe mit Menge gibt es keine Bisektion: Die Stelle ist die Mitte
+    /// (in `t`) zwischen den beiden erlaubten Werten.
     #[must_use]
     pub fn stelle(&self) -> Stelle {
         self.stelle
@@ -1144,11 +1161,10 @@ impl Rechner<'_, '_> {
     /// Unbekannte der Frage, die in `belegung` höchstens [`NAEHE_RAND`] neben einem Rand
     /// ihres Bereichs liegen.
     fn am_rand(&self, belegung: &Belegung) -> Vec<AmRand> {
-        let modell = self.frage.modell();
         self.frage
             .unbekannte()
             .filter_map(|groesse| {
-                let g = modell.groesse(groesse)?;
+                let g = self.frage.groesse(groesse)?;
                 let bereich = g.bereich()?;
                 let mass = Mass::von(Some(g));
                 let u = mass.u(belegung.wert(groesse)?);
@@ -1173,12 +1189,11 @@ impl Rechner<'_, '_> {
         let RechenFehler::KeineKonvergenz { am_rand, .. } = fehler else {
             return Vec::new();
         };
-        let modell = self.frage.modell();
         am_rand
             .iter()
             .filter_map(|(name, rand)| {
                 Some(AmRand {
-                    groesse: modell.groesse_id(name)?,
+                    groesse: self.frage.groesse_id(name)?,
                     rand: *rand,
                 })
             })
@@ -1216,11 +1231,10 @@ fn nachweiswert(
     block: Blockkennung,
     loesung: &Loesung<'_, '_>,
 ) -> Nachweiswert {
-    let modell = frage.modell();
     let mit_abstand = frage
         .ports(block)
         .into_iter()
-        .any(|g| modell.groesse(g).map(Groesse::wertart) == Some(Wertart::MitVorzeichen));
+        .any(|g| frage.groesse(g).map(Groesse::wertart) == Some(Wertart::MitVorzeichen));
     let seiten = || {
         let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
             return None;
@@ -1369,13 +1383,8 @@ pub fn verlauf(
     belegung: &Belegung,
     auftrag: &Verlaufsfrage,
 ) -> Result<Verlauf, VerlaufFehler> {
-    let modell = frage.modell();
     let ueber = auftrag.ueber;
-    let name = || {
-        modell
-            .name(ueber)
-            .map_or_else(|| format!("{ueber:?}"), ToOwned::to_owned)
-    };
+    let name = || frage.name_oder_kennung(ueber);
     if !frage.bekannt().contains(&ueber) {
         return Err(VerlaufFehler::NichtBekannt { name: name() });
     }
@@ -1397,7 +1406,7 @@ pub fn verlauf(
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
     let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::Intern)?;
-    let weite = weite(auftrag, modell.groesse(ueber), &name, x0)?;
+    let weite = weite(auftrag, frage.groesse(ueber), &name, x0)?;
     let achse = weite.achse;
     let rechner = Rechner {
         frage,
@@ -1407,6 +1416,12 @@ pub fn verlauf(
     let ort = rechner
         .stand(achse.ort(), x0, &loesung)
         .map_err(VerlaufFehler::Ort)?;
+    if let Some(groesse) = frage.groesse(ueber)
+        && !groesse.wertemenge().ist_stetig()
+    {
+        let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
+        return diskreter_verlauf(&rechner, ort, &weite, groesse, auftrag.punkte, &antwort);
+    }
 
     let (anzahl_unten, anzahl_oben) = aufteilung(auftrag.punkte - 1, -weite.t_unten, weite.t_oben);
     let unten_seite = rechner.seite(
@@ -1422,8 +1437,19 @@ pub fn verlauf(
 
     let tragweiten = tragweiten(&rechner, &ort, &unten_seite, &oben_seite)?;
     let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
-    let uebergaenge = uebergaenge(&rechner, &ort, &unten_seite, &oben_seite, &antwort);
+    let uebergaenge = uebergaenge(&rechner, &ort, &unten_seite, &oben_seite, &antwort, false);
+    zusammen(ueber, ort, unten_seite, oben_seite, tragweiten, uebergaenge)
+}
 
+/// Setzt den Verlauf aus Ort, beiden Seiten, Tragweiten und Übergängen zusammen.
+fn zusammen(
+    ueber: GroesseId,
+    ort: Stand,
+    unten_seite: Seite,
+    oben_seite: Seite,
+    tragweiten: Vec<Tragweite>,
+    uebergaenge: Vec<Uebergang>,
+) -> Result<Verlauf, VerlaufFehler> {
     let mut fallwechsel: Vec<Fallwechsel> = unten_seite.wechsel.into_iter().rev().collect();
     fallwechsel.extend(oben_seite.wechsel);
     let ort_index = unten_seite.staende.len();
@@ -1497,7 +1523,6 @@ fn tragweiten(
                 .ok_or(VerlaufFehler::Intern)?;
             let mass = rechner
                 .frage
-                .modell()
                 .groesse(g)
                 .map(|groesse| Mass::von(Some(groesse)))
                 .ok_or(VerlaufFehler::Intern)?;
@@ -1546,6 +1571,7 @@ fn uebergaenge(
     unten_seite: &Seite,
     oben_seite: &Seite,
     antwort: &Antwort,
+    diskret: bool,
 ) -> Vec<Uebergang> {
     let (frage, ueber) = (rechner.frage, rechner.ueber);
     frage
@@ -1559,6 +1585,9 @@ fn uebergaenge(
                     return Kreuzung::KeinUebergangImVerlauf;
                 };
                 let gleiche_seite = move |p: &Verlaufspunkt| p.erfuellt(i) == Some(erfuellt0);
+                if diskret {
+                    return zwischen_werten(ort, seite, &gleiche_seite);
+                }
                 match grenze_auf(rechner, ort, seite, &gleiche_seite) {
                     Some(f) => Kreuzung::Bei(rechner.achse.als_stelle(f)),
                     None => Kreuzung::KeinUebergangImVerlauf,
@@ -1577,4 +1606,319 @@ fn uebergaenge(
             }
         })
         .collect()
+}
+
+/// Erste Kreuzung einer Seite über diskrete Werte: zwischen dem letzten Punkt, an dem
+/// `gilt` noch zutrifft, und dem ersten, an dem nicht.
+fn zwischen_werten(ort: &Stand, seite: &Seite, gilt: &dyn Fn(&Verlaufspunkt) -> bool) -> Kreuzung {
+    let mut innen = ort;
+    for stand in &seite.staende {
+        if !gilt(&stand.punkt) {
+            return Kreuzung::Zwischen {
+                innen: innen.punkt.stelle,
+                aussen: stand.punkt.stelle,
+            };
+        }
+        innen = stand;
+    }
+    Kreuzung::KeinUebergangImVerlauf
+}
+
+/// Höchstens `anzahl` der Werte einer Seite (vom Ort nach außen), gleichmäßig nach ihrer
+/// Reihenfolge verteilt; der äußerste bleibt.
+fn ausgeduennt(werte: Vec<f64>, anzahl: usize) -> Vec<f64> {
+    let laenge = werte.len();
+    if anzahl >= laenge {
+        return werte;
+    }
+    (1..=anzahl)
+        .filter_map(|k| {
+            werte
+                .get((k * laenge).div_ceil(anzahl).checked_sub(1)?)
+                .copied()
+        })
+        .collect()
+}
+
+/// Verlauf über eine Größe mit Menge: Punkte an den erlaubten Werten der Spanne.
+fn diskreter_verlauf(
+    rechner: &Rechner<'_, '_>,
+    ort: Stand,
+    weite: &Weite,
+    groesse: &Groesse,
+    punkte: u32,
+    antwort: &Antwort,
+) -> Result<Verlauf, VerlaufFehler> {
+    let achse = weite.achse;
+    let x0 = ort.punkt.x;
+    let erlaubt = groesse.wertemenge().werte_in(
+        groesse.bereich(),
+        achse.x(achse.stelle(weite.t_unten)),
+        achse.x(achse.stelle(weite.t_oben)),
+    );
+    let toleranz = TOLERANZ_MENGE * x0.abs().max(1.0);
+    let unten: Vec<f64> = erlaubt
+        .iter()
+        .rev()
+        .copied()
+        .filter(|&x| x < x0 - toleranz)
+        .collect();
+    let oben: Vec<f64> = erlaubt
+        .iter()
+        .copied()
+        .filter(|&x| x > x0 + toleranz)
+        .collect();
+    let rest = punkte.saturating_sub(1);
+    let (unten, oben) = if unten.len() + oben.len() <= usize::try_from(rest).unwrap_or(usize::MAX) {
+        (unten, oben)
+    } else {
+        let laenge = |v: &[f64]| u32::try_from(v.len()).map_or(f64::MAX, f64::from);
+        let (n_unten, n_oben) = aufteilung(rest, laenge(&unten), laenge(&oben));
+        let zahl = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+        (
+            ausgeduennt(unten, zahl(n_unten)),
+            ausgeduennt(oben, zahl(n_oben)),
+        )
+    };
+    let unten_seite = rechner.diskrete_seite(&ort, &unten, weite.beschnitten_unten);
+    let oben_seite = rechner.diskrete_seite(&ort, &oben, weite.beschnitten_oben);
+    let uebergaenge = uebergaenge(rechner, &ort, &unten_seite, &oben_seite, antwort, true);
+    zusammen(
+        rechner.ueber,
+        ort,
+        unten_seite,
+        oben_seite,
+        Vec::new(),
+        uebergaenge,
+    )
+}
+
+impl Rechner<'_, '_> {
+    /// Löst eine Seite über diskrete Werte (vom Ort nach außen), Start jeweils aus dem
+    /// Nachbarn, ohne Vorhersageprüfung; weitere Anläufe sind erlaubt. Ein Fallwechsel
+    /// zwischen zwei Punkten steht in der Mitte zwischen ihnen.
+    fn diskrete_seite(&self, ort: &Stand, werte: &[f64], beschnitten: bool) -> Seite {
+        let mut staende: Vec<Stand> = Vec::with_capacity(werte.len());
+        let mut wechsel = Vec::new();
+        for &x in werte {
+            let von = staende.last().unwrap_or(ort);
+            let stelle = match self.achse {
+                Achse::Faktoren { x0 } => x / x0,
+                Achse::Werte { .. } => x,
+            };
+            let mut belegung = von.belegung.clone();
+            belegung.setze(self.ueber, x);
+            let geloest = Ort::neu(self.frage, &belegung)
+                .and_then(Ort::loese)
+                .and_then(|l| self.stand(stelle, x, &l));
+            let neu = match geloest {
+                Ok(neu) => neu,
+                Err(fehler) => {
+                    let mut am_rand = self.am_rand(&von.belegung);
+                    for r in self.vom_fehler(&fehler) {
+                        if !am_rand.contains(&r) {
+                            am_rand.push(r);
+                        }
+                    }
+                    let ende = Ende::NichtLoesbar {
+                        stelle: self.achse.als_stelle(stelle),
+                        erreicht: von.punkt.stelle,
+                        fehler,
+                        am_rand,
+                    };
+                    return Seite {
+                        staende,
+                        ende,
+                        wechsel,
+                    };
+                }
+            };
+            let mitte = self
+                .achse
+                .als_stelle(self.achse.stelle(0.5 * (von.t + neu.t)));
+            let aufwaerts = neu.t > von.t;
+            for n in &neu.punkt.faelle {
+                if let Some(alt) = von.punkt.fall(n.block)
+                    && alt != n.fall
+                {
+                    let (vorher, nachher) = if aufwaerts {
+                        (alt, n.fall)
+                    } else {
+                        (n.fall, alt)
+                    };
+                    wechsel.push(Fallwechsel {
+                        stelle: mitte,
+                        block: n.block,
+                        von: vorher,
+                        nach: nachher,
+                        // Gesetzt, wenn die Punkte des Verlaufs stehen.
+                        unten: 0,
+                        oben: 0,
+                    });
+                }
+            }
+            staende.push(neu);
+        }
+        Seite {
+            staende,
+            ende: if beschnitten {
+                Ende::BereichVonX
+            } else {
+                Ende::Vollstaendig
+            },
+            wechsel,
+        }
+    }
+}
+
+/// Ein Punkt eines Verlaufs über eine Auswahl, gelöst: Werte der gesuchten Größen,
+/// Nachweise und Fälle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wahlstand {
+    werte: Vec<(GroesseId, f64)>,
+    nachweise: Vec<Nachweiswert>,
+    faelle: Vec<Fallwahl>,
+}
+
+impl Wahlstand {
+    /// Werte der gesuchten Größen, in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn werte(&self) -> &[(GroesseId, f64)] {
+        &self.werte
+    }
+
+    /// Wert einer bestimmten gesuchten Größe.
+    #[must_use]
+    pub fn wert(&self, gesucht: GroesseId) -> Option<f64> {
+        self.werte
+            .iter()
+            .find(|(g, _)| *g == gesucht)
+            .map(|&(_, w)| w)
+    }
+
+    /// Bewertung jedes Nachweises, in der Reihenfolge der Frage.
+    #[must_use]
+    pub fn nachweise(&self) -> &[Nachweiswert] {
+        &self.nachweise
+    }
+
+    /// Aktiver Fall jedes Fallblocks der Frage.
+    #[must_use]
+    pub fn faelle(&self) -> &[Fallwahl] {
+        &self.faelle
+    }
+}
+
+/// Ein Punkt eines Verlaufs über eine Auswahl: eine Zeile und was die Frage mit ihr ergibt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wahlpunkt {
+    zeile: usize,
+    ergebnis: Result<Wahlstand, RechenFehler>,
+}
+
+impl Wahlpunkt {
+    /// Nummer der Zeile in der Auswahl.
+    #[must_use]
+    pub fn zeile(&self) -> usize {
+        self.zeile
+    }
+
+    /// Die gelöste Frage mit dieser Zeile.
+    ///
+    /// # Errors
+    /// Der Grund, wenn die Frage mit dieser Zeile nicht lösbar ist.
+    pub fn ergebnis(&self) -> Result<&Wahlstand, &RechenFehler> {
+        self.ergebnis.as_ref()
+    }
+}
+
+/// Verlauf einer geprüften Frage über eine Auswahl: ein Punkt je Zeile in
+/// Katalogreihenfolge.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wahlverlauf {
+    auswahl: AuswahlId,
+    ort: usize,
+    punkte: Vec<Wahlpunkt>,
+}
+
+impl Wahlverlauf {
+    /// Die Auswahl des Verlaufs.
+    #[must_use]
+    pub fn auswahl(&self) -> AuswahlId {
+        self.auswahl
+    }
+
+    /// Ein Punkt je Zeile der Auswahl, in Katalogreihenfolge.
+    #[must_use]
+    pub fn punkte(&self) -> &[Wahlpunkt] {
+        &self.punkte
+    }
+
+    /// Index des Orts in [`Wahlverlauf::punkte`]: die gewählte Zeile.
+    #[must_use]
+    pub fn ort_index(&self) -> usize {
+        self.ort
+    }
+}
+
+/// Bildet den Verlauf einer geprüften Frage über eine Auswahl: je Zeile die Frage, gelöst
+/// von der Lösung am Ort aus. Die Belegung ist der Ort, wie für [`Ort::neu`]. Aufwand: eine
+/// Lösung je Zeile.
+///
+/// # Errors
+/// [`VerlaufFehler::KeinEinfluss`], wenn die Auswahl im Ausschnitt nicht vorkommt;
+/// [`VerlaufFehler::Ort`], wenn der Ort nicht lösbar ist (auch, wenn die Belegung die
+/// Auswahl nicht wählt).
+pub fn wahlverlauf(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    auswahl: AuswahlId,
+) -> Result<Wahlverlauf, VerlaufFehler> {
+    let modell = frage.modell();
+    let a = modell.auswahl(auswahl).ok_or(VerlaufFehler::Intern)?;
+    if !frage.auswahlen_im_ausschnitt().contains(&auswahl) {
+        return Err(VerlaufFehler::KeinEinfluss {
+            name: a.name().to_owned(),
+        });
+    }
+    let loesung = Ort::neu(frage, belegung)
+        .and_then(Ort::loese)
+        .map_err(VerlaufFehler::Ort)?;
+    let ort = loesung.ort().wahl(auswahl).ok_or(VerlaufFehler::Intern)?;
+    let start = loesung.belegung();
+    let stand = |l: &Loesung<'_, '_>| -> Result<Wahlstand, RechenFehler> {
+        Ok(Wahlstand {
+            werte: frage
+                .gesucht()
+                .iter()
+                .map(|&g| Some((g, l.wert(g)?)))
+                .collect::<Option<_>>()
+                .ok_or(RechenFehler::Intern)?,
+            nachweise: frage
+                .nachweise()
+                .iter()
+                .map(|&b| nachweiswert(frage, b, l))
+                .collect(),
+            faelle: l.faelle().to_vec(),
+        })
+    };
+    let punkte = (0..a.zeilen().len())
+        .map(|zeile| Wahlpunkt {
+            zeile,
+            ergebnis: if zeile == ort {
+                stand(&loesung)
+            } else {
+                let mut b = start.clone();
+                b.waehle(auswahl, zeile);
+                Ort::neu(frage, &b)
+                    .and_then(Ort::loese)
+                    .and_then(|l| stand(&l))
+            },
+        })
+        .collect();
+    Ok(Wahlverlauf {
+        auswahl,
+        ort,
+        punkte,
+    })
 }

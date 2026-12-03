@@ -20,10 +20,11 @@ use std::fmt::{self, Write as _};
 use crate::antwort::{Einfluss, Richtung, Wirkform};
 use crate::ausdruck::{Ausdruck, Funktion};
 use crate::fall::Fallwahl;
+use crate::id::AuswahlId;
 use crate::id::GroesseId;
 use crate::kennlinie::{Kennlinie, Segmentwahl};
-use crate::modell::Wertart;
-use crate::rechnen::{Belegung, Loesung, Mass};
+use crate::modell::{StaerkePort, Wertart, Zeilenwahl};
+use crate::rechnen::{Belegung, Loesung, Mass, bezugswerte};
 use crate::struktur::{GepruefteFrage, Seiten};
 use crate::zusatz::Blockkennung;
 
@@ -102,24 +103,87 @@ pub enum Gueltigkeit {
         /// Zusätzlich nur auf dem Ast des Orts, siehe [`Gueltigkeit::AstDesOrts`].
         ast_des_orts: bool,
     },
+    /// Nur nahe dem Bezug der Frage ([`GepruefteFrage::bezug`]): Die Formel stammt aus
+    /// einem Stärke-Block oder eine eingesetzte Formel enthält einen solchen Schritt. Das
+    /// Potenzgesetz ist eine Näherung um den Bezug; je weiter davon entfernt, desto
+    /// ungenauer, außer der wahre Zusammenhang ist selbst ein Potenzgesetz.
+    NaheBezug {
+        /// Zusätzlich nur in diesen Fällen, siehe [`Gueltigkeit::ImFall`].
+        faelle: Vec<Fallwahl>,
+        /// Zusätzlich nur in diesen Segmenten, siehe [`Gueltigkeit::ImFall`].
+        segmente: Vec<Segmentwahl>,
+        /// Zusätzlich nur auf dem Ast des Orts, siehe [`Gueltigkeit::AstDesOrts`].
+        ast_des_orts: bool,
+    },
+    /// Nur für die Wahl des Orts: Die Formel stammt aus einer Katalogspalte (der Wert der
+    /// gewählten Zeile) oder eine eingesetzte Formel enthält einen solchen Schritt. Mit
+    /// einer anderen Zeile gilt ein anderer Wert.
+    FuerDieWahl {
+        /// Die Wahlen, in der Reihenfolge des Rechengangs, mindestens eine.
+        wahlen: Vec<Zeilenwahl>,
+        /// Was außerdem gilt; nie selbst `FuerDieWahl`.
+        dazu: Box<Gueltigkeit>,
+    },
 }
 
 impl Gueltigkeit {
-    /// Die engere zweier Gültigkeiten: Fälle und Segmente beider, Ast des Orts, wenn eine
-    /// ihn verlangt.
+    /// Die engere zweier Gültigkeiten: Fälle und Segmente beider, Ast des Orts und Nähe
+    /// zum Bezug, wenn eine sie verlangt.
     #[must_use]
     pub fn und(self, andere: Self) -> Self {
+        let (mut wahlen, ohne) = self.ohne_wahl();
+        let (weitere, andere) = andere.ohne_wahl();
+        for wahl in weitere {
+            if !wahlen.contains(&wahl) {
+                wahlen.push(wahl);
+            }
+        }
+        let dazu = ohne.und_ohne_wahl(andere);
+        if wahlen.is_empty() {
+            dazu
+        } else {
+            Self::FuerDieWahl {
+                wahlen,
+                dazu: Box::new(dazu),
+            }
+        }
+    }
+
+    /// Die Wahlen und was ohne sie gilt.
+    fn ohne_wahl(self) -> (Vec<Zeilenwahl>, Self) {
+        match self {
+            Self::FuerDieWahl { wahlen, dazu } => {
+                let (mehr, dazu) = dazu.ohne_wahl();
+                let mut alle = wahlen;
+                alle.extend(mehr);
+                (alle, dazu)
+            }
+            andere @ (Self::Allgemein
+            | Self::AstDesOrts
+            | Self::ImFall { .. }
+            | Self::NaheBezug { .. }) => (Vec::new(), andere),
+        }
+    }
+
+    /// [`Gueltigkeit::und`] für zwei Gültigkeiten ohne Wahl.
+    fn und_ohne_wahl(self, andere: Self) -> Self {
         let teile = |g: Self| match g {
-            Self::Allgemein => (Vec::new(), Vec::new(), false),
-            Self::AstDesOrts => (Vec::new(), Vec::new(), true),
+            // `FuerDieWahl` kommt nicht vor: `und` nimmt die Wahlen vorher heraus.
+            Self::Allgemein | Self::FuerDieWahl { .. } => (Vec::new(), Vec::new(), false, false),
+            Self::AstDesOrts => (Vec::new(), Vec::new(), true, false),
             Self::ImFall {
                 faelle,
                 segmente,
                 ast_des_orts,
-            } => (faelle, segmente, ast_des_orts),
+            } => (faelle, segmente, ast_des_orts, false),
+            Self::NaheBezug {
+                faelle,
+                segmente,
+                ast_des_orts,
+            } => (faelle, segmente, ast_des_orts, true),
         };
-        let (mut faelle, mut segmente, ast_a) = teile(self);
-        let (weitere, weitere_segmente, ast_b) = teile(andere);
+        let (mut faelle, mut segmente, ast_a, nahe_a) = teile(self);
+        let (weitere, weitere_segmente, ast_b, nahe_b) = teile(andere);
         for wahl in weitere {
             if !faelle.contains(&wahl) {
                 faelle.push(wahl);
@@ -131,6 +195,13 @@ impl Gueltigkeit {
             }
         }
         let ast_des_orts = ast_a || ast_b;
+        if nahe_a || nahe_b {
+            return Self::NaheBezug {
+                faelle,
+                segmente,
+                ast_des_orts,
+            };
+        }
         match (faelle.is_empty() && segmente.is_empty(), ast_des_orts) {
             (true, false) => Self::Allgemein,
             (true, true) => Self::AstDesOrts,
@@ -292,6 +363,7 @@ impl Rechengang {
                     let wahl = Wahl {
                         fall: loesung.fall(*block),
                         segment: loesung.segment(*block),
+                        wahlen: loesung.ort().wahlen(),
                     };
                     match umgestellt(frage, *block, *groesse, &werte, mass, wahl) {
                         Ok((ausdruck, gueltigkeit)) => Schritt::Formel {
@@ -453,8 +525,7 @@ impl Rechengang {
     /// Oberfläche.
     #[must_use]
     pub fn text(&self, frage: &GepruefteFrage<'_>) -> String {
-        let modell = frage.modell();
-        let name = |g: GroesseId| modell.name(g);
+        let name = |g: GroesseId| frage.name(g);
         let mut text = String::new();
         for schritt in &self.schritte {
             let _ = match schritt {
@@ -505,7 +576,36 @@ impl Rechengang {
 fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> String {
     match gueltigkeit {
         Gueltigkeit::Allgemein | Gueltigkeit::AstDesOrts => String::new(),
+        Gueltigkeit::FuerDieWahl { wahlen, dazu } => {
+            let modell = frage.modell();
+            let namen: Vec<String> = wahlen
+                .iter()
+                .map(|w| {
+                    let auswahl = modell.auswahl(w.auswahl);
+                    format!(
+                        "für die Wahl {} ({})",
+                        auswahl
+                            .and_then(|a| a.zeilenname(w.zeile))
+                            .map_or_else(|| (w.zeile + 1).to_string(), str::to_owned),
+                        auswahl.map_or("?", |a| a.name())
+                    )
+                })
+                .collect();
+            let rest = gueltigkeit_text(dazu, frage);
+            let rest = rest
+                .trim()
+                .strip_prefix('(')
+                .and_then(|r| r.strip_suffix(')'))
+                .map(|r| format!(", {r}"))
+                .unwrap_or_default();
+            format!(" ({}{rest})", namen.join(", "))
+        }
         Gueltigkeit::ImFall {
+            faelle,
+            segmente,
+            ast_des_orts,
+        }
+        | Gueltigkeit::NaheBezug {
             faelle,
             segmente,
             ast_des_orts,
@@ -517,6 +617,8 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                         Seiten::Gleichung(..)
                         | Seiten::Ungleichung(..)
                         | Seiten::Kennlinie(_)
+                        | Seiten::Staerke(_)
+                        | Seiten::Katalogspalte { .. }
                         | Seiten::Keine,
                     )
                     | None => None,
@@ -534,6 +636,8 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                         Seiten::Gleichung(..)
                         | Seiten::Ungleichung(..)
                         | Seiten::Faelle(_)
+                        | Seiten::Staerke(_)
+                        | Seiten::Katalogspalte { .. }
                         | Seiten::Keine,
                     )
                     | None => None,
@@ -544,7 +648,13 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                 );
                 format!("im Segment {wo} von {}", frage.blockname(wahl.block))
             });
-            let namen: Vec<String> = faelle.chain(segmente).collect();
+            let bezug = matches!(gueltigkeit, Gueltigkeit::NaheBezug { .. }).then(|| {
+                frage.bezug().map_or_else(
+                    || "nahe dem Bezug".to_owned(),
+                    |p| format!("nahe dem Bezug {}", p.name()),
+                )
+            });
+            let namen: Vec<String> = bezug.into_iter().chain(faelle).chain(segmente).collect();
             format!(
                 " ({}{})",
                 namen.join(", "),
@@ -629,9 +739,10 @@ fn trifft(formel: &Ausdruck, werte: &Belegung, soll: f64, mass: Mass) -> bool {
 
 /// Aktiver Fall und aktives Segment eines Blocks am Ort.
 #[derive(Debug, Clone, Copy)]
-struct Wahl {
+struct Wahl<'w> {
     fall: Option<usize>,
     segment: Option<usize>,
+    wahlen: &'w [(AuswahlId, usize)],
 }
 
 /// Die Gleichung eines Segments einer Kennlinie: `y = y0 + m * (x - x0)`.
@@ -661,7 +772,7 @@ fn umgestellt(
     u: GroesseId,
     werte: &Belegung,
     mass: Mass,
-    wahl: Wahl,
+    wahl: Wahl<'_>,
 ) -> Result<(Ausdruck, Gueltigkeit), Grund> {
     let segment_seiten: (Ausdruck, Ausdruck);
     let (links, rechts, dort) = match frage.seiten(block) {
@@ -695,6 +806,32 @@ fn umgestellt(
                 },
             )
         }
+        Some(Seiten::Staerke(ports)) => {
+            return staerke_umgestellt(frage, block, ports, u, werte, mass);
+        }
+        Some(Seiten::Katalogspalte {
+            auswahl, werte: w, ..
+        }) => {
+            let zeile = wahl
+                .wahlen
+                .iter()
+                .find(|(a, _)| *a == auswahl)
+                .map(|(_, z)| *z)
+                .ok_or(Grund::Intern)?;
+            let ausdruck = Ausdruck::Zahl(*w.get(zeile).ok_or(Grund::Intern)?);
+            let soll = werte.wert(u).ok_or(Grund::ProbeGescheitert)?;
+            return if trifft(&ausdruck, werte, soll, mass) {
+                Ok((
+                    ausdruck,
+                    Gueltigkeit::FuerDieWahl {
+                        wahlen: vec![Zeilenwahl { auswahl, zeile }],
+                        dazu: Box::new(Gueltigkeit::Allgemein),
+                    },
+                ))
+            } else {
+                Err(Grund::ProbeGescheitert)
+            };
+        }
         Some(Seiten::Ungleichung(..) | Seiten::Keine) | None => {
             return Err(Grund::KeineGleichung);
         }
@@ -705,6 +842,53 @@ fn umgestellt(
     let soll = werte.wert(u).ok_or(Grund::ProbeGescheitert)?;
     if trifft(&ausdruck, werte, soll, mass) {
         Ok((ausdruck, gueltigkeit))
+    } else {
+        Err(Grund::ProbeGescheitert)
+    }
+}
+
+/// Ein Stärke-Block nach `u` umgestellt: `u = u0 * Π (x_i / x_i0)^(-e_i / e_u)` über die
+/// anderen Ports, mit den Werten am Bezug. Gilt nahe dem Bezug.
+fn staerke_umgestellt(
+    frage: &GepruefteFrage<'_>,
+    block: Blockkennung,
+    ports: &[StaerkePort],
+    u: GroesseId,
+    werte: &Belegung,
+    mass: Mass,
+) -> Result<(Ausdruck, Gueltigkeit), Grund> {
+    let bezug = bezugswerte(frage, block, ports).map_err(|_| Grund::Intern)?;
+    let (eigen, u0) = bezug
+        .iter()
+        .find(|(p, _)| p.groesse == u)
+        .ok_or(Grund::Intern)?;
+    if eigen.exponent.abs() <= 0.0 {
+        return Err(Grund::Mehrfach { anzahl: 0 });
+    }
+    let mut ausdruck = Ausdruck::Zahl(*u0);
+    for (port, x0) in bezug.iter().filter(|(p, _)| p.groesse != u) {
+        let exponent = -port.exponent / eigen.exponent;
+        let verhaeltnis = Ausdruck::Div(
+            Box::new(Ausdruck::Groesse(port.groesse)),
+            Box::new(Ausdruck::Zahl(*x0)),
+        );
+        let faktor = if (exponent - 1.0).abs() > 0.0 {
+            Ausdruck::Pot(Box::new(verhaeltnis), Box::new(Ausdruck::Zahl(exponent)))
+        } else {
+            verhaeltnis
+        };
+        ausdruck = Ausdruck::Mul(Box::new(ausdruck), Box::new(faktor));
+    }
+    let soll = werte.wert(u).ok_or(Grund::ProbeGescheitert)?;
+    if trifft(&ausdruck, werte, soll, mass) {
+        Ok((
+            ausdruck,
+            Gueltigkeit::NaheBezug {
+                faelle: Vec::new(),
+                segmente: Vec::new(),
+                ast_des_orts: false,
+            },
+        ))
     } else {
         Err(Grund::ProbeGescheitert)
     }

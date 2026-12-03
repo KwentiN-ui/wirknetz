@@ -13,6 +13,7 @@ pub mod abgleich;
 pub mod antwort;
 pub mod ausdruck;
 mod baustein;
+pub mod bestes;
 pub mod fall;
 pub mod id;
 pub mod kennlinie;
@@ -21,7 +22,9 @@ pub mod modell;
 pub mod rechengang;
 pub mod rechnen;
 pub mod struktur;
+pub mod tendenz;
 pub mod verlauf;
+pub mod wahl;
 pub mod zusatz;
 
 pub use abgleich::{
@@ -31,33 +34,48 @@ pub use abgleich::{
 };
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
-    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Nachweis,
+    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Kennzeichnung, Nachweis,
     NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
-    Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
+    Stuetzen, Unschaerfe, Wahlpruefung, Wirkform, Wirkung, Zustand,
 };
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
+pub use bestes::{
+    Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_SCHRITTE, Gefunden, Guete, Lastfall,
+    Loesbarkeitsgrenze, NichtErfuellbar, Suche, Suchort, Suchstand, Verletzt, Ziel, Zielrichtung,
+};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
-    Stufentabelle, Vergleichsart,
+    Stufenspalten, Stufentabelle, Vergleichsart,
 };
-pub use id::{BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
+pub use id::{AuswahlId, BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
-    Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,
-    Punkt, Rand, StaerkePort, TeilKnoten, Wertart, Zelle,
+    Art, Auswahl, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
+    ModellBauer, ModellFehler, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,
+    Wertemenge, Wissensform, Zeilenwahl, Zelle, katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,
     Schritt, Term, Weg,
 };
-pub use rechnen::{Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start};
+pub use rechnen::{
+    Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, loesungen_im_thread,
+};
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
+pub use tendenz::{Fruehantwort, Fruehergebnis, OhneZahl, Tendenz};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
     FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
     PUNKTE_HOECHSTENS, PUNKTE_VORGABE, Punktwert, Spanne, Stelle, Tragweite, Tragweitengrenze,
-    Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, verlauf,
+    Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wahlpunkt, Wahlstand,
+    Wahlverlauf, verlauf, wahlverlauf,
 };
-pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
+pub use wahl::{
+    GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
+    Zeilenwirkung,
+};
+pub use zusatz::{
+    Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
+};
