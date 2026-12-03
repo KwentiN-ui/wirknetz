@@ -122,6 +122,29 @@ pub enum BestesFehler {
     Arbeitspunkt(RechenFehler),
     /// Ein Nachweis ist am Arbeitspunkt nicht auswertbar.
     NachweisAmArbeitspunkt(NachweisFehler),
+    /// Die Liste der Lastfälle ist leer.
+    KeinLastfall,
+    /// Ein Lastfall belegt eine freie Größe.
+    LastfallBelegtFreie {
+        /// Name des Lastfalls.
+        lastfall: String,
+        /// Name der Größe.
+        name: String,
+    },
+    /// Ein Lastfall belegt eine Größe, die in der Frage nicht bekannt ist.
+    LastfallBelegtUnbekannte {
+        /// Name des Lastfalls.
+        lastfall: String,
+        /// Name der Größe.
+        name: String,
+    },
+    /// Der Arbeitspunkt ist in einem Lastfall nicht lösbar.
+    LastfallNichtLoesbar {
+        /// Name des Lastfalls.
+        lastfall: String,
+        /// Der Fehler beim Lösen.
+        fehler: RechenFehler,
+    },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
 }
@@ -158,6 +181,20 @@ impl fmt::Display for BestesFehler {
             }
             Self::Arbeitspunkt(e) => write!(f, "Arbeitspunkt nicht lösbar: {e}"),
             Self::NachweisAmArbeitspunkt(e) => write!(f, "am Arbeitspunkt: {e}"),
+            Self::KeinLastfall => write!(f, "keine Lastfälle angegeben"),
+            Self::LastfallBelegtFreie { lastfall, name } => {
+                write!(f, "Lastfall {lastfall} belegt die freie Größe {name}")
+            }
+            Self::LastfallBelegtUnbekannte { lastfall, name } => write!(
+                f,
+                "Lastfall {lastfall} belegt {name}, das in der Frage nicht bekannt ist"
+            ),
+            Self::LastfallNichtLoesbar { lastfall, fehler } => {
+                write!(
+                    f,
+                    "Arbeitspunkt im Lastfall {lastfall} nicht lösbar: {fehler}"
+                )
+            }
             Self::Intern => write!(f, "innerer Fehler bei der Suche"),
         }
     }
@@ -168,6 +205,7 @@ impl Error for BestesFehler {
         match self {
             Self::Arbeitspunkt(e) => Some(e),
             Self::NachweisAmArbeitspunkt(e) => Some(e),
+            Self::LastfallNichtLoesbar { fehler, .. } => Some(fehler),
             Self::KeineFreieGroesse
             | Self::ZielNichtGesucht { .. }
             | Self::FreieNichtBekannt { .. }
@@ -175,18 +213,45 @@ impl Error for BestesFehler {
             | Self::FreieDiskret { .. }
             | Self::ZielOhneFreie { .. }
             | Self::UnterStaerke { .. }
+            | Self::KeinLastfall
+            | Self::LastfallBelegtFreie { .. }
+            | Self::LastfallBelegtUnbekannte { .. }
             | Self::Intern => None,
         }
     }
 }
 
-/// Eine Frage nach dem Besten: gewöhnliche Frage, Ziel, freie Größen und Arbeitspunkt.
+/// Ein Lastfall: bekannte, nicht freie Größen mit Werten, die vom Arbeitspunkt abweichen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lastfall {
+    /// Name, etwa `Volllast`.
+    pub name: String,
+    /// Abweichende Werte.
+    pub werte: Vec<(GroesseId, f64)>,
+}
+
+impl Lastfall {
+    /// Lastfall mit Namen und abweichenden Werten.
+    #[must_use]
+    pub fn neu(name: impl Into<String>, werte: Vec<(GroesseId, f64)>) -> Self {
+        Self {
+            name: name.into(),
+            werte,
+        }
+    }
+}
+
+/// Eine Frage nach dem Besten: gewöhnliche Frage, Ziel, freie Größen, Arbeitspunkt und
+/// Lastfälle. Ohne angegebene Lastfälle gilt einer ohne Abweichung, `Arbeitspunkt`.
 #[derive(Debug, Clone)]
 pub struct BestesFrage<'f, 'm> {
     frage: &'f GepruefteFrage<'m>,
     ziel: Ziel,
     frei: Vec<GroesseId>,
     arbeitspunkt: Belegung,
+    lastfaelle: Vec<Lastfall>,
+    /// `true`, wenn die Lastfälle angegeben wurden; dann nennen Fehler den Lastfall.
+    mit_lastfaellen: bool,
 }
 
 impl<'f, 'm> BestesFrage<'f, 'm> {
@@ -282,6 +347,8 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
             ziel,
             frei: eindeutig,
             arbeitspunkt,
+            lastfaelle: vec![Lastfall::neu("Arbeitspunkt", Vec::new())],
+            mit_lastfaellen: false,
         })
     }
 
@@ -308,12 +375,67 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
     pub fn arbeitspunkt(&self) -> &Belegung {
         &self.arbeitspunkt
     }
+
+    /// Dieselbe Frage mit diesen Lastfällen; ersetzt frühere. Jeder Nachweis muss in jedem
+    /// Lastfall gelten, das Ziel zählt im ersten.
+    ///
+    /// # Errors
+    /// [`BestesFehler::KeinLastfall`] für eine leere Liste,
+    /// [`BestesFehler::LastfallBelegtFreie`], wenn ein Lastfall eine freie Größe belegt,
+    /// [`BestesFehler::LastfallBelegtUnbekannte`] für eine Größe, die in der Frage nicht
+    /// bekannt ist.
+    pub fn mit_lastfaellen(mut self, lastfaelle: Vec<Lastfall>) -> Result<Self, BestesFehler> {
+        if lastfaelle.is_empty() {
+            return Err(BestesFehler::KeinLastfall);
+        }
+        for lastfall in &lastfaelle {
+            for &(g, _) in &lastfall.werte {
+                let name = || self.frage.name_oder_kennung(g);
+                if self.frei.contains(&g) {
+                    return Err(BestesFehler::LastfallBelegtFreie {
+                        lastfall: lastfall.name.clone(),
+                        name: name(),
+                    });
+                }
+                if !self.frage.bekannt().contains(&g) {
+                    return Err(BestesFehler::LastfallBelegtUnbekannte {
+                        lastfall: lastfall.name.clone(),
+                        name: name(),
+                    });
+                }
+            }
+        }
+        self.lastfaelle = lastfaelle;
+        self.mit_lastfaellen = true;
+        Ok(self)
+    }
+
+    /// Die Lastfälle, mindestens einer.
+    #[must_use]
+    pub fn lastfaelle(&self) -> &[Lastfall] {
+        &self.lastfaelle
+    }
+
+    /// Startbelegung je Lastfall: der Arbeitspunkt mit den Werten des Lastfalls.
+    fn startbelegungen(&self) -> Vec<Belegung> {
+        self.lastfaelle
+            .iter()
+            .map(|l| {
+                let mut b = self.arbeitspunkt.clone();
+                for &(g, x) in &l.werte {
+                    b.setze(g, x);
+                }
+                b
+            })
+            .collect()
+    }
 }
 
 /// Ein Stand der Suche: ein Ort, an dem alle Lastfälle gelöst sind.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suchort {
     belegung: Belegung,
+    weitere: Vec<Belegung>,
     frei: Vec<(GroesseId, f64)>,
     ziel: f64,
     groesste_verletzung: f64,
@@ -326,6 +448,12 @@ impl Suchort {
     #[must_use]
     pub fn belegung(&self) -> &Belegung {
         &self.belegung
+    }
+
+    /// Die gelösten Belegungen der Lastfälle nach dem ersten, in ihrer Reihenfolge.
+    #[must_use]
+    pub fn weitere_lastfaelle(&self) -> &[Belegung] {
+        &self.weitere
     }
 
     /// Werte der freien Größen.
@@ -519,6 +647,7 @@ impl Auswertung {
                 .first()
                 .cloned()
                 .unwrap_or_else(Belegung::neu),
+            weitere: self.belegungen.iter().skip(1).cloned().collect(),
             frei: frei
                 .iter()
                 .zip(masse)
@@ -558,7 +687,7 @@ impl Frei {
 /// Warum ein Probepunkt nicht taugt.
 #[derive(Debug)]
 enum Probefehler {
-    Rechnen(RechenFehler),
+    Rechnen(usize, RechenFehler),
     Nachweis(NachweisFehler),
     Intern,
 }
@@ -620,10 +749,20 @@ impl<'f, 'm> Suche<'f, 'm> {
         }
         let n = frage.frei.len();
         let mut loesungen = 0;
-        let belegungen = vec![frage.arbeitspunkt.clone()];
+        let belegungen = frage.startbelegungen();
         let aktuell = werte_aus(&frage, &masse, &start, &belegungen, None, &mut loesungen)
             .map_err(|e| match e {
-                Probefehler::Rechnen(e) => BestesFehler::Arbeitspunkt(e),
+                Probefehler::Rechnen(k, fehler) if frage.mit_lastfaellen => {
+                    BestesFehler::LastfallNichtLoesbar {
+                        lastfall: frage
+                            .lastfaelle
+                            .get(k)
+                            .map(|l| l.name.clone())
+                            .unwrap_or_default(),
+                        fehler,
+                    }
+                }
+                Probefehler::Rechnen(_, e) => BestesFehler::Arbeitspunkt(e),
                 Probefehler::Nachweis(e) => BestesFehler::NachweisAmArbeitspunkt(e),
                 Probefehler::Intern => BestesFehler::Intern,
             })?;
@@ -1145,7 +1284,7 @@ fn werte_aus(
         *loesungen += 1;
         let loesung = Ort::neu(gf, &b)
             .and_then(Ort::loese)
-            .map_err(Probefehler::Rechnen)?;
+            .map_err(|e| Probefehler::Rechnen(k, e))?;
         if k == 0 {
             let z = loesung
                 .wert(frage.ziel.groesse)

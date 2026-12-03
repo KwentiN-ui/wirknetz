@@ -41,7 +41,7 @@ pub use antwort::{
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
 pub use bestes::{
-    Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_SCHRITTE, Gefunden, HINWEIS_LOKAL,
+    Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_SCHRITTE, Gefunden, HINWEIS_LOKAL, Lastfall,
     NichtErfuellbar, Suche, Suchort, Suchstand, Verletzt, Ziel, Zielrichtung,
 };
 pub use fall::{

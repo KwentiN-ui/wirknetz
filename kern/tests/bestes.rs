@@ -1,4 +1,5 @@
-//! Abnahme M15 Teil 1: Frageart "Bestes", lokale Optimierung vom Arbeitspunkt aus.
+//! Abnahme M15: Frageart "Bestes", lokale Optimierung vom Arbeitspunkt aus; Teil 2 mit
+//! Lastfällen.
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -10,7 +11,7 @@ use std::fmt::Write as _;
 
 use wirknetz_kern::{
     Belegung, Bestes, BestesFehler, BestesFrage, Bindend, Blockkennung, Frage, GepruefteFrage,
-    GroesseId, Modell, Rand, Struktur, Suche, Ziel, Zielrichtung, lies_modell,
+    GroesseId, Lastfall, Modell, Rand, Struktur, Suche, Ziel, Zielrichtung, lies_modell,
 };
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
@@ -897,4 +898,139 @@ fn abnahme_12_lange_kette() {
     assert!(g.loesungen < 100);
     relativ(g.ort.ziel(), 1.5 + 1.0 / 1.5, 1e-9, "s");
     assert!(matches!(g.bindend.as_slice(), [Bindend::Nachweis { .. }]));
+}
+
+// ---------------------------------------------------------------- Teil 2: Lastfälle
+
+fn kran_bestes(lastfaelle: Option<Vec<Lastfall>>) -> Bestes {
+    let modell = lies_modell(KRAN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
+    let start = Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap());
+    let mut frage = BestesFrage::neu(
+        &geprueft,
+        Ziel {
+            groesse: id(&modell, "m_ges"),
+            richtung: Zielrichtung::Kleinstes,
+        },
+        &kran_frei(&modell),
+        start,
+    )
+    .unwrap();
+    if let Some(l) = lastfaelle {
+        frage = frage.mit_lastfaellen(l).unwrap();
+    }
+    Suche::neu(&frage).unwrap().loese()
+}
+
+fn kran_lastfall(modell: &Modell, name: &str, q: f64, l: f64) -> Lastfall {
+    Lastfall::neu(name, vec![(id(modell, "Q"), q), (id(modell, "L"), l)])
+}
+
+#[test]
+fn abnahme_13_kran_mit_zwei_lastfaellen() {
+    let modell = lies_modell(KRAN).unwrap();
+    let leicht = kran_lastfall(&modell, "leicht", 10_000.0, 22.0);
+    let schwer = kran_lastfall(&modell, "schwer", 16_000.0, 26.0);
+    let beide = kran_bestes(Some(vec![leicht.clone(), schwer.clone()]));
+    let nur_leicht = kran_bestes(Some(vec![leicht]));
+    let nur_schwer = kran_bestes(Some(vec![schwer]));
+    let g = gefunden(&beide);
+    println!(
+        "m_ges leicht {}, beide {}, schwer {}; Lösungen {}, bindend {:?}",
+        nur_leicht.ort().ziel(),
+        g.ort.ziel(),
+        nur_schwer.ort().ziel(),
+        g.loesungen,
+        g.bindend
+    );
+    assert!(g.ort.zulaessig());
+    assert!(nur_leicht.ort().ziel() <= g.ort.ziel() * (1.0 + 1e-9));
+    assert!(g.ort.ziel() <= nur_schwer.ort().ziel());
+
+    // Alle Nachweise in beiden Lastfällen, nachgerechnet mit der gewöhnlichen Frage.
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
+    let m_ges = id(&modell, "m_ges");
+    assert_eq!(g.ort.weitere_lastfaelle().len(), 1);
+    for belegung in std::iter::once(g.ort.belegung()).chain(g.ort.weitere_lastfaelle()) {
+        assert!(zulaessiges_ziel(&geprueft, m_ges, belegung).is_some());
+    }
+    // Bindende Nachweise nennen ihren Lastfall; der schwere bindet.
+    let lastfaelle: Vec<usize> = g
+        .bindend
+        .iter()
+        .filter_map(|b| match b {
+            Bindend::Nachweis { lastfall, .. } => Some(*lastfall),
+            Bindend::Rand { .. } | Bindend::Fallgrenze { .. } => None,
+        })
+        .collect();
+    assert!(lastfaelle.contains(&1), "{:?}", g.bindend);
+    assert!(lastfaelle.iter().all(|&k| k < 2));
+}
+
+#[test]
+fn abnahme_14_ein_lastfall_wie_teil_1() {
+    let ohne = kran_bestes(None);
+    let einer = kran_bestes(Some(vec![Lastfall::neu("einzig", Vec::new())]));
+    assert_eq!(ohne, einer);
+    let bits = |b: &Bestes| -> Vec<u64> {
+        std::iter::once(b.ort().ziel().to_bits())
+            .chain(b.ort().frei().iter().map(|(_, x)| x.to_bits()))
+            .collect()
+    };
+    assert_eq!(bits(&ohne), bits(&einer));
+}
+
+#[test]
+fn abnahme_15_fehler_der_lastfaelle() {
+    let modell = lies_modell(KRAN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
+    let start = Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap());
+    let frage = BestesFrage::neu(
+        &geprueft,
+        Ziel {
+            groesse: id(&modell, "m_ges"),
+            richtung: Zielrichtung::Kleinstes,
+        },
+        &kran_frei(&modell),
+        start,
+    )
+    .unwrap();
+    assert!(matches!(
+        frage
+            .clone()
+            .mit_lastfaellen(vec![Lastfall::neu("hoch", vec![(id(&modell, "h"), 2.0)])]),
+        Err(BestesFehler::LastfallBelegtFreie { lastfall, name }) if lastfall == "hoch" && name == "h"
+    ));
+    assert!(matches!(
+        frage.clone().mit_lastfaellen(Vec::new()),
+        Err(BestesFehler::KeinLastfall)
+    ));
+
+    // Getriebe: Bei a = 0.1 hat der Betriebseingriff keine Lösung.
+    let modell = getriebe("0.1..0.2");
+    let struktur = Struktur::neu(&modell);
+    let (frage, ziel) = frage_mit_ziel(&modell, "ziel [m]", "Ziel: ziel = bw", &["Flanke Ritzel"]);
+    let geprueft = struktur.pruefe(&frage).unwrap();
+    let frage = BestesFrage::neu(
+        &geprueft,
+        Ziel {
+            groesse: ziel,
+            richtung: Zielrichtung::Kleinstes,
+        },
+        &[id(&modell, "bw")],
+        punkt(&modell),
+    )
+    .unwrap()
+    .mit_lastfaellen(vec![
+        Lastfall::neu("normal", Vec::new()),
+        Lastfall::neu("eng", vec![(id(&modell, "a"), 0.1)]),
+    ])
+    .unwrap();
+    assert!(matches!(
+        Suche::neu(&frage),
+        Err(BestesFehler::LastfallNichtLoesbar { lastfall, .. }) if lastfall == "eng"
+    ));
 }
