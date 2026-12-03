@@ -31,7 +31,7 @@ pub use abgleich::{
 };
 pub use antwort::{
     AbstandErsterOrdnung, Antwort, AntwortFehler, Beitrag, Bewertung, Einfluss, Ergebnis,
-    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Nachweis,
+    FAKTOR_NAH_MAX, FAKTOR_NAH_MIN, Fallpruefung, Fallstand, Grenzabstand, Kennzeichnung, Nachweis,
     NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
     Stuetzen, Unschaerfe, Wirkform, Wirkung, Zustand,
 };
@@ -46,7 +46,7 @@ pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
 pub use modell::{
     Art, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Modell, ModellBauer, ModellFehler,
-    Punkt, Rand, StaerkePort, TeilKnoten, Wertart, Zelle,
+    Punkt, Rand, StaerkePort, TeilKnoten, Wertart, Wissensform, Zelle,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,

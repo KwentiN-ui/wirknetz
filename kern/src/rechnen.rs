@@ -37,7 +37,7 @@ use crate::ausdruck::{Ausdruck, Extrem, Funktion};
 use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
 use crate::id::GroesseId;
 use crate::kennlinie::{Kennlinie, Segmentwahl};
-use crate::modell::{Groesse, Punkt, Rand, Wertart};
+use crate::modell::{Groesse, Punkt, Rand, StaerkePort, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
 use crate::zusatz::{Blockkennung, Blockname};
 
@@ -231,8 +231,36 @@ pub enum RechenFehler {
         /// Obere Grenze: letzte Stelle oder größter Stützwert.
         bis: f64,
     },
+    /// Ein Stärke-Block im Ausschnitt, aber die Frage hat keinen Bezug (siehe
+    /// [`crate::Frage::mit_bezug`]) oder ihr Punkt belegt eine Größe des Blocks nicht.
+    OhneBezug {
+        /// Name des Stärke-Blocks.
+        block: Blockname,
+        /// Name des Punkts der Frage; `None` ohne Punkt.
+        punkt: Option<String>,
+        /// Größen des Blocks ohne Wert am Punkt, in der Reihenfolge des Blocks.
+        fehlend: Vec<String>,
+    },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
+}
+
+/// Meldung zu [`RechenFehler::OhneBezug`].
+fn schreibe_ohne_bezug(
+    f: &mut fmt::Formatter<'_>,
+    block: &Blockname,
+    punkt: Option<&str>,
+    fehlend: &[String],
+) -> fmt::Result {
+    write!(f, "{block} ist eine Stärke und braucht einen Bezug, ")?;
+    match punkt {
+        None => write!(f, "die Frage hat aber keinen Punkt"),
+        Some(punkt) => write!(
+            f,
+            "der Punkt \"{punkt}\" belegt {} nicht",
+            fehlend.join(", ")
+        ),
+    }
 }
 
 /// Meldung zu [`RechenFehler::KeinFall`].
@@ -335,6 +363,11 @@ impl fmt::Display for RechenFehler {
                 Ok(())
             }
             Self::KeineGleichung { block } => write!(f, "{block} ist keine Gleichung"),
+            Self::OhneBezug {
+                block,
+                punkt,
+                fehlend,
+            } => schreibe_ohne_bezug(f, block, punkt.as_deref(), fehlend),
             Self::NichtAuswertbar { bloecke, werte } => {
                 write!(f, "Formeln ohne Wert in: {}", namen(bloecke))?;
                 schreibe_werte(f, werte)?;
@@ -1221,6 +1254,15 @@ impl<'f, 'm> Ort<'f, 'm> {
                     x,
                 }))
             }
+            Seiten::Staerke(ports) => {
+                let bezug = bezugswerte(frage, block, ports)?;
+                let (links, rechts) = staerke_gleichung(&bezug);
+                Ok(Zeile::Gleichung(self.gleichungszeile(
+                    &links,
+                    &rechts,
+                    frage.ports(block),
+                )?))
+            }
             Seiten::Ungleichung(..) | Seiten::Keine => Err(RechenFehler::KeineGleichung {
                 block: frage.blockname(block),
             }),
@@ -1537,6 +1579,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 Seiten::Gleichung(..)
                 | Seiten::Ungleichung(..)
                 | Seiten::Kennlinie(_)
+                | Seiten::Staerke(_)
                 | Seiten::Keine,
             )
             | None => format!("{}", n + 1),
@@ -2204,6 +2247,81 @@ impl<'f, 'm> Loesung<'f, 'm> {
     }
 }
 
+/// Die Ports eines Stärke-Blocks mit ihrem Wert am Punkt der Frage.
+///
+/// # Errors
+/// [`RechenFehler::OhneBezug`] ohne Punkt oder wenn er eine Größe nicht belegt,
+/// [`RechenFehler::NichtPositiv`] für einen Wert am Punkt, der nicht über null liegt.
+pub(crate) fn bezugswerte(
+    frage: &GepruefteFrage<'_>,
+    block: Blockkennung,
+    ports: &[StaerkePort],
+) -> Result<Vec<(StaerkePort, f64)>, RechenFehler> {
+    let modell = frage.modell();
+    let Some(punkt) = frage.bezug() else {
+        return Err(RechenFehler::OhneBezug {
+            block: frage.blockname(block),
+            punkt: None,
+            fehlend: ports
+                .iter()
+                .map(|p| modell.name_oder_kennung(p.groesse))
+                .collect(),
+        });
+    };
+    let wert = |g: GroesseId| punkt.werte().iter().find(|(h, _)| *h == g).map(|(_, w)| *w);
+    let fehlend: Vec<String> = ports
+        .iter()
+        .filter(|p| wert(p.groesse).is_none())
+        .map(|p| modell.name_oder_kennung(p.groesse))
+        .collect();
+    if !fehlend.is_empty() {
+        return Err(RechenFehler::OhneBezug {
+            block: frage.blockname(block),
+            punkt: Some(punkt.name().to_owned()),
+            fehlend,
+        });
+    }
+    ports
+        .iter()
+        .map(|p| {
+            let w = wert(p.groesse).ok_or(RechenFehler::Intern)?;
+            if w > 0.0 && w.is_finite() {
+                Ok((*p, w))
+            } else {
+                Err(RechenFehler::NichtPositiv {
+                    name: modell.name_oder_kennung(p.groesse),
+                    wert: w,
+                })
+            }
+        })
+        .collect()
+}
+
+/// Ein Stärke-Block als Gleichung `Π (x_i / x_i0)^e_i = 1` mit den Werten `x_i0` am Bezug.
+/// In der Form [`Form::Log`] ist ihr Rest `Σ e_i (ln x_i - ln x_i0)`.
+pub(crate) fn staerke_gleichung(bezug: &[(StaerkePort, f64)]) -> (Ausdruck, Ausdruck) {
+    let faktor = |(port, x0): &(StaerkePort, f64)| {
+        let verhaeltnis = Ausdruck::Div(
+            Box::new(Ausdruck::Groesse(port.groesse)),
+            Box::new(Ausdruck::Zahl(*x0)),
+        );
+        if (port.exponent - 1.0).abs() > 0.0 {
+            Ausdruck::Pot(
+                Box::new(verhaeltnis),
+                Box::new(Ausdruck::Zahl(port.exponent)),
+            )
+        } else {
+            verhaeltnis
+        }
+    };
+    let links = bezug
+        .iter()
+        .map(faktor)
+        .reduce(|a, b| Ausdruck::Mul(Box::new(a), Box::new(b)))
+        .unwrap_or(Ausdruck::Zahl(1.0));
+    (links, Ausdruck::Zahl(1.0))
+}
+
 /// Fehler eines Teils, nach dem ein weiterer Anlauf sinnvoll ist.
 fn wiederholbar(fehler: &RechenFehler) -> bool {
     match fehler {
@@ -2219,6 +2337,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::KeineLoesung { .. }
         | RechenFehler::KeineGleichung { .. }
         | RechenFehler::AusserhalbKennlinie { .. }
+        | RechenFehler::OhneBezug { .. }
         | RechenFehler::Intern => false,
     }
 }

@@ -97,19 +97,25 @@ impl Bestand {
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(name.clone())))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut belegung = match &frage.start {
-            Some(name) => Belegung::aus_punkt(
+        let start = match &frage.start {
+            Some(name) => Some(
                 modell
                     .punkt(name.als_str())
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Punkt(name.clone())))?,
             ),
-            None => Belegung::neu(),
+            None => None,
         };
+        let mut belegung = start.map_or_else(Belegung::neu, Belegung::aus_punkt);
         for (g, w) in werte.iter() {
             belegung.setze(g, w);
         }
 
+        // Der Startpunkt ist der Bezug der Stärke-Blöcke.
         let kern_frage = kern_frage.mit_nachweisen(nachweise);
+        let kern_frage = match start {
+            Some(punkt) => kern_frage.mit_bezug(punkt),
+            None => kern_frage,
+        };
         let geprueft = geladen
             .struktur
             .pruefe(&kern_frage)
@@ -557,6 +563,10 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {
             let alle: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&[], &alle)
+        }
+        RechenFehler::OhneBezug { block, fehlend, .. } => {
+            let g: Vec<&String> = fehlend.iter().collect();
+            rechnen(&g, &[block])
         }
         RechenFehler::Intern => FrageFehler::Intern { text },
     }

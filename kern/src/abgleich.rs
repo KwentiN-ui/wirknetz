@@ -25,7 +25,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::id::{DatenreiheId, GroesseId};
-use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand, Wertart};
+use crate::modell::{Bereich, Datenreihe, Groesse, Modell, Rand, Wertart, Wissensform};
 use crate::rechnen::{Belegung, Ort, RechenFehler};
 use crate::struktur::{Frage, GepruefteFrage, Seiten, Struktur, StrukturFehler, Teil};
 use crate::zusatz::Blockname;
@@ -265,6 +265,12 @@ pub enum AbgleichFehler {
         /// Namen der Fallblöcke und Kennlinien.
         bloecke: Vec<Blockname>,
     },
+    /// Blöcke unterhalb der Wissensform Verlauf (Stärke, Waage, Abhängigkeit) im
+    /// Ausschnitt unterstützt der Abgleich noch nicht.
+    WissensformNochNicht {
+        /// Namen dieser Blöcke.
+        bloecke: Vec<Blockname>,
+    },
     /// Die Frage des Abgleichs ist strukturell nicht stellbar.
     Struktur(StrukturFehler),
     /// Eine Zeile lässt sich am Start nicht rechnen.
@@ -307,6 +313,15 @@ impl fmt::Display for AbgleichFehler {
             Self::FallblockNochNicht { bloecke } => write!(
                 f,
                 "Fallblöcke und Kennlinien im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                bloecke
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::WissensformNochNicht { bloecke } => write!(
+                f,
+                "Stärke, Waage und Abhängigkeit im Ausschnitt unterstützt der Abgleich noch nicht: {}",
                 bloecke
                     .iter()
                     .map(ToString::to_string)
@@ -383,6 +398,7 @@ impl Error for AbgleichFehler {
             | Self::KeineFreieGroesse
             | Self::VorzeichenNochNicht { .. }
             | Self::FallblockNochNicht { .. }
+            | Self::WissensformNochNicht { .. }
             | Self::UngueltigerWert { .. }
             | Self::KeineEingestellteWirkt { .. }
             | Self::ZuWenigMesswerte { .. }
@@ -1267,6 +1283,20 @@ pub fn gleiche_ab(
         return Err(AbgleichFehler::FallblockNochNicht {
             bloecke: fallbloecke,
         });
+    }
+    let schwache: Vec<Blockname> = gepruefte
+        .teile()
+        .iter()
+        .flat_map(Teil::bloecke)
+        .filter(|&b| {
+            gepruefte
+                .wissensform(b)
+                .is_some_and(|f| f < Wissensform::Verlauf)
+        })
+        .map(|b| gepruefte.blockname(b))
+        .collect();
+    if !schwache.is_empty() {
+        return Err(AbgleichFehler::WissensformNochNicht { bloecke: schwache });
     }
     let wirkungslos = wirkungslose_spalten(struktur, frage, &aufbau, &gepruefte)?;
     let grenzen = grenzen(&aufbau.bereiche);

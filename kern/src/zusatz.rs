@@ -19,7 +19,7 @@ use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, ZusatzId};
 use crate::kennlinie::Kennlinie;
 use crate::lesen::{LeseUrsache, lies_vergleich, name_und_rest};
-use crate::modell::{Inhalt, Modell};
+use crate::modell::{Inhalt, Modell, Wissensform};
 
 /// Kennung eines Blocks, der aus einer Frage herauskommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -298,6 +298,17 @@ impl Zusatzblock {
             | Zusatzinhalt::Faelle(_)
             | Zusatzinhalt::Kennlinie(_) => true,
             Zusatzinhalt::Ungleichung { .. } => false,
+        }
+    }
+
+    /// Wissensform des Zusatzblocks.
+    #[must_use]
+    pub fn wissensform(&self) -> Wissensform {
+        match self.inhalt {
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Ungleichung { .. }
+            | Zusatzinhalt::Faelle(_)
+            | Zusatzinhalt::Kennlinie(_) => Wissensform::Verlauf,
         }
     }
 }

@@ -228,6 +228,32 @@ pub struct StaerkePort {
     pub exponent: f64,
 }
 
+/// Wie genau ein Block einen Zusammenhang kennt, vom schwächsten zum stärksten Wissen.
+/// Die Reihenfolge der Varianten ist die Ordnung: Eine Antwort ist nie genauer als ihr
+/// schwächster Block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Wissensform {
+    /// Die Größen hängen zusammen, mehr ist nicht bekannt (`abhaengig`).
+    Abhaengigkeit,
+    /// Bekannt ist, welche Größen gleich- und welche gegenläufig wirken (`waage`).
+    Richtung,
+    /// Bekannt sind die Exponenten eines Potenzgesetzes um einen Bezugspunkt (`staerke`).
+    Staerke,
+    /// Der volle Verlauf: Gleichung, Ungleichung, Fallblock oder Kennlinie.
+    Verlauf,
+}
+
+impl fmt::Display for Wissensform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Abhaengigkeit => "Abhängigkeit",
+            Self::Richtung => "Richtung",
+            Self::Staerke => "Stärke",
+            Self::Verlauf => "Verlauf",
+        })
+    }
+}
+
 /// Der Inhalt eines Blocks, genau eine Wissensform.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Inhalt {
@@ -269,6 +295,20 @@ pub enum Inhalt {
 }
 
 impl Inhalt {
+    /// Die Wissensform des Inhalts.
+    #[must_use]
+    pub fn wissensform(&self) -> Wissensform {
+        match self {
+            Self::Abhaengigkeit { .. } => Wissensform::Abhaengigkeit,
+            Self::Richtung { .. } => Wissensform::Richtung,
+            Self::Staerke { .. } => Wissensform::Staerke,
+            Self::Gleichung { .. }
+            | Self::Ungleichung { .. }
+            | Self::Faelle(_)
+            | Self::Kennlinie(_) => Wissensform::Verlauf,
+        }
+    }
+
     /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe nicht kennt.
     pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
         let liste = |l: &[GroesseId]| l.iter().map(|g| neu(*g)).collect::<Option<Vec<_>>>();
@@ -355,6 +395,12 @@ impl Block {
     #[must_use]
     pub fn ports(&self) -> Vec<GroesseId> {
         self.inhalt.ports()
+    }
+
+    /// Wissensform des Blocks.
+    #[must_use]
+    pub fn wissensform(&self) -> Wissensform {
+        self.inhalt.wissensform()
     }
 }
 
@@ -585,6 +631,14 @@ pub enum ModellFehler {
         /// Name der Datenreihe.
         reihe: String,
     },
+    /// Ein Stärke-Block enthält eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur
+    /// positive Größen.
+    StaerkeMitVorzeichen {
+        /// Name des Blocks.
+        block: String,
+        /// Name der Größe.
+        groesse: String,
+    },
 }
 
 impl fmt::Display for ModellFehler {
@@ -651,6 +705,10 @@ impl fmt::Display for ModellFehler {
             Self::DoppelteUnschaerfe { reihe } => write!(
                 f,
                 "Datenreihe \"{reihe}\" hat ihre Unschärfe je Spalte schon"
+            ),
+            Self::StaerkeMitVorzeichen { block, groesse } => write!(
+                f,
+                "Block \"{block}\": Größe \"{groesse}\" hat ein Vorzeichen, eine Stärke verbindet nur positive Größen"
             ),
         }
     }
@@ -732,6 +790,29 @@ fn pruefe_inhalt<'a>(
         && ports.iter().any(|p| !p.exponent.is_finite())
     {
         return Err(ModellFehler::NichtEndlich);
+    }
+    Ok(())
+}
+
+/// Prüft, dass ein Stärke-Block nur positive Größen verbindet. `groesse_von` gibt die
+/// Größe zur Kennung; fremde Kennungen prüft [`pruefe_inhalt`].
+pub(crate) fn pruefe_staerke<'a>(
+    block: &str,
+    inhalt: &Inhalt,
+    groesse_von: &dyn Fn(GroesseId) -> Option<&'a Groesse>,
+) -> Result<(), ModellFehler> {
+    let Inhalt::Staerke { ports } = inhalt else {
+        return Ok(());
+    };
+    for port in ports {
+        if let Some(groesse) = groesse_von(port.groesse)
+            && groesse.wertart() == Wertart::MitVorzeichen
+        {
+            return Err(ModellFehler::StaerkeMitVorzeichen {
+                block: block.to_owned(),
+                groesse: groesse.name().to_owned(),
+            });
+        }
     }
     Ok(())
 }
@@ -1137,6 +1218,8 @@ impl ModellBauer {
                 self.modell.groessen.get(g).map(Groesse::name)
             })?;
         }
+        // Auch in Bausteinen: Ein Port kann an eine Größe mit Vorzeichen gebunden sein.
+        pruefe_staerke(&name, &inhalt, &|g| self.modell.groessen.get(g))?;
         let id =
             BlockId::aus_nummer(self.modell.bloecke.len()).ok_or(ModellFehler::ZuVieleEintraege)?;
         match self.modell.block_namen.entry(name.clone()) {

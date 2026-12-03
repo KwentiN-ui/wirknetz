@@ -33,7 +33,7 @@ use std::fmt;
 
 use crate::ausdruck::Ausdruck;
 use crate::id::{GroesseId, ZusatzId};
-use crate::modell::{Bereich, Groesse, Wertart};
+use crate::modell::{Bereich, Groesse, Wertart, Wissensform};
 use crate::rechnen::{Loesung, Mass};
 use crate::struktur::Seiten;
 use crate::zusatz::{Blockkennung, Blockname};
@@ -224,12 +224,44 @@ impl Wirkung {
     }
 }
 
+/// Wie genau ein Wert gilt: die schwächste Wissensform der Blöcke, von denen er abhängt.
+/// Eine Antwort ist nie genauer als ihr schwächster Block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kennzeichnung {
+    form: Wissensform,
+    bloecke: Vec<Blockkennung>,
+}
+
+impl Kennzeichnung {
+    /// Die schwächste Wissensform auf dem Weg. In einer gelösten Frage
+    /// [`Wissensform::Staerke`] oder [`Wissensform::Verlauf`]; bei Stärke ist der Wert eine
+    /// Näherung um den Bezug der Frage ([`Antwort::bezug`]).
+    #[must_use]
+    pub fn form(&self) -> Wissensform {
+        self.form
+    }
+
+    /// Die Blöcke dieser Form auf dem Weg, in Lösungsreihenfolge; leer bei
+    /// [`Wissensform::Verlauf`].
+    #[must_use]
+    pub fn bloecke(&self) -> &[Blockkennung] {
+        &self.bloecke
+    }
+
+    /// `true`, wenn der Wert eine Näherung um den Bezug ist.
+    #[must_use]
+    pub fn ist_naeherung(&self) -> bool {
+        self.form < Wissensform::Verlauf
+    }
+}
+
 /// Ergebnis für eine gesuchte Größe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ergebnis {
     gesucht: GroesseId,
     wert: f64,
     wirkungen: Vec<Wirkung>,
+    kennzeichnung: Kennzeichnung,
 }
 
 impl Ergebnis {
@@ -257,6 +289,12 @@ impl Ergebnis {
     #[must_use]
     pub fn wirkung(&self, bekannt: GroesseId) -> Option<&Wirkung> {
         self.wirkungen.iter().find(|w| w.bekannt == bekannt)
+    }
+
+    /// Wie genau der Wert gilt.
+    #[must_use]
+    pub fn kennzeichnung(&self) -> &Kennzeichnung {
+        &self.kennzeichnung
     }
 }
 
@@ -756,6 +794,7 @@ pub struct Antwort {
     faelle: Vec<Fallstand>,
     segmente: Vec<Segmentstand>,
     ungenutzt: Vec<ZusatzId>,
+    bezug: Option<String>,
 }
 
 impl Antwort {
@@ -804,10 +843,14 @@ impl Antwort {
                 .collect();
             liste.sort_by(|a, b| nach_betrag(a.einfluss.bezogen, b.einfluss.bezogen));
             stuetzen.push(Stuetzen { gesucht, liste });
+            let (form, bloecke) = frage
+                .schwaechste_form(gesucht)
+                .ok_or(AntwortFehler::Intern)?;
             ergebnisse.push(Ergebnis {
                 gesucht,
                 wert: loesung.wert(gesucht).ok_or(AntwortFehler::Intern)?,
                 wirkungen,
+                kennzeichnung: Kennzeichnung { form, bloecke },
             });
         }
         let nachweise = frage
@@ -842,13 +885,25 @@ impl Antwort {
             })
             .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
-            ergebnisse,
             stuetzen,
             nachweise,
             faelle,
             segmente,
             ungenutzt: frage.ungenutzte_zusatzbloecke().to_vec(),
+            bezug: ergebnisse
+                .iter()
+                .any(|e| e.kennzeichnung.ist_naeherung())
+                .then(|| frage.bezug().map(|p| p.name().to_owned()))
+                .flatten(),
+            ergebnisse,
         })
+    }
+
+    /// Der Punkt, um den die Werte genähert sind: der Bezug der Frage, wenn ein Ergebnis auf
+    /// einem Stärke-Block steht ([`Kennzeichnung::ist_naeherung`]); sonst `None`.
+    #[must_use]
+    pub fn bezug(&self) -> Option<&str> {
+        self.bezug.as_deref()
     }
 
     /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage.

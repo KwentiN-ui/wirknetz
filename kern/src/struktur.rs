@@ -34,7 +34,7 @@ use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
 use crate::id::{BlockId, GroesseId, Kennung, TypVec, ZusatzId};
 use crate::kennlinie::Kennlinie;
-use crate::modell::{Block, Inhalt, Modell};
+use crate::modell::{Block, Inhalt, Modell, Punkt, StaerkePort, Wissensform};
 use crate::zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
 
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
@@ -111,7 +111,7 @@ impl<'m> Struktur<'m> {
         let mut nur_bedingung = HashMap::new();
         for (id, block) in modell.bloecke().iter() {
             match block.inhalt() {
-                Inhalt::Gleichung { .. } | Inhalt::Kennlinie(_) => {
+                Inhalt::Gleichung { .. } | Inhalt::Kennlinie(_) | Inhalt::Staerke { .. } => {
                     paare_b.extend(block.ports().into_iter().map(|g| (id, g)));
                 }
                 Inhalt::Faelle(faelle) => {
@@ -123,7 +123,6 @@ impl<'m> Struktur<'m> {
                 }
                 Inhalt::Abhaengigkeit { .. }
                 | Inhalt::Richtung { .. }
-                | Inhalt::Staerke { .. }
                 | Inhalt::Ungleichung { .. } => {}
             }
         }
@@ -257,22 +256,14 @@ impl<'m> Struktur<'m> {
                     .collect(),
             });
         }
-        let im_ausschnitt: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
-        let genannt: HashSet<Blockkennung> = frage.nachweise.iter().copied().collect();
-        let ungenutzt = frage
-            .zusatz
-            .ids()
-            .filter(|&z| {
-                let b = Blockkennung::Zusatz(z);
-                !im_ausschnitt.contains(&b) && !genannt.contains(&b)
-            })
-            .collect();
+        let ungenutzt = ungenutzte_zusatzbloecke(frage, &teile);
         Ok(GepruefteFrage {
             modell,
             bekannt: frage.bekannt.clone(),
             gesucht: frage.gesucht.clone(),
             nachweise: frage.nachweise.clone(),
             zusatz: frage.zusatz.clone(),
+            bezug: frage.bezug.clone(),
             ungenutzt,
             ziele,
             teile,
@@ -280,6 +271,20 @@ impl<'m> Struktur<'m> {
             besuchte_nachbarn,
         })
     }
+}
+
+/// Zusatzblöcke, die weder im Ausschnitt liegen noch als Nachweis genannt sind.
+fn ungenutzte_zusatzbloecke(frage: &Frage, teile: &[Teil]) -> Vec<ZusatzId> {
+    let im_ausschnitt: HashSet<Blockkennung> = teile.iter().flat_map(Teil::bloecke).collect();
+    let genannt: HashSet<Blockkennung> = frage.nachweise.iter().copied().collect();
+    frage
+        .zusatz
+        .ids()
+        .filter(|&z| {
+            let b = Blockkennung::Zusatz(z);
+            !im_ausschnitt.contains(&b) && !genannt.contains(&b)
+        })
+        .collect()
 }
 
 /// Ports eines Nachweises; prüft, dass der Block eine Ungleichung ist.
@@ -511,6 +516,7 @@ pub struct Frage {
     gesucht: Vec<GroesseId>,
     nachweise: Vec<Blockkennung>,
     zusatz: TypVec<ZusatzId, Zusatzblock>,
+    bezug: Option<Punkt>,
 }
 
 impl Frage {
@@ -527,7 +533,23 @@ impl Frage {
             gesucht: ohne_doppelte(gesucht),
             nachweise: Vec::new(),
             zusatz: TypVec::neu(),
+            bezug: None,
         }
+    }
+
+    /// Dieselbe Frage mit dem Punkt, von dem sie ausgeht. Er ist der Bezug der
+    /// Stärke-Blöcke: Ein Block `staerke Π x_i^e_i` hält das Produkt der Potenzen auf dem
+    /// Wert, den es an diesem Punkt hat. Ersetzt einen früheren Bezug.
+    #[must_use]
+    pub fn mit_bezug(mut self, punkt: &Punkt) -> Self {
+        self.bezug = Some(punkt.clone());
+        self
+    }
+
+    /// Der Punkt, von dem die Frage ausgeht, falls angegeben.
+    #[must_use]
+    pub fn bezug(&self) -> Option<&Punkt> {
+        self.bezug.as_ref()
     }
 
     /// Dieselbe Frage mit diesen Zusatzblöcken, die ersten bekommen die ersten Kennungen.
@@ -704,7 +726,9 @@ pub(crate) enum Seiten<'a> {
     Faelle(&'a Faelle),
     /// Eine Kennlinie.
     Kennlinie(&'a Kennlinie),
-    /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage, Stärke).
+    /// Ein Stärke-Block: Größen mit Exponenten, bezogen auf den Punkt der Frage.
+    Staerke(&'a [StaerkePort]),
+    /// Ein Block des Modells ohne Seiten (Abhängigkeit, Waage).
     Keine,
 }
 
@@ -719,6 +743,7 @@ pub struct GepruefteFrage<'m> {
     gesucht: Vec<GroesseId>,
     nachweise: Vec<Blockkennung>,
     zusatz: TypVec<ZusatzId, Zusatzblock>,
+    bezug: Option<Punkt>,
     ungenutzt: Vec<ZusatzId>,
     ziele: Vec<GroesseId>,
     teile: Vec<Teil>,
@@ -784,6 +809,83 @@ impl<'m> GepruefteFrage<'m> {
         }
     }
 
+    /// Der Punkt, von dem die Frage ausgeht: Bezug der Stärke-Blöcke.
+    #[must_use]
+    pub fn bezug(&self) -> Option<&Punkt> {
+        self.bezug.as_ref()
+    }
+
+    /// Die schwächste Wissensform der Blöcke, von denen `ziel` abhängt, und die Blöcke
+    /// dieser Form in Lösungsreihenfolge. Dieselbe Menge wie der Weg im Rechengang
+    /// ([`crate::Rechengang::fuer`]). Bei [`Wissensform::Verlauf`] bleibt die Liste leer:
+    /// Der volle Verlauf schränkt nichts ein. `None`, wenn `ziel` keine Unbekannte ist.
+    ///
+    /// Aufwand: Ohne Block unterhalb von Verlauf im Ausschnitt ein Durchgang über dessen
+    /// Blöcke, sonst zusätzlich linear im Weg.
+    #[must_use]
+    pub fn schwaechste_form(&self, ziel: GroesseId) -> Option<(Wissensform, Vec<Blockkennung>)> {
+        let alle_verlauf = self
+            .teile
+            .iter()
+            .flat_map(Teil::bloecke)
+            .all(|b| self.wissensform(b) == Some(Wissensform::Verlauf));
+        if alle_verlauf {
+            return self
+                .unbekannte()
+                .any(|g| g == ziel)
+                .then(|| (Wissensform::Verlauf, Vec::new()));
+        }
+        let teil_von: HashMap<GroesseId, usize> = self
+            .teile
+            .iter()
+            .enumerate()
+            .flat_map(|(i, t)| t.groessen().map(move |g| (g, i)))
+            .collect();
+        let start = *teil_von.get(&ziel)?;
+        let mut besucht = vec![false; self.teile.len()];
+        let mut offen = vec![start];
+        if let Some(b) = besucht.get_mut(start) {
+            *b = true;
+        }
+        while let Some(i) = offen.pop() {
+            for block in self.teile.get(i).into_iter().flat_map(Teil::bloecke) {
+                for g in self.ports(block) {
+                    if let Some(&j) = teil_von.get(&g)
+                        && let Some(b) = besucht.get_mut(j)
+                        && !*b
+                    {
+                        *b = true;
+                        offen.push(j);
+                    }
+                }
+            }
+        }
+        let mut form = Wissensform::Verlauf;
+        let mut bloecke = Vec::new();
+        for (teil, _) in self.teile.iter().zip(&besucht).filter(|(_, b)| **b) {
+            for block in teil.bloecke() {
+                let f = self.wissensform(block)?;
+                if f < form {
+                    form = f;
+                    bloecke.clear();
+                }
+                if f == form && f < Wissensform::Verlauf {
+                    bloecke.push(block);
+                }
+            }
+        }
+        Some((form, bloecke))
+    }
+
+    /// Wissensform eines Blocks der Frage, `None` für eine fremde Kennung.
+    #[must_use]
+    pub fn wissensform(&self, block: Blockkennung) -> Option<Wissensform> {
+        match block {
+            Blockkennung::Modell(b) => self.modell.block(b).map(Block::wissensform),
+            Blockkennung::Zusatz(z) => self.zusatz.get(z).map(Zusatzblock::wissensform),
+        }
+    }
+
     /// Seiten eines Blocks der Frage, `None` für eine fremde Kennung.
     pub(crate) fn seiten(&self, block: Blockkennung) -> Option<Seiten<'_>> {
         match block {
@@ -792,9 +894,8 @@ impl<'m> GepruefteFrage<'m> {
                 Inhalt::Ungleichung { links, rechts } => Seiten::Ungleichung(links, rechts),
                 Inhalt::Faelle(faelle) => Seiten::Faelle(faelle),
                 Inhalt::Kennlinie(kennlinie) => Seiten::Kennlinie(kennlinie),
-                Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } | Inhalt::Staerke { .. } => {
-                    Seiten::Keine
-                }
+                Inhalt::Staerke { ports } => Seiten::Staerke(ports),
+                Inhalt::Abhaengigkeit { .. } | Inhalt::Richtung { .. } => Seiten::Keine,
             }),
             Blockkennung::Zusatz(z) => Some(match self.zusatz.get(z)?.inhalt() {
                 Zusatzinhalt::Gleichung { links, rechts } => Seiten::Gleichung(links, rechts),
