@@ -34,7 +34,8 @@ pub use antwort::{
     Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wertart, Wirkform, Wirkung, Zustand,
 };
 pub use bild::{
-    BildAnfrage, BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage, Rahmen,
+    BildAnfrage, BildRolle, Blockbild, KATALOG_ZEILEN_BILD, Kante, Kasten, Knoten, KnotenArt,
+    KnotenNr, Lage, Rahmen,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,

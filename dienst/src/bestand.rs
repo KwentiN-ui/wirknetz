@@ -1,9 +1,9 @@
 //! Die geladenen Modelle des Servers.
 
 use protokoll::{
-    BlockInfo, BlockName, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName, Kennung,
-    LadeFehler, Liste, ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert,
-    Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
+    AuswahlInfo, BlockInfo, BlockName, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName,
+    Kennung, LadeFehler, Liste, ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName,
+    PunktWert, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
 };
 use std::collections::HashMap;
 
@@ -250,6 +250,18 @@ impl Bestand {
     pub fn teile(&self, modell: &ModellName) -> Result<Vec<TeilInfo>, FrageFehler> {
         let m = self.geladen(modell)?.modell;
         Ok(m.oberste_teile().filter_map(|t| teil_info(m, t)).collect())
+    }
+
+    /// Auswahlen und Kataloge eines Modells mit ihren Zeilen, für die Eingabe der Wahl.
+    ///
+    /// # Errors
+    /// Unbekanntes oder nicht geladenes Modell.
+    pub fn auswahlen(&self, modell: &ModellName) -> Result<Vec<AuswahlInfo>, FrageFehler> {
+        let m = self.geladen(modell)?.modell;
+        Ok(m.auswahlen()
+            .iter()
+            .filter_map(|(id, _)| crate::text::auswahl_info(m, id))
+            .collect())
     }
 
     /// Punkte eines Modells mit ihren Werten (Anfrage 3).

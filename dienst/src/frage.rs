@@ -76,9 +76,11 @@ impl Bestand {
     /// [`FrageFehler`] wie bei [`Bestand::frage`], ohne Rechenfehler.
     pub fn blockbild(&self, anfrage: &BildAnfrage) -> Result<Blockbild, FrageFehler> {
         let Vorbereitet {
-            geladen, geprueft, ..
+            geladen,
+            geprueft,
+            belegung,
         } = self.bereite_vor(&anfrage.frage)?;
-        bild::blockbild(&geprueft, &geladen.struktur, &anfrage.offen).ok_or_else(|| {
+        bild::blockbild(&geprueft, &geladen.struktur, &anfrage.offen, &belegung).ok_or_else(|| {
             FrageFehler::Intern {
                 text: "Blockbild nicht berechenbar".to_owned(),
             }

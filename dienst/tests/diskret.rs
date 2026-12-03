@@ -446,3 +446,80 @@ fn abgleich_mit_diskreten_groessen_noch_nicht() {
         .unwrap_err();
     assert!(matches!(f, FrageFehler::DiskretImAbgleich { .. }), "{f:?}");
 }
+
+#[test]
+fn blockbild_katalog_als_ein_kasten() {
+    let b = bestand();
+    let bild = |frage: Frage| {
+        let protokoll::Blockbild::Bild(lage) = b
+            .blockbild(&protokoll::BildAnfrage {
+                frage,
+                offen: vec![],
+            })
+            .unwrap()
+        else {
+            panic!("Bild erwartet");
+        };
+        lage
+    };
+    let lage = bild(kran(vec![wahl("Werkstoff", "S355")], "2"));
+    let auswahlen: Vec<usize> = (0..lage.knoten.len())
+        .filter(|i| {
+            matches!(
+                lage.knoten.get(*i).map(|k| &k.art),
+                Some(protokoll::KnotenArt::Auswahl { .. })
+            )
+        })
+        .collect();
+    assert_eq!(auswahlen.len(), 1);
+    let nr = *auswahlen.first().unwrap();
+    let Some(protokoll::KnotenArt::Auswahl {
+        name,
+        katalog: Some(tabelle),
+        gewaehlt,
+    }) = lage.knoten.get(nr).map(|k| &k.art)
+    else {
+        panic!("Katalog erwartet");
+    };
+    assert_eq!(name.als_str(), "Werkstoff");
+    assert_eq!(gewaehlt.as_ref().map(ZeilenName::als_str), Some("S355"));
+    assert_eq!(tabelle.zeilen.gesamt(), 3);
+    // Kein Block je Spalte; eine Kante vom Kasten zur Spaltengröße.
+    assert!(!lage.knoten.iter().any(|k| matches!(
+        &k.art,
+        protokoll::KnotenArt::Block {
+            form: protokoll::BlockForm::Katalog | protokoll::BlockForm::Gleichung,
+            name,
+            ..
+        } if name.name().als_str().starts_with("Werkstoff")
+    )));
+    let ziele: Vec<String> = lage
+        .kanten
+        .iter()
+        .filter(|k| protokoll::KnotenNr::aus_stelle(nr) == Some(k.block))
+        .filter_map(|k| match &lage.knoten(k.groesse)?.art {
+            protokoll::KnotenArt::Groesse { name, .. } => Some(name.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ziele, ["preis"]);
+
+    // Eine Auswahl ohne Katalog ist mit dem Fallblock verbunden, der sie abfragt.
+    let lage = bild(frage(
+        "bauart",
+        &[("h", "2")],
+        &["A"],
+        None,
+        vec![wahl("Bauart", "Kasten")],
+    ));
+    let nr = lage
+        .knoten
+        .iter()
+        .position(|k| matches!(&k.art, protokoll::KnotenArt::Auswahl { katalog: None, .. }))
+        .unwrap();
+    assert!(
+        lage.kanten
+            .iter()
+            .any(|k| protokoll::KnotenNr::aus_stelle(nr) == Some(k.groesse))
+    );
+}
