@@ -59,7 +59,10 @@ const FOLGEN = [
     if (!/Wechsel zu „bis 100“ bei bw mal [\d,]+/.test(t)) throw new Error('Wechsel zu bis 100 fehlt: ' + t.slice(0, 600));
     if (!/„bis 200“ endet bei bw mal/.test(t)) throw new Error('Ende von bis 200 fehlt');
     if (await fallzeile(p).locator('.verletzt').count()) throw new Error('als Verletzung gefärbt');
-    if (await p.locator('ol.faelle-liste li').count() !== 8) throw new Error('nicht alle Stufen');
+    // Stufentabelle als kleine Tabelle, die Zeile des aktiven Falls hervorgehoben.
+    if (await p.locator('table.stufen tbody tr').count() !== 8) throw new Error('nicht alle Stufen');
+    const aktiv = await p.locator('table.stufen tr.aktiv').innerText();
+    if (!/bis 200\s+1\.67/.test(aktiv)) throw new Error('aktive Stufe: ' + aktiv);
     await p.reload(); await ruhig(p);
     if (await fallzeile(p).getAttribute('open') === null) throw new Error('nach Neuladen zu');
     // Blockbild: Fallblock mit eigener Form und Legende.
@@ -128,7 +131,7 @@ const FOLGEN = [
     const t = await antwortText(p);
     if (!/In F trifft kein Fall zu bei .*q = 2\.5.*Der Block hat keinen Fall „sonst“/.test(t)) throw new Error(t);
   }, /kein Fall zu/, `${klein}/modell/stufen?bekannt=q:2.5&gesucht=g`, null, true],
-  ['8 Zusatzblock stufen im Feld; fehlerhafte Tabelle zeigt den Lesefehler', async p => {
+  ['8 Zusatzblock stufen und kennlinie im Feld; fehlerhafte Tabelle zeigt den Lesefehler', async p => {
     await p.fill('textarea.zusatz', 'stufen Erde: g ueber m\n  bis 1: 9.8\n  sonst: 9.81');
     await p.click('button:text-is("Hinzufügen")');
     await p.click('button.fragen'); await ruhig(p);
@@ -138,6 +141,15 @@ const FOLGEN = [
     if (!/Erde( Zusatz)?: sonst, g = 9\.81/.test(await p.locator('div.faelle').innerText())) throw new Error('Fall des Zusatzblocks');
     await p.reload(); await ruhig(p);
     if (!/Erde( Zusatz)?: sonst/.test(await antwortText(p))) throw new Error('nach Neuladen');
+    await p.click('ul.zusatzbloecke button:text-is("Entfernen")');
+    // Eine Kennlinie als Zusatzblock: Segmentzeile im Abschnitt.
+    await p.fill('textarea.zusatz', 'kennlinie Erde: g ueber m\n  0: 9.7\n  4: 9.9');
+    await p.click('button:text-is("Hinzufügen")');
+    await p.click('button.fragen'); await ruhig(p);
+    await keinFehler(p);
+    if (Math.abs(await wert(p, 'sig') - 1960) > 0.5) throw new Error('sig mit Kennlinie: ' + await wert(p, 'sig'));
+    const seg = await p.locator('div.faelle').innerText();
+    if (!/Erde( Zusatz)?: zwischen m = 0 und 4/.test(seg)) throw new Error('Segment des Zusatzblocks: ' + seg);
     await p.click('ul.zusatzbloecke button:text-is("Entfernen")');
     await p.fill('textarea.zusatz', 'stufen Erde: g ueber m\n  bis eins: 9.8');
     await p.click('button:text-is("Hinzufügen")');

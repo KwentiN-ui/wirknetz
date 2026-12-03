@@ -6,11 +6,11 @@ use std::fmt::Write as _;
 use protokoll::{
     Art, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt, Blockkennung, FallInfo, FallName,
     Fallvergleich, GroesseInfo, GroesseName, Herkunft, KennlinieInfo, Liste, SKIZZE_PUNKTE,
-    Stuetzpunkt, TeilName,
+    Stuetzpunkt, StufenInfo, Stufenzeile, TeilName,
 };
 use wirknetz_kern::{
-    Ausdruck, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Vergleichsart,
-    Zusatzblock, Zusatzinhalt,
+    Ausdruck, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Stufengrenze,
+    Vergleichsart, Zusatzblock, Zusatzinhalt,
 };
 
 /// Herkunft auf der Leitung: Namen der Teile statt ihrer Kennungen.
@@ -235,22 +235,54 @@ pub(crate) fn fallgleichung(modell: &Modell, fall: &Fall) -> String {
 }
 
 fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
-    Blockinhalt::Faelle(Liste::aus(faelle.faelle().iter().map(|fall| {
-        FallInfo {
-            name: FallName::neu(fall.name()),
-            bedingung: match fall.bedingung() {
-                // Wahlen einer Auswahl (`ist`) zeigt erst M14 Teil B; hier die Vergleiche.
-                wirknetz_kern::Bedingung::Wenn { vergleiche, .. } => Bedingung::Wenn(
-                    vergleiche
-                        .iter()
-                        .map(|v| fallvergleich(modell, v))
-                        .collect(),
-                ),
-                wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
-            },
-            gleichung: fallgleichung(modell, fall),
-        }
-    })))
+    let name = |g: GroesseId| GroesseName::neu(modell.name(g).unwrap_or("?"));
+    // Zeile i der Stufentabelle bildet Fall i des Fallblocks.
+    let stufen =
+        faelle.stufentabelle().map(|t| StufenInfo {
+            ziel: name(t.ziel()),
+            ueber: name(t.ueber()),
+            spalten: t.spalten().map_or_else(Vec::new, |sp| {
+                let auswahl = modell.auswahl(sp.auswahl);
+                sp.zeilen
+                    .iter()
+                    .map(|z| {
+                        auswahl
+                            .and_then(|a| a.zeilenname(*z))
+                            .unwrap_or("?")
+                            .to_owned()
+                    })
+                    .collect()
+            }),
+            zeilen: Liste::aus(t.zeilen().iter().zip(faelle.faelle()).map(|(z, fall)| {
+                Stufenzeile {
+                    fall: FallName::neu(fall.name()),
+                    bis: match z.grenze {
+                        Stufengrenze::Bis(g) => Some(g),
+                        Stufengrenze::Sonst => None,
+                    },
+                    werte: z.werte.iter().map(|w| formel(modell, w)).collect(),
+                }
+            })),
+        });
+    Blockinhalt::Faelle {
+        faelle: Liste::aus(faelle.faelle().iter().map(|fall| {
+            FallInfo {
+                name: FallName::neu(fall.name()),
+                bedingung: match fall.bedingung() {
+                    // Wahlen einer Auswahl (`ist`) zeigt erst M14 Teil B; hier die Vergleiche.
+                    wirknetz_kern::Bedingung::Wenn { vergleiche, .. } => Bedingung::Wenn(
+                        vergleiche
+                            .iter()
+                            .map(|v| fallvergleich(modell, v))
+                            .collect(),
+                    ),
+                    wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
+                },
+                gleichung: fallgleichung(modell, fall),
+            }
+        })),
+        stufen,
+    }
 }
 
 fn kennlinie_info(modell: &Modell, k: &Kennlinie) -> KennlinieInfo {

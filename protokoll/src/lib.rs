@@ -37,11 +37,11 @@ pub use bild::{
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
-    StuetzpunktAnfrage, Vergleichsart,
+    StuetzpunktAnfrage, StufenInfo, Stufenzeile, Vergleichsart,
 };
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{
-    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_fallblock,
+    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig,
     zusatz_ist_ungleichung, zusatz_name,
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};

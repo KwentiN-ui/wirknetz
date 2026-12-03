@@ -136,9 +136,23 @@ fn fallstand_mit_lesbarem_fall_und_grenzabstand() {
         .block(&BlockName::neu("Linienlastfaktor"))
         .unwrap();
     assert_eq!(info.form, BlockForm::Fallblock);
-    let Blockinhalt::Faelle(liste) = &info.inhalt else {
+    let Blockinhalt::Faelle {
+        faelle: liste,
+        stufen,
+    } = &info.inhalt
+    else {
         panic!("{:?}", info.inhalt);
     };
+    // Aus `stufen` gelesen: die Tabelle mit einer Zeile je Fall.
+    let stufen = stufen.as_ref().unwrap();
+    assert_eq!(stufen.ziel.als_str(), "fF");
+    assert_eq!(stufen.ueber.als_str(), "linienlast");
+    assert_eq!(stufen.zeilen.gesamt(), 8);
+    let zeile = stufen.zeilen.eintraege().first().unwrap();
+    assert_eq!(zeile.fall.als_str(), "bis 100");
+    assert_eq!(zeile.bis, Some(100.0));
+    assert_eq!(zeile.werte, ["3.22"]);
+    assert!(stufen.spalten.is_empty());
     assert_eq!(liste.gesamt(), 8);
     let erster = liste.eintraege().first().unwrap();
     assert_eq!(erster.name.als_str(), "bis 100");
@@ -339,6 +353,14 @@ fn zusatzblock_stufen() {
     assert_eq!(stand.aktiv.als_str(), "sonst");
     let info = a.verzeichnis.block(&BlockName::neu("Z")).unwrap();
     assert_eq!(info.form, BlockForm::Fallblock);
+    let Blockinhalt::Faelle {
+        stufen: Some(stufen),
+        ..
+    } = &info.inhalt
+    else {
+        panic!("{:?}", info.inhalt);
+    };
+    assert_eq!(stufen.zeilen.eintraege().last().unwrap().bis, None);
 
     f.zusatz = vec!["stufen Z: f ueber q\n  bis eins: 5".to_owned()];
     let fehler = ohne.frage(&f).unwrap_err();
@@ -346,6 +368,28 @@ fn zusatzblock_stufen() {
         matches!(fehler, FrageFehler::Zusatzblock { .. }),
         "{fehler:?}"
     );
+}
+
+#[test]
+fn zusatzblock_kennlinie() {
+    let ohne = Bestand::aus_quellen([(
+        ModellName::neu("m"),
+        Quelle::Text("groesse s [m]\ngroesse F [N]\ngroesse W [J]\nblock Arbeit: W = F*s\n".into()),
+    )]);
+    let mut f = frage("m", &[("s", "0.015")], &["W", "F"], None);
+    f.modell = ModellName::neu("m");
+    f.zusatz
+        .push("kennlinie K: F ueber s\n  0: 0\n  0.01: 120\n  0.02: 300".to_owned());
+    let a = ohne.frage(&f).unwrap();
+    assert!((wert(&a, "F") - 210.0).abs() < 1e-9);
+    let seg = a.segmente.eintraege().first().unwrap();
+    assert_eq!(seg.block, Blockkennung::Zusatz(BlockName::neu("K")));
+    let info = a.verzeichnis.block(&BlockName::neu("K")).unwrap();
+    assert_eq!(info.form, BlockForm::Kennlinie);
+    let Blockinhalt::Kennlinie(k) = &info.inhalt else {
+        panic!("{:?}", info.inhalt);
+    };
+    assert_eq!(k.punkte, 3);
 }
 
 #[test]

@@ -9,7 +9,7 @@ use leptos_router::params::ParamsMap;
 use protokoll::{
     Abstand, Antwort, Bedingung, Bewertung, BlockInfo, Blockinhalt, Blockkennung, FALL_SCHLUESSEL,
     FallName, Fallpruefung, Fallstand, GroesseName, KennlinieInfo, ModellName, NachweisStand,
-    Segmentstand, StuetzpunktAnfrage, Verzeichnis, Zustand,
+    Segmentstand, StuetzpunktAnfrage, StufenInfo, Verzeichnis, Zustand,
 };
 
 use crate::api;
@@ -242,9 +242,12 @@ fn fallzeile(modell: &ModellName, f: &Fallstand, v: &Verzeichnis) -> AnyView {
 
 /// Die Fälle eines Fallblocks untereinander, der aktive hervorgehoben.
 pub(crate) fn faelle_liste(info: &BlockInfo, aktiv: &FallName) -> Option<AnyView> {
-    let Blockinhalt::Faelle(faelle) = &info.inhalt else {
+    let Blockinhalt::Faelle { faelle, stufen } = &info.inhalt else {
         return None;
     };
+    if let Some(t) = stufen {
+        return Some(stufentabelle(t, aktiv));
+    }
     let zeilen = faelle
         .eintraege()
         .iter()
@@ -271,6 +274,55 @@ pub(crate) fn faelle_liste(info: &BlockInfo, aktiv: &FallName) -> Option<AnyView
         }
         .into_any(),
     )
+}
+
+/// Eine Stufentabelle als kleine Tabelle: Grenze über der Größe, Wert der Zielgröße; die
+/// Zeile des aktiven Falls hervorgehoben.
+fn stufentabelle(t: &StufenInfo, aktiv: &FallName) -> AnyView {
+    let zeilen = t
+        .zeilen
+        .eintraege()
+        .iter()
+        .map(|z| {
+            let ist = &z.fall == aktiv;
+            let grenze = z
+                .bis
+                .map_or_else(|| "sonst".to_owned(), |b| format!("bis {}", knapp(b)));
+            let werte = z
+                .werte
+                .iter()
+                .map(|w| view! { <td class="zahl"><code>{w.clone()}</code></td> })
+                .collect_view();
+            view! {
+                <tr class:aktiv=ist>
+                    <td>{grenze}</td>
+                    {werte}
+                </tr>
+            }
+        })
+        .collect_view();
+    // Ohne Spalten eine Spalte der Zielgröße; mit `je Auswahl` eine je Zeile der Auswahl.
+    let kopf = if t.spalten.is_empty() {
+        vec![t.ziel.to_string()]
+    } else {
+        t.spalten
+            .iter()
+            .map(|s| format!("{} {s}", t.ziel))
+            .collect()
+    }
+    .into_iter()
+    .map(|k| view! { <th>{k}</th> })
+    .collect_view();
+    view! {
+        <table class="stufen">
+            <thead>
+                <tr><th>{t.ueber.to_string()}</th>{kopf}</tr>
+            </thead>
+            <tbody>{zeilen}</tbody>
+        </table>
+        <Rest gezeigt=t.zeilen.eintraege().len() gesamt=t.zeilen.gesamt()/>
+    }
+    .into_any()
 }
 
 fn stand_text(p: &Fallpruefung) -> (String, String) {
@@ -366,7 +418,7 @@ fn segmentzeile(modell: &ModellName, s: &Segmentstand, v: &Verzeichnis) -> AnyVi
             k,
             Some(s),
         )),
-        Blockinhalt::Formel | Blockinhalt::Faelle(_) => None,
+        Blockinhalt::Formel | Blockinhalt::Faelle { .. } => None,
     });
     view! {
         <div class="segment">

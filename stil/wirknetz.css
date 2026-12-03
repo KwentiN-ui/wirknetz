@@ -169,6 +169,11 @@ table.gang tr.numerisch td.formel { font-family: system-ui, sans-serif; color: v
 ol.faelle-liste { margin: 0.2rem 0 0.4rem 1.2rem; padding: 0; font-size: 0.9em; }
 ol.faelle-liste li { color: var(--leise); }
 ol.faelle-liste li.aktiv { color: var(--text); font-weight: 600; }
+table.stufen { margin: 0.2rem 0 0.4rem 1.2rem; font-size: 0.9em; border-collapse: collapse; }
+table.stufen th, table.stufen td { padding: 0.05rem 0.6rem; text-align: left; }
+table.stufen th { color: var(--leise); font-weight: normal; border-bottom: 1px solid var(--linie); }
+table.stufen tr { color: var(--leise); }
+table.stufen tr.aktiv { color: var(--text); font-weight: 600; background: #eef3fb; }
 table.pruefungen ul.wechsel { margin: 0; padding-left: 1rem; }
 .faelle .segment p { margin: 0.3rem 0 0.1rem; }
 .kennlinie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.1rem 0 0.4rem; }

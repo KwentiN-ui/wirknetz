@@ -8,7 +8,7 @@ use leptos_router::params::ParamsMap;
 use protokoll::{
     Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
     GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL,
-    VerlaufAnfrage, VerlaufWahl, zusatz_ist_fallblock, zusatz_ist_ungleichung, zusatz_name,
+    VerlaufAnfrage, VerlaufWahl, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::antwort::AntwortBereich;
@@ -805,12 +805,12 @@ fn ZusatzWahl(
             <textarea
                 class="zusatz"
                 rows="2"
-                placeholder="Name: Formel, etwa Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: stufen Name: y ueber x, darunter bis 1: 2 …"
+                placeholder="Name: Formel, etwa Verhaeltnis: h = 0.175*b; oder mehrzeilig wie in der Datei: stufen oder kennlinie Name: y ueber x, darunter die Zeilen …"
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {
-                    // Eingabe legt an; in einem Fallblock (mehrzeilig) erst Strg+Eingabe.
-                    let mehrzeilig = eingabe.with_untracked(|e| zusatz_ist_fallblock(e));
+                    // Eingabe legt an; in einem Block aus mehreren Zeilen erst Strg+Eingabe.
+                    let mehrzeilig = eingabe.with_untracked(|e| zusatz_ist_mehrzeilig(e));
                     if ev.key() == "Enter" && (ev.ctrl_key() || !mehrzeilig) {
                         ev.prevent_default();
                         hinzu();
@@ -855,7 +855,7 @@ fn ZusatzEintrag(
             </label>
         }
     });
-    let modellzeile = if zusatz_ist_fallblock(&text) {
+    let modellzeile = if zusatz_ist_mehrzeilig(&text) {
         text.clone()
     } else {
         format!("block {text}")
