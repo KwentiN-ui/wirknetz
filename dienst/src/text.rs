@@ -6,11 +6,11 @@ use std::fmt::Write as _;
 use protokoll::{
     Art, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt, Blockkennung, FallInfo, FallName,
     Fallvergleich, GroesseInfo, GroesseName, Herkunft, KennlinieInfo, Liste, SKIZZE_PUNKTE,
-    Stuetzpunkt, TeilName,
+    Stuetzpunkt, StufenInfo, Stufenzeile, TeilName,
 };
 use wirknetz_kern::{
-    Ausdruck, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Vergleichsart,
-    Zusatzblock, Zusatzinhalt,
+    Ausdruck, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Stufengrenze,
+    Vergleichsart, Zusatzblock, Zusatzinhalt,
 };
 
 /// Herkunft auf der Leitung: Namen der Teile statt ihrer Kennungen.
@@ -195,16 +195,36 @@ pub(crate) fn fallgleichung(modell: &Modell, fall: &Fall) -> String {
 }
 
 fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
-    Blockinhalt::Faelle(Liste::aus(faelle.faelle().iter().map(|fall| FallInfo {
-        name: FallName::neu(fall.name()),
-        bedingung: match fall.bedingung() {
-            wirknetz_kern::Bedingung::Wenn(v) => {
-                Bedingung::Wenn(v.iter().map(|v| fallvergleich(modell, v)).collect())
-            }
-            wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
-        },
-        gleichung: fallgleichung(modell, fall),
-    })))
+    let name = |g: GroesseId| GroesseName::neu(modell.name(g).unwrap_or("?"));
+    // Zeile i der Stufentabelle bildet Fall i des Fallblocks.
+    let stufen =
+        faelle.stufentabelle().map(|t| StufenInfo {
+            ziel: name(t.ziel()),
+            ueber: name(t.ueber()),
+            zeilen: Liste::aus(t.zeilen().iter().zip(faelle.faelle()).map(|(z, fall)| {
+                Stufenzeile {
+                    fall: FallName::neu(fall.name()),
+                    bis: match z.grenze {
+                        Stufengrenze::Bis(g) => Some(g),
+                        Stufengrenze::Sonst => None,
+                    },
+                    wert: formel(modell, &z.wert),
+                }
+            })),
+        });
+    Blockinhalt::Faelle {
+        faelle: Liste::aus(faelle.faelle().iter().map(|fall| FallInfo {
+            name: FallName::neu(fall.name()),
+            bedingung: match fall.bedingung() {
+                wirknetz_kern::Bedingung::Wenn(v) => {
+                    Bedingung::Wenn(v.iter().map(|v| fallvergleich(modell, v)).collect())
+                }
+                wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
+            },
+            gleichung: fallgleichung(modell, fall),
+        })),
+        stufen,
+    }
 }
 
 fn kennlinie_info(modell: &Modell, k: &Kennlinie) -> KennlinieInfo {

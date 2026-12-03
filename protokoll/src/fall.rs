@@ -105,14 +105,41 @@ pub struct KennlinieInfo {
     pub skizze: Vec<Stuetzpunkt>,
 }
 
+/// Eine Zeile einer Stufentabelle: der Fall, den sie bildet, die Grenze und der Wert.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stufenzeile {
+    /// Der Fall dieser Zeile, etwa „bis 200“.
+    pub fall: FallName,
+    /// Die Grenze `bis`; `None` für `sonst`.
+    pub bis: Option<f64>,
+    /// Der Wert der Zielgröße in dieser Stufe, als Formel.
+    pub wert: String,
+}
+
+/// Eine Stufentabelle `stufen Name: ziel ueber ueber`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StufenInfo {
+    /// Die Größe, deren Werte die Tabelle angibt.
+    pub ziel: GroesseName,
+    /// Die Größe, über der die Tabelle steht.
+    pub ueber: GroesseName,
+    /// Die Zeilen in ihrer Reihenfolge, eine je Fall.
+    pub zeilen: Liste<Stufenzeile>,
+}
+
 /// Inhalt eines Blocks über seine Formel hinaus.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Blockinhalt {
     /// Eine Formel; sie steht in [`crate::BlockInfo::formel`].
     Formel,
-    /// Ein Fallblock (auch eine Stufentabelle; der Kern unterscheidet sie nicht): die
-    /// Fälle in ihrer Reihenfolge.
-    Faelle(Liste<FallInfo>),
+    /// Ein Fallblock: die Fälle in ihrer Reihenfolge; aus `stufen` gelesen auch die
+    /// Stufentabelle.
+    Faelle {
+        /// Die Fälle in ihrer Reihenfolge.
+        faelle: Liste<FallInfo>,
+        /// Die Stufentabelle, wenn der Block eine ist.
+        stufen: Option<StufenInfo>,
+    },
     /// Eine Kennlinie.
     Kennlinie(KennlinieInfo),
 }

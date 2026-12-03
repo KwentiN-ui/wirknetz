@@ -311,6 +311,7 @@ async fn faelle_mit_aktivem_fall_und_grenzabstand() {
         "Wechsel zu „bis 100“ bei bw mal ",
         "„bis 200“ endet bei bw mal ",
         "linienlast &lt;= 200",
+        "<table class=\"stufen\">",
     ] {
         assert!(text.contains(teil), "{teil} fehlt");
     }
