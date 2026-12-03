@@ -681,6 +681,16 @@ pub(crate) fn lies_fallblock(
             },
         ),
     })?;
+    let faelle = match stufen {
+        None => faelle,
+        // Die Fälle stammen aus den Stufenzeilen und haben daher deren Form.
+        Some((ziel, ueber)) => faelle.mit_stufen(ziel, ueber).ok_or((
+            0,
+            LeseUrsache::StufenKopfUnlesbar {
+                text: rest.to_owned(),
+            },
+        ))?,
+    };
     Ok((name.to_owned(), faelle))
 }
 
@@ -762,6 +772,36 @@ fn bis_fall(
 ///
 /// # Errors
 /// [`LeseUrsache`] wie beim Lesen eines Modells.
+/// Liest eine Kennlinie aus einem Text `kennlinie Name: y ueber x` mit den Stützpunkten
+/// darunter, einer je Zeile. `None`, wenn der Text nicht mit `kennlinie` beginnt.
+pub(crate) fn lies_kennlinie_text(
+    text: &str,
+    finde: &dyn Fn(&str) -> Option<GroesseId>,
+) -> Result<Option<(String, Kennlinie)>, LeseUrsache> {
+    let mut zeilen = text
+        .lines()
+        .map(|z| ohne_kommentar(z).trim())
+        .filter(|z| !z.is_empty())
+        .map(erstes_wort)
+        .enumerate()
+        .map(|(n, (wort, rest))| (n + 1, wort, rest));
+    let Some((_, wort, kopf)) = zeilen.next() else {
+        return Ok(None);
+    };
+    if normalform(wort) != "kennlinie" {
+        return Ok(None);
+    }
+    let punkte: Vec<Zeile<'_>> = zeilen.collect();
+    if let Some(&(_, wort, rest)) = punkte.iter().find(|(_, w, _)| !ist_stuetzpunkt(w)) {
+        return Err(LeseUrsache::UnerwarteterText {
+            text: format!("{wort} {rest}").trim().to_owned(),
+        });
+    }
+    lies_kennlinie(kopf, &punkte, finde)
+        .map(Some)
+        .map_err(|(_, ursache)| ursache)
+}
+
 pub(crate) fn lies_fallblock_text(
     text: &str,
     finde: &dyn Fn(&str) -> Option<GroesseId>,

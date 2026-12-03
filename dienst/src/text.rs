@@ -140,6 +140,11 @@ pub(crate) fn zusatz_info(modell: &Modell, block: &Zusatzblock) -> BlockInfo {
             faelle_text(modell, faelle),
             faelle_inhalt(modell, faelle),
         ),
+        Zusatzinhalt::Kennlinie(kennlinie) => (
+            BlockForm::Kennlinie,
+            block.formel().to_owned(),
+            Blockinhalt::Kennlinie(kennlinie_info(modell, kennlinie)),
+        ),
     };
     BlockInfo {
         name: Blockkennung::Zusatz(BlockName::neu(block.name())),

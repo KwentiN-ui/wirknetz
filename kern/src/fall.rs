@@ -12,7 +12,9 @@
 //! ```
 //!
 //! Eine Stufentabelle ist eine Kurzform dafür: `stufen fF: fF ueber linienlast` mit Zeilen
-//! `bis 100: 1.61` heißt `wenn linienlast <= 100: fF = 1.61`.
+//! `bis 100: 1.61` heißt `wenn linienlast <= 100: fF = 1.61`. Gerechnet wird sie wie der
+//! Fallblock; ein aus `stufen` gelesener Fallblock trägt dazu seine [`Stufentabelle`]. Ein
+//! von Hand geschriebener `faelle`-Block gleicher Wirkung trägt keine.
 //!
 //! Ports eines Fallblocks sind alle Größen aller Fälle und Bedingungen. Gepaart werden nur
 //! Größen der Gleichungen; eine Größe, die nur in Bedingungen steht, gehört zum Ausschnitt,
@@ -235,12 +237,77 @@ impl fmt::Display for FallFehler {
 
 impl Error for FallFehler {}
 
+/// Grenze einer Zeile einer Stufentabelle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Stufengrenze {
+    /// `bis g`: gilt für `ueber <= g`, wenn keine Zeile davor gilt.
+    Bis(f64),
+    /// `sonst`: gilt oberhalb der letzten Grenze.
+    Sonst,
+}
+
+/// Eine Zeile einer Stufentabelle: Grenze und Wert.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stufe {
+    /// Die Grenze.
+    pub grenze: Stufengrenze,
+    /// Der Wert der Größe in dieser Stufe.
+    pub wert: Ausdruck,
+}
+
+/// Eine Stufentabelle `stufen Name: ziel ueber ueber`, wie sie gelesen wurde. Garantiert
+/// streng steigende Grenzen und `sonst` höchstens als letzte Zeile, wie ihr Fallblock.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stufentabelle {
+    ziel: GroesseId,
+    ueber: GroesseId,
+    zeilen: Vec<Stufe>,
+}
+
+impl Stufentabelle {
+    /// Die Größe, deren Werte die Tabelle angibt.
+    #[must_use]
+    pub fn ziel(&self) -> GroesseId {
+        self.ziel
+    }
+
+    /// Die Größe, über der die Tabelle steht.
+    #[must_use]
+    pub fn ueber(&self) -> GroesseId {
+        self.ueber
+    }
+
+    /// Die Zeilen in ihrer Reihenfolge, eine je Fall des Fallblocks.
+    #[must_use]
+    pub fn zeilen(&self) -> &[Stufe] {
+        &self.zeilen
+    }
+
+    fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+        Some(Self {
+            ziel: neu(self.ziel)?,
+            ueber: neu(self.ueber)?,
+            zeilen: self
+                .zeilen
+                .iter()
+                .map(|z| {
+                    Some(Stufe {
+                        grenze: z.grenze,
+                        wert: z.wert.umbenannt(neu)?,
+                    })
+                })
+                .collect::<Option<_>>()?,
+        })
+    }
+}
+
 /// Ein Fallblock: geordnete Fälle, es gilt der erste zutreffende. Garantiert mindestens einen
 /// Fall, `sonst` höchstens als letzten, und jede Bedingung `wenn` mit mindestens einem
 /// Vergleich.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Faelle {
     faelle: Vec<Fall>,
+    stufen: Option<Stufentabelle>,
 }
 
 impl Faelle {
@@ -265,7 +332,53 @@ impl Faelle {
                 Bedingung::Sonst | Bedingung::Wenn(_) => {}
             }
         }
-        Ok(Self { faelle })
+        Ok(Self {
+            faelle,
+            stufen: None,
+        })
+    }
+
+    /// Hängt die Stufentabelle an, aus der die Fälle gelesen wurden: je Fall `ziel = wert`
+    /// unter `ueber <= g` oder `sonst`. `None`, wenn ein Fall nicht diese Form hat.
+    pub(crate) fn mit_stufen(mut self, ziel: GroesseId, ueber: GroesseId) -> Option<Self> {
+        let zeilen = self
+            .faelle
+            .iter()
+            .map(|fall| {
+                if fall.links != Ausdruck::Groesse(ziel) {
+                    return None;
+                }
+                let grenze = match &fall.bedingung {
+                    Bedingung::Sonst => Stufengrenze::Sonst,
+                    Bedingung::Wenn(vergleiche) => match vergleiche.as_slice() {
+                        [
+                            Fallvergleich {
+                                links: Ausdruck::Groesse(g),
+                                art: Vergleichsart::KleinerGleich,
+                                rechts: Ausdruck::Zahl(grenze),
+                            },
+                        ] if *g == ueber => Stufengrenze::Bis(*grenze),
+                        _ => return None,
+                    },
+                };
+                Some(Stufe {
+                    grenze,
+                    wert: fall.rechts.clone(),
+                })
+            })
+            .collect::<Option<_>>()?;
+        self.stufen = Some(Stufentabelle {
+            ziel,
+            ueber,
+            zeilen,
+        });
+        Some(self)
+    }
+
+    /// Die Stufentabelle, wenn der Fallblock aus `stufen` gelesen wurde.
+    #[must_use]
+    pub fn stufentabelle(&self) -> Option<&Stufentabelle> {
+        self.stufen.as_ref()
     }
 
     /// Die Fälle in ihrer Reihenfolge.
@@ -364,7 +477,11 @@ impl Faelle {
                 })
             })
             .collect::<Option<_>>()?;
-        Some(Self { faelle })
+        let stufen = match &self.stufen {
+            Some(t) => Some(t.umbenannt(neu)?),
+            None => None,
+        };
+        Some(Self { faelle, stufen })
     }
 }
 

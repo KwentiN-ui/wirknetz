@@ -42,7 +42,7 @@ impl Bestand {
             })?;
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
-            .map_err(|f| rechen_fehler(&f, geladen.modell, Some(geprueft.zusatzbloecke())))?;
+            .map_err(|f| rechen_fehler(&f))?;
         let gang = Rechengang::aus(&loesung);
         let keine = || FrageFehler::Struktur {
             betroffen: Betroffen {

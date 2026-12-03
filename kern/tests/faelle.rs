@@ -13,10 +13,10 @@ use std::fmt::Write as _;
 use std::time::Instant;
 
 use wirknetz_kern::{
-    AbgleichFehler, Abgleichsfrage, AbstandErsterOrdnung, Antwort, Belegung, Blockkennung,
-    Blockname, Fallwahl, Frage, GepruefteFrage, GroesseId, Gueltigkeit, LeseUrsache, Loesung,
-    Modell, Ort, RechenFehler, Rechengang, Rolle, Schritt, Struktur, Zusatzblock, Zustand,
-    gleiche_ab, lies_modell,
+    AbgleichFehler, Abgleichsfrage, AbstandErsterOrdnung, Antwort, Ausdruck, Belegung,
+    Blockkennung, Blockname, Ende, Fallwahl, Frage, GepruefteFrage, GroesseId, Gueltigkeit,
+    LeseUrsache, Loesung, Modell, Ort, RechenFehler, Rechengang, Rolle, Schritt, Struktur,
+    Stufengrenze, Verlaufsfrage, Zusatzblock, Zustand, gleiche_ab, lies_modell, verlauf,
 };
 
 const TABELLEN: &str = include_str!("../../modelle/getriebestufe_tabellen.wn");
@@ -291,11 +291,136 @@ fn abnahme_7_stufen_ohne_sonst_ueber_der_letzten_grenze() {
     let RechenFehler::KeineLoesung { erster, .. } = &fehler else {
         panic!("{fehler}");
     };
-    let RechenFehler::NichtAuswertbar { bloecke, werte } = erster.as_ref() else {
+    let RechenFehler::KeinFall {
+        block,
+        werte,
+        mit_sonst,
+    } = erster.as_ref()
+    else {
         panic!("{erster}");
     };
-    assert_eq!(bloecke, &[Blockname::Modell("F".into())]);
-    assert!(werte.contains(&("q".to_owned(), 2.5)), "{werte:?}");
+    assert_eq!(block, &Blockname::Modell("F".into()));
+    assert_eq!(werte, &[("q".to_owned(), 2.5)]);
+    assert!(!mit_sonst);
+}
+
+#[test]
+fn stufentabelle_erkennbar() {
+    let modell = lies_modell(TABELLEN).unwrap();
+    let Some(wirknetz_kern::Inhalt::Faelle(faelle)) = modell
+        .block(modell.block_id("Linienlastfaktor").unwrap())
+        .map(wirknetz_kern::Block::inhalt)
+    else {
+        panic!("kein Fallblock");
+    };
+    let tabelle = faelle.stufentabelle().unwrap();
+    assert_eq!(tabelle.ziel(), id(&modell, "fF"));
+    assert_eq!(tabelle.ueber(), id(&modell, "linienlast"));
+    let grenzen: Vec<Stufengrenze> = tabelle.zeilen().iter().map(|z| z.grenze).collect();
+    let werte: Vec<Ausdruck> = tabelle.zeilen().iter().map(|z| z.wert.clone()).collect();
+    assert_eq!(
+        grenzen,
+        [100.0, 200.0, 350.0, 500.0, 800.0, 1200.0, 1500.0, 2000.0].map(Stufengrenze::Bis)
+    );
+    assert_eq!(
+        werte,
+        [3.22, 1.67, 1.0, 0.73, 0.5, 0.37, 0.32, 0.27].map(Ausdruck::Zahl)
+    );
+    // Mit sonst, und ein von Hand geschriebener Fallblock gleicher Wirkung ist keine Tabelle.
+    let modell = lies_modell(
+        "groesse q [1]\ngroesse f [1]\nstufen F: f ueber q\n  bis 1: 2\n  sonst: 3\n\
+         faelle G:\n  wenn q <= 1: f = 2\n  sonst: f = 3\n",
+    )
+    .unwrap();
+    let inhalt = |name: &str| {
+        modell
+            .block(modell.block_id(name).unwrap())
+            .unwrap()
+            .inhalt()
+    };
+    let wirknetz_kern::Inhalt::Faelle(f) = inhalt("F") else {
+        panic!();
+    };
+    let zeilen = f.stufentabelle().unwrap().zeilen();
+    assert_eq!(zeilen[1].grenze, Stufengrenze::Sonst);
+    let wirknetz_kern::Inhalt::Faelle(g) = inhalt("G") else {
+        panic!();
+    };
+    assert!(g.stufentabelle().is_none());
+    for (a, b) in f.faelle().iter().zip(g.faelle()) {
+        assert_eq!(
+            (a.bedingung(), a.links(), a.rechts()),
+            (b.bedingung(), b.links(), b.rechts())
+        );
+    }
+}
+
+#[test]
+fn kein_fall_ueber_der_letzten_stufe() {
+    // Linienlast 2500: oberhalb der letzten Grenze 2000, die Tabelle hat kein sonst.
+    let bw = BW * linienlast(T, BW) / 2500.0;
+    let modell = lies_modell(TABELLEN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let werte = punkt(&modell, &[("bw", bw)]);
+    let namen: Vec<&str> = werte.iter().map(|(n, _)| n.as_str()).collect();
+    let f = frage(&struktur, &modell, &namen, &["sigH1"]);
+    let b = belegung(
+        &modell,
+        &werte
+            .iter()
+            .map(|(n, w)| (n.as_str(), *w))
+            .collect::<Vec<_>>(),
+    );
+    let pruefe = |fehler: &RechenFehler, last: f64| {
+        let RechenFehler::KeineLoesung { erster, .. } = fehler else {
+            panic!("{fehler}");
+        };
+        let RechenFehler::KeinFall {
+            block,
+            werte,
+            mit_sonst,
+        } = erster.as_ref()
+        else {
+            panic!("{erster}");
+        };
+        assert_eq!(block, &Blockname::Modell("Linienlastfaktor".into()));
+        assert!(!mit_sonst);
+        let [(name, wert)] = werte.as_slice() else {
+            panic!("{werte:?}");
+        };
+        assert_eq!(name, "linienlast");
+        relativ(*wert, last, 1e-9, "Linienlast");
+    };
+    pruefe(&loese(&f, &b).unwrap_err(), 2500.0);
+    // Als Ende im Verlauf: bw vom Ort aus kleiner, bis die Linienlast 2000 übersteigt.
+    let am_ort = belegung(
+        &modell,
+        &punkt(&modell, &[])
+            .iter()
+            .map(|(n, w)| (n.as_str(), *w))
+            .collect::<Vec<_>>(),
+    );
+    let v = verlauf(
+        &f,
+        &am_ort,
+        &Verlaufsfrage::neu(id(&modell, "bw")).mit_faktoren(0.03, 1.0),
+    )
+    .unwrap();
+    let Ende::NichtLoesbar {
+        fehler, erreicht, ..
+    } = v.ende_unten()
+    else {
+        panic!("{:?}", v.ende_unten());
+    };
+    let grenze = linienlast(T, BW) / 2000.0;
+    relativ(erreicht.faktor().unwrap(), grenze, 1e-3, "erreicht");
+    let RechenFehler::KeineLoesung { erster, .. } = fehler else {
+        panic!("{fehler}");
+    };
+    let RechenFehler::KeinFall { werte, .. } = erster.as_ref() else {
+        panic!("{erster}");
+    };
+    assert!(werte[0].1 > 2000.0, "{werte:?}");
 }
 
 /// Wert und Steigung `dy/da` von `y = formel(a, b)` an einer Stelle.

@@ -81,8 +81,7 @@ impl Bestand {
         let modell = geladen.modell;
         let frage = abgleichsfrage(modell, anfrage)?;
         let reihe = modell.datenreihe(frage.reihe()).ok_or_else(intern)?;
-        let abgleich = gleiche_ab(&geladen.struktur, &frage)
-            .map_err(|f| abgleich_fehler(&f, geladen.modell))?;
+        let abgleich = gleiche_ab(&geladen.struktur, &frage).map_err(|f| abgleich_fehler(&f))?;
 
         let mut genannt = BTreeSet::new();
         let mut name = |g: GroesseId| -> Result<GroesseName, FrageFehler> {
@@ -418,7 +417,7 @@ fn stand(s: wirknetz_kern::Stand) -> Stand {
     }
 }
 
-fn abgleich_fehler(f: &AbgleichFehler, modell: &wirknetz_kern::Modell) -> FrageFehler {
+fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
     let text = f.to_string();
     let eingabe = |groessen: &[&String]| FrageFehler::Abgleich {
         betroffen: betroffen(groessen, &[]),
@@ -456,7 +455,7 @@ fn abgleich_fehler(f: &AbgleichFehler, modell: &wirknetz_kern::Modell) -> FrageF
             bloecke: Liste::aus(bloecke.iter().map(kennung)),
         },
         AbgleichFehler::Struktur(s) => struktur_fehler(s),
-        AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler, modell, None) {
+        AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {
                 betroffen,
                 text: format!("Zeile {zeile} der Reihe: {text}"),

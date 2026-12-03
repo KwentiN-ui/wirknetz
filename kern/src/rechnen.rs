@@ -34,7 +34,7 @@ use std::fmt;
 
 use crate::antwort::{Einfluss, Wirkform};
 use crate::ausdruck::{Ausdruck, Extrem, Funktion};
-use crate::fall::{Fallwahl, Vergleichsart};
+use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
 use crate::id::GroesseId;
 use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Groesse, Punkt, Rand, Wertart};
@@ -203,6 +203,18 @@ pub enum RechenFehler {
         /// Fall, in den der nächste Schritt führte.
         nach: String,
     },
+    /// In einem Fallblock trifft an der Stelle kein Fall zu (ohne `sonst` etwa oberhalb der
+    /// letzten Grenze einer Stufentabelle), oder eine Bedingung hat keinen Wert. Der Block
+    /// hat dort keine Gleichung, wie eine Formel ohne Wert; ein weiterer Anlauf kann helfen,
+    /// wenn eine Größe der Bedingungen unbekannt ist.
+    KeinFall {
+        /// Name des Fallblocks.
+        block: Blockname,
+        /// Die Größen der Bedingungen mit ihrem Wert an der Stelle.
+        werte: Vec<(String, f64)>,
+        /// Ob der Block einen Fall `sonst` hat; dann hatte eine Bedingung keinen Wert.
+        mit_sonst: bool,
+    },
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
     /// die Größe `x`, über der sie steht, außerhalb ihrer Stellen; oder, wenn ein Teil
     /// allein aus der Kennlinie `x` aus `y` bestimmt, die Größe `y` außerhalb ihrer Werte
@@ -221,6 +233,30 @@ pub enum RechenFehler {
     },
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
+}
+
+/// Meldung zu [`RechenFehler::KeinFall`].
+fn schreibe_kein_fall(
+    f: &mut fmt::Formatter<'_>,
+    block: &Blockname,
+    werte: &[(String, f64)],
+    mit_sonst: bool,
+) -> fmt::Result {
+    write!(f, "in {block} trifft kein Fall zu")?;
+    schreibe_werte(f, werte)?;
+    if mit_sonst {
+        write!(f, " (eine Bedingung hat keinen Wert)")?;
+    }
+    Ok(())
+}
+
+/// ` bei a = 1, b = 2`, nichts ohne Werte.
+fn schreibe_werte(f: &mut fmt::Formatter<'_>, werte: &[(String, f64)]) -> fmt::Result {
+    if werte.is_empty() {
+        return Ok(());
+    }
+    let werte: Vec<String> = werte.iter().map(|(n, w)| format!("{n} = {w}")).collect();
+    write!(f, " bei {}", werte.join(", "))
 }
 
 /// `; am Rand des Bereichs: a unten, b oben`, nichts ohne Größen am Rand.
@@ -301,11 +337,7 @@ impl fmt::Display for RechenFehler {
             Self::KeineGleichung { block } => write!(f, "{block} ist keine Gleichung"),
             Self::NichtAuswertbar { bloecke, werte } => {
                 write!(f, "Formeln ohne Wert in: {}", namen(bloecke))?;
-                if !werte.is_empty() {
-                    let werte: Vec<String> =
-                        werte.iter().map(|(n, w)| format!("{n} = {w}")).collect();
-                    write!(f, " bei {}", werte.join(", "))?;
-                }
+                schreibe_werte(f, werte)?;
                 write!(
                     f,
                     " (etwa Wurzel oder ln einer negativen Zahl, ln(0), Teilen durch null)"
@@ -330,6 +362,11 @@ impl fmt::Display for RechenFehler {
                 f,
                 "keine Lösung in {block}: der Löser springt zwischen den Fällen \"{von}\" und \"{nach}\", die Lösung des einen liegt jeweils im anderen"
             ),
+            Self::KeinFall {
+                block,
+                werte,
+                mit_sonst,
+            } => schreibe_kein_fall(f, block, werte, *mit_sonst),
             Self::AusserhalbKennlinie {
                 block,
                 groesse,
@@ -690,6 +727,10 @@ struct Fallzeile {
     faelle: Vec<Fallprogramm>,
     /// Alle Größen des Blocks (dichter Index), für Meldungen.
     groessen: Vec<usize>,
+    /// Größen der Bedingungen (dichter Index), für die Meldung, dass kein Fall zutrifft.
+    bedingung: Vec<usize>,
+    /// Der letzte Fall ist `sonst`.
+    mit_sonst: bool,
 }
 
 /// Ein Fall: Vergleiche der Bedingung (leer für `sonst`) und die Gleichung.
@@ -1155,6 +1196,15 @@ impl<'f, 'm> Ort<'f, 'm> {
                         .iter()
                         .map(index)
                         .collect::<Result<_, _>>()?,
+                    bedingung: faelle
+                        .bedingungsgroessen()
+                        .iter()
+                        .map(index)
+                        .collect::<Result<_, _>>()?,
+                    mit_sonst: faelle
+                        .faelle()
+                        .last()
+                        .is_some_and(|f| matches!(f.bedingung(), Bedingung::Sonst)),
                 }))
             }
             Seiten::Kennlinie(kennlinie) => {
@@ -1517,6 +1567,30 @@ impl<'f, 'm> Ort<'f, 'm> {
             .zip(zeilen)
             .filter(|(_, z)| scheitert(z))
             .collect();
+        let modell = self.frage.modell();
+        let werte_von = |indizes: &[usize]| -> Vec<(String, f64)> {
+            indizes
+                .iter()
+                .filter_map(|&i| {
+                    Some((
+                        modell.name_oder_kennung(*self.groessen.get(i)?),
+                        *self.werte.get(i)?,
+                    ))
+                })
+                .collect()
+        };
+        // Ein Fallblock ohne zutreffenden Fall: eigene Meldung mit den Bedingungsgrößen.
+        for (block, zeile) in &gewaehlt {
+            if let Zeile::Faelle(faelle) = zeile
+                && faelle.aktiv(&self.werte, &mut stapel).is_none()
+            {
+                return RechenFehler::KeinFall {
+                    block: self.frage.blockname(*block),
+                    werte: werte_von(&faelle.bedingung),
+                    mit_sonst: faelle.mit_sonst,
+                };
+            }
+        }
         // Eine Kennlinie über einer Größe, die der Teil nicht bestimmt, außerhalb ihrer
         // Stellen: Kein Anlauf hilft, die Meldung nennt Kennlinie und Bereich.
         for (block, zeile) in &gewaehlt {
@@ -2136,7 +2210,8 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         RechenFehler::NichtAuswertbar { .. }
         | RechenFehler::Singulaer { .. }
         | RechenFehler::KeineKonvergenz { .. }
-        | RechenFehler::Fallsprung { .. } => true,
+        | RechenFehler::Fallsprung { .. }
+        | RechenFehler::KeinFall { .. } => true,
         RechenFehler::FehlenderWert { .. }
         | RechenFehler::NichtEndlich { .. }
         | RechenFehler::NichtPositiv { .. }

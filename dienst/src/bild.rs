@@ -663,6 +663,7 @@ impl<'a, 'm> Bild<'a, 'm> {
                     Blockkennung::Zusatz(id) => {
                         match self.frage.zusatzbloecke().get(id)?.inhalt() {
                             wirknetz_kern::Zusatzinhalt::Faelle(_) => BlockForm::Fallblock,
+                            wirknetz_kern::Zusatzinhalt::Kennlinie(_) => BlockForm::Kennlinie,
                             wirknetz_kern::Zusatzinhalt::Ungleichung { .. } => {
                                 BlockForm::Ungleichung
                             }

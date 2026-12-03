@@ -5,9 +5,7 @@ use protokoll::{
     Nachweiswert, Spanne, Stelle, Tragweite, Tragweitengrenze, Uebergang, VERLAUF_PUNKTE,
     VerlaufAnfrage, VerlaufAntwort, VerlaufEnde, Verlaufspunkt,
 };
-use wirknetz_kern::{
-    Ende, GepruefteFrage, GroesseId, Modell, VerlaufFehler, Verlaufsfrage, lies_zahl,
-};
+use wirknetz_kern::{Ende, GroesseId, Modell, VerlaufFehler, Verlaufsfrage, lies_zahl};
 
 use crate::abgleich::rand;
 use crate::bestand::Bestand;
@@ -38,7 +36,7 @@ impl Bestand {
             spanne(anfrage)?,
         );
         let erster = wirknetz_kern::verlauf(&geprueft, &belegung, &auftrag)
-            .map_err(|f| verlauf_fehler(&f, anfrage, geladen.modell, &geprueft))?;
+            .map_err(|f| verlauf_fehler(&f, anfrage))?;
         // Endet eine Seite vor dem verlangten Rand, trifft das Raster den gelösten Bereich
         // nur mit wenigen Punkten: ein zweiter Lauf über genau diesen Bereich, mit derselben
         // Punktzahl. Die Enden (Art und Meldung) bleiben die des ersten Laufs.
@@ -50,8 +48,8 @@ impl Bestand {
         let verlauf = zweiter.unwrap_or(erster);
 
         let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
-        let ende_unten = ende(&mut t, &enden.0, &geprueft)?;
-        let ende_oben = ende(&mut t, &enden.1, &geprueft)?;
+        let ende_unten = ende(&mut t, &enden.0)?;
+        let ende_oben = ende(&mut t, &enden.1)?;
         let (fallbloecke, namen, fallwechsel) = faelle(&mut t, &verlauf)?;
         let ueber = t.g(verlauf.ueber())?;
         let gesucht = geprueft
@@ -250,12 +248,7 @@ fn spanne(anfrage: &VerlaufAnfrage) -> Result<wirknetz_kern::Spanne, FrageFehler
     })
 }
 
-fn verlauf_fehler(
-    f: &VerlaufFehler,
-    anfrage: &VerlaufAnfrage,
-    modell: &Modell,
-    geprueft: &GepruefteFrage<'_>,
-) -> FrageFehler {
+fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
     let text = f.to_string();
     match f {
         VerlaufFehler::NichtBekannt { .. } | VerlaufFehler::KeinEinfluss { .. } => {
@@ -286,7 +279,7 @@ fn verlauf_fehler(
                 .unwrap_or_default(),
             text,
         },
-        VerlaufFehler::Ort(r) => rechen_fehler(r, modell, Some(geprueft.zusatzbloecke())),
+        VerlaufFehler::Ort(r) => rechen_fehler(r),
         VerlaufFehler::Punktzahl { .. } | VerlaufFehler::Intern => FrageFehler::Intern { text },
     }
 }
@@ -320,12 +313,7 @@ fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
     }
 }
 
-fn ende(
-    t: &mut Uebersetzer<'_>,
-    e: &Ende,
-    geprueft: &GepruefteFrage<'_>,
-) -> Result<VerlaufEnde, FrageFehler> {
-    let modell = t.modell();
+fn ende(t: &mut Uebersetzer<'_>, e: &Ende) -> Result<VerlaufEnde, FrageFehler> {
     let mut am_rand = |liste: &[wirknetz_kern::AmRand]| {
         liste
             .iter()
@@ -349,7 +337,7 @@ fn ende(
             stelle: self::stelle(*stelle),
             erreicht: self::stelle(*erreicht),
             am_rand: am_rand(liste)?,
-            fehler: rechen_fehler(fehler, modell, Some(geprueft.zusatzbloecke())),
+            fehler: rechen_fehler(fehler),
         },
         Ende::AstEndet {
             stelle,

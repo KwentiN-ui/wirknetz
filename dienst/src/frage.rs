@@ -34,7 +34,7 @@ impl Bestand {
 
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
-            .map_err(|f| rechen_fehler(&f, geladen.modell, Some(geprueft.zusatzbloecke())))?;
+            .map_err(|f| rechen_fehler(&f))?;
         let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
             text: f.to_string(),
         })?;
@@ -370,14 +370,19 @@ impl<'g> Uebersetzer<'g> {
         faelle_von(self.modell(), Some(self.zusatz), block)
     }
 
-    /// Eine Kennlinie des Modells.
+    /// Eine Kennlinie, des Modells oder der Frage.
     pub(crate) fn kennlinie_von(&self, block: Blockkennung) -> Option<&'g Kennlinie> {
-        let Blockkennung::Modell(id) = block else {
-            return None;
-        };
-        match self.modell().block(id)?.inhalt() {
-            Inhalt::Kennlinie(k) => Some(k),
-            _ => None,
+        match block {
+            Blockkennung::Modell(id) => match self.modell().block(id)?.inhalt() {
+                Inhalt::Kennlinie(k) => Some(k),
+                _ => None,
+            },
+            Blockkennung::Zusatz(id) => match self.zusatz.get(id)?.inhalt() {
+                Zusatzinhalt::Kennlinie(k) => Some(k),
+                Zusatzinhalt::Gleichung { .. }
+                | Zusatzinhalt::Ungleichung { .. }
+                | Zusatzinhalt::Faelle(_) => None,
+            },
         }
     }
 
@@ -614,70 +619,15 @@ pub(crate) fn faelle_von<'m>(
         },
         Blockkennung::Zusatz(id) => match zusatz?.get(id)?.inhalt() {
             Zusatzinhalt::Faelle(f) => Some(f),
-            Zusatzinhalt::Gleichung { .. } | Zusatzinhalt::Ungleichung { .. } => None,
+            Zusatzinhalt::Gleichung { .. }
+            | Zusatzinhalt::Ungleichung { .. }
+            | Zusatzinhalt::Kennlinie(_) => None,
         },
     }
 }
 
-/// Kennung eines Blocks aus seinem Namen im Kern.
-fn blockkennung(
-    modell: &Modell,
-    zusatz: Option<&TypVec<ZusatzId, Zusatzblock>>,
-    name: &Blockname,
-) -> Option<Blockkennung> {
-    if name.ist_zusatz() {
-        zusatz?
-            .iter()
-            .find(|(_, b)| b.name() == name.name())
-            .map(|(id, _)| Blockkennung::Zusatz(id))
-    } else {
-        modell.block_id(name.name()).map(Blockkennung::Modell)
-    }
-}
-
-/// Ein Fallblock unter den Blöcken ohne Wert, in dem bei diesen Werten kein Fall zutrifft.
-fn kein_fall(
-    modell: &Modell,
-    zusatz: Option<&TypVec<ZusatzId, Zusatzblock>>,
-    bloecke: &[Blockname],
-    werte: &[(String, f64)],
-) -> Option<FrageFehler> {
-    let wert = |g: GroesseId| {
-        let name = modell.name(g)?;
-        werte.iter().find(|(n, _)| n == name).map(|(_, w)| *w)
-    };
-    bloecke.iter().find_map(|name| {
-        let faelle = faelle_von(modell, zusatz, blockkennung(modell, zusatz, name)?)?;
-        if faelle.aktiv(&wert) != Some(None) {
-            return None;
-        }
-        let groessen = faelle.groessen();
-        Some(FrageFehler::KeinFall {
-            block: kennung(name),
-            werte: Liste::aus(
-                werte
-                    .iter()
-                    .filter(|(n, _)| groessen.iter().any(|g| modell.name(*g) == Some(n.as_str())))
-                    .map(|(n, w)| Belegt {
-                        groesse: GroesseName::neu(n.as_str()),
-                        wert: *w,
-                    }),
-            ),
-            ohne_sonst: !faelle
-                .faelle()
-                .iter()
-                .any(|f| matches!(f.bedingung(), wirknetz_kern::Bedingung::Sonst)),
-        })
-    })
-}
-
-/// Fehler des Rechnens auf der Leitung. Modell und Zusatzblöcke braucht es, um einen
-/// Fallblock ohne zutreffenden Fall zu erkennen: Der Kern meldet ihn als Block ohne Wert.
-pub(crate) fn rechen_fehler(
-    f: &RechenFehler,
-    modell: &Modell,
-    zusatz: Option<&TypVec<ZusatzId, Zusatzblock>>,
-) -> FrageFehler {
+/// Fehler des Rechnens auf der Leitung.
+pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     let text = f.to_string();
     let rechnen = |groessen: &[&String], bloecke: &[&Blockname]| FrageFehler::Rechnen {
         betroffen: betroffen(groessen, bloecke),
@@ -694,17 +644,15 @@ pub(crate) fn rechen_fehler(
             erster,
             ..
         } => {
-            // Trifft am ersten Start kein Fall zu, ist das die Auskunft, nicht die Anläufe.
-            if let RechenFehler::NichtAuswertbar { bloecke, werte } = erster.as_ref()
-                && let Some(f) = kein_fall(modell, zusatz, bloecke, werte)
-            {
-                return f;
-            }
+            // Trifft am ersten Start kein Fall zu, springt ein Fall oder liegt eine Größe
+            // außerhalb einer Kennlinie, ist das die Auskunft, nicht die Anläufe.
             if matches!(
                 erster.as_ref(),
-                RechenFehler::Fallsprung { .. } | RechenFehler::AusserhalbKennlinie { .. }
+                RechenFehler::KeinFall { .. }
+                    | RechenFehler::Fallsprung { .. }
+                    | RechenFehler::AusserhalbKennlinie { .. }
             ) {
-                return rechen_fehler(erster, modell, zusatz);
+                return rechen_fehler(erster);
             }
             let g: Vec<&String> = ohne_bereich.iter().collect();
             let b: Vec<&Blockname> = bloecke.iter().collect();
@@ -731,13 +679,21 @@ pub(crate) fn rechen_fehler(
                 oben: *bis,
             },
         },
-        RechenFehler::NichtAuswertbar { bloecke, werte } => {
-            kein_fall(modell, zusatz, bloecke, werte).unwrap_or_else(|| {
-                let alle: Vec<&Blockname> = bloecke.iter().collect();
-                rechnen(&[], &alle)
-            })
-        }
-        RechenFehler::Singulaer { bloecke } | RechenFehler::KeineKonvergenz { bloecke, .. } => {
+        RechenFehler::KeinFall {
+            block,
+            werte,
+            mit_sonst,
+        } => FrageFehler::KeinFall {
+            block: kennung(block),
+            werte: Liste::aus(werte.iter().map(|(n, w)| Belegt {
+                groesse: GroesseName::neu(n.as_str()),
+                wert: *w,
+            })),
+            ohne_sonst: !mit_sonst,
+        },
+        RechenFehler::NichtAuswertbar { bloecke, .. }
+        | RechenFehler::Singulaer { bloecke }
+        | RechenFehler::KeineKonvergenz { bloecke, .. } => {
             let alle: Vec<&Blockname> = bloecke.iter().collect();
             rechnen(&[], &alle)
         }
