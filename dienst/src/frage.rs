@@ -548,6 +548,10 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&[], &[block])
         }
         RechenFehler::AusserhalbKennlinie { block, groesse, .. } => rechnen(&[groesse], &[block]),
+        RechenFehler::KeinFall { block, werte, .. } => {
+            let g: Vec<&String> = werte.iter().map(|(n, _)| n).collect();
+            rechnen(&g, &[block])
+        }
         RechenFehler::NichtAuswertbar { bloecke, .. }
         | RechenFehler::Singulaer { bloecke }
         | RechenFehler::KeineKonvergenz { bloecke, .. } => {
