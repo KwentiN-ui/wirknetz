@@ -23,6 +23,7 @@ percent-encoding.workspace = true
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }
+tokio = { workspace = true, features = ["sync"] }
 
 [lints]
 workspace = true

@@ -61,7 +61,10 @@ pub fn einstellungen(adresse: SocketAddr, site_root: &str) -> LeptosOptions {
         .build()
 }
 
-/// Die Anwendung als axum-Router.
+/// Die Anwendung als axum-Router. Einmal vor dem ersten Horchen bauen, nie je Anfrage oder
+/// während Seiten gerendert werden: `generate_route_list` rendert die Anwendung, und parallel
+/// dazu gerenderte Seiten können dann für immer warten (Befund in PR 39, Sperre in
+/// `server/tests/seiten.rs`).
 pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
     let routen = generate_route_list(App);
     let pruefung = Arc::clone(&bestand);
