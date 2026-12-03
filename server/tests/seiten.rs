@@ -272,7 +272,7 @@ const GERADE: &str = "/modell/getriebestufe_gerade?bekannt=T:205.0593&bekannt=n:
 
 #[tokio::test]
 async fn rechengang_aufgeklappt() {
-    let app = anwendung(modelle());
+    let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), GERADE).await;
     assert_eq!(status, StatusCode::OK);
     assert!(text.contains("Rechengang von sigH1"), "Rechengang fehlt");
