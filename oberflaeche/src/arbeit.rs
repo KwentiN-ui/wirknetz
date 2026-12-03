@@ -293,6 +293,7 @@ fn FrageBereich(
             }),
             start: start.get_untracked(),
             zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
+            wahlen: vec![],
         }
     };
     let erkunden = use_context::<Erkunden>();

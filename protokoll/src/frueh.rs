@@ -41,9 +41,11 @@ impl BlockForm {
             Self::Abhaengigkeit => Wissensform::Abhaengigkeit,
             Self::Waage => Wissensform::Richtung,
             Self::Staerke => Wissensform::Staerke,
-            Self::Gleichung | Self::Ungleichung | Self::Fallblock | Self::Kennlinie => {
-                Wissensform::Verlauf
-            }
+            Self::Gleichung
+            | Self::Ungleichung
+            | Self::Fallblock
+            | Self::Kennlinie
+            | Self::Katalog => Wissensform::Verlauf,
         }
     }
 }

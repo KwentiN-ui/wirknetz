@@ -11,14 +11,16 @@ use protokoll::{
     Wirkform, Wirkung, Wissensform, Zustand,
 };
 use wirknetz_kern::{
-    Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId, Inhalt,
-    Kennlinie, Modell, Ort, RechenFehler, Start, StrukturFehler, TypVec, ZusatzFehler, ZusatzId,
-    Zusatzblock, Zusatzinhalt, lies_zahl,
+    AuswahlId, Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId,
+    Inhalt, Kennlinie, Modell, Ort, RechenFehler, Start, StrukturFehler, TypVec, ZusatzFehler,
+    ZusatzId, Zusatzblock, Zusatzinhalt, lies_zahl,
 };
 
 use crate::bestand::{Bestand, Geladen};
 use crate::bild;
-use crate::text::{block_info, fallgleichung, fallvergleich, groesse_info, zusatz_info};
+use crate::text::{
+    auswahl_info, block_info, fallgleichung, fallvergleich, groesse_info, zusatz_info,
+};
 
 impl Bestand {
     /// Stellt eine Frage. Jede Kennung wird gegen das Modell geprüft, jede Zahl mit der
@@ -136,6 +138,10 @@ impl Bestand {
         for (g, w) in werte.iter() {
             belegung.setze(g, w);
         }
+        for w in &frage.wahlen {
+            let (auswahl, zeile) = zeilenwahl(modell, w)?;
+            belegung.waehle(auswahl, zeile);
+        }
 
         // Der Startpunkt ist der Bezug der Stärke-Blöcke.
         let kern_frage = kern_frage.mit_nachweisen(nachweise);
@@ -153,6 +159,21 @@ impl Bestand {
             belegung,
         })
     }
+}
+
+/// Auswahl und Zeilennummer einer Wahl der Frage.
+pub(crate) fn zeilenwahl(
+    modell: &Modell,
+    w: &protokoll::Wahl,
+) -> Result<(AuswahlId, usize), FrageFehler> {
+    let id = modell
+        .auswahl_id(w.auswahl.als_str())
+        .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Auswahl(w.auswahl.clone())))?;
+    let zeile = modell
+        .auswahl(id)
+        .and_then(|a| a.zeile(w.zeile.als_str()))
+        .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Zeile(w.clone())))?;
+    Ok((id, zeile))
 }
 
 /// Fehler einer unlesbaren Eingabe. Ist sie eine Formel über Größen des Modells, schlägt der
@@ -217,6 +238,7 @@ pub(crate) struct Uebersetzer<'g> {
     verzeichnis_g: BTreeSet<GroesseId>,
     verzeichnis_b: BTreeSet<BlockId>,
     verzeichnis_z: BTreeSet<ZusatzId>,
+    verzeichnis_a: BTreeSet<AuswahlId>,
 }
 
 fn intern() -> FrageFehler {
@@ -266,6 +288,7 @@ impl<'g> Uebersetzer<'g> {
             verzeichnis_g: BTreeSet::new(),
             verzeichnis_b: BTreeSet::new(),
             verzeichnis_z: BTreeSet::new(),
+            verzeichnis_a: BTreeSet::new(),
         }
     }
 
@@ -289,7 +312,29 @@ impl<'g> Uebersetzer<'g> {
                         .map(|b| zusatz_info(modell, b)),
                 )
                 .collect(),
+            auswahlen: self
+                .verzeichnis_a
+                .iter()
+                .filter_map(|id| auswahl_info(modell, *id))
+                .collect(),
         }
+    }
+
+    /// Eine Wahl auf der Leitung; die Auswahl kommt ins Verzeichnis.
+    pub(crate) fn wahl(
+        &mut self,
+        w: wirknetz_kern::Zeilenwahl,
+    ) -> Result<protokoll::Wahl, FrageFehler> {
+        let wahl = crate::text::wahl(self.modell(), w).ok_or_else(intern)?;
+        self.verzeichnis_a.insert(w.auswahl);
+        Ok(wahl)
+    }
+
+    /// Name einer Auswahl; sie kommt ins Verzeichnis.
+    pub(crate) fn a(&mut self, id: AuswahlId) -> Result<protokoll::AuswahlName, FrageFehler> {
+        let auswahl = self.modell().auswahl(id).ok_or_else(intern)?;
+        self.verzeichnis_a.insert(id);
+        Ok(protokoll::AuswahlName::neu(auswahl.name()))
     }
 
     pub(crate) fn modell(&self) -> &'static Modell {
@@ -446,11 +491,24 @@ impl<'g> Uebersetzer<'g> {
                 stand: s.stand(p.bewertung())?,
             })
         })?;
+        let wahlpruefungen = f
+            .wahlpruefungen()
+            .iter()
+            .map(|w| {
+                let fall = faelle.fall(w.fall()).ok_or_else(intern)?;
+                Ok(protokoll::Wahlpruefung {
+                    fall: FallName::neu(fall.name()),
+                    wahl: self.wahl(w.wahl())?,
+                    trifft_zu: w.trifft_zu(),
+                })
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
         Ok(Fallstand {
             block: self.b(f.block())?,
             aktiv: FallName::neu(aktiv.name()),
             gleichung: fallgleichung(modell, aktiv),
             pruefungen,
+            wahlpruefungen,
         })
     }
 
@@ -543,6 +601,11 @@ impl<'g> Uebersetzer<'g> {
                                     einfluss: einfluss(st.einfluss()),
                                 })
                             })?,
+                            wahlen: s
+                                .wahlen()
+                                .iter()
+                                .map(|w| self.wahl(*w))
+                                .collect::<Result<_, _>>()?,
                         })
                     })
                     .collect::<Result<Vec<_>, FrageFehler>>()?,
@@ -566,6 +629,16 @@ impl<'g> Uebersetzer<'g> {
             .or_else(|| geloest.and_then(|(_, a)| a.bezug()))
             .map(PunktName::neu);
         let nicht_bewertet = Weggelassen::aus(voll).auf_leitung(&mut self)?;
+        let belegung = geloest.map(|(l, _)| l.belegung());
+        let wahlen = voll
+            .auswahlen_im_ausschnitt()
+            .into_iter()
+            .filter_map(|auswahl| {
+                let zeile = belegung.as_ref()?.wahl(auswahl)?;
+                Some(self.wahl(wirknetz_kern::Zeilenwahl { auswahl, zeile }))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let nachbarquellen = self.nachbarquellen(voll)?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = voll
             .ungenutzte_zusatzbloecke()
@@ -585,6 +658,8 @@ impl<'g> Uebersetzer<'g> {
             start: frage.start.clone(),
             ergebnisse,
             bezug,
+            wahlen,
+            nachbarquellen,
             heben,
             stuetzen,
             nachweise,
@@ -594,6 +669,27 @@ impl<'g> Uebersetzer<'g> {
             verzeichnis,
             ungenutzte_zusatzbloecke,
         })
+    }
+
+    /// Bekannte Größen mit Wertemenge und Auswahlen im Ausschnitt.
+    fn nachbarquellen(
+        &mut self,
+        voll: &GepruefteFrage<'_>,
+    ) -> Result<Vec<protokoll::Wirkungsquelle>, FrageFehler> {
+        let modell = self.modell();
+        let mut quellen = Vec::new();
+        for &g in voll.bekannt_im_ausschnitt() {
+            if modell
+                .groesse(g)
+                .is_some_and(|x| !x.wertemenge().ist_stetig())
+            {
+                quellen.push(protokoll::Wirkungsquelle::Groesse(self.g(g)?));
+            }
+        }
+        for a in voll.auswahlen_im_ausschnitt() {
+            quellen.push(protokoll::Wirkungsquelle::Auswahl(self.a(a)?));
+        }
+        Ok(quellen)
     }
 
     /// Ein Ergebnis mit Zahl.
@@ -614,6 +710,10 @@ impl<'g> Uebersetzer<'g> {
                 })
             })?,
             kennzeichnung: self.kennzeichnung(e.kennzeichnung())?,
+            nachbarn: e.nachbarn().map(|n| protokoll::Nachbarn {
+                darunter: n.darunter(),
+                darueber: n.darueber(),
+            }),
         })
     }
 
@@ -918,7 +1018,6 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
     };
     match f {
         RechenFehler::FehlenderWert { name }
-        | RechenFehler::NichtInMenge { name, .. }
         | RechenFehler::NichtEndlich { name }
         | RechenFehler::NichtPositiv { name, .. }
         | RechenFehler::AusserhalbBereich { name, .. } => rechnen(&[name], &[]),
@@ -991,8 +1090,20 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             fehlend: Liste::aus(fehlend.iter().map(|g| GroesseName::neu(g.as_str()))),
             passend: None,
         },
-        // Eine Auswahl ist keine Größe des Protokolls; der Text nennt sie.
-        RechenFehler::WahlFehlt { .. } => rechnen(&[], &[]),
+        RechenFehler::NichtInMenge {
+            name,
+            wert,
+            darunter,
+            darueber,
+        } => FrageFehler::NichtInMenge {
+            groesse: GroesseName::neu(name),
+            wert: *wert,
+            darunter: *darunter,
+            darueber: *darueber,
+        },
+        RechenFehler::WahlFehlt { auswahl } => FrageFehler::WahlFehlt {
+            auswahl: protokoll::AuswahlName::neu(auswahl),
+        },
         RechenFehler::Intern => FrageFehler::Intern { text },
     }
 }

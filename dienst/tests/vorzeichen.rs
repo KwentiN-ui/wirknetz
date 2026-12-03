@@ -69,6 +69,7 @@ fn frage(ersetzt: &[(&str, &str)], ohne: &[&str], gesucht: &[&str], nachweise: &
         nachweise: nachweise.iter().map(|n| BlockName::neu(*n)).collect(),
         start: Some(PunktName::neu("AP2_Stufe1")),
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 

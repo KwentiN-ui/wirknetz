@@ -50,6 +50,7 @@ fn frage(modell: &str, groessen: Vec<Eintrag>, nachweise: &[&str]) -> Frage {
         nachweise: nachweise.iter().map(|n| BlockName::neu(*n)).collect(),
         start: Some(PunktName::neu("Bezug")),
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 

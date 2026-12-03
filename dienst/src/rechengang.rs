@@ -233,12 +233,13 @@ impl Schreiber<'_, '_> {
                 segmente: self.segmentwahlen(segmente)?,
                 ast_des_orts: *ast_des_orts,
             },
-            // Ebenso die Wahl einer Zeile eines Katalogs.
-            wirknetz_kern::Gueltigkeit::FuerDieWahl { .. } => {
-                return Err(FrageFehler::Intern {
-                    text: "Formeln aus Katalogen zeigt der Dienst noch nicht".to_owned(),
-                });
-            }
+            wirknetz_kern::Gueltigkeit::FuerDieWahl { wahlen, dazu } => Gueltigkeit::FuerDieWahl {
+                wahlen: wahlen
+                    .iter()
+                    .map(|w| self.t.wahl(*w))
+                    .collect::<Result<_, _>>()?,
+                dazu: Box::new(self.gueltigkeit(dazu)?),
+            },
         })
     }
 

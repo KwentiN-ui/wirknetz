@@ -69,6 +69,7 @@ fn frage(modell: &str, vorne: &str) -> Frage {
         nachweise: vec![],
         start: Some(PunktName::neu("AP2_Stufe1")),
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 

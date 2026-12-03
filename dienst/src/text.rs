@@ -4,12 +4,13 @@
 use std::fmt::Write as _;
 
 use protokoll::{
-    Art, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt, Blockkennung, FallInfo, FallName,
-    Fallvergleich, GroesseInfo, GroesseName, Herkunft, KennlinieInfo, Liste, SKIZZE_PUNKTE,
-    Stuetzpunkt, StufenInfo, Stufenzeile, TeilName,
+    Art, AuswahlInfo, AuswahlName, Bedingung, BlockForm, BlockInfo, BlockName, Blockinhalt,
+    Blockkennung, FallInfo, FallName, Fallvergleich, GroesseInfo, GroesseName, Herkunft,
+    Katalogtabelle, Katalogzeile, KennlinieInfo, Liste, SKIZZE_PUNKTE, Stuetzpunkt, StufenInfo,
+    Stufenzeile, TeilName, Wahl, ZeilenName,
 };
 use wirknetz_kern::{
-    Ausdruck, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Stufengrenze,
+    Ausdruck, AuswahlId, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Stufengrenze,
     Vergleichsart, Zusatzblock, Zusatzinhalt,
 };
 
@@ -45,6 +46,68 @@ pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo
         }),
         wertart: wertart(groesse.wertart()),
         herkunft: herkunft(modell, modell.herkunft(id)?),
+        menge: match groesse.wertemenge() {
+            wirknetz_kern::Wertemenge::Stetig => protokoll::Wertemenge::Stetig,
+            wirknetz_kern::Wertemenge::Ganz => protokoll::Wertemenge::Ganz,
+            wirknetz_kern::Wertemenge::Liste(werte) => protokoll::Wertemenge::Liste(werte.to_vec()),
+        },
+    })
+}
+
+/// Eine Wahl auf der Leitung, `None` bei fremder Kennung.
+pub(crate) fn wahl(modell: &Modell, w: wirknetz_kern::Zeilenwahl) -> Option<Wahl> {
+    let auswahl = modell.auswahl(w.auswahl)?;
+    Some(Wahl {
+        auswahl: AuswahlName::neu(auswahl.name()),
+        zeile: ZeilenName::neu(auswahl.zeilenname(w.zeile)?),
+    })
+}
+
+/// Angaben zu einer Auswahl, beim Katalog mit Tabelle; `None` bei fremder Kennung.
+pub(crate) fn auswahl_info(modell: &Modell, id: AuswahlId) -> Option<AuswahlInfo> {
+    let auswahl = modell.auswahl(id)?;
+    let katalog = modell
+        .kataloge()
+        .iter()
+        .find(|k| k.auswahl() == id)
+        .map(|k| {
+            let spalten: Vec<&[f64]> = k
+                .spalten()
+                .iter()
+                .map(
+                    |(_, b)| match modell.block(*b).map(wirknetz_kern::Block::inhalt) {
+                        Some(Inhalt::Katalogspalte { werte, .. }) => &werte[..],
+                        _ => &[][..],
+                    },
+                )
+                .collect();
+            Katalogtabelle {
+                spalten: k
+                    .spalten()
+                    .iter()
+                    .map(|(g, _)| GroesseName::neu(modell.name(*g).unwrap_or("?")))
+                    .collect(),
+                bloecke: k
+                    .spalten()
+                    .iter()
+                    .filter_map(|(_, b)| modell.block(*b))
+                    .map(|b| Blockkennung::Modell(BlockName::neu(b.name())))
+                    .collect(),
+                zeilen: Liste::aus(auswahl.zeilen().iter().enumerate().map(|(i, z)| {
+                    Katalogzeile {
+                        name: ZeilenName::neu(z),
+                        werte: spalten
+                            .iter()
+                            .map(|w| w.get(i).copied().unwrap_or(f64::NAN))
+                            .collect(),
+                    }
+                })),
+            }
+        });
+    Some(AuswahlInfo {
+        name: AuswahlName::neu(auswahl.name()),
+        zeilen: Liste::aus(auswahl.zeilen().iter().map(ZeilenName::neu)),
+        katalog,
     })
 }
 
@@ -100,7 +163,7 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
         } => {
             let zeilen = modell.auswahl(*auswahl).map_or(&[][..], |a| a.zeilen());
             (
-                BlockForm::Gleichung,
+                BlockForm::Katalog,
                 format!(
                     "{} aus {}: {}",
                     name(*groesse),
@@ -131,12 +194,17 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
     let inhalt = match block.inhalt() {
         Inhalt::Faelle(faelle) => faelle_inhalt(modell, faelle),
         Inhalt::Kennlinie(kennlinie) => Blockinhalt::Kennlinie(kennlinie_info(modell, kennlinie)),
+        Inhalt::Katalogspalte {
+            auswahl, groesse, ..
+        } => Blockinhalt::Katalogspalte {
+            katalog: AuswahlName::neu(modell.auswahl(*auswahl).map_or("?", |a| a.name())),
+            spalte: GroesseName::neu(modell.name(*groesse).unwrap_or("?")),
+        },
         Inhalt::Abhaengigkeit { .. }
         | Inhalt::Richtung { .. }
         | Inhalt::Staerke { .. }
         | Inhalt::Gleichung { .. }
-        | Inhalt::Ungleichung { .. }
-        | Inhalt::Katalogspalte { .. } => Blockinhalt::Formel,
+        | Inhalt::Ungleichung { .. } => Blockinhalt::Formel,
     };
     Some(BlockInfo {
         name: Blockkennung::Modell(BlockName::neu(block.name())),
@@ -269,13 +337,13 @@ fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
             FallInfo {
                 name: FallName::neu(fall.name()),
                 bedingung: match fall.bedingung() {
-                    // Wahlen einer Auswahl (`ist`) zeigt erst M14 Teil B; hier die Vergleiche.
-                    wirknetz_kern::Bedingung::Wenn { vergleiche, .. } => Bedingung::Wenn(
-                        vergleiche
+                    wirknetz_kern::Bedingung::Wenn { vergleiche, ist } => Bedingung::Wenn {
+                        vergleiche: vergleiche
                             .iter()
                             .map(|v| fallvergleich(modell, v))
                             .collect(),
-                    ),
+                        ist: ist.iter().filter_map(|w| wahl(modell, *w)).collect(),
+                    },
                     wirknetz_kern::Bedingung::Sonst => Bedingung::Sonst,
                 },
                 gleichung: fallgleichung(modell, fall),

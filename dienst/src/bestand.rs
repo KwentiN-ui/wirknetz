@@ -259,14 +259,23 @@ impl Bestand {
     pub fn punkte(&self, modell: &ModellName) -> Result<Liste<PunktInfo>, FrageFehler> {
         let geladen = self.geladen(modell)?;
         let m = geladen.modell;
-        Ok(Liste::aus(m.punkte().iter().map(|p| PunktInfo {
-            name: PunktName::neu(p.name()),
-            werte: Liste::aus(p.werte().iter().filter_map(|(g, wert)| {
-                groesse_info(m, *g).map(|groesse| PunktWert {
-                    groesse,
-                    wert: *wert,
-                })
-            })),
+        Ok(Liste::aus(m.punkte().iter().map(|p| {
+            PunktInfo {
+                name: PunktName::neu(p.name()),
+                werte: Liste::aus(p.werte().iter().filter_map(|(g, wert)| {
+                    groesse_info(m, *g).map(|groesse| PunktWert {
+                        groesse,
+                        wert: *wert,
+                    })
+                })),
+                wahlen: p
+                    .wahlen()
+                    .iter()
+                    .filter_map(|&(auswahl, zeile)| {
+                        crate::text::wahl(m, wirknetz_kern::Zeilenwahl { auswahl, zeile })
+                    })
+                    .collect(),
+            }
         })))
     }
 

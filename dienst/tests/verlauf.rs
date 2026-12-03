@@ -50,6 +50,7 @@ fn frage_a() -> Frage {
         nachweise: vec![BlockName::neu("Spannungsnachweis")],
         start: Some(PunktName::neu("Bezug")),
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 
@@ -104,7 +105,9 @@ fn uebergang_oben(v: &VerlaufAntwort) -> f64 {
     let u = v.uebergaenge.first().unwrap();
     match u.oben {
         Kreuzung::Bei(s) => s.faktor().unwrap(),
-        Kreuzung::KeinUebergangImVerlauf => panic!("Übergang oben erwartet"),
+        Kreuzung::Zwischen { .. } | Kreuzung::KeinUebergangImVerlauf => {
+            panic!("Übergang oben erwartet")
+        }
     }
 }
 
@@ -233,6 +236,7 @@ fn frueh_endend_mit_zweitem_lauf() {
         nachweise: vec![BlockName::neu("N")],
         start: Some(PunktName::neu("Start")),
         zusatz: vec![],
+        wahlen: vec![],
     };
     let v = b
         .verlauf(&VerlaufAnfrage {

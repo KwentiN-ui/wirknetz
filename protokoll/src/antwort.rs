@@ -85,6 +85,8 @@ pub struct GroesseInfo {
     pub wertart: Wertart,
     /// Herkunft aus Teilen.
     pub herkunft: Herkunft,
+    /// Welche Werte die Größe annimmt.
+    pub menge: crate::Wertemenge,
 }
 
 /// Wertart einer Größe.
@@ -123,6 +125,8 @@ pub enum BlockForm {
     Fallblock,
     /// Kennlinie aus Stützpunkten.
     Kennlinie,
+    /// Spalte eines Katalogs: setzt ihre Größe auf den Wert der gewählten Zeile.
+    Katalog,
 }
 
 /// Was der Browser über einen Block zeigt.
@@ -226,6 +230,8 @@ pub struct PunktInfo {
     pub name: PunktName,
     /// Werte, höchstens [`crate::HOECHSTENS`].
     pub werte: Liste<PunktWert>,
+    /// Gewählte Zeilen von Auswahlen.
+    pub wahlen: Vec<crate::Wahl>,
 }
 
 /// Richtung, in die eine gesuchte Größe einer bekannten folgt.
@@ -296,6 +302,8 @@ pub struct Ergebnis {
     pub wirkungen: Liste<Wirkung>,
     /// Wie genau der Wert gilt; auf Stärke eine Näherung um [`Antwort::bezug`].
     pub kennzeichnung: crate::Kennzeichnung,
+    /// Bei einer Größe mit Wertemenge die erlaubten Werte um den stetigen Wert.
+    pub nachbarn: Option<crate::Nachbarn>,
 }
 
 /// Eine Stütze: bekannte Größe mit ihrem Einfluss.
@@ -314,6 +322,9 @@ pub struct Stuetzen {
     pub gesucht: GroesseName,
     /// Rangfolge.
     pub liste: Liste<Stuetze>,
+    /// Die Wahlen, von denen die gesuchte Größe abhängt; eine Auswahl steht hier als
+    /// Wahl, nie als Zahl.
+    pub wahlen: Vec<crate::Wahl>,
 }
 
 /// Zustand eines Nachweises.
@@ -451,6 +462,8 @@ pub struct Verzeichnis {
     pub groessen: Vec<GroesseInfo>,
     /// Blöcke.
     pub bloecke: Vec<BlockInfo>,
+    /// Auswahlen und Kataloge.
+    pub auswahlen: Vec<crate::AuswahlInfo>,
 }
 
 impl Verzeichnis {
@@ -464,6 +477,12 @@ impl Verzeichnis {
     #[must_use]
     pub fn block(&self, name: &BlockName) -> Option<&BlockInfo> {
         self.bloecke.iter().find(|b| b.name.name() == name)
+    }
+
+    /// Angaben zu einer Auswahl.
+    #[must_use]
+    pub fn auswahl(&self, name: &crate::AuswahlName) -> Option<&crate::AuswahlInfo> {
+        self.auswahlen.iter().find(|a| &a.name == name)
     }
 }
 
@@ -498,6 +517,11 @@ pub struct Antwort {
     pub ergebnisse: Vec<crate::Fruehergebnis>,
     /// Der Punkt, um den Werte mit Zahl genähert sind, wenn einer auf einer Stärke steht.
     pub bezug: Option<PunktName>,
+    /// Die Wahlen der Auswahlen im Ausschnitt, wie gerechnet (aus Frage und Startpunkt).
+    pub wahlen: Vec<crate::Wahl>,
+    /// Bekannte Größen mit Wertemenge und Auswahlen im Ausschnitt: Für sie gibt es
+    /// „Was die Nachbarwahl ändert“ ([`crate::WirkungAnfrage`]).
+    pub nachbarquellen: Vec<crate::Wirkungsquelle>,
     /// Was fehlt für Zahlen: Blöcke unterhalb von Stärke im Ausschnitt, in
     /// Lösungsreihenfolge; leer, wenn jede gesuchte Größe eine Zahl hat.
     pub heben: Vec<Blockkennung>,

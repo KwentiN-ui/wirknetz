@@ -230,6 +230,14 @@ pub struct Tragweite {
 pub enum Kreuzung {
     /// An dieser Stelle.
     Bei(Stelle),
+    /// Über einer Größe mit Wertemenge: zwischen dem letzten erlaubten Wert auf der Seite
+    /// des Orts und dem ersten jenseits davon.
+    Zwischen {
+        /// Der letzte Wert auf der Seite des Orts.
+        innen: Stelle,
+        /// Der erste Wert jenseits.
+        aussen: Stelle,
+    },
     /// Im Verlauf dieser Seite nicht.
     KeinUebergangImVerlauf,
 }
@@ -343,4 +351,50 @@ mod tests {
         assert_eq!(Spanne::aus_abfrage("werte", "-1"), None);
         assert_eq!(Spanne::aus_abfrage("anders", "1:2"), None);
     }
+}
+
+/// Anfrage eines Verlaufs über eine Auswahl: die Frage mit jeder Zeile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WahlverlaufAnfrage {
+    /// Die Frage, deren Ort der Verlauf durchläuft.
+    pub frage: Frage,
+    /// Die Auswahl des Ausschnitts.
+    pub auswahl: crate::AuswahlName,
+}
+
+/// Stand der Frage mit einer Zeile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wahlstand {
+    /// Werte der gesuchten Größen, in der Reihenfolge von [`WahlverlaufAntwort::gesucht`].
+    pub werte: Vec<f64>,
+    /// Stand der Nachweise, in der Reihenfolge von [`WahlverlaufAntwort::nachweise`].
+    pub nachweise: Vec<Nachweiswert>,
+}
+
+/// Eine Zeile im Verlauf über eine Auswahl.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Wahlpunkt {
+    /// Die Zeile.
+    pub zeile: crate::ZeilenName,
+    /// Die gelöste Frage mit dieser Zeile, sonst der Grund.
+    pub stand: Result<Wahlstand, FrageFehler>,
+}
+
+/// Verlauf über eine Auswahl: ein Punkt je Zeile in Katalogreihenfolge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WahlverlaufAntwort {
+    /// Die Auswahl.
+    pub auswahl: crate::AuswahlName,
+    /// Die gesuchten Größen.
+    pub gesucht: Vec<GroesseName>,
+    /// Die Nachweise.
+    pub nachweise: Vec<Blockkennung>,
+    /// Höchstens [`crate::HOECHSTENS`] Zeilen, die der gewählten nächsten.
+    pub punkte: Vec<Wahlpunkt>,
+    /// Zahl aller Zeilen.
+    pub gesamt: usize,
+    /// Nummer der gewählten Zeile in [`WahlverlaufAntwort::punkte`].
+    pub ort: usize,
+    /// Angaben zu allen genannten Größen und Blöcken.
+    pub verzeichnis: Verzeichnis,
 }

@@ -61,6 +61,7 @@ fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: Option
         nachweise: vec![],
         start: start.map(PunktName::neu),
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 
@@ -156,7 +157,9 @@ fn fallstand_mit_lesbarem_fall_und_grenzabstand() {
     let erster = liste.eintraege().first().unwrap();
     assert_eq!(erster.name.als_str(), "bis 100");
     assert_eq!(erster.gleichung, "fF = 3.22");
-    assert!(matches!(&erster.bedingung, Bedingung::Wenn(v) if v.len() == 1));
+    assert!(
+        matches!(&erster.bedingung, Bedingung::Wenn { vergleiche: v, ist } if v.len() == 1 && ist.is_empty())
+    );
     assert!(a.segmente.eintraege().is_empty());
 }
 

@@ -14,5 +14,6 @@ mod frage;
 mod rechengang;
 mod text;
 mod verlauf;
+mod wirkung;
 
 pub use bestand::{Bestand, Quelle};

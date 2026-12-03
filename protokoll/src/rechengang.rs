@@ -83,6 +83,14 @@ pub enum Gueltigkeit {
         /// Zusätzlich nur auf dem Ast des Orts.
         ast_des_orts: bool,
     },
+    /// Nur für die Wahl des Orts: Die Formel stammt aus einer Katalogspalte oder enthält
+    /// einen solchen Schritt; mit einer anderen Zeile gilt ein anderer Wert.
+    FuerDieWahl {
+        /// Die Wahlen, in der Reihenfolge des Rechengangs, mindestens eine.
+        wahlen: Vec<crate::Wahl>,
+        /// Was außerdem gilt; nie selbst `FuerDieWahl`.
+        dazu: Box<Gueltigkeit>,
+    },
 }
 
 /// Warum ein Schritt nicht als Formel umgestellt wird.

@@ -13,6 +13,7 @@
 mod abgleich;
 mod antwort;
 mod bild;
+mod diskret;
 mod fall;
 mod fehler;
 mod frage;
@@ -35,6 +36,11 @@ pub use antwort::{
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, Kante, Kasten, Knoten, KnotenArt, KnotenNr, Lage, Rahmen,
 };
+pub use diskret::{
+    AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,
+    Nachbarzeile, Nachgerechnet, Wahl, Wahlpruefung, Wertemenge, WirkungAnfrage, WirkungAntwort,
+    Wirkungsquelle,
+};
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
@@ -50,8 +56,8 @@ pub use frueh::{
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{
-    BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName, TeilName,
-    TeilPfad,
+    AuswahlName, BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName,
+    TeilName, TeilPfad, ZeilenName,
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
@@ -60,7 +66,8 @@ pub use rechengang::{
 pub use verlauf::{
     AmRand, FAKTOREN_SCHLUESSEL, Fallwechsel, Kreuzung, Nachweiswert, Spanne, Stelle, Tragweite,
     Tragweitengrenze, Uebergang, VERLAUF_PUNKTE, VERLAUF_SCHLUESSEL, VerlaufAnfrage,
-    VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL,
+    VerlaufAntwort, VerlaufEnde, VerlaufWahl, Verlaufspunkt, WERTE_SCHLUESSEL, Wahlpunkt,
+    Wahlstand, WahlverlaufAnfrage, WahlverlaufAntwort,
 };
 
 /// Höchstzahl der Einträge einer Liste auf der Leitung. Keine Liste, deren Länge mit dem

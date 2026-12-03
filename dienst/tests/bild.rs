@@ -44,6 +44,7 @@ fn frage_a() -> Frage {
         nachweise: vec![],
         start: Some(PunktName::neu("Bezug")),
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 
@@ -173,6 +174,7 @@ fn kettenfrage(bekannt: usize, gesucht: usize) -> Frage {
         nachweise: vec![],
         start: None,
         zusatz: vec![],
+        wahlen: vec![],
     }
 }
 
