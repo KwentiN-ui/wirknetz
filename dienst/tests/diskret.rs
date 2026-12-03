@@ -3,8 +3,8 @@
 //! Anfrage, Fälle mit `ist`, Stufentabelle mit Spalten, Gültigkeit „für die Wahl“,
 //! Verlauf über ganze Zahlen und über eine Auswahl, die neuen Fehler.
 #![expect(
-    clippy::unwrap_used,
     clippy::panic,
+    clippy::many_single_char_names,
     reason = "Tests dürfen bei verletzter Annahme abbrechen"
 )]
 

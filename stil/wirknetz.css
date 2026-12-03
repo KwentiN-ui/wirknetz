@@ -194,3 +194,39 @@ ul.heben { margin: 0.2rem 0 0.4rem 1.2rem; padding: 0; font-size: 0.9em; }
 ul.heben li { margin: 0.15rem 0; }
 table.tendenzen td.satz { font-size: 0.9em; }
 button.bezug { margin: 0.2rem 0 0.4rem; }
+/* Diskrete Größen (M14 Teil B): Wahl wie ein Wert, Nachbarn ohne Probieren. */
+.wahlen { margin: 0.4rem 0; }
+.wahl-zeile { margin: 0.2rem 0; }
+.wahl-zeile .name { font-weight: 600; }
+.katalog-werte { font-size: 0.9em; }
+span.nachbarn { color: var(--leise); font-size: 0.9em; }
+p.wahl-stuetze { margin: 0 0 0.5rem 1.2rem; color: var(--leise); font-size: 0.9em; }
+details.nachbarwahl { margin: 0.3rem 0; }
+details.nachbarwahl > summary { cursor: pointer; }
+table.nachbarn td.verletzt { color: var(--senkt); font-weight: 600; background: #fdecea; }
+table.nachbarn td.erfuellt { color: var(--steigt); }
+table.nachbarn td.grund { color: var(--leise); font-size: 0.9em; }
+p.naechste button { margin-right: 0.3rem; }
+tr.wahlpruefung code { color: var(--akzent); }
+.bild .auswahl polygon, .bild .auswahl > rect { fill: #f3f0fb; stroke: #5b3fa0; stroke-width: 1.3; }
+.bild .auswahl.katalog text { font-size: 10px; }
+.bild .auswahl.katalog text.titel { font-size: 12px; font-weight: 600; }
+.bild .auswahl.katalog text.kopf { fill: var(--leise); }
+.bild .auswahl.katalog text.rest { fill: var(--leise); }
+.bild .auswahl.katalog line { stroke: #5b3fa0; stroke-width: 0.8; }
+.bild .auswahl .zeile .markiert { fill: var(--hervor); stroke: none; }
+.bild .auswahl .zeile.gewaehlt text { font-weight: 600; }
+.bild .legende svg.auswahl polygon, .bild .legende svg.auswahl rect { fill: #f3f0fb; stroke: #5b3fa0; }
+.bild .legende svg.auswahl line { stroke: #5b3fa0; }
+.kurve .stufenlinie { fill: none; stroke: var(--akzent); stroke-width: 1; stroke-dasharray: 3 3; }
+.kurve circle.stufe { fill: var(--akzent); }
+.wahlverlauf-svg g.zeile { cursor: pointer; }
+.wahlverlauf-svg .saeule { fill: var(--akzent); fill-opacity: 0.45; }
+.wahlverlauf-svg g.gewaehlt .saeule { fill-opacity: 1; stroke: var(--text); stroke-width: 1.5; }
+.wahlverlauf-svg g.verletzt .saeule { fill: var(--senkt); }
+.wahlverlauf-svg g.gewaehlt text { font-weight: 600; }
+.verlauf-tabelle tr.ort td { background: #eef3fb; }
+.verlauf-tabelle td.verletzt { color: var(--senkt); font-weight: 600; }
+table.stufen th.spalte { color: var(--text); font-weight: 600; }
+table.stufen td.spalte { background: #f4f7fc; color: var(--text); }
+table.stufen td.treffer { background: var(--hervor); }

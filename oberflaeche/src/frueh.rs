@@ -196,7 +196,8 @@ pub(crate) fn blockinhalt(info: &BlockInfo) -> AnyView {
         BlockForm::Gleichung
         | BlockForm::Ungleichung
         | BlockForm::Fallblock
-        | BlockForm::Kennlinie => view! { <code>{info.formel.clone()}</code> }.into_any(),
+        | BlockForm::Kennlinie
+        | BlockForm::Katalog => view! { <code>{info.formel.clone()}</code> }.into_any(),
     }
 }
 

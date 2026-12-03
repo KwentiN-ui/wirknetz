@@ -17,6 +17,7 @@ mod antwort;
 pub mod api;
 mod arbeit;
 mod bild;
+mod diskret;
 mod erkunden;
 mod faelle;
 pub mod format;
@@ -25,6 +26,7 @@ mod liste;
 mod rechengang;
 mod teile;
 mod verlauf;
+mod wahlverlauf;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};

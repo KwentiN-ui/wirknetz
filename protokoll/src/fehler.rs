@@ -280,6 +280,7 @@ impl FrageFehler {
 }
 
 impl fmt::Display for FrageFehler {
+    #[expect(clippy::too_many_lines, reason = "ein Satz je Fehlerart")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ModellNichtGeladen { modell, text } => {
@@ -380,8 +381,8 @@ impl fmt::Display for FrageFehler {
                 f,
                 "Die Auswahl {auswahl} braucht eine Wahl, in der Frage oder im Punkt"
             ),
-            Self::DiskretImAbgleich { text } => f.write_str(text),
-            Self::Struktur { text, .. }
+            Self::DiskretImAbgleich { text }
+            | Self::Struktur { text, .. }
             | Self::Rechnen { text, .. }
             | Self::Abgleich { text, .. }
             | Self::Intern { text } => f.write_str(text),

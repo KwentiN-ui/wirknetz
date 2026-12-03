@@ -15,7 +15,7 @@ use protokoll::{
 
 use crate::achsen;
 use crate::erkunden::Erkunden;
-use crate::format::{self, kurz, spalte, zahl};
+use crate::format::{self, knapp, kurz, spalte, zahl};
 use crate::teile::{FehlerMeldung, Meldung, MeldungArt};
 
 /// Antwort auf die Verlaufsanfrage, wie der Server sie liefert.
@@ -141,12 +141,25 @@ struct Lage {
     my: Mass,
     kurve: Vec<(f64, f64)>,
     ueber: GroesseName,
+    /// Über einer Größe mit Wertemenge rastet der Punkt auf die Werte der Kurve.
+    rastet: bool,
 }
 
 impl Lage {
     /// Punkt auf der Kurve zur Pixelspalte, nie über ein Ende der Kurve hinaus.
     fn punkt(&self, px: f64) -> Option<(f64, f64)> {
         let (erster, letzter) = (self.kurve.first()?, self.kurve.last()?);
+        if self.rastet {
+            return self
+                .kurve
+                .iter()
+                .min_by(|a, b| {
+                    (self.lx.px(a.0) - px)
+                        .abs()
+                        .total_cmp(&(self.lx.px(b.0) - px).abs())
+                })
+                .copied();
+        }
         let x = self
             .lx
             .wert(px.clamp(LINKS, BREITE - RECHTS))
@@ -552,9 +565,32 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
         };
         saetze.push(satz);
     }
+    saetze.extend(uebergang_saetze(v));
+    let nummern = v.fallwechsel.len() > VIELE_WECHSEL;
+    saetze.extend(v.fallwechsel.iter().enumerate().map(|(i, w)| {
+        let text = wechsel_text(v, w, k);
+        if nummern {
+            format!("({}) {text}", i + 1)
+        } else {
+            text
+        }
+    }));
+    saetze.extend(ende_text(v, &v.ende_unten, false));
+    saetze.extend(ende_text(v, &v.ende_oben, true));
+    saetze
+}
+
+/// Je Nachweis ein Satz zu seinem Übergang im Verlauf.
+fn uebergang_saetze(v: &VerlaufAntwort) -> Vec<String> {
+    let mut saetze = Vec::new();
     for (j, u) in v.uebergaenge.iter().enumerate() {
         let mut kreuzungen = Vec::new();
+        let mut kippt = Vec::new();
         for k in [u.unten, u.oben] {
+            if let Kreuzung::Zwischen { innen, aussen } = k {
+                let x0 = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
+                kippt.push(kippt_zwischen(innen.x(x0), aussen.x(x0)));
+            }
             if let Kreuzung::Bei(s) = k {
                 kreuzungen.push(match s {
                     Stelle::Faktor(f) => {
@@ -567,14 +603,20 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
                 });
             }
         }
-        let wahr = if kreuzungen.is_empty() {
+        if !kreuzungen.is_empty() {
+            kippt.insert(
+                0,
+                format!(
+                    "{} bei {}",
+                    grenzmass(v, j).grenze(),
+                    kreuzungen.join(" und ")
+                ),
+            );
+        }
+        let wahr = if kippt.is_empty() {
             "im Verlauf kein Übergang".to_owned()
         } else {
-            format!(
-                "{} bei {}",
-                grenzmass(v, j).grenze(),
-                kreuzungen.join(" und ")
-            )
+            kippt.join("; ")
         };
         let erste = match u.erste_ordnung {
             Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", format::faktor(f)),
@@ -587,17 +629,6 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
         };
         saetze.push(format!("{}: {wahr}{erste}.", u.block));
     }
-    let nummern = v.fallwechsel.len() > VIELE_WECHSEL;
-    saetze.extend(v.fallwechsel.iter().enumerate().map(|(i, w)| {
-        let text = wechsel_text(v, w, k);
-        if nummern {
-            format!("({}) {text}", i + 1)
-        } else {
-            text
-        }
-    }));
-    saetze.extend(ende_text(v, &v.ende_unten, false));
-    saetze.extend(ende_text(v, &v.ende_oben, true));
     saetze
 }
 
@@ -711,6 +742,14 @@ fn mass_x(v: &VerlaufAntwort) -> Mass {
     }
 }
 
+/// Ob die Größe des Verlaufs eine Wertemenge hat: dann Punkte statt Linie, Achse mit den
+/// Werten, kein Tragweitenband, und der gezogene Punkt rastet.
+fn ueber_menge(v: &VerlaufAntwort) -> bool {
+    v.verzeichnis
+        .groesse(&v.ueber)
+        .is_some_and(|g| !g.menge.ist_stetig())
+}
+
 /// Abbildung eines Wertebereichs auf eine Strecke in Pixeln, im Maß der Achse.
 #[derive(Clone, Copy)]
 struct Achse {
@@ -822,8 +861,11 @@ fn verletzte_strecken(v: &VerlaufAntwort, mx: Mass) -> Vec<(String, f64, f64)> {
             .filter(|(x, _)| mx.gilt(*x))
             .collect();
         punkte.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Über einer Wertemenge gibt es zwischen zwei Werten nichts: die Grenze liegt
+        // mittig, wie die Marke „kippt zwischen“.
+        let menge = ueber_menge(v);
         let kreuzung = |a: (f64, f64), b: (f64, f64)| {
-            let t = -a.1 / (b.1 - a.1);
+            let t = if menge { 0.5 } else { -a.1 / (b.1 - a.1) };
             mx.her(mx.hin(a.0) + t * (mx.hin(b.0) - mx.hin(a.0)))
         };
         let mut anfang: Option<f64> = None;
@@ -896,17 +938,26 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         lx.px(xb),
         ly.px(kurzform(xb))
     );
-    let tragweite = tragweite(v, &gesucht, lx, x0);
+    let menge = ueber_menge(v);
+    let tragweite = (!menge).then(|| tragweite(v, &gesucht, lx, x0));
     let unten = HOEHE - UNTEN;
     zug.lage.set_value(Some(Lage {
         lx,
         my,
         kurve: werte.clone(),
         ueber: v.ueber.clone(),
+        rastet: menge,
     }));
     let (verletzt, blasse_linie, gezogen) = ueberlagerung(v, lx, ly, zug, blass);
     let marken = marken(v, lx, x0, &werte);
-    let gitter = gitter(lx, ly);
+    let raster: Option<Vec<f64>> = menge.then(|| werte.iter().map(|w| w.0).collect());
+    let gitter = gitter(lx, ly, raster.as_deref());
+    let linien = if menge {
+        stufenpunkte(&werte, lx, ly).into_any()
+    } else {
+        linien.into_any()
+    };
+    let legende = legende(menge);
     let nulllinie = (my == Mass::Linear).then(|| {
         let y = ly.px(0.0);
         view! { <line class="null" x1=LINKS y1=y x2=BREITE - RECHTS y2=y><title>"Null"</title></line> }
@@ -939,13 +990,13 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
                 {marken}
                 <g clip-path="url(#verlauf-flaeche)">
                     {blasse_linie}
-                    <polyline class="kurzform" points=gerade/>
+                    {(!menge).then(|| view! { <polyline class="kurzform" points=gerade.clone()/> })}
                     {linien}
                 </g>
                 <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Waagerecht ziehen, um {} zu verstellen.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
                 {gezogen}
             </svg>
-            <p class="rest">"Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null); blau gestrichelt: Fallwechsel, dort gilt eine andere Gleichung, eine Lücke in der Linie ist ein Sprung. Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."</p>
+            <p class="rest">{legende}</p>
         </div>
     }
     .into_any()
@@ -979,6 +1030,36 @@ fn kurvenstuecke(
         .filter(|s| !s.is_empty())
         .map(|s| view! { <polyline class="modell" points=s.join(" ")/> })
         .collect_view()
+}
+
+/// Erklärung unter dem Bild.
+fn legende(menge: bool) -> &'static str {
+    if menge {
+        "Punkte: die erlaubten Werte von x, dünn gestrichelt verbunden; zwischen ihnen gibt es keine Werte. Großer Punkt: Ort, waagerecht ziehbar, rastet auf die Werte. Rot getönt: ein Nachweis ist verletzt. Senkrecht: ein Nachweis kippt zwischen zwei Werten. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."
+    } else {
+        "Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null); blau gestrichelt: Fallwechsel, dort gilt eine andere Gleichung, eine Lücke in der Linie ist ein Sprung. Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."
+    }
+}
+
+/// Über einer Größe mit Wertemenge: ein Punkt je erlaubtem Wert, dünn gestrichelt
+/// verbunden.
+fn stufenpunkte(werte: &[(f64, f64)], lx: Achse, ly: Achse) -> impl IntoView + use<> {
+    let linie = werte
+        .iter()
+        .map(|(x, y)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*y)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let punkte = werte
+        .iter()
+        .map(|&(x, y)| {
+            view! {
+                <circle class="stufe" cx=lx.px(x) cy=ly.px(y) r="3.5">
+                    <title>{format!("{} → {}", knapp(x), zahl(y))}</title>
+                </circle>
+            }
+        })
+        .collect_view();
+    view! { <polyline class="stufenlinie" points=linie/> {punkte} }
 }
 
 /// Hinterlegte Tragweite der Kurzform der gesuchten Größe.
@@ -1044,6 +1125,11 @@ fn ueberlagerung(
     (verletzt, blasse_linie, gezogen)
 }
 
+/// Satz zu einem Übergang zwischen zwei erlaubten Werten, der kleinere zuerst.
+pub(crate) fn kippt_zwischen(a: f64, b: f64) -> String {
+    format!("kippt zwischen {} und {}", knapp(a.min(b)), knapp(a.max(b)))
+}
+
 /// Senkrechte Linien: Übergang jedes Nachweises mit Namen, Ende jeder unvollständigen Seite.
 fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl IntoView + use<> {
     let mut marken: Vec<Marke> = v
@@ -1051,22 +1137,31 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl 
         .iter()
         .enumerate()
         .flat_map(|(j, u)| {
-            [u.unten, u.oben]
-                .into_iter()
-                .filter_map(move |kr| match kr {
-                    Kreuzung::Bei(s) => Some((j, u.block.to_string(), s)),
+            [u.unten, u.oben].into_iter().filter_map(move |kr| {
+                let name = u.block.to_string();
+                match kr {
+                    Kreuzung::Bei(s) => Some(Marke {
+                        x: lx.px(s.x(x0)),
+                        titel: format!(
+                            "{name}: {} bei {}",
+                            grenzmass(v, j).grenze(),
+                            stelle_text(v, s)
+                        ),
+                        text: name,
+                        klasse: "uebergang",
+                    }),
+                    Kreuzung::Zwischen { innen, aussen } => {
+                        let (a, b) = (innen.x(x0), aussen.x(x0));
+                        Some(Marke {
+                            x: lx.px(lx.mass.her(0.5 * (lx.mass.hin(a) + lx.mass.hin(b)))),
+                            titel: format!("{name}: {}", kippt_zwischen(a, b)),
+                            text: format!("{name} {}", kippt_zwischen(a, b)),
+                            klasse: "uebergang",
+                        })
+                    }
                     Kreuzung::KeinUebergangImVerlauf => None,
-                })
-        })
-        .map(|(j, name, s)| Marke {
-            x: lx.px(s.x(x0)),
-            titel: format!(
-                "{name}: {} bei {}",
-                grenzmass(v, j).grenze(),
-                stelle_text(v, s)
-            ),
-            text: name,
-            klasse: "uebergang",
+                }
+            })
         })
         .collect();
     marken.extend(v.fallwechsel.iter().enumerate().map(|(i, w)| Marke {
@@ -1155,9 +1250,23 @@ fn staffeln(marken: &mut [Marke]) -> Vec<(&Marke, f64, f64)> {
         .collect()
 }
 
-fn gitter(lx: Achse, ly: Achse) -> impl IntoView + use<> {
+fn gitter(lx: Achse, ly: Achse, raster: Option<&[f64]>) -> impl IntoView + use<> {
     let unten = HOEHE - UNTEN;
-    let senkrecht = lx.striche().into_iter().map(move |t| {
+    let striche = raster.map_or_else(
+        || lx.striche(),
+        |r| {
+            // Bei vielen Werten nur jeder n-te, damit die Beschriftung lesbar bleibt.
+            let jeder = r.len().div_ceil(16).max(1);
+            r.iter()
+                .step_by(jeder)
+                .map(|&wert| achsen::Teilstrich {
+                    wert,
+                    text: knapp(wert),
+                })
+                .collect()
+        },
+    );
+    let senkrecht = striche.into_iter().map(move |t| {
         let x = lx.px(t.wert);
         view! {
             <line class="gitter" x1=x y1=OBEN x2=x y2=unten/>

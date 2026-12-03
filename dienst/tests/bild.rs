@@ -80,6 +80,7 @@ fn blockbild_frage_a() {
             KnotenArt::Groesse { name, .. } => groessen.insert(name.to_string()),
             KnotenArt::Block { name, .. } => bloecke.insert(name.to_string()),
             KnotenArt::Teil { .. } => panic!("Teil in einem Modell ohne Teile"),
+            KnotenArt::Auswahl { .. } => panic!("Auswahl in einem Modell ohne Auswahl"),
         };
         assert!(neu, "doppelt: {:?}", k.art);
     }
@@ -123,6 +124,7 @@ fn blockbild_frage_a() {
             KnotenArt::Groesse { name, .. } => name.to_string(),
             KnotenArt::Block { name, .. } => name.to_string(),
             KnotenArt::Teil { pfad, .. } => pfad.to_string(),
+            KnotenArt::Auswahl { name, .. } => name.to_string(),
         })
         .collect();
     let soll: HashSet<String> = ring

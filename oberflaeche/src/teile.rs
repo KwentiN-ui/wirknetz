@@ -51,7 +51,8 @@ pub fn FehlerMeldung(fehler: FrageFehler) -> impl IntoView {
         }
         _ => None,
     };
-    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} }
+    let naechste = crate::diskret::naechste_werte_knoepfe(&fehler);
+    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} {naechste} }
 }
 
 /// Bitte an den Frage-Bereich, einen Punkt als Startpunkt (Bezug) zu nehmen und neu zu

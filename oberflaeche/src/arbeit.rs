@@ -143,6 +143,7 @@ pub fn Arbeitsseite() -> impl IntoView {
     let hervor = Hervor(RwSignal::new(None));
     provide_context(hervor);
     provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
+    provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
     // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
     let wahl = Memo::new(move |_| {
         abfrage.with(|q| {
@@ -168,7 +169,7 @@ pub fn Arbeitsseite() -> impl IntoView {
         },
     );
     provide_context(VerlaufStand { wahl, ergebnis });
-    provide_context(crate::rechengang::GangStand::neu(frage, abfrage));
+    aufklappbares_bereitstellen(frage, abfrage, antwort);
     let bild = bild_ressource(frage, abfrage);
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
@@ -225,6 +226,19 @@ pub fn Arbeitsseite() -> impl IntoView {
     }
 }
 
+/// Was erst beim Aufklappen gerechnet wird: Rechengänge, Nachbarwahl, Verlauf über eine
+/// Auswahl. Die Ressourcen liegen an fester Stelle der Seite, damit das Hydrieren sie
+/// wiederfindet.
+fn aufklappbares_bereitstellen(
+    frage: Memo<Frage>,
+    abfrage: Memo<ParamsMap>,
+    antwort: Resource<Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>>,
+) {
+    provide_context(crate::rechengang::GangStand::neu(frage, abfrage));
+    provide_context(crate::diskret::NachbarStand::neu(frage, abfrage, antwort));
+    provide_context(crate::wahlverlauf::WahlverlaufStand::neu(frage, abfrage));
+}
+
 /// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
 /// Aufklappen, wird nicht neu gerechnet, nur neu gezeichnet.
 fn bild_ressource(
@@ -275,6 +289,20 @@ fn FrageBereich(
     );
     let start = RwSignal::new(frage.start.clone());
     let punkte = StoredValue::new(stand.punkte.clone());
+    let wahlen = RwSignal::new(frage.wahlen.clone());
+    // Wahlen des Startpunkts: Sie gelten, solange die Frage keine eigene setzt.
+    let vom_punkt = Signal::derive(move || {
+        let Some(p) = start.get() else {
+            return Vec::new();
+        };
+        punkte.with_value(|l| {
+            l.eintraege()
+                .iter()
+                .find(|x| x.name == p)
+                .map(|x| x.wahlen.clone())
+                .unwrap_or_default()
+        })
+    });
 
     let baue = {
         let modell = modell.clone();
@@ -293,7 +321,7 @@ fn FrageBereich(
             }),
             start: start.get_untracked(),
             zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
-            wahlen: vec![],
+            wahlen: wahlen.get_untracked(),
         }
     };
     let erkunden = use_context::<Erkunden>();
@@ -328,6 +356,7 @@ fn FrageBereich(
         }
         n
     });
+    wahl_umsetzen(erkunden, wahlen, vom_punkt, baue.clone(), navigate.clone());
     erkunden_umsetzen(erkunden, zeilen, baue, navigate);
 
     let hinzufuegen = move |info: GroesseInfo| {
@@ -347,6 +376,11 @@ fn FrageBereich(
                 } else {
                     z.push(Zeile::neu(pw.groesse.clone(), &Rolle::Bekannt(text)));
                 }
+            }
+        });
+        wahlen.update(|w| {
+            for x in &punkt.wahlen {
+                crate::diskret::setze_wahl(w, x.clone());
             }
         });
         start.set(Some(punkt.name.clone()));
@@ -430,7 +464,7 @@ fn FrageBereich(
                 {move || {
                     let p = start.get()?;
                     let punkt = punkte.with_value(|l| l.eintraege().iter().find(|x| x.name == p).cloned())?;
-                    abweichend(&punkt, zeilen).then(|| {
+                    abweichend(&punkt, zeilen, wahlen).then(|| {
                         let titel = format!("zurück zu Punkt {p}");
                         view! {
                             <span class="abweichend">{format!("abweichend von Punkt {p}")}</span>
@@ -445,6 +479,9 @@ fn FrageBereich(
                     <button type="button" on:click=move |_| start.set(None)>"ohne Startpunkt"</button>
                 })}
             </div>
+            {(!stand.auswahlen.is_empty()).then(|| view! {
+                <crate::diskret::WahlZeilen auswahlen=stand.auswahlen.clone() wahlen vom_punkt/>
+            })}
             <NachweisWahl modell=modell.clone() nachweise fehler/>
             <ZusatzWahl zusatz fehler/>
             <button type="submit" class="fragen">"Fragen"</button>
@@ -509,6 +546,7 @@ fn GroessenZeile(
     let feld = format!("wert-{name}");
     let bereich = zeile.info.bereich;
     let wertart = zeile.info.wertart;
+    let menge = zeile.info.menge.clone();
     let bereich_angabe = bereich.map(|b| {
         view! { <span class="bereich-angabe" title="Bereich">{bereich_text(Some(b))}</span> }
     });
@@ -531,16 +569,9 @@ fn GroessenZeile(
             </td>
             <td>
                 {move || (wahl_feld.get() == Wahl::Bekannt).then(|| {
-                    let (lesen, schreiben) = (wert.clone(), wert.clone());
                     view! {
-                        <input
-                            id=feld.clone()
-                            class="wert"
-                            aria-label=format!("Wert von {name}")
-                            prop:value=move || lesen.get()
-                            on:input:target=move |ev| schreiben.set(ev.target().value())
-                        />
-                        <Schieber name=name.clone() bereich wertart wert=wert.clone()/>
+                        {wertfeld(&feld, &name, &menge, &wert)}
+                        <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone()/>
                     }
                 })}
                 {bereich_angabe}
@@ -553,6 +584,87 @@ fn GroessenZeile(
                 }>"Entfernen"</button>
             </td>
         </tr>
+    }
+}
+
+/// Wertfeld nach der Wertemenge: stetig ein Textfeld, ganz ein Zahlenfeld mit Schritt 1,
+/// eine Liste ein Auswahlfeld mit ihren Werten (bei mehr als [`protokoll::HOECHSTENS`] ein
+/// Feld mit Vorschlägen).
+fn wertfeld(
+    feld: &str,
+    name: &GroesseName,
+    menge: &protokoll::Wertemenge,
+    wert: &ArcRwSignal<String>,
+) -> AnyView {
+    let (lesen, schreiben) = (wert.clone(), wert.clone());
+    let titel = format!("Wert von {name}");
+    match menge {
+        protokoll::Wertemenge::Stetig => view! {
+            <input
+                id=feld.to_owned()
+                class="wert"
+                aria-label=titel
+                prop:value=move || lesen.get()
+                on:input:target=move |ev| schreiben.set(ev.target().value())
+            />
+        }
+        .into_any(),
+        protokoll::Wertemenge::Ganz => view! {
+            <input
+                id=feld.to_owned()
+                class="wert"
+                type="number"
+                step="1"
+                aria-label=titel
+                prop:value=move || lesen.get()
+                on:input:target=move |ev| schreiben.set(ev.target().value())
+            />
+        }
+        .into_any(),
+        protokoll::Wertemenge::Liste(werte) if werte.len() <= protokoll::HOECHSTENS => {
+            let optionen = werte
+                .iter()
+                .map(|w| {
+                    let t = format!("{w}");
+                    view! { <option value=t.clone()>{t.clone()}</option> }
+                })
+                .collect_view();
+            view! {
+                <select
+                    id=feld.to_owned()
+                    class="wert"
+                    aria-label=titel
+                    prop:value=move || {
+                        // Gleiche Zahl, andere Schreibweise: die Schreibweise der Liste.
+                        lesen.with(|t| t.trim().parse::<f64>().ok().map(|x| format!("{x}")))
+                            .unwrap_or_default()
+                    }
+                    on:change:target=move |ev| schreiben.set(ev.target().value())
+                >
+                    {optionen}
+                </select>
+            }
+            .into_any()
+        }
+        protokoll::Wertemenge::Liste(werte) => {
+            let liste = format!("{feld}-werte");
+            let optionen = werte
+                .iter()
+                .map(|w| view! { <option value=format!("{w}")/> })
+                .collect_view();
+            view! {
+                <input
+                    id=feld.to_owned()
+                    class="wert"
+                    list=liste.clone()
+                    aria-label=titel
+                    prop:value=move || lesen.get()
+                    on:input:target=move |ev| schreiben.set(ev.target().value())
+                />
+                <datalist id=liste>{optionen}</datalist>
+            }
+            .into_any()
+        }
     }
 }
 
@@ -941,21 +1053,34 @@ pub(crate) fn in_zwischenablage(text: &str) {
 pub(crate) fn in_zwischenablage(_: &str) {}
 
 /// `true`, wenn eine bekannte Größe der Tabelle einen anderen Wert hat als der Punkt.
-fn abweichend(punkt: &PunktInfo, zeilen: RwSignal<Vec<Zeile>>) -> bool {
-    zeilen.with(|z| {
-        punkt.werte.eintraege().iter().any(|pw| {
-            z.iter()
-                .find(|zeile| zeile.info.name == pw.groesse.name)
-                .is_some_and(|zeile| {
-                    zeile.wahl.get() == Wahl::Bekannt
-                        && zeile.wert.with(|w| {
-                            w.trim()
-                                .parse::<f64>()
-                                .map_or(true, |x| (x - pw.wert).abs() > 1e-9 * pw.wert.abs())
-                        })
-                })
+fn abweichend(
+    punkt: &PunktInfo,
+    zeilen: RwSignal<Vec<Zeile>>,
+    wahlen: RwSignal<Vec<protokoll::Wahl>>,
+) -> bool {
+    let andere_wahl = wahlen.with(|w| {
+        w.iter().any(|x| {
+            punkt
+                .wahlen
+                .iter()
+                .any(|p| p.auswahl == x.auswahl && p.zeile != x.zeile)
         })
-    })
+    });
+    andere_wahl
+        || zeilen.with(|z| {
+            punkt.werte.eintraege().iter().any(|pw| {
+                z.iter()
+                    .find(|zeile| zeile.info.name == pw.groesse.name)
+                    .is_some_and(|zeile| {
+                        zeile.wahl.get() == Wahl::Bekannt
+                            && zeile.wert.with(|w| {
+                                w.trim()
+                                    .parse::<f64>()
+                                    .map_or(true, |x| (x - pw.wert).abs() > 1e-9 * pw.wert.abs())
+                            })
+                    })
+            })
+        })
 }
 
 /// Abfrageteil der Frage mit der Ansicht der Adresse: gewählter Verlauf, seine Spanne und
@@ -969,6 +1094,8 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         protokoll::OFFEN_SCHLUESSEL,
         protokoll::GANG_SCHLUESSEL,
         protokoll::FALL_SCHLUESSEL,
+        crate::diskret::NACHBAR_SCHLUESSEL,
+        crate::wahlverlauf::WAHLVERLAUF_SCHLUESSEL,
     ] {
         for w in abfrage.get_all(k).unwrap_or_default() {
             paare.insert(k, w);
@@ -1026,10 +1153,9 @@ fn erkunden_umsetzen(
                 );
             }
             erkunden.gescheitert.set(Some(Gescheitert {
-                groesse: g,
-                wert: w,
+                bei: format!("{g} = {w}"),
                 fehler,
-                zurueck,
+                zurueck: zurueck.map(|z| format!("Wert {g} = {z}")),
             }));
         }
     };
@@ -1079,6 +1205,85 @@ fn erkunden_umsetzen(
     });
 }
 
+/// Setzt eine Wahl um wie das Ende einer Schiebergeste: neue Antwort mit der Ansicht der
+/// Adresse; ist sie nicht lösbar, zurück auf die vorige Wahl mit Hinweis.
+fn wahl_umsetzen(
+    erkunden: Option<Erkunden>,
+    wahlen: RwSignal<Vec<protokoll::Wahl>>,
+    vom_punkt: Signal<Vec<protokoll::Wahl>>,
+    baue: impl Fn() -> Frage + Clone + 'static,
+    navigate: impl Fn(&str, NavigateOptions) + Clone + 'static,
+) {
+    let (Some(erkunden), Some(bitte)) = (erkunden, use_context::<crate::diskret::WahlAnfrage>())
+    else {
+        return;
+    };
+    let stand = use_context::<VerlaufStand>();
+    let abfrage = use_query_map();
+    // Neue Wahl und die vorige, bis die Antwort eingetroffen ist.
+    let offen = StoredValue::new(None::<(protokoll::Wahl, Option<protokoll::Wahl>)>);
+    let gehe =
+        move |replace: bool, baue: &dyn Fn() -> Frage, navigate: &dyn Fn(&str, NavigateOptions)| {
+            let frage = baue();
+            let paare = abfrage.with_untracked(|q| mit_ansicht(&frage, q));
+            let wahl = stand.and_then(|s| s.wahl.get_untracked());
+            navigate(
+                &adresse_mit(&frage.modell, &paare, wahl.as_ref()),
+                NavigateOptions {
+                    replace,
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
+        };
+    {
+        let (baue, navigate) = (baue.clone(), navigate.clone());
+        Effect::new(move |_| {
+            let Some(neu) = bitte.0.get() else {
+                return;
+            };
+            bitte.0.set(None);
+            let alt = wahlen.with_untracked(|w| {
+                vom_punkt.with_untracked(|p| crate::diskret::wirksame_zeile(&neu.auswahl, w, p))
+            });
+            let alt = alt.map(|zeile| protokoll::Wahl {
+                auswahl: neu.auswahl.clone(),
+                zeile,
+            });
+            wahlen.update(|w| crate::diskret::setze_wahl(w, neu.clone()));
+            erkunden.gescheitert.set(None);
+            erkunden.aktiv.set(true);
+            offen.set_value(Some((neu, alt)));
+            gehe(false, &baue, &navigate);
+        });
+    }
+    Effect::new(move |_| {
+        let Some((frage, fehler)) = erkunden.eingetroffen.get() else {
+            return;
+        };
+        let Some((neu, alt)) = offen.get_value() else {
+            return;
+        };
+        if !frage.wahlen.contains(&neu) {
+            return;
+        }
+        offen.set_value(None);
+        let Some(fehler) = fehler else {
+            return;
+        };
+        wahlen.update(|w| match &alt {
+            Some(a) => crate::diskret::setze_wahl(w, a.clone()),
+            None => w.retain(|x| x.auswahl != neu.auswahl),
+        });
+        gehe(true, &baue, &navigate);
+        erkunden.gescheitert.set(Some(Gescheitert {
+            bei: format!("{}: {}", neu.auswahl, neu.zeile),
+            fehler,
+            zurueck: alt.map(|a| format!("Wahl {}: {}", a.auswahl, a.zeile)),
+        }));
+    });
+}
+
 /// Setzt den Wert einer Größe der Tabelle und macht sie bekannt.
 fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
     zeilen.with_untracked(|z| {
@@ -1097,10 +1302,10 @@ fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
 fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
     let text = match g.zurueck {
         Some(z) => format!(
-            "Bei {} = {} gibt es keine Lösung; zurück auf den letzten gültigen Wert {} = {z}.",
-            g.groesse, g.wert, g.groesse
+            "Bei {} gibt es keine Lösung; zurück auf den letzten gültigen {z}.",
+            g.bei
         ),
-        None => format!("Bei {} = {} gibt es keine Lösung.", g.groesse, g.wert),
+        None => format!("Bei {} gibt es keine Lösung.", g.bei),
     };
     view! {
         <div class="gescheitert">
@@ -1120,6 +1325,7 @@ fn Schieber(
     name: GroesseName,
     bereich: Option<protokoll::Bereich>,
     wertart: protokoll::Wertart,
+    menge: protokoll::Wertemenge,
     wert: ArcRwSignal<String>,
 ) -> impl IntoView {
     // Positive Größen nur mit positivem Wert; mit Vorzeichen jeder endliche.
@@ -1131,6 +1337,7 @@ fn Schieber(
             }
     };
     let erkunden = use_context::<Erkunden>();
+    let menge = StoredValue::new(menge);
     // Wert beim Beginn der Geste; `None` ohne Geste.
     let anker = RwSignal::new(None::<f64>);
     // Zählt Tastendrücke, damit nur der letzte einer Folge die Geste beendet.
@@ -1172,7 +1379,9 @@ fn Schieber(
             return;
         };
         if let Some(s) = Skala::neu(bereich, wertart, a) {
-            e.schritt(groesse, s.wert(p), ende);
+            // Eine Größe mit Wertemenge rastet auf ihre Werte.
+            let x = menge.with_value(|m| crate::diskret::gerastet(m, s.wert(p)));
+            e.schritt(groesse, x, ende);
         }
         if ende {
             anker.set(None);

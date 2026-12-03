@@ -210,7 +210,7 @@ fn blockform(form: BlockForm, x: f64, y: f64, titel: String) -> (&'static str, S
             }
             .into_any(),
         ),
-        BlockForm::Gleichung | BlockForm::Ungleichung => (
+        BlockForm::Gleichung | BlockForm::Ungleichung | BlockForm::Katalog => (
             "",
             titel,
             view! { <rect x=x - 65.0 y=y - 14.0 width="130" height="28"/> }.into_any(),
@@ -226,10 +226,23 @@ fn legende(lage: &protokoll::Lage) -> Option<impl IntoView + use<>> {
             .any(|k| matches!(&k.art, KnotenArt::Block { form, .. } if *form == f))
     };
     let fall = besondere(BlockForm::Fallblock) || besondere(BlockForm::Kennlinie);
+    let katalog = lage.knoten.iter().any(|k| {
+        matches!(
+            &k.art,
+            KnotenArt::Auswahl {
+                katalog: Some(_),
+                ..
+            }
+        )
+    });
+    let auswahl = lage
+        .knoten
+        .iter()
+        .any(|k| matches!(&k.art, KnotenArt::Auswahl { katalog: None, .. }));
     let frueh = besondere(BlockForm::Staerke)
         || besondere(BlockForm::Waage)
         || besondere(BlockForm::Abhaengigkeit);
-    (fall || frueh).then(|| {
+    (fall || frueh || katalog || auswahl).then(|| {
         view! {
             <p class="legende">
                 <svg width="26" height="14" class="block"><rect x="1" y="1" width="24" height="12"/></svg>
@@ -248,9 +261,99 @@ fn legende(lage: &protokoll::Lage) -> Option<impl IntoView + use<>> {
                     <svg width="26" height="14" class="block abhaengig heben"><ellipse cx="13" cy="7" rx="12" ry="6"/></svg>
                     " Abhängigkeit (hervorgehoben: fehlt für Zahlen)"
                 })}
+                {katalog.then(|| view! {
+                    <svg width="26" height="14" class="auswahl katalog"><rect x="1" y="1" width="24" height="12" rx="2"/><line x1="1" y1="5" x2="25" y2="5"/><line x1="9" y1="5" x2="9" y2="13"/></svg>
+                    " Katalog (gewählte Zeile hervorgehoben) "
+                })}
+                {auswahl.then(|| view! {
+                    <svg width="26" height="14" class="auswahl"><polygon points="1,1 20,1 25,7 20,13 1,13"/></svg>
+                    " Auswahl "
+                })}
             </p>
         }
     })
+}
+
+/// Höhe einer Zeile der Katalogtabelle im Bild, wie der Server sie setzt.
+const KATALOG_ZEILE: f64 = 15.0;
+
+/// Eine Auswahl: ein Katalog als Kasten mit kleiner Tabelle (gewählte Zeile hervorgehoben),
+/// sonst ein Fähnchen mit der Wahl.
+fn auswahl_ansicht(
+    k: &Knoten,
+    name: &protokoll::AuswahlName,
+    katalog: Option<&protokoll::Katalogtabelle>,
+    gewaehlt: Option<&protokoll::ZeilenName>,
+) -> AnyView {
+    let wahl = gewaehlt.map_or_else(|| "keine Wahl".to_owned(), ToString::to_string);
+    let Some(tabelle) = katalog else {
+        return view! {
+            <g class="auswahl">
+                <title>{format!("Auswahl {name}: {wahl}")}</title>
+                <polygon points=format!(
+                    "{},{} {},{} {},{} {},{} {},{}",
+                    k.x - 65.0, k.y - 14.0, k.x + 55.0, k.y - 14.0, k.x + 65.0, k.y,
+                    k.x + 55.0, k.y + 14.0, k.x - 65.0, k.y + 14.0
+                )/>
+                <text x=k.x - 4.0 y=k.y + 4.0 text-anchor="middle">{kurz(&format!("{name}: {wahl}"))}</text>
+            </g>
+        }
+        .into_any();
+    };
+    let zeilen = tabelle.zeilen.eintraege();
+    let hoehe = (crate::format::anzahl_f64(zeilen.len() + 2) * KATALOG_ZEILE).max(44.0);
+    let oben = k.y - 0.5 * hoehe;
+    let links = k.x - 65.0;
+    let breite_name = 34.0;
+    let spalten = tabelle.spalten.len().max(1);
+    let breite_spalte = (130.0 - breite_name) / crate::format::anzahl_f64(spalten);
+    let zeile_y = |i: usize| oben + KATALOG_ZEILE * (crate::format::anzahl_f64(i) + 1.0);
+    let kopf = tabelle
+        .spalten
+        .iter()
+        .enumerate()
+        .map(|(j, s)| {
+            let x = links + breite_name + breite_spalte * (crate::format::anzahl_f64(j) + 0.5);
+            view! { <text class="kopf" x=x y=zeile_y(1) - 4.0 text-anchor="middle">{kurz(s.als_str())}</text> }
+        })
+        .collect_view();
+    let reihen = zeilen
+        .iter()
+        .enumerate()
+        .map(|(i, z)| {
+            let y = zeile_y(i + 2);
+            let ist = gewaehlt == Some(&z.name);
+            let werte = z
+                .werte
+                .iter()
+                .enumerate()
+                .map(|(j, w)| {
+                    let x = links + breite_name + breite_spalte * (crate::format::anzahl_f64(j) + 0.5);
+                    view! { <text x=x y=y - 4.0 text-anchor="middle">{crate::format::knapp(*w)}</text> }
+                })
+                .collect_view();
+            view! {
+                <g class="zeile" class:gewaehlt=ist>
+                    {ist.then(|| view! { <rect class="markiert" x=links + 1.0 y=y - KATALOG_ZEILE + 1.0 width="128" height=KATALOG_ZEILE - 1.0/> })}
+                    <text x=links + 3.0 y=y - 4.0>{z.name.to_string()}</text>
+                    {werte}
+                </g>
+            }
+        })
+        .collect_view();
+    let rest = tabelle.zeilen.weggelassen();
+    view! {
+        <g class="auswahl katalog">
+            <title>{format!("Katalog {name}: gewählt {wahl}")}</title>
+            <rect x=links y=oben width="130" height=hoehe rx="3"/>
+            <text class="titel" x=k.x y=oben + KATALOG_ZEILE - 4.0 text-anchor="middle">{kurz(name.als_str())}</text>
+            <line x1=links y1=zeile_y(1) x2=links + 130.0 y2=zeile_y(1)/>
+            {kopf}
+            {reihen}
+            {(rest > 0).then(|| view! { <text class="rest" x=k.x y=oben + hoehe - 3.0 text-anchor="middle">{format!("… {rest} weitere")}</text> })}
+        </g>
+    }
+    .into_any()
 }
 
 /// Ein Knoten: Größe, Block oder zugeklapptes Teil (ein Klick klappt es auf).
@@ -316,6 +419,11 @@ where
             }
             .into_any()
         }
+        KnotenArt::Auswahl {
+            name,
+            katalog,
+            gewaehlt,
+        } => auswahl_ansicht(k, name, katalog.as_ref(), gewaehlt.as_ref()),
         KnotenArt::Teil {
             pfad,
             name,

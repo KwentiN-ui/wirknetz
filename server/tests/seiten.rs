@@ -340,3 +340,37 @@ async fn fruehe_auslegung_mit_und_ohne_zahl() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+/// Kran mit Katalog (M14 Teil B): die Wahl aus dem Punkt steht in der Seite, die
+/// aufgeklappte Nachbarwahl kommt mit den anderen Zeilen und ihren Kosten.
+const KRAN_KATALOG: &str = "/modell/kran_katalog?bekannt=Q:10000&bekannt=L:22&bekannt=h:1\
+    &bekannt=b:0.5&bekannt=t_w:0.005757585914120929&bekannt=t_f:0.0058645107948606685\
+    &bekannt=R_zul:80000&bekannt=n_R:2&nachweis=Radlast%20zulaessig\
+    &gesucht=eta_R&gesucht=K&start=Beispielkran";
+
+#[tokio::test]
+async fn katalog_mit_wahl_und_nachbarwahl() {
+    let app = anwendung(modelle()).await;
+    let (status, text) = hole(app.clone(), KRAN_KATALOG).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("Wahl: Werkstoff: S235"), "Wahl fehlt");
+    assert!(
+        text.contains("Was die Nachbarwahl ändert"),
+        "Abschnitt fehlt"
+    );
+    assert!(
+        !text.contains("Werkstoff: S355 übernehmen"),
+        "zugeklappt schon gerechnet"
+    );
+
+    let (status, text) = hole(app, &format!("{KRAN_KATALOG}&nachbar=Werkstoff")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "Werkstoff: S355 übernehmen",
+        "Werkstoff: S460 übernehmen",
+        "4085",
+        "4778",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+}

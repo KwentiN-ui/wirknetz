@@ -321,6 +321,18 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
             };
             Some(format!("gilt {}{ast}", teile.join(", ")))
         }
+        Gueltigkeit::FuerDieWahl { wahlen, dazu } => {
+            let wahl = wahlen
+                .iter()
+                .map(|w| format!("{} von {}", w.zeile, w.auswahl))
+                .collect::<Vec<_>>()
+                .join(" und ");
+            let satz = format!("gilt für die Wahl {wahl}");
+            Some(match gilt(dazu) {
+                Some(mehr) => format!("{satz}, {}", mehr.trim_start_matches("gilt ")),
+                None => satz,
+            })
+        }
     }
 }
 

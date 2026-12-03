@@ -27,6 +27,40 @@ fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &
     verzeichnis.groesse(name).map_or("", |g| g.einheit.as_str())
 }
 
+/// Je Wahl der Antwort eine Zeile unter den Einflüssen; ihr Name öffnet den Verlauf über
+/// die Zeilen der Auswahl.
+fn wahlzeilen(
+    antwort: &Antwort,
+    gesucht: &protokoll::GroesseName,
+    abfrage: Memo<leptos_router::params::ParamsMap>,
+) -> impl IntoView + use<> {
+    antwort
+        .wahlen
+        .iter()
+        .map(|w| {
+            let modell = antwort.modell.clone();
+            let (g, a) = (gesucht.clone(), w.auswahl.clone());
+            let ziel = {
+                let (g, a) = (g.clone(), a.clone());
+                move || {
+                    crate::wahlverlauf::adresse_wahlverlauf(&modell, &abfrage.get(), Some((&g, &a)))
+                }
+            };
+            let gewaehlt = move || crate::wahlverlauf::ist_gewaehlt(&g, &a);
+            view! {
+                <tr class="wahl" class:gewaehlt=gewaehlt>
+                    <td class="name">
+                        <a href=ziel title="Verlauf über die Zeilen zeigen">{w.auswahl.to_string()}</a>
+                    </td>
+                    <td>"Wahl"</td>
+                    <td>"–"</td>
+                    <td class="satz">{format!("gewählt: {}; der Verlauf zeigt jede Zeile", w.zeile)}</td>
+                </tr>
+            }
+        })
+        .collect_view()
+}
+
 /// Eine Größe für einen Satz, mit Einheit und Bereich aus dem Verzeichnis.
 fn satzgroesse<'a>(
     verzeichnis: &'a Verzeichnis,
@@ -118,6 +152,7 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
         {ohne_zahl_saetze(&antwort, "Stützen")}
         <h3>"Reichweite"</h3>
         {reichweite(&antwort, v)}
+        {crate::diskret::nachbar_abschnitt(&antwort)}
         {faelle_abschnitt(&antwort)}
         {heben_abschnitt(&antwort)}
     }
@@ -143,6 +178,11 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     mit_einheit(gezeigt(e.wert, v.groesse(&e.gesucht)), einheit(v, &e.gesucht))
                 ),
             );
+            let nachbarn = e
+                .nachbarn
+                .as_ref()
+                .and_then(crate::diskret::nachbarn_text)
+                .map(|t| view! { <span class="nachbarn">{format!(" {t}")}</span> });
             let zeilen = e
                 .wirkungen
                 .eintraege()
@@ -177,16 +217,18 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     }
                 })
                 .collect_view();
+            let wahlreihe = wahlzeilen(antwort, &e.gesucht, abfrage);
             let gezeigt = e.wirkungen.eintraege().len();
             let gesamt = e.wirkungen.gesamt();
             view! {
-                <p class="ergebnis">{kopf}</p>
+                <p class="ergebnis">{kopf}{nachbarn}</p>
                 {kennzeichnung(e, antwort.bezug.as_ref(), v)}
                 <table>
                     <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Einfluss"</th><th>"Satz"</th></tr></thead>
-                    <tbody>{zeilen}</tbody>
+                    <tbody>{zeilen}{wahlreihe}</tbody>
                 </table>
                 <Rest gezeigt gesamt/>
+                <crate::wahlverlauf::WahlverlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
                 <VerlaufBereich
                     modell=antwort.modell.clone()
                     gesucht=e.gesucht.clone()
@@ -295,9 +337,20 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
                 .collect_view();
             let gezeigt = s.liste.eintraege().len();
             let gesamt = s.liste.gesamt();
+            // Eine Auswahl stützt als Wahl, nie als Zahl.
+            let wahlen = (!s.wahlen.is_empty()).then(|| {
+                let text = s
+                    .wahlen
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                view! { <p class="wahl-stuetze">{format!("Wahl: {text}")}</p> }
+            });
             view! {
                 <p>{groessenname(&s.gesucht, v)} ":"</p>
                 <ol class="stuetzen">{reihe}</ol>
+                {wahlen}
                 <Rest gezeigt gesamt/>
             }
         })
