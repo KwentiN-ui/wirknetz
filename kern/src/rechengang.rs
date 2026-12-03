@@ -525,8 +525,7 @@ impl Rechengang {
     /// Oberfläche.
     #[must_use]
     pub fn text(&self, frage: &GepruefteFrage<'_>) -> String {
-        let modell = frage.modell();
-        let name = |g: GroesseId| modell.name(g);
+        let name = |g: GroesseId| frage.name(g);
         let mut text = String::new();
         for schritt in &self.schritte {
             let _ = match schritt {

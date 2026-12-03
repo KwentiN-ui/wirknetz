@@ -71,4 +71,6 @@ pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
     Zeilenwirkung,
 };
-pub use zusatz::{Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzinhalt};
+pub use zusatz::{
+    Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
+};

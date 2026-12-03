@@ -1380,7 +1380,7 @@ fn nach_schluesselwort<'a>(text: &'a str, wort: &str) -> Option<&'a str> {
     (normalform(erstes) == wort).then_some(rest)
 }
 
-fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
+pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, LeseUrsache> {
     let (name, rest) = erstes_wort(rest);
     if name.is_empty() {
         return Err(LeseUrsache::NameFehlt);

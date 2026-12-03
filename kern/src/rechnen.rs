@@ -1191,7 +1191,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     /// [`RechenFehler::NichtEndlich`] oder [`RechenFehler::NichtPositiv`] für einen
     /// unbrauchbaren Wert.
     pub fn neu(frage: &'f GepruefteFrage<'m>, belegung: &Belegung) -> Result<Self, RechenFehler> {
-        let modell = frage.modell();
+        let modell = frage;
         let anzahl_bekannt = frage.bekannt_im_ausschnitt().len();
         let groessen: Vec<GroesseId> = frage.groessen_im_ausschnitt().collect();
         let mut werte = Vec::with_capacity(groessen.len());
@@ -1265,7 +1265,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .wahl(a)
                     .map(|z| (a, z))
                     .ok_or_else(|| RechenFehler::WahlFehlt {
-                        auswahl: modell.auswahlname_oder_kennung(a),
+                        auswahl: modell.modell().auswahlname_oder_kennung(a),
                     })
             })
             .collect::<Result<_, _>>()?;
@@ -1595,7 +1595,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         if let Some(sprung) = sprung {
             return Err(sprung);
         }
-        let modell = self.frage.modell();
+        let modell = self.frage;
         let ohne_bereich = unbekannt
             .iter()
             .filter(|_| !immer_singulaer)
@@ -1635,7 +1635,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         let g = *self.groessen.get(k.y.0).ok_or(RechenFehler::Intern)?;
         Err(RechenFehler::AusserhalbKennlinie {
             block: self.frage.blockname(block),
-            groesse: self.frage.modell().name_oder_kennung(g),
+            groesse: self.frage.name_oder_kennung(g),
             wert,
             von,
             bis,
@@ -1706,7 +1706,7 @@ impl<'f, 'm> Ort<'f, 'm> {
 
     /// Namen und Ränder der Unbekannten, deren Bereich zuletzt begrenzt hat.
     fn namen_am_rand(&self, am_rand: &[(usize, Rand)]) -> Vec<(String, Rand)> {
-        let modell = self.frage.modell();
+        let modell = self.frage;
         am_rand
             .iter()
             .filter_map(|&(i, rand)| {
@@ -1767,7 +1767,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             .zip(zeilen)
             .filter(|(_, z)| scheitert(z))
             .collect();
-        let modell = self.frage.modell();
+        let modell = self.frage;
         let werte_von = |indizes: &[usize]| -> Vec<(String, f64)> {
             indizes
                 .iter()
@@ -1801,7 +1801,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 let (von, bis) = k.kennlinie.bereich();
                 return RechenFehler::AusserhalbKennlinie {
                     block: self.frage.blockname(*block),
-                    groesse: self.frage.modell().name_oder_kennung(g),
+                    groesse: self.frage.name_oder_kennung(g),
                     wert,
                     von,
                     bis,
@@ -1811,7 +1811,7 @@ impl<'f, 'm> Ort<'f, 'm> {
         if gewaehlt.is_empty() {
             gewaehlt = teil.bloecke().zip(zeilen).collect();
         }
-        let modell = self.frage.modell();
+        let modell = self.frage;
         let mut indizes: Vec<usize> = gewaehlt.iter().flat_map(|(_, z)| z.groessen()).collect();
         indizes.sort_unstable();
         indizes.dedup();
@@ -2277,7 +2277,7 @@ impl<'f, 'm> Loesung<'f, 'm> {
     /// Maß einer Größe, auch außerhalb des Ausschnitts (nach ihrer Wertart im Modell).
     pub(crate) fn mass_oder_log(&self, groesse: GroesseId) -> Mass {
         self.mass(groesse)
-            .unwrap_or_else(|| Mass::von(self.ort.frage.modell().groesse(groesse)))
+            .unwrap_or_else(|| Mass::von(self.ort.frage.groesse(groesse)))
     }
 
     /// Wirkung `du(gesucht) / du(bekannt)` im Maß des Lösers.
@@ -2414,7 +2414,7 @@ pub(crate) fn bezugswerte(
     block: Blockkennung,
     ports: &[StaerkePort],
 ) -> Result<Vec<(StaerkePort, f64)>, RechenFehler> {
-    let modell = frage.modell();
+    let modell = frage;
     let Some(punkt) = frage.bezug() else {
         return Err(RechenFehler::OhneBezug {
             block: frage.blockname(block),

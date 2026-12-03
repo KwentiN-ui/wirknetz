@@ -386,3 +386,35 @@ fn widerspruechliche_zusatzbloecke_sind_singulaer() {
         "{text}"
     );
 }
+
+/// Zusatzgröße der Frage: lesen, in einem Zusatzblock nutzen und als gesuchte Größe einer
+/// gewöhnlichen Frage lösen.
+#[test]
+fn zusatzgroesse_als_gesuchte() {
+    let modell = lies_modell(MODELL).unwrap();
+    let mut groessen = wirknetz_kern::Zusatzgroessen::neu(&modell);
+    let summe = groessen.lies(&modell, "summe [m] \"b plus h\"").unwrap();
+    assert_eq!(groessen.id("summe"), Some(summe));
+    assert!(matches!(
+        groessen.lies(&modell, "summe [m]"),
+        Err(ZusatzFehler::GroesseDoppelt { .. })
+    ));
+    assert!(matches!(
+        groessen.lies(&modell, "b [m]"),
+        Err(ZusatzFehler::GroesseImModell { .. })
+    ));
+    let block = Zusatzblock::lies_mit(&modell, &groessen, "Summe: summe = b + h").unwrap();
+    let frage = Frage::aus_namen(&modell, &BEKANNT_A, &["eps"])
+        .unwrap()
+        .mit_zusatzgroessen(groessen)
+        .sucht_auch(&[summe])
+        .mit_zusatzbloecken(vec![block])
+        .unwrap();
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(&frage).unwrap();
+    assert_eq!(geprueft.name(summe), Some("summe"));
+    let (antwort, geloest) = loese(&geprueft, &startwerte(&modell));
+    let b = geloest.wert(id(&modell, "b")).unwrap();
+    let h = geloest.wert(id(&modell, "h")).unwrap();
+    nahe(antwort.ergebnis(summe).unwrap().wert(), b + h, 1e-12, "summe");
+}

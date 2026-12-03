@@ -1101,13 +1101,13 @@ fn grenzabstaende(
     skala: f64,
     mit_abstand: bool,
 ) -> Result<Vec<Grenzabstand>, AntwortFehler> {
-    let modell = loesung.ort().frage().modell();
+    let frage = loesung.ort().frage();
     let mut abstaende = summen
         .into_iter()
         .map(|(x, je_u)| {
             let lage = Bereichslage {
                 mass: loesung.mass(x).ok_or(AntwortFehler::Intern)?,
-                bereich: modell.groesse(x).and_then(Groesse::bereich),
+                bereich: frage.groesse(x).and_then(Groesse::bereich),
             };
             let wert_x = loesung.wert(x).ok_or(AntwortFehler::Intern)?;
             // Einfluss auf das Maß in der Form der Wertarten: Die Auslastung ist positiv,

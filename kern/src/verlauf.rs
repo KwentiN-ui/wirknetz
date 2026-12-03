@@ -1161,11 +1161,10 @@ impl Rechner<'_, '_> {
     /// Unbekannte der Frage, die in `belegung` höchstens [`NAEHE_RAND`] neben einem Rand
     /// ihres Bereichs liegen.
     fn am_rand(&self, belegung: &Belegung) -> Vec<AmRand> {
-        let modell = self.frage.modell();
         self.frage
             .unbekannte()
             .filter_map(|groesse| {
-                let g = modell.groesse(groesse)?;
+                let g = self.frage.groesse(groesse)?;
                 let bereich = g.bereich()?;
                 let mass = Mass::von(Some(g));
                 let u = mass.u(belegung.wert(groesse)?);
@@ -1190,12 +1189,11 @@ impl Rechner<'_, '_> {
         let RechenFehler::KeineKonvergenz { am_rand, .. } = fehler else {
             return Vec::new();
         };
-        let modell = self.frage.modell();
         am_rand
             .iter()
             .filter_map(|(name, rand)| {
                 Some(AmRand {
-                    groesse: modell.groesse_id(name)?,
+                    groesse: self.frage.groesse_id(name)?,
                     rand: *rand,
                 })
             })
@@ -1233,11 +1231,10 @@ fn nachweiswert(
     block: Blockkennung,
     loesung: &Loesung<'_, '_>,
 ) -> Nachweiswert {
-    let modell = frage.modell();
     let mit_abstand = frage
         .ports(block)
         .into_iter()
-        .any(|g| modell.groesse(g).map(Groesse::wertart) == Some(Wertart::MitVorzeichen));
+        .any(|g| frage.groesse(g).map(Groesse::wertart) == Some(Wertart::MitVorzeichen));
     let seiten = || {
         let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
             return None;
@@ -1386,13 +1383,8 @@ pub fn verlauf(
     belegung: &Belegung,
     auftrag: &Verlaufsfrage,
 ) -> Result<Verlauf, VerlaufFehler> {
-    let modell = frage.modell();
     let ueber = auftrag.ueber;
-    let name = || {
-        modell
-            .name(ueber)
-            .map_or_else(|| format!("{ueber:?}"), ToOwned::to_owned)
-    };
+    let name = || frage.name_oder_kennung(ueber);
     if !frage.bekannt().contains(&ueber) {
         return Err(VerlaufFehler::NichtBekannt { name: name() });
     }
@@ -1414,7 +1406,7 @@ pub fn verlauf(
         .and_then(Ort::loese)
         .map_err(VerlaufFehler::Ort)?;
     let x0 = loesung.wert(ueber).ok_or(VerlaufFehler::Intern)?;
-    let weite = weite(auftrag, modell.groesse(ueber), &name, x0)?;
+    let weite = weite(auftrag, frage.groesse(ueber), &name, x0)?;
     let achse = weite.achse;
     let rechner = Rechner {
         frage,
@@ -1424,7 +1416,7 @@ pub fn verlauf(
     let ort = rechner
         .stand(achse.ort(), x0, &loesung)
         .map_err(VerlaufFehler::Ort)?;
-    if let Some(groesse) = modell.groesse(ueber)
+    if let Some(groesse) = frage.groesse(ueber)
         && !groesse.wertemenge().ist_stetig()
     {
         let antwort = Antwort::aus(&loesung).map_err(|_| VerlaufFehler::Intern)?;
@@ -1531,7 +1523,6 @@ fn tragweiten(
                 .ok_or(VerlaufFehler::Intern)?;
             let mass = rechner
                 .frage
-                .modell()
                 .groesse(g)
                 .map(|groesse| Mass::von(Some(groesse)))
                 .ok_or(VerlaufFehler::Intern)?;

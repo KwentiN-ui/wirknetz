@@ -226,7 +226,7 @@ pub(crate) fn nachbarn(
     gesucht: GroesseId,
     wert: f64,
 ) -> Option<Nachbarn> {
-    let groesse = frage.modell().groesse(gesucht)?;
+    let groesse = frage.groesse(gesucht)?;
     let menge = groesse.wertemenge();
     if menge.ist_stetig() {
         return None;
