@@ -369,10 +369,12 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         K::NachweisAmArbeitspunkt(e) => BestesFehler::NachweisAmArbeitspunkt {
             text: e.to_string(),
         },
-        // Der Dienst gibt noch keinen Suchbereich weiter (Teil 2 von M15c).
+        // Der Dienst gibt noch keinen Suchbereich weiter und nutzt den Mehrstart noch nicht
+        // (Teil 2 von M15c).
         e @ (K::SuchbereichDoppelt { .. }
         | K::SuchbereichNichtPositiv { .. }
-        | K::SuchbereichAusserhalbModell { .. }) => BestesFehler::Intern {
+        | K::SuchbereichAusserhalbModell { .. }
+        | K::KeinStartLoesbar { .. }) => BestesFehler::Intern {
             text: e.to_string(),
         },
         K::KeinLastfall => BestesFehler::Intern {
