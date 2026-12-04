@@ -90,6 +90,26 @@ fn waage_mass(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> St
     }
 }
 
+/// Der Hinweis über einer Antwort, die auf dem letzten Stand ohne Fehler gerechnet ist, mit
+/// der ersten Meldung; `None`, wenn mit dem aktuellen Text gerechnet ist.
+#[must_use]
+pub fn letzter_guter_stand(rechenstand: &protokoll::Rechenstand) -> Option<String> {
+    match &rechenstand.modell {
+        protokoll::Modellgueltigkeit::Fehlerfrei => None,
+        protokoll::Modellgueltigkeit::LetzterGuterStand { meldungen, erste } => Some(format!(
+            "Die Datei hat Fehler; gerechnet ist der letzte Stand ohne Fehler. {}, Zeile {}: {}{}",
+            erste.datei,
+            erste.stelle.zeile,
+            erste.satz,
+            if *meldungen > 1 {
+                format!(" (und {} weitere Meldungen)", meldungen - 1)
+            } else {
+                String::new()
+            }
+        )),
+    }
+}
+
 /// Die Antwort.
 #[expect(
     clippy::needless_pass_by_value,
@@ -139,7 +159,10 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
         );
         view! { <Meldung art=MeldungArt::Hinweis text/> }
     });
+    let alter_stand = letzter_guter_stand(&antwort.rechenstand)
+        .map(|text| view! { <Meldung art=MeldungArt::Fehler text/> });
     view! {
+        {alter_stand}
         <p class="rest">{hinweis}</p>
         {ungenutzt}
         <h3>"Ergebnis"</h3>
