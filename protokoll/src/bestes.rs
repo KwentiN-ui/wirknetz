@@ -337,6 +337,10 @@ pub struct Vorschlag {
     /// nächste. Leer, wenn der Ort eindeutig ist.
     #[serde(default)]
     pub mehrdeutig: Vec<GroesseName>,
+    /// Optimierte Größen, deren Wert am Arbeitspunkt außerhalb ihres Suchbereichs liegt; dann
+    /// gibt es kein „vorher“.
+    #[serde(default)]
+    pub start_ausserhalb: Vec<GroesseName>,
     /// Alle Nachweise am Vorschlag, je im maßgebenden Lastfall.
     pub nachweise: Vec<Vorschlagsnachweis>,
 }
@@ -889,6 +893,7 @@ mod tests {
             },
             weitere: vec![5100.0],
             mehrdeutig: vec![GroesseName::neu("b")],
+            start_ausserhalb: Vec::new(),
             nachweise: vec![Vorschlagsnachweis {
                 block: b(),
                 lastfall: ARBEITSPUNKT.into(),

@@ -128,7 +128,7 @@ const FOLGEN = [
     if (await esFehlt(p)) throw new Error('fehlt noch: ' + await esFehlt(p));
     await suchen(p); await keinFehler(p);
     const k = await kopf(p);
-    if (!/^Vorschlag: eps \(Dehnung am Dehnmessstreifen\) .* → .*\(\+[\d,]+ %\), bestes von \d+ Starts/.test(k)) throw new Error('Kopf: ' + k);
+    if (!/^Vorschlag: eps \(Dehnung am Dehnmessstreifen\) .* → .*\(\+[\d,]+ %\), \d+ Lösungen/.test(k)) throw new Error('Kopf: ' + k);
     const t = await p.locator('.vorschlag').innerText();
     if (!/eps \(Dehnung am Dehnmessstreifen\) ist durch Spannungsnachweis begrenzt; L und b können das nicht weiter verbessern\./.test(t)) throw new Error('begrenzt-Satz fehlt: ' + t);
     // Beschreibung vor Formelzeichen: in der Tabelle neben dem Namen.
@@ -183,15 +183,16 @@ const FOLGEN = [
     if (!/Ein Teil des Suchbereichs liegt außerhalb/.test(await zeile(p, 'h').locator('.suchbereich-satz').innerText())) throw new Error('kein Teil-Satz');
     await suchen(p); await keinFehler(p);
     // Der Arbeitspunkt (h = 1,2) liegt außerhalb: kein „vorher“, nur das Ziel am Vorschlag.
-    if (!/^Vorschlag: m_ges \(Gesamtmasse\) [\d.]+ kg, bestes von/.test(await kopf(p))) throw new Error('Kopf: ' + await kopf(p));
+    if (!/^Vorschlag: m_ges \(Gesamtmasse\) [\d.]+ kg, \d+ Lösungen/.test(await kopf(p))) throw new Error('Kopf: ' + await kopf(p));
     if (await p.locator('.vorschlag table.frei th', { hasText: 'vorher' }).count()) throw new Error('Spalte vorher');
+    if (!/Der Arbeitspunkt liegt außerhalb des Suchbereichs von h; kein Vergleich mit vorher\./.test(await p.locator('.vorschlag').innerText())) throw new Error('Satz außerhalb fehlt');
   }, /m_ges = /, KRAN],
   ['1 Kran: Ziel und Haken, Vorschlag, Neuladen, Übernehmen, keine Verbesserung', async p => {
     await zielSetzen(p, 'm_ges', 'kleinstes');
     await optimieren(p, ['h', 'b', 't_w', 't_f']);
     await suchen(p); await keinFehler(p);
     const k = await kopf(p);
-    if (!/^Vorschlag: m_ges .* kg → .* kg \(−[\d,]+ %\), bestes von 17 Starts, \d+ Lösungen/.test(k)) throw new Error('Kopf: ' + k);
+    if (!/^Vorschlag: m_ges .* kg → .* kg \(−[\d,]+ %\), \d+ Lösungen/.test(k)) throw new Error('Kopf: ' + k);
     const st = await p.locator('.vorschlag').innerText();
     if (!/Bestes von 17 Starts, alle enden beim selben Ziel\./.test(st)) throw new Error('Starts-Satz: ' + st);
     if (!/nicht eindeutig bestimmt \(b und t_f\); gezeigt ist der Ort, der dem Arbeitspunkt am nächsten liegt/.test(st)) throw new Error('Eindeutigkeit: ' + st);

@@ -1195,23 +1195,26 @@ fn start_satz(a: &BestesAntwort, v: &Vorschlag) -> String {
 fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     let einheit = einheit_von(a, &a.ziel);
     let ziel = benannt(a, &a.ziel);
-    let loesungen = format!("{} Lösungen", v.loesungen);
+    // Die Güte steht im Kopf nur, wenn kein Satz zu den Starts sie nennt.
+    let loesungen = if starts_satz(a, v).is_some() {
+        format!("{} Lösungen", v.loesungen)
+    } else {
+        format!("{}, {} Lösungen", v.guete, v.loesungen)
+    };
     let nachher = mit_einheit(v.ziel_nachher, einheit);
     let Some(vorher) = v.ziel_vorher else {
-        return format!("Vorschlag: {ziel} {nachher}, {}, {loesungen}", v.guete);
+        return format!("Vorschlag: {ziel} {nachher}, {loesungen}");
     };
     if keine_verbesserung(v) {
         return format!(
-            "Keine Verbesserung: {ziel} bleibt bei {}, {}, {loesungen}",
+            "Keine Verbesserung: {ziel} bleibt bei {}, {loesungen}",
             mit_einheit(vorher, einheit),
-            v.guete,
         );
     }
     format!(
-        "Vorschlag: {ziel} {} → {nachher} ({}), {}, {loesungen}",
+        "Vorschlag: {ziel} {} → {nachher} ({}), {loesungen}",
         mit_einheit(vorher, einheit),
         aenderung(vorher, v.ziel_nachher),
-        v.guete
     )
 }
 
@@ -1228,40 +1231,13 @@ fn keine_verbesserung(v: &Vorschlag) -> bool {
 /// Sätze zu den Starts: ob alle beim selben Ziel enden, ob die optimierten Größen dort
 /// eindeutig sind und, bei mehreren Ergebnissen, wo das nächste liegt.
 fn starts_saetze(a: &BestesAntwort, v: &Vorschlag) -> Vec<String> {
-    let Guete::BestesVonStarts {
-        starts,
-        gelaufen,
-        zulaessig,
-        verschiedene,
-    } = v.guete;
-    let mut saetze = Vec::new();
-    let einheit = einheit_von(a, &a.ziel);
-    match verschiedene {
-        1 if starts > 1 => saetze.push(if zulaessig == starts {
-            format!("Bestes von {starts} Starts, alle enden beim selben Ziel.")
-        } else {
-            format!(
-                "Bestes von {starts} Starts ({gelaufen} lösbar, {zulaessig} zulässig), alle \
-                 zulässigen enden beim selben Ziel."
-            )
-        }),
-        0 | 1 => {}
-        n => {
-            let naechstes = v
-                .weitere
-                .first()
-                .map(|x| {
-                    format!(
-                        ", das nächste liegt bei {} = {}",
-                        a.ziel,
-                        mit_einheit(*x, einheit)
-                    )
-                })
-                .unwrap_or_default();
-            saetze.push(format!(
-                "{n} verschiedene Ergebnisse aus {starts} Starts{naechstes}."
-            ));
-        }
+    let mut saetze: Vec<String> = starts_satz(a, v).into_iter().collect();
+    if !v.start_ausserhalb.is_empty() {
+        let namen: Vec<String> = v.start_ausserhalb.iter().map(ToString::to_string).collect();
+        saetze.push(format!(
+            "Der Arbeitspunkt liegt außerhalb des Suchbereichs von {}; kein Vergleich mit vorher.",
+            aufzaehlung(&namen)
+        ));
     }
     let bindende: Vec<String> = match &a.ergebnis {
         BestesErgebnis::Gefunden { bindend, .. } => bindend
@@ -1305,6 +1281,44 @@ fn starts_saetze(a: &BestesAntwort, v: &Vorschlag) -> Vec<String> {
         ));
     }
     saetze
+}
+
+/// Satz zu den Starts: ob alle beim selben Ziel enden oder wo das nächste Ergebnis liegt;
+/// `None` bei einem Start oder ohne zulässiges Ergebnis.
+fn starts_satz(a: &BestesAntwort, v: &Vorschlag) -> Option<String> {
+    let Guete::BestesVonStarts {
+        starts,
+        gelaufen,
+        zulaessig,
+        verschiedene,
+    } = v.guete;
+    match verschiedene {
+        0 => None,
+        1 if starts <= 1 => None,
+        1 if zulaessig == starts => Some(format!(
+            "Bestes von {starts} Starts, alle enden beim selben Ziel."
+        )),
+        1 => Some(format!(
+            "Bestes von {starts} Starts ({gelaufen} lösbar, {zulaessig} zulässig), alle \
+             zulässigen enden beim selben Ziel."
+        )),
+        n => {
+            let naechstes = v
+                .weitere
+                .first()
+                .map(|x| {
+                    format!(
+                        ", das nächste liegt bei {} = {}",
+                        a.ziel,
+                        mit_einheit(*x, einheit_von(a, &a.ziel))
+                    )
+                })
+                .unwrap_or_default();
+            Some(format!(
+                "{n} verschiedene Ergebnisse aus {starts} Starts{naechstes}."
+            ))
+        }
+    }
 }
 
 /// „am oberen Rand des Suchbereichs“ oder „… des Modellbereichs“.

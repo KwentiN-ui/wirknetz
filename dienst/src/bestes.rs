@@ -99,6 +99,13 @@ impl Bestand {
         let m = m.map_err(fehler)?;
         // Ein Arbeitspunkt außerhalb des Suchbereichs startet am nächsten Punkt darin; als
         // „vorher“ taugt der nicht, die Antwort zeigt dann nur den Vorschlag.
+        let start_ausserhalb: Vec<GroesseId> = m
+            .arbeitspunkt
+            .iter()
+            .flat_map(|(ort, _)| ort.frei().iter().zip(&am_arbeitspunkt))
+            .filter(|(o, a)| a.is_some_and(|a| (a - o.1).abs() > 1e-12 * a.abs()))
+            .map(|(&(g, _), _)| g)
+            .collect();
         let (start, start_verletzt) =
             match &m.arbeitspunkt {
                 Some((ort, verletzt))
@@ -126,6 +133,7 @@ impl Bestand {
             },
             weitere: m.ergebnisse.iter().skip(1).map(|w| w.ziel).collect(),
             mehrdeutig: mehrdeutig(&m),
+            start_ausserhalb,
             loesungen,
         };
         let ergebnis = b.ergebnis(&m.bestes, abgebrochen.then_some(frist))?;
@@ -271,6 +279,8 @@ struct Bau<'a, 'g> {
     weitere: Vec<f64>,
     /// Optimierte Größen, die zwischen den Orten des besten Ziels verschieden sind.
     mehrdeutig: Vec<GroesseId>,
+    /// Optimierte Größen mit Wert am Arbeitspunkt außerhalb ihres Suchbereichs.
+    start_ausserhalb: Vec<GroesseId>,
     loesungen: u64,
 }
 
@@ -391,6 +401,12 @@ impl Bau<'_, '_> {
             weitere: self.weitere.clone(),
             mehrdeutig: self
                 .mehrdeutig
+                .clone()
+                .into_iter()
+                .map(|g| self.g(g))
+                .collect::<Result<_, _>>()?,
+            start_ausserhalb: self
+                .start_ausserhalb
                 .clone()
                 .into_iter()
                 .map(|g| self.g(g))

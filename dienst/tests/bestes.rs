@@ -496,6 +496,7 @@ fn suchbereich_der_frage() {
     let v = b.bestes(&a).unwrap().ergebnis.vorschlag().clone();
     assert_eq!(v.ziel_vorher, None);
     assert_eq!(v.frei[0].vorher, None);
+    assert_eq!(v.start_ausserhalb, [GroesseName::neu("h")]);
 
     let fehler = |o: Optimiert| {
         let mut a = kran_anfrage(vec![]);
