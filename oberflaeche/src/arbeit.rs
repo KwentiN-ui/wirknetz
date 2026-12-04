@@ -313,7 +313,19 @@ fn FrageBereich(
         .map(|b| b.vorgabe.get_untracked())
         .unwrap_or_default();
     let ziel = RwSignal::new(vorgabe.ziel);
-    let variiert = RwSignal::new(vorgabe.frei);
+    let variiert = RwSignal::new(zeilen.with_untracked(|z| {
+        vorgabe
+            .optimiert
+            .iter()
+            .map(|o| {
+                let modell = z
+                    .iter()
+                    .find(|zeile| zeile.info.name == o.groesse)
+                    .and_then(|zeile| zeile.info.bereich);
+                crate::bestes::OptZeile::neu(o, modell)
+            })
+            .collect::<Vec<_>>()
+    }));
     let lastfaelle = RwSignal::new(vorgabe.lastfaelle);
     let zusatzgroessen = RwSignal::new(frage.zusatzgroessen.clone());
     let wahlen = RwSignal::new(frage.wahlen.clone());
@@ -352,18 +364,19 @@ fn FrageBereich(
             zusatzgroessen: zusatzgroessen.get_untracked(),
         }
     };
-    // Vorgabe der Suche: freie Größen nur, solange sie bekannt sind.
+    // Vorgabe der Suche: optimierte Größen nur, solange sie bekannt sind.
     let vorgabe = move || Suchvorgabe {
         ziel: ziel.get_untracked(),
-        frei: variiert.with_untracked(|v| {
+        optimiert: variiert.with_untracked(|v| {
             zeilen.with_untracked(|z| {
                 v.iter()
-                    .filter(|g| {
-                        z.iter().any(|zeile| {
-                            zeile.info.name == **g && zeile.wahl.get_untracked() == Wahl::Bekannt
-                        })
+                    .filter_map(|o| {
+                        let zeile = z.iter().find(|zeile| {
+                            zeile.info.name == o.groesse
+                                && zeile.wahl.get_untracked() == Wahl::Bekannt
+                        })?;
+                        Some(o.optimiert(zeile.info.bereich))
                     })
-                    .cloned()
                     .collect()
             })
         }),
@@ -390,7 +403,7 @@ fn FrageBereich(
     let suchen = {
         let baue = baue.clone();
         let navigate = navigate.clone();
-        move |_| {
+        move |()| {
             navigate(
                 &crate::bestes::adresse(&baue(), &vorgabe(), true),
                 NavigateOptions {
@@ -481,15 +494,19 @@ fn FrageBereich(
         })
     });
 
-    let gesuchte = Signal::derive(move || {
-        zeilen.with(|z| {
-            z.iter()
-                .filter(|zeile| zeile.wahl.get() == Wahl::Gesucht)
-                .map(|zeile| zeile.info.name.clone())
-                .collect::<Vec<_>>()
+    let infos_mit = move |wahl: Wahl| {
+        Signal::derive(move || {
+            zeilen.with(|z| {
+                z.iter()
+                    .filter(|zeile| zeile.wahl.get() == wahl)
+                    .map(|zeile| zeile.info.clone())
+                    .collect::<Vec<_>>()
+            })
         })
-    });
-    // Punkte als Lastfall: nur ihre bekannten, nicht freien Größen.
+    };
+    let gesuchte = infos_mit(Wahl::Gesucht);
+    let bekannte = infos_mit(Wahl::Bekannt);
+    // Punkte als Lastfall: nur ihre bekannten, nicht optimierten Größen.
     let als_lastfaelle = Signal::derive(move || {
         punkte.with_value(|p| {
             p.eintraege()
@@ -501,7 +518,7 @@ fn FrageBereich(
                         .eintraege()
                         .iter()
                         .filter(|pw| {
-                            variiert.with(|v| !v.contains(&pw.groesse.name))
+                            variiert.with(|v| !v.iter().any(|o| o.groesse == pw.groesse.name))
                                 && zeilen.with(|z| {
                                     z.iter().any(|zeile| {
                                         zeile.info.name == pw.groesse.name
@@ -533,6 +550,7 @@ fn FrageBereich(
                         <th>"Einheit"</th>
                         <th>"Rolle"</th>
                         <th>"Wert"</th>
+                        <th>{move || ziel.with(Option::is_some).then_some("Optimierung")}</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -605,12 +623,16 @@ fn FrageBereich(
                 })
                 entfernen=move |name: GroesseName| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
             />
-            <crate::bestes::SuchEingabe ziel gesuchte lastfaelle punkte=als_lastfaelle/>
+            <crate::bestes::SuchEingabe
+                ziel
+                gesuchte
+                bekannte
+                variiert
+                lastfaelle
+                punkte=als_lastfaelle
+                suchen=Callback::new(suchen)
+            />
             <button type="submit" class="fragen">"Fragen"</button>
-            {move || ziel.with(Option::is_some).then(|| view! {
-                " "
-                <button type="button" class="bestes-suchen" on:click=suchen.clone()>"Bestes suchen"</button>
-            })}
         </form>
     }
 }
@@ -635,7 +657,7 @@ fn zusatz_hinzu(zusatz: RwSignal<Vec<ZusatzZeile>>, text: &str) {
 fn GroessenZeile(
     zeile: Zeile,
     fehler: Memo<Option<FrageFehler>>,
-    variiert: RwSignal<Vec<GroesseName>>,
+    variiert: RwSignal<Vec<crate::bestes::OptZeile>>,
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
     entfernen: impl Fn(GroesseName) + 'static,
     uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
@@ -655,8 +677,42 @@ fn GroessenZeile(
                 })
         }
     };
-    let haken = crate::bestes::frei_haken(&zeile.info, variiert, ziel);
-    let satz_bestes = crate::bestes::fehler_an_groesse(name.clone());
+    let optimieren =
+        crate::bestes::optimieren_zelle(&zeile.info, zeile.wert.clone(), variiert, ziel);
+    let handlungen = {
+        let (n_setz, n_weg) = (name.clone(), name.clone());
+        let wert = zeile.wert.clone();
+        let wertart = zeile.info.wertart;
+        let wahl = zeile.wahl.clone();
+        crate::bestes::Handlungen {
+            vorschlagen: Signal::derive(move || {
+                wert.with(|t| t.trim().parse::<f64>().ok())
+                    .and_then(|x| crate::bestes::bereich_vorschlag(x, wertart))
+            }),
+            setzen: Callback::new(move |b: protokoll::Bereich| {
+                variiert.with_untracked(|v| {
+                    if let Some(o) = v.iter().find(|o| o.groesse == n_setz) {
+                        o.setze(b);
+                    }
+                });
+            }),
+            entfernen: Callback::new(move |()| {
+                variiert.update(|v| v.retain(|o| o.groesse != n_weg));
+            }),
+            gesucht: Callback::new(move |()| wahl.set(Wahl::Gesucht)),
+        }
+    };
+    let satz_bestes = crate::bestes::fehler_an_groesse(name.clone(), handlungen);
+    let suchbereich = {
+        let name = name.clone();
+        Signal::derive(move || {
+            variiert.with(|v| {
+                v.iter()
+                    .find(|o| o.groesse == name)
+                    .and_then(crate::bestes::OptZeile::bereich)
+            })
+        })
+    };
     let angebot = {
         let name = name.clone();
         let wahl = zeile.wahl.clone();
@@ -705,20 +761,22 @@ fn GroessenZeile(
                 >
                     <option value="bekannt">"bekannt"</option>
                     <option value="gesucht">"gesucht"</option>
-                    <option value="frei">"frei"</option>
+                    <option value="frei">"frei (weder bekannt noch gesucht)"</option>
                 </select>
             </td>
             <td>
                 {move || (wahl_feld.get() == Wahl::Bekannt).then(|| {
                     view! {
                         {wertfeld(&feld, &name, &menge, &wert)}
-                        <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone()/>
+                        <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone() suchbereich/>
                     }
                 })}
                 {bereich_angabe}
-                {move || (wahl_haken.get() == Wahl::Bekannt).then(haken.clone())}
-                {satz_bestes}
                 {angebot}
+            </td>
+            <td class="optimierung">
+                {move || (wahl_haken.get() == Wahl::Bekannt).then(optimieren.clone()).flatten()}
+                {satz_bestes}
             </td>
             <td>
                 <button type="button" on:click={
@@ -1473,6 +1531,9 @@ fn Schieber(
     wertart: protokoll::Wertart,
     menge: protokoll::Wertemenge,
     wert: ArcRwSignal<String>,
+    /// Suchbereich der Optimierung, als Band über dem Schieber.
+    #[prop(optional)]
+    suchbereich: Option<Signal<Option<protokoll::Bereich>>>,
 ) -> impl IntoView {
     // Positive Größen nur mit positivem Wert; mit Vorzeichen jeder endliche.
     let passt = move |x: f64| {
@@ -1559,14 +1620,41 @@ fn Schieber(
             })
         }
     };
+    // Suchbereich als Band über dem Schieber, soweit er im Spielraum liegt.
+    let band = {
+        let w = wert.clone();
+        move || {
+            let b = suchbereich?.get()?;
+            let jetzt = w.with(|t| t.trim().parse::<f64>().ok())?;
+            let s = Skala::neu(bereich, wertart, anker.get().unwrap_or(jetzt))?;
+            let links = (s.stellung(b.unten) / STUFEN).clamp(0.0, 1.0);
+            let rechts = (s.stellung(b.oben) / STUFEN).clamp(0.0, 1.0);
+            (rechts > links).then(|| {
+                let titel = format!(
+                    "Suchbereich {} … {}",
+                    crate::format::kurz(b.unten),
+                    crate::format::kurz(b.oben)
+                );
+                view! {
+                    <span
+                        class="suchbereich-marke"
+                        style=format!("left: {:.1}%; width: {:.1}%", links * 100.0, (rechts - links) * 100.0)
+                        title=titel
+                    ></span>
+                }
+            })
+        }
+    };
     move || {
         let marke = marke.clone();
+        let band = band.clone();
         gueltig.get().then(|| {
             let (n_zug, n_ende) = (name.clone(), name.clone());
             let (b_zeiger, b_taste) = (beginne.clone(), beginne.clone());
             let stellung = stellung.clone();
             view! {
                 <span class="schieber-rahmen">
+                {band}
                 {marke}
                 <input
                     type="range"

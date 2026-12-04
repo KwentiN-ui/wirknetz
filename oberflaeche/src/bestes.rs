@@ -1,4 +1,4 @@
-//! Frageart „Bestes“: Ziel, freie Größen und Lastfälle in der Frage, das Ergebnis als
+//! Frageart „Bestes“: Ziel, optimierte Größen und Lastfälle in der Frage, das Ergebnis als
 //! Vorschlag über der gewöhnlichen Antwort. Nichts ändert sich, bis man den Vorschlag
 //! übernimmt.
 
@@ -7,14 +7,14 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Blockkennung, Frage,
-    GroesseInfo, GroesseName, Lastfall, Loesbarkeitsgrenze, Nachweiswert, Rand, SUCHE_SCHLUESSEL,
-    Suchvorgabe, Vorschlag, Zielrichtung,
+    Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Blockkennung,
+    Frage, GroesseInfo, GroesseName, Guete, Lastfall, Loesbarkeitsgrenze, Nachweiswert, Optimiert,
+    Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag, Zielrichtung,
 };
 
 use crate::api;
 use crate::format::{Aussage, Satzgroesse, kurz, satz, zahl};
-use crate::teile::{Meldung, MeldungArt, mit_einheit};
+use crate::teile::{Meldung, MeldungArt, bereich_text, mit_einheit};
 
 /// Ergebnis der Suche, wie es vom Server kommt; `None` ohne Suche.
 pub(crate) type Suchergebnis = Option<Result<Result<BestesAntwort, BestesFehler>, ServerFnError>>;
@@ -29,9 +29,9 @@ pub(crate) struct BestesStand {
     pub(crate) ergebnis: Resource<Suchergebnis>,
     /// Fehler des Baus, für die Eingabe.
     pub(crate) fehler: Memo<Option<BestesFehler>>,
-    /// Werte der freien Größen, die die Frage übernehmen soll.
+    /// Werte der optimierten Größen, die die Frage übernehmen soll.
     pub(crate) uebernehmen: RwSignal<Option<Vec<(GroesseName, f64)>>>,
-    /// Freie Größen, solange ein Vorschlag steht (Blockbild).
+    /// Optimierte Größen, solange ein Vorschlag steht (Blockbild).
     pub(crate) variiert: Memo<Vec<GroesseName>>,
     /// Bindende Nachweise des Vorschlags (Blockbild).
     pub(crate) bindend: Memo<Vec<Blockkennung>>,
@@ -55,7 +55,7 @@ impl BestesStand {
                         frage: f,
                         ziel,
                         richtung,
-                        frei: v.frei,
+                        optimiert: v.optimiert,
                         lastfaelle: v.lastfaelle,
                     })
                     .await,
@@ -127,6 +127,10 @@ pub(crate) fn betroffene_groesse(f: &BestesFehler) -> Option<&GroesseName> {
     match f {
         BestesFehler::FreieNichtBekannt { groesse }
         | BestesFehler::FreieOhneBereich { groesse }
+        | BestesFehler::SuchbereichUngueltig { groesse, .. }
+        | BestesFehler::SuchbereichNichtPositiv { groesse, .. }
+        | BestesFehler::SuchbereichAusserhalbModell { groesse, .. }
+        | BestesFehler::SuchbereichDoppelt { groesse }
         | BestesFehler::FreieDiskret { groesse }
         | BestesFehler::LastfallBelegtFreie { groesse, .. }
         | BestesFehler::LastfallBelegtUnbekannte { groesse, .. }
@@ -270,40 +274,414 @@ pub(crate) fn ZusatzgroessenWahl(
     }
 }
 
-/// Eingabe der Suche in der Frage: Zeile „Ziel“, Lastfälle und die Fehler des Baus, die
-/// keine einzelne Größe betreffen.
-#[component]
-pub(crate) fn SuchEingabe(
-    /// Ziel und Richtung.
+/// Eine optimierte Größe der Frage mit ihrem Suchbereich, wie eingegeben. Die Felder zählen
+/// ihre Verweise, damit Tippen nicht die Liste neu baut.
+#[derive(Debug, Clone)]
+pub(crate) struct OptZeile {
+    /// Die Größe.
+    pub(crate) groesse: GroesseName,
+    /// Feld „von“.
+    pub(crate) von: ArcRwSignal<String>,
+    /// Feld „bis“.
+    pub(crate) bis: ArcRwSignal<String>,
+}
+
+impl OptZeile {
+    /// Aus der Vorgabe der Adresse; ohne Suchbereich vorbelegt mit dem Bereich im Modell.
+    pub(crate) fn neu(o: &Optimiert, modell: Option<Bereich>) -> Self {
+        let (von, bis) = match o.suchbereich.or(modell) {
+            Some(b) => (format!("{}", b.unten), format!("{}", b.oben)),
+            None => (String::new(), String::new()),
+        };
+        Self {
+            groesse: o.groesse.clone(),
+            von: ArcRwSignal::new(von),
+            bis: ArcRwSignal::new(bis),
+        }
+    }
+
+    /// Setzt beide Felder.
+    pub(crate) fn setze(&self, b: Bereich) {
+        self.von.set(feldzahl(b.unten));
+        self.bis.set(feldzahl(b.oben));
+    }
+
+    /// Der eingegebene Suchbereich, wenn beide Felder Zahlen sind (verfolgt).
+    pub(crate) fn bereich(&self) -> Option<Bereich> {
+        self.von.with(|v| self.bis.with(|b| lies_bereich(v, b)))
+    }
+
+    /// Für die Adresse: Ein Suchbereich gleich dem Bereich im Modell und einer, der nicht
+    /// gelesen werden kann, fallen weg (`variiert=h` wie früher).
+    pub(crate) fn optimiert(&self, modell: Option<Bereich>) -> Optimiert {
+        let gelesen = lies_bereich(&self.von.get_untracked(), &self.bis.get_untracked());
+        Optimiert {
+            groesse: self.groesse.clone(),
+            suchbereich: gelesen.filter(|b| Some(*b) != modell),
+        }
+    }
+}
+
+/// Beide Felder als Zahlen; `None`, wenn eins leer oder keine Zahl ist.
+fn lies_bereich(von: &str, bis: &str) -> Option<Bereich> {
+    let lies = |t: &str| {
+        t.trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite())
+    };
+    Some(Bereich {
+        unten: lies(von)?,
+        oben: lies(bis)?,
+    })
+}
+
+/// Was an einem Suchbereich fehlt, bevor gesucht werden kann.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Mangel {
+    /// Ein Feld ist leer.
+    Fehlt,
+    /// Ein Feld ist keine Zahl.
+    KeineZahl,
+    /// „von“ ist nicht kleiner als „bis“.
+    Verkehrt,
+    /// Eine positive Größe mit „von“ bei null oder darunter.
+    NichtPositiv,
+    /// Ganz außerhalb des Bereichs im Modell.
+    AusserhalbModell(Bereich),
+}
+
+/// Prüft einen Suchbereich an der Zeile. `Ok(Some(b))`: Ein Teil liegt außerhalb des
+/// Modellbereichs `b`; die Suche bleibt im Schnitt.
+pub(crate) fn pruefe_suchbereich(
+    von: &str,
+    bis: &str,
+    info: &GroesseInfo,
+) -> Result<Option<Bereich>, Mangel> {
+    if von.trim().is_empty() || bis.trim().is_empty() {
+        return Err(Mangel::Fehlt);
+    }
+    let s = lies_bereich(von, bis).ok_or(Mangel::KeineZahl)?;
+    if s.unten >= s.oben {
+        return Err(Mangel::Verkehrt);
+    }
+    if info.wertart == protokoll::Wertart::Positiv && s.unten <= 0.0 {
+        return Err(Mangel::NichtPositiv);
+    }
+    let Some(m) = info.bereich else {
+        return Ok(None);
+    };
+    if s.unten.max(m.unten) >= s.oben.min(m.oben) {
+        return Err(Mangel::AusserhalbModell(m));
+    }
+    Ok((s.unten < m.unten || s.oben > m.oben).then_some(m))
+}
+
+impl Mangel {
+    /// Satz an der Zeile: was zu tun ist.
+    pub(crate) fn satz(self, name: &GroesseName) -> String {
+        match self {
+            Self::Fehlt => format!("Suchbereich für {name} angeben"),
+            Self::KeineZahl => {
+                format!("Suchbereich für {name}: „von“ und „bis“ als Zahlen angeben")
+            }
+            Self::Verkehrt => format!("Suchbereich für {name}: „von“ muss kleiner als „bis“ sein"),
+            Self::NichtPositiv => {
+                format!("Suchbereich für {name}: {name} ist positiv, „von“ muss größer als 0 sein")
+            }
+            Self::AusserhalbModell(m) => format!(
+                "Suchbereich für {name} liegt ganz außerhalb des Modellbereichs {}; dort gilt das \
+                 Modell nicht",
+                bereich_text(Some(m))
+            ),
+        }
+    }
+}
+
+/// Vorschlag für einen Suchbereich um den Wert am Arbeitspunkt: Hälfte bis Doppeltes bei
+/// positiven Größen, Wert ± Betrag bei Größen mit Vorzeichen; kein Vorschlag bei 0.
+pub(crate) fn bereich_vorschlag(wert: f64, wertart: protokoll::Wertart) -> Option<Bereich> {
+    if !wert.is_finite() || wert == 0.0 {
+        return None;
+    }
+    match wertart {
+        protokoll::Wertart::Positiv => (wert > 0.0).then(|| Bereich {
+            unten: wert / 2.0,
+            oben: wert * 2.0,
+        }),
+        protokoll::Wertart::MitVorzeichen => Some(Bereich {
+            unten: wert - wert.abs(),
+            oben: wert + wert.abs(),
+        }),
+    }
+}
+
+/// Zahl für ein Eingabefeld: vier geltende Stellen, mit Punkt, ohne Nullen am Ende.
+fn feldzahl(x: f64) -> String {
+    let text = format!("{x:.3e}");
+    text.parse::<f64>().map_or(text, |g| format!("{g}"))
+}
+
+/// Name einer Größe mit ihrer Beschreibung daneben (gedämpft, kürzbar); ohne Platz steht sie
+/// im Titel. Gekürzt wird nur die Beschreibung, nie der Name.
+pub(crate) fn name_mit_beschreibung(name: &GroesseName, beschreibung: &str) -> AnyView {
+    let titel = (!beschreibung.is_empty()).then(|| format!("{name}: {beschreibung}"));
+    let text = (!beschreibung.is_empty()).then(|| {
+        view! { " " <span class="beschreibung">{beschreibung.to_owned()}</span> }
+    });
+    view! { <span class="groesse-name" title=titel><code>{name.to_string()}</code>{text}</span> }
+        .into_any()
+}
+
+/// Handlungen, die ein Fehler der Optimierung an einer Größe anbietet.
+#[derive(Clone, Copy)]
+pub(crate) struct Handlungen {
+    /// Suchbereich aus dem Wert am Arbeitspunkt vorschlagen; `None` ohne Wert.
+    pub(crate) vorschlagen: Signal<Option<Bereich>>,
+    /// Suchbereich setzen.
+    pub(crate) setzen: Callback<Bereich>,
+    /// Die Größe aus der Optimierung nehmen.
+    pub(crate) entfernen: Callback<()>,
+    /// Die Größe als gesucht setzen.
+    pub(crate) gesucht: Callback<()>,
+}
+
+/// Feld „Optimierung“ einer bekannten Größe, solange ein Ziel steht: Haken „optimieren“,
+/// darunter Suchbereich „von“ und „bis“, der Bereich des Modells gedämpft daneben und, was
+/// fehlt, als Satz mit Knopf.
+pub(crate) fn optimieren_zelle(
+    info: &GroesseInfo,
+    wert: ArcRwSignal<String>,
+    variiert: RwSignal<Vec<OptZeile>>,
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
-    /// Gesuchte Größen der Tabelle, aus denen das Ziel gewählt wird.
-    #[prop(into)]
-    gesuchte: Signal<Vec<GroesseName>>,
-    /// Weitere Lastfälle.
-    lastfaelle: RwSignal<Vec<Lastfall>>,
-    /// Punkte des Modells mit ihren bekannten, nicht freien Werten, als Lastfall
-    /// übernehmbar.
-    #[prop(into)]
-    punkte: Signal<Vec<Lastfall>>,
+) -> impl Fn() -> Option<AnyView> + Clone + Send + Sync + use<> {
+    let info = info.clone();
+    move || {
+        if ziel.with(Option::is_none) {
+            return None;
+        }
+        let name = info.name.clone();
+        if !matches!(info.menge, protokoll::Wertemenge::Stetig) {
+            return Some(
+                view! {
+                    <span class="optimieren-hinweis">"diskrete Größen optimiert die Suche noch nicht"</span>
+                }
+                .into_any(),
+            );
+        }
+        let waehlbar = info.art == protokoll::Art::Waehlbar;
+        let titel = (!waehlbar).then(|| {
+            format!(
+                "{name} ist nicht als wählbar beschrieben; die Suche verändert sie trotzdem, \
+                 wenn der Haken sitzt."
+            )
+        });
+        let (lesen, schreiben) = (name.clone(), name.clone());
+        let modell = info.bereich;
+        let haken = view! {
+            <label class="optimieren-haken" class:nicht-waehlbar=!waehlbar title=titel>
+                <input
+                    type="checkbox"
+                    aria-label=format!("{name} optimieren")
+                    prop:checked=move || variiert.with(|v| v.iter().any(|o| o.groesse == lesen))
+                    on:change:target=move |ev| {
+                        let an = ev.target().checked();
+                        variiert.update(|v| {
+                            v.retain(|o| o.groesse != schreiben);
+                            if an {
+                                v.push(OptZeile::neu(&Optimiert::ohne_bereich(schreiben.clone()), modell));
+                            }
+                        });
+                    }
+                />
+                " optimieren"
+            </label>
+        };
+        let felder = {
+            let info = info.clone();
+            let wert = wert.clone();
+            move || {
+                let zeile =
+                    variiert.with(|v| v.iter().find(|o| o.groesse == info.name).cloned())?;
+                Some(suchbereich_felder(&info, &zeile, &wert))
+            }
+        };
+        Some(view! { {haken} {felder} }.into_any())
+    }
+}
+
+/// Felder „von“ und „bis“ einer optimierten Größe mit Modellbereich, Satz und Knopf.
+fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<String>) -> AnyView {
+    let name = info.name.clone();
+    let (von, bis) = (zeile.von.clone(), zeile.bis.clone());
+    let modell = info.bereich.map_or_else(
+        || "Modell: ohne Bereich".to_owned(),
+        |b| format!("Modell: {}", bereich_text(Some(b))),
+    );
+    let pruefung = {
+        let (von, bis, info) = (von.clone(), bis.clone(), info.clone());
+        Memo::new(move |_| von.with(|v| bis.with(|b| pruefe_suchbereich(v, b, &info))))
+    };
+    let wertart = info.wertart;
+    let vorschlag = {
+        let wert = wert.clone();
+        Memo::new(move |_| {
+            wert.with(|t| t.trim().parse::<f64>().ok())
+                .and_then(|x| bereich_vorschlag(x, wertart))
+        })
+    };
+    let setze = {
+        let (von, bis) = (von.clone(), bis.clone());
+        move |b: Bereich| {
+            von.set(feldzahl(b.unten));
+            bis.set(feldzahl(b.oben));
+        }
+    };
+    let ohne_wert = {
+        let wert = wert.clone();
+        move || wert.with(|t| t.trim().is_empty())
+    };
+    let (v_lesen, v_schreiben) = (von.clone(), von);
+    let (b_lesen, b_schreiben) = (bis.clone(), bis);
+    let fehlt = move || pruefung.with(Result::is_err);
+    let n_satz = name.clone();
+    view! {
+        <span class="suchbereich" class:fehlt=fehlt>
+            <label>
+                " von "
+                <input
+                    class="suchbereich-von"
+                    aria-label=format!("Suchbereich von {name}, von")
+                    size="7"
+                    prop:value=move || v_lesen.get()
+                    on:input:target=move |ev| v_schreiben.set(ev.target().value())
+                />
+            </label>
+            <label>
+                " bis "
+                <input
+                    class="suchbereich-bis"
+                    aria-label=format!("Suchbereich von {name}, bis")
+                    size="7"
+                    prop:value=move || b_lesen.get()
+                    on:input:target=move |ev| b_schreiben.set(ev.target().value())
+                />
+            </label>
+            " " <span class="modellbereich">{modell}</span>
+        </span>
+        {move || {
+            let satz = match pruefung.get() {
+                Ok(None) => None,
+                Ok(Some(m)) => Some((
+                    format!(
+                        "Ein Teil des Suchbereichs liegt außerhalb des Modellbereichs {}; die Suche \
+                         bleibt im Modellbereich.",
+                        bereich_text(Some(m))
+                    ),
+                    false,
+                )),
+                Err(m) => Some((m.satz(&n_satz), true)),
+            }?;
+            let knopf = (satz.1 && pruefung.get() == Err(Mangel::Fehlt)).then(|| match vorschlag.get() {
+                Some(b) => {
+                    let setze = setze.clone();
+                    let titel = format!("{} … {}", crate::format::kurz(b.unten), crate::format::kurz(b.oben));
+                    view! {
+                        " "
+                        <button type="button" class="bereich-vorschlag" title=titel on:click=move |_| setze(b)>
+                            "Vorschlag"
+                        </button>
+                    }
+                    .into_any()
+                }
+                None => view! {
+                    <span class="rest">" Ohne Wert am Arbeitspunkt gibt es keinen Vorschlag: „von“ und „bis“ eintippen."</span>
+                }
+                .into_any(),
+            });
+            Some(view! {
+                <p class="suchbereich-satz" class:fehler-satz=satz.1>{satz.0} {knopf}</p>
+            })
+        }}
+        {move || ohne_wert().then(|| view! { <p class="rest">"Ohne Wert: Start aus dem Raster."</p> })}
+    }
+    .into_any()
+}
+
+/// Was vor dem Suchen fehlt, als Teile des Satzes „Es fehlt: …“.
+fn was_fehlt(
+    ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
+    bekannte: Signal<Vec<GroesseInfo>>,
+    variiert: RwSignal<Vec<OptZeile>>,
+) -> Memo<Vec<String>> {
+    Memo::new(move |_| {
+        let mut fehlt = Vec::new();
+        if ziel.with(Option::is_none) {
+            fehlt.push("Ziel".to_owned());
+            return fehlt;
+        }
+        let bekannte = bekannte.get();
+        let mut optimiert = 0;
+        variiert.with(|v| {
+            for o in v {
+                let Some(info) = bekannte.iter().find(|i| i.name == o.groesse) else {
+                    continue;
+                };
+                optimiert += 1;
+                let geprueft = o
+                    .von
+                    .with(|von| o.bis.with(|bis| pruefe_suchbereich(von, bis, info)));
+                match geprueft {
+                    Ok(_) => {}
+                    Err(Mangel::Fehlt) => fehlt.push(format!("Suchbereich für {}", o.groesse)),
+                    Err(_) => fehlt.push(format!("gültiger Suchbereich für {}", o.groesse)),
+                }
+            }
+        });
+        if optimiert == 0 {
+            fehlt.insert(
+                0,
+                "mindestens eine optimierte Größe (Haken „optimieren“ an einer bekannten Größe)"
+                    .to_owned(),
+            );
+        }
+        fehlt
+    })
+}
+
+/// Zeile „Ziel: …“ mit Richtung; ohne Ziel ein Satz, was es bewirkt.
+#[component]
+fn ZielZeile(
+    ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
+    gesuchte: Signal<Vec<GroesseInfo>>,
+    fehler: Memo<Option<BestesFehler>>,
 ) -> impl IntoView {
-    let stand = use_context::<BestesStand>();
-    let fehler = Memo::new(move |_| stand.and_then(|s| s.fehler.get()));
     let ziel_name =
         move || ziel.with(|z| z.as_ref().map(|(g, _)| g.to_string()).unwrap_or_default());
     let richtung = move || ziel.with(|z| z.as_ref().map_or(Zielrichtung::Kleinstes, |(_, r)| *r));
     let optionen = move || {
         let gewaehlt = ziel_name();
-        let mut namen = gesuchte.get();
-        // Ein Ziel, das nicht (mehr) gesucht ist, bleibt wählbar; der Fehler sagt es.
-        if !gewaehlt.is_empty() && !namen.iter().any(|g| g.als_str() == gewaehlt) {
-            namen.push(GroesseName::neu(&gewaehlt));
-        }
-        namen
+        let mut infos: Vec<(GroesseName, String)> = gesuchte
+            .get()
             .into_iter()
-            .map(|g| {
+            .map(|i| (i.name, i.beschreibung))
+            .collect();
+        // Ein Ziel, das nicht (mehr) gesucht ist, bleibt wählbar; der Fehler sagt es.
+        if !gewaehlt.is_empty() && !infos.iter().any(|(g, _)| g.als_str() == gewaehlt) {
+            infos.push((GroesseName::neu(&gewaehlt), String::new()));
+        }
+        infos
+            .into_iter()
+            .map(|(g, b)| {
                 let t = g.to_string();
                 let ist = t == gewaehlt;
-                view! { <option value=t.clone() selected=ist>{t.clone()}</option> }
+                let text = if b.is_empty() {
+                    t.clone()
+                } else {
+                    format!("{t} ({b})")
+                };
+                view! { <option value=t.clone() selected=ist>{text}</option> }
             })
             .collect_view()
     };
@@ -323,25 +701,23 @@ pub(crate) fn SuchEingabe(
             }
         });
     };
-    // Fehler der Frage zeigt die gewöhnliche Antwort; die einer Größe ihre Zeile.
     let satz_fehler = view! {
         <FehlerSatz passt=|f: &BestesFehler| {
             !matches!(f, BestesFehler::Frage(_)) && betroffene_groesse(f).is_none()
         }/>
     };
     view! {
-        <h3>"Bestes suchen"</h3>
         <div class="ziel" class:fehler=move || fehler.with(|f| f.as_ref().is_some_and(|f| {
             matches!(f, BestesFehler::ZielNichtGesucht { .. } | BestesFehler::ZielOhneFreie { .. } | BestesFehler::KeineFreieGroesse)
         }))>
             <label>
-                "Ziel "
+                "Ziel: "
                 <select
                     aria-label="Ziel"
                     prop:value=ziel_name
                     on:change:target=move |ev| setze_ziel(ev.target().value())
                 >
-                    <option value="" selected=move || ziel.with(Option::is_none)>"– keins –"</option>
+                    <option value="" selected=move || ziel.with(Option::is_none)>"keins"</option>
                     {optionen}
                 </select>
             </label>
@@ -357,14 +733,101 @@ pub(crate) fn SuchEingabe(
                         <option value=Zielrichtung::Kleinstes.als_wort() selected=r == Zielrichtung::Kleinstes>"kleinstes"</option>
                         <option value=Zielrichtung::Groesstes.als_wort() selected=r == Zielrichtung::Groesstes>"größtes"</option>
                     </select>
-                    <span class="rest">" Haken „frei“ an bekannten Größen setzen; die Suche verändert nur sie."</span>
                 }
+            })}
+            {move || ziel.with(Option::is_none).then(|| view! {
+                <span class="rest">" Mit einem Ziel sucht die Optimierung die besten Werte der Größen, die du optimierst."</span>
             })}
             {satz_fehler}
         </div>
-        {move || ziel.with(Option::is_some).then(|| view! {
-            <LastfallWahl lastfaelle punkte fehler/>
-        })}
+    }
+}
+
+/// Abschnitt „Optimierung“ in der Frage: Ziel, optimierte Größen mit Suchbereich, Lastfälle,
+/// Knopf „Bestes suchen“ und ein kurzer Hinweis. Ohne Ziel eine Zeile.
+#[component]
+pub(crate) fn SuchEingabe(
+    /// Ziel und Richtung.
+    ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
+    /// Gesuchte Größen der Tabelle, aus denen das Ziel gewählt wird.
+    #[prop(into)]
+    gesuchte: Signal<Vec<GroesseInfo>>,
+    /// Bekannte Größen der Tabelle mit ihren Angaben.
+    #[prop(into)]
+    bekannte: Signal<Vec<GroesseInfo>>,
+    /// Optimierte Größen.
+    variiert: RwSignal<Vec<OptZeile>>,
+    /// Weitere Lastfälle.
+    lastfaelle: RwSignal<Vec<Lastfall>>,
+    /// Punkte des Modells mit ihren bekannten, nicht optimierten Werten, als Lastfall
+    /// übernehmbar.
+    #[prop(into)]
+    punkte: Signal<Vec<Lastfall>>,
+    /// Startet die Suche.
+    suchen: Callback<()>,
+) -> impl IntoView {
+    let stand = use_context::<BestesStand>();
+    let fehler = Memo::new(move |_| stand.and_then(|s| s.fehler.get()));
+    let fehlt = was_fehlt(ziel, bekannte, variiert);
+    let ziel_zeile = view! { <ZielZeile ziel gesuchte fehler/> };
+    let liste = move || {
+        ziel.with(Option::is_some).then(|| {
+            let zeilen = move || {
+                let bekannte = bekannte.get();
+                variiert
+                    .get()
+                    .into_iter()
+                    .filter_map(|o| {
+                        let info = bekannte.iter().find(|i| i.name == o.groesse)?.clone();
+                        Some(optimiert_eintrag(&info, &o, variiert))
+                    })
+                    .collect_view()
+            };
+            let leer = move || {
+                let bekannte = bekannte.get();
+                variiert.with(|v| !v.iter().any(|o| bekannte.iter().any(|i| i.name == o.groesse)))
+            };
+            view! {
+                <h4>"Optimierte Größen"</h4>
+                <ul class="optimiert">{zeilen}</ul>
+                {move || leer().then(|| view! {
+                    <p class="rest">"Noch keine: Setze den Haken „optimieren“ an einer bekannten Größe."</p>
+                })}
+                <h4>"Lastfälle"</h4>
+                <LastfallWahl lastfaelle punkte fehler/>
+            }
+        })
+    };
+    let knopf = move || {
+        ziel.with(Option::is_some).then(|| {
+            view! {
+                <p class="suchen">
+                    <button
+                        type="button"
+                        class="bestes-suchen"
+                        prop:disabled=move || fehlt.with(|f| !f.is_empty())
+                        on:click=move |_| suchen.run(())
+                    >"Bestes suchen"</button>
+                    {move || fehlt.with(|f| (!f.is_empty()).then(|| view! {
+                        <span class="es-fehlt">{format!(" Es fehlt: {}", f.join(", "))}</span>
+                    }))}
+                </p>
+                <details class="optimierung-hinweis">
+                    <summary>"Was die Optimierung tut"</summary>
+                    <p>"Ziel: die gesuchte Größe, die möglichst klein oder groß werden soll."</p>
+                    <p>"Optimierte Größen: bekannte Größen, die die Suche innerhalb ihres Suchbereichs verändern darf; alle anderen bleiben, wie sie sind. Die Suche startet von einem Raster im Suchbereich und, wenn er Werte hat, vom Arbeitspunkt."</p>
+                    <p>"Nachweise: Jeder gewählte Nachweis muss am Ergebnis in jedem Lastfall gelten. Das Ergebnis ist ein Vorschlag; nichts ändert sich, bis du ihn übernimmst."</p>
+                </details>
+            }
+        })
+    };
+    view! {
+        <section class="optimierung">
+            <h3>"Optimierung"</h3>
+            {ziel_zeile}
+            {liste}
+            {knopf}
+        </section>
     }
 }
 
@@ -400,7 +863,7 @@ fn LastfallWahl(
     };
     view! {
         <div class="lastfaelle">
-            <p class="rest">"Lastfälle: Der Arbeitspunkt ist der erste; jeder weitere ändert bekannte, nicht freie Größen. Die Nachweise gelten in allen."</p>
+            <p class="rest">"Der Arbeitspunkt ist der erste Lastfall; jeder weitere ändert bekannte, nicht optimierte Größen. Die Nachweise gelten in allen."</p>
             <ul>
                 <For each=move || lastfaelle.get() key=|l| l.als_wert() let(l)>
                     {
@@ -466,67 +929,110 @@ fn LastfallWahl(
     }
 }
 
-/// Haken „frei“ einer bekannten Größe, solange ein Ziel steht. Diskrete Größen haben ihn
-/// nicht; bei anderen Arten als „wählbar“ steht ein Hinweis daneben.
-pub(crate) fn frei_haken(
+/// Eintrag der Liste optimierter Größen: Name mit Beschreibung, Suchbereich oder was fehlt,
+/// „entfernen“.
+fn optimiert_eintrag(
     info: &GroesseInfo,
-    variiert: RwSignal<Vec<GroesseName>>,
-    ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
-) -> impl Fn() -> Option<AnyView> + Clone + Send + Sync + use<> {
-    let name = info.name.clone();
-    let diskret = !matches!(info.menge, protokoll::Wertemenge::Stetig);
-    let waehlbar = info.art == protokoll::Art::Waehlbar;
-    move || {
-        ziel.with(Option::is_some).then(|| {
-            if diskret {
-                return view! {
-                    <span class="frei-hinweis">"diskrete Größen sucht die Optimierung noch nicht"</span>
-                }
-                .into_any();
-            }
-            let (lesen, schreiben) = (name.clone(), name.clone());
-            // Hinweis bei anderen Arten als „wählbar“: blass, der Satz im Titel.
-            let titel = (!waehlbar).then(|| {
-                format!(
-                    "{name} ist nicht als wählbar beschrieben; die Suche verändert sie trotzdem, \
-                     wenn der Haken sitzt."
-                )
-            });
-            view! {
-                <label class="frei-haken" class:nicht-waehlbar=!waehlbar title=titel>
-                    <input
-                        type="checkbox"
-                        aria-label=format!("{name} frei")
-                        prop:checked=move || variiert.with(|v| v.contains(&lesen))
-                        on:change:target=move |ev| {
-                            let an = ev.target().checked();
-                            variiert.update(|v| {
-                                v.retain(|g| *g != schreiben);
-                                if an {
-                                    v.push(schreiben.clone());
-                                }
-                            });
-                        }
-                    />
-                    " frei"
-                </label>
-            }
-            .into_any()
+    o: &OptZeile,
+    variiert: RwSignal<Vec<OptZeile>>,
+) -> AnyView {
+    let name = o.groesse.clone();
+    let (von, bis) = (o.von.clone(), o.bis.clone());
+    let info_p = info.clone();
+    let einheit = info.einheit.clone();
+    let stand = move || {
+        let n = info_p.name.clone();
+        von.with(|v| {
+            bis.with(|b| match pruefe_suchbereich(v, b, &info_p) {
+                Ok(_) => (
+                    format!("{} … {} {}", v.trim(), b.trim(), einheit)
+                        .trim_end()
+                        .to_owned(),
+                    false,
+                ),
+                Err(m) => (m.satz(&n), true),
+            })
         })
+    };
+    let weg = name.clone();
+    view! {
+        <li>
+            {name_mit_beschreibung(&name, &info.beschreibung)}
+            ": "
+            {move || {
+                let (text, fehlt) = stand();
+                view! { <span class:fehler-satz=fehlt>{text}</span> }
+            }}
+            " "
+            <button type="button" class="entfernen" on:click=move |_| variiert.update(|v| v.retain(|o| o.groesse != weg))>
+                "entfernen"
+            </button>
+        </li>
+    }
+    .into_any()
+}
+
+/// Satz eines Fehlers des Baus, wenn er diese Größe betrifft, mit den Knöpfen, die ihn
+/// beheben.
+pub(crate) fn fehler_an_groesse(name: GroesseName, handlungen: Handlungen) -> impl IntoView {
+    view! {
+        <FehlerSatz
+            passt=move |f: &BestesFehler| betroffene_groesse(f) == Some(&name)
+            handlungen=handlungen
+        />
     }
 }
 
-/// Satz eines Fehlers des Baus, wenn er diese Größe betrifft.
-pub(crate) fn fehler_an_groesse(name: GroesseName) -> impl IntoView {
-    view! { <FehlerSatz passt=move |f: &BestesFehler| betroffene_groesse(f) == Some(&name)/> }
+/// Knöpfe zu einem Fehler an einer Größe: Suchbereich vorschlagen, aus der Optimierung
+/// nehmen, als gesucht setzen.
+fn fehler_knoepfe(f: &BestesFehler, h: Handlungen) -> AnyView {
+    let vorschlagen = || {
+        h.vorschlagen.get_untracked().map(|b| {
+            let titel = format!("{} … {}", kurz(b.unten), kurz(b.oben));
+            view! {
+                " "
+                <button type="button" class="bereich-vorschlag" title=titel on:click=move |_| h.setzen.run(b)>
+                    "Suchbereich vorschlagen"
+                </button>
+            }
+        })
+    };
+    let nehmen = || {
+        view! {
+            " "
+            <button type="button" class="aus-optimierung" on:click=move |_| h.entfernen.run(())>
+                "aus der Optimierung nehmen"
+            </button>
+        }
+    };
+    match f {
+        BestesFehler::FreieOhneBereich { .. }
+        | BestesFehler::SuchbereichUngueltig { .. }
+        | BestesFehler::SuchbereichNichtPositiv { .. } => {
+            view! { {vorschlagen()} {nehmen()} }.into_any()
+        }
+        BestesFehler::SuchbereichAusserhalbModell { .. }
+        | BestesFehler::SuchbereichDoppelt { .. }
+        | BestesFehler::FreieNichtBekannt { .. }
+        | BestesFehler::FreieDiskret { .. } => nehmen().into_any(),
+        BestesFehler::ZielNichtGesucht { .. } => view! {
+            " "
+            <button type="button" class="als-gesucht" on:click=move |_| h.gesucht.run(())>
+                "Ziel als gesucht setzen"
+            </button>
+        }
+        .into_any(),
+        _ => ().into_any(),
+    }
 }
 
-/// Satz des Fehlers des Baus, wenn `passt` ihn hier haben will. Wartet auf das Ergebnis der
-/// Suche in eigener Grenze, damit die Frage darum nicht neu entsteht und das Hydrieren
-/// dieselbe Gestalt findet.
+/// Satz des Fehlers des Baus, wenn `passt` ihn hier haben will, mit Knöpfen, wenn
+/// `handlungen` sie anbietet. Wartet auf das Ergebnis der Suche in eigener Grenze, damit die
+/// Frage darum nicht neu entsteht und das Hydrieren dieselbe Gestalt findet.
 #[component]
 fn FehlerSatz(
     passt: impl Fn(&BestesFehler) -> bool + Clone + Send + Sync + 'static,
+    #[prop(optional)] handlungen: Option<Handlungen>,
 ) -> impl IntoView {
     let stand = use_context::<BestesStand>();
     view! {
@@ -541,8 +1047,10 @@ fn FehlerSatz(
                         },
                         None => None,
                     };
-                    f.filter(|f| passt(f))
-                        .map(|f| view! { <p class="fehler-satz">{f.to_string()}</p> })
+                    f.filter(|f| passt(f)).map(|f| {
+                        let knoepfe = handlungen.map(|h| fehler_knoepfe(&f, h));
+                        view! { <p class="fehler-satz">{f.to_string()} {knoepfe}</p> }
+                    })
                 })
             }}
         </Transition>
@@ -593,18 +1101,59 @@ fn rand_wort(r: Rand) -> &'static str {
     }
 }
 
+/// Name einer Größe der Antwort mit ihrer Beschreibung in Klammern, etwa „eps (Dehnung)“.
+fn benannt(a: &BestesAntwort, name: &GroesseName) -> String {
+    match a.verzeichnis.groesse(name) {
+        Some(g) if !g.beschreibung.is_empty() => format!("{name} ({})", g.beschreibung),
+        _ => name.to_string(),
+    }
+}
+
+/// Einheit einer Größe der Antwort.
+fn einheit_von<'a>(a: &'a BestesAntwort, name: &GroesseName) -> &'a str {
+    a.verzeichnis
+        .groesse(name)
+        .map_or("", |g| g.einheit.as_str())
+}
+
+/// Aufzählung „a, b und c“.
+fn aufzaehlung(namen: &[String]) -> String {
+    match namen.split_last() {
+        None => String::new(),
+        Some((letzter, [])) => letzter.clone(),
+        Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
+    }
+}
+
+/// Änderung in Prozent, „unverändert“ unter einem halben Promille; ohne Bezug leer.
+fn aenderung(vorher: f64, nachher: f64) -> String {
+    if vorher == 0.0 {
+        return if nachher == 0.0 {
+            "unverändert".to_owned()
+        } else {
+            zahl(nachher - vorher)
+        };
+    }
+    let p = (nachher / vorher - 1.0) * 100.0;
+    if p.abs() < 0.05 {
+        "unverändert".to_owned()
+    } else {
+        format!("{}{} %", if p < 0.0 { "−" } else { "+" }, kurz(p.abs()))
+    }
+}
+
 /// Kopf des Vorschlags: Ziel vorher und nachher mit Änderung, Güte und Lösungen.
 fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
-    let einheit = a
-        .verzeichnis
-        .groesse(&a.ziel)
-        .map_or("", |g| g.einheit.as_str());
+    let einheit = einheit_von(a, &a.ziel);
     if let BestesErgebnis::NichtErfuellbar { .. } = a.ergebnis {
+        let vorher = v
+            .ziel_vorher
+            .map(|x| format!(" (Arbeitspunkt {})", mit_einheit(x, einheit)))
+            .unwrap_or_default();
         return format!(
-            "Ort kleinster Verletzung: {} {} (Arbeitspunkt {}), {}, {} Lösungen",
-            a.ziel,
+            "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Lösungen",
+            benannt(a, &a.ziel),
             mit_einheit(v.ziel_nachher, einheit),
-            mit_einheit(v.ziel_vorher, einheit),
             v.guete,
             v.loesungen
         );
@@ -641,42 +1190,130 @@ fn start_satz(a: &BestesAntwort, v: &Vorschlag) -> String {
     )
 }
 
-/// Kopf eines Vorschlags: Ziel vorher und nachher, die Änderung ohne Wertung.
+/// Kopf eines Vorschlags: Ziel vorher und nachher, die Änderung ohne Wertung; ohne Wert am
+/// Arbeitspunkt nur das Ziel am Vorschlag.
 fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
-    let einheit = a
-        .verzeichnis
-        .groesse(&a.ziel)
-        .map_or("", |g| g.einheit.as_str());
-    let ziel = &a.ziel;
-    let aenderung = if v.ziel_vorher == 0.0 {
-        String::new()
-    } else {
-        let p = (v.ziel_nachher / v.ziel_vorher - 1.0) * 100.0;
-        format!(" ({}{} %)", if p < 0.0 { "−" } else { "+" }, kurz(p.abs()))
-    };
+    let einheit = einheit_von(a, &a.ziel);
+    let ziel = benannt(a, &a.ziel);
     let loesungen = format!("{} Lösungen", v.loesungen);
+    let nachher = mit_einheit(v.ziel_nachher, einheit);
+    let Some(vorher) = v.ziel_vorher else {
+        return format!("Vorschlag: {ziel} {nachher}, {}, {loesungen}", v.guete);
+    };
     if keine_verbesserung(v) {
         return format!(
-            "Keine Verbesserung: {ziel} bleibt bei {}, {}, {} Schritte, {loesungen}",
-            mit_einheit(v.ziel_vorher, einheit),
+            "Keine Verbesserung: {ziel} bleibt bei {}, {}, {loesungen}",
+            mit_einheit(vorher, einheit),
             v.guete,
-            v.schritte
         );
     }
     format!(
-        "Vorschlag: {ziel} {} → {}{aenderung}, {}, {loesungen}",
-        mit_einheit(v.ziel_vorher, einheit),
-        mit_einheit(v.ziel_nachher, einheit),
+        "Vorschlag: {ziel} {} → {nachher} ({}), {}, {loesungen}",
+        mit_einheit(vorher, einheit),
+        aenderung(vorher, v.ziel_nachher),
         v.guete
     )
 }
 
-/// Ziel praktisch gleich und Ort nicht verschoben.
+/// Ziel praktisch gleich und Ort nicht verschoben; ohne Wert am Arbeitspunkt nie.
 fn keine_verbesserung(v: &Vorschlag) -> bool {
     let gleich = |a: f64, b: f64| (a - b).abs() <= 1e-6 * a.abs().max(b.abs()).max(1e-300);
     v.zulaessig
-        && gleich(v.ziel_vorher, v.ziel_nachher)
-        && v.frei.iter().all(|f| gleich(f.vorher, f.nachher))
+        && v.ziel_vorher.is_some_and(|z| gleich(z, v.ziel_nachher))
+        && v.frei
+            .iter()
+            .all(|f| f.vorher.is_some_and(|x| gleich(x, f.nachher)))
+}
+
+/// Sätze zu den Starts: ob alle beim selben Ziel enden, ob die optimierten Größen dort
+/// eindeutig sind und, bei mehreren Ergebnissen, wo das nächste liegt.
+fn starts_saetze(a: &BestesAntwort, v: &Vorschlag) -> Vec<String> {
+    let Guete::BestesVonStarts {
+        starts,
+        gelaufen,
+        zulaessig,
+        verschiedene,
+    } = v.guete;
+    let mut saetze = Vec::new();
+    let einheit = einheit_von(a, &a.ziel);
+    match verschiedene {
+        1 if starts > 1 => saetze.push(if zulaessig == starts {
+            format!("Bestes von {starts} Starts, alle enden beim selben Ziel.")
+        } else {
+            format!(
+                "Bestes von {starts} Starts ({gelaufen} lösbar, {zulaessig} zulässig), alle \
+                 zulässigen enden beim selben Ziel."
+            )
+        }),
+        0 | 1 => {}
+        n => {
+            let naechstes = v
+                .weitere
+                .first()
+                .map(|x| {
+                    format!(
+                        ", das nächste liegt bei {} = {}",
+                        a.ziel,
+                        mit_einheit(*x, einheit)
+                    )
+                })
+                .unwrap_or_default();
+            saetze.push(format!(
+                "{n} verschiedene Ergebnisse aus {starts} Starts{naechstes}."
+            ));
+        }
+    }
+    let bindende: Vec<String> = match &a.ergebnis {
+        BestesErgebnis::Gefunden { bindend, .. } => bindend
+            .iter()
+            .filter_map(|b| match b {
+                Bindend::Nachweis { block, .. } => Some(block.to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let rand = matches!(&a.ergebnis, BestesErgebnis::Gefunden { bindend, .. }
+        if bindend.iter().any(|b| matches!(b, Bindend::Rand { .. })));
+    let mehrdeutig: Vec<String> = v.mehrdeutig.iter().map(ToString::to_string).collect();
+    let alle = !v.mehrdeutig.is_empty() && v.mehrdeutig.len() == v.frei.len();
+    if alle && !bindende.is_empty() && !rand {
+        // Das Ziel hängt am Nachweis, nicht an den optimierten Größen.
+        let optimiert: Vec<String> = v.frei.iter().map(|f| f.groesse.to_string()).collect();
+        let koennen = if optimiert.len() == 1 {
+            "kann"
+        } else {
+            "können"
+        };
+        saetze.push(format!(
+            "{} ist durch {} begrenzt; {} {koennen} das nicht weiter verbessern.",
+            benannt(a, &a.ziel),
+            aufzaehlung(&bindende),
+            aufzaehlung(&optimiert)
+        ));
+    }
+    if !mehrdeutig.is_empty() {
+        let gezeigt = if v.ziel_vorher.is_some() {
+            "gezeigt ist der Ort, der dem Arbeitspunkt am nächsten liegt"
+        } else {
+            "gezeigt ist der Ort des ersten Starts, der dort endete"
+        };
+        let ist = if mehrdeutig.len() == 1 { "ist" } else { "sind" };
+        saetze.push(format!(
+            "Die optimierten Größen {ist} dort nicht eindeutig bestimmt ({}); {gezeigt}.",
+            aufzaehlung(&mehrdeutig)
+        ));
+    }
+    saetze
+}
+
+/// „am oberen Rand des Suchbereichs“ oder „… des Modellbereichs“.
+fn rand_text(r: Rand, herkunft: Randherkunft) -> String {
+    let von = match herkunft {
+        Randherkunft::Modell => "Modellbereichs",
+        Randherkunft::Frage => "Suchbereichs",
+    };
+    format!("am {} Rand des {von}", rand_wort(r))
 }
 
 /// Ein Satz je bindendem Ding.
@@ -711,17 +1348,19 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
         Bindend::Rand {
             groesse,
             rand,
+            herkunft,
             wert,
             preis: p,
         } => {
-            let einheit = a
-                .verzeichnis
-                .groesse(groesse)
-                .map_or("", |g| g.einheit.as_str());
+            let woher = match herkunft {
+                Randherkunft::Frage => "; der Rand kommt aus dem Suchbereich der Frage",
+                Randherkunft::Modell => "; der Rand kommt aus dem Bereich im Modell",
+            };
             format!(
-                "{groesse} liegt am {} Rand {}: {}",
-                rand_wort(*rand),
-                mit_einheit(*wert, einheit),
+                "{} liegt {} {}{woher}: {}",
+                benannt(a, groesse),
+                rand_text(*rand, *herkunft),
+                mit_einheit(*wert, einheit_von(a, groesse)),
                 preis(&GroesseName::neu("Rand"), *p)
             )
         }
@@ -748,32 +1387,32 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
     }
 }
 
-/// Zeilen der Tabelle der freien Größen: vorher, nachher, Änderung, Rand.
-fn freie_zeilen(a: &BestesAntwort, v: &Vorschlag) -> AnyView {
+/// Zeilen der Tabelle der optimierten Größen: Name mit Beschreibung, vorher (wenn es einen
+/// Arbeitspunkt gab), nachher, Änderung, Rand.
+fn freie_zeilen(a: &BestesAntwort, v: &Vorschlag, mit_vorher: bool) -> AnyView {
     v.frei
         .iter()
         .map(|f| {
-            let einheit = a
-                .verzeichnis
-                .groesse(&f.groesse)
-                .map_or_else(String::new, |g| g.einheit.clone());
-            let aenderung = if f.vorher == 0.0 {
-                zahl(f.nachher - f.vorher)
-            } else {
-                let p = (f.nachher / f.vorher - 1.0) * 100.0;
-                format!("{}{} %", if p < 0.0 { "−" } else { "+" }, kurz(p.abs()))
+            let info = a.verzeichnis.groesse(&f.groesse);
+            let einheit = info.map_or_else(String::new, |g| g.einheit.clone());
+            let beschreibung = info.map_or("", |g| g.beschreibung.as_str());
+            let (vorher, aend) = match f.vorher {
+                Some(x) => (zahl(x), aenderung(x, f.nachher)),
+                None => (String::new(), String::new()),
             };
+            let vorher = mit_vorher.then(|| view! { <td class="zahl">{vorher}</td> });
+            let aend = mit_vorher.then(|| view! { <td class="zahl">{aend}</td> });
             let rand = f
                 .am_rand
-                .map(|r| format!("am {} Rand", rand_wort(r)))
+                .map(|r| rand_text(r.rand, r.herkunft))
                 .unwrap_or_default();
             view! {
                 <tr class:am-rand=f.am_rand.is_some()>
-                    <td class="name">{f.groesse.to_string()}</td>
+                    <td class="name">{name_mit_beschreibung(&f.groesse, beschreibung)}</td>
                     <td>{einheit}</td>
-                    <td class="zahl">{zahl(f.vorher)}</td>
+                    {vorher}
                     <td class="zahl">{zahl(f.nachher)}</td>
-                    <td class="zahl">{aenderung}</td>
+                    {aend}
                     <td class="rand">{rand}</td>
                 </tr>
             }
@@ -870,7 +1509,12 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
             "vorschlag offen",
         ),
     };
-    let zeilen = freie_zeilen(a, v);
+    let mit_vorher = v.frei.iter().any(|f| f.vorher.is_some());
+    let zeilen = freie_zeilen(a, v, mit_vorher);
+    let saetze = starts_saetze(a, v)
+        .into_iter()
+        .map(|t| view! { <p class="starts-satz">{t}</p> })
+        .collect_view();
     let listen = listen(a, v);
     let werte: Vec<(GroesseName, f64)> = v
         .frei
@@ -901,10 +1545,17 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
                 <p class="start-unzulaessig">{start_satz(a, v)}</p>
             })}
             <p class="kopf">{kopf(a, v)}</p>
+            {saetze}
             {hinweis.map(|h| view! { <p class="rest">{h}</p> })}
             <table class="frei">
                 <thead>
-                    <tr><th>"freie Größe"</th><th>"Einheit"</th><th>"vorher"</th><th>"nachher"</th><th>"Änderung"</th><th></th></tr>
+                    <tr>
+                        <th>"optimierte Größe"</th><th>"Einheit"</th>
+                        {mit_vorher.then(|| view! { <th>"vorher"</th> })}
+                        <th>"nachher"</th>
+                        {mit_vorher.then(|| view! { <th>"Änderung"</th> })}
+                        <th></th>
+                    </tr>
                 </thead>
                 <tbody>{zeilen}</tbody>
             </table>

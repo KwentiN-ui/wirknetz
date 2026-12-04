@@ -595,6 +595,39 @@ pub enum BestesFehler {
     },
 }
 
+impl BestesFehler {
+    /// Satz der Fehler eines Lastfalls.
+    fn lastfall_satz(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LastfallBelegtFreie { lastfall, groesse } => write!(
+                f,
+                "Lastfall {lastfall} belegt die optimierte Größe {groesse}; ein Lastfall ändert \
+                 nur bekannte, nicht optimierte Größen."
+            ),
+            Self::LastfallBelegtUnbekannte { lastfall, groesse } => write!(
+                f,
+                "Lastfall {lastfall} belegt {groesse}, das in der Frage nicht bekannt ist."
+            ),
+            Self::LastfallUnlesbar {
+                lastfall,
+                groesse,
+                eingabe,
+            } => write!(
+                f,
+                "Lastfall {lastfall}: „{eingabe}“ ist keine Zahl für {groesse}."
+            ),
+            Self::LastfallDoppelt { lastfall } => {
+                write!(f, "Zwei Lastfälle heißen {lastfall}.")
+            }
+            Self::LastfallNichtLoesbar { lastfall, fehler } => write!(
+                f,
+                "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}"
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl fmt::Display for BestesFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -677,30 +710,11 @@ impl fmt::Display for BestesFehler {
                     "Ein Nachweis ist am Arbeitspunkt nicht auswertbar: {text}"
                 )
             }
-            Self::LastfallBelegtFreie { lastfall, groesse } => write!(
-                f,
-                "Lastfall {lastfall} belegt die optimierte Größe {groesse}; ein Lastfall ändert \
-                 nur bekannte, nicht optimierte Größen."
-            ),
-            Self::LastfallBelegtUnbekannte { lastfall, groesse } => write!(
-                f,
-                "Lastfall {lastfall} belegt {groesse}, das in der Frage nicht bekannt ist."
-            ),
-            Self::LastfallUnlesbar {
-                lastfall,
-                groesse,
-                eingabe,
-            } => write!(
-                f,
-                "Lastfall {lastfall}: „{eingabe}“ ist keine Zahl für {groesse}."
-            ),
-            Self::LastfallDoppelt { lastfall } => {
-                write!(f, "Zwei Lastfälle heißen {lastfall}.")
-            }
-            Self::LastfallNichtLoesbar { lastfall, fehler } => write!(
-                f,
-                "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}"
-            ),
+            Self::LastfallBelegtFreie { .. }
+            | Self::LastfallBelegtUnbekannte { .. }
+            | Self::LastfallUnlesbar { .. }
+            | Self::LastfallDoppelt { .. }
+            | Self::LastfallNichtLoesbar { .. } => self.lastfall_satz(f),
             Self::KeinStartLoesbar { starts, erster } => write!(
                 f,
                 "Keiner der {starts} Starts ist lösbar; der erste: {erster}"

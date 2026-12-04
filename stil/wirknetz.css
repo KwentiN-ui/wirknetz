@@ -235,8 +235,30 @@ table.stufen td.treffer { background: var(--hervor); }
 .frage .ziel { margin: 0.4rem 0; }
 .frage .ziel.fehler { outline: 2px solid #c0392b; outline-offset: 2px; }
 .fehler-satz { color: #a93226; margin: 0.2rem 0; font-size: 0.9rem; }
-.frei-haken { margin-left: 0.5rem; white-space: nowrap; }
-.frei-hinweis { color: #777; font-size: 0.85rem; margin-left: 0.4rem; }
+.optimieren-haken { white-space: nowrap; }
+.optimieren-hinweis { color: #777; font-size: 0.85rem; }
+form.frage { overflow-x: auto; }
+select[aria-label^="Rolle von"] { max-width: 7.5rem; }
+td.optimierung { white-space: normal; }
+.suchbereich { display: block; margin-top: 0.15rem; }
+.suchbereich label { display: block; white-space: nowrap; }
+.suchbereich input { width: 4.5rem; }
+.suchbereich .modellbereich { display: block; }
+td.optimierung .rest, td.optimierung .suchbereich-satz { max-width: 11rem; }
+.suchbereich.fehlt input { border: 1px solid #c0392b; background: #fdf3f2; }
+.modellbereich { color: var(--leise); font-size: 0.85rem; }
+.suchbereich-satz { font-size: 0.85rem; margin: 0.15rem 0; }
+.suchbereich-marke { position: absolute; top: -0.2rem; height: 0.25rem; background: #2471a3; opacity: 0.45; border-radius: 2px; pointer-events: auto; }
+section.optimierung { border-top: 1px solid #ccc; margin-top: 0.8rem; padding-top: 0.2rem; }
+section.optimierung h4 { margin: 0.5rem 0 0.2rem; }
+ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
+.es-fehlt { color: #a93226; font-size: 0.9rem; }
+.optimierung-hinweis { font-size: 0.85rem; color: var(--leise); }
+.optimierung-hinweis p { margin: 0.2rem 0; }
+.groesse-name { display: inline-flex; max-width: 22rem; gap: 0.3rem; align-items: baseline; }
+.groesse-name code { flex: none; }
+.beschreibung { font-family: system-ui, sans-serif; color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vorschlag .starts-satz { margin: 0.15rem 0; }
 .lastfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
 .lastfaelle li.fehler { color: #a93226; }
 .zusatzgroessen li.fehler { color: #a93226; }
@@ -253,5 +275,5 @@ table.stufen td.treffer { background: var(--hervor); }
 .vorschlag .knoepfe button { margin-right: 0.5rem; }
 .bild g.groesse.variiert rect, .legende svg.variiert rect { stroke: #2471a3; stroke-width: 3; stroke-dasharray: 4 2; }
 .bild g.block.bindend rect, .bild g.block.bindend polygon, .bild g.block.bindend ellipse, .legende svg.bindend rect { stroke: #c0392b; stroke-width: 3; fill: #fadbd8; }
-.frei-haken.nicht-waehlbar { color: #999; }
+.optimieren-haken.nicht-waehlbar { color: #999; }
 .vorschlag .start-unzulaessig { color: #9a6409; font-weight: bold; margin: 0 0 0.2rem; }

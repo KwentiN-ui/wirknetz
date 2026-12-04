@@ -147,7 +147,10 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     assert!(v.start_verletzt.is_empty(), "{:?}", v.start_verletzt);
     assert!(a.verzeichnis.groesse(&GroesseName::neu("h")).is_some());
     // b und t_f gehen nur als Produkt ein: Das beste Ziel liegt an mehreren Orten.
-    assert_eq!(v.mehrdeutig, [GroesseName::neu("b"), GroesseName::neu("t_f")]);
+    assert_eq!(
+        v.mehrdeutig,
+        [GroesseName::neu("b"), GroesseName::neu("t_f")]
+    );
 
     // Ein schwerer Lastfall macht den Kran schwerer; ein bindender Nachweis nennt ihn.
     let s = b.bestes(&kran_anfrage(vec![schwer()])).unwrap();
@@ -488,6 +491,11 @@ fn suchbereich_der_frage() {
             herkunft: protokoll::Randherkunft::Frage
         })
     );
+    // Der Arbeitspunkt (h = 1.2) liegt außerhalb von 2 bis 5: kein „vorher“.
+    a.optimiert = vec![mit_bereich("h", 2.0, 5.0)];
+    let v = b.bestes(&a).unwrap().ergebnis.vorschlag().clone();
+    assert_eq!(v.ziel_vorher, None);
+    assert_eq!(v.frei[0].vorher, None);
 
     let fehler = |o: Optimiert| {
         let mut a = kran_anfrage(vec![]);
@@ -497,7 +505,7 @@ fn suchbereich_der_frage() {
     assert!(matches!(
         fehler(mit_bereich("h", 5.0, 6.0)),
         BestesFehler::SuchbereichAusserhalbModell { modell: Bereich { unten, oben }, .. }
-            if unten == 0.3 && oben == 3.0
+            if (unten - 0.3).abs() < 1e-12 && (oben - 3.0).abs() < 1e-12
     ));
     assert!(matches!(
         fehler(mit_bereich("h", 1.3, 1.0)),
