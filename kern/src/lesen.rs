@@ -941,10 +941,12 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         let verdorben = std::mem::replace(&mut sammler.verdorben, false);
         lies_bereich(&roh.zeilen, &mut bauer, &vorlagen, sammler)?;
         sammler.verdorben = verdorben;
-        if roh.kaputt || sammler.anzahl() > vorher {
+        let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
+        if roh.kaputt
+            || sammler.anzahl() > vorher
+            || !vorlagen.ablegen(&roh.name, bauer.fertig(), fundort)
+        {
             sammler.baustein_fehlt(&roh.name);
-        } else {
-            vorlagen.ablegen(&roh.name, bauer.fertig());
         }
     }
     sammler.neuer_bereich();
@@ -958,6 +960,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
     lies_bereich(&wurzel, &mut bauer, &vorlagen, sammler)?;
     let mut modell = bauer.fertig();
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
+    modell.setze_bausteine(vorlagen.in_bausteine());
     Ok(modell)
 }
 
