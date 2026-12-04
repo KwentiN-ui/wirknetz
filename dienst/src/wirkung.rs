@@ -29,7 +29,7 @@ impl Bestand {
             },
             _,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
             .map_err(|f| rechen_fehler(&f))?;
@@ -102,7 +102,7 @@ impl Bestand {
             },
             _,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let a = auswahl(modell, &anfrage.auswahl)?;
         let verlauf = wirknetz_kern::wahlverlauf(&geprueft, &belegung, a).map_err(|f| match f {
             VerlaufFehler::Ort(r) => rechen_fehler(&r),

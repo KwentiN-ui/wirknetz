@@ -38,7 +38,7 @@ impl Bestand {
             _,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ziel = geladen
-            .modell
+            .modell()
             .groesse_id(anfrage.ziel.als_str())
             .ok_or_else(|| {
                 FrageFehler::UnbekannteKennung(Kennung::Groesse(anfrage.ziel.clone()))

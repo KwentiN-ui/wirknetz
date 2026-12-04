@@ -122,7 +122,7 @@ impl Bestand {
             geprueft,
             belegung,
         } = self.bereite_vor(&anfrage.frage)?;
-        bild::blockbild(&geprueft, &geladen.struktur, &anfrage.offen, &belegung).ok_or_else(|| {
+        bild::blockbild(&geprueft, geladen.struktur(), &anfrage.offen, &belegung).ok_or_else(|| {
             FrageFehler::Intern {
                 text: "Blockbild nicht berechenbar".to_owned(),
             }
@@ -133,7 +133,7 @@ impl Bestand {
     /// Startpunkts, darüber die eingegebenen Werte.
     pub(crate) fn bereite_vor(&self, frage: &Frage) -> Result<Vorbereitet<'_>, FrageFehler> {
         let geladen = self.geladen(&frage.modell)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let zusatzgroessen = zusatzgroessen(modell, &frage.zusatzgroessen)?;
         let groesse = |name: &GroesseName| {
             modell
@@ -203,7 +203,7 @@ impl Bestand {
             None => kern_frage,
         };
         let geprueft = geladen
-            .struktur
+            .struktur()
             .pruefe(&kern_frage)
             .map_err(|f| struktur_fehler(&f))?;
         Ok(Vorbereitet {
@@ -295,7 +295,7 @@ fn zusatz_fehler(eingabe: &str, f: &ZusatzFehler) -> FrageFehler {
 /// Eine gegen das Modell geprüfte Frage mit der Belegung ihres Orts.
 pub(crate) struct Vorbereitet<'b> {
     pub(crate) geladen: &'b Geladen,
-    pub(crate) geprueft: GepruefteFrage<'static>,
+    pub(crate) geprueft: GepruefteFrage<'b>,
     pub(crate) belegung: Belegung,
 }
 
@@ -413,8 +413,8 @@ impl<'g> Uebersetzer<'g> {
         Ok(protokoll::AuswahlName::neu(auswahl.name()))
     }
 
-    pub(crate) fn modell(&self) -> &'static Modell {
-        self.geladen.modell
+    pub(crate) fn modell(&self) -> &'g Modell {
+        self.geladen.modell()
     }
 
     pub(crate) fn g(&mut self, id: GroesseId) -> Result<GroesseName, FrageFehler> {
@@ -1009,7 +1009,7 @@ pub(crate) fn mit_passendem_punkt(f: FrageFehler, v: &Vorbereitet<'_>) -> FrageF
     else {
         return f;
     };
-    let modell = v.geladen.modell;
+    let modell = v.geladen.modell();
     let ports = match &block {
         protokoll::Blockkennung::Modell(name) => modell
             .block_id(name.als_str())

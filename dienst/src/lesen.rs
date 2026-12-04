@@ -1,0 +1,145 @@
+//! Eine Datei des Modellordners lesen: Art, Meldungen mit Datei und Stelle, genutzte
+//! Dateien und, wenn der Text keinen Fehler hat, das Modell.
+
+use std::collections::BTreeMap;
+
+use protokoll::{DateiPfad, Dateiart, LadeFehler, Meldung, Meldungsart, Textstelle};
+use wirknetz_kern::quelltext::{Elementart, Quelltext, Stueckart};
+use wirknetz_kern::{Fehlerart, LeseFehler, Modell, lies_modell_alles_mit};
+
+use crate::bestand::lade_fehler;
+
+/// Was das Lesen einer Datei ergibt.
+pub(crate) struct Lesung {
+    pub(crate) art: Dateiart,
+    /// Alle Meldungen, die der gelesenen Datei zuerst, dann nach Datei und Stelle.
+    pub(crate) meldungen: Vec<Meldung>,
+    /// Der erste Fehler für die Modellliste.
+    pub(crate) erster: Option<LadeFehler>,
+    /// Die Dateien, die das Lesen (auch mittelbar) geladen hat, ohne die gelesene.
+    pub(crate) nutzt: Vec<DateiPfad>,
+    /// Das Modell, nur wenn es keine Meldung gibt.
+    pub(crate) modell: Option<Modell>,
+}
+
+impl Lesung {
+    /// Ob die gelesene Datei selbst einen eigenen Fehler hat; dann wird sie nicht
+    /// gespeichert.
+    pub(crate) fn hat_eigene_fehler(&self, pfad: &DateiPfad) -> bool {
+        self.meldungen
+            .iter()
+            .any(|m| m.art == Meldungsart::Eigen && &m.datei == pfad)
+    }
+}
+
+/// Die Texte des Modellordners für `nutze`, aus Sicht der gelesenen Datei: Pfade relativ
+/// zu ihrem Ordner.
+struct Ordnerquelle<'a> {
+    ordner: &'a str,
+    texte: &'a BTreeMap<&'a DateiPfad, &'a str>,
+}
+
+impl Ordnerquelle<'_> {
+    fn pfad(&self, relativ: &str) -> Option<DateiPfad> {
+        DateiPfad::neu(&format!("{}{relativ}", self.ordner)).ok()
+    }
+}
+
+impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
+    fn text(&self, pfad: &str) -> Option<String> {
+        let pfad = self.pfad(pfad)?;
+        self.texte.get(&pfad).map(|t| (*t).to_owned())
+    }
+}
+
+/// Liest die Datei `pfad` mit dem Text `text`; `nutze` findet die anderen Dateien in
+/// `texte` (der Text von `pfad` selbst darf dort fehlen oder veraltet sein).
+pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &str>) -> Lesung {
+    let quelle = Ordnerquelle {
+        ordner: pfad.ordner(),
+        texte,
+    };
+    let gelesen = lies_modell_alles_mit(text, &quelle);
+    let datei_von = |nummer: usize| -> DateiPfad {
+        if nummer == wirknetz_kern::textstelle::Datei::HAUPT.nummer() {
+            return pfad.clone();
+        }
+        gelesen
+            .dateien
+            .get(nummer)
+            .and_then(|relativ| quelle.pfad(relativ))
+            .unwrap_or_else(|| pfad.clone())
+    };
+    let meldungen: Vec<Meldung> = gelesen
+        .fehler
+        .iter()
+        .map(|f| meldung(f, datei_von(f.stelle.datei.nummer())))
+        .collect();
+    let nutzt = gelesen
+        .dateien
+        .iter()
+        .skip(1)
+        .filter_map(|relativ| quelle.pfad(relativ))
+        .collect();
+    let erster = gelesen.fehler.first().map(lade_fehler);
+    let modell = gelesen.modell.filter(|_| meldungen.is_empty());
+    Lesung {
+        art: art(text),
+        meldungen,
+        erster,
+        nutzt,
+        modell,
+    }
+}
+
+/// Meldung eines Lesefehlers in der Datei `datei`.
+fn meldung(f: &LeseFehler, datei: DateiPfad) -> Meldung {
+    Meldung {
+        datei,
+        stelle: Textstelle {
+            zeile: f.stelle.zeile,
+            spalte: f.stelle.spalte,
+            laenge: f.stelle.laenge,
+        },
+        art: match f.art {
+            Fehlerart::Eigen => Meldungsart::Eigen,
+            Fehlerart::Folge => Meldungsart::Folge,
+        },
+        satz: f.ursache.to_string(),
+    }
+}
+
+/// Bibliothek, wenn der Text mindestens einen Baustein und außerhalb von Bausteinen nur
+/// `nutze` hat; sonst Modell (auch leer).
+fn art(text: &str) -> Dateiart {
+    let quelltext = Quelltext::lies(text);
+    let mut bausteine = false;
+    for stueck in quelltext.stuecke() {
+        let Stueckart::Element(s) = stueck.art() else {
+            continue;
+        };
+        match s.art {
+            Elementart::Baustein => bausteine = true,
+            Elementart::Ende | Elementart::Nutze => {}
+            Elementart::Groesse
+            | Elementart::Auswahl
+            | Elementart::Katalog
+            | Elementart::Block
+            | Elementart::Teil
+            | Elementart::Punkt
+            | Elementart::Daten
+            | Elementart::Unschaerfe
+            | Elementart::Messung
+            | Elementart::Unbekannt => {
+                if s.baustein.is_none() {
+                    return Dateiart::Modell;
+                }
+            }
+        }
+    }
+    if bausteine {
+        Dateiart::Bibliothek
+    } else {
+        Dateiart::Modell
+    }
+}

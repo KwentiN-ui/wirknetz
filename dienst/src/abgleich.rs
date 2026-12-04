@@ -20,7 +20,7 @@ impl Bestand {
     /// # Errors
     /// Unbekanntes oder nicht geladenes Modell.
     pub fn datenreihen(&self, modell: &ModellName) -> Result<Liste<Datenreihe>, FrageFehler> {
-        let m = self.geladen(modell)?.modell;
+        let m = self.geladen(modell)?.modell();
         Ok(Liste::aus(m.datenreihen().iter().map(|(_, r)| {
             Datenreihe {
                 name: ReiheName::neu(r.name()),
@@ -57,7 +57,7 @@ impl Bestand {
         &self,
         modell: &ModellName,
     ) -> Result<Liste<StartVorschlag>, FrageFehler> {
-        let m = self.geladen(modell)?.modell;
+        let m = self.geladen(modell)?.modell();
         Ok(Liste::aus(
             m.groessen()
                 .iter()
@@ -78,10 +78,10 @@ impl Bestand {
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Abgleich, Struktur, Rechnen.
     pub fn gleiche_ab(&self, anfrage: &AbgleichAnfrage) -> Result<AbgleichAntwort, FrageFehler> {
         let geladen = self.geladen(&anfrage.modell)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let frage = abgleichsfrage(modell, anfrage)?;
         let reihe = modell.datenreihe(frage.reihe()).ok_or_else(intern)?;
-        let abgleich = gleiche_ab(&geladen.struktur, &frage).map_err(|f| abgleich_fehler(&f))?;
+        let abgleich = gleiche_ab(geladen.struktur(), &frage).map_err(|f| abgleich_fehler(&f))?;
 
         let mut genannt = BTreeSet::new();
         let mut name = |g: GroesseId| -> Result<GroesseName, FrageFehler> {

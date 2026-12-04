@@ -1,0 +1,378 @@
+//! Der veränderliche Modellordner (Meilenstein 18, A1 bis A3): hält den aktuellen
+//! [`Bestand`], setzt Texte, legt Dateien an und nimmt Änderungen von außen auf.
+//!
+//! Jede Änderung baut einen neuen Bestand mit dem nächsten [`Ordnerstand`]. Neu gelesen
+//! werden genau die geänderte Datei und die Dateien, die sie (auch mittelbar) nutzen;
+//! alle anderen teilt der neue Bestand mit dem alten. Eine laufende Anfrage hält ihren
+//! Bestand und rechnet auf ihm zu Ende. Änderungen laufen nacheinander (eine Sperre fürs
+//! Schreiben), Anfragen warten nie auf sie.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use protokoll::{
+    Angelegt, AnlegeAnfrage, AnlegeFehler, DateiEintrag, DateiFehler, DateiPfad, DateiText,
+    Dateiart, Dateiliste, Gesetzt, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen,
+    Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
+};
+
+use crate::bestand::{Bestand, Datei, Dateiinhalt, Quelle};
+use crate::lesen::{Lesung, lies};
+
+/// Wohin der Ordner schreibt. Der Server schreibt auf die Platte (erst in eine Datei
+/// daneben, dann umbenennen); Tests halten die Texte im Speicher.
+pub trait Ablage: Send + Sync {
+    /// Schreibt den ganzen Text einer bestehenden Datei.
+    ///
+    /// # Errors
+    /// Meldung des Betriebssystems; die Datei ist dann unverändert.
+    fn schreibe(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()>;
+
+    /// Legt eine neue Datei mit dem Text an, auch fehlende Ordner davor.
+    ///
+    /// # Errors
+    /// Meldung des Betriebssystems, auch wenn es die Datei schon gibt.
+    fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()>;
+}
+
+/// Der Modellordner: der aktuelle Bestand und die Ablage.
+pub struct Ordner {
+    aktuell: RwLock<Arc<Bestand>>,
+    /// Hält Änderungen nacheinander; Anfragen nehmen sie nie.
+    aendern: Mutex<()>,
+    ablage: Box<dyn Ablage>,
+}
+
+impl Ordner {
+    /// Liest alle Dateien am Stand [`Ordnerstand::ANFANG`].
+    pub fn neu(
+        dateien: impl IntoIterator<Item = (DateiPfad, Quelle)>,
+        ablage: Box<dyn Ablage>,
+    ) -> Self {
+        Self::aus_bestand(Bestand::aus_dateien(dateien), ablage)
+    }
+
+    /// Übernimmt einen gelesenen Bestand.
+    #[must_use]
+    pub fn aus_bestand(bestand: Bestand, ablage: Box<dyn Ablage>) -> Self {
+        Self {
+            aktuell: RwLock::new(Arc::new(bestand)),
+            aendern: Mutex::new(()),
+            ablage,
+        }
+    }
+
+    /// Der aktuelle Bestand. Eine Anfrage nimmt ihn einmal und rechnet darauf zu Ende.
+    #[must_use]
+    pub fn bestand(&self) -> Arc<Bestand> {
+        Arc::clone(&self.aktuell.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Der aktuelle Stand; die Oberfläche fragt ihn alle paar Sekunden ab.
+    #[must_use]
+    pub fn stand(&self) -> Ordnerstand {
+        self.bestand().stand
+    }
+
+    fn ersetze(&self, neu: Bestand) {
+        *self.aktuell.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(neu);
+    }
+
+    /// Setzt den Text einer Datei. Geschrieben wird nur, wenn der Stand aktuell ist und
+    /// der Text keinen eigenen Fehler hat.
+    ///
+    /// # Errors
+    /// Unbekannte Datei, Schreibfehler (dann bleibt alles, wie es war).
+    pub fn setze(&self, anfrage: &SetzAnfrage) -> Result<Gesetzt, DateiFehler> {
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        if anfrage.stand != alt.stand {
+            return Ok(Gesetzt::Veraltet { stand: alt.stand });
+        }
+        let Some(datei) = alt.dateien.get(&anfrage.datei) else {
+            return Err(DateiFehler::Unbekannt {
+                datei: anfrage.datei.clone(),
+            });
+        };
+        if datei.text().is_some_and(|t| **t == *anfrage.text) {
+            return Ok(Gesetzt::Gespeichert {
+                stand: alt.stand,
+                neu_gelesen: vec![Neugelesen {
+                    datei: anfrage.datei.clone(),
+                    meldungen: datei.meldungen.clone(),
+                }],
+            });
+        }
+        let lesung = lies(&anfrage.datei, &anfrage.text, &alt.texte());
+        if lesung.hat_eigene_fehler(&anfrage.datei) {
+            return Ok(Gesetzt::EigeneFehler {
+                meldungen: lesung.meldungen,
+            });
+        }
+        self.ablage
+            .schreibe(&anfrage.datei, &anfrage.text)
+            .map_err(|f| DateiFehler::Schreiben {
+                text: f.to_string(),
+            })?;
+        let (neu, neu_gelesen) = alt.mit_text(
+            &anfrage.datei,
+            &Dateiinhalt::Text(anfrage.text.as_str().into()),
+            Some(lesung),
+            false,
+        );
+        let stand = neu.stand;
+        self.ersetze(neu);
+        Ok(Gesetzt::Gespeichert { stand, neu_gelesen })
+    }
+
+    /// Legt eine leere Datei an. Der Pfad wird geprüft; eine bestehende Datei bleibt.
+    ///
+    /// # Errors
+    /// [`AnlegeFehler`] nach Ursache.
+    pub fn lege_an(&self, anfrage: &AnlegeAnfrage) -> Result<Angelegt, AnlegeFehler> {
+        let pfad = DateiPfad::neu(anfrage.pfad.trim()).map_err(AnlegeFehler::Pfad)?;
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        if alt.dateien.contains_key(&pfad) {
+            return Err(AnlegeFehler::Vorhanden { pfad });
+        }
+        self.ablage
+            .lege_an(&pfad, "")
+            .map_err(|f| AnlegeFehler::Schreiben {
+                text: f.to_string(),
+            })?;
+        let (neu, _) = alt.mit_text(&pfad, &Dateiinhalt::Text("".into()), None, true);
+        let stand = neu.stand;
+        self.ersetze(neu);
+        Ok(Angelegt { pfad, stand })
+    }
+
+    /// Nimmt eine Änderung von außen auf (ein anderer Editor, Git): wie ein gesetzter Text,
+    /// aber auch mit Fehlern (dann bleibt das letzte gute Modell und die Datei trägt
+    /// Fehler). `None` heißt: Die Datei ist verschwunden. Gibt den neuen Stand, oder
+    /// `None`, wenn sich nichts geändert hat (etwa das Echo des eigenen Schreibens).
+    pub fn von_aussen(&self, pfad: &DateiPfad, quelle: Option<Quelle>) -> Option<Ordnerstand> {
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        let vorher = alt.dateien.get(pfad);
+        let neu = match (quelle, vorher) {
+            (None, None) => return None,
+            (None, Some(_)) => alt.ohne(pfad),
+            (Some(Quelle::Text(t)), Some(d)) if d.text().is_some_and(|a| **a == *t) => {
+                return None;
+            }
+            (Some(Quelle::Unlesbar(t)), Some(d)) if matches!(&d.inhalt, Dateiinhalt::Unlesbar(a) if *a == t) =>
+            {
+                return None;
+            }
+            (Some(q), _) => {
+                let inhalt = match q {
+                    Quelle::Text(t) => Dateiinhalt::Text(t.into()),
+                    Quelle::Unlesbar(t) => Dateiinhalt::Unlesbar(t),
+                };
+                alt.mit_text(pfad, &inhalt, None, vorher.is_none()).0
+            }
+        };
+        let stand = neu.stand;
+        self.ersetze(neu);
+        Some(stand)
+    }
+}
+
+impl Bestand {
+    /// Die Texte aller lesbaren Dateien, für `nutze`.
+    pub(crate) fn texte(&self) -> BTreeMap<&DateiPfad, &str> {
+        self.dateien
+            .iter()
+            .filter_map(|(p, d)| d.text().map(|t| (p, &**t)))
+            .collect()
+    }
+
+    /// Der Bestand mit dem neuen Inhalt von `pfad`, am nächsten Stand. Neu gelesen werden
+    /// `pfad` (mit `lesung`, wenn schon gelesen) und jede Datei, die `pfad` nutzt; bei
+    /// `neue_datei` auch jede Datei mit eigenem Fehler (ein `nutze` kann jetzt treffen).
+    /// Dazu die neu gelesenen Dateien mit ihren Meldungen, `pfad` zuerst.
+    fn mit_text(
+        &self,
+        pfad: &DateiPfad,
+        inhalt: &Dateiinhalt,
+        lesung: Option<Lesung>,
+        neue_datei: bool,
+    ) -> (Self, Vec<Neugelesen>) {
+        let mut dateien = self.dateien.clone();
+        let vorher = self.dateien.get(pfad).and_then(|d| d.geladen.clone());
+        let datei = match inhalt {
+            Dateiinhalt::Text(t) => {
+                let lesung = lesung.unwrap_or_else(|| {
+                    let mut texte = self.texte();
+                    texte.insert(pfad, t);
+                    lies(pfad, t, &texte)
+                });
+                Datei::aus(inhalt.clone(), lesung, vorher)
+            }
+            Dateiinhalt::Unlesbar(t) => Datei::unlesbar(t.clone(), vorher),
+        };
+        dateien.insert(pfad.clone(), Arc::new(datei));
+        let neu = Self {
+            stand: self.stand.naechster(),
+            dateien,
+        };
+        let mut betroffen: BTreeSet<&DateiPfad> = self
+            .dateien
+            .iter()
+            .filter(|(p, d)| *p != pfad && d.nutzt.contains(pfad))
+            .map(|(p, _)| p)
+            .collect();
+        if neue_datei {
+            betroffen.extend(
+                self.dateien
+                    .iter()
+                    .filter(|(p, d)| {
+                        *p != pfad && d.meldungen.iter().any(|m| m.art == Meldungsart::Eigen)
+                    })
+                    .map(|(p, _)| p),
+            );
+        }
+        let neu = neu.lies_neu(&betroffen);
+        let neu_gelesen = std::iter::once(pfad)
+            .chain(betroffen)
+            .filter_map(|p| {
+                Some(Neugelesen {
+                    datei: p.clone(),
+                    meldungen: neu.dateien.get(p)?.meldungen.clone(),
+                })
+            })
+            .collect();
+        (neu, neu_gelesen)
+    }
+
+    /// Der Bestand ohne `pfad`, am nächsten Stand; die Dateien, die ihn nutzten, neu
+    /// gelesen.
+    fn ohne(&self, pfad: &DateiPfad) -> Self {
+        let mut dateien = self.dateien.clone();
+        dateien.remove(pfad);
+        let neu = Self {
+            stand: self.stand.naechster(),
+            dateien,
+        };
+        let betroffen: BTreeSet<&DateiPfad> = self
+            .dateien
+            .iter()
+            .filter(|(_, d)| d.nutzt.contains(pfad))
+            .map(|(p, _)| p)
+            .collect();
+        neu.lies_neu(&betroffen)
+    }
+
+    /// Liest die genannten Dateien mit den Texten dieses Bestands neu; ihr letztes gutes
+    /// Modell bleibt, wenn sie jetzt Fehler haben.
+    fn lies_neu(mut self, pfade: &BTreeSet<&DateiPfad>) -> Self {
+        let mut ersetzt = Vec::with_capacity(pfade.len());
+        {
+            let texte = self.texte();
+            for &p in pfade {
+                let Some(alt) = self.dateien.get(p) else {
+                    continue;
+                };
+                let Some(text) = alt.text() else {
+                    continue;
+                };
+                let lesung = lies(p, text, &texte);
+                ersetzt.push((
+                    p.clone(),
+                    Datei::aus(
+                        Dateiinhalt::Text(Arc::clone(text)),
+                        lesung,
+                        alt.geladen.clone(),
+                    ),
+                ));
+            }
+        }
+        for (p, d) in ersetzt {
+            self.dateien.insert(p, Arc::new(d));
+        }
+        self
+    }
+
+    /// Alle Dateien mit Art und Zahl der Fehler.
+    #[must_use]
+    pub fn dateiliste(&self) -> Dateiliste {
+        Dateiliste {
+            stand: self.stand,
+            dateien: self
+                .dateien
+                .iter()
+                .map(|(pfad, d)| {
+                    let eigene = |art: Meldungsart| {
+                        d.meldungen
+                            .iter()
+                            .filter(|m| m.art == art && &m.datei == pfad)
+                            .count()
+                    };
+                    DateiEintrag {
+                        pfad: pfad.clone(),
+                        art: d.art.clone(),
+                        eigene_fehler: eigene(Meldungsart::Eigen),
+                        folgefehler: eigene(Meldungsart::Folge),
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    /// Text einer Datei mit ihren Meldungen.
+    ///
+    /// # Errors
+    /// Unbekannte oder unlesbare Datei.
+    pub fn text(&self, anfrage: &TextAnfrage) -> Result<DateiText, DateiFehler> {
+        let d = self.datei_unter(&anfrage.datei)?;
+        match &d.inhalt {
+            Dateiinhalt::Text(t) => Ok(DateiText {
+                datei: anfrage.datei.clone(),
+                stand: self.stand,
+                text: t.to_string(),
+                meldungen: d.meldungen.clone(),
+            }),
+            Dateiinhalt::Unlesbar(t) => Err(DateiFehler::Unlesbar { text: t.clone() }),
+        }
+    }
+
+    /// Prüft einen Text für eine Datei, ohne etwas zu ändern: alle Meldungen des Kerns.
+    /// Die Datei muss es noch nicht geben.
+    #[must_use]
+    pub fn pruefe(&self, anfrage: &PruefAnfrage) -> Pruefung {
+        Pruefung {
+            stand: self.stand,
+            meldungen: lies(&anfrage.datei, &anfrage.text, &self.texte()).meldungen,
+        }
+    }
+
+    /// Meldungen eines Modells: eigene und Folgefehler aller Dateien, die es nutzt.
+    ///
+    /// # Errors
+    /// Unbekannte Datei.
+    pub fn meldungen(&self, anfrage: &MeldungsAnfrage) -> Result<Modellmeldungen, DateiFehler> {
+        let d = self.datei_unter(&anfrage.modell)?;
+        Ok(Modellmeldungen {
+            stand: self.stand,
+            meldungen: d.meldungen.clone(),
+        })
+    }
+
+    fn datei_unter(&self, pfad: &DateiPfad) -> Result<&Datei, DateiFehler> {
+        self.dateien
+            .get(pfad)
+            .map(AsRef::as_ref)
+            .ok_or_else(|| DateiFehler::Unbekannt {
+                datei: pfad.clone(),
+            })
+    }
+
+    /// Ob eine Datei eine Bibliothek ist.
+    #[must_use]
+    pub fn ist_bibliothek(&self, pfad: &DateiPfad) -> bool {
+        self.dateien
+            .get(pfad)
+            .is_some_and(|d| d.art == Dateiart::Bibliothek)
+    }
+}
