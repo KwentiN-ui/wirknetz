@@ -477,6 +477,16 @@ fn mit_stellen(x: f64) -> String {
     }
 }
 
+/// Eine kleine Anzahl (Zeilen, Spalten) als Zahl zum Zeichnen; exakt unter 2^52.
+#[must_use]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Anzahlen zum Zeichnen sind klein und in f64 exakt"
+)]
+pub fn anzahl_f64(n: usize) -> f64 {
+    n as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

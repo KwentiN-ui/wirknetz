@@ -23,6 +23,10 @@ pub enum Kennung {
     Punkt(PunktName),
     /// Eine Datenreihe.
     Reihe(ReiheName),
+    /// Eine Auswahl.
+    Auswahl(crate::AuswahlName),
+    /// Eine Zeile einer Auswahl.
+    Zeile(crate::Wahl),
 }
 
 impl fmt::Display for Kennung {
@@ -33,6 +37,8 @@ impl fmt::Display for Kennung {
             Self::Block(n) => write!(f, "Block \"{n}\""),
             Self::Punkt(n) => write!(f, "Punkt \"{n}\""),
             Self::Reihe(n) => write!(f, "Datenreihe \"{n}\""),
+            Self::Auswahl(n) => write!(f, "Auswahl \"{n}\""),
+            Self::Zeile(w) => write!(f, "Zeile \"{}\" der Auswahl \"{}\"", w.zeile, w.auswahl),
         }
     }
 }
@@ -151,6 +157,46 @@ pub enum FrageFehler {
         /// Die Fallblöcke und Kennlinien.
         bloecke: Liste<Blockkennung>,
     },
+    /// Blöcke unterhalb von Verlauf (Stärke, Waage, Abhängigkeit) im Ausschnitt unterstützt
+    /// der Abgleich noch nicht.
+    WissensformImAbgleich {
+        /// Diese Blöcke.
+        bloecke: Liste<Blockkennung>,
+    },
+    /// Ein Stärke-Block braucht einen Punkt als Bezug, der seine Größen belegt.
+    OhneBezug {
+        /// Der Stärke-Block.
+        block: Blockkennung,
+        /// Der Punkt der Frage; `None` ohne Punkt.
+        punkt: Option<PunktName>,
+        /// Größen des Blocks ohne Wert am Punkt, in der Reihenfolge des Blocks.
+        fehlend: Liste<GroesseName>,
+        /// Ein Punkt des Modells, der alle Größen des Blocks belegt, falls es einen gibt.
+        passend: Option<PunktName>,
+    },
+    /// Ein bekannter Wert liegt nicht in der Wertemenge seiner Größe.
+    NichtInMenge {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Der Wert.
+        wert: f64,
+        /// Der nächste erlaubte Wert darunter, falls es ihn gibt.
+        darunter: Option<f64>,
+        /// Der nächste erlaubte Wert darüber, falls es ihn gibt.
+        darueber: Option<f64>,
+    },
+    /// Eine Auswahl, die der Ausschnitt braucht, hat weder in der Frage noch im Punkt eine
+    /// Wahl.
+    WahlFehlt {
+        /// Die Auswahl.
+        auswahl: crate::AuswahlName,
+    },
+    /// Auswahlen und Größen mit Wertemenge im Ausschnitt unterstützt der Abgleich noch
+    /// nicht.
+    DiskretImAbgleich {
+        /// Text des Kerns.
+        text: String,
+    },
     /// Fehler des Servers selbst, nicht der Frage.
     Intern {
         /// Meldung.
@@ -167,18 +213,28 @@ impl FrageFehler {
             | Self::EingabeUnlesbar { groesse: g, .. }
             | Self::EingabeIstFormel { groesse: g, .. }
             | Self::WertNichtPositiv { groesse: g, .. }
-            | Self::AusserhalbKennlinie { groesse: g, .. } => g == name,
+            | Self::AusserhalbKennlinie { groesse: g, .. }
+            | Self::NichtInMenge { groesse: g, .. } => g == name,
             Self::KeinFall { werte, .. } => werte.eintraege().iter().any(|b| &b.groesse == name),
+            Self::OhneBezug { fehlend, .. } => fehlend.eintraege().contains(name),
             Self::Struktur { betroffen, .. }
             | Self::Rechnen { betroffen, .. }
             | Self::Abgleich { betroffen, .. } => betroffen.groessen.eintraege().contains(name),
             Self::UnbekannteKennung(
-                Kennung::Modell(_) | Kennung::Block(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
+                Kennung::Modell(_)
+                | Kennung::Block(_)
+                | Kennung::Punkt(_)
+                | Kennung::Reihe(_)
+                | Kennung::Auswahl(_)
+                | Kennung::Zeile(_),
             )
+            | Self::WahlFehlt { .. }
+            | Self::DiskretImAbgleich { .. }
             | Self::ModellNichtGeladen { .. }
             | Self::Zusatzblock { .. }
             | Self::Fallsprung { .. }
             | Self::FallblockImAbgleich { .. }
+            | Self::WissensformImAbgleich { .. }
             | Self::Intern { .. } => false,
         }
     }
@@ -197,13 +253,22 @@ impl FrageFehler {
                 .any(|b| b.name() == name),
             Self::Fallsprung { block, .. }
             | Self::KeinFall { block, .. }
-            | Self::AusserhalbKennlinie { block, .. } => block.name() == name,
-            Self::FallblockImAbgleich { bloecke } => {
+            | Self::AusserhalbKennlinie { block, .. }
+            | Self::OhneBezug { block, .. } => block.name() == name,
+            Self::FallblockImAbgleich { bloecke } | Self::WissensformImAbgleich { bloecke } => {
                 bloecke.eintraege().iter().any(|b| b.name() == name)
             }
             Self::UnbekannteKennung(
-                Kennung::Modell(_) | Kennung::Groesse(_) | Kennung::Punkt(_) | Kennung::Reihe(_),
+                Kennung::Modell(_)
+                | Kennung::Groesse(_)
+                | Kennung::Punkt(_)
+                | Kennung::Reihe(_)
+                | Kennung::Auswahl(_)
+                | Kennung::Zeile(_),
             )
+            | Self::NichtInMenge { .. }
+            | Self::WahlFehlt { .. }
+            | Self::DiskretImAbgleich { .. }
             | Self::Zusatzblock { .. }
             | Self::EingabeUnlesbar { .. }
             | Self::EingabeIstFormel { .. }
@@ -215,6 +280,7 @@ impl FrageFehler {
 }
 
 impl fmt::Display for FrageFehler {
+    #[expect(clippy::too_many_lines, reason = "ein Satz je Fehlerart")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ModellNichtGeladen { modell, text } => {
@@ -287,10 +353,69 @@ impl fmt::Display for FrageFehler {
                     namen.join(", ")
                 )
             }
-            Self::Struktur { text, .. }
+            Self::WissensformImAbgleich { bloecke } => write!(
+                f,
+                "Stärken, Waagen und Abhängigkeiten im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                namen(bloecke).join(", ")
+            ),
+            Self::OhneBezug {
+                block,
+                punkt,
+                fehlend,
+                ..
+            } => f.write_str(&ohne_bezug(block, punkt.as_ref(), fehlend)),
+            Self::NichtInMenge {
+                groesse,
+                wert,
+                darunter,
+                darueber,
+            } => {
+                write!(f, "{groesse} = {wert} ist kein erlaubter Wert")?;
+                match (darunter, darueber) {
+                    (Some(a), Some(b)) => write!(f, "; die nächsten sind {a} und {b}"),
+                    (Some(a), None) | (None, Some(a)) => write!(f, "; der nächste ist {a}"),
+                    (None, None) => Ok(()),
+                }
+            }
+            Self::WahlFehlt { auswahl } => write!(
+                f,
+                "Die Auswahl {auswahl} braucht eine Wahl, in der Frage oder im Punkt"
+            ),
+            Self::DiskretImAbgleich { text }
+            | Self::Struktur { text, .. }
             | Self::Rechnen { text, .. }
             | Self::Abgleich { text, .. }
             | Self::Intern { text } => f.write_str(text),
         }
+    }
+}
+
+/// Die Namen einer Liste als Text.
+fn namen<T: fmt::Display>(liste: &Liste<T>) -> Vec<String> {
+    liste.eintraege().iter().map(ToString::to_string).collect()
+}
+
+/// Satz zu einer Stärke ohne Bezug.
+fn ohne_bezug(
+    block: &Blockkennung,
+    punkt: Option<&PunktName>,
+    fehlend: &Liste<GroesseName>,
+) -> String {
+    let namen = und_liste(&namen(fehlend));
+    let satz = format!(
+        "Der Block {block} ist eine Stärke und braucht einen Punkt als Bezug, der {namen} belegt"
+    );
+    match punkt {
+        None => satz,
+        Some(p) => format!("{satz}; der Punkt {p} belegt nicht alle"),
+    }
+}
+
+/// Namen als Aufzählung: `a`, `a und b`, `a, b und c`.
+fn und_liste(namen: &[String]) -> String {
+    match namen.split_last() {
+        None => String::new(),
+        Some((letzter, [])) => letzter.clone(),
+        Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
     }
 }

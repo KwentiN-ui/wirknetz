@@ -57,8 +57,13 @@ impl fmt::Display for Fallvergleich {
 /// Bedingung eines Falls.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Bedingung {
-    /// Alle Vergleiche treffen zu.
-    Wenn(Vec<Fallvergleich>),
+    /// Alle Vergleiche treffen zu und jede Auswahl hat die genannte Zeile.
+    Wenn {
+        /// Die Vergleiche von Zahlen.
+        vergleiche: Vec<Fallvergleich>,
+        /// Die Vergleiche `Auswahl ist Zeile`.
+        ist: Vec<crate::Wahl>,
+    },
     /// Kein früherer Fall trifft zu.
     Sonst,
 }
@@ -145,6 +150,14 @@ pub enum Blockinhalt {
     },
     /// Eine Kennlinie.
     Kennlinie(KennlinieInfo),
+    /// Eine Spalte eines Katalogs; die Tabelle steht einmal je Katalog unter
+    /// [`crate::Verzeichnis::auswahlen`].
+    Katalogspalte {
+        /// Der Katalog.
+        katalog: crate::AuswahlName,
+        /// Die Spaltengröße.
+        spalte: GroesseName,
+    },
 }
 
 /// Anfrage der Stützpunkte einer Kennlinie, ab einer Nummer.
@@ -183,6 +196,9 @@ pub struct Fallstand {
     /// Blocks. Bei den Fällen vor dem aktiven ist mindestens einer nicht erfüllt, beim
     /// aktiven sind alle erfüllt.
     pub pruefungen: Liste<Fallpruefung>,
+    /// Jeder Vergleich `Auswahl ist Zeile` der Fälle bis einschließlich des aktiven, ohne
+    /// Abstand. Trifft die Wahl eines Falls nicht zu, fehlen seine Zahlenvergleiche.
+    pub wahlpruefungen: Vec<crate::Wahlpruefung>,
 }
 
 /// Stand einer Kennlinie am Ort: das aktive Segment.

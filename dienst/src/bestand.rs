@@ -1,9 +1,9 @@
 //! Die geladenen Modelle des Servers.
 
 use protokoll::{
-    BlockInfo, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName, Kennung, LadeFehler, Liste,
-    ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName, PunktWert, Stuetzpunkt,
-    StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
+    AuswahlInfo, BlockInfo, BlockName, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName,
+    Kennung, LadeFehler, Liste, ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName,
+    PunktWert, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
 };
 use std::collections::HashMap;
 
@@ -116,10 +116,7 @@ impl Bestand {
                     Quelle::Unlesbar(text) => Stand::Fehlerhaft(LadeFehler::Datei { text }),
                     Quelle::Text(text) => match lies_modell(&text) {
                         Ok(modell) => Stand::Geladen(Box::new(Geladen::neu(modell))),
-                        Err(fehler) => Stand::Fehlerhaft(LadeFehler::Lesen {
-                            zeile: fehler.stelle.zeile,
-                            text: fehler.ursache.to_string(),
-                        }),
+                        Err(fehler) => Stand::Fehlerhaft(lade_fehler(&fehler)),
                     },
                 };
                 Eintrag { name, stand }
@@ -166,6 +163,11 @@ impl Bestand {
                 text: match f {
                     LadeFehler::Datei { text } => text.clone(),
                     LadeFehler::Lesen { zeile, text } => format!("Zeile {zeile}: {text}"),
+                    LadeFehler::StaerkeMitVorzeichen {
+                        zeile,
+                        block,
+                        groesse,
+                    } => format!("Zeile {zeile}: {}", staerke_mit_vorzeichen(block, groesse)),
                 },
             }),
         }
@@ -250,6 +252,18 @@ impl Bestand {
         Ok(m.oberste_teile().filter_map(|t| teil_info(m, t)).collect())
     }
 
+    /// Auswahlen und Kataloge eines Modells mit ihren Zeilen, für die Eingabe der Wahl.
+    ///
+    /// # Errors
+    /// Unbekanntes oder nicht geladenes Modell.
+    pub fn auswahlen(&self, modell: &ModellName) -> Result<Vec<AuswahlInfo>, FrageFehler> {
+        let m = self.geladen(modell)?.modell;
+        Ok(m.auswahlen()
+            .iter()
+            .filter_map(|(id, _)| crate::text::auswahl_info(m, id))
+            .collect())
+    }
+
     /// Punkte eines Modells mit ihren Werten (Anfrage 3).
     ///
     /// # Errors
@@ -257,14 +271,23 @@ impl Bestand {
     pub fn punkte(&self, modell: &ModellName) -> Result<Liste<PunktInfo>, FrageFehler> {
         let geladen = self.geladen(modell)?;
         let m = geladen.modell;
-        Ok(Liste::aus(m.punkte().iter().map(|p| PunktInfo {
-            name: PunktName::neu(p.name()),
-            werte: Liste::aus(p.werte().iter().filter_map(|(g, wert)| {
-                groesse_info(m, *g).map(|groesse| PunktWert {
-                    groesse,
-                    wert: *wert,
-                })
-            })),
+        Ok(Liste::aus(m.punkte().iter().map(|p| {
+            PunktInfo {
+                name: PunktName::neu(p.name()),
+                werte: Liste::aus(p.werte().iter().filter_map(|(g, wert)| {
+                    groesse_info(m, *g).map(|groesse| PunktWert {
+                        groesse,
+                        wert: *wert,
+                    })
+                })),
+                wahlen: p
+                    .wahlen()
+                    .iter()
+                    .filter_map(|&(auswahl, zeile)| {
+                        crate::text::wahl(m, wirknetz_kern::Zeilenwahl { auswahl, zeile })
+                    })
+                    .collect(),
+            }
         })))
     }
 
@@ -285,6 +308,43 @@ impl Bestand {
                     .modell
                     .groesse_id(n.als_str())
                     .and_then(|id| groesse_info(geladen.modell, id))
+                    .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(n.clone())))
+            })
+            .collect()
+    }
+
+    /// Angaben zu genannten Größen einer Frage mit ihren Zusatzgrößen (Text wie eine
+    /// `groesse`-Zeile ohne Schlüsselwort): Größen des Modells, sonst Zusatzgrößen.
+    ///
+    /// # Errors
+    /// Unbekanntes Modell, unlesbare Zusatzgröße oder unbekannte Größe.
+    pub fn beschreibe_groessen_der_frage(
+        &self,
+        modell: &ModellName,
+        namen: &[GroesseName],
+        zusatzgroessen: &[String],
+    ) -> Result<Vec<GroesseInfo>, FrageFehler> {
+        let geladen = self.geladen(modell)?;
+        let mut zusatz = wirknetz_kern::Zusatzgroessen::neu(geladen.modell);
+        for text in zusatzgroessen {
+            zusatz
+                .lies(geladen.modell, text)
+                .map_err(|f| FrageFehler::Zusatzblock {
+                    eingabe: text.clone(),
+                    text: f.to_string(),
+                })?;
+        }
+        namen
+            .iter()
+            .map(|n| {
+                geladen
+                    .modell
+                    .groesse_id(n.als_str())
+                    .and_then(|id| groesse_info(geladen.modell, id))
+                    .or_else(|| {
+                        let id = zusatz.id(n.als_str())?;
+                        Some(crate::text::zusatzgroesse_info(zusatz.groesse(id)?))
+                    })
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(n.clone())))
             })
             .collect()
@@ -342,4 +402,29 @@ fn teil_info(modell: &Modell, t: TeilId) -> Option<TeilInfo> {
 /// Form eines Texts für die Suche: klein geschrieben, Doppelgänger gefaltet (µ wie μ).
 fn suchform(text: &str) -> String {
     wirknetz_kern::gefaltet(&text.to_lowercase()).into_owned()
+}
+
+/// Ladefehler auf der Leitung; die Stärke mit Vorzeichen als eigene Variante.
+fn lade_fehler(fehler: &wirknetz_kern::LeseFehler) -> LadeFehler {
+    match &fehler.ursache {
+        wirknetz_kern::LeseUrsache::Modell(wirknetz_kern::ModellFehler::StaerkeMitVorzeichen {
+            block,
+            groesse,
+        }) => LadeFehler::StaerkeMitVorzeichen {
+            zeile: fehler.stelle.zeile,
+            block: BlockName::neu(block.as_str()),
+            groesse: GroesseName::neu(groesse.as_str()),
+        },
+        ursache => LadeFehler::Lesen {
+            zeile: fehler.stelle.zeile,
+            text: ursache.to_string(),
+        },
+    }
+}
+
+/// Satz zu einer Stärke mit einer Größe mit Vorzeichen.
+pub(crate) fn staerke_mit_vorzeichen(block: &BlockName, groesse: &GroesseName) -> String {
+    format!(
+        "Der Stärke-Block {block} enthält {groesse}, eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur positive Größen"
+    )
 }
