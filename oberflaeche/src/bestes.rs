@@ -612,6 +612,35 @@ fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     vorschlag_kopf(a, v)
 }
 
+/// Satz zum unzulässigen Arbeitspunkt: „Der Arbeitspunkt verletzt Nachweis Durchbiegung
+/// (Auslastung 1,31) und Nachweis Beulen (Auslastung 1,05) im Lastfall schwer; der Vorschlag
+/// ist der beste zulässige Entwurf von dort aus.“ Je Lastfall eine Gruppe, in der Reihenfolge
+/// der Lastfälle.
+fn start_satz(a: &BestesAntwort, v: &Vorschlag) -> String {
+    let gruppen: Vec<String> = a
+        .lastfaelle
+        .iter()
+        .filter_map(|lf| {
+            let namen: Vec<String> = v
+                .start_verletzt
+                .iter()
+                .filter(|x| &x.lastfall == lf)
+                .map(|x| format!("{} ({})", x.block, nachweiswert(x.wert)))
+                .collect();
+            let liste = match namen.split_last() {
+                None => return None,
+                Some((letzter, [])) => letzter.clone(),
+                Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
+            };
+            Some(format!("{liste}{}", im_lastfall(a, lf)))
+        })
+        .collect();
+    format!(
+        "Der Arbeitspunkt verletzt {}; der Vorschlag ist der beste zulässige Entwurf von dort aus.",
+        gruppen.join(" sowie ")
+    )
+}
+
 /// Kopf eines Vorschlags: Ziel vorher und nachher, die Änderung ohne Wertung.
 fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     let einheit = a
@@ -868,10 +897,8 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
     view! {
         <div class=klasse>
             {zustand.map(|z| view! { <p class="zustand">{z}</p> })}
-            {(!v.start_zulaessig && v.zulaessig).then(|| view! {
-                <p class="start-unzulaessig">
-                    "Der Arbeitspunkt verletzt Nachweise in mindestens einem Lastfall; der Vorschlag ist der beste zulässige Entwurf von dort aus."
-                </p>
+            {(!v.start_verletzt.is_empty() && v.zulaessig).then(|| view! {
+                <p class="start-unzulaessig">{start_satz(a, v)}</p>
             })}
             <p class="kopf">{kopf(a, v)}</p>
             {hinweis.map(|h| view! { <p class="rest">{h}</p> })}

@@ -1,5 +1,6 @@
 //! Frage stellen (Anfrage 4): Protokoll-Frage prüfen, rechnen, Antwort übersetzen.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use protokoll::{
@@ -31,24 +32,46 @@ impl Bestand {
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
         let voll = self.bereite_vor(frage)?;
         let t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
-        // Ohne Block unterhalb von Stärke hat jede gesuchte Größe eine Zahl: Die Frühantwort
-        // wäre die Antwort des Orts, also wird nur einmal gelöst.
-        let Some(teilfrage) = teilfrage_mit_zahl(&voll, frage) else {
-            let (loesung, antwort) = loese(&voll)?;
-            return t.antwort(frage, &voll.geprueft, Some((&loesung, &antwort)), None);
+        let teilung = voll.geprueft.teilung().map_err(|f| rechen_fehler(&f))?;
+        // Ohne Block unterhalb von Stärke ist die Teilfrage die Frage selbst: einmal lösen,
+        // ohne Frühantwort. Sonst die Teilfrage lösen und die Frühantwort aus derselben
+        // Lösung bilden.
+        let teil = match voll
+            .geprueft
+            .teilfrage(&teilung)
+            .map_err(|f| rechen_fehler(&f))?
+        {
+            Some(Cow::Borrowed(_)) => {
+                let (loesung, antwort) = loese(&voll)?;
+                return t.antwort(
+                    frage,
+                    &voll.geprueft,
+                    &teilung,
+                    Some((&loesung, &antwort)),
+                    None,
+                );
+            }
+            Some(Cow::Owned(teil)) => Some(teil),
+            None => None,
         };
-        let frueh = wirknetz_kern::Fruehantwort::aus(&voll.geprueft, &voll.belegung)
-            .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), &voll))?;
-        // Die Größen mit Zahl, ihre Stützen, Fälle und Startauskunft aus der Teilfrage ohne
-        // die Größen ohne Zahl; dieselben Werte wie in der Frühantwort.
-        if !teilfrage.groessen.iter().any(|e| e.rolle == Rolle::Gesucht) {
-            return t.antwort(frage, &voll.geprueft, None, Some(&frueh));
-        }
-        let teil = self.bereite_vor(&teilfrage)?;
+        let Some(teil) = teil else {
+            let frueh = wirknetz_kern::Fruehantwort::aus_loesung(&voll.geprueft, &teilung, None)
+                .map_err(|f| rechen_fehler(&f))?;
+            return t.antwort(frage, &voll.geprueft, &teilung, None, Some(&frueh));
+        };
+        let teil = Vorbereitet {
+            geladen: voll.geladen,
+            geprueft: teil,
+            belegung: voll.belegung.clone(),
+        };
         let (loesung, antwort) = loese(&teil)?;
+        let frueh =
+            wirknetz_kern::Fruehantwort::aus_loesung(&voll.geprueft, &teilung, Some(&loesung))
+                .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), &voll))?;
         t.antwort(
             frage,
             &voll.geprueft,
+            &teilung,
             Some((&loesung, &antwort)),
             Some(&frueh),
         )
@@ -63,10 +86,29 @@ impl Bestand {
         frage: &Frage,
     ) -> Result<(Vorbereitet<'_>, Weggelassen), FrageFehler> {
         let voll = self.bereite_vor(frage)?;
-        match teilfrage_mit_zahl(&voll, frage) {
-            Some(teil) => Ok((self.bereite_vor(&teil)?, Weggelassen::aus(&voll.geprueft))),
-            None => Ok((voll, Weggelassen::default())),
-        }
+        let teilung = voll.geprueft.teilung().map_err(|f| rechen_fehler(&f))?;
+        let weggelassen = Weggelassen::aus(&teilung);
+        let teil = match voll
+            .geprueft
+            .teilfrage(&teilung)
+            .map_err(|f| rechen_fehler(&f))?
+        {
+            Some(Cow::Owned(teil)) => Some(teil),
+            // Die Frage selbst, oder nichts mit Zahl: Dann meldet das Rechnen selbst, was
+            // fehlt.
+            Some(Cow::Borrowed(_)) | None => None,
+        };
+        Ok(match teil {
+            Some(teil) => (
+                Vorbereitet {
+                    geladen: voll.geladen,
+                    geprueft: teil,
+                    belegung: voll.belegung,
+                },
+                weggelassen,
+            ),
+            None => (voll, weggelassen),
+        })
     }
 
     /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen. Gerechnet wird
@@ -604,6 +646,7 @@ impl<'g> Uebersetzer<'g> {
         mut self,
         frage: &Frage,
         voll: &GepruefteFrage<'_>,
+        teilung: &wirknetz_kern::Teilung,
         geloest: Option<(&wirknetz_kern::Loesung<'_, '_>, &wirknetz_kern::Antwort)>,
         frueh: Option<&wirknetz_kern::Fruehantwort>,
     ) -> Result<Antwort, FrageFehler> {
@@ -666,7 +709,7 @@ impl<'g> Uebersetzer<'g> {
             .and_then(wirknetz_kern::Fruehantwort::bezug)
             .or_else(|| geloest.and_then(|(_, a)| a.bezug()))
             .map(PunktName::neu);
-        let nicht_bewertet = Weggelassen::aus(voll).auf_leitung(&mut self)?;
+        let nicht_bewertet = Weggelassen::aus(teilung).auf_leitung(&mut self)?;
         let belegung = geloest.map(|(l, _)| l.belegung());
         let wahlen = voll
             .auswahlen_im_ausschnitt()
@@ -901,45 +944,27 @@ pub(crate) fn faelle_von<'m>(
     }
 }
 
-/// Die Frage ohne die gesuchten Größen ohne Zahl und ohne Nachweise, wenn im Ausschnitt
-/// ein Block unterhalb von Stärke liegt; sonst `None`. Mit ihr rechnen Antwort,
-/// Rechengang und Verlauf die Größen mit Zahl.
-///
-/// Übergang bis zur Teilfrage im Kern (Auftrag M13c, `auftrag_m13c_kern_teilfrage.md`):
-/// Dann bildet der Kern die Teilfrage selbst und bewertet auch die Nachweise, deren Weg nur
-/// über Größen mit Zahl führt. Bis dahin lässt sie jeden Nachweis weg, und die Antwort
-/// nennt ihn in [`protokoll::NichtBewertet`].
-fn teilfrage_mit_zahl(voll: &Vorbereitet<'_>, frage: &Frage) -> Option<Frage> {
-    if !hat_schwache(&voll.geprueft) {
-        return None;
-    }
-    let ohne: Vec<&str> = ohne_zahl(&voll.geprueft)
-        .into_iter()
-        .filter_map(|g| voll.geladen.modell.name(g))
-        .collect();
-    let mut teil = frage.clone();
-    teil.groessen
-        .retain(|e| !(e.rolle == Rolle::Gesucht && ohne.contains(&e.groesse.als_str())));
-    teil.nachweise.clear();
-    Some(teil)
-}
-
-/// Gewählte Nachweise, die die Teilfrage weglässt, mit den gesuchten Größen ohne Zahl.
+/// Gewählte Nachweise, die die Teilfrage weglässt, mit den Blöcken unterhalb von Stärke
+/// auf ihrem Weg.
 #[derive(Default)]
 pub(crate) struct Weggelassen {
-    nachweise: Vec<Blockkennung>,
-    ohne_zahl: Vec<GroesseId>,
+    nachweise: Vec<(Blockkennung, Vec<Blockkennung>)>,
 }
 
 impl Weggelassen {
-    /// Leer, wenn kein Block unterhalb von Stärke im Ausschnitt liegt.
-    fn aus(geprueft: &GepruefteFrage<'_>) -> Self {
-        if !hat_schwache(geprueft) {
-            return Self::default();
-        }
+    /// Die nicht bewertbaren Nachweise der Teilung.
+    fn aus(teilung: &wirknetz_kern::Teilung) -> Self {
         Self {
-            nachweise: geprueft.nachweise().to_vec(),
-            ohne_zahl: ohne_zahl(geprueft),
+            nachweise: teilung
+                .nachweise()
+                .iter()
+                .filter_map(|(b, t)| match t {
+                    wirknetz_kern::Nachweisteilung::Bewertbar => None,
+                    wirknetz_kern::Nachweisteilung::NichtBewertbar { wegen } => {
+                        Some((*b, wegen.clone()))
+                    }
+                })
+                .collect(),
         }
     }
 
@@ -947,17 +972,12 @@ impl Weggelassen {
         &self,
         t: &mut Uebersetzer<'_>,
     ) -> Result<Vec<NichtBewertet>, FrageFehler> {
-        let ohne_zahl = self
-            .ohne_zahl
-            .iter()
-            .map(|g| t.g(*g))
-            .collect::<Result<Vec<_>, _>>()?;
         self.nachweise
             .iter()
-            .map(|b| {
+            .map(|(b, wegen)| {
                 Ok(NichtBewertet {
                     nachweis: t.b(*b)?,
-                    ohne_zahl: ohne_zahl.clone(),
+                    wegen: wegen.iter().map(|w| t.b(*w)).collect::<Result<_, _>>()?,
                 })
             })
             .collect()
@@ -1015,36 +1035,6 @@ pub(crate) fn mit_passendem_punkt(f: FrageFehler, v: &Vorbereitet<'_>) -> FrageF
         fehlend,
         passend,
     }
-}
-
-/// `true` für einen Block unterhalb von Stärke: Waage oder Abhängigkeit.
-fn schwach(geprueft: &GepruefteFrage<'_>, b: Blockkennung) -> bool {
-    geprueft
-        .wissensform(b)
-        .is_some_and(|f| f < wirknetz_kern::Wissensform::Staerke)
-}
-
-/// `true`, wenn im Ausschnitt ein Block unterhalb von Stärke liegt.
-fn hat_schwache(geprueft: &GepruefteFrage<'_>) -> bool {
-    geprueft
-        .teile()
-        .iter()
-        .flat_map(wirknetz_kern::Teil::bloecke)
-        .any(|b| schwach(geprueft, b))
-}
-
-/// Gesuchte Größen, deren Weg über einen Block unterhalb von Stärke führt.
-fn ohne_zahl(geprueft: &GepruefteFrage<'_>) -> Vec<GroesseId> {
-    geprueft
-        .gesucht()
-        .iter()
-        .copied()
-        .filter(|&g| {
-            geprueft
-                .bloecke_auf_dem_weg(g)
-                .is_some_and(|weg| weg.into_iter().any(|b| schwach(geprueft, b)))
-        })
-        .collect()
 }
 
 /// Fehler des Rechnens auf der Leitung.

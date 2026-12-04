@@ -369,7 +369,7 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
     let nicht_bewertet = antwort
         .nicht_bewertet
         .iter()
-        .map(|n| view! { <p class="nachweis nicht-bewertet">{nicht_bewertet_satz(n)}</p> })
+        .map(|n| view! { <p class="nachweis nicht-bewertet">{nicht_bewertet_satz(n, v)}</p> })
         .collect_view();
     let bewertet = antwort
         .nachweise

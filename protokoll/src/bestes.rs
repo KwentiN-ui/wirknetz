@@ -240,8 +240,8 @@ pub struct Vorschlag {
     pub ziel_nachher: f64,
     /// `true`, wenn alle Nachweise in allen Lastfällen erfüllt sind.
     pub zulaessig: bool,
-    /// `true`, wenn der Arbeitspunkt alle Nachweise in allen Lastfällen erfüllt.
-    pub start_zulaessig: bool,
+    /// Am Arbeitspunkt verletzte Nachweise je Lastfall; leer, wenn er zulässig ist.
+    pub start_verletzt: Vec<Verletzt>,
     /// Zahl der Schritte.
     pub schritte: usize,
     /// Zahl der Lösungen des Netzes.
@@ -626,6 +626,7 @@ mod tests {
     /// Jede Variante des Ergebnisses und der bindenden Dinge geht über die Leitung und kommt
     /// gleich zurück.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "eine Variante je Zeile")]
     fn jede_variante_ueber_die_leitung() {
         let g = || GroesseName::neu("h");
         let b = || Blockkennung::Modell(crate::BlockName::neu("Nachweis Beulen"));
@@ -644,7 +645,11 @@ mod tests {
             ziel_vorher: 5990.0,
             ziel_nachher: 4991.0,
             zulaessig: true,
-            start_zulaessig: false,
+            start_verletzt: vec![Verletzt {
+                block: b(),
+                lastfall: "schwer".into(),
+                wert: Nachweiswert::Auslastung(1.31),
+            }],
             schritte: 7,
             loesungen: 10,
             guete: Guete::LokalVomArbeitspunkt,

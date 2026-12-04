@@ -142,6 +142,7 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
         "{bindend:?}"
     );
     assert_eq!(v.nachweise.len(), 4);
+    assert!(v.start_verletzt.is_empty(), "{:?}", v.start_verletzt);
     assert!(a.verzeichnis.groesse(&GroesseName::neu("h")).is_some());
 
     // Ein schwerer Lastfall macht den Kran schwerer; ein bindender Nachweis nennt ihn.
@@ -149,6 +150,14 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     let bindend = gefunden(&s);
     assert_eq!(s.lastfaelle, ["Arbeitspunkt", "schwer"]);
     assert!(s.ergebnis.vorschlag().ziel_nachher > v.ziel_nachher);
+    // Der Arbeitspunkt verletzt Nachweise nur im Lastfall schwer, jeder mit Auslastung über 1.
+    let start = &s.ergebnis.vorschlag().start_verletzt;
+    assert!(!start.is_empty());
+    for x in start {
+        assert_eq!(x.lastfall, "schwer");
+        assert!(x.wert.erfuellt() == Some(false), "{x:?}");
+        assert!(s.verzeichnis.block(x.block.name()).is_some());
+    }
     assert!(
         bindend
             .iter()

@@ -117,7 +117,7 @@ const FOLGEN = [
     const schwer = await nachher(p);
     if (!(schwer > leicht)) throw new Error(`nicht schwerer: ${leicht} -> ${schwer}`);
     const start = await p.locator('.vorschlag .start-unzulaessig').innerText();
-    if (!/Der Arbeitspunkt verletzt Nachweise in mindestens einem Lastfall; der Vorschlag ist der beste zulässige Entwurf von dort aus\./.test(start)) throw new Error('Satz zum Arbeitspunkt: ' + start);
+    if (!/^Der Arbeitspunkt verletzt Nachweis \S+ \(Auslastung [\d,]+\)( und Nachweis \S+ \(Auslastung [\d,]+\))* im Lastfall schwer; der Vorschlag ist der beste zulässige Entwurf von dort aus\.$/.test(start)) throw new Error('Satz zum Arbeitspunkt: ' + start);
     await bindetMitPreis(p, /bindet im Lastfall schwer: 1 % mehr Grenze gibt [\d,]+ % weniger m_ges/);
     if (bilder) {
       await p.locator('.vorschlag').evaluate(e => e.scrollIntoView());

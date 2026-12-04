@@ -10,9 +10,9 @@
 use dienst::{Bestand, Quelle};
 use protokoll::{
     AbgleichAnfrage, Antwort, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, Fruehergebnis,
-    GroesseName, Gueltigkeit, LadeFehler, ModellName, ModellZustand, NichtBewertet, OhneZahl,
-    PunktName, RechengangAnfrage, ReiheName, Rolle, Schritt, SpaltenRolle, Spanne, Tendenz,
-    VerlaufAnfrage, Wissensform,
+    GroesseName, Gueltigkeit, LadeFehler, ModellName, ModellZustand, OhneZahl, PunktName,
+    RechengangAnfrage, ReiheName, Rolle, Schritt, SpaltenRolle, Spanne, Tendenz, VerlaufAnfrage,
+    Wissensform,
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
@@ -165,36 +165,37 @@ fn modell_nur_aus_formeln_unveraendert() {
 
 #[test]
 fn gewaehlter_nachweis_ohne_zahl_nicht_bewertet() {
-    // Solange eta_sig keine Zahl hat, bewertet die Antwort den Nachweis Z nicht und sagt das.
-    let mut f = kran(&["m_ges", "eta_sig"]);
-    f.zusatz = vec!["Z: R <= R_zul".to_owned()];
-    f.nachweise = vec![BlockName::neu("Z")];
-    let b = bestand();
-    let a = b.frage(&f).unwrap();
-    assert!(a.nachweise.is_empty());
-    let erwartet = [NichtBewertet {
-        nachweis: Blockkennung::Zusatz(BlockName::neu("Z")),
-        ohne_zahl: vec![GroesseName::neu("eta_sig")],
-    }];
-    assert_eq!(a.nicht_bewertet, erwartet);
-    assert!(a.verzeichnis.block(&BlockName::neu("Z")).is_some());
+    // Z hat einen Weg ohne Block unterhalb von Stärke: bewertet neben eta_sig ohne Zahl.
+    // S führt über Waagen: nicht bewertbar, mit genau diesen Blöcken.
+    let mut frage = kran(&["m_ges", "eta_sig"]);
+    frage.zusatz = vec!["Z: R <= R_zul".to_owned(), "S: sig <= sig_y/1.5".to_owned()];
+    frage.nachweise = vec![BlockName::neu("Z"), BlockName::neu("S")];
+    let bestand = bestand();
+    let antwort = bestand.frage(&frage).unwrap();
+    assert_eq!(antwort.nachweise.len(), 1);
+    assert_eq!(antwort.nicht_bewertet.len(), 1);
+    let n = &antwort.nicht_bewertet[0];
+    assert_eq!(n.nachweis, Blockkennung::Zusatz(BlockName::neu("S")));
+    assert!(
+        n.wegen
+            .contains(&Blockkennung::Modell(BlockName::neu("Widerstandsmoment")))
+    );
+    assert!(
+        antwort
+            .verzeichnis
+            .block(&BlockName::neu("Widerstandsmoment"))
+            .is_some()
+    );
 
     // Der Verlauf trägt denselben Satz statt Werten des Nachweises.
-    let v = b
+    let v = bestand
         .verlauf(&VerlaufAnfrage {
-            frage: f.clone(),
+            frage: frage.clone(),
             ueber: GroesseName::neu("Q"),
             spanne: None,
         })
         .unwrap();
-    assert!(v.nachweise.is_empty());
-    assert_eq!(v.nicht_bewertet, erwartet);
-
-    // Mit Zahl für alle gesuchten Größen wird Z bewertet, nichts bleibt liegen.
-    f.groessen.retain(|e| e.groesse.als_str() != "eta_sig");
-    let a = b.frage(&f).unwrap();
-    assert!(a.nicht_bewertet.is_empty());
-    assert_eq!(a.nachweise.len(), 1);
+    assert_eq!(v.nicht_bewertet, antwort.nicht_bewertet);
 }
 
 #[test]
