@@ -23,7 +23,7 @@ use std::fmt;
 use crate::antwort::{AntwortFehler, Bewertung, Einfluss, NachweisFehler, bewerte, nachweismass};
 use crate::fall::Fallwahl;
 use crate::id::GroesseId;
-use crate::modell::{Rand, Wertemenge, Wissensform};
+use crate::modell::{Bereich, Rand, Wertart, Wertemenge, Wissensform};
 use crate::rechnen::{Belegung, Mass, Ort, RechenFehler};
 use crate::struktur::GepruefteFrage;
 use crate::zusatz::{Blockkennung, Blockname};
@@ -85,6 +85,102 @@ pub struct Ziel {
     pub richtung: Zielrichtung,
 }
 
+/// Wie weit die Suche eine optimierte Größe verändern darf: eine Angabe der Frage, getrennt
+/// vom Bereich im Modell (der sagt, wo das Modell gilt). Geprüft: beide Grenzen endlich,
+/// untere kleiner als obere. Ob die Grenzen positiv sein müssen, hängt von der Größe ab und
+/// wird beim Bau der [`BestesFrage`] geprüft.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Suchbereich {
+    untere: f64,
+    obere: f64,
+}
+
+impl Suchbereich {
+    /// Prüft und legt einen Suchbereich an.
+    ///
+    /// # Errors
+    /// [`SuchbereichFehler::NichtEndlich`], wenn eine Grenze nicht endlich ist,
+    /// [`SuchbereichFehler::Verkehrt`], wenn die untere nicht kleiner als die obere ist.
+    pub fn neu(untere: f64, obere: f64) -> Result<Self, SuchbereichFehler> {
+        if !untere.is_finite() || !obere.is_finite() {
+            return Err(SuchbereichFehler::NichtEndlich);
+        }
+        if untere >= obere {
+            return Err(SuchbereichFehler::Verkehrt { untere, obere });
+        }
+        Ok(Self { untere, obere })
+    }
+
+    /// Untere Grenze.
+    #[must_use]
+    pub fn untere(&self) -> f64 {
+        self.untere
+    }
+
+    /// Obere Grenze.
+    #[must_use]
+    pub fn obere(&self) -> f64 {
+        self.obere
+    }
+}
+
+/// Warum ein Suchbereich ungültig ist.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SuchbereichFehler {
+    /// Eine Grenze ist nicht endlich.
+    NichtEndlich,
+    /// Die untere Grenze ist nicht kleiner als die obere.
+    Verkehrt {
+        /// Untere Grenze.
+        untere: f64,
+        /// Obere Grenze.
+        obere: f64,
+    },
+}
+
+impl fmt::Display for SuchbereichFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NichtEndlich => write!(f, "Grenze des Suchbereichs ist nicht endlich"),
+            Self::Verkehrt { untere, obere } => write!(
+                f,
+                "untere Grenze des Suchbereichs {untere} ist nicht kleiner als die obere {obere}"
+            ),
+        }
+    }
+}
+
+impl Error for SuchbereichFehler {}
+
+/// Eine Größe, die die Suche verändern darf, mit ihrem Suchbereich aus der Frage, falls einer
+/// angegeben ist.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Variiert {
+    /// Die Größe, bekannt in der Frage.
+    pub groesse: GroesseId,
+    /// Suchbereich aus der Frage; ohne ihn gilt der Bereich im Modell.
+    pub suchbereich: Option<Suchbereich>,
+}
+
+impl From<GroesseId> for Variiert {
+    fn from(groesse: GroesseId) -> Self {
+        Self {
+            groesse,
+            suchbereich: None,
+        }
+    }
+}
+
+/// Woher ein Rand der Suche stammt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Randherkunft {
+    /// Aus dem Bereich der Größe im Modell.
+    Modell,
+    /// Aus dem Suchbereich der Frage (er ist dort enger als das Modell oder das Modell hat
+    /// keinen Bereich).
+    Frage,
+}
+
 /// Fehler beim Bau einer [`BestesFrage`] oder am Arbeitspunkt.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BestesFehler {
@@ -100,10 +196,31 @@ pub enum BestesFehler {
         /// Name der Größe.
         name: String,
     },
-    /// Eine freie Größe hat keinen Bereich.
+    /// Eine freie Größe hat weder einen Bereich im Modell noch einen Suchbereich.
     FreieOhneBereich {
         /// Name der Größe.
         name: String,
+    },
+    /// Eine freie Größe ist mit verschiedenen Suchbereichen genannt.
+    SuchbereichDoppelt {
+        /// Name der Größe.
+        name: String,
+    },
+    /// Der Suchbereich einer positiven Größe reicht bis null oder darunter.
+    SuchbereichNichtPositiv {
+        /// Name der Größe.
+        name: String,
+        /// Der Suchbereich.
+        suchbereich: Suchbereich,
+    },
+    /// Suchbereich und Bereich im Modell haben keinen gemeinsamen Teil.
+    SuchbereichAusserhalbModell {
+        /// Name der Größe.
+        name: String,
+        /// Der Suchbereich der Frage.
+        suchbereich: Suchbereich,
+        /// Der Bereich im Modell.
+        modell: Bereich,
     },
     /// Eine freie Größe hat eine Wertemenge oder kommt aus einer Auswahl (noch nicht
     /// unterstützt).
@@ -163,7 +280,33 @@ impl fmt::Display for BestesFehler {
             Self::FreieNichtBekannt { name } => {
                 write!(f, "freie Größe {name} ist keine bekannte Größe der Frage")
             }
-            Self::FreieOhneBereich { name } => write!(f, "freie Größe {name} hat keinen Bereich"),
+            Self::FreieOhneBereich { name } => write!(
+                f,
+                "freie Größe {name} hat weder einen Bereich im Modell noch einen Suchbereich"
+            ),
+            Self::SuchbereichDoppelt { name } => write!(
+                f,
+                "freie Größe {name} ist mit verschiedenen Suchbereichen genannt"
+            ),
+            Self::SuchbereichNichtPositiv { name, suchbereich } => write!(
+                f,
+                "Suchbereich {} .. {} von {name} reicht bis null oder darunter; {name} ist \
+                 positiv",
+                suchbereich.untere(),
+                suchbereich.obere()
+            ),
+            Self::SuchbereichAusserhalbModell {
+                name,
+                suchbereich,
+                modell,
+            } => write!(
+                f,
+                "Suchbereich {} .. {} von {name} liegt außerhalb des Bereichs im Modell {} .. {}",
+                suchbereich.untere(),
+                suchbereich.obere(),
+                modell.untere(),
+                modell.obere()
+            ),
             Self::FreieDiskret { name } => write!(
                 f,
                 "freie Größe {name} hat eine Wertemenge oder kommt aus einer Auswahl; das ist \
@@ -214,6 +357,9 @@ impl Error for BestesFehler {
             | Self::ZielNichtGesucht { .. }
             | Self::FreieNichtBekannt { .. }
             | Self::FreieOhneBereich { .. }
+            | Self::SuchbereichDoppelt { .. }
+            | Self::SuchbereichNichtPositiv { .. }
+            | Self::SuchbereichAusserhalbModell { .. }
             | Self::FreieDiskret { .. }
             | Self::ZielOhneFreie { .. }
             | Self::UnterStaerke { .. }
@@ -252,6 +398,8 @@ pub struct BestesFrage<'f, 'm> {
     frage: &'f GepruefteFrage<'m>,
     ziel: Ziel,
     frei: Vec<GroesseId>,
+    /// Suchbereich aus der Frage je freier Größe, in derselben Reihenfolge.
+    suchbereiche: Vec<Option<Suchbereich>>,
     arbeitspunkt: Belegung,
     lastfaelle: Vec<Lastfall>,
     /// `true`, wenn die Lastfälle angegeben wurden; dann nennen Fehler den Lastfall.
@@ -259,22 +407,36 @@ pub struct BestesFrage<'f, 'm> {
 }
 
 impl<'f, 'm> BestesFrage<'f, 'm> {
-    /// Prüft und baut die Frage. Doppelt genannte freie Größen zählen einmal.
+    /// Prüft und baut die Frage. Die freien Größen sind [`GroesseId`]s (Suche im Bereich
+    /// des Modells) oder [`Variiert`] mit einem Suchbereich der Frage. Doppelt genannte freie
+    /// Größen zählen einmal.
     ///
     /// # Errors
     /// Je Verstoß eine Variante von [`BestesFehler`]; der Arbeitspunkt wird erst von
     /// [`Suche::neu`] gelöst.
-    pub fn neu(
+    pub fn neu<V: Copy + Into<Variiert>>(
         frage: &'f GepruefteFrage<'m>,
         ziel: Ziel,
-        frei: &[GroesseId],
+        frei: &[V],
         arbeitspunkt: Belegung,
     ) -> Result<Self, BestesFehler> {
         let name = |g: GroesseId| frage.name_oder_kennung(g);
-        let mut eindeutig = Vec::with_capacity(frei.len());
-        for &g in frei {
-            if !eindeutig.contains(&g) {
-                eindeutig.push(g);
+        let mut eindeutig: Vec<GroesseId> = Vec::with_capacity(frei.len());
+        let mut suchbereiche: Vec<Option<Suchbereich>> = Vec::with_capacity(frei.len());
+        for &v in frei {
+            let v: Variiert = v.into();
+            match eindeutig.iter().position(|&g| g == v.groesse) {
+                None => {
+                    eindeutig.push(v.groesse);
+                    suchbereiche.push(v.suchbereich);
+                }
+                Some(i) => {
+                    if suchbereiche.get(i).copied().flatten() != v.suchbereich {
+                        return Err(BestesFehler::SuchbereichDoppelt {
+                            name: name(v.groesse),
+                        });
+                    }
+                }
             }
         }
         if eindeutig.is_empty() {
@@ -291,14 +453,12 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
             .iter()
             .flat_map(|k| k.spalten().iter().map(|(g, _)| *g))
             .collect();
-        for &g in &eindeutig {
+        for (&g, &suchbereich) in eindeutig.iter().zip(&suchbereiche) {
             if !frage.bekannt().contains(&g) {
                 return Err(BestesFehler::FreieNichtBekannt { name: name(g) });
             }
             let groesse = frage.groesse(g).ok_or(BestesFehler::Intern)?;
-            if groesse.bereich().is_none() {
-                return Err(BestesFehler::FreieOhneBereich { name: name(g) });
-            }
+            suchgrenzen(groesse.bereich(), suchbereich, || name(g))?;
             let diskret = match groesse.wertemenge() {
                 Wertemenge::Stetig => false,
                 Wertemenge::Ganz | Wertemenge::Liste(_) => true,
@@ -350,6 +510,7 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
             frage,
             ziel,
             frei: eindeutig,
+            suchbereiche,
             arbeitspunkt,
             lastfaelle: vec![Lastfall::neu("Arbeitspunkt", Vec::new())],
             mit_lastfaellen: false,
@@ -372,6 +533,14 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
     #[must_use]
     pub fn frei(&self) -> &[GroesseId] {
         &self.frei
+    }
+
+    /// Suchbereich der Frage für eine freie Größe; `None`, wenn keiner angegeben ist oder
+    /// die Größe nicht frei ist.
+    #[must_use]
+    pub fn suchbereich(&self, groesse: GroesseId) -> Option<Suchbereich> {
+        let i = self.frei.iter().position(|&g| g == groesse)?;
+        self.suchbereiche.get(i).copied().flatten()
     }
 
     /// Der Arbeitspunkt.
@@ -432,6 +601,62 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
                 b
             })
             .collect()
+    }
+}
+
+/// Grenzen der Suche einer freien Größe als Wert, je mit Herkunft: der Bereich im Modell,
+/// eingeengt durch den Suchbereich der Frage. Ein Rand stammt aus der Frage, wenn er echt
+/// enger ist als der des Modells oder das Modell keinen Bereich hat.
+type Grenzen = ((f64, Randherkunft), (f64, Randherkunft));
+
+fn suchgrenzen(
+    modell: Option<Bereich>,
+    suchbereich: Option<Suchbereich>,
+    name: impl Fn() -> String,
+) -> Result<Grenzen, BestesFehler> {
+    match (modell, suchbereich) {
+        (None, None) => Err(BestesFehler::FreieOhneBereich { name: name() }),
+        (Some(m), None) => Ok((
+            (m.untere(), Randherkunft::Modell),
+            (m.obere(), Randherkunft::Modell),
+        )),
+        (modell, Some(s)) => {
+            // Ohne Bereich im Modell ist eine Größe positiv.
+            let wertart = modell.map_or(Wertart::Positiv, |m| m.wertart());
+            match wertart {
+                Wertart::Positiv if s.untere() <= 0.0 => {
+                    return Err(BestesFehler::SuchbereichNichtPositiv {
+                        name: name(),
+                        suchbereich: s,
+                    });
+                }
+                Wertart::Positiv | Wertart::MitVorzeichen => {}
+            }
+            let Some(m) = modell else {
+                return Ok((
+                    (s.untere(), Randherkunft::Frage),
+                    (s.obere(), Randherkunft::Frage),
+                ));
+            };
+            let unten = if s.untere() > m.untere() {
+                (s.untere(), Randherkunft::Frage)
+            } else {
+                (m.untere(), Randherkunft::Modell)
+            };
+            let oben = if s.obere() < m.obere() {
+                (s.obere(), Randherkunft::Frage)
+            } else {
+                (m.obere(), Randherkunft::Modell)
+            };
+            if unten.0 >= oben.0 {
+                return Err(BestesFehler::SuchbereichAusserhalbModell {
+                    name: name(),
+                    suchbereich: s,
+                    modell: m,
+                });
+            }
+            Ok((unten, oben))
+        }
     }
 }
 
@@ -506,6 +731,8 @@ pub enum Bindend {
         groesse: GroesseId,
         /// Welcher Rand.
         rand: Rand,
+        /// Ob der Rand aus dem Modell oder aus dem Suchbereich der Frage stammt.
+        herkunft: Randherkunft,
         /// Einfluss des Rands auf das Ziel.
         preis: Einfluss,
     },
@@ -738,6 +965,8 @@ struct Frei {
     u: (f64, f64),
     /// Unterer und oberer Rand als Wert.
     x: (f64, f64),
+    /// Herkunft des unteren und oberen Rands.
+    herkunft: (Randherkunft, Randherkunft),
 }
 
 impl Frei {
@@ -803,11 +1032,13 @@ impl<'f, 'm> Suche<'f, 'm> {
         let frage = frage.clone();
         let mut masse = Vec::with_capacity(frage.frei.len());
         let mut start = Vec::with_capacity(frage.frei.len());
-        for &g in &frage.frei {
+        for (&g, &suchbereich) in frage.frei.iter().zip(&frage.suchbereiche) {
             let groesse = frage.frage.groesse(g).ok_or(BestesFehler::Intern)?;
-            let bereich = groesse.bereich().ok_or(BestesFehler::Intern)?;
+            let ((x0, h0), (x1, h1)) = suchgrenzen(groesse.bereich(), suchbereich, || {
+                frage.frage.name_oder_kennung(g)
+            })?;
             let mass = Mass::von(Some(groesse));
-            let (u0, u1) = (mass.u(bereich.untere()), mass.u(bereich.obere()));
+            let (u0, u1) = (mass.u(x0), mass.u(x1));
             let x = frage.arbeitspunkt.wert(g).ok_or_else(|| {
                 BestesFehler::Arbeitspunkt(RechenFehler::FehlenderWert {
                     name: frage.frage.name_oder_kennung(g),
@@ -818,7 +1049,8 @@ impl<'f, 'm> Suche<'f, 'm> {
             masse.push(Frei {
                 mass,
                 u: (u0, u1),
-                x: (bereich.untere(), bereich.obere()),
+                x: (x0, x1),
+                herkunft: (h0, h1),
             });
         }
         let n = frage.frei.len();
@@ -1326,6 +1558,7 @@ impl<'f, 'm> Suche<'f, 'm> {
                 bindend.push(Bindend::Rand {
                     groesse: g,
                     rand: Rand::Oben,
+                    herkunft: frei.herkunft.1,
                     preis: Einfluss::aus_roh(-richtung * oben, mass_ziel, mass),
                 });
             }
@@ -1333,6 +1566,7 @@ impl<'f, 'm> Suche<'f, 'm> {
                 bindend.push(Bindend::Rand {
                     groesse: g,
                     rand: Rand::Unten,
+                    herkunft: frei.herkunft.0,
                     preis: Einfluss::aus_roh(richtung * unten, mass_ziel, mass),
                 });
             }
