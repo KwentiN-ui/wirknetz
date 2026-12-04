@@ -9,13 +9,16 @@
 use std::fmt::Write as _;
 
 use leptos::prelude::*;
+use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_params_map, use_query_map};
 use leptos_router::params::ParamsMap;
-use protokoll::{BausteinName, DateiPfad, Meldung, Ordnerstand};
+use protokoll::{BausteinName, DateiPfad, Meldung, Ordnerstand, TeilPfad};
 
 use crate::api;
 use crate::baum::Baum;
 use crate::code::Codeansicht;
+use crate::ebenenbild::{Bildstand, ELEMENT, Ebenenansicht, Wahl};
+use crate::eigenschaften::Eigenschaften;
 use crate::meldungen::Meldungsfeld;
 use crate::teile::{Meldung as MeldungZeile, MeldungArt};
 
@@ -114,6 +117,13 @@ pub fn pfad_aus_adresse(param: &str) -> Option<DateiPfad> {
 #[must_use]
 pub fn datei_adresse(pfad: &DateiPfad, abfrage: &ParamsMap) -> String {
     format!("/datei/{}{}", pfad_kodiert(pfad), abfrage.to_query_string())
+}
+
+/// Reiter der Mitte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ansicht {
+    Ebene,
+    Code,
 }
 
 /// Vorwahl der Werkbank.
@@ -389,6 +399,62 @@ fn Werkbank(
     let zeile = Memo::new(move |_| {
         abfrage.with(|q| q.get_str("zeile").and_then(|z| z.parse::<usize>().ok()))
     });
+    let ort = Memo::new(move |_| abfrage.with(|q| q.get("ort").map(TeilPfad::neu)));
+    let wahl = Memo::new(move |_| abfrage.with(|q| q.get_str(ELEMENT).and_then(Wahl::aus_wert)));
+    let ansicht = Memo::new(move |_| {
+        abfrage.with(|q| match q.get_str("ansicht") {
+            Some("code") => Ansicht::Code,
+            _ => Ansicht::Ebene,
+        })
+    });
+    let bildstand = Bildstand::neu();
+    provide_context(bildstand);
+    let navigate = leptos_router::hooks::use_navigate();
+    // Wechsel des Reiters: die Auswahl geht mit. Zum Code springt die Schreibmarke auf die
+    // Zeile des gewählten Elements; zurück zum Bild wird das Element unter der
+    // Schreibmarke gewählt.
+    let reiter = move |ziel: Ansicht| {
+        let navigate = navigate.clone();
+        move |_| {
+            if ansicht.get_untracked() == ziel {
+                return;
+            }
+            let mut q = abfrage.get_untracked();
+            q.remove("ansicht");
+            match ziel {
+                Ansicht::Code => {
+                    q.insert("ansicht", "code".to_owned());
+                    // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
+                    let marke = werkstand.marke.get_untracked();
+                    if let Some(z) = wahl
+                        .get_untracked()
+                        .and_then(|w| bildstand.knoten(&w))
+                        .filter(|k| {
+                            !marke.is_some_and(|m| (k.zeilen.erste..=k.zeilen.letzte).contains(&m))
+                        })
+                        .map(|k| k.zeilen.erste)
+                    {
+                        request_animation_frame(move || werkstand.sprung.set(Some(z)));
+                    }
+                }
+                Ansicht::Ebene => {
+                    if let Some(w) = werkstand
+                        .marke
+                        .get_untracked()
+                        .and_then(|z| bildstand.element_auf_zeile(z))
+                    {
+                        q.remove(ELEMENT);
+                        q.insert(ELEMENT, w.als_wert());
+                    }
+                }
+            }
+            navigate(
+                &datei_adresse(&datei.get_untracked(), &q),
+                NavigateOptions::default(),
+            );
+        }
+    };
+    let ist_ansicht = move |a: Ansicht| move || ansicht.get() == a;
     // Wechsel der Datei: der Entwurf gehört zur alten.
     Effect::new(move |_| {
         datei.track();
@@ -435,19 +501,22 @@ fn Werkbank(
             mitte=move || {
                 view! {
                     <nav class="reiter" aria-label="Ansicht">
-                        <span class="reiter-knopf aktiv" data-ansicht="code">"Code"</span>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>"Ebene"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
                     </nav>
-                    <Codeansicht datei ebene zeile/>
+                    <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
+                        <Ebenenansicht datei ebene ort wahl/>
+                    </div>
+                    <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Code>
+                        <Codeansicht datei ebene zeile/>
+                    </div>
                 }
                 .into_any()
             }
             rechts=move || {
                 view! {
                     {move || match vorwahl.get() {
-                        Vorwahl::Bauen => view! {
-                            <p class="rest">"Hier stehen die Eigenschaften des gewählten Elements, sobald das Bild der Ebene da ist."</p>
-                        }
-                        .into_any(),
+                        Vorwahl::Bauen => view! { <Eigenschaften wahl/> }.into_any(),
                         Vorwahl::Fragen => view! {
                             <p>
                                 "Frage und Antwort stehen noch auf ihrer eigenen Seite: "

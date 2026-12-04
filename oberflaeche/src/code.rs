@@ -111,12 +111,17 @@ fn meldungen_json(text: &str, datei: &DateiPfad, meldungen: &[Meldung]) -> Strin
 /// Hinweis beim Überfahren eines Größennamens: Beschreibung, Einheit, Art.
 #[must_use]
 pub fn hinweis(g: &GroesseInfo) -> String {
-    let art = crate::teile::art(g.art);
-    if g.beschreibung.is_empty() {
-        format!("{} [{}], {art}", g.name, g.einheit)
+    let mut text = if g.beschreibung.is_empty() {
+        format!("{} [{}]", g.name, g.einheit)
     } else {
-        format!("{}: {} [{}], {art}", g.name, g.beschreibung, g.einheit)
+        format!("{}: {} [{}]", g.name, g.beschreibung, g.einheit)
+    };
+    let art = crate::teile::art(g.art);
+    if !art.is_empty() {
+        text.push_str(", ");
+        text.push_str(art);
     }
+    text
 }
 
 fn woerter_json(groessen: &[GroesseInfo]) -> String {

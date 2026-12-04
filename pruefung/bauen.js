@@ -6,7 +6,9 @@
 //   node pruefung/bauen.js http://127.0.0.1:3010 "$kopie" [Anfang der Namen, etwa 6]
 //
 // B-1 prüft Startseite, Baum, Code, Meldungen und Speichern (Schritte 1, 3 bis 9, 12 der
-// Abnahme ohne die Teile, die das Bild der Ebene brauchen, dazu den Hinweis im Code).
+// Abnahme, dazu den Hinweis im Code). B-2 bringt das Bild der Ebene: Schritte 1b, 2, 4b, 7b,
+// 11, die Schalter und den Hinweis im Bild. Ohne `ansicht=` zeigt die Werkbank das Bild;
+// Folgen, die im Code tippen, öffnen `ansicht=code`, und der Baum behält die Ansicht.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -17,6 +19,7 @@ const nur = process.argv[4];
 if (!ordner) throw new Error('Aufruf: node pruefung/bauen.js <basis> <kopie des Modellordners>');
 
 const datei = name => path.join(ordner, name);
+const CODE = '?ansicht=code';
 const lies = name => fs.readFileSync(datei(name), 'utf8');
 
 // --- Helfer für die Codeansicht -------------------------------------------------------
@@ -82,6 +85,23 @@ async function ruhig(p) {
   await p.waitForLoadState('networkidle');
 }
 
+// --- Helfer für das Bild der Ebene ----------------------------------------------------
+const element = name => `g[data-element="${name}"]`;
+async function bildBereit(p) {
+  await p.waitForSelector('.ebene-svg g[data-element]', { timeout: 10000 });
+  await ruhig(p);
+}
+const titel = p => p.locator('[data-ebene-titel]').innerText();
+const wertAn = (p, name) => p.locator(`${element(name)} text.wert`).textContent();
+// Eine Frage an getriebe_kette, die an beiden Stufen rechnet (Werte von AP2, s2 größer).
+const STUFE = (s, w) => Object.entries(w).map(([n, x]) => `bekannt=${s}.${n}:${x}`).join('&');
+const FRAGE_KETTE = [
+  STUFE('s1', { T: '205.0593', n: '25', z1: '21', z2: '60', m: '0.003', a: '0.125', bw: '0.035', KHb: '1.7', fK: '290.58' }),
+  STUFE('s2', { T: '585.9', z1: '21', z2: '60', m: '0.004', a: '0.165', bw: '0.045', KHb: '1.7', fK: '290.58' }),
+  'bekannt=alpha:0.3490658503988659&bekannt=KA:1.1&bekannt=ZE:0.1898&bekannt=sigHzul:1200&bekannt=x_max:1.5',
+  'gesucht=s1.sigH1&gesucht=s2.sigH1',
+].join('&');
+
 // --- Die Folgen -----------------------------------------------------------------------
 const FOLGEN = [
   ['1 Startseite, getriebe_kette öffnen: vier Felder, Baum mit Baustein und Teilen', async p => {
@@ -99,8 +119,16 @@ const FOLGEN = [
       if (!baum.includes(t)) throw new Error(`Baum ohne ${t}: ${baum}`);
     }
   }],
-  ['2a Teil s2 im Baum: Ebene Stufe am Ort s2, Code springt zum Baustein', async p => {
+  ['1b Oberste Ebene von getriebe_kette: die Teile s1 und s2 als Kästen', async p => {
     await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    for (const t of ['teil:s1', 'teil:s2']) {
+      if (await p.locator(element(t)).count() !== 1) throw new Error(`${t} fehlt im Bild`);
+    }
+    if (!(await titel(p)).startsWith('Oberste Ebene')) throw new Error('Titel: ' + await titel(p));
+  }],
+  ['2a Teil s2 im Baum: Ebene Stufe am Ort s2, Code springt zum Baustein', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     await p.click('.baum-teil[data-teil="s2"] a');
     await p.waitForURL(/ebene=Stufe/);
@@ -116,7 +144,7 @@ const FOLGEN = [
   }],
   ['2b Schneller Wechsel im Baum, auch mit ungespeichertem Text: Editor und Platte stimmen', async p => {
     const a = 'getriebe_kette.wn', b = 'kraft.wn', c = 'falte.wn';
-    await p.goto(`${basis}/datei/${a}`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/${a}${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const vorher = { [a]: lies(a), [b]: lies(b), [c]: lies(c) };
     // Ungespeicherter Fehler in A, dann sofort B und C.
@@ -140,8 +168,23 @@ const FOLGEN = [
     if (lies(a) !== vorher[a] || lies(b) !== vorher[b]) throw new Error('fremder Text in A oder B');
     fs.writeFileSync(datei(c), vorher[c]);
   }],
-  ['3 Zahl im Punkt ändern: gespeichert, genau diese Zeile auf der Platte, Frage zeigt den Wert', async p => {
+  ['2 Doppelklick auf Teil s2 im Bild: Ebene Stufe am Ort s2, der Pfad führt zurück', async p => {
     await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    await p.dblclick(`${element('teil:s2')} .teil-oeffnen`);
+    await p.waitForURL(/ebene=Stufe/);
+    if (new URL(p.url()).searchParams.get('ort') !== 's2') throw new Error('Ort fehlt: ' + p.url());
+    await bildBereit(p);
+    const t = await titel(p);
+    if (!t.includes('Baustein Stufe') || !t.includes('2 Verwendungen')) throw new Error('Titel: ' + t);
+    if (await p.locator(element('groesse:sigH1')).count() !== 1) throw new Error('sigH1 fehlt in der Ebene Stufe');
+    await p.locator('.ebene-pfad button.pfad-glied').first().click();
+    await p.waitForURL(u => !new URL(u).searchParams.has('ebene'));
+    await bildBereit(p);
+    if (await p.locator(element('teil:s2')).count() !== 1) throw new Error('zurück: s2 fehlt');
+  }],
+  ['3 Zahl im Punkt ändern: gespeichert, genau diese Zeile auf der Platte, Frage zeigt den Wert', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const vorher = lies('getriebe_kette.wn');
     await ersetze(p, '205.0593', '210.0593');
@@ -162,7 +205,7 @@ const FOLGEN = [
     await warteSpeicher(p, /^gespeichert$/);
   }],
   ['4 Tippfehler in einer Formel: Unterstreichung, nicht gespeichert, Datei unverändert; behoben: gespeichert', async p => {
-    await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/getriebe_kette.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const vorher = lies('getriebe_kette.wn');
     await ersetze(p, 'n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu');
@@ -183,8 +226,34 @@ const FOLGEN = [
     await warteSpeicher(p, /^gespeichert$/);
     if (lies('getriebe_kette.wn') !== vorher) throw new Error('Datei nach Beheben nicht wie vorher');
   }],
+  ['4b Fehler im Code: das Bild bleibt; Fehler von außen: Hinweis auf den letzten guten Stand', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn${CODE}`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    await ersetze(p, 'n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu');
+    await warteSpeicher(p, /^nicht gespeichert/);
+    await p.click('button.reiter-knopf[data-ansicht="ebene"]');
+    await bildBereit(p);
+    if (await p.locator(element('teil:s2')).count() !== 1) throw new Error('Bild verschwindet beim Tippfehler');
+    await p.click('button.reiter-knopf[data-ansicht="code"]');
+    await ersetze(p, 's1.uu', 's1.u');
+    await warteSpeicher(p, /^gespeichert$/);
+    const gut = lies('getriebe_kette.wn');
+    fs.writeFileSync(datei('getriebe_kette.wn'), gut.replace('n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu'));
+    try {
+      await p.waitForTimeout(1500);
+      await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+      await bildBereit(p);
+      const kopf = p.locator('.ebene-kopf .meldung.fehler');
+      await kopf.waitFor({ timeout: 8000 });
+      if (!(await kopf.innerText()).includes('letzte Stand ohne Fehler')) throw new Error('Hinweis: ' + await kopf.innerText());
+      if (await p.locator(element('teil:s2')).count() !== 1) throw new Error('Bild fehlt beim letzten guten Stand');
+    } finally {
+      fs.writeFileSync(datei('getriebe_kette.wn'), gut);
+      await p.waitForTimeout(1500);
+    }
+  }],
   ['5 Größe entfernen, die mehrere Blöcke nutzen: Meldungen im Feld, Klick springt zur Stelle', async p => {
-    await p.goto(`${basis}/datei/getriebe_kette.wn?ebene=Stufe`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/getriebe_kette.wn?ebene=Stufe&ansicht=code`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const vorher = lies('getriebe_kette.wn');
     const zeile = vorher.split('\n').find(z => /^\s*groesse d1\s/.test(z));
@@ -208,7 +277,7 @@ const FOLGEN = [
   }],
   ['6 Neue Datei anlegen, kleines Modell tippen, Frage stellen', async p => {
     if (fs.existsSync(datei('klein_neu.wn'))) throw new Error('klein_neu.wn gibt es schon: bitte eine frische Kopie');
-    await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/getriebe_kette.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     await p.click('button.neue-datei-knopf');
     await p.fill('input.neue-datei-name', 'klein_neu');
@@ -235,7 +304,7 @@ const FOLGEN = [
     await f.goto(frage, { waitUntil: 'networkidle' });
     await ruhig(f);
     const vorher = await f.locator('p.ergebnis').first().innerText();
-    await p.goto(`${basis}/datei/bibliothek/stufe.wn`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/bibliothek/stufe.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     if (!(await p.locator('.baum-datei.offen').innerText()).includes('Stufe')) throw new Error('Baustein fehlt im Baum');
     await ersetze(p, 'd1 = m*z1', 'd1 = 2*m*z1');
@@ -248,8 +317,18 @@ const FOLGEN = [
     await ersetze(p, 'd1 = 2*m*z1', 'd1 = m*z1');
     await warteSpeicher(p, /^gespeichert$/);
   }],
+  ['7b Baustein der Bibliothek: Bild ohne Werte, die Verwendungen werden angeboten', async p => {
+    await p.goto(`${basis}/datei/bibliothek/stufe.wn?ebene=Stufe`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    if (await p.locator('.ebene-svg text.wert').count() !== 0) throw new Error('Werte ohne Verwendung');
+    const angebot = await p.locator('.ebene-kopf .verwendungen').innerText();
+    if (!angebot.includes('kette_mit_nutze')) throw new Error('Angebot: ' + angebot);
+    await p.locator('.ebene-kopf a.verwendung').first().click();
+    await p.waitForURL(/kette_mit_nutze.*ort=/);
+    await bildBereit(p);
+  }],
   ['8 Zwei Fenster auf derselben Datei: Hinweis auf veralteten Stand, beide Knöpfe arbeiten', async p => {
-    const adresse = `${basis}/datei/getriebe_kette.wn`;
+    const adresse = `${basis}/datei/getriebe_kette.wn${CODE}`;
     await p.goto(adresse, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const b = await p.context().newPage();
@@ -284,7 +363,7 @@ const FOLGEN = [
     await b.close();
   }],
   ['9 Datei von außen ändern: das Fenster zeigt den neuen Text', async p => {
-    await p.goto(`${basis}/datei/kraft.wn`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/kraft.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const alt = lies('kraft.wn');
     fs.writeFileSync(datei('kraft.wn'), alt.replace('m = 2,', 'm = 4,'));
@@ -295,15 +374,65 @@ const FOLGEN = [
     const roh = '# Zeilenenden\r\ngroesse a\t[m]\t"Länge"\r\ngroesse b\t[m]\t"Breite"\r\nblock Fläche:\tb = 2*a\r\npunkt P:\ta = 3\r\n';
     fs.writeFileSync(datei('zeilenenden.wn'), roh);
     await p.waitForTimeout(1500);
-    await p.goto(`${basis}/datei/zeilenenden.wn`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/zeilenenden.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     await ersetze(p, 'a = 3', 'a = 4');
     await warteSpeicher(p, /^gespeichert$/);
     const neu = lies('zeilenenden.wn');
     if (neu !== roh.replace('a = 3', 'a = 4')) throw new Error('Datei anders als erwartet: ' + JSON.stringify(neu));
   }],
+  ['11 Auswahl Bild und Code über die Adresse, auch nach Neuladen; Werte an s2 anders als an s1', async p => {
+    const stufe = `${basis}/datei/getriebe_kette.wn?ebene=Stufe&${FRAGE_KETTE}`;
+    await p.goto(`${stufe}&ort=s2`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    await p.waitForSelector(`${element('groesse:sigH1')} text.wert`);
+    const an2 = await wertAn(p, 'groesse:sigH1');
+    if (!(await p.locator('.ebene-kopf .werte-von').innerText()).includes('Ort s2')) throw new Error('Ort der Werte fehlt');
+    await p.click(element('groesse:sigH1'));
+    await p.waitForURL(/element=groesse%3AsigH1|element=groesse:sigH1/);
+    const eig = p.locator('.eigenschaft[data-eigenschaft="groesse:sigH1"]');
+    await eig.waitFor();
+    if (!(await eig.innerText()).includes('Beschreibung')) throw new Error('Eigenschaften ohne Beschreibung');
+    await p.click('button.reiter-knopf[data-ansicht="code"]');
+    await editorBereit(p);
+    await p.waitForTimeout(300);
+    const zeile = await p.evaluate(() => {
+      const v = document.querySelector('[data-wn-editor]').wnEditor;
+      return v.state.doc.lineAt(v.state.selection.main.head).text.trim();
+    });
+    if (!zeile.startsWith('groesse sigH1')) throw new Error('Code steht auf: ' + zeile);
+    // Zurück: die Schreibmarke im Code wählt das Element im Bild.
+    await waehle(p, 'groesse d1');
+    await p.click('button.reiter-knopf[data-ansicht="ebene"]');
+    await p.waitForURL(/element=groesse(%3A|:)d1/);
+    await p.reload({ waitUntil: 'networkidle' });
+    await bildBereit(p);
+    await p.waitForSelector(`${element('groesse:d1')}.gewaehlt`);
+    await p.locator('.eigenschaft[data-eigenschaft="groesse:d1"]').waitFor();
+    // Dieselbe Frage am Ort s1.
+    await p.goto(`${stufe}&ort=s1`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    await p.waitForSelector(`${element('groesse:sigH1')} text.wert`);
+    const an1 = await wertAn(p, 'groesse:sigH1');
+    if (an1 === an2) throw new Error(`gleiche Werte an s1 und s2: ${an1}`);
+  }],
+  ['Schalter: Blöcke und innere Größen ausblenden, über die Adresse', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn?ebene=Stufe`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    // Ausgeblendete Elemente bleiben im Bild, mit der Klasse "weg".
+    const bloecke = () => p.locator('.ebene-svg g[data-element^="block:"]:not(.weg)').count();
+    const groessen = () => p.locator('.ebene-svg g[data-element^="groesse:"]:not(.weg)').count();
+    const [b0, g0] = [await bloecke(), await groessen()];
+    if (b0 === 0) throw new Error('keine Blöcke im Bild');
+    await p.click('input[data-schalter="bloecke"]');
+    await p.waitForURL(/bloecke=aus/);
+    await p.waitForFunction(() => !document.querySelector('.ebene-svg g[data-element^="block:"]:not(.weg)'));
+    await p.click('input[data-schalter="innen"]');
+    await p.waitForURL(/innen=aus/);
+    await p.waitForFunction(n => document.querySelectorAll('.ebene-svg g[data-element^="groesse:"]:not(.weg)').length < n, g0);
+  }],
   ['Hinweis im Code: "Nutzlast" beim Überfahren von Q am Kran', async p => {
-    await p.goto(`${basis}/datei/kran_frueh.wn`, { waitUntil: 'networkidle' });
+    await p.goto(`${basis}/datei/kran_frueh.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     await p.evaluate(() => {
       const v = document.querySelector('[data-wn-editor]').wnEditor;
@@ -320,6 +449,14 @@ const FOLGEN = [
     await p.mouse.move(k[0], k[1]);
     await p.waitForSelector('.wn-hinweis', { timeout: 4000 });
     const hinweis = await p.locator('.wn-hinweis').innerText();
+    if (!hinweis.includes('Nutzlast') || !hinweis.includes('kg')) throw new Error('Hinweis: ' + hinweis);
+  }],
+  ['Hinweis im Bild: "Nutzlast" beim Überfahren von Q am Kran', async p => {
+    await p.goto(`${basis}/datei/kran_frueh.wn`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    await p.hover(element('groesse:Q'));
+    await p.waitForSelector('.ebene-hinweis', { timeout: 4000 });
+    const hinweis = await p.locator('.ebene-hinweis').innerText();
     if (!hinweis.includes('Nutzlast') || !hinweis.includes('kg')) throw new Error('Hinweis: ' + hinweis);
   }],
 ];

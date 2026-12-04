@@ -15,7 +15,7 @@ use crate::teile::{Meldung, MeldungArt};
 /// Längste Beschriftung in Zeichen; der volle Name steht im Titel des Knotens.
 const BESCHRIFTUNG: usize = 18;
 
-fn kurz(name: &str) -> String {
+pub(crate) fn kurz(name: &str) -> String {
     if name.chars().count() > BESCHRIFTUNG {
         let mut k: String = name.chars().take(BESCHRIFTUNG - 1).collect();
         k.push('…');
@@ -109,7 +109,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
         .iter()
         .map(|k| knoten_ansicht(k, hervor, &klappe))
         .collect_view();
-    let legende = legende(&lage);
+    let legende = legende(&lage.knoten);
     let marken = use_context::<crate::bestes::BestesStand>();
     let such_legende = move || {
         let m = marken?;
@@ -181,7 +181,12 @@ where
 
 /// Umriss eines Blocks nach seiner Form: Fallblock mit abgeschrägten Ecken, Kennlinie mit
 /// runden Ecken und kleinem Knick, sonst ein Rechteck. Gibt Klasse, Titel und Umriss.
-fn blockform(form: BlockForm, x: f64, y: f64, titel: String) -> (&'static str, String, AnyView) {
+pub(crate) fn blockform(
+    form: BlockForm,
+    x: f64,
+    y: f64,
+    titel: String,
+) -> (&'static str, String, AnyView) {
     match form {
         BlockForm::Fallblock => (
             "fall",
@@ -242,14 +247,14 @@ fn blockform(form: BlockForm, x: f64, y: f64, titel: String) -> (&'static str, S
 }
 
 /// Legende, sobald eine Form neben der Gleichung vorkommt; je Form ein Zeichen.
-fn legende(lage: &protokoll::Lage) -> Option<impl IntoView + use<>> {
+pub(crate) fn legende(knoten: &[Knoten]) -> Option<impl IntoView + use<>> {
     let besondere = |f: BlockForm| {
-        lage.knoten
+        knoten
             .iter()
             .any(|k| matches!(&k.art, KnotenArt::Block { form, .. } if *form == f))
     };
     let fall = besondere(BlockForm::Fallblock) || besondere(BlockForm::Kennlinie);
-    let katalog = lage.knoten.iter().any(|k| {
+    let katalog = knoten.iter().any(|k| {
         matches!(
             &k.art,
             KnotenArt::Auswahl {
@@ -258,8 +263,7 @@ fn legende(lage: &protokoll::Lage) -> Option<impl IntoView + use<>> {
             }
         )
     });
-    let auswahl = lage
-        .knoten
+    let auswahl = knoten
         .iter()
         .any(|k| matches!(&k.art, KnotenArt::Auswahl { katalog: None, .. }));
     let frueh = besondere(BlockForm::Staerke)
@@ -302,7 +306,7 @@ const KATALOG_ZEILE: f64 = 15.0;
 
 /// Eine Auswahl: ein Katalog als Kasten mit kleiner Tabelle (gewählte Zeile hervorgehoben),
 /// sonst ein Fähnchen mit der Wahl.
-fn auswahl_ansicht(
+pub(crate) fn auswahl_ansicht(
     k: &Knoten,
     name: &protokoll::AuswahlName,
     katalog: Option<&protokoll::Katalogtabelle>,

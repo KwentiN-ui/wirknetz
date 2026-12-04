@@ -147,9 +147,14 @@ fn gaenge(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
     liste
 }
 
-/// Je Verbindung (Kästen `a`, `b`) die Zwischenpunkte; leer für die gerade Linie.
+/// Abstand zweier senkrechter Stücke im selben Gang, damit sie getrennt zu sehen sind.
+const GETRENNT: f64 = 3.0;
+
+/// Je Verbindung (Kästen `a`, `b`) die Zwischenpunkte; leer für die gerade Linie. Ein Gang
+/// wird bevorzugt, in dem noch kein anderes senkrechtes Stück auf derselben Höhe liegt.
 pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Wegpunkt>> {
     let raster = Raster::neu(kaesten);
+    let mut belegt: Vec<(f64, f64, f64)> = Vec::new();
     kanten
         .iter()
         .map(|&(a, b)| {
@@ -160,14 +165,27 @@ pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Weg
             if !raster.trifft(von, nach, a, b) {
                 return Vec::new();
             }
+            let (y0, y1) = (von.1.min(nach.1), von.1.max(nach.1));
             let zug = |x: f64| [von, (x, von.1), (x, nach.1), nach];
+            let frei_von_anderen = |x: f64| {
+                !belegt
+                    .iter()
+                    .any(|&(ux, u0, u1)| (ux - x).abs() < GETRENNT && u0 <= y1 && y0 <= u1)
+            };
             let kandidaten = gaenge(ka, kb);
             let gang = kandidaten
                 .iter()
                 .copied()
-                .find(|&x| raster.frei(&zug(x), a, b))
+                .find(|&x| frei_von_anderen(x) && raster.frei(&zug(x), a, b))
+                .or_else(|| {
+                    kandidaten
+                        .iter()
+                        .copied()
+                        .find(|&x| raster.frei(&zug(x), a, b))
+                })
                 .or_else(|| kandidaten.first().copied());
             gang.map_or_else(Vec::new, |x| {
+                belegt.push((x, y0, y1));
                 vec![Wegpunkt { x, y: von.1 }, Wegpunkt { x, y: nach.1 }]
             })
         })
