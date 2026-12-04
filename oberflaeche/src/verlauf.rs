@@ -531,7 +531,7 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
     let mut saetze: Vec<String> = v
         .nicht_bewertet
         .iter()
-        .map(crate::frueh::nicht_bewertet_satz)
+        .map(|n| crate::frueh::nicht_bewertet_satz(n, &v.verzeichnis))
         .collect();
     if let Some(t) = v
         .tragweiten

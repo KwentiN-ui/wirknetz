@@ -74,6 +74,7 @@ impl Bestand {
         }
         let mut suche = Suche::neu(&frage).map_err(fehler)?;
         let start = suche.bester();
+        let start_verletzt = suche.start_verletzt().to_vec();
         let mut schritte = 0;
         let ende = loop {
             if beginn.elapsed() >= frist {
@@ -89,6 +90,7 @@ impl Bestand {
             geprueft: &geprueft,
             namen: &namen,
             start: &start,
+            start_verletzt: &start_verletzt,
         };
         let ergebnis = match ende {
             None => BestesErgebnis::Abgebrochen {
@@ -108,17 +110,7 @@ impl Bestand {
             },
             Some(wirknetz_kern::Bestes::NichtErfuellbar(n)) => BestesErgebnis::NichtErfuellbar {
                 vorschlag: b.vorschlag(&n.ort, n.schritte, n.loesungen)?,
-                verletzt: n
-                    .verletzt
-                    .iter()
-                    .map(|v| {
-                        Ok(Verletzt {
-                            block: b.t.b(v.block).map_err(frage_fehler)?,
-                            lastfall: b.lastfall(v.lastfall),
-                            wert: nachweiswert(&v.bewertung),
-                        })
-                    })
-                    .collect::<Result<_, BestesFehler>>()?,
+                verletzt: b.verletzt(&n.verletzt)?,
             },
         };
         Ok(BestesAntwort {
@@ -192,9 +184,23 @@ struct Bau<'a, 'g> {
     geprueft: &'a GepruefteFrage<'a>,
     namen: &'a [String],
     start: &'a Suchort,
+    start_verletzt: &'a [wirknetz_kern::Verletzt],
 }
 
 impl Bau<'_, '_> {
+    /// Verletzte Nachweise mit den Namen der Frage.
+    fn verletzt(&mut self, v: &[wirknetz_kern::Verletzt]) -> Result<Vec<Verletzt>, BestesFehler> {
+        v.iter()
+            .map(|v| {
+                Ok(Verletzt {
+                    block: self.t.b(v.block).map_err(frage_fehler)?,
+                    lastfall: self.lastfall(v.lastfall),
+                    wert: nachweiswert(&v.bewertung),
+                })
+            })
+            .collect()
+    }
+
     fn lastfall(&self, k: usize) -> String {
         self.namen.get(k).cloned().unwrap_or_default()
     }
@@ -237,7 +243,7 @@ impl Bau<'_, '_> {
             ziel_vorher: self.start.ziel(),
             ziel_nachher: ort.ziel(),
             zulaessig: ort.zulaessig(),
-            start_zulaessig: self.start.zulaessig(),
+            start_verletzt: self.verletzt(self.start_verletzt)?,
             schritte,
             loesungen,
             guete: Guete::LokalVomArbeitspunkt,

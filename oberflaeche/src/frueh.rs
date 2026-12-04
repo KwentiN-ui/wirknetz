@@ -50,18 +50,30 @@ pub(crate) fn naeherung_text(e: &Ergebnis, bezug: Option<&PunktName>) -> Option<
     })
 }
 
-/// Satz zu einem gewählten Nachweis, der nicht bewertet ist.
-pub(crate) fn nicht_bewertet_satz(n: &NichtBewertet) -> String {
-    let warum = if n.ohne_zahl.is_empty() {
-        "solange im Ausschnitt ein Block unterhalb von Stärke liegt".to_owned()
-    } else {
-        let namen: Vec<&str> = n.ohne_zahl.iter().map(GroesseName::als_str).collect();
-        format!(
-            "solange eine gesuchte Größe keine Zahl hat ({})",
-            namen.join(", ")
-        )
-    };
-    format!("{}: nicht bewertet, {warum}.", n.nachweis.name())
+/// Satz zu einem gewählten Nachweis, der nicht bewertbar ist, mit den Blöcken unterhalb von
+/// Stärke auf seinem Weg: „Z: nicht bewertbar wegen Widerstandsmoment (Waage)“.
+pub(crate) fn nicht_bewertet_satz(n: &NichtBewertet, v: &Verzeichnis) -> String {
+    let mut namen: Vec<String> = n
+        .wegen
+        .iter()
+        .take(GENANNT)
+        .map(|b| {
+            let form = match v.block(b.name()).map(|i| i.form) {
+                Some(BlockForm::Waage) => " (Waage)",
+                Some(BlockForm::Abhaengigkeit) => " (Abhängigkeit)",
+                _ => "",
+            };
+            format!("{}{form}", b.name())
+        })
+        .collect();
+    if n.wegen.len() > GENANNT {
+        namen.push("…".to_owned());
+    }
+    format!(
+        "{}: nicht bewertbar wegen {}.",
+        n.nachweis.name(),
+        namen.join(", ")
+    )
 }
 
 /// Ein Ergebnis ohne Zahl: der Satz, warum, und je bekannter Größe die Tendenz.
