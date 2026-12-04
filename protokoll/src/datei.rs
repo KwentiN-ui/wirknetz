@@ -327,6 +327,8 @@ pub enum Gesetzt {
         /// Der aktuelle Stand.
         stand: Ordnerstand,
     },
+    /// Nicht geschrieben: Der Server läuft nur lesend (`--nur-lesen`).
+    NurLesen,
 }
 
 /// Eine neue Datei anlegen.
@@ -351,6 +353,8 @@ pub enum AnlegeFehler {
         /// Die Meldung.
         text: String,
     },
+    /// Der Server läuft nur lesend (`--nur-lesen`).
+    NurLesen,
 }
 
 impl fmt::Display for AnlegeFehler {
@@ -359,6 +363,7 @@ impl fmt::Display for AnlegeFehler {
             Self::Pfad(p) => p.fmt(f),
             Self::Vorhanden { pfad } => write!(f, "{pfad} gibt es schon"),
             Self::Schreiben { text } => write!(f, "Schreiben fehlgeschlagen: {text}"),
+            Self::NurLesen => f.write_str("Der Server läuft nur lesend; nichts wird angelegt"),
         }
     }
 }
@@ -419,7 +424,7 @@ pub struct Modellmeldungen {
 }
 
 /// Auf welchem Stand eine Antwort gerechnet ist (A4). Jede rechnende Antwort trägt ihn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rechenstand {
     /// Der Stand des Ordners beim Beginn der Rechnung.
     pub stand: Ordnerstand,
@@ -444,7 +449,7 @@ impl Default for Rechenstand {
 }
 
 /// Ob ein Modell zum aktuellen Stand fehlerfrei ist.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Modellgueltigkeit {
     /// Gerechnet mit dem Text dieses Stands.
     Fehlerfrei,
@@ -452,6 +457,8 @@ pub enum Modellgueltigkeit {
     LetzterGuterStand {
         /// Zahl der Meldungen des Modells zum aktuellen Stand.
         meldungen: usize,
+        /// Die erste davon, für einen Hinweis über der Antwort.
+        erste: Meldung,
     },
 }
 
@@ -578,6 +585,7 @@ mod tests {
                 meldungen: vec![meldung(Meldungsart::Eigen)],
             },
             Gesetzt::Veraltet { stand },
+            Gesetzt::NurLesen,
         ] {
             hin_und_zurueck(&g);
         }
@@ -600,6 +608,7 @@ mod tests {
         hin_und_zurueck(&Err::<Angelegt, _>(AnlegeFehler::Schreiben {
             text: "voll".into(),
         }));
+        hin_und_zurueck(&Err::<Angelegt, _>(AnlegeFehler::NurLesen));
         hin_und_zurueck(&Ok::<_, AnlegeFehler>(Angelegt {
             pfad: p("a.wn"),
             stand,
@@ -618,7 +627,10 @@ mod tests {
         });
         for modell in [
             Modellgueltigkeit::Fehlerfrei,
-            Modellgueltigkeit::LetzterGuterStand { meldungen: 3 },
+            Modellgueltigkeit::LetzterGuterStand {
+                meldungen: 3,
+                erste: meldung(Meldungsart::Eigen),
+            },
         ] {
             hin_und_zurueck(&Rechenstand { stand, modell });
         }

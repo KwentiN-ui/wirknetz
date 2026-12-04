@@ -408,3 +408,35 @@ async fn bestes_als_vorschlag() {
     assert!(text.contains("m_ges = "), "Antwort fehlt");
     assert!(!text.contains("Vorschlag: "), "ohne suche gerechnet");
 }
+
+#[tokio::test]
+async fn hinweis_auf_den_letzten_guten_stand() {
+    let klein = "groesse a [m]\ngroesse b [m]\nblock B: b = 2*a\n";
+    let ordner = Ordner::aus_bestand(
+        Bestand::aus_quellen([(ModellName::neu("klein"), Quelle::Text(klein.to_owned()))]),
+        Box::new(KeineAblage),
+    );
+    let adresse = "/modell/klein?bekannt=a:3&gesucht=b";
+    let hinweis = "Die Datei hat Fehler; gerechnet ist der letzte Stand ohne Fehler";
+    let app = {
+        let _bauen = BAU.write().await;
+        let optionen =
+            server::einstellungen(SocketAddr::from(([127, 0, 0, 1], 3000)), "target/site");
+        let ordner = Arc::new(ordner);
+        // Ein Fehler von außen: gerechnet wird weiter auf dem letzten guten Stand.
+        ordner
+            .von_aussen(
+                &protokoll::DateiPfad::neu("klein.wn").unwrap(),
+                Some(Quelle::Text(klein.replace("2*a", "7*"))),
+            )
+            .unwrap();
+        server::anwendung(ordner, optionen)
+    };
+    let (status, text) = hole(app, adresse).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains(hinweis), "Hinweis fehlt");
+    assert!(text.contains("klein.wn, Zeile 3"), "Stelle fehlt");
+    // Ohne Fehler kein Hinweis.
+    let (_, text) = hole(anwendung(modelle()).await, FRAGE_A).await;
+    assert!(!text.contains(hinweis));
+}
