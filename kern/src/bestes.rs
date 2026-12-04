@@ -543,6 +543,20 @@ impl<'f, 'm> BestesFrage<'f, 'm> {
         self.suchbereiche.get(i).copied().flatten()
     }
 
+    /// Ein Rand der Suche für eine freie Größe: der Bereich im Modell, eingeengt durch den
+    /// Suchbereich, mit seiner Herkunft. `None`, wenn die Größe nicht frei ist.
+    #[must_use]
+    pub fn grenze(&self, groesse: GroesseId, rand: Rand) -> Option<(f64, Randherkunft)> {
+        let i = self.frei.iter().position(|&g| g == groesse)?;
+        let bereich = self.frage.groesse(groesse)?.bereich();
+        let suchbereich = self.suchbereiche.get(i).copied().flatten();
+        let (unten, oben) = suchgrenzen(bereich, suchbereich, String::new).ok()?;
+        Some(match rand {
+            Rand::Unten => unten,
+            Rand::Oben => oben,
+        })
+    }
+
     /// Der Arbeitspunkt.
     #[must_use]
     pub fn arbeitspunkt(&self) -> &Belegung {

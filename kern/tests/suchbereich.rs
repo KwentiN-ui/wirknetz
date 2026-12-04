@@ -208,6 +208,14 @@ fn suchbereich_doppelt() {
     let b = BestesFrage::neu(&frage, ziel, &gleich, Belegung::neu()).unwrap();
     assert_eq!(b.frei(), [x]);
     assert_eq!(b.suchbereich(x), Some(sb(1.0, 2.0)));
+    assert_eq!(b.grenze(x, Rand::Unten), Some((1.0, Randherkunft::Frage)));
+    assert_eq!(b.grenze(x, Rand::Oben), Some((2.0, Randherkunft::Frage)));
+    let ohne = BestesFrage::neu(&frage, ziel, &[x], Belegung::neu()).unwrap();
+    assert_eq!(
+        ohne.grenze(x, Rand::Oben),
+        Some((10.0, Randherkunft::Modell))
+    );
+    assert_eq!(ohne.grenze(id(&modell, "y"), Rand::Oben), None);
     for anders in [
         [mit(Some(sb(1.0, 2.0))), mit(Some(sb(1.0, 3.0)))],
         [mit(Some(sb(1.0, 2.0))), mit(None)],
