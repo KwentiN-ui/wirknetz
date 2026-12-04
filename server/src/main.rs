@@ -57,8 +57,8 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let bestand = match server::lade_modelle(&aufruf.modelle) {
-        Ok(b) => Arc::new(b),
+    let ordner = match server::lade_ordner(&aufruf.modelle) {
+        Ok(o) => Arc::new(o),
         Err(fehler) => {
             eprintln!(
                 "Modellverzeichnis {} nicht lesbar: {fehler}",
@@ -67,7 +67,7 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    for eintrag in bestand.modellliste().eintraege() {
+    for eintrag in ordner.bestand().modellliste().eintraege() {
         match &eintrag.zustand {
             protokoll::ModellZustand::Geladen {
                 groessen, bloecke, ..
@@ -83,7 +83,16 @@ async fn main() -> ExitCode {
         }
     }
     let optionen = server::einstellungen(aufruf.adresse, &aufruf.seite);
-    let anwendung = server::anwendung(bestand, optionen);
+    // Änderungen von außen (anderer Editor, Git) werden zu neuen Ständen. Ohne Beobachtung
+    // läuft der Server weiter; gespeichert wird dann nur, was die Oberfläche setzt.
+    let _beobachter = match server::platte::beobachte(Arc::clone(&ordner), aufruf.modelle.clone()) {
+        Ok(b) => Some(b),
+        Err(fehler) => {
+            eprintln!("Modellordner wird nicht beobachtet: {fehler}");
+            None
+        }
+    };
+    let anwendung = server::anwendung(ordner, optionen);
     let horcher = match tokio::net::TcpListener::bind(aufruf.adresse).await {
         Ok(h) => h,
         Err(fehler) => {

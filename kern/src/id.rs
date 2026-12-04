@@ -8,6 +8,9 @@ use std::fmt;
 use std::marker::PhantomData;
 
 mod versiegelt {
+    /// Nur die Ebenen dieses Crates.
+    pub trait Versiegelt {}
+
     /// Nur Kennungen dieses Crates können eine Tabelle adressieren.
     pub trait Kennung: Copy {
         /// Kennung aus einer laufenden Nummer, `None` wenn die Nummer nicht in `u32` passt.
@@ -18,6 +21,59 @@ mod versiegelt {
 }
 
 pub(crate) use versiegelt::Kennung;
+
+/// Die Ebene, zu der eine Kennung gehört: das aufgelöste Modell ([`Modellebene`]) oder die
+/// Beschreibung eines Bausteins ([`Bausteinebene`]). Kennungen verschiedener Ebenen sind
+/// verschiedene Typen; eine Kennung aus einer Beschreibung schlägt also nie im Modell nach.
+///
+/// ```compile_fail,E0308
+/// use wirknetz_kern::{lies_modell, GroesseId, Bausteinebene};
+/// let modell = lies_modell("baustein S\ngroesse a [1]\nende\ngroesse a [1]").unwrap();
+/// let innen: GroesseId<Bausteinebene> = modell
+///     .bausteine()
+///     .iter()
+///     .find_map(|(_, b)| b.beschreibung().groesse_id("a"))
+///     .unwrap();
+/// // Eine Kennung der Beschreibung im Modell: übersetzt nicht.
+/// let _ = modell.groesse(innen);
+/// ```
+pub trait Ebene:
+    versiegelt::Versiegelt
+    + Copy
+    + fmt::Debug
+    + Default
+    + PartialEq
+    + Eq
+    + std::hash::Hash
+    + PartialOrd
+    + Ord
+    + Send
+    + Sync
+    + 'static
+{
+    /// Vorsilbe der Kurzform einer Kennung (`{:?}`).
+    const VORSILBE: &'static str;
+}
+
+/// Ebene des aufgelösten Modells: alle Teile eingesetzt. Vorgabe aller Kennungen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Modellebene;
+
+/// Ebene der Beschreibung eines Bausteins: seine eigenen Größen, Blöcke und Teile,
+/// unaufgelöst (siehe [`crate::Baustein`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Bausteinebene;
+
+impl versiegelt::Versiegelt for Modellebene {}
+impl versiegelt::Versiegelt for Bausteinebene {}
+
+impl Ebene for Modellebene {
+    const VORSILBE: &'static str = "";
+}
+
+impl Ebene for Bausteinebene {
+    const VORSILBE: &'static str = "b";
+}
 
 macro_rules! kennung {
     ($(#[$doku:meta])* $name:ident, $kuerzel:literal) => {
@@ -44,12 +100,49 @@ macro_rules! kennung {
     };
 }
 
-kennung!(
+macro_rules! ebenenkennung {
+    ($(#[$doku:meta])* $name:ident, $kuerzel:literal) => {
+        $(#[$doku])*
+        ///
+        /// Die Ebene `E` trennt Kennungen des Modells von denen einer Beschreibung
+        /// ([`Ebene`]); ohne Angabe ist es das Modell.
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name<E: Ebene = Modellebene>(u32, PhantomData<fn() -> E>);
+
+        impl<E: Ebene> Kennung for $name<E> {
+            fn aus_nummer(nummer: usize) -> Option<Self> {
+                u32::try_from(nummer).ok().map(|n| Self(n, PhantomData))
+            }
+
+            fn nummer(self) -> usize {
+                // u32 passt auf allen unterstützten Zielen in usize.
+                self.0 as usize
+            }
+        }
+
+        impl<E: Ebene> fmt::Debug for $name<E> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, concat!("{}", $kuerzel, "{}"), E::VORSILBE, self.0)
+            }
+        }
+
+        impl<E: Ebene> $name<E> {
+            /// Dieselbe Nummer auf einer anderen Ebene; nur im Crate, beim Ablegen einer
+            /// Vorlage als Beschreibung.
+            #[must_use]
+            pub(crate) fn auf<F: Ebene>(self) -> $name<F> {
+                $name(self.0, PhantomData)
+            }
+        }
+    };
+}
+
+ebenenkennung!(
     /// Kennung einer Größe in einem [`crate::Modell`].
     GroesseId,
     "G"
 );
-kennung!(
+ebenenkennung!(
     /// Kennung eines Blocks in einem [`crate::Modell`].
     BlockId,
     "B"
@@ -64,16 +157,22 @@ kennung!(
     DatenreiheId,
     "D"
 );
-kennung!(
+ebenenkennung!(
     /// Kennung einer Auswahl (einer Größe ohne Zahl, deren Wert ein Zeilenname ist) in
     /// einem [`crate::Modell`].
     AuswahlId,
     "A"
 );
-kennung!(
+ebenenkennung!(
     /// Kennung eines Teils (einer Verwendung eines Bausteins) in einem [`crate::Modell`].
     TeilId,
     "T"
+);
+kennung!(
+    /// Kennung eines Bausteins in einem [`crate::Modell`], in der Reihenfolge, in der der
+    /// Leser die Bausteine liest (siehe [`crate::Modell::bausteine`]).
+    BausteinId,
+    "K"
 );
 
 /// Ein Vektor, der nur über seinen Kennungstyp `I` adressiert wird.
@@ -135,6 +234,18 @@ impl<I: Kennung, T> TypVec<I, T> {
     /// Alle Kennungen der Tabelle.
     pub fn ids(&self) -> impl Iterator<Item = I> + '_ {
         self.iter().map(|(id, _)| id)
+    }
+
+    /// Dieselben Einträge, je einer umgewandelt, unter einem anderen Kennungstyp mit
+    /// denselben Nummern. `None`, wenn `f` einen Eintrag nicht umwandeln kann.
+    pub(crate) fn umgewandelt<J: Kennung, U>(
+        self,
+        f: impl FnMut(T) -> Option<U>,
+    ) -> Option<TypVec<J, U>> {
+        Some(TypVec {
+            daten: self.daten.into_iter().map(f).collect::<Option<_>>()?,
+            kennung: PhantomData,
+        })
     }
 }
 

@@ -169,6 +169,9 @@ pub struct Nachbarzeile {
 /// Was die Nachbarwahl ändert: je Nachbar die erneut gelöste Frage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WirkungAntwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Die bekannte Größe oder die Auswahl.
     pub ueber: Wirkungsquelle,
     /// Die Nachbarn: bei einer Größe darunter und darüber (am Rand nur einer), bei einer

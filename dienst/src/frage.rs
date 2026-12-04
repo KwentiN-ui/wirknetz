@@ -30,6 +30,7 @@ impl Bestand {
     /// # Errors
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
+        let rechenstand = self.rechenstand(&frage.modell);
         let voll = self.bereite_vor(frage)?;
         let t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
         let teilung = voll.geprueft.teilung().map_err(|f| rechen_fehler(&f))?;
@@ -44,6 +45,7 @@ impl Bestand {
             Some(Cow::Borrowed(_)) => {
                 let (loesung, antwort) = loese(&voll)?;
                 return t.antwort(
+                    rechenstand,
                     frage,
                     &voll.geprueft,
                     &teilung,
@@ -57,7 +59,14 @@ impl Bestand {
         let Some(teil) = teil else {
             let frueh = wirknetz_kern::Fruehantwort::aus_loesung(&voll.geprueft, &teilung, None)
                 .map_err(|f| rechen_fehler(&f))?;
-            return t.antwort(frage, &voll.geprueft, &teilung, None, Some(&frueh));
+            return t.antwort(
+                rechenstand,
+                frage,
+                &voll.geprueft,
+                &teilung,
+                None,
+                Some(&frueh),
+            );
         };
         let teil = Vorbereitet {
             geladen: voll.geladen,
@@ -69,6 +78,7 @@ impl Bestand {
             wirknetz_kern::Fruehantwort::aus_loesung(&voll.geprueft, &teilung, Some(&loesung))
                 .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), &voll))?;
         t.antwort(
+            rechenstand,
             frage,
             &voll.geprueft,
             &teilung,
@@ -122,10 +132,15 @@ impl Bestand {
             geprueft,
             belegung,
         } = self.bereite_vor(&anfrage.frage)?;
-        bild::blockbild(&geprueft, &geladen.struktur, &anfrage.offen, &belegung).ok_or_else(|| {
-            FrageFehler::Intern {
-                text: "Blockbild nicht berechenbar".to_owned(),
-            }
+        bild::blockbild(
+            self.rechenstand(&anfrage.frage.modell),
+            &geprueft,
+            geladen.struktur(),
+            &anfrage.offen,
+            &belegung,
+        )
+        .ok_or_else(|| FrageFehler::Intern {
+            text: "Blockbild nicht berechenbar".to_owned(),
         })
     }
 
@@ -133,7 +148,7 @@ impl Bestand {
     /// Startpunkts, darüber die eingegebenen Werte.
     pub(crate) fn bereite_vor(&self, frage: &Frage) -> Result<Vorbereitet<'_>, FrageFehler> {
         let geladen = self.geladen(&frage.modell)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let zusatzgroessen = zusatzgroessen(modell, &frage.zusatzgroessen)?;
         let groesse = |name: &GroesseName| {
             modell
@@ -203,7 +218,7 @@ impl Bestand {
             None => kern_frage,
         };
         let geprueft = geladen
-            .struktur
+            .struktur()
             .pruefe(&kern_frage)
             .map_err(|f| struktur_fehler(&f))?;
         Ok(Vorbereitet {
@@ -295,7 +310,7 @@ fn zusatz_fehler(eingabe: &str, f: &ZusatzFehler) -> FrageFehler {
 /// Eine gegen das Modell geprüfte Frage mit der Belegung ihres Orts.
 pub(crate) struct Vorbereitet<'b> {
     pub(crate) geladen: &'b Geladen,
-    pub(crate) geprueft: GepruefteFrage<'static>,
+    pub(crate) geprueft: GepruefteFrage<'b>,
     pub(crate) belegung: Belegung,
 }
 
@@ -413,8 +428,8 @@ impl<'g> Uebersetzer<'g> {
         Ok(protokoll::AuswahlName::neu(auswahl.name()))
     }
 
-    pub(crate) fn modell(&self) -> &'static Modell {
-        self.geladen.modell
+    pub(crate) fn modell(&self) -> &'g Modell {
+        self.geladen.modell()
     }
 
     pub(crate) fn g(&mut self, id: GroesseId) -> Result<GroesseName, FrageFehler> {
@@ -644,6 +659,7 @@ impl<'g> Uebersetzer<'g> {
     /// im Ausschnitt liegt. Ergebnisse in der Reihenfolge der Frage.
     fn antwort(
         mut self,
+        rechenstand: protokoll::Rechenstand,
         frage: &Frage,
         voll: &GepruefteFrage<'_>,
         teilung: &wirknetz_kern::Teilung,
@@ -721,14 +737,10 @@ impl<'g> Uebersetzer<'g> {
             .collect::<Result<Vec<_>, _>>()?;
         let nachbarquellen = self.nachbarquellen(voll)?;
         self.merke_ausschnitt(voll);
-        let ungenutzte_zusatzbloecke = voll
-            .ungenutzte_zusatzbloecke()
-            .iter()
-            .filter_map(|id| self.zusatz.get(*id))
-            .map(|b| BlockName::neu(b.name()))
-            .collect();
+        let ungenutzte_zusatzbloecke = self.ungenutzte(voll);
         let verzeichnis = self.verzeichnis();
         Ok(Antwort {
+            rechenstand,
             modell: frage.modell.clone(),
             ausschnitt: Ausschnitt {
                 groessen: voll.groessen_im_ausschnitt().count(),
@@ -750,6 +762,15 @@ impl<'g> Uebersetzer<'g> {
             verzeichnis,
             ungenutzte_zusatzbloecke,
         })
+    }
+
+    /// Zusatzblöcke der Frage, die nicht im Ausschnitt liegen.
+    fn ungenutzte(&self, voll: &GepruefteFrage<'_>) -> Vec<BlockName> {
+        voll.ungenutzte_zusatzbloecke()
+            .iter()
+            .filter_map(|id| self.zusatz.get(*id))
+            .map(|b| BlockName::neu(b.name()))
+            .collect()
     }
 
     /// Bekannte Größen mit Wertemenge und Auswahlen im Ausschnitt.
@@ -1009,7 +1030,7 @@ pub(crate) fn mit_passendem_punkt(f: FrageFehler, v: &Vorbereitet<'_>) -> FrageF
     else {
         return f;
     };
-    let modell = v.geladen.modell;
+    let modell = v.geladen.modell();
     let ports = match &block {
         protokoll::Blockkennung::Modell(name) => modell
             .block_id(name.als_str())

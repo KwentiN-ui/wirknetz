@@ -59,6 +59,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
             knoten,
             kanten,
             grenze,
+            ..
         } => {
             return view! {
                 <Meldung

@@ -24,10 +24,11 @@ use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::Sicht;
-use crate::id::{AuswahlId, GroesseId, Kennung};
+use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, normalform, roh};
 use crate::modell::{
-    Art, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge, pruefe_groessenname,
+    Art, Baustein, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge,
+    pruefe_groessenname,
 };
 use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, umfasst};
 
@@ -616,7 +617,9 @@ fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>], sicht: &Sicht) -> Option<(Vec<
 #[derive(Default)]
 pub(crate) struct Vorlagen {
     /// Je Baustein seine Datei, seine Zeile und, sobald fehlerfrei gelesen, seine Vorlage.
-    bausteine: HashMap<String, (Datei, usize, Option<Vorlage>)>,
+    bausteine: HashMap<String, (Datei, usize, Option<Arc<Vorlage>>)>,
+    /// Die fehlerfrei gelesenen Bausteine in der Reihenfolge des Lesens.
+    liste: TypVec<BausteinId, Baustein>,
     sicht: Sicht,
 }
 
@@ -628,16 +631,33 @@ impl Vorlagen {
                 .iter()
                 .map(|b| (b.name.clone(), (b.datei, b.zeile, None)))
                 .collect(),
+            liste: TypVec::neu(),
             sicht,
         }
     }
 
-    /// Legt die gelesene Vorlage eines Bausteins ab.
-    pub(crate) fn ablegen(&mut self, name: &str, vorlage: Modell) {
-        let vorlage = Vorlage::neu(name, vorlage);
-        if let Some((_, _, platz)) = self.bausteine.get_mut(name) {
-            *platz = Some(vorlage);
-        }
+    /// Legt die gelesene Vorlage eines Bausteins mit seiner Stelle ab und gibt ihm die
+    /// nächste Kennung. `false`, wenn das nicht geht (zu viele Bausteine).
+    pub(crate) fn ablegen(&mut self, name: &str, vorlage: Modell, fundort: Fundort) -> bool {
+        let Some((datei, _, platz)) = self.bausteine.get_mut(name) else {
+            return false;
+        };
+        let Some(id) = BausteinId::aus_nummer(self.liste.len()) else {
+            return false;
+        };
+        let Some(vorlage) = Vorlage::neu(id, name, vorlage).map(Arc::new) else {
+            return false;
+        };
+        let sichtbar = self.sicht.sieht(Datei::HAUPT, *datei);
+        *platz = Some(Arc::clone(&vorlage));
+        self.liste
+            .anhaengen(Baustein::neu(vorlage, fundort, sichtbar))
+            .is_some()
+    }
+
+    /// Die abgelegten Bausteine, nach Kennung.
+    pub(crate) fn in_bausteine(self) -> TypVec<BausteinId, Baustein> {
+        self.liste
     }
 
     /// Vorlage für ein Teil in Zeile `zeile` der Datei `datei`. Ein Baustein derselben
@@ -652,7 +672,7 @@ impl Vorlagen {
                     zeile: *steht,
                 })
             }
-            Some((d, _, Some(vorlage))) if self.sicht.sieht(datei, *d) => Ok(vorlage),
+            Some((d, _, Some(vorlage))) if self.sicht.sieht(datei, *d) => Ok(vorlage.as_ref()),
             Some(_) | None => Err(BausteinFehler::UnbekannterBaustein {
                 name: name.into_owned(),
             }),
@@ -794,7 +814,11 @@ pub(crate) fn lies_teil<'a>(
     }
 
     let teil = bauer
-        .teil(name.to_string(), Arc::clone(vorlage.name()), None)
+        .teil(
+            name.to_string(),
+            (Arc::clone(vorlage.name()), vorlage.id()),
+            None,
+        )
         .an(kopf.name)?;
     bauer.fundort(
         Element::Teil(teil),
@@ -820,9 +844,9 @@ pub(crate) fn lies_teil<'a>(
 /// dieselben Zeilen in derselben Reihenfolge.
 fn binde_auswahl(
     teil: &str,
-    innen: AuswahlId,
+    innen: AuswahlId<Bausteinebene>,
     aussen: &str,
-    netz: &Modell,
+    netz: &Modell<Bausteinebene>,
     bauer: &ModellBauer,
     gebunden: &mut [Option<AuswahlId>],
 ) -> Result<(), BausteinFehler> {

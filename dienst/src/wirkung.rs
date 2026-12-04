@@ -29,7 +29,7 @@ impl Bestand {
             },
             _,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
             .map_err(|f| rechen_fehler(&f))?;
@@ -76,6 +76,7 @@ impl Bestand {
             }
         };
         Ok(WirkungAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             ueber: anfrage.ueber.clone(),
             zeilen: eintraege,
             gekuerzt,
@@ -102,7 +103,7 @@ impl Bestand {
             },
             _,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
-        let modell = geladen.modell;
+        let modell = geladen.modell();
         let a = auswahl(modell, &anfrage.auswahl)?;
         let verlauf = wirknetz_kern::wahlverlauf(&geprueft, &belegung, a).map_err(|f| match f {
             VerlaufFehler::Ort(r) => rechen_fehler(&r),
@@ -149,6 +150,7 @@ impl Bestand {
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let auswahl = t.a(a)?;
         Ok(WahlverlaufAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             auswahl,
             gesucht,
             nachweise,

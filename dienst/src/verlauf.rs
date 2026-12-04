@@ -29,7 +29,7 @@ impl Bestand {
             weggelassen,
         ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ueber = geladen
-            .modell
+            .modell()
             .groesse_id(anfrage.ueber.als_str())
             .ok_or_else(|| {
                 FrageFehler::UnbekannteKennung(Kennung::Groesse(anfrage.ueber.clone()))
@@ -44,7 +44,7 @@ impl Bestand {
         // nur mit wenigen Punkten: ein zweiter Lauf über genau diesen Bereich, mit derselben
         // Punktzahl. Die Enden (Art und Meldung) bleiben die des ersten Laufs.
         let zweiter =
-            feiner_bereich(&erster, geladen.modell, ueber, auftrag.spanne()).and_then(|s| {
+            feiner_bereich(&erster, geladen.modell(), ueber, auftrag.spanne()).and_then(|s| {
                 wirknetz_kern::verlauf(&geprueft, &belegung, &mit_spanne(auftrag, s)).ok()
             });
         let enden = (erster.ende_unten().clone(), erster.ende_oben().clone());
@@ -108,6 +108,7 @@ impl Bestand {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         Ok(VerlaufAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             ueber,
             gesucht,
             nachweise,

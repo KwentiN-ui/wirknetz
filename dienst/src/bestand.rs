@@ -1,15 +1,22 @@
-//! Die geladenen Modelle des Servers.
+//! Der Bestand: alle Dateien des Modellordners zu einem Stand, mit dem zuletzt fehlerfrei
+//! gelesenen Modell je Datei. Ein Bestand ändert sich nie; eine Änderung baut einen neuen
+//! (siehe [`crate::Ordner`]), der die unveränderten Dateien mit dem alten teilt. Eine
+//! Anfrage hält ihren Bestand über einen gezählten Verweis und rechnet auf ihm zu Ende.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use protokoll::{
-    AuswahlInfo, BlockInfo, BlockName, FrageFehler, Gleichsetzung, GroesseInfo, GroesseName,
-    Kennung, LadeFehler, Liste, ModellEintrag, ModellName, ModellZustand, PunktInfo, PunktName,
-    PunktWert, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
+    AuswahlInfo, BlockInfo, BlockName, DateiPfad, Dateiart, FrageFehler, Gleichsetzung,
+    GroesseInfo, GroesseName, Kennung, LadeFehler, Liste, Meldung, ModellEintrag, ModellName,
+    ModellZustand, Modellgueltigkeit, Ordnerstand, PunktInfo, PunktName, PunktWert, Rechenstand,
+    Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, TeilInfo, TeilName,
 };
-use std::collections::HashMap;
 
-use wirknetz_kern::{BlockId, GroesseId, Inhalt, Modell, Struktur, TeilId, lies_modell};
+use wirknetz_kern::{BlockId, GroesseId, Inhalt, Modell, Struktur, TeilId};
 
 use crate::bild::teil_pfad;
+use crate::lesen::{Lesung, lies};
 use crate::text::{block_info, groesse_info};
 
 /// Inhalt einer Modelldatei, wie der Server sie vorfindet.
@@ -21,10 +28,19 @@ pub enum Quelle {
     Unlesbar(String),
 }
 
+self_cell::self_cell!(
+    /// Ein Modell mit seinem Strukturgraphen, der es leiht. Beide leben zusammen hinter
+    /// einem gezählten Verweis, solange eine Anfrage oder ein Bestand sie hält.
+    struct ModellMitStruktur {
+        owner: Modell,
+        #[covariant]
+        dependent: Struktur,
+    }
+);
+
 /// Ein geladenes Modell mit seinem Strukturgraphen und dem Suchtext je Größe.
 pub(crate) struct Geladen {
-    pub(crate) modell: &'static Modell,
-    pub(crate) struktur: Struktur<'static>,
+    gebaut: ModellMitStruktur,
     /// Name und Beschreibung je Größe in Kleinbuchstaben, in der Reihenfolge der Größen.
     suchtext_groessen: Vec<String>,
     /// Ungleichungs-Blöcke mit Name und Formel in Kleinbuchstaben.
@@ -32,11 +48,9 @@ pub(crate) struct Geladen {
 }
 
 impl Geladen {
-    fn neu(modell: Modell) -> Self {
-        // Das Modell lebt bis zum Ende des Prozesses: Modelle ändern sich in diesem
-        // Meilenstein nicht zur Laufzeit. So kann die `Struktur` das Modell ohne
-        // Selbstreferenz und ohne `unsafe` leihen.
-        let modell: &'static Modell = Box::leak(Box::new(modell));
+    pub(crate) fn neu(modell: Modell) -> Self {
+        let gebaut = ModellMitStruktur::new(modell, |m| Struktur::neu(m));
+        let modell = gebaut.borrow_owner();
         // Gleichgesetzte Größen sind auch unter ihren Namen in den Teilen zu finden.
         let mut innen: HashMap<GroesseId, String> = HashMap::new();
         for (t, teil) in modell.teile().iter() {
@@ -80,94 +94,225 @@ impl Geladen {
             })
             .collect();
         Self {
-            modell,
-            struktur: Struktur::neu(modell),
+            gebaut,
             suchtext_groessen,
             suchtext_nachweise,
         }
     }
+
+    /// Das Modell.
+    pub(crate) fn modell(&self) -> &Modell {
+        self.gebaut.borrow_owner()
+    }
+
+    /// Sein Strukturgraph.
+    pub(crate) fn struktur(&self) -> &Struktur<'_> {
+        self.gebaut.borrow_dependent()
+    }
 }
 
-/// Zustand eines Modells.
-enum Stand {
-    Geladen(Box<Geladen>),
-    Fehlerhaft(LadeFehler),
+/// Text einer Datei oder warum er fehlt.
+#[derive(Clone)]
+pub(crate) enum Dateiinhalt {
+    Text(Arc<str>),
+    Unlesbar(String),
 }
 
-struct Eintrag {
-    name: ModellName,
-    stand: Stand,
+/// Eine Datei des Bestands mit dem, was der Dienst aus ihrem Text abgeleitet hat.
+pub(crate) struct Datei {
+    pub(crate) inhalt: Dateiinhalt,
+    /// Modell, Bibliothek oder unlesbar.
+    pub(crate) art: Dateiart,
+    /// Meldungen beim Lesen dieser Datei (als gelesene Datei), auch die in genutzten Dateien.
+    pub(crate) meldungen: Vec<Meldung>,
+    /// Ladefehler für die Modellliste: der erste Fehler, wenn es kein gutes Modell gibt.
+    pub(crate) erster: Option<LadeFehler>,
+    /// Die Dateien, die das Lesen (auch mittelbar) geladen hat, ohne sie selbst.
+    pub(crate) nutzt: Vec<DateiPfad>,
+    /// Das zuletzt fehlerfrei gelesene Modell; bleibt, solange der Text Fehler hat.
+    pub(crate) geladen: Option<Arc<Geladen>>,
 }
 
-/// Alle Modelle des Servers, unveränderlich nach dem Start.
+impl Datei {
+    /// Baut die Datei aus einer Lesung; `vorher` ist das letzte gute Modell, das bleibt,
+    /// wenn die Lesung Fehler hat.
+    pub(crate) fn aus(inhalt: Dateiinhalt, lesung: Lesung, vorher: Option<Arc<Geladen>>) -> Self {
+        let Lesung {
+            art,
+            meldungen,
+            erster,
+            nutzt,
+            modell,
+        } = lesung;
+        let geladen = match modell {
+            Some(m) => Some(Arc::new(Geladen::neu(m))),
+            None => vorher,
+        };
+        Self {
+            inhalt,
+            art,
+            meldungen,
+            erster,
+            nutzt,
+            geladen,
+        }
+    }
+
+    pub(crate) fn unlesbar(text: String, vorher: Option<Arc<Geladen>>) -> Self {
+        Self {
+            inhalt: Dateiinhalt::Unlesbar(text.clone()),
+            art: Dateiart::Unlesbar { text: text.clone() },
+            meldungen: Vec::new(),
+            erster: Some(LadeFehler::Datei { text }),
+            nutzt: Vec::new(),
+            geladen: vorher,
+        }
+    }
+
+    pub(crate) fn text(&self) -> Option<&Arc<str>> {
+        match &self.inhalt {
+            Dateiinhalt::Text(t) => Some(t),
+            Dateiinhalt::Unlesbar(_) => None,
+        }
+    }
+}
+
+/// Alle Dateien des Modellordners zu einem Stand. Unveränderlich; Anfragen lesen ihn ohne
+/// Sperre.
 pub struct Bestand {
-    /// Nach Name sortiert.
-    modelle: Vec<Eintrag>,
+    pub(crate) stand: Ordnerstand,
+    pub(crate) dateien: BTreeMap<DateiPfad, Arc<Datei>>,
 }
 
 impl Bestand {
-    /// Baut den Bestand aus den gefundenen Dateien. Eine fehlerhafte Datei verhindert den
-    /// Start nicht, sie erscheint mit ihrer Meldung in der Modellliste.
+    /// Baut einen Bestand aus Modellen ohne Ordner, etwa für Tests: Jeder Name wird zur
+    /// Datei `<name>.wn`; `nutze` findet die anderen Dateien unter ihrem Pfad. Ein Name,
+    /// der kein gültiger Pfad ist, fällt weg. Eine fehlerhafte Datei verhindert nichts, sie
+    /// erscheint mit ihrer Meldung in der Modellliste.
     pub fn aus_quellen(quellen: impl IntoIterator<Item = (ModellName, Quelle)>) -> Self {
-        let mut modelle: Vec<Eintrag> = quellen
-            .into_iter()
-            .map(|(name, quelle)| {
-                let stand = match quelle {
-                    Quelle::Unlesbar(text) => Stand::Fehlerhaft(LadeFehler::Datei { text }),
-                    Quelle::Text(text) => match lies_modell(&text) {
-                        Ok(modell) => Stand::Geladen(Box::new(Geladen::neu(modell))),
-                        Err(fehler) => Stand::Fehlerhaft(lade_fehler(&fehler)),
-                    },
-                };
-                Eintrag { name, stand }
-            })
-            .collect();
-        modelle.sort_by(|a, b| a.name.cmp(&b.name));
-        Self { modelle }
+        Self::aus_dateien(
+            quellen
+                .into_iter()
+                .filter_map(|(name, q)| Some((DateiPfad::aus_modell(&name).ok()?, q))),
+        )
     }
 
-    /// Modellliste (Anfrage 1).
+    /// Baut einen Bestand aus den Dateien des Modellordners, am Stand
+    /// [`Ordnerstand::ANFANG`].
+    pub fn aus_dateien(dateien: impl IntoIterator<Item = (DateiPfad, Quelle)>) -> Self {
+        let inhalte: BTreeMap<DateiPfad, Dateiinhalt> = dateien
+            .into_iter()
+            .map(|(pfad, q)| {
+                let inhalt = match q {
+                    Quelle::Text(t) => Dateiinhalt::Text(t.into()),
+                    Quelle::Unlesbar(t) => Dateiinhalt::Unlesbar(t),
+                };
+                (pfad, inhalt)
+            })
+            .collect();
+        let texte: BTreeMap<&DateiPfad, &str> = inhalte
+            .iter()
+            .filter_map(|(p, i)| match i {
+                Dateiinhalt::Text(t) => Some((p, &**t)),
+                Dateiinhalt::Unlesbar(_) => None,
+            })
+            .collect();
+        let dateien = inhalte
+            .iter()
+            .map(|(pfad, inhalt)| {
+                let datei = match inhalt {
+                    Dateiinhalt::Text(t) => Datei::aus(inhalt.clone(), lies(pfad, t, &texte), None),
+                    Dateiinhalt::Unlesbar(t) => Datei::unlesbar(t.clone(), None),
+                };
+                (pfad.clone(), Arc::new(datei))
+            })
+            .collect();
+        Self {
+            stand: Ordnerstand::ANFANG,
+            dateien,
+        }
+    }
+
+    /// Der Stand des Bestands.
+    #[must_use]
+    pub fn stand(&self) -> Ordnerstand {
+        self.stand
+    }
+
+    /// Modellliste (Anfrage 1): die Modelle unter ihrem Pfad ohne Endung. Ein Modell mit
+    /// Fehlern, das einen guten Stand hat, erscheint als geladen.
     #[must_use]
     pub fn modellliste(&self) -> Liste<ModellEintrag> {
-        Liste::aus(self.modelle.iter().map(|e| ModellEintrag {
-            name: e.name.clone(),
-            zustand: match &e.stand {
-                Stand::Geladen(g) => ModellZustand::Geladen {
-                    groessen: g.modell.groessen().len(),
-                    bloecke: g.modell.bloecke().len(),
-                    punkte: g.modell.punkte().len(),
+        Liste::aus(self.dateien.iter().filter_map(|(pfad, d)| {
+            let zustand = match (&d.art, &d.geladen) {
+                (Dateiart::Bibliothek, _) => return None,
+                (Dateiart::Modell | Dateiart::Unlesbar { .. }, Some(g)) => ModellZustand::Geladen {
+                    groessen: g.modell().groessen().len(),
+                    bloecke: g.modell().bloecke().len(),
+                    punkte: g.modell().punkte().len(),
                 },
-                Stand::Fehlerhaft(f) => ModellZustand::Fehlerhaft(f.clone()),
-            },
+                (Dateiart::Modell | Dateiart::Unlesbar { .. }, None) => {
+                    ModellZustand::Fehlerhaft(d.erster.clone().unwrap_or(LadeFehler::Datei {
+                        text: "kein Modell gelesen".to_owned(),
+                    }))
+                }
+            };
+            Some(ModellEintrag {
+                name: pfad.modell(),
+                zustand,
+            })
         }))
+    }
+
+    /// Die Datei eines Modells.
+    fn datei(&self, name: &ModellName) -> Option<&Datei> {
+        let pfad = DateiPfad::aus_modell(name).ok()?;
+        self.dateien.get(&pfad).map(AsRef::as_ref)
     }
 
     /// `true`, wenn der Bestand ein Modell dieses Namens führt, geladen oder fehlerhaft.
     #[must_use]
     pub fn kennt(&self, name: &ModellName) -> bool {
-        self.modelle.binary_search_by(|e| e.name.cmp(name)).is_ok()
+        self.datei(name)
+            .is_some_and(|d| !matches!(d.art, Dateiart::Bibliothek))
     }
 
-    /// Das geladene Modell zu einem Namen.
+    /// Auf welchem Stand eine Antwort für dieses Modell gerechnet ist.
+    #[must_use]
+    pub fn rechenstand(&self, name: &ModellName) -> Rechenstand {
+        let modell = match self.datei(name) {
+            Some(d) if !d.meldungen.is_empty() || d.text().is_none() => {
+                Modellgueltigkeit::LetzterGuterStand {
+                    meldungen: d.meldungen.len().max(1),
+                }
+            }
+            Some(_) | None => Modellgueltigkeit::Fehlerfrei,
+        };
+        Rechenstand {
+            stand: self.stand,
+            modell,
+        }
+    }
+
+    /// Das geladene Modell zu einem Namen: das letzte gute.
     pub(crate) fn geladen(&self, name: &ModellName) -> Result<&Geladen, FrageFehler> {
-        let eintrag = self
-            .modelle
-            .binary_search_by(|e| e.name.cmp(name))
-            .ok()
-            .and_then(|i| self.modelle.get(i))
+        let datei = self
+            .datei(name)
+            .filter(|d| !matches!(d.art, Dateiart::Bibliothek))
             .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Modell(name.clone())))?;
-        match &eintrag.stand {
-            Stand::Geladen(g) => Ok(g),
-            Stand::Fehlerhaft(f) => Err(FrageFehler::ModellNichtGeladen {
+        match (&datei.geladen, &datei.erster) {
+            (Some(g), _) => Ok(g),
+            (None, f) => Err(FrageFehler::ModellNichtGeladen {
                 modell: name.clone(),
                 text: match f {
-                    LadeFehler::Datei { text } => text.clone(),
-                    LadeFehler::Lesen { zeile, text } => format!("Zeile {zeile}: {text}"),
-                    LadeFehler::StaerkeMitVorzeichen {
+                    Some(LadeFehler::Datei { text }) => text.clone(),
+                    Some(LadeFehler::Lesen { zeile, text }) => format!("Zeile {zeile}: {text}"),
+                    Some(LadeFehler::StaerkeMitVorzeichen {
                         zeile,
                         block,
                         groesse,
-                    } => format!("Zeile {zeile}: {}", staerke_mit_vorzeichen(block, groesse)),
+                    }) => format!("Zeile {zeile}: {}", staerke_mit_vorzeichen(block, groesse)),
+                    None => "kein Modell gelesen".to_owned(),
                 },
             }),
         }
@@ -184,12 +329,12 @@ impl Bestand {
         let nadel = suchform(anfrage.text.trim());
         Ok(Liste::aus(
             geladen
-                .modell
+                .modell()
                 .groessen()
                 .iter()
                 .zip(&geladen.suchtext_groessen)
                 .filter(|(_, text)| text.contains(&nadel))
-                .filter_map(|((id, _), _)| groesse_info(geladen.modell, id))
+                .filter_map(|((id, _), _)| groesse_info(geladen.modell(), id))
                 .filter(|info| anfrage.art.is_none_or(|art| art == info.art))
                 .filter(|info| !anfrage.ohne.contains(&info.name)),
         ))
@@ -207,9 +352,9 @@ impl Bestand {
         let geladen = self.geladen(&anfrage.modell)?;
         let unbekannt = || FrageFehler::UnbekannteKennung(Kennung::Block(anfrage.block.clone()));
         let block = geladen
-            .modell
+            .modell()
             .block_id(anfrage.block.als_str())
-            .and_then(|id| geladen.modell.block(id))
+            .and_then(|id| geladen.modell().block(id))
             .ok_or_else(unbekannt)?;
         let Inhalt::Kennlinie(k) = block.inhalt() else {
             return Err(unbekannt());
@@ -239,7 +384,7 @@ impl Bestand {
                 .suchtext_nachweise
                 .iter()
                 .filter(|(_, text)| text.contains(&nadel))
-                .filter_map(|(id, _)| block_info(geladen.modell, *id)),
+                .filter_map(|(id, _)| block_info(geladen.modell(), *id)),
         ))
     }
 
@@ -248,7 +393,7 @@ impl Bestand {
     /// # Errors
     /// Unbekanntes oder nicht geladenes Modell.
     pub fn teile(&self, modell: &ModellName) -> Result<Vec<TeilInfo>, FrageFehler> {
-        let m = self.geladen(modell)?.modell;
+        let m = self.geladen(modell)?.modell();
         Ok(m.oberste_teile().filter_map(|t| teil_info(m, t)).collect())
     }
 
@@ -257,7 +402,7 @@ impl Bestand {
     /// # Errors
     /// Unbekanntes oder nicht geladenes Modell.
     pub fn auswahlen(&self, modell: &ModellName) -> Result<Vec<AuswahlInfo>, FrageFehler> {
-        let m = self.geladen(modell)?.modell;
+        let m = self.geladen(modell)?.modell();
         Ok(m.auswahlen()
             .iter()
             .filter_map(|(id, _)| crate::text::auswahl_info(m, id))
@@ -270,7 +415,7 @@ impl Bestand {
     /// Unbekanntes oder nicht geladenes Modell.
     pub fn punkte(&self, modell: &ModellName) -> Result<Liste<PunktInfo>, FrageFehler> {
         let geladen = self.geladen(modell)?;
-        let m = geladen.modell;
+        let m = geladen.modell();
         Ok(Liste::aus(m.punkte().iter().map(|p| {
             PunktInfo {
                 name: PunktName::neu(p.name()),
@@ -305,9 +450,9 @@ impl Bestand {
             .iter()
             .map(|n| {
                 geladen
-                    .modell
+                    .modell()
                     .groesse_id(n.als_str())
-                    .and_then(|id| groesse_info(geladen.modell, id))
+                    .and_then(|id| groesse_info(geladen.modell(), id))
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(n.clone())))
             })
             .collect()
@@ -325,10 +470,10 @@ impl Bestand {
         zusatzgroessen: &[String],
     ) -> Result<Vec<GroesseInfo>, FrageFehler> {
         let geladen = self.geladen(modell)?;
-        let mut zusatz = wirknetz_kern::Zusatzgroessen::neu(geladen.modell);
+        let mut zusatz = wirknetz_kern::Zusatzgroessen::neu(geladen.modell());
         for text in zusatzgroessen {
             zusatz
-                .lies(geladen.modell, text)
+                .lies(geladen.modell(), text)
                 .map_err(|f| FrageFehler::Zusatzblock {
                     eingabe: text.clone(),
                     text: f.to_string(),
@@ -338,9 +483,9 @@ impl Bestand {
             .iter()
             .map(|n| {
                 geladen
-                    .modell
+                    .modell()
                     .groesse_id(n.als_str())
-                    .and_then(|id| groesse_info(geladen.modell, id))
+                    .and_then(|id| groesse_info(geladen.modell(), id))
                     .or_else(|| {
                         let id = zusatz.id(n.als_str())?;
                         Some(crate::text::zusatzgroesse_info(zusatz.groesse(id)?))
@@ -364,9 +509,9 @@ impl Bestand {
             .iter()
             .map(|n| {
                 geladen
-                    .modell
+                    .modell()
                     .block_id(n.als_str())
-                    .and_then(|id| block_info(geladen.modell, id))
+                    .and_then(|id| block_info(geladen.modell(), id))
                     .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Block(n.clone())))
             })
             .collect()
@@ -405,7 +550,7 @@ fn suchform(text: &str) -> String {
 }
 
 /// Ladefehler auf der Leitung; die Stärke mit Vorzeichen als eigene Variante.
-fn lade_fehler(fehler: &wirknetz_kern::LeseFehler) -> LadeFehler {
+pub(crate) fn lade_fehler(fehler: &wirknetz_kern::LeseFehler) -> LadeFehler {
     match &fehler.ursache {
         wirknetz_kern::LeseUrsache::Modell(wirknetz_kern::ModellFehler::StaerkeMitVorzeichen {
             block,

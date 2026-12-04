@@ -131,6 +131,7 @@ impl Bestand {
             },
         };
         Ok(BestesAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             ziel: anfrage.ziel.clone(),
             richtung: anfrage.richtung,
             lastfaelle: namen,

@@ -439,6 +439,9 @@ impl BestesErgebnis {
 /// Antwort auf eine [`BestesAnfrage`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BestesAntwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Das Ziel.
     pub ziel: GroesseName,
     /// Kleinstes oder größtes.
@@ -891,6 +894,7 @@ mod tests {
         ];
         for ergebnis in ergebnisse {
             let a = BestesAntwort {
+                rechenstand: crate::Rechenstand::ANFANG,
                 ziel: GroesseName::neu("m_ges"),
                 richtung: Zielrichtung::Groesstes,
                 lastfaelle: vec![ARBEITSPUNKT.into(), "schwer".into()],

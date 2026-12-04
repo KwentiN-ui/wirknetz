@@ -59,20 +59,116 @@ mod endpunkte {
         VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage, WahlverlaufAntwort, WirkungAnfrage,
         WirkungAntwort,
     };
+    use protokoll::{
+        Angelegt, AnlegeAnfrage, AnlegeFehler, DateiFehler, DateiText, Dateiliste, Gesetzt,
+        MeldungsAnfrage, Modellmeldungen, Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage,
+        TextAnfrage,
+    };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
 
     use super::{Abgleichstand, Startdaten};
 
+    /// Der Ordner aus dem Kontext des Servers.
+    #[cfg(feature = "ssr")]
+    fn ordner() -> Result<std::sync::Arc<dienst::Ordner>, ServerFnError> {
+        use_context().ok_or_else(|| ServerFnError::new("Ordner fehlt im Kontext"))
+    }
+
+    /// Ändert den Ordner auf einem Faden für blockierende Arbeit (Neulesen kann bei großen
+    /// Modellen dauern).
+    #[cfg(feature = "ssr")]
+    async fn im_ordner<T: Send + 'static>(
+        arbeit: impl FnOnce(&dienst::Ordner) -> T + Send + 'static,
+    ) -> Result<T, ServerFnError> {
+        let ordner = ordner()?;
+        tokio::task::spawn_blocking(move || arbeit(&ordner))
+            .await
+            .map_err(|f| ServerFnError::new(f.to_string()))
+    }
+
     #[cfg(feature = "ssr")]
     async fn im_dienst<T: Send + 'static>(
         arbeit: impl FnOnce(&dienst::Bestand) -> T + Send + 'static,
     ) -> Result<T, ServerFnError> {
-        let bestand: std::sync::Arc<dienst::Bestand> =
-            use_context().ok_or_else(|| ServerFnError::new("Bestand fehlt im Kontext"))?;
+        // Die Anfrage rechnet auf dem Stand, auf dem sie beginnt.
+        let bestand = ordner()?.bestand();
         tokio::task::spawn_blocking(move || arbeit(&bestand))
             .await
             .map_err(|f| ServerFnError::new(f.to_string()))
+    }
+
+    /// Der aktuelle Stand des Modellordners; die Oberfläche fragt ihn alle paar Sekunden
+    /// und bei Fokus ab.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json)]
+    pub async fn stand_holen() -> Result<Ordnerstand, ServerFnError> {
+        im_ordner(dienst::Ordner::stand).await
+    }
+
+    /// Alle Dateien des Modellordners mit Art und Fehlerzahl.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json)]
+    pub async fn dateien_holen() -> Result<Dateiliste, ServerFnError> {
+        im_dienst(dienst::Bestand::dateiliste).await
+    }
+
+    /// Text einer Datei mit Stand und Meldungen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn text_holen(
+        anfrage: TextAnfrage,
+    ) -> Result<Result<DateiText, DateiFehler>, ServerFnError> {
+        im_dienst(move |b| b.text(&anfrage)).await
+    }
+
+    /// Text prüfen, ohne zu speichern.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json)]
+    pub async fn text_pruefen(anfrage: PruefAnfrage) -> Result<Pruefung, ServerFnError> {
+        im_dienst(move |b| b.pruefe(&anfrage)).await
+    }
+
+    /// Text setzen: gespeichert, wenn der Stand aktuell ist und der Text keinen eigenen
+    /// Fehler hat.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn text_setzen(
+        anfrage: SetzAnfrage,
+    ) -> Result<Result<Gesetzt, DateiFehler>, ServerFnError> {
+        im_ordner(move |o| o.setze(&anfrage)).await
+    }
+
+    /// Eine leere Datei anlegen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn datei_anlegen(
+        anfrage: AnlegeAnfrage,
+    ) -> Result<Result<Angelegt, AnlegeFehler>, ServerFnError> {
+        im_ordner(move |o| o.lege_an(&anfrage)).await
+    }
+
+    /// Alle Meldungen eines Modells, auch die der genutzten Dateien.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn meldungen_holen(
+        anfrage: MeldungsAnfrage,
+    ) -> Result<Result<Modellmeldungen, DateiFehler>, ServerFnError> {
+        im_dienst(move |b| b.meldungen(&anfrage)).await
     }
 
     /// Anfrage 1: Modellliste.

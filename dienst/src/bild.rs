@@ -141,6 +141,7 @@ struct Bild<'a, 'm> {
 /// zeichnen wären. Ein zugeklapptes Teil zählt als ein Knoten. `None` nur bei verletzter
 /// innerer Annahme.
 pub(crate) fn blockbild(
+    rechenstand: protokoll::Rechenstand,
     frage: &GepruefteFrage<'_>,
     struktur: &Struktur<'_>,
     offen: &[TeilPfad],
@@ -153,13 +154,15 @@ pub(crate) fn blockbild(
     let kanten = bild.kanten(&elemente);
     if zahl > GRENZE_BILD {
         return Some(Blockbild::ZuGross {
+            rechenstand,
             knoten: zahl,
             kanten: kanten.len(),
             grenze: GRENZE_BILD,
         });
     }
     let plan = bild.lege(0, &elemente);
-    bild.lage(&elemente, plan, &kanten).map(Blockbild::Bild)
+    bild.lage(rechenstand, &elemente, plan, &kanten)
+        .map(Blockbild::Bild)
 }
 
 impl<'a, 'm> Bild<'a, 'm> {
@@ -624,6 +627,7 @@ impl<'a, 'm> Bild<'a, 'm> {
     /// Fertige Lage aus dem Plan der obersten Ebene.
     fn lage(
         &self,
+        rechenstand: protokoll::Rechenstand,
         elemente: &[Element],
         plan: Plan,
         kanten: &BTreeSet<(Vertreter, Vertreter)>,
@@ -693,6 +697,7 @@ impl<'a, 'm> Bild<'a, 'm> {
             })
             .collect::<Option<Vec<_>>>()?;
         Some(Lage {
+            rechenstand,
             breite: 2.0 * RAND + plan.breite.max(SPALTE),
             hoehe: 2.0 * RAND + plan.hoehe.max(ZEILE),
             knoten,

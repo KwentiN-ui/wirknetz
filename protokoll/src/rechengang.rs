@@ -210,6 +210,9 @@ pub struct Naeherung {
 /// Rechengang einer gesuchten Größe.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RechengangAntwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Die gesuchte Größe.
     pub ziel: GroesseName,
     /// Schritte ihres Wegs in Lösereihenfolge, ihr eigener zuletzt.
