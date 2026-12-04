@@ -19,6 +19,7 @@ mod ordner;
 mod rechengang;
 mod text;
 mod verlauf;
+mod weg;
 mod wirkung;
 
 pub use bestand::{Bestand, Quelle};

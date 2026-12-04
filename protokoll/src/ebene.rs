@@ -139,8 +139,17 @@ pub enum Verbindungsart {
     },
 }
 
+/// Zwischenpunkt einer Verbindung, die um fremde Kästen herumführt.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Wegpunkt {
+    /// Waagrecht.
+    pub x: f64,
+    /// Senkrecht.
+    pub y: f64,
+}
+
 /// Eine Verbindung zwischen zwei Elementen, ungerichtet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Verbindung {
     /// Erstes Ende (siehe [`Verbindungsart`]).
     pub a: KnotenNr,
@@ -148,6 +157,10 @@ pub struct Verbindung {
     pub b: KnotenNr,
     /// Art.
     pub art: Verbindungsart,
+    /// Leer: gerade Linie von Mitte zu Mitte. Sonst ein Linienzug von der Mitte von `a`
+    /// über diese Punkte zur Mitte von `b`, weil die gerade Linie einen fremden Kasten
+    /// kreuzen würde.
+    pub weg: Vec<Wegpunkt>,
 }
 
 /// Die Lage einer Ebene.
@@ -448,6 +461,7 @@ mod tests {
                 a: nr(0),
                 b: nr(1),
                 art,
+                weg: vec![Wegpunkt { x: 1.0, y: 2.0 }],
             })
             .collect(),
             stummel: vec![Stummel {

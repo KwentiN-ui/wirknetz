@@ -439,7 +439,95 @@ fn gruppe(start: usize, nachbarn: &[Vec<usize>], abstand: &mut [Option<usize>]) 
             platz.insert(*u, i);
         }
     }
+    beruhige(&mut spalten, nachbarn);
     spalten
+}
+
+/// Größte Gruppe, deren Spalten noch nachsortiert werden (Zählen der Kreuzungen wächst
+/// quadratisch mit den Verbindungen zwischen zwei Spalten).
+const BERUHIGEN_BIS: usize = 2000;
+/// Durchgänge hin und zurück.
+const DURCHGAENGE: usize = 3;
+
+/// Weniger Kreuzungen: einige Durchgänge, die jede Spalte nach dem mittleren Platz ihrer
+/// Nachbarn in der Spalte dahinter, dann davor sortieren. Übernommen wird die Ordnung mit
+/// den wenigsten Kreuzungen, die erste bei Gleichstand; ohne Zufall.
+fn beruhige(spalten: &mut Vec<Vec<usize>>, nachbarn: &[Vec<usize>]) {
+    if spalten.iter().map(Vec::len).sum::<usize>() > BERUHIGEN_BIS || spalten.len() < 2 {
+        return;
+    }
+    let mut beste = spalten.clone();
+    let mut wenigste = kreuzungen(spalten, nachbarn);
+    for _ in 0..DURCHGAENGE {
+        for i in (0..spalten.len() - 1).rev() {
+            ordne(spalten, i, i + 1, nachbarn);
+        }
+        for i in 1..spalten.len() {
+            ordne(spalten, i, i - 1, nachbarn);
+        }
+        let zahl = kreuzungen(spalten, nachbarn);
+        if zahl < wenigste {
+            wenigste = zahl;
+            beste.clone_from(spalten);
+        }
+    }
+    *spalten = beste;
+}
+
+/// Sortiert Spalte `i` nach dem mittleren Platz der Nachbarn in Spalte `nach`; ohne
+/// Nachbarn dort bleibt ein Element an seinem Platz.
+fn ordne(spalten: &mut [Vec<usize>], i: usize, nach: usize, nachbarn: &[Vec<usize>]) {
+    let platz: HashMap<usize, usize> = spalten
+        .get(nach)
+        .map(|s| s.iter().enumerate().map(|(p, u)| (*u, p)).collect())
+        .unwrap_or_default();
+    let Some(spalte) = spalten.get_mut(i) else {
+        return;
+    };
+    let schluessel: HashMap<usize, (usize, usize)> = spalte
+        .iter()
+        .enumerate()
+        .map(|(jetzt, &u)| {
+            let mut summe = 0;
+            let mut zahl = 0;
+            for v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
+                if let Some(p) = platz.get(v) {
+                    summe += p * 1000;
+                    zahl += 1;
+                }
+            }
+            (u, (summe.checked_div(zahl).unwrap_or(jetzt * 1000), jetzt))
+        })
+        .collect();
+    spalte.sort_by_key(|u| schluessel.get(u).copied().unwrap_or_default());
+}
+
+/// Kreuzungen der Verbindungen zwischen benachbarten Spalten.
+fn kreuzungen(spalten: &[Vec<usize>], nachbarn: &[Vec<usize>]) -> usize {
+    let mut zahl = 0;
+    for paar in spalten.windows(2) {
+        let [links, rechts] = paar else {
+            continue;
+        };
+        let rechts_platz: HashMap<usize, usize> =
+            rechts.iter().enumerate().map(|(p, u)| (*u, p)).collect();
+        let mut kanten: Vec<(usize, usize)> = Vec::new();
+        for (pl, u) in links.iter().enumerate() {
+            for v in nachbarn.get(*u).map_or(&[][..], Vec::as_slice) {
+                if let Some(pr) = rechts_platz.get(v) {
+                    kanten.push((pl, *pr));
+                }
+            }
+        }
+        for (i, (a1, b1)) in kanten.iter().enumerate() {
+            for (a2, b2) in kanten.iter().skip(i + 1) {
+                if (a1 < a2 && b1 > b2) || (a1 > a2 && b1 < b2) {
+                    zahl += 1;
+                }
+            }
+        }
+    }
+    zahl
 }
 
 /// Setzt die Spalten einer Gruppe nebeneinander ab der Höhe `y0`, jede in der Höhe des
@@ -478,6 +566,8 @@ fn schneidet(a: &Kasten, b: &Kasten) -> bool {
 /// Die gerechnete Lage einer Ebene: Kästen in der Reihenfolge der Elemente, Größe.
 pub(crate) struct Gelegt {
     kaesten: Vec<Kasten>,
+    /// Je Verbindung (in der Reihenfolge von [`verbindungen`]) die Zwischenpunkte.
+    wege: Vec<Vec<protokoll::Wegpunkt>>,
     breite: f64,
     hoehe: f64,
 }
@@ -510,6 +600,36 @@ impl Lagen {
     }
 }
 
+/// Lage einer ganzen Ebene: Kästen ohne Überdeckung und die Wege der Verbindungen.
+fn lege_ebene<E: Ebene>(
+    roh: &[Roh<E>],
+    verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
+) -> Gelegt {
+    let mut nachbarn: Vec<Vec<usize>> = vec![Vec::new(); roh.len()];
+    for (a, b, _) in verbindungen {
+        if let Some(n) = nachbarn.get_mut(*a) {
+            n.push(*b);
+        }
+        if let Some(n) = nachbarn.get_mut(*b) {
+            n.push(*a);
+        }
+    }
+    for n in &mut nachbarn {
+        n.sort_unstable();
+        n.dedup();
+    }
+    let groessen: Vec<(f64, f64)> = roh.iter().map(|r| r.groesse).collect();
+    let (kaesten, breite, hoehe) = lege(&groessen, &nachbarn);
+    let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
+    let wege = crate::weg::wege(&kaesten, &kanten);
+    Gelegt {
+        kaesten,
+        wege,
+        breite,
+        hoehe,
+    }
+}
+
 /// Lage oder Zahlen, dazu die Nummer im Bild je Element im Fenster. Die Lage der ganzen
 /// Ebene kommt aus `lagen` oder wird dort gemerkt.
 fn inhalt<E: Ebene>(
@@ -519,28 +639,7 @@ fn inhalt<E: Ebene>(
     ebene: &Ebenenwahl,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
     let Gezeichnet { roh, verbindungen } = gezeichnet;
-    let gelegt = lagen.hole(ebene, || {
-        let mut nachbarn: Vec<Vec<usize>> = vec![Vec::new(); roh.len()];
-        for (a, b, _) in &verbindungen {
-            if let Some(n) = nachbarn.get_mut(*a) {
-                n.push(*b);
-            }
-            if let Some(n) = nachbarn.get_mut(*b) {
-                n.push(*a);
-            }
-        }
-        for n in &mut nachbarn {
-            n.sort_unstable();
-            n.dedup();
-        }
-        let groessen: Vec<(f64, f64)> = roh.iter().map(|r| r.groesse).collect();
-        let (kaesten, breite, hoehe) = lege(&groessen, &nachbarn);
-        Gelegt {
-            kaesten,
-            breite,
-            hoehe,
-        }
-    });
+    let gelegt = lagen.hole(ebene, || lege_ebene(&roh, &verbindungen));
     let drin: Vec<bool> = gelegt
         .kaesten
         .iter()
@@ -586,9 +685,14 @@ fn inhalt<E: Ebene>(
     let nummer = |i: usize| nr.get(i).copied().flatten();
     let mut innen = Vec::new();
     let mut stummel = Vec::new();
-    for (a, b, art) in verbindungen {
+    for (i, (a, b, art)) in verbindungen.into_iter().enumerate() {
         match (nummer(a), nummer(b)) {
-            (Some(a), Some(b)) => innen.push(Verbindung { a, b, art }),
+            (Some(a), Some(b)) => innen.push(Verbindung {
+                a,
+                b,
+                art,
+                weg: gelegt.wege.get(i).cloned().unwrap_or_default(),
+            }),
             (Some(k), None) | (None, Some(k)) => {
                 let (aussen, innen_ist_a) = if nummer(a).is_some() {
                     (b, true)
@@ -1017,6 +1121,6 @@ fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiP
     clippy::cast_precision_loss,
     reason = "kleine Zahlen sind in f64 exakt darstellbar"
 )]
-fn to_f64(n: usize) -> f64 {
+pub(crate) fn to_f64(n: usize) -> f64 {
     n as f64
 }
