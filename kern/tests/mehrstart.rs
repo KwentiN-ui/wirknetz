@@ -7,8 +7,8 @@
 use std::time::Instant;
 
 use wirknetz_kern::{
-    Belegung, Bestes, BestesFrage, Frage, GroesseId, Mehrergebnis, Mehrstand, Mehrstart, Modell,
-    Startart, Startausgang, Struktur, Suche, Ziel, Zielrichtung, lies_modell,
+    Belegung, Bestes, BestesFrage, Eindeutigkeit, Frage, GroesseId, Mehrergebnis, Mehrstand,
+    Mehrstart, Modell, Startart, Startausgang, Struktur, Suche, Ziel, Zielrichtung, lies_modell,
 };
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
@@ -55,17 +55,22 @@ fn zwei_taeler() {
         einzeln.ort().ziel(),
         mehr.bestes.ort().ziel(),
         mehr.verschiedene,
-        mehr.taeler
+        mehr.ergebnisse
             .iter()
-            .map(|t| (t.ort.ziel(), t.starts))
+            .map(|w| (w.ziel, w.starts, w.eindeutigkeit))
             .collect::<Vec<_>>()
     );
     assert!(mehr.bestes.ort().ziel() < 1.5);
     assert_eq!(mehr.verschiedene, 2);
-    assert_eq!(mehr.taeler.len(), 2);
-    assert!(mehr.taeler[0].ort.ziel() < mehr.taeler[1].ort.ziel());
+    assert_eq!(mehr.ergebnisse.len(), 2);
+    assert!(mehr.ergebnisse[0].ziel < mehr.ergebnisse[1].ziel);
+    assert!(
+        mehr.ergebnisse
+            .iter()
+            .all(|w| w.eindeutigkeit == Eindeutigkeit::Eindeutig)
+    );
     assert_eq!(
-        mehr.taeler.iter().map(|t| t.starts).sum::<usize>(),
+        mehr.ergebnisse.iter().map(|w| w.starts).sum::<usize>(),
         mehr.zulaessig()
     );
     // Arbeitspunkt mit Wert: erster Start, dazu 5 Rasterpunkte.
@@ -177,27 +182,38 @@ fn kran_wie_die_einzelne_suche() {
         mehr.zulaessig(),
         mehr.verschiedene,
         zeit.as_secs_f64() * 1e3,
-        mehr.taeler
+        mehr.ergebnisse
             .iter()
-            .map(|t| (t.ort.ziel(), t.starts))
+            .map(|w| (w.ziel, w.starts, w.eindeutigkeit))
             .collect::<Vec<_>>()
     );
-    for t in &mehr.taeler {
-        println!("  {:?} {}", t.ort.frei(), t.starts);
-    }
     // Im Spielzeugkran gehen b und t_f nur als Produkt b*t_f ein: Das Optimum ist eine Linie.
-    // Gleiches Ziel an anderem Ort zählt als eigenes Ergebnis, darum mehrere; alle mit
-    // demselben Ziel und demselben b*t_f.
+    // Ein Zielwert, an mehreren Orten, alle mit demselben b*t_f.
+    assert_eq!(mehr.verschiedene, 1);
+    let wert = &mehr.ergebnisse[0];
+    assert!(matches!(
+        wert.eindeutigkeit,
+        Eindeutigkeit::MehrereOrte { orte } if orte > 1
+    ));
     let (b, t_f) = (id(&modell, "b"), id(&modell, "t_f"));
-    let produkt = |t: &wirknetz_kern::Tal| {
-        let w = |g| t.ort.frei().iter().find(|(x, _)| *x == g).unwrap().1;
-        w(b) * w(t_f)
-    };
-    let erstes = &mehr.taeler[0];
-    for t in &mehr.taeler {
-        assert!((t.ort.ziel() - erstes.ort.ziel()).abs() <= 1e-9 * erstes.ort.ziel());
-        assert!((produkt(t) - produkt(erstes)).abs() <= 1e-6 * produkt(erstes));
+    let w = |ort: &wirknetz_kern::Suchort, g| ort.frei().iter().find(|(x, _)| *x == g).unwrap().1;
+    let produkt = |ort: &wirknetz_kern::Suchort| w(ort, b) * w(ort, t_f);
+    let erstes = &wert.orte[0].ort;
+    for t in &wert.orte {
+        println!("  {:?} {}", t.ort.frei(), t.starts);
+        assert!((produkt(&t.ort) - produkt(erstes)).abs() <= 1e-6 * produkt(erstes));
     }
+    // Gezeigt ist der Ort, der dem Arbeitspunkt am nächsten liegt (größte Abweichung im Maß
+    // der Wertart, hier ln).
+    let ap = Belegung::aus_punkt(punkt);
+    let nah = |ort: &wirknetz_kern::Suchort| {
+        ort.frei()
+            .iter()
+            .map(|&(g, x)| (x / ap.wert(g).unwrap()).ln().abs())
+            .fold(0.0, f64::max)
+    };
+    let gezeigt = nah(mehr.bestes.ort());
+    assert!(wert.orte.iter().all(|t| gezeigt <= nah(&t.ort) + 1e-9));
     // Arbeitspunkt und 2^4 Rasterpunkte.
     assert_eq!(mehr.starts, 17);
     assert!(mehr.bestes.ort().zulaessig());

@@ -42,7 +42,7 @@ pub enum Startausgang {
     Uebersprungen(BestesFehler),
 }
 
-/// Ein zulässiges Ergebnis, an dem eine oder mehrere Suchen endeten.
+/// Ein Ort, an dem eine oder mehrere Suchen zulässig endeten.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tal {
     /// Der Ort.
@@ -51,11 +51,38 @@ pub struct Tal {
     pub starts: usize,
 }
 
+/// Ob ein Zielwert an einem Ort oder an mehreren erreicht wurde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Eindeutigkeit {
+    /// An einem Ort (alle Starts mit diesem Ziel endeten dort).
+    Eindeutig,
+    /// An mehreren Orten: Die optimierten Größen sind dort nicht eindeutig bestimmt, etwa
+    /// weil zwei nur als Produkt eingehen.
+    MehrereOrte {
+        /// Zahl der Orte, auch der nicht aufgezählten.
+        orte: usize,
+    },
+}
+
+/// Ein Zielwert, an dem Suchen zulässig endeten, mit seinen Orten.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Zielwert {
+    /// Das Ziel (der Wert des ersten Starts, der hier endete).
+    pub ziel: f64,
+    /// Die Orte, höchstens [`GRENZE_ERGEBNISSE`], in der Reihenfolge der Starts.
+    pub orte: Vec<Tal>,
+    /// Zahl der Starts mit diesem Ziel.
+    pub starts: usize,
+    /// Ein Ort oder mehrere.
+    pub eindeutigkeit: Eindeutigkeit,
+}
+
 /// Ergebnis der Suche von mehreren Starts aus.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mehrergebnis {
     /// Das beste Ergebnis: das beste zulässige Ziel über alle Starts, sonst der Ort kleinster
-    /// Verletzung.
+    /// Verletzung. Liegt das beste Ziel an mehreren Orten, der dem Arbeitspunkt nächste (im
+    /// Maß der Wertart), ohne Arbeitspunkt der des frühesten Starts.
     pub bestes: Bestes,
     /// Der Start, von dem aus es gefunden wurde.
     pub von: Startart,
@@ -64,12 +91,12 @@ pub struct Mehrergebnis {
     pub ausgaenge: Vec<(Startart, Startausgang)>,
     /// Zahl der Starts insgesamt, auch der nicht gelaufenen.
     pub starts: usize,
-    /// Die verschiedenen zulässigen Ergebnisse, das beste zuerst, höchstens
-    /// [`GRENZE_ERGEBNISSE`]. Verschieden heißt: anderes Ziel ([`GLEICH_RELATIV`]) oder
-    /// anderer Ort ([`GLEICH_ORT`] im Maß der Wertart). Mehr als eins heißt: mehrere lokale
-    /// Optima.
-    pub taeler: Vec<Tal>,
-    /// Zahl der verschiedenen zulässigen Ergebnisse, auch der nicht aufgezählten.
+    /// Die verschiedenen zulässigen Zielwerte ([`GLEICH_RELATIV`]), das beste zuerst,
+    /// höchstens [`GRENZE_ERGEBNISSE`], je mit den Orten, an denen sie erreicht wurden
+    /// (verschieden ab [`GLEICH_ORT`] im Maß der Wertart). Mehr als einer heißt: mehrere
+    /// lokale Optima.
+    pub ergebnisse: Vec<Zielwert>,
+    /// Zahl der verschiedenen zulässigen Zielwerte, auch der nicht aufgezählten.
     pub verschiedene: usize,
     /// Die Werte am Arbeitspunkt, wenn er ein Start war: Ort vor der Suche und dort verletzte
     /// Nachweise.
@@ -301,34 +328,84 @@ impl<'f, 'm> Mehrstart<'f, 'm> {
         arbeitspunkt: Option<(super::Suchort, Vec<Verletzt>)>,
     ) -> Result<Mehrergebnis, BestesFehler> {
         let starts = self.starts.len();
-        let mut sieger: Option<(Startart, &Bestes, (bool, f64))> = None;
-        let mut taeler: Vec<Tal> = Vec::new();
+        let richtung = self.frage.ziel.richtung.vorzeichen();
+        // Zulässige Enden je Zielwert, je Ort mit der Zahl der Starts.
+        let mut werte: Vec<Zielwert> = Vec::new();
+        let mut unzulaessig: Option<(Startart, &Bestes, f64)> = None;
         for (art, a) in &ausgaenge {
             let Startausgang::Ergebnis(b) = a else {
                 continue;
             };
             let ort = b.ort();
-            if ort.zulaessig() {
-                match taeler.iter_mut().find(|t| {
-                    gleich(t.ort.ziel(), ort.ziel()) && self.abstand(&t.ort, ort) <= GLEICH_ORT
-                }) {
-                    Some(t) => t.starts += 1,
-                    None => taeler.push(Tal {
+            if !ort.zulaessig() {
+                let v = ort.groesste_verletzung();
+                if unzulaessig.as_ref().is_none_or(|(_, _, alt)| v < *alt) {
+                    unzulaessig = Some((*art, b, v));
+                }
+                continue;
+            }
+            let Some(w) = werte.iter_mut().find(|w| gleich(w.ziel, ort.ziel())) else {
+                werte.push(Zielwert {
+                    ziel: ort.ziel(),
+                    orte: vec![Tal {
                         ort: ort.clone(),
                         starts: 1,
-                    }),
-                }
-            }
-            let w = self.wertung(b);
-            if sieger.as_ref().is_none_or(|(_, _, alt)| besser(w, *alt)) {
-                sieger = Some((*art, b, w));
+                    }],
+                    starts: 1,
+                    eindeutigkeit: Eindeutigkeit::Eindeutig,
+                });
+                continue;
+            };
+            w.starts += 1;
+            match w
+                .orte
+                .iter_mut()
+                .find(|t| self.abstand(&t.ort, ort) <= GLEICH_ORT)
+            {
+                Some(t) => t.starts += 1,
+                None => w.orte.push(Tal {
+                    ort: ort.clone(),
+                    starts: 1,
+                }),
             }
         }
-        let richtung = self.frage.ziel.richtung.vorzeichen();
+        for w in &mut werte {
+            if w.orte.len() > 1 {
+                w.eindeutigkeit = Eindeutigkeit::MehrereOrte { orte: w.orte.len() };
+            }
+            w.orte.truncate(GRENZE_ERGEBNISSE);
+        }
         // Stabil sortiert: bei gleichem Ziel der frühere Start zuerst.
-        taeler.sort_by(|a, b| (richtung * a.ort.ziel()).total_cmp(&(richtung * b.ort.ziel())));
-        let verschiedene = taeler.len();
-        taeler.truncate(GRENZE_ERGEBNISSE);
+        werte.sort_by(|a, b| (richtung * a.ziel).total_cmp(&(richtung * b.ziel)));
+        let verschiedene = werte.len();
+        // Das beste Ziel; liegt es an mehreren Orten, der dem Arbeitspunkt nächste (ohne
+        // Arbeitspunkt der früheste Start), damit der Vorschlag nicht springt.
+        let ap = self
+            .starts
+            .first()
+            .filter(|(art, _)| *art == Startart::Arbeitspunkt)
+            .map(|(_, w)| w.as_slice());
+        let sieger = match werte.first() {
+            Some(bestes) => {
+                let mut sieger: Option<(Startart, &Bestes, f64)> = None;
+                for (art, a) in &ausgaenge {
+                    let Startausgang::Ergebnis(b) = a else {
+                        continue;
+                    };
+                    let ort = b.ort();
+                    if !ort.zulaessig() || !gleich(ort.ziel(), bestes.ziel) {
+                        continue;
+                    }
+                    let d = ap.map_or(0.0, |ap| self.abstand_zu(ort, ap));
+                    if sieger.as_ref().is_none_or(|(_, _, alt)| d < *alt) {
+                        sieger = Some((*art, b, d));
+                    }
+                }
+                sieger
+            }
+            None => unzulaessig,
+        };
+        werte.truncate(GRENZE_ERGEBNISSE);
         let Some((von, gewinner, _)) = sieger else {
             let erster = ausgaenge
                 .into_iter()
@@ -347,10 +424,20 @@ impl<'f, 'm> Mehrstart<'f, 'm> {
             von,
             ausgaenge,
             starts,
-            taeler,
+            ergebnisse: werte,
             verschiedene,
             arbeitspunkt,
         })
+    }
+
+    /// Größter Abstand eines Orts zu Werten der optimierten Größen im Maß der Wertart.
+    fn abstand_zu(&self, a: &super::Suchort, werte: &[(GroesseId, f64)]) -> f64 {
+        a.frei()
+            .iter()
+            .zip(werte)
+            .zip(&self.masse)
+            .map(|((&(_, x), &(_, y)), m)| (m.u(x) - m.u(y)).abs())
+            .fold(0.0, f64::max)
     }
 }
 

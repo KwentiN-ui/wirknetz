@@ -18,8 +18,8 @@ mod mehrstart;
 mod qp;
 
 pub use mehrstart::{
-    GRENZE_ERGEBNISSE, GRENZE_STARTS, Mehrergebnis, Mehrstand, Mehrstart, PUNKTE_JE_GROESSE,
-    Startart, Startausgang, Tal,
+    Eindeutigkeit, GRENZE_ERGEBNISSE, GRENZE_STARTS, Mehrergebnis, Mehrstand, Mehrstart,
+    PUNKTE_JE_GROESSE, Startart, Startausgang, Tal, Zielwert,
 };
 
 use std::collections::HashSet;
