@@ -12,6 +12,7 @@
 
 mod abgleich;
 mod antwort;
+mod bestes;
 mod bild;
 mod diskret;
 mod fall;
@@ -32,6 +33,11 @@ pub use antwort::{
     BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Liste, ModellEintrag,
     ModellZustand, Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Spielraum,
     Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wertart, Wirkform, Wirkung, Zustand,
+};
+pub use bestes::{
+    ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
+    Guete, LASTFALL_SCHLUESSEL, Lastfall, Loesbarkeitsgrenze, SUCHE_SCHLUESSEL, Suchvorgabe,
+    VARIIERT_SCHLUESSEL, Verletzt, Vorschlag, Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
 };
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, KATALOG_ZEILEN_BILD, Kante, Kasten, Knoten, KnotenArt,

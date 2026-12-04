@@ -54,6 +54,28 @@ pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo
     })
 }
 
+/// Angaben zu einer Zusatzgröße der Frage: wie eine Größe direkt im Modell.
+pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInfo {
+    GroesseInfo {
+        name: GroesseName::neu(groesse.name()),
+        einheit: groesse.einheit().to_owned(),
+        art: match groesse.art() {
+            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
+            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
+            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
+            None => Art::Folgt,
+        },
+        beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
+        bereich: groesse.bereich().map(|b| protokoll::Bereich {
+            unten: b.untere(),
+            oben: b.obere(),
+        }),
+        wertart: wertart(groesse.wertart()),
+        herkunft: Herkunft::direkt(groesse.name()),
+        menge: protokoll::Wertemenge::Stetig,
+    }
+}
+
 /// Eine Wahl auf der Leitung, `None` bei fremder Kennung.
 pub(crate) fn wahl(modell: &Modell, w: wirknetz_kern::Zeilenwahl) -> Option<Wahl> {
     let auswahl = modell.auswahl(w.auswahl)?;

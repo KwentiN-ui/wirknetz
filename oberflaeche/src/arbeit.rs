@@ -322,6 +322,7 @@ fn FrageBereich(
             start: start.get_untracked(),
             zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
             wahlen: wahlen.get_untracked(),
+            zusatzgroessen: vec![],
         }
     };
     let erkunden = use_context::<Erkunden>();

@@ -1,0 +1,417 @@
+//! Frageart "Bestes" (M15 Teil B) über das Protokoll: jede Variante des Ergebnisses, die
+//! Fehler des Baus, Lastfälle und Zusatzgrößen.
+#![expect(
+    clippy::panic,
+    clippy::many_single_char_names,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use std::time::{Duration, Instant};
+
+use dienst::{Bestand, Quelle};
+use protokoll::{
+    BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, BlockName, Eintrag, Frage,
+    GroesseName, Lastfall, ModellName, PunktName, Rolle, Zielrichtung,
+};
+
+const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
+const KRAN_KATALOG: &str = include_str!("../../modelle/kran_katalog.wn");
+const GETRIEBE: &str = include_str!("../../pruefung/modelle/getriebe_bereiche.wn");
+const GETRIEBE_OHNE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
+const TABELLEN: &str = include_str!("../../pruefung/modelle/tabellen_bereiche.wn");
+const MESSGERAET: &str = include_str!("../../pruefung/modelle/messgeraet_bereiche.wn");
+const UNERFUELLBAR: &str = include_str!("../../pruefung/modelle/unerfuellbar.wn");
+
+fn bestand() -> Bestand {
+    Bestand::aus_quellen(
+        [
+            ("kran", KRAN),
+            ("kran_katalog", KRAN_KATALOG),
+            ("getriebe", GETRIEBE),
+            ("getriebe_ohne", GETRIEBE_OHNE),
+            ("tabellen", TABELLEN),
+            ("messgeraet", MESSGERAET),
+            ("unerfuellbar", UNERFUELLBAR),
+        ]
+        .map(|(n, t)| (ModellName::neu(n), Quelle::Text(t.into()))),
+    )
+}
+
+fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: &str) -> Frage {
+    let mut f = Frage::leer(ModellName::neu(modell));
+    f.groessen = bekannt
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).into()),
+        })
+        .chain(gesucht.iter().map(|g| Eintrag {
+            groesse: GroesseName::neu(*g),
+            rolle: Rolle::Gesucht,
+        }))
+        .collect();
+    f.start = Some(PunktName::neu(start));
+    f
+}
+
+const GETRIEBE_WERTE: [(&str, &str); 15] = [
+    ("T", "205.0593"),
+    ("n", "25"),
+    ("z1", "21"),
+    ("z2", "60"),
+    ("m", "0.003"),
+    ("a", "0.125"),
+    ("bw", "0.035"),
+    ("alpha", "0.3490658503988659"),
+    ("KA", "1.1"),
+    ("KHb", "1.7"),
+    ("fK", "290.58"),
+    ("ZE", "0.1898"),
+    ("sigHzul", "1200"),
+    ("x_max", "1.5"),
+    ("n", "25"),
+];
+
+const KRAN_WERTE: [(&str, &str); 12] = [
+    ("Q", "10000"),
+    ("L", "22"),
+    ("HK", "1"),
+    ("v_h", "0.13"),
+    ("R_zul", "80000"),
+    ("sig_y", "235e6"),
+    ("h", "1.2"),
+    ("b", "0.5"),
+    ("a", "2"),
+    ("t_w", "0.0075"),
+    ("t_f", "0.008"),
+    ("n_R", "2"),
+];
+
+fn kran_anfrage(lastfaelle: Vec<Lastfall>) -> BestesAnfrage {
+    let mut f = frage("kran", &KRAN_WERTE, &["m_ges"], "Beispielkran");
+    f.nachweise = [
+        "Nachweis Spannung",
+        "Nachweis Durchbiegung",
+        "Nachweis Beulen",
+        "Nachweis Radlast",
+    ]
+    .map(BlockName::neu)
+    .to_vec();
+    BestesAnfrage {
+        frage: f,
+        ziel: GroesseName::neu("m_ges"),
+        richtung: Zielrichtung::Kleinstes,
+        frei: ["h", "b", "t_w", "t_f"].map(GroesseName::neu).to_vec(),
+        lastfaelle,
+    }
+}
+
+fn gefunden(a: &BestesAntwort) -> &[Bindend] {
+    match &a.ergebnis {
+        BestesErgebnis::Gefunden { bindend, .. } => bindend,
+        anders => panic!("nicht gefunden: {anders:?}"),
+    }
+}
+
+fn schwer() -> Lastfall {
+    Lastfall {
+        name: "schwer".into(),
+        werte: vec![
+            (GroesseName::neu("Q"), "16000".into()),
+            (GroesseName::neu("L"), "26".into()),
+        ],
+    }
+}
+
+#[test]
+fn kran_leichtester_mit_und_ohne_lastfall() {
+    let b = bestand();
+    let beginn = Instant::now();
+    let a = b.bestes(&kran_anfrage(vec![])).unwrap();
+    println!("Kran-Suche: {:.1} ms", beginn.elapsed().as_secs_f64() * 1e3);
+    let bindend = gefunden(&a);
+    let v = a.ergebnis.vorschlag();
+    assert!(v.zulaessig);
+    assert!(v.ziel_nachher < v.ziel_vorher, "{v:?}");
+    assert_eq!(v.frei.len(), 4);
+    assert_eq!(a.lastfaelle, ["Arbeitspunkt"]);
+    assert!(
+        bindend.iter().any(|x| matches!(x, Bindend::Nachweis { .. })),
+        "{bindend:?}"
+    );
+    assert_eq!(v.nachweise.len(), 4);
+    assert!(a.verzeichnis.groesse(&GroesseName::neu("h")).is_some());
+
+    // Ein schwerer Lastfall macht den Kran schwerer; ein bindender Nachweis nennt ihn.
+    let s = b.bestes(&kran_anfrage(vec![schwer()])).unwrap();
+    let bindend = gefunden(&s);
+    assert_eq!(s.lastfaelle, ["Arbeitspunkt", "schwer"]);
+    assert!(s.ergebnis.vorschlag().ziel_nachher > v.ziel_nachher);
+    assert!(
+        bindend
+            .iter()
+            .any(|x| matches!(x, Bindend::Nachweis { lastfall, .. } if lastfall == "schwer")),
+        "{bindend:?}"
+    );
+
+    // Vom Vorschlag aus gibt es nichts zu verbessern.
+    let mut weiter = kran_anfrage(vec![]);
+    for w in &v.frei {
+        for e in &mut weiter.frage.groessen {
+            if e.groesse == w.groesse {
+                e.rolle = Rolle::Bekannt(format!("{:e}", w.nachher));
+            }
+        }
+    }
+    let w = b.bestes(&weiter).unwrap();
+    let wv = w.ergebnis.vorschlag();
+    assert!((wv.ziel_nachher / v.ziel_nachher - 1.0).abs() < 1e-6, "{wv:?}");
+    assert!(wv.schritte <= 1, "{}", wv.schritte);
+}
+
+#[test]
+fn abbruch_nach_zeit_mit_bestem_stand() {
+    let a = bestand()
+        .bestes_mit_frist(&kran_anfrage(vec![]), Duration::ZERO)
+        .unwrap();
+    let BestesErgebnis::Abgebrochen { vorschlag, .. } = &a.ergebnis else {
+        panic!("{:?}", a.ergebnis);
+    };
+    assert_eq!(vorschlag.schritte, 0);
+}
+
+#[test]
+fn getriebe_mit_zusatzgroesse_als_ziel() {
+    let mut f = frage(
+        "getriebe",
+        &[
+            ("T", "205.0593"),
+            ("n", "25"),
+            ("z1", "21"),
+            ("z2", "60"),
+            ("m", "0.003"),
+            ("a", "0.125"),
+            ("bw", "0.035"),
+            ("alpha", "0.3490658503988659"),
+            ("KA", "1.1"),
+            ("ZE", "0.1898"),
+            ("KHb", "1.7"),
+            ("fK", "290.58"),
+            ("sigHzul", "1200"),
+            ("x_max", "1.5"),
+        ],
+        &["vol"],
+        "AP2_Stufe1",
+    );
+    f.zusatzgroessen = vec!["vol [m^3]".into()];
+    f.zusatz = vec!["Volumen: vol = a^2*bw".into()];
+    f.nachweise = vec![BlockName::neu("Flanke Ritzel")];
+    let a = bestand()
+        .bestes(&BestesAnfrage {
+            frage: f,
+            ziel: GroesseName::neu("vol"),
+            richtung: Zielrichtung::Kleinstes,
+            frei: ["a", "bw"].map(GroesseName::neu).to_vec(),
+            lastfaelle: vec![],
+        })
+        .unwrap();
+    let bindend = gefunden(&a);
+    let v = a.ergebnis.vorschlag();
+    // Der Arbeitspunkt verletzt die Flanke knapp; der Vorschlag ist zulässig, die Flanke
+    // bindet mit Preis.
+    assert!(v.zulaessig);
+    assert!(
+        matches!(bindend, [Bindend::Nachweis { preis, .. }] if preis.wert < 0.0),
+        "{bindend:?}"
+    );
+    assert_eq!(
+        a.verzeichnis
+            .groesse(&GroesseName::neu("vol"))
+            .map(|g| g.einheit.as_str()),
+        Some("m^3")
+    );
+}
+
+#[test]
+fn kein_zulaessiger_entwurf() {
+    let mut f = frage("unerfuellbar", &[("x", "0.3"), ("y", "0.2")], &["s"], "Start");
+    f.nachweise = vec![BlockName::neu("Produkt")];
+    let a = bestand()
+        .bestes(&BestesAnfrage {
+            frage: f,
+            ziel: GroesseName::neu("s"),
+            richtung: Zielrichtung::Kleinstes,
+            frei: ["x", "y"].map(GroesseName::neu).to_vec(),
+            lastfaelle: vec![],
+        })
+        .unwrap();
+    let BestesErgebnis::NichtErfuellbar { verletzt, vorschlag } = &a.ergebnis else {
+        panic!("{:?}", a.ergebnis);
+    };
+    assert_eq!(verletzt.len(), 1);
+    assert!(!vorschlag.zulaessig);
+    assert!(vorschlag.frei.iter().all(|w| w.am_rand.is_some()));
+}
+
+#[test]
+fn tabellenmodell_und_messgeraet() {
+    let b = bestand();
+    let f = frage(
+        "tabellen",
+        &[
+            ("T", "205.0593"),
+            ("n", "25"),
+            ("z1", "21"),
+            ("z2", "60"),
+            ("m", "0.003"),
+            ("a", "0.125"),
+            ("bw", "0.02"),
+            ("alpha", "0.3490658503988659"),
+            ("KA", "1.1"),
+            ("KHb", "1.7"),
+            ("K", "174"),
+            ("ZE", "0.1898"),
+        ],
+        &["sigH1"],
+        "AP2_Stufe1",
+    );
+    let a = b
+        .bestes(&BestesAnfrage {
+            frage: f,
+            ziel: GroesseName::neu("sigH1"),
+            richtung: Zielrichtung::Kleinstes,
+            frei: vec![GroesseName::neu("bw")],
+            lastfaelle: vec![],
+        })
+        .unwrap();
+    gefunden(&a);
+
+    let mut f = frage(
+        "messgeraet",
+        &[
+            ("S", "50e3"),
+            ("L", "0.2"),
+            ("c", "0.01"),
+            ("b", "0.076"),
+            ("h", "0.0133"),
+            ("E", "210e9"),
+            ("rho", "7850"),
+            ("sig_zul", "250e6"),
+            ("b_min", "0.030"),
+        ],
+        &["eps"],
+        "Bezug",
+    );
+    f.nachweise = ["Spannungsnachweis", "Mindestbreite"]
+        .map(BlockName::neu)
+        .to_vec();
+    let a = b
+        .bestes(&BestesAnfrage {
+            frage: f,
+            ziel: GroesseName::neu("eps"),
+            richtung: Zielrichtung::Groesstes,
+            frei: ["b", "h"].map(GroesseName::neu).to_vec(),
+            lastfaelle: vec![],
+        })
+        .unwrap();
+    gefunden(&a);
+    let v = a.ergebnis.vorschlag();
+    assert!(v.ziel_nachher > v.ziel_vorher);
+}
+
+#[test]
+fn fehler_des_baus() {
+    let b = bestand();
+    let fehler = |a: BestesAnfrage| b.bestes(&a).unwrap_err();
+    let kran = || kran_anfrage(vec![]);
+
+    let mut a = kran();
+    a.frei.clear();
+    assert_eq!(fehler(a), BestesFehler::KeineFreieGroesse);
+
+    let mut a = kran();
+    a.ziel = GroesseName::neu("m_T");
+    assert!(matches!(fehler(a), BestesFehler::ZielNichtGesucht { .. }));
+
+    let mut a = kran();
+    a.frei = vec![GroesseName::neu("Q")];
+    assert!(matches!(fehler(a), BestesFehler::FreieOhneBereich { .. }));
+
+    let mut a = kran();
+    a.frei = vec![GroesseName::neu("sig_y")];
+    assert!(
+        matches!(fehler(a.clone()), BestesFehler::ZielOhneFreie { .. } | BestesFehler::FreieOhneBereich { .. }),
+        "{:?}",
+        fehler(a)
+    );
+
+    let a = kran_anfrage(vec![Lastfall {
+        name: "falsch".into(),
+        werte: vec![(GroesseName::neu("h"), "1".into())],
+    }]);
+    assert!(matches!(fehler(a), BestesFehler::LastfallBelegtFreie { .. }));
+
+    let a = kran_anfrage(vec![Lastfall {
+        name: "unlesbar".into(),
+        werte: vec![(GroesseName::neu("Q"), "viel".into())],
+    }]);
+    assert!(matches!(fehler(a), BestesFehler::LastfallUnlesbar { .. }));
+
+    let a = kran_anfrage(vec![schwer(), schwer()]);
+    assert!(matches!(fehler(a), BestesFehler::LastfallDoppelt { .. }));
+
+    let mut a = kran();
+    a.frage.groessen.push(Eintrag {
+        groesse: GroesseName::neu("gibt_es_nicht"),
+        rolle: Rolle::Gesucht,
+    });
+    assert!(matches!(fehler(a), BestesFehler::Frage(_)));
+
+    // Ohne Bereich in der Kopie aus modelle/: die Sätze an der Eingabe.
+    let mut f = frage(
+        "getriebe_ohne",
+        &GETRIEBE_WERTE,
+        &["sigH1"],
+        "AP2_Stufe1",
+    );
+    f.nachweise = vec![];
+    let a = BestesAnfrage {
+        frage: f,
+        ziel: GroesseName::neu("sigH1"),
+        richtung: Zielrichtung::Kleinstes,
+        frei: vec![GroesseName::neu("bw")],
+        lastfaelle: vec![],
+    };
+    let e = fehler(a);
+    assert!(matches!(e, BestesFehler::FreieOhneBereich { .. }), "{e:?}");
+    assert!(e.to_string().contains("bw hat keinen Bereich"));
+
+    // Diskret: n_R ist ganz.
+    let f = frage(
+        "kran_katalog",
+        &[
+            ("Q", "10000"),
+            ("L", "22"),
+            ("h", "1"),
+            ("b", "0.5"),
+            ("t_w", "0.005757585914120929"),
+            ("t_f", "0.0058645107948606685"),
+            ("R_zul", "80000"),
+            ("n_R", "2"),
+        ],
+        &["K"],
+        "Beispielkran",
+    );
+    let a = BestesAnfrage {
+        frage: f,
+        ziel: GroesseName::neu("K"),
+        richtung: Zielrichtung::Kleinstes,
+        frei: vec![GroesseName::neu("n_R")],
+        lastfaelle: vec![],
+    };
+    let e = fehler(a);
+    assert!(
+        matches!(e, BestesFehler::FreieDiskret { .. } | BestesFehler::FreieOhneBereich { .. }),
+        "{e:?}"
+    );
+}

@@ -58,7 +58,7 @@ impl Bestand {
         let eingesetzt = gang.eingesetzt(ziel).ok_or_else(keine)?;
         let naeherung = wirknetz_kern::Naeherung::aus(&loesung, ziel).ok_or_else(keine)?;
 
-        let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
         let mut s = Schreiber {
             t: &mut t,
             gang: &gang,

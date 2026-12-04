@@ -70,6 +70,7 @@ fn frage(ersetzt: &[(&str, &str)], ohne: &[&str], gesucht: &[&str], nachweise: &
         start: Some(PunktName::neu("AP2_Stufe1")),
         zusatz: vec![],
         wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 

@@ -50,7 +50,7 @@ impl Bestand {
         let enden = (erster.ende_unten().clone(), erster.ende_oben().clone());
         let verlauf = zweiter.unwrap_or(erster);
 
-        let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
         let ende_unten = ende(&mut t, &enden.0)?;
         let ende_oben = ende(&mut t, &enden.1)?;
         let (fallbloecke, namen, fallwechsel) = faelle(&mut t, &verlauf)?;

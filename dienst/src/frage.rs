@@ -13,7 +13,7 @@ use protokoll::{
 use wirknetz_kern::{
     AuswahlId, Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId,
     Inhalt, Kennlinie, Modell, Ort, RechenFehler, Start, StrukturFehler, TypVec, ZusatzFehler,
-    ZusatzId, Zusatzblock, Zusatzinhalt, lies_zahl,
+    ZusatzId, Zusatzblock, Zusatzgroessen, Zusatzinhalt, lies_zahl,
 };
 
 use crate::bestand::{Bestand, Geladen};
@@ -30,7 +30,7 @@ impl Bestand {
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
         let voll = self.bereite_vor(frage)?;
-        let t = Uebersetzer::neu(voll.geladen, voll.geprueft.zusatzbloecke());
+        let t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
         // Ohne Block unterhalb von Stärke hat jede gesuchte Größe eine Zahl: Die Frühantwort
         // wäre die Antwort des Orts, also wird nur einmal gelöst.
         let Some(teilfrage) = teilfrage_mit_zahl(&voll, frage) else {
@@ -92,9 +92,11 @@ impl Bestand {
     pub(crate) fn bereite_vor(&self, frage: &Frage) -> Result<Vorbereitet<'_>, FrageFehler> {
         let geladen = self.geladen(&frage.modell)?;
         let modell = geladen.modell;
+        let zusatzgroessen = zusatzgroessen(modell, &frage.zusatzgroessen)?;
         let groesse = |name: &GroesseName| {
             modell
                 .groesse_id(name.als_str())
+                .or_else(|| zusatzgroessen.id(name.als_str()))
                 .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(name.clone())))
         };
 
@@ -113,8 +115,15 @@ impl Bestand {
                 Rolle::Frei => {}
             }
         }
-        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht)
-            .mit_zusatzbloecken(zusatzbloecke(modell, &frage.zusatz)?)
+        let bloecke = zusatzbloecke(modell, &zusatzgroessen, &frage.zusatz)?;
+        let kern_frage = wirknetz_kern::Frage::neu(bekannt, gesucht);
+        let kern_frage = if zusatzgroessen.is_empty() {
+            kern_frage
+        } else {
+            kern_frage.mit_zusatzgroessen(zusatzgroessen)
+        };
+        let kern_frage = kern_frage
+            .mit_zusatzbloecken(bloecke)
             .map_err(|f| zusatz_fehler(frage.zusatz.last().map_or("", String::as_str), &f))?;
         // Zusatzblöcke tragen keinen Namen eines Modellblocks; der Name ist also eindeutig.
         let nachweise = frage
@@ -203,10 +212,15 @@ fn unlesbar(
 
 /// Liest die Zusatzblöcke der Frage. Ein doppelter Name wird an seiner zweiten Eingabe
 /// gemeldet.
-fn zusatzbloecke(modell: &Modell, texte: &[String]) -> Result<Vec<Zusatzblock>, FrageFehler> {
+fn zusatzbloecke(
+    modell: &Modell,
+    groessen: &Zusatzgroessen,
+    texte: &[String],
+) -> Result<Vec<Zusatzblock>, FrageFehler> {
     let mut bloecke: Vec<Zusatzblock> = Vec::with_capacity(texte.len());
     for text in texte {
-        let block = Zusatzblock::lies(modell, text).map_err(|f| zusatz_fehler(text, &f))?;
+        let block =
+            Zusatzblock::lies_mit(modell, groessen, text).map_err(|f| zusatz_fehler(text, &f))?;
         if bloecke.iter().any(|b| b.name() == block.name()) {
             let f = ZusatzFehler::Doppelt {
                 name: block.name().to_owned(),
@@ -216,6 +230,17 @@ fn zusatzbloecke(modell: &Modell, texte: &[String]) -> Result<Vec<Zusatzblock>, 
         bloecke.push(block);
     }
     Ok(bloecke)
+}
+
+/// Liest die Zusatzgrößen der Frage; ein Fehler nennt die Eingabe wie bei Zusatzblöcken.
+fn zusatzgroessen(modell: &Modell, texte: &[String]) -> Result<Zusatzgroessen, FrageFehler> {
+    let mut groessen = Zusatzgroessen::neu(modell);
+    for text in texte {
+        groessen
+            .lies(modell, text)
+            .map_err(|f| zusatz_fehler(text, &f))?;
+    }
+    Ok(groessen)
 }
 
 fn zusatz_fehler(eingabe: &str, f: &ZusatzFehler) -> FrageFehler {
@@ -237,6 +262,7 @@ pub(crate) struct Vorbereitet<'b> {
 pub(crate) struct Uebersetzer<'g> {
     geladen: &'g Geladen,
     zusatz: &'g TypVec<ZusatzId, Zusatzblock>,
+    zusatzgroessen: Option<&'g Zusatzgroessen>,
     verzeichnis_g: BTreeSet<GroesseId>,
     verzeichnis_b: BTreeSet<BlockId>,
     verzeichnis_z: BTreeSet<ZusatzId>,
@@ -283,10 +309,11 @@ fn zustand(z: wirknetz_kern::Zustand) -> Zustand {
 }
 
 impl<'g> Uebersetzer<'g> {
-    pub(crate) fn neu(geladen: &'g Geladen, zusatz: &'g TypVec<ZusatzId, Zusatzblock>) -> Self {
+    pub(crate) fn neu(geladen: &'g Geladen, geprueft: &'g GepruefteFrage<'_>) -> Self {
         Self {
             geladen,
-            zusatz,
+            zusatz: geprueft.zusatzbloecke(),
+            zusatzgroessen: geprueft.zusatzgroessen(),
             verzeichnis_g: BTreeSet::new(),
             verzeichnis_b: BTreeSet::new(),
             verzeichnis_z: BTreeSet::new(),
@@ -301,7 +328,12 @@ impl<'g> Uebersetzer<'g> {
             groessen: self
                 .verzeichnis_g
                 .iter()
-                .filter_map(|id| groesse_info(modell, *id))
+                .filter_map(|id| {
+                    groesse_info(modell, *id).or_else(|| {
+                        let z = self.zusatzgroessen?;
+                        Some(crate::text::zusatzgroesse_info(z.groesse(*id)?))
+                    })
+                })
                 .collect(),
             bloecke: self
                 .verzeichnis_b
@@ -344,7 +376,11 @@ impl<'g> Uebersetzer<'g> {
     }
 
     pub(crate) fn g(&mut self, id: GroesseId) -> Result<GroesseName, FrageFehler> {
-        let name = self.modell().name(id).ok_or_else(intern)?;
+        let name = self
+            .modell()
+            .name(id)
+            .or_else(|| self.zusatzgroessen?.name(id))
+            .ok_or_else(intern)?;
         self.verzeichnis_g.insert(id);
         Ok(GroesseName::neu(name))
     }

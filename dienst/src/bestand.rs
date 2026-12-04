@@ -313,6 +313,43 @@ impl Bestand {
             .collect()
     }
 
+    /// Angaben zu genannten Größen einer Frage mit ihren Zusatzgrößen (Text wie eine
+    /// `groesse`-Zeile ohne Schlüsselwort): Größen des Modells, sonst Zusatzgrößen.
+    ///
+    /// # Errors
+    /// Unbekanntes Modell, unlesbare Zusatzgröße oder unbekannte Größe.
+    pub fn beschreibe_groessen_der_frage(
+        &self,
+        modell: &ModellName,
+        namen: &[GroesseName],
+        zusatzgroessen: &[String],
+    ) -> Result<Vec<GroesseInfo>, FrageFehler> {
+        let geladen = self.geladen(modell)?;
+        let mut zusatz = wirknetz_kern::Zusatzgroessen::neu(geladen.modell);
+        for text in zusatzgroessen {
+            zusatz
+                .lies(geladen.modell, text)
+                .map_err(|f| FrageFehler::Zusatzblock {
+                    eingabe: text.clone(),
+                    text: f.to_string(),
+                })?;
+        }
+        namen
+            .iter()
+            .map(|n| {
+                geladen
+                    .modell
+                    .groesse_id(n.als_str())
+                    .and_then(|id| groesse_info(geladen.modell, id))
+                    .or_else(|| {
+                        let id = zusatz.id(n.als_str())?;
+                        Some(crate::text::zusatzgroesse_info(zusatz.groesse(id)?))
+                    })
+                    .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Groesse(n.clone())))
+            })
+            .collect()
+    }
+
     /// Angaben zu genannten Blöcken.
     ///
     /// # Errors

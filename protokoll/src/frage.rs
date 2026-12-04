@@ -43,6 +43,10 @@ pub struct Frage {
     /// Gewählte Zeilen von Auswahlen, jede Auswahl höchstens einmal; überschreiben die
     /// Wahl des Startpunkts.
     pub wahlen: Vec<crate::Wahl>,
+    /// Zusatzgrößen der Frage als Text wie eine `groesse`-Zeile ohne Schlüsselwort, etwa
+    /// `vol [m^3] 1e-6..1 "Bauvolumen"`. Zusatzblöcke dürfen sie nennen, die Frage darf sie
+    /// suchen, etwa als zusammengesetztes Ziel.
+    pub zusatzgroessen: Vec<String>,
 }
 
 /// Schlüssel im Abfrageteil der Adresse.
@@ -53,6 +57,7 @@ const NACHWEIS: &str = "nachweis";
 const START: &str = "start";
 const ZUSATZ: &str = "zusatz";
 const WAHL: &str = "wahl";
+const ZUSATZGROESSE: &str = "zusatzgroesse";
 
 impl Frage {
     /// Leere Frage an ein Modell.
@@ -65,6 +70,7 @@ impl Frage {
             start: None,
             zusatz: Vec::new(),
             wahlen: Vec::new(),
+            zusatzgroessen: Vec::new(),
         }
     }
 
@@ -100,6 +106,11 @@ impl Frage {
                 Rolle::Frei => (FREI, e.groesse.to_string()),
             })
             .collect();
+        paare.extend(
+            self.zusatzgroessen
+                .iter()
+                .map(|z| (ZUSATZGROESSE, z.clone())),
+        );
         paare.extend(self.zusatz.iter().map(|z| (ZUSATZ, z.clone())));
         paare.extend(
             self.wahlen
@@ -139,6 +150,7 @@ impl Frage {
                 NACHWEIS => frage.nachweise.push(BlockName::neu(wert)),
                 START => frage.start = Some(PunktName::neu(wert)),
                 ZUSATZ => frage.zusatz.push(wert.to_owned()),
+                ZUSATZGROESSE => frage.zusatzgroessen.push(wert.to_owned()),
                 WAHL => {
                     if let Some((auswahl, zeile)) = wert.split_once(':') {
                         frage.waehle(crate::Wahl {
@@ -260,6 +272,7 @@ mod tests {
                 auswahl: crate::AuswahlName::neu("Werkstoff"),
                 zeile: crate::ZeilenName::neu("S355"),
             }],
+            zusatzgroessen: vec![],
         };
         let paare = frage.als_abfrage();
         let zurueck = Frage::aus_abfrage(

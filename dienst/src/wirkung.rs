@@ -33,7 +33,7 @@ impl Bestand {
         let loesung = Ort::neu(&geprueft, &belegung)
             .and_then(Ort::loese)
             .map_err(|f| rechen_fehler(&f))?;
-        let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
         let kein = || kein_nachbar(&anfrage.ueber);
         let (eintraege, gesamt, gekuerzt) = match &anfrage.ueber {
             Wirkungsquelle::Groesse(name) => {
@@ -113,7 +113,7 @@ impl Bestand {
                 text: andere.to_string(),
             },
         })?;
-        let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
         let gesucht = geprueft
             .gesucht()
             .iter()

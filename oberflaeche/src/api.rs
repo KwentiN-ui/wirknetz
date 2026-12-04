@@ -53,7 +53,8 @@ mod endpunkte {
     use leptos::prelude::{ServerFnError, server};
     use leptos::server_fn::codec::Json;
     use protokoll::{
-        AbgleichAnfrage, AbgleichAntwort, Antwort, BildAnfrage, BlockInfo, Blockbild, Frage,
+        AbgleichAnfrage, AbgleichAntwort, Antwort, BestesAnfrage, BestesAntwort, BestesFehler,
+        BildAnfrage, BlockInfo, Blockbild, Frage,
         FrageFehler, GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort,
         Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
         WahlverlaufAnfrage, WahlverlaufAntwort, WirkungAnfrage, WirkungAntwort,
@@ -129,7 +130,11 @@ mod endpunkte {
                 .cloned()
                 .collect();
             Ok(Startdaten {
-                groessen: b.beschreibe_groessen(&frage.modell, &namen)?,
+                groessen: b.beschreibe_groessen_der_frage(
+                    &frage.modell,
+                    &namen,
+                    &frage.zusatzgroessen,
+                )?,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
                 punkte: b.punkte(&frage.modell)?,
                 teile: b.teile(&frage.modell)?,
@@ -181,6 +186,17 @@ mod endpunkte {
         anfrage: WirkungAnfrage,
     ) -> Result<Result<WirkungAntwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.wirkung(&anfrage)).await
+    }
+
+    /// Sucht vom Arbeitspunkt aus lokal das Beste, höchstens [`dienst::FRIST`] lang.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Suche stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bestes_suchen(
+        anfrage: BestesAnfrage,
+    ) -> Result<Result<BestesAntwort, BestesFehler>, ServerFnError> {
+        im_dienst(move |b| b.bestes(&anfrage)).await
     }
 
     /// Verlauf einer Frage über eine Auswahl.

@@ -49,6 +49,7 @@ fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: Option
         start: start.map(PunktName::neu),
         zusatz: vec![],
         wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 

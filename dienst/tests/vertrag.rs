@@ -51,6 +51,7 @@ fn frage(modell: &str, groessen: Vec<Eintrag>, nachweise: &[&str]) -> Frage {
         start: Some(PunktName::neu("Bezug")),
         zusatz: vec![],
         wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 

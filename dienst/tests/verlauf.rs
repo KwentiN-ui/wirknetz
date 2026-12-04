@@ -51,6 +51,7 @@ fn frage_a() -> Frage {
         start: Some(PunktName::neu("Bezug")),
         zusatz: vec![],
         wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 
@@ -237,6 +238,7 @@ fn frueh_endend_mit_zweitem_lauf() {
         start: Some(PunktName::neu("Start")),
         zusatz: vec![],
         wahlen: vec![],
+        zusatzgroessen: vec![],
     };
     let v = b
         .verlauf(&VerlaufAnfrage {

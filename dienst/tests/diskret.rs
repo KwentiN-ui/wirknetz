@@ -71,6 +71,7 @@ fn frage(
         start: start.map(PunktName::neu),
         zusatz: vec![],
         wahlen,
+        zusatzgroessen: vec![],
     }
 }
 
