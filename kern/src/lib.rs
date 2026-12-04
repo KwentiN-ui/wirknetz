@@ -52,14 +52,17 @@ pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
-pub use id::{AuswahlId, BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
+pub use id::{
+    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Modellebene,
+    TeilId, TypVec, ZusatzId,
+};
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
     Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, lies_modell, lies_modell_alles,
     lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
-    Art, Auswahl, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
+    Art, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
     ModellBauer, ModellFehler, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,
     Wertemenge, Wissensform, Zeilenwahl, Zelle, katalogspalte_name,
 };

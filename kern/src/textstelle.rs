@@ -14,7 +14,7 @@ use std::fmt;
 
 use crate::ausdruck::gefaltet;
 
-use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId, Kennung, TeilId};
+use crate::id::{AuswahlId, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, Modellebene, TeilId};
 
 /// Eine Datei, die ein Modell liest: die gelesene Datei selbst ([`Datei::HAUPT`]) oder eine
 /// über `nutze` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
@@ -105,7 +105,7 @@ pub(crate) struct Fundorte {
 
 impl Fundorte {
     /// Legt den Fundort eines Elements ab.
-    pub(crate) fn setze(&mut self, element: Element<'_>, fundort: Fundort) {
+    pub(crate) fn setze<E: Ebene>(&mut self, element: Element<'_, E>, fundort: Fundort) {
         let (liste, nummer) = match element {
             Element::Groesse(id) => (&mut self.groessen, id.nummer()),
             Element::Block(id) => (&mut self.bloecke, id.nummer()),
@@ -128,7 +128,7 @@ impl Fundorte {
     }
 
     /// Fundort eines Elements, wenn es aus einem Text stammt.
-    pub(crate) fn von(&self, element: Element<'_>) -> Option<&Fundort> {
+    pub(crate) fn von<E: Ebene>(&self, element: Element<'_, E>) -> Option<&Fundort> {
         let (liste, nummer) = match element {
             Element::Groesse(id) => (&self.groessen, id.nummer()),
             Element::Block(id) => (&self.bloecke, id.nummer()),
@@ -142,22 +142,23 @@ impl Fundorte {
     }
 }
 
-/// Ein Element des Modells, nach dessen Stelle gefragt wird.
+/// Ein Element des Modells oder der Beschreibung eines Bausteins (Ebene `E`, siehe
+/// [`crate::id::Ebene`]), nach dessen Stelle gefragt wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Element<'a> {
+pub enum Element<'a, E: Ebene = Modellebene> {
     /// Eine Größe.
-    Groesse(GroesseId),
+    Groesse(GroesseId<E>),
     /// Ein Block jeder Wissensform (auch Fallblock, Stufentabelle, Kennlinie und die
     /// Spalten eines Katalogs, diese mit der Stelle des Katalogs).
-    Block(BlockId),
+    Block(BlockId<E>),
     /// Ein Punkt, nach seinem Platz in [`crate::Modell::punkte`].
     Punkt(usize),
     /// Eine Datenreihe (ihre Zeile `daten`).
     Datenreihe(DatenreiheId),
     /// Eine Auswahl oder ein Katalog mit seinen Zeilen.
-    Auswahl(AuswahlId),
+    Auswahl(AuswahlId<E>),
     /// Ein Teil (seine Zeile `teil`).
-    Teil(TeilId),
+    Teil(TeilId<E>),
     /// Ein Baustein nach Namen, von `baustein` bis `ende`.
     Baustein(&'a str),
 }

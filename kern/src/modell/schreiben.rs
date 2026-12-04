@@ -5,14 +5,16 @@
 //! Leerzeichen eingerückt, Formeln mit so wenig Klammern wie nötig. Lesen des Texts gibt
 //! dasselbe Element; Zahlen stehen in der kürzesten Form, die beim Lesen denselben Wert
 //! gibt ([`zahl`]). Elemente, die ein Teil aus einem Baustein angelegt hat, stehen im
-//! Baustein und haben hier keinen eigenen Text.
+//! Baustein und haben hier keinen eigenen Text. Dasselbe gilt in der Beschreibung eines
+//! Bausteins ([`crate::Baustein::beschreibung`]): Ihre eigenen Größen, Blöcke, Auswahlen und
+//! Teile haben ihren Text im Baustein, die Elemente ihrer Teile nicht.
 
 use std::fmt::Write;
 
 use super::{Art, Inhalt, Modell, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
-use crate::id::{AuswahlId, GroesseId, Kennung};
+use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
 use crate::textstelle::Element;
 
 /// Eine Zahl in der kürzesten Form, die gelesen denselben Wert gibt: wie `{}`, in
@@ -28,22 +30,22 @@ pub fn zahl(x: f64) -> String {
     }
 }
 
-impl Modell {
+impl<E: Ebene> Modell<E> {
     /// Name einer Größe für Text; eine fremde Kennung als `?`.
-    fn groessenname(&self, id: GroesseId) -> &str {
+    fn groessenname(&self, id: GroesseId<E>) -> &str {
         self.groessen.get(id).map_or("?", |g| g.name.as_str())
     }
 
-    fn auswahlname(&self, id: AuswahlId) -> &str {
+    fn auswahlname(&self, id: AuswahlId<E>) -> &str {
         self.auswahlen.get(id).map_or("?", |a| a.name.as_str())
     }
 
-    fn formel(&self, a: &Ausdruck) -> String {
-        let name = |id: GroesseId| self.groessen.get(id).map(|g| g.name.as_str());
+    fn formel(&self, a: &Ausdruck<E>) -> String {
+        let name = |id: GroesseId<E>| self.groessen.get(id).map(|g| g.name.as_str());
         a.schreibe(&name).to_string()
     }
 
-    fn namen(&self, ids: &[GroesseId]) -> String {
+    fn namen(&self, ids: &[GroesseId<E>]) -> String {
         ids.iter()
             .map(|id| self.groessenname(*id))
             .collect::<Vec<_>>()
@@ -55,7 +57,7 @@ impl Modell {
     /// Spalten eines Katalogs (sie stehen im Katalog, [`Element::Auswahl`]), Bausteine und
     /// unbekannte Kennungen.
     #[must_use]
-    pub fn schreibe(&self, element: Element<'_>) -> Option<String> {
+    pub fn schreibe(&self, element: Element<'_, E>) -> Option<String> {
         match element {
             Element::Groesse(id) => {
                 if self
@@ -145,7 +147,7 @@ impl Modell {
         }
     }
 
-    fn schreibe_groesse(&self, id: GroesseId) -> Option<String> {
+    fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {
         let g = self.groessen.get(id)?;
         let mut text = format!("groesse {} [{}]", g.name, g.einheit);
         if let Some(art) = g.art {
@@ -172,7 +174,7 @@ impl Modell {
         Some(text)
     }
 
-    fn schreibe_block(&self, name: &str, inhalt: &Inhalt) -> Option<String> {
+    fn schreibe_block(&self, name: &str, inhalt: &Inhalt<E>) -> Option<String> {
         let kopf = |rest: String| format!("block {name}: {rest}");
         Some(match inhalt {
             Inhalt::Gleichung { links, rechts } => {
@@ -210,7 +212,7 @@ impl Modell {
         })
     }
 
-    fn schreibe_faelle(&self, name: &str, faelle: &Faelle) -> Option<String> {
+    fn schreibe_faelle(&self, name: &str, faelle: &Faelle<E>) -> Option<String> {
         if let Some(tabelle) = faelle.stufentabelle() {
             let mut text = format!(
                 "stufen {name}: {} ueber {}",
@@ -278,7 +280,7 @@ impl Modell {
         Some(text)
     }
 
-    fn schreibe_auswahl(&self, id: AuswahlId) -> Option<String> {
+    fn schreibe_auswahl(&self, id: AuswahlId<E>) -> Option<String> {
         let auswahl = self.auswahlen.get(id)?;
         if auswahl.name.contains('.') {
             return None;
@@ -290,7 +292,7 @@ impl Modell {
                 auswahl.zeilen.join(", ")
             ));
         };
-        let spalten: Vec<GroesseId> = katalog.spalten.iter().map(|(g, _)| *g).collect();
+        let spalten: Vec<GroesseId<E>> = katalog.spalten.iter().map(|(g, _)| *g).collect();
         let mut text = format!("katalog {}: {}", auswahl.name, self.namen(&spalten));
         for (nummer, zeile) in auswahl.zeilen.iter().enumerate() {
             let werte: Vec<String> = katalog

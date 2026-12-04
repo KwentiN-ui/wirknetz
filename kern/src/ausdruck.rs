@@ -26,7 +26,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
-use crate::id::GroesseId;
+use crate::id::{Ebene, GroesseId, Modellebene};
 
 /// Namen, die in Formeln die Konstante π sind und daher keine Größe benennen können.
 pub const KONSTANTEN: [&str; 2] = ["pi", "π"];
@@ -233,40 +233,40 @@ impl Funktion {
 
 /// Ein Ausdruck über Größen eines Modells.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ausdruck {
+pub enum Ausdruck<E: Ebene = Modellebene> {
     /// Feste Zahl.
     Zahl(f64),
     /// Die Konstante π, benannt, damit sie als `pi` geschrieben wird.
     Pi,
     /// Wert einer Größe.
-    Groesse(GroesseId),
+    Groesse(GroesseId<E>),
     /// Einstelliges Minus.
-    Neg(Box<Ausdruck>),
+    Neg(Box<Ausdruck<E>>),
     /// Summe.
-    Add(Box<Ausdruck>, Box<Ausdruck>),
+    Add(Box<Ausdruck<E>>, Box<Ausdruck<E>>),
     /// Differenz.
-    Sub(Box<Ausdruck>, Box<Ausdruck>),
+    Sub(Box<Ausdruck<E>>, Box<Ausdruck<E>>),
     /// Produkt.
-    Mul(Box<Ausdruck>, Box<Ausdruck>),
+    Mul(Box<Ausdruck<E>>, Box<Ausdruck<E>>),
     /// Quotient.
-    Div(Box<Ausdruck>, Box<Ausdruck>),
+    Div(Box<Ausdruck<E>>, Box<Ausdruck<E>>),
     /// Potenz, Basis hoch Exponent.
-    Pot(Box<Ausdruck>, Box<Ausdruck>),
+    Pot(Box<Ausdruck<E>>, Box<Ausdruck<E>>),
     /// Einstellige Funktion.
-    Fkt(Funktion, Box<Ausdruck>),
+    Fkt(Funktion, Box<Ausdruck<E>>),
     /// `min(a, b)` oder `max(a, b)`.
-    Extrem(Extrem, Box<Ausdruck>, Box<Ausdruck>),
+    Extrem(Extrem, Box<Ausdruck<E>>, Box<Ausdruck<E>>),
     /// Fallweise: `dann`, wenn `links <= rechts`, sonst `sonst`. Entsteht nur beim Ableiten
     /// von `min`, `max` und `abs` und wird nicht gelesen.
     Zweig {
         /// Linke Seite des Vergleichs.
-        links: Box<Ausdruck>,
+        links: Box<Ausdruck<E>>,
         /// Rechte Seite des Vergleichs.
-        rechts: Box<Ausdruck>,
+        rechts: Box<Ausdruck<E>>,
         /// Wert, wenn `links <= rechts`.
-        dann: Box<Ausdruck>,
+        dann: Box<Ausdruck<E>>,
         /// Wert sonst.
-        sonst: Box<Ausdruck>,
+        sonst: Box<Ausdruck<E>>,
     },
 }
 
@@ -377,7 +377,7 @@ fn wurzel_eins_minus_quadrat(a: &Ausdruck) -> Ausdruck {
     )
 }
 
-fn neg(a: Ausdruck) -> Ausdruck {
+fn neg<E: Ebene>(a: Ausdruck<E>) -> Ausdruck<E> {
     match a {
         Zahl(x) => Zahl(-x),
         Neg(innen) => *innen,
@@ -385,7 +385,7 @@ fn neg(a: Ausdruck) -> Ausdruck {
     }
 }
 
-impl Ausdruck {
+impl<E: Ebene> Ausdruck<E> {
     /// Wert des Ausdrucks. `belegung` liefert den Wert einer Größe.
     ///
     /// Gibt `None` zurück, wenn eine Größe ohne Wert vorkommt. Ein nicht endliches
@@ -393,7 +393,7 @@ impl Ausdruck {
     /// und muss vom Aufrufer geprüft werden.
     pub fn wert<F>(&self, belegung: &F) -> Option<f64>
     where
-        F: Fn(GroesseId) -> Option<f64>,
+        F: Fn(GroesseId<E>) -> Option<f64>,
     {
         Some(match self {
             Zahl(x) => *x,
@@ -421,7 +421,9 @@ impl Ausdruck {
             }
         })
     }
+}
 
+impl Ausdruck {
     /// Exakte partielle Ableitung nach der Größe `nach`, leicht vereinfacht.
     #[must_use]
     pub fn ableitung(&self, nach: GroesseId) -> Ausdruck {
@@ -496,10 +498,12 @@ impl Ausdruck {
             ),
         }
     }
+}
 
+impl<E: Ebene> Ausdruck<E> {
     /// Alle Größen, die im Ausdruck vorkommen, aufsteigend und ohne Doppelte.
     #[must_use]
-    pub fn groessen(&self) -> Vec<GroesseId> {
+    pub fn groessen(&self) -> Vec<GroesseId<E>> {
         let mut gefunden = BTreeSet::new();
         self.sammle(&mut gefunden);
         gefunden.into_iter().collect()
@@ -508,7 +512,10 @@ impl Ausdruck {
     /// Derselbe Ausdruck mit anderen Kennungen: `neu` übersetzt jede Größe. Für die
     /// Verwendung eines Bausteins, dessen Formeln einmal gelesen und je Teil nur umbenannt
     /// werden. `None`, wenn `neu` eine Größe nicht kennt.
-    pub(crate) fn umbenannt(&self, neu: &impl Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
+    pub(crate) fn umbenannt<F: Ebene>(
+        &self,
+        neu: &impl Fn(GroesseId<E>) -> Option<GroesseId<F>>,
+    ) -> Option<Ausdruck<F>> {
         let b = |a: &Self| a.umbenannt(neu).map(Box::new);
         Some(match self {
             Zahl(x) => Zahl(*x),
@@ -538,7 +545,7 @@ impl Ausdruck {
 
     /// Wie oft die Größe `groesse` im Ausdruck vorkommt.
     #[must_use]
-    pub fn vorkommen(&self, groesse: GroesseId) -> usize {
+    pub fn vorkommen(&self, groesse: GroesseId<E>) -> usize {
         match self {
             Zahl(_) | Pi => 0,
             Groesse(id) => usize::from(*id == groesse),
@@ -577,7 +584,9 @@ impl Ausdruck {
             } => 1 + links.knoten() + rechts.knoten() + dann.knoten() + sonst.knoten(),
         }
     }
+}
 
+impl Ausdruck {
     /// Derselbe Ausdruck, nur so weit vereinfacht, dass umgestellte Formeln lesbar bleiben:
     /// Rechnungen nur mit Zahlen gefaltet (wenn das Ergebnis endlich ist), `x*1`, `1*x`,
     /// `x/1`, `x+0`, `0+x`, `x-0`, `x^1` weggelassen, `--x` zu `x`, `0-x` zu `-x`,
@@ -629,8 +638,10 @@ impl Ausdruck {
             ),
         }
     }
+}
 
-    pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId>) {
+impl<E: Ebene> Ausdruck<E> {
+    pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId<E>>) {
         match self {
             Zahl(_) | Pi => {}
             Groesse(id) => {
@@ -659,7 +670,7 @@ impl Ausdruck {
     /// übersetzt eine Größe in ihren Namen.
     pub fn schreibe<'a, F>(&'a self, name: &'a F) -> impl fmt::Display + 'a
     where
-        F: Fn(GroesseId) -> Option<&'a str>,
+        F: Fn(GroesseId<E>) -> Option<&'a str>,
     {
         Schreiber {
             ausdruck: self,
@@ -668,15 +679,15 @@ impl Ausdruck {
     }
 }
 
-struct Schreiber<'a, F> {
-    ausdruck: &'a Ausdruck,
+struct Schreiber<'a, E: Ebene, F> {
+    ausdruck: &'a Ausdruck<E>,
     name: &'a F,
 }
 
 /// Bindungsstärke eines Ausdrucks beim Schreiben, wie beim Lesen: Summe 1, Produkt 2,
 /// Minus 3, Potenz 4, Zahl, Größe, `pi` und Funktion 5. Eine negative Zahl schreibt sich
 /// mit Minus.
-fn rang(a: &Ausdruck) -> u8 {
+fn rang<E: Ebene>(a: &Ausdruck<E>) -> u8 {
     match a {
         Zahl(x) if x.is_sign_negative() => 3,
         Zahl(_) | Pi | Groesse(_) | Fkt(..) | Ext(..) | Zweig { .. } => 5,
@@ -687,16 +698,16 @@ fn rang(a: &Ausdruck) -> u8 {
     }
 }
 
-impl<'a, F> Schreiber<'a, F>
+impl<'a, E: Ebene, F> Schreiber<'a, E, F>
 where
-    F: Fn(GroesseId) -> Option<&'a str>,
+    F: Fn(GroesseId<E>) -> Option<&'a str>,
 {
     /// Schreibt `a`, in Klammern, wenn es schwächer bindet als `mindestens`. Ein Minus
     /// rechts eines Rechenzeichens steht immer in Klammern (`a - (-b)`, `2^(-x)`).
     fn teil(
         &self,
         f: &mut fmt::Formatter<'_>,
-        a: &'a Ausdruck,
+        a: &'a Ausdruck<E>,
         mindestens: u8,
         rechts: bool,
     ) -> fmt::Result {
@@ -713,7 +724,7 @@ where
     }
 
     /// Ein Teilausdruck ohne äußere Klammern, etwa als Argument einer Funktion.
-    fn ohne(&self, a: &'a Ausdruck) -> Schreiber<'a, F> {
+    fn ohne(&self, a: &'a Ausdruck<E>) -> Schreiber<'a, E, F> {
         Schreiber {
             ausdruck: a,
             name: self.name,
@@ -723,9 +734,9 @@ where
     fn zwei(
         &self,
         f: &mut fmt::Formatter<'_>,
-        (l, links): (&'a Ausdruck, u8),
+        (l, links): (&'a Ausdruck<E>, u8),
         zeichen: &str,
-        (r, rechts): (&'a Ausdruck, u8),
+        (r, rechts): (&'a Ausdruck<E>, u8),
     ) -> fmt::Result {
         self.teil(f, l, links, false)?;
         write!(f, "{zeichen}")?;
@@ -733,9 +744,9 @@ where
     }
 }
 
-impl<'a, F> fmt::Display for Schreiber<'a, F>
+impl<'a, E: Ebene, F> fmt::Display for Schreiber<'a, E, F>
 where
-    F: Fn(GroesseId) -> Option<&'a str>,
+    F: Fn(GroesseId<E>) -> Option<&'a str>,
 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.ausdruck {
@@ -956,8 +967,11 @@ impl Error for FormelFehler {}
 /// in ihrer Rekursion begrenzt, und eine Datei kann keinen Stapelüberlauf auslösen.
 pub const HOECHSTE_TIEFE: usize = 200;
 
+/// Ein zweistelliges Rechenzeichen beim Lesen.
+type Verknuepfung<E> = fn(Box<Ausdruck<E>>, Box<Ausdruck<E>>) -> Ausdruck<E>;
+
 /// Ausdruck mit der Tiefe seines Baums.
-type Knoten = (Ausdruck, usize);
+type Knoten<E> = (Ausdruck<E>, usize);
 
 /// Liest eine Formel. `finde` übersetzt den Namen einer Größe in ihre Kennung.
 ///
@@ -965,9 +979,9 @@ type Knoten = (Ausdruck, usize);
 /// [`FormelFehler`] mit der Stelle, an der der Text nicht zur Grammatik passt
 /// oder eine Größe nicht angelegt ist, eine Zahl nicht endlich ist oder die Formel
 /// tiefer als [`HOECHSTE_TIEFE`] geschachtelt ist.
-pub fn lies<F>(text: &str, finde: &F) -> Result<Ausdruck, FormelFehler>
+pub fn lies<E: Ebene, F>(text: &str, finde: &F) -> Result<Ausdruck<E>, FormelFehler>
 where
-    F: Fn(&str) -> Option<GroesseId>,
+    F: Fn(&str) -> Option<GroesseId<E>>,
 {
     // Zeichen für Zeichen ersetzt: Stellen in Zeichen gelten auch für den Originaltext.
     let text = ersetze(text, &[&FORMELZEICHEN, &DOPPELGAENGER]);
@@ -1000,7 +1014,7 @@ where
 pub fn lies_zahl(text: &str) -> Result<f64, FormelFehler> {
     let ohne_plus = text.trim_start().strip_prefix('+').unwrap_or(text);
     let versatz = text.chars().count() - ohne_plus.chars().count();
-    let ausdruck = lies(ohne_plus, &|_| None).map_err(|fehler| match fehler {
+    let ausdruck: Ausdruck = lies(ohne_plus, &|_| None).map_err(|fehler| match fehler {
         FormelFehler::UnbekannteGroesse { stelle, name } => FormelFehler::GroesseImWert {
             stelle: stelle + versatz,
             name,
@@ -1024,9 +1038,9 @@ struct Leser<'a, F> {
     finde: &'a F,
 }
 
-impl<F> Leser<'_, F>
+impl<E: Ebene, F> Leser<'_, F>
 where
-    F: Fn(&str) -> Option<GroesseId>,
+    F: Fn(&str) -> Option<GroesseId<E>>,
 {
     fn byte(&self) -> Option<u8> {
         self.text.as_bytes().get(self.pos).copied()
@@ -1071,7 +1085,7 @@ where
     }
 
     /// Prüft die Baumtiefe eines neuen Knotens.
-    fn knoten(&self, ausdruck: Ausdruck, tiefe: usize) -> Result<Knoten, FormelFehler> {
+    fn knoten(&self, ausdruck: Ausdruck<E>, tiefe: usize) -> Result<Knoten<E>, FormelFehler> {
         if tiefe > HOECHSTE_TIEFE {
             return Err(FormelFehler::ZuTief { stelle: self.pos });
         }
@@ -1081,8 +1095,8 @@ where
     /// Führt `schritt` eine Rekursionsstufe tiefer aus.
     fn tiefer(
         &mut self,
-        schritt: impl FnOnce(&mut Self) -> Result<Knoten, FormelFehler>,
-    ) -> Result<Knoten, FormelFehler> {
+        schritt: impl FnOnce(&mut Self) -> Result<Knoten<E>, FormelFehler>,
+    ) -> Result<Knoten<E>, FormelFehler> {
         if self.tiefe >= HOECHSTE_TIEFE {
             return Err(FormelFehler::ZuTief { stelle: self.pos });
         }
@@ -1092,10 +1106,10 @@ where
         ergebnis
     }
 
-    fn summe(&mut self) -> Result<Knoten, FormelFehler> {
+    fn summe(&mut self) -> Result<Knoten<E>, FormelFehler> {
         let (mut links, mut tiefe) = self.produkt()?;
         loop {
-            let art: fn(Box<Ausdruck>, Box<Ausdruck>) -> Ausdruck = if self.nimm(b'+') {
+            let art: Verknuepfung<E> = if self.nimm(b'+') {
                 Add
             } else if self.nimm(b'-') {
                 Sub
@@ -1108,10 +1122,10 @@ where
         }
     }
 
-    fn produkt(&mut self) -> Result<Knoten, FormelFehler> {
+    fn produkt(&mut self) -> Result<Knoten<E>, FormelFehler> {
         let (mut links, mut tiefe) = self.vorzeichen()?;
         loop {
-            let art: fn(Box<Ausdruck>, Box<Ausdruck>) -> Ausdruck = if self.nimm(b'*') {
+            let art: Verknuepfung<E> = if self.nimm(b'*') {
                 Mul
             } else if self.nimm(b'/') {
                 Div
@@ -1124,7 +1138,7 @@ where
         }
     }
 
-    fn vorzeichen(&mut self) -> Result<Knoten, FormelFehler> {
+    fn vorzeichen(&mut self) -> Result<Knoten<E>, FormelFehler> {
         if self.nimm(b'-') {
             let (innen, t) = self.tiefer(Self::vorzeichen)?;
             return self.knoten(neg(innen), t + 1);
@@ -1132,7 +1146,7 @@ where
         self.potenz()
     }
 
-    fn potenz(&mut self) -> Result<Knoten, FormelFehler> {
+    fn potenz(&mut self) -> Result<Knoten<E>, FormelFehler> {
         let (basis, tb) = self.atom()?;
         if self.nimm(b'^') {
             let (hoch, th) = self.tiefer(Self::vorzeichen)?;
@@ -1149,7 +1163,7 @@ where
         }
     }
 
-    fn atom(&mut self) -> Result<Knoten, FormelFehler> {
+    fn atom(&mut self) -> Result<Knoten<E>, FormelFehler> {
         match self.naechstes() {
             Some(b'(') => {
                 self.pos += 1;
@@ -1164,7 +1178,7 @@ where
         }
     }
 
-    fn zahl(&mut self) -> Result<Ausdruck, FormelFehler> {
+    fn zahl(&mut self) -> Result<Ausdruck<E>, FormelFehler> {
         self.zahl_wert().map(Zahl)
     }
 
@@ -1204,7 +1218,7 @@ where
 
     /// Liest einen Namen, auch einen Pfad wie `s1.z1` oder `p.s1.z1`: Jeder Abschnitt
     /// hinter einem Punkt beginnt mit einem Buchstaben, sonst endet der Name vor dem Punkt.
-    fn name(&mut self) -> Result<Knoten, FormelFehler> {
+    fn name(&mut self) -> Result<Knoten<E>, FormelFehler> {
         let start = self.pos;
         loop {
             while let Some(z) = self.zeichen() {
