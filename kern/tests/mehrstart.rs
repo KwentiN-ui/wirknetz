@@ -122,6 +122,10 @@ fn einzeln_getrieben_wie_loese_und_bitgleich() {
     }
     let ab = m.abbrechen().unwrap();
     assert!(ab.ausgaenge.len() < ab.starts);
+    // Abbrechen vor dem ersten Schritt beginnt den ersten Start und gibt seinen Stand.
+    let sofort = Mehrstart::neu(&bf).unwrap().abbrechen().unwrap();
+    assert_eq!(sofort.ausgaenge.len(), 1);
+    assert!(sofort.bestes.ort().ziel().is_finite());
 }
 
 const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");

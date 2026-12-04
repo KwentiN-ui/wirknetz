@@ -225,11 +225,21 @@ impl<'f, 'm> Mehrstart<'f, 'm> {
     }
 
     /// Bricht ab: Der laufende Start zählt mit seinem besten Stand als
-    /// [`Bestes::Schrittgrenze`], nicht begonnene Starts fehlen.
+    /// [`Bestes::Schrittgrenze`], nicht begonnene Starts fehlen. Lief noch keiner, wird
+    /// vorher der erste lösbare begonnen (eine Lösung je Start), damit es einen Stand gibt.
     ///
     /// # Errors
-    /// [`BestesFehler::KeinStartLoesbar`], wenn bis dahin kein Start lief.
+    /// [`BestesFehler::KeinStartLoesbar`], wenn kein Start lösbar ist.
     pub fn abbrechen(mut self) -> Result<Mehrergebnis, BestesFehler> {
+        while self.laufend.is_none()
+            && self.ende.is_none()
+            && !self
+                .ausgaenge
+                .iter()
+                .any(|(_, a)| matches!(a, Startausgang::Ergebnis(_)))
+        {
+            self.schritt();
+        }
         if let Some(e) = self.ende {
             return e;
         }
