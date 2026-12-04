@@ -265,8 +265,9 @@ pub struct Suchrand {
 pub struct Freiwert {
     /// Die Größe.
     pub groesse: GroesseName,
-    /// Wert am Arbeitspunkt.
-    pub vorher: f64,
+    /// Wert am Arbeitspunkt; fehlt, wenn er sie nicht belegt (dann startet die Suche nur
+    /// aus dem Raster).
+    pub vorher: Option<f64>,
     /// Wert am Vorschlag.
     pub nachher: f64,
     /// Rand der Suche, an dem sie am Vorschlag liegt.
@@ -287,14 +288,24 @@ pub struct Vorschlagsnachweis {
 /// Wofür ein Ergebnis gilt; der Kern behauptet nie ein globales Optimum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Guete {
-    /// Lokal, vom Arbeitspunkt aus.
-    LokalVomArbeitspunkt,
+    /// Das beste aus Suchen von mehreren Starts (Raster im Suchbereich, dazu der
+    /// Arbeitspunkt, wenn er die optimierten Größen belegt).
+    BestesVonStarts {
+        /// Zahl der Starts.
+        starts: usize,
+        /// Davon gelaufen (lösbar).
+        gelaufen: usize,
+        /// Davon zulässig geendet.
+        zulaessig: usize,
+        /// Zahl verschiedener zulässiger Ergebnisse (anderes Ziel oder anderer Ort).
+        verschiedene: usize,
+    },
 }
 
 impl fmt::Display for Guete {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LokalVomArbeitspunkt => f.write_str("lokal vom Arbeitspunkt aus"),
+            Self::BestesVonStarts { starts, .. } => write!(f, "bestes von {starts} Starts"),
         }
     }
 }
@@ -304,8 +315,8 @@ impl fmt::Display for Guete {
 pub struct Vorschlag {
     /// Die optimierten Größen.
     pub frei: Vec<Freiwert>,
-    /// Ziel am Arbeitspunkt.
-    pub ziel_vorher: f64,
+    /// Ziel am Arbeitspunkt; fehlt, wenn er die optimierten Größen nicht belegt.
+    pub ziel_vorher: Option<f64>,
     /// Ziel am Vorschlag.
     pub ziel_nachher: f64,
     /// `true`, wenn alle Nachweise in allen Lastfällen erfüllt sind.
@@ -318,6 +329,9 @@ pub struct Vorschlag {
     pub loesungen: u64,
     /// Wofür das Ergebnis gilt.
     pub guete: Guete,
+    /// Ziel der weiteren verschiedenen zulässigen Ergebnisse, nach Ziel geordnet (höchstens
+    /// sieben); ein gleicher Wert heißt: gleiches Ziel an anderem Ort.
+    pub weitere: Vec<f64>,
     /// Alle Nachweise am Vorschlag, je im maßgebenden Lastfall.
     pub nachweise: Vec<Vorschlagsnachweis>,
 }
@@ -527,6 +541,13 @@ pub enum BestesFehler {
         /// Meldung des Kerns.
         text: String,
     },
+    /// Kein Start der Suche war lösbar.
+    KeinStartLoesbar {
+        /// Zahl der Starts.
+        starts: usize,
+        /// Fehler des ersten Starts.
+        erster: Box<BestesFehler>,
+    },
     /// Ein Lastfall belegt eine freie Größe.
     LastfallBelegtFreie {
         /// Der Lastfall.
@@ -675,6 +696,10 @@ impl fmt::Display for BestesFehler {
                 f,
                 "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}"
             ),
+            Self::KeinStartLoesbar { starts, erster } => write!(
+                f,
+                "Keiner der {starts} Starts ist lösbar; der erste: {erster}"
+            ),
             Self::Intern { text } => write!(f, "Innerer Fehler bei der Suche: {text}"),
         }
     }
@@ -784,7 +809,11 @@ mod tests {
             },
             BestesFehler::LastfallNichtLoesbar {
                 lastfall: "s".into(),
-                fehler: Box::new(ff),
+                fehler: Box::new(ff.clone()),
+            },
+            BestesFehler::KeinStartLoesbar {
+                starts: 5,
+                erster: Box::new(BestesFehler::Arbeitspunkt(Box::new(ff.clone()))),
             },
             BestesFehler::Intern { text: "x.".into() },
         ];
@@ -816,14 +845,14 @@ mod tests {
         let vorschlag = Vorschlag {
             frei: vec![Freiwert {
                 groesse: g(),
-                vorher: 1.2,
+                vorher: Some(1.2),
                 nachher: 1.5,
                 am_rand: Some(Suchrand {
                     rand: Rand::Oben,
                     herkunft: Randherkunft::Frage,
                 }),
             }],
-            ziel_vorher: 5990.0,
+            ziel_vorher: None,
             ziel_nachher: 4991.0,
             zulaessig: true,
             start_verletzt: vec![Verletzt {
@@ -833,7 +862,13 @@ mod tests {
             }],
             schritte: 7,
             loesungen: 10,
-            guete: Guete::LokalVomArbeitspunkt,
+            guete: Guete::BestesVonStarts {
+                starts: 17,
+                gelaufen: 16,
+                zulaessig: 15,
+                verschiedene: 2,
+            },
+            weitere: vec![5100.0],
             nachweise: vec![Vorschlagsnachweis {
                 block: b(),
                 lastfall: ARBEITSPUNKT.into(),
