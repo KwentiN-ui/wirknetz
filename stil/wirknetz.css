@@ -254,3 +254,4 @@ table.stufen td.treffer { background: var(--hervor); }
 .bild g.groesse.variiert rect, .legende svg.variiert rect { stroke: #2471a3; stroke-width: 3; stroke-dasharray: 4 2; }
 .bild g.block.bindend rect, .bild g.block.bindend polygon, .bild g.block.bindend ellipse, .legende svg.bindend rect { stroke: #c0392b; stroke-width: 3; fill: #fadbd8; }
 .frei-haken.nicht-waehlbar { color: #999; }
+.vorschlag .start-unzulaessig { color: #9a6409; font-weight: bold; margin: 0 0 0.2rem; }

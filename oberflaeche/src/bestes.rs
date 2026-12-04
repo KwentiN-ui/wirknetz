@@ -599,6 +599,25 @@ fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
         .verzeichnis
         .groesse(&a.ziel)
         .map_or("", |g| g.einheit.as_str());
+    if let BestesErgebnis::NichtErfuellbar { .. } = a.ergebnis {
+        return format!(
+            "Ort kleinster Verletzung: {} {} (Arbeitspunkt {}), {}, {} Lösungen",
+            a.ziel,
+            mit_einheit(v.ziel_nachher, einheit),
+            mit_einheit(v.ziel_vorher, einheit),
+            v.guete,
+            v.loesungen
+        );
+    }
+    vorschlag_kopf(a, v)
+}
+
+/// Kopf eines Vorschlags: Ziel vorher und nachher, die Änderung ohne Wertung.
+fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
+    let einheit = a
+        .verzeichnis
+        .groesse(&a.ziel)
+        .map_or("", |g| g.einheit.as_str());
     let ziel = &a.ziel;
     let aenderung = if v.ziel_vorher == 0.0 {
         String::new()
@@ -849,6 +868,11 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
     view! {
         <div class=klasse>
             {zustand.map(|z| view! { <p class="zustand">{z}</p> })}
+            {(!v.start_zulaessig && v.zulaessig).then(|| view! {
+                <p class="start-unzulaessig">
+                    "Der Arbeitspunkt verletzt Nachweise in mindestens einem Lastfall; der Vorschlag ist der beste zulässige Entwurf von dort aus."
+                </p>
+            })}
             <p class="kopf">{kopf(a, v)}</p>
             {hinweis.map(|h| view! { <p class="rest">{h}</p> })}
             <table class="frei">

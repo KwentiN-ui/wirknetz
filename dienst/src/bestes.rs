@@ -237,6 +237,7 @@ impl Bau<'_, '_> {
             ziel_vorher: self.start.ziel(),
             ziel_nachher: ort.ziel(),
             zulaessig: ort.zulaessig(),
+            start_zulaessig: self.start.zulaessig(),
             schritte,
             loesungen,
             guete: Guete::LokalVomArbeitspunkt,

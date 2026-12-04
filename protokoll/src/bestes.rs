@@ -240,6 +240,8 @@ pub struct Vorschlag {
     pub ziel_nachher: f64,
     /// `true`, wenn alle Nachweise in allen Lastfällen erfüllt sind.
     pub zulaessig: bool,
+    /// `true`, wenn der Arbeitspunkt alle Nachweise in allen Lastfällen erfüllt.
+    pub start_zulaessig: bool,
     /// Zahl der Schritte.
     pub schritte: usize,
     /// Zahl der Lösungen des Netzes.
@@ -642,6 +644,7 @@ mod tests {
             ziel_vorher: 5990.0,
             ziel_nachher: 4991.0,
             zulaessig: true,
+            start_zulaessig: false,
             schritte: 7,
             loesungen: 10,
             guete: Guete::LokalVomArbeitspunkt,

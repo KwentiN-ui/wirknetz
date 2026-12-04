@@ -85,6 +85,7 @@ const FOLGEN = [
     await suchen(p); await keinFehler(p);
     const k = await kopf(p);
     if (!/^Vorschlag: m_ges .* kg → .* kg \(−[\d,]+ %\), lokal vom Arbeitspunkt aus, \d+ Lösungen/.test(k)) throw new Error('Kopf: ' + k);
+    if (await p.locator('.vorschlag .start-unzulaessig').count()) throw new Error('Arbeitspunkt fälschlich unzulässig');
     if (await p.locator('.vorschlag table.frei tbody tr').count() !== 4) throw new Error('Tabelle der freien Größen');
     await bindetMitPreis(p, /bindet: 1 % mehr Grenze gibt [\d,]+ % weniger m_ges/);
     const v = abfrage(p);
@@ -115,6 +116,8 @@ const FOLGEN = [
     if (!abfrage(p).getAll('lastfall').includes('schwer:Q=16000,L=26')) throw new Error('lastfall fehlt: ' + p.url());
     const schwer = await nachher(p);
     if (!(schwer > leicht)) throw new Error(`nicht schwerer: ${leicht} -> ${schwer}`);
+    const start = await p.locator('.vorschlag .start-unzulaessig').innerText();
+    if (!/Der Arbeitspunkt verletzt Nachweise in mindestens einem Lastfall; der Vorschlag ist der beste zulässige Entwurf von dort aus\./.test(start)) throw new Error('Satz zum Arbeitspunkt: ' + start);
     await bindetMitPreis(p, /bindet im Lastfall schwer: 1 % mehr Grenze gibt [\d,]+ % weniger m_ges/);
     if (bilder) {
       await p.locator('.vorschlag').evaluate(e => e.scrollIntoView());
@@ -138,6 +141,8 @@ const FOLGEN = [
   ['4 Kleines Modell: kein zulässiger Entwurf', async p => {
     const t = await p.locator('.vorschlag').innerText();
     if (!/Kein zulässiger Entwurf gefunden/.test(t) || !/Produkt verletzt/.test(t)) throw new Error(t);
+    if (!/^Ort kleinster Verletzung: s [\d.]+ \(Arbeitspunkt 0\.5\d*\), lokal vom Arbeitspunkt aus/.test(await p.locator('.vorschlag .kopf').innerText())) throw new Error('Kopf: ' + await p.locator('.vorschlag .kopf').innerText());
+    if (!(await p.locator('.vorschlag button.uebernehmen').count())) throw new Error('Übernehmen fehlt');
   }, /Kein zulässiger Entwurf/, UNERFUELLBAR + '&' + q([['ziel', 's:kleinstes'], ['variiert', 'x'], ['variiert', 'y'], ['suche', '1']])],
   ['5 Tabellenmodell: kleinste sigH1, frei bw', async p => {
     await zielSetzen(p, 'sigH1', 'kleinstes');
