@@ -101,13 +101,14 @@ const FOLGEN = [
     const t = await p.locator('div.verlauf').first().innerText();
     if (!/Näherung um den Punkt Beispielkran/.test(t)) throw new Error('Hinweis fehlt: ' + t.slice(0, 300));
   }, /Verlauf von m_ges über Q/, `${MIT_PUNKT}&verlauf=m_ges:Q&faktoren=0.5:2`],
-  ['8 Gewählter Nachweis ohne Zahl: Satz unter Reichweite und im Verlauf', async p => {
+  ['8 Nachweis mit Zahl bewertet, Nachweis über eine Waage nicht: Satz in Antwort und Verlauf', async p => {
     const t = await antwortText(p);
     if (/Kein Nachweis gewählt/.test(t)) throw new Error('Nachweis still verschwunden');
-    if (!/Z: nicht bewertet, solange eine gesuchte Größe keine Zahl hat \(eta_sig\)/.test(t)) throw new Error('Satz fehlt: ' + t.slice(0, 600));
+    if (/Z: nicht bewertbar/.test(t)) throw new Error('Z fälschlich nicht bewertet: ' + t.slice(0, 600));
+    if (!/S: nicht bewertbar wegen [^.]*Widerstandsmoment \(Waage\)/.test(t)) throw new Error('Satz zu S fehlt: ' + t.slice(0, 600));
     const v = await p.locator('div.verlauf').first().innerText();
-    if (!/Z: nicht bewertet/.test(v)) throw new Error('Satz im Verlauf fehlt: ' + v.slice(0, 300));
-  }, /nicht bewertet/, `${MIT_PUNKT}&zusatz=${encodeURIComponent('Z: R <= R_zul')}&nachweis=Z&verlauf=m_ges:Q`],
+    if (!/S: nicht bewertbar wegen/.test(v)) throw new Error('Satz im Verlauf fehlt: ' + v.slice(0, 300));
+  }, /S: nicht bewertbar/, `${MIT_PUNKT}&zusatz=${encodeURIComponent('Z: R <= R_zul')}&zusatz=${encodeURIComponent('S: sig <= sig_y')}&nachweis=Z&nachweis=S&verlauf=m_ges:Q`],
 ];
 
 (async () => {
