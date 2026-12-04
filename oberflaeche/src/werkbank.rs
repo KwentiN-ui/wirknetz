@@ -1,0 +1,511 @@
+//! Seite `/datei/<pfad>`: die Werkbank mit vier Feldern (M18 B1). Links der Baum, in der
+//! Mitte Code (und mit B-2 das Bild der Ebene), rechts eine hohe Spalte, unten eine breite
+//! Zeile. Breiten ziehbar, jedes Feld zuklappbar; die Breiten merkt sich der Browser, alles
+//! andere steht in der Adresse.
+//!
+//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=code`, `ebene=<Baustein>` (fehlt:
+//! oberste Ebene), `ort=<Pfad der Verwendung>`, `zeile=<n>` (Sprung im Code).
+
+use std::fmt::Write as _;
+
+use leptos::prelude::*;
+use leptos_router::hooks::{use_params_map, use_query_map};
+use leptos_router::params::ParamsMap;
+use protokoll::{BausteinName, DateiPfad, Meldung, Ordnerstand};
+
+use crate::api;
+use crate::baum::Baum;
+use crate::code::Codeansicht;
+use crate::meldungen::Meldungsfeld;
+use crate::teile::{Meldung as MeldungZeile, MeldungArt};
+
+/// Abstand der Abfrage des Stands.
+const STAND_TAKT_MS: u64 = 3000;
+
+/// Was alle Felder der Werkbank teilen: der zuletzt gesehene Stand des Ordners, die Zeile
+/// der Schreibmarke im Code und die Meldungen eines noch nicht gespeicherten Texts.
+#[derive(Debug, Clone, Copy)]
+pub struct Werkstand {
+    /// Zuletzt gesehener Stand; steigt durch eigenes Speichern oder die Abfrage.
+    pub stand: RwSignal<Ordnerstand>,
+    /// Zeile der Schreibmarke im Code (ab 1).
+    pub marke: RwSignal<Option<usize>>,
+    /// Sprung im offenen Code zu dieser Zeile; jedes Setzen springt, auch zur selben Zeile.
+    pub sprung: RwSignal<Option<usize>>,
+    /// Meldungen des Texts im Editor, solange er wegen Fehlern nicht gespeichert ist.
+    pub entwurf: RwSignal<Option<Vec<Meldung>>>,
+}
+
+impl Werkstand {
+    fn neu() -> Self {
+        Self {
+            stand: RwSignal::new(Ordnerstand::ANFANG),
+            marke: RwSignal::new(None),
+            sprung: RwSignal::new(None),
+            entwurf: RwSignal::new(None),
+        }
+    }
+
+    /// Ein Stand wurde gesehen (eigenes Speichern oder Abfrage); nur ein neuerer zählt.
+    pub fn gesehen(&self, stand: Ordnerstand) {
+        if self.stand.get_untracked() < stand {
+            self.stand.set(stand);
+        }
+    }
+
+    /// Fragt den Stand alle paar Sekunden und bei Fokus des Fensters ab. Nur im Browser.
+    fn beobachte(self) {
+        let frage = move || {
+            leptos::task::spawn_local(async move {
+                if let Ok(s) = api::stand_holen().await {
+                    self.gesehen(s);
+                }
+            });
+        };
+        Effect::new(move |_| {
+            frage();
+            let takt =
+                set_interval_with_handle(frage, std::time::Duration::from_millis(STAND_TAKT_MS))
+                    .ok();
+            let fokus = window_event_listener(leptos::ev::focus, move |_| frage());
+            on_cleanup(move || {
+                if let Some(t) = takt {
+                    t.clear();
+                }
+                fokus.remove();
+            });
+        });
+    }
+}
+
+/// Zeichen, die im Pfad der Adresse kodiert werden: alles außer Buchstaben, Ziffern und
+/// `-._~/` sowie den Zeichen, die ein Pfadglied ohnehin tragen darf.
+fn bleibt_im_pfad(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "-._~/!$&'()*+,;=@".contains(c)
+}
+
+/// Pfad einer Datei für die Adresse, je Glied prozentkodiert (UTF-8).
+#[must_use]
+pub fn pfad_kodiert(pfad: &DateiPfad) -> String {
+    let mut aus = String::new();
+    for c in pfad.als_str().chars() {
+        if bleibt_im_pfad(c) {
+            aus.push(c);
+        } else {
+            let mut puffer = [0_u8; 4];
+            for b in c.encode_utf8(&mut puffer).bytes() {
+                let _ = write!(aus, "%{b:02X}");
+            }
+        }
+    }
+    aus
+}
+
+/// Pfad der Datei aus dem Parameter der Adresse. Der Router liefert ihn auf dem Server ganz
+/// dekodiert, im Browser nach `decodeURI`, das `#` und `?` kodiert lässt; beides gibt
+/// denselben Pfad.
+#[must_use]
+pub fn pfad_aus_adresse(param: &str) -> Option<DateiPfad> {
+    let text = param.replace("%23", "#").replace("%3F", "?");
+    DateiPfad::neu(&text).ok()
+}
+
+/// Adresse der Werkbank für eine Datei mit diesen Schlüsseln.
+#[must_use]
+pub fn datei_adresse(pfad: &DateiPfad, abfrage: &ParamsMap) -> String {
+    format!("/datei/{}{}", pfad_kodiert(pfad), abfrage.to_query_string())
+}
+
+/// Vorwahl der Werkbank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Vorwahl {
+    /// Modell bauen: Code, Eigenschaften, Meldungen.
+    Bauen,
+    /// Fragen stellen: Frage, Antwort, Verlauf.
+    Fragen,
+}
+
+impl Vorwahl {
+    fn aus_abfrage(abfrage: &ParamsMap) -> Self {
+        match abfrage.get_str("vorwahl") {
+            Some("fragen") => Self::Fragen,
+            _ => Self::Bauen,
+        }
+    }
+}
+
+/// Ein Feld der Werkbank.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Feld {
+    Links,
+    Rechts,
+    Unten,
+}
+
+/// Breiten der Felder in Pixeln und welche zugeklappt sind; im Browser gemerkt.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Masse {
+    links: f64,
+    rechts: f64,
+    unten: f64,
+    links_zu: bool,
+    rechts_zu: bool,
+    unten_zu: bool,
+}
+
+impl Masse {
+    const ANFANG: Self = Self {
+        links: 240.0,
+        rechts: 320.0,
+        unten: 180.0,
+        links_zu: false,
+        rechts_zu: false,
+        unten_zu: false,
+    };
+    const SCHLUESSEL: &str = "wirknetz.felder";
+    const ZU: f64 = 28.0;
+
+    fn als_text(&self) -> String {
+        format!(
+            "{} {} {} {} {} {}",
+            self.links,
+            self.rechts,
+            self.unten,
+            u8::from(self.links_zu),
+            u8::from(self.rechts_zu),
+            u8::from(self.unten_zu)
+        )
+    }
+
+    fn aus_text(text: &str) -> Option<Self> {
+        let mut teile = text.split(' ');
+        let mut zahl = || teile.next()?.parse::<f64>().ok().filter(|z| z.is_finite());
+        let m = Self {
+            links: zahl()?.clamp(120.0, 900.0),
+            rechts: zahl()?.clamp(160.0, 1200.0),
+            unten: zahl()?.clamp(60.0, 900.0),
+            links_zu: zahl()? > 0.5,
+            rechts_zu: zahl()? > 0.5,
+            unten_zu: zahl()? > 0.5,
+        };
+        Some(m)
+    }
+
+    fn stil(&self) -> String {
+        let breite = |zu: bool, w: f64| if zu { Self::ZU } else { w };
+        format!(
+            "grid-template-columns: {}px 6px minmax(0, 1fr) 6px {}px; grid-template-rows: minmax(0, 1fr) 6px {}px;",
+            breite(self.links_zu, self.links),
+            breite(self.rechts_zu, self.rechts),
+            breite(self.unten_zu, self.unten)
+        )
+    }
+
+    fn zu(&self, feld: Feld) -> bool {
+        match feld {
+            Feld::Links => self.links_zu,
+            Feld::Rechts => self.rechts_zu,
+            Feld::Unten => self.unten_zu,
+        }
+    }
+
+    fn umschalten(&mut self, feld: Feld) {
+        match feld {
+            Feld::Links => self.links_zu = !self.links_zu,
+            Feld::Rechts => self.rechts_zu = !self.rechts_zu,
+            Feld::Unten => self.unten_zu = !self.unten_zu,
+        }
+    }
+}
+
+fn speicher() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+/// Laufendes Ziehen an einem Trenner: Feld, Lage des Zeigers und Maß beim Anfang.
+#[derive(Debug, Clone, Copy)]
+struct Zug {
+    feld: Feld,
+    zeiger: f64,
+    mass: f64,
+}
+
+/// Die Felder mit ziehbaren Trennern.
+#[component]
+fn Felder(
+    #[prop(into)] links: ViewFn,
+    #[prop(into)] mitte: ViewFn,
+    #[prop(into)] rechts: ViewFn,
+    #[prop(into)] unten: ViewFn,
+    titel_rechts: Signal<&'static str>,
+    titel_unten: Signal<&'static str>,
+) -> impl IntoView {
+    let masse = RwSignal::new(Masse::ANFANG);
+    let zug = StoredValue::new(None::<Zug>);
+    Effect::new(move |_| {
+        if let Some(m) = speicher()
+            .and_then(|s| s.get_item(Masse::SCHLUESSEL).ok().flatten())
+            .and_then(|t| Masse::aus_text(&t))
+        {
+            masse.set(m);
+        }
+    });
+    let merke = move || {
+        if let Some(s) = speicher() {
+            let _ = s.set_item(Masse::SCHLUESSEL, &masse.get_untracked().als_text());
+        }
+    };
+    let ziehen = move |ev: leptos::ev::PointerEvent| {
+        let Some(z) = zug.get_value() else {
+            return;
+        };
+        let (zeiger, vorzeichen) = match z.feld {
+            Feld::Links => (f64::from(ev.client_x()), 1.0),
+            Feld::Rechts => (f64::from(ev.client_x()), -1.0),
+            Feld::Unten => (f64::from(ev.client_y()), -1.0),
+        };
+        let neu = z.mass + vorzeichen * (zeiger - z.zeiger);
+        masse.update(|m| match z.feld {
+            Feld::Links => m.links = neu.clamp(120.0, 900.0),
+            Feld::Rechts => m.rechts = neu.clamp(160.0, 1200.0),
+            Feld::Unten => m.unten = neu.clamp(60.0, 900.0),
+        });
+    };
+    let loslassen = move |_: leptos::ev::PointerEvent| {
+        if zug.get_value().is_some() {
+            zug.set_value(None);
+            merke();
+        }
+    };
+    Effect::new(move |_| {
+        let hoerer = [
+            window_event_listener(leptos::ev::pointermove, ziehen),
+            window_event_listener(leptos::ev::pointerup, loslassen),
+            window_event_listener(leptos::ev::pointercancel, loslassen),
+        ];
+        on_cleanup(move || {
+            for h in hoerer {
+                h.remove();
+            }
+        });
+    });
+    let fasse = move |feld: Feld| {
+        move |ev: leptos::ev::PointerEvent| {
+            let m = masse.get_untracked();
+            if m.zu(feld) {
+                return;
+            }
+            ev.prevent_default();
+            let (zeiger, mass) = match feld {
+                Feld::Links => (f64::from(ev.client_x()), m.links),
+                Feld::Rechts => (f64::from(ev.client_x()), m.rechts),
+                Feld::Unten => (f64::from(ev.client_y()), m.unten),
+            };
+            zug.set_value(Some(Zug { feld, zeiger, mass }));
+        }
+    };
+    let klappe = move |feld: Feld| {
+        move |_| {
+            masse.update(|m| m.umschalten(feld));
+            merke();
+        }
+    };
+    let zu = move |feld: Feld| move || masse.get().zu(feld);
+    let zeichen = move |feld: Feld| {
+        move || {
+            let zu = masse.get().zu(feld);
+            match (feld, zu) {
+                (Feld::Links, false) | (Feld::Rechts, true) => "◀",
+                (Feld::Links, true) | (Feld::Rechts, false) => "▶",
+                (Feld::Unten, false) => "▼",
+                (Feld::Unten, true) => "▲",
+            }
+        }
+    };
+    view! {
+        <div class="werkbank" style=move || masse.get().stil()>
+            <section class="feld links" class:zu=zu(Feld::Links) data-feld="links">
+                <div class="feld-kopf">
+                    <span class="feld-titel">"Dateien"</span>
+                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Links)>{zeichen(Feld::Links)}</button>
+                </div>
+                <div class="feld-inhalt">{links.run()}</div>
+            </section>
+            <div class="trenner senkrecht" data-trenner="links" on:pointerdown=fasse(Feld::Links)></div>
+            <section class="feld mitte" data-feld="mitte">{mitte.run()}</section>
+            <div class="trenner senkrecht" data-trenner="rechts" on:pointerdown=fasse(Feld::Rechts)></div>
+            <section class="feld rechts" class:zu=zu(Feld::Rechts) data-feld="rechts">
+                <div class="feld-kopf">
+                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Rechts)>{zeichen(Feld::Rechts)}</button>
+                    <span class="feld-titel">{titel_rechts}</span>
+                </div>
+                <div class="feld-inhalt">{rechts.run()}</div>
+            </section>
+            <div class="trenner waagrecht" data-trenner="unten" on:pointerdown=fasse(Feld::Unten)></div>
+            <section class="feld unten" class:zu=zu(Feld::Unten) data-feld="unten">
+                <div class="feld-kopf">
+                    <span class="feld-titel">{titel_unten}</span>
+                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
+                </div>
+                <div class="feld-inhalt">{unten.run()}</div>
+            </section>
+        </div>
+    }
+}
+
+/// Die Werkbank einer Datei.
+#[component]
+pub fn Werkbankseite() -> impl IntoView {
+    let params = use_params_map();
+    let abfrage = use_query_map();
+    let pfad =
+        Memo::new(move |_| params.with(|p| p.get("pfad").and_then(|t| pfad_aus_adresse(&t))));
+    // Nur der Wechsel zwischen gültig und ungültig baut die Werkbank neu, nicht der
+    // Wechsel der Datei.
+    view! {
+        <Show
+            when=move || pfad.with(Option::is_some)
+            fallback=|| view! {
+                <MeldungZeile art=MeldungArt::Fehler text="Kein gültiger Dateipfad in der Adresse".to_owned()/>
+            }
+        >
+            {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage/> })}
+        </Show>
+    }
+}
+
+#[component]
+fn Werkbank(
+    start: DateiPfad,
+    pfad: Memo<Option<DateiPfad>>,
+    abfrage: Memo<ParamsMap>,
+) -> impl IntoView {
+    let werkstand = Werkstand::neu();
+    provide_context(werkstand);
+    werkstand.beobachte();
+    let datei = Memo::new(move |_| pfad.get().unwrap_or_else(|| start.clone()));
+    let vorwahl = Memo::new(move |_| abfrage.with(Vorwahl::aus_abfrage));
+    let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));
+    let zeile = Memo::new(move |_| {
+        abfrage.with(|q| q.get_str("zeile").and_then(|z| z.parse::<usize>().ok()))
+    });
+    // Wechsel der Datei: der Entwurf gehört zur alten.
+    Effect::new(move |_| {
+        datei.track();
+        werkstand.entwurf.set(None);
+    });
+
+    let vorwahl_link = move |v: Vorwahl| {
+        move || {
+            let mut q = abfrage.get();
+            q.insert(
+                "vorwahl",
+                match v {
+                    Vorwahl::Bauen => "bauen",
+                    Vorwahl::Fragen => "fragen",
+                }
+                .to_owned(),
+            );
+            datei_adresse(&datei.get(), &q)
+        }
+    };
+    let fragen_link = move || format!("/modell/{}", datei.get().modell());
+    let ist = move |v: Vorwahl| move || vorwahl.get() == v;
+    let titel_rechts = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Bauen => "Eigenschaften",
+        Vorwahl::Fragen => "Frage",
+    });
+    let titel_unten = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Bauen => "Meldungen",
+        Vorwahl::Fragen => "Verlauf",
+    });
+
+    view! {
+        <div class="werkbank-kopf">
+            <span class="datei-name">{move || datei.get().to_string()}</span>
+            <nav class="vorwahl" aria-label="Vorwahl">
+                <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">"Bauen"</a>
+                <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">"Fragen"</a>
+            </nav>
+        </div>
+        <Felder
+            titel_rechts
+            titel_unten
+            links=move || view! { <Baum datei/> }.into_any()
+            mitte=move || {
+                view! {
+                    <nav class="reiter" aria-label="Ansicht">
+                        <span class="reiter-knopf aktiv" data-ansicht="code">"Code"</span>
+                    </nav>
+                    <Codeansicht datei ebene zeile/>
+                }
+                .into_any()
+            }
+            rechts=move || {
+                view! {
+                    {move || match vorwahl.get() {
+                        Vorwahl::Bauen => view! {
+                            <p class="rest">"Hier stehen die Eigenschaften des gewählten Elements, sobald das Bild der Ebene da ist."</p>
+                        }
+                        .into_any(),
+                        Vorwahl::Fragen => view! {
+                            <p>
+                                "Frage und Antwort stehen noch auf ihrer eigenen Seite: "
+                                <a href=fragen_link data-fragen="">{move || format!("Fragen an {}", datei.get().modell())}</a>
+                            </p>
+                        }
+                        .into_any(),
+                    }}
+                }
+                .into_any()
+            }
+            unten=move || view! { <Meldungsfeld datei/> }.into_any()
+        />
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pfad_mit_umlaut_und_leerzeichen_geht_durch_die_adresse() {
+        let pfad = DateiPfad::neu("bibliothek/Stufe mit Übersetzung #2.wn").unwrap();
+        let kodiert = pfad_kodiert(&pfad);
+        assert_eq!(
+            kodiert,
+            "bibliothek/Stufe%20mit%20%C3%9Cbersetzung%20%232.wn"
+        );
+        // Server: der Router dekodiert ganz.
+        assert_eq!(
+            pfad_aus_adresse("bibliothek/Stufe mit Übersetzung #2.wn"),
+            Some(pfad.clone())
+        );
+        // Browser: decodeURI lässt `%23` stehen.
+        assert_eq!(
+            pfad_aus_adresse("bibliothek/Stufe mit Übersetzung %232.wn"),
+            Some(pfad.clone())
+        );
+        let mut q = ParamsMap::new();
+        q.insert("ebene", "Stufe ä".to_owned());
+        assert_eq!(
+            datei_adresse(&pfad, &q),
+            "/datei/bibliothek/Stufe%20mit%20%C3%9Cbersetzung%20%232.wn?ebene=Stufe%20%C3%A4"
+        );
+    }
+
+    #[test]
+    fn masse_ueberstehen_den_speicher() {
+        let m = Masse {
+            links: 300.0,
+            rechts: 410.5,
+            unten: 200.0,
+            links_zu: true,
+            rechts_zu: false,
+            unten_zu: true,
+        };
+        assert_eq!(Masse::aus_text(&m.als_text()), Some(m));
+        assert_eq!(Masse::aus_text("1 2"), None);
+        assert_eq!(Masse::aus_text("NaN 1 1 0 0 0"), None);
+    }
+}

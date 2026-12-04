@@ -57,9 +57,10 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
-    EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf,
-    Ebenenlage, Ebenenwahl, Einsatz, Elementwert, GRENZE_EBENE, Stummel, Verbindung,
-    Verbindungsart, Verwendung, Verwendungswerte, Zeilen,
+    BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
+    Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
+    GRENZE_EBENE, Stummel, TeilEintrag, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Zeilen,
 };
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,

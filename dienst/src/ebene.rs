@@ -13,11 +13,12 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use protokoll::{
-    BausteinName, DateiPfad, Dateiart, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
-    Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
-    FrageFehler, GRENZE_BILD, GRENZE_EBENE, Gleichsetzung, GroesseName, Herkunft,
-    KATALOG_ZEILEN_BILD, Kasten, KnotenNr, Rolle, Stummel, TeilName, TeilPfad, Verbindung,
-    Verbindungsart, Verwendung, Verwendungswerte, Zeilen,
+    BausteinEintrag, BausteinName, DateiPfad, Dateiart, Dateiuebersicht, EbenenAnfrage,
+    EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
+    Ebenenwahl, Einsatz, Elementwert, FrageFehler, GRENZE_BILD, GRENZE_EBENE, Gleichsetzung,
+    GroesseName, Herkunft, KATALOG_ZEILEN_BILD, Kasten, KnotenNr, Rolle, Stummel, TeilEintrag,
+    TeilName, TeilPfad, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Zeilen,
 };
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
@@ -887,6 +888,79 @@ impl Bestand {
                 })
                 .collect(),
         }
+    }
+
+    /// Übersicht einer Datei für den Baum: Bausteine in ihr, Teile (die äußersten oder die
+    /// Kinder eines Teils) und die Größen der Datei für Hinweise im Code.
+    ///
+    /// # Errors
+    /// Unbekannte Datei oder Datei ohne guten Stand; ein unbekanntes Teil gibt eine leere
+    /// Liste der Teile.
+    pub fn uebersicht(&self, anfrage: &UebersichtAnfrage) -> Result<Dateiuebersicht, EbenenFehler> {
+        let datei =
+            self.dateien
+                .get(&anfrage.datei)
+                .ok_or_else(|| EbenenFehler::UnbekannteDatei {
+                    datei: anfrage.datei.clone(),
+                })?;
+        let modell = datei
+            .geladen
+            .as_ref()
+            .ok_or_else(|| EbenenFehler::KeinGuterStand {
+                datei: anfrage.datei.clone(),
+            })?
+            .modell();
+        let hier: Vec<&Baustein> = modell
+            .bausteine()
+            .iter()
+            .map(|(_, b)| b)
+            .filter(|b| genutzte_datei(&anfrage.datei, modell, b.datei().nummer()) == anfrage.datei)
+            .collect();
+        let teile: Vec<TeilId> = match &anfrage.unter {
+            None => modell.oberste_teile().collect(),
+            Some(pfad) => modell
+                .teile()
+                .iter()
+                .find(|(t, _)| &teil_pfad(modell, *t) == pfad)
+                .map(|(_, k)| k.kinder().to_vec())
+                .unwrap_or_default(),
+        };
+        let mut groessen: Vec<protokoll::GroesseInfo> = Vec::new();
+        let mut gesehen = std::collections::HashSet::new();
+        let oberste = Elemente::oberste(modell);
+        let alle = oberste
+            .groessen
+            .iter()
+            .filter_map(|g| modell.groesse(*g))
+            .chain(hier.iter().flat_map(|b| b.groessen().map(|(_, g)| g)));
+        for g in alle {
+            if gesehen.insert(g.name()) {
+                groessen.push(groesse_angaben(g, Herkunft::direkt(g.name())));
+            }
+        }
+        Ok(Dateiuebersicht {
+            bausteine: hier
+                .iter()
+                .map(|b| BausteinEintrag {
+                    name: BausteinName::neu(b.name()),
+                    zeilen: zeilen(b.stelle()),
+                    verwendungen: b.verwendungen().len(),
+                })
+                .collect(),
+            teile: teile
+                .into_iter()
+                .filter_map(|t| {
+                    let k = modell.teil(t)?;
+                    Some(TeilEintrag {
+                        pfad: teil_pfad(modell, t),
+                        name: TeilName::neu(k.name()),
+                        baustein: BausteinName::neu(k.baustein()),
+                        kinder: k.kinder().len(),
+                    })
+                })
+                .collect(),
+            groessen,
+        })
     }
 
     /// Verwendungen des Bausteins `name` aus der Datei `ort` in allen Modellen des

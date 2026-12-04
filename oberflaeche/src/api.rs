@@ -140,6 +140,17 @@ mod endpunkte {
         im_dienst(move |b| b.ebene(&anfrage)).await
     }
 
+    /// Übersicht einer Datei für den Baum und die Hinweise im Code.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn uebersicht_holen(
+        anfrage: protokoll::UebersichtAnfrage,
+    ) -> Result<Result<protokoll::Dateiuebersicht, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.uebersicht(&anfrage)).await
+    }
+
     /// Text prüfen, ohne zu speichern.
     ///
     /// # Errors

@@ -302,13 +302,59 @@ impl std::fmt::Display for EbenenFehler {
 
 impl std::error::Error for EbenenFehler {}
 
+/// Anfrage der Übersicht einer Datei für den Baum: ihre Bausteine, die Teile (die
+/// äußersten oder die Kinder eines Teils) und die Größen für Hinweise im Code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UebersichtAnfrage {
+    /// Die Datei.
+    pub datei: DateiPfad,
+    /// Ohne: die äußersten Teile; mit: die Kinder dieses Teils.
+    pub unter: Option<TeilPfad>,
+}
+
+/// Ein Baustein, der in einer Datei steht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BausteinEintrag {
+    /// Name.
+    pub name: BausteinName,
+    /// Zeilen von `baustein` bis `ende`.
+    pub zeilen: Zeilen,
+    /// Zahl der Verwendungen im Modell der Datei.
+    pub verwendungen: usize,
+}
+
+/// Ein Teil im Baum.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeilEintrag {
+    /// Pfad im Modell.
+    pub pfad: TeilPfad,
+    /// Name.
+    pub name: TeilName,
+    /// Der eingesetzte Baustein.
+    pub baustein: BausteinName,
+    /// Zahl der Teile darin.
+    pub kinder: usize,
+}
+
+/// Übersicht einer Datei auf ihrem letzten fehlerfreien Stand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Dateiuebersicht {
+    /// Die Bausteine, die in der Datei stehen, in der Reihenfolge des Texts.
+    pub bausteine: Vec<BausteinEintrag>,
+    /// Die Teile (äußerste oder Kinder), in der Reihenfolge des Texts.
+    pub teile: Vec<TeilEintrag>,
+    /// Die Größen der Datei (oberste Ebene und ihre Bausteine) mit Beschreibung, Einheit und
+    /// Art, je Name einmal, für Hinweise beim Überfahren im Code.
+    pub groessen: Vec<GroesseInfo>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::antwort::{Art, BlockForm, Wertart};
     use crate::fall::Blockinhalt;
     use crate::herkunft::Herkunft;
-    use crate::kennung::{BlockName, Blockkennung, GroesseName};
+    use crate::kennung::{BlockName, Blockkennung, GroesseName, TeilName};
 
     fn hin_und_zurueck<T: Serialize + for<'de> Deserialize<'de> + PartialEq + std::fmt::Debug>(
         x: &T,
@@ -466,5 +512,41 @@ mod tests {
         ] {
             hin_und_zurueck(&Err::<Ebenenbild, _>(f));
         }
+    }
+
+    #[test]
+    fn uebersicht_ueber_die_leitung() {
+        for unter in [None, Some(TeilPfad::neu("s1"))] {
+            hin_und_zurueck(&UebersichtAnfrage {
+                datei: DateiPfad::neu("a.wn").unwrap(),
+                unter,
+            });
+        }
+        hin_und_zurueck(&Dateiuebersicht {
+            bausteine: vec![BausteinEintrag {
+                name: BausteinName::neu("Stufe"),
+                zeilen: Zeilen {
+                    erste: 6,
+                    letzte: 80,
+                },
+                verwendungen: 2,
+            }],
+            teile: vec![TeilEintrag {
+                pfad: TeilPfad::neu("s1"),
+                name: TeilName::neu("s1"),
+                baustein: BausteinName::neu("Stufe"),
+                kinder: 0,
+            }],
+            groessen: vec![GroesseInfo {
+                name: GroesseName::neu("Q"),
+                einheit: "kg".into(),
+                art: Art::Unsicher,
+                beschreibung: "Nutzlast".into(),
+                bereich: None,
+                wertart: Wertart::Positiv,
+                herkunft: Herkunft::direkt("Q"),
+                menge: crate::Wertemenge::Stetig,
+            }],
+        });
     }
 }

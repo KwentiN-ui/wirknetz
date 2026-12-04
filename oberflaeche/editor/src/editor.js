@@ -1,0 +1,216 @@
+// Codeansicht von wirknetz: CodeMirror 6 an einem Element, angesprochen nur über
+// DOM-Ereignisse, damit die Oberfläche (Rust/WASM) ohne eigene JS-Bindung auskommt.
+//
+// Ereignisse vom Editor an das Gastelement (detail):
+//   wn-bereit      ""                       Editor steht (gast.wnEditor ist gesetzt)
+//   wn-pause       Text                     Tipp-Pause nach einer Änderung: der ganze Text
+//   wn-marke       "Zeile"                  Schreibmarke auf neuer Zeile (ab 1, als Text)
+// Ereignisse an das Gastelement, auf die der Editor hört (detail als JSON-Text):
+//   wn-text        {text, behalten}         ganzer Text; behalten: Schreibmarke halten
+//   wn-meldungen   [{von, bis, art, satz}]  Unterstreichungen (UTF-16 im Dokument)
+//   wn-woerter     {name: hinweis}          Hinweise beim Überfahren von Namen
+//   wn-springe     {zeile}                  zur Zeile springen und sie zeigen
+//
+// Zeilenenden: Der Text behält die Zeilenenden der Datei (\r\n oder \n), weil der Editor
+// mit dem Trenner der Datei liest und schreibt.
+
+import { EditorState, Compartment } from "@codemirror/state";
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  drawSelection,
+  hoverTooltip,
+} from "@codemirror/view";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language";
+import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { setDiagnostics, lintGutter } from "@codemirror/lint";
+import { tags } from "@lezer/highlight";
+
+const PAUSE_MS = 400;
+
+const SCHLUESSEL = new Set([
+  "groesse", "auswahl", "katalog", "block", "faelle", "stufen", "kennlinie", "teil",
+  "punkt", "daten", "unschaerfe", "zeile", "baustein", "ende", "nutze", "wenn", "sonst",
+  "bis", "ist", "ueber", "aus", "waehlbar", "abzudecken", "unsicher", "waage", "staerke",
+  "abhaengig", "ganz", "werte", "min", "max",
+]);
+
+const wirknetzSprache = StreamLanguage.define({
+  name: "wirknetz",
+  token(stream) {
+    if (stream.eatSpace()) return null;
+    if (stream.peek() === "#") {
+      stream.skipToEnd();
+      return "comment";
+    }
+    if (stream.peek() === '"') {
+      stream.next();
+      while (!stream.eol()) {
+        if (stream.next() === '"') break;
+      }
+      return "string";
+    }
+    if (stream.match(/^-?\d+(\.\d*)?([eE][-+]?\d+)?/)) return "number";
+    if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) {
+      return SCHLUESSEL.has(stream.current()) ? "keyword" : "variableName";
+    }
+    stream.next();
+    return null;
+  },
+  languageData: { commentTokens: { line: "#" } },
+});
+
+const stil = HighlightStyle.define([
+  { tag: tags.keyword, color: "var(--code-schluessel, #7a3e9d)", fontWeight: "600" },
+  { tag: tags.comment, color: "var(--code-kommentar, #6a737d)", fontStyle: "italic" },
+  { tag: tags.number, color: "var(--code-zahl, #005cc5)" },
+  { tag: tags.string, color: "var(--code-text, #22863a)" },
+]);
+
+function wortBei(state, pos) {
+  const zeile = state.doc.lineAt(pos);
+  const text = zeile.text;
+  let a = pos - zeile.from;
+  let b = a;
+  const teil = /[\p{L}\p{N}_.]/u;
+  while (a > 0 && teil.test(text[a - 1])) a--;
+  while (b < text.length && teil.test(text[b])) b++;
+  if (a === b) return null;
+  return { von: zeile.from + a, bis: zeile.from + b, wort: text.slice(a, b) };
+}
+
+function trennerVon(text) {
+  return text.includes("\r\n") ? "\r\n" : "\n";
+}
+
+function erzeuge(gast) {
+  let woerter = {};
+  let warten = null;
+  let letzteZeile = 0;
+  const trenner = new Compartment();
+
+  const melde = (name, detail) =>
+    gast.dispatchEvent(new CustomEvent(name, { detail, bubbles: false }));
+
+  const hinweis = hoverTooltip((view, pos) => {
+    const w = wortBei(view.state, pos);
+    if (!w) return null;
+    const text = woerter[w.wort] ?? woerter[w.wort.split(".").pop()];
+    if (!text) return null;
+    return {
+      pos: w.von,
+      end: w.bis,
+      above: true,
+      create() {
+        const dom = document.createElement("div");
+        dom.className = "wn-hinweis";
+        dom.textContent = text;
+        return { dom };
+      },
+    };
+  });
+
+  const zuhoeren = EditorView.updateListener.of((u) => {
+    if (u.docChanged) {
+      clearTimeout(warten);
+      warten = setTimeout(() => melde("wn-pause", u.state.sliceDoc()), PAUSE_MS);
+    }
+    if (u.selectionSet || u.docChanged) {
+      const zeile = u.state.doc.lineAt(u.state.selection.main.head).number;
+      if (zeile !== letzteZeile) {
+        letzteZeile = zeile;
+        melde("wn-marke", String(zeile));
+      }
+    }
+  });
+
+  const zustand = (text) =>
+    EditorState.create({
+      doc: text,
+      extensions: [
+        trenner.of(EditorState.lineSeparator.of(trennerVon(text))),
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        highlightActiveLine(),
+        drawSelection(),
+        history(),
+        lintGutter(),
+        wirknetzSprache,
+        syntaxHighlighting(stil),
+        highlightSelectionMatches(),
+        hinweis,
+        zuhoeren,
+        EditorState.tabSize.of(4),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+      ],
+    });
+
+  const view = new EditorView({ state: zustand(""), parent: gast });
+
+  gast.addEventListener("wn-text", (e) => {
+    const { text, behalten } = JSON.parse(e.detail);
+    if (behalten) {
+      // Neuer Text von außen in denselben Editor: als eine Änderung, damit Rückgängig
+      // und Rollstand bleiben.
+      const kopf = Math.min(view.state.selection.main.head, text.length);
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        selection: { anchor: Math.min(kopf, view.state.doc.length) },
+        effects: trenner.reconfigure(EditorState.lineSeparator.of(trennerVon(text))),
+      });
+      clearTimeout(warten);
+    } else {
+      view.setState(zustand(text));
+      letzteZeile = 0;
+    }
+  });
+
+  gast.addEventListener("wn-meldungen", (e) => {
+    const laenge = view.state.doc.length;
+    const liste = JSON.parse(e.detail).map((m) => ({
+      from: Math.min(m.von, laenge),
+      to: Math.min(Math.max(m.bis, m.von), laenge),
+      severity: m.art === "eigen" ? "error" : "warning",
+      markClass: m.art === "eigen" ? "wn-eigen" : "wn-folge",
+      message: m.satz,
+    }));
+    view.dispatch(setDiagnostics(view.state, liste));
+  });
+
+  gast.addEventListener("wn-woerter", (e) => {
+    woerter = JSON.parse(e.detail);
+  });
+
+  gast.addEventListener("wn-springe", (e) => {
+    const { zeile } = JSON.parse(e.detail);
+    const n = Math.max(1, Math.min(zeile, view.state.doc.lines));
+    const ort = view.state.doc.line(n).from;
+    view.dispatch({
+      selection: { anchor: ort },
+      effects: EditorView.scrollIntoView(ort, { y: "start", yMargin: 24 }),
+    });
+    letzteZeile = n;
+  });
+
+  gast.wnEditor = view;
+  melde("wn-bereit", "");
+}
+
+// Jedes Element mit data-wn-editor bekommt genau einen Editor, auch wenn die Oberfläche
+// es erst später einsetzt.
+function suche() {
+  for (const gast of document.querySelectorAll("[data-wn-editor]")) {
+    if (!gast.wnEditor) erzeuge(gast);
+  }
+}
+
+new MutationObserver(suche).observe(document.documentElement, { childList: true, subtree: true });
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", suche);
+} else {
+  suche();
+}

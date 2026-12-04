@@ -433,3 +433,50 @@ fn zeit_ebene_mit_60_elementen() {
         assert!(bestes < Duration::from_millis(5), "{bestes:?}");
     }
 }
+
+#[test]
+fn uebersicht_fuer_baum_und_hinweise() {
+    let b = bestand();
+    let u = b
+        .uebersicht(&protokoll::UebersichtAnfrage {
+            datei: p("getriebe_kette.wn"),
+            unter: None,
+        })
+        .unwrap();
+    assert_eq!(u.bausteine.len(), 1);
+    assert_eq!(u.bausteine[0].name, BausteinName::neu("Stufe"));
+    assert_eq!(u.bausteine[0].verwendungen, 2);
+    let teile: Vec<&str> = u.teile.iter().map(|t| t.pfad.als_str()).collect();
+    assert_eq!(teile, ["s1", "s2"]);
+    // Hinweise im Code: Größen der Bausteine mit Beschreibung, je Name einmal.
+    let t = u.groessen.iter().find(|g| g.name.als_str() == "T").unwrap();
+    assert_eq!(t.beschreibung, "Drehmoment am Ritzel");
+    let kinder = b
+        .uebersicht(&protokoll::UebersichtAnfrage {
+            datei: p("getriebe_kette.wn"),
+            unter: Some(TeilPfad::neu("s1")),
+        })
+        .unwrap();
+    assert!(kinder.teile.is_empty());
+    // Bibliothek: der Baustein ohne Verwendung, keine Teile.
+    let bib = b
+        .uebersicht(&protokoll::UebersichtAnfrage {
+            datei: p("bibliothek/stufe.wn"),
+            unter: None,
+        })
+        .unwrap();
+    assert_eq!(bib.bausteine.len(), 1);
+    assert!(bib.teile.is_empty());
+    let kran = b
+        .uebersicht(&protokoll::UebersichtAnfrage {
+            datei: p("kran_frueh.wn"),
+            unter: None,
+        })
+        .unwrap();
+    let q = kran
+        .groessen
+        .iter()
+        .find(|g| g.name.als_str() == "Q")
+        .unwrap();
+    assert_eq!(q.beschreibung, "Nutzlast");
+}
