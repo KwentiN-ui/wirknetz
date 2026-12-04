@@ -276,6 +276,8 @@ fn abnahme_4_geschachtelt() {
         })
         .collect();
     assert_eq!(pfade, ["p.i", "q.i"]);
+    assert_eq!(innen.eingesetzt_in(), [(aussen.id(), teil_i)]);
+    assert!(aussen.eingesetzt_in().is_empty());
     let teil_p = aussen.verwendungen()[0];
     let pi = innen.verwendungen()[0];
     assert_eq!(modell.teil_im_teil(teil_p, teil_i), Some(pi));

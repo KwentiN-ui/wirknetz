@@ -33,6 +33,7 @@ pub struct Baustein {
     fundort: Fundort,
     sichtbar: bool,
     verwendungen: Vec<TeilId>,
+    eingesetzt_in: Vec<(BausteinId, TeilId<Bausteinebene>)>,
 }
 
 impl Baustein {
@@ -42,6 +43,7 @@ impl Baustein {
             fundort,
             sichtbar,
             verwendungen: Vec::new(),
+            eingesetzt_in: Vec::new(),
         }
     }
 
@@ -80,6 +82,12 @@ impl Baustein {
     /// Die Beschreibung: das Netz des Bausteins auf der [`Bausteinebene`], abgefragt wie
     /// ein Modell. Stellen ([`Modell::stelle`]) liegen im Baustein; Elemente aus Teilen
     /// nennen dazu die Stelle der Teile in ihm.
+    ///
+    /// Das Netz enthält auch das Innere der Teile des Bausteins unter ihrem Pfad (`i.y`),
+    /// weil eigene Blöcke Ports darauf haben können; [`Modell::herkunft`] nennt dafür das
+    /// Teil. Die eigene Ebene, etwa zum Zeichnen, geben [`Baustein::groessen`],
+    /// [`Baustein::bloecke`], [`Baustein::auswahlen`] und [`Baustein::teile`], nicht
+    /// `beschreibung().groessen()`.
     #[must_use]
     pub fn beschreibung(&self) -> &Modell<Bausteinebene> {
         self.vorlage.modell()
@@ -145,6 +153,14 @@ impl Baustein {
     pub fn verwendungen(&self) -> &[TeilId] {
         &self.verwendungen
     }
+
+    /// Die Teile anderer Bausteine, die diesen einsetzen (direkt, nicht tiefer
+    /// geschachtelt): je der äußere Baustein und das Teil in seiner Beschreibung, in der
+    /// Reihenfolge der Bausteine. Unabhängig davon, ob das Modell den Baustein verwendet.
+    #[must_use]
+    pub fn eingesetzt_in(&self) -> &[(BausteinId, TeilId<Bausteinebene>)] {
+        &self.eingesetzt_in
+    }
 }
 
 impl Modell {
@@ -179,6 +195,15 @@ impl Modell {
         for (id, teil) in self.teile.iter() {
             if let Some(b) = bausteine.get_mut(teil.baustein_id) {
                 b.verwendungen.push(id);
+            }
+        }
+        let eingesetzt: Vec<(BausteinId, BausteinId, TeilId<Bausteinebene>)> = bausteine
+            .iter()
+            .flat_map(|(aussen, b)| b.teile().map(move |(t, k)| (k.baustein_id, aussen, t)))
+            .collect();
+        for (innen, aussen, teil) in eingesetzt {
+            if let Some(b) = bausteine.get_mut(innen) {
+                b.eingesetzt_in.push((aussen, teil));
             }
         }
         self.bausteine = bausteine;
