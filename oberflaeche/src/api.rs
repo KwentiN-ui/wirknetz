@@ -128,6 +128,18 @@ mod endpunkte {
         im_dienst(move |b| b.text(&anfrage)).await
     }
 
+    /// Bild einer Ebene (M18 A5): Elemente, Verbindungen und Lage einer Ebene, mit Frage
+    /// dazu die Werte je Verwendung.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn ebene_holen(
+        anfrage: protokoll::EbenenAnfrage,
+    ) -> Result<Result<protokoll::Ebenenbild, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.ebene(&anfrage)).await
+    }
+
     /// Text prüfen, ohne zu speichern.
     ///
     /// # Errors

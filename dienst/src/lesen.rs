@@ -45,6 +45,11 @@ impl Ordnerquelle<'_> {
     }
 }
 
+/// Die Datei, die `gelesen` mit `nutze "<relativ>"` meint, als Pfad im Modellordner.
+pub(crate) fn im_ordner_von(gelesen: &DateiPfad, relativ: &str) -> Option<DateiPfad> {
+    DateiPfad::neu(&format!("{}{relativ}", gelesen.ordner())).ok()
+}
+
 impl wirknetz_kern::Quelle for Ordnerquelle<'_> {
     fn text(&self, pfad: &str) -> Option<String> {
         let pfad = self.pfad(pfad)?;

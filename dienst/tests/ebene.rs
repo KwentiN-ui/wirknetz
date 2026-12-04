@@ -1,0 +1,435 @@
+//! Bild einer Ebene (M18 A5): oberste Ebene und Bausteine, Lage ohne Überdeckung und ohne
+//! Zufall, Werte einer Frage je Verwendung, Fenster, Grenzen und Zeit.
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+use dienst::{Bestand, Quelle};
+use protokoll::{
+    BausteinName, DateiPfad, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt,
+    Ebenenlage, Ebenenwahl, Eintrag, Elementwert, Frage, GRENZE_EBENE, GroesseName, Kasten,
+    ModellName, Rolle, TeilPfad, Verbindungsart,
+};
+
+const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
+const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
+const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
+const KETTE_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
+
+fn p(text: &str) -> DateiPfad {
+    DateiPfad::neu(text).unwrap()
+}
+
+fn bestand() -> Bestand {
+    Bestand::aus_dateien([
+        (p("getriebe_kette.wn"), Quelle::Text(KETTE.into())),
+        (p("kran_frueh.wn"), Quelle::Text(KRAN.into())),
+        (p("bibliothek/stufe.wn"), Quelle::Text(STUFE.into())),
+        (p("kette_mit_nutze.wn"), Quelle::Text(KETTE_NUTZE.into())),
+    ])
+}
+
+fn anfrage(datei: &str, ebene: Ebenenwahl) -> EbenenAnfrage {
+    EbenenAnfrage {
+        datei: p(datei),
+        ebene,
+        fenster: None,
+        frage: None,
+    }
+}
+
+fn stufe() -> Ebenenwahl {
+    Ebenenwahl::Baustein(BausteinName::neu("Stufe"))
+}
+
+fn lage(bild: &Ebenenbild) -> &Ebenenlage {
+    match &bild.inhalt {
+        Ebeneninhalt::Lage(l) => l,
+        anders => panic!("keine Lage: {anders:?}"),
+    }
+}
+
+fn schneidet(a: &Kasten, b: &Kasten) -> bool {
+    a.x < b.x + b.breite && b.x < a.x + a.breite && a.y < b.y + b.hoehe && b.y < a.y + a.hoehe
+}
+
+/// Keine zwei Kästen überdecken sich, alle liegen in der Lage.
+fn ohne_ueberdeckung(l: &Ebenenlage) {
+    for (i, a) in l.knoten.iter().enumerate() {
+        let k = &a.kasten;
+        assert!(k.x >= 0.0 && k.y >= 0.0, "{k:?}");
+        assert!(
+            k.x + k.breite <= l.breite && k.y + k.hoehe <= l.hoehe,
+            "{k:?}"
+        );
+        for b in l.knoten.iter().skip(i + 1) {
+            assert!(
+                !schneidet(k, &b.kasten),
+                "{:?} überdeckt {:?}",
+                a.element,
+                b.element
+            );
+        }
+    }
+}
+
+fn zahl(l: &Ebenenlage, art: fn(&Ebenenelement) -> bool) -> usize {
+    l.knoten.iter().filter(|k| art(&k.element)).count()
+}
+
+fn ist_teil(e: &Ebenenelement) -> bool {
+    matches!(e, Ebenenelement::Teil { .. })
+}
+fn ist_block(e: &Ebenenelement) -> bool {
+    matches!(e, Ebenenelement::Block(_))
+}
+fn ist_groesse(e: &Ebenenelement) -> bool {
+    matches!(e, Ebenenelement::Groesse(_))
+}
+
+#[test]
+fn oberste_ebene_der_kette() {
+    let b = bestand();
+    let bild = b
+        .ebene(&anfrage("getriebe_kette.wn", Ebenenwahl::Oberste))
+        .unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    assert_eq!(zahl(l, ist_teil), 2);
+    let bloecke: Vec<&str> = l
+        .knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Block(b) => Some(b.name.name().als_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bloecke, ["Drehzahl 1-2"]);
+    // Die Teile mit Baustein, Zahl der Verwendungen und Übergaben.
+    for k in &l.knoten {
+        if let Ebenenelement::Teil {
+            baustein,
+            verwendungen,
+            gleichgesetzt,
+            ..
+        } = &k.element
+        {
+            assert_eq!(baustein.als_str(), "Stufe");
+            assert_eq!(*verwendungen, 2);
+            assert!(gleichgesetzt.iter().any(|g| g.innen == "alpha"));
+        }
+    }
+    // Beschreibung, Einheit und Art je Größe.
+    let n2 = l
+        .knoten
+        .iter()
+        .find_map(|k| match &k.element {
+            Ebenenelement::Groesse(g) if g.name.als_str() == "n2" => Some(g),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(n2.beschreibung, "Drehzahl der Zwischenwelle");
+    assert_eq!(n2.einheit, "1/s");
+    // Der Block verwendet n2 und die Größen von s1: Port zu n2 und zum Teil s1.
+    let ports = l
+        .verbindungen
+        .iter()
+        .filter(|v| v.art == Verbindungsart::Port)
+        .count();
+    assert_eq!(ports, 2);
+    assert!(
+        l.verbindungen
+            .iter()
+            .any(|v| matches!(&v.art, Verbindungsart::Uebergabe { innen } if innen == "n"))
+    );
+    assert_eq!(bild.kopf.zeilen.erste, 1);
+    assert!(bild.kopf.verwendungen.is_empty());
+}
+
+#[test]
+fn ebene_stufe_zweimal_dieselbe_lage() {
+    let b = bestand();
+    let bild = b.ebene(&anfrage("getriebe_kette.wn", stufe())).unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    // Wie in M17: 35 Größen und 25 Blöcke auf der eigenen Ebene.
+    assert_eq!((zahl(l, ist_groesse), zahl(l, ist_block)), (35, 25));
+    assert_eq!(
+        bild.kopf.verwendungen,
+        [TeilPfad::neu("s1"), TeilPfad::neu("s2")]
+    );
+    assert_eq!(bild.kopf.datei, p("getriebe_kette.wn"));
+    assert_eq!(bild.kopf.zeilen.erste, 6);
+    assert_eq!(bild.kopf.zeilen.letzte, 70);
+    // Die Größe n trägt ihre Beschreibung; die Zeile führt in den Text.
+    let n = l
+        .knoten
+        .iter()
+        .find(|k| matches!(&k.element, Ebenenelement::Groesse(g) if g.name.als_str() == "n"))
+        .unwrap();
+    assert_eq!(n.zeilen.erste, 8);
+    // Zweimal angefragt, einmal aus einem neuen Bestand: dieselbe Lage.
+    assert_eq!(
+        b.ebene(&anfrage("getriebe_kette.wn", stufe())).unwrap(),
+        bild
+    );
+    assert_eq!(
+        bestand()
+            .ebene(&anfrage("getriebe_kette.wn", stufe()))
+            .unwrap(),
+        bild
+    );
+}
+
+#[test]
+fn bibliothek_allein_und_ihre_verwendungen() {
+    let b = bestand();
+    let bild = b.ebene(&anfrage("bibliothek/stufe.wn", stufe())).unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    assert_eq!((zahl(l, ist_groesse), zahl(l, ist_block)), (35, 25));
+    assert!(bild.kopf.verwendungen.is_empty());
+    assert_eq!(bild.kopf.datei, p("bibliothek/stufe.wn"));
+    let alle: Vec<(&str, &str)> = bild
+        .kopf
+        .alle_verwendungen
+        .iter()
+        .map(|v| (v.modell.als_str(), v.pfad.als_str()))
+        .collect();
+    assert_eq!(alle, [("kette_mit_nutze", "s1"), ("kette_mit_nutze", "s2")]);
+    // Aus dem nutzenden Modell geöffnet: der Baustein steht in der Bibliothek.
+    let genutzt = b.ebene(&anfrage("kette_mit_nutze.wn", stufe())).unwrap();
+    assert_eq!(genutzt.kopf.datei, p("bibliothek/stufe.wn"));
+    assert_eq!(genutzt.kopf.verwendungen.len(), 2);
+    assert_eq!(lage(&genutzt).knoten, l.knoten);
+    // Mit Frage gibt es ohne Verwendung keine Werte.
+    let mit_frage = EbenenAnfrage {
+        frage: Some(Frage {
+            modell: ModellName::neu("bibliothek/stufe"),
+            ..frage()
+        }),
+        ..anfrage("bibliothek/stufe.wn", stufe())
+    };
+    let werte = b.ebene(&mit_frage).unwrap().werte.unwrap();
+    assert!(werte.is_err() || werte.unwrap().is_empty());
+}
+
+#[test]
+fn kran_flach_mit_23_bloecken() {
+    let bild = bestand()
+        .ebene(&anfrage("kran_frueh.wn", Ebenenwahl::Oberste))
+        .unwrap();
+    let l = lage(&bild);
+    ohne_ueberdeckung(l);
+    assert_eq!(zahl(l, ist_block), 23);
+}
+
+/// Die Frage aus M9: erste Stufe aus `AP2_Stufe1`, zweite mit eigenen Werten, gesucht die
+/// Pressung beider Stufen.
+fn frage() -> Frage {
+    let bekannt = [
+        ("s1.T", "205.0593"),
+        ("s1.n", "25"),
+        ("s1.z1", "21"),
+        ("s1.z2", "60"),
+        ("s1.m", "0.003"),
+        ("s1.a", "0.125"),
+        ("s1.bw", "0.035"),
+        ("s1.KHb", "1.7"),
+        ("s1.fK", "290.58"),
+        ("alpha", "0.3490658503988659"),
+        ("KA", "1.1"),
+        ("ZE", "0.1898"),
+        ("sigHzul", "1200"),
+        ("x_max", "1.5"),
+        ("s2.T", "585.9"),
+        ("s2.z1", "21"),
+        ("s2.z2", "60"),
+        ("s2.m", "0.004"),
+        ("s2.a", "0.165"),
+        ("s2.bw", "0.045"),
+        ("s2.KHb", "1.7"),
+        ("s2.fK", "290.58"),
+    ];
+    let mut groessen: Vec<Eintrag> = bekannt
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).into()),
+        })
+        .collect();
+    for g in ["s1.sigH1", "s2.sigH1"] {
+        groessen.push(Eintrag {
+            groesse: GroesseName::neu(g),
+            rolle: Rolle::Gesucht,
+        });
+    }
+    Frage {
+        modell: ModellName::neu("getriebe_kette"),
+        groessen,
+        nachweise: vec![],
+        start: Some(protokoll::PunktName::neu("AP2_Stufe1")),
+        zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
+    }
+}
+
+#[test]
+fn mit_frage_die_werte_beider_verwendungen() {
+    let b = bestand();
+    let ohne = b.ebene(&anfrage("getriebe_kette.wn", stufe())).unwrap();
+    let bild = b
+        .ebene(&EbenenAnfrage {
+            frage: Some(frage()),
+            ..anfrage("getriebe_kette.wn", stufe())
+        })
+        .unwrap();
+    // Die Lage ändert sich durch die Frage nicht.
+    assert_eq!(bild.inhalt, ohne.inhalt);
+    let l = lage(&bild);
+    let nr = |name: &str| {
+        l.knoten
+            .iter()
+            .position(
+                |k| matches!(&k.element, Ebenenelement::Groesse(g) if g.name.als_str() == name),
+            )
+            .and_then(protokoll::KnotenNr::aus_stelle)
+            .unwrap()
+    };
+    let werte = bild.werte.clone().unwrap().unwrap();
+    assert_eq!(werte.len(), 2);
+    let wert = |i: usize, name: &str| {
+        werte[i]
+            .werte
+            .iter()
+            .find(|(k, _)| *k == nr(name))
+            .map(|(_, w)| w.clone())
+    };
+    assert_eq!(werte[0].pfad, TeilPfad::neu("s1"));
+    assert_eq!(werte[1].pfad, TeilPfad::neu("s2"));
+    assert_eq!(
+        wert(0, "T"),
+        Some(Elementwert::Bekannt {
+            wert: "205.0593".into()
+        })
+    );
+    assert_eq!(
+        wert(1, "T"),
+        Some(Elementwert::Bekannt {
+            wert: "585.9".into()
+        })
+    );
+    // Übergeben: alpha steht in beiden Verwendungen für dieselbe Größe außen.
+    assert_eq!(wert(0, "alpha"), wert(1, "alpha"));
+    let gesucht = |i| match wert(i, "sigH1") {
+        Some(Elementwert::Gesucht { wert: Some(w) }) => w,
+        anders => panic!("{anders:?}"),
+    };
+    assert!(gesucht(0) > 0.0 && gesucht(1) > 0.0);
+    assert!(
+        (gesucht(0) - gesucht(1)).abs() > 1.0,
+        "Werte von s1 und s2 verschieden"
+    );
+}
+
+#[test]
+fn fenster_zeigt_einen_ausschnitt_derselben_lage() {
+    let b = bestand();
+    let ganz = b.ebene(&anfrage("getriebe_kette.wn", stufe())).unwrap();
+    let ganz = lage(&ganz);
+    let fenster = Kasten {
+        x: 0.0,
+        y: 0.0,
+        breite: ganz.breite / 2.0,
+        hoehe: ganz.hoehe / 2.0,
+    };
+    let bild = b
+        .ebene(&EbenenAnfrage {
+            fenster: Some(fenster),
+            ..anfrage("getriebe_kette.wn", stufe())
+        })
+        .unwrap();
+    let l = lage(&bild);
+    assert_eq!((l.breite, l.hoehe), (ganz.breite, ganz.hoehe));
+    assert!(!l.knoten.is_empty() && l.ausserhalb > 0);
+    assert_eq!(l.knoten.len() + l.ausserhalb, ganz.knoten.len());
+    for k in &l.knoten {
+        assert!(schneidet(&k.kasten, &fenster));
+        assert!(ganz.knoten.contains(k), "dieselbe Lage wie ohne Fenster");
+    }
+    assert!(!l.stummel.is_empty());
+    for s in &l.stummel {
+        assert!(!schneidet(&s.aussen, &fenster));
+        assert!(l.knoten(s.innen).is_some());
+    }
+}
+
+/// Ein Modell aus `n` Größen ohne Blöcke.
+fn flach(n: usize) -> String {
+    let mut text = String::new();
+    for i in 0..n {
+        let _ = writeln!(text, "groesse x{i} [1]");
+    }
+    text
+}
+
+#[test]
+fn grenzen_und_fehler() {
+    let b = bestand();
+    assert_eq!(
+        b.ebene(&anfrage("gibt_es_nicht.wn", Ebenenwahl::Oberste)),
+        Err(EbenenFehler::UnbekannteDatei {
+            datei: p("gibt_es_nicht.wn")
+        })
+    );
+    assert!(matches!(
+        b.ebene(&anfrage(
+            "getriebe_kette.wn",
+            Ebenenwahl::Baustein(BausteinName::neu("Fehlt"))
+        )),
+        Err(EbenenFehler::UnbekannterBaustein { .. })
+    ));
+    // Eine flache Ebene über der Grenze: keine Lage, nur die Zahl.
+    let gross = flach(GRENZE_EBENE + 1);
+    let b = Bestand::aus_dateien([(p("gross.wn"), Quelle::Text(gross))]);
+    let bild = b.ebene(&anfrage("gross.wn", Ebenenwahl::Oberste)).unwrap();
+    assert_eq!(
+        bild.inhalt,
+        Ebeneninhalt::EbeneZuGross {
+            elemente: GRENZE_EBENE + 1,
+            grenze: GRENZE_EBENE
+        }
+    );
+    // Unter der Grenze der Ebene, aber über der des Bilds: Zahlen und Ausdehnung.
+    let mittel = flach(400);
+    let b = Bestand::aus_dateien([(p("mittel.wn"), Quelle::Text(mittel))]);
+    let bild = b.ebene(&anfrage("mittel.wn", Ebenenwahl::Oberste)).unwrap();
+    assert!(matches!(
+        bild.inhalt,
+        Ebeneninhalt::ZuGross { elemente: 400, breite, hoehe, .. } if breite > 0.0 && hoehe > 0.0
+    ));
+}
+
+/// A6: Bild einer Ebene mit 60 Elementen unter 5 ms (Release), gerechnet ohne gemerkte
+/// Lage.
+#[test]
+fn zeit_ebene_mit_60_elementen() {
+    let mut bestes = Duration::MAX;
+    for _ in 0..5 {
+        let b = bestand();
+        let beginn = Instant::now();
+        let bild = b.ebene(&anfrage("getriebe_kette.wn", stufe())).unwrap();
+        bestes = bestes.min(beginn.elapsed());
+        assert_eq!(lage(&bild).knoten.len(), 60);
+    }
+    println!("Bild der Ebene Stufe (60 Elemente): {bestes:.2?}");
+    if !cfg!(debug_assertions) {
+        assert!(bestes < Duration::from_millis(5), "{bestes:?}");
+    }
+}

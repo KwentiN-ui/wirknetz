@@ -45,6 +45,9 @@ pub(crate) struct Geladen {
     suchtext_groessen: Vec<String>,
     /// Ungleichungs-Blöcke mit Name und Formel in Kleinbuchstaben.
     suchtext_nachweise: Vec<(BlockId, String)>,
+    /// Gerechnete Lagen der Ebenen dieses Modells; sie hängen nur vom Modell ab und
+    /// gelten, solange es gilt.
+    pub(crate) lagen: crate::ebene::Lagen,
 }
 
 impl Geladen {
@@ -97,6 +100,7 @@ impl Geladen {
             gebaut,
             suchtext_groessen,
             suchtext_nachweise,
+            lagen: crate::ebene::Lagen::default(),
         }
     }
 

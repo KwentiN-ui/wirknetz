@@ -10,8 +10,8 @@ use protokoll::{
     Stufenzeile, TeilName, Wahl, ZeilenName,
 };
 use wirknetz_kern::{
-    Ausdruck, AuswahlId, BlockId, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell, Stufengrenze,
-    Vergleichsart, Zusatzblock, Zusatzinhalt,
+    Ausdruck, AuswahlId, BlockId, Ebene, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell,
+    Stufengrenze, Vergleichsart, Zusatzblock, Zusatzinhalt,
 };
 
 /// Herkunft auf der Leitung: Namen der Teile statt ihrer Kennungen.
@@ -29,8 +29,15 @@ pub(crate) fn herkunft(modell: &Modell, h: wirknetz_kern::Herkunft<'_>) -> Herku
 
 /// Angaben zu einer Größe, `None` bei fremder Kennung.
 pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo> {
-    let groesse = modell.groesse(id)?;
-    Some(GroesseInfo {
+    Some(groesse_angaben(
+        modell.groesse(id)?,
+        herkunft(modell, modell.herkunft(id)?),
+    ))
+}
+
+/// Angaben zu einer Größe jeder Ebene mit gegebener Herkunft.
+pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkunft) -> GroesseInfo {
+    GroesseInfo {
         name: GroesseName::neu(groesse.name()),
         einheit: groesse.einheit().to_owned(),
         art: match groesse.art() {
@@ -45,13 +52,13 @@ pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo
             oben: b.obere(),
         }),
         wertart: wertart(groesse.wertart()),
-        herkunft: herkunft(modell, modell.herkunft(id)?),
+        herkunft,
         menge: match groesse.wertemenge() {
             wirknetz_kern::Wertemenge::Stetig => protokoll::Wertemenge::Stetig,
             wirknetz_kern::Wertemenge::Ganz => protokoll::Wertemenge::Ganz,
             wirknetz_kern::Wertemenge::Liste(werte) => protokoll::Wertemenge::Liste(werte.to_vec()),
         },
-    })
+    }
 }
 
 /// Angaben zu einer Zusatzgröße der Frage: wie eine Größe direkt im Modell.
@@ -77,7 +84,7 @@ pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInf
 }
 
 /// Eine Wahl auf der Leitung, `None` bei fremder Kennung.
-pub(crate) fn wahl(modell: &Modell, w: wirknetz_kern::Zeilenwahl) -> Option<Wahl> {
+pub(crate) fn wahl<E: Ebene>(modell: &Modell<E>, w: wirknetz_kern::Zeilenwahl<E>) -> Option<Wahl> {
     let auswahl = modell.auswahl(w.auswahl)?;
     Some(Wahl {
         auswahl: AuswahlName::neu(auswahl.name()),
@@ -86,7 +93,7 @@ pub(crate) fn wahl(modell: &Modell, w: wirknetz_kern::Zeilenwahl) -> Option<Wahl
 }
 
 /// Angaben zu einer Auswahl, beim Katalog mit Tabelle; `None` bei fremder Kennung.
-pub(crate) fn auswahl_info(modell: &Modell, id: AuswahlId) -> Option<AuswahlInfo> {
+pub(crate) fn auswahl_info<E: Ebene>(modell: &Modell<E>, id: AuswahlId<E>) -> Option<AuswahlInfo> {
     let auswahl = modell.auswahl(id)?;
     let katalog = modell
         .kataloge()
@@ -143,9 +150,19 @@ pub(crate) fn wertart(w: wirknetz_kern::Wertart) -> protokoll::Wertart {
 
 /// Angaben zu einem Block mit seinem Inhalt als Text, `None` bei fremder Kennung.
 pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
+    let herkunft = herkunft(modell, modell.block_herkunft(id)?);
+    block_angaben(modell, id, herkunft)
+}
+
+/// Angaben zu einem Block jeder Ebene mit gegebener Herkunft, `None` bei fremder Kennung.
+pub(crate) fn block_angaben<E: Ebene>(
+    modell: &Modell<E>,
+    id: BlockId<E>,
+    herkunft: Herkunft,
+) -> Option<BlockInfo> {
     let block = modell.block(id)?;
-    let name = |g: GroesseId| modell.name(g).unwrap_or("?");
-    let liste = |gs: &[GroesseId]| gs.iter().map(|g| name(*g)).collect::<Vec<_>>().join(", ");
+    let name = |g: GroesseId<E>| modell.name(g).unwrap_or("?");
+    let liste = |gs: &[GroesseId<E>]| gs.iter().map(|g| name(*g)).collect::<Vec<_>>().join(", ");
     let (form, formel) = match block.inhalt() {
         Inhalt::Abhaengigkeit { ports } => (
             BlockForm::Abhaengigkeit,
@@ -233,7 +250,7 @@ pub(crate) fn block_info(modell: &Modell, id: BlockId) -> Option<BlockInfo> {
         form,
         formel,
         inhalt,
-        herkunft: herkunft(modell, modell.block_herkunft(id)?),
+        herkunft,
     })
 }
 
@@ -285,7 +302,7 @@ pub(crate) fn zusatz_info(modell: &Modell, block: &Zusatzblock) -> BlockInfo {
     }
 }
 
-fn faelle_text(modell: &Modell, faelle: &Faelle) -> String {
+fn faelle_text<E: Ebene>(modell: &Modell<E>, faelle: &Faelle<E>) -> String {
     faelle
         .faelle()
         .iter()
@@ -302,7 +319,10 @@ fn faelle_text(modell: &Modell, faelle: &Faelle) -> String {
 }
 
 /// Ein Vergleich der Bedingung eines Falls auf der Leitung.
-pub(crate) fn fallvergleich(modell: &Modell, v: &wirknetz_kern::Fallvergleich) -> Fallvergleich {
+pub(crate) fn fallvergleich<E: Ebene>(
+    modell: &Modell<E>,
+    v: &wirknetz_kern::Fallvergleich<E>,
+) -> Fallvergleich {
     Fallvergleich {
         links: formel(modell, &v.links),
         art: match v.art {
@@ -316,7 +336,7 @@ pub(crate) fn fallvergleich(modell: &Modell, v: &wirknetz_kern::Fallvergleich) -
 }
 
 /// Gleichung eines Falls als Text.
-pub(crate) fn fallgleichung(modell: &Modell, fall: &Fall) -> String {
+pub(crate) fn fallgleichung<E: Ebene>(modell: &Modell<E>, fall: &Fall<E>) -> String {
     format!(
         "{} = {}",
         formel(modell, fall.links()),
@@ -324,8 +344,8 @@ pub(crate) fn fallgleichung(modell: &Modell, fall: &Fall) -> String {
     )
 }
 
-fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
-    let name = |g: GroesseId| GroesseName::neu(modell.name(g).unwrap_or("?"));
+fn faelle_inhalt<E: Ebene>(modell: &Modell<E>, faelle: &Faelle<E>) -> Blockinhalt {
+    let name = |g: GroesseId<E>| GroesseName::neu(modell.name(g).unwrap_or("?"));
     // Zeile i der Stufentabelle bildet Fall i des Fallblocks.
     let stufen =
         faelle.stufentabelle().map(|t| StufenInfo {
@@ -375,8 +395,8 @@ fn faelle_inhalt(modell: &Modell, faelle: &Faelle) -> Blockinhalt {
     }
 }
 
-fn kennlinie_info(modell: &Modell, k: &Kennlinie) -> KennlinieInfo {
-    let name = |g: GroesseId| GroesseName::neu(modell.name(g).unwrap_or("?"));
+fn kennlinie_info<E: Ebene>(modell: &Modell<E>, k: &Kennlinie<E>) -> KennlinieInfo {
+    let name = |g: GroesseId<E>| GroesseName::neu(modell.name(g).unwrap_or("?"));
     let (von, bis) = k.bereich();
     let (unten, oben) = k.wertebereich();
     KennlinieInfo {
@@ -411,7 +431,7 @@ pub(crate) fn skizze(stellen: &[f64], werte: &[f64]) -> Vec<Stuetzpunkt> {
 }
 
 /// Bindungsstärke eines Ausdrucks: je höher, desto weniger Klammern braucht er.
-fn rang(a: &Ausdruck) -> u8 {
+fn rang<E: Ebene>(a: &Ausdruck<E>) -> u8 {
     match a {
         Ausdruck::Zahl(x) if *x < 0.0 => 3,
         Ausdruck::Zahl(_)
@@ -428,13 +448,13 @@ fn rang(a: &Ausdruck) -> u8 {
 }
 
 /// Formel als Text in der Schreibweise des Textformats, Klammern nur wo nötig.
-pub(crate) fn formel(modell: &Modell, a: &Ausdruck) -> String {
+pub(crate) fn formel<E: Ebene>(modell: &Modell<E>, a: &Ausdruck<E>) -> String {
     let mut text = String::new();
     schreibe(modell, a, &mut text);
     text
 }
 
-fn teil(modell: &Modell, a: &Ausdruck, mindestens: u8, text: &mut String) {
+fn teil<E: Ebene>(modell: &Modell<E>, a: &Ausdruck<E>, mindestens: u8, text: &mut String) {
     if rang(a) < mindestens {
         text.push('(');
         schreibe(modell, a, text);
@@ -444,12 +464,13 @@ fn teil(modell: &Modell, a: &Ausdruck, mindestens: u8, text: &mut String) {
     }
 }
 
-fn schreibe(modell: &Modell, a: &Ausdruck, text: &mut String) {
-    let zwei = |text: &mut String, l: &Ausdruck, op: &str, r: &Ausdruck, links: u8, rechts: u8| {
-        teil(modell, l, links, text);
-        text.push_str(op);
-        teil(modell, r, rechts, text);
-    };
+fn schreibe<E: Ebene>(modell: &Modell<E>, a: &Ausdruck<E>, text: &mut String) {
+    let zwei =
+        |text: &mut String, l: &Ausdruck<E>, op: &str, r: &Ausdruck<E>, links: u8, rechts: u8| {
+            teil(modell, l, links, text);
+            text.push_str(op);
+            teil(modell, r, rechts, text);
+        };
     match a {
         Ausdruck::Zahl(x) => {
             let _ = write!(text, "{x}");
