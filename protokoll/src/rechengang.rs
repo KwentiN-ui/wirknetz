@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::antwort::{Einfluss, Liste, Verzeichnis, Wertart};
 use crate::fall::{Fallwahl, Segmentwahl};
 use crate::frage::Frage;
-use crate::kennung::{Blockkennung, GroesseName};
+use crate::kennung::{Blockkennung, GroesseName, PunktName};
 
 /// Schlüssel der aufgeklappten Rechengänge im Abfrageteil der Arbeitsseite, Wert der Name
 /// der gesuchten Größe (mehrfach).
@@ -70,6 +70,26 @@ pub enum Gueltigkeit {
         segmente: Vec<Segmentwahl>,
         /// Zusätzlich nur auf dem Ast des Orts.
         ast_des_orts: bool,
+    },
+    /// Nur nahe dem Bezug der Frage: Die Formel stammt aus einem Stärke-Block oder enthält
+    /// einen solchen Schritt; das Potenzgesetz ist eine Näherung um den Bezug.
+    NaheBezug {
+        /// Der Bezug, der Punkt der Frage.
+        bezug: Option<PunktName>,
+        /// Zusätzlich nur in diesen Fällen.
+        faelle: Vec<Fallwahl>,
+        /// Zusätzlich nur in diesen Segmenten.
+        segmente: Vec<Segmentwahl>,
+        /// Zusätzlich nur auf dem Ast des Orts.
+        ast_des_orts: bool,
+    },
+    /// Nur für die Wahl des Orts: Die Formel stammt aus einer Katalogspalte oder enthält
+    /// einen solchen Schritt; mit einer anderen Zeile gilt ein anderer Wert.
+    FuerDieWahl {
+        /// Die Wahlen, in der Reihenfolge des Rechengangs, mindestens eine.
+        wahlen: Vec<crate::Wahl>,
+        /// Was außerdem gilt; nie selbst `FuerDieWahl`.
+        dazu: Box<Gueltigkeit>,
     },
 }
 

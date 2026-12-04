@@ -1,0 +1,262 @@
+//! Frühe Auslegung in der Antwort: Kennzeichnung eines Werts auf Stärke, Ergebnis ohne Zahl
+//! mit Tendenzen, „Was fehlt für Zahlen“. Grundsatz: Eine Antwort ist nie genauer als ihr
+//! schwächster Block, und man sieht das auf den ersten Blick.
+
+use leptos::prelude::*;
+use protokoll::{
+    Antwort, BlockForm, BlockInfo, Blockkennung, Ergebnis, GroesseName, NichtBewertet, OhneZahl,
+    PunktName, Tendenz, Verzeichnis, Wissensform,
+};
+
+use crate::arbeit::Hervor;
+use crate::teile::{blockname, groessenname};
+
+/// Wie viele Blöcke ein Satz höchstens nennt; der Rest als „…“.
+const GENANNT: usize = 4;
+
+/// Hinweis zu einem Wert, der eine Näherung um den Bezug ist; `None` für einen vollen Verlauf.
+pub(crate) fn kennzeichnung(
+    e: &Ergebnis,
+    bezug: Option<&PunktName>,
+    v: &Verzeichnis,
+) -> Option<AnyView> {
+    let k = &e.kennzeichnung;
+    if !k.ist_naeherung() {
+        return None;
+    }
+    let um = bezug.map_or_else(
+        || "Näherung um den Bezug".to_owned(),
+        |p| format!("Näherung um den Punkt {p}"),
+    );
+    let form = k.form.name();
+    Some(
+        view! {
+            <p class="kennzeichnung">
+                {format!("{um}, über {form}-Blöcke: ")}
+                {block_liste(&k.bloecke, v)}
+            </p>
+        }
+        .into_any(),
+    )
+}
+
+/// Satz zum Verlauf eines Werts auf Stärke: Die Kurve ist eine Näherung um den Bezug.
+pub(crate) fn naeherung_text(e: &Ergebnis, bezug: Option<&PunktName>) -> Option<String> {
+    e.kennzeichnung.ist_naeherung().then(|| {
+        let um = bezug.map_or_else(|| "den Bezug".to_owned(), |p| format!("den Punkt {p}"));
+        format!(
+            "Näherung um {um}: Die Kurve folgt dem Potenzgesetz der Stärke-Blöcke und wird mit dem Abstand vom Bezug ungenauer."
+        )
+    })
+}
+
+/// Satz zu einem gewählten Nachweis, der nicht bewertet ist.
+pub(crate) fn nicht_bewertet_satz(n: &NichtBewertet) -> String {
+    let warum = if n.ohne_zahl.is_empty() {
+        "solange im Ausschnitt ein Block unterhalb von Stärke liegt".to_owned()
+    } else {
+        let namen: Vec<&str> = n.ohne_zahl.iter().map(GroesseName::als_str).collect();
+        format!(
+            "solange eine gesuchte Größe keine Zahl hat ({})",
+            namen.join(", ")
+        )
+    };
+    format!("{}: nicht bewertet, {warum}.", n.nachweis.name())
+}
+
+/// Ein Ergebnis ohne Zahl: der Satz, warum, und je bekannter Größe die Tendenz.
+pub(crate) fn ohne_zahl(o: &OhneZahl, v: &Verzeichnis) -> AnyView {
+    let formen = formen(&o.wegen, v);
+    let zeilen = o
+        .tendenzen
+        .eintraege()
+        .iter()
+        .map(|t| {
+            let (richtung, satz) = tendenz(&t.tendenz, &t.bekannt, &o.gesucht, v);
+            view! {
+                <tr>
+                    <td class="name">{groessenname(&t.bekannt, v)}</td>
+                    <td>{richtung}</td>
+                    <td class="satz">{satz}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let gezeigt = o.tendenzen.eintraege().len();
+    let gesamt = o.tendenzen.gesamt();
+    view! {
+        <p class="ergebnis ohne-zahl">
+            {groessenname(&o.gesucht, v)}
+            ": keine Zahl, weil: "
+            {block_liste(&o.wegen, v)}
+            {format!(" ({formen})")}
+        </p>
+        <table class="tendenzen">
+            <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Satz"</th></tr></thead>
+            <tbody>{zeilen}</tbody>
+        </table>
+        <crate::teile::Rest gezeigt gesamt/>
+        <p class="rest">
+            {format!(
+                "Waage, Stützen, Rechengang und Verlauf gibt es für {} nicht: Ohne Zahl hat sie keine Ableitung.",
+                o.gesucht
+            )}
+        </p>
+    }
+    .into_any()
+}
+
+/// Richtung und Satz einer Tendenz.
+fn tendenz(
+    t: &Tendenz,
+    bekannt: &GroesseName,
+    gesucht: &GroesseName,
+    v: &Verzeichnis,
+) -> (&'static str, AnyView) {
+    match t {
+        Tendenz::Steigt => (
+            "steigt",
+            format!("Mehr {bekannt} gibt mehr {gesucht}, wie viel sagt erst eine Stärke.")
+                .into_any(),
+        ),
+        Tendenz::Faellt => (
+            "fällt",
+            format!("Mehr {bekannt} gibt weniger {gesucht}, wie viel sagt erst eine Stärke.")
+                .into_any(),
+        ),
+        Tendenz::KeinEinfluss => (
+            "kein Einfluss",
+            format!("{bekannt} wirkt nicht auf {gesucht}.").into_any(),
+        ),
+        Tendenz::Gegenlaeufig { steigend, fallend } => (
+            "gegenläufig",
+            view! {
+                "steigt über " {block_liste(steigend, v)}
+                "; fällt über " {block_liste(fallend, v)}
+            }
+            .into_any(),
+        ),
+        Tendenz::Offen { wegen } => (
+            "offen",
+            view! { "offen wegen " {block_liste(wegen, v)} }.into_any(),
+        ),
+    }
+}
+
+/// Abschnitt „Was fehlt für Zahlen“: die Blöcke unterhalb von Stärke mit ihrer heutigen
+/// Form; `None`, wenn jede gesuchte Größe eine Zahl hat.
+pub(crate) fn heben_abschnitt(antwort: &Antwort) -> Option<AnyView> {
+    if antwort.heben.is_empty() {
+        return None;
+    }
+    let v = &antwort.verzeichnis;
+    let zeilen = antwort
+        .heben
+        .iter()
+        .map(|b| {
+            let info = v.block(b.name());
+            view! {
+                <li>
+                    {block_knopf(b, v)}
+                    {info.map(|i| view! { {format!(" ({}): ", i.form.wissensform().name())} {blockinhalt(i)} })}
+                </li>
+            }
+        })
+        .collect_view();
+    Some(
+        view! {
+            <h3>"Was fehlt für Zahlen"</h3>
+            <p class="rest">"Diese Blöcke müssten mindestens eine Stärke sein, damit jede gesuchte Größe eine Zahl bekommt:"</p>
+            <ul class="heben">{zeilen}</ul>
+        }
+        .into_any(),
+    )
+}
+
+/// Inhalt eines Blocks in seiner Wissensform: Waage als `a, b | c` mit dem Satz dazu,
+/// Stärke als Potenzprodukt, Abhängigkeit als Liste, sonst die Formel.
+pub(crate) fn blockinhalt(info: &BlockInfo) -> AnyView {
+    let ohne = |wort: &str| {
+        info.formel
+            .strip_prefix(wort)
+            .unwrap_or(&info.formel)
+            .trim()
+            .to_owned()
+    };
+    match info.form {
+        BlockForm::Waage => view! {
+            <code>{ohne("waage")}</code>
+            <span class="rest">" verschiedene Seiten gleichläufig, dieselbe Seite gegenläufig"</span>
+        }
+        .into_any(),
+        BlockForm::Staerke => view! { <code>{ohne("staerke").replace(" * ", " · ")}</code> }.into_any(),
+        BlockForm::Abhaengigkeit => {
+            view! { "hängen zusammen: " <code>{ohne("abhaengig")}</code> }.into_any()
+        }
+        BlockForm::Gleichung
+        | BlockForm::Ungleichung
+        | BlockForm::Fallblock
+        | BlockForm::Kennlinie
+        | BlockForm::Katalog => view! { <code>{info.formel.clone()}</code> }.into_any(),
+    }
+}
+
+/// Die Namen der Formen dieser Blöcke, jede einmal, vom schwächsten an.
+fn formen(bloecke: &[Blockkennung], v: &Verzeichnis) -> String {
+    let mut formen: Vec<Wissensform> = bloecke
+        .iter()
+        .filter_map(|b| v.block(b.name()).map(|i| i.form.wissensform()))
+        .collect();
+    formen.sort_unstable();
+    formen.dedup();
+    formen
+        .into_iter()
+        .map(Wissensform::name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Blöcke als anklickbare Namen, höchstens [`GENANNT`], dann „…“.
+fn block_liste(bloecke: &[Blockkennung], v: &Verzeichnis) -> AnyView {
+    let mehr = bloecke.len() > GENANNT;
+    let namen = bloecke
+        .iter()
+        .take(GENANNT)
+        .enumerate()
+        .map(|(i, b)| view! { {(i > 0).then_some(", ")} {block_knopf(b, v)} })
+        .collect_view();
+    view! { {namen} {mehr.then_some(", …")} }.into_any()
+}
+
+/// Ein Blockname, der beim Darüberfahren oder Klicken den Block im Blockbild hervorhebt.
+fn block_knopf(b: &Blockkennung, v: &Verzeichnis) -> AnyView {
+    let hervor = use_context::<Hervor>();
+    let setze = {
+        let b = b.clone();
+        move |_| {
+            if let Some(h) = hervor {
+                h.0.set(Some(b.clone()));
+            }
+        }
+    };
+    let raus = move |_| {
+        if let Some(h) = hervor {
+            h.0.set(None);
+        }
+    };
+    let herkunft = v.block(b.name()).map(|i| i.herkunft.clone());
+    view! {
+        <span
+            class="blockknopf"
+            role="button"
+            tabindex="0"
+            title="im Blockbild hervorheben"
+            on:click=setze.clone()
+            on:mouseenter=setze
+            on:mouseleave=raus
+        >
+            {blockname(b, herkunft.as_ref())}
+        </span>
+    }
+    .into_any()
+}

@@ -44,6 +44,8 @@ fn frage_a() -> Frage {
         nachweise: vec![],
         start: Some(PunktName::neu("Bezug")),
         zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 
@@ -79,6 +81,7 @@ fn blockbild_frage_a() {
             KnotenArt::Groesse { name, .. } => groessen.insert(name.to_string()),
             KnotenArt::Block { name, .. } => bloecke.insert(name.to_string()),
             KnotenArt::Teil { .. } => panic!("Teil in einem Modell ohne Teile"),
+            KnotenArt::Auswahl { .. } => panic!("Auswahl in einem Modell ohne Auswahl"),
         };
         assert!(neu, "doppelt: {:?}", k.art);
     }
@@ -122,6 +125,7 @@ fn blockbild_frage_a() {
             KnotenArt::Groesse { name, .. } => name.to_string(),
             KnotenArt::Block { name, .. } => name.to_string(),
             KnotenArt::Teil { pfad, .. } => pfad.to_string(),
+            KnotenArt::Auswahl { name, .. } => name.to_string(),
         })
         .collect();
     let soll: HashSet<String> = ring
@@ -173,6 +177,8 @@ fn kettenfrage(bekannt: usize, gesucht: usize) -> Frage {
         nachweise: vec![],
         start: None,
         zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 
@@ -214,7 +220,7 @@ fn kette_mit_100_000_bloecken() {
         blockbild(&bestand, &kettenfrage(RINGE - 3, RINGE)),
         Blockbild::Bild(_)
     ));
-    assert!((klein.ergebnisse[0].wert - 1.0).abs() < 1e-9);
+    assert!((klein.mit_zahl().next().unwrap().wert - 1.0).abs() < 1e-9);
 
     println!(
         "Kette {} Blöcke: Laden {laden:.2?}, Suche {suche:.2?} ({} Treffer), \

@@ -51,6 +51,7 @@ der CI, sondern lokal mit Playwright:
     node pruefung/vorzeichen.js http://127.0.0.1:3000
     node pruefung/rechengang.js http://127.0.0.1:3000 http://127.0.0.1:3001
     node pruefung/faelle.js http://127.0.0.1:3000 http://127.0.0.1:3001
+    node pruefung/frueh.js http://127.0.0.1:3000
 
 `pruefung/abgleich.js` tut dasselbe für die Abgleichseite `/modell/<name>/abgleich`,
 `pruefung/verlauf.js` für den Verlauf einer Ergebniszeile (Adresse `verlauf=gesucht:über`),
@@ -65,4 +66,6 @@ Wirkform, Nachweis mit Abstand, lineare Achsen und Schieber, Spanne `faktoren=`/
 `getriebestufe_gerade`, `getriebe_kette` und den kleinen Modellen `pruefung/modelle/kraft.wn`
 und `wurzel.wn`, `pruefung/faelle.js` für Fallblöcke, Stufentabellen und Kennlinien
 (Abschnitt „Fälle“, Adresse `fall=Block`) auf `getriebestufe_tabellen` und den kleinen
-Modellen `pruefung/modelle/fallsprung.wn`, `feder.wn` und `stufen.wn`.
+Modellen `pruefung/modelle/fallsprung.wn`, `feder.wn` und `stufen.wn`,
+`pruefung/frueh.js` für die frühe Auslegung auf `kran_frueh` (Zahl mit Kennzeichnung auf
+Stärke, Antwort ohne Zahl mit Tendenzen, „Was fehlt für Zahlen“, fehlender Bezug).

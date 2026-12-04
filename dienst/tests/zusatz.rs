@@ -50,6 +50,8 @@ fn frage(groessen: Vec<Eintrag>, zusatz: &[&str], nachweise: &[&str]) -> Frage {
         nachweise: nachweise.iter().map(|n| BlockName::neu(*n)).collect(),
         start: Some(PunktName::neu("Bezug")),
         zusatz: zusatz.iter().map(|z| (*z).to_owned()).collect(),
+        wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 
@@ -62,8 +64,7 @@ fn frage_a(zusatz: &[&str], nachweise: &[&str]) -> Frage {
 }
 
 fn wert(a: &Antwort, name: &str) -> f64 {
-    a.ergebnisse
-        .iter()
+    a.mit_zahl()
         .find(|e| e.gesucht.als_str() == name)
         .unwrap()
         .wert
@@ -113,7 +114,10 @@ fn fall_2_waage_ueber_zusatzblock() {
     let a = bestand()
         .frage(&frage(groessen, &["Zustellung: c = 0.05*L"], &[]))
         .unwrap();
-    let ueber_l = a.ergebnisse[0]
+    let ueber_l = a
+        .mit_zahl()
+        .next()
+        .unwrap()
         .wirkungen
         .eintraege()
         .iter()

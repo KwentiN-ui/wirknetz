@@ -69,6 +69,8 @@ fn frage(ersetzt: &[(&str, &str)], ohne: &[&str], gesucht: &[&str], nachweise: &
         nachweise: nachweise.iter().map(|n| BlockName::neu(*n)).collect(),
         start: Some(PunktName::neu("AP2_Stufe1")),
         zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 
@@ -80,16 +82,14 @@ fn relativ(ist: f64, soll: f64, toleranz: f64, was: &str) {
 }
 
 fn wert(a: &Antwort, name: &str) -> f64 {
-    a.ergebnisse
-        .iter()
+    a.mit_zahl()
         .find(|e| e.gesucht.als_str() == name)
         .unwrap()
         .wert
 }
 
 fn wirkung(a: &Antwort, gesucht: &str, ueber: &str) -> protokoll::Einfluss {
-    a.ergebnisse
-        .iter()
+    a.mit_zahl()
         .find(|e| e.gesucht.als_str() == gesucht)
         .unwrap()
         .wirkungen
@@ -115,8 +115,7 @@ fn wertart_negative_werte_und_wirkformen() {
     let xs_a = wirkung(&a, "xs", "a");
     assert_eq!(xs_a.form, Wirkform::EinheitenJeRelativ);
     let waage: f64 = a
-        .ergebnisse
-        .iter()
+        .mit_zahl()
         .find(|e| e.gesucht.als_str() == "xs")
         .unwrap()
         .wirkungen

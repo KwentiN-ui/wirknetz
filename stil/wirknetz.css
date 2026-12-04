@@ -84,6 +84,11 @@ textarea.zusatz { width: 22rem; font-family: ui-monospace, Consolas, monospace; 
 .bild .block.hervor rect, .bild .block.hervor polygon { fill: var(--hervor); }
 .bild .block.zusatz rect, .bild .block.zusatz polygon { stroke: var(--akzent); stroke-dasharray: 5 3; stroke-width: 1.5; }
 .bild .block .knick { fill: none; stroke: var(--text); stroke-width: 1.2; }
+.bild .block ellipse { fill: #fff; stroke: var(--text); stroke-dasharray: 2 2; }
+.bild .block .teiler { stroke: var(--text); stroke-width: 1; }
+.bild .block.staerke .innen { fill: none; stroke: var(--text); stroke-width: 0.8; }
+.bild .block.heben rect, .bild .block.heben ellipse { fill: #fdf1e2; stroke: #c26a00; stroke-width: 1.5; }
+.bild .block.hervor ellipse, .bild .block.heben.hervor rect { fill: var(--hervor); }
 .bild .legende { font-size: 0.8em; color: var(--leise); margin: 0.2rem 0; display: flex; align-items: center; gap: 0.2rem; }
 .bild .legende svg { vertical-align: middle; }
 .bild text { fill: var(--text); }
@@ -181,3 +186,72 @@ svg.skizze { border: 1px solid var(--linie); background: #fff; }
 svg.skizze polyline { fill: none; stroke: var(--text); stroke-width: 1; }
 svg.skizze line.aktiv { stroke: var(--akzent); stroke-width: 3; }
 table.stuetzpunkte { font-size: 0.85em; }
+/* Frühe Auslegung: Kennzeichnung gedämpft, nicht als Fehler; Blöcke anklickbar. */
+p.kennzeichnung { color: var(--leise); font-size: 0.9em; margin: 0 0 0.3rem; }
+.blockknopf { cursor: pointer; text-decoration: underline dotted; }
+.blockknopf:hover, .blockknopf:focus { background: var(--hervor); }
+ul.heben { margin: 0.2rem 0 0.4rem 1.2rem; padding: 0; font-size: 0.9em; }
+ul.heben li { margin: 0.15rem 0; }
+table.tendenzen td.satz { font-size: 0.9em; }
+button.bezug { margin: 0.2rem 0 0.4rem; }
+/* Diskrete Größen (M14 Teil B): Wahl wie ein Wert, Nachbarn ohne Probieren. */
+.wahlen { margin: 0.4rem 0; }
+.wahl-zeile { margin: 0.2rem 0; }
+.wahl-zeile .name { font-weight: 600; }
+.katalog-werte { font-size: 0.9em; }
+span.nachbarn { color: var(--leise); font-size: 0.9em; }
+p.wahl-stuetze { margin: 0 0 0.5rem 1.2rem; color: var(--leise); font-size: 0.9em; }
+details.nachbarwahl { margin: 0.3rem 0; }
+details.nachbarwahl > summary { cursor: pointer; }
+table.nachbarn td.verletzt { color: var(--senkt); font-weight: 600; background: #fdecea; }
+table.nachbarn td.erfuellt { color: var(--steigt); }
+table.nachbarn td.grund { color: var(--leise); font-size: 0.9em; }
+p.naechste button { margin-right: 0.3rem; }
+tr.wahlpruefung code { color: var(--akzent); }
+.bild .auswahl polygon, .bild .auswahl > rect { fill: #f3f0fb; stroke: #5b3fa0; stroke-width: 1.3; }
+.bild .auswahl.katalog text { font-size: 10px; }
+.bild .auswahl.katalog text.titel { font-size: 12px; font-weight: 600; }
+.bild .auswahl.katalog text.kopf { fill: var(--leise); }
+.bild .auswahl.katalog text.rest { fill: var(--leise); }
+.bild .auswahl.katalog line { stroke: #5b3fa0; stroke-width: 0.8; }
+.bild .auswahl .zeile .markiert { fill: var(--hervor); stroke: none; }
+.bild .auswahl .zeile.gewaehlt text { font-weight: 600; }
+.bild .legende svg.auswahl polygon, .bild .legende svg.auswahl rect { fill: #f3f0fb; stroke: #5b3fa0; }
+.bild .legende svg.auswahl line { stroke: #5b3fa0; }
+.kurve .stufenlinie { fill: none; stroke: var(--akzent); stroke-width: 1; stroke-dasharray: 3 3; }
+.kurve circle.stufe { fill: var(--akzent); }
+.wahlverlauf-svg g.zeile { cursor: pointer; }
+.wahlverlauf-svg .saeule { fill: var(--akzent); fill-opacity: 0.45; }
+.wahlverlauf-svg g.gewaehlt .saeule { fill-opacity: 1; stroke: var(--text); stroke-width: 1.5; }
+.wahlverlauf-svg g.verletzt .saeule { fill: var(--senkt); }
+.wahlverlauf-svg g.gewaehlt text { font-weight: 600; }
+.verlauf-tabelle tr.ort td { background: #eef3fb; }
+.verlauf-tabelle td.verletzt { color: var(--senkt); font-weight: 600; }
+table.stufen th.spalte { color: var(--text); font-weight: 600; }
+table.stufen td.spalte { background: #f4f7fc; color: var(--text); }
+table.stufen td.treffer { background: var(--hervor); }
+
+/* M15: Bestes suchen und Vorschlag */
+.frage .ziel { margin: 0.4rem 0; }
+.frage .ziel.fehler { outline: 2px solid #c0392b; outline-offset: 2px; }
+.fehler-satz { color: #a93226; margin: 0.2rem 0; font-size: 0.9rem; }
+.frei-haken { margin-left: 0.5rem; white-space: nowrap; }
+.frei-hinweis { color: #777; font-size: 0.85rem; margin-left: 0.4rem; }
+.lastfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+.lastfaelle li.fehler { color: #a93226; }
+.zusatzgroessen li.fehler { color: #a93226; }
+.bestes-suchen { font-weight: bold; }
+.vorschlag { border: 2px solid #2471a3; border-radius: 6px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; background: #f4f9fd; }
+.vorschlag.unzulaessig { border-color: #c0392b; background: #fdf3f2; }
+.vorschlag.offen { border-style: dashed; border-color: #b9770e; background: #fef9ef; }
+.vorschlag .zustand { font-weight: bold; color: #a93226; margin: 0 0 0.2rem; }
+.vorschlag.offen .zustand { color: #9a6409; }
+.vorschlag .kopf { font-weight: bold; margin: 0.2rem 0; }
+.vorschlag table.frei td.zahl { text-align: right; font-variant-numeric: tabular-nums; }
+.vorschlag table.frei tr.am-rand td.rand { color: #9a6409; font-weight: bold; }
+.vorschlag h4 { margin: 0.5rem 0 0.2rem; }
+.vorschlag .knoepfe button { margin-right: 0.5rem; }
+.bild g.groesse.variiert rect, .legende svg.variiert rect { stroke: #2471a3; stroke-width: 3; stroke-dasharray: 4 2; }
+.bild g.block.bindend rect, .bild g.block.bindend polygon, .bild g.block.bindend ellipse, .legende svg.bindend rect { stroke: #c0392b; stroke-width: 3; fill: #fadbd8; }
+.frei-haken.nicht-waehlbar { color: #999; }
+.vorschlag .start-unzulaessig { color: #9a6409; font-weight: bold; margin: 0 0 0.2rem; }
