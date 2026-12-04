@@ -44,10 +44,11 @@ pub use antwort::{
 pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
 pub use baustein::BausteinFehler;
 pub use bestes::{
-    Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_ERGEBNISSE, GRENZE_SCHRITTE, GRENZE_STARTS,
-    Gefunden, Guete, Lastfall, Loesbarkeitsgrenze, Mehrergebnis, Mehrstand, Mehrstart,
-    NichtErfuellbar, PUNKTE_JE_GROESSE, Randherkunft, Startart, Startausgang, Suchbereich,
-    SuchbereichFehler, Suche, Suchort, Suchstand, Tal, Variiert, Verletzt, Ziel, Zielrichtung,
+    Bestes, BestesFehler, BestesFrage, Bindend, Eindeutigkeit, GRENZE_ERGEBNISSE, GRENZE_SCHRITTE,
+    GRENZE_STARTS, Gefunden, Guete, Lastfall, Loesbarkeitsgrenze, Mehrergebnis, Mehrstand,
+    Mehrstart, NichtErfuellbar, PUNKTE_JE_GROESSE, Randherkunft, Startart, Startausgang,
+    Suchbereich, SuchbereichFehler, Suche, Suchort, Suchstand, Tal, Variiert, Verletzt, Ziel,
+    Zielrichtung, Zielwert,
 };
 pub use bibliothek::{NutzeFehler, Quelle};
 pub use fall::{
