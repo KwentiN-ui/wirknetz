@@ -155,7 +155,10 @@ fn abnahme_1_lesefehler() {
         }
     );
     let fehler = lies_modell("groesse s [1]\nkatalog W: s\n  A: 1\n  A: 2\n").unwrap_err();
-    assert_eq!(fehler.zeile, 4, "der Fehler gehört zur doppelten Zeile");
+    assert_eq!(
+        fehler.stelle.zeile, 4,
+        "der Fehler gehört zur doppelten Zeile"
+    );
     assert_eq!(
         fehler.ursache,
         LeseUrsache::Modell(ModellFehler::DoppelteZeile {
@@ -165,7 +168,7 @@ fn abnahme_1_lesefehler() {
     );
     let fehler = lies_modell("groesse s [1]\ngroesse p [1]\nkatalog W: s, p\n  A: 1, 2\n  B: 3\n")
         .unwrap_err();
-    assert_eq!(fehler.zeile, 5);
+    assert_eq!(fehler.stelle.zeile, 5);
     assert_eq!(
         fehler.ursache,
         LeseUrsache::Modell(ModellFehler::KatalogzeileUnvollstaendig {

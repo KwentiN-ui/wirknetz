@@ -1,0 +1,308 @@
+//! Elemente eines Modells als Text in der kanonischen Schreibweise.
+//!
+//! [`Modell::schreibe`] erzeugt den Text eines Elements aus seinen Werten: Schlüsselwörter
+//! ohne Umlaut, ein Leerzeichen zwischen den Teilen, Zeilen unter einem Kopf um zwei
+//! Leerzeichen eingerückt, Formeln mit so wenig Klammern wie nötig. Lesen des Texts gibt
+//! dasselbe Element; Zahlen stehen in der kürzesten Form, die beim Lesen denselben Wert
+//! gibt ([`zahl`]). Elemente, die ein Teil aus einem Baustein angelegt hat, stehen im
+//! Baustein und haben hier keinen eigenen Text.
+
+use std::fmt::Write;
+
+use super::{Art, Inhalt, Modell, Wertemenge};
+use crate::ausdruck::Ausdruck;
+use crate::fall::{Bedingung, Faelle, Stufengrenze};
+use crate::id::{AuswahlId, GroesseId, Kennung};
+use crate::textstelle::Element;
+
+/// Eine Zahl in der kürzesten Form, die gelesen denselben Wert gibt: wie `{}`, in
+/// Exponentenschreibweise, wenn diese um mindestens drei Zeichen kürzer ist (`1e-9`).
+#[must_use]
+pub fn zahl(x: f64) -> String {
+    let fest = format!("{x}");
+    let exp = format!("{x:e}");
+    if exp.len() + 3 <= fest.len() {
+        exp
+    } else {
+        fest
+    }
+}
+
+impl Modell {
+    /// Name einer Größe für Text; eine fremde Kennung als `?`.
+    fn groessenname(&self, id: GroesseId) -> &str {
+        self.groessen.get(id).map_or("?", |g| g.name.as_str())
+    }
+
+    fn auswahlname(&self, id: AuswahlId) -> &str {
+        self.auswahlen.get(id).map_or("?", |a| a.name.as_str())
+    }
+
+    fn formel(&self, a: &Ausdruck) -> String {
+        let name = |id: GroesseId| self.groessen.get(id).map(|g| g.name.as_str());
+        a.schreibe(&name).to_string()
+    }
+
+    fn namen(&self, ids: &[GroesseId]) -> String {
+        ids.iter()
+            .map(|id| self.groessenname(*id))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Das Element als Text in der kanonischen Schreibweise, ohne Zeilenende am Schluss;
+    /// mehrzeilige Elemente mit `\n` zwischen den Zeilen. `None` für Elemente aus Teilen,
+    /// Spalten eines Katalogs (sie stehen im Katalog, [`Element::Auswahl`]), Bausteine und
+    /// unbekannte Kennungen.
+    #[must_use]
+    pub fn schreibe(&self, element: Element<'_>) -> Option<String> {
+        match element {
+            Element::Groesse(id) => {
+                if self
+                    .groesse_ursprung
+                    .get(id.nummer())
+                    .is_some_and(Option::is_some)
+                {
+                    return None;
+                }
+                self.schreibe_groesse(id)
+            }
+            Element::Block(id) => {
+                if self
+                    .block_ursprung
+                    .get(id.nummer())
+                    .is_some_and(Option::is_some)
+                {
+                    return None;
+                }
+                let block = self.bloecke.get(id)?;
+                self.schreibe_block(&block.name, &block.inhalt)
+            }
+            Element::Auswahl(id) => self.schreibe_auswahl(id),
+            Element::Punkt(i) => {
+                let punkt = self.punkte.get(i)?;
+                let mut eintraege: Vec<String> = punkt
+                    .werte
+                    .iter()
+                    .map(|(g, w)| format!("{} = {}", self.groessenname(*g), zahl(*w)))
+                    .collect();
+                for (a, zeile) in &punkt.wahlen {
+                    let auswahl = self.auswahlen.get(*a)?;
+                    eintraege.push(format!(
+                        "{} = {}",
+                        auswahl.name,
+                        auswahl.zeilen.get(*zeile)?
+                    ));
+                }
+                Some(format!("punkt {}: {}", punkt.name, eintraege.join(", ")))
+            }
+            Element::Datenreihe(id) => {
+                let reihe = self.datenreihen.get(id)?;
+                let mut text = format!("daten {}: {}", reihe.name, self.namen(&reihe.spalten));
+                if reihe.unschaerfe_gesetzt {
+                    let werte: Vec<String> = reihe
+                        .unschaerfe
+                        .iter()
+                        .map(|u| u.map_or_else(|| "-".to_owned(), zahl))
+                        .collect();
+                    let _ = write!(text, "\nunschaerfe {}: {}", reihe.name, werte.join(", "));
+                }
+                for zeile in reihe.zeilen() {
+                    let werte: Vec<String> = zeile
+                        .iter()
+                        .map(|z| match z.eigene_unschaerfe() {
+                            Some(u) => format!("{}±{}", zahl(z.wert()), zahl(u)),
+                            None => zahl(z.wert()),
+                        })
+                        .collect();
+                    let _ = write!(text, "\nzeile {}: {}", reihe.name, werte.join(", "));
+                }
+                Some(text)
+            }
+            Element::Teil(id) => {
+                let teil = self.teile.get(id)?;
+                if teil.pfad.len() != 1 {
+                    return None;
+                }
+                let mut paare: Vec<String> = teil
+                    .gleichgesetzt
+                    .iter()
+                    .map(|(innen, g)| format!("{innen} = {}", self.groessenname(*g)))
+                    .collect();
+                paare.extend(
+                    teil.gleichgesetzte_wahlen
+                        .iter()
+                        .map(|(innen, a)| format!("{innen} = {}", self.auswahlname(*a))),
+                );
+                let klammer = if paare.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", paare.join(", "))
+                };
+                Some(format!("teil {}: {}{klammer}", teil.name, teil.baustein))
+            }
+            Element::Baustein(_) => None,
+        }
+    }
+
+    fn schreibe_groesse(&self, id: GroesseId) -> Option<String> {
+        let g = self.groessen.get(id)?;
+        let mut text = format!("groesse {} [{}]", g.name, g.einheit);
+        if let Some(art) = g.art {
+            text.push_str(match art {
+                Art::Waehlbar => " waehlbar",
+                Art::Abzudecken => " abzudecken",
+                Art::Unsicher => " unsicher",
+            });
+        }
+        if let Some(b) = g.bereich {
+            let _ = write!(text, " {}..{}", zahl(b.untere()), zahl(b.obere()));
+        }
+        match &g.wertemenge {
+            Wertemenge::Stetig => {}
+            Wertemenge::Ganz => text.push_str(" ganz"),
+            Wertemenge::Liste(werte) => {
+                let werte: Vec<String> = werte.iter().map(|w| zahl(*w)).collect();
+                let _ = write!(text, " aus {}", werte.join(", "));
+            }
+        }
+        if let Some(beschreibung) = &g.beschreibung {
+            let _ = write!(text, " \"{beschreibung}\"");
+        }
+        Some(text)
+    }
+
+    fn schreibe_block(&self, name: &str, inhalt: &Inhalt) -> Option<String> {
+        let kopf = |rest: String| format!("block {name}: {rest}");
+        Some(match inhalt {
+            Inhalt::Gleichung { links, rechts } => {
+                kopf(format!("{} = {}", self.formel(links), self.formel(rechts)))
+            }
+            Inhalt::Ungleichung { links, rechts } => {
+                kopf(format!("{} <= {}", self.formel(links), self.formel(rechts)))
+            }
+            Inhalt::Abhaengigkeit { ports } => kopf(format!("abhaengig {}", self.namen(ports))),
+            Inhalt::Richtung { links, rechts } => kopf(format!(
+                "waage {} | {}",
+                self.namen(links),
+                self.namen(rechts)
+            )),
+            Inhalt::Staerke { ports } => {
+                let glieder: Vec<String> = ports
+                    .iter()
+                    .map(|p| format!("{}^{}", self.groessenname(p.groesse), zahl(p.exponent)))
+                    .collect();
+                kopf(format!("staerke {}", glieder.join(" * ")))
+            }
+            Inhalt::Kennlinie(k) => {
+                let mut text = format!(
+                    "kennlinie {name}: {} ueber {}",
+                    self.groessenname(k.y()),
+                    self.groessenname(k.x())
+                );
+                for (x, y) in k.stellen().iter().zip(k.werte()) {
+                    let _ = write!(text, "\n  {}: {}", zahl(*x), zahl(*y));
+                }
+                text
+            }
+            Inhalt::Faelle(faelle) => self.schreibe_faelle(name, faelle)?,
+            Inhalt::Katalogspalte { .. } => return None,
+        })
+    }
+
+    fn schreibe_faelle(&self, name: &str, faelle: &Faelle) -> Option<String> {
+        if let Some(tabelle) = faelle.stufentabelle() {
+            let mut text = format!(
+                "stufen {name}: {} ueber {}",
+                self.groessenname(tabelle.ziel()),
+                self.groessenname(tabelle.ueber())
+            );
+            if let Some(spalten) = tabelle.spalten() {
+                let auswahl = self.auswahlen.get(spalten.auswahl)?;
+                let namen: Vec<&str> = spalten
+                    .zeilen
+                    .iter()
+                    .map(|z| auswahl.zeilen.get(*z).map_or("?", String::as_str))
+                    .collect();
+                let _ = write!(text, " je {}\n  je: {}", auswahl.name, namen.join(", "));
+            }
+            for stufe in tabelle.zeilen() {
+                let werte: Vec<String> = stufe.werte.iter().map(|w| self.formel(w)).collect();
+                let werte = werte.join(", ");
+                match stufe.grenze {
+                    Stufengrenze::Bis(g) => {
+                        let _ = write!(text, "\n  bis {}: {werte}", zahl(g));
+                    }
+                    Stufengrenze::Sonst => {
+                        let _ = write!(text, "\n  sonst: {werte}");
+                    }
+                }
+            }
+            return Some(text);
+        }
+        let mut text = format!("faelle {name}:");
+        for fall in faelle.faelle() {
+            let gleichung = format!(
+                "{} = {}",
+                self.formel(fall.links()),
+                self.formel(fall.rechts())
+            );
+            match fall.bedingung() {
+                Bedingung::Sonst => {
+                    let _ = write!(text, "\n  sonst: {gleichung}");
+                }
+                Bedingung::Wenn { vergleiche, ist } => {
+                    let mut teile: Vec<String> = vergleiche
+                        .iter()
+                        .map(|v| {
+                            format!(
+                                "{} {} {}",
+                                self.formel(&v.links),
+                                v.art.zeichen(),
+                                self.formel(&v.rechts)
+                            )
+                        })
+                        .collect();
+                    for wahl in ist {
+                        let auswahl = self.auswahlen.get(wahl.auswahl)?;
+                        teile.push(format!(
+                            "{} ist {}",
+                            auswahl.name,
+                            auswahl.zeilen.get(wahl.zeile)?
+                        ));
+                    }
+                    let _ = write!(text, "\n  wenn {}: {gleichung}", teile.join(" und "));
+                }
+            }
+        }
+        Some(text)
+    }
+
+    fn schreibe_auswahl(&self, id: AuswahlId) -> Option<String> {
+        let auswahl = self.auswahlen.get(id)?;
+        if auswahl.name.contains('.') {
+            return None;
+        }
+        let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == id) else {
+            return Some(format!(
+                "auswahl {}: {}",
+                auswahl.name,
+                auswahl.zeilen.join(", ")
+            ));
+        };
+        let spalten: Vec<GroesseId> = katalog.spalten.iter().map(|(g, _)| *g).collect();
+        let mut text = format!("katalog {}: {}", auswahl.name, self.namen(&spalten));
+        for (nummer, zeile) in auswahl.zeilen.iter().enumerate() {
+            let werte: Vec<String> = katalog
+                .spalten
+                .iter()
+                .filter_map(|(_, b)| match &self.bloecke.get(*b)?.inhalt {
+                    Inhalt::Katalogspalte { werte, .. } => werte.get(nummer).map(|w| zahl(*w)),
+                    _ => None,
+                })
+                .collect();
+            let _ = write!(text, "\n  {zeile}: {}", werte.join(", "));
+        }
+        Some(text)
+    }
+}

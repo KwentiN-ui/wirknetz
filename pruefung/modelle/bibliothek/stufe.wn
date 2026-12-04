@@ -1,0 +1,68 @@
+# Baustein Stufe aus getriebe_kette.wn, genutzt von kette_mit_nutze.wn (M16 Teil 3).
+# Größen und Blöcke aus getriebestufe_gerade.wn unverändert.
+
+baustein Stufe
+    groesse T      [N*m]   abzudecken  "Drehmoment am Ritzel"
+    groesse n      [1/s]   abzudecken  "Drehzahl des Ritzels"
+    groesse z1     [1]     waehlbar    "Zähnezahl Ritzel"
+    groesse z2     [1]     waehlbar    "Zähnezahl Rad"
+    groesse m      [m]     waehlbar    "Modul"
+    groesse a      [m]     waehlbar    "Achsabstand"
+    groesse bw     [m]     waehlbar    "Gemeinsame Zahnbreite"
+    groesse alpha  [1]                 "Eingriffswinkel"
+    groesse KA     [1]                 "Anwendungsfaktor"
+    groesse KHb    [1]                 "Breitenfaktor Flanke (Tabelle, Qualität)"
+    groesse fK     [1]                 "Beiwert des Dynamikfaktors (Tabelle, Qualität und Linienlast)"
+    groesse ZE     [1]                 "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
+    groesse sigHzul [MPa]              "Zulässige Flankenpressung"
+    groesse x_max  [1]                 "Größte zulässige Profilverschiebung"
+
+    groesse u      [1]                 "Zähnezahlverhältnis"
+    groesse d1     [m]                 "Teilkreis Ritzel"
+    groesse d2     [m]                 "Teilkreis Rad"
+    groesse atw    [1] 0.05..1.2       "Betriebseingriffswinkel"
+    groesse xs     [1] 1e-4..10        "Summe der Profilverschiebungen"
+    groesse x1     [1] 1e-4..10        "Profilverschiebung Ritzel"
+    groesse x2     [1] 1e-4..10        "Profilverschiebung Rad"
+    groesse k      [1] 1e-6..10        "Kopfkürzung"
+    groesse dw1    [m]                 "Wälzkreis Ritzel"
+    groesse da1    [m]                 "Kopfkreis Ritzel"
+    groesse da2    [m]                 "Kopfkreis Rad"
+    groesse a01    [1] 0.05..1.4       "Kopfeingriffswinkel Ritzel"
+    groesse a02    [1] 0.05..1.4       "Kopfeingriffswinkel Rad"
+    groesse epsa   [1] 0.1..4          "Profilüberdeckung"
+    groesse Ft     [N]                 "Umfangskraft"
+    groesse v      [m/s]               "Umfangsgeschwindigkeit"
+    groesse KV     [1]                 "Dynamikfaktor"
+    groesse ZH     [1]                 "Zonenfaktor"
+    groesse Zeps   [1]                 "Überdeckungsfaktor"
+    groesse sigH1  [MPa]               "Flankenpressung Ritzel"
+    groesse sigH2  [MPa]               "Flankenpressung Rad"
+
+    block Zaehnezahlverhaeltnis: u = z2/z1
+    block Teilkreis Ritzel:      d1 = m*z1
+    block Teilkreis Rad:         d2 = m*z2
+    block Betriebseingriff:      cos(atw) = m*(z1+z2)*cos(alpha)/(2*a)
+    block Verschiebungssumme:    xs = (z1+z2)*((tan(atw)-atw)-(tan(alpha)-alpha))/(2*tan(alpha))
+    block Aufteilung:            x1 = xs/2 + (0.5-xs/2)*ln(u)/ln(z1*z2/100)
+    block Summe:                 x1 + x2 = xs
+    block Kopfkuerzung:          k = xs - (z1+z2)/2*(cos(alpha)/cos(atw)-1)
+    block Waelzkreis Ritzel:     dw1 = d1*cos(alpha)/cos(atw)
+    block Kopfkreis Ritzel:      da1 = d1 + 2*m*(1+x1-k)
+    block Kopfkreis Rad:         da2 = d2 + 2*m*(1+x2-k)
+    block Kopfwinkel Ritzel:     cos(a01) = d1*cos(alpha)/da1
+    block Kopfwinkel Rad:        cos(a02) = d2*cos(alpha)/da2
+    block Profilueberdeckung:    epsa = (z1*(tan(a01)-tan(atw)) + z2*(tan(a02)-tan(atw)))/(2*pi)
+    block Umfangskraft:          Ft = 2*T/dw1
+    block Geschwindigkeit:       v = d1*pi*n
+    block Dynamikfaktor:         KV = 1 + fK*z1*v*sqrt(u^2/(1+u^2))*1e-5
+    block Zonenfaktor:           ZH = sqrt(2/tan(atw))/cos(alpha)
+    block Ueberdeckungsfaktor:   Zeps = sqrt((4-epsa)/3)
+    block Pressung Ritzel:       sigH1 = sqrt(Ft/(bw*d1)*(u+1)/u*KA*KV*KHb)*ZE*ZH*Zeps
+    block Pressung Rad:          sigH2 = sqrt(Ft/(bw*d2)*(u+1)/u*KA*KV*KHb)*ZE*ZH*Zeps
+
+    block Flanke Ritzel:         sigH1 <= sigHzul
+    block Flanke Rad:            sigH2 <= sigHzul
+    block Verschiebung Ritzel:   x1 <= x_max
+    block Verschiebung Rad:      x2 <= x_max
+ende

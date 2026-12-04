@@ -1006,15 +1006,7 @@ impl<'m> GepruefteFrage<'m> {
     /// keine Unbekannte ist. Linear im Ausschnitt.
     #[must_use]
     pub fn bloecke_auf_dem_weg(&self, ziel: GroesseId) -> Option<Vec<Blockkennung>> {
-        let besucht = self.teile_auf_dem_weg(&[ziel])?;
-        Some(
-            self.teile
-                .iter()
-                .zip(&besucht)
-                .filter(|(_, b)| **b)
-                .flat_map(|(t, _)| t.bloecke())
-                .collect(),
-        )
+        self.bloecke_auf_den_wegen(&[ziel])
     }
 
     /// Je Teil, ob eines der `ziele` von ihm abhängt; `None`, wenn ein Ziel keine
@@ -1053,12 +1045,55 @@ impl<'m> GepruefteFrage<'m> {
         Some(besucht)
     }
 
+    /// Die Blöcke, von denen eines der `ziele` abhängt, in Lösungsreihenfolge; `None`, wenn
+    /// ein Ziel keine Unbekannte ist.
+    pub(crate) fn bloecke_auf_den_wegen(&self, ziele: &[GroesseId]) -> Option<Vec<Blockkennung>> {
+        let besucht = self.teile_auf_dem_weg(ziele)?;
+        Some(
+            self.teile
+                .iter()
+                .zip(&besucht)
+                .filter(|(_, b)| **b)
+                .flat_map(|(t, _)| t.bloecke())
+                .collect(),
+        )
+    }
+
+    /// Die Ports eines Nachweises, geteilt in bekannte und unbekannte (die Ziele der Frage
+    /// sind); `None` für einen Block, der kein Nachweis der Frage ist.
+    pub(crate) fn nachweisports(
+        &self,
+        block: Blockkennung,
+    ) -> Option<(Vec<GroesseId>, Vec<GroesseId>)> {
+        if !self.nachweise.contains(&block) {
+            return None;
+        }
+        let ports = nachweis_ports(self.modell, &self.zusatz, block).ok()?;
+        Some(ports.into_iter().partition(|g| self.bekannt.contains(g)))
+    }
+
     /// Dieselbe Frage mit denselben Zuordnungen, beschränkt auf die Teile, von denen
-    /// `gesucht` abhängt, ohne Nachweise. So bekommen gesuchte Größen eine Zahl, deren Weg
-    /// ohne Waage und Abhängigkeit auskommt, auch wenn andere einen solchen Block brauchen.
-    /// `None`, wenn eine Größe keine Unbekannte ist.
-    pub(crate) fn eingeschraenkt(&self, gesucht: &[GroesseId]) -> Option<Self> {
-        let besucht = self.teile_auf_dem_weg(gesucht)?;
+    /// `gesucht` und die Nachweise `nachweise` abhängen. So bekommen gesuchte Größen eine
+    /// Zahl und Nachweise eine Bewertung, deren Weg ohne Waage und Abhängigkeit auskommt,
+    /// auch wenn andere einen solchen Block brauchen. `None`, wenn eine Größe keine
+    /// Unbekannte oder ein Block kein Nachweis der Frage ist.
+    pub(crate) fn eingeschraenkt(
+        &self,
+        gesucht: &[GroesseId],
+        nachweise: &[Blockkennung],
+    ) -> Option<Self> {
+        let mut ziele = gesucht.to_vec();
+        let mut bekannte_ports = Vec::new();
+        for &block in nachweise {
+            let (bekannt, unbekannt) = self.nachweisports(block)?;
+            bekannte_ports.extend(bekannt);
+            for g in unbekannt {
+                if !ziele.contains(&g) {
+                    ziele.push(g);
+                }
+            }
+        }
+        let besucht = self.teile_auf_dem_weg(&ziele)?;
         let teile: Vec<Teil> = self
             .teile
             .iter()
@@ -1067,8 +1102,7 @@ impl<'m> GepruefteFrage<'m> {
             .map(|(t, _)| t.clone())
             .collect();
         let bekannt: HashSet<GroesseId> = self.bekannt.iter().copied().collect();
-        let mut ziele = gesucht.to_vec();
-        let mut ports: HashSet<GroesseId> = HashSet::new();
+        let mut ports: HashSet<GroesseId> = bekannte_ports.into_iter().collect();
         for block in teile.iter().flat_map(Teil::bloecke) {
             ports.extend(self.ports(block));
             for g in bedingungsgroessen(self.modell, &self.zusatz, block) {
@@ -1081,7 +1115,7 @@ impl<'m> GepruefteFrage<'m> {
             modell: self.modell,
             bekannt: self.bekannt.clone(),
             gesucht: gesucht.to_vec(),
-            nachweise: Vec::new(),
+            nachweise: nachweise.to_vec(),
             zusatz: self.zusatz.clone(),
             zusatzgroessen: self.zusatzgroessen.clone(),
             bezug: self.bezug.clone(),

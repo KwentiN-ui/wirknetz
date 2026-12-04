@@ -411,12 +411,12 @@ fn lade_fehler(fehler: &wirknetz_kern::LeseFehler) -> LadeFehler {
             block,
             groesse,
         }) => LadeFehler::StaerkeMitVorzeichen {
-            zeile: fehler.zeile,
+            zeile: fehler.stelle.zeile,
             block: BlockName::neu(block.as_str()),
             groesse: GroesseName::neu(groesse.as_str()),
         },
         ursache => LadeFehler::Lesen {
-            zeile: fehler.zeile,
+            zeile: fehler.stelle.zeile,
             text: ursache.to_string(),
         },
     }

@@ -18,6 +18,10 @@ use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId, Kennung, TeilId, TypVec};
 use crate::kennlinie::Kennlinie;
+use crate::textstelle::{Element, Fundort, Fundorte};
+
+mod schreiben;
+pub use schreiben::zahl;
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1395,6 +1399,7 @@ pub struct TeilKnoten {
     groessen: Vec<GroesseId>,
     bloecke: Vec<BlockId>,
     gleichgesetzt: Vec<(Arc<str>, GroesseId)>,
+    gleichgesetzte_wahlen: Vec<(Arc<str>, AuswahlId)>,
 }
 
 impl TeilKnoten {
@@ -1444,6 +1449,14 @@ impl TeilKnoten {
     #[must_use]
     pub fn gleichgesetzt(&self) -> impl ExactSizeIterator<Item = (&str, GroesseId)> + '_ {
         self.gleichgesetzt.iter().map(|(n, id)| (n.as_ref(), *id))
+    }
+
+    /// Gleichgesetzte Auswahlen: Name im Baustein und die Auswahl außerhalb.
+    #[must_use]
+    pub fn gleichgesetzte_wahlen(&self) -> impl ExactSizeIterator<Item = (&str, AuswahlId)> + '_ {
+        self.gleichgesetzte_wahlen
+            .iter()
+            .map(|(n, id)| (n.as_ref(), *id))
     }
 }
 
@@ -1618,6 +1631,7 @@ impl ModellBauer {
                 groessen: Vec::new(),
                 bloecke: Vec::new(),
                 gleichgesetzt: Vec::new(),
+                gleichgesetzte_wahlen: Vec::new(),
             })
             .ok_or(ModellFehler::ZuVieleEintraege)?;
         if let Some(e) = eltern.and_then(|e| self.modell.teile.get_mut(e)) {
@@ -1638,6 +1652,10 @@ impl ModellBauer {
     /// außerhalb, mit der sie gleichgesetzt ist; die übrigen entstehen neu unter dem
     /// Pfadnamen `teil.name`. Blöcke werden nicht neu gelesen, nur umbenannt.
     /// Aufwand linear in der Größe der Vorlage.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Teile, Größen, Auswahlen, Blöcke, Kataloge"
+    )]
     pub(crate) fn setze_ein(
         &mut self,
         vorlage: &Vorlage,
@@ -1656,6 +1674,24 @@ impl ModellBauer {
             };
             let id = self.teil(innen.name.clone(), Arc::clone(&innen.baustein), eltern)?;
             teile.push(id);
+        }
+        // Stelle des einsetzenden Teils: Elemente der Vorlage nennen sie zusätzlich.
+        let teil_stelle = self
+            .modell
+            .fundorte
+            .von(Element::Teil(teil))
+            .map(|f| f.name);
+        let fundort = |element: Element<'_>| {
+            let alt = netz.fundorte.von(element)?;
+            Some(match teil_stelle {
+                Some(stelle) => alt.durch(stelle),
+                None => alt.clone(),
+            })
+        };
+        for ((lokal, _), ziel) in netz.teile.iter().zip(&teile) {
+            if let Some(f) = fundort(Element::Teil(lokal)) {
+                self.modell.fundorte.setze(Element::Teil(*ziel), f);
+            }
         }
         let ursprung = |(lokal, name): &(Option<TeilId>, Arc<str>)| {
             Some(Ursprung {
@@ -1679,7 +1715,11 @@ impl ModellBauer {
                 continue;
             }
             let name = pfadname(praefix, &groesse.name);
-            neu.push(self.groesse_anlegen(groesse.umbenannt(name), ursprung(herkunft))?);
+            let id = self.groesse_anlegen(groesse.umbenannt(name), ursprung(herkunft))?;
+            if let Some(f) = fundort(Element::Groesse(lokal)) {
+                self.modell.fundorte.setze(Element::Groesse(id), f);
+            }
+            neu.push(id);
         }
         // Zweite Namen: Pfade auf gleichgesetzte Größen, auch in inneren Teilen.
         for (name, lokal) in &netz.groesse_namen {
@@ -1689,7 +1729,15 @@ impl ModellBauer {
                 self.alias(pfadname(praefix, name), *id)?;
             }
         }
-        let wahl = self.setze_auswahlen_ein(netz, praefix, gebunden_wahl)?;
+        let wahl = self.setze_auswahlen_ein(netz, praefix, gebunden_wahl, teil)?;
+        for ((lokal, _), ziel) in netz.auswahlen.iter().zip(&wahl) {
+            let eigen = gebunden_wahl
+                .get(lokal.nummer())
+                .is_none_or(Option::is_none);
+            if let (true, Some(f)) = (eigen, fundort(Element::Auswahl(lokal))) {
+                self.modell.fundorte.setze(Element::Auswahl(*ziel), f);
+            }
+        }
         for ((_, innen), ziel) in netz.teile.iter().zip(&teile) {
             for (name, lokal) in &innen.gleichgesetzt {
                 if let Some(id) = neu.get(lokal.nummer()) {
@@ -1708,7 +1756,7 @@ impl ModellBauer {
                 .any(|paar| matches!(paar, [a, b] if a == b))
         };
         let mut bloecke: Vec<BlockId> = Vec::with_capacity(netz.bloecke.len());
-        for ((_, block), herkunft) in netz.bloecke.iter().zip(&vorlage.bloecke) {
+        for ((lokal, block), herkunft) in netz.bloecke.iter().zip(&vorlage.bloecke) {
             // `neu` und `wahl` haben einen Eintrag je Größe und Auswahl der Vorlage, der
             // Fehler tritt nicht auf.
             let inhalt = block
@@ -1720,7 +1768,11 @@ impl ModellBauer {
                     name: block.name.clone(),
                 })?;
             let name = pfadname(praefix, &block.name);
-            bloecke.push(self.block_anlegen(name, inhalt, ursprung(herkunft), pruefen)?);
+            let id = self.block_anlegen(name, inhalt, ursprung(herkunft), pruefen)?;
+            if let Some(f) = fundort(Element::Block(lokal)) {
+                self.modell.fundorte.setze(Element::Block(id), f);
+            }
+            bloecke.push(id);
         }
         for katalog in &netz.kataloge {
             let spalten = katalog
@@ -1743,11 +1795,16 @@ impl ModellBauer {
         netz: &Modell,
         praefix: &str,
         gebunden_wahl: &[Option<AuswahlId>],
+        teil: TeilId,
     ) -> Result<Vec<AuswahlId>, ModellFehler> {
         let mut wahl: Vec<AuswahlId> = Vec::with_capacity(netz.auswahlen.len());
         for (lokal, auswahl) in netz.auswahlen.iter() {
             if let Some(Some(aussen)) = gebunden_wahl.get(lokal.nummer()) {
                 wahl.push(*aussen);
+                if let Some(t) = self.modell.teile.get_mut(teil) {
+                    t.gleichgesetzte_wahlen
+                        .push((Arc::from(auswahl.name.as_str()), *aussen));
+                }
                 continue;
             }
             wahl.push(self.auswahl_anlegen(Auswahl {
@@ -2132,6 +2189,25 @@ impl ModellBauer {
         Ok(())
     }
 
+    /// Zahl der angelegten Punkte.
+    pub(crate) fn punktzahl(&self) -> usize {
+        self.modell.punkte.len()
+    }
+
+    /// Spalten des Katalogs mit dieser Auswahl.
+    pub(crate) fn katalog_spalten(&self, auswahl: AuswahlId) -> Option<&[(GroesseId, BlockId)]> {
+        self.modell
+            .kataloge
+            .iter()
+            .find(|k| k.auswahl == auswahl)
+            .map(|k| k.spalten.as_slice())
+    }
+
+    /// Legt die Herkunft eines Elements im Text ab.
+    pub(crate) fn fundort(&mut self, element: Element<'_>, fundort: Fundort) {
+        self.modell.fundorte.setze(element, fundort);
+    }
+
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
     pub fn fertig(self) -> Modell {
@@ -2186,9 +2262,29 @@ pub struct Modell {
     auswahlen: TypVec<AuswahlId, Auswahl>,
     auswahl_namen: HashMap<String, AuswahlId>,
     kataloge: Vec<Katalog>,
+    fundorte: Fundorte,
 }
 
 impl Modell {
+    /// Woher ein Element im Text stammt; `None` für ein Element, das nicht aus einem Text
+    /// gelesen wurde (etwa über den [`ModellBauer`] angelegt).
+    #[must_use]
+    pub fn stelle(&self, element: Element<'_>) -> Option<&Fundort> {
+        self.fundorte.von(element)
+    }
+
+    /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach
+    /// [`crate::textstelle::Datei::nummer`]: die gelesene Datei (leer), dann die über
+    /// `nutze` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
+    #[must_use]
+    pub fn dateien(&self) -> &[String] {
+        &self.fundorte.dateien
+    }
+
+    pub(crate) fn setze_dateien(&mut self, dateien: Vec<String>) {
+        self.fundorte.dateien = dateien;
+    }
+
     /// Alle Auswahlen.
     #[must_use]
     pub fn auswahlen(&self) -> &TypVec<AuswahlId, Auswahl> {

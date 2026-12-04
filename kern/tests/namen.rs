@@ -158,7 +158,7 @@ fn zusatzblock_mit_umlauten() {
 fn lesefehler_hinter_umlaut() {
     let kopf = "größe Rückenhöhe [m]\ngröße b [m]\n";
     let fehler = lies_modell(&format!("{kopf}block X: Rückenhöhe = 2*gibtsnicht\n")).unwrap_err();
-    assert_eq!(fehler.zeile, 3);
+    assert_eq!(fehler.stelle.zeile, 3);
     let LeseUrsache::Formel { fehler: f, .. } = &fehler.ursache else {
         panic!("{fehler}");
     };
@@ -172,7 +172,7 @@ fn lesefehler_hinter_umlaut() {
     );
     // Linke Seite "Rückenhöhe*gibtsnicht ": 11 Zeichen, aber 13 Bytes vor dem Namen.
     let fehler = lies_modell(&format!("{kopf}block X: Rückenhöhe*gibtsnicht = b\n")).unwrap_err();
-    assert_eq!(fehler.zeile, 3);
+    assert_eq!(fehler.stelle.zeile, 3);
     let LeseUrsache::Formel { fehler: f, .. } = &fehler.ursache else {
         panic!("{fehler}");
     };

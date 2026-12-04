@@ -14,15 +14,18 @@ pub mod antwort;
 pub mod ausdruck;
 mod baustein;
 pub mod bestes;
+pub mod bibliothek;
 pub mod fall;
 pub mod id;
 pub mod kennlinie;
 pub mod lesen;
 pub mod modell;
+pub mod quelltext;
 pub mod rechengang;
 pub mod rechnen;
 pub mod struktur;
 pub mod tendenz;
+pub mod textstelle;
 pub mod verlauf;
 pub mod wahl;
 pub mod zusatz;
@@ -44,13 +47,17 @@ pub use bestes::{
     Bestes, BestesFehler, BestesFrage, Bindend, GRENZE_SCHRITTE, Gefunden, Guete, Lastfall,
     Loesbarkeitsgrenze, NichtErfuellbar, Suche, Suchort, Suchstand, Verletzt, Ziel, Zielrichtung,
 };
+pub use bibliothek::{NutzeFehler, Quelle};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use id::{AuswahlId, BlockId, DatenreiheId, GroesseId, TeilId, TypVec, ZusatzId};
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
-pub use lesen::{LeseFehler, LeseUrsache, lies_modell};
+pub use lesen::{
+    Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, lies_modell, lies_modell_alles,
+    lies_modell_alles_mit, lies_modell_mit,
+};
 pub use modell::{
     Art, Auswahl, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
     ModellBauer, ModellFehler, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,
@@ -64,7 +71,7 @@ pub use rechnen::{
     Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, loesungen_im_thread,
 };
 pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
-pub use tendenz::{Fruehantwort, Fruehergebnis, OhneZahl, Tendenz};
+pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilung, Tendenz};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
     FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,
