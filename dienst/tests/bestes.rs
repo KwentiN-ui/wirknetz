@@ -146,6 +146,8 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     assert_eq!(v.nachweise.len(), 4);
     assert!(v.start_verletzt.is_empty(), "{:?}", v.start_verletzt);
     assert!(a.verzeichnis.groesse(&GroesseName::neu("h")).is_some());
+    // b und t_f gehen nur als Produkt ein: Das beste Ziel liegt an mehreren Orten.
+    assert_eq!(v.mehrdeutig, [GroesseName::neu("b"), GroesseName::neu("t_f")]);
 
     // Ein schwerer Lastfall macht den Kran schwerer; ein bindender Nachweis nennt ihn.
     let s = b.bestes(&kran_anfrage(vec![schwer()])).unwrap();

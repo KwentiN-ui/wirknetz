@@ -142,7 +142,8 @@ impl Bestand {
                 zulaessig: m.zulaessig(),
                 verschiedene: m.verschiedene,
             },
-            weitere: m.taeler.iter().skip(1).map(|t| t.ort.ziel()).collect(),
+            weitere: m.ergebnisse.iter().skip(1).map(|w| w.ziel).collect(),
+            mehrdeutig: mehrdeutig(&m),
             loesungen,
         };
         let ergebnis = match &m.bestes {
@@ -268,7 +269,38 @@ struct Bau<'a, 'g> {
     start_verletzt: &'a [wirknetz_kern::Verletzt],
     guete: Guete,
     weitere: Vec<f64>,
+    /// Optimierte Größen, die zwischen den Orten des besten Ziels verschieden sind.
+    mehrdeutig: Vec<GroesseId>,
     loesungen: u64,
+}
+
+/// Die optimierten Größen, in denen sich die Orte des besten Zielwerts unterscheiden; leer,
+/// wenn er nur an einem Ort liegt.
+fn mehrdeutig(m: &wirknetz_kern::Mehrergebnis) -> Vec<GroesseId> {
+    let Some(w) = m.ergebnisse.first() else {
+        return Vec::new();
+    };
+    if w.eindeutigkeit == wirknetz_kern::Eindeutigkeit::Eindeutig {
+        return Vec::new();
+    }
+    let Some(erster) = w.orte.first() else {
+        return Vec::new();
+    };
+    erster
+        .ort
+        .frei()
+        .iter()
+        .enumerate()
+        .filter(|&(i, &(_, x))| {
+            w.orte.iter().any(|t| {
+                t.ort
+                    .frei()
+                    .get(i)
+                    .is_some_and(|&(_, y)| (y - x).abs() > 1e-4 * x.abs().max(y.abs()))
+            })
+        })
+        .map(|(_, &(g, _))| g)
+        .collect()
 }
 
 impl Bau<'_, '_> {
@@ -327,6 +359,12 @@ impl Bau<'_, '_> {
             loesungen: self.loesungen,
             guete: self.guete,
             weitere: self.weitere.clone(),
+            mehrdeutig: self
+                .mehrdeutig
+                .clone()
+                .into_iter()
+                .map(|g| self.g(g))
+                .collect::<Result<_, _>>()?,
             nachweise: self.nachweise(ort)?,
         })
     }

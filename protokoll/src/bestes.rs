@@ -329,9 +329,14 @@ pub struct Vorschlag {
     pub loesungen: u64,
     /// Wofür das Ergebnis gilt.
     pub guete: Guete,
-    /// Ziel der weiteren verschiedenen zulässigen Ergebnisse, nach Ziel geordnet (höchstens
-    /// sieben); ein gleicher Wert heißt: gleiches Ziel an anderem Ort.
+    /// Die weiteren verschiedenen zulässigen Zielwerte, vom besten her geordnet (höchstens
+    /// sieben).
     pub weitere: Vec<f64>,
+    /// Optimierte Größen, die am besten Ziel nicht eindeutig bestimmt sind: Das Ziel liegt an
+    /// mehreren Orten, die sich in ihnen unterscheiden; gezeigt ist der dem Arbeitspunkt
+    /// nächste. Leer, wenn der Ort eindeutig ist.
+    #[serde(default)]
+    pub mehrdeutig: Vec<GroesseName>,
     /// Alle Nachweise am Vorschlag, je im maßgebenden Lastfall.
     pub nachweise: Vec<Vorschlagsnachweis>,
 }
@@ -869,6 +874,7 @@ mod tests {
                 verschiedene: 2,
             },
             weitere: vec![5100.0],
+            mehrdeutig: vec![GroesseName::neu("b")],
             nachweise: vec![Vorschlagsnachweis {
                 block: b(),
                 lastfall: ARBEITSPUNKT.into(),
