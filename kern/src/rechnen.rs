@@ -131,6 +131,12 @@ impl Belegung {
         self.werte.get(&groesse).copied()
     }
 
+    /// Nimmt den Wert einer Größe heraus, etwa damit eine optimierte Größe nur aus dem Raster
+    /// startet.
+    pub fn entferne(&mut self, groesse: GroesseId) -> Option<f64> {
+        self.werte.remove(&groesse)
+    }
+
     /// Alle Werte, ohne feste Reihenfolge.
     pub fn iter(&self) -> impl Iterator<Item = (GroesseId, f64)> + '_ {
         self.werte.iter().map(|(g, w)| (*g, *w))

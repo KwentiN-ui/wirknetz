@@ -393,7 +393,9 @@ async fn bestes_als_vorschlag() {
     let (status, text) = hole(app.clone(), &format!("{KRAN_BESTES}&suche=1")).await;
     assert_eq!(status, StatusCode::OK);
     for teil in [
-        "Vorschlag: m_ges 5990 kg → 4991 kg (−16,7 %), lokal vom Arbeitspunkt aus",
+        "Vorschlag: m_ges (Gesamtmasse) 5990 kg → 4991 kg (−16,7 %)",
+        "Bestes von 17 Starts, alle enden beim selben Ziel.",
+        "<span class=\"beschreibung\">Trägerhöhe</span>",
         "<table class=\"frei\">",
         "bindet: 1 % mehr Grenze gibt ",
         "% weniger m_ges",
