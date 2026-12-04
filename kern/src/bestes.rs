@@ -789,6 +789,8 @@ pub struct Suche<'f, 'm> {
     /// Multiplikatoren des letzten zulässigen quadratischen Programms.
     letzte_lambda: Option<Vec<f64>>,
     ende: Option<Bestes>,
+    /// Am Start verletzte Nachweise.
+    start_verletzt: Vec<Verletzt>,
 }
 
 impl<'f, 'm> Suche<'f, 'm> {
@@ -822,22 +824,31 @@ impl<'f, 'm> Suche<'f, 'm> {
         let n = frage.frei.len();
         let mut loesungen = 0;
         let belegungen = frage.startbelegungen();
-        let aktuell = werte_aus(&frage, &masse, &start, &belegungen, None, &mut loesungen)
-            .map_err(|e| match e {
-                Probefehler::Rechnen(k, fehler) if frage.mit_lastfaellen => {
-                    BestesFehler::LastfallNichtLoesbar {
-                        lastfall: frage
-                            .lastfaelle
-                            .get(k)
-                            .map(|l| l.name.clone())
-                            .unwrap_or_default(),
-                        fehler,
-                    }
+        let mut start_verletzt = Vec::new();
+        let aktuell = werte_aus(
+            &frage,
+            &masse,
+            &start,
+            &belegungen,
+            None,
+            &mut loesungen,
+            Some(&mut start_verletzt),
+        )
+        .map_err(|e| match e {
+            Probefehler::Rechnen(k, fehler) if frage.mit_lastfaellen => {
+                BestesFehler::LastfallNichtLoesbar {
+                    lastfall: frage
+                        .lastfaelle
+                        .get(k)
+                        .map(|l| l.name.clone())
+                        .unwrap_or_default(),
+                    fehler,
                 }
-                Probefehler::Rechnen(_, e) => BestesFehler::Arbeitspunkt(e),
-                Probefehler::Nachweis(e) => BestesFehler::NachweisAmArbeitspunkt(e),
-                Probefehler::Intern => BestesFehler::Intern,
-            })?;
+            }
+            Probefehler::Rechnen(_, e) => BestesFehler::Arbeitspunkt(e),
+            Probefehler::Nachweis(e) => BestesFehler::NachweisAmArbeitspunkt(e),
+            Probefehler::Intern => BestesFehler::Intern,
+        })?;
         Ok(Self {
             ziel_vorher: aktuell.ziel,
             frage,
@@ -851,7 +862,16 @@ impl<'f, 'm> Suche<'f, 'm> {
             abgelehnt_fehler: None,
             letzte_lambda: None,
             ende: None,
+            start_verletzt,
         })
+    }
+
+    /// Die am Start (dem Arbeitspunkt, in die Bereiche gelegt) verletzten Nachweise je
+    /// Lastfall mit ihrer gewöhnlichen Bewertung, wie in [`NichtErfuellbar::verletzt`]; leer,
+    /// wenn der Start zulässig ist. Aus den Werten des Starts, ohne weitere Lösung.
+    #[must_use]
+    pub fn start_verletzt(&self) -> &[Verletzt] {
+        &self.start_verletzt
     }
 
     /// Der beste Stand bisher.
@@ -968,6 +988,7 @@ impl<'f, 'm> Suche<'f, 'm> {
             &self.aktuell.belegungen,
             Some(&self.aktuell.skalen),
             &mut self.loesungen,
+            None,
         )
     }
 
@@ -1358,6 +1379,7 @@ fn werte_aus(
     von: &[Belegung],
     skalen: Option<&[Vec<f64>]>,
     loesungen: &mut u64,
+    mut verletzt: Option<&mut Vec<Verletzt>>,
 ) -> Result<Auswertung, Probefehler> {
     let gf = frage.frage;
     let richtung = frage.ziel.richtung.vorzeichen();
@@ -1413,12 +1435,21 @@ fn werte_aus(
             if !c.is_finite() || a.iter().any(|x| !x.is_finite()) {
                 return Err(Probefehler::Intern);
             }
+            let erfuellt = m.links <= m.rechts;
+            if !erfuellt && let Some(verletzt) = verletzt.as_deref_mut() {
+                let bewertung = bewerte(&loesung, block)?.map_err(Probefehler::Nachweis)?;
+                verletzt.push(Verletzt {
+                    block,
+                    lastfall: k,
+                    bewertung,
+                });
+            }
             neben.push(Nebenbedingung {
                 lastfall: k,
                 block,
                 c,
                 a,
-                erfuellt: m.links <= m.rechts,
+                erfuellt,
             });
             skalen_k.push(skala);
         }

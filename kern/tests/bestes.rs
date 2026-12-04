@@ -1046,3 +1046,68 @@ fn abnahme_15_fehler_der_lastfaelle() {
         Err(BestesFehler::LastfallNichtLoesbar { lastfall, .. }) if lastfall == "eng"
     ));
 }
+
+#[test]
+fn start_nennt_verletzte_nachweise_mit_lastfall() {
+    let modell = lies_modell(KRAN).unwrap();
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(&kran_frage(&modell)).unwrap();
+    let start = Belegung::aus_punkt(modell.punkt("Beispielkran").unwrap());
+    let ziel = Ziel {
+        groesse: id(&modell, "m_ges"),
+        richtung: Zielrichtung::Kleinstes,
+    };
+    let frage = BestesFrage::neu(&geprueft, ziel, &kran_frei(&modell), start.clone()).unwrap();
+
+    // Am Beispielkran zulässig: leer.
+    let ohne = Suche::neu(&frage).unwrap();
+    assert!(ohne.bester().zulaessig());
+    assert!(ohne.start_verletzt().is_empty());
+
+    let lastfaelle = vec![
+        kran_lastfall(&modell, "leicht", 10_000.0, 22.0),
+        kran_lastfall(&modell, "schwer", 16_000.0, 26.0),
+    ];
+    let frage = frage.mit_lastfaellen(lastfaelle).unwrap();
+    let suche = Suche::neu(&frage).unwrap();
+    // Keine zusätzliche Lösung: eine je Lastfall.
+    assert_eq!(suche.loesungen(), 2);
+    let verletzt = suche.start_verletzt().to_vec();
+    assert!(!suche.bester().zulaessig());
+    assert!(!verletzt.is_empty());
+    assert!(verletzt.iter().all(|v| v.lastfall == 1), "{verletzt:?}");
+
+    // Dieselbe Bewertung wie die gewöhnliche Antwort im schweren Lastfall (bis auf die
+    // Rundung der freien Größen im Maß der Suche).
+    let mut schwer = start;
+    schwer.setze(id(&modell, "Q"), 16_000.0);
+    schwer.setze(id(&modell, "L"), 26.0);
+    let loesung = wirknetz_kern::Ort::neu(&geprueft, &schwer)
+        .unwrap()
+        .loese()
+        .unwrap();
+    let antwort = wirknetz_kern::Antwort::aus(&loesung).unwrap();
+    let soll: Vec<_> = antwort
+        .nachweise()
+        .iter()
+        .map(|n| (n.block(), n.bewertung().unwrap().clone()))
+        .filter(|(_, b)| b.zustand() == wirknetz_kern::Zustand::Verletzt)
+        .collect();
+    assert_eq!(verletzt.len(), soll.len());
+    for (v, (block, bewertung)) in verletzt.iter().zip(&soll) {
+        assert_eq!(v.block, *block);
+        let ist = v.bewertung.auslastung().unwrap();
+        let soll = bewertung.auslastung().unwrap();
+        relativ(ist.auslastung(), soll.auslastung(), 1e-12, "Auslastung");
+        assert_eq!(ist.abstaende().len(), soll.abstaende().len());
+    }
+
+    // Das Ergebnis der Suche ist dasselbe wie ohne die Auskunft.
+    assert_eq!(
+        suche.loese(),
+        kran_bestes(Some(vec![
+            kran_lastfall(&modell, "leicht", 10_000.0, 22.0),
+            kran_lastfall(&modell, "schwer", 16_000.0, 26.0),
+        ]))
+    );
+}
