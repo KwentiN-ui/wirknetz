@@ -14,7 +14,13 @@
 //! Jedes Ergebnis gilt lokal, vom Arbeitspunkt aus; der Kern behauptet nie ein globales
 //! Optimum.
 
+mod mehrstart;
 mod qp;
+
+pub use mehrstart::{
+    Eindeutigkeit, GRENZE_ERGEBNISSE, GRENZE_STARTS, Mehrergebnis, Mehrstand, Mehrstart,
+    PUNKTE_JE_GROESSE, Startart, Startausgang, Tal, Zielwert,
+};
 
 use std::collections::HashSet;
 use std::error::Error;
@@ -259,6 +265,13 @@ pub enum BestesFehler {
         /// Name der Größe.
         name: String,
     },
+    /// Kein Start einer Suche von mehreren Starts aus war lösbar.
+    KeinStartLoesbar {
+        /// Zahl der Starts.
+        starts: usize,
+        /// Fehler des ersten Starts.
+        erster: Box<BestesFehler>,
+    },
     /// Der Arbeitspunkt ist in einem Lastfall nicht lösbar.
     LastfallNichtLoesbar {
         /// Name des Lastfalls.
@@ -342,6 +355,10 @@ impl fmt::Display for BestesFehler {
                     "Arbeitspunkt im Lastfall {lastfall} nicht lösbar: {fehler}"
                 )
             }
+            Self::KeinStartLoesbar { starts, erster } => write!(
+                f,
+                "keiner der {starts} Starts ist lösbar; der erste: {erster}"
+            ),
             Self::Intern => write!(f, "innerer Fehler bei der Suche"),
         }
     }
@@ -353,6 +370,7 @@ impl Error for BestesFehler {
             Self::Arbeitspunkt(e) => Some(e),
             Self::NachweisAmArbeitspunkt(e) => Some(e),
             Self::LastfallNichtLoesbar { fehler, .. } => Some(fehler),
+            Self::KeinStartLoesbar { erster, .. } => Some(erster.as_ref()),
             Self::KeineFreieGroesse
             | Self::ZielNichtGesucht { .. }
             | Self::FreieNichtBekannt { .. }

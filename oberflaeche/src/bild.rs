@@ -121,7 +121,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
                     "Vorschlag: "
                     {frei.then(|| view! {
                         <svg width="26" height="14" class="groesse bekannt variiert"><rect x="1" y="1" width="24" height="12" rx="6"/></svg>
-                        " frei (die Suche verändert sie) "
+                        " optimiert (die Suche verändert sie) "
                     })}
                     {bindend.then(|| view! {
                         <svg width="26" height="14" class="block bindend"><rect x="1" y="1" width="24" height="12"/></svg>
