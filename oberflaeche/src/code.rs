@@ -188,20 +188,32 @@ fn zeile_der_ebene(u: Option<&Dateiuebersicht>, ebene: Option<&BausteinName>) ->
         .map(|b| b.zeilen.erste)
 }
 
+/// Worauf der Text im Editor beruht: die Datei, zu der er gehört, und der Stand, auf dem er
+/// geladen oder zuletzt gespeichert wurde. Der Editor setzt Text nur in diese Datei; erst
+/// wenn der Text einer anderen Datei im Editor steht, wechselt der Grund.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Grund {
+    datei: DateiPfad,
+    stand: Ordnerstand,
+}
+
 /// Zustand einer Codeansicht; alle Teile sind Signale oder gespeicherte Werte, daher `Copy`.
 #[derive(Clone, Copy)]
 struct Editor {
+    /// Die Datei der Adresse; der Editor lädt sie, sobald sie wechselt.
     datei: Memo<DateiPfad>,
     ebene: Memo<Option<BausteinName>>,
     zeile: Memo<Option<usize>>,
     werkstand: Option<Werkstand>,
     zustand: RwSignal<Speicherzustand>,
-    /// Stand, auf dem der Text im Editor beruht.
-    grundstand: RwSignal<Option<Ordnerstand>>,
-    /// Der zuletzt gespeicherte (oder geladene) Text.
+    /// Datei und Stand des Texts im Editor; `None`, solange noch nichts geladen ist.
+    grund: RwSignal<Option<Grund>>,
+    /// Der zuletzt gespeicherte (oder geladene) Text der Datei des Grunds.
     gespeichert: StoredValue<String>,
     /// Der Text im Editor, wie er zuletzt gemeldet wurde.
     getippt: StoredValue<String>,
+    /// Nummer des letzten Ladeauftrags; nur dessen Antwort zählt.
+    auftrag: StoredValue<u64>,
     gast: NodeRef<leptos::html::Div>,
     ladefehler: RwSignal<Option<String>>,
     uebersicht: StoredValue<Option<Dateiuebersicht>>,
@@ -218,10 +230,8 @@ impl Editor {
         self.sende("wn-springe", &format!("{{\"zeile\":{zeile}}}"));
     }
 
-    fn zeige(self, text: &str, meldungen: &[Meldung]) {
-        self.datei.with_untracked(|d| {
-            self.sende("wn-meldungen", &meldungen_json(text, d, meldungen));
-        });
+    fn zeige(self, datei: &DateiPfad, text: &str, meldungen: &[Meldung]) {
+        self.sende("wn-meldungen", &meldungen_json(text, datei, meldungen));
     }
 
     fn entwurf(self, meldungen: Option<Vec<Meldung>>) {
@@ -230,11 +240,30 @@ impl Editor {
         }
     }
 
-    /// Text vom Server holen. `behalten`: derselbe Editor bleibt (Rückgängig, Schreibmarke);
-    /// sonst ein frischer Zustand mit Sprung zur Zeile oder Ebene.
+    /// Ob der Text im Editor (noch) zu `datei` gehört.
+    fn gehoert_zu(self, datei: &DateiPfad) -> bool {
+        self.grund
+            .try_with_untracked(|g| g.as_ref().is_some_and(|g| &g.datei == datei))
+            .unwrap_or(false)
+    }
+
+    /// Text der Datei der Adresse vom Server holen. `behalten`: derselbe Editor bleibt
+    /// (Rückgängig, Schreibmarke); sonst ein frischer Zustand mit Sprung zur Zeile oder
+    /// Ebene. Eine Antwort zählt nur, wenn sie zum letzten Auftrag und zur Datei der
+    /// Adresse gehört; eine spätere Antwort für eine andere Datei wird verworfen.
     fn lade(self, behalten: bool) {
         let Some(d) = self.datei.try_get_untracked() else {
             return;
+        };
+        let Some(nr) = self.auftrag.try_update_value(|n| {
+            *n += 1;
+            *n
+        }) else {
+            return;
+        };
+        let gilt = move |datei: &DateiPfad| {
+            self.auftrag.try_get_value() == Some(nr)
+                && self.datei.try_with_untracked(|a| a == datei) == Some(true)
         };
         leptos::task::spawn_local(async move {
             let u = match api::uebersicht_holen(UebersichtAnfrage {
@@ -246,31 +275,42 @@ impl Editor {
                 Ok(Ok(u)) => Some(u),
                 Ok(Err(_)) | Err(_) => None,
             };
-            let geholt = match api::text_holen(TextAnfrage { datei: d.clone() }).await {
+            let geholt = api::text_holen(TextAnfrage { datei: d.clone() }).await;
+            if !gilt(&d) {
+                return;
+            }
+            let DateiText {
+                datei,
+                stand,
+                text,
+                meldungen,
+            } = match geholt {
                 Ok(Ok(t)) => t,
                 Ok(Err(f)) => return self.ladefehler.set(Some(f.to_string())),
                 Err(f) => return self.ladefehler.set(Some(f.to_string())),
             };
-            let DateiText {
-                stand,
-                text,
-                meldungen,
-                ..
-            } = geholt;
+            if datei != d {
+                return;
+            }
             self.ladefehler.set(None);
+            let gleich = self.gehoert_zu(&datei) && self.getippt.with_value(|e| e == &text);
+            if !(behalten && gleich) {
+                // Der Editor meldet beim Ersetzen noch ausstehenden Text der alten Datei;
+                // der geht mit dem alten Grund in die alte Datei.
+                let detail = format!("{{\"text\":{},\"behalten\":{behalten}}}", json_text(&text));
+                self.sende("wn-text", &detail);
+            }
+            self.grund.set(Some(Grund {
+                datei: datei.clone(),
+                stand,
+            }));
+            self.gespeichert.set_value(text.clone());
+            self.getippt.set_value(text.clone());
             if let Some(w) = self.werkstand {
                 w.gesehen(stand);
             }
             self.entwurf(None);
-            self.grundstand.set(Some(stand));
-            self.gespeichert.set_value(text.clone());
-            let gleich = self.getippt.with_value(|e| e == &text);
-            self.getippt.set_value(text.clone());
-            if !(behalten && gleich) {
-                let detail = format!("{{\"text\":{},\"behalten\":{behalten}}}", json_text(&text));
-                self.sende("wn-text", &detail);
-            }
-            self.zeige(&text, &meldungen);
+            self.zeige(&datei, &text, &meldungen);
             if let Some(u) = &u {
                 self.sende("wn-woerter", &woerter_json(&u.groessen));
             }
@@ -286,39 +326,48 @@ impl Editor {
         });
     }
 
-    /// Setzen nach einer Tipp-Pause; ohne eigenen Fehler wird gespeichert.
+    /// Setzen nach einer Tipp-Pause in die Datei des Grunds; ohne eigenen Fehler wird
+    /// gespeichert. Die Antwort ändert den Zustand nur, solange der Editor noch diese Datei
+    /// zeigt.
     fn setze(self, text: String) {
-        let (Some(d), Some(Some(stand))) = (
-            self.datei.try_get_untracked(),
-            self.grundstand.try_get_untracked(),
-        ) else {
+        let Some(Some(grund)) = self.grund.try_get_untracked() else {
             return;
         };
         self.getippt.set_value(text.clone());
         leptos::task::spawn_local(async move {
+            let d = grund.datei.clone();
             let anfrage = SetzAnfrage {
                 datei: d.clone(),
-                stand,
+                stand: grund.stand,
                 text: text.clone(),
             };
-            match api::text_setzen(anfrage).await {
+            let antwort = api::text_setzen(anfrage).await;
+            if let Ok(Ok(Gesetzt::Gespeichert { stand, .. })) = &antwort
+                && let Some(w) = self.werkstand
+            {
+                w.gesehen(*stand);
+            }
+            if !self.gehoert_zu(&d) {
+                return;
+            }
+            match antwort {
                 Ok(Ok(Gesetzt::Gespeichert { stand, neu_gelesen })) => {
-                    self.grundstand.set(Some(stand));
+                    self.grund.set(Some(Grund {
+                        datei: d.clone(),
+                        stand,
+                    }));
                     self.gespeichert.set_value(text.clone());
-                    if let Some(w) = self.werkstand {
-                        w.gesehen(stand);
-                    }
                     self.entwurf(None);
                     let eigene: Vec<Meldung> = neu_gelesen
                         .into_iter()
                         .filter(|n| n.datei == d)
                         .flat_map(|n| n.meldungen)
                         .collect();
-                    self.zeige(&text, &eigene);
+                    self.zeige(&d, &text, &eigene);
                     self.zustand.set(Speicherzustand::Gespeichert);
                 }
                 Ok(Ok(Gesetzt::EigeneFehler { meldungen })) => {
-                    self.zeige(&text, &meldungen);
+                    self.zeige(&d, &text, &meldungen);
                     let fehler = meldungen
                         .iter()
                         .filter(|m| m.datei == d && m.art == Meldungsart::Eigen)
@@ -334,8 +383,9 @@ impl Editor {
                         text: text.clone(),
                     })
                     .await
+                        && self.gehoert_zu(&d)
                     {
-                        self.zeige(&text, &p.meldungen);
+                        self.zeige(&d, &text, &p.meldungen);
                         self.entwurf(Some(p.meldungen));
                     }
                 }
@@ -350,10 +400,10 @@ impl Editor {
     /// Mit Ungespeichertem: Hat sich diese Datei nicht geändert, gilt der neue Stand still;
     /// sonst Hinweis. Getippter Text wird nie still ersetzt.
     fn neuer_stand(self, neu: Ordnerstand) {
-        let Some(Some(grund)) = self.grundstand.try_get_untracked() else {
+        let Some(Some(grund)) = self.grund.try_get_untracked() else {
             return;
         };
-        if neu <= grund {
+        if neu <= grund.stand || !self.datei.with_untracked(|d| d == &grund.datei) {
             return;
         }
         let ungespeichert = self
@@ -363,13 +413,17 @@ impl Editor {
             self.lade(true);
             return;
         }
-        let Some(d) = self.datei.try_get_untracked() else {
-            return;
-        };
         leptos::task::spawn_local(async move {
-            if let Ok(Ok(t)) = api::text_holen(TextAnfrage { datei: d }).await {
+            let d = grund.datei;
+            if let Ok(Ok(t)) = api::text_holen(TextAnfrage { datei: d.clone() }).await
+                && t.datei == d
+                && self.gehoert_zu(&d)
+            {
                 if self.gespeichert.with_value(|g| g == &t.text) {
-                    self.grundstand.set(Some(t.stand));
+                    self.grund.set(Some(Grund {
+                        datei: d,
+                        stand: t.stand,
+                    }));
                 } else {
                     self.zustand.set(Speicherzustand::Veraltet);
                 }
@@ -379,12 +433,19 @@ impl Editor {
 
     /// "meinen Text behalten und erneut prüfen": auf den aktuellen Stand setzen.
     fn behalten(self) {
+        let Some(Some(grund)) = self.grund.try_get_untracked() else {
+            return;
+        };
         leptos::task::spawn_local(async move {
-            let Some(d) = self.datei.try_get_untracked() else {
-                return;
-            };
-            if let Ok(Ok(t)) = api::text_holen(TextAnfrage { datei: d }).await {
-                self.grundstand.set(Some(t.stand));
+            let d = grund.datei;
+            if let Ok(Ok(t)) = api::text_holen(TextAnfrage { datei: d.clone() }).await
+                && t.datei == d
+                && self.gehoert_zu(&d)
+            {
+                self.grund.set(Some(Grund {
+                    datei: d,
+                    stand: t.stand,
+                }));
                 self.gespeichert.set_value(t.text);
                 self.setze(self.getippt.get_value());
             }
@@ -423,7 +484,15 @@ impl Editor {
 #[component]
 fn Codekopf(e: Editor) -> impl IntoView {
     let kopf = move || {
-        let z = e.zustand.get();
+        // Solange der Editor noch den Text einer anderen Datei zeigt, steht hier "lade".
+        let wechselt = e
+            .grund
+            .with(|g| g.as_ref().is_some_and(|g| e.datei.with(|d| d != &g.datei)));
+        let z = if wechselt {
+            Speicherzustand::Laedt
+        } else {
+            e.zustand.get()
+        };
         let klasse = match z {
             Speicherzustand::Gespeichert => "speicher gut",
             Speicherzustand::Laedt => "speicher",
@@ -466,9 +535,10 @@ pub fn Codeansicht(
         zeile,
         werkstand: use_context::<Werkstand>(),
         zustand: RwSignal::new(Speicherzustand::Laedt),
-        grundstand: RwSignal::new(None),
+        grund: RwSignal::new(None),
         gespeichert: StoredValue::new(String::new()),
         getippt: StoredValue::new(String::new()),
+        auftrag: StoredValue::new(0),
         gast: NodeRef::new(),
         ladefehler: RwSignal::new(None),
         uebersicht: StoredValue::new(None),
@@ -480,6 +550,7 @@ pub fn Codeansicht(
     Effect::new(move |vorher: Option<DateiPfad>| {
         let d = datei.get();
         if vorher.as_ref().is_some_and(|v| v != &d) {
+            e.zustand.set(Speicherzustand::Laedt);
             e.lade(false);
         }
         d

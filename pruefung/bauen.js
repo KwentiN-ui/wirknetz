@@ -3,7 +3,7 @@
 //
 //   kopie=$(mktemp -d) && cp -r modelle/. "$kopie" && cp -rn pruefung/modelle/. "$kopie"
 //   wirknetz-server --adresse 127.0.0.1:3010 --modelle "$kopie" &
-//   node pruefung/bauen.js http://127.0.0.1:3010 "$kopie"
+//   node pruefung/bauen.js http://127.0.0.1:3010 "$kopie" [Anfang der Namen, etwa 6]
 //
 // B-1 prüft Startseite, Baum, Code, Meldungen und Speichern (Schritte 1, 3 bis 9, 12 der
 // Abnahme ohne die Teile, die das Bild der Ebene brauchen, dazu den Hinweis im Code).
@@ -13,6 +13,7 @@ const path = require('path');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3010';
 const ordner = process.argv[3];
+const nur = process.argv[4];
 if (!ordner) throw new Error('Aufruf: node pruefung/bauen.js <basis> <kopie des Modellordners>');
 
 const datei = name => path.join(ordner, name);
@@ -26,12 +27,23 @@ async function warteSpeicher(p, muster, ms = 8000) {
     return s && new RegExp(m).test(s.textContent);
   }, muster.source, { timeout: ms });
 }
+// Editor steht, Kopf sagt "gespeichert" und der Text im Editor ist genau der Text der Datei
+// aus der Adresse auf der Platte (mit ihren Zeilenenden).
+const editorText = p => p.evaluate(() => {
+  const g = document.querySelector('[data-wn-editor]');
+  return g && g.wnEditor ? g.wnEditor.state.sliceDoc() : null;
+});
+const dateiDerAdresse = p => decodeURIComponent(new URL(p.url()).pathname.replace(/^\/datei\//, ''));
 async function editorBereit(p) {
   await p.waitForFunction(() => {
     const g = document.querySelector('[data-wn-editor]');
     const s = document.querySelector('.code-kopf .speicher');
     return g && g.wnEditor && s && s.textContent === 'gespeichert';
   }, null, { timeout: 10000 });
+  const name = dateiDerAdresse(p);
+  const kopf = await p.locator('.code-kopf').innerText();
+  if (!kopf.startsWith(name + ' ')) throw new Error(`Kopf "${kopf}" passt nicht zu ${name}`);
+  if (await editorText(p) !== lies(name)) throw new Error(`Editor zeigt nicht den Text von ${name}`);
 }
 const text = p => p.evaluate(() => document.querySelector('[data-wn-editor]').wnEditor.state.doc.toString());
 // Wählt das `nr`-te Vorkommen von `suche` im Editor und setzt den Fokus dorthin.
@@ -101,6 +113,32 @@ const FOLGEN = [
       return v.state.doc.lineAt(v.state.selection.main.head).number;
     });
     if (sicht !== zeile) throw new Error(`Schreibmarke auf Zeile ${sicht}, erwartet ${zeile}`);
+  }],
+  ['2b Schneller Wechsel im Baum, auch mit ungespeichertem Text: Editor und Platte stimmen', async p => {
+    const a = 'getriebe_kette.wn', b = 'kraft.wn', c = 'falte.wn';
+    await p.goto(`${basis}/datei/${a}`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const vorher = { [a]: lies(a), [b]: lies(b), [c]: lies(c) };
+    // Ungespeicherter Fehler in A, dann sofort B und C.
+    await ersetze(p, 'n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu');
+    await warteSpeicher(p, /^nicht gespeichert/);
+    await p.click(`.baum-datei[data-datei="${b}"] > .baum-zeile > a`);
+    await p.click(`.baum-datei[data-datei="${c}"] > .baum-zeile > a`);
+    await p.waitForURL(new RegExp(c.replace('.', '\\.')));
+    await editorBereit(p);
+    for (const n of [a, b, c]) if (lies(n) !== vorher[n]) throw new Error(`${n} auf der Platte geändert`);
+    // Speicherbare Änderung in C und sofort, vor der Tipp-Pause, zurück nach A: sie landet in C.
+    await waehle(p, 'groesse');
+    await p.keyboard.press('End');
+    const antwort = p.waitForResponse(r => r.url().includes('text_setzen'), { timeout: 8000 });
+    await p.keyboard.type(' # Wechsel');
+    await p.click(`.baum-datei[data-datei="${a}"] > .baum-zeile > a`);
+    await antwort;
+    await p.waitForURL(new RegExp(a.replace('.', '\\.')));
+    await editorBereit(p);
+    if (!lies(c).includes(' # Wechsel')) throw new Error('ausstehende Änderung nicht in ihrer Datei gespeichert');
+    if (lies(a) !== vorher[a] || lies(b) !== vorher[b]) throw new Error('fremder Text in A oder B');
+    fs.writeFileSync(datei(c), vorher[c]);
   }],
   ['3 Zahl im Punkt ändern: gespeichert, genau diese Zeile auf der Platte, Frage zeigt den Wert', async p => {
     await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
@@ -295,7 +333,7 @@ const FOLGEN = [
     s.on('console', m => { if (m.type() === 'error') fehler.push(`${s.url()}: ${m.text()}`); });
   });
   let gescheitert = 0;
-  for (const [name, folge] of FOLGEN) {
+  for (const [name, folge] of FOLGEN.filter(([n]) => !nur || n.split(' ')[0] === nur)) {
     const p = await kontext.newPage();
     const vorher = fehler.length;
     try {

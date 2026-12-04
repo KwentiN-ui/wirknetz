@@ -117,7 +117,10 @@ function erzeuge(gast) {
   const zuhoeren = EditorView.updateListener.of((u) => {
     if (u.docChanged) {
       clearTimeout(warten);
-      warten = setTimeout(() => melde("wn-pause", u.state.sliceDoc()), PAUSE_MS);
+      warten = setTimeout(() => {
+        warten = null;
+        melde("wn-pause", u.state.sliceDoc());
+      }, PAUSE_MS);
     }
     if (u.selectionSet || u.docChanged) {
       const zeile = u.state.doc.lineAt(u.state.selection.main.head).number;
@@ -163,7 +166,14 @@ function erzeuge(gast) {
         effects: trenner.reconfigure(EditorState.lineSeparator.of(trennerVon(text))),
       });
       clearTimeout(warten);
+      warten = null;
     } else {
+      // Ausstehende Tipp-Pause gehört zum alten Text: jetzt melden, nie mit neuem Text.
+      if (warten !== null) {
+        clearTimeout(warten);
+        warten = null;
+        melde("wn-pause", view.state.sliceDoc());
+      }
       view.setState(zustand(text));
       letzteZeile = 0;
     }
