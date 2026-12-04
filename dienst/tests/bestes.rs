@@ -136,7 +136,9 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     assert_eq!(v.frei.len(), 4);
     assert_eq!(a.lastfaelle, ["Arbeitspunkt"]);
     assert!(
-        bindend.iter().any(|x| matches!(x, Bindend::Nachweis { .. })),
+        bindend
+            .iter()
+            .any(|x| matches!(x, Bindend::Nachweis { .. })),
         "{bindend:?}"
     );
     assert_eq!(v.nachweise.len(), 4);
@@ -165,7 +167,10 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     }
     let w = b.bestes(&weiter).unwrap();
     let wv = w.ergebnis.vorschlag();
-    assert!((wv.ziel_nachher / v.ziel_nachher - 1.0).abs() < 1e-6, "{wv:?}");
+    assert!(
+        (wv.ziel_nachher / v.ziel_nachher - 1.0).abs() < 1e-6,
+        "{wv:?}"
+    );
     assert!(wv.schritte <= 1, "{}", wv.schritte);
 }
 
@@ -234,7 +239,12 @@ fn getriebe_mit_zusatzgroesse_als_ziel() {
 
 #[test]
 fn kein_zulaessiger_entwurf() {
-    let mut f = frage("unerfuellbar", &[("x", "0.3"), ("y", "0.2")], &["s"], "Start");
+    let mut f = frage(
+        "unerfuellbar",
+        &[("x", "0.3"), ("y", "0.2")],
+        &["s"],
+        "Start",
+    );
     f.nachweise = vec![BlockName::neu("Produkt")];
     let a = bestand()
         .bestes(&BestesAnfrage {
@@ -245,7 +255,11 @@ fn kein_zulaessiger_entwurf() {
             lastfaelle: vec![],
         })
         .unwrap();
-    let BestesErgebnis::NichtErfuellbar { verletzt, vorschlag } = &a.ergebnis else {
+    let BestesErgebnis::NichtErfuellbar {
+        verletzt,
+        vorschlag,
+    } = &a.ergebnis
+    else {
         panic!("{:?}", a.ergebnis);
     };
     assert_eq!(verletzt.len(), 1);
@@ -340,7 +354,10 @@ fn fehler_des_baus() {
     let mut a = kran();
     a.frei = vec![GroesseName::neu("sig_y")];
     assert!(
-        matches!(fehler(a.clone()), BestesFehler::ZielOhneFreie { .. } | BestesFehler::FreieOhneBereich { .. }),
+        matches!(
+            fehler(a.clone()),
+            BestesFehler::ZielOhneFreie { .. } | BestesFehler::FreieOhneBereich { .. }
+        ),
         "{:?}",
         fehler(a)
     );
@@ -349,7 +366,10 @@ fn fehler_des_baus() {
         name: "falsch".into(),
         werte: vec![(GroesseName::neu("h"), "1".into())],
     }]);
-    assert!(matches!(fehler(a), BestesFehler::LastfallBelegtFreie { .. }));
+    assert!(matches!(
+        fehler(a),
+        BestesFehler::LastfallBelegtFreie { .. }
+    ));
 
     let a = kran_anfrage(vec![Lastfall {
         name: "unlesbar".into(),
@@ -368,12 +388,7 @@ fn fehler_des_baus() {
     assert!(matches!(fehler(a), BestesFehler::Frage(_)));
 
     // Ohne Bereich in der Kopie aus modelle/: die Sätze an der Eingabe.
-    let mut f = frage(
-        "getriebe_ohne",
-        &GETRIEBE_WERTE,
-        &["sigH1"],
-        "AP2_Stufe1",
-    );
+    let mut f = frage("getriebe_ohne", &GETRIEBE_WERTE, &["sigH1"], "AP2_Stufe1");
     f.nachweise = vec![];
     let a = BestesAnfrage {
         frage: f,
@@ -411,7 +426,10 @@ fn fehler_des_baus() {
     };
     let e = fehler(a);
     assert!(
-        matches!(e, BestesFehler::FreieDiskret { .. } | BestesFehler::FreieOhneBereich { .. }),
+        matches!(
+            e,
+            BestesFehler::FreieDiskret { .. } | BestesFehler::FreieOhneBereich { .. }
+        ),
         "{e:?}"
     );
 }

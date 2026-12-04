@@ -230,3 +230,27 @@ tr.wahlpruefung code { color: var(--akzent); }
 table.stufen th.spalte { color: var(--text); font-weight: 600; }
 table.stufen td.spalte { background: #f4f7fc; color: var(--text); }
 table.stufen td.treffer { background: var(--hervor); }
+
+/* M15: Bestes suchen und Vorschlag */
+.frage .ziel { margin: 0.4rem 0; }
+.frage .ziel.fehler { outline: 2px solid #c0392b; outline-offset: 2px; }
+.fehler-satz { color: #a93226; margin: 0.2rem 0; font-size: 0.9rem; }
+.frei-haken { margin-left: 0.5rem; white-space: nowrap; }
+.frei-hinweis { color: #777; font-size: 0.85rem; margin-left: 0.4rem; }
+.lastfaelle ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+.lastfaelle li.fehler { color: #a93226; }
+.zusatzgroessen li.fehler { color: #a93226; }
+.bestes-suchen { font-weight: bold; }
+.vorschlag { border: 2px solid #2471a3; border-radius: 6px; padding: 0.5rem 0.8rem; margin-bottom: 1rem; background: #f4f9fd; }
+.vorschlag.unzulaessig { border-color: #c0392b; background: #fdf3f2; }
+.vorschlag.offen { border-style: dashed; border-color: #b9770e; background: #fef9ef; }
+.vorschlag .zustand { font-weight: bold; color: #a93226; margin: 0 0 0.2rem; }
+.vorschlag.offen .zustand { color: #9a6409; }
+.vorschlag .kopf { font-weight: bold; margin: 0.2rem 0; }
+.vorschlag table.frei td.zahl { text-align: right; font-variant-numeric: tabular-nums; }
+.vorschlag table.frei tr.am-rand td.rand { color: #9a6409; font-weight: bold; }
+.vorschlag h4 { margin: 0.5rem 0 0.2rem; }
+.vorschlag .knoepfe button { margin-right: 0.5rem; }
+.bild g.groesse.variiert rect, .legende svg.variiert rect { stroke: #2471a3; stroke-width: 3; stroke-dasharray: 4 2; }
+.bild g.block.bindend rect, .bild g.block.bindend polygon, .bild g.block.bindend ellipse, .legende svg.bindend rect { stroke: #c0392b; stroke-width: 3; fill: #fadbd8; }
+.frei-haken.nicht-waehlbar { color: #999; }

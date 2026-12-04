@@ -137,8 +137,8 @@ impl Suchvorgabe {
                 ZIEL_SCHLUESSEL => {
                     v.ziel = w.split_once(':').and_then(|(g, r)| {
                         let g = g.trim();
-                        Some((GroesseName::neu(g), Zielrichtung::aus_wort(r.trim())?))
-                            .filter(|_| !g.is_empty())
+                        let r = Zielrichtung::aus_wort(r.trim())?;
+                        (!g.is_empty()).then(|| (GroesseName::neu(g), r))
                     });
                 }
                 VARIIERT_SCHLUESSEL => {
@@ -381,7 +381,7 @@ pub struct BestesAntwort {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum BestesFehler {
     /// Die Frage selbst ist fehlerhaft.
-    Frage(FrageFehler),
+    Frage(Box<FrageFehler>),
     /// Keine freie Größe angegeben.
     KeineFreieGroesse,
     /// Das Ziel ist keine gesuchte Größe der Frage.
@@ -415,7 +415,7 @@ pub enum BestesFehler {
         bloecke: Vec<Blockkennung>,
     },
     /// Der Arbeitspunkt ist nicht lösbar.
-    Arbeitspunkt(FrageFehler),
+    Arbeitspunkt(Box<FrageFehler>),
     /// Ein Nachweis ist am Arbeitspunkt nicht auswertbar.
     NachweisAmArbeitspunkt {
         /// Meldung des Kerns.
@@ -454,7 +454,7 @@ pub enum BestesFehler {
         /// Der Lastfall.
         lastfall: String,
         /// Der Fehler.
-        fehler: FrageFehler,
+        fehler: Box<FrageFehler>,
     },
     /// Eine innere Annahme ist verletzt.
     Intern {
@@ -574,9 +574,9 @@ mod tests {
     #[test]
     fn jeder_fehler_ist_ein_satz() {
         let g = || GroesseName::neu("h");
-        let ff = FrageFehler::Intern { text: "x".into() };
+        let ff = FrageFehler::Intern { text: "x.".into() };
         let fehler = [
-            BestesFehler::Frage(ff.clone()),
+            BestesFehler::Frage(Box::new(ff.clone())),
             BestesFehler::KeineFreieGroesse,
             BestesFehler::ZielNichtGesucht { ziel: g() },
             BestesFehler::FreieNichtBekannt { groesse: g() },
@@ -584,8 +584,8 @@ mod tests {
             BestesFehler::FreieDiskret { groesse: g() },
             BestesFehler::ZielOhneFreie { ziel: g() },
             BestesFehler::UnterStaerke { bloecke: vec![] },
-            BestesFehler::Arbeitspunkt(ff.clone()),
-            BestesFehler::NachweisAmArbeitspunkt { text: "x".into() },
+            BestesFehler::Arbeitspunkt(Box::new(ff.clone())),
+            BestesFehler::NachweisAmArbeitspunkt { text: "x.".into() },
             BestesFehler::LastfallBelegtFreie {
                 lastfall: "s".into(),
                 groesse: g(),
@@ -604,15 +604,124 @@ mod tests {
             },
             BestesFehler::LastfallNichtLoesbar {
                 lastfall: "s".into(),
-                fehler: ff,
+                fehler: Box::new(ff),
             },
-            BestesFehler::Intern { text: "x".into() },
+            BestesFehler::Intern { text: "x.".into() },
         ];
         for f in fehler {
             assert!(
                 f.to_string().ends_with(['.', ':', ')']) || matches!(f, BestesFehler::Frage(_)),
                 "{f}"
             );
+            assert_eq!(hin_und_zurueck(&f), f);
         }
+    }
+
+    fn hin_und_zurueck<T: Serialize + for<'de> Deserialize<'de>>(x: &T) -> T {
+        serde_json::from_str(&serde_json::to_string(x).unwrap()).unwrap()
+    }
+
+    /// Jede Variante des Ergebnisses und der bindenden Dinge geht über die Leitung und kommt
+    /// gleich zurück.
+    #[test]
+    fn jede_variante_ueber_die_leitung() {
+        let g = || GroesseName::neu("h");
+        let b = || Blockkennung::Modell(crate::BlockName::neu("Nachweis Beulen"));
+        let preis = Einfluss {
+            form: crate::Wirkform::Exponent,
+            wert: -0.24,
+            richtung: crate::Richtung::Faellt,
+        };
+        let vorschlag = Vorschlag {
+            frei: vec![Freiwert {
+                groesse: g(),
+                vorher: 1.2,
+                nachher: 1.5,
+                am_rand: Some(Rand::Oben),
+            }],
+            ziel_vorher: 5990.0,
+            ziel_nachher: 4991.0,
+            zulaessig: true,
+            schritte: 7,
+            loesungen: 10,
+            guete: Guete::LokalVomArbeitspunkt,
+            nachweise: vec![Vorschlagsnachweis {
+                block: b(),
+                lastfall: ARBEITSPUNKT.into(),
+                wert: Nachweiswert::Auslastung(0.7),
+            }],
+        };
+        let bindend = vec![
+            Bindend::Nachweis {
+                block: b(),
+                lastfall: "schwer".into(),
+                preis,
+            },
+            Bindend::Rand {
+                groesse: g(),
+                rand: Rand::Oben,
+                wert: 1.5,
+                preis,
+            },
+            Bindend::Fallgrenze {
+                block: b(),
+                lastfall: ARBEITSPUNKT.into(),
+                fall: FallName::neu("bis 200"),
+                nachbar: FallName::neu("sonst"),
+            },
+            Bindend::Loesbarkeit {
+                lastfall: ARBEITSPUNKT.into(),
+                grenze: Loesbarkeitsgrenze::Bereich {
+                    groesse: g(),
+                    rand: Rand::Unten,
+                },
+            },
+            Bindend::Loesbarkeit {
+                lastfall: ARBEITSPUNKT.into(),
+                grenze: Loesbarkeitsgrenze::Fehler(FrageFehler::Intern { text: "x".into() }),
+            },
+        ];
+        let ergebnisse = [
+            BestesErgebnis::Gefunden {
+                vorschlag: vorschlag.clone(),
+                bindend,
+            },
+            BestesErgebnis::NichtErfuellbar {
+                vorschlag: vorschlag.clone(),
+                verletzt: vec![Verletzt {
+                    block: b(),
+                    lastfall: ARBEITSPUNKT.into(),
+                    wert: Nachweiswert::Abstand(-0.1),
+                }],
+            },
+            BestesErgebnis::Schrittgrenze {
+                vorschlag: vorschlag.clone(),
+            },
+            BestesErgebnis::Abgebrochen {
+                vorschlag,
+                sekunden: 5.0,
+            },
+        ];
+        for ergebnis in ergebnisse {
+            let a = BestesAntwort {
+                ziel: GroesseName::neu("m_ges"),
+                richtung: Zielrichtung::Groesstes,
+                lastfaelle: vec![ARBEITSPUNKT.into(), "schwer".into()],
+                ergebnis,
+                verzeichnis: Verzeichnis::default(),
+            };
+            assert_eq!(hin_und_zurueck(&a), a);
+        }
+        let anfrage = BestesAnfrage {
+            frage: Frage::leer(crate::ModellName::neu("kran")),
+            ziel: GroesseName::neu("m_ges"),
+            richtung: Zielrichtung::Kleinstes,
+            frei: vec![g()],
+            lastfaelle: vec![Lastfall {
+                name: "schwer".into(),
+                werte: vec![(GroesseName::neu("Q"), "16000".into())],
+            }],
+        };
+        assert_eq!(hin_und_zurueck(&anfrage), anfrage);
     }
 }

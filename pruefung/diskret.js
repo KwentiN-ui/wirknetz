@@ -109,7 +109,11 @@ const FOLGEN = [
     const v = p.locator('div.verlauf').first();
     if (await v.locator('svg circle.stufe').count() !== 8) throw new Error('Punkte: ' + await v.locator('svg circle.stufe').count());
     if (await v.locator('svg rect.tragweite').count()) throw new Error('Tragweitenband');
-    if (!/kippt zwischen 1 und 2/.test(await v.innerText())) throw new Error('kippt zwischen fehlt');
+    const vt = await v.innerText();
+    if (!/kippt zwischen 1 und 2; stetig gerechnet bei n_R ≈ \d/.test(vt)) throw new Error('kippt zwischen fehlt: ' + vt.slice(0, 400));
+    if (/erste Näherung/.test(vt)) throw new Error('erste Näherung über einer Menge');
+    if (/Faktoren um den Ort/.test(vt) || !/Werte von n_R/.test(vt)) throw new Error('Spannenfeld: Werte erwartet');
+    if ((await v.locator('table th').allInnerTexts()).includes('Faktor')) throw new Error('Spalte Faktor über einer Menge');
     if (bilder) await v.screenshot({ path: `${bilder}/m14b_verlauf_menge.png` });
     const box = await p.locator('svg.verlauf-svg').boundingBox();
     const y = box.y + box.height / 2;
@@ -140,8 +144,48 @@ const FOLGEN = [
     if (!/S235.*S355.*S460/s.test(await kasten.textContent())) throw new Error('Zeilen fehlen');
     if (!/S235/.test(await kasten.locator('g.zeile.gewaehlt').textContent())) throw new Error('gewählte Zeile');
     if (!/Katalog/.test(await bild.locator('p.legende').innerText())) throw new Error('Legende');
+    // Kanten des Katalogs kreuzen keinen fremden Knoten.
+    const kreuzt = await bild.evaluate(e => {
+      const box = g => { const b = g.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; };
+      const k = box(e.querySelector('svg g.auswahl'));
+      const mitte = [(k[0] + k[2]) / 2, (k[1] + k[3]) / 2];
+      const knoten = [...e.querySelectorAll('svg g.groesse, svg g.block')].map(box);
+      const drin = (b, x, y) => x > b[0] + 1 && x < b[2] - 1 && y > b[1] + 1 && y < b[3] - 1;
+      const treffer = [];
+      for (const l of e.querySelectorAll('svg line.kante')) {
+        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(a => +l.getAttribute(a));
+        const ende = Math.hypot(x1 - mitte[0], y1 - mitte[1]) < 1 ? [x2, y2] : Math.hypot(x2 - mitte[0], y2 - mitte[1]) < 1 ? [x1, y1] : null;
+        if (!ende) continue;
+        for (const b of knoten) {
+          if (drin(b, ende[0], ende[1])) continue;
+          for (let t = 0.02; t < 1; t += 0.02) {
+            const x = mitte[0] + t * (ende[0] - mitte[0]), y = mitte[1] + t * (ende[1] - mitte[1]);
+            if (drin(b, x, y) && !drin(k, x, y)) { treffer.push(b.join(',')); break; }
+          }
+        }
+      }
+      return treffer;
+    });
+    if (kreuzt.length) throw new Error('Kante des Katalogs kreuzt: ' + kreuzt.join(' | '));
     if (bilder) await bild.screenshot({ path: `${bilder}/m14b_blockbild.png` });
   }, /K = /, KRAN(2)],
+  ['9 Verlauf über n_R: Spanne als Werte von 1 bis 4', async p => {
+    await p.fill('input[aria-label="Werte von"]', '1');
+    await p.fill('input[aria-label="Werte bis"]', '4');
+    await p.click('button:has-text("Spanne setzen")'); await ruhig(p);
+    await keinFehler(p);
+    if (abfrage(p).get('faktoren') !== '0.5:2') throw new Error('Spanne: ' + p.url());
+    const n = await p.locator('div.verlauf svg circle.stufe').count();
+    if (n !== 4) throw new Error('Punkte 1 bis 4: ' + n);
+  }, /Verlauf von eta_R über n_R/, `${KRAN(2)}&verlauf=eta_R:n_R`],
+  ['10 Unbekannte Zeile S999: die vorhandenen Zeilen als Knöpfe', async p => {
+    const z = p.locator('.wahl-zeile p.naechste');
+    if (!/Die Zeile „S999“ gibt es in Werkstoff nicht/.test(await z.innerText())) throw new Error('Satz: ' + await z.innerText());
+    if ((await z.locator('button').allInnerTexts()).join(',') !== 'S235,S355,S460') throw new Error('Knöpfe');
+    await z.getByRole('button', { name: 'S355' }).click(); await ruhig(p);
+    await keinFehler(p);
+    if (!abfrage(p).getAll('wahl').includes('Werkstoff:S355')) throw new Error('Knopf: ' + p.url());
+  }, /K = /, `${KRAN(2)}&wahl=Werkstoff:S999`, true],
 ];
 
 (async () => {

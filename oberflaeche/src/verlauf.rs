@@ -306,13 +306,17 @@ fn verlauf(
     .into_any()
 }
 
-/// Eingabe der Spanne: Faktoren über eine positive Größe, Werte über eine mit Vorzeichen.
+/// Eingabe der Spanne: Faktoren über eine positive Größe, Werte über eine mit Vorzeichen
+/// oder eine Menge.
 /// Vorbelegt mit den Enden des gezeigten Verlaufs; „Spanne setzen“ schreibt sie in die
 /// Adresse.
 fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<> {
-    let werte = mass_x(v) == Mass::Linear;
-    let enden = |p: Option<&protokoll::Verlaufspunkt>| {
+    // Über einer Menge zählen Werte, keine Faktoren.
+    let menge = ueber_menge(v);
+    let werte = mass_x(v) == Mass::Linear || menge;
+    let enden = move |p: Option<&protokoll::Verlaufspunkt>| {
         p.map_or_else(String::new, |p| match p.stelle {
+            Stelle::Faktor(_) if menge => format!("{}", crate::erkunden::gerundet(p.x)),
             Stelle::Faktor(f) => format!("{}", crate::erkunden::gerundet(f)),
             Stelle::Wert(x) => format!("{}", crate::erkunden::gerundet(x)),
         })
@@ -322,12 +326,18 @@ fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<>
     let abfrage = use_query_map();
     let navigate = use_navigate();
     let modell = modell.clone();
+    let ort = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
     let setzen = move |_| {
         let (a, b) = (unten.get_untracked(), oben.get_untracked());
-        let spanne = if werte {
-            Spanne::Werte { von: a, bis: b }
-        } else {
-            Spanne::Faktoren { unten: a, oben: b }
+        let spanne = match (menge, a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+            // Werte einer Menge gehen als Faktoren um den Ort zum Server; der Ort bleibt
+            // eingeschlossen.
+            (true, Ok(von), Ok(bis)) if ort > 0.0 => Spanne::Faktoren {
+                unten: format!("{}", (von / ort).min(1.0)),
+                oben: format!("{}", (bis / ort).max(1.0)),
+            },
+            _ if werte && !menge => Spanne::Werte { von: a, bis: b },
+            _ => Spanne::Faktoren { unten: a, oben: b },
         };
         let ziel = abfrage.with_untracked(|q| adresse_spanne(&modell, q, &spanne));
         navigate(
@@ -583,6 +593,7 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
 /// Je Nachweis ein Satz zu seinem Übergang im Verlauf.
 fn uebergang_saetze(v: &VerlaufAntwort) -> Vec<String> {
     let mut saetze = Vec::new();
+    let menge = ueber_menge(v);
     for (j, u) in v.uebergaenge.iter().enumerate() {
         let mut kreuzungen = Vec::new();
         let mut kippt = Vec::new();
@@ -618,14 +629,27 @@ fn uebergang_saetze(v: &VerlaufAntwort) -> Vec<String> {
         } else {
             kippt.join("; ")
         };
-        let erste = match u.erste_ordnung {
-            Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", format::faktor(f)),
-            Some(Abstand::Wert(x)) => {
-                format!("; erste Näherung {} = {}", v.ueber, format::faktor(x))
+        // Über einer Menge ist die erste Näherung stetig gerechnet: als Wert der Größe.
+        let x0 = v.punkte.get(v.ort).map(|p| p.x);
+        let erste = match (u.erste_ordnung, x0) {
+            (Some(Abstand::Faktor(f)), Some(x0)) if menge => format!(
+                "; stetig gerechnet bei {} ≈ {}",
+                v.ueber,
+                format::kurz(x0 * f)
+            ),
+            (Some(Abstand::Wert(x)), _) if menge => {
+                format!("; stetig gerechnet bei {} ≈ {}", v.ueber, format::kurz(x))
             }
-            Some(Abstand::Fern) => "; erste Näherung: fern".to_owned(),
-            Some(Abstand::KeinEinfluss) => "; erste Näherung: kein Einfluss".to_owned(),
-            None => String::new(),
+            (Some(_), _) if menge => String::new(),
+            _ => match u.erste_ordnung {
+                Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", format::faktor(f)),
+                Some(Abstand::Wert(x)) => {
+                    format!("; erste Näherung {} = {}", v.ueber, format::faktor(x))
+                }
+                Some(Abstand::Fern) => "; erste Näherung: fern".to_owned(),
+                Some(Abstand::KeinEinfluss) => "; erste Näherung: kein Einfluss".to_owned(),
+                None => String::new(),
+            },
         };
         saetze.push(format!("{}: {wahr}{erste}.", u.block));
     }
@@ -1324,7 +1348,7 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
     };
     let mut spalten = Vec::new();
     let mut koepfe = Vec::new();
-    if mass_x(v) == Mass::Log {
+    if mass_x(v) == Mass::Log && !ueber_menge(v) {
         spalten.push(ohne(
             v.punkte
                 .iter()

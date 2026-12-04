@@ -7,8 +7,9 @@ use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
     Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
-    GroesseName, ModellName, PunktInfo, Rolle, SuchAnfrage, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL,
-    VerlaufAnfrage, VerlaufWahl, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
+    GroesseName, Lastfall, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe, TeilInfo,
+    TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung, zusatz_ist_mehrzeilig,
+    zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::antwort::AntwortBereich;
@@ -140,8 +141,7 @@ pub fn Arbeitsseite() -> impl IntoView {
             }
         },
     );
-    let hervor = Hervor(RwSignal::new(None));
-    provide_context(hervor);
+    provide_context(Hervor(RwSignal::new(None)));
     provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
     provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
     // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
@@ -169,7 +169,7 @@ pub fn Arbeitsseite() -> impl IntoView {
         },
     );
     provide_context(VerlaufStand { wahl, ergebnis });
-    aufklappbares_bereitstellen(frage, abfrage, antwort);
+    let bestes = aufklappbares_bereitstellen(frage, abfrage, antwort);
     let bild = bild_ressource(frage, abfrage);
     let erkunden = Erkunden::neu();
     provide_context(erkunden);
@@ -203,6 +203,7 @@ pub fn Arbeitsseite() -> impl IntoView {
             </section>
             <section class="bereich">
                 <h2>"Antwort"</h2>
+                <crate::bestes::VorschlagBereich/>
                 {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
                 <Transition fallback=|| view! { <p>"Rechne …"</p> }>
                     {move || Suspend::new(async move { antwort_inhalt(antwort.await, erkunden) })}
@@ -210,33 +211,50 @@ pub fn Arbeitsseite() -> impl IntoView {
             </section>
             <section class="bereich">
                 <h2>"Blockbild"</h2>
-                <Transition fallback=|| view! { <p>"Rechne …"</p> }>
-                    {move || Suspend::new(async move {
-                        match bild.await {
-                            Some(Ok(Ok(b))) => view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any(),
-                            None | Some(Err(_) | Ok(Err(_))) => view! {
-                                <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
-                            }
-                            .into_any(),
-                        }
-                    })}
-                </Transition>
+                <BildBereich modell bild bestes/>
             </section>
         </div>
     }
 }
 
+/// Bereich 3: das Blockbild, mit den Marken eines Vorschlags.
+#[component]
+fn BildBereich(
+    modell: Memo<ModellName>,
+    bild: Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>,
+    bestes: crate::bestes::BestesStand,
+) -> impl IntoView {
+    view! {
+        <Transition fallback=|| view! { <p>"Rechne …"</p> }>
+            {move || Suspend::new(async move {
+                // Die Marken des Vorschlags gehören zur Gestalt des Bilds.
+                let _ = bestes.ergebnis.await;
+                match bild.await {
+                    Some(Ok(Ok(b))) => view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any(),
+                    None | Some(Err(_) | Ok(Err(_))) => view! {
+                        <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
+                    }
+                    .into_any(),
+                }
+            })}
+        </Transition>
+    }
+}
+
 /// Was erst beim Aufklappen gerechnet wird: Rechengänge, Nachbarwahl, Verlauf über eine
-/// Auswahl. Die Ressourcen liegen an fester Stelle der Seite, damit das Hydrieren sie
+/// Auswahl, dazu die Suche nach dem Besten. Die Ressourcen liegen an fester Stelle der Seite, damit das Hydrieren sie
 /// wiederfindet.
 fn aufklappbares_bereitstellen(
     frage: Memo<Frage>,
     abfrage: Memo<ParamsMap>,
     antwort: Resource<Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>>,
-) {
+) -> crate::bestes::BestesStand {
     provide_context(crate::rechengang::GangStand::neu(frage, abfrage));
     provide_context(crate::diskret::NachbarStand::neu(frage, abfrage, antwort));
     provide_context(crate::wahlverlauf::WahlverlaufStand::neu(frage, abfrage));
+    let bestes = crate::bestes::BestesStand::neu(frage, abfrage);
+    provide_context(bestes);
+    bestes
 }
 
 /// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
@@ -289,6 +307,15 @@ fn FrageBereich(
     );
     let start = RwSignal::new(frage.start.clone());
     let punkte = StoredValue::new(stand.punkte.clone());
+    // Vorgabe der Suche nach dem Besten, aus der Adresse.
+    let bestes = use_context::<crate::bestes::BestesStand>();
+    let vorgabe = bestes
+        .map(|b| b.vorgabe.get_untracked())
+        .unwrap_or_default();
+    let ziel = RwSignal::new(vorgabe.ziel);
+    let variiert = RwSignal::new(vorgabe.frei);
+    let lastfaelle = RwSignal::new(vorgabe.lastfaelle);
+    let zusatzgroessen = RwSignal::new(frage.zusatzgroessen.clone());
     let wahlen = RwSignal::new(frage.wahlen.clone());
     // Wahlen des Startpunkts: Sie gelten, solange die Frage keine eigene setzt.
     let vom_punkt = Signal::derive(move || {
@@ -322,8 +349,25 @@ fn FrageBereich(
             start: start.get_untracked(),
             zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
             wahlen: wahlen.get_untracked(),
-            zusatzgroessen: vec![],
+            zusatzgroessen: zusatzgroessen.get_untracked(),
         }
+    };
+    // Vorgabe der Suche: freie Größen nur, solange sie bekannt sind.
+    let vorgabe = move || Suchvorgabe {
+        ziel: ziel.get_untracked(),
+        frei: variiert.with_untracked(|v| {
+            zeilen.with_untracked(|z| {
+                v.iter()
+                    .filter(|g| {
+                        z.iter().any(|zeile| {
+                            zeile.info.name == **g && zeile.wahl.get_untracked() == Wahl::Bekannt
+                        })
+                    })
+                    .cloned()
+                    .collect()
+            })
+        }),
+        lastfaelle: lastfaelle.get_untracked(),
     };
     let erkunden = use_context::<Erkunden>();
     let navigate = use_navigate();
@@ -337,7 +381,23 @@ fn FrageBereich(
                 e.gescheitert.set(None);
                 e.offen.set_value(None);
             }
-            navigate(&api::adresse(&baue()), NavigateOptions::default());
+            navigate(
+                &crate::bestes::adresse(&baue(), &vorgabe(), false),
+                NavigateOptions::default(),
+            );
+        }
+    };
+    let suchen = {
+        let baue = baue.clone();
+        let navigate = navigate.clone();
+        move |_| {
+            navigate(
+                &crate::bestes::adresse(&baue(), &vorgabe(), true),
+                NavigateOptions {
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
         }
     };
     let fragen = {
@@ -360,6 +420,20 @@ fn FrageBereich(
     wahl_umsetzen(erkunden, wahlen, vom_punkt, baue.clone(), navigate.clone());
     erkunden_umsetzen(erkunden, zeilen, baue, navigate);
 
+    // Ein Vorschlag, den die Antwort übernehmen lässt: freie Größen setzen, neu fragen;
+    // der Vorschlag verschwindet mit der Suche aus der Adresse.
+    if let Some(b) = bestes {
+        Effect::new(move |_| {
+            let Some(werte) = b.uebernehmen.get() else {
+                return;
+            };
+            b.uebernehmen.set(None);
+            for (g, x) in &werte {
+                setze_wert(zeilen, g, *x);
+            }
+            neu_fragen.update(|n| *n += 1);
+        });
+    }
     let hinzufuegen = move |info: GroesseInfo| {
         zeilen.update(|z| {
             if !z.iter().any(|zeile| zeile.info.name == info.name) {
@@ -407,6 +481,41 @@ fn FrageBereich(
         })
     });
 
+    let gesuchte = Signal::derive(move || {
+        zeilen.with(|z| {
+            z.iter()
+                .filter(|zeile| zeile.wahl.get() == Wahl::Gesucht)
+                .map(|zeile| zeile.info.name.clone())
+                .collect::<Vec<_>>()
+        })
+    });
+    // Punkte als Lastfall: nur ihre bekannten, nicht freien Größen.
+    let als_lastfaelle = Signal::derive(move || {
+        punkte.with_value(|p| {
+            p.eintraege()
+                .iter()
+                .map(|punkt| Lastfall {
+                    name: punkt.name.to_string(),
+                    werte: punkt
+                        .werte
+                        .eintraege()
+                        .iter()
+                        .filter(|pw| {
+                            variiert.with(|v| !v.contains(&pw.groesse.name))
+                                && zeilen.with(|z| {
+                                    z.iter().any(|zeile| {
+                                        zeile.info.name == pw.groesse.name
+                                            && zeile.wahl.get() == Wahl::Bekannt
+                                    })
+                                })
+                        })
+                        .map(|pw| (pw.groesse.name.clone(), format!("{}", pw.wert)))
+                        .collect(),
+                })
+                .collect::<Vec<_>>()
+        })
+    });
+
     let suchtext = RwSignal::new(String::new());
     let teile = (!stand.teile.is_empty()).then(|| {
         view! { <TeileUebersicht teile=stand.teile.clone() waehle=move |p: TeilPfad| suchtext.set(format!("{p}."))/> }
@@ -432,6 +541,8 @@ fn FrageBereich(
                         <GroessenZeile
                             zeile=zeile.clone()
                             fehler
+                            variiert
+                            ziel
                             entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
@@ -485,7 +596,21 @@ fn FrageBereich(
             })}
             <NachweisWahl modell=modell.clone() nachweise fehler/>
             <ZusatzWahl zusatz fehler/>
+            <crate::bestes::ZusatzgroessenWahl
+                zusatzgroessen
+                anlegen=move |info: GroesseInfo| zeilen.update(|z| {
+                    if !z.iter().any(|zeile| zeile.info.name == info.name) {
+                        z.push(Zeile::neu(info, &Rolle::Gesucht));
+                    }
+                })
+                entfernen=move |name: GroesseName| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+            />
+            <crate::bestes::SuchEingabe ziel gesuchte lastfaelle punkte=als_lastfaelle/>
             <button type="submit" class="fragen">"Fragen"</button>
+            {move || ziel.with(Option::is_some).then(|| view! {
+                " "
+                <button type="button" class="bestes-suchen" on:click=suchen.clone()>"Bestes suchen"</button>
+            })}
         </form>
     }
 }
@@ -510,14 +635,28 @@ fn zusatz_hinzu(zusatz: RwSignal<Vec<ZusatzZeile>>, text: &str) {
 fn GroessenZeile(
     zeile: Zeile,
     fehler: Memo<Option<FrageFehler>>,
+    variiert: RwSignal<Vec<GroesseName>>,
+    ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
     entfernen: impl Fn(GroesseName) + 'static,
     uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let name = zeile.info.name.clone();
+    let bestes = use_context::<crate::bestes::BestesStand>();
     let markiert = {
         let name = name.clone();
-        move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_groesse(&name)))
+        move || {
+            fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_groesse(&name)))
+                || bestes.is_some_and(|b| {
+                    b.fehler.with(|f| {
+                        f.as_ref()
+                            .and_then(crate::bestes::betroffene_groesse)
+                            .is_some_and(|g| *g == name)
+                    })
+                })
+        }
     };
+    let haken = crate::bestes::frei_haken(&zeile.info, variiert, ziel);
+    let satz_bestes = crate::bestes::fehler_an_groesse(name.clone());
     let angebot = {
         let name = name.clone();
         let wahl = zeile.wahl.clone();
@@ -552,6 +691,7 @@ fn GroessenZeile(
         view! { <span class="bereich-angabe" title="Bereich">{bereich_text(Some(b))}</span> }
     });
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
+    let wahl_haken = wahl_feld.clone();
     view! {
         <tr class:fehler=markiert>
             <td class="name">{mit_pfad(name.als_str(), Some(&zeile.info.herkunft))}</td>
@@ -576,6 +716,8 @@ fn GroessenZeile(
                     }
                 })}
                 {bereich_angabe}
+                {move || (wahl_haken.get() == Wahl::Bekannt).then(haken.clone())}
+                {satz_bestes}
                 {angebot}
             </td>
             <td>
@@ -1097,6 +1239,9 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         protokoll::FALL_SCHLUESSEL,
         crate::diskret::NACHBAR_SCHLUESSEL,
         crate::wahlverlauf::WAHLVERLAUF_SCHLUESSEL,
+        protokoll::ZIEL_SCHLUESSEL,
+        protokoll::VARIIERT_SCHLUESSEL,
+        protokoll::LASTFALL_SCHLUESSEL,
     ] {
         for w in abfrage.get_all(k).unwrap_or_default() {
             paare.insert(k, w);

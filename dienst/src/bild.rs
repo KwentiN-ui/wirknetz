@@ -331,6 +331,18 @@ impl<'a, 'm> Bild<'a, 'm> {
                 .push((u, breite, hoehe, innen));
         }
 
+        // Kataloge und ihre Ausgänge oben in ihren Spalten: Die Kanten dazwischen laufen dann
+        // waagerecht von Spalte zu Spalte und kreuzen keinen fremden Knoten.
+        for spalte in spalten.values_mut() {
+            spalte.sort_by_key(|(u, ..)| {
+                !matches!(einheiten.get(*u), Some((Einheit::Auswahl(_), _)))
+                    && !matches!(
+                        einheiten.get(*u),
+                        Some((Einheit::Groesse(g), _)) if self.aus_katalog.contains_key(g)
+                    )
+            });
+        }
+
         let mut stuecke = Vec::new();
         let mut x0 = 0.0;
         let mut hoehe_gesamt: f64 = 0.0;

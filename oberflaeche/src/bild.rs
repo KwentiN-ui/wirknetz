@@ -109,9 +109,31 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
         .map(|k| knoten_ansicht(k, hervor, &klappe))
         .collect_view();
     let legende = legende(&lage);
+    let marken = use_context::<crate::bestes::BestesStand>();
+    let such_legende = move || {
+        let m = marken?;
+        let frei = m.variiert.with(|v| !v.is_empty());
+        let bindend = m.bindend.with(|b| !b.is_empty());
+        (frei || bindend).then(|| {
+            view! {
+                <p class="legende">
+                    "Vorschlag: "
+                    {frei.then(|| view! {
+                        <svg width="26" height="14" class="groesse bekannt variiert"><rect x="1" y="1" width="24" height="12" rx="6"/></svg>
+                        " frei (die Suche verändert sie) "
+                    })}
+                    {bindend.then(|| view! {
+                        <svg width="26" height="14" class="block bindend"><rect x="1" y="1" width="24" height="12"/></svg>
+                        " bindender Nachweis"
+                    })}
+                </p>
+            }
+        })
+    };
     view! {
         <div class="bild">
             {legende}
+            {such_legende}
             <svg
                 width=lage.breite
                 height=lage.hoehe
@@ -356,6 +378,33 @@ fn auswahl_ansicht(
     .into_any()
 }
 
+/// Eine Größe; frei markiert, solange ein Vorschlag steht.
+fn groesse_ansicht(
+    k: &Knoten,
+    name: &protokoll::GroesseName,
+    n: &str,
+    rolle: BildRolle,
+) -> AnyView {
+    let klasse = match rolle {
+        BildRolle::Bekannt => "groesse bekannt",
+        BildRolle::Gesucht => "groesse gesucht",
+        BildRolle::Zwischen => "groesse",
+    };
+    let frei = {
+        let name = name.clone();
+        let marken = use_context::<crate::bestes::BestesStand>();
+        move || marken.is_some_and(|m| m.variiert.with(|v| v.contains(&name)))
+    };
+    view! {
+        <g class=klasse class:variiert=frei>
+            <title>{name.to_string()}</title>
+            <rect x=k.x - 45.0 y=k.y - 13.0 width="90" height="26" rx="13"/>
+            <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>
+        </g>
+    }
+    .into_any()
+}
+
 /// Ein Knoten: Größe, Block oder zugeklapptes Teil (ein Klick klappt es auf).
 fn knoten_ansicht<K, F>(k: &Knoten, hervor: Option<Hervor>, klappe: &K) -> AnyView
 where
@@ -367,21 +416,7 @@ where
             name,
             kurz: n,
             rolle,
-        } => {
-            let klasse = match rolle {
-                BildRolle::Bekannt => "groesse bekannt",
-                BildRolle::Gesucht => "groesse gesucht",
-                BildRolle::Zwischen => "groesse",
-            };
-            view! {
-                <g class=klasse>
-                    <title>{name.to_string()}</title>
-                    <rect x=k.x - 45.0 y=k.y - 13.0 width="90" height="26" rx="13"/>
-                    <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>
-                </g>
-            }
-            .into_any()
-        }
+        } => groesse_ansicht(k, name, n, *rolle),
         KnotenArt::Block {
             name,
             kurz: n,
@@ -410,8 +445,13 @@ where
                 ("block", name.to_string())
             };
             let (form_klasse, titel, zeichen) = blockform(*form, k.x, k.y, titel);
+            let bindet = {
+                let name = name.clone();
+                let marken = use_context::<crate::bestes::BestesStand>();
+                move || marken.is_some_and(|m| m.bindend.with(|b| b.contains(&name)))
+            };
             view! {
-                <g class=format!("{klasse} {form_klasse}") class:hervor=ist on:mouseenter=rein on:mouseleave=raus>
+                <g class=format!("{klasse} {form_klasse}") class:hervor=ist class:bindend=bindet on:mouseenter=rein on:mouseleave=raus>
                     <title>{titel}</title>
                     {zeichen}
                     <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>

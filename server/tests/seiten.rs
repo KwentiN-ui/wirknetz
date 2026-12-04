@@ -374,3 +374,34 @@ async fn katalog_mit_wahl_und_nachbarwahl() {
         assert!(text.contains(teil), "{teil} fehlt");
     }
 }
+
+/// Kran mit der Suche nach dem leichtesten Entwurf (M15 Teil B): der Vorschlag mit der
+/// Masse des Kerns steht über der Antwort, bindende Nachweise mit ihrem Preis.
+const KRAN_BESTES: &str = "/modell/kran_zahlen?bekannt=Q:10000&bekannt=L:22&bekannt=HK:1\
+    &bekannt=v_h:0.13&bekannt=R_zul:80000&bekannt=sig_y:235e6&bekannt=h:1.2&bekannt=b:0.5\
+    &bekannt=a:2&bekannt=t_w:0.0075&bekannt=t_f:0.008&bekannt=n_R:2&gesucht=m_ges\
+    &nachweis=Nachweis%20Spannung&nachweis=Nachweis%20Durchbiegung\
+    &nachweis=Nachweis%20Beulen&nachweis=Nachweis%20Radlast&start=Beispielkran\
+    &ziel=m_ges:kleinstes&variiert=h&variiert=b&variiert=t_w&variiert=t_f";
+
+#[tokio::test]
+async fn bestes_als_vorschlag() {
+    let app = anwendung(modelle()).await;
+    let (status, text) = hole(app.clone(), &format!("{KRAN_BESTES}&suche=1")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in [
+        "Vorschlag: m_ges 5990 kg → 4991 kg (−16,7 %), lokal vom Arbeitspunkt aus",
+        "<table class=\"frei\">",
+        "bindet: 1 % mehr Grenze gibt ",
+        "% weniger m_ges",
+        "als Arbeitspunkt übernehmen",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
+    }
+
+    // Ohne `suche` bleibt die Vorgabe in der Frage, gerechnet wird nur die Antwort.
+    let (status, text) = hole(app, KRAN_BESTES).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("m_ges = "), "Antwort fehlt");
+    assert!(!text.contains("Vorschlag: "), "ohne suche gerechnet");
+}

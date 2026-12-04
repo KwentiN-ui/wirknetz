@@ -119,6 +119,9 @@ pub(crate) fn WahlZeilen(
             };
             let rest = a.zeilen.weggelassen();
             let art = if a.katalog.is_some() { "Katalog" } else { "Auswahl" };
+            // Eine Zeile, die es nicht gibt (etwa aus einer getippten Adresse): die
+            // vorhandenen Zeilen als Knöpfe, wie die nächsten Werte einer Menge.
+            let vorhanden = StoredValue::new(a.zeilen.eintraege().to_vec());
             let wechsel = {
                 let name = name.clone();
                 move |text: String| {
@@ -130,6 +133,30 @@ pub(crate) fn WahlZeilen(
                             zeile: ZeilenName::neu(text),
                         }));
                     }
+                }
+            };
+            let unbekannt = {
+                let wechsel = wechsel.clone();
+                let name = name.clone();
+                move || {
+                    let z = gewaehlt.get()?;
+                    if vorhanden.with_value(|v| v.contains(&z)) {
+                        return None;
+                    }
+                    let knoepfe = vorhanden
+                        .get_value()
+                        .into_iter()
+                        .map(|x| {
+                            let wechsel = wechsel.clone();
+                            let t = x.to_string();
+                            view! {
+                                <button type="button" class="naechster" on:click=move |_| wechsel(t.clone())>{x.to_string()}</button>
+                            }
+                        })
+                        .collect_view();
+                    Some(view! {
+                        <p class="naechste">{format!("Die Zeile „{z}“ gibt es in {name} nicht. Vorhanden: ")} {knoepfe}</p>
+                    })
                 }
             };
             view! {
@@ -147,6 +174,7 @@ pub(crate) fn WahlZeilen(
                     </label>
                     " " {werte}
                     {(rest > 0).then(|| view! { <span class="rest">{format!(" ({rest} weitere Zeilen nicht im Feld)")}</span> })}
+                    {unbekannt}
                 </div>
             }
         })

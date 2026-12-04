@@ -5,8 +5,8 @@
 use std::time::{Duration, Instant};
 
 use protokoll::{
-    ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
-    FrageFehler, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand, Verletzt,
+    ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, FrageFehler,
+    Freiwert, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand, Verletzt,
     Vorschlag, Vorschlagsnachweis, Zielrichtung,
 };
 use wirknetz_kern::{
@@ -43,17 +43,13 @@ impl Bestand {
             geladen,
             geprueft,
             belegung,
-        } = self
-            .bereite_vor(&anfrage.frage)
-            .map_err(BestesFehler::Frage)?;
+        } = self.bereite_vor(&anfrage.frage).map_err(frage_fehler)?;
         let id = |name: &GroesseName| {
-            geprueft
-                .groesse_id(name.als_str())
-                .ok_or_else(|| {
-                    BestesFehler::Frage(FrageFehler::UnbekannteKennung(Kennung::Groesse(
-                        name.clone(),
-                    )))
-                })
+            geprueft.groesse_id(name.als_str()).ok_or_else(|| {
+                frage_fehler(FrageFehler::UnbekannteKennung(Kennung::Groesse(
+                    name.clone(),
+                )))
+            })
         };
         let ziel = Ziel {
             groesse: id(&anfrage.ziel)?,
@@ -69,36 +65,12 @@ impl Bestand {
             .collect::<Result<Vec<_>, _>>()?;
         let mut t = Uebersetzer::neu(geladen, &geprueft);
         // Das Ziel steht im Verzeichnis, auch eine Zusatzgröße.
-        t.g(ziel.groesse).map_err(BestesFehler::Frage)?;
-        let mut frage = wirknetz_kern::BestesFrage::neu(&geprueft, ziel, &frei, belegung)
-            .map_err(fehler)?;
-        let mut namen = vec![ARBEITSPUNKT.to_owned()];
+        t.g(ziel.groesse).map_err(frage_fehler)?;
+        let mut frage =
+            wirknetz_kern::BestesFrage::neu(&geprueft, ziel, &frei, belegung).map_err(fehler)?;
+        let (namen, lastfaelle) = lastfaelle(anfrage, &id)?;
         if !anfrage.lastfaelle.is_empty() {
-            let mut lastfaelle = vec![Lastfall::neu(ARBEITSPUNKT, Vec::new())];
-            for l in &anfrage.lastfaelle {
-                if namen.contains(&l.name) {
-                    return Err(BestesFehler::LastfallDoppelt {
-                        lastfall: l.name.clone(),
-                    });
-                }
-                let werte = l
-                    .werte
-                    .iter()
-                    .map(|(g, text)| {
-                        let wert = lies_zahl(text).map_err(|_| BestesFehler::LastfallUnlesbar {
-                            lastfall: l.name.clone(),
-                            groesse: g.clone(),
-                            eingabe: text.clone(),
-                        })?;
-                        Ok((id(g)?, wert))
-                    })
-                    .collect::<Result<Vec<_>, BestesFehler>>()?;
-                namen.push(l.name.clone());
-                lastfaelle.push(Lastfall::neu(l.name.clone(), werte));
-            }
-            frage = frage
-                .mit_lastfaellen(lastfaelle)
-                .map_err(fehler)?;
+            frage = frage.mit_lastfaellen(lastfaelle).map_err(fehler)?;
         }
         let mut suche = Suche::neu(&frage).map_err(fehler)?;
         let start = suche.bester();
@@ -141,7 +113,7 @@ impl Bestand {
                     .iter()
                     .map(|v| {
                         Ok(Verletzt {
-                            block: b.t.b(v.block).map_err(BestesFehler::Frage)?,
+                            block: b.t.b(v.block).map_err(frage_fehler)?,
                             lastfall: b.lastfall(v.lastfall),
                             wert: nachweiswert(&v.bewertung),
                         })
@@ -157,6 +129,37 @@ impl Bestand {
             verzeichnis: t.verzeichnis(),
         })
     }
+}
+
+/// Namen der Lastfälle (der Arbeitspunkt zuerst) und die Lastfälle des Kerns.
+fn lastfaelle(
+    anfrage: &BestesAnfrage,
+    id: &dyn Fn(&GroesseName) -> Result<wirknetz_kern::GroesseId, BestesFehler>,
+) -> Result<(Vec<String>, Vec<Lastfall>), BestesFehler> {
+    let mut namen = vec![ARBEITSPUNKT.to_owned()];
+    let mut lastfaelle = vec![Lastfall::neu(ARBEITSPUNKT, Vec::new())];
+    for l in &anfrage.lastfaelle {
+        if namen.contains(&l.name) {
+            return Err(BestesFehler::LastfallDoppelt {
+                lastfall: l.name.clone(),
+            });
+        }
+        let werte = l
+            .werte
+            .iter()
+            .map(|(g, text)| {
+                let wert = lies_zahl(text).map_err(|_| BestesFehler::LastfallUnlesbar {
+                    lastfall: l.name.clone(),
+                    groesse: g.clone(),
+                    eingabe: text.clone(),
+                })?;
+                Ok((id(g)?, wert))
+            })
+            .collect::<Result<Vec<_>, BestesFehler>>()?;
+        namen.push(l.name.clone());
+        lastfaelle.push(Lastfall::neu(l.name.clone(), werte));
+    }
+    Ok((namen, lastfaelle))
 }
 
 /// Auslastung oder Abstand einer Bewertung.
@@ -197,7 +200,7 @@ impl Bau<'_, '_> {
     }
 
     fn g(&mut self, id: GroesseId) -> Result<GroesseName, BestesFehler> {
-        self.t.g(id).map_err(BestesFehler::Frage)
+        self.t.g(id).map_err(frage_fehler)
     }
 
     fn vorschlag(
@@ -251,9 +254,10 @@ impl Bau<'_, '_> {
             let Ok(loesung) = Ort::neu(self.geprueft, belegung).and_then(Ort::loese) else {
                 continue;
             };
-            let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| BestesFehler::Intern {
-                text: f.to_string(),
-            })?;
+            let antwort =
+                wirknetz_kern::Antwort::aus(&loesung).map_err(|f| BestesFehler::Intern {
+                    text: f.to_string(),
+                })?;
             for n in antwort.nachweise() {
                 let wert = n
                     .bewertung()
@@ -269,7 +273,7 @@ impl Bau<'_, '_> {
             .into_iter()
             .map(|(b, k, wert)| {
                 Ok(Vorschlagsnachweis {
-                    block: self.t.b(b).map_err(BestesFehler::Frage)?,
+                    block: self.t.b(b).map_err(frage_fehler)?,
                     lastfall: self.lastfall(k),
                     wert,
                 })
@@ -284,7 +288,7 @@ impl Bau<'_, '_> {
                 lastfall,
                 preis,
             } => Bindend::Nachweis {
-                block: self.t.b(*block).map_err(BestesFehler::Frage)?,
+                block: self.t.b(*block).map_err(frage_fehler)?,
                 lastfall: self.lastfall(*lastfall),
                 preis: einfluss(*preis),
             },
@@ -314,10 +318,10 @@ impl Bau<'_, '_> {
                 fall,
                 nachbar,
             } => Bindend::Fallgrenze {
-                block: self.t.b(*block).map_err(BestesFehler::Frage)?,
+                block: self.t.b(*block).map_err(frage_fehler)?,
                 lastfall: self.lastfall(*lastfall),
-                fall: self.t.fall(*block, *fall).map_err(BestesFehler::Frage)?,
-                nachbar: self.t.fall(*block, *nachbar).map_err(BestesFehler::Frage)?,
+                fall: self.t.fall(*block, *fall).map_err(frage_fehler)?,
+                nachbar: self.t.fall(*block, *nachbar).map_err(frage_fehler)?,
             },
             wirknetz_kern::Bindend::Loesbarkeit { lastfall, grenze } => Bindend::Loesbarkeit {
                 lastfall: self.lastfall(*lastfall),
@@ -351,7 +355,7 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         K::UnterStaerke { bloecke } => BestesFehler::UnterStaerke {
             bloecke: bloecke.iter().map(kennung).collect(),
         },
-        K::Arbeitspunkt(e) => BestesFehler::Arbeitspunkt(rechen_fehler(&e)),
+        K::Arbeitspunkt(e) => BestesFehler::Arbeitspunkt(Box::new(rechen_fehler(&e))),
         K::NachweisAmArbeitspunkt(e) => BestesFehler::NachweisAmArbeitspunkt {
             text: e.to_string(),
         },
@@ -368,10 +372,15 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         },
         K::LastfallNichtLoesbar { lastfall, fehler } => BestesFehler::LastfallNichtLoesbar {
             lastfall,
-            fehler: rechen_fehler(&fehler),
+            fehler: Box::new(rechen_fehler(&fehler)),
         },
         K::Intern => BestesFehler::Intern {
             text: "Annahme der Suche verletzt".to_owned(),
         },
     }
+}
+
+/// Ein Fehler der Frage als Fehler der Suche.
+fn frage_fehler(f: FrageFehler) -> BestesFehler {
+    BestesFehler::Frage(Box::new(f))
 }

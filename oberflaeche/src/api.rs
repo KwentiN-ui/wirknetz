@@ -54,10 +54,10 @@ mod endpunkte {
     use leptos::server_fn::codec::Json;
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BestesAnfrage, BestesAntwort, BestesFehler,
-        BildAnfrage, BlockInfo, Blockbild, Frage,
-        FrageFehler, GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort,
-        Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
-        WahlverlaufAnfrage, WahlverlaufAntwort, WirkungAnfrage, WirkungAntwort,
+        BildAnfrage, BlockInfo, Blockbild, Frage, FrageFehler, GroesseInfo, Liste, ModellEintrag,
+        RechengangAnfrage, RechengangAntwort, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage,
+        VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage, WahlverlaufAntwort, WirkungAnfrage,
+        WirkungAntwort,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
