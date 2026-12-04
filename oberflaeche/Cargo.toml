@@ -16,7 +16,7 @@ serde.workspace = true
 dienst = { workspace = true, optional = true }
 leptos_axum = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt"] }
-web-sys = { workspace = true, features = ["Clipboard", "DomRect", "Element", "Navigator", "PointerEvent", "Window"] }
+web-sys = { workspace = true, features = ["Clipboard", "CustomEvent", "CustomEventInit", "DomRect", "Element", "HtmlElement", "Navigator", "PointerEvent", "Storage", "Window"] }
 
 [features]
 default = []

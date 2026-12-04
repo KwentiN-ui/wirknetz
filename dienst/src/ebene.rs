@@ -1,0 +1,1022 @@
+//! Bild einer Ebene (M18 A5): die Elemente eines Bausteins oder der obersten Ebene eines
+//! Modells, unaufgelöst, mit einer Lage ohne Frage.
+//!
+//! Die Lage ist ungerichtet und ohne Zufall: Die Elemente stehen in der Reihenfolge des
+//! Texts. Jede zusammenhängende Gruppe bekommt ein eigenes Band; darin steht jedes Element
+//! in der Spalte seines Abstands (Zahl der Verbindungen) vom ersten Element der Gruppe im
+//! Text, in seiner Spalte nach dem mittleren Platz seiner Nachbarn in der Spalte davor.
+//! Elemente ohne Verbindung stehen zuletzt in Reihen. Die Kästen überdecken sich nicht,
+//! weil jede Spalte ihre Kästen untereinander stapelt und die Spalten nebeneinander stehen.
+//! Aufwand linear in Elementen und Verbindungen bis auf das Sortieren je Spalte.
+
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use protokoll::{
+    BausteinEintrag, BausteinName, DateiPfad, Dateiart, Dateiuebersicht, EbenenAnfrage,
+    EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
+    Ebenenwahl, Einsatz, Elementwert, FrageFehler, GRENZE_BILD, GRENZE_EBENE, Gleichsetzung,
+    GroesseName, Herkunft, KATALOG_ZEILEN_BILD, Kasten, KnotenNr, Rolle, Stummel, TeilEintrag,
+    TeilName, TeilPfad, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Zeilen,
+};
+use wirknetz_kern::textstelle::{Element, Fundort};
+use wirknetz_kern::{
+    AuswahlId, Baustein, BlockId, Ebene, GroesseId, Inhalt, Modell, Modellebene, TeilId,
+};
+
+use crate::Bestand;
+use crate::bestand::Datei;
+use crate::bild::teil_pfad;
+use crate::text::{auswahl_info, block_angaben, groesse_angaben};
+
+/// Breite und Höhe des Kastens einer Größe.
+const GROESSE: (f64, f64) = (120.0, 40.0);
+/// Breite und Höhe des Kastens eines Blocks.
+const BLOCK: (f64, f64) = (140.0, 40.0);
+/// Breite und Höhe des Kastens eines Teils.
+const TEIL: (f64, f64) = (160.0, 56.0);
+/// Breite einer Auswahl; die Höhe wächst beim Katalog mit den Zeilen.
+const AUSWAHL_BREITE: f64 = 150.0;
+/// Höhe einer Zeile der Tabelle eines Katalogs.
+const KATALOG_ZEILE: f64 = 15.0;
+/// Waagerechter Abstand zwischen Spalten: Platz für die Verbindungen.
+const SPALTENABSTAND: f64 = 60.0;
+/// Senkrechter Abstand zwischen Kästen: Platz für eine Zeile Beschreibung darunter.
+const ZEILENABSTAND: f64 = 24.0;
+/// Abstand zwischen den Bändern.
+const BANDABSTAND: f64 = 48.0;
+/// Rand der Lage.
+const RAND: f64 = 12.0;
+/// Elemente ohne Verbindung je Reihe.
+const REIHE: usize = 6;
+
+/// Wofür ein Knoten im Modell steht, damit die Werte einer Frage ihn finden.
+#[derive(Clone, Copy)]
+enum Bezug<E: Ebene> {
+    Groesse(GroesseId<E>),
+    Block(BlockId<E>),
+    Auswahl(AuswahlId<E>),
+    Teil(TeilId<E>),
+}
+
+/// Ein Element der Ebene vor der Lage.
+struct Roh<E: Ebene> {
+    element: Ebenenelement,
+    zeilen: Zeilen,
+    bezug: Bezug<E>,
+    /// Breite und Höhe.
+    groesse: (f64, f64),
+}
+
+/// Die Ebene mit Elementen in der Reihenfolge des Texts und den Verbindungen.
+struct Gezeichnet<E: Ebene> {
+    roh: Vec<Roh<E>>,
+    verbindungen: BTreeSet<(usize, usize, Verbindungsart)>,
+}
+
+/// Was zur Ebene gehört, in Kennungen ihrer Beschreibung.
+struct Elemente<E: Ebene> {
+    groessen: Vec<GroesseId<E>>,
+    bloecke: Vec<BlockId<E>>,
+    auswahlen: Vec<AuswahlId<E>>,
+    teile: Vec<TeilId<E>>,
+}
+
+impl Elemente<Modellebene> {
+    /// Die oberste Ebene eines Modells: was nicht aus einem Teil stammt, und die äußersten
+    /// Teile.
+    fn oberste(m: &Modell) -> Self {
+        Self {
+            groessen: m
+                .groessen()
+                .iter()
+                .map(|(id, _)| id)
+                .filter(|g| m.herkunft(*g).is_some_and(|h| h.pfad().is_empty()))
+                .collect(),
+            bloecke: m
+                .bloecke()
+                .iter()
+                .filter(|(id, b)| {
+                    !matches!(b.inhalt(), Inhalt::Katalogspalte { .. })
+                        && m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty())
+                })
+                .map(|(id, _)| id)
+                .collect(),
+            // Auswahlen aus Teilen heißen nach ihrem Pfad (`s1.Werkstoff`).
+            auswahlen: m
+                .auswahlen()
+                .iter()
+                .filter(|(_, a)| !a.name().contains(protokoll::PFAD_TRENNER))
+                .map(|(id, _)| id)
+                .collect(),
+            teile: m.oberste_teile().collect(),
+        }
+    }
+}
+
+impl Elemente<wirknetz_kern::Bausteinebene> {
+    /// Die eigene Ebene eines Bausteins.
+    fn baustein(b: &Baustein) -> Self {
+        Self {
+            groessen: b.groessen().map(|(id, _)| id).collect(),
+            bloecke: b
+                .bloecke()
+                .filter(|(_, k)| !matches!(k.inhalt(), Inhalt::Katalogspalte { .. }))
+                .map(|(id, _)| id)
+                .collect(),
+            auswahlen: b.auswahlen().map(|(id, _)| id).collect(),
+            teile: b.teile().map(|(id, _)| id).collect(),
+        }
+    }
+}
+
+fn zeilen(f: &Fundort) -> Zeilen {
+    Zeilen {
+        erste: f.zeilen.erste,
+        letzte: f.zeilen.letzte,
+    }
+}
+
+fn auswahl_hoehe(zeilen: usize, katalog: bool) -> f64 {
+    if katalog {
+        (to_f64(zeilen.min(KATALOG_ZEILEN_BILD) + 2) * KATALOG_ZEILE).max(GROESSE.1)
+    } else {
+        GROESSE.1
+    }
+}
+
+/// Baut die Elemente der Ebene `netz` mit ihren Verbindungen; `verwendungen` zählt die
+/// Verwendungen eines Bausteins im Modell der angefragten Datei, `ersatz` sind die Zeilen
+/// für ein Element ohne Stelle.
+fn zeichne<E: Ebene>(
+    netz: &Modell<E>,
+    el: &Elemente<E>,
+    verwendungen: &dyn Fn(wirknetz_kern::BausteinId) -> usize,
+    ersatz: Zeilen,
+) -> Gezeichnet<E> {
+    let mut roh: Vec<(usize, u8, Roh<E>)> = Vec::new();
+    let stelle = |e: Element<'_, E>| netz.stelle(e).map_or(ersatz, zeilen);
+    for &g in &el.groessen {
+        let Some(groesse) = netz.groesse(g) else {
+            continue;
+        };
+        let z = stelle(Element::Groesse(g));
+        roh.push((
+            z.erste,
+            0,
+            Roh {
+                element: Ebenenelement::Groesse(groesse_angaben(
+                    groesse,
+                    Herkunft::direkt(groesse.name()),
+                )),
+                zeilen: z,
+                bezug: Bezug::Groesse(g),
+                groesse: GROESSE,
+            },
+        ));
+    }
+    for &a in &el.auswahlen {
+        let Some(mut info) = auswahl_info(netz, a) else {
+            continue;
+        };
+        let hoehe = auswahl_hoehe(info.zeilen.gesamt(), info.katalog.is_some());
+        if let Some(k) = info.katalog.as_mut() {
+            k.zeilen = protokoll::Liste::begrenzt(
+                k.zeilen
+                    .eintraege()
+                    .iter()
+                    .take(KATALOG_ZEILEN_BILD)
+                    .cloned()
+                    .collect(),
+                k.zeilen.gesamt(),
+            );
+        }
+        let z = stelle(Element::Auswahl(a));
+        roh.push((
+            z.erste,
+            1,
+            Roh {
+                element: Ebenenelement::Auswahl(info),
+                zeilen: z,
+                bezug: Bezug::Auswahl(a),
+                groesse: (AUSWAHL_BREITE, hoehe),
+            },
+        ));
+    }
+    for &b in &el.bloecke {
+        let Some(block) = netz.block(b) else {
+            continue;
+        };
+        let Some(info) = block_angaben(netz, b, Herkunft::direkt(block.name())) else {
+            continue;
+        };
+        let z = stelle(Element::Block(b));
+        roh.push((
+            z.erste,
+            2,
+            Roh {
+                element: Ebenenelement::Block(info),
+                zeilen: z,
+                bezug: Bezug::Block(b),
+                groesse: BLOCK,
+            },
+        ));
+    }
+    for &t in &el.teile {
+        let Some(teil) = netz.teil(t) else {
+            continue;
+        };
+        let z = stelle(Element::Teil(t));
+        roh.push((
+            z.erste,
+            3,
+            Roh {
+                element: Ebenenelement::Teil {
+                    name: TeilName::neu(teil.name()),
+                    baustein: BausteinName::neu(teil.baustein()),
+                    verwendungen: verwendungen(teil.baustein_id()),
+                    gleichgesetzt: teil
+                        .gleichgesetzt()
+                        .map(|(innen, g)| Gleichsetzung {
+                            innen: innen.to_owned(),
+                            aussen: GroesseName::neu(netz.name(g).unwrap_or("?")),
+                        })
+                        .collect(),
+                },
+                zeilen: z,
+                bezug: Bezug::Teil(t),
+                groesse: TEIL,
+            },
+        ));
+    }
+    // Reihenfolge des Texts; der Sortierschlüssel ist eindeutig genug, sort_by_key ist
+    // stabil.
+    roh.sort_by_key(|(zeile, art, _)| (*zeile, *art));
+    let roh: Vec<Roh<E>> = roh.into_iter().map(|(_, _, r)| r).collect();
+    let verbindungen = verbindungen(netz, &roh);
+    Gezeichnet { roh, verbindungen }
+}
+
+/// Die Verbindungen zwischen den Elementen `roh` der Ebene `netz`, als Nummern in `roh`.
+fn verbindungen<E: Ebene>(
+    netz: &Modell<E>,
+    roh: &[Roh<E>],
+) -> BTreeSet<(usize, usize, Verbindungsart)> {
+    let mut groesse_nr: HashMap<GroesseId<E>, usize> = HashMap::new();
+    let mut block_nr: HashMap<BlockId<E>, usize> = HashMap::new();
+    let mut auswahl_nr: HashMap<AuswahlId<E>, usize> = HashMap::new();
+    let mut teil_nr: HashMap<TeilId<E>, usize> = HashMap::new();
+    for (i, r) in roh.iter().enumerate() {
+        match r.bezug {
+            Bezug::Groesse(g) => {
+                groesse_nr.insert(g, i);
+            }
+            Bezug::Block(b) => {
+                block_nr.insert(b, i);
+            }
+            Bezug::Auswahl(a) => {
+                auswahl_nr.insert(a, i);
+            }
+            Bezug::Teil(t) => {
+                teil_nr.insert(t, i);
+            }
+        }
+    }
+
+    // Eine Größe der Ebene oder das Teil, in dem sie liegt.
+    let ziel = |g: GroesseId<E>| -> Option<usize> {
+        groesse_nr.get(&g).copied().or_else(|| {
+            let aussen = netz.herkunft(g)?.pfad().first().copied()?;
+            teil_nr.get(&aussen).copied()
+        })
+    };
+    let mut verbindungen = BTreeSet::new();
+    for (&b, &i) in &block_nr {
+        let Some(block) = netz.block(b) else {
+            continue;
+        };
+        for g in block.ports() {
+            if let Some(j) = ziel(g) {
+                verbindungen.insert((i, j, Verbindungsart::Port));
+            }
+        }
+        for a in block.inhalt().auswahlen() {
+            if let Some(&j) = auswahl_nr.get(&a) {
+                verbindungen.insert((i, j, Verbindungsart::Wahl));
+            }
+        }
+    }
+    for k in netz.kataloge() {
+        let Some(&i) = auswahl_nr.get(&k.auswahl()) else {
+            continue;
+        };
+        for (g, _) in k.spalten() {
+            if let Some(j) = ziel(*g) {
+                verbindungen.insert((i, j, Verbindungsart::Spalte));
+            }
+        }
+    }
+    for (&t, &i) in &teil_nr {
+        let Some(teil) = netz.teil(t) else {
+            continue;
+        };
+        for (innen, g) in teil.gleichgesetzt() {
+            if let Some(j) = ziel(g).filter(|j| *j != i) {
+                verbindungen.insert((
+                    i,
+                    j,
+                    Verbindungsart::Uebergabe {
+                        innen: innen.to_owned(),
+                    },
+                ));
+            }
+        }
+        for (innen, a) in teil.gleichgesetzte_wahlen() {
+            if let Some(&j) = auswahl_nr.get(&a) {
+                verbindungen.insert((
+                    i,
+                    j,
+                    Verbindungsart::Uebergabe {
+                        innen: innen.to_owned(),
+                    },
+                ));
+            }
+        }
+    }
+    verbindungen
+}
+
+/// Lage der Kästen mit Breite und Höhe `groessen` (in der Reihenfolge des Texts) und den
+/// Nachbarn je Element: Kästen und Größe der ganzen Lage.
+fn lege(groessen: &[(f64, f64)], nachbarn: &[Vec<usize>]) -> (Vec<Kasten>, f64, f64) {
+    let mut kaesten: Vec<Kasten> = groessen
+        .iter()
+        .map(|&(breite, hoehe)| Kasten {
+            x: 0.0,
+            y: 0.0,
+            breite,
+            hoehe,
+        })
+        .collect();
+    let mut abstand: Vec<Option<usize>> = vec![None; groessen.len()];
+    let mut einzeln = Vec::new();
+    let mut y0 = RAND;
+    for start in 0..groessen.len() {
+        if abstand.get(start).is_some_and(Option::is_some) {
+            continue;
+        }
+        let spalten = gruppe(start, nachbarn, &mut abstand);
+        if spalten.len() == 1 && spalten.first().is_some_and(|s| s.len() == 1) {
+            einzeln.push(start);
+            continue;
+        }
+        y0 += setze_band(&spalten, y0, &mut kaesten) + BANDABSTAND;
+    }
+    // Elemente ohne Verbindung in Reihen.
+    for reihe in einzeln.chunks(REIHE) {
+        let mut x = RAND;
+        let mut hoehe: f64 = 0.0;
+        for &u in reihe {
+            if let Some(k) = kaesten.get_mut(u) {
+                k.x = x;
+                k.y = y0;
+                x += k.breite + SPALTENABSTAND;
+                hoehe = hoehe.max(k.hoehe);
+            }
+        }
+        y0 += hoehe + ZEILENABSTAND;
+    }
+    let rechts = kaesten.iter().map(|k| k.x + k.breite).fold(RAND, f64::max);
+    let unten = kaesten.iter().map(|k| k.y + k.hoehe).fold(RAND, f64::max);
+    (kaesten, rechts + RAND, unten + RAND)
+}
+
+/// Die Gruppe des Elements `start` in Spalten nach dem Abstand von ihm (Breitensuche, die
+/// Nachbarn in der Reihenfolge des Texts), jede Spalte nach dem mittleren Platz der
+/// Nachbarn in der Spalte davor geordnet. Trägt den Abstand jedes Elements ein.
+fn gruppe(start: usize, nachbarn: &[Vec<usize>], abstand: &mut [Option<usize>]) -> Vec<Vec<usize>> {
+    let mut spalten: Vec<Vec<usize>> = Vec::new();
+    let mut schlange = VecDeque::from([start]);
+    if let Some(a) = abstand.get_mut(start) {
+        *a = Some(0);
+    }
+    while let Some(u) = schlange.pop_front() {
+        let Some(d) = abstand.get(u).copied().flatten() else {
+            continue;
+        };
+        if spalten.len() <= d {
+            spalten.resize_with(d + 1, Vec::new);
+        }
+        if let Some(s) = spalten.get_mut(d) {
+            s.push(u);
+        }
+        for &v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
+            if let Some(a) = abstand.get_mut(v)
+                && a.is_none()
+            {
+                *a = Some(d + 1);
+                schlange.push_back(v);
+            }
+        }
+    }
+    let mut platz: HashMap<usize, usize> = HashMap::new();
+    for spalte in &mut spalten {
+        let mitte = |u: usize| -> (usize, usize) {
+            let mut summe = 0;
+            let mut zahl = 0;
+            for v in nachbarn.get(u).map_or(&[][..], Vec::as_slice) {
+                if let Some(p) = platz.get(v) {
+                    summe += p;
+                    zahl += 1;
+                }
+            }
+            // Mittel mal 1000 als Ganzzahl: ohne Gleitkomma im Vergleich.
+            ((summe * 1000).checked_div(zahl).unwrap_or(0), u)
+        };
+        spalte.sort_by_cached_key(|u| mitte(*u));
+        for (i, u) in spalte.iter().enumerate() {
+            platz.insert(*u, i);
+        }
+    }
+    spalten
+}
+
+/// Setzt die Spalten einer Gruppe nebeneinander ab der Höhe `y0`, jede in der Höhe des
+/// Bands mittig, die Kästen einer Spalte untereinander. Gibt die Höhe des Bands zurück.
+fn setze_band(spalten: &[Vec<usize>], y0: f64, kaesten: &mut [Kasten]) -> f64 {
+    let mass = |s: &Vec<usize>| -> (f64, f64) {
+        let mut breite: f64 = 0.0;
+        let mut hoehe = -ZEILENABSTAND;
+        for k in s.iter().filter_map(|u| kaesten.get(*u)) {
+            breite = breite.max(k.breite);
+            hoehe += k.hoehe + ZEILENABSTAND;
+        }
+        (breite, hoehe.max(0.0))
+    };
+    let masse: Vec<(f64, f64)> = spalten.iter().map(mass).collect();
+    let band = masse.iter().map(|(_, h)| *h).fold(0.0, f64::max);
+    let mut x = RAND;
+    for (spalte, (breite, hoehe)) in spalten.iter().zip(masse) {
+        let mut y = y0 + (band - hoehe) / 2.0;
+        for &u in spalte {
+            if let Some(k) = kaesten.get_mut(u) {
+                k.x = x + (breite - k.breite) / 2.0;
+                k.y = y;
+                y += k.hoehe + ZEILENABSTAND;
+            }
+        }
+        x += breite + SPALTENABSTAND;
+    }
+    band
+}
+
+fn schneidet(a: &Kasten, b: &Kasten) -> bool {
+    a.x < b.x + b.breite && b.x < a.x + a.breite && a.y < b.y + b.hoehe && b.y < a.y + a.hoehe
+}
+
+/// Die gerechnete Lage einer Ebene: Kästen in der Reihenfolge der Elemente, Größe.
+pub(crate) struct Gelegt {
+    kaesten: Vec<Kasten>,
+    breite: f64,
+    hoehe: f64,
+}
+
+/// Die gemerkten Lagen der Ebenen eines Modells.
+#[derive(Default)]
+pub(crate) struct Lagen(Mutex<HashMap<Ebenenwahl, Arc<Gelegt>>>);
+
+impl Lagen {
+    /// Die Lage der Ebene, gemerkt oder mit `rechne` gerechnet und gemerkt. Gerechnet wird
+    /// ohne Sperre; rechnen zwei Anfragen zugleich, gilt die zuerst gemerkte.
+    fn hole(&self, ebene: &Ebenenwahl, rechne: impl FnOnce() -> Gelegt) -> Arc<Gelegt> {
+        let gemerkt = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(ebene)
+            .cloned();
+        if let Some(g) = gemerkt {
+            return g;
+        }
+        let neu = Arc::new(rechne());
+        Arc::clone(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(ebene.clone())
+                .or_insert(neu),
+        )
+    }
+}
+
+/// Lage oder Zahlen, dazu die Nummer im Bild je Element im Fenster. Die Lage der ganzen
+/// Ebene kommt aus `lagen` oder wird dort gemerkt.
+fn inhalt<E: Ebene>(
+    gezeichnet: Gezeichnet<E>,
+    fenster: Option<&Kasten>,
+    lagen: &Lagen,
+    ebene: &Ebenenwahl,
+) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
+    let Gezeichnet { roh, verbindungen } = gezeichnet;
+    let gelegt = lagen.hole(ebene, || {
+        let mut nachbarn: Vec<Vec<usize>> = vec![Vec::new(); roh.len()];
+        for (a, b, _) in &verbindungen {
+            if let Some(n) = nachbarn.get_mut(*a) {
+                n.push(*b);
+            }
+            if let Some(n) = nachbarn.get_mut(*b) {
+                n.push(*a);
+            }
+        }
+        for n in &mut nachbarn {
+            n.sort_unstable();
+            n.dedup();
+        }
+        let groessen: Vec<(f64, f64)> = roh.iter().map(|r| r.groesse).collect();
+        let (kaesten, breite, hoehe) = lege(&groessen, &nachbarn);
+        Gelegt {
+            kaesten,
+            breite,
+            hoehe,
+        }
+    });
+    let drin: Vec<bool> = gelegt
+        .kaesten
+        .iter()
+        .map(|k| fenster.is_none_or(|f| schneidet(k, f)))
+        .collect();
+    let ist_drin = |i: usize| drin.get(i) == Some(&true);
+    let zahl = drin.iter().filter(|d| **d).count();
+    if zahl > GRENZE_BILD {
+        let kanten = verbindungen
+            .iter()
+            .filter(|(a, b, _)| ist_drin(*a) && ist_drin(*b))
+            .count();
+        return (
+            Ebeneninhalt::ZuGross {
+                elemente: zahl,
+                verbindungen: kanten,
+                grenze: GRENZE_BILD,
+                breite: gelegt.breite,
+                hoehe: gelegt.hoehe,
+            },
+            Vec::new(),
+        );
+    }
+    let mut nr: Vec<Option<KnotenNr>> = Vec::with_capacity(roh.len());
+    let mut knoten = Vec::with_capacity(zahl);
+    let mut bezuege = Vec::with_capacity(zahl);
+    for (i, r) in roh.into_iter().enumerate() {
+        let Some(kasten) = gelegt.kaesten.get(i).filter(|_| ist_drin(i)) else {
+            nr.push(None);
+            continue;
+        };
+        let k = KnotenNr::aus_stelle(knoten.len());
+        nr.push(k);
+        if let Some(k) = k {
+            bezuege.push((r.bezug, k));
+        }
+        knoten.push(Ebenenknoten {
+            element: r.element,
+            kasten: *kasten,
+            zeilen: r.zeilen,
+        });
+    }
+    let nummer = |i: usize| nr.get(i).copied().flatten();
+    let mut innen = Vec::new();
+    let mut stummel = Vec::new();
+    for (a, b, art) in verbindungen {
+        match (nummer(a), nummer(b)) {
+            (Some(a), Some(b)) => innen.push(Verbindung { a, b, art }),
+            (Some(k), None) | (None, Some(k)) => {
+                let (aussen, innen_ist_a) = if nummer(a).is_some() {
+                    (b, true)
+                } else {
+                    (a, false)
+                };
+                if let Some(kasten) = gelegt.kaesten.get(aussen) {
+                    stummel.push(Stummel {
+                        innen: k,
+                        aussen: *kasten,
+                        art,
+                        innen_ist_a,
+                    });
+                }
+            }
+            (None, None) => {}
+        }
+    }
+    (
+        Ebeneninhalt::Lage(Ebenenlage {
+            breite: gelegt.breite,
+            hoehe: gelegt.hoehe,
+            knoten,
+            verbindungen: innen,
+            stummel,
+            ausserhalb: drin.iter().filter(|d| !**d).count(),
+        }),
+        bezuege,
+    )
+}
+
+/// Inhalt der Ebene `netz` mit den Elementen `el`: ohne Lage, wenn sie mehr als
+/// [`GRENZE_EBENE`] Elemente hat, sonst mit der gemerkten oder neu gerechneten Lage.
+fn zeichne_ebene<E: Ebene>(
+    netz: &Modell<E>,
+    el: &Elemente<E>,
+    verwendungen: &dyn Fn(wirknetz_kern::BausteinId) -> usize,
+    ersatz: Zeilen,
+    anfrage: &EbenenAnfrage,
+    lagen: &Lagen,
+) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
+    let elemente = el.groessen.len() + el.bloecke.len() + el.auswahlen.len() + el.teile.len();
+    if elemente > GRENZE_EBENE {
+        return (
+            Ebeneninhalt::EbeneZuGross {
+                elemente,
+                grenze: GRENZE_EBENE,
+            },
+            Vec::new(),
+        );
+    }
+    inhalt(
+        zeichne(netz, el, verwendungen, ersatz),
+        anfrage.fenster.as_ref(),
+        lagen,
+        &anfrage.ebene,
+    )
+}
+
+/// Rolle und Wert eines Elements mit Namen im Modell, aus Frage und Antwort.
+struct Werte<'a> {
+    bekannt: HashMap<&'a str, &'a str>,
+    gesucht: HashMap<&'a str, Option<f64>>,
+    nachweise: HashMap<&'a str, Option<protokoll::Zustand>>,
+}
+
+impl<'a> Werte<'a> {
+    fn neu(frage: &'a protokoll::Frage, antwort: &'a protokoll::Antwort) -> Self {
+        let mut bekannt = HashMap::new();
+        let mut gesucht = HashMap::new();
+        for e in &frage.groessen {
+            match &e.rolle {
+                Rolle::Bekannt(w) => {
+                    bekannt.insert(e.groesse.als_str(), w.as_str());
+                }
+                Rolle::Gesucht => {
+                    gesucht.insert(e.groesse.als_str(), None);
+                }
+                Rolle::Frei => {}
+            }
+        }
+        for r in &antwort.ergebnisse {
+            gesucht.insert(r.gesucht().als_str(), r.mit_zahl().map(|e| e.wert));
+        }
+        let nachweise = antwort
+            .nachweise
+            .iter()
+            .filter(|n| matches!(n.block, protokoll::Blockkennung::Modell(_)))
+            .map(|n| {
+                let zustand = match &n.stand {
+                    protokoll::NachweisStand::Bewertet(b) => Some(b.zustand()),
+                    protokoll::NachweisStand::NichtBewertbar { .. } => None,
+                };
+                (n.block.name().als_str(), zustand)
+            })
+            .collect();
+        Self {
+            bekannt,
+            gesucht,
+            nachweise,
+        }
+    }
+
+    fn groesse(&self, name: &str) -> Option<Elementwert> {
+        if let Some(w) = self.bekannt.get(name) {
+            return Some(Elementwert::Bekannt {
+                wert: (*w).to_owned(),
+            });
+        }
+        self.gesucht
+            .get(name)
+            .map(|w| Elementwert::Gesucht { wert: *w })
+    }
+
+    fn block(&self, name: &str) -> Option<Elementwert> {
+        self.nachweise
+            .get(name)
+            .map(|z| Elementwert::Nachweis { zustand: *z })
+    }
+}
+
+/// Werte einer Verwendung: `groesse` und `block` übersetzen Kennungen der Ebene ins Modell.
+fn verwendungswerte<E: Ebene>(
+    pfad: TeilPfad,
+    modell: &Modell,
+    bezuege: &[(Bezug<E>, KnotenNr)],
+    werte: &Werte<'_>,
+    groesse: impl Fn(GroesseId<E>) -> Option<GroesseId>,
+    block: impl Fn(BlockId<E>) -> Option<BlockId>,
+) -> Verwendungswerte {
+    let werte = bezuege
+        .iter()
+        .filter_map(|(bezug, nr)| {
+            let wert = match *bezug {
+                Bezug::Groesse(g) => werte.groesse(modell.name(groesse(g)?)?),
+                Bezug::Block(b) => werte.block(modell.block(block(b)?)?.name()),
+                Bezug::Auswahl(_) | Bezug::Teil(_) => None,
+            }?;
+            Some((*nr, wert))
+        })
+        .collect();
+    Verwendungswerte { pfad, werte }
+}
+
+/// Werte jeder Verwendung eines Bausteins, in der Reihenfolge der Verwendungen.
+fn bausteinwerte(
+    modell: &Modell,
+    baustein: &Baustein,
+    bezuege: &[(Bezug<wirknetz_kern::Bausteinebene>, KnotenNr)],
+    werte: &Werte<'_>,
+) -> Vec<Verwendungswerte> {
+    baustein
+        .verwendungen()
+        .iter()
+        .map(|&t| {
+            verwendungswerte(
+                teil_pfad(modell, t),
+                modell,
+                bezuege,
+                werte,
+                |g| modell.groesse_im_teil(t, g),
+                |b| modell.block_im_teil(t, b),
+            )
+        })
+        .collect()
+}
+
+impl Bestand {
+    /// Bild einer Ebene (M18 A5): Elemente, Verbindungen und Lage ohne Frage, auf dem
+    /// letzten fehlerfreien Stand der Datei; mit Frage dazu die Werte je Verwendung.
+    ///
+    /// # Errors
+    /// Unbekannte Datei, Datei ohne guten Stand, unbekannter Baustein.
+    pub fn ebene(&self, anfrage: &EbenenAnfrage) -> Result<Ebenenbild, EbenenFehler> {
+        let datei =
+            self.dateien
+                .get(&anfrage.datei)
+                .ok_or_else(|| EbenenFehler::UnbekannteDatei {
+                    datei: anfrage.datei.clone(),
+                })?;
+        let geladen = datei
+            .geladen
+            .as_ref()
+            .ok_or_else(|| EbenenFehler::KeinGuterStand {
+                datei: anfrage.datei.clone(),
+            })?;
+        let modell = geladen.modell();
+        let rechenstand = self.rechenstand(&anfrage.datei.modell());
+        let zaehle = |id| modell.baustein(id).map_or(0, |b| b.verwendungen().len());
+        let beantwortet = anfrage.frage.as_ref().map(|frage| {
+            if frage.modell != anfrage.datei.modell() {
+                return Err(FrageFehler::UnbekannteKennung(protokoll::Kennung::Modell(
+                    frage.modell.clone(),
+                )));
+            }
+            self.frage(frage).map(|antwort| (frage, antwort))
+        });
+        match &anfrage.ebene {
+            Ebenenwahl::Oberste => {
+                let ersatz = Zeilen {
+                    erste: 1,
+                    letzte: datei.text().map_or(1, |t| t.lines().count().max(1)),
+                };
+                let el = Elemente::oberste(modell);
+                let (inhalt, bezuege) =
+                    zeichne_ebene(modell, &el, &zaehle, ersatz, anfrage, &geladen.lagen);
+                let werte = beantwortet.map(|r| {
+                    r.map(|(frage, antwort)| {
+                        let w = Werte::neu(frage, &antwort);
+                        vec![verwendungswerte(
+                            TeilPfad::neu(""),
+                            modell,
+                            &bezuege,
+                            &w,
+                            Some,
+                            Some,
+                        )]
+                    })
+                });
+                Ok(Ebenenbild {
+                    rechenstand,
+                    kopf: Ebenenkopf {
+                        ebene: Ebenenwahl::Oberste,
+                        datei: anfrage.datei.clone(),
+                        zeilen: ersatz,
+                        verwendungen: Vec::new(),
+                        alle_verwendungen: Vec::new(),
+                        eingesetzt_in: Vec::new(),
+                    },
+                    inhalt,
+                    werte,
+                })
+            }
+            Ebenenwahl::Baustein(name) => {
+                let baustein = modell
+                    .baustein_id(name.als_str())
+                    .and_then(|id| modell.baustein(id))
+                    .filter(|b| b.sichtbar())
+                    .ok_or_else(|| EbenenFehler::UnbekannterBaustein {
+                        baustein: name.clone(),
+                    })?;
+                let ort = genutzte_datei(&anfrage.datei, modell, baustein.datei().nummer());
+                let kopfzeilen = zeilen(baustein.stelle());
+                let el = Elemente::baustein(baustein);
+                let (inhalt, bezuege) = zeichne_ebene(
+                    baustein.beschreibung(),
+                    &el,
+                    &zaehle,
+                    kopfzeilen,
+                    anfrage,
+                    &geladen.lagen,
+                );
+                let werte = beantwortet.map(|r| {
+                    r.map(|(frage, antwort)| {
+                        bausteinwerte(modell, baustein, &bezuege, &Werte::neu(frage, &antwort))
+                    })
+                });
+                Ok(Ebenenbild {
+                    rechenstand,
+                    kopf: self.bausteinkopf(anfrage, modell, baustein, ort, kopfzeilen),
+                    inhalt,
+                    werte,
+                })
+            }
+        }
+    }
+
+    /// Kopfzeile eines Bausteins, der in der Datei `ort` steht.
+    fn bausteinkopf(
+        &self,
+        anfrage: &EbenenAnfrage,
+        modell: &Modell,
+        baustein: &Baustein,
+        ort: DateiPfad,
+        zeilen: Zeilen,
+    ) -> Ebenenkopf {
+        let name = BausteinName::neu(baustein.name());
+        Ebenenkopf {
+            ebene: anfrage.ebene.clone(),
+            alle_verwendungen: self.alle_verwendungen(&anfrage.datei, &ort, &name),
+            datei: ort,
+            zeilen,
+            verwendungen: baustein
+                .verwendungen()
+                .iter()
+                .map(|t| teil_pfad(modell, *t))
+                .collect(),
+            eingesetzt_in: baustein
+                .eingesetzt_in()
+                .iter()
+                .filter_map(|(aussen, teil)| {
+                    let b = modell.baustein(*aussen)?;
+                    Some(Einsatz {
+                        baustein: BausteinName::neu(b.name()),
+                        teil: TeilName::neu(b.beschreibung().teil(*teil)?.name()),
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    /// Übersicht einer Datei für den Baum: Bausteine in ihr, Teile (die äußersten oder die
+    /// Kinder eines Teils) und die Größen der Datei für Hinweise im Code.
+    ///
+    /// # Errors
+    /// Unbekannte Datei oder Datei ohne guten Stand; ein unbekanntes Teil gibt eine leere
+    /// Liste der Teile.
+    pub fn uebersicht(&self, anfrage: &UebersichtAnfrage) -> Result<Dateiuebersicht, EbenenFehler> {
+        let datei =
+            self.dateien
+                .get(&anfrage.datei)
+                .ok_or_else(|| EbenenFehler::UnbekannteDatei {
+                    datei: anfrage.datei.clone(),
+                })?;
+        let modell = datei
+            .geladen
+            .as_ref()
+            .ok_or_else(|| EbenenFehler::KeinGuterStand {
+                datei: anfrage.datei.clone(),
+            })?
+            .modell();
+        let hier: Vec<&Baustein> = modell
+            .bausteine()
+            .iter()
+            .map(|(_, b)| b)
+            .filter(|b| genutzte_datei(&anfrage.datei, modell, b.datei().nummer()) == anfrage.datei)
+            .collect();
+        let teile: Vec<TeilId> = match &anfrage.unter {
+            None => modell.oberste_teile().collect(),
+            Some(pfad) => modell
+                .teile()
+                .iter()
+                .find(|(t, _)| &teil_pfad(modell, *t) == pfad)
+                .map(|(_, k)| k.kinder().to_vec())
+                .unwrap_or_default(),
+        };
+        let mut groessen: Vec<protokoll::GroesseInfo> = Vec::new();
+        let mut gesehen = std::collections::HashSet::new();
+        let oberste = Elemente::oberste(modell);
+        let alle = oberste
+            .groessen
+            .iter()
+            .filter_map(|g| modell.groesse(*g))
+            .chain(hier.iter().flat_map(|b| b.groessen().map(|(_, g)| g)));
+        for g in alle {
+            if gesehen.insert(g.name()) {
+                groessen.push(groesse_angaben(g, Herkunft::direkt(g.name())));
+            }
+        }
+        Ok(Dateiuebersicht {
+            bausteine: hier
+                .iter()
+                .map(|b| BausteinEintrag {
+                    name: BausteinName::neu(b.name()),
+                    zeilen: zeilen(b.stelle()),
+                    verwendungen: b.verwendungen().len(),
+                })
+                .collect(),
+            teile: teile
+                .into_iter()
+                .filter_map(|t| {
+                    let k = modell.teil(t)?;
+                    Some(TeilEintrag {
+                        pfad: teil_pfad(modell, t),
+                        name: TeilName::neu(k.name()),
+                        baustein: BausteinName::neu(k.baustein()),
+                        kinder: k.kinder().len(),
+                    })
+                })
+                .collect(),
+            groessen,
+        })
+    }
+
+    /// Verwendungen des Bausteins `name` aus der Datei `ort` in allen Modellen des
+    /// Ordners, die des Modells der Datei `zuerst` zuerst.
+    fn alle_verwendungen(
+        &self,
+        zuerst: &DateiPfad,
+        ort: &DateiPfad,
+        name: &BausteinName,
+    ) -> Vec<Verwendung> {
+        let mut dateien: Vec<(&DateiPfad, &Datei)> = self
+            .dateien
+            .iter()
+            .filter(|(_, d)| matches!(d.art, Dateiart::Modell))
+            .map(|(p, d)| (p, d.as_ref()))
+            .collect();
+        dateien.sort_by_key(|(p, _)| *p != zuerst);
+        let mut alle = Vec::new();
+        for (pfad, datei) in dateien {
+            let Some(g) = &datei.geladen else {
+                continue;
+            };
+            let m = g.modell();
+            let Some(b) = m.baustein_id(name.als_str()).and_then(|id| m.baustein(id)) else {
+                continue;
+            };
+            if &genutzte_datei(pfad, m, b.datei().nummer()) != ort {
+                continue;
+            }
+            alle.extend(b.verwendungen().iter().map(|t| Verwendung {
+                modell: pfad.modell(),
+                pfad: teil_pfad(m, *t),
+            }));
+        }
+        alle
+    }
+}
+
+/// Die Datei mit der Nummer `nummer` beim Lesen von `gelesen`: diese selbst oder eine
+/// genutzte, als Pfad im Modellordner.
+fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiPfad {
+    if nummer == wirknetz_kern::textstelle::Datei::HAUPT.nummer() {
+        return gelesen.clone();
+    }
+    modell
+        .dateien()
+        .get(nummer)
+        .and_then(|relativ| crate::lesen::im_ordner_von(gelesen, relativ))
+        .unwrap_or_else(|| gelesen.clone())
+}
+
+/// Zahlen unter [`GRENZE_BILD`] und Zeilen eines Katalogs sind in `f64` exakt.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "kleine Zahlen sind in f64 exakt darstellbar"
+)]
+fn to_f64(n: usize) -> f64 {
+    n as f64
+}

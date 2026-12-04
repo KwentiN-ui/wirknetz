@@ -1,79 +1,94 @@
-//! Seite `/`: Modellliste.
+//! Seite `/`: Startseite (M18 B7) mit Modellen, Bibliotheksdateien und Dateien mit Fehlern.
 
 use leptos::prelude::*;
-use protokoll::{LadeFehler, ModellZustand};
+use leptos_router::params::ParamsMap;
+use protokoll::{DateiEintrag, Dateiart};
 
-use crate::api::modellliste;
-use crate::teile::{Meldung, MeldungArt, Rest};
+use crate::api::dateien_holen;
+use crate::teile::{Meldung, MeldungArt};
+use crate::werkbank::datei_adresse;
 
-/// Liste der Modelle des Servers.
-#[component]
-pub fn Modellliste() -> impl IntoView {
-    let liste = Resource::new(|| (), |()| modellliste());
+fn fehlertext(e: &DateiEintrag) -> String {
+    match &e.art {
+        Dateiart::Unlesbar { text } => format!("unlesbar: {text}"),
+        Dateiart::Modell | Dateiart::Bibliothek => match (e.eigene_fehler, e.folgefehler) {
+            (0, 0) => String::new(),
+            (eigen, 0) => format!("{eigen} Fehler"),
+            (0, folge) => format!("{folge} Folgefehler"),
+            (eigen, folge) => format!("{eigen} Fehler, {folge} Folgefehler"),
+        },
+    }
+}
+
+fn zeile(e: &DateiEintrag, mit_fragen: bool) -> impl IntoView + use<> {
+    let bauen = datei_adresse(&e.pfad, &ParamsMap::new());
+    let fragen = format!("/modell/{}", e.pfad.modell());
+    let fehler = fehlertext(e);
     view! {
-        <h1>"Modelle"</h1>
+        <tr data-datei=e.pfad.to_string()>
+            <td><a href=bauen class="bauen">{e.pfad.to_string()}</a></td>
+            <td>{mit_fragen.then(|| view! { <a href=fragen class="fragen">"Fragen"</a> })}</td>
+            <td class="fehler-text">{fehler}</td>
+        </tr>
+    }
+}
+
+fn abschnitt(
+    titel: &'static str,
+    klasse: &'static str,
+    dateien: &[&DateiEintrag],
+    mit_fragen: bool,
+) -> impl IntoView + use<> {
+    let zeilen = dateien.iter().map(|e| zeile(e, mit_fragen)).collect_view();
+    let leer = dateien.is_empty();
+    view! {
+        <section class=klasse>
+            <h2>{titel}</h2>
+            {if leer {
+                view! { <p class="rest">"Keine."</p> }.into_any()
+            } else {
+                view! { <table><tbody>{zeilen}</tbody></table> }.into_any()
+            }}
+        </section>
+    }
+}
+
+/// Die Startseite.
+#[component]
+pub fn Startseite() -> impl IntoView {
+    let liste = Resource::new(|| (), |()| dateien_holen());
+    view! {
+        <h1>"Modellordner"</h1>
         <Suspense fallback=|| view! { <p>"Lade …"</p> }>
             {move || Suspend::new(async move {
                 match liste.await {
                     Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                    Ok(liste) => {
-                        let gezeigt = liste.eintraege().len();
-                        let gesamt = liste.gesamt();
-                        let zeilen = liste
-                            .eintraege()
+                    Ok(l) => {
+                        let modelle: Vec<&DateiEintrag> = l
+                            .dateien
                             .iter()
-                            .map(|e| {
-                                let name = e.name.to_string();
-                                match &e.zustand {
-                                    ModellZustand::Geladen { groessen, bloecke, punkte } => view! {
-                                        <tr>
-                                            <td><a href=format!("/modell/{name}")>{name.clone()}</a></td>
-                                            <td>"geladen"</td>
-                                            <td class="zahl">{*groessen}</td>
-                                            <td class="zahl">{*bloecke}</td>
-                                            <td class="zahl">{*punkte}</td>
-                                        </tr>
-                                    }
-                                    .into_any(),
-                                    ModellZustand::Fehlerhaft(f) => {
-                                        let text = match f {
-                                            LadeFehler::Datei { text } => text.clone(),
-                                            LadeFehler::Lesen { zeile, text } => {
-                                                format!("Zeile {zeile}: {text}")
-                                            }
-                                            LadeFehler::StaerkeMitVorzeichen {
-                                                zeile,
-                                                block,
-                                                groesse,
-                                            } => format!(
-                                                "Zeile {zeile}: Der Stärke-Block {block} enthält {groesse}, eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur positive Größen"
-                                            ),
-                                        };
-                                        view! {
-                                            <tr class="fehler">
-                                                <td>{name}</td>
-                                                <td colspan="4">{format!("fehlerhaft, {text}")}</td>
-                                            </tr>
-                                        }
-                                        .into_any()
-                                    }
-                                }
+                            .filter(|e| e.art == Dateiart::Modell)
+                            .collect();
+                        let bibliotheken: Vec<&DateiEintrag> = l
+                            .dateien
+                            .iter()
+                            .filter(|e| e.art == Dateiart::Bibliothek)
+                            .collect();
+                        let fehlerhaft: Vec<&DateiEintrag> = l
+                            .dateien
+                            .iter()
+                            .filter(|e| {
+                                e.eigene_fehler > 0
+                                    || e.folgefehler > 0
+                                    || matches!(e.art, Dateiart::Unlesbar { .. })
                             })
-                            .collect_view();
+                            .collect();
                         view! {
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>"Modell"</th>
-                                        <th>"Zustand"</th>
-                                        <th>"Größen"</th>
-                                        <th>"Blöcke"</th>
-                                        <th>"Punkte"</th>
-                                    </tr>
-                                </thead>
-                                <tbody>{zeilen}</tbody>
-                            </table>
-                            <Rest gezeigt gesamt/>
+                            <div class="startseite">
+                                {abschnitt("Modelle", "modelle", &modelle, true)}
+                                {abschnitt("Bibliotheken", "bibliotheken", &bibliotheken, false)}
+                                {abschnitt("Dateien mit Fehlern", "fehlerhaft", &fehlerhaft, false)}
+                            </div>
                         }
                         .into_any()
                     }

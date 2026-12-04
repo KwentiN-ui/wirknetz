@@ -45,6 +45,9 @@ pub(crate) struct Geladen {
     suchtext_groessen: Vec<String>,
     /// Ungleichungs-Blöcke mit Name und Formel in Kleinbuchstaben.
     suchtext_nachweise: Vec<(BlockId, String)>,
+    /// Gerechnete Lagen der Ebenen dieses Modells; sie hängen nur vom Modell ab und
+    /// gelten, solange es gilt.
+    pub(crate) lagen: crate::ebene::Lagen,
 }
 
 impl Geladen {
@@ -97,6 +100,7 @@ impl Geladen {
             gebaut,
             suchtext_groessen,
             suchtext_nachweise,
+            lagen: crate::ebene::Lagen::default(),
         }
     }
 
@@ -280,13 +284,29 @@ impl Bestand {
     /// Auf welchem Stand eine Antwort für dieses Modell gerechnet ist.
     #[must_use]
     pub fn rechenstand(&self, name: &ModellName) -> Rechenstand {
-        let modell = match self.datei(name) {
-            Some(d) if !d.meldungen.is_empty() || d.text().is_none() => {
-                Modellgueltigkeit::LetzterGuterStand {
-                    meldungen: d.meldungen.len().max(1),
-                }
-            }
-            Some(_) | None => Modellgueltigkeit::Fehlerfrei,
+        let pfad = DateiPfad::aus_modell(name).ok();
+        let modell = match (self.datei(name), pfad) {
+            (Some(d), Some(pfad)) => match (d.meldungen.first(), &d.inhalt) {
+                (Some(erste), _) => Modellgueltigkeit::LetzterGuterStand {
+                    meldungen: d.meldungen.len(),
+                    erste: erste.clone(),
+                },
+                (None, Dateiinhalt::Unlesbar(text)) => Modellgueltigkeit::LetzterGuterStand {
+                    meldungen: 1,
+                    erste: Meldung {
+                        datei: pfad,
+                        stelle: protokoll::Textstelle {
+                            zeile: 1,
+                            spalte: 1,
+                            laenge: 0,
+                        },
+                        art: protokoll::Meldungsart::Eigen,
+                        satz: text.clone(),
+                    },
+                },
+                (None, Dateiinhalt::Text(_)) => Modellgueltigkeit::Fehlerfrei,
+            },
+            _ => Modellgueltigkeit::Fehlerfrei,
         };
         Rechenstand {
             stand: self.stand,

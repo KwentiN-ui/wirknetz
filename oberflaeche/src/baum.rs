@@ -1,0 +1,340 @@
+//! Baum der Werkbank (M18 B2): die Dateien des Modellordners mit Fehlerzahl, darunter je
+//! Datei ihre Bausteine und, bei Modellen, die Teile. Kinder kommen erst beim Aufklappen
+//! vom Server. "Neue Datei" legt eine an.
+//!
+//! Aufgeklappt wird nur im Browser (Klick oder Effekt nach dem Hydrieren); was der Server
+//! rendert, ist die Dateiliste allein.
+
+use std::collections::HashSet;
+
+use leptos::prelude::*;
+use leptos_router::NavigateOptions;
+use leptos_router::hooks::use_navigate;
+use leptos_router::params::ParamsMap;
+use protokoll::{
+    AnlegeAnfrage, BausteinEintrag, DateiEintrag, DateiPfad, Dateiart, Dateiuebersicht,
+    TeilEintrag, TeilPfad, UebersichtAnfrage,
+};
+
+use crate::api;
+use crate::teile::{Meldung, MeldungArt};
+use crate::werkbank::{Werkstand, datei_adresse};
+
+/// Welche Einträge aufgeklappt sind (`datei` oder `datei|teilpfad`); übersteht das
+/// Neuzeichnen des Baums bei einem neuen Stand.
+#[derive(Debug, Clone, Copy)]
+struct Auf(RwSignal<HashSet<String>>);
+
+impl Auf {
+    fn ist(self, schluessel: &str) -> bool {
+        self.0.with_untracked(|a| a.contains(schluessel))
+    }
+
+    fn setze(self, schluessel: &str, auf: bool) {
+        self.0.update_untracked(|a| {
+            if auf {
+                a.insert(schluessel.to_owned());
+            } else {
+                a.remove(schluessel);
+            }
+        });
+    }
+}
+
+/// Inhalt eines aufgeklappten Eintrags.
+#[derive(Debug, Clone)]
+enum Kinder {
+    Laedt,
+    Da(Dateiuebersicht),
+    Fehler(String),
+}
+
+fn hole(datei: DateiPfad, unter: Option<TeilPfad>, ziel: RwSignal<Option<Kinder>>) {
+    ziel.set(Some(Kinder::Laedt));
+    leptos::task::spawn_local(async move {
+        let kinder = match api::uebersicht_holen(UebersichtAnfrage { datei, unter }).await {
+            Ok(Ok(u)) => Kinder::Da(u),
+            Ok(Err(f)) => Kinder::Fehler(f.to_string()),
+            Err(f) => Kinder::Fehler(f.to_string()),
+        };
+        let _ = ziel.try_set(Some(kinder));
+    });
+}
+
+fn adresse(datei: &DateiPfad, schluessel: &[(&str, &str)]) -> String {
+    let mut q = ParamsMap::new();
+    for (k, v) in schluessel {
+        q.insert((*k).to_owned(), (*v).to_owned());
+    }
+    datei_adresse(datei, &q)
+}
+
+fn fehlerzahl(e: &DateiEintrag) -> Option<String> {
+    match (&e.art, e.eigene_fehler, e.folgefehler) {
+        (Dateiart::Unlesbar { .. }, _, _) => Some("unlesbar".to_owned()),
+        (_, 0, 0) => None,
+        (_, eigen, 0) => Some(format!("{eigen} Fehler")),
+        (_, 0, folge) => Some(format!("{folge} Folgefehler")),
+        (_, eigen, folge) => Some(format!("{eigen} Fehler, {folge} Folgefehler")),
+    }
+}
+
+/// Der Baum; `datei` ist die offene Datei, sie wird aufgeklappt.
+#[component]
+pub fn Baum(datei: Memo<DateiPfad>) -> impl IntoView {
+    let werkstand = use_context::<Werkstand>();
+    provide_context(Auf(RwSignal::new(HashSet::new())));
+    let liste = Resource::new(
+        move || werkstand.map(|w| w.stand.get()),
+        |_| api::dateien_holen(),
+    );
+    view! {
+        <NeueDatei/>
+        <Transition fallback=|| view! { <p class="rest">"Lade …"</p> }>
+            {move || Suspend::new(async move {
+                match liste.await {
+                    Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
+                    Ok(l) => view! {
+                        <ul class="baum" role="tree">
+                            {l.dateien.into_iter().map(|e| view! { <Dateiknoten eintrag=e offen=datei/> }).collect_view()}
+                        </ul>
+                    }
+                    .into_any(),
+                }
+            })}
+        </Transition>
+    }
+}
+
+#[component]
+fn Dateiknoten(eintrag: DateiEintrag, offen: Memo<DateiPfad>) -> impl IntoView {
+    let pfad = eintrag.pfad.clone();
+    let kinder = RwSignal::new(None::<Kinder>);
+    let auf = use_context::<Auf>();
+    let schluessel = pfad.to_string();
+    let lesbar = !matches!(eintrag.art, Dateiart::Unlesbar { .. });
+    let ist_offen = {
+        let pfad = pfad.clone();
+        move || offen.with(|o| o == &pfad)
+    };
+    // Die offene Datei ist aufgeklappt, nach dem Hydrieren.
+    {
+        let pfad = pfad.clone();
+        let ist_offen = ist_offen.clone();
+        let schluessel = schluessel.clone();
+        Effect::new(move |_| {
+            let gemerkt = auf.is_some_and(|a| a.ist(&schluessel));
+            if lesbar && (ist_offen() || gemerkt) && kinder.get_untracked().is_none() {
+                hole(pfad.clone(), None, kinder);
+            }
+        });
+    }
+    let umschalten = {
+        let pfad = pfad.clone();
+        move |_| {
+            let zu = kinder.get_untracked().is_some();
+            if let Some(a) = auf {
+                a.setze(&schluessel, !zu);
+            }
+            if zu {
+                kinder.set(None);
+            } else {
+                hole(pfad.clone(), None, kinder);
+            }
+        }
+    };
+    let art = match eintrag.art {
+        Dateiart::Modell => "Modell",
+        Dateiart::Bibliothek => "Bibliothek",
+        Dateiart::Unlesbar { .. } => "unlesbar",
+    };
+    let href = adresse(&pfad, &[]);
+    let fehler = fehlerzahl(&eintrag);
+    let schlecht = eintrag.eigene_fehler > 0 || !lesbar;
+    let unter = {
+        let pfad = pfad.clone();
+        move || {
+            kinder.get().map(|k| match k {
+                Kinder::Laedt => view! { <p class="rest">"Lade …"</p> }.into_any(),
+                Kinder::Fehler(f) => view! { <p class="rest">{f}</p> }.into_any(),
+                Kinder::Da(u) => view! { <Inhalt datei=pfad.clone() uebersicht=u/> }.into_any(),
+            })
+        }
+    };
+    view! {
+        <li class="baum-datei" role="treeitem" data-datei=pfad.to_string() class:offen=ist_offen>
+            <span class="baum-zeile">
+                {lesbar.then(|| view! {
+                    <button type="button" class="aufklappen" aria-label="aufklappen" on:click=umschalten>
+                        {move || if kinder.get().is_some() { "▾" } else { "▸" }}
+                    </button>
+                })}
+                <a href=href title=art>{pfad.to_string()}</a>
+                {fehler.map(|f| view! { <span class="fehlerzahl" class:schlecht=schlecht>{f}</span> })}
+            </span>
+            {unter}
+        </li>
+    }
+}
+
+/// Bausteine und Teile einer Datei oder die Kinder eines Teils.
+#[component]
+fn Inhalt(datei: DateiPfad, uebersicht: Dateiuebersicht) -> impl IntoView {
+    let bausteine = uebersicht
+        .bausteine
+        .into_iter()
+        .map(|b| view! { <Bausteinknoten datei=datei.clone() baustein=b/> })
+        .collect_view();
+    let teile = uebersicht
+        .teile
+        .into_iter()
+        .map(|t| view! { <Teilknoten datei=datei.clone() teil=t/> })
+        .collect_view();
+    view! { <ul role="group">{bausteine}{teile}</ul> }
+}
+
+#[component]
+fn Bausteinknoten(datei: DateiPfad, baustein: BausteinEintrag) -> impl IntoView {
+    let href = adresse(&datei, &[("ebene", baustein.name.als_str())]);
+    let verwendungen = match baustein.verwendungen {
+        0 => "keine Verwendung".to_owned(),
+        1 => "1 Verwendung".to_owned(),
+        n => format!("{n} Verwendungen"),
+    };
+    view! {
+        <li class="baum-baustein" role="treeitem" data-baustein=baustein.name.to_string()>
+            <span class="baum-zeile">
+                <span class="art">"Baustein "</span>
+                <a href=href>{baustein.name.to_string()}</a>
+                <span class="rest">{format!(" · {verwendungen}")}</span>
+            </span>
+        </li>
+    }
+}
+
+#[component]
+fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
+    let kinder = RwSignal::new(None::<Kinder>);
+    let auf = use_context::<Auf>();
+    let schluessel = format!("{datei}|{}", teil.pfad);
+    let href = adresse(
+        &datei,
+        &[
+            ("ebene", teil.baustein.als_str()),
+            ("ort", teil.pfad.als_str()),
+        ],
+    );
+    if auf.is_some_and(|a| a.ist(&schluessel)) {
+        hole(datei.clone(), Some(teil.pfad.clone()), kinder);
+    }
+    let umschalten = {
+        let datei = datei.clone();
+        let pfad = teil.pfad.clone();
+        move |_| {
+            let zu = kinder.get_untracked().is_some();
+            if let Some(a) = auf {
+                a.setze(&schluessel, !zu);
+            }
+            if zu {
+                kinder.set(None);
+            } else {
+                hole(datei.clone(), Some(pfad.clone()), kinder);
+            }
+        }
+    };
+    let unter = {
+        let datei = datei.clone();
+        move || {
+            kinder.get().map(|k| match k {
+                Kinder::Laedt => view! { <p class="rest">"Lade …"</p> }.into_any(),
+                Kinder::Fehler(f) => view! { <p class="rest">{f}</p> }.into_any(),
+                Kinder::Da(u) => view! {
+                    <ul role="group">
+                        {u.teile.into_iter().map(|t| view! { <Teilknoten datei=datei.clone() teil=t/> }).collect_view()}
+                    </ul>
+                }
+                .into_any(),
+            })
+        }
+    };
+    view! {
+        <li class="baum-teil" role="treeitem" data-teil=teil.pfad.to_string()>
+            <span class="baum-zeile">
+                {(teil.kinder > 0).then(|| view! {
+                    <button type="button" class="aufklappen" aria-label="aufklappen" on:click=umschalten>
+                        {move || if kinder.get().is_some() { "▾" } else { "▸" }}
+                    </button>
+                })}
+                <a href=href>{teil.name.to_string()}</a>
+                <span class="rest">{format!(": {}", teil.baustein)}</span>
+            </span>
+            {unter}
+        </li>
+    }
+}
+
+/// "Neue Datei": Name eingeben, anlegen, öffnen.
+#[component]
+fn NeueDatei() -> impl IntoView {
+    let offen = RwSignal::new(false);
+    let name = RwSignal::new(String::new());
+    let fehler = RwSignal::new(None::<String>);
+    let werkstand = use_context::<Werkstand>();
+    let navigate = use_navigate();
+    let anlegen = move || {
+        let mut pfad = name.get_untracked().trim().to_owned();
+        if !pfad.is_empty() && !pfad.ends_with(protokoll::ENDUNG) {
+            pfad.push_str(protokoll::ENDUNG);
+        }
+        let navigate = navigate.clone();
+        leptos::task::spawn_local(async move {
+            match api::datei_anlegen(AnlegeAnfrage { pfad }).await {
+                Ok(Ok(a)) => {
+                    fehler.set(None);
+                    offen.set(false);
+                    name.set(String::new());
+                    if let Some(w) = werkstand {
+                        w.gesehen(a.stand);
+                    }
+                    navigate(&adresse(&a.pfad, &[]), NavigateOptions::default());
+                }
+                Ok(Err(f)) => fehler.set(Some(f.to_string())),
+                Err(f) => fehler.set(Some(f.to_string())),
+            }
+        });
+    };
+    let anlegen_klick = {
+        let anlegen = anlegen.clone();
+        move |_| anlegen()
+    };
+    view! {
+        <div class="neue-datei">
+            <Show
+                when=move || offen.get()
+                fallback=move || view! {
+                    <button type="button" class="neue-datei-knopf" on:click=move |_| offen.set(true)>"Neue Datei"</button>
+                }
+            >
+                <input
+                    type="text"
+                    class="neue-datei-name"
+                    placeholder="ordner/name.wn"
+                    prop:value=move || name.get()
+                    on:input=move |ev| name.set(event_target_value(&ev))
+                    on:keydown={
+                        let anlegen = anlegen.clone();
+                        move |ev: leptos::ev::KeyboardEvent| {
+                            if ev.key() == "Enter" {
+                                anlegen();
+                            } else if ev.key() == "Escape" {
+                                offen.set(false);
+                            }
+                        }
+                    }
+                />
+                <button type="button" class="anlegen" on:click=anlegen_klick.clone()>"anlegen"</button>
+            </Show>
+            {move || fehler.get().map(|f| view! { <Meldung art=MeldungArt::Fehler text=f/> })}
+        </div>
+    }
+}

@@ -1,0 +1,552 @@
+//! Bild einer Ebene (M18 A5): die Elemente eines Bausteins oder der obersten Ebene eines
+//! Modells, unaufgelöst, mit einer Lage ohne Frage. Der Server rechnet die Lage, der
+//! Browser zeichnet nur.
+
+use serde::{Deserialize, Serialize};
+
+use crate::antwort::{BlockInfo, GroesseInfo, Zustand};
+use crate::bild::{Kasten, KnotenNr};
+use crate::datei::{DateiPfad, Rechenstand};
+use crate::diskret::AuswahlInfo;
+use crate::fehler::FrageFehler;
+use crate::frage::Frage;
+use crate::herkunft::Gleichsetzung;
+use crate::kennung::{BausteinName, ModellName, TeilName, TeilPfad};
+
+/// Welche Ebene einer Datei.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Ebenenwahl {
+    /// Die oberste Ebene des Modells der Datei.
+    Oberste,
+    /// Ein Baustein, den die Datei sieht (in ihr oder in einer genutzten Datei).
+    Baustein(BausteinName),
+}
+
+/// Anfrage des Bilds einer Ebene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EbenenAnfrage {
+    /// Die Datei, deren zuletzt fehlerfrei gelesener Stand gezeichnet wird. Bei einem
+    /// Baustein bestimmt sie, welche Verwendungen er hat.
+    pub datei: DateiPfad,
+    /// Die Ebene.
+    pub ebene: Ebenenwahl,
+    /// Nur die Elemente, deren Kasten dieses Fenster der Lage schneidet; ohne Fenster alle.
+    /// Die Lage ist dieselbe wie ohne Fenster.
+    pub fenster: Option<Kasten>,
+    /// Eine Frage an das Modell der Datei: Dann nennt die Antwort je Element Rolle und Wert,
+    /// für jede Verwendung getrennt. Die Lage ändert sich dadurch nicht.
+    pub frage: Option<Frage>,
+}
+
+/// Erste und letzte Zeile eines Elements in seiner Datei, ab 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Zeilen {
+    /// Erste Zeile.
+    pub erste: usize,
+    /// Letzte Zeile.
+    pub letzte: usize,
+}
+
+/// Ein Teil eines anderen Bausteins, das den gezeichneten einsetzt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Einsatz {
+    /// Der äußere Baustein.
+    pub baustein: BausteinName,
+    /// Das Teil in ihm.
+    pub teil: TeilName,
+}
+
+/// Eine Verwendung eines Bausteins in einem Modell des Ordners.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verwendung {
+    /// Das Modell.
+    pub modell: ModellName,
+    /// Pfad des Teils im Modell.
+    pub pfad: TeilPfad,
+}
+
+/// Was über der Ebene steht.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ebenenkopf {
+    /// Die Ebene, wie angefragt.
+    pub ebene: Ebenenwahl,
+    /// Die Datei, in der die Ebene steht (bei einem Baustein aus einer genutzten Datei
+    /// diese).
+    pub datei: DateiPfad,
+    /// Zeilen der Ebene in ihrer Datei: beim Baustein von `baustein` bis `ende`, bei der
+    /// obersten Ebene die ganze Datei.
+    pub zeilen: Zeilen,
+    /// Verwendungen im Modell der angefragten Datei, in der Reihenfolge des Baums der Teile;
+    /// leer für die oberste Ebene und für einen Baustein aus einer Bibliothek.
+    pub verwendungen: Vec<TeilPfad>,
+    /// Verwendungen in allen Modellen des Ordners, die den Baustein aus derselben Datei
+    /// lesen, das Modell der angefragten Datei zuerst; leer für die oberste Ebene.
+    pub alle_verwendungen: Vec<Verwendung>,
+    /// Teile anderer Bausteine, die diesen einsetzen.
+    pub eingesetzt_in: Vec<Einsatz>,
+}
+
+/// Ein Element der Ebene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Ebenenelement {
+    /// Eine Größe der Ebene, mit Beschreibung, Einheit und Art; Name wie in der Ebene.
+    Groesse(GroesseInfo),
+    /// Ein Block mit Wissensform und Inhalt als Text (ohne die Spalten eines Katalogs:
+    /// die zeigt der Katalog).
+    Block(BlockInfo),
+    /// Eine Auswahl oder ein Katalog, dieser mit höchstens
+    /// [`crate::KATALOG_ZEILEN_BILD`] Zeilen seiner Tabelle.
+    Auswahl(AuswahlInfo),
+    /// Ein Teil als Kasten.
+    Teil {
+        /// Name in der Ebene.
+        name: TeilName,
+        /// Der eingesetzte Baustein.
+        baustein: BausteinName,
+        /// Zahl der Verwendungen dieses Bausteins im Modell der angefragten Datei.
+        verwendungen: usize,
+        /// Die übergebenen Größen.
+        gleichgesetzt: Vec<Gleichsetzung>,
+    },
+}
+
+/// Ein Element mit seinem Platz.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ebenenknoten {
+    /// Das Element.
+    pub element: Ebenenelement,
+    /// Platz in der Lage (linke obere Ecke, Breite, Höhe); Kästen überdecken sich nicht.
+    pub kasten: Kasten,
+    /// Zeilen des Elements in der Datei der Ebene.
+    pub zeilen: Zeilen,
+}
+
+/// Art einer Verbindung.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Verbindungsart {
+    /// Ein Block verwendet eine Größe (`a` Block, `b` Größe oder das Teil, in dem sie
+    /// liegt).
+    Port,
+    /// Ein Fallblock fragt eine Auswahl ab (`a` Block, `b` Auswahl).
+    Wahl,
+    /// Eine Spalte eines Katalogs (`a` Katalog, `b` Größe).
+    Spalte,
+    /// Einem Teil ist eine Größe oder Auswahl übergeben (`a` Teil, `b` Größe oder Auswahl),
+    /// `innen` ist ihr Name im Baustein.
+    Uebergabe {
+        /// Name im Baustein.
+        innen: String,
+    },
+}
+
+/// Eine Verbindung zwischen zwei Elementen, ungerichtet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verbindung {
+    /// Erstes Ende (siehe [`Verbindungsart`]).
+    pub a: KnotenNr,
+    /// Zweites Ende.
+    pub b: KnotenNr,
+    /// Art.
+    pub art: Verbindungsart,
+}
+
+/// Die Lage einer Ebene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ebenenlage {
+    /// Breite der ganzen Lage (auch mit Fenster).
+    pub breite: f64,
+    /// Höhe der ganzen Lage.
+    pub hoehe: f64,
+    /// Die Elemente (im Fenster).
+    pub knoten: Vec<Ebenenknoten>,
+    /// Verbindungen zwischen ihnen.
+    pub verbindungen: Vec<Verbindung>,
+    /// Verbindungen von einem Element im Fenster zu einem außerhalb, als Stummel.
+    pub stummel: Vec<Stummel>,
+    /// Elemente außerhalb des Fensters.
+    pub ausserhalb: usize,
+}
+
+/// Eine Verbindung aus dem Fenster hinaus: das Element drinnen und der Kasten des
+/// Elements draußen, damit die Oberfläche die Richtung zeichnen kann.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stummel {
+    /// Das Element im Fenster.
+    pub innen: KnotenNr,
+    /// Kasten des Elements außerhalb.
+    pub aussen: Kasten,
+    /// Art der Verbindung; `innen` ist das Ende, das die Art als `a` oder `b` nennt, wie
+    /// bei [`Verbindung`].
+    pub art: Verbindungsart,
+    /// Ob das Element im Fenster das Ende `a` der Verbindung ist.
+    pub innen_ist_a: bool,
+}
+
+impl Ebenenlage {
+    /// Knoten zur Nummer.
+    #[must_use]
+    pub fn knoten(&self, nr: KnotenNr) -> Option<&Ebenenknoten> {
+        self.knoten.get(nr.stelle())
+    }
+}
+
+/// Rolle und Wert eines Elements in der Antwort einer Frage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Elementwert {
+    /// Bekannt mit dem Wert, wie in der Frage eingegeben.
+    Bekannt {
+        /// Wert als Text.
+        wert: String,
+    },
+    /// Gesucht, mit Zahl, wenn die Antwort eine hat.
+    Gesucht {
+        /// Wert am Ort.
+        wert: Option<f64>,
+    },
+    /// Nachweis, mit Zustand, wenn bewertet.
+    Nachweis {
+        /// Erfüllt oder verletzt.
+        zustand: Option<Zustand>,
+    },
+}
+
+/// Werte der Elemente in einer Verwendung.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Verwendungswerte {
+    /// Pfad der Verwendung; leer für die oberste Ebene.
+    pub pfad: TeilPfad,
+    /// Wert je Knoten, der in der Frage vorkommt.
+    pub werte: Vec<(KnotenNr, Elementwert)>,
+}
+
+/// Das Bild einer Ebene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ebenenbild {
+    /// Stand, auf dem gezeichnet ist, und ob die Datei dort Fehler hat (dann ist ihr
+    /// letzter guter Stand gezeichnet).
+    pub rechenstand: Rechenstand,
+    /// Kopfzeile.
+    pub kopf: Ebenenkopf,
+    /// Lage oder Zahlen.
+    pub inhalt: Ebeneninhalt,
+    /// Mit Frage: Werte je Verwendung oder der Fehler der Frage.
+    pub werte: Option<Result<Vec<Verwendungswerte>, FrageFehler>>,
+}
+
+/// Lage einer Ebene oder der Grund, warum keine kommt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Ebeneninhalt {
+    /// Die Lage.
+    Lage(Ebenenlage),
+    /// Mehr als [`crate::GRENZE_BILD`] Elemente im Fenster (oder ohne Fenster in der
+    /// Ebene); ein kleineres Fenster gibt ein Bild.
+    ZuGross {
+        /// Elemente im Fenster.
+        elemente: usize,
+        /// Verbindungen zwischen ihnen.
+        verbindungen: usize,
+        /// Die Grenze.
+        grenze: usize,
+        /// Breite der ganzen Lage.
+        breite: f64,
+        /// Höhe der ganzen Lage.
+        hoehe: f64,
+    },
+    /// Die Ebene hat mehr als [`GRENZE_EBENE`] Elemente: Es wird keine Lage gerechnet.
+    EbeneZuGross {
+        /// Elemente der Ebene.
+        elemente: usize,
+        /// Die Grenze.
+        grenze: usize,
+    },
+}
+
+/// Höchstzahl der Elemente einer Ebene, für die eine Lage gerechnet wird. Die Lage wird
+/// immer für die ganze Ebene gerechnet (und je Stand gemerkt), auch wenn ein Fenster nur
+/// einen Teil zeigt.
+pub const GRENZE_EBENE: usize = 20_000;
+
+/// Warum es kein Bild einer Ebene gibt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EbenenFehler {
+    /// Die Datei gibt es nicht.
+    UnbekannteDatei {
+        /// Die Datei.
+        datei: DateiPfad,
+    },
+    /// Die Datei hat noch keinen fehlerfreien Stand.
+    KeinGuterStand {
+        /// Die Datei.
+        datei: DateiPfad,
+    },
+    /// Die Datei sieht keinen Baustein dieses Namens.
+    UnbekannterBaustein {
+        /// Der Name.
+        baustein: BausteinName,
+    },
+}
+
+impl std::fmt::Display for EbenenFehler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnbekannteDatei { datei } => write!(f, "Die Datei {datei} gibt es nicht"),
+            Self::KeinGuterStand { datei } => {
+                write!(f, "Die Datei {datei} wurde noch nie ohne Fehler gelesen")
+            }
+            Self::UnbekannterBaustein { baustein } => {
+                write!(f, "Die Datei sieht keinen Baustein {baustein}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EbenenFehler {}
+
+/// Anfrage der Übersicht einer Datei für den Baum: ihre Bausteine, die Teile (die
+/// äußersten oder die Kinder eines Teils) und die Größen für Hinweise im Code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UebersichtAnfrage {
+    /// Die Datei.
+    pub datei: DateiPfad,
+    /// Ohne: die äußersten Teile; mit: die Kinder dieses Teils.
+    pub unter: Option<TeilPfad>,
+}
+
+/// Ein Baustein, der in einer Datei steht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BausteinEintrag {
+    /// Name.
+    pub name: BausteinName,
+    /// Zeilen von `baustein` bis `ende`.
+    pub zeilen: Zeilen,
+    /// Zahl der Verwendungen im Modell der Datei.
+    pub verwendungen: usize,
+}
+
+/// Ein Teil im Baum.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeilEintrag {
+    /// Pfad im Modell.
+    pub pfad: TeilPfad,
+    /// Name.
+    pub name: TeilName,
+    /// Der eingesetzte Baustein.
+    pub baustein: BausteinName,
+    /// Zahl der Teile darin.
+    pub kinder: usize,
+}
+
+/// Übersicht einer Datei auf ihrem letzten fehlerfreien Stand.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Dateiuebersicht {
+    /// Die Bausteine, die in der Datei stehen, in der Reihenfolge des Texts.
+    pub bausteine: Vec<BausteinEintrag>,
+    /// Die Teile (äußerste oder Kinder), in der Reihenfolge des Texts.
+    pub teile: Vec<TeilEintrag>,
+    /// Die Größen der Datei (oberste Ebene und ihre Bausteine) mit Beschreibung, Einheit und
+    /// Art, je Name einmal, für Hinweise beim Überfahren im Code.
+    pub groessen: Vec<GroesseInfo>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::antwort::{Art, BlockForm, Wertart};
+    use crate::fall::Blockinhalt;
+    use crate::herkunft::Herkunft;
+    use crate::kennung::{BlockName, Blockkennung, GroesseName, TeilName};
+
+    fn hin_und_zurueck<T: Serialize + for<'de> Deserialize<'de> + PartialEq + std::fmt::Debug>(
+        x: &T,
+    ) {
+        let text = serde_json::to_string(x).unwrap();
+        let zurueck: T = serde_json::from_str(&text).unwrap();
+        assert_eq!(&zurueck, x, "{text}");
+    }
+
+    fn nr(i: usize) -> KnotenNr {
+        KnotenNr::aus_stelle(i).unwrap()
+    }
+
+    #[test]
+    #[expect(clippy::too_many_lines, reason = "eine Variante je Zeile")]
+    fn jede_variante_ueber_die_leitung() {
+        let kasten = Kasten {
+            x: 1.0,
+            y: 2.0,
+            breite: 3.0,
+            hoehe: 4.0,
+        };
+        let datei = DateiPfad::neu("a.wn").unwrap();
+        for ebene in [
+            Ebenenwahl::Oberste,
+            Ebenenwahl::Baustein(BausteinName::neu("Stufe")),
+        ] {
+            hin_und_zurueck(&EbenenAnfrage {
+                datei: datei.clone(),
+                ebene,
+                fenster: Some(kasten),
+                frage: None,
+            });
+        }
+        let zeilen = Zeilen {
+            erste: 1,
+            letzte: 2,
+        };
+        let elemente = vec![
+            Ebenenelement::Groesse(GroesseInfo {
+                name: GroesseName::neu("Q"),
+                einheit: "N".into(),
+                art: Art::Unsicher,
+                beschreibung: "Nutzlast".into(),
+                bereich: None,
+                wertart: Wertart::Positiv,
+                herkunft: Herkunft::direkt("Q"),
+                menge: crate::Wertemenge::Stetig,
+            }),
+            Ebenenelement::Block(BlockInfo {
+                name: Blockkennung::Modell(BlockName::neu("B")),
+                form: BlockForm::Gleichung,
+                formel: "b = 2*a".into(),
+                inhalt: Blockinhalt::Formel,
+                herkunft: Herkunft::direkt("B"),
+            }),
+            Ebenenelement::Auswahl(AuswahlInfo {
+                name: crate::AuswahlName::neu("W"),
+                zeilen: crate::Liste::aus(std::iter::empty()),
+                katalog: None,
+            }),
+            Ebenenelement::Teil {
+                name: TeilName::neu("s1"),
+                baustein: BausteinName::neu("Stufe"),
+                verwendungen: 2,
+                gleichgesetzt: vec![Gleichsetzung {
+                    innen: "n".into(),
+                    aussen: GroesseName::neu("n2"),
+                }],
+            },
+        ];
+        let lage = Ebenenlage {
+            breite: 10.0,
+            hoehe: 20.0,
+            knoten: elemente
+                .into_iter()
+                .map(|element| Ebenenknoten {
+                    element,
+                    kasten,
+                    zeilen,
+                })
+                .collect(),
+            verbindungen: [
+                Verbindungsart::Port,
+                Verbindungsart::Wahl,
+                Verbindungsart::Spalte,
+                Verbindungsart::Uebergabe { innen: "n".into() },
+            ]
+            .into_iter()
+            .map(|art| Verbindung {
+                a: nr(0),
+                b: nr(1),
+                art,
+            })
+            .collect(),
+            stummel: vec![Stummel {
+                innen: nr(0),
+                aussen: kasten,
+                art: Verbindungsart::Port,
+                innen_ist_a: true,
+            }],
+            ausserhalb: 3,
+        };
+        let kopf = Ebenenkopf {
+            ebene: Ebenenwahl::Baustein(BausteinName::neu("Stufe")),
+            datei: datei.clone(),
+            zeilen,
+            verwendungen: vec![TeilPfad::neu("s1")],
+            alle_verwendungen: vec![Verwendung {
+                modell: ModellName::neu("a"),
+                pfad: TeilPfad::neu("s1"),
+            }],
+            eingesetzt_in: vec![Einsatz {
+                baustein: BausteinName::neu("Aussen"),
+                teil: TeilName::neu("i"),
+            }],
+        };
+        let werte = vec![Verwendungswerte {
+            pfad: TeilPfad::neu("s1"),
+            werte: vec![
+                (nr(0), Elementwert::Bekannt { wert: "3".into() }),
+                (nr(0), Elementwert::Gesucht { wert: Some(1.5) }),
+                (nr(1), Elementwert::Nachweis { zustand: None }),
+            ],
+        }];
+        for inhalt in [
+            Ebeneninhalt::Lage(lage),
+            Ebeneninhalt::ZuGross {
+                elemente: 400,
+                verbindungen: 9,
+                grenze: crate::GRENZE_BILD,
+                breite: 1.0,
+                hoehe: 2.0,
+            },
+            Ebeneninhalt::EbeneZuGross {
+                elemente: 30_000,
+                grenze: GRENZE_EBENE,
+            },
+        ] {
+            hin_und_zurueck(&Ebenenbild {
+                rechenstand: Rechenstand::ANFANG,
+                kopf: kopf.clone(),
+                inhalt,
+                werte: Some(Ok(werte.clone())),
+            });
+        }
+        for f in [
+            EbenenFehler::UnbekannteDatei {
+                datei: datei.clone(),
+            },
+            EbenenFehler::KeinGuterStand { datei },
+            EbenenFehler::UnbekannterBaustein {
+                baustein: BausteinName::neu("X"),
+            },
+        ] {
+            hin_und_zurueck(&Err::<Ebenenbild, _>(f));
+        }
+    }
+
+    #[test]
+    fn uebersicht_ueber_die_leitung() {
+        for unter in [None, Some(TeilPfad::neu("s1"))] {
+            hin_und_zurueck(&UebersichtAnfrage {
+                datei: DateiPfad::neu("a.wn").unwrap(),
+                unter,
+            });
+        }
+        hin_und_zurueck(&Dateiuebersicht {
+            bausteine: vec![BausteinEintrag {
+                name: BausteinName::neu("Stufe"),
+                zeilen: Zeilen {
+                    erste: 6,
+                    letzte: 80,
+                },
+                verwendungen: 2,
+            }],
+            teile: vec![TeilEintrag {
+                pfad: TeilPfad::neu("s1"),
+                name: TeilName::neu("s1"),
+                baustein: BausteinName::neu("Stufe"),
+                kinder: 0,
+            }],
+            groessen: vec![GroesseInfo {
+                name: GroesseName::neu("Q"),
+                einheit: "kg".into(),
+                art: Art::Unsicher,
+                beschreibung: "Nutzlast".into(),
+                bereich: None,
+                wertart: Wertart::Positiv,
+                herkunft: Herkunft::direkt("Q"),
+                menge: crate::Wertemenge::Stetig,
+            }],
+        });
+    }
+}

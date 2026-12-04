@@ -277,3 +277,68 @@ ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
 .bild g.block.bindend rect, .bild g.block.bindend polygon, .bild g.block.bindend ellipse, .legende svg.bindend rect { stroke: #c0392b; stroke-width: 3; fill: #fadbd8; }
 .optimieren-haken.nicht-waehlbar { color: #999; }
 .vorschlag .start-unzulaessig { color: #9a6409; font-weight: bold; margin: 0 0 0.2rem; }
+
+/* Werkbank (M18): vier Felder, Trenner ziehbar, Felder zuklappbar. */
+.werkbank-kopf { display: flex; align-items: center; gap: 1.5rem; margin: 0.5rem 0; }
+.werkbank-kopf .datei-name { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-weight: 600; }
+.vorwahl { display: flex; gap: 0.25rem; }
+.vorwahl a, .reiter-knopf { padding: 0.15rem 0.7rem; border: 1px solid var(--linie); border-radius: 3px; text-decoration: none; color: var(--text); background: #fff; }
+.vorwahl a.aktiv, .reiter-knopf.aktiv { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+.werkbank { display: grid; height: calc(100vh - 6.5rem); min-height: 24rem; border: 1px solid var(--linie); }
+.werkbank .feld { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.werkbank .feld.links { grid-column: 1; grid-row: 1 / span 3; }
+.werkbank .feld.mitte { grid-column: 3; grid-row: 1; }
+.werkbank .feld.rechts { grid-column: 5; grid-row: 1 / span 3; }
+.werkbank .feld.unten { grid-column: 3; grid-row: 3; }
+.werkbank .trenner { background: var(--flaeche); }
+.werkbank .trenner.senkrecht { grid-row: 1 / span 3; cursor: col-resize; border-left: 1px solid var(--linie); border-right: 1px solid var(--linie); }
+.werkbank .trenner[data-trenner="links"] { grid-column: 2; }
+.werkbank .trenner[data-trenner="rechts"] { grid-column: 4; }
+.werkbank .trenner.waagrecht { grid-column: 3; grid-row: 2; cursor: row-resize; border-top: 1px solid var(--linie); border-bottom: 1px solid var(--linie); }
+.feld-kopf { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0.4rem; background: var(--flaeche); border-bottom: 1px solid var(--linie); font-size: 0.9rem; }
+.feld-titel { font-weight: 600; color: var(--leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feld-inhalt { overflow: auto; padding: 0.4rem 0.6rem; flex: 1; min-height: 0; }
+.klappe { padding: 0 0.3rem; font-size: 0.75rem; }
+.feld.zu .feld-inhalt, .feld.zu .feld-titel { display: none; }
+.feld.links.zu .feld-kopf, .feld.rechts.zu .feld-kopf { justify-content: center; }
+.feld.mitte { padding: 0.3rem 0.6rem; }
+.reiter { display: flex; gap: 0.25rem; margin-bottom: 0.3rem; }
+
+/* Baum */
+.baum, .baum ul { list-style: none; margin: 0; padding: 0; }
+.baum ul { padding-left: 1rem; }
+.baum-zeile { display: flex; align-items: baseline; gap: 0.3rem; white-space: nowrap; }
+.baum-zeile a { overflow: hidden; text-overflow: ellipsis; }
+.baum-baustein .baum-zeile a, .baum-teil .baum-zeile a { flex-shrink: 0; }
+.baum-zeile .rest { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.baum-datei.offen > .baum-zeile > a { font-weight: 600; }
+.aufklappen { border: none; background: none; padding: 0; width: 1rem; color: var(--leise); }
+.fehlerzahl { font-size: 0.8rem; color: var(--leise); }
+.fehlerzahl.schlecht { color: var(--fehler); }
+.neue-datei { margin-bottom: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.neue-datei-name { width: 100%; box-sizing: border-box; }
+
+/* Codeansicht */
+.code { display: flex; flex-direction: column; flex: 1; min-height: 0; height: calc(100% - 2rem); }
+.code-kopf { font-size: 0.9rem; color: var(--leise); margin-bottom: 0.25rem; }
+.speicher.gut { color: var(--steigt); }
+.speicher.schlecht { color: var(--fehler); }
+.veraltet-hinweis { background: #fff4d6; padding: 0.3rem 0.5rem; border-radius: 3px; margin-bottom: 0.25rem; display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.editor { flex: 1; min-height: 0; border: 1px solid var(--linie); }
+.editor .cm-editor { height: 100%; }
+.editor .cm-scroller { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 14px; }
+.editor .wn-eigen { text-decoration: underline wavy var(--fehler); text-decoration-skip-ink: none; }
+.editor .wn-folge { text-decoration: underline dotted #b26a00; text-decoration-skip-ink: none; }
+.wn-hinweis { padding: 0.2rem 0.45rem; font-size: 0.85rem; max-width: 28rem; }
+
+/* Meldungen */
+.meldungen { list-style: none; margin: 0; padding: 0; }
+.meldungszeile .springe { border: none; background: none; text-align: left; padding: 0.1rem 0; width: 100%; cursor: pointer; }
+.meldungszeile .springe:hover { background: var(--flaeche); }
+.meldungszeile .ort { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 0.85rem; }
+.meldungszeile.eigen .art { color: var(--fehler); }
+.meldungszeile.folge .art { color: #b26a00; }
+
+/* Startseite */
+.startseite { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.5rem; }
+.startseite .fehler-text { color: var(--fehler); }

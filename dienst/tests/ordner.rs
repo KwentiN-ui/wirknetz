@@ -426,13 +426,40 @@ fn aenderung_von_aussen_auch_mit_fehlern() {
         falsch
     );
     assert!((wert(&o, &f) - 21.0).abs() < 1e-12);
-    assert!(matches!(
-        b.frage(&f).unwrap().rechenstand.modell,
-        Modellgueltigkeit::LetzterGuterStand { .. }
-    ));
+    let gueltig = b.frage(&f).unwrap().rechenstand.modell;
+    assert!(
+        matches!(&gueltig, Modellgueltigkeit::LetzterGuterStand { meldungen, erste }
+            if *meldungen >= 1 && erste.datei == p("klein.wn") && erste.stelle.zeile == 3),
+        "{gueltig:?}"
+    );
     // Verschwunden: das Modell ist nicht mehr bekannt.
     o.von_aussen(&p("klein.wn"), None).unwrap();
     assert!(!o.bestand().kennt(&ModellName::neu("klein")));
+}
+
+#[test]
+fn nur_lesend_lehnt_setzen_und_anlegen_ab() {
+    let (o, speicher) = ordner(&[("klein.wn", KLEIN)]);
+    let o = o.nur_lesend();
+    assert_eq!(
+        setze(&o, "klein.wn", &KLEIN.replace("2*a", "7*a")),
+        Gesetzt::NurLesen
+    );
+    assert_eq!(
+        o.lege_an(&AnlegeAnfrage {
+            pfad: "neu.wn".into()
+        }),
+        Err(AnlegeFehler::NurLesen)
+    );
+    assert!(speicher.geschrieben().is_empty());
+    // Von außen nimmt er weiter auf.
+    assert!(
+        o.von_aussen(
+            &p("klein.wn"),
+            Some(Quelle::Text(KLEIN.replace("2*a", "7*a")))
+        )
+        .is_some()
+    );
 }
 
 #[test]

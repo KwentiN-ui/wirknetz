@@ -16,23 +16,27 @@ pub mod achsen;
 mod antwort;
 pub mod api;
 mod arbeit;
+mod baum;
 mod bestes;
 mod bild;
+mod code;
 mod diskret;
 mod erkunden;
 mod faelle;
 pub mod format;
 mod frueh;
 mod liste;
+mod meldungen;
 mod rechengang;
 mod teile;
 mod verlauf;
 mod wahlverlauf;
+mod werkbank;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
 use leptos_router::components::{Route, Router, Routes};
-use leptos_router::{ParamSegment, StaticSegment};
+use leptos_router::{ParamSegment, StaticSegment, WildcardSegment};
 
 /// Name der erzeugten Dateien unter `/pkg` (WASM, JS, CSS).
 pub const AUSGABE: &str = "wirknetz";
@@ -46,6 +50,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
             <head>
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <script src="/editor.js" defer></script>
                 <HydrationScripts options/>
                 <MetaTags/>
             </head>
@@ -75,7 +80,8 @@ pub fn App() -> impl IntoView {
                 <Routes fallback=|| {
                     view! { <teile::Meldung art=teile::MeldungArt::Fehler text="Seite nicht gefunden".to_owned()/> }
                 }>
-                    <Route path=StaticSegment("") view=liste::Modellliste/>
+                    <Route path=StaticSegment("") view=liste::Startseite/>
+                    <Route path=(StaticSegment("datei"), WildcardSegment("pfad")) view=werkbank::Werkbankseite/>
                     <Route path=(StaticSegment("modell"), ParamSegment("name")) view=arbeit::Arbeitsseite/>
                     <Route path=(StaticSegment("modell"), ParamSegment("name"), StaticSegment("abgleich")) view=abgleich::Abgleichseite/>
                 </Routes>

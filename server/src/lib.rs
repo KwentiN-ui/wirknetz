@@ -72,6 +72,7 @@ pub fn anwendung(ordner: Arc<Ordner>, optionen: LeptosOptions) -> Router {
     let kontext = move || provide_context(Arc::clone(&ordner));
     Router::new()
         .route("/pkg/{datei}", get(statisch))
+        .route("/editor.js", get(editor))
         .leptos_routes_with_context(&optionen, routen, kontext, {
             let optionen = optionen.clone();
             move || shell(optionen.clone())
@@ -102,6 +103,20 @@ async fn unbekanntes_modell(bestand: &Bestand, anfrage: Request, weiter: Next) -
         *antwort.status_mut() = StatusCode::NOT_FOUND;
     }
     antwort
+}
+
+/// `CodeMirror` 6 für die Codeansicht, gebündelt aus `oberflaeche/editor` (feste Versionen in
+/// dessen `package-lock.json`) und in die Binary eingebettet.
+const EDITOR: &str = include_str!("../editor.js");
+
+async fn editor() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        EDITOR,
+    )
 }
 
 async fn nicht_gefunden() -> impl IntoResponse {

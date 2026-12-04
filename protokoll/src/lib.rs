@@ -16,6 +16,7 @@ mod bestes;
 mod bild;
 mod datei;
 mod diskret;
+mod ebene;
 mod fall;
 mod fehler;
 mod frage;
@@ -56,6 +57,12 @@ pub use diskret::{
     Nachbarzeile, Nachgerechnet, Wahl, Wahlpruefung, Wertemenge, WirkungAnfrage, WirkungAntwort,
     Wirkungsquelle,
 };
+pub use ebene::{
+    BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
+    Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
+    GRENZE_EBENE, Stummel, TeilEintrag, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Zeilen,
+};
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
@@ -71,8 +78,8 @@ pub use frueh::{
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{
-    AuswahlName, BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName,
-    TeilName, TeilPfad, ZeilenName,
+    AuswahlName, BausteinName, BlockName, Blockkennung, FallName, GroesseName, ModellName,
+    PunktName, ReiheName, TeilName, TeilPfad, ZeilenName,
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,

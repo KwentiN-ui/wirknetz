@@ -18,6 +18,13 @@ impl KnotenNr {
     pub fn aus_stelle(stelle: usize) -> Option<Self> {
         u32::try_from(stelle).ok().map(Self)
     }
+
+    /// Stelle in der Knotenliste.
+    #[must_use]
+    pub fn stelle(self) -> usize {
+        // u32 passt auf allen unterstützten Zielen in usize.
+        usize::try_from(self.0).unwrap_or(usize::MAX)
+    }
 }
 
 /// Rolle einer Größe im Bild.

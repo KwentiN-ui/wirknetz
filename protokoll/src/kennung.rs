@@ -97,6 +97,10 @@ name!(
     ReiheName
 );
 name!(
+    /// Name eines Bausteins, etwa `Stufe`.
+    BausteinName
+);
+name!(
     /// Name eines Teils in seinem Sichtbereich, etwa `s1`.
     TeilName
 );

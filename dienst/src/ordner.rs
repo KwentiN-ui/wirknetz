@@ -51,12 +51,29 @@ impl Ablage for KeineAblage {
     }
 }
 
+/// Ob der Ordner Texte setzen und Dateien anlegen darf.
+enum Zugang {
+    /// Ja, über diese Ablage.
+    Schreiben(Box<dyn Ablage>),
+    /// Nein: Setzen und Anlegen werden als eigene Variante abgelehnt.
+    NurLesen,
+}
+
+impl Zugang {
+    fn ablage(&self) -> Option<&dyn Ablage> {
+        match self {
+            Self::Schreiben(a) => Some(a.as_ref()),
+            Self::NurLesen => None,
+        }
+    }
+}
+
 /// Der Modellordner: der aktuelle Bestand und die Ablage.
 pub struct Ordner {
     aktuell: RwLock<Arc<Bestand>>,
     /// Hält Änderungen nacheinander; Anfragen nehmen sie nie.
     aendern: Mutex<()>,
-    ablage: Box<dyn Ablage>,
+    zugang: Zugang,
 }
 
 impl Ordner {
@@ -74,7 +91,17 @@ impl Ordner {
         Self {
             aktuell: RwLock::new(Arc::new(bestand)),
             aendern: Mutex::new(()),
-            ablage,
+            zugang: Zugang::Schreiben(ablage),
+        }
+    }
+
+    /// Derselbe Ordner, aber nur lesend: Setzen gibt [`Gesetzt::NurLesen`], Anlegen
+    /// [`AnlegeFehler::NurLesen`]. Änderungen von außen nimmt er weiter auf.
+    #[must_use]
+    pub fn nur_lesend(self) -> Self {
+        Self {
+            zugang: Zugang::NurLesen,
+            ..self
         }
     }
 
@@ -100,6 +127,9 @@ impl Ordner {
     /// # Errors
     /// Unbekannte Datei, Schreibfehler (dann bleibt alles, wie es war).
     pub fn setze(&self, anfrage: &SetzAnfrage) -> Result<Gesetzt, DateiFehler> {
+        let Some(ablage) = self.zugang.ablage() else {
+            return Ok(Gesetzt::NurLesen);
+        };
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
         let alt = self.bestand();
         if anfrage.stand != alt.stand {
@@ -125,7 +155,7 @@ impl Ordner {
                 meldungen: lesung.meldungen,
             });
         }
-        self.ablage
+        ablage
             .schreibe(&anfrage.datei, &anfrage.text)
             .map_err(|f| DateiFehler::Schreiben {
                 text: f.to_string(),
@@ -146,13 +176,14 @@ impl Ordner {
     /// # Errors
     /// [`AnlegeFehler`] nach Ursache.
     pub fn lege_an(&self, anfrage: &AnlegeAnfrage) -> Result<Angelegt, AnlegeFehler> {
+        let ablage = self.zugang.ablage().ok_or(AnlegeFehler::NurLesen)?;
         let pfad = DateiPfad::neu(anfrage.pfad.trim()).map_err(AnlegeFehler::Pfad)?;
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
         let alt = self.bestand();
         if alt.dateien.contains_key(&pfad) {
             return Err(AnlegeFehler::Vorhanden { pfad });
         }
-        self.ablage
+        ablage
             .lege_an(&pfad, "")
             .map_err(|f| AnlegeFehler::Schreiben {
                 text: f.to_string(),

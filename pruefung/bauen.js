@@ -1,0 +1,352 @@
+// Klickfolge "Modell bauen" (M18 Teil B) gegen einen Server auf einer KOPIE der Modellordner;
+// die Folge ändert Dateien. Kein Seitenfehler, keine Konsolenfehler.
+//
+//   kopie=$(mktemp -d) && cp -r modelle/. "$kopie" && cp -rn pruefung/modelle/. "$kopie"
+//   wirknetz-server --adresse 127.0.0.1:3010 --modelle "$kopie" &
+//   node pruefung/bauen.js http://127.0.0.1:3010 "$kopie" [Anfang der Namen, etwa 6]
+//
+// B-1 prüft Startseite, Baum, Code, Meldungen und Speichern (Schritte 1, 3 bis 9, 12 der
+// Abnahme ohne die Teile, die das Bild der Ebene brauchen, dazu den Hinweis im Code).
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const basis = process.argv[2] || 'http://127.0.0.1:3010';
+const ordner = process.argv[3];
+const nur = process.argv[4];
+if (!ordner) throw new Error('Aufruf: node pruefung/bauen.js <basis> <kopie des Modellordners>');
+
+const datei = name => path.join(ordner, name);
+const lies = name => fs.readFileSync(datei(name), 'utf8');
+
+// --- Helfer für die Codeansicht -------------------------------------------------------
+const speicher = p => p.locator('.code-kopf .speicher').innerText();
+async function warteSpeicher(p, muster, ms = 8000) {
+  await p.waitForFunction(m => {
+    const s = document.querySelector('.code-kopf .speicher');
+    return s && new RegExp(m).test(s.textContent);
+  }, muster.source, { timeout: ms });
+}
+// Editor steht, Kopf sagt "gespeichert" und der Text im Editor ist genau der Text der Datei
+// aus der Adresse auf der Platte (mit ihren Zeilenenden).
+const editorText = p => p.evaluate(() => {
+  const g = document.querySelector('[data-wn-editor]');
+  return g && g.wnEditor ? g.wnEditor.state.sliceDoc() : null;
+});
+const dateiDerAdresse = p => decodeURIComponent(new URL(p.url()).pathname.replace(/^\/datei\//, ''));
+async function editorBereit(p) {
+  await p.waitForFunction(() => {
+    const g = document.querySelector('[data-wn-editor]');
+    const s = document.querySelector('.code-kopf .speicher');
+    return g && g.wnEditor && s && s.textContent === 'gespeichert';
+  }, null, { timeout: 10000 });
+  const name = dateiDerAdresse(p);
+  const kopf = await p.locator('.code-kopf').innerText();
+  if (!kopf.startsWith(name + ' ')) throw new Error(`Kopf "${kopf}" passt nicht zu ${name}`);
+  if (await editorText(p) !== lies(name)) throw new Error(`Editor zeigt nicht den Text von ${name}`);
+}
+const text = p => p.evaluate(() => document.querySelector('[data-wn-editor]').wnEditor.state.doc.toString());
+// Wählt das `nr`-te Vorkommen von `suche` im Editor und setzt den Fokus dorthin.
+async function waehle(p, suche, nr = 0) {
+  const ok = await p.evaluate(([s, nr]) => {
+    const v = document.querySelector('[data-wn-editor]').wnEditor;
+    const t = v.state.doc.toString();
+    let i = -1;
+    for (let k = 0; k <= nr; k++) { i = t.indexOf(s, i + 1); if (i < 0) return false; }
+    v.dispatch({ selection: { anchor: i, head: i + s.length }, scrollIntoView: true });
+    v.focus();
+    return true;
+  }, [suche, nr]);
+  if (!ok) throw new Error(`"${suche}" steht nicht im Editor`);
+}
+// Tippt `neu` an die Stelle von `alt` und wartet auf die Antwort des Servers.
+async function ersetze(p, alt, neu, nr = 0) {
+  await waehle(p, alt, nr);
+  const antwort = p.waitForResponse(r => r.url().includes('text_setzen'), { timeout: 8000 });
+  if (neu === '') await p.keyboard.press('Backspace'); else await p.keyboard.type(neu);
+  await antwort;
+  await p.waitForTimeout(150);
+}
+const zeileDerMarke = p => p.evaluate(() => {
+  const v = document.querySelector('[data-wn-editor]').wnEditor;
+  return v.state.doc.lineAt(v.state.selection.main.head).number;
+});
+// Genau die Zeilen `erwartet` (Nummern ab 1) unterscheiden sich, sonst nichts.
+function geaendert(vorher, nachher, trenner = '\n') {
+  const a = vorher.split(trenner), b = nachher.split(trenner);
+  if (a.length !== b.length) return null;
+  return a.map((z, i) => (z === b[i] ? 0 : i + 1)).filter(Boolean);
+}
+async function ruhig(p) {
+  await p.waitForTimeout(250);
+  await p.waitForLoadState('networkidle');
+}
+
+// --- Die Folgen -----------------------------------------------------------------------
+const FOLGEN = [
+  ['1 Startseite, getriebe_kette öffnen: vier Felder, Baum mit Baustein und Teilen', async p => {
+    await p.goto(basis + '/', { waitUntil: 'networkidle' });
+    for (const titel of ['Modelle', 'Bibliotheken', 'Dateien mit Fehlern']) {
+      if (await p.locator('h2', { hasText: titel }).count() !== 1) throw new Error(`Abschnitt ${titel} fehlt`);
+    }
+    if (await p.locator('.bibliotheken a.bauen', { hasText: 'bibliothek/stufe.wn' }).count() !== 1) throw new Error('Bibliothek fehlt');
+    await p.click('.modelle a.bauen:text-is("getriebe_kette.wn")');
+    await editorBereit(p);
+    if (await p.locator('[data-feld]').count() !== 4) throw new Error('vier Felder erwartet');
+    await p.waitForSelector('.baum-datei.offen .baum-baustein');
+    const baum = await p.locator('.baum-datei.offen').innerText();
+    for (const t of ['Stufe', '2 Verwendungen', 's1', 's2']) {
+      if (!baum.includes(t)) throw new Error(`Baum ohne ${t}: ${baum}`);
+    }
+  }],
+  ['2a Teil s2 im Baum: Ebene Stufe am Ort s2, Code springt zum Baustein', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    await p.click('.baum-teil[data-teil="s2"] a');
+    await p.waitForURL(/ebene=Stufe/);
+    const q = new URL(p.url()).searchParams;
+    if (q.get('ort') !== 's2') throw new Error('Ort fehlt: ' + p.url());
+    await p.waitForTimeout(300);
+    const zeile = lies('getriebe_kette.wn').split('\n').findIndex(z => z.startsWith('baustein Stufe')) + 1;
+    const sicht = await p.evaluate(() => {
+      const v = document.querySelector('[data-wn-editor]').wnEditor;
+      return v.state.doc.lineAt(v.state.selection.main.head).number;
+    });
+    if (sicht !== zeile) throw new Error(`Schreibmarke auf Zeile ${sicht}, erwartet ${zeile}`);
+  }],
+  ['2b Schneller Wechsel im Baum, auch mit ungespeichertem Text: Editor und Platte stimmen', async p => {
+    const a = 'getriebe_kette.wn', b = 'kraft.wn', c = 'falte.wn';
+    await p.goto(`${basis}/datei/${a}`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const vorher = { [a]: lies(a), [b]: lies(b), [c]: lies(c) };
+    // Ungespeicherter Fehler in A, dann sofort B und C.
+    await ersetze(p, 'n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu');
+    await warteSpeicher(p, /^nicht gespeichert/);
+    await p.click(`.baum-datei[data-datei="${b}"] > .baum-zeile > a`);
+    await p.click(`.baum-datei[data-datei="${c}"] > .baum-zeile > a`);
+    await p.waitForURL(new RegExp(c.replace('.', '\\.')));
+    await editorBereit(p);
+    for (const n of [a, b, c]) if (lies(n) !== vorher[n]) throw new Error(`${n} auf der Platte geändert`);
+    // Speicherbare Änderung in C und sofort, vor der Tipp-Pause, zurück nach A: sie landet in C.
+    await waehle(p, 'groesse');
+    await p.keyboard.press('End');
+    const antwort = p.waitForResponse(r => r.url().includes('text_setzen'), { timeout: 8000 });
+    await p.keyboard.type(' # Wechsel');
+    await p.click(`.baum-datei[data-datei="${a}"] > .baum-zeile > a`);
+    await antwort;
+    await p.waitForURL(new RegExp(a.replace('.', '\\.')));
+    await editorBereit(p);
+    if (!lies(c).includes(' # Wechsel')) throw new Error('ausstehende Änderung nicht in ihrer Datei gespeichert');
+    if (lies(a) !== vorher[a] || lies(b) !== vorher[b]) throw new Error('fremder Text in A oder B');
+    fs.writeFileSync(datei(c), vorher[c]);
+  }],
+  ['3 Zahl im Punkt ändern: gespeichert, genau diese Zeile auf der Platte, Frage zeigt den Wert', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const vorher = lies('getriebe_kette.wn');
+    await ersetze(p, '205.0593', '210.0593');
+    await warteSpeicher(p, /^gespeichert$/);
+    const nachher = lies('getriebe_kette.wn');
+    const zeilen = geaendert(vorher, nachher);
+    const punkt = vorher.split('\n').findIndex(z => z.startsWith('punkt AP2_Stufe1')) + 1;
+    if (!zeilen || zeilen.length !== 1 || zeilen[0] !== punkt) throw new Error('geänderte Zeilen: ' + zeilen);
+    if (!nachher.includes('s1.T = 210.0593')) throw new Error('neuer Wert fehlt auf der Platte');
+    const f = await p.context().newPage();
+    await f.goto(`${basis}/modell/getriebe_kette`, { waitUntil: 'networkidle' });
+    await f.click('text=Punkt übernehmen: AP2_Stufe1');
+    await f.waitForSelector('input[aria-label="Wert von s1.T"]');
+    const wert = await f.inputValue('input[aria-label="Wert von s1.T"]');
+    await f.close();
+    if (wert !== '210.0593') throw new Error('Frage zeigt ' + wert);
+    await ersetze(p, '210.0593', '205.0593');
+    await warteSpeicher(p, /^gespeichert$/);
+  }],
+  ['4 Tippfehler in einer Formel: Unterstreichung, nicht gespeichert, Datei unverändert; behoben: gespeichert', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const vorher = lies('getriebe_kette.wn');
+    await ersetze(p, 'n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu');
+    await warteSpeicher(p, /^nicht gespeichert: \d+ Fehler$/);
+    await p.waitForSelector('.editor .wn-eigen');
+    const satz = await p.locator('.meldungszeile.eigen .satz').first().innerText();
+    if (!satz) throw new Error('kein Satz im Meldungsfeld');
+    if (lies('getriebe_kette.wn') !== vorher) throw new Error('Datei mit Fehler geschrieben');
+    // Der Satz des Kerns steht auch an der Unterstreichung.
+    const amText = await p.evaluate(() => {
+      const r = document.querySelector('.editor .wn-eigen').getBoundingClientRect();
+      return [r.x + 2, r.y + r.height / 2];
+    });
+    await p.mouse.move(amText[0], amText[1]);
+    await p.waitForSelector('.cm-tooltip-lint', { timeout: 4000 });
+    if (!(await p.locator('.cm-tooltip-lint').innerText()).includes(satz)) throw new Error('Satz fehlt an der Unterstreichung');
+    await ersetze(p, 's1.uu', 's1.u');
+    await warteSpeicher(p, /^gespeichert$/);
+    if (lies('getriebe_kette.wn') !== vorher) throw new Error('Datei nach Beheben nicht wie vorher');
+  }],
+  ['5 Größe entfernen, die mehrere Blöcke nutzen: Meldungen im Feld, Klick springt zur Stelle', async p => {
+    await p.goto(`${basis}/datei/getriebe_kette.wn?ebene=Stufe`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const vorher = lies('getriebe_kette.wn');
+    const zeile = vorher.split('\n').find(z => /^\s*groesse d1\s/.test(z));
+    await ersetze(p, zeile + '\n', '');
+    await warteSpeicher(p, /^nicht gespeichert/);
+    await p.waitForSelector('.meldungszeile');
+    const zahl = await p.locator('.meldungszeile').count();
+    if (zahl < 1) throw new Error('keine Meldung');
+    const ziel = Number(await p.locator('.meldungszeile button').last().getAttribute('data-zeile'));
+    await p.locator('.meldungszeile button').last().click();
+    await p.waitForTimeout(200);
+    if (await zeileDerMarke(p) !== ziel) throw new Error(`Sprung auf ${await zeileDerMarke(p)}, erwartet ${ziel}`);
+    if (lies('getriebe_kette.wn') !== vorher) throw new Error('Datei mit Fehler geschrieben');
+    // Rückgängig im Editor stellt den Text wieder her und speichert.
+    await p.evaluate(() => document.querySelector('[data-wn-editor]').wnEditor.focus());
+    const antwort = p.waitForResponse(r => r.url().includes('text_setzen'));
+    await p.keyboard.press('Control+z');
+    await antwort;
+    await warteSpeicher(p, /^gespeichert$/);
+    if (await p.locator('.meldungszeile').count() !== 0) throw new Error('Meldungen bleiben stehen');
+  }],
+  ['6 Neue Datei anlegen, kleines Modell tippen, Frage stellen', async p => {
+    if (fs.existsSync(datei('klein_neu.wn'))) throw new Error('klein_neu.wn gibt es schon: bitte eine frische Kopie');
+    await p.goto(`${basis}/datei/getriebe_kette.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    await p.click('button.neue-datei-knopf');
+    await p.fill('input.neue-datei-name', 'klein_neu');
+    await p.click('button.anlegen');
+    await p.waitForURL(/\/datei\/klein_neu\.wn/);
+    await editorBereit(p);
+    if (!fs.existsSync(datei('klein_neu.wn'))) throw new Error('Datei nicht angelegt');
+    await p.evaluate(() => document.querySelector('[data-wn-editor]').wnEditor.focus());
+    const antwort = p.waitForResponse(r => r.url().includes('text_setzen'));
+    await p.keyboard.type('groesse a [m] "Länge"\ngroesse b [m] "Doppelte Länge"\nblock Doppelt: b = 2*a\npunkt P: a = 3\n');
+    await antwort;
+    await warteSpeicher(p, /^gespeichert$/);
+    await p.waitForTimeout(300);
+    if (!lies('klein_neu.wn').includes('block Doppelt')) throw new Error('Text nicht auf der Platte');
+    if (await p.locator('.baum-datei[data-datei="klein_neu.wn"]').count() !== 1) throw new Error('neue Datei fehlt im Baum');
+    await p.goto(`${basis}/modell/klein_neu?bekannt=a:3&gesucht=b`, { waitUntil: 'networkidle' });
+    await ruhig(p);
+    const ergebnis = await p.locator('p.ergebnis').first().innerText();
+    if (!/b = 6/.test(ergebnis)) throw new Error('Antwort: ' + ergebnis);
+  }],
+  ['7 Bibliothek öffnen und eine Formel ändern: kette_mit_nutze rechnet neu', async p => {
+    const frage = `${basis}/modell/kette_mit_nutze?bekannt=s1.m:0.003&bekannt=s1.z1:21&gesucht=s1.d1`;
+    const f = await p.context().newPage();
+    await f.goto(frage, { waitUntil: 'networkidle' });
+    await ruhig(f);
+    const vorher = await f.locator('p.ergebnis').first().innerText();
+    await p.goto(`${basis}/datei/bibliothek/stufe.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    if (!(await p.locator('.baum-datei.offen').innerText()).includes('Stufe')) throw new Error('Baustein fehlt im Baum');
+    await ersetze(p, 'd1 = m*z1', 'd1 = 2*m*z1');
+    await warteSpeicher(p, /^gespeichert$/);
+    await f.goto(frage, { waitUntil: 'networkidle' });
+    await ruhig(f);
+    const nachher = await f.locator('p.ergebnis').first().innerText();
+    await f.close();
+    if (vorher === nachher) throw new Error('kette_mit_nutze rechnet nicht neu: ' + nachher);
+    await ersetze(p, 'd1 = 2*m*z1', 'd1 = m*z1');
+    await warteSpeicher(p, /^gespeichert$/);
+  }],
+  ['8 Zwei Fenster auf derselben Datei: Hinweis auf veralteten Stand, beide Knöpfe arbeiten', async p => {
+    const adresse = `${basis}/datei/getriebe_kette.wn`;
+    await p.goto(adresse, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const b = await p.context().newPage();
+    await b.goto(adresse, { waitUntil: 'networkidle' });
+    await editorBereit(b);
+    // Fenster 2 tippt einen Fehler (nichts gespeichert), Fenster 1 speichert.
+    await ersetze(b, 'sigHzul = 1200', 'sigHzul = 1200 +');
+    await warteSpeicher(b, /^nicht gespeichert/);
+    await ersetze(p, 'x_max = 1.5', 'x_max = 1.4');
+    await warteSpeicher(p, /^gespeichert$/);
+    // Fenster 2 erfährt vom neuen Stand (Abfrage oder Tippen) und zeigt den Hinweis.
+    await ersetze(b, 'sigHzul = 1200 +', 'sigHzul = 1100');
+    await b.waitForSelector('.veraltet-hinweis', { timeout: 8000 });
+    // "neu laden": Text von Fenster 1.
+    await b.click('.veraltet-hinweis button.neu-laden');
+    await warteSpeicher(b, /^gespeichert$/);
+    if (!(await text(b)).includes('x_max = 1.4')) throw new Error('neu laden zeigt nicht den neuen Text');
+    // Noch einmal: Fenster 2 tippt, Fenster 1 speichert, Fenster 2 behält seinen Text.
+    await ersetze(b, 'sigHzul = 1200', 'sigHzul = 1200 +');
+    await warteSpeicher(b, /^nicht gespeichert/);
+    await ersetze(p, 'x_max = 1.4', 'x_max = 1.5');
+    await warteSpeicher(p, /^gespeichert$/);
+    await ersetze(b, 'sigHzul = 1200 +', 'sigHzul = 1100');
+    await b.waitForSelector('.veraltet-hinweis', { timeout: 8000 });
+    await b.click('.veraltet-hinweis button.behalten');
+    await warteSpeicher(b, /^gespeichert$/);
+    const platte = lies('getriebe_kette.wn');
+    if (!platte.includes('sigHzul = 1100') || !platte.includes('x_max = 1.4')) throw new Error('behaltener Text nicht gespeichert');
+    await ersetze(b, 'sigHzul = 1100', 'sigHzul = 1200');
+    await ersetze(b, 'x_max = 1.4', 'x_max = 1.5');
+    await warteSpeicher(b, /^gespeichert$/);
+    await b.close();
+  }],
+  ['9 Datei von außen ändern: das Fenster zeigt den neuen Text', async p => {
+    await p.goto(`${basis}/datei/kraft.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    const alt = lies('kraft.wn');
+    fs.writeFileSync(datei('kraft.wn'), alt.replace('m = 2,', 'm = 4,'));
+    await p.waitForFunction(() => document.querySelector('[data-wn-editor]').wnEditor.state.doc.toString().includes('m = 4,'), null, { timeout: 8000 });
+    if (await speicher(p) !== 'gespeichert') throw new Error('Zustand nach Änderung von außen: ' + await speicher(p));
+  }],
+  ['12 Datei mit \\r\\n und Tabulatoren: nach einer Änderung bleibt alles andere gleich', async p => {
+    const roh = '# Zeilenenden\r\ngroesse a\t[m]\t"Länge"\r\ngroesse b\t[m]\t"Breite"\r\nblock Fläche:\tb = 2*a\r\npunkt P:\ta = 3\r\n';
+    fs.writeFileSync(datei('zeilenenden.wn'), roh);
+    await p.waitForTimeout(1500);
+    await p.goto(`${basis}/datei/zeilenenden.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    await ersetze(p, 'a = 3', 'a = 4');
+    await warteSpeicher(p, /^gespeichert$/);
+    const neu = lies('zeilenenden.wn');
+    if (neu !== roh.replace('a = 3', 'a = 4')) throw new Error('Datei anders als erwartet: ' + JSON.stringify(neu));
+  }],
+  ['Hinweis im Code: "Nutzlast" beim Überfahren von Q am Kran', async p => {
+    await p.goto(`${basis}/datei/kran_frueh.wn`, { waitUntil: 'networkidle' });
+    await editorBereit(p);
+    await p.evaluate(() => {
+      const v = document.querySelector('[data-wn-editor]').wnEditor;
+      const i = v.state.doc.toString().indexOf('staerke m_K * Q^') + 'staerke m_K * '.length;
+      v.dispatch({ scrollIntoView: true, selection: { anchor: i } });
+    });
+    await p.waitForTimeout(200);
+    const k = await p.evaluate(() => {
+      const v = document.querySelector('[data-wn-editor]').wnEditor;
+      const i = v.state.selection.main.head;
+      const c = v.coordsAtPos(i);
+      return [c.left + 3, (c.top + c.bottom) / 2];
+    });
+    await p.mouse.move(k[0], k[1]);
+    await p.waitForSelector('.wn-hinweis', { timeout: 4000 });
+    const hinweis = await p.locator('.wn-hinweis').innerText();
+    if (!hinweis.includes('Nutzlast') || !hinweis.includes('kg')) throw new Error('Hinweis: ' + hinweis);
+  }],
+];
+
+(async () => {
+  const browser = await chromium.launch();
+  const kontext = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const fehler = [];
+  kontext.on('page', s => {
+    s.on('pageerror', e => fehler.push(`${s.url()}: ${e.message}`));
+    s.on('console', m => { if (m.type() === 'error') fehler.push(`${s.url()}: ${m.text()}`); });
+  });
+  let gescheitert = 0;
+  for (const [name, folge] of FOLGEN.filter(([n]) => !nur || n.split(' ')[0] === nur)) {
+    const p = await kontext.newPage();
+    const vorher = fehler.length;
+    try {
+      await folge(p);
+      if (fehler.length > vorher) throw new Error('Konsole: ' + fehler.slice(vorher).join(' | '));
+      console.log(`ok    ${name}`);
+    } catch (e) {
+      gescheitert++;
+      console.log(`FEHLER ${name}: ${e.message.split('\n')[0]}`);
+      await p.screenshot({ path: `bauen-fehler-${name.split(' ')[0]}.png` }).catch(() => {});
+    }
+    await p.close();
+  }
+  await browser.close();
+  process.exit(gescheitert ? 1 : 0);
+})();
