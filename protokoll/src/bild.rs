@@ -32,7 +32,7 @@ pub enum BildRolle {
 }
 
 /// Was ein Knoten darstellt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum KnotenArt {
     /// Eine Größe.
     Groesse {
@@ -52,6 +52,18 @@ pub enum KnotenArt {
         /// Wissensform; Fallblöcke und Kennlinien sehen anders aus als Gleichungen.
         form: BlockForm,
     },
+    /// Eine Auswahl: ein Katalog als ein Kasten mit kleiner Tabelle (Kanten zu seinen
+    /// Spaltengrößen), sonst eine eigene Form mit Kanten zu den Fallblöcken, die sie
+    /// abfragen.
+    Auswahl {
+        /// Name.
+        name: crate::AuswahlName,
+        /// Die Tabelle, wenn die Auswahl ein Katalog ist; höchstens
+        /// [`KATALOG_ZEILEN_BILD`] Zeilen.
+        katalog: Option<crate::Katalogtabelle>,
+        /// Die gewählte Zeile, falls Frage oder Punkt eine wählen.
+        gewaehlt: Option<crate::ZeilenName>,
+    },
     /// Ein zugeklapptes Teil als ein Kasten.
     Teil {
         /// Pfad des Teils.
@@ -66,6 +78,9 @@ pub enum KnotenArt {
         groessen: usize,
     },
 }
+
+/// Höchstzahl der Zeilen eines Katalogs im Blockbild.
+pub const KATALOG_ZEILEN_BILD: usize = 20;
 
 /// Ein Knoten mit seinem Mittelpunkt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

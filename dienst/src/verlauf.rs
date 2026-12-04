@@ -20,11 +20,14 @@ impl Bestand {
     /// Einfluss (Struktur), Spanne unlesbar, ungültig oder nicht zur Wertart passend
     /// (Eingabe).
     pub fn verlauf(&self, anfrage: &VerlaufAnfrage) -> Result<VerlaufAntwort, FrageFehler> {
-        let Vorbereitet {
-            geladen,
-            geprueft,
-            belegung,
-        } = self.bereite_vor(&anfrage.frage)?;
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            weggelassen,
+        ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
         let ueber = geladen
             .modell
             .groesse_id(anfrage.ueber.als_str())
@@ -47,7 +50,7 @@ impl Bestand {
         let enden = (erster.ende_unten().clone(), erster.ende_oben().clone());
         let verlauf = zweiter.unwrap_or(erster);
 
-        let mut t = Uebersetzer::neu(geladen, geprueft.zusatzbloecke());
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
         let ende_unten = ende(&mut t, &enden.0)?;
         let ende_oben = ende(&mut t, &enden.1)?;
         let (fallbloecke, namen, fallwechsel) = faelle(&mut t, &verlauf)?;
@@ -62,6 +65,7 @@ impl Bestand {
             .iter()
             .map(|id| t.b(*id))
             .collect::<Result<Vec<_>, _>>()?;
+        let nicht_bewertet = weggelassen.auf_leitung(&mut t)?;
         let punkte = verlauf
             .punkte()
             .iter()
@@ -107,6 +111,7 @@ impl Bestand {
             ueber,
             gesucht,
             nachweise,
+            nicht_bewertet,
             punkte,
             ort: verlauf.ort_index(),
             ende_unten,
@@ -291,7 +296,7 @@ fn stelle(s: wirknetz_kern::Stelle) -> Stelle {
     }
 }
 
-fn nachweiswert(n: &wirknetz_kern::Nachweiswert) -> Nachweiswert {
+pub(crate) fn nachweiswert(n: &wirknetz_kern::Nachweiswert) -> Nachweiswert {
     match n {
         wirknetz_kern::Nachweiswert::Auslastung(a) => Nachweiswert::Auslastung(*a),
         wirknetz_kern::Nachweiswert::Abstand(d) => Nachweiswert::Abstand(*d),
@@ -309,9 +314,10 @@ fn grenze(g: wirknetz_kern::Tragweitengrenze) -> Tragweitengrenze {
 fn kreuzung(k: wirknetz_kern::Kreuzung) -> Kreuzung {
     match k {
         wirknetz_kern::Kreuzung::Bei(s) => Kreuzung::Bei(stelle(s)),
-        // Über diskrete Werte: Das Protokoll kennt noch keine Kreuzung zwischen zwei Werten;
-        // gezeigt wird der erste Wert jenseits der Grenze, an dem der Nachweis gekippt ist.
-        wirknetz_kern::Kreuzung::Zwischen { aussen, .. } => Kreuzung::Bei(stelle(aussen)),
+        wirknetz_kern::Kreuzung::Zwischen { innen, aussen } => Kreuzung::Zwischen {
+            innen: stelle(innen),
+            aussen: stelle(aussen),
+        },
         wirknetz_kern::Kreuzung::KeinUebergangImVerlauf => Kreuzung::KeinUebergangImVerlauf,
     }
 }

@@ -81,6 +81,14 @@ impl fmt::Display for Blockkennung {
 }
 
 name!(
+    /// Name einer Auswahl (oder eines Katalogs) eines Modells.
+    AuswahlName
+);
+name!(
+    /// Name einer Zeile einer Auswahl, etwa `S235`.
+    ZeilenName
+);
+name!(
     /// Name eines Punkts eines Modells.
     PunktName
 );

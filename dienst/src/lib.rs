@@ -9,10 +9,13 @@
 
 mod abgleich;
 mod bestand;
+mod bestes;
 mod bild;
 mod frage;
 mod rechengang;
 mod text;
 mod verlauf;
+mod wirkung;
 
 pub use bestand::{Bestand, Quelle};
+pub use bestes::FRIST;

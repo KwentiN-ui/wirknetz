@@ -272,6 +272,31 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
     match g {
         Gueltigkeit::Allgemein => None,
         Gueltigkeit::AstDesOrts => Some(AST.to_owned()),
+        Gueltigkeit::NaheBezug {
+            bezug,
+            faelle,
+            segmente,
+            ast_des_orts,
+        } => {
+            let um = bezug
+                .as_ref()
+                .map_or_else(String::new, |p| format!(" (Punkt {p})"));
+            let mehr = gilt(&Gueltigkeit::ImFall {
+                faelle: faelle.clone(),
+                segmente: segmente.clone(),
+                ast_des_orts: *ast_des_orts,
+            })
+            .filter(|_| !faelle.is_empty() || !segmente.is_empty());
+            let ast = if *ast_des_orts && mehr.is_none() {
+                " und nur auf dem Ast dieses Arbeitspunkts"
+            } else {
+                ""
+            };
+            Some(match mehr {
+                Some(m) => format!("gilt nahe dem Bezug{um}, {}", m.trim_start_matches("gilt ")),
+                None => format!("gilt nahe dem Bezug{um}{ast}"),
+            })
+        }
         Gueltigkeit::ImFall {
             faelle,
             segmente,
@@ -295,6 +320,18 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
                 ""
             };
             Some(format!("gilt {}{ast}", teile.join(", ")))
+        }
+        Gueltigkeit::FuerDieWahl { wahlen, dazu } => {
+            let wahl = wahlen
+                .iter()
+                .map(|w| format!("{} von {}", w.zeile, w.auswahl))
+                .collect::<Vec<_>>()
+                .join(" und ");
+            let satz = format!("gilt für die Wahl {wahl}");
+            Some(match gilt(dazu) {
+                Some(mehr) => format!("{satz}, {}", mehr.trim_start_matches("gilt ")),
+                None => satz,
+            })
         }
     }
 }
