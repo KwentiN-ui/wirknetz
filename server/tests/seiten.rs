@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use dienst::{Bestand, Quelle};
+use dienst::{Bestand, KeineAblage, Ordner, Quelle};
 use protokoll::ModellName;
 use tower::ServiceExt;
 
@@ -27,7 +27,10 @@ static BAU: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 async fn anwendung(bestand: Bestand) -> axum::Router {
     let _bauen = BAU.write().await;
     let optionen = server::einstellungen(SocketAddr::from(([127, 0, 0, 1], 3000)), "target/site");
-    server::anwendung(Arc::new(bestand), optionen)
+    server::anwendung(
+        Arc::new(Ordner::aus_bestand(bestand, Box::new(KeineAblage))),
+        optionen,
+    )
 }
 
 async fn hole(app: axum::Router, adresse: &str) -> (StatusCode, String) {

@@ -258,6 +258,9 @@ pub struct Uebergang {
 /// Der Verlauf einer Frage über einer bekannten Größe.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerlaufAntwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Die Größe des Verlaufs.
     pub ueber: GroesseName,
     /// Die gesuchten Größen, Reihenfolge der Werte je Punkt.
@@ -383,6 +386,9 @@ pub struct Wahlpunkt {
 /// Verlauf über eine Auswahl: ein Punkt je Zeile in Katalogreihenfolge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WahlverlaufAntwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Die Auswahl.
     pub auswahl: crate::AuswahlName,
     /// Die gesuchten Größen.

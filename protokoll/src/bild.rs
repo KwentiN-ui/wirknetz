@@ -121,6 +121,9 @@ pub struct Kasten {
 /// Fertige Lage eines Blockbilds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Lage {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Breite der Zeichenfläche.
     pub breite: f64,
     /// Höhe der Zeichenfläche.
@@ -172,6 +175,8 @@ pub enum Blockbild {
     Bild(Lage),
     /// Der Ausschnitt hat mehr Knoten als [`crate::GRENZE_BILD`].
     ZuGross {
+        /// Stand, auf dem gerechnet ist (wie [`Lage::rechenstand`]).
+        rechenstand: crate::Rechenstand,
         /// Knoten des Ausschnitts.
         knoten: usize,
         /// Kanten des Ausschnitts.

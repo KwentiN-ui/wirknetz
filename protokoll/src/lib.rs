@@ -14,6 +14,7 @@ mod abgleich;
 mod antwort;
 mod bestes;
 mod bild;
+mod datei;
 mod diskret;
 mod fall;
 mod fehler;
@@ -42,6 +43,12 @@ pub use bestes::{
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, KATALOG_ZEILEN_BILD, Kante, Kasten, Knoten, KnotenArt,
     KnotenNr, Lage, Rahmen,
+};
+pub use datei::{
+    Angelegt, AnlegeAnfrage, AnlegeFehler, DateiEintrag, DateiFehler, DateiPfad, DateiText,
+    Dateiart, Dateiliste, ENDUNG, Gesetzt, Meldung, MeldungsAnfrage, Meldungsart,
+    Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand, PfadFehler, PruefAnfrage,
+    Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,

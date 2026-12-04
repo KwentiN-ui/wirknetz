@@ -18,7 +18,7 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use dienst::{Bestand, Quelle};
+use dienst::{Bestand, Ordner};
 use leptos::config::LeptosOptions;
 use leptos::prelude::provide_context;
 use leptos_axum::{LeptosRoutes, generate_route_list};
@@ -29,28 +29,26 @@ mod eingebettet {
     include!(concat!(env!("OUT_DIR"), "/eingebettet.rs"));
 }
 
-/// Liest alle `.wn` eines Verzeichnisses. Eine unlesbare Datei wird als solche geführt
-/// und verhindert den Start nicht.
+pub mod platte;
+
+/// Liest den Modellordner (auch Unterordner) in einen [`Ordner`], der auf die Platte
+/// schreibt. Eine unlesbare Datei wird als solche geführt und verhindert den Start nicht.
+///
+/// # Errors
+/// Nur wenn das Verzeichnis selbst nicht lesbar ist.
+pub fn lade_ordner(verzeichnis: &Path) -> std::io::Result<Ordner> {
+    Ok(Ordner::neu(
+        platte::lies_ordner(verzeichnis)?,
+        Box::new(platte::Platte::neu(verzeichnis.to_path_buf())),
+    ))
+}
+
+/// Liest den Modellordner nur zum Lesen, als [`Bestand`] am ersten Stand.
 ///
 /// # Errors
 /// Nur wenn das Verzeichnis selbst nicht lesbar ist.
 pub fn lade_modelle(verzeichnis: &Path) -> std::io::Result<Bestand> {
-    let mut quellen = Vec::new();
-    for eintrag in std::fs::read_dir(verzeichnis)? {
-        let pfad = eintrag?.path();
-        if pfad.extension().and_then(|e| e.to_str()) != Some("wn") {
-            continue;
-        }
-        let Some(name) = pfad.file_stem().and_then(|n| n.to_str()) else {
-            continue;
-        };
-        let quelle = match std::fs::read_to_string(&pfad) {
-            Ok(text) => Quelle::Text(text),
-            Err(fehler) => Quelle::Unlesbar(fehler.to_string()),
-        };
-        quellen.push((ModellName::neu(name), quelle));
-    }
-    Ok(Bestand::aus_quellen(quellen))
+    Ok(Bestand::aus_dateien(platte::lies_ordner(verzeichnis)?))
 }
 
 /// Leptos-Einstellungen ohne Umgebungsvariablen, damit die Binary allein läuft.
@@ -68,10 +66,10 @@ pub fn einstellungen(adresse: SocketAddr, site_root: &str) -> LeptosOptions {
 /// während Seiten gerendert werden: `generate_route_list` rendert die Anwendung, und parallel
 /// dazu gerenderte Seiten können dann für immer warten (Befund in PR 39, Sperre in
 /// `server/tests/seiten.rs`).
-pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
+pub fn anwendung(ordner: Arc<Ordner>, optionen: LeptosOptions) -> Router {
     let routen = generate_route_list(App);
-    let pruefung = Arc::clone(&bestand);
-    let kontext = move || provide_context(Arc::clone(&bestand));
+    let pruefung = Arc::clone(&ordner);
+    let kontext = move || provide_context(Arc::clone(&ordner));
     Router::new()
         .route("/pkg/{datei}", get(statisch))
         .leptos_routes_with_context(&optionen, routen, kontext, {
@@ -81,7 +79,7 @@ pub fn anwendung(bestand: Arc<Bestand>, optionen: LeptosOptions) -> Router {
         .fallback(nicht_gefunden)
         .layer(middleware::from_fn(
             move |anfrage: Request, weiter: Next| {
-                let bestand = Arc::clone(&pruefung);
+                let bestand = pruefung.bestand();
                 async move { unbekanntes_modell(&bestand, anfrage, weiter).await }
             },
         ))

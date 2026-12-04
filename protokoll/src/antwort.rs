@@ -504,6 +504,9 @@ pub struct Startauskunft {
 /// Antwort auf eine Frage der Art "Verhalten", in fester Gestalt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Antwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Das Modell.
     pub modell: ModellName,
     /// Größe des Ausschnitts.
