@@ -108,6 +108,7 @@ impl Bestand {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         Ok(VerlaufAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             ueber,
             gesucht,
             nachweise,

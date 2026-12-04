@@ -155,6 +155,7 @@ impl Bestand {
             auswahlen: Vec::new(),
         };
         Ok(AbgleichAntwort {
+            rechenstand: self.rechenstand(&anfrage.modell),
             freie,
             freiheiten,
             vergleiche,

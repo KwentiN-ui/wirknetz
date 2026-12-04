@@ -18,8 +18,9 @@ protokoll.workspace = true
 leptos = { workspace = true, features = ["ssr"] }
 leptos_axum.workspace = true
 axum.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 percent-encoding.workspace = true
+notify.workspace = true
 
 [dev-dependencies]
 tower = { workspace = true, features = ["util"] }

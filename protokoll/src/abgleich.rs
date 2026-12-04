@@ -269,6 +269,9 @@ pub struct Begrenzung {
 /// Ergebnis eines Abgleichs, ein Vorschlag mit seinen Freiheiten.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AbgleichAntwort {
+    /// Stand des Modellordners, auf dem gerechnet ist, und ob das Modell dort Fehler hat
+    /// (dann ist mit seinem letzten guten Stand gerechnet).
+    pub rechenstand: crate::Rechenstand,
     /// Je freier Größe Start, Wert und Halt.
     pub freie: Vec<FreiesErgebnis>,
     /// Kombinationen der freien Größen, am festesten zuerst.

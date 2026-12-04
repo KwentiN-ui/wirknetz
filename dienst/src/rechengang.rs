@@ -104,6 +104,7 @@ impl Bestand {
             })
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         Ok(RechengangAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             ziel: t.g(ziel)?,
             schritte,
             eingesetzt,

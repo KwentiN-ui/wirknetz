@@ -22,4 +22,4 @@ mod wirkung;
 
 pub use bestand::{Bestand, Quelle};
 pub use bestes::FRIST;
-pub use ordner::{Ablage, Ordner};
+pub use ordner::{Ablage, KeineAblage, Ordner};

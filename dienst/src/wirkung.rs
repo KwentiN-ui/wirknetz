@@ -76,6 +76,7 @@ impl Bestand {
             }
         };
         Ok(WirkungAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             ueber: anfrage.ueber.clone(),
             zeilen: eintraege,
             gekuerzt,
@@ -149,6 +150,7 @@ impl Bestand {
             .collect::<Result<Vec<_>, FrageFehler>>()?;
         let auswahl = t.a(a)?;
         Ok(WahlverlaufAntwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
             auswahl,
             gesucht,
             nachweise,

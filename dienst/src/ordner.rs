@@ -35,6 +35,22 @@ pub trait Ablage: Send + Sync {
     fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()>;
 }
 
+/// Eine Ablage, die nichts schreibt: Jeder Versuch ist ein Fehler. Für einen Server ohne
+/// Schreibrecht und für Tests, die nur lesen.
+pub struct KeineAblage;
+
+impl Ablage for KeineAblage {
+    fn schreibe(&self, _: &DateiPfad, _: &str) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Dieser Ordner wird nur gelesen",
+        ))
+    }
+    fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()> {
+        self.schreibe(pfad, text)
+    }
+}
+
 /// Der Modellordner: der aktuelle Bestand und die Ablage.
 pub struct Ordner {
     aktuell: RwLock<Arc<Bestand>>,
@@ -152,7 +168,19 @@ impl Ordner {
     /// Fehler). `None` heißt: Die Datei ist verschwunden. Gibt den neuen Stand, oder
     /// `None`, wenn sich nichts geändert hat (etwa das Echo des eigenen Schreibens).
     pub fn von_aussen(&self, pfad: &DateiPfad, quelle: Option<Quelle>) -> Option<Ordnerstand> {
+        self.von_aussen_mit(pfad, || quelle)
+    }
+
+    /// Wie [`Ordner::von_aussen`], liest die Datei aber erst unter der Sperre für
+    /// Änderungen: So kann ein gleichzeitiges Setzen nie von einem vorher gelesenen, älteren
+    /// Text überschrieben werden.
+    pub fn von_aussen_mit(
+        &self,
+        pfad: &DateiPfad,
+        lies: impl FnOnce() -> Option<Quelle>,
+    ) -> Option<Ordnerstand> {
         let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let quelle = lies();
         let alt = self.bestand();
         let vorher = alt.dateien.get(pfad);
         let neu = match (quelle, vorher) {
@@ -366,6 +394,12 @@ impl Bestand {
             .ok_or_else(|| DateiFehler::Unbekannt {
                 datei: pfad.clone(),
             })
+    }
+
+    /// Die Pfade aller Dateien, sortiert.
+    #[must_use]
+    pub fn pfade(&self) -> Vec<DateiPfad> {
+        self.dateien.keys().cloned().collect()
     }
 
     /// Ob eine Datei eine Bibliothek ist.
