@@ -134,7 +134,7 @@ fn kran_leichtester_mit_und_ohne_lastfall() {
     let bindend = gefunden(&a);
     let v = a.ergebnis.vorschlag();
     assert!(v.zulaessig);
-    assert!(v.ziel_nachher < v.ziel_vorher, "{v:?}");
+    assert!(v.ziel_nachher < v.ziel_vorher.unwrap(), "{v:?}");
     assert_eq!(v.frei.len(), 4);
     assert_eq!(a.lastfaelle, ["Arbeitspunkt"]);
     assert!(
@@ -347,7 +347,7 @@ fn tabellenmodell_und_messgeraet() {
         .unwrap();
     gefunden(&a);
     let v = a.ergebnis.vorschlag();
-    assert!(v.ziel_nachher > v.ziel_vorher);
+    assert!(v.ziel_nachher > v.ziel_vorher.unwrap());
 }
 
 #[test]

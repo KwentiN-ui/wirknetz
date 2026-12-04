@@ -1,5 +1,5 @@
-//! Frageart "Bestes" (Meilenstein 15): die Suche des Kerns Schritt für Schritt im Server,
-//! mit einer Obergrenze an Zeit. Das Ergebnis ist ein Vorschlag für einen neuen
+//! Frageart "Bestes" (Meilenstein 15, Raster von Starts aus M15c): die Suche des Kerns von
+//! mehreren Starts aus Schritt für Schritt im Server, mit einer Obergrenze an Zeit. Das Ergebnis ist ein Vorschlag für einen neuen
 //! Arbeitspunkt.
 
 use std::time::{Duration, Instant};
@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use protokoll::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, FrageFehler,
     Freiwert, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand, Randherkunft,
-    Suchrand, Verletzt, Vorschlag, Vorschlagsnachweis, Zielrichtung,
+    Rolle, Suchrand, Verletzt, Vorschlag, Vorschlagsnachweis, Zielrichtung,
 };
 use wirknetz_kern::{
-    Belegung, BestesFrage, GepruefteFrage, GroesseId, Lastfall, Ort, Suchbereich, Suche, Suchort,
-    Suchstand, Variiert, Ziel, lies_zahl,
+    Belegung, BestesFrage, GepruefteFrage, GroesseId, Lastfall, Mehrstand, Mehrstart, Ort,
+    Startausgang, Suchbereich, Suchort, Variiert, Ziel, lies_zahl,
 };
 
 use crate::bestand::Bestand;
@@ -40,11 +40,24 @@ impl Bestand {
         frist: Duration,
     ) -> Result<BestesAntwort, BestesFehler> {
         let beginn = Instant::now();
+        // Eine optimierte Größe ohne Wert startet nur aus dem Raster: Für die Prüfung der
+        // Frage steht ein Platzhalter da, der danach wieder herauskommt.
+        let mut gefragt = anfrage.frage.clone();
+        let mut ohne_wert = Vec::new();
+        for e in &mut gefragt.groessen {
+            if let Rolle::Bekannt(text) = &mut e.rolle
+                && text.trim().is_empty()
+                && anfrage.optimiert.iter().any(|o| o.groesse == e.groesse)
+            {
+                "1".clone_into(text);
+                ohne_wert.push(e.groesse.clone());
+            }
+        }
         let Vorbereitet {
             geladen,
             geprueft,
-            belegung,
-        } = self.bereite_vor(&anfrage.frage).map_err(frage_fehler)?;
+            mut belegung,
+        } = self.bereite_vor(&gefragt).map_err(frage_fehler)?;
         let id = |name: &GroesseName| {
             geprueft.groesse_id(name.als_str()).ok_or_else(|| {
                 frage_fehler(FrageFehler::UnbekannteKennung(Kennung::Groesse(
@@ -80,6 +93,9 @@ impl Bestand {
                 })
             })
             .collect::<Result<Vec<_>, BestesFehler>>()?;
+        for name in &ohne_wert {
+            belegung.entferne(id(name)?);
+        }
         let mut t = Uebersetzer::neu(geladen, &geprueft);
         // Das Ziel steht im Verzeichnis, auch eine Zusatzgröße.
         t.g(ziel.groesse).map_err(frage_fehler)?;
@@ -88,45 +104,69 @@ impl Bestand {
         if !anfrage.lastfaelle.is_empty() {
             frage = frage.mit_lastfaellen(lastfaelle).map_err(fehler)?;
         }
-        let mut suche = Suche::neu(&frage).map_err(fehler)?;
-        let start = suche.bester();
-        let start_verletzt = suche.start_verletzt().to_vec();
-        let mut schritte = 0;
-        let ende = loop {
+        let mut mehr = Mehrstart::neu(&frage).map_err(fehler)?;
+        let (m, abgebrochen) = loop {
             if beginn.elapsed() >= frist {
-                break None;
+                break (mehr.abbrechen(), true);
             }
-            match suche.schritt() {
-                Suchstand::Laeuft { schritt, .. } => schritte = schritt,
-                Suchstand::Fertig(bestes) => break Some(bestes),
+            if let Mehrstand::Fertig(e) = mehr.schritt() {
+                break (*e, false);
             }
         };
+        let m = m.map_err(fehler)?;
+        let (start, start_verletzt) = match &m.arbeitspunkt {
+            Some((ort, verletzt)) => (Some(ort), verletzt.as_slice()),
+            None => (None, [].as_slice()),
+        };
+        let loesungen = m
+            .ausgaenge
+            .iter()
+            .map(|(_, a)| match a {
+                Startausgang::Ergebnis(
+                    wirknetz_kern::Bestes::Gefunden(g) | wirknetz_kern::Bestes::Schrittgrenze(g),
+                ) => g.loesungen,
+                Startausgang::Ergebnis(wirknetz_kern::Bestes::NichtErfuellbar(n)) => n.loesungen,
+                Startausgang::Uebersprungen(_) => 0,
+            })
+            .sum();
         let mut b = Bau {
             t: &mut t,
             geprueft: &geprueft,
             frage: &frage,
             namen: &namen,
-            start: &start,
-            start_verletzt: &start_verletzt,
-        };
-        let ergebnis = match ende {
-            None => BestesErgebnis::Abgebrochen {
-                vorschlag: b.vorschlag(&suche.bester(), schritte, suche.loesungen())?,
-                sekunden: frist.as_secs_f64(),
+            start,
+            start_verletzt,
+            guete: Guete::BestesVonStarts {
+                starts: m.starts,
+                gelaufen: m.gelaufen(),
+                zulaessig: m.zulaessig(),
+                verschiedene: m.verschiedene,
             },
-            Some(wirknetz_kern::Bestes::Gefunden(g)) => BestesErgebnis::Gefunden {
-                vorschlag: b.vorschlag(&g.ort, g.schritte, g.loesungen)?,
+            weitere: m.taeler.iter().skip(1).map(|t| t.ort.ziel()).collect(),
+            loesungen,
+        };
+        let ergebnis = match &m.bestes {
+            wirknetz_kern::Bestes::Gefunden(g) | wirknetz_kern::Bestes::Schrittgrenze(g)
+                if abgebrochen =>
+            {
+                BestesErgebnis::Abgebrochen {
+                    vorschlag: b.vorschlag(&g.ort, g.schritte)?,
+                    sekunden: frist.as_secs_f64(),
+                }
+            }
+            wirknetz_kern::Bestes::Gefunden(g) => BestesErgebnis::Gefunden {
+                vorschlag: b.vorschlag(&g.ort, g.schritte)?,
                 bindend: g
                     .bindend
                     .iter()
                     .map(|x| b.bindend(x))
                     .collect::<Result<_, _>>()?,
             },
-            Some(wirknetz_kern::Bestes::Schrittgrenze(g)) => BestesErgebnis::Schrittgrenze {
-                vorschlag: b.vorschlag(&g.ort, g.schritte, g.loesungen)?,
+            wirknetz_kern::Bestes::Schrittgrenze(g) => BestesErgebnis::Schrittgrenze {
+                vorschlag: b.vorschlag(&g.ort, g.schritte)?,
             },
-            Some(wirknetz_kern::Bestes::NichtErfuellbar(n)) => BestesErgebnis::NichtErfuellbar {
-                vorschlag: b.vorschlag(&n.ort, n.schritte, n.loesungen)?,
+            wirknetz_kern::Bestes::NichtErfuellbar(n) => BestesErgebnis::NichtErfuellbar {
+                vorschlag: b.vorschlag(&n.ort, n.schritte)?,
                 verletzt: b.verletzt(&n.verletzt)?,
             },
         };
@@ -223,8 +263,12 @@ struct Bau<'a, 'g> {
     geprueft: &'a GepruefteFrage<'a>,
     frage: &'a BestesFrage<'a, 'a>,
     namen: &'a [String],
-    start: &'a Suchort,
+    /// Ort am Arbeitspunkt, wenn er ein Start war.
+    start: Option<&'a Suchort>,
     start_verletzt: &'a [wirknetz_kern::Verletzt],
+    guete: Guete,
+    weitere: Vec<f64>,
+    loesungen: u64,
 }
 
 impl Bau<'_, '_> {
@@ -249,14 +293,13 @@ impl Bau<'_, '_> {
         self.t.g(id).map_err(frage_fehler)
     }
 
-    fn vorschlag(
-        &mut self,
-        ort: &Suchort,
-        schritte: usize,
-        loesungen: u64,
-    ) -> Result<Vorschlag, BestesFehler> {
+    fn vorschlag(&mut self, ort: &Suchort, schritte: usize) -> Result<Vorschlag, BestesFehler> {
         let mut frei = Vec::with_capacity(ort.frei().len());
-        for (&(g, nachher), &(_, vorher)) in ort.frei().iter().zip(self.start.frei()) {
+        for (i, &(g, nachher)) in ort.frei().iter().enumerate() {
+            let vorher = self
+                .start
+                .and_then(|s| s.frei().get(i))
+                .map(|&(_, x)| x);
             let nah = |r: f64| (nachher - r).abs() <= 1e-9 * r.abs().max(1e-300);
             let am_rand = [wirknetz_kern::Rand::Unten, wirknetz_kern::Rand::Oben]
                 .into_iter()
@@ -276,13 +319,14 @@ impl Bau<'_, '_> {
         }
         Ok(Vorschlag {
             frei,
-            ziel_vorher: self.start.ziel(),
+            ziel_vorher: self.start.map(Suchort::ziel),
             ziel_nachher: ort.ziel(),
             zulaessig: ort.zulaessig(),
             start_verletzt: self.verletzt(self.start_verletzt)?,
             schritte,
-            loesungen,
-            guete: Guete::LokalVomArbeitspunkt,
+            loesungen: self.loesungen,
+            guete: self.guete,
+            weitere: self.weitere.clone(),
             nachweise: self.nachweise(ort)?,
         })
     }
@@ -413,6 +457,10 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
             groesse: g(name),
             suchbereich: suchbereich(s),
             modell: bereich(modell),
+        },
+        K::KeinStartLoesbar { starts, erster } => BestesFehler::KeinStartLoesbar {
+            starts,
+            erster: Box::new(fehler(*erster)),
         },
         K::KeinLastfall => BestesFehler::Intern {
             text: "keine Lastfälle".to_owned(),
