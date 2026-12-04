@@ -85,6 +85,8 @@ pub struct GroesseInfo {
     pub wertart: Wertart,
     /// Herkunft aus Teilen.
     pub herkunft: Herkunft,
+    /// Welche Werte die Größe annimmt.
+    pub menge: crate::Wertemenge,
 }
 
 /// Wertart einer Größe.
@@ -123,6 +125,8 @@ pub enum BlockForm {
     Fallblock,
     /// Kennlinie aus Stützpunkten.
     Kennlinie,
+    /// Spalte eines Katalogs: setzt ihre Größe auf den Wert der gewählten Zeile.
+    Katalog,
 }
 
 /// Was der Browser über einen Block zeigt.
@@ -141,6 +145,22 @@ pub struct BlockInfo {
     pub herkunft: Herkunft,
 }
 
+impl Antwort {
+    /// Die Ergebnisse mit Zahl, in der Reihenfolge der Frage.
+    pub fn mit_zahl(&self) -> impl Iterator<Item = &Ergebnis> {
+        self.ergebnisse
+            .iter()
+            .filter_map(crate::Fruehergebnis::mit_zahl)
+    }
+
+    /// Die Ergebnisse ohne Zahl, in der Reihenfolge der Frage.
+    pub fn ohne_zahl(&self) -> impl Iterator<Item = &crate::OhneZahl> {
+        self.ergebnisse
+            .iter()
+            .filter_map(crate::Fruehergebnis::ohne_zahl)
+    }
+}
+
 /// Warum ein Modell nicht geladen ist.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LadeFehler {
@@ -155,6 +175,16 @@ pub enum LadeFehler {
         zeile: usize,
         /// Meldung des Kerns.
         text: String,
+    },
+    /// Ein Stärke-Block enthält eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur
+    /// positive Größen.
+    StaerkeMitVorzeichen {
+        /// Zeile, ab 1 gezählt.
+        zeile: usize,
+        /// Der Block.
+        block: BlockName,
+        /// Die Größe mit Vorzeichen.
+        groesse: GroesseName,
     },
 }
 
@@ -200,6 +230,8 @@ pub struct PunktInfo {
     pub name: PunktName,
     /// Werte, höchstens [`crate::HOECHSTENS`].
     pub werte: Liste<PunktWert>,
+    /// Gewählte Zeilen von Auswahlen.
+    pub wahlen: Vec<crate::Wahl>,
 }
 
 /// Richtung, in die eine gesuchte Größe einer bekannten folgt.
@@ -268,6 +300,10 @@ pub struct Ergebnis {
     pub wert: f64,
     /// Wirkung jeder bekannten Größe des Ausschnitts.
     pub wirkungen: Liste<Wirkung>,
+    /// Wie genau der Wert gilt; auf Stärke eine Näherung um [`Antwort::bezug`].
+    pub kennzeichnung: crate::Kennzeichnung,
+    /// Bei einer Größe mit Wertemenge die erlaubten Werte um den stetigen Wert.
+    pub nachbarn: Option<crate::Nachbarn>,
 }
 
 /// Eine Stütze: bekannte Größe mit ihrem Einfluss.
@@ -286,6 +322,9 @@ pub struct Stuetzen {
     pub gesucht: GroesseName,
     /// Rangfolge.
     pub liste: Liste<Stuetze>,
+    /// Die Wahlen, von denen die gesuchte Größe abhängt; eine Auswahl steht hier als
+    /// Wahl, nie als Zahl.
+    pub wahlen: Vec<crate::Wahl>,
 }
 
 /// Zustand eines Nachweises.
@@ -423,6 +462,8 @@ pub struct Verzeichnis {
     pub groessen: Vec<GroesseInfo>,
     /// Blöcke.
     pub bloecke: Vec<BlockInfo>,
+    /// Auswahlen und Kataloge.
+    pub auswahlen: Vec<crate::AuswahlInfo>,
 }
 
 impl Verzeichnis {
@@ -436,6 +477,12 @@ impl Verzeichnis {
     #[must_use]
     pub fn block(&self, name: &BlockName) -> Option<&BlockInfo> {
         self.bloecke.iter().find(|b| b.name.name() == name)
+    }
+
+    /// Angaben zu einer Auswahl.
+    #[must_use]
+    pub fn auswahl(&self, name: &crate::AuswahlName) -> Option<&crate::AuswahlInfo> {
+        self.auswahlen.iter().find(|a| &a.name == name)
     }
 }
 
@@ -465,12 +512,25 @@ pub struct Antwort {
     pub start_auskunft: Startauskunft,
     /// Startpunkt, falls einer genannt war.
     pub start: Option<PunktName>,
-    /// Ergebnis je gesuchter Größe (Wert und Exponenten mit Waage).
-    pub ergebnisse: Vec<Ergebnis>,
+    /// Ergebnis je gesuchter Größe, in der Reihenfolge der Frage: mit Zahl (Wert und
+    /// Exponenten mit Waage) oder ohne Zahl (Tendenzen).
+    pub ergebnisse: Vec<crate::Fruehergebnis>,
+    /// Der Punkt, um den Werte mit Zahl genähert sind, wenn einer auf einer Stärke steht.
+    pub bezug: Option<PunktName>,
+    /// Die Wahlen der Auswahlen im Ausschnitt, wie gerechnet (aus Frage und Startpunkt).
+    pub wahlen: Vec<crate::Wahl>,
+    /// Bekannte Größen mit Wertemenge und Auswahlen im Ausschnitt: Für sie gibt es
+    /// „Was die Nachbarwahl ändert“ ([`crate::WirkungAnfrage`]).
+    pub nachbarquellen: Vec<crate::Wirkungsquelle>,
+    /// Was fehlt für Zahlen: Blöcke unterhalb von Stärke im Ausschnitt, in
+    /// Lösungsreihenfolge; leer, wenn jede gesuchte Größe eine Zahl hat.
+    pub heben: Vec<Blockkennung>,
     /// Stützen je gesuchter Größe.
     pub stuetzen: Vec<Stuetzen>,
     /// Reichweite je Nachweis.
     pub nachweise: Vec<Nachweis>,
+    /// Gewählte Nachweise, die nicht bewertet sind, weil eine gesuchte Größe keine Zahl hat.
+    pub nicht_bewertet: Vec<crate::NichtBewertet>,
     /// Stand je Fallblock des Ausschnitts.
     pub faelle: Liste<Fallstand>,
     /// Aktives Segment je Kennlinie des Ausschnitts.

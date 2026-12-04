@@ -16,14 +16,18 @@ pub mod achsen;
 mod antwort;
 pub mod api;
 mod arbeit;
+mod bestes;
 mod bild;
+mod diskret;
 mod erkunden;
 mod faelle;
 pub mod format;
+mod frueh;
 mod liste;
 mod rechengang;
 mod teile;
 mod verlauf;
+mod wahlverlauf;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};
