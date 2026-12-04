@@ -31,14 +31,14 @@ pub(crate) const TASTEN_PAUSE_MS: u64 = 600;
 /// Eine Geste endete auf einem nicht lösbaren Stand.
 #[derive(Debug, Clone)]
 pub(crate) struct Gescheitert {
-    /// Die verstellte Größe.
-    pub(crate) groesse: GroesseName,
-    /// Wert, bei dem es scheiterte.
-    pub(crate) wert: f64,
+    /// Die verstellte Größe oder Auswahl mit dem Wert oder der Zeile, bei dem es scheiterte,
+    /// etwa `n_R = 9` oder `Werkstoff = S460`.
+    pub(crate) bei: String,
     /// Der Grund.
     pub(crate) fehler: FrageFehler,
-    /// Letzter gültiger Wert, auf den die Frage zurücksprang; ohne ihn bleibt sie stehen.
-    pub(crate) zurueck: Option<f64>,
+    /// Letzter gültiger Stand, auf den die Frage zurücksprang (`Wert n_R = 2`,
+    /// `Wahl Werkstoff: S235`); ohne ihn bleibt sie stehen.
+    pub(crate) zurueck: Option<String>,
 }
 
 /// Ein Schritt einer Geste: neuer Wert einer bekannten Größe.

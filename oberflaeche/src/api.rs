@@ -3,8 +3,8 @@
 //! Laufzeit-Faden.
 
 use protokoll::{
-    AbgleichAnfrage, BlockInfo, Datenreihe, Frage, GroesseInfo, Liste, ModellName, PunktInfo,
-    StartVorschlag, TeilInfo,
+    AbgleichAnfrage, AuswahlInfo, BlockInfo, Datenreihe, Frage, GroesseInfo, Liste, ModellName,
+    PunktInfo, StartVorschlag, TeilInfo,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,8 @@ pub struct Startdaten {
     pub punkte: Liste<PunktInfo>,
     /// Baum der Teile des Modells.
     pub teile: Vec<TeilInfo>,
+    /// Auswahlen und Kataloge des Modells.
+    pub auswahlen: Vec<AuswahlInfo>,
 }
 
 /// Was die Abgleichseite beim Öffnen braucht.
@@ -51,9 +53,11 @@ mod endpunkte {
     use leptos::prelude::{ServerFnError, server};
     use leptos::server_fn::codec::Json;
     use protokoll::{
-        AbgleichAnfrage, AbgleichAntwort, Antwort, BildAnfrage, BlockInfo, Blockbild, Frage,
-        FrageFehler, GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort,
-        Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort,
+        AbgleichAnfrage, AbgleichAntwort, Antwort, BestesAnfrage, BestesAntwort, BestesFehler,
+        BildAnfrage, BlockInfo, Blockbild, Frage, FrageFehler, GroesseInfo, Liste, ModellEintrag,
+        RechengangAnfrage, RechengangAntwort, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage,
+        VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage, WahlverlaufAntwort, WirkungAnfrage,
+        WirkungAntwort,
     };
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
@@ -126,10 +130,15 @@ mod endpunkte {
                 .cloned()
                 .collect();
             Ok(Startdaten {
-                groessen: b.beschreibe_groessen(&frage.modell, &namen)?,
+                groessen: b.beschreibe_groessen_der_frage(
+                    &frage.modell,
+                    &namen,
+                    &frage.zusatzgroessen,
+                )?,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
                 punkte: b.punkte(&frage.modell)?,
                 teile: b.teile(&frage.modell)?,
+                auswahlen: b.auswahlen(&frage.modell)?,
             })
         })
         .await
@@ -166,6 +175,39 @@ mod endpunkte {
         anfrage: VerlaufAnfrage,
     ) -> Result<Result<VerlaufAntwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.verlauf(&anfrage)).await
+    }
+
+    /// Was die Nachbarwahl ändert: Schritt- oder Wahlwirkung, auf eigenen Abruf.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn wirkung_rechnen(
+        anfrage: WirkungAnfrage,
+    ) -> Result<Result<WirkungAntwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.wirkung(&anfrage)).await
+    }
+
+    /// Sucht vom Arbeitspunkt aus lokal das Beste, höchstens [`dienst::FRIST`] lang.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Suche stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bestes_suchen(
+        anfrage: BestesAnfrage,
+    ) -> Result<Result<BestesAntwort, BestesFehler>, ServerFnError> {
+        im_dienst(move |b| b.bestes(&anfrage)).await
+    }
+
+    /// Verlauf einer Frage über eine Auswahl.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler des Verlaufs stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn wahlverlauf_rechnen(
+        anfrage: WahlverlaufAnfrage,
+    ) -> Result<Result<WahlverlaufAntwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.wahlverlauf(&anfrage)).await
     }
 
     /// Rechengang einer gesuchten Größe.

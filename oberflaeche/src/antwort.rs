@@ -6,13 +6,16 @@ use std::fmt::Write as _;
 use leptos::prelude::*;
 use leptos_router::hooks::use_query_map;
 use protokoll::{
-    Abstand, AbstandErsterOrdnung, Antwort, Bewertung, Liste, NachweisStand, VerlaufWahl,
-    Verzeichnis, Zustand,
+    Abstand, AbstandErsterOrdnung, Antwort, Bewertung, Fruehergebnis, Liste, NachweisStand,
+    VerlaufWahl, Verzeichnis, Zustand,
 };
 
 use crate::arbeit::Hervor;
 use crate::faelle::faelle_abschnitt;
 use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
+use crate::frueh::{
+    heben_abschnitt, kennzeichnung, naeherung_text, nicht_bewertet_satz, ohne_zahl,
+};
 use crate::rechengang::RechengangBereich;
 use crate::teile::{
     Balken, Meldung, MeldungArt, Rest, blockname, gezeigt, groessenname, mit_einheit, mit_pfad_und,
@@ -22,6 +25,40 @@ use crate::verlauf::{VerlaufBereich, VerlaufStand, adresse_mit};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
     verzeichnis.groesse(name).map_or("", |g| g.einheit.as_str())
+}
+
+/// Je Wahl der Antwort eine Zeile unter den Einflüssen; ihr Name öffnet den Verlauf über
+/// die Zeilen der Auswahl.
+fn wahlzeilen(
+    antwort: &Antwort,
+    gesucht: &protokoll::GroesseName,
+    abfrage: Memo<leptos_router::params::ParamsMap>,
+) -> impl IntoView + use<> {
+    antwort
+        .wahlen
+        .iter()
+        .map(|w| {
+            let modell = antwort.modell.clone();
+            let (g, a) = (gesucht.clone(), w.auswahl.clone());
+            let ziel = {
+                let (g, a) = (g.clone(), a.clone());
+                move || {
+                    crate::wahlverlauf::adresse_wahlverlauf(&modell, &abfrage.get(), Some((&g, &a)))
+                }
+            };
+            let gewaehlt = move || crate::wahlverlauf::ist_gewaehlt(&g, &a);
+            view! {
+                <tr class="wahl" class:gewaehlt=gewaehlt>
+                    <td class="name">
+                        <a href=ziel title="Verlauf über die Zeilen zeigen">{w.auswahl.to_string()}</a>
+                    </td>
+                    <td>"Wahl"</td>
+                    <td>"–"</td>
+                    <td class="satz">{format!("gewählt: {}; der Verlauf zeigt jede Zeile", w.zeile)}</td>
+                </tr>
+            }
+        })
+        .collect_view()
 }
 
 /// Eine Größe für einen Satz, mit Einheit und Bereich aus dem Verzeichnis.
@@ -109,11 +146,15 @@ pub fn AntwortBereich(antwort: Antwort) -> impl IntoView {
         {ergebnis(&antwort)}
         <h3>"Waage"</h3>
         {waage(&antwort)}
+        {ohne_zahl_saetze(&antwort, "Waage")}
         <h3>"Stützen"</h3>
         {stuetzen(&antwort)}
+        {ohne_zahl_saetze(&antwort, "Stützen")}
         <h3>"Reichweite"</h3>
         {reichweite(&antwort, v)}
+        {crate::diskret::nachbar_abschnitt(&antwort)}
         {faelle_abschnitt(&antwort)}
+        {heben_abschnitt(&antwort)}
     }
 }
 
@@ -124,7 +165,11 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
     antwort
         .ergebnisse
         .iter()
-        .map(|e| {
+        .map(|f| {
+            let e = match f {
+                Fruehergebnis::MitZahl(e) => e,
+                Fruehergebnis::OhneZahl(o) => return ohne_zahl(o, v),
+            };
             let kopf = mit_pfad_und(
                 e.gesucht.als_str(),
                 v.groesse(&e.gesucht).map(|g| &g.herkunft),
@@ -133,6 +178,11 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     mit_einheit(gezeigt(e.wert, v.groesse(&e.gesucht)), einheit(v, &e.gesucht))
                 ),
             );
+            let nachbarn = e
+                .nachbarn
+                .as_ref()
+                .and_then(crate::diskret::nachbarn_text)
+                .map(|t| view! { <span class="nachbarn">{format!(" {t}")}</span> });
             let zeilen = e
                 .wirkungen
                 .eintraege()
@@ -167,18 +217,37 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     }
                 })
                 .collect_view();
+            let wahlreihe = wahlzeilen(antwort, &e.gesucht, abfrage);
             let gezeigt = e.wirkungen.eintraege().len();
             let gesamt = e.wirkungen.gesamt();
             view! {
-                <p class="ergebnis">{kopf}</p>
+                <p class="ergebnis">{kopf}{nachbarn}</p>
+                {kennzeichnung(e, antwort.bezug.as_ref(), v)}
                 <table>
                     <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Einfluss"</th><th>"Satz"</th></tr></thead>
-                    <tbody>{zeilen}</tbody>
+                    <tbody>{zeilen}{wahlreihe}</tbody>
                 </table>
                 <Rest gezeigt gesamt/>
-                <VerlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
+                <crate::wahlverlauf::WahlverlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
+                <VerlaufBereich
+                    modell=antwort.modell.clone()
+                    gesucht=e.gesucht.clone()
+                    naeherung=naeherung_text(e, antwort.bezug.as_ref())
+                />
                 <RechengangBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
             }
+            .into_any()
+        })
+        .collect_view()
+}
+
+/// Ein Satz je gesuchter Größe ohne Zahl an der Stelle eines Abschnitts, den es für sie
+/// nicht gibt.
+fn ohne_zahl_saetze(antwort: &Antwort, was: &str) -> impl IntoView + use<> {
+    antwort
+        .ohne_zahl()
+        .map(|o| {
+            view! { <p class="rest">{format!("{}: keine {was} ohne Zahl.", o.gesucht)}</p> }
         })
         .collect_view()
 }
@@ -187,8 +256,7 @@ fn waage(antwort: &Antwort) -> impl IntoView + use<> {
     let hervor = use_context::<Hervor>();
     let v = &antwort.verzeichnis;
     antwort
-        .ergebnisse
-        .iter()
+        .mit_zahl()
         .flat_map(|e| e.wirkungen.eintraege().iter().map(move |w| (e, w)))
         .filter(|(_, w)| !w.waage.eintraege().is_empty())
         .map(|(e, w)| {
@@ -269,9 +337,20 @@ fn stuetzen(antwort: &Antwort) -> impl IntoView + use<> {
                 .collect_view();
             let gezeigt = s.liste.eintraege().len();
             let gesamt = s.liste.gesamt();
+            // Eine Auswahl stützt als Wahl, nie als Zahl.
+            let wahlen = (!s.wahlen.is_empty()).then(|| {
+                let text = s
+                    .wahlen
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                view! { <p class="wahl-stuetze">{format!("Wahl: {text}")}</p> }
+            });
             view! {
                 <p>{groessenname(&s.gesucht, v)} ":"</p>
                 <ol class="stuetzen">{reihe}</ol>
+                {wahlen}
                 <Rest gezeigt gesamt/>
             }
         })
@@ -284,10 +363,15 @@ fn stuetze_text(e: protokoll::Einfluss, x: Satzgroesse<'_>, einheit_z: &str) -> 
 }
 
 fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
-    if antwort.nachweise.is_empty() {
+    if antwort.nachweise.is_empty() && antwort.nicht_bewertet.is_empty() {
         return view! { <p class="rest">"Kein Nachweis gewählt."</p> }.into_any();
     }
-    antwort
+    let nicht_bewertet = antwort
+        .nicht_bewertet
+        .iter()
+        .map(|n| view! { <p class="nachweis nicht-bewertet">{nicht_bewertet_satz(n)}</p> })
+        .collect_view();
+    let bewertet = antwort
         .nachweise
         .iter()
         .map(|n| {
@@ -307,8 +391,8 @@ fn reichweite(antwort: &Antwort, v: &Verzeichnis) -> impl IntoView + use<> {
                 </div>
             }
         })
-        .collect_view()
-        .into_any()
+        .collect_view();
+    view! { {bewertet} {nicht_bewertet} }.into_any()
 }
 
 /// Kopf und Tabelle eines bewerteten Nachweises: Auslastung oder Abstand, je bekannter
