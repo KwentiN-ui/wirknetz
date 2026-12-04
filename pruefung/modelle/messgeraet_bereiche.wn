@@ -1,0 +1,44 @@
+# Kopie von modelle/messgeraet_nachweise.wn mit Bereichen für b und h, damit die Suche nach
+# dem Besten (M15) sie frei lassen kann. Nur für pruefung/bestes.js.
+# Seilkraft-Messgerät mit Nachweisen (Spannung, Mindestbreite)
+# Annahmen: Rollen reibungsfrei, Seil biegeweich, Rücken als Rechteckbalken b x h
+# in Dreipunktbiegung, Dehnmessstreifen in der Randfaser in Balkenmitte.
+
+groesse S     [N]      abzudecken  "Seilkraft"
+groesse L     [m]      waehlbar    "Stützweite der äußeren Rollen"
+groesse c     [m]      waehlbar    "Zustellung der mittleren Rolle"
+groesse b     [m]      waehlbar 0.01..0.2    "Breite des Rückens"
+groesse h     [m]      waehlbar 0.005..0.05    "Höhe des Rückens"
+groesse E     [Pa]                 "Elastizitätsmodul des Rückens"
+groesse rho   [kg/m^3]             "Dichte des Rückens"
+groesse W     [m^3]                "Widerstandsmoment"
+groesse I     [m^4]                "Flächenmoment"
+groesse alpha [1] 0.001..1.5       "Seilwinkel an der mittleren Rolle"
+groesse d     [m] 1e-6..0.1        "Auslenkung des Seils"
+groesse P     [N]                  "Querkraft auf den Rücken"
+groesse w     [m] 1e-6..0.1        "Durchbiegung des Rückens"
+groesse eps   [1]                  "Dehnung am Dehnmessstreifen"
+groesse k     [N/m]                "Steifigkeit des Rückens"
+groesse g     [1] 1e-4..100        "Ringverstärkung (Hilfsgröße)"
+groesse N     [1] 1e-4..1          "Nichtlinearität der Kennlinie"
+groesse m     [kg]                 "Masse des Rückens"
+
+block Widerstandsmoment:    W = b*h^2/6
+block Flaechenmoment:       I = b*h^3/12
+block Seildreieck:          tan(alpha) = 2*d/L
+block Querkraft:            P = 2*S*sin(alpha)
+block Steifigkeit Ruecken:  k = 48*E*I/L^3
+block Durchbiegung Ruecken: w = P/k
+block Auslenkung:           d + w = c
+block Dehnung am DMS:       eps = P*L/(4*E*W)
+block Ringverstaerkung:     g = 4*S/(L*k)
+block Nichtlinearitaet:     N = g/(1+g)
+block Masse Ruecken:        m = rho*b*h*L
+
+groesse sig_zul [Pa]                 "Zulässige Spannung"
+groesse b_min   [m]                  "Mindestbreite des Rückens"
+
+block Spannungsnachweis: eps*E <= sig_zul
+block Mindestbreite:     b_min <= b
+
+punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850, sig_zul = 250e6, b_min = 0.030

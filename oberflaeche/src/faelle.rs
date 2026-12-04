@@ -246,7 +246,18 @@ pub(crate) fn faelle_liste(info: &BlockInfo, aktiv: &FallName) -> Option<AnyView
         return None;
     };
     if let Some(t) = stufen {
-        return Some(stufentabelle(t, aktiv));
+        // Bei `je Auswahl` gehört die Spalte zur Wahl, die der aktive Fall prüft.
+        let spalte = faelle
+            .eintraege()
+            .iter()
+            .find(|f| &f.name == aktiv)
+            .and_then(|f| match &f.bedingung {
+                Bedingung::Wenn { ist, .. } => ist
+                    .iter()
+                    .find_map(|w| t.spalten.iter().position(|s| *s == w.zeile.als_str())),
+                Bedingung::Sonst => None,
+            });
+        return Some(stufentabelle(t, aktiv, spalte));
     }
     let zeilen = faelle
         .eintraege()
@@ -255,9 +266,13 @@ pub(crate) fn faelle_liste(info: &BlockInfo, aktiv: &FallName) -> Option<AnyView
             let ist = &fall.name == aktiv;
             let bedingung = match &fall.bedingung {
                 Bedingung::Sonst => "sonst".to_owned(),
-                Bedingung::Wenn(v) => format!(
+                Bedingung::Wenn { vergleiche, ist } => format!(
                     "wenn {}",
-                    v.iter().map(ToString::to_string).collect::<Vec<_>>().join(" und ")
+                    ist.iter()
+                        .map(|w| format!("{} ist {}", w.auswahl, w.zeile))
+                        .chain(vergleiche.iter().map(ToString::to_string))
+                        .collect::<Vec<_>>()
+                        .join(" und ")
                 ),
             };
             view! {
@@ -278,7 +293,7 @@ pub(crate) fn faelle_liste(info: &BlockInfo, aktiv: &FallName) -> Option<AnyView
 
 /// Eine Stufentabelle als kleine Tabelle: Grenze über der Größe, Wert der Zielgröße; die
 /// Zeile des aktiven Falls hervorgehoben.
-fn stufentabelle(t: &StufenInfo, aktiv: &FallName) -> AnyView {
+fn stufentabelle(t: &StufenInfo, aktiv: &FallName, spalte: Option<usize>) -> AnyView {
     let zeilen = t
         .zeilen
         .eintraege()
@@ -291,7 +306,11 @@ fn stufentabelle(t: &StufenInfo, aktiv: &FallName) -> AnyView {
             let werte = z
                 .werte
                 .iter()
-                .map(|w| view! { <td class="zahl"><code>{w.clone()}</code></td> })
+                .enumerate()
+                .map(|(i, w)| {
+                    let hier = spalte == Some(i);
+                    view! { <td class="zahl" class:spalte=hier class:treffer=hier && ist><code>{w.clone()}</code></td> }
+                })
                 .collect_view();
             view! {
                 <tr class:aktiv=ist>
@@ -311,7 +330,8 @@ fn stufentabelle(t: &StufenInfo, aktiv: &FallName) -> AnyView {
             .collect()
     }
     .into_iter()
-    .map(|k| view! { <th>{k}</th> })
+    .enumerate()
+    .map(|(i, k)| view! { <th class:spalte=spalte == Some(i)>{k}</th> })
     .collect_view();
     view! {
         <table class="stufen">
@@ -360,6 +380,27 @@ fn naehe(a: Abstand) -> Option<f64> {
 
 /// Die geprüften Vergleiche wie Nachweise, nicht als Verletzung gefärbt.
 fn pruefungstabelle(f: &Fallstand) -> AnyView {
+    // Wahlen (`Auswahl ist Zeile`): geprüft ohne Abstand.
+    let wahlen = f
+        .wahlpruefungen
+        .iter()
+        .map(|w| {
+            let text = if w.trifft_zu {
+                "trifft zu"
+            } else {
+                "trifft nicht zu"
+            };
+            view! {
+                <tr class="wahlpruefung">
+                    <td class="fallname">{w.fall.to_string()}</td>
+                    <td><code>{format!("{} ist {}", w.wahl.auswahl, w.wahl.zeile)}</code></td>
+                    <td class="zahl">"Wahl"</td>
+                    <td>{text}</td>
+                    <td class="satz"></td>
+                </tr>
+            }
+        })
+        .collect_view();
     let zeilen = folgen(f)
         .into_iter()
         .map(|(p, folge)| {
@@ -402,7 +443,7 @@ fn pruefungstabelle(f: &Fallstand) -> AnyView {
     view! {
         <table class="pruefungen">
             <thead><tr><th>"Fall"</th><th>"Vergleich"</th><th>"Stand"</th><th>""</th><th>"Grenzabstände"</th></tr></thead>
-            <tbody>{zeilen}</tbody>
+            <tbody>{wahlen}{zeilen}</tbody>
         </table>
         <Rest gezeigt=f.pruefungen.eintraege().len() gesamt=f.pruefungen.gesamt()/>
     }
@@ -418,7 +459,9 @@ fn segmentzeile(modell: &ModellName, s: &Segmentstand, v: &Verzeichnis) -> AnyVi
             k,
             Some(s),
         )),
-        Blockinhalt::Formel | Blockinhalt::Faelle { .. } => None,
+        Blockinhalt::Formel | Blockinhalt::Faelle { .. } | Blockinhalt::Katalogspalte { .. } => {
+            None
+        }
     });
     view! {
         <div class="segment">

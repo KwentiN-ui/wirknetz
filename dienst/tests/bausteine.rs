@@ -69,6 +69,8 @@ fn frage(modell: &str, vorne: &str) -> Frage {
         nachweise: vec![],
         start: Some(PunktName::neu("AP2_Stufe1")),
         zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
     }
 }
 
@@ -104,7 +106,7 @@ fn kaesten(lage: &Lage) -> Vec<String> {
         .iter()
         .filter_map(|k| match &k.art {
             KnotenArt::Teil { pfad, .. } => Some(pfad.to_string()),
-            KnotenArt::Groesse { .. } | KnotenArt::Block { .. } => None,
+            KnotenArt::Groesse { .. } | KnotenArt::Block { .. } | KnotenArt::Auswahl { .. } => None,
         })
         .collect()
 }
@@ -220,7 +222,7 @@ fn blockbild_mit_teilen() {
                 name.als_str().starts_with("s1.") && name.als_str().ends_with(kurz.as_str())
             }
             KnotenArt::Block { name, .. } => name.to_string().starts_with("s1."),
-            KnotenArt::Teil { .. } => false,
+            KnotenArt::Teil { .. } | KnotenArt::Auswahl { .. } => false,
         };
         assert_eq!(drin, im_teil, "{:?}", k.art);
         innen += usize::from(im_teil);

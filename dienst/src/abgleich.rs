@@ -152,6 +152,7 @@ impl Bestand {
                 .filter_map(|g| groesse_info(modell, *g))
                 .collect(),
             bloecke: Vec::new(),
+            auswahlen: Vec::new(),
         };
         Ok(AbgleichAntwort {
             freie,
@@ -363,6 +364,8 @@ fn als_frage(
         nachweise: Vec::new(),
         start: None,
         zusatz: Vec::new(),
+        wahlen: Vec::new(),
+        zusatzgroessen: vec![],
     })
 }
 
@@ -450,9 +453,13 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::KeineGemesseneSpalte
         | AbgleichFehler::KeineFreieGroesse
         | AbgleichFehler::ZuWenigMesswerte { .. }
-        | AbgleichFehler::TeilweiseUnschaerfe { .. }
-        | AbgleichFehler::WissensformNochNicht { .. }
-        | AbgleichFehler::DiskretNochNicht { .. } => eingabe(&[]),
+        | AbgleichFehler::TeilweiseUnschaerfe { .. } => eingabe(&[]),
+        AbgleichFehler::DiskretNochNicht { .. } => FrageFehler::DiskretImAbgleich {
+            text: f.to_string(),
+        },
+        AbgleichFehler::WissensformNochNicht { bloecke } => FrageFehler::WissensformImAbgleich {
+            bloecke: Liste::aus(bloecke.iter().map(kennung)),
+        },
         AbgleichFehler::FallblockNochNicht { bloecke } => FrageFehler::FallblockImAbgleich {
             bloecke: Liste::aus(bloecke.iter().map(kennung)),
         },

@@ -1,0 +1,730 @@
+//! Frageart "Bestes": lokale Optimierung vom Arbeitspunkt aus. Die Optimierung ist die
+//! gewöhnliche Frage mit einem Ziel und freien Größen; ihr Ergebnis ist ein Vorschlag für
+//! einen neuen Arbeitspunkt, der nichts ändert, bis man ihn übernimmt.
+//!
+//! In der Adresse: `ziel=m_ges:kleinstes`, je freie Größe `variiert=h` (der Schlüssel
+//! `frei` gehört der Rolle [`crate::Rolle::Frei`]), je Lastfall
+//! `lastfall=schwer:Q=20000,L=28`, und `suche=1`, solange der Vorschlag gezeigt wird.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Blockkennung, Einfluss, FallName, Frage, FrageFehler, GroesseName, Nachweiswert, Rand,
+    Verzeichnis,
+};
+
+/// Schlüssel des Ziels im Abfrageteil, Wert `Größe:kleinstes` oder `Größe:groesstes`.
+pub const ZIEL_SCHLUESSEL: &str = "ziel";
+/// Schlüssel einer freien Größe der Suche (mehrfach).
+pub const VARIIERT_SCHLUESSEL: &str = "variiert";
+/// Schlüssel eines Lastfalls (mehrfach), Wert `Name:Größe=Wert,Größe=Wert`.
+pub const LASTFALL_SCHLUESSEL: &str = "lastfall";
+/// Schlüssel, der die Suche auslöst und den Vorschlag zeigt.
+pub const SUCHE_SCHLUESSEL: &str = "suche";
+
+/// Name des Lastfalls, der der Arbeitspunkt selbst ist; er steht immer zuerst, und in ihm
+/// zählt das Ziel.
+pub const ARBEITSPUNKT: &str = "Arbeitspunkt";
+
+/// Kleinstes oder größtes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Zielrichtung {
+    /// Möglichst klein.
+    Kleinstes,
+    /// Möglichst groß.
+    Groesstes,
+}
+
+impl Zielrichtung {
+    /// Wort in der Adresse.
+    #[must_use]
+    pub fn als_wort(self) -> &'static str {
+        match self {
+            Self::Kleinstes => "kleinstes",
+            Self::Groesstes => "groesstes",
+        }
+    }
+
+    /// Richtung aus ihrem Wort in der Adresse.
+    #[must_use]
+    pub fn aus_wort(w: &str) -> Option<Self> {
+        match w {
+            "kleinstes" => Some(Self::Kleinstes),
+            "groesstes" | "größtes" => Some(Self::Groesstes),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Zielrichtung {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Kleinstes => "kleinstes",
+            Self::Groesstes => "größtes",
+        })
+    }
+}
+
+/// Ein benannter Lastfall: Werte bekannter, nicht freier Größen, die vom Arbeitspunkt
+/// abweichen. Werte als Text wie eingegeben.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Lastfall {
+    /// Name, etwa `schwer`.
+    pub name: String,
+    /// Abweichende Werte.
+    pub werte: Vec<(GroesseName, String)>,
+}
+
+impl Lastfall {
+    /// Wert in der Adresse: `schwer:Q=20000,L=28`.
+    #[must_use]
+    pub fn als_wert(&self) -> String {
+        let werte = self
+            .werte
+            .iter()
+            .map(|(g, w)| format!("{g}={w}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("{}:{werte}", self.name)
+    }
+
+    /// Lastfall aus seinem Wert in der Adresse; `None` ohne Namen. Paare ohne `=` werden
+    /// übergangen.
+    #[must_use]
+    pub fn aus_wert(w: &str) -> Option<Self> {
+        let (name, rest) = w.split_once(':').unwrap_or((w, ""));
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let werte = rest
+            .split(',')
+            .filter_map(|p| {
+                let (g, x) = p.split_once('=')?;
+                let g = g.trim();
+                (!g.is_empty()).then(|| (GroesseName::neu(g), x.trim().to_owned()))
+            })
+            .collect();
+        Some(Self {
+            name: name.to_owned(),
+            werte,
+        })
+    }
+}
+
+/// Was die Suche will: Ziel, Richtung, freie Größen, Lastfälle. Steht in der Adresse
+/// neben der Frage.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Suchvorgabe {
+    /// Ziel und Richtung; ohne Ziel ist die Frage gewöhnlich.
+    pub ziel: Option<(GroesseName, Zielrichtung)>,
+    /// Freie Größen in der Reihenfolge der Angabe.
+    pub frei: Vec<GroesseName>,
+    /// Weitere Lastfälle nach dem Arbeitspunkt.
+    pub lastfaelle: Vec<Lastfall>,
+}
+
+impl Suchvorgabe {
+    /// Liest die Vorgabe aus den Paaren des Abfrageteils; andere Schlüssel werden
+    /// übergangen.
+    #[must_use]
+    pub fn aus_abfrage<'a>(paare: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let mut v = Self::default();
+        for (k, w) in paare {
+            match k {
+                ZIEL_SCHLUESSEL => {
+                    v.ziel = w.split_once(':').and_then(|(g, r)| {
+                        let g = g.trim();
+                        let r = Zielrichtung::aus_wort(r.trim())?;
+                        (!g.is_empty()).then(|| (GroesseName::neu(g), r))
+                    });
+                }
+                VARIIERT_SCHLUESSEL => {
+                    let g = GroesseName::neu(w.trim());
+                    if !w.trim().is_empty() && !v.frei.contains(&g) {
+                        v.frei.push(g);
+                    }
+                }
+                LASTFALL_SCHLUESSEL => v.lastfaelle.extend(Lastfall::aus_wert(w)),
+                _ => {}
+            }
+        }
+        v
+    }
+
+    /// Die Vorgabe als Paare des Abfrageteils.
+    #[must_use]
+    pub fn als_abfrage(&self) -> Vec<(&'static str, String)> {
+        let mut paare = Vec::new();
+        if let Some((g, r)) = &self.ziel {
+            paare.push((ZIEL_SCHLUESSEL, format!("{g}:{}", r.als_wort())));
+        }
+        paare.extend(
+            self.frei
+                .iter()
+                .map(|g| (VARIIERT_SCHLUESSEL, g.to_string())),
+        );
+        paare.extend(
+            self.lastfaelle
+                .iter()
+                .map(|l| (LASTFALL_SCHLUESSEL, l.als_wert())),
+        );
+        paare
+    }
+}
+
+/// Anfrage nach dem Besten: die gewöhnliche Frage und die Vorgabe der Suche.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BestesAnfrage {
+    /// Die Frage; ihre Belegung ist der Arbeitspunkt.
+    pub frage: Frage,
+    /// Das Ziel, eine gesuchte Größe der Frage.
+    pub ziel: GroesseName,
+    /// Kleinstes oder größtes.
+    pub richtung: Zielrichtung,
+    /// Freie Größen, bekannt in der Frage.
+    pub frei: Vec<GroesseName>,
+    /// Weitere Lastfälle; der Arbeitspunkt gilt immer als erster.
+    pub lastfaelle: Vec<Lastfall>,
+}
+
+/// Eine freie Größe vor und nach der Suche.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Freiwert {
+    /// Die Größe.
+    pub groesse: GroesseName,
+    /// Wert am Arbeitspunkt.
+    pub vorher: f64,
+    /// Wert am Vorschlag.
+    pub nachher: f64,
+    /// Rand ihres Bereichs, an dem sie am Vorschlag liegt.
+    pub am_rand: Option<Rand>,
+}
+
+/// Stand eines Nachweises am Vorschlag im maßgebenden Lastfall.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vorschlagsnachweis {
+    /// Der Nachweis.
+    pub block: Blockkennung,
+    /// Der maßgebende Lastfall: der mit der größten Auslastung oder dem kleinsten Abstand.
+    pub lastfall: String,
+    /// Auslastung oder Abstand.
+    pub wert: Nachweiswert,
+}
+
+/// Wofür ein Ergebnis gilt; der Kern behauptet nie ein globales Optimum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Guete {
+    /// Lokal, vom Arbeitspunkt aus.
+    LokalVomArbeitspunkt,
+}
+
+impl fmt::Display for Guete {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LokalVomArbeitspunkt => f.write_str("lokal vom Arbeitspunkt aus"),
+        }
+    }
+}
+
+/// Ort eines Ergebnisses: freie Größen, Ziel vorher und nachher, Aufwand, Nachweise.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Vorschlag {
+    /// Die freien Größen.
+    pub frei: Vec<Freiwert>,
+    /// Ziel am Arbeitspunkt.
+    pub ziel_vorher: f64,
+    /// Ziel am Vorschlag.
+    pub ziel_nachher: f64,
+    /// `true`, wenn alle Nachweise in allen Lastfällen erfüllt sind.
+    pub zulaessig: bool,
+    /// `true`, wenn der Arbeitspunkt alle Nachweise in allen Lastfällen erfüllt.
+    pub start_zulaessig: bool,
+    /// Zahl der Schritte.
+    pub schritte: usize,
+    /// Zahl der Lösungen des Netzes.
+    pub loesungen: u64,
+    /// Wofür das Ergebnis gilt.
+    pub guete: Guete,
+    /// Alle Nachweise am Vorschlag, je im maßgebenden Lastfall.
+    pub nachweise: Vec<Vorschlagsnachweis>,
+}
+
+/// Woran die Lösbarkeit jenseits des Ergebnisses scheitert.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Loesbarkeitsgrenze {
+    /// Eine Unbekannte erreicht dort den Rand ihres Bereichs.
+    Bereich {
+        /// Die Unbekannte.
+        groesse: GroesseName,
+        /// Welcher Rand.
+        rand: Rand,
+    },
+    /// Ein anderer Grund, als Fehler des Rechnens.
+    Fehler(FrageFehler),
+}
+
+/// Etwas, das das Ergebnis festhält.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Bindend {
+    /// Ein Nachweis an seiner Grenze; Preis: Einfluss seiner Grenze auf das Ziel.
+    Nachweis {
+        /// Der Nachweis.
+        block: Blockkennung,
+        /// Der Lastfall.
+        lastfall: String,
+        /// Einfluss der Grenze auf das Ziel.
+        preis: Einfluss,
+    },
+    /// Eine freie Größe am Rand ihres Bereichs; Preis: Einfluss des Rands auf das Ziel.
+    Rand {
+        /// Die freie Größe.
+        groesse: GroesseName,
+        /// Welcher Rand.
+        rand: Rand,
+        /// Wert des Rands.
+        wert: f64,
+        /// Einfluss des Rands auf das Ziel.
+        preis: Einfluss,
+    },
+    /// Ein Fallwechsel, jenseits dessen das Ziel nicht besser wird.
+    Fallgrenze {
+        /// Der Fallblock.
+        block: Blockkennung,
+        /// Der Lastfall.
+        lastfall: String,
+        /// Fall am Ergebnis.
+        fall: FallName,
+        /// Fall jenseits der Grenze.
+        nachbar: FallName,
+    },
+    /// Jenseits hat das Netz keine Lösung; ohne Preis.
+    Loesbarkeit {
+        /// Der Lastfall.
+        lastfall: String,
+        /// Der Grund.
+        grenze: Loesbarkeitsgrenze,
+    },
+}
+
+/// Ein am Ergebnis verletzter Nachweis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Verletzt {
+    /// Der Nachweis.
+    pub block: Blockkennung,
+    /// Der Lastfall.
+    pub lastfall: String,
+    /// Auslastung oder Abstand.
+    pub wert: Nachweiswert,
+}
+
+/// Ergebnis einer Suche.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum BestesErgebnis {
+    /// Ein lokal bester zulässiger Ort und was ihn festhält.
+    Gefunden {
+        /// Der Vorschlag.
+        vorschlag: Vorschlag,
+        /// Was das Ergebnis festhält, je mit Preis.
+        bindend: Vec<Bindend>,
+    },
+    /// Kein Ort in der Nähe erfüllt alle Nachweise: der Ort kleinster Verletzung.
+    NichtErfuellbar {
+        /// Der Ort kleinster Verletzung.
+        vorschlag: Vorschlag,
+        /// Die dort verletzten Nachweise.
+        verletzt: Vec<Verletzt>,
+    },
+    /// Nach der Höchstzahl der Schritte nicht zu Ende gerechnet: bester Stand bisher.
+    Schrittgrenze {
+        /// Der beste Stand.
+        vorschlag: Vorschlag,
+    },
+    /// Nach der Zeitgrenze des Servers abgebrochen: bester Stand bisher.
+    Abgebrochen {
+        /// Der beste Stand.
+        vorschlag: Vorschlag,
+        /// Die Zeitgrenze in Sekunden.
+        sekunden: f64,
+    },
+}
+
+impl BestesErgebnis {
+    /// Der Vorschlag jeder Variante.
+    #[must_use]
+    pub fn vorschlag(&self) -> &Vorschlag {
+        match self {
+            Self::Gefunden { vorschlag, .. }
+            | Self::NichtErfuellbar { vorschlag, .. }
+            | Self::Schrittgrenze { vorschlag }
+            | Self::Abgebrochen { vorschlag, .. } => vorschlag,
+        }
+    }
+}
+
+/// Antwort auf eine [`BestesAnfrage`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BestesAntwort {
+    /// Das Ziel.
+    pub ziel: GroesseName,
+    /// Kleinstes oder größtes.
+    pub richtung: Zielrichtung,
+    /// Die Lastfälle, der Arbeitspunkt zuerst.
+    pub lastfaelle: Vec<String>,
+    /// Das Ergebnis.
+    pub ergebnis: BestesErgebnis,
+    /// Angaben zu allen genannten Größen und Blöcken.
+    pub verzeichnis: Verzeichnis,
+}
+
+/// Fehler einer Suche nach dem Besten, je eine Variante je Fehler des Kerns.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum BestesFehler {
+    /// Die Frage selbst ist fehlerhaft.
+    Frage(Box<FrageFehler>),
+    /// Keine freie Größe angegeben.
+    KeineFreieGroesse,
+    /// Das Ziel ist keine gesuchte Größe der Frage.
+    ZielNichtGesucht {
+        /// Das Ziel.
+        ziel: GroesseName,
+    },
+    /// Eine freie Größe ist in der Frage nicht bekannt.
+    FreieNichtBekannt {
+        /// Die Größe.
+        groesse: GroesseName,
+    },
+    /// Eine freie Größe hat keinen Bereich.
+    FreieOhneBereich {
+        /// Die Größe.
+        groesse: GroesseName,
+    },
+    /// Eine freie Größe ist diskret.
+    FreieDiskret {
+        /// Die Größe.
+        groesse: GroesseName,
+    },
+    /// Das Ziel hängt von keiner freien Größe ab.
+    ZielOhneFreie {
+        /// Das Ziel.
+        ziel: GroesseName,
+    },
+    /// Auf dem Weg zum Ziel oder zu einem Nachweis liegen Blöcke unterhalb von Stärke.
+    UnterStaerke {
+        /// Die Blöcke.
+        bloecke: Vec<Blockkennung>,
+    },
+    /// Der Arbeitspunkt ist nicht lösbar.
+    Arbeitspunkt(Box<FrageFehler>),
+    /// Ein Nachweis ist am Arbeitspunkt nicht auswertbar.
+    NachweisAmArbeitspunkt {
+        /// Meldung des Kerns.
+        text: String,
+    },
+    /// Ein Lastfall belegt eine freie Größe.
+    LastfallBelegtFreie {
+        /// Der Lastfall.
+        lastfall: String,
+        /// Die Größe.
+        groesse: GroesseName,
+    },
+    /// Ein Lastfall belegt eine Größe, die in der Frage nicht bekannt ist.
+    LastfallBelegtUnbekannte {
+        /// Der Lastfall.
+        lastfall: String,
+        /// Die Größe.
+        groesse: GroesseName,
+    },
+    /// Ein Wert eines Lastfalls ist keine Zahl.
+    LastfallUnlesbar {
+        /// Der Lastfall.
+        lastfall: String,
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Die Eingabe.
+        eingabe: String,
+    },
+    /// Zwei Lastfälle tragen denselben Namen.
+    LastfallDoppelt {
+        /// Der Name.
+        lastfall: String,
+    },
+    /// Der Arbeitspunkt ist in einem Lastfall nicht lösbar.
+    LastfallNichtLoesbar {
+        /// Der Lastfall.
+        lastfall: String,
+        /// Der Fehler.
+        fehler: Box<FrageFehler>,
+    },
+    /// Eine innere Annahme ist verletzt.
+    Intern {
+        /// Beschreibung.
+        text: String,
+    },
+}
+
+impl fmt::Display for BestesFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Frage(e) => write!(f, "{e}"),
+            Self::KeineFreieGroesse => {
+                f.write_str("Keine freie Größe: Setze den Haken „frei“ an einer bekannten Größe.")
+            }
+            Self::ZielNichtGesucht { ziel } => {
+                write!(f, "Das Ziel {ziel} ist keine gesuchte Größe der Frage.")
+            }
+            Self::FreieNichtBekannt { groesse } => {
+                write!(
+                    f,
+                    "{groesse} ist frei, aber keine bekannte Größe der Frage."
+                )
+            }
+            Self::FreieOhneBereich { groesse } => write!(
+                f,
+                "{groesse} hat keinen Bereich; eine freie Größe braucht einen, damit die Suche \
+                 weiß, wie weit sie gehen darf."
+            ),
+            Self::FreieDiskret { groesse } => write!(
+                f,
+                "{groesse} ist diskret; diskrete Größen sucht die Optimierung noch nicht."
+            ),
+            Self::ZielOhneFreie { ziel } => {
+                write!(f, "Das Ziel {ziel} hängt von keiner freien Größe ab.")
+            }
+            Self::UnterStaerke { bloecke } => {
+                let namen = bloecke
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(
+                    f,
+                    "Auf dem Weg zum Ziel oder zu einem Nachweis liegen Blöcke unterhalb von \
+                     Stärke: {namen}. Die Suche braucht dort Formeln."
+                )
+            }
+            Self::Arbeitspunkt(e) => write!(f, "Der Arbeitspunkt ist nicht lösbar: {e}"),
+            Self::NachweisAmArbeitspunkt { text } => {
+                write!(
+                    f,
+                    "Ein Nachweis ist am Arbeitspunkt nicht auswertbar: {text}"
+                )
+            }
+            Self::LastfallBelegtFreie { lastfall, groesse } => write!(
+                f,
+                "Lastfall {lastfall} belegt die freie Größe {groesse}; ein Lastfall ändert nur \
+                 bekannte, nicht freie Größen."
+            ),
+            Self::LastfallBelegtUnbekannte { lastfall, groesse } => write!(
+                f,
+                "Lastfall {lastfall} belegt {groesse}, das in der Frage nicht bekannt ist."
+            ),
+            Self::LastfallUnlesbar {
+                lastfall,
+                groesse,
+                eingabe,
+            } => write!(
+                f,
+                "Lastfall {lastfall}: „{eingabe}“ ist keine Zahl für {groesse}."
+            ),
+            Self::LastfallDoppelt { lastfall } => {
+                write!(f, "Zwei Lastfälle heißen {lastfall}.")
+            }
+            Self::LastfallNichtLoesbar { lastfall, fehler } => write!(
+                f,
+                "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}"
+            ),
+            Self::Intern { text } => write!(f, "Innerer Fehler bei der Suche: {text}"),
+        }
+    }
+}
+
+impl std::error::Error for BestesFehler {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vorgabe_hin_und_zurueck() {
+        let v = Suchvorgabe {
+            ziel: Some((GroesseName::neu("m_ges"), Zielrichtung::Kleinstes)),
+            frei: vec![GroesseName::neu("h"), GroesseName::neu("b")],
+            lastfaelle: vec![Lastfall {
+                name: "schwer".into(),
+                werte: vec![
+                    (GroesseName::neu("Q"), "20000".into()),
+                    (GroesseName::neu("L"), "28".into()),
+                ],
+            }],
+        };
+        let paare = v.als_abfrage();
+        assert!(paare.contains(&("ziel", "m_ges:kleinstes".to_owned())));
+        assert!(paare.contains(&("lastfall", "schwer:Q=20000,L=28".to_owned())));
+        let zurueck = Suchvorgabe::aus_abfrage(paare.iter().map(|(k, w)| (*k, w.as_str())));
+        assert_eq!(zurueck, v);
+        assert_eq!(
+            Suchvorgabe::aus_abfrage([("ziel", "m_ges:mittleres")]).ziel,
+            None
+        );
+        assert_eq!(Lastfall::aus_wert(":Q=1"), None);
+        assert_eq!(Lastfall::aus_wert("leer").map(|l| l.werte.len()), Some(0));
+    }
+
+    #[test]
+    fn jeder_fehler_ist_ein_satz() {
+        let g = || GroesseName::neu("h");
+        let ff = FrageFehler::Intern { text: "x.".into() };
+        let fehler = [
+            BestesFehler::Frage(Box::new(ff.clone())),
+            BestesFehler::KeineFreieGroesse,
+            BestesFehler::ZielNichtGesucht { ziel: g() },
+            BestesFehler::FreieNichtBekannt { groesse: g() },
+            BestesFehler::FreieOhneBereich { groesse: g() },
+            BestesFehler::FreieDiskret { groesse: g() },
+            BestesFehler::ZielOhneFreie { ziel: g() },
+            BestesFehler::UnterStaerke { bloecke: vec![] },
+            BestesFehler::Arbeitspunkt(Box::new(ff.clone())),
+            BestesFehler::NachweisAmArbeitspunkt { text: "x.".into() },
+            BestesFehler::LastfallBelegtFreie {
+                lastfall: "s".into(),
+                groesse: g(),
+            },
+            BestesFehler::LastfallBelegtUnbekannte {
+                lastfall: "s".into(),
+                groesse: g(),
+            },
+            BestesFehler::LastfallUnlesbar {
+                lastfall: "s".into(),
+                groesse: g(),
+                eingabe: "x".into(),
+            },
+            BestesFehler::LastfallDoppelt {
+                lastfall: "s".into(),
+            },
+            BestesFehler::LastfallNichtLoesbar {
+                lastfall: "s".into(),
+                fehler: Box::new(ff),
+            },
+            BestesFehler::Intern { text: "x.".into() },
+        ];
+        for f in fehler {
+            assert!(
+                f.to_string().ends_with(['.', ':', ')']) || matches!(f, BestesFehler::Frage(_)),
+                "{f}"
+            );
+            assert_eq!(hin_und_zurueck(&f), f);
+        }
+    }
+
+    fn hin_und_zurueck<T: Serialize + for<'de> Deserialize<'de>>(x: &T) -> T {
+        serde_json::from_str(&serde_json::to_string(x).unwrap()).unwrap()
+    }
+
+    /// Jede Variante des Ergebnisses und der bindenden Dinge geht über die Leitung und kommt
+    /// gleich zurück.
+    #[test]
+    fn jede_variante_ueber_die_leitung() {
+        let g = || GroesseName::neu("h");
+        let b = || Blockkennung::Modell(crate::BlockName::neu("Nachweis Beulen"));
+        let preis = Einfluss {
+            form: crate::Wirkform::Exponent,
+            wert: -0.24,
+            richtung: crate::Richtung::Faellt,
+        };
+        let vorschlag = Vorschlag {
+            frei: vec![Freiwert {
+                groesse: g(),
+                vorher: 1.2,
+                nachher: 1.5,
+                am_rand: Some(Rand::Oben),
+            }],
+            ziel_vorher: 5990.0,
+            ziel_nachher: 4991.0,
+            zulaessig: true,
+            start_zulaessig: false,
+            schritte: 7,
+            loesungen: 10,
+            guete: Guete::LokalVomArbeitspunkt,
+            nachweise: vec![Vorschlagsnachweis {
+                block: b(),
+                lastfall: ARBEITSPUNKT.into(),
+                wert: Nachweiswert::Auslastung(0.7),
+            }],
+        };
+        let bindend = vec![
+            Bindend::Nachweis {
+                block: b(),
+                lastfall: "schwer".into(),
+                preis,
+            },
+            Bindend::Rand {
+                groesse: g(),
+                rand: Rand::Oben,
+                wert: 1.5,
+                preis,
+            },
+            Bindend::Fallgrenze {
+                block: b(),
+                lastfall: ARBEITSPUNKT.into(),
+                fall: FallName::neu("bis 200"),
+                nachbar: FallName::neu("sonst"),
+            },
+            Bindend::Loesbarkeit {
+                lastfall: ARBEITSPUNKT.into(),
+                grenze: Loesbarkeitsgrenze::Bereich {
+                    groesse: g(),
+                    rand: Rand::Unten,
+                },
+            },
+            Bindend::Loesbarkeit {
+                lastfall: ARBEITSPUNKT.into(),
+                grenze: Loesbarkeitsgrenze::Fehler(FrageFehler::Intern { text: "x".into() }),
+            },
+        ];
+        let ergebnisse = [
+            BestesErgebnis::Gefunden {
+                vorschlag: vorschlag.clone(),
+                bindend,
+            },
+            BestesErgebnis::NichtErfuellbar {
+                vorschlag: vorschlag.clone(),
+                verletzt: vec![Verletzt {
+                    block: b(),
+                    lastfall: ARBEITSPUNKT.into(),
+                    wert: Nachweiswert::Abstand(-0.1),
+                }],
+            },
+            BestesErgebnis::Schrittgrenze {
+                vorschlag: vorschlag.clone(),
+            },
+            BestesErgebnis::Abgebrochen {
+                vorschlag,
+                sekunden: 5.0,
+            },
+        ];
+        for ergebnis in ergebnisse {
+            let a = BestesAntwort {
+                ziel: GroesseName::neu("m_ges"),
+                richtung: Zielrichtung::Groesstes,
+                lastfaelle: vec![ARBEITSPUNKT.into(), "schwer".into()],
+                ergebnis,
+                verzeichnis: Verzeichnis::default(),
+            };
+            assert_eq!(hin_und_zurueck(&a), a);
+        }
+        let anfrage = BestesAnfrage {
+            frage: Frage::leer(crate::ModellName::neu("kran")),
+            ziel: GroesseName::neu("m_ges"),
+            richtung: Zielrichtung::Kleinstes,
+            frei: vec![g()],
+            lastfaelle: vec![Lastfall {
+                name: "schwer".into(),
+                werte: vec![(GroesseName::neu("Q"), "16000".into())],
+            }],
+        };
+        assert_eq!(hin_und_zurueck(&anfrage), anfrage);
+    }
+}

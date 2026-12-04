@@ -41,6 +41,13 @@ pub fn Modellliste() -> impl IntoView {
                                             LadeFehler::Lesen { zeile, text } => {
                                                 format!("Zeile {zeile}: {text}")
                                             }
+                                            LadeFehler::StaerkeMitVorzeichen {
+                                                zeile,
+                                                block,
+                                                groesse,
+                                            } => format!(
+                                                "Zeile {zeile}: Der Stärke-Block {block} enthält {groesse}, eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur positive Größen"
+                                            ),
                                         };
                                         view! {
                                             <tr class="fehler">
