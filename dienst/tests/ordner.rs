@@ -464,3 +464,84 @@ fn laufende_frage_endet_auf_ihrem_stand() {
     schreiber.join().unwrap();
     assert!((wert(&o, &f) - 147.0).abs() < 1e-9);
 }
+
+/// Kette wie `kern/tests/gross.rs`: Ring `i` hängt über `x_(i-1)` am vorigen.
+fn kette(ringe: usize) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::from("groesse x0 [1]\n");
+    for i in 1..=ringe {
+        let p = i - 1;
+        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
+        writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
+        writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
+    }
+    text
+}
+
+/// Bestes von `n` Läufen.
+fn bestes_von(n: usize, mut f: impl FnMut()) -> std::time::Duration {
+    (0..n)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            f();
+            t.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+/// A6: Setzen an `getriebe_kette.wn` unter 20 ms (Release), Prüfen nicht langsamer als
+/// Setzen, die Kette mit 100 000 Blöcken als Zahl.
+#[test]
+fn zeit_setzen_und_pruefen() {
+    let wurzel = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modelle");
+    let text = std::fs::read_to_string(wurzel.join("getriebe_kette.wn")).unwrap();
+    let (o, _) = ordner(&[("getriebe_kette.wn", &text)]);
+    let mut k = 0_u32;
+    let setzen = bestes_von(7, || {
+        k += 1;
+        let neu = format!("{text}\n# Änderung {k}\n");
+        assert!(matches!(
+            setze(&o, "getriebe_kette.wn", &neu),
+            Gesetzt::Gespeichert { .. }
+        ));
+    });
+    let pruefen = bestes_von(7, || {
+        let p = o.bestand().pruefe(&PruefAnfrage {
+            datei: p("getriebe_kette.wn"),
+            text: text.clone(),
+        });
+        assert!(p.meldungen.is_empty());
+    });
+
+    let gross = kette(33_334);
+    let (o, _) = ordner(&[("kette.wn", &gross)]);
+    let mut k = 0_u32;
+    let setzen_kette = bestes_von(3, || {
+        k += 1;
+        let neu = format!("{gross}# {k}\n");
+        assert!(matches!(
+            setze(&o, "kette.wn", &neu),
+            Gesetzt::Gespeichert { .. }
+        ));
+    });
+    let pruefen_kette = bestes_von(3, || {
+        let p = o.bestand().pruefe(&PruefAnfrage {
+            datei: p("kette.wn"),
+            text: gross.clone(),
+        });
+        assert!(p.meldungen.is_empty());
+    });
+    println!(
+        "Setzen getriebe_kette {setzen:.2?}, Prüfen {pruefen:.2?}; \
+         Kette 100 002 Blöcke: Setzen {setzen_kette:.2?}, Prüfen {pruefen_kette:.2?}"
+    );
+    if !cfg!(debug_assertions) {
+        assert!(setzen < std::time::Duration::from_millis(20), "{setzen:?}");
+        assert!(
+            pruefen <= setzen,
+            "Prüfen {pruefen:?} langsamer als Setzen {setzen:?}"
+        );
+    }
+}
