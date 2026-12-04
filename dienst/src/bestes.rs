@@ -303,6 +303,8 @@ impl Bau<'_, '_> {
                 groesse,
                 rand: r,
                 preis,
+                // Kommt mit dem Suchbereich in Teil 2 von M15c ins Protokoll.
+                herkunft: _,
             } => {
                 let bereich = self
                     .geprueft
@@ -364,6 +366,12 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         },
         K::Arbeitspunkt(e) => BestesFehler::Arbeitspunkt(Box::new(rechen_fehler(&e))),
         K::NachweisAmArbeitspunkt(e) => BestesFehler::NachweisAmArbeitspunkt {
+            text: e.to_string(),
+        },
+        // Der Dienst gibt noch keinen Suchbereich weiter (Teil 2 von M15c).
+        e @ (K::SuchbereichDoppelt { .. }
+        | K::SuchbereichNichtPositiv { .. }
+        | K::SuchbereichAusserhalbModell { .. }) => BestesFehler::Intern {
             text: e.to_string(),
         },
         K::KeinLastfall => BestesFehler::Intern {

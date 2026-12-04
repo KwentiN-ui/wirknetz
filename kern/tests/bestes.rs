@@ -387,6 +387,7 @@ fn abnahme_5_kleinstes_volumen() {
                 groesse,
                 rand: Rand::Unten,
                 preis,
+                ..
             } if *groesse == id(&modell, "a") => {
                 let weiter = suche(
                     &struktur
