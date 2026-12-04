@@ -19,14 +19,14 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::id::GroesseId;
+use crate::id::{Ebene, GroesseId, Modellebene};
 
 /// Eine Kennlinie `y(x)` aus Stützpunkten. Die Stützpunkte sind geteilt, eine Kopie kostet
 /// nichts.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Kennlinie {
-    y: GroesseId,
-    x: GroesseId,
+pub struct Kennlinie<E: Ebene = Modellebene> {
+    y: GroesseId<E>,
+    x: GroesseId<E>,
     stellen: Arc<[f64]>,
     werte: Arc<[f64]>,
     /// Kleinster und größter Stützwert.
@@ -82,13 +82,17 @@ impl fmt::Display for KennlinieFehler {
 
 impl Error for KennlinieFehler {}
 
-impl Kennlinie {
+impl<E: Ebene> Kennlinie<E> {
     /// Kennlinie `y(x)` aus Stützpunkten `(x, y)`.
     ///
     /// # Errors
     /// [`KennlinieFehler`] bei weniger als zwei Punkten, nicht streng steigenden Stellen
     /// oder nicht endlichen Zahlen.
-    pub fn neu(y: GroesseId, x: GroesseId, punkte: &[(f64, f64)]) -> Result<Self, KennlinieFehler> {
+    pub fn neu(
+        y: GroesseId<E>,
+        x: GroesseId<E>,
+        punkte: &[(f64, f64)],
+    ) -> Result<Self, KennlinieFehler> {
         if punkte.len() < 2 {
             return Err(KennlinieFehler::ZuWenigPunkte {
                 anzahl: punkte.len(),
@@ -126,13 +130,13 @@ impl Kennlinie {
 
     /// Die Größe, die die Kennlinie angibt.
     #[must_use]
-    pub fn y(&self) -> GroesseId {
+    pub fn y(&self) -> GroesseId<E> {
         self.y
     }
 
     /// Die Größe, über der die Kennlinie steht.
     #[must_use]
-    pub fn x(&self) -> GroesseId {
+    pub fn x(&self) -> GroesseId<E> {
         self.x
     }
 
@@ -208,8 +212,11 @@ impl Kennlinie {
     }
 
     /// Dieselbe Kennlinie mit umbenannten Größen.
-    pub(crate) fn umbenannt(&self, neu: &dyn Fn(GroesseId) -> Option<GroesseId>) -> Option<Self> {
-        Some(Self {
+    pub(crate) fn umbenannt<F: Ebene>(
+        &self,
+        neu: &dyn Fn(GroesseId<E>) -> Option<GroesseId<F>>,
+    ) -> Option<Kennlinie<F>> {
+        Some(Kennlinie {
             y: neu(self.y)?,
             x: neu(self.x)?,
             stellen: Arc::clone(&self.stellen),
@@ -257,7 +264,7 @@ mod tests {
 
     #[test]
     fn fehler() {
-        let (y, x) = (
+        let (y, x): (GroesseId, GroesseId) = (
             GroesseId::aus_nummer(0).unwrap(),
             GroesseId::aus_nummer(1).unwrap(),
         );

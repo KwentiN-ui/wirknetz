@@ -16,11 +16,16 @@ use std::sync::Arc;
 
 use crate::ausdruck::Ausdruck;
 use crate::fall::Faelle;
-use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId, Kennung, TeilId, TypVec};
+use crate::id::{
+    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Kennung,
+    Modellebene, TeilId, TypVec,
+};
 use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Element, Fundort, Fundorte};
 
+mod beschreibung;
 mod schreiben;
+pub use beschreibung::Baustein;
 pub use schreiben::zahl;
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
@@ -387,9 +392,9 @@ impl Groesse {
 
 /// Ein Port eines Stärke-Blocks: Größe mit Exponent.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StaerkePort {
+pub struct StaerkePort<E: Ebene = Modellebene> {
     /// Die Größe.
-    pub groesse: GroesseId,
+    pub groesse: GroesseId<E>,
     /// Ihr Exponent in `Summe Exponent * d ln x = 0`.
     pub exponent: f64,
 }
@@ -422,55 +427,55 @@ impl fmt::Display for Wissensform {
 
 /// Der Inhalt eines Blocks, genau eine Wissensform.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Inhalt {
+pub enum Inhalt<E: Ebene = Modellebene> {
     /// Die Größen hängen zusammen, mehr ist nicht bekannt.
     Abhaengigkeit {
         /// Beteiligte Größen.
-        ports: Vec<GroesseId>,
+        ports: Vec<GroesseId<E>>,
     },
     /// Waage: Größen auf verschiedenen Seiten bewegen sich gleich, auf derselben gegenläufig.
     Richtung {
         /// Linke Seite.
-        links: Vec<GroesseId>,
+        links: Vec<GroesseId<E>>,
         /// Rechte Seite.
-        rechts: Vec<GroesseId>,
+        rechts: Vec<GroesseId<E>>,
     },
     /// Summe Exponent mal d ln x = 0.
     Staerke {
         /// Größen mit Exponent.
-        ports: Vec<StaerkePort>,
+        ports: Vec<StaerkePort<E>>,
     },
     /// `links = rechts`.
     Gleichung {
         /// Linke Seite.
-        links: Ausdruck,
+        links: Ausdruck<E>,
         /// Rechte Seite.
-        rechts: Ausdruck,
+        rechts: Ausdruck<E>,
     },
     /// `links <= rechts`.
     Ungleichung {
         /// Linke Seite.
-        links: Ausdruck,
+        links: Ausdruck<E>,
         /// Rechte Seite.
-        rechts: Ausdruck,
+        rechts: Ausdruck<E>,
     },
     /// Fallblock: geordnete Fälle, es gilt der erste zutreffende (siehe [`crate::fall`]).
-    Faelle(Faelle),
+    Faelle(Faelle<E>),
     /// Kennlinie aus Stützpunkten (siehe [`crate::kennlinie`]).
-    Kennlinie(Kennlinie),
+    Kennlinie(Kennlinie<E>),
     /// Eine Spalte eines Katalogs: `groesse` ist der Wert der gewählten Zeile der Auswahl.
     /// Der Katalog als Ganzes steht in [`Modell::kataloge`].
     Katalogspalte {
         /// Die Auswahl des Katalogs.
-        auswahl: AuswahlId,
+        auswahl: AuswahlId<E>,
         /// Die Spaltengröße.
-        groesse: GroesseId,
+        groesse: GroesseId<E>,
         /// Ihr Wert je Zeile der Auswahl, in deren Reihenfolge.
         werte: Arc<[f64]>,
     },
 }
 
-impl Inhalt {
+impl<E: Ebene> Inhalt<E> {
     /// Die Wissensform des Inhalts.
     #[must_use]
     pub fn wissensform(&self) -> Wissensform {
@@ -488,7 +493,7 @@ impl Inhalt {
 
     /// Die Auswahlen, von denen der Inhalt abhängt.
     #[must_use]
-    pub fn auswahlen(&self) -> Vec<AuswahlId> {
+    pub fn auswahlen(&self) -> Vec<AuswahlId<E>> {
         match self {
             Self::Katalogspalte { auswahl, .. } => vec![*auswahl],
             Self::Faelle(faelle) => faelle.auswahlen(),
@@ -503,21 +508,21 @@ impl Inhalt {
 
     /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe oder `wahl`
     /// eine Auswahl nicht kennt.
-    pub(crate) fn umbenannt(
+    pub(crate) fn umbenannt<F: Ebene>(
         &self,
-        neu: &impl Fn(GroesseId) -> Option<GroesseId>,
-        wahl: &impl Fn(AuswahlId) -> Option<AuswahlId>,
-    ) -> Option<Self> {
-        let liste = |l: &[GroesseId]| l.iter().map(|g| neu(*g)).collect::<Option<Vec<_>>>();
+        neu: &impl Fn(GroesseId<E>) -> Option<GroesseId<F>>,
+        wahl: &impl Fn(AuswahlId<E>) -> Option<AuswahlId<F>>,
+    ) -> Option<Inhalt<F>> {
+        let liste = |l: &[GroesseId<E>]| l.iter().map(|g| neu(*g)).collect::<Option<Vec<_>>>();
         Some(match self {
-            Self::Abhaengigkeit { ports } => Self::Abhaengigkeit {
+            Self::Abhaengigkeit { ports } => Inhalt::Abhaengigkeit {
                 ports: liste(ports)?,
             },
-            Self::Richtung { links, rechts } => Self::Richtung {
+            Self::Richtung { links, rechts } => Inhalt::Richtung {
                 links: liste(links)?,
                 rechts: liste(rechts)?,
             },
-            Self::Staerke { ports } => Self::Staerke {
+            Self::Staerke { ports } => Inhalt::Staerke {
                 ports: ports
                     .iter()
                     .map(|p| {
@@ -528,21 +533,21 @@ impl Inhalt {
                     })
                     .collect::<Option<Vec<_>>>()?,
             },
-            Self::Gleichung { links, rechts } => Self::Gleichung {
+            Self::Gleichung { links, rechts } => Inhalt::Gleichung {
                 links: links.umbenannt(neu)?,
                 rechts: rechts.umbenannt(neu)?,
             },
-            Self::Ungleichung { links, rechts } => Self::Ungleichung {
+            Self::Ungleichung { links, rechts } => Inhalt::Ungleichung {
                 links: links.umbenannt(neu)?,
                 rechts: rechts.umbenannt(neu)?,
             },
-            Self::Faelle(faelle) => Self::Faelle(faelle.umbenannt(neu, wahl)?),
-            Self::Kennlinie(kennlinie) => Self::Kennlinie(kennlinie.umbenannt(neu)?),
+            Self::Faelle(faelle) => Inhalt::Faelle(faelle.umbenannt(neu, wahl)?),
+            Self::Kennlinie(kennlinie) => Inhalt::Kennlinie(kennlinie.umbenannt(neu)?),
             Self::Katalogspalte {
                 auswahl,
                 groesse,
                 werte,
-            } => Self::Katalogspalte {
+            } => Inhalt::Katalogspalte {
                 auswahl: wahl(*auswahl)?,
                 groesse: neu(*groesse)?,
                 werte: Arc::clone(werte),
@@ -551,7 +556,7 @@ impl Inhalt {
     }
 
     /// Alle Größen des Inhalts in der Reihenfolge des Auftretens, mit Doppelten.
-    fn alle_ports(&self) -> Vec<GroesseId> {
+    fn alle_ports(&self) -> Vec<GroesseId<E>> {
         match self {
             Self::Abhaengigkeit { ports } => ports.clone(),
             Self::Richtung { links, rechts } => links.iter().chain(rechts).copied().collect(),
@@ -570,7 +575,7 @@ impl Inhalt {
 
     /// Die Ports des Inhalts, aufsteigend und ohne Doppelte.
     #[must_use]
-    pub fn ports(&self) -> Vec<GroesseId> {
+    pub fn ports(&self) -> Vec<GroesseId<E>> {
         let mut ports = self.alle_ports();
         ports.sort_unstable();
         ports.dedup();
@@ -580,12 +585,12 @@ impl Inhalt {
 
 /// Ein Block des Modells: ein Name und genau ein Inhalt. Die Ports folgen aus dem Inhalt.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Block {
+pub struct Block<E: Ebene = Modellebene> {
     name: String,
-    inhalt: Inhalt,
+    inhalt: Inhalt<E>,
 }
 
-impl Block {
+impl<E: Ebene> Block<E> {
     /// Name, im Modell eindeutig.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -594,13 +599,13 @@ impl Block {
 
     /// Inhalt des Blocks.
     #[must_use]
-    pub fn inhalt(&self) -> &Inhalt {
+    pub fn inhalt(&self) -> &Inhalt<E> {
         &self.inhalt
     }
 
     /// Ports des Blocks, aufsteigend und ohne Doppelte.
     #[must_use]
-    pub fn ports(&self) -> Vec<GroesseId> {
+    pub fn ports(&self) -> Vec<GroesseId<E>> {
         self.inhalt.ports()
     }
 
@@ -613,13 +618,13 @@ impl Block {
 
 /// Ein benannter Satz von Werten für einige Größen.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Punkt {
+pub struct Punkt<E: Ebene = Modellebene> {
     name: String,
-    werte: Vec<(GroesseId, f64)>,
-    wahlen: Vec<(AuswahlId, usize)>,
+    werte: Vec<(GroesseId<E>, f64)>,
+    wahlen: Vec<(AuswahlId<E>, usize)>,
 }
 
-impl Punkt {
+impl<E: Ebene> Punkt<E> {
     /// Name, im Modell eindeutig.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -628,13 +633,13 @@ impl Punkt {
 
     /// Werte des Punkts in der Reihenfolge der Angabe, jede Größe höchstens einmal, alle endlich.
     #[must_use]
-    pub fn werte(&self) -> &[(GroesseId, f64)] {
+    pub fn werte(&self) -> &[(GroesseId<E>, f64)] {
         &self.werte
     }
 
     /// Wert einer Größe in diesem Punkt.
     #[must_use]
-    pub fn wert(&self, groesse: GroesseId) -> Option<f64> {
+    pub fn wert(&self, groesse: GroesseId<E>) -> Option<f64> {
         self.werte
             .iter()
             .find(|(g, _)| *g == groesse)
@@ -644,13 +649,13 @@ impl Punkt {
     /// Gewählte Zeilen (nach Nummer in der Auswahl) in der Reihenfolge der Angabe, jede
     /// Auswahl höchstens einmal.
     #[must_use]
-    pub fn wahlen(&self) -> &[(AuswahlId, usize)] {
+    pub fn wahlen(&self) -> &[(AuswahlId<E>, usize)] {
         &self.wahlen
     }
 
     /// Gewählte Zeile einer Auswahl in diesem Punkt.
     #[must_use]
-    pub fn wahl(&self, auswahl: AuswahlId) -> Option<usize> {
+    pub fn wahl(&self, auswahl: AuswahlId<E>) -> Option<usize> {
         self.wahlen
             .iter()
             .find(|(a, _)| *a == auswahl)
@@ -694,9 +699,9 @@ impl Auswahl {
 
 /// Eine gewählte Zeile einer Auswahl.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Zeilenwahl {
+pub struct Zeilenwahl<E: Ebene = Modellebene> {
     /// Die Auswahl.
-    pub auswahl: AuswahlId,
+    pub auswahl: AuswahlId<E>,
     /// Nummer der gewählten Zeile, ab 0.
     pub zeile: usize,
 }
@@ -704,21 +709,21 @@ pub struct Zeilenwahl {
 /// Ein Katalog: eine Auswahl und je Spaltengröße ein Block
 /// ([`Inhalt::Katalogspalte`]), der sie auf den Wert der gewählten Zeile setzt.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Katalog {
-    auswahl: AuswahlId,
-    spalten: Vec<(GroesseId, BlockId)>,
+pub struct Katalog<E: Ebene = Modellebene> {
+    auswahl: AuswahlId<E>,
+    spalten: Vec<(GroesseId<E>, BlockId<E>)>,
 }
 
-impl Katalog {
+impl<E: Ebene> Katalog<E> {
     /// Die Auswahl des Katalogs; ihr Name ist der Name des Katalogs.
     #[must_use]
-    pub fn auswahl(&self) -> AuswahlId {
+    pub fn auswahl(&self) -> AuswahlId<E> {
         self.auswahl
     }
 
     /// Je Spalte die Größe und ihr Block, in der Reihenfolge der Angabe.
     #[must_use]
-    pub fn spalten(&self) -> &[(GroesseId, BlockId)] {
+    pub fn spalten(&self) -> &[(GroesseId<E>, BlockId<E>)] {
         &self.spalten
     }
 }
@@ -760,15 +765,15 @@ impl Zelle {
 
 /// Eine Datenreihe: Spalten (Größen des Modells) und Zeilen mit je einem Wert pro Spalte.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Datenreihe {
+pub struct Datenreihe<E: Ebene = Modellebene> {
     name: String,
-    spalten: Vec<GroesseId>,
+    spalten: Vec<GroesseId<E>>,
     unschaerfe: Vec<Option<f64>>,
     unschaerfe_gesetzt: bool,
     zellen: Vec<Zelle>,
 }
 
-impl Datenreihe {
+impl<E: Ebene> Datenreihe<E> {
     /// Name, im Modell eindeutig.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -777,7 +782,7 @@ impl Datenreihe {
 
     /// Die Spalten, jede Größe höchstens einmal, mindestens eine.
     #[must_use]
-    pub fn spalten(&self) -> &[GroesseId] {
+    pub fn spalten(&self) -> &[GroesseId<E>] {
         &self.spalten
     }
 
@@ -789,7 +794,7 @@ impl Datenreihe {
 
     /// Stelle der Spalte einer Größe.
     #[must_use]
-    pub fn spalte(&self, groesse: GroesseId) -> Option<usize> {
+    pub fn spalte(&self, groesse: GroesseId<E>) -> Option<usize> {
         self.spalten.iter().position(|g| *g == groesse)
     }
 
@@ -1356,29 +1361,29 @@ fn pfadname(praefix: &str, name: &str) -> String {
 /// Ursprung eines Eintrags in einem Teil: das innerste Teil und der Name im Baustein.
 /// Einträge direkt im Modell haben keinen.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Ursprung {
-    teil: TeilId,
+struct Ursprung<E: Ebene = Modellebene> {
+    teil: TeilId<E>,
     name: Arc<str>,
 }
 
 /// Woher eine Größe oder ein Block stammt: der Pfad der Teile von außen nach innen und der
 /// Name im Baustein. Ohne Teil ist der Pfad leer und der Name der Name im Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Herkunft<'m> {
-    pfad: &'m [TeilId],
+pub struct Herkunft<'m, E: Ebene = Modellebene> {
+    pfad: &'m [TeilId<E>],
     name: &'m str,
 }
 
-impl<'m> Herkunft<'m> {
+impl<'m, E: Ebene> Herkunft<'m, E> {
     /// Teile von außen nach innen; leer, wenn der Eintrag direkt im Modell steht.
     #[must_use]
-    pub fn pfad(&self) -> &'m [TeilId] {
+    pub fn pfad(&self) -> &'m [TeilId<E>] {
         self.pfad
     }
 
     /// Das innerste Teil, `None` direkt im Modell.
     #[must_use]
-    pub fn teil(&self) -> Option<TeilId> {
+    pub fn teil(&self) -> Option<TeilId<E>> {
         self.pfad.last().copied()
     }
 
@@ -1391,18 +1396,19 @@ impl<'m> Herkunft<'m> {
 
 /// Eine Verwendung eines Bausteins im Modell, ein Knoten im Baum der Teile.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TeilKnoten {
+pub struct TeilKnoten<E: Ebene = Modellebene> {
     name: String,
     baustein: Arc<str>,
-    pfad: Vec<TeilId>,
-    kinder: Vec<TeilId>,
-    groessen: Vec<GroesseId>,
-    bloecke: Vec<BlockId>,
-    gleichgesetzt: Vec<(Arc<str>, GroesseId)>,
-    gleichgesetzte_wahlen: Vec<(Arc<str>, AuswahlId)>,
+    baustein_id: BausteinId,
+    pfad: Vec<TeilId<E>>,
+    kinder: Vec<TeilId<E>>,
+    groessen: Vec<GroesseId<E>>,
+    bloecke: Vec<BlockId<E>>,
+    gleichgesetzt: Vec<(Arc<str>, GroesseId<E>)>,
+    gleichgesetzte_wahlen: Vec<(Arc<str>, AuswahlId<E>)>,
 }
 
-impl TeilKnoten {
+impl<E: Ebene> TeilKnoten<E> {
     /// Name des Teils in seinem Sichtbereich, etwa `s1`.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -1415,45 +1421,54 @@ impl TeilKnoten {
         &self.baustein
     }
 
+    /// Kennung des Bausteins, den das Teil verwendet, in [`Modell::bausteine`] des
+    /// gelesenen Modells (auch für ein Teil in der Beschreibung eines Bausteins).
+    #[must_use]
+    pub fn baustein_id(&self) -> BausteinId {
+        self.baustein_id
+    }
+
     /// Teile von außen nach innen bis einschließlich dieses.
     #[must_use]
-    pub fn pfad(&self) -> &[TeilId] {
+    pub fn pfad(&self) -> &[TeilId<E>] {
         &self.pfad
     }
 
     /// Das umgebende Teil, `None` direkt im Modell.
     #[must_use]
-    pub fn eltern(&self) -> Option<TeilId> {
+    pub fn eltern(&self) -> Option<TeilId<E>> {
         self.pfad.iter().rev().nth(1).copied()
     }
 
     /// Teile in diesem Teil, in der Reihenfolge der Datei.
     #[must_use]
-    pub fn kinder(&self) -> &[TeilId] {
+    pub fn kinder(&self) -> &[TeilId<E>] {
         &self.kinder
     }
 
     /// Größen, die das Teil selbst anlegt (ohne die seiner Kinder und ohne gleichgesetzte).
     #[must_use]
-    pub fn groessen(&self) -> &[GroesseId] {
+    pub fn groessen(&self) -> &[GroesseId<E>] {
         &self.groessen
     }
 
     /// Blöcke des Teils selbst (ohne die seiner Kinder).
     #[must_use]
-    pub fn bloecke(&self) -> &[BlockId] {
+    pub fn bloecke(&self) -> &[BlockId<E>] {
         &self.bloecke
     }
 
     /// Gleichgesetzte Größen: Name im Baustein und die Größe außerhalb, die sie ist.
     #[must_use]
-    pub fn gleichgesetzt(&self) -> impl ExactSizeIterator<Item = (&str, GroesseId)> + '_ {
+    pub fn gleichgesetzt(&self) -> impl ExactSizeIterator<Item = (&str, GroesseId<E>)> + '_ {
         self.gleichgesetzt.iter().map(|(n, id)| (n.as_ref(), *id))
     }
 
     /// Gleichgesetzte Auswahlen: Name im Baustein und die Auswahl außerhalb.
     #[must_use]
-    pub fn gleichgesetzte_wahlen(&self) -> impl ExactSizeIterator<Item = (&str, AuswahlId)> + '_ {
+    pub fn gleichgesetzte_wahlen(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (&str, AuswahlId<E>)> + '_ {
         self.gleichgesetzte_wahlen
             .iter()
             .map(|(n, id)| (n.as_ref(), *id))
@@ -1465,16 +1480,20 @@ impl TeilKnoten {
 /// angelegt und von allen Teilen geteilt.
 #[derive(Debug)]
 pub(crate) struct Vorlage {
+    id: BausteinId,
     name: Arc<str>,
-    modell: Modell,
-    groessen: Vec<(Option<TeilId>, Arc<str>)>,
-    bloecke: Vec<(Option<TeilId>, Arc<str>)>,
+    modell: Modell<Bausteinebene>,
+    groessen: Vec<(Option<TeilId<Bausteinebene>>, Arc<str>)>,
+    bloecke: Vec<(Option<TeilId<Bausteinebene>>, Arc<str>)>,
 }
 
 impl Vorlage {
-    /// Vorlage aus dem gelesenen Netz des Bausteins `name`.
-    pub(crate) fn neu(name: &str, modell: Modell) -> Self {
-        let eintrag = |u: &Option<Ursprung>, eigen: &str| match u {
+    /// Vorlage aus dem gelesenen Netz des Bausteins `name` mit der Kennung `id`. `None`,
+    /// wenn das Netz nicht als Beschreibung abgelegt werden kann (kommt nicht vor, siehe
+    /// [`Modell::als_beschreibung`]).
+    pub(crate) fn neu(id: BausteinId, name: &str, modell: Modell) -> Option<Self> {
+        let modell = modell.als_beschreibung()?;
+        let eintrag = |u: &Option<Ursprung<Bausteinebene>>, eigen: &str| match u {
             Some(u) => (Some(u.teil), Arc::clone(&u.name)),
             None => (None, Arc::from(eigen)),
         };
@@ -1490,12 +1509,18 @@ impl Vorlage {
             .zip(&modell.block_ursprung)
             .map(|((_, b), u)| eintrag(u, &b.name))
             .collect();
-        Self {
+        Some(Self {
+            id,
             name: Arc::from(name),
             modell,
             groessen,
             bloecke,
-        }
+        })
+    }
+
+    /// Kennung des Bausteins.
+    pub(crate) fn id(&self) -> BausteinId {
+        self.id
     }
 
     /// Name des Bausteins.
@@ -1504,7 +1529,7 @@ impl Vorlage {
     }
 
     /// Das Netz des Bausteins.
-    pub(crate) fn modell(&self) -> &Modell {
+    pub(crate) fn modell(&self) -> &Modell<Bausteinebene> {
         &self.modell
     }
 }
@@ -1608,7 +1633,7 @@ impl ModellBauer {
     pub(crate) fn teil(
         &mut self,
         name: String,
-        baustein: Arc<str>,
+        (baustein, baustein_id): (Arc<str>, BausteinId),
         eltern: Option<TeilId>,
     ) -> Result<TeilId, ModellFehler> {
         let id =
@@ -1626,6 +1651,7 @@ impl ModellBauer {
             .anhaengen(TeilKnoten {
                 name,
                 baustein,
+                baustein_id,
                 pfad,
                 kinder: Vec::new(),
                 groessen: Vec::new(),
@@ -1672,7 +1698,11 @@ impl ModellBauer {
                 Some(e) => teile.get(e.nummer()).copied(),
                 None => Some(teil),
             };
-            let id = self.teil(innen.name.clone(), Arc::clone(&innen.baustein), eltern)?;
+            let id = self.teil(
+                innen.name.clone(),
+                (Arc::clone(&innen.baustein), innen.baustein_id),
+                eltern,
+            )?;
             teile.push(id);
         }
         // Stelle des einsetzenden Teils: Elemente der Vorlage nennen sie zusätzlich.
@@ -1681,7 +1711,7 @@ impl ModellBauer {
             .fundorte
             .von(Element::Teil(teil))
             .map(|f| f.name);
-        let fundort = |element: Element<'_>| {
+        let fundort = |element: Element<'_, Bausteinebene>| {
             let alt = netz.fundorte.von(element)?;
             Some(match teil_stelle {
                 Some(stelle) => alt.durch(stelle),
@@ -1693,7 +1723,7 @@ impl ModellBauer {
                 self.modell.fundorte.setze(Element::Teil(*ziel), f);
             }
         }
-        let ursprung = |(lokal, name): &(Option<TeilId>, Arc<str>)| {
+        let ursprung = |(lokal, name): &(Option<TeilId<Bausteinebene>>, Arc<str>)| {
             Some(Ursprung {
                 teil: lokal
                     .and_then(|t| teile.get(t.nummer()).copied())
@@ -1792,7 +1822,7 @@ impl ModellBauer {
     /// Vorlage (nach Nummer) die Auswahl im Modell.
     fn setze_auswahlen_ein(
         &mut self,
-        netz: &Modell,
+        netz: &Modell<Bausteinebene>,
         praefix: &str,
         gebunden_wahl: &[Option<AuswahlId>],
         teil: TeilId,
@@ -2246,30 +2276,32 @@ fn pruefe_daten(
 
 /// Ein geprüftes Modell. Entsteht nur über [`ModellBauer`] oder den Leser.
 #[derive(Debug, Default, Clone)]
-pub struct Modell {
-    groessen: TypVec<GroesseId, Groesse>,
-    bloecke: TypVec<BlockId, Block>,
-    punkte: Vec<Punkt>,
-    datenreihen: TypVec<DatenreiheId, Datenreihe>,
-    groesse_namen: HashMap<String, GroesseId>,
-    block_namen: HashMap<String, BlockId>,
+pub struct Modell<E: Ebene = Modellebene> {
+    groessen: TypVec<GroesseId<E>, Groesse>,
+    bloecke: TypVec<BlockId<E>, Block<E>>,
+    punkte: Vec<Punkt<E>>,
+    datenreihen: TypVec<DatenreiheId, Datenreihe<E>>,
+    groesse_namen: HashMap<String, GroesseId<E>>,
+    block_namen: HashMap<String, BlockId<E>>,
     datenreihe_namen: HashMap<String, DatenreiheId>,
     /// Je Größe ihr Ursprung in einem Teil, in der Reihenfolge der Kennungen.
-    groesse_ursprung: Vec<Option<Ursprung>>,
+    groesse_ursprung: Vec<Option<Ursprung<E>>>,
     /// Je Block sein Ursprung in einem Teil, in der Reihenfolge der Kennungen.
-    block_ursprung: Vec<Option<Ursprung>>,
-    teile: TypVec<TeilId, TeilKnoten>,
-    auswahlen: TypVec<AuswahlId, Auswahl>,
-    auswahl_namen: HashMap<String, AuswahlId>,
-    kataloge: Vec<Katalog>,
+    block_ursprung: Vec<Option<Ursprung<E>>>,
+    teile: TypVec<TeilId<E>, TeilKnoten<E>>,
+    auswahlen: TypVec<AuswahlId<E>, Auswahl>,
+    auswahl_namen: HashMap<String, AuswahlId<E>>,
+    kataloge: Vec<Katalog<E>>,
     fundorte: Fundorte,
+    /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
+    bausteine: TypVec<BausteinId, Baustein>,
 }
 
-impl Modell {
+impl<E: Ebene> Modell<E> {
     /// Woher ein Element im Text stammt; `None` für ein Element, das nicht aus einem Text
     /// gelesen wurde (etwa über den [`ModellBauer`] angelegt).
     #[must_use]
-    pub fn stelle(&self, element: Element<'_>) -> Option<&Fundort> {
+    pub fn stelle(&self, element: Element<'_, E>) -> Option<&Fundort> {
         self.fundorte.von(element)
     }
 
@@ -2287,19 +2319,19 @@ impl Modell {
 
     /// Alle Auswahlen.
     #[must_use]
-    pub fn auswahlen(&self) -> &TypVec<AuswahlId, Auswahl> {
+    pub fn auswahlen(&self) -> &TypVec<AuswahlId<E>, Auswahl> {
         &self.auswahlen
     }
 
     /// Auswahl zur Kennung.
     #[must_use]
-    pub fn auswahl(&self, id: AuswahlId) -> Option<&Auswahl> {
+    pub fn auswahl(&self, id: AuswahlId<E>) -> Option<&Auswahl> {
         self.auswahlen.get(id)
     }
 
     /// Kennung einer Auswahl nach ihrem Namen (in einem Teil der Pfad, etwa `s1.Werkstoff`).
     #[must_use]
-    pub fn auswahl_id(&self, name: &str) -> Option<AuswahlId> {
+    pub fn auswahl_id(&self, name: &str) -> Option<AuswahlId<E>> {
         self.auswahl_namen
             .get(gefaltet(name.trim()).as_ref())
             .copied()
@@ -2307,13 +2339,13 @@ impl Modell {
 
     /// Alle Kataloge, in der Reihenfolge des Anlegens.
     #[must_use]
-    pub fn kataloge(&self) -> &[Katalog] {
+    pub fn kataloge(&self) -> &[Katalog<E>] {
         &self.kataloge
     }
 
     /// Der Katalog, zu dem ein Block als Spalte gehört.
     #[must_use]
-    pub fn katalog_von(&self, block: BlockId) -> Option<&Katalog> {
+    pub fn katalog_von(&self, block: BlockId<E>) -> Option<&Katalog<E>> {
         let Inhalt::Katalogspalte { auswahl, .. } = self.block(block)?.inhalt() else {
             return None;
         };
@@ -2323,44 +2355,44 @@ impl Modell {
     }
 
     /// Name einer Auswahl oder ihre Kennung, für Meldungen.
-    pub(crate) fn auswahlname_oder_kennung(&self, id: AuswahlId) -> String {
+    pub(crate) fn auswahlname_oder_kennung(&self, id: AuswahlId<E>) -> String {
         self.auswahl(id)
             .map_or_else(|| format!("{id:?}"), |a| a.name.clone())
     }
 
     /// Alle Größen.
     #[must_use]
-    pub fn groessen(&self) -> &TypVec<GroesseId, Groesse> {
+    pub fn groessen(&self) -> &TypVec<GroesseId<E>, Groesse> {
         &self.groessen
     }
 
     /// Alle Blöcke.
     #[must_use]
-    pub fn bloecke(&self) -> &TypVec<BlockId, Block> {
+    pub fn bloecke(&self) -> &TypVec<BlockId<E>, Block<E>> {
         &self.bloecke
     }
 
     /// Alle Punkte.
     #[must_use]
-    pub fn punkte(&self) -> &[Punkt] {
+    pub fn punkte(&self) -> &[Punkt<E>] {
         &self.punkte
     }
 
     /// Größe zur Kennung, `None` bei fremder Kennung.
     #[must_use]
-    pub fn groesse(&self, id: GroesseId) -> Option<&Groesse> {
+    pub fn groesse(&self, id: GroesseId<E>) -> Option<&Groesse> {
         self.groessen.get(id)
     }
 
     /// Alle Datenreihen.
     #[must_use]
-    pub fn datenreihen(&self) -> &TypVec<DatenreiheId, Datenreihe> {
+    pub fn datenreihen(&self) -> &TypVec<DatenreiheId, Datenreihe<E>> {
         &self.datenreihen
     }
 
     /// Datenreihe zur Kennung, `None` bei fremder Kennung.
     #[must_use]
-    pub fn datenreihe(&self, id: DatenreiheId) -> Option<&Datenreihe> {
+    pub fn datenreihe(&self, id: DatenreiheId) -> Option<&Datenreihe<E>> {
         self.datenreihen.get(id)
     }
 
@@ -2372,71 +2404,71 @@ impl Modell {
 
     /// Block zur Kennung, `None` bei fremder Kennung.
     #[must_use]
-    pub fn block(&self, id: BlockId) -> Option<&Block> {
+    pub fn block(&self, id: BlockId<E>) -> Option<&Block<E>> {
         self.bloecke.get(id)
     }
 
     /// Kennung der Größe mit diesem Namen.
     #[must_use]
-    pub fn groesse_id(&self, name: &str) -> Option<GroesseId> {
+    pub fn groesse_id(&self, name: &str) -> Option<GroesseId<E>> {
         self.groesse_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Kennung des Blocks mit diesem Namen.
     #[must_use]
-    pub fn block_id(&self, name: &str) -> Option<BlockId> {
+    pub fn block_id(&self, name: &str) -> Option<BlockId<E>> {
         self.block_namen.get(gefaltet(name).as_ref()).copied()
     }
 
     /// Name einer Größe für Meldungen; bei fremder Kennung deren Kurzform.
-    pub(crate) fn name_oder_kennung(&self, id: GroesseId) -> String {
+    pub(crate) fn name_oder_kennung(&self, id: GroesseId<E>) -> String {
         self.name(id)
             .map_or_else(|| format!("{id:?}"), ToOwned::to_owned)
     }
 
     /// Name eines Blocks für Meldungen; bei fremder Kennung dessen Kurzform.
-    pub(crate) fn blockname_oder_kennung(&self, id: BlockId) -> String {
+    pub(crate) fn blockname_oder_kennung(&self, id: BlockId<E>) -> String {
         self.block(id)
             .map_or_else(|| format!("{id:?}"), |b| b.name().to_owned())
     }
 
     /// `true`, wenn die Größe zu diesem Modell gehört.
-    pub(crate) fn kennt(&self, id: GroesseId) -> bool {
+    pub(crate) fn kennt(&self, id: GroesseId<E>) -> bool {
         self.groessen.get(id).is_some()
     }
 
     /// Punkt mit diesem Namen.
     #[must_use]
-    pub fn punkt(&self, name: &str) -> Option<&Punkt> {
+    pub fn punkt(&self, name: &str) -> Option<&Punkt<E>> {
         let name = gefaltet(name);
         self.punkte.iter().find(|p| p.name == name)
     }
 
     /// Name einer Größe, `None` bei fremder Kennung.
     #[must_use]
-    pub fn name(&self, id: GroesseId) -> Option<&str> {
+    pub fn name(&self, id: GroesseId<E>) -> Option<&str> {
         self.groessen.get(id).map(Groesse::name)
     }
 
     /// Herkunft einer Größe: Pfad der Teile und Name im Baustein.
     #[must_use]
-    pub fn herkunft(&self, id: GroesseId) -> Option<Herkunft<'_>> {
+    pub fn herkunft(&self, id: GroesseId<E>) -> Option<Herkunft<'_, E>> {
         let groesse = self.groessen.get(id)?;
         Some(self.herkunft_aus(self.groesse_ursprung.get(id.nummer()), &groesse.name))
     }
 
     /// Herkunft eines Blocks: Pfad der Teile und Name im Baustein.
     #[must_use]
-    pub fn block_herkunft(&self, id: BlockId) -> Option<Herkunft<'_>> {
+    pub fn block_herkunft(&self, id: BlockId<E>) -> Option<Herkunft<'_, E>> {
         let block = self.bloecke.get(id)?;
         Some(self.herkunft_aus(self.block_ursprung.get(id.nummer()), &block.name))
     }
 
     fn herkunft_aus<'m>(
         &'m self,
-        ursprung: Option<&'m Option<Ursprung>>,
+        ursprung: Option<&'m Option<Ursprung<E>>>,
         name: &'m str,
-    ) -> Herkunft<'m> {
+    ) -> Herkunft<'m, E> {
         match ursprung {
             Some(Some(u)) => Herkunft {
                 pfad: self.teile.get(u.teil).map_or(&[], |t| &t.pfad),
@@ -2448,18 +2480,18 @@ impl Modell {
 
     /// Alle Teile, Eltern vor Kindern.
     #[must_use]
-    pub fn teile(&self) -> &TypVec<TeilId, TeilKnoten> {
+    pub fn teile(&self) -> &TypVec<TeilId<E>, TeilKnoten<E>> {
         &self.teile
     }
 
     /// Teil zur Kennung.
     #[must_use]
-    pub fn teil(&self, id: TeilId) -> Option<&TeilKnoten> {
+    pub fn teil(&self, id: TeilId<E>) -> Option<&TeilKnoten<E>> {
         self.teile.get(id)
     }
 
     /// Teile direkt im Modell, die Wurzeln des Baums der Teile.
-    pub fn oberste_teile(&self) -> impl Iterator<Item = TeilId> + '_ {
+    pub fn oberste_teile(&self) -> impl Iterator<Item = TeilId<E>> + '_ {
         self.teile
             .iter()
             .filter(|(_, t)| t.pfad.len() == 1)
