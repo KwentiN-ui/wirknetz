@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, BlockName, Eintrag, Frage,
-    GroesseName, Lastfall, ModellName, PunktName, Rolle, Zielrichtung,
+    Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, BlockName,
+    Eintrag, Frage, GroesseName, Lastfall, ModellName, Optimiert, PunktName, Rolle, Zielrichtung,
 };
 
 const KRAN: &str = include_str!("../../modelle/kran_zahlen.wn");
@@ -101,7 +101,9 @@ fn kran_anfrage(lastfaelle: Vec<Lastfall>) -> BestesAnfrage {
         frage: f,
         ziel: GroesseName::neu("m_ges"),
         richtung: Zielrichtung::Kleinstes,
-        frei: ["h", "b", "t_w", "t_f"].map(GroesseName::neu).to_vec(),
+        optimiert: ["h", "b", "t_w", "t_f"]
+            .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
+            .to_vec(),
         lastfaelle,
     }
 }
@@ -225,7 +227,9 @@ fn getriebe_mit_zusatzgroesse_als_ziel() {
             frage: f,
             ziel: GroesseName::neu("vol"),
             richtung: Zielrichtung::Kleinstes,
-            frei: ["a", "bw"].map(GroesseName::neu).to_vec(),
+            optimiert: ["a", "bw"]
+                .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
+                .to_vec(),
             lastfaelle: vec![],
         })
         .unwrap();
@@ -260,7 +264,9 @@ fn kein_zulaessiger_entwurf() {
             frage: f,
             ziel: GroesseName::neu("s"),
             richtung: Zielrichtung::Kleinstes,
-            frei: ["x", "y"].map(GroesseName::neu).to_vec(),
+            optimiert: ["x", "y"]
+                .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
+                .to_vec(),
             lastfaelle: vec![],
         })
         .unwrap();
@@ -303,7 +309,7 @@ fn tabellenmodell_und_messgeraet() {
             frage: f,
             ziel: GroesseName::neu("sigH1"),
             richtung: Zielrichtung::Kleinstes,
-            frei: vec![GroesseName::neu("bw")],
+            optimiert: vec![Optimiert::ohne_bereich(GroesseName::neu("bw"))],
             lastfaelle: vec![],
         })
         .unwrap();
@@ -333,7 +339,9 @@ fn tabellenmodell_und_messgeraet() {
             frage: f,
             ziel: GroesseName::neu("eps"),
             richtung: Zielrichtung::Groesstes,
-            frei: ["b", "h"].map(GroesseName::neu).to_vec(),
+            optimiert: ["b", "h"]
+                .map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
+                .to_vec(),
             lastfaelle: vec![],
         })
         .unwrap();
@@ -349,7 +357,7 @@ fn fehler_des_baus() {
     let kran = || kran_anfrage(vec![]);
 
     let mut a = kran();
-    a.frei.clear();
+    a.optimiert.clear();
     assert_eq!(fehler(a), BestesFehler::KeineFreieGroesse);
 
     let mut a = kran();
@@ -357,11 +365,11 @@ fn fehler_des_baus() {
     assert!(matches!(fehler(a), BestesFehler::ZielNichtGesucht { .. }));
 
     let mut a = kran();
-    a.frei = vec![GroesseName::neu("Q")];
+    a.optimiert = vec![Optimiert::ohne_bereich(GroesseName::neu("Q"))];
     assert!(matches!(fehler(a), BestesFehler::FreieOhneBereich { .. }));
 
     let mut a = kran();
-    a.frei = vec![GroesseName::neu("sig_y")];
+    a.optimiert = vec![Optimiert::ohne_bereich(GroesseName::neu("sig_y"))];
     assert!(
         matches!(
             fehler(a.clone()),
@@ -403,12 +411,12 @@ fn fehler_des_baus() {
         frage: f,
         ziel: GroesseName::neu("sigH1"),
         richtung: Zielrichtung::Kleinstes,
-        frei: vec![GroesseName::neu("bw")],
+        optimiert: vec![Optimiert::ohne_bereich(GroesseName::neu("bw"))],
         lastfaelle: vec![],
     };
     let e = fehler(a);
     assert!(matches!(e, BestesFehler::FreieOhneBereich { .. }), "{e:?}");
-    assert!(e.to_string().contains("bw hat keinen Bereich"));
+    assert!(e.to_string().contains("Suchbereich für bw angeben"), "{e}");
 
     // Diskret: n_R ist ganz.
     let f = frage(
@@ -430,7 +438,7 @@ fn fehler_des_baus() {
         frage: f,
         ziel: GroesseName::neu("K"),
         richtung: Zielrichtung::Kleinstes,
-        frei: vec![GroesseName::neu("n_R")],
+        optimiert: vec![Optimiert::ohne_bereich(GroesseName::neu("n_R"))],
         lastfaelle: vec![],
     };
     let e = fehler(a);
@@ -441,4 +449,60 @@ fn fehler_des_baus() {
         ),
         "{e:?}"
     );
+}
+
+fn mit_bereich(g: &str, unten: f64, oben: f64) -> Optimiert {
+    Optimiert {
+        groesse: GroesseName::neu(g),
+        suchbereich: Some(Bereich { unten, oben }),
+    }
+}
+
+/// M15c: Suchbereich aus der Frage, Herkunft des Rands und die Fehler des Suchbereichs.
+#[test]
+fn suchbereich_der_frage() {
+    let b = bestand();
+    // Kran, h auf 1 bis 1.3 eingeengt: h endet am oberen Rand aus der Frage.
+    let mut a = kran_anfrage(vec![]);
+    a.optimiert = vec![
+        mit_bereich("h", 1.0, 1.3),
+        Optimiert::ohne_bereich(GroesseName::neu("b")),
+    ];
+    let antwort = b.bestes(&a).unwrap();
+    let bindend = gefunden(&antwort);
+    assert!(
+        bindend.iter().any(|x| matches!(
+            x,
+            Bindend::Rand { groesse, rand: protokoll::Rand::Oben, herkunft: protokoll::Randherkunft::Frage, wert, .. }
+                if groesse.als_str() == "h" && (*wert - 1.3).abs() < 1e-12
+        )),
+        "{bindend:?}"
+    );
+    let h = &antwort.ergebnis.vorschlag().frei[0];
+    assert_eq!(
+        h.am_rand,
+        Some(protokoll::Suchrand {
+            rand: protokoll::Rand::Oben,
+            herkunft: protokoll::Randherkunft::Frage
+        })
+    );
+
+    let fehler = |o: Optimiert| {
+        let mut a = kran_anfrage(vec![]);
+        a.optimiert = vec![o];
+        b.bestes(&a).unwrap_err()
+    };
+    assert!(matches!(
+        fehler(mit_bereich("h", 5.0, 6.0)),
+        BestesFehler::SuchbereichAusserhalbModell { modell: Bereich { unten, oben }, .. }
+            if unten == 0.3 && oben == 3.0
+    ));
+    assert!(matches!(
+        fehler(mit_bereich("h", 1.3, 1.0)),
+        BestesFehler::SuchbereichUngueltig { .. }
+    ));
+    assert!(matches!(
+        fehler(mit_bereich("h", -1.0, 1.0)),
+        BestesFehler::SuchbereichNichtPositiv { .. }
+    ));
 }

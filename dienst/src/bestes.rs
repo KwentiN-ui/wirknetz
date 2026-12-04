@@ -6,11 +6,12 @@ use std::time::{Duration, Instant};
 
 use protokoll::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, FrageFehler,
-    Freiwert, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand, Verletzt,
-    Vorschlag, Vorschlagsnachweis, Zielrichtung,
+    Freiwert, GroesseName, Guete, Kennung, Loesbarkeitsgrenze, Nachweiswert, Rand, Randherkunft,
+    Suchrand, Verletzt, Vorschlag, Vorschlagsnachweis, Zielrichtung,
 };
 use wirknetz_kern::{
-    Belegung, GepruefteFrage, GroesseId, Lastfall, Ort, Suche, Suchort, Suchstand, Ziel, lies_zahl,
+    Belegung, BestesFrage, GepruefteFrage, GroesseId, Lastfall, Ort, Suchbereich, Suche, Suchort,
+    Suchstand, Variiert, Ziel, lies_zahl,
 };
 
 use crate::bestand::Bestand;
@@ -59,15 +60,30 @@ impl Bestand {
             },
         };
         let frei = anfrage
-            .frei
+            .optimiert
             .iter()
-            .map(&id)
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|o| {
+                let suchbereich = o
+                    .suchbereich
+                    .map(|b| {
+                        Suchbereich::neu(b.unten, b.oben).map_err(|_| {
+                            BestesFehler::SuchbereichUngueltig {
+                                groesse: o.groesse.clone(),
+                                suchbereich: b,
+                            }
+                        })
+                    })
+                    .transpose()?;
+                Ok(Variiert {
+                    groesse: id(&o.groesse)?,
+                    suchbereich,
+                })
+            })
+            .collect::<Result<Vec<_>, BestesFehler>>()?;
         let mut t = Uebersetzer::neu(geladen, &geprueft);
         // Das Ziel steht im Verzeichnis, auch eine Zusatzgröße.
         t.g(ziel.groesse).map_err(frage_fehler)?;
-        let mut frage =
-            wirknetz_kern::BestesFrage::neu(&geprueft, ziel, &frei, belegung).map_err(fehler)?;
+        let mut frage = BestesFrage::neu(&geprueft, ziel, &frei, belegung).map_err(fehler)?;
         let (namen, lastfaelle) = lastfaelle(anfrage, &id)?;
         if !anfrage.lastfaelle.is_empty() {
             frage = frage.mit_lastfaellen(lastfaelle).map_err(fehler)?;
@@ -88,6 +104,7 @@ impl Bestand {
         let mut b = Bau {
             t: &mut t,
             geprueft: &geprueft,
+            frage: &frage,
             namen: &namen,
             start: &start,
             start_verletzt: &start_verletzt,
@@ -171,6 +188,27 @@ fn schaerfe(w: Nachweiswert) -> f64 {
     }
 }
 
+fn herkunft(h: wirknetz_kern::Randherkunft) -> Randherkunft {
+    match h {
+        wirknetz_kern::Randherkunft::Modell => Randherkunft::Modell,
+        wirknetz_kern::Randherkunft::Frage => Randherkunft::Frage,
+    }
+}
+
+fn bereich(b: wirknetz_kern::Bereich) -> protokoll::Bereich {
+    protokoll::Bereich {
+        unten: b.untere(),
+        oben: b.obere(),
+    }
+}
+
+fn suchbereich(b: Suchbereich) -> protokoll::Bereich {
+    protokoll::Bereich {
+        unten: b.untere(),
+        oben: b.obere(),
+    }
+}
+
 fn rand(r: wirknetz_kern::Rand) -> Rand {
     match r {
         wirknetz_kern::Rand::Unten => Rand::Unten,
@@ -182,6 +220,7 @@ fn rand(r: wirknetz_kern::Rand) -> Rand {
 struct Bau<'a, 'g> {
     t: &'a mut Uebersetzer<'g>,
     geprueft: &'a GepruefteFrage<'a>,
+    frage: &'a BestesFrage<'a, 'a>,
     namen: &'a [String],
     start: &'a Suchort,
     start_verletzt: &'a [wirknetz_kern::Verletzt],
@@ -217,19 +256,15 @@ impl Bau<'_, '_> {
     ) -> Result<Vorschlag, BestesFehler> {
         let mut frei = Vec::with_capacity(ort.frei().len());
         for (&(g, nachher), &(_, vorher)) in ort.frei().iter().zip(self.start.frei()) {
-            let am_rand = self
-                .geprueft
-                .groesse(g)
-                .and_then(wirknetz_kern::Groesse::bereich)
-                .and_then(|b| {
-                    let nah = |r: f64| (nachher - r).abs() <= 1e-9 * r.abs().max(1e-300);
-                    if nah(b.untere()) {
-                        Some(Rand::Unten)
-                    } else if nah(b.obere()) {
-                        Some(Rand::Oben)
-                    } else {
-                        None
-                    }
+            let nah = |r: f64| (nachher - r).abs() <= 1e-9 * r.abs().max(1e-300);
+            let am_rand = [wirknetz_kern::Rand::Unten, wirknetz_kern::Rand::Oben]
+                .into_iter()
+                .find_map(|r| {
+                    let (x, h) = self.frage.grenze(g, r)?;
+                    nah(x).then(|| Suchrand {
+                        rand: rand(r),
+                        herkunft: herkunft(h),
+                    })
                 });
             frei.push(Freiwert {
                 groesse: self.g(g)?,
@@ -303,20 +338,13 @@ impl Bau<'_, '_> {
                 groesse,
                 rand: r,
                 preis,
-                // Kommt mit dem Suchbereich in Teil 2 von M15c ins Protokoll.
-                herkunft: _,
+                herkunft: h,
             } => {
-                let bereich = self
-                    .geprueft
-                    .groesse(*groesse)
-                    .and_then(wirknetz_kern::Groesse::bereich);
-                let wert = bereich.map_or(f64::NAN, |b| match r {
-                    wirknetz_kern::Rand::Unten => b.untere(),
-                    wirknetz_kern::Rand::Oben => b.obere(),
-                });
+                let wert = self.frage.grenze(*groesse, *r).map_or(f64::NAN, |(x, _)| x);
                 Bindend::Rand {
                     groesse: self.g(*groesse)?,
                     rand: rand(*r),
+                    herkunft: herkunft(*h),
                     wert,
                     preis: einfluss(*preis),
                 }
@@ -368,11 +396,22 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         K::NachweisAmArbeitspunkt(e) => BestesFehler::NachweisAmArbeitspunkt {
             text: e.to_string(),
         },
-        // Der Dienst gibt noch keinen Suchbereich weiter (Teil 2 von M15c).
-        e @ (K::SuchbereichDoppelt { .. }
-        | K::SuchbereichNichtPositiv { .. }
-        | K::SuchbereichAusserhalbModell { .. }) => BestesFehler::Intern {
-            text: e.to_string(),
+        K::SuchbereichDoppelt { name } => BestesFehler::SuchbereichDoppelt { groesse: g(name) },
+        K::SuchbereichNichtPositiv {
+            name,
+            suchbereich: s,
+        } => BestesFehler::SuchbereichNichtPositiv {
+            groesse: g(name),
+            suchbereich: suchbereich(s),
+        },
+        K::SuchbereichAusserhalbModell {
+            name,
+            suchbereich: s,
+            modell,
+        } => BestesFehler::SuchbereichAusserhalbModell {
+            groesse: g(name),
+            suchbereich: suchbereich(s),
+            modell: bereich(modell),
         },
         K::KeinLastfall => BestesFehler::Intern {
             text: "keine Lastfälle".to_owned(),

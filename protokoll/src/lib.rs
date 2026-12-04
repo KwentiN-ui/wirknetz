@@ -36,8 +36,9 @@ pub use antwort::{
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
-    Guete, LASTFALL_SCHLUESSEL, Lastfall, Loesbarkeitsgrenze, SUCHE_SCHLUESSEL, Suchvorgabe,
-    VARIIERT_SCHLUESSEL, Verletzt, Vorschlag, Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
+    Guete, LASTFALL_SCHLUESSEL, Lastfall, Loesbarkeitsgrenze, Optimiert, Randherkunft,
+    SUCHE_SCHLUESSEL, Suchrand, Suchvorgabe, VARIIERT_SCHLUESSEL, Verletzt, Vorschlag,
+    Vorschlagsnachweis, ZIEL_SCHLUESSEL, Zielrichtung,
 };
 pub use bild::{
     BildAnfrage, BildRolle, Blockbild, KATALOG_ZEILEN_BILD, Kante, Kasten, Knoten, KnotenArt,

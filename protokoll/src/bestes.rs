@@ -1,9 +1,10 @@
 //! Frageart "Bestes": lokale Optimierung vom Arbeitspunkt aus. Die Optimierung ist die
-//! gewöhnliche Frage mit einem Ziel und freien Größen; ihr Ergebnis ist ein Vorschlag für
-//! einen neuen Arbeitspunkt, der nichts ändert, bis man ihn übernimmt.
+//! gewöhnliche Frage mit einem Ziel und optimierten Größen; ihr Ergebnis ist ein Vorschlag
+//! für einen neuen Arbeitspunkt, der nichts ändert, bis man ihn übernimmt.
 //!
-//! In der Adresse: `ziel=m_ges:kleinstes`, je freie Größe `variiert=h` (der Schlüssel
-//! `frei` gehört der Rolle [`crate::Rolle::Frei`]), je Lastfall
+//! In der Adresse: `ziel=m_ges:kleinstes`, je optimierte Größe `variiert=h` oder mit
+//! Suchbereich `variiert=L:0.1..0.4` (der Schlüssel `frei` gehört der Rolle
+//! [`crate::Rolle::Frei`]), je Lastfall
 //! `lastfall=schwer:Q=20000,L=28`, und `suche=1`, solange der Vorschlag gezeigt wird.
 
 use std::fmt;
@@ -11,13 +12,14 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Blockkennung, Einfluss, FallName, Frage, FrageFehler, GroesseName, Nachweiswert, Rand,
+    Bereich, Blockkennung, Einfluss, FallName, Frage, FrageFehler, GroesseName, Nachweiswert, Rand,
     Verzeichnis,
 };
 
 /// Schlüssel des Ziels im Abfrageteil, Wert `Größe:kleinstes` oder `Größe:groesstes`.
 pub const ZIEL_SCHLUESSEL: &str = "ziel";
-/// Schlüssel einer freien Größe der Suche (mehrfach).
+/// Schlüssel einer optimierten Größe der Suche (mehrfach), Wert `Größe` oder
+/// `Größe:von..bis`.
 pub const VARIIERT_SCHLUESSEL: &str = "variiert";
 /// Schlüssel eines Lastfalls (mehrfach), Wert `Name:Größe=Wert,Größe=Wert`.
 pub const LASTFALL_SCHLUESSEL: &str = "lastfall";
@@ -67,7 +69,7 @@ impl fmt::Display for Zielrichtung {
     }
 }
 
-/// Ein benannter Lastfall: Werte bekannter, nicht freier Größen, die vom Arbeitspunkt
+/// Ein benannter Lastfall: Werte bekannter, nicht optimierter Größen, die vom Arbeitspunkt
 /// abweichen. Werte als Text wie eingegeben.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Lastfall {
@@ -114,14 +116,63 @@ impl Lastfall {
     }
 }
 
-/// Was die Suche will: Ziel, Richtung, freie Größen, Lastfälle. Steht in der Adresse
+/// Eine Größe, die die Suche verändern darf, mit ihrem Suchbereich aus der Frage. Ohne
+/// Suchbereich gilt der Bereich im Modell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Optimiert {
+    /// Die Größe, bekannt in der Frage.
+    pub groesse: GroesseName,
+    /// Wie weit die Suche gehen darf; wird im Kern geprüft.
+    pub suchbereich: Option<Bereich>,
+}
+
+impl Optimiert {
+    /// Ohne Suchbereich.
+    #[must_use]
+    pub fn ohne_bereich(groesse: GroesseName) -> Self {
+        Self {
+            groesse,
+            suchbereich: None,
+        }
+    }
+
+    /// Wert in der Adresse: `L` oder `L:0.1..0.4`.
+    #[must_use]
+    pub fn als_wert(&self) -> String {
+        match self.suchbereich {
+            None => self.groesse.to_string(),
+            Some(b) => format!("{}:{}..{}", self.groesse, b.unten, b.oben),
+        }
+    }
+
+    /// Aus dem Wert in der Adresse; `None` ohne Namen. Ein unlesbarer Bereich zählt als
+    /// keiner.
+    #[must_use]
+    pub fn aus_wert(w: &str) -> Option<Self> {
+        let (name, rest) = w.split_once(':').unwrap_or((w, ""));
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let suchbereich = rest.split_once("..").and_then(|(u, o)| {
+            let (unten, oben) = (u.trim().parse::<f64>().ok()?, o.trim().parse::<f64>().ok()?);
+            (unten.is_finite() && oben.is_finite()).then_some(Bereich { unten, oben })
+        });
+        Some(Self {
+            groesse: GroesseName::neu(name),
+            suchbereich,
+        })
+    }
+}
+
+/// Was die Suche will: Ziel, Richtung, optimierte Größen, Lastfälle. Steht in der Adresse
 /// neben der Frage.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Suchvorgabe {
     /// Ziel und Richtung; ohne Ziel ist die Frage gewöhnlich.
     pub ziel: Option<(GroesseName, Zielrichtung)>,
-    /// Freie Größen in der Reihenfolge der Angabe.
-    pub frei: Vec<GroesseName>,
+    /// Optimierte Größen in der Reihenfolge der Angabe, je höchstens einmal.
+    pub optimiert: Vec<Optimiert>,
     /// Weitere Lastfälle nach dem Arbeitspunkt.
     pub lastfaelle: Vec<Lastfall>,
 }
@@ -142,9 +193,10 @@ impl Suchvorgabe {
                     });
                 }
                 VARIIERT_SCHLUESSEL => {
-                    let g = GroesseName::neu(w.trim());
-                    if !w.trim().is_empty() && !v.frei.contains(&g) {
-                        v.frei.push(g);
+                    if let Some(o) = Optimiert::aus_wert(w)
+                        && !v.optimiert.iter().any(|x| x.groesse == o.groesse)
+                    {
+                        v.optimiert.push(o);
                     }
                 }
                 LASTFALL_SCHLUESSEL => v.lastfaelle.extend(Lastfall::aus_wert(w)),
@@ -162,9 +214,9 @@ impl Suchvorgabe {
             paare.push((ZIEL_SCHLUESSEL, format!("{g}:{}", r.als_wort())));
         }
         paare.extend(
-            self.frei
+            self.optimiert
                 .iter()
-                .map(|g| (VARIIERT_SCHLUESSEL, g.to_string())),
+                .map(|o| (VARIIERT_SCHLUESSEL, o.als_wert())),
         );
         paare.extend(
             self.lastfaelle
@@ -176,7 +228,7 @@ impl Suchvorgabe {
 }
 
 /// Anfrage nach dem Besten: die gewöhnliche Frage und die Vorgabe der Suche.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BestesAnfrage {
     /// Die Frage; ihre Belegung ist der Arbeitspunkt.
     pub frage: Frage,
@@ -184,13 +236,31 @@ pub struct BestesAnfrage {
     pub ziel: GroesseName,
     /// Kleinstes oder größtes.
     pub richtung: Zielrichtung,
-    /// Freie Größen, bekannt in der Frage.
-    pub frei: Vec<GroesseName>,
+    /// Optimierte Größen, bekannt in der Frage, je mit Suchbereich.
+    pub optimiert: Vec<Optimiert>,
     /// Weitere Lastfälle; der Arbeitspunkt gilt immer als erster.
     pub lastfaelle: Vec<Lastfall>,
 }
 
-/// Eine freie Größe vor und nach der Suche.
+/// Woher ein Rand der Suche stammt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Randherkunft {
+    /// Aus dem Bereich der Größe im Modell.
+    Modell,
+    /// Aus dem Suchbereich der Frage.
+    Frage,
+}
+
+/// Ein Rand der Suche, an dem eine optimierte Größe liegt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Suchrand {
+    /// Welcher Rand.
+    pub rand: Rand,
+    /// Woher er stammt.
+    pub herkunft: Randherkunft,
+}
+
+/// Eine optimierte Größe vor und nach der Suche.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Freiwert {
     /// Die Größe.
@@ -199,8 +269,8 @@ pub struct Freiwert {
     pub vorher: f64,
     /// Wert am Vorschlag.
     pub nachher: f64,
-    /// Rand ihres Bereichs, an dem sie am Vorschlag liegt.
-    pub am_rand: Option<Rand>,
+    /// Rand der Suche, an dem sie am Vorschlag liegt.
+    pub am_rand: Option<Suchrand>,
 }
 
 /// Stand eines Nachweises am Vorschlag im maßgebenden Lastfall.
@@ -232,7 +302,7 @@ impl fmt::Display for Guete {
 /// Ort eines Ergebnisses: freie Größen, Ziel vorher und nachher, Aufwand, Nachweise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Vorschlag {
-    /// Die freien Größen.
+    /// Die optimierten Größen.
     pub frei: Vec<Freiwert>,
     /// Ziel am Arbeitspunkt.
     pub ziel_vorher: f64,
@@ -278,12 +348,14 @@ pub enum Bindend {
         /// Einfluss der Grenze auf das Ziel.
         preis: Einfluss,
     },
-    /// Eine freie Größe am Rand ihres Bereichs; Preis: Einfluss des Rands auf das Ziel.
+    /// Eine optimierte Größe am Rand der Suche; Preis: Einfluss des Rands auf das Ziel.
     Rand {
-        /// Die freie Größe.
+        /// Die optimierte Größe.
         groesse: GroesseName,
         /// Welcher Rand.
         rand: Rand,
+        /// Ob der Rand aus dem Modell oder aus dem Suchbereich der Frage stammt.
+        herkunft: Randherkunft,
         /// Wert des Rands.
         wert: f64,
         /// Einfluss des Rands auf das Ziel.
@@ -396,8 +468,37 @@ pub enum BestesFehler {
         /// Die Größe.
         groesse: GroesseName,
     },
-    /// Eine freie Größe hat keinen Bereich.
+    /// Eine optimierte Größe hat weder einen Bereich im Modell noch einen Suchbereich.
     FreieOhneBereich {
+        /// Die Größe.
+        groesse: GroesseName,
+    },
+    /// Ein Suchbereich ist keiner: eine Grenze nicht endlich oder „von“ nicht kleiner als
+    /// „bis“.
+    SuchbereichUngueltig {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Der Suchbereich.
+        suchbereich: Bereich,
+    },
+    /// Der Suchbereich einer positiven Größe reicht bis null oder darunter.
+    SuchbereichNichtPositiv {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Der Suchbereich.
+        suchbereich: Bereich,
+    },
+    /// Suchbereich und Bereich im Modell haben keinen gemeinsamen Teil.
+    SuchbereichAusserhalbModell {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Der Suchbereich.
+        suchbereich: Bereich,
+        /// Der Bereich im Modell.
+        modell: Bereich,
+    },
+    /// Eine Größe ist mit verschiedenen Suchbereichen genannt.
+    SuchbereichDoppelt {
         /// Die Größe.
         groesse: GroesseName,
     },
@@ -469,29 +570,64 @@ impl fmt::Display for BestesFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Frage(e) => write!(f, "{e}"),
-            Self::KeineFreieGroesse => {
-                f.write_str("Keine freie Größe: Setze den Haken „frei“ an einer bekannten Größe.")
-            }
+            Self::KeineFreieGroesse => f.write_str(
+                "Keine optimierte Größe: Setze den Haken „optimieren“ an einer bekannten Größe.",
+            ),
             Self::ZielNichtGesucht { ziel } => {
                 write!(f, "Das Ziel {ziel} ist keine gesuchte Größe der Frage.")
             }
             Self::FreieNichtBekannt { groesse } => {
                 write!(
                     f,
-                    "{groesse} ist frei, aber keine bekannte Größe der Frage."
+                    "{groesse} soll optimiert werden, ist aber keine bekannte Größe der Frage."
                 )
             }
             Self::FreieOhneBereich { groesse } => write!(
                 f,
-                "{groesse} hat keinen Bereich; eine freie Größe braucht einen, damit die Suche \
-                 weiß, wie weit sie gehen darf."
+                "Suchbereich für {groesse} angeben: Das Modell nennt keinen Bereich, und die \
+                 Suche muss wissen, wie weit sie gehen darf."
             ),
+            Self::SuchbereichUngueltig {
+                groesse,
+                suchbereich,
+            } => write!(
+                f,
+                "Der Suchbereich von {groesse} ({} bis {}) ist keiner: „von“ muss kleiner als \
+                 „bis“ sein.",
+                suchbereich.unten, suchbereich.oben
+            ),
+            Self::SuchbereichNichtPositiv {
+                groesse,
+                suchbereich,
+            } => write!(
+                f,
+                "Der Suchbereich von {groesse} ({} bis {}) reicht bis null oder darunter; \
+                 {groesse} ist positiv, „von“ muss größer als null sein.",
+                suchbereich.unten, suchbereich.oben
+            ),
+            Self::SuchbereichAusserhalbModell {
+                groesse,
+                suchbereich,
+                modell,
+            } => write!(
+                f,
+                "Der Suchbereich von {groesse} ({} bis {}) liegt außerhalb des Bereichs im \
+                 Modell ({} bis {}); dort gilt das Modell nicht.",
+                suchbereich.unten, suchbereich.oben, modell.unten, modell.oben
+            ),
+            Self::SuchbereichDoppelt { groesse } => {
+                write!(f, "{groesse} ist mit verschiedenen Suchbereichen genannt.")
+            }
             Self::FreieDiskret { groesse } => write!(
                 f,
                 "{groesse} ist diskret; diskrete Größen sucht die Optimierung noch nicht."
             ),
             Self::ZielOhneFreie { ziel } => {
-                write!(f, "Das Ziel {ziel} hängt von keiner freien Größe ab.")
+                write!(
+                    f,
+                    "Das Ziel {ziel} hängt von keiner optimierten Größe ab; optimiere eine \
+                     Größe, die auf {ziel} wirkt."
+                )
             }
             Self::UnterStaerke { bloecke } => {
                 let namen = bloecke
@@ -514,8 +650,8 @@ impl fmt::Display for BestesFehler {
             }
             Self::LastfallBelegtFreie { lastfall, groesse } => write!(
                 f,
-                "Lastfall {lastfall} belegt die freie Größe {groesse}; ein Lastfall ändert nur \
-                 bekannte, nicht freie Größen."
+                "Lastfall {lastfall} belegt die optimierte Größe {groesse}; ein Lastfall ändert \
+                 nur bekannte, nicht optimierte Größen."
             ),
             Self::LastfallBelegtUnbekannte { lastfall, groesse } => write!(
                 f,
@@ -551,7 +687,16 @@ mod tests {
     fn vorgabe_hin_und_zurueck() {
         let v = Suchvorgabe {
             ziel: Some((GroesseName::neu("m_ges"), Zielrichtung::Kleinstes)),
-            frei: vec![GroesseName::neu("h"), GroesseName::neu("b")],
+            optimiert: vec![
+                Optimiert::ohne_bereich(GroesseName::neu("h")),
+                Optimiert {
+                    groesse: GroesseName::neu("L"),
+                    suchbereich: Some(Bereich {
+                        unten: 0.1,
+                        oben: 0.4,
+                    }),
+                },
+            ],
             lastfaelle: vec![Lastfall {
                 name: "schwer".into(),
                 werte: vec![
@@ -562,6 +707,8 @@ mod tests {
         };
         let paare = v.als_abfrage();
         assert!(paare.contains(&("ziel", "m_ges:kleinstes".to_owned())));
+        assert!(paare.contains(&("variiert", "h".to_owned())));
+        assert!(paare.contains(&("variiert", "L:0.1..0.4".to_owned())));
         assert!(paare.contains(&("lastfall", "schwer:Q=20000,L=28".to_owned())));
         let zurueck = Suchvorgabe::aus_abfrage(paare.iter().map(|(k, w)| (*k, w.as_str())));
         assert_eq!(zurueck, v);
@@ -570,12 +717,26 @@ mod tests {
             None
         );
         assert_eq!(Lastfall::aus_wert(":Q=1"), None);
+        // Alte Adressen ohne Bereich, unlesbarer Bereich zählt als keiner, doppelt einmal.
+        let alt = Suchvorgabe::aus_abfrage([
+            ("variiert", "h"),
+            ("variiert", "b:x..1"),
+            ("variiert", "h:1..2"),
+        ]);
+        assert_eq!(
+            alt.optimiert,
+            ["h", "b"].map(|g| Optimiert::ohne_bereich(GroesseName::neu(g)))
+        );
         assert_eq!(Lastfall::aus_wert("leer").map(|l| l.werte.len()), Some(0));
     }
 
     #[test]
     fn jeder_fehler_ist_ein_satz() {
         let g = || GroesseName::neu("h");
+        let sb = || Bereich {
+            unten: 0.1,
+            oben: 0.4,
+        };
         let ff = FrageFehler::Intern { text: "x.".into() };
         let fehler = [
             BestesFehler::Frage(Box::new(ff.clone())),
@@ -583,6 +744,20 @@ mod tests {
             BestesFehler::ZielNichtGesucht { ziel: g() },
             BestesFehler::FreieNichtBekannt { groesse: g() },
             BestesFehler::FreieOhneBereich { groesse: g() },
+            BestesFehler::SuchbereichUngueltig {
+                groesse: g(),
+                suchbereich: sb(),
+            },
+            BestesFehler::SuchbereichNichtPositiv {
+                groesse: g(),
+                suchbereich: sb(),
+            },
+            BestesFehler::SuchbereichAusserhalbModell {
+                groesse: g(),
+                suchbereich: sb(),
+                modell: sb(),
+            },
+            BestesFehler::SuchbereichDoppelt { groesse: g() },
             BestesFehler::FreieDiskret { groesse: g() },
             BestesFehler::ZielOhneFreie { ziel: g() },
             BestesFehler::UnterStaerke { bloecke: vec![] },
@@ -640,7 +815,10 @@ mod tests {
                 groesse: g(),
                 vorher: 1.2,
                 nachher: 1.5,
-                am_rand: Some(Rand::Oben),
+                am_rand: Some(Suchrand {
+                    rand: Rand::Oben,
+                    herkunft: Randherkunft::Frage,
+                }),
             }],
             ziel_vorher: 5990.0,
             ziel_nachher: 4991.0,
@@ -668,6 +846,7 @@ mod tests {
             Bindend::Rand {
                 groesse: g(),
                 rand: Rand::Oben,
+                herkunft: Randherkunft::Modell,
                 wert: 1.5,
                 preis,
             },
@@ -724,7 +903,13 @@ mod tests {
             frage: Frage::leer(crate::ModellName::neu("kran")),
             ziel: GroesseName::neu("m_ges"),
             richtung: Zielrichtung::Kleinstes,
-            frei: vec![g()],
+            optimiert: vec![Optimiert {
+                groesse: g(),
+                suchbereich: Some(Bereich {
+                    unten: 1.0,
+                    oben: 1.3,
+                }),
+            }],
             lastfaelle: vec![Lastfall {
                 name: "schwer".into(),
                 werte: vec![(GroesseName::neu("Q"), "16000".into())],
