@@ -14,7 +14,7 @@
 // Zeilenenden: Der Text behält die Zeilenenden der Datei (\r\n oder \n), weil der Editor
 // mit dem Trenner der Datei liest und schreibt.
 
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState, EditorSelection, Compartment } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -24,13 +24,42 @@ import {
   drawSelection,
   hoverTooltip,
 } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language";
+import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
+import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit } from "@codemirror/language";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
 
 const PAUSE_MS = 400;
+const TABWEITE = 4;
+
+// Tab fügt an der Schreibmarke Leerzeichen bis zur nächsten Tabstelle ein (die Modelle
+// sind mit Leerzeichen ausgerichtet); nur eine Auswahl über mehrere Zeilen rückt die
+// Zeilen ein. Shift+Tab rückt die Zeilen aus.
+function tabEinfuegen(view) {
+  const { state } = view;
+  if (state.readOnly) return false;
+  const mehrzeilig = state.selection.ranges.some(
+    (r) => state.doc.lineAt(r.from).number !== state.doc.lineAt(r.to).number,
+  );
+  if (mehrzeilig) return indentMore(view);
+  view.dispatch(
+    state.changeByRange((r) => {
+      const zeile = state.doc.lineAt(r.from);
+      const spalte = r.from - zeile.from;
+      const leer = " ".repeat(TABWEITE - (spalte % TABWEITE));
+      return {
+        changes: { from: r.from, to: r.to, insert: leer },
+        range: EditorSelection.cursor(r.from + leer.length),
+      };
+    }),
+    { scrollIntoView: true, userEvent: "input" },
+  );
+  return true;
+}
+const tabTasten = [
+  { key: "Tab", run: tabEinfuegen, shift: indentLess },
+];
 
 const SCHLUESSEL = new Set([
   "groesse", "auswahl", "katalog", "block", "faelle", "stufen", "kennlinie", "teil",
@@ -147,8 +176,9 @@ function erzeuge(gast) {
         highlightSelectionMatches(),
         hinweis,
         zuhoeren,
-        EditorState.tabSize.of(4),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+        EditorState.tabSize.of(TABWEITE),
+        indentUnit.of(" ".repeat(TABWEITE)),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...tabTasten]),
       ],
     });
 

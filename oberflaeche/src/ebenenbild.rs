@@ -577,24 +577,55 @@ fn Lagebild(
     let feld = NodeRef::<leptos::html::Div>::new();
     let zug = StoredValue::new(None::<(f64, f64, Sicht)>);
     let gefenstert = fenster.get_untracked().is_some();
-    // Beim ersten Zeichnen: die ganze Lage ins Feld, höchstens Maßstab 1.
-    {
-        let (breite, hoehe) = (lage.breite, lage.hoehe);
-        Effect::new(move |_| {
-            if gefenstert {
+    // Die ganze Lage ins Feld einpassen und mittig legen. Solange der Nutzer die Sicht
+    // nicht selbst verschoben oder gezoomt hat, passt jede Größenänderung des Felds neu
+    // ein; so stimmt das Bild auch, wenn es in einem verborgenen Reiter entstand.
+    let angefasst = StoredValue::new(false);
+    let einpassen = {
+        let (breite, hoehe) = (lage.breite.max(1.0), lage.hoehe.max(1.0));
+        move || {
+            let Some(f) = feld.get_untracked() else {
+                return;
+            };
+            let r = f.get_bounding_client_rect();
+            if r.width() < 1.0 || r.height() < 1.0 {
                 return;
             }
-            if let Some(f) = feld.get() {
-                let r = f.get_bounding_client_rect();
-                let m = (r.width() / breite).min(r.height() / hoehe).clamp(0.1, 1.0);
-                sicht.set(Sicht {
-                    x: 0.0,
-                    y: 0.0,
-                    massstab: m,
-                });
+            let rand = 12.0;
+            let m = ((r.width() - 2.0 * rand) / breite)
+                .min((r.height() - 2.0 * rand) / hoehe)
+                .clamp(0.05, 1.5);
+            sicht.set(Sicht {
+                x: (r.width() - breite * m) / 2.0,
+                y: (r.height() - hoehe * m) / 2.0,
+                massstab: m,
+            });
+        }
+    };
+    Effect::new(move |_| {
+        use web_sys::wasm_bindgen::JsCast as _;
+        use web_sys::wasm_bindgen::closure::Closure;
+        if gefenstert {
+            return;
+        }
+        let Some(f) = feld.get() else {
+            return;
+        };
+        let rueckruf = Closure::<dyn FnMut()>::new(move || {
+            if !angefasst.get_value() {
+                einpassen();
             }
         });
-    }
+        let Ok(beobachter) = web_sys::ResizeObserver::new(rueckruf.as_ref().unchecked_ref()) else {
+            return;
+        };
+        beobachter.observe(&f);
+        let halten = send_wrapper::SendWrapper::new((beobachter, rueckruf));
+        on_cleanup(move || {
+            let (beobachter, _rueckruf) = halten.take();
+            beobachter.disconnect();
+        });
+    });
     let unsichtbar = {
         let l = lage.clone();
         move |i: usize| -> bool {
@@ -602,6 +633,26 @@ fn Lagebild(
             (bloecke_aus.get() && matches!(el, Some(Ebenenelement::Block(_))))
                 || (innen_aus.get() && ist_innen(&l, i))
         }
+    };
+    // Der gewählte Knoten und seine direkten Nachbarn über Verbindungen.
+    let gewaehlt_bei = {
+        let wahlen: Vec<Wahl> = lage.knoten.iter().map(|k| Wahl::von(&k.element)).collect();
+        Memo::new(move |_| {
+            wahl.with(|w| w.as_ref().and_then(|w| wahlen.iter().position(|m| m == w)))
+        })
+    };
+    let nachbarn: std::sync::Arc<Vec<Vec<usize>>> = {
+        let mut n = vec![Vec::new(); lage.knoten.len()];
+        for v in &lage.verbindungen {
+            let (a, b) = (v.a.stelle(), v.b.stelle());
+            if let Some(l) = n.get_mut(a) {
+                l.push(b);
+            }
+            if let Some(l) = n.get_mut(b) {
+                l.push(a);
+            }
+        }
+        std::sync::Arc::new(n)
     };
     let linien = lage
         .verbindungen
@@ -621,7 +672,12 @@ fn Lagebild(
             let (ia, ib) = (v.a.stelle(), v.b.stelle());
             let weg = unsichtbar.clone();
             Some(view! {
-                <polyline class=klasse points=zug.join(" ") class:weg=move || weg(ia) || weg(ib)/>
+                <polyline
+                    class=klasse
+                    points=zug.join(" ")
+                    class:weg=move || weg(ia) || weg(ib)
+                    class:nah=move || gewaehlt_bei.get().is_some_and(|g| g == ia || g == ib)
+                />
             })
         })
         .collect_view();
@@ -630,12 +686,13 @@ fn Lagebild(
         .iter()
         .filter_map(|s| {
             let k = lage.knoten(s.innen)?;
+            let innen = s.innen.stelle();
             let (x0, y0) = mitte(&k.kasten);
             let (x1, y1) = mitte(&s.aussen);
             let laenge = (x1 - x0).hypot(y1 - y0).max(1.0);
             let weit = (k.kasten.breite.max(k.kasten.hoehe)) / 2.0 + 30.0;
             Some(view! {
-                <line class="stummel" x1=x0 y1=y0 x2=x0 + (x1 - x0) / laenge * weit y2=y0 + (y1 - y0) / laenge * weit/>
+                <line class="stummel" class:nah=move || gewaehlt_bei.get() == Some(innen) x1=x0 y1=y0 x2=x0 + (x1 - x0) / laenge * weit y2=y0 + (y1 - y0) / laenge * weit/>
             })
         })
         .collect_view();
@@ -646,8 +703,14 @@ fn Lagebild(
         .map(|(i, k)| {
             let wert = werte.as_ref().and_then(|w| w.get(&i)).cloned();
             let weg = unsichtbar.clone();
+            let nachbarn = nachbarn.clone();
+            let nah = Signal::derive(move || {
+                gewaehlt_bei
+                    .get()
+                    .is_some_and(|g| g != i && nachbarn.get(g).is_some_and(|l| l.contains(&i)))
+            });
             view! {
-                <Knotenbild knoten=k.clone() wert wahl sicht hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i))/>
+                <Knotenbild knoten=k.clone() wert wahl sicht hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i)) nah/>
             }
         })
         .collect_view();
@@ -664,6 +727,7 @@ fn Lagebild(
             })
             .is_some_and(|e| e.class_list().contains("grund"));
         if ziel_ist_grund {
+            angefasst.set_value(true);
             zug.set_value(Some((
                 f64::from(ev.client_x()),
                 f64::from(ev.client_y()),
@@ -722,6 +786,7 @@ fn Lagebild(
             f64::from(ev.client_x()) - r.left(),
             f64::from(ev.client_y()) - r.top(),
         );
+        angefasst.set_value(true);
         let s = sicht.get_untracked();
         let faktor = (-ev.delta_y() * 0.0015).exp();
         let m = (s.massstab * faktor).clamp(0.05, 4.0);
@@ -734,6 +799,7 @@ fn Lagebild(
     };
     let zoom = move |faktor: f64| {
         move |_| {
+            angefasst.set_value(true);
             let s = sicht.get_untracked();
             sicht.set(Sicht {
                 massstab: (s.massstab * faktor).clamp(0.05, 4.0),
@@ -756,6 +822,9 @@ fn Lagebild(
             <div class="ebene-zoom">
                 <button type="button" title="vergrößern" on:click=zoom(1.25)>"+"</button>
                 <button type="button" title="verkleinern" on:click=zoom(0.8)>"−"</button>
+                {(!gefenstert).then(|| view! {
+                    <button type="button" title="ganzes Bild einpassen" data-einpassen="" on:click=move |_| { angefasst.set_value(false); einpassen(); }>"⤢"</button>
+                })}
             </div>
             {move || hinweis.get().map(|h| view! {
                 <div class="ebene-hinweis" role="tooltip" style=format!("left: {}px; top: {}px;", h.x, h.y)>{h.text}</div>
@@ -807,6 +876,7 @@ fn Knotenbild(
     hinweis: RwSignal<Option<Hinweis>>,
     steuer: Steuer,
     weg: Signal<bool>,
+    nah: Signal<bool>,
 ) -> impl IntoView {
     let k = knoten.kasten;
     let (cx, cy) = mitte(&k);
@@ -940,6 +1010,7 @@ fn Knotenbild(
             class=format!("knoten {art} {wert_klasse}")
             class:gewaehlt=move || gewaehlt.get()
             class:weg=move || weg.get()
+            class:nah=move || nah.get()
             data-element=meine.als_wert()
             on:click=waehle
             on:mouseenter=zeige
