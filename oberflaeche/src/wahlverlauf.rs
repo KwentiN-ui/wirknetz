@@ -73,6 +73,16 @@ impl WahlverlaufStand {
         );
         Self { wahl, ergebnis }
     }
+
+    /// Ob die Adresse einen Verlauf über eine Auswahl wählt.
+    pub(crate) fn gewaehlt(&self) -> bool {
+        self.wahl.with(Option::is_some)
+    }
+
+    /// Die gesuchte Größe des gewählten Verlaufs.
+    pub(crate) fn gesucht(&self) -> Option<GroesseName> {
+        self.wahl.with(|w| w.as_ref().map(|w| w.gesucht.clone()))
+    }
 }
 
 /// Adresse mit dem Verlauf von `gesucht` über `auswahl`, oder ohne ihn bei `None`; ein

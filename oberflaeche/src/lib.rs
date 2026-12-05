@@ -8,6 +8,8 @@
 //! Gesamtzahl.
 
 #![forbid(unsafe_code)]
+// Die Werkbank schachtelt die Frageseite (M18 B5); die Typen ihrer Ansichten werden tief.
+#![recursion_limit = "256"]
 #![warn(missing_docs)]
 
 mod abgleich;
@@ -84,7 +86,7 @@ pub fn App() -> impl IntoView {
                 }>
                     <Route path=StaticSegment("") view=liste::Startseite/>
                     <Route path=(StaticSegment("datei"), WildcardSegment("pfad")) view=werkbank::Werkbankseite/>
-                    <Route path=(StaticSegment("modell"), ParamSegment("name")) view=arbeit::Arbeitsseite/>
+                    <Route path=(StaticSegment("modell"), ParamSegment("name")) view=werkbank::Modellseite/>
                     <Route path=(StaticSegment("modell"), ParamSegment("name"), StaticSegment("abgleich")) view=abgleich::Abgleichseite/>
                 </Routes>
             </main>

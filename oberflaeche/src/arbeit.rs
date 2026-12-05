@@ -1,9 +1,10 @@
-//! Seite `/modell/<name>`: Frage, Antwort, Blockbild. Die Frage steht vollständig im
-//! Abfrageteil der Adresse.
+//! Frage, Antwort, Verlauf und Bild der Frage, seit M18 B5 in der Vorwahl Fragen der
+//! Werkbank (`/modell/<name>` zeigt sie). Die Frage steht vollständig im Abfrageteil der
+//! Adresse.
 
 use leptos::prelude::*;
 use leptos_router::NavigateOptions;
-use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
     Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
@@ -116,84 +117,140 @@ impl ZusatzZeile {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hervor(pub(crate) RwSignal<Option<Blockkennung>>);
 
-/// Die Arbeitsseite.
+type Antwortressource =
+    Resource<Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>>;
+type Bildressource =
+    Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>;
+
+/// Frage, Antwort, Verlauf und Bild der Frage für die Vorwahl Fragen der Werkbank (M18 B5).
+/// Die Werkbank legt ihn einmal an; die Ressourcen und Zusammenhänge liegen so an fester
+/// Stelle der Seite, damit das Hydrieren sie wiederfindet. Außerhalb der Vorwahl Fragen
+/// (`aktiv` falsch) rechnet nichts.
+#[derive(Clone, Copy)]
+pub(crate) struct Fragestand {
+    modell: Memo<ModellName>,
+    frage: Memo<Frage>,
+    stand: Resource<Option<Result<Result<Startdaten, FrageFehler>, ServerFnError>>>,
+    antwort: Antwortressource,
+    bild: Bildressource,
+    bestes: crate::bestes::BestesStand,
+    erkunden: Erkunden,
+    letzter_fehler: Memo<Option<FrageFehler>>,
+}
+
+impl Fragestand {
+    /// Legt Frage, Antwort und alles Aufklappbare an und stellt sie samt diesem Stand als
+    /// Zusammenhang bereit.
+    pub(crate) fn bereitstellen(modell: Memo<ModellName>, aktiv: Memo<bool>) {
+        let abfrage = use_query_map();
+        let frage = Memo::new(move |_| abfrage.with(|q| api::frage_aus(&modell.get(), q)));
+        // Mit Frage: nur, solange die Vorwahl Fragen gilt.
+        let gefragt = Memo::new(move |_| {
+            let f = frage.get();
+            (aktiv.get() && f.sucht_etwas()).then_some(f)
+        });
+
+        // Angaben zu den Größen der Adresse werden nur beim Öffnen des Modells geladen;
+        // danach führt die Seite die Tabelle selbst.
+        let stand = Resource::new(
+            move || (modell.get(), aktiv.get()),
+            move |(_, aktiv)| async move {
+                if aktiv {
+                    Some(api::arbeitsstand(frage.get_untracked()).await)
+                } else {
+                    None
+                }
+            },
+        );
+        let antwort = Resource::new(
+            move || gefragt.get(),
+            |f| async move {
+                match f {
+                    Some(f) => Some(api::frage_stellen(f).await),
+                    None => None,
+                }
+            },
+        );
+        provide_context(Hervor(RwSignal::new(None)));
+        provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
+        provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
+        // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
+        let wahl = Memo::new(move |_| {
+            abfrage.with(|q| {
+                q.get_str(VERLAUF_SCHLUESSEL)
+                    .and_then(VerlaufWahl::aus_wert)
+            })
+        });
+        let spanne = Memo::new(move |_| abfrage.with(crate::verlauf::spanne_aus));
+        let ergebnis = Resource::new(
+            move || (gefragt.get(), wahl.get(), spanne.get()),
+            |(f, w, spanne)| async move {
+                match (f, w) {
+                    (Some(f), Some(w)) => Some(
+                        api::verlauf_rechnen(VerlaufAnfrage {
+                            frage: f,
+                            ueber: w.ueber,
+                            spanne,
+                        })
+                        .await,
+                    ),
+                    _ => None,
+                }
+            },
+        );
+        provide_context(VerlaufStand { wahl, ergebnis });
+        let bestes = aufklappbares_bereitstellen(frage, abfrage, antwort);
+        let bild = bild_ressource(gefragt, abfrage);
+        let erkunden = Erkunden::neu();
+        provide_context(erkunden);
+        provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
+        crate::verlauf::ziehen_verfolgen(erkunden);
+        merke_gueltiges(frage, antwort, ergebnis, erkunden);
+        // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
+        let letzter_fehler = Memo::new(move |_| match antwort.get() {
+            Some(Some(Ok(Err(f)))) => Some(f),
+            _ => None,
+        });
+        provide_context(Self {
+            modell,
+            frage,
+            stand,
+            antwort,
+            bild,
+            bestes,
+            erkunden,
+            letzter_fehler,
+        });
+    }
+}
+
+/// Rechte Spalte der Vorwahl Fragen: Frage und Antwort, darüber der Weg zum Abgleich.
 #[component]
-pub fn Arbeitsseite() -> impl IntoView {
-    let params = use_params_map();
-    let abfrage = use_query_map();
-    let modell =
-        Memo::new(move |_| ModellName::neu(params.with(|p| p.get("name").unwrap_or_default())));
-    let frage = Memo::new(move |_| abfrage.with(|q| api::frage_aus(&modell.get(), q)));
-
-    // Angaben zu den Größen der Adresse werden nur beim Öffnen des Modells geladen;
-    // danach führt die Seite die Tabelle selbst.
-    let stand = Resource::new(
-        move || modell.get(),
-        move |_| api::arbeitsstand(frage.get_untracked()),
-    );
-    let antwort = Resource::new(
-        move || frage.get(),
-        |f| async move {
-            if f.sucht_etwas() {
-                Some(api::frage_stellen(f).await)
-            } else {
-                None
-            }
-        },
-    );
-    provide_context(Hervor(RwSignal::new(None)));
-    provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
-    provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
-    // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
-    let wahl = Memo::new(move |_| {
-        abfrage.with(|q| {
-            q.get_str(VERLAUF_SCHLUESSEL)
-                .and_then(VerlaufWahl::aus_wert)
-        })
-    });
-    let spanne = Memo::new(move |_| abfrage.with(crate::verlauf::spanne_aus));
-    let ergebnis = Resource::new(
-        move || (frage.get(), wahl.get(), spanne.get()),
-        |(f, w, spanne)| async move {
-            match w {
-                Some(w) if f.sucht_etwas() => Some(
-                    api::verlauf_rechnen(VerlaufAnfrage {
-                        frage: f,
-                        ueber: w.ueber,
-                        spanne,
-                    })
-                    .await,
-                ),
-                Some(_) | None => None,
-            }
-        },
-    );
-    provide_context(VerlaufStand { wahl, ergebnis });
-    let bestes = aufklappbares_bereitstellen(frage, abfrage, antwort);
-    let bild = bild_ressource(frage, abfrage);
-    let erkunden = Erkunden::neu();
-    provide_context(erkunden);
-    provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
-    crate::verlauf::ziehen_verfolgen(erkunden);
-    merke_gueltiges(frage, antwort, ergebnis, erkunden);
-    // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
-    let letzter_fehler = Memo::new(move |_| match antwort.get() {
-        Some(Some(Ok(Err(f)))) => Some(f),
-        _ => None,
-    });
-
+pub(crate) fn FrageSpalte() -> impl IntoView {
+    let Some(stand) = use_context::<Fragestand>() else {
+        return ().into_any();
+    };
+    let Fragestand {
+        modell,
+        frage,
+        stand,
+        antwort,
+        erkunden,
+        letzter_fehler,
+        ..
+    } = stand;
     view! {
-        <h1>{move || format!("Modell {}", modell.get())}</h1>
-        <p><a href=move || format!("/modell/{}/abgleich", modell.get())>"Abgleich mit einer Datenreihe"</a></p>
+        <p class="zum-abgleich"><a href=move || format!("/modell/{}/abgleich", modell.get())>"Abgleich mit einer Datenreihe"</a></p>
         <div class="arbeit">
             <section class="bereich">
                 <h2>"Frage"</h2>
                 <Suspense fallback=|| view! { <p>"Lade …"</p> }>
                     {move || Suspend::new(async move {
                         match stand.await {
-                            Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                            Ok(Err(f)) => view! { <FehlerMeldung fehler=f/> }.into_any(),
-                            Ok(Ok(s)) => view! {
+                            None => ().into_any(),
+                            Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
+                            Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
+                            Some(Ok(Ok(s))) => view! {
                                 <FrageBereich stand=s frage=frage.get_untracked() fehler=letzter_fehler/>
                             }
                             .into_any(),
@@ -209,12 +266,66 @@ pub fn Arbeitsseite() -> impl IntoView {
                     {move || Suspend::new(async move { antwort_inhalt(antwort.await, erkunden) })}
                 </Transition>
             </section>
-            <section class="bereich">
-                <h2>"Blockbild"</h2>
-                <BildBereich modell bild bestes/>
-            </section>
         </div>
     }
+    .into_any()
+}
+
+/// Untere Zeile der Vorwahl Fragen: der gewählte Verlauf, über einer bekannten Größe oder
+/// über die Zeilen einer Auswahl.
+#[component]
+pub(crate) fn VerlaufZeile() -> impl IntoView {
+    let Some(stand) = use_context::<Fragestand>() else {
+        return ().into_any();
+    };
+    let Fragestand {
+        modell, erkunden, ..
+    } = stand;
+    let verlauf = use_context::<VerlaufStand>();
+    let wahlverlauf = use_context::<crate::wahlverlauf::WahlverlaufStand>();
+    let leer = move || {
+        verlauf.is_none_or(|v| v.wahl.with(Option::is_none))
+            && wahlverlauf.is_none_or(|w| !w.gewaehlt())
+    };
+    view! {
+        {move || leer().then(|| view! {
+            <p class="rest">"Kein Verlauf gewählt: in der Antwort den Namen einer Größe anklicken."</p>
+        })}
+        {move || {
+            let w = verlauf.and_then(|v| v.wahl.get())?;
+            // Hinweis auf eine Näherung aus der zuletzt gültigen Antwort.
+            let naeherung = erkunden.letzte_antwort.with(|a| {
+                a.as_ref().and_then(|a| {
+                    a.mit_zahl()
+                        .find(|e| e.gesucht == w.gesucht)
+                        .and_then(|e| crate::frueh::naeherung_text(e, a.bezug.as_ref()))
+                })
+            });
+            Some(view! {
+                <crate::verlauf::VerlaufBereich modell=modell.get() gesucht=w.gesucht naeherung/>
+            })
+        }}
+        {move || {
+            let g = wahlverlauf.and_then(|w| w.gesucht())?;
+            Some(view! { <crate::wahlverlauf::WahlverlaufBereich modell=modell.get() gesucht=g/> })
+        }}
+    }
+    .into_any()
+}
+
+/// Mitte der Vorwahl Fragen, Reiter "Bild der Frage".
+#[component]
+pub(crate) fn FrageBild() -> impl IntoView {
+    let Some(stand) = use_context::<Fragestand>() else {
+        return ().into_any();
+    };
+    let Fragestand {
+        modell,
+        bild,
+        bestes,
+        ..
+    } = stand;
+    view! { <BildBereich modell bild bestes/> }.into_any()
 }
 
 /// Bereich 3: das Blockbild, mit den Marken eines Vorschlags.
@@ -259,18 +370,14 @@ fn aufklappbares_bereitstellen(
 
 /// Blockbild der Frage mit den aufgeklappten Teilen der Adresse; ändert sich nur das
 /// Aufklappen, wird nicht neu gerechnet, nur neu gezeichnet.
-fn bild_ressource(
-    frage: Memo<Frage>,
-    abfrage: Memo<ParamsMap>,
-) -> Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>> {
+fn bild_ressource(gefragt: Memo<Option<Frage>>, abfrage: Memo<ParamsMap>) -> Bildressource {
     let offen = Memo::new(move |_| abfrage.with(crate::bild::offen_aus));
     Resource::new(
-        move || (frage.get(), offen.get()),
+        move || (gefragt.get(), offen.get()),
         |(f, offen)| async move {
-            if f.sucht_etwas() {
-                Some(api::bild_zeichnen(BildAnfrage { frage: f, offen }).await)
-            } else {
-                None
+            match f {
+                Some(f) => Some(api::bild_zeichnen(BildAnfrage { frage: f, offen }).await),
+                None => None,
             }
         },
     )

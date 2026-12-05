@@ -357,7 +357,7 @@ button.reiter-knopf { cursor: pointer; }
 .verwendungen, .werte-von { display: block; color: var(--leise); }
 .werte-von.fehler { color: var(--fehler); }
 .ebene-feld { position: relative; flex: 1; min-height: 12rem; border: 1px solid var(--linie); overflow: hidden; touch-action: none; }
-.ebene-svg { display: block; user-select: none; }
+.ebene-svg { display: block; user-select: none; font-size: 12px; }
 .ebene-svg .grund { fill: #fff; cursor: grab; }
 .ebene-svg .kante, .ebene-svg polyline { fill: none; stroke: #9aa0a6; stroke-width: 1.2; }
 .ebene-svg polyline.wahl { stroke-dasharray: 4 3; }
@@ -386,3 +386,10 @@ button.reiter-knopf { cursor: pointer; }
 table.eigenschaften th { font-weight: 600; color: var(--leise); white-space: nowrap; }
 pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--flaeche); padding: 0.3rem; }
 .ebene-legende { max-height: none; overflow: visible; }
+/* M18 B5: Frage und Antwort in der rechten Spalte, untereinander; Bild der Frage als Reiter */
+.feld.rechts .arbeit { display: flex; flex-direction: column; gap: 0.6rem; }
+.feld.rechts .bereich { padding: 0.5rem 0.6rem; }
+.zum-abgleich { margin: 0 0 0.4rem; font-size: 0.9em; }
+.reiter-knopf.verborgen { display: none; }
+.reiter-inhalt.frage-bild { overflow: auto; }
+.reiter-inhalt.frage-bild .bild { max-height: none; }

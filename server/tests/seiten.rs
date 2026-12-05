@@ -64,7 +64,9 @@ async fn modellliste_und_arbeitsseite() {
 
     let (status, text) = hole(app.clone(), "/modell/messgeraet").await;
     assert_eq!(status, StatusCode::OK);
-    for ueberschrift in ["<h2>Frage</h2>", "<h2>Antwort</h2>", "<h2>Blockbild</h2>"] {
+    // Seit M18 B5 die Werkbank in der Vorwahl Fragen: Frage und Antwort rechts, das Bild
+    // der Frage als Reiter der Mitte.
+    for ueberschrift in ["<h2>Frage</h2>", "<h2>Antwort</h2>", "Bild der Frage"] {
         assert!(text.contains(ueberschrift), "{ueberschrift} fehlt");
     }
 

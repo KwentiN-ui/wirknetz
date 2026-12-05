@@ -3,8 +3,13 @@
 //! Zeile. Breiten ziehbar, jedes Feld zuklappbar; die Breiten merkt sich der Browser, alles
 //! andere steht in der Adresse.
 //!
-//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=code`, `ebene=<Baustein>` (fehlt:
-//! oberste Ebene), `ort=<Pfad der Verwendung>`, `zeile=<n>` (Sprung im Code).
+//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|frage` (fehlt: Ebene in
+//! Bauen, Bild der Frage in Fragen), `ebene=<Baustein>` (fehlt: oberste Ebene),
+//! `ort=<Pfad der Verwendung>`, `zeile=<n>` (Sprung im Code), dazu die Schlüssel der Frage.
+//!
+//! Die Vorwahl Fragen eines Modells hat die alte Adresse `/modell/<name>?…` (M18 B5): dort
+//! zeigt dieselbe Werkbank Frage und Antwort rechts, den Verlauf unten und das Bild der Frage
+//! als Reiter der Mitte.
 
 use std::fmt::Write as _;
 
@@ -12,9 +17,10 @@ use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_params_map, use_query_map};
 use leptos_router::params::ParamsMap;
-use protokoll::{BausteinName, DateiPfad, Meldung, Ordnerstand, TeilPfad};
+use protokoll::{BausteinName, DateiPfad, Meldung, ModellName, Ordnerstand, TeilPfad};
 
 use crate::api;
+use crate::arbeit::{FrageBild, FrageSpalte, Fragestand, VerlaufZeile};
 use crate::baum::Baum;
 use crate::code::Codeansicht;
 use crate::ebenenbild::{Bildstand, ELEMENT, Ebenenansicht, Wahl};
@@ -90,8 +96,12 @@ fn bleibt_im_pfad(c: char) -> bool {
 /// Pfad einer Datei für die Adresse, je Glied prozentkodiert (UTF-8).
 #[must_use]
 pub fn pfad_kodiert(pfad: &DateiPfad) -> String {
+    kodiert(pfad.als_str())
+}
+
+fn kodiert(text: &str) -> String {
     let mut aus = String::new();
-    for c in pfad.als_str().chars() {
+    for c in text.chars() {
         if bleibt_im_pfad(c) {
             aus.push(c);
         } else {
@@ -119,11 +129,82 @@ pub fn datei_adresse(pfad: &DateiPfad, abfrage: &ParamsMap) -> String {
     format!("/datei/{}{}", pfad_kodiert(pfad), abfrage.to_query_string())
 }
 
+/// Adresse der Werkbank für eine Datei in dieser Vorwahl. Fragen an ein Modell gehen über
+/// `/modell/<name>`, alles andere über `/datei/<pfad>`.
+#[must_use]
+pub fn werkbank_adresse(pfad: &DateiPfad, abfrage: &ParamsMap, vorwahl: Vorwahl) -> String {
+    let mut q = abfrage.clone();
+    q.remove("vorwahl");
+    let modell = pfad.modell();
+    let eigene_seite = !modell.als_str().contains('/')
+        && DateiPfad::aus_modell(&modell).ok().as_ref() == Some(pfad);
+    match vorwahl {
+        Vorwahl::Fragen if eigene_seite => {
+            format!(
+                "/modell/{}{}",
+                kodiert(modell.als_str()),
+                q.to_query_string()
+            )
+        }
+        Vorwahl::Fragen => {
+            q.insert("vorwahl", "fragen".to_owned());
+            datei_adresse(pfad, &q)
+        }
+        Vorwahl::Bauen => datei_adresse(pfad, &q),
+    }
+}
+
+/// Die geltende Vorwahl, für Adressen, die in ihr bleiben. Die Werkbank stellt sie bereit.
+#[derive(Debug, Clone, Copy)]
+pub struct Vorwahlstand(pub Memo<Vorwahl>);
+
+impl Vorwahlstand {
+    /// Adresse einer Datei in der geltenden Vorwahl.
+    #[must_use]
+    pub fn adresse(&self, pfad: &DateiPfad, abfrage: &ParamsMap) -> String {
+        werkbank_adresse(pfad, abfrage, self.0.get_untracked())
+    }
+}
+
+/// Adresse einer Datei in der Vorwahl des Zusammenhangs (ohne Werkbank: Bauen). Beim Anlegen
+/// einer Komponente aufrufen, nicht in einem Ereignis.
+pub(crate) fn adresser() -> impl Fn(&DateiPfad, &ParamsMap) -> String + Clone + Send + Sync {
+    let v = use_context::<Vorwahlstand>();
+    move |pfad, q| v.map_or_else(|| datei_adresse(pfad, q), |v| v.adresse(pfad, q))
+}
+
 /// Reiter der Mitte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ansicht {
     Ebene,
     Code,
+    Frage,
+}
+
+impl Ansicht {
+    fn standard(vorwahl: Vorwahl) -> Self {
+        match vorwahl {
+            Vorwahl::Bauen => Self::Ebene,
+            Vorwahl::Fragen => Self::Frage,
+        }
+    }
+
+    fn aus_abfrage(abfrage: &ParamsMap, vorwahl: Vorwahl) -> Self {
+        match (abfrage.get_str("ansicht"), vorwahl) {
+            (Some("code"), _) => Self::Code,
+            (Some("ebene"), _) | (Some("frage"), Vorwahl::Bauen) => Self::Ebene,
+            (Some("frage"), Vorwahl::Fragen) => Self::Frage,
+            (Some(_) | None, v) => Self::standard(v),
+        }
+    }
+
+    const fn wert(self) -> &'static str {
+        match self {
+            Self::Ebene => "ebene",
+            Self::Code => "code",
+            Self::Frage => "frage",
+        }
+    }
 }
 
 /// Vorwahl der Werkbank.
@@ -136,10 +217,11 @@ pub enum Vorwahl {
 }
 
 impl Vorwahl {
-    fn aus_abfrage(abfrage: &ParamsMap) -> Self {
+    fn aus_abfrage(abfrage: &ParamsMap, standard: Self) -> Self {
         match abfrage.get_str("vorwahl") {
             Some("fragen") => Self::Fragen,
-            _ => Self::Bauen,
+            Some("bauen") => Self::Bauen,
+            _ => standard,
         }
     }
 }
@@ -164,15 +246,36 @@ struct Masse {
 }
 
 impl Masse {
-    const ANFANG: Self = Self {
-        links: 240.0,
-        rechts: 320.0,
-        unten: 180.0,
-        links_zu: false,
-        rechts_zu: false,
-        unten_zu: false,
-    };
-    const SCHLUESSEL: &str = "wirknetz.felder";
+    /// Anfang je Vorwahl: in Fragen eine breite rechte Spalte für Frage und Antwort und eine
+    /// höhere untere Zeile für den Verlauf.
+    const fn anfang(vorwahl: Vorwahl) -> Self {
+        match vorwahl {
+            Vorwahl::Bauen => Self {
+                links: 240.0,
+                rechts: 320.0,
+                unten: 180.0,
+                links_zu: false,
+                rechts_zu: false,
+                unten_zu: false,
+            },
+            Vorwahl::Fragen => Self {
+                links: 200.0,
+                rechts: 560.0,
+                unten: 300.0,
+                links_zu: false,
+                rechts_zu: false,
+                unten_zu: false,
+            },
+        }
+    }
+
+    /// Schlüssel im Speicher des Browsers, je Vorwahl.
+    const fn schluessel(vorwahl: Vorwahl) -> &'static str {
+        match vorwahl {
+            Vorwahl::Bauen => "wirknetz.felder",
+            Vorwahl::Fragen => "wirknetz.felder.fragen",
+        }
+    }
     const ZU: f64 = 28.0;
 
     fn als_text(&self) -> String {
@@ -249,20 +352,24 @@ fn Felder(
     #[prop(into)] unten: ViewFn,
     titel_rechts: Signal<&'static str>,
     titel_unten: Signal<&'static str>,
+    vorwahl: Memo<Vorwahl>,
 ) -> impl IntoView {
-    let masse = RwSignal::new(Masse::ANFANG);
+    let masse = RwSignal::new(Masse::anfang(vorwahl.get_untracked()));
     let zug = StoredValue::new(None::<Zug>);
     Effect::new(move |_| {
-        if let Some(m) = speicher()
-            .and_then(|s| s.get_item(Masse::SCHLUESSEL).ok().flatten())
+        let v = vorwahl.get();
+        let m = speicher()
+            .and_then(|s| s.get_item(Masse::schluessel(v)).ok().flatten())
             .and_then(|t| Masse::aus_text(&t))
-        {
-            masse.set(m);
-        }
+            .unwrap_or(Masse::anfang(v));
+        masse.set(m);
     });
     let merke = move || {
         if let Some(s) = speicher() {
-            let _ = s.set_item(Masse::SCHLUESSEL, &masse.get_untracked().als_text());
+            let _ = s.set_item(
+                Masse::schluessel(vorwahl.get_untracked()),
+                &masse.get_untracked().als_text(),
+            );
         }
     };
     let ziehen = move |ev: leptos::ev::PointerEvent| {
@@ -379,7 +486,29 @@ pub fn Werkbankseite() -> impl IntoView {
                 <MeldungZeile art=MeldungArt::Fehler text="Kein gültiger Dateipfad in der Adresse".to_owned()/>
             }
         >
-            {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage/> })}
+            {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Bauen/> })}
+        </Show>
+    }
+}
+
+/// Seite `/modell/<name>`: die Werkbank der Datei `<name>.wn` in der Vorwahl Fragen.
+#[component]
+pub fn Modellseite() -> impl IntoView {
+    let params = use_params_map();
+    let abfrage = use_query_map();
+    let pfad = Memo::new(move |_| {
+        params
+            .with(|p| p.get("name"))
+            .and_then(|n| DateiPfad::aus_modell(&ModellName::neu(n)).ok())
+    });
+    view! {
+        <Show
+            when=move || pfad.with(Option::is_some)
+            fallback=|| view! {
+                <MeldungZeile art=MeldungArt::Fehler text="Kein gültiger Modellname in der Adresse".to_owned()/>
+            }
+        >
+            {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Fragen/> })}
         </Show>
     }
 }
@@ -389,24 +518,54 @@ fn Werkbank(
     start: DateiPfad,
     pfad: Memo<Option<DateiPfad>>,
     abfrage: Memo<ParamsMap>,
+    /// Vorwahl ohne Schlüssel in der Adresse.
+    standard: Vorwahl,
 ) -> impl IntoView {
     let werkstand = Werkstand::neu();
     provide_context(werkstand);
     werkstand.beobachte();
     let datei = Memo::new(move |_| pfad.get().unwrap_or_else(|| start.clone()));
-    let vorwahl = Memo::new(move |_| abfrage.with(Vorwahl::aus_abfrage));
+    let vorwahl = Memo::new(move |_| abfrage.with(|q| Vorwahl::aus_abfrage(q, standard)));
+    let vorwahlstand = Vorwahlstand(vorwahl);
+    provide_context(vorwahlstand);
+    Fragestand::bereitstellen(
+        Memo::new(move |_| datei.get().modell()),
+        Memo::new(move |_| vorwahl.get() == Vorwahl::Fragen),
+    );
     let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));
     let zeile = Memo::new(move |_| {
         abfrage.with(|q| q.get_str("zeile").and_then(|z| z.parse::<usize>().ok()))
     });
     let ort = Memo::new(move |_| abfrage.with(|q| q.get("ort").map(TeilPfad::neu)));
     let wahl = Memo::new(move |_| abfrage.with(|q| q.get_str(ELEMENT).and_then(Wahl::aus_wert)));
-    let ansicht = Memo::new(move |_| {
-        abfrage.with(|q| match q.get_str("ansicht") {
-            Some("code") => Ansicht::Code,
-            _ => Ansicht::Ebene,
-        })
+    let ansicht = Memo::new(move |_| abfrage.with(|q| Ansicht::aus_abfrage(q, vorwahl.get())));
+    // Ein Reiter wird erst gebaut, wenn er zum ersten Mal gezeigt wird, und bleibt dann
+    // stehen. In Bauen stehen Ebene und Code von Anfang an (der Code folgt der Schreibmarke).
+    let besucht = RwSignal::new({
+        let a = ansicht.get_untracked();
+        let bauen = vorwahl.get_untracked() == Vorwahl::Bauen;
+        [
+            bauen || a == Ansicht::Ebene,
+            bauen || a == Ansicht::Code,
+            a == Ansicht::Frage,
+        ]
     });
+    Effect::new(move |_| {
+        let i = match ansicht.get() {
+            Ansicht::Ebene => 0,
+            Ansicht::Code => 1,
+            Ansicht::Frage => 2,
+        };
+        if besucht.with_untracked(|b| b.get(i) == Some(&false)) {
+            besucht.update(|b| {
+                if let Some(x) = b.get_mut(i) {
+                    *x = true;
+                }
+            });
+        }
+    });
+    let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
+    let (ebene_da, code_da, frage_da) = (da(0), da(1), da(2));
     let bildstand = Bildstand::neu();
     provide_context(bildstand);
     let navigate = leptos_router::hooks::use_navigate();
@@ -421,9 +580,12 @@ fn Werkbank(
             }
             let mut q = abfrage.get_untracked();
             q.remove("ansicht");
+            if ziel != Ansicht::standard(vorwahl.get_untracked()) {
+                q.insert("ansicht", ziel.wert().to_owned());
+            }
             match ziel {
+                Ansicht::Frage => {}
                 Ansicht::Code => {
-                    q.insert("ansicht", "code".to_owned());
                     // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
                     let marke = werkstand.marke.get_untracked();
                     if let Some(z) = wahl
@@ -449,7 +611,7 @@ fn Werkbank(
                 }
             }
             navigate(
-                &datei_adresse(&datei.get_untracked(), &q),
+                &vorwahlstand.adresse(&datei.get_untracked(), &q),
                 NavigateOptions::default(),
             );
         }
@@ -461,25 +623,18 @@ fn Werkbank(
         werkstand.entwurf.set(None);
     });
 
+    // Wechsel der Vorwahl: Frage, Ebene und Auswahl bleiben, der Reiter folgt der Vorwahl.
     let vorwahl_link = move |v: Vorwahl| {
         move || {
             let mut q = abfrage.get();
-            q.insert(
-                "vorwahl",
-                match v {
-                    Vorwahl::Bauen => "bauen",
-                    Vorwahl::Fragen => "fragen",
-                }
-                .to_owned(),
-            );
-            datei_adresse(&datei.get(), &q)
+            q.remove("ansicht");
+            werkbank_adresse(&datei.get(), &q, v)
         }
     };
-    let fragen_link = move || format!("/modell/{}", datei.get().modell());
     let ist = move |v: Vorwahl| move || vorwahl.get() == v;
     let titel_rechts = Signal::derive(move || match vorwahl.get() {
         Vorwahl::Bauen => "Eigenschaften",
-        Vorwahl::Fragen => "Frage",
+        Vorwahl::Fragen => "Frage und Antwort",
     });
     let titel_unten = Signal::derive(move || match vorwahl.get() {
         Vorwahl::Bauen => "Meldungen",
@@ -497,18 +652,29 @@ fn Werkbank(
         <Felder
             titel_rechts
             titel_unten
+            vorwahl
             links=move || view! { <Baum datei/> }.into_any()
             mitte=move || {
                 view! {
                     <nav class="reiter" aria-label="Ansicht">
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>"Ebene"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" on:click=reiter(Ansicht::Frage)>"Bild der Frage"</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
-                        <Ebenenansicht datei ebene ort wahl/>
+                        <Show when=move || ebene_da.get()>
+                            <Ebenenansicht datei ebene ort wahl/>
+                        </Show>
                     </div>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Code>
-                        <Codeansicht datei ebene zeile/>
+                        <Show when=move || code_da.get()>
+                            <Codeansicht datei ebene zeile/>
+                        </Show>
+                    </div>
+                    <div class="reiter-inhalt frage-bild" class:verborgen=move || ansicht.get() != Ansicht::Frage>
+                        <Show when=move || frage_da.get()>
+                            <FrageBild/>
+                        </Show>
                     </div>
                 }
                 .into_any()
@@ -517,18 +683,20 @@ fn Werkbank(
                 view! {
                     {move || match vorwahl.get() {
                         Vorwahl::Bauen => view! { <Eigenschaften wahl/> }.into_any(),
-                        Vorwahl::Fragen => view! {
-                            <p>
-                                "Frage und Antwort stehen noch auf ihrer eigenen Seite: "
-                                <a href=fragen_link data-fragen="">{move || format!("Fragen an {}", datei.get().modell())}</a>
-                            </p>
-                        }
-                        .into_any(),
+                        Vorwahl::Fragen => view! { <FrageSpalte/> }.into_any(),
                     }}
                 }
                 .into_any()
             }
-            unten=move || view! { <Meldungsfeld datei/> }.into_any()
+            unten=move || {
+                view! {
+                    {move || match vorwahl.get() {
+                        Vorwahl::Bauen => view! { <Meldungsfeld datei/> }.into_any(),
+                        Vorwahl::Fragen => view! { <VerlaufZeile/> }.into_any(),
+                    }}
+                }
+                .into_any()
+            }
         />
     }
 }

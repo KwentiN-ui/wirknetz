@@ -40,6 +40,29 @@ const TEIL: (f64, f64) = (160.0, 56.0);
 const AUSWAHL_BREITE: f64 = 150.0;
 /// Höhe einer Zeile der Tabelle eines Katalogs.
 const KATALOG_ZEILE: f64 = 15.0;
+/// Größte Breite eines Kastens; was darüber hinausgeht, kürzt der Browser (der volle Name
+/// steht im Hinweis).
+const GROESSTE_BREITE: f64 = 280.0;
+/// Was eine Form links und rechts innerhalb ihres Kastens frei lässt: Größe, Block.
+const EINZUG_GROESSE: f64 = 8.0;
+const EINZUG_BLOCK: f64 = 10.0;
+
+/// Kasten, in den die Beschriftung `text` passt, mindestens `grund`, höchstens
+/// [`GROESSTE_BREITE`].
+fn nach_text(grund: (f64, f64), zeichen: usize, einzug: f64) -> (f64, f64) {
+    let breite = (protokoll::breite_fuer(zeichen) + einzug).min(GROESSTE_BREITE);
+    (grund.0.max(breite), grund.1)
+}
+
+/// Kasten eines Teils: Name, darunter "Baustein · n×" in kleinerer Schrift (vier Fünftel).
+fn teil_masse(name: &str, baustein: &str) -> (f64, f64) {
+    let zeichen = name
+        .chars()
+        .count()
+        .max((baustein.chars().count() + 5) * 4 / 5);
+    nach_text(TEIL, zeichen, 0.0)
+}
+
 /// Waagerechter Abstand zwischen Spalten: Platz für die Verbindungen.
 const SPALTENABSTAND: f64 = 60.0;
 /// Senkrechter Abstand zwischen Kästen: Platz für eine Zeile Beschreibung darunter.
@@ -172,7 +195,7 @@ fn zeichne<E: Ebene>(
                 )),
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
-                groesse: GROESSE,
+                groesse: nach_text(GROESSE, groesse.name().chars().count(), EINZUG_GROESSE),
             },
         ));
     }
@@ -219,7 +242,7 @@ fn zeichne<E: Ebene>(
                 element: Ebenenelement::Block(info),
                 zeilen: z,
                 bezug: Bezug::Block(b),
-                groesse: BLOCK,
+                groesse: nach_text(BLOCK, block.name().chars().count(), EINZUG_BLOCK),
             },
         ));
     }
@@ -228,6 +251,7 @@ fn zeichne<E: Ebene>(
             continue;
         };
         let z = stelle(Element::Teil(t));
+        let masse = teil_masse(teil.name(), teil.baustein());
         roh.push((
             z.erste,
             3,
@@ -246,7 +270,7 @@ fn zeichne<E: Ebene>(
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),
-                groesse: TEIL,
+                groesse: masse,
             },
         ));
     }

@@ -13,15 +13,13 @@ use protokoll::{
 use crate::arbeit::Hervor;
 use crate::faelle::faelle_abschnitt;
 use crate::format::{Aussage, Satzgroesse, einfluss_text, form, mass_faktor, satz, wirkung, zahl};
-use crate::frueh::{
-    heben_abschnitt, kennzeichnung, naeherung_text, nicht_bewertet_satz, ohne_zahl,
-};
+use crate::frueh::{heben_abschnitt, kennzeichnung, nicht_bewertet_satz, ohne_zahl};
 use crate::rechengang::RechengangBereich;
 use crate::teile::{
     Balken, Meldung, MeldungArt, Rest, blockname, gezeigt, groessenname, mit_einheit, mit_pfad_und,
     richtung, zustand,
 };
-use crate::verlauf::{VerlaufBereich, VerlaufStand, adresse_mit};
+use crate::verlauf::{VerlaufStand, adresse_mit};
 
 fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &protokoll::GroesseName) -> &'v str {
     verzeichnis.groesse(name).map_or("", |g| g.einheit.as_str())
@@ -251,12 +249,6 @@ fn ergebnis(antwort: &Antwort) -> impl IntoView + use<> {
                     <tbody>{zeilen}{wahlreihe}</tbody>
                 </table>
                 <Rest gezeigt gesamt/>
-                <crate::wahlverlauf::WahlverlaufBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
-                <VerlaufBereich
-                    modell=antwort.modell.clone()
-                    gesucht=e.gesucht.clone()
-                    naeherung=naeherung_text(e, antwort.bezug.as_ref())
-                />
                 <RechengangBereich modell=antwort.modell.clone() gesucht=e.gesucht.clone()/>
             }
             .into_any()

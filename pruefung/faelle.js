@@ -15,13 +15,16 @@ const TABELLEN = `${basis}/modell/getriebestufe_tabellen?bekannt=T:205.0593&beka
   + '&bekannt=alpha:0.3490658503988659&bekannt=KA:1.1&bekannt=KHb:1.7&bekannt=K:174'
   + '&bekannt=ZE:0.1898&gesucht=sigH1&start=AP2_Stufe1';
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const abfrage = p => new URL(p.url()).searchParams;
 const bekannt = (p, n) => Number((abfrage(p).getAll('bekannt').find(b => b.startsWith(n + ':')) || '').split(':')[1]);
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
+  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
   await p.waitForTimeout(200);
 }
 async function keinFehler(p) {

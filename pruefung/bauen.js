@@ -9,6 +9,8 @@
 // Abnahme, dazu den Hinweis im Code). B-2 bringt das Bild der Ebene: Schritte 1b, 2, 4b, 7b,
 // 11, die Schalter und den Hinweis im Bild. Ohne `ansicht=` zeigt die Werkbank das Bild;
 // Folgen, die im Code tippen, öffnen `ansicht=code`, und der Baum behält die Ansicht.
+// B-3 bringt die Frageseite in die Werkbank (Schritt 10) und prüft die Beschriftung der
+// Kästen. Mit einem fünften Argument (Ordner) legt die Folge die Bilder m18_*.png ab.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +18,8 @@ const path = require('path');
 const basis = process.argv[2] || 'http://127.0.0.1:3010';
 const ordner = process.argv[3];
 const nur = process.argv[4];
+const bilder = process.argv[5];
+const bild = (p, name) => bilder ? p.screenshot({ path: path.join(bilder, `m18_${name}.png`) }) : null;
 if (!ordner) throw new Error('Aufruf: node pruefung/bauen.js <basis> <kopie des Modellordners>');
 
 const datei = name => path.join(ordner, name);
@@ -177,6 +181,7 @@ const FOLGEN = [
     await bildBereit(p);
     const t = await titel(p);
     if (!t.includes('Baustein Stufe') || !t.includes('2 Verwendungen')) throw new Error('Titel: ' + t);
+    await bild(p, 'ebene_stufe');
     if (await p.locator(element('groesse:sigH1')).count() !== 1) throw new Error('sigH1 fehlt in der Ebene Stufe');
     await p.locator('.ebene-pfad button.pfad-glied').first().click();
     await p.waitForURL(u => !new URL(u).searchParams.has('ebene'));
@@ -222,6 +227,7 @@ const FOLGEN = [
     await p.mouse.move(amText[0], amText[1]);
     await p.waitForSelector('.cm-tooltip-lint', { timeout: 4000 });
     if (!(await p.locator('.cm-tooltip-lint').innerText()).includes(satz)) throw new Error('Satz fehlt an der Unterstreichung');
+    await bild(p, 'tippfehler');
     await ersetze(p, 's1.uu', 's1.u');
     await warteSpeicher(p, /^gespeichert$/);
     if (lies('getriebe_kette.wn') !== vorher) throw new Error('Datei nach Beheben nicht wie vorher');
@@ -246,6 +252,7 @@ const FOLGEN = [
       const kopf = p.locator('.ebene-kopf .meldung.fehler');
       await kopf.waitFor({ timeout: 8000 });
       if (!(await kopf.innerText()).includes('letzte Stand ohne Fehler')) throw new Error('Hinweis: ' + await kopf.innerText());
+      await bild(p, 'letzter_guter_stand');
       if (await p.locator(element('teil:s2')).count() !== 1) throw new Error('Bild fehlt beim letzten guten Stand');
     } finally {
       fs.writeFileSync(datei('getriebe_kette.wn'), gut);
@@ -380,6 +387,68 @@ const FOLGEN = [
     await warteSpeicher(p, /^gespeichert$/);
     const neu = lies('zeilenenden.wn');
     if (neu !== roh.replace('a = 3', 'a = 4')) throw new Error('Datei anders als erwartet: ' + JSON.stringify(neu));
+  }],
+  ['10 Vorwahl Fragen am Kran: Frage und Antwort rechts, Verlauf unten, Bild der Frage in der Mitte; alte Adresse gleich', async p => {
+    const VORGABEN = 'bekannt=Q:10000&bekannt=L:22&bekannt=HK:1&bekannt=v_h:0.13&bekannt=H_max:2'
+      + '&bekannt=R_zul:80000&bekannt=h:1&bekannt=b:0.5&bekannt=t_w:0.005757585914120929'
+      + '&bekannt=t_f:0.0058645107948606685&bekannt=a:2&bekannt=sig_y:235000000'
+      + '&bekannt=n_R:1.0849336447381461&bekannt=D_R:0.4';
+    const frage = `${VORGABEN}&gesucht=eta_sig&gesucht=m_ges&start=Beispielkran&verlauf=m_ges:Q&faktoren=0.5:2`;
+    const fertig = async () => {
+      await p.waitForFunction(() => {
+        const t = (document.querySelector('[data-feld="rechts"]')?.innerText || '') + (document.querySelector('[data-feld="unten"]')?.innerText || '');
+        return /Ergebnis/.test(t) && !/Rechne/.test(t);
+      }, null, { timeout: 15000 });
+      await ruhig(p);
+    };
+    // Aus Bauen über die Vorwahl: die Frage der Adresse geht mit.
+    await p.goto(`${basis}/datei/kran_frueh.wn?${frage}`, { waitUntil: 'networkidle' });
+    await bildBereit(p);
+    await p.click('.vorwahl a[data-vorwahl="fragen"]');
+    await p.waitForURL(/\/modell\/kran_frueh\?/);
+    await fertig();
+    const rechts = p.locator('[data-feld="rechts"]');
+    for (const t of ['Frage', 'Antwort']) {
+      if (await rechts.locator('section.bereich h2', { hasText: t }).count() !== 1) throw new Error(`${t} nicht rechts`);
+    }
+    if (await p.locator('[data-feld="unten"] .verlauf-svg polyline.modell').count() < 1) throw new Error('Verlauf nicht unten');
+    if (!(await p.locator('button.reiter-knopf.aktiv').innerText()).includes('Bild der Frage')) throw new Error('Mitte nicht auf dem Bild der Frage');
+    if (await p.locator('[data-feld="mitte"] .frage-bild svg g.block').count() < 5) throw new Error('Bild der Frage fehlt');
+    const antwort = await rechts.locator('section.bereich').nth(1).innerText();
+    await bild(p, 'fragen_kran');
+    // Die alte Adresse aus frueh.js: dieselbe Antwort an denselben Plätzen.
+    await p.goto(`${basis}/modell/kran_frueh?${frage}`, { waitUntil: 'networkidle' });
+    await fertig();
+    if (await rechts.locator('section.bereich').nth(1).innerText() !== antwort) throw new Error('alte Adresse gibt eine andere Antwort');
+    if (await p.locator('[data-feld="unten"] .verlauf-svg polyline.modell').count() < 1) throw new Error('alte Adresse: Verlauf fehlt');
+    // Zurück nach Bauen: Ebene in der Mitte, Eigenschaften rechts.
+    await p.click('.vorwahl a[data-vorwahl="bauen"]');
+    await p.waitForURL(/\/datei\/kran_frueh\.wn/);
+    await bildBereit(p);
+    if (!(await p.locator('[data-feld="rechts"] .feld-titel').innerText()).includes('Eigenschaften')) throw new Error('rechts nicht Eigenschaften');
+  }],
+  ['Beschriftung: kein Name breiter als sein Kasten (Kette, Stufe, Kran, Katalog, Messgerät)', async p => {
+    const seiten = ['getriebe_kette.wn', 'getriebe_kette.wn?ebene=Stufe', 'kran_frueh.wn', 'kran_katalog.wn', 'messgeraet_nachweise.wn'];
+    for (const s of seiten) {
+      await p.goto(`${basis}/datei/${s}`, { waitUntil: 'networkidle' });
+      await bildBereit(p);
+      const zu_breit = await p.evaluate(() => {
+        const aus = [];
+        for (const g of document.querySelectorAll('.ebene-svg g[data-element]')) {
+          const formen = [...g.querySelectorAll('rect, polygon, ellipse')].filter(e => !e.classList.contains('innen'));
+          if (!formen.length) continue;
+          const links = Math.min(...formen.map(e => e.getBBox().x));
+          const rechts = Math.max(...formen.map(e => { const b = e.getBBox(); return b.x + b.width; }));
+          for (const t of g.querySelectorAll('text')) {
+            if (t.classList.contains('wert') || t.classList.contains('beschreibung') || t.closest('g.auswahl')) continue;
+            const b = t.getBBox();
+            if (b.x < links - 0.5 || b.x + b.width > rechts + 0.5) aus.push(`${g.dataset.element}: "${t.textContent}" ${b.width.toFixed(0)} > ${(rechts - links).toFixed(0)}`);
+          }
+        }
+        return aus;
+      });
+      if (zu_breit.length) throw new Error(`${s}: ${zu_breit.join('; ')}`);
+    }
   }],
   ['11 Auswahl Bild und Code über die Adresse, auch nach Neuladen; Werte an s2 anders als an s1', async p => {
     const stufe = `${basis}/datei/getriebe_kette.wn?ebene=Stufe&${FRAGE_KETTE}`;

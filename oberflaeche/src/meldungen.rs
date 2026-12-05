@@ -9,7 +9,7 @@ use protokoll::{DateiPfad, Meldung, MeldungsAnfrage, Meldungsart};
 
 use crate::api;
 use crate::teile::{Meldung as MeldungZeile, MeldungArt, Rest};
-use crate::werkbank::{Werkstand, datei_adresse};
+use crate::werkbank::{Werkstand, adresser};
 
 /// Höchstzahl gezeigter Meldungen.
 const HOECHSTENS: usize = protokoll::HOECHSTENS;
@@ -52,6 +52,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
     }
     let gesamt = meldungen.len();
     let navigate = use_navigate();
+    let hin = adresser();
     let abfrage = use_query_map();
     let werkstand = use_context::<Werkstand>();
     let zeilen = meldungen
@@ -59,6 +60,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
         .take(HOECHSTENS)
         .map(|m| {
             let navigate = navigate.clone();
+            let hin = hin.clone();
             let ziel = m.datei.clone();
             let zeile = m.stelle.zeile;
             let springe = move |_| {
@@ -71,7 +73,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
                     q.remove("ebene");
                     q.remove("ort");
                     q.insert("zeile", zeile.to_string());
-                    navigate(&datei_adresse(&ziel, &q), NavigateOptions::default());
+                    navigate(&hin(&ziel, &q), NavigateOptions::default());
                 }
             };
             let (klasse, art) = match m.art {
