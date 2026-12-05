@@ -80,6 +80,7 @@ fn suche(b: &Bestand, modell: &str, text: &str) -> Vec<String> {
         text: text.into(),
         art: None,
         ohne: Vec::new(),
+        ohne_bloecke: Vec::new(),
     })
     .unwrap()
     .eintraege()

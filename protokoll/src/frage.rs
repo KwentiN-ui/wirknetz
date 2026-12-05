@@ -222,6 +222,10 @@ pub struct SuchAnfrage {
     /// Größen, die schon in der Auflistung stehen; sie zählen nicht als Treffer.
     /// Bei der Suche nach Blöcken ohne Bedeutung.
     pub ohne: Vec<GroesseName>,
+    /// Nachweise, die schon gewählt sind; sie zählen nicht als Treffer.
+    /// Bei der Suche nach Größen ohne Bedeutung.
+    #[serde(default)]
+    pub ohne_bloecke: Vec<BlockName>,
 }
 
 #[cfg(test)]

@@ -400,4 +400,5 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .reiter-inhalt.frage-bild { overflow: auto; }
 .reiter-inhalt.frage-bild .bild { max-height: none; }
 /* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
-.reiter-inhalt.frage-bild svg.blockbild { max-width: 100%; height: auto; }
+.bild-gezoomt.eingepasst svg.blockbild { max-width: 100%; height: auto; }
+.bild-zoom { position: sticky; top: 0; z-index: 1; display: flex; gap: 0.2rem; justify-content: flex-end; }

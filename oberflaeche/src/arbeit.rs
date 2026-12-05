@@ -1071,6 +1071,7 @@ pub(crate) fn GroessenSuche(
                             text: t,
                             art,
                             ohne,
+                            ohne_bloecke: Vec::new(),
                         })
                         .await,
                     )
@@ -1134,9 +1135,13 @@ fn NachweisWahl(
     fehler: Memo<Option<FrageFehler>>,
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
+    // Gewählte Nachweise stehen schon in der Auflistung und erscheinen nicht unter den Treffern.
+    let gewaehlt = Memo::new(move |_| {
+        nachweise.with(|n| n.iter().map(|b| b.name.name().clone()).collect::<Vec<_>>())
+    });
     let treffer = Resource::new(
-        move || text.get(),
-        move |t| {
+        move || (text.get(), gewaehlt.get()),
+        move |(t, ohne_bloecke)| {
             let modell = modell.clone();
             async move {
                 if t.trim().is_empty() {
@@ -1148,6 +1153,7 @@ fn NachweisWahl(
                             text: t,
                             art: None,
                             ohne: Vec::new(),
+                            ohne_bloecke,
                         })
                         .await,
                     )

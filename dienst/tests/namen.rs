@@ -2,7 +2,7 @@
 //! Adresse, Dienst, Antwort, Adresse.
 
 use dienst::{Bestand, Quelle};
-use protokoll::{Frage, GroesseName, ModellName, SuchAnfrage, VerlaufWahl};
+use protokoll::{BlockName, Frage, GroesseName, ModellName, SuchAnfrage, VerlaufWahl};
 
 const UMLAUTE: &str = include_str!("../../modelle/messgerät_umlaute.wn");
 const NACHWEISE: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
@@ -93,6 +93,7 @@ fn suche_ohne_gross_und_klein_auch_bei_umlauten() {
                 text: text.to_owned(),
                 art: None,
                 ohne: Vec::new(),
+                ohne_bloecke: Vec::new(),
             })
             .unwrap();
         assert!(!treffer.eintraege().is_empty(), "{text}: kein Treffer");
@@ -112,6 +113,7 @@ fn suche_faltet_doppelgaenger() {
                 text: text.into(),
                 art: None,
                 ohne: Vec::new(),
+                ohne_bloecke: Vec::new(),
             })
             .unwrap();
         assert!(
@@ -133,6 +135,7 @@ fn suche_laesst_gelistete_groessen_weg() {
             text: "rücken".to_owned(),
             art: None,
             ohne,
+            ohne_bloecke: Vec::new(),
         })
         .unwrap()
     };
@@ -141,4 +144,35 @@ fn suche_laesst_gelistete_groessen_weg() {
     let ohne_erste = suche(vec![erste.clone()]);
     assert_eq!(ohne_erste.gesamt() + 1, alle.gesamt());
     assert!(ohne_erste.eintraege().iter().all(|i| i.name != erste));
+}
+
+#[test]
+fn suche_laesst_gewaehlte_nachweise_weg() {
+    let b = bestand();
+    let suche = |ohne_bloecke: Vec<BlockName>| {
+        b.suche_nachweise(&SuchAnfrage {
+            modell: ModellName::neu("messgerät_umlaute"),
+            text: "nachweis".to_owned(),
+            art: None,
+            ohne: Vec::new(),
+            ohne_bloecke,
+        })
+        .unwrap()
+    };
+    let alle = suche(Vec::new());
+    let erster = alle
+        .eintraege()
+        .first()
+        .expect("ein Treffer")
+        .name
+        .name()
+        .clone();
+    let ohne_ersten = suche(vec![erster.clone()]);
+    assert_eq!(ohne_ersten.gesamt() + 1, alle.gesamt());
+    assert!(
+        ohne_ersten
+            .eintraege()
+            .iter()
+            .all(|i| i.name.name() != &erster)
+    );
 }
