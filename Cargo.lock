@@ -1311,6 +1311,7 @@ dependencies = [
  "leptos_meta",
  "leptos_router",
  "protokoll",
+ "send_wrapper",
  "serde",
  "tokio",
  "web-sys",

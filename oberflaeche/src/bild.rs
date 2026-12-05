@@ -141,6 +141,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
             {legende}
             {such_legende}
             <svg
+                class="blockbild"
                 width=lage.breite
                 height=lage.hoehe
                 viewBox=format!("0 0 {} {}", lage.breite, lage.hoehe)

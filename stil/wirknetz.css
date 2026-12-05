@@ -373,6 +373,9 @@ button.reiter-knopf { cursor: pointer; }
 .ebene-svg .knoten.erfuellt rect, .ebene-svg .knoten.erfuellt polygon { fill: #e6f4ea; stroke: var(--steigt); stroke-width: 2; }
 .ebene-svg .knoten.verletzt rect, .ebene-svg .knoten.verletzt polygon { fill: #fde7ea; stroke: var(--senkt); stroke-width: 2; }
 .ebene-svg .knoten.gewaehlt rect, .ebene-svg .knoten.gewaehlt polygon, .ebene-svg .knoten.gewaehlt ellipse { stroke: #f29900; stroke-width: 3; }
+/* Gewählter Knoten: seine Verbindungen und direkten Nachbarn leicht hervorgehoben */
+.ebene-svg polyline.nah, .ebene-svg .stummel.nah { stroke: #f29900; stroke-width: 2; }
+.ebene-svg .knoten.nah rect, .ebene-svg .knoten.nah polygon, .ebene-svg .knoten.nah ellipse { stroke: #f5b041; stroke-width: 2; }
 .ebene-svg text.wert { font-size: 10px; fill: var(--akzent); font-weight: 600; }
 .ebene-svg text.beschreibung { font-size: 10px; fill: var(--leise); }
 .ebene-zoom { position: absolute; right: 0.4rem; top: 0.4rem; display: flex; gap: 0.2rem; }
@@ -393,3 +396,5 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .reiter-knopf.verborgen { display: none; }
 .reiter-inhalt.frage-bild { overflow: auto; }
 .reiter-inhalt.frage-bild .bild { max-height: none; }
+/* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
+.reiter-inhalt.frage-bild svg.blockbild { max-width: 100%; height: auto; }

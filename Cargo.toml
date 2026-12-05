@@ -24,6 +24,8 @@ tokio = { version = "=1.54.1" }
 tower = { version = "=0.5.3" }
 wasm-bindgen = { version = "=0.2.130" }
 web-sys = { version = "=0.3.107" }
+# Beobachter (ResizeObserver) im Aufräumen einer Wirkung halten, nur im Browser genutzt.
+send_wrapper = { version = "=0.6.0" }
 console_error_panic_hook = { version = "=0.1.7" }
 percent-encoding = { version = "=2.3.2" }
 # Dateibeobachtung des Modellordners (M18 A3), nur im Server.
