@@ -24,20 +24,27 @@ const KETTE = `${basis}/modell/getriebe_kette?bekannt=s1.T:205.0593&bekannt=s1.n
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
+const antwortText = async p => p.evaluate(() => {
+  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
+  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
+  ws.forEach(w => w.classList.remove('verborgen'));
+  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
+    .map(e => e.innerText).join('\n');
+  ws.forEach(w => w.classList.add('verborgen'));
+  return t;
+});
 const gangText = p => p.locator('details.rechengang[open]').first().innerText();
 const kopie = p => p.locator('details.rechengang[open] pre.gang-text').first().textContent();
 const abfrage = p => new URL(p.url()).searchParams;
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
+  await p.waitForFunction(() => !document.querySelector('.kopf-zustand.rechnet') && !/Rechne/.test(document.querySelector('section.feld.unten')?.innerText || ''));
   await p.waitForTimeout(200);
 }
 async function keinFehler(p) {
-  const n = await p.locator('section.bereich >> nth=1 >> .meldung.fehler').count();
-  if (n) throw new Error('Fehlermeldung: ' + (await p.locator('section.bereich >> nth=1 >> .meldung.fehler').first().innerText()));
+  const n = await p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler').count();
+  if (n) throw new Error('Fehlermeldung: ' + (await p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler').first().innerText()));
 }
 const zeilen = p => p.locator('details.rechengang[open] table.gang tbody tr').count();
 

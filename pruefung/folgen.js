@@ -22,7 +22,7 @@ async function nachweis(p, name = 'Spannungsnachweis') {
   await p.locator('ul.treffer button', { hasText: name }).first().click();
 }
 async function fragen(p) {
-  await p.click('button.fragen');
+  await p.waitForTimeout(600);
   await p.waitForFunction(() => /Ergebnis|Reichweite|Fehler/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
   await p.waitForTimeout(400);
 }

@@ -176,9 +176,21 @@ pub struct Satzgroesse<'a> {
     pub einheit: &'a str,
     /// Bereich.
     pub bereich: Option<protokoll::Bereich>,
+    /// Beschreibung; steht im Satz vor dem Zeichen, leer nur das Zeichen.
+    pub beschreibung: &'a str,
 }
 
 impl Satzgroesse<'_> {
+    /// Name im Satz: „Breite des Rückens (b)“, ohne Beschreibung nur „b“.
+    #[must_use]
+    pub fn benannt(&self) -> String {
+        if self.beschreibung.is_empty() {
+            self.name.to_string()
+        } else {
+            format!("{} ({})", self.beschreibung, self.name)
+        }
+    }
+
     /// Betrag mit Einheit, etwa `0,05` oder `0,002 m`.
     fn menge(&self, x: f64) -> String {
         match self.einheit {
@@ -203,7 +215,7 @@ pub enum Aussage<'a> {
     /// Zeile der Reichweite: Abstand eines Nachweises über `bekannt`.
     Reichweite {
         /// Die bekannte Größe.
-        bekannt: &'a protokoll::GroesseName,
+        bekannt: Satzgroesse<'a>,
         /// Der Nachweis.
         nachweis: &'a protokoll::BlockName,
         /// Ob der Nachweis am Ort erfüllt ist.
@@ -236,7 +248,7 @@ pub fn satz(aussage: Aussage<'_>) -> String {
 
 fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) -> String {
     use protokoll::{Richtung, Wirkform};
-    let (bekannt, gesucht) = (x.name, z.name);
+    let (bekannt, gesucht) = (x.benannt(), z.benannt());
     if e.richtung == Richtung::KeinEinfluss {
         return format!("{bekannt} wirkt nicht auf {gesucht}");
     }
@@ -279,12 +291,13 @@ fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) 
 }
 
 fn reichweitensatz(
-    bekannt: &protokoll::GroesseName,
+    bekannt: Satzgroesse<'_>,
     nachweis: &protokoll::BlockName,
     zustand: protokoll::Zustand,
     abstand: protokoll::Abstand,
 ) -> String {
     use protokoll::{Abstand, Zustand};
+    let bekannt = bekannt.benannt();
     match abstand {
         Abstand::KeinEinfluss => format!("{bekannt} wirkt nicht auf {nachweis}"),
         Abstand::Fern => format!(
@@ -549,6 +562,7 @@ mod tests {
             name,
             einheit: "1",
             bereich: None,
+            beschreibung: "",
         };
         let wirkung = |wert, richtung| Aussage::Wirkung {
             bekannt: g(&h),
@@ -586,11 +600,30 @@ mod tests {
             "h wirkt nicht auf eps"
         );
         let reichweite = |zustand, abstand| Aussage::Reichweite {
-            bekannt: &s,
+            bekannt: g(&s),
             nachweis: &n,
             zustand,
             abstand,
         };
+        let breite = GroesseName::neu("b");
+        assert_eq!(
+            satz(Aussage::Wirkung {
+                bekannt: Satzgroesse {
+                    beschreibung: "Breite des Rückens",
+                    ..g(&breite)
+                },
+                gesucht: Satzgroesse {
+                    beschreibung: "Dehnung",
+                    ..g(&eps)
+                },
+                einfluss: Einfluss {
+                    form: Wirkform::Exponent,
+                    wert: -0.95,
+                    richtung: Richtung::Faellt,
+                },
+            }),
+            "1 % mehr Breite des Rückens (b) gibt 0,95 % weniger Dehnung (eps)"
+        );
         assert_eq!(
             satz(reichweite(Zustand::Erfuellt, Abstand::Faktor(1.2))),
             "S darf um 20 % steigen, bis Spannungsnachweis erreicht ist (erste Näherung)"
@@ -614,11 +647,13 @@ mod tests {
                 unten: -2.0,
                 oben: 2.0,
             }),
+            beschreibung: "",
         };
         let pos = Satzgroesse {
             name: &z,
             einheit: "m",
             bereich: None,
+            beschreibung: "",
         };
         assert!((schritt(mit.bereich) - 0.05).abs() < 1e-15);
         assert!(
@@ -673,7 +708,7 @@ mod tests {
         let n = BlockName::neu("Unterschnitt Rad");
         assert_eq!(
             satz(Aussage::Reichweite {
-                bekannt: &x,
+                bekannt: mit,
                 nachweis: &n,
                 zustand: Zustand::Erfuellt,
                 abstand: Abstand::Wert(-0.256_75),

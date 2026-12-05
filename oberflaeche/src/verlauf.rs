@@ -195,34 +195,47 @@ fn auf_kurve(kurve: &[(f64, f64)], stelle: f64, mx: Mass, my: Mass) -> Option<f6
 /// nicht über dem Bild steht.
 fn spalte_im_bild(ev: &leptos::ev::PointerEvent, nur_im_bild: bool) -> Option<f64> {
     use web_sys::wasm_bindgen::JsCast;
-    let svg = document().query_selector("svg.verlauf-svg").ok()??;
-    if nur_im_bild {
-        let ziel = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
-        if !svg.contains(Some(&ziel)) {
-            return None;
-        }
+    // Mehrere Streifen teilen die x-Achse; gemessen wird am Bild unter dem Zeiger, sonst
+    // am ersten.
+    let ziel = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+    let unter = ziel
+        .as_ref()
+        .and_then(|z| z.closest("svg.verlauf-svg").ok().flatten());
+    if nur_im_bild && unter.is_none() {
+        return None;
     }
+    let svg = match unter {
+        Some(s) => s,
+        None => document().query_selector("svg.verlauf-svg").ok()??,
+    };
     let r = svg.get_bounding_client_rect();
     (r.width() > 0.0).then(|| (f64::from(ev.client_x()) - r.left()) * BREITE / r.width())
 }
 
-/// Der Verlauf unter der Tabelle der gesuchten Größe, falls die Wahl sie betrifft. Der
-/// Arbeitspunkt lässt sich im Bild waagerecht ziehen; er bleibt auf der Kurve.
+/// Verlauf als Werkzeug der Fragen-Werkbank: ein Streifen je gesuchter Größe (oder je
+/// gewählter), alle über derselben x-Achse. Die x-Größe folgt der Auswahl.
 #[component]
-pub(crate) fn VerlaufBereich(
-    modell: ModellName,
-    gesucht: GroesseName,
-    /// Hinweis, wenn der Wert eine Näherung um den Bezug ist (Stärke auf dem Weg).
-    #[prop(optional_no_strip)]
-    naeherung: Option<String>,
-) -> impl IntoView {
+pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
     let stand = use_context::<VerlaufStand>();
     let erkunden = use_context::<Erkunden>();
+    let auswahl = use_context::<crate::auswahl::Auswahl>();
     let abfrage = use_query_map();
     move || {
-        let stand = stand?;
-        let wahl = stand.wahl.get().filter(|w| w.gesucht == gesucht)?;
-        let gesucht = gesucht.clone();
+        let Some(stand) = stand else {
+            return ().into_any();
+        };
+        let Some(wahl) = stand.wahl.get() else {
+            return view! {
+                <p class="leer-hinweis">
+                    "Für einen Verlauf eine bekannte Größe wählen: Klick auf einen Eingang in „Einfluss“ "
+                    "oder auf den Namen einer bekannten Größe in der Frage. Alle gesuchten Größen "
+                    "erscheinen dann als Streifen über ihr."
+                </p>
+            }
+            .into_any();
+        };
         let modell = modell.clone();
         let modell_zu = modell.clone();
         let schliessen = move || adresse_mit(&modell_zu, &abfrage.get(), None);
@@ -241,75 +254,99 @@ pub(crate) fn VerlaufBereich(
             e.zug.bewege(e, px, false);
         };
         let zug = erkunden.map_or_else(Zug::neu, |e| e.zug);
-        Some(view! {
-            <div
-                class="verlauf"
-                on:pointerdown=druecken
-            >
+        view! {
+            <div class="verlauf streifen-feld" on:pointerdown=druecken>
                 <p class="verlauf-kopf">
-                    {format!("Verlauf von {} über {}", wahl.gesucht, wahl.ueber)}
+                    {format!("Über {}", wahl.ueber)}
                     " " <a href=schliessen>"schließen"</a>
                 </p>
-                {naeherung.clone().map(|t| view! { <p class="kennzeichnung">{t}</p> })}
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
-                        let gesucht = gesucht.clone();
                         let modell = modell.clone();
                         Suspend::new(async move {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
+                            let gewaehlt = auswahl.map(|a| a.groessen()).unwrap_or_default();
                             match stand.ergebnis.await {
                                 None => ().into_any(),
                                 Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
                                 Some(Ok(Err(f))) => {
-                                    // Beim Erkunden bleibt der letzte gültige Stand stehen.
-                                    let letzter = erkunden
-                                        .filter(|e| e.aktiv.get_untracked())
-                                        .and_then(|e| e.letzter_verlauf.get_untracked());
+                                    let letzter = erkunden.and_then(|e| e.letzter_verlauf.get_untracked());
                                     match letzter {
                                         Some(v) => view! {
                                             <FehlerMeldung fehler=f/>
-                                            <p class="rest">"Letzter gültiger Stand:"</p>
-                                            {verlauf(&v, &gesucht, zug, blass.as_ref(), &modell)}
+                                            <div class="veraltet">
+                                                {streifen(&v, &gewaehlt, zug, blass.as_ref(), &modell)}
+                                            </div>
                                         }
                                         .into_any(),
                                         None => view! { <FehlerMeldung fehler=f/> }.into_any(),
                                     }
                                 }
-                                Some(Ok(Ok(v))) => verlauf(&v, &gesucht, zug, blass.as_ref(), &modell),
+                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, zug, blass.as_ref(), &modell),
                             }
                         })
                     }}
                 </Transition>
             </div>
-        })
+        }
+        .into_any()
     }
 }
 
-/// Bild, Sätze zu Tragweite und Übergängen, Spanne, Zahlentabelle.
-fn verlauf(
+/// Die Streifen nebeneinander, darunter Spanne und (eingeklappt) Sätze und Zahlen.
+fn streifen(
     v: &VerlaufAntwort,
-    gesucht: &GroesseName,
+    gewaehlt: &[GroesseName],
     zug: Zug,
     blass: Option<&VerlaufAntwort>,
     modell: &ModellName,
 ) -> AnyView {
-    let Some(k) = v.gesucht.iter().position(|g| g == gesucht) else {
-        return view! { <Meldung art=MeldungArt::Hinweis text=format!("{gesucht} ist im Verlauf nicht gesucht.")/> }.into_any();
-    };
-    let saetze = saetze(v, k);
-    let (mx, my) = (mass_x(v), mass_von(&v.verzeichnis, gesucht));
-    // Die blasse Kurve vor dem Verstellen, wenn sie dieselbe Wahl zeigt.
-    let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
-        b.gesucht
-            .iter()
-            .position(|g| g == gesucht)
-            .map(|j| kurve(b, j, mx, my))
-    });
+    let mut ks: Vec<(usize, &GroesseName)> = v
+        .gesucht
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| gewaehlt.contains(g))
+        .collect();
+    if ks.is_empty() {
+        ks = v.gesucht.iter().enumerate().collect();
+    }
+    let mx = mass_x(v);
+    let bilder = ks
+        .iter()
+        .map(|&(k, g)| {
+            let my = mass_von(&v.verzeichnis, g);
+            let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
+                b.gesucht
+                    .iter()
+                    .position(|h| h == g)
+                    .map(|j| kurve(b, j, mx, my))
+            });
+            view! {
+                <div class="streifen">
+                    <p class="streifen-titel">{crate::werkzeuge::benannt(g, &v.verzeichnis)}</p>
+                    {bild(v, k, zug, blass.as_deref())}
+                </div>
+            }
+        })
+        .collect_view();
+    let details = ks
+        .iter()
+        .map(|&(k, g)| {
+            let saetze = saetze(v, k);
+            view! {
+                <h4>{g.to_string()}</h4>
+                <ul class="verlauf-saetze">{saetze.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
+                {tabelle(v, k)}
+            }
+        })
+        .collect_view();
     view! {
-        {bild(v, k, zug, blass.as_deref())}
-        <ul class="verlauf-saetze">{saetze.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
+        <div class="streifen-gitter">{bilder}</div>
         {spanne_feld(v, modell)}
-        {tabelle(v, k)}
+        <details class="verlauf-details">
+            <summary>"Sätze und Zahlen"</summary>
+            {details}
+        </details>
     }
     .into_any()
 }

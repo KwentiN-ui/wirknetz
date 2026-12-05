@@ -18,13 +18,20 @@ const FALL_2 = fall('0.125', '-0.3');
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
+const antwortText = async p => p.evaluate(() => {
+  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
+  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
+  ws.forEach(w => w.classList.remove('verborgen'));
+  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
+    .map(e => e.innerText).join('\n');
+  ws.forEach(w => w.classList.add('verborgen'));
+  return t;
+});
 const abfrage = p => new URL(p.url()).searchParams;
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
+  await p.waitForFunction(() => !document.querySelector('.kopf-zustand.rechnet') && !/Rechne/.test(document.querySelector('section.feld.unten')?.innerText || ''));
   await p.waitForTimeout(200);
 }
 async function treffer(p, name) {
@@ -34,11 +41,11 @@ async function treffer(p, name) {
 async function wert(p, name, w) {
   await p.fill(`input[aria-label="Wert von ${name}"]`, w);
 }
-async function fragen(p) { await p.click('button.fragen'); await ruhig(p); }
+async function fragen(p) { await p.waitForTimeout(600); await ruhig(p); }
 const bekannt = (p, name) => (abfrage(p).getAll('bekannt').find(b => b.startsWith(name + ':')) || '').split(':')[1];
 async function keinFehler(p) {
-  const n = await p.locator('section.bereich >> nth=1 >> .meldung.fehler').count();
-  if (n) throw new Error('Fehlermeldung: ' + (await p.locator('section.bereich >> nth=1 >> .meldung.fehler').first().innerText()));
+  const n = await p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler').count();
+  if (n) throw new Error('Fehlermeldung: ' + (await p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler').first().innerText()));
 }
 // Schieber an einer Stelle zwischen 0 und 1 seiner Breite loslassen.
 async function schiebe(p, name, anteil) {

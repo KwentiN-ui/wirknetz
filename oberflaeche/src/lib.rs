@@ -18,6 +18,7 @@ pub mod achsen;
 mod antwort;
 pub mod api;
 mod arbeit;
+mod auswahl;
 mod baum;
 mod bestes;
 mod bild;
@@ -37,6 +38,7 @@ mod teile;
 mod verlauf;
 mod wahlverlauf;
 mod werkbank;
+mod werkzeuge;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};

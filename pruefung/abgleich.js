@@ -18,7 +18,7 @@ const rolle = (p, name, wahl) => p.selectOption(`select[aria-label="Rolle von ${
 const spalte = (p, titel, wahl) => p.selectOption(`select[aria-label="Rolle von ${titel}"]`, wahl);
 const vorschlagText = p => p.locator('section.bereich').nth(1).innerText();
 async function abgleichen(p) {
-  await p.click('button.fragen');
+  await p.waitForTimeout(600);
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
   await p.waitForFunction(() => !/Gleiche ab …/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));

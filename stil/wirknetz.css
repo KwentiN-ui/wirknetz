@@ -421,3 +421,91 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .kurzreferenz p { margin: 0.1rem 0; color: var(--leise); }
 .kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: #fff; border: 1px solid var(--linie); white-space: pre-wrap; font-size: 0.8rem; }
 .kurzreferenz .ref-einfuegen { font-size: 0.75rem; padding: 0 0.4rem; }
+
+/* Fragen-Werkbank: Ergebniskopf, Werkzeuge, Frage-Tabelle, Verlaufsstreifen */
+.ergebniskopf { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.35rem 0.5rem; margin-bottom: 0.35rem; border: 1px solid var(--linie); border-radius: 4px; background: #fff; min-height: 2.2rem; }
+.ergebniskopf.veraltet { opacity: 0.6; }
+.kopf-werte { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.kopf-wert { display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.2rem 0.55rem; border: 1px solid var(--linie); border-radius: 4px; background: var(--flaeche); cursor: pointer; }
+.kopf-wert:hover { border-color: var(--akzent); }
+.kopf-wert.gewaehlt { border-color: var(--akzent); background: #e6eefb; box-shadow: inset 0 0 0 1px var(--akzent); }
+.kopf-zahl { font-weight: 600; font-variant-numeric: tabular-nums; }
+.kopf-nachbarn { font-size: 0.8rem; color: var(--leise); }
+.kopf-bindet { padding: 0.2rem 0.55rem; border: 1px solid #e0b252; background: #fff6e0; border-radius: 4px; cursor: pointer; }
+.kopf-bindet.verletzt { border-color: var(--senkt); background: #fdecea; color: var(--senkt); }
+.kopf-bindet.gewaehlt { box-shadow: inset 0 0 0 1px currentColor; }
+.kopf-zustand { font-size: 0.85rem; color: var(--leise); }
+.kopf-zustand.fehler { color: var(--fehler); }
+.kopf-auswahl { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-left: auto; }
+.chip { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.05rem 0.2rem 0.05rem 0.5rem; border-radius: 999px; background: #e6eefb; color: var(--akzent); font-size: 0.85rem; }
+.chip-weg { border: none; background: none; color: inherit; padding: 0 0.25rem; cursor: pointer; }
+.kopf-fehler { margin-bottom: 0.35rem; }
+.beschr { color: var(--text); }
+.zeichen { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; color: var(--leise); font-size: 0.9em; }
+.zeichen.allein { color: var(--text); }
+
+.reiter.klein .reiter-knopf { font-size: 0.85rem; padding: 0.1rem 0.5rem; }
+.werkzeug.verborgen { display: none; }
+.werkzeug-hilfe { font-size: 0.85rem; color: var(--leise); margin: 0.2rem 0 0.4rem; }
+
+/* Einfluss als Matrix: Eingänge mal Ausgänge */
+table.matrix { border-collapse: collapse; font-size: 0.9rem; width: 100%; }
+table.matrix th, table.matrix td { border-bottom: 1px solid #e3e5e8; padding: 0.2rem 0.35rem; vertical-align: middle; }
+table.matrix thead th { text-align: left; font-weight: 600; position: sticky; top: 0; background: #fff; }
+table.matrix td.eingang { text-align: left; font-weight: normal; cursor: pointer; max-width: 14rem; }
+table.matrix td.eingang:hover, table.matrix tr.gewaehlt th.eingang { color: var(--akzent); }
+table.matrix tr.gewaehlt { background: #f0f5fd; }
+.einfluss-zelle { cursor: pointer; white-space: nowrap; }
+.einfluss-zelle.offen { background: #e6eefb; }
+.einfluss-zelle .zahl { font-variant-numeric: tabular-nums; margin-left: 0.3rem; font-size: 0.85rem; }
+.mini { display: inline-flex; width: 4rem; height: 0.6rem; vertical-align: middle; background: var(--flaeche); border-radius: 2px; }
+.mini-links, .mini-rechts { flex: 1; display: flex; }
+.mini-links { justify-content: flex-end; border-right: 1px solid var(--leise); }
+.mini i { display: block; height: 100%; }
+.mini i.steigt { background: var(--steigt); }
+.mini i.senkt { background: var(--senkt); }
+.einfluss-detail td { background: var(--flaeche); font-size: 0.85rem; }
+
+/* Nachweise mit Auslastungsbalken (Grenze bei 1 = zwei Drittel der Breite) */
+.nachweis-zeile { border-bottom: 1px solid #e3e5e8; }
+.nachweis-zeile.gewaehlt { background: #f0f5fd; }
+.nachweis-kopf { display: flex; align-items: center; gap: 0.5rem; width: 100%; border: none; background: none; padding: 0.3rem 0.2rem; text-align: left; cursor: pointer; }
+.nachweis-name { flex: 0 0 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auslastung { position: relative; flex: 1; height: 0.7rem; background: var(--flaeche); border-radius: 2px; }
+.auslastung i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--steigt); border-radius: 2px; }
+.nachweis-zeile.verletzt .auslastung i { background: var(--senkt); }
+.auslastung .grenzlinie { position: absolute; left: 66.7%; top: -2px; bottom: -2px; border-left: 2px solid var(--text); }
+.nachweis-kopf .zahl { flex: 0 0 4.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Frage als kompakte Tabelle */
+.frage-links { overflow: visible; }
+.frage-abschnitt { margin: 0.4rem 0; }
+.frage-abschnitt > summary { cursor: pointer; font-weight: 600; color: var(--leise); }
+table.gewaehlt { border-collapse: collapse; width: 100%; }
+table.gewaehlt th, table.gewaehlt td { padding: 0.2rem 0.3rem; border-bottom: 1px solid #e3e5e8; vertical-align: top; }
+table.gewaehlt tr.gewaehlt { background: #e6eefb; }
+table.gewaehlt tr.zeiger { background: #f0f5fd; }
+.groesse-zelle { cursor: pointer; max-width: 13rem; }
+.groesse-zelle .beschr { display: block; line-height: 1.2; }
+.groesse-zelle .zeichen { display: block; }
+.groesse-zelle:hover .beschr { color: var(--akzent); }
+select.rolle { font-size: 0.85rem; }
+.wert-zelle .wert-reihe { display: inline-flex; align-items: baseline; gap: 0.25rem; }
+.wert-zelle input.wert { width: 6.5rem; }
+.wert-zelle .einheit { color: var(--leise); font-size: 0.85rem; }
+.wert-zelle .schieber-rahmen { display: block; margin: 0.2rem 0 0; }
+.wert-zelle input.schieber { width: 100%; max-width: 12rem; }
+button.weg { border: none; background: none; color: var(--leise); font-size: 1rem; cursor: pointer; padding: 0 0.3rem; }
+button.weg:hover { color: var(--senkt); }
+tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; }
+
+/* Verlauf: Streifen über gemeinsamer x-Achse */
+.streifen-feld.verlauf { border-left: none; padding-left: 0; margin: 0; }
+.streifen-feld .verlauf-kopf { margin: 0 0 0.2rem; }
+.streifen-gitter { display: flex; flex-direction: column; gap: 0.1rem; }
+.streifen { display: flex; align-items: center; gap: 0.5rem; }
+.streifen-titel { flex: 0 0 10rem; margin: 0; font-size: 0.85rem; }
+.streifen-titel .beschr, .streifen-titel .zeichen { display: block; }
+.streifen .verlauf-bild { margin: 0; }
+.streifen svg.verlauf-svg { width: auto; height: 180px; max-width: 100%; }
+.verlauf-details > summary { cursor: pointer; color: var(--leise); font-size: 0.9rem; }

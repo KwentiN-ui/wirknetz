@@ -20,12 +20,19 @@ const FRAGE_A = `${basis}/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
+const antwortText = async p => p.evaluate(() => {
+  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
+  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
+  ws.forEach(w => w.classList.remove('verborgen'));
+  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
+    .map(e => e.innerText).join('\n');
+  ws.forEach(w => w.classList.add('verborgen'));
+  return t;
+});
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
+  await p.waitForFunction(() => !document.querySelector('.kopf-zustand.rechnet') && !/Rechne/.test(document.querySelector('section.feld.unten')?.innerText || ''));
   await p.waitForTimeout(200);
 }
 // Zeile "über x" unter der Tabelle der gesuchten Größe wählen.
@@ -58,7 +65,7 @@ const FOLGEN = [
   ['Frage ändern: Nachweis entfernen und fragen', async p => {
     await zeile(p, 'eps', 'S');
     await p.click('button:has-text("Entfernen") >> nth=-1');
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     if (await p.locator('.verlauf-bild').count() !== 0) throw new Error('Bild nach geänderter Frage');
   }, /eps = /],
   ['Zurück und vor', async p => {

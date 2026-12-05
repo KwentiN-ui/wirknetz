@@ -11,8 +11,15 @@ const SEITE = `${basis}/modell/messgeraet_nachweise`;
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
+const antwortText = async p => p.evaluate(() => {
+  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
+  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
+  ws.forEach(w => w.classList.remove('verborgen'));
+  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
+    .map(e => e.innerText).join('\n');
+  ws.forEach(w => w.classList.add('verborgen'));
+  return t;
+});
 async function groesse(p, name) {
   await p.locator('input[type=search]').nth(0).fill(name);
   await p.locator('ul.treffer button', { hasText: new RegExp(`^${name} \\[`) }).first().click();
@@ -27,7 +34,7 @@ async function zusatz(p, text) {
 }
 const zeile = (p, text) => p.locator('ul.zusatzbloecke li', { hasText: text });
 async function fragen(p) {
-  await p.click('button.fragen');
+  await p.waitForTimeout(600);
   await ruhig(p);
 }
 async function ruhig(p) {

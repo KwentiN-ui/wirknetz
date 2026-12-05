@@ -1,0 +1,939 @@
+//! Werkzeuge der Fragen-Werkbank: fester Ergebniskopf, Einfluss als Matrix, Nachweise mit
+//! Auslastung, Rechengang, Bestes und die Rechnung. Alle lesen die letzte gültige Antwort
+//! aus einem Signal (kein eigenes Laden, kein Suspense) und teilen die Auswahl; eine neue
+//! Antwort ersetzt nur die Zahlen, der Arbeitsbereich bleibt stehen. Eine veraltete Antwort
+//! (die Frage hat sich geändert, die neue rechnet noch oder scheitert) wird blass.
+
+use leptos::prelude::*;
+use leptos_router::hooks::use_query_map;
+use leptos_router::params::ParamsMap;
+use protokoll::{
+    Abstand, Antwort, Bewertung, BlockName, Ergebnis, Frage, FrageFehler, Fruehergebnis,
+    GroesseInfo, GroesseName, ModellName, NachweisStand, Rolle, VERLAUF_SCHLUESSEL, VerlaufWahl,
+    Verzeichnis, Wertart, Zustand,
+};
+
+use crate::antwort::{bewertung, letzter_guter_stand, satzgroesse};
+use crate::auswahl::{Auswahl, Gewaehlt, Nachher};
+use crate::format::{Aussage, einfluss_text, faktor, kurz, mass_faktor, satz};
+use crate::teile::{Balken, FehlerMeldung, Meldung, MeldungArt, gezeigt};
+
+/// Die Antwort für alle Werkzeuge.
+#[derive(Clone, Copy)]
+pub(crate) struct Antwortstand {
+    /// Letzte gültige Antwort.
+    pub(crate) antwort: RwSignal<Option<Antwort>>,
+    /// Fehler der Frage der Adresse, wenn ihre Antwort gescheitert ist.
+    pub(crate) fehler: Memo<Option<FrageFehler>>,
+    /// Die gezeigte Antwort gehört nicht zur Frage der Adresse.
+    pub(crate) veraltet: Memo<bool>,
+    /// Die Antwort auf die Frage der Adresse ist noch unterwegs.
+    pub(crate) rechnet: Memo<bool>,
+    /// Die Frage der Adresse sucht etwas.
+    pub(crate) gefragt: Memo<bool>,
+    /// Antwort auf die Frage beim Öffnen der Vorwahl: der Server zeichnet die Werkzeuge
+    /// mit ihr, das Hydrieren findet sie wieder. Hängt nicht an der Frage, die Werkzeuge
+    /// werden beim Ändern also nicht neu gebaut.
+    pub(crate) erste: Resource<Option<ErsteAntwort>>,
+    pub(crate) erkunden: crate::erkunden::Erkunden,
+}
+
+/// Frage und Antwort darauf beim Öffnen.
+pub(crate) type ErsteAntwort = (
+    protokoll::Frage,
+    Result<Result<Antwort, FrageFehler>, ServerFnError>,
+);
+
+impl Antwortstand {
+    /// Übernimmt die erste Antwort, solange noch keine da ist.
+    fn saeen(self, erste: Option<ErsteAntwort>) {
+        let Some((f, a)) = erste else {
+            return;
+        };
+        if self.erkunden.letzte_antwort.with_untracked(Option::is_some) {
+            return;
+        }
+        match a {
+            Ok(Ok(a)) => {
+                self.erkunden.gueltige_frage.set_value(Some(f.clone()));
+                self.erkunden.letzte_antwort.set(Some(a));
+                self.erkunden.eingetroffen.set(Some((f, None)));
+            }
+            Ok(Err(fehler)) => self.erkunden.eingetroffen.set(Some((f, Some(fehler)))),
+            Err(_) => {}
+        }
+    }
+}
+
+/// Zeigt den Inhalt, sobald die erste Antwort da ist (auf dem Server mit ihr gezeichnet).
+#[component]
+pub(crate) fn MitErsterAntwort(children: ChildrenFn) -> impl IntoView {
+    let Some(st) = use_context::<Antwortstand>() else {
+        return children().into_any();
+    };
+    view! {
+        <Suspense fallback=|| view! { <p class="rest">"Rechne …"</p> }>
+            {move || {
+                let children = children.clone();
+                Suspend::new(async move {
+                    st.saeen(st.erste.await);
+                    children()
+                })
+            }}
+        </Suspense>
+    }
+    .into_any()
+}
+
+/// Reiter des rechten Felds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Werkzeug {
+    Einfluss,
+    Nachweise,
+    Rechengang,
+    Bestes,
+    Rechnung,
+}
+
+impl Werkzeug {
+    const ALLE: [Self; 5] = [
+        Self::Einfluss,
+        Self::Nachweise,
+        Self::Rechengang,
+        Self::Bestes,
+        Self::Rechnung,
+    ];
+
+    const fn titel(self) -> &'static str {
+        match self {
+            Self::Einfluss => "Einfluss",
+            Self::Nachweise => "Nachweise",
+            Self::Rechengang => "Rechengang",
+            Self::Bestes => "Bestes",
+            Self::Rechnung => "Rechnung",
+        }
+    }
+
+    const fn wert(self) -> &'static str {
+        match self {
+            Self::Einfluss => "einfluss",
+            Self::Nachweise => "nachweise",
+            Self::Rechengang => "rechengang",
+            Self::Bestes => "bestes",
+            Self::Rechnung => "rechnung",
+        }
+    }
+
+    const fn hilfe(self) -> &'static str {
+        match self {
+            Self::Einfluss => {
+                "Wie stark jede gesuchte Größe auf jeden Eingang reagiert: 1 % mehr Eingang gibt so viel % mehr oder weniger Ergebnis."
+            }
+            Self::Nachweise => "Auslastung jedes Nachweises der Frage; 100 % ist die Grenze.",
+            Self::Rechengang => "Wie die Zahl entsteht: Block für Block, mit eingesetzten Werten.",
+            Self::Bestes => {
+                "Vorschlag der Optimierung; Ziel und Suchbereiche stehen in der Frage unter „Optimierung“."
+            }
+            Self::Rechnung => "Was gerechnet wurde: Ausschnitt, Startwerte, Fälle, Hinweise.",
+        }
+    }
+}
+
+/// Gewählter Reiter des rechten Felds; die Werkbank stellt ihn bereit.
+#[derive(Clone, Copy)]
+pub(crate) struct Werkzeugwahl(pub(crate) RwSignal<Werkzeug>);
+
+/// Wert mit Einheit für Kopf und Werkzeuge: vier geltende Stellen mit Dezimalkomma.
+pub(crate) fn wert_text(x: f64, info: Option<&GroesseInfo>) -> String {
+    let w = faktor(gezeigt(x, info));
+    match info.map(|g| g.einheit.as_str()) {
+        None | Some("" | "1") => w,
+        Some(e) => format!("{w} {e}"),
+    }
+}
+
+/// Beschreibung und Zeichen einer Größe: die Beschreibung vorn, das Zeichen klein dahinter.
+pub(crate) fn benannt(name: &GroesseName, v: &Verzeichnis) -> AnyView {
+    let info = v.groesse(name);
+    let zeichen = crate::teile::mit_pfad(name.als_str(), info.map(|g| &g.herkunft));
+    match info
+        .map(|g| g.beschreibung.clone())
+        .filter(|b| !b.is_empty())
+    {
+        Some(b) => view! {
+            <span class="beschr" title=b.clone()>{b.clone()}</span>
+            " "
+            <span class="zeichen">{zeichen}</span>
+        }
+        .into_any(),
+        None => view! { <span class="zeichen allein">{zeichen}</span> }.into_any(),
+    }
+}
+
+/// Der bindende Nachweis: der am stärksten verletzte, sonst der am höchsten ausgelastete.
+fn bindend(a: &Antwort) -> Option<(BlockName, String, bool)> {
+    a.nachweise
+        .iter()
+        .filter_map(|n| match &n.stand {
+            NachweisStand::Bewertet(Bewertung::Auslastung(r)) => Some((
+                n.block.name().clone(),
+                r.auslastung,
+                format!("{} %", kurz(r.auslastung * 100.0)),
+                r.zustand == Zustand::Verletzt,
+            )),
+            NachweisStand::Bewertet(Bewertung::Abstand(s)) => Some((
+                n.block.name().clone(),
+                // Abstand: kleiner ist knapper; als Rang 1 − Abstand.
+                1.0 - s.abstand,
+                format!("Abstand {}", kurz(s.abstand)),
+                s.zustand == Zustand::Verletzt,
+            )),
+            NachweisStand::NichtBewertbar { .. } => None,
+        })
+        .max_by(|x, y| {
+            (x.3, x.1)
+                .partial_cmp(&(y.3, y.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(n, _, t, v)| (n, t, v))
+}
+
+/// Fester Kopf über den Feldern: jede gesuchte Größe mit ihrem Wert, der bindende
+/// Nachweis, Zustand der Rechnung und die Auswahl.
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Kopf aus vier kleinen Teilen, die dieselben Zusammenhänge teilen"
+)]
+#[component]
+pub(crate) fn Ergebniskopf() -> impl IntoView {
+    let (Some(st), Some(auswahl), Some(werkzeug)) = (
+        use_context::<Antwortstand>(),
+        use_context::<Auswahl>(),
+        use_context::<Werkzeugwahl>(),
+    ) else {
+        return ().into_any();
+    };
+    let werte = move || {
+        let Some(a) = st.antwort.get() else {
+            let text = if st.fehler.with(Option::is_some) {
+                ""
+            } else if st.gefragt.get() {
+                "Rechne …"
+            } else {
+                "Noch keine Frage: links eine Größe suchen und als gesucht aufnehmen."
+            };
+            return view! { <span class="rest">{text}</span> }.into_any();
+        };
+        let v = a.verzeichnis.clone();
+        a.ergebnisse
+            .iter()
+            .map(|f| {
+                let name = f.gesucht().clone();
+                let wert = match f {
+                    Fruehergebnis::MitZahl(e) => wert_text(e.wert, v.groesse(&e.gesucht)),
+                    Fruehergebnis::OhneZahl(_) => "ohne Zahl".to_owned(),
+                };
+                let naeherung = match f {
+                    Fruehergebnis::MitZahl(e) if e.kennzeichnung.ist_naeherung() => "≈ ",
+                    Fruehergebnis::MitZahl(_) | Fruehergebnis::OhneZahl(_) => "",
+                };
+                // Wie genau der Wert ist und welche Nachbarwerte eine Wahl hätte.
+                let titel = match f {
+                    Fruehergebnis::MitZahl(e) => crate::frueh::naeherung_text(e, a.bezug.as_ref()),
+                    Fruehergebnis::OhneZahl(_) => None,
+                }
+                .unwrap_or_else(|| "wählen (Strg: dazu)".to_owned());
+                let nachbarn = match f {
+                    Fruehergebnis::MitZahl(e) => {
+                        e.nachbarn.as_ref().and_then(crate::diskret::nachbarn_text)
+                    }
+                    Fruehergebnis::OhneZahl(_) => None,
+                }
+                .map(|t| view! { <span class="kopf-nachbarn">{t}</span> });
+                let g = Gewaehlt::Groesse(name.clone());
+                let n2 = name.clone();
+                view! {
+                    <button
+                        type="button"
+                        class="kopf-wert"
+                        class:gewaehlt=move || auswahl.hat_groesse(&n2)
+                        title=titel
+                        on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)
+                    >
+                        <span class="kopf-name">{benannt(&name, &v)}</span>
+                        <span class="kopf-zahl">{naeherung}{wert}</span>
+                        {nachbarn}
+                    </button>
+                }
+            })
+            .collect_view()
+            .into_any()
+    };
+    let bindet = move || {
+        let (name, text, verletzt) = st.antwort.with(|a| a.as_ref().and_then(bindend))?;
+        let titel = if verletzt {
+            "verletzt; Klick zeigt den Nachweis"
+        } else {
+            "bindet als Erster; Klick zeigt den Nachweis"
+        };
+        let n2 = name.clone();
+        Some(view! {
+            <button
+                type="button"
+                class="kopf-bindet"
+                class:verletzt=verletzt
+                class:gewaehlt=move || auswahl.hat_nachweis(&n2)
+                title=titel
+                on:click=move |_| {
+                    auswahl.setze(vec![Gewaehlt::Nachweis(name.clone())]);
+                    werkzeug.0.set(Werkzeug::Nachweise);
+                }
+            >
+                {if verletzt { "verletzt: " } else { "bindet: " }}
+                {format!("{} {text}", name_von(&n2))}
+            </button>
+        })
+    };
+    let zustand = move || {
+        if st.rechnet.get() {
+            Some(view! { <span class="kopf-zustand rechnet">"rechnet …"</span> }.into_any())
+        } else if st.fehler.with(Option::is_some) {
+            let text = if st.antwort.with(Option::is_some) {
+                "keine Lösung für die Eingabe; gezeigt ist der letzte gültige Stand"
+            } else {
+                "keine Lösung für die Eingabe"
+            };
+            Some(view! { <span class="kopf-zustand fehler">{text}</span> }.into_any())
+        } else {
+            None
+        }
+    };
+    let chips = move || {
+        auswahl
+            .liste
+            .get()
+            .into_iter()
+            .map(|g| {
+                let text = match &g {
+                    Gewaehlt::Groesse(n) => {
+                        let b = st.antwort.with(|a| {
+                            a.as_ref()
+                                .and_then(|a| a.verzeichnis.groesse(n))
+                                .map(|i| i.beschreibung.clone())
+                                .filter(|b| !b.is_empty())
+                        });
+                        b.map_or_else(|| n.to_string(), |b| format!("{b} ({n})"))
+                    }
+                    Gewaehlt::Nachweis(n) => format!("Nachweis {n}"),
+                    Gewaehlt::Block(n) => format!("Block {n}"),
+                };
+                let weg = g.clone();
+                view! {
+                    <span class="chip">
+                        {text}
+                        <button type="button" class="chip-weg" title="aus der Auswahl nehmen" on:click=move |_| {
+                            let neu: Vec<Gewaehlt> = auswahl.liste.get_untracked().into_iter().filter(|x| *x != weg).collect();
+                            auswahl.setze(neu);
+                        }>"×"</button>
+                    </span>
+                }
+            })
+            .collect_view()
+    };
+    // Die Datei hat Fehler: gerechnet ist der letzte gute Stand. Gehört sichtbar nach oben.
+    let alter_stand = move || {
+        st.antwort
+            .with(|a| a.as_ref().and_then(|a| letzter_guter_stand(&a.rechenstand)))
+            .map(|text| view! { <span class="kopf-zustand fehler kopf-stand">{text}</span> })
+    };
+    view! {
+        <div class="ergebniskopf" class:veraltet=move || st.veraltet.get()>
+            <div class="kopf-werte">{werte}</div>
+            {alter_stand}
+            {bindet}
+            {zustand}
+            <div class="kopf-auswahl">{chips}</div>
+        </div>
+        {move || st.fehler.get().map(|f| view! { <div class="kopf-fehler"><FehlerMeldung fehler=f/></div> })}
+    }
+    .into_any()
+}
+
+fn name_von(n: &BlockName) -> String {
+    n.to_string()
+}
+
+/// Rechtes Feld der Vorwahl Fragen: die Werkzeuge als Reiter.
+#[component]
+pub(crate) fn Werkzeugfeld() -> impl IntoView {
+    let Some(wahl) = use_context::<Werkzeugwahl>() else {
+        return ().into_any();
+    };
+    let reiter = Werkzeug::ALLE
+        .iter()
+        .map(|&w| {
+            view! {
+                <button
+                    type="button"
+                    class="reiter-knopf"
+                    class:aktiv=move || wahl.0.get() == w
+                    data-werkzeug=w.wert()
+                    title=w.hilfe()
+                    on:click=move |_| wahl.0.set(w)
+                >{w.titel()}</button>
+            }
+        })
+        .collect_view();
+    let teil = move |w: Werkzeug, inhalt: AnyView| {
+        view! {
+            <div class="werkzeug" data-werkzeug-inhalt=w.wert() class:verborgen=move || wahl.0.get() != w>
+                <p class="werkzeug-hilfe">{w.hilfe()}</p>
+                {inhalt}
+            </div>
+        }
+    };
+    view! {
+        <nav class="reiter werkzeug-reiter" aria-label="Werkzeuge">{reiter}</nav>
+        {teil(Werkzeug::Einfluss, view! { <Einflussmatrix/> }.into_any())}
+        {teil(Werkzeug::Nachweise, view! { <Nachweisliste/> }.into_any())}
+        {teil(Werkzeug::Rechengang, view! { <Rechengaenge/> }.into_any())}
+        {teil(Werkzeug::Bestes, view! { <crate::bestes::VorschlagBereich/> }.into_any())}
+        {teil(Werkzeug::Rechnung, view! { <Rechnung/> }.into_any())}
+    }
+    .into_any()
+}
+
+/// Spalten der Matrix: die gesuchten Größen mit Zahl, bei gewählten gesuchten nur diese.
+fn spalten<'a>(a: &'a Antwort, gewaehlt: &[GroesseName]) -> Vec<&'a Ergebnis> {
+    let alle: Vec<&Ergebnis> = a.mit_zahl().collect();
+    let auch: Vec<&Ergebnis> = alle
+        .iter()
+        .copied()
+        .filter(|e| gewaehlt.contains(&e.gesucht))
+        .collect();
+    if auch.is_empty() { alle } else { auch }
+}
+
+/// Zeilen der Matrix: die Eingänge, nach ihrem größten Einfluss geordnet.
+fn zeilen(spalten: &[&Ergebnis], v: &Verzeichnis) -> Vec<(GroesseName, f64)> {
+    let mut z: Vec<(GroesseName, f64)> = Vec::new();
+    for e in spalten {
+        for w in e.wirkungen.eintraege() {
+            let info = v.groesse(&w.bekannt);
+            let mass = mass_faktor(w.einfluss.form, info.and_then(|g| g.bereich));
+            let x = (w.einfluss.wert * mass).abs();
+            let x = if x.is_finite() { x } else { 0.0 };
+            match z.iter_mut().find(|(n, _)| *n == w.bekannt) {
+                Some((_, m)) => *m = m.max(x),
+                None => z.push((w.bekannt.clone(), x)),
+            }
+        }
+    }
+    z.sort_by(|a, b| b.1.total_cmp(&a.1));
+    z
+}
+
+/// Einfluss als Matrix: Zeilen Eingänge, Spalten gewählte Ausgaben; ein gewählter Nachweis
+/// fügt die Spalte „bis zur Grenze“ an. Klick auf eine Zelle zeigt, über welche Blöcke der
+/// Einfluss läuft.
+#[component]
+fn Einflussmatrix() -> impl IntoView {
+    let (Some(st), Some(auswahl)) = (use_context::<Antwortstand>(), use_context::<Auswahl>())
+    else {
+        return ().into_any();
+    };
+    let offen = RwSignal::new(None::<(GroesseName, GroesseName)>);
+    let gewaehlt = Memo::new(move |_| auswahl.groessen());
+    let nachweis = Memo::new(move |_| auswahl.nachweis());
+    let abfrage = use_query_map();
+    view! {
+        <div class="einfluss" class:veraltet=move || st.veraltet.get()>
+            {move || {
+                let Some(a) = st.antwort.get() else {
+                    return view! { <p class="rest">"Die Matrix erscheint mit der ersten Antwort."</p> }.into_any();
+                };
+                let g = gewaehlt.get();
+                let n = nachweis.get();
+                matrix(&a, &g, n.as_ref(), auswahl, offen, abfrage)
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+#[expect(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    reason = "eine Tabelle mit Kopf, Zeilen und Aufklapper; kurze Namen wie in den Nachbarn"
+)]
+fn matrix(
+    a: &Antwort,
+    gewaehlt: &[GroesseName],
+    nachweis: Option<&BlockName>,
+    auswahl: Auswahl,
+    offen: RwSignal<Option<(GroesseName, GroesseName)>>,
+    abfrage: Memo<ParamsMap>,
+) -> AnyView {
+    let v = &a.verzeichnis;
+    let sp = spalten(a, gewaehlt);
+    let z = zeilen(&sp, v);
+    let groesster = z.iter().map(|(_, x)| *x).fold(0.0_f64, f64::max);
+    // Abstände des gewählten Nachweises je Eingang.
+    let grenze = nachweis.and_then(|n| {
+        a.nachweise
+            .iter()
+            .find(|x| x.block.name() == n)
+            .and_then(|x| match &x.stand {
+                NachweisStand::Bewertet(b) => Some((n.clone(), b.clone())),
+                NachweisStand::NichtBewertbar { .. } => None,
+            })
+    });
+    let kopf = sp
+        .iter()
+        .map(|e| {
+            let g = Gewaehlt::Groesse(e.gesucht.clone());
+            view! {
+                <th class="ausgang" title="nur diese Ausgabe zeigen (Strg: dazu)" on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
+                    {benannt(&e.gesucht, v)}
+                </th>
+            }
+        })
+        .collect_view();
+    let grenzkopf = grenze.as_ref().map(|(n, _)| {
+        view! { <th class="grenze" title="Wie weit der Eingang gehen darf, bis der Nachweis erreicht ist (erste Näherung)">{format!("bis zur Grenze: {n}")}</th> }
+    });
+    let breite = sp.len() + 1 + usize::from(grenze.is_some());
+    let reihen = z
+        .iter()
+        .map(|(b, _)| {
+            let b = b.clone();
+            let zellen = sp
+                .iter()
+                .map(|e| {
+                    let Some(w) = e.wirkungen.eintraege().iter().find(|w| w.bekannt == b) else {
+                        return view! { <td class="einfluss-zelle leer">"–"</td> }.into_any();
+                    };
+                    let info = v.groesse(&b);
+                    let mass = mass_faktor(w.einfluss.form, info.and_then(|g| g.bereich));
+                    let x = w.einfluss.wert * mass;
+                    let anteil = if groesster > 0.0 { (x.abs() / groesster).clamp(0.0, 1.0) } else { 0.0 };
+                    let text = einfluss_text(w.einfluss, satzgroesse(v, &b), v.groesse(&e.gesucht).map_or("", |g| g.einheit.as_str()));
+                    let titel = satz(Aussage::Wirkung {
+                        bekannt: satzgroesse(v, &b),
+                        gesucht: satzgroesse(v, &e.gesucht),
+                        einfluss: w.einfluss,
+                    });
+                    let schluessel = (e.gesucht.clone(), b.clone());
+                    let s2 = schluessel.clone();
+                    let seite = if x < 0.0 { "senkt" } else { "steigt" };
+                    view! {
+                        <td
+                            class="einfluss-zelle"
+                            class:offen=move || offen.with(|o| o.as_ref() == Some(&s2))
+                            title=format!("{titel}. Klick: über welche Blöcke")
+                            on:click=move |_| offen.update(|o| {
+                                *o = if o.as_ref() == Some(&schluessel) { None } else { Some(schluessel.clone()) };
+                            })
+                        >
+                            <span class="mini">
+                                <span class="mini-links">{(x < 0.0).then(|| view! { <i class=seite style=format!("width:{:.0}%", anteil * 100.0)></i> })}</span>
+                                <span class="mini-rechts">{(x >= 0.0).then(|| view! { <i class=seite style=format!("width:{:.0}%", anteil * 100.0)></i> })}</span>
+                            </span>
+                            <span class="zahl">{text}</span>
+                        </td>
+                    }
+                    .into_any()
+                })
+                .collect_view();
+            let grenzzelle = grenze.as_ref().map(|(_, bw)| {
+                let t = bw
+                    .abstaende()
+                    .eintraege()
+                    .iter()
+                    .find(|x| x.bekannt == b)
+                    .map_or_else(|| "–".to_owned(), |x| abstand_text(x.abstand));
+                view! { <td class="grenze zahl">{t}</td> }
+            });
+            let g = Gewaehlt::Groesse(b.clone());
+            let (b2, b3) = (b.clone(), b.clone());
+            // Aufgeklappt: Satz und die Blöcke, über die der Einfluss läuft.
+            let detail = {
+                let a = a.clone();
+                let b = b.clone();
+                move || {
+                    let (gesucht, bekannt) = offen.get()?;
+                    (bekannt == b).then(|| waage_detail(&a, &gesucht, &bekannt, breite))
+                }
+            };
+            view! {
+                <tr
+                    class:gewaehlt=move || auswahl.hat_groesse(&b2)
+                    on:mouseenter=move |_| auswahl.zeiger.set(Some(b3.clone()))
+                    on:mouseleave=move |_| auswahl.zeiger.set(None)
+                >
+                    <td class="eingang" title="wählen: Verlauf über diesen Eingang (Strg: dazu)" on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
+                        {benannt(&b, v)}
+                    </td>
+                    {zellen}
+                    {grenzzelle}
+                </tr>
+                {detail}
+            }
+        })
+        .collect_view();
+    let rest = sp
+        .iter()
+        .any(|e| e.wirkungen.gesamt() > e.wirkungen.eintraege().len())
+        .then(|| view! { <p class="rest">"Gezeigt sind die stärksten Eingänge; weitere wirken schwächer."</p> });
+    let wahlen = wahlzeilen(a, abfrage);
+    let ohne = a
+        .ohne_zahl()
+        .map(|o| crate::frueh::ohne_zahl(o, v))
+        .collect_view();
+    // Gleiche Kennzeichnungen mehrerer Gesuchter nur einmal.
+    let mut gesehen: Vec<&protokoll::Kennzeichnung> = Vec::new();
+    let kennz = a
+        .mit_zahl()
+        .filter(|e| {
+            let neu = !gesehen.contains(&&e.kennzeichnung);
+            gesehen.push(&e.kennzeichnung);
+            neu
+        })
+        .filter_map(|e| crate::frueh::kennzeichnung(e, a.bezug.as_ref(), v))
+        .collect_view();
+    let leer = z.is_empty().then(|| {
+        view! { <p class="rest">"Keine Eingänge mit Einfluss: die gesuchten Größen hängen an keiner bekannten."</p> }
+    });
+    view! {
+        {kennz}
+        <table class="matrix">
+            <thead><tr><th>"Eingang"</th>{kopf}{grenzkopf}</tr></thead>
+            <tbody>{reihen}</tbody>
+        </table>
+        {leer}
+        {rest}
+        {wahlen}
+        {ohne}
+        {crate::diskret::nachbar_abschnitt(a)}
+    }
+    .into_any()
+}
+
+fn abstand_text(a: Abstand) -> String {
+    match a {
+        Abstand::Faktor(f) if f >= 1.0 => format!("+{} %", kurz((f - 1.0) * 100.0)),
+        Abstand::Faktor(f) => format!("−{} %", kurz((1.0 - f) * 100.0)),
+        Abstand::Wert(x) => format!("bis {}", kurz(x)),
+        Abstand::Fern => "fern".to_owned(),
+        Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
+    }
+}
+
+/// Je Wahl einer Auswahl eine Zeile mit dem Weg zum Verlauf über ihre Zeilen.
+fn wahlzeilen(a: &Antwort, abfrage: Memo<ParamsMap>) -> Option<AnyView> {
+    let erstes = a.mit_zahl().next()?.gesucht.clone();
+    if a.wahlen.is_empty() {
+        return None;
+    }
+    let liste = a
+        .wahlen
+        .iter()
+        .map(|w| {
+            let modell = a.modell.clone();
+            let (g, aw) = (erstes.clone(), w.auswahl.clone());
+            let ziel = move || {
+                crate::wahlverlauf::adresse_wahlverlauf(&modell, &abfrage.get(), Some((&g, &aw)))
+            };
+            view! {
+                <li>
+                    {format!("{}: {} ", w.auswahl, w.zeile)}
+                    <a href=ziel>"Verlauf über alle Zeilen"</a>
+                </li>
+            }
+        })
+        .collect_view();
+    Some(
+        view! { <p class="rest">"Diskrete Wahlen:"</p><ul class="wahlen-liste">{liste}</ul> }
+            .into_any(),
+    )
+}
+
+/// Satz und Waage eines Einflusses: über welche Blöcke er läuft.
+fn waage_detail(
+    a: &Antwort,
+    gesucht: &GroesseName,
+    bekannt: &GroesseName,
+    breite: usize,
+) -> AnyView {
+    let v = &a.verzeichnis;
+    let Some(w) = a.mit_zahl().find(|e| e.gesucht == *gesucht).and_then(|e| {
+        e.wirkungen
+            .eintraege()
+            .iter()
+            .find(|w| w.bekannt == *bekannt)
+    }) else {
+        return ().into_any();
+    };
+    let text = satz(Aussage::Wirkung {
+        bekannt: satzgroesse(v, bekannt),
+        gesucht: satzgroesse(v, gesucht),
+        einfluss: w.einfluss,
+    });
+    let mass = mass_faktor(w.einfluss.form, v.groesse(bekannt).and_then(|g| g.bereich));
+    let groesster = w
+        .waage
+        .eintraege()
+        .iter()
+        .map(|b| (b.wert * mass).abs())
+        .fold(0.0, f64::max);
+    let balken = w
+        .waage
+        .eintraege()
+        .iter()
+        .map(|b| {
+            let anteil = if groesster > 0.0 { (b.wert * mass).abs() / groesster } else { 0.0 };
+            let herkunft = v.block(b.block.name()).map(|i| i.herkunft.clone());
+            view! {
+                <Balken wert=b.wert * mass anteil beschriftung=b.block.to_string() hervor=Signal::derive(|| false) zusatz=b.block.ist_zusatz() herkunft/>
+            }
+        })
+        .collect_view();
+    let spalten = breite.to_string();
+    view! {
+        <tr class="einfluss-detail">
+            <td colspan=spalten>
+                <p>{text}</p>
+                <p class="rest">"Beitrag der Blöcke auf dem Weg:"</p>
+                <div class="waage">{balken}</div>
+            </td>
+        </tr>
+    }
+    .into_any()
+}
+
+/// Nachweise der Frage mit Auslastungsbalken; ein Klick wählt einen und zeigt, wie weit
+/// jeder Eingang bis zur Grenze gehen darf.
+#[component]
+fn Nachweisliste() -> impl IntoView {
+    let (Some(st), Some(auswahl)) = (use_context::<Antwortstand>(), use_context::<Auswahl>())
+    else {
+        return ().into_any();
+    };
+    let gewaehlt = Memo::new(move |_| auswahl.nachweis());
+    view! {
+        <div class="nachweisliste" class:veraltet=move || st.veraltet.get()>
+            {move || {
+                let Some(a) = st.antwort.get() else {
+                    return view! { <p class="rest">"Die Nachweise erscheinen mit der ersten Antwort."</p> }.into_any();
+                };
+                let v = a.verzeichnis.clone();
+                if a.nachweise.is_empty() && a.nicht_bewertet.is_empty() {
+                    return view! { <p class="rest">"Keine Nachweise in der Frage. Links unter „Nachweise“ aufnehmen."</p> }.into_any();
+                }
+                let g = gewaehlt.get();
+                let zeilen = a
+                    .nachweise
+                    .iter()
+                    .map(|n| {
+                        let name = n.block.name().clone();
+                        let kennung = n.block.clone();
+                        let ist = g.as_ref() == Some(&name);
+                        let formel = v.block(&name).map(|b| b.formel.clone()).unwrap_or_default();
+                        let (anteil, text, verletzt, inhalt) = match &n.stand {
+                            NachweisStand::Bewertet(b @ Bewertung::Auslastung(r)) => (
+                                r.auslastung,
+                                format!("{} %", kurz(r.auslastung * 100.0)),
+                                r.zustand == Zustand::Verletzt,
+                                ist.then(|| bewertung(b, &name, &v)),
+                            ),
+                            NachweisStand::Bewertet(b @ Bewertung::Abstand(s)) => (
+                                1.0 - s.abstand.clamp(-1.0, 1.0),
+                                format!("Abstand {}", kurz(s.abstand)),
+                                s.zustand == Zustand::Verletzt,
+                                ist.then(|| bewertung(b, &name, &v)),
+                            ),
+                            NachweisStand::NichtBewertbar { text } => (
+                                0.0,
+                                "nicht bewertbar".to_owned(),
+                                false,
+                                ist.then(|| view! { <Meldung art=MeldungArt::Fehler text=text.clone()/> }.into_any()),
+                            ),
+                        };
+                        let breite = format!("width:{:.0}%", (anteil / 1.5).clamp(0.0, 1.0) * 100.0);
+                        let k = Gewaehlt::Nachweis(name.clone());
+                        view! {
+                            <div class="nachweis-zeile" class:gewaehlt=ist class:verletzt=verletzt>
+                                <button type="button" class="nachweis-kopf" title=formel on:click=move |_| auswahl.klick(k.clone(), false)>
+                                    <span class="nachweis-name">{crate::teile::blockname(&kennung, v.block(&name).map(|b| &b.herkunft))}</span>
+                                    <span class="auslastung"><i style=breite></i><b class="grenzlinie"></b></span>
+                                    <span class="zahl">{text}</span>
+                                </button>
+                                {inhalt}
+                            </div>
+                        }
+                    })
+                    .collect_view();
+                let nicht = a
+                    .nicht_bewertet
+                    .iter()
+                    .map(|n| view! { <p class="rest">{crate::frueh::nicht_bewertet_satz(n, &v)}</p> })
+                    .collect_view();
+                view! {
+                    {zeilen}
+                    {nicht}
+                    <p class="rest">"Balken: Auslastung bis 150 %, der Strich ist die Grenze (100 %). Gewählter Nachweis: in „Einfluss“ steht je Eingang, wie weit er bis zur Grenze gehen darf."</p>
+                }
+                .into_any()
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+/// Rechengang je gesuchter Größe (bei gewählten gesuchten nur diese).
+#[component]
+fn Rechengaenge() -> impl IntoView {
+    let (Some(st), Some(auswahl)) = (use_context::<Antwortstand>(), use_context::<Auswahl>())
+    else {
+        return ().into_any();
+    };
+    let liste = Memo::new(move |_| {
+        let g = auswahl.groessen();
+        st.antwort.with(|a| {
+            a.as_ref().map_or_else(Vec::new, |a| {
+                spalten(a, &g)
+                    .into_iter()
+                    .map(|e| {
+                        let info = a.verzeichnis.groesse(&e.gesucht);
+                        let titel = info
+                            .map(|i| i.beschreibung.clone())
+                            .filter(|b| !b.is_empty())
+                            .map_or_else(
+                                || e.gesucht.to_string(),
+                                |b| format!("{b} ({})", e.gesucht),
+                            );
+                        (a.modell.clone(), e.gesucht.clone(), titel)
+                    })
+                    .collect::<Vec<(ModellName, GroesseName, String)>>()
+            })
+        })
+    });
+    view! {
+        <For each=move || liste.get() key=|(_, g, t)| (g.clone(), t.clone()) let((modell, gesucht, titel))>
+            <h4 class="gang-titel">{titel}</h4>
+            <crate::rechengang::RechengangBereich modell gesucht/>
+        </For>
+        {move || liste.with(Vec::is_empty).then(|| view! { <p class="rest">"Der Rechengang erscheint mit der ersten Antwort."</p> })}
+    }
+    .into_any()
+}
+
+/// Was gerechnet wurde: Ausschnitt, Startwerte, Fälle, ungenutzte Zusatzblöcke, Hinweise.
+#[component]
+fn Rechnung() -> impl IntoView {
+    let Some(st) = use_context::<Antwortstand>() else {
+        return ().into_any();
+    };
+    view! {
+        {move || {
+            let a = st.antwort.get()?;
+            let x = &a.ausschnitt;
+            let s = a.start_auskunft;
+            let mut start = Vec::new();
+            if s.aus_werten > 0 {
+                start.push(format!("{} aus Werten der Frage oder des Punkts", s.aus_werten));
+            }
+            if s.bereichsmitte > 0 {
+                start.push(format!("{} aus der Mitte ihres Bereichs", s.bereichsmitte));
+            }
+            if s.bei_eins > 0 {
+                start.push(format!("{} bei 1 (ohne Wert und Bereich)", s.bei_eins));
+            }
+            if s.nach_anlauf > 0 {
+                start.push(format!("{} erst nach weiterem Anlauf", s.nach_anlauf));
+            }
+            let ungenutzt = (!a.ungenutzte_zusatzbloecke.is_empty()).then(|| {
+                let namen: Vec<String> = a.ungenutzte_zusatzbloecke.iter().map(ToString::to_string).collect();
+                view! { <Meldung art=MeldungArt::Hinweis text=format!("Zusatzblock {} geht nicht in die Antwort ein: eine Ungleichung, die nicht als Nachweis gewählt ist, oder eine Gleichung außerhalb des Ausschnitts.", namen.join(", "))/> }
+            });
+            Some(view! {
+                <ul class="rechnung">
+                    <li>{format!("Gerechnet wurde nur der Teil des Modells, von dem die Antwort abhängt: {} Größen, {} Blöcke.", x.groessen, x.bloecke)}</li>
+                    <li>{format!("Gelöst in {} Newton-Schritten.", x.schritte)}</li>
+                    {(!start.is_empty()).then(|| view! { <li>{format!("Startwerte der Teilprobleme: {}.", start.join(", "))}</li> })}
+                    {a.start.as_ref().map(|p| view! { <li>{format!("Startpunkt: {p}.")}</li> })}
+                </ul>
+                {ungenutzt}
+                {crate::frueh::heben_abschnitt(&a)}
+                {crate::faelle::faelle_abschnitt(&a)}
+                <p><a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&a.modell))>"Abgleich mit einer Datenreihe"</a></p>
+            })
+        }}
+    }
+    .into_any()
+}
+
+/// Was die Auswahl in Fragen sonst noch ändert: Ist eine gewählte Größe in der Frage
+/// bekannt, wird sie die x-Achse des Verlaufs (alle gesuchten Größen als Streifen). Eine
+/// neue x-Achse beginnt mit der Spanne Faktor 0,5 bis 2 um den Ort (über einer positiven
+/// Größe).
+pub(crate) fn verlauf_folgt_auswahl(st: &Antwortstand) -> Nachher {
+    let st = *st;
+    std::sync::Arc::new(move |neu: &[Gewaehlt], q: &mut ParamsMap| {
+        let frage = Frage::aus_abfrage(
+            ModellName::neu(""),
+            (&*q).into_iter().map(|(k, v)| (k.as_ref(), v)),
+        );
+        let bekannt = |g: &GroesseName| {
+            frage
+                .groessen
+                .iter()
+                .any(|e| e.groesse == *g && matches!(e.rolle, Rolle::Bekannt(_)))
+        };
+        let gesuchte: Vec<&GroesseName> = frage
+            .groessen
+            .iter()
+            .filter(|e| e.rolle == Rolle::Gesucht)
+            .map(|e| &e.groesse)
+            .collect();
+        let Some(x) = neu
+            .iter()
+            .filter_map(Gewaehlt::groesse)
+            .find(|g| bekannt(g))
+        else {
+            return;
+        };
+        let y = neu
+            .iter()
+            .filter_map(Gewaehlt::groesse)
+            .find(|g| gesuchte.contains(g))
+            .or_else(|| gesuchte.first().copied());
+        let Some(y) = y else {
+            return;
+        };
+        let wahl = VerlaufWahl {
+            gesucht: y.clone(),
+            ueber: x.clone(),
+        };
+        let alt = q
+            .get_str(VERLAUF_SCHLUESSEL)
+            .and_then(VerlaufWahl::aus_wert);
+        if alt.as_ref().is_some_and(|a| a.ueber == wahl.ueber) {
+            return;
+        }
+        q.remove(VERLAUF_SCHLUESSEL);
+        q.remove(protokoll::FAKTOREN_SCHLUESSEL);
+        q.remove(protokoll::WERTE_SCHLUESSEL);
+        q.insert(VERLAUF_SCHLUESSEL, wahl.als_wert());
+        let positiv = st.antwort.with_untracked(|a| {
+            a.as_ref()
+                .and_then(|a| a.verzeichnis.groesse(x))
+                .is_none_or(|g| {
+                    g.wertart != Wertart::MitVorzeichen && g.menge == protokoll::Wertemenge::Stetig
+                })
+        });
+        if positiv {
+            q.insert(protokoll::FAKTOREN_SCHLUESSEL, "0.5:2".to_owned());
+        }
+    })
+}

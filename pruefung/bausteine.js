@@ -23,8 +23,15 @@ const PAAR_S2 = `${basis2}/modell/getriebe_paar?${mitP(`${STUFE1}&${AUSSEN}&${s2
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
+const antwortText = async p => p.evaluate(() => {
+  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
+  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
+  ws.forEach(w => w.classList.remove('verborgen'));
+  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
+    .map(e => e.innerText).join('\n');
+  ws.forEach(w => w.classList.add('verborgen'));
+  return t;
+});
 const abfrage = p => new URL(p.url()).searchParams;
 async function ruhig(p) {
   await p.waitForTimeout(300);
@@ -52,7 +59,7 @@ const FOLGEN = [
       await p.fill(`input[aria-label="Wert von s2.${n}"]`, w);
     }
     await treffer(p, 'sigH1', 's2.sigH1');
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     if (!abfrage(p).getAll('gesucht').includes('s2.sigH1')) throw new Error('gesucht fehlt: ' + p.url());
     // Pfad abgesetzt in Frage und Antwort.
     if (await p.locator('table.gewaehlt td.name .pfad', { hasText: 's2.' }).count() < 9) throw new Error('Pfad in der Frage fehlt');
@@ -94,7 +101,7 @@ const FOLGEN = [
     await p.fill('textarea.zusatz', 'Probe: s2.sigH1 <= 900');
     await p.click('button:text-is("Hinzufügen")');
     await p.locator('ul.zusatzbloecke li', { hasText: 'Probe' }).locator('input[type=checkbox]').check();
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     if (!/Probe[\s\S]*Auslastung/.test(await antwortText(p))) throw new Error('Zusatzblock nicht bewertet');
   }, /s2\.sigH1 = /, KETTE_S2],
   ['Paar: Aufklappen über zwei Ebenen, neu laden, zurück', async p => {

@@ -20,7 +20,7 @@ use leptos_router::params::ParamsMap;
 use protokoll::{BausteinName, DateiPfad, Meldung, ModellName, Ordnerstand, TeilPfad};
 
 use crate::api;
-use crate::arbeit::{FrageBild, FrageSpalte, Fragestand, VerlaufZeile};
+use crate::arbeit::{FrageBild, Fragestand, VerlaufZeile};
 use crate::baum::Baum;
 use crate::code::Codeansicht;
 use crate::ebenenbild::{Bildstand, ELEMENT, Ebenenansicht, Wahl};
@@ -272,9 +272,9 @@ impl Masse {
                 unten_zu: false,
             },
             Vorwahl::Fragen => Self {
-                links: 200.0,
-                rechts: 560.0,
-                unten: 300.0,
+                links: 440.0,
+                rechts: 520.0,
+                unten: 280.0,
                 links_zu: false,
                 rechts_zu: false,
                 unten_zu: false,
@@ -286,7 +286,7 @@ impl Masse {
     const fn schluessel(vorwahl: Vorwahl) -> &'static str {
         match vorwahl {
             Vorwahl::Bauen => "wirknetz.felder",
-            Vorwahl::Fragen => "wirknetz.felder.fragen",
+            Vorwahl::Fragen => "wirknetz.felder.fragen2",
         }
     }
     const ZU: f64 = 28.0;
@@ -363,6 +363,7 @@ fn Felder(
     #[prop(into)] mitte: ViewFn,
     #[prop(into)] rechts: ViewFn,
     #[prop(into)] unten: ViewFn,
+    titel_links: Signal<&'static str>,
     titel_rechts: Signal<&'static str>,
     titel_unten: Signal<&'static str>,
     vorwahl: Memo<Vorwahl>,
@@ -456,7 +457,7 @@ fn Felder(
         <div class="werkbank" style=move || masse.get().stil()>
             <section class="feld links" class:zu=zu(Feld::Links) data-feld="links">
                 <div class="feld-kopf">
-                    <span class="feld-titel">"Dateien"</span>
+                    <span class="feld-titel">{titel_links}</span>
                     <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Links)>{zeichen(Feld::Links)}</button>
                 </div>
                 <div class="feld-inhalt">{links.run()}</div>
@@ -545,6 +546,18 @@ fn Werkbank(
         Memo::new(move |_| datei.get().modell()),
         Memo::new(move |_| vorwahl.get() == Vorwahl::Fragen),
     );
+    // Eine Auswahl für alle Werkzeuge der Antwort; die x-Achse des Verlaufs folgt ihr.
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+    crate::auswahl::Auswahl::bereitstellen(
+        antwortstand
+            .as_ref()
+            .map(crate::werkzeuge::verlauf_folgt_auswahl),
+    );
+    provide_context(crate::werkzeuge::Werkzeugwahl(RwSignal::new(
+        crate::werkzeuge::Werkzeug::Einfluss,
+    )));
+    // Links in Fragen: die Frage, daneben als Reiter der Baum.
+    let links_baum = RwSignal::new(false);
     let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));
     let zeile = Memo::new(move |_| {
         abfrage.with(|q| q.get_str("zeile").and_then(|z| z.parse::<usize>().ok()))
@@ -645,9 +658,13 @@ fn Werkbank(
         }
     };
     let ist = move |v: Vorwahl| move || vorwahl.get() == v;
+    let titel_links = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Bauen => "Dateien",
+        Vorwahl::Fragen => "Frage",
+    });
     let titel_rechts = Signal::derive(move || match vorwahl.get() {
         Vorwahl::Bauen => "Eigenschaften",
-        Vorwahl::Fragen => "Frage und Antwort",
+        Vorwahl::Fragen => "Antwort",
     });
     let titel_unten = Signal::derive(move || match vorwahl.get() {
         Vorwahl::Bauen => "Meldungen",
@@ -662,11 +679,37 @@ fn Werkbank(
                 <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">"Fragen"</a>
             </nav>
         </div>
+        <Show when=move || vorwahl.get() == Vorwahl::Fragen>
+            <crate::werkzeuge::MitErsterAntwort>
+                <crate::werkzeuge::Ergebniskopf/>
+            </crate::werkzeuge::MitErsterAntwort>
+        </Show>
         <Felder
+            titel_links
             titel_rechts
             titel_unten
             vorwahl
-            links=move || view! { <Baum datei/> }.into_any()
+            links=move || {
+                view! {
+                    {move || match vorwahl.get() {
+                        Vorwahl::Bauen => view! { <Baum datei/> }.into_any(),
+                        Vorwahl::Fragen => view! {
+                            <nav class="reiter klein" aria-label="Links">
+                                <button type="button" class="reiter-knopf" class:aktiv=move || !links_baum.get() data-links="frage" on:click=move |_| links_baum.set(false)>"Frage"</button>
+                                <button type="button" class="reiter-knopf" class:aktiv=move || links_baum.get() data-links="dateien" on:click=move |_| links_baum.set(true)>"Dateien"</button>
+                            </nav>
+                            <div class="reiter-inhalt frage-links" class:verborgen=move || links_baum.get()>
+                                <crate::arbeit::FrageTabelle/>
+                            </div>
+                            <div class="reiter-inhalt" class:verborgen=move || !links_baum.get()>
+                                <Baum datei/>
+                            </div>
+                        }
+                        .into_any(),
+                    }}
+                }
+                .into_any()
+            }
             mitte=move || {
                 view! {
                     <nav class="reiter" aria-label="Ansicht">
@@ -696,7 +739,12 @@ fn Werkbank(
                 view! {
                     {move || match vorwahl.get() {
                         Vorwahl::Bauen => view! { <Eigenschaften wahl/> }.into_any(),
-                        Vorwahl::Fragen => view! { <FrageSpalte/> }.into_any(),
+                        Vorwahl::Fragen => view! {
+                            <crate::werkzeuge::MitErsterAntwort>
+                                <crate::werkzeuge::Werkzeugfeld/>
+                            </crate::werkzeuge::MitErsterAntwort>
+                        }
+                        .into_any(),
                     }}
                 }
                 .into_any()

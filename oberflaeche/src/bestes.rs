@@ -110,22 +110,6 @@ impl BestesStand {
     }
 }
 
-/// Adresse der Frage mit der Vorgabe der Suche; mit `suche` steht der Vorschlag.
-pub(crate) fn adresse(frage: &Frage, vorgabe: &Suchvorgabe, suche: bool) -> String {
-    let mut paare: ParamsMap = frage.als_abfrage().into_iter().collect();
-    for (k, w) in vorgabe.als_abfrage() {
-        paare.insert(k, w);
-    }
-    if suche {
-        paare.insert(SUCHE_SCHLUESSEL, "1".to_owned());
-    }
-    format!(
-        "{}{}",
-        crate::werkbank::modell_pfad(&frage.modell),
-        paare.to_query_string()
-    )
-}
-
 /// Die Größe, die ein Fehler des Baus betrifft, damit ihre Zeile ihn zeigt.
 pub(crate) fn betroffene_groesse(f: &BestesFehler) -> Option<&GroesseName> {
     match f {
@@ -1341,6 +1325,7 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
         name: &a.ziel,
         einheit: ziel_info.map_or("", |g| g.einheit.as_str()),
         bereich: ziel_info.and_then(|g| g.bereich),
+        beschreibung: ziel_info.map_or("", |g| g.beschreibung.as_str()),
     };
     let preis = |name: &GroesseName, einfluss| {
         satz(Aussage::Wirkung {
@@ -1348,6 +1333,10 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
                 name,
                 einheit: "",
                 bereich: None,
+                beschreibung: a
+                    .verzeichnis
+                    .groesse(name)
+                    .map_or("", |g| g.beschreibung.as_str()),
             },
             gesucht: ziel,
             einfluss,

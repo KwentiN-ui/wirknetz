@@ -3,7 +3,7 @@
 use leptos::prelude::*;
 use protokoll::{
     Art, Bereich, Blockkennung, FrageFehler, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
-    Richtung, Verzeichnis, Wertart, Zustand,
+    Verzeichnis, Wertart, Zustand,
 };
 
 use crate::format::zahl;
@@ -132,18 +132,6 @@ pub fn mit_pfad(voll: &str, herkunft: Option<&Herkunft>) -> AnyView {
     }
 }
 
-/// Wie [`mit_pfad`], dahinter ein Text; ohne Pfad als ein einziger Text.
-#[must_use]
-pub fn mit_pfad_und(voll: &str, herkunft: Option<&Herkunft>, rest: &str) -> AnyView {
-    match herkunft.and_then(|h| h.teil().map(|p| (p, h.name.clone()))) {
-        Some((pfad, name)) => view! {
-            <span class="pfad">{format!("{pfad}{PFAD_TRENNER}")}</span>{format!("{name}{rest}")}
-        }
-        .into_any(),
-        None => format!("{voll}{rest}").into_any(),
-    }
-}
-
 /// Name einer Größe der Antwort, mit Pfad aus dem Verzeichnis.
 #[must_use]
 pub fn groessenname(name: &GroesseName, verzeichnis: &Verzeichnis) -> AnyView {
@@ -151,16 +139,6 @@ pub fn groessenname(name: &GroesseName, verzeichnis: &Verzeichnis) -> AnyView {
         name.als_str(),
         verzeichnis.groesse(name).map(|g| &g.herkunft),
     )
-}
-
-/// Wort für eine Richtung.
-#[must_use]
-pub fn richtung(r: Richtung) -> &'static str {
-    match r {
-        Richtung::Steigt => "steigt",
-        Richtung::Faellt => "fällt",
-        Richtung::KeinEinfluss => "kein Einfluss",
-    }
 }
 
 /// Wort für einen Zustand.

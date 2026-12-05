@@ -112,16 +112,6 @@ pub(crate) fn adresse_wahlverlauf(
     )
 }
 
-/// Ob der Verlauf von `gesucht` über `auswahl` gerade gezeigt wird.
-pub(crate) fn ist_gewaehlt(gesucht: &GroesseName, auswahl: &AuswahlName) -> bool {
-    use_context::<WahlverlaufStand>().is_some_and(|s| {
-        s.wahl.with(|w| {
-            w.as_ref()
-                .is_some_and(|w| w.gesucht == *gesucht && w.auswahl == *auswahl)
-        })
-    })
-}
-
 /// Der Verlauf über eine Auswahl unter der Tabelle der gesuchten Größe, falls die Wahl der
 /// Adresse sie betrifft.
 #[component]

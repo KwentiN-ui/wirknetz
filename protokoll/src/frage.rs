@@ -59,6 +59,19 @@ const ZUSATZ: &str = "zusatz";
 const WAHL: &str = "wahl";
 const ZUSATZGROESSE: &str = "zusatzgroesse";
 
+/// Alle Schlüssel, mit denen eine Frage im Abfrageteil steht; was sonst dort steht (Ansicht,
+/// Auswahl, Verlauf), gehört nicht zur Frage.
+pub const FRAGE_SCHLUESSEL: [&str; 8] = [
+    BEKANNT,
+    GESUCHT,
+    FREI,
+    NACHWEIS,
+    START,
+    ZUSATZ,
+    WAHL,
+    ZUSATZGROESSE,
+];
+
 impl Frage {
     /// Leere Frage an ein Modell.
     #[must_use]

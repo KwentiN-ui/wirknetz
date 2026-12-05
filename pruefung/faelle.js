@@ -17,19 +17,26 @@ const TABELLEN = `${basis}/modell/getriebestufe_tabellen?bekannt=T:205.0593&beka
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
+const antwortText = async p => p.evaluate(() => {
+  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
+  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
+  ws.forEach(w => w.classList.remove('verborgen'));
+  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
+    .map(e => e.innerText).join('\n');
+  ws.forEach(w => w.classList.add('verborgen'));
+  return t;
+});
 const abfrage = p => new URL(p.url()).searchParams;
 const bekannt = (p, n) => Number((abfrage(p).getAll('bekannt').find(b => b.startsWith(n + ':')) || '').split(':')[1]);
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
+  await p.waitForFunction(() => !document.querySelector('.kopf-zustand.rechnet') && !/Rechne/.test(document.querySelector('section.feld.unten')?.innerText || ''));
   await p.waitForTimeout(200);
 }
 async function keinFehler(p) {
-  const n = await p.locator('section.bereich >> nth=1 >> .meldung.fehler').count();
-  if (n) throw new Error('Fehlermeldung: ' + (await p.locator('section.bereich >> nth=1 >> .meldung.fehler').first().innerText()));
+  const n = await p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler').count();
+  if (n) throw new Error('Fehlermeldung: ' + (await p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler').first().innerText()));
 }
 const fallzeile = p => p.locator('details.fall').first();
 const aktiv = p => fallzeile(p).locator('summary .aktiv').innerText();
@@ -137,7 +144,7 @@ const FOLGEN = [
   ['8 Zusatzblock stufen und kennlinie im Feld; fehlerhafte Tabelle zeigt den Lesefehler', async p => {
     await p.fill('textarea.zusatz', 'stufen Erde: g ueber m\n  bis 1: 9.8\n  sonst: 9.81');
     await p.click('button:text-is("Hinzufügen")');
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     await keinFehler(p);
     if (!abfrage(p).getAll('zusatz').some(z => z.startsWith('stufen Erde'))) throw new Error('zusatz fehlt in der Adresse');
     if (Math.abs(await wert(p, 'sig') - 1962) > 0.5) throw new Error('sig: ' + await wert(p, 'sig'));
@@ -148,7 +155,7 @@ const FOLGEN = [
     // Eine Kennlinie als Zusatzblock: Segmentzeile im Abschnitt.
     await p.fill('textarea.zusatz', 'kennlinie Erde: g ueber m\n  0: 9.7\n  4: 9.9');
     await p.click('button:text-is("Hinzufügen")');
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     await keinFehler(p);
     if (Math.abs(await wert(p, 'sig') - 1960) > 0.5) throw new Error('sig mit Kennlinie: ' + await wert(p, 'sig'));
     const seg = await p.locator('div.faelle').innerText();
@@ -156,7 +163,7 @@ const FOLGEN = [
     await p.click('ul.zusatzbloecke button:text-is("Entfernen")');
     await p.fill('textarea.zusatz', 'stufen Erde: g ueber m\n  bis eins: 9.8');
     await p.click('button:text-is("Hinzufügen")');
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     const zeile = p.locator('ul.zusatzbloecke li.fehler');
     if (await zeile.count() !== 1) throw new Error('Eintrag nicht markiert');
     if (!(await zeile.locator('.lesefehler').innerText()).length) throw new Error('Lesefehler fehlt am Eintrag');

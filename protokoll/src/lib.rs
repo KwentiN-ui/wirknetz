@@ -70,8 +70,8 @@ pub use fall::{
 };
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{
-    Eintrag, Frage, Rolle, SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig,
-    zusatz_ist_ungleichung, zusatz_name,
+    Eintrag, FRAGE_SCHLUESSEL, Frage, Rolle, SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld,
+    zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,
