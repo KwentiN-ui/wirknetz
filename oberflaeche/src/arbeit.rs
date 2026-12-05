@@ -240,7 +240,7 @@ pub(crate) fn FrageSpalte() -> impl IntoView {
         ..
     } = stand;
     view! {
-        <p class="zum-abgleich"><a href=move || format!("/modell/{}/abgleich", modell.get())>"Abgleich mit einer Datenreihe"</a></p>
+        <p class="zum-abgleich"><a href=move || format!("{}/abgleich", crate::werkbank::modell_pfad(&modell.get()))>"Abgleich mit einer Datenreihe"</a></p>
         <div class="arbeit">
             <section class="bereich">
                 <h2>"Frage"</h2>
@@ -793,7 +793,7 @@ fn GroessenZeile(
         let wahl = zeile.wahl.clone();
         crate::bestes::Handlungen {
             vorschlagen: Signal::derive(move || {
-                wert.with(|t| t.trim().parse::<f64>().ok())
+                wert.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
                     .and_then(|x| crate::bestes::bereich_vorschlag(x, wertart))
             }),
             setzen: Callback::new(move |b: protokoll::Bereich| {
@@ -944,7 +944,7 @@ fn wertfeld(
                     aria-label=titel
                     prop:value=move || {
                         // Gleiche Zahl, andere Schreibweise: die Schreibweise der Liste.
-                        lesen.with(|t| t.trim().parse::<f64>().ok().map(|x| format!("{x}")))
+                        lesen.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok().map(|x| format!("{x}")))
                             .unwrap_or_default()
                     }
                     on:change:target=move |ev| schreiben.set(ev.target().value())
@@ -1388,7 +1388,8 @@ fn abweichend(
                     .is_some_and(|zeile| {
                         zeile.wahl.get() == Wahl::Bekannt
                             && zeile.wert.with(|w| {
-                                w.trim()
+                                protokoll::dezimalpunkt(w)
+                                    .trim()
                                     .parse::<f64>()
                                     .map_or(true, |x| (x - pw.wert).abs() > 1e-9 * pw.wert.abs())
                             })
@@ -1664,13 +1665,13 @@ fn Schieber(
     let tasten = StoredValue::new(0_u32);
     let per_taste = StoredValue::new(false);
     let zahl = move |w: &ArcRwSignal<String>| {
-        w.with_untracked(|t| t.trim().parse::<f64>().ok())
+        w.with_untracked(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
             .filter(|x| passt(*x))
     };
     let lesen = wert.clone();
     let gueltig = Memo::new(move |_| {
         lesen
-            .with(|t| t.trim().parse::<f64>().ok())
+            .with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
             .is_some_and(passt)
     });
     let beginne = {
@@ -1684,7 +1685,7 @@ fn Schieber(
     let stellung = {
         let w = wert.clone();
         move || {
-            let jetzt = w.with(|t| t.trim().parse::<f64>().ok());
+            let jetzt = w.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok());
             match (anker.get(), jetzt) {
                 (Some(a), Some(x)) => {
                     Skala::neu(bereich, wertart, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
@@ -1718,7 +1719,7 @@ fn Schieber(
                 a.as_ref()
                     .and_then(|a| crate::faelle::naechster_wechsel(a, &name))
             })?;
-            let jetzt = w.with(|t| t.trim().parse::<f64>().ok())?;
+            let jetzt = w.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())?;
             let ziel = match abstand {
                 protokoll::Abstand::Faktor(f) => jetzt * f,
                 protokoll::Abstand::Wert(x) => x,
@@ -1738,7 +1739,7 @@ fn Schieber(
         let w = wert.clone();
         move || {
             let b = suchbereich?.get()?;
-            let jetzt = w.with(|t| t.trim().parse::<f64>().ok())?;
+            let jetzt = w.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())?;
             let s = Skala::neu(bereich, wertart, anker.get().unwrap_or(jetzt))?;
             let links = (s.stellung(b.unten) / STUFEN).clamp(0.0, 1.0);
             let rechts = (s.stellung(b.oben) / STUFEN).clamp(0.0, 1.0);

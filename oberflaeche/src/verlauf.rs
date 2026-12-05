@@ -47,7 +47,11 @@ pub(crate) fn adresse_mit(
     if let Some(w) = wahl {
         abfrage.insert(VERLAUF_SCHLUESSEL, w.als_wert());
     }
-    format!("/modell/{modell}{}", abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Spanne des Verlaufs aus dem Abfrageteil; Faktoren vor Werten.
@@ -65,7 +69,11 @@ fn adresse_spanne(modell: &ModellName, abfrage: &ParamsMap, spanne: &Spanne) -> 
     abfrage.remove(WERTE_SCHLUESSEL);
     let (k, w) = spanne.als_abfrage();
     abfrage.insert(k, w);
-    format!("/modell/{modell}{}", abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Ziehen des Arbeitspunkts: der gezeigte Punkt während der Geste und die Lage des
@@ -329,7 +337,11 @@ fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<>
     let ort = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
     let setzen = move |_| {
         let (a, b) = (unten.get_untracked(), oben.get_untracked());
-        let spanne = match (menge, a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+        let spanne = match (
+            menge,
+            protokoll::dezimalpunkt(&a).trim().parse::<f64>(),
+            protokoll::dezimalpunkt(&b).trim().parse::<f64>(),
+        ) {
             // Werte einer Menge gehen als Faktoren um den Ort zum Server; der Ort bleibt
             // eingeschlossen.
             (true, Ok(von), Ok(bis)) if ort > 0.0 => Spanne::Faktoren {

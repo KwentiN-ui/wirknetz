@@ -76,7 +76,11 @@ fn adresse_gang(modell: &ModellName, abfrage: &ParamsMap, ziel: &GroesseName, au
     for z in offen {
         neu.insert(GANG_SCHLUESSEL, z);
     }
-    format!("/modell/{modell}{}", neu.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        neu.to_query_string()
+    )
 }
 
 /// Der aufklappbare Rechengang unter der Tabelle einer gesuchten Größe.

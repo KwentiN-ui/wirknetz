@@ -29,6 +29,7 @@ mod erkunden;
 mod faelle;
 pub mod format;
 mod frueh;
+mod kurzreferenz;
 mod liste;
 mod meldungen;
 mod rechengang;

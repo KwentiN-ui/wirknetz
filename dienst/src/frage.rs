@@ -164,7 +164,8 @@ impl Bestand {
             let id = groesse(&eintrag.groesse)?;
             match &eintrag.rolle {
                 Rolle::Bekannt(text) => {
-                    let wert = lies_zahl(text).map_err(|f| unlesbar(modell, eintrag, text, &f))?;
+                    let wert = lies_zahl(&protokoll::dezimalpunkt(text))
+                        .map_err(|f| unlesbar(modell, eintrag, text, &f))?;
                     bekannt.push(id);
                     werte.setze(id, wert);
                 }

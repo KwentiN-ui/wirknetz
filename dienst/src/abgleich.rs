@@ -249,10 +249,12 @@ fn abgleichsfrage(
         liste
             .iter()
             .map(|(name, text)| {
-                let wert = lies_zahl(text).map_err(|f| FrageFehler::EingabeUnlesbar {
-                    groesse: name.clone(),
-                    eingabe: text.clone(),
-                    text: f.to_string(),
+                let wert = lies_zahl(&protokoll::dezimalpunkt(text)).map_err(|f| {
+                    FrageFehler::EingabeUnlesbar {
+                        groesse: name.clone(),
+                        eingabe: text.clone(),
+                        text: f.to_string(),
+                    }
                 })?;
                 Ok((id(name)?, wert))
             })

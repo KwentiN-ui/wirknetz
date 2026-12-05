@@ -235,7 +235,7 @@ fn feiner_bereich(
 
 fn spanne(anfrage: &VerlaufAnfrage) -> Result<wirknetz_kern::Spanne, FrageFehler> {
     let lies = |text: &String, was: &str| {
-        lies_zahl(text).map_err(|f| FrageFehler::EingabeUnlesbar {
+        lies_zahl(&protokoll::dezimalpunkt(text)).map_err(|f| FrageFehler::EingabeUnlesbar {
             groesse: anfrage.ueber.clone(),
             eingabe: text.clone(),
             text: format!("{was} des Verlaufs: {f}"),

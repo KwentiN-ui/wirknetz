@@ -53,7 +53,11 @@ fn adresse_offen(modell: &ModellName, abfrage: &ParamsMap, pfad: &TeilPfad, auf:
     for p in offen {
         abfrage.insert(OFFEN_SCHLUESSEL, p.to_string());
     }
-    format!("/modell/{modell}{}", abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Zeichnet das Blockbild oder nennt den Grund, warum es fehlt.

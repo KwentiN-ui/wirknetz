@@ -114,6 +114,24 @@ fn kodiert(text: &str) -> String {
     aus
 }
 
+/// Pfad der Seite eines Modells: `/modell/<name>`, der Name als ein Pfadglied kodiert (ein
+/// Modell im Unterordner `federn/reihe` steht als `federn%2Freihe` darin).
+#[must_use]
+pub fn modell_pfad(modell: &ModellName) -> String {
+    let mut aus = String::from("/modell/");
+    for c in modell.als_str().chars() {
+        if c != '/' && bleibt_im_pfad(c) {
+            aus.push(c);
+        } else {
+            let mut puffer = [0_u8; 4];
+            for b in c.encode_utf8(&mut puffer).bytes() {
+                let _ = write!(aus, "%{b:02X}");
+            }
+        }
+    }
+    aus
+}
+
 /// Pfad der Datei aus dem Parameter der Adresse. Der Router liefert ihn auf dem Server ganz
 /// dekodiert, im Browser nach `decodeURI`, das `#` und `?` kodiert lässt; beides gibt
 /// denselben Pfad.
@@ -136,15 +154,10 @@ pub fn werkbank_adresse(pfad: &DateiPfad, abfrage: &ParamsMap, vorwahl: Vorwahl)
     let mut q = abfrage.clone();
     q.remove("vorwahl");
     let modell = pfad.modell();
-    let eigene_seite = !modell.als_str().contains('/')
-        && DateiPfad::aus_modell(&modell).ok().as_ref() == Some(pfad);
+    let eigene_seite = DateiPfad::aus_modell(&modell).ok().as_ref() == Some(pfad);
     match vorwahl {
         Vorwahl::Fragen if eigene_seite => {
-            format!(
-                "/modell/{}{}",
-                kodiert(modell.als_str()),
-                q.to_query_string()
-            )
+            format!("{}{}", modell_pfad(&modell), q.to_query_string())
         }
         Vorwahl::Fragen => {
             q.insert("vorwahl", "fragen".to_owned());

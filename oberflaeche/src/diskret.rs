@@ -290,7 +290,11 @@ fn NachbarTeil(quelle: Wirkungsquelle, antwort: Antwort) -> impl IntoView {
             }
             let neu = abfrage.with_untracked(|q| mit_nachbar(q, &name, auf));
             navigate(
-                &format!("/modell/{modell}{}", neu.to_query_string()),
+                &format!(
+                    "{}{}",
+                    crate::werkbank::modell_pfad(&modell),
+                    neu.to_query_string()
+                ),
                 NavigateOptions {
                     replace: true,
                     scroll: false,

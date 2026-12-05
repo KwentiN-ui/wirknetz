@@ -402,3 +402,22 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 /* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
 .bild-gezoomt.eingepasst svg.blockbild { max-width: 100%; height: auto; }
 .bild-zoom { position: sticky; top: 0; z-index: 1; display: flex; gap: 0.2rem; justify-content: flex-end; }
+
+/* Einstieg: neues Modell, leere Datei, Entwurf, Kurzreferenz */
+.start-neu { margin: 0.5rem 0 1rem; }
+.start-neu .neue-datei-knopf { background: var(--akzent); color: #fff; border-color: var(--akzent); padding: 0.3rem 1rem; }
+.code-kopf { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.code-kopf .referenz-knopf { margin-left: auto; }
+.referenz-knopf.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.code-rumpf { display: flex; flex: 1; min-height: 0; gap: 0.5rem; }
+.code-rumpf > .editor { flex: 1; min-width: 0; }
+.leer-hinweis, .entwurf-hinweis { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; background: #eef3fb; border: 1px solid var(--akzent); border-radius: 3px; }
+.leer-hinweis button.geruest, .leer-hinweis button.anlegen { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.kurzreferenz { flex: 0 0 22rem; overflow: auto; border: 1px solid var(--linie); padding: 0.3rem 0.6rem; font-size: 0.85rem; background: var(--flaeche); }
+.kurzreferenz summary { font-weight: 600; cursor: pointer; margin: 0.3rem 0; }
+.kurzreferenz ul { list-style: none; padding: 0; margin: 0; }
+.kurzreferenz li { margin: 0 0 0.6rem; }
+.kurzreferenz .ref-kopf { display: flex; justify-content: space-between; align-items: center; }
+.kurzreferenz p { margin: 0.1rem 0; color: var(--leise); }
+.kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: #fff; border: 1px solid var(--linie); white-space: pre-wrap; font-size: 0.8rem; }
+.kurzreferenz .ref-einfuegen { font-size: 0.75rem; padding: 0 0.4rem; }

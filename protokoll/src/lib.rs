@@ -70,7 +70,7 @@ pub use fall::{
 };
 pub use fehler::{Betroffen, FrageFehler, Kennung};
 pub use frage::{
-    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig,
+    Eintrag, Frage, Rolle, SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig,
     zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{

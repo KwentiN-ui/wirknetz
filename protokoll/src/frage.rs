@@ -228,6 +228,33 @@ pub struct SuchAnfrage {
     pub ohne_bloecke: Vec<BlockName>,
 }
 
+/// Eingabe einer Zahl mit Dezimalkomma (`4,5`, `-0,25e3`, `,5`) in Punktschreibweise; jede
+/// andere Eingabe (auch eine Formel wie `max(a, b)`) bleibt, wie sie ist.
+#[must_use]
+pub fn dezimalpunkt(text: &str) -> std::borrow::Cow<'_, str> {
+    let t = text.trim();
+    let ohne_vorzeichen = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let (mantisse, exponent) = match ohne_vorzeichen.find(['e', 'E']) {
+        Some(i) => ohne_vorzeichen.split_at(i),
+        None => (ohne_vorzeichen, ""),
+    };
+    let exponent_gut = exponent.is_empty() || {
+        let e = &exponent[1..];
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit())
+    };
+    let zahl_mit_komma = mantisse.split_once(',').is_some_and(|(vor, nach)| {
+        !nach.is_empty()
+            && vor.bytes().all(|b| b.is_ascii_digit())
+            && nach.bytes().all(|b| b.is_ascii_digit())
+    });
+    if zahl_mit_komma && exponent_gut {
+        std::borrow::Cow::Owned(t.replacen(',', ".", 1))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,5 +311,16 @@ mod tests {
             paare.iter().map(|(k, v)| (*k, v.as_str())),
         );
         assert_eq!(zurueck, frage);
+    }
+
+    #[test]
+    fn dezimalkomma_wird_punkt() {
+        assert_eq!(dezimalpunkt("4,5"), "4.5");
+        assert_eq!(dezimalpunkt(" -0,25e3 "), "-0.25e3");
+        assert_eq!(dezimalpunkt(",5"), ".5");
+        assert_eq!(dezimalpunkt("4.5"), "4.5");
+        assert_eq!(dezimalpunkt("max(a, b)"), "max(a, b)");
+        assert_eq!(dezimalpunkt("1,2,3"), "1,2,3");
+        assert_eq!(dezimalpunkt("4,"), "4,");
     }
 }

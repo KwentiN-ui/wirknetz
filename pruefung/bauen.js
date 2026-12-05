@@ -167,6 +167,11 @@ const FOLGEN = [
     await p.click(`.baum-datei[data-datei="${a}"] > .baum-zeile > a`);
     await antwort;
     await p.waitForURL(new RegExp(a.replace('.', '\\.')));
+    // Der ungespeicherte Fehler in A kommt als Entwurf zurück; verwerfen zeigt die Datei.
+    await p.waitForSelector('.entwurf-hinweis');
+    await warteSpeicher(p, /^nicht gespeichert/);
+    if (!(await editorText(p)).includes('s1.uu')) throw new Error('Entwurf von A nicht wiederhergestellt');
+    await p.click('.entwurf-hinweis button.verwerfen');
     await editorBereit(p);
     if (!lies(c).includes(' # Wechsel')) throw new Error('ausstehende Änderung nicht in ihrer Datei gespeichert');
     if (lies(a) !== vorher[a] || lies(b) !== vorher[b]) throw new Error('fremder Text in A oder B');
@@ -535,12 +540,17 @@ const FOLGEN = [
   const kontext = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const fehler = [];
   kontext.on('page', s => {
+    // Verlassen mit ungespeichertem Text fragt der Browser nach; die Folgen gehen weiter.
+    s.on('dialog', d => d.accept());
     s.on('pageerror', e => fehler.push(`${s.url()}: ${e.message}`));
     s.on('console', m => { if (m.type() === 'error') fehler.push(`${s.url()}: ${m.text()}`); });
   });
   let gescheitert = 0;
   for (const [name, folge] of FOLGEN.filter(([n]) => !nur || n.split(' ')[0] === nur)) {
     const p = await kontext.newPage();
+    // Jede Folge beginnt ohne gemerkte Entwürfe einer früheren Folge.
+    await p.goto(basis, { waitUntil: 'domcontentloaded' });
+    await p.evaluate(() => localStorage.clear());
     const vorher = fehler.length;
     try {
       await folge(p);

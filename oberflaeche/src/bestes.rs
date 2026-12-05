@@ -119,7 +119,11 @@ pub(crate) fn adresse(frage: &Frage, vorgabe: &Suchvorgabe, suche: bool) -> Stri
     if suche {
         paare.insert(SUCHE_SCHLUESSEL, "1".to_owned());
     }
-    format!("/modell/{}{}", frage.modell, paare.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(&frage.modell),
+        paare.to_query_string()
+    )
 }
 
 /// Die Größe, die ein Fehler des Baus betrifft, damit ihre Zeile ihn zeigt.
@@ -527,7 +531,7 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
     let vorschlag = {
         let wert = wert.clone();
         Memo::new(move |_| {
-            wert.with(|t| t.trim().parse::<f64>().ok())
+            wert.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
                 .and_then(|x| bereich_vorschlag(x, wertart))
         })
     };

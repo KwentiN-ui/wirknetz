@@ -306,23 +306,37 @@ fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
     }
 }
 
-/// "Neue Datei": Name eingeben, anlegen, öffnen.
+/// "Neue Datei": Name eingeben, anlegen, im Code öffnen.
 #[component]
-fn NeueDatei() -> impl IntoView {
+pub(crate) fn NeueDatei(
+    /// Aufschrift des Knopfs.
+    #[prop(default = "Neue Datei")]
+    knopf: &'static str,
+    /// Vorschlag im Namensfeld.
+    #[prop(default = "ordner/name.wn")]
+    platzhalter: &'static str,
+) -> impl IntoView {
     let offen = RwSignal::new(false);
+    let feld = NodeRef::<leptos::html::Input>::new();
+    // Nach dem Aufklappen gleich tippen können.
+    Effect::new(move |_| {
+        if offen.get()
+            && let Some(f) = feld.get()
+        {
+            let _ = f.focus();
+        }
+    });
     let name = RwSignal::new(String::new());
     let fehler = RwSignal::new(None::<String>);
     let werkstand = use_context::<Werkstand>();
     let navigate = use_navigate();
     let abfrage = use_query_map();
-    let hin = adresser();
     let anlegen = move || {
         let mut pfad = name.get_untracked().trim().to_owned();
         if !pfad.is_empty() && !pfad.ends_with(protokoll::ENDUNG) {
             pfad.push_str(protokoll::ENDUNG);
         }
         let navigate = navigate.clone();
-        let hin = hin.clone();
         leptos::task::spawn_local(async move {
             match api::datei_anlegen(AnlegeAnfrage { pfad }).await {
                 Ok(Ok(a)) => {
@@ -333,7 +347,12 @@ fn NeueDatei() -> impl IntoView {
                         w.gesehen(a.stand);
                     }
                     navigate(
-                        &adresse(&hin, &a.pfad, &[], &abfrage.get_untracked()),
+                        &adresse(
+                            &crate::werkbank::datei_adresse,
+                            &a.pfad,
+                            &[("ansicht", "code")],
+                            &abfrage.get_untracked(),
+                        ),
                         NavigateOptions::default(),
                     );
                 }
@@ -351,13 +370,14 @@ fn NeueDatei() -> impl IntoView {
             <Show
                 when=move || offen.get()
                 fallback=move || view! {
-                    <button type="button" class="neue-datei-knopf" on:click=move |_| offen.set(true)>"Neue Datei"</button>
+                    <button type="button" class="neue-datei-knopf" on:click=move |_| offen.set(true)>{knopf}</button>
                 }
             >
                 <input
                     type="text"
                     class="neue-datei-name"
-                    placeholder="ordner/name.wn"
+                    node_ref=feld
+                    placeholder=platzhalter
                     prop:value=move || name.get()
                     on:input=move |ev| name.set(event_target_value(&ev))
                     on:keydown={

@@ -222,6 +222,79 @@ struct Editor {
     gast: NodeRef<leptos::html::Div>,
     ladefehler: RwSignal<Option<String>>,
     uebersicht: StoredValue<Option<Dateiuebersicht>>,
+    /// Ein Entwurf aus dem Speicher des Browsers, der beim Laden gefunden wurde.
+    fund: RwSignal<Option<Entwurfsfund>>,
+    /// Die Kurzreferenz steht neben dem Code.
+    referenz: RwSignal<bool>,
+    /// Der Text im Editor ist leer (nur Leerraum).
+    leer: RwSignal<bool>,
+}
+
+/// Ein im Browser gemerkter, nicht gespeicherter Text einer Datei.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entwurf {
+    /// Der gespeicherte Text, auf dem der Entwurf beruht.
+    pub basis: String,
+    /// Der Text im Editor.
+    pub text: String,
+}
+
+/// Was beim Laden mit einem gemerkten Entwurf geschah.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Entwurfsfund {
+    /// Die Datei ist unverändert: der Entwurf steht wieder im Editor.
+    Wiederhergestellt,
+    /// Die Datei hat sich seitdem geändert: der Entwurf wird nur angeboten.
+    Angeboten(String),
+}
+
+/// Schlüssel eines Entwurfs im Speicher des Browsers.
+fn entwurf_schluessel(datei: &DateiPfad) -> String {
+    format!("wirknetz.entwurf:{datei}")
+}
+
+fn speicher() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+/// Merkt den Entwurf einer Datei im Browser, damit Neuladen oder Wegklicken ihn nicht
+/// verliert.
+fn entwurf_merken(datei: &DateiPfad, entwurf: &Entwurf) {
+    if let Some(s) = speicher() {
+        let k = entwurf_schluessel(datei);
+        let _ = s.set_item(&format!("{k}.basis"), &entwurf.basis);
+        let _ = s.set_item(&format!("{k}.text"), &entwurf.text);
+    }
+}
+
+/// Vergisst den Entwurf einer Datei.
+fn entwurf_vergessen(datei: &DateiPfad) {
+    if let Some(s) = speicher() {
+        let k = entwurf_schluessel(datei);
+        let _ = s.remove_item(&format!("{k}.basis"));
+        let _ = s.remove_item(&format!("{k}.text"));
+    }
+}
+
+/// Der gemerkte Entwurf einer Datei.
+fn entwurf_holen(datei: &DateiPfad) -> Option<Entwurf> {
+    let s = speicher()?;
+    let k = entwurf_schluessel(datei);
+    Some(Entwurf {
+        basis: s.get_item(&format!("{k}.basis")).ok()??,
+        text: s.get_item(&format!("{k}.text")).ok()??,
+    })
+}
+
+/// Was mit einem gemerkten Entwurf beim Laden der Datei geschieht: `None`, wenn er nichts
+/// Neues enthält; sonst wiederherstellen, wenn die Datei seitdem unverändert ist, sonst nur
+/// anbieten.
+#[must_use]
+pub fn entwurf_beim_laden(entwurf: &Entwurf, datei_text: &str) -> Option<bool> {
+    if entwurf.text == datei_text {
+        return None;
+    }
+    Some(entwurf.basis == datei_text)
 }
 
 impl Editor {
@@ -324,11 +397,72 @@ impl Editor {
                     .with_untracked(|e| zeile_der_ebene(u.as_ref(), e.as_ref()))
             });
             self.uebersicht.set_value(u);
+            let leer = text.trim().is_empty();
+            self.leer.set(leer);
+            if leer && !behalten {
+                self.referenz.set(true);
+            }
             if !behalten && let Some(z) = ziel {
                 self.springe(z);
             }
             self.zustand.set(Speicherzustand::Gespeichert);
+            if !behalten {
+                self.entwurf_pruefen(&datei, &text);
+            }
         });
+    }
+
+    /// Nach dem Laden: ein gemerkter Entwurf dieser Datei kommt zurück in den Editor, wenn
+    /// die Datei seitdem unverändert ist; sonst wird er angeboten.
+    fn entwurf_pruefen(self, datei: &DateiPfad, text: &str) {
+        let Some(e) = entwurf_holen(datei) else {
+            self.fund.set(None);
+            return;
+        };
+        match entwurf_beim_laden(&e, text) {
+            None => {
+                entwurf_vergessen(datei);
+                self.fund.set(None);
+            }
+            Some(true) => {
+                self.wiederherstellen(e.text);
+                self.fund.set(Some(Entwurfsfund::Wiederhergestellt));
+            }
+            Some(false) => self.fund.set(Some(Entwurfsfund::Angeboten(e.text))),
+        }
+    }
+
+    /// Fügt Text an der Schreibmarke ein (auf eigener Zeile, wenn die Zeile nicht leer ist).
+    fn einfuegen(self, text: &str) {
+        self.sende("wn-einfuegen", &format!("{{\"text\":{}}}", json_text(text)));
+    }
+
+    /// Ersetzt den leeren Text durch das Gerüst eines Modells.
+    fn geruest(self) {
+        self.wiederherstellen(crate::kurzreferenz::GERUEST.to_owned());
+    }
+
+    /// Setzt einen Entwurf in den Editor und prüft ihn wie getippten Text.
+    fn wiederherstellen(self, text: String) {
+        let detail = format!("{{\"text\":{},\"behalten\":true}}", json_text(&text));
+        self.sende("wn-text", &detail);
+        self.setze(text);
+    }
+
+    /// Verwirft den Entwurf: der gespeicherte Text kommt zurück.
+    fn verwerfen(self) {
+        if let Some(Some(g)) = self.grund.try_get_untracked() {
+            entwurf_vergessen(&g.datei);
+        }
+        self.fund.set(None);
+        self.lade(false);
+    }
+
+    /// `true`, wenn der Text im Editor nicht gespeichert ist.
+    fn ungespeichert(self) -> bool {
+        self.gespeichert
+            .try_with_value(|g| self.getippt.with_value(|e| g != e))
+            .unwrap_or(false)
     }
 
     /// Setzen nach einer Tipp-Pause in die Datei des Grunds; ohne eigenen Fehler wird
@@ -339,6 +473,7 @@ impl Editor {
             return;
         };
         self.getippt.set_value(text.clone());
+        self.leer.set(text.trim().is_empty());
         leptos::task::spawn_local(async move {
             let d = grund.datei.clone();
             let anfrage = SetzAnfrage {
@@ -346,7 +481,22 @@ impl Editor {
                 stand: grund.stand,
                 text: text.clone(),
             };
+            // Erst im Browser merken: geht die Antwort verloren oder wird nicht gespeichert,
+            // bleibt der Text erhalten.
+            let basis = self.gespeichert.try_get_value().unwrap_or_default();
+            if basis != text {
+                entwurf_merken(
+                    &d,
+                    &Entwurf {
+                        basis,
+                        text: text.clone(),
+                    },
+                );
+            }
             let antwort = api::text_setzen(anfrage).await;
+            if let Ok(Ok(Gesetzt::Gespeichert { .. })) = &antwort {
+                entwurf_vergessen(&d);
+            }
             if let Ok(Ok(Gesetzt::Gespeichert { stand, .. })) = &antwort
                 && let Some(w) = self.werkstand
             {
@@ -519,8 +669,52 @@ fn Codekopf(e: Editor) -> impl IntoView {
             }
         })
     };
+    let fund = move || {
+        e.fund.get().map(|f| match f {
+            Entwurfsfund::Wiederhergestellt => view! {
+                <div class="entwurf-hinweis" role="status">
+                    "Ungespeicherter Entwurf von vorhin wiederhergestellt. "
+                    <button type="button" on:click=move |_| e.fund.set(None)>"behalten"</button>
+                    <button type="button" class="verwerfen" on:click=move |_| e.verwerfen()>"verwerfen, gespeicherten Text zeigen"</button>
+                </div>
+            }
+            .into_any(),
+            Entwurfsfund::Angeboten(text) => view! {
+                <div class="entwurf-hinweis" role="status">
+                    "Es gibt einen ungespeicherten Entwurf von vorhin; die Datei wurde seitdem geändert. "
+                    <button type="button" on:click=move |_| {
+                        e.fund.set(None);
+                        e.wiederherstellen(text.clone());
+                    }>"Entwurf öffnen"</button>
+                    <button type="button" class="verwerfen" on:click=move |_| e.verwerfen()>"verwerfen"</button>
+                </div>
+            }
+            .into_any(),
+        })
+    };
+    let leer = move || {
+        e.leer.get().then(|| {
+            view! {
+                <div class="leer-hinweis" role="status">
+                    "Die Datei ist leer. Ein Modell besteht aus Größen, Blöcken (Gleichungen, Nachweisen) und Punkten; rechts steht die Kurzreferenz. "
+                    <button type="button" class="geruest" on:click=move |_| e.geruest()>"Gerüst eines Modells einfügen"</button>
+                </div>
+            }
+        })
+    };
     view! {
-        <div class="code-kopf">{move || e.datei.get().to_string()} " · " {kopf}</div>
+        <div class="code-kopf">
+            {move || e.datei.get().to_string()} " · " {kopf}
+            <button
+                type="button"
+                class="referenz-knopf"
+                class:aktiv=move || e.referenz.get()
+                title="Kurzreferenz des Textformats ein- oder ausblenden"
+                on:click=move |_| e.referenz.update(|r| *r = !*r)
+            >"Kurzreferenz"</button>
+        </div>
+        {leer}
+        {fund}
         {veraltet}
         {move || e.ladefehler.get().map(|text| view! { <MeldungZeile art=MeldungArt::Fehler text/> })}
     }
@@ -547,7 +741,21 @@ pub fn Codeansicht(
         gast: NodeRef::new(),
         ladefehler: RwSignal::new(None),
         uebersicht: StoredValue::new(None),
+        fund: RwSignal::new(None),
+        referenz: RwSignal::new(false),
+        leer: RwSignal::new(false),
     };
+    // Verlassen der Seite mit ungespeichertem Text: der Browser fragt nach. Der Entwurf
+    // liegt ohnehin im Speicher des Browsers und kommt beim nächsten Öffnen zurück.
+    Effect::new(move |_| {
+        let h = window_event_listener(leptos::ev::beforeunload, move |ev| {
+            if e.ungespeichert() {
+                ev.prevent_default();
+                ev.set_return_value("");
+            }
+        });
+        on_cleanup(move || h.remove());
+    });
     let im_browser = RwSignal::new(false);
     Effect::new(move |_| im_browser.set(true));
     e.folge_spruengen();
@@ -563,9 +771,11 @@ pub fn Codeansicht(
     if let Some(w) = e.werkstand {
         Effect::new(move |_| e.neuer_stand(w.stand.get()));
     }
+    let einfuegen = Callback::new(move |t: String| e.einfuegen(&t));
     view! {
         <div class="code">
             <Codekopf e/>
+            <div class="code-rumpf">
             <Show when=move || im_browser.get() fallback=|| view! { <p class="rest">"Lade den Editor …"</p> }>
                 {move || {
                     // Die Zuhörer hängen am Element, bevor es im Dokument steht; der Editor
@@ -583,6 +793,10 @@ pub fn Codeansicht(
                         })
                 }}
             </Show>
+            <Show when=move || e.referenz.get()>
+                <crate::kurzreferenz::Kurzreferenz einfuegen/>
+            </Show>
+            </div>
         </div>
     }
 }
@@ -617,6 +831,17 @@ mod tests {
         );
         // Hinter dem Text: am Ende.
         assert_eq!(utf16_bereich(text, 9, 1, 1).von, 36);
+    }
+
+    #[test]
+    fn entwurf_kommt_nur_auf_unveraendertem_stand_zurueck() {
+        let e = Entwurf {
+            basis: "alt".to_owned(),
+            text: "alt und mehr".to_owned(),
+        };
+        assert_eq!(entwurf_beim_laden(&e, "alt"), Some(true));
+        assert_eq!(entwurf_beim_laden(&e, "anders"), Some(false));
+        assert_eq!(entwurf_beim_laden(&e, "alt und mehr"), None);
     }
 
     #[test]

@@ -344,7 +344,7 @@ pub(crate) fn Ebenenansicht(
                         Suspend::new(async move {
                             match bild.await {
                                 Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                                Ok(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
+                                Ok(Err(f)) => view! { <EbenenFehlerHinweis fehler=f steuer=steuer.clone()/> }.into_any(),
                                 Ok(Ok(b)) => view! {
                                     <Ebenenkopf bild=b.clone() ort frage=frage.get_untracked() steuer=steuer.clone()/>
                                     <Inhalt bild=b ort wahl bloecke_aus innen_aus fenster steuer/>
@@ -550,6 +550,16 @@ fn Inhalt(
             <Meldung art=MeldungArt::Hinweis text=format!("Im Ausschnitt stehen {elemente} Elemente, mehr als {grenze}; die Sicht wird kleiner gezeichnet …")/>
         }
         .into_any(),
+        Ebeneninhalt::Lage(lage) if lage.knoten.is_empty() && lage.ausserhalb == 0 => {
+            let code = move |_| steuer.gehe(&[("ansicht", Some("code".to_owned()))], false);
+            view! {
+                <div class="leer-hinweis">
+                    <Meldung art=MeldungArt::Hinweis text="Die Ebene ist noch leer. Größen und Blöcke entstehen im Code; das Bild folgt jeder gespeicherten Änderung.".to_owned()/>
+                    <button type="button" on:click=code>"Im Code beginnen"</button>
+                </div>
+            }
+            .into_any()
+        }
         Ebeneninhalt::Lage(lage) => {
             let werte = werte_hier(&bild, ort.get_untracked().as_ref());
             view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster steuer/> }.into_any()
@@ -1019,5 +1029,50 @@ fn Knotenbild(
             {form}
             {wert_view}
         </g>
+    }
+}
+
+/// Fehler des Bilds einer Ebene mit dem nächsten Schritt: eine fehlende Datei anlegen, eine
+/// noch nie fehlerfreie im Code öffnen.
+#[component]
+fn EbenenFehlerHinweis(fehler: protokoll::EbenenFehler, steuer: Steuer) -> impl IntoView {
+    let text = fehler.to_string();
+    let code = {
+        let steuer = steuer.clone();
+        move |_| steuer.gehe(&[("ansicht", Some("code".to_owned()))], false)
+    };
+    match fehler {
+        protokoll::EbenenFehler::UnbekannteDatei { datei } => {
+            let meldung = RwSignal::new(None::<String>);
+            let anlegen = move |_| {
+                let steuer = steuer.clone();
+                let pfad = datei.to_string();
+                leptos::task::spawn_local(async move {
+                    match api::datei_anlegen(protokoll::AnlegeAnfrage { pfad }).await {
+                        Ok(Ok(_)) => steuer.gehe(&[("ansicht", Some("code".to_owned()))], true),
+                        Ok(Err(f)) => meldung.set(Some(f.to_string())),
+                        Err(f) => meldung.set(Some(f.to_string())),
+                    }
+                });
+            };
+            view! {
+                <div class="leer-hinweis">
+                    <Meldung art=MeldungArt::Hinweis text/>
+                    <button type="button" class="anlegen" on:click=anlegen>"Datei anlegen und im Code öffnen"</button>
+                    {move || meldung.get().map(|t| view! { <Meldung art=MeldungArt::Fehler text=t/> })}
+                </div>
+            }
+            .into_any()
+        }
+        protokoll::EbenenFehler::KeinGuterStand { .. } => view! {
+            <div class="leer-hinweis">
+                <Meldung art=MeldungArt::Hinweis text=format!("{text}. Das Bild erscheint, sobald der Text keine Fehler mehr hat.")/>
+                <button type="button" on:click=code>"Im Code weiterschreiben"</button>
+            </div>
+        }
+        .into_any(),
+        protokoll::EbenenFehler::UnbekannterBaustein { .. } => {
+            view! { <Meldung art=MeldungArt::Fehler text/> }.into_any()
+        }
     }
 }

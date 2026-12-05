@@ -22,7 +22,7 @@ fn fehlertext(e: &DateiEintrag) -> String {
 
 fn zeile(e: &DateiEintrag, mit_fragen: bool) -> impl IntoView + use<> {
     let bauen = datei_adresse(&e.pfad, &ParamsMap::new());
-    let fragen = format!("/modell/{}", e.pfad.modell());
+    let fragen = crate::werkbank::modell_pfad(&e.pfad.modell());
     let fehler = fehlertext(e);
     view! {
         <tr data-datei=e.pfad.to_string()>
@@ -59,6 +59,9 @@ pub fn Startseite() -> impl IntoView {
     let liste = Resource::new(|| (), |()| dateien_holen());
     view! {
         <h1>"Modellordner"</h1>
+        <div class="start-neu">
+            <crate::baum::NeueDatei knopf="Neues Modell" platzhalter="name.wn"/>
+        </div>
         <Suspense fallback=|| view! { <p>"Lade …"</p> }>
             {move || Suspend::new(async move {
                 match liste.await {

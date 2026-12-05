@@ -100,7 +100,7 @@ pub fn Abgleichseite() -> impl IntoView {
 
     view! {
         <h1>{move || format!("Abgleich, Modell {}", modell.get())}</h1>
-        <p><a href=move || format!("/modell/{}", modell.get())>"zur Frage an das Modell"</a></p>
+        <p><a href=move || crate::werkbank::modell_pfad(&modell.get())>"zur Frage an das Modell"</a></p>
         <div class="arbeit">
             <section class="bereich">
                 <h2>"Eingabe"</h2>

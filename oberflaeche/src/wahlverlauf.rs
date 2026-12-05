@@ -105,7 +105,11 @@ pub(crate) fn adresse_wahlverlauf(
     if let Some(w) = neu.filter(|_| !gleich) {
         abfrage.insert(WAHLVERLAUF_SCHLUESSEL, w);
     }
-    format!("/modell/{modell}{}", abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Ob der Verlauf von `gesucht` über `auswahl` gerade gezeigt wird.

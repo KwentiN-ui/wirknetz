@@ -10,6 +10,8 @@
 //   wn-meldungen   [{von, bis, art, satz}]  Unterstreichungen (UTF-16 im Dokument)
 //   wn-woerter     {name: hinweis}          Hinweise beim Überfahren von Namen
 //   wn-springe     {zeile}                  zur Zeile springen und sie zeigen
+//   wn-einfuegen   {text}                   Text an der Schreibmarke einfügen, auf eigener
+//                                           Zeile, wenn die Zeile nicht leer ist
 //
 // Zeilenenden: Der Text behält die Zeilenenden der Datei (\r\n oder \n), weil der Editor
 // mit dem Trenner der Datei liest und schreibt.
@@ -234,6 +236,25 @@ function erzeuge(gast) {
       effects: EditorView.scrollIntoView(ort, { y: "start", yMargin: 24 }),
     });
     letzteZeile = n;
+  });
+
+  gast.addEventListener("wn-einfuegen", (e) => {
+    const { text } = JSON.parse(e.detail);
+    const state = view.state;
+    const nl = state.lineBreak;
+    const zeile = state.doc.lineAt(state.selection.main.head);
+    const leer = zeile.text.trim() === "";
+    const stueck = text.split("\n").join(nl);
+    const von = leer ? zeile.from : zeile.to;
+    const bis = leer ? zeile.to : zeile.to;
+    const einsatz = leer ? stueck : nl + stueck;
+    view.dispatch({
+      changes: { from: von, to: bis, insert: einsatz },
+      selection: { anchor: von + einsatz.length },
+      scrollIntoView: true,
+      userEvent: "input",
+    });
+    view.focus();
   });
 
   gast.wnEditor = view;

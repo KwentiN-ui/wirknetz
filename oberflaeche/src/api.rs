@@ -391,7 +391,11 @@ mod endpunkte {
 #[must_use]
 pub fn adresse(frage: &Frage) -> String {
     let abfrage: leptos_router::params::ParamsMap = frage.als_abfrage().into_iter().collect();
-    format!("/modell/{}{}", frage.modell, abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(&frage.modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Liest die Frage aus Modellname und Abfrageteil.
@@ -408,8 +412,8 @@ pub fn frage_aus(modell: &ModellName, abfrage: &leptos_router::params::ParamsMap
 pub fn abgleich_adresse(anfrage: &AbgleichAnfrage) -> String {
     let paare: leptos_router::params::ParamsMap = anfrage.als_abfrage().into_iter().collect();
     format!(
-        "/modell/{}/abgleich{}",
-        anfrage.modell,
+        "{}/abgleich{}",
+        crate::werkbank::modell_pfad(&anfrage.modell),
         paare.to_query_string()
     )
 }
