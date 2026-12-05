@@ -16,8 +16,13 @@ use crate::teile::{Meldung, MeldungArt};
 const BESCHRIFTUNG: usize = 18;
 
 pub(crate) fn kurz(name: &str) -> String {
-    if name.chars().count() > BESCHRIFTUNG {
-        let mut k: String = name.chars().take(BESCHRIFTUNG - 1).collect();
+    kurz_auf(name, BESCHRIFTUNG)
+}
+
+/// Der Name, auf höchstens `zeichen` Zeichen gekürzt (mit `…`).
+pub(crate) fn kurz_auf(name: &str, zeichen: usize) -> String {
+    if name.chars().count() > zeichen {
+        let mut k: String = name.chars().take(zeichen.saturating_sub(1)).collect();
         k.push('…');
         k
     } else {
@@ -187,6 +192,17 @@ pub(crate) fn blockform(
     y: f64,
     titel: String,
 ) -> (&'static str, String, AnyView) {
+    blockform_breit(form, x, y, titel, 65.0)
+}
+
+/// Wie [`blockform`], mit der halben Breite `h` der Form.
+pub(crate) fn blockform_breit(
+    form: BlockForm,
+    x: f64,
+    y: f64,
+    titel: String,
+    h: f64,
+) -> (&'static str, String, AnyView) {
     match form {
         BlockForm::Fallblock => (
             "fall",
@@ -194,8 +210,8 @@ pub(crate) fn blockform(
             view! {
                 <polygon points=format!(
                     "{},{} {},{} {},{} {},{} {},{} {},{}",
-                    x - 65.0, y, x - 55.0, y - 14.0, x + 55.0, y - 14.0,
-                    x + 65.0, y, x + 55.0, y + 14.0, x - 55.0, y + 14.0
+                    x - h, y, x - h + 10.0, y - 14.0, x + h - 10.0, y - 14.0,
+                    x + h, y, x + h - 10.0, y + 14.0, x - h + 10.0, y + 14.0
                 )/>
             }
             .into_any(),
@@ -204,10 +220,10 @@ pub(crate) fn blockform(
             "kennlinie",
             format!("{titel} (Kennlinie)"),
             view! {
-                <rect x=x - 65.0 y=y - 14.0 width="130" height="28" rx="8"/>
+                <rect x=x - h y=y - 14.0 width=2.0 * h height="28" rx="8"/>
                 <polyline class="knick" points=format!(
                     "{},{} {},{} {},{}",
-                    x - 61.0, y + 8.0, x - 55.0, y + 4.0, x - 49.0, y - 8.0
+                    x - h + 4.0, y + 8.0, x - h + 10.0, y + 4.0, x - h + 16.0, y - 8.0
                 )/>
             }
             .into_any(),
@@ -218,30 +234,30 @@ pub(crate) fn blockform(
             "waage heben",
             format!("{titel} (Waage, fehlt für Zahlen)"),
             view! {
-                <rect x=x - 65.0 y=y - 14.0 width="130" height="28" rx="14"/>
-                <line class="teiler" x1=x - 59.0 y1=y - 14.0 x2=x - 59.0 y2=y + 14.0/>
-                <line class="teiler" x1=x + 59.0 y1=y - 14.0 x2=x + 59.0 y2=y + 14.0/>
+                <rect x=x - h y=y - 14.0 width=2.0 * h height="28" rx="14"/>
+                <line class="teiler" x1=x - h + 6.0 y1=y - 14.0 x2=x - h + 6.0 y2=y + 14.0/>
+                <line class="teiler" x1=x + h - 6.0 y1=y - 14.0 x2=x + h - 6.0 y2=y + 14.0/>
             }
             .into_any(),
         ),
         BlockForm::Abhaengigkeit => (
             "abhaengig heben",
             format!("{titel} (Abhängigkeit, fehlt für Zahlen)"),
-            view! { <ellipse cx=x cy=y rx="67" ry="16"/> }.into_any(),
+            view! { <ellipse cx=x cy=y rx=h + 2.0 ry="16"/> }.into_any(),
         ),
         BlockForm::Staerke => (
             "staerke",
             format!("{titel} (Stärke, Näherung um den Bezug)"),
             view! {
-                <rect x=x - 65.0 y=y - 14.0 width="130" height="28"/>
-                <rect class="innen" x=x - 61.0 y=y - 10.0 width="122" height="20"/>
+                <rect x=x - h y=y - 14.0 width=2.0 * h height="28"/>
+                <rect class="innen" x=x - h + 4.0 y=y - 10.0 width=2.0 * h - 8.0 height="20"/>
             }
             .into_any(),
         ),
         BlockForm::Gleichung | BlockForm::Ungleichung | BlockForm::Katalog => (
             "",
             titel,
-            view! { <rect x=x - 65.0 y=y - 14.0 width="130" height="28"/> }.into_any(),
+            view! { <rect x=x - h y=y - 14.0 width=2.0 * h height="28"/> }.into_any(),
         ),
     }
 }

@@ -9,7 +9,10 @@ const { chromium } = require('playwright');
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const SEITE = `${basis}/modell/messgeraet_nachweise`;
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 async function groesse(p, name) {
   await p.locator('input[type=search]').nth(0).fill(name);
   await p.locator('ul.treffer button', { hasText: new RegExp(`^${name} \\[`) }).first().click();

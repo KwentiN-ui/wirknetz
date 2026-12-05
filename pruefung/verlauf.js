@@ -18,11 +18,14 @@ const FRAGE_A = `${basis}/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0
   + '&bekannt=sig_zul:250e6&bekannt=b_min:0.030&gesucht=eps&gesucht=N'
   + '&nachweis=Spannungsnachweis&start=Bezug';
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
+  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
   await p.waitForTimeout(200);
 }
 // Zeile "über x" unter der Tabelle der gesuchten Größe wählen.

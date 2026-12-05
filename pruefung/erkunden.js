@@ -15,7 +15,10 @@ const GETRIEBE = `${basis}/modell/getriebestufe_gerade?bekannt=T:205.0593&bekann
   '&bekannt=KA:1.1&bekannt=KHb:1.7&bekannt=fK:290.58&bekannt=ZE:0.1898&bekannt=sigHzul:1200' +
   '&bekannt=x_max:1.5&gesucht=sigH1&start=AP2_Stufe1&verlauf=sigH1:a';
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const q = p => new URL(p.url()).searchParams;
 const bekannt = (p, n) => (q(p).getAll('bekannt').find(b => b.startsWith(n + ':')) || '').split(':')[1];
 async function ruhig(p) {

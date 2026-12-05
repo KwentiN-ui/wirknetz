@@ -279,6 +279,37 @@ pub enum Ebeneninhalt {
 /// einen Teil zeigt.
 pub const GRENZE_EBENE: usize = 20_000;
 
+/// Breite eines Zeichens der Beschriftung im Bild einer Ebene (Schrift 12 px, reichlich
+/// gerechnet). Der Dienst macht Kästen so breit, dass ihr Name hineinpasst; der Browser kürzt
+/// mit derselben Rechnung, was darüber hinausgeht.
+pub const ZEICHENBREITE: f64 = 7.5;
+
+/// Freier Rand links und rechts der Beschriftung in ihrem Kasten.
+pub const INNENRAND: f64 = 8.0;
+
+/// Breite, die eine Beschriftung aus `zeichen` Zeichen mit ihrem Rand braucht.
+#[must_use]
+pub fn breite_fuer(zeichen: usize) -> f64 {
+    f64::from(u32::try_from(zeichen).unwrap_or(u32::MAX)) * ZEICHENBREITE + 2.0 * INNENRAND
+}
+
+/// Wie viele Zeichen in eine Form dieser Breite passen (mindestens eins).
+#[must_use]
+pub fn zeichen_in(breite: f64) -> usize {
+    let n = ((breite - 2.0 * INNENRAND) / ZEICHENBREITE).floor();
+    if n.is_finite() && n >= 1.0 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "abgerundete, positive, endliche Zahl kleiner als die Breite"
+        )]
+        let z = n as usize;
+        z
+    } else {
+        1
+    }
+}
+
 /// Warum es kein Bild einer Ebene gibt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EbenenFehler {
@@ -359,6 +390,19 @@ pub struct Dateiuebersicht {
     /// Die Größen der Datei (oberste Ebene und ihre Bausteine) mit Beschreibung, Einheit und
     /// Art, je Name einmal, für Hinweise beim Überfahren im Code.
     pub groessen: Vec<GroesseInfo>,
+}
+
+#[cfg(test)]
+mod tests_beschriftung {
+    use super::*;
+
+    #[test]
+    fn was_breite_fuer_verlangt_passt_hinein() {
+        for n in [1, 5, 18, 40] {
+            assert_eq!(zeichen_in(breite_fuer(n)), n);
+        }
+        assert_eq!(zeichen_in(0.0), 1);
+    }
 }
 
 #[cfg(test)]

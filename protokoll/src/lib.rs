@@ -60,8 +60,8 @@ pub use diskret::{
 pub use ebene::{
     BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
     Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
-    GRENZE_EBENE, Stummel, TeilEintrag, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
-    Verwendungswerte, Wegpunkt, Zeilen,
+    GRENZE_EBENE, INNENRAND, Stummel, TeilEintrag, UebersichtAnfrage, Verbindung, Verbindungsart,
+    Verwendung, Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, breite_fuer, zeichen_in,
 };
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,

@@ -16,12 +16,15 @@ const fall = (a, xMin) => `${SEITE}?${PUNKT}&bekannt=z2:70&bekannt=m:0.00275&bek
   + `&bekannt=x_min:${xMin}&gesucht=xs&gesucht=x2&nachweis=Unterschnitt%20Rad&start=AP2_Stufe1`;
 const FALL_2 = fall('0.125', '-0.3');
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const abfrage = p => new URL(p.url()).searchParams;
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
+  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
   await p.waitForTimeout(200);
 }
 async function treffer(p, name) {

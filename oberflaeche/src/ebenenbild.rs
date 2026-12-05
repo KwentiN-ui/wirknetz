@@ -20,9 +20,10 @@ use protokoll::{
 };
 
 use crate::api;
-use crate::bild::{auswahl_ansicht, blockform, kurz};
+use crate::bild::{auswahl_ansicht, blockform_breit, kurz, kurz_auf};
 use crate::teile::{Meldung, MeldungArt};
-use crate::werkbank::{Werkstand, datei_adresse};
+use crate::werkbank::Werkstand;
+use protokoll::zeichen_in;
 
 /// Schlüssel der Adresse für das gewählte Element (`element=groesse:Q`).
 pub(crate) const ELEMENT: &str = "element";
@@ -213,6 +214,8 @@ struct Steuer {
     datei: Memo<DateiPfad>,
     abfrage: Memo<ParamsMap>,
     navigate: Navigieren,
+    /// Adresse in der Vorwahl der Werkbank.
+    vorwahl: Option<crate::werkbank::Vorwahlstand>,
 }
 
 /// Navigieren des Routers, geteilt.
@@ -227,7 +230,14 @@ impl Steuer {
                 q.insert(*k, v.clone());
             }
         }
-        datei_adresse(&self.datei.get_untracked(), &q)
+        self.hin(&self.datei.get_untracked(), &q)
+    }
+
+    fn hin(&self, pfad: &DateiPfad, q: &ParamsMap) -> String {
+        self.vorwahl.map_or_else(
+            || crate::werkbank::datei_adresse(pfad, q),
+            |v| v.adresse(pfad, q),
+        )
     }
 
     fn gehe(&self, aendern: &[(&'static str, Option<String>)], ersetzen: bool) {
@@ -302,6 +312,7 @@ pub(crate) fn Ebenenansicht(
         datei,
         abfrage,
         navigate: std::sync::Arc::new(use_navigate()),
+        vorwahl: use_context(),
     };
     let schalter = {
         let steuer = steuer.clone();
@@ -448,7 +459,7 @@ fn Ebenenkopf(
                         let mut q = ParamsMap::new();
                         q.insert("ebene", b.to_string());
                         q.insert("ort", v.pfad.to_string());
-                        let href = datei_adresse(&d, &q);
+                        let href = steuer.hin(&d, &q);
                         Some(view! { <a href=href class="verwendung">{format!("{} › {}", v.modell, v.pfad)}</a> " " })
                     });
                 let alle: Vec<AnyView> = hier
@@ -845,16 +856,18 @@ fn Knotenbild(
             };
             view! {
                 <rect x=k.x + 4.0 y=k.y + 6.0 width=k.breite - 8.0 height=k.hoehe - 12.0 rx=(k.hoehe - 12.0) / 2.0/>
-                <text x=cx y=cy + 4.0 text-anchor="middle">{kurz(g.name.als_str())}</text>
+                <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(g.name.als_str(), zeichen_in(k.breite - 8.0))}</text>
                 {unter}
             }
             .into_any()
         }
         Ebenenelement::Block(b) => {
-            let (_, _, zeichen) = blockform(b.form, cx, cy, String::new());
+            // Die Form füllt den Kasten bis auf den Einzug des Dienstes (5 je Seite).
+            let halb = k.breite / 2.0 - 5.0;
+            let (_, _, zeichen) = blockform_breit(b.form, cx, cy, String::new(), halb);
             view! {
                 {zeichen}
-                <text x=cx y=cy + 4.0 text-anchor="middle">{kurz(&b.name.to_string())}</text>
+                <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(&b.name.to_string(), zeichen_in(2.0 * halb))}</text>
             }
             .into_any()
         }
@@ -906,8 +919,8 @@ fn Knotenbild(
             view! {
                 <g class="teil-oeffnen" on:dblclick=oeffne>
                     <rect x=k.x y=k.y width=k.breite height=k.hoehe rx="4"/>
-                    <text x=cx y=cy - 4.0 text-anchor="middle">{kurz(name.als_str())}</text>
-                    <text class="baustein" x=cx y=cy + 12.0 text-anchor="middle">{format!("{} · {verwendungen}×", kurz(baustein.als_str()))}</text>
+                    <text x=cx y=cy - 4.0 text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite))}</text>
+                    <text class="baustein" x=cx y=cy + 12.0 text-anchor="middle">{format!("{} · {verwendungen}×", kurz_auf(baustein.als_str(), (zeichen_in(k.breite) * 5 / 4).saturating_sub(5)))}</text>
                 </g>
             }
             .into_any()

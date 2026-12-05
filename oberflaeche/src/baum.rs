@@ -18,7 +18,7 @@ use protokoll::{
 
 use crate::api;
 use crate::teile::{Meldung, MeldungArt};
-use crate::werkbank::{Werkstand, datei_adresse};
+use crate::werkbank::{Werkstand, adresser};
 
 /// Welche Einträge aufgeklappt sind (`datei` oder `datei|teilpfad`); übersteht das
 /// Neuzeichnen des Baums bei einem neuen Stand.
@@ -61,10 +61,16 @@ fn hole(datei: DateiPfad, unter: Option<TeilPfad>, ziel: RwSignal<Option<Kinder>
     });
 }
 
-/// Schlüssel der Adresse, die ein Sprung im Baum behält: Vorwahl und Ansicht.
-const BLEIBEN: [&str; 2] = ["vorwahl", "ansicht"];
+/// Schlüssel der Adresse, die ein Sprung im Baum behält: die Ansicht. Die Vorwahl behält
+/// die Adresse selbst ([`adresser`]).
+const BLEIBEN: [&str; 1] = ["ansicht"];
 
-fn adresse(datei: &DateiPfad, schluessel: &[(&str, &str)], jetzt: &ParamsMap) -> String {
+fn adresse(
+    hin: &impl Fn(&DateiPfad, &ParamsMap) -> String,
+    datei: &DateiPfad,
+    schluessel: &[(&str, &str)],
+    jetzt: &ParamsMap,
+) -> String {
     let mut q = ParamsMap::new();
     for k in BLEIBEN {
         if let Some(v) = jetzt.get_str(k) {
@@ -74,7 +80,7 @@ fn adresse(datei: &DateiPfad, schluessel: &[(&str, &str)], jetzt: &ParamsMap) ->
     for (k, v) in schluessel {
         q.insert((*k).to_owned(), (*v).to_owned());
     }
-    datei_adresse(datei, &q)
+    hin(datei, &q)
 }
 
 fn fehlerzahl(e: &DateiEintrag) -> Option<String> {
@@ -159,7 +165,8 @@ fn Dateiknoten(eintrag: DateiEintrag, offen: Memo<DateiPfad>) -> impl IntoView {
     let href = {
         let pfad = pfad.clone();
         let abfrage = use_query_map();
-        move || abfrage.with(|q| adresse(&pfad, &[], q))
+        let hin = adresser();
+        move || abfrage.with(|q| adresse(&hin, &pfad, &[], q))
     };
     let fehler = fehlerzahl(&eintrag);
     let schlecht = eintrag.eigene_fehler > 0 || !lesbar;
@@ -210,7 +217,8 @@ fn Bausteinknoten(datei: DateiPfad, baustein: BausteinEintrag) -> impl IntoView 
     let href = {
         let abfrage = use_query_map();
         let name = baustein.name.clone();
-        move || abfrage.with(|q| adresse(&datei, &[("ebene", name.als_str())], q))
+        let hin = adresser();
+        move || abfrage.with(|q| adresse(&hin, &datei, &[("ebene", name.als_str())], q))
     };
     let verwendungen = match baustein.verwendungen {
         0 => "keine Verwendung".to_owned(),
@@ -235,11 +243,13 @@ fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
     let schluessel = format!("{datei}|{}", teil.pfad);
     let href = {
         let abfrage = use_query_map();
+        let hin = adresser();
         let datei = datei.clone();
         let (baustein, pfad) = (teil.baustein.clone(), teil.pfad.clone());
         move || {
             abfrage.with(|q| {
                 adresse(
+                    &hin,
                     &datei,
                     &[("ebene", baustein.als_str()), ("ort", pfad.als_str())],
                     q,
@@ -305,12 +315,14 @@ fn NeueDatei() -> impl IntoView {
     let werkstand = use_context::<Werkstand>();
     let navigate = use_navigate();
     let abfrage = use_query_map();
+    let hin = adresser();
     let anlegen = move || {
         let mut pfad = name.get_untracked().trim().to_owned();
         if !pfad.is_empty() && !pfad.ends_with(protokoll::ENDUNG) {
             pfad.push_str(protokoll::ENDUNG);
         }
         let navigate = navigate.clone();
+        let hin = hin.clone();
         leptos::task::spawn_local(async move {
             match api::datei_anlegen(AnlegeAnfrage { pfad }).await {
                 Ok(Ok(a)) => {
@@ -321,7 +333,7 @@ fn NeueDatei() -> impl IntoView {
                         w.gesehen(a.stand);
                     }
                     navigate(
-                        &adresse(&a.pfad, &[], &abfrage.get_untracked()),
+                        &adresse(&hin, &a.pfad, &[], &abfrage.get_untracked()),
                         NavigateOptions::default(),
                     );
                 }

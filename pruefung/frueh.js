@@ -14,12 +14,15 @@ const VORGABEN = 'bekannt=Q:10000&bekannt=L:22&bekannt=HK:1&bekannt=v_h:0.13&bek
 const KRAN = `${basis}/modell/kran_frueh?${VORGABEN}`;
 const MIT_PUNKT = `${KRAN}&gesucht=eta_sig&gesucht=m_ges&start=Beispielkran`;
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const abfrage = p => new URL(p.url()).searchParams;
 async function ruhig(p) {
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
+  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
   await p.waitForTimeout(200);
 }
 async function keinFehler(p) {

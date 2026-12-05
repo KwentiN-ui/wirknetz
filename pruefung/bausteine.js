@@ -21,7 +21,10 @@ const KETTE_S2 = `${KETTE}?${STUFE1}&${AUSSEN}&${s2Abfrage('')}&gesucht=s2.sigH1
 const mitP = q => q.replace(/bekannt=/g, 'bekannt=p.').replace('gesucht=', 'gesucht=p.');
 const PAAR_S2 = `${basis2}/modell/getriebe_paar?${mitP(`${STUFE1}&${AUSSEN}&${s2Abfrage('')}&gesucht=s2.sigH1`)}&start=AP2_Stufe1`;
 
-const antwortText = p => p.locator('section.bereich').nth(1).innerText();
+// Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
+// geprüft wird beides zusammen.
+const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
+  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const abfrage = p => new URL(p.url()).searchParams;
 async function ruhig(p) {
   await p.waitForTimeout(300);
