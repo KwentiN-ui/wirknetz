@@ -58,8 +58,55 @@ fn schneidet(a: &Kasten, b: &Kasten) -> bool {
     a.x < b.x + b.breite && b.x < a.x + a.breite && a.y < b.y + b.hoehe && b.y < a.y + a.hoehe
 }
 
-/// Keine zwei Kästen überdecken sich, alle liegen in der Lage.
+/// Punkte entlang einer Verbindung, höchstens eine Einheit auseinander: von Mitte über
+/// die Zwischenpunkte zu Mitte.
+fn weg(von: (f64, f64), zwischen: &[protokoll::Wegpunkt], nach: (f64, f64)) -> Vec<(f64, f64)> {
+    let mut ecken = vec![von];
+    ecken.extend(zwischen.iter().map(|w| (w.x, w.y)));
+    ecken.push(nach);
+    let mut punkte = Vec::new();
+    for paar in ecken.windows(2) {
+        let [p, q] = paar else { continue };
+        let schritte = 2000_u32;
+        for i in 0..=schritte {
+            let t = f64::from(i) / f64::from(schritte);
+            punkte.push((p.0 + t * (q.0 - p.0), p.1 + t * (q.1 - p.1)));
+        }
+    }
+    punkte
+}
+
+/// Keine Verbindung läuft durch einen fremden Kasten (geprüft an dichten Punkten, nicht
+/// mit dem Verfahren des Dienstes).
+fn keine_linie_durch_fremde(l: &Ebenenlage) {
+    let mitte = |k: &Kasten| (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
+    for v in &l.verbindungen {
+        let a = &l.knoten(v.a).unwrap().kasten;
+        let b = &l.knoten(v.b).unwrap().kasten;
+        let punkte = weg(mitte(a), &v.weg, mitte(b));
+        for (i, k) in l.knoten.iter().enumerate() {
+            if i == v.a.stelle() || i == v.b.stelle() {
+                continue;
+            }
+            let kk = &k.kasten;
+            let drin = punkte.iter().any(|(x, y)| {
+                *x > kk.x && *x < kk.x + kk.breite && *y > kk.y && *y < kk.y + kk.hoehe
+            });
+            assert!(
+                !drin,
+                "Verbindung {:?}–{:?} läuft durch {:?}",
+                l.knoten(v.a).unwrap().element,
+                l.knoten(v.b).unwrap().element,
+                k.element
+            );
+        }
+    }
+}
+
+/// Keine zwei Kästen überdecken sich, alle liegen in der Lage, keine Linie läuft durch
+/// einen fremden Kasten.
 fn ohne_ueberdeckung(l: &Ebenenlage) {
+    keine_linie_durch_fremde(l);
     for (i, a) in l.knoten.iter().enumerate() {
         let k = &a.kasten;
         assert!(k.x >= 0.0 && k.y >= 0.0, "{k:?}");

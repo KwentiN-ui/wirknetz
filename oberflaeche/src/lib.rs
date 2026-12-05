@@ -21,6 +21,8 @@ mod bestes;
 mod bild;
 mod code;
 mod diskret;
+mod ebenenbild;
+mod eigenschaften;
 mod erkunden;
 mod faelle;
 pub mod format;

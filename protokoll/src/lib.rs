@@ -61,7 +61,7 @@ pub use ebene::{
     BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
     Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
     GRENZE_EBENE, Stummel, TeilEintrag, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
-    Verwendungswerte, Zeilen,
+    Verwendungswerte, Wegpunkt, Zeilen,
 };
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
