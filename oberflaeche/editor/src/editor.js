@@ -25,7 +25,7 @@ import {
   hoverTooltip,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
-import { StreamLanguage, syntaxHighlighting, HighlightStyle } from "@codemirror/language";
+import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit } from "@codemirror/language";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
@@ -177,6 +177,7 @@ function erzeuge(gast) {
         hinweis,
         zuhoeren,
         EditorState.tabSize.of(TABWEITE),
+        indentUnit.of(" ".repeat(TABWEITE)),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...tabTasten]),
       ],
     });
