@@ -673,7 +673,7 @@ fn Werkbank(
                     </div>
                     <div class="reiter-inhalt frage-bild" class:verborgen=move || ansicht.get() != Ansicht::Frage>
                         <Show when=move || frage_da.get()>
-                            <FrageBild/>
+                            <FrageBildZoom/>
                         </Show>
                     </div>
                 }
@@ -744,5 +744,51 @@ mod tests {
         assert_eq!(Masse::aus_text(&m.als_text()), Some(m));
         assert_eq!(Masse::aus_text("1 2"), None);
         assert_eq!(Masse::aus_text("NaN 1 1 0 0 0"), None);
+    }
+}
+
+/// Bild der Frage mit Zoom: anfangs auf die Breite der Spalte eingepasst, mit +/− oder
+/// Strg+Rad vergrößert oder verkleinert (die Spalte scrollt dann), ⤢ passt wieder ein.
+#[component]
+fn FrageBildZoom() -> impl IntoView {
+    let massstab = RwSignal::new(None::<f64>);
+    let inhalt = NodeRef::<leptos::html::Div>::new();
+    // Maßstab, mit dem das Bild gerade gezeichnet ist (eingepasst: gezeichnete durch eigene Breite).
+    let jetzt = move || {
+        massstab.get_untracked().or_else(|| {
+            let svg = inhalt
+                .get_untracked()?
+                .query_selector("svg.blockbild")
+                .ok()??;
+            let eigen: f64 = svg.get_attribute("width")?.parse().ok()?;
+            (eigen > 0.0).then(|| svg.get_bounding_client_rect().width() / eigen)
+        })
+    };
+    let zoome = move |faktor: f64| {
+        if let Some(m) = jetzt() {
+            massstab.set(Some((m * faktor).clamp(0.05, 4.0)));
+        }
+    };
+    let rad = move |ev: leptos::ev::WheelEvent| {
+        if ev.ctrl_key() {
+            ev.prevent_default();
+            zoome((-ev.delta_y() * 0.0015).exp());
+        }
+    };
+    view! {
+        <div class="bild-zoom">
+            <button type="button" title="vergrößern (auch Strg+Rad)" on:click=move |_| zoome(1.25)>"+"</button>
+            <button type="button" title="verkleinern (auch Strg+Rad)" on:click=move |_| zoome(0.8)>"−"</button>
+            <button type="button" title="auf die Breite einpassen" on:click=move |_| massstab.set(None)>"⤢"</button>
+        </div>
+        <div
+            class="bild-gezoomt"
+            class:eingepasst=move || massstab.get().is_none()
+            node_ref=inhalt
+            on:wheel=rad
+            style=move || massstab.get().map_or_else(String::new, |m| format!("zoom: {m}"))
+        >
+            <FrageBild/>
+        </div>
     }
 }
