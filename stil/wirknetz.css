@@ -284,7 +284,10 @@ ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
 .vorwahl { display: flex; gap: 0.25rem; }
 .vorwahl a, .reiter-knopf { padding: 0.15rem 0.7rem; border: 1px solid var(--linie); border-radius: 3px; text-decoration: none; color: var(--text); background: #fff; }
 .vorwahl a.aktiv, .reiter-knopf.aktiv { background: var(--akzent); border-color: var(--akzent); color: #fff; }
-.werkbank { display: grid; height: calc(100vh - 6.5rem); min-height: 24rem; border: 1px solid var(--linie); }
+.werkbank { display: grid; flex: 1; min-height: 24rem; border: 1px solid var(--linie); }
+/* Seite mit Werkbank: genau so hoch wie das Fenster, die Werkbank nimmt den Rest (nichts scrollt außen) */
+body:has(> main > .werkbank) { height: 100vh; display: flex; flex-direction: column; }
+main:has(> .werkbank) { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0.75rem; }
 .werkbank .feld { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .werkbank .feld.links { grid-column: 1; grid-row: 1 / span 3; }
 .werkbank .feld.mitte { grid-column: 3; grid-row: 1; }
