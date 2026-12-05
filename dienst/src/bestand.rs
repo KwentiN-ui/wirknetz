@@ -404,7 +404,8 @@ impl Bestand {
                 .suchtext_nachweise
                 .iter()
                 .filter(|(_, text)| text.contains(&nadel))
-                .filter_map(|(id, _)| block_info(geladen.modell(), *id)),
+                .filter_map(|(id, _)| block_info(geladen.modell(), *id))
+                .filter(|info| !anfrage.ohne_bloecke.contains(info.name.name())),
         ))
     }
 

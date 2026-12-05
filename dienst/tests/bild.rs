@@ -196,6 +196,7 @@ fn kette_mit_100_000_bloecken() {
             text: "X1".into(),
             art: None,
             ohne: Vec::new(),
+            ohne_bloecke: Vec::new(),
         })
         .unwrap();
     let suche = t.elapsed();
