@@ -14,6 +14,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const { antwortText } = require('./hilfe.js');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3010';
 const ordner = process.argv[3];
@@ -307,15 +308,15 @@ const FOLGEN = [
     if (await p.locator('.baum-datei[data-datei="klein_neu.wn"]').count() !== 1) throw new Error('neue Datei fehlt im Baum');
     await p.goto(`${basis}/modell/klein_neu?bekannt=a:3&gesucht=b`, { waitUntil: 'networkidle' });
     await ruhig(p);
-    const ergebnis = await p.locator('p.ergebnis').first().innerText();
-    if (!/b = 6/.test(ergebnis)) throw new Error('Antwort: ' + ergebnis);
+    const ergebnis = await antwortText(p);
+    if (!/^b = 6\b/m.test(ergebnis)) throw new Error('Antwort: ' + ergebnis.slice(0, 300));
   }],
   ['7 Bibliothek öffnen und eine Formel ändern: kette_mit_nutze rechnet neu', async p => {
     const frage = `${basis}/modell/kette_mit_nutze?bekannt=s1.m:0.003&bekannt=s1.z1:21&gesucht=s1.d1`;
     const f = await p.context().newPage();
     await f.goto(frage, { waitUntil: 'networkidle' });
     await ruhig(f);
-    const vorher = await f.locator('p.ergebnis').first().innerText();
+    const vorher = (await antwortText(f)).split('\n')[0];
     await p.goto(`${basis}/datei/bibliothek/stufe.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     if (!(await p.locator('.baum-datei.offen').innerText()).includes('Stufe')) throw new Error('Baustein fehlt im Baum');
@@ -323,7 +324,7 @@ const FOLGEN = [
     await warteSpeicher(p, /^gespeichert$/);
     await f.goto(frage, { waitUntil: 'networkidle' });
     await ruhig(f);
-    const nachher = await f.locator('p.ergebnis').first().innerText();
+    const nachher = (await antwortText(f)).split('\n')[0];
     await f.close();
     if (vorher === nachher) throw new Error('kette_mit_nutze rechnet nicht neu: ' + nachher);
     await ersetze(p, 'd1 = 2*m*z1', 'd1 = m*z1');
@@ -393,7 +394,7 @@ const FOLGEN = [
     const neu = lies('zeilenenden.wn');
     if (neu !== roh.replace('a = 3', 'a = 4')) throw new Error('Datei anders als erwartet: ' + JSON.stringify(neu));
   }],
-  ['10 Vorwahl Fragen am Kran: Frage und Antwort rechts, Verlauf unten, Bild der Frage in der Mitte; alte Adresse gleich', async p => {
+  ['10 Vorwahl Fragen am Kran: Frage links, Antwort im Kopf und rechts, Verlauf unten, Bild der Frage in der Mitte; alte Adresse gleich', async p => {
     const VORGABEN = 'bekannt=Q:10000&bekannt=L:22&bekannt=HK:1&bekannt=v_h:0.13&bekannt=H_max:2'
       + '&bekannt=R_zul:80000&bekannt=h:1&bekannt=b:0.5&bekannt=t_w:0.005757585914120929'
       + '&bekannt=t_f:0.0058645107948606685&bekannt=a:2&bekannt=sig_y:235000000'
@@ -401,8 +402,9 @@ const FOLGEN = [
     const frage = `${VORGABEN}&gesucht=eta_sig&gesucht=m_ges&start=Beispielkran&verlauf=m_ges:Q&faktoren=0.5:2`;
     const fertig = async () => {
       await p.waitForFunction(() => {
+        const kopf = document.querySelector('.ergebniskopf .kopf-werte')?.innerText || '';
         const t = (document.querySelector('[data-feld="rechts"]')?.innerText || '') + (document.querySelector('[data-feld="unten"]')?.innerText || '');
-        return /Ergebnis/.test(t) && !/Rechne/.test(t);
+        return /\d/.test(kopf) && !/Rechne/.test(t) && !document.querySelector('.kopf-zustand.rechnet');
       }, null, { timeout: 15000 });
       await ruhig(p);
     };
@@ -412,19 +414,18 @@ const FOLGEN = [
     await p.click('.vorwahl a[data-vorwahl="fragen"]');
     await p.waitForURL(/\/modell\/kran_frueh\?/);
     await fertig();
-    const rechts = p.locator('[data-feld="rechts"]');
-    for (const t of ['Frage', 'Antwort']) {
-      if (await rechts.locator('section.bereich h2', { hasText: t }).count() !== 1) throw new Error(`${t} nicht rechts`);
-    }
+    if (await p.locator('[data-feld="links"] table.gewaehlt').count() !== 1) throw new Error('Frage nicht links');
+    if (await p.locator('.ergebniskopf .kopf-wert').count() !== 2) throw new Error('Antwort nicht im Kopf');
+    if (await p.locator('[data-feld="rechts"] [data-werkzeug]').count() < 3) throw new Error('Werkzeuge der Antwort nicht rechts');
     if (await p.locator('[data-feld="unten"] .verlauf-svg polyline.modell').count() < 1) throw new Error('Verlauf nicht unten');
-    if (!(await p.locator('button.reiter-knopf.aktiv').innerText()).includes('Bild der Frage')) throw new Error('Mitte nicht auf dem Bild der Frage');
+    if (!(await p.locator('[data-feld="mitte"] button.reiter-knopf.aktiv').innerText()).includes('Bild der Frage')) throw new Error('Mitte nicht auf dem Bild der Frage');
     if (await p.locator('[data-feld="mitte"] .frage-bild svg g.block').count() < 5) throw new Error('Bild der Frage fehlt');
-    const antwort = await rechts.locator('section.bereich').nth(1).innerText();
     await bild(p, 'fragen_kran');
+    const antwort = await antwortText(p);
     // Die alte Adresse aus frueh.js: dieselbe Antwort an denselben Plätzen.
     await p.goto(`${basis}/modell/kran_frueh?${frage}`, { waitUntil: 'networkidle' });
     await fertig();
-    if (await rechts.locator('section.bereich').nth(1).innerText() !== antwort) throw new Error('alte Adresse gibt eine andere Antwort');
+    if (await antwortText(p) !== antwort) throw new Error('alte Adresse gibt eine andere Antwort');
     if (await p.locator('[data-feld="unten"] .verlauf-svg polyline.modell').count() < 1) throw new Error('alte Adresse: Verlauf fehlt');
     // Zurück nach Bauen: Ebene in der Mitte, Eigenschaften rechts.
     await p.click('.vorwahl a[data-vorwahl="bauen"]');

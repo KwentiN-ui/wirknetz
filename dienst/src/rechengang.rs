@@ -52,6 +52,7 @@ impl Bestand {
                 groessen: Liste::aus([anfrage.ziel.clone()]),
                 bloecke: Liste::aus(std::iter::empty()),
             },
+            fehlt: Vec::new(),
             text: format!("{} ist keine gesuchte Größe der Frage", anfrage.ziel),
         };
         let weg = gang.fuer(ziel).ok_or_else(keine)?;

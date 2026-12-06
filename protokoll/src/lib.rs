@@ -34,7 +34,8 @@ pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, Bewertung,
     BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Liste, ModellEintrag,
     ModellZustand, Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Spielraum,
-    Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wertart, Wirkform, Wirkung, Zustand,
+    Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig, Verzeichnis, Wertart,
+    Widerspruchsstand, Wirkform, Wirkung, Zustand,
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
@@ -68,7 +69,7 @@ pub use fall::{
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
     StuetzpunktAnfrage, StufenInfo, Stufenzeile, Vergleichsart,
 };
-pub use fehler::{Betroffen, FrageFehler, Kennung};
+pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
     Eintrag, FRAGE_SCHLUESSEL, Frage, Rolle, SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld,
     zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,

@@ -32,7 +32,7 @@ impl Bestand {
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
         let rechenstand = self.rechenstand(&frage.modell);
         let voll = self.bereite_vor(frage)?;
-        let t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
+        let t = Uebersetzer::neu(voll.geladen, &voll.geprueft).mit_belegung(&voll.belegung);
         let teilung = voll.geprueft.teilung().map_err(|f| rechen_fehler(&f))?;
         // Ohne Block unterhalb von Stärke ist die Teilfrage die Frage selbst: einmal lösen,
         // ohne Frühantwort. Sonst die Teilfrage lösen und die Frühantwort aus derselben
@@ -221,7 +221,7 @@ impl Bestand {
         let geprueft = geladen
             .struktur()
             .pruefe(&kern_frage)
-            .map_err(|f| struktur_fehler(&f))?;
+            .map_err(|f| struktur_fehler(&f, Some(geladen.modell())))?;
         Ok(Vorbereitet {
             geladen,
             geprueft,
@@ -325,6 +325,8 @@ pub(crate) struct Uebersetzer<'g> {
     verzeichnis_b: BTreeSet<BlockId>,
     verzeichnis_z: BTreeSet<ZusatzId>,
     verzeichnis_a: BTreeSet<AuswahlId>,
+    /// Werte der Frage, für den Widerspruch an überbestimmten Stellen.
+    belegung: Option<&'g Belegung>,
 }
 
 fn intern() -> FrageFehler {
@@ -376,7 +378,61 @@ impl<'g> Uebersetzer<'g> {
             verzeichnis_b: BTreeSet::new(),
             verzeichnis_z: BTreeSet::new(),
             verzeichnis_a: BTreeSet::new(),
+            belegung: None,
         }
+    }
+
+    /// Mit den Werten der Frage: Dann beziffert die Antwort Widersprüche an überbestimmten
+    /// Stellen.
+    pub(crate) fn mit_belegung(mut self, belegung: &'g Belegung) -> Self {
+        self.belegung = Some(belegung);
+        self
+    }
+
+    /// Überzähliges an der Frage, mit Widerspruch je Stelle, wenn eine Lösung da ist.
+    fn ueberzaehlig(
+        &mut self,
+        voll: &GepruefteFrage<'_>,
+        loesung: Option<&wirknetz_kern::Loesung<'_, '_>>,
+    ) -> Result<protokoll::Ueberzaehlig, FrageFehler> {
+        let Some(u) = self.geladen.struktur().ueberschuss(voll) else {
+            return Ok(protokoll::Ueberzaehlig::default());
+        };
+        let nicht_gebraucht = u
+            .nicht_gebraucht()
+            .iter()
+            .map(|&g| self.g(g))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut stellen = Vec::new();
+        for st in u.stellen() {
+            let stand = match (loesung, self.belegung) {
+                (Some(l), Some(b)) => match l.widerspruch(st, b) {
+                    wirknetz_kern::Widerspruch::Stimmt(_) => protokoll::Widerspruchsstand::Stimmt,
+                    wirknetz_kern::Widerspruch::Widerspricht(a) => {
+                        protokoll::Widerspruchsstand::Widerspricht {
+                            links: a.links(),
+                            rechts: a.rechts(),
+                            relativ: a.relativ(),
+                        }
+                    }
+                    wirknetz_kern::Widerspruch::OhneZahl => protokoll::Widerspruchsstand::OhneZahl,
+                },
+                _ => protokoll::Widerspruchsstand::OhneZahl,
+            };
+            stellen.push(protokoll::Ueberbestimmt {
+                block: self.b(st.block())?,
+                bekannte: st
+                    .bekannte()
+                    .iter()
+                    .map(|&g| self.g(g))
+                    .collect::<Result<Vec<_>, _>>()?,
+                stand,
+            });
+        }
+        Ok(protokoll::Ueberzaehlig {
+            nicht_gebraucht,
+            stellen,
+        })
     }
 
     /// Angaben zu allen bisher genannten Größen und Blöcken.
@@ -737,6 +793,7 @@ impl<'g> Uebersetzer<'g> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let nachbarquellen = self.nachbarquellen(voll)?;
+        let ueberzaehlig = self.ueberzaehlig(voll, geloest.map(|(l, _)| l))?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = self.ungenutzte(voll);
         let verzeichnis = self.verzeichnis();
@@ -762,6 +819,7 @@ impl<'g> Uebersetzer<'g> {
             segmente,
             verzeichnis,
             ungenutzte_zusatzbloecke,
+            ueberzaehlig,
         })
     }
 
@@ -912,11 +970,12 @@ pub(crate) fn kennung(name: &Blockname) -> protokoll::Blockkennung {
     }
 }
 
-pub(crate) fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
+pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> FrageFehler {
     let text = f.to_string();
     let struktur = |groessen: &[&String], bloecke: &[&Blockname]| FrageFehler::Struktur {
         betroffen: betroffen(groessen, bloecke),
         text: text.clone(),
+        fehlt: Vec::new(),
     };
     match f {
         StrukturFehler::UnbekannterName { name } => {
@@ -928,9 +987,37 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
         StrukturFehler::KeineUngleichung { block } => struktur(&[], &[block]),
         StrukturFehler::NichtsGesucht => struktur(&[], &[]),
         StrukturFehler::GesuchtIstBekannt { name } => struktur(&[name], &[]),
-        StrukturFehler::Unbestimmt { gesucht, frei, .. } => {
+        StrukturFehler::Unbestimmt {
+            gesucht,
+            frei,
+            fehlt,
+        } => {
             let alle: Vec<&String> = gesucht.iter().chain(frei).collect();
-            struktur(&alle, &[])
+            // Vorschläge mit den Angaben der Größen, damit die Oberfläche Beschreibungen
+            // zeigen kann; Größen außerhalb des Modells (Zusatzgrößen) fallen weg.
+            let fehlt = modell.map_or_else(Vec::new, |m| {
+                fehlt
+                    .iter()
+                    .map(|x| protokoll::Fehlt {
+                        gesucht: GroesseName::neu(x.name()),
+                        vorschlaege: x
+                            .vorschlaege()
+                            .iter()
+                            .filter_map(|v| {
+                                v.groessen()
+                                    .iter()
+                                    .map(|&g| crate::text::groesse_info(m, g))
+                                    .collect::<Option<Vec<_>>>()
+                            })
+                            .collect(),
+                    })
+                    .collect()
+            });
+            FrageFehler::Struktur {
+                betroffen: betroffen(&alle, &[]),
+                text: text.clone(),
+                fehlt,
+            }
         }
         StrukturFehler::Ueberzaehlig { bloecke } => {
             let alle: Vec<&Blockname> = bloecke.iter().collect();

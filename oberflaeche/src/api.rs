@@ -248,12 +248,29 @@ mod endpunkte {
                 .filter(|n| !zusatz.contains(&n.als_str()))
                 .cloned()
                 .collect();
-            Ok(Startdaten {
-                groessen: b.beschreibe_groessen_der_frage(
+            // Ein unbekannter Name (alte Adresse, Tippfehler) fällt nur selbst weg; die
+            // Antwort nennt ihn, die übrige Frage bleibt in der Tabelle stehen.
+            let mut groessen = Vec::new();
+            for n in &namen {
+                match b.beschreibe_groessen_der_frage(
                     &frage.modell,
-                    &namen,
+                    std::slice::from_ref(n),
                     &frage.zusatzgroessen,
-                )?,
+                ) {
+                    Ok(g) => groessen.extend(g),
+                    Err(protokoll::FrageFehler::UnbekannteKennung(_)) => {}
+                    Err(f) => return Err(f),
+                }
+            }
+            let nachweise: Vec<BlockName> = nachweise
+                .into_iter()
+                .filter(|n| {
+                    b.beschreibe_bloecke(&frage.modell, std::slice::from_ref(n))
+                        .is_ok()
+                })
+                .collect();
+            Ok(Startdaten {
+                groessen,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
                 punkte: b.punkte(&frage.modell)?,
                 teile: b.teile(&frage.modell)?,

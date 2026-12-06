@@ -50,18 +50,48 @@ impl Antwortstand {
         let Some((f, a)) = erste else {
             return;
         };
-        if self.erkunden.letzte_antwort.with_untracked(Option::is_some) {
+        // Nur einmal säen, auch bei einem Fehler: Jedes weitere Setzen ließe die schon
+        // gezeichneten Teile auf dem Server neu laufen (und deren Besitzer verschwinden).
+        // Auf dem Server kann ein Neuzeichnen den Besitzer des Stands schon verworfen haben;
+        // dann gibt es nichts mehr zu säen.
+        let schon_da = self
+            .erkunden
+            .letzte_antwort
+            .try_with_untracked(Option::is_some)
+            .zip(
+                self.erkunden
+                    .eingetroffen
+                    .try_with_untracked(Option::is_some),
+            )
+            .is_none_or(|(a, e)| a || e);
+        if schon_da {
             return;
         }
-        match a {
-            Ok(Ok(a)) => {
-                self.erkunden.gueltige_frage.set_value(Some(f.clone()));
-                self.erkunden.letzte_antwort.set(Some(a));
-                self.erkunden.eingetroffen.set(Some((f, None)));
-            }
-            Ok(Err(fehler)) => self.erkunden.eingetroffen.set(Some((f, Some(fehler)))),
-            Err(_) => {}
+        let (frage, antwort, fehler) = match a {
+            Ok(Ok(a)) => (Some(f.clone()), Some(a), None),
+            Ok(Err(fehler)) => (None, None, Some(fehler)),
+            Err(_) => return,
+        };
+        if let Some(frage) = frage {
+            let _ = self.erkunden.gueltige_frage.try_set_value(Some(frage));
         }
+        // Auf dem Server still setzen: Was außerhalb dieses Suspense den Stand liest, ist dort
+        // schon gezeichnet, und ein Benachrichtigen ließe verworfene Teile neu laufen.
+        if let Some(a) = antwort {
+            setze_beim_saeen(self.erkunden.letzte_antwort, Some(a));
+        }
+        setze_beim_saeen(self.erkunden.eingetroffen, Some((f, fehler)));
+    }
+}
+
+/// Setzt ein Signal beim Säen. Auf dem Server still: Was außerhalb des Suspense den Stand
+/// liest, ist dort schon gezeichnet, und ein Benachrichtigen ließe schon verworfene Teile neu
+/// laufen. Im Browser mit Benachrichtigung.
+fn setze_beim_saeen<T: Send + Sync + 'static>(signal: RwSignal<T>, wert: T) {
+    if cfg!(feature = "hydrate") {
+        let _ = signal.try_set(wert);
+    } else {
+        let _ = signal.try_update_untracked(|s| *s = wert);
     }
 }
 
@@ -250,6 +280,76 @@ fn bindend(a: &Antwort) -> Option<(BlockName, String, bool)> {
         .map(|(n, _, t, v)| (n, t, v))
 }
 
+/// Überzähliges an der Frage als Sätze: Bekannte ohne Wirkung und überbestimmte Stellen
+/// mit ihrem Widerspruch.
+/// Eine Abweichung unter 0,01 % kommt vom Runden der eingegebenen Zahl, nicht von
+/// einem echten Widerspruch.
+fn nur_rundung(relativ: f64) -> bool {
+    relativ.abs() < 1e-4
+}
+
+fn ueberzaehlig_abschnitt(a: &Antwort) -> Option<AnyView> {
+    let u = &a.ueberzaehlig;
+    if u.is_empty() {
+        return None;
+    }
+    let v = &a.verzeichnis;
+    let nenne = |g: &GroesseName| satzgroesse(v, g).benannt();
+    let ohne = (!u.nicht_gebraucht.is_empty()).then(|| {
+        let namen: Vec<String> = u.nicht_gebraucht.iter().map(nenne).collect();
+        view! {
+            <li>{format!(
+                "Ohne Wirkung auf die gesuchten Größen und gewählten Nachweise: {}. Sie können aus der Frage entfernt werden.",
+                namen.join(", ")
+            )}</li>
+        }
+    });
+    let stellen = u
+        .stellen
+        .iter()
+        .map(|x| {
+            let bekannte: Vec<String> = x.bekannte.iter().map(nenne).collect();
+            let block = x.block.name().to_string();
+            let (klasse, satz) = match x.stand {
+                protokoll::Widerspruchsstand::Stimmt => (
+                    "",
+                    format!("{block} legt eine Größe ein zweites Mal fest ({}); die Werte passen zusammen.", bekannte.join(", ")),
+                ),
+                protokoll::Widerspruchsstand::Widerspricht { relativ, .. } if nur_rundung(relativ) => (
+                    "",
+                    format!(
+                        "{block} legt eine Größe ein zweites Mal fest ({}); die Werte passen bis auf Rundung ({} %).",
+                        bekannte.join(", "),
+                        crate::format::kurz(relativ * 100.0)
+                    ),
+                ),
+                protokoll::Widerspruchsstand::Widerspricht { links, rechts, relativ } => (
+                    "fehler",
+                    format!(
+                        "Widerspruch in {block}: links {}, rechts {} (Abweichung {} %). Beteiligt: {}. Eine davon sollte gesucht oder frei sein.",
+                        crate::format::kurz(links),
+                        crate::format::kurz(rechts),
+                        crate::format::kurz(relativ * 100.0),
+                        bekannte.join(", ")
+                    ),
+                ),
+                protokoll::Widerspruchsstand::OhneZahl => (
+                    "",
+                    format!("{block} legt eine Größe ein zweites Mal fest ({}); ob die Werte passen, lässt sich nicht beziffern.", bekannte.join(", ")),
+                ),
+            };
+            view! { <li class=klasse>{satz}</li> }
+        })
+        .collect_view();
+    Some(
+        view! {
+            <h4>"Überzählig"</h4>
+            <ul class="ueberzaehlig">{ohne}{stellen}</ul>
+        }
+        .into_any(),
+    )
+}
+
 /// Fester Kopf über den Feldern: jede gesuchte Größe mit ihrem Wert, der bindende
 /// Nachweis, Zustand der Rechnung und die Auswahl.
 #[expect(
@@ -360,6 +460,35 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             None
         }
     };
+    // Überzähliges an der Frage: ein Widerspruch fällt auf, Bekannte ohne Wirkung leise.
+    let ueberzaehlig = move || {
+        st.antwort.with(|a| {
+            let u = &a.as_ref()?.ueberzaehlig;
+            let widersprueche = u
+                .stellen
+                .iter()
+                .filter(|x| matches!(x.stand, protokoll::Widerspruchsstand::Widerspricht { relativ, .. } if !nur_rundung(relativ)))
+                .count();
+            let (klasse, text) = if widersprueche > 0 {
+                ("kopf-hinweis widerspruch", format!("Widerspruch an {widersprueche} Stelle{}", if widersprueche == 1 { "" } else { "n" }))
+            } else if !u.nicht_gebraucht.is_empty() {
+                let n = u.nicht_gebraucht.len();
+                ("kopf-hinweis leise", format!("{n} Bekannte ohne Wirkung"))
+            } else if !u.stellen.is_empty() {
+                ("kopf-hinweis leise", "überbestimmt, Werte passen".to_owned())
+            } else {
+                return None;
+            };
+            Some(view! {
+                <button
+                    type="button"
+                    class=klasse
+                    title="Überzähliges an der Frage; Einzelheiten im Reiter Rechnung"
+                    on:click=move |_| werkzeug.0.set(Werkzeug::Rechnung)
+                >{text}</button>
+            })
+        })
+    };
     let chips = move || {
         auswahl
             .liste
@@ -427,6 +556,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 }
             })}
             {bindet}
+            {ueberzaehlig}
             {zustand}
             <div class="kopf-auswahl">{chips}</div>
         </div>
@@ -640,11 +770,12 @@ fn matrix(
                                 *o = if o.as_ref() == Some(&schluessel) { None } else { Some(schluessel.clone()) };
                             })
                         >
+                            <span class="zahl">{knapp_zelle(&text)}</span>
+                            // Balken als dünne Linie unter der Zahl: so bleibt die Spalte schmal.
                             <span class="mini">
                                 <span class="mini-links">{(x < 0.0).then(|| view! { <i class=seite style=format!("width:{:.0}%", anteil * 100.0)></i> })}</span>
                                 <span class="mini-rechts">{(x >= 0.0).then(|| view! { <i class=seite style=format!("width:{:.0}%", anteil * 100.0)></i> })}</span>
                             </span>
-                            <span class="zahl">{knapp_zelle(&text)}</span>
                         </td>
                     }
                     .into_any()
@@ -971,6 +1102,7 @@ fn Rechnung() -> impl IntoView {
                     {a.start.as_ref().map(|p| view! { <li>{format!("Startpunkt: {p}.")}</li> })}
                 </ul>
                 {ungenutzt}
+                {ueberzaehlig_abschnitt(&a)}
                 {crate::frueh::heben_abschnitt(&a)}
                 {crate::faelle::faelle_abschnitt(&a)}
                 <p><a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&a.modell))>"Abgleich mit einer Datenreihe"</a></p>

@@ -173,6 +173,7 @@ impl Fragestand {
         );
         provide_context(Hervor(RwSignal::new(None)));
         provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::GroessenAnfrage(RwSignal::new(None)));
         provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
         // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
         let wahl = Memo::new(move |_| {
@@ -417,12 +418,17 @@ fn FrageBereich(
 ) -> impl IntoView {
     let modell = frage.modell.clone();
     let zeilen = RwSignal::new(
-        stand
+        // Nach Namen zusammenführen: unbekannte Namen der Adresse fehlen in den Angaben.
+        frage
             .groessen
             .iter()
-            .cloned()
-            .zip(frage.groessen.iter())
-            .map(|(info, e)| Zeile::neu(info, &e.rolle))
+            .filter_map(|e| {
+                stand
+                    .groessen
+                    .iter()
+                    .find(|i| i.name == e.groesse)
+                    .map(|info| Zeile::neu(info.clone(), &e.rolle))
+            })
             .collect::<Vec<_>>(),
     );
     let nachweise = RwSignal::new(stand.nachweise.clone());
@@ -666,6 +672,42 @@ fn FrageBereich(
         });
         start.set(Some(punkt.name.clone()));
     };
+    // Größen, die eine unbestimmte Frage festlegen würden: als bekannt aufnehmen, mit dem
+    // Wert aus dem Startpunkt (sonst aus dem ersten Punkt, der sie nennt, sonst leer).
+    if let Some(anfrage) = use_context::<crate::teile::GroessenAnfrage>() {
+        Effect::new(move |_| {
+            let Some(infos) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let s = start.get_untracked();
+            let wert_aus_punkt = |name: &GroesseName| {
+                punkte.with_value(|p| {
+                    let mut liste: Vec<&PunktInfo> = p.eintraege().iter().collect();
+                    liste.sort_by_key(|x| Some(&x.name) != s.as_ref());
+                    liste.into_iter().find_map(|x| {
+                        x.werte
+                            .iter()
+                            .find(|w| &w.groesse.name == name)
+                            .map(|w| format!("{}", w.wert))
+                    })
+                })
+            };
+            zeilen.update(|z| {
+                for info in infos {
+                    let wert = wert_aus_punkt(&info.name).unwrap_or_default();
+                    if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == info.name) {
+                        zeile.wahl.set(Wahl::Bekannt);
+                        if !wert.is_empty() {
+                            zeile.wert.set(wert);
+                        }
+                    } else {
+                        z.push(Zeile::neu(info, &Rolle::Bekannt(wert)));
+                    }
+                }
+            });
+        });
+    }
     // Ein Punkt, um den die Antwort bittet (fehlender Bezug einer Stärke): als Startpunkt und
     // damit als Bezug nehmen und neu fragen. Die eingegebenen Werte bleiben.
     if let Some(anfrage) = use_context::<crate::teile::PunktAnfrage>() {
@@ -758,6 +800,8 @@ fn FrageBereich(
     view! {
         <form on:submit=fragen class="frage">
             <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
+            // Was einer unbestimmten Frage fehlt, steht als Knöpfe dort, wo man es behebt.
+            {move || fehler.get().and_then(|f| crate::teile::fehlt_knoepfe(&f)).map(|k| view! { <div class="fehlt-hier">{k}</div> })}
             <table class="gewaehlt">
                 <thead>
                     <tr>
@@ -1046,6 +1090,17 @@ fn GroessenZeile(
     let (n_gew, n_zeig, n_klick, n_rein) = (name.clone(), name.clone(), name.clone(), name.clone());
     let gewaehlt = move || auswahl.is_some_and(|a| a.hat_groesse(&n_gew));
     let zeigt = move || auswahl.is_some_and(|a| a.zeiger.with(|z| z.as_ref() == Some(&n_zeig)));
+    // Eine bekannte Größe, die auf nichts Gesuchtes wirkt, steht blass.
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+    let n_ohne = name.clone();
+    let ohne_wirkung = move || {
+        antwortstand.is_some_and(|st| {
+            st.antwort.with(|a| {
+                a.as_ref()
+                    .is_some_and(|a| a.ueberzaehlig.nicht_gebraucht.contains(&n_ohne))
+            })
+        })
+    };
     let beschreibung = zeile.info.beschreibung.clone();
     let titel_name = format!(
         "{}{} [{}], {}. Klick wählt für die Antwort (Strg: dazu)",
@@ -1080,7 +1135,7 @@ fn GroessenZeile(
         }
     };
     view! {
-        <tr class:fehler=markiert class:gewaehlt=gewaehlt class:zeiger=zeigt>
+        <tr class:fehler=markiert class:gewaehlt=gewaehlt class:zeiger=zeigt class:ohne-wirkung=ohne_wirkung>
             <td
                 class="groesse-zelle"
                 title=titel_name

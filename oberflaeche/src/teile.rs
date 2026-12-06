@@ -52,8 +52,61 @@ pub fn FehlerMeldung(fehler: FrageFehler) -> impl IntoView {
         _ => None,
     };
     let naechste = crate::diskret::naechste_werte_knoepfe(&fehler);
-    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} {naechste} }
+    let aufnehmen = fehlt_knoepfe(&fehler);
+    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} {naechste} {aufnehmen} }
 }
+
+/// Bei einer unbestimmten Frage je unbestimmter Größe die Vorschläge als Knöpfe: ein Klick
+/// nimmt die Größen als bekannt in die Frage (mit dem Wert aus dem Startpunkt, falls er ihn
+/// hat).
+pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
+    let FrageFehler::Struktur { fehlt, .. } = fehler else {
+        return None;
+    };
+    let anfrage = use_context::<GroessenAnfrage>()?;
+    (!fehlt.is_empty()).then(|| {
+        fehlt
+            .iter()
+            .map(|f| {
+                let knoepfe = f
+                    .vorschlaege
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let text = v
+                            .iter()
+                            .map(|g| {
+                                if g.beschreibung.is_empty() {
+                                    g.name.to_string()
+                                } else {
+                                    format!("{} ({})", g.beschreibung, g.name)
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let v = v.clone();
+                        view! {
+                            {(i > 0).then_some(" oder ")}
+                            <button type="button" class="aufnehmen" on:click=move |_| anfrage.0.set(Some(v.clone()))>{text}</button>
+                        }
+                    })
+                    .collect_view();
+                let satz = if f.vorschlaege.is_empty() {
+                    format!("Keine Gleichung legt {} fest; es fehlt ein Block im Modell.", f.gesucht)
+                } else {
+                    format!("Damit {} eine Zahl bekommt, als bekannt aufnehmen: ", f.gesucht)
+                };
+                view! { <p class="fehlt">{satz} {knoepfe}</p> }
+            })
+            .collect_view()
+            .into_any()
+    })
+}
+
+/// Bitte an den Frage-Bereich, Größen als bekannt aufzunehmen; gesetzt von den Knöpfen an
+/// einer unbestimmten Frage.
+#[derive(Clone, Copy)]
+pub struct GroessenAnfrage(pub RwSignal<Option<Vec<protokoll::GroesseInfo>>>);
 
 /// Bitte an den Frage-Bereich, einen Punkt als Startpunkt (Bezug) zu nehmen und neu zu
 /// fragen; gesetzt vom Knopf an einem fehlenden Bezug.

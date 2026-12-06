@@ -35,6 +35,8 @@ pub(crate) struct BestesStand {
     pub(crate) variiert: Memo<Vec<GroesseName>>,
     /// Bindende Nachweise des Vorschlags (Blockbild).
     pub(crate) bindend: Memo<Vec<Blockkennung>>,
+    /// Zahl der Suchen unterwegs (nur im Browser gezählt; der Knopf zeigt es).
+    pub(crate) sucht: RwSignal<u32>,
 }
 
 impl BestesStand {
@@ -44,22 +46,31 @@ impl BestesStand {
             abfrage.with(|q| Suchvorgabe::aus_abfrage(q.into_iter().map(|(k, v)| (k.as_ref(), v))))
         });
         let suche = Memo::new(move |_| abfrage.with(|q| q.get_str(SUCHE_SCHLUESSEL).is_some()));
+        let unterwegs = RwSignal::new(0_u32);
         let ergebnis = Resource::new(
             move || (frage.get(), vorgabe.get(), suche.get()),
-            |(f, v, suche)| async move {
+            move |(f, v, suche)| async move {
                 let (Some((ziel, richtung)), true) = (v.ziel, suche) else {
                     return None;
                 };
-                Some(
-                    api::bestes_suchen(BestesAnfrage {
-                        frage: f,
-                        ziel,
-                        richtung,
-                        optimiert: v.optimiert,
-                        lastfaelle: v.lastfaelle,
-                    })
-                    .await,
-                )
+                // Nur im Browser: beim Rendern auf dem Server sähe das Hydrieren sonst
+                // einen anderen Knopf.
+                let im_browser = cfg!(feature = "hydrate");
+                if im_browser {
+                    unterwegs.update(|n| *n += 1);
+                }
+                let a = api::bestes_suchen(BestesAnfrage {
+                    frage: f,
+                    ziel,
+                    richtung,
+                    optimiert: v.optimiert,
+                    lastfaelle: v.lastfaelle,
+                })
+                .await;
+                if im_browser {
+                    unterwegs.update(|n| *n = n.saturating_sub(1));
+                }
+                Some(a)
             },
         );
         let fehler = Memo::new(move |_| match ergebnis.get() {
@@ -106,6 +117,7 @@ impl BestesStand {
             uebernehmen: RwSignal::new(None),
             variiert,
             bindend,
+            sucht: unterwegs,
         }
     }
 }
@@ -786,6 +798,7 @@ pub(crate) fn SuchEingabe(
             }
         })
     };
+    let laeuft = move || stand.is_some_and(|s| s.sucht.get() > 0);
     let knopf = move || {
         ziel.with(Option::is_some).then(|| {
             view! {
@@ -793,9 +806,13 @@ pub(crate) fn SuchEingabe(
                     <button
                         type="button"
                         class="bestes-suchen"
-                        prop:disabled=move || fehlt.with(|f| !f.is_empty())
+                        class:laeuft=laeuft
+                        prop:disabled=move || laeuft() || fehlt.with(|f| !f.is_empty())
                         on:click=move |_| suchen.run(())
-                    >"Bestes suchen"</button>
+                    >
+                        <span class:verborgen=laeuft>"Bestes suchen"</span>
+                        <span class="suche-laeuft" class:verborgen=move || !laeuft()>"Suche läuft …"</span>
+                    </button>
                     {move || fehlt.with(|f| (!f.is_empty()).then(|| view! {
                         <span class="es-fehlt">{format!(" Es fehlt: {}", f.join(", "))}</span>
                     }))}

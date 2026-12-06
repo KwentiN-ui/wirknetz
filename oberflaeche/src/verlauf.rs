@@ -266,6 +266,9 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
             e.zug.bewege(e, px, false);
         };
         let zug = erkunden.map_or_else(Zug::neu, |e| e.zug);
+        // Als Memo: Der Verlauf kann vor der Antwort eintreffen (Wechsel aus Bauen); dann
+        // zeichnet er nach, sobald die Näherung bekannt ist, aber nicht bei jedem Schritt.
+        let naeherung = erkunden.map(|e| Memo::new(move |_| naeherungen(e)));
         view! {
             <div class="verlauf streifen-feld" on:pointerdown=druecken>
                 <p class="verlauf-kopf">
@@ -279,8 +282,9 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                         Suspend::new(async move {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
                             let gewaehlt = auswahl.map(|a| a.groessen()).unwrap_or_default();
-                            let naeherungen = erkunden.map(naeherungen).unwrap_or_default();
-                            match stand.ergebnis.await {
+                            let ergebnis = stand.ergebnis.await;
+                            let naeherungen = naeherung.and_then(|m| m.try_get()).unwrap_or_default();
+                            match ergebnis {
                                 None => ().into_any(),
                                 Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
                                 Some(Ok(Err(f))) => {
@@ -311,7 +315,7 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
 /// Je gesuchter Größe mit genäherter Zahl der Satz, woher die Näherung kommt (aus der
 /// letzten Antwort; der Verlauf rechnet um denselben Bezug).
 fn naeherungen(e: crate::erkunden::Erkunden) -> Vec<(GroesseName, String)> {
-    e.letzte_antwort.with_untracked(|a| {
+    e.letzte_antwort.with(|a| {
         a.as_ref().map_or_else(Vec::new, |a| {
             a.ergebnisse
                 .iter()

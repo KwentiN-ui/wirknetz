@@ -263,6 +263,7 @@ fn verlauf_fehler(f: &VerlaufFehler, anfrage: &VerlaufAnfrage) -> FrageFehler {
                     groessen: Liste::aus([anfrage.ueber.clone()]),
                     bloecke: Liste::aus(std::iter::empty()),
                 },
+                fehlt: Vec::new(),
                 text,
             }
         }

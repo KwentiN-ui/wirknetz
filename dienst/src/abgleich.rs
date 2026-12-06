@@ -466,7 +466,7 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::FallblockNochNicht { bloecke } => FrageFehler::FallblockImAbgleich {
             bloecke: Liste::aus(bloecke.iter().map(kennung)),
         },
-        AbgleichFehler::Struktur(s) => struktur_fehler(s),
+        AbgleichFehler::Struktur(s) => struktur_fehler(s, None),
         AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {
                 betroffen,

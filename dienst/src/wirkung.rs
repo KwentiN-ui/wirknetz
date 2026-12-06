@@ -238,6 +238,7 @@ fn kein_nachbar(ueber: &Wirkungsquelle) -> FrageFehler {
             groessen,
             bloecke: Liste::aus(std::iter::empty()),
         },
+        fehlt: Vec::new(),
         text: format!(
             "{ueber} hat im Ausschnitt keine Nachbarwahl: nur eine bekannte Größe mit Wertemenge oder eine Auswahl, von der eine gesuchte Größe abhängt"
         ),

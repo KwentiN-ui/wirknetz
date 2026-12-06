@@ -542,6 +542,57 @@ pub struct Antwort {
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
     /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
     pub ungenutzte_zusatzbloecke: Vec<BlockName>,
+    /// Was an der Frage überzählig ist (ein Hinweis, die Antwort gilt trotzdem).
+    #[serde(default)]
+    pub ueberzaehlig: Ueberzaehlig,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
+}
+
+/// Überzähliges an einer Frage: bekannte Größen ohne Wirkung und Stellen, an denen ein Block
+/// eine schon festliegende Größe ein zweites Mal festlegt.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Ueberzaehlig {
+    /// Bekannte Größen, die auf keine gesuchte Größe und keinen gewählten Nachweis wirken.
+    pub nicht_gebraucht: Vec<GroesseName>,
+    /// Überbestimmte Stellen außerhalb des Ausschnitts.
+    pub stellen: Vec<Ueberbestimmt>,
+}
+
+impl Ueberzaehlig {
+    /// Nichts ist überzählig.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.nicht_gebraucht.is_empty() && self.stellen.is_empty()
+    }
+}
+
+/// Eine überbestimmte Stelle: Ein Block legt eine Größe fest, die die Bekannten schon
+/// festlegen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ueberbestimmt {
+    /// Der Block.
+    pub block: Blockkennung,
+    /// Die beteiligten bekannten Größen.
+    pub bekannte: Vec<GroesseName>,
+    /// Ob die Werte zueinander passen.
+    pub stand: Widerspruchsstand,
+}
+
+/// Passen die Werte an einer überbestimmten Stelle zusammen?
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Widerspruchsstand {
+    /// Beide Seiten stimmen im Rahmen der Lösertoleranz.
+    Stimmt,
+    /// Die Seiten weichen ab: linke und rechte Seite, relative Abweichung.
+    Widerspricht {
+        /// Linke Seite.
+        links: f64,
+        /// Rechte Seite.
+        rechts: f64,
+        /// Relative Abweichung.
+        relativ: f64,
+    },
+    /// Lässt sich nicht beziffern (eine Größe folgt erst aus anderen Bekannten).
+    OhneZahl,
 }

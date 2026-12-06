@@ -184,7 +184,10 @@ fn fall_4_ueberzaehliger_zusatzblock() {
     let f = bestand()
         .frage(&frage_a(&["Verhaeltnis: h = 0.175*b"], &[]))
         .unwrap_err();
-    let FrageFehler::Struktur { betroffen, text } = &f else {
+    let FrageFehler::Struktur {
+        betroffen, text, ..
+    } = &f
+    else {
         panic!("Strukturfehler erwartet: {f:?}");
     };
     assert_eq!(betroffen.bloecke.eintraege(), [zusatz("Verhaeltnis")]);

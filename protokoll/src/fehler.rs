@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::antwort::{Bereich, Liste};
+use crate::antwort::{Bereich, GroesseInfo, Liste};
 use crate::fall::Belegt;
 use crate::kennung::{
     BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName,
@@ -52,6 +52,16 @@ pub struct Betroffen {
     pub bloecke: Liste<Blockkennung>,
 }
 
+/// Was einer unbestimmten gesuchten Größe fehlt: Vorschläge, welche Größen als bekannt
+/// sie festlegen würden, der kleinste zuerst.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fehlt {
+    /// Die unbestimmte Größe.
+    pub gesucht: GroesseName,
+    /// Je Vorschlag die Größen, die zusammen bekannt sein müssten (mindestens eine).
+    pub vorschlaege: Vec<Vec<GroesseInfo>>,
+}
+
 /// Fehler einer Anfrage. Jede Variante trägt die betroffenen Kennungen und den deutschen
 /// Text aus dem Kern, damit die Oberfläche das Feld markieren kann.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,6 +90,10 @@ pub enum FrageFehler {
         betroffen: Betroffen,
         /// Meldung des Kerns.
         text: String,
+        /// Bei einer unbestimmten Frage: was jeder unbestimmten Größe fehlt, mit Vorschlägen
+        /// zum Aufnehmen; sonst leer.
+        #[serde(default)]
+        fehlt: Vec<Fehlt>,
     },
     /// Das Rechnen am Ort scheiterte.
     Rechnen {
@@ -287,6 +301,9 @@ impl fmt::Display for FrageFehler {
                 write!(f, "Modell \"{modell}\" ist nicht geladen: {text}")
             }
             Self::UnbekannteKennung(kennung) => write!(f, "{kennung} gibt es nicht"),
+            Self::EingabeUnlesbar {
+                groesse, eingabe, ..
+            } if eingabe.trim().is_empty() => write!(f, "{groesse} braucht einen Wert"),
             Self::EingabeUnlesbar {
                 groesse,
                 eingabe,
