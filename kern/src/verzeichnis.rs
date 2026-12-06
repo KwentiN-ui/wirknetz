@@ -273,7 +273,8 @@ pub enum Auskunft {
 /// Was das Verzeichnis zu einem Eintrag festhält.
 #[derive(Debug, Clone)]
 pub(crate) enum Info {
-    Groesse(Option<Groesse>),
+    /// Ihre Zeile wird erst bei einer Abfrage gelesen ([`Verzeichnis::groesse`]).
+    Groesse,
     Auswahl {
         werte: Vec<usize>,
         katalog: bool,
@@ -294,7 +295,9 @@ pub(crate) enum Info {
     },
     Punkt,
     Datenreihe,
+    /// Der aufgelöste Pfad und ob die Datei geladen ist.
     Datei {
+        pfad: String,
         geladen: bool,
     },
 }
@@ -302,7 +305,9 @@ pub(crate) enum Info {
 /// Ein festgelegter Name.
 #[derive(Debug, Clone)]
 pub(crate) struct Eintrag {
-    pub(crate) ziel: Ziel,
+    /// Der Sichtbereich, in dem er festgelegt ist (für Bausteine, Punkte, Datenreihen und
+    /// Dateien die Ebene der Datei).
+    pub(crate) bereich: usize,
     /// Der Name, wie er dasteht.
     pub(crate) name: String,
     pub(crate) stelle: Stelle,
@@ -351,10 +356,14 @@ pub struct Verzeichnis {
     dateiziele: HashMap<String, usize>,
     /// Aufsteigend nach Zeile und Spalte.
     pub(crate) vorkommen: Vec<Vorkommen>,
-    /// Je Eintrag seine Vorkommen.
-    je_eintrag: Vec<Vec<usize>>,
-    /// Der Text der gelesenen Datei, Zeile für Zeile.
-    pub(crate) zeilen: Vec<String>,
+    /// Die Nummern der Vorkommen, nach Eintrag geordnet, und je Eintrag der Anfang seiner
+    /// Vorkommen darin (ein Eintrag mehr als Einträge, als Ende des letzten).
+    nach_eintrag: Vec<usize>,
+    ab: Vec<usize>,
+    /// Die Texte der Dateien nach [`Datei::nummer`].
+    texte: Vec<String>,
+    /// Byte, an dem jede Zeile der gelesenen Datei beginnt.
+    anfaenge: Vec<usize>,
 }
 
 /// Eine Zeile mit Inhalt: Nummer, die ganze Zeile, der Inhalt ohne Kommentar und Leerraum
@@ -540,8 +549,16 @@ impl Verzeichnis {
             daten: HashMap::new(),
             dateiziele: HashMap::new(),
             vorkommen: Vec::new(),
-            je_eintrag: Vec::new(),
-            zeilen: text.lines().map(str::to_owned).collect(),
+            nach_eintrag: Vec::new(),
+            ab: Vec::new(),
+            texte: ladung
+                .dateien
+                .iter()
+                .map(|d| d.text.as_ref().to_owned())
+                .collect(),
+            anfaenge: std::iter::once(0)
+                .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+                .collect(),
         };
         v.bereiche.push(Bereich {
             sicht: Sichtbereich {
@@ -552,7 +569,7 @@ impl Verzeichnis {
             namen: HashMap::new(),
             bloecke: HashMap::new(),
             folge: Vec::new(),
-            zeilen: (1, v.zeilen.len()),
+            zeilen: (1, text.lines().count()),
         });
         // Wie der Leser: jede Datei nach denen, die sie nutzt, die gelesene zuletzt.
         for &nummer in &ladung.reihenfolge {
@@ -563,12 +580,30 @@ impl Verzeichnis {
         v.verweise(text, ordner);
         v.vorkommen
             .sort_by_key(|v| (v.stelle.zeile, v.stelle.spalte));
-        v.je_eintrag = vec![Vec::new(); v.eintraege.len()];
-        for (i, vorkommen) in v.vorkommen.iter().enumerate() {
-            if let Some(liste) = v.je_eintrag.get_mut(vorkommen.eintrag) {
-                liste.push(i);
+        // Vorkommen je Eintrag, durch Zählen geordnet.
+        let mut ab = vec![0; v.eintraege.len() + 1];
+        for vorkommen in &v.vorkommen {
+            if let Some(zahl) = ab.get_mut(vorkommen.eintrag + 1) {
+                *zahl += 1;
             }
         }
+        let mut summe = 0;
+        for zahl in &mut ab {
+            summe += *zahl;
+            *zahl = summe;
+        }
+        let mut naechster = ab.clone();
+        let mut nach_eintrag = vec![0; v.vorkommen.len()];
+        for (i, vorkommen) in v.vorkommen.iter().enumerate() {
+            if let Some(platz) = naechster.get_mut(vorkommen.eintrag) {
+                if let Some(ziel) = nach_eintrag.get_mut(*platz) {
+                    *ziel = i;
+                }
+                *platz += 1;
+            }
+        }
+        v.nach_eintrag = nach_eintrag;
+        v.ab = ab;
         v
     }
 
@@ -594,9 +629,9 @@ impl Verzeichnis {
         self.sieht(von, zu).then_some(bereich)
     }
 
-    fn lege_an(&mut self, ziel: Ziel, name: &str, stelle: Stelle, info: Info) -> usize {
+    fn lege_an(&mut self, bereich: usize, name: &str, stelle: Stelle, info: Info) -> usize {
         self.eintraege.push(Eintrag {
-            ziel,
+            bereich,
             name: name.to_owned(),
             stelle,
             info,
@@ -617,31 +652,13 @@ impl Verzeichnis {
         if name.is_empty() || vergeben {
             return None;
         }
-        let sicht = b.sicht.clone();
-        let ziel = match info {
-            Info::Groesse(_) => Ziel::Groesse {
-                bereich: sicht,
-                name: g.clone(),
-            },
-            Info::Auswahl { .. } => Ziel::Auswahl {
-                bereich: sicht,
-                name: g.clone(),
-            },
-            Info::Teil { .. } => Ziel::Teil {
-                bereich: sicht,
-                name: g.clone(),
-            },
-            Info::Block { .. } => Ziel::Block {
-                bereich: sicht,
-                name: g.clone(),
-            },
-            Info::Wert { .. }
-            | Info::Baustein { .. }
-            | Info::Punkt
-            | Info::Datenreihe
-            | Info::Datei { .. } => return None,
-        };
-        let e = self.lege_an(ziel, name, stelle, info);
+        if !matches!(
+            info,
+            Info::Groesse | Info::Auswahl { .. } | Info::Teil { .. } | Info::Block { .. }
+        ) {
+            return None;
+        }
+        let e = self.lege_an(bereich, name, stelle, info);
         let b = self.bereiche.get_mut(bereich)?;
         if block {
             b.bloecke.insert(g, e);
@@ -654,26 +671,13 @@ impl Verzeichnis {
 
     /// Legt einen Wert der Auswahl `auswahl` an.
     fn wert(&mut self, auswahl: usize, name: &str, stelle: Stelle) {
-        let Some(a) = self.eintraege.get(auswahl) else {
+        let Some(bereich) = self.eintraege.get(auswahl).map(|a| a.bereich) else {
             return;
         };
-        let Ziel::Auswahl {
-            bereich,
-            name: auswahlname,
-        } = &a.ziel
-        else {
-            return;
-        };
-        let g = gefaltet(name).into_owned();
-        if name.is_empty() || self.wert_von(auswahl, &g).is_some() {
+        if name.is_empty() || self.wert_von(auswahl, gefaltet(name).as_ref()).is_some() {
             return;
         }
-        let ziel = Ziel::Wert {
-            bereich: bereich.clone(),
-            auswahl: auswahlname.clone(),
-            name: g,
-        };
-        let e = self.lege_an(ziel, name, stelle, Info::Wert { auswahl });
+        let e = self.lege_an(bereich, name, stelle, Info::Wert { auswahl });
         if let Some(Eintrag {
             info: Info::Auswahl { werte, .. },
             ..
@@ -689,8 +693,87 @@ impl Verzeichnis {
             return None;
         };
         werte.iter().copied().find(|w| {
-            matches!(self.eintraege.get(*w), Some(Eintrag { ziel: Ziel::Wert { name: n, .. }, .. }) if n == name)
+            self.eintraege
+                .get(*w)
+                .is_some_and(|e| gefaltet(&e.name) == name)
         })
+    }
+
+    /// Das Ziel eines Eintrags.
+    pub(crate) fn ziel(&self, eintrag: &Eintrag) -> Ziel {
+        let sicht = || {
+            self.bereiche.get(eintrag.bereich).map_or_else(
+                || Sichtbereich {
+                    datei: String::new(),
+                    baustein: None,
+                },
+                |b| b.sicht.clone(),
+            )
+        };
+        let name = gefaltet(&eintrag.name).into_owned();
+        match &eintrag.info {
+            Info::Groesse => Ziel::Groesse {
+                bereich: sicht(),
+                name,
+            },
+            Info::Auswahl { .. } => Ziel::Auswahl {
+                bereich: sicht(),
+                name,
+            },
+            Info::Wert { auswahl } => Ziel::Wert {
+                bereich: sicht(),
+                auswahl: self
+                    .eintraege
+                    .get(*auswahl)
+                    .map(|a| gefaltet(&a.name).into_owned())
+                    .unwrap_or_default(),
+                name,
+            },
+            Info::Block { .. } => Ziel::Block {
+                bereich: sicht(),
+                name,
+            },
+            Info::Teil { .. } => Ziel::Teil {
+                bereich: sicht(),
+                name,
+            },
+            Info::Baustein { .. } => Ziel::Baustein {
+                datei: sicht().datei,
+                name,
+            },
+            Info::Punkt => Ziel::Punkt {
+                datei: sicht().datei,
+                name,
+            },
+            Info::Datenreihe => Ziel::Datenreihe {
+                datei: sicht().datei,
+                name,
+            },
+            Info::Datei { pfad, .. } => Ziel::Datei { pfad: pfad.clone() },
+        }
+    }
+
+    /// Die Zeile `nummer` (ab 1) der gelesenen Datei, ohne Zeilenende.
+    pub(crate) fn zeile(&self, nummer: usize) -> Option<&str> {
+        let text = self.texte.first()?;
+        let von = *self.anfaenge.get(nummer.checked_sub(1)?)?;
+        let bis = self.anfaenge.get(nummer).copied().unwrap_or(text.len());
+        Some(text.get(von..bis)?.trim_end_matches(['\n', '\r']))
+    }
+
+    /// Die Größe eines Eintrags, aus ihrer Zeile gelesen; `None`, wenn die Zeile nicht
+    /// lesbar ist.
+    pub(crate) fn groesse(&self, eintrag: &Eintrag) -> Option<Groesse> {
+        let datei = eintrag.stelle.datei.nummer();
+        let zeile = if datei == 0 {
+            self.zeile(eintrag.stelle.zeile)?
+        } else {
+            self.texte
+                .get(datei)?
+                .lines()
+                .nth(eintrag.stelle.zeile.checked_sub(1)?)?
+        };
+        lies_groesse(Zeile::neu(eintrag.stelle.zeile, zeile).rest).ok()
     }
 
     /// Erster Durchgang über eine Datei: was sie festlegt.
@@ -735,12 +818,8 @@ impl Verzeichnis {
                         folge: Vec::new(),
                         zeilen: (z.nummer, usize::MAX),
                     });
-                    let ziel = Ziel::Baustein {
-                        datei: pfad.clone(),
-                        name: g.clone(),
-                    };
                     let e = self.lege_an(
-                        ziel,
+                        bereich,
                         name,
                         z.stelle(datei, name),
                         Info::Baustein { bereich },
@@ -764,8 +843,7 @@ impl Verzeichnis {
             match wort {
                 "groesse" => {
                     let name = erstes_wort(z.rest).0;
-                    let info = Info::Groesse(lies_groesse(z.rest).ok());
-                    self.benenne(bereich, name, z.stelle(datei, name), info);
+                    self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
                 "auswahl" | "katalog" => {
                     let Some((name, nach)) = z.benannt() else {
@@ -819,24 +897,8 @@ impl Verzeichnis {
                     if name.is_empty() || vergeben {
                         continue;
                     }
-                    let (ziel, info) = if punkt {
-                        (
-                            Ziel::Punkt {
-                                datei: pfad.clone(),
-                                name: g.clone(),
-                            },
-                            Info::Punkt,
-                        )
-                    } else {
-                        (
-                            Ziel::Datenreihe {
-                                datei: pfad.clone(),
-                                name: g.clone(),
-                            },
-                            Info::Datenreihe,
-                        )
-                    };
-                    let e = self.lege_an(ziel, name, z.stelle(datei, name), info);
+                    let info = if punkt { Info::Punkt } else { Info::Datenreihe };
+                    let e = self.lege_an(0, name, z.stelle(datei, name), info);
                     if punkt {
                         self.punkte.insert(g, e);
                     } else {
@@ -1031,10 +1093,10 @@ impl Verzeichnis {
                             laenge: 0,
                         };
                         let info = Info::Datei {
+                            pfad: pfad.clone(),
                             geladen: nummer.is_some(),
                         };
-                        let ziel = Ziel::Datei { pfad: pfad.clone() };
-                        let e = self.lege_an(ziel, geschrieben, stelle, info);
+                        let e = self.lege_an(0, geschrieben, stelle, info);
                         self.dateiziele.insert(pfad, e);
                         e
                     };
@@ -1182,6 +1244,13 @@ impl Verzeichnis {
         }
     }
 
+    /// Die Nummern der Vorkommen eines Eintrags, in der Reihenfolge des Texts.
+    pub(crate) fn vorkommen_von(&self, eintrag: usize) -> &[usize] {
+        let von = self.ab.get(eintrag).copied().unwrap_or(0);
+        let bis = self.ab.get(eintrag + 1).copied().unwrap_or(von);
+        self.nach_eintrag.get(von..bis).unwrap_or_default()
+    }
+
     /// Das Vorkommen an einem Ort: der Name, auf dem oder an dessen Rand der Ort liegt.
     pub(crate) fn vorkommen_an(&self, ort: Textort) -> Option<&Vorkommen> {
         let nach = self
@@ -1201,7 +1270,7 @@ impl Verzeichnis {
                 .collect()
         };
         match &eintrag.info {
-            Info::Groesse(groesse) => Bedeutung::Groesse(groesse.clone()),
+            Info::Groesse => Bedeutung::Groesse(self.groesse(eintrag)),
             Info::Auswahl {
                 werte,
                 katalog: false,
@@ -1243,20 +1312,17 @@ impl Verzeichnis {
             && let Some(eintrag) = self.eintraege.get(v.eintrag)
         {
             let verwendungen = self
-                .je_eintrag
-                .get(v.eintrag)
-                .map(Vec::as_slice)
-                .unwrap_or_default()
+                .vorkommen_von(v.eintrag)
                 .iter()
                 .filter_map(|i| self.vorkommen.get(*i))
                 .filter(|v| !v.festlegung)
                 .map(|v| v.stelle)
                 .collect();
-            let geladen = !matches!(eintrag.info, Info::Datei { geladen: false });
+            let geladen = !matches!(eintrag.info, Info::Datei { geladen: false, .. });
             return Auskunft::Name(Box::new(Namensauskunft {
                 stelle: v.stelle,
                 name: eintrag.name.clone(),
-                ziel: eintrag.ziel.clone(),
+                ziel: self.ziel(eintrag),
                 bedeutung: self.bedeutung(eintrag),
                 festlegung: geladen.then_some(eintrag.stelle),
                 verwendungen,
@@ -1267,7 +1333,7 @@ impl Verzeichnis {
 
     /// Schlüsselwort, Funktion oder Konstante an einem Ort.
     fn wort_an(&self, ort: Textort) -> Option<Auskunft> {
-        let zeile = self.zeilen.get(ort.zeile.checked_sub(1)?)?;
+        let zeile = self.zeile(ort.zeile)?;
         let zeichen: Vec<char> = zeile.chars().collect();
         let marke = ort.spalte.checked_sub(1)?;
         let davor = zeichen.get(..marke)?;

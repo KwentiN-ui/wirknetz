@@ -1,0 +1,713 @@
+//! Vorschläge zum Vervollständigen an einem Ort des Texts.
+//!
+//! [`Verzeichnis::vorschlaege`] gibt für einen Ort, auch mitten in einer unfertigen Zeile
+//! und in einer Datei mit Fehlern, was dort stehen kann: das angefangene Wort, das ersetzt
+//! wird, und alle am Ort gültigen Vorschläge. Der Kern ordnet nicht nach Tippnähe und
+//! filtert nicht nach dem angefangenen Wort; das macht der Editor. Die Reihenfolge ist
+//! fest: die Namen der Ebene in der Reihenfolge des Texts, dann die Teile, dann Funktionen
+//! und Wörter.
+//!
+//! Was vorgeschlagen wird, hängt am Ort ([`Vorschlagsort`]). Vorgeschlagen wird nur, was
+//! dort gültig ist: keine Größe einer fremden Ebene, kein Baustein, den die Datei nicht
+//! sieht. Hinter einem Teil und einem Punkt (`s1.`) stehen die Größen seines Bausteins.
+//! Eine neue Art von Zeile kommt in [`Verzeichnis::vorschlaege`] als ein Zweig dazu.
+
+use std::collections::HashMap;
+
+use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
+use crate::baustein::VERBOTEN_IM_BAUSTEIN;
+use crate::bibliothek::Quelle;
+use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, normalform, ohne_kommentar};
+use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
+use crate::textstelle::{Datei, Stelle, Textort};
+use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
+
+/// An was für einem Ort die Vorschläge stehen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Vorschlagsort {
+    /// Hier schlägt der Kern nichts vor (Kommentar, Beschreibung, Name einer Festlegung,
+    /// Zahl).
+    Nichts,
+    /// Am Anfang einer Zeile: die dort erlaubten Schlüsselwörter.
+    Zeilenanfang,
+    /// In einer Formel: Größen der Ebene, Teile, Funktionen.
+    Formel,
+    /// In der Bedingung eines Falls: wie in einer Formel, dazu Auswahlen.
+    Bedingung,
+    /// In einer Liste von Größen (Katalogspalten, Datenspalten, `abhaengig`, `waage`,
+    /// `staerke`, Kopf einer Stufentabelle oder Kennlinie).
+    Groessen,
+    /// Hinter `je`: die Auswahlen der Ebene.
+    Auswahlen,
+    /// Hinter `teil x:`: die sichtbaren Bausteine.
+    Bausteine,
+    /// In den Klammern eines Teils links vom `=`: die Größen und Auswahlen des Bausteins,
+    /// die noch nicht übergeben sind.
+    UebergabeInnen,
+    /// In den Klammern eines Teils rechts vom `=`: die Größen und Auswahlen der Ebene.
+    UebergabeAussen,
+    /// In einem Punkt vor dem `=`: Größen, Auswahlen und Teile, die er noch nicht nennt.
+    Punkt,
+    /// Hinter `ist`, in der Zeile `je:` und in einem Punkt hinter `Auswahl =`: die Werte
+    /// der Auswahl.
+    Werte,
+    /// Hinter `nutze "`: die Dateien der Quelle.
+    Dateien,
+    /// In den eckigen Klammern einer Größe: die Einheiten, die schon vorkommen.
+    Einheiten,
+    /// In einer `groesse`-Zeile hinter der Einheit: Art und Wertemenge.
+    Merkmale,
+    /// Hinter `unschaerfe` und `zeile`: die Datenreihen.
+    Datenreihen,
+}
+
+/// Was ein Vorschlag ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Vorschlagsart {
+    /// Ein Schlüsselwort am Anfang einer Zeile.
+    Zeilenanfang,
+    /// Eine Größe.
+    Groesse,
+    /// Eine Auswahl.
+    Auswahl,
+    /// Ein Katalog.
+    Katalog,
+    /// Ein Teil; dahinter folgt `.` und eine Größe seines Bausteins.
+    Teil,
+    /// Ein Baustein.
+    Baustein,
+    /// Ein Wert einer Auswahl oder eine Zeile eines Katalogs.
+    Wert,
+    /// Eine Funktion; dahinter folgt `(`.
+    Funktion,
+    /// Die Konstante `pi`.
+    Konstante,
+    /// Ein Schlüsselwort innerhalb einer Zeile (`waehlbar`, `ueber`, `waage`).
+    Wort,
+    /// Eine Datei.
+    Datei,
+    /// Eine Einheit.
+    Einheit,
+    /// Eine Datenreihe.
+    Datenreihe,
+}
+
+/// Ein Vorschlag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vorschlag {
+    /// Was er ist.
+    pub art: Vorschlagsart,
+    /// Der einzusetzende Text.
+    pub text: String,
+    /// Für eine Größe ihre Beschreibung.
+    pub beschreibung: Option<String>,
+    /// Für eine Größe ihre Einheit.
+    pub einheit: Option<String>,
+    /// Für ein Teil der Baustein, den es verwendet.
+    pub baustein: Option<String>,
+    /// Für Größen, Auswahlen, Kataloge und Teile: wo sie festgelegt sind (die Ebene der
+    /// Datei oder ein Baustein, auch einer genutzten Datei).
+    pub herkunft: Option<Sichtbereich>,
+}
+
+impl Vorschlag {
+    fn wort(art: Vorschlagsart, text: &str) -> Self {
+        Self {
+            art,
+            text: text.to_owned(),
+            beschreibung: None,
+            einheit: None,
+            baustein: None,
+            herkunft: None,
+        }
+    }
+}
+
+/// Die Vorschläge an einem Ort.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Vorschlaege {
+    /// An was für einem Ort.
+    pub ort: Vorschlagsort,
+    /// Das angefangene Wort, das ein Vorschlag ersetzt (Länge 0 ohne angefangenes Wort).
+    /// Bei einem Pfad nur das letzte Glied.
+    pub ersetzt: Stelle,
+    /// Alle am Ort gültigen Vorschläge in fester Reihenfolge.
+    pub liste: Vec<Vorschlag>,
+}
+
+/// Welche Namen einer Ebene ein Ort annimmt.
+#[derive(Debug, Clone, Copy)]
+struct Namen {
+    auswahlen: bool,
+    teile: bool,
+}
+
+/// Einheit und Beschreibung aus dem Rest einer `groesse`-Zeile, ohne sie ganz zu lesen.
+fn einheit_und_beschreibung(rest: &str) -> (Option<&str>, Option<&str>) {
+    let Some((_, nach)) = rest.split_once('[') else {
+        return (None, None);
+    };
+    let Some((einheit, nach)) = nach.split_once(']') else {
+        return (None, None);
+    };
+    let beschreibung = nach
+        .split_once('"')
+        .and_then(|(_, b)| b.split_once('"'))
+        .map(|(b, _)| b);
+    (Some(einheit.trim()), beschreibung)
+}
+
+/// Hinter `Auswahl ist`: der Name der Auswahl.
+fn nach_ist(text: &str) -> Option<&str> {
+    let mut woerter = text.split_whitespace().rev();
+    (woerter.next() == Some("ist"))
+        .then(|| woerter.next())
+        .flatten()
+}
+
+pub(crate) fn ist_wortzeichen(z: char) -> bool {
+    z.is_alphanumeric() || z == '_' || ist_kombinierend(z)
+}
+
+impl Verzeichnis {
+    /// Der Sichtbereich, in dem eine Zeile der gelesenen Datei steht: ein Baustein, wenn
+    /// sie nach seiner Kopfzeile bis zu seinem `ende` steht, sonst die Ebene der Datei.
+    pub(crate) fn bereich_der_zeile(&self, zeile: usize) -> usize {
+        self.bereiche
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, b)| b.datei == 0 && b.zeilen.0 < zeile && zeile <= b.zeilen.1)
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// Der Kopf (`katalog`, `faelle`, `stufen`, `kennlinie`), unter dem die Zeile stehen
+    /// kann, mit seiner Zeile: Zwischen ihm und der Zeile stehen nur seine Zeilen.
+    fn kopf_ueber(&self, zeile: usize) -> Option<(Reihenart, Zeile<'_>)> {
+        let mut dazwischen: Vec<&str> = Vec::new();
+        for nummer in (1..zeile).rev() {
+            let z = Zeile::neu(nummer, self.zeile(nummer)?);
+            if z.inhalt.is_empty() {
+                continue;
+            }
+            if let Some(art) = Reihenart::von(z.wort) {
+                return dazwischen.iter().all(|w| art.nimmt(w)).then_some((art, z));
+            }
+            if kopfart(z.wort) != Elementart::Unbekannt {
+                return None;
+            }
+            dazwischen.push(z.wort);
+        }
+        None
+    }
+
+    fn groessenvorschlag(&self, eintrag: &Eintrag) -> Vorschlag {
+        let zeile = if eintrag.stelle.datei == Datei::HAUPT {
+            self.zeile(eintrag.stelle.zeile)
+        } else {
+            None
+        };
+        let (einheit, beschreibung) = match zeile {
+            Some(zeile) => {
+                let (e, b) = einheit_und_beschreibung(ohne_kommentar(zeile));
+                (e.map(str::to_owned), b.map(str::to_owned))
+            }
+            // Genutzte Dateien sind klein: die Zeile ganz lesen.
+            None => self.groesse(eintrag).map_or((None, None), |g| {
+                (
+                    Some(g.einheit().to_owned()),
+                    g.beschreibung().map(str::to_owned),
+                )
+            }),
+        };
+        Vorschlag {
+            beschreibung,
+            einheit,
+            ..Vorschlag::wort(Vorschlagsart::Groesse, &eintrag.name)
+        }
+    }
+
+    /// Die Namen des Sichtbereichs, in den `pfad` (die Glieder vor dem letzten Punkt) von
+    /// `bereich` aus führt: Größen und Auswahlen in der Reihenfolge des Texts, dann Teile.
+    fn namen(
+        &self,
+        bereich: usize,
+        pfad: Option<&str>,
+        was: Namen,
+        ohne: &[&str],
+    ) -> Vec<Vorschlag> {
+        let bereich = match pfad {
+            None => Some(bereich),
+            Some(pfad) => {
+                let glieder = self.glieder(bereich, pfad);
+                let ganz = glieder.len() == pfad.split('.').count();
+                glieder
+                    .last()
+                    .filter(|_| ganz && was.teile)
+                    .and_then(|(_, e)| self.eintraege.get(*e))
+                    .and_then(|e| match &e.info {
+                        Info::Teil { baustein, .. } => {
+                            self.bereich_des_bausteins(e.bereich, baustein)
+                        }
+                        _ => None,
+                    })
+            }
+        };
+        let Some(b) = bereich.and_then(|b| self.bereiche.get(b)) else {
+            return Vec::new();
+        };
+        let ohne: Vec<_> = ohne.iter().map(|n| gefaltet(n)).collect();
+        let eintraege = || {
+            b.folge
+                .iter()
+                .filter_map(|e| self.eintraege.get(*e))
+                .filter(|e| !ohne.iter().any(|o| *o == gefaltet(&e.name)))
+        };
+        let herkunft = Some(b.sicht.clone());
+        let mut liste = Vec::with_capacity(b.folge.len());
+        for e in eintraege() {
+            match &e.info {
+                Info::Groesse => liste.push(Vorschlag {
+                    herkunft: herkunft.clone(),
+                    ..self.groessenvorschlag(e)
+                }),
+                Info::Auswahl { katalog, .. } if was.auswahlen => {
+                    let art = if *katalog {
+                        Vorschlagsart::Katalog
+                    } else {
+                        Vorschlagsart::Auswahl
+                    };
+                    liste.push(Vorschlag {
+                        herkunft: herkunft.clone(),
+                        ..Vorschlag::wort(art, &e.name)
+                    });
+                }
+                _ => {}
+            }
+        }
+        if was.teile {
+            for e in eintraege() {
+                if let Info::Teil { geschrieben, .. } = &e.info {
+                    liste.push(Vorschlag {
+                        baustein: Some(geschrieben.clone()),
+                        herkunft: herkunft.clone(),
+                        ..Vorschlag::wort(Vorschlagsart::Teil, &e.name)
+                    });
+                }
+            }
+        }
+        liste
+    }
+
+    /// Die Werte der Auswahl, auf die `name` im Sichtbereich zeigt.
+    fn werte(&self, bereich: usize, name: &str) -> Vec<Vorschlag> {
+        let glieder = self.glieder(bereich, name);
+        if glieder.len() != name.split('.').count() {
+            return Vec::new();
+        }
+        let Some(Eintrag {
+            info: Info::Auswahl { werte, .. },
+            ..
+        }) = glieder.last().and_then(|(_, e)| self.eintraege.get(*e))
+        else {
+            return Vec::new();
+        };
+        werte
+            .iter()
+            .filter_map(|w| self.eintraege.get(*w))
+            .map(|w| Vorschlag::wort(Vorschlagsart::Wert, &w.name))
+            .collect()
+    }
+
+    fn funktionen() -> impl Iterator<Item = Vorschlag> {
+        FUNKTIONEN
+            .iter()
+            .map(|f| Vorschlag::wort(Vorschlagsart::Funktion, f))
+            .chain(
+                KONSTANTEN
+                    .first()
+                    .map(|k| Vorschlag::wort(Vorschlagsart::Konstante, k)),
+            )
+    }
+
+    /// Die Einheiten aller Größen, die häufigste zuerst, bei Gleichstand die frühere.
+    fn einheiten(&self) -> Vec<Vorschlag> {
+        let mut zahl: HashMap<String, (usize, usize)> = HashMap::new();
+        for (i, e) in self.eintraege.iter().enumerate() {
+            if !matches!(e.info, Info::Groesse) {
+                continue;
+            }
+            let einheit = if e.stelle.datei == Datei::HAUPT {
+                self.zeile(e.stelle.zeile)
+                    .and_then(|z| einheit_und_beschreibung(ohne_kommentar(z)).0)
+                    .map(str::to_owned)
+            } else {
+                self.groesse(e).map(|g| g.einheit().to_owned())
+            };
+            if let Some(einheit) = einheit.filter(|e| !e.is_empty()) {
+                zahl.entry(einheit).or_insert((0, i)).0 += 1;
+            }
+        }
+        let mut einheiten: Vec<_> = zahl.into_iter().collect();
+        einheiten.sort_by(|(_, (za, ia)), (_, (zb, ib))| zb.cmp(za).then(ia.cmp(ib)));
+        einheiten
+            .into_iter()
+            .map(|(e, _)| Vorschlag::wort(Vorschlagsart::Einheit, &e))
+            .collect()
+    }
+
+    /// Die Schlüsselwörter, mit denen eine Zeile an dieser Stelle beginnen kann.
+    fn zeilenanfaenge(bereich: usize, kopf: Option<Reihenart>) -> Vec<Vorschlag> {
+        let reihen: &[&str] = match kopf {
+            Some(Reihenart::Faelle) => &["wenn", "sonst"],
+            Some(Reihenart::Stufen) => &["je", "bis", "sonst"],
+            Some(Reihenart::Katalog | Reihenart::Kennlinie) | None => &[],
+        };
+        reihen
+            .iter()
+            .chain(ZEILENANFAENGE.iter().filter(|w| {
+                if bereich == 0 {
+                    **w != "ende"
+                } else {
+                    !VERBOTEN_IM_BAUSTEIN.contains(w)
+                }
+            }))
+            .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
+            .collect()
+    }
+
+    /// Die Vorschläge an einem Ort der gelesenen Datei, siehe [`crate::vorschlag`].
+    /// `quelle` nennt die Dateien für `nutze`.
+    #[must_use]
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
+    pub fn vorschlaege(&self, ort: Textort, quelle: &dyn Quelle) -> Vorschlaege {
+        let stelle = |spalte: usize, laenge: usize| Stelle {
+            datei: Datei::HAUPT,
+            zeile: ort.zeile,
+            spalte,
+            laenge,
+        };
+        let nichts = Vorschlaege {
+            ort: Vorschlagsort::Nichts,
+            ersetzt: stelle(ort.spalte, 0),
+            liste: Vec::new(),
+        };
+        let Some(zeile) = self.zeile(ort.zeile) else {
+            return nichts;
+        };
+        let Some(marke) = ort.spalte.checked_sub(1) else {
+            return nichts;
+        };
+        let byte = zeile
+            .char_indices()
+            .nth(marke)
+            .map_or(zeile.len(), |(i, _)| i);
+        let vor = zeile.get(..byte).unwrap_or(zeile);
+        if ohne_kommentar(vor).len() != vor.len() {
+            return nichts;
+        }
+        let in_text = vor.matches('"').count() % 2 == 1;
+        // Das angefangene Wort: bei einem Pfad die Glieder davor und das letzte Glied.
+        let anfang = vor
+            .char_indices()
+            .rev()
+            .take_while(|(_, z)| ist_wortzeichen(*z) || *z == '.')
+            .last()
+            .map_or(vor.len(), |(i, _)| i);
+        let (davor, angefangen) = vor.split_at(anfang);
+        let (pfad, glied) = match angefangen.rsplit_once('.') {
+            Some((pfad, glied)) => (Some(pfad), glied),
+            None => (None, angefangen),
+        };
+        let glied_zeichen = glied.chars().count();
+        let ersetzt = stelle(ort.spalte - glied_zeichen, glied_zeichen);
+        let fertig = |ort, liste| Vorschlaege {
+            ort,
+            ersetzt,
+            liste,
+        };
+        let bereich = self.bereich_der_zeile(ort.zeile);
+        let kopf = self.kopf_ueber(ort.zeile);
+        if davor.trim().is_empty() {
+            if pfad.is_some() || in_text {
+                return nichts;
+            }
+            return fertig(
+                Vorschlagsort::Zeilenanfang,
+                Self::zeilenanfaenge(bereich, kopf.map(|(art, _)| art)),
+            );
+        }
+        let (wort, rest) = erstes_wort(davor);
+        let alles = Namen {
+            auswahlen: true,
+            teile: true,
+        };
+        let groessen = Namen {
+            auswahlen: false,
+            teile: true,
+        };
+        let formel = |ort: Vorschlagsort| {
+            let mut liste = self.namen(bereich, pfad, groessen, &[]);
+            if pfad.is_none() {
+                liste.extend(Self::funktionen());
+            }
+            fertig(ort, liste)
+        };
+        // Eine Zeile unter einem Kopf.
+        if let Some((art, kopfzeile)) = kopf
+            && art.nimmt(wort)
+        {
+            let nach = davor.split_once(':').map(|(_, n)| n);
+            return match (art, Fallzeile::von(wort), nach) {
+                (Reihenart::Faelle, Some(Fallzeile::Wenn), None) => match nach_ist(rest) {
+                    Some(auswahl) if pfad.is_none() => {
+                        fertig(Vorschlagsort::Werte, self.werte(bereich, auswahl))
+                    }
+                    Some(_) => nichts,
+                    None => {
+                        let mut liste = self.namen(bereich, pfad, alles, &[]);
+                        if pfad.is_none() {
+                            liste.extend(Self::funktionen());
+                        }
+                        fertig(Vorschlagsort::Bedingung, liste)
+                    }
+                },
+                (Reihenart::Faelle, _, Some(_)) => formel(Vorschlagsort::Formel),
+                (Reihenart::Stufen, Some(Fallzeile::Je), Some(_)) if pfad.is_none() => {
+                    let auswahl = kopfzeile
+                        .rest
+                        .split_whitespace()
+                        .next_back()
+                        .unwrap_or_default();
+                    fertig(Vorschlagsort::Werte, self.werte(bereich, auswahl))
+                }
+                _ => nichts,
+            };
+        }
+        let nach = rest.split_once(':').map(|(_, n)| n);
+        if normalform(wort) == "nutze" {
+            let Some((_, pfad)) = vor.rsplit_once('"').filter(|_| in_text) else {
+                return nichts;
+            };
+            let zeichen = pfad.chars().count();
+            let eigene = self.dateien().first().cloned().unwrap_or_default();
+            return Vorschlaege {
+                ort: Vorschlagsort::Dateien,
+                ersetzt: stelle(ort.spalte - zeichen, zeichen),
+                liste: quelle
+                    .pfade()
+                    .iter()
+                    .filter(|p| **p != eigene)
+                    .map(|p| Vorschlag::wort(Vorschlagsart::Datei, p))
+                    .collect(),
+            };
+        }
+        if in_text {
+            return nichts;
+        }
+        match (normalform(wort), nach) {
+            ("groesse", _) => {
+                // Die Zeile bis zur Schreibmarke, mit dem angefangenen Wort.
+                let bisher = vor.trim_start().get(wort.len()..).unwrap_or_default();
+                match (bisher.rsplit_once('['), bisher.contains(']')) {
+                    (Some((_, einheit)), false) => {
+                        let zeichen = einheit.trim_start().chars().count();
+                        Vorschlaege {
+                            ort: Vorschlagsort::Einheiten,
+                            ersetzt: stelle(ort.spalte - zeichen, zeichen),
+                            liste: self.einheiten(),
+                        }
+                    }
+                    (Some(_), true) if pfad.is_none() => fertig(
+                        Vorschlagsort::Merkmale,
+                        ["waehlbar", "abzudecken", "unsicher", "ganz", "aus"]
+                            .iter()
+                            .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w))
+                            .collect(),
+                    ),
+                    _ => nichts,
+                }
+            }
+            ("block", Some(nach)) => {
+                let (erstes, weiter) = erstes_wort(nach);
+                match normalform(erstes) {
+                    "abhaengig" | "waage" | "staerke"
+                        if !weiter.is_empty() || nach.ends_with(char::is_whitespace) =>
+                    {
+                        fertig(
+                            Vorschlagsort::Groessen,
+                            self.namen(bereich, pfad, groessen, &[]),
+                        )
+                    }
+                    _ => {
+                        let mut v = formel(Vorschlagsort::Formel);
+                        if nach.trim().is_empty() && pfad.is_none() {
+                            v.liste.extend(
+                                ["abhaengig", "waage", "staerke"]
+                                    .iter()
+                                    .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w)),
+                            );
+                        }
+                        v
+                    }
+                }
+            }
+            ("teil", Some(nach)) => {
+                let Some((baustein, klammer)) = nach.split_once('(') else {
+                    if !nach.trim().is_empty() || pfad.is_some() {
+                        return nichts;
+                    }
+                    // Sichtbare Bausteine: die eigenen, die vor der Zeile stehen, ohne den,
+                    // in dem die Zeile steht, und die der genutzten Dateien.
+                    let liste = self
+                        .bausteinfolge
+                        .iter()
+                        .filter_map(|e| self.eintraege.get(*e))
+                        .filter(|e| {
+                            let Info::Baustein { bereich: innen } = e.info else {
+                                return false;
+                            };
+                            innen != bereich
+                                && self
+                                    .bereich_des_bausteins(bereich, gefaltet(&e.name).as_ref())
+                                    .is_some()
+                                && (e.stelle.datei != Datei::HAUPT || e.stelle.zeile < ort.zeile)
+                        })
+                        .map(|e| Vorschlag::wort(Vorschlagsart::Baustein, &e.name))
+                        .collect();
+                    return fertig(Vorschlagsort::Bausteine, liste);
+                };
+                let glied_davor = klammer.rsplit(',').next().unwrap_or(klammer);
+                if glied_davor.contains('=') {
+                    return fertig(
+                        Vorschlagsort::UebergabeAussen,
+                        self.namen(bereich, pfad, alles, &[]),
+                    );
+                }
+                let Some(innen) =
+                    self.bereich_des_bausteins(bereich, gefaltet(baustein.trim()).as_ref())
+                else {
+                    return fertig(Vorschlagsort::UebergabeInnen, Vec::new());
+                };
+                // Schon übergeben: die linken Seiten der anderen Paare der ganzen Zeile.
+                let ganz = ohne_kommentar(zeile);
+                let klammer_ganz = ganz.split_once('(').map_or("", |(_, k)| k);
+                let ab = ganz.len() - klammer_ganz.len();
+                let mut uebergeben = Vec::new();
+                let mut versatz = ab;
+                for paar in klammer_ganz.split(',') {
+                    let hier = versatz..=versatz + paar.len();
+                    versatz += paar.len() + 1;
+                    if hier.contains(&byte) {
+                        continue;
+                    }
+                    if let Some((links, _)) = paar.split_once('=') {
+                        uebergeben.push(links.trim());
+                    }
+                }
+                fertig(
+                    Vorschlagsort::UebergabeInnen,
+                    self.namen(
+                        innen,
+                        pfad,
+                        Namen {
+                            auswahlen: true,
+                            teile: false,
+                        },
+                        &uebergeben,
+                    ),
+                )
+            }
+            ("punkt", Some(nach)) => {
+                let eintrag = nach.rsplit(',').next().unwrap_or(nach);
+                if let Some((links, wert)) = eintrag.split_once('=') {
+                    if !wert.trim().is_empty() || pfad.is_some() {
+                        return nichts;
+                    }
+                    let werte = self.werte(bereich, links.trim());
+                    if werte.is_empty() {
+                        return nichts;
+                    }
+                    return fertig(Vorschlagsort::Werte, werte);
+                }
+                if !eintrag.trim().is_empty() {
+                    return nichts;
+                }
+                // Schon gesetzt: die linken Seiten der ganzen Zeile, außer der an der Marke.
+                let ganz = ohne_kommentar(zeile);
+                let gesetzt: Vec<&str> = ganz
+                    .split_once(':')
+                    .map_or("", |(_, n)| n)
+                    .split(',')
+                    .filter_map(|e| e.split_once('='))
+                    .map(|(l, _)| l.trim())
+                    .filter(|l| *l != angefangen)
+                    .collect();
+                fertig(
+                    Vorschlagsort::Punkt,
+                    self.namen(bereich, pfad, alles, &gesetzt),
+                )
+            }
+            ("katalog", Some(_)) => fertig(
+                Vorschlagsort::Groessen,
+                self.namen(
+                    bereich,
+                    pfad,
+                    Namen {
+                        auswahlen: false,
+                        teile: false,
+                    },
+                    &[],
+                ),
+            ),
+            ("daten", Some(_)) => fertig(
+                Vorschlagsort::Groessen,
+                self.namen(bereich, pfad, groessen, &[]),
+            ),
+            ("stufen" | "kennlinie", Some(nach)) => {
+                let woerter: Vec<&str> = nach.split_whitespace().collect();
+                let stufen = normalform(wort) == "stufen";
+                match woerter.as_slice() {
+                    [.., je] if stufen && *je == "je" && pfad.is_none() => fertig(
+                        Vorschlagsort::Auswahlen,
+                        self.namen(bereich, None, alles, &[])
+                            .into_iter()
+                            .filter(|v| {
+                                matches!(v.art, Vorschlagsart::Auswahl | Vorschlagsart::Katalog)
+                            })
+                            .collect(),
+                    ),
+                    [_] if pfad.is_none() => fertig(
+                        Vorschlagsort::Groessen,
+                        vec![Vorschlag::wort(Vorschlagsart::Wort, "ueber")],
+                    ),
+                    [_, _, _] if stufen && pfad.is_none() => fertig(
+                        Vorschlagsort::Groessen,
+                        vec![Vorschlag::wort(Vorschlagsart::Wort, "je")],
+                    ),
+                    [] | [_, _] => fertig(
+                        Vorschlagsort::Groessen,
+                        self.namen(bereich, pfad, groessen, &[]),
+                    ),
+                    _ => nichts,
+                }
+            }
+            ("unschaerfe" | "zeile", None) if pfad.is_none() && rest.trim().is_empty() => {
+                let mut reihen: Vec<&Eintrag> = self
+                    .daten
+                    .values()
+                    .filter_map(|e| self.eintraege.get(*e))
+                    .collect();
+                reihen.sort_by_key(|e| e.stelle.zeile);
+                fertig(
+                    Vorschlagsort::Datenreihen,
+                    reihen
+                        .iter()
+                        .map(|e| Vorschlag::wort(Vorschlagsart::Datenreihe, &e.name))
+                        .collect(),
+                )
+            }
+            _ => nichts,
+        }
+    }
+}

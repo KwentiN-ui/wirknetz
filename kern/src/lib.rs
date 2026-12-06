@@ -20,6 +20,7 @@ pub mod formatieren;
 pub mod gliederung;
 pub mod id;
 pub mod kennlinie;
+pub mod korrektur;
 pub mod lesen;
 pub mod modell;
 pub mod quelltext;
@@ -30,6 +31,7 @@ pub mod tendenz;
 pub mod textstelle;
 pub mod verlauf;
 pub mod verzeichnis;
+pub mod vorschlag;
 pub mod wahl;
 pub mod zusatz;
 
@@ -64,8 +66,8 @@ pub use id::{
 };
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
-    Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, lies_modell, lies_modell_alles,
-    lies_modell_alles_mit, lies_modell_mit,
+    Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, ZEILENANFAENGE, lies_modell,
+    lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
     Art, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
