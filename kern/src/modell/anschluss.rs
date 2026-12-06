@@ -186,8 +186,7 @@ impl<E: Ebene> Modell<E> {
                 Nutzer::Block(id) => Element::Block(id),
                 Nutzer::Punkt(nummer) => Element::Punkt(nummer),
             };
-            let (Some(fundort), Some(knoten)) = (self.stelle(element), self.teile.get(teil))
-            else {
+            let (Some(fundort), Some(knoten)) = (self.stelle(element), self.teile.get(teil)) else {
                 continue;
             };
             let pfad: Vec<&str> = knoten
@@ -210,7 +209,10 @@ impl<E: Ebene> Modell<E> {
 
 /// Teilt die benutzten Größen eines Bausteins in Anschlüsse und andere, in der Reihenfolge
 /// des Texts.
-fn teile_auf(baustein: Option<&Baustein>, benutzt: &BTreeSet<GroesseId<Bausteinebene>>) -> Aussennutzung {
+fn teile_auf(
+    baustein: Option<&Baustein>,
+    benutzt: &BTreeSet<GroesseId<Bausteinebene>>,
+) -> Aussennutzung {
     let mut nutzung = Aussennutzung::default();
     let Some(netz) = baustein.map(Baustein::beschreibung) else {
         return nutzung;

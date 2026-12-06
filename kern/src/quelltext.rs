@@ -715,7 +715,11 @@ impl Quelltext {
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht;
     /// [`Aenderungsfehler::AnschlussAusserhalb`] für eine Größe außerhalb eines Bausteins.
-    pub fn setze_anschluss(&mut self, platz: Platz, anschluss: bool) -> Result<(), Aenderungsfehler> {
+    pub fn setze_anschluss(
+        &mut self,
+        platz: Platz,
+        anschluss: bool,
+    ) -> Result<(), Aenderungsfehler> {
         let stueck = self
             .stuecke
             .get_mut(platz.0)

@@ -639,7 +639,9 @@ fn forme(text: &str) -> Form {
         }
     };
     match art {
-        "groesse" | "anschluss" => groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into())),
+        "groesse" | "anschluss" => {
+            groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into()))
+        }
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             if nach.is_empty() {
                 ganz(kopf)
@@ -663,55 +665,65 @@ fn forme(text: &str) -> Form {
         "baustein" | "ende" | "nutze" => mit(wort.to_owned(), woerter(rest)),
         BILD => forme_bild(inhalt, kommentar, zeilen),
         "katalog" | "faelle" | "stufen" | "kennlinie" => benannt()
-            .and_then(|(kopf, nach)| {
-                let nach = match art {
-                    "katalog" => eintraege(nach).join(", "),
-                    _ => woerter(nach),
-                };
-                let mut fertig = vec![Zeile::ganz(
-                    0,
-                    if nach.is_empty() {
-                        kopf
-                    } else {
-                        format!("{kopf} {nach}")
-                    },
-                    kommentar,
-                )];
-                let mut davor_leer = false;
-                for zeile in zeilen {
-                    let (inhalt, kommentar) = teile(zeile);
-                    if inhalt.is_empty() {
-                        // Leerzeilen zwischen den Zeilen: höchstens eine.
-                        if kommentar.is_empty() && davor_leer {
-                            continue;
-                        }
-                        davor_leer = kommentar.is_empty();
-                        fertig.push(Zeile::kommentar(1, kommentar));
-                        continue;
-                    }
-                    davor_leer = false;
-                    let (vor, nach) = inhalt.split_once(':')?;
-                    let werte = match art {
-                        "stufen" if vor.trim() == "je" => eintraege(nach),
-                        "katalog" | "stufen" => nach.split(',').map(formel).collect(),
-                        _ => vec![formel(nach)],
-                    };
-                    let kopf = match art {
-                        "katalog" | "stufen" => woerter(vor),
-                        _ => formel(vor),
-                    };
-                    fertig.push(Zeile {
-                        tiefe: 1,
-                        kopf: format!("{kopf}:"),
-                        zellen: werte,
-                        kommentar: kommentar.to_owned(),
-                    });
-                }
-                Some(Form::Zeilen(fertig))
-            })
+            .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
     }
+}
+
+/// Katalog, Fallblock, Stufentabelle und Kennlinie: der Kopf und die Zeilen darunter in
+/// Spalten. `None`, wenn eine Zeile keinen Doppelpunkt hat.
+fn forme_tabelle<'a>(
+    art: &str,
+    kopf: String,
+    nach: &str,
+    kommentar: &str,
+    zeilen: impl Iterator<Item = &'a str>,
+) -> Option<Form> {
+    let nach = match art {
+        "katalog" => eintraege(nach).join(", "),
+        _ => woerter(nach),
+    };
+    let mut fertig = vec![Zeile::ganz(
+        0,
+        if nach.is_empty() {
+            kopf
+        } else {
+            format!("{kopf} {nach}")
+        },
+        kommentar,
+    )];
+    let mut davor_leer = false;
+    for zeile in zeilen {
+        let (inhalt, kommentar) = teile(zeile);
+        if inhalt.is_empty() {
+            // Leerzeilen zwischen den Zeilen: höchstens eine.
+            if kommentar.is_empty() && davor_leer {
+                continue;
+            }
+            davor_leer = kommentar.is_empty();
+            fertig.push(Zeile::kommentar(1, kommentar));
+            continue;
+        }
+        davor_leer = false;
+        let (vor, nach) = inhalt.split_once(':')?;
+        let werte = match art {
+            "stufen" if vor.trim() == "je" => eintraege(nach),
+            "katalog" | "stufen" => nach.split(',').map(formel).collect(),
+            _ => vec![formel(nach)],
+        };
+        let kopf = match art {
+            "katalog" | "stufen" => woerter(vor),
+            _ => formel(vor),
+        };
+        fertig.push(Zeile {
+            tiefe: 1,
+            kopf: format!("{kopf}:"),
+            zellen: werte,
+            kommentar: kommentar.to_owned(),
+        });
+    }
+    Some(Form::Zeilen(fertig))
 }
 
 /// Die Spalten einer `groesse`-Zeile: Schlüsselwort, Name, Einheit, Mitte (Art, Bereich,
