@@ -791,7 +791,15 @@ impl Verzeichnis {
                 .lines()
                 .nth(eintrag.stelle.zeile.checked_sub(1)?)?
         };
-        lies_groesse(Zeile::neu(eintrag.stelle.zeile, zeile).rest).ok()
+        let zeile = Zeile::neu(eintrag.stelle.zeile, zeile);
+        let anschluss = zeile.wort == "anschluss"
+            && self
+                .bereiche
+                .get(eintrag.bereich)
+                .is_some_and(|b| b.sicht.baustein.is_some());
+        lies_groesse(zeile.rest)
+            .ok()
+            .map(|g| g.mit_anschluss(anschluss))
     }
 
     /// Erster Durchgang über eine Datei: was sie festlegt.
@@ -881,7 +889,7 @@ impl Verzeichnis {
             }
             let Some(bereich) = aktuell else { continue };
             match wort {
-                "groesse" => {
+                "groesse" | "anschluss" => {
                     let name = erstes_wort(z.rest).0;
                     self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
@@ -1168,7 +1176,7 @@ impl Verzeichnis {
                     .copied()
             };
             match wort {
-                "groesse" => {
+                "groesse" | "anschluss" => {
                     let name = erstes_wort(z.rest).0;
                     let e = name_in(self, name);
                     fest(self, e, name);

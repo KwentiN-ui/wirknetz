@@ -75,8 +75,8 @@ pub use lesen::{
     lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
-    Art, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
-    ModellBauer, ModellFehler, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,
+    Art, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
+    ModellBauer, ModellFehler, Nutzer, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,
     Wertemenge, Wissensform, Zeilenwahl, Zelle, katalogspalte_name,
 };
 pub use rechengang::{

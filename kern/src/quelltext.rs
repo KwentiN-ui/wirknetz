@@ -221,6 +221,9 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Eine Größe außerhalb eines Bausteins soll Anschluss werden; Anschlüsse gibt es nur
+    /// in Bausteinen.
+    AnschlussAusserhalb,
 }
 
 impl fmt::Display for Aenderungsfehler {
@@ -240,6 +243,7 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::AnschlussAusserhalb => write!(f, "Anschlüsse gibt es nur in einem Baustein"),
         }
     }
 }
@@ -274,7 +278,7 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
 /// Art einer nicht leeren Zeile als Kopf eines Elements.
 pub(crate) fn kopfart(wort: &str) -> Elementart {
     match normalform(wort) {
-        "groesse" => Elementart::Groesse,
+        "groesse" | "anschluss" => Elementart::Groesse,
         "auswahl" => Elementart::Auswahl,
         "katalog" => Elementart::Katalog,
         "block" | "faelle" | "stufen" | "kennlinie" => Elementart::Block,
@@ -702,6 +706,33 @@ impl Quelltext {
         ergebnis
     }
 
+    /// Macht die Größe an `platz` zum Anschluss ihres Bausteins (`anschluss` statt
+    /// `groesse`) oder zurück zur Größe. Nur das Schlüsselwort ändert sich, der Rest der
+    /// Zeile bleibt zeichengenau. Ist sie es schon, ändert sich nichts. Für eine Größe in
+    /// einer genutzten Datei geht der Befehl an den Quelltext dieser Datei.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht;
+    /// [`Aenderungsfehler::AnschlussAusserhalb`] für eine Größe außerhalb eines Bausteins.
+    pub fn setze_anschluss(&mut self, platz: Platz, anschluss: bool) -> Result<(), Aenderungsfehler> {
+        let stueck = self
+            .stuecke
+            .get_mut(platz.0)
+            .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        if anschluss && stueck.schluessel().is_some_and(|k| k.baustein.is_none()) {
+            return Err(Aenderungsfehler::AnschlussAusserhalb);
+        }
+        let wort = erstes_wort(stueck.text.trim_start()).0;
+        if (wort == "anschluss") == anschluss {
+            return Ok(());
+        }
+        let von = stueck.text.len() - stueck.text.trim_start().len();
+        let neu = if anschluss { "anschluss" } else { "groesse" };
+        stueck.text.replace_range(von..von + wort.len(), neu);
+        Ok(())
+    }
+
     /// Platz des `ende` zum Baustein an `kopf` (oder das letzte Stück, wenn es fehlt).
     fn ende_von(&self, kopf: usize) -> usize {
         self.stuecke
@@ -939,7 +970,9 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         };
     }
     match normalform(wort) {
-        "groesse" => vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))],
+        "groesse" | "anschluss" => {
+            vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))]
+        }
         "block" | "faelle" | "stufen" | "kennlinie" => vor_und_nach(Elementart::Block),
         "katalog" => vor_und_nach(Elementart::Katalog),
         "daten" => vor_und_nach(Elementart::Daten),

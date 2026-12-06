@@ -12,6 +12,7 @@
 //!   ([`Verzeichnis::vorschlaege`]), die ähnlichsten zuerst.
 //! - Ein Komma zwischen zwei Ziffern, wo eine Zahl steht: der Dezimalpunkt.
 //! - Ein Baustein ohne `ende`: die Zeile `ende`.
+//! - `anschluss` außerhalb eines Bausteins: `groesse`.
 //! - Eine unbekannte Größe auf der Ebene der Datei oder in einem ihrer Bausteine: die
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
 //!   hinter der letzten Größe des Sichtbereichs.
@@ -413,6 +414,13 @@ impl Verzeichnis {
         }
         if let LeseUrsache::Baustein(BausteinFehler::EndeFehlt { .. }) = fehler.ursache {
             liste.extend(self.ende(fehler.stelle.zeile));
+        }
+        if let LeseUrsache::Baustein(BausteinFehler::AnschlussAusserhalb) = fehler.ursache {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::Zeilenanfang,
+                stelle: fehler.stelle,
+                text: "groesse".to_owned(),
+            });
         }
         if nennt_unbekanntes(&fehler.ursache) {
             liste.extend(self.aehnliche(fehler, quelle));

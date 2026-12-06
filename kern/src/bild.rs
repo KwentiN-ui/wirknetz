@@ -320,6 +320,17 @@ pub enum Hinweisursache {
         /// Der erste Eintrag.
         erster: Stelle,
     },
+    /// Ein Baustein hat Anschlüsse, und eine Verwendung greift an ihnen vorbei auf eine
+    /// Größe zu, die kein Anschluss ist. Die Stelle ist das Element, das zugreift (der
+    /// Block, der Punkt oder das Teil mit der Übergabe).
+    VorbeiAmAnschluss {
+        /// Der Baustein.
+        baustein: String,
+        /// Das Teil, in das zugegriffen wird.
+        teil: String,
+        /// Die Größe im Baustein, die kein Anschluss ist.
+        groesse: String,
+    },
 }
 
 /// Ein Hinweis zu einer Stelle des Texts: etwas, das der Nutzer wissen sollte, das aber
@@ -344,6 +355,14 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "das Bild nennt {art} \"{name}\" schon in Zeile {}; der erste Eintrag gilt",
                 erster.zeile
+            ),
+            Self::VorbeiAmAnschluss {
+                baustein,
+                teil,
+                groesse,
+            } => write!(
+                f,
+                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\", der Anschlüsse hat"
             ),
         }
     }

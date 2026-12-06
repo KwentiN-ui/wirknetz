@@ -68,6 +68,8 @@ pub enum BausteinFehler {
         /// Der Baustein.
         baustein: String,
     },
+    /// `anschluss` steht außerhalb eines Bausteins; dort heißt die Zeile `groesse`.
+    AnschlussAusserhalb,
     /// Ein Baustein enthält sich selbst mittelbar oder unmittelbar.
     BausteinKreis {
         /// Die Bausteine des Kreises, der erste steht auch am Ende.
@@ -201,6 +203,10 @@ impl fmt::Display for BausteinFehler {
             Self::VerbotenImBaustein { wort, baustein } => write!(
                 f,
                 "\"{wort}\" ist im Baustein \"{baustein}\" nicht erlaubt, dort stehen nur groesse, block und teil"
+            ),
+            Self::AnschlussAusserhalb => write!(
+                f,
+                "anschluss gibt es nur in einem Baustein; außerhalb heißt die Zeile groesse"
             ),
             Self::BausteinKreis { kreis } => {
                 write!(f, "Baustein enthält sich selbst: {}", kreis.join(" > "))

@@ -95,8 +95,9 @@ pub const SCHREIBWEISEN: [(&str, &str); 7] = [
 /// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
 /// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
 /// dazu mit `wenn`, `je`, `bis` oder `sonst`.
-pub const ZEILENANFAENGE: [&str; 16] = [
+pub const ZEILENANFAENGE: [&str; 17] = [
     "groesse",
+    "anschluss",
     "auswahl",
     "katalog",
     "block",
@@ -731,7 +732,7 @@ impl<'k, 'a> Sammler<'k, 'a> {
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
         let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
         let (art, name) = match normalform(zeile.wort) {
-            "groesse" => (Namensart::Groesse, erstes_wort(zeile.rest).0),
+            "groesse" | "anschluss" => (Namensart::Groesse, erstes_wort(zeile.rest).0),
             "auswahl" | "katalog" => (Namensart::Auswahl, nach_doppelpunkt()),
             "daten" => (Namensart::Datenreihe, nach_doppelpunkt()),
             "teil" => {
@@ -998,7 +999,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         let vorher = sammler.anzahl();
         let mut bauer = ModellBauer::neu();
         let verdorben = std::mem::replace(&mut sammler.verdorben, false);
-        lies_bereich(&roh.zeilen, &mut bauer, &vorlagen, sammler)?;
+        lies_bereich(&roh.zeilen, true, &mut bauer, &vorlagen, sammler)?;
         sammler.verdorben = verdorben;
         let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
         // Die Lage ändert nichts am Baustein: Ihre Fehler lassen ihn bestehen.
@@ -1019,13 +1020,18 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         );
     }
     let vorher = sammler.anzahl();
-    lies_bereich(&wurzel, &mut bauer, &vorlagen, sammler)?;
+    lies_bereich(&wurzel, false, &mut bauer, &vorlagen, sammler)?;
     let ganz = sammler.anzahl() == vorher;
     let mut modell = bauer.fertig();
     let lage = lies_lage(&bild, &modell, ganz, sammler)?;
     modell.setze_lage(lage);
     modell.setze_dateien(ladung.dateien.iter().map(|d| d.pfad.clone()).collect());
     modell.setze_bausteine(vorlagen.in_bausteine());
+    if ganz {
+        for hinweis in modell.hinweise_an_anschluessen() {
+            sammler.hinweis(hinweis);
+        }
+    }
     Ok(modell)
 }
 
@@ -1037,6 +1043,7 @@ type RohKatalog<'z, 'a> = (Zeile<'a>, &'z [Zeile<'a>]);
 /// zurück.
 fn lies_groessen_und_auswahlen<'z, 'a>(
     zeilen: &'z [Zeile<'a>],
+    im_baustein: bool,
     bauer: &mut ModellBauer,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<Vec<RohKatalog<'z, 'a>>, Abbruch> {
@@ -1045,10 +1052,16 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
     while let Some(zeile) = zeilen.get(naechste) {
         naechste += 1;
         match normalform(zeile.wort) {
-            "groesse" => {
+            wort @ ("groesse" | "anschluss") => {
+                let anschluss = wort == "anschluss";
+                if anschluss && !im_baustein {
+                    // Außerhalb eines Bausteins gibt es keine Anschlüsse; die Zeile zählt
+                    // als Größe, damit ihr Name nicht auch noch fehlt.
+                    sammler.melde(roh(zeile.wort, BausteinFehler::AnschlussAusserhalb))?;
+                }
                 let ergebnis = lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
                     bauer
-                        .groesse(groesse)
+                        .groesse(groesse.mit_anschluss(anschluss && im_baustein))
                         .map_err(|f| roh(teile.stueck_fuer(&f), f))
                         .map(|id| (id, teile.name))
                 });
@@ -1093,11 +1106,12 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
 #[expect(clippy::too_many_lines, reason = "die Durchgänge in ihrer Reihenfolge")]
 fn lies_bereich(
     zeilen: &[Zeile<'_>],
+    im_baustein: bool,
     bauer: &mut ModellBauer,
     vorlagen: &Vorlagen,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
-    let kataloge = lies_groessen_und_auswahlen(zeilen, bauer, sammler)?;
+    let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler)?;
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     for (kopf, reihen) in kataloge {
         let ergebnis = lies_katalog(kopf.rest, reihen, bauer);
@@ -1252,6 +1266,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
     matches!(
         normalform(wort),
         "groesse"
+            | "anschluss"
             | "auswahl"
             | "katalog"
             | "block"

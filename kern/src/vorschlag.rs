@@ -373,7 +373,7 @@ impl Verzeichnis {
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
-                    **w != "ende"
+                    **w != "ende" && **w != "anschluss"
                 } else {
                     !VERBOTEN_IM_BAUSTEIN.contains(w)
                 }
@@ -598,7 +598,7 @@ impl Verzeichnis {
             return nichts;
         }
         match (normalform(wort), nach) {
-            ("groesse", _) => {
+            ("groesse" | "anschluss", _) => {
                 // Die Zeile bis zur Schreibmarke, mit dem angefangenen Wort.
                 let bisher = vor.trim_start().get(wort.len()..).unwrap_or_default();
                 match (bisher.rsplit_once('['), bisher.contains(']')) {

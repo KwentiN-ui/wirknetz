@@ -6,7 +6,7 @@
 //!   `katalog`, `faelle`, `stufen` und `kennlinie`.
 //! - Ein Leerzeichen um `=`, die Vergleiche, zweistelliges `+` und `-` und `|`, eines nach
 //!   jedem Komma; keines um `*`, `/`, `^`, innen an Klammern und nach einem Vorzeichen.
-//! - Aufeinanderfolgende `groesse`-Zeilen stehen in Spalten (Name, Einheit, Art mit Bereich
+//! - Aufeinanderfolgende `groesse`- und `anschluss`-Zeilen stehen gemeinsam in Spalten (Name, Einheit, Art mit Bereich
 //!   und Wertemenge, Beschreibung), aufeinanderfolgende `block`-Zeilen und die Zeilen einer
 //!   Datenreihe ebenso hinter dem Doppelpunkt. Die Zeilen unter einem Kopf stehen in
 //!   Spalten.
@@ -639,7 +639,7 @@ fn forme(text: &str) -> Form {
         }
     };
     match art {
-        "groesse" => groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into())),
+        "groesse" | "anschluss" => groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into())),
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             if nach.is_empty() {
                 ganz(kopf)

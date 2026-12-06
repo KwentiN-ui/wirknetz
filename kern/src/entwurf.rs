@@ -23,7 +23,8 @@ use crate::textstelle::Textspanne;
 /// Ein neues Element, typisiert.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entwurf {
-    /// Eine Größe mit Name, Einheit, Art, Bereich, Wertemenge und Beschreibung.
+    /// Eine Größe mit Name, Einheit, Art, Bereich, Wertemenge und Beschreibung, in einem
+    /// Baustein auch als Anschluss ([`Groesse::mit_anschluss`]).
     Groesse(Groesse),
     /// Ein Block als Abhängigkeit zwischen Größen (`abhaengig a, b`): Ein im Bild
     /// gezogener Block ist eine Abhängigkeit.
@@ -80,7 +81,7 @@ impl Entwurf {
     #[must_use]
     pub fn text(&self) -> String {
         match self {
-            Self::Groesse(groesse) => groesse_text(groesse, "groesse"),
+            Self::Groesse(groesse) => groesse_text(groesse),
             Self::Abhaengigkeit { name, groessen } => {
                 let liste: Vec<&str> = groessen.iter().map(|g| g.trim()).collect();
                 format!("block {}: abhaengig {}", name.trim(), liste.join(", "))

@@ -30,8 +30,10 @@ pub fn zahl(x: f64) -> String {
     }
 }
 
-/// Die Zeile einer Größe in der kanonischen Schreibweise, mit `wort` als Schlüsselwort.
-pub(crate) fn groesse_text(g: &Groesse, wort: &str) -> String {
+/// Die Zeile einer Größe in der kanonischen Schreibweise; ein Anschluss beginnt mit
+/// `anschluss`.
+pub(crate) fn groesse_text(g: &Groesse) -> String {
+    let wort = if g.anschluss { "anschluss" } else { "groesse" };
     let mut text = format!("{wort} {} [{}]", g.name, g.einheit);
     if let Some(art) = g.art {
         text.push_str(match art {
@@ -175,7 +177,7 @@ impl<E: Ebene> Modell<E> {
     }
 
     fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {
-        Some(groesse_text(self.groessen.get(id)?, "groesse"))
+        Some(groesse_text(self.groessen.get(id)?))
     }
 
     fn schreibe_block(&self, name: &str, inhalt: &Inhalt<E>) -> Option<String> {
