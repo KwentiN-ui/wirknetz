@@ -1,0 +1,327 @@
+//! M19 Teil 2b: Korrekturvorschläge zu Lesefehlern. Jede Korrektur wird angewendet und
+//! geprüft, dass derselbe Fehler danach nicht mehr gemeldet wird.
+#![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
+
+use std::collections::HashMap;
+
+use wirknetz_kern::korrektur::{Anlegeort, Ersetzungsart, Korrektur};
+use wirknetz_kern::lesen::{LeseFehler, lies_modell_alles_mit};
+use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::textstelle::Stelle;
+use wirknetz_kern::verzeichnis::Verzeichnis;
+
+const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
+const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
+const KETTE_GETEILT: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
+const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
+
+type Dateien = HashMap<String, String>;
+
+fn bibliothek() -> Dateien {
+    [("bibliothek/stufe.wn", STUFE), ("bibliothek/welle.wn", "")]
+        .into_iter()
+        .map(|(p, t)| (p.to_owned(), t.to_owned()))
+        .collect()
+}
+
+fn fehler(text: &str, dateien: &Dateien) -> Vec<LeseFehler> {
+    lies_modell_alles_mit(text, dateien).fehler
+}
+
+/// Der Text mit der Ersetzung an der Stelle.
+fn ersetzt(text: &str, stelle: Stelle, neu: &str) -> String {
+    let mut zeilen: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    let zeile = zeilen.get_mut(stelle.zeile - 1).unwrap();
+    let zeichen: Vec<char> = zeile.chars().collect();
+    let (vor, ab) = zeichen.split_at(stelle.spalte - 1);
+    let (_, nach) = ab.split_at(stelle.laenge);
+    *zeile = vor
+        .iter()
+        .chain(neu.chars().collect::<Vec<_>>().iter())
+        .chain(nach)
+        .collect();
+    zeilen.join("\n")
+}
+
+/// Der Text nach der Korrektur.
+fn angewendet(text: &str, korrektur: &Korrektur, dateien: &Dateien) -> String {
+    match korrektur {
+        Korrektur::Ersetze {
+            stelle, text: neu, ..
+        } => ersetzt(text, *stelle, neu),
+        Korrektur::Anlegen { ort, text: neu } => {
+            let mut quelltext = Quelltext::lies_mit(text, dateien);
+            let ort = quelltext.einfuegeort(ort).unwrap();
+            quelltext.fuege_ein(ort, neu).unwrap();
+            quelltext.schreibe()
+        }
+    }
+}
+
+/// Die Korrekturen zum ersten Fehler des Texts. Prüft für jede, dass der Fehler (dieselbe
+/// Ursache) nach ihr nicht mehr gemeldet wird, und gibt die Korrekturen und die Texte.
+fn korrekturen(text: &str, dateien: &Dateien) -> Vec<(Korrektur, String)> {
+    let alle = fehler(text, dateien);
+    let erster = alle.first().unwrap();
+    let liste = Verzeichnis::neu("modell.wn", text, dateien).korrekturen(erster, dateien);
+    liste
+        .into_iter()
+        .map(|k| {
+            let neu = angewendet(text, &k, dateien);
+            let danach = fehler(&neu, dateien);
+            assert!(
+                !danach.iter().any(|f| f.ursache == erster.ursache),
+                "{k:?} behebt {:?} nicht: {danach:?}",
+                erster.ursache
+            );
+            (k, neu)
+        })
+        .collect()
+}
+
+fn ersetzungen(liste: &[(Korrektur, String)]) -> Vec<(Ersetzungsart, &str)> {
+    liste
+        .iter()
+        .filter_map(|(k, _)| match k {
+            Korrektur::Ersetze { art, text, .. } => Some((*art, text.as_str())),
+            Korrektur::Anlegen { .. } => None,
+        })
+        .collect()
+}
+
+fn anlegen(liste: &[(Korrektur, String)]) -> Option<(&Anlegeort, &str)> {
+    liste.iter().find_map(|(k, _)| match k {
+        Korrektur::Anlegen { ort, text } => Some((ort, text.as_str())),
+        Korrektur::Ersetze { .. } => None,
+    })
+}
+
+/// Die Kette mit einer geänderten Zeile.
+fn kette(alt: &str, neu: &str) -> String {
+    assert!(KETTE.contains(alt));
+    KETTE.replacen(alt, neu, 1)
+}
+
+const AEHNLICH: Ersetzungsart = Ersetzungsart::AehnlicherName;
+
+#[test]
+fn unbekannter_name_in_der_formel() {
+    // Im Baustein: `sigHzull` statt `sigHzul`.
+    let text = kette("sigH1 <= sigHzul", "sigH1 <= sigHzull");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "sigHzul")]);
+    // Anlegen: hinter der letzten Größe des Bausteins, eingerückt.
+    let (ort, zeile) = anlegen(&liste).unwrap();
+    assert_eq!(
+        ort,
+        &Anlegeort::NachGroesse {
+            name: "sigH2".to_owned(),
+            baustein: Some("Stufe".to_owned())
+        }
+    );
+    assert_eq!(zeile, "    groesse sigHzull [1] \"\"");
+    let (_, neu) = liste.last().unwrap();
+    let nach = neu
+        .lines()
+        .position(|z| z.contains("groesse sigH2"))
+        .unwrap();
+    assert_eq!(neu.lines().nth(nach + 1), Some(zeile));
+
+    // Mehrere ähnliche: die ähnlichsten zuerst, höchstens drei.
+    let text = format!("{KRAN}\nblock X: A = eta_X\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(
+        ersetzungen(&liste),
+        [
+            (AEHNLICH, "eta_f"),
+            (AEHNLICH, "eta_B"),
+            (AEHNLICH, "eta_R")
+        ]
+    );
+    let (ort, zeile) = anlegen(&liste).unwrap();
+    assert_eq!(
+        ort,
+        &Anlegeort::NachGroesse {
+            name: "K".to_owned(),
+            baustein: None
+        }
+    );
+    assert_eq!(zeile, "groesse eta_X [1] \"\"");
+
+    // Nichts Ähnliches: nur Anlegen.
+    let text = format!("{KRAN}\nblock X: A = voellig_neu\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert!(ersetzungen(&liste).is_empty());
+    assert!(anlegen(&liste).is_some());
+
+    // Eine unbekannte Funktion: nur Funktionen, kein Anlegen.
+    let text = format!("{KRAN}\nblock X: A = sqr(h)\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "sqrt")]);
+    assert!(anlegen(&liste).is_none());
+}
+
+#[test]
+fn unbekannter_name_im_pfad_und_in_listen() {
+    // Das Glied hinter dem Teil: die Größen seines Bausteins.
+    let text = format!("{KETTE}\nblock X: n2 = s1.sigH3\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(
+        ersetzungen(&liste),
+        [(AEHNLICH, "sigH1"), (AEHNLICH, "sigH2")]
+    );
+    assert!(anlegen(&liste).is_none(), "ein Pfad wird nicht angelegt");
+    let Korrektur::Ersetze { stelle, .. } = &liste.first().unwrap().0 else {
+        panic!()
+    };
+    assert_eq!((stelle.spalte, stelle.laenge), (18, 5), "nur das Glied");
+    // Das Teil selbst.
+    let text = format!("{KETTE}\nblock X: n2 = s3.n\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "s1"), (AEHNLICH, "s2")]);
+
+    // Waage, Katalogspalte und Punkt.
+    for zeile in [
+        "block X: waage eta_X | h",
+        "katalog Profil: eta_X\n  P1: 1",
+        "punkt P: eta_X = 1",
+    ] {
+        let text = format!("{KRAN}\n{zeile}\n");
+        let liste = korrekturen(&text, &Dateien::new());
+        assert_eq!(
+            ersetzungen(&liste).first(),
+            Some(&(AEHNLICH, "eta_f")),
+            "{zeile}"
+        );
+        assert!(anlegen(&liste).is_some(), "{zeile}");
+    }
+    // Die Zeile eines Katalogs im Punkt und hinter `ist`.
+    for zeile in [
+        "punkt P: Werkstoff = S253",
+        "faelle Zuschlag:\n  wenn Werkstoff ist S253: K = 1\n  sonst: K = 2",
+    ] {
+        let text = format!("{KRAN}\n{zeile}\n");
+        let liste = korrekturen(&text, &Dateien::new());
+        assert_eq!(ersetzungen(&liste), [(AEHNLICH, "S235")], "{zeile}");
+        assert!(anlegen(&liste).is_none());
+    }
+}
+
+#[test]
+fn zeilenanfang_dezimalkomma_und_ende() {
+    let text = kette("groesse n2 ", "grosse n2 ");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Zeilenanfang, "groesse")]
+    );
+    let liste = korrekturen(&format!("{KRAN}\nbolck X: A = h\n"), &Dateien::new());
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Zeilenanfang, "block")]
+    );
+
+    // `2,5` in Formel, Bereich und Punkt.
+    for (zeile, erwartet) in [
+        ("block X: A = 2,5*h", "block X: A = 2.5*h"),
+        (
+            "groesse neu [m] 0,5..2 \"Neu\"",
+            "groesse neu [m] 0.5..2 \"Neu\"",
+        ),
+        ("punkt P: Q = 2,5", "punkt P: Q = 2.5"),
+    ] {
+        let text = format!("{KRAN}\n{zeile}\n");
+        let liste = korrekturen(&text, &Dateien::new());
+        assert_eq!(
+            ersetzungen(&liste),
+            [(Ersetzungsart::Dezimalpunkt, ".")],
+            "{zeile}"
+        );
+        let (_, neu) = liste.first().unwrap();
+        assert_eq!(neu.lines().last(), Some(erwartet));
+        assert!(fehler(neu, &Dateien::new()).is_empty(), "{zeile}");
+    }
+    // Das Komma von `min` und `max` ist keines.
+    let text = format!("{KRAN}\nblock X: A = min(2,5) +\n");
+    assert!(korrekturen(&text, &Dateien::new()).is_empty());
+
+    // Fehlendes `ende`: hinter die letzte eingerückte Zeile des Bausteins.
+    let text = KETTE.replacen("\nende\n", "\n", 1);
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::EndeErgaenzen, "ende\n")]
+    );
+    assert_eq!(liste.first().unwrap().1, KETTE);
+    // Am Ende der Datei, ohne Einrückung und ohne Zeilenende.
+    let text = "groesse a [m]\nbaustein B\ngroesse x [1]\nblock X: x = 1";
+    let liste = korrekturen(text, &Dateien::new());
+    assert_eq!(liste.first().unwrap().1, format!("{text}\nende"));
+    // Ohne Einrückung vor der ersten Zeile, die im Baustein nicht stehen darf.
+    let text = "groesse a [m]\nbaustein B\ngroesse x [1]\n\n# Punkt\npunkt P: a = 1\n";
+    let liste = korrekturen(text, &Dateien::new());
+    assert_eq!(
+        liste.first().unwrap().1,
+        "groesse a [m]\nbaustein B\ngroesse x [1]\nende\n\n# Punkt\npunkt P: a = 1\n"
+    );
+}
+
+#[test]
+fn baustein_uebergaben_und_datei() {
+    // Unbekannter Baustein hinter `teil x:`.
+    let text = format!("{KETTE}\nteil s3: Stuffe (n = n2)\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "Stufe")]);
+    assert!(anlegen(&liste).is_none());
+
+    // Übergabe an eine Größe, die der Baustein nicht hat.
+    let text = format!("{KETTE}\nteil s3: Stufe (alpa = alpha)\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "alpha")]);
+    assert!(anlegen(&liste).is_none(), "im Baustein wird nicht angelegt");
+
+    // Übergabe von einer Größe, die es außen nicht gibt.
+    let text = format!("{KETTE}\nteil s3: Stufe (n = n3)\n");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "n2")]);
+    let (ort, zeile) = anlegen(&liste).unwrap();
+    assert_eq!(
+        ort,
+        &Anlegeort::NachGroesse {
+            name: "n2".to_owned(),
+            baustein: None
+        }
+    );
+    assert_eq!(zeile, "groesse n3 [1] \"\"");
+
+    // Unbekannte Datei hinter `nutze`; auch der Baustein der genutzten Datei ist gültig.
+    let dateien = bibliothek();
+    let text = KETTE_GETEILT.replacen("bibliothek/stufe.wn", "bibliotek/stufe.w", 1);
+    let liste = korrekturen(&text, &dateien);
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Datei, "bibliothek/stufe.wn")]
+    );
+    assert_eq!(liste.first().unwrap().1, KETTE_GETEILT);
+    let text = format!("{KETTE_GETEILT}\nteil s3: Stuffe (n = n2)\n");
+    let liste = korrekturen(&text, &dateien);
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "Stufe")]);
+}
+
+#[test]
+fn nichts_zu_folgefehlern_und_fremden_dateien() {
+    // Die Größe steht da, ist aber unlesbar: nicht noch einmal anlegen.
+    let text = "groesse a [m]\ngroesse b m\nblock X: a = b\n";
+    let alle = fehler(text, &Dateien::new());
+    let folge = alle.get(1).unwrap();
+    let v = Verzeichnis::neu("modell.wn", text, &Dateien::new());
+    assert!(
+        v.korrekturen(folge, &Dateien::new()).is_empty(),
+        "{folge:?}"
+    );
+    // Ohne Vorschlag: ein Fehler, zu dem der Kern nichts weiß.
+    assert!(
+        v.korrekturen(alle.first().unwrap(), &Dateien::new())
+            .is_empty()
+    );
+}

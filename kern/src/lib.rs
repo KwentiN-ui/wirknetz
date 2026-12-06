@@ -20,6 +20,7 @@ pub mod formatieren;
 pub mod gliederung;
 pub mod id;
 pub mod kennlinie;
+pub mod korrektur;
 pub mod lesen;
 pub mod modell;
 pub mod quelltext;

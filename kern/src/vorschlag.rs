@@ -165,7 +165,7 @@ fn nach_ist(text: &str) -> Option<&str> {
         .flatten()
 }
 
-fn ist_wortzeichen(z: char) -> bool {
+pub(crate) fn ist_wortzeichen(z: char) -> bool {
     z.is_alphanumeric() || z == '_' || ist_kombinierend(z)
 }
 
@@ -221,8 +221,8 @@ impl Verzeichnis {
             }),
         };
         Vorschlag {
-            einheit,
             beschreibung,
+            einheit,
             ..Vorschlag::wort(Vorschlagsart::Groesse, &eintrag.name)
         }
     }
@@ -477,8 +477,7 @@ impl Verzeichnis {
                     let auswahl = kopfzeile
                         .rest
                         .split_whitespace()
-                        .rev()
-                        .next()
+                        .next_back()
                         .unwrap_or_default();
                     fertig(Vorschlagsort::Werte, self.werte(bereich, auswahl))
                 }

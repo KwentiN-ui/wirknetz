@@ -1,0 +1,439 @@
+//! Korrekturvorschläge zu einem Lesefehler.
+//!
+//! [`Verzeichnis::korrekturen`] gibt zu einem [`LeseFehler`] der gelesenen Datei, was ihn
+//! beheben kann: eine Ersetzung im Text (Stelle und neuer Text) oder das Anlegen einer
+//! fehlenden Größe. Der Kern schlägt nur vor; der Editor zeigt die Vorschläge und wendet
+//! den gewählten an.
+//!
+//! - Ein unbekannter Name (Größe, Auswahl, Wert, Baustein, Datenreihe, Funktion, auch als
+//!   Glied eines Pfads `s1.n` und in den Klammern eines Teils), ein unbekannter
+//!   Zeilenanfang und eine unbekannte Datei hinter `nutze`: höchstens
+//!   [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle gültig ist
+//!   ([`Verzeichnis::vorschlaege`]), die ähnlichsten zuerst.
+//! - Ein Komma zwischen zwei Ziffern, wo eine Zahl steht: der Dezimalpunkt.
+//! - Ein Baustein ohne `ende`: die Zeile `ende`.
+//! - Eine unbekannte Größe auf der Ebene der Datei oder in einem ihrer Bausteine: die
+//!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
+//!   hinter der letzten Größe des Sichtbereichs.
+//!
+//! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
+//! im Text und hat einen eigenen Fehler.
+
+use crate::BausteinFehler;
+use crate::ausdruck::{FormelFehler, KONSTANTEN, gefaltet};
+use crate::baustein::VERBOTEN_IM_BAUSTEIN;
+use crate::bibliothek::{NutzeFehler, Quelle};
+use crate::formatieren::EINRUECKUNG;
+use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, normalform, ohne_kommentar};
+use crate::quelltext::{Einfuegeort, Elementart, FUNKTIONEN, Quelltext, RESERVIERT};
+use crate::textstelle::{Datei, Stelle, Textort};
+use crate::verzeichnis::{Info, Verzeichnis};
+use crate::vorschlag::{Vorschlagsart, Vorschlagsort, ist_wortzeichen};
+
+/// So viele ähnliche Namen nennt [`Verzeichnis::korrekturen`] höchstens.
+pub const HOECHSTENS_AEHNLICHE: usize = 3;
+
+/// Was eine Ersetzung behebt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ersetzungsart {
+    /// Ein ähnlicher Name, der an der Stelle gültig ist.
+    AehnlicherName,
+    /// Ein ähnliches Schlüsselwort am Anfang der Zeile.
+    Zeilenanfang,
+    /// Eine ähnliche Datei hinter `nutze`.
+    Datei,
+    /// Dezimalpunkt statt Komma.
+    Dezimalpunkt,
+    /// Die fehlende Zeile `ende` eines Bausteins.
+    EndeErgaenzen,
+}
+
+/// Wo eine neue Größe angelegt wird.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Anlegeort {
+    /// Hinter dieser Größe, der letzten ihres Sichtbereichs.
+    NachGroesse {
+        /// Name der Größe.
+        name: String,
+        /// Ihr Baustein; `None` für die Ebene der Datei.
+        baustein: Option<String>,
+    },
+    /// Als letztes Element dieses Bausteins, der noch keine Größe hat.
+    EndeVon(String),
+    /// Am Ende der Datei, die noch keine Größe hat.
+    Dateiende,
+}
+
+/// Ein Vorschlag, einen Lesefehler zu beheben.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Korrektur {
+    /// Den Text an einer Stelle ersetzen. Eine Stelle der Länge 0 fügt ein.
+    Ersetze {
+        /// Was die Ersetzung behebt.
+        art: Ersetzungsart,
+        /// Die Stelle in der gelesenen Datei.
+        stelle: Stelle,
+        /// Der neue Text.
+        text: String,
+    },
+    /// Eine Größe anlegen: `text` an [`Quelltext::einfuegeort`] mit
+    /// [`Quelltext::fuege_ein`] einfügen.
+    Anlegen {
+        /// Wo die Zeile hinkommt.
+        ort: Anlegeort,
+        /// Die Zeile `groesse <name> [1] ""`, im Baustein eingerückt.
+        text: String,
+    },
+}
+
+impl Quelltext {
+    /// Der Ort für [`Quelltext::fuege_ein`] zu einem [`Anlegeort`]; `None`, wenn es die
+    /// Größe des Orts nicht mehr gibt.
+    #[must_use]
+    pub fn einfuegeort<'a>(&self, ort: &'a Anlegeort) -> Option<Einfuegeort<'a>> {
+        match ort {
+            Anlegeort::NachGroesse { name, baustein } => self
+                .finde(Elementart::Groesse, name, baustein.as_deref())
+                .map(Einfuegeort::Nach),
+            Anlegeort::EndeVon(baustein) => Some(Einfuegeort::EndeVon(baustein)),
+            Anlegeort::Dateiende => Some(Einfuegeort::Dateiende),
+        }
+    }
+}
+
+/// Abstand zweier Namen: Zahl der eingefügten, gelöschten, ersetzten und mit dem Nachbarn
+/// vertauschten Zeichen.
+fn abstand(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut vorletzte: Vec<usize> = Vec::new();
+    let mut letzte: Vec<usize> = (0..=b.len()).collect();
+    for (i, za) in a.iter().enumerate() {
+        let mut zeile = Vec::with_capacity(b.len() + 1);
+        zeile.push(i + 1);
+        for (j, zb) in b.iter().enumerate() {
+            let links = zeile.last().copied().unwrap_or(usize::MAX);
+            let oben = letzte.get(j + 1).copied().unwrap_or(usize::MAX);
+            let schraeg = letzte.get(j).copied().unwrap_or(usize::MAX);
+            let mut wert = (links.min(oben).saturating_add(1))
+                .min(schraeg.saturating_add(usize::from(za != zb)));
+            let vertauscht = i
+                .checked_sub(1)
+                .zip(j.checked_sub(1))
+                .filter(|(i0, j0)| a.get(*i0) == Some(zb) && b.get(*j0) == Some(za))
+                .and_then(|(_, j0)| vorletzte.get(j0));
+            if let Some(v) = vertauscht {
+                wert = wert.min(v.saturating_add(1));
+            }
+            zeile.push(wert);
+        }
+        vorletzte = std::mem::replace(&mut letzte, zeile);
+    }
+    letzte.last().copied().unwrap_or(a.len())
+}
+
+/// Wie weit ein Name von einem geschriebenen der Länge `laenge` entfernt sein darf, um
+/// als ähnlich zu gelten: ein Drittel der Zeichen, mindestens 1, höchstens 3, und nie
+/// alle Zeichen.
+fn grenze(laenge: usize) -> usize {
+    (laenge / 3).clamp(1, 3).min(laenge.saturating_sub(1))
+}
+
+/// Ob die Ursache einen Namen nennt, den es an der Stelle nicht gibt.
+fn nennt_unbekanntes(ursache: &LeseUrsache) -> bool {
+    matches!(
+        ursache,
+        LeseUrsache::UnbekannteZeile { .. }
+            | LeseUrsache::UnbekannteGroesse { .. }
+            | LeseUrsache::UnbekannteGroesseImPunkt { .. }
+            | LeseUrsache::UnbekannteDatenreihe { .. }
+            | LeseUrsache::UnbekannteAuswahlzeile { .. }
+            | LeseUrsache::KeineAuswahl { .. }
+            | LeseUrsache::Formel {
+                fehler: FormelFehler::UnbekannteGroesse { .. }
+                    | FormelFehler::UnbekannteFunktion { .. },
+                ..
+            }
+            | LeseUrsache::Baustein(
+                BausteinFehler::UnbekannterBaustein { .. }
+                    | BausteinFehler::GleichsetzenInnenUnbekannt { .. }
+                    | BausteinFehler::GleichsetzenAussenUnbekannt { .. },
+            )
+            | LeseUrsache::Nutze(NutzeFehler::DateiFehlt { .. })
+    )
+}
+
+/// Ob die Ursache eine Größe nennt, die im Sichtbereich der Zeile fehlt.
+fn groesse_fehlt(ursache: &LeseUrsache) -> bool {
+    matches!(
+        ursache,
+        LeseUrsache::UnbekannteGroesse { .. }
+            | LeseUrsache::UnbekannteGroesseImPunkt { .. }
+            | LeseUrsache::Formel {
+                fehler: FormelFehler::UnbekannteGroesse { .. },
+                ..
+            }
+            | LeseUrsache::Baustein(BausteinFehler::GleichsetzenAussenUnbekannt { .. })
+    )
+}
+
+/// Ob an der Stelle der Ursache eine Zahl erwartet wird.
+fn zahl_erwartet(ursache: &LeseUrsache) -> bool {
+    matches!(
+        ursache,
+        LeseUrsache::Formel { .. }
+            | LeseUrsache::BereichUnlesbar { .. }
+            | LeseUrsache::PunktwertUnlesbar { .. }
+            | LeseUrsache::FallOhneGleichung { .. }
+    )
+}
+
+impl Verzeichnis {
+    /// Das Stück der Zeile an einer Stelle und die Bytes davor.
+    fn stueck(&self, stelle: Stelle) -> Option<(&str, &str)> {
+        let zeile = self.zeile(stelle.zeile)?;
+        let mut grenzen = zeile
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain(std::iter::once(zeile.len()));
+        let von = grenzen.nth(stelle.spalte.checked_sub(1)?)?;
+        let bis = match stelle.laenge.checked_sub(1) {
+            None => von,
+            Some(weiter) => grenzen.nth(weiter)?,
+        };
+        Some((zeile.get(von..bis)?, zeile.get(..von)?))
+    }
+
+    /// Ähnliche Namen zu dem unbekannten an der Stelle: Glied für Glied des Pfads, was
+    /// dort gültig ist; am ersten Glied, das es nicht gibt, die ähnlichsten.
+    fn aehnliche(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
+        let Some((stueck, _)) = self.stueck(fehler.stelle) else {
+            return Vec::new();
+        };
+        let datei = matches!(fehler.ursache, LeseUrsache::Nutze(_));
+        let funktion = matches!(
+            fehler.ursache,
+            LeseUrsache::Formel {
+                fehler: FormelFehler::UnbekannteFunktion { .. },
+                ..
+            }
+        );
+        let glieder: Vec<&str> = if datei {
+            vec![stueck]
+        } else {
+            stueck.split('.').collect()
+        };
+        let mut spalte = fehler.stelle.spalte;
+        let zahl = glieder.len();
+        for (nummer, glied) in glieder.into_iter().enumerate() {
+            // Ein Teil steht nie allein, und vor einem Punkt steht nur ein Teil.
+            let letztes = nummer + 1 == zahl;
+            let zeichen = glied.chars().count();
+            spalte += zeichen;
+            let ort = Textort {
+                zeile: fehler.stelle.zeile,
+                spalte,
+            };
+            // Hinter dem Glied steht der Punkt zum nächsten.
+            spalte += 1;
+            let v = self.vorschlaege(ort, quelle);
+            let art = match v.ort {
+                Vorschlagsort::Nichts => return Vec::new(),
+                Vorschlagsort::Zeilenanfang => Ersetzungsart::Zeilenanfang,
+                Vorschlagsort::Dateien => Ersetzungsart::Datei,
+                _ => Ersetzungsart::AehnlicherName,
+            };
+            let gesucht = gefaltet(glied);
+            if !funktion && v.liste.iter().any(|k| gefaltet(&k.text) == gesucht) {
+                continue;
+            }
+            let hoechstens = grenze(zeichen);
+            let mut nahe: Vec<(usize, &str)> = v
+                .liste
+                .iter()
+                .filter(|k| (k.art == Vorschlagsart::Funktion) == funktion)
+                .filter(|k| k.art != Vorschlagsart::Wort)
+                .filter(|k| (k.art == Vorschlagsart::Teil) != letztes)
+                .map(|k| (abstand(&gesucht, &gefaltet(&k.text)), k.text.as_str()))
+                .filter(|(a, _)| (1..=hoechstens).contains(a))
+                .collect();
+            // Stabil: bei gleichem Abstand die Reihenfolge des Texts.
+            nahe.sort_by_key(|(a, _)| *a);
+            return nahe
+                .into_iter()
+                .take(HOECHSTENS_AEHNLICHE)
+                .map(|(_, text)| Korrektur::Ersetze {
+                    art,
+                    stelle: v.ersetzt,
+                    text: text.to_owned(),
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+
+    /// Das Komma zwischen zwei Ziffern in oder direkt an der Stelle.
+    fn dezimalpunkt(&self, stelle: Stelle) -> Option<Korrektur> {
+        let zeile: Vec<char> = self.zeile(stelle.zeile)?.chars().collect();
+        // Nullbasiert: von einem Zeichen vor der Stelle bis eines dahinter.
+        let von = stelle.spalte.saturating_sub(2);
+        let bis = stelle.spalte + stelle.laenge;
+        let ziffer = |i: usize| zeile.get(i).is_some_and(char::is_ascii_digit);
+        (von..bis)
+            .find(|i| {
+                zeile.get(*i) == Some(&',') && i.checked_sub(1).is_some_and(ziffer) && ziffer(i + 1)
+            })
+            .map(|i| Korrektur::Ersetze {
+                art: Ersetzungsart::Dezimalpunkt,
+                stelle: Stelle {
+                    spalte: i + 1,
+                    laenge: 1,
+                    ..stelle
+                },
+                text: ".".to_owned(),
+            })
+    }
+
+    /// Die Zeile `ende` für den Baustein, dessen Kopf in `kopf` steht. Sind seine Zeilen
+    /// eingerückt, kommt sie hinter die letzte eingerückte; sonst vor die erste Zeile, die
+    /// im Baustein nicht stehen darf, oder ans Ende der Datei.
+    fn ende(&self, kopf: usize) -> Option<Korrektur> {
+        let inhalt = |nummer: usize| {
+            self.zeile(nummer)
+                .map(ohne_kommentar)
+                .filter(|z| !z.trim().is_empty())
+        };
+        let mut letzte = kopf;
+        let mut nummer = kopf + 1;
+        let erste = (nummer..)
+            .map_while(|n| self.zeile(n).map(|_| n))
+            .find_map(inhalt);
+        let eingerueckt = erste.is_some_and(|z| z.starts_with(char::is_whitespace));
+        while self.zeile(nummer).is_some() {
+            if let Some(zeile) = inhalt(nummer) {
+                let draussen = if eingerueckt {
+                    !zeile.starts_with(char::is_whitespace)
+                } else {
+                    VERBOTEN_IM_BAUSTEIN.contains(&normalform(erstes_wort(zeile).0))
+                };
+                if draussen {
+                    break;
+                }
+                letzte = nummer;
+            }
+            nummer += 1;
+        }
+        let stelle = |zeile, spalte| Stelle {
+            datei: Datei::HAUPT,
+            zeile,
+            spalte,
+            laenge: 0,
+        };
+        let (stelle, text) = if self.zeile(letzte + 1).is_some() {
+            (stelle(letzte + 1, 1), "ende\n".to_owned())
+        } else {
+            let zeichen = self.zeile(letzte)?.chars().count();
+            (stelle(letzte, zeichen + 1), "\nende".to_owned())
+        };
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::EndeErgaenzen,
+            stelle,
+            text,
+        })
+    }
+
+    /// Das Anlegen der Größe, die an der Stelle fehlt.
+    fn anlegen(&self, stelle: Stelle, quelle: &dyn Quelle) -> Option<Korrektur> {
+        let (name, _) = self.stueck(stelle)?;
+        let gueltig = name.chars().all(ist_wortzeichen)
+            && name.chars().next().is_some_and(|z| !z.is_numeric())
+            && !RESERVIERT.contains(&normalform(name))
+            && !FUNKTIONEN.contains(&gefaltet(name).as_ref())
+            && !KONSTANTEN.contains(&name);
+        if !gueltig {
+            return None;
+        }
+        // Der Name ist an der Stelle auch nichts anderes (Auswahl, Teil).
+        let hier = self.vorschlaege(
+            Textort {
+                zeile: stelle.zeile,
+                spalte: stelle.spalte + stelle.laenge,
+            },
+            quelle,
+        );
+        let nummer = self.bereich_der_zeile(stelle.zeile);
+        let bereich = self.bereiche.get(nummer)?;
+        if bereich.namen.contains_key(gefaltet(name).as_ref())
+            || hier
+                .liste
+                .iter()
+                .any(|k| gefaltet(&k.text) == gefaltet(name))
+        {
+            return None;
+        }
+        let baustein = bereich.sicht.baustein.clone();
+        let letzte = bereich
+            .folge
+            .iter()
+            .rev()
+            .filter_map(|e| self.eintraege.get(*e))
+            .find(|e| matches!(e.info, Info::Groesse) && e.stelle.datei == Datei::HAUPT);
+        let ort = match (letzte, &baustein) {
+            (Some(letzte), _) => Anlegeort::NachGroesse {
+                name: letzte.name.clone(),
+                baustein: baustein.clone(),
+            },
+            (None, Some(baustein)) => Anlegeort::EndeVon(baustein.clone()),
+            (None, None) => Anlegeort::Dateiende,
+        };
+        let einzug = if baustein.is_some() { EINRUECKUNG } else { "" };
+        Some(Korrektur::Anlegen {
+            ort,
+            text: format!("{einzug}groesse {name} [1] \"\""),
+        })
+    }
+
+    /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
+    /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
+    /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
+    /// genutzten Datei steht. `quelle` nennt die Dateien für `nutze`.
+    #[must_use]
+    pub fn korrekturen(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
+        if fehler.stelle.datei != Datei::HAUPT {
+            return Vec::new();
+        }
+        let mut liste = Vec::new();
+        if zahl_erwartet(&fehler.ursache) {
+            liste.extend(self.dezimalpunkt(fehler.stelle));
+        }
+        if let LeseUrsache::Baustein(BausteinFehler::EndeFehlt { .. }) = fehler.ursache {
+            liste.extend(self.ende(fehler.stelle.zeile));
+        }
+        if nennt_unbekanntes(&fehler.ursache) {
+            liste.extend(self.aehnliche(fehler, quelle));
+        }
+        if groesse_fehlt(&fehler.ursache) && fehler.art == Fehlerart::Eigen {
+            liste.extend(self.anlegen(fehler.stelle, quelle));
+        }
+        liste
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn abstaende() {
+        assert_eq!(abstand("sigHzull", "sigHzul"), 1);
+        assert_eq!(abstand("grosse", "groesse"), 1);
+        assert_eq!(abstand("bolck", "block"), 1);
+        assert_eq!(abstand("abc", "abc"), 0);
+        assert_eq!(abstand("", "abc"), 3);
+        assert_eq!(abstand("z1", "d2"), 2);
+        assert_eq!(grenze(1), 0);
+        assert_eq!(grenze(2), 1);
+        assert_eq!(grenze(8), 2);
+        assert_eq!(grenze(40), 3);
+    }
+}
