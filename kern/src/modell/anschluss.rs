@@ -5,8 +5,9 @@
 //! ([`super::Groesse::ist_anschluss`]). An der Rechnung ändert das nichts; Übergaben und
 //! Pfade auf andere Größen bleiben erlaubt. [`Modell::aussennutzung`] sagt je Teil und je
 //! Baustein, welche Größen von außen benutzt werden (durch eine Übergabe oder über einen
-//! Pfad in einem Block, einem Nachweis oder einem Punkt), getrennt in Anschlüsse und
-//! andere; die anderen sind die "gestrichelten Anschlüsse" des Bilds. Hat ein Baustein
+//! Pfad in einem Block oder einem Nachweis), getrennt in Anschlüsse und andere; die anderen
+//! sind die "gestrichelten Anschlüsse" des Bilds. Ein Punkt zählt nicht: Er legt Werte
+//! eines Entwurfs fest, auch tief im Inneren, und geht nicht durch den Rand eines Teils. Hat ein Baustein
 //! Anschlüsse und greift eine Verwendung an ihnen vorbei, steht dazu ein Hinweis
 //! ([`crate::bild::Hinweisursache::VorbeiAmAnschluss`]).
 
@@ -36,8 +37,6 @@ pub enum Nutzer<E: Ebene> {
     UebergabeAn(TeilId<E>),
     /// Ein Block jeder Wissensform, auch ein Nachweis, mit einem Pfad auf die Größe.
     Block(BlockId<E>),
-    /// Ein Punkt (Platz in [`Modell::punkte`]), der die Größe setzt.
-    Punkt(usize),
 }
 
 /// Ein Zugriff von außen: das Teil, die Größe in seinem Baustein und wer zugreift.
@@ -139,13 +138,6 @@ impl<E: Ebene> Modell<E> {
                 }
             }
         }
-        for (nummer, punkt) in self.punkte.iter().enumerate() {
-            for (groesse, _) in punkt.werte() {
-                if let Some((besitzer, baustein, g)) = besitzer(*groesse) {
-                    zugriffe.push((besitzer, baustein, g, Nutzer::Punkt(nummer)));
-                }
-            }
-        }
         zugriffe
     }
 
@@ -159,7 +151,6 @@ impl<E: Ebene> Modell<E> {
                 .block_ursprung
                 .get(id.nummer())
                 .is_none_or(Option::is_none),
-            Nutzer::Punkt(_) => true,
         }
     }
 
@@ -184,7 +175,6 @@ impl<E: Ebene> Modell<E> {
             let element = match nutzer {
                 Nutzer::Uebergabe(t) | Nutzer::UebergabeAn(t) => Element::Teil(t),
                 Nutzer::Block(id) => Element::Block(id),
-                Nutzer::Punkt(nummer) => Element::Punkt(nummer),
             };
             let (Some(fundort), Some(knoten)) = (self.stelle(element), self.teile.get(teil)) else {
                 continue;
@@ -229,9 +219,9 @@ fn teile_auf(
 
 impl Modell {
     /// Was von außen benutzt wird: je Teil die Größen seines Bausteins, die eine Übergabe
-    /// nennt oder auf die ein Block, ein Nachweis oder ein Punkt außerhalb des Teils über
-    /// einen Pfad zugreift, getrennt in Anschlüsse und andere; je Baustein dasselbe über
-    /// alle Verwendungen aller geladenen Dateien. Einmal über das ganze Modell gerechnet,
+    /// nennt oder auf die ein Block oder ein Nachweis außerhalb des Teils über einen Pfad
+    /// zugreift (Punkte zählen nicht), getrennt in Anschlüsse und andere; je Baustein
+    /// dasselbe über alle Verwendungen aller geladenen Dateien. Einmal über das ganze Modell gerechnet,
     /// linear in seiner Größe.
     #[must_use]
     pub fn aussennutzung(&self) -> Aussennutzungen {

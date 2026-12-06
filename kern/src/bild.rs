@@ -330,7 +330,7 @@ pub enum Hinweisursache {
     },
     /// Ein Baustein hat Anschlüsse, und eine Verwendung greift an ihnen vorbei auf eine
     /// Größe zu, die kein Anschluss ist. Die Stelle ist das Element, das zugreift (der
-    /// Block, der Punkt oder das Teil mit der Übergabe).
+    /// Block oder das Teil mit der Übergabe). Punkte geben keinen Hinweis.
     VorbeiAmAnschluss {
         /// Der Baustein.
         baustein: String,

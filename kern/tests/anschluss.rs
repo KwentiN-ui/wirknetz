@@ -22,11 +22,9 @@ const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 const MIT_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
 
-/// Was die Kette von außen an `s1` benutzt, in der Reihenfolge des Bausteins: Punkt,
-/// Übergaben und der Block `Drehzahl 1-2`.
-const AN_S1: [&str; 15] = [
-    "T", "n", "z1", "z2", "m", "a", "bw", "alpha", "KA", "KHb", "fK", "ZE", "sigHzul", "x_max", "u",
-];
+/// Was die Kette von außen an `s1` benutzt, in der Reihenfolge des Bausteins: Übergaben
+/// und der Block `Drehzahl 1-2`. Die Werte des Punkts zählen nicht.
+const AN_S1: [&str; 7] = ["n", "alpha", "KA", "ZE", "sigHzul", "x_max", "u"];
 /// Was sie an `s2` benutzt: nur Übergaben.
 const AN_S2: [&str; 6] = ["n", "alpha", "KA", "ZE", "sigHzul", "x_max"];
 
@@ -103,7 +101,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     let text = kette_mit_anschluessen();
     // Nur das Wort am Zeilenanfang ändert sich, der Rest bleibt zeichengenau.
     assert_eq!(text.replace("    anschluss ", "    groesse "), KETTE);
-    assert!(text.contains("    anschluss T      [N*m]   abzudecken  \"Drehmoment am Ritzel\"\n"));
+    assert!(text.contains("    anschluss n      [1/s]   abzudecken  \"Drehzahl des Ritzels\"\n"));
     let gelesen = lies_modell_alles(&text);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.hinweise.is_empty(), "{:?}", gelesen.hinweise);
@@ -221,11 +219,11 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
         netz.schreibe(Element::Groesse(netz.groesse_id(name).unwrap()))
             .unwrap()
     };
-    assert!(zeile("T").starts_with("anschluss T "), "{}", zeile("T"));
+    assert!(zeile("n").starts_with("anschluss n "), "{}", zeile("n"));
     assert!(zeile("d1").starts_with("groesse d1 "), "{}", zeile("d1"));
     let wieder = format!(
         "baustein B\n    {}\n    {}\nende\n",
-        zeile("T"),
+        zeile("n"),
         zeile("d1")
     );
     let gelesen = lies_modell_alles(&wieder);
@@ -233,7 +231,7 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     let wieder = gelesen.modell.unwrap();
     let b = wieder.baustein(wieder.baustein_id("B").unwrap()).unwrap();
     let liste: Vec<_> = b.anschluesse().map(|(_, g)| g.name()).collect();
-    assert_eq!(liste, ["T"]);
+    assert_eq!(liste, ["n"]);
     // Formatieren zweimal ist gleich einmal und lässt die Anschlüsse stehen.
     let einmal = Quelltext::lies(&text).formatiert().text;
     assert_eq!(Quelltext::lies(&einmal).formatiert().text, einmal);
