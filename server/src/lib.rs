@@ -30,6 +30,7 @@ mod eingebettet {
 }
 
 pub mod platte;
+pub mod seitenfaden;
 
 /// Liest den Modellordner (auch Unterordner) in einen [`Ordner`], der auf die Platte
 /// schreibt. Eine unlesbare Datei wird als solche geführt und verhindert den Start nicht.
@@ -70,7 +71,7 @@ pub fn anwendung(ordner: Arc<Ordner>, optionen: LeptosOptions) -> Router {
     let routen = generate_route_list(App);
     let pruefung = Arc::clone(&ordner);
     let kontext = move || provide_context(Arc::clone(&ordner));
-    Router::new()
+    let wege = Router::new()
         .route("/pkg/{datei}", get(statisch))
         .route("/editor.js", get(editor))
         .leptos_routes_with_context(&optionen, routen, kontext, {
@@ -83,8 +84,18 @@ pub fn anwendung(ordner: Arc<Ordner>, optionen: LeptosOptions) -> Router {
                 let bestand = pruefung.bestand();
                 async move { unbekanntes_modell(&bestand, anfrage, weiter).await }
             },
-        ))
-        .with_state(optionen)
+        ));
+    // Seiten auf einem eigenen Faden zeichnen (siehe `seitenfaden`); ohne ihn wie bisher.
+    let wege = match seitenfaden::Seitenfaden::starte() {
+        Ok(faden) => wege.layer(middleware::from_fn(
+            move |anfrage: Request, weiter: Next| faden.clone().leite(anfrage, weiter),
+        )),
+        Err(fehler) => {
+            eprintln!("Seitenfaden nicht gestartet, Seiten werden mehrfädig gezeichnet: {fehler}");
+            wege
+        }
+    };
+    wege.with_state(optionen)
 }
 
 /// `/modell/<name>` und `/modell/<name>/abgleich` mit einem (prozentkodierten) Namen, den der Bestand nicht führt, antwortet mit 404. Die
