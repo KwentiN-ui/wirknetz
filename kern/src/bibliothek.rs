@@ -32,6 +32,14 @@ pub trait Quelle {
     /// Der Text der Datei unter `pfad` (relativ zum Ordner der gelesenen Datei, mit `/`);
     /// `None`, wenn es sie nicht gibt oder sie nicht lesbar ist.
     fn text(&self, pfad: &str) -> Option<String>;
+
+    /// Die Pfade aller `.wn`-Dateien, die die Quelle kennt (wie bei [`Quelle::text`]
+    /// relativ zum Ordner der gelesenen Datei, mit `/`), für Vorschläge hinter `nutze` und
+    /// Korrekturen eines unbekannten Pfads. Eine Quelle, die ihre Dateien nicht aufzählen
+    /// kann, gibt keine.
+    fn pfade(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Eine Quelle ohne Dateien: Jede `nutze`-Zeile nennt eine fehlende Datei.
@@ -47,11 +55,21 @@ impl<S: std::hash::BuildHasher> Quelle for HashMap<String, String, S> {
     fn text(&self, pfad: &str) -> Option<String> {
         self.get(pfad).cloned()
     }
+
+    fn pfade(&self) -> Vec<String> {
+        let mut pfade: Vec<String> = self.keys().cloned().collect();
+        pfade.sort();
+        pfade
+    }
 }
 
 impl Quelle for BTreeMap<String, String> {
     fn text(&self, pfad: &str) -> Option<String> {
         self.get(pfad).cloned()
+    }
+
+    fn pfade(&self) -> Vec<String> {
+        self.keys().cloned().collect()
     }
 }
 
@@ -312,6 +330,14 @@ pub(crate) struct Verbund<'q>(pub(crate) &'q dyn Quelle, pub(crate) &'q dyn Quel
 impl Quelle for Verbund<'_> {
     fn text(&self, pfad: &str) -> Option<String> {
         self.0.text(pfad).or_else(|| self.1.text(pfad))
+    }
+
+    fn pfade(&self) -> Vec<String> {
+        let mut pfade = self.0.pfade();
+        pfade.extend(self.1.pfade());
+        pfade.sort();
+        pfade.dedup();
+        pfade
     }
 }
 

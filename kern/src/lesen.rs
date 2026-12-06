@@ -90,6 +90,29 @@ pub const SCHREIBWEISEN: [(&str, &str); 7] = [
     ("ueber", "über"),
 ];
 
+/// Die Schlüsselwörter, mit denen eine Zeile beginnen kann (Schreibweise ohne Umlaut), in
+/// der Reihenfolge, in der Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser
+/// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
+/// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
+/// dazu mit `wenn`, `je`, `bis` oder `sonst`.
+pub const ZEILENANFAENGE: [&str; 15] = [
+    "groesse",
+    "auswahl",
+    "katalog",
+    "block",
+    "faelle",
+    "stufen",
+    "kennlinie",
+    "teil",
+    "punkt",
+    "daten",
+    "unschaerfe",
+    "zeile",
+    "nutze",
+    "baustein",
+    "ende",
+];
+
 /// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
 pub(crate) fn normalform(wort: &str) -> &str {
     SCHREIBWEISEN
@@ -339,10 +362,14 @@ impl fmt::Display for LeseUrsache {
     #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnbekannteZeile { wort } => write!(
-                f,
-                "\"{wort}\": Zeile muss mit groesse, auswahl, katalog, block, faelle, stufen, kennlinie, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
-            ),
+            Self::UnbekannteZeile { wort } => {
+                let (letzter, davor) = ZEILENANFAENGE.split_last().unwrap_or((&"", &[]));
+                write!(
+                    f,
+                    "\"{wort}\": Zeile muss mit {} oder {letzter} beginnen",
+                    davor.join(", ")
+                )
+            }
             Self::FallblockLeer { name } => write!(
                 f,
                 "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit wenn, bis oder sonst"
