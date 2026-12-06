@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
-use crate::bibliothek::{Fehlend, Quelle, lade, loese_auf};
+use crate::bibliothek::{Fehlend, Quelle, lade_in, loese_auf, ordner_von};
 use crate::bild::{BILD, Bildart};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
@@ -503,26 +503,6 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
     woerter
 }
 
-/// Eine Quelle, deren Pfade unter einem Ordner liegen.
-struct Unter<'q> {
-    ordner: &'q str,
-    quelle: &'q dyn Quelle,
-}
-
-fn unter(ordner: &str, pfad: &str) -> String {
-    if ordner.is_empty() {
-        pfad.to_owned()
-    } else {
-        format!("{ordner}/{pfad}")
-    }
-}
-
-impl Quelle for Unter<'_> {
-    fn text(&self, pfad: &str) -> Option<String> {
-        self.quelle.text(&unter(self.ordner, pfad))
-    }
-}
-
 impl Quelltext {
     /// Das Verzeichnis der Namen dieses Quelltexts mit den beim Lesen geladenen Dateien.
     #[must_use]
@@ -534,11 +514,12 @@ impl Quelltext {
 impl Verzeichnis {
     /// Das Verzeichnis eines Texts. `pfad` ist der Pfad der Datei unter dem Ordner, auf
     /// den sich `quelle` bezieht (leer, wenn die Datei in diesem Ordner liegt und ihr Name
-    /// keine Rolle spielt); ihre `nutze`-Zeilen gelten relativ zu ihrem eigenen Ordner.
+    /// keine Rolle spielt); ihre `nutze`-Zeilen gelten relativ zu ihrem eigenen Ordner und
+    /// dürfen mit `..` bis zur Wurzel der Quelle führen. Alle Pfade des Verzeichnisses
+    /// zählen ab dieser Wurzel.
     #[must_use]
     pub fn neu(pfad: &str, text: &str, quelle: &dyn Quelle) -> Self {
-        let ordner = pfad.rsplit_once('/').map_or("", |(o, _)| o);
-        let ladung = lade(text, &Unter { ordner, quelle }, Fehlend::Fehlt);
+        let ladung = lade_in(text, pfad, quelle, Fehlend::Fehlt);
         let mut v = Self {
             dateien: ladung
                 .dateien
@@ -548,7 +529,7 @@ impl Verzeichnis {
                     if i == 0 {
                         pfad.to_owned()
                     } else {
-                        unter(ordner, &d.pfad)
+                        d.pfad.clone()
                     }
                 })
                 .collect(),
@@ -590,7 +571,7 @@ impl Verzeichnis {
                 v.sammle(nummer, &datei.text);
             }
         }
-        v.verweise(text, ordner);
+        v.verweise(text, &ordner_von(pfad));
         v.vorkommen
             .sort_by_key(|v| (v.stelle.zeile, v.stelle.spalte));
         // Vorkommen je Eintrag, durch Zählen geordnet.
@@ -1063,7 +1044,7 @@ impl Verzeichnis {
 
     /// Zweiter Durchgang über die gelesene Datei: jedes Vorkommen eines Namens.
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
-    fn verweise(&mut self, text: &str, ordner: &str) {
+    fn verweise(&mut self, text: &str, ordner: &[&str]) {
         let mut aktuell = Some(0);
         // Der Katalog oder die Auswahl hinter `je`, deren Werte die Zeilen nennen.
         let mut auswahl: Option<usize> = None;
@@ -1136,10 +1117,9 @@ impl Verzeichnis {
                 }
                 "nutze" => {
                     let geschrieben = kopfname_stueck(Elementart::Nutze, z.rest);
-                    let Ok(pfad) = loese_auf(&[], geschrieben) else {
+                    let Ok(pfad) = loese_auf(ordner, geschrieben) else {
                         continue;
                     };
-                    let pfad = unter(ordner, &pfad);
                     let e = if let Some(e) = self.dateiziele.get(&pfad) {
                         *e
                     } else {

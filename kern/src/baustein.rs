@@ -412,6 +412,12 @@ pub(crate) fn gliedere<'a>(
     let mut im_bild: Option<(Zeile<'a>, bool)> = None;
     for zeile in zeilen {
         let wort_normal = normalform(zeile.wort);
+        if im_bild.is_none() && wort_normal == BILD && zeile.rest.starts_with(':') {
+            // Gemeint ist eine Zeile namens `bild` (etwa in einem Katalog), kein Abschnitt:
+            // ein Fehler an der Zeile, und was folgt, wird gelesen wie ohne sie.
+            sammler.melde(roh(zeile.wort, BildFehler::AlsName))?;
+            continue;
+        }
         if im_bild.is_some() || wort_normal == BILD {
             let bild = match &mut offen {
                 Some((baustein, _)) => {

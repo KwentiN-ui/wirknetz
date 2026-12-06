@@ -6,16 +6,17 @@
     reason = "Tests: Abbruch bei verletzter Annahme"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use wirknetz_kern::bild::{Hinweisursache, Ort as Bildort};
+use wirknetz_kern::bild::{Bildort, Hinweisursache};
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::gliederung::Eintragsart;
 use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Lagewunsch, Quelltext, Umbenennung};
 use wirknetz_kern::textstelle::Textort;
-use wirknetz_kern::verzeichnis::Auskunft;
+use wirknetz_kern::umbenennen::benenne_um;
+use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsort;
 use wirknetz_kern::{
     Art, Belegung, BildFehler, Bildart, Bildelement, Fehlerart, Frage, Groesse, LeseUrsache,
@@ -244,6 +245,17 @@ fn hinweise_und_fehler_des_abschnitts() {
     assert!(gelesen.fehler.iter().all(|f| f.art == Fehlerart::Eigen));
     assert!(gelesen.fehler.len() == 4, "{ursachen:?}");
     assert!(gelesen.modell.unwrap().groesse_id("a").is_some());
+
+    // `bild` als Name: `bild:` ist eine gewöhnliche Katalogzeile; mit Leerzeichen vor dem
+    // Doppelpunkt nennt ein einziger Fehler das Schlüsselwort, ohne Folgefehler.
+    let gelesen = lies_modell_alles("groesse s [1]\nkatalog W: s\n  bild: 1\n  B: 3\n");
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let gelesen = lies_modell_alles("groesse s [1]\nkatalog W: s\n  bild : 1\n  B: 3\n");
+    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
+    let fehler = &gelesen.fehler[0];
+    assert_eq!(fehler.stelle.zeile, 3);
+    assert_eq!(fehler.ursache, LeseUrsache::Bild(BildFehler::AlsName));
+    assert!(fehler.to_string().contains("Schlüsselwort"));
 }
 
 #[test]
@@ -390,6 +402,16 @@ fn entfernen_und_umbenennen_fuehren_die_lagezeile_mit() {
     };
     assert_eq!(a.name, "Umfangskraft");
     assert!(a.verwendungen.iter().any(|s| s.zeile == zeile));
+    let dateien = BTreeMap::from([("modell.wn".to_owned(), text.clone())]);
+    let Auskunft::Name(a) =
+        Verzeichnis::neu("modell.wn", &text, &dateien).auskunft(Textort { zeile, spalte: 16 })
+    else {
+        panic!("kein Name in der Lagezeile");
+    };
+    let umbenannt = benenne_um(&dateien, &a.ziel, "Kraft").unwrap();
+    let neu = &umbenannt.dateien[0].text;
+    assert!(neu.contains("        block Kraft: 200, 480\n"), "{neu}");
+    assert!(lies_modell_alles(neu).hinweise.is_empty());
     // Der Abschnitt als Ganzes ist ein Stück und ein Eintrag der Gliederung.
     let q = Quelltext::lies(&text);
     let gliederung = q.gliederung();
@@ -497,6 +519,16 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
         rechts: "n2".into(),
     };
     assert!(q.fuege_entwurf_ein(None, &nachweis, None).is_err());
+    // Eine unlesbare Seite: Fehler, nichts wird eingefügt.
+    let unlesbar = Entwurf::Nachweis {
+        name: "Grenze".into(),
+        links: "n2 +".into(),
+        rechts: "(s1.n".into(),
+    };
+    assert!(matches!(
+        q.fuege_entwurf_ein(None, &unlesbar, Some(ort(1, 1))),
+        Err(Aenderungsfehler::Lesen(_))
+    ));
     assert_eq!(q.schreibe(), vorher);
     // Nachweis und Teil auf der obersten Ebene; Inhalt des Blocks für das Heben.
     let nachweis = Entwurf::Nachweis {

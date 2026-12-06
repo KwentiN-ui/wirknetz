@@ -7,7 +7,7 @@ use super::{
     gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
-use crate::bild::Ort;
+use crate::bild::Bildort;
 use crate::entwurf::{Blockinhalt, Entwurf};
 use crate::lesen::{erstes_wort, ist_schluesselwort, normalform, ohne_kommentar};
 use crate::modell::{Wissensform, pruefe_groessenname};
@@ -32,7 +32,7 @@ impl Quelltext {
         &mut self,
         ebene: Option<&str>,
         entwurf: &Entwurf,
-        ort: Option<Ort>,
+        ort: Option<Bildort>,
     ) -> Result<Platz, Aenderungsfehler> {
         let gefunden = self.ebene(ebene)?;
         let baustein = gefunden.as_ref().map(|(n, _)| n.clone());
