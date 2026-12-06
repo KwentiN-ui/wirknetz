@@ -90,6 +90,29 @@ pub const SCHREIBWEISEN: [(&str, &str); 7] = [
     ("ueber", "über"),
 ];
 
+/// Die Schlüsselwörter, mit denen eine Zeile beginnen kann (Schreibweise ohne Umlaut), in
+/// der Reihenfolge, in der Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser
+/// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
+/// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
+/// dazu mit `wenn`, `je`, `bis` oder `sonst`.
+pub const ZEILENANFAENGE: [&str; 15] = [
+    "groesse",
+    "auswahl",
+    "katalog",
+    "block",
+    "faelle",
+    "stufen",
+    "kennlinie",
+    "teil",
+    "punkt",
+    "daten",
+    "unschaerfe",
+    "zeile",
+    "nutze",
+    "baustein",
+    "ende",
+];
+
 /// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
 pub(crate) fn normalform(wort: &str) -> &str {
     SCHREIBWEISEN
@@ -339,10 +362,14 @@ impl fmt::Display for LeseUrsache {
     #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnbekannteZeile { wort } => write!(
-                f,
-                "\"{wort}\": Zeile muss mit groesse, auswahl, katalog, block, faelle, stufen, kennlinie, teil, punkt, daten, unschaerfe, zeile, baustein oder ende beginnen"
-            ),
+            Self::UnbekannteZeile { wort } => {
+                let (letzter, davor) = ZEILENANFAENGE.split_last().unwrap_or((&"", &[]));
+                write!(
+                    f,
+                    "\"{wort}\": Zeile muss mit {} oder {letzter} beginnen",
+                    davor.join(", ")
+                )
+            }
             Self::FallblockLeer { name } => write!(
                 f,
                 "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit wenn, bis oder sonst"
@@ -796,7 +823,7 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
 /// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `nutze`-Zeilen zuerst. Den
 /// Pfad zur Datei eines Fehlers nennt [`lies_modell_alles_mit`].
 pub fn lies_modell_mit(text: &str, quelle: &dyn Quelle) -> Result<Modell, LeseFehler> {
-    let Gelesen { modell, fehler, .. } = lies(text, quelle, Modus::Erster, Fehlend::Fehlt);
+    let Gelesen { modell, fehler, .. } = lies(text, "", quelle, Modus::Erster, Fehlend::Fehlt);
     match (fehler.into_iter().next(), modell) {
         (None, Some(modell)) => Ok(modell),
         (Some(fehler), _) => Err(fehler),
@@ -837,8 +864,19 @@ pub(crate) fn lies_modell_alles_gehalten(text: &str, quelle: &dyn Quelle) -> Gel
     lies_alles(text, quelle, Fehlend::NichtGeladen)
 }
 
+/// Wie [`lies_modell_alles_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel von
+/// `quelle`: Ihre `nutze`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
+/// [`Gelesen::dateien`] zählen ab der Wurzel.
+pub(crate) fn lies_modell_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
+    lies_alles_in(text, pfad, quelle, Fehlend::Fehlt)
+}
+
 fn lies_alles(text: &str, quelle: &dyn Quelle, fehlend: Fehlend) -> Gelesen {
-    let mut gelesen = lies(text, quelle, Modus::Alle, fehlend);
+    lies_alles_in(text, "", quelle, fehlend)
+}
+
+fn lies_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle, fehlend: Fehlend) -> Gelesen {
+    let mut gelesen = lies(text, pfad, quelle, Modus::Alle, fehlend);
     // Die Durchgänge des Lesers folgen nicht der Reihenfolge des Texts; ein Abbruch nach
     // zu vielen Fehlern bleibt zuletzt.
     let ende = match gelesen.fehler.last() {
@@ -850,8 +888,8 @@ fn lies_alles(text: &str, quelle: &dyn Quelle, fehlend: Fehlend) -> Gelesen {
     gelesen
 }
 
-fn lies(text: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehlend) -> Gelesen {
-    let ladung = bibliothek::lade(text, quelle, fehlend);
+fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehlend) -> Gelesen {
+    let ladung = bibliothek::lade_in(text, pfad, quelle, fehlend);
     let karten = Karten::neu(ladung.dateien.iter().map(|d| d.text.as_ref()));
     let mut sammler = Sammler::neu(&karten, modus);
     let modell = lies_mit(&ladung, &mut sammler).ok();

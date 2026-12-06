@@ -16,8 +16,11 @@ mod baustein;
 pub mod bestes;
 pub mod bibliothek;
 pub mod fall;
+pub mod formatieren;
+pub mod gliederung;
 pub mod id;
 pub mod kennlinie;
+pub mod korrektur;
 pub mod lesen;
 pub mod modell;
 pub mod quelltext;
@@ -26,7 +29,10 @@ pub mod rechnen;
 pub mod struktur;
 pub mod tendenz;
 pub mod textstelle;
+pub mod umbenennen;
 pub mod verlauf;
+pub mod verzeichnis;
+pub mod vorschlag;
 pub mod wahl;
 pub mod zusatz;
 
@@ -61,8 +67,8 @@ pub use id::{
 };
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
-    Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, lies_modell, lies_modell_alles,
-    lies_modell_alles_mit, lies_modell_mit,
+    Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, ZEILENANFAENGE, lies_modell,
+    lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
     Art, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
@@ -74,9 +80,13 @@ pub use rechengang::{
     Schritt, Term, Weg,
 };
 pub use rechnen::{
-    Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, loesungen_im_thread,
+    Abweichung, Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, Widerspruch,
+    loesungen_im_thread,
 };
-pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
+pub use struktur::{
+    Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,
+    UeberbestimmteStelle, Ueberschuss, Vorschlag,
+};
 pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilung, Tendenz};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,

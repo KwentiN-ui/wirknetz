@@ -32,6 +32,14 @@ pub trait Quelle {
     /// Der Text der Datei unter `pfad` (relativ zum Ordner der gelesenen Datei, mit `/`);
     /// `None`, wenn es sie nicht gibt oder sie nicht lesbar ist.
     fn text(&self, pfad: &str) -> Option<String>;
+
+    /// Die Pfade aller `.wn`-Dateien, die die Quelle kennt (wie bei [`Quelle::text`]
+    /// relativ zum Ordner der gelesenen Datei, mit `/`), für Vorschläge hinter `nutze` und
+    /// Korrekturen eines unbekannten Pfads. Eine Quelle, die ihre Dateien nicht aufzählen
+    /// kann, gibt keine.
+    fn pfade(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Eine Quelle ohne Dateien: Jede `nutze`-Zeile nennt eine fehlende Datei.
@@ -47,11 +55,21 @@ impl<S: std::hash::BuildHasher> Quelle for HashMap<String, String, S> {
     fn text(&self, pfad: &str) -> Option<String> {
         self.get(pfad).cloned()
     }
+
+    fn pfade(&self) -> Vec<String> {
+        let mut pfade: Vec<String> = self.keys().cloned().collect();
+        pfade.sort();
+        pfade
+    }
 }
 
 impl Quelle for BTreeMap<String, String> {
     fn text(&self, pfad: &str) -> Option<String> {
         self.get(pfad).cloned()
+    }
+
+    fn pfade(&self) -> Vec<String> {
+        self.keys().cloned().collect()
     }
 }
 
@@ -258,14 +276,14 @@ fn in_anfuehrung(rest: &str) -> Option<&str> {
 }
 
 /// Ordner einer Datei als Teile ihres Pfads.
-fn ordner_von(pfad: &str) -> Vec<&str> {
+pub(crate) fn ordner_von(pfad: &str) -> Vec<&str> {
     let mut teile: Vec<&str> = pfad.split('/').collect();
     teile.pop();
     teile
 }
 
 /// Löst `pfad` gegen `ordner` auf.
-fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehler> {
+pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehler> {
     let ungueltig = || NutzeFehler::UngueltigerPfad {
         pfad: pfad.to_owned(),
     };
@@ -288,6 +306,22 @@ fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehler> {
         return Err(ungueltig());
     }
     Ok(teile.join("/"))
+}
+
+/// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `nutze`
+/// schreibt: ohne den gemeinsamen Anfang, mit `../` für jeden Ordner, den sie verlässt.
+pub(crate) fn relativ(ordner: &[&str], pfad: &str) -> String {
+    let teile: Vec<&str> = pfad.split('/').collect();
+    let gemeinsam = ordner
+        .iter()
+        .zip(teile.iter().take(teile.len().saturating_sub(1)))
+        .take_while(|(a, b)| a == b)
+        .count();
+    let hoch = ordner.len().saturating_sub(gemeinsam);
+    std::iter::repeat_n("..", hoch)
+        .chain(teile.into_iter().skip(gemeinsam))
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -313,11 +347,31 @@ impl Quelle for Verbund<'_> {
     fn text(&self, pfad: &str) -> Option<String> {
         self.0.text(pfad).or_else(|| self.1.text(pfad))
     }
+
+    fn pfade(&self) -> Vec<String> {
+        let mut pfade = self.0.pfade();
+        pfade.extend(self.1.pfade());
+        pfade.sort();
+        pfade.dedup();
+        pfade
+    }
 }
 
 /// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
 /// geladen; Kreise und fehlende Dateien kommen als Fehler mit.
 pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> Ladung<'t> {
+    lade_in(text, "", quelle, fehlend)
+}
+
+/// Wie [`lade`] für eine gelesene Datei mit dem Pfad `pfad` unter der Wurzel von `quelle`:
+/// Ihre `nutze`-Zeilen gelten relativ zu ihrem Ordner, und alle Pfade der Ladung zählen ab
+/// der Wurzel. Ohne Pfad liegt die Datei in der Wurzel.
+pub(crate) fn lade_in<'t>(
+    text: &'t str,
+    pfad: &str,
+    quelle: &dyn Quelle,
+    fehlend: Fehlend,
+) -> Ladung<'t> {
     let mut ladung = Ladung {
         dateien: vec![Geladen {
             pfad: String::new(),
@@ -328,9 +382,13 @@ pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> 
         fehler: Vec::new(),
     };
     let mut nummern: HashMap<String, usize> = HashMap::new();
+    if !pfad.is_empty() {
+        nummern.insert(pfad.to_owned(), 0);
+    }
     let mut farben = vec![Farbe::Offen];
     // Tiefensuche ohne Rekursion: Datei, ihre Verweise und der nächste.
-    let mut stapel: Vec<(usize, Vec<Verweis>, usize)> = vec![(0, verweise(text, &[]), 0)];
+    let mut stapel: Vec<(usize, Vec<Verweis>, usize)> =
+        vec![(0, verweise(text, &ordner_von(pfad)), 0)];
     while let Some((datei, liste, naechster)) = stapel.last_mut() {
         let datei = *datei;
         let Some(verweis) = liste.get(*naechster) else {
@@ -415,6 +473,11 @@ mod tests {
                 pfad: "../../../c.wn".into()
             })
         );
+        assert_eq!(relativ(&ordner, "a/b/c.wn"), "c.wn");
+        assert_eq!(relativ(&ordner, "a/c.wn"), "../c.wn");
+        assert_eq!(relativ(&ordner, "c.wn"), "../../c.wn");
+        assert_eq!(relativ(&ordner, "a/b/d/c.wn"), "d/c.wn");
+        assert_eq!(relativ(&[], "d/c.wn"), "d/c.wn");
         for falsch in ["/c.wn", "a\\c.wn", "C:/c.wn", "", ".."] {
             assert!(loese_auf(&[], falsch).is_err(), "{falsch}");
         }

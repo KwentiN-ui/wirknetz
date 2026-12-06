@@ -1,0 +1,849 @@
+//! Der kanonische Text einer `.wn`-Datei.
+//!
+//! [`Quelltext::formatiert`] gibt den formatierten Text der ganzen Datei, ohne den
+//! Quelltext zu ändern. Die Regeln sind fest:
+//! - Einrückung vier Leerzeichen je Ebene: in `baustein … ende` und für die Zeilen unter
+//!   `katalog`, `faelle`, `stufen` und `kennlinie`.
+//! - Ein Leerzeichen um `=`, die Vergleiche, zweistelliges `+` und `-` und `|`, eines nach
+//!   jedem Komma; keines um `*`, `/`, `^`, innen an Klammern und nach einem Vorzeichen.
+//! - Aufeinanderfolgende `groesse`-Zeilen stehen in Spalten (Name, Einheit, Art mit Bereich
+//!   und Wertemenge, Beschreibung), aufeinanderfolgende `block`-Zeilen und die Zeilen einer
+//!   Datenreihe ebenso hinter dem Doppelpunkt. Die Zeilen unter einem Kopf stehen in
+//!   Spalten.
+//! - Höchstens eine Leerzeile hintereinander, keine am Anfang und am Ende; kein Leerraum
+//!   am Zeilenende; die Datei endet mit genau einem Zeilenende.
+//!
+//! Erhalten bleiben die Reihenfolge der Stücke, jeder Kommentar, die Art der Zeilenenden,
+//! beide Schreibweisen der Schlüsselwörter und die Schreibweise von Namen, Zahlen und
+//! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
+//! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
+
+use crate::ausdruck::ist_kombinierend;
+use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
+use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
+use crate::textstelle::{Datei, Textort, Textspanne};
+
+/// Einrückung einer Ebene.
+pub const EINRUECKUNG: &str = "    ";
+
+/// Abstand zwischen zwei Spalten.
+const SPALTENABSTAND: usize = 2;
+
+/// Eine Ersetzung im alten Text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ersetzung {
+    /// Das ersetzte Stück des alten Texts.
+    pub spanne: Textspanne,
+    /// Der Text an seiner Stelle.
+    pub text: String,
+}
+
+/// Ein formatierter Text und der Weg dorthin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Formatiert {
+    /// Der neue Text.
+    pub text: String,
+    /// Die Ersetzungen, die aus dem alten Text den neuen machen: aufsteigend, ohne
+    /// Überlappung, alle Stellen im alten Text. In einer Zeile ist es das kleinste Stück,
+    /// das sich ändert; ein Stück, dessen Zeilenzahl sich ändert, ist eine Ersetzung.
+    pub ersetzungen: Vec<Ersetzung>,
+}
+
+impl Quelltext {
+    /// Der formatierte Text der Datei, siehe [`crate::formatieren`]. Liest dafür das
+    /// Modell, um Stücke mit Lesefehler zu erkennen; wer die Fehler schon hat, nimmt
+    /// [`Quelltext::formatiert_bei`].
+    #[must_use]
+    pub fn formatiert(&self) -> Formatiert {
+        self.formatiert_bei(&self.modell().fehler)
+    }
+
+    /// Wie [`Quelltext::formatiert`] mit den schon gelesenen Fehlern dieses Quelltexts
+    /// ([`crate::Gelesen::fehler`]). Linear in der Länge des Texts.
+    #[must_use]
+    pub fn formatiert_bei(&self, fehler: &[LeseFehler]) -> Formatiert {
+        let neu = self.neue_stuecke(fehler);
+        let mut text = String::with_capacity(neu.iter().map(String::len).sum());
+        for stueck in &neu {
+            text.push_str(stueck);
+        }
+        let mut ersetzungen = Vec::new();
+        let mut zeile = 1;
+        for (alt, neu) in self.stuecke().iter().zip(&neu) {
+            ersetze(alt.text(), neu, zeile, &mut ersetzungen);
+            zeile += alt.text().matches('\n').count();
+        }
+        Formatiert { text, ersetzungen }
+    }
+
+    /// Der formatierte Text des Stücks an `platz`, so wie er in der formatierten Datei
+    /// steht (Spalten richten sich nach den Nachbarn; eine überzählige Leerzeile wird
+    /// leer). Die Ersetzungen zählen im Text der ganzen Datei. `None` ohne Stück an dem
+    /// Platz.
+    #[must_use]
+    pub fn formatiert_stueck(&self, platz: Platz) -> Option<Formatiert> {
+        self.formatiert_stueck_bei(platz, &self.modell().fehler)
+    }
+
+    /// Wie [`Quelltext::formatiert_stueck`] mit den schon gelesenen Fehlern.
+    #[must_use]
+    pub fn formatiert_stueck_bei(&self, platz: Platz, fehler: &[LeseFehler]) -> Option<Formatiert> {
+        let alt = self.stueck(platz)?;
+        let text = self.neue_stuecke(fehler).into_iter().nth(platz.nummer())?;
+        let zeile = 1 + self
+            .stuecke()
+            .iter()
+            .take(platz.nummer())
+            .map(|s| s.text().matches('\n').count())
+            .sum::<usize>();
+        let mut ersetzungen = Vec::new();
+        ersetze(alt.text(), &text, zeile, &mut ersetzungen);
+        Some(Formatiert { text, ersetzungen })
+    }
+
+    /// Je Stück sein neuer Text.
+    fn neue_stuecke(&self, fehler: &[LeseFehler]) -> Vec<String> {
+        let zeilenende = match self.zeilenende() {
+            "" => "\n",
+            ende => ende,
+        };
+        let stuecke = self.stuecke();
+        let kaputt = self.mit_fehler(fehler);
+        // Form und Tiefe je Stück.
+        let mut formen = Vec::with_capacity(stuecke.len());
+        let mut im_baustein = false;
+        for (stueck, kaputt) in stuecke.iter().zip(&kaputt) {
+            let (form, tiefe) = match stueck.art() {
+                Stueckart::Leerzeile => (Form::Leer, 0),
+                Stueckart::Kommentar => (
+                    Form::Zeilen(vec![Zeile::kommentar(0, stueck.text().trim())]),
+                    usize::from(im_baustein),
+                ),
+                Stueckart::Element(schluessel) => {
+                    let tiefe = match schluessel.art {
+                        Elementart::Baustein => {
+                            im_baustein = true;
+                            0
+                        }
+                        Elementart::Ende => {
+                            im_baustein = false;
+                            0
+                        }
+                        _ => usize::from(schluessel.baustein.is_some()),
+                    };
+                    let form = if *kaputt {
+                        Form::Wie
+                    } else {
+                        forme(stueck.text())
+                    };
+                    (form, tiefe)
+                }
+            };
+            formen.push((form, tiefe));
+        }
+        // Text je Stück; Gruppen gleicher Art stehen in Spalten.
+        let mut neu: Vec<String> = Vec::with_capacity(stuecke.len());
+        let mut i = 0;
+        while let Some((form, tiefe)) = formen.get(i) {
+            let gruppe = formen
+                .get(i..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|(f, t)| t == tiefe && f.gruppe() == form.gruppe())
+                .count()
+                .max(1);
+            let gruppe = if form.gruppe() == Gruppe::Keine {
+                1
+            } else {
+                gruppe
+            };
+            let glieder = formen.get(i..i + gruppe).unwrap_or_default();
+            let breiten = spaltenbreiten(glieder.iter().map(|(f, _)| f));
+            for ((form, tiefe), stueck) in glieder.iter().zip(stuecke.get(i..).unwrap_or_default())
+            {
+                neu.push(form.text(*tiefe, &breiten, stueck.text(), zeilenende));
+            }
+            i += gruppe;
+        }
+        // Leerzeilen: keine am Anfang, höchstens eine hintereinander, keine am Ende.
+        let mut davor_leer = true;
+        for ((form, _), text) in formen.iter().zip(&mut neu) {
+            let leer = matches!(form, Form::Leer);
+            if leer && davor_leer {
+                text.clear();
+            }
+            davor_leer = leer;
+        }
+        for ((form, _), text) in formen.iter().zip(&mut neu).rev() {
+            if !matches!(form, Form::Leer) {
+                break;
+            }
+            text.clear();
+        }
+        if let Some(letztes) = neu.iter_mut().rev().find(|t| !t.is_empty())
+            && !letztes.ends_with('\n')
+        {
+            letztes.push_str(zeilenende);
+        }
+        neu
+    }
+
+    /// Je Stück, ob in ihm ein eigener Lesefehler der Datei liegt.
+    fn mit_fehler(&self, fehler: &[LeseFehler]) -> Vec<bool> {
+        let stuecke = self.stuecke();
+        let mut erste = Vec::with_capacity(stuecke.len());
+        let mut zeile = 1;
+        for stueck in stuecke {
+            erste.push(zeile);
+            zeile += stueck.text().matches('\n').count();
+        }
+        let mut kaputt = vec![false; stuecke.len()];
+        for f in fehler {
+            if f.stelle.datei != Datei::HAUPT || f.art != Fehlerart::Eigen {
+                continue;
+            }
+            let platz = erste.partition_point(|&e| e <= f.stelle.zeile);
+            if let Some(k) = platz.checked_sub(1).and_then(|p| kaputt.get_mut(p)) {
+                *k = true;
+            }
+        }
+        kaputt
+    }
+}
+
+/// Vermerkt die Ersetzungen, die aus `alt` (ab Zeile `zeile`) `neu` machen.
+fn ersetze(alt: &str, neu: &str, zeile: usize, ersetzungen: &mut Vec<Ersetzung>) {
+    if alt == neu {
+        return;
+    }
+    let alte: Vec<&str> = alt.split_inclusive('\n').collect();
+    let neue: Vec<&str> = neu.split_inclusive('\n').collect();
+    if alte.len() == neue.len() {
+        for (k, (a, n)) in alte.iter().zip(&neue).enumerate() {
+            if a != n {
+                ersetzungen.push(in_zeile(a, n, zeile + k));
+            }
+        }
+        return;
+    }
+    let zeilen = alt.matches('\n').count();
+    let bis = if alt.ends_with('\n') {
+        Textort {
+            zeile: zeile + zeilen,
+            spalte: 1,
+        }
+    } else {
+        Textort {
+            zeile: zeile + zeilen,
+            spalte: alte.last().map_or(0, |z| z.chars().count()) + 1,
+        }
+    };
+    ersetzungen.push(Ersetzung {
+        spanne: Textspanne {
+            von: Textort { zeile, spalte: 1 },
+            bis,
+        },
+        text: neu.to_owned(),
+    });
+}
+
+/// Die kleinste Ersetzung, die aus der Zeile `alt` (mit Zeilenende) die Zeile `neu` macht.
+fn in_zeile(alt: &str, neu: &str, zeile: usize) -> Ersetzung {
+    let (a, n) = (alt.as_bytes(), neu.as_bytes());
+    let mut vorn = a.iter().zip(n).take_while(|(x, y)| x == y).count();
+    while !alt.is_char_boundary(vorn) {
+        vorn -= 1;
+    }
+    let mut hinten = a
+        .iter()
+        .rev()
+        .zip(n.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count()
+        .min(a.len().min(n.len()) - vorn);
+    while !alt.is_char_boundary(a.len() - hinten) {
+        hinten -= 1;
+    }
+    // Das Zeilenende `\n` ist das letzte Zeichen; ein Ort dahinter ist der Anfang der
+    // nächsten Zeile.
+    let inhalt = a.len() - usize::from(alt.ends_with('\n'));
+    let zeichen = |von: usize, bis: usize| alt.get(von..bis).map_or(0, |t| t.chars().count());
+    let ort = |byte: usize, spalte: usize| {
+        if byte > inhalt {
+            Textort {
+                zeile: zeile + 1,
+                spalte: 1,
+            }
+        } else {
+            Textort { zeile, spalte }
+        }
+    };
+    let bis = a.len() - hinten;
+    let spalte = zeichen(0, vorn) + 1;
+    Ersetzung {
+        spanne: Textspanne {
+            von: ort(vorn, spalte),
+            bis: ort(bis, spalte + zeichen(vorn, bis)),
+        },
+        text: neu
+            .get(vorn..n.len() - hinten)
+            .unwrap_or_default()
+            .to_owned(),
+    }
+}
+
+/// Eine fertige Zeile eines Stücks: Tiefe unter der des Stücks, Text und Kommentar am Ende.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Zeile {
+    tiefe: usize,
+    /// Die Zeile bis zum Doppelpunkt (oder ganz, ohne Zellen).
+    kopf: String,
+    /// Die Werte hinter dem Doppelpunkt, in Spalten.
+    zellen: Vec<String>,
+    kommentar: String,
+}
+
+impl Zeile {
+    fn kommentar(tiefe: usize, kommentar: &str) -> Self {
+        Self {
+            tiefe,
+            kopf: String::new(),
+            zellen: Vec::new(),
+            kommentar: kommentar.to_owned(),
+        }
+    }
+
+    fn ganz(tiefe: usize, text: String, kommentar: &str) -> Self {
+        Self {
+            tiefe,
+            kopf: text,
+            zellen: Vec::new(),
+            kommentar: kommentar.to_owned(),
+        }
+    }
+}
+
+/// Welche Stücke miteinander in Spalten stehen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gruppe {
+    Keine,
+    Groessen,
+    Bloecke,
+    Messungen,
+}
+
+/// Die Form eines Stücks vor dem Ausrichten.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Form {
+    /// Eine Leerzeile.
+    Leer,
+    /// Bleibt, wie es ist.
+    Wie,
+    /// Fertige Zeilen; die mit Zellen stehen untereinander in Spalten.
+    Zeilen(Vec<Zeile>),
+    /// Eine `groesse`-Zeile: Schlüsselwort, Name, Einheit, Mitte, Beschreibung.
+    Groesse([String; 5], String),
+    /// Eine `block`-Zeile: Kopf mit Doppelpunkt und Inhalt.
+    Block(Zeile),
+    /// Eine Zeile `zeile` oder `unschaerfe`: Kopf mit Doppelpunkt und Zellen.
+    Messung(Zeile),
+}
+
+/// Breiten der Spalten einer Gruppe, in Zeichen.
+#[derive(Debug, Default)]
+struct Breiten {
+    /// Schlüsselwort, Name, Einheit, Mitte einer `groesse`-Zeile.
+    groesse: [usize; 4],
+    kopf: usize,
+    zellen: Vec<usize>,
+}
+
+fn zeichen(text: &str) -> usize {
+    text.chars().count()
+}
+
+impl Breiten {
+    fn nimm(&mut self, zeile: &Zeile) {
+        if zeile.zellen.is_empty() {
+            return;
+        }
+        self.kopf = self.kopf.max(zeichen(&zeile.kopf));
+        if self.zellen.len() < zeile.zellen.len() {
+            self.zellen.resize(zeile.zellen.len(), 0);
+        }
+        for (breite, zelle) in self.zellen.iter_mut().zip(&zeile.zellen) {
+            *breite = (*breite).max(zeichen(zelle));
+        }
+    }
+}
+
+fn spaltenbreiten<'a>(formen: impl Iterator<Item = &'a Form>) -> Breiten {
+    let mut breiten = Breiten::default();
+    for form in formen {
+        match form {
+            Form::Groesse(spalten, _) => {
+                for (breite, spalte) in breiten.groesse.iter_mut().zip(spalten) {
+                    *breite = (*breite).max(zeichen(spalte));
+                }
+            }
+            Form::Block(zeile) | Form::Messung(zeile) => breiten.nimm(zeile),
+            Form::Zeilen(zeilen) => zeilen.iter().for_each(|z| breiten.nimm(z)),
+            Form::Leer | Form::Wie => {}
+        }
+    }
+    breiten
+}
+
+/// Hängt `text` an und füllt mit Leerzeichen auf `breite` Zeichen plus `abstand`.
+fn spalte(aus: &mut String, text: &str, breite: usize, abstand: usize) {
+    aus.push_str(text);
+    for _ in zeichen(text)..breite + abstand {
+        aus.push(' ');
+    }
+}
+
+/// Rückt eine neue Zeile ein.
+fn beginne(aus: &mut String, tiefe: usize) {
+    for _ in 0..tiefe {
+        aus.push_str(EINRUECKUNG);
+    }
+}
+
+/// Schließt die Zeile ab, die bei `anfang` beginnt und `tiefe` Ebenen eingerückt ist:
+/// kein Leerraum am Ende, der Kommentar mit zwei Leerzeichen Abstand hinter dem Inhalt
+/// (allein an der Einrückung), dann das Zeilenende.
+fn beende(aus: &mut String, anfang: usize, tiefe: usize, kommentar: &str, zeilenende: &str) {
+    let inhalt = aus.trim_end_matches(' ').len();
+    let einzug = anfang + tiefe * EINRUECKUNG.len();
+    if kommentar.is_empty() {
+        aus.truncate(inhalt.max(anfang));
+    } else {
+        if inhalt > einzug {
+            aus.truncate(inhalt);
+            aus.push_str("  ");
+        }
+        aus.push_str(kommentar);
+    }
+    aus.push_str(zeilenende);
+}
+
+impl Form {
+    fn gruppe(&self) -> Gruppe {
+        match self {
+            Self::Groesse(..) => Gruppe::Groessen,
+            Self::Block(_) => Gruppe::Bloecke,
+            Self::Messung(_) => Gruppe::Messungen,
+            Self::Leer | Self::Wie | Self::Zeilen(_) => Gruppe::Keine,
+        }
+    }
+
+    /// Der Text des Stücks mit Zeilenenden. `alt` ist sein bisheriger Text.
+    fn text(&self, tiefe: usize, breiten: &Breiten, alt: &str, zeilenende: &str) -> String {
+        let mut aus = String::with_capacity(alt.len() + 16);
+        let schreibe = |aus: &mut String, zeile: &Zeile| {
+            let anfang = aus.len();
+            beginne(aus, tiefe + zeile.tiefe);
+            if zeile.zellen.is_empty() {
+                aus.push_str(&zeile.kopf);
+            } else {
+                spalte(aus, &zeile.kopf, breiten.kopf, 1);
+                let letzte = zeile.zellen.len() - 1;
+                for (k, zelle) in zeile.zellen.iter().enumerate() {
+                    if k == letzte {
+                        aus.push_str(zelle);
+                    } else {
+                        let breite = breiten.zellen.get(k).copied().unwrap_or(0);
+                        spalte(aus, &format!("{zelle},"), breite + 1, 1);
+                    }
+                }
+            }
+            beende(
+                aus,
+                anfang,
+                tiefe + zeile.tiefe,
+                &zeile.kommentar,
+                zeilenende,
+            );
+        };
+        match self {
+            Self::Leer => aus.push_str(zeilenende),
+            Self::Wie => aus.push_str(alt),
+            Self::Zeilen(zeilen) => zeilen.iter().for_each(|z| schreibe(&mut aus, z)),
+            Self::Block(zeile) | Self::Messung(zeile) => schreibe(&mut aus, zeile),
+            Self::Groesse(spalten, kommentar) => {
+                let anfang = aus.len();
+                beginne(&mut aus, tiefe);
+                let [wort, name, einheit, mitte, beschreibung] = spalten;
+                let [b_wort, b_name, b_einheit, b_mitte] = breiten.groesse;
+                spalte(&mut aus, wort, b_wort, 1);
+                spalte(&mut aus, name, b_name, SPALTENABSTAND);
+                spalte(&mut aus, einheit, b_einheit, SPALTENABSTAND);
+                if b_mitte > 0 {
+                    spalte(&mut aus, mitte, b_mitte, SPALTENABSTAND);
+                }
+                aus.push_str(beschreibung);
+                beende(&mut aus, anfang, tiefe, kommentar, zeilenende);
+            }
+        }
+        aus
+    }
+}
+
+/// Eine Zeile ohne Zeilenende, geteilt in Inhalt (ohne Leerraum am Rand) und Kommentar.
+fn teile(zeile: &str) -> (&str, &str) {
+    let roh = zeile.trim_end_matches(['\n', '\r']);
+    let inhalt = ohne_kommentar(roh);
+    let kommentar = roh.get(inhalt.len()..).unwrap_or_default().trim_end();
+    (inhalt.trim(), kommentar)
+}
+
+fn woerter(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Die Einträge einer Liste, ohne Leerraum am Rand.
+fn eintraege(text: &str) -> Vec<String> {
+    text.split(',').map(|e| woerter(e.trim())).collect()
+}
+
+/// Bestimmt die Form eines Elements aus seinem Text.
+fn forme(text: &str) -> Form {
+    let mut zeilen = text.split_inclusive('\n');
+    let Some(erste) = zeilen.next() else {
+        return Form::Wie;
+    };
+    let (inhalt, kommentar) = teile(erste);
+    let (wort, rest) = erstes_wort(inhalt);
+    let art = normalform(wort);
+    // `Name: rest`, der Kopf mit Doppelpunkt.
+    let benannt = || {
+        let (name, nach) = rest.split_once(':')?;
+        let name = name.trim();
+        (!name.is_empty()).then(|| (format!("{wort} {name}:"), nach.trim()))
+    };
+    let einzeln = |kopf: String, zellen: Vec<String>| Zeile {
+        tiefe: 0,
+        kopf,
+        zellen,
+        kommentar: kommentar.to_owned(),
+    };
+    let ganz = |text: String| Form::Zeilen(vec![Zeile::ganz(0, text, kommentar)]);
+    let mit = |kopf: String, nach: String| {
+        if nach.is_empty() {
+            ganz(kopf)
+        } else {
+            ganz(format!("{kopf} {nach}"))
+        }
+    };
+    match art {
+        "groesse" => groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into())),
+        "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+            if nach.is_empty() {
+                ganz(kopf)
+            } else {
+                Form::Block(einzeln(kopf, vec![formel(nach)]))
+            }
+        }),
+        "zeile" | "unschaerfe" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+            Form::Messung(einzeln(kopf, eintraege(nach)))
+        }),
+        "auswahl" | "daten" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+            mit(kopf, eintraege(nach).join(", "))
+        }),
+        "punkt" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+            let werte: Vec<String> = nach.split(',').map(paar).collect();
+            mit(kopf, werte.join(", "))
+        }),
+        "teil" => benannt()
+            .and_then(|(kopf, nach)| Some(mit(kopf, teil(nach)?)))
+            .unwrap_or(Form::Wie),
+        "baustein" | "ende" | "nutze" => mit(wort.to_owned(), woerter(rest)),
+        "katalog" | "faelle" | "stufen" | "kennlinie" => benannt()
+            .and_then(|(kopf, nach)| {
+                let nach = match art {
+                    "katalog" => eintraege(nach).join(", "),
+                    _ => woerter(nach),
+                };
+                let mut fertig = vec![Zeile::ganz(
+                    0,
+                    if nach.is_empty() {
+                        kopf
+                    } else {
+                        format!("{kopf} {nach}")
+                    },
+                    kommentar,
+                )];
+                let mut davor_leer = false;
+                for zeile in zeilen {
+                    let (inhalt, kommentar) = teile(zeile);
+                    if inhalt.is_empty() {
+                        // Leerzeilen zwischen den Zeilen: höchstens eine.
+                        if kommentar.is_empty() && davor_leer {
+                            continue;
+                        }
+                        davor_leer = kommentar.is_empty();
+                        fertig.push(Zeile::kommentar(1, kommentar));
+                        continue;
+                    }
+                    davor_leer = false;
+                    let (vor, nach) = inhalt.split_once(':')?;
+                    let werte = match art {
+                        "stufen" if vor.trim() == "je" => eintraege(nach),
+                        "katalog" | "stufen" => nach.split(',').map(formel).collect(),
+                        _ => vec![formel(nach)],
+                    };
+                    let kopf = match art {
+                        "katalog" | "stufen" => woerter(vor),
+                        _ => formel(vor),
+                    };
+                    fertig.push(Zeile {
+                        tiefe: 1,
+                        kopf: format!("{kopf}:"),
+                        zellen: werte,
+                        kommentar: kommentar.to_owned(),
+                    });
+                }
+                Some(Form::Zeilen(fertig))
+            })
+            .unwrap_or(Form::Wie),
+        _ => Form::Wie,
+    }
+}
+
+/// Die Spalten einer `groesse`-Zeile: Schlüsselwort, Name, Einheit, Mitte (Art, Bereich,
+/// Wertemenge), Beschreibung.
+fn groesse(wort: &str, rest: &str) -> Option<[String; 5]> {
+    let (name, rest) = erstes_wort(rest);
+    if name.is_empty() {
+        return None;
+    }
+    let (einheit, rest) = rest.strip_prefix('[')?.split_once(']')?;
+    let (mitte, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    Some([
+        wort.to_owned(),
+        name.to_owned(),
+        format!("[{}]", einheit.trim()),
+        eintraege(mitte).join(", "),
+        beschreibung.trim().to_owned(),
+    ])
+}
+
+/// `a = b` mit je einem Leerzeichen; anderes ohne Leerraum am Rand.
+fn paar(text: &str) -> String {
+    match text.split_once('=') {
+        Some((links, rechts)) => format!("{} = {}", woerter(links), woerter(rechts)),
+        None => woerter(text),
+    }
+}
+
+/// Der Text einer `teil`-Zeile nach dem Doppelpunkt: `Baustein (innen = außen, ...)`.
+fn teil(text: &str) -> Option<String> {
+    let Some((baustein, klammer)) = text.split_once('(') else {
+        return Some(woerter(text));
+    };
+    let innen = klammer.trim_end().strip_suffix(')')?;
+    let paare: Vec<String> = if innen.trim().is_empty() {
+        Vec::new()
+    } else {
+        innen.split(',').map(paar).collect()
+    };
+    Some(format!("{} ({})", woerter(baustein), paare.join(", ")))
+}
+
+/// Art eines Zeichens oder Worts einer Formel, für den Leerraum davor und danach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marke {
+    /// Name, Zahl oder Schlüsselwort.
+    Wort,
+    Auf,
+    Zu,
+    Komma,
+    /// `=`, `<`, `<=`, `>`, `>=`.
+    Vergleich,
+    /// `|` einer Waage.
+    Strich,
+    /// Zweistelliges `+` oder `-`.
+    Plus,
+    /// `+` oder `-` als Vorzeichen.
+    Vorzeichen,
+    /// `*`, `/`, `^`.
+    Mal,
+    /// Jedes andere Zeichen: Der Leerraum um es bleibt, wie er ist.
+    Sonst,
+}
+
+/// Ob zwischen zwei Marken ein Leerzeichen steht. `leer`: ob im Text Leerraum stand.
+fn luecke(davor: Marke, danach: Marke, leer: bool) -> bool {
+    use Marke::{Auf, Komma, Mal, Plus, Sonst, Strich, Vergleich, Vorzeichen, Wort, Zu};
+    match (davor, danach) {
+        // Vor einer Klammer bleibt der Leerraum: `wenn (a` ist nicht `wenn(a`.
+        (Sonst, _) | (_, Sonst) | (Wort, Auf) => leer,
+        (_, Komma | Zu) | (Auf | Vorzeichen, _) => false,
+        (Komma | Vergleich | Strich | Plus, _)
+        | (_, Vergleich | Strich | Plus)
+        | (Wort | Zu, Wort | Auf | Vorzeichen) => true,
+        (Mal, _) | (_, Mal) => false,
+    }
+}
+
+/// Länge der Zahl am Anfang von `text` in Bytes, wie der Leser der Formeln sie liest.
+fn zahl_laenge(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let ziffern = |ab: usize| {
+        bytes
+            .get(ab..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
+    let mut ende = ziffern(0);
+    if bytes.get(ende) == Some(&b'.') {
+        ende += 1 + ziffern(ende + 1);
+    }
+    if matches!(bytes.get(ende), Some(b'e' | b'E')) {
+        let mut exponent = ende + 1;
+        if matches!(bytes.get(exponent), Some(b'+' | b'-')) {
+            exponent += 1;
+        }
+        let stellen = ziffern(exponent);
+        if stellen > 0 {
+            ende = exponent + stellen;
+        }
+    }
+    ende
+}
+
+/// Länge des Namens oder Pfads am Anfang von `text` in Bytes.
+fn name_laenge(text: &str) -> usize {
+    let mut ende = 0;
+    let mut zeichen = text.char_indices().peekable();
+    while let Some((i, z)) = zeichen.next() {
+        let weiter = z.is_alphanumeric()
+            || z == '_'
+            || ist_kombinierend(z)
+            || (z == '.' && zeichen.peek().is_some_and(|(_, n)| n.is_alphabetic()));
+        if !weiter {
+            break;
+        }
+        ende = i + z.len_utf8();
+    }
+    ende
+}
+
+/// Eine Formel, Bedingung oder Liste von Formeln mit dem Leerraum der Regeln. Namen,
+/// Zahlen und Zeichen bleiben, wie sie sind.
+fn formel(text: &str) -> String {
+    let mut aus = String::with_capacity(text.len() + 8);
+    let mut davor: Option<Marke> = None;
+    let mut rest = text;
+    loop {
+        let ohne = rest.trim_start();
+        let leer = ohne.len() != rest.len();
+        rest = ohne;
+        let mut zeichen = rest.chars();
+        let Some(z) = zeichen.next() else { break };
+        let danach = zeichen.next();
+        let (marke, laenge) = match z {
+            '0'..='9' => (Marke::Wort, zahl_laenge(rest)),
+            '.' if danach.is_some_and(|d| d.is_ascii_digit()) => (Marke::Wort, zahl_laenge(rest)),
+            _ if z.is_alphabetic() => (Marke::Wort, name_laenge(rest)),
+            '(' => (Marke::Auf, 1),
+            ')' => (Marke::Zu, 1),
+            ',' => (Marke::Komma, 1),
+            '|' => (Marke::Strich, 1),
+            '<' | '>' if danach == Some('=') => (Marke::Vergleich, 2),
+            '<' | '>' | '=' => (Marke::Vergleich, 1),
+            '+' | '-' | '\u{2212}' => {
+                let zweistellig = matches!(davor, Some(Marke::Wort | Marke::Zu | Marke::Sonst));
+                let marke = if zweistellig {
+                    Marke::Plus
+                } else {
+                    Marke::Vorzeichen
+                };
+                (marke, z.len_utf8())
+            }
+            '*' | '/' | '^' | '\u{b7}' | '\u{22c5}' => (Marke::Mal, z.len_utf8()),
+            _ => (Marke::Sonst, z.len_utf8()),
+        };
+        let laenge = laenge.max(z.len_utf8());
+        if let Some(davor) = davor
+            && luecke(davor, marke, leer)
+        {
+            aus.push(' ');
+        }
+        aus.push_str(rest.get(..laenge).unwrap_or_default());
+        rest = rest.get(laenge..).unwrap_or_default();
+        davor = Some(marke);
+    }
+    aus
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leerraum_in_formeln() {
+        for (roh, erwartet) in [
+            ("a=2*b", "a = 2*b"),
+            (
+                "x1  =xs/2+( 0.5 - xs / 2 )*ln( u )",
+                "x1 = xs/2 + (0.5 - xs/2)*ln(u)",
+            ),
+            ("k = - a ^ - 1 + 1e-5", "k = -a^-1 + 1e-5"),
+            ("sigH1<=sigHzul", "sigH1 <= sigHzul"),
+            ("waage I|h,t_w", "waage I | h, t_w"),
+            ("max(a , b)*-2", "max(a, b)*-2"),
+            (
+                "wenn (a+b) < 1 und W ist S235",
+                "wenn (a + b) < 1 und W ist S235",
+            ),
+            (
+                "s1.n/s1.u \u{2212} 2\u{b7}pi",
+                "s1.n/s1.u \u{2212} 2\u{b7}pi",
+            ),
+            ("235e6", "235e6"),
+        ] {
+            assert_eq!(formel(roh), erwartet, "{roh}");
+        }
+    }
+
+    #[test]
+    fn kleinste_ersetzung_in_der_zeile() {
+        let e = in_zeile("block B:  a=b\n", "block B: a = b\n", 3);
+        assert_eq!(
+            (e.spanne.von, e.spanne.bis, e.text.as_str()),
+            (
+                Textort {
+                    zeile: 3,
+                    spalte: 10
+                },
+                Textort {
+                    zeile: 3,
+                    spalte: 13
+                },
+                "a = "
+            )
+        );
+        let e = in_zeile("a\r\n", "a\n", 1);
+        assert_eq!(
+            e.spanne.von,
+            Textort {
+                zeile: 1,
+                spalte: 2
+            }
+        );
+        assert_eq!(
+            e.spanne.bis,
+            Textort {
+                zeile: 1,
+                spalte: 3
+            }
+        );
+        assert_eq!(e.text, "");
+        let e = in_zeile("a", "a\n", 7);
+        assert_eq!(e.spanne.von, e.spanne.bis);
+        assert_eq!(e.text, "\n");
+    }
+}

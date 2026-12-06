@@ -325,7 +325,7 @@ pub(crate) struct Gliederung<'a> {
 }
 
 /// Was in einem Baustein nicht stehen darf (Schreibweise ohne Umlaut).
-const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
+pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
     ["baustein", "punkt", "daten", "unschaerfe", "zeile", "nutze"];
 
 /// Teilt die Zeilen in Bausteine und den Rest. Prüft `baustein` und `ende`, doppelte

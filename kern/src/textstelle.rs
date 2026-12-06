@@ -61,6 +61,53 @@ pub struct Spanne {
     pub letzte: usize,
 }
 
+/// Ein Ort zwischen zwei Zeichen des Texts: vor dem Zeichen in dieser Zeile und Spalte.
+/// Zeile und Spalte ab 1, die Spalte in Zeichen wie bei [`Stelle`]. Die Spalte nach dem
+/// letzten Zeichen einer Zeile ist der Ort vor ihrem Zeilenende.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Textort {
+    /// Zeile, ab 1.
+    pub zeile: usize,
+    /// Spalte, ab 1, in Zeichen.
+    pub spalte: usize,
+}
+
+/// Ein Stück Text von einem Ort bis vor einen zweiten, auch über Zeilen hinweg. Sind beide
+/// gleich, ist es die Stelle zwischen zwei Zeichen (zum Einfügen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Textspanne {
+    /// Ort des ersten Zeichens.
+    pub von: Textort,
+    /// Ort nach dem letzten Zeichen.
+    pub bis: Textort,
+}
+
+impl From<Stelle> for Textspanne {
+    fn from(stelle: Stelle) -> Self {
+        Self {
+            von: Textort {
+                zeile: stelle.zeile,
+                spalte: stelle.spalte,
+            },
+            bis: Textort {
+                zeile: stelle.zeile,
+                spalte: stelle.spalte + stelle.laenge,
+            },
+        }
+    }
+}
+
+impl Stelle {
+    /// Ob der Ort in dieser Zeile auf dem Stück oder direkt an seinem Rand liegt (die
+    /// Schreibmarke hinter dem letzten Zeichen zählt dazu).
+    #[must_use]
+    pub fn trifft(&self, ort: Textort) -> bool {
+        self.zeile == ort.zeile
+            && self.spalte <= ort.spalte
+            && ort.spalte <= self.spalte + self.laenge
+    }
+}
+
 /// Herkunft eines Elements im Text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fundort {
