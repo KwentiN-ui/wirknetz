@@ -207,9 +207,14 @@ impl Fragestand {
         crate::verlauf::ziehen_verfolgen(erkunden);
         merke_gueltiges(frage, antwort, ergebnis, erkunden);
         // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
-        let letzter_fehler = Memo::new(move |_| match antwort.get() {
-            Some(Some(Ok(Err(f)))) => Some(f),
-            _ => None,
+        // Aus der eingetroffenen Antwort, nicht aus der Ressource: so sehen Server und
+        // Hydrieren denselben Stand (die erste Antwort sät ihn auf beiden Seiten).
+        let letzter_fehler = Memo::new(move |_| {
+            let f = frage.get();
+            erkunden.eingetroffen.with(|e| match e {
+                Some((g, Some(fehler))) if *g == f => Some(fehler.clone()),
+                _ => None,
+            })
         });
         // Die Werkzeuge zeigen immer die letzte gültige Antwort; scheitert die neue, bleibt
         // die alte blass stehen.
@@ -271,10 +276,16 @@ pub(crate) fn FrageTabelle() -> impl IntoView {
         erkunden,
         ..
     } = stand;
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
     view! {
         {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
         <Suspense fallback=|| view! { <p>"Lade …"</p> }>
             {move || Suspend::new(async move {
+                // Erst die erste Antwort säen: die Zeilen markieren ihren Fehler auf dem
+                // Server und beim Hydrieren gleich.
+                if let Some(st) = antwortstand {
+                    st.saeen(st.erste.await);
+                }
                 match stand.await {
                     None => ().into_any(),
                     Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -338,17 +349,28 @@ fn BildBereich(
     bild: Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>,
     bestes: crate::bestes::BestesStand,
 ) -> impl IntoView {
+    // Scheitert die Frage, bleibt das letzte Bild blass stehen.
+    let letztes = StoredValue::new(None::<protokoll::Blockbild>);
     view! {
         <Transition fallback=|| view! { <p>"Rechne …"</p> }>
             {move || Suspend::new(async move {
                 // Die Marken des Vorschlags gehören zur Gestalt des Bilds.
                 let _ = bestes.ergebnis.await;
                 match bild.await {
-                    Some(Ok(Ok(b))) => view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any(),
-                    None | Some(Err(_) | Ok(Err(_))) => view! {
-                        <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
+                    Some(Ok(Ok(b))) => {
+                        letztes.set_value(Some(b.clone()));
+                        view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any()
                     }
-                    .into_any(),
+                    None | Some(Err(_) | Ok(Err(_))) => match letztes.get_value() {
+                        Some(b) => view! {
+                            <div class="veraltet"><Blockbild modell=modell.get_untracked() bild=b/></div>
+                        }
+                        .into_any(),
+                        None => view! {
+                            <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
+                        }
+                        .into_any(),
+                    },
                 }
             })}
         </Transition>
@@ -524,10 +546,17 @@ fn FrageBereich(
             schreibe(&baue(), None, false);
         }
     };
+    // Bestes suchen öffnet rechts den Reiter mit dem Vorschlag.
+    let werkzeugwahl = use_context::<crate::werkzeuge::Werkzeugwahl>();
     let suchen = {
         let baue = baue.clone();
         let schreibe = schreibe.clone();
-        move |()| schreibe(&baue(), Some(&vorgabe()), true)
+        move |()| {
+            if let Some(w) = werkzeugwahl {
+                w.0.set(crate::werkzeuge::Werkzeug::Bestes);
+            }
+            schreibe(&baue(), Some(&vorgabe()), true);
+        }
     };
     // Live: jede Änderung an der Frage rechnet nach einer kurzen Pause neu, ohne Knopf.
     {
@@ -606,16 +635,21 @@ fn FrageBereich(
             neu_fragen.update(|n| *n += 1);
         });
     }
+    // Aufnehmen als gesucht; steht die Größe schon in der Frage, wird sie gesucht.
     let hinzufuegen = move |info: GroesseInfo| {
-        zeilen.update(|z| {
-            if !z.iter().any(|zeile| zeile.info.name == info.name) {
-                z.push(Zeile::neu(info, &Rolle::Gesucht));
-            }
+        let schon = zeilen.with_untracked(|z| {
+            z.iter()
+                .find(|zeile| zeile.info.name == info.name)
+                .map(|zeile| zeile.wahl.clone())
         });
+        match schon {
+            Some(wahl) => wahl.set(Wahl::Gesucht),
+            None => zeilen.update(|z| z.push(Zeile::neu(info, &Rolle::Gesucht))),
+        }
     };
     let punkt_uebernehmen = move |punkt: PunktInfo| {
         zeilen.update(|z| {
-            for pw in punkt.werte.eintraege() {
+            for pw in &punkt.werte {
                 let text = format!("{}", pw.wert);
                 if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == pw.groesse.name) {
                     zeile.wahl.set(Wahl::Bekannt);
@@ -674,7 +708,6 @@ fn FrageBereich(
                     name: punkt.name.to_string(),
                     werte: punkt
                         .werte
-                        .eintraege()
                         .iter()
                         .filter(|pw| {
                             variiert.with(|v| !v.iter().any(|o| o.groesse == pw.groesse.name))
@@ -707,6 +740,21 @@ fn FrageBereich(
             + zusatz.with(|z| z.iter().filter(|x| x.nachweis().is_some()).count())
     };
 
+    // Gesuchte und freie zuerst: das, wonach man fragt, steht oben.
+    let gesuchte_zeilen = move || {
+        zeilen
+            .get()
+            .into_iter()
+            .filter(|z| z.wahl.get() != Wahl::Bekannt)
+            .collect::<Vec<_>>()
+    };
+    let bekannte_zeilen = move || {
+        zeilen
+            .get()
+            .into_iter()
+            .filter(|z| z.wahl.get() == Wahl::Bekannt)
+            .collect::<Vec<_>>()
+    };
     view! {
         <form on:submit=fragen class="frage">
             <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
@@ -719,8 +767,28 @@ fn FrageBereich(
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
-                    <For each=move || zeilen.get() key=|z| z.info.name.clone() let(zeile)>
+                <tbody class="gesuchte">
+                    <For
+                        each=gesuchte_zeilen
+                        key=|z| z.info.name.clone()
+                        let(zeile)
+                    >
+                        <GroessenZeile
+                            zeile=zeile.clone()
+                            fehler
+                            variiert
+                            ziel
+                            entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+                            uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
+                        />
+                    </For>
+                </tbody>
+                <tbody class="bekannte">
+                    <For
+                        each=bekannte_zeilen
+                        key=|z| z.info.name.clone()
+                        let(zeile)
+                    >
                         <GroessenZeile
                             zeile=zeile.clone()
                             fehler
@@ -735,7 +803,7 @@ fn FrageBereich(
             {move || zeilen.with(Vec::is_empty).then(|| view! {
                 <p class="rest">"Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert."</p>
             })}
-            <details class="frage-abschnitt" open=punkte_zahl > 0>
+            <details class="frage-abschnitt" open={punkte_zahl > 0}>
                 <summary>"Punkte " <span class="rest">{format!("({punkte_zahl})")}</span></summary>
                 <div class="punkte">
                     {punkte.with_value(|p| {
@@ -1231,9 +1299,12 @@ pub(crate) fn GroessenSuche(
 ) -> impl IntoView {
     let text = text.unwrap_or_else(|| RwSignal::new(String::new()));
     let art_filter = RwSignal::new(None::<Art>);
+    // Größen der Frage bleiben unter den Treffern, markiert: so findet man sie und kann sie
+    // umstellen, statt still nichts zu finden.
     let treffer = Resource::new(
-        move || (text.get(), art_filter.get(), gelistet.get()),
-        move |(t, art, ohne)| {
+        move || (text.get(), art_filter.get()),
+        move |(t, art)| {
+            let ohne = Vec::new();
             let modell = modell.clone();
             async move {
                 if t.trim().is_empty() {
@@ -1253,10 +1324,28 @@ pub(crate) fn GroessenSuche(
             }
         },
     );
+    // Erster Treffer für Enter.
+    let erster = StoredValue::new(None::<GroesseInfo>);
+    let nehmen = move |info: GroesseInfo| {
+        waehle(info);
+        text.set(String::new());
+    };
     view! {
         <label class="suche">
             "Größe suchen "
-            <input type="search" prop:value=move || text.get() on:input:target=move |ev| text.set(ev.target().value())/>
+            <input
+                type="search"
+                prop:value=move || text.get()
+                on:input:target=move |ev| text.set(ev.target().value())
+                on:keydown=move |ev| {
+                    if ev.key() == "Enter" {
+                        ev.prevent_default();
+                        if let Some(info) = erster.get_value() {
+                            nehmen(info);
+                        }
+                    }
+                }
+            />
             " "
             <select
                 aria-label="Art der Größe"
@@ -1278,6 +1367,8 @@ pub(crate) fn GroessenSuche(
                     Some(Ok(Ok(liste))) => {
                         let gezeigt = liste.eintraege().len();
                         let gesamt = liste.gesamt();
+                        erster.set_value(liste.eintraege().first().cloned());
+                        let schon = gelistet.get_untracked();
                         let eintraege = liste
                             .eintraege()
                             .iter()
@@ -1288,8 +1379,11 @@ pub(crate) fn GroessenSuche(
                                     .bereich
                                     .map_or_else(String::new, |b| format!("{} ", bereich_text(Some(b))));
                                 let rest = format!(" [{}] {bereich}{}", info.einheit, info.beschreibung);
+                                let marke = schon.contains(&info.name).then(|| {
+                                    view! { <span class="in-frage">" steht schon in der Frage: Klick stellt auf gesucht"</span> }
+                                });
                                 view! {
-                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
+                                    <li><button type="button" on:click=move |_| nehmen(info.clone())>{name}{rest}{marke}</button></li>
                                 }
                             })
                             .collect_view();
@@ -1554,7 +1648,7 @@ fn abweichend(
     });
     andere_wahl
         || zeilen.with(|z| {
-            punkt.werte.eintraege().iter().any(|pw| {
+            punkt.werte.iter().any(|pw| {
                 z.iter()
                     .find(|zeile| zeile.info.name == pw.groesse.name)
                     .is_some_and(|zeile| {

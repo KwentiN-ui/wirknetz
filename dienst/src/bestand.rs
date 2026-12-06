@@ -440,12 +440,16 @@ impl Bestand {
         Ok(Liste::aus(m.punkte().iter().map(|p| {
             PunktInfo {
                 name: PunktName::neu(p.name()),
-                werte: Liste::aus(p.werte().iter().filter_map(|(g, wert)| {
-                    groesse_info(m, *g).map(|groesse| PunktWert {
-                        groesse,
-                        wert: *wert,
+                werte: p
+                    .werte()
+                    .iter()
+                    .filter_map(|(g, wert)| {
+                        groesse_info(m, *g).map(|groesse| PunktWert {
+                            groesse,
+                            wert: *wert,
+                        })
                     })
-                })),
+                    .collect(),
                 wahlen: p
                     .wahlen()
                     .iter()

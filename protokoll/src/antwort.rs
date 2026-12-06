@@ -228,8 +228,9 @@ pub struct PunktWert {
 pub struct PunktInfo {
     /// Name.
     pub name: PunktName,
-    /// Werte, höchstens [`crate::HOECHSTENS`].
-    pub werte: Liste<PunktWert>,
+    /// Alle Werte des Punkts: wer ihn übernimmt, braucht jeden (eine Kappung ließe die
+    /// Frage still unbestimmt).
+    pub werte: Vec<PunktWert>,
     /// Gewählte Zeilen von Auswahlen.
     pub wahlen: Vec<crate::Wahl>,
 }

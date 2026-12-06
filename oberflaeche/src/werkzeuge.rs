@@ -46,7 +46,7 @@ pub(crate) type ErsteAntwort = (
 
 impl Antwortstand {
     /// Übernimmt die erste Antwort, solange noch keine da ist.
-    fn saeen(self, erste: Option<ErsteAntwort>) {
+    pub(crate) fn saeen(self, erste: Option<ErsteAntwort>) {
         let Some((f, a)) = erste else {
             return;
         };
@@ -324,6 +324,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                         });
                         b.map_or_else(|| n.to_string(), |b| format!("{b} ({n})"))
                     }
+                    Gewaehlt::Nachweis(n) if n.als_str().starts_with("Nachweis") => n.to_string(),
                     Gewaehlt::Nachweis(n) => format!("Nachweis {n}"),
                     Gewaehlt::Block(n) => format!("Block {n}"),
                 };
@@ -346,15 +347,29 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             .with(|a| a.as_ref().and_then(|a| letzter_guter_stand(&a.rechenstand)))
             .map(|text| view! { <span class="kopf-zustand fehler kopf-stand">{text}</span> })
     };
+    // Steht ein Vorschlag der Optimierung, führt ein Knopf zu ihm. Immer gebaut und nur
+    // verborgen: so gleichen sich Server und Hydrieren, wann immer die Suche fertig wird.
+    let bestes = use_context::<crate::bestes::BestesStand>();
+    let ohne_vorschlag = move || bestes.is_none_or(|b| b.variiert.with(Vec::is_empty));
     view! {
+        <div class="kopf-rahmen">
         <div class="ergebniskopf" class:veraltet=move || st.veraltet.get()>
             <div class="kopf-werte">{werte}</div>
+            <button
+                type="button"
+                class="kopf-vorschlag"
+                class:verborgen=ohne_vorschlag
+                title="Vorschlag der Optimierung im Reiter „Bestes“"
+                on:click=move |_| werkzeug.0.set(Werkzeug::Bestes)
+            >"Vorschlag der Optimierung ansehen"</button>
             {alter_stand}
             {bindet}
             {zustand}
             <div class="kopf-auswahl">{chips}</div>
         </div>
+        // Über den Feldern schwebend: ein Fehler beim Tippen verschiebt nichts.
         {move || st.fehler.get().map(|f| view! { <div class="kopf-fehler"><FehlerMeldung fehler=f/></div> })}
+        </div>
     }
     .into_any()
 }
@@ -429,8 +444,37 @@ fn zeilen(spalten: &[&Ergebnis], v: &Verzeichnis) -> Vec<(GroesseName, f64)> {
             }
         }
     }
-    z.sort_by(|a, b| b.1.total_cmp(&a.1));
+    // Gerundet verglichen und bei Gleichstand nach Namen: Server und Browser müssen
+    // dieselbe Reihenfolge bauen, auch wenn eine Zahl um ein ulp abweicht.
+    z.sort_by(|a, b| {
+        gerundet(b.1)
+            .total_cmp(&gerundet(a.1))
+            .then_with(|| a.0.cmp(&b.0))
+    });
     z
+}
+
+/// Zahl einer Matrixzelle knapp mit Dezimalkomma: `-0.4511 je 1 %` wird `−0,451 je 1 %`.
+/// Der volle Satz steht im Titel der Zelle.
+fn knapp_zelle(text: &str) -> String {
+    let (zahl, rest) = text.split_once(' ').unwrap_or((text, ""));
+    match zahl.parse::<f64>() {
+        Ok(x) => {
+            let vorzeichen = if x < 0.0 { "−" } else { "+" };
+            let z = format!("{vorzeichen}{}", kurz(x.abs()));
+            if rest.is_empty() {
+                z
+            } else {
+                format!("{z} {rest}")
+            }
+        }
+        Err(_) => text.to_owned(),
+    }
+}
+
+/// Auf sechs gültige Stellen gerundet, für Vergleiche, die die Gestalt bestimmen.
+fn gerundet(x: f64) -> f64 {
+    format!("{x:.5e}").parse().unwrap_or(x)
 }
 
 /// Einfluss als Matrix: Zeilen Eingänge, Spalten gewählte Ausgaben; ein gewählter Nachweis
@@ -539,7 +583,7 @@ fn matrix(
                                 <span class="mini-links">{(x < 0.0).then(|| view! { <i class=seite style=format!("width:{:.0}%", anteil * 100.0)></i> })}</span>
                                 <span class="mini-rechts">{(x >= 0.0).then(|| view! { <i class=seite style=format!("width:{:.0}%", anteil * 100.0)></i> })}</span>
                             </span>
-                            <span class="zahl">{text}</span>
+                            <span class="zahl">{knapp_zelle(&text)}</span>
                         </td>
                     }
                     .into_any()
@@ -574,8 +618,8 @@ fn matrix(
                     <td class="eingang" title="wählen: Verlauf über diesen Eingang (Strg: dazu)" on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
                         {benannt(&b, v)}
                     </td>
-                    {zellen}
                     {grenzzelle}
+                    {zellen}
                 </tr>
                 {detail}
             }
@@ -606,10 +650,12 @@ fn matrix(
     });
     view! {
         {kennz}
+        <div class="matrix-rahmen">
         <table class="matrix">
-            <thead><tr><th>"Eingang"</th>{kopf}{grenzkopf}</tr></thead>
+            <thead><tr><th class="eingang-kopf">"Eingang"</th>{grenzkopf}{kopf}</tr></thead>
             <tbody>{reihen}</tbody>
         </table>
+        </div>
         {leer}
         {rest}
         {wahlen}

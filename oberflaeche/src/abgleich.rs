@@ -205,7 +205,7 @@ fn EingabeBereich(
     };
     let punkt_uebernehmen = move |punkt: PunktInfo| {
         wahlen.update(|w| {
-            for pw in punkt.werte.eintraege() {
+            for pw in &punkt.werte {
                 // Spalten kommen aus der Reihe. Unsichere Größen werden als frei
                 // vorgeschlagen, nicht aus dem Punkt festgesetzt. Abzudeckende Größen
                 // (Lasten) stellt im Versuch die Reihe ein; aus dem Punkt fest gesetzt,
