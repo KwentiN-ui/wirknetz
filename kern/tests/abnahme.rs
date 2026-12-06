@@ -199,7 +199,7 @@ fn verstaendliche_strukturfehler() {
 
     // Ohne h (und ohne rho) bleibt eps offen.
     let fehler = pruefe(&["S", "L", "c", "b", "E"], &["eps"]).unwrap_err();
-    let StrukturFehler::Unbestimmt { gesucht, frei } = &fehler else {
+    let StrukturFehler::Unbestimmt { gesucht, frei, .. } = &fehler else {
         panic!("Unbestimmt erwartet, nicht {fehler}");
     };
     assert_eq!(gesucht, &vec!["eps".to_owned()], "{fehler}");

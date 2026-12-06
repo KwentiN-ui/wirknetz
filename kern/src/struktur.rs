@@ -39,6 +39,12 @@ use crate::zusatz::{
     Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
 };
 
+mod erklaeren;
+
+pub use erklaeren::{
+    Fehlend, Punktrolle, Punktrollen, UeberbestimmteStelle, Ueberschuss, Vorschlag,
+};
+
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
 #[derive(Debug, Clone)]
 struct Csr<V, N> {
@@ -218,6 +224,77 @@ impl<'m> Struktur<'m> {
         }
     }
 
+    /// Ordnet den Zielen Blöcke zu: erst lokal, in der Sackgasse genau. Mit `erklaere`
+    /// nennt der Fehler, was den unbestimmten Zielen fehlt.
+    fn ordne_zu<'s>(
+        &self,
+        frage: &Frage,
+        sicht: &'s Sicht<'s, 'm>,
+        bekannt: &'s HashSet<GroesseId>,
+        ziele: &[GroesseId],
+        erklaere: bool,
+    ) -> Result<Zuordnung<'s, 'm>, StrukturFehler> {
+        let mut lokal = Zuordnung::neu(sicht, bekannt);
+        for &g in ziele {
+            lokal.neue_unbekannte(g);
+        }
+        if lokal.ordne_zu()? {
+            return Ok(lokal);
+        }
+        let bisher = lokal.besuchte_nachbarn;
+        match Zuordnung::genau(sicht, bekannt, ziele, bisher)? {
+            Genau::Bestimmt(zuordnung) => Ok(zuordnung),
+            Genau::Unbestimmt {
+                gesucht,
+                frei,
+                lage,
+            } => {
+                let fehlt = if erklaere {
+                    erklaeren::fehlende(self, frage, &lage, &gesucht)?
+                } else {
+                    Vec::new()
+                };
+                let name = |g| name_mit_zusatz(self.modell, frage.zusatzgroessen.as_ref(), g);
+                Err(StrukturFehler::Unbestimmt {
+                    gesucht: gesucht.into_iter().map(name).collect(),
+                    frei: frei.into_iter().map(name).collect(),
+                    fehlt,
+                })
+            }
+        }
+    }
+
+    /// Die Ringe der Zuordnung. Bleibt eine Größe nur in Bedingungen ohne Block, nennt der
+    /// Fehler mit `erklaere` dieselbe Auskunft wie für eine gesuchte Größe.
+    fn ringe_von(
+        &self,
+        frage: &Frage,
+        zuordnung: &Zuordnung<'_, 'm>,
+        erklaere: bool,
+    ) -> Result<Vec<Vec<usize>>, StrukturFehler> {
+        match zuordnung.ringe() {
+            Err(StrukturFehler::Unbestimmt {
+                gesucht,
+                frei,
+                fehlt,
+            }) if erklaere => {
+                let offen: Vec<GroesseId> = fehlt.iter().map(Fehlend::gesucht).collect();
+                let fehlt = match Zuordnung::genau(zuordnung.sicht, zuordnung.bekannt, &offen, 0)? {
+                    Genau::Unbestimmt { gesucht, lage, .. } => {
+                        erklaeren::fehlende(self, frage, &lage, &gesucht)?
+                    }
+                    Genau::Bestimmt(_) => fehlt,
+                };
+                Err(StrukturFehler::Unbestimmt {
+                    gesucht,
+                    frei,
+                    fehlt,
+                })
+            }
+            andere => andere,
+        }
+    }
+
     /// Prüft eine Frage und bestimmt ihren Ausschnitt.
     ///
     /// Zusatz-Gleichungen der Frage gehen wie Gleichungen des Modells ein, ohne dass die
@@ -226,8 +303,20 @@ impl<'m> Struktur<'m> {
     /// # Errors
     /// [`StrukturFehler`], wenn die Frage fremde Kennungen enthält, nichts sucht,
     /// eine gesuchte Größe zugleich bekannt ist, Größen unbestimmt bleiben oder
-    /// Blöcke im Ausschnitt überzählig sind.
+    /// Blöcke im Ausschnitt überzählig sind. [`StrukturFehler::Unbestimmt`] nennt je
+    /// unbestimmter Größe geprüfte Vorschläge ([`Fehlend`]); sie werden nur im Fehlerfall
+    /// gebaut.
     pub fn pruefe(&self, frage: &Frage) -> Result<GepruefteFrage<'m>, StrukturFehler> {
+        self.pruefe_mit(frage, true)
+    }
+
+    /// Wie [`Struktur::pruefe`]; ohne `erklaere` bleibt [`StrukturFehler::Unbestimmt`] ohne
+    /// Vorschläge. So prüft die Auskunft ihre eigenen Vorschläge, ohne sich selbst zu rufen.
+    fn pruefe_mit(
+        &self,
+        frage: &Frage,
+        erklaere: bool,
+    ) -> Result<GepruefteFrage<'m>, StrukturFehler> {
         let modell = self.modell;
         let zusatzgroessen = frage
             .zusatzgroessen
@@ -276,27 +365,8 @@ impl<'m> Struktur<'m> {
         }
 
         let sicht = Sicht::neu(self, &frage.zusatz);
-        let mut lokal = Zuordnung::neu(&sicht, &bekannt);
-        for &g in &ziele {
-            lokal.neue_unbekannte(g);
-        }
-        let zuordnung = if lokal.ordne_zu()? {
-            lokal
-        } else {
-            let bisher = lokal.besuchte_nachbarn;
-            match Zuordnung::genau(&sicht, &bekannt, &ziele, bisher)? {
-                Genau::Bestimmt(zuordnung) => zuordnung,
-                Genau::Unbestimmt { gesucht, frei } => {
-                    let namen = |v: Vec<GroesseId>| v.into_iter().map(name_oder_kennung).collect();
-                    return Err(StrukturFehler::Unbestimmt {
-                        gesucht: namen(gesucht),
-                        frei: namen(frei),
-                    });
-                }
-            }
-        };
-
-        let ringe = zuordnung.ringe()?;
+        let zuordnung = self.ordne_zu(frage, &sicht, &bekannt, &ziele, erklaere)?;
+        let ringe = self.ringe_von(frage, &zuordnung, erklaere)?;
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
         // Unbekannte Größen in Bedingungen von Fallblöcken werden Ziele, damit ihre Vergleiche
         // Grenzabstände über die bekannten Größen haben.
@@ -1308,6 +1378,9 @@ pub enum StrukturFehler {
         /// Zahl der fehlenden Gleichungen oder bekannten Größen; welche es genau sind, ist
         /// eine von mehreren gleichwertigen Möglichkeiten.
         frei: Vec<String>,
+        /// Je unbestimmter Größe, was ihr fehlt: geprüfte Vorschläge, welche Größen als
+        /// bekannt genügen. Für die Oberfläche die Auskunft der Wahl; `frei` zählt nur.
+        fehlt: Vec<Fehlend>,
     },
     /// Diese Blöcke legen Größen fest, die schon festliegen.
     Ueberzaehlig {
@@ -1345,25 +1418,29 @@ impl fmt::Display for StrukturFehler {
             Self::GesuchtIstBekannt { name } => {
                 write!(f, "Größe \"{name}\" ist zugleich gesucht und bekannt")
             }
-            Self::Unbestimmt { gesucht, frei } => {
-                write!(
-                    f,
-                    "unbestimmt: {}; es fehlen {} Gleichungen oder bekannte Größen, offen bleibt etwa: ",
-                    gesucht.join(", "),
-                    frei.len()
-                )?;
-                let gezeigt = 10;
-                write!(
-                    f,
-                    "{}",
-                    frei.iter()
-                        .take(gezeigt)
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )?;
-                if frei.len() > gezeigt {
-                    write!(f, " und {} weitere", frei.len() - gezeigt)?;
+            Self::Unbestimmt {
+                gesucht,
+                frei,
+                fehlt,
+            } => {
+                if fehlt.is_empty() {
+                    let (verb, was) = if frei.len() == 1 {
+                        ("fehlt", "Gleichung oder bekannte Größe")
+                    } else {
+                        ("fehlen", "Gleichungen oder bekannte Größen")
+                    };
+                    return write!(
+                        f,
+                        "unbestimmt: {}; es {verb} {} {was}",
+                        gesucht.join(", "),
+                        frei.len()
+                    );
+                }
+                for (i, eintrag) in fehlt.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ". ")?;
+                    }
+                    write!(f, "{eintrag}")?;
                 }
                 Ok(())
             }
@@ -1400,7 +1477,18 @@ enum Genau<'s, 'm> {
     Unbestimmt {
         gesucht: Vec<GroesseId>,
         frei: Vec<GroesseId>,
+        lage: Unterbestimmt,
     },
+}
+
+/// Die Komponente einer unbestimmten Frage mit größter Zuordnung und unterbestimmtem Teil:
+/// daraus entsteht die Auskunft, was fehlt.
+struct Unterbestimmt {
+    komponente: Komponente,
+    groesse_zu: Vec<Option<usize>>,
+    block_zu: Vec<Option<usize>>,
+    /// Je Größe der Komponente, ob sie im unterbestimmten Teil liegt.
+    unter: Vec<bool>,
 }
 
 /// Zusammenhangskomponente der gesuchten Größen für die genaue Zuordnung.
@@ -1465,6 +1553,19 @@ impl Komponente {
             bloecke,
             nachbarn,
         }
+    }
+
+    /// Je Block seine Größen als lokale Indizes: die Umkehrung von `nachbarn`.
+    fn groessen_je_block(&self) -> Vec<Vec<usize>> {
+        let mut je_block = vec![Vec::new(); self.bloecke.len()];
+        for (v, liste) in self.nachbarn.iter().enumerate() {
+            for &e in liste {
+                if let Some(groessen) = je_block.get_mut(e) {
+                    groessen.push(v);
+                }
+            }
+        }
+        je_block
     }
 
     fn nachbarn_von(&self, v: usize) -> Result<&[usize], StrukturFehler> {
@@ -1740,6 +1841,12 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
             return Ok(Genau::Unbestimmt {
                 gesucht: unbestimmt,
                 frei,
+                lage: Unterbestimmt {
+                    komponente,
+                    groesse_zu,
+                    block_zu,
+                    unter,
+                },
             });
         }
 
@@ -1787,7 +1894,8 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
                     let name = self.sicht.struktur.modell.name_oder_kennung(g);
                     return Err(StrukturFehler::Unbestimmt {
                         gesucht: vec![name.clone()],
-                        frei: vec![name],
+                        frei: vec![name.clone()],
+                        fehlt: vec![Fehlend::ohne_vorschlag(g, name)],
                     });
                 };
                 ziele.push(hol(&self.groesse_zu, v)?.ok_or(StrukturFehler::Intern)?);
