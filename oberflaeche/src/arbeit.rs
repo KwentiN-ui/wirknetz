@@ -857,7 +857,10 @@ fn FrageBereich(
                 <summary>"Nachweise " <span class="rest">{move || format!("({})", nachweise_zahl())}</span></summary>
                 <NachweisWahl modell=modell.clone() nachweise fehler/>
             </details>
-            <details class="frage-abschnitt">
+            <details
+                class="frage-abschnitt"
+                open=move || zusatz.with_untracked(|z| !z.is_empty()) || zusatzgroessen.with_untracked(|z| !z.is_empty())
+            >
                 <summary>"Zusatzblöcke und Zusatzgrößen"</summary>
                 <ZusatzWahl zusatz fehler/>
                 <crate::bestes::ZusatzgroessenWahl
@@ -1367,12 +1370,22 @@ pub(crate) fn GroessenSuche(
                     Some(Ok(Ok(liste))) => {
                         let gezeigt = liste.eintraege().len();
                         let gesamt = liste.gesamt();
-                        erster.set_value(liste.eintraege().first().cloned());
                         let schon = gelistet.get_untracked();
-                        let eintraege = liste
-                            .eintraege()
-                            .iter()
-                            .cloned()
+                        // Neue Größen vor denen der Frage, genaue Treffer vor Teiltreffern.
+                        // Enter nimmt nur eine neue: eine Größe der Frage stellt allein der
+                        // ausdrückliche Klick um.
+                        let suchtext = text.get_untracked().trim().to_lowercase();
+                        let mut sortiert: Vec<GroesseInfo> = liste.eintraege().to_vec();
+                        sortiert.sort_by_key(|i| {
+                            (
+                                schon.contains(&i.name),
+                                i.name.als_str().to_lowercase() != suchtext
+                                    && i.beschreibung.to_lowercase() != suchtext,
+                            )
+                        });
+                        erster.set_value(sortiert.iter().find(|i| !schon.contains(&i.name)).cloned());
+                        let eintraege = sortiert
+                            .into_iter()
                             .map(|info| {
                                 let name = mit_pfad(info.name.als_str(), Some(&info.herkunft));
                                 let bereich = info
@@ -1680,6 +1693,13 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         protokoll::ZIEL_SCHLUESSEL,
         protokoll::VARIIERT_SCHLUESSEL,
         protokoll::LASTFALL_SCHLUESSEL,
+        // Arbeitsplatz der Werkbank: Auswahl, Ansicht, Ebene bleiben beim Rechnen stehen.
+        crate::auswahl::AUSWAHL_SCHLUESSEL,
+        crate::werkzeuge::WERKZEUG_SCHLUESSEL,
+        "vorwahl",
+        "ansicht",
+        "ebene",
+        "element",
     ] {
         for w in abfrage.get_all(k).unwrap_or_default() {
             paare.insert(k, w);

@@ -439,7 +439,6 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .kopf-auswahl { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-left: auto; }
 .chip { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.05rem 0.2rem 0.05rem 0.5rem; border-radius: 999px; background: #e6eefb; color: var(--akzent); font-size: 0.85rem; }
 .chip-weg { border: none; background: none; color: inherit; padding: 0 0.25rem; cursor: pointer; }
-.kopf-fehler { margin-bottom: 0.35rem; }
 .beschr { color: var(--text); }
 .zeichen { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; color: var(--leise); font-size: 0.9em; }
 .zeichen.allein { color: var(--text); }
@@ -510,7 +509,10 @@ tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; 
 .streifen svg.verlauf-svg { width: 100%; max-width: 900px; height: auto; display: block; }
 .verlauf-details > summary { cursor: pointer; color: var(--leise); font-size: 0.9rem; }
 .kopf-rahmen { position: relative; }
-.kopf-rahmen .kopf-fehler { position: absolute; right: 0; max-width: 55%; top: 100%; z-index: 20; margin: 0; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.15); border-radius: 4px; }
+.kopf-fehler { position: relative; flex: 1 1 16rem; min-width: 0; color: var(--fehler); font-size: 0.85rem; }
+.kopf-fehler-zeile { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.kopf-fehler-voll { display: none; position: absolute; left: 0; top: 100%; z-index: 30; min-width: 22rem; max-width: 40rem; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.18); border-radius: 4px; padding: 0.3rem; color: var(--text); }
+.kopf-fehler:hover .kopf-fehler-voll, .kopf-fehler:focus-within .kopf-fehler-voll { display: block; }
 .in-frage { color: var(--akzent); font-size: 0.85em; }
 .matrix-rahmen { overflow-x: auto; max-width: 100%; }
 table.matrix td.eingang, table.matrix th.eingang-kopf { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 8rem; }

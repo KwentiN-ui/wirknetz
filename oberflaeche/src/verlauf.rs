@@ -222,11 +222,22 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
     let erkunden = use_context::<Erkunden>();
     let auswahl = use_context::<crate::auswahl::Auswahl>();
     let abfrage = use_query_map();
-    move || {
-        let Some(stand) = stand else {
-            return ().into_any();
-        };
-        let Some(wahl) = stand.wahl.get() else {
+    // Hooks hier oben holen: das Rechnen im Suspend läuft womöglich, nachdem die Ansicht neu
+    // gebaut wurde, und fände dort keinen Router mehr.
+    let navigate = use_navigate();
+    let Some(stand) = stand else {
+        return ().into_any();
+    };
+    // Nur Wahl ja/nein baut neu; ein Wechsel der x-Achse behält das Feld und zeigt die
+    // alten Streifen, bis die neuen da sind.
+    let gewaehlt = Memo::new(move |_| stand.wahl.with(Option::is_some));
+    let ueber = move || {
+        stand
+            .wahl
+            .with(|w| w.as_ref().map(|w| format!("Über {}", w.ueber)))
+    };
+    (move || {
+        if !gewaehlt.get() {
             return view! {
                 <p class="leer-hinweis">
                     "Für einen Verlauf eine bekannte Größe wählen: Klick auf einen Eingang in „Einfluss“ "
@@ -235,9 +246,10 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                 </p>
             }
             .into_any();
-        };
+        }
         let modell = modell.clone();
         let modell_zu = modell.clone();
+        let navigate = navigate.clone();
         let schliessen = move || adresse_mit(&modell_zu, &abfrage.get(), None);
         let druecken = move |ev: leptos::ev::PointerEvent| {
             let Some(e) = erkunden else {
@@ -257,15 +269,17 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
         view! {
             <div class="verlauf streifen-feld" on:pointerdown=druecken>
                 <p class="verlauf-kopf">
-                    {format!("Über {}", wahl.ueber)}
+                    {ueber}
                     " " <a href=schliessen>"schließen"</a>
                 </p>
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
                         let modell = modell.clone();
+                        let navigate = navigate.clone();
                         Suspend::new(async move {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
                             let gewaehlt = auswahl.map(|a| a.groessen()).unwrap_or_default();
+                            let naeherungen = erkunden.map(naeherungen).unwrap_or_default();
                             match stand.ergebnis.await {
                                 None => ().into_any(),
                                 Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -275,14 +289,14 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                                         Some(v) => view! {
                                             <FehlerMeldung fehler=f/>
                                             <div class="veraltet">
-                                                {streifen(&v, &gewaehlt, zug, blass.as_ref(), &modell)}
+                                                {streifen(&v, &gewaehlt, &naeherungen, zug, blass.as_ref(), &modell, abfrage, navigate)}
                                             </div>
                                         }
                                         .into_any(),
                                         None => view! { <FehlerMeldung fehler=f/> }.into_any(),
                                     }
                                 }
-                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, zug, blass.as_ref(), &modell),
+                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, &naeherungen, zug, blass.as_ref(), &modell, abfrage, navigate),
                             }
                         })
                     }}
@@ -290,16 +304,43 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
             </div>
         }
         .into_any()
-    }
+    })
+    .into_any()
 }
 
-/// Die Streifen nebeneinander, darunter Spanne und (eingeklappt) Sätze und Zahlen.
+/// Je gesuchter Größe mit genäherter Zahl der Satz, woher die Näherung kommt (aus der
+/// letzten Antwort; der Verlauf rechnet um denselben Bezug).
+fn naeherungen(e: crate::erkunden::Erkunden) -> Vec<(GroesseName, String)> {
+    e.letzte_antwort.with_untracked(|a| {
+        a.as_ref().map_or_else(Vec::new, |a| {
+            a.ergebnisse
+                .iter()
+                .filter_map(|f| match f {
+                    protokoll::Fruehergebnis::MitZahl(e) => {
+                        crate::frueh::naeherung_text(e, a.bezug.as_ref())
+                            .map(|t| (e.gesucht.clone(), t))
+                    }
+                    protokoll::Fruehergebnis::OhneZahl(_) => None,
+                })
+                .collect()
+        })
+    })
+}
+
+/// Die Streifen übereinander, darunter Spanne und (eingeklappt) Sätze und Zahlen.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "alles, was ein Streifenbild braucht"
+)]
 fn streifen(
     v: &VerlaufAntwort,
     gewaehlt: &[GroesseName],
+    naeherungen: &[(GroesseName, String)],
     zug: Zug,
     blass: Option<&VerlaufAntwort>,
     modell: &ModellName,
+    abfrage: Memo<ParamsMap>,
+    navigate: impl Fn(&str, NavigateOptions) + Clone + Send + Sync + 'static,
 ) -> AnyView {
     let mut ks: Vec<(usize, &GroesseName)> = v
         .gesucht
@@ -312,6 +353,8 @@ fn streifen(
     }
     let mx = mass_x(v);
     let letzter = ks.len().saturating_sub(1);
+    // Viele Streifen werden flacher, damit mehrere ins Feld passen.
+    let streifenhoehe = if ks.len() > 2 { 110.0 } else { 150.0 };
     let bilder = ks
         .iter()
         .enumerate()
@@ -326,13 +369,18 @@ fn streifen(
             // Streifen übereinander; nur der unterste trägt die x-Achse.
             let unten = i == letzter;
             let r = Rahmen {
-                hoehe: if unten { 150.0 + UNTEN } else { 150.0 },
+                hoehe: streifenhoehe + if unten { UNTEN } else { 0.0 },
                 x_beschriftet: unten,
                 nr: i,
             };
             view! {
                 <div class="streifen">
-                    <p class="streifen-titel">{crate::werkzeuge::benannt(g, &v.verzeichnis)}</p>
+                    <p class="streifen-titel">
+                        {crate::werkzeuge::benannt(g, &v.verzeichnis)}
+                        {naeherungen.iter().find(|(n, _)| n == g).map(|(_, t)| view! {
+                            " " <span class="kennzeichnung" title=t.clone()>"≈ Näherung"</span>
+                        })}
+                    </p>
                     {bild(v, k, zug, blass.as_deref(), r)}
                 </div>
             }
@@ -349,9 +397,26 @@ fn streifen(
             }
         })
         .collect_view();
+    // Was im ganzen Verlauf nicht bewertbar ist, steht einmal sichtbar unter den Streifen.
+    let nicht_bewertet: Vec<String> = v
+        .nicht_bewertet
+        .iter()
+        .map(|n| crate::frueh::nicht_bewertet_satz(n, &v.verzeichnis))
+        .collect();
+    let kennzeichnungen: Vec<String> = ks
+        .iter()
+        .filter_map(|(_, g)| {
+            naeherungen
+                .iter()
+                .find(|(n, _)| n == *g)
+                .map(|(_, t)| t.clone())
+        })
+        .collect();
     view! {
         <div class="streifen-gitter">{bilder}</div>
-        {spanne_feld(v, modell)}
+        {kennzeichnungen.into_iter().map(|t| view! { <p class="kennzeichnung">{t}</p> }).collect_view()}
+        {nicht_bewertet.into_iter().map(|t| view! { <p class="rest nicht-bewertet">{t}</p> }).collect_view()}
+        {spanne_feld(v, modell, abfrage, navigate)}
         <details class="verlauf-details">
             <summary>"Legende, Sätze und Zahlen"</summary>
             <p class="rest">{legende(ueber_menge(v))}</p>
@@ -365,7 +430,15 @@ fn streifen(
 /// oder eine Menge.
 /// Vorbelegt mit den Enden des gezeigten Verlaufs; „Spanne setzen“ schreibt sie in die
 /// Adresse.
-fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<> {
+fn spanne_feld<N>(
+    v: &VerlaufAntwort,
+    modell: &ModellName,
+    abfrage: Memo<ParamsMap>,
+    navigate: N,
+) -> impl IntoView + use<N>
+where
+    N: Fn(&str, NavigateOptions) + Clone + Send + Sync + 'static,
+{
     // Über einer Menge zählen Werte, keine Faktoren.
     let menge = ueber_menge(v);
     let werte = mass_x(v) == Mass::Linear || menge;
@@ -378,8 +451,6 @@ fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<>
     };
     let unten = RwSignal::new(enden(v.punkte.first()));
     let oben = RwSignal::new(enden(v.punkte.last()));
-    let abfrage = use_query_map();
-    let navigate = use_navigate();
     let modell = modell.clone();
     let ort = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
     let setzen = move |_| {
@@ -587,11 +658,7 @@ fn grenzmass(v: &VerlaufAntwort, j: usize) -> Grenzmass {
 }
 
 fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
-    let mut saetze: Vec<String> = v
-        .nicht_bewertet
-        .iter()
-        .map(|n| crate::frueh::nicht_bewertet_satz(n, &v.verzeichnis))
-        .collect();
+    let mut saetze: Vec<String> = Vec::new();
     if let Some(t) = v
         .tragweiten
         .iter()

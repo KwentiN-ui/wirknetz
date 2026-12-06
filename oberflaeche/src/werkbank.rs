@@ -553,9 +553,7 @@ fn Werkbank(
             .as_ref()
             .map(crate::werkzeuge::verlauf_folgt_auswahl),
     );
-    provide_context(crate::werkzeuge::Werkzeugwahl(RwSignal::new(
-        crate::werkzeuge::Werkzeug::Einfluss,
-    )));
+    crate::werkzeuge::Werkzeugwahl::bereitstellen(abfrage);
     // Links in Fragen: die Frage, daneben als Reiter der Baum.
     let links_baum = RwSignal::new(false);
     let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));

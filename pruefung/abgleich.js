@@ -18,7 +18,7 @@ const rolle = (p, name, wahl) => p.selectOption(`select[aria-label="Rolle von ${
 const spalte = (p, titel, wahl) => p.selectOption(`select[aria-label="Rolle von ${titel}"]`, wahl);
 const vorschlagText = p => p.locator('section.bereich').nth(1).innerText();
 async function abgleichen(p) {
-  await p.waitForTimeout(600);
+  await p.click('button.fragen');
   await p.waitForTimeout(300);
   await p.waitForLoadState('networkidle');
   await p.waitForFunction(() => !/Gleiche ab …/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
@@ -40,7 +40,7 @@ const FOLGEN = [
   ['… Als Frage öffnen, Zurück, andere Reihe', async p => {
     await grundstellung(p); await abgleichen(p);
     await p.click('text=Als Frage öffnen');
-    await p.waitForFunction(() => /U = /.test(document.body.innerText));
+    await p.waitForFunction(() => /^U\b/.test(document.querySelector('.kopf-wert .kopf-name .zeichen')?.textContent || ''));
     if (!/\/modell\/messgeraet_feld\?/.test(p.url())) throw new Error('nicht auf der Arbeitsseite: ' + p.url());
     await p.goBack(); await p.waitForTimeout(800);
     await reihe(p, 'Feld_gewichtet'); await abgleichen(p);

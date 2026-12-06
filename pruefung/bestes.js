@@ -8,6 +8,7 @@
 //   wirknetz-server --adresse 127.0.0.1:3001 --modelle pruefung/modelle &
 //   node pruefung/bestes.js http://127.0.0.1:3000 http://127.0.0.1:3001 [Ordner für Bilder] [Bild Schritt Q]
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber, abschnitt, wert } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const pruefung = process.argv[3] || 'http://127.0.0.1:3001';
@@ -49,22 +50,7 @@ const MESSGERAET = `${pruefung}/modell/messgeraet_bereiche?` + q([
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => p.evaluate(() => {
-  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
-  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
-  ws.forEach(w => w.classList.remove('verborgen'));
-  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
-    .map(e => e.innerText).join('\n');
-  ws.forEach(w => w.classList.add('verborgen'));
-  return t;
-});
 const abfrage = p => new URL(p.url()).searchParams;
-async function ruhig(p) {
-  await p.waitForTimeout(300);
-  await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !document.querySelector('.kopf-zustand.rechnet') && !/Rechne/.test(document.querySelector('section.feld.unten')?.innerText || ''));
-  await p.waitForTimeout(200);
-}
 async function keinFehler(p) {
   const f = p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler');
   if (await f.count()) throw new Error('Fehlermeldung: ' + (await f.first().innerText()));
@@ -73,13 +59,15 @@ const kopf = p => p.locator('.vorschlag .kopf').innerText();
 // Ziel nachher aus dem Kopf „Vorschlag: m_ges 5990 kg → 4991 kg …“.
 const nachher = async p => Number((await kopf(p)).split('→')[1].trim().split(' ')[0]);
 async function zielSetzen(p, ziel, richtung) {
+  await abschnitt(p, 'Optimierung');
   await p.locator('select[aria-label="Ziel"]').selectOption(ziel);
   if (richtung) await p.locator('select[aria-label="Richtung des Ziels"]').selectOption(richtung);
 }
 async function optimieren(p, namen) {
   for (const g of namen) await p.locator(`input[aria-label="${g} optimieren"]`).check();
 }
-const zeile = (p, g) => p.locator('table.gewaehlt tr', { has: p.locator('td.name', { hasText: new RegExp(`^${g}$`) }) });
+// Zeile einer Größe in der Frage samt ihrer Optimierungszeile darunter.
+const zeile = (p, g) => p.locator(`table.gewaehlt tr:has(select[aria-label="Rolle von ${g}"]), table.gewaehlt tr:has(select[aria-label="Rolle von ${g}"]) + tr.zeile-optimierung`);
 const feld = (p, g, seite) => p.locator(`input[aria-label="Suchbereich von ${g}, ${seite}"]`);
 async function bereich(p, g, von, bis) {
   await feld(p, g, 'von').fill(String(von)); await feld(p, g, 'bis').fill(String(bis));
@@ -128,6 +116,7 @@ const FOLGEN = [
   ['Q Messgerät von vorn: größtes eps, L und b optimieren, Vorschlag-Knöpfe, suchen, übernehmen', async p => {
     await messgeraetVonVorn(p, ['eps']);
     if (await p.locator('input[aria-label="L optimieren"]').count()) throw new Error('Haken ohne Ziel');
+    await abschnitt(p, 'Optimierung');
     if (!/Ziel: ?\n?keins/.test(await p.locator('section.optimierung').innerText())) throw new Error('ohne Ziel nicht eine Zeile');
     await zielSetzen(p, 'eps', 'groesstes');
     await optimieren(p, ['L', 'b']);
@@ -180,7 +169,12 @@ const FOLGEN = [
     if (!/am oberen Rand des Suchbereichs/.test(await r.innerText())) throw new Error('Rand: ' + await r.innerText());
     await bindetMitPreis(p, /h .* liegt am oberen Rand des Suchbereichs .*; der Rand kommt aus dem Suchbereich der Frage/);
     // „frei“ steht nur als Rolle.
-    const text = (await p.locator('body').innerText()).replaceAll('frei (weder bekannt noch gesucht)', '');
+    // Ohne die Auswahlfelder der Rolle, in denen „frei“ steht.
+    const text = await p.evaluate(() => {
+      const k = document.body.cloneNode(true);
+      k.querySelectorAll('select, script').forEach(e => e.remove());
+      return k.textContent;
+    });
     if (/\bfrei\b/i.test(text)) throw new Error('„frei“ außerhalb der Rolle: ' + text.match(/.{0,40}\bfrei\b.{0,40}/i)[0]);
   }, /m_ges = /, KRAN],
   ['3 Kran: Suchbereich außerhalb des Modellbereichs', async p => {
@@ -208,7 +202,7 @@ const FOLGEN = [
     if (!/nicht eindeutig bestimmt \(b und t_f\); gezeigt ist der Ort, der dem Arbeitspunkt am nächsten liegt/.test(st)) throw new Error('Eindeutigkeit: ' + st);
     if (await p.locator('.vorschlag .start-unzulaessig').count()) throw new Error('Arbeitspunkt fälschlich unzulässig');
     if (await p.locator('.vorschlag table.frei tbody tr').count() !== 4) throw new Error('Tabelle der optimierten Größen');
-    await bindetMitPreis(p, /bindet: 1 % mehr Grenze gibt [\d,]+ % weniger m_ges/);
+    await bindetMitPreis(p, /bindet: 1 % mehr Grenze gibt [\d,]+ % weniger (Gesamtmasse )?\(?m_ges/);
     const v = abfrage(p);
     if (v.get('ziel') !== 'm_ges:kleinstes' || v.getAll('variiert').length !== 4) throw new Error('Adresse: ' + p.url());
     await p.reload(); await ruhig(p);
@@ -222,14 +216,14 @@ const FOLGEN = [
     if (abfrage(p).get('suche') !== null) throw new Error('suche nach Übernehmen: ' + p.url());
     if (await p.locator('.vorschlag').count() !== 0) throw new Error('Vorschlag nach Übernehmen');
     if (abfrage(p).getAll('bekannt').find(x => x.startsWith('h:')) === h0) throw new Error('h nicht übernommen');
-    const t = await p.locator('p.ergebnis', { hasText: 'm_ges = ' }).first().innerText();
-    const neu = Number(t.split('=')[1].trim().split(' ')[0]);
+    const neu = await wert(p, 'm_ges');
     if (Math.abs(neu - m) > 0.01 * m) throw new Error(`Antwort ${neu} statt ${m}`);
     await suchen(p);
     if (!/^Keine Verbesserung/.test(await kopf(p))) throw new Error('erneut: ' + await kopf(p));
   }, /m_ges = /, KRAN],
   ['2b Lastfall schwer (alte Adresse variiert=h): Vorschlag schwerer, bindender Nachweis nennt den Lastfall', async p => {
     const leicht = await nachher(p);
+    await abschnitt(p, 'Optimierung');
     await p.fill('input[aria-label="Name des Lastfalls"]', 'schwer');
     await p.fill('input[aria-label="Werte des Lastfalls"]', 'Q=16000, L=26');
     await p.click('button:has-text("Lastfall anlegen")');
@@ -239,13 +233,14 @@ const FOLGEN = [
     if (!(schwer > leicht)) throw new Error(`nicht schwerer: ${leicht} -> ${schwer}`);
     const start = await p.locator('.vorschlag .start-unzulaessig').innerText();
     if (!/^Der Arbeitspunkt verletzt Nachweis \S+ \(Auslastung [\d,]+\)( und Nachweis \S+ \(Auslastung [\d,]+\))* im Lastfall schwer; der Vorschlag ist der beste zulässige Entwurf von dort aus\.$/.test(start)) throw new Error('Satz zum Arbeitspunkt: ' + start);
-    await bindetMitPreis(p, /bindet im Lastfall schwer: 1 % mehr Grenze gibt [\d,]+ % weniger m_ges/);
+    await bindetMitPreis(p, /bindet im Lastfall schwer: 1 % mehr Grenze gibt [\d,]+ % weniger (Gesamtmasse )?\(?m_ges/);
     if (bilder) {
       await p.locator('.vorschlag').evaluate(e => e.scrollIntoView());
       await p.screenshot({ path: `${bilder}/m15b_vorschlag.png` });
     }
   }, /Vorschlag: m_ges/, KRAN_SUCHE],
   ['3 Getriebe: Zusatzgröße vol = a^2*bw, kleinstes vol mit Flanke Ritzel', async p => {
+    await abschnitt(p, 'Zusatzblöcke');
     await p.fill('input[aria-label="Zusatzgröße"]', 'vol [m^3]');
     await p.click('button:has-text("Zusatzgröße anlegen")');
     await p.fill('textarea.zusatz', 'Volumen: vol = a^2*bw');
@@ -255,7 +250,7 @@ const FOLGEN = [
     await suchen(p); await keinFehler(p);
     if (!abfrage(p).getAll('zusatzgroesse').includes('vol [m^3]')) throw new Error('zusatzgroesse fehlt: ' + p.url());
     if (!/^Vorschlag: vol /.test(await kopf(p))) throw new Error('Kopf: ' + await kopf(p));
-    await bindetMitPreis(p, /Flanke Ritzel bindet: 1 % mehr Grenze gibt [\d,]+ % (weniger|mehr) vol/);
+    await bindetMitPreis(p, /Flanke Ritzel bindet: 1 % mehr Grenze gibt [\d,]+ % (weniger|mehr) (\S+ )?\(?vol/);
     await p.reload(); await ruhig(p);
     if (!/^Vorschlag: vol /.test(await kopf(p))) throw new Error('nach Neuladen');
   }, /Vorschlag: vol/, GETRIEBE],
@@ -297,11 +292,10 @@ const FOLGEN = [
     await p.click('button.uebernehmen'); await ruhig(p); await keinFehler(p);
     const b = abfrage(p).getAll('bekannt').find(x => x.startsWith('b:'));
     if (b === 'b:0.076') throw new Error('b nicht übernommen: ' + b1);
-    const tabelle = p.locator('p.ergebnis:text-matches("^eps = ") + table');
-    await tabelle.locator('td.name a:text-is("b")').click(); await ruhig(p);
+    await verlaufUeber(p, 'b');
     if (abfrage(p).get('verlauf') !== 'eps:b') throw new Error('verlauf: ' + p.url());
     if (await p.locator('.verlauf-bild svg polyline.modell').count() !== 1) throw new Error('Verlauf fehlt');
-  }, /Verlauf von eps über b/, MESSGERAET],
+  }, /Über b/, MESSGERAET],
 ];
 
 (async () => {

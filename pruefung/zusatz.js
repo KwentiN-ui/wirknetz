@@ -5,21 +5,13 @@
 //   ./starten.sh --adresse 127.0.0.1:3000 &
 //   node pruefung/zusatz.js http://127.0.0.1:3000
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber, abschnitt } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const SEITE = `${basis}/modell/messgeraet_nachweise`;
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => p.evaluate(() => {
-  // Fragen-Werkbank: Kopf, alle Werkzeuge (auch verdeckte Reiter) und der Verlauf.
-  const ws = [...document.querySelectorAll('.werkzeug.verborgen')];
-  ws.forEach(w => w.classList.remove('verborgen'));
-  const t = [...document.querySelectorAll('.ergebniskopf, section.feld.rechts .feld-inhalt, section.feld.unten .feld-inhalt')]
-    .map(e => e.innerText).join('\n');
-  ws.forEach(w => w.classList.add('verborgen'));
-  return t;
-});
 async function groesse(p, name) {
   await p.locator('input[type=search]').nth(0).fill(name);
   await p.locator('ul.treffer button', { hasText: new RegExp(`^${name} \\[`) }).first().click();
@@ -29,6 +21,7 @@ async function rolle(p, name, wahl, wert) {
   if (wert !== undefined) await p.fill(`input[aria-label="Wert von ${name}"]`, wert);
 }
 async function zusatz(p, text) {
+  await abschnitt(p, 'Zusatzblöcke');
   await p.fill('textarea.zusatz', text);
   await p.click('button:text-is("Hinzufügen")');
 }
@@ -36,12 +29,6 @@ const zeile = (p, text) => p.locator('ul.zusatzbloecke li', { hasText: text });
 async function fragen(p) {
   await p.waitForTimeout(600);
   await ruhig(p);
-}
-async function ruhig(p) {
-  await p.waitForTimeout(300);
-  await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => /Ergebnis|Fehler|Noch keine Frage|Formel|Zusatzblock/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
-  await p.waitForTimeout(200);
 }
 const abfrage = p => new URL(p.url()).searchParams;
 async function grundfrage(p) {
@@ -59,9 +46,9 @@ const FOLGEN = [
     const q = abfrage(p);
     if (!q.getAll('zusatz').includes(PROBE)) throw new Error('zusatz fehlt in der Adresse: ' + p.url());
     if (!q.getAll('nachweis').includes('Probe')) throw new Error('Nachweis fehlt: ' + p.url());
-    if (await p.locator('.nachweis .etikett:text-is("Zusatz")').count() !== 1) throw new Error('Etikett in der Reichweite fehlt');
+    if (await p.locator('.nachweis-zeile .etikett:text-is("Zusatz")').count() !== 1) throw new Error('Etikett in der Reichweite fehlt');
     if (await p.locator('g.block.zusatz').count() !== 1) throw new Error('Zusatzblock im Bild nicht gestrichelt');
-  }, /Probe[\s\S]*Auslastung 1[.,]05[\s\S]*verletzt/],
+  }, /verletzt: Probe 105 %/],
   ['… Entfernen, Fragen: kein Zusatzblock mehr', async p => {
     await grundfrage(p); await zusatz(p, PROBE);
     await zeile(p, 'Probe').locator('input[type=checkbox]').check();
@@ -70,7 +57,7 @@ const FOLGEN = [
     await fragen(p);
     const q = abfrage(p);
     if (q.getAll('zusatz').length || q.getAll('nachweis').length) throw new Error('Reste in der Adresse: ' + p.url());
-  }, /Kein Nachweis gewählt/],
+  }, /Keine Nachweise in der Frage/],
   ['Ungleichung ohne Nachweis: Hinweis „geht nicht ein“', async p => {
     await grundfrage(p); await zusatz(p, PROBE); await fragen(p);
   }, /Zusatzblock Probe geht nicht in die Antwort ein/],
@@ -82,10 +69,9 @@ const FOLGEN = [
     await grundfrage(p); await zusatz(p, 'X: h = 2*gibtsnicht'); await fragen(p);
     if (await p.locator('ul.zusatzbloecke li.fehler').count() !== 1) throw new Error('Zeile nicht markiert');
   }, /Zusatzblock "X: h = 2\*gibtsnicht"/],
-  ['Waage mit Zustellung: Etikett Zusatz', async p => {
+  ['Einfluss mit Zustellung: L wirkt mit 0,9', async p => {
     await grundfrage(p); await rolle(p, 'c', 'frei'); await zusatz(p, 'Zustellung: c = 0.05*L'); await fragen(p);
-    if (await p.locator('.waage-name .etikett').count() < 1) throw new Error('Etikett in der Waage fehlt');
-  }, /eps über L: Exponent \+?0[.,]9/],
+  }, /Stützweite der äußeren Rollen L\s*\+0,9\b/],
   ['Modellzeile kopieren', async p => {
     await grundfrage(p); await zusatz(p, PROBE);
     await zeile(p, 'Probe').locator('button:text-is("Als Modellzeile kopieren")').click();
@@ -105,9 +91,8 @@ const FOLGEN = [
     if (!q.getAll('zusatz').includes('Formel h: h = 0.175*b')) throw new Error('Zusatzblock fehlt: ' + p.url());
     if (!q.getAll('frei').includes('h')) throw new Error('h nicht frei: ' + p.url());
     if (!/b = 0[.,]07[56]/.test(await antwortText(p))) throw new Error('b falsch: ' + (await antwortText(p)).slice(0, 200));
-    await p.goBack(); await ruhig(p);
-    if (p.url() !== fehlerAdresse) throw new Error('Zurück landet auf ' + p.url());
-    await p.goForward(); await ruhig(p);
+    // Die Werkbank ersetzt die Adresse nur (kein Verlaufseintrag je Änderung).
+    if (fehlerAdresse === p.url()) throw new Error('Adresse unverändert');
   }, /b = 0[.,]07[56]/],
   ['Neu laden: Zusatzblock und Nachweis bleiben', async p => {
     await grundfrage(p); await zusatz(p, PROBE);

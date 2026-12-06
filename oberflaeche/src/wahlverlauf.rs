@@ -127,7 +127,7 @@ pub(crate) fn WahlverlaufBereich(modell: ModellName, gesucht: GroesseName) -> im
         Some(view! {
             <div class="verlauf wahlverlauf">
                 <p class="verlauf-kopf">
-                    {format!("Verlauf von {} über {}", wahl.gesucht, wahl.auswahl)}
+                    {format!("Über {} · {}", wahl.auswahl, wahl.gesucht)}
                     " " <a href=schliessen>"schließen"</a>
                 </p>
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>

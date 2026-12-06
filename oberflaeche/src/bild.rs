@@ -41,10 +41,12 @@ pub(crate) fn offen_aus(abfrage: &ParamsMap) -> Vec<TeilPfad> {
         .collect()
 }
 
-/// Adresse mit dem Teil auf- oder zugeklappt, sonst unverändert.
+/// Adresse mit dem Teil auf- oder zugeklappt, sonst unverändert. Zuklappen schließt auch
+/// die Teile darin, damit ein späteres Aufklappen nicht unerwartet tief öffnet.
 fn adresse_offen(modell: &ModellName, abfrage: &ParamsMap, pfad: &TeilPfad, auf: bool) -> String {
     let mut offen = offen_aus(abfrage);
-    offen.retain(|p| p != pfad);
+    let innen = format!("{pfad}.");
+    offen.retain(|p| p != pfad && (auf || !p.to_string().starts_with(&innen)));
     if auf {
         offen.push(pfad.clone());
     }

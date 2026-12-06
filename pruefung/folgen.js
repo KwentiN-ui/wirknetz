@@ -6,6 +6,7 @@
 // Jede Folge startet auf einer frischen Seite, klickt wie ein Mensch und verlangt am Ende:
 // keine Panik, keinen Seitenfehler, eine Antwort ohne Fehlermeldung.
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const MODELL = 'messgeraet_nachweise';
@@ -21,17 +22,17 @@ async function nachweis(p, name = 'Spannungsnachweis') {
   await p.locator('input[type=search]').nth(1).fill(name.slice(0, 5));
   await p.locator('ul.treffer button', { hasText: name }).first().click();
 }
+// Die Werkbank rechnet von selbst; „Fragen“ heißt nur: warten, bis sie ruhig ist.
 async function fragen(p) {
   await p.waitForTimeout(600);
-  await p.waitForFunction(() => /Ergebnis|Reichweite|Fehler/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
-  await p.waitForTimeout(400);
+  await ruhig(p);
 }
 async function rolle(p, name, wahl) {
   await p.selectOption(`select[aria-label="Rolle von ${name}"]`, wahl);
 }
 async function entferne(p, name) {
-  await p.locator('tr', { has: p.locator('td.name', { hasText: new RegExp(`^${name}$`) }) })
-    .locator('button', { hasText: 'Entfernen' }).click();
+  await p.locator('tr', { has: p.locator(`select[aria-label="Rolle von ${name}"]`) })
+    .locator('button.weg').click();
 }
 
 const FOLGEN = {
@@ -50,8 +51,8 @@ const FOLGEN = {
   'Punkt, eps, N, Fragen, N auf frei, m, Fragen': async p => {
     await punkt(p); await groesse(p, 'eps'); await groesse(p, 'N'); await fragen(p); await rolle(p, 'N', 'frei'); await groesse(p, 'm'); await fragen(p);
   },
-  'Punkt, eps, Fragen, Zurück, N, Fragen': async p => {
-    await punkt(p); await groesse(p, 'eps'); await fragen(p); await p.goBack(); await p.waitForTimeout(600); await groesse(p, 'N'); await fragen(p);
+  'Punkt, eps, Fragen, Neu laden, N, Fragen': async p => {
+    await punkt(p); await groesse(p, 'eps'); await fragen(p); await p.reload(); await ruhig(p); await groesse(p, 'N'); await fragen(p);
   },
 };
 
@@ -68,10 +69,8 @@ const FOLGEN = {
       await p.goto(`${basis}/modell/${MODELL}`);
       await p.waitForLoadState('networkidle');
       await folge(p);
-      const antwort = await p.locator('section.bereich').nth(1).innerText();
-      if (await p.locator('section.bereich').nth(1).locator('.meldung.fehler').count() > 0) {
-        probleme.push('Fehlermeldung in der Antwort: ' + antwort.slice(0, 200));
-      }
+      const f = await fehlerText(p);
+      if (f) probleme.push('Fehlermeldung in der Antwort: ' + f.slice(0, 200));
     } catch (e) {
       probleme.push('Abbruch: ' + e.message.split('\n')[0]);
     }

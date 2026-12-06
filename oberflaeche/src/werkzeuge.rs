@@ -139,9 +139,61 @@ impl Werkzeug {
     }
 }
 
+/// Schlüssel des gewählten Reiters im Abfrageteil (fehlt: Einfluss).
+pub(crate) const WERKZEUG_SCHLUESSEL: &str = "werkzeug";
+
 /// Gewählter Reiter des rechten Felds; die Werkbank stellt ihn bereit.
 #[derive(Clone, Copy)]
 pub(crate) struct Werkzeugwahl(pub(crate) RwSignal<Werkzeug>);
+
+impl Werkzeugwahl {
+    /// Reiter aus der Adresse; ein Wechsel ersetzt die Adresse (ohne Eintrag im Verlauf
+    /// des Browsers), damit Neuladen denselben Reiter zeigt.
+    pub(crate) fn bereitstellen(abfrage: Memo<ParamsMap>) {
+        let anfang = abfrage.with_untracked(|q| {
+            q.get_str(WERKZEUG_SCHLUESSEL)
+                .and_then(|w| Werkzeug::ALLE.into_iter().find(|x| x.wert() == w))
+                .unwrap_or(Werkzeug::Einfluss)
+        });
+        let wahl = RwSignal::new(anfang);
+        provide_context(Self(wahl));
+        let navigate = leptos_router::hooks::use_navigate();
+        Effect::new(move |vorher: Option<Werkzeug>| {
+            let w = wahl.get();
+            if vorher.is_some_and(|v| v != w) {
+                // Die Adresse des Fensters, nicht die des Routers: ein Klick, der zugleich
+                // die Frage ändert (Bestes suchen), hat sie eben erst ersetzt.
+                let ort = window().location();
+                let (Ok(pfad), Ok(suche)) = (ort.pathname(), ort.search()) else {
+                    return w;
+                };
+                let mut teile: Vec<String> = suche
+                    .trim_start_matches('?')
+                    .split('&')
+                    .filter(|t| !t.is_empty() && !t.starts_with("werkzeug="))
+                    .map(str::to_owned)
+                    .collect();
+                if w != Werkzeug::Einfluss {
+                    teile.push(format!("{WERKZEUG_SCHLUESSEL}={}", w.wert()));
+                }
+                let abfrage = if teile.is_empty() {
+                    String::new()
+                } else {
+                    format!("?{}", teile.join("&"))
+                };
+                navigate(
+                    &format!("{pfad}{abfrage}"),
+                    leptos_router::NavigateOptions {
+                        replace: true,
+                        scroll: false,
+                        ..leptos_router::NavigateOptions::default()
+                    },
+                );
+            }
+            w
+        });
+    }
+}
 
 /// Wert mit Einheit für Kopf und Werkzeuge: vier geltende Stellen mit Dezimalkomma.
 pub(crate) fn wert_text(x: f64, info: Option<&GroesseInfo>) -> String {
@@ -363,12 +415,21 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 on:click=move |_| werkzeug.0.set(Werkzeug::Bestes)
             >"Vorschlag der Optimierung ansehen"</button>
             {alter_stand}
+            // Fehler der Eingabe: eine Zeile im Kopf, ganz beim Überfahren. Verschiebt nichts
+            // und verdeckt keine Reiter.
+            {move || st.fehler.get().map(|f| {
+                let kurz = f.to_string();
+                view! {
+                    <div class="kopf-fehler" tabindex="0">
+                        <span class="kopf-fehler-zeile">{kurz}</span>
+                        <div class="kopf-fehler-voll"><FehlerMeldung fehler=f/></div>
+                    </div>
+                }
+            })}
             {bindet}
             {zustand}
             <div class="kopf-auswahl">{chips}</div>
         </div>
-        // Über den Feldern schwebend: ein Fehler beim Tippen verschiebt nichts.
-        {move || st.fehler.get().map(|f| view! { <div class="kopf-fehler"><FehlerMeldung fehler=f/></div> })}
         </div>
     }
     .into_any()
