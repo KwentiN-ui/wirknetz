@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
-use crate::bibliothek::Quelle;
+use crate::bibliothek::{Quelle, ordner_von, relativ};
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::textstelle::{Datei, Stelle, Textort};
@@ -494,11 +494,14 @@ impl Verzeichnis {
             return Vorschlaege {
                 ort: Vorschlagsort::Dateien,
                 ersetzt: stelle(ort.spalte - zeichen, zeichen),
+                // Wie sie die Datei schreibt: relativ zu ihrem Ordner.
                 liste: quelle
                     .pfade()
                     .iter()
                     .filter(|p| **p != eigene)
-                    .map(|p| Vorschlag::wort(Vorschlagsart::Datei, p))
+                    .map(|p| {
+                        Vorschlag::wort(Vorschlagsart::Datei, &relativ(&ordner_von(&eigene), p))
+                    })
                     .collect(),
             };
         }

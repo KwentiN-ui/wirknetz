@@ -276,7 +276,7 @@ fn in_anfuehrung(rest: &str) -> Option<&str> {
 }
 
 /// Ordner einer Datei als Teile ihres Pfads.
-fn ordner_von(pfad: &str) -> Vec<&str> {
+pub(crate) fn ordner_von(pfad: &str) -> Vec<&str> {
     let mut teile: Vec<&str> = pfad.split('/').collect();
     teile.pop();
     teile
@@ -306,6 +306,22 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
         return Err(ungueltig());
     }
     Ok(teile.join("/"))
+}
+
+/// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `nutze`
+/// schreibt: ohne den gemeinsamen Anfang, mit `../` für jeden Ordner, den sie verlässt.
+pub(crate) fn relativ(ordner: &[&str], pfad: &str) -> String {
+    let teile: Vec<&str> = pfad.split('/').collect();
+    let gemeinsam = ordner
+        .iter()
+        .zip(teile.iter().take(teile.len().saturating_sub(1)))
+        .take_while(|(a, b)| a == b)
+        .count();
+    let hoch = ordner.len().saturating_sub(gemeinsam);
+    std::iter::repeat_n("..", hoch)
+        .chain(teile.into_iter().skip(gemeinsam))
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -344,6 +360,18 @@ impl Quelle for Verbund<'_> {
 /// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
 /// geladen; Kreise und fehlende Dateien kommen als Fehler mit.
 pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> Ladung<'t> {
+    lade_in(text, "", quelle, fehlend)
+}
+
+/// Wie [`lade`] für eine gelesene Datei mit dem Pfad `pfad` unter der Wurzel von `quelle`:
+/// Ihre `nutze`-Zeilen gelten relativ zu ihrem Ordner, und alle Pfade der Ladung zählen ab
+/// der Wurzel. Ohne Pfad liegt die Datei in der Wurzel.
+pub(crate) fn lade_in<'t>(
+    text: &'t str,
+    pfad: &str,
+    quelle: &dyn Quelle,
+    fehlend: Fehlend,
+) -> Ladung<'t> {
     let mut ladung = Ladung {
         dateien: vec![Geladen {
             pfad: String::new(),
@@ -354,9 +382,13 @@ pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> 
         fehler: Vec::new(),
     };
     let mut nummern: HashMap<String, usize> = HashMap::new();
+    if !pfad.is_empty() {
+        nummern.insert(pfad.to_owned(), 0);
+    }
     let mut farben = vec![Farbe::Offen];
     // Tiefensuche ohne Rekursion: Datei, ihre Verweise und der nächste.
-    let mut stapel: Vec<(usize, Vec<Verweis>, usize)> = vec![(0, verweise(text, &[]), 0)];
+    let mut stapel: Vec<(usize, Vec<Verweis>, usize)> =
+        vec![(0, verweise(text, &ordner_von(pfad)), 0)];
     while let Some((datei, liste, naechster)) = stapel.last_mut() {
         let datei = *datei;
         let Some(verweis) = liste.get(*naechster) else {
@@ -441,6 +473,11 @@ mod tests {
                 pfad: "../../../c.wn".into()
             })
         );
+        assert_eq!(relativ(&ordner, "a/b/c.wn"), "c.wn");
+        assert_eq!(relativ(&ordner, "a/c.wn"), "../c.wn");
+        assert_eq!(relativ(&ordner, "c.wn"), "../../c.wn");
+        assert_eq!(relativ(&ordner, "a/b/d/c.wn"), "d/c.wn");
+        assert_eq!(relativ(&[], "d/c.wn"), "d/c.wn");
         for falsch in ["/c.wn", "a\\c.wn", "C:/c.wn", "", ".."] {
             assert!(loese_auf(&[], falsch).is_err(), "{falsch}");
         }
