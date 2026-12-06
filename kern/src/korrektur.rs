@@ -133,10 +133,15 @@ fn abstand(a: &str, b: &str) -> usize {
 }
 
 /// Wie weit ein Name von einem geschriebenen der Länge `laenge` entfernt sein darf, um
-/// als ähnlich zu gelten: ein Drittel der Zeichen, mindestens 1, höchstens 3, und nie
-/// alle Zeichen.
+/// als ähnlich zu gelten: bis 3 Zeichen Abstand 1, bis 8 Zeichen Abstand 2, darüber 3, und
+/// nie alle Zeichen.
 fn grenze(laenge: usize) -> usize {
-    (laenge / 3).clamp(1, 3).min(laenge.saturating_sub(1))
+    let abstand = match laenge {
+        0..=3 => 1,
+        4..=8 => 2,
+        _ => 3,
+    };
+    abstand.min(laenge.saturating_sub(1))
 }
 
 /// Ob die Ursache einen Namen nennt, den es an der Stelle nicht gibt.
@@ -433,7 +438,9 @@ mod tests {
         assert_eq!(abstand("z1", "d2"), 2);
         assert_eq!(grenze(1), 0);
         assert_eq!(grenze(2), 1);
+        assert_eq!(grenze(3), 1);
+        assert_eq!(grenze(4), 2);
         assert_eq!(grenze(8), 2);
-        assert_eq!(grenze(40), 3);
+        assert_eq!(grenze(9), 3);
     }
 }

@@ -179,6 +179,10 @@ fn unbekannter_name_im_pfad_und_in_listen() {
     let text = format!("{KETTE}\nblock X: n2 = s3.n\n");
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(ersetzungen(&liste), [(AEHNLICH, "s1"), (AEHNLICH, "s2")]);
+    // Ein kurzer Name findet nur, was ein Zeichen entfernt ist, nicht alles mit `z`.
+    let text = kette("u = z2/z1", "u = z3/z1");
+    let liste = korrekturen(&text, &Dateien::new());
+    assert_eq!(ersetzungen(&liste), [(AEHNLICH, "z1"), (AEHNLICH, "z2")]);
 
     // Waage, Katalogspalte und Punkt.
     for zeile in [
@@ -202,7 +206,11 @@ fn unbekannter_name_im_pfad_und_in_listen() {
     ] {
         let text = format!("{KRAN}\n{zeile}\n");
         let liste = korrekturen(&text, &Dateien::new());
-        assert_eq!(ersetzungen(&liste), [(AEHNLICH, "S235")], "{zeile}");
+        assert_eq!(
+            ersetzungen(&liste),
+            [(AEHNLICH, "S235"), (AEHNLICH, "S355")],
+            "{zeile}"
+        );
         assert!(anlegen(&liste).is_none());
     }
 }
@@ -275,7 +283,7 @@ fn baustein_uebergaben_und_datei() {
     assert!(anlegen(&liste).is_none());
 
     // Übergabe an eine Größe, die der Baustein nicht hat.
-    let text = format!("{KETTE}\nteil s3: Stufe (alpa = alpha)\n");
+    let text = format!("{KETTE}\nteil s3: Stufe (alfa = alpha)\n");
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(ersetzungen(&liste), [(AEHNLICH, "alpha")]);
     assert!(anlegen(&liste).is_none(), "im Baustein wird nicht angelegt");
