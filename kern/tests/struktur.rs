@@ -112,7 +112,7 @@ fn echte_unbestimmtheit_bleibt_ein_fehler() {
     );
     let struktur = Struktur::neu(&modell);
     let fehler = pruefe(&struktur, &["k"], &["x"]).unwrap_err();
-    let StrukturFehler::Unbestimmt { gesucht, frei } = &fehler else {
+    let StrukturFehler::Unbestimmt { gesucht, frei, .. } = &fehler else {
         panic!("Unbestimmt erwartet, nicht {fehler}");
     };
     assert_eq!(gesucht, &vec!["x".to_owned()]);
@@ -120,7 +120,7 @@ fn echte_unbestimmtheit_bleibt_ein_fehler() {
     assert!(
         fehler
             .to_string()
-            .starts_with("unbestimmt: x; es fehlen 1 ")
+            .starts_with("unbestimmt: x; es fehlt 1 Gleichung oder bekannte Größe, etwa: ")
     );
     // Mit r bekannt ist alles bestimmt.
     let frage = pruefe(&struktur, &["k", "r"], &["x"]).unwrap();
@@ -170,7 +170,7 @@ fn messgeraet_ohne_h_nennt_einen_freiheitsgrad() {
     let modell = lies_modell(include_str!("../../modelle/messgeraet.wn")).unwrap();
     let struktur = Struktur::neu(&modell);
     let fehler = pruefe(&struktur, &["S", "L", "c", "b", "E", "rho"], &["eps"]).unwrap_err();
-    let StrukturFehler::Unbestimmt { gesucht, frei } = &fehler else {
+    let StrukturFehler::Unbestimmt { gesucht, frei, .. } = &fehler else {
         panic!("Unbestimmt erwartet, nicht {fehler}");
     };
     assert_eq!(gesucht, &vec!["eps".to_owned()]);
