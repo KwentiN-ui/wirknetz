@@ -57,7 +57,9 @@ impl Fehlend {
         &self.name
     }
 
-    /// Bis zu drei Vorschläge, der kleinste zuerst. Leer, wenn kein Block die Größe
+    /// Bis zu drei Vorschläge, der kleinste zuerst; bei gleicher Größe zuerst der mit
+    /// wählbaren, dann abzudeckenden, unsicheren Größen, zuletzt ohne Art, danach der
+    /// nähere. Leer, wenn kein Block die Größe
     /// bestimmen kann (sie steht etwa nur in Ungleichungen).
     #[must_use]
     pub fn vorschlaege(&self) -> &[Vorschlag] {
@@ -450,7 +452,12 @@ pub(super) fn fehlende(
                 vorschlaege.push(groessen);
             }
         }
-        vorschlaege.sort_by_key(Vec::len);
+        // Kleinere zuerst; bei gleicher Größe der mit den bevorzugten Arten (der erste
+        // Vorschlag wird zum Knopf "als bekannt aufnehmen"), danach nah vor weit.
+        vorschlaege.sort_by_cached_key(|v| {
+            let raenge: Vec<u8> = v.iter().map(|&g| rang_vorschlag(groesse(g))).collect();
+            (v.len(), raenge)
+        });
         vorschlaege.truncate(GRENZE_VORSCHLAEGE);
         fehlt.push(Fehlend {
             gesucht,

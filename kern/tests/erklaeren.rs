@@ -100,7 +100,7 @@ fn auskunft_nur_fuer_die_unbestimmte_groesse() {
     let fehlt_m = fehlt(&struktur, &bekannt, &["alpha", "eps"]);
     assert_eq!(fehlt_m.len(), 1);
     assert_eq!(fehlt_m[0].name(), "eps");
-    assert_eq!(vorschlaege(&fehlt_m[0]), vec![vec!["W"], vec!["h"]]);
+    assert_eq!(vorschlaege(&fehlt_m[0]), vec![vec!["h"], vec!["W"]]);
     pruefe_vorschlaege(&struktur, &bekannt, &fehlt_m[0]);
 
     // Kran ohne Zahl der Räder: Die Trägermasse steht, die Gesamtmasse hängt an der Schleife.
@@ -114,7 +114,7 @@ fn auskunft_nur_fuer_die_unbestimmte_groesse() {
     assert_eq!(fehlt_k[0].name(), "m_ges");
     assert_eq!(
         vorschlaege(&fehlt_k[0]),
-        vec![vec!["m_KT"], vec!["R"], vec!["n_R"]]
+        vec![vec!["n_R"], vec!["m_KT"], vec!["R"]]
     );
     pruefe_vorschlaege(&struktur, &bekannt, &fehlt_k[0]);
 }
@@ -320,6 +320,6 @@ fn auskunft_an_langer_kette() {
     let davor = format!("x{}", glieder - 2);
     assert_eq!(
         vorschlaege(fehlt.first().unwrap()),
-        vec![vec![vorletzte.as_str()], vec![davor.as_str()], vec!["k"]]
+        vec![vec!["k"], vec![vorletzte.as_str()], vec![davor.as_str()]]
     );
 }
