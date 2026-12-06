@@ -204,7 +204,8 @@ pub enum Aenderungsfehler {
         name: String,
     },
     /// Der Name steht in einer genutzten Datei (ein Baustein oder etwas in einem Baustein
-    /// dort); Umbenennen über Dateien hinweg geht nicht.
+    /// dort). [`Quelltext::benenne_um`] ändert nur die eine Datei; über alle Dateien des
+    /// Modellordners benennt [`crate::umbenennen::benenne_um`] um.
     InAndererDatei {
         /// Der Name.
         name: String,
@@ -752,6 +753,8 @@ impl Quelltext {
 
     /// Benennt eine Größe, einen Block, ein Teil oder einen Baustein um, mit allen
     /// Verweisen. Linear in der Länge des Texts.
+    /// Nur in dieser Datei: Was andere Dateien nutzen oder was in einer genutzten Datei
+    /// steht, benennt [`crate::umbenennen::benenne_um`] über alle Dateien um.
     ///
     /// # Errors
     /// [`Aenderungsfehler`]: unbekannter alter Name, vergebener oder ungültiger neuer Name.

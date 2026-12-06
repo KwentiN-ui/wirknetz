@@ -15,7 +15,7 @@
 //! Die Art ist `groesse`, `block` (jede Wissensform, auch Nachweis, Fallblock,
 //! Stufentabelle und Kennlinie), `teil`, `auswahl` oder `katalog` ([`Bildart`]); der Name
 //! steht wie im Text, der Doppelpunkt beendet ihn; der Ort sind zwei ganze Zahlen und meint
-//! die Mitte des Elements ([`Ort`]). Größe und Form eines Kastens und die Wege der Linien
+//! die Mitte des Elements ([`Bildort`]). Größe und Form eines Kastens und die Wege der Linien
 //! stehen nicht im Text.
 //!
 //! Der Kern liest die Lage, prüft die Namen und reicht sie durch ([`Modell::lage`]); er
@@ -124,14 +124,14 @@ impl fmt::Display for Bildart {
 /// Ein Ort im Bild: die Mitte eines Elements in Bildpunkten. Der Ursprung ist frei, `x`
 /// wächst nach rechts, `y` nach unten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct Ort {
+pub struct Bildort {
     /// Nach rechts.
     pub x: i32,
     /// Nach unten.
     pub y: i32,
 }
 
-impl fmt::Display for Ort {
+impl fmt::Display for Bildort {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}, {}", self.x, self.y)
     }
@@ -169,7 +169,7 @@ pub struct Lageeintrag<E: Ebene = Modellebene> {
     /// Das Element.
     pub element: Bildelement<E>,
     /// Sein Ort.
-    pub ort: Ort,
+    pub ort: Bildort,
     /// Der Eintrag im Text: von der Art bis zur zweiten Zahl.
     pub stelle: Stelle,
 }
@@ -216,7 +216,7 @@ impl<E: Ebene> Lage<E> {
 
     /// Der Ort eines Elements; `None`, wenn der Text keinen nennt.
     #[must_use]
-    pub fn ort(&self, element: Bildelement<E>) -> Option<Ort> {
+    pub fn ort(&self, element: Bildelement<E>) -> Option<Bildort> {
         self.eintrag(element).map(|e| e.ort)
     }
 
@@ -261,6 +261,9 @@ pub enum BildFehler {
     ZweiterAbschnitt,
     /// Dem Abschnitt fehlt sein `ende`.
     EndeFehlt,
+    /// `bild :` am Zeilenanfang: gemeint ist ein Name, `bild` ist dort aber das
+    /// Schlüsselwort des Abschnitts.
+    AlsName,
     /// Eine Zeile im Abschnitt beginnt nicht mit `groesse`, `block`, `teil`, `auswahl`
     /// oder `katalog`.
     UnbekannteArt {
@@ -281,6 +284,11 @@ impl fmt::Display for BildFehler {
                 write!(f, "die Ebene hat schon einen Abschnitt `bild`")
             }
             Self::EndeFehlt => write!(f, "dem Abschnitt `bild` fehlt `ende`"),
+            Self::AlsName => write!(
+                f,
+                "`bild` ist ein Schlüsselwort und beginnt den Abschnitt der Lage; als Name \
+                 steht es direkt vor dem Doppelpunkt (`bild:`)"
+            ),
             Self::UnbekannteArt { wort } => write!(
                 f,
                 "\"{wort}\" ist keine Art im Abschnitt `bild` (groesse, block, teil, auswahl, katalog)"
@@ -370,7 +378,7 @@ pub(crate) struct RohBild<'a> {
 pub(crate) struct Bildzeile<'a> {
     pub(crate) art: Bildart,
     pub(crate) name: &'a str,
-    pub(crate) ort: Ort,
+    pub(crate) ort: Bildort,
 }
 
 /// Liest eine Zeile des Abschnitts aus ihrem Inhalt (ohne Kommentar und Leerraum am
@@ -413,7 +421,7 @@ pub(crate) fn lies_bildzeile(inhalt: &str) -> Result<Bildzeile<'_>, crate::lesen
     Ok(Bildzeile {
         art,
         name,
-        ort: Ort {
+        ort: Bildort {
             x: zahl(x)?,
             y: zahl(y)?,
         },

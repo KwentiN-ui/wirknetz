@@ -31,6 +31,7 @@ pub mod rechnen;
 pub mod struktur;
 pub mod tendenz;
 pub mod textstelle;
+pub mod umbenennen;
 pub mod verlauf;
 pub mod verzeichnis;
 pub mod vorschlag;

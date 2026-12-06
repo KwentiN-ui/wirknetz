@@ -7,19 +7,19 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Aenderungsfehler, Elementart, Quelltext, Schluessel, Stueck, Stueckart};
 use crate::ausdruck::gefaltet;
-use crate::bild::{BILD, Bildart, Ort};
+use crate::bild::{BILD, Bildart, Bildort};
 use crate::formatieren::EINRUECKUNG;
 use crate::lesen::{erstes_wort, normalform, ohne_kommentar};
 
-/// Ein Element und der Ort, an den es soll.
+/// Ein Element und der Bildort, an den es soll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lagewunsch<'a> {
     /// Art des Elements.
     pub art: Bildart,
     /// Sein Name, wie er im Text steht.
     pub name: &'a str,
-    /// Der Ort seiner Mitte.
-    pub ort: Ort,
+    /// Der Bildort seiner Mitte.
+    pub ort: Bildort,
 }
 
 /// Eine Zeile des Abschnitts, zerlegt, soweit sie ein Eintrag ist.
@@ -27,10 +27,10 @@ struct Eintragszeile<'a> {
     art: Bildart,
     /// Name, gefaltet.
     name: String,
-    /// Die Bytes der Zeile, in denen der Ort steht (leer direkt hinter dem Doppelpunkt,
+    /// Die Bytes der Zeile, in denen der Bildort steht (leer direkt hinter dem Doppelpunkt,
     /// wenn er fehlt).
     ort: (usize, usize),
-    /// Die Zeichen vom ersten Zeichen der Zeile bis zum Ort.
+    /// Die Zeichen vom ersten Zeichen der Zeile bis zum Bildort.
     spalte: usize,
     einzug: &'a str,
 }
@@ -115,7 +115,7 @@ impl Quelltext {
     /// Name des Bausteins oder `None` für die oberste Ebene der Datei. Legt den Abschnitt
     /// `bild` am Ende der Ebene an, wenn er fehlt; ändert sonst nur die Zeilen der
     /// genannten Elemente und fügt neue ans Ende des Abschnitts. Alles andere in der Datei
-    /// bleibt zeichengenau. Nennt die Liste ein Element zweimal, gilt der letzte Ort.
+    /// bleibt zeichengenau. Nennt die Liste ein Element zweimal, gilt der letzte Bildort.
     ///
     /// # Errors
     /// [`Aenderungsfehler::InAndererDatei`] für einen Baustein einer genutzten Datei (die
@@ -295,7 +295,7 @@ impl Quelltext {
 }
 
 /// Der Text eines Abschnitts mit den Wünschen: Zeilen genannter Elemente bekommen den
-/// neuen Ort, die übrigen Wünsche kommen als neue Zeilen vor `ende`.
+/// neuen Bildort, die übrigen Wünsche kommen als neue Zeilen vor `ende`.
 fn setze_im_abschnitt(
     text: &str,
     folge: &[(Bildart, String)],
