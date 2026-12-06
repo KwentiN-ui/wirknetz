@@ -23,6 +23,11 @@
 //! ihm liegt, verhindert die Änderung und nennt die Stelle im neuen Text. Fehler an anderen
 //! Stellen der Datei (etwa weil ein Name noch fehlt) verhindern sie nicht; eine Datei darf
 //! während des Bearbeitens unfertig sein.
+//!
+//! Für den Editor gibt der Quelltext dazu, ohne sich zu ändern: den kanonischen Text
+//! ([`Quelltext::formatiert`], [`crate::formatieren`]), die Gliederung der Datei
+//! ([`Quelltext::gliederung`], [`crate::gliederung`]) und das Verzeichnis seiner Namen mit
+//! der Auskunft an einer Stelle ([`Quelltext::verzeichnis`], [`crate::verzeichnis`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -254,7 +259,7 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
 }
 
 /// Art einer nicht leeren Zeile als Kopf eines Elements.
-fn kopfart(wort: &str) -> Elementart {
+pub(crate) fn kopfart(wort: &str) -> Elementart {
     match normalform(wort) {
         "groesse" => Elementart::Groesse,
         "auswahl" => Elementart::Auswahl,
@@ -274,13 +279,20 @@ fn kopfart(wort: &str) -> Elementart {
 
 /// Name eines Elements aus seiner Kopfzeile, gefaltet.
 fn kopfname(art: Elementart, rest: &str) -> String {
-    let name = match art {
+    gefaltet(kopfname_stueck(art, rest)).into_owned()
+}
+
+/// Name eines Elements als Stück seiner Kopfzeile (`rest`: die Zeile nach dem
+/// Schlüsselwort); bei `nutze` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
+pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
+    match art {
         Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
-        Elementart::Ende | Elementart::Unbekannt => "",
-        Elementart::Nutze => return rest.trim().trim_matches('"').to_owned(),
-        _ => rest.split_once(':').map_or("", |(n, _)| n.trim()),
-    };
-    gefaltet(name).into_owned()
+        Elementart::Ende | Elementart::Unbekannt => rest.get(..0).unwrap_or_default(),
+        Elementart::Nutze => rest.trim().trim_matches('"'),
+        _ => rest
+            .split_once(':')
+            .map_or(rest.get(..0).unwrap_or_default(), |(n, _)| n.trim()),
+    }
 }
 
 /// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
@@ -399,6 +411,17 @@ impl Quelltext {
     #[must_use]
     pub fn modell(&self) -> Gelesen {
         lies_modell_alles_gehalten(&self.schreibe(), &self.bibliothek)
+    }
+
+    /// Zeilenende der Datei (`\n` oder `\r\n`).
+    #[must_use]
+    pub fn zeilenende(&self) -> &'static str {
+        self.zeilenende
+    }
+
+    /// Die Texte der genutzten Dateien nach Pfad.
+    pub(crate) fn bibliothek(&self) -> &BTreeMap<String, String> {
+        &self.bibliothek
     }
 
     /// Die Stücke in der Reihenfolge der Datei.
@@ -796,7 +819,7 @@ impl Quelltext {
 }
 
 /// Wörter, die in Köpfen und Bedingungen eine Bedeutung haben und kein Name sein dürfen.
-const RESERVIERT: [&str; 12] = [
+pub(crate) const RESERVIERT: [&str; 12] = [
     "ueber",
     "je",
     "ist",
@@ -813,7 +836,7 @@ const RESERVIERT: [&str; 12] = [
 
 /// Namen der Funktionen in Formeln: kein neuer Name, und ein Name vor `(` ist nie ein
 /// Verweis.
-const FUNKTIONEN: [&str; 12] = [
+pub(crate) const FUNKTIONEN: [&str; 12] = [
     "sin", "cos", "tan", "exp", "ln", "sqrt", "asin", "acos", "atan", "abs", "min", "max",
 ];
 
