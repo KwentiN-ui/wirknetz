@@ -144,6 +144,7 @@ fn fehlende_datei() {
     let erster = Gelesen {
         modell: None,
         fehler: gelesen.fehler[..1].to_vec(),
+        hinweise: Vec::new(),
         dateien: gelesen.dateien.clone(),
     };
     einziger(&erster, &texte, &ursache, "", 1, "fehlt.wn");

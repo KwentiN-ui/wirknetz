@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::Sicht;
+use crate::bild::{BILD, BildFehler, RohBild};
 use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, normalform, roh};
 use crate::modell::{
@@ -311,6 +312,8 @@ pub(crate) struct RohBaustein<'a> {
     pub(crate) ende: usize,
     /// Die Zeilen zwischen `baustein` und `ende`.
     pub(crate) zeilen: Vec<Zeile<'a>>,
+    /// Sein Abschnitt `bild`.
+    pub(crate) bild: RohBild<'a>,
     /// Der Baustein hat einen Fehler in seiner Gliederung (Kopf, `ende`, Verbotenes, Kreis)
     /// und wird nicht verwendet.
     pub(crate) kaputt: bool,
@@ -322,15 +325,71 @@ pub(crate) struct Gliederung<'a> {
     pub(crate) bausteine: Vec<RohBaustein<'a>>,
     /// Zeilen außerhalb aller Bausteine.
     pub(crate) wurzel: Vec<Zeile<'a>>,
+    /// Der Abschnitt `bild` außerhalb aller Bausteine.
+    pub(crate) bild: RohBild<'a>,
 }
 
 /// Was in einem Baustein nicht stehen darf (Schreibweise ohne Umlaut).
 pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
     ["baustein", "punkt", "daten", "unschaerfe", "zeile", "nutze"];
 
+/// Nimmt eine Zeile, die zu einem Abschnitt `bild` gehört: seine Kopfzeile, seine Zeilen
+/// und sein `ende`. `im_bild` ist der offene Abschnitt (Kopfzeile und ob seine Zeilen
+/// zählen; ein zweiter Abschnitt derselben Ebene zählt nicht), `bild` der Abschnitt der
+/// Ebene. `false`, wenn die Zeile nicht dazugehört: Vor `baustein` endet ein Abschnitt
+/// ohne `ende` mit einem Fehler.
+fn nimm_bildzeile<'a>(
+    zeile: &Zeile<'a>,
+    wort_normal: &str,
+    im_bild: &mut Option<(Zeile<'a>, bool)>,
+    bild: &mut RohBild<'a>,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<bool, Abbruch> {
+    let unerwartet = |sammler: &mut Sammler<'_, '_>| {
+        if zeile.rest.is_empty() {
+            return Ok(());
+        }
+        sammler.melde(roh(
+            zeile.rest,
+            LeseUrsache::UnerwarteterText {
+                text: zeile.rest.to_owned(),
+            },
+        ))
+    };
+    let Some((kopf, zaehlt)) = *im_bild else {
+        let zaehlt = bild.kopf.is_none();
+        if zaehlt {
+            bild.kopf = Some(*zeile);
+            bild.ende = zeile.nummer;
+        }
+        *im_bild = Some((*zeile, zaehlt));
+        if !zaehlt {
+            sammler.melde(roh(zeile.wort, BildFehler::ZweiterAbschnitt))?;
+        }
+        unerwartet(sammler)?;
+        return Ok(true);
+    };
+    if wort_normal == "baustein" {
+        *im_bild = None;
+        sammler.melde(roh(kopf.wort, BildFehler::EndeFehlt))?;
+        return Ok(false);
+    }
+    if zaehlt {
+        bild.ende = zeile.nummer;
+    }
+    if wort_normal == "ende" {
+        *im_bild = None;
+        unerwartet(sammler)?;
+    } else if zaehlt {
+        bild.zeilen.push(*zeile);
+    }
+    Ok(true)
+}
+
 /// Teilt die Zeilen in Bausteine und den Rest. Prüft `baustein` und `ende`, doppelte
 /// Bausteine und Verbotenes im Baustein. Ein Baustein mit Fehler wird als `kaputt`
 /// vermerkt, ein zweiter gleichen Namens fällt weg.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Zustand der Gliederung")]
 pub(crate) fn gliedere<'a>(
     zeilen: &[Zeile<'a>],
     sammler: &mut Sammler<'_, '_>,
@@ -338,12 +397,27 @@ pub(crate) fn gliedere<'a>(
     let mut gliederung = Gliederung {
         bausteine: Vec::new(),
         wurzel: Vec::new(),
+        bild: RohBild::default(),
     };
     // Der offene Baustein und ob er ein zweiter gleichen Namens ist.
     let mut offen: Option<(RohBaustein<'a>, bool)> = None;
     let mut namen = HashSet::new();
+    // Der offene Abschnitt `bild`, siehe `nimm_bildzeile`.
+    let mut im_bild: Option<(Zeile<'a>, bool)> = None;
     for zeile in zeilen {
         let wort_normal = normalform(zeile.wort);
+        if im_bild.is_some() || wort_normal == BILD {
+            let bild = match &mut offen {
+                Some((baustein, _)) => {
+                    baustein.ende = zeile.nummer;
+                    &mut baustein.bild
+                }
+                None => &mut gliederung.bild,
+            };
+            if nimm_bildzeile(zeile, wort_normal, &mut im_bild, bild, sammler)? {
+                continue;
+            }
+        }
         match (wort_normal, offen.take()) {
             ("ende", None) => sammler.melde(roh(zeile.wort, BausteinFehler::EndeAllein))?,
             ("ende", Some((mut baustein, doppelt))) => {
@@ -386,6 +460,7 @@ pub(crate) fn gliedere<'a>(
                         zeile: zeile.nummer,
                         ende: zeile.nummer,
                         zeilen: Vec::new(),
+                        bild: RohBild::default(),
                         kaputt,
                     },
                     doppelt,
@@ -409,6 +484,9 @@ pub(crate) fn gliedere<'a>(
             }
             (_, None) => gliederung.wurzel.push(*zeile),
         }
+    }
+    if let Some((kopf, _)) = im_bild {
+        sammler.melde(roh(kopf.wort, BildFehler::EndeFehlt))?;
     }
     if let Some((mut baustein, doppelt)) = offen {
         baustein.kaputt = true;

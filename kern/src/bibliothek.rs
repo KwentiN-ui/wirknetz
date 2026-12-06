@@ -244,11 +244,19 @@ fn versatz(text: &str, stueck: &str) -> usize {
 fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
     let mut verweise = Vec::new();
     let mut im_baustein = false;
+    let mut im_bild = false;
     for zeile in text.lines() {
         let ganz = ohne_kommentar(zeile).trim();
         let (wort, rest) = erstes_wort(ganz);
         match normalform(wort) {
-            "baustein" => im_baustein = true,
+            "baustein" => {
+                im_baustein = true;
+                im_bild = false;
+            }
+            crate::bild::BILD => im_bild = true,
+            // Das `ende` eines Abschnitts `bild` schließt den Baustein nicht.
+            "ende" if im_bild => im_bild = false,
+            _ if im_bild => {}
             "ende" => im_baustein = false,
             "nutze" if !im_baustein => {
                 let (stueck, pfad) = match in_anfuehrung(rest) {

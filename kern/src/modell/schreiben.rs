@@ -11,7 +11,7 @@
 
 use std::fmt::Write;
 
-use super::{Art, Inhalt, Modell, Wertemenge};
+use super::{Art, Groesse, Inhalt, Modell, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
@@ -28,6 +28,33 @@ pub fn zahl(x: f64) -> String {
     } else {
         fest
     }
+}
+
+/// Die Zeile einer Größe in der kanonischen Schreibweise, mit `wort` als Schlüsselwort.
+pub(crate) fn groesse_text(g: &Groesse, wort: &str) -> String {
+    let mut text = format!("{wort} {} [{}]", g.name, g.einheit);
+    if let Some(art) = g.art {
+        text.push_str(match art {
+            Art::Waehlbar => " waehlbar",
+            Art::Abzudecken => " abzudecken",
+            Art::Unsicher => " unsicher",
+        });
+    }
+    if let Some(b) = g.bereich {
+        let _ = write!(text, " {}..{}", zahl(b.untere()), zahl(b.obere()));
+    }
+    match &g.wertemenge {
+        Wertemenge::Stetig => {}
+        Wertemenge::Ganz => text.push_str(" ganz"),
+        Wertemenge::Liste(werte) => {
+            let werte: Vec<String> = werte.iter().map(|w| zahl(*w)).collect();
+            let _ = write!(text, " aus {}", werte.join(", "));
+        }
+    }
+    if let Some(beschreibung) = &g.beschreibung {
+        let _ = write!(text, " \"{beschreibung}\"");
+    }
+    text
 }
 
 impl<E: Ebene> Modell<E> {
@@ -148,30 +175,7 @@ impl<E: Ebene> Modell<E> {
     }
 
     fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {
-        let g = self.groessen.get(id)?;
-        let mut text = format!("groesse {} [{}]", g.name, g.einheit);
-        if let Some(art) = g.art {
-            text.push_str(match art {
-                Art::Waehlbar => " waehlbar",
-                Art::Abzudecken => " abzudecken",
-                Art::Unsicher => " unsicher",
-            });
-        }
-        if let Some(b) = g.bereich {
-            let _ = write!(text, " {}..{}", zahl(b.untere()), zahl(b.obere()));
-        }
-        match &g.wertemenge {
-            Wertemenge::Stetig => {}
-            Wertemenge::Ganz => text.push_str(" ganz"),
-            Wertemenge::Liste(werte) => {
-                let werte: Vec<String> = werte.iter().map(|w| zahl(*w)).collect();
-                let _ = write!(text, " aus {}", werte.join(", "));
-            }
-        }
-        if let Some(beschreibung) = &g.beschreibung {
-            let _ = write!(text, " \"{beschreibung}\"");
-        }
-        Some(text)
+        Some(groesse_text(self.groessen.get(id)?, "groesse"))
     }
 
     fn schreibe_block(&self, name: &str, inhalt: &Inhalt<E>) -> Option<String> {

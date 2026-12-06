@@ -85,7 +85,8 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "unschaerfe",
             "zeile",
             "nutze",
-            "baustein"
+            "baustein",
+            "bild"
         ]
     );
     // Ort 2: angefangenes Wort im Baustein; der Kern filtert nicht, nennt aber das Wort.
@@ -103,6 +104,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "stufen",
             "kennlinie",
             "teil",
+            "bild",
             "ende"
         ]
     );

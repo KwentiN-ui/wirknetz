@@ -3,7 +3,8 @@
 //! [`Quelltext::gliederung`] gibt die Datei als Liste von Einträgen, die ihre Zeilen ohne
 //! Lücke und ohne Überlappung decken: jedes Element mit Art, Name und Zeilen, dazwischen
 //! Kommentarblöcke und Leerzeilen als Einträge ohne Namen. Ein Baustein reicht von
-//! `baustein` bis `ende` und trägt, was dazwischen steht, als Kinder; die Kinder decken
+//! `baustein` bis `ende` und trägt, was dazwischen steht, als Kinder; der Abschnitt `bild`
+//! einer Ebene ist ein eigener Eintrag ohne Namen von `bild` bis zu seinem `ende`; die Kinder decken
 //! die Zeilen zwischen Kopf und `ende` ebenso lückenlos. Tiefer geht der Baum nicht.
 //!
 //! Die Gliederung liest kein Modell und gilt für jeden Text. Eine Zeile, die mit keinem
@@ -113,6 +114,8 @@ impl Quelltext {
                             }
                             einfach(Eintragsart::Unlesbar)
                         }
+                        // Der Abschnitt `bild` trägt keinen Namen.
+                        (Elementart::Bild, _) => einfach(Eintragsart::Element(Elementart::Bild)),
                         (Elementart::Unbekannt, _) | (_, None) => einfach(Eintragsart::Unlesbar),
                         (art, name) => Eintrag {
                             name,

@@ -15,6 +15,8 @@ pub mod ausdruck;
 mod baustein;
 pub mod bestes;
 pub mod bibliothek;
+pub mod bild;
+pub mod entwurf;
 pub mod fall;
 pub mod formatieren;
 pub mod gliederung;
@@ -56,6 +58,9 @@ pub use bestes::{
     Zielrichtung, Zielwert,
 };
 pub use bibliothek::{NutzeFehler, Quelle};
+pub use bild::{
+    Abschnitt, BildFehler, Bildart, Bildelement, Hinweis, Hinweisursache, Lage, Lageeintrag,
+};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,

@@ -24,8 +24,10 @@ use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Element, Fundort, Fundorte};
 
 mod beschreibung;
+mod lage;
 mod schreiben;
 pub use beschreibung::Baustein;
+pub(crate) use schreiben::groesse_text;
 pub use schreiben::zahl;
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
@@ -2293,6 +2295,8 @@ pub struct Modell<E: Ebene = Modellebene> {
     auswahl_namen: HashMap<String, AuswahlId<E>>,
     kataloge: Vec<Katalog<E>>,
     fundorte: Fundorte,
+    /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `bild`.
+    lage: crate::bild::Lage<E>,
     /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
     bausteine: TypVec<BausteinId, Baustein>,
 }

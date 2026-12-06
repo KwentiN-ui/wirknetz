@@ -1,0 +1,504 @@
+//! Die Lage der Elemente im Bild einer Ebene, wie sie im Text steht.
+//!
+//! Ein Abschnitt `bild … ende` je Ebene (in einem Baustein für dessen Ebene, außerhalb
+//! jedes Bausteins für die oberste Ebene der Datei) nennt je Zeile ein Element und seinen
+//! Ort:
+//!
+//! ```text
+//! bild
+//!     groesse T:          40, 480
+//!     block Umfangskraft: 200, 480
+//!     teil lager:         400, 300
+//! ende
+//! ```
+//!
+//! Die Art ist `groesse`, `block` (jede Wissensform, auch Nachweis, Fallblock,
+//! Stufentabelle und Kennlinie), `teil`, `auswahl` oder `katalog` ([`Bildart`]); der Name
+//! steht wie im Text, der Doppelpunkt beendet ihn; der Ort sind zwei ganze Zahlen und meint
+//! die Mitte des Elements ([`Ort`]). Größe und Form eines Kastens und die Wege der Linien
+//! stehen nicht im Text.
+//!
+//! Der Kern liest die Lage, prüft die Namen und reicht sie durch ([`Modell::lage`]); er
+//! rechnet nichts damit. Das Modell ist mit und ohne Abschnitt dasselbe. Die Lage gehört
+//! zur Ebene: Alle Teile eines Bausteins zeigen die Lage seiner Beschreibung
+//! ([`crate::Baustein::beschreibung`]).
+//!
+//! Fehlt der Abschnitt oder ein Eintrag, ist das kein Fehler ([`Modell::ohne_ort`] nennt
+//! die Elemente ohne Ort). Ein Eintrag für ein Element, das es auf der Ebene nicht gibt,
+//! und ein zweiter Eintrag für dasselbe Element sind [`Hinweis`]e, keine Lesefehler: Die
+//! Datei bleibt speicherbar, das Modell rechnet. Eine Zeile, die sich nicht lesen lässt,
+//! ein zweiter Abschnitt auf derselben Ebene und ein Abschnitt ohne `ende` sind Lesefehler
+//! ([`BildFehler`]); sie lassen das Modell sonst unberührt.
+//!
+//! Geändert wird die Lage am [`crate::quelltext::Quelltext`]
+//! ([`crate::quelltext::Quelltext::setze_lage`]).
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::fmt;
+
+use crate::ausdruck::gefaltet;
+use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId};
+use crate::lesen::{Abbruch, LeseUrsache, Sammler, Zeile, normalform, roh};
+use crate::modell::Modell;
+use crate::quelltext::Elementart;
+use crate::textstelle::{Datei, Spanne, Stelle};
+
+/// Das Schlüsselwort, mit dem der Abschnitt beginnt.
+pub const BILD: &str = "bild";
+
+/// Art eines Eintrags im Abschnitt `bild`, nach seinem ersten Wort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Bildart {
+    /// `groesse`.
+    Groesse,
+    /// `block`: ein Block jeder Wissensform, auch ein Nachweis, ein Fallblock, eine
+    /// Stufentabelle oder eine Kennlinie.
+    Block,
+    /// `teil`.
+    Teil,
+    /// `auswahl`.
+    Auswahl,
+    /// `katalog`.
+    Katalog,
+}
+
+impl Bildart {
+    /// Alle Arten in der Reihenfolge, in der Vorschläge sie nennen.
+    pub const ALLE: [Self; 5] = [
+        Self::Groesse,
+        Self::Block,
+        Self::Teil,
+        Self::Auswahl,
+        Self::Katalog,
+    ];
+
+    /// Das Schlüsselwort der Art (Schreibweise ohne Umlaut).
+    #[must_use]
+    pub fn wort(self) -> &'static str {
+        match self {
+            Self::Groesse => "groesse",
+            Self::Block => "block",
+            Self::Teil => "teil",
+            Self::Auswahl => "auswahl",
+            Self::Katalog => "katalog",
+        }
+    }
+
+    /// Die Art zu einem ersten Wort (beide Schreibweisen von `groesse`).
+    #[must_use]
+    pub fn von(wort: &str) -> Option<Self> {
+        Self::ALLE
+            .into_iter()
+            .find(|a| a.wort() == normalform(wort))
+    }
+}
+
+impl Bildart {
+    /// Die Art des Elements im Quelltext, das ein Eintrag dieser Art nennt.
+    #[must_use]
+    pub fn elementart(self) -> Elementart {
+        match self {
+            Self::Groesse => Elementart::Groesse,
+            Self::Block => Elementart::Block,
+            Self::Teil => Elementart::Teil,
+            Self::Auswahl => Elementart::Auswahl,
+            Self::Katalog => Elementart::Katalog,
+        }
+    }
+
+    /// Die Art des Eintrags für ein Element des Quelltexts; `None` für Elemente, die nicht
+    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `nutze`).
+    #[must_use]
+    pub fn von_elementart(art: Elementart) -> Option<Self> {
+        Self::ALLE.into_iter().find(|a| a.elementart() == art)
+    }
+}
+
+impl fmt::Display for Bildart {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.wort())
+    }
+}
+
+/// Ein Ort im Bild: die Mitte eines Elements in Bildpunkten. Der Ursprung ist frei, `x`
+/// wächst nach rechts, `y` nach unten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Ort {
+    /// Nach rechts.
+    pub x: i32,
+    /// Nach unten.
+    pub y: i32,
+}
+
+impl fmt::Display for Ort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}, {}", self.x, self.y)
+    }
+}
+
+/// Ein Element, das im Bild einer Ebene liegt. Die Kennungen tragen die Ebene `E` im Typ:
+/// Elemente der Beschreibung eines Bausteins und des Modells lassen sich nicht vermischen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Bildelement<E: Ebene = Modellebene> {
+    /// Eine Größe der Ebene.
+    Groesse(GroesseId<E>),
+    /// Ein Block der Ebene (nicht die Spalten eines Katalogs; sie liegen mit dem Katalog).
+    Block(BlockId<E>),
+    /// Ein Teil der Ebene.
+    Teil(TeilId<E>),
+    /// Eine Auswahl oder ein Katalog der Ebene.
+    Auswahl(AuswahlId<E>),
+}
+
+impl<E: Ebene> Bildelement<E> {
+    /// Dasselbe Element auf einer anderen Ebene (dieselbe Nummer).
+    pub(crate) fn auf<F: Ebene>(self) -> Bildelement<F> {
+        match self {
+            Self::Groesse(id) => Bildelement::Groesse(id.auf()),
+            Self::Block(id) => Bildelement::Block(id.auf()),
+            Self::Teil(id) => Bildelement::Teil(id.auf()),
+            Self::Auswahl(id) => Bildelement::Auswahl(id.auf()),
+        }
+    }
+}
+
+/// Ein Eintrag der Lage: ein Element mit seinem Ort und der Zeile, die ihn nennt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lageeintrag<E: Ebene = Modellebene> {
+    /// Das Element.
+    pub element: Bildelement<E>,
+    /// Sein Ort.
+    pub ort: Ort,
+    /// Der Eintrag im Text: von der Art bis zur zweiten Zahl.
+    pub stelle: Stelle,
+}
+
+/// Wo der Abschnitt `bild` einer Ebene im Text steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Abschnitt {
+    /// Die Datei.
+    pub datei: Datei,
+    /// Die Zeilen von `bild` bis `ende`.
+    pub zeilen: Spanne,
+}
+
+/// Die Lage der Elemente einer Ebene, wie sie im Text steht.
+#[derive(Debug, Clone)]
+pub struct Lage<E: Ebene = Modellebene> {
+    eintraege: Vec<Lageeintrag<E>>,
+    nach_element: HashMap<Bildelement<E>, usize>,
+    abschnitt: Option<Abschnitt>,
+}
+
+impl<E: Ebene> Default for Lage<E> {
+    fn default() -> Self {
+        Self {
+            eintraege: Vec::new(),
+            nach_element: HashMap::new(),
+            abschnitt: None,
+        }
+    }
+}
+
+impl<E: Ebene> Lage<E> {
+    /// Die Einträge in der Reihenfolge des Texts, je Element einer.
+    #[must_use]
+    pub fn eintraege(&self) -> &[Lageeintrag<E>] {
+        &self.eintraege
+    }
+
+    /// Der Eintrag eines Elements; `None`, wenn der Text keinen Ort für es nennt.
+    #[must_use]
+    pub fn eintrag(&self, element: Bildelement<E>) -> Option<&Lageeintrag<E>> {
+        self.eintraege.get(*self.nach_element.get(&element)?)
+    }
+
+    /// Der Ort eines Elements; `None`, wenn der Text keinen nennt.
+    #[must_use]
+    pub fn ort(&self, element: Bildelement<E>) -> Option<Ort> {
+        self.eintrag(element).map(|e| e.ort)
+    }
+
+    /// Wo der Abschnitt steht; `None` ohne Abschnitt.
+    #[must_use]
+    pub fn abschnitt(&self) -> Option<Abschnitt> {
+        self.abschnitt
+    }
+
+    /// Ob kein Element einen Ort hat.
+    #[must_use]
+    pub fn ist_leer(&self) -> bool {
+        self.eintraege.is_empty()
+    }
+
+    /// Dieselbe Lage auf einer anderen Ebene (dieselben Nummern).
+    pub(crate) fn auf<F: Ebene>(self) -> Lage<F> {
+        Lage {
+            eintraege: self
+                .eintraege
+                .into_iter()
+                .map(|e| Lageeintrag {
+                    element: e.element.auf(),
+                    ort: e.ort,
+                    stelle: e.stelle,
+                })
+                .collect(),
+            nach_element: self
+                .nach_element
+                .into_iter()
+                .map(|(e, i)| (e.auf(), i))
+                .collect(),
+            abschnitt: self.abschnitt,
+        }
+    }
+}
+
+/// Lesefehler am Abschnitt `bild`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BildFehler {
+    /// Ein zweiter Abschnitt `bild` auf derselben Ebene.
+    ZweiterAbschnitt,
+    /// Dem Abschnitt fehlt sein `ende`.
+    EndeFehlt,
+    /// Eine Zeile im Abschnitt beginnt nicht mit `groesse`, `block`, `teil`, `auswahl`
+    /// oder `katalog`.
+    UnbekannteArt {
+        /// Das erste Wort der Zeile.
+        wort: String,
+    },
+    /// Der Ort ist nicht `x, y` mit zwei ganzen Zahlen.
+    OrtUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+}
+
+impl fmt::Display for BildFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZweiterAbschnitt => {
+                write!(f, "die Ebene hat schon einen Abschnitt `bild`")
+            }
+            Self::EndeFehlt => write!(f, "dem Abschnitt `bild` fehlt `ende`"),
+            Self::UnbekannteArt { wort } => write!(
+                f,
+                "\"{wort}\" ist keine Art im Abschnitt `bild` (groesse, block, teil, auswahl, katalog)"
+            ),
+            Self::OrtUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist kein Ort; erwartet sind zwei ganze Zahlen `x, y`"
+            ),
+        }
+    }
+}
+
+impl Error for BildFehler {}
+
+impl From<BildFehler> for LeseUrsache {
+    fn from(fehler: BildFehler) -> Self {
+        Self::Bild(fehler)
+    }
+}
+
+/// Warum ein Hinweis steht.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hinweisursache {
+    /// Ein Eintrag im Abschnitt `bild` nennt ein Element, das es auf der Ebene nicht gibt.
+    BildOhneElement {
+        /// Art des Eintrags.
+        art: Bildart,
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Ein zweiter Eintrag im Abschnitt `bild` für dasselbe Element; der erste gilt.
+    BildDoppelt {
+        /// Art des Eintrags.
+        art: Bildart,
+        /// Der Name, wie er dasteht.
+        name: String,
+        /// Der erste Eintrag.
+        erster: Stelle,
+    },
+}
+
+/// Ein Hinweis zu einer Stelle des Texts: etwas, das der Nutzer wissen sollte, das aber
+/// weder das Lesen noch das Speichern noch das Rechnen hindert. Hinweise stehen neben den
+/// Lesefehlern in [`crate::Gelesen::hinweise`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hinweis {
+    /// Die Stelle, zu der er gehört.
+    pub stelle: Stelle,
+    /// Warum er steht.
+    pub ursache: Hinweisursache,
+}
+
+impl fmt::Display for Hinweisursache {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BildOhneElement { art, name } => write!(
+                f,
+                "das Bild nennt {art} \"{name}\", das es auf dieser Ebene nicht gibt"
+            ),
+            Self::BildDoppelt { art, name, erster } => write!(
+                f,
+                "das Bild nennt {art} \"{name}\" schon in Zeile {}; der erste Eintrag gilt",
+                erster.zeile
+            ),
+        }
+    }
+}
+
+impl fmt::Display for Hinweis {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.stelle, self.ursache)
+    }
+}
+
+/// Der Abschnitt `bild` einer Ebene, wie er in der Datei steht, noch ungelesen.
+#[derive(Debug, Default)]
+pub(crate) struct RohBild<'a> {
+    /// Die Zeile `bild`.
+    pub(crate) kopf: Option<Zeile<'a>>,
+    /// Die Zeilen zwischen `bild` und `ende`.
+    pub(crate) zeilen: Vec<Zeile<'a>>,
+    /// Zeile von `ende` (fehlt sie, die letzte Zeile des Abschnitts).
+    pub(crate) ende: usize,
+}
+
+/// Ein gelesener Eintrag: Art, Name (ohne Leerraum am Rand) und Ort.
+pub(crate) struct Bildzeile<'a> {
+    pub(crate) art: Bildart,
+    pub(crate) name: &'a str,
+    pub(crate) ort: Ort,
+}
+
+/// Liest eine Zeile des Abschnitts aus ihrem Inhalt (ohne Kommentar und Leerraum am
+/// Rand): `art name: x, y`.
+pub(crate) fn lies_bildzeile(inhalt: &str) -> Result<Bildzeile<'_>, crate::lesen::Roh<'_>> {
+    let (wort, rest) = crate::lesen::erstes_wort(inhalt);
+    let art = Bildart::von(wort).ok_or_else(|| {
+        roh(
+            wort,
+            BildFehler::UnbekannteArt {
+                wort: wort.to_owned(),
+            },
+        )
+    })?;
+    let Some((name, nach)) = rest.split_once(':') else {
+        return Err(roh(
+            if rest.is_empty() { wort } else { rest },
+            LeseUrsache::DoppelpunktFehlt,
+        ));
+    };
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(roh(wort, LeseUrsache::NameFehlt));
+    }
+    let ort_stueck = nach.trim();
+    let unlesbar = || {
+        roh(
+            if ort_stueck.is_empty() {
+                inhalt
+            } else {
+                ort_stueck
+            },
+            BildFehler::OrtUnlesbar {
+                text: ort_stueck.to_owned(),
+            },
+        )
+    };
+    let (x, y) = ort_stueck.split_once(',').ok_or_else(unlesbar)?;
+    let zahl = |text: &str| text.trim().parse::<i32>().map_err(|_| unlesbar());
+    Ok(Bildzeile {
+        art,
+        name,
+        ort: Ort {
+            x: zahl(x)?,
+            y: zahl(y)?,
+        },
+    })
+}
+
+/// Liest die Lage einer Ebene aus ihrem Abschnitt und löst die Namen im Netz der Ebene
+/// auf. Unlesbare Zeilen sind Lesefehler; mit `hinweise` wird ein Eintrag ohne Element und
+/// ein doppelter Eintrag als Hinweis vermerkt (ohne: stillschweigend ausgelassen, wenn die
+/// Ebene eigene Fehler hat und deshalb Elemente fehlen können).
+pub(crate) fn lies_lage(
+    bild: &RohBild<'_>,
+    netz: &Modell,
+    hinweise: bool,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<Lage, Abbruch> {
+    let Some(kopf) = &bild.kopf else {
+        return Ok(Lage::default());
+    };
+    let mut lage = Lage {
+        eintraege: Vec::with_capacity(bild.zeilen.len()),
+        nach_element: HashMap::with_capacity(bild.zeilen.len()),
+        abschnitt: Some(Abschnitt {
+            datei: kopf.datei,
+            zeilen: Spanne {
+                erste: kopf.nummer,
+                letzte: bild.ende.max(kopf.nummer),
+            },
+        }),
+    };
+    // Teile der Ebene nach gefaltetem Namen, erst beim ersten Eintrag `teil` gebaut.
+    let mut teile: Option<HashMap<String, TeilId>> = None;
+    for zeile in &bild.zeilen {
+        let eintrag = match lies_bildzeile(zeile.ganz) {
+            Ok(eintrag) => eintrag,
+            Err(fehler) => {
+                sammler.melde(fehler)?;
+                continue;
+            }
+        };
+        let element = match eintrag.art {
+            Bildart::Groesse | Bildart::Block | Bildart::Auswahl | Bildart::Katalog => {
+                netz.bildelement(eintrag.art, eintrag.name)
+            }
+            Bildart::Teil => teile
+                .get_or_insert_with(|| {
+                    netz.oberste_teile()
+                        .filter_map(|id| Some((gefaltet(netz.teil(id)?.name()).into_owned(), id)))
+                        .collect()
+                })
+                .get(gefaltet(eintrag.name).as_ref())
+                .map(|id| Bildelement::Teil(*id)),
+        };
+        let stelle = sammler.karten.stelle(zeile.ganz);
+        let Some(element) = element else {
+            if hinweise {
+                sammler.hinweis(Hinweis {
+                    stelle,
+                    ursache: Hinweisursache::BildOhneElement {
+                        art: eintrag.art,
+                        name: eintrag.name.to_owned(),
+                    },
+                });
+            }
+            continue;
+        };
+        if let Some(erster) = lage.eintrag(element) {
+            if hinweise {
+                sammler.hinweis(Hinweis {
+                    stelle,
+                    ursache: Hinweisursache::BildDoppelt {
+                        art: eintrag.art,
+                        name: eintrag.name.to_owned(),
+                        erster: erster.stelle,
+                    },
+                });
+            }
+            continue;
+        }
+        lage.nach_element.insert(element, lage.eintraege.len());
+        lage.eintraege.push(Lageeintrag {
+            element,
+            ort: eintrag.ort,
+            stelle,
+        });
+    }
+    Ok(lage)
+}
