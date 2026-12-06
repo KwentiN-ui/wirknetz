@@ -1,0 +1,1319 @@
+//! Das Verzeichnis der Namen einer `.wn`-Datei: was wo festgelegt und wo verwendet ist.
+//!
+//! Ein [`Verzeichnis`] entsteht aus dem Text ([`Quelltext::verzeichnis`]), nicht aus dem
+//! Modell: Es gilt auch für eine Datei mit Fehlern. Es kennt je Sichtbereich (die Datei
+//! selbst und jeder Baustein, auch der genutzter Dateien) die Größen, Auswahlen mit ihren
+//! Werten, Kataloge, Teile und Blöcke, dazu Punkte, Datenreihen, Bausteine und genutzte
+//! Dateien, und jedes Vorkommen eines dieser Namen im Text der Datei. Ein Pfad wie
+//! `s1.sigH1` löst je Glied auf: `s1` ist das Teil, `sigH1` die Größe in seinem Baustein.
+//! Ein Name, der sich nicht ohne Zweifel auflösen lässt, ist kein Vorkommen.
+//!
+//! [`Verzeichnis::auskunft`] sagt, was an einem Ort des Texts steht. Die Bedeutung eines
+//! Namens ist ein [`Ziel`]; [`Ziel::element`] gibt dazu das Element des gelesenen Modells.
+//! Das Verzeichnis gehört zu einem Stand des Texts: Nach einer Änderung wird es neu gebaut
+//! (linear in der Länge des Texts), die Abfragen darauf sind schnell.
+
+use std::collections::HashMap;
+
+use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
+use crate::bibliothek::{Fehlend, Quelle, lade, loese_auf};
+use crate::id::{BausteinId, Bausteinebene, Ebene};
+use crate::lesen::{
+    Blockart, Fallzeile, erstes_wort, ist_schluesselwort, ist_stuetzpunkt, lies_groesse,
+    normalform, ohne_kommentar,
+};
+use crate::modell::{Groesse, Modell};
+use crate::quelltext::{Elementart, FUNKTIONEN, Quelltext, RESERVIERT, kopfart, kopfname_stueck};
+use crate::textstelle::{Datei, Element, Stelle, Textort};
+
+/// Ein Sichtbereich: die Ebene einer Datei selbst oder ein Baustein in ihr.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Sichtbereich {
+    /// Pfad der Datei (leer für die gelesene Datei, wenn ihr Pfad nicht bekannt ist).
+    pub datei: String,
+    /// Der Baustein, gefaltet; `None` für die Ebene der Datei.
+    pub baustein: Option<String>,
+}
+
+/// Die Bedeutung eines Namens: was er benennt, unabhängig von der Stelle. Alle Namen sind
+/// gefaltet ([`crate::gefaltet`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Ziel {
+    /// Eine Größe.
+    Groesse {
+        /// Wo sie festgelegt ist.
+        bereich: Sichtbereich,
+        /// Ihr Name.
+        name: String,
+    },
+    /// Eine Auswahl oder ein Katalog.
+    Auswahl {
+        /// Wo sie festgelegt ist.
+        bereich: Sichtbereich,
+        /// Ihr Name.
+        name: String,
+    },
+    /// Ein Wert einer Auswahl oder eine Zeile eines Katalogs.
+    Wert {
+        /// Wo die Auswahl festgelegt ist.
+        bereich: Sichtbereich,
+        /// Name der Auswahl.
+        auswahl: String,
+        /// Der Wert.
+        name: String,
+    },
+    /// Ein Block jeder Wissensform.
+    Block {
+        /// Wo er festgelegt ist.
+        bereich: Sichtbereich,
+        /// Sein Name.
+        name: String,
+    },
+    /// Ein Teil.
+    Teil {
+        /// Wo es festgelegt ist.
+        bereich: Sichtbereich,
+        /// Sein Name.
+        name: String,
+    },
+    /// Ein Baustein.
+    Baustein {
+        /// Pfad seiner Datei.
+        datei: String,
+        /// Sein Name.
+        name: String,
+    },
+    /// Ein Punkt.
+    Punkt {
+        /// Pfad seiner Datei.
+        datei: String,
+        /// Sein Name.
+        name: String,
+    },
+    /// Eine Datenreihe.
+    Datenreihe {
+        /// Pfad ihrer Datei.
+        datei: String,
+        /// Ihr Name.
+        name: String,
+    },
+    /// Eine mit `nutze` genannte Datei.
+    Datei {
+        /// Ihr Pfad, aufgelöst gegen den Ordner der nutzenden Datei.
+        pfad: String,
+    },
+}
+
+/// Ein [`Ziel`] als Element des gelesenen Modells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modellelement<'a> {
+    /// Ein Element des Modells selbst.
+    ImModell(Element<'a>),
+    /// Ein Element in der Beschreibung eines Bausteins.
+    ImBaustein(BausteinId, Element<'a, Bausteinebene>),
+}
+
+/// Das Element mit diesem Namen in einem Netz (Modell oder Beschreibung).
+fn element_in<'a, E: Ebene>(netz: &Modell<E>, ziel: &'a Ziel) -> Option<Element<'a, E>> {
+    match ziel {
+        Ziel::Groesse { name, .. } => netz.groesse_id(name).map(Element::Groesse),
+        Ziel::Auswahl { name, .. } => netz.auswahl_id(name).map(Element::Auswahl),
+        Ziel::Block { name, .. } => netz
+            .bloecke()
+            .iter()
+            .find(|(_, b)| gefaltet(b.name()) == name.as_str())
+            .map(|(id, _)| Element::Block(id)),
+        Ziel::Teil { name, .. } => netz
+            .oberste_teile()
+            .find(|id| {
+                netz.teil(*id)
+                    .is_some_and(|t| gefaltet(t.name()) == name.as_str())
+            })
+            .map(Element::Teil),
+        Ziel::Punkt { name, .. } => netz
+            .punkte()
+            .iter()
+            .position(|p| gefaltet(p.name()) == name.as_str())
+            .map(Element::Punkt),
+        Ziel::Datenreihe { name, .. } => netz.datenreihe_id(name).map(Element::Datenreihe),
+        Ziel::Baustein { name, .. } => Some(Element::Baustein(name)),
+        Ziel::Wert { .. } | Ziel::Datei { .. } => None,
+    }
+}
+
+impl Ziel {
+    /// Der Sichtbereich, in dem das Ziel festgelegt ist; `None` für Bausteine, Punkte,
+    /// Datenreihen und Dateien.
+    #[must_use]
+    pub fn bereich(&self) -> Option<&Sichtbereich> {
+        match self {
+            Self::Groesse { bereich, .. }
+            | Self::Auswahl { bereich, .. }
+            | Self::Wert { bereich, .. }
+            | Self::Block { bereich, .. }
+            | Self::Teil { bereich, .. } => Some(bereich),
+            Self::Baustein { .. }
+            | Self::Punkt { .. }
+            | Self::Datenreihe { .. }
+            | Self::Datei { .. } => None,
+        }
+    }
+
+    /// Das Element des Modells zu diesem Ziel. `modell` ist das Modell desselben Texts, aus
+    /// dem das Verzeichnis stammt. `None`, wenn das Modell es nicht hat (das Element hat
+    /// einen Lesefehler) und für Werte einer Auswahl und Dateien, die kein Element sind.
+    /// Der Weg zurück ist [`Modell::stelle`].
+    #[must_use]
+    pub fn element<'a>(&'a self, modell: &Modell) -> Option<Modellelement<'a>> {
+        if let Self::Baustein { name, .. } = self {
+            return modell
+                .baustein_id(name)
+                .map(|_| Modellelement::ImModell(Element::Baustein(name)));
+        }
+        match self.bereich().and_then(|b| b.baustein.as_deref()) {
+            Some(baustein) => {
+                let id = modell.baustein_id(baustein)?;
+                let netz = modell.baustein(id)?.beschreibung();
+                element_in(netz, self).map(|e| Modellelement::ImBaustein(id, e))
+            }
+            None => element_in(modell, self).map(Modellelement::ImModell),
+        }
+    }
+}
+
+/// Was ein Name bedeutet, mit dem, was der Text darüber sagt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Bedeutung {
+    /// Eine Größe mit Einheit, Art, Bereich, Wertemenge und Beschreibung; `None`, wenn
+    /// ihre Zeile nicht lesbar ist.
+    Groesse(Option<Groesse>),
+    /// Eine Auswahl mit ihren Werten.
+    Auswahl {
+        /// Die Werte, wie sie im Text stehen.
+        werte: Vec<String>,
+    },
+    /// Ein Katalog mit seinen Zeilen.
+    Katalog {
+        /// Die Namen der Zeilen, wie sie im Text stehen.
+        zeilen: Vec<String>,
+    },
+    /// Ein Wert einer Auswahl oder eine Zeile eines Katalogs.
+    Wert {
+        /// Name der Auswahl, wie er im Text steht.
+        auswahl: String,
+    },
+    /// Ein Block.
+    Block {
+        /// Ob er ein Nachweis ist: eine Zeile `block` mit `<=` oder `>=`.
+        nachweis: bool,
+    },
+    /// Ein Teil.
+    Teil {
+        /// Der Baustein, den es verwendet, wie er im Text steht.
+        baustein: String,
+    },
+    /// Ein Baustein.
+    Baustein,
+    /// Ein Punkt.
+    Punkt,
+    /// Eine Datenreihe.
+    Datenreihe,
+    /// Eine genutzte Datei.
+    Datei,
+}
+
+/// Ein Name im Text mit allem, was das Verzeichnis über ihn weiß.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Namensauskunft {
+    /// Der Name an dem Ort (bei einem Pfad das Glied).
+    pub stelle: Stelle,
+    /// Der Name, wie er an seiner Festlegung steht.
+    pub name: String,
+    /// Was er benennt.
+    pub ziel: Ziel,
+    /// Was der Text darüber sagt.
+    pub bedeutung: Bedeutung,
+    /// Wo er festgelegt ist, auch in einer genutzten Datei ([`Verzeichnis::dateien`] nennt
+    /// ihren Pfad). `None` für eine Datei, die nicht geladen ist.
+    pub festlegung: Option<Stelle>,
+    /// Alle Verwendungen in dieser Datei, in der Reihenfolge des Texts, ohne die
+    /// Festlegung.
+    pub verwendungen: Vec<Stelle>,
+}
+
+/// Was an einem Ort des Texts steht.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Auskunft {
+    /// Nichts, das der Kern benennen kann (Leerraum, Kommentar, Zahl, Beschreibung, ein
+    /// unbekannter Name).
+    Nichts,
+    /// Ein Schlüsselwort.
+    Schluesselwort {
+        /// In der Schreibweise ohne Umlaut.
+        wort: String,
+        /// Wo es steht.
+        stelle: Stelle,
+    },
+    /// Eine Funktion in einer Formel.
+    Funktion {
+        /// Ihr Name.
+        name: String,
+        /// Wo er steht.
+        stelle: Stelle,
+    },
+    /// Die Konstante `pi`.
+    Konstante {
+        /// Wo sie steht.
+        stelle: Stelle,
+    },
+    /// Ein Name.
+    Name(Box<Namensauskunft>),
+}
+
+/// Was das Verzeichnis zu einem Eintrag festhält.
+#[derive(Debug, Clone)]
+pub(crate) enum Info {
+    Groesse(Option<Groesse>),
+    Auswahl {
+        werte: Vec<usize>,
+        katalog: bool,
+    },
+    Wert {
+        auswahl: usize,
+    },
+    Block {
+        nachweis: bool,
+    },
+    /// Der Baustein, gefaltet und wie er dasteht.
+    Teil {
+        baustein: String,
+        geschrieben: String,
+    },
+    Baustein {
+        bereich: usize,
+    },
+    Punkt,
+    Datenreihe,
+    Datei {
+        geladen: bool,
+    },
+}
+
+/// Ein festgelegter Name.
+#[derive(Debug, Clone)]
+pub(crate) struct Eintrag {
+    pub(crate) ziel: Ziel,
+    /// Der Name, wie er dasteht.
+    pub(crate) name: String,
+    pub(crate) stelle: Stelle,
+    pub(crate) info: Info,
+}
+
+/// Die Namen eines Sichtbereichs.
+#[derive(Debug, Clone)]
+pub(crate) struct Bereich {
+    pub(crate) sicht: Sichtbereich,
+    /// Nummer seiner Datei.
+    pub(crate) datei: usize,
+    /// Größen, Auswahlen, Kataloge und Teile nach gefaltetem Namen.
+    pub(crate) namen: HashMap<String, usize>,
+    /// Blöcke nach gefaltetem Namen.
+    pub(crate) bloecke: HashMap<String, usize>,
+    /// Größen, Auswahlen, Kataloge und Teile in der Reihenfolge des Texts.
+    pub(crate) folge: Vec<usize>,
+    /// Erste und letzte Zeile (für Bausteine der gelesenen Datei: `baustein` bis `ende`).
+    pub(crate) zeilen: (usize, usize),
+}
+
+/// Ein Name im Text der gelesenen Datei.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Vorkommen {
+    pub(crate) stelle: Stelle,
+    pub(crate) eintrag: usize,
+    pub(crate) festlegung: bool,
+}
+
+/// Das Verzeichnis der Namen einer Datei, siehe [`crate::verzeichnis`].
+#[derive(Debug, Clone)]
+pub struct Verzeichnis {
+    /// Pfade der Dateien nach [`Datei::nummer`].
+    dateien: Vec<String>,
+    /// Je Datei die Dateien, die sie selbst nutzt.
+    nutzt: Vec<Vec<usize>>,
+    pub(crate) eintraege: Vec<Eintrag>,
+    pub(crate) bereiche: Vec<Bereich>,
+    /// Bausteine nach gefaltetem Namen.
+    pub(crate) bausteine: HashMap<String, usize>,
+    /// Bausteine in der Reihenfolge, in der sie gelesen werden.
+    pub(crate) bausteinfolge: Vec<usize>,
+    pub(crate) punkte: HashMap<String, usize>,
+    pub(crate) daten: HashMap<String, usize>,
+    dateiziele: HashMap<String, usize>,
+    /// Aufsteigend nach Zeile und Spalte.
+    pub(crate) vorkommen: Vec<Vorkommen>,
+    /// Je Eintrag seine Vorkommen.
+    je_eintrag: Vec<Vec<usize>>,
+    /// Der Text der gelesenen Datei, Zeile für Zeile.
+    pub(crate) zeilen: Vec<String>,
+}
+
+/// Eine Zeile mit Inhalt: Nummer, die ganze Zeile, der Inhalt ohne Kommentar und Leerraum
+/// am Rand, sein erstes Wort und der Rest.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Zeile<'a> {
+    pub(crate) nummer: usize,
+    pub(crate) roh: &'a str,
+    pub(crate) inhalt: &'a str,
+    pub(crate) wort: &'a str,
+    pub(crate) rest: &'a str,
+}
+
+impl<'a> Zeile<'a> {
+    pub(crate) fn neu(nummer: usize, roh: &'a str) -> Self {
+        let inhalt = ohne_kommentar(roh).trim();
+        let (wort, rest) = erstes_wort(inhalt);
+        Self {
+            nummer,
+            roh,
+            inhalt,
+            wort,
+            rest,
+        }
+    }
+
+    /// Stelle eines Stücks dieser Zeile.
+    pub(crate) fn stelle(&self, datei: usize, stueck: &str) -> Stelle {
+        let anfang = stueck
+            .as_ptr()
+            .addr()
+            .saturating_sub(self.roh.as_ptr().addr());
+        Stelle {
+            datei: Datei(datei),
+            zeile: self.nummer,
+            spalte: self.roh.get(..anfang).map_or(0, |t| t.chars().count()) + 1,
+            laenge: stueck.chars().count(),
+        }
+    }
+
+    /// Name und Text nach dem Doppelpunkt.
+    fn benannt(&self) -> Option<(&'a str, &'a str)> {
+        let (name, nach) = self.rest.split_once(':')?;
+        Some((name.trim(), nach))
+    }
+}
+
+/// Unter welchem Kopf eine Zeile steht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reihenart {
+    Katalog,
+    Faelle,
+    Stufen,
+    Kennlinie,
+}
+
+impl Reihenart {
+    pub(crate) fn von(kopf: &str) -> Option<Self> {
+        match normalform(kopf) {
+            "katalog" => Some(Self::Katalog),
+            "faelle" => Some(Self::Faelle),
+            "stufen" => Some(Self::Stufen),
+            "kennlinie" => Some(Self::Kennlinie),
+            _ => None,
+        }
+    }
+
+    /// Ob eine Zeile mit diesem ersten Wort unter den Kopf gehört.
+    pub(crate) fn nimmt(self, wort: &str) -> bool {
+        match self {
+            Self::Katalog => !ist_schluesselwort(wort),
+            Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
+            Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
+            Self::Kennlinie => ist_stuetzpunkt(wort),
+        }
+    }
+}
+
+/// Die Zeilen eines Texts mit Inhalt; je Zeile, ob sie unter einem Kopf steht.
+pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihenart>)> {
+    let mut kopf: Option<Reihenart> = None;
+    text.lines().enumerate().filter_map(move |(i, roh)| {
+        let zeile = Zeile::neu(i + 1, roh);
+        if zeile.inhalt.is_empty() {
+            return None;
+        }
+        if let Some(art) = kopf
+            && art.nimmt(zeile.wort)
+        {
+            return Some((zeile, Some(art)));
+        }
+        kopf = Reihenart::von(zeile.wort);
+        Some((zeile, None))
+    })
+}
+
+fn ist_namenszeichen(z: char) -> bool {
+    z.is_alphanumeric() || z == '_' || ist_kombinierend(z)
+}
+
+/// Die Namen und Pfade in einem Stück Formel: Wörter aus Buchstaben, Ziffern, `_` und `.`,
+/// die nicht mit einer Ziffer beginnen und nicht als Funktion aufgerufen werden.
+pub(crate) fn namen_in(text: &str) -> Vec<&str> {
+    let mut woerter = Vec::new();
+    let mut anfang = None;
+    for (i, z) in text
+        .char_indices()
+        .chain(std::iter::once((text.len(), ' ')))
+    {
+        match (anfang, ist_namenszeichen(z) || z == '.') {
+            (None, true) => anfang = Some(i),
+            (Some(a), false) => {
+                anfang = None;
+                let wort = text.get(a..i).unwrap_or_default();
+                let aufruf = text
+                    .get(i..)
+                    .is_some_and(|danach| danach.trim_start().starts_with('('));
+                if !aufruf && wort.starts_with(char::is_alphabetic) {
+                    woerter.push(wort);
+                }
+            }
+            _ => {}
+        }
+    }
+    woerter
+}
+
+/// Eine Quelle, deren Pfade unter einem Ordner liegen.
+struct Unter<'q> {
+    ordner: &'q str,
+    quelle: &'q dyn Quelle,
+}
+
+fn unter(ordner: &str, pfad: &str) -> String {
+    if ordner.is_empty() {
+        pfad.to_owned()
+    } else {
+        format!("{ordner}/{pfad}")
+    }
+}
+
+impl Quelle for Unter<'_> {
+    fn text(&self, pfad: &str) -> Option<String> {
+        self.quelle.text(&unter(self.ordner, pfad))
+    }
+}
+
+impl Quelltext {
+    /// Das Verzeichnis der Namen dieses Quelltexts mit den beim Lesen geladenen Dateien.
+    #[must_use]
+    pub fn verzeichnis(&self) -> Verzeichnis {
+        Verzeichnis::neu("", &self.schreibe(), self.bibliothek())
+    }
+}
+
+impl Verzeichnis {
+    /// Das Verzeichnis eines Texts. `pfad` ist der Pfad der Datei unter dem Ordner, auf
+    /// den sich `quelle` bezieht (leer, wenn die Datei in diesem Ordner liegt und ihr Name
+    /// keine Rolle spielt); ihre `nutze`-Zeilen gelten relativ zu ihrem eigenen Ordner.
+    #[must_use]
+    pub fn neu(pfad: &str, text: &str, quelle: &dyn Quelle) -> Self {
+        let ordner = pfad.rsplit_once('/').map_or("", |(o, _)| o);
+        let ladung = lade(text, &Unter { ordner, quelle }, Fehlend::Fehlt);
+        let mut v = Self {
+            dateien: ladung
+                .dateien
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    if i == 0 {
+                        pfad.to_owned()
+                    } else {
+                        unter(ordner, &d.pfad)
+                    }
+                })
+                .collect(),
+            nutzt: ladung.dateien.iter().map(|d| d.nutzt.clone()).collect(),
+            eintraege: Vec::new(),
+            bereiche: Vec::new(),
+            bausteine: HashMap::new(),
+            bausteinfolge: Vec::new(),
+            punkte: HashMap::new(),
+            daten: HashMap::new(),
+            dateiziele: HashMap::new(),
+            vorkommen: Vec::new(),
+            je_eintrag: Vec::new(),
+            zeilen: text.lines().map(str::to_owned).collect(),
+        };
+        v.bereiche.push(Bereich {
+            sicht: Sichtbereich {
+                datei: pfad.to_owned(),
+                baustein: None,
+            },
+            datei: 0,
+            namen: HashMap::new(),
+            bloecke: HashMap::new(),
+            folge: Vec::new(),
+            zeilen: (1, v.zeilen.len()),
+        });
+        // Wie der Leser: jede Datei nach denen, die sie nutzt, die gelesene zuletzt.
+        for &nummer in &ladung.reihenfolge {
+            if let Some(datei) = ladung.dateien.get(nummer) {
+                v.sammle(nummer, &datei.text);
+            }
+        }
+        v.verweise(text, ordner);
+        v.vorkommen
+            .sort_by_key(|v| (v.stelle.zeile, v.stelle.spalte));
+        v.je_eintrag = vec![Vec::new(); v.eintraege.len()];
+        for (i, vorkommen) in v.vorkommen.iter().enumerate() {
+            if let Some(liste) = v.je_eintrag.get_mut(vorkommen.eintrag) {
+                liste.push(i);
+            }
+        }
+        v
+    }
+
+    /// Die Pfade der Dateien nach [`Datei::nummer`]: die gelesene, dann die genutzten.
+    #[must_use]
+    pub fn dateien(&self) -> &[String] {
+        &self.dateien
+    }
+
+    /// Ob die Datei `von` die Bausteine der Datei `zu` sieht.
+    fn sieht(&self, von: usize, zu: usize) -> bool {
+        von == zu || self.nutzt.get(von).is_some_and(|n| n.contains(&zu))
+    }
+
+    /// Der Sichtbereich des Bausteins `name` (gefaltet), wenn `von` ihn sieht.
+    pub(crate) fn bereich_des_bausteins(&self, von: usize, name: &str) -> Option<usize> {
+        let eintrag = self.eintraege.get(*self.bausteine.get(name)?)?;
+        let Info::Baustein { bereich } = eintrag.info else {
+            return None;
+        };
+        let von = self.bereiche.get(von)?.datei;
+        let zu = self.bereiche.get(bereich)?.datei;
+        self.sieht(von, zu).then_some(bereich)
+    }
+
+    fn lege_an(&mut self, ziel: Ziel, name: &str, stelle: Stelle, info: Info) -> usize {
+        self.eintraege.push(Eintrag {
+            ziel,
+            name: name.to_owned(),
+            stelle,
+            info,
+        });
+        self.eintraege.len() - 1
+    }
+
+    /// Legt einen Namen im Sichtbereich an; `None`, wenn er leer oder schon vergeben ist.
+    fn benenne(&mut self, bereich: usize, name: &str, stelle: Stelle, info: Info) -> Option<usize> {
+        let g = gefaltet(name).into_owned();
+        let b = self.bereiche.get(bereich)?;
+        let block = matches!(info, Info::Block { .. });
+        let vergeben = if block {
+            b.bloecke.contains_key(&g)
+        } else {
+            b.namen.contains_key(&g)
+        };
+        if name.is_empty() || vergeben {
+            return None;
+        }
+        let sicht = b.sicht.clone();
+        let ziel = match info {
+            Info::Groesse(_) => Ziel::Groesse {
+                bereich: sicht,
+                name: g.clone(),
+            },
+            Info::Auswahl { .. } => Ziel::Auswahl {
+                bereich: sicht,
+                name: g.clone(),
+            },
+            Info::Teil { .. } => Ziel::Teil {
+                bereich: sicht,
+                name: g.clone(),
+            },
+            Info::Block { .. } => Ziel::Block {
+                bereich: sicht,
+                name: g.clone(),
+            },
+            Info::Wert { .. }
+            | Info::Baustein { .. }
+            | Info::Punkt
+            | Info::Datenreihe
+            | Info::Datei { .. } => return None,
+        };
+        let e = self.lege_an(ziel, name, stelle, info);
+        let b = self.bereiche.get_mut(bereich)?;
+        if block {
+            b.bloecke.insert(g, e);
+        } else {
+            b.namen.insert(g, e);
+            b.folge.push(e);
+        }
+        Some(e)
+    }
+
+    /// Legt einen Wert der Auswahl `auswahl` an.
+    fn wert(&mut self, auswahl: usize, name: &str, stelle: Stelle) {
+        let Some(a) = self.eintraege.get(auswahl) else {
+            return;
+        };
+        let Ziel::Auswahl {
+            bereich,
+            name: auswahlname,
+        } = &a.ziel
+        else {
+            return;
+        };
+        let g = gefaltet(name).into_owned();
+        if name.is_empty() || self.wert_von(auswahl, &g).is_some() {
+            return;
+        }
+        let ziel = Ziel::Wert {
+            bereich: bereich.clone(),
+            auswahl: auswahlname.clone(),
+            name: g,
+        };
+        let e = self.lege_an(ziel, name, stelle, Info::Wert { auswahl });
+        if let Some(Eintrag {
+            info: Info::Auswahl { werte, .. },
+            ..
+        }) = self.eintraege.get_mut(auswahl)
+        {
+            werte.push(e);
+        }
+    }
+
+    /// Der Wert `name` (gefaltet) der Auswahl.
+    pub(crate) fn wert_von(&self, auswahl: usize, name: &str) -> Option<usize> {
+        let Info::Auswahl { werte, .. } = &self.eintraege.get(auswahl)?.info else {
+            return None;
+        };
+        werte.iter().copied().find(|w| {
+            matches!(self.eintraege.get(*w), Some(Eintrag { ziel: Ziel::Wert { name: n, .. }, .. }) if n == name)
+        })
+    }
+
+    /// Erster Durchgang über eine Datei: was sie festlegt.
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
+    fn sammle(&mut self, datei: usize, text: &str) {
+        let haupt = datei == 0;
+        let wurzel = haupt.then_some(0);
+        let mut aktuell = wurzel;
+        let mut katalog = None;
+        let pfad = self.dateien.get(datei).cloned().unwrap_or_default();
+        for (z, reihe) in gang(text) {
+            match reihe {
+                Some(Reihenart::Katalog) => {
+                    if let (Some(k), Some((name, _))) = (katalog, z.inhalt.split_once(':')) {
+                        self.wert(k, name.trim(), z.stelle(datei, name.trim()));
+                    }
+                    continue;
+                }
+                Some(_) => continue,
+                None => katalog = None,
+            }
+            let wort = normalform(z.wort);
+            if wort == "baustein" {
+                let name = erstes_wort(z.rest).0;
+                let g = gefaltet(name).into_owned();
+                if let Some(offen) = aktuell.filter(|b| Some(*b) != wurzel)
+                    && let Some(b) = self.bereiche.get_mut(offen)
+                {
+                    b.zeilen.1 = z.nummer.saturating_sub(1);
+                }
+                aktuell = None;
+                if !name.is_empty() && !self.bausteine.contains_key(&g) {
+                    let bereich = self.bereiche.len();
+                    self.bereiche.push(Bereich {
+                        sicht: Sichtbereich {
+                            datei: pfad.clone(),
+                            baustein: Some(g.clone()),
+                        },
+                        datei,
+                        namen: HashMap::new(),
+                        bloecke: HashMap::new(),
+                        folge: Vec::new(),
+                        zeilen: (z.nummer, usize::MAX),
+                    });
+                    let ziel = Ziel::Baustein {
+                        datei: pfad.clone(),
+                        name: g.clone(),
+                    };
+                    let e = self.lege_an(
+                        ziel,
+                        name,
+                        z.stelle(datei, name),
+                        Info::Baustein { bereich },
+                    );
+                    self.bausteine.insert(g, e);
+                    self.bausteinfolge.push(e);
+                    aktuell = Some(bereich);
+                }
+                continue;
+            }
+            if wort == "ende" {
+                if let Some(offen) = aktuell.filter(|b| Some(*b) != wurzel)
+                    && let Some(b) = self.bereiche.get_mut(offen)
+                {
+                    b.zeilen.1 = z.nummer;
+                }
+                aktuell = wurzel;
+                continue;
+            }
+            let Some(bereich) = aktuell else { continue };
+            match wort {
+                "groesse" => {
+                    let name = erstes_wort(z.rest).0;
+                    let info = Info::Groesse(lies_groesse(z.rest).ok());
+                    self.benenne(bereich, name, z.stelle(datei, name), info);
+                }
+                "auswahl" | "katalog" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let info = Info::Auswahl {
+                        werte: Vec::new(),
+                        katalog: wort == "katalog",
+                    };
+                    let Some(e) = self.benenne(bereich, name, z.stelle(datei, name), info) else {
+                        continue;
+                    };
+                    if wort == "katalog" {
+                        katalog = Some(e);
+                    } else {
+                        for w in nach.split(',').map(str::trim) {
+                            self.wert(e, w, z.stelle(datei, w));
+                        }
+                    }
+                }
+                "teil" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let baustein = nach.split_once('(').map_or(nach, |(b, _)| b).trim();
+                    let info = Info::Teil {
+                        baustein: gefaltet(baustein).into_owned(),
+                        geschrieben: baustein.to_owned(),
+                    };
+                    self.benenne(bereich, name, z.stelle(datei, name), info);
+                }
+                "block" | "faelle" | "stufen" | "kennlinie" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let nachweis = wort == "block" && (nach.contains("<=") || nach.contains(">="));
+                    let info = Info::Block { nachweis };
+                    self.benenne(bereich, name, z.stelle(datei, name), info);
+                }
+                "punkt" | "daten" if haupt && bereich == 0 => {
+                    let Some((name, _)) = z.benannt() else {
+                        continue;
+                    };
+                    let g = gefaltet(name).into_owned();
+                    let punkt = wort == "punkt";
+                    let vergeben = if punkt {
+                        self.punkte.contains_key(&g)
+                    } else {
+                        self.daten.contains_key(&g)
+                    };
+                    if name.is_empty() || vergeben {
+                        continue;
+                    }
+                    let (ziel, info) = if punkt {
+                        (
+                            Ziel::Punkt {
+                                datei: pfad.clone(),
+                                name: g.clone(),
+                            },
+                            Info::Punkt,
+                        )
+                    } else {
+                        (
+                            Ziel::Datenreihe {
+                                datei: pfad.clone(),
+                                name: g.clone(),
+                            },
+                            Info::Datenreihe,
+                        )
+                    };
+                    let e = self.lege_an(ziel, name, z.stelle(datei, name), info);
+                    if punkt {
+                        self.punkte.insert(g, e);
+                    } else {
+                        self.daten.insert(g, e);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(offen) = aktuell.filter(|b| Some(*b) != wurzel)
+            && let Some(b) = self.bereiche.get_mut(offen)
+        {
+            b.zeilen.1 = text.lines().count();
+        }
+    }
+
+    /// Vermerkt ein Vorkommen des Eintrags.
+    fn vermerke(&mut self, eintrag: usize, stelle: Stelle) {
+        let festlegung = self
+            .eintraege
+            .get(eintrag)
+            .is_some_and(|e| e.stelle == stelle);
+        self.vorkommen.push(Vorkommen {
+            stelle,
+            eintrag,
+            festlegung,
+        });
+    }
+
+    /// Löst einen Namen oder Pfad im Sichtbereich auf: je aufgelöstem Glied sein Stück und
+    /// sein Eintrag. Bricht am ersten Glied ab, das sich nicht auflösen lässt.
+    pub(crate) fn glieder<'a>(&self, bereich: usize, pfad: &'a str) -> Vec<(&'a str, usize)> {
+        let mut gefunden = Vec::new();
+        let mut bereich = bereich;
+        let mut glieder = pfad.split('.').peekable();
+        while let Some(glied) = glieder.next() {
+            let Some(&e) = self
+                .bereiche
+                .get(bereich)
+                .and_then(|b| b.namen.get(gefaltet(glied).as_ref()))
+            else {
+                break;
+            };
+            gefunden.push((glied, e));
+            if glieder.peek().is_none() {
+                break;
+            }
+            let Some(Eintrag {
+                info: Info::Teil { baustein, .. },
+                ..
+            }) = self.eintraege.get(e)
+            else {
+                break;
+            };
+            let Some(naechster) = self.bereich_des_bausteins(bereich, baustein) else {
+                break;
+            };
+            bereich = naechster;
+        }
+        gefunden
+    }
+
+    /// Vermerkt die Glieder eines Pfads; gibt den Eintrag des ganzen Pfads, wenn er sich
+    /// ganz auflösen lässt.
+    fn pfad(&mut self, bereich: usize, z: &Zeile<'_>, pfad: &str) -> Option<usize> {
+        let glieder = self.glieder(bereich, pfad);
+        let ganz = glieder.len() == pfad.split('.').count();
+        let letzter = glieder.last().map(|(_, e)| *e);
+        for (glied, e) in glieder {
+            self.vermerke(e, z.stelle(0, glied));
+        }
+        letzter.filter(|_| ganz)
+    }
+
+    /// Vermerkt alle Namen einer Formel oder Liste.
+    fn formel(&mut self, bereich: usize, z: &Zeile<'_>, text: &str) {
+        for wort in namen_in(text) {
+            if !KONSTANTEN.contains(&wort) {
+                self.pfad(bereich, z, wort);
+            }
+        }
+    }
+
+    /// Vermerkt die Namen einer Bedingung; nach `Auswahl ist` steht einer ihrer Werte.
+    fn bedingung(&mut self, bereich: usize, z: &Zeile<'_>, text: &str) {
+        let mut vorher = None;
+        let mut nach_ist = false;
+        for wort in namen_in(text) {
+            match wort {
+                "ist" => {
+                    nach_ist = true;
+                    continue;
+                }
+                "und" | "oder" => {
+                    vorher = None;
+                    nach_ist = false;
+                    continue;
+                }
+                _ => {}
+            }
+            if nach_ist {
+                if let Some(a) = vorher
+                    && let Some(w) = self.wert_von(a, gefaltet(wort).as_ref())
+                {
+                    self.vermerke(w, z.stelle(0, wort));
+                }
+                vorher = None;
+                nach_ist = false;
+            } else if !KONSTANTEN.contains(&wort) {
+                vorher = self.pfad(bereich, z, wort);
+            }
+        }
+    }
+
+    /// Zweiter Durchgang über die gelesene Datei: jedes Vorkommen eines Namens.
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
+    fn verweise(&mut self, text: &str, ordner: &str) {
+        let mut aktuell = Some(0);
+        // Der Katalog oder die Auswahl hinter `je`, deren Werte die Zeilen nennen.
+        let mut auswahl: Option<usize> = None;
+        for (z, reihe) in gang(text) {
+            match reihe {
+                Some(Reihenart::Katalog) => {
+                    if let (Some(k), Some((name, _))) = (auswahl, z.inhalt.split_once(':'))
+                        && let Some(w) = self.wert_von(k, gefaltet(name.trim()).as_ref())
+                    {
+                        self.vermerke(w, z.stelle(0, name.trim()));
+                    }
+                    continue;
+                }
+                Some(Reihenart::Faelle) => {
+                    let Some(bereich) = aktuell else { continue };
+                    let (vor, nach) = z.inhalt.split_once(':').unwrap_or((z.inhalt, ""));
+                    if Fallzeile::von(z.wort) == Some(Fallzeile::Wenn) {
+                        self.bedingung(bereich, &z, erstes_wort(vor).1);
+                    }
+                    self.formel(bereich, &z, nach);
+                    continue;
+                }
+                Some(Reihenart::Stufen) => {
+                    if Fallzeile::von(z.wort) == Some(Fallzeile::Je)
+                        && let (Some(a), Some((_, nach))) = (auswahl, z.inhalt.split_once(':'))
+                    {
+                        for w in nach.split(',').map(str::trim) {
+                            if let Some(e) = self.wert_von(a, gefaltet(w).as_ref()) {
+                                self.vermerke(e, z.stelle(0, w));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                Some(Reihenart::Kennlinie) => continue,
+                None => auswahl = None,
+            }
+            let wort = normalform(z.wort);
+            match wort {
+                "baustein" => {
+                    let name = erstes_wort(z.rest).0;
+                    let stelle = z.stelle(0, name);
+                    aktuell = None;
+                    if let Some(&e) = self.bausteine.get(gefaltet(name).as_ref())
+                        && let Some(Eintrag {
+                            info: Info::Baustein { bereich },
+                            stelle: fest,
+                            ..
+                        }) = self.eintraege.get(e)
+                        && *fest == stelle
+                    {
+                        aktuell = Some(*bereich);
+                        self.vermerke(e, stelle);
+                    }
+                    continue;
+                }
+                "ende" => {
+                    aktuell = Some(0);
+                    continue;
+                }
+                "nutze" => {
+                    let geschrieben = kopfname_stueck(Elementart::Nutze, z.rest);
+                    let Ok(pfad) = loese_auf(&[], geschrieben) else {
+                        continue;
+                    };
+                    let pfad = unter(ordner, &pfad);
+                    let e = if let Some(e) = self.dateiziele.get(&pfad) {
+                        *e
+                    } else {
+                        let nummer = self.dateien.iter().skip(1).position(|d| *d == pfad);
+                        let stelle = Stelle {
+                            datei: Datei(nummer.map_or(0, |n| n + 1)),
+                            zeile: 1,
+                            spalte: 1,
+                            laenge: 0,
+                        };
+                        let info = Info::Datei {
+                            geladen: nummer.is_some(),
+                        };
+                        let ziel = Ziel::Datei { pfad: pfad.clone() };
+                        let e = self.lege_an(ziel, geschrieben, stelle, info);
+                        self.dateiziele.insert(pfad, e);
+                        e
+                    };
+                    self.vermerke(e, z.stelle(0, geschrieben));
+                    continue;
+                }
+                _ => {}
+            }
+            let Some(bereich) = aktuell else { continue };
+            let fest = |v: &mut Self, raum: Option<usize>, name: &str| {
+                if let Some(e) = raum {
+                    v.vermerke(e, z.stelle(0, name));
+                }
+            };
+            let name_in = |v: &Self, name: &str| {
+                v.bereiche
+                    .get(bereich)
+                    .and_then(|b| b.namen.get(gefaltet(name).as_ref()))
+                    .copied()
+            };
+            match wort {
+                "groesse" => {
+                    let name = erstes_wort(z.rest).0;
+                    let e = name_in(self, name);
+                    fest(self, e, name);
+                }
+                "auswahl" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let e = name_in(self, name);
+                    fest(self, e, name);
+                    for w in nach.split(',').map(str::trim) {
+                        let eintrag = e.and_then(|e| self.wert_von(e, gefaltet(w).as_ref()));
+                        fest(self, eintrag, w);
+                    }
+                }
+                "katalog" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let e = name_in(self, name);
+                    fest(self, e, name);
+                    auswahl = e;
+                    self.formel(bereich, &z, nach);
+                }
+                "block" | "faelle" | "stufen" | "kennlinie" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let e = self
+                        .bereiche
+                        .get(bereich)
+                        .and_then(|b| b.bloecke.get(gefaltet(name).as_ref()))
+                        .copied();
+                    fest(self, e, name);
+                    match wort {
+                        "block" => {
+                            let (erstes, weiter) = erstes_wort(nach);
+                            let inhalt = match normalform(erstes) {
+                                "abhaengig" | "waage" | "staerke" => weiter,
+                                _ => nach,
+                            };
+                            self.formel(bereich, &z, inhalt);
+                        }
+                        "faelle" => {}
+                        _ => {
+                            // `ziel ueber groesse [je Auswahl]`
+                            let mut nach_je = false;
+                            for w in namen_in(nach) {
+                                match normalform(w) {
+                                    "ueber" => {}
+                                    "je" => nach_je = true,
+                                    _ => {
+                                        let e = self.pfad(bereich, &z, w);
+                                        if nach_je {
+                                            auswahl = e;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                "teil" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let e = name_in(self, name);
+                    fest(self, e, name);
+                    let (baustein, klammer) = match nach.split_once('(') {
+                        Some((b, k)) => (b.trim(), Some(k)),
+                        None => (nach.trim(), None),
+                    };
+                    let innen = self.bereich_des_bausteins(bereich, gefaltet(baustein).as_ref());
+                    if innen.is_some() {
+                        let e = self.bausteine.get(gefaltet(baustein).as_ref()).copied();
+                        fest(self, e, baustein);
+                    }
+                    let Some(klammer) = klammer else { continue };
+                    let klammer = klammer.trim_end();
+                    for paar in klammer.strip_suffix(')').unwrap_or(klammer).split(',') {
+                        let (links, rechts) = match paar.split_once('=') {
+                            Some((l, r)) => (l.trim(), Some(r.trim())),
+                            None => (paar.trim(), None),
+                        };
+                        if let Some(innen) = innen {
+                            self.pfad(innen, &z, links);
+                        }
+                        if let Some(rechts) = rechts {
+                            self.pfad(bereich, &z, rechts);
+                        }
+                    }
+                }
+                "punkt" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let e = self.punkte.get(gefaltet(name).as_ref()).copied();
+                    fest(self, e, name);
+                    for wert in nach.split(',') {
+                        let (links, rechts) = match wert.split_once('=') {
+                            Some((l, r)) => (l.trim(), r.trim()),
+                            None => (wert.trim(), ""),
+                        };
+                        if let Some(e) = self.pfad(bereich, &z, links)
+                            && let Some(w) = self.wert_von(e, gefaltet(rechts).as_ref())
+                        {
+                            self.vermerke(w, z.stelle(0, rechts));
+                        }
+                    }
+                }
+                "daten" | "unschaerfe" | "zeile" => {
+                    let Some((name, nach)) = z.benannt() else {
+                        continue;
+                    };
+                    let e = self.daten.get(gefaltet(name).as_ref()).copied();
+                    fest(self, e, name);
+                    if wort == "daten" {
+                        self.formel(bereich, &z, nach);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Das Vorkommen an einem Ort: der Name, auf dem oder an dessen Rand der Ort liegt.
+    pub(crate) fn vorkommen_an(&self, ort: Textort) -> Option<&Vorkommen> {
+        let nach = self
+            .vorkommen
+            .partition_point(|v| (v.stelle.zeile, v.stelle.spalte) <= (ort.zeile, ort.spalte));
+        nach.checked_sub(1)
+            .and_then(|i| self.vorkommen.get(i))
+            .filter(|v| v.stelle.trifft(ort))
+    }
+
+    pub(crate) fn bedeutung(&self, eintrag: &Eintrag) -> Bedeutung {
+        let namen = |liste: &[usize]| {
+            liste
+                .iter()
+                .filter_map(|w| self.eintraege.get(*w))
+                .map(|w| w.name.clone())
+                .collect()
+        };
+        match &eintrag.info {
+            Info::Groesse(groesse) => Bedeutung::Groesse(groesse.clone()),
+            Info::Auswahl {
+                werte,
+                katalog: false,
+            } => Bedeutung::Auswahl {
+                werte: namen(werte),
+            },
+            Info::Auswahl {
+                werte,
+                katalog: true,
+            } => Bedeutung::Katalog {
+                zeilen: namen(werte),
+            },
+            Info::Wert { auswahl } => Bedeutung::Wert {
+                auswahl: self
+                    .eintraege
+                    .get(*auswahl)
+                    .map(|a| a.name.clone())
+                    .unwrap_or_default(),
+            },
+            Info::Block { nachweis } => Bedeutung::Block {
+                nachweis: *nachweis,
+            },
+            Info::Teil { geschrieben, .. } => Bedeutung::Teil {
+                baustein: geschrieben.clone(),
+            },
+            Info::Baustein { .. } => Bedeutung::Baustein,
+            Info::Punkt => Bedeutung::Punkt,
+            Info::Datenreihe => Bedeutung::Datenreihe,
+            Info::Datei { .. } => Bedeutung::Datei,
+        }
+    }
+
+    /// Was an einem Ort der gelesenen Datei steht: ein Name mit Bedeutung, Festlegung und
+    /// Verwendungen, ein Schlüsselwort, eine Funktion oder nichts. Die Schreibmarke direkt
+    /// hinter einem Wort zählt zu ihm.
+    #[must_use]
+    pub fn auskunft(&self, ort: Textort) -> Auskunft {
+        if let Some(v) = self.vorkommen_an(ort)
+            && let Some(eintrag) = self.eintraege.get(v.eintrag)
+        {
+            let verwendungen = self
+                .je_eintrag
+                .get(v.eintrag)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|i| self.vorkommen.get(*i))
+                .filter(|v| !v.festlegung)
+                .map(|v| v.stelle)
+                .collect();
+            let geladen = !matches!(eintrag.info, Info::Datei { geladen: false });
+            return Auskunft::Name(Box::new(Namensauskunft {
+                stelle: v.stelle,
+                name: eintrag.name.clone(),
+                ziel: eintrag.ziel.clone(),
+                bedeutung: self.bedeutung(eintrag),
+                festlegung: geladen.then_some(eintrag.stelle),
+                verwendungen,
+            }));
+        }
+        self.wort_an(ort).unwrap_or(Auskunft::Nichts)
+    }
+
+    /// Schlüsselwort, Funktion oder Konstante an einem Ort.
+    fn wort_an(&self, ort: Textort) -> Option<Auskunft> {
+        let zeile = self.zeilen.get(ort.zeile.checked_sub(1)?)?;
+        let zeichen: Vec<char> = zeile.chars().collect();
+        let marke = ort.spalte.checked_sub(1)?;
+        let davor = zeichen.get(..marke)?;
+        // Nicht im Kommentar und nicht in einer Beschreibung.
+        if marke > ohne_kommentar(zeile).chars().count()
+            || davor.iter().filter(|z| **z == '"').count() % 2 == 1
+        {
+            return None;
+        }
+        let ist_wort = |z: &char| z.is_alphanumeric() || *z == '_';
+        let anfang = marke - davor.iter().rev().take_while(|z| ist_wort(z)).count();
+        let ende = marke
+            + zeichen
+                .get(marke..)?
+                .iter()
+                .take_while(|z| ist_wort(z))
+                .count();
+        let wort: String = zeichen.get(anfang..ende)?.iter().collect();
+        if wort.is_empty() {
+            return None;
+        }
+        let stelle = Stelle {
+            datei: Datei::HAUPT,
+            zeile: ort.zeile,
+            spalte: anfang + 1,
+            laenge: ende - anfang,
+        };
+        let normal = normalform(&wort);
+        let erstes = zeichen.get(..anfang)?.iter().all(|z| z.is_whitespace());
+        let schluessel = if erstes {
+            kopfart(&wort) != Elementart::Unbekannt || Fallzeile::von(&wort).is_some()
+        } else {
+            RESERVIERT.contains(&normal) || normal == "staerke"
+        };
+        if schluessel {
+            return Some(Auskunft::Schluesselwort {
+                wort: normal.to_owned(),
+                stelle,
+            });
+        }
+        let aufruf = zeichen.get(ende..)?.iter().find(|z| !z.is_whitespace()) == Some(&'(');
+        if aufruf && FUNKTIONEN.contains(&wort.as_str()) {
+            return Some(Auskunft::Funktion { name: wort, stelle });
+        }
+        KONSTANTEN
+            .contains(&wort.as_str())
+            .then_some(Auskunft::Konstante { stelle })
+    }
+}

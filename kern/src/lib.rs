@@ -16,6 +16,8 @@ mod baustein;
 pub mod bestes;
 pub mod bibliothek;
 pub mod fall;
+pub mod formatieren;
+pub mod gliederung;
 pub mod id;
 pub mod kennlinie;
 pub mod lesen;
@@ -27,6 +29,7 @@ pub mod struktur;
 pub mod tendenz;
 pub mod textstelle;
 pub mod verlauf;
+pub mod verzeichnis;
 pub mod wahl;
 pub mod zusatz;
 

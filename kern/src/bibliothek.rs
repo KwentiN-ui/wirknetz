@@ -265,7 +265,7 @@ fn ordner_von(pfad: &str) -> Vec<&str> {
 }
 
 /// Löst `pfad` gegen `ordner` auf.
-fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehler> {
+pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehler> {
     let ungueltig = || NutzeFehler::UngueltigerPfad {
         pfad: pfad.to_owned(),
     };
