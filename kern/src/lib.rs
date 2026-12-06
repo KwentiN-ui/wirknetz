@@ -84,9 +84,13 @@ pub use rechengang::{
     Schritt, Term, Weg,
 };
 pub use rechnen::{
-    Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, loesungen_im_thread,
+    Abweichung, Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, Widerspruch,
+    loesungen_im_thread,
 };
-pub use struktur::{Frage, GepruefteFrage, Struktur, StrukturFehler, Teil};
+pub use struktur::{
+    Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,
+    UeberbestimmteStelle, Ueberschuss, Vorschlag,
+};
 pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilung, Tendenz};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,

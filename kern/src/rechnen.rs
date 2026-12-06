@@ -38,7 +38,7 @@ use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
 use crate::id::{AuswahlId, GroesseId};
 use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Groesse, Punkt, Rand, StaerkePort, Wertart};
-use crate::struktur::{GepruefteFrage, Seiten, Teil};
+use crate::struktur::{GepruefteFrage, Seiten, Teil, UeberbestimmteStelle};
 use crate::zusatz::{Blockkennung, Blockname};
 
 /// Höchstzahl der Newton-Schritte je Teil.
@@ -2356,6 +2356,85 @@ impl<'f, 'm> Loesung<'f, 'm> {
         self.ort.belegung()
     }
 
+    /// Beziffert den Widerspruch an einer überbestimmten Stelle
+    /// ([`crate::Struktur::ueberschuss`]): beide Seiten der Gleichung des Blocks mit den
+    /// Werten dieser Lösung und, für bekannte Größen außerhalb des Ausschnitts, denen der
+    /// `belegung` (dieselbe, aus der der Ort entstand).
+    ///
+    /// Eine eigene Abfrage, nicht Teil jeder Antwort. [`Widerspruch::OhneZahl`], wenn eine
+    /// Größe des Blocks keinen Wert hat (sie folgt erst aus anderen Bekannten), eine Seite
+    /// keinen endlichen Wert hat oder der Block keine Gleichung und keine Stärke ist.
+    #[must_use]
+    pub fn widerspruch(&self, stelle: &UeberbestimmteStelle, belegung: &Belegung) -> Widerspruch {
+        self.abweichung(stelle.block(), belegung).map_or(
+            Widerspruch::OhneZahl,
+            |(abweichung, stimmt)| {
+                if stimmt {
+                    Widerspruch::Stimmt(abweichung)
+                } else {
+                    Widerspruch::Widerspricht(abweichung)
+                }
+            },
+        )
+    }
+
+    /// Beide Seiten eines Blocks und ob sein Rest unter der Lösertoleranz liegt.
+    fn abweichung(&self, block: Blockkennung, belegung: &Belegung) -> Option<(Abweichung, bool)> {
+        let frage = self.ort.frage();
+        let staerke;
+        let (links, rechts) = match frage.seiten(block)? {
+            Seiten::Gleichung(links, rechts) => (links, rechts),
+            Seiten::Staerke(ports) => {
+                staerke = staerke_gleichung(&bezugswerte(frage, block, ports).ok()?);
+                (&staerke.0, &staerke.1)
+            }
+            Seiten::Ungleichung(..)
+            | Seiten::Faelle(_)
+            | Seiten::Kennlinie(_)
+            | Seiten::Katalogspalte { .. }
+            | Seiten::Keine => return None,
+        };
+        let ports = frage.ports(block);
+        let mut werte = Vec::with_capacity(ports.len());
+        let mut vorzeichen = false;
+        for &g in &ports {
+            let wert = self.wert(g).or_else(|| {
+                frage
+                    .bekannt()
+                    .contains(&g)
+                    .then(|| belegung.wert(g))
+                    .flatten()
+            })?;
+            werte.push(wert);
+            vorzeichen |= matches!(Mass::von(frage.groesse(g)), Mass::Linear { .. });
+        }
+        let index: HashMap<GroesseId, usize> =
+            ports.iter().enumerate().map(|(i, g)| (*g, i)).collect();
+        let mut stapel = Vec::new();
+        let mut wert =
+            |programm: Result<Programm, RechenFehler>| programm.ok()?.wert(&werte, &mut stapel);
+        let l = wert(Programm::aus(links, &index))?;
+        let r = wert(Programm::aus(rechts, &index))?;
+        let bl = wert(Programm::betrag(links, &index))?;
+        let br = wert(Programm::betrag(rechts, &index))?;
+        let rest = Rest::aus(l, r, bl, br, vorzeichen)?;
+        let groesste = l.abs().max(r.abs());
+        let relativ = if groesste > 0.0 {
+            (l - r).abs() / groesste
+        } else {
+            0.0
+        };
+        let stimmt = geloest(std::slice::from_ref(&rest));
+        Some((
+            Abweichung {
+                links: l,
+                rechts: r,
+                relativ,
+            },
+            stimmt,
+        ))
+    }
+
     /// Summe der Newton-Schritte über alle Teile, je Teil die des erfolgreichen Anlaufs.
     #[must_use]
     pub fn schritte(&self) -> usize {
@@ -2408,6 +2487,48 @@ impl<'f, 'm> Loesung<'f, 'm> {
             .find(|w| w.block == block)
             .map(|w| w.fall)
     }
+}
+
+/// Beide Seiten der Gleichung einer überbestimmten Stelle mit den bekannten Werten.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Abweichung {
+    links: f64,
+    rechts: f64,
+    relativ: f64,
+}
+
+impl Abweichung {
+    /// Wert der linken Seite. Für einen Block `R = …` der gegebene Wert von `R`.
+    #[must_use]
+    pub fn links(&self) -> f64 {
+        self.links
+    }
+
+    /// Wert der rechten Seite.
+    #[must_use]
+    pub fn rechts(&self) -> f64 {
+        self.rechts
+    }
+
+    /// Relative Abweichung `|links - rechts| / max(|links|, |rechts|)`, null bei zwei Nullen.
+    #[must_use]
+    pub fn relativ(&self) -> f64 {
+        self.relativ
+    }
+}
+
+/// Ob die bekannten Werte an einer überbestimmten Stelle zusammenpassen, siehe
+/// [`Loesung::widerspruch`]. Die Schwelle ist die Toleranz des Lösers; wie mild eine
+/// kleine Abweichung gezeigt wird (etwa gerundete Eingaben), entscheidet der Aufrufer
+/// anhand von [`Abweichung::relativ`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Widerspruch {
+    /// Der Rest der Gleichung liegt unter der Toleranz des Lösers: Die Werte stimmen überein.
+    Stimmt(Abweichung),
+    /// Die Werte widersprechen sich.
+    Widerspricht(Abweichung),
+    /// Die Stelle lässt sich nicht beziffern.
+    OhneZahl,
 }
 
 /// Die Ports eines Stärke-Blocks mit ihrem Wert am Punkt der Frage.

@@ -927,7 +927,7 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler) -> FrageFehler {
         StrukturFehler::KeineUngleichung { block } => struktur(&[], &[block]),
         StrukturFehler::NichtsGesucht => struktur(&[], &[]),
         StrukturFehler::GesuchtIstBekannt { name } => struktur(&[name], &[]),
-        StrukturFehler::Unbestimmt { gesucht, frei } => {
+        StrukturFehler::Unbestimmt { gesucht, frei, .. } => {
             let alle: Vec<&String> = gesucht.iter().chain(frei).collect();
             struktur(&alle, &[])
         }
