@@ -268,7 +268,13 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
         let zug = erkunden.map_or_else(Zug::neu, |e| e.zug);
         // Als Memo: Der Verlauf kann vor der Antwort eintreffen (Wechsel aus Bauen); dann
         // zeichnet er nach, sobald die Näherung bekannt ist, aber nicht bei jedem Schritt.
-        let naeherung = erkunden.map(|e| Memo::new(move |_| naeherungen(e)));
+        // Erst nach dem Hydrieren gefüllt (Effekte laufen nur im Browser): Ob die Antwort beim
+        // Zeichnen schon da ist, hängt auf Server und Browser vom Zufall ab, die Gestalt darf
+        // es nicht.
+        let naeherung = RwSignal::new(Vec::<(GroesseName, String)>::new());
+        if let Some(e) = erkunden {
+            Effect::new(move |_| naeherung.set(naeherungen(e)));
+        }
         view! {
             <div class="verlauf streifen-feld" on:pointerdown=druecken>
                 <p class="verlauf-kopf">
@@ -283,7 +289,6 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
                             let gewaehlt = auswahl.map(|a| a.groessen()).unwrap_or_default();
                             let ergebnis = stand.ergebnis.await;
-                            let naeherungen = naeherung.and_then(|m| m.try_get()).unwrap_or_default();
                             match ergebnis {
                                 None => ().into_any(),
                                 Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -293,14 +298,14 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                                         Some(v) => view! {
                                             <FehlerMeldung fehler=f/>
                                             <div class="veraltet">
-                                                {streifen(&v, &gewaehlt, &naeherungen, zug, blass.as_ref(), &modell, abfrage, navigate)}
+                                                {streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate)}
                                             </div>
                                         }
                                         .into_any(),
                                         None => view! { <FehlerMeldung fehler=f/> }.into_any(),
                                     }
                                 }
-                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, &naeherungen, zug, blass.as_ref(), &modell, abfrage, navigate),
+                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate),
                             }
                         })
                     }}
@@ -339,7 +344,7 @@ fn naeherungen(e: crate::erkunden::Erkunden) -> Vec<(GroesseName, String)> {
 fn streifen(
     v: &VerlaufAntwort,
     gewaehlt: &[GroesseName],
-    naeherungen: &[(GroesseName, String)],
+    naeherungen: RwSignal<Vec<(GroesseName, String)>>,
     zug: Zug,
     blass: Option<&VerlaufAntwort>,
     modell: &ModellName,
@@ -381,9 +386,12 @@ fn streifen(
                 <div class="streifen">
                     <p class="streifen-titel">
                         {crate::werkzeuge::benannt(g, &v.verzeichnis)}
-                        {naeherungen.iter().find(|(n, _)| n == g).map(|(_, t)| view! {
-                            " " <span class="kennzeichnung" title=t.clone()>"≈ Näherung"</span>
-                        })}
+                        {
+                            let g = g.clone();
+                            move || naeherungen.with(|n| n.iter().find(|(x, _)| *x == g).map(|(_, t)| t.clone())).map(|t| view! {
+                                " " <span class="kennzeichnung" title=t>"≈ Näherung"</span>
+                            })
+                        }
                     </p>
                     {bild(v, k, zug, blass.as_deref(), r)}
                 </div>
@@ -407,18 +415,19 @@ fn streifen(
         .iter()
         .map(|n| crate::frueh::nicht_bewertet_satz(n, &v.verzeichnis))
         .collect();
-    let kennzeichnungen: Vec<String> = ks
-        .iter()
-        .filter_map(|(_, g)| {
-            naeherungen
+    let gezeigt: Vec<GroesseName> = ks.iter().map(|(_, g)| (*g).clone()).collect();
+    let kennzeichnungen = move || {
+        naeherungen.with(|n| {
+            gezeigt
                 .iter()
-                .find(|(n, _)| n == *g)
-                .map(|(_, t)| t.clone())
+                .filter_map(|g| n.iter().find(|(x, _)| x == g).map(|(_, t)| t.clone()))
+                .map(|t| view! { <p class="kennzeichnung">{t}</p> })
+                .collect_view()
         })
-        .collect();
+    };
     view! {
         <div class="streifen-gitter">{bilder}</div>
-        {kennzeichnungen.into_iter().map(|t| view! { <p class="kennzeichnung">{t}</p> }).collect_view()}
+        {kennzeichnungen}
         {nicht_bewertet.into_iter().map(|t| view! { <p class="rest nicht-bewertet">{t}</p> }).collect_view()}
         {spanne_feld(v, modell, abfrage, navigate)}
         <details class="verlauf-details">

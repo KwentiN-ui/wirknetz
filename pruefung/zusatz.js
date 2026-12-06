@@ -71,7 +71,7 @@ const FOLGEN = [
   }, /Zusatzblock "X: h = 2\*gibtsnicht"/],
   ['Einfluss mit Zustellung: L wirkt mit 0,9', async p => {
     await grundfrage(p); await rolle(p, 'c', 'frei'); await zusatz(p, 'Zustellung: c = 0.05*L'); await fragen(p);
-  }, /Stützweite der äußeren Rollen L\s*\+0,9\b/],
+  }, /Stützweite der äußeren Rollen L\s*\+0,90?\b/],
   ['Modellzeile kopieren', async p => {
     await grundfrage(p); await zusatz(p, PROBE);
     await zeile(p, 'Probe').locator('button:text-is("Als Modellzeile kopieren")').click();

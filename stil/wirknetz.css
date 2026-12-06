@@ -521,7 +521,7 @@ tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; 
   /* Schatten am Rand, solange dort noch Spalten liegen: eine Zahl am Rand wirkt nie vollständig. */
   background: linear-gradient(to left, #fff 30%, rgba(255,255,255,0)) right / 2rem 100% no-repeat local,
               linear-gradient(to left, rgba(0,0,0,0.18), rgba(0,0,0,0)) right / 0.6rem 100% no-repeat scroll; }
-table.matrix td.eingang, table.matrix th.eingang-kopf { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 5.5rem; max-width: 9rem; white-space: normal; }
+table.matrix td.eingang, table.matrix th.eingang-kopf { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 4.5rem; max-width: 9rem; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
 table.matrix tr.gewaehlt td.eingang { background: #f0f5fd; }
 table.matrix thead th { min-width: 5.5rem; }
 .mini { width: 2.6rem; }
@@ -536,9 +536,9 @@ button.bestes-suchen.laeuft { cursor: progress; background-image: linear-gradien
 table.matrix td.einfluss-zelle { white-space: nowrap; text-align: right; }
 table.matrix td.einfluss-zelle .zahl { display: block; }
 table.matrix td.einfluss-zelle .mini { display: flex; width: 100%; height: 3px; margin-top: 2px; }
-table.matrix thead th { min-width: 3.8rem; }
+table.matrix thead th { min-width: 0; }
 table.matrix td.einfluss-zelle { padding-left: 0.2rem; padding-right: 0.25rem; }
-table.matrix th.ausgang { max-width: 8rem; white-space: normal; vertical-align: bottom; font-size: 0.85rem; }
+table.matrix th.ausgang { max-width: 8rem; white-space: normal; overflow-wrap: anywhere; hyphens: auto; vertical-align: bottom; font-size: 0.85rem; }
 
 /* Unbestimmte Frage: Vorschläge zum Aufnehmen als Knöpfe (H1). */
 p.fehlt { margin: 0.3rem 0; font-size: 0.85rem; color: var(--text); line-height: 1.8; }

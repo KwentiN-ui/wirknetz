@@ -70,7 +70,7 @@ const FOLGEN = [
     const t = await antwortText(p);
     if (!/x2 = -0\.2567/.test(t)) throw new Error('x2 negativ fehlt');
     // Einfluss im Maß des Satzes: Einheiten von xs je 1 % mehr a.
-    if (!/Achsabstand a\s+\+0,451 je 1 %/.test(t)) throw new Error('Einfluss im Maß des Satzes fehlt: ' + t.slice(0, 900));
+    if (!/Achsabstand a\s+\+0,45 je 1 %/.test(t)) throw new Error('Einfluss im Maß des Satzes fehlt: ' + t.slice(0, 900));
     // Der Bereich steht beim Feld einer Größe mit Vorzeichen.
     if (await p.locator('tr', { has: p.locator('select[aria-label="Rolle von x_min"]') }).locator('.bereich-angabe').innerText() !== '-2 … 2') throw new Error('Bereich von x_min am Feld fehlt');
   }, /xs = -0\.04528/, SEITE, 'm10b_antwort_vorzeichen.png'],

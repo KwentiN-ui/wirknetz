@@ -36,7 +36,16 @@ pub(crate) struct Antwortstand {
     /// werden beim Ändern also nicht neu gebaut.
     pub(crate) erste: Resource<Option<ErsteAntwort>>,
     pub(crate) erkunden: crate::erkunden::Erkunden,
+    /// Stand des Säens ohne Signal: [`SAAT_OFFEN`], [`SAAT_LAEUFT`] oder [`SAAT_FERTIG`].
+    /// Auf dem Server laufen mehrere Suspense gleichzeitig auf verschiedenen Fäden; ein
+    /// Signal, das einer schreibt, während ein anderer es liest, bricht ab. Darum sät genau
+    /// einer, und die anderen warten, bis er fertig ist, bevor sie lesen.
+    pub(crate) saat: StoredValue<std::sync::Arc<std::sync::atomic::AtomicU8>>,
 }
+
+pub(crate) const SAAT_OFFEN: u8 = 0;
+const SAAT_LAEUFT: u8 = 1;
+const SAAT_FERTIG: u8 = 2;
 
 /// Frage und Antwort darauf beim Öffnen.
 pub(crate) type ErsteAntwort = (
@@ -45,28 +54,39 @@ pub(crate) type ErsteAntwort = (
 );
 
 impl Antwortstand {
-    /// Übernimmt die erste Antwort, solange noch keine da ist.
+    /// `false`, wenn der Stand schon verworfen ist (auf dem Server nach einem Neuzeichnen):
+    /// Dann darf er nicht mehr gelesen werden.
+    pub(crate) fn lebt(self) -> bool {
+        !(self.saat.is_disposed()
+            || self.erkunden.letzte_antwort.is_disposed()
+            || self.erkunden.eingetroffen.is_disposed())
+    }
+
+    /// Übernimmt die erste Antwort, genau einmal. Wer später kommt, wartet, bis die Saat
+    /// geschrieben ist.
     pub(crate) fn saeen(self, erste: Option<ErsteAntwort>) {
+        use std::sync::atomic::Ordering;
+        let Some(saat) = self.saat.try_get_value() else {
+            return;
+        };
+        if saat
+            .compare_exchange(SAAT_OFFEN, SAAT_LAEUFT, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            // Ein anderer sät gerade: kurz warten, bis er fertig ist (nur ein Zuweisen).
+            while saat.load(Ordering::Acquire) == SAAT_LAEUFT {
+                std::thread::yield_now();
+            }
+            return;
+        }
+        self.saeen_einmal(erste);
+        saat.store(SAAT_FERTIG, Ordering::Release);
+    }
+
+    fn saeen_einmal(self, erste: Option<ErsteAntwort>) {
         let Some((f, a)) = erste else {
             return;
         };
-        // Nur einmal säen, auch bei einem Fehler: Jedes weitere Setzen ließe die schon
-        // gezeichneten Teile auf dem Server neu laufen (und deren Besitzer verschwinden).
-        // Auf dem Server kann ein Neuzeichnen den Besitzer des Stands schon verworfen haben;
-        // dann gibt es nichts mehr zu säen.
-        let schon_da = self
-            .erkunden
-            .letzte_antwort
-            .try_with_untracked(Option::is_some)
-            .zip(
-                self.erkunden
-                    .eingetroffen
-                    .try_with_untracked(Option::is_some),
-            )
-            .is_none_or(|(a, e)| a || e);
-        if schon_da {
-            return;
-        }
         let (frage, antwort, fehler) = match a {
             Ok(Ok(a)) => (Some(f.clone()), Some(a), None),
             Ok(Err(fehler)) => (None, None, Some(fehler)),
@@ -91,7 +111,12 @@ fn setze_beim_saeen<T: Send + Sync + 'static>(signal: RwSignal<T>, wert: T) {
     if cfg!(feature = "hydrate") {
         let _ = signal.try_set(wert);
     } else {
-        let _ = signal.try_update_untracked(|s| *s = wert);
+        // Wartet auf gerade lesende Fäden (statt bei Andrang leer auszugehen) und
+        // benachrichtigt niemanden.
+        if let Some(mut schreiben) = signal.try_write() {
+            schreiben.untrack();
+            *schreiben = wert;
+        }
     }
 }
 
@@ -106,6 +131,9 @@ pub(crate) fn MitErsterAntwort(children: ChildrenFn) -> impl IntoView {
             {move || {
                 let children = children.clone();
                 Suspend::new(async move {
+                    if !st.lebt() {
+                        return ().into_any();
+                    }
                     st.saeen(st.erste.await);
                     children()
                 })
@@ -682,7 +710,7 @@ fn knapp_zelle(text: &str) -> String {
     match zahl.parse::<f64>() {
         Ok(x) => {
             let vorzeichen = if x < 0.0 { "−" } else { "+" };
-            let z = format!("{vorzeichen}{}", kurz(x.abs()));
+            let z = format!("{vorzeichen}{}", zelle_zahl(x.abs()));
             if rest.is_empty() {
                 z
             } else {
@@ -691,6 +719,27 @@ fn knapp_zelle(text: &str) -> String {
         }
         Err(_) => text.to_owned(),
     }
+}
+
+/// Betrag knapp für eine Matrixzelle: ab 1 zwei Nachkommastellen, darunter zwei gültige
+/// Stellen (0,29; 0,089). Das genaue Maß steht im Satz beim Überfahren.
+fn zelle_zahl(x: f64) -> String {
+    if !(1e-3..1000.0).contains(&x) {
+        return kurz(x);
+    }
+    let text = if x >= 1.0 {
+        format!("{x:.2}")
+    } else {
+        // Zwei gültige Stellen: Nachkommastellen nach der Größenordnung.
+        let mut stellen = 2;
+        let mut grenze = 0.1;
+        while x < grenze && stellen < 4 {
+            stellen += 1;
+            grenze /= 10.0;
+        }
+        format!("{x:.stellen$}")
+    };
+    text.replace('.', ",")
 }
 
 /// Auf sechs gültige Stellen gerundet, für Vergleiche, die die Gestalt bestimmen.

@@ -251,6 +251,9 @@ impl Fragestand {
             gefragt: Memo::new(move |_| gefragt.with(Option::is_some)),
             erste,
             erkunden,
+            saat: StoredValue::new(std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                crate::werkzeuge::SAAT_OFFEN,
+            ))),
         });
         provide_context(Self {
             modell,
@@ -286,6 +289,9 @@ pub(crate) fn FrageTabelle() -> impl IntoView {
                 // Erst die erste Antwort säen: die Zeilen markieren ihren Fehler auf dem
                 // Server und beim Hydrieren gleich.
                 if let Some(st) = antwortstand {
+                    if !st.lebt() {
+                        return ().into_any();
+                    }
                     st.saeen(st.erste.await);
                 }
                 match stand.await {
