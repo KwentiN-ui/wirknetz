@@ -103,6 +103,11 @@ pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
     })
 }
 
+/// Bitte an den Frage-Bereich, Größen aus der Frage zu nehmen; gesetzt vom Knopf an den
+/// Bekannten ohne Wirkung.
+#[derive(Clone, Copy)]
+pub struct EntfernAnfrage(pub RwSignal<Option<Vec<GroesseName>>>);
+
 /// Bitte an den Frage-Bereich, Größen als bekannt aufzunehmen; gesetzt von den Knöpfen an
 /// einer unbestimmten Frage.
 #[derive(Clone, Copy)]

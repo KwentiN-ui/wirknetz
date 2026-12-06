@@ -253,6 +253,17 @@ fn unlesbar(
     text: &str,
     f: &impl std::fmt::Display,
 ) -> FrageFehler {
+    if text.trim().is_empty() {
+        let beschreibung = modell
+            .groesse_id(eintrag.groesse.als_str())
+            .and_then(|id| crate::text::groesse_info(modell, id))
+            .map(|i| i.beschreibung)
+            .unwrap_or_default();
+        return FrageFehler::WertFehlt {
+            groesse: eintrag.groesse.clone(),
+            beschreibung,
+        };
+    }
     let zusatz = protokoll::zusatz_aus_wertfeld(&eintrag.groesse, text);
     match Zusatzblock::lies(modell, &zusatz) {
         Ok(_) => FrageFehler::EingabeIstFormel {
@@ -1000,6 +1011,11 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> Fr
                     .iter()
                     .map(|x| protokoll::Fehlt {
                         gesucht: GroesseName::neu(x.name()),
+                        beschreibung: m
+                            .groesse_id(x.name())
+                            .and_then(|id| crate::text::groesse_info(m, id))
+                            .map(|i| i.beschreibung)
+                            .unwrap_or_default(),
                         vorschlaege: x
                             .vorschlaege()
                             .iter()

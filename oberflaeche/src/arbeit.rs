@@ -174,6 +174,7 @@ impl Fragestand {
         provide_context(Hervor(RwSignal::new(None)));
         provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::GroessenAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::EntfernAnfrage(RwSignal::new(None)));
         provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
         // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
         let wahl = Memo::new(move |_| {
@@ -672,6 +673,16 @@ fn FrageBereich(
         });
         start.set(Some(punkt.name.clone()));
     };
+    // Größen ohne Wirkung auf Bitte aus der Antwort aus der Frage nehmen.
+    if let Some(anfrage) = use_context::<crate::teile::EntfernAnfrage>() {
+        Effect::new(move |_| {
+            let Some(namen) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            zeilen.update(|z| z.retain(|zeile| !namen.contains(&zeile.info.name)));
+        });
+    }
     // Größen, die eine unbestimmte Frage festlegen würden: als bekannt aufnehmen, mit dem
     // Wert aus dem Startpunkt (sonst aus dem ersten Punkt, der sie nennt, sonst leer).
     if let Some(anfrage) = use_context::<crate::teile::GroessenAnfrage>() {
@@ -693,9 +704,14 @@ fn FrageBereich(
                     })
                 })
             };
+            // Das erste Feld ohne Wert bekommt den Fokus, damit man gleich tippen kann.
+            let mut ohne_wert = None;
             zeilen.update(|z| {
                 for info in infos {
                     let wert = wert_aus_punkt(&info.name).unwrap_or_default();
+                    if wert.is_empty() && ohne_wert.is_none() {
+                        ohne_wert = Some(info.name.clone());
+                    }
                     if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == info.name) {
                         zeile.wahl.set(Wahl::Bekannt);
                         if !wert.is_empty() {
@@ -706,6 +722,9 @@ fn FrageBereich(
                     }
                 }
             });
+            if let Some(name) = ohne_wert {
+                fokus_auf_wert(&name);
+            }
         });
     }
     // Ein Punkt, um den die Antwort bittet (fehlender Bezug einer Stärke): als Startpunkt und
@@ -1957,6 +1976,22 @@ fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
     });
 }
 
+/// Setzt den Fokus nach dem nächsten Zeichnen in das Wertfeld einer Größe.
+fn fokus_auf_wert(name: &GroesseName) {
+    let auswahl = format!("input[aria-label=\"Wert von {name}\"]");
+    request_animation_frame(move || {
+        use web_sys::wasm_bindgen::JsCast as _;
+        if let Some(feld) = document()
+            .query_selector(&auswahl)
+            .ok()
+            .flatten()
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = feld.focus();
+        }
+    });
+}
+
 /// Hinweis nach einer Geste, die auf einem nicht lösbaren Stand endete.
 fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
     let text = match g.zurueck {
@@ -2100,15 +2135,16 @@ fn Schieber(
             })
         }
     };
-    move || {
+    {
         let marke = marke.clone();
         let band = band.clone();
-        gueltig.get().then(|| {
+        {
             let (n_zug, n_ende) = (name.clone(), name.clone());
             let (b_zeiger, b_taste) = (beginne.clone(), beginne.clone());
             let stellung = stellung.clone();
             view! {
-                <span class="schieber-rahmen">
+                // Ohne gültigen Wert bleibt der Schieber stehen, nur gesperrt: die Zeile springt nicht.
+                <span class="schieber-rahmen" class:gesperrt=move || !gueltig.get()>
                 {band}
                 {marke}
                 <input
@@ -2116,6 +2152,7 @@ fn Schieber(
                     class="schieber"
                     min="0"
                     max=STUFEN
+                    prop:disabled=move || !gueltig.get()
                     aria-label=format!("{name} stufenlos verstellen")
                     prop:value=stellung
                     on:pointerdown=move |_| {
@@ -2157,7 +2194,7 @@ fn Schieber(
                 />
                 </span>
             }
-        })
+        }
     }
 }
 

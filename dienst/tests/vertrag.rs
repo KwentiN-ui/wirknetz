@@ -302,10 +302,14 @@ fn unlesbare_eingaben() {
         let f = fehler(frage("messgeraet", groessen, &[]));
         assert!(
             matches!(&f, FrageFehler::EingabeUnlesbar { groesse, .. }
-                | FrageFehler::EingabeIstFormel { groesse, .. } if groesse.als_str() == "S"),
+                | FrageFehler::EingabeIstFormel { groesse, .. }
+                | FrageFehler::WertFehlt { groesse, .. } if groesse.als_str() == "S"),
             "{eingabe:?}: {f:?}"
         );
         assert!(f.betrifft_groesse(&GroesseName::neu("S")));
+        if eingabe.is_empty() {
+            assert_eq!(f.to_string(), "Seilkraft (S) braucht einen Wert");
+        }
     }
 }
 

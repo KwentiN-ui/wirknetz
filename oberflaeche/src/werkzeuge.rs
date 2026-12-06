@@ -297,11 +297,19 @@ fn ueberzaehlig_abschnitt(a: &Antwort) -> Option<AnyView> {
     let nenne = |g: &GroesseName| satzgroesse(v, g).benannt();
     let ohne = (!u.nicht_gebraucht.is_empty()).then(|| {
         let namen: Vec<String> = u.nicht_gebraucht.iter().map(nenne).collect();
+        let weg = u.nicht_gebraucht.clone();
+        let knopf = use_context::<crate::teile::EntfernAnfrage>().map(|anfrage| {
+            let titel = if weg.len() == 1 { "aus der Frage nehmen" } else { "alle aus der Frage nehmen" };
+            view! {
+                " "
+                <button type="button" class="entfernen" on:click=move |_| anfrage.0.set(Some(weg.clone()))>{titel}</button>
+            }
+        });
         view! {
             <li>{format!(
-                "Ohne Wirkung auf die gesuchten Größen und gewählten Nachweise: {}. Sie können aus der Frage entfernt werden.",
+                "Ohne Wirkung auf die gesuchten Größen und gewählten Nachweise: {}.",
                 namen.join(", ")
-            )}</li>
+            )}{knopf}</li>
         }
     });
     let stellen = u
@@ -348,6 +356,28 @@ fn ueberzaehlig_abschnitt(a: &Antwort) -> Option<AnyView> {
         }
         .into_any(),
     )
+}
+
+/// Zeile im Kopf zu einem Fehler. Was einer unbestimmten Frage fehlt, steht mit Knöpfen
+/// in der Frage; der Kopf nennt nur die unbestimmten Größen.
+fn kopf_fehlertext(f: &FrageFehler) -> String {
+    match f {
+        FrageFehler::Struktur { fehlt, .. } if !fehlt.is_empty() => {
+            let namen: Vec<String> = fehlt
+                .iter()
+                .map(|x| {
+                    if x.beschreibung.is_empty() {
+                        x.gesucht.to_string()
+                    } else {
+                        format!("{} ({})", x.beschreibung, x.gesucht)
+                    }
+                })
+                .collect();
+            let verb = if namen.len() == 1 { "ist" } else { "sind" };
+            format!("{} {verb} noch unbestimmt, siehe Frage", namen.join(", "))
+        }
+        _ => f.to_string(),
+    }
 }
 
 /// Fester Kopf über den Feldern: jede gesuchte Größe mit ihrem Wert, der bindende
@@ -547,7 +577,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             // Fehler der Eingabe: eine Zeile im Kopf, ganz beim Überfahren. Verschiebt nichts
             // und verdeckt keine Reiter.
             {move || st.fehler.get().map(|f| {
-                let kurz = f.to_string();
+                let kurz = kopf_fehlertext(&f);
                 view! {
                     <div class="kopf-fehler" tabindex="0">
                         <span class="kopf-fehler-zeile">{kurz}</span>

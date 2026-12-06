@@ -517,8 +517,11 @@ tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; 
 .kopf-fehler-voll { display: none; position: absolute; left: 0; top: 100%; z-index: 30; min-width: 22rem; max-width: 40rem; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.18); border-radius: 4px; padding: 0.3rem; color: var(--text); }
 .kopf-fehler:hover .kopf-fehler-voll, .kopf-fehler:focus-within .kopf-fehler-voll { display: block; }
 .in-frage { color: var(--akzent); font-size: 0.85em; }
-.matrix-rahmen { overflow-x: auto; max-width: 100%; }
-table.matrix td.eingang, table.matrix th.eingang-kopf { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 8rem; }
+.matrix-rahmen { overflow-x: auto; max-width: 100%;
+  /* Schatten am Rand, solange dort noch Spalten liegen: eine Zahl am Rand wirkt nie vollständig. */
+  background: linear-gradient(to left, #fff 30%, rgba(255,255,255,0)) right / 2rem 100% no-repeat local,
+              linear-gradient(to left, rgba(0,0,0,0.18), rgba(0,0,0,0)) right / 0.6rem 100% no-repeat scroll; }
+table.matrix td.eingang, table.matrix th.eingang-kopf { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 5.5rem; max-width: 9rem; white-space: normal; }
 table.matrix tr.gewaehlt td.eingang { background: #f0f5fd; }
 table.matrix thead th { min-width: 5.5rem; }
 .mini { width: 2.6rem; }
@@ -533,7 +536,8 @@ button.bestes-suchen.laeuft { cursor: progress; background-image: linear-gradien
 table.matrix td.einfluss-zelle { white-space: nowrap; text-align: right; }
 table.matrix td.einfluss-zelle .zahl { display: block; }
 table.matrix td.einfluss-zelle .mini { display: flex; width: 100%; height: 3px; margin-top: 2px; }
-table.matrix thead th { min-width: 4.5rem; }
+table.matrix thead th { min-width: 3.8rem; }
+table.matrix td.einfluss-zelle { padding-left: 0.2rem; padding-right: 0.25rem; }
 table.matrix th.ausgang { max-width: 8rem; white-space: normal; vertical-align: bottom; font-size: 0.85rem; }
 
 /* Unbestimmte Frage: Vorschläge zum Aufnehmen als Knöpfe (H1). */
@@ -548,3 +552,5 @@ button.kopf-hinweis.widerspruch { border-color: var(--fehler); color: var(--fehl
 table.gewaehlt tr.ohne-wirkung td.groesse-zelle { opacity: 0.55; }
 table.gewaehlt tr.ohne-wirkung td.groesse-zelle::after { content: " · ohne Wirkung"; font-size: 0.75rem; color: #888; }
 ul.ueberzaehlig li.fehler { color: var(--fehler); }
+
+.schieber-rahmen.gesperrt { opacity: 0.35; }
