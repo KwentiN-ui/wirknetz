@@ -624,6 +624,25 @@ fn mit_wahl(
     q
 }
 
+fn speicher() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+
+/// Ob der Katalog zuletzt eingeklappt war.
+fn katalog_zu(schluessel: &str) -> bool {
+    speicher().is_some_and(|s| s.get_item(schluessel).ok().flatten().is_some())
+}
+
+fn merke_katalog_zu(schluessel: &str, zu: bool) {
+    if let Some(s) = speicher() {
+        let _ = if zu {
+            s.set_item(schluessel, "1")
+        } else {
+            s.remove_item(schluessel)
+        };
+    }
+}
+
 /// Ein Katalog als Tabelle (Teil D): nur lesen; eine Zeile lässt sich für die Frage wählen.
 #[component]
 fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> impl IntoView {
@@ -715,8 +734,28 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
         })
         .collect_view();
     let anzahl = tabelle.zeilen.eintraege().len();
+    // Eingeklappt bleibt eingeklappt, auch nach dem Neuladen (im Speicher des Browsers).
+    let schluessel = StoredValue::new(format!("wn-katalog-zu:{}:{name}", datei.get_untracked()));
+    let zu = RwSignal::new(false);
+    Effect::new(move |_| {
+        if schluessel.with_value(|k| katalog_zu(k)) {
+            zu.set(true);
+        }
+    });
+    let umgeklappt = move |ev: leptos::ev::Event| {
+        use web_sys::wasm_bindgen::JsCast as _;
+        let Some(e) = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let offen = e.has_attribute("open");
+        zu.set(!offen);
+        schluessel.with_value(|k| merke_katalog_zu(k, !offen));
+    };
     view! {
-        <details class="gitter-katalog" data-gitter-katalog=name.clone() open>
+        <details class="gitter-katalog" data-gitter-katalog=name.clone() prop:open=move || !zu.get() on:toggle=umgeklappt>
             <summary><h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span></h3></summary>
             <div class="gitter-rahmen">
                 <table class="gitter-tabelle">
