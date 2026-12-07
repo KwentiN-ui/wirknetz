@@ -133,6 +133,12 @@ fn gaenge(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
             }
             d += SCHRITT;
         }
+        // Von Hand gelegt kann der Raum dazwischen belegt sein: auch außen herum.
+        aussen(
+            &mut liste,
+            (ka.x + ka.breite).max(kb.x + kb.breite),
+            ka.x.min(kb.x),
+        );
     } else {
         // Übereinander (dieselbe Spalte): neben den Kästen.
         let rand_r = (ka.x + ka.breite).max(kb.x + kb.breite) + 2.0 * LUFT;
@@ -145,6 +151,16 @@ fn gaenge(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
         }
     }
     liste
+}
+
+/// Gänge jenseits von `gross` und diesseits von `klein`, nach außen.
+fn aussen(liste: &mut Vec<f64>, gross: f64, klein: f64) {
+    let mut d = 0.0;
+    while d <= SEITLICH {
+        liste.push(gross + 2.0 * LUFT + d);
+        liste.push(klein - 2.0 * LUFT - d);
+        d += SCHRITT;
+    }
 }
 
 /// Mögliche waagrechte Gänge (für Lagen von Hand, in denen die Enden nicht in Spalten
@@ -164,6 +180,11 @@ fn gaenge_waagrecht(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
             }
             d += SCHRITT;
         }
+        aussen(
+            &mut liste,
+            (ka.y + ka.hoehe).max(kb.y + kb.hoehe),
+            ka.y.min(kb.y),
+        );
     } else {
         let rand_u = (ka.y + ka.hoehe).max(kb.y + kb.hoehe) + 2.0 * LUFT;
         let rand_o = ka.y.min(kb.y) - 2.0 * LUFT;

@@ -479,7 +479,9 @@ pub(crate) fn Ebenenansicht(
     );
     // Die Sicht, die der Nutzer selbst gewählt hat (verschoben, gezoomt, ▣): Sie bleibt,
     // wenn das Bild mit einer geänderten Frage neu kommt.
-    let gemerkt = StoredValue::new(None::<Sicht>);
+    // Mit dem Ursprung der Lage, in dem sie galt: Ein neues Element links oder oben
+    // verschiebt die Lage, die Sicht folgt, damit nichts springt.
+    let gemerkt = StoredValue::new(None::<(Sicht, (f64, f64))>);
     // Andere Ebene: wieder ganz und ohne Fenster.
     Effect::new(move |_| {
         datei.track();
@@ -777,7 +779,7 @@ fn Inhalt(
     innen_aus: Memo<bool>,
     fenster: RwSignal<Option<Kasten>>,
     um: RwSignal<Option<String>>,
-    gemerkt: StoredValue<Option<Sicht>>,
+    gemerkt: StoredValue<Option<(Sicht, (f64, f64))>>,
     steuer: Steuer,
 ) -> impl IntoView {
     match bild.inhalt.clone() {
@@ -875,12 +877,17 @@ fn Lagebild(
     innen_aus: Memo<bool>,
     fenster: RwSignal<Option<Kasten>>,
     um: RwSignal<Option<String>>,
-    gemerkt: StoredValue<Option<Sicht>>,
+    gemerkt: StoredValue<Option<(Sicht, (f64, f64))>>,
     steuer: Steuer,
 ) -> impl IntoView {
     // Mit Fenster beginnt die Sicht an seiner linken oberen Ecke; eine selbst gewählte
     // Sicht bleibt über ein neues Bild derselben Ebene hinweg.
-    let vorher = gemerkt.get_value();
+    let ursprung_jetzt = (lage.ursprung.x, lage.ursprung.y);
+    let vorher = gemerkt.get_value().map(|(s, (ux, uy))| Sicht {
+        x: s.x + (ux - ursprung_jetzt.0) * s.massstab,
+        y: s.y + (uy - ursprung_jetzt.1) * s.massstab,
+        ..s
+    });
     let sicht = RwSignal::new(vorher.unwrap_or(Sicht {
         x: lage.fenster.map_or(0.0, |f| -f.x),
         y: lage.fenster.map_or(0.0, |f| -f.y),
@@ -971,7 +978,12 @@ fn Lagebild(
     let angefasst = StoredValue::new(vorher.is_some());
     Effect::new(move |_| {
         let s = sicht.get();
-        let _ = gemerkt.try_set_value(angefasst.try_get_value().unwrap_or(false).then_some(s));
+        let _ = gemerkt.try_set_value(
+            angefasst
+                .try_get_value()
+                .unwrap_or(false)
+                .then_some((s, ursprung_jetzt)),
+        );
     });
     // Einpassen: lesbar, das heißt nie kleiner als [`LESBAR`]; passt der Fokus so nicht
     // ins Feld, beginnt die Sicht links oben an ihm. `ganz` passt alles ein, auch kleiner.
@@ -993,8 +1005,11 @@ fn Lagebild(
             feldmass.set((r.width(), r.height()));
             let k = if ganz { ganz_kasten } else { fokus };
             let rand = 12.0;
+            // Beim Bearbeiten liegt oben die Werkzeugleiste: dort keine Knoten.
+            let oben = if bearbeiten.is_some() { 46.0 } else { rand };
+            let hoch = r.height() - oben - rand;
             let passend = ((r.width() - 2.0 * rand) / k.breite)
-                .min((r.height() - 2.0 * rand) / k.hoehe)
+                .min(hoch / k.hoehe)
                 .clamp(0.05, 1.2);
             let m = if ganz { passend } else { passend.max(LESBAR) };
             let lage_in = |feld: f64, von: f64, mass: f64| {
@@ -1020,10 +1035,10 @@ fn Lagebild(
                 })
             };
             let senkrecht = umfang(&sichtbar).unwrap_or(k);
-            let y = if senkrecht.hoehe * m <= r.height() - 2.0 * rand {
-                (r.height() - senkrecht.hoehe * m) / 2.0 - senkrecht.y * m
+            let y = if senkrecht.hoehe * m <= hoch {
+                oben + (hoch - senkrecht.hoehe * m) / 2.0 - senkrecht.y * m
             } else {
-                r.height() / 2.0 - (senkrecht.y + senkrecht.hoehe / 2.0) * m
+                oben + hoch / 2.0 - (senkrecht.y + senkrecht.hoehe / 2.0) * m
             };
             sicht.set(Sicht { x, y, massstab: m });
         }
@@ -1077,20 +1092,27 @@ fn Lagebild(
     {
         let kaesten: Vec<Kasten> = lage.knoten.iter().map(|k| k.kasten).collect();
         Effect::new(move |_| {
+            // Auch nach dem Einhängen des Felds (ein neues Element kommt mit neuem Bild).
+            let f = feld.get();
             let Some(i) = gewaehlt_bei.get() else {
                 return;
             };
-            let (Some(k), Some(f)) = (kaesten.get(i).copied(), feld.get_untracked()) else {
+            let (Some(k), Some(f)) = (kaesten.get(i).copied(), f) else {
                 return;
             };
             let r = f.get_bounding_client_rect();
             if r.width() < 1.0 || r.height() < 1.0 {
                 return;
             }
+            // Ohne eigene Sicht erst einpassen (sonst prüfte das die vorläufige Sicht).
+            if !angefasst.get_value() {
+                einpassen();
+            }
             let s = sicht.get_untracked();
             let (x0, y0) = (s.x + k.x * s.massstab, s.y + k.y * s.massstab);
             let (x1, y1) = (x0 + k.breite * s.massstab, y0 + k.hoehe * s.massstab);
-            if x0 >= 0.0 && y0 >= 0.0 && x1 <= r.width() && y1 <= r.height() {
+            let oben = if bearbeiten.is_some() { 46.0 } else { 0.0 };
+            if x0 >= 0.0 && y0 >= oben && x1 <= r.width() && y1 <= r.height() {
                 return;
             }
             let m = s.massstab.max(LESBAR);
@@ -1575,8 +1597,9 @@ fn Lagebild(
                 <span class="trenner"></span>
                 <button type="button" data-werkzeug="zurueck" title="Rückgängig (Strg+Z)" prop:disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
                 <button type="button" data-werkzeug="vor" title="Wiederholen (Strg+Umschalt+Z)" prop:disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
+                <span class="trenner"></span>
+                <button type="button" data-werkzeug="aufraeumen" title="Überschneidungen lösen; die übrige Lage bleibt" on:click=move |_| zeichnen.aufraeumen(b)>"Aufräumen"</button>
                 {fest.then(|| view! {
-                    <span class="trenner"></span>
                     <button type="button" data-werkzeug="anordnen" title="Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)" on:click=move |_| b.fuehre(Befehl::NeuAnordnen, "Neu angeordnet (Strg+Z holt die Lage zurück)")>"Lage verwerfen, neu anordnen"</button>
                 })}
                 <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>"speichert …"</span>
@@ -1586,8 +1609,15 @@ fn Lagebild(
                     <span>{n.text}</span>
                     {n.vorschlaege.into_iter().map(|v| {
                         let befehl = v.befehl.clone();
+                        let klick = move |_| match crate::zeichnen::anlegen_vorschlag(&befehl) {
+                            Some(dann) => {
+                                b.nachricht.set(None);
+                                b.anlegen_dann.set(Some(dann));
+                            }
+                            None => b.fuehre(befehl.clone(), "Erledigt (Strg+Z holt es zurück)"),
+                        };
                         view! {
-                            <button type="button" class="vorschlag" data-vorschlag=v.text.clone() on:click=move |_| b.fuehre(befehl.clone(), "Erledigt (Strg+Z holt es zurück)")>{v.text.clone()}</button>
+                            <button type="button" class="vorschlag" data-vorschlag=v.text.clone() on:click=klick>{v.text.clone()}</button>
                         }
                     }).collect_view()}
                     <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
@@ -1696,6 +1726,28 @@ fn Lagebild(
                 </g>
             </svg>
             {werkzeugleiste}
+            {move || {
+                let b = bearbeiten?;
+                let (zeichen, dann) = b.anlegen_dann.get()?;
+                let (w, h) = feldmass.get_untracked();
+                let p = frei_fuer_groesse(mitte_der_sicht());
+                Some(view! {
+                    <crate::zeichnen::NeueGroesse links=((w - 260.0) / 2.0).max(0.0) oben=((h - 220.0) / 2.0).max(0.0) zeichen
+                        anlegen=Callback::new(move |angaben| {
+                            // Flach: Lage festhalten, Größe anlegen, dann der Rest.
+                            let orte = zeichnen.orte(&[]);
+                            let mut alle = Vec::new();
+                            if !orte.is_empty() {
+                                alle.push(Befehl::Lage(orte));
+                            }
+                            alle.push(Befehl::GroesseAnlegen { angaben, ort: Some(zeichnen.ort(p)) });
+                            alle.extend(dann.iter().cloned());
+                            b.fuehre(Befehl::Mehrere(alle), "Größe angelegt und Formel gesetzt");
+                        })
+                        schliessen=Callback::new(move |()| b.anlegen_dann.set(None))
+                    />
+                })
+            }}
             {move || zeichnen.neu_an.get().and_then(|p| {
                 let s = sicht.get_untracked();
                 let (w, h) = feldmass.get_untracked();
@@ -1930,6 +1982,76 @@ impl Zeichnen {
         })
     }
 
+    /// Überschneidungen lösen, die Handlage sonst lassen: Paare, die sich (mit etwas Luft)
+    /// überdecken, rücken entlang der kürzeren Richtung auseinander, bis keine mehr
+    /// übrig ist. Schickt die Lage der verschobenen Knoten.
+    fn aufraeumen(self, b: crate::zeichnen::Bearbeiten) {
+        const LUFT: f64 = 14.0;
+        type Punkte = Vec<(f64, f64)>;
+        let (mut mitten, masse): (Punkte, Punkte) = self.daten.with_value(|d| {
+            d.iter()
+                .map(|k| (k.mitte, (k.kasten.breite, k.kasten.hoehe)))
+                .unzip()
+        });
+        let start = mitten.clone();
+        for _ in 0..200 {
+            let mut bewegt = false;
+            for i in 0..mitten.len() {
+                for j in (i + 1)..mitten.len() {
+                    let (Some(&a), Some(&c), Some(&ma), Some(&mc)) =
+                        (mitten.get(i), mitten.get(j), masse.get(i), masse.get(j))
+                    else {
+                        continue;
+                    };
+                    let ux = f64::midpoint(ma.0, mc.0) + LUFT - (a.0 - c.0).abs();
+                    let uy = f64::midpoint(ma.1, mc.1) + LUFT - (a.1 - c.1).abs();
+                    if ux <= 0.0 || uy <= 0.0 {
+                        continue;
+                    }
+                    bewegt = true;
+                    // Die kürzere Überdeckung lösen; bei gleicher Lage rückt der frühere zurück.
+                    let (dx, dy) = if ux < uy {
+                        let s = if a.0 <= c.0 { -1.0 } else { 1.0 };
+                        (s * ux / 2.0, 0.0)
+                    } else {
+                        let s = if a.1 <= c.1 { -1.0 } else { 1.0 };
+                        (0.0, s * uy / 2.0)
+                    };
+                    if let Some(p) = mitten.get_mut(i) {
+                        p.0 += dx;
+                        p.1 += dy;
+                    }
+                    if let Some(p) = mitten.get_mut(j) {
+                        p.0 -= dx;
+                        p.1 -= dy;
+                    }
+                }
+            }
+            if !bewegt {
+                break;
+            }
+        }
+        let mut versatz = HashMap::new();
+        let mut verschoben = Vec::new();
+        for (i, (neu, alt)) in mitten.iter().zip(&start).enumerate() {
+            let (dx, dy) = (neu.0 - alt.0, neu.1 - alt.1);
+            if dx.hypot(dy) > 0.5 {
+                versatz.insert(i, (dx, dy));
+                verschoben.push(i);
+            }
+        }
+        if verschoben.is_empty() {
+            b.melde("Nichts überdeckt sich.", false);
+            return;
+        }
+        self.versatz.set(versatz);
+        let n = verschoben.len();
+        b.fuehre(
+            Befehl::Lage(self.orte(&verschoben)),
+            &format!("Aufgeräumt: {n} Knoten gerückt (Strg+Z holt die Lage zurück)"),
+        );
+    }
+
     /// `befehl`, davor die Lage aller Knoten festhalten, wenn nötig.
     fn mit_festhalten(self, befehl: Befehl) -> Befehl {
         let orte = self.orte(&[]);
@@ -2041,12 +2163,28 @@ impl Zeichnen {
                 (p.0 - mx).abs() >= halb_b + hb + 8.0 || (p.1 - my).abs() >= halb_h + hh + 8.0
             })
         };
-        (1..=12)
-            .map(|i| {
-                let stufe = f64::from(i / 2) * (2.0 * halb_h + 12.0);
-                let richtung = if i % 2 == 0 { 1.0 } else { -1.0 };
-                (mitte.0, mitte.1 + richtung * stufe)
-            })
+        // Ringe um die Mitte, nächste Plätze zuerst: der neue Knoten bleibt nahe seinen
+        // Größen, statt weit nach oben oder unten zu rutschen.
+        let mut plaetze: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+        for ring in 1..=10_i32 {
+            let (dx, dy) = (f64::from(ring) * 36.0, f64::from(ring) * 26.0);
+            for (sx, sy) in [
+                (0.0, 1.0),
+                (0.0, -1.0),
+                (1.0, 0.0),
+                (-1.0, 0.0),
+                (1.0, 1.0),
+                (-1.0, 1.0),
+                (1.0, -1.0),
+                (-1.0, -1.0),
+            ] {
+                plaetze.push((sx * dx, sy * dy));
+            }
+        }
+        plaetze.sort_by(|a, b| (a.0.hypot(a.1)).total_cmp(&b.0.hypot(b.1)));
+        plaetze
+            .into_iter()
+            .map(|(dx, dy)| (mitte.0 + dx, mitte.1 + dy))
             .find(|p| frei(*p))
             .unwrap_or((mitte.0, mitte.1 + 80.0))
     }
@@ -2214,6 +2352,17 @@ fn Knotenbild(
             </circle>
         }
     });
+    // Beim Bearbeiten: eine Größe ohne Beschreibung trägt ein Zeichen (Beschreibung vor
+    // Formelzeichen); Klick wählt sie, die Eigenschaften nehmen die Beschreibung auf.
+    let ohne_beschreibung = (greife.is_some()
+        && matches!(&knoten.element, Ebenenelement::Groesse(g) if g.beschreibung.trim().is_empty()))
+    .then(|| {
+        view! {
+            <text class="ohne-beschreibung" data-ohne-beschreibung="" x=k.x + 6.0 y=k.y + 11.0>"?"
+                <title>"Beschreibung fehlt: in den Eigenschaften eintragen"</title>
+            </text>
+        }
+    });
     let einheit = match &knoten.element {
         Ebenenelement::Groesse(g) => g.einheit.clone(),
         _ => String::new(),
@@ -2348,6 +2497,7 @@ fn Knotenbild(
             {form}
             {wert_view}
             {anfasser}
+            {ohne_beschreibung}
         </g>
     }
 }

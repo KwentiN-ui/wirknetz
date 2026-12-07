@@ -779,8 +779,12 @@ fn lege_mit_orten(
         .iter()
         .map(|k| k.y + k.hoehe)
         .fold(f64::NEG_INFINITY, f64::max);
-    // Die frei angeordneten unter die gesetzten, links bündig.
+    let nah_gelegt = lege_nahe_nachbarn(&mut kaesten, groessen, orte, nachbarn, &frei);
+    // Die übrigen frei angeordneten unter die gesetzten, links bündig.
     for (j, &i) in frei.iter().enumerate() {
+        if nah_gelegt.get(j).copied().unwrap_or(false) {
+            continue;
+        }
         if let (Some(k), Some(f)) = (kaesten.get_mut(i), frei_kaesten.get(j)) {
             k.x = f.x - RAND + links;
             k.y = f.y - RAND + unten + BANDABSTAND;
@@ -801,6 +805,93 @@ fn lege_mit_orten(
         tief + RAND,
         protokoll::Wegpunkt { x: dx, y: dy },
     )
+}
+
+/// Ein ungelegtes Element mit gelegten Nachbarn (etwa ein neuer Nachweis an einer
+/// Größe) kommt auf einen freien Platz nahe ihnen. Je Eintrag von `frei`: ob so gelegt.
+fn lege_nahe_nachbarn(
+    kaesten: &mut [Kasten],
+    groessen: &[(f64, f64)],
+    orte: &[Option<Bildort>],
+    nachbarn: &[Vec<usize>],
+    frei: &[usize],
+) -> Vec<bool> {
+    let mut liegt: Vec<bool> = orte.iter().map(Option::is_some).collect();
+    let mut nah_gelegt = vec![false; frei.len()];
+    for (j, &i) in frei.iter().enumerate() {
+        let mitten: Vec<(f64, f64)> = nachbarn
+            .get(i)
+            .into_iter()
+            .flatten()
+            .filter(|m| liegt.get(**m).copied().unwrap_or(false))
+            .filter_map(|m| kaesten.get(*m))
+            .map(|k| (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0))
+            .collect();
+        if mitten.is_empty() {
+            continue;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "wenige Nachbarn")]
+        let n = mitten.len() as f64;
+        let ziel = (
+            mitten.iter().map(|p| p.0).sum::<f64>() / n,
+            mitten.iter().map(|p| p.1).sum::<f64>() / n,
+        );
+        let Some(&(breite, hoehe)) = groessen.get(i) else {
+            continue;
+        };
+        let belegt: Vec<Kasten> = kaesten
+            .iter()
+            .zip(&liegt)
+            .filter(|(_, l)| **l)
+            .map(|(k, _)| *k)
+            .collect();
+        let (x, y) = freier_platz(ziel, breite, hoehe, &belegt);
+        if let Some(k) = kaesten.get_mut(i) {
+            k.x = x - breite / 2.0;
+            k.y = y - hoehe / 2.0;
+        }
+        if let Some(l) = liegt.get_mut(i) {
+            *l = true;
+        }
+        if let Some(g) = nah_gelegt.get_mut(j) {
+            *g = true;
+        }
+    }
+    nah_gelegt
+}
+
+/// Mitte eines freien Platzes für einen Kasten `breite` × `hoehe` nahe `ziel`: in Ringen
+/// um das Ziel, nächste zuerst, ohne einen der Kästen `belegt` zu berühren.
+fn freier_platz(ziel: (f64, f64), breite: f64, hoehe: f64, belegt: &[Kasten]) -> (f64, f64) {
+    let frei = |p: (f64, f64)| {
+        belegt.iter().all(|k| {
+            let (mx, my) = (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
+            (p.0 - mx).abs() >= f64::midpoint(breite, k.breite) + 12.0
+                || (p.1 - my).abs() >= f64::midpoint(hoehe, k.hoehe) + 12.0
+        })
+    };
+    let mut plaetze: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+    for ring in 1..=12_i32 {
+        let (dx, dy) = (f64::from(ring) * 40.0, f64::from(ring) * 30.0);
+        for (sx, sy) in [
+            (0.0, 1.0),
+            (0.0, -1.0),
+            (1.0, 0.0),
+            (-1.0, 0.0),
+            (1.0, 1.0),
+            (-1.0, 1.0),
+            (1.0, -1.0),
+            (-1.0, -1.0),
+        ] {
+            plaetze.push((sx * dx, sy * dy));
+        }
+    }
+    plaetze.sort_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
+    plaetze
+        .into_iter()
+        .map(|(dx, dy)| (ziel.0 + dx, ziel.1 + dy))
+        .find(|p| frei(*p))
+        .unwrap_or((ziel.0, ziel.1 + 400.0))
 }
 
 /// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.

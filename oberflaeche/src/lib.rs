@@ -34,6 +34,7 @@ mod frueh;
 mod kurzreferenz;
 mod liste;
 mod meldungen;
+mod potenz;
 mod rechengang;
 mod teile;
 mod verlauf;

@@ -363,7 +363,9 @@ fn exponenten(stufe: Option<&Blockstufe>) -> Option<Vec<(String, f64)>> {
                 .collect(),
         ),
         Blockstufe::Staerke(v) => Some(v.clone()),
-        _ => None,
+        // Eine Formel, die ein Produkt von Potenzen ist, gibt ihre Exponenten.
+        Blockstufe::Text(t) => crate::potenz::exponenten(t),
+        Blockstufe::Abhaengigkeit(_) => None,
     }
 }
 
@@ -386,11 +388,14 @@ fn waage_aus(v: &[(String, f64)]) -> Option<Blockstufe> {
 /// Formel aus einem Potenzgesetz: nach der letzten Größe mit negativem Exponenten (sonst
 /// der letzten) aufgelöst, mit einem Beiwert `k`, den man überschreibt. Etwa aus
 /// `p * s^-1 * sig^-1 * D` wird `sig = k*p*D/s`.
-fn formel_vorschlag(v: &[(String, f64)]) -> Option<String> {
+fn formel_vorschlag(v: &[(String, f64)], folgt: impl Fn(&str) -> bool) -> Option<String> {
+    // Am liebsten nach einer Größe, die aus dem Modell folgt.
     let (ziel, e_ziel) = v
         .iter()
         .rev()
-        .find(|(_, e)| *e < 0.0)
+        .find(|(g, e)| *e < 0.0 && folgt(g))
+        .or_else(|| v.iter().rev().find(|(g, _)| folgt(g)))
+        .or_else(|| v.iter().rev().find(|(_, e)| *e < 0.0))
         .or_else(|| v.last())
         .cloned()?;
     if e_ziel == 0.0 {
@@ -450,9 +455,12 @@ fn groessen_von(blk: &BlockInfo) -> Vec<String> {
 #[component]
 fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
     let name = blk.name.to_string();
-    let stufe = Blockstufe::aus_text(&blk.formel);
     let jetzt = stufe_von(blk.form);
+    // Eine Formel ist die oberste Stufe (für die Exponenten beim Senken).
+    let stufe = Blockstufe::aus_text(&blk.formel)
+        .or_else(|| (jetzt == Some(3)).then(|| Blockstufe::Text(blk.formel.clone())));
     let groessen = groessen_von(&blk);
+    let bildstand = use_context::<Bildstand>();
     let formel_offen = RwSignal::new(jetzt == Some(3));
     let formel = RwSignal::new(if jetzt == Some(3) {
         blk.formel.clone()
@@ -512,7 +520,12 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                         }
                         _ => {
                             if formel.with_untracked(String::is_empty) {
-                                let vorschlag = exp.as_deref().and_then(formel_vorschlag).or_else(|| {
+                                let folgt = |g: &str| {
+                                    bildstand
+                                        .and_then(|bs| bs.knoten(&Wahl::aus_wert(&format!("groesse:{g}"))?))
+                                        .is_some_and(|k| matches!(&k.element, Ebenenelement::Groesse(gi) if gi.art == protokoll::Art::Folgt))
+                                };
+                                let vorschlag = exp.as_deref().and_then(|v| formel_vorschlag(v, folgt)).or_else(|| {
                                     groessen.first().map(|g| format!("{g} = "))
                                 });
                                 if let Some(v) = vorschlag {

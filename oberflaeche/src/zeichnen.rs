@@ -57,6 +57,9 @@ pub(crate) struct Bearbeiten {
     pub(crate) zeige: RwSignal<Vec<String>>,
     /// Die Mehrfachwahl im Bild (`art:name`), für die Eigenschaften.
     pub(crate) mehrfach: RwSignal<Vec<String>>,
+    /// Eine fehlende Größe soll angelegt werden: ihr Zeichen und die Befehle, die danach
+    /// laufen (im selben Schritt). Das Bild zeigt dafür das Formular.
+    pub(crate) anlegen_dann: RwSignal<Option<(String, Vec<Befehl>)>>,
     /// Zählt abgelehnte Befehle; das Bild nimmt dann vorläufige Verschiebungen zurück.
     pub(crate) abgelehnt: RwSignal<u64>,
 }
@@ -74,6 +77,7 @@ impl Bearbeiten {
             waehle: RwSignal::new(None),
             zeige: RwSignal::new(Vec::new()),
             mehrfach: RwSignal::new(Vec::new()),
+            anlegen_dann: RwSignal::new(None),
             abgelehnt: RwSignal::new(0),
         };
         provide_context(b);
@@ -259,6 +263,20 @@ impl Bearbeiten {
     }
 }
 
+/// Ein Vorschlag „Größe x anlegen“ (zuerst `GroesseAnlegen` ohne Einheit und
+/// Beschreibung): das Zeichen und die Befehle danach. Solche Vorschläge öffnen das
+/// Formular, statt eine Größe ohne Angaben anzulegen.
+pub(crate) fn anlegen_vorschlag(befehl: &Befehl) -> Option<(String, Vec<Befehl>)> {
+    let Befehl::Mehrere(v) = befehl else {
+        return None;
+    };
+    let (Befehl::GroesseAnlegen { angaben, .. }, rest) = v.split_first()? else {
+        return None;
+    };
+    (angaben.einheit.is_empty() && angaben.beschreibung.is_empty())
+        .then(|| (angaben.name.clone(), rest.to_vec()))
+}
+
 /// Ob das Ereignis in einem Eingabefeld oder im Code-Editor spielt: Dann gehören Tasten
 /// wie Entf und Strg+Z dorthin.
 pub(crate) fn in_eingabe(ev: &web_sys::KeyboardEvent) -> bool {
@@ -316,9 +334,12 @@ pub(crate) fn NeueGroesse(
     oben: f64,
     anlegen: Callback<Groessenangaben>,
     schliessen: Callback<()>,
+    /// Vorgegebenes Formelzeichen (etwa aus einer Formel, in der es fehlt).
+    #[prop(optional)]
+    zeichen: Option<String>,
 ) -> impl IntoView {
     let beschreibung = RwSignal::new(String::new());
-    let name = RwSignal::new(String::new());
+    let name = RwSignal::new(zeichen.unwrap_or_default());
     let einheit = RwSignal::new(String::new());
     let art = RwSignal::new(Art::Folgt);
     let erstes = NodeRef::<leptos::html::Input>::new();

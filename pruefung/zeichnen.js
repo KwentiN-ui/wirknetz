@@ -22,6 +22,7 @@ const lies = () => fs.readFileSync(path.join(ordner, 'leer.wn'), 'utf8');
 const bild = (p, name) => bilder ? p.screenshot({ path: path.join(bilder, `s2_${name}.png`) }) : null;
 
 let schritt = '';
+let seite = null;
 const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}\n--- leer.wn ---\n${lies()}`); };
 async function warteDatei(muster, ms = 8000) {
   const ende = Date.now() + ms;
@@ -75,6 +76,7 @@ async function nachricht(p, klasse = '') {
 (async () => {
   const browser = await chromium.launch();
   const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  seite = p;
   const fehler = [];
   p.on('pageerror', e => fehler.push(`${schritt}: ${String(e).slice(0, 300)}`));
   p.on('console', m => { if (m.type() === 'error') fehler.push(`${schritt}: ${m.text().slice(0, 300)}`); });
@@ -187,7 +189,10 @@ async function nachricht(p, klasse = '') {
   await p.waitForFunction(() => !document.querySelector('.ebene-svg g.knoten[data-element="groesse:sig"]'), null, { timeout: 8000 });
   pruefe(!/sig/.test(lies()) && !/Kraft aus Spannung/.test(lies()), 'Block oder sig noch in der Datei');
 
-  schritt = 'S2-12 Neu anordnen nimmt den Abschnitt bild weg';
+  schritt = 'S2-12 Aufräumen, dann Neu anordnen nimmt den Abschnitt bild weg';
+  await ruhig(p);
+  await p.locator('[data-werkzeug=aufraeumen]').click();
+  await nachricht(p);
   await ruhig(p);
   await p.locator('[data-werkzeug=anordnen]').click();
   await p.waitForFunction(() => true);
@@ -200,4 +205,8 @@ async function nachricht(p, klasse = '') {
   if (fehler.length) throw new Error('Konsolen- oder Seitenfehler:\n' + fehler.join('\n'));
   await browser.close();
   console.log('zeichnen.js: alle Schritte bestanden');
-})().catch(e => { console.error(e.message || e); process.exit(1); });
+})().catch(async e => {
+  console.error(e.message || e);
+  if (seite && bilder) await seite.screenshot({ path: path.join(bilder, 's2_fehler.png') }).catch(() => {});
+  process.exit(1);
+});

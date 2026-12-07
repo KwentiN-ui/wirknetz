@@ -716,3 +716,4 @@ button.chip { cursor: pointer; }
 .eigenschaft-feld.formel input { width: 100%; box-sizing: border-box; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .ebene-nachricht button.vorschlag { background: #fff; border: 1px solid currentColor; border-radius: 3px; padding: 0.05rem 0.4rem; white-space: nowrap; }
 .ebene-legende { min-height: 1.6rem; }
+.ebene-svg text.ohne-beschreibung { fill: #b9770e; font-weight: 700; font-size: 11px; }
