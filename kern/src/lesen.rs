@@ -796,8 +796,10 @@ impl<'k, 'a> Sammler<'k, 'a> {
     fn ist_folge(&self, ursache: &LeseUrsache) -> bool {
         use Namensart::{Auswahl, Datenreihe, Groesse};
         let (arten, name): (&[Namensart], _) = match ursache {
+            // `Lager = 6205` im Punkt: Fehlt der Katalog `Lager` wegen eigener Fehler, ist
+            // das keine Größe, die nicht angelegt wäre.
+            LeseUrsache::UnbekannteGroesseImPunkt { name } => (&[Groesse, Auswahl], name),
             LeseUrsache::UnbekannteGroesse { name }
-            | LeseUrsache::UnbekannteGroesseImPunkt { name }
             | LeseUrsache::Formel {
                 fehler: FormelFehler::UnbekannteGroesse { name, .. },
                 ..

@@ -836,3 +836,57 @@ punkt Nach: Lager = "6204"
         .collect();
     assert_eq!(eigen, [3], "{:?}", gelesen.fehler);
 }
+
+/// Der Fall, den man als Erstes tippt: alle Zeilen ohne Anführungszeichen. Der Name des
+/// Katalogs (der Auswahl) bleibt bekannt; wer ihn nennt, ist höchstens eine Folge oder
+/// meldet selbst die fehlenden Anführungszeichen, nie "Größe nicht angelegt".
+#[test]
+fn katalog_ohne_lesbare_zeile_bleibt_als_name_bekannt() {
+    for (kopf, kaputt) in [
+        ("katalog Lager: C\n    6204: 13500\n    6205: 14800\n", 2),
+        ("auswahl Lager: 6204, 6205\n", 1),
+    ] {
+        let text = format!(
+            r#"groesse C [N] "Tragzahl"
+groesse P [N] "Last"
+groesse Re [1] "Streckgrenze"
+groesse fz [1] "Zuschlag"
+{kopf}faelle S:
+    wenn Lager ist "6204": Re = 1
+    sonst: Re = 2
+stufen Z: fz ueber P je Lager
+    je: "6204", "6205"
+    bis 1: 1, 2
+    sonst: 2, 3
+punkt E: Lager = "6204", P = 3
+punkt F: Lager = 6205, P = 3
+
+frage Mit
+    bekannt P = 1
+    gesucht fz
+    wahl Lager = "6204"
+ende
+"#
+        );
+        let gelesen = lies_modell_alles(&text);
+        let eigen: Vec<&LeseUrsache> = gelesen
+            .fehler
+            .iter()
+            .filter(|f| f.art == Fehlerart::Eigen)
+            .map(|f| &f.ursache)
+            .collect();
+        assert_eq!(eigen.len(), kaputt, "{:#?}", gelesen.fehler);
+        for ursache in eigen {
+            assert!(
+                matches!(
+                    ursache,
+                    LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { .. })
+                ),
+                "{ursache:?}"
+            );
+        }
+        // Fallblock, Stufentabelle und beide Punkte sind Folgen und schweigen damit.
+        let folgen = gelesen.fehler.len() - kaputt;
+        assert_eq!(folgen, 4, "{:#?}", gelesen.fehler);
+    }
+}
