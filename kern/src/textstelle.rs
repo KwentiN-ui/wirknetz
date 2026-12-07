@@ -160,6 +160,25 @@ pub struct Punktpaar {
     pub wert: Stelle,
 }
 
+/// Die Stellen eines Katalogs im Text ([`crate::Modell::katalogstellen`]): Von einer Zelle
+/// im Gitter der Kataloge führt das in den Text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Katalogstellen {
+    /// Je Spalte der Name ihrer Größe im Kopf, in der Reihenfolge der Spalten.
+    pub spalten: Vec<Stelle>,
+    /// Je Zeile ihre Stellen, in der Reihenfolge der Zeilen.
+    pub zeilen: Vec<Katalogzeilenstellen>,
+}
+
+/// Die Stellen einer Zeile eines Katalogs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Katalogzeilenstellen {
+    /// Der Name der Zeile.
+    pub name: Stelle,
+    /// Je Spalte der Wert, wie er geschrieben ist.
+    pub werte: Vec<Stelle>,
+}
+
 /// Die Fundorte der Elemente eines Modells, je Art nach Nummer der Kennung.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Fundorte {
@@ -174,6 +193,9 @@ pub(crate) struct Fundorte {
     uebergaben: Vec<Vec<(Arc<str>, Stelle)>>,
     /// Je Punkt (nach seinem Platz) die Paare seiner Zeile in der Reihenfolge des Texts.
     punktpaare: Vec<Vec<Punktpaar>>,
+    /// Je Auswahl (nach Nummer) die Stellen ihres Katalogs; `None` für eine Auswahl ohne
+    /// Spalten.
+    kataloge: Vec<Option<Katalogstellen>>,
     /// Nach gefaltetem Namen.
     bausteine: HashMap<String, Fundort>,
     /// Pfade der Dateien nach [`Datei::nummer`].
@@ -207,6 +229,21 @@ impl Fundorte {
         if let Some(platz) = self.punktpaare.get_mut(punkt) {
             *platz = paare;
         }
+    }
+
+    /// Legt die Stellen des Katalogs mit dieser Nummer seiner Auswahl ab.
+    pub(crate) fn setze_katalog(&mut self, auswahl: usize, stellen: Katalogstellen) {
+        if self.kataloge.len() <= auswahl {
+            self.kataloge.resize(auswahl + 1, None);
+        }
+        if let Some(platz) = self.kataloge.get_mut(auswahl) {
+            *platz = Some(stellen);
+        }
+    }
+
+    /// Die Stellen des Katalogs mit dieser Nummer seiner Auswahl.
+    pub(crate) fn katalog(&self, auswahl: usize) -> Option<&Katalogstellen> {
+        self.kataloge.get(auswahl)?.as_ref()
     }
 
     /// Die Paare des Punkts an diesem Platz.

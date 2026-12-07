@@ -57,10 +57,7 @@ impl Quelltext {
         let gefunden = self.ebene(ebene)?;
         let baustein = gefunden.as_ref().map(|(n, _)| n.clone());
         let art = entwurf.elementart();
-        let letztes = self.stuecke.iter().rposition(|s| {
-            s.schluessel()
-                .is_some_and(|k| k.art == art && k.baustein == baustein)
-        });
+        let letztes = self.letztes_verwandtes(art, baustein.as_ref());
         let stelle = match (letztes, self.abschnitt(baustein.as_deref()), &gefunden) {
             (Some(letztes), _, _) => letztes + 1,
             // Vor die Abschnitte und die Leerzeile, die sie vom Rest trennt.
@@ -88,7 +85,8 @@ impl Quelltext {
                 .map_or(0, |i| i + 1),
         };
         let mut neu = self.clone();
-        let stuecke = neu.neues_element(&entwurf.text(), baustein.as_ref())?;
+        let text = entwurf.text().replace('\n', self.zeilenende);
+        let stuecke = neu.neues_element(&text, baustein.as_ref())?;
         if stuecke.len() != 1 {
             return Err(Aenderungsfehler::KeinElement {
                 stuecke: stuecke.len(),
@@ -155,6 +153,18 @@ impl Quelltext {
         }
         *self = neu;
         Ok(platz)
+    }
+
+    /// Platz des letzten Elements dieser Art auf der Ebene; Kataloge und Auswahlen stehen
+    /// beieinander und zählen als eine Art.
+    fn letztes_verwandtes(&self, art: Elementart, baustein: Option<&String>) -> Option<usize> {
+        let tabelle = |a| matches!(a, Elementart::Katalog | Elementart::Auswahl);
+        self.stuecke.iter().rposition(|s| {
+            s.schluessel().is_some_and(|k| {
+                (k.art == art || (tabelle(art) && tabelle(k.art)))
+                    && k.baustein.as_ref() == baustein
+            })
+        })
     }
 
     /// Der nächste freie gültige Name für ein neues Element dieser Art auf der Ebene:
