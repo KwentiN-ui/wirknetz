@@ -791,6 +791,8 @@ fn lege_ebene<E: Ebene>(
     } else {
         lege_mit_orten(&groessen, &orte, &nachbarn)
     };
+    let mut kaesten = kaesten;
+    strecke_teile(roh, verbindungen, &mut kaesten);
     let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
     let plaetze = plaetze_der_teile(roh, verbindungen, &kaesten);
     let enden: Vec<(crate::weg::Platzende, crate::weg::Platzende)> = verbindungen
@@ -806,6 +808,56 @@ fn lege_ebene<E: Ebene>(
         hoehe,
         fest: orte.iter().map(Option::is_some).collect(),
         ursprung,
+    }
+}
+
+/// Ein Teil, dessen Plätze ihrer Ziele wegen mehr auf eine Seite wollen, als sein Kasten
+/// Reihen hat, wird nach unten länger, wenn dort Platz ist; sonst wechseln Plätze die Seite.
+fn strecke_teile<E: Ebene>(
+    roh: &[Roh<E>],
+    verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
+    kaesten: &mut [Kasten],
+) {
+    let lang: Vec<Kasten> = kaesten
+        .iter()
+        .zip(roh)
+        .map(|(k, r)| match &r.element {
+            Ebenenelement::Teil { anschluesse, .. } => Kasten {
+                hoehe: k.hoehe.max(
+                    protokoll::TEIL_KOPF
+                        + to_f64(anschluesse.len()) * protokoll::TEIL_ANSCHLUSS
+                        + 6.0,
+                ),
+                ..*k
+            },
+            _ => *k,
+        })
+        .collect();
+    let gewuenscht = plaetze_der_teile(roh, verbindungen, &lang);
+    for (i, plaetze) in gewuenscht.iter().enumerate() {
+        if plaetze.is_empty() {
+            continue;
+        }
+        let links = plaetze.iter().filter(|p| p.links).count();
+        let reihen = links.max(plaetze.len() - links);
+        let Some(k) = kaesten.get(i).copied() else {
+            continue;
+        };
+        let noetig = protokoll::TEIL_KOPF + to_f64(reihen) * protokoll::TEIL_ANSCHLUSS + 6.0;
+        if noetig <= k.hoehe {
+            continue;
+        }
+        let neu = Kasten { hoehe: noetig, ..k };
+        let frei = kaesten.iter().enumerate().all(|(j, o)| {
+            j == i
+                || o.x + o.breite + 8.0 <= neu.x
+                || neu.x + neu.breite + 8.0 <= o.x
+                || o.y + o.hoehe + 8.0 <= neu.y
+                || neu.y + neu.hoehe + 8.0 <= o.y
+        });
+        if frei && let Some(k) = kaesten.get_mut(i) {
+            *k = neu;
+        }
     }
 }
 

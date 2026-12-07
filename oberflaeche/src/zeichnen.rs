@@ -369,6 +369,7 @@ impl Bearbeiten {
                     let text = if hinweis.is_empty() {
                         erledigt
                     } else {
+                        let erledigt = erledigt.trim_end_matches('.');
                         format!("{erledigt}. {hinweis}")
                     };
                     self.melde_mit(text, false, angebote);

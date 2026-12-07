@@ -610,10 +610,15 @@ fn eins(
             let v = q
                 .verbinde(ebene, teil, innen, aussen)
                 .map_err(|f| aus_kern(&f))?;
+            let angebot = v
+                .vorher
+                .as_deref()
+                .and_then(|alt| entfernen_angebot(&q, ebene, alt));
             let mut a = einzeln(q, Some(format!("teil:{teil}")));
             if let Some(vorher) = v.vorher {
                 a.hinweis = format!("{teil}.{innen} hing vorher an {vorher}.");
             }
+            a.angebote.extend(angebot);
             Ok(a)
         }
         Befehl::TeileVerbinden {
@@ -653,13 +658,30 @@ fn eins(
             let name = q
                 .freier_name(ebene, Elementart::Groesse, innen)
                 .ok_or_else(|| abgelehnt(format!("„{innen}“ ist kein gültiger Name")))?;
+            let mut angaben = angaben;
+            if name != innen.trim() && !angaben.beschreibung.is_empty() {
+                // Zwei herausgeführte Größen gleicher Herkunft sollen sich unterscheiden.
+                angaben.beschreibung = format!("{} {teil}", angaben.beschreibung);
+            }
             let g = groesse(&name, &angaben, false).map_err(abgelehnt)?;
             q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
                 .map_err(|f| aus_kern(&f))?;
-            q.verbinde(ebene, teil, innen, &name)
+            let v = q
+                .verbinde(ebene, teil, innen, &name)
                 .map_err(|f| aus_kern(&f))?;
+            let angebot = v
+                .vorher
+                .as_deref()
+                .and_then(|alt| entfernen_angebot(&q, ebene, alt));
             let mut a = einzeln(q, Some(format!("groesse:{name}")));
             a.hinweis = format!("Neue Größe {name} = {teil}.{innen}.");
+            if let Some(vorher) = v.vorher {
+                let _ = write!(
+                    a.hinweis,
+                    " Vorher hing {teil}.{innen} an {vorher}; diese Verbindung ist gelöst."
+                );
+            }
+            a.angebote.extend(angebot);
             Ok(a)
         }
         Befehl::Trennen { teil, innen } => {
@@ -902,6 +924,22 @@ fn aufzaehlung(namen: &[&str]) -> String {
 }
 
 /// Namen der Blöcke auf der Ebene, die die Größe `name` benutzen.
+/// Das Angebot „x entfernen“, wenn die Größe `name` der Ebene nach einem Befehl nichts mehr
+/// nennt: Ohne sie läse sich die Ebene ohne neuen Fehler.
+fn entfernen_angebot(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<Folgevorschlag> {
+    let p = q.finde(Elementart::Groesse, name, ebene)?;
+    if !groessen_nutzer(q, ebene, name).is_empty() {
+        return None;
+    }
+    let vorher = q.modell().fehler.len();
+    let mut ohne = q.clone();
+    ohne.entferne(p).ok()?;
+    (ohne.modell().fehler.len() <= vorher).then(|| Folgevorschlag {
+        text: format!("{name} entfernen"),
+        befehl: Befehl::Entfernen(vec![format!("groesse:{name}")]),
+    })
+}
+
 fn groessen_nutzer(q: &Quelltext, ebene: Option<&str>, name: &str) -> Vec<String> {
     fn in_netz<E: wirknetz_kern::Ebene>(
         netz: &wirknetz_kern::Modell<E>,

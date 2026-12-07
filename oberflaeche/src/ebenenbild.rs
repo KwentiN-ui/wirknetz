@@ -829,6 +829,9 @@ fn Inhalt(
             };
             let bearbeiten = use_context::<crate::zeichnen::Bearbeiten>().filter(|_| !in_fragen);
             let formular = RwSignal::new(false);
+            let teil_formular = RwSignal::new(false);
+            let einsetzbar = bild.kopf.einsetzbar.clone();
+            let hat_einsetzbare = !einsetzbar.is_empty();
             // Eine Bibliotheksdatei: oben nichts, aber Bausteine zum Öffnen.
             let bausteine = bild.kopf.bausteine.clone();
             let mit_bausteinen = !bausteine.is_empty();
@@ -869,6 +872,9 @@ fn Inhalt(
                     {bearbeiten.map(|_| view! {
                         <button type="button" data-knopf="erste-groesse" on:click=move |_| formular.set(true)>"Erste Größe anlegen"</button>
                     })}
+                    {bearbeiten.filter(|_| hat_einsetzbare).map(|_| view! {
+                        <button type="button" data-knopf="erstes-teil" on:click=move |_| teil_formular.set(true)>"Erstes Teil einsetzen"</button>
+                    })}
                     <button type="button" on:click=code>"Im Code beginnen"</button>
                 </div>
                 {move || (formular.get()).then_some(bearbeiten).flatten().map(|b| view! {
@@ -878,6 +884,24 @@ fn Inhalt(
                         })
                         schliessen=Callback::new(move |()| formular.set(false))
                     /></div>
+                })}
+                {move || (teil_formular.get()).then_some(bearbeiten).flatten().map(|b| {
+                    let dateien: HashMap<String, Option<DateiPfad>> = einsetzbar
+                        .iter()
+                        .map(|w| (w.name.to_string(), w.aus.clone()))
+                        .collect();
+                    view! {
+                        <div class="erste-groesse"><crate::zeichnen::TeilWahl links=24.0 oben=120.0 bausteine=einsetzbar.clone()
+                            waehle=Callback::new(move |(baustein, gleichnamige): (String, bool)| {
+                                let datei = dateien.get(&baustein).cloned().flatten();
+                                b.fuehre(
+                                    Befehl::TeilAnlegen { baustein, name: String::new(), gleichnamige, ort: Some((0, 0)), datei },
+                                    "Teil eingesetzt. Doppelklick öffnet seinen Baustein; Platz am Rand ins Leere ziehen führt eine Größe nach außen.",
+                                );
+                            })
+                            schliessen=Callback::new(move |()| teil_formular.set(false))
+                        /></div>
+                    }
                 })}
             }
             .into_any()
@@ -2551,6 +2575,14 @@ impl Zeichnen {
         let Some(t) = self.knoten(teil) else {
             return;
         };
+        // Auf das eigene Teil losgelassen: nichts tun (auch nicht still umhängen).
+        if anderer.as_ref().is_some_and(|(nr, _)| *nr == teil)
+            || ziel
+                .as_ref()
+                .is_some_and(|z| z.art == Knotenart::Teil && z.name == t.name)
+        {
+            return;
+        }
         if let Some((nr, innen_b)) = anderer {
             let Some(tb) = self.knoten(nr) else {
                 return;

@@ -679,7 +679,7 @@ table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }
 .ebene-nachricht { position: absolute; left: 50%; bottom: 1.4rem; transform: translateX(-50%); max-width: 80%; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.3rem 0.5rem; font-size: 0.85rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); z-index: 3; }
 .ebene-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
 .ebene-nachricht button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; }
-.ebene-tipp { position: absolute; left: 0.5rem; bottom: 0.2rem; margin: 0; font-size: 0.75rem; color: var(--leise); pointer-events: none; background: rgba(255,255,255,0.8); }
+.ebene-tipp { position: absolute; left: 0.5rem; right: 160px; bottom: 0.2rem; margin: 0; font-size: 0.75rem; color: var(--leise); pointer-events: none; background: rgba(255,255,255,0.8); }
 .neue-groesse { position: absolute; z-index: 4; width: 250px; display: flex; flex-direction: column; gap: 0.3rem; background: #fff; border: 1px solid var(--akzent); border-radius: 4px; padding: 0.5rem; box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-size: 0.85rem; }
 .neue-groesse label { display: flex; flex-direction: column; gap: 0.1rem; color: var(--leise); }
 .neue-groesse input, .neue-groesse select { font-size: 0.9rem; }

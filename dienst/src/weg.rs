@@ -261,8 +261,14 @@ pub(crate) fn wege_mit_plaetzen(
             let zeigt = |e: Platzende, ziel: f64| {
                 e.is_none_or(|((x, _), links)| if links { ziel < x } else { ziel > x })
             };
-            let gerade_frei =
-                zeigt(ende_a, nach.0) && zeigt(ende_b, von.0) && !raster.trifft(von, nach, ia, ib);
+            // Übergaben (mit Platz) laufen rechtwinklig, damit schon die Form sie von
+            // Blocklinien unterscheidet; gerade nur, wenn sie ohnehin waagrecht liegen.
+            let mit_platz = ende_a.is_some() || ende_b.is_some();
+            let waagrecht_genug = (von.1 - nach.1).abs() < 2.0;
+            let gerade_frei = (!mit_platz || waagrecht_genug)
+                && zeigt(ende_a, nach.0)
+                && zeigt(ende_b, von.0)
+                && !raster.trifft(von, nach, ia, ib);
             if gerade_frei {
                 return if ende_a.is_none() && ende_b.is_none() {
                     Vec::new()

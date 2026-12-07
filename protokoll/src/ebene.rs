@@ -190,7 +190,8 @@ pub fn anschlussplatz(kasten: &Kasten, nr: usize, anzahl: usize) -> (f64, f64, b
 
 /// Mitten der Plätze eines Teils im Kasten `kasten`, und ob sie links sitzen. `ziele` nennt
 /// je Platz die Mitte der Größe, der er übergeben ist: Ein Platz sitzt auf der Seite seines
-/// Ziels (höchstens [`anschlussreihen`] je Seite; was nicht passt, wechselt die Seite) und
+/// Ziels (höchstens so viele je Seite, wie der Kasten Reihen fasst, mindestens
+/// [`anschlussreihen`]; was nicht passt, wechselt die Seite) und
 /// innerhalb der Seite in der Reihenfolge der Ziele von oben nach unten, damit sich Linien
 /// nicht kreuzen. Plätze ohne Ziel behalten ihre Seite aus [`anschlussplatz`].
 #[must_use]
@@ -205,7 +206,14 @@ pub fn anschlussplaetze(kasten: &Kasten, ziele: &[Option<(f64, f64)>]) -> Vec<(f
         x: f64,
     }
     let n = ziele.len();
-    let reihen = anschlussreihen(n);
+    // So viele Reihen, wie der Kasten fasst, mindestens die halbe Zahl der Plätze.
+    let fasst = ((kasten.hoehe - TEIL_KOPF - 6.0) / TEIL_ANSCHLUSS).floor();
+    let fasst = if fasst.is_finite() && fasst > 0.0 {
+        format!("{fasst:.0}").parse::<usize>().unwrap_or(0)
+    } else {
+        0
+    };
+    let reihen = anschlussreihen(n).max(fasst.min(n));
     let mitte = kasten.x + kasten.breite / 2.0;
     let wunsch: Vec<Platz> = ziele
         .iter()
@@ -656,14 +664,24 @@ mod tests_beschriftung {
         );
         assert!(!p[0].2 && !p[1].2, "Ziele rechts: rechte Seite");
         assert!(p[1].1 < p[0].1, "oberes Ziel, oberer Platz");
-        assert!(p[2].2 && p[3].2);
-        // Drei Ziele rechts bei zwei Reihen: das nächste wechselt nach links.
+        assert!(p[2].2, "Ziel links: linke Seite");
+        // Drei Ziele rechts, der Kasten fasst zwei Reihen: das nächste wechselt nach links.
+        let zwei = Kasten {
+            hoehe: TEIL_KOPF + 2.0 * TEIL_ANSCHLUSS + 6.0,
+            ..k
+        };
         let p = anschlussplaetze(
-            &k,
+            &zwei,
             &[Some((300.0, 0.0)), Some((120.0, 0.0)), Some((400.0, 0.0))],
         );
         assert_eq!(p.iter().filter(|x| x.2).count(), 1);
         assert!(p[1].2, "das nächste Ziel wechselt die Seite");
+        // Fasst der Kasten drei Reihen, bleiben alle rechts.
+        let p = anschlussplaetze(
+            &k,
+            &[Some((300.0, 0.0)), Some((120.0, 0.0)), Some((400.0, 0.0))],
+        );
+        assert!(p.iter().all(|x| !x.2));
     }
 
     #[test]
