@@ -332,6 +332,7 @@ main:has(> .werkbank) { flex: 1; min-height: 0; display: flex; flex-direction: c
 .editor .cm-scroller { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 14px; }
 .editor .wn-eigen { text-decoration: underline wavy var(--fehler); text-decoration-skip-ink: none; }
 .editor .wn-folge { text-decoration: underline dotted #b26a00; text-decoration-skip-ink: none; }
+.editor .wn-hinweis-leer { text-decoration: underline dotted #6a8caf; text-decoration-skip-ink: none; }
 .wn-hinweis { padding: 0.2rem 0.45rem; font-size: 0.85rem; max-width: 28rem; }
 
 /* Meldungen */

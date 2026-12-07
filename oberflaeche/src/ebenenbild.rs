@@ -250,8 +250,8 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                 .iter()
                 .map(|n| {
                     let w = teilwerte.and_then(|t| t.0.with_value(|m| m.get(n.als_str()).cloned()));
-                    let wert = w.map(|w| {
-                        let (_, t) = wert_text(&w, "");
+                    let wert = w.map(|(w, e)| {
+                        let (_, t) = wert_text(&w, &e);
                         if t.is_empty() {
                             String::new()
                         } else {
@@ -314,9 +314,12 @@ fn umfang(kaesten: &[Kasten]) -> Option<Kasten> {
 /// Werte der Größen in Teilen, die Blöcke der Ebene benutzen, nach ihrem Namen auf der
 /// Ebene; für das Kärtchen eines Teils.
 #[derive(Clone, Copy)]
-struct TeilWerte(StoredValue<HashMap<String, Elementwert>>);
+struct TeilWerte(StoredValue<HashMap<String, (Elementwert, String)>>);
 
-fn teilwerte_hier(bild: &Ebenenbild, ort: Option<&TeilPfad>) -> HashMap<String, Elementwert> {
+fn teilwerte_hier(
+    bild: &Ebenenbild,
+    ort: Option<&TeilPfad>,
+) -> HashMap<String, (Elementwert, String)> {
     let Some(Ok(liste)) = &bild.werte else {
         return HashMap::new();
     };
@@ -331,7 +334,7 @@ fn teilwerte_hier(bild: &Ebenenbild, ort: Option<&TeilPfad>) -> HashMap<String, 
         .map(|v| {
             v.in_teilen
                 .iter()
-                .map(|(n, w)| (n.to_string(), w.clone()))
+                .map(|(n, w, e)| (n.to_string(), (w.clone(), e.clone())))
                 .collect()
         })
         .unwrap_or_default()

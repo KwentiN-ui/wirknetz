@@ -74,15 +74,21 @@ impl Bestand {
             Auskunft::Schluesselwort { wort, .. } => Some(format!("Schlüsselwort {wort}")),
             Auskunft::Funktion { name, .. } => Some(format!("Funktion {name}")),
             Auskunft::Name(n) => {
-                let wo = n
+                let hier = n
                     .festlegung
-                    .filter(|s| s.datei == wirknetz_kern::textstelle::Datei::HAUPT)
+                    .filter(|s| s.datei == wirknetz_kern::textstelle::Datei::HAUPT);
+                let wo = hier
                     .map(|s| format!(" · festgelegt in Zeile {}", s.zeile))
                     .unwrap_or_default();
-                let benutzt = match n.verwendungen.len() {
-                    0 => " · nirgends benutzt".to_owned(),
-                    1 => " · 1× benutzt".to_owned(),
-                    k => format!(" · {k}× benutzt"),
+                // Ein Block wird nicht benutzt, er legt fest: seine Formel sagt mehr.
+                let formel = matches!(n.bedeutung, Bedeutung::Block { .. })
+                    .then(|| hier.and_then(|s| blockformel(&ort.text, s.zeile)))
+                    .flatten();
+                let benutzt = match (&formel, n.verwendungen.len()) {
+                    (Some(f), _) => format!(": {f}"),
+                    (None, 0) => " · nirgends benutzt".to_owned(),
+                    (None, 1) => " · 1× benutzt".to_owned(),
+                    (None, k) => format!(" · {k}× benutzt"),
                 };
                 let was = match &n.bedeutung {
                     Bedeutung::Groesse(Some(g)) => {
@@ -117,7 +123,11 @@ impl Bestand {
                     Bedeutung::Datenreihe => format!("Datenreihe {}", n.name),
                     Bedeutung::Datei => format!("Datei {}", n.name),
                 };
-                Some(format!("{was}{wo}{benutzt}"))
+                if formel.is_some() {
+                    Some(format!("{was}{benutzt}{wo}"))
+                } else {
+                    Some(format!("{was}{wo}{benutzt}"))
+                }
             }
         }
     }
@@ -196,6 +206,20 @@ fn anwenden(
 ) -> Option<(String, String)> {
     match k {
         Korrektur::Ersetze {
+            art: Ersetzungsart::Dezimalpunkt,
+            stelle,
+            ..
+        } => {
+            // Gleich alle Zahlen der Zeile: wer ein Komma schreibt, schreibt meist mehrere.
+            let (anzahl, ergebnis) = dezimalpunkte(text, stelle.zeile)?;
+            let titel = if anzahl == 1 {
+                "Dezimalpunkt statt Komma".to_owned()
+            } else {
+                format!("Dezimalpunkt statt Komma ({anzahl}× in der Zeile)")
+            };
+            Some((titel, ergebnis))
+        }
+        Korrektur::Ersetze {
             art,
             stelle,
             text: neu,
@@ -205,8 +229,8 @@ fn anwenden(
             let titel = match art {
                 Ersetzungsart::AehnlicherName
                 | Ersetzungsart::Zeilenanfang
-                | Ersetzungsart::Datei => format!("„{alt}“ durch „{neu}“ ersetzen"),
-                Ersetzungsart::Dezimalpunkt => format!("Dezimalpunkt: „{alt}“ → „{neu}“"),
+                | Ersetzungsart::Datei
+                | Ersetzungsart::Dezimalpunkt => format!("„{alt}“ durch „{neu}“ ersetzen"),
                 Ersetzungsart::EndeErgaenzen => "Zeile „ende“ ergänzen".to_owned(),
             };
             let mut ergebnis = String::with_capacity(text.len() + neu.len());
@@ -251,6 +275,86 @@ fn bytes(text: &str, stelle: Stelle) -> Option<(usize, usize)> {
         anfang += zeile.len() + 1;
     }
     None
+}
+
+/// Die Formel eines Blocks aus seiner Zeile (`zeile` ab 1): alles nach dem ersten
+/// Doppelpunkt, gekürzt auf eine lesbare Länge; `None`, wenn dort keine steht.
+fn blockformel(text: &str, zeile: usize) -> Option<String> {
+    const HOECHSTENS: usize = 90;
+    let z = text.lines().nth(zeile.checked_sub(1)?)?;
+    let (_, rest) = z.split_once(':')?;
+    let f = rest.split('#').next().unwrap_or("").trim();
+    if f.is_empty() {
+        return None;
+    }
+    if f.chars().count() > HOECHSTENS {
+        let kurz: String = f.chars().take(HOECHSTENS).collect();
+        Some(format!("{kurz}…"))
+    } else {
+        Some(f.to_owned())
+    }
+}
+
+/// Ersetzt in Zeile `zeile` (ab 1) jedes Komma zwischen zwei Ziffern außerhalb von
+/// Anführungszeichen durch einen Punkt. Anzahl und neuer Text; `None` ohne ein solches Komma.
+fn dezimalpunkte(text: &str, zeile: usize) -> Option<(usize, String)> {
+    let mut anzahl = 0;
+    let mut ergebnis = String::with_capacity(text.len());
+    for (nr, z) in text.split_inclusive('\n').enumerate() {
+        if nr + 1 != zeile {
+            ergebnis.push_str(z);
+            continue;
+        }
+        let zeichen: Vec<char> = z.chars().collect();
+        let mut in_text = false;
+        for (i, c) in zeichen.iter().enumerate() {
+            match c {
+                '"' => in_text = !in_text,
+                '#' if !in_text => {
+                    ergebnis.extend(zeichen.iter().skip(i));
+                    break;
+                }
+                ',' if !in_text
+                    && i.checked_sub(1)
+                        .and_then(|v| zeichen.get(v))
+                        .is_some_and(char::is_ascii_digit)
+                    && zeichen.get(i + 1).is_some_and(char::is_ascii_digit) =>
+                {
+                    anzahl += 1;
+                    ergebnis.push('.');
+                    continue;
+                }
+                _ => {}
+            }
+            ergebnis.push(*c);
+        }
+    }
+    (anzahl > 0).then_some((anzahl, ergebnis))
+}
+
+#[cfg(test)]
+mod zeilen_tests {
+    use super::{blockformel, dezimalpunkte};
+
+    #[test]
+    fn alle_kommas_der_zeile_aber_nicht_im_text() {
+        let t = "a\ngroesse b [m] waehlbar 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
+        assert_eq!(
+            dezimalpunkte(t, 2),
+            Some((
+                2,
+                "a\ngroesse b [m] waehlbar 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
+            ))
+        );
+        assert_eq!(dezimalpunkte(t, 1), None);
+    }
+
+    #[test]
+    fn formel_nach_dem_doppelpunkt() {
+        let t = "block Teilkreis Rad:   d2 = m*z2  # Kommentar\nblock x\n";
+        assert_eq!(blockformel(t, 1).as_deref(), Some("d2 = m*z2"));
+        assert_eq!(blockformel(t, 2), None);
+    }
 }
 
 #[cfg(test)]

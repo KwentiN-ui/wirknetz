@@ -253,9 +253,10 @@ pub struct Verwendungswerte {
     /// Wert je Knoten, der in der Frage vorkommt.
     pub werte: Vec<(KnotenNr, Elementwert)>,
     /// Werte der Größen in Teilen, die Blöcke dieser Ebene verwenden
-    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), mit dem Namen wie auf dieser Ebene.
+    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), mit dem Namen wie auf dieser Ebene und
+    /// der Einheit.
     #[serde(default)]
-    pub in_teilen: Vec<(crate::GroesseName, Elementwert)>,
+    pub in_teilen: Vec<(crate::GroesseName, Elementwert, String)>,
 }
 
 /// Das Bild einer Ebene.

@@ -282,8 +282,39 @@ function erzeuge(gast) {
       d.actions.push({
         name: k.titel,
         apply(v) {
-          v.dispatch({ changes: aenderung(v.state.sliceDoc(), k.text), userEvent: "input" });
+          const c = aenderung(v.state.sliceDoc(), k.text);
+          // Nach „Größe … anlegen“ gleich die Einheit überschreiben können.
+          const ab = k.text.lastIndexOf("\n", Math.max(c.from - 1, 0)) + 1;
+          const ende = c.from + c.insert.length;
+          const neueZeile = /^[ \t]*(groesse|anschluss) \S+ \[(1)\]/gm;
+          neueZeile.lastIndex = ab;
+          const m = neueZeile.exec(k.text);
+          const einheit = m && m.index <= ende ? m.index + m[0].length - 2 : -1;
+          v.dispatch({
+            changes: c,
+            userEvent: "input",
+            ...(einheit >= 0 ? { selection: EditorSelection.single(einheit, einheit + 1), scrollIntoView: true } : {}),
+          });
+          v.focus();
         },
+      });
+    }
+    // Hinweis (kein Fehler): Größe ohne Beschreibung – Beschreibung vor Formelzeichen.
+    for (let n = 1; n <= doc.lines; n++) {
+      const z = doc.line(n);
+      const m = /^([ \t]*(?:groesse|anschluss)[ \t]+)([^\s\[]+)/.exec(z.text);
+      if (!m) continue;
+      const ohneKommentar = z.text.replace(/#.*$/, "");
+      if (/"[^"]*\S[^"]*"/.test(ohneKommentar)) continue;
+      const von = z.from + m[1].length;
+      if (liste.some((d) => d.from >= z.from && d.from <= z.to)) continue;
+      liste.push({
+        from: von,
+        to: von + m[2].length,
+        severity: "info",
+        markClass: "wn-hinweis-leer",
+        message: `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, etwa "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
+        actions: [],
       });
     }
     view.dispatch(setDiagnostics(view.state, liste));
@@ -338,6 +369,19 @@ function erzeuge(gast) {
     });
 
   const view = new EditorView({ state: zustand(""), parent: gast });
+
+  // Wird das Feld kleiner (etwa weil unten die Meldungen aufgehen), bleibt die
+  // Schreibmarke sichtbar: sonst verschwindet gerade die Zeile mit dem Fehler.
+  let hoeheVorher = 0;
+  new ResizeObserver(() => {
+    const h = view.dom.clientHeight;
+    const kleiner = h > 0 && h < hoeheVorher;
+    hoeheVorher = h;
+    if (!kleiner) return;
+    requestAnimationFrame(() =>
+      view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: "nearest", yMargin: 20 }) }),
+    );
+  }).observe(view.dom);
 
   gast.addEventListener("wn-text", (e) => {
     const { text, behalten } = JSON.parse(e.detail);

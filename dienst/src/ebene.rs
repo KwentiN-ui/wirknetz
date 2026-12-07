@@ -973,10 +973,11 @@ fn verwendungswerte<E: Ebene>(
 
 /// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, für die Verwendung `pfad`.
 fn in_teilen(
+    modell: &Modell,
     inhalt: &Ebeneninhalt,
     pfad: &TeilPfad,
     werte: &Werte<'_>,
-) -> Vec<(GroesseName, Elementwert)> {
+) -> Vec<(GroesseName, Elementwert, String)> {
     let Ebeneninhalt::Lage(l) = inhalt else {
         return Vec::new();
     };
@@ -993,7 +994,12 @@ fn in_teilen(
             } else {
                 format!("{pfad}{}{n}", protokoll::PFAD_TRENNER)
             };
-            werte.groesse(&voll).map(|w| (n.clone(), w))
+            let einheit = modell
+                .groesse_id(&voll)
+                .and_then(|id| crate::text::groesse_info(modell, id))
+                .map(|i| i.einheit)
+                .unwrap_or_default();
+            werte.groesse(&voll).map(|w| (n.clone(), w, einheit))
         })
         .collect()
 }
@@ -1071,7 +1077,7 @@ impl Bestand {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
                         let mut v =
                             verwendungswerte(TeilPfad::neu(""), modell, &bezuege, &w, Some, Some);
-                        v.in_teilen = in_teilen(&inhalt, &v.pfad, &w);
+                        v.in_teilen = in_teilen(modell, &inhalt, &v.pfad, &w);
                         vec![v]
                     })
                 });
@@ -1113,7 +1119,7 @@ impl Bestand {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
                         let mut liste = bausteinwerte(modell, baustein, &bezuege, &w);
                         for v in &mut liste {
-                            v.in_teilen = in_teilen(&inhalt, &v.pfad, &w);
+                            v.in_teilen = in_teilen(modell, &inhalt, &v.pfad, &w);
                         }
                         liste
                     })
@@ -1545,10 +1551,16 @@ impl Bestand {
             .any(|e| matches!(e.rolle, Rolle::Gesucht));
         if ohne_gesucht {
             // Nur Größen, die ein Block festlegen kann (eine ohne Block ist kein Ergebnis).
+            // Ein Nachweis (Ungleichung) legt nichts fest: nur andere Blöcke zählen.
+            let legt_fest = |j: usize| {
+                matches!(oben.roh.get(j).map(|r| &r.element),
+                    Some(Ebenenelement::Block(b)) if b.form != protokoll::BlockForm::Ungleichung)
+            };
             let an_block = |i: usize| {
-                oben.verbindungen
-                    .iter()
-                    .any(|(a, b, art)| *art == Verbindungsart::Port && (*a == i || *b == i))
+                oben.verbindungen.iter().any(|(a, b, art)| {
+                    *art == Verbindungsart::Port
+                        && ((*a == i && legt_fest(*b)) || (*b == i && legt_fest(*a)))
+                })
             };
             for (i, r) in oben.roh.iter().enumerate() {
                 if let Ebenenelement::Groesse(g) = &r.element
