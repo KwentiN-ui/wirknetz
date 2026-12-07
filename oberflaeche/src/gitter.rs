@@ -190,6 +190,23 @@ pub(crate) fn Gitteransicht(datei: Memo<DateiPfad>, wahl: Memo<Option<Wahl>>) ->
         }
         ev.prevent_default();
     };
+    // Nach einem Knopf (Zeile entfernen, Spalte ×) steht der Fokus oft auf dem Dokument,
+    // weil der Knopf mit der Tabelle neu entsteht: Strg+Z wirkt dann trotzdem (K2).
+    if bearbeiten.is_some() {
+        Effect::new(move |_| {
+            let h = window_event_listener(leptos::ev::keydown, move |ev| {
+                use web_sys::wasm_bindgen::JsCast as _;
+                let auf_dokument = ev
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_none_or(|e| e.tag_name() == "BODY" || e.tag_name() == "HTML");
+                if auf_dokument {
+                    taste(ev);
+                }
+            });
+            on_cleanup(move || h.remove());
+        });
+    }
     view! {
         <div class="gitter" data-gitter tabindex="-1" on:keydown=taste
             on:beforeinput=move |ev: leptos::ev::InputEvent| {
@@ -768,6 +785,61 @@ pub(crate) fn merke_katalog_zu(schluessel: &str, zu: bool) {
     }
 }
 
+/// Was im Katalog entfernt werden soll: erst kommt eine Rückfrage mit den Folgen.
+#[derive(Debug, Clone, PartialEq)]
+enum Weg {
+    Zeile(String),
+    Spalte(String),
+}
+
+impl Weg {
+    fn aenderung(&self, katalog: &str) -> protokoll::Katalogaenderung {
+        match self {
+            Self::Zeile(z) => protokoll::Katalogaenderung::ZeileEntfernen {
+                katalog: katalog.to_owned(),
+                zeile: z.clone(),
+            },
+            Self::Spalte(g) => protokoll::Katalogaenderung::SpalteEntfernen {
+                katalog: katalog.to_owned(),
+                groesse: g.clone(),
+            },
+        }
+    }
+
+    fn titel(&self) -> String {
+        match self {
+            Self::Zeile(z) => format!("Zeile {z}"),
+            Self::Spalte(g) => format!("Spalte {g}"),
+        }
+    }
+
+    fn ohne_folgen(&self) -> &'static str {
+        match self {
+            Self::Zeile(_) => "Keine Punkte oder Fragen wählen sie.",
+            Self::Spalte(_) => "Kein Block braucht die Größe.",
+        }
+    }
+
+    fn erledigt(&self) -> &'static str {
+        match self {
+            Self::Zeile(_) => "Zeile entfernt (Strg+Z holt sie zurück)",
+            Self::Spalte(_) => "Spalte entfernt (Strg+Z holt sie zurück)",
+        }
+    }
+}
+
+/// Setzt den Fokus auf das Gitter, damit Strg+Z nach einem Knopf wirkt.
+fn fokus_ins_gitter() {
+    use web_sys::wasm_bindgen::JsCast as _;
+    if let Some(e) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector("[data-gitter]").ok().flatten())
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = e.focus();
+    }
+}
+
 /// Ein Katalog als Tabelle (Teil D): nur lesen; eine Zeile lässt sich für die Frage wählen.
 #[component]
 fn Katalogtabelle(
@@ -833,11 +905,29 @@ fn Katalogtabelle(
         });
     };
     // Rückfrage vor dem Entfernen einer Zeile: was sie nach sich zieht (Vorschau des Kerns).
-    let entfernen_frage = RwSignal::new(None::<(String, Result<String, String>)>);
+    let entfernen_frage = RwSignal::new(None::<(Weg, Result<String, String>)>);
     let umbenennen = RwSignal::new(None::<String>);
+    // K6: Nach „+ darunter“ öffnet die neue Zeile gleich ihr Umbenennen.
+    // Erst die neu geladene Tabelle hat die Zeile; die alte lässt den Wunsch liegen.
+    if let Some(b) = bearbeiten {
+        let vorsatz = format!("katalogzeile:{name}:");
+        let namen: Vec<String> = zeilen.iter().map(|z| z.0.clone()).collect();
+        Effect::new(move |_| {
+            let neu = b.waehle.with(|w| {
+                w.as_ref()
+                    .and_then(|w| w.strip_prefix(&vorsatz))
+                    .filter(|z| namen.iter().any(|n| n == z))
+                    .map(str::to_owned)
+            });
+            if let Some(z) = neu {
+                b.waehle.set(None);
+                umbenennen.set(Some(z));
+            }
+        });
+    }
     let neue_spalte = RwSignal::new(String::new());
     let katalogname = name.clone();
-    let frage_entfernen = move |zeile: String| {
+    let frage_entfernen = move |weg: Weg| {
         let werkstand = use_context::<Werkstand>();
         let Some(w) = werkstand else {
             return;
@@ -846,10 +936,7 @@ fn Katalogtabelle(
             datei: datei.get_untracked(),
             ebene: protokoll::Ebenenwahl::Oberste,
             stand: w.stand.get_untracked(),
-            befehl: Befehl::Katalog(protokoll::Katalogaenderung::ZeileEntfernen {
-                katalog: katalogname.clone(),
-                zeile: zeile.clone(),
-            }),
+            befehl: Befehl::Katalog(weg.aenderung(&katalogname)),
             nur_vorschau: true,
         };
         leptos::task::spawn_local(async move {
@@ -860,7 +947,7 @@ fn Katalogtabelle(
                 Ok(Err(f)) => Err(f.to_string()),
                 Err(f) => Err(f.to_string()),
             };
-            let _ = entfernen_frage.try_set(Some((zeile, antwort)));
+            let _ = entfernen_frage.try_set(Some((weg, antwort)));
         });
     };
     // P5: Steht in Fragen eine Frage, rechnet die Tabelle sie je Zeile (nur aufgeklappt);
@@ -965,13 +1052,14 @@ fn Katalogtabelle(
         })
     };
     let n_spalten = spaltennamen.len();
+    let frage_spalte = frage_entfernen.clone();
     let kopf = katalog
         .spalten
         .iter()
         .zip(&spaltennamen)
         .map(|(info, g)| {
             let g2 = g.clone();
-            let kn = name.clone();
+            let fe = frage_spalte.clone();
             let (beschreibung, einheit) = info.as_ref().map_or((String::new(), String::new()), |i| {
                 (i.beschreibung.clone(), crate::format::einheit_schoen(&i.einheit))
             });
@@ -982,10 +1070,10 @@ fn Katalogtabelle(
                     {(!einheit.is_empty()).then(|| view! { <span class="gitter-einheit">{format!(" [{einheit}]")}</span> })}
                     {(bearbeiten.is_some() && n_spalten > 1).then(|| {
                         let g2 = g2.clone();
-                        let kn = kn.clone();
+                        let fe = fe.clone();
                         view! {
-                            <button type="button" class="leise entfernen" data-katalog-knopf="spalte-entfernen" title=format!("Spalte {g2} entfernen (Strg+Z holt sie zurück)")
-                                on:click=move |_| befehl(protokoll::Katalogaenderung::SpalteEntfernen { katalog: kn.clone(), groesse: g2.clone() }, "Spalte entfernt (Strg+Z holt sie zurück)")>"×"</button>
+                            <button type="button" class="leise entfernen" data-katalog-knopf="spalte-entfernen" title=format!("Spalte {g2} entfernen; vorher steht da, welche Blöcke sie brauchen")
+                                on:click=move |_| fe(Weg::Spalte(g2.clone()))>"×"</button>
                         }
                     })}
                 </th>
@@ -1060,8 +1148,15 @@ fn Katalogtabelle(
             let namenszelle = move || {
                 if umbenennen.get().as_deref() == Some(zn.as_str()) {
                     let (alt, kn) = (zn.clone(), kn.clone());
+                    let feld = NodeRef::<leptos::html::Input>::new();
+                    Effect::new(move |_| {
+                        if let Some(e) = feld.get() {
+                            let _ = e.focus();
+                            e.select();
+                        }
+                    });
                     view! {
-                        <input type="text" class="gitter-umbenennen" data-katalog-umbenennen value=alt.clone() autofocus
+                        <input type="text" class="gitter-umbenennen" data-katalog-umbenennen value=alt.clone() autofocus node_ref=feld
                             on:keydown=move |ev| match ev.key().as_str() {
                                 "Enter" => {
                                     let neu = event_target_value(&ev).trim().to_owned();
@@ -1098,7 +1193,7 @@ fn Katalogtabelle(
                     <button type="button" class="leise" data-katalog-knopf="zeile-darunter" title="Neue Zeile darunter, mit den Werten dieser Zeile"
                         on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: kn.clone(), name: String::new(), werte: vorlage.clone(), nach: Some(zn.clone()) }, "Zeile angelegt (Strg+Z holt es zurück)")>"+ darunter"</button>
                     <button type="button" class="leise entfernen" data-katalog-knopf="zeile-entfernen" title="Zeile entfernen; vorher steht da, wer sie wählt"
-                        on:click=move |_| frage_entfernen(zn3.clone())>"×"</button>
+                        on:click=move |_| frage_entfernen(Weg::Zeile(zn3.clone()))>"×"</button>
                 }
             });
             let (n1, z1, z2) = (name.clone(), zeile.clone(), zeile.clone());
@@ -1181,23 +1276,25 @@ fn Katalogtabelle(
                                 if !g.is_empty() {
                                     neue_spalte.set(String::new());
                                     befehl(protokoll::Katalogaenderung::SpalteAnlegen { katalog: k2.clone(), groesse: g, werte: vec!["1".to_owned(); n_zeilen] }, "Spalte angelegt, Werte 1: bitte eintragen (Strg+Z holt es zurück)");
+                                    fokus_ins_gitter();
                                 }
                             }
                         }/>
                     <datalist id=liste_id.clone()>{optionen}</datalist>
                 })}
-                {move || entfernen_frage.get().map(|(zeile, folgen)| {
-                    let (k3, k4, z) = (k3.clone(), k4.clone(), zeile.clone());
+                {move || entfernen_frage.get().map(|(weg, folgen)| {
+                    let (k3, k4, w) = (k3.clone(), k4.clone(), weg.clone());
                     let _ = k4;
                     match folgen {
                         Ok(hinweis) => {
-                            let satz = if hinweis.is_empty() { "Keine Punkte oder Fragen wählen sie.".to_owned() } else { hinweis };
+                            let satz = if hinweis.is_empty() { weg.ohne_folgen().to_owned() } else { hinweis };
                             view! {
                                 <p class="katalog-rueckfrage" data-katalog-rueckfrage role="status">
-                                    {format!("Zeile {zeile} entfernen? {satz} ")}
+                                    {format!("{} entfernen? {satz} ", weg.titel())}
                                     <button type="button" data-katalog-knopf="entfernen-ja" on:click=move |_| {
                                         entfernen_frage.set(None);
-                                        befehl(protokoll::Katalogaenderung::ZeileEntfernen { katalog: k3.clone(), zeile: z.clone() }, "Zeile entfernt (Strg+Z holt sie zurück)");
+                                        befehl(w.aenderung(&k3), w.erledigt());
+                                        fokus_ins_gitter();
                                     }>"entfernen"</button>
                                     <button type="button" on:click=move |_| entfernen_frage.set(None)>"abbrechen"</button>
                                 </p>
@@ -1205,7 +1302,7 @@ fn Katalogtabelle(
                         }
                         Err(grund) => view! {
                             <p class="katalog-rueckfrage fehler" data-katalog-rueckfrage role="status">
-                                {format!("Zeile {zeile} lässt sich nicht entfernen: {grund} ")}
+                                {format!("{} lässt sich nicht entfernen: {grund} ", weg.titel())}
                                 <button type="button" on:click=move |_| entfernen_frage.set(None)>"schließen"</button>
                             </p>
                         }.into_any(),

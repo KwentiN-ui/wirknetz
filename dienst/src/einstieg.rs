@@ -199,7 +199,7 @@ impl Bestand {
                     }
                     let f = self.ohne_ueberschuss(f);
                     je_nachweis.push(Fragevorschlag {
-                        titel: format!("Hält Nachweis {name} am Punkt {}?", p.name()),
+                        titel: format!("Hält {} am Punkt {}?", nachweis_wort(&name), p.name()),
                         erklaerung: erklaerung(m, &f),
                         abfrage: paare(&f),
                     });
@@ -342,5 +342,14 @@ impl Bestand {
             erklaerung: erklaerung(m, &f),
             abfrage: paare(&f),
         })
+    }
+}
+
+/// „Nachweis Fliessen“, aber nicht „Nachweis Nachweis Wand“, wenn der Name schon so beginnt.
+fn nachweis_wort(name: &str) -> String {
+    if name.to_lowercase().starts_with("nachweis") {
+        name.to_owned()
+    } else {
+        format!("Nachweis {name}")
     }
 }

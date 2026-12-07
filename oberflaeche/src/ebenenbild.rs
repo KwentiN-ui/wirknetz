@@ -598,7 +598,8 @@ pub(crate) fn Ebenenansicht(
     if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
         let steuer = steuer.clone();
         Effect::new(move |_| {
-            if let Some(w) = b.waehle.get() {
+            // Wünsche an das Gitter (`katalogzeile:…`) bleiben liegen.
+            if let Some(w) = b.waehle.get().filter(|w| !w.starts_with("katalogzeile:")) {
                 b.waehle.set(None);
                 steuer.gehe(&[(ELEMENT, Some(w))], true);
             }

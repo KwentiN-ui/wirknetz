@@ -174,9 +174,22 @@ impl Fragestand {
                 }
             },
         );
+        // Ändert ein Befehl das Modell (etwa eine Katalogzelle im Gitter), rechnet die Antwort
+        // neu.
+        let modell_neu = RwSignal::new(0_u32);
+        if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+            // Ein Befehl ist fertig, wenn `laeuft` wieder fällt.
+            Effect::new(move |alt: Option<bool>| {
+                let jetzt = b.laeuft.get();
+                if alt == Some(true) && !jetzt {
+                    modell_neu.update(|z| *z += 1);
+                }
+                jetzt
+            });
+        }
         let antwort = Resource::new(
-            move || gefragt.get(),
-            |f| async move {
+            move || (gefragt.get(), modell_neu.get()),
+            |(f, _)| async move {
                 match f {
                     Some(f) => Some(api::frage_stellen(f).await),
                     None => None,
@@ -201,8 +214,8 @@ impl Fragestand {
         });
         let spanne = Memo::new(move |_| abfrage.with(crate::verlauf::spanne_aus));
         let ergebnis = Resource::new(
-            move || (gefragt.get(), wahl.get(), spanne.get()),
-            |(f, w, spanne)| async move {
+            move || (gefragt.get(), wahl.get(), spanne.get(), modell_neu.get()),
+            |(f, w, spanne, _)| async move {
                 match (f, w) {
                     (Some(f), Some(w)) => Some(
                         api::verlauf_rechnen(VerlaufAnfrage {

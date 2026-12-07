@@ -221,6 +221,73 @@ fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse
     Ok(g)
 }
 
+/// Die Blöcke der obersten Ebene, die `groesse` nennen (ohne Katalogspalten).
+fn nutzer_der_groesse(q: &Quelltext, groesse: &str) -> Vec<String> {
+    let Some(m) = q.modell().modell else {
+        return Vec::new();
+    };
+    let Some(g) = m.groesse_id(groesse) else {
+        return Vec::new();
+    };
+    m.bloecke()
+        .iter()
+        .filter(|(_, b)| {
+            !matches!(b.inhalt(), wirknetz_kern::Inhalt::Katalogspalte { .. })
+                && b.ports().contains(&g)
+        })
+        .map(|(_, b)| b.name().to_owned())
+        .collect()
+}
+
+/// Die Punkte der obersten Ebene, die `groesse` setzen.
+fn punkte_mit_wert(q: &Quelltext, groesse: &str) -> Vec<String> {
+    let Some(m) = q.modell().modell else {
+        return Vec::new();
+    };
+    let Some(g) = m.groesse_id(groesse) else {
+        return Vec::new();
+    };
+    m.punkte()
+        .iter()
+        .filter(|p| p.wert(g).is_some())
+        .map(|p| p.name().to_owned())
+        .collect()
+}
+
+/// K5: Ein Zeilenname beginnt mit einem Buchstaben und enthält nur Buchstaben, Ziffern und
+/// `_`; die Ablehnung nennt die Regel und einen Vorschlag (aus `6204` wird `L6204` im Katalog
+/// Lager, aus `8.8` `K8_8` im Katalog Klasse). Leer heißt: Name wählt der Dienst.
+fn zeilenname_pruefen(katalog: &str, wunsch: &str) -> Result<(), Befehlsergebnis> {
+    let beginnt = wunsch.chars().next().is_none_or(char::is_alphabetic);
+    let zeichen = wunsch.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if beginnt && zeichen {
+        return Ok(());
+    }
+    let mut vorschlag: String = wunsch
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    if !vorschlag.chars().next().is_some_and(char::is_alphabetic) {
+        let erster = katalog
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .map_or('Z', |c| c.to_uppercase().next().unwrap_or(c));
+        vorschlag.insert(0, erster);
+    }
+    Err(abgelehnt(format!(
+        "„{wunsch}“ geht als Zeilenname nicht: Namen beginnen mit einem Buchstaben und enthalten nur Buchstaben, Ziffern und _, zum Beispiel {vorschlag}"
+    )))
+}
+
+/// „A“, „A und B“, „A, B und C“.
+fn liste_und(namen: &[String]) -> String {
+    match namen {
+        [] => String::new(),
+        [a] => a.clone(),
+        [anfang @ .., letzter] => format!("{} und {letzter}", anfang.join(", ")),
+    }
+}
+
 /// Ersetzt den Inhalt des Blocks `name` durch `inhalt`, Kopf und Einzug bleiben.
 fn setze_inhalt(
     q: &mut Quelltext,
@@ -1565,6 +1632,7 @@ fn katalog_aendern(
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
             let ort = nach.as_deref().map_or(Zeilenort::AmEnde, Zeilenort::Nach);
             let wunsch = name.trim();
+            zeilenname_pruefen(katalog, wunsch)?;
             let kandidaten: Vec<String> = if wunsch.is_empty() {
                 std::iter::once("Neu".to_owned())
                     .chain((2..1000).map(|i| format!("Neu{i}")))
@@ -1590,7 +1658,10 @@ fn katalog_aendern(
                     z.tabellen.join(", ")
                 );
             }
-            let _ = katalog;
+            // K6: Eine Zeile mit Vorgabenamen öffnet gleich ihr Umbenennen.
+            if wunsch.is_empty() {
+                waehle = Some(format!("katalogzeile:{katalog}:{neu}"));
+            }
         }
         K::ZeileEntfernen { katalog, zeile } => {
             let v = q
@@ -1603,6 +1674,7 @@ fn katalog_aendern(
             zeile,
             neu,
         } => {
+            zeilenname_pruefen(katalog, neu.trim())?;
             let p = q
                 .finde(Elementart::Katalog, katalog, ebene)
                 .or_else(|| q.finde(Elementart::Auswahl, katalog, ebene))
@@ -1640,12 +1712,43 @@ fn katalog_aendern(
         } => {
             let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
+            // K4: Setzen Punkte die Größe schon, oder ist sie abzudecken, sagt es der Hinweis.
+            let punkte = punkte_mit_wert(q, groesse);
+            let abzudecken = q.modell().modell.is_some_and(|m| {
+                m.groesse_id(groesse)
+                    .and_then(|g| m.groesse(g))
+                    .is_some_and(|g| g.art() == Some(wirknetz_kern::Art::Abzudecken))
+            });
             q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
                 .map_err(|f| aus_kern(&f))?;
+            if abzudecken {
+                hinweis = format!(
+                    "{groesse} ist abzudecken, eine Anforderung von außen; ein Katalog legt sie sonst nicht fest. Strg+Z nimmt die Spalte zurück."
+                );
+            } else if !punkte.is_empty() {
+                hinweis = format!(
+                    "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
+                    if punkte.len() == 1 {
+                        "der Punkt"
+                    } else {
+                        "die Punkte"
+                    },
+                    liste_und(&punkte)
+                );
+            }
         }
         K::SpalteEntfernen { katalog, groesse } => {
+            // Die Rückfrage nennt die Blöcke, die die Größe brauchen (K3): danach bestimmt der
+            // Katalog sie nicht mehr.
+            let nutzer = nutzer_der_groesse(q, groesse);
             q.entferne_katalogspalte(ebene, katalog, groesse)
                 .map_err(|f| aus_kern(&f))?;
+            if !nutzer.is_empty() {
+                hinweis = format!(
+                    "{groesse} steht in {}; danach bestimmt der Katalog sie nicht mehr.",
+                    liste_und(&nutzer)
+                );
+            }
         }
         K::Neu { name, spalten } => {
             let wunsch = if name.trim().is_empty() {

@@ -82,6 +82,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   const titel = await vorschlaege.allTextContents();
   pruefe(titel.some(t => t.includes('Was folgt am Punkt Entwurf?')), `Vorschläge: ${titel}`);
   pruefe(titel.some(t => t.includes('Hält Nachweis Fliessen am Punkt Entwurf?')), `Vorschläge: ${titel}`);
+  pruefe(!titel.some(t => t.includes('Nachweis Nachweis')), `Vorschläge: ${titel}`);
   await bild(p, '01_einstieg');
   await p.locator('[data-frage-vorschlag="Hält Nachweis Fliessen am Punkt Entwurf?"]').click();
   await p.waitForURL(/nachweis=Fliessen/, { timeout: 8000 });
@@ -107,6 +108,13 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await gewinde.locator('[data-katalog-wahl="M12"]').click();
   await p.waitForURL(/wahl=Gewinde%3AM12|wahl=Gewinde:M12/, { timeout: 8000 });
   pruefe(await gewinde.isVisible(), 'Gitter bleibt offen');
+  // K1: Eine Zelle in Fragen ändern rechnet auch den Kopf neu (S = 640/(20000/42,15) = 1,349).
+  const kopfText = () => p.locator('.ergebniskopf .kopf-werte').innerText();
+  await p.waitForFunction(() => (document.querySelector('.ergebniskopf .kopf-werte')?.innerText || '').includes('2,69'), null, { timeout: 15000 });
+  await gewinde.locator('[data-katalog-zelle="M12|1"]').fill('42,15');
+  await gewinde.locator('[data-katalog-zelle="M12|1"]').press('Enter');
+  await p.waitForFunction(() => (document.querySelector('.ergebniskopf .kopf-werte')?.innerText || '').includes('1,349'), null, { timeout: 15000 })
+    .catch(async () => pruefe(false, `Kopf rechnet nicht neu: ${await kopfText()}`));
 
   schritt = 'P6 aus Bauen';
   await p.goto(`${basis}/datei/schraube5.wn?ansicht=punkte`, { waitUntil: 'networkidle' });
@@ -142,6 +150,15 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await ruhig();
   await gw().locator('tr[data-katalog-zeile="M10"] [data-katalog-knopf="zeile-darunter"]').click();
   await warteDatei(t => /M10: 10, 58\.0?, 1\.5\n\s+Neu: 10, 58,\s+1\.5/.test(t), 'Zeile darunter');
+  // K6: Die neue Zeile öffnet gleich ihr Umbenennen, mit Fokus.
+  await p.locator('[data-katalog-umbenennen]').waitFor({ timeout: 8000 });
+  await p.waitForFunction(() => document.activeElement?.hasAttribute('data-katalog-umbenennen'), null, { timeout: 4000 });
+  // K5: Ein Name mit Ziffer vorn nennt Regel und Vorschlag.
+  await p.keyboard.press('Control+a');
+  await p.keyboard.type('6204');
+  await p.keyboard.press('Enter');
+  await p.locator('.gitter-nachricht.fehler').waitFor({ timeout: 8000 });
+  pruefe((await p.locator('.gitter-nachricht.fehler').textContent()).includes('zum Beispiel G6204'), `Regel: ${await p.locator('.gitter-nachricht.fehler').textContent()}`);
   await ruhig();
   await gw().locator('tr[data-katalog-zeile="Neu"] th code').dblclick();
   await p.locator('[data-katalog-umbenennen]').fill('M11');
@@ -157,12 +174,30 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await p.locator('[data-katalog-knopf="entfernen-ja"]').click();
   await warteDatei(t => !/\n\s+M10:/.test(t) && !/Gewinde = M10/.test(t), 'Zeile entfernt, Wahl weg');
   await ruhig();
-  await p.locator('[data-gitter]').focus();
+  // K2: Strg+Z wirkt auch ohne Klick ins Gitter.
+  await p.evaluate(() => document.activeElement?.blur());
   await p.keyboard.press('Control+z');
   await warteDatei(t => /\n\s+M10:/.test(t) && /Gewinde = M10/.test(t), 'Strg+Z holt die Zeile zurück');
   await ruhig();
+  // K3: Spalte entfernen fragt nach und nennt die Blöcke, die die Größe brauchen.
+  await gw().locator('th:has(code:text-is("A_s")) [data-katalog-knopf="spalte-entfernen"]').click();
+  await rueck.waitFor({ timeout: 8000 });
+  pruefe((await rueck.textContent()).includes('A_s steht in Spannung'), `Rückfrage Spalte: ${await rueck.textContent()}`);
+  await rueck.locator('button:text-is("abbrechen")').click();
   await gw().locator('th:has(code:text-is("P")) [data-katalog-knopf="spalte-entfernen"]').click();
+  await rueck.waitFor({ timeout: 8000 });
+  pruefe((await rueck.textContent()).includes('Kein Block braucht die Größe'), `Rückfrage P: ${await rueck.textContent()}`);
+  await p.locator('[data-katalog-knopf="entfernen-ja"]').click();
   await warteDatei(t => /katalog Gewinde: d, A_s\n/.test(t), 'Spalte entfernt');
+  await ruhig();
+  // K4: F ist abzudecken; die neue Spalte sagt es.
+  await gw().locator('[data-katalog-neue-spalte]').fill('F');
+  await gw().locator('[data-katalog-neue-spalte]').press('Enter');
+  await warteDatei(t => /katalog Gewinde: d, A_s, F\n/.test(t), 'Spalte F');
+  await p.locator('.gitter-nachricht', { hasText: 'abzudecken' }).waitFor({ timeout: 8000 });
+  await ruhig();
+  await p.keyboard.press('Control+z');
+  await warteDatei(t => /katalog Gewinde: d, A_s\n/.test(t), 'Spalte F zurück');
   await ruhig();
   await p.locator('[data-katalog-knopf="neu"]').click();
   await p.locator('[data-katalog-neu-name]').fill('Farbe');

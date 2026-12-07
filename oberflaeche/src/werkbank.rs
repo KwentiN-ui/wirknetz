@@ -613,6 +613,10 @@ fn Werkbank(
     let vorwahlstand = Vorwahlstand(vorwahl);
     provide_context(vorwahlstand);
     provide_context(crate::gespeichert::FrageNeu::neu());
+    // Vor dem Stand der Frage: Er rechnet nach jedem Befehl neu.
+    let bildstand = Bildstand::neu();
+    provide_context(bildstand);
+    crate::zeichnen::Bearbeiten::bereitstellen(werkstand, bildstand);
     Fragestand::bereitstellen(
         Memo::new(move |_| datei.get().modell()),
         Memo::new(move |_| vorwahl.get() == Vorwahl::Fragen),
@@ -671,9 +675,6 @@ fn Werkbank(
     });
     let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
     let (ebene_da, code_da, frage_da, punkte_da) = (da(0), da(1), da(2), da(3));
-    let bildstand = Bildstand::neu();
-    provide_context(bildstand);
-    crate::zeichnen::Bearbeiten::bereitstellen(werkstand, bildstand);
     let navigate = leptos_router::hooks::use_navigate();
     // Wechsel des Reiters: die Auswahl geht mit. Zum Code springt die Schreibmarke auf die
     // Zeile des gewählten Elements; zurück zum Bild wird das Element unter der
