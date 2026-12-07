@@ -69,15 +69,40 @@ pub(crate) fn nach_klick(alt: Option<&Sortierung>, spalte: Sortspalte) -> Option
     }
 }
 
-/// Ordnung zweier Zeilennamen: Zahlen nach Wert (`6204` vor `16004`) vor Text.
-fn namen_ordnung(a: &str, b: &str) -> std::cmp::Ordering {
-    let zahl = |s: &str| s.trim().replace(',', ".").parse::<f64>().ok();
-    match (zahl(a), zahl(b)) {
-        (Some(x), Some(y)) => x.total_cmp(&y),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.cmp(b),
+/// Ordnung zweier Zeilennamen, natürlich: Ziffernfolgen nach Wert (`M6` vor `M10`,
+/// `6204` vor `16004`), der Rest nach Text.
+fn namen_ordnung(links: &str, rechts: &str) -> std::cmp::Ordering {
+    fn stuecke(s: &str) -> Vec<(bool, &str)> {
+        let mut v = Vec::new();
+        let mut anfang = 0;
+        let mut ziffer = None;
+        for (i, c) in s.char_indices() {
+            let z = c.is_ascii_digit();
+            if ziffer.is_some_and(|alt| alt != z) {
+                v.push((ziffer == Some(true), s.get(anfang..i).unwrap_or_default()));
+                anfang = i;
+            }
+            ziffer = Some(z);
+        }
+        if anfang < s.len() {
+            v.push((ziffer == Some(true), s.get(anfang..).unwrap_or_default()));
+        }
+        v
     }
+    let (vorn, hinten) = (stuecke(links), stuecke(rechts));
+    for (eins, zwei) in vorn.iter().zip(&hinten) {
+        let ordnung = match (eins, zwei) {
+            ((true, l), (true, r)) => {
+                let (l, r) = (l.trim_start_matches('0'), r.trim_start_matches('0'));
+                l.len().cmp(&r.len()).then_with(|| l.cmp(r))
+            }
+            ((_, l), (_, r)) => l.cmp(r),
+        };
+        if ordnung.is_ne() {
+            return ordnung;
+        }
+    }
+    vorn.len().cmp(&hinten.len())
 }
 
 /// Reihenfolge der Zeilen (als Nummern in `namen`) nach `sortierung`; `wert(i)` ist die
@@ -236,11 +261,11 @@ mod tests {
 
     #[test]
     fn namen_nach_zahl() {
-        let n = namen(&["16004", "6204", "M10x1,5", "6005"]);
+        let n = namen(&["16004", "6204", "M10x1,5", "6005", "M8", "M10"]);
         let s = Sortierung {
             spalte: Sortspalte::Name,
             auf: true,
         };
-        assert_eq!(reihenfolge(&n, Some(&s), |_| None), vec![3, 1, 0, 2]);
+        assert_eq!(reihenfolge(&n, Some(&s), |_| None), vec![3, 1, 0, 4, 5, 2]);
     }
 }
