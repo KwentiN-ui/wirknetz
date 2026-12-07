@@ -70,11 +70,18 @@ fn groesse_masse(g: &wirknetz_kern::Groesse) -> (f64, f64) {
 
 /// Kasten eines Teils: Name, darunter "Baustein · n×" in kleinerer Schrift (vier Fünftel),
 /// darunter die Plätze der Anschlüsse links und rechts mit ihrem Namen (ebenso klein).
-fn teil_masse(name: &str, baustein: &str, anschluesse: &[Teilanschluss]) -> (f64, f64) {
+fn teil_masse(
+    name: &str,
+    baustein: &str,
+    anschluesse: &[Teilanschluss],
+    nachweise: usize,
+) -> (f64, f64) {
+    // Die zweite Zeile: Baustein · n× (· k Nachweise), in kleinerer Schrift.
+    let marke = if nachweise > 0 { 14 } else { 0 };
     let zeichen = name
         .chars()
         .count()
-        .max((baustein.chars().count() + 5) * 4 / 5);
+        .max((baustein.chars().count() + 5 + marke) * 4 / 5);
     let (breite, hoehe) = nach_text(TEIL, zeichen, 0.0);
     let reihen = protokoll::anschlussreihen(anschluesse.len());
     if reihen == 0 {
@@ -424,10 +431,11 @@ fn zeichne<E: Ebene>(
         let benutzt_hier = benutzt.remove(&t).unwrap_or_default();
         let anschluesse = teilanschluesse(netz, modell, teil, &benutzt_hier);
         let symbol = modell.baustein(teil.baustein_id()).and_then(symbolbild);
+        let nachweise = nachweise_im_baustein(modell, teil.baustein_id());
         let masse = if symbol.is_some() {
             (protokoll::SYMBOL_KASTEN, protokoll::SYMBOL_KASTEN)
         } else {
-            teil_masse(teil.name(), teil.baustein(), &anschluesse)
+            teil_masse(teil.name(), teil.baustein(), &anschluesse, nachweise)
         };
         roh.push((
             z.erste,
@@ -447,7 +455,7 @@ fn zeichne<E: Ebene>(
                     aussen_benutzt: benutzt_hier.into_iter().map(GroesseName::neu).collect(),
                     anschluesse,
                     symbol,
-                    nachweise: nachweise_im_baustein(modell, teil.baustein_id()),
+                    nachweise,
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),

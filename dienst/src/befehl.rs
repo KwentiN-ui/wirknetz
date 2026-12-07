@@ -38,6 +38,8 @@ pub(crate) struct Ausgefuehrt {
     pub(crate) hinweis: String,
     /// Befehle, die sich danach anbieten.
     pub(crate) angebote: Vec<Folgevorschlag>,
+    /// Ein Name, den der Dienst für ein leeres Feld gewählt hat.
+    pub(crate) name: Option<String>,
 }
 
 fn abgelehnt(grund: impl Into<String>) -> Befehlsergebnis {
@@ -102,11 +104,25 @@ fn namensvorschlag(q: &Quelltext, text: &str, menge: &[(Bildart, &str)]) -> Opti
         .iter()
         .find(|n| ist_nachweis(n))
         .or_else(|| bloecke.first())?;
-    let mut zeichen = name.chars();
-    let gross: String = zeichen
-        .next()
-        .map(|z| z.to_uppercase().chain(zeichen).collect())
-        .unwrap_or_default();
+    // Blocknamen dürfen Leerzeichen haben, Bausteinnamen nicht: die Wörter mit großem
+    // Anfang aneinander ("Nachweis Knicken" wird "Knicken": das Wort Nachweis sagt am
+    // Baustein nichts), nur Buchstaben, Ziffern und `_`, vorn ein Buchstabe.
+    let mut woerter: Vec<&str> = name.split_whitespace().collect();
+    if woerter.len() > 1
+        && woerter
+            .first()
+            .is_some_and(|w| w.eq_ignore_ascii_case("nachweis"))
+    {
+        woerter.remove(0);
+    }
+    let gross: String = woerter
+        .iter()
+        .flat_map(|w| {
+            let mut z = w.chars().filter(|c| c.is_alphanumeric() || *c == '_');
+            z.next().into_iter().flat_map(char::to_uppercase).chain(z)
+        })
+        .skip_while(|c| !c.is_alphabetic())
+        .collect();
     (!gross.is_empty() && q.finde(Elementart::Baustein, &gross, None).is_none()).then_some(gross)
 }
 
@@ -260,6 +276,7 @@ pub(crate) fn fuehre_aus(
     let mut waehle = None;
     let mut hinweise: Vec<String> = Vec::new();
     let mut angebote = Vec::new();
+    let mut name = None;
     for b in liste {
         let schritt = {
             let mut sicht = start.clone();
@@ -272,6 +289,9 @@ pub(crate) fn fuehre_aus(
         if schritt.waehle.is_some() {
             waehle = schritt.waehle;
         }
+        if schritt.name.is_some() {
+            name = schritt.name;
+        }
         if !schritt.hinweis.is_empty() {
             hinweise.push(schritt.hinweis);
         }
@@ -282,6 +302,7 @@ pub(crate) fn fuehre_aus(
         waehle,
         hinweis: hinweise.join(" "),
         angebote,
+        name,
     })
 }
 
@@ -311,6 +332,7 @@ fn eins(
         waehle,
         hinweis: String::new(),
         angebote: Vec::new(),
+        name: None,
     };
     match befehl {
         Befehl::Lage(orte) => {
@@ -507,6 +529,7 @@ fn eins(
                 waehle: Some(format!("{art_wort}:{}", neu.trim())),
                 hinweis: String::new(),
                 angebote: Vec::new(),
+                name: None,
             })
         }
         Befehl::Entfernen(liste) => {
@@ -751,20 +774,30 @@ fn eins(
                 menge.push((bild, name));
             }
             let leer = |t: &str| (!t.trim().is_empty()).then(|| t.trim().to_owned());
-            let (baustein, teil) = (
-                leer(baustein).or_else(|| namensvorschlag(&q, text, &menge)),
-                leer(teil),
-            );
-            let z = q
-                .fasse_zusammen(
+            let teil = leer(teil);
+            let gegeben = leer(baustein);
+            let vorschlag = gegeben
+                .is_none()
+                .then(|| namensvorschlag(&q, text, &menge))
+                .flatten();
+            let mit = |name: Option<&str>| {
+                q.fasse_zusammen(
                     ebene,
                     &menge,
                     Umbaunamen {
-                        baustein: baustein.as_deref(),
+                        baustein: name,
                         teil: teil.as_deref(),
                     },
                 )
-                .map_err(|f| aus_umbau(&f))?;
+            };
+            // Scheitert es nur am vorgeschlagenen Namen, wählt der Kern selbst.
+            let z = match (gegeben.as_deref(), vorschlag.as_deref()) {
+                (Some(g), _) => mit(Some(g)),
+                (None, Some(v)) => mit(Some(v)).or_else(|_| mit(None)),
+                (None, None) => mit(None),
+            }
+            .map_err(|f| aus_umbau(&f))?;
+            let baustein = Some(z.baustein.clone());
             let draussen: Vec<&str> = menge
                 .iter()
                 .map(|(_, n)| n.trim())
@@ -800,7 +833,7 @@ fn eins(
                         .collect();
                     let _ = write!(
                         satz,
-                        " Viele Anschlüsse: Dazugewählt sparen {} welche.",
+                        " Viele Anschlüsse; dazugewählt sparen welche: {}.",
                         liste.join(", ")
                     );
                 }
@@ -819,6 +852,7 @@ fn eins(
             }
             let mut a = einzeln(z.quelltext, Some(format!("teil:{}", z.teil)));
             a.hinweis = satz;
+            a.name = gegeben.is_none().then_some(z.baustein);
             Ok(a)
         }
         Befehl::Aufloesen { teil } => {
@@ -890,6 +924,7 @@ fn eins(
                 waehle: None,
                 hinweis: String::new(),
                 angebote: Vec::new(),
+                name: None,
             })
         }
     }

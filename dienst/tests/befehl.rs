@@ -468,7 +468,10 @@ fn zusammenfassen_mit_vorschau_und_aufloesen() {
             nur_vorschau: true,
         })
         .unwrap();
-    let Befehlsergebnis::Vorschau { hinweis, dateien } = erg else {
+    let Befehlsergebnis::Vorschau {
+        hinweis, dateien, ..
+    } = erg
+    else {
         panic!("{erg:?}");
     };
     assert!(hinweis.contains("Baustein"), "{hinweis}");

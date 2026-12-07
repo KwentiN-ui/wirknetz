@@ -294,6 +294,10 @@ pub enum Befehlsergebnis {
         hinweis: String,
         /// Die Dateien, die sich änderten.
         dateien: Vec<DateiPfad>,
+        /// Der Name, den der Dienst für ein leeres Namensfeld gewählt hat (Zusammenfassen:
+        /// der des Bausteins), zum Vorbelegen des Felds.
+        #[serde(default)]
+        name: Option<String>,
     },
 }
 

@@ -1790,10 +1790,22 @@ fn Lagebild(
                 let name_feld = match &v.befehl {
                     Befehl::Zusammenfassen { elemente, baustein, .. } => {
                         let elemente = elemente.clone();
-                        let wert = baustein.clone();
+                        // Vorbelegt mit dem Namen, den der Server gewählt hat; beim Hineinklicken
+                        // markiert, damit Tippen ihn ersetzt.
+                        let wert = if baustein.trim().is_empty() {
+                            v.name.clone().unwrap_or_default()
+                        } else {
+                            baustein.clone()
+                        };
                         Some(view! {
                             <label class="eigenschaft-feld"><span>"Name des Bausteins"</span>
                                 <input type="text" data-feld="baustein-name" placeholder="frei gewählt" prop:value=wert
+                                    on:focus=|ev| {
+                                        use web_sys::wasm_bindgen::JsCast as _;
+                                        if let Some(feld) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) {
+                                            feld.select();
+                                        }
+                                    }
                                     on:change=move |ev| {
                                         b.pruefe(
                                             Befehl::Zusammenfassen {
@@ -2971,8 +2983,9 @@ fn Knotenbild(
             ..
         } => {
             let n = anschluesse.len();
-            // Marke: Das Teil enthält Nachweise (U4), damit keiner übersehen wird. Ohne Symbol
-            // über der rechten oberen Ecke; mit Symbol in der Zeile unter ihm, hinter dem Namen.
+            // Marke: Das Teil enthält Nachweise (U4), damit keiner übersehen wird. Ohne Symbol in
+            // der Zeile des Bausteins (der Dienst macht den Kasten breit genug), mit Symbol in der
+            // Zeile unter ihm, hinter dem Namen: nie außerhalb, wo sie auf Nachbarn läge.
             let marke_text = (*nachweise > 0).then(|| {
                 if *nachweise == 1 {
                     "1 Nachweis".to_owned()
@@ -2983,9 +2996,9 @@ fn Knotenbild(
             let marke_titel = "Der Baustein dieses Teils enthält Nachweise (Ungleichungen); Doppelklick öffnet ihn.";
             let nachweis_marke = marke_text.clone().filter(|_| symbol.is_none()).map(|text| {
                 view! {
-                    <text class="teil-nachweise" data-teil-nachweise=*nachweise x=k.x + k.breite y=k.y - 4.0 text-anchor="end">{text}
+                    <tspan class="teil-nachweise" data-teil-nachweise=*nachweise>{format!(" · {text}")}
                         <title>{marke_titel}</title>
-                    </text>
+                    </tspan>
                 }
             });
             // In einer Frage: die Werte der Größen des Teils am Ort der Frage, nach ihrem Namen
@@ -3056,7 +3069,9 @@ fn Knotenbild(
                     };
                     // Der Wert steht außen am Platz: ohne Symbol über der abgehenden Linie (die
                     // Namen stehen innen), mit Symbol darunter (die Namen stehen darüber).
-                    let wert_am_platz = im_teil.get(&a.name).map(|(k, w)| {
+                    // Übergeben: Die Größe der Ebene zeigt den Wert schon; hier stünde er doppelt
+                    // (bleibt im Tipp).
+                    let wert_am_platz = im_teil.get(&a.name).filter(|_| a.aussen.is_none()).map(|(k, w)| {
                         let klasse = format!("platz-wert {k}");
                         let wx = if links { x - 8.0 } else { x + 8.0 };
                         let wy = if aussen { y + 13.0 } else { y - 5.0 };
@@ -3138,9 +3153,8 @@ fn Knotenbild(
                 <g class="teil-oeffnen" on:dblclick=oeffne>
                     <rect x=k.x y=k.y width=k.breite height=k.hoehe rx="4"/>
                     <text x=cx y=y_name text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite))}</text>
-                    <text class="baustein" x=cx y=y_baustein text-anchor="middle">{format!("{} · {verwendungen}×", kurz_auf(baustein.als_str(), (zeichen_in(k.breite) * 5 / 4).saturating_sub(5)))}</text>
+                    <text class="baustein" x=cx y=y_baustein text-anchor="middle">{format!("{} · {verwendungen}×", kurz_auf(baustein.als_str(), (zeichen_in(k.breite) * 5 / 4).saturating_sub(if *nachweise > 0 { 19 } else { 5 })))}{nachweis_marke}</text>
                     {plaetze}
-                    {nachweis_marke}
                 </g>
             }
             .into_any()

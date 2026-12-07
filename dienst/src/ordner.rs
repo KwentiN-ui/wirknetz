@@ -262,6 +262,7 @@ impl Ordner {
             return Ok(Befehlsergebnis::Vorschau {
                 hinweis: ausgefuehrt.hinweis,
                 dateien: geaendert.into_iter().map(|(p, _, _)| p).collect(),
+                name: ausgefuehrt.name,
             });
         }
         let mut bestand = Arc::clone(&alt);

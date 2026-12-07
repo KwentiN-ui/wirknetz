@@ -46,6 +46,8 @@ pub(crate) struct Vorschau {
     pub(crate) befehl: Befehl,
     /// Was der Server dazu sagt.
     pub(crate) text: String,
+    /// Der Name, den der Server für ein leeres Namensfeld gewählt hat.
+    pub(crate) name: Option<String>,
     /// Die Rückmeldung nach dem Ausführen.
     erledigt: String,
 }
@@ -230,12 +232,13 @@ impl Bearbeiten {
             .await;
             let _ = self.laeuft.try_set(false);
             match antwort {
-                Ok(Ok(Befehlsergebnis::Vorschau { hinweis, .. })) => {
+                Ok(Ok(Befehlsergebnis::Vorschau { hinweis, name, .. })) => {
                     let _ = self.vorschau.try_set(Some(Vorschau {
                         datei: kopf.datei,
                         ebene: kopf.ebene,
                         befehl,
                         text: hinweis,
+                        name,
                         erledigt,
                     }));
                 }

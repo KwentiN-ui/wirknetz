@@ -25,19 +25,20 @@
 //   ende
 //
 //   groesse F [N]  "Kraft"
-//   groesse x [mm] "Weg"
 //   groesse G [N]  "Grenzkraft"
-//   teil feder: Feder (F = F, s = x)
+//   teil feder: Feder (F = F)
 //   teil halter: Halter (L = F)
-//   block Grenzlast: F <= G
+//   block Nachweis Grenzlast: F <= G
 //   ENDE
 //   wirknetz-server --adresse 127.0.0.1:3011 --modelle "$kopie" &
 //   node pruefung/nachzug.js http://127.0.0.1:3011 "$kopie" [Ordner für Bilder]
 //
-// In einer Frage stehen die Werte an den Plätzen der Teile und `{c}` im Symbol als Wert;
+// In einer Frage stehen die Werte an den offenen Plätzen der Teile (an übergebenen zeigt
+// sie die Größe der Ebene) und `{c}` im Symbol als Wert;
 // Teile mit Nachweisen tragen eine Marke. In der Werkstatt ändern Griffe die Größe, Linie
 // und Vieleck entstehen Klick für Klick. Zusammenfassen schlägt den Namen des Nachweises
-// vor; nach dem Auflösen entfernt ein Knopf den unbenutzten Baustein.
+// vor (ohne Leerzeichen, im Feld vorbelegt); nach dem Auflösen entfernt ein Knopf den
+// unbenutzten Baustein.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -85,13 +86,13 @@ async function ruhig(p) {
   p.on('console', m => { if (m.type() === 'error') fehler.push(`${schritt}: ${m.text().slice(0, 300)}`); });
 
   schritt = 'N1 Frage: Werte an den Plätzen, {c} als Wert, Nachweis-Marken';
-  await p.goto(`${basis}/modell/nachzug?bekannt=F:100&bekannt=feder.c:10&bekannt=feder.smax:20&gesucht=x`, { waitUntil: 'networkidle' });
+  await p.goto(`${basis}/modell/nachzug?bekannt=F:100&bekannt=feder.c:10&bekannt=feder.smax:20&gesucht=feder.s`, { waitUntil: 'networkidle' });
   const feder = await knoten(p, 'teil:feder');
   await feder.locator('[data-platz-wert]').first().waitFor({ timeout: 8000 });
-  const wertF = (await feder.locator('g.platz[data-anschluss=F] [data-platz-wert]').textContent()).trim();
   const wertS = (await feder.locator('g.platz[data-anschluss=s] [data-platz-wert]').textContent()).trim();
-  pruefe(wertF === '100 N', `Platz F zeigt ${wertF}`);
   pruefe(wertS === '10 mm', `Platz s zeigt ${wertS}`);
+  pruefe((await feder.locator('g.platz[data-anschluss=F] [data-platz-wert]').count()) === 0, 'Wert am übergebenen Platz F doppelt');
+  pruefe(/100 N/.test(await feder.locator('g.platz[data-anschluss=F] title').textContent()), 'Wert fehlt im Tipp von F');
   const symText = (await feder.locator('text.symbol-text').textContent()).trim();
   pruefe(symText === 'c = 10 N/mm', `Symboltext zeigt ${symText}`);
   const halter = await knoten(p, 'teil:halter');
@@ -148,12 +149,14 @@ async function ruhig(p) {
   schritt = 'N6 Nachweis und Grenzkraft zusammenfassen: Name aus dem Nachweis';
   await p.goto(`${basis}/datei/nachzug.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
   const vorher = lies();
-  await (await knoten(p, 'block:Grenzlast')).click();
+  await (await knoten(p, 'block:Nachweis Grenzlast')).click();
   await (await knoten(p, 'groesse:G')).click({ modifiers: ['Shift'] });
   await p.locator('[data-knopf=zu-baustein]').click();
   await p.locator('[data-vorschau] [data-vorschau-text]').waitFor({ timeout: 8000 });
   const vtext = await p.locator('[data-vorschau-text]').textContent();
   pruefe(/Baustein Grenzlast mit 2 Elementen/.test(vtext), `Vorschau sagt: ${vtext}`);
+  const feldWert = await p.locator('[data-feld=baustein-name]').inputValue();
+  pruefe(feldWert === 'Grenzlast', `Namensfeld zeigt "${feldWert}"`);
   await p.locator('[data-knopf=vorschau-ja]').click();
   await warteDatei(/baustein Grenzlast[\s\S]*teil grenzlast: Grenzlast/);
   await ruhig(p);
@@ -168,11 +171,11 @@ async function ruhig(p) {
   await p.locator('.ebene-nachricht [data-vorschlag="Baustein Grenzlast entfernen"]').click();
   await warteDatei(/^(?![\s\S]*baustein Grenzlast)/);
   await ruhig(p);
-  pruefe(/block Grenzlast/.test(lies()), 'Der Block ist mit verschwunden');
+  pruefe(/block Nachweis Grenzlast/.test(lies()), 'Der Block ist mit verschwunden');
   await bild(p, 'aufgeloest');
   // Der Text weicht nur in Leerraum und Lage ab.
   const kern = t => t.replace(/\n\s*bild[\s\S]*?\n\s*ende/g, '').replace(/\s+/g, ' ').trim();
-  pruefe(kern(lies()).includes('block Grenzlast: F <= G'), 'Block nicht wie vorher');
+  pruefe(kern(lies()).includes('block Nachweis Grenzlast: F <= G'), 'Block nicht wie vorher');
   void vorher;
 
   await browser.close();
