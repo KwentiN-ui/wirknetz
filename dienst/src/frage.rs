@@ -379,7 +379,7 @@ impl Bestand {
     }
 
     /// Geladenes Modell, Frage des Kerns (ungeprüft) und Belegung des Orts.
-    fn kern_frage(
+    pub(crate) fn kern_frage(
         &self,
         frage: &Frage,
     ) -> Result<(&Geladen, wirknetz_kern::Frage, Belegung), FrageFehler> {

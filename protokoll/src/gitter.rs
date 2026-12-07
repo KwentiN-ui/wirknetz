@@ -45,7 +45,7 @@ impl Gitterart {
 }
 
 /// Eine Zelle: der Wert eines Punkts für die Größe der Zeile, wie er im Text steht.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Gitterzelle {
     /// Der Wert (die Zahl, wie geschrieben) oder der Name der gewählten Zeile.
     pub text: String,
@@ -55,6 +55,14 @@ pub struct Gitterzelle {
     pub spalte: usize,
     /// Der Wert liegt außerhalb des Bereichs der Größe (das Lesen meldet es).
     pub ausserhalb: bool,
+    /// Der Wert folgt im Punkt aus den übrigen (Rolle Folge des Kerns): Er taugt als
+    /// Startwert, nicht als bekannt.
+    #[serde(default)]
+    pub folge: bool,
+    /// Der Punkt ist hier überbestimmt und das Modell ergibt aus seinen Eingängen einen
+    /// anderen Wert: dieser Wert.
+    #[serde(default)]
+    pub modellwert: Option<f64>,
 }
 
 /// Eine Zeile des Gitters.
@@ -130,4 +138,34 @@ pub enum Punktsetzung {
         /// Die Auswahl.
         auswahl: String,
     },
+}
+
+/// Ein Vorschlag für den Einstieg in eine leere Frage (Scheibe 5, H6): nie gespeichert, ein
+/// Klick schreibt nur seine Paare in die Adresse.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fragevorschlag {
+    /// Die Frage in Worten, etwa „Was folgt am Punkt Entwurf?“.
+    pub titel: String,
+    /// Was sie bekannt nimmt und was sie sucht, in einem Satz.
+    pub erklaerung: String,
+    /// Die Paare der Adresse.
+    pub abfrage: Vec<(String, String)>,
+}
+
+/// Was einem Modell für Vorschläge fehlt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Einstiegsluecke {
+    /// Kein Punkt (Werte, an denen gerechnet wird).
+    KeinPunkt,
+    /// Weder Punkt noch Nachweis.
+    KeinPunktKeinNachweis,
+}
+
+/// Der Einstieg in eine leere Frage: Vorschläge aus Punkten und Nachweisen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Einstieg {
+    /// Zwei bis vier Vorschläge, leer wenn es keine gibt.
+    pub vorschlaege: Vec<Fragevorschlag>,
+    /// Was für Vorschläge fehlt.
+    pub luecke: Option<Einstiegsluecke>,
 }

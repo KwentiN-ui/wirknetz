@@ -823,6 +823,12 @@ button.chip { cursor: pointer; }
 .gitter-wert:hover, .gitter-wahl:hover { border-color: #ddd; }
 .gitter-wert:focus, .gitter-wahl:focus { border-color: var(--akzent, #1f5fbf); background: #fff; outline: none; }
 .gitter-wert.ausserhalb { color: var(--fehler, #b3261e); background: #fdecee; }
+/* Scheibe 5, G7: Werte, die im Punkt aus dem Modell folgen, leicht abgesetzt; Widerspruch ruhig daneben. */
+.gitter-wert.folge { color: #5f6b78; font-style: italic; }
+tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
+.gitter-wert.widerspricht { text-decoration: underline wavy #c77700; text-underline-offset: 3px; }
+.gitter-modellwert { display: block; font-size: 0.72rem; color: #8a5a00; text-align: right; padding-right: 0.3rem; white-space: nowrap; }
+.frage-einstieg li button { text-align: left; }
 .gitter-weitere input { width: 14rem; }
 .gitter .verborgen, .gitter-tabelle tr.verborgen { display: none; }
 .als-punkt { display: inline-flex; align-items: center; }
@@ -878,3 +884,10 @@ button.chip { cursor: pointer; }
 .gitter-katalog summary { cursor: pointer; list-style-position: inside; }
 .gitter-katalog summary h3 { display: inline; }
 .gitter-katalog button.leise { white-space: nowrap; }
+/* Scheibe 5, P5: Ergebnis der Frage je Katalogzeile. */
+.gitter-katalog th.katalog-ergebnis, .gitter-katalog td.katalog-ergebnis { background: #f6f8fb; }
+.gitter-katalog td.katalog-ergebnis.verletzt { color: var(--fehler, #b3261e); background: #fdecee; font-weight: 600; }
+.gitter-katalog td.katalog-ergebnis.ohne { color: #999; }
+.gitter-katalog table.veraltet td.katalog-ergebnis { color: #aaa; }
+.gitter-katalog .katalog-rechnet { visibility: hidden; }
+.gitter-katalog .katalog-rechnet.sichtbar { visibility: visible; }

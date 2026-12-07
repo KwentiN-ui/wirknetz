@@ -732,9 +732,11 @@ fn FrageBereich(
     // denn das Gitter hat sie womöglich eben geändert.
     if let Some(ps) = use_context::<crate::gitter::PunktStart>() {
         let modell = modell.clone();
+        let wahlen_vorrang = StoredValue::new(Vec::<protokoll::Wahl>::new());
         // Das Gitter schreibt den Punkt als `uebernehmen=Name` in die Adresse: Der Wechsel
         // aus Bauen baut die Werkbank neu, ein Signal überlebte ihn nicht.
         {
+            let modell_q = modell.clone();
             let abfrage = use_query_map();
             let navigate = use_navigate();
             let ort = leptos_router::hooks::use_location();
@@ -746,6 +748,10 @@ fn FrageBereich(
                     return;
                 };
                 let mut q = abfrage.get_untracked();
+                // Wahlen der Adresse (etwa eine Katalogzeile aus dem Gitter) gehen vor die
+                // Wahlen des Punkts.
+                let vorrang = api::frage_aus(&modell_q, &q).wahlen;
+                let _ = wahlen_vorrang.try_set_value(vorrang);
                 q.remove(crate::gitter::UEBERNEHMEN_SCHLUESSEL);
                 navigate(
                     &format!("{}{}", ort.pathname.get_untracked(), q.to_query_string()),
@@ -772,6 +778,15 @@ fn FrageBereich(
                 let _ = punkte.try_set_value(liste);
                 if let Some(p) = p {
                     punkt_uebernehmen(p);
+                    let vorrang = wahlen_vorrang.try_get_value().unwrap_or_default();
+                    let _ = wahlen_vorrang.try_set_value(Vec::new());
+                    if !vorrang.is_empty() {
+                        wahlen.update(|w| {
+                            for x in vorrang {
+                                crate::diskret::setze_wahl(w, x);
+                            }
+                        });
+                    }
                 }
             });
         });

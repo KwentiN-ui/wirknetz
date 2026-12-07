@@ -164,6 +164,17 @@ mod endpunkte {
         im_dienst(move |b| b.gespeicherte_fragen(&anfrage)).await
     }
 
+    /// Vorschläge für eine leere Frage an eine Datei (Scheibe 5, H6).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn einstieg_holen(
+        anfrage: protokoll::FragenAnfrage,
+    ) -> Result<Result<protokoll::Einstieg, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.einstieg(&anfrage)).await
+    }
+
     /// Finder (Strg+K): Elemente aller Ebenen, Bausteine und Dateien zu einem Suchtext.
     ///
     /// # Errors

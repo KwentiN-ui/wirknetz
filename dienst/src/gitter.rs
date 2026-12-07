@@ -37,6 +37,7 @@ type Zellen<K> = HashMap<K, Vec<Option<Gitterzelle>>>;
 /// Die Punkte als Spalten und je Größe und Auswahl die Zellen der Punkte.
 fn zellen_der_punkte(
     m: &wirknetz_kern::Modell,
+    struktur: &wirknetz_kern::Struktur<'_>,
     text: &str,
 ) -> (
     Vec<Gitterpunkt>,
@@ -49,6 +50,7 @@ fn zellen_der_punkte(
     let mut punkte = Vec::with_capacity(n);
     for (i, p) in m.punkte().iter().enumerate() {
         let paare = m.punktpaare(i);
+        let rollen = struktur.rollen(p, &[]).ok();
         punkte.push(Gitterpunkt {
             name: PunktName::neu(p.name()),
             zeile: paare.first().map_or(0, |q| q.paar.zeile),
@@ -59,6 +61,8 @@ fn zellen_der_punkte(
                 zeile: paar.wert.zeile,
                 spalte: paar.wert.spalte,
                 ausserhalb: false,
+                folge: false,
+                modellwert: None,
             };
             match paar.eintrag {
                 Punkteintrag::Wert(g) => {
@@ -69,6 +73,8 @@ fn zellen_der_punkte(
                     zelle.ausserhalb = wert
                         .zip(m.groesse(g).and_then(wirknetz_kern::Groesse::bereich))
                         .is_some_and(|(w, b)| w < b.untere() || w > b.obere());
+                    zelle.folge = rollen.as_ref().and_then(|r| r.rolle(g))
+                        == Some(wirknetz_kern::Punktrolle::Folge);
                     if let Some(z) = werte.entry(g).or_insert_with(|| vec![None; n]).get_mut(i) {
                         *z = Some(zelle);
                     }
@@ -107,7 +113,8 @@ impl Bestand {
         let text = datei.text().map(AsRef::as_ref).unwrap_or_default();
         let rechenstand = self.rechenstand(&anfrage.datei.modell());
         let n = m.punkte().len();
-        let (punkte, mut werte, mut wahlen) = zellen_der_punkte(m, text);
+        let (punkte, mut werte, mut wahlen) = zellen_der_punkte(m, geladen.struktur(), text);
+        self.modellwerte(&anfrage.datei.modell(), m, &mut werte);
 
         let alle = m.groessen().len() + m.auswahlen().len();
         let klein = alle <= GITTER_ALLE_BIS;
@@ -177,5 +184,78 @@ impl Bestand {
             weitere: alle.saturating_sub(gezeigt),
             kataloge,
         })
+    }
+}
+
+/// Relative Abweichung, ab der ein Wert im Punkt dem Modell widerspricht: Gerechnete Werte
+/// stehen mit sechs gültigen Stellen im Text, das darf nicht als Widerspruch gelten.
+const WIDERSPRUCH_AB: f64 = 1e-4;
+
+/// Zeit, die das Gitter höchstens für die Modellwerte der Punkte rechnet; was dann fehlt,
+/// bleibt ohne Prüfung.
+const MODELLWERTE_FRIST: std::time::Duration = std::time::Duration::from_millis(400);
+
+impl Bestand {
+    /// Je Punkt mit Folgen: die Frage „Eingänge bekannt, Folgen gesucht“ rechnen und bei
+    /// jeder Folge, deren Wert im Punkt davon abweicht, den Wert des Modells eintragen.
+    fn modellwerte(
+        &self,
+        modell: &protokoll::ModellName,
+        m: &wirknetz_kern::Modell,
+        werte: &mut Zellen<wirknetz_kern::GroesseId>,
+    ) {
+        let beginn = std::time::Instant::now();
+        for (i, p) in m.punkte().iter().enumerate() {
+            if beginn.elapsed() > MODELLWERTE_FRIST {
+                return;
+            }
+            let folgen: Vec<wirknetz_kern::GroesseId> = p
+                .werte()
+                .iter()
+                .map(|(g, _)| *g)
+                .filter(|g| {
+                    werte
+                        .get(g)
+                        .and_then(|z| z.get(i))
+                        .is_some_and(|z| z.as_ref().is_some_and(|z| z.folge))
+                })
+                .collect();
+            if folgen.is_empty() {
+                continue;
+            }
+            let mut frage = protokoll::Frage::leer(modell.clone());
+            frage.start = Some(PunktName::neu(p.name()));
+            for (g, w) in p.werte() {
+                let Some(name) = groesse_info(m, *g).map(|x| x.name) else {
+                    continue;
+                };
+                let rolle = if folgen.contains(g) {
+                    protokoll::Rolle::Gesucht
+                } else {
+                    protokoll::Rolle::Bekannt(format!("{w}"))
+                };
+                frage.groessen.push(protokoll::Eintrag {
+                    groesse: name,
+                    rolle,
+                });
+            }
+            let Ok(antwort) = self.frage(&frage) else {
+                continue;
+            };
+            for e in antwort.mit_zahl() {
+                let Some(g) = m.groesse_id(e.gesucht.als_str()) else {
+                    continue;
+                };
+                let Some(im_punkt) = p.wert(g) else {
+                    continue;
+                };
+                let massstab = e.wert.abs().max(im_punkt.abs()).max(f64::MIN_POSITIVE);
+                if (e.wert - im_punkt).abs() / massstab > WIDERSPRUCH_AB
+                    && let Some(Some(z)) = werte.get_mut(&g).and_then(|z| z.get_mut(i))
+                {
+                    z.modellwert = Some(e.wert);
+                }
+            }
+        }
     }
 }

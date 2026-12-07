@@ -38,6 +38,16 @@ fn anzeige(text: &str) -> String {
     }
 }
 
+/// Eine Zahl ohne angehängte Nullen hinter dem Komma (`6.000` wird `6`, `20.10` wird
+/// `20.1`); mit Exponent bleibt sie, wie sie ist.
+fn ohne_nullen(text: &str) -> String {
+    if text.contains('.') && !text.contains(['e', 'E']) {
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Ob die Zeile zum Filter passt (Beschreibung, Formelzeichen, Einheit, Gruppe).
 fn passt(z: &Gitterzeile, filter: &str) -> bool {
     let f = filter.trim().to_lowercase();
@@ -93,6 +103,47 @@ fn nachbar(von: &web_sys::Element, spalte: usize, vor: bool) -> Option<web_sys::
             return f.dyn_into::<web_sys::HtmlElement>().ok();
         }
     }
+}
+
+/// Das Feld derselben Zeile in der Spalte daneben.
+fn daneben(von: &web_sys::Element, spalte: usize, rechts: bool) -> Option<web_sys::HtmlElement> {
+    use web_sys::wasm_bindgen::JsCast as _;
+    let ziel = if rechts {
+        spalte.checked_add(1)?
+    } else {
+        spalte.checked_sub(1)?
+    };
+    let zeile = von.closest("tr").ok()??;
+    zeile
+        .query_selector(&format!("[data-spalte=\"{ziel}\"]"))
+        .ok()??
+        .dyn_into::<web_sys::HtmlElement>()
+        .ok()
+}
+
+/// Tooltip einer Zelle: Bereich, Rolle, Widerspruch, Stelle im Text.
+fn zellentitel(
+    ausserhalb: bool,
+    folge: bool,
+    modellwert: Option<f64>,
+    stelle: Option<&str>,
+) -> String {
+    let mut teile = Vec::new();
+    if ausserhalb {
+        teile.push("Außerhalb des Bereichs der Größe".to_owned());
+    }
+    if let Some(w) = modellwert {
+        teile.push(format!(
+            "Widerspricht dem Modell: Aus den Eingängen des Punkts folgt {}",
+            anzeige(&crate::format::zahl(w))
+        ));
+    } else if folge {
+        teile.push("Folgt sonst aus dem Modell (taugt als Startwert)".to_owned());
+    }
+    if let Some(s) = stelle {
+        teile.push(s.to_owned());
+    }
+    teile.join("; ")
 }
 
 /// Die Ansicht „Punkte“: Werkzeugzeile, Gitter, Rückmeldung.
@@ -402,6 +453,8 @@ fn Gittertabelle(
                 .into_any()
             }
         };
+        let zeile_folgt = z.zellen.iter().flatten().any(|c| c.folge);
+        let zeile_nur_folge = zeile_folgt && z.zellen.iter().flatten().all(|c| c.folge);
         let zellen = (0..n)
             .map(|i| {
                 let zelle = z.zellen.get(i).cloned().flatten();
@@ -411,6 +464,11 @@ fn Gittertabelle(
                 let titel_code = zelle.as_ref().map(|c| format!("Zeile {}, Spalte {}; Doppelklick zeigt den Code", c.zeile, c.spalte));
                 let sprung = zelle.as_ref().map(|c| c.zeile);
                 let ausserhalb = zelle.as_ref().is_some_and(|c| c.ausserhalb);
+                let folge = zelle.as_ref().is_some_and(|c| c.folge);
+                let modellwert = zelle.as_ref().and_then(|c| c.modellwert);
+                // Leere Zelle einer Zeile, die in einem anderen Punkt Folge ist: beim
+                // Eintragen sagen, dass der Wert sonst aus dem Modell folgt.
+                let folge_sonst = zelle.is_none() && zeile_folgt;
                 let fuehre = move |befehl: Befehl, text: &str| {
                     if let Some(b) = bearbeiten {
                         b.fuehre_in(datei.get_untracked(), befehl, text);
@@ -422,8 +480,8 @@ fn Gittertabelle(
                         let groesse = g.name.to_string();
                         let alt2 = alt.clone();
                         view! {
-                            <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb data-zelle=schluessel.clone() data-spalte=i
-                                title=if ausserhalb { "Außerhalb des Bereichs der Größe".to_owned() } else { titel_code.clone().unwrap_or_default() }
+                            <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb class:folge=folge class:widerspricht=modellwert.is_some() data-zelle=schluessel.clone() data-spalte=i
+                                title=zellentitel(ausserhalb, folge || folge_sonst, modellwert, titel_code.as_deref())
                                 prop:value=alt.clone()
                                 on:focus=move |_| fokus.0.set_value(Some(s_fokus.clone()))
                                 on:change=move |ev| {
@@ -454,6 +512,21 @@ fn Gittertabelle(
                                         "Escape" => {
                                             e.set_value(&alt);
                                             let _ = e.blur();
+                                        }
+                                        // Links und rechts am Rand des Texts: in die Spalte daneben.
+                                        "ArrowLeft" | "ArrowRight" => {
+                                            let rechts = ev.key() == "ArrowRight";
+                                            let laenge = u32::try_from(e.value().encode_utf16().count()).unwrap_or(u32::MAX);
+                                            let marke = e.selection_start().ok().flatten();
+                                            let ende = e.selection_end().ok().flatten();
+                                            let am_rand = marke == ende
+                                                && if rechts { marke == Some(laenge) } else { marke == Some(0) };
+                                            if am_rand
+                                                && let Some(f) = daneben(&e, i, rechts)
+                                            {
+                                                ev.prevent_default();
+                                                let _ = f.focus();
+                                            }
                                         }
                                         // Rückgängig gehört den Ständen, nie dem Feld: Das
                                         // eigene Rückgängig des Browsers liefe an der Datei
@@ -514,13 +587,18 @@ fn Gittertabelle(
                         .into_any()
                     }
                 };
-                view! { <td class="gitter-zelle" class:leer=zelle.is_none()>{feld}</td> }
+                let modell_text = modellwert.map(|w| view! {
+                    <span class="gitter-modellwert" data-modellwert title="Der Punkt ist hier überbestimmt: Aus seinen Eingängen ergibt das Modell diesen Wert. Der Punkt bleibt, wie er ist.">
+                        {format!("Modell: {}", anzeige(&crate::format::zahl(w)))}
+                    </span>
+                });
+                view! { <td class="gitter-zelle" class:leer=zelle.is_none() class:folge=folge>{feld}{modell_text}</td> }
             })
             .collect_view();
         let wv = wahlwert.clone();
         koerper.push(
             view! {
-                <tr class="gitter-zeile" class:verborgen=move || !sichtbar.get() class:gewaehlt=move || gewaehlt.get() data-gitter-zeile=z.art.name().to_owned()>
+                <tr class="gitter-zeile" class:verborgen=move || !sichtbar.get() class:gewaehlt=move || gewaehlt.get() class:folgt=zeile_nur_folge data-gitter-zeile=z.art.name().to_owned()>
                     <th class="gitter-groesse" title="Klick wählt die Größe in Ebene und Code" on:click=move |_| gehe(vec![(ELEMENT, Some(wv.clone()))])>{kopfzelle}</th>
                     {zellen}
                 </tr>
@@ -585,7 +663,10 @@ fn Gittertabelle(
         .kataloge
         .iter()
         .cloned()
-        .map(|katalog| view! { <Katalogtabelle katalog datei/> })
+        .map(|katalog| {
+            let erster_punkt = gitter.punkte.first().map(|p| p.name.to_string());
+            view! { <Katalogtabelle katalog datei erster_punkt/> }
+        })
         .collect_view();
     view! {
         <div class="gitter-inhalt" data-gitter-inhalt>
@@ -645,7 +726,12 @@ fn merke_katalog_zu(schluessel: &str, zu: bool) {
 
 /// Ein Katalog als Tabelle (Teil D): nur lesen; eine Zeile lässt sich für die Frage wählen.
 #[component]
-fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> impl IntoView {
+fn Katalogtabelle(
+    katalog: protokoll::Gitterkatalog,
+    datei: Memo<DateiPfad>,
+    /// Der erste Punkt: Aus Bauen in eine leere Frage nimmt die Wahl seine Eingänge mit.
+    erster_punkt: Option<String>,
+) -> impl IntoView {
     let abfrage = use_query_map();
     let navigate = StoredValue::new(use_navigate());
     let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
@@ -654,6 +740,63 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
     let Some(tabelle) = katalog.auswahl.katalog else {
         return ().into_any();
     };
+    // P5: Steht in Fragen eine Frage, rechnet die Tabelle sie je Zeile (nur aufgeklappt);
+    // bis die neuen Zahlen da sind, stehen die alten grau.
+    let ergebnis = Zeilenergebnis(RwSignal::new(None));
+    let ergebnis_rechnet = RwSignal::new(false);
+    let ergebnis_offen = RwSignal::new(true);
+    {
+        let werkstand = use_context::<Werkstand>();
+        let auswahl = katalog.auswahl.name.clone();
+        let schluessel = Memo::new(move |_| {
+            let in_fragen = vorwahl.is_some_and(|v| v.0.get() == Vorwahl::Fragen);
+            let modell = datei.with(DateiPfad::modell);
+            let mut f = abfrage.with(|q| api::frage_aus(&modell, q));
+            // Die Wahl dieses Katalogs ändert die Zahlen je Zeile nicht.
+            f.wahlen.retain(|w| w.auswahl != auswahl);
+            (in_fragen && f.sucht_etwas()).then_some(f)
+        });
+        let auswahl = katalog.auswahl.name.clone();
+        let auftrag = StoredValue::new(0_u32);
+        Effect::new(move |_| {
+            let f = schluessel.get();
+            let offen = ergebnis_offen.get();
+            if let Some(w) = werkstand {
+                w.stand.track();
+            }
+            auftrag.update_value(|a| *a += 1);
+            let Some(mut f) = f.filter(|_| offen) else {
+                ergebnis.0.set(None);
+                ergebnis_rechnet.set(false);
+                return;
+            };
+            // Mit der gewählten Zeile der Adresse, damit der Verlauf dort beginnt.
+            if let Some(w) = abfrage.with_untracked(|q| {
+                api::frage_aus(&datei.with_untracked(DateiPfad::modell), q)
+                    .wahlen
+                    .into_iter()
+                    .find(|w| w.auswahl == auswahl)
+            }) {
+                f.waehle(w);
+            }
+            let nr = auftrag.get_value();
+            ergebnis_rechnet.set(true);
+            let auswahl = auswahl.clone();
+            leptos::task::spawn_local(async move {
+                let antwort =
+                    api::wahlverlauf_rechnen(protokoll::WahlverlaufAnfrage { frage: f, auswahl })
+                        .await;
+                if auftrag.try_get_value() != Some(nr) {
+                    return;
+                }
+                let _ = ergebnis.0.try_set(match antwort {
+                    Ok(Ok(a)) => Some(a),
+                    _ => None,
+                });
+                let _ = ergebnis_rechnet.try_set(false);
+            });
+        });
+    }
     // Gewählt ist die Zeile, die die Frage in der Adresse nennt.
     let gewaehlt = {
         let name = name.clone();
@@ -704,9 +847,10 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
             let zeile = z.name.to_string();
             let werte = spalten_text
                 .iter()
-                .map(|s| view! { <td class="gitter-katalog-wert">{s.get(i).map(|t| anzeige(t)).unwrap_or_default()}</td> })
+                .map(|s| view! { <td class="gitter-katalog-wert">{s.get(i).map(|t| anzeige(&ohne_nullen(t))).unwrap_or_default()}</td> })
                 .collect_view();
             let (n1, z1, z2) = (name.clone(), zeile.clone(), zeile.clone());
+            let erster = erster_punkt.clone();
             let waehle = move |_| {
                 let q = mit_wahl(&abfrage.get_untracked(), &n1, &z1);
                 let mut q = q;
@@ -714,6 +858,12 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
                 // in die Frage.
                 if vorwahl.is_none_or(|v| v.0.get_untracked() != Vorwahl::Fragen) {
                     q.remove("ansicht");
+                    // P6: Eine leere Frage bekommt die Eingänge des ersten Punkts dazu.
+                    let modell = datei.with_untracked(DateiPfad::modell);
+                    let leer = api::frage_aus(&modell, &q).groessen.is_empty();
+                    if leer && let Some(p) = &erster {
+                        q.insert(UEBERNEHMEN_SCHLUESSEL, p.clone());
+                    }
                 }
                 if let Some(f) = frage_neu {
                     let _ = f.wartet.try_set(true);
@@ -725,9 +875,12 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
                 <tr data-katalog-zeile=zeile.clone() class:gewaehlt=move || gewaehlt.get().as_deref() == Some(z2.as_str())>
                     <th class="gitter-katalog-name"><code>{zeile.clone()}</code></th>
                     {werte}
+                    {ergebniszellen(ergebnis.0, zeile.clone())}
                     <td>
                         <button type="button" class="leise" data-katalog-wahl=zeile.clone()
-                            title="Diese Zeile in der Frage wählen" on:click=waehle>"für die Frage"</button>
+                            title="Diese Zeile in der Frage wählen" on:click=waehle>
+                            {move || if vorwahl.is_some_and(|v| v.0.get() == Vorwahl::Fragen) { "für die Frage" } else { "in Fragen wählen" }}
+                        </button>
                     </td>
                 </tr>
             }
@@ -754,18 +907,115 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
         zu.set(!offen);
         schluessel.with_value(|k| merke_katalog_zu(k, !offen));
     };
+    Effect::new(move |_| ergebnis_offen.set(!zu.get()));
+    let ergebnis = ergebnis.0;
+    let rechnet = ergebnis_rechnet;
+    // Kopf der Ergebnisspalten: die gesuchten Größen, dann die Nachweise.
+    let ergebniskopf = move || {
+        ergebnis.with(|e| {
+            let e = e.as_ref()?;
+            let groessen = e
+                .gesucht
+                .iter()
+                .map(|g| {
+                    let info = e.verzeichnis.groesse(g);
+                    let beschreibung = info.map(|i| i.beschreibung.clone()).unwrap_or_default();
+                    let einheit = info
+                        .map(|i| crate::format::einheit_schoen(&i.einheit))
+                        .filter(|t| !t.is_empty() && t != "1")
+                        .map(|t| format!(" [{t}]"))
+                        .unwrap_or_default();
+                    view! {
+                        <th class="gitter-katalog-spalte katalog-ergebnis" title="gesucht in der Frage">
+                            <span class="gitter-beschreibung">{beschreibung}</span>" "<code>{g.to_string()}</code>
+                            <span class="gitter-einheit">{einheit}</span>
+                        </th>
+                    }
+                })
+                .collect_view();
+            let nachweise = e
+                .nachweise
+                .iter()
+                .map(|b| view! { <th class="gitter-katalog-spalte katalog-ergebnis" title="Nachweis: Auslastung">{format!("Nachweis {}", b.name())}</th> })
+                .collect_view();
+            Some(view! { {groessen}{nachweise} })
+        })
+    };
     view! {
         <details class="gitter-katalog" data-gitter-katalog=name.clone() prop:open=move || !zu.get() on:toggle=umgeklappt>
-            <summary><h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span></h3></summary>
+            <summary><h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span>
+                <span class="rest katalog-rechnet" class:sichtbar=move || rechnet.get() data-katalog-rechnet>" · rechnet die Frage je Zeile …"</span>
+            </h3></summary>
             <div class="gitter-rahmen">
-                <table class="gitter-tabelle">
-                    <thead><tr><th class="gitter-ecke">"Zeile"</th>{kopf}<th></th></tr></thead>
+                <table class="gitter-tabelle" class:veraltet=move || rechnet.get()>
+                    <thead><tr><th class="gitter-ecke">"Zeile"</th>{kopf}{ergebniskopf}<th></th></tr></thead>
                     <tbody>{koerper}</tbody>
                 </table>
             </div>
         </details>
     }
     .into_any()
+}
+
+/// Ergebnis der Frage je Zeile eines Katalogs (P5).
+#[derive(Clone, Copy)]
+struct Zeilenergebnis(RwSignal<Option<protokoll::WahlverlaufAntwort>>);
+
+/// Die Zellen der Ergebnisspalten einer Katalogzeile.
+fn ergebniszellen(
+    ergebnis: RwSignal<Option<protokoll::WahlverlaufAntwort>>,
+    zeile: String,
+) -> impl IntoView {
+    move || {
+        ergebnis.with(|e| {
+            let e = e.as_ref()?;
+            let n = e.gesucht.len() + e.nachweise.len();
+            let punkt = e.punkte.iter().find(|p| p.zeile.als_str() == zeile);
+            let stand = match punkt.map(|p| &p.stand) {
+                Some(Ok(s)) => s,
+                Some(Err(f)) => {
+                    let grund = f.to_string();
+                    return Some(
+                        (0..n)
+                            .map(|_| view! { <td class="gitter-katalog-wert katalog-ergebnis ohne" title=grund.clone()>"–"</td> })
+                            .collect_view()
+                            .into_any(),
+                    );
+                }
+                None => {
+                    return Some(
+                        (0..n)
+                            .map(|_| view! { <td class="gitter-katalog-wert katalog-ergebnis ohne" title="nicht gerechnet (zu weit von der gewählten Zeile)"></td> })
+                            .collect_view()
+                            .into_any(),
+                    );
+                }
+            };
+            let werte = stand
+                .werte
+                .iter()
+                .map(|w| view! { <td class="gitter-katalog-wert katalog-ergebnis">{anzeige(&ohne_nullen(&crate::format::zahl(*w)))}</td> })
+                .collect_view();
+            let nachweise = stand
+                .nachweise
+                .iter()
+                .map(|w| {
+                    let (text, verletzt) = match *w {
+                        protokoll::Nachweiswert::Auslastung(a) => {
+                            (format!("{} %", anzeige(&crate::format::zahl(a * 100.0))), a > 1.0)
+                        }
+                        protokoll::Nachweiswert::Abstand(d) => (anzeige(&crate::format::zahl(d)), d < 0.0),
+                        protokoll::Nachweiswert::NichtBewertbar => ("–".to_owned(), false),
+                    };
+                    view! {
+                        <td class="gitter-katalog-wert katalog-ergebnis" class:verletzt=verletzt
+                            title=if verletzt { "Nachweis verletzt" } else { "Nachweis erfüllt" }>{text}</td>
+                    }
+                })
+                .collect_view();
+            Some(view! { {werte}{nachweise} }.into_any())
+        })
+    }
 }
 
 /// Ein gelöster Wert als Text für den Punkt: auf sechs gültige Stellen, sehr kleine und

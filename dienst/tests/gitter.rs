@@ -177,3 +177,69 @@ fn als_punkt_speichern_legt_an_und_ueberschreibt() {
     );
     assert_eq!(gitter(&ord).punkte.len(), 3);
 }
+
+fn ordner_mit(text: &str) -> Ordner {
+    Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(Speicher::default()),
+    )
+}
+
+/// Scheibe 5, G7: Ein Wert, der im Punkt aus den übrigen folgt, ist als Folge markiert;
+/// widerspricht er dem Modell, trägt die Zelle den Wert des Modells.
+#[test]
+fn folge_und_widerspruch_im_gitter() {
+    let ord = ordner_mit(
+        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npunkt Passt: F = 500, A = 10, sig = 50\npunkt Falsch: F = 500, A = 10, sig = 60\n",
+    );
+    let g = gitter(&ord);
+    let sig = g.zeilen.iter().find(|z| z.art.name() == "sig").unwrap();
+    let passt = sig.zellen[0].as_ref().unwrap();
+    let falsch = sig.zellen[1].as_ref().unwrap();
+    assert!(passt.folge && falsch.folge);
+    assert_eq!(passt.modellwert, None);
+    assert!((falsch.modellwert.unwrap() - 50.0).abs() < 1e-9);
+    let f = g.zeilen.iter().find(|z| z.art.name() == "F").unwrap();
+    assert!(!f.zellen[0].as_ref().unwrap().folge);
+}
+
+/// Scheibe 5, H6: Vorschläge je Punkt und je Nachweis; ohne Punkt sagt der Einstieg, was
+/// fehlt.
+#[test]
+fn einstieg_schlaegt_fragen_vor() {
+    let ord = ordner_mit(
+        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npunkt Entwurf: F = 500, A = 10, sig_zul = 100\n",
+    );
+    let e = ord
+        .bestand()
+        .einstieg(&protokoll::FragenAnfrage { datei: p("m.wn") })
+        .unwrap();
+    let titel: Vec<&str> = e.vorschlaege.iter().map(|v| v.titel.as_str()).collect();
+    assert_eq!(
+        titel,
+        [
+            "Was folgt am Punkt Entwurf?",
+            "Hält Nachweis Haelt am Punkt Entwurf?"
+        ]
+    );
+    let erste = &e.vorschlaege[0].abfrage;
+    assert!(erste.contains(&("gesucht".to_owned(), "sig".to_owned())));
+    assert!(erste.contains(&("start".to_owned(), "Entwurf".to_owned())));
+    assert!(
+        e.vorschlaege[1]
+            .abfrage
+            .contains(&("nachweis".to_owned(), "Haelt".to_owned()))
+    );
+    assert_eq!(e.luecke, None);
+
+    let ohne = ordner_mit("groesse F [N] \"Kraft\"\n");
+    let e = ohne
+        .bestand()
+        .einstieg(&protokoll::FragenAnfrage { datei: p("m.wn") })
+        .unwrap();
+    assert!(e.vorschlaege.is_empty());
+    assert_eq!(
+        e.luecke,
+        Some(protokoll::Einstiegsluecke::KeinPunktKeinNachweis)
+    );
+}

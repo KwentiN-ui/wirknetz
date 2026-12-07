@@ -108,6 +108,33 @@ fn adresse_fuer(datei: &DateiPfad, f: &GespeicherteFrage, jetzt: &ParamsMap) -> 
     crate::werkbank::werkbank_adresse(datei, &q, Vorwahl::Fragen)
 }
 
+/// Öffnet einen Vorschlag des Einstiegs: seine Paare in die Adresse, nichts gespeichert;
+/// die Tabelle der Frage baut neu auf.
+fn oeffne_vorschlag(
+    navigate: &impl Fn(&str, NavigateOptions),
+    neu: Option<FrageNeu>,
+    datei: &DateiPfad,
+    v: &protokoll::Fragevorschlag,
+    jetzt: &ParamsMap,
+) {
+    let mut q = ParamsMap::new();
+    for (k, w) in alle_paare(jetzt) {
+        if !fragepaar(&k) && k != GESPEICHERT_SCHLUESSEL {
+            q.insert(k, w);
+        }
+    }
+    for (k, w) in &v.abfrage {
+        q.insert(k.clone(), w.clone());
+    }
+    if let Some(neu) = neu {
+        neu.wartet.set(jetzt.get_str("vorwahl") != Some("bauen"));
+    }
+    navigate(
+        &crate::werkbank::werkbank_adresse(datei, &q, Vorwahl::Fragen),
+        NavigateOptions::default(),
+    );
+}
+
 /// Öffnet die gespeicherte Frage: Adresse schreiben und, wenn sich die Frage damit ändert,
 /// die Tabelle neu aufbauen.
 fn oeffne(
@@ -308,6 +335,55 @@ pub(crate) fn FrageKopf() -> impl IntoView {
             );
         }
     };
+    // Ohne gespeicherte Frage: Vorschläge aus Punkten und Nachweisen (H6), nur geholt,
+    // wenn sie zu sehen sind, und neu bei jedem Stand.
+    let vorschlaege = RwSignal::new(None::<protokoll::Einstieg>);
+    {
+        let werkstand = use_context::<Werkstand>();
+        let auftrag = StoredValue::new(0_u32);
+        Effect::new(move |_| {
+            let zeigen = leer.get() && fragen.with(Vec::is_empty);
+            let d = datei.get();
+            if let Some(w) = werkstand {
+                w.stand.track();
+            }
+            if !zeigen {
+                return;
+            }
+            auftrag.update_value(|a| *a += 1);
+            let nr = auftrag.get_value();
+            leptos::task::spawn_local(async move {
+                if let Ok(Ok(e)) = api::einstieg_holen(FragenAnfrage { datei: d }).await
+                    && auftrag.try_get_value() == Some(nr)
+                {
+                    let _ = vorschlaege.try_set(Some(e));
+                }
+            });
+        });
+    }
+    let vorschlag_oeffnen = {
+        let navigate = navigate.clone();
+        move |v: protokoll::Fragevorschlag| {
+            oeffne_vorschlag(
+                &navigate,
+                frage_neu,
+                &datei.get_untracked(),
+                &v,
+                &abfrage.get_untracked(),
+            );
+        }
+    };
+    let zu_den_punkten = {
+        let navigate = navigate.clone();
+        move |_| {
+            let mut q = abfrage.get_untracked();
+            q.insert("ansicht".to_owned(), "punkte".to_owned());
+            navigate(
+                &crate::werkbank::werkbank_adresse(&datei.get_untracked(), &q, Vorwahl::Fragen),
+                NavigateOptions::default(),
+            );
+        }
+    };
     let nachricht = move || {
         let b = bearbeiten?;
         b.nachricht.get().map(|n| {
@@ -413,6 +489,47 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                         <p class="rest">"… oder unten eine eigene Frage stellen."</p>
                     </div>
                 }
+            })}
+            {move || (offen.get().is_none() && leer.get() && fragen.with(Vec::is_empty)).then(|| {
+                let e = vorschlaege.get()?;
+                let oeffnen = vorschlag_oeffnen.clone();
+                let zu_den_punkten = zu_den_punkten.clone();
+                Some(match e.luecke {
+                    Some(luecke) => {
+                        let satz = match luecke {
+                            protokoll::Einstiegsluecke::KeinPunkt => "Für Vorschläge fehlt ein Punkt: Werte, an denen das Modell gerechnet wird.",
+                            protokoll::Einstiegsluecke::KeinPunktKeinNachweis => "Für Vorschläge fehlt ein Punkt (Werte, an denen das Modell gerechnet wird); Nachweise hat es auch noch keine.",
+                        };
+                        view! {
+                            <div class="frage-einstieg" data-frage-einstieg="luecke">
+                                <p class="rest">{satz}" "
+                                    <button type="button" data-einstieg-knopf="punkte" on:click=zu_den_punkten>"zu den Punkten"</button>
+                                </p>
+                            </div>
+                        }.into_any()
+                    }
+                    None if e.vorschlaege.is_empty() => ().into_any(),
+                    None => view! {
+                        <div class="frage-einstieg" data-frage-einstieg="vorschlaege">
+                            <p class="einstieg-titel">"Was kann ich dieses Modell fragen?"</p>
+                            <ul>
+                                {e.vorschlaege.into_iter().map(|v| {
+                                    let oeffnen = oeffnen.clone();
+                                    let v2 = v.clone();
+                                    view! {
+                                        <li>
+                                            <button type="button" data-frage-vorschlag=v.titel.clone() title="Stellt diese Frage; gespeichert wird nichts" on:click=move |_| oeffnen(v2.clone())>
+                                                {v.titel.clone()}
+                                            </button>
+                                            <span class="rest">{format!(" {}", v.erklaerung)}</span>
+                                        </li>
+                                    }
+                                }).collect_view()}
+                            </ul>
+                            <p class="rest">"… oder unten eine eigene Frage stellen."</p>
+                        </div>
+                    }.into_any(),
+                })
             })}
             {nachricht}
         </div>
