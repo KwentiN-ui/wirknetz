@@ -717,3 +717,5 @@ button.chip { cursor: pointer; }
 .ebene-nachricht button.vorschlag { background: #fff; border: 1px solid currentColor; border-radius: 3px; padding: 0.05rem 0.4rem; white-space: nowrap; }
 .ebene-legende { min-height: 1.6rem; }
 .ebene-svg text.ohne-beschreibung { fill: #b9770e; font-weight: 700; font-size: 11px; }
+.ebene-svg polyline.kante.leuchtet { stroke: #1f6fd1; stroke-width: 3; opacity: 1; }
+.ebene-svg text.ohne-beschreibung { font-size: 15px; }

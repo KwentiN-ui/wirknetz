@@ -109,20 +109,20 @@ async function nachricht(p, klasse = '') {
   schritt = 'S2-4 Linie von F nach A zieht einen Block';
   await ruhig(p);
   await ziehe(p, await anfasser(p, 'groesse:F'), await mitte(await knoten(p, 'groesse:A')));
-  await warteDatei(/block Zusammenhang: abhaengig F, A/);
-  await knoten(p, 'block:Zusammenhang');
+  await warteDatei(/block Zusammenhang F A: abhaengig F, A/);
+  await knoten(p, 'block:Zusammenhang F A');
   await bild(p, 'block_gezogen');
 
   schritt = 'S2-5 Linie von sig zum Block hängt sig an';
   await ruhig(p);
-  await ziehe(p, await anfasser(p, 'groesse:sig'), await mitte(await knoten(p, 'block:Zusammenhang')));
+  await ziehe(p, await anfasser(p, 'groesse:sig'), await mitte(await knoten(p, 'block:Zusammenhang F A')));
   await warteDatei(/abhaengig F, A, sig/);
 
   schritt = 'S2-6 Leiter: Waage, Seite wechseln, Formel';
   await ruhig(p);
-  await (await knoten(p, 'block:Zusammenhang')).click();
+  await (await knoten(p, 'block:Zusammenhang F A')).click();
   await p.locator('[data-bearbeiten=block] [data-stufe="1"]').click();
-  await warteDatei(/block Zusammenhang: waage F \| A, sig/);
+  await warteDatei(/block Zusammenhang F A: waage F \| A, sig/);
   await ruhig(p);
   await p.locator('[data-bearbeiten=block] [data-waage=A]').click();
   await warteDatei(/waage F, A \| sig/);
@@ -130,7 +130,7 @@ async function nachricht(p, klasse = '') {
   await p.locator('[data-bearbeiten=block] [data-stufe="3"]').click();
   await p.locator('[data-bearbeiten=block] [data-feld=formel]').fill('F = sig*A');
   await p.locator('[data-bearbeiten=block] [data-feld=formel]').press('Enter');
-  await warteDatei(/block Zusammenhang: F = sig\*A/);
+  await warteDatei(/block Zusammenhang F A: F = sig\*A/);
 
   schritt = 'S2-7 Umbenennen in den Eigenschaften';
   await ruhig(p);

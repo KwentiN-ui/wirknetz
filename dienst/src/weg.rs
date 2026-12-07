@@ -199,13 +199,14 @@ fn gaenge_waagrecht(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
 }
 
 /// Abstand zweier senkrechter Stücke im selben Gang, damit sie getrennt zu sehen sind.
-const GETRENNT: f64 = 3.0;
+const GETRENNT: f64 = 8.0;
 
 /// Je Verbindung (Kästen `a`, `b`) die Zwischenpunkte; leer für die gerade Linie. Ein Gang
 /// wird bevorzugt, in dem noch kein anderes senkrechtes Stück auf derselben Höhe liegt.
 pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Wegpunkt>> {
     let raster = Raster::neu(kaesten);
     let mut belegt: Vec<(f64, f64, f64)> = Vec::new();
+    let mut belegt_w: Vec<(f64, f64, f64)> = Vec::new();
     kanten
         .iter()
         .map(|&(a, b)| {
@@ -240,10 +241,25 @@ pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Weg
             }
             // Von Hand gelegt: senkrecht hinaus, waagrecht im Gang, senkrecht hinein.
             let zug_w = |y: f64| [von, (von.0, y), (nach.0, y), nach];
-            if let Some(y) = gaenge_waagrecht(ka, kb)
-                .into_iter()
-                .find(|&y| raster.frei(&zug_w(y), a, b))
+            let (x0, x1) = (von.0.min(nach.0), von.0.max(nach.0));
+            let frei_w = |y: f64| {
+                !belegt_w
+                    .iter()
+                    .any(|&(uy, u0, u1)| (uy - y).abs() < GETRENNT && u0 <= x1 && x0 <= u1)
+            };
+            let waagrecht = gaenge_waagrecht(ka, kb);
+            if let Some(y) = waagrecht
+                .iter()
+                .copied()
+                .find(|&y| frei_w(y) && raster.frei(&zug_w(y), a, b))
+                .or_else(|| {
+                    waagrecht
+                        .iter()
+                        .copied()
+                        .find(|&y| raster.frei(&zug_w(y), a, b))
+                })
             {
+                belegt_w.push((y, x0, x1));
                 return vec![Wegpunkt { x: von.0, y }, Wegpunkt { x: nach.0, y }];
             }
             // Kein freier Weg: lieber gerade als ein Umweg durch Kästen.

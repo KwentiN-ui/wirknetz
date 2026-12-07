@@ -179,13 +179,13 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         matches!(erg, Befehlsergebnis::Gespeichert { .. }),
         "{erg:?}"
     );
-    assert!(text(&ord, "m.wn").contains("block Zusammenhang: abhaengig F, F2"));
+    assert!(text(&ord, "m.wn").contains("block Zusammenhang F F2: abhaengig F, F2"));
     befehl(
         &ord,
         "m.wn",
         Ebenenwahl::Oberste,
         Befehl::Verbinden {
-            block: "Zusammenhang".to_owned(),
+            block: "Zusammenhang F F2".to_owned(),
             groesse: "A".to_owned(),
             loesen: false,
         },
@@ -208,7 +208,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         "m.wn",
         Ebenenwahl::Oberste,
         Befehl::Inhalt {
-            block: "Zusammenhang".to_owned(),
+            block: "Zusammenhang F F2".to_owned(),
             stufe: Blockstufe::Staerke(vec![
                 ("F".to_owned(), 1.0),
                 ("F2".to_owned(), -0.5),
@@ -216,7 +216,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
             ]),
         },
     );
-    assert!(text(&ord, "m.wn").contains("block Zusammenhang: staerke F * F2^-0.5 * A^2"));
+    assert!(text(&ord, "m.wn").contains("block Zusammenhang F F2: staerke F * F2^-0.5 * A^2"));
     // Eine Formel mit unbekanntem Namen wird abgelehnt, die Datei bleibt.
     let vorher = text(&ord, "m.wn");
     let erg = befehl(
@@ -224,7 +224,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         "m.wn",
         Ebenenwahl::Oberste,
         Befehl::Inhalt {
-            block: "Zusammenhang".to_owned(),
+            block: "Zusammenhang F F2".to_owned(),
             stufe: Blockstufe::Text("F = gibtsnicht * 2".to_owned()),
         },
     );

@@ -301,14 +301,21 @@ fn eins(
             if groessen.is_empty() {
                 return Err(abgelehnt("Ein Block braucht mindestens eine Größe"));
             }
-            let wunsch = if name.trim().is_empty() {
-                "Zusammenhang"
+            let name = if name.trim().is_empty() {
+                // Vorgabe aus den Größen, damit nicht jeder Block gleich heißt.
+                [
+                    Some(format!("Zusammenhang {}", groessen.join(" "))),
+                    Some("Zusammenhang".to_owned()),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+                .ok_or_else(|| abgelehnt("Kein freier Name für den Block"))?
             } else {
-                name.trim()
+                let wunsch = name.trim();
+                q.freier_name(ebene, Elementart::Block, wunsch)
+                    .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?
             };
-            let name = q
-                .freier_name(ebene, Elementart::Block, wunsch)
-                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?;
             let entwurf = Entwurf::Abhaengigkeit {
                 name: name.clone(),
                 groessen: groessen.clone(),
