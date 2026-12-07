@@ -64,8 +64,8 @@ use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade_in};
 use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
-    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
-    lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
+    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_katalogzeile, ist_schluesselwort,
+    ist_stuetzpunkt, lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
@@ -647,7 +647,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
 /// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
 fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     match normalform(kopf) {
-        "katalog" => !ist_schluesselwort(wort),
+        "katalog" => ist_katalogzeile(wort),
         "faelle" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
         "stufen" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
         "kennlinie" => ist_stuetzpunkt(wort),

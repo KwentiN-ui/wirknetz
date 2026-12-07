@@ -17,8 +17,8 @@ use wirknetz_kern::umbenennen::{Umbenennfehler, benenne_um};
 use wirknetz_kern::verzeichnis::{Auskunft, Sichtbereich, Verzeichnis, Ziel};
 use wirknetz_kern::zeilenname::Zeilennamenfehler;
 use wirknetz_kern::{
-    Belegung, Frageentwurf, LeseUrsache, Modell, Ort, Struktur, lies_modell, lies_modell_alles,
-    wahlverlauf,
+    Belegung, Fehlerart, Frageentwurf, LeseUrsache, Modell, Ort, Struktur, lies_modell,
+    lies_modell_alles, wahlverlauf,
 };
 
 /// Das Testmodell des Test-Threads (Lagerkatalog), mit den Zeilennamen der Praxis und
@@ -565,4 +565,274 @@ fn auskunft_vorschlag_und_korrektur() {
     };
     assert_eq!(text, "\"6204\"");
     assert_eq!(stueck(&vertippt, *stelle), "\"6214\"");
+}
+
+/// Ein Modell, das die Zeile `name` an allen sechs Stellen nennt; `name` so, wie er im
+/// Text steht.
+fn ueberall(name: &str) -> String {
+    let roh = format!(
+        r#"groesse P_r [N] abzudecken "Last"
+groesse C [N] "Tragzahl"
+groesse L10 [1] "Lebensdauer"
+groesse Re [1] "Streckgrenze"
+groesse fz [1] "Zuschlag"
+block Lebensdauer: L10 = (C/P_r)^3
+katalog Lager: C
+    {name}: 13500 # erste Zeile
+    L2: 14800
+auswahl Art: {name}, glatt
+faelle Streckgrenze:
+    wenn Lager ist {name} und Art ist {name}: Re = 640 # Fall
+    sonst: Re = 900
+stufen Zuschlag: fz ueber P_r je Lager
+    je: {name}, L2
+    bis 1000: 1, 1.1
+    sonst: 2, 2.1
+punkt Entwurf: P_r = 2000, Lager = {name}, Art = {name} # Punkt
+
+frage Leben
+    bekannt P_r = 2000
+    gesucht L10
+    wahl Lager = {name}, Art = {name}
+ende
+"#
+    );
+    Quelltext::lies(&roh).formatiert().text
+}
+
+/// Text in Anführungszeichen ist ein Stück: Komma, Doppelpunkt, `#`, `=` und die Wörter
+/// `ist`, `und`, `oder` teilen darin nichts, an keiner der Stellen, die eine Zeile nennen,
+/// und in keinem Befehl.
+#[test]
+fn text_in_anfuehrungszeichen_teilt_nichts() {
+    let quelle = BTreeMap::<String, String>::new();
+    let ziel = |auswahl: &str, name: &str| Ziel::Wert {
+        bereich: Sichtbereich {
+            datei: "m.wn".to_owned(),
+            baustein: None,
+        },
+        auswahl: auswahl.to_owned(),
+        name: name.to_owned(),
+    };
+    let dateien = |text: &str| -> BTreeMap<String, String> {
+        [("m.wn".to_owned(), text.to_owned())].into_iter().collect()
+    };
+    let schlicht = ueberall("L1");
+    for name in [
+        "a, b",
+        "x: y",
+        "#1",
+        "a = b",
+        "M10x1,5",
+        "a ist b und c oder d",
+        "sonst: 1, 2 # x",
+        "wenn Lager ist L2",
+    ] {
+        let text = ueberall(&format!("\"{name}\""));
+        // Lesen: ohne Fehler und ohne Hinweis außer den leisen Bauhinweisen.
+        let q = Quelltext::lies(&text);
+        let mut gelesen = q.modell();
+        assert!(gelesen.fehler.is_empty(), "{name}: {:?}", gelesen.fehler);
+        gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
+        assert!(
+            gelesen.hinweise.is_empty(),
+            "{name}: {:?}",
+            gelesen.hinweise
+        );
+        let m = modell(&q);
+        assert_eq!(zeilen(&m, "Lager"), [name, "L2"]);
+        assert_eq!(zeilen(&m, "Art"), [name, "glatt"]);
+        assert_eq!(wahl(&m, "Entwurf", "Lager").as_deref(), Some(name));
+        assert_eq!(wahl(&m, "Entwurf", "Art").as_deref(), Some(name));
+        // Die Frage wählt die Zeile und ist stellbar; ihr Entwurf nennt sie ohne
+        // Anführungszeichen.
+        let frage = m.frage("Leben").unwrap();
+        assert!(frage.ist_stellbar(), "{name}: {:?}", frage.hindernisse());
+        let entwurf = q.frage_entwurf("Leben").unwrap();
+        assert_eq!(
+            entwurf.wahlen,
+            [
+                ("Lager".to_owned(), name.to_owned()),
+                ("Art".to_owned(), name.to_owned())
+            ]
+        );
+        // Fall und Stufentabelle treffen die Zeile: am Punkt gilt Re = 640 und fz = 2.
+        let (re, fz) = (m.groesse_id("Re").unwrap(), m.groesse_id("fz").unwrap());
+        let struktur = Struktur::neu(&m);
+        let rechenfrage =
+            wirknetz_kern::Frage::neu(vec![m.groesse_id("P_r").unwrap()], vec![re, fz]);
+        let geprueft = struktur.pruefe(&rechenfrage).unwrap();
+        let b = Belegung::aus_punkt(m.punkt("Entwurf").unwrap());
+        let loesung = Ort::neu(&geprueft, &b).unwrap().loese().unwrap();
+        assert!((loesung.wert(re).unwrap() - 640.0).abs() < 1e-9, "{name}");
+        assert!((loesung.wert(fz).unwrap() - 2.0).abs() < 1e-9, "{name}");
+        // Formatieren ändert nichts mehr und ist stabil.
+        assert_eq!(q.formatiert().text, text, "{name}");
+
+        // Das Verzeichnis: die Zeile des Katalogs hat vier Verwendungen (Bedingung,
+        // Kopf `je:`, Punkt, Frage), jede Stelle ist der Name samt Anführungszeichen.
+        let v = Verzeichnis::neu("m.wn", &text, &quelle);
+        let Auskunft::Name(auskunft) = v.auskunft(ort(&text, "Lager = \"", 9)) else {
+            panic!("{name}: Auskunft auf der Zeile im Punkt");
+        };
+        assert_eq!(auskunft.name, name);
+        assert_eq!(auskunft.verwendungen.len(), 4, "{name}");
+        for stelle in auskunft
+            .verwendungen
+            .iter()
+            .chain(auskunft.festlegung.iter())
+        {
+            assert_eq!(stueck(&text, *stelle), format!("\"{name}\""));
+        }
+
+        // Umbenennen hin: derselbe Text; und zurück: der schlichte Text.
+        let hin = benenne_um(&dateien(&schlicht), &ziel("Lager", "L1"), name).unwrap();
+        assert_eq!(hin.dateien[0].stellen.len(), 5, "{name}");
+        let hin = benenne_um(&dateien(&hin.dateien[0].text), &ziel("Art", "L1"), name).unwrap();
+        assert_eq!(hin.dateien[0].stellen.len(), 4, "{name}");
+        let umbenannt = Quelltext::lies(&hin.dateien[0].text).formatiert().text;
+        assert_eq!(umbenannt, text, "{name}");
+        let zurueck = benenne_um(&dateien(&text), &ziel("Lager", name), "L1").unwrap();
+        let zurueck =
+            benenne_um(&dateien(&zurueck.dateien[0].text), &ziel("Art", name), "L1").unwrap();
+        assert_eq!(
+            Quelltext::lies(&zurueck.dateien[0].text).formatiert().text,
+            schlicht,
+            "{name}"
+        );
+
+        // Befehle auf dem schlichten Text: Zeile anlegen, im Punkt und in der Frage wählen.
+        let mut q = Quelltext::lies(&schlicht);
+        q.fuege_katalogzeile_ein(None, "Lager", name, &["1"], Zeilenort::AmEnde, None)
+            .unwrap();
+        q.fuege_katalogzeile_ein(None, "Art", name, &[], Zeilenort::AmEnde, None)
+            .unwrap();
+        q.setze_punktwerte(
+            "Entwurf",
+            &[
+                Punktaenderung::Wahl {
+                    auswahl: "Lager",
+                    zeile: name,
+                },
+                Punktaenderung::Wahl {
+                    auswahl: "Art",
+                    zeile: name,
+                },
+            ],
+        )
+        .unwrap();
+        let mut entwurf = q.frage_entwurf("Leben").unwrap();
+        entwurf.wahlen = vec![("Lager".to_owned(), name.to_owned())];
+        q.setze_frage(&entwurf).unwrap();
+        let m = modell(&q);
+        assert_eq!(zeilen(&m, "Lager"), ["L1", "L2", name]);
+        assert_eq!(wahl(&m, "Entwurf", "Lager").as_deref(), Some(name));
+        assert_eq!(wahl(&m, "Entwurf", "Art").as_deref(), Some(name));
+        assert!(m.frage("Leben").unwrap().ist_stellbar());
+        assert_eq!(q.frage_entwurf("Leben").unwrap().wahlen, entwurf.wahlen);
+        // Zelle setzen und Zeile wieder entfernen treffen die Zeile.
+        q.setze_katalogzelle(None, "Lager", name, "C", "7").unwrap();
+        assert!(q.schreibe().contains(&format!("\"{name}\": 7\n")), "{name}");
+        let verlust = q.entferne_katalogzeile(None, "Lager", name).unwrap();
+        assert_eq!(verlust.wahlen.len(), 2, "{name}");
+        assert_eq!(zeilen(&modell(&q), "Lager"), ["L1", "L2"]);
+    }
+}
+
+/// Kaputte Zeilen eines Katalogs: je Zeile genau ein Fehler mit seiner Ursache, der
+/// Katalog bleibt mit den guten Zeilen, und wer ihn nutzt, bekommt keinen Folgefehler.
+#[test]
+fn kaputte_katalogzeilen_nehmen_den_katalog_nicht_mit() {
+    let text = r#"groesse C [N] "Tragzahl"
+groesse d [mm] "Bohrung"
+katalog Lager: C, d
+    6204: 13500, 20
+    "": 1, 2
+    "offen: 1, 2
+    "a"b": 1, 2
+    L5: 14800, 25
+    L5: 1, 2
+    L6: 20300
+punkt Gut: Lager = L5
+punkt Weg: Lager = 6204
+punkt Nach: Lager = "6204"
+"#;
+    let gelesen = lies_modell_alles(text);
+    // Der Punkt, der die kaputte Zeile richtig geschrieben wählt, ist nur eine Folge.
+    let folgen: Vec<usize> = gelesen
+        .fehler
+        .iter()
+        .filter(|f| f.art == Fehlerart::Folge)
+        .map(|f| f.stelle.zeile)
+        .collect();
+    assert_eq!(folgen, [13]);
+    let fehler: Vec<(usize, &LeseUrsache)> = gelesen
+        .fehler
+        .iter()
+        .filter(|f| f.art == Fehlerart::Eigen)
+        .map(|f| (f.stelle.zeile, &f.ursache))
+        .collect();
+    assert_eq!(fehler.len(), 7, "{fehler:#?}");
+    assert_eq!(
+        *fehler[0].1,
+        LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen {
+            name: "6204".to_owned()
+        })
+    );
+    assert_eq!(
+        *fehler[1].1,
+        LeseUrsache::Zeilenname(Zeilennamenfehler::Leer)
+    );
+    assert!(matches!(
+        fehler[2].1,
+        LeseUrsache::Zeilenname(Zeilennamenfehler::Offen { .. })
+    ));
+    assert!(matches!(
+        fehler[3].1,
+        LeseUrsache::Zeilenname(Zeilennamenfehler::Unlesbar { .. })
+    ));
+    assert!(fehler[3].1.to_string().contains("Anführungszeichen"));
+    assert_eq!(
+        fehler.iter().map(|(z, _)| *z).collect::<Vec<_>>(),
+        [4, 5, 6, 7, 9, 10, 12]
+    );
+    // Der Punkt, der die kaputte Zeile wählt, sagt dasselbe wie die Zeile selbst.
+    assert_eq!(fehler[6].1, fehler[0].1);
+    // Die Stelle ist der Name, die Korrektur setzt die Anführungszeichen.
+    assert_eq!(stueck(text, gelesen.fehler[0].stelle), "6204");
+    let quelle = BTreeMap::<String, String>::new();
+    let v = Verzeichnis::neu("m.wn", text, &quelle);
+    assert_eq!(
+        v.korrekturen(&gelesen.fehler[0], &quelle),
+        [Korrektur::Ersetze {
+            art: Ersetzungsart::Anfuehrungszeichen,
+            stelle: gelesen.fehler[0].stelle,
+            text: "\"6204\"".to_owned()
+        }]
+    );
+    // Der Katalog bleibt mit seiner guten Zeile, der Punkt darauf auch.
+    let m = gelesen.modell.unwrap();
+    assert_eq!(zeilen(&m, "Lager"), ["L5"]);
+    assert_eq!(wahl(&m, "Gut", "Lager").as_deref(), Some("L5"));
+
+    // Mit der Korrektur ist die Zeile da und der Punkt gut.
+    let besser = text.replace("    6204:", "    \"6204\":");
+    let gelesen = lies_modell_alles(&besser);
+    assert_eq!(gelesen.fehler.len(), 6, "{:?}", gelesen.fehler);
+    assert!(gelesen.fehler.iter().all(|f| f.art == Fehlerart::Eigen));
+    assert_eq!(gelesen.fehler[5].stelle.zeile, 12);
+    let m = gelesen.modell.unwrap();
+    assert_eq!(zeilen(&m, "Lager"), ["6204", "L5"]);
+    assert_eq!(wahl(&m, "Nach", "Lager").as_deref(), Some("6204"));
+
+    // Bleibt keine Zeile, fehlt der Katalog; der Punkt darauf ist eine Folge und schweigt.
+    let leer = "groesse C [N] \"Tragzahl\"\nkatalog Lager: C\n    6204: 13500\npunkt P: Lager = \"6204\", C = 1\n";
+    let gelesen = lies_modell_alles(leer);
+    let eigen: Vec<usize> = gelesen
+        .fehler
+        .iter()
+        .filter(|f| f.art == Fehlerart::Eigen)
+        .map(|f| f.stelle.zeile)
+        .collect();
+    assert_eq!(eigen, [3], "{:?}", gelesen.fehler);
 }

@@ -665,6 +665,8 @@ enum Namensart {
     Groesse,
     Auswahl,
     Datenreihe,
+    /// Eine Zeile eines Katalogs, als `katalog/zeile`.
+    Zeile,
 }
 
 /// Sammelt die Fehler einer Datei und merkt sich, welche Elemente fehlen.
@@ -756,6 +758,14 @@ impl<'k, 'a> Sammler<'k, 'a> {
         }
     }
 
+    /// Vermerkt eine nicht lesbare Zeile eines Katalogs: Wer sie wählt, meldet eine Folge.
+    fn zeile_fehlt(&mut self, katalog: &str, zeile: &str) {
+        self.namen.insert((
+            Namensart::Zeile,
+            format!("{}/{}", gefaltet(katalog), gefaltet(zeile)),
+        ));
+    }
+
     /// Vermerkt das Element einer Zeile als fehlend.
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
         let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
@@ -799,6 +809,10 @@ impl<'k, 'a> Sammler<'k, 'a> {
             }
             LeseUrsache::Baustein(BausteinFehler::UnbekannterBaustein { name }) => {
                 return self.bausteine.contains(gefaltet(name.trim()).as_ref());
+            }
+            LeseUrsache::UnbekannteAuswahlzeile { auswahl, zeile } => {
+                let name = format!("{}/{}", gefaltet(auswahl.trim()), gefaltet(zeile.trim()));
+                return self.namen.contains(&(Namensart::Zeile, name));
             }
             _ => return false,
         };
@@ -1146,7 +1160,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 let anfang = naechste;
                 while zeilen
                     .get(naechste)
-                    .is_some_and(|z| !ist_schluesselwort(z.wort))
+                    .is_some_and(|z| ist_katalogzeile(z.wort))
                 {
                     naechste += 1;
                 }
@@ -1179,8 +1193,24 @@ fn lies_bereich(
     let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler)?;
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     for (kopf, reihen) in kataloge {
-        let ergebnis = lies_katalog(kopf.rest, reihen, bauer);
-        if let Some((id, name)) = sammler.element(&kopf, ergebnis)? {
+        let mut zeilenfehler = Vec::new();
+        let ergebnis = lies_katalog(kopf.rest, reihen, bauer, &mut zeilenfehler);
+        let katalog = kopf.rest.split_once(':').map_or("", |(n, _)| n.trim());
+        for (fehler, gemeint) in zeilenfehler {
+            if let Some(zeile) = gemeint {
+                sammler.zeile_fehlt(katalog, &zeile);
+            }
+            sammler.melde(fehler)?;
+        }
+        let gelesen = match sammler.element(&kopf, ergebnis)? {
+            Some(None) => {
+                sammler.fehlt(&kopf);
+                None
+            }
+            andere => andere.flatten(),
+        };
+        if let Some((id, name, reihen)) = gelesen {
+            let reihen = reihen.as_slice();
             let letzte = reihen.last().map_or(kopf.nummer, |z| z.nummer);
             let fundort = sammler.fundort(name, kopf.nummer, letzte);
             bauer.fundort(Element::Auswahl(id), fundort.clone());
@@ -1253,6 +1283,16 @@ fn lies_bereich(
                 let letzte = faelle.last().map_or(zeile.nummer, |z| z.nummer);
                 let fundort = sammler.fundort(name, zeile.nummer, letzte);
                 bauer.fundort(Element::Block(id), fundort);
+            }
+            continue;
+        }
+        if normalform(zeile.wort) == "katalog" {
+            // Seine Zeilen sind gelesen; auch `6204: 1` ist hier keine Zeile ohne Kennlinie.
+            while zeilen
+                .get(naechste)
+                .is_some_and(|z| ist_katalogzeile(z.wort))
+            {
+                naechste += 1;
             }
             continue;
         }
@@ -1366,6 +1406,14 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
         || ist_stuetzpunkt(wort)
 }
 
+/// Ob eine Zeile mit diesem ersten Wort unter einem Katalog seine Zeile ist: jede, die
+/// nicht mit einem Schlüsselwort oder einer Fallzeile beginnt. Auch `6204: 13500, 20`
+/// gehört dazu (und meldet dort die fehlenden Anführungszeichen); ein Stützpunkt ist eine
+/// solche Zeile nur unter einer Kennlinie.
+pub(crate) fn ist_katalogzeile(wort: &str) -> bool {
+    !ist_schluesselwort(wort) || (ist_stuetzpunkt(wort) && Fallzeile::von(wort).is_none())
+}
+
 /// Die Einträge einer Liste `a, b, c` als Stücke ohne Leerraum, leere ausgelassen. Ein
 /// Komma in Anführungszeichen trennt nicht ([`crate::zeilenname`]).
 fn eintraege(text: &str) -> impl Iterator<Item = &str> {
@@ -1430,62 +1478,121 @@ fn lies_auswahl<'a>(
     Ok((id, name))
 }
 
+/// Eine Zeile eines Katalogs: ihr Name und ihre Werte, oder warum sie nicht zählt.
+fn lies_katalogzeile<'a>(
+    reihe: &Zeile<'a>,
+    katalog: &str,
+    spalten: usize,
+) -> Result<(Geschrieben<'a>, Vec<f64>), Roh<'a>> {
+    let ganz = reihe.ganz;
+    let (vorn, werte) = teile_einmal(ganz, ':').ok_or_else(|| {
+        // Ein offenes Anführungszeichen verschluckt den Doppelpunkt.
+        let ursache = if ganz.starts_with('"') && ganz.matches('"').count() == 1 {
+            LeseUrsache::Zeilenname(Zeilennamenfehler::Offen {
+                text: ganz.to_owned(),
+            })
+        } else if ganz.starts_with('"') {
+            // Ein Anführungszeichen im Namen: Die Paare gehen nicht auf.
+            LeseUrsache::Zeilenname(Zeilennamenfehler::Unlesbar {
+                text: ganz.to_owned(),
+            })
+        } else {
+            LeseUrsache::KatalogzeileUnlesbar {
+                text: ganz.to_owned(),
+            }
+        };
+        roh(ganz, ursache)
+    })?;
+    // Erst der Name: Sein Fehler ist die Ursache, auch wenn danach noch etwas nicht passt.
+    let zeile = zeilenname(vorn)?;
+    if !zeilenname::ist_zeilenname(zeile.name) {
+        return Err(roh(
+            zeile.stueck,
+            ModellFehler::UngueltigeZeile {
+                auswahl: katalog.to_owned(),
+                zeile: zeile.name.to_owned(),
+            },
+        ));
+    }
+    let werte = eintraege(werte)
+        .map(|w| stuetzwert(w, Seite::Rechts))
+        .collect::<Result<Vec<f64>, _>>()?;
+    if werte.len() != spalten {
+        return Err(roh(
+            zeile.stueck,
+            ModellFehler::KatalogzeileUnvollstaendig {
+                katalog: katalog.to_owned(),
+                zeile: zeile.name.to_owned(),
+                erwartet: spalten,
+                gefunden: werte.len(),
+            },
+        ));
+    }
+    Ok((zeile, werte))
+}
+
+/// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name und seine guten Zeilen.
+type GelesenerKatalog<'a> = (AuswahlId, &'a str, Vec<Zeile<'a>>);
+
 /// Liest einen Katalog: den Kopf `Name: spalte, ...` und seine Zeilen `zeile: wert, ...`.
-/// Gibt die Kennung seiner Auswahl und seinen Namen.
+///
+/// Eine Zeile, die nicht lesbar ist (Name, Werte, Zahl der Werte, doppelt), kommt mit
+/// genau einem Fehler nach `zeilenfehler` und zählt nicht; der Katalog besteht aus den
+/// übrigen. `Ok(None)`, wenn so keine Zeile bleibt: Dann fehlt der Katalog, ohne weiteren
+/// Fehler.
 fn lies_katalog<'a>(
     kopf: &'a str,
     reihen: &[Zeile<'a>],
     bauer: &mut ModellBauer,
-) -> Result<(AuswahlId, &'a str), Roh<'a>> {
+    zeilenfehler: &mut Vec<(Roh<'a>, Option<String>)>,
+) -> Result<Option<GelesenerKatalog<'a>>, Roh<'a>> {
     let (name, text) = name_und_rest(kopf).an(kopf)?;
     let spalten = liste(&|n| bauer.groesse_id(n), text)?;
-    let mut eintraege_ = Vec::with_capacity(reihen.len());
-    let mut zeilennamen = Vec::with_capacity(reihen.len());
+    let katalog = gefaltet(name);
+    let mut eintraege_: Vec<(String, Vec<f64>)> = Vec::with_capacity(reihen.len());
+    let mut gute = Vec::with_capacity(reihen.len());
     for reihe in reihen {
-        let ganz = reihe.ganz;
-        let (vorn, werte) = teile_einmal(ganz, ':').ok_or_else(|| {
-            // Ein offenes Anführungszeichen verschluckt den Doppelpunkt.
-            let ursache = if ganz.starts_with('"') && ganz.matches('"').count() == 1 {
-                LeseUrsache::Zeilenname(Zeilennamenfehler::Offen {
-                    text: ganz.to_owned(),
-                })
-            } else {
-                LeseUrsache::KatalogzeileUnlesbar {
-                    text: ganz.to_owned(),
-                }
-            };
-            roh(ganz, ursache)
-        })?;
-        let werte = eintraege(werte)
-            .map(|w| stuetzwert(w, Seite::Rechts))
-            .collect::<Result<Vec<f64>, _>>()?;
-        let zeile = zeilenname(vorn)?;
-        zeilennamen.push(zeile);
-        eintraege_.push((zeile.name.to_owned(), werte));
-    }
-    // Ein Fehler einer Zeile (unvollständig, doppelt) gehört zu ihr, sonst zum Kopf.
-    // Bei einer doppelten Zeile ist es ihr zweites Vorkommen.
-    let stueck = |fehler: &ModellFehler| -> &'a str {
-        let (zeile, vorkommen) = match fehler {
-            ModellFehler::DoppelteZeile { zeile, .. } => (zeile, 1),
-            ModellFehler::KatalogzeileUnvollstaendig { zeile, .. }
-            | ModellFehler::UngueltigeZeile { zeile, .. } => (zeile, 0),
-            ModellFehler::DoppelteKatalogspalte { groesse, .. } => {
-                return eintrag_in(text, groesse, 1).unwrap_or(name);
+        // Der Name, den die Zeile wohl tragen sollte: Wer ihn wählt, meldet eine Folge.
+        let gemeint = teile_einmal(reihe.ganz, ':')
+            .map(|(vorn, _)| gefaltet(zeilenname::ohne_anfuehrungszeichen(vorn)).into_owned());
+        let gelesen = lies_katalogzeile(reihe, &katalog, spalten.len()).and_then(|(z, werte)| {
+            let gefalteter = gefaltet(z.name);
+            if eintraege_.iter().any(|(n, _)| *n == gefalteter) {
+                return Err(roh(
+                    z.stueck,
+                    ModellFehler::DoppelteZeile {
+                        auswahl: katalog.clone().into_owned(),
+                        zeile: gefalteter.into_owned(),
+                    },
+                ));
             }
-            ModellFehler::KatalogOhneSpalte { .. } => return kopf,
-            _ => return name,
-        };
-        zeilennamen
-            .iter()
-            .filter(|n| gefaltet(n.name) == zeile.as_str())
-            .nth(vorkommen)
-            .map_or(name, |n| n.stueck)
+            Ok((gefalteter.into_owned(), werte))
+        });
+        match gelesen {
+            Ok(eintrag) => {
+                eintraege_.push(eintrag);
+                gute.push(*reihe);
+            }
+            Err(fehler) => zeilenfehler.push((fehler, gemeint)),
+        }
+    }
+    if eintraege_.is_empty() && !zeilenfehler.is_empty() {
+        return Ok(None);
+    }
+    // Was bleibt, gehört zum Kopf: keine Spalte, doppelte Spalte, keine Zeile.
+    let stueck = |fehler: &ModellFehler| -> &'a str {
+        match fehler {
+            ModellFehler::DoppelteKatalogspalte { groesse, .. } => {
+                eintrag_in(text, groesse, 1).unwrap_or(name)
+            }
+            ModellFehler::KatalogOhneSpalte { .. } => kopf,
+            _ => name,
+        }
     };
     let id = bauer
         .katalog(name, &spalten, &eintraege_)
         .map_err(|f| roh(stueck(&f), f))?;
-    Ok((id, name))
+    Ok(Some((id, name, gute)))
 }
 
 /// Die Stellen eines gelesenen Katalogs: die Spalten des Kopfs und je Zeile Name und Werte.
@@ -2478,6 +2585,15 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>
             wahlen.push((auswahl, zeile));
             paare.push((Punkteintrag::Wahl(auswahl), [eintrag, groesse, wert]));
             continue;
+        }
+        // Ein Name in Anführungszeichen wählt eine Zeile; links steht dann keine Auswahl.
+        if wert.starts_with('"') {
+            return Err(roh(
+                groesse,
+                LeseUrsache::KeineAuswahl {
+                    name: groesse.to_owned(),
+                },
+            ));
         }
         let zahl: f64 = wert.parse().map_err(|_| {
             roh(

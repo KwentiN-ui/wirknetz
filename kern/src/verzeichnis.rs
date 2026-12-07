@@ -21,8 +21,8 @@ use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
-    Blockart, Fallzeile, erstes_wort, ist_schluesselwort, ist_stuetzpunkt, lies_groesse,
-    normalform, ohne_kommentar,
+    Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse, normalform,
+    ohne_kommentar,
 };
 use crate::modell::{Groesse, Modell};
 use crate::quelltext::{Elementart, FUNKTIONEN, Quelltext, RESERVIERT, kopfart, kopfname_stueck};
@@ -471,7 +471,7 @@ impl Reihenart {
     /// Ob eine Zeile mit diesem ersten Wort unter den Kopf gehört.
     pub(crate) fn nimmt(self, wort: &str) -> bool {
         match self {
-            Self::Katalog => !ist_schluesselwort(wort),
+            Self::Katalog => ist_katalogzeile(wort),
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
