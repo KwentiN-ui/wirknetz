@@ -3012,7 +3012,12 @@ fn Knotenbild(
                         }
                         t
                     };
-                    let platz = zeichen_in((k.breite / 2.0 - 10.0).max(20.0)) * 5 / 4;
+                    // Außen (am Symbol) ist Raum für längere Namen.
+                    let platz = if aussen {
+                        16
+                    } else {
+                        zeichen_in((k.breite / 2.0 - 10.0).max(20.0)) * 5 / 4
+                    };
                     view! {
                         <g class="platz" class:offen=!benutzt(a) class:gestrichelt=!a.anschluss data-anschluss=a.name.clone()>
                             <rect class="platz-marke" x=x - 4.0 y=y - 4.0 width="8" height="8"/>

@@ -747,13 +747,13 @@ button.chip { cursor: pointer; }
 
 /* Scheibe 3: Symbole */
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
-.ebene-svg .knoten.teil .symbol .symbol-form { fill: #fff; stroke: #333; stroke-width: 1.5; }
+.ebene-svg .knoten.teil .symbol .symbol-form { fill: none; stroke: #333; stroke-width: 1.5; }
 .ebene-svg .knoten.teil .symbol .symbol-form.linie { fill: none; }
 .ebene-svg .knoten.teil .symbol .symbol-form.gefuellt { fill: #d3d7dd; }
 .ebene-svg .knoten.teil.im-ausschnitt rect.symbol-flaeche { stroke: var(--akzent); }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche.mit-freien { stroke: #c4c8ce; stroke-dasharray: 3 3; stroke-width: 1; }
 .ebene-svg g.knoten.gewaehlt g.teil-oeffnen.mit-symbol rect.symbol-flaeche { stroke: var(--wahl, #f39c12); stroke-dasharray: 4 3; stroke-width: 1.5; }
-.symbol .symbol-form { fill: #fff; stroke: #333; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.symbol .symbol-form { fill: none; stroke: #333; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; pointer-events: all; }
 .symbol .symbol-form.linie { fill: none; }
 .symbol .symbol-form.gefuellt { fill: #d3d7dd; }
 .symbol .symbol-text { fill: #222; stroke: none; font-family: inherit; }

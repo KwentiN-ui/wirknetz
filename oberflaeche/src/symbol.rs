@@ -216,6 +216,20 @@ fn vorschau_stuecke(inhalt: &str) -> Vec<Symboltextstueck> {
     aus
 }
 
+/// Ob zwei Symbole gleich sind, ohne die Stücke der Texte (die liest erst der Server).
+fn gleich(a: &Symbolbild, b: &Symbolbild) -> bool {
+    let ohne = |s: &Symbolbild| {
+        let mut s = s.clone();
+        for f in &mut s.formen {
+            if let Symbolform::Text { stuecke, .. } = f {
+                stuecke.clear();
+            }
+        }
+        s
+    };
+    ohne(a) == ohne(b)
+}
+
 /// Laufende Geste in der Werkstatt.
 #[derive(Clone, Debug, PartialEq)]
 enum Geste {
@@ -249,9 +263,31 @@ pub(crate) fn SymbolWerkstatt(
     let gewaehlt = RwSignal::new(None::<usize>);
     let geste = RwSignal::new(None::<Geste>);
     let text = RwSignal::new("{name}".to_owned());
+    // Der zuletzt gesendete Stand: Schnelle Gesten (Pfeiltasten) bauen auf ihm auf, bis der
+    // Server ihn zurückmeldet.
+    let gesendet = StoredValue::new(None::<Symbolbild>);
+    // Abgelehnt: der gesendete Stand gilt nicht.
+    if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+        Effect::new(move |alt: Option<u64>| {
+            let n = b.abgelehnt.get();
+            if alt.is_some_and(|a| a != n) {
+                gesendet.set_value(None);
+            }
+            n
+        });
+    }
+    Effect::new(move |_| {
+        let jetzt = symbol.get();
+        if gesendet.with_value(|g| g.as_ref().is_some_and(|g| gleich(g, &jetzt))) {
+            gesendet.set_value(None);
+        }
+    });
     let mit = move |f: &dyn Fn(&mut Symbolbild)| {
-        let mut s = symbol.get_untracked();
+        let mut s = gesendet
+            .get_value()
+            .unwrap_or_else(|| symbol.get_untracked());
         f(&mut s);
+        gesendet.set_value(Some(s.clone()));
         s
     };
     let unten = move |ev: leptos::ev::PointerEvent| {
@@ -390,7 +426,9 @@ pub(crate) fn SymbolWerkstatt(
         let Some(form) = symbol.with_untracked(|s| s.formen.get(nr).cloned()) else {
             return;
         };
-        let kopie = verschoben(&form, (RASTER, RASTER)).unwrap_or(form);
+        let kopie = verschoben(&form, (2 * RASTER, 2 * RASTER))
+            .or_else(|| verschoben(&form, (-2 * RASTER, -2 * RASTER)))
+            .unwrap_or(form);
         let neu = mit(&|s| s.formen.push(kopie.clone()));
         let neu_nr = neu.formen.len().saturating_sub(1);
         setze.run((neu, "Kopiert"));
@@ -478,8 +516,12 @@ pub(crate) fn SymbolWerkstatt(
         };
         if let (Some(d), Some(nr)) = (schritt, gewaehlt.get_untracked()) {
             ev.prevent_default();
-            let Some(form) = symbol
-                .with_untracked(|s| s.formen.get(nr).cloned())
+            let Some(form) = gesendet
+                .get_value()
+                .unwrap_or_else(|| symbol.get_untracked())
+                .formen
+                .get(nr)
+                .cloned()
                 .and_then(|f| verschoben(&f, d))
             else {
                 return;
