@@ -211,6 +211,27 @@ pub enum Befehl {
     /// Das Symbol des Bausteins der Ebene setzen (der ganze Abschnitt `symbol` in einem
     /// Stand; leer entfernt ihn). Nur in der Ebene eines Bausteins.
     Symbol(crate::Symbolbild),
+    /// Werte und Wahlen eines Punkts setzen oder entfernen (eine Zelle des Gitters, ein
+    /// Zug). Nur auf der obersten Ebene.
+    PunktWerte {
+        /// Der Punkt.
+        punkt: String,
+        /// Die Änderungen, alle oder keine.
+        aenderungen: Vec<crate::Punktsetzung>,
+    },
+    /// Einen Punkt anlegen (Spalte im Gitter, „als Punkt speichern“). Ist der Name
+    /// vergeben, nimmt der Dienst ohne `ersetzen` den nächsten freien; mit `ersetzen`
+    /// bekommt der bestehende Punkt genau diese Werte und Wahlen (an seinem Platz).
+    PunktAnlegen {
+        /// Wunschname; leer: „Punkt“.
+        name: String,
+        /// Werte: Name oder Pfad der Größe und Wert als Text.
+        werte: Vec<(String, String)>,
+        /// Wahlen: Auswahl und Zeile.
+        wahlen: Vec<(String, String)>,
+        /// Einen gleichnamigen Punkt überschreiben.
+        ersetzen: bool,
+    },
     /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
     Mehrere(Vec<Befehl>),

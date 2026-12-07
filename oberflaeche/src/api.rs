@@ -141,6 +141,17 @@ mod endpunkte {
         im_dienst(move |b| b.ebene(&anfrage)).await
     }
 
+    /// Das Gitter der Punkte einer Datei.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn punktgitter_holen(
+        anfrage: protokoll::GitterAnfrage,
+    ) -> Result<Result<protokoll::Punktgitter, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.punktgitter(&anfrage)).await
+    }
+
     /// Finder (Strg+K): Elemente aller Ebenen, Bausteine und Dateien zu einem Suchtext.
     ///
     /// # Errors
@@ -293,6 +304,17 @@ mod endpunkte {
         anfrage: SuchAnfrage,
     ) -> Result<Result<Liste<BlockInfo>, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.suche_nachweise(&anfrage)).await
+    }
+
+    /// Die Punkte eines Modells mit ihren Werten und Rollen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn punkte_holen(
+        modell: protokoll::ModellName,
+    ) -> Result<Result<Liste<protokoll::PunktInfo>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.punkte(&modell)).await
     }
 
     /// Anfrage 3 und die Angaben zu den Kennungen der Adresse.

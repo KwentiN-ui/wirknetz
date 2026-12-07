@@ -655,6 +655,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             {bindet}
             {ueberzaehlig}
             {zustand}
+            <crate::gitter::AlsPunktSpeichern/>
             <div class="kopf-auswahl">{chips}</div>
         </div>
         </div>

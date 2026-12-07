@@ -910,11 +910,24 @@ fn lege_ebene<E: Ebene>(
     }
     let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
     let plaetze = plaetze_der_teile(roh, verbindungen, &kaesten);
+    // Am Symbol stehen die Platznamen außen: Für die Wege gehört ihr Streifen zum Kasten,
+    // damit keine Linie über einen Namen läuft.
+    let zonen = namenszonen(roh, &plaetze);
+    let huellen: Vec<Kasten> = kaesten
+        .iter()
+        .zip(&zonen)
+        .map(|(k, &(l, r))| Kasten {
+            x: k.x - l,
+            y: k.y,
+            breite: k.breite + l + r,
+            hoehe: k.hoehe,
+        })
+        .collect();
     let enden: Vec<(crate::weg::Platzende, crate::weg::Platzende)> = verbindungen
         .iter()
-        .map(|(a, b, art)| platzenden(roh, &plaetze, *a, *b, art))
+        .map(|(a, b, art)| platzenden(roh, &plaetze, &zonen, *a, *b, art))
         .collect();
-    let wege = crate::weg::wege_mit_plaetzen(&kaesten, &kanten, &enden);
+    let wege = crate::weg::wege_mit_plaetzen(&huellen, &kanten, &enden);
     Gelegt {
         kaesten,
         wege,
@@ -1176,10 +1189,38 @@ fn plaetze_der_teile<E: Ebene>(
         .collect()
 }
 
+/// Je Element die Breite des Streifens links und rechts, in dem die Namen seiner Plätze
+/// außen stehen (Teil mit Symbol), sonst null.
+fn namenszonen<E: Ebene>(roh: &[Roh<E>], plaetze: &[Vec<protokoll::Platzlage>]) -> Vec<(f64, f64)> {
+    roh.iter()
+        .zip(plaetze)
+        .map(|(r, lagen)| match &r.element {
+            Ebenenelement::Teil {
+                anschluesse,
+                symbol: Some(_),
+                ..
+            } => {
+                let mut zone = (0.0_f64, 0.0_f64);
+                for (a, l) in anschluesse.iter().zip(lagen) {
+                    let b = crate::weg::namenszone(&a.name);
+                    if l.links {
+                        zone.0 = zone.0.max(b);
+                    } else {
+                        zone.1 = zone.1.max(b);
+                    }
+                }
+                zone
+            }
+            _ => (0.0, 0.0),
+        })
+        .collect()
+}
+
 /// Die Enden einer Verbindung, die an einem Platz liegen ([`protokoll::platzenden`]).
 fn platzenden<E: Ebene>(
     roh: &[Roh<E>],
     plaetze: &[Vec<protokoll::Platzlage>],
+    zonen: &[(f64, f64)],
     a: usize,
     b: usize,
     art: &Verbindungsart,
@@ -1191,28 +1232,16 @@ fn platzenden<E: Ebene>(
         return (None, None);
     };
     let (pa, pb) = protokoll::platzenden(sa, sb, art);
-    // Am Symbol steht der Name außen über dem Stummel: Der Stummel reicht über ihn hinaus.
-    let ende = |(e, plaetze): (&Ebenenelement, &[protokoll::Platzlage]),
-                p: Option<protokoll::Platzlage>| {
+    // Am Symbol stehen die Namen außen: Der Stummel reicht über den längsten der Seite.
+    let ende = |i: usize, p: Option<protokoll::Platzlage>| {
         p.map(|p| {
-            let stummel = match e {
-                Ebenenelement::Teil {
-                    anschluesse,
-                    symbol: Some(_),
-                    ..
-                } => plaetze
-                    .iter()
-                    .position(|q| *q == p)
-                    .and_then(|i| anschluesse.get(i))
-                    .map_or(crate::weg::STUMMEL, |a| {
-                        crate::weg::stummel_fuer_namen(&a.name)
-                    }),
-                _ => crate::weg::STUMMEL,
-            };
-            ((p.x, p.y), p.links, stummel)
+            let zone = zonen
+                .get(i)
+                .map_or(0.0, |&(l, r)| if p.links { l } else { r });
+            ((p.x, p.y), p.links, crate::weg::STUMMEL + zone)
         })
     };
-    (ende(sa, pa), ende(sb, pb))
+    (ende(a, pa), ende(b, pb))
 }
 
 /// Lage, wenn der Text für einige Elemente einen Ort nennt: Diese stehen mit ihrer Mitte
@@ -1626,6 +1655,7 @@ impl<'a> Werte<'a> {
             anzahl: 0,
             verletzt: 0,
             hoechste: None,
+            massgebend: String::new(),
         };
         for (name, zustand) in &self.nachweise {
             if !name.starts_with(vorne) {
@@ -1635,8 +1665,13 @@ impl<'a> Werte<'a> {
             if *zustand == Some(protokoll::Zustand::Verletzt) {
                 t.verletzt += 1;
             }
-            if let Some(a) = self.auslastung.get(name) {
-                t.hoechste = Some(t.hoechste.map_or(*a, |h: f64| h.max(*a)));
+            if let Some(&a) = self.auslastung.get(name)
+                && t.hoechste.is_none_or(|h| a > h)
+            {
+                t.hoechste = Some(a);
+                name.strip_prefix(vorne)
+                    .unwrap_or(name)
+                    .clone_into(&mut t.massgebend);
             }
         }
         (t.anzahl > 0).then_some(t)

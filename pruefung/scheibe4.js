@@ -87,23 +87,26 @@ async function warteZahl(n, ms = 8000) {
   pruefe(/1 Nachweis/.test(await halter.locator('[data-teil-nachweise]').textContent()), 'Marke am Halter');
   await bild(p, 'marke');
 
-  schritt = 'A3 Stummel am Symbol: der Name des Platzes s liegt frei';
-  await p.goto(`${basis}/datei/nachzug.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
-  await knoten(p, 'teil:feder');
-  const frei = await p.evaluate(() => {
-    // Jeder Platzname am Symbol: Kein senkrechtes Stück einer Linie läuft durch ihn.
-    const namen = [...document.querySelectorAll('.ebene-svg g.knoten.teil .platz-name')].map(t => t.getBBox());
-    const stuecke = [];
-    for (const l of document.querySelectorAll('.ebene-svg polyline.kante')) {
-      const pk = l.getAttribute('points').trim().split(/\s+/).map(s => s.split(',').map(Number));
-      for (let i = 1; i < pk.length; i++) {
-        const [a, b] = [pk[i - 1], pk[i]];
-        if (Math.abs(a[0] - b[0]) < 0.5) stuecke.push([a[0], Math.min(a[1], b[1]), Math.max(a[1], b[1])]);
+  for (const [datei, teil] of [['nachzug.wn', 'teil:feder'], ['getriebe_kette.wn', 'teil:s1']]) {
+    schritt = `A3 Platznamen am Symbol liegen frei (${datei})`;
+    await p.goto(`${basis}/datei/${datei}?vorwahl=bauen`, { waitUntil: 'networkidle' });
+    await knoten(p, teil);
+    const gekreuzt = await p.evaluate(() => {
+      // Kein senkrechtes Stück einer Linie läuft durch einen Platznamen.
+      const namen = [...document.querySelectorAll('.ebene-svg g.knoten.teil .platz-name')].map(t => [t.textContent, t.getBBox()]);
+      const stuecke = [];
+      for (const l of document.querySelectorAll('.ebene-svg polyline.kante')) {
+        const pk = l.getAttribute('points').trim().split(/\s+/).map(s => s.split(',').map(Number));
+        for (let i = 1; i < pk.length; i++) {
+          const [a, b] = [pk[i - 1], pk[i]];
+          if (Math.abs(a[0] - b[0]) < 0.5) stuecke.push([a[0], Math.min(a[1], b[1]), Math.max(a[1], b[1])]);
+        }
       }
-    }
-    return namen.filter(n => stuecke.some(([x, y0, y1]) => x > n.x + 1 && x < n.x + n.width - 1 && y1 > n.y && y0 < n.y + n.height)).length;
-  });
-  pruefe(frei === 0, `${frei} Platznamen werden von Linien gekreuzt`);
+      return namen.filter(([, n]) => stuecke.some(([x, y0, y1]) => x > n.x + 1 && x < n.x + n.width - 1 && y1 > n.y && y0 < n.y + n.height)).map(([t]) => t);
+    });
+    pruefe(gekreuzt.length === 0, `Linien kreuzen die Platznamen ${gekreuzt.join(', ')}`);
+    await bild(p, `namen_${datei.replace('.wn', '')}`);
+  }
 
   schritt = 'A1 Werkstatt: zwei Formen mit Umschalt wählen und gemeinsam verschieben';
   await p.goto(`${basis}/datei/nachzug.wn?vorwahl=bauen&ebene=Feder`, { waitUntil: 'networkidle' });

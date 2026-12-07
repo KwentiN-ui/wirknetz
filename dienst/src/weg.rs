@@ -211,14 +211,14 @@ pub(crate) const STUMMEL: f64 = 3.0 * LUFT;
 /// Zeichen eines Platznamens außen am Symbol, ehe er gekürzt wird (wie in der Oberfläche).
 pub(crate) const PLATZNAME_ZEICHEN: usize = 16;
 
-/// Stummel vor einem Platz, dessen Name außen über der Linie steht (Teil mit Symbol): so
-/// lang wie der Name, damit kein abbiegendes Stück über ihn läuft.
-pub(crate) fn stummel_fuer_namen(name: &str) -> f64 {
+/// Breite des Streifens, den der Name eines Platzes außen am Symbol braucht: Kein
+/// abbiegendes Stück soll durch ihn laufen.
+pub(crate) fn namenszone(name: &str) -> f64 {
     let zeichen = name.chars().count().min(PLATZNAME_ZEICHEN);
     // Namen stehen in 10 px Schrift, etwa 6 px je Zeichen, dazu Abstand zum Platz.
     #[expect(clippy::cast_precision_loss, reason = "höchstens 16 Zeichen")]
-    let breite = zeichen as f64 * 6.0 + 12.0;
-    STUMMEL.max(breite)
+    let breite = zeichen as f64 * 6.0 + 8.0;
+    breite
 }
 
 /// Ob `ziel` (waagrecht) vor dem Platz `e` liegt, jenseits des Teils seines Stummels, über

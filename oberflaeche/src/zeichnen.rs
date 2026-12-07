@@ -200,6 +200,19 @@ impl Bearbeiten {
         );
     }
 
+    /// Führt einen Befehl an der obersten Ebene der Datei `datei` aus (etwa aus dem Gitter
+    /// der Punkte, das kein Bild braucht).
+    pub(crate) fn fuehre_in(self, datei: protokoll::DateiPfad, befehl: Befehl, erledigt: &str) {
+        self.sende(
+            datei,
+            Ebenenwahl::Oberste,
+            befehl,
+            Richtung::Neu,
+            erledigt.to_owned(),
+            0,
+        );
+    }
+
     /// Fragt den Server, was `befehl` an der Ebene des Bilds täte, ohne zu speichern, und
     /// zeigt es als Vorschau mit Ja und Nein. Eine Ablehnung kommt als Rückmeldung.
     pub(crate) fn pruefe(self, befehl: Befehl, erledigt: &str) {
@@ -457,7 +470,12 @@ pub(crate) fn in_eingabe(ev: &web_sys::KeyboardEvent) -> bool {
     ev.target()
         .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
         .is_some_and(|e| {
-            matches!(e.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
+            // Ein Ankreuzfeld nimmt keine Tasten wie Strg+Z: Sie gelten dem Bild.
+            let ankreuz = matches!(
+                e.get_attribute("type").as_deref(),
+                Some("checkbox" | "radio")
+            );
+            (matches!(e.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT") && !ankreuz)
                 || e.closest("[contenteditable], .cm-editor, [data-wn-editor]")
                     .ok()
                     .flatten()

@@ -793,3 +793,39 @@ button.chip { cursor: pointer; }
 .ebene-svg .knoten.teil .teil-nachweise { font-size: 9px; fill: #8a5a00; font-weight: 600; }
 .ebene-svg .knoten.teil .teil-nachweise.in-frage { fill: #1e7a3c; }
 .ebene-svg .knoten.teil .teil-nachweise.verletzt { fill: #c0392b; }
+
+/* Gitter der Punkte (Scheibe 4) */
+.gitter { display: flex; flex-direction: column; gap: 0.4rem; height: 100%; min-height: 0; outline: none; }
+.gitter-werkzeuge { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.gitter-filter { flex: 1 1 14rem; min-width: 10rem; }
+.gitter-nachricht { margin: 0; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.2rem 0.5rem; font-size: 0.85rem; }
+.gitter-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.gitter-nachricht button { border: none; background: none; cursor: pointer; }
+.gitter-rahmen { overflow: auto; flex: 1 1 auto; min-height: 0; border: 1px solid #ddd; }
+.gitter-tabelle { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+.gitter-tabelle thead th { position: sticky; top: 0; background: #f7f7f7; z-index: 2; border-bottom: 1px solid #ccc; padding: 0.2rem 0.4rem; text-align: left; vertical-align: bottom; }
+.gitter-tabelle th.gitter-ecke, .gitter-tabelle th.gitter-groesse { position: sticky; left: 0; background: #fff; z-index: 1; }
+.gitter-tabelle thead th.gitter-ecke { z-index: 3; background: #f7f7f7; }
+.gitter-groesse { text-align: left; font-weight: normal; padding: 0.1rem 0.5rem 0.1rem 0.3rem; max-width: 22rem; cursor: pointer; border-right: 1px solid #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gitter-zeile:hover .gitter-groesse { background: #f1f6fe; }
+.gitter-zeile.gewaehlt .gitter-groesse { background: #e3edfc; box-shadow: inset 3px 0 0 var(--akzent, #1f5fbf); }
+.gitter-zeichen { color: var(--leise, #666); }
+.gitter-einheit { color: var(--leise, #666); font-size: 0.8rem; }
+.gitter-gruppe th { text-align: left; background: #fafafa; color: var(--leise, #666); font-weight: 600; padding: 0.3rem 0.3rem 0.1rem; border-top: 1px solid #e5e5e5; position: sticky; left: 0; }
+.gitter-punkt { min-width: 7.5rem; }
+.gitter-punktname { font-weight: 600; display: block; }
+.gitter-punktknoepfe { display: flex; flex-wrap: wrap; gap: 0.15rem; font-weight: normal; }
+.gitter-punktknoepfe button { font-size: 0.7rem; padding: 0 0.25rem; }
+.gitter-umbenennen { width: 7rem; }
+.gitter-zelle { padding: 0; border-bottom: 1px solid #f0f0f0; }
+.gitter-wert, .gitter-wahl { width: 7.5rem; box-sizing: border-box; border: 1px solid transparent; background: transparent; padding: 0.15rem 0.3rem; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.gitter-wahl { text-align: left; }
+.gitter-wert:hover, .gitter-wahl:hover { border-color: #ddd; }
+.gitter-wert:focus, .gitter-wahl:focus { border-color: var(--akzent, #1f5fbf); background: #fff; outline: none; }
+.gitter-wert.ausserhalb { color: var(--fehler, #b3261e); background: #fdecee; }
+.gitter-weitere input { width: 14rem; }
+.gitter .verborgen, .gitter-tabelle tr.verborgen { display: none; }
+.als-punkt { display: inline-flex; align-items: center; }
+.als-punkt-feld { display: inline-flex; gap: 0.25rem; align-items: center; font-size: 0.85rem; }
+.als-punkt-feld input { width: 9rem; }
+.als-punkt-rueckfrage { color: var(--fehler, #b3261e); }

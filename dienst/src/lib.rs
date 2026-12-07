@@ -16,6 +16,7 @@ mod bild;
 mod ebene;
 mod editor;
 mod frage;
+mod gitter;
 mod lesen;
 mod ordner;
 mod rechengang;

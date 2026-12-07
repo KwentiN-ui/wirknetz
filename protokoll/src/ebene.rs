@@ -584,7 +584,7 @@ pub struct Verwendungswerte {
 }
 
 /// Die Nachweise der Frage in einem Teil (in allen Tiefen), zusammengefasst für die Marke.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Teilnachweise {
     /// Nachweise der Frage im Teil.
     pub anzahl: usize,
@@ -592,6 +592,9 @@ pub struct Teilnachweise {
     pub verletzt: usize,
     /// Höchste Auslastung unter denen mit Auslastung (ohne Größe mit Vorzeichen).
     pub hoechste: Option<f64>,
+    /// Name des Nachweises mit der höchsten Auslastung, im Teil (`Grenze`, `f.Grenze`).
+    #[serde(default)]
+    pub massgebend: String,
 }
 
 /// Das Bild einer Ebene.
@@ -983,6 +986,7 @@ mod tests {
                     anzahl: 2,
                     verletzt: 1,
                     hoechste: Some(1.2),
+                    massgebend: "Grenze".into(),
                 },
             )],
         }];

@@ -23,6 +23,7 @@ mod fall;
 mod fehler;
 mod frage;
 mod frueh;
+mod gitter;
 mod herkunft;
 mod kennung;
 mod rechengang;
@@ -87,6 +88,10 @@ pub use frage::{
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,
+};
+pub use gitter::{
+    GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterpunkt, Gitterzeile, Gitterzelle, Punktgitter,
+    Punktsetzung,
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{

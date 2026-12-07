@@ -712,6 +712,28 @@ fn FrageBereich(
         });
         start.set(Some(punkt.name.clone()));
     };
+    // Aus dem Gitter: ein Punkt als Start der Frage. Die Punkte kommen frisch vom Server,
+    // denn das Gitter hat sie womöglich eben geändert.
+    if let Some(ps) = use_context::<crate::gitter::PunktStart>() {
+        let modell = modell.clone();
+        Effect::new(move |_| {
+            let Some(name) = ps.0.get() else {
+                return;
+            };
+            ps.0.set(None);
+            let modell = modell.clone();
+            leptos::task::spawn_local(async move {
+                let Ok(Ok(liste)) = api::punkte_holen(modell).await else {
+                    return;
+                };
+                let p = liste.eintraege().iter().find(|x| x.name == name).cloned();
+                let _ = punkte.try_set_value(liste);
+                if let Some(p) = p {
+                    punkt_uebernehmen(p);
+                }
+            });
+        });
+    }
     // Der Finder nimmt eine Größe als gesucht auf.
     if let Some(f) = use_context::<crate::finder::FinderGesucht>() {
         Effect::new(move |_| {

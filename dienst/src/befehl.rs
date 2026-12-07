@@ -18,8 +18,8 @@ use wirknetz_kern::bild::{Bildart, Bildort};
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::modell::Wissensform;
 use wirknetz_kern::quelltext::{
-    Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Teilgroesse, Umbaufehler,
-    Umbaunamen,
+    Aenderungsfehler, Elementart, Lagewunsch, Platz, Punktaenderung, Quelltext, Teilgroesse,
+    Umbaufehler, Umbaunamen,
 };
 use wirknetz_kern::symbol::{Feldmass, Feldpunkt, Form, Punkte, Symboltext};
 use wirknetz_kern::textstelle::Textort;
@@ -76,6 +76,7 @@ fn element(wahl: &str) -> Option<(Elementart, &str)> {
         "auswahl" => Elementart::Auswahl,
         "teil" => Elementart::Teil,
         "baustein" => Elementart::Baustein,
+        "punkt" => Elementart::Punkt,
         _ => return None,
     };
     Some((art, name))
@@ -929,6 +930,90 @@ fn eins(
             }
             q.setze_symbol(baustein, &formen, &plaetze)
                 .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::PunktWerte { punkt, aenderungen } => {
+            if im_baustein {
+                return Err(abgelehnt(
+                    "Punkte stehen auf der obersten Ebene einer Datei.",
+                ));
+            }
+            // Dezimalkomma wie überall in der Oberfläche: Der Text bekommt den Punkt.
+            let mit_punkt: Vec<String> = aenderungen
+                .iter()
+                .map(|a| match a {
+                    protokoll::Punktsetzung::Wert { wert, .. } => wert.trim().replace(',', "."),
+                    _ => String::new(),
+                })
+                .collect();
+            let liste: Vec<Punktaenderung<'_>> = aenderungen
+                .iter()
+                .zip(&mit_punkt)
+                .map(|(a, w)| match a {
+                    protokoll::Punktsetzung::Wert { groesse, .. } => Punktaenderung::Wert {
+                        groesse,
+                        wert: w.as_str(),
+                    },
+                    protokoll::Punktsetzung::OhneWert { groesse } => {
+                        Punktaenderung::OhneWert { groesse }
+                    }
+                    protokoll::Punktsetzung::Wahl { auswahl, zeile } => Punktaenderung::Wahl {
+                        auswahl,
+                        zeile: zeile.as_str(),
+                    },
+                    protokoll::Punktsetzung::OhneWahl { auswahl } => {
+                        Punktaenderung::OhneWahl { auswahl }
+                    }
+                })
+                .collect();
+            q.setze_punktwerte(punkt, &liste)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::PunktAnlegen {
+            name,
+            werte,
+            wahlen,
+            ersetzen,
+        } => {
+            if im_baustein {
+                return Err(abgelehnt(
+                    "Punkte stehen auf der obersten Ebene einer Datei.",
+                ));
+            }
+            let wunsch = if name.trim().is_empty() {
+                "Punkt"
+            } else {
+                name.trim()
+            };
+            let werte: Vec<(String, String)> = werte
+                .iter()
+                .map(|(g, w)| (g.clone(), w.trim().replace(',', ".")))
+                .collect();
+            let bestehend = q.finde(Elementart::Punkt, wunsch, None);
+            let name = match bestehend {
+                Some(_) if *ersetzen => wunsch.to_owned(),
+                _ => q
+                    .freier_name(None, Elementart::Punkt, wunsch)
+                    .ok_or_else(|| {
+                        abgelehnt(format!("„{wunsch}“ geht nicht als Name eines Punkts"))
+                    })?,
+            };
+            let entwurf = Entwurf::Punkt {
+                name: name.clone(),
+                werte,
+                wahlen: wahlen.clone(),
+            };
+            match bestehend.filter(|_| *ersetzen) {
+                Some(p) => {
+                    let text = format!("{}{}", einzug(&q, p), entwurf.text());
+                    q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
+                }
+                None => {
+                    q.fuege_entwurf_ein(None, &entwurf, None)
+                        .map_err(|f| aus_kern(&f))?;
+                }
+            }
             Ok(einzeln(q, None))
         }
         Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),

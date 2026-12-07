@@ -31,6 +31,7 @@ mod faelle;
 mod finder;
 pub mod format;
 mod frueh;
+mod gitter;
 mod kurzreferenz;
 mod liste;
 mod meldungen;

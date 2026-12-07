@@ -192,6 +192,8 @@ enum Ansicht {
     Ebene,
     Code,
     Frage,
+    /// Das Gitter der Punkte.
+    Punkte,
 }
 
 impl Ansicht {
@@ -204,6 +206,7 @@ impl Ansicht {
     fn aus_abfrage(abfrage: &ParamsMap, vorwahl: Vorwahl) -> Self {
         match (abfrage.get_str("ansicht"), vorwahl) {
             (Some("code"), _) => Self::Code,
+            (Some("punkte"), _) => Self::Punkte,
             (Some("ebene"), _) | (Some("frage"), Vorwahl::Bauen) => Self::Ebene,
             (Some("frage"), Vorwahl::Fragen) => Self::Frage,
             (Some(_) | None, v) => Self::standard(v),
@@ -215,9 +218,14 @@ impl Ansicht {
             Self::Ebene => "ebene",
             Self::Code => "code",
             Self::Frage => "frage",
+            Self::Punkte => "punkte",
         }
     }
 }
+
+/// Die Datei der Werkbank, für Teile, die nicht am Bild hängen (etwa „als Punkt speichern“).
+#[derive(Clone, Copy)]
+pub(crate) struct Dateistand(pub(crate) Memo<DateiPfad>);
 
 /// Vorwahl der Werkbank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -617,6 +625,8 @@ fn Werkbank(
     );
     crate::werkzeuge::Werkzeugwahl::bereitstellen(abfrage);
     provide_context(crate::finder::FinderGesucht(RwSignal::new(None)));
+    provide_context(crate::gitter::PunktStart(RwSignal::new(None)));
+    provide_context(Dateistand(datei));
     let finder_offen = RwSignal::new(false);
     provide_context(crate::finder::FinderOffen(finder_offen));
     // Links in Fragen: die Frage, daneben als Reiter der Baum.
@@ -636,13 +646,19 @@ fn Werkbank(
     let besucht = RwSignal::new({
         let a = ansicht.get_untracked();
         let bauen = vorwahl.get_untracked() == Vorwahl::Bauen;
-        [bauen, bauen || a == Ansicht::Code, a == Ansicht::Frage]
+        [
+            bauen,
+            bauen || a == Ansicht::Code,
+            a == Ansicht::Frage,
+            a == Ansicht::Punkte,
+        ]
     });
     Effect::new(move |_| {
         let i = match ansicht.get() {
             Ansicht::Ebene => 0,
             Ansicht::Code => 1,
             Ansicht::Frage => 2,
+            Ansicht::Punkte => 3,
         };
         if besucht.with_untracked(|b| b.get(i) == Some(&false)) {
             besucht.update(|b| {
@@ -653,7 +669,7 @@ fn Werkbank(
         }
     });
     let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
-    let (ebene_da, code_da, frage_da) = (da(0), da(1), da(2));
+    let (ebene_da, code_da, frage_da, punkte_da) = (da(0), da(1), da(2), da(3));
     let bildstand = Bildstand::neu();
     provide_context(bildstand);
     crate::zeichnen::Bearbeiten::bereitstellen(werkstand, bildstand);
@@ -673,7 +689,7 @@ fn Werkbank(
                 q.insert("ansicht", ziel.wert().to_owned());
             }
             match ziel {
-                Ansicht::Frage => {}
+                Ansicht::Frage | Ansicht::Punkte => {}
                 Ansicht::Code => {
                     // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
                     let marke = werkstand.marke.get_untracked();
@@ -799,6 +815,7 @@ fn Werkbank(
                     <nav class="reiter" aria-label="Ansicht">
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>"Ebene"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Punkte) data-ansicht="punkte" title="Die Punkte des Modells als Gitter: Zeilen sind Größen, Spalten Punkte" on:click=reiter(Ansicht::Punkte)>"Punkte"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title="Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten" on:click=reiter(Ansicht::Frage)>"Rechenweg"</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
@@ -809,6 +826,11 @@ fn Werkbank(
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Code>
                         <Show when=move || code_da.get()>
                             <Codeansicht datei ebene zeile/>
+                        </Show>
+                    </div>
+                    <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Punkte>
+                        <Show when=move || punkte_da.get()>
+                            <crate::gitter::Gitteransicht datei wahl/>
                         </Show>
                     </div>
                     <div class="reiter-inhalt frage-bild" class:verborgen=move || ansicht.get() != Ansicht::Frage>
