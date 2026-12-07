@@ -18,7 +18,8 @@ impl Quelltext {
     /// Fügt ein neues Element aus einem Entwurf in die Ebene ein (`ebene`: Name des
     /// Bausteins oder `None` für die oberste Ebene der Datei) und gibt seinen Platz:
     /// Größen hinter die letzte Größe der Ebene, Blöcke hinter den letzten Block, Teile
-    /// hinter das letzte Teil; gibt es noch keins dieser Art, ans Ende der Ebene vor den
+    /// hinter das letzte Teil, Punkte hinter den letzten Punkt (Punkte gibt es nur auf der
+    /// obersten Ebene); gibt es noch keins dieser Art, ans Ende der Ebene vor den
     /// Abschnitt `bild`. Das Element steht in den Spalten seiner Nachbarn, wie der
     /// Formatierer es schreibt. Mit `ort` kommt seine Zeile im Abschnitt `bild` dazu
     /// ([`Quelltext::setze_lage`]).
@@ -27,13 +28,19 @@ impl Quelltext {
     /// [`Aenderungsfehler::Lesen`], wenn der Entwurf kein gültiges Element ergibt (Name
     /// vergeben oder ungültig, unbekannte Größe, unbekannter Baustein, …);
     /// [`Aenderungsfehler::InAndererDatei`] und [`Aenderungsfehler::UnbekannterBaustein`]
-    /// für die Ebene. Der Quelltext ist dann unverändert.
+    /// für die Ebene; [`Aenderungsfehler::OhneLage`] für einen Punkt mit `ort`. Der
+    /// Quelltext ist dann unverändert.
     pub fn fuege_entwurf_ein(
         &mut self,
         ebene: Option<&str>,
         entwurf: &Entwurf,
         ort: Option<Bildort>,
     ) -> Result<Platz, Aenderungsfehler> {
+        if ort.is_some() && entwurf.art().is_none() {
+            return Err(Aenderungsfehler::OhneLage {
+                name: entwurf.name().trim().to_owned(),
+            });
+        }
         self.fuege_entwurf_ein_aus(ebene, entwurf, ort, true)
     }
 
@@ -49,7 +56,7 @@ impl Quelltext {
     ) -> Result<Platz, Aenderungsfehler> {
         let gefunden = self.ebene(ebene)?;
         let baustein = gefunden.as_ref().map(|(n, _)| n.clone());
-        let art = entwurf.art().elementart();
+        let art = entwurf.elementart();
         let letztes = self.stuecke.iter().rposition(|s| {
             s.schluessel()
                 .is_some_and(|k| k.art == art && k.baustein == baustein)
@@ -136,11 +143,11 @@ impl Quelltext {
         {
             stueck.text = formatiert.text;
         }
-        if let Some(ort) = ort {
+        if let (Some(ort), Some(art)) = (ort, entwurf.art()) {
             neu.setze_lage(
                 ebene,
                 &[Lagewunsch {
-                    art: entwurf.art(),
+                    art,
                     name: entwurf.name(),
                     ort,
                 }],

@@ -4,7 +4,8 @@
 //! Wer im Bild eine Größe oder einen Block anlegt, setzt keinen Modelltext aus Stücken
 //! zusammen: Er füllt einen [`Entwurf`], und [`Quelltext::fuege_entwurf_ein`] schreibt das
 //! Element an die passende Stelle seiner Ebene (Größen zu den Größen, Blöcke zu den
-//! Blöcken, Teile zu den Teilen, sonst ans Ende der Ebene vor den Abschnitt `bild`),
+//! Blöcken, Teile zu den Teilen, Punkte zu den Punkten, sonst ans Ende der Ebene vor den
+//! Abschnitt `bild`),
 //! geprüft wie jeder neue Text, in den Spalten seiner Nachbarn und auf Wunsch mit seiner
 //! Zeile im Abschnitt `bild`. Das ist eine Änderung, ein Stand. Was ein Entwurf nicht
 //! ausdrücken kann (Formeln, Fälle, Tabellen), schreibt der Nutzer im Text.
@@ -16,6 +17,7 @@
 
 use crate::bild::Bildart;
 use crate::modell::{Groesse, Wissensform, groesse_text};
+use crate::quelltext::Elementart;
 #[cfg(doc)]
 use crate::quelltext::Quelltext;
 use crate::textstelle::Textspanne;
@@ -53,16 +55,41 @@ pub enum Entwurf {
         /// gleichgesetzt ist.
         uebergaben: Vec<(String, String)>,
     },
+    /// Ein Punkt: ein benannter Satz von Werten und gewählten Zeilen, etwa aus allen
+    /// Werten einer Lösung. Punkte stehen nur auf der obersten Ebene einer Datei und
+    /// liegen nicht im Bild. Einzelne Werte eines bestehenden Punkts ändert
+    /// [`Quelltext::setze_punktwerte`].
+    Punkt {
+        /// Name des Punkts.
+        name: String,
+        /// Die Werte: Name oder Pfad der Größe und der Wert als Text, so wie er im Text
+        /// stehen soll (`50e3` bleibt `50e3`).
+        werte: Vec<(String, String)>,
+        /// Die Wahlen: Name oder Pfad der Auswahl und der Name der gewählten Zeile.
+        wahlen: Vec<(String, String)>,
+    },
 }
 
 impl Entwurf {
-    /// Die Art des Elements im Bild.
+    /// Die Art des Elements im Bild; `None` für einen Punkt, der nicht im Bild liegt.
     #[must_use]
-    pub fn art(&self) -> Bildart {
+    pub fn art(&self) -> Option<Bildart> {
         match self {
-            Self::Groesse(_) => Bildart::Groesse,
-            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Bildart::Block,
-            Self::Teil { .. } => Bildart::Teil,
+            Self::Groesse(_) => Some(Bildart::Groesse),
+            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Some(Bildart::Block),
+            Self::Teil { .. } => Some(Bildart::Teil),
+            Self::Punkt { .. } => None,
+        }
+    }
+
+    /// Die Art des Elements im Quelltext.
+    #[must_use]
+    pub fn elementart(&self) -> Elementart {
+        match self {
+            Self::Groesse(_) => Elementart::Groesse,
+            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Elementart::Block,
+            Self::Teil { .. } => Elementart::Teil,
+            Self::Punkt { .. } => Elementart::Punkt,
         }
     }
 
@@ -73,7 +100,8 @@ impl Entwurf {
             Self::Groesse(groesse) => groesse.name(),
             Self::Abhaengigkeit { name, .. }
             | Self::Nachweis { name, .. }
-            | Self::Teil { name, .. } => name,
+            | Self::Teil { name, .. }
+            | Self::Punkt { name, .. } => name,
         }
     }
 
@@ -111,6 +139,20 @@ impl Entwurf {
                     format!(" ({})", paare.join(", "))
                 };
                 format!("teil {}: {}{klammer}", name.trim(), baustein.trim())
+            }
+            Self::Punkt {
+                name,
+                werte,
+                wahlen,
+            } => {
+                let paare: Vec<String> = werte
+                    .iter()
+                    .chain(wahlen)
+                    .map(|(name, wert)| format!("{} = {}", name.trim(), wert.trim()))
+                    .collect();
+                format!("punkt {}: {}", name.trim(), paare.join(", "))
+                    .trim_end()
+                    .to_owned()
             }
         }
     }
