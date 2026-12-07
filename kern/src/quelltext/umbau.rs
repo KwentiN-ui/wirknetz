@@ -28,7 +28,7 @@ use crate::ausdruck::gefaltet;
 use crate::bibliothek::{ordner_von, relativ};
 use crate::bild::{Bildart, Bildort, Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
-use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
+use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
 use crate::modell::{Bereich, Groesse, groesse_text};
 use crate::textstelle::{Datei, Stelle};
 use crate::verzeichnis::{Info, Verzeichnis, Vorkommen};
@@ -321,6 +321,51 @@ fn mit_wort(zeile: &str, wort: &str) -> String {
     format!("{wort}{}", inhalt.get(altes.len()..).unwrap_or_default())
 }
 
+/// Die Zeile einer Größe ohne ihre Art (`waehlbar`, `abzudecken`, `unsicher`). In einer
+/// Zeile mit Spalten bleibt die Spalte leer stehen, sonst fällt das Wort mit einem
+/// Leerzeichen weg.
+fn ohne_art(zeile: &str) -> String {
+    let kopf = zeile
+        .find(['"', '#'])
+        .and_then(|ende| zeile.get(..ende))
+        .unwrap_or(zeile);
+    let mut anfang: Option<usize> = None;
+    let mut wort: Option<(usize, usize)> = None;
+    for (i, zeichen) in kopf.char_indices().chain([(kopf.len(), ' ')]) {
+        if !zeichen.is_whitespace() {
+            anfang.get_or_insert(i);
+            continue;
+        }
+        if let Some(von) = anfang.take()
+            && kopf
+                .get(von..i)
+                .is_some_and(|w| ARTEN.contains(&normalform(w)))
+        {
+            wort = Some((von, i));
+            break;
+        }
+    }
+    let Some((von, bis)) = wort else {
+        return zeile.to_owned();
+    };
+    let (davor, rest) = (
+        zeile.get(..von).unwrap_or_default(),
+        zeile.get(bis..).unwrap_or_default(),
+    );
+    let danach = rest.trim_start_matches(' ');
+    if danach.trim().is_empty() {
+        davor.trim_end().to_owned()
+    } else if rest.len() - danach.len() > 1 {
+        let breite = zeile.get(von..bis).map_or(0, |w| w.chars().count());
+        format!("{davor}{}{rest}", " ".repeat(breite))
+    } else {
+        format!("{davor}{danach}")
+    }
+}
+
+/// Die Wörter für die Art einer Größe (Schreibweise ohne Umlaut).
+const ARTEN: [&str; 3] = ["waehlbar", "abzudecken", "unsicher"];
+
 /// Der erste Name aus `wunsch`, `wunsch2`, …, den `vergeben` (gefaltet) nicht enthält.
 fn frei(wunsch: &str, vergeben: &HashSet<String>) -> String {
     std::iter::once(wunsch.to_owned())
@@ -612,7 +657,9 @@ impl Quelltext {
     ///   diese Punkte nennen sie danach über den Pfad `teil.name`.
     /// - Eine Größe der Menge, die außerhalb sonst gebraucht wird (Formel, Nachweis, Fälle,
     ///   Übergabe an ein Teil, Datenreihe, …), bleibt als Größe der Ebene stehen, wo sie
-    ///   ist; im Baustein steht sie gleichnamig als `anschluss` und wird übergeben.
+    ///   ist; im Baustein steht sie gleichnamig als `anschluss` und wird übergeben. Ein
+    ///   Anschluss des neuen Bausteins trägt keine Art: Sie bleibt an der Größe außen und
+    ///   kommt von dort.
     /// - Eine Größe außerhalb der Menge, die etwas in der Menge nennt, bekommt im Baustein
     ///   ebenso einen gleichnamigen `anschluss` und wird übergeben. Für Auswahlen gilt
     ///   dasselbe (als Kopie ihrer Zeile).
@@ -626,7 +673,8 @@ impl Quelltext {
     ///   oder das Teil nicht.
     /// - Der Baustein steht vor der Ebene: auf der obersten Ebene vor ihrem ersten Element
     ///   (aber hinter den Bausteinen, die Teile der Menge verwenden), für eine Ebene in einem
-    ///   Baustein vor diesem. Das Teil steht, wo das erste Element der Menge stand.
+    ///   Baustein vor diesem. Das Teil steht hinter der letzten Teilzeile der Ebene, ohne eine hinter
+    ///   ihrer letzten Größe oder Auswahl.
     /// - Die Lagezeilen der Menge wandern in den Abschnitt `bild` des Bausteins, die Orte
     ///   bleiben; das Teil bekommt die Mitte der Menge.
     /// - Ein Katalog, der über die Grenze hinweg gebraucht würde, ist ein Hindernis: Eine
@@ -857,7 +905,12 @@ impl Quelltext {
             let Some(vorlage) = v.eintraege.get(groesse).and_then(|e| v.groesse(e)) else {
                 continue;
             };
-            let zeile = groesse_text(&vorlage.umbenannt(neuer.clone()).mit_anschluss(true));
+            let zeile = groesse_text(
+                &vorlage
+                    .umbenannt(neuer.clone())
+                    .mit_anschluss(true)
+                    .ohne_art(),
+            );
             let _ = write!(kopfzeilen, "{EINRUECKUNG}{zeile}{zeilenende}");
             for (stelle, laenge) in stellen {
                 ersetzungen.setze(stelle, laenge, neuer.clone());
@@ -870,7 +923,8 @@ impl Quelltext {
             let k = stueck.schluessel()?;
             let text = stueck.text.trim_end_matches(['\n', '\r']);
             let zeile = match k.art {
-                Elementart::Groesse => mit_wort(text, "anschluss"),
+                // Die Art bleibt an der Größe der Ebene: Sie kommt von außen.
+                Elementart::Groesse => ohne_art(&mit_wort(text, "anschluss")),
                 _ => text.trim_start().to_owned(),
             };
             let eintrag = v
@@ -1044,12 +1098,30 @@ impl Quelltext {
                 }
             }
         }
-        let erstes = wandert
-            .first()
-            .or(gewaehlt.first())
-            .copied()
-            .unwrap_or(ort_baustein);
-        let ort_teil = lage.kommentare_ueber(erstes).start.max(ort_baustein);
+        // Wohin das Teil kommt: hinter die letzte Teilzeile der Ebene, die bleibt; ohne eine
+        // hinter ihre letzte Größe oder Auswahl; ohne die dorthin, wo das erste Element der
+        // Menge stand.
+        let letztes = |arten: &[Elementart]| {
+            (0..self.stuecke.len()).rev().find(|p| {
+                !entfernt.contains(p)
+                    && lage.auf_ebene(*p)
+                    && lage.schluessel(*p).is_some_and(|k| arten.contains(&k.art))
+            })
+        };
+        let ort_teil = letztes(&[Elementart::Teil])
+            .or_else(|| letztes(&[Elementart::Groesse, Elementart::Auswahl]))
+            .map_or_else(
+                || {
+                    let erstes = wandert
+                        .first()
+                        .or(gewaehlt.first())
+                        .copied()
+                        .unwrap_or(ort_baustein);
+                    lage.kommentare_ueber(erstes).start
+                },
+                |p| p + 1,
+            )
+            .max(ort_baustein);
 
         // Der neue Text.
         let mut text = String::with_capacity(self.schreibe().len() + block.len());
