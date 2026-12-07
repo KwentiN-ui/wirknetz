@@ -403,3 +403,36 @@ fn kataloge_im_gitter_bearbeiten() {
     assert!(t.contains("katalog Katalog: d"), "{t}");
     assert_eq!(gitter(&ord).kataloge.len(), 3);
 }
+
+/// Scheibe 5, Teil C: Das Bild einer Ebene trägt die Hinweise vom Bauen und ihre Bilanz.
+#[test]
+fn bauzustand_im_ebenenbild() {
+    let o = ordner_mit(
+        "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse x [mm] \"Übrig\"\n\nblock Spannung: sig = F/A\n",
+    );
+    let bild = o
+        .bestand()
+        .ebene(&protokoll::EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: protokoll::Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+        })
+        .unwrap();
+    assert_eq!(bild.bau.ohne_verwendung, vec!["x".to_owned()]);
+    assert!(
+        bild.bau
+            .in_einem_block
+            .contains(&("F".to_owned(), "Spannung".to_owned()))
+    );
+    assert_eq!(
+        bild.bau.bilanz,
+        Some(protokoll::Bilanz {
+            groessen: 4,
+            gleichungen: 1,
+            nachweise: 0,
+            vorzugeben: 3,
+        })
+    );
+}

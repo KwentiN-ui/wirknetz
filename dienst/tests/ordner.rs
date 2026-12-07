@@ -539,7 +539,11 @@ fn zeit_setzen_und_pruefen() {
             datei: p("getriebe_kette.wn"),
             text: text.clone(),
         });
-        assert!(p.meldungen.is_empty());
+        assert!(
+            p.meldungen.iter().all(|m| m.bau.is_some()),
+            "{:?}",
+            p.meldungen
+        );
     });
 
     let gross = kette(33_334);
@@ -558,7 +562,8 @@ fn zeit_setzen_und_pruefen() {
             datei: p("kette.wn"),
             text: gross.clone(),
         });
-        assert!(p.meldungen.is_empty());
+        assert!(p.meldungen.iter().all(|m| m.bau.is_some()));
+        println!("Hinweise vom Bauen an der Kette: {}", p.meldungen.len());
     });
     println!(
         "Setzen getriebe_kette {setzen:.2?}, Prüfen {pruefen:.2?}; \

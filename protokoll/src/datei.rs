@@ -238,6 +238,43 @@ pub struct Meldung {
     pub art: Meldungsart,
     /// Der Satz des Kerns.
     pub satz: String,
+    /// Ein Hinweis vom Bauen (Scheibe 5, Teil C): Die Oberfläche zeigt ihn als eigene,
+    /// ruhige Gruppe und kann das Element wählen.
+    #[serde(default)]
+    pub bau: Option<Bauhinweis>,
+}
+
+/// Was ein Hinweis vom Bauen betrifft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bauhinweis {
+    /// Das Element, `groesse:name` oder `baustein:name`.
+    pub element: String,
+    /// Der Baustein, in dessen Ebene es steht; `None`: oberste Ebene.
+    pub baustein: Option<String>,
+    /// Was der Hinweis meldet.
+    pub art: Bauhinweisart,
+}
+
+/// Die Arten der Hinweise vom Bauen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bauhinweisart {
+    /// Kein Block und kein Teil nennt die Größe.
+    GroesseOhneVerwendung,
+    /// Nur dieser Block nennt die Größe (leise: oft richtig).
+    GroesseInEinemBlock {
+        /// Der Block.
+        block: String,
+    },
+    /// Kein Teil setzt den Baustein ein.
+    BausteinOhneVerwendung,
+}
+
+impl Bauhinweisart {
+    /// Ob der Hinweis leise ist (nie eine Marke im Bild).
+    #[must_use]
+    pub fn leise(&self) -> bool {
+        matches!(self, Self::GroesseInEinemBlock { .. })
+    }
 }
 
 /// Text einer Datei holen.
@@ -530,6 +567,7 @@ mod tests {
             },
             art,
             satz: "unbekannte Größe".into(),
+            bau: None,
         };
         hin_und_zurueck(&Dateiliste {
             stand,

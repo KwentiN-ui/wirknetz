@@ -249,14 +249,20 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
             }
         }
         let Some(w) = wahl.get() else {
-            return view! { <p class="rest">"Wähle ein Element im Bild der Ebene."</p> }.into_any();
+            let bilanz = bildstand.and_then(ebenenbilanz);
+            return view! {
+                <p class="rest">"Wähle ein Element im Bild der Ebene."</p>
+                {bilanz.map(|t| view! { <p class="bilanz" data-bilanz="">{t}</p> })}
+            }
+            .into_any();
         };
         match bildstand.and_then(|b| b.knoten(&w)) {
             Some(k) => {
                 let bearbeiten = use_context::<Bearbeiten>();
                 let teil = match (&k.element, bearbeiten) {
                     (Ebenenelement::Groesse(g), Some(b)) => {
-                        view! { <GroesseBearbeiten g=g.clone() b/> }.into_any()
+                        let satz = bildstand.and_then(|s| bau_satz(s, g.name.als_str(), b));
+                        view! { {satz}<GroesseBearbeiten g=g.clone() b/> }.into_any()
                     }
                     (Ebenenelement::Block(blk), Some(b)) => {
                         view! { <BlockBearbeiten blk=blk.clone() b/> }.into_any()
@@ -284,6 +290,89 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
             }
         }
     }
+}
+
+/// Die Bilanz der gezeigten Ebene als Satz.
+fn ebenenbilanz(s: Bildstand) -> Option<String> {
+    s.bild.with(|b| {
+        let b = b.as_ref()?;
+        let im_baustein = matches!(b.kopf.ebene, protokoll::Ebenenwahl::Baustein(_));
+        b.bau.bilanz.map(|z| bilanz_satz(z, im_baustein))
+    })
+}
+
+/// Die Bilanz einer Ebene als ein Satz: Größen, Gleichungen, Werte vorzugeben.
+fn bilanz_satz(z: protokoll::Bilanz, im_baustein: bool) -> String {
+    let wer = if im_baustein {
+        "Dieser Baustein für sich"
+    } else {
+        "Diese Ebene samt ihrer Teile"
+    };
+    let zahl = |n: usize, eins: &str, viele: &str| {
+        if n == 1 {
+            format!("1 {eins}")
+        } else {
+            format!("{n} {viele}")
+        }
+    };
+    let nachweise = if z.nachweise == 0 {
+        String::new()
+    } else {
+        format!(" und {}", zahl(z.nachweise, "Nachweis", "Nachweise"))
+    };
+    let folge = match z.vorzugeben {
+        0 => "nichts ist vorzugeben.".to_owned(),
+        1 => "1 Wert ist vorzugeben.".to_owned(),
+        n if n > 1 => format!("{n} Werte sind vorzugeben."),
+        n => format!(
+            "{} mehr als Größen: Etwas ist doppelt bestimmt.",
+            zahl(n.unsigned_abs(), "Gleichung", "Gleichungen")
+        ),
+    };
+    format!(
+        "{wer}: {}, {}{nachweise}; {folge}",
+        zahl(z.groessen, "Größe", "Größen"),
+        zahl(z.gleichungen, "Gleichung", "Gleichungen"),
+    )
+}
+
+/// Hinweis vom Bauen an einer Größe als ein Satz, mit dem naheliegenden Schritt.
+fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
+    let (ohne, block) = s.bild.with(|bild| {
+        let bau = &bild.as_ref()?.bau;
+        Some((
+            bau.ohne_verwendung.iter().any(|n| n == name),
+            bau.in_einem_block
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, blk)| blk.clone()),
+        ))
+    })?;
+    if ohne {
+        let mit_block = name.to_owned();
+        return Some(
+            view! {
+                <p class="bau-satz" data-bau-satz="ohne-verwendung">
+                    "Kein Block und kein Teil nennt diese Größe; sie wirkt noch nicht."
+                    <button type="button" data-bau-knopf="block" title="Legt einen Block mit dieser Größe an; weitere Größen hängt man per Linie an." on:click=move |_| {
+                        b.fuehre(
+                            Befehl::BlockAnlegen { name: String::new(), groessen: vec![mit_block.clone()], ort: None },
+                            "Block angelegt. Weitere Größen per Linie vom Rand anhängen.",
+                        );
+                    }>"Block mit ihr anlegen"</button>
+                </p>
+            }
+            .into_any(),
+        );
+    }
+    block.map(|blk| {
+        view! {
+            <p class="bau-satz" data-bau-satz="in-einem-block">
+                {format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, etwa für ein Ergebnis zum Ablesen.")}
+            </p>
+        }
+        .into_any()
+    })
 }
 
 /// Name eines Elements, änderbar: Enter oder Verlassen des Felds benennt um, überall.

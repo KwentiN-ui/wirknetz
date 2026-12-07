@@ -316,6 +316,7 @@ impl Bestand {
                         },
                         art: protokoll::Meldungsart::Eigen,
                         satz: text.clone(),
+                        bau: None,
                     },
                 },
                 (None, Dateiinhalt::Text(_)) => Modellgueltigkeit::Fehlerfrei,

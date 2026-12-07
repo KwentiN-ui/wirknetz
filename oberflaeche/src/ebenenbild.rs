@@ -979,7 +979,8 @@ fn Inhalt(
                 &bild,
                 ort.get_untracked().as_ref(),
             ))));
-            view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um gemerkt steuer/> }.into_any()
+            let ohne_verwendung = bild.bau.ohne_verwendung.clone();
+            view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um gemerkt steuer ohne_verwendung/> }.into_any()
         }
     }
 }
@@ -996,6 +997,8 @@ fn Lagebild(
     um: RwSignal<Option<String>>,
     gemerkt: StoredValue<Option<(Sicht, (f64, f64))>>,
     steuer: Steuer,
+    /// Größen ohne Verwendung (Hinweis vom Bauen): leise Marke beim Bearbeiten.
+    ohne_verwendung: Vec<String>,
 ) -> impl IntoView {
     // Mit Fenster beginnt die Sicht an seiner linken oberen Ecke; eine selbst gewählte
     // Sicht bleibt über ein neues Bild derselben Ebene hinweg.
@@ -1490,6 +1493,7 @@ fn Lagebild(
             });
             let durch = in_frage_knoten.get(i).copied().unwrap_or(false);
             let blass = mit_frage && !durch;
+            let unverwendet = matches!(&k.element, Ebenenelement::Groesse(g) if ohne_verwendung.iter().any(|n| n == g.name.als_str()));
             // Ein Teil, durch das die Frage läuft, ist hervorgehoben.
             let wert = wert.or_else(|| {
                 (durch && matches!(k.element, Ebenenelement::Teil { .. }))
@@ -1503,6 +1507,7 @@ fn Lagebild(
                     greife
                     klick
                     plaetze=plaetze_knoten.get(&i).cloned().unwrap_or_default()
+                    ohne_verwendung=unverwendet
                 />
             }
         })
@@ -2879,6 +2884,9 @@ fn Knotenbild(
     /// Bei einem Teil: Mitte und Seite (links) jedes Platzes am Rand.
     #[prop(optional)]
     plaetze: Vec<(f64, f64, bool)>,
+    /// Kein Block und kein Teil nennt die Größe (Hinweis vom Bauen): gestrichelter Rand.
+    #[prop(optional)]
+    ohne_verwendung: bool,
 ) -> impl IntoView {
     let k = knoten.kasten;
     let (cx, cy) = mitte(&k);
@@ -3234,6 +3242,8 @@ fn Knotenbild(
             class:weg=move || weg.get()
             class:nah=move || nah.get()
             class:bearbeitbar=greife.is_some()
+            class:ohne-verwendung=ohne_verwendung && greife.is_some()
+            data-ohne-verwendung=(ohne_verwendung && greife.is_some()).then_some("")
             data-element=meine.als_wert()
             data-nr=nr
             transform=move || {

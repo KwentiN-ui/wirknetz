@@ -754,11 +754,11 @@ fn speicher() -> Option<web_sys::Storage> {
 }
 
 /// Ob der Katalog zuletzt eingeklappt war.
-fn katalog_zu(schluessel: &str) -> bool {
+pub(crate) fn katalog_zu(schluessel: &str) -> bool {
     speicher().is_some_and(|s| s.get_item(schluessel).ok().flatten().is_some())
 }
 
-fn merke_katalog_zu(schluessel: &str, zu: bool) {
+pub(crate) fn merke_katalog_zu(schluessel: &str, zu: bool) {
     if let Some(s) = speicher() {
         let _ = if zu {
             s.set_item(schluessel, "1")

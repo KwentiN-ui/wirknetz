@@ -91,6 +91,8 @@ fn meldungen_json(text: &str, datei: &DateiPfad, meldungen: &[Meldung]) -> Strin
     let teile: Vec<String> = meldungen
         .iter()
         .filter(|m| &m.datei == datei)
+        // Leise Hinweise vom Bauen (oft richtig) bleiben aus dem Editor.
+        .filter(|m| !m.bau.as_ref().is_some_and(|b| b.art.leise()))
         .map(|m| {
             let b = utf16_bereich(text, m.stelle.zeile, m.stelle.spalte, m.stelle.laenge);
             let art = match m.art {

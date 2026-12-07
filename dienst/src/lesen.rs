@@ -110,6 +110,7 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         },
         art: Meldungsart::Hinweis,
         satz: h.ursache.to_string(),
+        bau: bauhinweis(&h.ursache),
     }));
     Lesung {
         art: art(text),
@@ -167,6 +168,37 @@ fn meldung(f: &LeseFehler, datei: DateiPfad) -> Meldung {
             Fehlerart::Folge => Meldungsart::Folge,
         },
         satz: f.ursache.to_string(),
+        bau: None,
+    }
+}
+
+/// Ein Hinweis vom Bauen für die Oberfläche; `None` für andere Hinweise.
+fn bauhinweis(u: &wirknetz_kern::bild::Hinweisursache) -> Option<protokoll::Bauhinweis> {
+    use protokoll::{Bauhinweis, Bauhinweisart};
+    use wirknetz_kern::bild::Hinweisursache as H;
+    match u {
+        H::GroesseOhneVerwendung { groesse, baustein } => Some(Bauhinweis {
+            element: format!("groesse:{groesse}"),
+            baustein: baustein.clone(),
+            art: Bauhinweisart::GroesseOhneVerwendung,
+        }),
+        H::GroesseInEinemBlock {
+            groesse,
+            block,
+            baustein,
+        } => Some(Bauhinweis {
+            element: format!("groesse:{groesse}"),
+            baustein: baustein.clone(),
+            art: Bauhinweisart::GroesseInEinemBlock {
+                block: block.clone(),
+            },
+        }),
+        H::BausteinOhneVerwendung { baustein } => Some(Bauhinweis {
+            element: format!("baustein:{baustein}"),
+            baustein: None,
+            art: Bauhinweisart::BausteinOhneVerwendung,
+        }),
+        _ => None,
     }
 }
 

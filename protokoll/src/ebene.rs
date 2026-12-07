@@ -609,6 +609,33 @@ pub struct Ebenenbild {
     pub inhalt: Ebeneninhalt,
     /// Mit Frage: Werte je Verwendung oder der Fehler der Frage.
     pub werte: Option<Result<Vec<Verwendungswerte>, FrageFehler>>,
+    /// Hinweise vom Bauen auf dieser Ebene und ihre Bilanz (Scheibe 5, Teil C).
+    #[serde(default)]
+    pub bau: Bauzustand,
+}
+
+/// Hinweise vom Bauen für eine Ebene und die Bilanz ihrer Freiheiten.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Bauzustand {
+    /// Größen der Ebene, die kein Block und kein Teil nennt (sie tragen eine Marke).
+    pub ohne_verwendung: Vec<String>,
+    /// Größen der Ebene, die nur ein Block nennt, mit diesem Block (ohne Marke).
+    pub in_einem_block: Vec<(String, String)>,
+    /// Die Bilanz: Größen, Gleichungen, Werte vorzugeben.
+    pub bilanz: Option<Bilanz>,
+}
+
+/// Bilanz der Freiheiten einer Ebene samt ihrer Teile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bilanz {
+    /// Größen.
+    pub groessen: usize,
+    /// Gleichungen.
+    pub gleichungen: usize,
+    /// Nachweise.
+    pub nachweise: usize,
+    /// Werte, die man vorgeben muss (Größen minus Gleichungen; negativ: mehr Gleichungen).
+    pub vorzugeben: isize,
 }
 
 /// Lage einer Ebene oder der Grund, warum keine kommt.
@@ -1012,6 +1039,16 @@ mod tests {
                 kopf: kopf.clone(),
                 inhalt,
                 werte: Some(Ok(werte.clone())),
+                bau: crate::Bauzustand {
+                    ohne_verwendung: vec!["x".into()],
+                    in_einem_block: vec![("m".into(), "Masse".into())],
+                    bilanz: Some(crate::Bilanz {
+                        groessen: 5,
+                        gleichungen: 3,
+                        nachweise: 1,
+                        vorzugeben: 2,
+                    }),
+                },
             });
         }
         for f in [

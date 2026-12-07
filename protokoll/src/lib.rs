@@ -56,10 +56,10 @@ pub use bild::{
     KnotenNr, Lage, Rahmen,
 };
 pub use datei::{
-    Angelegt, AnlegeAnfrage, AnlegeFehler, DateiEintrag, DateiFehler, DateiPfad, DateiText,
-    Dateiart, Dateiliste, ENDUNG, Gesetzt, Meldung, MeldungsAnfrage, Meldungsart,
-    Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand, PfadFehler, PruefAnfrage,
-    Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
+    Angelegt, AnlegeAnfrage, AnlegeFehler, Bauhinweis, Bauhinweisart, DateiEintrag, DateiFehler,
+    DateiPfad, DateiText, Dateiart, Dateiliste, ENDUNG, Gesetzt, Meldung, MeldungsAnfrage,
+    Meldungsart, Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand, PfadFehler,
+    PruefAnfrage, Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,
@@ -67,14 +67,14 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
-    BausteinEintrag, Bausteinwahl, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild,
-    Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz,
-    Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND,
-    Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform, Symboltextstueck, TEIL_ANSCHLUSS,
-    TEIL_KOPF, TeilEintrag, Teilanschluss, Teilnachweise, UebersichtAnfrage,
-    VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt,
-    ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer,
-    platzenden, symbolpunkt, zeichen_in,
+    BausteinEintrag, Bausteinwahl, Bauzustand, Bilanz, Dateiuebersicht, EbenenAnfrage,
+    EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
+    Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund,
+    GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform,
+    Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, Teilnachweise,
+    UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz,
+    anschlussreihen, breite_fuer, platzenden, symbolpunkt, zeichen_in,
 };
 pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{

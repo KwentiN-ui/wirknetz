@@ -905,3 +905,13 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .gitter-katalog tr.haelt th.gitter-katalog-name { box-shadow: inset 3px 0 0 #2e7d32; }
 .gitter-katalog tr.haelt th.gitter-katalog-name code::after { content: " ✓"; color: #2e7d32; }
 .gitter-katalog .katalog-ohne-ergebnis { font-weight: normal; font-size: 0.8rem; color: #8a5a00; }
+
+/* Scheibe 5 Teil C: Hinweise vom Bauen. */
+.ebene-svg .knoten.groesse.ohne-verwendung > rect { stroke-dasharray: 4 3; stroke: #c9a063; }
+.bauhinweise { margin-top: 0.4rem; color: var(--leise); }
+.bauhinweise > summary { cursor: pointer; font-size: 0.9em; }
+.bauhinweise ul.meldungen li.leise { opacity: 0.7; }
+.bauhinweise .bau-angebot { margin-left: 0.5rem; font-size: 0.85em; }
+.bau-satz { color: var(--leise); font-size: 0.9em; margin: 0.3rem 0; }
+.bau-satz button { margin-left: 0.4rem; font-size: 0.9em; }
+.bilanz { color: var(--leise); font-size: 0.9em; }

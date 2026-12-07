@@ -1858,6 +1858,46 @@ fn bausteinwerte(
         .collect()
 }
 
+/// Bilanz einer Ebene für das Protokoll.
+fn bilanz<E: Ebene>(f: &wirknetz_kern::modell::Freiheiten<E>) -> protokoll::Bilanz {
+    protokoll::Bilanz {
+        groessen: f.groessen_gesamt(),
+        gleichungen: f.gleichungen_gesamt(),
+        nachweise: f.nachweise,
+        vorzugeben: f.vorzugeben(),
+    }
+}
+
+/// Die Hinweise vom Bauen einer Ebene (`None`: oberste) aus den Meldungen der Datei.
+fn bauzustand(
+    meldungen: &[protokoll::Meldung],
+    baustein: Option<&str>,
+    bilanz: impl Into<Option<protokoll::Bilanz>>,
+) -> protokoll::Bauzustand {
+    let mut z = protokoll::Bauzustand {
+        bilanz: bilanz.into(),
+        ..protokoll::Bauzustand::default()
+    };
+    for b in meldungen.iter().filter_map(|m| m.bau.as_ref()) {
+        if b.baustein.as_deref() != baustein {
+            continue;
+        }
+        let Some(name) = b.element.strip_prefix("groesse:") else {
+            continue;
+        };
+        match &b.art {
+            protokoll::Bauhinweisart::GroesseOhneVerwendung => {
+                z.ohne_verwendung.push(name.to_owned());
+            }
+            protokoll::Bauhinweisart::GroesseInEinemBlock { block } => {
+                z.in_einem_block.push((name.to_owned(), block.clone()));
+            }
+            protokoll::Bauhinweisart::BausteinOhneVerwendung => {}
+        }
+    }
+    z
+}
+
 impl Bestand {
     /// Bild einer Ebene (M18 A5): Elemente, Verbindungen und Lage ohne Frage, auf dem
     /// letzten fehlerfreien Stand der Datei; mit Frage dazu die Werte je Verwendung.
@@ -1935,6 +1975,7 @@ impl Bestand {
                     },
                     inhalt,
                     werte,
+                    bau: bauzustand(&datei.meldungen, None, bilanz(&modell.freiheiten())),
                 })
             }
             Ebenenwahl::Baustein(name) => {
@@ -1972,6 +2013,14 @@ impl Bestand {
                     kopf: self.bausteinkopf(anfrage, modell, baustein, ort, kopfzeilen),
                     inhalt,
                     werte,
+                    bau: bauzustand(
+                        &datei.meldungen,
+                        Some(baustein.name()),
+                        modell
+                            .baustein_id(name.als_str())
+                            .and_then(|id| modell.freiheiten_im_baustein(id))
+                            .map(|f| bilanz(&f)),
+                    ),
                 })
             }
         }
