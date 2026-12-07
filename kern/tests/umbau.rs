@@ -529,3 +529,32 @@ fn zeit_an_der_grossen_kette() {
          auflösen {aufloesen:?}"
     );
 }
+
+#[test]
+fn aufloesen_meldet_einen_engeren_bereich() {
+    // Der Anschluss im Baustein ist enger begrenzt als die Größe außen: Nach dem Auflösen
+    // gilt sein Bereich nicht mehr; der Bericht nennt es, verhindert wird nichts.
+    let text = "baustein Feder\n    anschluss F [N] 1..100 \"Kraft\"\n    anschluss s [m] 0.001..0.1 \"Weg\"\n    groesse c [N/m] \"Rate\"\n    block Kennlinie: F = c*s\n    bild\n        groesse c: 0, 0\n        block Kennlinie: 100, 0\n    ende\nende\n\ngroesse F [N] 1..1000 \"Kraft\"\ngroesse s [m] 0.001..0.1 \"Weg\"\nteil f: Feder (F = F, s = s)\n\nbild\n    groesse F: 0, 0\n    groesse s: 100, 0\n    teil f: 50, 100\nende\n";
+    let aufgeloest = Quelltext::lies(text).loese_auf(None, "f").unwrap();
+    let [verlust] = aufgeloest.bereich_verloren.as_slice() else {
+        panic!("{:?}", aufgeloest.bereich_verloren);
+    };
+    assert_eq!(
+        (verlust.innen.as_str(), verlust.aussen.as_str()),
+        ("F", "F")
+    );
+    assert_eq!(
+        (
+            verlust.bereich_innen.untere(),
+            verlust.bereich_innen.obere()
+        ),
+        (1.0, 100.0)
+    );
+    assert_eq!(verlust.bereich_aussen.map(|b| b.obere()), Some(1000.0));
+    // Der Abschnitt `bild` steht danach in Spalten, alte wie neue Zeilen.
+    let neu = aufgeloest.quelltext.schreibe();
+    assert!(
+        neu.ends_with("bild\n    groesse F:       0, 0\n    groesse s:       100, 0\n    groesse c:       0, 100\n    block Kennlinie: 100, 100\nende\n"),
+        "{neu}"
+    );
+}

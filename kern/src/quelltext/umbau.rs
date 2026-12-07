@@ -21,15 +21,15 @@ use std::fmt::{self, Write as _};
 
 use super::teile::Teilzeile;
 use super::{
-    Aenderungsfehler, Elementart, Lagewunsch, Quelltext, Schluessel, Stueck, Stueckart, gliedere,
-    rohzeilen,
+    Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Schluessel, Stueck, Stueckart,
+    gliedere, rohzeilen,
 };
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::{ordner_von, relativ};
 use crate::bild::{Bildart, Bildort, Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
-use crate::modell::groesse_text;
+use crate::modell::{Bereich, Groesse, groesse_text};
 use crate::textstelle::{Datei, Stelle};
 use crate::verzeichnis::{Info, Verzeichnis, Vorkommen};
 
@@ -63,7 +63,7 @@ pub struct Zusammengefasst {
 }
 
 /// Was [`Quelltext::loese_auf`] ergibt.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Aufgeloest {
     /// Der neue Stand.
     pub quelltext: Quelltext,
@@ -75,6 +75,24 @@ pub struct Aufgeloest {
     /// Ob der Baustein in dieser Datei steht und in ihr jetzt keine Verwendung mehr hat.
     /// Entfernt wird er nicht von selbst.
     pub baustein_ohne_verwendung: bool,
+    /// Die Bereiche, die mit dem Auflösen nicht mehr gelten: je übergebener Größe, deren
+    /// Bereich im Baustein enger war als der der Größe außen. Leer im Normalfall. Kein
+    /// Hindernis; die Vorschau kann es sagen.
+    pub bereich_verloren: Vec<Bereichsverlust>,
+}
+
+/// Ein Bereich, der beim Auflösen verloren geht: Die Größe im Baustein war übergeben und
+/// fällt weg, an ihrer Stelle steht die Größe außen, deren Bereich weiter ist oder fehlt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bereichsverlust {
+    /// Name der Größe im Baustein.
+    pub innen: String,
+    /// Was ihr übergeben war, wie es in der Zeile `teil` steht.
+    pub aussen: String,
+    /// Der Bereich im Baustein, der nicht mehr gilt.
+    pub bereich_innen: Bereich,
+    /// Der Bereich der Größe außen, der bleibt; `None`, wenn sie keinen hat.
+    pub bereich_aussen: Option<Bereich>,
 }
 
 /// Was einen Umbau verhindert.
@@ -506,6 +524,59 @@ impl<'q> Lage<'q> {
             .map(Umbauhindernis::Ergebnis)
             .chain(hinweise.map(Umbauhindernis::Hinweis))
             .collect()
+    }
+}
+
+/// Die Größe, die `pfad` (`x` oder `s1.x`) im Sichtbereich `bereich` nennt, aus ihrer
+/// Zeile gelesen; `None`, wenn der Pfad nichts nennt oder die Zeile nicht lesbar ist.
+fn groesse_am_pfad(v: &Verzeichnis, bereich: usize, pfad: &str) -> Option<Groesse> {
+    let mut bereich = bereich;
+    let mut glieder = pfad.trim().split('.').peekable();
+    while let Some(glied) = glieder.next() {
+        let eintrag = v
+            .bereiche
+            .get(bereich)?
+            .namen
+            .get(gefaltet(glied.trim()).as_ref())
+            .and_then(|e| v.eintraege.get(*e))?;
+        if glieder.peek().is_none() {
+            return v.groesse(eintrag);
+        }
+        let Info::Teil { baustein, .. } = &eintrag.info else {
+            return None;
+        };
+        bereich = match v
+            .bausteine
+            .get(baustein)
+            .and_then(|e| v.eintraege.get(*e))?
+            .info
+        {
+            Info::Baustein { bereich } => bereich,
+            _ => return None,
+        };
+    }
+    None
+}
+
+/// Richtet den Abschnitt `bild` der Ebene `ebene` (gefaltet) in Spalten aus, wie der
+/// Formatierer ihn schreibt. Liest nur den Abschnitt.
+fn richte_bild_aus(neu: &mut Quelltext, ebene: Option<&str>) {
+    let Some(platz) = neu.bildplatz(ebene) else {
+        return;
+    };
+    let Some(stueck) = neu.stuecke.get(platz) else {
+        return;
+    };
+    let ausschnitt = Quelltext {
+        stuecke: vec![stueck.clone()],
+        zeilenende: neu.zeilenende,
+        ..Quelltext::default()
+    };
+    if let Some(formatiert) = ausschnitt.formatiert_stueck_bei(Platz(0), &[])
+        && !formatiert.text.is_empty()
+        && let Some(stueck) = neu.stuecke.get_mut(platz)
+    {
+        stueck.text = formatiert.text;
     }
 }
 
@@ -1193,6 +1264,34 @@ impl Quelltext {
         if !hindernisse.is_empty() {
             return Err(Umbaufehler::Verhindert(hindernisse));
         }
+        // Bereiche im Baustein, die enger sind als die der Größen außen.
+        let mut bereich_verloren = Vec::new();
+        for paar in &zeile.paare {
+            let Some(aussen) = uebergeben.get(&paar.innen) else {
+                continue;
+            };
+            let innen = netz
+                .namen
+                .get(&paar.innen)
+                .and_then(|e| vb.eintraege.get(*e));
+            let Some((innen, bereich_innen)) =
+                innen.and_then(|e| Some((e, vb.groesse(e)?.bereich()?)))
+            else {
+                continue;
+            };
+            let bereich_aussen = groesse_am_pfad(v, lage.bereich, aussen).and_then(|g| g.bereich());
+            let enger = bereich_aussen.is_none_or(|a| {
+                bereich_innen.untere() > a.untere() || bereich_innen.obere() < a.obere()
+            });
+            if enger {
+                bereich_verloren.push(Bereichsverlust {
+                    innen: innen.name.clone(),
+                    aussen: aussen.trim().to_owned(),
+                    bereich_innen,
+                    bereich_aussen,
+                });
+            }
+        }
         // Neue Namen: unverändert, wo frei, sonst mit dem Teil als Vorsatz.
         let ebene_b = v.bereiche.get(lage.bereich);
         let mut vergeben: HashSet<String> = ebene_b
@@ -1432,6 +1531,7 @@ impl Quelltext {
             })
             .collect();
         neu.setze_lage(ebene, &wuensche)?;
+        richte_bild_aus(&mut neu, name);
         // Bausteine der Teile im Inhalt, die diese Datei noch nicht sieht.
         if datei != 0 {
             let bibliothek = self.bibliothek.clone();
@@ -1474,6 +1574,7 @@ impl Quelltext {
             eingesetzt,
             umgeschrieben,
             baustein_ohne_verwendung,
+            bereich_verloren,
         })
     }
 }

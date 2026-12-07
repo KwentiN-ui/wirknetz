@@ -60,7 +60,9 @@ mod teile;
 mod umbau;
 pub use lage::Lagewunsch;
 pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
-pub use umbau::{Aufgeloest, Umbaufehler, Umbauhindernis, Umbaunamen, Zusammengefasst};
+pub use umbau::{
+    Aufgeloest, Bereichsverlust, Umbaufehler, Umbauhindernis, Umbaunamen, Zusammengefasst,
+};
 
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
