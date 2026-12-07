@@ -24,14 +24,16 @@ use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
 
 mod anschluss;
+mod bauhinweise;
 mod beschreibung;
 mod lage;
 mod schreiben;
 mod uebergabe;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
+pub use bauhinweise::{Freiheiten, Gleichungszahl, Teilbilanz};
 pub use beschreibung::Baustein;
 pub(crate) use schreiben::groesse_text;
-pub use schreiben::zahl;
+pub use schreiben::{zahl, zahl_gekuerzt};
 pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.

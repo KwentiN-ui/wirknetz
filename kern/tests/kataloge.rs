@@ -832,7 +832,8 @@ fn zeile_umbenennen_nimmt_punkt_frage_und_faelle_mit() {
     assert!(neu[2].contains("wahl      Werkstoff = S355J2"));
     assert!(neu[3].contains("wenn Werkstoff ist S355J2:"));
     let q = Quelltext::lies(&datei.text);
-    let gelesen = q.modell();
+    let mut gelesen = q.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.hinweise.is_empty(), "{:?}", gelesen.hinweise);
 }

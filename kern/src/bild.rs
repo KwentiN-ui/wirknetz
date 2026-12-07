@@ -374,6 +374,58 @@ pub enum Hinweisursache {
         /// Was sie hindert.
         hindernis: crate::frage::Fragehindernis,
     },
+    /// Kein Block (auch kein Nachweis) und kein Teil der Ebene nennt die Größe; Punkte,
+    /// Fragen und die Lage zählen nicht ([`crate::modell::Freiheiten`] und seine
+    /// Nachbarn). Oft fehlt hier noch ein Block. Die Stelle ist der Name der Größe.
+    GroesseOhneVerwendung {
+        /// Name der Größe.
+        groesse: String,
+        /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
+        baustein: Option<String>,
+    },
+    /// Genau ein Block nennt die Größe, und sie ist weder Anschluss noch einem Teil
+    /// übergeben noch hat sie eine Art (`waehlbar`, `abzudecken`, `unsicher`): Sie hat
+    /// keine Gegenwirkung. Das ist oft richtig (ein Eingang wie die Last, ein Ergebnis wie
+    /// die Masse) und darum ein leiser Hinweis, den die Oberfläche getrennt und
+    /// zurückhaltend zeigt. Die Stelle ist der Name der Größe.
+    GroesseInEinemBlock {
+        /// Name der Größe.
+        groesse: String,
+        /// Name des einen Blocks.
+        block: String,
+        /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
+        baustein: Option<String>,
+    },
+    /// Ein Baustein der gelesenen Datei, den weder ein Teil des Modells noch ein anderer
+    /// Baustein einsetzt. Eine Datei, die nur Bausteine trägt, bekommt den Hinweis nicht;
+    /// ob eine andere Datei den Baustein nutzt, sieht das Lesen nicht. Die Stelle ist der
+    /// Name des Bausteins.
+    BausteinOhneVerwendung {
+        /// Name des Bausteins.
+        baustein: String,
+    },
+}
+
+impl Hinweisursache {
+    /// Ob der Hinweis leise ist: etwas, das oft richtig ist und das die Oberfläche
+    /// getrennt und zurückhaltend zeigt ([`Hinweisursache::GroesseInEinemBlock`]).
+    #[must_use]
+    pub fn ist_leise(&self) -> bool {
+        matches!(self, Self::GroesseInEinemBlock { .. })
+    }
+
+    /// Ob der Hinweis einer vom Bauen ist: Er fällt am Netz ohne eine Frage auf
+    /// (Größe ohne Verwendung, Größe in nur einem Block, Baustein ohne Verwendung) und
+    /// steht an fast jedem halb gebauten Modell. Die Oberfläche zeigt diese Gruppe für sich.
+    #[must_use]
+    pub fn ist_bauhinweis(&self) -> bool {
+        matches!(
+            self,
+            Self::GroesseOhneVerwendung { .. }
+                | Self::GroesseInEinemBlock { .. }
+                | Self::BausteinOhneVerwendung { .. }
+        )
+    }
 }
 
 /// Ein Hinweis zu einer Stelle des Texts: etwas, das der Nutzer wissen sollte, das aber
@@ -426,6 +478,17 @@ impl fmt::Display for Hinweisursache {
             ),
             Self::Frage { frage, hindernis } => {
                 write!(f, "Frage \"{frage}\" ist nicht stellbar: {hindernis}")
+            }
+            Self::GroesseOhneVerwendung { groesse, .. } => write!(
+                f,
+                "kein Block und kein Teil nennt \"{groesse}\"; hier fehlt wohl noch ein Block"
+            ),
+            Self::GroesseInEinemBlock { groesse, block, .. } => write!(
+                f,
+                "\"{groesse}\" steht nur im Block \"{block}\" und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+            ),
+            Self::BausteinOhneVerwendung { baustein } => {
+                write!(f, "kein Teil verwendet den Baustein \"{baustein}\"")
             }
         }
     }
