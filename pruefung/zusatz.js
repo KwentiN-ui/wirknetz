@@ -47,7 +47,8 @@ const FOLGEN = [
     if (!q.getAll('zusatz').includes(PROBE)) throw new Error('zusatz fehlt in der Adresse: ' + p.url());
     if (!q.getAll('nachweis').includes('Probe')) throw new Error('Nachweis fehlt: ' + p.url());
     if (await p.locator('.nachweis-zeile .etikett:text-is("Zusatz")').count() !== 1) throw new Error('Etikett in der Reichweite fehlt');
-    if (await p.locator('g.block.zusatz').count() !== 1) throw new Error('Zusatzblock im Bild nicht gestrichelt');
+    await p.click('[data-ansicht="frage"]'); await ruhig(p);
+    if (await p.locator('.frage-bild g.block.zusatz').count() !== 1) throw new Error('Zusatzblock im Bild nicht gestrichelt');
   }, /verletzt: Probe 105 %/],
   ['… Entfernen, Fragen: kein Zusatzblock mehr', async p => {
     await grundfrage(p); await zusatz(p, PROBE);
@@ -56,8 +57,10 @@ const FOLGEN = [
     await zeile(p, 'Probe').locator('button:text-is("Entfernen")').click();
     await fragen(p);
     const q = abfrage(p);
-    if (q.getAll('zusatz').length || q.getAll('nachweis').length) throw new Error('Reste in der Adresse: ' + p.url());
-  }, /Keine Nachweise in der Frage/],
+    // Passende Nachweise des Modells kommen von selbst dazu; die Probe muss weg sein.
+    if (q.getAll('zusatz').length || q.getAll('nachweis').includes('Probe')) throw new Error('Reste in der Adresse: ' + p.url());
+    if (/Probe/.test(await antwortText(p))) throw new Error('Probe noch in der Antwort');
+  }, /eps = /],
   ['Ungleichung ohne Nachweis: Hinweis „geht nicht ein“', async p => {
     await grundfrage(p); await zusatz(p, PROBE); await fragen(p);
   }, /Zusatzblock Probe geht nicht in die Antwort ein/],

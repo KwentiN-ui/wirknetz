@@ -527,3 +527,145 @@ fn uebersicht_fuer_baum_und_hinweise() {
         .unwrap();
     assert_eq!(q.beschreibung, "Nutzlast");
 }
+
+/// Mit Frage: was die Antwort mitrechnet, ohne bekannt, gesucht oder Nachweis zu sein,
+/// heißt „im Ausschnitt“; was nicht in sie eingeht, hat keinen Wert (der Browser zeichnet
+/// es blass).
+#[test]
+fn mit_frage_der_ausschnitt_und_der_rest() {
+    let b = bestand();
+    let bild = b
+        .ebene(&EbenenAnfrage {
+            frage: Some(frage()),
+            ..anfrage("getriebe_kette.wn", stufe())
+        })
+        .unwrap();
+    let l = lage(&bild);
+    let werte = bild.werte.clone().unwrap().unwrap();
+    let s1 = &werte[0];
+    let wert = |name: &str| {
+        let i = l
+            .knoten
+            .iter()
+            .position(|k| match &k.element {
+                Ebenenelement::Groesse(g) => g.name.als_str() == name,
+                Ebenenelement::Block(b) => b.name.to_string() == name,
+                _ => false,
+            })
+            .unwrap();
+        s1.werte
+            .iter()
+            .find(|(k, _)| k.stelle() == i)
+            .map(|(_, w)| w.clone())
+    };
+    // Zwischen den Bekannten und sigH1: Umfangskraft Ft wird mitgerechnet.
+    assert_eq!(wert("Ft"), Some(Elementwert::ImAusschnitt));
+    let im_ausschnitt = s1
+        .werte
+        .iter()
+        .filter(|(_, w)| *w == Elementwert::ImAusschnitt)
+        .count();
+    assert!(im_ausschnitt >= 3, "nur {im_ausschnitt} im Ausschnitt");
+    // Nicht alles der Ebene geht in sigH1 ein.
+    assert!(s1.werte.len() < l.knoten.len());
+}
+
+/// Der Finder findet über Name und Beschreibung, auch in Bausteinen, und nennt die Ebene.
+#[test]
+fn finder_findet_in_allen_ebenen() {
+    let b = bestand();
+    let suche = |text: &str| {
+        b.finde(&protokoll::FindAnfrage {
+            datei: p("getriebe_kette.wn"),
+            text: text.into(),
+        })
+        .unwrap()
+    };
+    // Beschreibung „Gemeinsame Zahnbreite“ der Größe bw im Baustein Stufe.
+    let funde = suche("zahnbreite");
+    assert!(
+        funde.iter().any(|f| matches!(f,
+            protokoll::Fund::Element { ebene: Some(e), element, .. }
+                if e.als_str() == "Stufe"
+                    && matches!(element.as_ref(), Ebenenelement::Groesse(g) if g.name.als_str() == "bw"))),
+        "{funde:?}"
+    );
+    // Der Name zählt vor der Beschreibung: genau `alpha` zuerst.
+    let funde = suche("alpha");
+    assert!(
+        matches!(funde.first(), Some(protokoll::Fund::Element { element, .. })
+            if matches!(element.as_ref(), Ebenenelement::Groesse(g) if g.name.als_str() == "alpha")),
+        "{funde:?}"
+    );
+    assert!(suche("").is_empty());
+    assert!(
+        suche("stufe")
+            .iter()
+            .any(|f| matches!(f, protokoll::Fund::Baustein { .. }))
+    );
+    assert!(
+        suche("kran")
+            .iter()
+            .any(|f| matches!(f, protokoll::Fund::Datei { .. }))
+    );
+}
+
+/// Passende Nachweise: Mit der Frage auswertbar, ohne sie unbestimmt zu machen.
+#[test]
+fn passende_nachweise_der_kette() {
+    let b = bestand();
+    let passend = b.passende_nachweise(&frage()).unwrap();
+    let namen: Vec<String> = passend.iter().map(|n| n.name.to_string()).collect();
+    for n in &namen {
+        let mut f = frage();
+        f.nachweise.push(protokoll::BlockName::neu(n));
+        assert!(b.frage(&f).is_ok(), "{n} passt nicht: {:?}", b.frage(&f));
+    }
+}
+
+/// Punkt übernehmen: Werte, die aus den übrigen des Punkts folgen, sind als Folge markiert;
+/// mit den Eingängen allein als bekannt ist die Frage nicht überbestimmt.
+#[test]
+fn punkt_mit_folgegroessen() {
+    let bst = bestand();
+    let punkte = bst.punkte(&ModellName::neu("kran_frueh")).unwrap();
+    let punkt = punkte.eintraege().first().unwrap();
+    assert!(
+        punkt.werte.iter().any(|w| w.folge),
+        "Beispielkran nennt auch Folgegrößen"
+    );
+    let masse = punkt
+        .werte
+        .iter()
+        .find(|w| w.groesse.name.als_str() == "m_ges")
+        .unwrap();
+    assert!(masse.folge, "m_ges folgt aus den Abmessungen");
+    let mut groessen: Vec<Eintrag> = punkt
+        .werte
+        .iter()
+        .filter(|w| !w.folge)
+        .map(|w| Eintrag {
+            groesse: w.groesse.name.clone(),
+            rolle: Rolle::Bekannt(w.wert.to_string()),
+        })
+        .collect();
+    groessen.push(Eintrag {
+        groesse: GroesseName::neu("m_ges"),
+        rolle: Rolle::Gesucht,
+    });
+    let fr = Frage {
+        modell: ModellName::neu("kran_frueh"),
+        groessen,
+        nachweise: vec![],
+        start: Some(punkt.name.clone()),
+        zusatz: vec![],
+        wahlen: vec![],
+        zusatzgroessen: vec![],
+    };
+    let antwort = bst.frage(&fr).unwrap();
+    assert!(
+        antwort.ueberzaehlig.stellen.is_empty(),
+        "{:?}",
+        antwort.ueberzaehlig
+    );
+}

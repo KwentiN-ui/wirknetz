@@ -28,6 +28,7 @@ mod ebenenbild;
 mod eigenschaften;
 mod erkunden;
 mod faelle;
+mod finder;
 pub mod format;
 mod frueh;
 mod kurzreferenz;

@@ -24,6 +24,10 @@ use crate::teile::{
 };
 use crate::verlauf::{VerlaufStand, adresse_mit};
 
+/// Gestalt einer Frage ohne Werte: Namen mit `true` für bekannt (sortiert), Zusatzblöcke,
+/// Zusatzgrößen.
+type Gestalt = (Vec<(String, bool)>, Vec<String>, Vec<String>);
+
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wahl {
@@ -632,6 +636,7 @@ fn FrageBereich(
         n
     });
     wahl_umsetzen(erkunden, wahlen, vom_punkt, baue.clone(), navigate.clone());
+    let baue_nachweis = baue.clone();
     erkunden_umsetzen(erkunden, zeilen, baue, navigate);
 
     // Ein Vorschlag, den die Antwort übernehmen lässt: freie Größen setzen, neu fragen;
@@ -660,13 +665,37 @@ fn FrageBereich(
             None => zeilen.update(|z| z.push(Zeile::neu(info, &Rolle::Gesucht))),
         }
     };
+    // Gestalt der Frage ohne Werte und Nachweise: Ändert sie sich, wird neu nach
+    // passenden Nachweisen gefragt.
+    let gestalt = Memo::new(move |_| {
+        let mut g: Vec<(String, bool)> = zeilen.with(|z| {
+            z.iter()
+                .filter_map(|zeile| match zeile.wahl.get() {
+                    Wahl::Bekannt => Some((zeile.info.name.to_string(), true)),
+                    Wahl::Gesucht => Some((zeile.info.name.to_string(), false)),
+                    Wahl::Frei => None,
+                })
+                .collect()
+        });
+        g.sort();
+        (
+            g,
+            zusatz.with(|z| z.iter().map(|x| x.text.clone()).collect::<Vec<_>>()),
+            zusatzgroessen.get(),
+        )
+    });
+    // Nur die Eingänge des Punkts werden bekannt; was aus ihnen folgt, bleibt Startwert
+    // (der Punkt wird Startpunkt), sonst wäre die Frage sofort überbestimmt. Eine gesuchte
+    // Größe bleibt gesucht.
     let punkt_uebernehmen = move |punkt: PunktInfo| {
         zeilen.update(|z| {
-            for pw in &punkt.werte {
+            for pw in punkt.werte.iter().filter(|pw| !pw.folge) {
                 let text = format!("{}", pw.wert);
                 if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == pw.groesse.name) {
-                    zeile.wahl.set(Wahl::Bekannt);
-                    zeile.wert.set(text);
+                    if zeile.wahl.get_untracked() != Wahl::Gesucht {
+                        zeile.wahl.set(Wahl::Bekannt);
+                        zeile.wert.set(text);
+                    }
                 } else {
                     z.push(Zeile::neu(pw.groesse.clone(), &Rolle::Bekannt(text)));
                 }
@@ -679,6 +708,16 @@ fn FrageBereich(
         });
         start.set(Some(punkt.name.clone()));
     };
+    // Der Finder nimmt eine Größe als gesucht auf.
+    if let Some(f) = use_context::<crate::finder::FinderGesucht>() {
+        Effect::new(move |_| {
+            let Some(info) = f.0.get() else {
+                return;
+            };
+            f.0.set(None);
+            hinzufuegen(info);
+        });
+    }
     // Größen ohne Wirkung auf Bitte aus der Antwort aus der Frage nehmen.
     if let Some(anfrage) = use_context::<crate::teile::EntfernAnfrage>() {
         Effect::new(move |_| {
@@ -924,7 +963,7 @@ fn FrageBereich(
             })}
             <details class="frage-abschnitt" open>
                 <summary>"Nachweise " <span class="rest">{move || format!("({})", nachweise_zahl())}</span></summary>
-                <NachweisWahl modell=modell.clone() nachweise fehler/>
+                <NachweisWahl modell=modell.clone() nachweise fehler gestalt frage_jetzt=Callback::new(move |()| baue_nachweis())/>
             </details>
             <details
                 class="frage-abschnitt"
@@ -942,7 +981,7 @@ fn FrageBereich(
                     entfernen=move |name: GroesseName| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
                 />
             </details>
-            <details class="frage-abschnitt" open=move || ziel.with_untracked(Option::is_some)>
+            <details class="frage-abschnitt" data-abschnitt="optimierung" open=move || ziel.with_untracked(Option::is_some)>
                 <summary>"Optimierung"</summary>
                 <crate::bestes::SuchEingabe
                     ziel
@@ -955,6 +994,10 @@ fn FrageBereich(
                 />
             </details>
             {teile}
+            <p class="weitere-wege rest">
+                "Werte aus Messungen? "
+                <a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&modell))>"Abgleich mit einer Datenreihe"</a>
+            </p>
         </form>
     }
 }
@@ -1494,18 +1537,103 @@ fn NachweisWahl(
     modell: ModellName,
     nachweise: RwSignal<Vec<BlockInfo>>,
     fehler: Memo<Option<FrageFehler>>,
+    /// Gestalt der Frage (Rollen, Zusätze) ohne Werte.
+    gestalt: Memo<Gestalt>,
+    /// Die Frage, wie sie gerade in der Tabelle steht.
+    frage_jetzt: Callback<(), Frage>,
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
+    // Mit dem Fokus im leeren Suchfeld stehen alle Nachweise des Modells darunter.
+    let offen = RwSignal::new(false);
+    // Nachweise, die der Nutzer entfernt hat: Sie kommen nicht von selbst wieder.
+    let abgewaehlt = RwSignal::new(Vec::<BlockName>::new());
+    // Nachweise, die sich mit der Frage auswerten lassen. Ändert sich die Gestalt der Frage
+    // im Browser, kommen sie von selbst dazu (abwählen statt zuwählen); beim Öffnen einer
+    // Adresse bleibt die Frage, wie sie ist.
+    // Im Browser nachgeladen, nie auf dem Server: Ein Lesen in der Suspense der Frage
+    // ließe den Server anders zeichnen als das Hydrieren.
+    let passend = RwSignal::new(None::<Vec<BlockInfo>>);
+    let anfrage_nr = StoredValue::new(0_u32);
+    Effect::new(move |_| {
+        let g = gestalt.get();
+        let frage = frage_jetzt.run(());
+        anfrage_nr.update_value(|n| *n = n.wrapping_add(1));
+        let nr = anfrage_nr.get_value();
+        if !g.0.iter().any(|(_, bekannt)| !*bekannt) {
+            passend.set(Some(Vec::new()));
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            let liste = match api::passende_nachweise(frage).await {
+                Ok(Ok(liste)) => liste,
+                Ok(Err(_)) | Err(_) => Vec::new(),
+            };
+            // Nur die jüngste Anfrage zählt.
+            if anfrage_nr.try_get_value() == Some(nr) {
+                let _ = passend.try_set(Some(liste));
+            }
+        });
+    });
+    let erste_gestalt = StoredValue::new(gestalt.get_untracked());
+    let geaendert = StoredValue::new(false);
+    Effect::new(move |_| {
+        let Some(liste) = passend.get() else {
+            return;
+        };
+        if !geaendert.get_value()
+            && gestalt.with_untracked(|g| erste_gestalt.with_value(|e| e == g))
+        {
+            return;
+        }
+        geaendert.set_value(true);
+        let neu: Vec<BlockInfo> = liste
+            .iter()
+            .filter(|b| abgewaehlt.with_untracked(|a| !a.contains(b.name.name())))
+            .filter(|b| nachweise.with_untracked(|n| !n.iter().any(|x| x.name == b.name)))
+            .cloned()
+            .collect();
+        if !neu.is_empty() {
+            nachweise.update(|n| n.extend(neu));
+        }
+    });
+    // Passende, die (noch) nicht in der Frage stehen: ein Klick nimmt sie auf.
+    let weitere = move || {
+        let liste = passend.get()?;
+        let fehlen: Vec<BlockInfo> = liste
+            .into_iter()
+            .filter(|b| nachweise.with(|n| !n.iter().any(|x| x.name == b.name)))
+            .collect();
+        (!fehlen.is_empty()).then(|| {
+            let zahl = fehlen.len();
+            let alle = fehlen.clone();
+            view! {
+                <p class="passende-nachweise">
+                    {format!("{zahl} weitere{} lässt sich mit der Frage auswerten. ", if zahl == 1 { "r Nachweis" } else { " Nachweise" })}
+                    <button type="button" data-alle-nachweise="" on:click=move |_| {
+                        let alle = alle.clone();
+                        abgewaehlt.update(|a| a.retain(|n| !alle.iter().any(|b| b.name.name() == n)));
+                        nachweise.update(|n| {
+                            for b in alle {
+                                if !n.iter().any(|x| x.name == b.name) {
+                                    n.push(b);
+                                }
+                            }
+                        });
+                    }>"alle dazu"</button>
+                </p>
+            }
+        })
+    };
     // Gewählte Nachweise stehen schon in der Auflistung und erscheinen nicht unter den Treffern.
     let gewaehlt = Memo::new(move |_| {
         nachweise.with(|n| n.iter().map(|b| b.name.name().clone()).collect::<Vec<_>>())
     });
     let treffer = Resource::new(
-        move || (text.get(), gewaehlt.get()),
-        move |(t, ohne_bloecke)| {
+        move || (text.get(), gewaehlt.get(), offen.get()),
+        move |(t, ohne_bloecke, offen)| {
             let modell = modell.clone();
             async move {
-                if t.trim().is_empty() {
+                if t.trim().is_empty() && !offen {
                     None
                 } else {
                     Some(
@@ -1541,15 +1669,29 @@ fn NachweisWahl(
                     view! {
                         <li class:fehler=markiert>
                             {blockname(&b.name, Some(&b.herkunft))} ": " <code>{b.formel.clone()}</code> " "
-                            <button type="button" on:click=move |_| nachweise.update(|n| n.retain(|x| x.name != name))>"Entfernen"</button>
+                            <button type="button" on:click=move |_| {
+                                abgewaehlt.update(|a| a.push(name.name().clone()));
+                                nachweise.update(|n| n.retain(|x| x.name != name));
+                            }>"Entfernen"</button>
                         </li>
                     }
                 }
             </For>
         </ul>
+        {weitere}
         <label class="suche">
             "Nachweis suchen "
-            <input type="search" prop:value=move || text.get() on:input:target=move |ev| text.set(ev.target().value())/>
+            <input
+                type="search"
+                placeholder="Name oder Formel; leer: alle"
+                prop:value=move || text.get()
+                on:input:target=move |ev| text.set(ev.target().value())
+                on:focus=move |_| offen.set(true)
+                on:blur=move |_| {
+                    // Erst nach dem Klick auf einen Treffer schließen.
+                    set_timeout(move || { let _ = offen.try_set(false); }, std::time::Duration::from_millis(200));
+                }
+            />
         </label>
         <Transition fallback=|| ()>
             {move || Suspend::new(async move {
@@ -2244,4 +2386,27 @@ fn merke_gueltiges(
             erkunden.letzter_verlauf.set(Some(v));
         }
     });
+}
+
+/// Zeigt links die Frage mit aufgeklapptem Abschnitt „Optimierung“ und setzt den Fokus auf
+/// die Wahl des Ziels. Nur in einem Ereignis im Browser aufrufen.
+pub(crate) fn zeige_optimierung() {
+    use web_sys::wasm_bindgen::JsCast as _;
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    if let Ok(Some(reiter)) = doc.query_selector("[data-links=frage]")
+        && let Ok(reiter) = reiter.dyn_into::<web_sys::HtmlElement>()
+    {
+        reiter.click();
+    }
+    if let Ok(Some(abschnitt)) = doc.query_selector("details[data-abschnitt=optimierung]") {
+        let _ = abschnitt.set_attribute("open", "");
+        abschnitt.scroll_into_view();
+        if let Ok(Some(ziel)) = abschnitt.query_selector("select, input")
+            && let Ok(ziel) = ziel.dyn_into::<web_sys::HtmlElement>()
+        {
+            let _ = ziel.focus();
+        }
+    }
 }

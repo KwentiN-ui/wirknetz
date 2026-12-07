@@ -221,6 +221,10 @@ pub enum Elementwert {
         /// Erfüllt oder verletzt.
         zustand: Option<Zustand>,
     },
+    /// Weder bekannt noch gesucht noch Nachweis, aber im Ausschnitt der Frage: eine Größe,
+    /// die auf dem Weg zur Antwort mitgerechnet wird, oder ein Block, den die Antwort
+    /// braucht. Was keinen Wert hat, liegt außerhalb des Ausschnitts.
+    ImAusschnitt,
 }
 
 /// Werte der Elemente in einer Verwendung.
@@ -608,3 +612,41 @@ mod tests {
         });
     }
 }
+
+/// Anfrage des Finders (Strg+K): ein Suchtext an die Datei der Werkbank.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindAnfrage {
+    /// Die Datei, deren Modell (mit Bausteinen aus genutzten Dateien) durchsucht wird.
+    pub datei: DateiPfad,
+    /// Der Suchtext; leer: nichts.
+    pub text: String,
+}
+
+/// Ein Treffer des Finders.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Fund {
+    /// Ein Element einer Ebene.
+    Element {
+        /// Die Ebene: `None` die oberste des Modells, sonst ein Baustein.
+        ebene: Option<BausteinName>,
+        /// Das Element mit seinen Angaben.
+        element: Box<Ebenenelement>,
+        /// Seine Zeilen in der Datei der Ebene.
+        zeilen: Zeilen,
+    },
+    /// Ein Baustein, den die Datei sieht.
+    Baustein {
+        /// Sein Name.
+        name: BausteinName,
+        /// Seine Verwendungen im Modell.
+        verwendungen: usize,
+    },
+    /// Eine andere Datei des Ordners.
+    Datei {
+        /// Ihr Pfad.
+        pfad: DateiPfad,
+    },
+}
+
+/// Höchstzahl der Treffer des Finders.
+pub const FUNDE_HOECHSTENS: usize = 40;

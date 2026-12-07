@@ -6,7 +6,7 @@
 // Jede Folge startet auf einer frischen Seite, klickt wie ein Mensch und verlangt am Ende:
 // keine Panik, keinen Seitenfehler, eine Antwort ohne Fehlermeldung.
 const { chromium } = require('playwright');
-const { antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
+const { nachweisDazu, antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const MODELL = 'messgeraet_nachweise';
@@ -19,8 +19,7 @@ async function groesse(p, name) {
 }
 async function punkt(p) { await p.click('text=Punkt übernehmen: Bezug'); }
 async function nachweis(p, name = 'Spannungsnachweis') {
-  await p.locator('input[type=search]').nth(1).fill(name.slice(0, 5));
-  await p.locator('ul.treffer button', { hasText: name }).first().click();
+  await nachweisDazu(p, name);
 }
 // Die Werkbank rechnet von selbst; „Fragen“ heißt nur: warten, bis sie ruhig ist.
 async function fragen(p) {

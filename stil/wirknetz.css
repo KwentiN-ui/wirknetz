@@ -381,6 +381,39 @@ button.reiter-knopf { cursor: pointer; }
 .ebene-svg .knoten.nah rect, .ebene-svg .knoten.nah polygon, .ebene-svg .knoten.nah ellipse { stroke: #f5b041; stroke-width: 2; }
 .ebene-svg text.wert { font-size: 10px; fill: var(--akzent); font-weight: 600; }
 .ebene-svg text.beschreibung { font-size: 10px; fill: var(--leise); }
+/* Beschreibung vor Formelzeichen: das Zeichen klein unter der Beschreibung. */
+.ebene-svg text.zeichen { font-size: 10px; fill: var(--leise); font-family: ui-monospace, monospace; }
+/* Art einer Größe: wählbar grün, abzudecken violett und doppelt, unsicher orange gestrichelt,
+   was aus dem Modell folgt, dünn und grau. */
+.ebene-svg .knoten.art-waehlbar rect { stroke: #188038; stroke-width: 1.8; }
+.ebene-svg .knoten.art-abzudecken rect { stroke: #7b3fb5; stroke-width: 2.6; }
+.ebene-svg .knoten.art-unsicher rect { stroke: #e37400; stroke-width: 1.8; stroke-dasharray: 5 3; }
+.ebene-svg .knoten.art-folgt rect { stroke: #b0b5ba; }
+.ebene-svg .knoten.nachweis polygon, .ebene-svg .knoten.nachweis rect, .ebene-svg .knoten.nachweis ellipse { fill: #fff8e6; stroke: #c58a00; }
+/* Mit Frage: was nicht in ihr vorkommt, tritt zurück; ihre Verbindungen treten hervor. */
+.ebene-svg .knoten.abseits { opacity: 0.28; }
+.ebene-svg polyline.abseits { opacity: 0.25; }
+.ebene-svg polyline.in-frage { stroke: #5f6368; stroke-width: 1.8; }
+.ebene-svg .knoten.im-ausschnitt rect { fill: #f6f8fc; }
+/* Weit herausgezoomt: nur Kästen. */
+.ebene-svg.ohne-schrift text { display: none; }
+.ebene-karte { position: absolute; right: 8px; bottom: 8px; opacity: 0.75; background: rgba(255,255,255,0.92); border: 1px solid var(--linie); border-radius: 3px; cursor: crosshair; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+.ebene-karte:hover { opacity: 1; }
+.ebene-karte .karte-kasten { fill: #9aa0a6; }
+.ebene-karte .karte-kasten.abseits { fill: #dadce0; }
+.ebene-karte .karte-sicht { fill: rgba(26,115,232,0.08); stroke: var(--akzent); stroke-width: 1.5; }
+.kaertchen { max-width: 300px; white-space: normal; text-align: left; }
+.kaertchen p { margin: 0.1rem 0; }
+.kaertchen .kaertchen-angaben { color: var(--leise); font-size: 0.8rem; }
+.kaertchen .kaertchen-wert { font-weight: 600; color: var(--akzent); }
+.kaertchen .kaertchen-liste { margin: 0.2rem 0; padding-left: 1rem; font-size: 0.85rem; }
+/* Rolle in der Frage und Wahl gehen der Art vor. */
+.ebene-svg .knoten.gesucht.groesse rect { fill: #e3ecfa; stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-svg .knoten.bekannt.groesse rect { fill: #eef1f4; }
+.ebene-svg .knoten.erfuellt.block rect, .ebene-svg .knoten.erfuellt.block polygon { fill: #e6f4ea; stroke: var(--steigt); stroke-width: 2; }
+.ebene-svg .knoten.verletzt.block rect, .ebene-svg .knoten.verletzt.block polygon { fill: #fde7ea; stroke: var(--senkt); stroke-width: 2; }
+.ebene-svg .knoten.nah.knoten rect, .ebene-svg .knoten.nah.knoten polygon, .ebene-svg .knoten.nah.knoten ellipse { stroke: #f5b041; stroke-width: 2; }
+.ebene-svg .knoten.gewaehlt.knoten rect, .ebene-svg .knoten.gewaehlt.knoten polygon, .ebene-svg .knoten.gewaehlt.knoten ellipse { stroke: #f29900; stroke-width: 3; }
 .ebene-zoom { position: absolute; right: 0.4rem; top: 0.4rem; display: flex; gap: 0.2rem; }
 .ebene-hinweis { position: absolute; z-index: 2; pointer-events: none; background: #fff; border: 1px solid var(--linie); border-radius: 3px; padding: 0.2rem 0.45rem; font-size: 0.85rem; max-width: 26rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
 .ebene-schalter { display: flex; gap: 1rem; font-size: 0.85rem; color: var(--leise); margin-top: 0.2rem; }
@@ -400,7 +433,8 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .reiter-inhalt.frage-bild { overflow: auto; }
 .reiter-inhalt.frage-bild .bild { max-height: none; }
 /* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
-.bild-gezoomt.eingepasst svg.blockbild { max-width: 100%; height: auto; }
+/* Eingepasst auf die Breite, aber nie unlesbar klein: darunter rollt das Feld. */
+.bild-gezoomt.eingepasst svg.blockbild { max-width: none; width: clamp(calc(var(--eigen) * 0.95), 100%, var(--eigen)); height: auto; }
 .bild-zoom { position: sticky; top: 0; z-index: 1; display: flex; gap: 0.2rem; justify-content: flex-end; }
 
 /* Einstieg: neues Modell, leere Datei, Entwurf, Kurzreferenz */
@@ -426,11 +460,13 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .ergebniskopf { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.35rem 0.5rem; margin-bottom: 0.35rem; border: 1px solid var(--linie); border-radius: 4px; background: #fff; min-height: 2.2rem; }
 .ergebniskopf.veraltet { opacity: 0.6; }
 .kopf-werte { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.kopf-wert { display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.2rem 0.55rem; border: 1px solid var(--linie); border-radius: 4px; background: var(--flaeche); cursor: pointer; }
+.kopf-wert { position: relative; display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.2rem 0.55rem; border: 1px solid var(--linie); border-radius: 4px; background: var(--flaeche); cursor: pointer; }
 .kopf-wert:hover { border-color: var(--akzent); }
 .kopf-wert.gewaehlt { border-color: var(--akzent); background: #e6eefb; box-shadow: inset 0 0 0 1px var(--akzent); }
 .kopf-zahl { font-weight: 600; font-variant-numeric: tabular-nums; }
 .kopf-nachbarn { font-size: 0.8rem; color: var(--leise); }
+/* Änderung beim Ziehen: schwebt über der Ecke, damit der Kopf nicht umbricht. */
+.kopf-aenderung { position: absolute; top: -0.65rem; right: -0.3rem; padding: 0 0.3rem; border-radius: 3px; background: var(--akzent); color: #fff; font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
 .kopf-bindet { padding: 0.2rem 0.55rem; border: 1px solid #e0b252; background: #fff6e0; border-radius: 4px; cursor: pointer; }
 .kopf-bindet.verletzt { border-color: var(--senkt); background: #fdecea; color: var(--senkt); }
 .kopf-bindet.gewaehlt { box-shadow: inset 0 0 0 1px currentColor; }
@@ -554,3 +590,21 @@ table.gewaehlt tr.ohne-wirkung td.groesse-zelle::after { content: " · ohne Wirk
 ul.ueberzaehlig li.fehler { color: var(--fehler); }
 
 .schieber-rahmen.gesperrt { opacity: 0.35; }
+
+/* Finder (Strg+K) */
+.finder-knopf { margin-left: auto; display: inline-flex; gap: 0.4rem; align-items: center; padding: 0.2rem 0.6rem; border: 1px solid var(--linie); border-radius: 4px; background: #fff; color: var(--leise); cursor: pointer; min-width: 14rem; }
+.finder-knopf kbd { font-size: 0.75rem; border: 1px solid var(--linie); border-radius: 3px; padding: 0 0.25rem; background: var(--flaeche); }
+.finder-grund { position: fixed; inset: 0; z-index: 50; background: rgba(32,33,36,0.25); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; }
+.finder { width: min(44rem, 92vw); max-height: 70vh; display: flex; flex-direction: column; background: #fff; border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 0.6rem; }
+.finder-eingabe { font-size: 1.05rem; padding: 0.45rem 0.6rem; border: 1px solid var(--akzent); border-radius: 4px; }
+.finder-liste { list-style: none; margin: 0.4rem 0 0; padding: 0; overflow-y: auto; }
+.finder-treffer { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0.4rem; border-radius: 4px; cursor: pointer; }
+.finder-treffer.markiert { background: #e8f0fe; }
+.finder-art { flex: 0 0 4.6rem; font-size: 0.75rem; color: var(--leise); text-transform: uppercase; letter-spacing: 0.03em; }
+.finder-titel { font-weight: 600; }
+.finder-zeichen { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
+.finder-ort { margin-left: auto; font-size: 0.8rem; color: var(--leise); white-space: nowrap; }
+.finder-code, .finder-aufnehmen { font-size: 0.75rem; padding: 0 0.35rem; }
+.finder-treffer:not(.markiert) .finder-code { visibility: hidden; }
+.finder-hilfe { margin: 0.4rem 0 0; font-size: 0.75rem; }
+.finder-grund.verborgen { display: none; }

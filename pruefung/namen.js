@@ -5,7 +5,7 @@
 //   ./starten.sh --adresse 127.0.0.1:3000 &
 //   node pruefung/namen.js http://127.0.0.1:3000
 const { chromium } = require('playwright');
-const { antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
+const { nachweisDazu, antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const SEITE = `${basis}/modell/messgerät_umlaute`;
@@ -17,8 +17,7 @@ async function groesse(p, suche, name) {
   await p.locator('ul.treffer button', { hasText: new RegExp(`^${name} \\[`) }).first().click();
 }
 async function nachweis(p) {
-  await p.locator('input[type=search]').nth(1).fill('Spann');
-  await p.locator('ul.treffer button', { hasText: 'Spannungsnachweis' }).first().click();
+  await nachweisDazu(p, 'Spannungsnachweis');
 }
 async function fragen(p) {
   await p.waitForTimeout(600);

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use protokoll::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Belegt, Betroffen, BildAnfrage,
-    BlockName, Blockbild, Einfluss, Ergebnis, FallName, Fallpruefung, Fallstand, Frage,
+    BlockInfo, BlockName, Blockbild, Einfluss, Ergebnis, FallName, Fallpruefung, Fallstand, Frage,
     FrageFehler, Fruehergebnis, GroesseName, Kennung, Kennzeichnung, Liste, Nachweis,
     NachweisStand, NichtBewertet, OhneZahl, PunktName, Reichweite, Richtung, Rolle, Segmentstand,
     Spielraum, Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Tendenz, Tendenzzeile, Verzeichnis,
@@ -147,6 +147,56 @@ impl Bestand {
     /// Prüft die Frage gegen das Modell und baut die Belegung des Orts: Werte des
     /// Startpunkts, darüber die eingegebenen Werte.
     pub(crate) fn bereite_vor(&self, frage: &Frage) -> Result<Vorbereitet<'_>, FrageFehler> {
+        let (geladen, kern_frage, belegung) = self.kern_frage(frage)?;
+        let geprueft = geladen
+            .struktur()
+            .pruefe(&kern_frage)
+            .map_err(|f| struktur_fehler(&f, Some(geladen.modell())))?;
+        Ok(Vorbereitet {
+            geladen,
+            geprueft,
+            belegung,
+        })
+    }
+
+    /// Nachweise des Modells, die noch nicht in der Frage stehen und sich mit ihr
+    /// auswerten lassen: Mit jedem einzeln dazu ist die Frage weiter bestimmt. Gerechnet
+    /// wird nicht, nur die Struktur geprüft, je Nachweis einmal.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`], ohne Rechenfehler: Die Frage selbst
+    /// muss bestimmt sein.
+    pub fn passende_nachweise(&self, frage: &Frage) -> Result<Vec<BlockInfo>, FrageFehler> {
+        let (geladen, kern_frage, _) = self.kern_frage(frage)?;
+        let struktur = geladen.struktur();
+        let modell = geladen.modell();
+        struktur
+            .pruefe(&kern_frage)
+            .map_err(|f| struktur_fehler(&f, Some(modell)))?;
+        let schon: Vec<Blockkennung> = kern_frage.nachweise().to_vec();
+        let passend = geladen
+            .nachweis_bloecke()
+            .filter(|id| !schon.contains(&Blockkennung::Modell(*id)))
+            .filter(|id| {
+                let mit: Vec<Blockkennung> = schon
+                    .iter()
+                    .copied()
+                    .chain(std::iter::once(Blockkennung::Modell(*id)))
+                    .collect();
+                struktur
+                    .pruefe(&kern_frage.clone().mit_nachweisen(mit))
+                    .is_ok()
+            })
+            .filter_map(|id| block_info(modell, id))
+            .collect();
+        Ok(passend)
+    }
+
+    /// Geladenes Modell, Frage des Kerns (ungeprüft) und Belegung des Orts.
+    fn kern_frage(
+        &self,
+        frage: &Frage,
+    ) -> Result<(&Geladen, wirknetz_kern::Frage, Belegung), FrageFehler> {
         let geladen = self.geladen(&frage.modell)?;
         let modell = geladen.modell();
         let zusatzgroessen = zusatzgroessen(modell, &frage.zusatzgroessen)?;
@@ -218,15 +268,7 @@ impl Bestand {
             Some(punkt) => kern_frage.mit_bezug(punkt),
             None => kern_frage,
         };
-        let geprueft = geladen
-            .struktur()
-            .pruefe(&kern_frage)
-            .map_err(|f| struktur_fehler(&f, Some(geladen.modell())))?;
-        Ok(Vorbereitet {
-            geladen,
-            geprueft,
-            belegung,
-        })
+        Ok((geladen, kern_frage, belegung))
     }
 }
 

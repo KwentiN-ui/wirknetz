@@ -221,6 +221,10 @@ pub struct PunktWert {
     pub groesse: GroesseInfo,
     /// Ihr Wert.
     pub wert: f64,
+    /// `true`, wenn der Wert schon aus den übrigen Werten des Punkts folgt (Kern:
+    /// `Punktrolle::Folge`). Beim Übernehmen wird er nicht bekannt, sonst wäre die Frage
+    /// überbestimmt; als Startwert dient er weiter.
+    pub folge: bool,
 }
 
 /// Ein Punkt des Modells zur Vorbelegung.

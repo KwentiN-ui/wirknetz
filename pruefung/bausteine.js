@@ -65,7 +65,7 @@ const FOLGEN = [
     await p.goBack(); await ruhig(p);
     if (abfrage(p).getAll('offen').length) throw new Error('zurück lässt s1 offen: ' + p.url());
     if (await rahmen(p) !== 0 || await p.locator('svg g.teil').count() !== 2) throw new Error('zurück zeigt nicht beide Kästen');
-  }, /s2\.sigH1 = /, KETTE_S2],
+  }, /s2\.sigH1 = /, `${KETTE_S2}&ansicht=frage`],
   ['Kette: Suche über Teile und gleichgesetzte Namen', async p => {
     await p.locator('input[type=search]').nth(0).fill('sigH1'); await ruhig(p);
     const liste = await p.locator('ul.treffer').innerText();
@@ -112,7 +112,7 @@ const FOLGEN = [
     await abschnitt(p, 'Teile');
     const baum = await p.locator('.teile-uebersicht').innerText();
     if (!/p: Paar/.test(baum) || !/s1: Stufe/.test(baum) || !/s2: Stufe/.test(baum)) throw new Error('Übersicht: ' + baum);
-  }, /p\.s2\.sigH1 = /, PAAR_S2],
+  }, /p\.s2\.sigH1 = /, `${PAAR_S2}&ansicht=frage`],
 ];
 
 (async () => {

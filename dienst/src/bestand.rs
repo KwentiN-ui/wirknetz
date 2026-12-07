@@ -110,6 +110,11 @@ impl Geladen {
     }
 
     /// Sein Strukturgraph.
+    /// Die Ungleichungen des Modells, die als Nachweis taugen, in der Reihenfolge der Datei.
+    pub(crate) fn nachweis_bloecke(&self) -> impl Iterator<Item = BlockId> + '_ {
+        self.suchtext_nachweise.iter().map(|(id, _)| *id)
+    }
+
     pub(crate) fn struktur(&self) -> &Struktur<'_> {
         self.gebaut.borrow_dependent()
     }
@@ -437,7 +442,10 @@ impl Bestand {
     pub fn punkte(&self, modell: &ModellName) -> Result<Liste<PunktInfo>, FrageFehler> {
         let geladen = self.geladen(modell)?;
         let m = geladen.modell();
+        let struktur = geladen.struktur();
         Ok(Liste::aus(m.punkte().iter().map(|p| {
+            // Ohne Rollen (nur bei fremder Kennung) gilt jeder Wert als Eingang wie bisher.
+            let rollen = struktur.rollen(p, &[]).ok();
             PunktInfo {
                 name: PunktName::neu(p.name()),
                 werte: p
@@ -447,6 +455,8 @@ impl Bestand {
                         groesse_info(m, *g).map(|groesse| PunktWert {
                             groesse,
                             wert: *wert,
+                            folge: rollen.as_ref().and_then(|r| r.rolle(*g))
+                                == Some(wirknetz_kern::Punktrolle::Folge),
                         })
                     })
                     .collect(),

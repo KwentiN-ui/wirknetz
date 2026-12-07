@@ -6,8 +6,6 @@ use protokoll::{
     Verzeichnis, Wertart, Zustand,
 };
 
-use crate::format::zahl;
-
 /// Art einer Meldung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MeldungArt {
@@ -248,9 +246,5 @@ pub fn bereich_text(bereich: Option<Bereich>) -> String {
 /// Wert mit Einheit; `1` und leer werden nicht genannt.
 #[must_use]
 pub fn mit_einheit(wert: f64, einheit: &str) -> String {
-    if einheit.is_empty() || einheit == "1" {
-        zahl(wert)
-    } else {
-        format!("{} {einheit}", zahl(wert))
-    }
+    crate::format::mit_einheit(wert, einheit, 4)
 }

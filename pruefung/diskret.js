@@ -134,7 +134,8 @@ const FOLGEN = [
     if (!/S460/.test(await p.locator('svg.wahlverlauf-svg g.zeile.gewaehlt').textContent())) throw new Error('nach Klick');
   }, /Über Werkstoff/, `${KRAN(2)}&wahlverlauf=K:Werkstoff`],
   ['8 Blockbild: Katalog als ein Kasten mit gewählter Zeile, Legende', async p => {
-    const bild = p.locator('div.bild').first();
+    await p.click('[data-ansicht="frage"]'); await ruhig(p);
+    const bild = p.locator('.frage-bild div.bild').first();
     const kasten = bild.locator('svg g.auswahl');
     if (await kasten.count() !== 1) throw new Error('Kasten: ' + await kasten.count());
     if (!/S235.*S355.*S460/s.test(await kasten.textContent())) throw new Error('Zeilen fehlen');

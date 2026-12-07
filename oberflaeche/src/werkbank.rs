@@ -3,12 +3,12 @@
 //! Zeile. Breiten ziehbar, jedes Feld zuklappbar; die Breiten merkt sich der Browser, alles
 //! andere steht in der Adresse.
 //!
-//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|frage` (fehlt: Ebene in
-//! Bauen, Bild der Frage in Fragen), `ebene=<Baustein>` (fehlt: oberste Ebene),
+//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|frage` (fehlt: Ebene,
+//! in Fragen mit der Frage darüber; `frage` ist der Rechenweg), `ebene=<Baustein>` (fehlt: oberste Ebene),
 //! `ort=<Pfad der Verwendung>`, `zeile=<n>` (Sprung im Code), dazu die Schlüssel der Frage.
 //!
 //! Die Vorwahl Fragen eines Modells hat die alte Adresse `/modell/<name>?…` (M18 B5): dort
-//! zeigt dieselbe Werkbank Frage und Antwort rechts, den Verlauf unten und das Bild der Frage
+//! zeigt dieselbe Werkbank Frage und Antwort rechts, den Verlauf unten und den Rechenweg
 //! als Reiter der Mitte.
 
 use std::fmt::Write as _;
@@ -195,11 +195,10 @@ enum Ansicht {
 }
 
 impl Ansicht {
-    fn standard(vorwahl: Vorwahl) -> Self {
-        match vorwahl {
-            Vorwahl::Bauen => Self::Ebene,
-            Vorwahl::Fragen => Self::Frage,
-        }
+    /// In beiden Vorwahlen zuerst die Ebene: in Fragen mit der Frage darüber (ihre
+    /// Elemente hervorgehoben, Werte daran), auf der Karte, die der Nutzer vom Bauen kennt.
+    fn standard(_vorwahl: Vorwahl) -> Self {
+        Self::Ebene
     }
 
     fn aus_abfrage(abfrage: &ParamsMap, vorwahl: Vorwahl) -> Self {
@@ -554,6 +553,8 @@ fn Werkbank(
             .map(crate::werkzeuge::verlauf_folgt_auswahl),
     );
     crate::werkzeuge::Werkzeugwahl::bereitstellen(abfrage);
+    provide_context(crate::finder::FinderGesucht(RwSignal::new(None)));
+    let finder_offen = RwSignal::new(false);
     // Links in Fragen: die Frage, daneben als Reiter der Baum.
     let links_baum = RwSignal::new(false);
     let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));
@@ -565,14 +566,13 @@ fn Werkbank(
     let ansicht = Memo::new(move |_| abfrage.with(|q| Ansicht::aus_abfrage(q, vorwahl.get())));
     // Ein Reiter wird erst gebaut, wenn er zum ersten Mal gezeigt wird, und bleibt dann
     // stehen. In Bauen stehen Ebene und Code von Anfang an (der Code folgt der Schreibmarke).
+    // In Fragen zeichnet der Server die Ebene nicht: Ihre Ressource entstünde dort in
+    // anderer Reihenfolge als beim Hydrieren (die Werkzeuge der Antwort legen eigene an),
+    // und das Hydrieren bräche ab. Der Effekt darunter baut sie gleich danach im Browser.
     let besucht = RwSignal::new({
         let a = ansicht.get_untracked();
         let bauen = vorwahl.get_untracked() == Vorwahl::Bauen;
-        [
-            bauen || a == Ansicht::Ebene,
-            bauen || a == Ansicht::Code,
-            a == Ansicht::Frage,
-        ]
+        [bauen, bauen || a == Ansicht::Code, a == Ansicht::Frage]
     });
     Effect::new(move |_| {
         let i = match ansicht.get() {
@@ -676,7 +676,11 @@ fn Werkbank(
                 <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">"Bauen"</a>
                 <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">"Fragen"</a>
             </nav>
+            <button type="button" class="finder-knopf" title="Größen, Blöcke, Bausteine und Dateien finden" on:click=move |_| finder_offen.set(true)>
+                "Suchen …" <kbd>"Strg+K"</kbd>
+            </button>
         </div>
+        <crate::finder::Finder datei abfrage offen=finder_offen/>
         <Show when=move || vorwahl.get() == Vorwahl::Fragen>
             <crate::werkzeuge::MitErsterAntwort>
                 <crate::werkzeuge::Ergebniskopf/>
@@ -713,7 +717,7 @@ fn Werkbank(
                     <nav class="reiter" aria-label="Ansicht">
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>"Ebene"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
-                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" on:click=reiter(Ansicht::Frage)>"Bild der Frage"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title="Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten" on:click=reiter(Ansicht::Frage)>"Rechenweg"</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
                         <Show when=move || ebene_da.get()>

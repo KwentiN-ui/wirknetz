@@ -15,7 +15,7 @@ use protokoll::{
 
 use crate::antwort::{bewertung, letzter_guter_stand, satzgroesse};
 use crate::auswahl::{Auswahl, Gewaehlt, Nachher};
-use crate::format::{Aussage, einfluss_text, faktor, kurz, mass_faktor, satz};
+use crate::format::{Aussage, einfluss_text, kurz, mass_faktor, satz};
 use crate::teile::{Balken, FehlerMeldung, Meldung, MeldungArt, gezeigt};
 
 /// Die Antwort für alle Werkzeuge.
@@ -255,11 +255,7 @@ impl Werkzeugwahl {
 
 /// Wert mit Einheit für Kopf und Werkzeuge: vier geltende Stellen mit Dezimalkomma.
 pub(crate) fn wert_text(x: f64, info: Option<&GroesseInfo>) -> String {
-    let w = faktor(gezeigt(x, info));
-    match info.map(|g| g.einheit.as_str()) {
-        None | Some("" | "1") => w,
-        Some(e) => format!("{w} {e}"),
-    }
+    crate::format::mit_einheit(gezeigt(x, info), info.map_or("", |g| g.einheit.as_str()), 4)
 }
 
 /// Beschreibung und Zeichen einer Größe: die Beschreibung vorn, das Zeichen klein dahinter.
@@ -462,6 +458,23 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 .map(|t| view! { <span class="kopf-nachbarn">{t}</span> });
                 let g = Gewaehlt::Groesse(name.clone());
                 let n2 = name.clone();
+                // Beim Ziehen: Änderung gegen den Beginn der Geste, schwebend (verschiebt nichts).
+                let aenderung = match f {
+                    Fruehergebnis::MitZahl(e) => st.erkunden.aenderung(&e.gesucht, e.wert),
+                    Fruehergebnis::OhneZahl(_) => None,
+                }
+                .map(|t| view! { <span class="kopf-aenderung" title="Änderung seit Beginn des Ziehens">{t}</span> });
+                // Volle Zahl und Einheit für Kopieren und Klickskripte.
+                let (roh, einheit) = match f {
+                    Fruehergebnis::MitZahl(e) => {
+                        let info = v.groesse(&e.gesucht);
+                        (
+                            crate::teile::gezeigt(e.wert, info).to_string(),
+                            info.map(|g| g.einheit.clone()).unwrap_or_default(),
+                        )
+                    }
+                    Fruehergebnis::OhneZahl(_) => (String::new(), String::new()),
+                };
                 view! {
                     <button
                         type="button"
@@ -471,8 +484,9 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                         on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)
                     >
                         <span class="kopf-name">{benannt(&name, &v)}</span>
-                        <span class="kopf-zahl">{naeherung}{wert}</span>
+                        <span class="kopf-zahl" data-wert=roh data-einheit=einheit>{naeherung}{wert}</span>
                         {nachbarn}
+                        {aenderung}
                     </button>
                 }
             })
@@ -1184,7 +1198,6 @@ fn Rechnung() -> impl IntoView {
                 {ueberzaehlig_abschnitt(&a)}
                 {crate::frueh::heben_abschnitt(&a)}
                 {crate::faelle::faelle_abschnitt(&a)}
-                <p><a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&a.modell))>"Abgleich mit einer Datenreihe"</a></p>
             })
         }}
     }

@@ -13,7 +13,7 @@ use protokoll::{
 };
 
 use crate::api;
-use crate::format::{Aussage, Satzgroesse, kurz, satz, zahl};
+use crate::format::{Aussage, Satzgroesse, faktor, kurz, satz, zahl};
 use crate::teile::{Meldung, MeldungArt, bereich_text, mit_einheit};
 
 /// Ergebnis der Suche, wie es vom Server kommt; `None` ohne Suche.
@@ -1072,7 +1072,14 @@ pub(crate) fn VorschlagBereich() -> impl IntoView {
         <Transition fallback=|| view! { <p>"Suche …"</p> }>
             {move || Suspend::new(async move {
                 match stand.ergebnis.await {
-                    None | Some(Ok(Err(_))) => ().into_any(),
+                    None => view! {
+                        <p class="bestes-leer">
+                            "Bestes sucht die Werte der Größen, die du optimierst, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise halten. "
+                            <button type="button" data-ziel-festlegen="" on:click=move |_| crate::arbeit::zeige_optimierung()>"Ziel festlegen"</button>
+                        </p>
+                    }
+                    .into_any(),
+                    Some(Ok(Err(_))) => ().into_any(),
                     Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
                     Some(Ok(Ok(a))) => vorschlag_ansicht(&a, stand),
                 }
@@ -1093,7 +1100,7 @@ fn im_lastfall(a: &BestesAntwort, lastfall: &str) -> String {
 
 fn nachweiswert(w: Nachweiswert) -> String {
     match w {
-        Nachweiswert::Auslastung(x) => format!("Auslastung {}", kurz(x)),
+        Nachweiswert::Auslastung(x) => format!("Auslastung {}", crate::format::prozent(x)),
         Nachweiswert::Abstand(x) => format!("Abstand {}", kurz(x)),
         Nachweiswert::NichtBewertbar => "nicht bewertbar".to_owned(),
     }
@@ -1156,7 +1163,7 @@ fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
             .map(|x| format!(" (Arbeitspunkt {})", mit_einheit(x, einheit)))
             .unwrap_or_default();
         return format!(
-            "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Lösungen",
+            "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Modellrechnungen",
             benannt(a, &a.ziel),
             mit_einheit(v.ziel_nachher, einheit),
             v.guete,
@@ -1202,9 +1209,9 @@ fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     let ziel = benannt(a, &a.ziel);
     // Die Güte steht im Kopf nur, wenn kein Satz zu den Starts sie nennt.
     let loesungen = if starts_satz(a, v).is_some() {
-        format!("{} Lösungen", v.loesungen)
+        format!("{} Modellrechnungen", v.loesungen)
     } else {
-        format!("{}, {} Lösungen", v.guete, v.loesungen)
+        format!("{}, {} Modellrechnungen", v.guete, v.loesungen)
     };
     let nachher = mit_einheit(v.ziel_nachher, einheit);
     let Some(vorher) = v.ziel_vorher else {
@@ -1421,7 +1428,7 @@ fn freie_zeilen(a: &BestesAntwort, v: &Vorschlag, mit_vorher: bool) -> AnyView {
             let einheit = info.map_or_else(String::new, |g| g.einheit.clone());
             let beschreibung = info.map_or("", |g| g.beschreibung.as_str());
             let (vorher, aend) = match f.vorher {
-                Some(x) => (zahl(x), aenderung(x, f.nachher)),
+                Some(x) => (faktor(x), aenderung(x, f.nachher)),
                 None => (String::new(), String::new()),
             };
             let vorher = mit_vorher.then(|| view! { <td class="zahl">{vorher}</td> });
@@ -1435,7 +1442,7 @@ fn freie_zeilen(a: &BestesAntwort, v: &Vorschlag, mit_vorher: bool) -> AnyView {
                     <td class="name">{name_mit_beschreibung(&f.groesse, beschreibung)}</td>
                     <td>{einheit}</td>
                     {vorher}
-                    <td class="zahl">{zahl(f.nachher)}</td>
+                    <td class="zahl">{faktor(f.nachher)}</td>
                     {aend}
                     <td class="rand">{rand}</td>
                 </tr>
@@ -1592,7 +1599,7 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
                 })}
                 <button type="button" class="verwerfen" on:click=verwerfen>"verwerfen"</button>
             </p>
-            <p class="rest">"Die Antwort darunter zeigt weiter den Arbeitspunkt."</p>
+            <p class="rest">"Kopf, Einfluss und Verlauf zeigen weiter den Arbeitspunkt, bis du den Vorschlag übernimmst."</p>
         </div>
     }
     .into_any()

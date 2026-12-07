@@ -79,7 +79,7 @@ const FOLGEN = [
   }, /Rechengang von m_ges/, `${MIT_PUNKT}&gang=m_ges`],
   ['6 Blockbild: vier Formen, heben hervorgehoben, Legende', async p => {
     await p.click('[data-ansicht="frage"]'); await ruhig(p);
-    const bild = p.locator('section.feld.mitte').first();
+    const bild = p.locator('section.feld.mitte .frage-bild').first();
     for (const k of ['staerke', 'waage', 'block']) {
       if (await bild.locator(`svg g.block.${k}`).count() < 1) throw new Error('Form fehlt: ' + k);
     }

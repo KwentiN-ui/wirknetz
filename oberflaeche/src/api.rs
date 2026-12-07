@@ -140,6 +140,17 @@ mod endpunkte {
         im_dienst(move |b| b.ebene(&anfrage)).await
     }
 
+    /// Finder (Strg+K): Elemente aller Ebenen, Bausteine und Dateien zu einem Suchtext.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn finden(
+        anfrage: protokoll::FindAnfrage,
+    ) -> Result<Result<Vec<protokoll::Fund>, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.finde(&anfrage)).await
+    }
+
     /// Übersicht einer Datei für den Baum und die Hinweise im Code.
     ///
     /// # Errors
@@ -289,6 +300,17 @@ mod endpunkte {
         frage: Frage,
     ) -> Result<Result<Antwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.frage(&frage)).await
+    }
+
+    /// Nachweise des Modells, die sich mit der Frage zusätzlich auswerten lassen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn passende_nachweise(
+        frage: Frage,
+    ) -> Result<Result<Vec<BlockInfo>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.passende_nachweise(&frage)).await
     }
 
     /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen.

@@ -20,15 +20,20 @@ use protokoll::{
 };
 
 use crate::api;
-use crate::bild::{auswahl_ansicht, blockform_breit, kurz, kurz_auf};
+use crate::bild::{auswahl_ansicht, blockform_breit, kurz_auf};
 use crate::teile::{Meldung, MeldungArt};
 use crate::werkbank::Werkstand;
 use protokoll::zeichen_in;
 
 /// Schlüssel der Adresse für das gewählte Element (`element=groesse:Q`).
 pub(crate) const ELEMENT: &str = "element";
-/// Ab diesem Maßstab steht die Beschreibung unter jeder Größe.
-const BESCHREIBUNG_AB: f64 = 1.3;
+/// Kleinster Maßstab beim Einpassen: Darunter wird die Schrift (12 px) unlesbar. Passt das
+/// Bild so nicht ins Feld, zeigt eine Übersichtskarte, wo die Sicht liegt.
+const LESBAR: f64 = 0.9;
+/// Unter diesem Maßstab entfällt die Beschriftung; die Kästen bleiben als Übersicht.
+const OHNE_SCHRIFT: f64 = 0.45;
+/// Breite der Übersichtskarte in Pixeln.
+const KARTE_BREITE: f64 = 140.0;
 /// Fenster, mit dem eine zu große Ebene zuerst gezeigt wird.
 const ERSTES_FENSTER: Kasten = Kasten {
     x: 0.0,
@@ -127,27 +132,124 @@ struct Sicht {
     massstab: f64,
 }
 
-/// Hinweis beim Überfahren: Text und Lage im Feld.
+/// Kärtchen beim Überfahren: das Element, sein Wert in der Frage und die Lage im Feld.
 #[derive(Debug, Clone, PartialEq)]
 struct Hinweis {
-    text: String,
+    element: Ebenenelement,
+    wert: Option<Elementwert>,
     x: f64,
     y: f64,
 }
 
-/// Hinweistext eines Elements: Beschreibung vor Formelzeichen.
-pub(crate) fn hinweis_text(element: &Ebenenelement) -> String {
-    match element {
-        Ebenenelement::Groesse(g) => crate::code::hinweis(g),
-        Ebenenelement::Block(b) => format!("Block {}: {}", b.name, b.formel),
-        Ebenenelement::Auswahl(a) => format!("Auswahl {}", a.name),
+/// Inhalt des Kärtchens: Beschreibung vor Formelzeichen, Einheit, Art, Bereich, Formel,
+/// Übergaben und der Wert in der Frage.
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Ansicht je Art des Elements, nebeneinander lesbarer als verteilt"
+)]
+fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
+    let einheit = match element {
+        Ebenenelement::Groesse(g) => g.einheit.clone(),
+        _ => String::new(),
+    };
+    let wert_zeile = wert.map(|w| {
+        let text = match w {
+            Elementwert::ImAusschnitt => "wird für die Antwort mitgerechnet".to_owned(),
+            Elementwert::Bekannt { .. }
+            | Elementwert::Gesucht { .. }
+            | Elementwert::Nachweis { .. } => {
+                let (klasse, t) = wert_text(w, &einheit);
+                let rolle = match klasse {
+                    "bekannt" => "bekannt",
+                    "gesucht" => "gesucht",
+                    _ => "Nachweis",
+                };
+                format!("{rolle}: {t}")
+            }
+        };
+        view! { <p class="kaertchen-wert">{text}</p> }
+    });
+    let inhalt = match element {
+        Ebenenelement::Groesse(g) => {
+            let titel = if g.beschreibung.is_empty() {
+                g.name.to_string()
+            } else {
+                g.beschreibung.clone()
+            };
+            let mut angaben = Vec::new();
+            if !g.einheit.is_empty() && g.einheit != "1" {
+                angaben.push(format!("Einheit {}", g.einheit));
+            }
+            let art = crate::teile::art(g.art);
+            angaben.push(if art.is_empty() {
+                "folgt aus dem Modell".to_owned()
+            } else {
+                art.to_owned()
+            });
+            if let Some(b) = g.bereich {
+                angaben.push(format!(
+                    "Bereich {} … {}",
+                    crate::format::kurz(b.unten),
+                    crate::format::kurz(b.oben)
+                ));
+            }
+            view! {
+                <p class="kaertchen-titel"><strong>{titel}</strong> " " <code>{g.name.to_string()}</code></p>
+                <p class="kaertchen-angaben">{angaben.join(" · ")}</p>
+            }
+            .into_any()
+        }
+        Ebenenelement::Block(b) => {
+            let art = match b.form {
+                protokoll::BlockForm::Ungleichung => "Nachweis",
+                protokoll::BlockForm::Fallblock => "Fallblock",
+                protokoll::BlockForm::Kennlinie => "Kennlinie",
+                protokoll::BlockForm::Katalog => "Katalog",
+                protokoll::BlockForm::Staerke => "Stärke",
+                protokoll::BlockForm::Waage => "Waage",
+                protokoll::BlockForm::Abhaengigkeit => "Abhängigkeit",
+                protokoll::BlockForm::Gleichung => "Gleichung",
+            };
+            view! {
+                <p class="kaertchen-titel"><strong>{b.name.to_string()}</strong> " " <span class="rest">{art}</span></p>
+                <p><code>{b.formel.clone()}</code></p>
+            }
+            .into_any()
+        }
+        Ebenenelement::Auswahl(a) => {
+            let art = if a.katalog.is_some() {
+                "Katalog"
+            } else {
+                "Auswahl"
+            };
+            view! {
+                <p class="kaertchen-titel"><strong>{a.name.to_string()}</strong> " " <span class="rest">{art}</span></p>
+            }
+            .into_any()
+        }
         Ebenenelement::Teil {
             name,
             baustein,
             verwendungen,
-            ..
-        } => format!("Teil {name}: Baustein {baustein} ({verwendungen} Verwendungen)"),
-    }
+            gleichgesetzt,
+        } => {
+            let paare = gleichgesetzt
+                .iter()
+                .map(|g| view! { <li><code>{g.innen.clone()}</code> " = " <code>{g.aussen.to_string()}</code></li> })
+                .collect_view();
+            let leer = gleichgesetzt.is_empty().then(|| {
+                view! { <p class="rest">"Keine Größe übergeben: alle Anschlüsse offen."</p> }
+            });
+            view! {
+                <p class="kaertchen-titel"><strong>{name.to_string()}</strong> " " <span class="rest">{format!("Teil aus Baustein {baustein}, {verwendungen}× verwendet")}</span></p>
+                <ul class="kaertchen-liste">{paare}</ul>
+                {leer}
+                <p class="rest">"Doppelklick öffnet die Ebene des Teils."</p>
+            }
+            .into_any()
+        }
+    };
+    view! { {inhalt} {wert_zeile} }.into_any()
 }
 
 /// Ob eine Größe innen liegt: ohne Art und ohne Übergabe an ein Teil.
@@ -164,6 +266,20 @@ fn ist_innen(l: &Ebenenlage, i: usize) -> bool {
 
 fn mitte(k: &Kasten) -> (f64, f64) {
     (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0)
+}
+
+/// Kleinster Kasten um alle; `None` ohne Kästen.
+fn umfang(kaesten: &[Kasten]) -> Option<Kasten> {
+    let x0 = kaesten.iter().map(|k| k.x).reduce(f64::min)?;
+    let y0 = kaesten.iter().map(|k| k.y).reduce(f64::min)?;
+    let x1 = kaesten.iter().map(|k| k.x + k.breite).reduce(f64::max)?;
+    let y1 = kaesten.iter().map(|k| k.y + k.hoehe).reduce(f64::max)?;
+    Some(Kasten {
+        x: x0,
+        y: y0,
+        breite: (x1 - x0).max(1.0),
+        hoehe: (y1 - y0).max(1.0),
+    })
 }
 
 /// Werte der Verwendung am Ort `ort` (oberste Ebene: Pfad leer), je Knoten.
@@ -205,6 +321,7 @@ fn wert_text(w: &Elementwert, einheit: &str) -> (&'static str, String) {
             zustand: Some(Zustand::Verletzt),
         } => ("verletzt", "verletzt".to_owned()),
         Elementwert::Nachweis { zustand: None } => ("nachweis", "nicht bewertet".to_owned()),
+        Elementwert::ImAusschnitt => ("im-ausschnitt", String::new()),
     }
 }
 
@@ -583,6 +700,31 @@ fn Lagebild(
         y: 0.0,
         massstab: 1.0,
     });
+    // Größe des Felds in Pixeln, für die Übersichtskarte.
+    let feldmass = RwSignal::new((0.0_f64, 0.0_f64));
+    let mit_frage = werte.is_some();
+    // Mit einer Frage: welche Knoten in ihr vorkommen (bekannt, gesucht, Nachweis oder im
+    // Ausschnitt). Der Rest wird blass.
+    let in_frage: std::sync::Arc<Vec<bool>> = std::sync::Arc::new(
+        (0..lage.knoten.len())
+            .map(|i| werte.as_ref().is_some_and(|w| w.contains_key(&i)))
+            .collect(),
+    );
+    // Was das Einpassen zeigen soll: mit Frage ihre Knoten, sonst alles.
+    let fokus_kaesten: StoredValue<Vec<Kasten>> = StoredValue::new(
+        lage.knoten
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !mit_frage || in_frage.get(*i).copied().unwrap_or(false))
+            .map(|(_, k)| k.kasten)
+            .collect(),
+    );
+    let fokus = fokus_kaesten.with_value(|k| umfang(k)).unwrap_or(Kasten {
+        x: 0.0,
+        y: 0.0,
+        breite: lage.breite.max(1.0),
+        hoehe: lage.hoehe.max(1.0),
+    });
     let hinweis = RwSignal::new(None::<Hinweis>);
     let feld = NodeRef::<leptos::html::Div>::new();
     let zug = StoredValue::new(None::<(f64, f64, Sicht)>);
@@ -591,9 +733,16 @@ fn Lagebild(
     // nicht selbst verschoben oder gezoomt hat, passt jede Größenänderung des Felds neu
     // ein; so stimmt das Bild auch, wenn es in einem verborgenen Reiter entstand.
     let angefasst = StoredValue::new(false);
-    let einpassen = {
-        let (breite, hoehe) = (lage.breite.max(1.0), lage.hoehe.max(1.0));
-        move || {
+    // Einpassen: lesbar, das heißt nie kleiner als [`LESBAR`]; passt der Fokus so nicht
+    // ins Feld, beginnt die Sicht links oben an ihm. `ganz` passt alles ein, auch kleiner.
+    let einpassen_auf = {
+        let ganz_kasten = Kasten {
+            x: 0.0,
+            y: 0.0,
+            breite: lage.breite.max(1.0),
+            hoehe: lage.hoehe.max(1.0),
+        };
+        move |ganz: bool| {
             let Some(f) = feld.get_untracked() else {
                 return;
             };
@@ -601,17 +750,45 @@ fn Lagebild(
             if r.width() < 1.0 || r.height() < 1.0 {
                 return;
             }
+            feldmass.set((r.width(), r.height()));
+            let k = if ganz { ganz_kasten } else { fokus };
             let rand = 12.0;
-            let m = ((r.width() - 2.0 * rand) / breite)
-                .min((r.height() - 2.0 * rand) / hoehe)
-                .clamp(0.05, 1.5);
-            sicht.set(Sicht {
-                x: (r.width() - breite * m) / 2.0,
-                y: (r.height() - hoehe * m) / 2.0,
-                massstab: m,
-            });
+            let passend = ((r.width() - 2.0 * rand) / k.breite)
+                .min((r.height() - 2.0 * rand) / k.hoehe)
+                .clamp(0.05, 1.2);
+            let m = if ganz { passend } else { passend.max(LESBAR) };
+            let lage_in = |feld: f64, von: f64, mass: f64| {
+                if mass * m <= feld - 2.0 * rand {
+                    (feld - mass * m) / 2.0 - von * m
+                } else {
+                    rand - von * m
+                }
+            };
+            let x = lage_in(r.width(), k.x, k.breite);
+            // Senkrecht: mittig auf die Knoten, die waagrecht im Feld liegen. Die Spalten
+            // eines Schichtenbilds stehen mittig übereinander; links oben wäre oft leer.
+            let links = -x / m;
+            let rechts = (r.width() - x) / m;
+            let sichtbar: Vec<Kasten> = if ganz {
+                Vec::new()
+            } else {
+                fokus_kaesten.with_value(|alle| {
+                    alle.iter()
+                        .filter(|b| b.x + b.breite >= links && b.x <= rechts)
+                        .copied()
+                        .collect()
+                })
+            };
+            let senkrecht = umfang(&sichtbar).unwrap_or(k);
+            let y = if senkrecht.hoehe * m <= r.height() - 2.0 * rand {
+                (r.height() - senkrecht.hoehe * m) / 2.0 - senkrecht.y * m
+            } else {
+                r.height() / 2.0 - (senkrecht.y + senkrecht.hoehe / 2.0) * m
+            };
+            sicht.set(Sicht { x, y, massstab: m });
         }
     };
+    let einpassen = move || einpassen_auf(false);
     Effect::new(move |_| {
         use web_sys::wasm_bindgen::JsCast as _;
         use web_sys::wasm_bindgen::closure::Closure;
@@ -622,7 +799,12 @@ fn Lagebild(
             return;
         };
         let rueckruf = Closure::<dyn FnMut()>::new(move || {
-            if !angefasst.get_value() {
+            if angefasst.get_value() {
+                if let Some(f) = feld.get_untracked() {
+                    let r = f.get_bounding_client_rect();
+                    feldmass.set((r.width(), r.height()));
+                }
+            } else {
                 einpassen();
             }
         });
@@ -651,6 +833,36 @@ fn Lagebild(
             wahl.with(|w| w.as_ref().and_then(|w| wahlen.iter().position(|m| m == w)))
         })
     };
+    // Ein gewähltes Element außerhalb der Sicht (etwa aus dem Finder): die Sicht fährt hin.
+    {
+        let kaesten: Vec<Kasten> = lage.knoten.iter().map(|k| k.kasten).collect();
+        Effect::new(move |_| {
+            let Some(i) = gewaehlt_bei.get() else {
+                return;
+            };
+            let (Some(k), Some(f)) = (kaesten.get(i).copied(), feld.get_untracked()) else {
+                return;
+            };
+            let r = f.get_bounding_client_rect();
+            if r.width() < 1.0 || r.height() < 1.0 {
+                return;
+            }
+            let s = sicht.get_untracked();
+            let (x0, y0) = (s.x + k.x * s.massstab, s.y + k.y * s.massstab);
+            let (x1, y1) = (x0 + k.breite * s.massstab, y0 + k.hoehe * s.massstab);
+            if x0 >= 0.0 && y0 >= 0.0 && x1 <= r.width() && y1 <= r.height() {
+                return;
+            }
+            let m = s.massstab.max(LESBAR);
+            let (cx, cy) = mitte(&k);
+            angefasst.set_value(true);
+            sicht.set(Sicht {
+                x: r.width() / 2.0 - cx * m,
+                y: r.height() / 2.0 - cy * m,
+                massstab: m,
+            });
+        });
+    }
     let nachbarn: std::sync::Arc<Vec<Vec<usize>>> = {
         let mut n = vec![Vec::new(); lage.knoten.len()];
         for v in &lage.verbindungen {
@@ -681,9 +893,13 @@ fn Lagebild(
             };
             let (ia, ib) = (v.a.stelle(), v.b.stelle());
             let weg = unsichtbar.clone();
+            let beide = in_frage.get(ia).copied().unwrap_or(false)
+                && in_frage.get(ib).copied().unwrap_or(false);
             Some(view! {
                 <polyline
                     class=klasse
+                    class:in-frage=beide
+                    class:abseits=mit_frage && !beide
                     points=zug.join(" ")
                     class:weg=move || weg(ia) || weg(ib)
                     class:nah=move || gewaehlt_bei.get().is_some_and(|g| g == ia || g == ib)
@@ -719,8 +935,9 @@ fn Lagebild(
                     .get()
                     .is_some_and(|g| g != i && nachbarn.get(g).is_some_and(|l| l.contains(&i)))
             });
+            let blass = mit_frage && wert.is_none();
             view! {
-                <Knotenbild knoten=k.clone() wert wahl sicht hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i)) nah/>
+                <Knotenbild knoten=k.clone() wert blass wahl sicht feldmass hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i)) nah/>
             }
         })
         .collect_view();
@@ -819,9 +1036,92 @@ fn Lagebild(
     };
     let ausserhalb = lage.ausserhalb;
     let legende = legende(&lage);
+    // Übersichtskarte, sobald die Sicht nicht alles zeigt (nicht bei einem Fenster einer
+    // großen Ebene: dort kennt der Browser nur das Fenster).
+    let karte = (!gefenstert).then(|| {
+        let (lb, lh) = (lage.breite.max(1.0), lage.hoehe.max(1.0));
+        let km = KARTE_BREITE / lb;
+        let kh = (lh * km).clamp(30.0, 160.0);
+        let km = km.min(kh / lh);
+        let kaesten = lage
+            .knoten
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let hell = mit_frage && !in_frage.get(i).copied().unwrap_or(false);
+                view! {
+                    <rect class="karte-kasten" class:abseits=hell x=k.kasten.x * km y=k.kasten.y * km width=(k.kasten.breite * km).max(1.0) height=(k.kasten.hoehe * km).max(1.0)/>
+                }
+            })
+            .collect_view();
+        let sichtbar_ganz = move || {
+            let s = sicht.get();
+            let (w, h) = feldmass.get();
+            w > 0.0
+                && s.x >= -1.0
+                && s.y >= -1.0
+                && s.x + lb * s.massstab <= w + 1.0
+                && s.y + lh * s.massstab <= h + 1.0
+        };
+        let rahmen = move || {
+            let s = sicht.get();
+            let (w, h) = feldmass.get();
+            let x = (-s.x / s.massstab) * km;
+            let y = (-s.y / s.massstab) * km;
+            format!(
+                "x: {x:.1}px; y: {y:.1}px; width: {:.1}px; height: {:.1}px;",
+                w / s.massstab * km,
+                h / s.massstab * km
+            )
+        };
+        // Klick oder Ziehen auf der Karte legt die Mitte der Sicht dorthin.
+        let karte_zug = StoredValue::new(false);
+        let hin = move |ev: &leptos::ev::PointerEvent| {
+            use web_sys::wasm_bindgen::JsCast as _;
+            let Some(el) = ev
+                .current_target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            else {
+                return;
+            };
+            let r = el.get_bounding_client_rect();
+            let lx = (f64::from(ev.client_x()) - r.left()) / km;
+            let ly = (f64::from(ev.client_y()) - r.top()) / km;
+            let (w, h) = feldmass.get_untracked();
+            angefasst.set_value(true);
+            let s = sicht.get_untracked();
+            sicht.set(Sicht {
+                x: w / 2.0 - lx * s.massstab,
+                y: h / 2.0 - ly * s.massstab,
+                massstab: s.massstab,
+            });
+        };
+        view! {
+            <svg
+                class="ebene-karte"
+                class:verborgen=sichtbar_ganz
+                width=KARTE_BREITE.min(lb * km)
+                height=lh * km
+                on:pointerdown=move |ev| { ev.stop_propagation(); karte_zug.set_value(true); hin(&ev); }
+                on:pointermove=move |ev| if karte_zug.get_value() { hin(&ev); }
+                on:pointerup=move |_| karte_zug.set_value(false)
+                on:pointerleave=move |_| karte_zug.set_value(false)
+            >
+                <title>"Übersicht: Klick oder Ziehen verschiebt die Sicht"</title>
+                {kaesten}
+                <rect class="karte-sicht" style=rahmen/>
+            </svg>
+        }
+    });
     view! {
         <div class="ebene-feld" node_ref=feld on:pointerdown=fassen on:wheel=rad>
-            <svg class="bild ebene-svg" width="100%" height="100%">
+            <svg
+                class="bild ebene-svg"
+                class:mit-frage=mit_frage
+                class:ohne-schrift=move || sicht.get().massstab < OHNE_SCHRIFT
+                width="100%"
+                height="100%"
+            >
                 <rect class="grund" x="0" y="0" width="100%" height="100%"/>
                 <g transform=move || { let s = sicht.get(); format!("translate({} {}) scale({})", s.x, s.y, s.massstab) }>
                     {linien}
@@ -833,11 +1133,15 @@ fn Lagebild(
                 <button type="button" title="vergrößern" on:click=zoom(1.25)>"+"</button>
                 <button type="button" title="verkleinern" on:click=zoom(0.8)>"−"</button>
                 {(!gefenstert).then(|| view! {
-                    <button type="button" title="ganzes Bild einpassen" data-einpassen="" on:click=move |_| { angefasst.set_value(false); einpassen(); }>"⤢"</button>
+                    <button type="button" title="lesbar einpassen (mit Frage: auf ihre Elemente)" data-einpassen="" on:click=move |_| { angefasst.set_value(false); einpassen(); }>"⤢"</button>
+                    <button type="button" title="ganzes Bild, auch klein" data-ganz="" on:click=move |_| { angefasst.set_value(true); einpassen_auf(true); }>"▣"</button>
                 })}
             </div>
+            {karte}
             {move || hinweis.get().map(|h| view! {
-                <div class="ebene-hinweis" role="tooltip" style=format!("left: {}px; top: {}px;", h.x, h.y)>{h.text}</div>
+                <div class="ebene-hinweis kaertchen" role="tooltip" style=format!("left: {}px; top: {}px;", h.x, h.y)>
+                    {kaertchen(&h.element, h.wert.as_ref())}
+                </div>
             })}
         </div>
         {(ausserhalb > 0).then(|| view! { <p class="rest">{format!("{ausserhalb} Elemente außerhalb des Ausschnitts")}</p> })}
@@ -881,8 +1185,11 @@ fn legende(lage: &Ebenenlage) -> Option<impl IntoView + use<>> {
 fn Knotenbild(
     knoten: Ebenenknoten,
     wert: Option<Elementwert>,
+    /// Mit Frage: nicht in ihr.
+    blass: bool,
     wahl: Memo<Option<Wahl>>,
     sicht: RwSignal<Sicht>,
+    feldmass: RwSignal<(f64, f64)>,
     hinweis: RwSignal<Option<Hinweis>>,
     steuer: Steuer,
     weg: Signal<bool>,
@@ -895,17 +1202,25 @@ fn Knotenbild(
         let meine = meine.clone();
         Memo::new(move |_| wahl.with(|w| w.as_ref() == Some(&meine)))
     };
-    let text = hinweis_text(&knoten.element);
     let zeige = {
-        let text = text.clone();
-        move |ev: leptos::ev::MouseEvent| {
+        let element = knoten.element.clone();
+        let wert = wert.clone();
+        move |_: leptos::ev::MouseEvent| {
             let s = sicht.get_untracked();
+            let (w, _) = feldmass.get_untracked();
+            let rechts = s.x + (k.x + k.breite) * s.massstab + 8.0;
+            // Rechts kein Platz für das Kärtchen (bis 300 px breit): links davon.
+            let x = if w > 0.0 && rechts + 300.0 > w {
+                (s.x + k.x * s.massstab - 308.0).max(0.0)
+            } else {
+                rechts
+            };
             hinweis.set(Some(Hinweis {
-                text: text.clone(),
-                x: s.x + (k.x + k.breite) * s.massstab + 6.0,
+                element: element.clone(),
+                wert: wert.clone(),
+                x,
                 y: (s.y + k.y * s.massstab - 4.0).max(0.0),
             }));
-            let _ = ev;
         }
     };
     let weg_hinweis = move |_| hinweis.set(None);
@@ -923,21 +1238,24 @@ fn Knotenbild(
     };
     let (wert_klasse, wert_text) = wert.as_ref().map_or(("", None), |w| {
         let (c, t) = wert_text(w, &einheit);
-        (c, Some(t))
+        (c, (!t.is_empty()).then_some(t))
     });
     let form = match &knoten.element {
+        // Beschreibung vor Formelzeichen: die Beschreibung groß, das Zeichen klein darunter.
         Ebenenelement::Groesse(g) => {
-            let beschreibung = g.beschreibung.clone();
-            let unter = move || {
-                (gewaehlt.get() || sicht.get().massstab >= BESCHREIBUNG_AB)
-                    .then(|| beschreibung.clone())
-                    .filter(|b| !b.is_empty())
-                    .map(|b| view! { <text class="beschreibung" x=cx y=k.y + k.hoehe + 11.0 text-anchor="middle">{kurz(&b)}</text> })
+            let platz = zeichen_in(k.breite - 8.0);
+            let zeilen = if g.beschreibung.is_empty() {
+                view! { <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(g.name.als_str(), platz)}</text> }.into_any()
+            } else {
+                view! {
+                    <text x=cx y=cy - 1.0 text-anchor="middle">{kurz_auf(&g.beschreibung, platz)}</text>
+                    <text class="zeichen" x=cx y=cy + 11.0 text-anchor="middle">{kurz_auf(g.name.als_str(), platz)}</text>
+                }
+                .into_any()
             };
             view! {
-                <rect x=k.x + 4.0 y=k.y + 6.0 width=k.breite - 8.0 height=k.hoehe - 12.0 rx=(k.hoehe - 12.0) / 2.0/>
-                <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(g.name.als_str(), zeichen_in(k.breite - 8.0))}</text>
-                {unter}
+                <rect x=k.x + 4.0 y=k.y + 2.0 width=k.breite - 8.0 height=k.hoehe - 4.0 rx="10"/>
+                {zeilen}
             }
             .into_any()
         }
@@ -1007,7 +1325,13 @@ fn Knotenbild(
         }
     };
     let art = match &knoten.element {
-        Ebenenelement::Groesse(_) => "groesse",
+        Ebenenelement::Groesse(g) => match g.art {
+            Art::Waehlbar => "groesse art-waehlbar",
+            Art::Abzudecken => "groesse art-abzudecken",
+            Art::Unsicher => "groesse art-unsicher",
+            Art::Folgt => "groesse art-folgt",
+        },
+        Ebenenelement::Block(b) if b.form == protokoll::BlockForm::Ungleichung => "block nachweis",
         Ebenenelement::Block(_) => "block",
         Ebenenelement::Auswahl(_) => "auswahl",
         Ebenenelement::Teil { .. } => "teil",
@@ -1018,6 +1342,7 @@ fn Knotenbild(
     view! {
         <g
             class=format!("knoten {art} {wert_klasse}")
+            class:abseits=blass
             class:gewaehlt=move || gewaehlt.get()
             class:weg=move || weg.get()
             class:nah=move || nah.get()

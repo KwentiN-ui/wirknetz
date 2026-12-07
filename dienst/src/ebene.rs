@@ -9,16 +9,16 @@
 //! weil jede Spalte ihre Kästen untereinander stapelt und die Spalten nebeneinander stehen.
 //! Aufwand linear in Elementen und Verbindungen bis auf das Sortieren je Spalte.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use protokoll::{
     BausteinEintrag, BausteinName, DateiPfad, Dateiart, Dateiuebersicht, EbenenAnfrage,
     EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
-    Ebenenwahl, Einsatz, Elementwert, FrageFehler, GRENZE_BILD, GRENZE_EBENE, Gleichsetzung,
-    GroesseName, Herkunft, KATALOG_ZEILEN_BILD, Kasten, KnotenNr, Rolle, Stummel, TeilEintrag,
-    TeilName, TeilPfad, UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung,
-    Verwendungswerte, Zeilen,
+    Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, FrageFehler, Fund,
+    GRENZE_BILD, GRENZE_EBENE, Gleichsetzung, GroesseName, Herkunft, KATALOG_ZEILEN_BILD, Kasten,
+    KnotenNr, Rolle, Stummel, TeilEintrag, TeilName, TeilPfad, UebersichtAnfrage, Verbindung,
+    Verbindungsart, Verwendung, Verwendungswerte, Zeilen,
 };
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
@@ -32,6 +32,8 @@ use crate::text::{auswahl_info, block_angaben, groesse_angaben};
 
 /// Breite und Höhe des Kastens einer Größe.
 const GROESSE: (f64, f64) = (120.0, 40.0);
+/// So viele Zeichen der Beschreibung einer Größe bestimmen die Breite ihres Kastens höchstens.
+const BESCHREIBUNG_ZEICHEN: usize = 24;
 /// Breite und Höhe des Kastens eines Blocks.
 const BLOCK: (f64, f64) = (140.0, 40.0);
 /// Breite und Höhe des Kastens eines Teils.
@@ -52,6 +54,16 @@ const EINZUG_BLOCK: f64 = 10.0;
 fn nach_text(grund: (f64, f64), zeichen: usize, einzug: f64) -> (f64, f64) {
     let breite = (protokoll::breite_fuer(zeichen) + einzug).min(GROESSTE_BREITE);
     (grund.0.max(breite), grund.1)
+}
+
+/// Kasten einer Größe: Die Beschreibung steht darin über dem Zeichen; sehr lange kürzt der
+/// Browser (die ganze steht im Kärtchen).
+fn groesse_masse(g: &wirknetz_kern::Groesse) -> (f64, f64) {
+    let zeichen = g.name().chars().count().max(
+        g.beschreibung()
+            .map_or(0, |b| b.chars().count().min(BESCHREIBUNG_ZEICHEN)),
+    );
+    nach_text(GROESSE, zeichen, EINZUG_GROESSE)
 }
 
 /// Kasten eines Teils: Name, darunter "Baustein · n×" in kleinerer Schrift (vier Fünftel).
@@ -195,7 +207,7 @@ fn zeichne<E: Ebene>(
                 )),
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
-                groesse: nach_text(GROESSE, groesse.name().chars().count(), EINZUG_GROESSE),
+                groesse: groesse_masse(groesse),
             },
         ));
     }
@@ -781,10 +793,16 @@ struct Werte<'a> {
     bekannt: HashMap<&'a str, &'a str>,
     gesucht: HashMap<&'a str, Option<f64>>,
     nachweise: HashMap<&'a str, Option<protokoll::Zustand>>,
+    /// Namen der Größen und Blöcke im Ausschnitt (im Modell).
+    ausschnitt: HashSet<String>,
 }
 
 impl<'a> Werte<'a> {
-    fn neu(frage: &'a protokoll::Frage, antwort: &'a protokoll::Antwort) -> Self {
+    fn neu(
+        frage: &'a protokoll::Frage,
+        antwort: &'a protokoll::Antwort,
+        ausschnitt: HashSet<String>,
+    ) -> Self {
         let mut bekannt = HashMap::new();
         let mut gesucht = HashMap::new();
         for e in &frage.groessen {
@@ -817,6 +835,7 @@ impl<'a> Werte<'a> {
             bekannt,
             gesucht,
             nachweise,
+            ausschnitt,
         }
     }
 
@@ -829,12 +848,22 @@ impl<'a> Werte<'a> {
         self.gesucht
             .get(name)
             .map(|w| Elementwert::Gesucht { wert: *w })
+            .or_else(|| {
+                self.ausschnitt
+                    .contains(name)
+                    .then_some(Elementwert::ImAusschnitt)
+            })
     }
 
     fn block(&self, name: &str) -> Option<Elementwert> {
         self.nachweise
             .get(name)
             .map(|z| Elementwert::Nachweis { zustand: *z })
+            .or_else(|| {
+                self.ausschnitt
+                    .contains(name)
+                    .then_some(Elementwert::ImAusschnitt)
+            })
     }
 }
 
@@ -912,7 +941,8 @@ impl Bestand {
                     frage.modell.clone(),
                 )));
             }
-            self.frage(frage).map(|antwort| (frage, antwort))
+            let antwort = self.frage(frage)?;
+            Ok((frage, antwort, self.ausschnitt_namen(frage)))
         });
         match &anfrage.ebene {
             Ebenenwahl::Oberste => {
@@ -924,8 +954,8 @@ impl Bestand {
                 let (inhalt, bezuege) =
                     zeichne_ebene(modell, &el, &zaehle, ersatz, anfrage, &geladen.lagen);
                 let werte = beantwortet.map(|r| {
-                    r.map(|(frage, antwort)| {
-                        let w = Werte::neu(frage, &antwort);
+                    r.map(|(frage, antwort, ausschnitt)| {
+                        let w = Werte::neu(frage, &antwort, ausschnitt);
                         vec![verwendungswerte(
                             TeilPfad::neu(""),
                             modell,
@@ -970,8 +1000,13 @@ impl Bestand {
                     &geladen.lagen,
                 );
                 let werte = beantwortet.map(|r| {
-                    r.map(|(frage, antwort)| {
-                        bausteinwerte(modell, baustein, &bezuege, &Werte::neu(frage, &antwort))
+                    r.map(|(frage, antwort, ausschnitt)| {
+                        bausteinwerte(
+                            modell,
+                            baustein,
+                            &bezuege,
+                            &Werte::neu(frage, &antwort, ausschnitt),
+                        )
                     })
                 });
                 Ok(Ebenenbild {
@@ -982,6 +1017,38 @@ impl Bestand {
                 })
             }
         }
+    }
+
+    /// Namen der Größen und Modellblöcke im Ausschnitt einer Frage; leer, wenn sie sich
+    /// nicht prüfen lässt (dann hat schon die Antwort den Fehler).
+    fn ausschnitt_namen(&self, frage: &protokoll::Frage) -> HashSet<String> {
+        let Ok(v) = self.bereite_vor(frage) else {
+            return HashSet::new();
+        };
+        let modell = v.geladen.modell();
+        let g = &v.geprueft;
+        let mut namen: HashSet<String> = HashSet::new();
+        let mut block = |b: wirknetz_kern::Blockkennung| {
+            if let wirknetz_kern::Blockkennung::Modell(id) = b
+                && let Some(b) = modell.block(id)
+            {
+                namen.insert(b.name().to_owned());
+            }
+        };
+        for teil in g.teile() {
+            for &(b, _) in teil.paare() {
+                block(b);
+            }
+        }
+        for &b in g.nachweise() {
+            block(b);
+        }
+        for id in g.groessen_im_ausschnitt() {
+            if let Some(n) = modell.name(id) {
+                namen.insert(n.to_owned());
+            }
+        }
+        namen
     }
 
     /// Kopfzeile eines Bausteins, der in der Datei `ort` steht.
@@ -1147,4 +1214,131 @@ fn genutzte_datei(gelesen: &DateiPfad, modell: &Modell, nummer: usize) -> DateiP
 )]
 pub(crate) fn to_f64(n: usize) -> f64 {
     n as f64
+}
+
+/// Wie gut ein Text zum Suchtext passt (kleiner ist besser): gleich, Anfang, Wortanfang,
+/// enthalten; `None` passt nicht. Beide in Kleinbuchstaben.
+fn passt(text: &str, nadel: &str) -> Option<u8> {
+    if text.is_empty() {
+        return None;
+    }
+    if text == nadel {
+        Some(0)
+    } else if text.starts_with(nadel) {
+        Some(1)
+    } else if text
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| w.starts_with(nadel))
+    {
+        Some(2)
+    } else if text.contains(nadel) {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+/// Rang eines Elements: der Name zählt vor Beschreibung und Formel.
+fn rang(element: &Ebenenelement, nadel: &str) -> Option<u8> {
+    let klein = |t: &str| t.to_lowercase();
+    let (name, rest) = match element {
+        Ebenenelement::Groesse(g) => (klein(g.name.als_str()), klein(&g.beschreibung)),
+        Ebenenelement::Block(b) => (klein(&b.name.to_string()), klein(&b.formel)),
+        Ebenenelement::Auswahl(a) => (klein(&a.name.to_string()), String::new()),
+        Ebenenelement::Teil { name, baustein, .. } => {
+            (klein(name.als_str()), klein(baustein.als_str()))
+        }
+    };
+    let n = passt(&name, nadel);
+    let r = passt(&rest, nadel).map(|r| r + 4);
+    match (n, r) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+impl Bestand {
+    /// Finder (Strg+K): Größen, Blöcke, Auswahlen und Teile jeder Ebene, die die Datei
+    /// sieht (oberste und Bausteine), Bausteine und andere Dateien des Ordners, deren Name,
+    /// Beschreibung oder Formel den Suchtext enthält. Höchstens [`FUNDE_HOECHSTENS`], die
+    /// besten zuerst, sonst in der Reihenfolge der Ebenen und des Texts.
+    ///
+    /// # Errors
+    /// Unbekannte Datei. Eine Datei ohne guten Stand findet nur Dateien.
+    pub fn finde(&self, anfrage: &FindAnfrage) -> Result<Vec<Fund>, EbenenFehler> {
+        let datei =
+            self.dateien
+                .get(&anfrage.datei)
+                .ok_or_else(|| EbenenFehler::UnbekannteDatei {
+                    datei: anfrage.datei.clone(),
+                })?;
+        let nadel = anfrage.text.trim().to_lowercase();
+        if nadel.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut funde: Vec<(u8, Fund)> = Vec::new();
+        if let Some(geladen) = datei.geladen.as_ref() {
+            let modell = geladen.modell();
+            let zaehle = |id| modell.baustein(id).map_or(0, |b| b.verwendungen().len());
+            let ersatz = Zeilen {
+                erste: 1,
+                letzte: 1,
+            };
+            let oben = zeichne(modell, &Elemente::oberste(modell), &zaehle, ersatz);
+            for r in oben.roh {
+                if let Some(g) = rang(&r.element, &nadel) {
+                    funde.push((
+                        g,
+                        Fund::Element {
+                            ebene: None,
+                            element: Box::new(r.element),
+                            zeilen: r.zeilen,
+                        },
+                    ));
+                }
+            }
+            for (_, b) in modell.bausteine().iter().filter(|(_, b)| b.sichtbar()) {
+                let name = BausteinName::neu(b.name());
+                if let Some(g) = passt(&b.name().to_lowercase(), &nadel) {
+                    funde.push((
+                        g,
+                        Fund::Baustein {
+                            name: name.clone(),
+                            verwendungen: b.verwendungen().len(),
+                        },
+                    ));
+                }
+                let innen = zeichne(
+                    b.beschreibung(),
+                    &Elemente::baustein(b),
+                    &zaehle,
+                    zeilen(b.stelle()),
+                );
+                for r in innen.roh {
+                    if let Some(g) = rang(&r.element, &nadel) {
+                        funde.push((
+                            g,
+                            Fund::Element {
+                                ebene: Some(name.clone()),
+                                element: Box::new(r.element),
+                                zeilen: r.zeilen,
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        for pfad in self.dateien.keys().filter(|p| **p != anfrage.datei) {
+            if let Some(g) = passt(&pfad.to_string().to_lowercase(), &nadel) {
+                funde.push((g + 2, Fund::Datei { pfad: pfad.clone() }));
+            }
+        }
+        // Stabil: bei gleichem Rang die Reihenfolge der Ebenen und des Texts.
+        funde.sort_by_key(|(g, _)| *g);
+        Ok(funde
+            .into_iter()
+            .take(FUNDE_HOECHSTENS)
+            .map(|(_, f)| f)
+            .collect())
+    }
 }

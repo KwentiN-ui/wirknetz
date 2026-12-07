@@ -362,6 +362,79 @@ pub fn faktor(x: f64) -> String {
     geltend(x, 4)
 }
 
+/// Einheiten, vor die ein SI-Vorsatz (k, M, m, µ …) passt.
+const MIT_VORSATZ: [&str; 16] = [
+    "Pa", "N", "W", "J", "Hz", "V", "A", "Ω", "m", "s", "Nm", "N·m", "Wh", "F", "H", "C",
+];
+
+/// Wert mit Einheit für Kopf, Werkzeuge und Tabellen: `stellen` geltende Stellen mit
+/// Dezimalkomma. Außerhalb von 1e-3 bis 1e5 trägt eine Einheit, vor die ein Vorsatz passt,
+/// ihn (`95,26 MPa`, `4,5 µm`); sonst steht die Zehnerpotenz hochgestellt da
+/// (`79,34·10⁶ kg`). Ohne Einheit (leer oder `1`) nur die Zahl.
+#[must_use]
+pub fn mit_einheit(x: f64, einheit: &str, stellen: i32) -> String {
+    let ohne = einheit.is_empty() || einheit == "1";
+    let hinten = |zahl: String, vorsatz: &str| {
+        if ohne && vorsatz.is_empty() {
+            zahl
+        } else {
+            format!("{zahl} {vorsatz}{einheit}")
+        }
+    };
+    let betrag = x.abs();
+    if !x.is_finite() || x == 0.0 || (1e-3..1e5).contains(&betrag) {
+        return hinten(geltend(x, stellen), "");
+    }
+    let mut hoch = zehnerpotenz(betrag).div_euclid(3) * 3;
+    // Rundung kann 999,96 zu 1000 machen: dann eine Stufe weiter.
+    if geltend(betrag / 10f64.powi(hoch), stellen).starts_with("1000") {
+        hoch += 3;
+    }
+    let mantisse = geltend(x / 10f64.powi(hoch), stellen);
+    let vorsatz = match hoch {
+        -12 => Some("p"),
+        -9 => Some("n"),
+        -6 => Some("µ"),
+        -3 => Some("m"),
+        3 => Some("k"),
+        6 => Some("M"),
+        9 => Some("G"),
+        12 => Some("T"),
+        _ => None,
+    };
+    match vorsatz {
+        Some(v) if MIT_VORSATZ.contains(&einheit) => hinten(mantisse, v),
+        _ => hinten(format!("{mantisse}·10{}", hochgestellt(hoch)), ""),
+    }
+}
+
+/// Ganze Zahl in hochgestellten Ziffern, etwa `⁻¹²`.
+fn hochgestellt(n: i32) -> String {
+    n.to_string()
+        .chars()
+        .map(|c| match c {
+            '-' => '⁻',
+            '0' => '⁰',
+            '1' => '¹',
+            '2' => '²',
+            '3' => '³',
+            '4' => '⁴',
+            '5' => '⁵',
+            '6' => '⁶',
+            '7' => '⁷',
+            '8' => '⁸',
+            '9' => '⁹',
+            andere => andere,
+        })
+        .collect()
+}
+
+/// Auslastung eines Nachweises in Prozent, etwa `93,3 %`.
+#[must_use]
+pub fn prozent(anteil: f64) -> String {
+    format!("{} %", geltend(anteil * 100.0, 3))
+}
+
 /// `stellen` geltende Stellen (2 bis 4) ohne Nullen am Ende, mit Dezimalkomma.
 fn geltend(x: f64, stellen: i32) -> String {
     let text = if x.is_finite() && x != 0.0 && (1e-3..1e5).contains(&x.abs()) {
@@ -503,6 +576,18 @@ pub fn anzahl_f64(n: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wert_mit_einheit_und_vorsatz() {
+        assert_eq!(mit_einheit(95.26e6, "Pa", 4), "95,26 MPa");
+        assert_eq!(mit_einheit(746.4, "N/mm^2", 4), "746,4 N/mm^2");
+        assert_eq!(mit_einheit(79.34e6, "kg", 4), "79,34·10⁶ kg");
+        assert_eq!(mit_einheit(4.5e-6, "m", 3), "4,5 µm");
+        assert_eq!(mit_einheit(-2.5e5, "", 3), "-250·10³");
+        assert_eq!(mit_einheit(999_960.0, "N", 4), "1 MN");
+        assert_eq!(mit_einheit(0.0, "N", 4), "0 N");
+        assert_eq!(prozent(0.933), "93,3 %");
+    }
 
     #[test]
     fn vier_stellen_und_technisch() {
