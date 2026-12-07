@@ -11,9 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use protokoll::{
-    Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, BefehlAnfrage, Befehlsergebnis, DateiEintrag,
-    DateiFehler, DateiPfad, DateiText, Dateiart, Dateiliste, Gesetzt, MeldungsAnfrage, Meldungsart,
-    Modellmeldungen, Neugelesen, Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
+    Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Art, Befehl, BefehlAnfrage, Befehlsergebnis,
+    DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiart, Dateiliste, Folgevorschlag, Gesetzt,
+    Groessenangaben, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen, Ordnerstand,
+    PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
 };
 
 use crate::befehl;
@@ -196,6 +197,22 @@ impl Ordner {
         let ausgefuehrt =
             match befehl::fuehre_aus(&alt, &anfrage.datei, &anfrage.ebene, &anfrage.befehl) {
                 Ok(a) => a,
+                Err(Befehlsergebnis::Abgelehnt {
+                    grund,
+                    meldungen,
+                    mut vorschlaege,
+                    zeige,
+                }) => {
+                    if vorschlaege.is_empty() {
+                        vorschlaege.extend(anlegen_vorschlag(&grund, &anfrage.befehl));
+                    }
+                    return Ok(Befehlsergebnis::Abgelehnt {
+                        grund,
+                        meldungen,
+                        vorschlaege,
+                        zeige,
+                    });
+                }
                 Err(e) => return Ok(e),
             };
         // Nur, was sich wirklich ändert; jede geänderte Datei ohne eigenen Fehler.
@@ -226,9 +243,14 @@ impl Ordner {
                     .find(|m| m.art == Meldungsart::Eigen && &m.datei == pfad)
                     .map(|m| m.satz.clone())
                     .unwrap_or_default();
+                let vorschlaege = anlegen_vorschlag(&erste, &anfrage.befehl)
+                    .into_iter()
+                    .collect();
                 return Ok(Befehlsergebnis::Abgelehnt {
                     grund: format!("Das ergäbe einen Fehler in {pfad}: {erste}"),
                     meldungen: lesung.meldungen,
+                    vorschlaege,
+                    zeige: Vec::new(),
                 });
             }
         }
@@ -531,4 +553,36 @@ impl Bestand {
             .get(pfad)
             .is_some_and(|d| d.art == Dateiart::Bibliothek)
     }
+}
+
+/// Der Name aus einem Satz „… Größe "x" ist nicht angelegt“.
+fn fehlende_groesse(satz: &str) -> Option<String> {
+    let (vorne, _) = satz.split_once("\" ist nicht angelegt")?;
+    let (_, name) = vorne.rsplit_once("Größe \"")?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Fehlt in `satz` eine Größe: der Vorschlag, sie anzulegen und `befehl` dann noch einmal
+/// auszuführen (in einem Schritt, also ein Rückgängig).
+fn anlegen_vorschlag(satz: &str, befehl: &Befehl) -> Option<Folgevorschlag> {
+    let name = fehlende_groesse(satz)?;
+    let mut befehle = vec![Befehl::GroesseAnlegen {
+        angaben: Groessenangaben {
+            name: name.clone(),
+            einheit: String::new(),
+            art: Art::Folgt,
+            bereich: String::new(),
+            beschreibung: String::new(),
+            anschluss: false,
+        },
+        ort: None,
+    }];
+    match befehl {
+        Befehl::Mehrere(v) => befehle.extend(v.iter().cloned()),
+        b => befehle.push(b.clone()),
+    }
+    Some(Folgevorschlag {
+        text: format!("Größe {name} anlegen"),
+        befehl: Befehl::Mehrere(befehle),
+    })
 }

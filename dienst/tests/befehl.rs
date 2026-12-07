@@ -344,3 +344,106 @@ fn veraltet_und_nur_lesen() {
         .unwrap();
     assert!(matches!(erg, Befehlsergebnis::Veraltet { .. }), "{erg:?}");
 }
+
+#[test]
+fn ablehnung_mit_vorschlag_und_senken_der_formel() {
+    let (ord, _) = ordner();
+    let o = Ebenenwahl::Oberste;
+    // Entfernen einer benutzten Größe nennt den Block und schlägt vor, ihn mitzunehmen.
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        o.clone(),
+        Befehl::Entfernen(vec!["groesse:A".to_owned()]),
+    );
+    let Befehlsergebnis::Abgelehnt {
+        grund,
+        vorschlaege,
+        zeige,
+        ..
+    } = erg
+    else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(grund, "A wird in Spannung benutzt.");
+    assert_eq!(zeige, vec!["block:Spannung".to_owned()]);
+    let erg = befehl(&ord, "m.wn", o.clone(), vorschlaege[0].befehl.clone());
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    assert!(!text(&ord, "m.wn").contains("Spannung:"));
+    assert!(!text(&ord, "m.wn").contains("groesse A"));
+
+    // Eine Formel mit unbekannter Größe: Vorschlag, sie anzulegen, in einem Stand.
+    let (ord, _) = ordner();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        o.clone(),
+        Befehl::Inhalt {
+            block: "Spannung".to_owned(),
+            stufe: Blockstufe::Text("sig = k*F/A".to_owned()),
+        },
+    );
+    let Befehlsergebnis::Abgelehnt { vorschlaege, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(vorschlaege[0].text, "Größe k anlegen");
+    let erg = befehl(&ord, "m.wn", o.clone(), vorschlaege[0].befehl.clone());
+    let Befehlsergebnis::Gespeichert { aenderungen, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(aenderungen.len(), 1);
+    assert!(text(&ord, "m.wn").contains("groesse k"));
+    assert!(text(&ord, "m.wn").contains("block Spannung: sig = k*F/A"));
+
+    // Senken der Formel zur Abhängigkeit: die Größen kommen aus dem Block.
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        o,
+        Befehl::Inhalt {
+            block: "Spannung".to_owned(),
+            stufe: Blockstufe::Abhaengigkeit(Vec::new()),
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("block Spannung: abhaengig "), "{t}");
+    for g in ["sig", "k", "F", "A"] {
+        assert!(
+            t.lines()
+                .any(|l| l.starts_with("block Spannung") && l.contains(g)),
+            "{t}"
+        );
+    }
+}
+
+#[test]
+fn nachweis_heisst_nach_der_beschreibung() {
+    let (ord, _) = ordner();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::NachweisAnlegen {
+            name: String::new(),
+            links: "sig".to_owned(),
+            rechts: "180".to_owned(),
+            ort: None,
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    assert!(
+        text(&ord, "m.wn").contains("block Nachweis Spannung: sig <= 180"),
+        "{}",
+        text(&ord, "m.wn")
+    );
+}

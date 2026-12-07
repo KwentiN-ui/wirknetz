@@ -147,6 +147,36 @@ fn gaenge(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
     liste
 }
 
+/// Mögliche waagrechte Gänge (für Lagen von Hand, in denen die Enden nicht in Spalten
+/// stehen): zwischen den Kästen, wenn sie übereinander Luft haben, sonst darüber und
+/// darunter, nach außen.
+fn gaenge_waagrecht(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
+    let oben = (ka.y + ka.hoehe).min(kb.y + kb.hoehe);
+    let unten = ka.y.max(kb.y);
+    let mut liste = Vec::new();
+    if unten - oben > 2.0 * LUFT {
+        let halb = f64::midpoint(oben, unten);
+        let mut d = 0.0;
+        while halb - d > oben || halb + d < unten {
+            liste.push(halb + d);
+            if d > 0.0 {
+                liste.push(halb - d);
+            }
+            d += SCHRITT;
+        }
+    } else {
+        let rand_u = (ka.y + ka.hoehe).max(kb.y + kb.hoehe) + 2.0 * LUFT;
+        let rand_o = ka.y.min(kb.y) - 2.0 * LUFT;
+        let mut d = 0.0;
+        while d <= SEITLICH {
+            liste.push(rand_u + d);
+            liste.push(rand_o - d);
+            d += SCHRITT;
+        }
+    }
+    liste
+}
+
 /// Abstand zweier senkrechter Stücke im selben Gang, damit sie getrennt zu sehen sind.
 const GETRENNT: f64 = 3.0;
 
@@ -182,12 +212,21 @@ pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Weg
                         .iter()
                         .copied()
                         .find(|&x| raster.frei(&zug(x), a, b))
-                })
-                .or_else(|| kandidaten.first().copied());
-            gang.map_or_else(Vec::new, |x| {
+                });
+            if let Some(x) = gang {
                 belegt.push((x, y0, y1));
-                vec![Wegpunkt { x, y: von.1 }, Wegpunkt { x, y: nach.1 }]
-            })
+                return vec![Wegpunkt { x, y: von.1 }, Wegpunkt { x, y: nach.1 }];
+            }
+            // Von Hand gelegt: senkrecht hinaus, waagrecht im Gang, senkrecht hinein.
+            let zug_w = |y: f64| [von, (von.0, y), (nach.0, y), nach];
+            if let Some(y) = gaenge_waagrecht(ka, kb)
+                .into_iter()
+                .find(|&y| raster.frei(&zug_w(y), a, b))
+            {
+                return vec![Wegpunkt { x: von.0, y }, Wegpunkt { x: nach.0, y }];
+            }
+            // Kein freier Weg: lieber gerade als ein Umweg durch Kästen.
+            Vec::new()
         })
         .collect()
 }

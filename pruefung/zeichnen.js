@@ -175,6 +175,8 @@ async function nachricht(p, klasse = '') {
   await p.keyboard.press('Delete');
   const n = await nachricht(p, '.fehler');
   pruefe(n.fehler, `keine Ablehnung: ${n.text}`);
+  pruefe(/sig wird in .* benutzt/.test(n.text), `Ablehnung nennt den Block nicht: ${n.text}`);
+  pruefe(await p.locator('.ebene-nachricht [data-vorschlag]').count() === 1, 'kein Knopf „mit diesem Block entfernen“');
   pruefe(lies() === stand, 'Datei trotz Ablehnung geändert');
 
   schritt = 'S2-11 Mehrfachwahl und Entfernen von Block und Größe';

@@ -189,9 +189,24 @@ pub enum Befehlsergebnis {
         grund: String,
         /// Die Fehler, die er erzeugt hätte.
         meldungen: Vec<Meldung>,
+        /// Befehle, die das Hindernis beheben (etwa „mit diesen Blöcken entfernen“).
+        #[serde(default)]
+        vorschlaege: Vec<Folgevorschlag>,
+        /// Elemente, die das Hindernis sind (etwa die Blöcke, die eine Größe benutzen).
+        #[serde(default)]
+        zeige: Vec<Elementwahl>,
     },
     /// Nicht ausgeführt: Der Server läuft nur lesend.
     NurLesen,
+}
+
+/// Ein Befehl, den die Oberfläche nach einer Ablehnung als Knopf anbietet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Folgevorschlag {
+    /// Aufschrift des Knopfs.
+    pub text: String,
+    /// Was der Knopf ausführt.
+    pub befehl: Befehl,
 }
 
 /// Exponent als kurze Zahl (`-0.75`, `2`).

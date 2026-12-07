@@ -709,3 +709,10 @@ button.chip { cursor: pointer; }
 .waage .strich { align-self: stretch; background: var(--leise); }
 .erste-groesse .neue-groesse { position: static; box-shadow: none; }
 .leer-hinweis button[data-knopf=erste-groesse] { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.bausteine-der-datei { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.6rem; }
+.bausteine-der-datei .knoepfe { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.bausteine-der-datei button { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.eigenschaft-feld.formel { grid-template-columns: 1fr; }
+.eigenschaft-feld.formel input { width: 100%; box-sizing: border-box; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+.ebene-nachricht button.vorschlag { background: #fff; border: 1px solid currentColor; border-radius: 3px; padding: 0.05rem 0.4rem; white-space: nowrap; }
+.ebene-legende { min-height: 1.6rem; }

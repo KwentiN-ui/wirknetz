@@ -1196,6 +1196,7 @@ impl Bestand {
                         verwendungen: Vec::new(),
                         alle_verwendungen: Vec::new(),
                         eingesetzt_in: Vec::new(),
+                        bausteine: bausteine_der_datei(&anfrage.datei, modell),
                     },
                     inhalt,
                     werte,
@@ -1324,6 +1325,7 @@ impl Bestand {
                     })
                 })
                 .collect(),
+            bausteine: Vec::new(),
         }
     }
 
@@ -1381,7 +1383,15 @@ impl Bestand {
                 .map(|b| BausteinEintrag {
                     name: BausteinName::neu(b.name()),
                     zeilen: zeilen(b.stelle()),
-                    verwendungen: b.verwendungen().len(),
+                    // Über alle Modelle des Ordners (eine Bibliotheksdatei benutzt ihre
+                    // Bausteine selten selbst).
+                    verwendungen: self
+                        .alle_verwendungen(
+                            &anfrage.datei,
+                            &anfrage.datei,
+                            &BausteinName::neu(b.name()),
+                        )
+                        .len(),
                 })
                 .collect(),
             teile: teile
@@ -1434,6 +1444,17 @@ impl Bestand {
         }
         alle
     }
+}
+
+/// Die Bausteine, die in der Datei `datei` selbst stehen (nicht in genutzten).
+fn bausteine_der_datei(datei: &DateiPfad, modell: &Modell) -> Vec<BausteinName> {
+    modell
+        .bausteine()
+        .iter()
+        .map(|(_, b)| b)
+        .filter(|b| genutzte_datei(datei, modell, b.datei().nummer()) == *datei)
+        .map(|b| BausteinName::neu(b.name()))
+        .collect()
 }
 
 /// Die Datei mit der Nummer `nummer` beim Lesen von `gelesen`: diese selbst oder eine

@@ -8,7 +8,8 @@
 
 use leptos::prelude::*;
 use protokoll::{
-    Aenderung, Art, Befehl, BefehlAnfrage, Befehlsergebnis, Ebenenwahl, Groessenangaben,
+    Aenderung, Art, Befehl, BefehlAnfrage, Befehlsergebnis, Ebenenwahl, Folgevorschlag,
+    Groessenangaben,
 };
 
 use crate::api;
@@ -16,12 +17,17 @@ use crate::ebenenbild::Bildstand;
 use crate::werkbank::Werkstand;
 
 /// Rückmeldung nach einem Befehl, unten im Bild.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Nachricht {
     /// Der Satz.
     pub(crate) text: String,
     /// Abgelehnt oder gescheitert.
     pub(crate) fehler: bool,
+    /// Befehle, die das Hindernis beheben, als Knöpfe.
+    pub(crate) vorschlaege: Vec<Folgevorschlag>,
+    /// Zählt die Nachrichten: Eine Erfolgsmeldung verschwindet nach einigen Sekunden,
+    /// wenn keine neuere kam.
+    pub(crate) nr: u32,
 }
 
 /// Wie ein Befehl in die Geschichte eingeht.
@@ -46,6 +52,11 @@ pub(crate) struct Bearbeiten {
     /// Was nach dem Befehl gewählt sein soll (`art:name`); das Bild übernimmt es in die
     /// Adresse und setzt es zurück.
     pub(crate) waehle: RwSignal<Option<String>>,
+    /// Elemente, die eine Ablehnung nennt (etwa die Blöcke, die eine Größe benutzen):
+    /// das Bild hebt sie hervor.
+    pub(crate) zeige: RwSignal<Vec<String>>,
+    /// Die Mehrfachwahl im Bild (`art:name`), für die Eigenschaften.
+    pub(crate) mehrfach: RwSignal<Vec<String>>,
     /// Zählt abgelehnte Befehle; das Bild nimmt dann vorläufige Verschiebungen zurück.
     pub(crate) abgelehnt: RwSignal<u64>,
 }
@@ -61,6 +72,8 @@ impl Bearbeiten {
             nachricht: RwSignal::new(None),
             laeuft: RwSignal::new(false),
             waehle: RwSignal::new(None),
+            zeige: RwSignal::new(Vec::new()),
+            mehrfach: RwSignal::new(Vec::new()),
             abgelehnt: RwSignal::new(0),
         };
         provide_context(b);
@@ -79,12 +92,31 @@ impl Bearbeiten {
 
     /// Zeigt eine Rückmeldung; ein Fehler nimmt vorläufige Verschiebungen zurück.
     pub(crate) fn melde(self, text: impl Into<String>, fehler: bool) {
-        self.nachricht.set(Some(Nachricht {
+        self.melde_mit(text, fehler, Vec::new());
+    }
+
+    fn melde_mit(self, text: impl Into<String>, fehler: bool, vorschlaege: Vec<Folgevorschlag>) {
+        let nr = self
+            .nachricht
+            .with_untracked(|n| n.as_ref().map_or(0, |n| n.nr.wrapping_add(1)));
+        let _ = self.nachricht.try_set(Some(Nachricht {
             text: text.into(),
             fehler,
+            vorschlaege,
+            nr,
         }));
         if fehler {
-            self.abgelehnt.update(|n| *n += 1);
+            let _ = self.abgelehnt.try_update(|n| *n += 1);
+        } else {
+            let nachricht = self.nachricht;
+            set_timeout(
+                move || {
+                    if nachricht.with_untracked(|n| n.as_ref().is_some_and(|n| n.nr == nr)) {
+                        let _ = nachricht.try_set(None);
+                    }
+                },
+                std::time::Duration::from_secs(6),
+            );
         }
     }
 
@@ -155,6 +187,14 @@ impl Bearbeiten {
             return;
         }
         let stand = self.werkstand.stand.get_untracked();
+        // Eine alte Ablehnung gilt nicht mehr, sobald etwas Neues versucht wird.
+        if self
+            .nachricht
+            .with_untracked(|n| n.as_ref().is_some_and(|n| n.fehler))
+        {
+            self.nachricht.set(None);
+        }
+        self.zeige.set(Vec::new());
         self.laeuft.set(true);
         leptos::task::spawn_local(async move {
             let antwort = api::bild_befehl(BefehlAnfrage {
@@ -200,7 +240,15 @@ impl Bearbeiten {
                 Ok(Ok(Befehlsergebnis::Unveraendert)) => {
                     self.melde("Nichts zu ändern.", false);
                 }
-                Ok(Ok(Befehlsergebnis::Abgelehnt { grund, .. })) => self.melde(grund, true),
+                Ok(Ok(Befehlsergebnis::Abgelehnt {
+                    grund,
+                    vorschlaege,
+                    zeige,
+                    ..
+                })) => {
+                    let _ = self.zeige.try_set(zeige);
+                    self.melde_mit(grund, true, vorschlaege);
+                }
                 Ok(Ok(Befehlsergebnis::NurLesen)) => {
                     self.melde("Der Server läuft nur lesend: nichts gespeichert.", true);
                 }

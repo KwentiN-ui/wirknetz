@@ -40,8 +40,8 @@ pub use antwort::{
     Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
 };
 pub use befehl::{
-    Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Groessenangaben,
-    Ortwunsch,
+    Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,
+    Groessenangaben, Ortwunsch,
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,

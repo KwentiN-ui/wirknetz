@@ -88,6 +88,10 @@ pub struct Ebenenkopf {
     pub alle_verwendungen: Vec<Verwendung>,
     /// Teile anderer Bausteine, die diesen einsetzen.
     pub eingesetzt_in: Vec<Einsatz>,
+    /// Nur für die oberste Ebene: die Bausteine, die in dieser Datei stehen (eine
+    /// Bibliotheksdatei hat oft nur sie).
+    #[serde(default)]
+    pub bausteine: Vec<BausteinName>,
 }
 
 /// Ein Element der Ebene.
@@ -568,6 +572,7 @@ mod tests {
                 baustein: BausteinName::neu("Aussen"),
                 teil: TeilName::neu("i"),
             }],
+            bausteine: Vec::new(),
         };
         let werte = vec![Verwendungswerte {
             pfad: TeilPfad::neu("s1"),

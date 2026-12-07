@@ -795,15 +795,47 @@ fn Inhalt(
             let in_fragen = steuer
                 .vorwahl
                 .is_some_and(|v| v.0.get_untracked() == crate::werkbank::Vorwahl::Fragen);
-            let code = move |_| steuer.gehe(&[("ansicht", Some("code".to_owned()))], false);
+            let code = {
+                let steuer = steuer.clone();
+                move |_| steuer.gehe(&[("ansicht", Some("code".to_owned()))], false)
+            };
             let bearbeiten = use_context::<crate::zeichnen::Bearbeiten>().filter(|_| !in_fragen);
             let formular = RwSignal::new(false);
-            let text = if bearbeiten.is_some() {
+            // Eine Bibliotheksdatei: oben nichts, aber Bausteine zum Öffnen.
+            let bausteine = bild.kopf.bausteine.clone();
+            let mit_bausteinen = !bausteine.is_empty();
+            let liste = {
+                let steuer = steuer.clone();
+                (mit_bausteinen).then(|| {
+                    let knoepfe = bausteine
+                        .into_iter()
+                        .map(|name| {
+                            let steuer = steuer.clone();
+                            let n = name.to_string();
+                            view! {
+                                <button type="button" class="baustein-oeffnen" data-baustein=n.clone() on:click=move |_| steuer.gehe(&[("ebene", Some(n.clone())), ("ort", None), (ELEMENT, None), ("zeile", None)], false)>
+                                    "Baustein "{name.to_string()}" öffnen"
+                                </button>
+                            }
+                        })
+                        .collect_view();
+                    view! {
+                        <div class="bausteine-der-datei">
+                            <Meldung art=MeldungArt::Hinweis text="Diese Datei legt oben nichts an; sie enthält Bausteine. Öffne einen, um ihn im Bild zu bearbeiten.".to_owned()/>
+                            <div class="knoepfe">{knoepfe}</div>
+                        </div>
+                    }
+                })
+            };
+            let text = if mit_bausteinen {
+                "Oben in dieser Datei steht nichts. Hier lässt sich eine Größe anlegen; die Bausteine sind darüber erreichbar."
+            } else if bearbeiten.is_some() {
                 "Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach: Doppelklick ins Bild legt weitere an, eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block."
             } else {
                 "Die Ebene ist noch leer. Größen und Blöcke entstehen im Code; das Bild folgt jeder gespeicherten Änderung."
             };
             view! {
+                {liste}
                 <div class="leer-hinweis">
                     <Meldung art=MeldungArt::Hinweis text=text.to_owned()/>
                     {bearbeiten.map(|_| view! {
@@ -1227,6 +1259,31 @@ fn Lagebild(
             b.abgelehnt.track();
             zeichnen.versatz.set(HashMap::new());
         });
+        // Die Mehrfachwahl für die Eigenschaften.
+        Effect::new(move |_| {
+            let liste: Vec<String> = zeichnen
+                .markiert
+                .with(|m| m.iter().filter_map(|i| zeichnen.wahlwert(*i)).collect());
+            let _ = b.mehrfach.try_set(liste);
+        });
+        on_cleanup(move || {
+            let _ = b.mehrfach.try_set(Vec::new());
+        });
+        // Was eine Ablehnung nennt, kommt zur Wahl dazu (sichtbar hervorgehoben).
+        Effect::new(move |_| {
+            let zeige = b.zeige.get();
+            if zeige.is_empty() {
+                return;
+            }
+            let dazu: Vec<usize> = zeichnen.daten.with_value(|d| {
+                d.iter()
+                    .enumerate()
+                    .filter(|(_, k)| zeige.contains(&k.wahl))
+                    .map(|(i, _)| i)
+                    .collect()
+            });
+            zeichnen.markiert.update(|m| m.extend(dazu));
+        });
     }
     let in_frage_knoten = in_frage.clone();
     let knoten = lage
@@ -1389,6 +1446,13 @@ fn Lagebild(
             zeichnen.neu_an.set(Some(p));
         }
     };
+    // Letzte Zeigerstelle im Feld (Lagekoordinaten): dort entsteht eine Größe per Taste N.
+    let zeiger = StoredValue::new(None::<(f64, f64)>);
+    let zeiger_merken = move |ev: leptos::ev::PointerEvent| {
+        zeiger.set_value(lage_von(ev.client_x(), ev.client_y()));
+    };
+    // Ein freier Platz für eine neue Größe nahe `p`.
+    let frei_fuer_groesse = move |p: (f64, f64)| zeichnen.freier_platz_fuer(p, 70.0, 22.0);
     // Mitte der Sicht in der Lage: dort entsteht eine Größe per Knopf oder Taste N.
     let mitte_der_sicht = move || {
         let s = sicht.get_untracked();
@@ -1469,7 +1533,8 @@ fn Lagebild(
                 }
                 "n" | "N" if !strg && !ev.alt_key() => {
                     ev.prevent_default();
-                    zeichnen.neu_an.set(Some(mitte_der_sicht()));
+                    let p = zeiger.get_value().unwrap_or_else(mitte_der_sicht);
+                    zeichnen.neu_an.set(Some(frei_fuer_groesse(p)));
                 }
                 "b" | "B" if !strg && !ev.alt_key() => {
                     ev.prevent_default();
@@ -1504,7 +1569,7 @@ fn Lagebild(
         };
         view! {
             <div class="ebene-werkzeug" on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
-                <button type="button" data-werkzeug="groesse" title="Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)" on:click=move |_| zeichnen.neu_an.set(Some(mitte_der_sicht()))>"+ Größe"</button>
+                <button type="button" data-werkzeug="groesse" title="Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)" on:click=move |_| zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht())))>"+ Größe"</button>
                 <button type="button" data-werkzeug="block" title="Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen." prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 <button type="button" data-werkzeug="entfernen" title="Gewählte entfernen (Entf)" prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| entferne_wahl()>"Entfernen"</button>
                 <span class="trenner"></span>
@@ -1512,13 +1577,19 @@ fn Lagebild(
                 <button type="button" data-werkzeug="vor" title="Wiederholen (Strg+Umschalt+Z)" prop:disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
                 {fest.then(|| view! {
                     <span class="trenner"></span>
-                    <button type="button" data-werkzeug="anordnen" title="Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)" on:click=move |_| b.fuehre(Befehl::NeuAnordnen, "Neu angeordnet")>"Neu anordnen"</button>
+                    <button type="button" data-werkzeug="anordnen" title="Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)" on:click=move |_| b.fuehre(Befehl::NeuAnordnen, "Neu angeordnet (Strg+Z holt die Lage zurück)")>"Lage verwerfen, neu anordnen"</button>
                 })}
                 <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>"speichert …"</span>
             </div>
             {move || b.nachricht.get().map(|n| view! {
                 <div class="ebene-nachricht" class:fehler=n.fehler role="status" on:pointerdown=|ev| ev.stop_propagation()>
                     <span>{n.text}</span>
+                    {n.vorschlaege.into_iter().map(|v| {
+                        let befehl = v.befehl.clone();
+                        view! {
+                            <button type="button" class="vorschlag" data-vorschlag=v.text.clone() on:click=move |_| b.fuehre(befehl.clone(), "Erledigt (Strg+Z holt es zurück)")>{v.text.clone()}</button>
+                        }
+                    }).collect_view()}
                     <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
                 </div>
             })}
@@ -1607,7 +1678,7 @@ fn Lagebild(
         }
     });
     view! {
-        <div class="ebene-feld" class:bearbeitbar=bearbeiten.is_some() node_ref=feld on:pointerdown=fassen on:wheel=rad on:dblclick=doppelklick>
+        <div class="ebene-feld" class:bearbeitbar=bearbeiten.is_some() node_ref=feld on:pointerdown=fassen on:pointermove=zeiger_merken on:pointerleave=move |_| zeiger.set_value(None) on:wheel=rad on:dblclick=doppelklick>
             <svg
                 class="bild ebene-svg"
                 class:mit-frage=mit_frage
@@ -1955,8 +2026,11 @@ impl Zeichnen {
     /// Ein Platz nahe `mitte` (Bildkoordinaten), an dem ein neuer Block keinen Knoten
     /// überdeckt: abwechselnd darunter und darüber, in Schritten einer Blockhöhe.
     fn freier_platz(self, mitte: (f64, f64)) -> (f64, f64) {
-        const HALB_B: f64 = 80.0;
-        const HALB_H: f64 = 26.0;
+        self.freier_platz_fuer(mitte, 80.0, 26.0)
+    }
+
+    /// Wie [`Self::freier_platz`] für einen Kasten der halben Maße `halb_b` × `halb_h`.
+    fn freier_platz_fuer(self, mitte: (f64, f64), halb_b: f64, halb_h: f64) -> (f64, f64) {
         let frei = |p: (f64, f64)| {
             (0..self.daten.with_value(Vec::len)).all(|i| {
                 let Some(k) = self.knoten(i) else {
@@ -1964,12 +2038,12 @@ impl Zeichnen {
                 };
                 let (mx, my) = self.mitte(i);
                 let (hb, hh) = (k.kasten.breite / 2.0, k.kasten.hoehe / 2.0);
-                (p.0 - mx).abs() >= HALB_B + hb + 8.0 || (p.1 - my).abs() >= HALB_H + hh + 8.0
+                (p.0 - mx).abs() >= halb_b + hb + 8.0 || (p.1 - my).abs() >= halb_h + hh + 8.0
             })
         };
         (1..=12)
             .map(|i| {
-                let stufe = f64::from(i / 2) * 2.0 * HALB_H + 12.0 * f64::from(i / 2);
+                let stufe = f64::from(i / 2) * (2.0 * halb_h + 12.0);
                 let richtung = if i % 2 == 0 { 1.0 } else { -1.0 };
                 (mitte.0, mitte.1 + richtung * stufe)
             })

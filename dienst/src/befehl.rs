@@ -10,7 +10,8 @@
 use std::collections::BTreeMap;
 
 use protokoll::{
-    Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Groessenangaben, Ortwunsch,
+    Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
+    Groessenangaben, Ortwunsch,
 };
 use wirknetz_kern::bild::{Bildart, Bildort};
 use wirknetz_kern::entwurf::Entwurf;
@@ -34,6 +35,8 @@ fn abgelehnt(grund: impl Into<String>) -> Befehlsergebnis {
     Befehlsergebnis::Abgelehnt {
         grund: grund.into(),
         meldungen: Vec::new(),
+        vorschlaege: Vec::new(),
+        zeige: Vec::new(),
     }
 }
 
@@ -320,14 +323,23 @@ fn eins(
             rechts,
             ort,
         } => {
-            let wunsch = if name.trim().is_empty() {
-                "Nachweis"
+            let name = if name.trim().is_empty() {
+                // Vorgabe aus der Beschreibung der Größe, sonst aus ihrem Namen.
+                let beschreibung = alte_beschreibung(&q, ebene, links);
+                [
+                    beschreibung.map(|b| format!("Nachweis {b}")),
+                    Some(format!("Nachweis {links}")),
+                    Some("Nachweis".to_owned()),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+                .ok_or_else(|| abgelehnt("Kein freier Name für den Nachweis"))?
             } else {
-                name.trim()
+                let wunsch = name.trim();
+                q.freier_name(ebene, Elementart::Block, wunsch)
+                    .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?
             };
-            let name = q
-                .freier_name(ebene, Elementart::Block, wunsch)
-                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?;
             let entwurf = Entwurf::Nachweis {
                 name: name.clone(),
                 links: links.clone(),
@@ -364,6 +376,26 @@ fn eins(
             Ok(einzeln(q, Some(format!("block:{block}"))))
         }
         Befehl::Inhalt { block, stufe } => {
+            // Ohne Größen (etwa beim Senken einer Formel): die Größen des Blocks nehmen.
+            let stufe = if stufe.groessen().is_empty() {
+                let alle = block_groessen(&q, ebene, block).unwrap_or_default();
+                match stufe {
+                    Blockstufe::Abhaengigkeit(_) => Blockstufe::Abhaengigkeit(alle),
+                    Blockstufe::Waage { .. } => {
+                        let (l, r) = alle.split_at(alle.len().min(1));
+                        Blockstufe::Waage {
+                            links: l.to_vec(),
+                            rechts: r.to_vec(),
+                        }
+                    }
+                    Blockstufe::Staerke(_) => {
+                        Blockstufe::Staerke(alle.into_iter().map(|g| (g, 1.0)).collect())
+                    }
+                    Blockstufe::Text(t) => Blockstufe::Text(t.clone()),
+                }
+            } else {
+                stufe.clone()
+            };
             let inhalt = stufe.text();
             if inhalt.is_empty() {
                 return Err(abgelehnt("Der Inhalt des Blocks ist leer"));
@@ -419,6 +451,51 @@ fn eins(
             })
         }
         Befehl::Entfernen(liste) => {
+            // Eine Größe, die ein Block benutzt, der bleibt: sagen, welche Blöcke es sind.
+            let mut nutzer: Vec<String> = Vec::new();
+            let mut benutzte: Vec<&str> = Vec::new();
+            for e in liste {
+                if let Some((Elementart::Groesse, name)) = element(e) {
+                    let bleiben: Vec<String> = groessen_nutzer(&q, ebene, name)
+                        .into_iter()
+                        .filter(|b| !liste.contains(&format!("block:{b}")))
+                        .collect();
+                    if !bleiben.is_empty() {
+                        benutzte.push(name);
+                    }
+                    for b in bleiben {
+                        if !nutzer.contains(&b) {
+                            nutzer.push(b);
+                        }
+                    }
+                }
+            }
+            if !nutzer.is_empty() {
+                let mut alle = liste.clone();
+                alle.extend(nutzer.iter().map(|b| format!("block:{b}")));
+                return Err(Befehlsergebnis::Abgelehnt {
+                    grund: format!(
+                        "{} {} in {} benutzt.",
+                        aufzaehlung(&benutzte),
+                        if benutzte.len() == 1 {
+                            "wird"
+                        } else {
+                            "werden"
+                        },
+                        aufzaehlung(&nutzer.iter().map(String::as_str).collect::<Vec<_>>())
+                    ),
+                    meldungen: Vec::new(),
+                    vorschlaege: vec![Folgevorschlag {
+                        text: if nutzer.len() == 1 {
+                            "mit diesem Block entfernen".to_owned()
+                        } else {
+                            "mit diesen Blöcken entfernen".to_owned()
+                        },
+                        befehl: Befehl::Entfernen(alle),
+                    }],
+                    zeige: nutzer.iter().map(|b| format!("block:{b}")).collect(),
+                });
+            }
             for e in liste {
                 let Some((art, name)) = element(e) else {
                     continue;
@@ -451,6 +528,83 @@ fn eins(
 }
 
 /// Wertemenge der Größe `name` der Ebene, wie sie jetzt gelesen wird.
+/// „a“, „a und b“, „a, b und c“.
+fn aufzaehlung(namen: &[&str]) -> String {
+    match namen {
+        [] => String::new(),
+        [a] => (*a).to_owned(),
+        [kopf @ .., letzter] => format!("{} und {letzter}", kopf.join(", ")),
+    }
+}
+
+/// Namen der Blöcke auf der Ebene, die die Größe `name` benutzen.
+fn groessen_nutzer(q: &Quelltext, ebene: Option<&str>, name: &str) -> Vec<String> {
+    fn in_netz<E: wirknetz_kern::Ebene>(
+        netz: &wirknetz_kern::Modell<E>,
+        name: &str,
+    ) -> Vec<String> {
+        let Some(id) = netz.groesse_id(name) else {
+            return Vec::new();
+        };
+        netz.bloecke()
+            .iter()
+            .filter(|(_, b)| b.ports().contains(&id))
+            .map(|(_, b)| b.name().to_owned())
+            .collect()
+    }
+    let gelesen = q.modell();
+    let Some(modell) = gelesen.modell.as_ref() else {
+        return Vec::new();
+    };
+    match ebene {
+        None => in_netz(modell, name),
+        Some(b) => modell
+            .baustein_id(b)
+            .and_then(|id| modell.baustein(id))
+            .map(|bs| in_netz(bs.beschreibung(), name))
+            .unwrap_or_default(),
+    }
+}
+
+/// Namen der Größen, die der Block `name` auf der Ebene benutzt.
+fn block_groessen(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<Vec<String>> {
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    match ebene {
+        None => {
+            let blk = modell.block(modell.block_id(name)?)?;
+            blk.ports()
+                .into_iter()
+                .map(|id| modell.groesse(id).map(|g| g.name().to_owned()))
+                .collect()
+        }
+        Some(b) => {
+            let baustein = modell.baustein(modell.baustein_id(b)?)?;
+            let netz = baustein.beschreibung();
+            let blk = netz.block(netz.block_id(name)?)?;
+            blk.ports()
+                .into_iter()
+                .map(|id| netz.groesse(id).map(|g| g.name().to_owned()))
+                .collect()
+        }
+    }
+}
+
+/// Beschreibung der Größe `name` auf der Ebene, falls angegeben.
+fn alte_beschreibung(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<String> {
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    let b = match ebene {
+        None => modell.groesse(modell.groesse_id(name)?)?.beschreibung(),
+        Some(b) => {
+            let baustein = modell.baustein(modell.baustein_id(b)?)?;
+            let netz = baustein.beschreibung();
+            netz.groesse(netz.groesse_id(name)?)?.beschreibung()
+        }
+    };
+    b.map(str::to_owned)
+}
+
 fn alte_wertemenge(
     q: &Quelltext,
     ebene: Option<&str>,

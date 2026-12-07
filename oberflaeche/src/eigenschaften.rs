@@ -156,6 +156,26 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
 pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
     let bildstand = use_context::<Bildstand>();
     move || {
+        if let Some(b) = use_context::<Bearbeiten>() {
+            let liste = b.mehrfach.get();
+            if liste.len() > 1 {
+                let n = liste.len();
+                let weg = move |_| {
+                    b.fuehre(
+                        Befehl::Entfernen(liste.clone()),
+                        "Entfernt (Strg+Z holt alles zurück)",
+                    );
+                };
+                return view! {
+                    <div class="bearbeiten" data-bearbeiten="mehrere">
+                        <p><strong>{format!("{n} Elemente gewählt")}</strong></p>
+                        <p class="rest">"Ziehen verschiebt alle; Umschalt+Klick nimmt eines dazu oder heraus; Taste B macht aus den gewählten Größen einen Block."</p>
+                        <button type="button" class="entfernen" data-knopf="entfernen" on:click=weg>{format!("{n} entfernen")}</button>
+                    </div>
+                }
+                .into_any();
+            }
+        }
         let Some(w) = wahl.get() else {
             return view! { <p class="rest">"Wähle ein Element im Bild der Ebene."</p> }.into_any();
         };
@@ -332,6 +352,81 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
 }
 
 /// Stufe der Leiter für eine Wissensform.
+/// Exponenten aus einer Waage (links +1, rechts −1) oder einer Stärke.
+fn exponenten(stufe: Option<&Blockstufe>) -> Option<Vec<(String, f64)>> {
+    match stufe? {
+        Blockstufe::Waage { links, rechts } => Some(
+            links
+                .iter()
+                .map(|g| (g.clone(), 1.0))
+                .chain(rechts.iter().map(|g| (g.clone(), -1.0)))
+                .collect(),
+        ),
+        Blockstufe::Staerke(v) => Some(v.clone()),
+        _ => None,
+    }
+}
+
+/// Waage aus Exponenten: positive links, negative rechts; `None`, wenn eine Seite leer
+/// bliebe.
+fn waage_aus(v: &[(String, f64)]) -> Option<Blockstufe> {
+    let links: Vec<String> = v
+        .iter()
+        .filter(|(_, e)| *e > 0.0)
+        .map(|(g, _)| g.clone())
+        .collect();
+    let rechts: Vec<String> = v
+        .iter()
+        .filter(|(_, e)| *e < 0.0)
+        .map(|(g, _)| g.clone())
+        .collect();
+    (!links.is_empty() && !rechts.is_empty()).then_some(Blockstufe::Waage { links, rechts })
+}
+
+/// Formel aus einem Potenzgesetz: nach der letzten Größe mit negativem Exponenten (sonst
+/// der letzten) aufgelöst, mit einem Beiwert `k`, den man überschreibt. Etwa aus
+/// `p * s^-1 * sig^-1 * D` wird `sig = k*p*D/s`.
+fn formel_vorschlag(v: &[(String, f64)]) -> Option<String> {
+    let (ziel, e_ziel) = v
+        .iter()
+        .rev()
+        .find(|(_, e)| *e < 0.0)
+        .or_else(|| v.last())
+        .cloned()?;
+    if e_ziel == 0.0 {
+        return None;
+    }
+    let potenz = |g: &str, e: f64| {
+        if (e - 1.0).abs() < 1e-12 {
+            g.to_owned()
+        } else {
+            format!("{g}^{}", kurz(e))
+        }
+    };
+    let mut oben = vec!["k".to_owned()];
+    let mut unten = Vec::new();
+    for (g, e) in v.iter().filter(|(g, _)| *g != ziel) {
+        let f = -e / e_ziel;
+        if f > 0.0 {
+            oben.push(potenz(g, f));
+        } else if f < 0.0 {
+            unten.push(potenz(g, -f));
+        }
+    }
+    let rechts = match unten.len() {
+        0 => oben.join("*"),
+        1 => format!("{}/{}", oben.join("*"), unten.join("*")),
+        _ => format!("{}/({})", oben.join("*"), unten.join("*")),
+    };
+    Some(format!("{ziel} = {rechts}"))
+}
+
+/// Zahl kurz (`2`, `0.5`, `-0.75`).
+fn kurz(x: f64) -> String {
+    let t = format!("{x}");
+    t.strip_suffix(".0").map_or(t.clone(), str::to_owned)
+}
+
 fn stufe_von(form: BlockForm) -> Option<usize> {
     match form {
         BlockForm::Abhaengigkeit => Some(0),
@@ -392,19 +487,40 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
             .map(|(i, t)| {
                 let setze = setze.clone();
                 let groessen = groessen.clone();
+                let stufe = stufe.clone();
                 let klick = move |_| {
                     if Some(i) == jetzt {
                         return;
                     }
+                    // Eine leere Liste füllt der Server mit den Größen des Blocks (etwa
+                    // beim Senken einer Formel).
+                    let exp = exponenten(stufe.as_ref());
+                    let senken = jetzt.is_some_and(|j| i < j);
+                    let nach = if senken { "Gesenkt" } else { "Gehoben" };
                     match i {
-                        0 if !groessen.is_empty() => setze(Blockstufe::Abhaengigkeit(groessen.clone()), "Zur Abhängigkeit gemacht"),
-                        1 if groessen.len() >= 2 => {
-                            let (l, r) = groessen.split_at(1);
-                            setze(Blockstufe::Waage { links: l.to_vec(), rechts: r.to_vec() }, "Zur Waage gehoben: die Seiten unten verteilen");
+                        0 => setze(Blockstufe::Abhaengigkeit(groessen.clone()), &format!("{nach}: Abhängigkeit (Strg+Z holt das Wissen zurück)")),
+                        1 => {
+                            let waage = exp.as_deref().and_then(waage_aus).unwrap_or_else(|| {
+                                let (l, r) = groessen.split_at(groessen.len().min(1));
+                                Blockstufe::Waage { links: l.to_vec(), rechts: r.to_vec() }
+                            });
+                            setze(waage, &format!("{nach}: Waage. Die Seiten unten prüfen."));
                         }
-                        2 if !groessen.is_empty() => setze(Blockstufe::Staerke(groessen.iter().map(|g| (g.clone(), 1.0)).collect()), "Zur Stärke gehoben: Exponenten unten eintragen"),
-                        3 => formel_offen.set(true),
-                        _ => b.melde("Dafür braucht der Block zuerst Größen (im Bild eine Linie ziehen).", false),
+                        2 => {
+                            let v = exp.unwrap_or_else(|| groessen.iter().map(|g| (g.clone(), 1.0)).collect());
+                            setze(Blockstufe::Staerke(v), &format!("{nach}: Stärke. Die Exponenten unten prüfen."));
+                        }
+                        _ => {
+                            if formel.with_untracked(String::is_empty) {
+                                let vorschlag = exp.as_deref().and_then(formel_vorschlag).or_else(|| {
+                                    groessen.first().map(|g| format!("{g} = "))
+                                });
+                                if let Some(v) = vorschlag {
+                                    formel.set(v);
+                                }
+                            }
+                            formel_offen.set(true);
+                        }
                     }
                 };
                 view! {
