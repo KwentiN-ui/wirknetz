@@ -17,7 +17,7 @@ send_wrapper.workspace = true
 dienst = { workspace = true, optional = true }
 leptos_axum = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt"] }
-web-sys = { workspace = true, features = ["BeforeUnloadEvent", "Clipboard", "CustomEvent", "CustomEventInit", "DomRect", "Element", "HtmlElement", "Navigator", "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "Storage", "Window"] }
+web-sys = { workspace = true, features = ["BeforeUnloadEvent", "Clipboard", "CustomEvent", "CustomEventInit", "DomRect", "Element", "HtmlElement", "Document", "DomRectList", "KeyboardEvent", "Navigator", "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "Storage", "Window"] }
 
 [features]
 default = []

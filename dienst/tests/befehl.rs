@@ -297,6 +297,41 @@ fn im_baustein_aendern_umbenennen_entfernen() {
 }
 
 #[test]
+fn mehrere_in_einem_stand() {
+    let (ord, _) = ordner();
+    let vorher = ord.stand();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Mehrere(vec![
+            Befehl::Lage(vec![Ortwunsch {
+                element: "groesse:F".to_owned(),
+                x: 0,
+                y: 0,
+            }]),
+            Befehl::GroesseAnlegen {
+                angaben: angaben("P"),
+                ort: Some((0, 100)),
+            },
+        ]),
+    );
+    let Befehlsergebnis::Gespeichert {
+        aenderungen,
+        waehle,
+        ..
+    } = erg
+    else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(aenderungen.len(), 1);
+    assert_eq!(waehle.as_deref(), Some("groesse:P"));
+    assert_eq!(ord.stand(), vorher.naechster());
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("groesse F:") && t.contains("groesse P:"), "{t}");
+}
+
+#[test]
 fn veraltet_und_nur_lesen() {
     let (ord, _) = ordner();
     let erg = ord

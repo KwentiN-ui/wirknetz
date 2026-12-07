@@ -20,6 +20,7 @@ use protokoll::{
 };
 
 use crate::api;
+use protokoll::{Befehl, Ortwunsch};
 use crate::bild::{auswahl_ansicht, blockform_breit, kurz_auf};
 use crate::teile::{Meldung, MeldungArt};
 use crate::werkbank::Werkstand;
@@ -898,6 +899,9 @@ fn Lagebild(
     let feld = NodeRef::<leptos::html::Div>::new();
     let zug = StoredValue::new(None::<(f64, f64, Sicht)>);
     let gefenstert = fenster.get_untracked().is_some();
+    // Bearbeiten im Bild (Scheibe 2): nur in Bauen.
+    let bearbeiten = use_context::<crate::zeichnen::Bearbeiten>().filter(|_| !in_fragen);
+    let zeichnen = Zeichnen::neu(&lage, gefenstert);
     // Die ganze Lage ins Feld einpassen und mittig legen. Solange der Nutzer die Sicht
     // nicht selbst verschoben oder gezoomt hat, passt jede Größenänderung des Felds neu
     // ein; so stimmt das Bild auch, wenn es in einem verborgenen Reiter entstand.
@@ -1059,6 +1063,22 @@ fn Lagebild(
             punkte.extend(v.weg.iter().map(|w| (w.x, w.y)));
             punkte.push(mitte(&b.kasten));
             let zug: Vec<String> = punkte.iter().map(|(x, y)| format!("{x},{y}")).collect();
+            let original = zug.join(" ");
+            let (ma, mb) = (mitte(&a.kasten), mitte(&b.kasten));
+            let versatz = zeichnen.versatz;
+            let (na, nb) = (v.a.stelle(), v.b.stelle());
+            // Beim Ziehen eines Endes: gerade Linie zwischen den verschobenen Mitten.
+            let zug = move || {
+                versatz.with(|v| {
+                    let (da, db) = (v.get(&na).copied(), v.get(&nb).copied());
+                    if da.is_none() && db.is_none() {
+                        return original.clone();
+                    }
+                    let (ax, ay) = da.map_or(ma, |d| (ma.0 + d.0, ma.1 + d.1));
+                    let (bx, by) = db.map_or(mb, |d| (mb.0 + d.0, mb.1 + d.1));
+                    format!("{ax},{ay} {bx},{by}")
+                })
+            };
             let klasse = match v.art {
                 Verbindungsart::Port => "kante",
                 Verbindungsart::Wahl | Verbindungsart::Spalte => "kante wahl",
@@ -1073,7 +1093,7 @@ fn Lagebild(
                     class=klasse
                     class:in-frage=beide
                     class:abseits=mit_frage && !beide
-                    points=zug.join(" ")
+                    points=zug
                     class:weg=move || weg(ia) || weg(ib)
                     class:nah=move || gewaehlt_bei.get().is_some_and(|g| g == ia || g == ib)
                 />
@@ -1095,6 +1115,88 @@ fn Lagebild(
             })
         })
         .collect_view();
+    // Zeiger im Feld in Koordinaten der Lage.
+    let lage_von = move |cx: i32, cy: i32| -> Option<(f64, f64)> {
+        let f = feld.get_untracked()?;
+        let r = f.get_bounding_client_rect();
+        let s = sicht.get_untracked();
+        Some((
+            (f64::from(cx) - r.left() - s.x) / s.massstab,
+            (f64::from(cy) - r.top() - s.y) / s.massstab,
+        ))
+    };
+    let greife = bearbeiten.map(|_| {
+        Callback::new(move |(nr, ev): (usize, leptos::ev::PointerEvent)| {
+            if ev.button() != 0 {
+                return;
+            }
+            ev.stop_propagation();
+            let Some(p) = lage_von(ev.client_x(), ev.client_y()) else {
+                return;
+            };
+            let am_anfasser = ev
+                .target()
+                .and_then(|t| {
+                    use web_sys::wasm_bindgen::JsCast as _;
+                    t.dyn_into::<web_sys::Element>().ok()
+                })
+                .is_some_and(|e| e.has_attribute("data-anfasser"));
+            if am_anfasser {
+                ev.prevent_default();
+                zeichnen.griff.set_value(Some(Griff::Linie { von: nr }));
+                zeichnen.gummi.set(Some((zeichnen.mitte(nr), p)));
+            } else {
+                let gruppe: Vec<usize> = zeichnen.markiert.with_untracked(|m| {
+                    if m.contains(&nr) && m.len() > 1 {
+                        m.iter().copied().collect()
+                    } else {
+                        vec![nr]
+                    }
+                });
+                zeichnen.griff.set_value(Some(Griff::Knoten {
+                    gruppe,
+                    start: p,
+                    bewegt: false,
+                }));
+            }
+        })
+    });
+    let klick = bearbeiten.map(|_| {
+        let steuer = steuer.clone();
+        Callback::new(move |(nr, ev): (usize, leptos::ev::MouseEvent)| {
+            if zeichnen.gerade_gezogen.get_value() {
+                zeichnen.gerade_gezogen.set_value(false);
+                return;
+            }
+            if ev.shift_key() || ev.ctrl_key() || ev.meta_key() {
+                zeichnen.markiert.update(|m| {
+                    if !m.remove(&nr) {
+                        m.insert(nr);
+                    }
+                });
+                return;
+            }
+            zeichnen.markiert.set(std::iter::once(nr).collect());
+            if let Some(w) = zeichnen.wahlwert(nr) {
+                steuer.gehe(&[(ELEMENT, Some(w))], true);
+            }
+        })
+    });
+    // Die Wahl in der Adresse (auch aus dem Finder oder dem Code) ist die Mehrfachwahl,
+    // solange sie nicht schon darin liegt.
+    Effect::new(move |_| match gewaehlt_bei.get() {
+        Some(i) if !zeichnen.markiert.with_untracked(|m| m.contains(&i)) => {
+            zeichnen.markiert.set(std::iter::once(i).collect());
+        }
+        None => zeichnen.markiert.set(std::collections::BTreeSet::new()),
+        Some(_) => {}
+    });
+    if let Some(b) = bearbeiten {
+        Effect::new(move |_| {
+            b.abgelehnt.track();
+            zeichnen.versatz.set(HashMap::new());
+        });
+    }
     let in_frage_knoten = in_frage.clone();
     let knoten = lage
         .knoten
@@ -1117,7 +1219,13 @@ fn Lagebild(
                     .then_some(Elementwert::ImAusschnitt)
             });
             view! {
-                <Knotenbild knoten=k.clone() wert blass wahl sicht feldmass hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i)) nah/>
+                <Knotenbild knoten=k.clone() wert blass wahl sicht feldmass hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i)) nah
+                    nr=i
+                    versatz=Signal::derive(move || zeichnen.versatz.with(|v| v.get(&i).copied().unwrap_or((0.0, 0.0))))
+                    markiert=Signal::derive(move || zeichnen.markiert.with(|m| m.len() > 1 && m.contains(&i)))
+                    greife
+                    klick
+                />
             }
         })
         .collect_view();
@@ -1133,6 +1241,12 @@ fn Lagebild(
                 t.dyn_into::<web_sys::Element>().ok()
             })
             .is_some_and(|e| e.class_list().contains("grund"));
+        if ziel_ist_grund && bearbeiten.is_some() && ev.shift_key() {
+            if let Some(p) = lage_von(ev.client_x(), ev.client_y()) {
+                zeichnen.griff.set_value(Some(Griff::Rahmen { start: p }));
+            }
+            return;
+        }
         if ziel_ist_grund {
             angefasst.set_value(true);
             zug.set_value(Some((
@@ -1143,6 +1257,12 @@ fn Lagebild(
         }
     };
     let ziehen = move |ev: leptos::ev::PointerEvent| {
+        if zeichnen.griff.with_value(Option::is_some) {
+            if let Some(p) = lage_von(ev.client_x(), ev.client_y()) {
+                zeichnen.bewege(p, sicht.get_untracked().massstab);
+            }
+            return;
+        }
         if let Some((x0, y0, s)) = zug.get_value() {
             sicht.set(Sicht {
                 x: s.x + f64::from(ev.client_x()) - x0,
@@ -1167,7 +1287,11 @@ fn Lagebild(
             }));
         }
     };
-    let loslassen = move |_: leptos::ev::PointerEvent| {
+    let loslassen = move |ev: leptos::ev::PointerEvent| {
+        if let (Some(b), Some(griff)) = (bearbeiten, zeichnen.griff.try_update_value(Option::take).flatten()) {
+            zeichnen.lasse_los(griff, &ev, b);
+            return;
+        }
         if zug.get_value().is_some() {
             zug.set_value(None);
             neues_fenster();
@@ -1215,6 +1339,158 @@ fn Lagebild(
             });
         }
     };
+    // Doppelklick auf den Hintergrund: neue Größe dort.
+    let doppelklick = move |ev: leptos::ev::MouseEvent| {
+        if bearbeiten.is_none() {
+            return;
+        }
+        let grund = ev
+            .target()
+            .and_then(|t| {
+                use web_sys::wasm_bindgen::JsCast as _;
+                t.dyn_into::<web_sys::Element>().ok()
+            })
+            .is_some_and(|e| e.class_list().contains("grund"));
+        if grund && let Some(p) = lage_von(ev.client_x(), ev.client_y()) {
+            zeichnen.neu_an.set(Some(p));
+        }
+    };
+    // Mitte der Sicht in der Lage: dort entsteht eine Größe per Knopf oder Taste N.
+    let mitte_der_sicht = move || {
+        let s = sicht.get_untracked();
+        let (w, h) = feldmass.get_untracked();
+        ((w / 2.0 - s.x) / s.massstab, (h / 3.0 - s.y) / s.massstab)
+    };
+    let block_aus_wahl = move || {
+        let Some(b) = bearbeiten else {
+            return;
+        };
+        let (namen, mitte) = zeichnen.gewaehlte_groessen();
+        if namen.len() < 2 {
+            b.melde(
+                "Für einen Block mindestens zwei Größen wählen (Umschalt+Klick), oder eine Linie vom Punkt am Rand einer Größe zur anderen ziehen.",
+                false,
+            );
+            return;
+        }
+        b.fuehre(
+            zeichnen.mit_festhalten(Befehl::BlockAnlegen {
+                name: String::new(),
+                groessen: namen,
+                ort: Some(zeichnen.ort((mitte.0 + 90.0, mitte.1))),
+            }),
+            "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
+        );
+    };
+    let entferne_wahl = {
+        let steuer = steuer.clone();
+        move || {
+            let Some(b) = bearbeiten else {
+                return;
+            };
+            let namen: Vec<String> = zeichnen
+                .markiert
+                .get_untracked()
+                .iter()
+                .filter_map(|i| zeichnen.wahlwert(*i))
+                .collect();
+            if namen.is_empty() {
+                return;
+            }
+            let text = if namen.len() == 1 {
+                "Entfernt (Strg+Z holt es zurück)".to_owned()
+            } else {
+                format!("{} Elemente entfernt (Strg+Z holt sie zurück)", namen.len())
+            };
+            b.fuehre(Befehl::Entfernen(namen), &text);
+            steuer.gehe(&[(ELEMENT, None)], true);
+        }
+    };
+    if let Some(b) = bearbeiten {
+        let entferne_wahl = entferne_wahl.clone();
+        let taste = move |ev: leptos::ev::KeyboardEvent| {
+            if crate::zeichnen::in_eingabe(&ev) {
+                return;
+            }
+            // Nur, wenn das Bild zu sehen ist (nicht hinter dem Reiter Code).
+            let sichtbar = feld
+                .get_untracked()
+                .is_some_and(|f| f.get_client_rects().length() > 0);
+            if !sichtbar {
+                return;
+            }
+            let strg = ev.ctrl_key() || ev.meta_key();
+            match ev.key().as_str() {
+                "z" | "Z" if strg && !ev.shift_key() => {
+                    ev.prevent_default();
+                    b.rueckgaengig();
+                }
+                "z" | "Z" | "y" | "Y" if strg => {
+                    ev.prevent_default();
+                    b.wiederholen();
+                }
+                "Delete" | "Backspace" if !strg => {
+                    ev.prevent_default();
+                    entferne_wahl();
+                }
+                "n" | "N" if !strg && !ev.alt_key() => {
+                    ev.prevent_default();
+                    zeichnen.neu_an.set(Some(mitte_der_sicht()));
+                }
+                "b" | "B" if !strg && !ev.alt_key() => {
+                    ev.prevent_default();
+                    block_aus_wahl();
+                }
+                "Escape" => {
+                    zeichnen.neu_an.set(None);
+                    zeichnen.griff.set_value(None);
+                    zeichnen.gummi.set(None);
+                    zeichnen.rahmen.set(None);
+                    zeichnen.markiert.set(std::collections::BTreeSet::new());
+                }
+                _ => {}
+            }
+        };
+        Effect::new(move |_| {
+            let h = window_event_listener(leptos::ev::keydown, taste.clone());
+            on_cleanup(move || h.remove());
+        });
+    }
+    let werkzeugleiste = bearbeiten.map(|b| {
+        let entferne_wahl = entferne_wahl.clone();
+        let fest = zeichnen.daten.with_value(|d| d.iter().any(|k| k.fest));
+        let groessen_gewaehlt = move || {
+            zeichnen.markiert.with(|m| {
+                zeichnen.daten.with_value(|d| {
+                    m.iter()
+                        .filter(|i| d.get(**i).is_some_and(|k| k.art == Knotenart::Groesse))
+                        .count()
+                })
+            })
+        };
+        view! {
+            <div class="ebene-werkzeug" on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
+                <button type="button" data-werkzeug="groesse" title="Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)" on:click=move |_| zeichnen.neu_an.set(Some(mitte_der_sicht()))>"+ Größe"</button>
+                <button type="button" data-werkzeug="block" title="Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen." prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
+                <button type="button" data-werkzeug="entfernen" title="Gewählte entfernen (Entf)" prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| entferne_wahl()>"Entfernen"</button>
+                <span class="trenner"></span>
+                <button type="button" data-werkzeug="zurueck" title="Rückgängig (Strg+Z)" prop:disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
+                <button type="button" data-werkzeug="vor" title="Wiederholen (Strg+Umschalt+Z)" prop:disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
+                {fest.then(|| view! {
+                    <span class="trenner"></span>
+                    <button type="button" data-werkzeug="anordnen" title="Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)" on:click=move |_| b.fuehre(Befehl::NeuAnordnen, "Neu angeordnet")>"Neu anordnen"</button>
+                })}
+                <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>"speichert …"</span>
+            </div>
+            {move || b.nachricht.get().map(|n| view! {
+                <div class="ebene-nachricht" class:fehler=n.fehler role="status" on:pointerdown=|ev| ev.stop_propagation()>
+                    <span>{n.text}</span>
+                    <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
+                </div>
+            })}
+            <p class="ebene-tipp">"Doppelklick: neue Größe · Punkt am Rand ziehen: verbinden · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
+        }
+    });
     let ausserhalb = lage.ausserhalb;
     let legende = legende(&lage);
     // Übersichtskarte, sobald die Sicht nicht alles zeigt (nicht bei einem Fenster einer
@@ -1297,7 +1573,7 @@ fn Lagebild(
         }
     });
     view! {
-        <div class="ebene-feld" node_ref=feld on:pointerdown=fassen on:wheel=rad>
+        <div class="ebene-feld" class:bearbeitbar=bearbeiten.is_some() node_ref=feld on:pointerdown=fassen on:wheel=rad on:dblclick=doppelklick>
             <svg
                 class="bild ebene-svg"
                 class:mit-frage=mit_frage
@@ -1310,8 +1586,26 @@ fn Lagebild(
                     {linien}
                     {stummel}
                     {knoten}
+                    {move || zeichnen.gummi.get().map(|((x1, y1), (x2, y2))| view! { <line class="gummi" x1=x1 y1=y1 x2=x2 y2=y2/> })}
+                    {move || zeichnen.rahmen.get().map(|r| view! { <rect class="gummi-rahmen" x=r.x y=r.y width=r.breite height=r.hoehe/> })}
                 </g>
             </svg>
+            {werkzeugleiste}
+            {move || zeichnen.neu_an.get().and_then(|p| {
+                let s = sicht.get_untracked();
+                let (w, h) = feldmass.get_untracked();
+                let links = (s.x + p.0 * s.massstab).clamp(0.0, (w - 260.0).max(0.0));
+                let oben = (s.y + p.1 * s.massstab).clamp(0.0, (h - 220.0).max(0.0));
+                let b = bearbeiten?;
+                Some(view! {
+                    <crate::zeichnen::NeueGroesse links oben
+                        anlegen=Callback::new(move |angaben| {
+                            b.fuehre(zeichnen.mit_festhalten(Befehl::GroesseAnlegen { angaben, ort: Some(zeichnen.ort(p)) }), "Größe angelegt");
+                        })
+                        schliessen=Callback::new(move |()| zeichnen.neu_an.set(None))
+                    />
+                })
+            })}
             <div class="ebene-zoom">
                 <button type="button" title="vergrößern" on:click=zoom(1.25)>"+"</button>
                 <button type="button" title="verkleinern" on:click=zoom(0.8)>"−"</button>
@@ -1388,6 +1682,322 @@ fn legende(lage: &Ebenenlage) -> Option<impl IntoView + use<>> {
     crate::bild::legende(&knoten)
 }
 
+/// Art eines Knotens beim Bearbeiten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Knotenart {
+    Groesse,
+    Block,
+    Andere,
+}
+
+/// Was das Bearbeiten über einen Knoten wissen muss.
+#[derive(Debug, Clone)]
+struct Knotendaten {
+    wahl: String,
+    art: Knotenart,
+    name: String,
+    mitte: (f64, f64),
+    kasten: Kasten,
+    fest: bool,
+}
+
+/// Was der Zeiger gerade hält.
+#[derive(Debug, Clone)]
+enum Griff {
+    /// Knoten verschieben (die ganze Mehrfachwahl, wenn der Knoten darin liegt).
+    Knoten {
+        gruppe: Vec<usize>,
+        start: (f64, f64),
+        bewegt: bool,
+    },
+    /// Linie vom Anfasser eines Knotens.
+    Linie { von: usize },
+    /// Rahmen aufziehen (Umschalt auf dem Hintergrund).
+    Rahmen { start: (f64, f64) },
+}
+
+/// Eine Strecke in der Lage: von, nach.
+type Strecke = ((f64, f64), (f64, f64));
+
+/// Bildpunkt des Texts: ganze Zahl, geklemmt.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "gerundet und auf einen kleinen Bereich geklemmt"
+)]
+fn bildpunkt(x: f64) -> i32 {
+    x.round().clamp(-1.0e8, 1.0e8) as i32
+}
+
+/// Zustand des Bearbeitens eines gezeichneten Bilds.
+#[derive(Clone, Copy)]
+struct Zeichnen {
+    versatz: RwSignal<HashMap<usize, (f64, f64)>>,
+    markiert: RwSignal<std::collections::BTreeSet<usize>>,
+    griff: StoredValue<Option<Griff>>,
+    gummi: RwSignal<Option<Strecke>>,
+    rahmen: RwSignal<Option<Kasten>>,
+    neu_an: RwSignal<Option<(f64, f64)>>,
+    gerade_gezogen: StoredValue<bool>,
+    daten: StoredValue<Vec<Knotendaten>>,
+    ursprung: (f64, f64),
+    /// Nicht alle Elemente haben einen Ort im Text: Vor jedem Befehl mit Ort werden alle
+    /// festgehalten, sonst ordnete der Dienst den Rest um das Neue herum neu.
+    festhalten: bool,
+}
+
+impl Zeichnen {
+    fn neu(lage: &Ebenenlage, gefenstert: bool) -> Self {
+        let daten: Vec<Knotendaten> = lage
+            .knoten
+            .iter()
+            .map(|k| {
+                let (art, name) = match &k.element {
+                    Ebenenelement::Groesse(g) => (Knotenart::Groesse, g.name.to_string()),
+                    Ebenenelement::Block(b) => (Knotenart::Block, b.name.to_string()),
+                    Ebenenelement::Auswahl(a) => (Knotenart::Andere, a.name.to_string()),
+                    Ebenenelement::Teil { name, .. } => (Knotenart::Andere, name.to_string()),
+                };
+                Knotendaten {
+                    wahl: Wahl::von(&k.element).als_wert(),
+                    art,
+                    name,
+                    mitte: mitte(&k.kasten),
+                    kasten: k.kasten,
+                    fest: k.fest,
+                }
+            })
+            .collect();
+        let festhalten = !gefenstert && daten.iter().any(|d| !d.fest);
+        Self {
+            versatz: RwSignal::new(HashMap::new()),
+            markiert: RwSignal::new(std::collections::BTreeSet::new()),
+            griff: StoredValue::new(None),
+            gummi: RwSignal::new(None),
+            rahmen: RwSignal::new(None),
+            neu_an: RwSignal::new(None),
+            gerade_gezogen: StoredValue::new(false),
+            daten: StoredValue::new(daten),
+            ursprung: (lage.ursprung.x, lage.ursprung.y),
+            festhalten,
+        }
+    }
+
+    fn mitte(self, nr: usize) -> (f64, f64) {
+        self.daten
+            .with_value(|d| d.get(nr).map(|k| k.mitte))
+            .unwrap_or((0.0, 0.0))
+    }
+
+    fn wahlwert(self, nr: usize) -> Option<String> {
+        self.daten.with_value(|d| d.get(nr).map(|k| k.wahl.clone()))
+    }
+
+    fn knoten(self, nr: usize) -> Option<Knotendaten> {
+        self.daten.with_value(|d| d.get(nr).cloned())
+    }
+
+    /// Ort im Text zu einem Punkt der Lage.
+    fn ort(self, p: (f64, f64)) -> (i32, i32) {
+        (bildpunkt(p.0 - self.ursprung.0), bildpunkt(p.1 - self.ursprung.1))
+    }
+
+    /// Orte aller Knoten (mit vorläufiger Verschiebung), die `nur` nennt, und, wenn nötig,
+    /// aller übrigen ohne Ort im Text.
+    fn orte(self, nur: &[usize]) -> Vec<Ortwunsch> {
+        let versatz = self.versatz.get_untracked();
+        self.daten.with_value(|d| {
+            d.iter()
+                .enumerate()
+                .filter(|(i, k)| nur.contains(i) || (self.festhalten && !k.fest))
+                .map(|(i, k)| {
+                    let (dx, dy) = versatz.get(&i).copied().unwrap_or((0.0, 0.0));
+                    let (x, y) = self.ort((k.mitte.0 + dx, k.mitte.1 + dy));
+                    Ortwunsch {
+                        element: k.wahl.clone(),
+                        x,
+                        y,
+                    }
+                })
+                .collect()
+        })
+    }
+
+    /// `befehl`, davor die Lage aller Knoten festhalten, wenn nötig.
+    fn mit_festhalten(self, befehl: Befehl) -> Befehl {
+        let orte = self.orte(&[]);
+        if orte.is_empty() {
+            befehl
+        } else {
+            Befehl::Mehrere(vec![Befehl::Lage(orte), befehl])
+        }
+    }
+
+    /// Der Zeiger bewegt sich auf `p` (Lage).
+    fn bewege(self, p: (f64, f64), massstab: f64) {
+        let Some(griff) = self.griff.get_value() else {
+            return;
+        };
+        match griff {
+            Griff::Knoten {
+                gruppe,
+                start,
+                bewegt,
+            } => {
+                let (dx, dy) = (p.0 - start.0, p.1 - start.1);
+                if !bewegt && dx.hypot(dy) * massstab < 4.0 {
+                    return;
+                }
+                if !bewegt {
+                    self.griff.set_value(Some(Griff::Knoten {
+                        gruppe: gruppe.clone(),
+                        start,
+                        bewegt: true,
+                    }));
+                }
+                self.versatz.update(|v| {
+                    for i in &gruppe {
+                        v.insert(*i, (dx, dy));
+                    }
+                });
+            }
+            Griff::Linie { von } => self.gummi.set(Some((self.mitte(von), p))),
+            Griff::Rahmen { start } => self.rahmen.set(Some(Kasten {
+                x: start.0.min(p.0),
+                y: start.1.min(p.1),
+                breite: (p.0 - start.0).abs(),
+                hoehe: (p.1 - start.1).abs(),
+            })),
+        }
+    }
+
+    /// Der Zeiger lässt los: Befehl aus der Geste.
+    fn lasse_los(
+        self,
+        griff: Griff,
+        ev: &leptos::ev::PointerEvent,
+        b: crate::zeichnen::Bearbeiten,
+    ) {
+        match griff {
+            Griff::Knoten {
+                gruppe,
+                bewegt: true,
+                ..
+            } => {
+                self.gerade_gezogen.set_value(true);
+                b.fuehre(Befehl::Lage(self.orte(&gruppe)), "Lage gespeichert");
+            }
+            Griff::Knoten { .. } => {}
+            Griff::Linie { von } => {
+                self.gummi.set(None);
+                let ziel = knoten_unter(ev.client_x(), ev.client_y());
+                self.verbinde(von, ziel, b);
+            }
+            Griff::Rahmen { .. } => {
+                if let Some(r) = self.rahmen.get_untracked() {
+                    let drin: std::collections::BTreeSet<usize> = self.daten.with_value(|d| {
+                        d.iter()
+                            .enumerate()
+                            .filter(|(_, k)| {
+                                k.kasten.x < r.x + r.breite
+                                    && r.x < k.kasten.x + k.kasten.breite
+                                    && k.kasten.y < r.y + r.hoehe
+                                    && r.y < k.kasten.y + k.kasten.hoehe
+                            })
+                            .map(|(i, _)| i)
+                            .collect()
+                    });
+                    self.markiert.update(|m| m.extend(drin));
+                }
+                self.rahmen.set(None);
+            }
+        }
+    }
+
+    /// Linie von `von` nach `ziel`: zwei Größen geben einen neuen Block, Größe und Block
+    /// hängen zusammen.
+    fn verbinde(self, von: usize, ziel: Option<usize>, b: crate::zeichnen::Bearbeiten) {
+        let (Some(start), Some(ende)) = (
+            self.knoten(von),
+            ziel.filter(|n| *n != von).and_then(|n| self.knoten(n)),
+        ) else {
+            if ziel.is_none() {
+                b.melde(
+                    "Die Linie auf eine andere Größe ziehen (gibt einen neuen Block) oder auf einen Block (hängt die Größe an).",
+                    false,
+                );
+            }
+            return;
+        };
+        match (start.art, ende.art) {
+            (Knotenart::Groesse, Knotenart::Groesse) => {
+                let mitte = (
+                    f64::midpoint(start.mitte.0, ende.mitte.0),
+                    f64::midpoint(start.mitte.1, ende.mitte.1),
+                );
+                b.fuehre(
+                    self.mit_festhalten(Befehl::BlockAnlegen {
+                        name: String::new(),
+                        groessen: vec![start.name, ende.name],
+                        ort: Some(self.ort(mitte)),
+                    }),
+                    "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
+                );
+            }
+            (Knotenart::Groesse, Knotenart::Block) | (Knotenart::Block, Knotenart::Groesse) => {
+                let (groesse, block) = if start.art == Knotenart::Block {
+                    (ende, start)
+                } else {
+                    (start, ende)
+                };
+                b.fuehre(
+                    Befehl::Verbinden {
+                        block: block.name,
+                        groesse: groesse.name,
+                        loesen: false,
+                    },
+                    "Größe an den Block gehängt",
+                );
+            }
+            _ => b.melde(
+                "Linien verbinden hier Größen und Blöcke; Teile verbindet man im Code (Übergaben).",
+                false,
+            ),
+        }
+    }
+
+    /// Größen der Mehrfachwahl (Namen) und ihre Mitte.
+    fn gewaehlte_groessen(self) -> (Vec<String>, (f64, f64)) {
+        let wahl = self.markiert.get_untracked();
+        self.daten.with_value(|daten| {
+            let groessen: Vec<&Knotendaten> = wahl
+                .iter()
+                .filter_map(|i| daten.get(*i))
+                .filter(|k| k.art == Knotenart::Groesse)
+                .collect();
+            #[expect(clippy::cast_precision_loss, reason = "wenige Knoten")]
+            let anzahl = groessen.len().max(1) as f64;
+            let x = groessen.iter().map(|k| k.mitte.0).sum::<f64>() / anzahl;
+            let y = groessen.iter().map(|k| k.mitte.1).sum::<f64>() / anzahl;
+            (groessen.iter().map(|k| k.name.clone()).collect(), (x, y))
+        })
+    }
+}
+
+/// Nummer des Knotens unter dem Zeiger.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Bildschirmpunkte sind klein genug für f32"
+)]
+fn knoten_unter(x: i32, y: i32) -> Option<usize> {
+    let e = document().element_from_point(x as f32, y as f32)?;
+    e.closest("[data-nr]")
+        .ok()
+        .flatten()?
+        .get_attribute("data-nr")?
+        .parse()
+        .ok()
+}
+
 /// Ein Knoten der Ebene mit Wahl, Hinweis und Wert.
 #[component]
 fn Knotenbild(
@@ -1402,6 +2012,16 @@ fn Knotenbild(
     steuer: Steuer,
     weg: Signal<bool>,
     nah: Signal<bool>,
+    /// Nummer im Bild.
+    nr: usize,
+    /// Vorläufige Verschiebung beim Ziehen.
+    versatz: Signal<(f64, f64)>,
+    /// In der Mehrfachwahl.
+    markiert: Signal<bool>,
+    /// Beim Bearbeiten: Zeiger gedrückt auf dem Knoten (oder seinem Anfasser).
+    greife: Option<Callback<(usize, leptos::ev::PointerEvent)>>,
+    /// Beim Bearbeiten: Klick mit der Umschalttaste oder nach dem Ziehen.
+    klick: Option<Callback<(usize, leptos::ev::MouseEvent)>>,
 ) -> impl IntoView {
     let k = knoten.kasten;
     let (cx, cy) = mitte(&k);
@@ -1437,9 +2057,27 @@ fn Knotenbild(
         let meine = meine.clone();
         move |ev: leptos::ev::MouseEvent| {
             ev.stop_propagation();
+            if let Some(k) = klick {
+                k.run((nr, ev));
+                return;
+            }
             steuer.gehe(&[(ELEMENT, Some(meine.als_wert()))], true);
         }
     };
+    // Der Anfasser am rechten Rand: von ihm aus zieht man eine Linie zu einer Größe oder
+    // einem Block.
+    let anfasser = (greife.is_some()
+        && matches!(
+            knoten.element,
+            Ebenenelement::Groesse(_) | Ebenenelement::Block(_)
+        ))
+    .then(|| {
+        view! {
+            <circle class="anfasser" data-anfasser="" cx=k.x + k.breite - 3.0 cy=cy r="5">
+                <title>"Ziehen: zu einer anderen Größe (neuer Block) oder zu einem Block (anhängen)"</title>
+            </circle>
+        }
+    });
     let einheit = match &knoten.element {
         Ebenenelement::Groesse(g) => g.einheit.clone(),
         _ => String::new(),
@@ -1552,15 +2190,28 @@ fn Knotenbild(
             class=format!("knoten {art} {wert_klasse}")
             class:abseits=blass
             class:gewaehlt=move || gewaehlt.get()
+            class:markiert=move || markiert.get()
             class:weg=move || weg.get()
             class:nah=move || nah.get()
+            class:bearbeitbar=greife.is_some()
             data-element=meine.als_wert()
+            data-nr=nr
+            transform=move || {
+                let (x, y) = versatz.get();
+                if x == 0.0 && y == 0.0 { String::new() } else { format!("translate({x} {y})") }
+            }
             on:click=waehle
             on:mouseenter=zeige
             on:mouseleave=weg_hinweis
+            on:pointerdown=move |ev| {
+                if let Some(g) = greife {
+                    g.run((nr, ev));
+                }
+            }
         >
             {form}
             {wert_view}
+            {anfasser}
         </g>
     }
 }

@@ -5,6 +5,8 @@ use leptos::prelude::*;
 use protokoll::{BlockForm, Blockinhalt, Ebenenelement, Ebenenknoten, Wertart, Wertemenge};
 
 use crate::ebenenbild::{Bildstand, Wahl};
+use crate::zeichnen::{ARTEN, Bearbeiten, art_aus, art_wert};
+use protokoll::{Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben};
 use crate::teile::{art, bereich_text};
 
 fn zeile(name: &'static str, wert: String) -> impl IntoView + use<> {
@@ -159,7 +161,17 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
         };
         match bildstand.and_then(|b| b.knoten(&w)) {
             Some(k) => {
-                view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{inhalt(&k)}</div> }
+                let bearbeiten = use_context::<Bearbeiten>();
+                let teil = match (&k.element, bearbeiten) {
+                    (Ebenenelement::Groesse(g), Some(b)) => {
+                        view! { <GroesseBearbeiten g=g.clone() b/> }.into_any()
+                    }
+                    (Ebenenelement::Block(blk), Some(b)) => {
+                        view! { <BlockBearbeiten blk=blk.clone() b/> }.into_any()
+                    }
+                    _ => ().into_any(),
+                };
+                view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{inhalt(&k)}</div> }
                     .into_any()
             }
             None => {
@@ -167,5 +179,333 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     .into_any()
             }
         }
+    }
+}
+
+/// Name eines Elements, änderbar: Enter oder Verlassen des Felds benennt um, überall.
+#[component]
+fn Namensfeld(art: &'static str, name: String, b: Bearbeiten) -> impl IntoView {
+    let alt = name.clone();
+    let wert = RwSignal::new(name);
+    let los = move || {
+        let neu = wert.get_untracked();
+        if neu.trim().is_empty() || neu.trim() == alt {
+            return;
+        }
+        b.fuehre(
+            Befehl::Umbenennen {
+                element: format!("{art}:{alt}"),
+                neu: neu.trim().to_owned(),
+            },
+            "Umbenannt, auch überall, wo der Name vorkommt",
+        );
+    };
+    let los2 = los.clone();
+    view! {
+        <input type="text" class="name-feld" data-feld-name=art
+            prop:value=move || wert.get()
+            on:input=move |ev| wert.set(event_target_value(&ev))
+            on:change=move |_| los()
+            on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); los2(); }
+        />
+    }
+}
+
+/// Eine Größe bearbeiten: Name, Beschreibung, Einheit, Art, Bereich; einen Nachweis an
+/// ihr anlegen; entfernen.
+#[component]
+fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
+    let name = g.name.to_string();
+    let beschreibung = RwSignal::new(g.beschreibung.clone());
+    let einheit = RwSignal::new(g.einheit.clone());
+    let art = RwSignal::new(g.art);
+    let bereich = RwSignal::new(
+        g.bereich
+            .map(|x| format!("{}..{}", x.unten, x.oben))
+            .unwrap_or_default(),
+    );
+    let aendern = {
+        let name = name.clone();
+        move || {
+            b.fuehre(
+                Befehl::GroesseAendern {
+                    name: name.clone(),
+                    angaben: Groessenangaben {
+                        name: name.clone(),
+                        einheit: einheit.get_untracked(),
+                        art: art.get_untracked(),
+                        bereich: bereich.get_untracked(),
+                        beschreibung: beschreibung.get_untracked(),
+                        anschluss: false,
+                    },
+                },
+                "Größe geändert",
+            );
+        }
+    };
+    let aendern_art = aendern.clone();
+    let feld = move |titel: &'static str, schluessel: &'static str, s: RwSignal<String>, hilfe: &'static str| {
+        let aendern = aendern.clone();
+        view! {
+            <label class="eigenschaft-feld">
+                <span>{titel}</span>
+                <input type="text" data-feld=schluessel placeholder=hilfe
+                    prop:value=move || s.get()
+                    on:input=move |ev| s.set(event_target_value(&ev))
+                    on:change=move |_| aendern()
+                />
+            </label>
+        }
+    };
+    let rechts = RwSignal::new(String::new());
+    let nachweis = {
+        let name = name.clone();
+        move || {
+            let r = rechts.get_untracked();
+            if r.trim().is_empty() {
+                return;
+            }
+            b.fuehre(
+                Befehl::NachweisAnlegen {
+                    name: String::new(),
+                    links: name.clone(),
+                    rechts: r,
+                    ort: None,
+                },
+                "Nachweis angelegt",
+            );
+            rechts.set(String::new());
+        }
+    };
+    let nachweis2 = nachweis.clone();
+    let entfernen = {
+        let name = name.clone();
+        move |_| b.fuehre(Befehl::Entfernen(vec![format!("groesse:{name}")]), "Größe entfernt (Strg+Z holt sie zurück)")
+    };
+    view! {
+        <div class="bearbeiten" data-bearbeiten="groesse">
+            <label class="eigenschaft-feld"><span>"Zeichen"</span><Namensfeld art="groesse" name=name.clone() b/></label>
+            {feld("Beschreibung", "beschreibung", beschreibung, "wofür die Größe steht")}
+            {feld("Einheit", "einheit", einheit, "1")}
+            <label class="eigenschaft-feld">
+                <span>"Art"</span>
+                <select data-feld="art" on:change=move |ev| { art.set(art_aus(&event_target_value(&ev))); aendern_art(); }>
+                    {ARTEN.iter().map(|(a, t)| view! { <option value=art_wert(*a) selected=*a == g.art>{*t}</option> }).collect_view()}
+                </select>
+            </label>
+            {feld("Bereich", "bereich", bereich, "von..bis, etwa 0.02..0.1")}
+            <div class="eigenschaft-feld nachweis-neu">
+                <span>"Nachweis"</span>
+                <span class="name">{name.clone()}</span>" ≤ "
+                <input type="text" data-feld="nachweis" placeholder="Grenze, etwa tau_zul"
+                    prop:value=move || rechts.get()
+                    on:input=move |ev| rechts.set(event_target_value(&ev))
+                    on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); nachweis(); }
+                />
+                <button type="button" data-knopf="nachweis" on:click=move |_| nachweis2()>"anlegen"</button>
+            </div>
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Größe entfernen"</button>
+        </div>
+    }
+}
+
+/// Stufe der Leiter für eine Wissensform.
+fn stufe_von(form: BlockForm) -> Option<usize> {
+    match form {
+        BlockForm::Abhaengigkeit => Some(0),
+        BlockForm::Waage => Some(1),
+        BlockForm::Staerke => Some(2),
+        BlockForm::Gleichung | BlockForm::Ungleichung => Some(3),
+        BlockForm::Fallblock | BlockForm::Kennlinie | BlockForm::Katalog => None,
+    }
+}
+
+/// Größen eines Blocks unterhalb der Formel; bei einer Formel die Namen darin, soweit
+/// sie Größen der Ebene sind, weiß der Browser nicht: dann leer.
+fn groessen_von(blk: &BlockInfo) -> Vec<String> {
+    Blockstufe::aus_text(&blk.formel)
+        .map(|s| s.groessen())
+        .unwrap_or_default()
+}
+
+/// Einen Block bearbeiten: Name, Leiter der Wissensformen mit dem Editor der Stufe,
+/// entfernen.
+#[component]
+fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
+    let name = blk.name.to_string();
+    let stufe = Blockstufe::aus_text(&blk.formel);
+    let jetzt = stufe_von(blk.form);
+    let groessen = groessen_von(&blk);
+    let formel_offen = RwSignal::new(jetzt == Some(3));
+    let formel = RwSignal::new(if jetzt == Some(3) {
+        blk.formel.clone()
+    } else {
+        String::new()
+    });
+    let setze = {
+        let name = name.clone();
+        move |s: Blockstufe, text: &str| {
+            b.fuehre(
+                Befehl::Inhalt {
+                    block: name.clone(),
+                    stufe: s,
+                },
+                text,
+            );
+        }
+    };
+    let leiter = {
+        let setze = setze.clone();
+        let groessen = groessen.clone();
+        let namen = ["Abhängigkeit", "Waage", "Stärke", "Formel"];
+        let hilfe = [
+            "Diese Größen hängen zusammen; mehr ist nicht bekannt.",
+            "Welche Größen gemeinsam steigen und welche einander ausgleichen.",
+            "Wie stark jede Größe wirkt: Exponent eines Potenzgesetzes.",
+            "Der volle Zusammenhang als Gleichung oder Nachweis.",
+        ];
+        namen
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let setze = setze.clone();
+                let groessen = groessen.clone();
+                let klick = move |_| {
+                    if Some(i) == jetzt {
+                        return;
+                    }
+                    match i {
+                        0 if !groessen.is_empty() => setze(Blockstufe::Abhaengigkeit(groessen.clone()), "Zur Abhängigkeit gemacht"),
+                        1 if groessen.len() >= 2 => {
+                            let (l, r) = groessen.split_at(1);
+                            setze(Blockstufe::Waage { links: l.to_vec(), rechts: r.to_vec() }, "Zur Waage gehoben: die Seiten unten verteilen");
+                        }
+                        2 if !groessen.is_empty() => setze(Blockstufe::Staerke(groessen.iter().map(|g| (g.clone(), 1.0)).collect()), "Zur Stärke gehoben: Exponenten unten eintragen"),
+                        3 => formel_offen.set(true),
+                        _ => b.melde("Dafür braucht der Block zuerst Größen (im Bild eine Linie ziehen).", false),
+                    }
+                };
+                view! {
+                    <button type="button" class="stufe" class:aktiv=Some(i) == jetzt class:erreicht=jetzt.is_some_and(|j| i < j) data-stufe=i title=hilfe.get(i).copied().unwrap_or_default() on:click=klick>{*t}</button>
+                }
+            })
+            .collect_view()
+    };
+    let editor = match stufe.clone() {
+        Some(Blockstufe::Abhaengigkeit(v)) => {
+            let name = name.clone();
+            let chips = v
+                .into_iter()
+                .map(|g| {
+                    let name = name.clone();
+                    let g2 = g.clone();
+                    view! {
+                        <span class="chip"><span class="name">{g.clone()}</span>
+                            <button type="button" title="vom Block lösen" on:click=move |_| b.fuehre(Befehl::Verbinden { block: name.clone(), groesse: g2.clone(), loesen: true }, "Gelöst")>"×"</button>
+                        </span>
+                    }
+                })
+                .collect_view();
+            view! {
+                <p class="rest">"Weitere Größen: im Bild eine Linie vom Punkt am Rand einer Größe zum Block ziehen."</p>
+                <div class="chips">{chips}</div>
+            }
+            .into_any()
+        }
+        Some(Blockstufe::Waage { links, rechts }) => {
+            let seite = |eigene: Vec<String>, andere: Vec<String>, links_ist: bool| {
+                let setze = setze.clone();
+                eigene
+                    .iter()
+                    .map(|g| {
+                        let setze = setze.clone();
+                        let (eigene, andere) = (eigene.clone(), andere.clone());
+                        let g2 = g.clone();
+                        let wechsel = move |_| {
+                            let neu_eigene: Vec<String> = eigene.iter().filter(|x| **x != g2).cloned().collect();
+                            let mut neu_andere = andere.clone();
+                            neu_andere.push(g2.clone());
+                            let (l, r) = if links_ist { (neu_eigene, neu_andere) } else { (neu_andere, neu_eigene) };
+                            setze(Blockstufe::Waage { links: l, rechts: r }, "Seite gewechselt");
+                        };
+                        view! { <button type="button" class="chip" data-waage=g.clone() title="auf die andere Seite" on:click=wechsel>{g.clone()}" ⇄"</button> }
+                    })
+                    .collect_view()
+            };
+            view! {
+                <p class="rest">"Links und rechts steigen gemeinsam; auf derselben Seite gleicht eine Größe die andere aus. Klick wechselt die Seite."</p>
+                <div class="waage">
+                    <div class="seite">{seite(links.clone(), rechts.clone(), true)}</div>
+                    <div class="strich"></div>
+                    <div class="seite">{seite(rechts, links, false)}</div>
+                </div>
+            }
+            .into_any()
+        }
+        Some(Blockstufe::Staerke(v)) => {
+            let werte = RwSignal::new(v);
+            let setze = setze.clone();
+            let zeilen = move || {
+                let setze = setze.clone();
+                werte
+                    .get()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (g, e))| {
+                        let setze = setze.clone();
+                        view! {
+                            <label class="eigenschaft-feld"><span class="name">{g}</span>
+                                <input type="number" step="any" data-exponent=i prop:value=e.to_string()
+                                    on:change=move |ev| {
+                                        if let Ok(x) = protokoll::dezimalpunkt(&event_target_value(&ev)).parse::<f64>() {
+                                            werte.update(|w| if let Some(p) = w.get_mut(i) { p.1 = x; });
+                                            setze(Blockstufe::Staerke(werte.get_untracked()), "Exponent geändert");
+                                        }
+                                    }
+                                />
+                            </label>
+                        }
+                    })
+                    .collect_view()
+            };
+            view! {
+                <p class="rest">"Exponent je Größe: Das Produkt der Potenzen bleibt gleich. 1 heißt verhältnisgleich, −1 umgekehrt."</p>
+                {zeilen}
+            }
+            .into_any()
+        }
+        _ => ().into_any(),
+    };
+    let formel_editor = {
+        let setze = setze.clone();
+        let setze2 = setze.clone();
+        move || {
+            let setze = setze.clone();
+            let setze2 = setze2.clone();
+            formel_offen.get().then(|| view! {
+                <label class="eigenschaft-feld formel">
+                    <span>"Formel"</span>
+                    <input type="text" data-feld="formel" placeholder="etwa P = M*om oder tau <= tau_zul"
+                        prop:value=move || formel.get()
+                        on:input=move |ev| formel.set(event_target_value(&ev))
+                        on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); setze(Blockstufe::Text(formel.get_untracked()), "Formel gespeichert"); }
+                    />
+                    <button type="button" data-knopf="formel" on:click=move |_| setze2(Blockstufe::Text(formel.get_untracked()), "Formel gespeichert")>"übernehmen"</button>
+                </label>
+            })
+        }
+    };
+    let entfernen = {
+        let name = name.clone();
+        move |_| b.fuehre(Befehl::Entfernen(vec![format!("block:{name}")]), "Block entfernt (Strg+Z holt ihn zurück)")
+    };
+    view! {
+        <div class="bearbeiten" data-bearbeiten="block">
+            <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="block" name=name.clone() b/></label>
+            {jetzt.is_some().then(|| view! { <div class="leiter" role="group" aria-label="Wissensform">{leiter}</div> })}
+            {editor}
+            {formel_editor}
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Block entfernen"</button>
+        </div>
     }
 }

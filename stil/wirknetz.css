@@ -661,3 +661,49 @@ table.gewaehlt select.rolle { width: 100%; }
 .kopf-wert.unbestimmt .kopf-zahl { font-weight: 400; font-style: italic; }
 table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }
 .ebene-svg .knoten.zwischen text.wert { fill: var(--leise); font-weight: 400; }
+
+/* Scheibe 2: Bearbeiten im Bild. */
+.ebene-feld.bearbeitbar .ebene-svg .knoten.bearbeitbar { cursor: move; }
+.ebene-svg .knoten .anfasser { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; opacity: 0; cursor: crosshair; }
+.ebene-svg .knoten:hover .anfasser, .ebene-svg .knoten.gewaehlt .anfasser, .ebene-svg .knoten.markiert .anfasser { opacity: 1; }
+.ebene-svg .knoten .anfasser:hover { fill: var(--akzent); }
+.ebene-svg .knoten.markiert rect, .ebene-svg .knoten.markiert polygon, .ebene-svg .knoten.markiert ellipse { stroke: #f29900; stroke-width: 2.5; stroke-dasharray: 5 2; }
+.ebene-svg .gummi { stroke: var(--akzent); stroke-width: 2; stroke-dasharray: 6 3; pointer-events: none; }
+.ebene-svg .gummi-rahmen { fill: rgba(31,95,191,0.07); stroke: var(--akzent); stroke-dasharray: 4 3; pointer-events: none; }
+.ebene-werkzeug { position: absolute; left: 0.4rem; top: 0.4rem; display: flex; gap: 0.2rem; align-items: center; background: rgba(255,255,255,0.92); border: 1px solid var(--linie); border-radius: 3px; padding: 0.15rem; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+.ebene-werkzeug button { font-size: 0.85rem; padding: 0.1rem 0.45rem; }
+.ebene-werkzeug button:disabled { opacity: 0.4; }
+.ebene-werkzeug .trenner { width: 1px; align-self: stretch; background: var(--linie); margin: 0 0.15rem; }
+.ebene-werkzeug .werkzeug-stand { font-size: 0.8rem; color: var(--leise); visibility: hidden; min-width: 5.5em; }
+.ebene-werkzeug .werkzeug-stand.sichtbar { visibility: visible; }
+.ebene-nachricht { position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%); max-width: 80%; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.3rem 0.5rem; font-size: 0.85rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); z-index: 3; }
+.ebene-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.ebene-nachricht button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; }
+.ebene-tipp { position: absolute; left: 0.5rem; bottom: 0.2rem; margin: 0; font-size: 0.75rem; color: var(--leise); pointer-events: none; background: rgba(255,255,255,0.8); }
+.neue-groesse { position: absolute; z-index: 4; width: 250px; display: flex; flex-direction: column; gap: 0.3rem; background: #fff; border: 1px solid var(--akzent); border-radius: 4px; padding: 0.5rem; box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-size: 0.85rem; }
+.neue-groesse label { display: flex; flex-direction: column; gap: 0.1rem; color: var(--leise); }
+.neue-groesse input, .neue-groesse select { font-size: 0.9rem; }
+.neue-groesse .zeile { display: flex; gap: 0.4rem; }
+.neue-groesse .zeile label { flex: 1; }
+.neue-groesse .zeile input { width: 100%; box-sizing: border-box; }
+.neue-groesse .knoepfe { display: flex; gap: 0.4rem; justify-content: flex-end; }
+.bearbeiten { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--linie); }
+.eigenschaft-feld { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.4rem; align-items: center; font-size: 0.9rem; }
+.eigenschaft-feld > span:first-child { color: var(--leise); }
+.eigenschaft-feld input, .eigenschaft-feld select { font-size: 0.9rem; min-width: 0; }
+.eigenschaft-feld.nachweis-neu { grid-template-columns: 6.5rem auto auto 1fr auto; }
+.eigenschaft-feld.formel { grid-template-columns: 6.5rem 1fr auto; }
+.name-feld { font-family: ui-monospace, monospace; }
+.bearbeiten .entfernen { align-self: flex-start; font-size: 0.8rem; color: var(--fehler); }
+.leiter { display: flex; gap: 0; margin: 0.2rem 0; }
+.leiter .stufe { flex: 1; font-size: 0.8rem; padding: 0.2rem 0.1rem; border: 1px solid var(--linie); background: #fff; cursor: pointer; }
+.leiter .stufe + .stufe { border-left: none; }
+.leiter .stufe.erreicht { background: #eef3fb; }
+.leiter .stufe.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.2rem; border: 1px solid var(--linie); border-radius: 10px; padding: 0 0.4rem; background: var(--flaeche); font-family: ui-monospace, monospace; font-size: 0.85rem; cursor: default; }
+button.chip { cursor: pointer; }
+.chip button { border: none; background: none; cursor: pointer; padding: 0; color: var(--leise); }
+.waage { display: grid; grid-template-columns: 1fr 2px 1fr; gap: 0.4rem; align-items: start; }
+.waage .seite { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.6rem; }
+.waage .strich { align-self: stretch; background: var(--leise); }

@@ -656,6 +656,7 @@ fn Werkbank(
     let (ebene_da, code_da, frage_da) = (da(0), da(1), da(2));
     let bildstand = Bildstand::neu();
     provide_context(bildstand);
+    crate::zeichnen::Bearbeiten::bereitstellen(werkstand, bildstand);
     let navigate = leptos_router::hooks::use_navigate();
     // Wechsel des Reiters: die Auswahl geht mit. Zum Code springt die Schreibmarke auf die
     // Zeile des gewählten Elements; zurück zum Bild wird das Element unter der

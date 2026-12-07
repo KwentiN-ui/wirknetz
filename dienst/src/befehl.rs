@@ -193,22 +193,55 @@ fn wunsch_ort(ort: Option<(i32, i32)>) -> Option<Bildort> {
     ort.map(|(x, y)| Bildort { x, y })
 }
 
-/// Führt `befehl` an der Ebene `ebene` der Datei `datei` aus.
-#[expect(clippy::too_many_lines, reason = "ein Abschnitt je Befehl")]
+/// Führt `befehl` an der Ebene `ebene` der Datei `datei` aus; [`Befehl::Mehrere`] Schritt
+/// für Schritt auf den Texten des vorigen Schritts.
 pub(crate) fn fuehre_aus(
     bestand: &Bestand,
     datei: &DateiPfad,
     ebene: &Ebenenwahl,
     befehl: &Befehl,
 ) -> Result<Ausgefuehrt, Befehlsergebnis> {
-    let texte = bestand.texte();
+    let start = bestand.texte();
+    let liste: Vec<&Befehl> = match befehl {
+        Befehl::Mehrere(v) => v.iter().collect(),
+        b => vec![b],
+    };
+    let mut geaendert: BTreeMap<DateiPfad, String> = BTreeMap::new();
+    let mut waehle = None;
+    for b in liste {
+        let schritt = {
+            let mut sicht = start.clone();
+            for (p, t) in &geaendert {
+                sicht.insert(p, t.as_str());
+            }
+            eins(&sicht, datei, ebene, b)?
+        };
+        geaendert.extend(schritt.texte);
+        if schritt.waehle.is_some() {
+            waehle = schritt.waehle;
+        }
+    }
+    Ok(Ausgefuehrt {
+        texte: geaendert.into_iter().collect(),
+        waehle,
+    })
+}
+
+/// Ein Befehl auf den Texten `texte` des Ordners.
+#[expect(clippy::too_many_lines, reason = "ein Abschnitt je Befehl")]
+fn eins(
+    texte: &BTreeMap<&DateiPfad, &str>,
+    datei: &DateiPfad,
+    ebene: &Ebenenwahl,
+    befehl: &Befehl,
+) -> Result<Ausgefuehrt, Befehlsergebnis> {
     let text = texte
         .get(datei)
         .copied()
         .ok_or_else(|| abgelehnt(format!("{datei} ist nicht lesbar")))?;
     let neben = Ordnerquelle {
         ordner: datei.ordner(),
-        texte: &texte,
+        texte,
     };
     let mut q = Quelltext::lies_mit(text, &neben);
     let ebene: Option<&str> = match ebene {
@@ -343,7 +376,13 @@ pub(crate) fn fuehre_aus(
                 .finde(Elementart::Groesse, name, ebene)
                 .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
             let alt_menge = alte_wertemenge(&q, ebene, name);
-            let mut g = groesse(name, angaben, im_baustein).map_err(abgelehnt)?;
+            // Ein Anschluss bleibt einer (die Oberfläche kennt das Merkmal noch nicht).
+            let war_anschluss = q
+                .stueck(p)
+                .is_some_and(|s| s.text().trim_start().starts_with("anschluss"));
+            let mut angaben = angaben.clone();
+            angaben.anschluss |= war_anschluss;
+            let mut g = groesse(name, &angaben, im_baustein).map_err(abgelehnt)?;
             if let Some(m) = alt_menge {
                 g = g.mit_wertemenge(m);
             }
@@ -357,10 +396,7 @@ pub(crate) fn fuehre_aus(
                 .ok_or_else(|| abgelehnt(format!("„{name}“ steht nicht auf dieser Ebene")))?;
             let ort = namensort(&q, p, name)
                 .ok_or_else(|| abgelehnt(format!("Den Namen „{name}“ finde ich nicht")))?;
-            let wurzel = Ordnerquelle {
-                ordner: "",
-                texte: &texte,
-            };
+            let wurzel = Ordnerquelle { ordner: "", texte };
             let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
             let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
                 return Err(abgelehnt(format!("Den Namen „{name}“ finde ich nicht")));
@@ -394,6 +430,7 @@ pub(crate) fn fuehre_aus(
             }
             Ok(einzeln(q, None))
         }
+        Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
         Befehl::Zuruecksetzen(liste) => {
             let mut neue = Vec::new();
             for a in liste {

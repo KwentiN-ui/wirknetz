@@ -40,6 +40,7 @@ mod verlauf;
 mod wahlverlauf;
 mod werkbank;
 mod werkzeuge;
+mod zeichnen;
 
 use leptos::prelude::*;
 use leptos_meta::{MetaTags, Stylesheet, Title, provide_meta_context};

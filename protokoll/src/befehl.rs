@@ -129,6 +129,9 @@ pub enum Befehl {
     },
     /// Elemente entfernen, mit ihren Lagezeilen.
     Entfernen(Vec<Elementwahl>),
+    /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
+    /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
+    Mehrere(Vec<Befehl>),
     /// Dateien zurücksetzen (Rückgängig): Jede muss noch ihren Text `nachher` haben und
     /// bekommt `vorher` zurück, alle in einem Zug. Für Wiederholen vertauscht der Browser
     /// beide.
