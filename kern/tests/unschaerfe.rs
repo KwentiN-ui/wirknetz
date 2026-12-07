@@ -98,6 +98,10 @@ fn extrem_im_inneren_und_drei_zustaende() {
         panic!("{:?}", u.zustand(block("Grenze")));
     };
     assert!(nahe(kippt.wert(x).unwrap(), 3.0));
+    // Der Nachweis hängt nur an x: Die Stelle nennt nur x als wirkend, a steht an seinem
+    // Wert der Frage.
+    assert_eq!(kippt.wirkende(), [x]);
+    assert_eq!(kippt.wert(a), Some(1.0));
     let auslastung = u.nachweisband(block("Grenze")).unwrap();
     assert!(nahe(auslastung.schlechtestes().unwrap().wert(), 10.0 / 9.5));
 

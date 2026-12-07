@@ -558,12 +558,14 @@ impl Verzeichnis {
             | Fragewort::Kennlinie => {
                 return InFrage::WieImModell;
             }
-            Fragewort::Bekannt | Fragewort::Gesucht | Fragewort::Optimiere => frei.then(|| {
-                (
-                    Vorschlagsort::Groessen,
-                    self.namen(0, pfad, groessen, &genannt),
-                )
-            }),
+            Fragewort::Bekannt | Fragewort::Bereich | Fragewort::Gesucht | Fragewort::Optimiere => {
+                frei.then(|| {
+                    (
+                        Vorschlagsort::Groessen,
+                        self.namen(0, pfad, groessen, &genannt),
+                    )
+                })
+            }
             Fragewort::Lastfall => {
                 // `lastfall Name: Größe = Wert, …`
                 rest.split_once(':')

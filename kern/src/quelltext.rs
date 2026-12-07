@@ -1449,7 +1449,7 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
             Ok(Fragezeile::Gesucht(liste)) => {
                 liste.into_iter().map(|n| (n, Bezug::Groessen)).collect()
             }
-            Ok(Fragezeile::Optimiere(freie)) => freie
+            Ok(Fragezeile::Optimiere(freie) | Fragezeile::Bereich(freie)) => freie
                 .into_iter()
                 .map(|f| (f.name, Bezug::Groessen))
                 .collect(),

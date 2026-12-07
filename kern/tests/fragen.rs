@@ -884,6 +884,7 @@ fn vorschlaege_im_abschnitt() {
         texte(&v),
         [
             "bekannt",
+            "bereich",
             "gesucht",
             "nachweise",
             "start",

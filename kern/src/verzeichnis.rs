@@ -1304,7 +1304,7 @@ impl Verzeichnis {
             Fragezeile::Ziel { groesse, .. } => {
                 self.pfad(0, z, groesse);
             }
-            Fragezeile::Optimiere(freie) => {
+            Fragezeile::Optimiere(freie) | Fragezeile::Bereich(freie) => {
                 for frei in freie {
                     self.pfad(0, z, frei.name);
                 }

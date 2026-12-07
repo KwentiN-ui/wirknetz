@@ -187,13 +187,29 @@ pub enum Zielmass {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kastenstelle {
     werte: Vec<(GroesseId, f64)>,
+    wirkend: Vec<GroesseId>,
 }
 
 impl Kastenstelle {
-    /// Die Werte der Kastengrößen.
+    /// Die Werte der Kastengrößen. An der Stelle eines Extrems steht eine Größe, die auf
+    /// dieses Ziel nicht wirkt, mit ihrem Wert am Arbeitspunkt.
     #[must_use]
     pub fn werte(&self) -> &[(GroesseId, f64)] {
         &self.werte
+    }
+
+    /// Die Kastengrößen, die auf das Ziel wirken, zu dessen Extrem die Stelle gehört, in
+    /// der Reihenfolge des Kastens: Nur ihre Werte machen die Stelle aus (für den Satz
+    /// "kippt, wenn ..."). An der Stelle einer nicht rechenbaren Rechnung alle.
+    #[must_use]
+    pub fn wirkende(&self) -> &[GroesseId] {
+        &self.wirkend
+    }
+
+    /// Ob die Kastengröße auf das Ziel wirkt, zu dessen Extrem die Stelle gehört.
+    #[must_use]
+    pub fn wirkt(&self, groesse: GroesseId) -> bool {
+        self.wirkend.contains(&groesse)
     }
 
     /// Der Wert einer Kastengröße.
@@ -460,14 +476,6 @@ struct Punkt {
     kombination: usize,
 }
 
-impl Punkt {
-    fn ist_ecke(&self) -> bool {
-        self.t
-            .iter()
-            .all(|t| t.total_cmp(&0.0).is_eq() || t.total_cmp(&1.0).is_eq())
-    }
-}
-
 /// Bestes Ende eines Ziels in einer Richtung.
 #[derive(Debug, Clone)]
 struct Bestwert {
@@ -503,6 +511,9 @@ pub struct Kastensuche<'f, 'm> {
     kombinationen: usize,
     ziele: Vec<(Kastenziel, Zielmass)>,
     am_wert: Vec<Option<f64>>,
+    /// Je Ziel und Achse, ob die Kastengröße auf das Ziel wirkt; `None`, solange noch
+    /// keine Stelle rechenbar war oder wenn es sich für das Ziel nicht sagen lässt.
+    wirkt: Option<Vec<Option<Vec<bool>>>>,
     kleinste: Vec<Option<Bestwert>>,
     groesste: Vec<Option<Bestwert>>,
     liste: Vec<Punkt>,
@@ -583,6 +594,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             kombinationen,
             ziele,
             am_wert: vec![None; n],
+            wirkt: None,
             kleinste: vec![None; n],
             groesste: vec![None; n],
             liste: Vec::new(),
@@ -635,7 +647,86 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
                 Some((*g, wert))
             })
             .collect();
-        Kastenstelle { werte }
+        Kastenstelle {
+            werte,
+            wirkend: self.achsen.iter().map(|(g, _)| *g).collect(),
+        }
+    }
+
+    /// Die Stelle eines Extrems des Ziels `ziel`: Größen ohne Wirkung auf das Ziel stehen
+    /// mit ihrem Wert am Arbeitspunkt, und die Stelle nennt die wirkenden.
+    fn stelle_fuer(&self, ziel: usize, punkt: &Punkt) -> Kastenstelle {
+        let mut stelle = self.stelle(punkt);
+        let Some(wirkt) = self
+            .wirkt
+            .as_ref()
+            .and_then(|w| w.get(ziel))
+            .and_then(Option::as_ref)
+        else {
+            return stelle;
+        };
+        stelle.wirkend.clear();
+        for ((g, wert), wirkt) in stelle.werte.iter_mut().zip(wirkt) {
+            if *wirkt {
+                stelle.wirkend.push(*g);
+            } else if let Some(am_ort) = self.arbeitspunkt.wert(*g) {
+                *wert = am_ort;
+            }
+        }
+        stelle
+    }
+
+    /// Ob der Punkt für das Ziel an einer Ecke liegt: Jede stetige Größe, die auf das
+    /// Ziel wirkt, steht an einem Ende ihrer Spanne.
+    fn ist_ecke_fuer(&self, ziel: usize, punkt: &Punkt) -> bool {
+        let wirkt = self
+            .wirkt
+            .as_ref()
+            .and_then(|w| w.get(ziel))
+            .and_then(Option::as_ref);
+        let stetig = self
+            .achsen
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, a))| matches!(a, Achse::Stetig { .. }))
+            .map(|(k, _)| k);
+        stetig.zip(&punkt.t).all(|(k, t)| {
+            wirkt.is_some_and(|w| w.get(k) == Some(&false))
+                || t.total_cmp(&0.0).is_eq()
+                || t.total_cmp(&1.0).is_eq()
+        })
+    }
+
+    /// Je Ziel und Achse, ob die Kastengröße strukturell auf das Ziel wirkt, aus einer
+    /// Lösung der Frage.
+    fn merke_wirkungen(&mut self, loesung: &crate::rechnen::Loesung<'_, '_>) {
+        if self.wirkt.is_some() {
+            return;
+        }
+        let wirkt = self
+            .ziele
+            .iter()
+            .map(|(ziel, _)| {
+                let wirkende: Vec<GroesseId> = match *ziel {
+                    Kastenziel::Groesse(z) => {
+                        loesung.wirkungen(z)?.into_iter().map(|(g, _)| g).collect()
+                    }
+                    Kastenziel::Nachweis(block) => nachweismass(loesung, block)
+                        .ok()?
+                        .ok()?
+                        .je_bekannt
+                        .into_keys()
+                        .collect(),
+                };
+                Some(
+                    self.achsen
+                        .iter()
+                        .map(|(g, _)| wirkende.contains(g))
+                        .collect(),
+                )
+            })
+            .collect();
+        self.wirkt = Some(wirkt);
     }
 
     /// Rechnet den Arbeitspunkt; er zählt zum Band, wenn er im Kasten liegt. Gibt je Ziel
@@ -652,6 +743,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             .filter(|(_, a)| matches!(a, Achse::Stetig { .. }))
             .map(|(g, _)| *g)
             .collect();
+        self.merke_wirkungen(&loesung);
         let mut steigt = Vec::with_capacity(self.ziele.len());
         let mut werte = Vec::with_capacity(self.ziele.len());
         for (ziel, mass) in &mut self.ziele {
@@ -791,6 +883,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let frage = self.frage;
         match Ort::neu(frage, &belegung).and_then(Ort::loese) {
             Ok(loesung) => {
+                self.merke_wirkungen(&loesung);
                 let werte: Vec<Option<f64>> = self
                     .ziele
                     .iter()
@@ -984,19 +1077,16 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
     /// Beste.
     #[must_use]
     pub fn ergebnis(&self) -> Kastenergebnis {
-        let guete = |punkt: &Punkt| {
-            if self.alle_ecken && self.ecken_fertig && punkt.ist_ecke() {
+        let extrem = |ziel: usize, b: &Bestwert| Kastenextrem {
+            wert: b.wert,
+            stelle: self.stelle_fuer(ziel, &b.punkt),
+            guete: if self.alle_ecken && self.ecken_fertig && self.ist_ecke_fuer(ziel, &b.punkt) {
                 Kastenguete::AlleEcken
             } else {
                 Kastenguete::Gesucht {
                     starts: self.starts,
                 }
-            }
-        };
-        let extrem = |b: &Bestwert| Kastenextrem {
-            wert: b.wert,
-            stelle: self.stelle(&b.punkt),
-            guete: guete(&b.punkt),
+            },
         };
         let ziele = self
             .ziele
@@ -1008,8 +1098,8 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
                 am_wert: self.am_wert.get(k).copied().flatten(),
                 band: self.bester(k, false).zip(self.bester(k, true)).map(
                     |(kleinster, groesster)| Band {
-                        kleinster: extrem(kleinster),
-                        groesster: extrem(groesster),
+                        kleinster: extrem(k, kleinster),
+                        groesster: extrem(k, groesster),
                     },
                 ),
             })

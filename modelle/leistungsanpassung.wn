@@ -1,0 +1,23 @@
+# Leistungsanpassung: Prüfmodell mit einem Extrem im Inneren.
+# Die Leistung an der Last ist am größten, wenn der Lastwiderstand dem Innenwiderstand
+# gleicht (P = U^2/(4*R_i)); an beiden Enden des Lastbereichs ist sie kleiner. Wer nur die
+# Ecken des Bereichs rechnet, hält die Erwärmung für nachgewiesen.
+
+groesse U     [V]    "Leerlaufspannung der Quelle"
+groesse R_i   [Ohm]  "Innenwiderstand der Quelle"
+groesse R_L   [Ohm]  abzudecken 1..100 "Lastwiderstand"
+groesse P     [W]    "Leistung an der Last"
+groesse P_zul [W]    "Zulässige Verlustleistung der Last"
+
+block Leistung:   P = U^2*R_L/(R_L + R_i)^2
+block Erwaermung: P <= P_zul
+
+punkt Netzteil: U = 12, R_i = 8, R_L = 50, P_zul = 4
+
+frage Lastbereich "Größte Leistung über alle Lastwiderstände"
+    bekannt   U = 12, R_i = 8, P_zul = 4
+    bereich   R_L = 2..50
+    gesucht   P
+    nachweise Erwaermung
+    start     Netzteil
+ende

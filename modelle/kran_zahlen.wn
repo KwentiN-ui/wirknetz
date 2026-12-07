@@ -65,3 +65,18 @@ block Nachweis Radlast:       R <= R_zul
 # Durchbiegung nicht ausgelegt und verletzt): Höhe 1.2 m, Stege 7.5 mm, Gurte 8 mm, zwei Räder.
 # forward() gibt dafür m_ges = 5990.26 kg.
 punkt Beispielkran: Q = 10000, L = 22, HK = 1, v_h = 0.13, R_zul = 80000, sig_y = 235e6, h = 1.2, b = 0.5, a = 2, t_w = 0.0075, t_f = 0.008, n_R = 2
+
+# Frage über einen Bereich: Der Kran soll jede Nutzlast und jede Spannweite der Baureihe
+# abdecken. Die Antwort nennt je Nachweis die schlechteste Stelle; die Mindestradlast
+# (Reibschluss der Antriebsräder) hat sie am leichten, kurzen Kran, die anderen am schweren,
+# langen.
+frage Baureihe "Nachweise über Nutzlast und Spannweite der Baureihe"
+    bekannt   HK = 1, v_h = 0.13, R_zul = 80000, sig_y = 235e6, h = 1.2, b = 0.5, a = 2
+    bekannt   t_w = 0.0075, t_f = 0.008, n_R = 2
+    bereich   Q = 5000..12500, L = 15..25
+    gesucht   sig, f, R, m_ges
+    nachweise Nachweis Spannung, Nachweis Durchbiegung, Nachweis Beulen, Nachweis Radlast
+    nachweise Mindestradlast
+    start     Beispielkran
+    block     Mindestradlast: R >= 20000
+ende
