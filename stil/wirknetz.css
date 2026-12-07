@@ -739,3 +739,8 @@ button.chip { cursor: pointer; }
 .ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz { cursor: crosshair; }
 .ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz:hover .platz-marke { stroke: #f29900; stroke-width: 2.5; }
 .eigenschaften button.trennen, .plaetze button.trennen { border: none; background: none; color: var(--fehler); cursor: pointer; padding: 0 0.2rem; font-size: 0.9rem; }
+
+/* Scheibe 3: Vorschau vor Zusammenfassen und Auflösen */
+.ebene-vorschau { position: absolute; left: 50%; top: 3.2rem; transform: translateX(-50%); z-index: 6; max-width: 32rem; background: #fff; border: 1px solid #1f5fbf; border-radius: 6px; padding: 0.5rem 0.8rem; box-shadow: 0 2px 10px rgba(0,0,0,.18); font-size: 0.9rem; }
+.ebene-vorschau p { margin: 0.3rem 0; }
+.ebene-vorschau [data-knopf=vorschau-ja] { background: #1f5fbf; color: #fff; border: 1px solid #1f5fbf; border-radius: 3px; padding: 0.15rem 0.7rem; }

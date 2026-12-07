@@ -216,6 +216,19 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                         </p>
                     }
                 });
+                let zu_baustein = {
+                    let liste = liste.clone();
+                    move |_| {
+                        b.pruefe(
+                            Befehl::Zusammenfassen {
+                                elemente: liste.clone(),
+                                baustein: String::new(),
+                                teil: String::new(),
+                            },
+                            crate::zeichnen::ZU_BAUSTEIN,
+                        );
+                    }
+                };
                 let weg = move |_| {
                     b.fuehre(
                         Befehl::Entfernen(liste.clone()),
@@ -227,6 +240,7 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                         <p><strong>{format!("{n} Elemente gewählt")}</strong></p>
                         <p class="rest">"Ziehen verschiebt alle; Umschalt+Klick nimmt eines dazu oder heraus; Taste B macht aus den gewählten Größen einen Block."</p>
                         {anschluss_knoepfe}
+                        <p><button type="button" data-knopf="zu-baustein" title="Die gewählten Elemente wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil. Erst kommt eine Vorschau." on:click=zu_baustein>"Zu Baustein machen …"</button></p>
                         <button type="button" class="entfernen" data-knopf="entfernen" on:click=weg>{format!("{n} entfernen")}</button>
                     </div>
                 }
@@ -493,6 +507,15 @@ fn TeilBearbeiten(
             <p class="rest">"Der Baustein zeigt noch keine Anschlüsse. Doppelklick auf das Teil öffnet ihn; dort macht der Haken „Anschluss“ an einer Größe sie zum Platz am Rand."</p>
         }
     });
+    let aufloesen = {
+        let teil = name.clone();
+        move |_| {
+            b.pruefe(
+                Befehl::Aufloesen { teil: teil.clone() },
+                crate::zeichnen::AUFGELOEST,
+            );
+        }
+    };
     let entfernen = {
         let name = name.clone();
         move |_| {
@@ -507,6 +530,7 @@ fn TeilBearbeiten(
             <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="teil" name=name.clone() b/></label>
             {zu_anschluessen}
             {hinweis}
+            <p><button type="button" data-knopf="aufloesen" title="Der Inhalt des Teils kommt auf diese Ebene, das Teil fällt weg. Erst kommt eine Vorschau." on:click=aufloesen>"Auflösen …"</button></p>
             <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Teil entfernen"</button>
         </div>
     }

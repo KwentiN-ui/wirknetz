@@ -23,6 +23,7 @@ use crate::api;
 use crate::bild::{auswahl_ansicht, blockform_breit, kurz_auf};
 use crate::teile::{Meldung, MeldungArt};
 use crate::werkbank::Werkstand;
+use crate::zeichnen::ZU_BAUSTEIN;
 use protokoll::zeichen_in;
 use protokoll::{Befehl, Ortwunsch};
 
@@ -1707,6 +1708,46 @@ fn Lagebild(
                     }).collect_view()}
                     <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
                 </div>
+            })}
+            {move || b.vorschau.get().map(|v| {
+                let name_feld = match &v.befehl {
+                    Befehl::Zusammenfassen { elemente, baustein, .. } => {
+                        let elemente = elemente.clone();
+                        let wert = baustein.clone();
+                        Some(view! {
+                            <label class="eigenschaft-feld"><span>"Name des Bausteins"</span>
+                                <input type="text" data-feld="baustein-name" placeholder="frei gewählt" prop:value=wert
+                                    on:change=move |ev| {
+                                        b.pruefe(
+                                            Befehl::Zusammenfassen {
+                                                elemente: elemente.clone(),
+                                                baustein: event_target_value(&ev),
+                                                teil: String::new(),
+                                            },
+                                            ZU_BAUSTEIN,
+                                        );
+                                    }/>
+                            </label>
+                        })
+                    }
+                    _ => None,
+                };
+                let titel = match &v.befehl {
+                    Befehl::Aufloesen { .. } => "Teil auflösen?",
+                    _ => "Zu Baustein machen?",
+                };
+                view! {
+                    <div class="ebene-vorschau" data-vorschau role="dialog" on:pointerdown=|ev| ev.stop_propagation()>
+                        <p><strong>{titel}</strong></p>
+                        <p data-vorschau-text>{v.text.clone()}</p>
+                        {name_feld}
+                        <p>
+                            <button type="button" data-knopf="vorschau-ja" on:click=move |_| b.vorschau_ausfuehren()>"Ausführen"</button>
+                            " "
+                            <button type="button" data-knopf="vorschau-nein" on:click=move |_| b.vorschau.set(None)>"Abbrechen"</button>
+                        </p>
+                    </div>
+                }
             })}
             <p class="ebene-tipp">"Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
         }

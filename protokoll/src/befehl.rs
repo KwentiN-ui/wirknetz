@@ -192,6 +192,22 @@ pub enum Befehl {
         /// Die Größe in seinem Baustein.
         innen: String,
     },
+    /// Die gewählten Elemente der Ebene (`art:name`: Größen, Blöcke, Teile, Auswahlen,
+    /// Kataloge) zu einem neuen Baustein machen; an ihre Stelle tritt ein Teil. Leere
+    /// Namen lässt der Kern wählen.
+    Zusammenfassen {
+        /// Die Elemente.
+        elemente: Vec<Elementwahl>,
+        /// Name des Bausteins; leer: frei gewählt (`Gruppe`, …).
+        baustein: String,
+        /// Name des Teils; leer: wie der Baustein, klein begonnen.
+        teil: String,
+    },
+    /// Ein Teil auflösen: sein Inhalt kommt auf die Ebene, das Teil fällt weg.
+    Aufloesen {
+        /// Das Teil.
+        teil: String,
+    },
     /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
     Mehrere(Vec<Befehl>),
@@ -212,6 +228,10 @@ pub struct BefehlAnfrage {
     pub stand: Ordnerstand,
     /// Der Befehl.
     pub befehl: Befehl,
+    /// Nur prüfen und sagen, was geschähe ([`Befehlsergebnis::Vorschau`]); nichts
+    /// speichern.
+    #[serde(default)]
+    pub nur_vorschau: bool,
 }
 
 /// Eine Datei vor und nach einem Befehl, für Rückgängig.
@@ -264,6 +284,14 @@ pub enum Befehlsergebnis {
     },
     /// Nicht ausgeführt: Der Server läuft nur lesend.
     NurLesen,
+    /// Antwort auf [`BefehlAnfrage::nur_vorschau`]: Der Befehl ginge, ohne Fehler; nichts
+    /// ist gespeichert.
+    Vorschau {
+        /// Was geschähe, als Sätze.
+        hinweis: String,
+        /// Die Dateien, die sich änderten.
+        dateien: Vec<DateiPfad>,
+    },
 }
 
 /// Was ein gespeicherter Befehl dazu sagt und anbietet.

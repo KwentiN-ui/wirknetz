@@ -30,6 +30,26 @@ pub(crate) struct Nachricht {
     pub(crate) nr: u32,
 }
 
+/// Rückmeldung nach „Zu Baustein machen“.
+pub(crate) const ZU_BAUSTEIN: &str = "Zu Baustein gemacht (Strg+Z holt alles zurück)";
+
+/// Rückmeldung nach „Auflösen“.
+pub(crate) const AUFGELOEST: &str = "Aufgelöst (Strg+Z holt das Teil zurück)";
+
+/// Ein Befehl, der erst eine Vorschau zeigt (Zusammenfassen, Auflösen): was geschähe und
+/// der Befehl selbst, bis er ausgeführt oder verworfen ist.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Vorschau {
+    datei: protokoll::DateiPfad,
+    ebene: Ebenenwahl,
+    /// Der Befehl.
+    pub(crate) befehl: Befehl,
+    /// Was der Server dazu sagt.
+    pub(crate) text: String,
+    /// Die Rückmeldung nach dem Ausführen.
+    erledigt: String,
+}
+
 /// Wie ein Befehl in die Geschichte eingeht.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Richtung {
@@ -62,6 +82,8 @@ pub(crate) struct Bearbeiten {
     pub(crate) anlegen_dann: RwSignal<Option<(String, Vec<Befehl>)>>,
     /// Zählt abgelehnte Befehle; das Bild nimmt dann vorläufige Verschiebungen zurück.
     pub(crate) abgelehnt: RwSignal<u64>,
+    /// Ein Befehl wartet nach seiner Vorschau auf Ja oder Nein.
+    pub(crate) vorschau: RwSignal<Option<Vorschau>>,
 }
 
 impl Bearbeiten {
@@ -79,6 +101,7 @@ impl Bearbeiten {
             mehrfach: RwSignal::new(Vec::new()),
             anlegen_dann: RwSignal::new(None),
             abgelehnt: RwSignal::new(0),
+            vorschau: RwSignal::new(None),
         };
         provide_context(b);
         b
@@ -152,6 +175,81 @@ impl Bearbeiten {
             erledigt.to_owned(),
             0,
         );
+    }
+
+    /// Fragt den Server, was `befehl` an der Ebene des Bilds täte, ohne zu speichern, und
+    /// zeigt es als Vorschau mit Ja und Nein. Eine Ablehnung kommt als Rückmeldung.
+    pub(crate) fn pruefe(self, befehl: Befehl, erledigt: &str) {
+        let Some(kopf) = self
+            .bildstand
+            .bild
+            .with_untracked(|b| b.as_ref().map(|b| b.kopf.clone()))
+        else {
+            return;
+        };
+        if self.werkstand.entwurf.with_untracked(Option::is_some) {
+            self.melde(
+                "Der Code hat ungespeicherte Fehler: erst dort beheben oder den Entwurf verwerfen, dann im Bild weiterbauen.",
+                true,
+            );
+            return;
+        }
+        let stand = self.werkstand.stand.get_untracked();
+        let erledigt = erledigt.to_owned();
+        self.nachricht.set(None);
+        self.laeuft.set(true);
+        leptos::task::spawn_local(async move {
+            let antwort = api::bild_befehl(BefehlAnfrage {
+                datei: kopf.datei.clone(),
+                ebene: kopf.ebene.clone(),
+                stand,
+                befehl: befehl.clone(),
+                nur_vorschau: true,
+            })
+            .await;
+            let _ = self.laeuft.try_set(false);
+            match antwort {
+                Ok(Ok(Befehlsergebnis::Vorschau { hinweis, .. })) => {
+                    let _ = self.vorschau.try_set(Some(Vorschau {
+                        datei: kopf.datei,
+                        ebene: kopf.ebene,
+                        befehl,
+                        text: hinweis,
+                        erledigt,
+                    }));
+                }
+                Ok(Ok(Befehlsergebnis::Abgelehnt {
+                    grund,
+                    vorschlaege,
+                    zeige,
+                    ..
+                })) => {
+                    let _ = self.vorschau.try_set(None);
+                    let _ = self.zeige.try_set(zeige);
+                    self.melde_mit(grund, true, vorschlaege);
+                }
+                Ok(Ok(Befehlsergebnis::Unveraendert)) => self.melde("Nichts zu ändern.", false),
+                Ok(Ok(Befehlsergebnis::Veraltet { stand })) => {
+                    self.werkstand.gesehen(stand);
+                    self.melde("Das Bild war nicht mehr aktuell; bitte noch einmal.", true);
+                }
+                Ok(Ok(Befehlsergebnis::NurLesen)) => {
+                    self.melde("Der Server läuft nur lesend: nichts gespeichert.", true);
+                }
+                Ok(Ok(Befehlsergebnis::Gespeichert { .. })) => {}
+                Ok(Err(f)) => self.melde(f.to_string(), true),
+                Err(f) => self.melde(f.to_string(), true),
+            }
+        });
+    }
+
+    /// Führt den Befehl der Vorschau aus, mit `befehl` statt des gezeigten, wenn gegeben
+    /// (etwa mit einem anderen Namen).
+    pub(crate) fn vorschau_ausfuehren(self) {
+        let Some(v) = self.vorschau.try_update(Option::take).flatten() else {
+            return;
+        };
+        self.sende(v.datei, v.ebene, v.befehl, Richtung::Neu, v.erledigt, 0);
     }
 
     /// Führt einen Befehl an der Ebene des Bausteins `baustein` aus (etwa: eine Größe zum
@@ -243,6 +341,7 @@ impl Bearbeiten {
                 ebene: ebene.clone(),
                 stand,
                 befehl: befehl.clone(),
+                nur_vorschau: false,
             })
             .await;
             let _ = self.laeuft.try_set(false);
@@ -300,6 +399,7 @@ impl Bearbeiten {
                 Ok(Ok(Befehlsergebnis::NurLesen)) => {
                     self.melde("Der Server läuft nur lesend: nichts gespeichert.", true);
                 }
+                Ok(Ok(Befehlsergebnis::Vorschau { .. })) => {}
                 Ok(Err(f)) => self.melde(f.to_string(), true),
                 Err(f) => self.melde(f.to_string(), true),
             }

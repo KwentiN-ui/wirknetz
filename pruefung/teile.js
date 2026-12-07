@@ -19,7 +19,8 @@
 // Im Baustein wird F per Haken zum Anschluss, s und c per Mehrfachwahl; oben setzt Taste T
 // ein Teil ein (F gleichnamig übergeben), seine Plätze stehen am Rand (einer übergeben, zwei
 // offen); Strg+Z nimmt es zurück, Strg+Umschalt+Z bringt es wieder; Umbenennen; die Kette
-// zeigt gestrichelte Plätze und macht sie im Baustein zu Anschlüssen.
+// zeigt gestrichelte Plätze und macht sie im Baustein zu Anschlüssen. Zwei Teile und eine
+// Größe werden nach einer Vorschau zu einem Baustein, das neue Teil wird wieder aufgelöst.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -166,6 +167,45 @@ async function ruhig(p) {
   await ruhig(p);
   await p.keyboard.press('Control+z');
   await warteDatei(/^(?![\s\S]*nutze)/);
+
+  schritt = 'S3-7 Zwei Teile und s zu einem Baustein machen: Vorschau, Name, Ausführen';
+  await ruhig(p);
+  const vorZusammen = lies();
+  await (await knoten(p, 'teil:vorne')).click();
+  await (await knoten(p, 'teil:feder')).click({ modifiers: ['Shift'] });
+  await (await knoten(p, 'groesse:s')).click({ modifiers: ['Shift'] });
+  await p.locator('[data-knopf=zu-baustein]').click();
+  await p.locator('[data-vorschau] [data-vorschau-text]').waitFor({ timeout: 8000 });
+  const vtext = await p.locator('[data-vorschau-text]').textContent();
+  pruefe(/Baustein Gruppe mit 3 Elementen/.test(vtext), `Vorschau sagt: ${vtext}`);
+  pruefe(lies() === vorZusammen, 'Vorschau hat gespeichert');
+  await p.locator('[data-feld=baustein-name]').fill('Federpaar');
+  await p.locator('[data-feld=baustein-name]').press('Enter');
+  await p.waitForFunction(() => /Federpaar/.test(document.querySelector('[data-vorschau-text]')?.textContent || ''), null, { timeout: 8000 });
+  await bild(p, 'vorschau_zusammen');
+  await p.locator('[data-knopf=vorschau-ja]').click();
+  await warteDatei(/baustein Federpaar[\s\S]*teil federpaar: Federpaar/);
+  await knoten(p, 'teil:federpaar');
+  await ruhig(p);
+  await bild(p, 'zusammengefasst');
+
+  schritt = 'S3-8 Das neue Teil wieder auflösen, dann beides zurücknehmen';
+  await (await knoten(p, 'teil:federpaar')).click();
+  await p.locator('[data-knopf=aufloesen]').click();
+  await p.locator('[data-vorschau] [data-vorschau-text]').waitFor({ timeout: 8000 });
+  const atext = await p.locator('[data-vorschau-text]').textContent();
+  pruefe(/aufgelöst: 3 Elemente/.test(atext), `Vorschau sagt: ${atext}`);
+  await p.locator('[data-knopf=vorschau-ja]').click();
+  await warteDatei(/^(?![\s\S]*teil federpaar)/);
+  await knoten(p, 'teil:vorne');
+  await ruhig(p);
+  await p.locator('.ebene-feld').click({ position: { x: 900, y: 600 } });
+  await p.keyboard.press('Control+z');
+  await warteDatei(/teil federpaar: Federpaar/);
+  await ruhig(p);
+  await p.keyboard.press('Control+z');
+  await warteDatei(/^(?![\s\S]*Federpaar)/);
+  pruefe(lies() === vorZusammen, 'nach zweimal Strg+Z nicht wie vorher');
 
   schritt = 'S3-6 Kette: gestrichelte Plätze, im Baustein zu Anschlüssen machen';
   await p.goto(`${basis}/datei/getriebe_kette.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });

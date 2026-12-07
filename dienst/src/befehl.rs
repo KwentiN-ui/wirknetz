@@ -8,6 +8,7 @@
 //! wenn keine geänderte Datei einen eigenen Fehler hat.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use protokoll::{
     Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
@@ -17,7 +18,8 @@ use wirknetz_kern::bild::{Bildart, Bildort};
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::modell::Wissensform;
 use wirknetz_kern::quelltext::{
-    Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Teilgroesse,
+    Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Teilgroesse, Umbaufehler,
+    Umbaunamen,
 };
 use wirknetz_kern::textstelle::Textort;
 use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
@@ -672,6 +674,59 @@ fn eins(
             }
             Ok(a)
         }
+        Befehl::Zusammenfassen {
+            elemente,
+            baustein,
+            teil,
+        } => {
+            let mut menge: Vec<(Bildart, &str)> = Vec::with_capacity(elemente.len());
+            for e in elemente {
+                let Some((art, name)) = element(e) else {
+                    continue;
+                };
+                let Some(bild) = bildart(&q, art, name, ebene) else {
+                    continue;
+                };
+                menge.push((bild, name));
+            }
+            let leer = |t: &str| (!t.trim().is_empty()).then(|| t.trim().to_owned());
+            let (baustein, teil) = (leer(baustein), leer(teil));
+            let z = q
+                .fasse_zusammen(
+                    ebene,
+                    &menge,
+                    Umbaunamen {
+                        baustein: baustein.as_deref(),
+                        teil: teil.as_deref(),
+                    },
+                )
+                .map_err(|f| aus_umbau(&f))?;
+            let mut a = einzeln(z.quelltext, Some(format!("teil:{}", z.teil)));
+            a.hinweis = zusammengefasst_satz(
+                &z.baustein,
+                &z.teil,
+                z.gewandert.len(),
+                &z.anschluesse,
+                z.umgeschrieben.len(),
+            );
+            Ok(a)
+        }
+        Befehl::Aufloesen { teil } => {
+            let g = q.loese_auf(ebene, teil).map_err(|f| aus_umbau(&f))?;
+            let mut a = einzeln(g.quelltext, None);
+            a.hinweis = aufgeloest_satz(
+                teil,
+                &g.eingesetzt,
+                g.umgeschrieben.len(),
+                &g.bereich_verloren,
+            );
+            if g.baustein_ohne_verwendung {
+                a.hinweis.push_str(
+                    " Der Baustein wird in dieser Datei nicht mehr verwendet; er bleibt stehen.",
+                );
+            }
+            Ok(a)
+        }
         Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
         Befehl::Zuruecksetzen(liste) => {
             let mut neue = Vec::new();
@@ -692,6 +747,93 @@ fn eins(
             })
         }
     }
+}
+
+fn aus_umbau(f: &Umbaufehler) -> Befehlsergebnis {
+    match f {
+        Umbaufehler::Befehl(f) => aus_kern(f),
+        Umbaufehler::Verhindert(_) => abgelehnt(format!("Geht nicht: {f}")),
+    }
+}
+
+/// Satz zu einem neuen Baustein aus einer Auswahl.
+fn zusammengefasst_satz(
+    baustein: &str,
+    teil: &str,
+    gewandert: usize,
+    anschluesse: &[(String, String)],
+    umgeschrieben: usize,
+) -> String {
+    let mut satz = format!(
+        "Baustein {baustein} mit {gewandert} Element{}, an ihrer Stelle das Teil {teil}.",
+        if gewandert == 1 { "" } else { "en" }
+    );
+    if anschluesse.is_empty() {
+        satz.push_str(" Er hat keine Anschlüsse.");
+    } else {
+        let liste: Vec<String> = anschluesse
+            .iter()
+            .map(|(innen, aussen)| {
+                if innen == aussen {
+                    innen.clone()
+                } else {
+                    format!("{innen} = {aussen}")
+                }
+            })
+            .collect();
+        let _ = write!(satz, " Anschlüsse: {}.", liste.join(", "));
+    }
+    if umgeschrieben > 0 {
+        let _ = write!(
+            satz,
+            " {umgeschrieben} Stelle{} außerhalb führ{} jetzt über {teil}.",
+            if umgeschrieben == 1 { "" } else { "n" },
+            if umgeschrieben == 1 { "t" } else { "en" },
+        );
+    }
+    satz
+}
+
+/// Satz zu einem aufgelösten Teil.
+fn aufgeloest_satz(
+    teil: &str,
+    eingesetzt: &[(Bildart, String, String)],
+    umgeschrieben: usize,
+    verloren: &[wirknetz_kern::quelltext::Bereichsverlust],
+) -> String {
+    let n = eingesetzt.len();
+    let mut satz = format!(
+        "Teil {teil} aufgelöst: {n} Element{} auf der Ebene.",
+        if n == 1 { "" } else { "e" }
+    );
+    let umbenannt: Vec<String> = eingesetzt
+        .iter()
+        .filter(|(_, innen, aussen)| innen != aussen)
+        .map(|(_, innen, aussen)| format!("{innen} heißt jetzt {aussen}"))
+        .collect();
+    if !umbenannt.is_empty() {
+        let _ = write!(satz, " {}.", umbenannt.join(", "));
+    }
+    if umgeschrieben > 0 {
+        let _ = write!(
+            satz,
+            " {umgeschrieben} Stelle{} außerhalb geändert.",
+            if umgeschrieben == 1 { "" } else { "n" }
+        );
+    }
+    for v in verloren {
+        let innen = format!("{}..{}", v.bereich_innen.untere(), v.bereich_innen.obere());
+        let aussen = v.bereich_aussen.as_ref().map_or_else(
+            || "keinen Bereich".to_owned(),
+            |b| format!("den Bereich {}..{}", b.untere(), b.obere()),
+        );
+        let _ = write!(
+            satz,
+            " Achtung: der Bereich {innen} von {teil}.{} gilt nicht mehr; {} hat {aussen}.",
+            v.innen, v.aussen
+        );
+    }
+    satz
 }
 
 /// Einheit, Art, Bereich und Beschreibung der Größe `innen` im Baustein des Teils `teil`

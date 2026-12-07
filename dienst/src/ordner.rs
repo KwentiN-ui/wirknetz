@@ -258,6 +258,12 @@ impl Ordner {
                 });
             }
         }
+        if anfrage.nur_vorschau {
+            return Ok(Befehlsergebnis::Vorschau {
+                hinweis: ausgefuehrt.hinweis,
+                dateien: geaendert.into_iter().map(|(p, _, _)| p).collect(),
+            });
+        }
         let mut bestand = Arc::clone(&alt);
         let mut neu_gelesen = Vec::new();
         for (pfad, _, text) in &geaendert {

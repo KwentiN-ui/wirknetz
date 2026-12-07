@@ -56,6 +56,7 @@ fn befehl(ord: &Ordner, datei: &str, ebene: Ebenenwahl, b: Befehl) -> Befehlserg
         ebene,
         stand: ord.stand(),
         befehl: b,
+        nur_vorschau: false,
     })
     .unwrap()
 }
@@ -340,6 +341,7 @@ fn veraltet_und_nur_lesen() {
             ebene: Ebenenwahl::Oberste,
             stand: protokoll::Ordnerstand::ANFANG.naechster(),
             befehl: Befehl::NeuAnordnen,
+            nur_vorschau: false,
         })
         .unwrap();
     assert!(matches!(erg, Befehlsergebnis::Veraltet { .. }), "{erg:?}");
@@ -446,4 +448,52 @@ fn nachweis_heisst_nach_der_beschreibung() {
         "{}",
         text(&ord, "m.wn")
     );
+}
+
+#[test]
+fn zusammenfassen_mit_vorschau_und_aufloesen() {
+    let (ord, _) = ordner();
+    let vorher = text(&ord, "m.wn");
+    let b = Befehl::Zusammenfassen {
+        elemente: vec!["block:Spannung".into(), "groesse:sig".into()],
+        baustein: String::new(),
+        teil: String::new(),
+    };
+    let erg = ord
+        .befehl(&BefehlAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            stand: ord.stand(),
+            befehl: b.clone(),
+            nur_vorschau: true,
+        })
+        .unwrap();
+    let Befehlsergebnis::Vorschau { hinweis, dateien } = erg else {
+        panic!("{erg:?}");
+    };
+    assert!(hinweis.contains("Baustein"), "{hinweis}");
+    assert_eq!(dateien, vec![p("m.wn")]);
+    assert_eq!(text(&ord, "m.wn"), vorher, "Vorschau speichert nichts");
+
+    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, b);
+    let Befehlsergebnis::Gespeichert { waehle, .. } = erg else {
+        panic!("{erg:?}");
+    };
+    let teil = waehle.unwrap();
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("baustein ") && t.contains("teil "), "{t}");
+
+    let name = teil.strip_prefix("teil:").unwrap().to_owned();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Aufloesen { teil: name },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("block Spannung") && !t.contains("teil "), "{t}");
 }
