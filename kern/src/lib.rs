@@ -19,6 +19,7 @@ pub mod bild;
 pub mod entwurf;
 pub mod fall;
 pub mod formatieren;
+pub mod frage;
 pub mod gliederung;
 pub mod id;
 pub mod kennlinie;
@@ -66,6 +67,10 @@ pub use bild::{
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,
+};
+pub use frage::{
+    Frageeintrag, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler, Fragestellung,
+    Fragewort, GespeicherteFrage,
 };
 pub use id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Modellebene,

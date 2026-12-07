@@ -443,11 +443,11 @@ fn gliederung_von_kran_und_kette() {
     assert_eq!(
         zeilen[zeilen.len() - 5..],
         [
-            "78-78 Leerzeilen ",
-            "79-82 Katalog Werkstoff",
-            "83-83 Leerzeilen ",
             "84-85 Kommentar ",
             "86-86 Punkt Beispielkran",
+            "87-87 Leerzeilen ",
+            "88-89 Kommentar ",
+            "90-100 Frage Kosten",
         ]
     );
     // Der Name steht an seiner Stelle.

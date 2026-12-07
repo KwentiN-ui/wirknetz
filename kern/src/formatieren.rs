@@ -20,6 +20,11 @@
 //!   Wörter der Formen in einer Spalte, die Plätze der Anschlüsse in einer eigenen; der
 //!   Inhalt eines Texts bleibt zeichengenau.
 //!
+//! - Im Abschnitt `frage` stehen die Wörter der Zeilen in einer Spalte, dahinter der Rest
+//!   mit dem Leerraum der Regeln; die Zeilen unter `faelle`, `stufen` und `kennlinie`
+//!   stehen wie im Modell in Spalten, eine Ebene tiefer. `größtes` wird `groesstes`. Der
+//!   Abschnitt bleibt, wo er steht, und seine Zeilen in ihrer Reihenfolge.
+//!
 //! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Abschnitt
 //! `bild` oder `symbol`), jeder Kommentar, die Art der Zeilenenden,
 //! beide Schreibweisen der Schlüsselwörter und die Schreibweise von Namen, Zahlen und
@@ -28,6 +33,7 @@
 
 use crate::ausdruck::ist_kombinierend;
 use crate::bild::BILD;
+use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
 use crate::symbol::{ANSCHLUSS, GEFUELLT, SYMBOL};
@@ -718,6 +724,162 @@ fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'
     Form::Zeilen(fertig)
 }
 
+/// Der Rest einer Zeile des Abschnitts `frage` hinter ihrem Wort, mit dem Leerraum der
+/// Regeln. `None`, wenn er sich nicht zerlegen lässt.
+fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
+    let liste = |f: fn(&str) -> String| glieder(rest).into_iter().map(f).collect::<Vec<_>>();
+    Some(match wort {
+        Fragewort::Bekannt | Fragewort::Wahl => liste(paar).join(", "),
+        Fragewort::Gesucht | Fragewort::Nachweise | Fragewort::Optimiere => {
+            liste(woerter).join(", ")
+        }
+        Fragewort::Start => woerter(rest),
+        Fragewort::Groesse => {
+            // Die Beschreibung bleibt zeichengenau.
+            let (davor, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+            let davor = woerter(davor);
+            match (davor.is_empty(), beschreibung.is_empty()) {
+                (_, true) => davor,
+                (true, false) => beschreibung.trim().to_owned(),
+                (false, false) => format!("{davor} {}", beschreibung.trim()),
+            }
+        }
+        Fragewort::Block => {
+            let (name, nach) = rest.split_once(':')?;
+            format!("{}: {}", woerter(name), formel(nach))
+                .trim_end()
+                .to_owned()
+        }
+        Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie => {
+            let (name, nach) = rest.split_once(':')?;
+            format!("{}: {}", woerter(name), woerter(nach))
+                .trim_end()
+                .to_owned()
+        }
+        Fragewort::Ziel => {
+            let (groesse, richtung) = erstes_wort(rest);
+            match zielrichtung(richtung) {
+                Some(r) => format!("{groesse} {}", richtungswort(r)),
+                None => woerter(rest),
+            }
+        }
+        Fragewort::Lastfall => {
+            let (name, nach) = rest.split_once(':')?;
+            let werte: Vec<String> = glieder(nach).into_iter().map(paar).collect();
+            format!("{}: {}", woerter(name), werte.join(", "))
+                .trim_end()
+                .to_owned()
+        }
+    })
+}
+
+/// Die Form eines Abschnitts `frage`: Kopfzeile, die Zeilen mit ihrem Wort in einer
+/// Spalte, die Zeilen unter `faelle`, `stufen` und `kennlinie` eine Ebene tiefer in
+/// Spalten, `ende`.
+fn forme_frage<'a>(
+    wort: &str,
+    rest: &str,
+    kommentar: &str,
+    zeilen: impl Iterator<Item = &'a str>,
+) -> Form {
+    // Name und Beschreibung; die Beschreibung bleibt zeichengenau.
+    let (name, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    let kopf = format!("{wort} {} {}", woerter(name), beschreibung.trim());
+    let mut fertig = vec![Zeile::ganz(0, kopf.trim_end().to_owned(), kommentar)];
+    // Je Zeile mit Wort: ihr Platz in `fertig`, das Wort und der Rest.
+    let mut inhalte: Vec<(usize, &str, String)> = Vec::new();
+    // Die Zeilen unter dem letzten Tabellenkopf: Platz in `fertig`, Kopf und Zellen.
+    let mut tabelle: Option<(Fragewort, Vec<(usize, Zeile)>)> = None;
+    let mut tabellen: Vec<Vec<(usize, Zeile)>> = Vec::new();
+    let mut davor_leer = false;
+    for zeile in zeilen {
+        let (inhalt, kommentar) = teile(zeile);
+        if inhalt.is_empty() {
+            if kommentar.is_empty() && davor_leer {
+                continue;
+            }
+            davor_leer = kommentar.is_empty();
+            let tiefe = if tabelle.is_some() { 2 } else { 1 };
+            fertig.push(Zeile::kommentar(tiefe, kommentar));
+            continue;
+        }
+        davor_leer = false;
+        let (wort, rest) = erstes_wort(inhalt);
+        if let Some((art, reihen)) = &mut tabelle
+            && art.nimmt(wort)
+        {
+            let Some(Form::Zeilen(mut unter)) =
+                forme_tabelle(art.wort(), String::new(), "", "", std::iter::once(zeile))
+            else {
+                return Form::Wie;
+            };
+            let Some(unter) = unter.pop() else {
+                return Form::Wie;
+            };
+            reihen.push((fertig.len(), unter));
+            fertig.push(Zeile::ganz(2, String::new(), kommentar));
+            continue;
+        }
+        tabellen.extend(tabelle.take().map(|(_, reihen)| reihen));
+        if normalform(wort) == "ende" {
+            fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
+            continue;
+        }
+        let Some(art) = Fragewort::von(wort) else {
+            return Form::Wie;
+        };
+        let Some(rest) = fragerest(art, rest) else {
+            return Form::Wie;
+        };
+        if matches!(
+            art,
+            Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie
+        ) {
+            tabelle = Some((art, Vec::new()));
+        }
+        inhalte.push((fertig.len(), wort, rest));
+        fertig.push(Zeile::ganz(1, String::new(), kommentar));
+    }
+    tabellen.extend(tabelle.take().map(|(_, reihen)| reihen));
+    let breite = inhalte
+        .iter()
+        .map(|(_, wort, _)| zeichen(wort))
+        .max()
+        .unwrap_or(0);
+    for (nummer, wort, rest) in inhalte {
+        let mut text = String::with_capacity(breite + rest.len() + 1);
+        spalte(&mut text, wort, breite, 1);
+        text.push_str(&rest);
+        if let Some(zeile) = fertig.get_mut(nummer) {
+            text.trim_end().clone_into(&mut zeile.kopf);
+        }
+    }
+    // Jede Tabelle für sich in Spalten.
+    for reihen in tabellen {
+        let mut breiten = Breiten::default();
+        for (_, z) in &reihen {
+            breiten.nimm(z);
+        }
+        for (nummer, reihe) in reihen {
+            let mut text = String::new();
+            spalte(&mut text, &reihe.kopf, breiten.kopf, 1);
+            let letzte = reihe.zellen.len().saturating_sub(1);
+            for (k, zelle) in reihe.zellen.iter().enumerate() {
+                if k == letzte {
+                    text.push_str(zelle);
+                } else {
+                    let breite = breiten.zellen.get(k).copied().unwrap_or(0);
+                    spalte(&mut text, &format!("{zelle},"), breite + 1, 1);
+                }
+            }
+            if let Some(zeile) = fertig.get_mut(nummer) {
+                text.trim_end().clone_into(&mut zeile.kopf);
+            }
+        }
+    }
+    Form::Zeilen(fertig)
+}
+
 /// Bestimmt die Form eines Elements aus seinem Text.
 fn forme(text: &str) -> Form {
     let mut zeilen = text.split_inclusive('\n');
@@ -774,6 +936,7 @@ fn forme(text: &str) -> Form {
         "baustein" | "ende" | "nutze" => mit(wort.to_owned(), woerter(rest)),
         BILD => forme_bild(inhalt, kommentar, zeilen),
         SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
+        FRAGE => forme_frage(wort, rest, kommentar, zeilen),
         "katalog" | "faelle" | "stufen" | "kennlinie" => benannt()
             .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),

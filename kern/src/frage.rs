@@ -1,0 +1,1902 @@
+//! Gespeicherte Fragen: der Abschnitt `frage … ende` im Text eines Modells.
+//!
+//! Ein Modell bringt seine Fragen mit. Jede steht mit Namen auf der obersten Ebene der
+//! gelesenen Datei:
+//!
+//! ```text
+//! frage Auslegung "Balken für gegebene Seilkraft auslegen"
+//!     bekannt   S = 50e3, L = 0.2, c = 0.01
+//!     gesucht   b, h
+//!     nachweise Spannungsnachweis, Mindestbreite
+//!     start     Bezug
+//!     wahl      Werkstoff = S235
+//!     groesse   vol [m^3] 1e-6..1 "Bauvolumen"
+//!     block     Volumen: vol = b*h*L
+//!     ziel      vol kleinstes
+//!     optimiere b 0.03..0.1, h
+//!     lastfall  schwer: S = 80e3
+//! ende
+//! ```
+//!
+//! Jede Zeile beginnt mit einem [`Fragewort`]; jedes Wort darf mehrfach stehen, die Listen
+//! hängen sich aneinander, die Reihenfolge ist frei. `groesse`, `block`, `faelle`,
+//! `stufen` und `kennlinie` stehen wie im Modell (die Zeilen eines Fallblocks, einer
+//! Stufentabelle und einer Kennlinie darunter) und gelten nur in dieser Frage. Eine Größe
+//! unter `optimiere` darf in `bekannt` fehlen: Sie startet dann nur aus dem Raster.
+//!
+//! **Der Inhalt einer Frage macht das Modell nie unlesbar.** Schreibfehler im Abschnitt
+//! sind Lesefehler ([`FragenFehler`]) und lassen nur die Frage wegfallen. Nennt eine Frage
+//! etwas, das es nicht (mehr) gibt, oder widerspricht sie sich, sind das [`Hinweis`]e an
+//! der Stelle ([`Fragehindernis`]); die Frage gilt dann als nicht stellbar, das Modell
+//! bleibt heil und rechenbar. Ob eine Frage bestimmt und lösbar ist, prüft das Lesen nicht.
+//!
+//! Das Modell gibt seine Fragen heraus ([`Modell::fragen`]): Name, Beschreibung, Stelle,
+//! die Einträge mit aufgelösten Kennungen und Stellen ([`Frageeintrag`]) und, wenn sie
+//! stellbar ist, alles zum Stellen ([`Fragestellung`]): die [`Frage`] des Kerns mit
+//! Zusatzgrößen, Zusatzblöcken, Nachweisen und Bezug, die Belegung des Orts und für die
+//! Suche nach dem Besten Ziel, optimierte Größen und Lastfälle. Prüfen
+//! ([`crate::Struktur::pruefe`]) und Rechnen bleiben beim Aufrufer.
+//!
+//! Geschrieben wird eine Frage aus einem [`Frageentwurf`]
+//! ([`crate::quelltext::Quelltext::setze_frage`]); denselben Entwurf gibt der Quelltext
+//! aus dem Text zurück ([`crate::quelltext::Quelltext::frage_entwurf`]), auch für eine
+//! Frage, die nicht stellbar ist.
+
+use std::error::Error;
+use std::fmt;
+
+use crate::ausdruck::{FormelFehler, gefaltet, lies_zahl};
+use crate::bestes::{BestesFehler, BestesFrage, Lastfall, Suchbereich, Variiert, Ziel};
+use crate::bild::{Hinweis, Hinweisursache};
+use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
+use crate::lesen::{
+    Abbruch, An, Blockart, Fallzeile, LeseUrsache, Roh, Sammler, Zeile, erstes_wort,
+    ist_stuetzpunkt, lies_groesse_teile, normalform, roh,
+};
+use crate::modell::{Inhalt, Modell, pruefe_groessenname};
+use crate::rechnen::Belegung;
+use crate::struktur::{Frage, GepruefteFrage};
+use crate::textstelle::{Fundort, Spanne, Stelle};
+use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock, Zusatzgroessen};
+use crate::{Zielrichtung, formatieren::EINRUECKUNG};
+
+/// Das Schlüsselwort, mit dem der Abschnitt beginnt.
+pub const FRAGE: &str = "frage";
+
+/// Name des Lastfalls ohne Abweichung, der immer als erster gilt.
+pub const ARBEITSPUNKT: &str = "Arbeitspunkt";
+
+/// Länge, ab der [`Frageentwurf::text`] eine Liste auf eine weitere Zeile umbricht.
+const ZEILENLAENGE: usize = 96;
+
+/// Das erste Wort einer Zeile im Abschnitt `frage`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Fragewort {
+    /// `bekannt`: Paare `Größe = Wert`.
+    Bekannt,
+    /// `gesucht`: Größen.
+    Gesucht,
+    /// `nachweise`: Ungleichungen des Modells oder dieser Frage.
+    Nachweise,
+    /// `start`: ein Punkt des Modells.
+    Start,
+    /// `wahl`: Paare `Auswahl = Zeile`.
+    Wahl,
+    /// `groesse`: eine Zusatzgröße.
+    Groesse,
+    /// `block`: ein Zusatzblock in einer Zeile.
+    Block,
+    /// `faelle`: ein Zusatz-Fallblock mit seinen Zeilen.
+    Faelle,
+    /// `stufen`: eine Zusatz-Stufentabelle mit ihren Zeilen.
+    Stufen,
+    /// `kennlinie`: eine Zusatz-Kennlinie mit ihren Stützpunkten.
+    Kennlinie,
+    /// `ziel`: die Größe, die möglichst klein oder groß werden soll.
+    Ziel,
+    /// `optimiere`: Größen, die die Suche verändern darf, wahlweise mit Suchbereich.
+    Optimiere,
+    /// `lastfall`: ein weiterer Lastfall mit abweichenden Werten.
+    Lastfall,
+}
+
+impl Fragewort {
+    /// Alle Wörter in der Reihenfolge, in der Vorschläge und Entwürfe sie schreiben.
+    pub const ALLE: [Self; 13] = [
+        Self::Bekannt,
+        Self::Gesucht,
+        Self::Nachweise,
+        Self::Start,
+        Self::Wahl,
+        Self::Groesse,
+        Self::Block,
+        Self::Faelle,
+        Self::Stufen,
+        Self::Kennlinie,
+        Self::Ziel,
+        Self::Optimiere,
+        Self::Lastfall,
+    ];
+
+    /// Das Wort in der Schreibweise ohne Umlaut.
+    #[must_use]
+    pub fn wort(self) -> &'static str {
+        match self {
+            Self::Bekannt => "bekannt",
+            Self::Gesucht => "gesucht",
+            Self::Nachweise => "nachweise",
+            Self::Start => "start",
+            Self::Wahl => "wahl",
+            Self::Groesse => "groesse",
+            Self::Block => "block",
+            Self::Faelle => "faelle",
+            Self::Stufen => "stufen",
+            Self::Kennlinie => "kennlinie",
+            Self::Ziel => "ziel",
+            Self::Optimiere => "optimiere",
+            Self::Lastfall => "lastfall",
+        }
+    }
+
+    /// Das Wort zu einem ersten Wort der Zeile (beide Schreibweisen mit Umlaut).
+    #[must_use]
+    pub fn von(wort: &str) -> Option<Self> {
+        let normal = normalform(wort);
+        Self::ALLE.into_iter().find(|w| w.wort() == normal)
+    }
+
+    /// Die Art der Zeilen darunter, für `faelle` und `stufen`.
+    fn blockart(self) -> Option<Blockart> {
+        match self {
+            Self::Faelle => Some(Blockart::Faelle),
+            Self::Stufen => Some(Blockart::Stufen),
+            _ => None,
+        }
+    }
+
+    /// Ob eine Zeile mit diesem ersten Wort unter den Kopf gehört (`faelle`, `stufen`,
+    /// `kennlinie`); für jedes andere Wort nie.
+    pub(crate) fn nimmt(self, wort: &str) -> bool {
+        match self {
+            Self::Kennlinie => ist_stuetzpunkt(wort),
+            _ => self
+                .blockart()
+                .is_some_and(|art| Fallzeile::von(wort).is_some_and(|z| z.passt_zu(art))),
+        }
+    }
+}
+
+impl fmt::Display for Fragewort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.wort())
+    }
+}
+
+/// Lesefehler am Abschnitt `frage`: Schreibfehler, die nur die Frage wegfallen lassen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FragenFehler {
+    /// Eine Frage steht in einem Baustein; Fragen gibt es nur auf der obersten Ebene.
+    ImBaustein {
+        /// Der Baustein.
+        baustein: String,
+    },
+    /// Dem Abschnitt fehlt sein `ende`.
+    EndeFehlt,
+    /// `frage :` am Zeilenanfang: gemeint ist ein Name, `frage` ist dort aber das
+    /// Schlüsselwort des Abschnitts.
+    AlsName,
+    /// Zwei Fragen der Datei tragen denselben Namen.
+    Doppelt {
+        /// Der Name.
+        name: String,
+    },
+    /// Eine Zeile im Abschnitt beginnt mit keinem [`Fragewort`].
+    UnbekanntesWort {
+        /// Das erste Wort der Zeile.
+        wort: String,
+    },
+    /// Ein Eintrag ist kein Paar `name = wert`.
+    PaarUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Der Wert einer Größe ist keine Zahl.
+    KeineZahl {
+        /// Die Größe, wie sie dasteht.
+        groesse: String,
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Nach `start` steht nicht genau ein Name.
+    StartUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine zweite Zeile `start`.
+    ZweiterStart,
+    /// Die Zeile `ziel` ist nicht `Größe kleinstes` oder `Größe groesstes`.
+    ZielUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine zweite Zeile `ziel`.
+    ZweitesZiel,
+    /// Ein Eintrag nach `optimiere` ist nicht `Größe` oder `Größe von..bis` mit zwei
+    /// Zahlen, die untere kleiner als die obere.
+    SuchbereichUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
+    /// Eine Zusatzgröße oder ein Zusatzblock ist für sich fehlerhaft.
+    Zusatz(Box<ZusatzFehler>),
+}
+
+impl fmt::Display for FragenFehler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ImBaustein { baustein } => write!(
+                f,
+                "`frage` steht im Baustein \"{baustein}\"; Fragen gibt es nur auf der obersten Ebene"
+            ),
+            Self::EndeFehlt => write!(f, "dem Abschnitt `frage` fehlt `ende`"),
+            Self::AlsName => write!(
+                f,
+                "`frage` ist ein Schlüsselwort und beginnt eine gespeicherte Frage; als Name \
+                 steht es direkt vor dem Doppelpunkt (`frage:`)"
+            ),
+            Self::Doppelt { name } => write!(f, "zwei Fragen heißen \"{name}\""),
+            Self::UnbekanntesWort { wort } => {
+                write!(f, "\"{wort}\" beginnt keine Zeile einer Frage (")?;
+                for (i, w) in Fragewort::ALLE.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{w}")?;
+                }
+                write!(f, ")")
+            }
+            Self::PaarUnlesbar { text } => {
+                write!(f, "\"{text}\" ist kein Paar `name = wert`")
+            }
+            Self::KeineZahl { groesse, text } => {
+                write!(f, "\"{text}\" ist keine Zahl für \"{groesse}\"")
+            }
+            Self::StartUnlesbar { text } => write!(
+                f,
+                "\"{text}\": nach `start` steht genau ein Punkt des Modells"
+            ),
+            Self::ZweiterStart => write!(f, "die Frage hat schon eine Zeile `start`"),
+            Self::ZielUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist kein Ziel; erwartet ist `Größe kleinstes` oder `Größe groesstes`"
+            ),
+            Self::ZweitesZiel => write!(f, "die Frage hat schon ein Ziel"),
+            Self::SuchbereichUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist keine optimierte Größe; erwartet ist `Größe` oder `Größe von..bis` \
+                 mit von kleiner als bis"
+            ),
+            Self::Zusatz(fehler) => write!(f, "{fehler}"),
+        }
+    }
+}
+
+impl Error for FragenFehler {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Zusatz(fehler) => Some(fehler.as_ref()),
+            _ => None,
+        }
+    }
+}
+
+impl From<FragenFehler> for LeseUrsache {
+    fn from(fehler: FragenFehler) -> Self {
+        Self::Frage(fehler)
+    }
+}
+
+/// Warum eine gespeicherte Frage nicht stellbar ist: etwas an ihrem Inhalt, das nicht zum
+/// Modell oder nicht zu ihr selbst passt. Ein [`Hinweis`], kein Lesefehler.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Fragehindernis {
+    /// Die Frage nennt eine Größe, die es weder im Modell noch unter ihren Zusatzgrößen
+    /// gibt.
+    UnbekannteGroesse {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Wo eine Größe stehen soll, steht eine Auswahl (sie gehört unter `wahl`).
+    AuswahlStattGroesse {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// `nachweise` nennt einen Block, den es weder im Modell noch in der Frage gibt.
+    UnbekannterNachweis {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// `nachweise` nennt einen Block, der keine Ungleichung ist.
+    KeinNachweis {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// `start` nennt einen Punkt, den es nicht gibt.
+    UnbekannterPunkt {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// `wahl` nennt eine Auswahl, die es nicht gibt.
+    UnbekannteAuswahl {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// `wahl` nennt eine Zeile, die die Auswahl nicht hat.
+    UnbekannteZeile {
+        /// Die Auswahl.
+        auswahl: String,
+        /// Die Zeile, wie sie dasteht.
+        zeile: String,
+    },
+    /// Dieselbe Größe, Auswahl oder optimierte Größe steht ein zweites Mal.
+    Doppelt {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Eine Größe ist zugleich bekannt und gesucht.
+    BekanntUndGesucht {
+        /// Der Name, wie er unter `gesucht` steht.
+        name: String,
+    },
+    /// Das Ziel ist nicht gesucht.
+    ZielNichtGesucht {
+        /// Der Name des Ziels.
+        name: String,
+    },
+    /// Eine optimierte Größe ist zugleich gesucht.
+    OptimiertUndGesucht {
+        /// Der Name, wie er unter `optimiere` steht.
+        name: String,
+    },
+    /// `optimiere` oder `lastfall` ohne `ziel`: Beide gehören zur Suche nach dem Besten.
+    OhneZiel {
+        /// Das Wort der Zeile.
+        wort: Fragewort,
+    },
+    /// Ein Lastfall heißt wie der Arbeitspunkt, der immer als erster gilt.
+    LastfallArbeitspunkt {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Eine Zusatzgröße oder ein Zusatzblock trägt einen Namen des Modells.
+    NameImModell {
+        /// Der Name.
+        name: String,
+    },
+}
+
+impl fmt::Display for Fragehindernis {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnbekannteGroesse { name } => write!(f, "die Größe \"{name}\" gibt es nicht"),
+            Self::AuswahlStattGroesse { name } => write!(
+                f,
+                "\"{name}\" ist eine Auswahl; ihre Zeile steht unter `wahl`"
+            ),
+            Self::UnbekannterNachweis { name } => {
+                write!(f, "den Block \"{name}\" gibt es nicht")
+            }
+            Self::KeinNachweis { name } => write!(
+                f,
+                "der Block \"{name}\" ist keine Ungleichung und kein Nachweis"
+            ),
+            Self::UnbekannterPunkt { name } => write!(f, "den Punkt \"{name}\" gibt es nicht"),
+            Self::UnbekannteAuswahl { name } => {
+                write!(f, "die Auswahl \"{name}\" gibt es nicht")
+            }
+            Self::UnbekannteZeile { auswahl, zeile } => {
+                write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")
+            }
+            Self::Doppelt { name } => write!(f, "\"{name}\" steht ein zweites Mal"),
+            Self::BekanntUndGesucht { name } => {
+                write!(f, "\"{name}\" ist zugleich bekannt und gesucht")
+            }
+            Self::ZielNichtGesucht { name } => {
+                write!(f, "das Ziel \"{name}\" ist nicht gesucht")
+            }
+            Self::OptimiertUndGesucht { name } => {
+                write!(f, "\"{name}\" wird optimiert und ist zugleich gesucht")
+            }
+            Self::OhneZiel { wort } => write!(f, "`{wort}` ohne `ziel`"),
+            Self::LastfallArbeitspunkt { name } => write!(
+                f,
+                "\"{name}\" heißt der Arbeitspunkt selbst; der Lastfall braucht einen anderen Namen"
+            ),
+            Self::NameImModell { name } => write!(
+                f,
+                "\"{name}\" ist schon ein Name des Modells; die Frage braucht einen anderen"
+            ),
+        }
+    }
+}
+
+/// Was ein Eintrag einer gespeicherten Frage sagt, mit aufgelösten Kennungen.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Frageinhalt {
+    /// Eine bekannte Größe mit ihrem Wert.
+    Bekannt {
+        /// Die Größe (auch eine Zusatzgröße der Frage).
+        groesse: GroesseId,
+        /// Der Wert als Zahl; wie er geschrieben ist, steht an [`Frageeintrag::wert`].
+        wert: f64,
+    },
+    /// Eine gesuchte Größe.
+    Gesucht(GroesseId),
+    /// Eine Ungleichung, die als Nachweis ausgewertet wird.
+    Nachweis(Blockkennung),
+    /// Der Startpunkt, nach seinem Platz in [`Modell::punkte`].
+    Start(usize),
+    /// Die gewählte Zeile einer Auswahl.
+    Wahl {
+        /// Die Auswahl.
+        auswahl: AuswahlId,
+        /// Die Zeile, nach Nummer in der Auswahl.
+        zeile: usize,
+    },
+    /// Eine Zusatzgröße der Frage.
+    Zusatzgroesse(GroesseId),
+    /// Ein Zusatzblock der Frage.
+    Zusatzblock(ZusatzId),
+    /// Das Ziel der Suche nach dem Besten.
+    Ziel(Ziel),
+    /// Eine optimierte Größe mit ihrem Suchbereich.
+    Optimiert(Variiert),
+    /// Ein abweichender Wert eines Lastfalls.
+    Lastfallwert {
+        /// Der Lastfall, nach seinem Platz in [`Fragestellung::lastfaelle`].
+        lastfall: usize,
+        /// Die Größe.
+        groesse: GroesseId,
+        /// Der Wert.
+        wert: f64,
+    },
+}
+
+/// Ein Eintrag einer gespeicherten Frage mit seinen Stellen im Text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frageeintrag {
+    /// Was er sagt.
+    pub inhalt: Frageinhalt,
+    /// Der ganze Eintrag: das Paar, der Name in einer Liste, die Zeile einer Zusatzgröße
+    /// oder der Kopf eines Zusatzblocks.
+    pub stelle: Stelle,
+    /// Der Name darin (Größe, Block, Punkt, Auswahl), wie er dasteht.
+    pub name: Stelle,
+    /// Der Wert eines Paars (die Zahl oder die Zeile), der Suchbereich einer optimierten
+    /// Größe oder die Richtung des Ziels.
+    pub wert: Option<Stelle>,
+}
+
+/// Alles, um eine gespeicherte Frage zu stellen: was der Dienst sonst aus der Adresse baut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fragestellung {
+    frage: Frage,
+    belegung: Belegung,
+    ziel: Option<Ziel>,
+    variiert: Vec<Variiert>,
+    lastfaelle: Vec<Lastfall>,
+}
+
+impl Fragestellung {
+    /// Die Frage des Kerns für [`crate::Struktur::pruefe`]: bekannt und gesucht, mit
+    /// Zusatzgrößen, Zusatzblöcken, Nachweisen und dem Startpunkt als Bezug. Eine
+    /// optimierte Größe ohne Wert ist bekannt, die [`Fragestellung::belegung`] belegt sie
+    /// nicht.
+    #[must_use]
+    pub fn frage(&self) -> &Frage {
+        &self.frage
+    }
+
+    /// Die Belegung des Orts: die Werte und Wahlen des Startpunkts, darüber die bekannten
+    /// Werte, darüber die Wahlen der Frage.
+    #[must_use]
+    pub fn belegung(&self) -> &Belegung {
+        &self.belegung
+    }
+
+    /// Das Ziel, wenn die Frage das Beste sucht.
+    #[must_use]
+    pub fn ziel(&self) -> Option<Ziel> {
+        self.ziel
+    }
+
+    /// Die optimierten Größen mit ihrem Suchbereich, in der Reihenfolge des Texts.
+    #[must_use]
+    pub fn variiert(&self) -> &[Variiert] {
+        &self.variiert
+    }
+
+    /// Die weiteren Lastfälle, ohne den Arbeitspunkt.
+    #[must_use]
+    pub fn lastfaelle(&self) -> &[Lastfall] {
+        &self.lastfaelle
+    }
+
+    /// Die Frage nach dem Besten zur geprüften Frage (aus [`Fragestellung::frage`]):
+    /// Ziel, optimierte Größen und die Belegung als Arbeitspunkt; mit weiteren Lastfällen
+    /// steht der Lastfall [`ARBEITSPUNKT`] ohne Abweichung voran. `None` ohne Ziel.
+    ///
+    /// # Errors
+    /// [`BestesFehler`] wie [`BestesFrage::neu`] und [`BestesFrage::mit_lastfaellen`].
+    #[must_use]
+    pub fn bestes<'f, 'm>(
+        &self,
+        geprueft: &'f GepruefteFrage<'m>,
+    ) -> Option<Result<BestesFrage<'f, 'm>, BestesFehler>> {
+        let ziel = self.ziel?;
+        let bau = || {
+            let frage = BestesFrage::neu(geprueft, ziel, &self.variiert, self.belegung.clone())?;
+            if self.lastfaelle.is_empty() {
+                return Ok(frage);
+            }
+            let mut lastfaelle = Vec::with_capacity(self.lastfaelle.len() + 1);
+            lastfaelle.push(Lastfall::neu(ARBEITSPUNKT, Vec::new()));
+            lastfaelle.extend(self.lastfaelle.iter().cloned());
+            frage.mit_lastfaellen(lastfaelle)
+        };
+        Some(bau())
+    }
+}
+
+/// Eine Frage, wie sie im Text des Modells steht ([`Modell::fragen`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GespeicherteFrage {
+    name: String,
+    beschreibung: Option<String>,
+    fundort: Fundort,
+    eintraege: Vec<Frageeintrag>,
+    hindernisse: Vec<Hinweis>,
+    stellung: Fragestellung,
+}
+
+impl GespeicherteFrage {
+    /// Der Name, wie er im Text steht; unter den Fragen der Datei eindeutig.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Die Beschreibung hinter dem Namen.
+    #[must_use]
+    pub fn beschreibung(&self) -> Option<&str> {
+        self.beschreibung.as_deref()
+    }
+
+    /// Wo die Frage steht: ihr Name und die Zeilen von `frage` bis `ende`.
+    #[must_use]
+    pub fn stelle(&self) -> &Fundort {
+        &self.fundort
+    }
+
+    /// Die Einträge, die sich auflösen ließen, in der Reihenfolge des Texts. Ein Eintrag
+    /// mit einem Hindernis fehlt hier und steht unter
+    /// [`GespeicherteFrage::hindernisse`].
+    #[must_use]
+    pub fn eintraege(&self) -> &[Frageeintrag] {
+        &self.eintraege
+    }
+
+    /// Was die Frage am Stellen hindert, je mit seiner Stelle; dieselben Hinweise stehen
+    /// in [`crate::Gelesen::hinweise`], solange die oberste Ebene keinen eigenen
+    /// Lesefehler hat.
+    #[must_use]
+    pub fn hindernisse(&self) -> &[Hinweis] {
+        &self.hindernisse
+    }
+
+    /// Ob die Frage stellbar ist: Sie hat kein Hindernis.
+    #[must_use]
+    pub fn ist_stellbar(&self) -> bool {
+        self.hindernisse.is_empty()
+    }
+
+    /// Alles zum Stellen der Frage; `None`, wenn sie nicht stellbar ist.
+    #[must_use]
+    pub fn stellung(&self) -> Option<&Fragestellung> {
+        self.ist_stellbar().then_some(&self.stellung)
+    }
+
+    /// Die Zusatzgrößen der Frage, die sich lesen ließen (auch wenn sie nicht stellbar
+    /// ist); `None` ohne Zusatzgröße.
+    #[must_use]
+    pub fn zusatzgroessen(&self) -> Option<&Zusatzgroessen> {
+        self.stellung.frage.zusatzgroessen()
+    }
+
+    /// Der Zusatzblock zu einer Kennung aus [`Frageinhalt::Zusatzblock`].
+    #[must_use]
+    pub fn zusatzblock(&self, id: ZusatzId) -> Option<&Zusatzblock> {
+        self.stellung.frage.zusatzbloecke().get(id)
+    }
+}
+
+/// Ein Paar `name = wert` als Stücke der Zeile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Paar<'a> {
+    pub(crate) ganz: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) wert: &'a str,
+}
+
+/// Ein Eintrag nach `optimiere`: die Größe und der Suchbereich `von..bis`, wie er dasteht.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Frei<'a> {
+    pub(crate) ganz: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) bereich: Option<&'a str>,
+}
+
+/// Eine Zeile des Abschnitts, zerlegt in ihre Stücke, noch ohne Modell.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Fragezeile<'a> {
+    Bekannt(Vec<Paar<'a>>),
+    Gesucht(Vec<&'a str>),
+    Nachweise(Vec<&'a str>),
+    Start(&'a str),
+    Wahl(Vec<Paar<'a>>),
+    /// Der Rest der Zeile nach `groesse`.
+    Groesse(&'a str),
+    /// Der Rest der Zeile nach `block`: `Name: Formel`.
+    Block(&'a str),
+    /// Der Kopf eines Fallblocks, einer Stufentabelle oder einer Kennlinie; seine Zeilen
+    /// folgen.
+    Tabelle(Fragewort),
+    Ziel {
+        groesse: &'a str,
+        richtung: &'a str,
+    },
+    Optimiere(Vec<Frei<'a>>),
+    Lastfall {
+        name: &'a str,
+        werte: Vec<Paar<'a>>,
+    },
+}
+
+/// Die Glieder einer Liste: an Kommas außerhalb von Klammern geteilt, ohne Leerraum am
+/// Rand, leere ausgelassen.
+pub(crate) fn glieder(text: &str) -> Vec<&str> {
+    let mut liste = Vec::new();
+    let mut tiefe = 0_usize;
+    let mut anfang = 0;
+    for (i, z) in text.char_indices() {
+        match z {
+            '(' => tiefe += 1,
+            ')' => tiefe = tiefe.saturating_sub(1),
+            ',' if tiefe == 0 => {
+                liste.push(text.get(anfang..i).unwrap_or_default().trim());
+                anfang = i + 1;
+            }
+            _ => {}
+        }
+    }
+    liste.push(text.get(anfang..).unwrap_or_default().trim());
+    liste.retain(|g| !g.is_empty());
+    liste
+}
+
+fn paare(text: &str) -> Result<Vec<Paar<'_>>, Roh<'_>> {
+    glieder(text)
+        .into_iter()
+        .map(|ganz| {
+            let unlesbar = || {
+                roh(
+                    ganz,
+                    FragenFehler::PaarUnlesbar {
+                        text: ganz.to_owned(),
+                    },
+                )
+            };
+            let (name, wert) = ganz.split_once('=').ok_or_else(unlesbar)?;
+            let (name, wert) = (name.trim(), wert.trim());
+            if name.is_empty() || wert.is_empty() {
+                return Err(unlesbar());
+            }
+            Ok(Paar { ganz, name, wert })
+        })
+        .collect()
+}
+
+/// Die Richtung eines Ziels nach ihrem Wort (`größtes` wird mitgelesen).
+pub(crate) fn zielrichtung(wort: &str) -> Option<Zielrichtung> {
+    match wort {
+        "kleinstes" => Some(Zielrichtung::Kleinstes),
+        "groesstes" | "größtes" => Some(Zielrichtung::Groesstes),
+        _ => None,
+    }
+}
+
+/// Das Wort einer Zielrichtung, wie der Kern es schreibt.
+#[must_use]
+pub(crate) fn richtungswort(richtung: Zielrichtung) -> &'static str {
+    match richtung {
+        Zielrichtung::Kleinstes => "kleinstes",
+        Zielrichtung::Groesstes => "groesstes",
+    }
+}
+
+/// Zerlegt eine Zeile des Abschnitts nach ihrem Wort; `rest` ist die Zeile dahinter ohne
+/// Kommentar und Leerraum am Rand. Geprüft wird nur die Schreibweise.
+pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_>, Roh<'_>> {
+    Ok(match wort {
+        Fragewort::Bekannt => Fragezeile::Bekannt(paare(rest)?),
+        Fragewort::Wahl => Fragezeile::Wahl(paare(rest)?),
+        Fragewort::Gesucht => Fragezeile::Gesucht(glieder(rest)),
+        Fragewort::Nachweise => Fragezeile::Nachweise(glieder(rest)),
+        Fragewort::Start => {
+            if rest.is_empty() || rest.contains([',', '=', ':']) {
+                return Err(roh(
+                    rest,
+                    FragenFehler::StartUnlesbar {
+                        text: rest.to_owned(),
+                    },
+                ));
+            }
+            Fragezeile::Start(rest)
+        }
+        Fragewort::Groesse => Fragezeile::Groesse(rest),
+        Fragewort::Block => Fragezeile::Block(rest),
+        Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie => Fragezeile::Tabelle(wort),
+        Fragewort::Ziel => {
+            let (groesse, richtung) = erstes_wort(rest);
+            if groesse.is_empty() || zielrichtung(richtung).is_none() {
+                return Err(roh(
+                    rest,
+                    FragenFehler::ZielUnlesbar {
+                        text: rest.to_owned(),
+                    },
+                ));
+            }
+            Fragezeile::Ziel { groesse, richtung }
+        }
+        Fragewort::Optimiere => Fragezeile::Optimiere(
+            glieder(rest)
+                .into_iter()
+                .map(|ganz| {
+                    let (name, bereich) = erstes_wort(ganz);
+                    Frei {
+                        ganz,
+                        name,
+                        bereich: (!bereich.is_empty()).then_some(bereich),
+                    }
+                })
+                .collect(),
+        ),
+        Fragewort::Lastfall => {
+            let (name, werte) = rest
+                .split_once(':')
+                .ok_or_else(|| roh(rest, LeseUrsache::DoppelpunktFehlt))?;
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(roh(rest, LeseUrsache::NameFehlt));
+            }
+            Fragezeile::Lastfall {
+                name,
+                werte: paare(werte)?,
+            }
+        }
+    })
+}
+
+/// Der Suchbereich `von..bis` einer optimierten Größe.
+fn lies_suchbereich(text: &str) -> Option<Suchbereich> {
+    let (von, bis) = text.split_once("..")?;
+    let von = lies_zahl(von.trim()).ok()?;
+    let bis = lies_zahl(bis.trim()).ok()?;
+    Suchbereich::neu(von, bis).ok()
+}
+
+/// Name und Beschreibung aus dem Rest der Kopfzeile `frage Name "Beschreibung"`.
+pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
+    let rest = rest.trim_start();
+    let (name, danach) = erstes_wort(rest);
+    if name.is_empty() {
+        return Err(roh(rest, LeseUrsache::NameFehlt));
+    }
+    // Der Name endet auch an einem Anführungszeichen ohne Leerraum davor.
+    let (name, danach) = match name.find('"') {
+        Some(stelle) => (
+            name.get(..stelle).unwrap_or(name),
+            rest.get(stelle..).unwrap_or_default(),
+        ),
+        None => (name, danach),
+    };
+    pruefe_groessenname(name).an(name)?;
+    let Some(text) = danach.strip_prefix('"') else {
+        if danach.is_empty() {
+            return Ok((name, None));
+        }
+        return Err(roh(
+            danach,
+            LeseUrsache::UnerwarteterText {
+                text: danach.to_owned(),
+            },
+        ));
+    };
+    let (beschreibung, uebrig) = text
+        .split_once('"')
+        .ok_or_else(|| roh(danach, LeseUrsache::BeschreibungOffen))?;
+    let uebrig = uebrig.trim();
+    if !uebrig.is_empty() {
+        return Err(roh(
+            uebrig,
+            LeseUrsache::UnerwarteterText {
+                text: uebrig.to_owned(),
+            },
+        ));
+    }
+    Ok((name, Some(beschreibung)))
+}
+
+/// Ein Abschnitt `frage`, wie er in der Datei steht, noch ungelesen.
+#[derive(Debug)]
+pub(crate) struct RohFrage<'a> {
+    /// Die Zeile `frage Name "…"`.
+    pub(crate) kopf: Zeile<'a>,
+    /// Die Zeilen zwischen Kopf und `ende`.
+    pub(crate) zeilen: Vec<Zeile<'a>>,
+    /// Zeile von `ende` (fehlt sie, die letzte Zeile des Abschnitts).
+    pub(crate) ende: usize,
+    /// Der Abschnitt hat einen Fehler in seiner Gliederung (kein `ende`, Text hinter
+    /// `ende`) und wird nicht gelesen.
+    pub(crate) kaputt: bool,
+}
+
+/// Ein Fehler eines Zusatzblocks ist ein Hindernis, wenn er am Modell liegt (ein Name
+/// fehlt oder ist vergeben), sonst ein Lesefehler.
+fn ordne(fehler: ZusatzFehler) -> Result<Fragehindernis, LeseUrsache> {
+    match fehler {
+        ZusatzFehler::Lesen(
+            LeseUrsache::UnbekannteGroesse { name }
+            | LeseUrsache::Formel {
+                fehler: FormelFehler::UnbekannteGroesse { name, .. },
+                ..
+            },
+        ) => Ok(Fragehindernis::UnbekannteGroesse { name }),
+        ZusatzFehler::Lesen(LeseUrsache::UnbekannteAuswahlzeile { auswahl, zeile }) => {
+            Ok(Fragehindernis::UnbekannteZeile { auswahl, zeile })
+        }
+        ZusatzFehler::Lesen(LeseUrsache::KeineAuswahl { name }) => {
+            Ok(Fragehindernis::UnbekannteAuswahl { name })
+        }
+        ZusatzFehler::NameImModell { name } | ZusatzFehler::GroesseImModell { name } => {
+            Ok(Fragehindernis::NameImModell { name })
+        }
+        ZusatzFehler::Lesen(ursache) => Err(ursache),
+        andere => Err(FragenFehler::Zusatz(Box::new(andere)).into()),
+    }
+}
+
+/// Der Bau einer Frage beim Lesen: was sich auflösen ließ und was sie hindert.
+struct Bau<'s, 'k, 'a, 'm> {
+    modell: &'m Modell,
+    sammler: &'s mut Sammler<'k, 'a>,
+    frage: String,
+    eintraege: Vec<Frageeintrag>,
+    hindernisse: Vec<Hinweis>,
+    zusatzgroessen: Zusatzgroessen,
+    bloecke: Vec<Zusatzblock>,
+}
+
+impl Bau<'_, '_, '_, '_> {
+    fn stelle(&self, stueck: &str) -> Stelle {
+        self.sammler.karten.stelle(stueck)
+    }
+
+    fn hindert(&mut self, stueck: &str, hindernis: Fragehindernis) {
+        let stelle = self.stelle(stueck);
+        self.hindernisse.push(Hinweis {
+            stelle,
+            ursache: Hinweisursache::Frage {
+                frage: self.frage.clone(),
+                hindernis,
+            },
+        });
+    }
+
+    fn eintrag(&mut self, inhalt: Frageinhalt, ganz: &str, name: &str, wert: Option<&str>) {
+        let eintrag = Frageeintrag {
+            inhalt,
+            stelle: self.stelle(ganz),
+            name: self.stelle(name),
+            wert: wert.map(|w| self.stelle(w)),
+        };
+        self.eintraege.push(eintrag);
+    }
+
+    /// Die Größe des Modells oder Zusatzgröße der Frage mit diesem Namen; sonst ein
+    /// Hindernis am Namen.
+    fn groesse(&mut self, name: &str) -> Option<GroesseId> {
+        let gefunden = self
+            .modell
+            .groesse_id(name)
+            .or_else(|| self.zusatzgroessen.id(name));
+        if gefunden.is_none() {
+            let hindernis = if self.modell.auswahl_id(name).is_some() {
+                Fragehindernis::AuswahlStattGroesse {
+                    name: name.to_owned(),
+                }
+            } else {
+                Fragehindernis::UnbekannteGroesse {
+                    name: name.to_owned(),
+                }
+            };
+            self.hindert(name, hindernis);
+        }
+        gefunden
+    }
+
+    /// Größe und Zahl eines Paars `Größe = Wert`. Ein Wert, der keine Zahl ist, ist ein
+    /// Lesefehler.
+    fn wertpaar(&mut self, paar: &Paar<'_>) -> Result<Option<(GroesseId, f64)>, Abbruch> {
+        let Ok(wert) = lies_zahl(paar.wert) else {
+            self.sammler.melde(roh(
+                paar.wert,
+                FragenFehler::KeineZahl {
+                    groesse: paar.name.to_owned(),
+                    text: paar.wert.to_owned(),
+                },
+            ))?;
+            return Ok(None);
+        };
+        Ok(self.groesse(paar.name).map(|g| (g, wert)))
+    }
+
+    fn zusatzgroesse(&mut self, zeile: &Zeile<'_>) -> Result<(), Abbruch> {
+        let (groesse, teile) = match lies_groesse_teile(zeile.rest) {
+            Ok(gelesen) => gelesen,
+            Err(fehler) => return self.sammler.melde(fehler),
+        };
+        match self.zusatzgroessen.dazu(self.modell, groesse) {
+            Ok(id) => self.eintrag(Frageinhalt::Zusatzgroesse(id), zeile.ganz, teile.name, None),
+            Err(fehler) => match ordne(fehler) {
+                Ok(hindernis) => self.hindert(teile.name, hindernis),
+                Err(ursache) => self.sammler.melde(roh(teile.name, ursache))?,
+            },
+        }
+        Ok(())
+    }
+
+    /// Liest einen Zusatzblock aus `text` (eine Zeile `Name: Formel` oder ein Kopf mit
+    /// seinen Zeilen); `kopf` ist seine erste Zeile in der Datei, `name` sein Name dort.
+    fn zusatzblock(&mut self, text: &str, kopf: &Zeile<'_>, name: &str) -> Result<(), Abbruch> {
+        match Zusatzblock::lies_mit_stueck(self.modell, &self.zusatzgroessen, text) {
+            Ok(block) => {
+                if self.bloecke.iter().any(|b| b.name() == block.name()) {
+                    let fehler = ZusatzFehler::Doppelt {
+                        name: block.name().to_owned(),
+                    };
+                    return self
+                        .sammler
+                        .melde(roh(name, FragenFehler::Zusatz(Box::new(fehler))));
+                }
+                if let Some(id) = ZusatzId::aus_nummer(self.bloecke.len()) {
+                    self.eintrag(Frageinhalt::Zusatzblock(id), kopf.ganz, name, None);
+                }
+                self.bloecke.push(block);
+            }
+            Err((fehler, stueck)) => {
+                // Das Stück eines Blocks aus mehreren Zeilen liegt im zusammengesetzten
+                // Text, nicht in der Datei: Dann trägt der Name die Stelle.
+                let stueck = stueck
+                    .filter(|s| !s.is_empty() && std::ptr::eq(text, kopf.rest))
+                    .unwrap_or(name);
+                match ordne(fehler) {
+                    Ok(hindernis) => self.hindert(stueck, hindernis),
+                    Err(ursache) => self.sammler.melde(roh(stueck, ursache))?,
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Was die Zeilen einer Frage ohne Zusatzgrößen und Zusatzblöcke ergeben.
+#[derive(Default)]
+struct Angaben<'a> {
+    bekannt: Vec<(GroesseId, f64)>,
+    gesucht: Vec<(GroesseId, &'a str)>,
+    nachweise: Vec<Blockkennung>,
+    start: Option<usize>,
+    start_gesehen: bool,
+    wahlen: Vec<(AuswahlId, usize)>,
+    ziel: Option<(Ziel, &'a str)>,
+    ziel_gesehen: bool,
+    variiert: Vec<(Variiert, &'a str)>,
+    lastfaelle: Vec<Lastfall>,
+    /// Das Wort der ersten Zeile `optimiere` und der ersten Zeile `lastfall`.
+    erste_optimiere: Option<&'a str>,
+    erster_lastfall: Option<&'a str>,
+}
+
+impl<'a> Bau<'_, '_, '_, '_> {
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
+    fn angabe(
+        &mut self,
+        zeile: &Zeile<'a>,
+        gelesen: Fragezeile<'a>,
+        a: &mut Angaben<'a>,
+    ) -> Result<(), Abbruch> {
+        match gelesen {
+            Fragezeile::Groesse(_) | Fragezeile::Block(_) | Fragezeile::Tabelle(_) => {}
+            Fragezeile::Bekannt(paare) => {
+                for paar in paare {
+                    let Some((groesse, wert)) = self.wertpaar(&paar)? else {
+                        continue;
+                    };
+                    if a.bekannt.iter().any(|(g, _)| *g == groesse) {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::Doppelt {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    a.bekannt.push((groesse, wert));
+                    self.eintrag(
+                        Frageinhalt::Bekannt { groesse, wert },
+                        paar.ganz,
+                        paar.name,
+                        Some(paar.wert),
+                    );
+                }
+            }
+            Fragezeile::Gesucht(namen) => {
+                for name in namen {
+                    let Some(groesse) = self.groesse(name) else {
+                        continue;
+                    };
+                    if a.gesucht.iter().all(|(g, _)| *g != groesse) {
+                        a.gesucht.push((groesse, name));
+                        self.eintrag(Frageinhalt::Gesucht(groesse), name, name, None);
+                    }
+                }
+            }
+            Fragezeile::Nachweise(namen) => {
+                for name in namen {
+                    let gemeint = gefaltet(name);
+                    let eigener = self
+                        .bloecke
+                        .iter()
+                        .position(|b| b.name() == gemeint.as_ref());
+                    let kennung = if let Some(platz) = eigener {
+                        let ungleichung =
+                            self.bloecke.get(platz).is_some_and(|b| !b.ist_gleichung());
+                        ZusatzId::aus_nummer(platz)
+                            .map(|id| (Blockkennung::Zusatz(id), ungleichung))
+                    } else {
+                        self.modell.block_id(name).map(|id| {
+                            let ungleichung = self
+                                .modell
+                                .block(id)
+                                .is_some_and(|b| matches!(b.inhalt(), Inhalt::Ungleichung { .. }));
+                            (Blockkennung::Modell(id), ungleichung)
+                        })
+                    };
+                    match kennung {
+                        None => self.hindert(
+                            name,
+                            Fragehindernis::UnbekannterNachweis {
+                                name: name.to_owned(),
+                            },
+                        ),
+                        Some((_, false)) => self.hindert(
+                            name,
+                            Fragehindernis::KeinNachweis {
+                                name: name.to_owned(),
+                            },
+                        ),
+                        Some((kennung, true)) => {
+                            if !a.nachweise.contains(&kennung) {
+                                a.nachweise.push(kennung);
+                                self.eintrag(Frageinhalt::Nachweis(kennung), name, name, None);
+                            }
+                        }
+                    }
+                }
+            }
+            Fragezeile::Start(name) => {
+                if std::mem::replace(&mut a.start_gesehen, true) {
+                    return self
+                        .sammler
+                        .melde(roh(zeile.wort, FragenFehler::ZweiterStart));
+                }
+                let gemeint = gefaltet(name);
+                let platz = self
+                    .modell
+                    .punkte()
+                    .iter()
+                    .position(|p| p.name() == gemeint.as_ref());
+                match platz {
+                    Some(platz) => {
+                        a.start = Some(platz);
+                        self.eintrag(Frageinhalt::Start(platz), name, name, None);
+                    }
+                    None => self.hindert(
+                        name,
+                        Fragehindernis::UnbekannterPunkt {
+                            name: name.to_owned(),
+                        },
+                    ),
+                }
+            }
+            Fragezeile::Wahl(paare) => {
+                for paar in paare {
+                    let Some(auswahl) = self.modell.auswahl_id(paar.name) else {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::UnbekannteAuswahl {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    };
+                    let Some(nummer) = self
+                        .modell
+                        .auswahl(auswahl)
+                        .and_then(|a| a.zeile(paar.wert))
+                    else {
+                        self.hindert(
+                            paar.wert,
+                            Fragehindernis::UnbekannteZeile {
+                                auswahl: paar.name.to_owned(),
+                                zeile: paar.wert.to_owned(),
+                            },
+                        );
+                        continue;
+                    };
+                    if a.wahlen.iter().any(|(w, _)| *w == auswahl) {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::Doppelt {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    a.wahlen.push((auswahl, nummer));
+                    self.eintrag(
+                        Frageinhalt::Wahl {
+                            auswahl,
+                            zeile: nummer,
+                        },
+                        paar.ganz,
+                        paar.name,
+                        Some(paar.wert),
+                    );
+                }
+            }
+            Fragezeile::Ziel { groesse, richtung } => {
+                if std::mem::replace(&mut a.ziel_gesehen, true) {
+                    return self
+                        .sammler
+                        .melde(roh(zeile.wort, FragenFehler::ZweitesZiel));
+                }
+                let (Some(id), Some(wohin)) = (self.groesse(groesse), zielrichtung(richtung))
+                else {
+                    return Ok(());
+                };
+                let ziel = Ziel {
+                    groesse: id,
+                    richtung: wohin,
+                };
+                a.ziel = Some((ziel, groesse));
+                self.eintrag(Frageinhalt::Ziel(ziel), zeile.rest, groesse, Some(richtung));
+            }
+            Fragezeile::Optimiere(freie) => {
+                if a.erste_optimiere.is_none() {
+                    a.erste_optimiere = Some(zeile.wort);
+                }
+                for frei in freie {
+                    let suchbereich = match frei.bereich {
+                        None => None,
+                        Some(text) => {
+                            let Some(bereich) = lies_suchbereich(text) else {
+                                self.sammler.melde(roh(
+                                    frei.ganz,
+                                    FragenFehler::SuchbereichUnlesbar {
+                                        text: frei.ganz.to_owned(),
+                                    },
+                                ))?;
+                                continue;
+                            };
+                            Some(bereich)
+                        }
+                    };
+                    let Some(groesse) = self.groesse(frei.name) else {
+                        continue;
+                    };
+                    if a.variiert.iter().any(|(v, _)| v.groesse == groesse) {
+                        self.hindert(
+                            frei.name,
+                            Fragehindernis::Doppelt {
+                                name: frei.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    let variiert = Variiert {
+                        groesse,
+                        suchbereich,
+                    };
+                    a.variiert.push((variiert, frei.name));
+                    self.eintrag(
+                        Frageinhalt::Optimiert(variiert),
+                        frei.ganz,
+                        frei.name,
+                        frei.bereich,
+                    );
+                }
+            }
+            Fragezeile::Lastfall { name, werte } => {
+                if a.erster_lastfall.is_none() {
+                    a.erster_lastfall = Some(zeile.wort);
+                }
+                let arbeitspunkt = gefaltet(name) == ARBEITSPUNKT;
+                if arbeitspunkt {
+                    self.hindert(
+                        name,
+                        Fragehindernis::LastfallArbeitspunkt {
+                            name: name.to_owned(),
+                        },
+                    );
+                }
+                // Zeilen desselben Namens hängen sich aneinander.
+                let platz = a
+                    .lastfaelle
+                    .iter()
+                    .position(|l| gefaltet(&l.name) == gefaltet(name))
+                    .unwrap_or(a.lastfaelle.len());
+                let mut gelesen: Vec<(GroesseId, f64)> = a
+                    .lastfaelle
+                    .get(platz)
+                    .map(|l| l.werte.clone())
+                    .unwrap_or_default();
+                for paar in werte {
+                    let Some((groesse, wert)) = self.wertpaar(&paar)? else {
+                        continue;
+                    };
+                    if gelesen.iter().any(|(g, _)| *g == groesse) {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::Doppelt {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    gelesen.push((groesse, wert));
+                    if !arbeitspunkt {
+                        self.eintrag(
+                            Frageinhalt::Lastfallwert {
+                                lastfall: platz,
+                                groesse,
+                                wert,
+                            },
+                            paar.ganz,
+                            paar.name,
+                            Some(paar.wert),
+                        );
+                    }
+                }
+                if arbeitspunkt {
+                    return Ok(());
+                }
+                match a.lastfaelle.get_mut(platz) {
+                    Some(lastfall) => lastfall.werte = gelesen,
+                    None => a.lastfaelle.push(Lastfall::neu(name, gelesen)),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Was die Angaben einander widersprechen.
+    fn widersprueche(&mut self, a: &Angaben<'a>) {
+        for (groesse, name) in &a.gesucht {
+            if a.bekannt.iter().any(|(g, _)| g == groesse) {
+                self.hindert(
+                    name,
+                    Fragehindernis::BekanntUndGesucht {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
+        }
+        for (variiert, name) in &a.variiert {
+            if a.gesucht.iter().any(|(g, _)| *g == variiert.groesse) {
+                self.hindert(
+                    name,
+                    Fragehindernis::OptimiertUndGesucht {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
+        }
+        match &a.ziel {
+            Some((ziel, name)) => {
+                if a.gesucht.iter().all(|(g, _)| *g != ziel.groesse) {
+                    self.hindert(
+                        name,
+                        Fragehindernis::ZielNichtGesucht {
+                            name: (*name).to_owned(),
+                        },
+                    );
+                }
+            }
+            // Ein Ziel mit Hindernis ist schon vermerkt.
+            None if a.ziel_gesehen => {}
+            None => {
+                for (stueck, wort) in [
+                    (a.erste_optimiere, Fragewort::Optimiere),
+                    (a.erster_lastfall, Fragewort::Lastfall),
+                ] {
+                    if let Some(stueck) = stueck {
+                        self.hindert(stueck, Fragehindernis::OhneZiel { wort });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Liest eine Frage. `None`, wenn sie einen Lesefehler hat.
+#[expect(
+    clippy::too_many_lines,
+    reason = "drei Durchgänge über die Zeilen der Frage"
+)]
+fn lies_frage(
+    roh_frage: &RohFrage<'_>,
+    name: &str,
+    beschreibung: Option<&str>,
+    modell: &Modell,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<Option<GespeicherteFrage>, Abbruch> {
+    let vorher = sammler.anzahl();
+    // Die Zeilen nach ihrem Wort; ein Kopf nimmt seine Zeilen mit.
+    let mut zeilen: Vec<(&Zeile<'_>, Fragezeile<'_>, &[Zeile<'_>])> = Vec::new();
+    let mut naechste = 0;
+    while let Some(zeile) = roh_frage.zeilen.get(naechste) {
+        naechste += 1;
+        let Some(wort) = Fragewort::von(zeile.wort) else {
+            let ursache = if Fallzeile::von(zeile.wort).is_some() {
+                LeseUrsache::FallzeileOhneBlock {
+                    wort: zeile.wort.to_owned(),
+                }
+            } else if ist_stuetzpunkt(zeile.wort) {
+                LeseUrsache::StuetzpunktOhneKennlinie {
+                    text: zeile.ganz.to_owned(),
+                }
+            } else {
+                FragenFehler::UnbekanntesWort {
+                    wort: zeile.wort.to_owned(),
+                }
+                .into()
+            };
+            let stueck = if ist_stuetzpunkt(zeile.wort) {
+                zeile.ganz
+            } else {
+                zeile.wort
+            };
+            sammler.melde(roh(stueck, ursache))?;
+            continue;
+        };
+        let anfang = naechste;
+        while roh_frage
+            .zeilen
+            .get(naechste)
+            .is_some_and(|z| wort.nimmt(z.wort))
+        {
+            naechste += 1;
+        }
+        let darunter = roh_frage.zeilen.get(anfang..naechste).unwrap_or_default();
+        match zerlege_zeile(wort, zeile.rest) {
+            Ok(gelesen) => zeilen.push((zeile, gelesen, darunter)),
+            Err(fehler) => sammler.melde(fehler)?,
+        }
+    }
+    let mut bau = Bau {
+        modell,
+        sammler,
+        frage: name.to_owned(),
+        eintraege: Vec::new(),
+        hindernisse: Vec::new(),
+        zusatzgroessen: Zusatzgroessen::neu(modell),
+        bloecke: Vec::new(),
+    };
+    // Erst die Zusatzgrößen, dann die Zusatzblöcke, die sie nennen dürfen, dann der Rest:
+    // Die Reihenfolge der Zeilen ist frei.
+    for (zeile, gelesen, _) in &zeilen {
+        if let Fragezeile::Groesse(_) = gelesen {
+            bau.zusatzgroesse(zeile)?;
+        }
+    }
+    for (zeile, gelesen, darunter) in &zeilen {
+        let name_im_kopf = zeile
+            .rest
+            .split_once(':')
+            .map_or(zeile.rest, |(n, _)| n)
+            .trim();
+        match gelesen {
+            Fragezeile::Block(text) => bau.zusatzblock(text, zeile, name_im_kopf)?,
+            Fragezeile::Tabelle(_) => {
+                let mut text = zeile.ganz.to_owned();
+                for z in *darunter {
+                    text.push('\n');
+                    text.push_str(z.ganz);
+                }
+                bau.zusatzblock(&text, zeile, name_im_kopf)?;
+            }
+            _ => {}
+        }
+    }
+    let mut angaben = Angaben::default();
+    for (zeile, gelesen, _) in zeilen {
+        bau.angabe(zeile, gelesen, &mut angaben)?;
+    }
+    bau.widersprueche(&angaben);
+    let Bau {
+        sammler,
+        mut eintraege,
+        mut hindernisse,
+        zusatzgroessen,
+        bloecke,
+        ..
+    } = bau;
+    // Eine optimierte Größe ist bekannt, auch ohne Wert: Sie startet dann aus dem Raster.
+    let mut bekannt: Vec<GroesseId> = angaben.bekannt.iter().map(|(g, _)| *g).collect();
+    if angaben.ziel.is_some() {
+        for (variiert, _) in &angaben.variiert {
+            if !bekannt.contains(&variiert.groesse) {
+                bekannt.push(variiert.groesse);
+            }
+        }
+    }
+    let gesucht = angaben.gesucht.iter().map(|(g, _)| *g).collect();
+    let mut frage = Frage::neu(bekannt, gesucht);
+    if !zusatzgroessen.is_empty() {
+        frage = frage.mit_zusatzgroessen(zusatzgroessen);
+    }
+    let frage = match frage.mit_zusatzbloecken(bloecke) {
+        Ok(frage) => frage,
+        Err(fehler) => {
+            sammler.melde(roh(
+                roh_frage.kopf.wort,
+                FragenFehler::Zusatz(Box::new(fehler)),
+            ))?;
+            return Ok(None);
+        }
+    };
+    let mut frage = frage.mit_nachweisen(angaben.nachweise);
+    let start = angaben.start.and_then(|platz| modell.punkte().get(platz));
+    let mut belegung = start.map_or_else(Belegung::neu, Belegung::aus_punkt);
+    if let Some(punkt) = start {
+        frage = frage.mit_bezug(punkt);
+    }
+    for (groesse, wert) in &angaben.bekannt {
+        belegung.setze(*groesse, *wert);
+    }
+    for (auswahl, zeile) in &angaben.wahlen {
+        belegung.waehle(*auswahl, *zeile);
+    }
+    if sammler.anzahl() > vorher {
+        return Ok(None);
+    }
+    eintraege.sort_by_key(|e| e.stelle);
+    hindernisse.sort_by_key(|h| h.stelle);
+    Ok(Some(GespeicherteFrage {
+        name: name.to_owned(),
+        beschreibung: beschreibung.map(str::to_owned),
+        fundort: Fundort {
+            name: sammler.karten.stelle(name),
+            zeilen: Spanne {
+                erste: roh_frage.kopf.nummer,
+                letzte: roh_frage.ende.max(roh_frage.kopf.nummer),
+            },
+            teile: Box::default(),
+        },
+        eintraege,
+        hindernisse,
+        stellung: Fragestellung {
+            frage,
+            belegung,
+            ziel: angaben.ziel.map(|(z, _)| z),
+            variiert: angaben.variiert.iter().map(|(v, _)| *v).collect(),
+            lastfaelle: angaben.lastfaelle,
+        },
+    }))
+}
+
+/// Liest die Fragen der obersten Ebene gegen das fertige Modell. Mit `hinweise` gehen die
+/// Hindernisse auch an den Sammler (ohne: Die Ebene hat eigene Fehler, Elemente können
+/// deshalb fehlen; die Hindernisse stehen dann nur an der Frage).
+pub(crate) fn lies_fragen(
+    fragen: &[RohFrage<'_>],
+    modell: &Modell,
+    hinweise: bool,
+    sammler: &mut Sammler<'_, '_>,
+) -> Result<Vec<GespeicherteFrage>, Abbruch> {
+    let mut gelesen: Vec<GespeicherteFrage> = Vec::with_capacity(fragen.len());
+    let mut namen: Vec<String> = Vec::with_capacity(fragen.len());
+    for roh_frage in fragen {
+        let (name, beschreibung) = match lies_kopf(roh_frage.kopf.rest) {
+            Ok(kopf) => kopf,
+            Err(fehler) => {
+                let stueck = if fehler.stueck.is_empty() {
+                    roh_frage.kopf.ganz
+                } else {
+                    fehler.stueck
+                };
+                sammler.melde(roh(stueck, fehler.ursache))?;
+                continue;
+            }
+        };
+        let gemeint = gefaltet(name).into_owned();
+        if namen.contains(&gemeint) {
+            sammler.melde(roh(
+                name,
+                FragenFehler::Doppelt {
+                    name: name.to_owned(),
+                },
+            ))?;
+            continue;
+        }
+        namen.push(gemeint);
+        if roh_frage.kaputt {
+            continue;
+        }
+        let Some(frage) = lies_frage(roh_frage, name, beschreibung, modell, sammler)? else {
+            continue;
+        };
+        if hinweise {
+            for hinweis in &frage.hindernisse {
+                sammler.hinweis(hinweis.clone());
+            }
+        }
+        gelesen.push(frage);
+    }
+    Ok(gelesen)
+}
+
+/// Eine Frage als Entwurf: Namen und Werte als Text, wie sie im Abschnitt stehen (sollen).
+/// Das sind dieselben Angaben, die sonst die Adresse des Browsers trägt.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Frageentwurf {
+    /// Name der Frage.
+    pub name: String,
+    /// Beschreibung hinter dem Namen.
+    pub beschreibung: Option<String>,
+    /// Bekannte Größen (Name oder Pfad) mit ihrem Wert als Text, so wie er im Text stehen
+    /// soll (`50e3` bleibt `50e3`).
+    pub bekannt: Vec<(String, String)>,
+    /// Gesuchte Größen.
+    pub gesucht: Vec<String>,
+    /// Ungleichungen des Modells oder dieser Frage, die als Nachweise gelten.
+    pub nachweise: Vec<String>,
+    /// Der Startpunkt.
+    pub start: Option<String>,
+    /// Gewählte Zeilen: Auswahl und Zeile.
+    pub wahlen: Vec<(String, String)>,
+    /// Zusatzgrößen wie eine `groesse`-Zeile ohne das Schlüsselwort, etwa
+    /// `vol [m^3] 1e-6..1 "Bauvolumen"`.
+    pub zusatzgroessen: Vec<String>,
+    /// Zusatzblöcke wie in der Adresse: `Name: Formel` für eine Zeile `block`, oder der
+    /// ganze Text eines Fallblocks, einer Stufentabelle oder einer Kennlinie mit
+    /// Schlüsselwort und den Zeilen darunter.
+    pub zusatzbloecke: Vec<String>,
+    /// Das Ziel: Größe und Richtung.
+    pub ziel: Option<(String, Zielrichtung)>,
+    /// Optimierte Größen, wahlweise mit Suchbereich als Text (untere, obere Grenze).
+    pub optimiert: Vec<(String, Option<(String, String)>)>,
+    /// Weitere Lastfälle: Name und abweichende Werte.
+    pub lastfaelle: Vec<(String, Vec<(String, String)>)>,
+}
+
+/// Ob ein Zusatzblock als Text mit einem Kopf `faelle`, `stufen` oder `kennlinie` beginnt.
+fn tabellenwort(text: &str) -> Option<Fragewort> {
+    Fragewort::von(erstes_wort(text).0).filter(|w| {
+        matches!(
+            w,
+            Fragewort::Faelle | Fragewort::Stufen | Fragewort::Kennlinie
+        )
+    })
+}
+
+/// Eine Zeile eines Entwurfs: ihr Wort, der Rest und die Zeilen darunter.
+type Entwurfszeile = (Fragewort, String, Vec<String>);
+
+/// Hängt eine Liste als Zeilen des Worts an; eine lange Liste verteilt sich auf mehrere
+/// Zeilen, jede mit `vorspann` vor ihren Gliedern. Ohne Glied keine Zeile.
+fn haenge_liste(
+    zeilen: &mut Vec<Entwurfszeile>,
+    wort: Fragewort,
+    vorspann: &str,
+    glieder: Vec<String>,
+) {
+    let mut zeile = String::new();
+    for glied in glieder {
+        if !zeile.is_empty() && zeile.len() + glied.len() > ZEILENLAENGE {
+            zeilen.push((wort, format!("{vorspann}{zeile}"), Vec::new()));
+            zeile.clear();
+        }
+        if !zeile.is_empty() {
+            zeile.push_str(", ");
+        }
+        zeile.push_str(&glied);
+    }
+    if !zeile.is_empty() {
+        zeilen.push((wort, format!("{vorspann}{zeile}"), Vec::new()));
+    }
+}
+
+impl Frageentwurf {
+    /// Alle Texte des Entwurfs, die in einer Zeile stehen müssen.
+    pub(crate) fn einzeilige(&self) -> Vec<&str> {
+        fn paare(liste: &[(String, String)]) -> impl Iterator<Item = &str> {
+            liste.iter().flat_map(|(a, b)| [a.as_str(), b.as_str()])
+        }
+        let mut texte: Vec<&str> = vec![self.name.as_str()];
+        texte.extend(self.beschreibung.as_deref());
+        texte.extend(paare(&self.bekannt));
+        texte.extend(self.gesucht.iter().map(String::as_str));
+        texte.extend(self.nachweise.iter().map(String::as_str));
+        texte.extend(self.start.as_deref());
+        texte.extend(paare(&self.wahlen));
+        texte.extend(self.zusatzgroessen.iter().map(String::as_str));
+        texte.extend(self.ziel.iter().map(|(g, _)| g.as_str()));
+        for (groesse, bereich) in &self.optimiert {
+            texte.push(groesse);
+            if let Some((von, bis)) = bereich {
+                texte.push(von);
+                texte.push(bis);
+            }
+        }
+        for (name, werte) in &self.lastfaelle {
+            texte.push(name);
+            texte.extend(paare(werte));
+        }
+        texte
+    }
+
+    /// Der kanonische Text des Abschnitts von `frage` bis `ende`, so wie der Formatierer
+    /// ihn schreibt: die Wörter in einer Spalte, lange Listen auf mehrere Zeilen desselben
+    /// Worts verteilt. Jede Zeile endet mit `zeilenende`.
+    #[must_use]
+    #[expect(clippy::too_many_lines, reason = "eine Liste je Wort der Frage")]
+    pub fn text(&self, zeilenende: &str) -> String {
+        let mut zeilen: Vec<Entwurfszeile> = Vec::new();
+        let paar = |(name, wert): &(String, String)| format!("{} = {}", name.trim(), wert.trim());
+        let namen = |liste: &[String]| liste.iter().map(|n| n.trim().to_owned()).collect();
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Bekannt,
+            "",
+            self.bekannt.iter().map(paar).collect(),
+        );
+        haenge_liste(&mut zeilen, Fragewort::Gesucht, "", namen(&self.gesucht));
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Nachweise,
+            "",
+            namen(&self.nachweise),
+        );
+        if let Some(start) = &self.start {
+            zeilen.push((Fragewort::Start, start.trim().to_owned(), Vec::new()));
+        }
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Wahl,
+            "",
+            self.wahlen.iter().map(paar).collect(),
+        );
+        for groesse in &self.zusatzgroessen {
+            zeilen.push((Fragewort::Groesse, groesse.trim().to_owned(), Vec::new()));
+        }
+        for block in &self.zusatzbloecke {
+            match tabellenwort(block) {
+                Some(wort) => {
+                    let mut teile = block.lines().map(str::trim).filter(|z| !z.is_empty());
+                    let kopf = teile.next().map(|k| erstes_wort(k).1).unwrap_or_default();
+                    zeilen.push((wort, kopf.to_owned(), teile.map(str::to_owned).collect()));
+                }
+                None => zeilen.push((Fragewort::Block, block.trim().to_owned(), Vec::new())),
+            }
+        }
+        if let Some((groesse, richtung)) = &self.ziel {
+            zeilen.push((
+                Fragewort::Ziel,
+                format!("{} {}", groesse.trim(), richtungswort(*richtung)),
+                Vec::new(),
+            ));
+        }
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Optimiere,
+            "",
+            self.optimiert
+                .iter()
+                .map(|(groesse, bereich)| match bereich {
+                    Some((von, bis)) => {
+                        format!("{} {}..{}", groesse.trim(), von.trim(), bis.trim())
+                    }
+                    None => groesse.trim().to_owned(),
+                })
+                .collect(),
+        );
+        for (name, werte) in &self.lastfaelle {
+            let vorspann = format!("{}: ", name.trim());
+            if werte.is_empty() {
+                zeilen.push((
+                    Fragewort::Lastfall,
+                    vorspann.trim_end().to_owned(),
+                    Vec::new(),
+                ));
+            } else {
+                haenge_liste(
+                    &mut zeilen,
+                    Fragewort::Lastfall,
+                    &vorspann,
+                    werte.iter().map(paar).collect(),
+                );
+            }
+        }
+        let breite = zeilen
+            .iter()
+            .map(|(wort, _, _)| wort.wort().len())
+            .max()
+            .unwrap_or(0);
+        let mut text = format!("{FRAGE} {}", self.name.trim());
+        if let Some(beschreibung) = &self.beschreibung {
+            text.push_str(" \"");
+            text.push_str(beschreibung);
+            text.push('"');
+        }
+        text.push_str(zeilenende);
+        for (wort, rest, darunter) in zeilen {
+            let zeile = format!("{EINRUECKUNG}{:<breite$} {rest}", wort.wort());
+            text.push_str(zeile.trim_end());
+            text.push_str(zeilenende);
+            for zeile in darunter {
+                text.push_str(EINRUECKUNG);
+                text.push_str(EINRUECKUNG);
+                text.push_str(&zeile);
+                text.push_str(zeilenende);
+            }
+        }
+        text.push_str("ende");
+        text.push_str(zeilenende);
+        text
+    }
+
+    /// Der Entwurf aus dem Text eines Abschnitts (von `frage` bis `ende`, mit Kommentaren
+    /// und Leerzeilen dazwischen). `None`, wenn sich der Kopf oder eine Zeile nicht
+    /// zerlegen lässt. Gelesen wird ohne Modell: Ob es die Namen gibt, spielt keine Rolle.
+    #[must_use]
+    pub fn aus_text(text: &str) -> Option<Self> {
+        let mut zeilen = text
+            .lines()
+            .map(|z| crate::lesen::ohne_kommentar(z).trim())
+            .filter(|z| !z.is_empty())
+            .peekable();
+        let (wort, rest) = erstes_wort(zeilen.next()?);
+        if normalform(wort) != FRAGE {
+            return None;
+        }
+        let (name, beschreibung) = lies_kopf(rest).ok()?;
+        let mut entwurf = Self {
+            name: name.to_owned(),
+            beschreibung: beschreibung.map(str::to_owned),
+            ..Self::default()
+        };
+        let text_paare = |paare: Vec<Paar<'_>>| -> Vec<(String, String)> {
+            paare
+                .into_iter()
+                .map(|p| (p.name.to_owned(), p.wert.to_owned()))
+                .collect()
+        };
+        while let Some(zeile) = zeilen.next() {
+            let (wort, rest) = erstes_wort(zeile);
+            if normalform(wort) == "ende" {
+                break;
+            }
+            let wort = Fragewort::von(wort)?;
+            match zerlege_zeile(wort, rest).ok()? {
+                Fragezeile::Bekannt(paare) => entwurf.bekannt.extend(text_paare(paare)),
+                Fragezeile::Wahl(paare) => entwurf.wahlen.extend(text_paare(paare)),
+                Fragezeile::Gesucht(namen) => {
+                    entwurf.gesucht.extend(namen.into_iter().map(str::to_owned));
+                }
+                Fragezeile::Nachweise(namen) => {
+                    entwurf
+                        .nachweise
+                        .extend(namen.into_iter().map(str::to_owned));
+                }
+                Fragezeile::Start(name) => entwurf.start = Some(name.to_owned()),
+                Fragezeile::Groesse(rest) => entwurf.zusatzgroessen.push(rest.to_owned()),
+                Fragezeile::Block(rest) => entwurf.zusatzbloecke.push(rest.to_owned()),
+                Fragezeile::Tabelle(wort) => {
+                    let mut block = format!("{} {rest}", wort.wort());
+                    while let Some(darunter) = zeilen.next_if(|z| wort.nimmt(erstes_wort(z).0)) {
+                        block.push('\n');
+                        block.push_str(darunter);
+                    }
+                    entwurf.zusatzbloecke.push(block);
+                }
+                Fragezeile::Ziel { groesse, richtung } => {
+                    entwurf.ziel = Some((groesse.to_owned(), zielrichtung(richtung)?));
+                }
+                Fragezeile::Optimiere(freie) => {
+                    for frei in freie {
+                        let bereich = match frei.bereich {
+                            Some(text) => {
+                                let (von, bis) = text.split_once("..")?;
+                                Some((von.trim().to_owned(), bis.trim().to_owned()))
+                            }
+                            None => None,
+                        };
+                        entwurf.optimiert.push((frei.name.to_owned(), bereich));
+                    }
+                }
+                Fragezeile::Lastfall { name, werte } => {
+                    let werte = text_paare(werte);
+                    // Ein umbrochener Lastfall: Die Zeilen desselben Namens hängen sich an.
+                    match entwurf
+                        .lastfaelle
+                        .iter_mut()
+                        .find(|(n, _)| gefaltet(n) == gefaltet(name))
+                    {
+                        Some((_, bisher)) => bisher.extend(werte),
+                        None => entwurf.lastfaelle.push((name.to_owned(), werte)),
+                    }
+                }
+            }
+        }
+        Some(entwurf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glieder_an_kommas_ausserhalb_von_klammern() {
+        assert_eq!(glieder("a = max(1, 2), b=3,, "), ["a = max(1, 2)", "b=3"]);
+        assert!(glieder("  ").is_empty());
+    }
+
+    #[test]
+    fn zeilen_zerlegen() {
+        let z = zerlege_zeile(Fragewort::Optimiere, "b 0.03..0.1, h").unwrap();
+        let Fragezeile::Optimiere(freie) = z else {
+            panic!("optimiere")
+        };
+        assert_eq!(freie[0].name, "b");
+        assert_eq!(freie[0].bereich, Some("0.03..0.1"));
+        assert_eq!(freie[1].bereich, None);
+        assert!(zerlege_zeile(Fragewort::Ziel, "vol kleiner").is_err());
+        assert!(zerlege_zeile(Fragewort::Bekannt, "S 50e3").is_err());
+        assert!(zerlege_zeile(Fragewort::Lastfall, "schwer S = 1").is_err());
+        assert!(zerlege_zeile(Fragewort::Start, "A, B").is_err());
+    }
+
+    #[test]
+    fn kopf_mit_und_ohne_beschreibung() {
+        assert_eq!(lies_kopf("A").unwrap(), ("A", None));
+        assert_eq!(lies_kopf("A \"x # y\"").unwrap(), ("A", Some("x # y")));
+        assert_eq!(lies_kopf("A\"x\"").unwrap(), ("A", Some("x")));
+        assert!(lies_kopf("A b").is_err());
+        assert!(lies_kopf("A \"x").is_err());
+        assert!(lies_kopf("").is_err());
+    }
+}

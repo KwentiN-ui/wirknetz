@@ -25,6 +25,7 @@ use std::sync::Arc;
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::Sicht;
 use crate::bild::{BILD, BildFehler, RohBild};
+use crate::frage::{FRAGE, FragenFehler, RohFrage};
 use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
 use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, normalform, roh};
 use crate::modell::{
@@ -336,6 +337,8 @@ pub(crate) struct Gliederung<'a> {
     pub(crate) wurzel: Vec<Zeile<'a>>,
     /// Der Abschnitt `bild` außerhalb aller Bausteine.
     pub(crate) bild: RohBild<'a>,
+    /// Die Abschnitte `frage` außerhalb aller Bausteine, in der Reihenfolge der Datei.
+    pub(crate) fragen: Vec<RohFrage<'a>>,
 }
 
 /// Was in einem Baustein nicht stehen darf (Schreibweise ohne Umlaut).
@@ -461,14 +464,82 @@ pub(crate) fn gliedere<'a>(
         bausteine: Vec::new(),
         wurzel: Vec::new(),
         bild: RohBild::default(),
+        fragen: Vec::new(),
     };
     // Der offene Baustein und ob er ein zweiter gleichen Namens ist.
     let mut offen: Option<(RohBaustein<'a>, bool)> = None;
     let mut namen = HashSet::new();
     // Der offene Abschnitt `bild` oder `symbol`, siehe `nimm_abschnittszeile`.
     let mut im_abschnitt: Option<Offen<'a>> = None;
+    // Die offene Frage und ob sie zählt (in einem Baustein zählt sie nicht).
+    let mut offene_frage: Option<(RohFrage<'a>, bool)> = None;
     for zeile in zeilen {
         let wort_normal = normalform(zeile.wort);
+        // Eine Frage reicht bis zu ihrem `ende`; vor `baustein` und der nächsten `frage`
+        // endet sie ohne `ende` mit einem Fehler.
+        if let Some((mut frage, zaehlt)) = offene_frage.take() {
+            if let Some((baustein, _)) = &mut offen {
+                baustein.ende = zeile.nummer;
+            }
+            if matches!(wort_normal, "baustein" | FRAGE) {
+                sammler.melde(roh(frage.kopf.wort, FragenFehler::EndeFehlt))?;
+                frage.kaputt = true;
+                if zaehlt {
+                    gliederung.fragen.push(frage);
+                }
+            } else {
+                frage.ende = zeile.nummer;
+                if wort_normal == "ende" {
+                    if !zeile.rest.is_empty() {
+                        frage.kaputt = true;
+                        sammler.melde(roh(
+                            zeile.rest,
+                            LeseUrsache::UnerwarteterText {
+                                text: zeile.rest.to_owned(),
+                            },
+                        ))?;
+                    }
+                    if zaehlt {
+                        gliederung.fragen.push(frage);
+                    }
+                } else {
+                    frage.zeilen.push(*zeile);
+                    offene_frage = Some((frage, zaehlt));
+                }
+                continue;
+            }
+        }
+        if im_abschnitt.is_none() && wort_normal == FRAGE {
+            if zeile.rest.starts_with(':') {
+                // Gemeint ist eine Zeile namens `frage`, kein Abschnitt.
+                sammler.melde(roh(zeile.wort, FragenFehler::AlsName))?;
+                continue;
+            }
+            let zaehlt = match &mut offen {
+                Some((baustein, _)) => {
+                    baustein.ende = zeile.nummer;
+                    baustein.kaputt = true;
+                    sammler.melde(roh(
+                        zeile.wort,
+                        FragenFehler::ImBaustein {
+                            baustein: baustein.name.clone(),
+                        },
+                    ))?;
+                    false
+                }
+                None => true,
+            };
+            offene_frage = Some((
+                RohFrage {
+                    kopf: *zeile,
+                    zeilen: Vec::new(),
+                    ende: zeile.nummer,
+                    kaputt: false,
+                },
+                zaehlt,
+            ));
+            continue;
+        }
         if im_abschnitt.is_none()
             && zeile.rest.starts_with(':')
             && let Some(art) = Abschnittsart::von(wort_normal)
@@ -568,6 +639,13 @@ pub(crate) fn gliedere<'a>(
     }
     if let Some((kopf, _, art)) = im_abschnitt {
         sammler.melde(roh(kopf.wort, art.ende_fehlt()))?;
+    }
+    if let Some((mut frage, zaehlt)) = offene_frage {
+        sammler.melde(roh(frage.kopf.wort, FragenFehler::EndeFehlt))?;
+        frage.kaputt = true;
+        if zaehlt {
+            gliederung.fragen.push(frage);
+        }
     }
     if let Some((mut baustein, doppelt)) = offen {
         baustein.kaputt = true;

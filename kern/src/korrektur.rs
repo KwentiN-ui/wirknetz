@@ -17,6 +17,9 @@
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
 //!   hinter der letzten Größe des Sichtbereichs.
 //!
+//! [`Verzeichnis::korrekturen_zu_hinweis`] gibt dasselbe zu einem Hinweis: ähnliche Namen
+//! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt.
+//!
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
 //! im Text und hat einen eigenen Fehler.
 
@@ -24,7 +27,9 @@ use crate::BausteinFehler;
 use crate::ausdruck::{FormelFehler, KONSTANTEN, gefaltet};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
 use crate::bibliothek::{NutzeFehler, Quelle};
+use crate::bild::{Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
+use crate::frage::{Fragehindernis, FragenFehler};
 use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Einfuegeort, Elementart, FUNKTIONEN, Quelltext, RESERVIERT};
 use crate::textstelle::{Datei, Stelle, Textort};
@@ -166,6 +171,7 @@ fn nennt_unbekanntes(ursache: &LeseUrsache) -> bool {
                     | BausteinFehler::GleichsetzenAussenUnbekannt { .. },
             )
             | LeseUrsache::Nutze(NutzeFehler::DateiFehlt { .. })
+            | LeseUrsache::Frage(FragenFehler::UnbekanntesWort { .. })
     )
 }
 
@@ -213,9 +219,6 @@ impl Verzeichnis {
     /// Ähnliche Namen zu dem unbekannten an der Stelle: Glied für Glied des Pfads, was
     /// dort gültig ist; am ersten Glied, das es nicht gibt, die ähnlichsten.
     fn aehnliche(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
-        let Some((stueck, _)) = self.stueck(fehler.stelle) else {
-            return Vec::new();
-        };
         let datei = matches!(fehler.ursache, LeseUrsache::Nutze(_));
         let funktion = matches!(
             fehler.ursache,
@@ -224,12 +227,27 @@ impl Verzeichnis {
                 ..
             }
         );
-        let glieder: Vec<&str> = if datei {
+        self.aehnliche_an(fehler.stelle, datei, funktion, quelle)
+    }
+
+    /// Wie [`Self::aehnliche`] für eine Stelle. `ganz`: Das Stück ist ein Name im Ganzen
+    /// (eine Datei, ein Nachweis, ein Punkt), kein Pfad aus Gliedern.
+    fn aehnliche_an(
+        &self,
+        fehlerstelle: Stelle,
+        ganz: bool,
+        funktion: bool,
+        quelle: &dyn Quelle,
+    ) -> Vec<Korrektur> {
+        let Some((stueck, _)) = self.stueck(fehlerstelle) else {
+            return Vec::new();
+        };
+        let glieder: Vec<&str> = if ganz {
             vec![stueck]
         } else {
             stueck.split('.').collect()
         };
-        let mut spalte = fehler.stelle.spalte;
+        let mut spalte = fehlerstelle.spalte;
         let zahl = glieder.len();
         for (nummer, glied) in glieder.into_iter().enumerate() {
             // Ein Teil steht nie allein, und vor einem Punkt steht nur ein Teil.
@@ -237,7 +255,7 @@ impl Verzeichnis {
             let zeichen = glied.chars().count();
             spalte += zeichen;
             let ort = Textort {
-                zeile: fehler.stelle.zeile,
+                zeile: fehlerstelle.zeile,
                 spalte,
             };
             // Hinter dem Glied steht der Punkt zum nächsten.
@@ -397,6 +415,29 @@ impl Verzeichnis {
             ort,
             text: format!("{einzug}groesse {name} [1] \"\""),
         })
+    }
+
+    /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage
+    /// einen Namen, den es nicht gibt (Größe, Nachweis, Punkt, Auswahl, Zeile einer
+    /// Auswahl), höchstens [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle
+    /// gültig ist, die ähnlichsten zuerst. Zu jedem anderen Hinweis nichts.
+    #[must_use]
+    pub fn korrekturen_zu_hinweis(&self, hinweis: &Hinweis, quelle: &dyn Quelle) -> Vec<Korrektur> {
+        if hinweis.stelle.datei != Datei::HAUPT {
+            return Vec::new();
+        }
+        let Hinweisursache::Frage { hindernis, .. } = &hinweis.ursache else {
+            return Vec::new();
+        };
+        let ganz = match hindernis {
+            Fragehindernis::UnbekannteGroesse { .. }
+            | Fragehindernis::UnbekannteAuswahl { .. }
+            | Fragehindernis::UnbekannteZeile { .. } => false,
+            Fragehindernis::UnbekannterNachweis { .. }
+            | Fragehindernis::UnbekannterPunkt { .. } => true,
+            _ => return Vec::new(),
+        };
+        self.aehnliche_an(hinweis.stelle, ganz, false, quelle)
     }
 
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe

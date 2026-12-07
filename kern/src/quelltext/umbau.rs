@@ -454,11 +454,12 @@ impl<'q> Lage<'q> {
             .collect()
     }
 
-    /// Ob das Stück ein Punkt ist: Er nennt eine Größe im Baustein über einen Pfad und
-    /// macht sie nicht zum Anschluss (Punkte gehen nicht durch den Rand eines Teils).
+    /// Ob das Stück ein Punkt oder eine Frage ist: Sie nennen eine Größe im Baustein über
+    /// einen Pfad und machen sie nicht zum Anschluss (Punkte und Fragen gehen nicht durch
+    /// den Rand eines Teils).
     fn weich(&self, stueck: usize) -> bool {
         self.schluessel(stueck)
-            .is_some_and(|k| k.art == Elementart::Punkt)
+            .is_some_and(|k| matches!(k.art, Elementart::Punkt | Elementart::Frage))
     }
 
     /// Ob direkt hinter der Stelle ein Punkt steht und dort `naechste` beginnt: zwei
@@ -813,6 +814,10 @@ impl Quelltext {
                 stelle: vorkommen.stelle,
             };
             match (innen, &eintrag.info) {
+                // Eine Frage nennt einen Nachweis der Menge: danach über das Teil.
+                ((false, true), Info::Block { .. }) if lage.weich(quelle) => {
+                    weich.push((ziel, vorkommen.stelle));
+                }
                 ((true, true) | (false, false), _)
                 | (
                     _,
@@ -821,6 +826,7 @@ impl Quelltext {
                     | Info::Baustein { .. }
                     | Info::Punkt
                     | Info::Datenreihe
+                    | Info::Frage
                     | Info::Datei { .. },
                 ) => {}
                 ((true, false), Info::Groesse | Info::Auswahl { katalog: false, .. }) => {
@@ -1517,6 +1523,12 @@ impl Quelltext {
             .iter()
             .filter_map(|(n, e)| neuer_name.get(e).map(|neu| (n.clone(), neu)))
             .collect();
+        // Nachweise im Teil, die eine Frage über den Pfad nennt.
+        let bloecke_b: HashMap<String, &String> = netz
+            .bloecke
+            .iter()
+            .filter_map(|(n, e)| neuer_name.get(e).map(|neu| (n.clone(), neu)))
+            .collect();
         if let Some(eintrag) = teil_eintrag {
             for nummer in v.vorkommen_von(eintrag) {
                 let Some(vorkommen) = v.vorkommen.get(*nummer) else {
@@ -1533,11 +1545,14 @@ impl Quelltext {
                 let Some(glied) = lage.weitere_glieder(*nummer).into_iter().next() else {
                     continue;
                 };
-                let Some(neuer) = v
-                    .eintraege
-                    .get(glied.eintrag)
-                    .and_then(|e| namen_b.get(gefaltet(&e.name).as_ref()))
-                else {
+                let Some(neuer) = v.eintraege.get(glied.eintrag).and_then(|e| {
+                    let namen = if matches!(e.info, Info::Block { .. }) {
+                        &bloecke_b
+                    } else {
+                        &namen_b
+                    };
+                    namen.get(gefaltet(&e.name).as_ref())
+                }) else {
                     continue;
                 };
                 aussen.setze(

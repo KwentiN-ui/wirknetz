@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use wirknetz_kern::bild::Bildort;
@@ -19,8 +20,16 @@ use wirknetz_kern::umbenennen::benenne_um;
 use wirknetz_kern::verzeichnis::Ziel;
 use wirknetz_kern::{Belegung, Frage, LeseUrsache, Modell, Ort, Struktur};
 
-const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
-const MESSGERAET: &str = include_str!("../../modelle/messgeraet_nachweise.wn");
+/// Die Modelle ohne ihre gespeicherten Fragen (M23 Teil 2): Der Punkt ist die letzte Zeile.
+static KRAN: LazyLock<String> =
+    LazyLock::new(|| ohne_fragen(include_str!("../../modelle/kran_katalog.wn")));
+static MESSGERAET: LazyLock<String> =
+    LazyLock::new(|| ohne_fragen(include_str!("../../modelle/messgeraet_nachweise.wn")));
+
+fn ohne_fragen(text: &str) -> String {
+    let (davor, _) = text.split_once("\n\n# Gespeicherte Frage").unwrap();
+    format!("{davor}\n")
+}
 
 /// Die Zeilen, in denen sich zwei Texte unterscheiden (alt, neu); beide haben gleich viele.
 fn unterschiede<'a>(alt: &'a str, neu: &'a str) -> Vec<(&'a str, &'a str)> {
@@ -71,7 +80,7 @@ fn paare(m: &Modell, text: &str, punkt: &str) -> Vec<(String, String)> {
 
 #[test]
 fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
-    let mut q = Quelltext::lies(KRAN);
+    let mut q = Quelltext::lies(&KRAN);
     let platz = q
         .setze_punktwerte(
             "Beispielkran",
@@ -106,7 +115,7 @@ fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
         )
         .replace(", eta_H = 0.735", "")
         .replace(", n_R = 2.0", ", sig_y = 355e6");
-    assert_eq!(unterschiede(KRAN, &text), [(alt, soll.as_str())]);
+    assert_eq!(unterschiede(&KRAN, &text), [(alt, soll.as_str())]);
 
     let m = modell(&q);
     let punkt = m.punkt("Beispielkran").unwrap();
@@ -186,7 +195,7 @@ fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
 
 #[test]
 fn ablehnungen_aendern_nichts() {
-    let mut q = Quelltext::lies(KRAN);
+    let mut q = Quelltext::lies(&KRAN);
     let gut = Punktaenderung::Wert {
         groesse: "Q",
         wert: "1",
@@ -276,7 +285,7 @@ fn ablehnungen_aendern_nichts() {
     for (punkt, schlecht, fehler) in faelle {
         // Auch hinter einer Änderung, die allein ginge: alles oder nichts.
         assert_eq!(q.setze_punktwerte(punkt, &[gut, schlecht]), Err(fehler));
-        assert_eq!(q.schreibe(), KRAN);
+        assert_eq!(q.schreibe(), *KRAN);
     }
     // Ein Punkt gehört auf die oberste Ebene und hat keine Lage im Bild.
     let entwurf = Entwurf::Punkt {
@@ -302,7 +311,7 @@ fn ablehnungen_aendern_nichts() {
             name: "Neu".to_owned()
         })
     );
-    assert_eq!(q.schreibe(), KRAN);
+    assert_eq!(q.schreibe(), *KRAN);
 }
 
 #[test]
@@ -362,7 +371,7 @@ fn zahl(wert: f64) -> String {
 
 #[test]
 fn neuer_punkt_aus_allen_werten_einer_loesung() {
-    let mut q = Quelltext::lies(MESSGERAET);
+    let mut q = Quelltext::lies(&MESSGERAET);
     let m = modell(&q);
     let bekannt = ["S", "L", "c", "b", "h", "E", "rho"];
     let gesucht = ["P", "w", "d", "eps", "g", "N", "m"];
@@ -403,7 +412,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     // Hinter dem letzten Punkt, eine neue Zeile, sonst nichts.
     let text = q.schreibe();
     assert_eq!(
-        text.strip_prefix(MESSGERAET).unwrap(),
+        text.strip_prefix(MESSGERAET.as_str()).unwrap(),
         format!("{}\n", entwurf.text())
     );
     assert_eq!(
@@ -418,7 +427,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     assert_eq!(paare(&neu, &text, "Analyse 50 kN"), werte);
 
     // Am Kran mit Wahl: der Punkt steht bei den Punkten, die Wahl hinter den Werten.
-    let mut kran = Quelltext::lies(KRAN);
+    let mut kran = Quelltext::lies(&KRAN);
     let entwurf = Entwurf::Punkt {
         name: "Leicht".to_owned(),
         werte: vec![("Q".to_owned(), "5e3".to_owned())],
@@ -426,7 +435,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     };
     kran.fuege_entwurf_ein(None, &entwurf, None).unwrap();
     assert_eq!(
-        kran.schreibe().strip_prefix(KRAN).unwrap(),
+        kran.schreibe().strip_prefix(KRAN.as_str()).unwrap(),
         "punkt Leicht: Q = 5e3, Werkstoff = S460\n"
     );
     let m = modell(&kran);
@@ -437,7 +446,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
 #[test]
 fn entfernen_und_umbenennen_gehen_ueber_die_bestehenden_wege() {
     // Entfernen nimmt den Kommentar direkt über dem Punkt mit.
-    let mut q = Quelltext::lies(KRAN);
+    let mut q = Quelltext::lies(&KRAN);
     let platz = q.finde(Elementart::Punkt, "Beispielkran", None).unwrap();
     q.entferne(platz).unwrap();
     let text = q.schreibe();
@@ -458,7 +467,7 @@ fn entfernen_und_umbenennen_gehen_ueber_die_bestehenden_wege() {
         panic!("eine Datei ändert sich");
     };
     assert_eq!(
-        unterschiede(KRAN, &datei.text),
+        unterschiede(&KRAN, &datei.text),
         [(
             KRAN.lines().last().unwrap(),
             KRAN.lines()

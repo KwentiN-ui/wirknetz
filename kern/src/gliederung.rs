@@ -5,7 +5,8 @@
 //! Kommentarblöcke und Leerzeilen als Einträge ohne Namen. Ein Baustein reicht von
 //! `baustein` bis `ende` und trägt, was dazwischen steht, als Kinder; der Abschnitt `bild`
 //! einer Ebene und der Abschnitt `symbol` eines Bausteins sind eigene Einträge ohne Namen
-//! vom Kopf bis zu ihrem `ende`; die Kinder decken
+//! vom Kopf bis zu ihrem `ende`, eine gespeicherte Frage ein Eintrag mit ihrem Namen von
+//! `frage` bis `ende`; die Kinder decken
 //! die Zeilen zwischen Kopf und `ende` ebenso lückenlos. Tiefer geht der Baum nicht.
 //!
 //! Die Gliederung liest kein Modell und gilt für jeden Text. Eine Zeile, die mit keinem
