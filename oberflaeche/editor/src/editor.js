@@ -13,6 +13,11 @@
 //   wn-einfuegen   {text}                   Text an der Schreibmarke einfügen, auf eigener
 //                                           Zeile, wenn die Zeile nicht leer ist
 //
+// Vorschläge beim Tippen, Kärtchen beim Überfahren und Korrekturen an den Meldungen holt
+// der Editor selbst beim Server (/api/editor_vorschlaege, /api/editor_auskunft,
+// /api/editor_korrekturen, JSON), für die Datei in data-datei des Gastelements. Der Kern
+// zählt Spalten in Zeichen, CodeMirror in UTF-16: umgerechnet wird hier.
+//
 // Zeilenenden: Der Text behält die Zeilenenden der Datei (\r\n oder \n), weil der Editor
 // mit dem Trenner der Datei liest und schreibt.
 
@@ -27,7 +32,8 @@ import {
   hoverTooltip,
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
-import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit } from "@codemirror/language";
+import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit, indentOnInput } from "@codemirror/language";
+import { autocompletion, completionKeymap, acceptCompletion } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
@@ -70,10 +76,17 @@ const SCHLUESSEL = new Set([
   "abhaengig", "ganz", "werte", "min", "max",
 ]);
 
+// Der Zustand zählt, wie tief die Zeile in `baustein … ende` steht: Enter rückt danach
+// ein, eine Zeile `ende` rückt wieder aus.
 const wirknetzSprache = StreamLanguage.define({
   name: "wirknetz",
-  token(stream) {
+  startState: () => ({ tiefe: 0, erstes: true }),
+  copyState: (s) => ({ tiefe: s.tiefe, erstes: s.erstes }),
+  token(stream, state) {
+    if (stream.sol()) state.erstes = true;
     if (stream.eatSpace()) return null;
+    const erstes = state.erstes;
+    state.erstes = false;
     if (stream.peek() === "#") {
       stream.skipToEnd();
       return "comment";
@@ -87,13 +100,67 @@ const wirknetzSprache = StreamLanguage.define({
     }
     if (stream.match(/^-?\d+(\.\d*)?([eE][-+]?\d+)?/)) return "number";
     if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) {
-      return SCHLUESSEL.has(stream.current()) ? "keyword" : "variableName";
+      const wort = stream.current();
+      if (erstes && wort === "baustein") state.tiefe += 1;
+      if (erstes && wort === "ende") state.tiefe = Math.max(0, state.tiefe - 1);
+      return SCHLUESSEL.has(wort) ? "keyword" : "variableName";
     }
     stream.next();
     return null;
   },
-  languageData: { commentTokens: { line: "#" } },
+  indent(state, textAfter, cx) {
+    const tiefe = /^\s*ende\b/.test(textAfter) ? state.tiefe - 1 : state.tiefe;
+    return Math.max(0, tiefe) * cx.unit;
+  },
+  languageData: { commentTokens: { line: "#" }, indentOnInput: /^\s*ende$/ },
 });
+
+// Zeichen (wie der Kern zählt) in UTF-16-Einheiten (wie CodeMirror zählt) und zurück.
+function utf16Bis(text, zeichen) {
+  return Array.from(text).slice(0, Math.max(0, zeichen)).join("").length;
+}
+function zeichenBis(text, utf16) {
+  return Array.from(text.slice(0, utf16)).length;
+}
+
+async function frageServer(endpunkt, anfrage) {
+  try {
+    const r = await fetch(`/api/${endpunkt}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ anfrage }),
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch {
+    return null;
+  }
+}
+
+const TYPEN = {
+  "Größe": "variable",
+  "Schlüsselwort": "keyword",
+  "Funktion": "function",
+  "Konstante": "constant",
+  "Teil": "class",
+  "Baustein": "type",
+  "Auswahl": "enum",
+  "Katalog": "enum",
+  "Wert": "enum",
+  "Einheit": "constant",
+  "Datei": "namespace",
+  "Datenreihe": "namespace",
+};
+
+// Kleinste Änderung von `alt` nach `neu`: gleicher Anfang und gleiches Ende bleiben, damit
+// Schreibmarke und Rollstand möglichst stehen bleiben.
+function aenderung(alt, neu) {
+  let a = 0;
+  while (a < alt.length && a < neu.length && alt[a] === neu[a]) a++;
+  let e = 0;
+  while (e < alt.length - a && e < neu.length - a && alt[alt.length - 1 - e] === neu[neu.length - 1 - e]) e++;
+  return { from: a, to: alt.length - e, insert: neu.slice(a, neu.length - e) };
+}
 
 const stil = HighlightStyle.define([
   { tag: tags.keyword, color: "var(--code-schluessel, #7a3e9d)", fontWeight: "600" },
@@ -127,23 +194,100 @@ function erzeuge(gast) {
   const melde = (name, detail) =>
     gast.dispatchEvent(new CustomEvent(name, { detail, bubbles: false }));
 
-  const hinweis = hoverTooltip((view, pos) => {
+  const kaertchen = (w, text) => ({
+    pos: w.von,
+    end: w.bis,
+    above: true,
+    create() {
+      const dom = document.createElement("div");
+      dom.className = "wn-hinweis";
+      dom.textContent = text;
+      return { dom };
+    },
+  });
+  // Erst der Kern (Bedeutung, Festlegung, Verwendungen), sonst die Hinweise der Oberfläche.
+  const hinweis = hoverTooltip(async (view, pos) => {
     const w = wortBei(view.state, pos);
     if (!w) return null;
-    const text = woerter[w.wort] ?? woerter[w.wort.split(".").pop()];
-    if (!text) return null;
-    return {
-      pos: w.von,
-      end: w.bis,
-      above: true,
-      create() {
-        const dom = document.createElement("div");
-        dom.className = "wn-hinweis";
-        dom.textContent = text;
-        return { dom };
-      },
-    };
+    const lokal = woerter[w.wort] ?? woerter[w.wort.split(".").pop()];
+    const datei = gast.dataset.datei;
+    if (datei) {
+      const zeile = view.state.doc.lineAt(pos);
+      const auskunft = await frageServer("editor_auskunft", {
+        datei,
+        text: view.state.sliceDoc(),
+        zeile: zeile.number,
+        spalte: zeichenBis(zeile.text, pos - zeile.from) + 1,
+      });
+      if (auskunft) return kaertchen(w, auskunft);
+    }
+    return lokal ? kaertchen(w, lokal) : null;
   });
+
+  // Vorschläge des Kerns an der Schreibmarke; CodeMirror filtert sie nach dem Wort.
+  const vorschlaege = async (ctx) => {
+    const datei = gast.dataset.datei;
+    if (!datei) return null;
+    const zeile = ctx.state.doc.lineAt(ctx.pos);
+    const davor = zeile.text.slice(0, ctx.pos - zeile.from);
+    const wort = ctx.matchBefore(/[\p{L}\p{N}_]+$/u);
+    const nachPunkt = /[\p{L}\p{N}_]\.$/u.test(davor);
+    if (!ctx.explicit && !wort && !nachPunkt) return null;
+    const antwort = await frageServer("editor_vorschlaege", {
+      datei,
+      text: ctx.state.sliceDoc(),
+      zeile: zeile.number,
+      spalte: zeichenBis(zeile.text, ctx.pos - zeile.from) + 1,
+    });
+    if (ctx.aborted || !antwort || !antwort.liste || antwort.liste.length === 0) return null;
+    // Ein fertig getipptes Wort braucht keinen Vorschlag (sonst nähme Enter ihn statt
+    // eine neue Zeile zu beginnen).
+    const getippt = wort ? wort.text : "";
+    const liste = antwort.liste.filter((v) => v.text !== getippt);
+    if (liste.length === 0) return null;
+    return {
+      from: zeile.from + utf16Bis(zeile.text, antwort.spalte - 1),
+      options: liste.map((v, i) => ({
+        label: v.text,
+        detail: v.info,
+        type: TYPEN[v.art] ?? "text",
+        // Reihenfolge des Kerns (Namen der Ebene zuerst) bei gleicher Tippnähe.
+        boost: -Math.min(i, 99) / 100,
+      })),
+      // Kein validFor: jede Taste fragt neu, damit ein fertiges Wort keinen Vorschlag
+      // mehr zeigt.
+    };
+  };
+
+  // Korrekturen des Kerns zu den Meldungen: als Knöpfe an der Unterstreichung.
+  let letzteMeldungen = [];
+  let korrekturNr = 0;
+  const zeigeMeldungen = (korrekturen) => {
+    const doc = view.state.doc;
+    const laenge = doc.length;
+    const liste = letzteMeldungen.map((m) => ({
+      from: Math.min(m.von, laenge),
+      to: Math.min(Math.max(m.bis, m.von), laenge),
+      severity: m.art === "eigen" ? "error" : "warning",
+      markClass: m.art === "eigen" ? "wn-eigen" : "wn-folge",
+      message: m.satz,
+      actions: [],
+    }));
+    for (const k of korrekturen) {
+      if (k.zeile < 1 || k.zeile > doc.lines) continue;
+      const z = doc.line(k.zeile);
+      const pos = z.from + utf16Bis(z.text, k.spalte - 1);
+      const d = liste.find((d) => d.from === pos) ?? liste.find((d) => d.from >= z.from && d.from <= z.to);
+      if (!d) continue;
+      d.actions.push({
+        name: k.titel,
+        apply(v) {
+          v.dispatch({ changes: aenderung(v.state.sliceDoc(), k.text), userEvent: "input" });
+        },
+      });
+    }
+    view.dispatch(setDiagnostics(view.state, liste));
+  };
 
   const zuhoeren = EditorView.updateListener.of((u) => {
     if (u.docChanged) {
@@ -177,10 +321,19 @@ function erzeuge(gast) {
         syntaxHighlighting(stil),
         highlightSelectionMatches(),
         hinweis,
+        autocompletion({ override: [vorschlaege], activateOnTypingDelay: 150 }),
+        indentOnInput(),
         zuhoeren,
         EditorState.tabSize.of(TABWEITE),
         indentUnit.of(" ".repeat(TABWEITE)),
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...tabTasten]),
+        keymap.of([
+          ...completionKeymap,
+          { key: "Tab", run: acceptCompletion },
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+          ...tabTasten,
+        ]),
       ],
     });
 
@@ -211,16 +364,17 @@ function erzeuge(gast) {
     }
   });
 
-  gast.addEventListener("wn-meldungen", (e) => {
-    const laenge = view.state.doc.length;
-    const liste = JSON.parse(e.detail).map((m) => ({
-      from: Math.min(m.von, laenge),
-      to: Math.min(Math.max(m.bis, m.von), laenge),
-      severity: m.art === "eigen" ? "error" : "warning",
-      markClass: m.art === "eigen" ? "wn-eigen" : "wn-folge",
-      message: m.satz,
-    }));
-    view.dispatch(setDiagnostics(view.state, liste));
+  gast.addEventListener("wn-meldungen", async (e) => {
+    letzteMeldungen = JSON.parse(e.detail);
+    zeigeMeldungen([]);
+    const datei = gast.dataset.datei;
+    if (!datei || !letzteMeldungen.some((m) => m.art === "eigen")) return;
+    const nr = ++korrekturNr;
+    const text = view.state.sliceDoc();
+    const korrekturen = await frageServer("editor_korrekturen", { datei, text });
+    // Nur, wenn der Text noch derselbe ist und keine neueren Meldungen kamen.
+    if (nr !== korrekturNr || view.state.sliceDoc() !== text || !Array.isArray(korrekturen)) return;
+    zeigeMeldungen(korrekturen);
   });
 
   gast.addEventListener("wn-woerter", (e) => {

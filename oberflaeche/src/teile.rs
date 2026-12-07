@@ -85,8 +85,14 @@ pub(crate) fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Op
             .map(|f| {
                 // Die kürzesten Möglichkeiten zuerst und höchstens zwei offen; lange Listen
                 // gekürzt, der Knopf nimmt trotzdem alle auf.
+                // Wählbare und abzudeckende Größen zuerst (die legt man fest), dann kurze.
                 let mut sortiert: Vec<&Vec<protokoll::GroesseInfo>> = f.vorschlaege.iter().collect();
-                sortiert.sort_by_key(|v| v.len());
+                sortiert.sort_by_key(|v| {
+                    (
+                        v.iter().filter(|g| g.art == protokoll::Art::Folgt).count(),
+                        v.len(),
+                    )
+                });
                 let weitere = sortiert.len().saturating_sub(2);
                 let knoepfe = sortiert
                     .into_iter()

@@ -13,6 +13,7 @@ mod bestand;
 mod bestes;
 mod bild;
 mod ebene;
+mod editor;
 mod frage;
 mod lesen;
 mod ordner;

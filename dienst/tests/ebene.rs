@@ -559,12 +559,17 @@ fn mit_frage_der_ausschnitt_und_der_rest() {
             .find(|(k, _)| k.stelle() == i)
             .map(|(_, w)| w.clone())
     };
-    // Zwischen den Bekannten und sigH1: Umfangskraft Ft wird mitgerechnet.
-    assert_eq!(wert("Ft"), Some(Elementwert::ImAusschnitt));
+    // Zwischen den Bekannten und sigH1: Umfangskraft Ft wird mitgerechnet und zeigt den
+    // Wert, den sie beim Lösen bekam (Befund O1).
+    assert!(
+        matches!(wert("Ft"), Some(Elementwert::Zwischen { wert }) if wert > 0.0),
+        "{:?}",
+        wert("Ft")
+    );
     let im_ausschnitt = s1
         .werte
         .iter()
-        .filter(|(_, w)| *w == Elementwert::ImAusschnitt)
+        .filter(|(_, w)| matches!(w, Elementwert::ImAusschnitt | Elementwert::Zwischen { .. }))
         .count();
     assert!(im_ausschnitt >= 3, "nur {im_ausschnitt} im Ausschnitt");
     // Nicht alles der Ebene geht in sigH1 ein.

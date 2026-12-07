@@ -1,0 +1,57 @@
+//! Hilfen für den Code-Editor: Vorschläge an der Schreibmarke, Auskunft über einen Namen
+//! und Korrekturen zu den Meldungen. Zeilen und Spalten zählen ab 1, Spalten in Zeichen.
+
+use serde::{Deserialize, Serialize};
+
+use crate::DateiPfad;
+
+/// Ein Ort im Text einer Datei, die gerade bearbeitet wird (der Text muss nicht
+/// gespeichert und nicht fehlerfrei sein).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditorOrt {
+    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `nutze` sucht).
+    pub datei: DateiPfad,
+    /// Der Text, wie er im Editor steht.
+    pub text: String,
+    /// Zeile der Schreibmarke, ab 1.
+    pub zeile: usize,
+    /// Spalte der Schreibmarke, ab 1, in Zeichen.
+    pub spalte: usize,
+}
+
+/// Ein Vorschlag zum Vervollständigen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editorvorschlag {
+    /// Der einzusetzende Text.
+    pub text: String,
+    /// Was er ist, kurz („Größe“, „Schlüsselwort“, …).
+    pub art: String,
+    /// Beschreibung und Einheit einer Größe, Baustein eines Teils; sonst leer.
+    pub info: String,
+}
+
+/// Die Vorschläge an einem Ort.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Editorvorschlaege {
+    /// Spalte, ab der das angefangene Wort steht, das ein Vorschlag ersetzt.
+    pub spalte: usize,
+    /// Länge des angefangenen Worts in Zeichen (0 ohne).
+    pub laenge: usize,
+    /// Die Vorschläge in der Reihenfolge des Kerns; der Editor filtert nach dem Wort.
+    pub liste: Vec<Editorvorschlag>,
+}
+
+/// Eine Korrektur zu einer Meldung: der ganze Text danach.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editorkorrektur {
+    /// Zeile der Meldung, ab 1.
+    pub zeile: usize,
+    /// Spalte der Meldung, ab 1, in Zeichen.
+    pub spalte: usize,
+    /// Länge der Meldung in Zeichen.
+    pub laenge: usize,
+    /// Was die Korrektur tut, als Knopftext.
+    pub titel: String,
+    /// Der Text mit der Korrektur.
+    pub text: String,
+}

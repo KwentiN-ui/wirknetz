@@ -1,0 +1,66 @@
+//! Hilfen für den Code-Editor (Befunde O2, O3): Vorschläge, Auskunft, Korrekturen.
+#![expect(
+    clippy::unwrap_used,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use dienst::{Bestand, Quelle};
+use protokoll::{DateiPfad, EditorOrt, PruefAnfrage};
+
+const TEXT: &str = "groesse F [N] waehlbar \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\nblock Druck: p = F/A * S_k\ngro";
+
+fn bestand() -> (Bestand, DateiPfad) {
+    let p = DateiPfad::neu("zylinder.wn").unwrap();
+    (
+        Bestand::aus_dateien([(p.clone(), Quelle::Text(TEXT.into()))]),
+        p,
+    )
+}
+
+#[test]
+fn schluesselwort_und_groesse_vorschlagen() {
+    let (b, datei) = bestand();
+    let v = b.editor_vorschlaege(&EditorOrt {
+        datei: datei.clone(),
+        text: TEXT.into(),
+        zeile: 4,
+        spalte: 4,
+    });
+    assert!(v.liste.iter().any(|x| x.text == "groesse"), "{v:?}");
+    assert_eq!((v.spalte, v.laenge), (1, 3));
+    // In der Formel hinter „F/“: die Größen mit Beschreibung.
+    let v = b.editor_vorschlaege(&EditorOrt {
+        datei,
+        text: TEXT.into(),
+        zeile: 3,
+        spalte: 20,
+    });
+    let a = v.liste.iter().find(|x| x.text == "A").unwrap();
+    assert!(a.info.contains("Fläche"), "{a:?}");
+}
+
+#[test]
+fn auskunft_ueber_eine_groesse() {
+    let (b, datei) = bestand();
+    let t = b
+        .editor_auskunft(&EditorOrt {
+            datei,
+            text: TEXT.into(),
+            zeile: 3,
+            spalte: 18,
+        })
+        .unwrap();
+    assert!(t.contains("Kraft") && t.contains("[N]"), "{t}");
+}
+
+#[test]
+fn groesse_anlegen_als_korrektur() {
+    let (b, datei) = bestand();
+    let k = b.editor_korrekturen(&PruefAnfrage {
+        datei,
+        text: TEXT.into(),
+    });
+    let anlegen = k.iter().find(|k| k.titel.contains("p anlegen")).unwrap();
+    assert!(anlegen.text.contains("groesse p [1]"), "{}", anlegen.text);
+    assert_eq!(anlegen.zeile, 3);
+}

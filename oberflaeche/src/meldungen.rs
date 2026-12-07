@@ -11,6 +11,11 @@ use crate::api;
 use crate::teile::{Meldung as MeldungZeile, MeldungArt, Rest};
 use crate::werkbank::{Werkstand, adresser};
 
+/// Ob das Meldungsfeld leer ist: dann klappt die Werkbank die untere Zeile zu. Gesetzt nur
+/// im Browser (in einem Effect), damit Server und Hydrieren gleich zeichnen.
+#[derive(Clone, Copy)]
+pub struct MeldungenLeer(pub RwSignal<bool>);
+
 /// Höchstzahl gezeigter Meldungen.
 const HOECHSTENS: usize = protokoll::HOECHSTENS;
 
@@ -47,6 +52,12 @@ pub fn Meldungsfeld(datei: Memo<DateiPfad>) -> impl IntoView {
 
 #[component]
 fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -> impl IntoView {
+    let ist_leer = meldungen.is_empty();
+    if let Some(l) = use_context::<MeldungenLeer>() {
+        Effect::new(move |_| {
+            let _ = l.0.try_set(ist_leer);
+        });
+    }
     if meldungen.is_empty() {
         return view! { <p class="rest keine-meldungen">"Keine Meldungen."</p> }.into_any();
     }

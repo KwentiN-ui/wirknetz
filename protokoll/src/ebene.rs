@@ -111,6 +111,10 @@ pub enum Ebenenelement {
         verwendungen: usize,
         /// Die übergebenen Größen.
         gleichgesetzt: Vec<Gleichsetzung>,
+        /// Größen des Teils (voller Name, etwa `links.p`), die Blöcke dieser Ebene
+        /// verwenden, ohne dass sie übergeben sind.
+        #[serde(default)]
+        aussen_benutzt: Vec<crate::GroesseName>,
     },
 }
 
@@ -233,6 +237,12 @@ pub enum Elementwert {
     /// die auf dem Weg zur Antwort mitgerechnet wird, oder ein Block, den die Antwort
     /// braucht. Was keinen Wert hat, liegt außerhalb des Ausschnitts.
     ImAusschnitt,
+    /// Wie [`Elementwert::ImAusschnitt`], mit dem Wert, den die Größe beim Lösen bekam: ein
+    /// Zwischenergebnis auf dem Weg zur Antwort.
+    Zwischen {
+        /// Wert am Ort.
+        wert: f64,
+    },
 }
 
 /// Werte der Elemente in einer Verwendung.
@@ -242,6 +252,10 @@ pub struct Verwendungswerte {
     pub pfad: TeilPfad,
     /// Wert je Knoten, der in der Frage vorkommt.
     pub werte: Vec<(KnotenNr, Elementwert)>,
+    /// Werte der Größen in Teilen, die Blöcke dieser Ebene verwenden
+    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), mit dem Namen wie auf dieser Ebene.
+    #[serde(default)]
+    pub in_teilen: Vec<(crate::GroesseName, Elementwert)>,
 }
 
 /// Das Bild einer Ebene.
@@ -494,6 +508,7 @@ mod tests {
                     innen: "n".into(),
                     aussen: GroesseName::neu("n2"),
                 }],
+                aussen_benutzt: Vec::new(),
             },
         ];
         let lage = Ebenenlage {
@@ -551,6 +566,7 @@ mod tests {
                 (nr(0), Elementwert::Gesucht { wert: Some(1.5) }),
                 (nr(1), Elementwert::Nachweis { zustand: None }),
             ],
+            in_teilen: Vec::new(),
         }];
         for inhalt in [
             Ebeneninhalt::Lage(lage),

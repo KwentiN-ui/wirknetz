@@ -185,6 +185,10 @@ fn auswahl_hoehe(zeilen: usize, katalog: bool) -> f64 {
 /// Baut die Elemente der Ebene `netz` mit ihren Verbindungen; `verwendungen` zählt die
 /// Verwendungen eines Bausteins im Modell der angefragten Datei, `ersatz` sind die Zeilen
 /// für ein Element ohne Stelle.
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Abschnitt je Art des Elements, nebeneinander lesbar"
+)]
 fn zeichne<E: Ebene>(
     netz: &Modell<E>,
     el: &Elemente<E>,
@@ -259,6 +263,7 @@ fn zeichne<E: Ebene>(
             },
         ));
     }
+    let mut benutzt = aussen_benutzt(netz, el);
     for &t in &el.teile {
         let Some(teil) = netz.teil(t) else {
             continue;
@@ -280,6 +285,12 @@ fn zeichne<E: Ebene>(
                             aussen: GroesseName::neu(netz.name(g).unwrap_or("?")),
                         })
                         .collect(),
+                    aussen_benutzt: benutzt
+                        .remove(&t)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(GroesseName::neu)
+                        .collect(),
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),
@@ -293,6 +304,27 @@ fn zeichne<E: Ebene>(
     let roh: Vec<Roh<E>> = roh.into_iter().map(|(_, _, r)| r).collect();
     let verbindungen = verbindungen(netz, &roh);
     Gezeichnet { roh, verbindungen }
+}
+
+/// Größen in Teilen, die Blöcke der Ebene direkt verwenden (etwa `links.p`), je Teil.
+fn aussen_benutzt<E: Ebene>(
+    netz: &Modell<E>,
+    el: &Elemente<E>,
+) -> HashMap<TeilId<E>, BTreeSet<String>> {
+    let mut benutzt: HashMap<TeilId<E>, BTreeSet<String>> = HashMap::new();
+    for &b in &el.bloecke {
+        let Some(block) = netz.block(b) else {
+            continue;
+        };
+        for g in block.ports() {
+            if let Some(t) = netz.herkunft(g).and_then(|h| h.pfad().first().copied())
+                && let Some(n) = netz.name(g)
+            {
+                benutzt.entry(t).or_default().insert(n.to_owned());
+            }
+        }
+    }
+    benutzt
 }
 
 /// Die Verbindungen zwischen den Elementen `roh` der Ebene `netz`, als Nummern in `roh`.
@@ -830,15 +862,16 @@ struct Werte<'a> {
     bekannt: HashMap<&'a str, &'a str>,
     gesucht: HashMap<&'a str, Option<f64>>,
     nachweise: HashMap<&'a str, Option<protokoll::Zustand>>,
-    /// Namen der Größen und Blöcke im Ausschnitt (im Modell).
-    ausschnitt: HashSet<String>,
+    /// Namen der Größen und Blöcke im Ausschnitt (im Modell), mit dem Wert, den eine Größe
+    /// beim Lösen bekam.
+    ausschnitt: HashMap<String, Option<f64>>,
 }
 
 impl<'a> Werte<'a> {
     fn neu(
         frage: &'a protokoll::Frage,
         antwort: Option<&'a protokoll::Antwort>,
-        ausschnitt: HashSet<String>,
+        ausschnitt: HashMap<String, Option<f64>>,
     ) -> Self {
         let mut bekannt = HashMap::new();
         let mut gesucht = HashMap::new();
@@ -892,9 +925,10 @@ impl<'a> Werte<'a> {
             .get(name)
             .map(|w| Elementwert::Gesucht { wert: *w })
             .or_else(|| {
-                self.ausschnitt
-                    .contains(name)
-                    .then_some(Elementwert::ImAusschnitt)
+                self.ausschnitt.get(name).map(|w| match w {
+                    Some(wert) => Elementwert::Zwischen { wert: *wert },
+                    None => Elementwert::ImAusschnitt,
+                })
             })
     }
 
@@ -904,7 +938,7 @@ impl<'a> Werte<'a> {
             .map(|z| Elementwert::Nachweis { zustand: *z })
             .or_else(|| {
                 self.ausschnitt
-                    .contains(name)
+                    .contains_key(name)
                     .then_some(Elementwert::ImAusschnitt)
             })
     }
@@ -930,7 +964,38 @@ fn verwendungswerte<E: Ebene>(
             Some((*nr, wert))
         })
         .collect();
-    Verwendungswerte { pfad, werte }
+    Verwendungswerte {
+        pfad,
+        werte,
+        in_teilen: Vec::new(),
+    }
+}
+
+/// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, für die Verwendung `pfad`.
+fn in_teilen(
+    inhalt: &Ebeneninhalt,
+    pfad: &TeilPfad,
+    werte: &Werte<'_>,
+) -> Vec<(GroesseName, Elementwert)> {
+    let Ebeneninhalt::Lage(l) = inhalt else {
+        return Vec::new();
+    };
+    l.knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Teil { aussen_benutzt, .. } => Some(aussen_benutzt),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|n| {
+            let voll = if pfad.als_str().is_empty() {
+                n.to_string()
+            } else {
+                format!("{pfad}{}{n}", protokoll::PFAD_TRENNER)
+            };
+            werte.groesse(&voll).map(|w| (n.clone(), w))
+        })
+        .collect()
 }
 
 /// Werte jeder Verwendung eines Bausteins, in der Reihenfolge der Verwendungen.
@@ -989,7 +1054,7 @@ impl Bestand {
             match self.frage(frage) {
                 Ok(antwort) => Ok((frage, Some(antwort), self.ausschnitt_namen(frage))),
                 Err(FrageFehler::UnbekannteKennung(k)) => Err(FrageFehler::UnbekannteKennung(k)),
-                Err(_) => Ok((frage, None, HashSet::new())),
+                Err(_) => Ok((frage, None, HashMap::new())),
             }
         });
         match &anfrage.ebene {
@@ -1004,14 +1069,10 @@ impl Bestand {
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
                         let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
-                        vec![verwendungswerte(
-                            TeilPfad::neu(""),
-                            modell,
-                            &bezuege,
-                            &w,
-                            Some,
-                            Some,
-                        )]
+                        let mut v =
+                            verwendungswerte(TeilPfad::neu(""), modell, &bezuege, &w, Some, Some);
+                        v.in_teilen = in_teilen(&inhalt, &v.pfad, &w);
+                        vec![v]
                     })
                 });
                 Ok(Ebenenbild {
@@ -1049,12 +1110,12 @@ impl Bestand {
                 );
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
-                        bausteinwerte(
-                            modell,
-                            baustein,
-                            &bezuege,
-                            &Werte::neu(frage, antwort.as_ref(), ausschnitt),
-                        )
+                        let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
+                        let mut liste = bausteinwerte(modell, baustein, &bezuege, &w);
+                        for v in &mut liste {
+                            v.in_teilen = in_teilen(&inhalt, &v.pfad, &w);
+                        }
+                        liste
                     })
                 });
                 Ok(Ebenenbild {
@@ -1067,12 +1128,27 @@ impl Bestand {
         }
     }
 
-    /// Namen der Größen und Modellblöcke im Ausschnitt einer Frage; leer, wenn sie sich
-    /// nicht prüfen lässt (dann hat schon die Antwort den Fehler).
-    fn ausschnitt_namen(&self, frage: &protokoll::Frage) -> HashSet<String> {
+    /// Namen der Größen und Modellblöcke im Ausschnitt einer Frage, eine Größe mit dem Wert,
+    /// den sie beim Lösen bekam (Zwischenergebnis); leer, wenn sich die Frage nicht prüfen
+    /// lässt (dann hat schon die Antwort den Fehler).
+    fn ausschnitt_namen(&self, frage: &protokoll::Frage) -> HashMap<String, Option<f64>> {
         let Ok((v, _)) = self.bereite_vor_nachsichtig(frage) else {
-            return HashSet::new();
+            return HashMap::new();
         };
+        // Zwischenwerte aus der Lösung der Größen mit Zahl; scheitert sie, bleiben sie leer.
+        let mut zwischen: HashMap<String, f64> = HashMap::new();
+        if let Ok((teil, _)) = self.bereite_vor_mit_zahl(frage)
+            && let Ok((loesung, _)) = crate::frage::loese(&teil)
+        {
+            let modell = teil.geladen.modell();
+            for id in teil.geprueft.groessen_im_ausschnitt() {
+                if let (Some(n), Some(w)) = (modell.name(id), loesung.wert(id))
+                    && w.is_finite()
+                {
+                    zwischen.insert(n.to_owned(), w);
+                }
+            }
+        }
         let modell = v.geladen.modell();
         let g = &v.geprueft;
         let mut namen: HashSet<String> = HashSet::new();
@@ -1097,6 +1173,12 @@ impl Bestand {
             }
         }
         namen
+            .into_iter()
+            .map(|n| {
+                let w = zwischen.get(&n).copied();
+                (n, w)
+            })
+            .collect()
     }
 
     /// Kopfzeile eines Bausteins, der in der Datei `ort` steht.
@@ -1462,10 +1544,17 @@ impl Bestand {
             .iter()
             .any(|e| matches!(e.rolle, Rolle::Gesucht));
         if ohne_gesucht {
-            for r in &oben.roh {
+            // Nur Größen, die ein Block festlegen kann (eine ohne Block ist kein Ergebnis).
+            let an_block = |i: usize| {
+                oben.verbindungen
+                    .iter()
+                    .any(|(a, b, art)| *art == Verbindungsart::Port && (*a == i || *b == i))
+            };
+            for (i, r) in oben.roh.iter().enumerate() {
                 if let Ebenenelement::Groesse(g) = &r.element
                     && g.art == protokoll::Art::Folgt
                     && !in_frage.contains(g.name.als_str())
+                    && an_block(i)
                 {
                     liste.push(Findvorschlag {
                         grund: "Ergebnis, noch nicht gefragt".to_owned(),

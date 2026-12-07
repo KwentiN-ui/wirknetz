@@ -155,6 +155,9 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
     let wert_zeile = wert.map(|w| {
         let text = match w {
             Elementwert::ImAusschnitt => "wird für die Antwort mitgerechnet".to_owned(),
+            Elementwert::Zwischen { .. } => {
+                format!("mitgerechnet: {}", wert_text(w, &einheit).1)
+            }
             Elementwert::Bekannt { .. }
             | Elementwert::Gesucht { .. }
             | Elementwert::Nachweis { .. } => {
@@ -235,17 +238,39 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
             baustein,
             verwendungen,
             gleichgesetzt,
+            aussen_benutzt,
         } => {
             let paare = gleichgesetzt
                 .iter()
                 .map(|g| view! { <li><code>{g.innen.clone()}</code> " = " <code>{g.aussen.to_string()}</code></li> })
                 .collect_view();
-            let leer = gleichgesetzt.is_empty().then(|| {
+            // Größen des Teils, die Blöcke hier verwenden, mit ihrem Wert in der Frage.
+            let teilwerte = use_context::<TeilWerte>();
+            let benutzt = aussen_benutzt
+                .iter()
+                .map(|n| {
+                    let w = teilwerte.and_then(|t| t.0.with_value(|m| m.get(n.als_str()).cloned()));
+                    let wert = w.map(|w| {
+                        let (_, t) = wert_text(&w, "");
+                        if t.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" = {t}")
+                        }
+                    });
+                    view! { <li><code>{n.to_string()}</code>{wert}</li> }
+                })
+                .collect_view();
+            let benutzt_titel =
+                (!aussen_benutzt.is_empty()).then(|| view! { <p class="rest">"Hier benutzt:"</p> });
+            let leer = (gleichgesetzt.is_empty() && aussen_benutzt.is_empty()).then(|| {
                 view! { <p class="rest">"Keine Größe übergeben: alle Anschlüsse offen."</p> }
             });
             view! {
                 <p class="kaertchen-titel"><strong>{name.to_string()}</strong> " " <span class="rest">{format!("Teil aus Baustein {baustein}, {verwendungen}× verwendet")}</span></p>
                 <ul class="kaertchen-liste">{paare}</ul>
+                {benutzt_titel}
+                <ul class="kaertchen-liste">{benutzt}</ul>
                 {leer}
                 <p class="rest">"Doppelklick öffnet die Ebene des Teils."</p>
             }
@@ -286,6 +311,32 @@ fn umfang(kaesten: &[Kasten]) -> Option<Kasten> {
 }
 
 /// Werte der Verwendung am Ort `ort` (oberste Ebene: Pfad leer), je Knoten.
+/// Werte der Größen in Teilen, die Blöcke der Ebene benutzen, nach ihrem Namen auf der
+/// Ebene; für das Kärtchen eines Teils.
+#[derive(Clone, Copy)]
+struct TeilWerte(StoredValue<HashMap<String, Elementwert>>);
+
+fn teilwerte_hier(bild: &Ebenenbild, ort: Option<&TeilPfad>) -> HashMap<String, Elementwert> {
+    let Some(Ok(liste)) = &bild.werte else {
+        return HashMap::new();
+    };
+    let pfad = match (&bild.kopf.ebene, ort) {
+        (Ebenenwahl::Oberste, _) => "",
+        (Ebenenwahl::Baustein(_), Some(o)) => o.als_str(),
+        (Ebenenwahl::Baustein(_), None) => return HashMap::new(),
+    };
+    liste
+        .iter()
+        .find(|v| v.pfad.als_str() == pfad)
+        .map(|v| {
+            v.in_teilen
+                .iter()
+                .map(|(n, w)| (n.to_string(), w.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn werte_hier(bild: &Ebenenbild, ort: Option<&TeilPfad>) -> Option<HashMap<usize, Elementwert>> {
     let Some(Ok(liste)) = &bild.werte else {
         return None;
@@ -325,6 +376,10 @@ fn wert_text(w: &Elementwert, einheit: &str) -> (&'static str, String) {
         } => ("verletzt", "verletzt".to_owned()),
         Elementwert::Nachweis { zustand: None } => ("nachweis", "nicht bewertet".to_owned()),
         Elementwert::ImAusschnitt => ("im-ausschnitt", String::new()),
+        Elementwert::Zwischen { wert } => (
+            "im-ausschnitt zwischen",
+            crate::teile::mit_einheit(*wert, einheit),
+        ),
     }
 }
 
@@ -734,6 +789,10 @@ fn Inhalt(
         }
         Ebeneninhalt::Lage(lage) => {
             let werte = werte_hier(&bild, ort.get_untracked().as_ref());
+            provide_context(TeilWerte(StoredValue::new(teilwerte_hier(
+                &bild,
+                ort.get_untracked().as_ref(),
+            ))));
             view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um gemerkt steuer/> }.into_any()
         }
     }
@@ -1666,7 +1725,9 @@ fn FrageKarte(
             let anfang = match rolle.get_untracked() {
                 Some(protokoll::Rolle::Bekannt(w)) => w,
                 _ => match &wert {
-                    Some(Elementwert::Gesucht { wert: Some(x) }) => format!("{x}"),
+                    Some(
+                        Elementwert::Gesucht { wert: Some(x) } | Elementwert::Zwischen { wert: x },
+                    ) => format!("{x}"),
                     _ => String::new(),
                 },
             };

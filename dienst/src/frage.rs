@@ -1351,7 +1351,7 @@ impl Weggelassen {
 }
 
 /// Löst die vorbereitete Frage am Ort und bildet die Antwort des Kerns.
-fn loese<'v>(
+pub(crate) fn loese<'v>(
     v: &'v Vorbereitet<'_>,
 ) -> Result<(wirknetz_kern::Loesung<'v, 'v>, wirknetz_kern::Antwort), FrageFehler> {
     let loesung = Ort::neu(&v.geprueft, &v.belegung)

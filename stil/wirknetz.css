@@ -659,3 +659,4 @@ table.gewaehlt select.rolle { width: 100%; }
 .kopf-wert.unbestimmt { border-style: dashed; color: var(--leise); cursor: default; }
 .kopf-wert.unbestimmt .kopf-zahl { font-weight: 400; font-style: italic; }
 table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }
+.ebene-svg .knoten.zwischen text.wert { fill: var(--leise); font-weight: 400; }

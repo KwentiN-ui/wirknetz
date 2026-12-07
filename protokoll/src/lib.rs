@@ -17,6 +17,7 @@ mod bild;
 mod datei;
 mod diskret;
 mod ebene;
+mod editor;
 mod fall;
 mod fehler;
 mod frage;
@@ -65,6 +66,7 @@ pub use ebene::{
     TeilEintrag, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
     Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, breite_fuer, zeichen_in,
 };
+pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,

@@ -174,6 +174,40 @@ mod endpunkte {
         im_dienst(move |b| b.uebersicht(&anfrage)).await
     }
 
+    /// Vorschläge an der Schreibmarke des Editors. Der Editor ruft das direkt (fester
+    /// Endpunkt `/api/editor_vorschlaege`, JSON hin und zurück).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_vorschlaege")]
+    pub async fn editor_vorschlaege(
+        anfrage: protokoll::EditorOrt,
+    ) -> Result<protokoll::Editorvorschlaege, ServerFnError> {
+        im_dienst(move |b| b.editor_vorschlaege(&anfrage)).await
+    }
+
+    /// Auskunft über den Namen an einem Ort des Editors (`/api/editor_auskunft`).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_auskunft")]
+    pub async fn editor_auskunft(
+        anfrage: protokoll::EditorOrt,
+    ) -> Result<Option<String>, ServerFnError> {
+        im_dienst(move |b| b.editor_auskunft(&anfrage)).await
+    }
+
+    /// Korrekturen zu den eigenen Fehlern eines Texts (`/api/editor_korrekturen`).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_korrekturen")]
+    pub async fn editor_korrekturen(
+        anfrage: PruefAnfrage,
+    ) -> Result<Vec<protokoll::Editorkorrektur>, ServerFnError> {
+        im_dienst(move |b| b.editor_korrekturen(&anfrage)).await
+    }
+
     /// Text prüfen, ohne zu speichern.
     ///
     /// # Errors

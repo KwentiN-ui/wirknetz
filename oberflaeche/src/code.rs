@@ -783,6 +783,14 @@ pub fn Codeansicht(
                     leptos::html::div()
                         .class("editor")
                         .attr("data-wn-editor", "")
+                        // Für Vorschläge, Auskunft und Korrekturen, die der Editor selbst holt.
+                        .attr("data-datei", move || {
+                            e.grund
+                                .try_with(|g| g.as_ref().map(|g| g.datei.to_string()))
+                                .flatten()
+                                .or_else(|| e.datei.try_get().map(|d| d.to_string()))
+                                .unwrap_or_default()
+                        })
                         .node_ref(e.gast)
                         .on(Custom::new("wn-bereit"), move |_: web_sys::Event| e.lade(false))
                         .on(Custom::new("wn-pause"), move |ev: web_sys::Event| e.setze(detail(&ev)))

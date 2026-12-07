@@ -34,9 +34,9 @@ impl Lesung {
 
 /// Die Texte des Modellordners für `nutze`, aus Sicht der gelesenen Datei: Pfade relativ
 /// zu ihrem Ordner.
-struct Ordnerquelle<'a> {
-    ordner: &'a str,
-    texte: &'a BTreeMap<&'a DateiPfad, &'a str>,
+pub(crate) struct Ordnerquelle<'a> {
+    pub(crate) ordner: &'a str,
+    pub(crate) texte: &'a BTreeMap<&'a DateiPfad, &'a str>,
 }
 
 impl Ordnerquelle<'_> {
@@ -78,7 +78,19 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
     let meldungen: Vec<Meldung> = gelesen
         .fehler
         .iter()
-        .map(|f| meldung(f, datei_von(f.stelle.datei.nummer())))
+        .map(|f| {
+            let mut m = meldung(f, datei_von(f.stelle.datei.nummer()));
+            if f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+                && let Some(hinweis) = text
+                    .lines()
+                    .nth(f.stelle.zeile.saturating_sub(1))
+                    .and_then(komma_hinweis)
+                && !m.satz.contains("Dezimalpunkt")
+            {
+                m.satz.push_str(&hinweis);
+            }
+            m
+        })
         .collect();
     let nutzt = gelesen
         .dateien
@@ -95,6 +107,39 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         nutzt,
         modell,
     }
+}
+
+/// Steht in der Zeile eine Zahl mit Komma (`0,04`), ein Hinweis auf den Dezimalpunkt.
+fn komma_hinweis(zeile: &str) -> Option<String> {
+    let ohne_kommentar = zeile.split('#').next().unwrap_or_default();
+    // Text in Anführungszeichen (Beschreibungen) zählt nicht.
+    let mut in_text = false;
+    let zeichen: Vec<char> = ohne_kommentar
+        .chars()
+        .map(|c| {
+            if c == '"' {
+                in_text = !in_text;
+            }
+            if in_text { ' ' } else { c }
+        })
+        .collect();
+    let i = zeichen
+        .windows(3)
+        .position(|w| matches!(w, [a, ',', b] if a.is_ascii_digit() && b.is_ascii_digit()))?;
+    // Die ganze Zahl um das Komma herum.
+    let mut a = i;
+    while a > 0 && zeichen.get(a - 1).is_some_and(char::is_ascii_digit) {
+        a -= 1;
+    }
+    let mut e = i + 2;
+    while zeichen.get(e + 1).is_some_and(char::is_ascii_digit) {
+        e += 1;
+    }
+    let zahl: String = zeichen.get(a..=e)?.iter().collect();
+    Some(format!(
+        " Zahlen mit Dezimalpunkt schreiben: „{}“ statt „{zahl}“.",
+        zahl.replace(',', ".")
+    ))
 }
 
 /// Meldung eines Lesefehlers in der Datei `datei`.
@@ -146,5 +191,19 @@ fn art(text: &str) -> Dateiart {
         Dateiart::Bibliothek
     } else {
         Dateiart::Modell
+    }
+}
+
+#[cfg(test)]
+mod komma_tests {
+    use super::komma_hinweis;
+
+    #[test]
+    fn komma_in_zahl_aber_nicht_in_beschreibung() {
+        assert_eq!(
+            komma_hinweis("groesse b [m] waehlbar 0,04..0,2 \"Breite\"").as_deref(),
+            Some(" Zahlen mit Dezimalpunkt schreiben: „0.04“ statt „0,04“.")
+        );
+        assert_eq!(komma_hinweis("groesse b [m] \"Maß 1,5 fach\""), None);
     }
 }

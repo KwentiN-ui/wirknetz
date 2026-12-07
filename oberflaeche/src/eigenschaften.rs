@@ -43,6 +43,7 @@ fn menge_text(m: &Wertemenge, wa: Wertart) -> String {
     format!("{menge}, {vorzeichen}")
 }
 
+#[expect(clippy::too_many_lines, reason = "eine Ansicht je Art des Elements")]
 fn inhalt(k: &Ebenenknoten) -> AnyView {
     let zeilen = if k.zeilen.erste == k.zeilen.letzte {
         format!("{}", k.zeilen.erste)
@@ -114,7 +115,15 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             baustein,
             verwendungen,
             gleichgesetzt,
+            aussen_benutzt,
         } => {
+            let benutzt = (!aussen_benutzt.is_empty()).then(|| {
+                let namen: Vec<String> = aussen_benutzt.iter().map(ToString::to_string).collect();
+                view! {
+                    <h4>"Von außen benutzt"</h4>
+                    <p class="name">{namen.join(", ")}</p>
+                }
+            });
             let uebergaben = gleichgesetzt
                 .iter()
                 .map(|g| view! { <tr><td class="name">{g.innen.clone()}</td><td>"= "<span class="name">{g.aussen.to_string()}</span></td></tr> })
@@ -133,6 +142,7 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                 } else {
                     view! { <table class="uebergaben">{uebergaben}</table> }.into_any()
                 }}
+                {benutzt}
             }
             .into_any()
         }

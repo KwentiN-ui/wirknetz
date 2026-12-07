@@ -731,12 +731,17 @@ fn Werkbank(
     // Fragen ohne gewählten Verlauf: die untere Zeile ist nur ein Kopf mit dem Hinweis.
     let verlauf_wahl = use_context::<crate::verlauf::VerlaufStand>().map(|v| v.wahl);
     let wahlverlauf = use_context::<crate::wahlverlauf::WahlverlaufStand>();
-    let unten_leer = Signal::derive(move || {
-        vorwahl.get() == Vorwahl::Fragen
-            && !verlauf_wahl.is_some_and(|w| w.with(Option::is_some))
-            && !wahlverlauf.is_some_and(|w| w.gewaehlt())
+    let meldungen_leer = crate::meldungen::MeldungenLeer(RwSignal::new(false));
+    provide_context(meldungen_leer);
+    let unten_leer = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Fragen => {
+            !verlauf_wahl.is_some_and(|w| w.with(Option::is_some))
+                && !wahlverlauf.is_some_and(|w| w.gewaehlt())
+        }
+        Vorwahl::Bauen => meldungen_leer.0.get(),
     });
     let titel_unten = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Bauen if unten_leer.get() => "Meldungen: keine",
         Vorwahl::Bauen => "Meldungen",
         Vorwahl::Fragen if unten_leer.get() => {
             "Verlauf: einen Eingang in „Einfluss“ oder eine bekannte Größe der Frage anklicken"
