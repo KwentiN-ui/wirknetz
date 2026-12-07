@@ -14,9 +14,13 @@
 //!   Datei liegt, und schreibt die `nutze`-Zeile dazu.
 //!
 //! Verbinden und Trennen lesen kein Modell und sind linear in der Länge des Texts. Sie
-//! prüfen, dass die Ebene, das Teil und beide Namen da sind und dass Größe zu Größe und
-//! Auswahl zu Auswahl kommt; Einheiten, Arten, Bereiche und Wertemengen prüfen sie nicht,
-//! das meldet das Lesen wie bei jedem Text ([`crate::BausteinFehler`]). Sie ändern nur die
+//! prüfen, dass die Ebene, das Teil und beide Namen da sind, dass Größe zu Größe und
+//! Auswahl zu Auswahl kommt und dass zwei Größen dieselbe Einheit haben (der Vergleich des
+//! Lesers; eine Geste im Bild soll kein Modell mit Lesefehler hinterlassen). Die Einheit
+//! bleibt nur ungeprüft, wenn die Zeile einer der beiden Größen selbst nicht lesbar ist.
+//! Arten, Bereiche, Wertemengen und die Zeilen zweier Auswahlen prüfen die Befehle nicht;
+//! einen Widerspruch dort meldet das Lesen wie bei jedem Text
+//! ([`crate::BausteinFehler`]). Sie ändern nur die
 //! Zeile des Teils (und für eine neue Größe deren Zeile und ihre Lagezeile); alles andere
 //! bleibt zeichengenau. Bei einem Fehler ist der Quelltext unverändert.
 //!
@@ -212,6 +216,36 @@ struct Fund {
     text: String,
 }
 
+impl Fund {
+    /// Die Größe, aus ihrer Zeile gelesen; `None` für eine Auswahl, einen Katalog, ein
+    /// Teil oder eine unlesbare Zeile.
+    fn groesse(&self) -> Option<Groesse> {
+        if self.art != Elementart::Groesse {
+            return None;
+        }
+        let inhalt = ohne_kommentar(self.text.trim_end_matches(['\n', '\r'])).trim();
+        lies_groesse(erstes_wort(inhalt).1).ok()
+    }
+}
+
+/// Prüft, dass zwei Größen dieselbe Einheit haben, wie der Leser an einer Übergabe.
+fn pruefe_einheit(
+    (innen, von_innen): (&str, &Groesse),
+    (aussen, von_aussen): (&str, &Groesse),
+) -> Result<(), Aenderungsfehler> {
+    if von_innen.einheit() == von_aussen.einheit() {
+        return Ok(());
+    }
+    Err(Aenderungsfehler::EinheitUngleich {
+        innen: innen.trim().to_owned(),
+        aussen: aussen.trim().to_owned(),
+        einheiten: Box::new([
+            von_innen.einheit().to_owned(),
+            von_aussen.einheit().to_owned(),
+        ]),
+    })
+}
+
 /// Die Arten, die sich die Namen einer Ebene teilen.
 const BENANNT: [Elementart; 4] = [
     Elementart::Groesse,
@@ -300,7 +334,8 @@ impl Quelltext {
     /// für die Ebene; [`Aenderungsfehler::UnbekannterName`] für ein Teil, das nicht auf
     /// der Ebene steht, eine Größe, die sein Baustein nicht hat, oder einen Namen, den die
     /// Ebene nicht hat; [`Aenderungsfehler::TeilUnlesbar`];
-    /// [`Aenderungsfehler::UngleicheArt`] für Größe gegen Auswahl.
+    /// [`Aenderungsfehler::UngleicheArt`] für Größe gegen Auswahl;
+    /// [`Aenderungsfehler::EinheitUngleich`] für zwei Größen verschiedener Einheit.
     pub fn verbinde(
         &mut self,
         ebene: Option<&str>,
@@ -331,6 +366,9 @@ impl Quelltext {
                 innen: innen.to_owned(),
                 aussen: aussen.to_owned(),
             });
+        }
+        if let (Some(von_innen), Some(von_aussen)) = (fund_innen.groesse(), fund_aussen.groesse()) {
+            pruefe_einheit((innen, &von_innen), (aussen, &von_aussen))?;
         }
         let stueck = self
             .stuecke
@@ -438,10 +476,10 @@ impl Quelltext {
                     name: an.groesse.trim().to_owned(),
                 });
             }
-            let inhalt = ohne_kommentar(fund.text.trim_end_matches(['\n', '\r'])).trim();
-            lies_groesse(erstes_wort(inhalt).1).map_err(|_| unbekannt(an.groesse))
+            fund.groesse().ok_or_else(|| unbekannt(an.groesse))
         };
         let (von_a, von_b) = (innere(a)?, innere(b)?);
+        pruefe_einheit((a.groesse, &von_a), (b.groesse, &von_b))?;
         let name = self
             .freier_name(ebene, Elementart::Groesse, von_a.name())
             .ok_or_else(|| Aenderungsfehler::UngueltigerName {

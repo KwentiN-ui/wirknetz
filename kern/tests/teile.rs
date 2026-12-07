@@ -3,6 +3,7 @@
 #![expect(
     clippy::unwrap_used,
     clippy::many_single_char_names,
+    clippy::too_many_lines,
     reason = "Tests: Abbruch bei verletzter Annahme"
 )]
 
@@ -307,6 +308,33 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     // Innen liegt in der genutzten Datei: Verbinden geht, auch über sie hinweg.
     q.verbinde(None, "s2", "T", "s1.T").unwrap();
     assert!(q.modell().fehler.is_empty());
+
+    // Verschiedene Einheiten: an einer Größe der Ebene, über einen Pfad, zwischen zwei
+    // Teilen mit und ohne bestehende Größe.
+    let ungleich = |innen: &str, aussen: &str, e: [&str; 2]| Aenderungsfehler::EinheitUngleich {
+        innen: innen.to_owned(),
+        aussen: aussen.to_owned(),
+        einheiten: Box::new(e.map(str::to_owned)),
+    };
+    let vorher = q.clone();
+    assert_eq!(
+        q.verbinde(None, "s2", "T", "n2"),
+        Err(ungleich("T", "n2", ["N*m", "1/s"]))
+    );
+    assert_eq!(
+        q.verbinde(None, "s2", "T", "s1.u"),
+        Err(ungleich("T", "s1.u", ["N*m", "1"]))
+    );
+    let an = |teil, groesse| Teilgroesse { teil, groesse };
+    assert_eq!(
+        q.verbinde_teile(None, an("s1", "T"), an("s2", "u"), None),
+        Err(ungleich("T", "u", ["N*m", "1"]))
+    );
+    assert_eq!(
+        q.verbinde_teile(None, an("s2", "n"), an("s1", "T"), None),
+        Err(ungleich("T", "n2", ["N*m", "1/s"]))
+    );
+    assert_eq!(q, vorher);
 
     // Größe gegen Auswahl; eine unlesbare Zeile.
     let text = "baustein B\n    groesse x [1]\n    auswahl w: a, b\nende\ngroesse y [1]\nauswahl v: a, b\nteil t: B\nteil u: B\nteil kaputt: B (x\n";

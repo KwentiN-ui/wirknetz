@@ -247,6 +247,16 @@ pub enum Aenderungsfehler {
         /// Der Name auf der Ebene.
         aussen: String,
     },
+    /// Die Größe im Baustein und die Größe, der sie gleichgesetzt werden soll, haben
+    /// verschiedene Einheiten.
+    EinheitUngleich {
+        /// Der Name im Baustein.
+        innen: String,
+        /// Der Name auf der Ebene (oder die Größe des zweiten Teils).
+        aussen: String,
+        /// Die Einheit innen und die außen.
+        einheiten: Box<[String; 2]>,
+    },
     /// Zwei Teile ohne bestehende Größe der Ebene zu verbinden legt eine Größe an; für
     /// eine Auswahl geht das nicht, sie braucht eine Auswahl der Ebene mit denselben
     /// Zeilen ([`Quelltext::verbinde`]).
@@ -284,6 +294,17 @@ impl fmt::Display for Aenderungsfehler {
                 f,
                 "\"{innen}\" und \"{aussen}\": eine Größe und eine Auswahl lassen sich nicht gleichsetzen"
             ),
+            Self::EinheitUngleich {
+                innen,
+                aussen,
+                einheiten,
+            } => {
+                let [einheit_innen, einheit_aussen] = einheiten.as_ref();
+                write!(
+                    f,
+                    "\"{innen}\" hat die Einheit [{einheit_innen}], \"{aussen}\" die Einheit [{einheit_aussen}]"
+                )
+            }
             Self::NurGroessen { name } => write!(
                 f,
                 "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden"
