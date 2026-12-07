@@ -68,6 +68,25 @@ pub enum Entwurf {
         /// Die Wahlen: Name oder Pfad der Auswahl und der Name der gewählten Zeile.
         wahlen: Vec<(String, String)>,
     },
+    /// Ein Katalog: Größen der Ebene als Spalten und je Zeile ein Name mit einem Wert je
+    /// Spalte. Einzelne Zellen, Zeilen und Spalten eines bestehenden Katalogs ändern
+    /// [`Quelltext::setze_katalogzelle`] und seine Nachbarn.
+    Katalog {
+        /// Name des Katalogs.
+        name: String,
+        /// Die Größen der Spalten.
+        spalten: Vec<String>,
+        /// Die Zeilen: Name und je Spalte der Wert als Text, so wie er im Text stehen
+        /// soll.
+        zeilen: Vec<(String, Vec<String>)>,
+    },
+    /// Eine einfache Auswahl: eine Liste von Zeilennamen ohne Spalten.
+    Auswahl {
+        /// Name der Auswahl.
+        name: String,
+        /// Die Namen der Zeilen.
+        zeilen: Vec<String>,
+    },
 }
 
 impl Entwurf {
@@ -78,6 +97,8 @@ impl Entwurf {
             Self::Groesse(_) => Some(Bildart::Groesse),
             Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Some(Bildart::Block),
             Self::Teil { .. } => Some(Bildart::Teil),
+            Self::Katalog { .. } => Some(Bildart::Katalog),
+            Self::Auswahl { .. } => Some(Bildart::Auswahl),
             Self::Punkt { .. } => None,
         }
     }
@@ -90,6 +111,8 @@ impl Entwurf {
             Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Elementart::Block,
             Self::Teil { .. } => Elementart::Teil,
             Self::Punkt { .. } => Elementart::Punkt,
+            Self::Katalog { .. } => Elementart::Katalog,
+            Self::Auswahl { .. } => Elementart::Auswahl,
         }
     }
 
@@ -101,11 +124,15 @@ impl Entwurf {
             Self::Abhaengigkeit { name, .. }
             | Self::Nachweis { name, .. }
             | Self::Teil { name, .. }
-            | Self::Punkt { name, .. } => name,
+            | Self::Punkt { name, .. }
+            | Self::Katalog { name, .. }
+            | Self::Auswahl { name, .. } => name,
         }
     }
 
-    /// Der kanonische Text des Elements, eine Zeile ohne Zeilenende und ohne Einrückung.
+    /// Der kanonische Text des Elements ohne Zeilenende und ohne Einrückung: eine Zeile,
+    /// für einen Katalog der Kopf und je Zeile eine weitere (mit `\n` getrennt, zwei
+    /// Leerzeichen eingerückt).
     #[must_use]
     pub fn text(&self) -> String {
         match self {
@@ -153,6 +180,30 @@ impl Entwurf {
                 format!("punkt {}: {}", name.trim(), paare.join(", "))
                     .trim_end()
                     .to_owned()
+            }
+            Self::Katalog {
+                name,
+                spalten,
+                zeilen,
+            } => {
+                let liste = |eintraege: &[String]| {
+                    let eintraege: Vec<&str> = eintraege.iter().map(|e| e.trim()).collect();
+                    eintraege.join(", ")
+                };
+                let zeilen: Vec<String> = zeilen
+                    .iter()
+                    .map(|(zeile, werte)| format!("\n  {}: {}", zeile.trim(), liste(werte)))
+                    .collect();
+                format!(
+                    "katalog {}: {}{}",
+                    name.trim(),
+                    liste(spalten),
+                    zeilen.concat()
+                )
+            }
+            Self::Auswahl { name, zeilen } => {
+                let zeilen: Vec<&str> = zeilen.iter().map(|z| z.trim()).collect();
+                format!("auswahl {}: {}", name.trim(), zeilen.join(", "))
             }
         }
     }

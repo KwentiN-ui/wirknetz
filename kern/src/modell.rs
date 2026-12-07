@@ -2290,6 +2290,17 @@ impl ModellBauer {
         self.modell.fundorte.setze_punktpaare(punkt, paare);
     }
 
+    /// Legt die Stellen eines Katalogs im Text ab.
+    pub(crate) fn katalogstellen(
+        &mut self,
+        auswahl: AuswahlId,
+        stellen: crate::textstelle::Katalogstellen,
+    ) {
+        self.modell
+            .fundorte
+            .setze_katalog(auswahl.nummer(), stellen);
+    }
+
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
     pub fn fertig(self) -> Modell {
@@ -2422,6 +2433,20 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn stelle(&self, element: Element<'_, E>) -> Option<&Fundort> {
         self.fundorte.von(element)
+    }
+
+    /// Die Stellen eines Katalogs im Text: je Spalte ihr Name im Kopf, je Zeile ihr Name
+    /// und ihre Werte, in der Reihenfolge von [`Katalog::spalten`] und
+    /// [`Auswahl::zeilen`]. Von einer Zelle im Gitter der Kataloge führt das in den Text.
+    /// `None` für eine Auswahl ohne Spalten und für einen Katalog, der nicht aus der Zeile
+    /// `katalog` dieser Ebene gelesen wurde (etwa der eines Teils). Die Zellen ändert
+    /// [`crate::quelltext::Quelltext::setze_katalogzelle`].
+    #[must_use]
+    pub fn katalogstellen(
+        &self,
+        auswahl: AuswahlId<E>,
+    ) -> Option<&crate::textstelle::Katalogstellen> {
+        self.fundorte.katalog(auswahl.nummer())
     }
 
     /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach

@@ -144,7 +144,8 @@ use crate::modell::{
 };
 use crate::symbol::{SymbolFehler, lies_symbol};
 use crate::textstelle::{
-    Datei, Element, Fundort, Karten, Punkteintrag, Punktpaar, Spanne, Stelle, umfasst,
+    Datei, Element, Fundort, Karten, Katalogstellen, Katalogzeilenstellen, Punkteintrag, Punktpaar,
+    Spanne, Stelle, umfasst,
 };
 
 /// Seite einer Gleichung oder Ungleichung.
@@ -1167,6 +1168,7 @@ fn lies_bereich(
             let letzte = reihen.last().map_or(kopf.nummer, |z| z.nummer);
             let fundort = sammler.fundort(name, kopf.nummer, letzte);
             bauer.fundort(Element::Auswahl(id), fundort.clone());
+            bauer.katalogstellen(id, katalogstellen(kopf.rest, reihen, sammler));
             let spalten = bauer
                 .katalog_spalten(id)
                 .map(<[_]>::to_vec)
@@ -1441,6 +1443,25 @@ fn lies_katalog<'a>(
         .katalog(name, &spalten, &eintraege_)
         .map_err(|f| roh(stueck(&f), f))?;
     Ok((id, name))
+}
+
+/// Die Stellen eines gelesenen Katalogs: die Spalten des Kopfs und je Zeile Name und Werte.
+fn katalogstellen(kopf: &str, reihen: &[Zeile<'_>], sammler: &Sammler<'_, '_>) -> Katalogstellen {
+    let stelle = |stueck: &str| sammler.karten.stelle(stueck);
+    Katalogstellen {
+        spalten: kopf
+            .split_once(':')
+            .map(|(_, spalten)| eintraege(spalten).map(stelle).collect())
+            .unwrap_or_default(),
+        zeilen: reihen
+            .iter()
+            .filter_map(|reihe| reihe.ganz.split_once(':'))
+            .map(|(name, werte)| Katalogzeilenstellen {
+                name: stelle(name.trim()),
+                werte: eintraege(werte).map(stelle).collect(),
+            })
+            .collect(),
+    }
 }
 
 /// Ob eine Zeile mit diesem ersten Wort ein Stützpunkt `<stelle>: <wert>` ist: Sie beginnt

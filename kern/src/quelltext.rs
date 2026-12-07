@@ -45,6 +45,11 @@
 //! Die Werte und Wahlen eines Punkts ändert [`Quelltext::setze_punktwerte`]; ein neuer
 //! Punkt ist ein Entwurf ([`crate::entwurf::Entwurf::Punkt`]).
 //!
+//! Die Zellen, Zeilen und Spalten eines Katalogs ändern [`Quelltext::setze_katalogzelle`],
+//! [`Quelltext::fuege_katalogzeile_ein`], [`Quelltext::entferne_katalogzeile`],
+//! [`Quelltext::fuege_katalogspalte_ein`] und [`Quelltext::entferne_katalogspalte`]; ein
+//! neuer Katalog ist ein Entwurf ([`crate::entwurf::Entwurf::Katalog`]).
+//!
 //! Für den Editor gibt der Quelltext dazu, ohne sich zu ändern: den kanonischen Text
 //! ([`Quelltext::formatiert`], [`crate::formatieren`]), die Gliederung der Datei
 //! ([`Quelltext::gliederung`], [`crate::gliederung`]) und das Verzeichnis seiner Namen mit
@@ -68,11 +73,13 @@ use crate::textstelle::{Datei, Stelle};
 
 mod entwurf;
 mod frage;
+mod katalog;
 mod lage;
 mod punkte;
 mod symbol;
 mod teile;
 mod umbau;
+pub use katalog::{Katalogzeile, Wahlort, Wahlstelle, Zeilenort, Zeilenverlust};
 pub use lage::Lagewunsch;
 pub use punkte::Punktaenderung;
 pub use symbol::Reihung;
@@ -358,9 +365,73 @@ pub enum Aenderungsfehler {
         /// Die Größe oder Auswahl.
         name: String,
     },
+    /// Der Katalog oder die Auswahl ist nicht lesbar (Doppelpunkt fehlt, ein Eintrag ist
+    /// leer, eine Zeile hat nicht einen Wert je Spalte), oder die Änderung ließe eine
+    /// Zeile nicht mehr zu ihm gehören; er wird im Text berichtigt.
+    KatalogUnlesbar {
+        /// Name des Katalogs.
+        name: String,
+    },
+    /// Eine einfache Auswahl hat keine Spalten und keine Zellen.
+    KeinKatalog {
+        /// Name der Auswahl.
+        name: String,
+    },
+    /// Der Katalog hat keine Spalte für diese Größe.
+    KeineSpalte {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Die Größe.
+        groesse: String,
+    },
+    /// Der Katalog hat diese Größe schon als Spalte.
+    SpalteVergeben {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Die Größe.
+        groesse: String,
+    },
+    /// Der Katalog oder die Auswahl hat schon eine Zeile dieses Namens.
+    ZeileVergeben {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+    },
+    /// Eine neue Zeile braucht einen Wert je Spalte, eine neue Spalte einen je Zeile.
+    FalscheWertezahl {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Zahl der Spalten oder Zeilen.
+        erwartet: usize,
+        /// Zahl der übergebenen Werte.
+        gefunden: usize,
+    },
+    /// Die letzte Zeile eines Katalogs oder einer Auswahl bleibt; ohne Zeile wären sie
+    /// nicht lesbar.
+    LetzteZeile {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+    },
+    /// Die Bedingung eines Fallblocks nennt die Zeile, die entfernt werden soll
+    /// (`wenn Werkstoff ist S235`); erst die Bedingung ändern.
+    ZeileInBedingung {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+        /// Die Stellen der Bedingungen, je mit ihrem Block.
+        stellen: Vec<Wahlstelle>,
+    },
+    /// Die letzte Spalte eines Katalogs bleibt; ohne Spalte wäre er nicht lesbar.
+    LetzteSpalte {
+        /// Name des Katalogs.
+        katalog: String,
+    },
 }
 
 impl fmt::Display for Aenderungsfehler {
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Fehler")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lesen(fehler) => write!(f, "im neuen Text, {fehler}"),
@@ -439,6 +510,51 @@ impl fmt::Display for Aenderungsfehler {
             }
             Self::KeinPunktwert { punkt, name } => {
                 write!(f, "Punkt \"{punkt}\" hat keinen Eintrag für \"{name}\"")
+            }
+            Self::KatalogUnlesbar { name } => {
+                write!(f, "der Katalog \"{name}\" ist nicht lesbar")
+            }
+            Self::KeinKatalog { name } => {
+                write!(f, "\"{name}\" ist eine Auswahl ohne Spalten, kein Katalog")
+            }
+            Self::KeineSpalte { katalog, groesse } => {
+                write!(f, "\"{katalog}\" hat keine Spalte \"{groesse}\"")
+            }
+            Self::SpalteVergeben { katalog, groesse } => {
+                write!(f, "\"{katalog}\" hat die Spalte \"{groesse}\" schon")
+            }
+            Self::ZeileVergeben { auswahl, zeile } => {
+                write!(f, "\"{auswahl}\" hat die Zeile \"{zeile}\" schon")
+            }
+            Self::FalscheWertezahl {
+                katalog,
+                erwartet,
+                gefunden,
+            } => write!(
+                f,
+                "\"{katalog}\" braucht hier {erwartet} Werte, übergeben sind {gefunden}"
+            ),
+            Self::LetzteZeile { auswahl } => {
+                write!(f, "die letzte Zeile von \"{auswahl}\" bleibt")
+            }
+            Self::ZeileInBedingung {
+                auswahl,
+                zeile,
+                stellen,
+            } => {
+                write!(
+                    f,
+                    "die Zeile \"{zeile}\" von \"{auswahl}\" steht in einer Bedingung:"
+                )?;
+                for stelle in stellen {
+                    let (Wahlort::Block(name) | Wahlort::Punkt(name) | Wahlort::Frage(name)) =
+                        &stelle.ort;
+                    write!(f, " \"{name}\" Zeile {};", stelle.stelle.zeile)?;
+                }
+                Ok(())
+            }
+            Self::LetzteSpalte { katalog } => {
+                write!(f, "die letzte Spalte von \"{katalog}\" bleibt")
             }
         }
     }
