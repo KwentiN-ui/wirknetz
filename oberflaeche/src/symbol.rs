@@ -267,7 +267,8 @@ pub(crate) fn SymbolWerkstatt(
     // Server ihn zurückmeldet.
     let gesendet = StoredValue::new(None::<Symbolbild>);
     // Abgelehnt: der gesendete Stand gilt nicht.
-    if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+    let bearbeiten = use_context::<crate::zeichnen::Bearbeiten>();
+    if let Some(b) = bearbeiten {
         Effect::new(move |alt: Option<u64>| {
             let n = b.abgelehnt.get();
             if alt.is_some_and(|a| a != n) {
@@ -426,9 +427,27 @@ pub(crate) fn SymbolWerkstatt(
         let Some(form) = symbol.with_untracked(|s| s.formen.get(nr).cloned()) else {
             return;
         };
-        let kopie = verschoben(&form, (2 * RASTER, 2 * RASTER))
-            .or_else(|| verschoben(&form, (-2 * RASTER, -2 * RASTER)))
-            .unwrap_or(form);
+        let Some(kopie) = [
+            (2, 2),
+            (-2, -2),
+            (2, -2),
+            (-2, 2),
+            (2, 0),
+            (-2, 0),
+            (0, 2),
+            (0, -2),
+        ]
+        .into_iter()
+        .find_map(|(x, y)| verschoben(&form, (x * RASTER, y * RASTER))) else {
+            // Eine Kopie läge genau auf dem Original: das sähe niemand.
+            if let Some(b) = bearbeiten {
+                b.melde(
+                    "Die Form füllt das Feld; eine Kopie läge genau auf ihr. Erst verkleinern oder verschieben.",
+                    true,
+                );
+            }
+            return;
+        };
         let neu = mit(&|s| s.formen.push(kopie.clone()));
         let neu_nr = neu.formen.len().saturating_sub(1);
         setze.run((neu, "Kopiert"));
