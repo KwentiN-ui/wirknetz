@@ -201,21 +201,74 @@ fn gaenge_waagrecht(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
 /// Abstand zweier senkrechter Stücke im selben Gang, damit sie getrennt zu sehen sind.
 const GETRENNT: f64 = 8.0;
 
+/// Ein Ende einer Verbindung an einem Platz am Rand seines Kastens (statt in der Mitte):
+/// der Punkt und ob er am linken Rand sitzt.
+pub(crate) type Platzende = Option<(Punkt, bool)>;
+
+/// Stummel vor einem Platz: so weit führt die Linie waagrecht hinaus, bevor sie abbiegt.
+const STUMMEL: f64 = 3.0 * LUFT;
+
 /// Je Verbindung (Kästen `a`, `b`) die Zwischenpunkte; leer für die gerade Linie. Ein Gang
 /// wird bevorzugt, in dem noch kein anderes senkrechtes Stück auf derselben Höhe liegt.
+#[cfg(test)]
 pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Wegpunkt>> {
+    wege_mit_plaetzen(kaesten, kanten, &[])
+}
+
+/// Wie [`wege`]; `enden` nennt je Verbindung die Enden, die an einem Platz am Rand ihres
+/// Kastens liegen. Von dort führt die Linie zuerst waagrecht nach außen, und der eigene
+/// Kasten gilt dann als Hindernis wie jeder fremde.
+pub(crate) fn wege_mit_plaetzen(
+    kaesten: &[Kasten],
+    kanten: &[(usize, usize)],
+    enden: &[(Platzende, Platzende)],
+) -> Vec<Vec<Wegpunkt>> {
     let raster = Raster::neu(kaesten);
     let mut belegt: Vec<(f64, f64, f64)> = Vec::new();
     let mut belegt_w: Vec<(f64, f64, f64)> = Vec::new();
     kanten
         .iter()
-        .map(|&(a, b)| {
+        .enumerate()
+        .map(|(nr, &(a, b))| {
             let (Some(ka), Some(kb)) = (kaesten.get(a), kaesten.get(b)) else {
                 return Vec::new();
             };
-            let (von, nach) = (mitte(ka), mitte(kb));
-            if !raster.trifft(von, nach, a, b) {
-                return Vec::new();
+            let (ende_a, ende_b) = enden.get(nr).copied().unwrap_or((None, None));
+            // Mit Platz: Start am Ende des Stummels, der eigene Kasten zählt als Hindernis.
+            let stummel = |e: Platzende| {
+                e.map(|((x, y), links)| (if links { x - STUMMEL } else { x + STUMMEL }, y))
+            };
+            let von = stummel(ende_a).unwrap_or_else(|| mitte(ka));
+            let nach = stummel(ende_b).unwrap_or_else(|| mitte(kb));
+            let ia = if ende_a.is_some() { usize::MAX } else { a };
+            let ib = if ende_b.is_some() { usize::MAX } else { b };
+            let mit_stummeln = |mitte_punkte: Vec<Wegpunkt>| {
+                let mut v = Vec::with_capacity(mitte_punkte.len() + 2);
+                if ende_a.is_some() {
+                    v.push(Wegpunkt { x: von.0, y: von.1 });
+                }
+                v.extend(mitte_punkte);
+                if ende_b.is_some() {
+                    v.push(Wegpunkt {
+                        x: nach.0,
+                        y: nach.1,
+                    });
+                }
+                v
+            };
+            // Ein Platz zeigt nach außen: gerade nur, wenn das andere Ende auf seiner Seite
+            // liegt.
+            let zeigt = |e: Platzende, ziel: f64| {
+                e.is_none_or(|((x, _), links)| if links { ziel < x } else { ziel > x })
+            };
+            let gerade_frei =
+                zeigt(ende_a, nach.0) && zeigt(ende_b, von.0) && !raster.trifft(von, nach, ia, ib);
+            if gerade_frei {
+                return if ende_a.is_none() && ende_b.is_none() {
+                    Vec::new()
+                } else {
+                    mit_stummeln(Vec::new())
+                };
             }
             let (y0, y1) = (von.1.min(nach.1), von.1.max(nach.1));
             let zug = |x: f64| [von, (x, von.1), (x, nach.1), nach];
@@ -224,20 +277,22 @@ pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Weg
                     .iter()
                     .any(|&(ux, u0, u1)| (ux - x).abs() < GETRENNT && u0 <= y1 && y0 <= u1)
             };
+            // Ein Gang muss vor jedem Platz liegen, nicht hinter seinem Kasten.
+            let vor_platz = |x: f64| zeigt(ende_a, x) && zeigt(ende_b, x);
             let kandidaten = gaenge(ka, kb);
             let gang = kandidaten
                 .iter()
                 .copied()
-                .find(|&x| frei_von_anderen(x) && raster.frei(&zug(x), a, b))
+                .find(|&x| vor_platz(x) && frei_von_anderen(x) && raster.frei(&zug(x), ia, ib))
                 .or_else(|| {
                     kandidaten
                         .iter()
                         .copied()
-                        .find(|&x| raster.frei(&zug(x), a, b))
+                        .find(|&x| vor_platz(x) && raster.frei(&zug(x), ia, ib))
                 });
             if let Some(x) = gang {
                 belegt.push((x, y0, y1));
-                return vec![Wegpunkt { x, y: von.1 }, Wegpunkt { x, y: nach.1 }];
+                return mit_stummeln(vec![Wegpunkt { x, y: von.1 }, Wegpunkt { x, y: nach.1 }]);
             }
             // Von Hand gelegt: senkrecht hinaus, waagrecht im Gang, senkrecht hinein.
             let zug_w = |y: f64| [von, (von.0, y), (nach.0, y), nach];
@@ -251,19 +306,23 @@ pub(crate) fn wege(kaesten: &[Kasten], kanten: &[(usize, usize)]) -> Vec<Vec<Weg
             if let Some(y) = waagrecht
                 .iter()
                 .copied()
-                .find(|&y| frei_w(y) && raster.frei(&zug_w(y), a, b))
+                .find(|&y| frei_w(y) && raster.frei(&zug_w(y), ia, ib))
                 .or_else(|| {
                     waagrecht
                         .iter()
                         .copied()
-                        .find(|&y| raster.frei(&zug_w(y), a, b))
+                        .find(|&y| raster.frei(&zug_w(y), ia, ib))
                 })
             {
                 belegt_w.push((y, x0, x1));
-                return vec![Wegpunkt { x: von.0, y }, Wegpunkt { x: nach.0, y }];
+                return mit_stummeln(vec![Wegpunkt { x: von.0, y }, Wegpunkt { x: nach.0, y }]);
             }
             // Kein freier Weg: lieber gerade als ein Umweg durch Kästen.
-            Vec::new()
+            if ende_a.is_none() && ende_b.is_none() {
+                Vec::new()
+            } else {
+                mit_stummeln(Vec::new())
+            }
         })
         .collect()
 }
@@ -278,6 +337,31 @@ mod tests {
             y,
             breite: 100.0,
             hoehe: 40.0,
+        }
+    }
+
+    #[test]
+    fn vom_platz_nach_aussen_nicht_durch_den_eigenen_kasten() {
+        // Platz am linken Rand von 0, Ziel rechts daneben: der Weg geht links hinaus und
+        // außen herum, nie durch Kasten 0.
+        let kaesten = [k(0.0, 0.0), k(300.0, 0.0)];
+        let w = wege_mit_plaetzen(&kaesten, &[(0, 1)], &[(Some(((0.0, 20.0), true)), None)]);
+        let zug: Vec<(f64, f64)> = std::iter::once((0.0, 20.0))
+            .chain(w[0].iter().map(|p| (p.x, p.y)))
+            .chain(std::iter::once((350.0, 20.0)))
+            .collect();
+        assert!(zug.len() > 2, "nicht gerade: {zug:?}");
+        let innen = Kasten {
+            x: 2.0,
+            y: 2.0,
+            breite: 96.0,
+            hoehe: 36.0,
+        };
+        for s in zug.windows(2).skip(1) {
+            assert!(
+                !strecke_trifft(s[0], s[1], &innen),
+                "durch den Kasten: {zug:?}"
+            );
         }
     }
 

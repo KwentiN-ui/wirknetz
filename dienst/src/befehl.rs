@@ -16,7 +16,9 @@ use protokoll::{
 use wirknetz_kern::bild::{Bildart, Bildort};
 use wirknetz_kern::entwurf::Entwurf;
 use wirknetz_kern::modell::Wissensform;
-use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext};
+use wirknetz_kern::quelltext::{
+    Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Teilgroesse,
+};
 use wirknetz_kern::textstelle::Textort;
 use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
 use wirknetz_kern::{Bereich, Groesse};
@@ -29,6 +31,10 @@ use crate::lesen::Ordnerquelle;
 pub(crate) struct Ausgefuehrt {
     pub(crate) texte: Vec<(DateiPfad, String)>,
     pub(crate) waehle: Option<String>,
+    /// Ein Satz dazu, leer ohne.
+    pub(crate) hinweis: String,
+    /// Befehle, die sich danach anbieten.
+    pub(crate) angebote: Vec<Folgevorschlag>,
 }
 
 fn abgelehnt(grund: impl Into<String>) -> Befehlsergebnis {
@@ -211,6 +217,8 @@ pub(crate) fn fuehre_aus(
     };
     let mut geaendert: BTreeMap<DateiPfad, String> = BTreeMap::new();
     let mut waehle = None;
+    let mut hinweise: Vec<String> = Vec::new();
+    let mut angebote = Vec::new();
     for b in liste {
         let schritt = {
             let mut sicht = start.clone();
@@ -223,10 +231,16 @@ pub(crate) fn fuehre_aus(
         if schritt.waehle.is_some() {
             waehle = schritt.waehle;
         }
+        if !schritt.hinweis.is_empty() {
+            hinweise.push(schritt.hinweis);
+        }
+        angebote.extend(schritt.angebote);
     }
     Ok(Ausgefuehrt {
         texte: geaendert.into_iter().collect(),
         waehle,
+        hinweis: hinweise.join(" "),
+        angebote,
     })
 }
 
@@ -242,11 +256,10 @@ fn eins(
         .get(datei)
         .copied()
         .ok_or_else(|| abgelehnt(format!("{datei} ist nicht lesbar")))?;
-    let neben = Ordnerquelle {
-        ordner: datei.ordner(),
-        texte,
-    };
-    let mut q = Quelltext::lies_mit(text, &neben);
+    // Ab der Wurzel des Ordners gelesen: `nutze` mit `..` und neue `nutze`-Zeilen gehen
+    // dann über Unterordner hinweg, ein Kreis wird erkannt.
+    let wurzel = Ordnerquelle { ordner: "", texte };
+    let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
     let ebene: Option<&str> = match ebene {
         Ebenenwahl::Oberste => None,
         Ebenenwahl::Baustein(b) => Some(b.als_str()),
@@ -255,6 +268,8 @@ fn eins(
     let einzeln = |q: Quelltext, waehle: Option<String>| Ausgefuehrt {
         texte: vec![(datei.clone(), q.schreibe())],
         waehle,
+        hinweis: String::new(),
+        angebote: Vec::new(),
     };
     match befehl {
         Befehl::Lage(orte) => {
@@ -449,6 +464,8 @@ fn eins(
             Ok(Ausgefuehrt {
                 texte: neue,
                 waehle: Some(format!("{art_wort}:{}", neu.trim())),
+                hinweis: String::new(),
+                angebote: Vec::new(),
             })
         }
         Befehl::Entfernen(liste) => {
@@ -529,29 +546,37 @@ fn eins(
             name,
             gleichnamige,
             ort,
+            datei: bausteindatei,
         } => {
-            let gelesen = q.modell();
-            let modell = gelesen
-                .modell
-                .as_ref()
-                .ok_or_else(|| abgelehnt("Die Datei hat einen Fehler; erst den beheben"))?;
-            let b = modell
-                .baustein_id(baustein)
-                .and_then(|id| modell.baustein(id))
-                .ok_or_else(|| abgelehnt(format!("Keinen Baustein „{baustein}“ gefunden")))?;
             if ebene == Some(baustein.as_str()) {
                 return Err(abgelehnt("Ein Baustein kann sich nicht selbst enthalten."));
             }
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            // Die Anschlüsse des Bausteins: aus dieser Datei oder aus seiner.
+            let anschluesse: Vec<String> = {
+                let fremd = bausteindatei.as_ref().filter(|d| *d != datei).map(|d| {
+                    let text = texte.get(d).copied().unwrap_or_default();
+                    Quelltext::lies_in(d.als_str(), text, &wurzel)
+                });
+                let gelesen = fremd.as_ref().unwrap_or(&q).modell();
+                let modell = gelesen.modell.as_ref().ok_or_else(|| {
+                    abgelehnt("Die Datei des Bausteins hat einen Fehler; erst den beheben")
+                })?;
+                let b = modell
+                    .baustein_id(baustein)
+                    .and_then(|id| modell.baustein(id))
+                    .ok_or_else(|| abgelehnt(format!("Keinen Baustein „{baustein}“ gefunden")))?;
+                b.anschluesse().map(|(_, g)| g.name().to_owned()).collect()
+            };
             let uebergaben: Vec<(String, String)> = if *gleichnamige {
-                b.anschluesse()
-                    .map(|(_, g)| g.name().to_owned())
+                anschluesse
+                    .into_iter()
                     .filter(|n| q.finde(Elementart::Groesse, n, ebene).is_some())
                     .map(|n| (n.clone(), n))
                     .collect()
             } else {
                 Vec::new()
             };
-            drop(gelesen);
             let wunsch = if name.trim().is_empty() {
                 teilname_aus(baustein)
             } else {
@@ -565,9 +590,87 @@ fn eins(
                 baustein: baustein.clone(),
                 uebergaben,
             };
-            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+            let ziel = bausteindatei.as_ref().unwrap_or(datei);
+            let eingesetzt = q
+                .fuege_teil_ein(ebene, &entwurf, wunsch_ort(*ort), ziel.als_str(), &wurzel)
                 .map_err(|f| aus_kern(&f))?;
-            Ok(einzeln(q, Some(format!("teil:{name}"))))
+            let mut a = einzeln(q, Some(format!("teil:{name}")));
+            if let Some(n) = eingesetzt.nutze {
+                a.hinweis = format!("Dazu die Zeile nutze \"{n}\" am Dateianfang.");
+            }
+            Ok(a)
+        }
+        Befehl::Uebergabe {
+            teil,
+            innen,
+            aussen,
+        } => {
+            let v = q
+                .verbinde(ebene, teil, innen, aussen)
+                .map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, Some(format!("teil:{teil}")));
+            if let Some(vorher) = v.vorher {
+                a.hinweis = format!("{teil}.{innen} hing vorher an {vorher}.");
+            }
+            Ok(a)
+        }
+        Befehl::TeileVerbinden {
+            a: (ta, ga),
+            b: (tb, gb),
+            ort,
+        } => {
+            let v = q
+                .verbinde_teile(
+                    ebene,
+                    Teilgroesse {
+                        teil: ta,
+                        groesse: ga,
+                    },
+                    Teilgroesse {
+                        teil: tb,
+                        groesse: gb,
+                    },
+                    wunsch_ort(*ort),
+                )
+                .map_err(|f| aus_kern(&f))?;
+            let groesse = v.groesse.clone();
+            let mut a = einzeln(q, Some(format!("groesse:{groesse}")));
+            a.hinweis = match (v.angelegt.is_some(), v.ersetzt) {
+                (true, _) => format!("Neue Größe {groesse} verbindet beide."),
+                (false, Some(alt)) => {
+                    format!("{tb}.{gb} hängt jetzt an {groesse} statt an {alt}.")
+                }
+                (false, None) => format!("Beide hängen an {groesse}."),
+            };
+            Ok(a)
+        }
+        Befehl::UebergabeNeu { teil, innen, ort } => {
+            let angaben = teilgroesse_angaben(&q, ebene, teil, innen).ok_or_else(|| {
+                abgelehnt(format!("„{innen}“ ist keine Größe im Baustein von {teil}"))
+            })?;
+            let name = q
+                .freier_name(ebene, Elementart::Groesse, innen)
+                .ok_or_else(|| abgelehnt(format!("„{innen}“ ist kein gültiger Name")))?;
+            let g = groesse(&name, &angaben, false).map_err(abgelehnt)?;
+            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            q.verbinde(ebene, teil, innen, &name)
+                .map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, Some(format!("groesse:{name}")));
+            a.hinweis = format!("Neue Größe {name} = {teil}.{innen}.");
+            Ok(a)
+        }
+        Befehl::Trennen { teil, innen } => {
+            let g = q.trenne(ebene, teil, innen).map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, Some(format!("teil:{teil}")));
+            if g.ohne_verwendung {
+                a.hinweis = format!("{} wird jetzt nirgends mehr benutzt.", g.aussen);
+                a.angebote.push(Folgevorschlag {
+                    text: format!("{} entfernen", g.aussen),
+                    befehl: Befehl::Entfernen(vec![format!("groesse:{}", g.aussen)]),
+                });
+            }
+            Ok(a)
         }
         Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
         Befehl::Zuruecksetzen(liste) => {
@@ -584,9 +687,57 @@ fn eins(
             Ok(Ausgefuehrt {
                 texte: neue,
                 waehle: None,
+                hinweis: String::new(),
+                angebote: Vec::new(),
             })
         }
     }
+}
+
+/// Einheit, Art, Bereich und Beschreibung der Größe `innen` im Baustein des Teils `teil`
+/// der Ebene, als Angaben für eine neue Größe.
+fn teilgroesse_angaben(
+    q: &Quelltext,
+    ebene: Option<&str>,
+    teil: &str,
+    innen: &str,
+) -> Option<Groessenangaben> {
+    fn baustein_von<E: wirknetz_kern::Ebene>(
+        netz: &wirknetz_kern::Modell<E>,
+        teil: &str,
+    ) -> Option<wirknetz_kern::BausteinId> {
+        netz.oberste_teile()
+            .filter_map(|t| netz.teil(t))
+            .find(|t| t.name() == teil)
+            .map(wirknetz_kern::TeilKnoten::baustein_id)
+    }
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    let id = match ebene {
+        None => baustein_von(modell, teil)?,
+        Some(b) => {
+            let bs = modell.baustein(modell.baustein_id(b)?)?;
+            baustein_von(bs.beschreibung(), teil)?
+        }
+    };
+    let netz = modell.baustein(id)?.beschreibung();
+    let g = netz.groesse(netz.groesse_id(innen)?)?;
+    Some(Groessenangaben {
+        name: g.name().to_owned(),
+        einheit: g.einheit().to_owned(),
+        art: match g.art() {
+            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
+            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
+            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
+            None => Art::Folgt,
+        },
+        bereich: g
+            .bereich()
+            .map(|b| format!("{}..{}", b.untere(), b.obere()))
+            .unwrap_or_default(),
+        beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
+        anschluss: false,
+    })
 }
 
 /// Vorgabe für den Namen eines Teils: der Baustein mit kleinem Anfang (`Stufe` gibt

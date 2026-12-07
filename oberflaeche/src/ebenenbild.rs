@@ -1163,37 +1163,15 @@ fn Lagebild(
         }
         std::sync::Arc::new(n)
     };
-    // Plätze am Rand jedes Teils, auf der Seite der Größe, der sie übergeben sind.
-    let plaetze: std::sync::Arc<HashMap<usize, Vec<Platz>>> = {
-        let groesse_mitte: HashMap<&str, (f64, f64)> = lage
-            .knoten
+    // Plätze am Rand jedes Teils (der Dienst legt sie auf die Seite ihrer Linie).
+    let plaetze: std::sync::Arc<HashMap<usize, Vec<Platz>>> = std::sync::Arc::new(
+        lage.knoten
             .iter()
-            .filter_map(|k| match &k.element {
-                Ebenenelement::Groesse(g) => Some((g.name.als_str(), mitte(&k.kasten))),
-                _ => None,
-            })
-            .collect();
-        std::sync::Arc::new(
-            lage.knoten
-                .iter()
-                .enumerate()
-                .filter_map(|(i, k)| match &k.element {
-                    Ebenenelement::Teil { anschluesse, .. } if !anschluesse.is_empty() => {
-                        let ziele: Vec<Option<(f64, f64)>> = anschluesse
-                            .iter()
-                            .map(|a| {
-                                a.aussen
-                                    .as_ref()
-                                    .and_then(|g| groesse_mitte.get(g.als_str()).copied())
-                            })
-                            .collect();
-                        Some((i, protokoll::anschlussplaetze(&k.kasten, &ziele)))
-                    }
-                    _ => None,
-                })
-                .collect(),
-        )
-    };
+            .enumerate()
+            .filter(|(_, k)| !k.plaetze.is_empty())
+            .map(|(i, k)| (i, k.plaetze.iter().map(|p| (p.x, p.y, p.links)).collect()))
+            .collect(),
+    );
     // Der Knoten unter dem Zeiger: seine Linien leuchten (welche Linie wohin führt).
     let ueber = RwSignal::new(None::<usize>);
     let linien = lage
@@ -1202,46 +1180,14 @@ fn Lagebild(
         .filter_map(|v| {
             let a = lage.knoten(v.a)?;
             let b = lage.knoten(v.b)?;
-            // Eine Übergabe beginnt am Platz ihres Anschlusses am Rand des Teils.
-            let anfang = match (&v.art, &a.element) {
-                (Verbindungsart::Uebergabe { innen }, Ebenenelement::Teil { anschluesse, .. }) => {
-                    anschluesse
-                        .iter()
-                        .position(|p| &p.name == innen)
-                        .and_then(|i| plaetze.get(&v.a.stelle())?.get(i).copied())
-                }
-                _ => None,
-            };
-            let ma = anfang.map_or_else(|| mitte(&a.kasten), |(x, y, _)| (x, y));
-            let mb = mitte(&b.kasten);
+            // Übergaben und Teilgrößen enden an ihrem Platz am Rand des Teils; der Weg des
+            // Dienstes führt von dort nach außen.
+            let (pa, pb) =
+                protokoll::platzenden((&a.element, &a.plaetze), (&b.element, &b.plaetze), &v.art);
+            let ma = pa.map_or_else(|| mitte(&a.kasten), |p| (p.x, p.y));
+            let mb = pb.map_or_else(|| mitte(&b.kasten), |p| (p.x, p.y));
             let mut punkte = vec![ma];
-            match anfang {
-                // Vom Platz waagrecht nach außen, senkrecht zur Höhe der Größe, waagrecht
-                // hinein, wenn die Größe auf dieser Seite liegt; sonst dem Weg nach.
-                Some((x, y, links)) => {
-                    let aussen = if links { x - 14.0 } else { x + 14.0 };
-                    let rand = if links {
-                        b.kasten.x + b.kasten.breite
-                    } else {
-                        b.kasten.x
-                    };
-                    let passt = if links { rand < aussen } else { rand > aussen };
-                    if passt {
-                        // Senkrechte Stücke verschiedener Plätze nebeneinander, nicht
-                        // deckungsgleich: um die Höhe des Platzes versetzt.
-                        let reihe = ((y - a.kasten.y - protokoll::TEIL_KOPF)
-                            / protokoll::TEIL_ANSCHLUSS)
-                            .floor();
-                        let mx = f64::midpoint(aussen, rand)
-                            + if links { 1.0 } else { -1.0 } * (reihe.rem_euclid(5.0) - 2.0) * 6.0;
-                        punkte.extend([(mx, y), (mx, mb.1)]);
-                    } else {
-                        punkte.push((aussen, y));
-                        punkte.extend(v.weg.iter().map(|w| (w.x, w.y)));
-                    }
-                }
-                None => punkte.extend(v.weg.iter().map(|w| (w.x, w.y))),
-            }
+            punkte.extend(v.weg.iter().map(|w| (w.x, w.y)));
             punkte.push(mb);
             let zug: Vec<String> = punkte.iter().map(|(x, y)| format!("{x},{y}")).collect();
             let original = zug.join(" ");
@@ -1260,7 +1206,7 @@ fn Lagebild(
                 })
             };
             let klasse = match v.art {
-                Verbindungsart::Port => "kante",
+                Verbindungsart::Port | Verbindungsart::Teilgroesse { .. } => "kante",
                 Verbindungsart::Wahl | Verbindungsart::Spalte => "kante wahl",
                 Verbindungsart::Uebergabe { .. } => "kante uebergabe",
             };
@@ -1322,7 +1268,24 @@ fn Lagebild(
                     t.dyn_into::<web_sys::Element>().ok()
                 })
                 .is_some_and(|e| e.has_attribute("data-anfasser"));
-            if am_anfasser {
+            let am_platz = ev
+                .target()
+                .and_then(|t| {
+                    use web_sys::wasm_bindgen::JsCast as _;
+                    t.dyn_into::<web_sys::Element>().ok()
+                })
+                .and_then(|e| e.closest("[data-anschluss]").ok().flatten())
+                .and_then(|e| e.get_attribute("data-anschluss"));
+            if let Some(innen) = am_platz {
+                ev.prevent_default();
+                zeichnen.gummi_ende.set_value(None);
+                zeichnen.griff.set_value(Some(Griff::Platz {
+                    teil: nr,
+                    innen,
+                    start: p,
+                }));
+                zeichnen.gummi.set(Some((p, p)));
+            } else if am_anfasser {
                 ev.prevent_default();
                 zeichnen.griff.set_value(Some(Griff::Linie { von: nr }));
                 zeichnen.gummi.set(Some((zeichnen.mitte(nr), p)));
@@ -1745,7 +1708,7 @@ fn Lagebild(
                     <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
                 </div>
             })}
-            <p class="ebene-tipp">"Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
+            <p class="ebene-tipp">"Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
         }
     });
     let ausserhalb = lage.ausserhalb;
@@ -1906,15 +1869,21 @@ fn Lagebild(
                 let bausteine = use_context::<Bildstand>()
                     .and_then(|st| st.bild.with_untracked(|b| b.as_ref().map(|b| b.kopf.einsetzbar.clone())))
                     .unwrap_or_default();
+                let dateien: HashMap<String, Option<DateiPfad>> = bausteine
+                    .iter()
+                    .map(|w| (w.name.to_string(), w.aus.clone()))
+                    .collect();
                 Some(view! {
                     <crate::zeichnen::TeilWahl links oben bausteine
                         waehle=Callback::new(move |(baustein, gleichnamige): (String, bool)| {
+                            let datei = dateien.get(&baustein).cloned().flatten();
                             b.fuehre(
                                 zeichnen.mit_festhalten(Befehl::TeilAnlegen {
                                     baustein,
                                     name: String::new(),
                                     gleichnamige,
                                     ort: Some(zeichnen.ort(p)),
+                                    datei,
                                 }),
                                 "Teil eingesetzt. Doppelklick öffnet seinen Baustein; rechts lässt es sich umbenennen.",
                             );
@@ -2004,6 +1973,7 @@ fn legende(lage: &Ebenenlage) -> Option<impl IntoView + use<>> {
 enum Knotenart {
     Groesse,
     Block,
+    Teil,
     Andere,
 }
 
@@ -2029,6 +1999,12 @@ enum Griff {
     },
     /// Linie vom Anfasser eines Knotens.
     Linie { von: usize },
+    /// Linie vom Platz `innen` am Rand des Teils `teil` (Nummer des Knotens).
+    Platz {
+        teil: usize,
+        innen: String,
+        start: (f64, f64),
+    },
     /// Rahmen aufziehen (Umschalt auf dem Hintergrund).
     Rahmen { start: (f64, f64) },
 }
@@ -2057,7 +2033,12 @@ struct Zeichnen {
     /// Ort, an dem ein neues Teil entsteht (die Wahl des Bausteins ist offen).
     teil_an: RwSignal<Option<(f64, f64)>>,
     gerade_gezogen: StoredValue<bool>,
+    /// Letzte Stelle der Gummilinie (Lage), für eine Größe, die beim Loslassen auf freiem
+    /// Grund entsteht.
+    gummi_ende: StoredValue<Option<(f64, f64)>>,
     daten: StoredValue<Vec<Knotendaten>>,
+    /// Namen der Plätze je Teil (Nummer des Knotens).
+    plaetze: StoredValue<HashMap<usize, Vec<String>>>,
     ursprung: (f64, f64),
     /// Nicht alle Elemente haben einen Ort im Text: Vor jedem Befehl mit Ort werden alle
     /// festgehalten, sonst ordnete der Dienst den Rest um das Neue herum neu.
@@ -2074,7 +2055,7 @@ impl Zeichnen {
                     Ebenenelement::Groesse(g) => (Knotenart::Groesse, g.name.to_string()),
                     Ebenenelement::Block(b) => (Knotenart::Block, b.name.to_string()),
                     Ebenenelement::Auswahl(a) => (Knotenart::Andere, a.name.to_string()),
-                    Ebenenelement::Teil { name, .. } => (Knotenart::Andere, name.to_string()),
+                    Ebenenelement::Teil { name, .. } => (Knotenart::Teil, name.to_string()),
                 };
                 Knotendaten {
                     wahl: Wahl::von(&k.element).als_wert(),
@@ -2096,7 +2077,20 @@ impl Zeichnen {
             neu_an: RwSignal::new(None),
             teil_an: RwSignal::new(None),
             gerade_gezogen: StoredValue::new(false),
+            gummi_ende: StoredValue::new(None),
             daten: StoredValue::new(daten),
+            plaetze: StoredValue::new(
+                lage.knoten
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, k)| match &k.element {
+                        Ebenenelement::Teil { anschluesse, .. } => {
+                            Some((i, anschluesse.iter().map(|a| a.name.clone()).collect()))
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+            ),
             ursprung: (lage.ursprung.x, lage.ursprung.y),
             festhalten,
         }
@@ -2287,6 +2281,10 @@ impl Zeichnen {
                 });
             }
             Griff::Linie { von } => self.gummi.set(Some((self.mitte(von), p))),
+            Griff::Platz { start, .. } => {
+                self.gummi_ende.set_value(Some(p));
+                self.gummi.set(Some((start, p)));
+            }
             Griff::Rahmen { start } => self.rahmen.set(Some(Kasten {
                 x: start.0.min(p.0),
                 y: start.1.min(p.1),
@@ -2315,8 +2313,28 @@ impl Zeichnen {
             Griff::Knoten { .. } => {}
             Griff::Linie { von } => {
                 self.gummi.set(None);
+                // Auf einen Platz am Rand eines Teils: Übergabe an ihn.
+                if let Some((teil, innen)) = platz_unter(ev.client_x(), ev.client_y())
+                    && let Some(start) = self.knoten(von)
+                {
+                    self.verbinde_platz(teil, &innen, Some(start), None, None, b);
+                    return;
+                }
                 let ziel = knoten_unter(ev.client_x(), ev.client_y());
                 self.verbinde(von, ziel, b);
+            }
+            Griff::Platz { teil, innen, .. } => {
+                self.gummi.set(None);
+                let (x, y) = (ev.client_x(), ev.client_y());
+                let anderer = platz_unter(x, y).filter(|(t, _)| *t != teil);
+                let ziel = knoten_unter(x, y)
+                    .filter(|n| *n != teil)
+                    .and_then(|n| self.knoten(n));
+                let leer = self
+                    .gummi_ende
+                    .get_value()
+                    .filter(|_| ziel.is_none() && anderer.is_none());
+                self.verbinde_platz(teil, &innen, ziel, anderer, leer, b);
             }
             Griff::Rahmen { .. } => {
                 if let Some(r) = self.rahmen.get_untracked() {
@@ -2442,10 +2460,105 @@ impl Zeichnen {
                     "Größe an den Block gehängt",
                 );
             }
+            (Knotenart::Groesse, Knotenart::Teil) | (Knotenart::Teil, Knotenart::Groesse) => {
+                // Auf das Teil statt auf einen Platz: der Platz gleichen Namens, wenn es ihn
+                // gibt.
+                let (groesse, teil, nr) = if start.art == Knotenart::Teil {
+                    (ende, start, von)
+                } else {
+                    (start, ende, ziel.unwrap_or(von))
+                };
+                let gleich = self.plaetze.with_value(|p| {
+                    p.get(&nr)
+                        .is_some_and(|namen| namen.contains(&groesse.name))
+                });
+                if gleich {
+                    b.fuehre(
+                        Befehl::Uebergabe {
+                            teil: teil.name,
+                            innen: groesse.name.clone(),
+                            aussen: groesse.name,
+                        },
+                        "Übergeben",
+                    );
+                } else {
+                    b.melde(
+                        "Die Linie auf einen Platz am Rand des Teils ziehen: dort wird die Größe übergeben.",
+                        false,
+                    );
+                }
+            }
             _ => b.melde(
-                "Linien verbinden hier Größen und Blöcke; Teile verbindet man im Code (Übergaben).",
+                "Linien verbinden Größen und Blöcke, und Größen mit den Plätzen am Rand eines Teils.",
                 false,
             ),
+        }
+    }
+
+    /// Linie zwischen dem Platz `innen` des Teils `teil` und: einer Größe (Übergabe), dem
+    /// Platz eines anderen Teils (beide an eine Größe), freiem Grund an `leer` (neue Größe
+    /// dort, übergeben).
+    fn verbinde_platz(
+        self,
+        teil: usize,
+        innen: &str,
+        ziel: Option<Knotendaten>,
+        anderer: Option<(usize, String)>,
+        leer: Option<(f64, f64)>,
+        b: crate::zeichnen::Bearbeiten,
+    ) {
+        let Some(t) = self.knoten(teil) else {
+            return;
+        };
+        if let Some((nr, innen_b)) = anderer {
+            let Some(tb) = self.knoten(nr) else {
+                return;
+            };
+            let mitte = self.freier_platz_fuer(
+                (
+                    f64::midpoint(t.mitte.0, tb.mitte.0),
+                    f64::midpoint(t.mitte.1, tb.mitte.1),
+                ),
+                70.0,
+                22.0,
+            );
+            b.fuehre(
+                self.mit_festhalten(Befehl::TeileVerbinden {
+                    a: (t.name, innen.to_owned()),
+                    b: (tb.name, innen_b),
+                    ort: Some(self.ort(mitte)),
+                }),
+                "Verbunden",
+            );
+            return;
+        }
+        match ziel {
+            Some(g) if g.art == Knotenart::Groesse => b.fuehre(
+                Befehl::Uebergabe {
+                    teil: t.name,
+                    innen: innen.to_owned(),
+                    aussen: g.name,
+                },
+                "Übergeben",
+            ),
+            Some(_) => b.melde(
+                "Einen Platz verbindet man mit einer Größe, mit dem Platz eines anderen Teils oder, auf freiem Grund losgelassen, mit einer neuen Größe.",
+                false,
+            ),
+            None => {
+                let Some(p) = leer else {
+                    return;
+                };
+                let p = self.freier_platz_fuer(p, 70.0, 22.0);
+                b.fuehre(
+                    self.mit_festhalten(Befehl::UebergabeNeu {
+                        teil: t.name,
+                        innen: innen.to_owned(),
+                        ort: Some(self.ort(p)),
+                    }),
+                    "Nach außen geführt",
+                );
+            }
         }
     }
 
@@ -2465,6 +2578,25 @@ impl Zeichnen {
             (groessen.iter().map(|k| k.name.clone()).collect(), (x, y))
         })
     }
+}
+
+/// Platz am Rand eines Teils unter dem Zeiger: Nummer des Teils und Name des Platzes.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "Bildschirmpunkte sind klein genug für f32"
+)]
+fn platz_unter(x: i32, y: i32) -> Option<(usize, String)> {
+    let e = document().element_from_point(x as f32, y as f32)?;
+    let platz = e.closest("[data-anschluss]").ok().flatten()?;
+    let innen = platz.get_attribute("data-anschluss")?;
+    let nr = platz
+        .closest("[data-nr]")
+        .ok()
+        .flatten()?
+        .get_attribute("data-nr")?
+        .parse()
+        .ok()?;
+    Some((nr, innen))
 }
 
 /// Nummer des Knotens unter dem Zeiger.
@@ -2639,9 +2771,20 @@ fn Knotenbild(
             baustein,
             verwendungen,
             anschluesse,
+            aussen_benutzt,
             ..
         } => {
             let n = anschluesse.len();
+            // Benutzt: übergeben, oder ein Block hier nennt `teil.name`.
+            let benutzt = |a: &protokoll::Teilanschluss| {
+                a.aussen.is_some()
+                    || aussen_benutzt.iter().any(|g| {
+                        g.als_str()
+                            .strip_prefix(name.als_str())
+                            .and_then(|r| r.strip_prefix(protokoll::PFAD_TRENNER))
+                            == Some(a.name.as_str())
+                    })
+            };
             let plaetze = anschluesse
                 .iter()
                 .enumerate()
@@ -2661,7 +2804,10 @@ fn Knotenbild(
                         }
                         t = match &a.aussen {
                             Some(g) => format!("{t}, übergeben: {} = {g}", a.name),
-                            None => format!("{t}, offen"),
+                            None if benutzt(a) => format!("{t}, von einem Block hier benutzt"),
+                            None => format!(
+                                "{t}, offen: Linie zu einer Größe oder einem anderen Platz ziehen"
+                            ),
                         };
                         if !a.anschluss {
                             t.push_str(". Kein Anschluss des Bausteins, wird aber von außen benutzt (gestrichelt).");
@@ -2670,7 +2816,7 @@ fn Knotenbild(
                     };
                     let platz = zeichen_in((k.breite / 2.0 - 10.0).max(20.0)) * 5 / 4;
                     view! {
-                        <g class="platz" class:offen=a.aussen.is_none() class:gestrichelt=!a.anschluss data-anschluss=a.name.clone()>
+                        <g class="platz" class:offen=!benutzt(a) class:gestrichelt=!a.anschluss data-anschluss=a.name.clone()>
                             <rect class="platz-marke" x=x - 4.0 y=y - 4.0 width="8" height="8"/>
                             <text class="platz-name" x=if links { x + 8.0 } else { x - 8.0 } y=y + 3.5 text-anchor=if links { "start" } else { "end" }>{kurz_auf(&a.name, platz)}</text>
                             <title>{tipp}</title>

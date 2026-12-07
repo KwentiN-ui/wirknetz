@@ -443,9 +443,22 @@ fn verbindungen<E: Ebene>(
             continue;
         };
         for g in block.ports() {
-            if let Some(j) = ziel(g) {
-                verbindungen.insert((i, j, Verbindungsart::Port));
-            }
+            let Some(j) = ziel(g) else {
+                continue;
+            };
+            // Eine Größe direkt in einem Teil (`s1.n`): die Linie endet an ihrem Platz.
+            let platz = match (&roh.get(j).map(|r| &r.element), netz.name(g)) {
+                (Some(Ebenenelement::Teil { name, .. }), Some(voll)) => voll
+                    .strip_prefix(name.als_str())
+                    .and_then(|r| r.strip_prefix(protokoll::PFAD_TRENNER))
+                    .filter(|r| !r.contains(protokoll::PFAD_TRENNER))
+                    .map(str::to_owned),
+                _ => None,
+            };
+            let art = platz.map_or(Verbindungsart::Port, |innen| Verbindungsart::Teilgroesse {
+                innen,
+            });
+            verbindungen.insert((i, j, art));
         }
         for a in block.inhalt().auswahlen() {
             if let Some(&j) = auswahl_nr.get(&a) {
@@ -714,6 +727,8 @@ pub(crate) struct Gelegt {
     kaesten: Vec<Kasten>,
     /// Je Verbindung (in der Reihenfolge von [`verbindungen`]) die Zwischenpunkte.
     wege: Vec<Vec<protokoll::Wegpunkt>>,
+    /// Je Element die Plätze am Rand (nur bei Teilen).
+    plaetze: Vec<Vec<protokoll::Platzlage>>,
     breite: f64,
     hoehe: f64,
     /// Je Element, ob der Text seinen Ort nennt.
@@ -777,15 +792,87 @@ fn lege_ebene<E: Ebene>(
         lege_mit_orten(&groessen, &orte, &nachbarn)
     };
     let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
-    let wege = crate::weg::wege(&kaesten, &kanten);
+    let plaetze = plaetze_der_teile(roh, verbindungen, &kaesten);
+    let enden: Vec<(crate::weg::Platzende, crate::weg::Platzende)> = verbindungen
+        .iter()
+        .map(|(a, b, art)| platzenden(roh, &plaetze, *a, *b, art))
+        .collect();
+    let wege = crate::weg::wege_mit_plaetzen(&kaesten, &kanten, &enden);
     Gelegt {
         kaesten,
         wege,
+        plaetze,
         breite,
         hoehe,
         fest: orte.iter().map(Option::is_some).collect(),
         ursprung,
     }
+}
+
+/// Name des Platzes `innen` eines Teils als Nummer in seinen Anschlüssen.
+fn platz_nr<E: Ebene>(roh: &[Roh<E>], teil: usize, innen: &str) -> Option<usize> {
+    match &roh.get(teil)?.element {
+        Ebenenelement::Teil { anschluesse, .. } => anschluesse.iter().position(|a| a.name == innen),
+        _ => None,
+    }
+}
+
+/// Die Plätze am Rand jedes Teils, jeder auf der Seite des Elements, zu dem seine Linie
+/// führt ([`protokoll::anschlussplaetze`]).
+fn plaetze_der_teile<E: Ebene>(
+    roh: &[Roh<E>],
+    verbindungen: &BTreeSet<(usize, usize, Verbindungsart)>,
+    kaesten: &[Kasten],
+) -> Vec<Vec<protokoll::Platzlage>> {
+    let mitte = |k: &Kasten| (k.x + k.breite / 2.0, k.y + k.hoehe / 2.0);
+    roh.iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let Ebenenelement::Teil { anschluesse, .. } = &r.element else {
+                return Vec::new();
+            };
+            let Some(eigener) = kaesten.get(i) else {
+                return Vec::new();
+            };
+            let mut ziele: Vec<Option<(f64, f64)>> = vec![None; anschluesse.len()];
+            for (a, b, art) in verbindungen {
+                let (andere, innen) = match art {
+                    Verbindungsart::Uebergabe { innen } if *a == i => (*b, innen),
+                    Verbindungsart::Teilgroesse { innen } if *b == i => (*a, innen),
+                    _ => continue,
+                };
+                if let (Some(nr), Some(k)) = (platz_nr(roh, i, innen), kaesten.get(andere))
+                    && let Some(z) = ziele.get_mut(nr)
+                    && z.is_none()
+                {
+                    *z = Some(mitte(k));
+                }
+            }
+            protokoll::anschlussplaetze(eigener, &ziele)
+                .into_iter()
+                .map(|(x, y, links)| protokoll::Platzlage { x, y, links })
+                .collect()
+        })
+        .collect()
+}
+
+/// Die Enden einer Verbindung, die an einem Platz liegen ([`protokoll::platzenden`]).
+fn platzenden<E: Ebene>(
+    roh: &[Roh<E>],
+    plaetze: &[Vec<protokoll::Platzlage>],
+    a: usize,
+    b: usize,
+    art: &Verbindungsart,
+) -> (crate::weg::Platzende, crate::weg::Platzende) {
+    let seite = |i: usize| -> Option<(&Ebenenelement, &[protokoll::Platzlage])> {
+        Some((&roh.get(i)?.element, plaetze.get(i)?.as_slice()))
+    };
+    let (Some(sa), Some(sb)) = (seite(a), seite(b)) else {
+        return (None, None);
+    };
+    let (pa, pb) = protokoll::platzenden(sa, sb, art);
+    let ende = |p: Option<protokoll::Platzlage>| p.map(|p| ((p.x, p.y), p.links));
+    (ende(pa), ende(pb))
 }
 
 /// Lage, wenn der Text für einige Elemente einen Ort nennt: Diese stehen mit ihrer Mitte
@@ -1049,6 +1136,7 @@ fn inhalt<E: Ebene>(
             kasten: *kasten,
             zeilen: r.zeilen,
             fest: gelegt.fest.get(i).copied().unwrap_or(false),
+            plaetze: gelegt.plaetze.get(i).cloned().unwrap_or_default(),
         });
     }
     let nummer = |i: usize| nr.get(i).copied().flatten();
@@ -1357,7 +1445,10 @@ impl Bestand {
                         alle_verwendungen: Vec::new(),
                         eingesetzt_in: Vec::new(),
                         bausteine: bausteine_der_datei(&anfrage.datei, modell),
-                        einsetzbar: einsetzbar(&anfrage.datei, &anfrage.datei, modell, None),
+                        einsetzbar: self.mit_weiteren(
+                            &anfrage.datei,
+                            einsetzbar(&anfrage.datei, &anfrage.datei, modell, None),
+                        ),
                     },
                     inhalt,
                     werte,
@@ -1490,7 +1581,12 @@ impl Bestand {
             bausteine: Vec::new(),
             einsetzbar: modell
                 .baustein_id(baustein.name())
-                .map(|id| einsetzbar(&anfrage.datei, &ort_kopf, modell, Some(id)))
+                .map(|id| {
+                    self.mit_weiteren(
+                        &ort_kopf,
+                        einsetzbar(&anfrage.datei, &ort_kopf, modell, Some(id)),
+                    )
+                })
                 .unwrap_or_default(),
         }
     }
@@ -1578,6 +1674,51 @@ impl Bestand {
 
     /// Verwendungen des Bausteins `name` aus der Datei `ort` in allen Modellen des
     /// Ordners, die des Modells der Datei `zuerst` zuerst.
+    /// `liste` und dazu die Bausteine der Bibliotheken des Ordners, die die Datei `ort`
+    /// noch nicht kennt: Beim Einsetzen kommt die `nutze`-Zeile dazu. Ohne Dateien, die
+    /// `ort` (mittelbar) nutzen, sonst entstünde ein Kreis.
+    fn mit_weiteren(
+        &self,
+        ort: &DateiPfad,
+        mut liste: Vec<protokoll::Bausteinwahl>,
+    ) -> Vec<protokoll::Bausteinwahl> {
+        let mut dateien: Vec<(&DateiPfad, &Datei)> = self
+            .dateien
+            .iter()
+            // Nur Bibliotheken: Eine genutzte Datei darf nur Bausteine und `nutze` enthalten.
+            .filter(|(p, d)| *p != ort && matches!(d.art, Dateiart::Bibliothek))
+            .map(|(p, d)| (p, d.as_ref()))
+            .collect();
+        dateien.sort_by_key(|(p, _)| *p);
+        for (pfad, datei) in dateien {
+            let Some(g) = &datei.geladen else {
+                continue;
+            };
+            let m = g.modell();
+            let nutzt_ort = m
+                .bausteine()
+                .iter()
+                .any(|(_, b)| genutzte_datei(pfad, m, b.datei().nummer()) == *ort);
+            if nutzt_ort {
+                continue;
+            }
+            for (_, b) in m.bausteine().iter() {
+                if !b.sichtbar()
+                    || genutzte_datei(pfad, m, b.datei().nummer()) != *pfad
+                    || liste.iter().any(|w| w.name.als_str() == b.name())
+                {
+                    continue;
+                }
+                liste.push(protokoll::Bausteinwahl {
+                    name: BausteinName::neu(b.name()),
+                    anschluesse: b.anschluesse().map(|(_, g)| g.name().to_owned()).collect(),
+                    aus: Some(pfad.clone()),
+                });
+            }
+        }
+        liste
+    }
+
     fn alle_verwendungen(
         &self,
         zuerst: &DateiPfad,

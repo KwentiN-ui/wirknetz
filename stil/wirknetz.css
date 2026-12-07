@@ -723,7 +723,8 @@ button.chip { cursor: pointer; }
 /* Scheibe 3: Teile und Anschlüsse im Bild. */
 .ebene-svg .knoten.teil .platz .platz-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
 .ebene-svg .knoten.teil .platz.offen .platz-marke { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; }
-.ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: #fff; stroke: var(--leise); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: #9aa0a6; stroke: var(--leise); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
+.ebene-svg .knoten.teil .platz.gestrichelt.offen .platz-marke { fill: #fff; }
 .ebene-svg .knoten.teil .platz .platz-name { font-size: 10px; fill: var(--text, #222); }
 .ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--leise); font-style: italic; }
 .ebene-svg .knoten.groesse .anschluss-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
@@ -735,3 +736,6 @@ button.chip { cursor: pointer; }
 .teil-wahl-form .baustein-liste button:hover, .teil-wahl-form .baustein-liste li:first-child button { border-color: var(--linie); background: var(--flaeche); }
 .teil-wahl-form .baustein-liste .rest { font-size: 0.75rem; }
 .teil-wahl-form .gleichnamig { flex-direction: row !important; align-items: center; color: var(--text, #222) !important; }
+.ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz { cursor: crosshair; }
+.ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz:hover .platz-marke { stroke: #f29900; stroke-width: 2.5; }
+.eigenschaften button.trennen, .plaetze button.trennen { border: none; background: none; color: var(--fehler); cursor: pointer; padding: 0 0.2rem; font-size: 0.9rem; }

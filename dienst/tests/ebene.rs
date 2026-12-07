@@ -183,13 +183,24 @@ fn oberste_ebene_der_kette() {
         .unwrap();
     assert_eq!(n2.beschreibung, "Drehzahl der Zwischenwelle");
     assert_eq!(n2.einheit, "1/s");
-    // Der Block verwendet n2 und die Größen von s1: Port zu n2 und zum Teil s1.
+    // Der Block verwendet n2 und die Größen n und u von s1: Port zu n2, je eine Linie zu
+    // den Plätzen n und u des Teils s1.
     let ports = l
         .verbindungen
         .iter()
         .filter(|v| v.art == Verbindungsart::Port)
         .count();
-    assert_eq!(ports, 2);
+    assert_eq!(ports, 1);
+    let mut plaetze: Vec<&str> = l
+        .verbindungen
+        .iter()
+        .filter_map(|v| match &v.art {
+            Verbindungsart::Teilgroesse { innen } => Some(innen.as_str()),
+            _ => None,
+        })
+        .collect();
+    plaetze.sort_unstable();
+    assert_eq!(plaetze, ["n", "u"]);
     assert!(
         l.verbindungen
             .iter()

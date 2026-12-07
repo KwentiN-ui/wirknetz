@@ -147,8 +147,50 @@ pub enum Befehl {
         /// Jeden Anschluss des Bausteins gleich übergeben, für den die Ebene eine Größe
         /// gleichen Namens hat.
         gleichnamige: bool,
+        /// Die Datei des Bausteins, wenn es nicht die Datei der Ebene ist
+        /// ([`crate::Bausteinwahl::aus`]): Die `nutze`-Zeile kommt dazu, wenn nötig.
+        #[serde(default)]
+        datei: Option<DateiPfad>,
         /// Ort der Mitte.
         ort: Option<(i32, i32)>,
+    },
+    /// Eine Größe eines Teils mit einer Größe der Ebene gleichsetzen (Übergabe); was dort
+    /// übergeben war, wird ersetzt.
+    Uebergabe {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe in seinem Baustein.
+        innen: String,
+        /// Die Größe der Ebene (oder ein Pfad in ein anderes Teil).
+        aussen: String,
+    },
+    /// Zwei Plätze zweier Teile verbinden: beide hängen danach an derselben Größe der
+    /// Ebene, die der Befehl anlegt, wenn keine da ist (mit Ort).
+    TeileVerbinden {
+        /// Teil und Größe im Baustein des ersten.
+        a: (String, String),
+        /// Teil und Größe im Baustein des zweiten.
+        b: (String, String),
+        /// Ort einer neuen Größe.
+        ort: Option<(i32, i32)>,
+    },
+    /// Einen Platz eines Teils nach außen führen: eine neue Größe der Ebene mit Einheit,
+    /// Art und Beschreibung der Größe im Baustein anlegen (Name wie innen, sonst der nächste
+    /// freie) und sie übergeben.
+    UebergabeNeu {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe in seinem Baustein.
+        innen: String,
+        /// Ort der neuen Größe.
+        ort: Option<(i32, i32)>,
+    },
+    /// Die Übergabe einer Größe eines Teils entfernen.
+    Trennen {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe in seinem Baustein.
+        innen: String,
     },
     /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
@@ -196,6 +238,9 @@ pub enum Befehlsergebnis {
         aenderungen: Vec<Aenderung>,
         /// Das Element, das jetzt gewählt sein soll (das neue oder umbenannte), `art:name`.
         waehle: Option<Elementwahl>,
+        /// Was der Befehl dazu sagt und anbietet.
+        #[serde(default)]
+        nachsatz: Box<Nachsatz>,
     },
     /// Nichts zu tun (der Text bliebe gleich).
     Unveraendert,
@@ -219,6 +264,17 @@ pub enum Befehlsergebnis {
     },
     /// Nicht ausgeführt: Der Server läuft nur lesend.
     NurLesen,
+}
+
+/// Was ein gespeicherter Befehl dazu sagt und anbietet.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Nachsatz {
+    /// Ein Satz zum Ergebnis, wenn der Befehl mehr getan hat als gewünscht (etwa eine
+    /// Übergabe ersetzt); leer sonst.
+    pub hinweis: String,
+    /// Befehle, die sich danach anbieten (etwa: die Größe entfernen, die niemand mehr
+    /// benutzt).
+    pub angebote: Vec<Folgevorschlag>,
 }
 
 /// Ein Befehl, den die Oberfläche nach einer Ablehnung als Knopf anbietet.

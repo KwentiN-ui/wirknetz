@@ -275,6 +275,10 @@ pub struct Ebenenknoten {
     /// Ob der Text seinen Ort nennt (Abschnitt `bild`); sonst hat der Dienst angeordnet.
     #[serde(default)]
     pub fest: bool,
+    /// Bei einem Teil: die Plätze seiner Anschlüsse in der Reihenfolge von
+    /// [`Ebenenelement::Teil`]`::anschluesse`, jeder auf der Seite, zu der seine Linie führt.
+    #[serde(default)]
+    pub plaetze: Vec<Platzlage>,
 }
 
 /// Art einer Verbindung.
@@ -293,6 +297,63 @@ pub enum Verbindungsart {
         /// Name im Baustein.
         innen: String,
     },
+    /// Ein Block verwendet die Größe `innen` eines Teils über ihren Pfad (`a` Block, `b`
+    /// Teil); die Linie endet an ihrem Platz.
+    Teilgroesse {
+        /// Name im Baustein.
+        innen: String,
+    },
+}
+
+/// Die Enden einer Verbindung `art` von `a` nach `b`, die an einem Platz am Rand eines
+/// Teils liegen (je Element mit seinen Plätzen): die Übergabe am Teil `a` (und am Teil `b`,
+/// wenn sie einen Pfad in dieses nennt, `n = s1.n`), die Teilgröße am Teil `b`.
+#[must_use]
+pub fn platzenden(
+    a: (&Ebenenelement, &[Platzlage]),
+    b: (&Ebenenelement, &[Platzlage]),
+    art: &Verbindungsart,
+) -> (Option<Platzlage>, Option<Platzlage>) {
+    let ende = |(e, plaetze): (&Ebenenelement, &[Platzlage]), innen: &str| match e {
+        Ebenenelement::Teil { anschluesse, .. } => anschluesse
+            .iter()
+            .position(|p| p.name == innen)
+            .and_then(|nr| plaetze.get(nr).copied()),
+        _ => None,
+    };
+    match art {
+        Verbindungsart::Uebergabe { innen } => {
+            let aussen = match a.0 {
+                Ebenenelement::Teil { anschluesse, .. } => anschluesse
+                    .iter()
+                    .find(|p| &p.name == innen)
+                    .and_then(|p| p.aussen.clone()),
+                _ => None,
+            };
+            let am_b = match (b.0, aussen) {
+                (Ebenenelement::Teil { name, .. }, Some(g)) => g
+                    .als_str()
+                    .strip_prefix(name.als_str())
+                    .and_then(|r| r.strip_prefix(crate::PFAD_TRENNER))
+                    .and_then(|x| ende(b, x)),
+                _ => None,
+            };
+            (ende(a, innen), am_b)
+        }
+        Verbindungsart::Teilgroesse { innen } => (None, ende(b, innen)),
+        _ => (None, None),
+    }
+}
+
+/// Ein Platz am Rand eines Teils im Bild: Mitte und Seite.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Platzlage {
+    /// Waagrecht.
+    pub x: f64,
+    /// Senkrecht.
+    pub y: f64,
+    /// Am linken Rand (sonst am rechten).
+    pub links: bool,
 }
 
 /// Zwischenpunkt einer Verbindung, die um fremde Kästen herumführt.
@@ -714,6 +775,7 @@ mod tests {
                     kasten,
                     zeilen,
                     fest: true,
+                    plaetze: Vec::new(),
                 })
                 .collect(),
             verbindungen: [

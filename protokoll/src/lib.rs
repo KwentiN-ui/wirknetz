@@ -41,7 +41,7 @@ pub use antwort::{
 };
 pub use befehl::{
     Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,
-    Groessenangaben, Ortwunsch,
+    Groessenangaben, Nachsatz, Ortwunsch,
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
@@ -68,10 +68,10 @@ pub use ebene::{
     BausteinEintrag, Bausteinwahl, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild,
     Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz,
     Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND,
-    Stummel, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, UebersichtAnfrage,
+    Platzlage, Stummel, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, UebersichtAnfrage,
     VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt,
     ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer,
-    zeichen_in,
+    platzenden, zeichen_in,
 };
 pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{

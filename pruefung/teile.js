@@ -2,7 +2,7 @@
 // KOPIE eines Modellordners mit der Datei teile.wn (unten); die Folge ändert Dateien. Kein
 // Seitenfehler, keine Konsolenfehler.
 //
-//   kopie=$(mktemp -d) && cp -r modelle/. "$kopie" && cat > "$kopie/teile.wn" <<'ENDE'
+//   kopie=$(mktemp -d) && cp -r modelle/. pruefung/modelle/bibliothek "$kopie" && cat > "$kopie/teile.wn" <<'ENDE'
 //   baustein Feder
 //       groesse F [N] "Federkraft"
 //       groesse s [mm] "Federweg"
@@ -45,6 +45,18 @@ async function knoten(p, wahl) {
   const k = p.locator(`.ebene-svg g.knoten[data-element="${wahl}"]`);
   await k.waitFor({ timeout: 8000 });
   return k;
+}
+async function mitte(loc) {
+  const b = await loc.boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+async function ziehe(p, von, nach) {
+  await p.mouse.move(von.x, von.y);
+  await p.mouse.down();
+  for (let i = 1; i <= 8; i++) {
+    await p.mouse.move(von.x + (nach.x - von.x) * i / 8, von.y + (nach.y - von.y) * i / 8);
+  }
+  await p.mouse.up();
 }
 async function ruhig(p) {
   await p.waitForFunction(() => !document.querySelector('.werkzeug-stand.sichtbar'), null, { timeout: 8000 });
@@ -112,6 +124,48 @@ async function ruhig(p) {
   await name.press('Enter');
   await warteDatei(/teil vorne: Feder \(F = F\)/);
   await knoten(p, 'teil:vorne');
+
+  schritt = 'S3-6a Platz s auf freien Grund ziehen: neue Größe s, übergeben';
+  await ruhig(p);
+  const platzS = await mitte((await knoten(p, 'teil:vorne')).locator('g.platz[data-anschluss=s] rect'));
+  await ziehe(p, platzS, { x: platzS.x - 220, y: platzS.y + 160 });
+  await warteDatei(/groesse s\s+\[mm\]\s+"Federweg"[\s\S]*teil vorne: Feder \(F = F, s = s\)/);
+  await knoten(p, 'groesse:s');
+
+  schritt = 'S3-6b Zweites Teil, Platz c zu Platz c: neue Größe, beide übergeben';
+  await ruhig(p);
+  await p.locator('[data-werkzeug=teil]').click();
+  await p.locator('form.teil-wahl-form [data-baustein=Feder]').click();
+  await warteDatei(/teil feder: Feder \(F = F, s = s\)/);
+  await ruhig(p);
+  const cA = await mitte((await knoten(p, 'teil:vorne')).locator('g.platz[data-anschluss=c] rect'));
+  const cB = await mitte((await knoten(p, 'teil:feder')).locator('g.platz[data-anschluss=c] rect'));
+  await ziehe(p, cA, cB);
+  await warteDatei(/teil vorne: Feder \(F = F, s = s, c = c\)[\s\S]*teil feder: Feder \(F = F, s = s, c = c\)/);
+  pruefe(/groesse c\s+\[N\/mm\]/.test(lies()), 'neue Größe c fehlt');
+  await bild(p, 'zwei_teile');
+
+  schritt = 'S3-6c Trennen in den Eigenschaften, danach c entfernen lassen';
+  await ruhig(p);
+  await (await knoten(p, 'teil:feder')).click();
+  await p.locator('[data-trennen=c]').click();
+  await warteDatei(/teil feder: Feder \(F = F, s = s\)/);
+  await ruhig(p);
+  await (await knoten(p, 'teil:vorne')).click();
+  await p.locator('[data-trennen=c]').click();
+  await warteDatei(/teil vorne: Feder \(F = F, s = s\)/);
+  await p.locator('.ebene-nachricht [data-vorschlag="c entfernen"]').click();
+  await warteDatei(/^(?![\s\S]*groesse c)/);
+
+  schritt = 'S3-6d Baustein aus einer anderen Datei: nutze-Zeile dazu';
+  await ruhig(p);
+  await p.keyboard.press('t');
+  await p.locator('form.teil-wahl-form [data-baustein=Stufe]').click();
+  await warteDatei(/nutze "bibliothek\/stufe\.wn"[\s\S]*teil stufe: Stufe/);
+  await knoten(p, 'teil:stufe');
+  await ruhig(p);
+  await p.keyboard.press('Control+z');
+  await warteDatei(/^(?![\s\S]*nutze)/);
 
   schritt = 'S3-6 Kette: gestrichelte Plätze, im Baustein zu Anschlüssen machen';
   await p.goto(`${basis}/datei/getriebe_kette.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });

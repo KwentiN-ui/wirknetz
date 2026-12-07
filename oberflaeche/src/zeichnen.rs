@@ -108,6 +108,7 @@ impl Bearbeiten {
     }
 
     fn melde_mit(self, text: impl Into<String>, fehler: bool, vorschlaege: Vec<Folgevorschlag>) {
+        let lang = !vorschlaege.is_empty();
         let nr = self
             .nachricht
             .with_untracked(|n| n.as_ref().map_or(0, |n| n.nr.wrapping_add(1)));
@@ -127,7 +128,8 @@ impl Bearbeiten {
                         let _ = nachricht.try_set(None);
                     }
                 },
-                std::time::Duration::from_secs(6),
+                // Mit Angeboten bleibt die Nachricht länger stehen.
+                std::time::Duration::from_secs(if lang { 15 } else { 6 }),
             );
         }
     }
@@ -249,8 +251,10 @@ impl Bearbeiten {
                     stand,
                     aenderungen,
                     waehle,
+                    nachsatz,
                     ..
                 })) => {
+                    let protokoll::Nachsatz { hinweis, angebote } = *nachsatz;
                     match richtung {
                         Richtung::Neu => {
                             self.zurueck.update(|z| z.push(aenderungen));
@@ -263,7 +267,12 @@ impl Bearbeiten {
                     if waehle.is_some() {
                         self.waehle.set(waehle);
                     }
-                    self.melde(erledigt, false);
+                    let text = if hinweis.is_empty() {
+                        erledigt
+                    } else {
+                        format!("{erledigt}. {hinweis}")
+                    };
+                    self.melde_mit(text, false, angebote);
                 }
                 Ok(Ok(Befehlsergebnis::Veraltet { stand })) => {
                     self.werkstand.gesehen(stand);

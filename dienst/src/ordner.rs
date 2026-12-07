@@ -180,6 +180,10 @@ impl Ordner {
     /// # Errors
     /// Schreibfehler; Dateien, die davor schon geschrieben waren, bleiben geschrieben und
     /// werden neu gelesen.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ein Ablauf: prüfen, ausführen, jede Datei prüfen, speichern"
+    )]
     pub fn befehl(&self, anfrage: &BefehlAnfrage) -> Result<Befehlsergebnis, DateiFehler> {
         let Some(ablage) = self.zugang.ablage() else {
             return Ok(Befehlsergebnis::NurLesen);
@@ -281,6 +285,10 @@ impl Ordner {
                 })
                 .collect(),
             waehle: ausgefuehrt.waehle,
+            nachsatz: Box::new(protokoll::Nachsatz {
+                hinweis: ausgefuehrt.hinweis,
+                angebote: ausgefuehrt.angebote,
+            }),
         })
     }
 

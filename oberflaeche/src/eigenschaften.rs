@@ -121,12 +121,21 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             aussen_benutzt,
             anschluesse,
         } => {
+            let bearbeiten = use_context::<Bearbeiten>();
             let plaetze = anschluesse
                 .iter()
                 .map(|a| {
+                    let trennen = bearbeiten.filter(|_| a.aussen.is_some()).map(|b| {
+                        let teil = name.to_string();
+                        let innen = a.name.clone();
+                        view! {
+                            <button type="button" class="trennen" data-trennen=innen.clone() title="Übergabe lösen"
+                                on:click=move |_| b.fuehre(Befehl::Trennen { teil: teil.clone(), innen: innen.clone() }, "Getrennt")>"×"</button>
+                        }
+                    });
                     let rechts = a.aussen.as_ref().map_or_else(
                         || view! { <span class="rest">"offen"</span> }.into_any(),
-                        |g| view! { "= "<span class="name">{g.to_string()}</span> }.into_any(),
+                        |g| view! { "= "<span class="name">{g.to_string()}</span> " " {trennen} }.into_any(),
                     );
                     let art = if a.anschluss { "Anschluss" } else { "kein Anschluss, von außen benutzt" };
                     view! {
