@@ -621,6 +621,9 @@ pub struct Bauzustand {
     pub ohne_verwendung: Vec<String>,
     /// Größen der Ebene, die nur ein Block nennt, mit diesem Block (ohne Marke).
     pub in_einem_block: Vec<(String, String)>,
+    /// Größen der Ebene, die nur aus einem Katalog kommen, mit dem Katalog (B2).
+    #[serde(default)]
+    pub nur_aus_katalog: Vec<(String, String)>,
     /// Die Bilanz: Größen, Gleichungen, Werte vorzugeben.
     pub bilanz: Option<Bilanz>,
 }
@@ -1042,6 +1045,7 @@ mod tests {
                 bau: crate::Bauzustand {
                     ohne_verwendung: vec!["x".into()],
                     in_einem_block: vec![("m".into(), "Masse".into())],
+                    nur_aus_katalog: vec![("d".into(), "Gewinde".into())],
                     bilanz: Some(crate::Bilanz {
                         groessen: 5,
                         gleichungen: 3,

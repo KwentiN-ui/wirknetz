@@ -173,6 +173,8 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   // A5: danach Fokus in der ersten Zelle der Zeile.
   await p.waitForFunction(() => document.activeElement?.dataset?.katalogZelle === 'M11|0', null, { timeout: 8000 })
     .catch(async () => pruefe(false, `Fokus nach Umbenennen: ${await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`));
+  // B1: der Inhalt ist markiert, Tippen ersetzt ihn.
+  pruefe(await p.evaluate(() => { const e = document.activeElement; return e.selectionStart === 0 && e.selectionEnd === e.value.length; }), 'Zelle markiert');
   await ruhig();
   await bild(p, '05_katalog_bearbeitet');
   await gw().locator('tr[data-katalog-zeile="M10"] [data-katalog-knopf="zeile-entfernen"]').click();

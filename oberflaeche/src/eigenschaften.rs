@@ -350,7 +350,13 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
             bau.in_einem_block
                 .iter()
                 .find(|(n, _)| n == name)
-                .map(|(_, blk)| blk.clone()),
+                .map(|(_, blk)| (blk.clone(), false))
+                .or_else(|| {
+                    bau.nur_aus_katalog
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, k)| (k.clone(), true))
+                }),
         ))
     })?;
     if ohne {
@@ -371,10 +377,15 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
             .into_any(),
         );
     }
-    block.map(|blk| {
+    block.map(|(blk, katalog)| {
+        let satz = if katalog {
+            format!("Die Größe kommt nur aus dem Katalog {blk} und steht sonst nirgends. Das ist oft gewollt, etwa für einen Wert zum Ablesen.")
+        } else {
+            format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, etwa für ein Ergebnis zum Ablesen.")
+        };
         view! {
             <p class="bau-satz" data-bau-satz="in-einem-block">
-                {format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, etwa für ein Ergebnis zum Ablesen.")}
+                {satz}
             </p>
         }
         .into_any()

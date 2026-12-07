@@ -64,3 +64,20 @@ fn groesse_anlegen_als_korrektur() {
     assert!(anlegen.text.contains("groesse p [1]"), "{}", anlegen.text);
     assert_eq!(anlegen.zeile, 3);
 }
+
+/// Kern M25: Ein Zeilenname, der Anführungszeichen braucht, hat eine Schnellkorrektur.
+#[test]
+fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
+    let (b, datei) = bestand();
+    let k = b.editor_korrekturen(&PruefAnfrage {
+        datei,
+        text: "groesse C [N] \"Tragzahl\"\n\nkatalog Lager: C\n    6204: 12700\n    L6206: 20300\n"
+            .into(),
+    });
+    let titel: Vec<&str> = k.iter().map(|k| k.titel.as_str()).collect();
+    let k = k
+        .iter()
+        .find(|k| k.titel.contains("Anführungszeichen"))
+        .unwrap_or_else(|| panic!("{titel:?}"));
+    assert!(k.text.contains("    \"6204\": 12700"), "{}", k.text);
+}
