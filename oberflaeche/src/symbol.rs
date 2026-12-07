@@ -239,6 +239,8 @@ pub(crate) fn SymbolWerkstatt(
     anschluesse: Signal<Vec<String>>,
     /// Name des Bausteins (für `{baustein}`).
     baustein: Signal<String>,
+    /// Ein Name für `{name}` in der Werkstatt (etwa das erste Teil des Bausteins).
+    teilname: Signal<String>,
     /// Speichert ein neues Symbol.
     setze: Callback<(Symbolbild, &'static str)>,
     schliessen: Callback<()>,
@@ -379,6 +381,83 @@ pub(crate) fn SymbolWerkstatt(
             },
         ));
     };
+    // Kopie der gewählten Form, um ein Raster versetzt (oder an Ort und Stelle, wenn das
+    // Feld endet); sie liegt vorn und ist danach gewählt.
+    let kopiere = move || {
+        let Some(nr) = gewaehlt.get_untracked() else {
+            return;
+        };
+        let Some(form) = symbol.with_untracked(|s| s.formen.get(nr).cloned()) else {
+            return;
+        };
+        let kopie = verschoben(&form, (RASTER, RASTER)).unwrap_or(form);
+        let neu = mit(&|s| s.formen.push(kopie.clone()));
+        let neu_nr = neu.formen.len().saturating_sub(1);
+        setze.run((neu, "Kopiert"));
+        gewaehlt.set(Some(neu_nr));
+    };
+    // Reihenfolge: nach vorn ans Ende, nach hinten an den Anfang der Liste.
+    let reihe = move |vorn: bool| {
+        let Some(nr) = gewaehlt.get_untracked() else {
+            return;
+        };
+        let neu = mit(&|s| {
+            if nr < s.formen.len() {
+                let f = s.formen.remove(nr);
+                if vorn {
+                    s.formen.push(f);
+                } else {
+                    s.formen.insert(0, f);
+                }
+            }
+        });
+        let neu_nr = if vorn {
+            neu.formen.len().saturating_sub(1)
+        } else {
+            0
+        };
+        setze.run((neu, if vorn { "Nach vorn" } else { "Nach hinten" }));
+        gewaehlt.set(Some(neu_nr));
+    };
+    // Ein erstes Symbol: Rahmen, Name, die Anschlüsse links und rechts verteilt.
+    let startsymbol = move || {
+        let namen = anschluesse.get_untracked();
+        let n = namen.len();
+        let links = n.div_ceil(2);
+        let ort = |k: usize, m: usize| -> i32 {
+            let m = i32::try_from(m).unwrap_or(1).max(1);
+            let k = i32::try_from(k).unwrap_or(0);
+            rastere(f64::from(-60 + 120 * (k + 1) / (m + 1)))
+        };
+        let plaetze = namen
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| {
+                if i < links {
+                    (name, (-100, ort(i, links)))
+                } else {
+                    (name, (100, ort(i - links, n - links)))
+                }
+            })
+            .collect();
+        let neu = Symbolbild {
+            formen: vec![
+                Symbolform::Rechteck {
+                    von: (-100, -80),
+                    bis: (100, 80),
+                    gefuellt: false,
+                },
+                Symbolform::Text {
+                    mitte: (0, 0),
+                    hoehe: 30,
+                    inhalt: "{name}".to_owned(),
+                    stuecke: vec![Symboltextstueck::Name],
+                },
+            ],
+            plaetze,
+        };
+        setze.run((neu, "Startsymbol gezeichnet"));
+    };
     let taste = move |ev: leptos::ev::KeyboardEvent| {
         if crate::zeichnen::in_eingabe(&ev) {
             return;
@@ -390,6 +469,32 @@ pub(crate) fn SymbolWerkstatt(
         if ev.key() == "Escape" {
             schliessen.run(());
         }
+        let schritt = match ev.key().as_str() {
+            "ArrowLeft" => Some((-RASTER, 0)),
+            "ArrowRight" => Some((RASTER, 0)),
+            "ArrowUp" => Some((0, -RASTER)),
+            "ArrowDown" => Some((0, RASTER)),
+            _ => None,
+        };
+        if let (Some(d), Some(nr)) = (schritt, gewaehlt.get_untracked()) {
+            ev.prevent_default();
+            let Some(form) = symbol
+                .with_untracked(|s| s.formen.get(nr).cloned())
+                .and_then(|f| verschoben(&f, d))
+            else {
+                return;
+            };
+            let neu = mit(&|s| {
+                if let Some(f) = s.formen.get_mut(nr) {
+                    *f = form.clone();
+                }
+            });
+            setze.run((neu, "Verschoben"));
+        }
+        if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "d" {
+            ev.prevent_default();
+            kopiere();
+        }
     };
     let vorschau = move || {
         let g = geste.get()?;
@@ -397,12 +502,12 @@ pub(crate) fn SymbolWerkstatt(
             Geste::Ziehen(a, b) => {
                 let w = werkzeug.get();
                 neue_form(&w, a, b, &text.get_untracked())
-                    .map(|f| form_view(usize::MAX, &f, "name", &baustein.get_untracked()))
+                    .map(|f| form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked()))
             }
             Geste::Schieben(nr, a, b) => symbol
                 .with(|s| s.formen.get(nr).cloned())
                 .and_then(|f| verschoben(&f, (b.0 - a.0, b.1 - a.1)))
-                .map(|f| form_view(usize::MAX, &f, "name", &baustein.get_untracked())),
+                .map(|f| form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked())),
             Geste::Platz(_, b) => Some(
                 view! { <rect class="symbol-platz vorschau" x=b.0 - 5 y=b.1 - 5 width="10" height="10"/> }
                     .into_any(),
@@ -435,10 +540,10 @@ pub(crate) fn SymbolWerkstatt(
                     <line class="symbol-achse" x1="-100" y1="0" x2="100" y2="0"/>
                     <line class="symbol-achse" x1="0" y1="-100" x2="0" y2="100"/>
                     <g class="symbol">
-                        {move || symbol.with(|s| formen_view(s, "name", &baustein.get_untracked()).into_any())}
+                        {move || symbol.with(|s| formen_view(s, &teilname.get_untracked(), &baustein.get_untracked()).into_any())}
                     </g>
                     {move || gewaehlt.get().and_then(|nr| symbol.with(|s| s.formen.get(nr).cloned())).map(|f| view! {
-                        <g class="symbol symbol-wahl">{form_view(usize::MAX, &f, "name", &baustein.get_untracked())}</g>
+                        <g class="symbol symbol-wahl">{form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked())}</g>
                     })}
                     {move || symbol.with(|s| s.plaetze.iter().map(|(n, (x, y))| view! {
                         <g class="symbol-platz-gruppe">
@@ -449,6 +554,15 @@ pub(crate) fn SymbolWerkstatt(
                     <g class="symbol">{vorschau}</g>
                 </svg>
                 <div class="symbol-seite">
+                    {move || symbol.with(|s| s.formen.is_empty()).then(|| view! {
+                        <p><button type="button" data-symbol="start" title="Rahmen, Name und die Anschlüsse links und rechts verteilt; danach frei änderbar" on:click=move |_| startsymbol()>"Startsymbol zeichnen"</button></p>
+                    })}
+                    <svg class="symbol-vorschau" viewBox="-100 -100 200 200" width="120" height="120" data-symbol-vorschau>
+                        <g class="symbol">{move || symbol.with(|s| formen_view(s, &teilname.get(), &baustein.get()).into_any())}</g>
+                        {move || symbol.with(|s| s.plaetze.iter().map(|(_, (x, y))| view! {
+                            <rect class="symbol-platz" x=x - 6 y=y - 6 width="12" height="12"/>
+                        }).collect_view())}
+                    </svg>
                     <p class="rest">"Anschlüsse: anklicken, dann ins Feld klicken."</p>
                     {move || {
                         let gesetzt: Vec<String> = symbol.with(|s| s.plaetze.iter().map(|(n, _)| n.clone()).collect());
@@ -481,13 +595,18 @@ pub(crate) fn SymbolWerkstatt(
                                 {fuellbar.then(|| view! {
                                     <label><input type="checkbox" data-symbol="gefuellt" prop:checked=voll on:change=move |ev| fuelle(event_target_checked(&ev))/>" gefüllt"</label>
                                 })}
+                                <span class="symbol-knoepfe">
+                                    <button type="button" data-symbol="vorn" title="nach vorn" on:click=move |_| reihe(true)>"nach vorn"</button>
+                                    <button type="button" data-symbol="hinten" title="nach hinten" on:click=move |_| reihe(false)>"nach hinten"</button>
+                                    <button type="button" data-symbol="kopieren" title="Kopieren (Strg+D)" on:click=move |_| kopiere()>"kopieren"</button>
+                                </span>
                                 <button type="button" class="entfernen" data-symbol="entfernen" on:click=move |_| entferne()>"Form entfernen"</button>
                             </div>
                         }
                     })}
                 </div>
             </div>
-            <p class="rest symbol-tipp">"Aufziehen zeichnet, Wählen und Ziehen verschiebt (Raster 10), Entf entfernt. Das Feld reicht von −100 bis 100."</p>
+            <p class="rest symbol-tipp">"Aufziehen zeichnet, Wählen und Ziehen verschiebt (Raster 10), Pfeiltasten schieben, Strg+D kopiert, Entf entfernt. Das Feld reicht von −100 bis 100."</p>
         </div>
     }
 }

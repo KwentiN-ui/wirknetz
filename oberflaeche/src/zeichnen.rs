@@ -128,6 +128,14 @@ impl Bearbeiten {
         })
     }
 
+    /// Wie [`Self::im_baustein`], aber gebunden: folgt dem Bild, wenn es erst später kommt.
+    pub(crate) fn im_baustein_gebunden(self) -> bool {
+        self.bildstand.bild.with(|b| {
+            b.as_ref()
+                .is_some_and(|b| matches!(b.kopf.ebene, Ebenenwahl::Baustein(_)))
+        })
+    }
+
     /// Ob es etwas rückgängig zu machen gibt.
     pub(crate) fn kann_zurueck(self) -> bool {
         self.zurueck.with(|z| !z.is_empty())

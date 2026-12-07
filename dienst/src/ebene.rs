@@ -873,6 +873,20 @@ fn lege_ebene<E: Ebene>(
     };
     let mut kaesten = kaesten;
     strecke_teile(roh, verbindungen, &mut kaesten);
+    // Ein Teil mit Ort im Text, dessen Kasten gewachsen ist (Symbol, mehr Plätze), liegt
+    // womöglich auf anderen: Es rückt im Bild frei und gilt bis zur nächsten Geste als
+    // nicht festgelegt (die nächste Geste schreibt dann den neuen Ort).
+    let mut fest: Vec<bool> = orte.iter().map(Option::is_some).collect();
+    let (mut breite, mut hoehe) = (breite, hoehe);
+    for i in ruecke_teile_frei(roh, &mut kaesten) {
+        if let Some(f) = fest.get_mut(i) {
+            *f = false;
+        }
+        if let Some(k) = kaesten.get(i) {
+            breite = breite.max(k.x + k.breite + RAND);
+            hoehe = hoehe.max(k.y + k.hoehe + RAND);
+        }
+    }
     let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
     let plaetze = plaetze_der_teile(roh, verbindungen, &kaesten);
     let enden: Vec<(crate::weg::Platzende, crate::weg::Platzende)> = verbindungen
@@ -886,9 +900,71 @@ fn lege_ebene<E: Ebene>(
         plaetze,
         breite,
         hoehe,
-        fest: orte.iter().map(Option::is_some).collect(),
+        fest,
         ursprung,
     }
+}
+
+/// Teile, die auf einem anderen Kasten liegen, an den nächsten freien Platz rücken (in
+/// Ringen um ihren Ort). Gibt die Nummern der gerückten zurück.
+fn ruecke_teile_frei<E: Ebene>(roh: &[Roh<E>], kaesten: &mut [Kasten]) -> Vec<usize> {
+    let ueber = |a: &Kasten, b: &Kasten| {
+        a.x < b.x + b.breite + 8.0
+            && b.x < a.x + a.breite + 8.0
+            && a.y < b.y + b.hoehe + 8.0
+            && b.y < a.y + a.hoehe + 8.0
+    };
+    let mut gerueckt = Vec::new();
+    for i in 0..kaesten.len() {
+        if !matches!(
+            roh.get(i).map(|r| &r.element),
+            Some(Ebenenelement::Teil { .. })
+        ) {
+            continue;
+        }
+        let Some(k) = kaesten.get(i).copied() else {
+            continue;
+        };
+        let liegt_auf = |c: &Kasten, kaesten: &[Kasten]| {
+            kaesten
+                .iter()
+                .enumerate()
+                .any(|(j, o)| j != i && ueber(c, o))
+        };
+        if !liegt_auf(&k, kaesten) {
+            continue;
+        }
+        let mut versuche: Vec<(f64, f64)> = Vec::new();
+        for ring in 1..=12_i32 {
+            let (dx, dy) = (f64::from(ring) * 40.0, f64::from(ring) * 30.0);
+            for (sx, sy) in [
+                (1.0, 0.0),
+                (-1.0, 0.0),
+                (0.0, 1.0),
+                (0.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, 1.0),
+                (1.0, -1.0),
+                (-1.0, -1.0),
+            ] {
+                versuche.push((sx * dx, sy * dy));
+            }
+        }
+        versuche.sort_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)));
+        let frei = versuche.into_iter().find_map(|(dx, dy)| {
+            let c = Kasten {
+                x: k.x + dx,
+                y: k.y + dy,
+                ..k
+            };
+            (c.x >= 0.0 && c.y >= 0.0 && !liegt_auf(&c, kaesten)).then_some(c)
+        });
+        if let (Some(c), Some(ziel)) = (frei, kaesten.get_mut(i)) {
+            *ziel = c;
+            gerueckt.push(i);
+        }
+    }
+    gerueckt
 }
 
 /// Ein Teil, dessen Plätze ihrer Ziele wegen mehr auf eine Seite wollen, als sein Kasten
@@ -962,6 +1038,51 @@ fn platz_nr<E: Ebene>(roh: &[Roh<E>], teil: usize, innen: &str) -> Option<usize>
     }
 }
 
+/// Plätze ohne Ort im Symbol: die Seite nach dem Ziel (ohne Grenze je Seite), auf der
+/// Seite gleichmäßig über die ganze Höhe des Symbols, in der Reihenfolge der Ziele.
+fn verteile_am_symbol(
+    kasten: &Kasten,
+    ziele: &[Option<(f64, f64)>],
+    feste: &[(f64, bool)],
+) -> Vec<(f64, f64, bool)> {
+    let hoch = Kasten {
+        hoehe: protokoll::TEIL_KOPF + to_f64(ziele.len()) * protokoll::TEIL_ANSCHLUSS + 6.0,
+        ..*kasten
+    };
+    let mut plaetze = protokoll::anschlussplaetze(&hoch, ziele);
+    for seite in [true, false] {
+        let mut nr: Vec<usize> = (0..plaetze.len())
+            .filter(|&i| plaetze.get(i).is_some_and(|p| p.2 == seite))
+            .collect();
+        nr.sort_by(|&a, &b| {
+            let ya = plaetze.get(a).map_or(0.0, |p| p.1);
+            let yb = plaetze.get(b).map_or(0.0, |p| p.1);
+            ya.total_cmp(&yb)
+        });
+        // Reihen über die ganze Höhe; Reihen an festen Plätzen dieser Seite bleiben frei.
+        let fest_hier: Vec<f64> = feste
+            .iter()
+            .filter(|(_, l)| *l == seite)
+            .map(|(y, _)| *y)
+            .collect();
+        let gesamt = nr.len() + fest_hier.len();
+        let m = to_f64(gesamt);
+        let reihen = (0..gesamt)
+            .map(|k| kasten.y + (to_f64(k) + 1.0) * kasten.hoehe / (m + 1.0))
+            .filter(|y| {
+                fest_hier
+                    .iter()
+                    .all(|f| (f - y).abs() >= protokoll::TEIL_ANSCHLUSS * 0.8)
+            });
+        for (i, y) in nr.into_iter().zip(reihen) {
+            if let Some(p) = plaetze.get_mut(i) {
+                p.1 = y;
+            }
+        }
+    }
+    plaetze
+}
+
 /// Die Plätze am Rand jedes Teils, jeder auf der Seite des Elements, zu dem seine Linie
 /// führt ([`protokoll::anschlussplaetze`]).
 fn plaetze_der_teile<E: Ebene>(
@@ -973,7 +1094,12 @@ fn plaetze_der_teile<E: Ebene>(
     roh.iter()
         .enumerate()
         .map(|(i, r)| {
-            let Ebenenelement::Teil { anschluesse, .. } = &r.element else {
+            let Ebenenelement::Teil {
+                anschluesse,
+                symbol,
+                ..
+            } = &r.element
+            else {
                 return Vec::new();
             };
             let Some(eigener) = kaesten.get(i) else {
@@ -1001,7 +1127,17 @@ fn plaetze_der_teile<E: Ebene>(
                 .iter()
                 .map(|&nr| ziele.get(nr).copied().flatten())
                 .collect();
-            let mut verteilt = protokoll::anschlussplaetze(eigener, &frei_ziele).into_iter();
+            let mit_symbol = symbol.is_some();
+            let mut verteilt = if mit_symbol {
+                let feste: Vec<(f64, bool)> = anschluesse
+                    .iter()
+                    .filter_map(|a| a.symbolort)
+                    .map(|ort| (protokoll::symbolpunkt(eigener, ort).1, ort.0 <= 0))
+                    .collect();
+                verteile_am_symbol(eigener, &frei_ziele, &feste).into_iter()
+            } else {
+                protokoll::anschlussplaetze(eigener, &frei_ziele).into_iter()
+            };
             anschluesse
                 .iter()
                 .map(|a| {

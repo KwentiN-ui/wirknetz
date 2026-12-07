@@ -638,8 +638,14 @@ pub(crate) fn Ebenenansicht(
                     Some(Ebenenwahl::Baustein(n)) => n.to_string(),
                     _ => String::new(),
                 });
+                let teilname = Signal::derive(move || {
+                    kopf()
+                        .and_then(|k| k.verwendungen.first().map(|t| t.als_str().rsplit(protokoll::PFAD_TRENNER).next().unwrap_or_default().to_owned()))
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| baustein.get().to_lowercase())
+                });
                 view! {
-                    <crate::symbol::SymbolWerkstatt symbol anschluesse baustein
+                    <crate::symbol::SymbolWerkstatt symbol anschluesse baustein teilname
                         setze=Callback::new(move |(s, text): (protokoll::Symbolbild, &'static str)| b.fuehre(Befehl::Symbol(s), text))
                         schliessen=Callback::new(move |()| b.neben.update(|n| n.symbol_offen = false))
                     />
@@ -1753,7 +1759,7 @@ fn Lagebild(
                     let nachbarn = nachbarn_aufraeumen.clone();
                     move |_| zeichnen.aufraeumen(b, &nachbarn)
                 }>"Aufräumen"</button>
-                {b.im_baustein().then(|| view! {
+                {move || b.im_baustein_gebunden().then(|| view! {
                     <button type="button" data-werkzeug="symbol" title="Das Symbol des Bausteins zeichnen: so erscheinen seine Teile im Bild" class:aktiv=move || b.neben.with(|n| n.symbol_offen) on:click=move |_| b.neben.update(|n| n.symbol_offen = !n.symbol_offen)>"Symbol …"</button>
                 })}
                 {fest.then(|| view! {
@@ -2964,6 +2970,9 @@ fn Knotenbild(
             ..
         } => {
             let n = anschluesse.len();
+            // Mit Symbol stehen die Namen der Plätze außen, damit sie es nicht verdecken.
+            let aussen = symbol.is_some();
+            let freie_plaetze = anschluesse.iter().any(|a| a.symbolort.is_none());
             // Benutzt: übergeben, oder ein Block hier nennt `teil.name`.
             let benutzt = |a: &protokoll::Teilanschluss| {
                 a.aussen.is_some()
@@ -3007,7 +3016,7 @@ fn Knotenbild(
                     view! {
                         <g class="platz" class:offen=!benutzt(a) class:gestrichelt=!a.anschluss data-anschluss=a.name.clone()>
                             <rect class="platz-marke" x=x - 4.0 y=y - 4.0 width="8" height="8"/>
-                            <text class="platz-name" x=if links { x + 8.0 } else { x - 8.0 } y=y + 3.5 text-anchor=if links { "start" } else { "end" }>{kurz_auf(&a.name, platz)}</text>
+                            <text class="platz-name" x=if links == aussen { x - 8.0 } else { x + 8.0 } y=if aussen { y - 5.0 } else { y + 3.5 } text-anchor=if links == aussen { "end" } else { "start" }>{kurz_auf(&a.name, platz)}</text>
                             <title>{tipp}</title>
                         </g>
                     }
@@ -3050,7 +3059,7 @@ fn Knotenbild(
                 let zeigt = crate::symbol::zeigt_namen(symbol);
                 view! {
                     <g class="teil-oeffnen mit-symbol" on:dblclick=oeffne>
-                        <rect class="symbol-flaeche" x=k.x y=k.y width=k.breite height=k.hoehe/>
+                        <rect class="symbol-flaeche" class:mit-freien=freie_plaetze x=k.x y=k.y width=k.breite height=k.hoehe/>
                         <g class="symbol" transform=format!("translate({} {}) scale({massstab})", k.x + k.breite / 2.0, k.y + k.hoehe / 2.0)>
                             {crate::symbol::formen_view(symbol, name.als_str(), baustein.als_str())}
                         </g>

@@ -749,12 +749,13 @@ button.chip { cursor: pointer; }
 .ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
 .ebene-svg .knoten.teil .symbol .symbol-form { fill: #fff; stroke: #333; stroke-width: 1.5; }
 .ebene-svg .knoten.teil .symbol .symbol-form.linie { fill: none; }
-.ebene-svg .knoten.teil .symbol .symbol-form.gefuellt { fill: #555; }
+.ebene-svg .knoten.teil .symbol .symbol-form.gefuellt { fill: #d3d7dd; }
 .ebene-svg .knoten.teil.im-ausschnitt rect.symbol-flaeche { stroke: var(--akzent); }
+.ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche.mit-freien { stroke: #c4c8ce; stroke-dasharray: 3 3; stroke-width: 1; }
 .ebene-svg g.knoten.gewaehlt g.teil-oeffnen.mit-symbol rect.symbol-flaeche { stroke: var(--wahl, #f39c12); stroke-dasharray: 4 3; stroke-width: 1.5; }
 .symbol .symbol-form { fill: #fff; stroke: #333; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .symbol .symbol-form.linie { fill: none; }
-.symbol .symbol-form.gefuellt { fill: #555; }
+.symbol .symbol-form.gefuellt { fill: #d3d7dd; }
 .symbol .symbol-text { fill: #222; stroke: none; font-family: inherit; }
 .ebene-svg text.symbol-name { font-size: 11px; fill: #333; }
 .symbol-werkstatt { position: absolute; left: 50%; top: 5.2rem; transform: translateX(-50%); z-index: 7; background: #fff; border: 1px solid #1f5fbf; border-radius: 6px; padding: 0.4rem 0.6rem; box-shadow: 0 2px 12px rgba(0,0,0,.2); font-size: 0.85rem; outline: none; }
@@ -775,3 +776,7 @@ button.chip { cursor: pointer; }
 .symbol-anschluss { margin: 0.15rem 0; }
 .symbol-anschluss button.gesetzt { border-color: #1f5fbf; }
 .symbol-tipp { margin: 0.3rem 0 0; max-width: 32rem; }
+.symbol-vorschau { display: block; margin: 0 0 0.4rem; background: #fff; border: 1px solid var(--linie); }
+.symbol-vorschau .symbol-form { stroke-width: 1.5; }
+.symbol-knoepfe { display: flex; gap: 0.2rem; flex-wrap: wrap; margin: 0.3rem 0; }
+.symbol-form-wahl { margin-top: 0.4rem; }
