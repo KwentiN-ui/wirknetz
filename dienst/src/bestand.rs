@@ -291,9 +291,18 @@ impl Bestand {
     pub fn rechenstand(&self, name: &ModellName) -> Rechenstand {
         let pfad = DateiPfad::aus_modell(name).ok();
         let modell = match (self.datei(name), pfad) {
-            (Some(d), Some(pfad)) => match (d.meldungen.first(), &d.inhalt) {
+            (Some(d), Some(pfad)) => match (
+                d.meldungen
+                    .iter()
+                    .find(|m| m.art != protokoll::Meldungsart::Hinweis),
+                &d.inhalt,
+            ) {
                 (Some(erste), _) => Modellgueltigkeit::LetzterGuterStand {
-                    meldungen: d.meldungen.len(),
+                    meldungen: d
+                        .meldungen
+                        .iter()
+                        .filter(|m| m.art != protokoll::Meldungsart::Hinweis)
+                        .count(),
                     erste: erste.clone(),
                 },
                 (None, Dateiinhalt::Unlesbar(text)) => Modellgueltigkeit::LetzterGuterStand {

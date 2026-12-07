@@ -268,8 +268,8 @@ function erzeuge(gast) {
     const liste = letzteMeldungen.map((m) => ({
       from: Math.min(m.von, laenge),
       to: Math.min(Math.max(m.bis, m.von), laenge),
-      severity: m.art === "eigen" ? "error" : "warning",
-      markClass: m.art === "eigen" ? "wn-eigen" : "wn-folge",
+      severity: m.art === "eigen" ? "error" : m.art === "hinweis" ? "info" : "warning",
+      markClass: m.art === "eigen" ? "wn-eigen" : m.art === "hinweis" ? "wn-hinweis-leer" : "wn-folge",
       message: m.satz,
       actions: [],
     }));

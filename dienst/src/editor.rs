@@ -188,6 +188,7 @@ fn vorschlagsart(art: Vorschlagsart) -> &'static str {
         Vorschlagsart::Auswahl => "Auswahl",
         Vorschlagsart::Katalog => "Katalog",
         Vorschlagsart::Teil => "Teil",
+        Vorschlagsart::Block => "Block",
         Vorschlagsart::Baustein => "Baustein",
         Vorschlagsart::Wert => "Wert",
         Vorschlagsart::Funktion => "Funktion",

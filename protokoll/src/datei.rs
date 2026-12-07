@@ -210,6 +210,9 @@ pub enum Meldungsart {
     /// Folge eines anderen Fehlers (ein Name, dessen Element wegen eines eigenen Fehlers
     /// fehlt).
     Folge,
+    /// Hinweis: hindert weder Speichern noch Rechnen (etwa ein Eintrag im Abschnitt `bild`
+    /// für ein Element, das es nicht mehr gibt).
+    Hinweis,
 }
 
 /// Stelle im Text einer Datei, wie der Kern sie zählt: Zeile und Spalte ab 1, Spalte und

@@ -12,6 +12,7 @@
 
 mod abgleich;
 mod antwort;
+mod befehl;
 mod bestes;
 mod bild;
 mod datei;
@@ -37,6 +38,10 @@ pub use antwort::{
     ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert, Reichweite,
     Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
     Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
+};
+pub use befehl::{
+    Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Groessenangaben,
+    Ortwunsch,
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,

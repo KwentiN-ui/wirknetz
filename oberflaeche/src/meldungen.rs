@@ -90,6 +90,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
             let (klasse, art) = match m.art {
                 Meldungsart::Eigen => ("meldungszeile eigen", "Fehler"),
                 Meldungsart::Folge => ("meldungszeile folge", "Folgefehler"),
+                Meldungsart::Hinweis => ("meldungszeile hinweis", "Hinweis"),
             };
             view! {
                 <li class=klasse>

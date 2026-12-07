@@ -96,6 +96,7 @@ fn meldungen_json(text: &str, datei: &DateiPfad, meldungen: &[Meldung]) -> Strin
             let art = match m.art {
                 Meldungsart::Eigen => "eigen",
                 Meldungsart::Folge => "folge",
+                Meldungsart::Hinweis => "hinweis",
             };
             format!(
                 "{{\"von\":{},\"bis\":{},\"art\":\"{art}\",\"satz\":{}}}",

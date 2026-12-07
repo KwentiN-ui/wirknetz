@@ -21,6 +21,7 @@ use protokoll::{
     UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
     Verwendungswerte, Zeilen,
 };
+use wirknetz_kern::bild::{Bildelement, Bildort};
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
     AuswahlId, Baustein, BlockId, Ebene, GroesseId, Inhalt, Modell, Modellebene, TeilId,
@@ -103,6 +104,8 @@ struct Roh<E: Ebene> {
     bezug: Bezug<E>,
     /// Breite und Höhe.
     groesse: (f64, f64),
+    /// Ort der Mitte, wenn der Text ihn nennt.
+    ort: Option<Bildort>,
 }
 
 /// Die Ebene mit Elementen in der Reihenfolge des Texts und den Verbindungen.
@@ -213,6 +216,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
                 groesse: groesse_masse(groesse),
+                ort: netz.lage().ort(Bildelement::Groesse(g)),
             },
         ));
     }
@@ -241,6 +245,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Auswahl(a),
                 groesse: (AUSWAHL_BREITE, hoehe),
+                ort: netz.lage().ort(Bildelement::Auswahl(a)),
             },
         ));
     }
@@ -260,6 +265,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Block(b),
                 groesse: nach_text(BLOCK, block.name().chars().count(), EINZUG_BLOCK),
+                ort: netz.lage().ort(Bildelement::Block(b)),
             },
         ));
     }
@@ -295,6 +301,7 @@ fn zeichne<E: Ebene>(
                 zeilen: z,
                 bezug: Bezug::Teil(t),
                 groesse: masse,
+                ort: netz.lage().ort(Bildelement::Teil(t)),
             },
         ));
     }
@@ -639,6 +646,10 @@ pub(crate) struct Gelegt {
     wege: Vec<Vec<protokoll::Wegpunkt>>,
     breite: f64,
     hoehe: f64,
+    /// Je Element, ob der Text seinen Ort nennt.
+    fest: Vec<bool>,
+    /// Ursprung der Orte des Texts in der Lage.
+    ursprung: protokoll::Wegpunkt,
 }
 
 /// Die gemerkten Lagen der Ebenen eines Modells.
@@ -688,7 +699,13 @@ fn lege_ebene<E: Ebene>(
         n.dedup();
     }
     let groessen: Vec<(f64, f64)> = roh.iter().map(|r| r.groesse).collect();
-    let (kaesten, breite, hoehe) = lege(&groessen, &nachbarn);
+    let orte: Vec<Option<Bildort>> = roh.iter().map(|r| r.ort).collect();
+    let (kaesten, breite, hoehe, ursprung) = if orte.iter().all(Option::is_none) {
+        let (k, b, h) = lege(&groessen, &nachbarn);
+        (k, b, h, protokoll::Wegpunkt::default())
+    } else {
+        lege_mit_orten(&groessen, &orte, &nachbarn)
+    };
     let kanten: Vec<(usize, usize)> = verbindungen.iter().map(|(a, b, _)| (*a, *b)).collect();
     let wege = crate::weg::wege(&kaesten, &kanten);
     Gelegt {
@@ -696,7 +713,94 @@ fn lege_ebene<E: Ebene>(
         wege,
         breite,
         hoehe,
+        fest: orte.iter().map(Option::is_some).collect(),
+        ursprung,
     }
+}
+
+/// Lage, wenn der Text für einige Elemente einen Ort nennt: Diese stehen mit ihrer Mitte
+/// dort; die übrigen ordnet [`lege`] unter ihnen an. Dann wird alles so verschoben, dass
+/// die Lage bei [`RAND`] beginnt; der Ursprung der Orte des Texts wandert mit.
+fn lege_mit_orten(
+    groessen: &[(f64, f64)],
+    orte: &[Option<Bildort>],
+    nachbarn: &[Vec<usize>],
+) -> (Vec<Kasten>, f64, f64, protokoll::Wegpunkt) {
+    let frei: Vec<usize> = (0..groessen.len())
+        .filter(|i| orte.get(*i).is_some_and(Option::is_none))
+        .collect();
+    let mut nummer_in_frei: Vec<Option<usize>> = vec![None; groessen.len()];
+    for (j, &i) in frei.iter().enumerate() {
+        if let Some(n) = nummer_in_frei.get_mut(i) {
+            *n = Some(j);
+        }
+    }
+    let frei_groessen: Vec<(f64, f64)> = frei
+        .iter()
+        .filter_map(|i| groessen.get(*i).copied())
+        .collect();
+    let frei_nachbarn: Vec<Vec<usize>> = frei
+        .iter()
+        .map(|i| {
+            nachbarn
+                .get(*i)
+                .map(|n| {
+                    n.iter()
+                        .filter_map(|m| nummer_in_frei.get(*m).copied().flatten())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    let (frei_kaesten, _, _) = lege(&frei_groessen, &frei_nachbarn);
+    let mut kaesten: Vec<Kasten> = groessen
+        .iter()
+        .zip(orte)
+        .map(|(&(breite, hoehe), ort)| {
+            let (x, y) = ort.map_or((0.0, 0.0), |o| {
+                (f64::from(o.x) - breite / 2.0, f64::from(o.y) - hoehe / 2.0)
+            });
+            Kasten {
+                x,
+                y,
+                breite,
+                hoehe,
+            }
+        })
+        .collect();
+    let gesetzt: Vec<Kasten> = kaesten
+        .iter()
+        .zip(orte)
+        .filter(|(_, o)| o.is_some())
+        .map(|(k, _)| *k)
+        .collect();
+    let links = gesetzt.iter().map(|k| k.x).fold(f64::INFINITY, f64::min);
+    let unten = gesetzt
+        .iter()
+        .map(|k| k.y + k.hoehe)
+        .fold(f64::NEG_INFINITY, f64::max);
+    // Die frei angeordneten unter die gesetzten, links bündig.
+    for (j, &i) in frei.iter().enumerate() {
+        if let (Some(k), Some(f)) = (kaesten.get_mut(i), frei_kaesten.get(j)) {
+            k.x = f.x - RAND + links;
+            k.y = f.y - RAND + unten + BANDABSTAND;
+        }
+    }
+    let x0 = kaesten.iter().map(|k| k.x).fold(f64::INFINITY, f64::min);
+    let y0 = kaesten.iter().map(|k| k.y).fold(f64::INFINITY, f64::min);
+    let (dx, dy) = (RAND - x0, RAND - y0);
+    for k in &mut kaesten {
+        k.x += dx;
+        k.y += dy;
+    }
+    let rechts = kaesten.iter().map(|k| k.x + k.breite).fold(RAND, f64::max);
+    let tief = kaesten.iter().map(|k| k.y + k.hoehe).fold(RAND, f64::max);
+    (
+        kaesten,
+        rechts + RAND,
+        tief + RAND,
+        protokoll::Wegpunkt { x: dx, y: dy },
+    )
 }
 
 /// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.
@@ -783,6 +887,7 @@ fn inhalt<E: Ebene>(
             element: r.element,
             kasten: *kasten,
             zeilen: r.zeilen,
+            fest: gelegt.fest.get(i).copied().unwrap_or(false),
         });
     }
     let nummer = |i: usize| nr.get(i).copied().flatten();
@@ -823,6 +928,7 @@ fn inhalt<E: Ebene>(
             stummel,
             ausserhalb: drin.iter().filter(|d| !**d).count(),
             fenster: gelegt_fenster,
+            ursprung: gelegt.ursprung,
         }),
         bezuege,
     )

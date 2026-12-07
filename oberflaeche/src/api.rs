@@ -64,6 +64,7 @@ mod endpunkte {
         MeldungsAnfrage, Modellmeldungen, Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage,
         TextAnfrage,
     };
+    use protokoll::{BefehlAnfrage, Befehlsergebnis};
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
 
@@ -227,6 +228,18 @@ mod endpunkte {
         anfrage: SetzAnfrage,
     ) -> Result<Result<Gesetzt, DateiFehler>, ServerFnError> {
         im_ordner(move |o| o.setze(&anfrage)).await
+    }
+
+    /// Ein Befehl aus dem Bild einer Ebene (Scheibe 2): Lage, Anlegen, Verbinden, Heben,
+    /// Ändern, Umbenennen, Entfernen, Rückgängig. Gespeichert wird nur ohne neuen Fehler.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bild_befehl(
+        anfrage: BefehlAnfrage,
+    ) -> Result<Result<Befehlsergebnis, DateiFehler>, ServerFnError> {
+        im_ordner(move |o| o.befehl(&anfrage)).await
     }
 
     /// Eine leere Datei anlegen.

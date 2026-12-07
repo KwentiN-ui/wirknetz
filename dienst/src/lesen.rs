@@ -100,6 +100,17 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         .collect();
     let erster = gelesen.fehler.first().map(lade_fehler);
     let modell = gelesen.modell.filter(|_| meldungen.is_empty());
+    let mut meldungen = meldungen;
+    meldungen.extend(gelesen.hinweise.iter().map(|h| Meldung {
+        datei: datei_von(h.stelle.datei.nummer()),
+        stelle: Textstelle {
+            zeile: h.stelle.zeile,
+            spalte: h.stelle.spalte,
+            laenge: h.stelle.laenge,
+        },
+        art: Meldungsart::Hinweis,
+        satz: h.ursache.to_string(),
+    }));
     Lesung {
         art: art(text),
         meldungen,

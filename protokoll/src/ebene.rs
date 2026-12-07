@@ -127,6 +127,9 @@ pub struct Ebenenknoten {
     pub kasten: Kasten,
     /// Zeilen des Elements in der Datei der Ebene.
     pub zeilen: Zeilen,
+    /// Ob der Text seinen Ort nennt (Abschnitt `bild`); sonst hat der Dienst angeordnet.
+    #[serde(default)]
+    pub fest: bool,
 }
 
 /// Art einer Verbindung.
@@ -148,7 +151,7 @@ pub enum Verbindungsart {
 }
 
 /// Zwischenpunkt einer Verbindung, die um fremde Kästen herumführt.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Wegpunkt {
     /// Waagrecht.
     pub x: f64,
@@ -190,6 +193,10 @@ pub struct Ebenenlage {
     /// Fenster `None`.
     #[serde(default)]
     pub fenster: Option<Kasten>,
+    /// Wo der Ursprung der Orte im Text (Abschnitt `bild`) in der Lage liegt: Ein Ort
+    /// `(x, y)` im Text ist die Mitte `(x + ursprung.x, y + ursprung.y)` in der Lage.
+    #[serde(default)]
+    pub ursprung: Wegpunkt,
 }
 
 /// Eine Verbindung aus dem Fenster hinaus: das Element drinnen und der Kasten des
@@ -514,6 +521,7 @@ mod tests {
         ];
         let lage = Ebenenlage {
             fenster: None,
+            ursprung: Wegpunkt { x: 3.0, y: -4.0 },
             breite: 10.0,
             hoehe: 20.0,
             knoten: elemente
@@ -522,6 +530,7 @@ mod tests {
                     element,
                     kasten,
                     zeilen,
+                    fest: true,
                 })
                 .collect(),
             verbindungen: [

@@ -9,6 +9,7 @@
 #![warn(missing_docs)]
 
 mod abgleich;
+mod befehl;
 mod bestand;
 mod bestes;
 mod bild;
