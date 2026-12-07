@@ -7,9 +7,9 @@ use protokoll::{
     Abstand, AbstandErsterOrdnung, Antwort, Ausschnitt, Beitrag, Belegt, Betroffen, BildAnfrage,
     BlockInfo, BlockName, Blockbild, Einfluss, Ergebnis, FallName, Fallpruefung, Fallstand, Frage,
     FrageFehler, Fruehergebnis, GroesseName, Kennung, Kennzeichnung, Liste, Nachweis,
-    NachweisStand, NichtBewertet, OhneZahl, PunktName, Reichweite, Richtung, Rolle, Segmentstand,
-    Spielraum, Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Tendenz, Tendenzzeile, Verzeichnis,
-    Wirkform, Wirkung, Wissensform, Zustand,
+    NachweisStand, NichtAuswertbar, NichtBewertet, OhneZahl, PunktName, Reichweite, Richtung,
+    Rolle, Segmentstand, Spielraum, Startauskunft, Stuetze, Stuetzen, Stuetzpunkt, Tendenz,
+    Tendenzzeile, Verzeichnis, Wirkform, Wirkung, Wissensform, Zustand,
 };
 use wirknetz_kern::{
     AuswahlId, Belegung, BlockId, Blockkennung, Blockname, Faelle, GepruefteFrage, GroesseId,
@@ -31,7 +31,18 @@ impl Bestand {
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
         let rechenstand = self.rechenstand(&frage.modell);
-        let voll = self.bereite_vor(frage)?;
+        let (voll, nicht_auswertbar) = self.bereite_vor_nachsichtig(frage)?;
+        Self::frage_vorbereitet(frage, rechenstand, &voll).map(|mut a| {
+            a.nicht_auswertbar = nicht_auswertbar;
+            a
+        })
+    }
+
+    fn frage_vorbereitet(
+        frage: &Frage,
+        rechenstand: protokoll::Rechenstand,
+        voll: &Vorbereitet<'_>,
+    ) -> Result<Antwort, FrageFehler> {
         let t = Uebersetzer::neu(voll.geladen, &voll.geprueft).mit_belegung(&voll.belegung);
         let teilung = voll.geprueft.teilung().map_err(|f| rechen_fehler(&f))?;
         // Ohne Block unterhalb von Stärke ist die Teilfrage die Frage selbst: einmal lösen,
@@ -43,7 +54,7 @@ impl Bestand {
             .map_err(|f| rechen_fehler(&f))?
         {
             Some(Cow::Borrowed(_)) => {
-                let (loesung, antwort) = loese(&voll)?;
+                let (loesung, antwort) = loese(voll)?;
                 return t.antwort(
                     rechenstand,
                     frage,
@@ -76,7 +87,7 @@ impl Bestand {
         let (loesung, antwort) = loese(&teil)?;
         let frueh =
             wirknetz_kern::Fruehantwort::aus_loesung(&voll.geprueft, &teilung, Some(&loesung))
-                .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), &voll))?;
+                .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), voll))?;
         t.antwort(
             rechenstand,
             frage,
@@ -95,7 +106,7 @@ impl Bestand {
         &self,
         frage: &Frage,
     ) -> Result<(Vorbereitet<'_>, Weggelassen), FrageFehler> {
-        let voll = self.bereite_vor(frage)?;
+        let (voll, _) = self.bereite_vor_nachsichtig(frage)?;
         let teilung = voll.geprueft.teilung().map_err(|f| rechen_fehler(&f))?;
         let weggelassen = Weggelassen::aus(&teilung);
         let teil = match voll
@@ -127,11 +138,14 @@ impl Bestand {
     /// # Errors
     /// [`FrageFehler`] wie bei [`Bestand::frage`], ohne Rechenfehler.
     pub fn blockbild(&self, anfrage: &BildAnfrage) -> Result<Blockbild, FrageFehler> {
-        let Vorbereitet {
-            geladen,
-            geprueft,
-            belegung,
-        } = self.bereite_vor(&anfrage.frage)?;
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            _,
+        ) = self.bereite_vor_nachsichtig(&anfrage.frage)?;
         bild::blockbild(
             self.rechenstand(&anfrage.frage.modell),
             &geprueft,
@@ -142,6 +156,95 @@ impl Bestand {
         .ok_or_else(|| FrageFehler::Intern {
             text: "Blockbild nicht berechenbar".to_owned(),
         })
+    }
+
+    /// Wie [`Bestand::bereite_vor`], aber nachsichtig mit gewählten Nachweisen: Macht einer
+    /// die Frage unbestimmt (meist, weil seine Grenze keinen Wert hat), bleibt er weg und
+    /// steht mit dem, was ihm fehlt, in der zweiten Liste. Die Antwort gilt dann ohne ihn.
+    pub(crate) fn bereite_vor_nachsichtig(
+        &self,
+        frage: &Frage,
+    ) -> Result<(Vorbereitet<'_>, Vec<NichtAuswertbar>), FrageFehler> {
+        let (geladen, kern_frage, belegung) = self.kern_frage(frage)?;
+        let struktur = geladen.struktur();
+        let modell = geladen.modell();
+        let fehler = match struktur.pruefe(&kern_frage) {
+            Ok(geprueft) => {
+                return Ok((
+                    Vorbereitet {
+                        geladen,
+                        geprueft,
+                        belegung,
+                    },
+                    Vec::new(),
+                ));
+            }
+            Err(f) => f,
+        };
+        let streng = || Err(struktur_fehler(&fehler, Some(modell)));
+        if frage.nachweise.is_empty() || !matches!(fehler, StrukturFehler::Unbestimmt { .. }) {
+            return streng();
+        }
+        let ohne = kern_frage
+            .clone()
+            .mit_nachweisen(Vec::<Blockkennung>::new());
+        if struktur.pruefe(&ohne).is_err() {
+            return streng();
+        }
+        let mut behalten: Vec<Blockkennung> = Vec::new();
+        let mut weg = Vec::new();
+        for name in &frage.nachweise {
+            let Some(id) = kern_frage
+                .zusatz_id(name.als_str())
+                .map(Blockkennung::Zusatz)
+                .or_else(|| modell.block_id(name.als_str()).map(Blockkennung::Modell))
+            else {
+                continue;
+            };
+            if behalten.contains(&id) {
+                continue;
+            }
+            let mit: Vec<Blockkennung> = behalten
+                .iter()
+                .copied()
+                .chain(std::iter::once(id))
+                .collect();
+            match struktur.pruefe(&kern_frage.clone().mit_nachweisen(mit)) {
+                Ok(_) => behalten.push(id),
+                Err(e) => weg.push(NichtAuswertbar {
+                    nachweis: name.clone(),
+                    fehlt: match struktur_fehler(&e, Some(modell)) {
+                        // Legt keine Gleichung die Größe fest (meist die Grenze), genügt ein
+                        // Wert für sie: Das ist dann der Vorschlag.
+                        FrageFehler::Struktur { fehlt, .. } => fehlt
+                            .into_iter()
+                            .map(|mut f| {
+                                if f.vorschlaege.is_empty()
+                                    && let Some(info) = modell
+                                        .groesse_id(f.gesucht.als_str())
+                                        .and_then(|id| crate::text::groesse_info(modell, id))
+                                {
+                                    f.vorschlaege.push(vec![info]);
+                                }
+                                f
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    },
+                }),
+            }
+        }
+        let geprueft = struktur
+            .pruefe(&kern_frage.mit_nachweisen(behalten))
+            .map_err(|f| struktur_fehler(&f, Some(modell)))?;
+        Ok((
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            weg,
+        ))
     }
 
     /// Prüft die Frage gegen das Modell und baut die Belegung des Orts: Werte des
@@ -895,6 +998,7 @@ impl<'g> Uebersetzer<'g> {
             verzeichnis,
             ungenutzte_zusatzbloecke,
             ueberzaehlig,
+            nicht_auswertbar: Vec::new(),
         })
     }
 

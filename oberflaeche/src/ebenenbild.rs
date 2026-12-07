@@ -1554,8 +1554,10 @@ fn herkunft_am(ort: Option<&str>, name: &str) -> protokoll::Herkunft {
 }
 
 /// Karte einer gewählten Größe oder eines Nachweises in Fragen: was über sie bekannt ist und
-/// was sie in der Frage sein soll (gesucht, bekannt mit Wert, optimieren, heraus;
-/// Nachweis dazu oder weg). So lässt sich die Frage im Bild stellen wie in der Tabelle.
+/// was sie in der Frage ist und sein soll (gesucht, bekannt mit Wert, optimieren, heraus;
+/// Nachweis dazu oder weg). Die Rolle liest sie aus der Frage der Adresse, so stimmt sie auch
+/// nach jedem Klick und bei einer unbestimmten Frage. So lässt sich die Frage im Bild stellen
+/// wie in der Tabelle.
 #[component]
 fn FrageKarte(
     element: Ebenenelement,
@@ -1570,6 +1572,10 @@ fn FrageKarte(
         let steuer = steuer.clone();
         move |_| steuer.gehe(&[(ELEMENT, None)], true)
     };
+    let abfrage = steuer.abfrage;
+    let datei = steuer.datei;
+    let frage =
+        Memo::new(move |_| abfrage.with(|q| api::frage_aus(&datei.get_untracked().modell(), q)));
     let knoepfe: AnyView = match &element {
         Ebenenelement::Groesse(g) => {
             let mut info = g.clone();
@@ -1580,15 +1586,49 @@ fn FrageKarte(
             let wert_bitte = use_context::<crate::teile::WertAnfrage>();
             let entfernen = use_context::<crate::teile::EntfernAnfrage>();
             let optimieren = use_context::<crate::teile::OptimierAnfrage>();
-            let ist_gesucht = matches!(wert, Some(Elementwert::Gesucht { .. }));
-            let bekannter = match &wert {
-                Some(Elementwert::Bekannt { wert }) => Some(wert.clone()),
-                _ => None,
+            // Rolle in der Frage der Adresse.
+            let rolle = {
+                let name = info.name.clone();
+                Memo::new(move |_| {
+                    frage.with(|f| {
+                        f.groessen
+                            .iter()
+                            .find(|e| e.groesse == name)
+                            .map(|e| e.rolle.clone())
+                    })
+                })
             };
-            let in_der_frage = ist_gesucht || bekannter.is_some();
+            let ist_gesucht = move || matches!(rolle.get(), Some(protokoll::Rolle::Gesucht));
+            let ist_bekannt = move || matches!(rolle.get(), Some(protokoll::Rolle::Bekannt(_)));
+            let optimiert = {
+                let name = info.name.to_string();
+                move || {
+                    abfrage.with(|q| {
+                        q.get_all("variiert")
+                            .unwrap_or_default()
+                            .iter()
+                            .any(|v| v == &name)
+                    })
+                }
+            };
+            let ohne_ziel = move || abfrage.with(|q| q.get_str("ziel").is_none());
             let stetig_waehlbar =
                 matches!(info.menge, protokoll::Wertemenge::Stetig) && info.art == Art::Waehlbar;
-            let feld = RwSignal::new(bekannter.clone().unwrap_or_default());
+            // Wertfeld: der bekannte Wert der Frage, sonst der Wert im Bild (etwa eine
+            // gesuchte Größe mit Zahl als Vorschlag).
+            let anfang = match rolle.get_untracked() {
+                Some(protokoll::Rolle::Bekannt(w)) => w,
+                _ => match &wert {
+                    Some(Elementwert::Gesucht { wert: Some(x) }) => format!("{x}"),
+                    _ => String::new(),
+                },
+            };
+            let feld = RwSignal::new(anfang.replace('.', ","));
+            Effect::new(move |_| {
+                if let Some(protokoll::Rolle::Bekannt(w)) = rolle.get() {
+                    let _ = feld.try_set(w.replace('.', ","));
+                }
+            });
             let i_wert = info.clone();
             let setze = move || {
                 let t = feld.get_untracked().trim().replace(',', ".");
@@ -1603,7 +1643,14 @@ fn FrageKarte(
             let i_b = info.clone();
             let i_o = info.clone();
             let n_e = info.name.clone();
+            let rollentext = move || match rolle.get() {
+                Some(protokoll::Rolle::Bekannt(_)) => "in der Frage: bekannt",
+                Some(protokoll::Rolle::Gesucht) => "in der Frage: gesucht",
+                Some(protokoll::Rolle::Frei) => "in der Frage: frei",
+                None => "nicht in der Frage",
+            };
             view! {
+                <p class="karte-rolle" data-karte-rolle="">{rollentext}</p>
                 <div class="karte-wert">
                     <label>
                         "Wert "
@@ -1616,32 +1663,34 @@ fn FrageKarte(
                             on:input:target=move |ev| feld.set(ev.target().value())
                             on:keydown=move |ev| if ev.key() == "Enter" { setze() }
                         />
-                        " " {info.einheit.clone()}
+                        " " {crate::format::einheit_schoen(&info.einheit)}
                     </label>
                     <button type="button" data-karte="bekannt-wert" on:click=move |_| setze2()>"setzen"</button>
                 </div>
                 <div class="karte-knoepfe">
-                    {(!ist_gesucht).then(|| view! {
-                        <button type="button" data-karte="gesucht" on:click=move |_| {
-                            if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }
-                        }>"gesucht"</button>
-                    })}
-                    {bekannter.is_none().then(|| view! {
-                        <button type="button" data-karte="bekannt" title="als bekannt, mit dem Wert aus dem Punkt" on:click=move |_| {
-                            if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
-                        }>"bekannt"</button>
-                    })}
+                    <button type="button" data-karte="gesucht" class:aktiv=ist_gesucht on:click=move |_| {
+                        if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }
+                    }>"gesucht"</button>
+                    <button type="button" data-karte="bekannt" class:aktiv=ist_bekannt title="als bekannt, mit dem Wert aus dem Punkt" on:click=move |_| {
+                        if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
+                    }>"bekannt"</button>
                     {(stetig_waehlbar && optimieren.is_some()).then(|| view! {
-                        <button type="button" data-karte="optimieren" on:click=move |_| {
+                        <button type="button" data-karte="optimieren" class:aktiv=optimiert.clone() on:click=move |_| {
                             if let Some(o) = optimieren { o.0.set(Some(i_o.clone())); }
                         }>"optimieren"</button>
                     })}
-                    {in_der_frage.then(|| view! {
-                        <button type="button" data-karte="heraus" on:click=move |_| {
-                            if let Some(e) = entfernen { e.0.set(Some(vec![n_e.clone()])); }
-                        }>"aus der Frage"</button>
+                    {move || rolle.get().is_some().then(|| {
+                        let n_e = n_e.clone();
+                        view! {
+                            <button type="button" data-karte="heraus" on:click=move |_| {
+                                if let Some(e) = entfernen { e.0.set(Some(vec![n_e.clone()])); }
+                            }>"aus der Frage"</button>
+                        }
                     })}
                 </div>
+                {move || (stetig_waehlbar && optimiert() && ohne_ziel()).then(|| view! {
+                    <p class="karte-hinweis">"Zum Optimieren fehlt noch ein Ziel: links unter „Optimierung“."</p>
+                })}
             }
             .into_any()
         }
@@ -1651,16 +1700,26 @@ fn FrageKarte(
             let mut info = b.clone();
             info.herkunft = herkunft_am(ort, b.name.name().als_str());
             info.name = protokoll::Blockkennung::Modell(voll.clone());
-            let drin = matches!(wert, Some(Elementwert::Nachweis { .. }));
+            let drin = {
+                let voll = voll.clone();
+                Memo::new(move |_| frage.with(|f| f.nachweise.contains(&voll)))
+            };
+            let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+            let voll_fehlt = voll.clone();
             view! {
+                <p class="karte-rolle" data-karte-rolle="">
+                    {move || if drin.get() { "in der Frage: Nachweis" } else { "nicht in der Frage" }}
+                </p>
                 <div class="karte-knoepfe">
-                    {if drin {
+                    {move || if drin.get() {
+                        let voll = voll.clone();
                         view! {
                             <button type="button" data-karte="nachweis-weg" on:click=move |_| {
                                 if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Weg(voll.clone()))); }
                             }>"Nachweis aus der Frage"</button>
                         }.into_any()
                     } else {
+                        let info = info.clone();
                         view! {
                             <button type="button" data-karte="nachweis-dazu" on:click=move |_| {
                                 if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Dazu(Box::new(info.clone())))); }
@@ -1668,6 +1727,13 @@ fn FrageKarte(
                         }.into_any()
                     }}
                 </div>
+                {move || {
+                    let st = antwortstand?;
+                    let n = st.antwort.try_with(|a| {
+                        a.as_ref().and_then(|a| a.nicht_auswertbar.iter().find(|n| n.nachweis == voll_fehlt).cloned())
+                    })??;
+                    Some(crate::teile::nicht_auswertbar(&n))
+                }}
             }
             .into_any()
         }

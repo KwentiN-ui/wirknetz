@@ -1723,6 +1723,11 @@ fn NachweisWahl(
             }
         },
     );
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+    let bereit = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = bereit.try_set(true);
+    });
     let waehle = move |info: BlockInfo| {
         nachweise.update(|n| {
             if !n.iter().any(|b| b.name == info.name) {
@@ -1739,6 +1744,23 @@ fn NachweisWahl(
                         let name = name.clone();
                         move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_block(name.name())))
                     };
+                    // Lässt die Antwort den Nachweis weg, steht hier, was ihm fehlt. Erst im
+                    // Browser, damit Server und Hydrieren dasselbe zeichnen.
+                    let ohne = {
+                        let name = name.name().clone();
+                        move || {
+                            if !bereit.get() {
+                                return None;
+                            }
+                            let st = antwortstand?;
+                            let n = st.antwort.try_with(|a| {
+                                a.as_ref().and_then(|a| {
+                                    a.nicht_auswertbar.iter().find(|n| n.nachweis == name).cloned()
+                                })
+                            })??;
+                            Some(crate::teile::nicht_auswertbar(&n))
+                        }
+                    };
                     view! {
                         <li class:fehler=markiert>
                             {blockname(&b.name, Some(&b.herkunft))} ": " <code>{b.formel.clone()}</code> " "
@@ -1746,6 +1768,7 @@ fn NachweisWahl(
                                 abgewaehlt.update(|a| a.push(name.name().clone()));
                                 nachweise.update(|n| n.retain(|x| x.name != name));
                             }>"Entfernen"</button>
+                            {ohne}
                         </li>
                     }
                 }

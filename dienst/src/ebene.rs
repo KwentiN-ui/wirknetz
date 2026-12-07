@@ -837,7 +837,7 @@ struct Werte<'a> {
 impl<'a> Werte<'a> {
     fn neu(
         frage: &'a protokoll::Frage,
-        antwort: &'a protokoll::Antwort,
+        antwort: Option<&'a protokoll::Antwort>,
         ausschnitt: HashSet<String>,
     ) -> Self {
         let mut bekannt = HashMap::new();
@@ -853,21 +853,27 @@ impl<'a> Werte<'a> {
                 Rolle::Frei => {}
             }
         }
-        for r in &antwort.ergebnisse {
-            gesucht.insert(r.gesucht().als_str(), r.mit_zahl().map(|e| e.wert));
-        }
-        let nachweise = antwort
+        let mut nachweise: HashMap<&'a str, Option<protokoll::Zustand>> = frage
             .nachweise
             .iter()
-            .filter(|n| matches!(n.block, protokoll::Blockkennung::Modell(_)))
-            .map(|n| {
+            .map(|n| (n.als_str(), None))
+            .collect();
+        if let Some(antwort) = antwort {
+            for r in &antwort.ergebnisse {
+                gesucht.insert(r.gesucht().als_str(), r.mit_zahl().map(|e| e.wert));
+            }
+            for n in antwort
+                .nachweise
+                .iter()
+                .filter(|n| matches!(n.block, protokoll::Blockkennung::Modell(_)))
+            {
                 let zustand = match &n.stand {
                     protokoll::NachweisStand::Bewertet(b) => Some(b.zustand()),
                     protokoll::NachweisStand::NichtBewertbar { .. } => None,
                 };
-                (n.block.name().als_str(), zustand)
-            })
-            .collect();
+                nachweise.insert(n.block.name().als_str(), zustand);
+            }
+        }
         Self {
             bekannt,
             gesucht,
@@ -978,8 +984,13 @@ impl Bestand {
                     frage.modell.clone(),
                 )));
             }
-            let antwort = self.frage(frage)?;
-            Ok((frage, antwort, self.ausschnitt_namen(frage)))
+            // Scheitert die Frage (etwa unbestimmt), stehen wenigstens die Werte der
+            // Bekannten und die Gesuchten ohne Zahl im Bild; den Fehler zeigt die Antwort.
+            match self.frage(frage) {
+                Ok(antwort) => Ok((frage, Some(antwort), self.ausschnitt_namen(frage))),
+                Err(FrageFehler::UnbekannteKennung(k)) => Err(FrageFehler::UnbekannteKennung(k)),
+                Err(_) => Ok((frage, None, HashSet::new())),
+            }
         });
         match &anfrage.ebene {
             Ebenenwahl::Oberste => {
@@ -992,7 +1003,7 @@ impl Bestand {
                     zeichne_ebene(modell, &el, &zaehle, ersatz, anfrage, &geladen.lagen);
                 let werte = beantwortet.map(|r| {
                     r.map(|(frage, antwort, ausschnitt)| {
-                        let w = Werte::neu(frage, &antwort, ausschnitt);
+                        let w = Werte::neu(frage, antwort.as_ref(), ausschnitt);
                         vec![verwendungswerte(
                             TeilPfad::neu(""),
                             modell,
@@ -1042,7 +1053,7 @@ impl Bestand {
                             modell,
                             baustein,
                             &bezuege,
-                            &Werte::neu(frage, &antwort, ausschnitt),
+                            &Werte::neu(frage, antwort.as_ref(), ausschnitt),
                         )
                     })
                 });
@@ -1059,7 +1070,7 @@ impl Bestand {
     /// Namen der Größen und Modellblöcke im Ausschnitt einer Frage; leer, wenn sie sich
     /// nicht prüfen lässt (dann hat schon die Antwort den Fehler).
     fn ausschnitt_namen(&self, frage: &protokoll::Frage) -> HashSet<String> {
-        let Ok(v) = self.bereite_vor(frage) else {
+        let Ok((v, _)) = self.bereite_vor_nachsichtig(frage) else {
             return HashSet::new();
         };
         let modell = v.geladen.modell();
@@ -1312,6 +1323,19 @@ fn wortguete(text: &str, wort: &str) -> Option<u16> {
     }
     if dicht.contains(wort) {
         return Some(3);
+    }
+    // Kurzform mit Anfangsbuchstaben: „emodul“ für „Elastizitätsmodul“, „zkraft“ für
+    // „Zahnkraft“.
+    let mut zeichen = wort.chars();
+    if let Some(erstes) = zeichen.next() {
+        let schluss = zeichen.as_str();
+        if schluss.chars().count() >= 3
+            && woerter
+                .iter()
+                .any(|w| w.starts_with(erstes) && w.len() > wort.len() && w.ends_with(schluss))
+        {
+            return Some(4);
+        }
     }
     let n = wort.chars().count();
     let grenze = match n {

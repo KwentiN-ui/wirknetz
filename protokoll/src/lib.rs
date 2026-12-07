@@ -33,9 +33,9 @@ pub use abgleich::{
 pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, Bewertung,
     BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Liste, ModellEintrag,
-    ModellZustand, Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Spielraum,
-    Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig, Verzeichnis, Wertart,
-    Widerspruchsstand, Wirkform, Wirkung, Zustand,
+    ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert, Reichweite,
+    Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
+    Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,

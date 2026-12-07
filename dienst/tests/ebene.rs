@@ -643,6 +643,13 @@ fn finder_unscharf_und_je_verwendung() {
         })
         .collect();
     assert_eq!(orte, ["s1", "s2"]);
+    // Kurzform mit Anfangsbuchstaben: „efaktor“ für „Elastizitätsfaktor“.
+    assert!(
+        suche("efaktor")
+            .iter()
+            .any(|f| matches!(f, protokoll::Fund::Element { element, .. }
+        if matches!(element.as_ref(), Ebenenelement::Groesse(g) if g.name.als_str() == "ZE")))
+    );
 }
 
 /// Der leere Finder schlägt vor, was einer Frage ohne gesuchte Größe zu fragen wäre.
@@ -724,4 +731,48 @@ fn punkt_mit_folgegroessen() {
         "{:?}",
         antwort.ueberzaehlig
     );
+}
+
+/// Ein Nachweis, dessen Grenze keinen Wert hat, macht die Antwort nicht kaputt: Er bleibt
+/// weg und steht mit der fehlenden Grenze unter „nicht auswertbar“ (Befund M4).
+#[test]
+fn nachweis_ohne_grenzwert_bleibt_weg() {
+    const FEDER: &str = include_str!("../../pruefung/modelle/druckfeder.wn");
+    let b = Bestand::aus_dateien([(p("druckfeder.wn"), Quelle::Text(FEDER.into()))]);
+    let mut groessen: Vec<Eintrag> = [("d", "4"), ("D", "32"), ("F", "500")]
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).into()),
+        })
+        .collect();
+    groessen.push(Eintrag {
+        groesse: GroesseName::neu("tau"),
+        rolle: Rolle::Gesucht,
+    });
+    let frage = Frage {
+        modell: ModellName::neu("druckfeder"),
+        groessen,
+        nachweise: vec![protokoll::BlockName::neu("Nachweis Schubspannung")],
+        start: None,
+        zusatz: Vec::new(),
+        wahlen: Vec::new(),
+        zusatzgroessen: Vec::new(),
+    };
+    let a = b.frage(&frage).unwrap();
+    assert!(a.ergebnisse.iter().any(|e| e.gesucht().als_str() == "tau"));
+    assert!(a.nachweise.is_empty());
+    let [n] = a.nicht_auswertbar.as_slice() else {
+        panic!(
+            "ein nicht auswertbarer Nachweis erwartet: {:?}",
+            a.nicht_auswertbar
+        );
+    };
+    assert_eq!(n.nachweis.als_str(), "Nachweis Schubspannung");
+    assert!(n.fehlt.iter().any(|f| f.gesucht.als_str() == "tau_zul"));
+    assert!(n.fehlt.iter().any(|f| {
+        f.vorschlaege
+            .iter()
+            .any(|v| v.len() == 1 && v.iter().all(|g| g.name.als_str() == "tau_zul"))
+    }));
 }

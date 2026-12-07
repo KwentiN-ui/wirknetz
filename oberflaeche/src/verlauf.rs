@@ -364,6 +364,13 @@ fn streifen(
     let letzter = ks.len().saturating_sub(1);
     // Viele Streifen werden flacher, damit mehrere ins Feld passen.
     let streifenhoehe = if ks.len() > 2 { 110.0 } else { 150.0 };
+    // Alle Streifen teilen sich die Höhe des Felds (CSS rechnet die Breite daraus).
+    #[expect(clippy::cast_precision_loss, reason = "wenige Streifen")]
+    let gitter_stil = format!(
+        "--streifen: {}; --einheiten: {}",
+        ks.len().max(1),
+        ks.len().max(1) as f64 * streifenhoehe + UNTEN
+    );
     let bilder = ks
         .iter()
         .enumerate()
@@ -426,7 +433,7 @@ fn streifen(
         })
     };
     view! {
-        <div class="streifen-gitter">{bilder}</div>
+        <div class="streifen-gitter" style=gitter_stil>{bilder}</div>
         {kennzeichnungen}
         {nicht_bewertet.into_iter().map(|t| view! { <p class="rest nicht-bewertet">{t}</p> }).collect_view()}
         {spanne_feld(v, modell, abfrage, navigate)}

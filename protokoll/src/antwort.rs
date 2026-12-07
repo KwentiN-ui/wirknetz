@@ -549,8 +549,21 @@ pub struct Antwort {
     /// Was an der Frage überzählig ist (ein Hinweis, die Antwort gilt trotzdem).
     #[serde(default)]
     pub ueberzaehlig: Ueberzaehlig,
+    /// Gewählte Nachweise, die sich mit der Frage nicht auswerten lassen, weil eine ihrer
+    /// Größen (meist die Grenze) keinen Wert hat. Die Antwort gilt ohne sie.
+    #[serde(default)]
+    pub nicht_auswertbar: Vec<NichtAuswertbar>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
+}
+
+/// Ein gewählter Nachweis, der die Frage unbestimmt machte und darum weggelassen ist.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NichtAuswertbar {
+    /// Der Nachweis.
+    pub nachweis: BlockName,
+    /// Was ihm fehlt: je unbestimmter Größe die Vorschläge, was bekannt sein müsste.
+    pub fehlt: Vec<crate::Fehlt>,
 }
 
 /// Überzähliges an einer Frage: bekannte Größen ohne Wirkung und Stellen, an denen ein Block

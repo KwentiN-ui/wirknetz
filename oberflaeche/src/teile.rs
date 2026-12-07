@@ -61,6 +61,23 @@ pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
     let FrageFehler::Struktur { fehlt, .. } = fehler else {
         return None;
     };
+    fehlt_liste(fehlt, false)
+}
+
+/// Ein gewählter Nachweis, den die Antwort weglässt, weil ihm ein Wert fehlt: ein Satz und
+/// je fehlender Größe der Knopf, der sie als bekannt aufnimmt.
+pub(crate) fn nicht_auswertbar(n: &protokoll::NichtAuswertbar) -> AnyView {
+    let knoepfe = fehlt_liste(&n.fehlt, true);
+    view! {
+        <div class="nicht-auswertbar" data-nicht-auswertbar=n.nachweis.to_string()>
+            <p>{format!("{} lässt sich so nicht auswerten; die Antwort gilt ohne ihn.", n.nachweis)}</p>
+            {knoepfe}
+        </div>
+    }
+    .into_any()
+}
+
+fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Option<AnyView> {
     let anfrage = use_context::<GroessenAnfrage>()?;
     (!fehlt.is_empty()).then(|| {
         fehlt
@@ -102,7 +119,14 @@ pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
                         }
                     })
                     .collect_view();
-                let satz = if f.vorschlaege.is_empty() {
+                let satz = if fuer_nachweis {
+                    let wer = if f.beschreibung.is_empty() {
+                        f.gesucht.to_string()
+                    } else {
+                        format!("{} ({})", f.beschreibung, f.gesucht)
+                    };
+                    format!("{wer} braucht einen Wert. Als bekannt aufnehmen: ")
+                } else if f.vorschlaege.is_empty() {
                     format!("Keine Gleichung legt {} fest; es fehlt ein Block im Modell.", f.gesucht)
                 } else {
                     format!("Damit {} eine Zahl bekommt, als bekannt aufnehmen: ", f.gesucht)

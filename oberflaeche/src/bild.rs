@@ -150,7 +150,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
                 class="blockbild"
                 width=lage.breite
                 height=lage.hoehe
-                style=format!("--eigen: {}px", lage.breite)
+                style=format!("--eigen: {}px; --eigen-b: {}; --eigen-h: {}", lage.breite, lage.breite, lage.hoehe)
                 viewBox=format!("0 0 {} {}", lage.breite, lage.hoehe)
                 role="img"
                 aria-label="Blockbild des Ausschnitts"

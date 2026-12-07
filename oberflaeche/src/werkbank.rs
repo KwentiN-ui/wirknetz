@@ -273,7 +273,7 @@ impl Masse {
                 unten_zu: false,
             },
             Vorwahl::Fragen => Self {
-                links: (breite * 0.24).clamp(260.0, 440.0),
+                links: (breite * 0.25).clamp(280.0, 440.0),
                 rechts: (breite * 0.26).clamp(280.0, 500.0),
                 unten: (hoehe * 0.36).clamp(200.0, 420.0),
                 links_zu: false,
@@ -287,7 +287,7 @@ impl Masse {
     const fn schluessel(vorwahl: Vorwahl) -> &'static str {
         match vorwahl {
             Vorwahl::Bauen => "wirknetz.felder",
-            Vorwahl::Fragen => "wirknetz.felder.fragen3",
+            Vorwahl::Fragen => "wirknetz.felder.fragen4",
         }
     }
     const ZU: f64 = 28.0;

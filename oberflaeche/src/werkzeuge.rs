@@ -1065,7 +1065,7 @@ fn Nachweisliste() -> impl IntoView {
                     return view! { <p class="rest">"Die Nachweise erscheinen mit der ersten Antwort."</p> }.into_any();
                 };
                 let v = a.verzeichnis.clone();
-                if a.nachweise.is_empty() && a.nicht_bewertet.is_empty() {
+                if a.nachweise.is_empty() && a.nicht_bewertet.is_empty() && a.nicht_auswertbar.is_empty() {
                     return view! { <p class="rest">"Keine Nachweise in der Frage. Links unter „Nachweise“ aufnehmen."</p> }.into_any();
                 }
                 let g = gewaehlt.get();
@@ -1116,9 +1116,15 @@ fn Nachweisliste() -> impl IntoView {
                     .iter()
                     .map(|n| view! { <p class="rest">{crate::frueh::nicht_bewertet_satz(n, &v)}</p> })
                     .collect_view();
+                let nicht_auswertbar = a
+                    .nicht_auswertbar
+                    .iter()
+                    .map(crate::teile::nicht_auswertbar)
+                    .collect_view();
                 view! {
                     {zeilen}
                     {nicht}
+                    {nicht_auswertbar}
                     <p class="rest">"Balken: Auslastung bis 150 %, der Strich ist die Grenze (100 %). Gewählter Nachweis: in „Einfluss“ steht je Eingang, wie weit er bis zur Grenze gehen darf."</p>
                 }
                 .into_any()

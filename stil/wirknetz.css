@@ -434,7 +434,13 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .reiter-inhalt.frage-bild .bild { max-height: none; }
 /* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
 /* Eingepasst auf die Breite, aber nie unlesbar klein: darunter rollt das Feld. */
-.bild-gezoomt.eingepasst svg.blockbild { max-width: none; width: clamp(calc(var(--eigen) * 0.95), 100%, var(--eigen)); height: auto; }
+/* Eingepasst: große Bilder in lesbarer Größe (dann scrollen), kleine wachsen bis auf das
+   1,6-fache, so weit Breite und Höhe des Felds reichen, und stehen in der Mitte. */
+.feld-inhalt:has(> .bild-gezoomt) { container-type: size; }
+.bild-gezoomt.eingepasst svg.blockbild {
+  max-width: none; height: auto; display: block; margin: 0 auto;
+  width: clamp(calc(var(--eigen) * 0.95), min(100cqw - 1rem, (100cqh - 5rem) * var(--eigen-b, 1) / var(--eigen-h, 1)), calc(var(--eigen) * 1.6));
+}
 .bild-zoom { position: sticky; top: 0; z-index: 1; display: flex; gap: 0.2rem; justify-content: flex-end; }
 
 /* Einstieg: neues Modell, leere Datei, Entwurf, Kurzreferenz */
@@ -546,6 +552,14 @@ tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; 
 .streifen-titel { margin: 0.1rem 0 0; font-size: 0.85rem; }
 .streifen .verlauf-bild { margin: 0; }
 .streifen svg.verlauf-svg { width: 100%; max-width: 900px; height: auto; display: block; }
+/* Im unteren Feld teilen sich die Streifen seine Höhe: die Breite folgt aus der Höhe, die
+   jeder Streifen bekommt, damit alle über derselben x-Achse sichtbar bleiben. */
+.feld.unten .feld-inhalt { container-type: size; }
+.feld.unten .streifen-gitter svg.verlauf-svg {
+  width: min(100%, 900px, max(260px, calc((100cqh - 2.4rem - var(--streifen, 1) * 1.3rem) * 560 / var(--einheiten, 195))));
+}
+.nicht-auswertbar { margin: 0.2rem 0; padding: 0.2rem 0.4rem; border-left: 3px solid var(--warnung, #c80); background: rgba(200, 136, 0, 0.07); font-size: 0.85rem; }
+.nicht-auswertbar p { margin: 0.1rem 0; }
 .verlauf-details > summary { cursor: pointer; color: var(--leise); font-size: 0.9rem; }
 .kopf-rahmen { position: relative; }
 .kopf-fehler { position: relative; flex: 1 1 16rem; min-width: 0; color: var(--fehler); font-size: 0.85rem; }
@@ -624,3 +638,18 @@ ul.ueberzaehlig li.fehler { color: var(--fehler); }
 svg.blockbild g.groesse text.beschreibung { font-size: 9px; }
 svg.blockbild g.groesse text.zeichen { font-size: 8px; fill: var(--leise); font-family: ui-monospace, monospace; }
 svg.blockbild g.groesse text.wert { font-size: 9px; font-weight: 600; fill: var(--akzent); }
+/* Revision 5: Frage-Tabelle passt immer ins Feld; der Schieber nimmt den Rest der Wertspalte. */
+table.gewaehlt { table-layout: fixed; }
+table.gewaehlt thead th:nth-child(1) { width: 29%; }
+table.gewaehlt thead th:nth-child(2) { width: 5.5rem; }
+table.gewaehlt thead th:nth-child(4) { width: 1.4rem; }
+table.gewaehlt th, table.gewaehlt td { padding-left: 0.2rem; padding-right: 0.2rem; }
+table.gewaehlt td { overflow: hidden; }
+table.gewaehlt td.groesse-zelle { max-width: none; overflow-wrap: anywhere; }
+table.gewaehlt select.rolle { width: 100%; }
+.wert-zelle input.wert { width: auto; min-width: 3.6rem; flex: 1 1 4rem; max-width: 7rem; }
+.wert-zelle .wert-reihe { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.wert-zelle input.schieber { min-width: 0; }
+/* Werkzeugreiter brechen um, statt rechts abgeschnitten zu werden. */
+.reiter.werkzeug-reiter { flex-wrap: wrap; row-gap: 0.25rem; }
+.reiter.werkzeug-reiter .reiter-knopf { font-size: 0.9rem; padding: 0.15rem 0.55rem; }
