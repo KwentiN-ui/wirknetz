@@ -348,6 +348,13 @@ impl Groesse {
         self
     }
 
+    /// Dieselbe Größe ohne Art.
+    #[must_use]
+    pub(crate) fn ohne_art(mut self) -> Self {
+        self.art = None;
+        self
+    }
+
     /// Setzt den Bereich.
     #[must_use]
     pub fn mit_bereich(mut self, bereich: Bereich) -> Self {
