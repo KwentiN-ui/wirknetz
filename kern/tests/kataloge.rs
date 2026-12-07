@@ -968,3 +968,22 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     assert!(spalte * 4 < lesen, "{spalte:?} gegen {lesen:?}");
     assert!(ungewaehlt * 4 < lesen, "{ungewaehlt:?} gegen {lesen:?}");
 }
+
+/// Testbefund Runde 30: Eine Zeile ohne eigene Werte ist die Kopie ihrer Vorlage, und die
+/// Werte stehen da, wie sie in der Vorlage getippt sind.
+#[test]
+fn kopie_einer_zeile_behaelt_die_schreibweise() {
+    let text = "groesse a [1]\ngroesse b [1]\nkatalog K: a, b\n    x: 2960031000, 1/3\n    \
+                y: 1, 2\n";
+    let mut q = Quelltext::lies(text);
+    q.fuege_katalogzeile_ein(None, "K", "z", &[], Zeilenort::Nach("x"), None)
+        .unwrap();
+    q.fuege_katalogzeile_ein(None, "K", "w", &[], Zeilenort::AmEnde, Some("x"))
+        .unwrap();
+    assert_eq!(
+        q.schreibe(),
+        "groesse a [1]\ngroesse b [1]\nkatalog K: a, b\n    x: 2960031000, 1/3\n    \
+         z: 2960031000, 1/3\n    y: 1, 2\n    w: 2960031000, 1/3\n"
+    );
+    modell(&q);
+}

@@ -27,6 +27,9 @@ use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
 use crate::zeilenname::geschrieben;
 
+/// So viele Teile tief nennen die Vorschläge hinter `nachweise` die Nachweise in Teilen.
+const TIEFE_NACHWEISE: usize = 8;
+
 /// An was für einem Ort die Vorschläge stehen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Vorschlagsort {
@@ -589,18 +592,11 @@ impl Verzeichnis {
             },
             Fragewort::Nachweise => Some({
                 let genannt: Vec<_> = glieder(liste).into_iter().map(gefaltet).collect();
-                let mut nachweise: Vec<&Eintrag> = self
-                    .bereiche
-                    .first()
-                    .into_iter()
-                    .flat_map(|b| b.bloecke.values())
-                    .filter_map(|e| self.eintraege.get(*e))
-                    .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
-                    .collect();
-                nachweise.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
+                let mut nachweise = Vec::new();
+                self.nachweise_ab(0, "", TIEFE_NACHWEISE, &mut nachweise);
                 let mut liste: Vec<Vorschlag> = nachweise
-                    .into_iter()
-                    .map(|e| e.name.as_str())
+                    .iter()
+                    .map(String::as_str)
                     .chain(self.eigene_der_frage(abschnitt, hier, Fragewort::Block))
                     .filter(|n| !genannt.iter().any(|g| *g == gefaltet(n)))
                     .map(|n| Vorschlag::wort(Vorschlagsart::Block, n))
@@ -648,6 +644,33 @@ impl Verzeichnis {
                 }
             }
         })
+    }
+
+    /// Die Nachweise eines Sichtbereichs, wie eine Frage sie nennt: erst die eigenen in
+    /// der Reihenfolge des Texts, dann die seiner Teile als `teil.Name`, höchstens
+    /// `tiefe` Teile tief.
+    fn nachweise_ab(&self, bereich: usize, vor: &str, tiefe: usize, liste: &mut Vec<String>) {
+        let Some(b) = self.bereiche.get(bereich) else {
+            return;
+        };
+        let mut eigene: Vec<&Eintrag> = b
+            .bloecke
+            .values()
+            .filter_map(|e| self.eintraege.get(*e))
+            .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
+            .collect();
+        eigene.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
+        liste.extend(eigene.into_iter().map(|e| format!("{vor}{}", e.name)));
+        let Some(tiefe) = tiefe.checked_sub(1) else {
+            return;
+        };
+        for eintrag in b.folge.iter().filter_map(|e| self.eintraege.get(*e)) {
+            if let Info::Teil { baustein, .. } = &eintrag.info
+                && let Some(innen) = self.bereich_des_bausteins(bereich, baustein)
+            {
+                self.nachweise_ab(innen, &format!("{vor}{}.", eintrag.name), tiefe, liste);
+            }
+        }
     }
 
     /// Die Namen der eigenen Größen (`groesse`) oder Nachweise (`block` mit `<=`, `>=`)
