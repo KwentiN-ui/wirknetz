@@ -101,8 +101,8 @@ const FOLGEN = [
     if (await stellung(p, 'm') !== '500') throw new Error('Schieber nicht mittig');
     await schiebe(p, 'bw', 0.1);
     const bw = Number(bekannt(p, 'bw'));
-    // Schmaler Schieber: der Daumen nimmt einen größeren Teil der Bahn ein.
-    if (!(bw > 0.037 && bw < 0.045)) throw new Error('bw: ' + bw);
+    // Der Schieber füllt die Zelle; je nach Breite nimmt der Daumen mehr oder weniger ein.
+    if (!(bw > 0.034 && bw < 0.045)) throw new Error('bw: ' + bw);
   }, /sigH1 = /, GETRIEBE],
   ['Getriebe: fünf Pfeiltasten am Stück sind ein Eintrag', async p => {
     const vorher = await p.evaluate(() => history.length);

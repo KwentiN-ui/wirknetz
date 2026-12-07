@@ -61,9 +61,9 @@ pub use diskret::{
 pub use ebene::{
     BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
     Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
-    FUNDE_HOECHSTENS, FindAnfrage, Fund, GRENZE_EBENE, INNENRAND, Stummel, TeilEintrag,
-    UebersichtAnfrage, Verbindung, Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt,
-    ZEICHENBREITE, Zeilen, breite_fuer, zeichen_in,
+    FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND, Stummel,
+    TeilEintrag, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, breite_fuer, zeichen_in,
 };
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,

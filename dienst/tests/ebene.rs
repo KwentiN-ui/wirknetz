@@ -40,6 +40,7 @@ fn anfrage(datei: &str, ebene: Ebenenwahl) -> EbenenAnfrage {
         ebene,
         fenster: None,
         frage: None,
+        um: None,
     }
 }
 
@@ -607,6 +608,61 @@ fn finder_findet_in_allen_ebenen() {
         suche("kran")
             .iter()
             .any(|f| matches!(f, protokoll::Fund::Datei { .. }))
+    );
+}
+
+/// Unscharf: Wörter in beliebiger Reihenfolge, Tippfehler, je Verwendung ein Treffer.
+#[test]
+fn finder_unscharf_und_je_verwendung() {
+    let b = bestand();
+    let suche = |text: &str| {
+        b.finde(&protokoll::FindAnfrage {
+            datei: p("getriebe_kette.wn"),
+            text: text.into(),
+        })
+        .unwrap()
+    };
+    let ist_bw = |f: &protokoll::Fund| {
+        matches!(f, protokoll::Fund::Element { element, .. }
+            if matches!(element.as_ref(), Ebenenelement::Groesse(g) if g.name.als_str() == "bw"))
+    };
+    // Zwei Wörter vertauscht, eins mit Tippfehler.
+    assert!(
+        suche("breite zahn").iter().any(ist_bw),
+        "{:?}",
+        suche("breite zahn")
+    );
+    assert!(suche("zahnbriete").iter().any(ist_bw));
+    // Je Verwendung von Stufe (s1, s2) ein Treffer mit Ort.
+    let orte: Vec<String> = suche("zahnbreite")
+        .iter()
+        .filter(|f| ist_bw(f))
+        .filter_map(|f| match f {
+            protokoll::Fund::Element { ort: Some(o), .. } => Some(o.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(orte, ["s1", "s2"]);
+}
+
+/// Der leere Finder schlägt vor, was einer Frage ohne gesuchte Größe zu fragen wäre.
+#[test]
+fn finder_vorschlaege_ohne_gesucht() {
+    let b = bestand();
+    let frage = protokoll::Frage {
+        modell: protokoll::ModellName::neu("kran_frueh"),
+        groessen: Vec::new(),
+        nachweise: Vec::new(),
+        start: None,
+        zusatz: Vec::new(),
+        wahlen: Vec::new(),
+        zusatzgroessen: Vec::new(),
+    };
+    let v = b.vorschlage(&p("kran_frueh.wn"), &frage).unwrap();
+    assert!(!v.is_empty());
+    assert!(
+        v.iter().all(|x| x.grund.contains("noch nicht gefragt")),
+        "{v:?}"
     );
 }
 

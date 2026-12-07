@@ -426,9 +426,16 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             } else if st.gefragt.get() {
                 "Rechne …"
             } else {
-                "Noch keine Frage: links eine Größe suchen und als gesucht aufnehmen."
+                "Noch keine Frage: eine Größe im Bild anklicken oder links suchen und als gesucht aufnehmen."
             };
-            return view! { <span class="rest">{text}</span> }.into_any();
+            let vorschlaege = (text.starts_with("Noch keine Frage"))
+                .then(use_context::<crate::finder::FinderOffen>)
+                .flatten()
+                .map(|f| view! {
+                    " "
+                    <button type="button" class="vorschlaege-knopf" data-vorschlaege="" on:click=move |_| f.0.set(true)>"Vorschläge (Strg+K)"</button>
+                });
+            return view! { <span class="rest">{text}</span> {vorschlaege} }.into_any();
         };
         let v = a.verzeichnis.clone();
         a.ergebnisse

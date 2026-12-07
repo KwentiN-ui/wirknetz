@@ -178,7 +178,10 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
             };
             let mut angaben = Vec::new();
             if !g.einheit.is_empty() && g.einheit != "1" {
-                angaben.push(format!("Einheit {}", g.einheit));
+                angaben.push(format!(
+                    "Einheit {}",
+                    crate::format::einheit_schoen(&g.einheit)
+                ));
             }
             let art = crate::teile::art(g.art);
             angaben.push(if art.is_empty() {
@@ -372,6 +375,10 @@ impl Steuer {
 
 /// Das Bild der Ebene in der Mitte der Werkbank.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Bild, Fenster und Schalter teilen dieselben Signale"
+)]
 pub(crate) fn Ebenenansicht(
     datei: Memo<DateiPfad>,
     ebene: Memo<Option<BausteinName>>,
@@ -388,6 +395,8 @@ pub(crate) fn Ebenenansicht(
     let bloecke_aus = Memo::new(move |_| abfrage.with(|q| q.get_str("bloecke") == Some("aus")));
     let innen_aus = Memo::new(move |_| abfrage.with(|q| q.get_str("innen") == Some("aus")));
     let fenster = RwSignal::new(None::<Kasten>);
+    // Mit Fenster: um welches Element es liegen soll (gewählt oder erste gesuchte Größe).
+    let um = RwSignal::new(None::<String>);
     let bild = Resource::new(
         move || {
             (
@@ -396,14 +405,16 @@ pub(crate) fn Ebenenansicht(
                 frage.get(),
                 fenster.get(),
                 werkstand.map(|w| w.stand.get()),
+                um.get(),
             )
         },
-        |(datei, ebene, frage, fenster, _)| {
+        |(datei, ebene, frage, fenster, _, um)| {
             api::ebene_holen(EbenenAnfrage {
                 datei,
                 ebene: ebene.map_or(Ebenenwahl::Oberste, Ebenenwahl::Baustein),
                 fenster,
                 frage,
+                um,
             })
         },
     );
@@ -412,12 +423,40 @@ pub(crate) fn Ebenenansicht(
         datei.track();
         ebene.track();
         fenster.set(None);
+        um.set(None);
+    });
+    // Ziel des Fensters: das gewählte Element, sonst die erste gesuchte Größe.
+    let ziel_im_fenster = move || {
+        wahl.get_untracked().map(|w| w.als_wert()).or_else(|| {
+            frage.with_untracked(|f| {
+                f.as_ref().and_then(|f| {
+                    f.groessen
+                        .iter()
+                        .find(|e| matches!(e.rolle, protokoll::Rolle::Gesucht))
+                        .map(|e| format!("groesse:{}", e.groesse))
+                })
+            })
+        })
+    };
+    // Mit Fenster: eine Wahl, die nicht im Fenster liegt, holt das Fenster zu sich.
+    Effect::new(move |_| {
+        let Some(w) = wahl.get() else {
+            return;
+        };
+        if fenster.get_untracked().is_none() {
+            return;
+        }
+        let drin = bildstand.is_some_and(|s| s.knoten(&w).is_some());
+        if !drin {
+            um.set(Some(w.als_wert()));
+        }
     });
     // Das Bild für Eigenschaften und den Wechsel der Reiter; zu groß: Fenster.
     Effect::new(move |_| {
         if let Some(Ok(Ok(b))) = bild.get() {
             if matches!(b.inhalt, Ebeneninhalt::ZuGross { .. }) && fenster.get_untracked().is_none()
             {
+                um.set(ziel_im_fenster());
                 fenster.set(Some(ERSTES_FENSTER));
             }
             if let Some(s) = bildstand {
@@ -464,7 +503,7 @@ pub(crate) fn Ebenenansicht(
                                 Ok(Err(f)) => view! { <EbenenFehlerHinweis fehler=f steuer=steuer.clone()/> }.into_any(),
                                 Ok(Ok(b)) => view! {
                                     <Ebenenkopf bild=b.clone() ort frage=frage.get_untracked() steuer=steuer.clone()/>
-                                    <Inhalt bild=b ort wahl bloecke_aus innen_aus fenster steuer/>
+                                    <Inhalt bild=b ort wahl bloecke_aus innen_aus fenster um steuer/>
                                 }
                                 .into_any(),
                             }
@@ -606,10 +645,16 @@ fn Ebenenkopf(
                     .into_any()
             })
         }
-        (Some(Err(f)), Some(_)) => Some(
-            view! { <span class="werte-von fehler">{format!("Keine Werte: {f}")}</span> }
-                .into_any(),
-        ),
+        (Some(Err(f)), Some(_)) => {
+            // Kurz: der ganze Text steht im Kopf der Antwort und hier beim Überfahren.
+            let ganz = format!("Keine Werte: {f}");
+            let kurz = if ganz.chars().count() > 120 {
+                format!("{} …", ganz.chars().take(118).collect::<String>())
+            } else {
+                ganz.clone()
+            };
+            Some(view! { <span class="werte-von fehler" title=ganz>{kurz}</span> }.into_any())
+        }
         _ => None,
     };
     view! {
@@ -654,6 +699,7 @@ fn Inhalt(
     bloecke_aus: Memo<bool>,
     innen_aus: Memo<bool>,
     fenster: RwSignal<Option<Kasten>>,
+    um: RwSignal<Option<String>>,
     steuer: Steuer,
 ) -> impl IntoView {
     match bild.inhalt.clone() {
@@ -679,7 +725,7 @@ fn Inhalt(
         }
         Ebeneninhalt::Lage(lage) => {
             let werte = werte_hier(&bild, ort.get_untracked().as_ref());
-            view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster steuer/> }.into_any()
+            view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um steuer/> }.into_any()
         }
     }
 }
@@ -693,21 +739,70 @@ fn Lagebild(
     bloecke_aus: Memo<bool>,
     innen_aus: Memo<bool>,
     fenster: RwSignal<Option<Kasten>>,
+    um: RwSignal<Option<String>>,
     steuer: Steuer,
 ) -> impl IntoView {
+    // Mit Fenster beginnt die Sicht an seiner linken oberen Ecke.
     let sicht = RwSignal::new(Sicht {
-        x: 0.0,
-        y: 0.0,
+        x: lage.fenster.map_or(0.0, |f| -f.x),
+        y: lage.fenster.map_or(0.0, |f| -f.y),
         massstab: 1.0,
     });
     // Größe des Felds in Pixeln, für die Übersichtskarte.
     let feldmass = RwSignal::new((0.0_f64, 0.0_f64));
     let mit_frage = werte.is_some();
+    // In Fragen trägt die gewählte Größe eine Karte, mit der man die Frage im Bild stellt.
+    let in_fragen = steuer
+        .vorwahl
+        .is_some_and(|v| v.0.get_untracked() == crate::werkbank::Vorwahl::Fragen);
+    let karten_knoten = StoredValue::new(
+        lage.knoten
+            .iter()
+            .map(|k| (k.element.clone(), k.kasten))
+            .collect::<Vec<_>>(),
+    );
+    let karten_werte = StoredValue::new(werte.clone().unwrap_or_default());
+    let gewaehlt_nr = Memo::new(move |_| {
+        let w = wahl.get()?;
+        karten_knoten.with_value(|k| k.iter().position(|(e, _)| Wahl::von(e) == w))
+    });
     // Mit einer Frage: welche Knoten in ihr vorkommen (bekannt, gesucht, Nachweis oder im
     // Ausschnitt). Der Rest wird blass.
+    // Teile, durch die die Frage läuft (eine ihrer Größen oder Nachweise liegt darin),
+    // gehören dazu.
+    let frage_namen: Vec<String> = if mit_frage {
+        steuer.abfrage.with_untracked(|q| {
+            let f = api::frage_aus(&steuer.datei.get_untracked().modell(), q);
+            f.groessen
+                .iter()
+                .map(|e| e.groesse.to_string())
+                .chain(f.nachweise.iter().map(ToString::to_string))
+                .collect()
+        })
+    } else {
+        Vec::new()
+    };
+    let ort_hier = steuer
+        .abfrage
+        .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+    let durch_teil = |e: &Ebenenelement| match e {
+        Ebenenelement::Teil { name, .. } => {
+            let voll = format!(
+                "{}{}",
+                in_frage_name(ort_hier.as_deref(), name.als_str()),
+                protokoll::PFAD_TRENNER
+            );
+            frage_namen.iter().any(|n| n.starts_with(&voll))
+        }
+        _ => false,
+    };
     let in_frage: std::sync::Arc<Vec<bool>> = std::sync::Arc::new(
-        (0..lage.knoten.len())
-            .map(|i| werte.as_ref().is_some_and(|w| w.contains_key(&i)))
+        lage.knoten
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                werte.as_ref().is_some_and(|w| w.contains_key(&i)) || durch_teil(&k.element)
+            })
             .collect(),
     );
     // Was das Einpassen zeigen soll: mit Frage ihre Knoten, sonst alles.
@@ -922,6 +1017,7 @@ fn Lagebild(
             })
         })
         .collect_view();
+    let in_frage_knoten = in_frage.clone();
     let knoten = lage
         .knoten
         .iter()
@@ -935,7 +1031,13 @@ fn Lagebild(
                     .get()
                     .is_some_and(|g| g != i && nachbarn.get(g).is_some_and(|l| l.contains(&i)))
             });
-            let blass = mit_frage && wert.is_none();
+            let durch = in_frage_knoten.get(i).copied().unwrap_or(false);
+            let blass = mit_frage && !durch;
+            // Ein Teil, durch das die Frage läuft, ist hervorgehoben.
+            let wert = wert.or_else(|| {
+                (durch && matches!(k.element, Ebenenelement::Teil { .. }))
+                    .then_some(Elementwert::ImAusschnitt)
+            });
             view! {
                 <Knotenbild knoten=k.clone() wert blass wahl sicht feldmass hinweis steuer=steuer.clone() weg=Signal::derive(move || weg(i)) nah/>
             }
@@ -978,6 +1080,7 @@ fn Lagebild(
         if let Some(f) = feld.get_untracked() {
             let r = f.get_bounding_client_rect();
             let s = sicht.get_untracked();
+            um.set(None);
             fenster.set(Some(Kasten {
                 x: (-s.x / s.massstab).max(0.0),
                 y: (-s.y / s.massstab).max(0.0),
@@ -1057,7 +1160,9 @@ fn Lagebild(
         let sichtbar_ganz = move || {
             let s = sicht.get();
             let (w, h) = feldmass.get();
-            w > 0.0
+            // Im schmalen Feld verdeckte die Karte zu viel.
+            (w > 0.0 && (w < 420.0 || h < 260.0))
+                || w > 0.0
                 && s.x >= -1.0
                 && s.y >= -1.0
                 && s.x + lb * s.massstab <= w + 1.0
@@ -1138,11 +1243,34 @@ fn Lagebild(
                 })}
             </div>
             {karte}
-            {move || hinweis.get().map(|h| view! {
+            {move || hinweis.get().filter(|h| !(in_fragen && wahl.with(|w| w.as_ref() == Some(&Wahl::von(&h.element))))).map(|h| view! {
                 <div class="ebene-hinweis kaertchen" role="tooltip" style=format!("left: {}px; top: {}px;", h.x, h.y)>
                     {kaertchen(&h.element, h.wert.as_ref())}
                 </div>
             })}
+            {move || {
+                if !in_fragen {
+                    return None;
+                }
+                let i = gewaehlt_nr.get()?;
+                let (element, kasten) = karten_knoten.with_value(|k| k.get(i).cloned())?;
+                let wert = karten_werte.with_value(|w| w.get(&i).cloned());
+                // Rechts neben dem Knoten, sonst links; folgt dem Verschieben und Zoomen.
+                let lage = Signal::derive(move || {
+                    let s = sicht.get();
+                    let (w, h) = feldmass.get();
+                    let rechts = s.x + (kasten.x + kasten.breite) * s.massstab + 8.0;
+                    let x = if w > 0.0 && rechts + 300.0 > w {
+                        (s.x + kasten.x * s.massstab - 308.0).max(0.0)
+                    } else {
+                        rechts
+                    };
+                    let y = (s.y + kasten.y * s.massstab - 4.0).clamp(0.0, (h - 160.0).max(0.0));
+                    (x, y)
+                });
+                let ort = steuer.abfrage.with_untracked(|q| q.get_str("ort").map(str::to_owned));
+                Some(view! { <FrageKarte element wert lage ort steuer=steuer.clone()/> })
+            }}
         </div>
         {(ausserhalb > 0).then(|| view! { <p class="rest">{format!("{ausserhalb} Elemente außerhalb des Ausschnitts")}</p> })}
         // Die Legende des Blockbilds; ihre Stile hängen an `.bild`.
@@ -1399,5 +1527,157 @@ fn EbenenFehlerHinweis(fehler: protokoll::EbenenFehler, steuer: Steuer) -> impl 
         protokoll::EbenenFehler::UnbekannterBaustein { .. } => {
             view! { <Meldung art=MeldungArt::Fehler text/> }.into_any()
         }
+    }
+}
+
+/// Name in der Frage: in einem Baustein mit dem Pfad der Verwendung davor.
+fn in_frage_name(ort: Option<&str>, name: &str) -> String {
+    match ort {
+        Some(o) if !o.is_empty() => format!("{o}{}{name}", protokoll::PFAD_TRENNER),
+        _ => name.to_owned(),
+    }
+}
+
+/// Herkunft eines Namens am Ort: die Teile des Pfads, dann der Name im Baustein.
+fn herkunft_am(ort: Option<&str>, name: &str) -> protokoll::Herkunft {
+    protokoll::Herkunft {
+        pfad: ort
+            .filter(|o| !o.is_empty())
+            .map(|o| {
+                o.split(protokoll::PFAD_TRENNER)
+                    .map(protokoll::TeilName::neu)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        name: name.to_owned(),
+    }
+}
+
+/// Karte einer gewählten Größe oder eines Nachweises in Fragen: was über sie bekannt ist und
+/// was sie in der Frage sein soll (gesucht, bekannt mit Wert, optimieren, heraus;
+/// Nachweis dazu oder weg). So lässt sich die Frage im Bild stellen wie in der Tabelle.
+#[component]
+fn FrageKarte(
+    element: Ebenenelement,
+    wert: Option<Elementwert>,
+    /// Lage im Feld in Pixeln.
+    lage: Signal<(f64, f64)>,
+    ort: Option<String>,
+    steuer: Steuer,
+) -> impl IntoView {
+    let ort = ort.as_deref();
+    let schliessen = {
+        let steuer = steuer.clone();
+        move |_| steuer.gehe(&[(ELEMENT, None)], true)
+    };
+    let knoepfe: AnyView = match &element {
+        Ebenenelement::Groesse(g) => {
+            let mut info = g.clone();
+            info.herkunft = herkunft_am(ort, g.name.als_str());
+            info.name = protokoll::GroesseName::neu(in_frage_name(ort, g.name.als_str()));
+            let gesucht = use_context::<crate::finder::FinderGesucht>();
+            let bekannt = use_context::<crate::teile::GroessenAnfrage>();
+            let wert_bitte = use_context::<crate::teile::WertAnfrage>();
+            let entfernen = use_context::<crate::teile::EntfernAnfrage>();
+            let optimieren = use_context::<crate::teile::OptimierAnfrage>();
+            let ist_gesucht = matches!(wert, Some(Elementwert::Gesucht { .. }));
+            let bekannter = match &wert {
+                Some(Elementwert::Bekannt { wert }) => Some(wert.clone()),
+                _ => None,
+            };
+            let in_der_frage = ist_gesucht || bekannter.is_some();
+            let stetig_waehlbar =
+                matches!(info.menge, protokoll::Wertemenge::Stetig) && info.art == Art::Waehlbar;
+            let feld = RwSignal::new(bekannter.clone().unwrap_or_default());
+            let i_wert = info.clone();
+            let setze = move || {
+                let t = feld.get_untracked().trim().replace(',', ".");
+                if !t.is_empty()
+                    && let Some(w) = wert_bitte
+                {
+                    w.0.set(Some((i_wert.clone(), t)));
+                }
+            };
+            let setze2 = setze.clone();
+            let i_g = info.clone();
+            let i_b = info.clone();
+            let i_o = info.clone();
+            let n_e = info.name.clone();
+            view! {
+                <div class="karte-wert">
+                    <label>
+                        "Wert "
+                        <input
+                            type="text"
+                            inputmode="decimal"
+                            data-karte-wert=""
+                            placeholder="als bekannt"
+                            prop:value=move || feld.get()
+                            on:input:target=move |ev| feld.set(ev.target().value())
+                            on:keydown=move |ev| if ev.key() == "Enter" { setze() }
+                        />
+                        " " {info.einheit.clone()}
+                    </label>
+                    <button type="button" data-karte="bekannt-wert" on:click=move |_| setze2()>"setzen"</button>
+                </div>
+                <div class="karte-knoepfe">
+                    {(!ist_gesucht).then(|| view! {
+                        <button type="button" data-karte="gesucht" on:click=move |_| {
+                            if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }
+                        }>"gesucht"</button>
+                    })}
+                    {bekannter.is_none().then(|| view! {
+                        <button type="button" data-karte="bekannt" title="als bekannt, mit dem Wert aus dem Punkt" on:click=move |_| {
+                            if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
+                        }>"bekannt"</button>
+                    })}
+                    {(stetig_waehlbar && optimieren.is_some()).then(|| view! {
+                        <button type="button" data-karte="optimieren" on:click=move |_| {
+                            if let Some(o) = optimieren { o.0.set(Some(i_o.clone())); }
+                        }>"optimieren"</button>
+                    })}
+                    {in_der_frage.then(|| view! {
+                        <button type="button" data-karte="heraus" on:click=move |_| {
+                            if let Some(e) = entfernen { e.0.set(Some(vec![n_e.clone()])); }
+                        }>"aus der Frage"</button>
+                    })}
+                </div>
+            }
+            .into_any()
+        }
+        Ebenenelement::Block(b) if b.form == protokoll::BlockForm::Ungleichung => {
+            let anfrage = use_context::<crate::teile::NachweisAnfrage>();
+            let voll = protokoll::BlockName::neu(in_frage_name(ort, b.name.name().als_str()));
+            let mut info = b.clone();
+            info.herkunft = herkunft_am(ort, b.name.name().als_str());
+            info.name = protokoll::Blockkennung::Modell(voll.clone());
+            let drin = matches!(wert, Some(Elementwert::Nachweis { .. }));
+            view! {
+                <div class="karte-knoepfe">
+                    {if drin {
+                        view! {
+                            <button type="button" data-karte="nachweis-weg" on:click=move |_| {
+                                if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Weg(voll.clone()))); }
+                            }>"Nachweis aus der Frage"</button>
+                        }.into_any()
+                    } else {
+                        view! {
+                            <button type="button" data-karte="nachweis-dazu" on:click=move |_| {
+                                if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Dazu(Box::new(info.clone())))); }
+                            }>"Nachweis in die Frage"</button>
+                        }.into_any()
+                    }}
+                </div>
+            }
+            .into_any()
+        }
+        _ => ().into_any(),
+    };
+    view! {
+        <div class="frage-karte kaertchen" data-frage-karte="" style=move || { let (x, y) = lage.get(); format!("left: {x}px; top: {y}px;") }>
+            <button type="button" class="karte-zu" title="schließen" on:click=schliessen>"×"</button>
+            {kaertchen(&element, wert.as_ref())}
+            {knoepfe}
+        </div>
     }
 }

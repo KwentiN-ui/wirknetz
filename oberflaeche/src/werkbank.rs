@@ -258,9 +258,11 @@ struct Masse {
 }
 
 impl Masse {
-    /// Anfang je Vorwahl: in Fragen eine breite rechte Spalte für Frage und Antwort und eine
-    /// höhere untere Zeile für den Verlauf.
-    const fn anfang(vorwahl: Vorwahl) -> Self {
+    /// Anfang je Vorwahl und Fenstergröße: in Fragen bekommt das Bild in der Mitte den
+    /// meisten Platz; Frage und Antwort je etwa ein Viertel der Breite, der Verlauf gut ein
+    /// Drittel der Höhe, sobald einer gewählt ist.
+    fn anfang(vorwahl: Vorwahl, fenster: (f64, f64)) -> Self {
+        let (breite, hoehe) = fenster;
         match vorwahl {
             Vorwahl::Bauen => Self {
                 links: 240.0,
@@ -271,9 +273,9 @@ impl Masse {
                 unten_zu: false,
             },
             Vorwahl::Fragen => Self {
-                links: 440.0,
-                rechts: 520.0,
-                unten: 280.0,
+                links: (breite * 0.24).clamp(260.0, 440.0),
+                rechts: (breite * 0.26).clamp(280.0, 500.0),
+                unten: (hoehe * 0.36).clamp(200.0, 420.0),
                 links_zu: false,
                 rechts_zu: false,
                 unten_zu: false,
@@ -285,7 +287,7 @@ impl Masse {
     const fn schluessel(vorwahl: Vorwahl) -> &'static str {
         match vorwahl {
             Vorwahl::Bauen => "wirknetz.felder",
-            Vorwahl::Fragen => "wirknetz.felder.fragen2",
+            Vorwahl::Fragen => "wirknetz.felder.fragen3",
         }
     }
     const ZU: f64 = 28.0;
@@ -316,14 +318,32 @@ impl Masse {
         Some(m)
     }
 
-    fn stil(&self) -> String {
+    /// Gitter der Werkbank; `unten_leer` klappt die untere Zeile zu, solange sie nichts zu
+    /// zeigen hat (Fragen ohne gewählten Verlauf).
+    fn stil(&self, unten_leer: bool) -> String {
         let breite = |zu: bool, w: f64| if zu { Self::ZU } else { w };
         format!(
             "grid-template-columns: {}px 6px minmax(0, 1fr) 6px {}px; grid-template-rows: minmax(0, 1fr) 6px {}px;",
             breite(self.links_zu, self.links),
             breite(self.rechts_zu, self.rechts),
-            breite(self.unten_zu, self.unten)
+            breite(self.unten_zu || unten_leer, self.unten)
         )
+    }
+
+    /// Bild groß: alle Seitenfelder zu; noch einmal stellt den Zustand davor wieder her.
+    fn bild_gross(&mut self, vorher: &mut Option<(bool, bool, bool)>) {
+        let alle_zu = self.links_zu && self.rechts_zu && self.unten_zu;
+        if alle_zu {
+            let (l, r, u) = vorher.take().unwrap_or((false, false, false));
+            self.links_zu = l;
+            self.rechts_zu = r;
+            self.unten_zu = u;
+        } else {
+            *vorher = Some((self.links_zu, self.rechts_zu, self.unten_zu));
+            self.links_zu = true;
+            self.rechts_zu = true;
+            self.unten_zu = true;
+        }
     }
 
     fn zu(&self, feld: Feld) -> bool {
@@ -341,6 +361,18 @@ impl Masse {
             Feld::Unten => self.unten_zu = !self.unten_zu,
         }
     }
+}
+
+/// Innere Größe des Browserfensters; auf dem Server eine übliche.
+fn fenstermass() -> (f64, f64) {
+    let w = web_sys::window();
+    let zahl = |v: Option<web_sys::wasm_bindgen::JsValue>, sonst: f64| {
+        v.and_then(|v| v.as_f64()).unwrap_or(sonst)
+    };
+    (
+        zahl(w.as_ref().and_then(|w| w.inner_width().ok()), 1600.0),
+        zahl(w.as_ref().and_then(|w| w.inner_height().ok()), 1000.0),
+    )
 }
 
 fn speicher() -> Option<web_sys::Storage> {
@@ -365,16 +397,20 @@ fn Felder(
     titel_links: Signal<&'static str>,
     titel_rechts: Signal<&'static str>,
     titel_unten: Signal<&'static str>,
+    /// Die untere Zeile hat nichts zu zeigen und steht nur als Kopf da.
+    unten_leer: Signal<bool>,
     vorwahl: Memo<Vorwahl>,
 ) -> impl IntoView {
-    let masse = RwSignal::new(Masse::anfang(vorwahl.get_untracked()));
+    // Auf dem Server ohne Fenster: eine übliche Größe; im Browser gleich ersetzt.
+    let masse = RwSignal::new(Masse::anfang(vorwahl.get_untracked(), (1600.0, 1000.0)));
+    let vor_gross = StoredValue::new(None::<(bool, bool, bool)>);
     let zug = StoredValue::new(None::<Zug>);
     Effect::new(move |_| {
         let v = vorwahl.get();
         let m = speicher()
             .and_then(|s| s.get_item(Masse::schluessel(v)).ok().flatten())
             .and_then(|t| Masse::aus_text(&t))
-            .unwrap_or(Masse::anfang(v));
+            .unwrap_or_else(|| Masse::anfang(v, fenstermass()));
         masse.set(m);
     });
     let merke = move || {
@@ -441,6 +477,11 @@ fn Felder(
         }
     };
     let zu = move |feld: Feld| move || masse.get().zu(feld);
+    let gross = move || {
+        masse.update(|m| vor_gross.update_value(|v| m.bild_gross(v)));
+        merke();
+    };
+    let ist_gross = move || masse.with(|m| m.links_zu && m.rechts_zu && m.unten_zu);
     let zeichen = move |feld: Feld| {
         move || {
             let zu = masse.get().zu(feld);
@@ -453,7 +494,7 @@ fn Felder(
         }
     };
     view! {
-        <div class="werkbank" style=move || masse.get().stil()>
+        <div class="werkbank" style=move || masse.get().stil(unten_leer.get())>
             <section class="feld links" class:zu=zu(Feld::Links) data-feld="links">
                 <div class="feld-kopf">
                     <span class="feld-titel">{titel_links}</span>
@@ -462,7 +503,29 @@ fn Felder(
                 <div class="feld-inhalt">{links.run()}</div>
             </section>
             <div class="trenner senkrecht" data-trenner="links" on:pointerdown=fasse(Feld::Links)></div>
-            <section class="feld mitte" data-feld="mitte">{mitte.run()}</section>
+            <section class="feld mitte" data-feld="mitte" on:dblclick=move |ev| {
+                // Doppelklick auf die Reiterleiste: Bild groß.
+                use web_sys::wasm_bindgen::JsCast as _;
+                let auf_reitern = ev
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|e| e.closest("nav.reiter").ok().flatten().is_some());
+                if auf_reitern {
+                    gross();
+                }
+            }>
+                <button
+                    type="button"
+                    class="bild-gross"
+                    data-bild-gross=""
+                    class:aktiv=ist_gross
+                    title="Bild groß: Seitenfelder zu- und wieder aufklappen (auch Doppelklick auf die Reiter)"
+                    on:click=move |_| gross()
+                >
+                    {move || if ist_gross() { "⇲ zurück" } else { "⛶ Bild groß" }}
+                </button>
+                {mitte.run()}
+            </section>
             <div class="trenner senkrecht" data-trenner="rechts" on:pointerdown=fasse(Feld::Rechts)></div>
             <section class="feld rechts" class:zu=zu(Feld::Rechts) data-feld="rechts">
                 <div class="feld-kopf">
@@ -472,10 +535,10 @@ fn Felder(
                 <div class="feld-inhalt">{rechts.run()}</div>
             </section>
             <div class="trenner waagrecht" data-trenner="unten" on:pointerdown=fasse(Feld::Unten)></div>
-            <section class="feld unten" class:zu=zu(Feld::Unten) data-feld="unten">
+            <section class="feld unten" class:zu=zu(Feld::Unten) class:leer=move || unten_leer.get() data-feld="unten">
                 <div class="feld-kopf">
                     <span class="feld-titel">{titel_unten}</span>
-                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
+                    <button type="button" class="klappe" class:verborgen=move || unten_leer.get() title="Feld zu- oder aufklappen" on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
                 </div>
                 <div class="feld-inhalt">{unten.run()}</div>
             </section>
@@ -555,6 +618,7 @@ fn Werkbank(
     crate::werkzeuge::Werkzeugwahl::bereitstellen(abfrage);
     provide_context(crate::finder::FinderGesucht(RwSignal::new(None)));
     let finder_offen = RwSignal::new(false);
+    provide_context(crate::finder::FinderOffen(finder_offen));
     // Links in Fragen: die Frage, daneben als Reiter der Baum.
     let links_baum = RwSignal::new(false);
     let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));
@@ -664,8 +728,19 @@ fn Werkbank(
         Vorwahl::Bauen => "Eigenschaften",
         Vorwahl::Fragen => "Antwort",
     });
+    // Fragen ohne gewählten Verlauf: die untere Zeile ist nur ein Kopf mit dem Hinweis.
+    let verlauf_wahl = use_context::<crate::verlauf::VerlaufStand>().map(|v| v.wahl);
+    let wahlverlauf = use_context::<crate::wahlverlauf::WahlverlaufStand>();
+    let unten_leer = Signal::derive(move || {
+        vorwahl.get() == Vorwahl::Fragen
+            && !verlauf_wahl.is_some_and(|w| w.with(Option::is_some))
+            && !wahlverlauf.is_some_and(|w| w.gewaehlt())
+    });
     let titel_unten = Signal::derive(move || match vorwahl.get() {
         Vorwahl::Bauen => "Meldungen",
+        Vorwahl::Fragen if unten_leer.get() => {
+            "Verlauf: einen Eingang in „Einfluss“ oder eine bekannte Größe der Frage anklicken"
+        }
         Vorwahl::Fragen => "Verlauf",
     });
 
@@ -690,6 +765,7 @@ fn Werkbank(
             titel_links
             titel_rechts
             titel_unten
+            unten_leer
             vorwahl
             links=move || {
                 view! {
@@ -843,6 +919,19 @@ fn FrageBildZoom() -> impl IntoView {
             <button type="button" title="vergrößern (auch Strg+Rad)" on:click=move |_| zoome(1.25)>"+"</button>
             <button type="button" title="verkleinern (auch Strg+Rad)" on:click=move |_| zoome(0.8)>"−"</button>
             <button type="button" title="auf die Breite einpassen" on:click=move |_| massstab.set(None)>"⤢"</button>
+            <button type="button" title="ganzes Bild ins Feld" data-ganz="" on:click=move |_| {
+                let ganz = (|| {
+                    let feld = inhalt.get_untracked()?;
+                    let svg = feld.query_selector("svg.blockbild").ok()??;
+                    let b: f64 = svg.get_attribute("width")?.parse().ok()?;
+                    let h: f64 = svg.get_attribute("height")?.parse().ok()?;
+                    let r = feld.get_bounding_client_rect();
+                    (b > 0.0 && h > 0.0).then(|| ((r.width() - 8.0) / b).min((r.height() - 8.0) / h))
+                })();
+                if let Some(m) = ganz {
+                    massstab.set(Some(m.clamp(0.05, 4.0)));
+                }
+            }>"▣"</button>
         </div>
         <div
             class="bild-gezoomt"

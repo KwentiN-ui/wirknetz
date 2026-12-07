@@ -151,6 +151,18 @@ mod endpunkte {
         im_dienst(move |b| b.finde(&anfrage)).await
     }
 
+    /// Vorschläge des leeren Finders aus dem Zustand der Frage.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn finder_vorschlaege(
+        datei: protokoll::DateiPfad,
+        frage: protokoll::Frage,
+    ) -> Result<Result<Vec<protokoll::Findvorschlag>, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.vorschlage(&datei, &frage)).await
+    }
+
     /// Übersicht einer Datei für den Baum und die Hinweise im Code.
     ///
     /// # Errors

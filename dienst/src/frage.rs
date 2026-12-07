@@ -192,6 +192,28 @@ impl Bestand {
         Ok(passend)
     }
 
+    /// Für die Vorschläge des Finders: was der Frage fehlt (bei einer unbestimmten Frage)
+    /// und welche Nachweise sich zusätzlich auswerten lassen (bei einer bestimmten).
+    pub(crate) fn fehlt_und_passend(
+        &self,
+        frage: &Frage,
+    ) -> (Vec<protokoll::Fehlt>, Vec<BlockInfo>) {
+        let Ok((geladen, kern_frage, _)) = self.kern_frage(frage) else {
+            return (Vec::new(), Vec::new());
+        };
+        let struktur = geladen.struktur();
+        match struktur.pruefe(&kern_frage) {
+            Ok(_) => (
+                Vec::new(),
+                self.passende_nachweise(frage).unwrap_or_default(),
+            ),
+            Err(f) => match struktur_fehler(&f, Some(geladen.modell())) {
+                FrageFehler::Struktur { fehlt, .. } => (fehlt, Vec::new()),
+                _ => (Vec::new(), Vec::new()),
+            },
+        }
+    }
+
     /// Geladenes Modell, Frage des Kerns (ungeprüft) und Belegung des Orts.
     fn kern_frage(
         &self,

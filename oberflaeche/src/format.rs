@@ -363,8 +363,8 @@ pub fn faktor(x: f64) -> String {
 }
 
 /// Einheiten, vor die ein SI-Vorsatz (k, M, m, µ …) passt.
-const MIT_VORSATZ: [&str; 16] = [
-    "Pa", "N", "W", "J", "Hz", "V", "A", "Ω", "m", "s", "Nm", "N·m", "Wh", "F", "H", "C",
+const MIT_VORSATZ: [&str; 17] = [
+    "Pa", "N", "W", "J", "Hz", "V", "A", "Ω", "m", "s", "Nm", "N·m", "N*m", "Wh", "F", "H", "C",
 ];
 
 /// Wert mit Einheit für Kopf, Werkzeuge und Tabellen: `stellen` geltende Stellen mit
@@ -374,15 +374,20 @@ const MIT_VORSATZ: [&str; 16] = [
 #[must_use]
 pub fn mit_einheit(x: f64, einheit: &str, stellen: i32) -> String {
     let ohne = einheit.is_empty() || einheit == "1";
+    let schoen = einheit_schoen(einheit);
     let hinten = |zahl: String, vorsatz: &str| {
         if ohne && vorsatz.is_empty() {
             zahl
         } else {
-            format!("{zahl} {vorsatz}{einheit}")
+            format!("{zahl} {vorsatz}{schoen}")
         }
     };
     let betrag = x.abs();
-    if !x.is_finite() || x == 0.0 || (1e-3..1e5).contains(&betrag) {
+    // Mit einer Einheit, vor die ein Vorsatz passt, schon ab 1e4 und unter 0,1 der Vorsatz
+    // (47,06 kN, 22,62 mm); sonst erst außerhalb von 1e-3 bis 1e5.
+    let vorsatzfaehig = MIT_VORSATZ.contains(&einheit);
+    let schlicht = if vorsatzfaehig { 0.1..1e4 } else { 1e-3..1e5 };
+    if !x.is_finite() || x == 0.0 || schlicht.contains(&betrag) {
         return hinten(geltend(x, stellen), "");
     }
     let mut hoch = zehnerpotenz(betrag).div_euclid(3) * 3;
@@ -406,6 +411,38 @@ pub fn mit_einheit(x: f64, einheit: &str, stellen: i32) -> String {
         Some(v) if MIT_VORSATZ.contains(&einheit) => hinten(mantisse, v),
         _ => hinten(format!("{mantisse}·10{}", hochgestellt(hoch)), ""),
     }
+}
+
+/// Einheit zum Lesen: Potenzen hochgestellt, Mal als Punkt (`N/mm^2` → `N/mm²`,
+/// `N*m` → `N·m`, `m^-1` → `m⁻¹`).
+#[must_use]
+pub fn einheit_schoen(einheit: &str) -> String {
+    let mut aus = String::with_capacity(einheit.len());
+    let mut zeichen = einheit.chars().peekable();
+    while let Some(c) = zeichen.next() {
+        match c {
+            '*' => aus.push('·'),
+            '^' => {
+                let mut zahl = String::new();
+                while let Some(&z) = zeichen.peek() {
+                    if z.is_ascii_digit() || (z == '-' && zahl.is_empty()) {
+                        zahl.push(z);
+                        zeichen.next();
+                    } else {
+                        break;
+                    }
+                }
+                if let Ok(n) = zahl.parse::<i32>() {
+                    aus.push_str(&hochgestellt(n));
+                } else {
+                    aus.push('^');
+                    aus.push_str(&zahl);
+                }
+            }
+            andere => aus.push(andere),
+        }
+    }
+    aus
 }
 
 /// Ganze Zahl in hochgestellten Ziffern, etwa `⁻¹²`.
@@ -580,7 +617,12 @@ mod tests {
     #[test]
     fn wert_mit_einheit_und_vorsatz() {
         assert_eq!(mit_einheit(95.26e6, "Pa", 4), "95,26 MPa");
-        assert_eq!(mit_einheit(746.4, "N/mm^2", 4), "746,4 N/mm^2");
+        assert_eq!(mit_einheit(746.4, "N/mm^2", 4), "746,4 N/mm²");
+        assert_eq!(mit_einheit(47_060.0, "N", 4), "47,06 kN");
+        assert_eq!(mit_einheit(0.022_62, "m", 4), "22,62 mm");
+        assert_eq!(mit_einheit(0.5, "m", 4), "0,5 m");
+        assert_eq!(mit_einheit(1500.0, "N*m", 4), "1500 N·m");
+        assert_eq!(einheit_schoen("m^-1"), "m⁻¹");
         assert_eq!(mit_einheit(79.34e6, "kg", 4), "79,34·10⁶ kg");
         assert_eq!(mit_einheit(4.5e-6, "m", 3), "4,5 µm");
         assert_eq!(mit_einheit(-2.5e5, "", 3), "-250·10³");

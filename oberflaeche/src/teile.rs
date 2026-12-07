@@ -66,12 +66,17 @@ pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
         fehlt
             .iter()
             .map(|f| {
-                let knoepfe = f
-                    .vorschlaege
-                    .iter()
+                // Die kürzesten Möglichkeiten zuerst und höchstens zwei offen; lange Listen
+                // gekürzt, der Knopf nimmt trotzdem alle auf.
+                let mut sortiert: Vec<&Vec<protokoll::GroesseInfo>> = f.vorschlaege.iter().collect();
+                sortiert.sort_by_key(|v| v.len());
+                let weitere = sortiert.len().saturating_sub(2);
+                let knoepfe = sortiert
+                    .into_iter()
+                    .take(2)
                     .enumerate()
                     .map(|(i, v)| {
-                        let text = v
+                        let namen: Vec<String> = v
                             .iter()
                             .map(|g| {
                                 if g.beschreibung.is_empty() {
@@ -80,8 +85,16 @@ pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
                                     format!("{} ({})", g.beschreibung, g.name)
                                 }
                             })
-                            .collect::<Vec<_>>()
-                            .join(", ");
+                            .collect();
+                        let text = if namen.len() > 6 {
+                            format!(
+                                "{} … und {} weitere",
+                                namen.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
+                                namen.len() - 5
+                            )
+                        } else {
+                            namen.join(", ")
+                        };
                         let v = v.clone();
                         view! {
                             {(i > 0).then_some(" oder ")}
@@ -94,7 +107,10 @@ pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
                 } else {
                     format!("Damit {} eine Zahl bekommt, als bekannt aufnehmen: ", f.gesucht)
                 };
-                view! { <p class="fehlt">{satz} {knoepfe}</p> }
+                let rest = (weitere > 0).then(|| view! {
+                    <span class="rest">{format!(" (noch {weitere} längere Möglichkeit{})", if weitere == 1 { "" } else { "en" })}</span>
+                });
+                view! { <p class="fehlt">{satz} {knoepfe} {rest}</p> }
             })
             .collect_view()
             .into_any()
@@ -248,3 +264,25 @@ pub fn bereich_text(bereich: Option<Bereich>) -> String {
 pub fn mit_einheit(wert: f64, einheit: &str) -> String {
     crate::format::mit_einheit(wert, einheit, 4)
 }
+
+/// Bitte an den Frage-Bereich, einer Größe einen Wert zu geben (sie wird dabei bekannt);
+/// gesetzt von der Karte einer gewählten Größe im Bild der Ebene.
+#[derive(Clone, Copy)]
+pub struct WertAnfrage(pub RwSignal<Option<(protokoll::GroesseInfo, String)>>);
+
+/// Bitte an den Frage-Bereich, eine Größe zum Optimieren anzuhaken.
+#[derive(Clone, Copy)]
+pub struct OptimierAnfrage(pub RwSignal<Option<protokoll::GroesseInfo>>);
+
+/// Was mit einem Nachweis geschehen soll.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NachweisBitte {
+    /// In die Frage nehmen.
+    Dazu(Box<protokoll::BlockInfo>),
+    /// Aus der Frage nehmen (kommt nicht von selbst wieder).
+    Weg(protokoll::BlockName),
+}
+
+/// Bitte an die Nachweiswahl, einen Nachweis dazu- oder wegzunehmen.
+#[derive(Clone, Copy)]
+pub struct NachweisAnfrage(pub RwSignal<Option<NachweisBitte>>);

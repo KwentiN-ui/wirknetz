@@ -532,8 +532,8 @@ select.rolle { font-size: 0.85rem; }
 .wert-zelle { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.3rem; }
 .wert-zelle input.wert { width: 5.5rem; }
 .wert-zelle .einheit { color: var(--leise); font-size: 0.85rem; }
-.wert-zelle .schieber-rahmen { display: inline-block; margin: 0; }
-.wert-zelle input.schieber { width: 5rem; }
+.wert-zelle .schieber-rahmen { display: block; flex: 1 1 100%; margin: 0; }
+.wert-zelle input.schieber { width: 100%; }
 button.weg { border: none; background: none; color: var(--leise); font-size: 1rem; cursor: pointer; padding: 0 0.3rem; }
 button.weg:hover { color: var(--senkt); }
 tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; }
@@ -608,3 +608,19 @@ ul.ueberzaehlig li.fehler { color: var(--fehler); }
 .finder-treffer:not(.markiert) .finder-code { visibility: hidden; }
 .finder-hilfe { margin: 0.4rem 0 0; font-size: 0.75rem; }
 .finder-grund.verborgen { display: none; }
+/* Revision 4: Bild groß, leere untere Zeile nur als Kopf. */
+.werkbank .feld.mitte { position: relative; }
+.bild-gross { position: absolute; top: 0.3rem; right: 0.6rem; z-index: 3; font-size: 0.8rem; padding: 0.1rem 0.5rem; background: var(--grund, #fff); border: 1px solid var(--linie); border-radius: 3px; cursor: pointer; color: var(--leise); }
+.bild-gross:hover, .bild-gross.aktiv { color: inherit; border-color: var(--akzent); }
+.feld.unten.leer .feld-inhalt { display: none; }
+.feld.unten.leer .feld-titel { font-weight: 400; font-style: italic; }
+.feld.unten.leer + * , .werkbank:has(.feld.unten.leer) .trenner.waagrecht { cursor: default; }
+.frage-karte { position: absolute; z-index: 4; max-width: 300px; background: #fff; border: 1px solid var(--akzent); border-radius: 4px; padding: 0.4rem 0.6rem; box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 0.85rem; }
+.frage-karte .karte-zu { position: absolute; top: 0.1rem; right: 0.2rem; border: none; background: none; cursor: pointer; font-size: 1rem; color: var(--leise); }
+.frage-karte .karte-wert { display: flex; gap: 0.3rem; align-items: center; margin-top: 0.3rem; }
+.frage-karte .karte-wert input { width: 7rem; }
+.frage-karte .karte-knoepfe { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.ebene-svg .knoten.teil.im-ausschnitt rect { stroke: var(--akzent); stroke-width: 2.5; }
+svg.blockbild g.groesse text.beschreibung { font-size: 9px; }
+svg.blockbild g.groesse text.zeichen { font-size: 8px; fill: var(--leise); font-family: ui-monospace, monospace; }
+svg.blockbild g.groesse text.wert { font-size: 9px; font-weight: 600; fill: var(--akzent); }

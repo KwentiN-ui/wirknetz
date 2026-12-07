@@ -1,7 +1,10 @@
 //! Finder (Strg+K): ein Suchfeld über der Werkbank, das Größen, Blöcke, Auswahlen und Teile
 //! aller Ebenen, Bausteine und Dateien findet. Eingabe wählt den Treffer auf seiner Ebene
-//! (die Sicht fährt hin), Umschalt+Eingabe zeigt ihn im Code. In Fragen nimmt „+ gesucht“
-//! eine Größe der obersten Ebene in die Frage auf.
+//! (die Sicht fährt hin), Umschalt+Eingabe zeigt ihn im Code. In Fragen nehmen „+ gesucht“,
+//! „+ bekannt“ und „+ Nachweis“ den Treffer in die Frage auf; Größen in Bausteinen stehen je
+//! Verwendung da („s1 › …“). Die Suche ist unscharf: Wörter einzeln in beliebiger
+//! Reihenfolge, Umlaute und Trenner egal, kleine Tippfehler verziehen. Leer schlägt der
+//! Finder in Fragen vor, was der Frage fehlt oder sich mit ihr auswerten lässt.
 //!
 //! Beschreibung vor Formelzeichen: Jeder Treffer nennt zuerst die Beschreibung.
 
@@ -9,7 +12,7 @@ use leptos::prelude::*;
 use leptos_router::NavigateOptions;
 use leptos_router::hooks::use_navigate;
 use leptos_router::params::ParamsMap;
-use protokoll::{DateiPfad, Ebenenelement, FindAnfrage, Fund, GroesseInfo};
+use protokoll::{DateiPfad, Ebenenelement, FindAnfrage, Fund, GroesseInfo, PFAD_TRENNER};
 
 use crate::api;
 use crate::ebenenbild::{ELEMENT, Wahl};
@@ -22,6 +25,10 @@ const TIPP_PAUSE_MS: u64 = 120;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FinderGesucht(pub(crate) RwSignal<Option<GroesseInfo>>);
 
+/// Ob der Finder offen ist; andere Stellen öffnen ihn damit (etwa der Kopf ohne Frage).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FinderOffen(pub(crate) RwSignal<bool>);
+
 /// Wohin ein Treffer führt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ziel {
@@ -33,43 +40,55 @@ enum Ziel {
 
 /// Titel, Zeichen und Ort eines Treffers für die Liste.
 fn beschriftung(f: &Fund) -> (String, String, String, &'static str) {
-    let ort = |ebene: &Option<protokoll::BausteinName>| {
-        ebene.as_ref().map_or_else(
-            || "oberste Ebene".to_owned(),
-            |b| format!("in Baustein {b}"),
-        )
-    };
+    let ort_von =
+        |ebene: &Option<protokoll::BausteinName>, ort: &Option<protokoll::TeilPfad>| match (
+            ebene, ort,
+        ) {
+            (None, _) => "oberste Ebene".to_owned(),
+            (Some(b), Some(o)) => format!("{o} › Baustein {b}"),
+            (Some(b), None) => format!("in Baustein {b}"),
+        };
     match f {
-        Fund::Element { ebene, element, .. } => match element.as_ref() {
-            Ebenenelement::Groesse(g) => {
-                let titel = if g.beschreibung.is_empty() {
-                    g.name.to_string()
-                } else {
-                    g.beschreibung.clone()
-                };
-                let einheit = if g.einheit.is_empty() || g.einheit == "1" {
-                    String::new()
-                } else {
-                    format!(" [{}]", g.einheit)
-                };
-                (titel, format!("{}{einheit}", g.name), ort(ebene), "Größe")
+        Fund::Element {
+            ebene,
+            element,
+            ort: o,
+            ..
+        } => {
+            let ort = |e: &Option<protokoll::BausteinName>| ort_von(e, o);
+            match element.as_ref() {
+                Ebenenelement::Groesse(g) => {
+                    let titel = if g.beschreibung.is_empty() {
+                        g.name.to_string()
+                    } else {
+                        g.beschreibung.clone()
+                    };
+                    let einheit = if g.einheit.is_empty() || g.einheit == "1" {
+                        String::new()
+                    } else {
+                        format!(" [{}]", g.einheit)
+                    };
+                    (titel, format!("{}{einheit}", g.name), ort(ebene), "Größe")
+                }
+                Ebenenelement::Block(b) => {
+                    let art = if b.form == protokoll::BlockForm::Ungleichung {
+                        "Nachweis"
+                    } else {
+                        "Block"
+                    };
+                    (b.name.to_string(), b.formel.clone(), ort(ebene), art)
+                }
+                Ebenenelement::Auswahl(a) => {
+                    (a.name.to_string(), String::new(), ort(ebene), "Auswahl")
+                }
+                Ebenenelement::Teil { name, baustein, .. } => (
+                    name.to_string(),
+                    format!("Baustein {baustein}"),
+                    ort(ebene),
+                    "Teil",
+                ),
             }
-            Ebenenelement::Block(b) => {
-                let art = if b.form == protokoll::BlockForm::Ungleichung {
-                    "Nachweis"
-                } else {
-                    "Block"
-                };
-                (b.name.to_string(), b.formel.clone(), ort(ebene), art)
-            }
-            Ebenenelement::Auswahl(a) => (a.name.to_string(), String::new(), ort(ebene), "Auswahl"),
-            Ebenenelement::Teil { name, baustein, .. } => (
-                name.to_string(),
-                format!("Baustein {baustein}"),
-                ort(ebene),
-                "Teil",
-            ),
-        },
+        }
         Fund::Baustein { name, verwendungen } => (
             name.to_string(),
             format!("{verwendungen}× verwendet"),
@@ -77,6 +96,67 @@ fn beschriftung(f: &Fund) -> (String, String, String, &'static str) {
             "Baustein",
         ),
         Fund::Datei { pfad } => (pfad.to_string(), String::new(), String::new(), "Datei"),
+    }
+}
+
+/// Name in der Frage und Herkunft eines Treffers, wenn er sich fragen lässt: oberste
+/// Ebene oder eine bestimmte Verwendung eines Bausteins.
+fn in_der_frage(
+    ebene: Option<&protokoll::BausteinName>,
+    ort: Option<&protokoll::TeilPfad>,
+    name: &str,
+) -> Option<(String, protokoll::Herkunft)> {
+    match (ebene, ort) {
+        (None, _) => Some((name.to_owned(), protokoll::Herkunft::direkt(name))),
+        (Some(_), Some(o)) => Some((
+            format!("{o}{PFAD_TRENNER}{name}"),
+            protokoll::Herkunft {
+                pfad: o
+                    .als_str()
+                    .split(PFAD_TRENNER)
+                    .map(protokoll::TeilName::neu)
+                    .collect(),
+                name: name.to_owned(),
+            },
+        )),
+        (Some(_), None) => None,
+    }
+}
+
+/// Was ein Treffer in Fragen anbietet.
+#[derive(Clone)]
+enum Aufnahme {
+    Groesse(GroesseInfo),
+    Nachweis(protokoll::BlockInfo),
+}
+
+fn aufnahme(f: &Fund) -> Option<Aufnahme> {
+    let Fund::Element {
+        ebene,
+        element,
+        ort,
+        ..
+    } = f
+    else {
+        return None;
+    };
+    match element.as_ref() {
+        Ebenenelement::Groesse(g) => {
+            let (name, herkunft) = in_der_frage(ebene.as_ref(), ort.as_ref(), g.name.als_str())?;
+            let mut g = g.clone();
+            g.name = protokoll::GroesseName::neu(name);
+            g.herkunft = herkunft;
+            Some(Aufnahme::Groesse(g))
+        }
+        Ebenenelement::Block(b) if b.form == protokoll::BlockForm::Ungleichung => {
+            let (name, herkunft) =
+                in_der_frage(ebene.as_ref(), ort.as_ref(), b.name.name().als_str())?;
+            let mut b = b.clone();
+            b.name = protokoll::Blockkennung::Modell(protokoll::BlockName::neu(name));
+            b.herkunft = herkunft;
+            Some(Aufnahme::Nachweis(b))
+        }
+        _ => None,
     }
 }
 
@@ -93,14 +173,42 @@ pub(crate) fn Finder(
     offen: RwSignal<bool>,
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
-    let funde = RwSignal::new(Vec::<Fund>::new());
+    // Je Treffer der Grund, wenn er ein Vorschlag des leeren Finders ist.
+    let funde = RwSignal::new(Vec::<(Option<String>, Fund)>::new());
+    // Eingabe, bevor die Treffer da sind: gilt für den ersten, sobald sie kommen.
+    let wartet = StoredValue::new(None::<Ziel>);
+    let laeuft = StoredValue::new(false);
     let markiert = RwSignal::new(0_usize);
     let eingabe = NodeRef::<leptos::html::Input>::new();
     let nr = StoredValue::new(0_u32);
     let takt = StoredValue::new(None::<leptos::leptos_dom::helpers::TimeoutHandle>);
     let vorwahl = use_context::<Vorwahlstand>();
     let gesucht = use_context::<FinderGesucht>();
+    let bekannt = use_context::<crate::teile::GroessenAnfrage>();
+    let nachweis = use_context::<crate::teile::NachweisAnfrage>();
     let navigate = use_navigate();
+    let in_fragen_jetzt = move || vorwahl.is_some_and(|v| v.0.get_untracked() == Vorwahl::Fragen);
+    // Leer in Fragen: Vorschläge aus dem Zustand der Frage.
+    let vorschlagen = move || {
+        if !in_fragen_jetzt() {
+            funde.set(Vec::new());
+            return;
+        }
+        nr.update_value(|n| *n = n.wrapping_add(1));
+        let meine = nr.get_value();
+        let d = datei.get_untracked();
+        let frage = abfrage.with_untracked(|q| api::frage_aus(&d.modell(), q));
+        leptos::task::spawn_local(async move {
+            let liste = match api::finder_vorschlaege(d, frage).await {
+                Ok(Ok(l)) => l.into_iter().map(|v| (Some(v.grund), v.fund)).collect(),
+                Ok(Err(_)) | Err(_) => Vec::new(),
+            };
+            if nr.try_get_value() == Some(meine) {
+                funde.set(liste);
+                markiert.set(0);
+            }
+        });
+    };
 
     // Strg+K öffnet überall in der Werkbank, auch im Editor; Escape schließt.
     Effect::new(move |_| {
@@ -118,6 +226,9 @@ pub(crate) fn Finder(
     // Beim Öffnen: Fokus ins Feld, alter Text markiert.
     Effect::new(move |_| {
         if offen.get() {
+            if text.with_untracked(|t| t.trim().is_empty()) {
+                vorschlagen();
+            }
             request_animation_frame(move || {
                 if let Some(e) = eingabe.get_untracked() {
                     let _ = e.focus();
@@ -130,8 +241,14 @@ pub(crate) fn Finder(
         if let Some(h) = takt.get_value() {
             h.clear();
         }
+        if t.trim().is_empty() {
+            laeuft.set_value(false);
+            vorschlagen();
+            return;
+        }
         nr.update_value(|n| *n = n.wrapping_add(1));
         let meine = nr.get_value();
+        laeuft.set_value(true);
         let h = set_timeout_with_handle(
             move || {
                 let bitte = FindAnfrage {
@@ -144,7 +261,8 @@ pub(crate) fn Finder(
                         Ok(Err(_)) | Err(_) => Vec::new(),
                     };
                     if nr.try_get_value() == Some(meine) {
-                        funde.set(liste);
+                        laeuft.set_value(false);
+                        funde.set(liste.into_iter().map(|f| (None, f)).collect());
                         markiert.set(0);
                     }
                 });
@@ -163,10 +281,14 @@ pub(crate) fn Finder(
                 ebene,
                 element,
                 zeilen,
+                ort,
             } => {
                 let ebene_neu = ebene.as_ref().map(ToString::to_string);
-                if ebene_neu != ebene_vorher {
+                if ebene_neu != ebene_vorher || ort.is_some() {
                     q.remove("ort");
+                }
+                if let Some(o) = ort {
+                    q.insert("ort", o.to_string());
                 }
                 q.remove("ebene");
                 if let Some(e) = ebene_neu {
@@ -221,22 +343,35 @@ pub(crate) fn Finder(
                 }
                 "Enter" => {
                     ev.prevent_default();
+                    let ziel = if ev.shift_key() {
+                        Ziel::Code
+                    } else {
+                        Ziel::Ebene
+                    };
+                    if laeuft.get_value() {
+                        wartet.set_value(Some(ziel));
+                        return;
+                    }
                     let f = funde.with_untracked(|l| l.get(markiert.get_untracked()).cloned());
-                    if let Some(f) = f {
-                        gehe(
-                            &f,
-                            if ev.shift_key() {
-                                Ziel::Code
-                            } else {
-                                Ziel::Ebene
-                            },
-                        );
+                    if let Some((_, f)) = f {
+                        gehe(&f, ziel);
                     }
                 }
                 _ => {}
             }
         }
     };
+    // Eine Eingabe, die vor den Treffern kam, gilt dem ersten, sobald sie da sind.
+    {
+        let gehe = gehe.clone();
+        Effect::new(move |_| {
+            let erster = funde.with(|l| l.first().map(|(_, f)| f.clone()));
+            if let (Some(f), Some(ziel)) = (erster, wartet.get_value()) {
+                wartet.set_value(None);
+                gehe(&f, ziel);
+            }
+        });
+    }
     let in_fragen = move || vorwahl.is_some_and(|v| v.0.get() == Vorwahl::Fragen);
     let liste = move || {
         let gehe = gehe.clone();
@@ -244,37 +379,37 @@ pub(crate) fn Finder(
             .get()
             .into_iter()
             .enumerate()
-            .map(|(i, f)| {
+            .map(|(i, (grund, f))| {
                 let (titel, zeichen, ort, art) = beschriftung(&f);
-                let groesse_oben = match &f {
-                    Fund::Element {
-                        ebene: None,
-                        element,
-                        ..
-                    } => match element.as_ref() {
-                        Ebenenelement::Groesse(g) => Some(g.clone()),
-                        _ => None,
-                    },
-                    _ => None,
+                let knopf = |klasse: &'static str, text: &'static str, titel: &'static str, tun: Box<dyn Fn() + Send + Sync>| {
+                    view! {
+                        <button
+                            type="button"
+                            class=format!("finder-aufnehmen {klasse}")
+                            title=titel
+                            on:click=move |ev| {
+                                ev.stop_propagation();
+                                tun();
+                                offen.set(false);
+                            }
+                        >{text}</button>
+                    }
                 };
-                let aufnehmen = match groesse_oben {
-                    Some(g) if in_fragen() => gesucht.map(|s| {
-                        let g = g.clone();
+                let aufnehmen = match aufnahme(&f).filter(|_| in_fragen()) {
+                    Some(Aufnahme::Groesse(g)) => {
+                        let g2 = g.clone();
                         view! {
-                            <button
-                                type="button"
-                                class="finder-aufnehmen"
-                                title="in die Frage aufnehmen, als gesucht"
-                                on:click=move |ev| {
-                                    ev.stop_propagation();
-                                    s.0.set(Some(g.clone()));
-                                    offen.set(false);
-                                }
-                            >"+ gesucht"</button>
+                            {gesucht.map(|s| knopf("als-gesucht", "+ gesucht", "in die Frage aufnehmen, als gesucht", Box::new(move || s.0.set(Some(g.clone())))))}
+                            {bekannt.map(|b| knopf("als-bekannt", "+ bekannt", "in die Frage aufnehmen, als bekannt (Wert aus dem Punkt)", Box::new(move || b.0.set(Some(vec![g2.clone()])))))}
                         }
-                    }),
-                    _ => None,
+                        .into_any()
+                    }
+                    Some(Aufnahme::Nachweis(b)) => nachweis
+                        .map(|n| knopf("als-nachweis", "+ Nachweis", "als Nachweis in die Frage", Box::new(move || n.0.set(Some(crate::teile::NachweisBitte::Dazu(Box::new(b.clone())))))))
+                        .into_any(),
+                    None => ().into_any(),
                 };
+                let grund = grund.map(|g| view! { <span class="finder-grund-text">{g}</span> });
                 let (f1, f2) = (f.clone(), f);
                 let (g1, g2) = (gehe.clone(), gehe.clone());
                 view! {
@@ -289,6 +424,7 @@ pub(crate) fn Finder(
                         " "
                         <code class="finder-zeichen">{zeichen}</code>
                         <span class="finder-ort">{ort}</span>
+                        {grund}
                         <button
                             type="button"
                             class="finder-code"
@@ -305,7 +441,7 @@ pub(crate) fn Finder(
             .collect_view()
     };
     let leer = move || {
-        (funde.with(Vec::is_empty) && !text.with(|t| t.trim().is_empty()))
+        (funde.with(Vec::is_empty) && !text.with(|t| t.trim().is_empty()) && !laeuft.get_value())
             .then(|| view! { <p class="rest finder-leer">"Nichts gefunden."</p> })
     };
     view! {

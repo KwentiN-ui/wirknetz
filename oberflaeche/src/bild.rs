@@ -408,6 +408,10 @@ pub(crate) fn auswahl_ansicht(
 }
 
 /// Eine Größe; frei markiert, solange ein Vorschlag steht.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Beschreibung, Zeichen und Wert eines Knotens hängen an derselben Antwort"
+)]
 fn groesse_ansicht(
     k: &Knoten,
     name: &protokoll::GroesseName,
@@ -424,11 +428,98 @@ fn groesse_ansicht(
         let marken = use_context::<crate::bestes::BestesStand>();
         move || marken.is_some_and(|m| m.variiert.with(|v| v.contains(&name)))
     };
+    // Beschreibung vor Formelzeichen und der Wert darüber, aus der letzten Antwort (in der
+    // Werkbank; ohne sie nur das Zeichen).
+    let st = use_context::<crate::werkzeuge::Antwortstand>();
+    let abfrage = leptos_router::hooks::use_query_map();
+    let info = {
+        let name = name.clone();
+        move || {
+            st.and_then(|st| {
+                st.antwort
+                    .try_with(|a| {
+                        a.as_ref()
+                            .and_then(|a| a.verzeichnis.groesse(&name).cloned())
+                    })
+                    .flatten()
+            })
+        }
+    };
+    let beschreibung = {
+        let info = info.clone();
+        move || info().map(|g| g.beschreibung).filter(|b| !b.is_empty())
+    };
+    let wert = {
+        let name = name.clone();
+        move || {
+            let gesucht = st.and_then(|st| {
+                st.antwort
+                    .try_with(|a| {
+                        a.as_ref().and_then(|a| {
+                            a.ergebnisse
+                                .iter()
+                                .filter_map(protokoll::Fruehergebnis::mit_zahl)
+                                .find(|e| e.gesucht == name)
+                                .map(|e| e.wert)
+                        })
+                    })
+                    .flatten()
+            });
+            let x = gesucht.or_else(|| {
+                abfrage
+                    .try_with(|q| {
+                        q.get_all("bekannt")
+                            .unwrap_or_default()
+                            .into_iter()
+                            .find_map(|b| {
+                                let (n, w) = b.split_once(':')?;
+                                (n == name.als_str())
+                                    .then(|| protokoll::dezimalpunkt(w).parse::<f64>().ok())
+                                    .flatten()
+                            })
+                    })
+                    .flatten()
+            })?;
+            Some(crate::werkzeuge::wert_text(x, info().as_ref()))
+        }
+    };
+    // Erst im Browser nach dem Hydrieren: Die Antwort kann auf dem Server eine andere sein,
+    // die Gestalt beim Hydrieren muss gleich bleiben.
+    let bereit = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = bereit.try_set(true);
+    });
+    let (kx, ky) = (k.x, k.y);
+    let zeichen = kurz(n);
+    let schrift = move || {
+        let b = if bereit.try_get().unwrap_or(false) {
+            beschreibung()
+        } else {
+            None
+        };
+        match b {
+            Some(b) => view! {
+                <text x=kx y=ky - 1.0 text-anchor="middle" class="beschreibung">{kurz_auf(&b, 16)}</text>
+                <text x=kx y=ky + 9.0 text-anchor="middle" class="zeichen">{zeichen.clone()}</text>
+            }
+            .into_any(),
+            None => view! { <text x=kx y=ky + 4.0 text-anchor="middle">{zeichen.clone()}</text> }
+                .into_any(),
+        }
+    };
+    let wert = move || {
+        if bereit.try_get().unwrap_or(false) {
+            wert()
+        } else {
+            None
+        }
+    };
     view! {
         <g class=klasse class:variiert=frei>
             <title>{name.to_string()}</title>
             <rect x=k.x - 45.0 y=k.y - 13.0 width="90" height="26" rx="13"/>
-            <text x=k.x y=k.y + 4.0 text-anchor="middle">{kurz(n)}</text>
+            {schrift}
+            <text x=k.x y=k.y - 16.0 text-anchor="middle" class="wert">{wert}</text>
         </g>
     }
     .into_any()

@@ -15,10 +15,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use protokoll::{
     BausteinEintrag, BausteinName, DateiPfad, Dateiart, Dateiuebersicht, EbenenAnfrage,
     EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
-    Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, FrageFehler, Fund,
-    GRENZE_BILD, GRENZE_EBENE, Gleichsetzung, GroesseName, Herkunft, KATALOG_ZEILEN_BILD, Kasten,
-    KnotenNr, Rolle, Stummel, TeilEintrag, TeilName, TeilPfad, UebersichtAnfrage, Verbindung,
-    Verbindungsart, Verwendung, Verwendungswerte, Zeilen,
+    Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Frage,
+    FrageFehler, Fund, GRENZE_BILD, GRENZE_EBENE, Gleichsetzung, GroesseName, Herkunft,
+    KATALOG_ZEILEN_BILD, Kasten, KnotenNr, Rolle, Stummel, TeilEintrag, TeilName, TeilPfad,
+    UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Zeilen,
 };
 use wirknetz_kern::textstelle::{Element, Fundort};
 use wirknetz_kern::{
@@ -666,16 +667,50 @@ fn lege_ebene<E: Ebene>(
     }
 }
 
+/// Ein Element in der Schreibweise der Adresse (`element=`): `art:name`.
+fn adresswert(e: &Ebenenelement) -> String {
+    match e {
+        Ebenenelement::Groesse(g) => format!("groesse:{}", g.name),
+        Ebenenelement::Block(b) => format!("block:{}", b.name),
+        Ebenenelement::Auswahl(a) => format!("auswahl:{}", a.name),
+        Ebenenelement::Teil { name, .. } => format!("teil:{name}"),
+    }
+}
+
 /// Lage oder Zahlen, dazu die Nummer im Bild je Element im Fenster. Die Lage der ganzen
 /// Ebene kommt aus `lagen` oder wird dort gemerkt.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Fenster, Knoten, Verbindungen und Stummel hängen an denselben Nummern"
+)]
 fn inhalt<E: Ebene>(
     gezeichnet: Gezeichnet<E>,
     fenster: Option<&Kasten>,
+    um: Option<&str>,
     lagen: &Lagen,
     ebene: &Ebenenwahl,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
     let Gezeichnet { roh, verbindungen } = gezeichnet;
     let gelegt = lagen.hole(ebene, || lege_ebene(&roh, &verbindungen));
+    // Fenster um ein Element: dieselbe Größe, mittig um seinen Kasten, in der Lage.
+    let gelegt_fenster = fenster.map(|f| {
+        let ziel = um.and_then(|u| {
+            roh.iter()
+                .position(|r| adresswert(&r.element) == u)
+                .and_then(|i| gelegt.kaesten.get(i))
+        });
+        ziel.map_or(*f, |k| Kasten {
+            x: (k.x + k.breite / 2.0 - f.breite / 2.0)
+                .min(gelegt.breite - f.breite)
+                .max(0.0),
+            y: (k.y + k.hoehe / 2.0 - f.hoehe / 2.0)
+                .min(gelegt.hoehe - f.hoehe)
+                .max(0.0),
+            breite: f.breite,
+            hoehe: f.hoehe,
+        })
+    });
+    let fenster = gelegt_fenster.as_ref();
     let drin: Vec<bool> = gelegt
         .kaesten
         .iter()
@@ -755,6 +790,7 @@ fn inhalt<E: Ebene>(
             verbindungen: innen,
             stummel,
             ausserhalb: drin.iter().filter(|d| !**d).count(),
+            fenster: gelegt_fenster,
         }),
         bezuege,
     )
@@ -783,6 +819,7 @@ fn zeichne_ebene<E: Ebene>(
     inhalt(
         zeichne(netz, el, verwendungen, ersatz),
         anfrage.fenster.as_ref(),
+        anfrage.um.as_deref(),
         lagen,
         &anfrage.ebene,
     )
@@ -1216,48 +1253,207 @@ pub(crate) fn to_f64(n: usize) -> f64 {
     n as f64
 }
 
-/// Wie gut ein Text zum Suchtext passt (kleiner ist besser): gleich, Anfang, Wortanfang,
-/// enthalten; `None` passt nicht. Beide in Kleinbuchstaben.
-fn passt(text: &str, nadel: &str) -> Option<u8> {
-    if text.is_empty() {
+/// Text zum Suchen: klein, Umlaute ausgeschrieben, alles außer Buchstaben und Ziffern als
+/// Trenner. So findet „emodul“ das „E-Modul“ und „rueckenhoehe“ die „Rückenhöhe“.
+fn suchform(text: &str) -> String {
+    let mut aus = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        match c {
+            'ä' => aus.push_str("ae"),
+            'ö' => aus.push_str("oe"),
+            'ü' => aus.push_str("ue"),
+            'ß' => aus.push_str("ss"),
+            c if c.is_alphanumeric() => aus.push(c),
+            _ => aus.push(' '),
+        }
+    }
+    aus
+}
+
+/// Abstand nach Levenshtein, abgebrochen über `grenze`.
+fn abstand(a: &str, b: &str, grenze: usize) -> Option<usize> {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > grenze {
         return None;
     }
-    if text == nadel {
-        Some(0)
-    } else if text.starts_with(nadel) {
-        Some(1)
-    } else if text
-        .split(|c: char| !c.is_alphanumeric())
-        .any(|w| w.starts_with(nadel))
-    {
-        Some(2)
-    } else if text.contains(nadel) {
-        Some(3)
-    } else {
-        None
+    let mut vorher: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut jetzt = Vec::with_capacity(b.len() + 1);
+        jetzt.push(i + 1);
+        // vorher[j], vorher[j + 1] und das zuletzt gerechnete jetzt[j] laufen mit.
+        for ((cb, diagonal), oben) in b.iter().zip(&vorher).zip(vorher.iter().skip(1)) {
+            let links = jetzt.last().copied().unwrap_or(usize::MAX - 1);
+            let kosten = usize::from(ca != cb);
+            jetzt.push((diagonal + kosten).min(oben + 1).min(links + 1));
+        }
+        vorher = jetzt;
     }
+    vorher.last().copied().filter(|d| *d <= grenze)
 }
 
-/// Rang eines Elements: der Name zählt vor Beschreibung und Formel.
-fn rang(element: &Ebenenelement, nadel: &str) -> Option<u8> {
-    let klein = |t: &str| t.to_lowercase();
-    let (name, rest) = match element {
-        Ebenenelement::Groesse(g) => (klein(g.name.als_str()), klein(&g.beschreibung)),
-        Ebenenelement::Block(b) => (klein(&b.name.to_string()), klein(&b.formel)),
-        Ebenenelement::Auswahl(a) => (klein(&a.name.to_string()), String::new()),
-        Ebenenelement::Teil { name, baustein, .. } => {
-            (klein(name.als_str()), klein(baustein.als_str()))
-        }
-    };
-    let n = passt(&name, nadel);
-    let r = passt(&rest, nadel).map(|r| r + 4);
-    match (n, r) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+/// Wie gut ein Suchwort in einen Text (in Suchform) passt; kleiner ist besser. Ganzes Wort,
+/// Wortanfang, irgendwo (auch über Trenner hinweg, „emodul“ in „e modul“), dann mit
+/// Tippfehlern (ab 4 Zeichen einer, ab 8 zwei) gegen ein Wort oder dessen Anfang.
+fn wortguete(text: &str, wort: &str) -> Option<u16> {
+    if text.is_empty() || wort.is_empty() {
+        return None;
     }
+    let woerter: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+    if woerter.contains(&wort) {
+        return Some(0);
+    }
+    if woerter.iter().any(|w| w.starts_with(wort)) {
+        return Some(1);
+    }
+    let dicht: String = woerter.concat();
+    if dicht.starts_with(wort) {
+        return Some(2);
+    }
+    if dicht.contains(wort) {
+        return Some(3);
+    }
+    let n = wort.chars().count();
+    let grenze = match n {
+        0..=3 => return None,
+        4..=7 => 1,
+        _ => 2,
+    };
+    let nah = woerter.iter().any(|w| {
+        abstand(w, wort, grenze).is_some()
+            || (w.chars().count() > n
+                && abstand(&w.chars().take(n).collect::<String>(), wort, grenze).is_some())
+    });
+    nah.then_some(6)
 }
+
+/// Güte eines Treffers über alle Suchwörter: jedes Wort muss im Namen oder im übrigen Text
+/// (Beschreibung, Formel, Einheit) vorkommen, im Namen zählt es besser. `None`: passt nicht.
+fn guete(name: &str, rest: &str, nadel: &[String]) -> Option<u16> {
+    let name = suchform(name);
+    let rest = suchform(rest);
+    let mut summe = 0u16;
+    for wort in nadel {
+        let n = wortguete(&name, wort);
+        let r = wortguete(&rest, wort).map(|g| g + 2);
+        summe += match (n, r) {
+            (Some(a), Some(b)) => a.min(b),
+            (a, b) => a.or(b)?,
+        };
+    }
+    // Genau der Name: ganz vorn.
+    if nadel.len() == 1 && nadel.first() == Some(&name) {
+        return Some(0);
+    }
+    Some(summe + 1)
+}
+
+/// Güte eines Elements.
+fn rang(element: &Ebenenelement, nadel: &[String]) -> Option<u16> {
+    let (name, rest) = match element {
+        Ebenenelement::Groesse(g) => (
+            g.name.to_string(),
+            format!("{} {}", g.beschreibung, g.einheit),
+        ),
+        Ebenenelement::Block(b) => (b.name.to_string(), b.formel.clone()),
+        Ebenenelement::Auswahl(a) => (a.name.to_string(), String::new()),
+        Ebenenelement::Teil { name, baustein, .. } => (name.to_string(), baustein.to_string()),
+    };
+    guete(&name, &rest, nadel)
+}
+
+/// Höchstens so viele Verwendungen eines Bausteins bekommen je einen Treffer; darüber steht
+/// der Treffer einmal für den Baustein.
+const VERWENDUNGEN_EINZELN: usize = 8;
 
 impl Bestand {
+    /// Vorschläge des leeren Finders aus dem Zustand der Frage: was einer unbestimmten
+    /// Frage fehlt (je unbestimmter Größe der erste Vorschlag), Nachweise, die sich mit ihr
+    /// auswerten lassen, und ohne gesuchte Größe die Ergebnisgrößen (Art „folgt“) der
+    /// obersten Ebene. Höchstens [`VORSCHLAEGE_HOECHSTENS`].
+    ///
+    /// # Errors
+    /// Unbekannte Datei.
+    pub fn vorschlage(
+        &self,
+        datei: &DateiPfad,
+        frage: &Frage,
+    ) -> Result<Vec<Findvorschlag>, EbenenFehler> {
+        let d = self
+            .dateien
+            .get(datei)
+            .ok_or_else(|| EbenenFehler::UnbekannteDatei {
+                datei: datei.clone(),
+            })?;
+        let Some(geladen) = d.geladen.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let modell = geladen.modell();
+        let zaehle = |id| modell.baustein(id).map_or(0, |b| b.verwendungen().len());
+        let ersatz = Zeilen {
+            erste: 1,
+            letzte: 1,
+        };
+        let oben = zeichne(modell, &Elemente::oberste(modell), &zaehle, ersatz);
+        let element = |name: &str| {
+            oben.roh.iter().find(|r| match &r.element {
+                Ebenenelement::Groesse(g) => g.name.als_str() == name,
+                Ebenenelement::Block(b) => b.name.name().als_str() == name,
+                _ => false,
+            })
+        };
+        let als_fund = |e: Ebenenelement, zeilen: Zeilen| Fund::Element {
+            ebene: None,
+            element: Box::new(e),
+            zeilen,
+            ort: None,
+        };
+        let in_frage: HashSet<&str> = frage.groessen.iter().map(|e| e.groesse.als_str()).collect();
+        let mut liste = Vec::new();
+        let (fehlt, passend) = self.fehlt_und_passend(frage);
+        for f in &fehlt {
+            for info in f.vorschlaege.first().into_iter().flatten() {
+                let (e, z) = element(info.name.als_str()).map_or_else(
+                    || (Ebenenelement::Groesse(info.clone()), ersatz),
+                    |r| (r.element.clone(), r.zeilen),
+                );
+                liste.push(Findvorschlag {
+                    grund: format!("fehlt für {}", f.gesucht),
+                    fund: als_fund(e, z),
+                });
+            }
+        }
+        for b in passend {
+            let (e, z) = element(b.name.name().als_str()).map_or_else(
+                || (Ebenenelement::Block(b.clone()), ersatz),
+                |r| (r.element.clone(), r.zeilen),
+            );
+            liste.push(Findvorschlag {
+                grund: "Nachweis lässt sich auswerten".to_owned(),
+                fund: als_fund(e, z),
+            });
+        }
+        let ohne_gesucht = !frage
+            .groessen
+            .iter()
+            .any(|e| matches!(e.rolle, Rolle::Gesucht));
+        if ohne_gesucht {
+            for r in &oben.roh {
+                if let Ebenenelement::Groesse(g) = &r.element
+                    && g.art == protokoll::Art::Folgt
+                    && !in_frage.contains(g.name.als_str())
+                {
+                    liste.push(Findvorschlag {
+                        grund: "Ergebnis, noch nicht gefragt".to_owned(),
+                        fund: als_fund(r.element.clone(), r.zeilen),
+                    });
+                }
+            }
+        }
+        liste.truncate(VORSCHLAEGE_HOECHSTENS);
+        Ok(liste)
+    }
+
     /// Finder (Strg+K): Größen, Blöcke, Auswahlen und Teile jeder Ebene, die die Datei
     /// sieht (oberste und Bausteine), Bausteine und andere Dateien des Ordners, deren Name,
     /// Beschreibung oder Formel den Suchtext enthält. Höchstens [`FUNDE_HOECHSTENS`], die
@@ -1272,11 +1468,15 @@ impl Bestand {
                 .ok_or_else(|| EbenenFehler::UnbekannteDatei {
                     datei: anfrage.datei.clone(),
                 })?;
-        let nadel = anfrage.text.trim().to_lowercase();
+        let nadel: Vec<String> = suchform(&anfrage.text)
+            .split(' ')
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect();
         if nadel.is_empty() {
             return Ok(Vec::new());
         }
-        let mut funde: Vec<(u8, Fund)> = Vec::new();
+        let mut funde: Vec<(u16, Fund)> = Vec::new();
         if let Some(geladen) = datei.geladen.as_ref() {
             let modell = geladen.modell();
             let zaehle = |id| modell.baustein(id).map_or(0, |b| b.verwendungen().len());
@@ -1293,13 +1493,14 @@ impl Bestand {
                             ebene: None,
                             element: Box::new(r.element),
                             zeilen: r.zeilen,
+                            ort: None,
                         },
                     ));
                 }
             }
             for (_, b) in modell.bausteine().iter().filter(|(_, b)| b.sichtbar()) {
                 let name = BausteinName::neu(b.name());
-                if let Some(g) = passt(&b.name().to_lowercase(), &nadel) {
+                if let Some(g) = guete(b.name(), "", &nadel) {
                     funde.push((
                         g,
                         Fund::Baustein {
@@ -1314,22 +1515,34 @@ impl Bestand {
                     &zaehle,
                     zeilen(b.stelle()),
                 );
+                let orte: Vec<Option<TeilPfad>> =
+                    if (1..=VERWENDUNGEN_EINZELN).contains(&b.verwendungen().len()) {
+                        b.verwendungen()
+                            .iter()
+                            .map(|t| Some(teil_pfad(modell, *t)))
+                            .collect()
+                    } else {
+                        vec![None]
+                    };
                 for r in innen.roh {
                     if let Some(g) = rang(&r.element, &nadel) {
-                        funde.push((
-                            g,
-                            Fund::Element {
-                                ebene: Some(name.clone()),
-                                element: Box::new(r.element),
-                                zeilen: r.zeilen,
-                            },
-                        ));
+                        for ort in &orte {
+                            funde.push((
+                                g + 1,
+                                Fund::Element {
+                                    ebene: Some(name.clone()),
+                                    element: Box::new(r.element.clone()),
+                                    zeilen: r.zeilen,
+                                    ort: ort.clone(),
+                                },
+                            ));
+                        }
                     }
                 }
             }
         }
         for pfad in self.dateien.keys().filter(|p| **p != anfrage.datei) {
-            if let Some(g) = passt(&pfad.to_string().to_lowercase(), &nadel) {
+            if let Some(g) = guete(&pfad.to_string(), "", &nadel) {
                 funde.push((g + 2, Fund::Datei { pfad: pfad.clone() }));
             }
         }

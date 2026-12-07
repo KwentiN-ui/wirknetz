@@ -36,6 +36,10 @@ pub struct EbenenAnfrage {
     /// Eine Frage an das Modell der Datei: Dann nennt die Antwort je Element Rolle und Wert,
     /// für jede Verwendung getrennt. Die Lage ändert sich dadurch nicht.
     pub frage: Option<Frage>,
+    /// Mit Fenster: das Fenster um dieses Element legen (Schreibweise wie in der Adresse,
+    /// `art:name`, etwa `groesse:f_80`), Größe des Fensters wie angefragt.
+    #[serde(default)]
+    pub um: Option<String>,
 }
 
 /// Erste und letzte Zeile eines Elements in seiner Datei, ab 1.
@@ -178,6 +182,10 @@ pub struct Ebenenlage {
     pub stummel: Vec<Stummel>,
     /// Elemente außerhalb des Fensters.
     pub ausserhalb: usize,
+    /// Das Fenster, das der Dienst benutzt hat (um [`EbenenAnfrage::um`] gelegt); ohne
+    /// Fenster `None`.
+    #[serde(default)]
+    pub fenster: Option<Kasten>,
 }
 
 /// Eine Verbindung aus dem Fenster hinaus: das Element drinnen und der Kasten des
@@ -448,6 +456,7 @@ mod tests {
                 ebene,
                 fenster: Some(kasten),
                 frage: None,
+                um: None,
             });
         }
         let zeilen = Zeilen {
@@ -488,6 +497,7 @@ mod tests {
             },
         ];
         let lage = Ebenenlage {
+            fenster: None,
             breite: 10.0,
             hoehe: 20.0,
             knoten: elemente
@@ -622,6 +632,19 @@ pub struct FindAnfrage {
     pub text: String,
 }
 
+/// Vorschlag des leeren Finders aus dem Zustand der Frage: ein Treffer und warum er
+/// vorgeschlagen wird.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Findvorschlag {
+    /// Kurz, warum: etwa „fehlt für s“, „Nachweis lässt sich auswerten“.
+    pub grund: String,
+    /// Der Treffer.
+    pub fund: Fund,
+}
+
+/// Höchstens so viele Vorschläge des leeren Finders.
+pub const VORSCHLAEGE_HOECHSTENS: usize = 12;
+
 /// Ein Treffer des Finders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Fund {
@@ -633,6 +656,9 @@ pub enum Fund {
         element: Box<Ebenenelement>,
         /// Seine Zeilen in der Datei der Ebene.
         zeilen: Zeilen,
+        /// In einem Baustein: die Verwendung, für die der Treffer steht (je Verwendung ein
+        /// Treffer, damit sich die Größe dort fragen lässt); sonst `None`.
+        ort: Option<TeilPfad>,
     },
     /// Ein Baustein, den die Datei sieht.
     Baustein {

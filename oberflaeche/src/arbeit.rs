@@ -179,6 +179,9 @@ impl Fragestand {
         provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::GroessenAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::EntfernAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::WertAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::OptimierAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::NachweisAnfrage(RwSignal::new(None)));
         provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
         // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
         let wahl = Memo::new(move |_| {
@@ -772,6 +775,53 @@ fn FrageBereich(
             }
         });
     }
+    // Ein Wert aus der Karte im Bild: die Größe wird bekannt mit diesem Wert.
+    if let Some(anfrage) = use_context::<crate::teile::WertAnfrage>() {
+        Effect::new(move |_| {
+            let Some((info, wert)) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let schon = zeilen.with_untracked(|z| {
+                z.iter()
+                    .find(|zeile| zeile.info.name == info.name)
+                    .map(|zeile| (zeile.wahl.clone(), zeile.wert.clone()))
+            });
+            match schon {
+                Some((wahl, w)) => {
+                    wahl.set(Wahl::Bekannt);
+                    w.set(wert);
+                }
+                None => zeilen.update(|z| z.push(Zeile::neu(info, &Rolle::Bekannt(wert)))),
+            }
+        });
+    }
+    // Optimieren aus der Karte im Bild: Haken setzen; die Größe steht dazu als bekannt in
+    // der Frage (ihr Wert ist der Start), und ohne Ziel klappt die Optimierung auf.
+    if let Some(anfrage) = use_context::<crate::teile::OptimierAnfrage>() {
+        Effect::new(move |_| {
+            let Some(info) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let da = zeilen.with_untracked(|z| z.iter().any(|zeile| zeile.info.name == info.name));
+            if !da && let Some(g) = use_context::<crate::teile::GroessenAnfrage>() {
+                g.0.set(Some(vec![info.clone()]));
+            }
+            let name = info.name.clone();
+            if !variiert.with_untracked(|v| v.iter().any(|o| o.groesse == name)) {
+                variiert.update(|v| {
+                    v.push(crate::bestes::OptZeile::neu(
+                        &protokoll::Optimiert::ohne_bereich(name.clone()),
+                        info.bereich,
+                    ));
+                });
+            }
+            if ziel.with_untracked(Option::is_none) {
+                zeige_optimierung();
+            }
+        });
+    }
     // Ein Punkt, um den die Antwort bittet (fehlender Bezug einer Stärke): als Startpunkt und
     // damit als Bezug nehmen und neu fragen. Die eingegebenen Werte bleiben.
     if let Some(anfrage) = use_context::<crate::teile::PunktAnfrage>() {
@@ -1243,7 +1293,7 @@ fn GroessenZeile(
                     view! {
                         <span class="wert-reihe">
                             {wertfeld(&feld, &name, &menge, &wert)}
-                            <span class="einheit">{einheit.clone()}</span>
+                            <span class="einheit">{crate::format::einheit_schoen(&einheit)}</span>
                         </span>
                         <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone() suchbereich/>
                     }
@@ -1596,6 +1646,29 @@ fn NachweisWahl(
             nachweise.update(|n| n.extend(neu));
         }
     });
+    // Nachweis dazu oder weg aus der Karte im Bild.
+    if let Some(anfrage) = use_context::<crate::teile::NachweisAnfrage>() {
+        Effect::new(move |_| {
+            let Some(bitte) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            match bitte {
+                crate::teile::NachweisBitte::Dazu(info) => {
+                    abgewaehlt.update(|a| a.retain(|n| n != info.name.name()));
+                    nachweise.update(|n| {
+                        if !n.iter().any(|x| x.name == info.name) {
+                            n.push(*info);
+                        }
+                    });
+                }
+                crate::teile::NachweisBitte::Weg(name) => {
+                    abgewaehlt.update(|a| a.push(name.clone()));
+                    nachweise.update(|n| n.retain(|x| x.name.name() != &name));
+                }
+            }
+        });
+    }
     // Passende, die (noch) nicht in der Frage stehen: ein Klick nimmt sie auf.
     let weitere = move || {
         let liste = passend.get()?;
