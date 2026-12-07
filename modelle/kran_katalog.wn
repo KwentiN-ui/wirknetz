@@ -9,55 +9,55 @@
 # (Potenzgesetze um den Punkt). Einheiten SI: kg, m, N, Pa.
 
 # Vorgaben
-groesse Q      [kg]    abzudecken  "Nutzlast"
-groesse L      [m]     abzudecken  "Spannweite"
-groesse HK     [1]     abzudecken  "Hubklassenbeiwert"
-groesse v_h    [m/s]   abzudecken  "Hubgeschwindigkeit"
-groesse H_max  [m]     abzudecken  "Größte Bauhöhe"
-groesse R_zul  [N]     abzudecken  "Zulässige Radlast"
+groesse Q      [kg]   abzudecken  "Nutzlast"
+groesse L      [m]    abzudecken  "Spannweite"
+groesse HK     [1]    abzudecken  "Hubklassenbeiwert"
+groesse v_h    [m/s]  abzudecken  "Hubgeschwindigkeit"
+groesse H_max  [m]    abzudecken  "Größte Bauhöhe"
+groesse R_zul  [N]    abzudecken  "Zulässige Radlast"
 
 # Entwurf
-groesse h      [m]     waehlbar    "Trägerhöhe"
-groesse b      [m]     waehlbar    "Gurtbreite"
-groesse t_w    [m]     waehlbar    "Stegdicke"
-groesse t_f    [m]     waehlbar    "Gurtdicke"
-groesse a      [m]     waehlbar    "Steifenabstand"
-groesse sig_y  [Pa]                "Streckgrenze (Katalog Werkstoff)"
-groesse preis  [1]                 "Preis je kg, bezogen auf S235 (Katalog Werkstoff)"
-groesse n_R    [1]     waehlbar 1..8 ganz "Zahl der Räder je Kopfträger"
-groesse D_R    [m]     waehlbar    "Raddurchmesser"
+groesse h      [m]   waehlbar            "Trägerhöhe"
+groesse b      [m]   waehlbar            "Gurtbreite"
+groesse t_w    [m]   waehlbar            "Stegdicke"
+groesse t_f    [m]   waehlbar            "Gurtdicke"
+groesse a      [m]   waehlbar            "Steifenabstand"
+groesse sig_y  [Pa]                      "Streckgrenze (Katalog Werkstoff)"
+groesse preis  [1]                       "Preis je kg, bezogen auf S235 (Katalog Werkstoff)"
+groesse n_R    [1]   waehlbar 1..8 ganz  "Zahl der Räder je Kopfträger"
+groesse D_R    [m]   waehlbar            "Raddurchmesser"
 
-groesse A        [m^2]  "Querschnittsfläche"
-groesse I        [m^4]  "Flächenmoment"
-groesse W        [m^3]  "Widerstandsmoment"
-groesse m_T      [kg]   "Trägermasse"
-groesse q        [N/m]  "Eigengewicht je Länge"
-groesse phi      [1]    "Dynamikbeiwert"
-groesse m_K      [kg]   "Katzmasse"
-groesse F        [N]    "Bemessungslast"
-groesse M        [N*m]  "Biegemoment"
-groesse sig      [Pa]   "Biegespannung"
-groesse eta_sig  [1]    "Auslastung Spannung"
-groesse f        [m]    "Durchbiegung"
-groesse eta_f    [1]    "Auslastung Durchbiegung"
-groesse sig_krit [Pa]   "Beulspannung"
-groesse eta_B    [1]    "Auslastung Beulen"
-groesse m_KT     [kg]   "Kopfträgermasse"
-groesse m_ges    [kg]   "Gesamtmasse"
-groesse R        [N]    "Radlast"
-groesse eta_R    [1]    "Auslastung Radlast"
-groesse eta_P    [1]    "Auslastung Radpressung"
-groesse H        [m]    "Bauhöhe"
-groesse eta_H    [1]    "Auslastung Bauhöhe"
-groesse K        [1]    "Kosten"
+groesse A         [m^2]  "Querschnittsfläche"
+groesse I         [m^4]  "Flächenmoment"
+groesse W         [m^3]  "Widerstandsmoment"
+groesse m_T       [kg]   "Trägermasse"
+groesse q         [N/m]  "Eigengewicht je Länge"
+groesse phi       [1]    "Dynamikbeiwert"
+groesse m_K       [kg]   "Katzmasse"
+groesse F         [N]    "Bemessungslast"
+groesse M         [N*m]  "Biegemoment"
+groesse sig       [Pa]   "Biegespannung"
+groesse eta_sig   [1]    "Auslastung Spannung"
+groesse f         [m]    "Durchbiegung"
+groesse eta_f     [1]    "Auslastung Durchbiegung"
+groesse sig_krit  [Pa]   "Beulspannung"
+groesse eta_B     [1]    "Auslastung Beulen"
+groesse m_KT      [kg]   "Kopfträgermasse"
+groesse m_ges     [kg]   "Gesamtmasse"
+groesse R         [N]    "Radlast"
+groesse eta_R     [1]    "Auslastung Radlast"
+groesse eta_P     [1]    "Auslastung Radpressung"
+groesse H         [m]    "Bauhöhe"
+groesse eta_H     [1]    "Auslastung Bauhöhe"
+groesse K         [1]    "Kosten"
 
 block Querschnittsflaeche:   A = 2*h*t_w + 2*b*t_f
 block Flaechenmoment:        waage I | h, t_w, b, t_f
 block Widerstandsmoment:     waage W | h, t_w, b, t_f
 block Traegermasse:          m_T = 7850*A*L
-block Eigengewicht:          staerke q * A^-1
+block Eigengewicht:          staerke q*A^-1
 block Dynamikbeiwert:        waage phi | v_h, HK
-block Katzmasse:             staerke m_K * Q^-0.75
+block Katzmasse:             staerke m_K*Q^-0.75
 block Bemessungslast:        waage F | Q, m_K, phi
 block Moment:                waage M | F, L, q
 block Spannung:              sig = M/W
@@ -70,16 +70,16 @@ block Kopftraegermasse:      m_KT = 600*(R/60e3)^0.75
 block Gesamtmasse:           m_ges = m_T + m_K + m_KT
 block Radlast:               R = 0.6*9.81*(m_ges + Q)/n_R
 block Nachweis Radlast:      eta_R = R/R_zul
-block Radlast zulaessig:      eta_R <= 1
+block Radlast zulaessig:     eta_R <= 1
 block Nachweis Radpressung:  waage eta_P, D_R | R
 block Bauhoehe:              waage H | h, D_R
 block Nachweis Bauhoehe:     waage eta_H, H_max | H
 block Kosten:                K = preis*(m_T + m_KT) + 50*n_R
 
 katalog Werkstoff: sig_y, preis
-  S235: 235e6, 1.0
-  S355: 355e6, 1.15
-  S460: 460e6, 1.35
+    S235: 235e6, 1.0
+    S355: 355e6, 1.15
+    S460: 460e6, 1.35
 
 # Beispielkran aus kran_frueh.wn mit S235 und zwei Rädern je Kopfträger; Radlast,
 # Kopfträger, Gesamtmasse und Kosten dazu nachgerechnet.

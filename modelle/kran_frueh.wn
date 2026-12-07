@@ -7,54 +7,54 @@
 # sind Stärken (Potenzgesetze um den Punkt). Einheiten SI: kg, m, N, Pa.
 
 # Vorgaben
-groesse Q      [kg]    abzudecken  "Nutzlast"
-groesse L      [m]     abzudecken  "Spannweite"
-groesse HK     [1]     abzudecken  "Hubklassenbeiwert"
-groesse v_h    [m/s]   abzudecken  "Hubgeschwindigkeit"
-groesse H_max  [m]     abzudecken  "Größte Bauhöhe"
-groesse R_zul  [N]     abzudecken  "Zulässige Radlast"
+groesse Q      [kg]   abzudecken  "Nutzlast"
+groesse L      [m]    abzudecken  "Spannweite"
+groesse HK     [1]    abzudecken  "Hubklassenbeiwert"
+groesse v_h    [m/s]  abzudecken  "Hubgeschwindigkeit"
+groesse H_max  [m]    abzudecken  "Größte Bauhöhe"
+groesse R_zul  [N]    abzudecken  "Zulässige Radlast"
 
 # Entwurf
-groesse h      [m]     waehlbar    "Trägerhöhe"
-groesse b      [m]     waehlbar    "Gurtbreite"
-groesse t_w    [m]     waehlbar    "Stegdicke"
-groesse t_f    [m]     waehlbar    "Gurtdicke"
-groesse a      [m]     waehlbar    "Steifenabstand"
-groesse sig_y  [Pa]    waehlbar    "Streckgrenze"
-groesse n_R    [1]     waehlbar    "Zahl der Räder je Kopfträger"
-groesse D_R    [m]     waehlbar    "Raddurchmesser"
+groesse h      [m]   waehlbar  "Trägerhöhe"
+groesse b      [m]   waehlbar  "Gurtbreite"
+groesse t_w    [m]   waehlbar  "Stegdicke"
+groesse t_f    [m]   waehlbar  "Gurtdicke"
+groesse a      [m]   waehlbar  "Steifenabstand"
+groesse sig_y  [Pa]  waehlbar  "Streckgrenze"
+groesse n_R    [1]   waehlbar  "Zahl der Räder je Kopfträger"
+groesse D_R    [m]   waehlbar  "Raddurchmesser"
 
-groesse A        [m^2]  "Querschnittsfläche"
-groesse I        [m^4]  "Flächenmoment"
-groesse W        [m^3]  "Widerstandsmoment"
-groesse m_T      [kg]   "Trägermasse"
-groesse q        [N/m]  "Eigengewicht je Länge"
-groesse phi      [1]    "Dynamikbeiwert"
-groesse m_K      [kg]   "Katzmasse"
-groesse F        [N]    "Bemessungslast"
-groesse M        [N*m]  "Biegemoment"
-groesse sig      [Pa]   "Biegespannung"
-groesse eta_sig  [1]    "Auslastung Spannung"
-groesse f        [m]    "Durchbiegung"
-groesse eta_f    [1]    "Auslastung Durchbiegung"
-groesse sig_krit [Pa]   "Beulspannung"
-groesse eta_B    [1]    "Auslastung Beulen"
-groesse m_KT     [kg]   "Kopfträgermasse"
-groesse m_ges    [kg]   "Gesamtmasse"
-groesse R        [N]    "Radlast"
-groesse eta_R    [1]    "Auslastung Radlast"
-groesse eta_P    [1]    "Auslastung Radpressung"
-groesse H        [m]    "Bauhöhe"
-groesse eta_H    [1]    "Auslastung Bauhöhe"
-groesse K        [1]    "Kosten"
+groesse A         [m^2]  "Querschnittsfläche"
+groesse I         [m^4]  "Flächenmoment"
+groesse W         [m^3]  "Widerstandsmoment"
+groesse m_T       [kg]   "Trägermasse"
+groesse q         [N/m]  "Eigengewicht je Länge"
+groesse phi       [1]    "Dynamikbeiwert"
+groesse m_K       [kg]   "Katzmasse"
+groesse F         [N]    "Bemessungslast"
+groesse M         [N*m]  "Biegemoment"
+groesse sig       [Pa]   "Biegespannung"
+groesse eta_sig   [1]    "Auslastung Spannung"
+groesse f         [m]    "Durchbiegung"
+groesse eta_f     [1]    "Auslastung Durchbiegung"
+groesse sig_krit  [Pa]   "Beulspannung"
+groesse eta_B     [1]    "Auslastung Beulen"
+groesse m_KT      [kg]   "Kopfträgermasse"
+groesse m_ges     [kg]   "Gesamtmasse"
+groesse R         [N]    "Radlast"
+groesse eta_R     [1]    "Auslastung Radlast"
+groesse eta_P     [1]    "Auslastung Radpressung"
+groesse H         [m]    "Bauhöhe"
+groesse eta_H     [1]    "Auslastung Bauhöhe"
+groesse K         [1]    "Kosten"
 
 block Querschnittsflaeche:   A = 2*h*t_w + 2*b*t_f
 block Flaechenmoment:        waage I | h, t_w, b, t_f
 block Widerstandsmoment:     waage W | h, t_w, b, t_f
 block Traegermasse:          m_T = 7850*A*L
-block Eigengewicht:          staerke q * A^-1
+block Eigengewicht:          staerke q*A^-1
 block Dynamikbeiwert:        waage phi | v_h, HK
-block Katzmasse:             staerke m_K * Q^-0.75
+block Katzmasse:             staerke m_K*Q^-0.75
 block Bemessungslast:        waage F | Q, m_K, phi
 block Moment:                waage M | F, L, q
 block Spannung:              sig = M/W

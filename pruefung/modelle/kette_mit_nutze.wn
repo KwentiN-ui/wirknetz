@@ -3,12 +3,12 @@
 
 nutze "bibliothek/stufe.wn"
 
-groesse alpha   [1]    "Eingriffswinkel"
-groesse KA      [1]    "Anwendungsfaktor"
-groesse ZE      [1]    "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
-groesse sigHzul [MPa]  "Zulässige Flankenpressung"
-groesse x_max   [1]    "Größte zulässige Profilverschiebung"
-groesse n2      [1/s]  "Drehzahl der Zwischenwelle"
+groesse alpha    [1]    "Eingriffswinkel"
+groesse KA       [1]    "Anwendungsfaktor"
+groesse ZE       [1]    "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
+groesse sigHzul  [MPa]  "Zulässige Flankenpressung"
+groesse x_max    [1]    "Größte zulässige Profilverschiebung"
+groesse n2       [1/s]  "Drehzahl der Zwischenwelle"
 
 teil s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)
 teil s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)

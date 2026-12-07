@@ -1,8 +1,8 @@
 # Stufentabelle ohne "sonst": oberhalb der letzten Grenze trifft kein Fall zu.
-groesse q [1] "Last"
-groesse f [1] "Faktor"
-groesse g [1] "Folge"
+groesse q  [1]  "Last"
+groesse f  [1]  "Faktor"
+groesse g  [1]  "Folge"
 stufen F: f ueber q
-  bis 1: 2
-  bis 2: 3
+    bis 1: 2
+    bis 2: 3
 block Folge: g = f*q

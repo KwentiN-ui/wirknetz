@@ -5,61 +5,61 @@
 # E = 210e9 Pa, nu = 0.3, Sicherheit gamma = 1.5, Beulwert K0 = 23.9.
 # Radlast und Kopfträger hängen im Kreis voneinander ab (dort ein Fixpunkt, hier ein Netz).
 
-groesse Q      [kg]     abzudecken   "Nutzlast"
-groesse L      [m]      abzudecken   "Spannweite"
-groesse HK     [1]                   "Hubklassenbeiwert"
-groesse v_h    [m/s]    abzudecken   "Hubgeschwindigkeit"
-groesse R_zul  [N]                   "Zulässige Radlast"
-groesse sig_y  [Pa]                  "Streckgrenze"
-groesse h      [m]      waehlbar 0.3..3        "Trägerhöhe"
-groesse b      [m]      waehlbar 0.1..2        "Gurtbreite"
-groesse a      [m]      waehlbar               "Abstand der Beulsteifen"
-groesse t_w    [m]      waehlbar 0.001..0.1    "Stegdicke"
-groesse t_f    [m]      waehlbar 0.001..0.2    "Gurtdicke"
-groesse n_R    [1]      waehlbar               "Zahl der Räder je Seite (stetig gerechnet)"
+groesse Q      [kg]   abzudecken           "Nutzlast"
+groesse L      [m]    abzudecken           "Spannweite"
+groesse HK     [1]                         "Hubklassenbeiwert"
+groesse v_h    [m/s]  abzudecken           "Hubgeschwindigkeit"
+groesse R_zul  [N]                         "Zulässige Radlast"
+groesse sig_y  [Pa]                        "Streckgrenze"
+groesse h      [m]    waehlbar 0.3..3      "Trägerhöhe"
+groesse b      [m]    waehlbar 0.1..2      "Gurtbreite"
+groesse a      [m]    waehlbar             "Abstand der Beulsteifen"
+groesse t_w    [m]    waehlbar 0.001..0.1  "Stegdicke"
+groesse t_f    [m]    waehlbar 0.001..0.2  "Gurtdicke"
+groesse n_R    [1]    waehlbar             "Zahl der Räder je Seite (stetig gerechnet)"
 
-groesse A      [m^2]    "Querschnittsfläche"
-groesse I_w    [m^4]    "Flächenmoment der Stege"
-groesse I_f    [m^4]    "Flächenmoment der Gurte"
-groesse I      [m^4]    "Flächenmoment"
-groesse W      [m^3]    "Widerstandsmoment"
-groesse m_T    [kg]     "Trägermasse"
-groesse q      [N/m]    "Eigengewicht je Länge"
-groesse phi    [1]      "Hublastbeiwert"
-groesse m_K    [kg]     "Katzmasse"
-groesse F      [N]      "Radkraft der Katze"
-groesse M      [N*m]    "Biegemoment in Feldmitte"
-groesse sig    [Pa]     "Biegespannung"
-groesse f      [m]      "Durchbiegung unter Last"
-groesse k      [1]      "Beulwert"
-groesse sig_krit [Pa]   "Kritische Beulspannung des Stegs"
-groesse m_KT   [kg]     "Kopfträgermasse"
-groesse m_ges  [kg]     "Gesamtmasse"
-groesse R      [N]      "Radlast"
+groesse A         [m^2]  "Querschnittsfläche"
+groesse I_w       [m^4]  "Flächenmoment der Stege"
+groesse I_f       [m^4]  "Flächenmoment der Gurte"
+groesse I         [m^4]  "Flächenmoment"
+groesse W         [m^3]  "Widerstandsmoment"
+groesse m_T       [kg]   "Trägermasse"
+groesse q         [N/m]  "Eigengewicht je Länge"
+groesse phi       [1]    "Hublastbeiwert"
+groesse m_K       [kg]   "Katzmasse"
+groesse F         [N]    "Radkraft der Katze"
+groesse M         [N*m]  "Biegemoment in Feldmitte"
+groesse sig       [Pa]   "Biegespannung"
+groesse f         [m]    "Durchbiegung unter Last"
+groesse k         [1]    "Beulwert"
+groesse sig_krit  [Pa]   "Kritische Beulspannung des Stegs"
+groesse m_KT      [kg]   "Kopfträgermasse"
+groesse m_ges     [kg]   "Gesamtmasse"
+groesse R         [N]    "Radlast"
 
-block Flaeche:          A = 2*h*t_w + 2*b*t_f
-block Stege:            I_w = 2*t_w*h^3/12
-block Gurte:            I_f = 2*b*t_f*(h/2)^2
-block Flaechenmoment:   I = I_w + I_f
-block Widerstand:       W = I/(h/2)
-block Traegermasse:     m_T = 7850*A*L
-block Eigengewicht:     q = 7850*9.81*A
-block Hublast:          phi = HK*(1.1 + 0.34*v_h)
-block Katze:            m_K = 1000*(Q/1e4)^0.75
-block Radkraft:         F = phi*(Q + m_K)*9.81
-block Moment:           M = F*L/4 + q*L^2/8
-block Spannung:         sig = M/W
-block Biegelinie:       f = (Q + m_K)*9.81*L^3/(48*210e9*I)
-block Beulwert:         k = 23.9 + 4/(a/h)^2
-block Beulspannung:     sig_krit = k*pi^2*210e9/(12*(1 - 0.3^2))*(t_w/h)^2
-block Kopftraeger:      m_KT = 600*(R/60e3)^0.75
-block Gesamtmasse:      m_ges = m_T + m_K + m_KT
-block Radlast:          R = 0.6*9.81*(m_ges + Q)/n_R
+block Flaeche:        A = 2*h*t_w + 2*b*t_f
+block Stege:          I_w = 2*t_w*h^3/12
+block Gurte:          I_f = 2*b*t_f*(h/2)^2
+block Flaechenmoment: I = I_w + I_f
+block Widerstand:     W = I/(h/2)
+block Traegermasse:   m_T = 7850*A*L
+block Eigengewicht:   q = 7850*9.81*A
+block Hublast:        phi = HK*(1.1 + 0.34*v_h)
+block Katze:          m_K = 1000*(Q/1e4)^0.75
+block Radkraft:       F = phi*(Q + m_K)*9.81
+block Moment:         M = F*L/4 + q*L^2/8
+block Spannung:       sig = M/W
+block Biegelinie:     f = (Q + m_K)*9.81*L^3/(48*210e9*I)
+block Beulwert:       k = 23.9 + 4/(a/h)^2
+block Beulspannung:   sig_krit = k*pi^2*210e9/(12*(1 - 0.3^2))*(t_w/h)^2
+block Kopftraeger:    m_KT = 600*(R/60e3)^0.75
+block Gesamtmasse:    m_ges = m_T + m_K + m_KT
+block Radlast:        R = 0.6*9.81*(m_ges + Q)/n_R
 
-block Nachweis Spannung:      sig <= sig_y/1.5
-block Nachweis Durchbiegung:  f <= L/750
-block Nachweis Beulen:        sig <= sig_krit
-block Nachweis Radlast:       R <= R_zul
+block Nachweis Spannung:     sig <= sig_y/1.5
+block Nachweis Durchbiegung: f <= L/750
+block Nachweis Beulen:       sig <= sig_krit
+block Nachweis Radlast:      R <= R_zul
 
 # Wie BASE im Skript, aber mit einem Entwurf, der alle Nachweise erfüllt (dort ist die
 # Durchbiegung nicht ausgelegt und verletzt): Höhe 1.2 m, Stege 7.5 mm, Gurte 8 mm, zwei Räder.

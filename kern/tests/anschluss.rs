@@ -103,7 +103,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     let text = kette_mit_anschluessen();
     // Nur das Wort am Zeilenanfang ändert sich, der Rest bleibt zeichengenau.
     assert_eq!(text.replace("    anschluss ", "    groesse "), KETTE);
-    assert!(text.contains("    anschluss n      [1/s]   abzudecken  \"Drehzahl des Ritzels\"\n"));
+    assert!(text.contains("    anschluss n        [1/s]  abzudecken  \"Drehzahl des Ritzels\"\n"));
     let gelesen = lies_modell_alles(&text);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(

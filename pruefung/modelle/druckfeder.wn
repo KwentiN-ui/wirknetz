@@ -1,25 +1,25 @@
 # Schraubendruckfeder aus rundem Draht
-groesse F [N] abzudecken "Federkraft"
-groesse s [mm] abzudecken "Federweg"
-groesse d [mm] waehlbar "Drahtdurchmesser"
-groesse D [mm] waehlbar "Mittlerer Windungsdurchmesser"
-groesse n [1] waehlbar "Zahl der federnden Windungen"
-groesse G [N/mm^2] "Schubmodul"
-groesse R [N/mm] "Federrate"
-groesse w [1] "Wickelverhältnis"
-groesse k [1] "Spannungsbeiwert nach Bergsträsser"
-groesse tau [N/mm^2] "Schubspannung am Innenrand"
-groesse tau_zul [N/mm^2] "Zulässige Schubspannung"
-groesse L_0 [mm] waehlbar "Länge der unbelasteten Feder"
-groesse L_c [mm] "Blocklänge"
-groesse m [kg] "Masse des Drahts"
-block Federrate: R = G*d^4/(8*D^3*n)
-block Kraft: F = R*s
-block Wickelverhaeltnis: w = D/d
-block Beiwert: k = (w + 0.5)/(w - 0.75)
-block Spannung: tau = k*8*F*D/(pi*d^3)
-block Blocklaenge: L_c = (n + 2)*d
-block Masse: m = 7850*pi^2*d^2*D*(n+2)/4
+groesse F        [N]       abzudecken  "Federkraft"
+groesse s        [mm]      abzudecken  "Federweg"
+groesse d        [mm]      waehlbar    "Drahtdurchmesser"
+groesse D        [mm]      waehlbar    "Mittlerer Windungsdurchmesser"
+groesse n        [1]       waehlbar    "Zahl der federnden Windungen"
+groesse G        [N/mm^2]              "Schubmodul"
+groesse R        [N/mm]                "Federrate"
+groesse w        [1]                   "Wickelverhältnis"
+groesse k        [1]                   "Spannungsbeiwert nach Bergsträsser"
+groesse tau      [N/mm^2]              "Schubspannung am Innenrand"
+groesse tau_zul  [N/mm^2]              "Zulässige Schubspannung"
+groesse L_0      [mm]      waehlbar    "Länge der unbelasteten Feder"
+groesse L_c      [mm]                  "Blocklänge"
+groesse m        [kg]                  "Masse des Drahts"
+block Federrate:              R = G*d^4/(8*D^3*n)
+block Kraft:                  F = R*s
+block Wickelverhaeltnis:      w = D/d
+block Beiwert:                k = (w + 0.5)/(w - 0.75)
+block Spannung:               tau = k*8*F*D/(pi*d^3)
+block Blocklaenge:            L_c = (n + 2)*d
+block Masse:                  m = 7850*pi^2*d^2*D*(n + 2)/4
 block Nachweis Schubspannung: tau <= tau_zul
-block Nachweis Blocklaenge: L_c + s <= L_0
+block Nachweis Blocklaenge:   L_c + s <= L_0
 punkt Entwurf: F = 500, d = 4, D = 32, n = 6, G = 81500, tau_zul = 800, L_0 = 80
