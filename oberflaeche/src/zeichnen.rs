@@ -155,9 +155,14 @@ impl Bearbeiten {
 
     fn melde_mit(self, text: impl Into<String>, fehler: bool, vorschlaege: Vec<Folgevorschlag>) {
         let lang = !vorschlaege.is_empty();
-        let nr = self
+        // `try_`: Eine Antwort oder ein Zeitgeber kann nach einem Seitenwechsel kommen, wenn
+        // diese Werkbank schon abgebaut ist.
+        let Some(nr) = self
             .nachricht
-            .with_untracked(|n| n.as_ref().map_or(0, |n| n.nr.wrapping_add(1)));
+            .try_with_untracked(|n| n.as_ref().map_or(0, |n| n.nr.wrapping_add(1)))
+        else {
+            return;
+        };
         let _ = self.nachricht.try_set(Some(Nachricht {
             text: text.into(),
             fehler,
@@ -170,7 +175,9 @@ impl Bearbeiten {
             let nachricht = self.nachricht;
             set_timeout(
                 move || {
-                    if nachricht.with_untracked(|n| n.as_ref().is_some_and(|n| n.nr == nr)) {
+                    if nachricht.try_with_untracked(|n| n.as_ref().is_some_and(|n| n.nr == nr))
+                        == Some(true)
+                    {
                         let _ = nachricht.try_set(None);
                     }
                 },
@@ -381,7 +388,10 @@ impl Bearbeiten {
                 nur_vorschau: false,
             })
             .await;
-            let _ = self.laeuft.try_set(false);
+            // Die Seite kann inzwischen gewechselt haben (etwa „als Start“ nach Fragen).
+            if self.laeuft.try_set(false).is_some() {
+                return;
+            }
             match antwort {
                 Ok(Ok(Befehlsergebnis::Gespeichert {
                     stand,

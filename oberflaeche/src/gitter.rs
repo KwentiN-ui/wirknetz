@@ -22,6 +22,9 @@ use crate::zeichnen::Bearbeiten;
 #[derive(Clone, Copy)]
 pub(crate) struct PunktStart(pub(crate) RwSignal<Option<PunktName>>);
 
+/// Schlüssel der Adresse: Punkt, den die Frage beim Öffnen als Start übernimmt.
+pub(crate) const UEBERNEHMEN_SCHLUESSEL: &str = "uebernehmen";
+
 /// Eine Zahl, wie sie im Text steht, mit Dezimalkomma wie überall in der Oberfläche.
 fn anzeige(text: &str) -> String {
     let zahl = !text.is_empty()
@@ -109,6 +112,14 @@ pub(crate) fn Gitteransicht(datei: Memo<DateiPfad>, wahl: Memo<Option<Wahl>>) ->
         Some(Err(f)) => geladen.set(Some(Err(f.to_string()))),
         None => {}
     });
+    // Eine abgelehnte Eingabe bleibt nicht in der Zelle stehen: neu laden zeigt die Datei.
+    if let Some(b) = bearbeiten {
+        Effect::new(move |_| {
+            if b.nachricht.with(|n| n.as_ref().is_some_and(|n| n.fehler)) {
+                gitter.refetch();
+            }
+        });
+    }
     // Der Fokus überlebt das neue Laden nach einer Änderung (die Tabelle entsteht neu).
     let fokus = GitterFokus(StoredValue::new(None));
     let filter = RwSignal::new(String::new());
@@ -129,7 +140,13 @@ pub(crate) fn Gitteransicht(datei: Memo<DateiPfad>, wahl: Memo<Option<Wahl>>) ->
         ev.prevent_default();
     };
     view! {
-        <div class="gitter" data-gitter tabindex="-1" on:keydown=taste>
+        <div class="gitter" data-gitter tabindex="-1" on:keydown=taste
+            on:beforeinput=move |ev: leptos::ev::InputEvent| {
+                let art = ev.input_type();
+                if art == "historyUndo" || art == "historyRedo" {
+                    ev.prevent_default();
+                }
+            }>
             <div class="gitter-werkzeuge">
                 <input type="search" class="gitter-filter" data-gitter-filter placeholder="Zeilen filtern: Beschreibung, Zeichen, Einheit, Teil"
                     prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev))/>
@@ -180,7 +197,6 @@ fn Gittertabelle(
     let bearbeiten = use_context::<Bearbeiten>();
     let abfrage = use_query_map();
     let navigate = StoredValue::new(use_navigate());
-    let start = use_context::<PunktStart>();
     let vorwahl = use_context::<crate::werkbank::Vorwahlstand>();
     if let Some(k) = fokus.0.get_value() {
         request_animation_frame(move || fokus_auf(&k));
@@ -267,7 +283,7 @@ fn Gittertabelle(
                                         _ => {}
                                     }
                                 }
-                                on:blur=move |_| umbenennen.set(None)/>
+                                on:blur=move |_| { let _ = umbenennen.try_set(None); }/>
                         }.into_any()
                     } else {
                         let n = n1.clone();
@@ -275,11 +291,11 @@ fn Gittertabelle(
                     }}
                     <span class="gitter-punktknoepfe">
                         <button type="button" data-gitter-knopf="start" title="Diesen Punkt als Start der Frage nehmen: seine Eingänge werden bekannt (wie „Punkt übernehmen“)" on:click=move |_| {
-                            if let Some(s) = start {
-                                s.0.set(Some(PunktName::neu(&n3)));
-                            }
+                            // Über die Adresse: Aus Bauen entsteht die Werkbank neu.
                             let mut q = abfrage.get_untracked();
                             q.remove("ansicht");
+                            q.remove("element");
+                            q.insert(UEBERNEHMEN_SCHLUESSEL, n3.clone());
                             let ziel = werkbank_adresse(&datei.get_untracked(), &q, Vorwahl::Fragen);
                             navigate.with_value(|nav| nav(&ziel, NavigateOptions::default()));
                         }>"als Start"</button>
@@ -408,7 +424,7 @@ fn Gittertabelle(
                         view! {
                             <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb data-zelle=schluessel.clone() data-spalte=i
                                 title=if ausserhalb { "Außerhalb des Bereichs der Größe".to_owned() } else { titel_code.clone().unwrap_or_default() }
-                                value=alt.clone()
+                                prop:value=alt.clone()
                                 on:focus=move |_| fokus.0.set_value(Some(s_fokus.clone()))
                                 on:change=move |ev| {
                                     let neu = event_target_value(&ev).trim().to_owned();
@@ -438,6 +454,22 @@ fn Gittertabelle(
                                         "Escape" => {
                                             e.set_value(&alt);
                                             let _ = e.blur();
+                                        }
+                                        // Rückgängig gehört den Ständen, nie dem Feld: Das
+                                        // eigene Rückgängig des Browsers liefe an der Datei
+                                        // vorbei. Eine angefangene Eingabe nimmt es zuerst
+                                        // zurück.
+                                        "z" | "Z" | "y" if ev.ctrl_key() || ev.meta_key() => {
+                                            ev.prevent_default();
+                                            if e.value().trim() != alt {
+                                                e.set_value(&alt);
+                                            } else if let Some(b) = bearbeiten {
+                                                if ev.key() == "y" || ev.shift_key() {
+                                                    b.wiederholen();
+                                                } else {
+                                                    b.rueckgaengig();
+                                                }
+                                            }
                                         }
                                         _ => {}
                                     }
@@ -562,9 +594,11 @@ fn Gittertabelle(
     }
 }
 
-/// Ein gelöster Wert als Text für den Punkt: genau (kürzeste Schreibweise, die dieselbe Zahl
-/// ergibt), sehr kleine und große Werte mit Exponent.
+/// Ein gelöster Wert als Text für den Punkt: auf sechs gültige Stellen, sehr kleine und
+/// große Werte mit Exponent.
 fn wert_fuer_punkt(w: f64) -> String {
+    // Sechs gültige Stellen: mehr trägt keine Rechnung, und der Text bleibt lesbar.
+    let w: f64 = format!("{w:.5e}").parse().unwrap_or(w);
     if w == 0.0 || (1e-4..1e6).contains(&w.abs()) {
         format!("{w}")
     } else {
@@ -625,7 +659,7 @@ pub(crate) fn AlsPunktSpeichern() -> impl IntoView {
         let f = frage();
         name.set(
             f.start
-                .map_or_else(|| "Loesung".to_owned(), |s| s.to_string()),
+                .map_or_else(|| "Lösung".to_owned(), |s| s.to_string()),
         );
         rueckfrage.set(false);
         offen.set(true);
@@ -660,7 +694,11 @@ pub(crate) fn AlsPunktSpeichern() -> impl IntoView {
                 wahlen,
                 ersetzen,
             },
-            "Als Punkt gespeichert; er steht im Reiter „Punkte“ (Strg+Z holt es zurück)",
+            if ersetzen {
+                "Punkt überschrieben; Werte, die die Frage nicht nennt, bleiben stehen"
+            } else {
+                "Als Punkt gespeichert; er steht im Reiter „Punkte“"
+            },
         );
         offen.set(false);
         rueckfrage.set(false);

@@ -2128,7 +2128,13 @@ impl Bestand {
                 groessen.push(groesse_angaben(g, Herkunft::direkt(g.name())));
             }
         }
+        let fragen = if anfrage.unter.is_none() {
+            self.fragen_von(&anfrage.datei, datei, modell)
+        } else {
+            Vec::new()
+        };
         Ok(Dateiuebersicht {
+            fragen,
             bausteine: hier
                 .iter()
                 .map(|b| BausteinEintrag {

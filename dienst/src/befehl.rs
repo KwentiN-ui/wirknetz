@@ -77,6 +77,7 @@ fn element(wahl: &str) -> Option<(Elementart, &str)> {
         "teil" => Elementart::Teil,
         "baustein" => Elementart::Baustein,
         "punkt" => Elementart::Punkt,
+        "frage" => Elementart::Frage,
         _ => return None,
     };
     Some((art, name))
@@ -518,7 +519,7 @@ fn eins(
                 .map(|(p, t)| (p.als_str().to_owned(), (*t).to_owned()))
                 .collect();
             let umbenannt = wirknetz_kern::umbenennen::benenne_um(&alle, &auskunft.ziel, neu)
-                .map_err(|f| abgelehnt(format!("Umbenennen geht nicht: {f}")))?;
+                .map_err(|f| abgelehnt(f.to_string().trim_end_matches([';', ' ']).to_owned()))?;
             let mut neue = Vec::new();
             for d in umbenannt.dateien {
                 let pfad = DateiPfad::neu(&d.pfad).map_err(|f| abgelehnt(f.to_string()))?;
@@ -1001,13 +1002,26 @@ fn eins(
             };
             let entwurf = Entwurf::Punkt {
                 name: name.clone(),
-                werte,
+                werte: werte.clone(),
                 wahlen: wahlen.clone(),
             };
             match bestehend.filter(|_| *ersetzen) {
-                Some(p) => {
-                    let text = format!("{}{}", einzug(&q, p), entwurf.text());
-                    q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
+                Some(_) => {
+                    // Überschreiben setzt die genannten Werte und Wahlen; was der Punkt
+                    // sonst nennt (etwa eine Größe, die die Frage nicht kennt), bleibt.
+                    let liste: Vec<Punktaenderung<'_>> = werte
+                        .iter()
+                        .map(|(g, w)| Punktaenderung::Wert {
+                            groesse: g,
+                            wert: w,
+                        })
+                        .chain(wahlen.iter().map(|(a, z)| Punktaenderung::Wahl {
+                            auswahl: a,
+                            zeile: z,
+                        }))
+                        .collect();
+                    q.setze_punktwerte(&name, &liste)
+                        .map_err(|f| aus_kern(&f))?;
                 }
                 None => {
                     q.fuege_entwurf_ein(None, &entwurf, None)
@@ -1015,6 +1029,46 @@ fn eins(
                 }
             }
             Ok(einzeln(q, None))
+        }
+        Befehl::FrageSpeichern {
+            name,
+            beschreibung,
+            abfrage,
+            ersetzen,
+        } => {
+            if im_baustein {
+                return Err(abgelehnt(
+                    "Fragen stehen auf der obersten Ebene einer Datei.",
+                ));
+            }
+            let wunsch = name.trim();
+            if wunsch.is_empty() {
+                return Err(abgelehnt("Die Frage braucht einen Namen."));
+            }
+            if q.finde(Elementart::Frage, wunsch, None).is_some() && !*ersetzen {
+                return Err(abgelehnt(format!("Eine Frage „{wunsch}“ gibt es schon.")));
+            }
+            let entwurf = crate::gespeichert::entwurf_aus(wunsch, beschreibung, abfrage);
+            q.setze_frage(&entwurf).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("frage:{wunsch}"))))
+        }
+        Befehl::Ersetzen {
+            zeile,
+            spalte,
+            laenge,
+            alt,
+            neu,
+        } => {
+            let neu_text =
+                crate::gespeichert::ersetze_stelle(text, *zeile, *spalte, *laenge, alt, neu)
+                    .ok_or_else(|| abgelehnt(format!("An der Stelle steht nicht mehr „{alt}“.")))?;
+            Ok(Ausgefuehrt {
+                texte: vec![(datei.clone(), neu_text)],
+                waehle: None,
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            })
         }
         Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
         Befehl::Zuruecksetzen(liste) => {

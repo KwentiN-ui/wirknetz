@@ -152,6 +152,18 @@ mod endpunkte {
         im_dienst(move |b| b.punktgitter(&anfrage)).await
     }
 
+    /// Die gespeicherten Fragen einer Datei (Scheibe 4, Teil C).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn fragen_holen(
+        anfrage: protokoll::FragenAnfrage,
+    ) -> Result<Result<Vec<protokoll::GespeicherteFrage>, protokoll::EbenenFehler>, ServerFnError>
+    {
+        im_dienst(move |b| b.gespeicherte_fragen(&anfrage)).await
+    }
+
     /// Finder (Strg+K): Elemente aller Ebenen, Bausteine und Dateien zu einem Suchtext.
     ///
     /// # Errors

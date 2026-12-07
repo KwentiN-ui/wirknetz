@@ -156,9 +156,17 @@ impl Fragestand {
 
         // Angaben zu den Größen der Adresse werden nur beim Öffnen des Modells geladen;
         // danach führt die Seite die Tabelle selbst.
+        // Eine gespeicherte Frage öffnen baut die Tabelle neu, sobald die Adresse sie trägt.
+        let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
         let stand = Resource::new(
-            move || (modell.get(), aktiv.get()),
-            move |(_, aktiv)| async move {
+            move || {
+                (
+                    modell.get(),
+                    aktiv.get(),
+                    frage_neu.map(|n| n.zaehler.get()),
+                )
+            },
+            move |(_, aktiv, _)| async move {
                 if aktiv {
                     Some(api::arbeitsstand(frage.get_untracked()).await)
                 } else {
@@ -210,6 +218,13 @@ impl Fragestand {
         );
         provide_context(VerlaufStand { wahl, ergebnis });
         let bestes = aufklappbares_bereitstellen(frage, abfrage, antwort);
+        if let Some(neu) = frage_neu {
+            Effect::new(move |_| {
+                frage.track();
+                bestes.vorgabe.track();
+                neu.adresse_geaendert();
+            });
+        }
         let bild = bild_ressource(gefragt, abfrage);
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
@@ -291,6 +306,7 @@ pub(crate) fn FrageTabelle() -> impl IntoView {
     } = stand;
     let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
     view! {
+        <crate::gespeichert::FrageKopf/>
         {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
         <Suspense fallback=|| view! { <p>"Lade …"</p> }>
             {move || Suspend::new(async move {
@@ -716,6 +732,32 @@ fn FrageBereich(
     // denn das Gitter hat sie womöglich eben geändert.
     if let Some(ps) = use_context::<crate::gitter::PunktStart>() {
         let modell = modell.clone();
+        // Das Gitter schreibt den Punkt als `uebernehmen=Name` in die Adresse: Der Wechsel
+        // aus Bauen baut die Werkbank neu, ein Signal überlebte ihn nicht.
+        {
+            let abfrage = use_query_map();
+            let navigate = use_navigate();
+            let ort = leptos_router::hooks::use_location();
+            Effect::new(move |_| {
+                let Some(name) = abfrage.with(|q| {
+                    q.get_str(crate::gitter::UEBERNEHMEN_SCHLUESSEL)
+                        .map(ToOwned::to_owned)
+                }) else {
+                    return;
+                };
+                let mut q = abfrage.get_untracked();
+                q.remove(crate::gitter::UEBERNEHMEN_SCHLUESSEL);
+                navigate(
+                    &format!("{}{}", ort.pathname.get_untracked(), q.to_query_string()),
+                    NavigateOptions {
+                        replace: true,
+                        scroll: false,
+                        ..NavigateOptions::default()
+                    },
+                );
+                ps.0.set(Some(protokoll::PunktName::neu(&name)));
+            });
+        }
         Effect::new(move |_| {
             let Some(name) = ps.0.get() else {
                 return;

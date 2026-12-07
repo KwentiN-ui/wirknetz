@@ -755,6 +755,9 @@ pub struct Dateiuebersicht {
     /// Die Größen der Datei (oberste Ebene und ihre Bausteine) mit Beschreibung, Einheit und
     /// Art, je Name einmal, für Hinweise beim Überfahren im Code.
     pub groessen: Vec<GroesseInfo>,
+    /// Die gespeicherten Fragen der Datei (nur ohne [`UebersichtAnfrage::unter`]).
+    #[serde(default)]
+    pub fragen: Vec<crate::GespeicherteFrage>,
 }
 
 #[cfg(test)]
@@ -1033,6 +1036,7 @@ mod tests {
             });
         }
         hin_und_zurueck(&Dateiuebersicht {
+            fragen: Vec::new(),
             bausteine: vec![BausteinEintrag {
                 name: BausteinName::neu("Stufe"),
                 zeilen: Zeilen {

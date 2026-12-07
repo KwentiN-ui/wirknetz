@@ -120,6 +120,7 @@ impl Bestand {
                     }
                     Bedeutung::Baustein => format!("Baustein {}", n.name),
                     Bedeutung::Punkt => format!("Punkt {}", n.name),
+                    Bedeutung::Frage => format!("Frage {}", n.name),
                     Bedeutung::Datenreihe => format!("Datenreihe {}", n.name),
                     Bedeutung::Datei => format!("Datei {}", n.name),
                 };
@@ -132,8 +133,8 @@ impl Bestand {
         }
     }
 
-    /// Korrekturen zu den eigenen Fehlern des Texts: je Meldung, was sie behebt, als ganzer
-    /// Text danach.
+    /// Korrekturen zu den eigenen Fehlern des Texts und zu Hinweisen mit Vorschlag (Namen in
+    /// gespeicherten Fragen): je Meldung, was sie behebt, als ganzer Text danach.
     #[must_use]
     pub fn editor_korrekturen(&self, anfrage: &PruefAnfrage) -> Vec<Editorkorrektur> {
         let texte = self.texte();
@@ -154,11 +155,38 @@ impl Bestand {
                     && f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
             })
             .collect();
-        if eigene.is_empty() {
+        // Hinweise mit Vorschlägen: Namen in gespeicherten Fragen.
+        let hinweise: Vec<_> = gelesen
+            .hinweise
+            .iter()
+            .filter(|h| {
+                matches!(h.ursache, wirknetz_kern::bild::Hinweisursache::Frage { .. })
+                    && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+            })
+            .collect();
+        if eigene.is_empty() && hinweise.is_empty() {
             return Vec::new();
         }
         let verzeichnis = Verzeichnis::neu(anfrage.datei.als_str(), &anfrage.text, &wurzel);
         let mut liste = Vec::new();
+        for h in hinweise {
+            for k in verzeichnis
+                .korrekturen_zu_hinweis(h, &wurzel)
+                .into_iter()
+                .take(KORREKTUREN_JE_MELDUNG)
+            {
+                let Some((titel, text)) = anwenden(&anfrage.text, &k, &neben) else {
+                    continue;
+                };
+                liste.push(Editorkorrektur {
+                    zeile: h.stelle.zeile,
+                    spalte: h.stelle.spalte,
+                    laenge: h.stelle.laenge,
+                    titel,
+                    text,
+                });
+            }
+        }
         for f in eigene {
             for k in verzeichnis
                 .korrekturen(f, &wurzel)
@@ -196,6 +224,7 @@ fn vorschlagsart(art: Vorschlagsart) -> &'static str {
         Vorschlagsart::Datei => "Datei",
         Vorschlagsart::Einheit => "Einheit",
         Vorschlagsart::Datenreihe => "Datenreihe",
+        Vorschlagsart::Punkt => "Punkt",
     }
 }
 

@@ -232,6 +232,33 @@ pub enum Befehl {
         /// Einen gleichnamigen Punkt überschreiben.
         ersetzen: bool,
     },
+    /// Eine Frage als Abschnitt `frage` speichern (Scheibe 4, Teil C). Ohne `ersetzen`
+    /// lehnt der Dienst einen vergebenen Namen ab; mit `ersetzen` tritt die Frage an die
+    /// Stelle der gleichnamigen. Nur auf der obersten Ebene.
+    FrageSpeichern {
+        /// Name, ein Wort.
+        name: String,
+        /// Beschreibung; leer: keine.
+        beschreibung: String,
+        /// Die Paare der Adresse, die die Frage stellen (Frage und Vorgabe der Suche).
+        abfrage: Vec<(String, String)>,
+        /// Eine gleichnamige Frage überschreiben.
+        ersetzen: bool,
+    },
+    /// Eine Stelle der Datei ersetzen, wenn dort noch `alt` steht (ein Vorschlag des
+    /// Kerns, etwa zu einer gespeicherten Frage).
+    Ersetzen {
+        /// Zeile, ab 1.
+        zeile: usize,
+        /// Spalte in Zeichen, ab 1.
+        spalte: usize,
+        /// Länge in Zeichen.
+        laenge: usize,
+        /// Was dort stehen muss.
+        alt: String,
+        /// Was hin soll.
+        neu: String,
+    },
     /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
     Mehrere(Vec<Befehl>),

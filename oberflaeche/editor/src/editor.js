@@ -412,7 +412,8 @@ function erzeuge(gast) {
     letzteMeldungen = JSON.parse(e.detail);
     zeigeMeldungen([]);
     const datei = gast.dataset.datei;
-    if (!datei || !letzteMeldungen.some((m) => m.art === "eigen")) return;
+    // Auch Hinweise können Vorschläge haben (etwa ein Name in einer gespeicherten Frage).
+    if (!datei || !letzteMeldungen.some((m) => m.art === "eigen" || m.art === "hinweis")) return;
     const nr = ++korrekturNr;
     const text = view.state.sliceDoc();
     const korrekturen = await frageServer("editor_korrekturen", { datei, text });

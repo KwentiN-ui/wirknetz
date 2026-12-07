@@ -612,6 +612,7 @@ fn Werkbank(
     let vorwahl = Memo::new(move |_| abfrage.with(|q| Vorwahl::aus_abfrage(q, standard)));
     let vorwahlstand = Vorwahlstand(vorwahl);
     provide_context(vorwahlstand);
+    provide_context(crate::gespeichert::FrageNeu::neu());
     Fragestand::bereitstellen(
         Memo::new(move |_| datei.get().modell()),
         Memo::new(move |_| vorwahl.get() == Vorwahl::Fragen),

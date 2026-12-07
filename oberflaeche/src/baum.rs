@@ -209,7 +209,12 @@ fn Inhalt(datei: DateiPfad, uebersicht: Dateiuebersicht) -> impl IntoView {
         .into_iter()
         .map(|t| view! { <Teilknoten datei=datei.clone() teil=t/> })
         .collect_view();
-    view! { <ul role="group">{bausteine}{teile}</ul> }
+    let fragen = uebersicht
+        .fragen
+        .into_iter()
+        .map(|f| view! { <crate::gespeichert::Frageknoten datei=datei.clone() frage=f/> })
+        .collect_view();
+    view! { <ul role="group">{fragen}{bausteine}{teile}</ul> }
 }
 
 #[component]

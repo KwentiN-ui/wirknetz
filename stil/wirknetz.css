@@ -829,3 +829,37 @@ button.chip { cursor: pointer; }
 .als-punkt-feld { display: inline-flex; gap: 0.25rem; align-items: center; font-size: 0.85rem; }
 .als-punkt-feld input { width: 9rem; }
 .als-punkt-rueckfrage { color: var(--fehler, #b3261e); }
+
+/* Gespeicherte Fragen (Scheibe 4, Teil C) */
+.baum-frage .baum-zeile a { flex-shrink: 0; }
+.baum-frage.nicht-stellbar .baum-zeile a { color: var(--fehler); }
+.baum-frage .baum-knoepfe { margin-left: auto; display: none; gap: 0.2rem; }
+.baum-frage:hover .baum-knoepfe, .baum-frage:focus-within .baum-knoepfe { display: inline-flex; }
+.baum-frage .baum-knoepfe button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; color: #666; }
+.baum-umbenennen { font: inherit; width: 10rem; }
+.marke { color: var(--fehler); }
+.gespeichert { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.5rem; }
+.gespeichert:empty { display: none; }
+.gespeichert-offen { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; font-size: 0.9rem; padding: 0.25rem 0.4rem; background: #f6f7f9; border-radius: 3px; }
+.gespeichert-offen.nicht-stellbar { background: #fdf3f4; }
+.gespeichert-offen .geaendert { color: #8a5a00; background: #fff4d6; border-radius: 3px; padding: 0 0.35rem; font-size: 0.8rem; }
+.gespeichert-offen button, .frage-speichern-form button, .frage-speichern, .frage-hindernisse button.korrektur { font-size: 0.8rem; }
+.frage-speichern { align-self: flex-start; }
+.frage-speichern-form { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.frage-speichern-form input[data-frage-name] { width: 9rem; }
+.frage-speichern-form input[data-frage-beschreibung] { flex: 1 1 12rem; min-width: 8rem; }
+.frage-speichern-form .rueckfrage { font-size: 0.85rem; color: #8a5a00; }
+.frage-hindernisse { flex-basis: 100%; font-size: 0.85rem; }
+.frage-hindernisse p { margin: 0 0 0.2rem; }
+.frage-hindernisse ul { margin: 0; padding-left: 1.1rem; }
+.frage-hindernisse button.korrektur { margin-left: 0.4rem; }
+.frage-einstieg { border: 1px solid #dde3ea; border-radius: 4px; padding: 0.4rem 0.6rem; }
+.frage-einstieg .einstieg-titel { margin: 0 0 0.3rem; font-weight: 600; }
+.frage-einstieg ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.frage-einstieg li.nicht-stellbar button { color: var(--fehler); }
+.frage-einstieg p.rest { margin: 0.3rem 0 0; font-size: 0.85rem; }
+.gespeichert-nachricht { margin: 0; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.2rem 0.5rem; font-size: 0.85rem; }
+.gespeichert-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.gespeichert-nachricht button { border: none; background: none; cursor: pointer; }
+.gitter-werkzeuge .werkzeug-stand { font-size: 0.8rem; color: var(--leise); visibility: hidden; min-width: 5.5em; }
+.gitter-werkzeuge .werkzeug-stand.sichtbar { visibility: visible; }

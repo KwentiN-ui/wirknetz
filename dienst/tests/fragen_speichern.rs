@@ -1,0 +1,213 @@
+//! Gespeicherte Fragen (GUI Scheibe 4, Teil C): Vertrag zwischen Oberfläche, Dienst und
+//! Kern. Was die Oberfläche als Adresse speichert, kommt als dieselbe Frage zurück; eine
+//! nicht stellbare Frage sagt, was fehlt, und ihr Vorschlag behebt es.
+#![expect(
+    clippy::unwrap_used,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use dienst::{Ordner, Quelle};
+use protokoll::{
+    Befehl, BefehlAnfrage, Befehlsergebnis, DateiPfad, Ebenenwahl, FragenAnfrage,
+    GespeicherteFrage, ModellName, Suchvorgabe,
+};
+
+fn p(t: &str) -> DateiPfad {
+    DateiPfad::neu(t).unwrap()
+}
+
+const MODELL: &str = "groesse F [N] 1..1000 \"Kraft\"
+groesse A [mm^2] 1..100 \"Fläche\"
+groesse sig [MPa] \"Spannung\"
+groesse sig_zul [MPa] \"zulässig\"
+
+block Spannung: sig = F/A
+block Halt: sig <= sig_zul
+
+punkt Entwurf: F = 500, A = 10
+
+frage Alt \"kaputt\"
+    bekannt Fx = 3, A = 2
+    gesucht sig
+ende
+";
+
+#[derive(Clone, Default)]
+struct Speicher(std::sync::Arc<std::sync::Mutex<String>>);
+
+impl dienst::Ablage for Speicher {
+    fn schreibe(&self, _: &DateiPfad, text: &str) -> std::io::Result<()> {
+        text.clone_into(&mut self.0.lock().unwrap());
+        Ok(())
+    }
+    fn lege_an(&self, p: &DateiPfad, text: &str) -> std::io::Result<()> {
+        self.schreibe(p, text)
+    }
+}
+
+fn ordner() -> Ordner {
+    Ordner::neu(
+        [(p("m.wn"), Quelle::Text(MODELL.to_owned()))],
+        Box::new(Speicher::default()),
+    )
+}
+
+fn fragen(ord: &Ordner) -> Vec<GespeicherteFrage> {
+    ord.bestand()
+        .gespeicherte_fragen(&FragenAnfrage { datei: p("m.wn") })
+        .unwrap()
+}
+
+fn paare(liste: &[(&str, &str)]) -> Vec<(String, String)> {
+    liste
+        .iter()
+        .map(|(k, w)| ((*k).to_owned(), (*w).to_owned()))
+        .collect()
+}
+
+fn gespeichert(b: &Befehlsergebnis) -> bool {
+    matches!(b, Befehlsergebnis::Gespeichert { .. })
+}
+
+fn befehl(ord: &Ordner, b: Befehl) -> Befehlsergebnis {
+    ord.befehl(&BefehlAnfrage {
+        datei: p("m.wn"),
+        ebene: Ebenenwahl::Oberste,
+        stand: ord.stand(),
+        befehl: b,
+        nur_vorschau: false,
+    })
+    .unwrap()
+}
+
+fn text(ord: &Ordner) -> String {
+    ord.bestand()
+        .text(&protokoll::TextAnfrage { datei: p("m.wn") })
+        .unwrap()
+        .text
+}
+
+#[test]
+fn gespeicherte_frage_kommt_als_dieselbe_adresse_zurueck() {
+    let ord = ordner();
+    let adresse = paare(&[
+        ("bekannt", "F:2,5e2"),
+        ("bekannt", "A:10"),
+        ("bekannt", "sig_zul:30"),
+        ("frei", "sig"),
+        ("gesucht", "sig"),
+        ("nachweis", "Halt"),
+        ("start", "Entwurf"),
+        ("ziel", "sig:kleinstes"),
+        ("variiert", "A:2..50"),
+    ]);
+    let b = befehl(
+        &ord,
+        Befehl::FrageSpeichern {
+            name: "Analyse".to_owned(),
+            beschreibung: "Spannung im Entwurf".to_owned(),
+            abfrage: adresse.clone(),
+            ersetzen: false,
+        },
+    );
+    assert!(gespeichert(&b), "{b:?}");
+    let t = text(&ord);
+    assert!(t.contains("frage Analyse \"Spannung im Entwurf\""), "{t}");
+    assert!(t.contains("F = 2.5e2"), "Dezimalpunkt im Text: {t}");
+    let liste = fragen(&ord);
+    let namen: Vec<&str> = liste.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(namen, ["Alt", "Analyse"]);
+    let analyse = &liste[1];
+    assert!(analyse.stellbar, "{analyse:?}");
+    assert_eq!(analyse.beschreibung.as_deref(), Some("Spannung im Entwurf"));
+    let modell = ModellName::neu("m");
+    let roh = || adresse.iter().map(|(k, w)| (k.as_str(), w.as_str()));
+    let frage = protokoll::Frage::aus_abfrage(modell.clone(), roh());
+    let vorgabe = Suchvorgabe::aus_abfrage(roh());
+    assert!(
+        analyse.gleich(&modell, &frage, &vorgabe),
+        "zurück: {:?}",
+        analyse.abfrage
+    );
+    // Eine andere Zahl ist eine andere Frage.
+    let mut anders = frage.clone();
+    anders.groessen[1].rolle = protokoll::Rolle::Bekannt("11".to_owned());
+    assert!(!analyse.gleich(&modell, &anders, &vorgabe));
+}
+
+#[test]
+fn vergebener_name_nur_mit_ersetzen() {
+    let ord = ordner();
+    let neu = |ersetzen, gesucht: &str| Befehl::FrageSpeichern {
+        name: "Alt".to_owned(),
+        beschreibung: String::new(),
+        abfrage: paare(&[
+            ("bekannt", "F:100"),
+            ("bekannt", "A:4"),
+            ("gesucht", gesucht),
+        ]),
+        ersetzen,
+    };
+    let b = befehl(&ord, neu(false, "sig"));
+    assert!(
+        matches!(b, Befehlsergebnis::Abgelehnt { .. }),
+        "ohne ersetzen abgelehnt: {b:?}"
+    );
+    let b = befehl(&ord, neu(true, "sig"));
+    assert!(gespeichert(&b), "{b:?}");
+    let liste = fragen(&ord);
+    assert_eq!(liste.len(), 1);
+    assert!(liste[0].stellbar, "ersetzt die kaputte: {:?}", liste[0]);
+    assert!(!text(&ord).contains("Fx"));
+}
+
+#[test]
+fn nicht_stellbar_mit_vorschlag_und_entfernen() {
+    let ord = ordner();
+    let alt = fragen(&ord).remove(0);
+    assert!(!alt.stellbar);
+    let h = &alt.hindernisse[0];
+    assert!(h.text.contains("Fx"), "{h:?}");
+    let k = h
+        .korrekturen
+        .iter()
+        .find(|k| k.neu == "F")
+        .unwrap_or_else(|| panic!("Vorschlag F fehlt: {h:?}"));
+    let b = befehl(
+        &ord,
+        Befehl::Ersetzen {
+            zeile: k.zeile,
+            spalte: k.spalte,
+            laenge: k.laenge,
+            alt: k.alt.clone(),
+            neu: k.neu.clone(),
+        },
+    );
+    assert!(gespeichert(&b), "{b:?}");
+    assert!(fragen(&ord)[0].stellbar, "{}", text(&ord));
+    // Ein zweites Mal steht dort nicht mehr „Fx“.
+    let b = befehl(
+        &ord,
+        Befehl::Ersetzen {
+            zeile: k.zeile,
+            spalte: k.spalte,
+            laenge: k.laenge,
+            alt: k.alt.clone(),
+            neu: k.neu.clone(),
+        },
+    );
+    assert!(matches!(b, Befehlsergebnis::Abgelehnt { .. }), "{b:?}");
+    let b = befehl(
+        &ord,
+        Befehl::Umbenennen {
+            element: "frage:Alt".to_owned(),
+            neu: "Neu".to_owned(),
+        },
+    );
+    assert!(gespeichert(&b), "{b:?}");
+    assert_eq!(fragen(&ord)[0].name, "Neu");
+    let b = befehl(&ord, Befehl::Entfernen(vec!["frage:Neu".to_owned()]));
+    assert!(gespeichert(&b), "{b:?}");
+    assert!(fragen(&ord).is_empty());
+    assert!(!text(&ord).contains("frage"), "{}", text(&ord));
+}
