@@ -141,7 +141,9 @@ use crate::modell::{
     Wertemenge, Zeilenwahl, Zelle,
 };
 use crate::symbol::{SymbolFehler, lies_symbol};
-use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, Stelle, umfasst};
+use crate::textstelle::{
+    Datei, Element, Fundort, Karten, Punkteintrag, Punktpaar, Spanne, Stelle, umfasst,
+};
 
 /// Seite einer Gleichung oder Ungleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1246,8 +1248,20 @@ fn lies_bereich(
                 }
             }
             "punkt" => {
-                if let Some((nummer, name)) = sammler.element(zeile, lies_punkt(rest, bauer))? {
+                if let Some((nummer, name, paare)) =
+                    sammler.element(zeile, lies_punkt(rest, bauer))?
+                {
                     bauer.fundort(Element::Punkt(nummer), einzeln(sammler, name));
+                    let paare = paare
+                        .into_iter()
+                        .map(|(eintrag, [paar, name, wert])| Punktpaar {
+                            eintrag,
+                            paar: sammler.karten.stelle(paar),
+                            name: sammler.karten.stelle(name),
+                            wert: sammler.karten.stelle(wert),
+                        })
+                        .collect();
+                    bauer.punktpaare(nummer, paare);
                 }
             }
             "daten" => {
@@ -2359,11 +2373,18 @@ fn lies_block<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(BlockId, &'
     Ok((id, name))
 }
 
-/// Liest einen Punkt; gibt seinen Platz unter den Punkten und seinen Namen.
-fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a str), Roh<'a>> {
+/// Ein Paar eines Punkts beim Lesen: was es setzt und seine Stücke (Paar, Name, Wert).
+type RohPunktpaar<'a> = (Punkteintrag, [&'a str; 3]);
+
+/// Ein gelesener Punkt: sein Platz unter den Punkten, sein Name und seine Paare.
+type RohPunkt<'a> = (usize, &'a str, Vec<RohPunktpaar<'a>>);
+
+/// Liest einen Punkt; gibt seinen Platz unter den Punkten, seinen Namen und seine Paare.
+fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>, Roh<'a>> {
     let (name, text) = name_und_rest(rest).an(rest)?;
     let mut werte = Vec::new();
     let mut wahlen = Vec::new();
+    let mut paare = Vec::new();
     for eintrag in eintraege(text) {
         let unlesbar = || {
             roh(
@@ -2389,6 +2410,7 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
                     )
                 })?;
             wahlen.push((auswahl, zeile));
+            paare.push((Punkteintrag::Wahl(auswahl), [eintrag, groesse, wert]));
             continue;
         }
         let zahl: f64 = wert.parse().map_err(|_| {
@@ -2408,6 +2430,7 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
             )
         })?;
         werte.push((id, zahl));
+        paare.push((Punkteintrag::Wert(id), [eintrag, groesse, wert]));
     }
     bauer.punkt_mit_wahlen(name, werte, wahlen).map_err(|f| {
         let stueck = match &f {
@@ -2416,7 +2439,7 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
         };
         roh(stueck.unwrap_or(name), f)
     })?;
-    Ok((bauer.punktzahl().saturating_sub(1), name))
+    Ok((bauer.punktzahl().saturating_sub(1), name, paare))
 }
 
 fn lies_daten<'a>(

@@ -42,6 +42,9 @@
 //! einer Auswahl einen Baustein, [`Quelltext::loese_auf`] löst ein Teil wieder auf; beide
 //! geben den neuen Stand zurück, statt den Quelltext zu ändern.
 //!
+//! Die Werte und Wahlen eines Punkts ändert [`Quelltext::setze_punktwerte`]; ein neuer
+//! Punkt ist ein Entwurf ([`crate::entwurf::Entwurf::Punkt`]).
+//!
 //! Für den Editor gibt der Quelltext dazu, ohne sich zu ändern: den kanonischen Text
 //! ([`Quelltext::formatiert`], [`crate::formatieren`]), die Gliederung der Datei
 //! ([`Quelltext::gliederung`], [`crate::gliederung`]) und das Verzeichnis seiner Namen mit
@@ -64,10 +67,12 @@ use crate::textstelle::{Datei, Stelle};
 
 mod entwurf;
 mod lage;
+mod punkte;
 mod symbol;
 mod teile;
 mod umbau;
 pub use lage::Lagewunsch;
+pub use punkte::Punktaenderung;
 pub use symbol::Reihung;
 pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
 pub use umbau::{
@@ -303,6 +308,46 @@ pub enum Aenderungsfehler {
         /// Die Nummer der Form.
         nummer: usize,
     },
+    /// Ein Entwurf, der nicht im Bild liegt (ein Punkt), soll eine Lage bekommen.
+    OhneLage {
+        /// Name des Elements.
+        name: String,
+    },
+    /// Die Zeile des Punkts ist nicht lesbar (Doppelpunkt fehlt oder ein Eintrag ist kein
+    /// Paar `name = wert`); sie wird im Text berichtigt.
+    PunktUnlesbar {
+        /// Name des Punkts.
+        name: String,
+    },
+    /// Ein Punkt soll für eine Auswahl eine Zahl oder für eine Größe eine Zeile bekommen.
+    FalscherPunkteintrag {
+        /// Der Name der Größe oder Auswahl.
+        name: String,
+        /// Ob der Name eine Auswahl (oder ein Katalog) ist; sonst ist er eine Größe.
+        ist_auswahl: bool,
+    },
+    /// Der Wert für eine Größe eines Punkts ist keine endliche Zahl.
+    KeineZahl {
+        /// Die Größe.
+        groesse: String,
+        /// Der Wert, wie er übergeben wurde.
+        wert: String,
+    },
+    /// Die Auswahl hat keine Zeile dieses Namens.
+    KeineZeile {
+        /// Die Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+    },
+    /// Der Punkt hat keinen Wert und keine Wahl für diesen Namen; es gibt nichts zu
+    /// entfernen.
+    KeinPunktwert {
+        /// Name des Punkts.
+        punkt: String,
+        /// Die Größe oder Auswahl.
+        name: String,
+    },
 }
 
 impl fmt::Display for Aenderungsfehler {
@@ -358,6 +403,30 @@ impl fmt::Display for Aenderungsfehler {
                 f,
                 "die Form {nummer} verließe das Feld des Symbols (-100 bis 100)"
             ),
+            Self::OhneLage { name } => write!(f, "\"{name}\" liegt nicht im Bild"),
+            Self::PunktUnlesbar { name } => {
+                write!(f, "die Zeile des Punkts \"{name}\" ist nicht lesbar")
+            }
+            Self::FalscherPunkteintrag {
+                name,
+                ist_auswahl: true,
+            } => write!(
+                f,
+                "\"{name}\" ist eine Auswahl; ein Punkt wählt eine ihrer Zeilen"
+            ),
+            Self::FalscherPunkteintrag {
+                name,
+                ist_auswahl: false,
+            } => write!(f, "\"{name}\" ist eine Größe; ein Punkt gibt ihr eine Zahl"),
+            Self::KeineZahl { groesse, wert } => {
+                write!(f, "\"{wert}\" ist keine Zahl für \"{groesse}\"")
+            }
+            Self::KeineZeile { auswahl, zeile } => {
+                write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")
+            }
+            Self::KeinPunktwert { punkt, name } => {
+                write!(f, "Punkt \"{punkt}\" hat keinen Eintrag für \"{name}\"")
+            }
         }
     }
 }

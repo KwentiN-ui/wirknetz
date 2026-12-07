@@ -21,7 +21,7 @@ use crate::id::{
     Modellebene, TeilId, TypVec,
 };
 use crate::kennlinie::Kennlinie;
-use crate::textstelle::{Element, Fundort, Fundorte};
+use crate::textstelle::{Element, Fundort, Fundorte, Punktpaar};
 
 mod anschluss;
 mod beschreibung;
@@ -2285,6 +2285,11 @@ impl ModellBauer {
         self.modell.fundorte.setze(element, fundort);
     }
 
+    /// Legt die Stellen der Paare des Punkts an diesem Platz ab.
+    pub(crate) fn punktpaare(&mut self, punkt: usize, paare: Vec<Punktpaar>) {
+        self.modell.fundorte.setze_punktpaare(punkt, paare);
+    }
+
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
     pub fn fertig(self) -> Modell {
@@ -2344,6 +2349,18 @@ pub struct Modell<E: Ebene = Modellebene> {
     lage: crate::bild::Lage<E>,
     /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
     bausteine: TypVec<BausteinId, Baustein>,
+}
+
+impl Modell {
+    /// Die Paare `name = wert` des Punkts an diesem Platz in [`Modell::punkte`], in der
+    /// Reihenfolge seiner Zeile, je mit der Größe oder Auswahl und den Stellen von Paar,
+    /// Name und Wert im Text: Von einer Zelle im Gitter der Punkte führt das in den Text.
+    /// Leer für einen Punkt, der nicht aus einem Text stammt. Die Paare ändert
+    /// [`crate::quelltext::Quelltext::setze_punktwerte`].
+    #[must_use]
+    pub fn punktpaare(&self, punkt: usize) -> &[Punktpaar] {
+        self.fundorte.punktpaare(punkt)
+    }
 }
 
 impl<E: Ebene> Modell<E> {
