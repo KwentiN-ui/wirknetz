@@ -719,3 +719,19 @@ button.chip { cursor: pointer; }
 .ebene-svg text.ohne-beschreibung { fill: #b9770e; font-weight: 700; font-size: 11px; }
 .ebene-svg polyline.kante.leuchtet { stroke: #1f6fd1; stroke-width: 3; opacity: 1; }
 .ebene-svg text.ohne-beschreibung { font-size: 15px; }
+
+/* Scheibe 3: Teile und Anschlüsse im Bild. */
+.ebene-svg .knoten.teil .platz .platz-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
+.ebene-svg .knoten.teil .platz.offen .platz-marke { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: #fff; stroke: var(--leise); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
+.ebene-svg .knoten.teil .platz .platz-name { font-size: 10px; fill: var(--text, #222); }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--leise); font-style: italic; }
+.ebene-svg .knoten.groesse .anschluss-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
+.eigenschaften tr.gestrichelt td, .kaertchen-liste li.gestrichelt { color: var(--leise); font-style: italic; }
+.anschluss-schalter { flex-direction: row !important; align-items: center; gap: 0.4rem; }
+.teil-wahl-form { width: 280px; }
+.teil-wahl-form .baustein-liste { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.teil-wahl-form .baustein-liste button { width: 100%; text-align: left; display: flex; flex-direction: column; padding: 0.2rem 0.35rem; background: none; border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
+.teil-wahl-form .baustein-liste button:hover, .teil-wahl-form .baustein-liste li:first-child button { border-color: var(--linie); background: var(--flaeche); }
+.teil-wahl-form .baustein-liste .rest { font-size: 0.75rem; }
+.teil-wahl-form .gleichnamig { flex-direction: row !important; align-items: center; color: var(--text, #222) !important; }

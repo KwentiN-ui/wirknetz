@@ -87,6 +87,10 @@ pub struct GroesseInfo {
     pub herkunft: Herkunft,
     /// Welche Werte die Größe annimmt.
     pub menge: crate::Wertemenge,
+    /// Ein Anschluss ihres Bausteins (`anschluss` statt `groesse`): am Rand jedes Teils
+    /// sichtbar.
+    #[serde(default)]
+    pub anschluss: bool,
 }
 
 /// Wertart einer Größe.

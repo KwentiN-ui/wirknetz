@@ -65,11 +65,13 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
-    BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
-    Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
-    FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND, Stummel,
-    TeilEintrag, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
-    Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, breite_fuer, zeichen_in,
+    BausteinEintrag, Bausteinwahl, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild,
+    Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz,
+    Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND,
+    Stummel, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, UebersichtAnfrage,
+    VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt,
+    ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer,
+    zeichen_in,
 };
 pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{

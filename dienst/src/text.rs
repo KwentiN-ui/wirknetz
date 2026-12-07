@@ -58,6 +58,7 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
             wirknetz_kern::Wertemenge::Ganz => protokoll::Wertemenge::Ganz,
             wirknetz_kern::Wertemenge::Liste(werte) => protokoll::Wertemenge::Liste(werte.to_vec()),
         },
+        anschluss: groesse.ist_anschluss(),
     }
 }
 
@@ -80,6 +81,7 @@ pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInf
         wertart: wertart(groesse.wertart()),
         herkunft: Herkunft::direkt(groesse.name()),
         menge: protokoll::Wertemenge::Stetig,
+        anschluss: false,
     }
 }
 

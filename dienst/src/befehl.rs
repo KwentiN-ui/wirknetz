@@ -415,13 +415,7 @@ fn eins(
                 .finde(Elementart::Groesse, name, ebene)
                 .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
             let alt_menge = alte_wertemenge(&q, ebene, name);
-            // Ein Anschluss bleibt einer (die Oberfläche kennt das Merkmal noch nicht).
-            let war_anschluss = q
-                .stueck(p)
-                .is_some_and(|s| s.text().trim_start().starts_with("anschluss"));
-            let mut angaben = angaben.clone();
-            angaben.anschluss |= war_anschluss;
-            let mut g = groesse(name, &angaben, im_baustein).map_err(abgelehnt)?;
+            let mut g = groesse(name, angaben, im_baustein).map_err(abgelehnt)?;
             if let Some(m) = alt_menge {
                 g = g.mit_wertemenge(m);
             }
@@ -514,6 +508,67 @@ fn eins(
             }
             Ok(einzeln(q, None))
         }
+        Befehl::Anschluss { groessen, an } => {
+            if !im_baustein && *an {
+                return Err(abgelehnt(
+                    "Anschlüsse gibt es nur in einem Baustein: Sie zeigen, was ein Teil nach außen anbietet.",
+                ));
+            }
+            let mut erste = None;
+            for name in groessen {
+                let p = q
+                    .finde(Elementart::Groesse, name, ebene)
+                    .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
+                q.setze_anschluss(p, *an).map_err(|f| aus_kern(&f))?;
+                erste.get_or_insert_with(|| format!("groesse:{name}"));
+            }
+            Ok(einzeln(q, erste))
+        }
+        Befehl::TeilAnlegen {
+            baustein,
+            name,
+            gleichnamige,
+            ort,
+        } => {
+            let gelesen = q.modell();
+            let modell = gelesen
+                .modell
+                .as_ref()
+                .ok_or_else(|| abgelehnt("Die Datei hat einen Fehler; erst den beheben"))?;
+            let b = modell
+                .baustein_id(baustein)
+                .and_then(|id| modell.baustein(id))
+                .ok_or_else(|| abgelehnt(format!("Keinen Baustein „{baustein}“ gefunden")))?;
+            if ebene == Some(baustein.as_str()) {
+                return Err(abgelehnt("Ein Baustein kann sich nicht selbst enthalten."));
+            }
+            let uebergaben: Vec<(String, String)> = if *gleichnamige {
+                b.anschluesse()
+                    .map(|(_, g)| g.name().to_owned())
+                    .filter(|n| q.finde(Elementart::Groesse, n, ebene).is_some())
+                    .map(|n| (n.clone(), n))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            drop(gelesen);
+            let wunsch = if name.trim().is_empty() {
+                teilname_aus(baustein)
+            } else {
+                name.trim().to_owned()
+            };
+            let name = q
+                .freier_name(ebene, Elementart::Teil, &wunsch)
+                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+            let entwurf = Entwurf::Teil {
+                name: name.clone(),
+                baustein: baustein.clone(),
+                uebergaben,
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("teil:{name}"))))
+        }
         Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
         Befehl::Zuruecksetzen(liste) => {
             let mut neue = Vec::new();
@@ -534,7 +589,16 @@ fn eins(
     }
 }
 
-/// Wertemenge der Größe `name` der Ebene, wie sie jetzt gelesen wird.
+/// Vorgabe für den Namen eines Teils: der Baustein mit kleinem Anfang (`Stufe` gibt
+/// `stufe`, dann `stufe2`, …).
+fn teilname_aus(baustein: &str) -> String {
+    let mut z = baustein.trim().chars();
+    z.next().map_or_else(
+        || "teil".to_owned(),
+        |c| c.to_lowercase().chain(z).collect(),
+    )
+}
+
 /// „a“, „a und b“, „a, b und c“.
 fn aufzaehlung(namen: &[&str]) -> String {
     match namen {

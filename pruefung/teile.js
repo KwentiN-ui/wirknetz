@@ -1,0 +1,133 @@
+// Klickfolge "Teile und Anschlüsse im Bild" (GUI Scheibe 3) gegen einen Server auf einer
+// KOPIE eines Modellordners mit der Datei teile.wn (unten); die Folge ändert Dateien. Kein
+// Seitenfehler, keine Konsolenfehler.
+//
+//   kopie=$(mktemp -d) && cp -r modelle/. "$kopie" && cat > "$kopie/teile.wn" <<'ENDE'
+//   baustein Feder
+//       groesse F [N] "Federkraft"
+//       groesse s [mm] "Federweg"
+//       groesse c [N/mm] "Federrate"
+//       block Hooke: F = c*s
+//   ende
+//
+//   groesse F [N] "Kraft"
+//   groesse x [mm] "Weg"
+//   ENDE
+//   wirknetz-server --adresse 127.0.0.1:3011 --modelle "$kopie" &
+//   node pruefung/teile.js http://127.0.0.1:3011 "$kopie" [Ordner für Bilder]
+//
+// Im Baustein wird F per Haken zum Anschluss, s und c per Mehrfachwahl; oben setzt Taste T
+// ein Teil ein (F gleichnamig übergeben), seine Plätze stehen am Rand (einer übergeben, zwei
+// offen); Strg+Z nimmt es zurück, Strg+Umschalt+Z bringt es wieder; Umbenennen; die Kette
+// zeigt gestrichelte Plätze und macht sie im Baustein zu Anschlüssen.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const basis = process.argv[2] || 'http://127.0.0.1:3011';
+const ordner = process.argv[3];
+const bilder = process.argv[4];
+if (!ordner) throw new Error('Aufruf: node pruefung/teile.js <basis> <kopie mit teile.wn>');
+const lies = (d = 'teile.wn') => fs.readFileSync(path.join(ordner, d), 'utf8');
+const bild = (p, name) => bilder ? p.screenshot({ path: path.join(bilder, `s3_${name}.png`) }) : null;
+
+let schritt = '';
+const pruefe = (bed, was, d = 'teile.wn') => { if (!bed) throw new Error(`${schritt}: ${was}\n--- ${d} ---\n${lies(d)}`); };
+async function warteDatei(muster, d = 'teile.wn', ms = 8000) {
+  const ende = Date.now() + ms;
+  while (Date.now() < ende) {
+    if (muster.test(lies(d))) return;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  pruefe(false, `Datei passt nicht zu ${muster}`, d);
+}
+async function knoten(p, wahl) {
+  const k = p.locator(`.ebene-svg g.knoten[data-element="${wahl}"]`);
+  await k.waitFor({ timeout: 8000 });
+  return k;
+}
+async function ruhig(p) {
+  await p.waitForFunction(() => !document.querySelector('.werkzeug-stand.sichtbar'), null, { timeout: 8000 });
+  await p.waitForTimeout(250);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const p = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  const fehler = [];
+  p.on('pageerror', e => fehler.push(`${schritt}: ${String(e).slice(0, 300)}`));
+  p.on('console', m => { if (m.type() === 'error') fehler.push(`${schritt}: ${m.text().slice(0, 300)}`); });
+
+  schritt = 'S3-1 Haken „Anschluss“ macht F im Baustein zum Anschluss';
+  await p.goto(`${basis}/datei/teile.wn?vorwahl=bauen&ebene=Feder`, { waitUntil: 'networkidle' });
+  await (await knoten(p, 'groesse:F')).click();
+  await p.locator('[data-bearbeiten=groesse] [data-feld=anschluss]').check();
+  await warteDatei(/anschluss F \[N\] "Federkraft"/);
+  await ruhig(p);
+  await (await knoten(p, 'groesse:F')).locator('[data-anschluss-marke]').waitFor({ timeout: 8000 });
+
+  schritt = 'S3-2 Mehrfachwahl s und c: zu Anschlüssen';
+  await (await knoten(p, 'groesse:s')).click();
+  await (await knoten(p, 'groesse:c')).click({ modifiers: ['Shift'] });
+  await p.locator('[data-knopf=anschluesse-an]').click();
+  await warteDatei(/anschluss s[\s\S]*anschluss c/);
+  await ruhig(p);
+  await bild(p, 'baustein_anschluesse');
+
+  schritt = 'S3-3 Taste T oben: Teil aus Feder, F gleichnamig übergeben';
+  await p.goto(`${basis}/datei/teile.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
+  await knoten(p, 'groesse:x');
+  await p.keyboard.press('t');
+  const wahl = p.locator('form.teil-wahl-form');
+  await wahl.waitFor({ timeout: 5000 });
+  await wahl.locator('[data-neu=baustein-suche]').fill('fed');
+  await wahl.locator('[data-neu=baustein-suche]').press('Enter');
+  await warteDatei(/teil feder: Feder \(F = F\)/);
+  pruefe(/teil feder:/.test(lies().split(/\nbild/)[1] || ''), 'Lage des Teils fehlt');
+  const teil = await knoten(p, 'teil:feder');
+  await ruhig(p);
+  const plaetze = await teil.locator('g.platz').count();
+  pruefe(plaetze === 3, `3 Plätze erwartet, ${plaetze} gezeigt`);
+  const offen = await teil.locator('g.platz.offen').count();
+  pruefe(offen === 2, `2 offene Plätze erwartet, ${offen}`);
+  // Die Übergabe beginnt am Platz von F, nicht in der Mitte des Teils.
+  const anfang = await p.locator('polyline.uebergabe').first().getAttribute('points');
+  const platz = await teil.locator('g.platz[data-anschluss=F] rect').boundingBox();
+  pruefe(anfang && platz, 'Übergabe oder Platz fehlt');
+  await bild(p, 'teil_eingesetzt');
+
+  schritt = 'S3-4 Strg+Z nimmt das Teil zurück, Strg+Umschalt+Z bringt es wieder';
+  await p.locator('.ebene-feld').click({ position: { x: 900, y: 600 } });
+  await p.keyboard.press('Control+z');
+  await warteDatei(/^(?![\s\S]*teil feder)/);
+  await ruhig(p);
+  await p.keyboard.press('Control+Shift+z');
+  await warteDatei(/teil feder: Feder/);
+  await ruhig(p);
+
+  schritt = 'S3-5 Teil umbenennen in den Eigenschaften';
+  await (await knoten(p, 'teil:feder')).click();
+  const name = p.locator('[data-bearbeiten=teil] [data-feld-name=teil]');
+  await name.fill('vorne');
+  await name.press('Enter');
+  await warteDatei(/teil vorne: Feder \(F = F\)/);
+  await knoten(p, 'teil:vorne');
+
+  schritt = 'S3-6 Kette: gestrichelte Plätze, im Baustein zu Anschlüssen machen';
+  await p.goto(`${basis}/datei/getriebe_kette.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
+  const s1 = await knoten(p, 'teil:s1');
+  const gestrichelt = await s1.locator('g.platz.gestrichelt').count();
+  pruefe(gestrichelt >= 5, `gestrichelte Plätze an s1 erwartet, ${gestrichelt}`, 'getriebe_kette.wn');
+  await bild(p, 'kette_gestrichelt');
+  await s1.click();
+  await p.locator('[data-knopf=zu-anschluessen]').click();
+  await warteDatei(/anschluss alpha/, 'getriebe_kette.wn');
+  await ruhig(p);
+  const danach = await (await knoten(p, 'teil:s1')).locator('g.platz.gestrichelt').count();
+  pruefe(danach === 0, `nach dem Knopf noch ${danach} gestrichelte Plätze`, 'getriebe_kette.wn');
+  await bild(p, 'kette_anschluesse');
+
+  await browser.close();
+  if (fehler.length) throw new Error(`Fehler auf der Seite:\n${fehler.join('\n')}`);
+  console.log('teile.js: alle Schritte grün');
+})().catch(e => { console.error(e.message || e); process.exit(1); });

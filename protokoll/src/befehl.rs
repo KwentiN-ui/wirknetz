@@ -129,6 +129,27 @@ pub enum Befehl {
     },
     /// Elemente entfernen, mit ihren Lagezeilen.
     Entfernen(Vec<Elementwahl>),
+    /// Größen eines Bausteins zu Anschlüssen machen (`anschluss` statt `groesse`) oder
+    /// zurück. Nur in der Ebene eines Bausteins.
+    Anschluss {
+        /// Namen der Größen.
+        groessen: Vec<String>,
+        /// Anschluss (sonst: wieder eine gewöhnliche Größe).
+        an: bool,
+    },
+    /// Ein Teil eines Bausteins einsetzen, mit Ort.
+    TeilAnlegen {
+        /// Der Baustein.
+        baustein: String,
+        /// Wunschname; leer: aus dem Namen des Bausteins. Ist er vergeben, nimmt der Dienst
+        /// den nächsten freien.
+        name: String,
+        /// Jeden Anschluss des Bausteins gleich übergeben, für den die Ebene eine Größe
+        /// gleichen Namens hat.
+        gleichnamige: bool,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
     /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
     Mehrere(Vec<Befehl>),

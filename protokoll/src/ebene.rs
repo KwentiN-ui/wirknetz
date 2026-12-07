@@ -92,6 +92,22 @@ pub struct Ebenenkopf {
     /// Bibliotheksdatei hat oft nur sie).
     #[serde(default)]
     pub bausteine: Vec<BausteinName>,
+    /// Bausteine, die sich auf dieser Ebene als Teil einsetzen lassen: alle, die das Modell
+    /// der Datei kennt (auch aus genutzten Dateien), ohne die Ebene selbst und ohne die,
+    /// die sie verwenden.
+    #[serde(default)]
+    pub einsetzbar: Vec<Bausteinwahl>,
+}
+
+/// Ein Baustein zum Einsetzen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bausteinwahl {
+    /// Name.
+    pub name: BausteinName,
+    /// Seine Anschlüsse in der Reihenfolge des Texts.
+    pub anschluesse: Vec<String>,
+    /// Die Datei, in der er steht, wenn es nicht die Datei der Ebene ist.
+    pub aus: Option<DateiPfad>,
 }
 
 /// Ein Element der Ebene.
@@ -119,7 +135,132 @@ pub enum Ebenenelement {
         /// verwenden, ohne dass sie übergeben sind.
         #[serde(default)]
         aussen_benutzt: Vec<crate::GroesseName>,
+        /// Die Plätze am Rand: erst die Anschlüsse des Bausteins in der Reihenfolge des
+        /// Texts, dann die übrigen Größen, die von außen benutzt werden (gestrichelt).
+        /// Wo sie sitzen, sagt [`anschlussplatz`].
+        #[serde(default)]
+        anschluesse: Vec<Teilanschluss>,
     },
+}
+
+/// Ein Platz am Rand eines Teils.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Teilanschluss {
+    /// Name der Größe im Baustein.
+    pub name: String,
+    /// Ihre Beschreibung, leer ohne.
+    pub beschreibung: String,
+    /// Ihre Einheit.
+    pub einheit: String,
+    /// Ein Anschluss des Bausteins; sonst eine andere Größe, die von außen benutzt wird
+    /// (gestrichelt).
+    pub anschluss: bool,
+    /// Die Größe der Ebene, der sie übergeben ist.
+    pub aussen: Option<crate::GroesseName>,
+}
+
+/// Höhe des Kopfs eines Teils (Name und Baustein) über den Plätzen seiner Anschlüsse.
+pub const TEIL_KOPF: f64 = 40.0;
+/// Abstand der Plätze am Rand eines Teils.
+pub const TEIL_ANSCHLUSS: f64 = 18.0;
+
+/// Reihen der Plätze eines Teils mit `anzahl` Plätzen (links und rechts je eine Spalte).
+#[must_use]
+pub fn anschlussreihen(anzahl: usize) -> usize {
+    anzahl.div_ceil(2)
+}
+
+/// Mitte des Platzes `nr` von `anzahl` am Rand des Teils im Kasten `kasten`, und ob er links
+/// sitzt: die erste Hälfte links von oben nach unten, die zweite rechts.
+#[must_use]
+pub fn anschlussplatz(kasten: &Kasten, nr: usize, anzahl: usize) -> (f64, f64, bool) {
+    let reihen = anschlussreihen(anzahl);
+    let links = nr < reihen;
+    let reihe = if links { nr } else { nr - reihen };
+    let y = kasten.y
+        + TEIL_KOPF
+        + (f64::from(u32::try_from(reihe).unwrap_or(0)) + 0.5) * TEIL_ANSCHLUSS;
+    let x = if links {
+        kasten.x
+    } else {
+        kasten.x + kasten.breite
+    };
+    (x, y, links)
+}
+
+/// Mitten der Plätze eines Teils im Kasten `kasten`, und ob sie links sitzen. `ziele` nennt
+/// je Platz die Mitte der Größe, der er übergeben ist: Ein Platz sitzt auf der Seite seines
+/// Ziels (höchstens [`anschlussreihen`] je Seite; was nicht passt, wechselt die Seite) und
+/// innerhalb der Seite in der Reihenfolge der Ziele von oben nach unten, damit sich Linien
+/// nicht kreuzen. Plätze ohne Ziel behalten ihre Seite aus [`anschlussplatz`].
+#[must_use]
+pub fn anschlussplaetze(kasten: &Kasten, ziele: &[Option<(f64, f64)>]) -> Vec<(f64, f64, bool)> {
+    /// Ein Platz auf dem Weg zu seiner Seite.
+    struct Platz {
+        nr: usize,
+        links: bool,
+        /// Sortierschlüssel in der Seite: y des Ziels, sonst des Platzes von heute.
+        y: f64,
+        /// x des Ziels, sonst die Mitte des Teils.
+        x: f64,
+    }
+    let n = ziele.len();
+    let reihen = anschlussreihen(n);
+    let mitte = kasten.x + kasten.breite / 2.0;
+    let wunsch: Vec<Platz> = ziele
+        .iter()
+        .enumerate()
+        .map(|(nr, z)| {
+            let (_, y, links) = anschlussplatz(kasten, nr, n);
+            match z {
+                Some((zx, zy)) => Platz {
+                    nr,
+                    links: *zx < mitte,
+                    y: *zy,
+                    x: *zx,
+                },
+                None => Platz {
+                    nr,
+                    links,
+                    y,
+                    x: mitte,
+                },
+            }
+        })
+        .collect();
+    let (mut links, mut rechts): (Vec<Platz>, Vec<Platz>) =
+        wunsch.into_iter().partition(|p| p.links);
+    // Zu viele auf einer Seite: die mit dem fernsten Ziel wechseln.
+    links.sort_by(|a, b| a.x.total_cmp(&b.x));
+    while links.len() > reihen {
+        if let Some(p) = links.pop() {
+            rechts.push(p);
+        }
+    }
+    rechts.sort_by(|a, b| b.x.total_cmp(&a.x));
+    while rechts.len() > reihen {
+        if let Some(p) = rechts.pop() {
+            links.push(p);
+        }
+    }
+    let mut plaetze = vec![(0.0, 0.0, true); n];
+    for (seite, mut liste) in [(true, links), (false, rechts)] {
+        liste.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.nr.cmp(&b.nr)));
+        for (reihe, p) in liste.iter().enumerate() {
+            let y = kasten.y
+                + TEIL_KOPF
+                + (f64::from(u32::try_from(reihe).unwrap_or(0)) + 0.5) * TEIL_ANSCHLUSS;
+            let x = if seite {
+                kasten.x
+            } else {
+                kasten.x + kasten.breite
+            };
+            if let Some(ziel) = plaetze.get_mut(p.nr) {
+                *ziel = (x, y, seite);
+            }
+        }
+    }
+    plaetze
 }
 
 /// Ein Element mit seinem Platz.
@@ -435,6 +576,36 @@ mod tests_beschriftung {
     use super::*;
 
     #[test]
+    fn plaetze_auf_der_seite_ihres_ziels() {
+        let k = Kasten {
+            x: 0.0,
+            y: 0.0,
+            breite: 100.0,
+            hoehe: 100.0,
+        };
+        // Vier Plätze: zwei Ziele rechts (unten, oben), eines links, eines ohne Ziel.
+        let p = anschlussplaetze(
+            &k,
+            &[
+                Some((300.0, 90.0)),
+                Some((300.0, 10.0)),
+                Some((-200.0, 50.0)),
+                None,
+            ],
+        );
+        assert!(!p[0].2 && !p[1].2, "Ziele rechts: rechte Seite");
+        assert!(p[1].1 < p[0].1, "oberes Ziel, oberer Platz");
+        assert!(p[2].2 && p[3].2);
+        // Drei Ziele rechts bei zwei Reihen: das nächste wechselt nach links.
+        let p = anschlussplaetze(
+            &k,
+            &[Some((300.0, 0.0)), Some((120.0, 0.0)), Some((400.0, 0.0))],
+        );
+        assert_eq!(p.iter().filter(|x| x.2).count(), 1);
+        assert!(p[1].2, "das nächste Ziel wechselt die Seite");
+    }
+
+    #[test]
     fn was_breite_fuer_verlangt_passt_hinein() {
         for n in [1, 5, 18, 40] {
             assert_eq!(zeichen_in(breite_fuer(n)), n);
@@ -499,6 +670,7 @@ mod tests {
                 wertart: Wertart::Positiv,
                 herkunft: Herkunft::direkt("Q"),
                 menge: crate::Wertemenge::Stetig,
+                anschluss: false,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -521,6 +693,13 @@ mod tests {
                     aussen: GroesseName::neu("n2"),
                 }],
                 aussen_benutzt: Vec::new(),
+                anschluesse: vec![Teilanschluss {
+                    name: "n".into(),
+                    beschreibung: String::new(),
+                    einheit: "1/s".into(),
+                    anschluss: true,
+                    aussen: Some(GroesseName::neu("n2")),
+                }],
             },
         ];
         let lage = Ebenenlage {
@@ -573,6 +752,7 @@ mod tests {
                 teil: TeilName::neu("i"),
             }],
             bausteine: Vec::new(),
+            einsetzbar: Vec::new(),
         };
         let werte = vec![Verwendungswerte {
             pfad: TeilPfad::neu("s1"),
@@ -649,6 +829,7 @@ mod tests {
                 wertart: Wertart::Positiv,
                 herkunft: Herkunft::direkt("Q"),
                 menge: crate::Wertemenge::Stetig,
+                anschluss: false,
             }],
         });
     }

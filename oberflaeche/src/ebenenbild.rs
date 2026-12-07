@@ -240,11 +240,28 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
             verwendungen,
             gleichgesetzt,
             aussen_benutzt,
+            anschluesse,
         } => {
+            // Übergaben an Plätze stehen bei den Plätzen; nur die übrigen (etwa Auswahlen)
+            // hier.
             let paare = gleichgesetzt
                 .iter()
+                .filter(|g| !anschluesse.iter().any(|a| a.name == g.innen))
                 .map(|g| view! { <li><code>{g.innen.clone()}</code> " = " <code>{g.aussen.to_string()}</code></li> })
                 .collect_view();
+            let plaetze = anschluesse
+                .iter()
+                .map(|a| {
+                    let rechts = a.aussen.as_ref().map_or_else(
+                        || " offen".to_owned(),
+                        |g| format!(" = {g}"),
+                    );
+                    view! { <li class:gestrichelt=!a.anschluss><code>{a.name.clone()}</code>{rechts}</li> }
+                })
+                .collect_view();
+            let plaetze_titel = (!anschluesse.is_empty()).then(|| {
+                view! { <p class="rest">"Anschlüsse:"</p> }
+            });
             // Größen des Teils, die Blöcke hier verwenden, mit ihrem Wert in der Frage.
             let teilwerte = use_context::<TeilWerte>();
             let benutzt = aussen_benutzt
@@ -264,11 +281,16 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                 .collect_view();
             let benutzt_titel =
                 (!aussen_benutzt.is_empty()).then(|| view! { <p class="rest">"Hier benutzt:"</p> });
-            let leer = (gleichgesetzt.is_empty() && aussen_benutzt.is_empty()).then(|| {
+            let leer = (gleichgesetzt.is_empty()
+                && aussen_benutzt.is_empty()
+                && anschluesse.is_empty())
+            .then(|| {
                 view! { <p class="rest">"Keine Größe übergeben: alle Anschlüsse offen."</p> }
             });
             view! {
                 <p class="kaertchen-titel"><strong>{name.to_string()}</strong> " " <span class="rest">{format!("Teil aus Baustein {baustein}, {verwendungen}× verwendet")}</span></p>
+                {plaetze_titel}
+                <ul class="kaertchen-liste">{plaetze}</ul>
                 <ul class="kaertchen-liste">{paare}</ul>
                 {benutzt_titel}
                 <ul class="kaertchen-liste">{benutzt}</ul>
@@ -280,6 +302,9 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
     };
     view! { {inhalt} {wert_zeile} }.into_any()
 }
+
+/// Mitte eines Platzes am Rand eines Teils und ob er links sitzt.
+type Platz = (f64, f64, bool);
 
 /// Ob eine Größe innen liegt: ohne Art und ohne Übergabe an ein Teil.
 fn ist_innen(l: &Ebenenlage, i: usize) -> bool {
@@ -1138,6 +1163,37 @@ fn Lagebild(
         }
         std::sync::Arc::new(n)
     };
+    // Plätze am Rand jedes Teils, auf der Seite der Größe, der sie übergeben sind.
+    let plaetze: std::sync::Arc<HashMap<usize, Vec<Platz>>> = {
+        let groesse_mitte: HashMap<&str, (f64, f64)> = lage
+            .knoten
+            .iter()
+            .filter_map(|k| match &k.element {
+                Ebenenelement::Groesse(g) => Some((g.name.als_str(), mitte(&k.kasten))),
+                _ => None,
+            })
+            .collect();
+        std::sync::Arc::new(
+            lage.knoten
+                .iter()
+                .enumerate()
+                .filter_map(|(i, k)| match &k.element {
+                    Ebenenelement::Teil { anschluesse, .. } if !anschluesse.is_empty() => {
+                        let ziele: Vec<Option<(f64, f64)>> = anschluesse
+                            .iter()
+                            .map(|a| {
+                                a.aussen
+                                    .as_ref()
+                                    .and_then(|g| groesse_mitte.get(g.als_str()).copied())
+                            })
+                            .collect();
+                        Some((i, protokoll::anschlussplaetze(&k.kasten, &ziele)))
+                    }
+                    _ => None,
+                })
+                .collect(),
+        )
+    };
     // Der Knoten unter dem Zeiger: seine Linien leuchten (welche Linie wohin führt).
     let ueber = RwSignal::new(None::<usize>);
     let linien = lage
@@ -1146,12 +1202,49 @@ fn Lagebild(
         .filter_map(|v| {
             let a = lage.knoten(v.a)?;
             let b = lage.knoten(v.b)?;
-            let mut punkte = vec![mitte(&a.kasten)];
-            punkte.extend(v.weg.iter().map(|w| (w.x, w.y)));
-            punkte.push(mitte(&b.kasten));
+            // Eine Übergabe beginnt am Platz ihres Anschlusses am Rand des Teils.
+            let anfang = match (&v.art, &a.element) {
+                (Verbindungsart::Uebergabe { innen }, Ebenenelement::Teil { anschluesse, .. }) => {
+                    anschluesse
+                        .iter()
+                        .position(|p| &p.name == innen)
+                        .and_then(|i| plaetze.get(&v.a.stelle())?.get(i).copied())
+                }
+                _ => None,
+            };
+            let ma = anfang.map_or_else(|| mitte(&a.kasten), |(x, y, _)| (x, y));
+            let mb = mitte(&b.kasten);
+            let mut punkte = vec![ma];
+            match anfang {
+                // Vom Platz waagrecht nach außen, senkrecht zur Höhe der Größe, waagrecht
+                // hinein, wenn die Größe auf dieser Seite liegt; sonst dem Weg nach.
+                Some((x, y, links)) => {
+                    let aussen = if links { x - 14.0 } else { x + 14.0 };
+                    let rand = if links {
+                        b.kasten.x + b.kasten.breite
+                    } else {
+                        b.kasten.x
+                    };
+                    let passt = if links { rand < aussen } else { rand > aussen };
+                    if passt {
+                        // Senkrechte Stücke verschiedener Plätze nebeneinander, nicht
+                        // deckungsgleich: um die Höhe des Platzes versetzt.
+                        let reihe = ((y - a.kasten.y - protokoll::TEIL_KOPF)
+                            / protokoll::TEIL_ANSCHLUSS)
+                            .floor();
+                        let mx = f64::midpoint(aussen, rand)
+                            + if links { 1.0 } else { -1.0 } * (reihe.rem_euclid(5.0) - 2.0) * 6.0;
+                        punkte.extend([(mx, y), (mx, mb.1)]);
+                    } else {
+                        punkte.push((aussen, y));
+                        punkte.extend(v.weg.iter().map(|w| (w.x, w.y)));
+                    }
+                }
+                None => punkte.extend(v.weg.iter().map(|w| (w.x, w.y))),
+            }
+            punkte.push(mb);
             let zug: Vec<String> = punkte.iter().map(|(x, y)| format!("{x},{y}")).collect();
             let original = zug.join(" ");
-            let (ma, mb) = (mitte(&a.kasten), mitte(&b.kasten));
             let versatz = zeichnen.versatz;
             let (na, nb) = (v.a.stelle(), v.b.stelle());
             // Beim Ziehen eines Endes: gerade Linie zwischen den verschobenen Mitten.
@@ -1311,6 +1404,7 @@ fn Lagebild(
         });
     }
     let in_frage_knoten = in_frage.clone();
+    let plaetze_knoten = plaetze.clone();
     let knoten = lage
         .knoten
         .iter()
@@ -1338,6 +1432,7 @@ fn Lagebild(
                     markiert=Signal::derive(move || zeichnen.markiert.with(|m| m.len() > 1 && m.contains(&i)))
                     greife
                     klick
+                    plaetze=plaetze_knoten.get(&i).cloned().unwrap_or_default()
                 />
             }
         })
@@ -1575,8 +1670,17 @@ fn Lagebild(
                     ev.prevent_default();
                     block_aus_wahl();
                 }
+                "t" | "T" if !strg && !ev.alt_key() => {
+                    ev.prevent_default();
+                    let p = zeiger.get_value().unwrap_or_else(mitte_der_sicht);
+                    zeichnen.neu_an.set(None);
+                    zeichnen
+                        .teil_an
+                        .set(Some(zeichnen.freier_platz_fuer(p, 90.0, 40.0)));
+                }
                 "Escape" => {
                     zeichnen.neu_an.set(None);
+                    zeichnen.teil_an.set(None);
                     zeichnen.griff.set_value(None);
                     zeichnen.gummi.set(None);
                     zeichnen.rahmen.set(None);
@@ -1606,6 +1710,7 @@ fn Lagebild(
         view! {
             <div class="ebene-werkzeug" on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
                 <button type="button" data-werkzeug="groesse" title="Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)" on:click=move |_| zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht())))>"+ Größe"</button>
+                <button type="button" data-werkzeug="teil" title="Neues Teil eines Bausteins (Taste T)" on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>"+ Teil"</button>
                 <button type="button" data-werkzeug="block" title="Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen." prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 <button type="button" data-werkzeug="entfernen" title="Gewählte entfernen (Entf)" prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| entferne_wahl()>"Entfernen"</button>
                 <span class="trenner"></span>
@@ -1640,7 +1745,7 @@ fn Lagebild(
                     <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
                 </div>
             })}
-            <p class="ebene-tipp">"Doppelklick: neue Größe · Punkt am Rand ziehen: verbinden · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
+            <p class="ebene-tipp">"Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
         }
     });
     let ausserhalb = lage.ausserhalb;
@@ -1792,6 +1897,32 @@ fn Lagebild(
                     />
                 })
             })}
+            {move || zeichnen.teil_an.get().and_then(|p| {
+                let b = bearbeiten?;
+                let s = sicht.get_untracked();
+                let (w, h) = feldmass.get_untracked();
+                let links = (s.x + p.0 * s.massstab).clamp(0.0, (w - 290.0).max(0.0));
+                let oben = (s.y + p.1 * s.massstab).clamp(0.0, (h - 320.0).max(0.0));
+                let bausteine = use_context::<Bildstand>()
+                    .and_then(|st| st.bild.with_untracked(|b| b.as_ref().map(|b| b.kopf.einsetzbar.clone())))
+                    .unwrap_or_default();
+                Some(view! {
+                    <crate::zeichnen::TeilWahl links oben bausteine
+                        waehle=Callback::new(move |(baustein, gleichnamige): (String, bool)| {
+                            b.fuehre(
+                                zeichnen.mit_festhalten(Befehl::TeilAnlegen {
+                                    baustein,
+                                    name: String::new(),
+                                    gleichnamige,
+                                    ort: Some(zeichnen.ort(p)),
+                                }),
+                                "Teil eingesetzt. Doppelklick öffnet seinen Baustein; rechts lässt es sich umbenennen.",
+                            );
+                        })
+                        schliessen=Callback::new(move |()| zeichnen.teil_an.set(None))
+                    />
+                })
+            })}
             <div class="ebene-zoom">
                 <button type="button" title="vergrößern" on:click=zoom(1.25)>"+"</button>
                 <button type="button" title="verkleinern" on:click=zoom(0.8)>"−"</button>
@@ -1923,6 +2054,8 @@ struct Zeichnen {
     gummi: RwSignal<Option<Strecke>>,
     rahmen: RwSignal<Option<Kasten>>,
     neu_an: RwSignal<Option<(f64, f64)>>,
+    /// Ort, an dem ein neues Teil entsteht (die Wahl des Bausteins ist offen).
+    teil_an: RwSignal<Option<(f64, f64)>>,
     gerade_gezogen: StoredValue<bool>,
     daten: StoredValue<Vec<Knotendaten>>,
     ursprung: (f64, f64),
@@ -1961,6 +2094,7 @@ impl Zeichnen {
             gummi: RwSignal::new(None),
             rahmen: RwSignal::new(None),
             neu_an: RwSignal::new(None),
+            teil_an: RwSignal::new(None),
             gerade_gezogen: StoredValue::new(false),
             daten: StoredValue::new(daten),
             ursprung: (lage.ursprung.x, lage.ursprung.y),
@@ -2372,6 +2506,9 @@ fn Knotenbild(
     greife: Option<Callback<(usize, leptos::ev::PointerEvent)>>,
     /// Beim Bearbeiten: Klick mit der Umschalttaste oder nach dem Ziehen.
     klick: Option<Callback<(usize, leptos::ev::MouseEvent)>>,
+    /// Bei einem Teil: Mitte und Seite (links) jedes Platzes am Rand.
+    #[prop(optional)]
+    plaetze: Vec<(f64, f64, bool)>,
 ) -> impl IntoView {
     let k = knoten.kasten;
     let (cx, cy) = mitte(&k);
@@ -2460,9 +2597,15 @@ fn Knotenbild(
                 }
                 .into_any()
             };
+            let marke = g.anschluss.then(|| view! {
+                <rect class="anschluss-marke" data-anschluss-marke="" x=k.x y=cy - 5.0 width="9" height="10">
+                    <title>"Anschluss: am Rand jedes Teils dieses Bausteins sichtbar"</title>
+                </rect>
+            });
             view! {
                 <rect x=k.x + 4.0 y=k.y + 2.0 width=k.breite - 8.0 height=k.hoehe - 4.0 rx="10"/>
                 {zeilen}
+                {marke}
             }
             .into_any()
         }
@@ -2495,8 +2638,52 @@ fn Knotenbild(
             name,
             baustein,
             verwendungen,
+            anschluesse,
             ..
         } => {
+            let n = anschluesse.len();
+            let plaetze = anschluesse
+                .iter()
+                .enumerate()
+                .map(|(i, a)| {
+                    let (x, y, links) = plaetze
+                        .get(i)
+                        .copied()
+                        .unwrap_or_else(|| protokoll::anschlussplatz(&k, i, n));
+                    let tipp = {
+                        let mut t = if a.beschreibung.is_empty() {
+                            a.name.clone()
+                        } else {
+                            format!("{} {}", a.beschreibung, a.name)
+                        };
+                        if !a.einheit.is_empty() && a.einheit != "1" {
+                            t = format!("{t} [{}]", a.einheit);
+                        }
+                        t = match &a.aussen {
+                            Some(g) => format!("{t}, übergeben: {} = {g}", a.name),
+                            None => format!("{t}, offen"),
+                        };
+                        if !a.anschluss {
+                            t.push_str(". Kein Anschluss des Bausteins, wird aber von außen benutzt (gestrichelt).");
+                        }
+                        t
+                    };
+                    let platz = zeichen_in((k.breite / 2.0 - 10.0).max(20.0)) * 5 / 4;
+                    view! {
+                        <g class="platz" class:offen=a.aussen.is_none() class:gestrichelt=!a.anschluss data-anschluss=a.name.clone()>
+                            <rect class="platz-marke" x=x - 4.0 y=y - 4.0 width="8" height="8"/>
+                            <text class="platz-name" x=if links { x + 8.0 } else { x - 8.0 } y=y + 3.5 text-anchor=if links { "start" } else { "end" }>{kurz_auf(&a.name, platz)}</text>
+                            <title>{tipp}</title>
+                        </g>
+                    }
+                })
+                .collect_view();
+            // Mit Plätzen steht der Kopf oben, sonst in der Mitte.
+            let (y_name, y_baustein) = if n > 0 {
+                (k.y + 16.0, k.y + 30.0)
+            } else {
+                (cy - 4.0, cy + 12.0)
+            };
             let oeffne = {
                 let steuer = steuer.clone();
                 let baustein = baustein.clone();
@@ -2524,8 +2711,9 @@ fn Knotenbild(
             view! {
                 <g class="teil-oeffnen" on:dblclick=oeffne>
                     <rect x=k.x y=k.y width=k.breite height=k.hoehe rx="4"/>
-                    <text x=cx y=cy - 4.0 text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite))}</text>
-                    <text class="baustein" x=cx y=cy + 12.0 text-anchor="middle">{format!("{} · {verwendungen}×", kurz_auf(baustein.als_str(), (zeichen_in(k.breite) * 5 / 4).saturating_sub(5)))}</text>
+                    <text x=cx y=y_name text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite))}</text>
+                    <text class="baustein" x=cx y=y_baustein text-anchor="middle">{format!("{} · {verwendungen}×", kurz_auf(baustein.als_str(), (zeichen_in(k.breite) * 5 / 4).saturating_sub(5)))}</text>
+                    {plaetze}
                 </g>
             }
             .into_any()

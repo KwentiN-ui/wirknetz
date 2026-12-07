@@ -191,6 +191,7 @@ pub(crate) fn zusatzgroesse_info(text: &str) -> Option<GroesseInfo> {
             _ => protokoll::Wertart::Positiv,
         },
         menge: protokoll::Wertemenge::Stetig,
+        anschluss: false,
     })
 }
 

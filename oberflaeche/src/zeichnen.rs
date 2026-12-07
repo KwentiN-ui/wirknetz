@@ -84,6 +84,14 @@ impl Bearbeiten {
         b
     }
 
+    /// Ob das Bild die Ebene eines Bausteins zeigt.
+    pub(crate) fn im_baustein(self) -> bool {
+        self.bildstand.bild.with_untracked(|b| {
+            b.as_ref()
+                .is_some_and(|b| matches!(b.kopf.ebene, Ebenenwahl::Baustein(_)))
+        })
+    }
+
     /// Ob es etwas rückgängig zu machen gibt.
     pub(crate) fn kann_zurueck(self) -> bool {
         self.zurueck.with(|z| !z.is_empty())
@@ -137,6 +145,33 @@ impl Bearbeiten {
         self.sende(
             kopf.datei,
             kopf.ebene,
+            befehl,
+            Richtung::Neu,
+            erledigt.to_owned(),
+            0,
+        );
+    }
+
+    /// Führt einen Befehl an der Ebene des Bausteins `baustein` aus (etwa: eine Größe zum
+    /// Anschluss machen, während das Bild ein Teil zeigt). Seine Datei steht in der Liste
+    /// der einsetzbaren Bausteine des Bilds; sonst ist es die Datei des Bilds.
+    pub(crate) fn fuehre_im_baustein(self, baustein: &str, befehl: Befehl, erledigt: &str) {
+        let Some(kopf) = self
+            .bildstand
+            .bild
+            .with_untracked(|b| b.as_ref().map(|b| b.kopf.clone()))
+        else {
+            return;
+        };
+        let datei = kopf
+            .einsetzbar
+            .iter()
+            .find(|w| w.name.als_str() == baustein)
+            .and_then(|w| w.aus.clone())
+            .unwrap_or(kopf.datei);
+        self.sende(
+            datei,
+            Ebenenwahl::Baustein(protokoll::BausteinName::neu(baustein)),
             befehl,
             Richtung::Neu,
             erledigt.to_owned(),
@@ -401,6 +436,108 @@ pub(crate) fn NeueGroesse(
             </label>
             <div class="knoepfe">
                 <button type="submit" data-neu="anlegen">"Anlegen"</button>
+                <button type="button" on:click=move |_| schliessen.run(())>"Abbrechen"</button>
+            </div>
+        </form>
+    }
+}
+
+/// Wahl eines Bausteins für ein neues Teil an einem Ort im Bild: Suchfeld, darunter die
+/// einsetzbaren Bausteine mit ihren Anschlüssen. Enter nimmt den ersten Treffer, Esc
+/// bricht ab.
+#[component]
+pub(crate) fn TeilWahl(
+    /// Ort des Formulars im Feld, in Pixeln.
+    links: f64,
+    oben: f64,
+    /// Die einsetzbaren Bausteine.
+    bausteine: Vec<protokoll::Bausteinwahl>,
+    /// Gewählt: der Baustein und ob gleichnamige Größen übergeben werden.
+    waehle: Callback<(String, bool)>,
+    schliessen: Callback<()>,
+) -> impl IntoView {
+    let suche = RwSignal::new(String::new());
+    let gleichnamige = RwSignal::new(true);
+    let erstes = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(e) = erstes.get() {
+            let _ = e.focus();
+        }
+    });
+    let bausteine = StoredValue::new(bausteine);
+    let treffer = move || {
+        let s = suche.get().trim().to_lowercase();
+        bausteine.with_value(|b| {
+            b.iter()
+                .filter(|w| s.is_empty() || w.name.als_str().to_lowercase().contains(&s))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    };
+    let nimm = move |name: String| {
+        waehle.run((name, gleichnamige.get_untracked()));
+        schliessen.run(());
+    };
+    let taste = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+        "Enter" => {
+            ev.prevent_default();
+            if let Some(w) = treffer().first() {
+                nimm(w.name.to_string());
+            }
+        }
+        "Escape" => {
+            ev.prevent_default();
+            schliessen.run(());
+        }
+        _ => {}
+    };
+    let leer = bausteine.with_value(Vec::is_empty);
+    view! {
+        <form
+            class="neue-groesse teil-wahl-form"
+            style=format!("left: {links:.0}px; top: {oben:.0}px;")
+            on:submit=move |ev| ev.prevent_default()
+            on:keydown=taste
+            on:pointerdown=|ev| ev.stop_propagation()
+            on:dblclick=|ev| ev.stop_propagation()
+        >
+            <strong>"Neues Teil"</strong>
+            {if leer {
+                view! { <p class="rest">"Kein Baustein zum Einsetzen. Einen Baustein schreibt man im Code (baustein Name … ende) oder holt ihn mit nutze aus einer Bibliothek."</p> }.into_any()
+            } else {
+                view! {
+                    <input type="text" node_ref=erstes data-neu="baustein-suche" placeholder="Baustein suchen"
+                        prop:value=move || suche.get() on:input=move |ev| suche.set(feldwert(&ev))/>
+                    <ul class="baustein-liste">
+                        {move || treffer().into_iter().map(|w| {
+                            let name = w.name.to_string();
+                            let anschluesse = if w.anschluesse.is_empty() {
+                                "keine Anschlüsse".to_owned()
+                            } else {
+                                w.anschluesse.join(", ")
+                            };
+                            let aus = w.aus.as_ref().map(|d| format!(" · aus {d}"));
+                            let klick = {
+                                let name = name.clone();
+                                move |_| nimm(name.clone())
+                            };
+                            view! {
+                                <li>
+                                    <button type="button" data-baustein=name.clone() on:click=klick>
+                                        <span class="name">{name.clone()}</span>
+                                        <span class="rest">{anschluesse}{aus}</span>
+                                    </button>
+                                </li>
+                            }
+                        }).collect_view()}
+                    </ul>
+                    <label class="gleichnamig" title="Jeden Anschluss gleich der Größe gleichen Namens auf dieser Ebene setzen (Übergabe).">
+                        <input type="checkbox" data-neu="gleichnamige" prop:checked=move || gleichnamige.get() on:change=move |ev| gleichnamige.set(event_target_checked(&ev))/>
+                        " Anschlüsse mit gleichnamigen Größen verbinden"
+                    </label>
+                }.into_any()
+            }}
+            <div class="knoepfe">
                 <button type="button" on:click=move |_| schliessen.run(())>"Abbrechen"</button>
             </div>
         </form>

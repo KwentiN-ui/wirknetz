@@ -65,6 +65,7 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                 {zeile("Art", match art(g.art) { "" => "folgt aus dem Modell".to_owned(), a => a.to_owned() })}
                 {zeile("Bereich", match bereich_text(g.bereich) { b if b.is_empty() => "ohne".to_owned(), b => b })}
                 {zeile("Wertemenge", menge_text(&g.menge, g.wertart))}
+                {g.anschluss.then(|| zeile("Anschluss", "ja, am Rand jedes Teils".to_owned()))}
                 {zeile("Zeilen", zeilen)}
             </table>
         }
@@ -118,7 +119,34 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             verwendungen,
             gleichgesetzt,
             aussen_benutzt,
+            anschluesse,
         } => {
+            let plaetze = anschluesse
+                .iter()
+                .map(|a| {
+                    let rechts = a.aussen.as_ref().map_or_else(
+                        || view! { <span class="rest">"offen"</span> }.into_any(),
+                        |g| view! { "= "<span class="name">{g.to_string()}</span> }.into_any(),
+                    );
+                    let art = if a.anschluss { "Anschluss" } else { "kein Anschluss, von außen benutzt" };
+                    view! {
+                        <tr class:gestrichelt=!a.anschluss data-platz=a.name.clone() title=art>
+                            <td class="name">{a.name.clone()}</td>
+                            <td>{a.beschreibung.clone()}</td>
+                            <td>{rechts}</td>
+                        </tr>
+                    }
+                })
+                .collect_view();
+            let anschluesse_view = (!anschluesse.is_empty()).then(|| view! {
+                <h4>"Anschlüsse"</h4>
+                <table class="uebergaben plaetze">{plaetze}</table>
+            });
+            let gleichgesetzt: Vec<_> = gleichgesetzt
+                .iter()
+                .filter(|g| !anschluesse.iter().any(|a| a.name == g.innen))
+                .cloned()
+                .collect();
             let benutzt = (!aussen_benutzt.is_empty()).then(|| {
                 let namen: Vec<String> = aussen_benutzt.iter().map(ToString::to_string).collect();
                 view! {
@@ -138,12 +166,14 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                     {zeile("Verwendungen", verwendungen.to_string())}
                     {zeile("Zeilen", zeilen)}
                 </table>
-                <h4>"Übergaben"</h4>
-                {if gleichgesetzt.is_empty() {
-                    view! { <p class="rest">"keine"</p> }.into_any()
-                } else {
-                    view! { <table class="uebergaben">{uebergaben}</table> }.into_any()
-                }}
+                {anschluesse_view}
+                {(!gleichgesetzt.is_empty()).then(|| view! {
+                    <h4>"Weitere Übergaben"</h4>
+                    <table class="uebergaben">{uebergaben}</table>
+                })}
+                {(anschluesse.is_empty() && gleichgesetzt.is_empty()).then(|| view! {
+                    <p class="rest">"Der Baustein hat keine Anschlüsse, und nichts ist übergeben."</p>
+                })}
                 {benutzt}
             }
             .into_any()
@@ -160,6 +190,23 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
             let liste = b.mehrfach.get();
             if liste.len() > 1 {
                 let n = liste.len();
+                let im_baustein = b.im_baustein();
+                let groessen: Vec<String> = liste
+                    .iter()
+                    .filter_map(|w| w.strip_prefix("groesse:").map(str::to_owned))
+                    .collect();
+                let anschluss_knoepfe = (im_baustein && !groessen.is_empty()).then(|| {
+                    let an = groessen.clone();
+                    let ab = groessen.clone();
+                    let k = groessen.len();
+                    view! {
+                        <p>
+                            <button type="button" data-knopf="anschluesse-an" on:click=move |_| b.fuehre(Befehl::Anschluss { groessen: an.clone(), an: true }, "Zu Anschlüssen gemacht")>{format!("{k} Größen zu Anschlüssen machen")}</button>
+                            " "
+                            <button type="button" data-knopf="anschluesse-ab" on:click=move |_| b.fuehre(Befehl::Anschluss { groessen: ab.clone(), an: false }, "Keine Anschlüsse mehr")>"keine Anschlüsse"</button>
+                        </p>
+                    }
+                });
                 let weg = move |_| {
                     b.fuehre(
                         Befehl::Entfernen(liste.clone()),
@@ -170,6 +217,7 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     <div class="bearbeiten" data-bearbeiten="mehrere">
                         <p><strong>{format!("{n} Elemente gewählt")}</strong></p>
                         <p class="rest">"Ziehen verschiebt alle; Umschalt+Klick nimmt eines dazu oder heraus; Taste B macht aus den gewählten Größen einen Block."</p>
+                        {anschluss_knoepfe}
                         <button type="button" class="entfernen" data-knopf="entfernen" on:click=weg>{format!("{n} entfernen")}</button>
                     </div>
                 }
@@ -189,6 +237,18 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     (Ebenenelement::Block(blk), Some(b)) => {
                         view! { <BlockBearbeiten blk=blk.clone() b/> }.into_any()
                     }
+                    (
+                        Ebenenelement::Teil {
+                            name,
+                            baustein,
+                            anschluesse,
+                            ..
+                        },
+                        Some(b),
+                    ) => view! {
+                        <TeilBearbeiten name=name.to_string() baustein=baustein.to_string() anschluesse=anschluesse.clone() b/>
+                    }
+                    .into_any(),
                     _ => ().into_any(),
                 };
                 view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{inhalt(&k)}</div> }
@@ -240,6 +300,36 @@ fn Namensfeld(art: &'static str, name: String, b: Bearbeiten) -> impl IntoView {
 #[component]
 fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     let name = g.name.to_string();
+    let anschluss = g.anschluss;
+    let im_baustein = use_context::<Bildstand>().is_some_and(|s| {
+        s.bild.with_untracked(|b| {
+            b.as_ref()
+                .is_some_and(|b| matches!(b.kopf.ebene, protokoll::Ebenenwahl::Baustein(_)))
+        })
+    });
+    let schalter = im_baustein.then(|| {
+        let name = name.clone();
+        let umschalten = move |_| {
+            b.fuehre(
+                Befehl::Anschluss {
+                    groessen: vec![name.clone()],
+                    an: !anschluss,
+                },
+                if anschluss {
+                    "Kein Anschluss mehr (Strg+Z holt ihn zurück)"
+                } else {
+                    "Ist jetzt Anschluss: am Rand jedes Teils sichtbar"
+                },
+            );
+        };
+        view! {
+            <label class="eigenschaft-feld anschluss-schalter" title="Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils, an den man von außen eine Größe übergibt.">
+                <span>"Anschluss"</span>
+                <input type="checkbox" data-feld="anschluss" prop:checked=anschluss on:change=umschalten/>
+                <span class="rest">"am Rand jedes Teils zeigen"</span>
+            </label>
+        }
+    });
     let beschreibung = RwSignal::new(g.beschreibung.clone());
     let einheit = RwSignal::new(g.einheit.clone());
     let art = RwSignal::new(g.art);
@@ -268,7 +358,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                         art,
                         bereich,
                         beschreibung,
-                        anschluss: false,
+                        anschluss,
                     },
                 },
                 "Größe geändert",
@@ -336,6 +426,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 </select>
             </label>
             {feld("Bereich", "bereich", bereich, "von..bis, etwa 0.02..0.1")}
+            {schalter}
             <div class="eigenschaft-feld nachweis-neu">
                 <span>"Nachweis"</span>
                 <span class="name">{name.clone()}</span>" ≤ "
@@ -347,6 +438,67 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 <button type="button" data-knopf="nachweis" on:click=move |_| nachweis2()>"anlegen"</button>
             </div>
             <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Größe entfernen"</button>
+        </div>
+    }
+}
+
+/// Ein Teil bearbeiten: Name; Größen, die von außen benutzt werden, aber kein Anschluss
+/// sind, im Baustein zum Anschluss machen; entfernen.
+#[component]
+fn TeilBearbeiten(
+    name: String,
+    baustein: String,
+    anschluesse: Vec<protokoll::Teilanschluss>,
+    b: Bearbeiten,
+) -> impl IntoView {
+    let gestrichelt: Vec<String> = anschluesse
+        .iter()
+        .filter(|a| !a.anschluss)
+        .map(|a| a.name.clone())
+        .collect();
+    let ohne = anschluesse.iter().all(|a| !a.anschluss);
+    let zu_anschluessen = (!gestrichelt.is_empty()).then(|| {
+        let baustein = baustein.clone();
+        let n = gestrichelt.len();
+        let text = if n == 1 {
+            format!("{} im Baustein zum Anschluss machen", gestrichelt.join(""))
+        } else {
+            format!("{n} benutzte Größen im Baustein zu Anschlüssen machen")
+        };
+        let klick = move |_| {
+            b.fuehre_im_baustein(
+                &baustein,
+                Befehl::Anschluss {
+                    groessen: gestrichelt.clone(),
+                    an: true,
+                },
+                "Im Baustein zu Anschlüssen gemacht (gilt für jedes Teil)",
+            );
+        };
+        view! {
+            <button type="button" data-knopf="zu-anschluessen" title="Gestrichelte Plätze: Größen, die von außen benutzt werden, ohne dass der Baustein sie als Anschluss zeigt." on:click=klick>{text}</button>
+        }
+    });
+    let hinweis = ohne.then(|| {
+        view! {
+            <p class="rest">"Der Baustein zeigt noch keine Anschlüsse. Doppelklick auf das Teil öffnet ihn; dort macht der Haken „Anschluss“ an einer Größe sie zum Platz am Rand."</p>
+        }
+    });
+    let entfernen = {
+        let name = name.clone();
+        move |_| {
+            b.fuehre(
+                Befehl::Entfernen(vec![format!("teil:{name}")]),
+                "Teil entfernt (Strg+Z holt es zurück)",
+            );
+        }
+    };
+    view! {
+        <div class="bearbeiten" data-bearbeiten="teil">
+            <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="teil" name=name.clone() b/></label>
+            {zu_anschluessen}
+            {hinweis}
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Teil entfernen"</button>
         </div>
     }
 }
