@@ -336,4 +336,31 @@ mod tests {
         assert_eq!(dezimalpunkt("1,2,3"), "1,2,3");
         assert_eq!(dezimalpunkt("4,"), "4,");
     }
+
+    /// Zeilennamen der Praxis (Kern M25: jeder Text ohne Anführungszeichen und
+    /// Zeilenumbruch) kommen heil durch die Paare der Adresse: Getrennt wird am ersten
+    /// Doppelpunkt, und der Name einer Auswahl hat keinen.
+    #[test]
+    fn wahl_mit_sonderzeichen_hin_und_zurueck() {
+        let mut frage = Frage::leer(ModellName::neu("lager"));
+        for (auswahl, zeile) in [
+            ("Lager", "6204"),
+            ("Klasse", "8.8"),
+            ("Gewinde", "M10x1,5"),
+            ("Profil", "IPE 200"),
+            ("s1.Passung", "H7/h6: fest = 1 & \u{fc}"),
+        ] {
+            frage.waehle(crate::Wahl {
+                auswahl: crate::AuswahlName::neu(auswahl),
+                zeile: crate::ZeilenName::neu(zeile),
+            });
+        }
+        let paare = frage.als_abfrage();
+        assert_eq!(paare[2], (WAHL, "Gewinde:M10x1,5".to_owned()));
+        let zurueck = Frage::aus_abfrage(
+            ModellName::neu("lager"),
+            paare.iter().map(|(k, v)| (*k, v.as_str())),
+        );
+        assert_eq!(zurueck, frage);
+    }
 }

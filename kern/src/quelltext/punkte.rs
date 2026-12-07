@@ -26,6 +26,7 @@ use super::teile::{BENANNT, Fund, ersetzt};
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext};
 use crate::ausdruck::gefaltet;
 use crate::lesen::{erstes_wort, ohne_kommentar};
+use crate::zeilenname::{geschrieben, ohne_anfuehrungszeichen, teile, teile_einmal};
 
 /// Eine Änderung an einem Punkt ([`Quelltext::setze_punktwerte`]). Namen sind Namen der
 /// obersten Ebene oder Pfade in ein Teil (`s1.n`).
@@ -104,8 +105,8 @@ impl Punktzeile {
         let (_, rest) = erstes_wort(inhalt);
         let (_, nach) = rest.split_once(':')?;
         let mut paare = Vec::new();
-        for eintrag in nach.split(',').map(str::trim).filter(|e| !e.is_empty()) {
-            let (name, wert) = eintrag.split_once('=')?;
+        for eintrag in teile(nach, ',').map(str::trim).filter(|e| !e.is_empty()) {
+            let (name, wert) = teile_einmal(eintrag, '=')?;
             paare.push(Paar {
                 ganz: spanne(text, eintrag),
                 name: gefaltet(name.trim()).into_owned(),
@@ -159,7 +160,7 @@ impl Punktzeile {
     }
 }
 
-/// Die gefalteten Namen der Zeilen einer Auswahl (`auswahl A: x, y`) oder eines Katalogs
+/// Die gefalteten Namen (ohne Anführungszeichen) der Zeilen einer Auswahl (`auswahl A: x, y`) oder eines Katalogs
 /// (die Zeilen `x: 1, 2` unter seinem Kopf), aus dem Text ihres Stücks.
 fn zeilen_von(fund: &Fund) -> HashSet<String> {
     let mut zeilen = fund
@@ -169,18 +170,18 @@ fn zeilen_von(fund: &Fund) -> HashSet<String> {
         .filter(|z| !z.is_empty());
     let kopf = zeilen.next().unwrap_or_default();
     if fund.art == Elementart::Auswahl {
-        return erstes_wort(kopf)
+        let nach = erstes_wort(kopf)
             .1
             .split_once(':')
-            .map_or("", |(_, nach)| nach)
-            .split(',')
-            .map(|z| gefaltet(z.trim()).into_owned())
+            .map_or("", |(_, nach)| nach);
+        return teile(nach, ',')
+            .map(|z| gefaltet(ohne_anfuehrungszeichen(z)).into_owned())
             .filter(|z| !z.is_empty())
             .collect();
     }
     zeilen
-        .filter_map(|z| z.split_once(':'))
-        .map(|(name, _)| gefaltet(name.trim()).into_owned())
+        .filter_map(|z| teile_einmal(z, ':'))
+        .map(|(name, _)| gefaltet(ohne_anfuehrungszeichen(name)).into_owned())
         .collect()
 }
 
@@ -286,7 +287,7 @@ impl Quelltext {
                             zeile: wahl.to_owned(),
                         });
                     }
-                    zeile.mit(&text, name, wahl)
+                    zeile.mit(&text, name, &geschrieben(wahl))
                 }
                 Punktaenderung::OhneWert { .. } | Punktaenderung::OhneWahl { .. } => zeile
                     .ohne(&text, &gefalteter)

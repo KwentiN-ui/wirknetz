@@ -599,7 +599,11 @@ pub(crate) fn Ebenenansicht(
         let steuer = steuer.clone();
         Effect::new(move |_| {
             // Wünsche an das Gitter (`katalogzeile:…`) bleiben liegen.
-            if let Some(w) = b.waehle.get().filter(|w| !w.starts_with("katalogzeile:")) {
+            if let Some(w) = b
+                .waehle
+                .get()
+                .filter(|w| !w.starts_with("katalogzeile:") && !w.starts_with("katalogzelle:"))
+            {
                 b.waehle.set(None);
                 steuer.gehe(&[(ELEMENT, Some(w))], true);
             }

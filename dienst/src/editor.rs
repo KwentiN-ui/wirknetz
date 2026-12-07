@@ -262,6 +262,7 @@ fn anwenden(
                 | Ersetzungsart::Datei
                 | Ersetzungsart::Dezimalpunkt => format!("„{alt}“ durch „{neu}“ ersetzen"),
                 Ersetzungsart::EndeErgaenzen => "Zeile „ende“ ergänzen".to_owned(),
+                Ersetzungsart::Anfuehrungszeichen => format!("„{alt}“ in Anführungszeichen setzen"),
             };
             let mut ergebnis = String::with_capacity(text.len() + neu.len());
             ergebnis.push_str(text.get(..von)?);

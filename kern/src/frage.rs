@@ -57,6 +57,7 @@ use crate::modell::{Inhalt, Modell, pruefe_groessenname};
 use crate::rechnen::Belegung;
 use crate::struktur::{Frage, GepruefteFrage};
 use crate::textstelle::{Fundort, Spanne, Stelle};
+use crate::zeilenname::{self, geschrieben, ohne_anfuehrungszeichen, teile_einmal};
 use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock, Zusatzgroessen};
 use crate::{Zielrichtung, formatieren::EINRUECKUNG};
 
@@ -662,14 +663,17 @@ pub(crate) enum Fragezeile<'a> {
     },
 }
 
-/// Die Glieder einer Liste: an Kommas außerhalb von Klammern geteilt, ohne Leerraum am
-/// Rand, leere ausgelassen.
+/// Die Glieder einer Liste: an Kommas außerhalb von Klammern und Anführungszeichen
+/// geteilt, ohne Leerraum am Rand, leere ausgelassen.
 pub(crate) fn glieder(text: &str) -> Vec<&str> {
     let mut liste = Vec::new();
     let mut tiefe = 0_usize;
     let mut anfang = 0;
+    let mut in_text = false;
     for (i, z) in text.char_indices() {
         match z {
+            '"' => in_text = !in_text,
+            _ if in_text => {}
             '(' => tiefe += 1,
             ')' => tiefe = tiefe.saturating_sub(1),
             ',' if tiefe == 0 => {
@@ -696,7 +700,7 @@ fn paare(text: &str) -> Result<Vec<Paar<'_>>, Roh<'_>> {
                     },
                 )
             };
-            let (name, wert) = ganz.split_once('=').ok_or_else(unlesbar)?;
+            let (name, wert) = teile_einmal(ganz, '=').ok_or_else(unlesbar)?;
             let (name, wert) = (name.trim(), wert.trim());
             if name.is_empty() || wert.is_empty() {
                 return Err(unlesbar());
@@ -729,7 +733,14 @@ pub(crate) fn richtungswort(richtung: Zielrichtung) -> &'static str {
 pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_>, Roh<'_>> {
     Ok(match wort {
         Fragewort::Bekannt => Fragezeile::Bekannt(paare(rest)?),
-        Fragewort::Wahl => Fragezeile::Wahl(paare(rest)?),
+        Fragewort::Wahl => {
+            let paare = paare(rest)?;
+            for paar in &paare {
+                zeilenname::lies(paar.wert)
+                    .map_err(|f| roh(paar.wert, LeseUrsache::Zeilenname(f)))?;
+            }
+            Fragezeile::Wahl(paare)
+        }
         Fragewort::Gesucht => Fragezeile::Gesucht(glieder(rest)),
         Fragewort::Nachweise => Fragezeile::Nachweise(glieder(rest)),
         Fragewort::Start => {
@@ -1144,13 +1155,13 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     let Some(nummer) = self
                         .modell
                         .auswahl(auswahl)
-                        .and_then(|a| a.zeile(paar.wert))
+                        .and_then(|a| a.zeile(ohne_anfuehrungszeichen(paar.wert)))
                     else {
                         self.hindert(
                             paar.wert,
                             Fragehindernis::UnbekannteZeile {
                                 auswahl: paar.name.to_owned(),
-                                zeile: paar.wert.to_owned(),
+                                zeile: ohne_anfuehrungszeichen(paar.wert).to_owned(),
                             },
                         );
                         continue;
@@ -1585,7 +1596,8 @@ pub struct Frageentwurf {
     pub nachweise: Vec<String>,
     /// Der Startpunkt.
     pub start: Option<String>,
-    /// Gewählte Zeilen: Auswahl und Zeile.
+    /// Gewählte Zeilen: Auswahl und Zeile, die Zeile ohne Anführungszeichen
+    /// ([`crate::zeilenname`]).
     pub wahlen: Vec<(String, String)>,
     /// Zusatzgrößen wie eine `groesse`-Zeile ohne das Schlüsselwort, etwa
     /// `vol [m^3] 1e-6..1 "Bauvolumen"`.
@@ -1697,7 +1709,10 @@ impl Frageentwurf {
             &mut zeilen,
             Fragewort::Wahl,
             "",
-            self.wahlen.iter().map(paar).collect(),
+            self.wahlen
+                .iter()
+                .map(|(name, zeile)| format!("{} = {}", name.trim(), geschrieben(zeile)))
+                .collect(),
         );
         for groesse in &self.zusatzgroessen {
             zeilen.push((Fragewort::Groesse, groesse.trim().to_owned(), Vec::new()));
@@ -1812,7 +1827,12 @@ impl Frageentwurf {
             let wort = Fragewort::von(wort)?;
             match zerlege_zeile(wort, rest).ok()? {
                 Fragezeile::Bekannt(paare) => entwurf.bekannt.extend(text_paare(paare)),
-                Fragezeile::Wahl(paare) => entwurf.wahlen.extend(text_paare(paare)),
+                Fragezeile::Wahl(paare) => entwurf.wahlen.extend(paare.into_iter().map(|p| {
+                    (
+                        p.name.to_owned(),
+                        ohne_anfuehrungszeichen(p.wert).to_owned(),
+                    )
+                })),
                 Fragezeile::Gesucht(namen) => {
                     entwurf.gesucht.extend(namen.into_iter().map(str::to_owned));
                 }

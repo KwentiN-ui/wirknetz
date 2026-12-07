@@ -9,6 +9,7 @@
 //! Bausteins ([`crate::Baustein::beschreibung`]): Ihre eigenen Größen, Blöcke, Auswahlen und
 //! Teile haben ihren Text im Baustein, die Elemente ihrer Teile nicht.
 
+use std::borrow::Cow;
 use std::fmt::Write;
 
 use super::{Art, Groesse, Inhalt, Modell, Wertemenge};
@@ -16,6 +17,7 @@ use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
 use crate::textstelle::Element;
+use crate::zeilenname::geschrieben;
 
 /// Eine Zahl in der kürzesten Form, die gelesen denselben Wert gibt: wie `{}`, in
 /// Exponentenschreibweise, wenn diese um mindestens drei Zeichen kürzer ist (`1e-9`).
@@ -137,7 +139,7 @@ impl<E: Ebene> Modell<E> {
                     eintraege.push(format!(
                         "{} = {}",
                         auswahl.name,
-                        auswahl.zeilen.get(*zeile)?
+                        geschrieben(auswahl.zeilen.get(*zeile)?)
                     ));
                 }
                 Some(format!("punkt {}: {}", punkt.name, eintraege.join(", ")))
@@ -242,10 +244,15 @@ impl<E: Ebene> Modell<E> {
             );
             if let Some(spalten) = tabelle.spalten() {
                 let auswahl = self.auswahlen.get(spalten.auswahl)?;
-                let namen: Vec<&str> = spalten
+                let namen: Vec<Cow<'_, str>> = spalten
                     .zeilen
                     .iter()
-                    .map(|z| auswahl.zeilen.get(*z).map_or("?", String::as_str))
+                    .map(|z| {
+                        auswahl
+                            .zeilen
+                            .get(*z)
+                            .map_or("?".into(), |z| geschrieben(z))
+                    })
                     .collect();
                 let _ = write!(text, " je {}\n  je: {}", auswahl.name, namen.join(", "));
             }
@@ -291,7 +298,7 @@ impl<E: Ebene> Modell<E> {
                         teile.push(format!(
                             "{} ist {}",
                             auswahl.name,
-                            auswahl.zeilen.get(wahl.zeile)?
+                            geschrieben(auswahl.zeilen.get(wahl.zeile)?)
                         ));
                     }
                     let _ = write!(text, "\n  wenn {}: {gleichung}", teile.join(" und "));
@@ -307,11 +314,8 @@ impl<E: Ebene> Modell<E> {
             return None;
         }
         let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == id) else {
-            return Some(format!(
-                "auswahl {}: {}",
-                auswahl.name,
-                auswahl.zeilen.join(", ")
-            ));
+            let zeilen: Vec<Cow<'_, str>> = auswahl.zeilen.iter().map(|z| geschrieben(z)).collect();
+            return Some(format!("auswahl {}: {}", auswahl.name, zeilen.join(", ")));
         };
         let spalten: Vec<GroesseId<E>> = katalog.spalten.iter().map(|(g, _)| *g).collect();
         let mut text = format!("katalog {}: {}", auswahl.name, self.namen(&spalten));
@@ -324,7 +328,7 @@ impl<E: Ebene> Modell<E> {
                     _ => None,
                 })
                 .collect();
-            let _ = write!(text, "\n  {zeile}: {}", werte.join(", "));
+            let _ = write!(text, "\n  {}: {}", geschrieben(zeile), werte.join(", "));
         }
         Some(text)
     }

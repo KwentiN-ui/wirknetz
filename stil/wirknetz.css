@@ -916,3 +916,4 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .bau-satz button { margin-left: 0.4rem; font-size: 0.9em; }
 .bilanz { color: var(--leise); font-size: 0.9em; }
 .gitter-katalog th.gitter-katalog-name { white-space: nowrap; }
+.bauhinweise.nur-leise > summary { opacity: 0.75; }

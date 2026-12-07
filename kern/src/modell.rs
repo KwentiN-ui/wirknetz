@@ -1016,8 +1016,8 @@ pub enum ModellFehler {
         /// Der Zeilenname.
         zeile: String,
     },
-    /// Ein Zeilenname ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend
-    /// mit Buchstabe).
+    /// Ein Zeilenname ist kein gültiger Name ([`crate::zeilenname::ist_zeilenname`]): leer,
+    /// mit Anführungszeichen, Zeilenumbruch oder kombinierendem Zeichen.
     UngueltigeZeile {
         /// Name der Auswahl.
         auswahl: String,
@@ -1180,7 +1180,8 @@ impl ModellFehler {
             }
             ModellFehler::UngueltigeZeile { auswahl, zeile } => write!(
                 f,
-                "\"{auswahl}\": \"{zeile}\" ist kein gültiger Zeilenname (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
+                "\"{auswahl}\": \"{zeile}\" ist kein gültiger Zeilenname ({})",
+                crate::zeilenname::REGEL
             ),
             ModellFehler::KatalogOhneSpalte { name } => {
                 write!(f, "Katalog \"{name}\" hat keine Spalte")
@@ -1235,6 +1236,7 @@ impl Error for ModellFehler {}
 
 pub use crate::ausdruck::{DOPPELGAENGER, KONSTANTEN, ist_groessenname};
 use crate::ausdruck::{gefaltet, kombinierendes_zeichen};
+use crate::zeilenname::ist_zeilenname;
 
 /// Prüft den Namen eines Blocks, Punkts oder einer Datenreihe: nicht leer, ohne
 /// kombinierende Zeichen. Leerzeichen und andere Zeichen sind erlaubt.
@@ -1991,7 +1993,7 @@ impl ModellBauer {
         let mut geprueft: Vec<String> = Vec::with_capacity(zeilen.len());
         for zeile in zeilen {
             let zeile = gefaltet(zeile.trim()).into_owned();
-            if !ist_groessenname(&zeile) || kombinierendes_zeichen(&zeile).is_some() {
+            if !ist_zeilenname(&zeile) {
                 return Err(ModellFehler::UngueltigeZeile {
                     auswahl: name,
                     zeile,

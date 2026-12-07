@@ -80,6 +80,9 @@ fn zellen_der_punkte(
                     }
                 }
                 Punkteintrag::Wahl(a) => {
+                    // M25: Die Stelle umfasst die Anführungszeichen; der Name hat keine.
+                    let name = zelle.text.trim().trim_matches('"').to_owned();
+                    zelle.text = name;
                     if let Some(z) = wahlen.entry(a).or_insert_with(|| vec![None; n]).get_mut(i) {
                         *z = Some(zelle);
                     }

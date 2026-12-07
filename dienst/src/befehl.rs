@@ -254,28 +254,15 @@ fn punkte_mit_wert(q: &Quelltext, groesse: &str) -> Vec<String> {
         .collect()
 }
 
-/// K5: Ein Zeilenname beginnt mit einem Buchstaben und enthält nur Buchstaben, Ziffern und
-/// `_`; die Ablehnung nennt die Regel und einen Vorschlag (aus `6204` wird `L6204` im Katalog
-/// Lager, aus `8.8` `K8_8` im Katalog Klasse). Leer heißt: Name wählt der Dienst.
-fn zeilenname_pruefen(katalog: &str, wunsch: &str) -> Result<(), Befehlsergebnis> {
-    let beginnt = wunsch.chars().next().is_none_or(char::is_alphabetic);
-    let zeichen = wunsch.chars().all(|c| c.is_alphanumeric() || c == '_');
-    if beginnt && zeichen {
+/// Zeilennamen sind seit Kern M25 jeder Text ohne Anführungszeichen und Zeilenumbruch
+/// (6204, 8.8, IPE 200); der Kern schreibt die Anführungszeichen selbst. Die Ablehnung nennt
+/// die Regel. Leer heißt: Den Namen wählt der Dienst.
+fn zeilenname_pruefen(wunsch: &str) -> Result<(), Befehlsergebnis> {
+    if wunsch.is_empty() || wirknetz_kern::zeilenname::ist_zeilenname(wunsch) {
         return Ok(());
     }
-    let mut vorschlag: String = wunsch
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '_' })
-        .collect();
-    if !vorschlag.chars().next().is_some_and(char::is_alphabetic) {
-        let erster = katalog
-            .chars()
-            .find(|c| c.is_alphabetic())
-            .map_or('Z', |c| c.to_uppercase().next().unwrap_or(c));
-        vorschlag.insert(0, erster);
-    }
     Err(abgelehnt(format!(
-        "„{wunsch}“ geht als Zeilenname nicht: Namen beginnen mit einem Buchstaben und enthalten nur Buchstaben, Ziffern und _, zum Beispiel {vorschlag}"
+        "„{wunsch}“ geht als Zeilenname nicht: Ein Zeilenname darf alles enthalten außer Anführungszeichen und Zeilenumbrüchen"
     )))
 }
 
@@ -1524,7 +1511,11 @@ fn alte_wertemenge(
 fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
     let text = q.stueck(p)?.text();
     let erste = erste_zeile(q, p);
-    let zeile = zeile.trim();
+    // M25: Im Text steht der Name, wo nötig, in Anführungszeichen; der Ort zeigt dann auf
+    // das erste Zeichen dahinter.
+    let geschrieben = wirknetz_kern::zeilenname::geschrieben(zeile);
+    let zeile = geschrieben.as_ref();
+    let versatz = usize::from(zeile.starts_with('"'));
     for (i, z) in text.lines().enumerate() {
         if i == 0 {
             // Einfache Auswahl: `auswahl W: A, B, C` in einer Zeile.
@@ -1532,14 +1523,14 @@ fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
                 continue;
             };
             let mut ab = doppel + 1;
-            for teil in z.get(doppel + 1..)?.split(',') {
+            for teil in kommateile(z.get(doppel + 1..)?) {
                 let lead = teil.len() - teil.trim_start().len();
                 let wort = teil.split('#').next().unwrap_or_default().trim();
                 if wort == zeile {
                     let byte = ab + lead;
                     return Some(Textort {
                         zeile: erste,
-                        spalte: z.get(..byte)?.chars().count() + 1,
+                        spalte: z.get(..byte)?.chars().count() + 1 + versatz,
                     });
                 }
                 ab += teil.len() + 1;
@@ -1553,11 +1544,30 @@ fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
             let byte = z.len() - ohne.len();
             return Some(Textort {
                 zeile: erste + i,
-                spalte: z.get(..byte)?.chars().count() + 1,
+                spalte: z.get(..byte)?.chars().count() + 1 + versatz,
             });
         }
     }
     None
+}
+
+/// Teilt an Kommas außerhalb von Anführungszeichen (`A, "M10x1,5", B`).
+fn kommateile(text: &str) -> Vec<&str> {
+    let mut teile = Vec::new();
+    let mut in_zeichen = false;
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => in_zeichen = !in_zeichen,
+            ',' if !in_zeichen => {
+                teile.push(text.get(start..i).unwrap_or_default());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    teile.push(text.get(start..).unwrap_or_default());
+    teile
 }
 
 /// Was das Entfernen einer Zeile nach sich zieht, als Sätze.
@@ -1632,7 +1642,7 @@ fn katalog_aendern(
             let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
             let ort = nach.as_deref().map_or(Zeilenort::AmEnde, Zeilenort::Nach);
             let wunsch = name.trim();
-            zeilenname_pruefen(katalog, wunsch)?;
+            zeilenname_pruefen(wunsch)?;
             let kandidaten: Vec<String> = if wunsch.is_empty() {
                 std::iter::once("Neu".to_owned())
                     .chain((2..1000).map(|i| format!("Neu{i}")))
@@ -1674,7 +1684,7 @@ fn katalog_aendern(
             zeile,
             neu,
         } => {
-            zeilenname_pruefen(katalog, neu.trim())?;
+            zeilenname_pruefen(neu.trim())?;
             let p = q
                 .finde(Elementart::Katalog, katalog, ebene)
                 .or_else(|| q.finde(Elementart::Auswahl, katalog, ebene))
@@ -1697,9 +1707,10 @@ fn katalog_aendern(
                 let pfad = DateiPfad::neu(&d.pfad).map_err(|f| abgelehnt(f.to_string()))?;
                 neue.push((pfad, d.text));
             }
+            // A5: Danach steht der Fokus in der ersten Zelle der Zeile.
             return Ok(Ausgefuehrt {
                 texte: neue,
-                waehle: None,
+                waehle: Some(format!("katalogzelle:{katalog}:{}", neu.trim())),
                 hinweis: String::new(),
                 angebote: Vec::new(),
                 name: None,
@@ -1723,7 +1734,7 @@ fn katalog_aendern(
                 .map_err(|f| aus_kern(&f))?;
             if abzudecken {
                 hinweis = format!(
-                    "{groesse} ist abzudecken, eine Anforderung von außen; ein Katalog legt sie sonst nicht fest. Strg+Z nimmt die Spalte zurück."
+                    "{groesse} ist abzudecken, eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
                 );
             } else if !punkte.is_empty() {
                 hinweis = format!(

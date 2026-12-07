@@ -21,13 +21,14 @@ use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
-    Blockart, Fallzeile, erstes_wort, ist_schluesselwort, ist_stuetzpunkt, lies_groesse,
-    normalform, ohne_kommentar,
+    Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse, normalform,
+    ohne_kommentar,
 };
 use crate::modell::{Groesse, Modell};
 use crate::quelltext::{Elementart, FUNKTIONEN, Quelltext, RESERVIERT, kopfart, kopfname_stueck};
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Element, Stelle, Textort};
+use crate::zeilenname::{ohne_anfuehrungszeichen, teile, teile_einmal, woerter};
 
 /// Ein Sichtbereich: die Ebene einer Datei selbst oder ein Baustein in ihr.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -470,7 +471,7 @@ impl Reihenart {
     /// Ob eine Zeile mit diesem ersten Wort unter den Kopf gehört.
     pub(crate) fn nimmt(self, wort: &str) -> bool {
         match self {
-            Self::Katalog => !ist_schluesselwort(wort),
+            Self::Katalog => ist_katalogzeile(wort),
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
@@ -697,7 +698,8 @@ impl Verzeichnis {
         Some(e)
     }
 
-    /// Legt einen Wert der Auswahl `auswahl` an.
+    /// Legt einen Wert der Auswahl `auswahl` an: `name` ohne Anführungszeichen, `stelle`
+    /// ist die des Namens, wie er dasteht (mit ihnen).
     fn wert(&mut self, auswahl: usize, name: &str, stelle: Stelle) {
         let Some(bereich) = self.eintraege.get(auswahl).map(|a| a.bereich) else {
             return;
@@ -715,7 +717,13 @@ impl Verzeichnis {
         }
     }
 
-    /// Der Wert `name` (gefaltet) der Auswahl.
+    /// Der Wert der Auswahl, den ein Stück Text nennt, mit oder ohne Anführungszeichen
+    /// geschrieben.
+    pub(crate) fn wert_im_text(&self, auswahl: usize, stueck: &str) -> Option<usize> {
+        self.wert_von(auswahl, gefaltet(ohne_anfuehrungszeichen(stueck)).as_ref())
+    }
+
+    /// Der Wert `name` (gefaltet, ohne Anführungszeichen) der Auswahl.
     pub(crate) fn wert_von(&self, auswahl: usize, name: &str) -> Option<usize> {
         let Info::Auswahl { werte, .. } = &self.eintraege.get(auswahl)?.info else {
             return None;
@@ -832,8 +840,12 @@ impl Verzeichnis {
         for (z, reihe) in gang(text) {
             match reihe {
                 Some(Reihenart::Katalog) => {
-                    if let (Some(k), Some((name, _))) = (katalog, z.inhalt.split_once(':')) {
-                        self.wert(k, name.trim(), z.stelle(datei, name.trim()));
+                    if let (Some(k), Some((name, _))) = (katalog, teile_einmal(z.inhalt, ':')) {
+                        self.wert(
+                            k,
+                            ohne_anfuehrungszeichen(name),
+                            z.stelle(datei, name.trim()),
+                        );
                     }
                     continue;
                 }
@@ -965,8 +977,8 @@ impl Verzeichnis {
                     if wort == "katalog" {
                         katalog = Some(e);
                     } else {
-                        for w in nach.split(',').map(str::trim) {
-                            self.wert(e, w, z.stelle(datei, w));
+                        for w in teile(nach, ',').map(str::trim) {
+                            self.wert(e, ohne_anfuehrungszeichen(w), z.stelle(datei, w));
                         }
                     }
                 }
@@ -1092,7 +1104,7 @@ impl Verzeichnis {
     fn bedingung(&mut self, bereich: usize, z: &Zeile<'_>, text: &str) {
         let mut vorher = None;
         let mut nach_ist = false;
-        for wort in namen_in(text) {
+        for wort in woerter(text) {
             match wort {
                 "ist" => {
                     nach_ist = true;
@@ -1107,21 +1119,27 @@ impl Verzeichnis {
             }
             if nach_ist {
                 if let Some(a) = vorher
-                    && let Some(w) = self.wert_von(a, gefaltet(wort).as_ref())
+                    && let Some(w) = self.wert_im_text(a, wort)
                 {
                     self.vermerke(w, z.stelle(0, wort));
                 }
                 vorher = None;
                 nach_ist = false;
-            } else if !KONSTANTEN.contains(&wort) {
-                vorher = self.pfad(bereich, z, wort);
+            } else {
+                // Ein Stück eines Vergleichs oder der Name vor `ist`.
+                vorher = None;
+                for name in namen_in(wort) {
+                    if !KONSTANTEN.contains(&name) {
+                        vorher = self.pfad(bereich, z, name);
+                    }
+                }
             }
         }
     }
 
     /// Eine Zeile `wenn`/`sonst` unter `faelle`.
     fn fallzeile(&mut self, bereich: usize, z: &Zeile<'_>) {
-        let (vor, nach) = z.inhalt.split_once(':').unwrap_or((z.inhalt, ""));
+        let (vor, nach) = teile_einmal(z.inhalt, ':').unwrap_or((z.inhalt, ""));
         if Fallzeile::von(z.wort) == Some(Fallzeile::Wenn) {
             self.bedingung(bereich, z, erstes_wort(vor).1);
         }
@@ -1133,8 +1151,8 @@ impl Verzeichnis {
         if Fallzeile::von(z.wort) == Some(Fallzeile::Je)
             && let (Some(a), Some((_, nach))) = (auswahl, z.inhalt.split_once(':'))
         {
-            for w in nach.split(',').map(str::trim) {
-                if let Some(e) = self.wert_von(a, gefaltet(w).as_ref()) {
+            for w in teile(nach, ',').map(str::trim) {
+                if let Some(e) = self.wert_im_text(a, w) {
                     self.vermerke(e, z.stelle(0, w));
                 }
             }
@@ -1248,7 +1266,7 @@ impl Verzeichnis {
             Fragezeile::Wahl(paare) => {
                 for paar in paare {
                     if let Some(e) = self.pfad(0, z, paar.name)
-                        && let Some(w) = self.wert_von(e, gefaltet(paar.wert).as_ref())
+                        && let Some(w) = self.wert_im_text(e, paar.wert)
                     {
                         self.vermerke(w, z.stelle(0, paar.wert));
                     }
@@ -1310,8 +1328,8 @@ impl Verzeichnis {
         for (z, reihe) in gang(text) {
             match reihe {
                 Some(Reihenart::Katalog) => {
-                    if let (Some(k), Some((name, _))) = (auswahl, z.inhalt.split_once(':'))
-                        && let Some(w) = self.wert_von(k, gefaltet(name.trim()).as_ref())
+                    if let (Some(k), Some((name, _))) = (auswahl, teile_einmal(z.inhalt, ':'))
+                        && let Some(w) = self.wert_im_text(k, name)
                     {
                         self.vermerke(w, z.stelle(0, name.trim()));
                     }
@@ -1447,8 +1465,8 @@ impl Verzeichnis {
                     };
                     let e = name_in(self, name);
                     fest(self, e, name);
-                    for w in nach.split(',').map(str::trim) {
-                        let eintrag = e.and_then(|e| self.wert_von(e, gefaltet(w).as_ref()));
+                    for w in teile(nach, ',').map(str::trim) {
+                        let eintrag = e.and_then(|e| self.wert_im_text(e, w));
                         fest(self, eintrag, w);
                     }
                 }
@@ -1511,13 +1529,13 @@ impl Verzeichnis {
                     };
                     let e = self.punkte.get(gefaltet(name).as_ref()).copied();
                     fest(self, e, name);
-                    for wert in nach.split(',') {
-                        let (links, rechts) = match wert.split_once('=') {
+                    for wert in teile(nach, ',') {
+                        let (links, rechts) = match teile_einmal(wert, '=') {
                             Some((l, r)) => (l.trim(), r.trim()),
                             None => (wert.trim(), ""),
                         };
                         if let Some(e) = self.pfad(bereich, &z, links)
-                            && let Some(w) = self.wert_von(e, gefaltet(rechts).as_ref())
+                            && let Some(w) = self.wert_im_text(e, rechts)
                         {
                             self.vermerke(w, z.stelle(0, rechts));
                         }

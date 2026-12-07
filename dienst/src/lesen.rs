@@ -99,19 +99,26 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         .filter_map(|relativ| quelle.pfad(relativ))
         .collect();
     let erster = gelesen.fehler.first().map(lade_fehler);
-    let modell = gelesen.modell.filter(|_| meldungen.is_empty());
     let mut meldungen = meldungen;
-    meldungen.extend(gelesen.hinweise.iter().map(|h| Meldung {
-        datei: datei_von(h.stelle.datei.nummer()),
-        stelle: Textstelle {
-            zeile: h.stelle.zeile,
-            spalte: h.stelle.spalte,
-            laenge: h.stelle.laenge,
-        },
-        art: Meldungsart::Hinweis,
-        satz: h.ursache.to_string(),
-        bau: bauhinweis(&h.ursache),
+    let gelesenes = gelesen.modell.as_ref();
+    meldungen.extend(gelesen.hinweise.iter().map(|h| {
+        Meldung {
+            datei: datei_von(h.stelle.datei.nummer()),
+            stelle: Textstelle {
+                zeile: h.stelle.zeile,
+                spalte: h.stelle.spalte,
+                laenge: h.stelle.laenge,
+            },
+            art: Meldungsart::Hinweis,
+            satz: gelesenes
+                .and_then(|m| bausatz(m, &h.ursache))
+                .unwrap_or_else(|| h.ursache.to_string()),
+            bau: bauhinweis(&h.ursache),
+        }
     }));
+    let modell = gelesen
+        .modell
+        .filter(|_| meldungen.iter().all(|m| m.art == Meldungsart::Hinweis));
     Lesung {
         art: art(text),
         meldungen,
@@ -173,6 +180,77 @@ fn meldung(f: &LeseFehler, datei: DateiPfad) -> Meldung {
 }
 
 /// Ein Hinweis vom Bauen für die Oberfläche; `None` für andere Hinweise.
+/// Der Satz eines Hinweises vom Bauen, Beschreibung vor Formelzeichen (C3); eine
+/// Katalogspalte heißt Katalog, nicht Block (C2). `None`: den Satz des Kerns nehmen.
+fn bausatz(m: &wirknetz_kern::Modell, u: &wirknetz_kern::bild::Hinweisursache) -> Option<String> {
+    use wirknetz_kern::bild::Hinweisursache as H;
+    match u {
+        H::GroesseOhneVerwendung { groesse, baustein } => Some(format!(
+            "{} nennt kein Block und kein Teil; hier fehlt wohl noch ein Block",
+            wort(m, baustein.as_deref(), groesse)
+        )),
+        H::GroesseInEinemBlock {
+            groesse,
+            block,
+            baustein,
+        } => {
+            let w = wort(m, baustein.as_deref(), groesse);
+            let katalog = match baustein {
+                None => katalog_der_spalte(m, block),
+                Some(b) => m
+                    .baustein_id(b)
+                    .and_then(|id| m.baustein(id))
+                    .and_then(|b| katalog_der_spalte(b.beschreibung(), block)),
+            };
+            Some(match katalog {
+                Some(k) => format!(
+                    "{w} kommt nur aus dem Katalog {k} und steht sonst nirgends (Eingang oder Ergebnis)"
+                ),
+                None => format!(
+                    "{w} steht nur im Block „{block}“ und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+                ),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// „Kraft F“ oder nur „F“, wenn die Größe keine Beschreibung hat.
+fn wort(m: &wirknetz_kern::Modell, baustein: Option<&str>, groesse: &str) -> String {
+    let beschreibung = match baustein {
+        None => m
+            .groesse_id(groesse)
+            .and_then(|g| m.groesse(g))
+            .and_then(|g| g.beschreibung().map(ToOwned::to_owned)),
+        Some(b) => m
+            .baustein_id(b)
+            .and_then(|id| m.baustein(id))
+            .and_then(|b| {
+                let e = b.beschreibung();
+                e.groesse_id(groesse)
+                    .and_then(|g| e.groesse(g))
+                    .and_then(|g| g.beschreibung().map(ToOwned::to_owned))
+            }),
+    };
+    match beschreibung {
+        Some(t) if !t.trim().is_empty() => format!("{t} {groesse}"),
+        _ => groesse.to_owned(),
+    }
+}
+
+/// Der Name des Katalogs, wenn `block` eine seiner Spalten ist.
+fn katalog_der_spalte<E: wirknetz_kern::Ebene>(
+    m: &wirknetz_kern::Modell<E>,
+    block: &str,
+) -> Option<String> {
+    m.bloecke().iter().find_map(|(_, b)| match b.inhalt() {
+        wirknetz_kern::Inhalt::Katalogspalte { auswahl, .. } if b.name() == block => {
+            m.auswahl(*auswahl).map(|a| a.name().to_owned())
+        }
+        _ => None,
+    })
+}
+
 fn bauhinweis(u: &wirknetz_kern::bild::Hinweisursache) -> Option<protokoll::Bauhinweis> {
     use protokoll::{Bauhinweis, Bauhinweisart};
     use wirknetz_kern::bild::Hinweisursache as H;

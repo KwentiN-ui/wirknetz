@@ -828,6 +828,18 @@ impl Weg {
     }
 }
 
+/// Setzt den Fokus auf das erste Element zu `selektor`.
+fn fokus_selektor(selektor: &str) {
+    use web_sys::wasm_bindgen::JsCast as _;
+    if let Some(e) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(selektor).ok().flatten())
+        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = e.focus();
+    }
+}
+
 /// Setzt den Fokus auf das Gitter, damit Strg+Z nach einem Knopf wirkt.
 fn fokus_ins_gitter() {
     use web_sys::wasm_bindgen::JsCast as _;
@@ -911,6 +923,8 @@ fn Katalogtabelle(
     // Erst die neu geladene Tabelle hat die Zeile; die alte lässt den Wunsch liegen.
     if let Some(b) = bearbeiten {
         let vorsatz = format!("katalogzeile:{name}:");
+        let zellvorsatz = format!("katalogzelle:{name}:");
+        let name2 = name.clone();
         let namen: Vec<String> = zeilen.iter().map(|z| z.0.clone()).collect();
         Effect::new(move |_| {
             let neu = b.waehle.with(|w| {
@@ -922,6 +936,19 @@ fn Katalogtabelle(
             if let Some(z) = neu {
                 b.waehle.set(None);
                 umbenennen.set(Some(z));
+            }
+            // A5: nach dem Umbenennen in die erste Zelle der Zeile.
+            let zelle = b.waehle.with(|w| {
+                w.as_ref()
+                    .and_then(|w| w.strip_prefix(&zellvorsatz))
+                    .filter(|z| namen.iter().any(|n| n == z))
+                    .map(str::to_owned)
+            });
+            if let Some(z) = zelle {
+                b.waehle.set(None);
+                fokus_selektor(&format!(
+                    "[data-gitter-katalog=\"{name2}\"] [data-katalog-zelle=\"{z}|0\"]"
+                ));
             }
         });
     }
@@ -1275,7 +1302,7 @@ fn Katalogtabelle(
                                 let g = neue_spalte.get_untracked().trim().to_owned();
                                 if !g.is_empty() {
                                     neue_spalte.set(String::new());
-                                    befehl(protokoll::Katalogaenderung::SpalteAnlegen { katalog: k2.clone(), groesse: g, werte: vec!["1".to_owned(); n_zeilen] }, "Spalte angelegt, Werte 1: bitte eintragen (Strg+Z holt es zurück)");
+                                    befehl(protokoll::Katalogaenderung::SpalteAnlegen { katalog: k2.clone(), groesse: g, werte: vec!["1".to_owned(); n_zeilen] }, "Spalte angelegt, alle Werte stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)");
                                     fokus_ins_gitter();
                                 }
                             }

@@ -64,8 +64,8 @@ use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade_in};
 use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
-    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
-    lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
+    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_katalogzeile, ist_schluesselwort,
+    ist_stuetzpunkt, lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
@@ -269,6 +269,12 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Der neue Name einer Zeile eines Katalogs oder einer Auswahl ist kein Zeilenname
+    /// ([`crate::zeilenname::ist_zeilenname`]).
+    UngueltigerZeilenname {
+        /// Der Name.
+        name: String,
+    },
     /// Eine Größe außerhalb eines Bausteins soll Anschluss werden; Anschlüsse gibt es nur
     /// in Bausteinen.
     AnschlussAusserhalb,
@@ -448,6 +454,12 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::UngueltigerZeilenname { name } => write!(
+                f,
+                "\"{}\" ist kein gültiger Zeilenname ({})",
+                name.escape_debug(),
+                crate::zeilenname::REGEL
+            ),
             Self::Zeilenumbruch { text } => {
                 write!(f, "\"{}\" enthält einen Zeilenumbruch", text.escape_debug())
             }
@@ -635,7 +647,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
 /// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
 fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     match normalform(kopf) {
-        "katalog" => !ist_schluesselwort(wort),
+        "katalog" => ist_katalogzeile(wort),
         "faelle" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
         "stufen" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
         "kennlinie" => ist_stuetzpunkt(wort),
@@ -1532,11 +1544,16 @@ fn pfade(
         c.is_alphanumeric() || c == '_' || c == '.' || crate::ausdruck::ist_kombinierend(c)
     };
     let mut woerter = Vec::new();
+    // In Anführungszeichen steht ein Zeilenname ([`crate::zeilenname`]), keine Größe.
+    let mut in_text = false;
     for (i, c) in text
         .char_indices()
         .chain(std::iter::once((text.len(), ' ')))
     {
-        match (wortanfang, ist_namenszeichen(c)) {
+        if c == '"' {
+            in_text = !in_text;
+        }
+        match (wortanfang, ist_namenszeichen(c) && !in_text) {
             (None, true) => wortanfang = Some(i),
             (Some(a), false) => {
                 woerter.push((a, i));

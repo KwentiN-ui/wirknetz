@@ -408,10 +408,18 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         "x",
         L::Modell(M::DoppelteZeile { .. })
     );
+    // Seit M25: ohne Anführungszeichen ein Bezeichner, mit ihnen jeder Text ohne
+    // kombinierende Zeichen.
     fall!(
         "auswahl W: x, 1y\n",
         1,
         "1y",
+        L::Zeilenname(wirknetz_kern::zeilenname::Zeilennamenfehler::OhneAnfuehrungszeichen { .. })
+    );
+    fall!(
+        "auswahl W: x, \"a\u{301}\"\n",
+        1,
+        "\"a\u{301}\"",
         L::Modell(M::UngueltigeZeile { .. })
     );
     fall!(

@@ -292,6 +292,11 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
     }
 }
 
+thread_local! {
+    /// Der nächste Block in den Eigenschaften öffnet seine Formel mit Fokus (C4).
+    static FORMEL_FOKUS: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NEG_INFINITY) };
+}
+
 /// Die Bilanz der gezeigten Ebene als Satz.
 fn ebenenbilanz(s: Bildstand) -> Option<String> {
     s.bild.with(|b| {
@@ -355,6 +360,7 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
                 <p class="bau-satz" data-bau-satz="ohne-verwendung">
                     "Kein Block und kein Teil nennt diese Größe; sie wirkt noch nicht."
                     <button type="button" data-bau-knopf="block" title="Legt einen Block mit dieser Größe an; weitere Größen hängt man per Linie an." on:click=move |_| {
+                        FORMEL_FOKUS.with(|f| f.set(crate::erkunden::jetzt_ms()));
                         b.fuehre(
                             Befehl::BlockAnlegen { name: String::new(), groessen: vec![mit_block.clone()], ort: None },
                             "Block angelegt. Weitere Größen per Linie vom Rand anhängen.",
@@ -736,7 +742,19 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
         .or_else(|| (jetzt == Some(3)).then(|| Blockstufe::Text(blk.formel.clone())));
     let groessen = groessen_von(&blk);
     let bildstand = use_context::<Bildstand>();
-    let formel_offen = RwSignal::new(jetzt == Some(3));
+    // C4: Nach „Block mit ihr anlegen“ steht der Fokus gleich in der Formel.
+    // Gilt einige Sekunden: Bis das neue Bild da ist, baut sich die Spalte mehrmals auf.
+    let formel_gewuenscht =
+        jetzt != Some(3) && FORMEL_FOKUS.with(|f| f.get() + 4000.0 > crate::erkunden::jetzt_ms());
+    let formel_offen = RwSignal::new(jetzt == Some(3) || formel_gewuenscht);
+    let formel_feld = NodeRef::<leptos::html::Input>::new();
+    if formel_gewuenscht {
+        Effect::new(move |_| {
+            if let Some(e) = formel_feld.get() {
+                let _ = e.focus();
+            }
+        });
+    }
     let formel = RwSignal::new(if jetzt == Some(3) {
         blk.formel.clone()
     } else {
@@ -913,7 +931,7 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
             formel_offen.get().then(|| view! {
                 <label class="eigenschaft-feld formel">
                     <span>"Formel"</span>
-                    <input type="text" data-feld="formel" placeholder="etwa P = M*om oder tau <= tau_zul"
+                    <input type="text" data-feld="formel" node_ref=formel_feld placeholder="etwa P = M*om oder tau <= tau_zul"
                         prop:value=move || formel.get()
                         on:input=move |ev| formel.set(event_target_value(&ev))
                         on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), "Formel gespeichert"); } }

@@ -134,6 +134,11 @@ fn Bauhinweise(liste: Vec<Meldung>, datei: Memo<DateiPfad>) -> impl IntoView {
     // Die lauten zuerst, dann die leisen (oft richtig).
     let mut liste = liste;
     liste.sort_by_key(|m| m.bau.as_ref().is_some_and(|b| b.art.leise()));
+    let leise = liste
+        .iter()
+        .filter(|m| m.bau.as_ref().is_some_and(|b| b.art.leise()))
+        .count();
+    let laut = gesamt - leise;
     let offen = RwSignal::new(false);
     Effect::new(move |_| {
         if crate::gitter::katalog_zu(BAU_OFFEN) {
@@ -209,13 +214,27 @@ fn Bauhinweise(liste: Vec<Meldung>, datei: Memo<DateiPfad>) -> impl IntoView {
             }
         })
         .collect_view();
-    let titel = if gesamt == 1 {
-        "1 Hinweis vom Bauen".to_owned()
-    } else {
-        format!("{gesamt} Hinweise vom Bauen")
+    // C1: getrennt zählen; die leisen (oft richtig) sollen die lauten nicht verdecken.
+    let titel = {
+        let mut teile = Vec::new();
+        if laut > 0 {
+            teile.push(if laut == 1 {
+                "1 Hinweis vom Bauen".to_owned()
+            } else {
+                format!("{laut} Hinweise vom Bauen")
+            });
+        }
+        if leise > 0 {
+            teile.push(if laut == 0 {
+                format!("Hinweise vom Bauen: {leise} nur an einem Block, oft gewollt")
+            } else {
+                format!("{leise} nur an einem Block")
+            });
+        }
+        teile.join(" · ")
     };
     view! {
-        <details class="bauhinweise" data-bauhinweise=gesamt prop:open=move || offen.get() on:toggle=umgeklappt>
+        <details class="bauhinweise" class:nur-leise=laut == 0 data-bauhinweise=gesamt data-bauhinweise-laut=laut prop:open=move || offen.get() on:toggle=umgeklappt>
             <summary title="Was beim Bauen auffällt, aber kein Fehler ist: Größen, die nichts nennt, Größen an nur einem Block, Bausteine ohne Teil.">{titel}</summary>
             <ul class="meldungen">{zeilen}</ul>
             <Rest gezeigt=gesamt.min(HOECHSTENS) gesamt/>

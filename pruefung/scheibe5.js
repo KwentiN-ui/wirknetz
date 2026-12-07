@@ -153,17 +153,26 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   // K6: Die neue Zeile öffnet gleich ihr Umbenennen, mit Fokus.
   await p.locator('[data-katalog-umbenennen]').waitFor({ timeout: 8000 });
   await p.waitForFunction(() => document.activeElement?.hasAttribute('data-katalog-umbenennen'), null, { timeout: 4000 });
-  // K5: Ein Name mit Ziffer vorn nennt Regel und Vorschlag.
+  // K5/M25: Zeilennamen dürfen Leerzeichen, Komma, Ziffern vorn haben; nur kein Anführungszeichen.
   await p.keyboard.press('Control+a');
-  await p.keyboard.type('6204');
+  await p.keyboard.type('a"b');
   await p.keyboard.press('Enter');
   await p.locator('.gitter-nachricht.fehler').waitFor({ timeout: 8000 });
-  pruefe((await p.locator('.gitter-nachricht.fehler').textContent()).includes('zum Beispiel G6204'), `Regel: ${await p.locator('.gitter-nachricht.fehler').textContent()}`);
+  pruefe((await p.locator('.gitter-nachricht.fehler').textContent()).includes('Anführungszeichen'), `Regel: ${await p.locator('.gitter-nachricht.fehler').textContent()}`);
   await ruhig();
   await gw().locator('tr[data-katalog-zeile="Neu"] th code').dblclick();
+  await p.locator('[data-katalog-umbenennen]').fill('M10x1,5');
+  await p.locator('[data-katalog-umbenennen]').press('Enter');
+  await warteDatei(t => /\n\s+"M10x1,5": 10/.test(t), 'Name mit Komma in Anführungszeichen');
+  await ruhig();
+  await gw().locator('tr[data-katalog-zeile="M10x1,5"] [data-katalog-zelle="M10x1,5|1"]').waitFor({ timeout: 8000 });
+  await gw().locator('tr[data-katalog-zeile="M10x1,5"] th code').dblclick();
   await p.locator('[data-katalog-umbenennen]').fill('M11');
   await p.locator('[data-katalog-umbenennen]').press('Enter');
   await warteDatei(t => /\n\s+M11: 10/.test(t), 'umbenannt');
+  // A5: danach Fokus in der ersten Zelle der Zeile.
+  await p.waitForFunction(() => document.activeElement?.dataset?.katalogZelle === 'M11|0', null, { timeout: 8000 })
+    .catch(async () => pruefe(false, `Fokus nach Umbenennen: ${await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`));
   await ruhig();
   await bild(p, '05_katalog_bearbeitet');
   await gw().locator('tr[data-katalog-zeile="M10"] [data-katalog-knopf="zeile-entfernen"]').click();
@@ -232,6 +241,8 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   const gruppe = p.locator('details[data-bauhinweise]');
   await gruppe.waitFor({ timeout: 15000 });
   pruefe(!(await gruppe.evaluate(e => e.open)), 'Gruppe zu Beginn zu');
+  // C1: laut und leise getrennt gezählt.
+  pruefe((await gruppe.locator('summary').textContent()).trim() === '1 Hinweis vom Bauen · 3 nur an einem Block', `Kopf: ${await gruppe.locator('summary').textContent()}`);
   pruefe((await p.locator('.keine-meldungen').textContent()).includes('Keine Fehler'), 'keine Fehler');
   const xKnoten = p.locator('.ebene-svg g.knoten[data-element="groesse:x"]');
   await xKnoten.waitFor({ timeout: 15000 });
@@ -239,6 +250,8 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   pruefe(!(await p.locator('.ebene-svg g.knoten[data-element="groesse:F"].ohne-verwendung').count()), 'F ohne Marke (leise)');
   pruefe((await p.locator('[data-bilanz]').textContent()).includes('4 Größen, 1 Gleichung; 3 Werte sind vorzugeben'), `Bilanz: ${await p.locator('[data-bilanz]').textContent()}`);
   await gruppe.locator('summary').click();
+  // C3: Beschreibung vor dem Formelzeichen.
+  pruefe((await p.locator('[data-bauhinweis="groesse:x"]').textContent()).includes('Übrig x nennt kein Block'), `Satz: ${await p.locator('[data-bauhinweis="groesse:x"]').textContent()}`);
   await p.locator('[data-bauhinweis="groesse:x"]').click();
   await p.waitForURL(/element=groesse(%3A|:)x/, { timeout: 8000 });
   await p.locator('[data-bau-satz="ohne-verwendung"]').waitFor({ timeout: 8000 });
@@ -252,8 +265,26 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   for (let i = 0; i < 80 && !/block .*: x\b|block .*x\)/.test(liesBau()) && !/\bblock [^\n]*\bx\b/.test(liesBau()); i++) await p.waitForTimeout(100);
   pruefe(/\bblock [^\n]*\bx\b/.test(liesBau()), `Block mit x:\n${liesBau()}`);
   await p.waitForFunction(() => !document.querySelector('.ebene-svg g.knoten.ohne-verwendung'), null, { timeout: 8000 });
+  // C4: Fokus in der Formel des neuen Blocks.
+  await p.waitForFunction(() => document.activeElement?.dataset?.feld === 'formel', null, { timeout: 8000 })
+    .catch(async () => pruefe(false, `Fokus: ${await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`));
   await p.locator('[data-element="groesse:F"]').first().click();
   await p.locator('[data-bau-satz="in-einem-block"]').waitFor({ timeout: 8000 });
+
+  schritt = 'M25 Zeilennamen mit Leerzeichen';
+  fs.writeFileSync(path.join(ordner, 'profil5.wn'), 'groesse W [mm^3] "Widerstandsmoment"\ngroesse M [N*mm] "Moment"\ngroesse sig [MPa] "Biegespannung"\n\nblock Biegung: sig = M/W\n\nkatalog Profil: W\n    "IPE 200": 194000\n    "IPE 240": 324000\n\npunkt Entwurf: M = 1e7, Profil = "IPE 200"\n');
+  await p.waitForTimeout(1500);
+  await p.goto(`${basis}/datei/profil5.wn?ansicht=punkte`, { waitUntil: 'networkidle' });
+  const wahlZelle = p.locator('select.gitter-wahl').first();
+  await wahlZelle.waitFor({ timeout: 15000 });
+  pruefe(await wahlZelle.inputValue() === 'IPE 200', `Wahl im Gitter: ${await wahlZelle.inputValue()}`);
+  await p.goto(`${basis}/modell/profil5?bekannt=M:1e7&gesucht=sig&wahl=${encodeURIComponent('Profil:IPE 240')}&ansicht=punkte`, { waitUntil: 'networkidle' });
+  await p.waitForFunction(() => (document.querySelector('.ergebniskopf .kopf-werte')?.innerText || '').includes('30,86'), null, { timeout: 15000 })
+    .catch(async () => pruefe(false, `IPE 240: ${await p.locator('.ergebniskopf .kopf-werte').innerText()}`));
+  await p.locator('[data-gitter-katalog="Profil"] [data-katalog-wahl="IPE 200"]').click();
+  await p.waitForFunction(() => (document.querySelector('.ergebniskopf .kopf-werte')?.innerText || '').includes('51,5'), null, { timeout: 15000 })
+    .catch(async () => pruefe(false, `IPE 200: ${await p.locator('.ergebniskopf .kopf-werte').innerText()} ${p.url()}`));
+  await bild(p, '08_profil_mit_leerzeichen');
 
   schritt = 'H6 Lücke ohne Punkt';
   fs.writeFileSync(path.join(ordner, 'leer5.wn'), 'groesse F [N] "Kraft"\n');

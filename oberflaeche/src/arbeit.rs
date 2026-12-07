@@ -157,25 +157,8 @@ impl Fragestand {
         // Angaben zu den Größen der Adresse werden nur beim Öffnen des Modells geladen;
         // danach führt die Seite die Tabelle selbst.
         // Eine gespeicherte Frage öffnen baut die Tabelle neu, sobald die Adresse sie trägt.
-        let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
-        let stand = Resource::new(
-            move || {
-                (
-                    modell.get(),
-                    aktiv.get(),
-                    frage_neu.map(|n| n.zaehler.get()),
-                )
-            },
-            move |(_, aktiv, _)| async move {
-                if aktiv {
-                    Some(api::arbeitsstand(frage.get_untracked()).await)
-                } else {
-                    None
-                }
-            },
-        );
-        // Ändert ein Befehl das Modell (etwa eine Katalogzelle im Gitter), rechnet die Antwort
-        // neu.
+        // Ändert ein Befehl das Modell (etwa eine Katalogzelle im Gitter), rechnen Antwort und
+        // die Tabelle der Frage (A1) neu.
         let modell_neu = RwSignal::new(0_u32);
         if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
             // Ein Befehl ist fertig, wenn `laeuft` wieder fällt.
@@ -187,6 +170,24 @@ impl Fragestand {
                 jetzt
             });
         }
+        let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
+        let stand = Resource::new(
+            move || {
+                (
+                    modell.get(),
+                    aktiv.get(),
+                    frage_neu.map(|n| n.zaehler.get()),
+                    modell_neu.get(),
+                )
+            },
+            move |(_, aktiv, _, _)| async move {
+                if aktiv {
+                    Some(api::arbeitsstand(frage.get_untracked()).await)
+                } else {
+                    None
+                }
+            },
+        );
         let antwort = Resource::new(
             move || (gefragt.get(), modell_neu.get()),
             |(f, _)| async move {
@@ -1023,7 +1024,10 @@ fn FrageBereich(
             {move || fehler.get().and_then(|f| crate::teile::fehlt_knoepfe(&f)).map(|k| view! { <div class="fehlt-hier">{k}</div> })}
             // Gesuchte, die unbestimmt bleiben, während die übrigen beantwortet sind.
             {move || {
-                if !bereit_unbestimmt.get() || fehler.with(Option::is_some) {
+                // Beim Neuaufbau nach einem Befehl kann der Bereich schon weg sein.
+                if !bereit_unbestimmt.try_get().unwrap_or(false)
+                    || fehler.try_with(Option::is_some).unwrap_or(true)
+                {
                     return None;
                 }
                 let fehlt = antwortstand_hier?

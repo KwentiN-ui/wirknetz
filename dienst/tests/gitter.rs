@@ -436,3 +436,68 @@ fn bauzustand_im_ebenenbild() {
         })
     );
 }
+
+/// Kern M25: Zeilennamen in Anführungszeichen lassen sich im Gitter umbenennen, hin und
+/// zurück, auch in einer einzeiligen Auswahl mit Komma im Namen.
+#[test]
+fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
+    use protokoll::Katalogaenderung as K;
+    let ord = ordner_mit(KATALOG);
+    let ok = |e: &Befehlsergebnis| matches!(e, Befehlsergebnis::Gespeichert { .. });
+    let um = |katalog: &str, zeile: &str, neu: &str| {
+        katalogbefehl(
+            &ord,
+            K::ZeileUmbenennen {
+                katalog: katalog.into(),
+                zeile: zeile.into(),
+                neu: neu.into(),
+            },
+            false,
+        )
+    };
+    let e = um("Gewinde", "M8", "M10x1,5");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("  \"M10x1,5\": 8, 36.6"),
+        "{}",
+        text(&ord)
+    );
+    assert!(
+        text(&ord).contains("Gewinde = \"M10x1,5\""),
+        "{}",
+        text(&ord)
+    );
+    let e = um("Gewinde", "M10x1,5", "IPE 200");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("  \"IPE 200\": 8, 36.6"),
+        "{}",
+        text(&ord)
+    );
+    let e = um("Gewinde", "IPE 200", "M8");
+    assert!(ok(&e), "{e:?}");
+    assert!(text(&ord).contains("  M8: 8, 36.6"), "{}", text(&ord));
+
+    let e = um("Farbe", "rot", "rot, matt");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("auswahl Farbe: \"rot, matt\", blau"),
+        "{}",
+        text(&ord)
+    );
+    let e = um("Farbe", "blau", "8.8");
+    assert!(ok(&e), "{e:?}");
+    let e = um("Farbe", "rot, matt", "rot");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("auswahl Farbe: rot, \"8.8\""),
+        "{}",
+        text(&ord)
+    );
+
+    let e = um("Gewinde", "M8", "a\"b");
+    assert!(
+        matches!(&e, Befehlsergebnis::Abgelehnt { grund, .. } if grund.contains("Anführungszeichen")),
+        "{e:?}"
+    );
+}
