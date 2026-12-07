@@ -64,3 +64,27 @@ fn groesse_anlegen_als_korrektur() {
     assert!(anlegen.text.contains("groesse p [1]"), "{}", anlegen.text);
     assert_eq!(anlegen.zeile, 3);
 }
+
+/// A3 (Scheibe 6): Die Korrektur „in Anführungszeichen setzen“ des Kerns kommt im Editor
+/// als Klick an, an der Katalogzeile wie an einer Stelle, die die Zeile nennt.
+#[test]
+fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
+    let text = "groesse C [N] \"Tragzahl\"\nkatalog Lager: C\n    6204: 13500\n    \"6205\": 14800\npunkt E: Lager = 6205\n";
+    let datei = DateiPfad::neu("lager.wn").unwrap();
+    let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);
+    let k = b.editor_korrekturen(&PruefAnfrage {
+        datei,
+        text: text.into(),
+    });
+    let zeile = k
+        .iter()
+        .find(|k| k.titel.contains("6204") && k.titel.contains("Anführungszeichen"))
+        .unwrap_or_else(|| panic!("{k:?}"));
+    assert_eq!(zeile.zeile, 3);
+    assert!(zeile.text.contains("    \"6204\": 13500"), "{}", zeile.text);
+    let punkt = k
+        .iter()
+        .find(|k| k.zeile == 5 && k.titel.contains("Anführungszeichen"))
+        .unwrap_or_else(|| panic!("{k:?}"));
+    assert!(punkt.text.contains("Lager = \"6205\""), "{}", punkt.text);
+}

@@ -38,6 +38,7 @@ mod liste;
 mod meldungen;
 mod potenz;
 mod rechengang;
+mod sortierung;
 mod symbol;
 mod teile;
 mod verlauf;

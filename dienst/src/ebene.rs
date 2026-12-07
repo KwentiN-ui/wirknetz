@@ -1697,7 +1697,10 @@ impl<'a> Werte<'a> {
     fn block(&self, name: &str) -> Option<Elementwert> {
         self.nachweise
             .get(name)
-            .map(|z| Elementwert::Nachweis { zustand: *z })
+            .map(|z| Elementwert::Nachweis {
+                zustand: *z,
+                auslastung: self.auslastung.get(name).copied(),
+            })
             .or_else(|| {
                 self.ausschnitt
                     .contains_key(name)

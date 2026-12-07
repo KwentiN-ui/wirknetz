@@ -553,6 +553,10 @@ pub enum Elementwert {
     Nachweis {
         /// Erfüllt oder verletzt.
         zustand: Option<Zustand>,
+        /// Auslastung `links / rechts`, wenn bewertet und ohne Größe mit Vorzeichen; für
+        /// den Balken am Nachweis im Bild.
+        #[serde(default)]
+        auslastung: Option<f64>,
     },
     /// Weder bekannt noch gesucht noch Nachweis, aber im Ausschnitt der Frage: eine Größe,
     /// die auf dem Weg zur Antwort mitgerechnet wird, oder ein Block, den die Antwort
@@ -1007,7 +1011,13 @@ mod tests {
             werte: vec![
                 (nr(0), Elementwert::Bekannt { wert: "3".into() }),
                 (nr(0), Elementwert::Gesucht { wert: Some(1.5) }),
-                (nr(1), Elementwert::Nachweis { zustand: None }),
+                (
+                    nr(1),
+                    Elementwert::Nachweis {
+                        zustand: None,
+                        auslastung: None,
+                    },
+                ),
             ],
             in_teilen: Vec::new(),
             nachweise_in_teilen: vec![(

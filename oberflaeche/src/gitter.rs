@@ -14,6 +14,7 @@ use protokoll::{
 
 use crate::api;
 use crate::ebenenbild::{ELEMENT, Wahl};
+use crate::sortierung::{Sortierung, Sortspalte};
 use crate::werkbank::{Vorwahl, Werkstand, werkbank_adresse};
 use crate::zeichnen::Bearbeiten;
 
@@ -1078,6 +1079,82 @@ fn Katalogtabelle(
             })
         })
     };
+    // A2: Sortieren nur der Anzeige, gemerkt je Katalog.
+    let sortier_schluessel = StoredValue::new(format!(
+        "wn-katalog-sortierung:{}:{name}",
+        datei.get_untracked()
+    ));
+    let sortierung = RwSignal::new(None::<Sortierung>);
+    Effect::new(move |erstes: Option<()>| {
+        if erstes.is_none() {
+            // Erst im Browser: gemerkte Sortierung lesen (der Server kennt sie nicht).
+            sortierung.set(sortier_schluessel.with_value(|k| crate::sortierung::gemerkt(k)));
+        }
+    });
+    let tbody = NodeRef::<leptos::html::Tbody>::new();
+    {
+        let namen: Vec<String> = zeilen.iter().map(|z| z.0.clone()).collect();
+        let spalten = spaltennamen.clone();
+        let werte: Vec<Vec<f64>> = zeilen.iter().map(|z| z.1.clone()).collect();
+        let geaendert = StoredValue::new(false);
+        Effect::new(move |_| {
+            let s = sortierung.get();
+            let Some(t) = tbody.get() else {
+                return;
+            };
+            if s.is_none() && !geaendert.get_value() {
+                return;
+            }
+            geaendert.set_value(s.is_some());
+            let folge = ergebnis.0.with(|e| {
+                crate::sortierung::reihenfolge(&namen, s.as_ref(), |i| {
+                    match s.as_ref().map(|s| &s.spalte) {
+                        Some(Sortspalte::Wert(g)) => {
+                            let j = spalten.iter().position(|x| x == g)?;
+                            werte.get(i)?.get(j).copied()
+                        }
+                        Some(Sortspalte::Gesucht(g)) => {
+                            let e = e.as_ref()?;
+                            let j = e.gesucht.iter().position(|x| x.als_str() == g)?;
+                            let p = e.punkte.iter().find(|p| {
+                                Some(p.zeile.als_str()) == namen.get(i).map(String::as_str)
+                            })?;
+                            p.stand.as_ref().ok()?.werte.get(j).copied()
+                        }
+                        Some(Sortspalte::Nachweis(n)) => {
+                            let e = e.as_ref()?;
+                            let j = e.nachweise.iter().position(|x| x.name().als_str() == n)?;
+                            let p = e.punkte.iter().find(|p| {
+                                Some(p.zeile.als_str()) == namen.get(i).map(String::as_str)
+                            })?;
+                            match p.stand.as_ref().ok()?.nachweise.get(j)? {
+                                protokoll::Nachweiswert::Auslastung(a) => Some(*a),
+                                protokoll::Nachweiswert::Abstand(d) => Some(-*d),
+                                protokoll::Nachweiswert::NichtBewertbar => None,
+                            }
+                        }
+                        Some(Sortspalte::Name) | None => None,
+                    }
+                })
+            });
+            let folge: Vec<&str> = folge
+                .iter()
+                .filter_map(|&i| namen.get(i).map(String::as_str))
+                .collect();
+            crate::sortierung::ordne_zeilen(&t, &folge);
+        });
+    }
+    let merke_sortierung = move |s: Option<Sortierung>| {
+        sortier_schluessel.with_value(|k| crate::sortierung::merke(k, s.as_ref()));
+    };
+    Effect::new(move |vorher: Option<bool>| {
+        let s = sortierung.get();
+        // Nicht beim ersten Lauf (da ist noch nichts gelesen) merken.
+        if vorher.is_some() {
+            merke_sortierung(s);
+        }
+        true
+    });
     let n_spalten = spaltennamen.len();
     let frage_spalte = frage_entfernen.clone();
     let kopf = katalog
@@ -1090,11 +1167,14 @@ fn Katalogtabelle(
             let (beschreibung, einheit) = info.as_ref().map_or((String::new(), String::new()), |i| {
                 (i.beschreibung.clone(), crate::format::einheit_schoen(&i.einheit))
             });
+            let sp = Sortspalte::Wert(g.clone());
+            let klick = crate::sortierung::kopf_klick(sortierung, sp.clone());
             view! {
-                <th class="gitter-katalog-spalte">
+                <th class="gitter-katalog-spalte sortierbar" title="Klick sortiert die Anzeige (der Text bleibt)" on:click=klick>
                     <span class="gitter-beschreibung">{beschreibung}</span>
                     " "<code>{g.clone()}</code>
                     {(!einheit.is_empty()).then(|| view! { <span class="gitter-einheit">{format!(" [{einheit}]")}</span> })}
+                    <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &sp))}</span>
                     {(bearbeiten.is_some() && n_spalten > 1).then(|| {
                         let g2 = g2.clone();
                         let fe = fe.clone();
@@ -1376,10 +1456,13 @@ fn Katalogtabelle(
                         .filter(|t| !t.is_empty() && t != "1")
                         .map(|t| format!(" [{t}]"))
                         .unwrap_or_default();
+                    let sp = Sortspalte::Gesucht(g.to_string());
+                    let klick = crate::sortierung::kopf_klick(sortierung, sp.clone());
                     view! {
-                        <th class="gitter-katalog-spalte katalog-ergebnis" title="gesucht in der Frage">
+                        <th class="gitter-katalog-spalte katalog-ergebnis sortierbar" title="gesucht in der Frage; Klick sortiert die Anzeige" on:click=klick>
                             <span class="gitter-beschreibung">{beschreibung}</span>" "<code>{g.to_string()}</code>
                             <span class="gitter-einheit">{einheit}</span>
+                            <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &sp))}</span>
                         </th>
                     }
                 })
@@ -1387,7 +1470,16 @@ fn Katalogtabelle(
             let nachweise = e
                 .nachweise
                 .iter()
-                .map(|b| view! { <th class="gitter-katalog-spalte katalog-ergebnis" title="Nachweis: Auslastung (über 100 % verletzt)">{b.name().to_string()}</th> })
+                .map(|b| {
+                    let sp = Sortspalte::Nachweis(b.name().to_string());
+                    let klick = crate::sortierung::kopf_klick(sortierung, sp.clone());
+                    view! {
+                        <th class="gitter-katalog-spalte katalog-ergebnis sortierbar" title="Nachweis: Auslastung (über 100 % verletzt); Klick sortiert die Anzeige" on:click=klick>
+                            {b.name().to_string()}
+                            <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &sp))}</span>
+                        </th>
+                    }
+                })
                 .collect_view();
             Some(view! { {groessen}{nachweise} })
         })
@@ -1400,8 +1492,10 @@ fn Katalogtabelle(
             </h3></summary>
             <div class="gitter-rahmen">
                 <table class="gitter-tabelle" class:veraltet=move || rechnet.get()>
-                    <thead><tr><th class="gitter-ecke">"Zeile"</th>{kopf}{ergebniskopf}<th></th></tr></thead>
-                    <tbody>{koerper}</tbody>
+                    <thead><tr><th class="gitter-ecke sortierbar" title="Klick sortiert nach dem Zeilennamen (nur die Anzeige)" on:click=crate::sortierung::kopf_klick(sortierung, Sortspalte::Name)>"Zeile"
+                        <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &Sortspalte::Name))}</span>
+                    </th>{kopf}{ergebniskopf}<th></th></tr></thead>
+                    <tbody node_ref=tbody>{koerper}</tbody>
                 </table>
             </div>
             {fuss}

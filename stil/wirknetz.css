@@ -917,3 +917,12 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .bilanz { color: var(--leise); font-size: 0.9em; }
 .gitter-katalog th.gitter-katalog-name { white-space: nowrap; }
 .bauhinweise.nur-leise > summary { opacity: 0.75; }
+
+/* Auslastung am Nachweis und am Teil im Bild (wie im Werkzeug Nachweise) */
+.ebene-svg .auslastung-balken .grund { fill: var(--flaeche); stroke: #c9ced6; stroke-width: 0.5; }
+.ebene-svg .auslastung-balken .fuellung { fill: var(--steigt); }
+.ebene-svg .auslastung-balken.verletzt .fuellung { fill: var(--senkt); }
+.ebene-svg .auslastung-balken .grenze { stroke: var(--text); stroke-width: 1.2; }
+.gitter-tabelle th.sortierbar { cursor: pointer; user-select: none; }
+.gitter-tabelle th.sortierbar:hover { background: #eef2f8; }
+.gitter-tabelle th .sortiert { color: var(--akzent); font-size: 0.8em; }

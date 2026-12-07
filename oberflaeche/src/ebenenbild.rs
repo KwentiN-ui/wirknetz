@@ -428,12 +428,22 @@ fn wert_text(w: &Elementwert, einheit: &str) -> (&'static str, String) {
         }
         Elementwert::Gesucht { wert: None } => ("gesucht", "ohne Wert".to_owned()),
         Elementwert::Nachweis {
-            zustand: Some(Zustand::Erfuellt),
-        } => ("erfuellt", "erfüllt".to_owned()),
-        Elementwert::Nachweis {
-            zustand: Some(Zustand::Verletzt),
-        } => ("verletzt", "verletzt".to_owned()),
-        Elementwert::Nachweis { zustand: None } => ("nachweis", "nicht bewertet".to_owned()),
+            zustand: Some(z),
+            auslastung,
+        } => {
+            let (klasse, wort) = match z {
+                Zustand::Erfuellt => ("erfuellt", "hält"),
+                Zustand::Verletzt => ("verletzt", "hält nicht"),
+            };
+            (
+                klasse,
+                auslastung.map_or_else(
+                    || wort.to_owned(),
+                    |a| format!("{wort} · {} %", crate::format::kurz(a * 100.0)),
+                ),
+            )
+        }
+        Elementwert::Nachweis { zustand: None, .. } => ("nachweis", "nicht bewertet".to_owned()),
         Elementwert::ImAusschnitt => ("im-ausschnitt", String::new()),
         Elementwert::Zwischen { wert } => (
             "im-ausschnitt zwischen",
@@ -2922,6 +2932,39 @@ fn Knotenbild(
         }
     };
     let weg_hinweis = move |_| hinweis.set(None);
+    // Ein Nachweis der Frage wird mit dem Klick auch in der Auswahl der Werkbank gewählt:
+    // das Werkzeug Nachweise und der Kopf zeigen ihn dann aufgeklappt.
+    let nachweis_wahl = match (&knoten.element, &wert) {
+        (Ebenenelement::Block(b), Some(Elementwert::Nachweis { .. })) => {
+            let ort = steuer
+                .abfrage
+                .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+            Some(
+                crate::auswahl::Gewaehlt::Nachweis(protokoll::BlockName::neu(in_frage_name(
+                    ort.as_deref(),
+                    b.name.name().als_str(),
+                )))
+                .als_wert(),
+            )
+        }
+        // Ein Teil mit Nachweisen der Frage: sein maßgebender (höchste Auslastung).
+        (Ebenenelement::Teil { name, .. }, _) => use_context::<TeilNachweise>()
+            .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).cloned()))
+            .filter(|t| !t.massgebend.is_empty())
+            .map(|t| {
+                let ort = steuer
+                    .abfrage
+                    .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+                let teil = in_frage_name(ort.as_deref(), name.als_str());
+                crate::auswahl::Gewaehlt::Nachweis(protokoll::BlockName::neu(format!(
+                    "{teil}{}{}",
+                    protokoll::PFAD_TRENNER,
+                    t.massgebend
+                )))
+                .als_wert()
+            }),
+        _ => None,
+    };
     let waehle = {
         let steuer = steuer.clone();
         let meine = meine.clone();
@@ -2931,7 +2974,16 @@ fn Knotenbild(
                 k.run((nr, ev));
                 return;
             }
-            steuer.gehe(&[(ELEMENT, Some(meine.als_wert()))], true);
+            match &nachweis_wahl {
+                Some(n) => steuer.gehe(
+                    &[
+                        (ELEMENT, Some(meine.als_wert())),
+                        (crate::auswahl::AUSWAHL_SCHLUESSEL, Some(n.clone())),
+                    ],
+                    true,
+                ),
+                None => steuer.gehe(&[(ELEMENT, Some(meine.als_wert()))], true),
+            }
         }
     };
     // Der Anfasser am rechten Rand: von ihm aus zieht man eine Linie zu einer Größe oder
@@ -3238,6 +3290,30 @@ fn Knotenbild(
     let wert_view = wert_text.map(|t| {
         view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}</text> }
     });
+    // Auslastung am Nachweis: ein schmaler Balken unter dem Kasten, wie im Werkzeug
+    // Nachweise (Grenze bei 1 = zwei Drittel der Breite).
+    let balken = match &wert {
+        Some(Elementwert::Nachweis {
+            zustand,
+            auslastung: Some(a),
+        }) => Some(auslastungsbalken(
+            k,
+            k.y + k.hoehe + 2.0,
+            *a,
+            *zustand == Some(Zustand::Verletzt),
+        )),
+        _ => match &knoten.element {
+            // Ein Teil fasst seine Nachweise zusammen: der Balken des schlechtesten, über dem
+            // Kasten (darunter steht beim Symbol der Name).
+            Ebenenelement::Teil { name, .. } => use_context::<TeilNachweise>()
+                .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).cloned()))
+                .and_then(|t| {
+                    t.hoechste
+                        .map(|h| auslastungsbalken(k, k.y - 7.0, h, t.verletzt > 0))
+                }),
+            _ => None,
+        },
+    };
     view! {
         <g
             class=format!("knoten {art} {wert_klasse}")
@@ -3266,8 +3342,30 @@ fn Knotenbild(
         >
             {form}
             {wert_view}
+            {balken}
             {anfasser}
             {ohne_beschreibung}
+        </g>
+    }
+}
+
+/// Schmaler Auslastungsbalken auf der Höhe `y` am Kasten `k` (Grenze bei 1 = zwei Drittel der Breite).
+fn auslastungsbalken(
+    k: protokoll::Kasten,
+    y: f64,
+    auslastung: f64,
+    verletzt: bool,
+) -> impl IntoView {
+    let breite = (k.breite - 12.0).max(10.0);
+    let x = k.x + 6.0;
+    let voll = (auslastung / 1.5).clamp(0.0, 1.0) * breite;
+    let grenze = x + breite * 2.0 / 3.0;
+    view! {
+        <g class="auslastung-balken" class:verletzt=verletzt data-auslastung=format!("{auslastung:.4}")>
+            <rect class="grund" x=x y=y width=breite height="4" rx="1"/>
+            <rect class="fuellung" x=x y=y width=voll height="4" rx="1"/>
+            <line class="grenze" x1=grenze x2=grenze y1=y - 1.5 y2=y + 5.5/>
+            <title>{format!("Auslastung {} % (Grenze bei 100 %)", crate::format::kurz(auslastung * 100.0))}</title>
         </g>
     }
 }
