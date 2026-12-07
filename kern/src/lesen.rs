@@ -1077,6 +1077,9 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         for hinweis in modell.hinweise_an_punktwerten() {
             sammler.hinweis(hinweis);
         }
+        for hinweis in modell.hinweise_beim_bauen() {
+            sammler.hinweis(hinweis);
+        }
     }
     // Die Fragen zuletzt: Sie lesen gegen das fertige Modell und ändern es nicht.
     let fragen = lies_fragen(&fragen, &modell, ganz, sammler)?;

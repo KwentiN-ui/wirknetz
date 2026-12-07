@@ -267,7 +267,8 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
     let platz = q.finde(Elementart::Block, "Mindestbreite", None).unwrap();
     q.entferne(platz).unwrap();
     let text = q.schreibe();
-    let gelesen = q.modell();
+    let mut gelesen = q.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let m = gelesen.modell.unwrap();
     assert_eq!(m.fragen().len(), 3);
@@ -314,7 +315,8 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
             "gesucht S\n    start   Bezugg",
         );
     let q = Quelltext::lies(&vertippt);
-    let gelesen = q.modell();
+    let mut gelesen = q.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty());
     let v = q.verzeichnis();
     let ersatz: Vec<(String, Vec<String>)> = gelesen
@@ -385,7 +387,8 @@ fn umbenennen_fuehrt_die_frage_mit() {
         .into();
     let lies = |dateien: &BTreeMap<String, String>| {
         let q = Quelltext::lies_in("halle.wn", &dateien["halle.wn"], dateien);
-        let gelesen = q.modell();
+        let mut gelesen = q.modell();
+        gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
         assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
         assert!(gelesen.hinweise.is_empty(), "{:?}", gelesen.hinweise);
         (q, gelesen.modell.unwrap())
@@ -539,7 +542,8 @@ fn umbau_fuehrt_die_frage_mit() {
         text.contains("E = 210e9, masse.rho = 7850\n    gesucht eps, N, masse.m\n"),
         "{text}"
     );
-    let gelesen = zusammen.quelltext.modell();
+    let mut gelesen = zusammen.quelltext.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
     let m = gelesen.modell.unwrap();
     let vorher = modell(&q);
@@ -563,7 +567,8 @@ fn umbau_fuehrt_die_frage_mit() {
             && text.contains("    nachweise Spannungsnachweis, br.Mindestbreite\n"),
         "{text}"
     );
-    let gelesen = mit_nachweis.quelltext.modell();
+    let mut gelesen = mit_nachweis.quelltext.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
     assert!(
         gelesen
@@ -842,7 +847,8 @@ fn schreibfehler_treffen_nur_die_frage() {
 
     // Wunsch der Durchsicht von Teil 1: ein Punktwert außerhalb des Bereichs ist ein Hinweis.
     let text = MESSGERAET.replace("b_min = 0.030\n", "b_min = 0.030, w = 0.5\n");
-    let gelesen = lies_modell_alles(&text);
+    let mut gelesen = lies_modell_alles(&text);
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty());
     assert_eq!(gelesen.hinweise.len(), 1);
     assert_eq!(

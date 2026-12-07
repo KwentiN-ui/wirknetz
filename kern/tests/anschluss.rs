@@ -81,7 +81,9 @@ fn kette_mit_anschluessen() -> String {
 #[test]
 fn unveraenderte_kette_nennt_die_aussen_benutzten_groessen() {
     let gelesen = lies_modell_alles(KETTE);
-    assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
+    // Nur der leise Hinweis zu einer Größe in einem einzigen Block darf stehen.
+    assert!(gelesen.fehler.is_empty());
+    assert!(gelesen.hinweise.iter().all(|h| h.ursache.ist_leise()));
     let modell = gelesen.modell.unwrap();
     let stufe = modell.baustein_id("Stufe").unwrap();
     assert_eq!(modell.baustein(stufe).unwrap().anschluesse().count(), 0);
@@ -104,7 +106,11 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     assert!(text.contains("    anschluss n      [1/s]   abzudecken  \"Drehzahl des Ritzels\"\n"));
     let gelesen = lies_modell_alles(&text);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
-    assert!(gelesen.hinweise.is_empty(), "{:?}", gelesen.hinweise);
+    assert!(
+        gelesen.hinweise.iter().all(|h| h.ursache.ist_leise()),
+        "{:?}",
+        gelesen.hinweise
+    );
     let modell = gelesen.modell.unwrap();
     let stufe = modell.baustein_id("Stufe").unwrap();
     let liste: Vec<_> = modell
@@ -129,7 +135,8 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     // Ein Pfad von außen auf eine Größe, die kein Anschluss ist: ein Hinweis am Block,
     // kein Fehler, und die Größe steht bei den anderen.
     let vorbei = format!("{text}groesse d [m]\nblock Durchmesser: d = s1.d1\n");
-    let gelesen = lies_modell_alles(&vorbei);
+    let mut gelesen = lies_modell_alles(&vorbei);
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert_eq!(gelesen.hinweise.len(), 1, "{:?}", gelesen.hinweise);
     let hinweis = &gelesen.hinweise[0];

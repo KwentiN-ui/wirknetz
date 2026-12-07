@@ -98,7 +98,8 @@ fn mit_symbol(vorlage: &str, abschnitt: &str) -> String {
 }
 
 fn heil(text: &str) -> Modell {
-    let gelesen = lies_modell_alles(text);
+    let mut gelesen = lies_modell_alles(text);
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.hinweise.is_empty(), "{:?}", gelesen.hinweise);
     gelesen.modell.unwrap()
@@ -288,7 +289,8 @@ fn hinweise_statt_fehlern() {
         anschluss T: -100, 10
     ende
 ";
-    let gelesen = lies_modell_alles(&mit_symbol(KETTE, abschnitt));
+    let mut gelesen = lies_modell_alles(&mit_symbol(KETTE, abschnitt));
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let zeilen: Vec<_> = gelesen
         .hinweise
@@ -599,7 +601,8 @@ fn umbenennen_entfernen_und_anschluss_fuehren_das_symbol_mit() {
     q.entferne(platz).unwrap();
     let platz = q.finde(Elementart::Groesse, "a", Some("B")).unwrap();
     q.entferne(platz).unwrap();
-    let gelesen = lies_modell_alles(&q.schreibe());
+    let mut gelesen = lies_modell_alles(&q.schreibe());
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert_eq!(
         gelesen.hinweise[0].ursache,

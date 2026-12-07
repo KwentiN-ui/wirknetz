@@ -30,7 +30,8 @@ const T: Bildart = Bildart::Teil;
 
 /// Das Modell eines Quelltexts ohne Fehler und ohne Hinweise.
 fn modell(q: &Quelltext) -> Modell {
-    let gelesen = q.modell();
+    let mut gelesen = q.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(
         gelesen.fehler.is_empty(),
         "{:?}\n{}",

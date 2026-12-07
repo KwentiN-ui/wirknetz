@@ -30,6 +30,21 @@ pub fn zahl(x: f64) -> String {
     }
 }
 
+/// Eine gerechnete Zahl für den Text, auf `stellen` gültige Stellen gerundet (mindestens
+/// eine, höchstens 17) und in der kürzesten Form wie [`zahl`]: `1.25e8` statt
+/// `1.2499999999999966e8`, `0.3333` statt `0.3333333333333333`. Nur für gerechnete Werte;
+/// was der Nutzer eingibt, bleibt, wie er es schreibt. `None` für eine nicht endliche Zahl.
+#[must_use]
+pub fn zahl_gekuerzt(x: f64, stellen: usize) -> Option<String> {
+    if !x.is_finite() {
+        return None;
+    }
+    let nachkomma = stellen.clamp(1, 17) - 1;
+    // Über die Exponentenschreibweise runden: Sie zählt gültige Stellen.
+    let gerundet: f64 = format!("{x:.nachkomma$e}").parse().ok()?;
+    Some(zahl(gerundet))
+}
+
 /// Die Zeile einer Größe in der kanonischen Schreibweise; ein Anschluss beginnt mit
 /// `anschluss`.
 pub(crate) fn groesse_text(g: &Groesse) -> String {

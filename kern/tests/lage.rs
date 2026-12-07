@@ -84,7 +84,8 @@ fn namen(m: &Modell<impl wirknetz_kern::Ebene>) -> Vec<(Bildart, String, i32, i3
 #[test]
 fn lage_je_ebene_und_dasselbe_modell() {
     let text = kette_mit_bild();
-    let gelesen = lies_modell_alles(&text);
+    let mut gelesen = lies_modell_alles(&text);
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.hinweise.is_empty(), "{:?}", gelesen.hinweise);
     let modell = gelesen.modell.unwrap();
@@ -137,7 +138,8 @@ fn lage_je_ebene_und_dasselbe_modell() {
     assert_eq!(modell.ohne_ort().len(), modell.bildelemente().count() - 4);
 
     // Ohne Abschnitt: dasselbe Modell, dieselbe Antwort, leere Lage, kein Hinweis.
-    let ohne = lies_modell_alles(KETTE);
+    let mut ohne = lies_modell_alles(KETTE);
+    ohne.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(ohne.hinweise.is_empty());
     let ohne = ohne.modell.unwrap();
     assert!(ohne.lage().ist_leer() && ohne.lage().abschnitt().is_none());
@@ -172,7 +174,8 @@ fn jedes_modell_bleibt_mit_abschnitt_dasselbe() {
             })
             .collect();
         q.setze_lage(None, &liste).unwrap();
-        let gelesen = q.modell();
+        let mut gelesen = q.modell();
+        gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
         assert!(gelesen.fehler.is_empty(), "{pfad:?}: {:?}", gelesen.fehler);
         assert!(
             gelesen.hinweise.is_empty(),
@@ -196,7 +199,8 @@ fn jedes_modell_bleibt_mit_abschnitt_dasselbe() {
 fn hinweise_und_fehler_des_abschnitts() {
     // Eintrag für eine gelöschte Größe und ein doppelter: Hinweise, kein Fehler.
     let text = "groesse a [1]\nblock B: a = 2\nbild\n    groesse a: 1, 2\n    groesse weg: 3, 4\n    groesse a: 5, 6\nende\n";
-    let gelesen = lies_modell_alles(text);
+    let mut gelesen = lies_modell_alles(text);
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let modell = gelesen.modell.unwrap();
     assert_eq!(namen(&modell), [(Bildart::Groesse, "a".to_owned(), 1, 2)]);
@@ -411,7 +415,12 @@ fn entfernen_und_umbenennen_fuehren_die_lagezeile_mit() {
     let umbenannt = benenne_um(&dateien, &a.ziel, "Kraft").unwrap();
     let neu = &umbenannt.dateien[0].text;
     assert!(neu.contains("        block Kraft: 200, 480\n"), "{neu}");
-    assert!(lies_modell_alles(neu).hinweise.is_empty());
+    assert!(
+        lies_modell_alles(neu)
+            .hinweise
+            .iter()
+            .all(|h| h.ursache.ist_bauhinweis())
+    );
     // Der Abschnitt als Ganzes ist ein Stück und ein Eintrag der Gliederung.
     let q = Quelltext::lies(&text);
     let gliederung = q.gliederung();
@@ -492,7 +501,8 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
     assert!(text.contains(
         "        groesse P:          60, 70\n        block Leistung:     80, 90\n    ende\n"
     ));
-    let gelesen = q.modell();
+    let mut gelesen = q.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
     let modell = gelesen.modell.unwrap();
     assert!(modell.groesse_id("s2.P").is_some() && modell.block_id("s1.Leistung").is_some());
