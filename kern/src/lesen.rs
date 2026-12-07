@@ -2292,6 +2292,11 @@ pub(crate) struct Groessenteile<'a> {
 }
 
 impl<'a> Groessenteile<'a> {
+    /// Der Bereich `von..bis`, wie er dasteht.
+    pub(crate) fn bereich(&self) -> Option<&'a str> {
+        self.bereich
+    }
+
     /// Das Stück, das ein Fehler beim Anlegen der Größe trifft.
     pub(crate) fn stueck_fuer(&self, fehler: &ModellFehler) -> &'a str {
         let stueck = match fehler {

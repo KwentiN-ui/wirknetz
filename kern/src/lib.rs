@@ -22,6 +22,7 @@ pub mod formatieren;
 pub mod frage;
 pub mod gliederung;
 pub mod id;
+pub mod kasten;
 pub mod kennlinie;
 pub mod korrektur;
 pub mod lesen;
@@ -34,6 +35,7 @@ pub mod symbol;
 pub mod tendenz;
 pub mod textstelle;
 pub mod umbenennen;
+pub mod unschaerfe;
 pub mod verlauf;
 pub mod verzeichnis;
 pub mod vorschlag;
@@ -77,6 +79,11 @@ pub use id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Modellebene,
     TeilId, TypVec, ZusatzId,
 };
+pub use kasten::{
+    Band, GRENZE_ECKENGROESSEN, GRENZE_KOMBINATIONEN, GRENZE_RECHNUNGEN, KastenFehler,
+    Kastenergebnis, Kastenextrem, Kastengroesse, Kastenguete, Kastenstand, Kastenstelle,
+    Kastensuche, Kastenziel, Zielband, Zielmass, extreme_im_kasten,
+};
 pub use kennlinie::{Kennlinie, KennlinieFehler, Segmentwahl};
 pub use lesen::{
     Fehlerart, Gelesen, HOECHSTENS_FEHLER, LeseFehler, LeseUrsache, ZEILENANFAENGE, lies_modell,
@@ -105,6 +112,10 @@ pub use symbol::{
     Textstueck,
 };
 pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilung, Tendenz};
+pub use unschaerfe::{
+    Bandzustand, Schlauchpunkt, Schlauchsuche, Unschaerfeantwort, Unschaerfesuche, Unsichere,
+    unschaerfe,
+};
 pub use verlauf::{
     ABWEICHUNG_KURZFORM, ABWEICHUNG_VORHERSAGE, AmRand, Ende, FAKTOR_OBEN_VORGABE,
     FAKTOR_UNTEN_VORGABE, Fallwechsel, KLEINSTER_SCHRITT, Kreuzung, NAEHE_RAND, Nachweiswert,

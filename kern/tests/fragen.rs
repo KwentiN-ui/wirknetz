@@ -96,7 +96,7 @@ fn messgeraet_fragen_antworten_wie_von_hand() {
         .iter()
         .map(wirknetz_kern::GespeicherteFrage::name)
         .collect();
-    assert_eq!(namen, ["Analyse", "Auslegung", "Betrieb"]);
+    assert_eq!(namen, ["Analyse", "Auslegung", "Betrieb", "Toleranz"]);
     assert_eq!(
         m.frage("Auslegung").unwrap().beschreibung(),
         Some("Rücken für Seilkraft, Dehnung und Nichtlinearität auslegen")
@@ -271,7 +271,7 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let m = gelesen.modell.unwrap();
-    assert_eq!(m.fragen().len(), 3);
+    assert_eq!(m.fragen().len(), 4);
     assert!(m.frage("Analyse").unwrap().ist_stellbar());
     let auslegung = m.frage("Auslegung").unwrap();
     assert!(!auslegung.ist_stellbar() && auslegung.stellung().is_none());
@@ -810,7 +810,7 @@ fn schreibfehler_treffen_nur_die_frage() {
         .iter()
         .map(wirknetz_kern::GespeicherteFrage::name)
         .collect();
-    assert_eq!(namen, ["Auslegung", "Betrieb"]);
+    assert_eq!(namen, ["Auslegung", "Betrieb", "Toleranz"]);
     let korrekturen = q
         .verzeichnis()
         .korrekturen(&gelesen.fehler[0], &KeineQuelle);
