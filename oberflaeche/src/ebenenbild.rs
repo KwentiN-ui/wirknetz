@@ -1590,6 +1590,33 @@ fn FrageKarte(
         let steuer = steuer.clone();
         move |_| steuer.gehe(&[(ELEMENT, None)], true)
     };
+    // Esc schließt die Karte, solange kein Finder offen ist (der schließt mit Esc sich).
+    {
+        let steuer = steuer.clone();
+        Effect::new(move |_| {
+            let steuer = steuer.clone();
+            let h = window_event_listener(leptos::ev::keydown, move |ev| {
+                let im_finder = ev
+                    .target()
+                    .and_then(|t| {
+                        use web_sys::wasm_bindgen::JsCast as _;
+                        t.dyn_into::<web_sys::Element>().ok()
+                    })
+                    .and_then(|e| e.closest(".finder-grund").ok().flatten())
+                    .is_some();
+                let finder_offen = im_finder
+                    || document()
+                        .query_selector(".finder-grund:not(.verborgen)")
+                        .ok()
+                        .flatten()
+                        .is_some();
+                if ev.key() == "Escape" && !ev.default_prevented() && !finder_offen {
+                    steuer.gehe(&[(ELEMENT, None)], true);
+                }
+            });
+            on_cleanup(move || h.remove());
+        });
+    }
     let abfrage = steuer.abfrage;
     let datei = steuer.datei;
     let frage =
