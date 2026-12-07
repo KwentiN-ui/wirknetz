@@ -77,7 +77,7 @@ pub(crate) fn nicht_auswertbar(n: &protokoll::NichtAuswertbar) -> AnyView {
     .into_any()
 }
 
-fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Option<AnyView> {
+pub(crate) fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Option<AnyView> {
     let anfrage = use_context::<GroessenAnfrage>()?;
     (!fehlt.is_empty()).then(|| {
         fehlt
@@ -150,6 +150,11 @@ pub struct EntfernAnfrage(pub RwSignal<Option<Vec<GroesseName>>>);
 /// einer unbestimmten Frage.
 #[derive(Clone, Copy)]
 pub struct GroessenAnfrage(pub RwSignal<Option<Vec<protokoll::GroesseInfo>>>);
+
+/// Die Größen, die die Frage gerade optimieren soll (Haken „optimieren“), für die Karte im
+/// Bild; der Frage-Bereich hält sie aktuell.
+#[derive(Clone, Copy)]
+pub struct Optimierte(pub RwSignal<Vec<GroesseName>>);
 
 /// Bitte an den Frage-Bereich, einen Punkt als Startpunkt (Bezug) zu nehmen und neu zu
 /// fragen; gesetzt vom Knopf an einem fehlenden Bezug.

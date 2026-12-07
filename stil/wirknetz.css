@@ -630,6 +630,7 @@ ul.ueberzaehlig li.fehler { color: var(--fehler); }
 .feld.unten.leer .feld-titel { font-weight: 400; font-style: italic; }
 .feld.unten.leer + * , .werkbank:has(.feld.unten.leer) .trenner.waagrecht { cursor: default; }
 .frage-karte { position: absolute; z-index: 4; max-width: 300px; background: #fff; border: 1px solid var(--akzent); border-radius: 4px; padding: 0.4rem 0.6rem; box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 0.85rem; }
+.frage-karte { max-height: calc(100% - 1rem); overflow: auto; width: 300px; box-sizing: border-box; }
 .frage-karte .karte-zu { position: absolute; top: 0.1rem; right: 0.2rem; border: none; background: none; cursor: pointer; font-size: 1rem; color: var(--leise); }
 .frage-karte .karte-wert { display: flex; gap: 0.3rem; align-items: center; margin-top: 0.3rem; }
 .frage-karte .karte-wert input { width: 7rem; }
@@ -653,3 +654,8 @@ table.gewaehlt select.rolle { width: 100%; }
 /* Werkzeugreiter brechen um, statt rechts abgeschnitten zu werden. */
 .reiter.werkzeug-reiter { flex-wrap: wrap; row-gap: 0.25rem; }
 .reiter.werkzeug-reiter .reiter-knopf { font-size: 0.9rem; padding: 0.15rem 0.55rem; }
+
+/* Revision 6 */
+.kopf-wert.unbestimmt { border-style: dashed; color: var(--leise); cursor: default; }
+.kopf-wert.unbestimmt .kopf-zahl { font-weight: 400; font-style: italic; }
+table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }

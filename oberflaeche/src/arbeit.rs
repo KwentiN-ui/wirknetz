@@ -181,6 +181,7 @@ impl Fragestand {
         provide_context(crate::teile::EntfernAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::WertAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::OptimierAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::Optimierte(RwSignal::new(Vec::new())));
         provide_context(crate::teile::NachweisAnfrage(RwSignal::new(None)));
         provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
         // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
@@ -798,6 +799,13 @@ fn FrageBereich(
     }
     // Optimieren aus der Karte im Bild: Haken setzen; die Größe steht dazu als bekannt in
     // der Frage (ihr Wert ist der Start), und ohne Ziel klappt die Optimierung auf.
+    if let Some(optimierte) = use_context::<crate::teile::Optimierte>() {
+        Effect::new(move |_| {
+            let namen: Vec<GroesseName> =
+                variiert.with(|v| v.iter().map(|o| o.groesse.clone()).collect());
+            let _ = optimierte.0.try_set(namen);
+        });
+    }
     if let Some(anfrage) = use_context::<crate::teile::OptimierAnfrage>() {
         Effect::new(move |_| {
             let Some(info) = anfrage.0.get() else {
@@ -904,6 +912,11 @@ fn FrageBereich(
             .filter(|z| z.wahl.get() != Wahl::Bekannt)
             .collect::<Vec<_>>()
     };
+    let antwortstand_hier = use_context::<crate::werkzeuge::Antwortstand>();
+    let bereit_unbestimmt = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = bereit_unbestimmt.try_set(true);
+    });
     let bekannte_zeilen = move || {
         zeilen
             .get()
@@ -916,6 +929,17 @@ fn FrageBereich(
             <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
             // Was einer unbestimmten Frage fehlt, steht als Knöpfe dort, wo man es behebt.
             {move || fehler.get().and_then(|f| crate::teile::fehlt_knoepfe(&f)).map(|k| view! { <div class="fehlt-hier">{k}</div> })}
+            // Gesuchte, die unbestimmt bleiben, während die übrigen beantwortet sind.
+            {move || {
+                if !bereit_unbestimmt.get() || fehler.with(Option::is_some) {
+                    return None;
+                }
+                let fehlt = antwortstand_hier?
+                    .antwort
+                    .try_with(|a| a.as_ref().map(|a| a.unbestimmt.clone()))??;
+                crate::teile::fehlt_liste(&fehlt, false)
+                    .map(|k| view! { <div class="fehlt-hier unbestimmt-hier">{k}</div> })
+            }}
             <table class="gewaehlt">
                 <thead>
                     <tr>
@@ -1237,7 +1261,11 @@ fn GroessenZeile(
     );
     let mit_optimierung = {
         let w = wahl_haken.clone();
-        move || ziel.with(Option::is_some) && w.get() == Wahl::Bekannt
+        let name = zeile.info.name.clone();
+        move || {
+            (ziel.with(Option::is_some) || variiert.with(|v| v.iter().any(|o| o.groesse == name)))
+                && w.get() == Wahl::Bekannt
+        }
     };
     let opt_zeile = {
         let opt = optimieren.clone();

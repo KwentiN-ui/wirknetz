@@ -31,9 +31,11 @@ impl Bestand {
     /// [`FrageFehler`] nach Ursache: Modell, Kennung, Eingabe, Struktur, Rechnen.
     pub fn frage(&self, frage: &Frage) -> Result<Antwort, FrageFehler> {
         let rechenstand = self.rechenstand(&frage.modell);
-        let (voll, nicht_auswertbar) = self.bereite_vor_nachsichtig(frage)?;
-        Self::frage_vorbereitet(frage, rechenstand, &voll).map(|mut a| {
-            a.nicht_auswertbar = nicht_auswertbar;
+        let (voll, nachsicht) = self.bereite_vor_nachsichtig(frage)?;
+        let gestellt = nachsicht.frage.as_ref().unwrap_or(frage);
+        Self::frage_vorbereitet(gestellt, rechenstand, &voll).map(|mut a| {
+            a.nicht_auswertbar = nachsicht.nachweise;
+            a.unbestimmt = nachsicht.unbestimmt;
             a
         })
     }
@@ -158,10 +160,69 @@ impl Bestand {
         })
     }
 
+    /// Wie [`Bestand::bereite_vor`], aber nachsichtig: Nachweise, die die Frage unbestimmt
+    /// machen, bleiben weg (siehe unten); bleiben danach einige gesuchte Größen unbestimmt,
+    /// andere aber nicht, wird die Frage ohne die unbestimmten beantwortet. Was wegblieb,
+    /// steht in der [`Nachsicht`], dazu die verkleinerte Frage.
+    pub(crate) fn bereite_vor_nachsichtig(
+        &self,
+        frage: &Frage,
+    ) -> Result<(Vorbereitet<'_>, Nachsicht), FrageFehler> {
+        let streng = match self.nachweise_nachsichtig(frage) {
+            Ok((v, nachweise)) => {
+                return Ok((
+                    v,
+                    Nachsicht {
+                        nachweise,
+                        ..Nachsicht::default()
+                    },
+                ));
+            }
+            Err(f) => f,
+        };
+        let FrageFehler::Struktur { fehlt, .. } = &streng else {
+            return Err(streng);
+        };
+        // Welche gesuchten Größen unbestimmt sind, sagt der Kern.
+        let Ok((geladen, kern_frage, _)) = self.kern_frage(frage) else {
+            return Err(streng);
+        };
+        let Err(StrukturFehler::Unbestimmt { gesucht, .. }) =
+            geladen.struktur().pruefe(&kern_frage)
+        else {
+            return Err(streng);
+        };
+        let ist_offen = |e: &protokoll::Eintrag| {
+            matches!(e.rolle, Rolle::Gesucht) && gesucht.iter().any(|g| g == e.groesse.als_str())
+        };
+        let offen = frage.groessen.iter().filter(|e| ist_offen(e)).count();
+        let gesucht_zahl = frage
+            .groessen
+            .iter()
+            .filter(|e| matches!(e.rolle, Rolle::Gesucht))
+            .count();
+        if offen == 0 || offen == gesucht_zahl {
+            return Err(streng);
+        }
+        let mut rest = frage.clone();
+        rest.groessen.retain(|e| !ist_offen(e));
+        let Ok((v, nachweise)) = self.nachweise_nachsichtig(&rest) else {
+            return Err(streng);
+        };
+        Ok((
+            v,
+            Nachsicht {
+                nachweise,
+                unbestimmt: fehlt.clone(),
+                frage: Some(rest),
+            },
+        ))
+    }
+
     /// Wie [`Bestand::bereite_vor`], aber nachsichtig mit gewählten Nachweisen: Macht einer
     /// die Frage unbestimmt (meist, weil seine Grenze keinen Wert hat), bleibt er weg und
     /// steht mit dem, was ihm fehlt, in der zweiten Liste. Die Antwort gilt dann ohne ihn.
-    pub(crate) fn bereite_vor_nachsichtig(
+    fn nachweise_nachsichtig(
         &self,
         frage: &Frage,
     ) -> Result<(Vorbereitet<'_>, Vec<NichtAuswertbar>), FrageFehler> {
@@ -487,6 +548,17 @@ fn zusatz_fehler(eingabe: &str, f: &ZusatzFehler) -> FrageFehler {
 }
 
 /// Eine gegen das Modell geprüfte Frage mit der Belegung ihres Orts.
+/// Was eine nachsichtig vorbereitete Frage weggelassen hat.
+#[derive(Debug, Default)]
+pub(crate) struct Nachsicht {
+    /// Gewählte Nachweise, die sich nicht auswerten lassen.
+    pub(crate) nachweise: Vec<NichtAuswertbar>,
+    /// Gesuchte Größen, die unbestimmt bleiben, mit dem, was ihnen fehlt.
+    pub(crate) unbestimmt: Vec<protokoll::Fehlt>,
+    /// Die Frage ohne die unbestimmten gesuchten Größen, falls welche wegfielen.
+    pub(crate) frage: Option<Frage>,
+}
+
 pub(crate) struct Vorbereitet<'b> {
     pub(crate) geladen: &'b Geladen,
     pub(crate) geprueft: GepruefteFrage<'b>,
@@ -999,6 +1071,7 @@ impl<'g> Uebersetzer<'g> {
             ungenutzte_zusatzbloecke,
             ueberzaehlig,
             nicht_auswertbar: Vec::new(),
+            unbestimmt: Vec::new(),
         })
     }
 

@@ -418,12 +418,20 @@ pub(crate) fn Ebenenansicht(
             })
         },
     );
+    // Die Sicht, die der Nutzer selbst gewählt hat (verschoben, gezoomt, ▣): Sie bleibt,
+    // wenn das Bild mit einer geänderten Frage neu kommt.
+    let gemerkt = StoredValue::new(None::<Sicht>);
     // Andere Ebene: wieder ganz und ohne Fenster.
     Effect::new(move |_| {
         datei.track();
         ebene.track();
         fenster.set(None);
         um.set(None);
+        gemerkt.set_value(None);
+    });
+    Effect::new(move |_| {
+        fenster.track();
+        gemerkt.set_value(None);
     });
     // Ziel des Fensters: das gewählte Element, sonst die erste gesuchte Größe.
     let ziel_im_fenster = move || {
@@ -503,7 +511,7 @@ pub(crate) fn Ebenenansicht(
                                 Ok(Err(f)) => view! { <EbenenFehlerHinweis fehler=f steuer=steuer.clone()/> }.into_any(),
                                 Ok(Ok(b)) => view! {
                                     <Ebenenkopf bild=b.clone() ort frage=frage.get_untracked() steuer=steuer.clone()/>
-                                    <Inhalt bild=b ort wahl bloecke_aus innen_aus fenster um steuer/>
+                                    <Inhalt bild=b ort wahl bloecke_aus innen_aus fenster um gemerkt steuer/>
                                 }
                                 .into_any(),
                             }
@@ -700,6 +708,7 @@ fn Inhalt(
     innen_aus: Memo<bool>,
     fenster: RwSignal<Option<Kasten>>,
     um: RwSignal<Option<String>>,
+    gemerkt: StoredValue<Option<Sicht>>,
     steuer: Steuer,
 ) -> impl IntoView {
     match bild.inhalt.clone() {
@@ -725,7 +734,7 @@ fn Inhalt(
         }
         Ebeneninhalt::Lage(lage) => {
             let werte = werte_hier(&bild, ort.get_untracked().as_ref());
-            view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um steuer/> }.into_any()
+            view! { <Lagebild lage werte wahl bloecke_aus innen_aus fenster um gemerkt steuer/> }.into_any()
         }
     }
 }
@@ -740,14 +749,17 @@ fn Lagebild(
     innen_aus: Memo<bool>,
     fenster: RwSignal<Option<Kasten>>,
     um: RwSignal<Option<String>>,
+    gemerkt: StoredValue<Option<Sicht>>,
     steuer: Steuer,
 ) -> impl IntoView {
-    // Mit Fenster beginnt die Sicht an seiner linken oberen Ecke.
-    let sicht = RwSignal::new(Sicht {
+    // Mit Fenster beginnt die Sicht an seiner linken oberen Ecke; eine selbst gewählte
+    // Sicht bleibt über ein neues Bild derselben Ebene hinweg.
+    let vorher = gemerkt.get_value();
+    let sicht = RwSignal::new(vorher.unwrap_or(Sicht {
         x: lage.fenster.map_or(0.0, |f| -f.x),
         y: lage.fenster.map_or(0.0, |f| -f.y),
         massstab: 1.0,
-    });
+    }));
     // Größe des Felds in Pixeln, für die Übersichtskarte.
     let feldmass = RwSignal::new((0.0_f64, 0.0_f64));
     let mit_frage = werte.is_some();
@@ -827,7 +839,11 @@ fn Lagebild(
     // Die ganze Lage ins Feld einpassen und mittig legen. Solange der Nutzer die Sicht
     // nicht selbst verschoben oder gezoomt hat, passt jede Größenänderung des Felds neu
     // ein; so stimmt das Bild auch, wenn es in einem verborgenen Reiter entstand.
-    let angefasst = StoredValue::new(false);
+    let angefasst = StoredValue::new(vorher.is_some());
+    Effect::new(move |_| {
+        let s = sicht.get();
+        let _ = gemerkt.try_set_value(angefasst.try_get_value().unwrap_or(false).then_some(s));
+    });
     // Einpassen: lesbar, das heißt nie kleiner als [`LESBAR`]; passt der Fokus so nicht
     // ins Feld, beginnt die Sicht links oben an ihm. `ganz` passt alles ein, auch kleiner.
     let einpassen_auf = {
@@ -1265,7 +1281,9 @@ fn Lagebild(
                     } else {
                         rechts
                     };
-                    let y = (s.y + kasten.y * s.massstab - 4.0).clamp(0.0, (h - 160.0).max(0.0));
+                    // Die Karte bleibt ganz im Feld, auch wenn ihr Knoten draußen liegt.
+                    let x = if w > 0.0 { x.clamp(0.0, (w - 300.0).max(0.0)) } else { x };
+                    let y = (s.y + kasten.y * s.massstab - 4.0).clamp(0.0, (h - 240.0).max(0.0));
                     (x, y)
                 });
                 let ort = steuer.abfrage.with_untracked(|q| q.get_str("ort").map(str::to_owned));
@@ -1600,15 +1618,17 @@ fn FrageKarte(
             };
             let ist_gesucht = move || matches!(rolle.get(), Some(protokoll::Rolle::Gesucht));
             let ist_bekannt = move || matches!(rolle.get(), Some(protokoll::Rolle::Bekannt(_)));
+            let optimierte = use_context::<crate::teile::Optimierte>();
             let optimiert = {
-                let name = info.name.to_string();
+                let name = info.name.clone();
                 move || {
-                    abfrage.with(|q| {
-                        q.get_all("variiert")
-                            .unwrap_or_default()
-                            .iter()
-                            .any(|v| v == &name)
-                    })
+                    optimierte.is_some_and(|o| o.0.try_with(|v| v.contains(&name)).unwrap_or(false))
+                        || abfrage.with(|q| {
+                            q.get_all("variiert")
+                                .unwrap_or_default()
+                                .iter()
+                                .any(|v| v == name.als_str())
+                        })
                 }
             };
             let ohne_ziel = move || abfrage.with(|q| q.get_str("ziel").is_none());

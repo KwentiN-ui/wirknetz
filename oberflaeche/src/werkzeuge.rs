@@ -438,7 +438,25 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             return view! { <span class="rest">{text}</span> {vorschlaege} }.into_any();
         };
         let v = a.verzeichnis.clone();
-        a.ergebnisse
+        // Unbestimmte gesuchte Größen stehen mit im Kopf; was fehlt, steht links.
+        let unbestimmt = a
+            .unbestimmt
+            .iter()
+            .map(|f| {
+                let name = if f.beschreibung.is_empty() {
+                    f.gesucht.to_string()
+                } else {
+                    format!("{} {}", f.beschreibung, f.gesucht)
+                };
+                view! {
+                    <span class="kopf-wert unbestimmt" data-unbestimmt=f.gesucht.to_string() title="noch unbestimmt; links steht, was bekannt sein müsste">
+                        <span class="kopf-name">{name}</span>
+                        <span class="kopf-zahl">"unbestimmt"</span>
+                    </span>
+                }
+            })
+            .collect_view();
+        let ergebnisse = a.ergebnisse
             .iter()
             .map(|f| {
                 let name = f.gesucht().clone();
@@ -497,8 +515,8 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     </button>
                 }
             })
-            .collect_view()
-            .into_any()
+            .collect_view();
+        view! { {ergebnisse} {unbestimmt} }.into_any()
     };
     let bindet = move || {
         let (name, text, verletzt) = st.antwort.with(|a| a.as_ref().and_then(bindend))?;

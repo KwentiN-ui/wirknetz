@@ -553,6 +553,10 @@ pub struct Antwort {
     /// Größen (meist die Grenze) keinen Wert hat. Die Antwort gilt ohne sie.
     #[serde(default)]
     pub nicht_auswertbar: Vec<NichtAuswertbar>,
+    /// Gesuchte Größen, die unbestimmt bleiben, während die übrigen beantwortet sind: je
+    /// Größe, was bekannt sein müsste.
+    #[serde(default)]
+    pub unbestimmt: Vec<crate::Fehlt>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
 }

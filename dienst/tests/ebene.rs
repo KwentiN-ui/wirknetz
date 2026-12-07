@@ -776,3 +776,41 @@ fn nachweis_ohne_grenzwert_bleibt_weg() {
             .any(|v| v.len() == 1 && v.iter().all(|g| g.name.als_str() == "tau_zul"))
     }));
 }
+
+/// Bleibt eine gesuchte Größe unbestimmt, eine andere aber nicht, wird die andere
+/// beantwortet; die unbestimmte steht mit dem, was fehlt, daneben (Befund N3).
+#[test]
+fn unbestimmte_gesuchte_haelt_die_anderen_nicht_auf() {
+    const FEDER: &str = include_str!("../../pruefung/modelle/druckfeder.wn");
+    let b = Bestand::aus_dateien([(p("druckfeder.wn"), Quelle::Text(FEDER.into()))]);
+    let mut groessen: Vec<Eintrag> = [("d", "4"), ("D", "32"), ("n", "6")]
+        .iter()
+        .map(|(n, w)| Eintrag {
+            groesse: GroesseName::neu(*n),
+            rolle: Rolle::Bekannt((*w).into()),
+        })
+        .collect();
+    for g in ["tau", "m"] {
+        groessen.push(Eintrag {
+            groesse: GroesseName::neu(g),
+            rolle: Rolle::Gesucht,
+        });
+    }
+    let frage = Frage {
+        modell: ModellName::neu("druckfeder"),
+        groessen,
+        nachweise: Vec::new(),
+        start: None,
+        zusatz: Vec::new(),
+        wahlen: Vec::new(),
+        zusatzgroessen: Vec::new(),
+    };
+    let a = b.frage(&frage).unwrap();
+    let gesucht: Vec<&str> = a.ergebnisse.iter().map(|e| e.gesucht().als_str()).collect();
+    assert_eq!(gesucht, ["m"]);
+    assert!(
+        a.unbestimmt.iter().any(|f| f.gesucht.als_str() == "tau"),
+        "{:?}",
+        a.unbestimmt
+    );
+}

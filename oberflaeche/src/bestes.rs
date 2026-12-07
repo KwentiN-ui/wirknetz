@@ -458,7 +458,11 @@ pub(crate) fn optimieren_zelle(
 ) -> impl Fn() -> Option<AnyView> + Clone + Send + Sync + use<> {
     let info = info.clone();
     move || {
-        if ziel.with(Option::is_none) {
+        // Ohne Ziel nur, wenn die Größe schon optimiert werden soll (etwa aus der Karte im
+        // Bild): dann steht der Haken mit dem Suchbereich, das Ziel folgt.
+        if ziel.with(Option::is_none)
+            && variiert.with(|v| !v.iter().any(|o| o.groesse == info.name))
+        {
             return None;
         }
         let name = info.name.clone();
@@ -771,7 +775,7 @@ pub(crate) fn SuchEingabe(
     let fehlt = was_fehlt(ziel, bekannte, variiert);
     let ziel_zeile = view! { <ZielZeile ziel gesuchte fehler/> };
     let liste = move || {
-        ziel.with(Option::is_some).then(|| {
+        (ziel.with(Option::is_some) || variiert.with(|v| !v.is_empty())).then(|| {
             let zeilen = move || {
                 let bekannte = bekannte.get();
                 variiert
