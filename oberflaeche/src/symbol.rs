@@ -176,6 +176,64 @@ fn verschoben(form: &Symbolform, (dx, dy): (i32, i32)) -> Option<Symbolform> {
     })
 }
 
+/// Umriss einer Form (links oben, rechts unten), für die Wahl mit dem Rahmen. Texte grob nach
+/// Zeichenzahl und Höhe.
+fn umriss(form: &Symbolform) -> ((i32, i32), (i32, i32)) {
+    let aus_punkten = |p: &[(i32, i32)]| {
+        let x0 = p.iter().map(|q| q.0).min().unwrap_or(0);
+        let x1 = p.iter().map(|q| q.0).max().unwrap_or(0);
+        let y0 = p.iter().map(|q| q.1).min().unwrap_or(0);
+        let y1 = p.iter().map(|q| q.1).max().unwrap_or(0);
+        ((x0, y0), (x1, y1))
+    };
+    match form {
+        Symbolform::Rechteck { von, bis, .. } => aus_punkten(&[*von, *bis]),
+        Symbolform::Ellipse { mitte, rx, ry, .. } => {
+            ((mitte.0 - rx, mitte.1 - ry), (mitte.0 + rx, mitte.1 + ry))
+        }
+        Symbolform::Linie { punkte } | Symbolform::Vieleck { punkte, .. } => aus_punkten(punkte),
+        Symbolform::Text {
+            mitte,
+            hoehe,
+            inhalt,
+            ..
+        } => {
+            let n = i32::try_from(inhalt.chars().count()).unwrap_or(i32::MAX / 8);
+            let halb = (n.saturating_mul(*hoehe) * 3 / 10).max(1);
+            (
+                (mitte.0 - halb, mitte.1 - hoehe / 2),
+                (mitte.0 + halb, mitte.1 + hoehe / 2),
+            )
+        }
+    }
+}
+
+/// Die Formen, die ganz im Rahmen von `a` bis `b` liegen.
+fn im_rahmen(symbol: &Symbolbild, a: (i32, i32), b: (i32, i32)) -> Vec<usize> {
+    let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+    let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+    symbol
+        .formen
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| {
+            let ((links, oben), (rechts, unten)) = umriss(f);
+            links >= x0 && rechts <= x1 && oben >= y0 && unten <= y1
+        })
+        .map(|(nr, _)| nr)
+        .collect()
+}
+
+/// Die Formen `nr` alle um `d` verschoben; `None`, wenn eine das Feld verließe.
+fn alle_verschoben(symbol: &Symbolbild, nr: &[usize], d: (i32, i32)) -> Option<Symbolbild> {
+    let mut neu = symbol.clone();
+    for &n in nr {
+        let f = neu.formen.get_mut(n)?;
+        *f = verschoben(f, d)?;
+    }
+    Some(neu)
+}
+
 /// Die Griffe einer Form zum Ändern ihrer Größe: die Ecken von Rechteck und Ellipse (um sie
 /// herum, im Uhrzeigersinn ab oben links), die Punkte von Linie und Vieleck; Text hat keine.
 fn griffe(form: &Symbolform) -> Vec<(i32, i32)> {
@@ -335,8 +393,10 @@ fn gleich(a: &Symbolbild, b: &Symbolbild) -> bool {
 enum Geste {
     /// Eine neue Form aufziehen: Start und jetziger Punkt.
     Ziehen((i32, i32), (i32, i32)),
-    /// Gewählte Form verschieben: Start und jetziger Punkt.
-    Schieben(usize, (i32, i32), (i32, i32)),
+    /// Gewählte Formen verschieben: Start und jetziger Punkt.
+    Schieben((i32, i32), (i32, i32)),
+    /// Rahmen aufziehen, der Formen wählt: Start und jetziger Punkt.
+    Rahmen((i32, i32), (i32, i32)),
     /// Platz eines Anschlusses verschieben.
     Platz(String, (i32, i32)),
     /// Griff `.1` der Form `.0` ziehen (Größe ändern): jetziger Punkt.
@@ -362,7 +422,10 @@ pub(crate) fn SymbolWerkstatt(
     schliessen: Callback<()>,
 ) -> impl IntoView {
     let werkzeug = RwSignal::new("waehlen".to_owned());
-    let gewaehlt = RwSignal::new(None::<usize>);
+    // Die gewählten Formen, aufsteigend. Griffe und Füllen gibt es bei genau einer.
+    let gewaehlt = RwSignal::new(Vec::<usize>::new());
+    let einzeln =
+        move || gewaehlt.with_untracked(|g| (g.len() == 1).then(|| g.first().copied()).flatten());
     let geste = RwSignal::new(None::<Geste>);
     let text = RwSignal::new("{name}".to_owned());
     // Linie und Vieleck Klick für Klick: die bisher geklickten Punkte und der Punkt unter dem
@@ -422,7 +485,7 @@ pub(crate) fn SymbolWerkstatt(
                 .as_ref()
                 .and_then(|e| e.get_attribute("data-griff"))
                 .and_then(|n| n.parse::<usize>().ok());
-            if let (Some(g), Some(nr)) = (griff, gewaehlt.get_untracked()) {
+            if let (Some(g), Some(nr)) = (griff, einzeln()) {
                 geste.set(Some(Geste::Griff(nr, g, p)));
             } else if let Some(platz) = ziel.as_ref().and_then(|e| e.get_attribute("data-platz")) {
                 geste.set(Some(Geste::Platz(platz, p)));
@@ -431,10 +494,27 @@ pub(crate) fn SymbolWerkstatt(
                 .and_then(|e| e.get_attribute("data-form"))
                 .and_then(|n| n.parse::<usize>().ok())
             {
-                gewaehlt.set(Some(nr));
-                geste.set(Some(Geste::Schieben(nr, p, p)));
+                if ev.shift_key() || ev.ctrl_key() || ev.meta_key() {
+                    // Umschalt/Strg: zur Wahl dazu oder aus ihr heraus.
+                    gewaehlt.update(|g| {
+                        if let Some(i) = g.iter().position(|n| *n == nr) {
+                            g.remove(i);
+                        } else {
+                            g.push(nr);
+                            g.sort_unstable();
+                        }
+                    });
+                    return;
+                }
+                if !gewaehlt.with_untracked(|g| g.contains(&nr)) {
+                    gewaehlt.set(vec![nr]);
+                }
+                geste.set(Some(Geste::Schieben(p, p)));
             } else {
-                gewaehlt.set(None);
+                if !(ev.shift_key() || ev.ctrl_key() || ev.meta_key()) {
+                    gewaehlt.set(Vec::new());
+                }
+                geste.set(Some(Geste::Rahmen(p, p)));
             }
             return;
         }
@@ -450,7 +530,8 @@ pub(crate) fn SymbolWerkstatt(
         geste.update(|g| match g {
             Some(
                 Geste::Ziehen(_, b)
-                | Geste::Schieben(_, _, b)
+                | Geste::Schieben(_, b)
+                | Geste::Rahmen(_, b)
                 | Geste::Platz(_, b)
                 | Geste::Griff(_, _, b),
             ) => *b = p,
@@ -468,7 +549,7 @@ pub(crate) fn SymbolWerkstatt(
             let neu = mit(&|s| s.formen.push(form.clone()));
             let nr = neu.formen.len().saturating_sub(1);
             setze.run((neu, "Form gezeichnet"));
-            gewaehlt.set(Some(nr));
+            gewaehlt.set(vec![nr]);
         } else if let Some(b) = bearbeiten {
             b.melde(
                 if w == "vieleck" {
@@ -506,23 +587,33 @@ pub(crate) fn SymbolWerkstatt(
                     let neu = mit(&|s| s.formen.push(form.clone()));
                     let nr = neu.formen.len().saturating_sub(1);
                     setze.run((neu, "Form gezeichnet"));
-                    gewaehlt.set(Some(nr));
+                    gewaehlt.set(vec![nr]);
                 }
             }
-            Geste::Schieben(nr, a, b) if a != b => {
+            Geste::Schieben(a, b) if a != b => {
                 let d = (b.0 - a.0, b.1 - a.1);
-                let Some(form) = symbol
-                    .with_untracked(|s| s.formen.get(nr).cloned())
-                    .and_then(|f| verschoben(&f, d))
-                else {
+                let nr = gewaehlt.get_untracked();
+                let Some(bewegt) = symbol.with_untracked(|s| alle_verschoben(s, &nr, d)) else {
                     return;
                 };
                 let neu = mit(&|s| {
-                    if let Some(f) = s.formen.get_mut(nr) {
-                        *f = form.clone();
+                    for &n in &nr {
+                        if let (Some(f), Some(b)) = (s.formen.get_mut(n), bewegt.formen.get(n)) {
+                            *f = b.clone();
+                        }
                     }
                 });
                 setze.run((neu, "Verschoben"));
+            }
+            Geste::Rahmen(a, b) => {
+                if a != b {
+                    let drin = symbol.with_untracked(|s| im_rahmen(s, a, b));
+                    gewaehlt.update(|g| {
+                        g.extend(drin);
+                        g.sort_unstable();
+                        g.dedup();
+                    });
+                }
             }
             Geste::Platz(name, b) => {
                 let alt = symbol.with_untracked(|s| {
@@ -555,29 +646,43 @@ pub(crate) fn SymbolWerkstatt(
         }
     };
     let entferne = move || {
-        let Some(nr) = gewaehlt.get_untracked() else {
+        let nr = gewaehlt.get_untracked();
+        if nr.is_empty() {
             return;
-        };
+        }
         let neu = mit(&|s| {
-            if nr < s.formen.len() {
-                s.formen.remove(nr);
+            // Von hinten, damit die Nummern davor gelten.
+            for &n in nr.iter().rev() {
+                if n < s.formen.len() {
+                    s.formen.remove(n);
+                }
             }
         });
-        gewaehlt.set(None);
-        setze.run((neu, "Form entfernt"));
+        gewaehlt.set(Vec::new());
+        setze.run((
+            neu,
+            if nr.len() == 1 {
+                "Form entfernt"
+            } else {
+                "Formen entfernt"
+            },
+        ));
     };
     let fuelle = move |an: bool| {
-        let Some(nr) = gewaehlt.get_untracked() else {
+        let nr = gewaehlt.get_untracked();
+        if nr.is_empty() {
             return;
-        };
+        }
         let neu = mit(&|s| {
-            if let Some(
-                Symbolform::Rechteck { gefuellt, .. }
-                | Symbolform::Ellipse { gefuellt, .. }
-                | Symbolform::Vieleck { gefuellt, .. },
-            ) = s.formen.get_mut(nr)
-            {
-                *gefuellt = an;
+            for &n in &nr {
+                if let Some(
+                    Symbolform::Rechteck { gefuellt, .. }
+                    | Symbolform::Ellipse { gefuellt, .. }
+                    | Symbolform::Vieleck { gefuellt, .. },
+                ) = s.formen.get_mut(n)
+                {
+                    *gefuellt = an;
+                }
             }
         });
         setze.run((
@@ -589,15 +694,13 @@ pub(crate) fn SymbolWerkstatt(
             },
         ));
     };
-    // Kopie der gewählten Form, um ein Raster versetzt (oder an Ort und Stelle, wenn das
-    // Feld endet); sie liegt vorn und ist danach gewählt.
+    // Kopie der gewählten Formen, gemeinsam um zwei Raster versetzt (in die erste Richtung, in
+    // der alle im Feld bleiben); sie liegen vorn und sind danach gewählt.
     let kopiere = move || {
-        let Some(nr) = gewaehlt.get_untracked() else {
+        let nr = gewaehlt.get_untracked();
+        if nr.is_empty() {
             return;
-        };
-        let Some(form) = symbol.with_untracked(|s| s.formen.get(nr).cloned()) else {
-            return;
-        };
+        }
         let Some(kopie) = [
             (2, 2),
             (-2, -2),
@@ -609,43 +712,61 @@ pub(crate) fn SymbolWerkstatt(
             (0, -2),
         ]
         .into_iter()
-        .find_map(|(x, y)| verschoben(&form, (x * RASTER, y * RASTER))) else {
+        .find_map(|(x, y)| {
+            symbol.with_untracked(|s| {
+                nr.iter()
+                    .map(|n| {
+                        s.formen
+                            .get(*n)
+                            .and_then(|f| verschoben(f, (x * RASTER, y * RASTER)))
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+        }) else {
             // Eine Kopie läge genau auf dem Original: das sähe niemand.
             if let Some(b) = bearbeiten {
                 b.melde(
-                    "Die Form füllt das Feld; eine Kopie läge genau auf ihr. Erst verkleinern oder verschieben.",
+                    "Die Wahl füllt das Feld; eine Kopie läge genau auf ihr. Erst verkleinern oder verschieben.",
                     true,
                 );
             }
             return;
         };
-        let neu = mit(&|s| s.formen.push(kopie.clone()));
-        let neu_nr = neu.formen.len().saturating_sub(1);
+        let neu = mit(&|s| s.formen.extend(kopie.iter().cloned()));
+        let ende = neu.formen.len();
         setze.run((neu, "Kopiert"));
-        gewaehlt.set(Some(neu_nr));
+        gewaehlt.set((ende - kopie.len()..ende).collect());
     };
     // Reihenfolge: nach vorn ans Ende, nach hinten an den Anfang der Liste.
+    // Mehrere gewählte Formen behalten untereinander ihre Reihenfolge.
     let reihe = move |vorn: bool| {
-        let Some(nr) = gewaehlt.get_untracked() else {
+        let nr = gewaehlt.get_untracked();
+        if nr.is_empty() {
             return;
-        };
+        }
         let neu = mit(&|s| {
-            if nr < s.formen.len() {
-                let f = s.formen.remove(nr);
-                if vorn {
-                    s.formen.push(f);
+            let (mut wahl, mut rest) = (Vec::new(), Vec::new());
+            for (i, f) in std::mem::take(&mut s.formen).into_iter().enumerate() {
+                if nr.contains(&i) {
+                    wahl.push(f);
                 } else {
-                    s.formen.insert(0, f);
+                    rest.push(f);
                 }
             }
+            s.formen = if vorn {
+                rest.into_iter().chain(wahl).collect()
+            } else {
+                wahl.into_iter().chain(rest).collect()
+            };
         });
-        let neu_nr = if vorn {
-            neu.formen.len().saturating_sub(1)
-        } else {
-            0
-        };
+        let ende = neu.formen.len();
+        let anzahl = nr.iter().filter(|n| **n < ende).count();
         setze.run((neu, if vorn { "Nach vorn" } else { "Nach hinten" }));
-        gewaehlt.set(Some(neu_nr));
+        gewaehlt.set(if vorn {
+            (ende - anzahl..ende).collect()
+        } else {
+            (0..anzahl).collect()
+        });
     };
     // Ein erstes Symbol: Rahmen, Name, die Anschlüsse links und rechts verteilt.
     let startsymbol = move || {
@@ -714,24 +835,21 @@ pub(crate) fn SymbolWerkstatt(
             "ArrowDown" => Some((0, RASTER)),
             _ => None,
         };
-        if let (Some(d), Some(nr)) = (schritt, gewaehlt.get_untracked()) {
+        let nr = gewaehlt.get_untracked();
+        if let Some(d) = schritt.filter(|_| !nr.is_empty()) {
             ev.prevent_default();
-            let Some(form) = gesendet
+            let basis = gesendet
                 .get_value()
-                .unwrap_or_else(|| symbol.get_untracked())
-                .formen
-                .get(nr)
-                .cloned()
-                .and_then(|f| verschoben(&f, d))
-            else {
+                .unwrap_or_else(|| symbol.get_untracked());
+            let Some(neu) = alle_verschoben(&basis, &nr, d) else {
                 return;
             };
-            let neu = mit(&|s| {
-                if let Some(f) = s.formen.get_mut(nr) {
-                    *f = form.clone();
-                }
-            });
+            gesendet.set_value(Some(neu.clone()));
             setze.run((neu, "Verschoben"));
+        }
+        if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "a" {
+            ev.prevent_default();
+            gewaehlt.set((0..symbol.with_untracked(|s| s.formen.len())).collect());
         }
         if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "d" {
             ev.prevent_default();
@@ -746,10 +864,23 @@ pub(crate) fn SymbolWerkstatt(
                 neue_form(&w, a, b, &text.get_untracked())
                     .map(|f| form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked(), None))
             }
-            Geste::Schieben(nr, a, b) => symbol
-                .with(|s| s.formen.get(nr).cloned())
-                .and_then(|f| verschoben(&f, (b.0 - a.0, b.1 - a.1)))
-                .map(|f| form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked(), None)),
+            Geste::Schieben(a, b) => {
+                let nr = gewaehlt.get_untracked();
+                symbol
+                    .with(|s| alle_verschoben(s, &nr, (b.0 - a.0, b.1 - a.1)))
+                    .map(|s| {
+                        nr.iter()
+                            .filter_map(|n| s.formen.get(*n))
+                            .map(|f| form_view(usize::MAX, f, &teilname.get_untracked(), &baustein.get_untracked(), None))
+                            .collect_view()
+                            .into_any()
+                    })
+            }
+            Geste::Rahmen(a, b) => {
+                let ecke = (a.0.min(b.0), a.1.min(b.1));
+                let groesse = ((a.0 - b.0).abs(), (a.1 - b.1).abs());
+                Some(view! { <rect class="symbol-rahmenwahl" data-rahmenwahl="" x=ecke.0 y=ecke.1 width=groesse.0 height=groesse.1/> }.into_any())
+            }
             Geste::Platz(_, b) => Some(
                 view! { <rect class="symbol-platz vorschau" x=b.0 - 5 y=b.1 - 5 width="10" height="10"/> }
                     .into_any(),
@@ -789,7 +920,7 @@ pub(crate) fn SymbolWerkstatt(
         if werkzeug.get() != "waehlen" || geste.with(|g| matches!(g, Some(Geste::Griff(..)))) {
             return None;
         }
-        let nr = gewaehlt.get()?;
+        let nr = gewaehlt.with(|g| (g.len() == 1).then(|| g.first().copied()).flatten())?;
         let punkte = symbol.with(|s| s.formen.get(nr).map(griffe))?;
         Some(
             punkte
@@ -835,9 +966,15 @@ pub(crate) fn SymbolWerkstatt(
                     <g class="symbol">
                         {move || symbol.with(|s| formen_view(s, &teilname.get_untracked(), &baustein.get_untracked(), None).into_any())}
                     </g>
-                    {move || gewaehlt.get().and_then(|nr| symbol.with(|s| s.formen.get(nr).cloned())).map(|f| view! {
-                        <g class="symbol symbol-wahl">{form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked(), None)}</g>
-                    })}
+                    {move || {
+                        let nr = gewaehlt.get();
+                        symbol.with(|s| nr.iter().filter_map(|n| s.formen.get(*n).cloned()).collect::<Vec<_>>())
+                            .into_iter()
+                            .map(|f| view! {
+                                <g class="symbol symbol-wahl">{form_view(usize::MAX, &f, &teilname.get_untracked(), &baustein.get_untracked(), None)}</g>
+                            })
+                            .collect_view()
+                    }}
                     {move || symbol.with(|s| s.plaetze.iter().map(|(n, (x, y))| view! {
                         <g class="symbol-platz-gruppe">
                             <rect class="symbol-platz" data-platz=n.clone() x=x - 5 y=y - 5 width="10" height="10"/>
@@ -881,10 +1018,16 @@ pub(crate) fn SymbolWerkstatt(
                     {move || anschluesse.with(Vec::is_empty).then(|| view! {
                         <p class="rest">"Der Baustein hat noch keine Anschlüsse (Haken „Anschluss“ an einer Größe)."</p>
                     })}
-                    {move || gewaehlt.get().map(|nr| {
-                        let fuellbar = symbol.with(|s| matches!(s.formen.get(nr), Some(Symbolform::Rechteck { .. } | Symbolform::Ellipse { .. } | Symbolform::Vieleck { .. })));
-                        let voll = symbol.with(|s| matches!(s.formen.get(nr), Some(Symbolform::Rechteck { gefuellt: true, .. } | Symbolform::Ellipse { gefuellt: true, .. } | Symbolform::Vieleck { gefuellt: true, .. })));
-                        view! {
+                    {move || {
+                        let nr = gewaehlt.get();
+                        if nr.is_empty() {
+                            return None;
+                        }
+                        let fuellbar = symbol.with(|s| nr.iter().any(|n| matches!(s.formen.get(*n), Some(Symbolform::Rechteck { .. } | Symbolform::Ellipse { .. } | Symbolform::Vieleck { .. }))));
+                        let voll = symbol.with(|s| nr.iter().filter_map(|n| s.formen.get(*n)).filter(|f| matches!(f, Symbolform::Rechteck { .. } | Symbolform::Ellipse { .. } | Symbolform::Vieleck { .. })).all(|f| matches!(f, Symbolform::Rechteck { gefuellt: true, .. } | Symbolform::Ellipse { gefuellt: true, .. } | Symbolform::Vieleck { gefuellt: true, .. })));
+                        let mehrere = nr.len() > 1;
+                        let anzahl = nr.len();
+                        Some(view! {
                             <div class="symbol-form-wahl">
                                 {fuellbar.then(|| view! {
                                     <label><input type="checkbox" data-symbol="gefuellt" prop:checked=voll on:change=move |ev| fuelle(event_target_checked(&ev))/>" gefüllt"</label>
@@ -894,13 +1037,16 @@ pub(crate) fn SymbolWerkstatt(
                                     <button type="button" data-symbol="hinten" title="nach hinten" on:click=move |_| reihe(false)>"nach hinten"</button>
                                     <button type="button" data-symbol="kopieren" title="Kopieren (Strg+D)" on:click=move |_| kopiere()>"kopieren"</button>
                                 </span>
-                                <button type="button" class="entfernen" data-symbol="entfernen" on:click=move |_| entferne()>"Form entfernen"</button>
+                                <button type="button" class="entfernen" data-symbol="entfernen" on:click=move |_| entferne()>
+                                    {if mehrere { format!("{anzahl} Formen entfernen") } else { "Form entfernen".to_owned() }}
+                                </button>
+                                {mehrere.then(|| view! { <p class="rest" data-symbol-wahl-anzahl=anzahl>{format!("{anzahl} Formen gewählt; Griffe nur bei einer.")}</p> })}
                             </div>
-                        }
-                    })}
+                        })
+                    }}
                 </div>
             </div>
-            <p class="rest symbol-tipp">"Aufziehen zeichnet; Linie und Vieleck auch Klick für Klick (Doppelklick oder Eingabe beendet, Esc verwirft). Wählen und Ziehen verschiebt (Raster 10), die Griffe an Ecken und Punkten ändern die Größe, Pfeiltasten schieben, Strg+D kopiert, Entf entfernt. Das Feld reicht von −100 bis 100."</p>
+            <p class="rest symbol-tipp">"Aufziehen zeichnet; Linie und Vieleck auch Klick für Klick (Doppelklick oder Eingabe beendet, Esc verwirft). Wählen und Ziehen verschiebt (Raster 10); Umschalt+Klick oder ein Rahmen wählt mehrere, Strg+A alle; die Griffe an Ecken und Punkten ändern die Größe, Pfeiltasten schieben, Strg+D kopiert, Entf entfernt. Das Feld reicht von −100 bis 100."</p>
         </div>
     }
 }

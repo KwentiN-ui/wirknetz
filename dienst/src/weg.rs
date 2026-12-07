@@ -202,11 +202,37 @@ fn gaenge_waagrecht(ka: &Kasten, kb: &Kasten) -> Vec<f64> {
 const GETRENNT: f64 = 8.0;
 
 /// Ein Ende einer Verbindung an einem Platz am Rand seines Kastens (statt in der Mitte):
-/// der Punkt und ob er am linken Rand sitzt.
-pub(crate) type Platzende = Option<(Punkt, bool)>;
+/// der Punkt, ob er am linken Rand sitzt, und die Länge seines Stummels.
+pub(crate) type Platzende = Option<(Punkt, bool, f64)>;
 
 /// Stummel vor einem Platz: so weit führt die Linie waagrecht hinaus, bevor sie abbiegt.
-const STUMMEL: f64 = 3.0 * LUFT;
+pub(crate) const STUMMEL: f64 = 3.0 * LUFT;
+
+/// Zeichen eines Platznamens außen am Symbol, ehe er gekürzt wird (wie in der Oberfläche).
+pub(crate) const PLATZNAME_ZEICHEN: usize = 16;
+
+/// Stummel vor einem Platz, dessen Name außen über der Linie steht (Teil mit Symbol): so
+/// lang wie der Name, damit kein abbiegendes Stück über ihn läuft.
+pub(crate) fn stummel_fuer_namen(name: &str) -> f64 {
+    let zeichen = name.chars().count().min(PLATZNAME_ZEICHEN);
+    // Namen stehen in 10 px Schrift, etwa 6 px je Zeichen, dazu Abstand zum Platz.
+    #[expect(clippy::cast_precision_loss, reason = "höchstens 16 Zeichen")]
+    let breite = zeichen as f64 * 6.0 + 12.0;
+    STUMMEL.max(breite)
+}
+
+/// Ob `ziel` (waagrecht) vor dem Platz `e` liegt, jenseits des Teils seines Stummels, über
+/// dem der Name steht: So läuft kein abbiegendes Stück über den Namen. Ohne Platz immer.
+fn zeigt_nach_aussen(e: Platzende, ziel: f64) -> bool {
+    e.is_none_or(|((x, _), links, stummel)| {
+        let frei = (stummel - STUMMEL).max(0.0);
+        if links {
+            ziel < x - frei
+        } else {
+            ziel > x + frei
+        }
+    })
+}
 
 /// Je Verbindung (Kästen `a`, `b`) die Zwischenpunkte; leer für die gerade Linie. Ein Gang
 /// wird bevorzugt, in dem noch kein anderes senkrechtes Stück auf derselben Höhe liegt.
@@ -235,9 +261,8 @@ pub(crate) fn wege_mit_plaetzen(
             };
             let (ende_a, ende_b) = enden.get(nr).copied().unwrap_or((None, None));
             // Mit Platz: Start am Ende des Stummels, der eigene Kasten zählt als Hindernis.
-            let stummel = |e: Platzende| {
-                e.map(|((x, y), links)| (if links { x - STUMMEL } else { x + STUMMEL }, y))
-            };
+            let stummel =
+                |e: Platzende| e.map(|((x, y), links, s)| (if links { x - s } else { x + s }, y));
             let von = stummel(ende_a).unwrap_or_else(|| mitte(ka));
             let nach = stummel(ende_b).unwrap_or_else(|| mitte(kb));
             let ia = if ende_a.is_some() { usize::MAX } else { a };
@@ -258,9 +283,7 @@ pub(crate) fn wege_mit_plaetzen(
             };
             // Ein Platz zeigt nach außen: gerade nur, wenn das andere Ende auf seiner Seite
             // liegt.
-            let zeigt = |e: Platzende, ziel: f64| {
-                e.is_none_or(|((x, _), links)| if links { ziel < x } else { ziel > x })
-            };
+            let zeigt = zeigt_nach_aussen;
             // Übergaben (mit Platz) laufen rechtwinklig, damit schon die Form sie von
             // Blocklinien unterscheidet; gerade nur, wenn sie ohnehin waagrecht liegen.
             let mit_platz = ende_a.is_some() || ende_b.is_some();
@@ -351,7 +374,11 @@ mod tests {
         // Platz am linken Rand von 0, Ziel rechts daneben: der Weg geht links hinaus und
         // außen herum, nie durch Kasten 0.
         let kaesten = [k(0.0, 0.0), k(300.0, 0.0)];
-        let w = wege_mit_plaetzen(&kaesten, &[(0, 1)], &[(Some(((0.0, 20.0), true)), None)]);
+        let w = wege_mit_plaetzen(
+            &kaesten,
+            &[(0, 1)],
+            &[(Some(((0.0, 20.0), true, STUMMEL)), None)],
+        );
         let zug: Vec<(f64, f64)> = std::iter::once((0.0, 20.0))
             .chain(w[0].iter().map(|p| (p.x, p.y)))
             .chain(std::iter::once((350.0, 20.0)))

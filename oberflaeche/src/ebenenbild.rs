@@ -344,6 +344,34 @@ fn umfang(kaesten: &[Kasten]) -> Option<Kasten> {
 #[derive(Clone, Copy)]
 struct TeilWerte(StoredValue<HashMap<String, (Elementwert, String)>>);
 
+/// Nachweise der Frage je Teil der Ebene, nach Teilname; für die Marke am Teil.
+#[derive(Clone, Copy)]
+struct TeilNachweise(StoredValue<HashMap<String, protokoll::Teilnachweise>>);
+
+fn teilnachweise_hier(
+    bild: &Ebenenbild,
+    ort: Option<&TeilPfad>,
+) -> HashMap<String, protokoll::Teilnachweise> {
+    let Some(Ok(liste)) = &bild.werte else {
+        return HashMap::new();
+    };
+    let pfad = match (&bild.kopf.ebene, ort) {
+        (Ebenenwahl::Oberste, _) => "",
+        (Ebenenwahl::Baustein(_), Some(o)) => o.als_str(),
+        (Ebenenwahl::Baustein(_), None) => return HashMap::new(),
+    };
+    liste
+        .iter()
+        .find(|v| v.pfad.als_str() == pfad)
+        .map(|v| {
+            v.nachweise_in_teilen
+                .iter()
+                .map(|(n, t)| (n.to_string(), *t))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn teilwerte_hier(
     bild: &Ebenenbild,
     ort: Option<&TeilPfad>,
@@ -944,6 +972,10 @@ fn Inhalt(
         Ebeneninhalt::Lage(lage) => {
             let werte = werte_hier(&bild, ort.get_untracked().as_ref());
             provide_context(TeilWerte(StoredValue::new(teilwerte_hier(
+                &bild,
+                ort.get_untracked().as_ref(),
+            ))));
+            provide_context(TeilNachweise(StoredValue::new(teilnachweise_hier(
                 &bild,
                 ort.get_untracked().as_ref(),
             ))));
@@ -2986,18 +3018,34 @@ fn Knotenbild(
             // Marke: Das Teil enthält Nachweise (U4), damit keiner übersehen wird. Ohne Symbol in
             // der Zeile des Bausteins (der Dienst macht den Kasten breit genug), mit Symbol in der
             // Zeile unter ihm, hinter dem Namen: nie außerhalb, wo sie auf Nachbarn läge.
-            let marke_text = (*nachweise > 0).then(|| {
-                if *nachweise == 1 {
-                    "1 Nachweis".to_owned()
-                } else {
-                    format!("{nachweise} Nachweise")
-                }
+            // In einer Frage zeigt sie die höchste Auslastung der Nachweise der Frage im Teil
+            // (rot, wenn einer verletzt ist), sonst nur, dass es welche gibt.
+            let in_frage = use_context::<TeilNachweise>()
+                .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).copied()));
+            let marke_text = (*nachweise > 0).then(|| match in_frage {
+                Some(protokoll::Teilnachweise {
+                    hoechste: Some(h), ..
+                }) => format!("max. {}", crate::format::prozent(h)),
+                Some(t) if t.verletzt > 0 => format!("{} verletzt", t.verletzt),
+                Some(_) => "erfüllt".to_owned(),
+                None if *nachweise == 1 => "1 Nachweis".to_owned(),
+                None => format!("{nachweise} Nachweise"),
             });
-            let marke_titel = "Der Baustein dieses Teils enthält Nachweise (Ungleichungen); Doppelklick öffnet ihn.";
+            let verletzt = in_frage.is_some_and(|t| t.verletzt > 0);
+            let marke_titel = match in_frage {
+                Some(t) => format!(
+                    "{} von {} Nachweisen der Frage in diesem Teil verletzt{}; Doppelklick öffnet ihn.",
+                    t.verletzt,
+                    t.anzahl,
+                    t.hoechste.map_or_else(String::new, |h| format!(", höchste Auslastung {}", crate::format::prozent(h))),
+                ),
+                None => "Der Baustein dieses Teils enthält Nachweise (Ungleichungen); Doppelklick öffnet ihn.".to_owned(),
+            };
             let nachweis_marke = marke_text.clone().filter(|_| symbol.is_none()).map(|text| {
+                let titel = marke_titel.clone();
                 view! {
-                    <tspan class="teil-nachweise" data-teil-nachweise=*nachweise>{format!(" · {text}")}
-                        <title>{marke_titel}</title>
+                    <tspan class="teil-nachweise" class:verletzt=verletzt class:in-frage=in_frage.is_some() data-teil-nachweise=*nachweise>{format!(" · {text}")}
+                        <title>{titel}</title>
                     </tspan>
                 }
             });
@@ -3140,7 +3188,7 @@ fn Knotenbild(
                             <text class="symbol-name" x=cx y=k.y + k.hoehe + 12.0 text-anchor="middle">
                                 {(!zeigt).then(|| kurz_auf(name.als_str(), zeichen_in(k.breite) + 4))}
                                 {marke_text.map(|t| view! {
-                                    <tspan class="teil-nachweise" data-teil-nachweise=*nachweise>{if zeigt { t } else { format!(" · {t}") }}<title>{marke_titel}</title></tspan>
+                                    <tspan class="teil-nachweise" class:verletzt=verletzt class:in-frage=in_frage.is_some() data-teil-nachweise=*nachweise>{if zeigt { t } else { format!(" · {t}") }}<title>{marke_titel}</title></tspan>
                                 })}
                             </text>
                         })}

@@ -786,7 +786,10 @@ button.chip { cursor: pointer; }
 .ebene-svg .knoten.teil .platz .platz-wert.verletzt { fill: #b3261e; }
 /* Werkstatt: Griffe der gewählten Form und der laufende Zug (Linie, Vieleck). */
 .symbol-feld .symbol-griff { fill: #fff; stroke: #1f5fbf; stroke-width: 1.5; cursor: nwse-resize; }
+.symbol-feld .symbol-rahmenwahl { fill: rgba(31, 95, 191, 0.06); stroke: #1f5fbf; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
 .symbol-feld .symbol-form.zug { stroke-dasharray: 4 3; fill: none; }
 .symbol-feld .zug-punkt { fill: #1f5fbf; pointer-events: none; }
 /* U4: Marke am Teil, dessen Baustein Nachweise enthält. */
 .ebene-svg .knoten.teil .teil-nachweise { font-size: 9px; fill: #8a5a00; font-weight: 600; }
+.ebene-svg .knoten.teil .teil-nachweise.in-frage { fill: #1e7a3c; }
+.ebene-svg .knoten.teil .teil-nachweise.verletzt { fill: #c0392b; }

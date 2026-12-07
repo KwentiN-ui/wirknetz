@@ -578,6 +578,20 @@ pub struct Verwendungswerte {
     /// der Einheit.
     #[serde(default)]
     pub in_teilen: Vec<(crate::GroesseName, Elementwert, String)>,
+    /// Nachweise der Frage in Teilen dieser Ebene, je Teil zusammengefasst (Marke am Teil).
+    #[serde(default)]
+    pub nachweise_in_teilen: Vec<(TeilName, Teilnachweise)>,
+}
+
+/// Die Nachweise der Frage in einem Teil (in allen Tiefen), zusammengefasst für die Marke.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Teilnachweise {
+    /// Nachweise der Frage im Teil.
+    pub anzahl: usize,
+    /// Davon verletzt.
+    pub verletzt: usize,
+    /// Höchste Auslastung unter denen mit Auslastung (ohne Größe mit Vorzeichen).
+    pub hoechste: Option<f64>,
 }
 
 /// Das Bild einer Ebene.
@@ -963,6 +977,14 @@ mod tests {
                 (nr(1), Elementwert::Nachweis { zustand: None }),
             ],
             in_teilen: Vec::new(),
+            nachweise_in_teilen: vec![(
+                TeilName::neu("s1"),
+                Teilnachweise {
+                    anzahl: 2,
+                    verletzt: 1,
+                    hoechste: Some(1.2),
+                },
+            )],
         }];
         for inhalt in [
             Ebeneninhalt::Lage(lage),

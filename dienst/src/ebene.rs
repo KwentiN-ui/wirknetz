@@ -1191,8 +1191,28 @@ fn platzenden<E: Ebene>(
         return (None, None);
     };
     let (pa, pb) = protokoll::platzenden(sa, sb, art);
-    let ende = |p: Option<protokoll::Platzlage>| p.map(|p| ((p.x, p.y), p.links));
-    (ende(pa), ende(pb))
+    // Am Symbol steht der Name außen über dem Stummel: Der Stummel reicht über ihn hinaus.
+    let ende = |(e, plaetze): (&Ebenenelement, &[protokoll::Platzlage]),
+                p: Option<protokoll::Platzlage>| {
+        p.map(|p| {
+            let stummel = match e {
+                Ebenenelement::Teil {
+                    anschluesse,
+                    symbol: Some(_),
+                    ..
+                } => plaetze
+                    .iter()
+                    .position(|q| *q == p)
+                    .and_then(|i| anschluesse.get(i))
+                    .map_or(crate::weg::STUMMEL, |a| {
+                        crate::weg::stummel_fuer_namen(&a.name)
+                    }),
+                _ => crate::weg::STUMMEL,
+            };
+            ((p.x, p.y), p.links, stummel)
+        })
+    };
+    (ende(sa, pa), ende(sb, pb))
 }
 
 /// Lage, wenn der Text für einige Elemente einen Ort nennt: Diese stehen mit ihrer Mitte
@@ -1537,6 +1557,8 @@ struct Werte<'a> {
     bekannt: HashMap<&'a str, &'a str>,
     gesucht: HashMap<&'a str, Option<f64>>,
     nachweise: HashMap<&'a str, Option<protokoll::Zustand>>,
+    /// Auslastung der bewerteten Nachweise ohne Größe mit Vorzeichen.
+    auslastung: HashMap<&'a str, f64>,
     /// Namen der Größen und Blöcke im Ausschnitt (im Modell), mit dem Wert, den eine Größe
     /// beim Lösen bekam.
     ausschnitt: HashMap<String, Option<f64>>,
@@ -1566,6 +1588,7 @@ impl<'a> Werte<'a> {
             .iter()
             .map(|n| (n.als_str(), None))
             .collect();
+        let mut auslastung = HashMap::new();
         if let Some(antwort) = antwort {
             for r in &antwort.ergebnisse {
                 gesucht.insert(r.gesucht().als_str(), r.mit_zahl().map(|e| e.wert));
@@ -1579,6 +1602,11 @@ impl<'a> Werte<'a> {
                     protokoll::NachweisStand::Bewertet(b) => Some(b.zustand()),
                     protokoll::NachweisStand::NichtBewertbar { .. } => None,
                 };
+                if let protokoll::NachweisStand::Bewertet(protokoll::Bewertung::Auslastung(r)) =
+                    &n.stand
+                {
+                    auslastung.insert(n.block.name().als_str(), r.auslastung);
+                }
                 nachweise.insert(n.block.name().als_str(), zustand);
             }
         }
@@ -1586,8 +1614,32 @@ impl<'a> Werte<'a> {
             bekannt,
             gesucht,
             nachweise,
+            auslastung,
             ausschnitt,
         }
+    }
+
+    /// Die Nachweise der Frage, deren Name mit `vorne` beginnt, zusammengefasst; `None`,
+    /// wenn keiner.
+    fn nachweise_unter(&self, vorne: &str) -> Option<protokoll::Teilnachweise> {
+        let mut t = protokoll::Teilnachweise {
+            anzahl: 0,
+            verletzt: 0,
+            hoechste: None,
+        };
+        for (name, zustand) in &self.nachweise {
+            if !name.starts_with(vorne) {
+                continue;
+            }
+            t.anzahl += 1;
+            if *zustand == Some(protokoll::Zustand::Verletzt) {
+                t.verletzt += 1;
+            }
+            if let Some(a) = self.auslastung.get(name) {
+                t.hoechste = Some(t.hoechste.map_or(*a, |h: f64| h.max(*a)));
+            }
+        }
+        (t.anzahl > 0).then_some(t)
     }
 
     fn groesse(&self, name: &str) -> Option<Elementwert> {
@@ -1643,7 +1695,37 @@ fn verwendungswerte<E: Ebene>(
         pfad,
         werte,
         in_teilen: Vec::new(),
+        nachweise_in_teilen: Vec::new(),
     }
+}
+
+/// Die Nachweise der Frage in jedem Teil der Ebene, für die Verwendung `pfad`.
+fn nachweise_in_teilen(
+    inhalt: &Ebeneninhalt,
+    pfad: &TeilPfad,
+    werte: &Werte<'_>,
+) -> Vec<(protokoll::TeilName, protokoll::Teilnachweise)> {
+    let Ebeneninhalt::Lage(l) = inhalt else {
+        return Vec::new();
+    };
+    l.knoten
+        .iter()
+        .filter_map(|k| match &k.element {
+            Ebenenelement::Teil { name, .. } => {
+                let vorne = if pfad.als_str().is_empty() {
+                    format!("{}{}", name.als_str(), protokoll::PFAD_TRENNER)
+                } else {
+                    format!(
+                        "{pfad}{t}{}{t}",
+                        name.als_str(),
+                        t = protokoll::PFAD_TRENNER
+                    )
+                };
+                werte.nachweise_unter(&vorne).map(|n| (name.clone(), n))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 /// Werte der Größen in Teilen, die Blöcke der Ebene verwenden, für die Verwendung `pfad`.
@@ -1795,6 +1877,7 @@ impl Bestand {
                         let mut v =
                             verwendungswerte(TeilPfad::neu(""), modell, &bezuege, &w, Some, Some);
                         v.in_teilen = in_teilen(modell, &inhalt, &v.pfad, &w);
+                        v.nachweise_in_teilen = nachweise_in_teilen(&inhalt, &v.pfad, &w);
                         vec![v]
                     })
                 });
@@ -1844,6 +1927,7 @@ impl Bestand {
                         let mut liste = bausteinwerte(modell, baustein, &bezuege, &w);
                         for v in &mut liste {
                             v.in_teilen = in_teilen(modell, &inhalt, &v.pfad, &w);
+                            v.nachweise_in_teilen = nachweise_in_teilen(&inhalt, &v.pfad, &w);
                         }
                         liste
                     })
