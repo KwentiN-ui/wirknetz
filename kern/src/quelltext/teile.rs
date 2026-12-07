@@ -95,22 +95,22 @@ pub struct Eingesetzt {
 }
 
 /// Ein Paar `innen = aussen` in der Zeile eines Teils, als Bytes der Zeile.
-struct Paar {
+pub(super) struct Paar {
     ganz: (usize, usize),
     /// Name innen, gefaltet.
-    innen: String,
-    aussen: (usize, usize),
+    pub(super) innen: String,
+    pub(super) aussen: (usize, usize),
 }
 
 /// Die Zeile eines Teils, zerlegt.
-struct Teilzeile {
+pub(super) struct Teilzeile {
     /// Name des Bausteins, gefaltet.
-    baustein: String,
+    pub(super) baustein: String,
     /// Byte hinter dem Namen des Bausteins.
     nach_baustein: usize,
     /// Bytes der Klammern `(` und `)`.
     klammer: Option<(usize, usize)>,
-    paare: Vec<Paar>,
+    pub(super) paare: Vec<Paar>,
 }
 
 /// Byte, an dem `teil` in `ganz` beginnt.
@@ -125,7 +125,7 @@ fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
 
 impl Teilzeile {
     /// Zerlegt den Text eines Stücks `teil`. `None`, wenn die Zeile nicht lesbar ist.
-    fn lies(text: &str) -> Option<Self> {
+    pub(super) fn lies(text: &str) -> Option<Self> {
         let inhalt = ohne_kommentar(text.trim_end_matches(['\n', '\r'])).trim();
         let (_, rest) = erstes_wort(inhalt);
         let kopf = lies_teil_kopf(rest).ok()?;
@@ -304,7 +304,7 @@ impl Quelltext {
     }
 
     /// Platz und zerlegte Zeile des Teils `teil` auf der Ebene `ebene` (gefaltet).
-    fn teilzeile(
+    pub(super) fn teilzeile(
         &self,
         ebene: Option<&str>,
         teil: &str,
@@ -622,7 +622,7 @@ impl Quelltext {
     }
 
     /// Ob eine `nutze`-Zeile dieser Datei die Datei `datei` (Pfad ab der Wurzel) nennt.
-    fn nutzt(&self, datei: &str) -> bool {
+    pub(super) fn nutzt(&self, datei: &str) -> bool {
         let ordner = ordner_von(&self.pfad);
         self.nutze_zeilen().any(|(_, stueck)| {
             let inhalt = ohne_kommentar(stueck.text.trim_end_matches(['\n', '\r'])).trim();
@@ -640,7 +640,11 @@ impl Quelltext {
     }
 
     /// Fügt die Zeile `nutze "pfad"` ein und lädt die Datei aus `quelle`.
-    fn fuege_nutze_ein(&mut self, pfad: &str, quelle: &dyn Quelle) -> Result<(), Aenderungsfehler> {
+    pub(super) fn fuege_nutze_ein(
+        &mut self,
+        pfad: &str,
+        quelle: &dyn Quelle,
+    ) -> Result<(), Aenderungsfehler> {
         let zeilenende = self.zeilenende;
         let zeile = format!("nutze \"{pfad}\"{zeilenende}");
         let leer = |i: usize| {
