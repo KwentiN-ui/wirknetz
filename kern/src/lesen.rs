@@ -877,8 +877,9 @@ pub fn lies_modell_alles_mit(text: &str, quelle: &dyn Quelle) -> Gelesen {
 
 /// Wie [`lies_modell_alles_mit`]; eine Datei, die `quelle` nicht kennt, ist
 /// [`NutzeFehler::DateiNichtGeladen`] statt fehlend.
-pub(crate) fn lies_modell_alles_gehalten(text: &str, quelle: &dyn Quelle) -> Gelesen {
-    lies_alles(text, quelle, Fehlend::NichtGeladen)
+/// Die Datei hat den Pfad `pfad` unter der Wurzel von `quelle` (leer: sie liegt dort).
+pub(crate) fn lies_modell_alles_gehalten(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
+    lies_alles_in(text, pfad, quelle, Fehlend::NichtGeladen)
 }
 
 /// Wie [`lies_modell_alles_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel von

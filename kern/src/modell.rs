@@ -27,10 +27,12 @@ mod anschluss;
 mod beschreibung;
 mod lage;
 mod schreiben;
+mod uebergabe;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
 pub use beschreibung::Baustein;
 pub(crate) use schreiben::groesse_text;
 pub use schreiben::zahl;
+pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1688,6 +1690,18 @@ impl ModellBauer {
         Ok(id)
     }
 
+    /// Hält die Stellen der Übergaben des Teils fest: je Paar `innen = außen` der gefaltete
+    /// Name innen und die Stelle des Paars im Text.
+    pub(crate) fn uebergabestellen(
+        &mut self,
+        teil: TeilId,
+        stellen: Vec<(Arc<str>, crate::textstelle::Stelle)>,
+    ) {
+        self.modell
+            .fundorte
+            .setze_uebergaben(teil.nummer(), stellen);
+    }
+
     /// Hält fest, dass die Größe `innen` des Teils die Größe `id` außerhalb ist.
     pub(crate) fn gleichgesetzt(&mut self, teil: TeilId, innen: Arc<str>, id: GroesseId) {
         if let Some(t) = self.modell.teile.get_mut(teil) {
@@ -1790,7 +1804,11 @@ impl ModellBauer {
                 self.modell.fundorte.setze(Element::Auswahl(*ziel), f);
             }
         }
-        for ((_, innen), ziel) in netz.teile.iter().zip(&teile) {
+        for ((lokal_teil, innen), ziel) in netz.teile.iter().zip(&teile) {
+            self.uebergabestellen(
+                *ziel,
+                netz.fundorte.uebergaben(lokal_teil.nummer()).to_vec(),
+            );
             for (name, lokal) in &innen.gleichgesetzt {
                 if let Some(id) = neu.get(lokal.nummer()) {
                     self.gleichgesetzt(*ziel, Arc::clone(name), *id);

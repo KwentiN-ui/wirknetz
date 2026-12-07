@@ -545,11 +545,11 @@ pub(crate) struct TeilKopf<'a> {
 }
 
 /// Ein Paar `innen = außen` eines Teils: das ganze Paar, innen und außen als Stücke.
-type Bindung<'a> = (&'a str, &'a str, &'a str);
+pub(crate) type Bindung<'a> = (&'a str, &'a str, &'a str);
 
 impl<'a> TeilKopf<'a> {
     /// Die Paare `innen = außen` in der Klammer.
-    fn bindungen(&self) -> impl Iterator<Item = Result<Bindung<'a>, Roh<'a>>> {
+    pub(crate) fn bindungen(&self) -> impl Iterator<Item = Result<Bindung<'a>, Roh<'a>>> {
         let ganz = self.ganz;
         self.bindungen
             .split(',')
@@ -805,8 +805,10 @@ pub(crate) fn lies_teil<'a>(
 
     let mut gebunden: Vec<Option<GroesseId>> = vec![None; netz.groessen().len()];
     let mut gebunden_wahl: Vec<Option<AuswahlId>> = vec![None; netz.auswahlen().len()];
+    let mut stellen = Vec::new();
     for bindung in kopf.bindungen() {
         let (paar, innen, aussen) = bindung?;
+        stellen.push((Arc::from(gefaltet(innen).as_ref()), karten.stelle(paar)));
         if let Some(innen_id) = netz.auswahl_id(innen) {
             binde_auswahl(&name, innen_id, aussen, netz, bauer, &mut gebunden_wahl).map_err(
                 |f| {
@@ -921,6 +923,7 @@ pub(crate) fn lies_teil<'a>(
             teile: Box::default(),
         },
     );
+    bauer.uebergabestellen(teil, stellen);
     bauer
         .setze_ein(vorlage, teil, &name, &gebunden, &gebunden_wahl)
         .map_err(|f| {
