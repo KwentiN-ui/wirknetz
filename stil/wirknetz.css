@@ -780,3 +780,13 @@ button.chip { cursor: pointer; }
 .symbol-vorschau .symbol-form { stroke-width: 1.5; }
 .symbol-knoepfe { display: flex; gap: 0.2rem; flex-wrap: wrap; margin: 0.3rem 0; }
 .symbol-form-wahl { margin-top: 0.4rem; }
+/* R7: Werte an den Plätzen eines Teils in einer Frage. */
+.ebene-svg .knoten.teil .platz .platz-wert { font-size: 10px; font-weight: 600; fill: var(--akzent); pointer-events: none; }
+.ebene-svg .knoten.teil .platz .platz-wert.zwischen { fill: var(--leise); font-weight: 400; }
+.ebene-svg .knoten.teil .platz .platz-wert.verletzt { fill: #b3261e; }
+/* Werkstatt: Griffe der gewählten Form und der laufende Zug (Linie, Vieleck). */
+.symbol-feld .symbol-griff { fill: #fff; stroke: #1f5fbf; stroke-width: 1.5; cursor: nwse-resize; }
+.symbol-feld .symbol-form.zug { stroke-dasharray: 4 3; fill: none; }
+.symbol-feld .zug-punkt { fill: #1f5fbf; pointer-events: none; }
+/* U4: Marke am Teil, dessen Baustein Nachweise enthält. */
+.ebene-svg .knoten.teil .teil-nachweise { font-size: 9px; fill: #8a5a00; font-weight: 600; }

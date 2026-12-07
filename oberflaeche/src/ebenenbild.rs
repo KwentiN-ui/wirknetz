@@ -2967,9 +2967,48 @@ fn Knotenbild(
             anschluesse,
             aussen_benutzt,
             symbol,
+            nachweise,
             ..
         } => {
             let n = anschluesse.len();
+            // Marke: Das Teil enthält Nachweise (U4), damit keiner übersehen wird. Ohne Symbol
+            // über der rechten oberen Ecke; mit Symbol in der Zeile unter ihm, hinter dem Namen.
+            let marke_text = (*nachweise > 0).then(|| {
+                if *nachweise == 1 {
+                    "1 Nachweis".to_owned()
+                } else {
+                    format!("{nachweise} Nachweise")
+                }
+            });
+            let marke_titel = "Der Baustein dieses Teils enthält Nachweise (Ungleichungen); Doppelklick öffnet ihn.";
+            let nachweis_marke = marke_text.clone().filter(|_| symbol.is_none()).map(|text| {
+                view! {
+                    <text class="teil-nachweise" data-teil-nachweise=*nachweise x=k.x + k.breite y=k.y - 4.0 text-anchor="end">{text}
+                        <title>{marke_titel}</title>
+                    </text>
+                }
+            });
+            // In einer Frage: die Werte der Größen des Teils am Ort der Frage, nach ihrem Namen
+            // im Baustein (R7): an den Plätzen und für `{x}` in Texten des Symbols.
+            let im_teil: HashMap<String, (&'static str, String)> = use_context::<TeilWerte>()
+                .map(|t| {
+                    t.0.with_value(|m| {
+                        m.iter()
+                            .filter_map(|(voll, (w, e))| {
+                                let innen = voll
+                                    .strip_prefix(name.als_str())?
+                                    .strip_prefix(protokoll::PFAD_TRENNER)?;
+                                let (klasse, t) = self::wert_text(w, e);
+                                (!t.is_empty()).then(|| (innen.to_owned(), (klasse, t)))
+                            })
+                            .collect()
+                    })
+                })
+                .unwrap_or_default();
+            let werte_im_teil: crate::symbol::Symbolwerte = im_teil
+                .iter()
+                .map(|(n, (_, t))| (n.clone(), t.clone()))
+                .collect();
             // Mit Symbol stehen die Namen der Plätze außen, damit sie es nicht verdecken.
             let aussen = symbol.is_some();
             let freie_plaetze = anschluesse.iter().any(|a| a.symbolort.is_none());
@@ -3007,11 +3046,24 @@ fn Knotenbild(
                                 "{t}, offen: Linie zu einer Größe oder einem anderen Platz ziehen"
                             ),
                         };
+                        if let Some(w) = werte_im_teil.get(&a.name) {
+                            t = format!("{t}. In der Frage: {w}");
+                        }
                         if !a.anschluss {
                             t.push_str(". Kein Anschluss des Bausteins, wird aber von außen benutzt (gestrichelt).");
                         }
                         t
                     };
+                    // Der Wert steht außen am Platz: ohne Symbol über der abgehenden Linie (die
+                    // Namen stehen innen), mit Symbol darunter (die Namen stehen darüber).
+                    let wert_am_platz = im_teil.get(&a.name).map(|(k, w)| {
+                        let klasse = format!("platz-wert {k}");
+                        let wx = if links { x - 8.0 } else { x + 8.0 };
+                        let wy = if aussen { y + 13.0 } else { y - 5.0 };
+                        view! {
+                            <text class=klasse data-platz-wert="" x=wx y=wy text-anchor=if links { "end" } else { "start" }>{w.clone()}</text>
+                        }
+                    });
                     // Außen (am Symbol) ist Raum für längere Namen.
                     let platz = if aussen {
                         16
@@ -3022,6 +3074,7 @@ fn Knotenbild(
                         <g class="platz" class:offen=!benutzt(a) class:gestrichelt=!a.anschluss data-anschluss=a.name.clone()>
                             <rect class="platz-marke" x=x - 4.0 y=y - 4.0 width="8" height="8"/>
                             <text class="platz-name" x=if links == aussen { x - 8.0 } else { x + 8.0 } y=if aussen { y - 5.0 } else { y + 3.5 } text-anchor=if links == aussen { "end" } else { "start" }>{kurz_auf(&a.name, platz)}</text>
+                            {wert_am_platz}
                             <title>{tipp}</title>
                         </g>
                     }
@@ -3066,10 +3119,15 @@ fn Knotenbild(
                     <g class="teil-oeffnen mit-symbol" on:dblclick=oeffne>
                         <rect class="symbol-flaeche" class:mit-freien=freie_plaetze x=k.x y=k.y width=k.breite height=k.hoehe/>
                         <g class="symbol" transform=format!("translate({} {}) scale({massstab})", k.x + k.breite / 2.0, k.y + k.hoehe / 2.0)>
-                            {crate::symbol::formen_view(symbol, name.als_str(), baustein.als_str())}
+                            {crate::symbol::formen_view(symbol, name.als_str(), baustein.als_str(), (!werte_im_teil.is_empty()).then_some(&werte_im_teil))}
                         </g>
-                        {(!zeigt).then(|| view! {
-                            <text class="symbol-name" x=cx y=k.y + k.hoehe + 12.0 text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite) + 4)}</text>
+                        {(!zeigt || marke_text.is_some()).then(|| view! {
+                            <text class="symbol-name" x=cx y=k.y + k.hoehe + 12.0 text-anchor="middle">
+                                {(!zeigt).then(|| kurz_auf(name.als_str(), zeichen_in(k.breite) + 4))}
+                                {marke_text.map(|t| view! {
+                                    <tspan class="teil-nachweise" data-teil-nachweise=*nachweise>{if zeigt { t } else { format!(" · {t}") }}<title>{marke_titel}</title></tspan>
+                                })}
+                            </text>
                         })}
                         {plaetze}
                     </g>
@@ -3082,6 +3140,7 @@ fn Knotenbild(
                     <text x=cx y=y_name text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite))}</text>
                     <text class="baustein" x=cx y=y_baustein text-anchor="middle">{format!("{} · {verwendungen}×", kurz_auf(baustein.als_str(), (zeichen_in(k.breite) * 5 / 4).saturating_sub(5)))}</text>
                     {plaetze}
+                    {nachweis_marke}
                 </g>
             }
             .into_any()

@@ -73,13 +73,51 @@ fn element(wahl: &str) -> Option<(Elementart, &str)> {
         "block" => Elementart::Block,
         "auswahl" => Elementart::Auswahl,
         "teil" => Elementart::Teil,
+        "baustein" => Elementart::Baustein,
         _ => return None,
     };
     Some((art, name))
 }
 
+/// Ein Name für den neuen Baustein, wenn keiner angegeben ist: der des ersten Nachweises
+/// in der Auswahl, sonst der des ersten Blocks, mit großem Anfangsbuchstaben; `None`, wenn
+/// es keinen gibt oder es den Baustein schon gibt (dann wählt der Kern).
+fn namensvorschlag(q: &Quelltext, text: &str, menge: &[(Bildart, &str)]) -> Option<String> {
+    let bloecke: Vec<&str> = menge
+        .iter()
+        .filter(|(a, _)| *a == Bildart::Block)
+        .map(|(_, n)| n.trim())
+        .collect();
+    let ist_nachweis = |name: &str| {
+        text.lines().any(|z| {
+            z.trim_start()
+                .strip_prefix("block")
+                .and_then(|r| r.trim_start().split_once(':'))
+                .is_some_and(|(n, rest)| {
+                    n.trim() == name && ["<", ">", "≤", "≥"].iter().any(|v| rest.contains(v))
+                })
+        })
+    };
+    let name = bloecke
+        .iter()
+        .find(|n| ist_nachweis(n))
+        .or_else(|| bloecke.first())?;
+    let mut zeichen = name.chars();
+    let gross: String = zeichen
+        .next()
+        .map(|z| z.to_uppercase().chain(zeichen).collect())
+        .unwrap_or_default();
+    (!gross.is_empty() && q.finde(Elementart::Baustein, &gross, None).is_none()).then_some(gross)
+}
+
 /// Platz eines Elements der Ebene; eine Auswahl darf auch ein Katalog sein.
 fn platz(q: &Quelltext, art: Elementart, name: &str, ebene: Option<&str>) -> Option<Platz> {
+    // Ein Baustein steht immer oben in der Datei, welche Ebene auch gezeigt ist.
+    let ebene = if art == Elementart::Baustein {
+        None
+    } else {
+        ebene
+    };
     q.finde(art, name, ebene).or_else(|| {
         (art == Elementart::Auswahl)
             .then(|| q.finde(Elementart::Katalog, name, ebene))
@@ -713,7 +751,10 @@ fn eins(
                 menge.push((bild, name));
             }
             let leer = |t: &str| (!t.trim().is_empty()).then(|| t.trim().to_owned());
-            let (baustein, teil) = (leer(baustein), leer(teil));
+            let (baustein, teil) = (
+                leer(baustein).or_else(|| namensvorschlag(&q, text, &menge)),
+                leer(teil),
+            );
             let z = q
                 .fasse_zusammen(
                     ebene,
@@ -749,6 +790,21 @@ fn eins(
                 &z.anschluesse,
                 &stellen,
             );
+            // Viele Anschlüsse (U3): sagen, welche Größe dazugewählt welche spart.
+            if z.anschluesse.len() >= VIELE_ANSCHLUESSE {
+                let sparen = anschluesse_sparen(&q, ebene, &menge, &z, baustein.as_deref());
+                if !sparen.is_empty() {
+                    let liste: Vec<String> = sparen
+                        .iter()
+                        .map(|(g, n)| format!("{g} ({n} weniger)"))
+                        .collect();
+                    let _ = write!(
+                        satz,
+                        " Viele Anschlüsse: Dazugewählt sparen {} welche.",
+                        liste.join(", ")
+                    );
+                }
+            }
             if !draussen.is_empty() {
                 let _ = write!(
                     satz,
@@ -766,6 +822,18 @@ fn eins(
             Ok(a)
         }
         Befehl::Aufloesen { teil } => {
+            // Der Baustein des Teils, für das Angebot, ihn danach zu entfernen.
+            let baustein_name = text.lines().find_map(|z| {
+                let rest = z.trim_start().strip_prefix("teil")?.trim_start();
+                let (name, rest) = rest.split_once(':')?;
+                (name.trim() == teil.trim()).then(|| {
+                    rest.split(['(', '#'])
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned()
+                })
+            });
             let g = q.loese_auf(ebene, teil).map_err(|f| aus_umbau(&f))?;
             let mut a = einzeln(g.quelltext, None);
             a.hinweis = aufgeloest_satz(
@@ -778,6 +846,12 @@ fn eins(
                 a.hinweis.push_str(
                     " Der Baustein wird in dieser Datei nicht mehr verwendet; er bleibt stehen.",
                 );
+                if let Some(b) = baustein_name.filter(|b| !b.is_empty()) {
+                    a.angebote.push(Folgevorschlag {
+                        text: format!("Baustein {b} entfernen"),
+                        befehl: Befehl::Entfernen(vec![format!("baustein:{b}")]),
+                    });
+                }
             }
             Ok(a)
         }
@@ -829,6 +903,47 @@ fn aus_umbau(f: &Umbaufehler) -> Befehlsergebnis {
 }
 
 /// Satz zu einem neuen Baustein aus einer Auswahl.
+/// Ab so vielen Anschlüssen sagt die Vorschau, welche Größe dazugewählt welche spart.
+const VIELE_ANSCHLUESSE: usize = 5;
+
+/// Größen außerhalb der Menge, die dazugewählt Anschlüsse sparen, mit der Zahl: die besten
+/// drei. Probiert jede übergebene Größe einzeln (höchstens zwölf).
+fn anschluesse_sparen(
+    q: &Quelltext,
+    ebene: Option<&str>,
+    menge: &[(Bildart, &str)],
+    z: &wirknetz_kern::quelltext::Zusammengefasst,
+    baustein: Option<&str>,
+) -> Vec<(String, usize)> {
+    let mut sparen: Vec<(String, usize)> = z
+        .anschluesse
+        .iter()
+        .map(|(_, aussen)| aussen.as_str())
+        .filter(|a| !menge.iter().any(|(_, n)| n.trim() == *a))
+        .filter(|a| q.finde(Elementart::Groesse, a, ebene).is_some())
+        .take(12)
+        .filter_map(|a| {
+            let mut mehr = menge.to_vec();
+            mehr.push((Bildart::Groesse, a));
+            let probe = q
+                .fasse_zusammen(
+                    ebene,
+                    &mehr,
+                    Umbaunamen {
+                        baustein,
+                        teil: None,
+                    },
+                )
+                .ok()?;
+            let weniger = z.anschluesse.len().checked_sub(probe.anschluesse.len())?;
+            (weniger > 0).then(|| (a.to_owned(), weniger))
+        })
+        .collect();
+    sparen.sort_by_key(|s| std::cmp::Reverse(s.1));
+    sparen.truncate(3);
+    sparen
+}
+
 fn zusammengefasst_satz(
     baustein: &str,
     teil: &str,

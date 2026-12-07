@@ -150,6 +150,10 @@ pub enum Ebenenelement {
         /// Das Symbol seines Bausteins; `None` ohne Abschnitt `symbol` (dann ein Kasten).
         #[serde(default)]
         symbol: Option<Symbolbild>,
+        /// Nachweise im Baustein, auch in seinen Teilen: Das Bild zeigt sie als Marke am
+        /// Teil, damit keiner übersehen wird.
+        #[serde(default)]
+        nachweise: usize,
     },
 }
 
@@ -893,6 +897,7 @@ mod tests {
                     ],
                     plaetze: vec![("n".into(), (-100, 0))],
                 }),
+                nachweise: 1,
             },
         ];
         let lage = Ebenenlage {

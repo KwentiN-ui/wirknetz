@@ -447,6 +447,7 @@ fn zeichne<E: Ebene>(
                     aussen_benutzt: benutzt_hier.into_iter().map(GroesseName::neu).collect(),
                     anschluesse,
                     symbol,
+                    nachweise: nachweise_im_baustein(modell, teil.baustein_id()),
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),
@@ -461,6 +462,18 @@ fn zeichne<E: Ebene>(
     let roh: Vec<Roh<E>> = roh.into_iter().map(|(_, _, r)| r).collect();
     let verbindungen = verbindungen(netz, &roh);
     Gezeichnet { roh, verbindungen }
+}
+
+/// Nachweise (Ungleichungen) im Baustein `id`, auch in seinen Teilen: Die Blöcke der
+/// Beschreibung eines Bausteins enthalten die seiner Teile schon.
+fn nachweise_im_baustein(modell: &Modell, id: wirknetz_kern::BausteinId) -> usize {
+    modell.baustein(id).map_or(0, |b| {
+        b.beschreibung()
+            .bloecke()
+            .iter()
+            .filter(|(_, blk)| matches!(blk.inhalt(), Inhalt::Ungleichung { .. }))
+            .count()
+    })
 }
 
 /// Größen in Teilen, die Blöcke der Ebene direkt verwenden (etwa `links.p`), je Teil.
@@ -1635,25 +1648,64 @@ fn in_teilen(
     let Ebeneninhalt::Lage(l) = inhalt else {
         return Vec::new();
     };
-    l.knoten
-        .iter()
-        .filter_map(|k| match &k.element {
-            Ebenenelement::Teil { aussen_benutzt, .. } => Some(aussen_benutzt),
-            _ => None,
-        })
-        .flatten()
-        .filter_map(|n| {
+    // Von außen benutzte Größen, dazu die Anschlüsse (Werte an den Plätzen) und die Größen,
+    // die ein Text des Symbols nennt (`{x}`), jede einmal; mit dem Namen, unter dem die Frage
+    // sie kennt: Ein übergebener Anschluss ist dieselbe Größe wie die der Ebene.
+    let mut namen: Vec<(GroesseName, String)> = Vec::new();
+    for k in &l.knoten {
+        let Ebenenelement::Teil {
+            name,
+            aussen_benutzt,
+            anschluesse,
+            symbol,
+            ..
+        } = &k.element
+        else {
+            continue;
+        };
+        let im_symbol = symbol.iter().flat_map(|s| &s.formen).flat_map(|f| match f {
+            protokoll::Symbolform::Text { stuecke, .. } => stuecke
+                .iter()
+                .filter_map(|s| match s {
+                    protokoll::Symboltextstueck::Groesse(g) => Some(g.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        });
+        let innen = anschluesse.iter().map(|a| a.name.as_str()).chain(im_symbol);
+        let neu = aussen_benutzt
+            .iter()
+            .map(|n| (n.clone(), n.to_string()))
+            .chain(innen.map(|i| {
+                let voll = format!("{}{}{i}", name.als_str(), protokoll::PFAD_TRENNER);
+                let frage = anschluesse
+                    .iter()
+                    .find(|a| a.name == i)
+                    .and_then(|a| a.aussen.as_ref())
+                    .map_or_else(|| voll.clone(), ToString::to_string);
+                (GroesseName::neu(voll), frage)
+            }));
+        for n in neu {
+            if !namen.iter().any(|(m, _)| *m == n.0) {
+                namen.push(n);
+            }
+        }
+    }
+    namen
+        .into_iter()
+        .filter_map(|(n, frage)| {
             let voll = if pfad.als_str().is_empty() {
-                n.to_string()
+                frage
             } else {
-                format!("{pfad}{}{n}", protokoll::PFAD_TRENNER)
+                format!("{pfad}{}{frage}", protokoll::PFAD_TRENNER)
             };
             let einheit = modell
                 .groesse_id(&voll)
                 .and_then(|id| crate::text::groesse_info(modell, id))
                 .map(|i| i.einheit)
                 .unwrap_or_default();
-            werte.groesse(&voll).map(|w| (n.clone(), w, einheit))
+            werte.groesse(&voll).map(|w| (n, w, einheit))
         })
         .collect()
 }
