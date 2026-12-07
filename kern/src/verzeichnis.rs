@@ -1181,6 +1181,43 @@ impl Verzeichnis {
         auswahl
     }
 
+    /// Löst den Namen eines Nachweises auf der obersten Ebene auf: ein Block der Ebene
+    /// oder, über Teile (`s1.Flanke`), ein Block in ihrem Baustein. Je Glied sein Stück
+    /// und sein Eintrag; leer, wenn sich der Name nicht ganz auflösen lässt.
+    pub(crate) fn nachweisglieder<'a>(&self, name: &'a str) -> Vec<(&'a str, usize)> {
+        let mut gefunden = Vec::new();
+        let mut bereich = 0;
+        let mut rest = name;
+        loop {
+            let Some(b) = self.bereiche.get(bereich) else {
+                return Vec::new();
+            };
+            if let Some(&e) = b.bloecke.get(gefaltet(rest.trim()).as_ref()) {
+                gefunden.push((rest.trim(), e));
+                return gefunden;
+            }
+            let Some((teil, weiter)) = rest.split_once('.') else {
+                return Vec::new();
+            };
+            let Some(&e) = b.namen.get(gefaltet(teil.trim()).as_ref()) else {
+                return Vec::new();
+            };
+            let Some(Eintrag {
+                info: Info::Teil { baustein, .. },
+                ..
+            }) = self.eintraege.get(e)
+            else {
+                return Vec::new();
+            };
+            let Some(naechster) = self.bereich_des_bausteins(bereich, baustein) else {
+                return Vec::new();
+            };
+            gefunden.push((teil.trim(), e));
+            bereich = naechster;
+            rest = weiter;
+        }
+    }
+
     /// Eine Zeile im Abschnitt `frage`: die Namen des Modells, die sie nennt. Die eigenen
     /// Größen und Blöcke der Frage kennt das Verzeichnis nicht.
     fn fragezeile(
@@ -1224,13 +1261,8 @@ impl Verzeichnis {
             }
             Fragezeile::Nachweise(namen) => {
                 for name in namen {
-                    let e = self
-                        .bereiche
-                        .first()
-                        .and_then(|b| b.bloecke.get(gefaltet(name).as_ref()))
-                        .copied();
-                    if let Some(e) = e {
-                        self.vermerke(e, z.stelle(0, name));
+                    for (glied, e) in self.nachweisglieder(name) {
+                        self.vermerke(e, z.stelle(0, glied));
                     }
                 }
             }

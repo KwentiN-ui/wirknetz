@@ -814,6 +814,10 @@ impl Quelltext {
                 stelle: vorkommen.stelle,
             };
             match (innen, &eintrag.info) {
+                // Eine Frage nennt einen Nachweis der Menge: danach über das Teil.
+                ((false, true), Info::Block { .. }) if lage.weich(quelle) => {
+                    weich.push((ziel, vorkommen.stelle));
+                }
                 ((true, true) | (false, false), _)
                 | (
                     _,
@@ -1519,6 +1523,12 @@ impl Quelltext {
             .iter()
             .filter_map(|(n, e)| neuer_name.get(e).map(|neu| (n.clone(), neu)))
             .collect();
+        // Nachweise im Teil, die eine Frage über den Pfad nennt.
+        let bloecke_b: HashMap<String, &String> = netz
+            .bloecke
+            .iter()
+            .filter_map(|(n, e)| neuer_name.get(e).map(|neu| (n.clone(), neu)))
+            .collect();
         if let Some(eintrag) = teil_eintrag {
             for nummer in v.vorkommen_von(eintrag) {
                 let Some(vorkommen) = v.vorkommen.get(*nummer) else {
@@ -1535,11 +1545,14 @@ impl Quelltext {
                 let Some(glied) = lage.weitere_glieder(*nummer).into_iter().next() else {
                     continue;
                 };
-                let Some(neuer) = v
-                    .eintraege
-                    .get(glied.eintrag)
-                    .and_then(|e| namen_b.get(gefaltet(&e.name).as_ref()))
-                else {
+                let Some(neuer) = v.eintraege.get(glied.eintrag).and_then(|e| {
+                    let namen = if matches!(e.info, Info::Block { .. }) {
+                        &bloecke_b
+                    } else {
+                        &namen_b
+                    };
+                    namen.get(gefaltet(&e.name).as_ref())
+                }) else {
                     continue;
                 };
                 aussen.setze(

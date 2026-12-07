@@ -477,6 +477,29 @@ fn umbenennen_fuehrt_die_frage_mit() {
         q.freier_name(None, Elementart::Frage, "Pruefen").as_deref(),
         Some("Pruefen2")
     );
+    // Auch in der Formel eines eigenen Blocks der Frage und unter `faelle` zieht der Name mit.
+    let mit_block = neu["halle.wn"].replace(
+        "    start     Beginn\n",
+        "    start     Beginn\n    groesse   k [1]\n    block     Reserve: k = zul/sig\n    \
+         faelle    Stufe:\n        wenn Kraft < 1: k = zul\n        sonst:          k = 2*zul\n",
+    );
+    let mut stand = neu.clone();
+    stand.insert("halle.wn".to_owned(), mit_block);
+    let zul = Namensziel::Groesse {
+        bereich: wirknetz_kern::verzeichnis::Sichtbereich {
+            datei: "halle.wn".to_owned(),
+            baustein: None,
+        },
+        name: "zul".to_owned(),
+    };
+    let umbenannt = benenne_um(&stand, &zul, "grenze").unwrap();
+    let text = &umbenannt.dateien[0].text;
+    assert!(
+        text.contains("    block     Reserve: k = grenze/sig\n")
+            && text.contains("        wenn Kraft < 1: k = grenze\n")
+            && text.contains("        sonst:          k = 2*grenze\n"),
+        "{text}"
+    );
     // Umbenennen in der einen Datei (der ältere Weg) führt die Frage ebenso mit.
     q.benenne_um(
         wirknetz_kern::quelltext::Umbenennung::Groesse(None),
@@ -524,6 +547,43 @@ fn umbau_fuehrt_die_frage_mit() {
         assert!(neu.ist_stellbar(), "{}", neu.name());
         assert_eq!(neu.eintraege().len(), alt.eintraege().len());
     }
+    // Ein Nachweis der Menge: Die Frage nennt ihn danach über das Teil, ohne Hinweis.
+    let menge = [
+        (wirknetz_kern::bild::Bildart::Groesse, "b_min"),
+        (wirknetz_kern::bild::Bildart::Block, "Mindestbreite"),
+    ];
+    let namen = wirknetz_kern::quelltext::Umbaunamen {
+        baustein: Some("Breite"),
+        teil: Some("br"),
+    };
+    let mit_nachweis = q.fasse_zusammen(None, &menge, namen).unwrap();
+    let text = mit_nachweis.quelltext.schreibe();
+    assert!(
+        text.contains("    bekannt   br.b_min = 0.030\n")
+            && text.contains("    nachweise Spannungsnachweis, br.Mindestbreite\n"),
+        "{text}"
+    );
+    let gelesen = mit_nachweis.quelltext.modell();
+    assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
+    assert!(
+        gelesen
+            .modell
+            .unwrap()
+            .frage("Auslegung")
+            .unwrap()
+            .ist_stellbar()
+    );
+    let text = mit_nachweis
+        .quelltext
+        .loese_auf(None, "br")
+        .unwrap()
+        .quelltext
+        .schreibe();
+    assert!(
+        text.contains("    bekannt   b_min = 0.030\n")
+            && text.contains("    nachweise Spannungsnachweis, Mindestbreite\n"),
+        "{text}"
+    );
     let zurueck = zusammen.quelltext.loese_auf(None, "masse").unwrap();
     let text = zurueck.quelltext.schreibe();
     assert!(
