@@ -29,6 +29,12 @@
 //! [`Quelltext::entferne_lage`]; neue Elemente aus einem typisierten Entwurf legt
 //! [`Quelltext::fuege_entwurf_ein`] an ([`crate::entwurf`]).
 //!
+//! Teile verbindet und trennt der Quelltext mit [`Quelltext::verbinde`],
+//! [`Quelltext::verbinde_teile`] und [`Quelltext::trenne`]; ein Teil aus einer anderen
+//! Datei setzt [`Quelltext::fuege_teil_ein`] ein. [`Quelltext::fasse_zusammen`] macht aus
+//! einer Auswahl einen Baustein, [`Quelltext::loese_auf`] löst ein Teil wieder auf; beide
+//! geben den neuen Stand zurück, statt den Quelltext zu ändern.
+//!
 //! Für den Editor gibt der Quelltext dazu, ohne sich zu ändern: den kanonischen Text
 //! ([`Quelltext::formatiert`], [`crate::formatieren`]), die Gliederung der Datei
 //! ([`Quelltext::gliederung`], [`crate::gliederung`]) und das Verzeichnis seiner Namen mit
@@ -51,8 +57,10 @@ use crate::textstelle::{Datei, Stelle};
 mod entwurf;
 mod lage;
 mod teile;
+mod umbau;
 pub use lage::Lagewunsch;
 pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
+pub use umbau::{Aufgeloest, Umbaufehler, Umbauhindernis, Umbaunamen, Zusammengefasst};
 
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
