@@ -513,7 +513,8 @@ fn ablehnungen_aendern_nichts() {
             zeile: "S355".to_owned()
         }
     );
-    for ungueltig in ["", "8.8", "S 690", "S:690", "block", "wenn"] {
+    // Seit M25 ist jeder Text ohne Anführungszeichen und Zeilenumbruch ein Zeilenname.
+    for ungueltig in ["", "  ", "S\"690", "S\n690"] {
         assert_eq!(
             q.fuege_katalogzeile_ein(
                 None,
@@ -524,8 +525,8 @@ fn ablehnungen_aendern_nichts() {
                 None
             )
             .unwrap_err(),
-            Aenderungsfehler::UngueltigerName {
-                name: ungueltig.to_owned()
+            Aenderungsfehler::UngueltigerZeilenname {
+                name: ungueltig.trim().to_owned()
             }
         );
     }

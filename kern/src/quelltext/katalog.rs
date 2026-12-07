@@ -45,10 +45,12 @@ use super::teile::ersetzt;
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext, Stueck, gliedere, kopfname_stueck};
 use super::{kopfart, rohzeilen};
 use crate::ausdruck::{gefaltet, lies_zahl};
-use crate::lesen::{erstes_wort, ist_schluesselwort, normalform, ohne_kommentar};
-use crate::modell::pruefe_groessenname;
+use crate::lesen::{erstes_wort, normalform, ohne_kommentar};
 use crate::textstelle::{Stelle, Textort};
 use crate::verzeichnis::{Auskunft, Ziel};
+use crate::zeilenname::{
+    geschrieben, ist_name, ist_zeilenname, ohne_anfuehrungszeichen, teile, teile_einmal,
+};
 
 /// Wo eine neue Zeile eines Katalogs oder einer Auswahl hinkommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,8 +118,9 @@ type Bytes = (usize, usize);
 struct Reihe {
     /// Die ganze Zeile mit ihrem Zeilenende.
     zeile: Bytes,
+    /// Der Name, wie er dasteht, mit seinen Anführungszeichen.
     name: Bytes,
-    /// Der Name, gefaltet.
+    /// Der Name, gefaltet und ohne Anführungszeichen.
     gefaltet: String,
     werte: Vec<Bytes>,
 }
@@ -143,12 +146,13 @@ fn spanne(ganz: &str, teil: &str) -> Bytes {
 }
 
 /// Die Einträge einer Liste `a, b, c` als Bytes von `ganz`; `None` bei einem leeren Eintrag.
+/// Ein Zeilenname in Anführungszeichen ist mit ihnen ein Eintrag, auch mit Komma darin.
 /// Eine leere Liste hat keine Einträge.
 fn liste(ganz: &str, text: &str) -> Option<Vec<Bytes>> {
     if text.trim().is_empty() {
         return Some(Vec::new());
     }
-    text.split(',')
+    teile(text, ',')
         .map(|e| {
             let e = e.trim();
             (!e.is_empty()).then(|| spanne(ganz, e))
@@ -186,7 +190,7 @@ impl Tabelle {
                 });
                 continue;
             };
-            let (name, werte) = inhalt.split_once(':')?;
+            let (name, werte) = teile_einmal(inhalt, ':')?;
             let werte = liste(text, werte)?;
             if werte.len() != tabelle.kopf.len() {
                 return None;
@@ -194,7 +198,7 @@ impl Tabelle {
             tabelle.reihen.push(Reihe {
                 zeile: bytes,
                 name: spanne(text, name.trim()),
-                gefaltet: gefaltet(name.trim()).into_owned(),
+                gefaltet: gefaltet(ohne_anfuehrungszeichen(name)).into_owned(),
                 werte,
             });
         }
@@ -203,11 +207,11 @@ impl Tabelle {
         Some(tabelle)
     }
 
-    /// Nummer des Eintrags im Kopf mit diesem gefalteten Namen.
+    /// Nummer des Eintrags im Kopf mit diesem gefalteten Namen (ohne Anführungszeichen).
     fn im_kopf(&self, text: &str, name: &str) -> Option<usize> {
         self.kopf
             .iter()
-            .position(|&(von, bis)| text.get(von..bis).is_some_and(|e| gefaltet(e) == name))
+            .position(|&(von, bis)| text.get(von..bis).is_some_and(|e| ist_name(e, name)))
     }
 
     /// Nummer der Zeile mit diesem gefalteten Namen: unter einem Katalog seine Reihe, in
@@ -258,11 +262,6 @@ fn ist_wert(wert: &str) -> bool {
         && (wert.parse::<f64>().is_ok_and(f64::is_finite) || lies_zahl(wert).is_ok())
 }
 
-/// Ob `name` eine Zeile benennen kann.
-fn ist_zeilenname(name: &str) -> bool {
-    pruefe_groessenname(name).is_ok() && !ist_schluesselwort(name)
-}
-
 /// Zahl der Zeichen von `text` zwischen zwei Bytes.
 fn zeichen(text: &str, von: usize, bis: usize) -> usize {
     text.get(von..bis).map_or(0, |t| t.chars().count())
@@ -296,10 +295,11 @@ fn stufenzeilen(text: &str) -> Option<Vec<(bool, Vec<Bytes>)>> {
 fn stufenspalte(text: &str, zeilen: &[(bool, Vec<Bytes>)], name: &str) -> Option<usize> {
     let (_, je) = zeilen.iter().find(|(je, _)| *je)?;
     je.iter()
-        .position(|&(von, bis)| text.get(von..bis).is_some_and(|e| gefaltet(e) == name))
+        .position(|&(von, bis)| text.get(von..bis).is_some_and(|e| ist_name(e, name)))
 }
 
-/// Der Text einer Stufentabelle mit einer Spalte für die Zeile `name` hinter der Spalte
+/// Der Text einer Stufentabelle mit einer Spalte für die Zeile `name` (wie sie im Text
+/// steht, mit ihren Anführungszeichen) hinter der Spalte
 /// der Zeile `vorlage` (gefaltet), mit deren Werten und in deren Breite. `None`, wenn die
 /// Tabelle nicht lesbar ist oder die Vorlage nicht nennt.
 fn stufen_mit_spalte(text: &str, vorlage: &str, name: &str) -> Option<String> {
@@ -516,7 +516,8 @@ impl Quelltext {
         Ok(gefunden.platz)
     }
 
-    /// Legt in einem Katalog die Zeile `name` mit einem Wert je Spalte an, in der
+    /// Legt in einem Katalog die Zeile `name` (ohne Anführungszeichen, jeder Text nach
+    /// [`crate::zeilenname`]; im Text steht er mit ihnen, wenn er sie braucht) mit einem Wert je Spalte an, in der
     /// Reihenfolge der Spalten, oder in einer Auswahl die Zeile `name` (dann ist `werte`
     /// leer). Die Zeile ist eingerückt wie ihre Nachbarzeile, ihre Werte stehen in deren
     /// Spalten, soweit sie hineinpassen.
@@ -529,7 +530,7 @@ impl Quelltext {
     ///
     /// # Errors
     /// [`Aenderungsfehler::UnbekannterName`] für den Katalog,
-    /// [`Aenderungsfehler::KatalogUnlesbar`], [`Aenderungsfehler::UngueltigerName`] und
+    /// [`Aenderungsfehler::KatalogUnlesbar`], [`Aenderungsfehler::UngueltigerZeilenname`] und
     /// [`Aenderungsfehler::ZeileVergeben`] für den Namen, [`Aenderungsfehler::KeineZeile`]
     /// für den Ort oder die Vorlage, [`Aenderungsfehler::FalscheWertezahl`],
     /// [`Aenderungsfehler::KeineZahl`]; für die Ebene wie
@@ -547,10 +548,12 @@ impl Quelltext {
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
         let name = name.trim();
         if !ist_zeilenname(name) {
-            return Err(Aenderungsfehler::UngueltigerName {
+            return Err(Aenderungsfehler::UngueltigerZeilenname {
                 name: name.to_owned(),
             });
         }
+        // So steht der Name im Text: mit Anführungszeichen, wenn er sie braucht.
+        let im_text = geschrieben(name);
         if tabelle.zeile(text, &gefaltet(name)).is_some() {
             return Err(Aenderungsfehler::ZeileVergeben {
                 auswahl: tabelle.name.clone(),
@@ -573,13 +576,13 @@ impl Quelltext {
             Zeilenort::AmEnde => tabelle.zeilenzahl().checked_sub(1),
         };
         let neu = if tabelle.ist_katalog {
-            self.mit_reihe(&gefunden, davor, name, werte)
+            self.mit_reihe(&gefunden, davor, &im_text, werte)
         } else {
             let (stelle, davor) = match davor.and_then(|k| tabelle.kopf.get(k)) {
                 Some(&(_, bis)) => (bis, ","),
                 None => (tabelle.nach_doppelpunkt, ""),
             };
-            ersetzt(text, stelle, stelle, &format!("{davor} {name}"))
+            ersetzt(text, stelle, stelle, &format!("{davor} {im_text}"))
         };
         // Die Vorlage für die Spalten der Stufentabellen.
         let vorlage = match vorlage {
@@ -592,7 +595,7 @@ impl Quelltext {
         }
         .and_then(|k| tabelle.zeilenname(k))
         .and_then(|(von, bis)| text.get(von..bis))
-        .map(|v| gefaltet(v).into_owned());
+        .map(|v| gefaltet(ohne_anfuehrungszeichen(v)).into_owned());
         let mut tabellen = Vec::new();
         let mut neue_tabellen = Vec::new();
         if let Some(vorlage) = &vorlage {
@@ -602,7 +605,7 @@ impl Quelltext {
                 if let Some(mit) = self
                     .stuecke
                     .get(platz)
-                    .and_then(|s| stufen_mit_spalte(&s.text, vorlage, name))
+                    .and_then(|s| stufen_mit_spalte(&s.text, vorlage, &im_text))
                 {
                     neue_tabellen.push((platz, mit));
                     tabellen.push(tabellenname);

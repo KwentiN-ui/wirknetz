@@ -35,6 +35,7 @@ use crate::quelltext::{Einfuegeort, Elementart, FUNKTIONEN, Quelltext, RESERVIER
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Info, Verzeichnis};
 use crate::vorschlag::{Vorschlagsart, Vorschlagsort, ist_wortzeichen};
+use crate::zeilenname::{Zeilennamenfehler, ist_zeilenname, ohne_anfuehrungszeichen};
 
 /// So viele ähnliche Namen nennt [`Verzeichnis::korrekturen`] höchstens.
 pub const HOECHSTENS_AEHNLICHE: usize = 3;
@@ -52,6 +53,9 @@ pub enum Ersetzungsart {
     Dezimalpunkt,
     /// Die fehlende Zeile `ende` eines Bausteins.
     EndeErgaenzen,
+    /// Ein Zeilenname, der Anführungszeichen braucht, in Anführungszeichen
+    /// ([`crate::zeilenname`]): `6204` wird `"6204"`.
+    Anfuehrungszeichen,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -242,6 +246,9 @@ impl Verzeichnis {
         let Some((stueck, _)) = self.stueck(fehlerstelle) else {
             return Vec::new();
         };
+        if stueck.starts_with('"') {
+            return self.aehnliche_zeilen(fehlerstelle, stueck, quelle);
+        }
         let glieder: Vec<&str> = if ganz {
             vec![stueck]
         } else {
@@ -294,6 +301,47 @@ impl Verzeichnis {
                 .collect();
         }
         Vec::new()
+    }
+
+    /// Ähnliche Zeilen zu einem unbekannten Zeilennamen in Anführungszeichen: unter den
+    /// Zeilen der Auswahl, die an der Stelle gelten. Die Ersetzung trifft den ganzen Namen
+    /// mit seinen Anführungszeichen und setzt den neuen so ein, wie er im Text steht.
+    fn aehnliche_zeilen(
+        &self,
+        stelle: Stelle,
+        stueck: &str,
+        quelle: &dyn Quelle,
+    ) -> Vec<Korrektur> {
+        let v = self.vorschlaege(
+            Textort {
+                zeile: stelle.zeile,
+                spalte: stelle.spalte,
+            },
+            quelle,
+        );
+        if !matches!(v.ort, Vorschlagsort::Werte) {
+            return Vec::new();
+        }
+        let gesucht = gefaltet(ohne_anfuehrungszeichen(stueck));
+        let hoechstens = grenze(gesucht.chars().count());
+        let mut nahe: Vec<(usize, &str)> = v
+            .liste
+            .iter()
+            .map(|k| {
+                let name = gefaltet(ohne_anfuehrungszeichen(&k.text));
+                (abstand(&gesucht, &name), k.text.as_str())
+            })
+            .filter(|(a, _)| (1..=hoechstens).contains(a))
+            .collect();
+        nahe.sort_by_key(|(a, _)| *a);
+        nahe.into_iter()
+            .take(HOECHSTENS_AEHNLICHE)
+            .map(|(_, text)| Korrektur::Ersetze {
+                art: Ersetzungsart::AehnlicherName,
+                stelle,
+                text: text.to_owned(),
+            })
+            .collect()
     }
 
     /// Das Komma zwischen zwei Ziffern in oder direkt an der Stelle.
@@ -461,6 +509,16 @@ impl Verzeichnis {
                 art: Ersetzungsart::Zeilenanfang,
                 stelle: fehler.stelle,
                 text: "groesse".to_owned(),
+            });
+        }
+        if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
+            &fehler.ursache
+            && ist_zeilenname(name)
+        {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::Anfuehrungszeichen,
+                stelle: fehler.stelle,
+                text: format!("\"{name}\""),
             });
         }
         if nennt_unbekanntes(&fehler.ursache) {

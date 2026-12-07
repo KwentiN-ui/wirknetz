@@ -269,6 +269,12 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Der neue Name einer Zeile eines Katalogs oder einer Auswahl ist kein Zeilenname
+    /// ([`crate::zeilenname::ist_zeilenname`]).
+    UngueltigerZeilenname {
+        /// Der Name.
+        name: String,
+    },
     /// Eine Größe außerhalb eines Bausteins soll Anschluss werden; Anschlüsse gibt es nur
     /// in Bausteinen.
     AnschlussAusserhalb,
@@ -448,6 +454,12 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::UngueltigerZeilenname { name } => write!(
+                f,
+                "\"{}\" ist kein gültiger Zeilenname ({})",
+                name.escape_debug(),
+                crate::zeilenname::REGEL
+            ),
             Self::Zeilenumbruch { text } => {
                 write!(f, "\"{}\" enthält einen Zeilenumbruch", text.escape_debug())
             }
@@ -1532,11 +1544,16 @@ fn pfade(
         c.is_alphanumeric() || c == '_' || c == '.' || crate::ausdruck::ist_kombinierend(c)
     };
     let mut woerter = Vec::new();
+    // In Anführungszeichen steht ein Zeilenname ([`crate::zeilenname`]), keine Größe.
+    let mut in_text = false;
     for (i, c) in text
         .char_indices()
         .chain(std::iter::once((text.len(), ' ')))
     {
-        match (wortanfang, ist_namenszeichen(c)) {
+        if c == '"' {
+            in_text = !in_text;
+        }
+        match (wortanfang, ist_namenszeichen(c) && !in_text) {
             (None, true) => wortanfang = Some(i),
             (Some(a), false) => {
                 woerter.push((a, i));

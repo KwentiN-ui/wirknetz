@@ -25,6 +25,7 @@ use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::symbol::{ANSCHLUSS, FORMEN};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
+use crate::zeilenname::geschrieben;
 
 /// An was für einem Ort die Vorschläge stehen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -347,7 +348,8 @@ impl Verzeichnis {
         werte
             .iter()
             .filter_map(|w| self.eintraege.get(*w))
-            .map(|w| Vorschlag::wort(Vorschlagsart::Wert, &w.name))
+            // Gleich so, wie der Name im Text steht: `"6204"`, `S235`.
+            .map(|w| Vorschlag::wort(Vorschlagsart::Wert, &geschrieben(&w.name)))
             .collect()
     }
 

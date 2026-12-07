@@ -38,6 +38,7 @@ use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommenta
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
 use crate::symbol::{ANSCHLUSS, GEFUELLT, SYMBOL};
 use crate::textstelle::{Datei, Textort, Textspanne};
+use crate::zeilenname;
 
 /// Einrückung einer Ebene.
 pub const EINRUECKUNG: &str = "    ";
@@ -612,9 +613,23 @@ fn woerter(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Die Einträge einer Liste, ohne Leerraum am Rand.
+/// Ein Stück, das ein Zeilenname in Anführungszeichen sein kann ([`crate::zeilenname`]):
+/// Der Name bleibt zeichengenau und behält die Anführungszeichen genau dann, wenn er sie
+/// braucht (`"M12"` wird `M12`, `"IPE  200"` bleibt). Alles andere wie [`woerter`].
+fn zeilenname_form(text: &str) -> String {
+    if !text.contains('"') {
+        return woerter(text);
+    }
+    match zeilenname::lies(text) {
+        Ok(gelesen) => zeilenname::geschrieben(gelesen.name).into_owned(),
+        Err(_) => text.trim().to_owned(),
+    }
+}
+
+/// Die Einträge einer Liste, ohne Leerraum am Rand. Ein Komma in Anführungszeichen trennt
+/// nicht.
 fn eintraege(text: &str) -> Vec<String> {
-    text.split(',').map(|e| woerter(e.trim())).collect()
+    zeilenname::teile(text, ',').map(zeilenname_form).collect()
 }
 
 /// Die Form eines Abschnitts `bild`: Kopfzeile, Einträge mit Art und Name in einer Spalte
@@ -927,7 +942,7 @@ fn forme(text: &str) -> Form {
             mit(kopf, eintraege(nach).join(", "))
         }),
         "punkt" => benannt().map_or(Form::Wie, |(kopf, nach)| {
-            let werte: Vec<String> = nach.split(',').map(paar).collect();
+            let werte: Vec<String> = zeilenname::teile(nach, ',').map(paar).collect();
             mit(kopf, werte.join(", "))
         }),
         "teil" => benannt()
@@ -979,14 +994,15 @@ fn forme_tabelle<'a>(
             continue;
         }
         davor_leer = false;
-        let (vor, nach) = inhalt.split_once(':')?;
+        let (vor, nach) = zeilenname::teile_einmal(inhalt, ':')?;
         let werte = match art {
             "stufen" if vor.trim() == "je" => eintraege(nach),
             "katalog" | "stufen" => nach.split(',').map(formel).collect(),
             _ => vec![formel(nach)],
         };
         let kopf = match art {
-            "katalog" | "stufen" => woerter(vor),
+            "katalog" => zeilenname_form(vor),
+            "stufen" => woerter(vor),
             _ => formel(vor),
         };
         fertig.push(Zeile {
@@ -1019,8 +1035,8 @@ fn groesse(wort: &str, rest: &str) -> Option<[String; 5]> {
 
 /// `a = b` mit je einem Leerzeichen; anderes ohne Leerraum am Rand.
 fn paar(text: &str) -> String {
-    match text.split_once('=') {
-        Some((links, rechts)) => format!("{} = {}", woerter(links), woerter(rechts)),
+    match zeilenname::teile_einmal(text, '=') {
+        Some((links, rechts)) => format!("{} = {}", woerter(links), zeilenname_form(rechts)),
         None => woerter(text),
     }
 }
@@ -1134,6 +1150,13 @@ fn formel(text: &str) -> String {
         let Some(z) = zeichen.next() else { break };
         let danach = zeichen.next();
         let (marke, laenge) = match z {
+            // Ein Zeilenname in Anführungszeichen (hinter `ist`) ist ein Wort.
+            '"' => (
+                Marke::Wort,
+                rest.get(1..)
+                    .and_then(|r| r.find('"'))
+                    .map_or(rest.len(), |i| i + 2),
+            ),
             '0'..='9' => (Marke::Wort, zahl_laenge(rest)),
             '.' if danach.is_some_and(|d| d.is_ascii_digit()) => (Marke::Wort, zahl_laenge(rest)),
             _ if z.is_alphabetic() => (Marke::Wort, name_laenge(rest)),
@@ -1161,7 +1184,12 @@ fn formel(text: &str) -> String {
         {
             aus.push(' ');
         }
-        aus.push_str(rest.get(..laenge).unwrap_or_default());
+        let stueck = rest.get(..laenge).unwrap_or_default();
+        if z == '"' {
+            aus.push_str(&zeilenname_form(stueck));
+        } else {
+            aus.push_str(stueck);
+        }
         rest = rest.get(laenge..).unwrap_or_default();
         davor = Some(marke);
     }

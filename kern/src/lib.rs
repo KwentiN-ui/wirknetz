@@ -38,6 +38,7 @@ pub mod verlauf;
 pub mod verzeichnis;
 pub mod vorschlag;
 pub mod wahl;
+pub mod zeilenname;
 pub mod zusatz;
 
 pub use abgleich::{

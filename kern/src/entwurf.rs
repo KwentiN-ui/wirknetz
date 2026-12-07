@@ -16,11 +16,14 @@
 //! [`Quelltext::ersetze`] mit dem Text des Nutzers.
 
 use crate::bild::Bildart;
+use std::borrow::Cow;
+
 use crate::modell::{Groesse, Wissensform, groesse_text};
 use crate::quelltext::Elementart;
 #[cfg(doc)]
 use crate::quelltext::Quelltext;
 use crate::textstelle::Textspanne;
+use crate::zeilenname::geschrieben;
 
 /// Ein neues Element, typisiert.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,7 +68,8 @@ pub enum Entwurf {
         /// Die Werte: Name oder Pfad der Größe und der Wert als Text, so wie er im Text
         /// stehen soll (`50e3` bleibt `50e3`).
         werte: Vec<(String, String)>,
-        /// Die Wahlen: Name oder Pfad der Auswahl und der Name der gewählten Zeile.
+        /// Die Wahlen: Name oder Pfad der Auswahl und der Name der gewählten Zeile, ohne
+        /// Anführungszeichen ([`crate::zeilenname`]).
         wahlen: Vec<(String, String)>,
     },
     /// Ein Katalog: Größen der Ebene als Spalten und je Zeile ein Name mit einem Wert je
@@ -76,15 +80,15 @@ pub enum Entwurf {
         name: String,
         /// Die Größen der Spalten.
         spalten: Vec<String>,
-        /// Die Zeilen: Name und je Spalte der Wert als Text, so wie er im Text stehen
-        /// soll.
+        /// Die Zeilen: Name (ohne Anführungszeichen, [`crate::zeilenname`]) und je Spalte
+        /// der Wert als Text, so wie er im Text stehen soll.
         zeilen: Vec<(String, Vec<String>)>,
     },
     /// Eine einfache Auswahl: eine Liste von Zeilennamen ohne Spalten.
     Auswahl {
         /// Name der Auswahl.
         name: String,
-        /// Die Namen der Zeilen.
+        /// Die Namen der Zeilen, ohne Anführungszeichen ([`crate::zeilenname`]).
         zeilen: Vec<String>,
     },
 }
@@ -172,11 +176,14 @@ impl Entwurf {
                 werte,
                 wahlen,
             } => {
-                let paare: Vec<String> = werte
-                    .iter()
-                    .chain(wahlen)
-                    .map(|(name, wert)| format!("{} = {}", name.trim(), wert.trim()))
-                    .collect();
+                let paare: Vec<String> =
+                    werte
+                        .iter()
+                        .map(|(name, wert)| format!("{} = {}", name.trim(), wert.trim()))
+                        .chain(wahlen.iter().map(|(name, zeile)| {
+                            format!("{} = {}", name.trim(), geschrieben(zeile))
+                        }))
+                        .collect();
                 format!("punkt {}: {}", name.trim(), paare.join(", "))
                     .trim_end()
                     .to_owned()
@@ -192,7 +199,7 @@ impl Entwurf {
                 };
                 let zeilen: Vec<String> = zeilen
                     .iter()
-                    .map(|(zeile, werte)| format!("\n  {}: {}", zeile.trim(), liste(werte)))
+                    .map(|(zeile, werte)| format!("\n  {}: {}", geschrieben(zeile), liste(werte)))
                     .collect();
                 format!(
                     "katalog {}: {}{}",
@@ -202,7 +209,7 @@ impl Entwurf {
                 )
             }
             Self::Auswahl { name, zeilen } => {
-                let zeilen: Vec<&str> = zeilen.iter().map(|z| z.trim()).collect();
+                let zeilen: Vec<Cow<'_, str>> = zeilen.iter().map(|z| geschrieben(z)).collect();
                 format!("auswahl {}: {}", name.trim(), zeilen.join(", "))
             }
         }

@@ -30,6 +30,7 @@ use crate::quelltext::{FUNKTIONEN, RESERVIERT};
 use crate::textstelle::{Datei, Stelle};
 use crate::verzeichnis::{Eintrag, Info, Verzeichnis, Ziel};
 use crate::vorschlag::ist_wortzeichen;
+use crate::zeilenname::{geschrieben, ist_zeilenname};
 
 /// Eine Datei nach dem Umbenennen.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +107,12 @@ impl Hindernisse {
 /// Warum nichts umbenannt wird.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Umbenennfehler {
+    /// Der neue Name einer Zeile eines Katalogs oder einer Auswahl ist kein Zeilenname
+    /// ([`crate::zeilenname::ist_zeilenname`]).
+    UngueltigerZeilenname {
+        /// Der neue Name.
+        name: String,
+    },
     /// Der neue Name ist kein gültiger Name (leer, Schlüsselwort, Funktion, ungültige
     /// Zeichen) oder kein gültiger Pfad.
     UngueltigerName {
@@ -122,6 +129,12 @@ impl fmt::Display for Umbenennfehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::UngueltigerZeilenname { name } => write!(
+                f,
+                "\"{}\" ist kein gültiger Zeilenname ({})",
+                name.escape_debug(),
+                crate::zeilenname::REGEL
+            ),
             Self::UnbekanntesZiel => write!(f, "nichts dieses Namens im Modellordner"),
             Self::Verhindert(h) => {
                 write!(f, "Umbenennen nicht möglich:")?;
@@ -176,6 +189,7 @@ fn gueltig(ziel: &Ziel, neu: &str) -> bool {
     match ziel {
         Ziel::Datei { .. } => loese_auf(&[], neu).is_ok_and(|p| p == neu),
         Ziel::Block { .. } => !neu.is_empty() && !neu.contains([':', '#', '"']),
+        Ziel::Wert { .. } => ist_zeilenname(neu),
         _ => {
             pruefe_groessenname(neu).is_ok()
                 && !ist_schluesselwort(neu)
@@ -203,6 +217,12 @@ fn vergeben(v: &Verzeichnis, nummer: usize, eintrag: &Eintrag, neu: &str) -> Opt
 
 /// Ob `wort` im Text außerhalb von Kommentaren als ganzes Wort (gefaltet) vorkommt.
 fn nennt(text: &str, wort: &str) -> bool {
+    // Ein Zeilenname in Anführungszeichen ist nicht immer ein Wort (`IPE 200`).
+    if !wort.chars().all(|z| ist_wortzeichen(z) || z == '.') {
+        return text
+            .lines()
+            .any(|zeile| gefaltet(ohne_kommentar(zeile)).contains(wort));
+    }
     text.lines().any(|zeile| {
         ohne_kommentar(zeile)
             .split(|z: char| !(ist_wortzeichen(z) || (wort.contains('.') && z == '.')))
@@ -257,8 +277,13 @@ pub fn benenne_um(
 ) -> Result<Umbenannt, Umbenennfehler> {
     let neu = neu.trim();
     if !gueltig(ziel, neu) {
-        return Err(Umbenennfehler::UngueltigerName {
-            name: neu.to_owned(),
+        return Err(match ziel {
+            Ziel::Wert { .. } => Umbenennfehler::UngueltigerZeilenname {
+                name: neu.to_owned(),
+            },
+            _ => Umbenennfehler::UngueltigerName {
+                name: neu.to_owned(),
+            },
         });
     }
     let neu_gefaltet = gefaltet(neu);
@@ -330,6 +355,8 @@ pub fn benenne_um(
         stellen.dedup();
         let eingesetzt = match ziel {
             Ziel::Datei { .. } => relativ(&ordner_von(pfad), neu),
+            // Eine Zeile steht in Anführungszeichen, wenn ihr Name sie braucht.
+            Ziel::Wert { .. } => geschrieben(neu).into_owned(),
             _ => neu.to_owned(),
         };
         geaendert.push(GeaenderteDatei {
