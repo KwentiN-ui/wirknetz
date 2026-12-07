@@ -20,11 +20,11 @@ use protokoll::{
 };
 
 use crate::api;
-use protokoll::{Befehl, Ortwunsch};
 use crate::bild::{auswahl_ansicht, blockform_breit, kurz_auf};
 use crate::teile::{Meldung, MeldungArt};
 use crate::werkbank::Werkstand;
 use protokoll::zeichen_in;
+use protokoll::{Befehl, Ortwunsch};
 
 /// Schlüssel der Adresse für das gewählte Element (`element=groesse:Q`).
 pub(crate) const ELEMENT: &str = "element";
@@ -537,6 +537,16 @@ pub(crate) fn Ebenenansicht(
         navigate: std::sync::Arc::new(use_navigate()),
         vorwahl: use_context(),
     };
+    // Ein Befehl aus dem Bild hat ein neues Element angelegt oder umbenannt: es wählen.
+    if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+        let steuer = steuer.clone();
+        Effect::new(move |_| {
+            if let Some(w) = b.waehle.get() {
+                b.waehle.set(None);
+                steuer.gehe(&[(ELEMENT, Some(w))], true);
+            }
+        });
+    }
     let schalter = {
         let steuer = steuer.clone();
         move |schluessel: &'static str, aus: Memo<bool>, text: &'static str| {
@@ -782,12 +792,33 @@ fn Inhalt(
         }
         .into_any(),
         Ebeneninhalt::Lage(lage) if lage.knoten.is_empty() && lage.ausserhalb == 0 => {
+            let in_fragen = steuer
+                .vorwahl
+                .is_some_and(|v| v.0.get_untracked() == crate::werkbank::Vorwahl::Fragen);
             let code = move |_| steuer.gehe(&[("ansicht", Some("code".to_owned()))], false);
+            let bearbeiten = use_context::<crate::zeichnen::Bearbeiten>().filter(|_| !in_fragen);
+            let formular = RwSignal::new(false);
+            let text = if bearbeiten.is_some() {
+                "Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach: Doppelklick ins Bild legt weitere an, eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block."
+            } else {
+                "Die Ebene ist noch leer. Größen und Blöcke entstehen im Code; das Bild folgt jeder gespeicherten Änderung."
+            };
             view! {
                 <div class="leer-hinweis">
-                    <Meldung art=MeldungArt::Hinweis text="Die Ebene ist noch leer. Größen und Blöcke entstehen im Code; das Bild folgt jeder gespeicherten Änderung.".to_owned()/>
+                    <Meldung art=MeldungArt::Hinweis text=text.to_owned()/>
+                    {bearbeiten.map(|_| view! {
+                        <button type="button" data-knopf="erste-groesse" on:click=move |_| formular.set(true)>"Erste Größe anlegen"</button>
+                    })}
                     <button type="button" on:click=code>"Im Code beginnen"</button>
                 </div>
+                {move || (formular.get()).then_some(bearbeiten).flatten().map(|b| view! {
+                    <div class="erste-groesse"><crate::zeichnen::NeueGroesse links=24.0 oben=120.0
+                        anlegen=Callback::new(move |angaben| {
+                            b.fuehre(Befehl::GroesseAnlegen { angaben, ort: Some((0, 0)) }, "Größe angelegt");
+                        })
+                        schliessen=Callback::new(move |()| formular.set(false))
+                    /></div>
+                })}
             }
             .into_any()
         }
@@ -1288,7 +1319,10 @@ fn Lagebild(
         }
     };
     let loslassen = move |ev: leptos::ev::PointerEvent| {
-        if let (Some(b), Some(griff)) = (bearbeiten, zeichnen.griff.try_update_value(Option::take).flatten()) {
+        if let (Some(b), Some(griff)) = (
+            bearbeiten,
+            zeichnen.griff.try_update_value(Option::take).flatten(),
+        ) {
             zeichnen.lasse_los(griff, &ev, b);
             return;
         }
@@ -1798,7 +1832,10 @@ impl Zeichnen {
 
     /// Ort im Text zu einem Punkt der Lage.
     fn ort(self, p: (f64, f64)) -> (i32, i32) {
-        (bildpunkt(p.0 - self.ursprung.0), bildpunkt(p.1 - self.ursprung.1))
+        (
+            bildpunkt(p.0 - self.ursprung.0),
+            bildpunkt(p.1 - self.ursprung.1),
+        )
     }
 
     /// Orte aller Knoten (mit vorläufiger Verschiebung), die `nur` nennt, und, wenn nötig,
@@ -1915,6 +1952,31 @@ impl Zeichnen {
 
     /// Linie von `von` nach `ziel`: zwei Größen geben einen neuen Block, Größe und Block
     /// hängen zusammen.
+    /// Ein Platz nahe `mitte` (Bildkoordinaten), an dem ein neuer Block keinen Knoten
+    /// überdeckt: abwechselnd darunter und darüber, in Schritten einer Blockhöhe.
+    fn freier_platz(self, mitte: (f64, f64)) -> (f64, f64) {
+        const HALB_B: f64 = 80.0;
+        const HALB_H: f64 = 26.0;
+        let frei = |p: (f64, f64)| {
+            (0..self.daten.with_value(Vec::len)).all(|i| {
+                let Some(k) = self.knoten(i) else {
+                    return true;
+                };
+                let (mx, my) = self.mitte(i);
+                let (hb, hh) = (k.kasten.breite / 2.0, k.kasten.hoehe / 2.0);
+                (p.0 - mx).abs() >= HALB_B + hb + 8.0 || (p.1 - my).abs() >= HALB_H + hh + 8.0
+            })
+        };
+        (1..=12)
+            .map(|i| {
+                let stufe = f64::from(i / 2) * 2.0 * HALB_H + 12.0 * f64::from(i / 2);
+                let richtung = if i % 2 == 0 { 1.0 } else { -1.0 };
+                (mitte.0, mitte.1 + richtung * stufe)
+            })
+            .find(|p| frei(*p))
+            .unwrap_or((mitte.0, mitte.1 + 80.0))
+    }
+
     fn verbinde(self, von: usize, ziel: Option<usize>, b: crate::zeichnen::Bearbeiten) {
         let (Some(start), Some(ende)) = (
             self.knoten(von),
@@ -1930,10 +1992,10 @@ impl Zeichnen {
         };
         match (start.art, ende.art) {
             (Knotenart::Groesse, Knotenart::Groesse) => {
-                let mitte = (
+                let mitte = self.freier_platz((
                     f64::midpoint(start.mitte.0, ende.mitte.0),
                     f64::midpoint(start.mitte.1, ende.mitte.1),
-                );
+                ));
                 b.fuehre(
                     self.mit_festhalten(Befehl::BlockAnlegen {
                         name: String::new(),

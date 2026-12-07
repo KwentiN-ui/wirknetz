@@ -5,9 +5,9 @@ use leptos::prelude::*;
 use protokoll::{BlockForm, Blockinhalt, Ebenenelement, Ebenenknoten, Wertart, Wertemenge};
 
 use crate::ebenenbild::{Bildstand, Wahl};
+use crate::teile::{art, bereich_text};
 use crate::zeichnen::{ARTEN, Bearbeiten, art_aus, art_wert};
 use protokoll::{Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben};
-use crate::teile::{art, bereich_text};
 
 fn zeile(name: &'static str, wert: String) -> impl IntoView + use<> {
     view! { <tr><th>{name}</th><td>{wert}</td></tr> }
@@ -188,7 +188,11 @@ fn Namensfeld(art: &'static str, name: String, b: Bearbeiten) -> impl IntoView {
     let alt = name.clone();
     let wert = RwSignal::new(name);
     let los = move || {
-        let neu = wert.get_untracked();
+        // Nach dem Umbenennen wird das Feld neu gebaut; ein spätes change-Ereignis des
+        // alten Felds (Blur beim Entfernen) findet seine Signale nicht mehr.
+        let Some(neu) = wert.try_get_untracked() else {
+            return;
+        };
         if neu.trim().is_empty() || neu.trim() == alt {
             return;
         }
@@ -227,15 +231,23 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     let aendern = {
         let name = name.clone();
         move || {
+            let (Some(einheit), Some(art), Some(bereich), Some(beschreibung)) = (
+                einheit.try_get_untracked(),
+                art.try_get_untracked(),
+                bereich.try_get_untracked(),
+                beschreibung.try_get_untracked(),
+            ) else {
+                return;
+            };
             b.fuehre(
                 Befehl::GroesseAendern {
                     name: name.clone(),
                     angaben: Groessenangaben {
                         name: name.clone(),
-                        einheit: einheit.get_untracked(),
-                        art: art.get_untracked(),
-                        bereich: bereich.get_untracked(),
-                        beschreibung: beschreibung.get_untracked(),
+                        einheit,
+                        art,
+                        bereich,
+                        beschreibung,
                         anschluss: false,
                     },
                 },
@@ -244,7 +256,10 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
         }
     };
     let aendern_art = aendern.clone();
-    let feld = move |titel: &'static str, schluessel: &'static str, s: RwSignal<String>, hilfe: &'static str| {
+    let feld = move |titel: &'static str,
+                     schluessel: &'static str,
+                     s: RwSignal<String>,
+                     hilfe: &'static str| {
         let aendern = aendern.clone();
         view! {
             <label class="eigenschaft-feld">
@@ -261,7 +276,9 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     let nachweis = {
         let name = name.clone();
         move || {
-            let r = rechts.get_untracked();
+            let Some(r) = rechts.try_get_untracked() else {
+                return;
+            };
             if r.trim().is_empty() {
                 return;
             }
@@ -274,13 +291,18 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 },
                 "Nachweis angelegt",
             );
-            rechts.set(String::new());
+            rechts.try_set(String::new());
         }
     };
     let nachweis2 = nachweis.clone();
     let entfernen = {
         let name = name.clone();
-        move |_| b.fuehre(Befehl::Entfernen(vec![format!("groesse:{name}")]), "Größe entfernt (Strg+Z holt sie zurück)")
+        move |_| {
+            b.fuehre(
+                Befehl::Entfernen(vec![format!("groesse:{name}")]),
+                "Größe entfernt (Strg+Z holt sie zurück)",
+            );
+        }
     };
     view! {
         <div class="bearbeiten" data-bearbeiten="groesse">
@@ -289,7 +311,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             {feld("Einheit", "einheit", einheit, "1")}
             <label class="eigenschaft-feld">
                 <span>"Art"</span>
-                <select data-feld="art" on:change=move |ev| { art.set(art_aus(&event_target_value(&ev))); aendern_art(); }>
+                <select data-feld="art" on:change=move |ev| { art.try_set(art_aus(&event_target_value(&ev))); aendern_art(); }>
                     {ARTEN.iter().map(|(a, t)| view! { <option value=art_wert(*a) selected=*a == g.art>{*t}</option> }).collect_view()}
                 </select>
             </label>
@@ -458,8 +480,10 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                                 <input type="number" step="any" data-exponent=i prop:value=e.to_string()
                                     on:change=move |ev| {
                                         if let Ok(x) = protokoll::dezimalpunkt(&event_target_value(&ev)).parse::<f64>() {
-                                            werte.update(|w| if let Some(p) = w.get_mut(i) { p.1 = x; });
-                                            setze(Blockstufe::Staerke(werte.get_untracked()), "Exponent geändert");
+                                            werte.try_update(|w| if let Some(p) = w.get_mut(i) { p.1 = x; });
+                                            if let Some(w) = werte.try_get_untracked() {
+                                                setze(Blockstufe::Staerke(w), "Exponent geändert");
+                                            }
                                         }
                                     }
                                 />
@@ -488,16 +512,21 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                     <input type="text" data-feld="formel" placeholder="etwa P = M*om oder tau <= tau_zul"
                         prop:value=move || formel.get()
                         on:input=move |ev| formel.set(event_target_value(&ev))
-                        on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); setze(Blockstufe::Text(formel.get_untracked()), "Formel gespeichert"); }
+                        on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), "Formel gespeichert"); } }
                     />
-                    <button type="button" data-knopf="formel" on:click=move |_| setze2(Blockstufe::Text(formel.get_untracked()), "Formel gespeichert")>"übernehmen"</button>
+                    <button type="button" data-knopf="formel" on:click=move |_| if let Some(f) = formel.try_get_untracked() { setze2(Blockstufe::Text(f), "Formel gespeichert"); }>"übernehmen"</button>
                 </label>
             })
         }
     };
     let entfernen = {
         let name = name.clone();
-        move |_| b.fuehre(Befehl::Entfernen(vec![format!("block:{name}")]), "Block entfernt (Strg+Z holt ihn zurück)")
+        move |_| {
+            b.fuehre(
+                Befehl::Entfernen(vec![format!("block:{name}")]),
+                "Block entfernt (Strg+Z holt ihn zurück)",
+            );
+        }
     };
     view! {
         <div class="bearbeiten" data-bearbeiten="block">

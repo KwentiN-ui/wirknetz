@@ -676,7 +676,7 @@ table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }
 .ebene-werkzeug .trenner { width: 1px; align-self: stretch; background: var(--linie); margin: 0 0.15rem; }
 .ebene-werkzeug .werkzeug-stand { font-size: 0.8rem; color: var(--leise); visibility: hidden; min-width: 5.5em; }
 .ebene-werkzeug .werkzeug-stand.sichtbar { visibility: visible; }
-.ebene-nachricht { position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%); max-width: 80%; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.3rem 0.5rem; font-size: 0.85rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); z-index: 3; }
+.ebene-nachricht { position: absolute; left: 50%; bottom: 1.4rem; transform: translateX(-50%); max-width: 80%; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.3rem 0.5rem; font-size: 0.85rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); z-index: 3; }
 .ebene-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
 .ebene-nachricht button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; }
 .ebene-tipp { position: absolute; left: 0.5rem; bottom: 0.2rem; margin: 0; font-size: 0.75rem; color: var(--leise); pointer-events: none; background: rgba(255,255,255,0.8); }
@@ -707,3 +707,5 @@ button.chip { cursor: pointer; }
 .waage { display: grid; grid-template-columns: 1fr 2px 1fr; gap: 0.4rem; align-items: start; }
 .waage .seite { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.6rem; }
 .waage .strich { align-self: stretch; background: var(--leise); }
+.erste-groesse .neue-groesse { position: static; box-shadow: none; }
+.leer-hinweis button[data-knopf=erste-groesse] { background: var(--akzent); color: #fff; border-color: var(--akzent); }
