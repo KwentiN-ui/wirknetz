@@ -1226,7 +1226,7 @@ impl Rechner<'_, '_> {
 }
 
 /// Auslastung `links / rechts` oder Abstand `rechts - links` eines Nachweises.
-fn nachweiswert(
+pub(crate) fn nachweiswert(
     frage: &GepruefteFrage<'_>,
     block: Blockkennung,
     loesung: &Loesung<'_, '_>,

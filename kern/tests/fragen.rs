@@ -96,7 +96,7 @@ fn messgeraet_fragen_antworten_wie_von_hand() {
         .iter()
         .map(wirknetz_kern::GespeicherteFrage::name)
         .collect();
-    assert_eq!(namen, ["Analyse", "Auslegung", "Betrieb"]);
+    assert_eq!(namen, ["Analyse", "Auslegung", "Betrieb", "Toleranz"]);
     assert_eq!(
         m.frage("Auslegung").unwrap().beschreibung(),
         Some("Rücken für Seilkraft, Dehnung und Nichtlinearität auslegen")
@@ -271,7 +271,7 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let m = gelesen.modell.unwrap();
-    assert_eq!(m.fragen().len(), 3);
+    assert_eq!(m.fragen().len(), 4);
     assert!(m.frage("Analyse").unwrap().ist_stellbar());
     let auslegung = m.frage("Auslegung").unwrap();
     assert!(!auslegung.ist_stellbar() && auslegung.stellung().is_none());
@@ -567,6 +567,18 @@ fn umbau_fuehrt_die_frage_mit() {
             && text.contains("    nachweise Spannungsnachweis, br.Mindestbreite\n"),
         "{text}"
     );
+    // Die Vorschläge hinter `nachweise` nennen auch den Nachweis im Teil.
+    let offen = text.replace(
+        "    nachweise Spannungsnachweis, br.Mindestbreite\n",
+        "    nachweise \n",
+    );
+    let v = vorschlaege(&offen, "    nachweise ");
+    assert_eq!(v.ort, Vorschlagsort::Nachweise);
+    assert!(
+        texte(&v).contains(&"br.Mindestbreite") && texte(&v).contains(&"Spannungsnachweis"),
+        "{:?}",
+        texte(&v)
+    );
     let mut gelesen = mit_nachweis.quelltext.modell();
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
@@ -798,7 +810,7 @@ fn schreibfehler_treffen_nur_die_frage() {
         .iter()
         .map(wirknetz_kern::GespeicherteFrage::name)
         .collect();
-    assert_eq!(namen, ["Auslegung", "Betrieb"]);
+    assert_eq!(namen, ["Auslegung", "Betrieb", "Toleranz"]);
     let korrekturen = q
         .verzeichnis()
         .korrekturen(&gelesen.fehler[0], &KeineQuelle);
@@ -872,6 +884,7 @@ fn vorschlaege_im_abschnitt() {
         texte(&v),
         [
             "bekannt",
+            "bereich",
             "gesucht",
             "nachweise",
             "start",

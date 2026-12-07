@@ -307,10 +307,54 @@ impl Ergebnis {
     }
 }
 
-/// Unschärfe einer Stütze. Noch ohne Werte: Der Typ hat keine Variante, eine Stütze trägt
-/// daher immer `None`. Er hält den Platz in der Schnittstelle frei.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unschaerfe {}
+/// Unschärfe einer Stütze: das Band der gesuchten Größe (oder eines Nachweises), wenn nur
+/// diese unsichere bekannte Größe ihren Bereich durchläuft und alle anderen an ihrem Wert
+/// bleiben. Aus [`crate::unschaerfe`]; die Antwort selbst rechnet sie nicht.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unschaerfe {
+    kleinster: (f64, f64),
+    groesster: (f64, f64),
+}
+
+impl Unschaerfe {
+    /// Aus dem kleinsten und dem größten Wert, je mit dem Wert der unsicheren Größe dort.
+    pub(crate) fn neu(kleinster: (f64, f64), groesster: (f64, f64)) -> Self {
+        Self {
+            kleinster,
+            groesster,
+        }
+    }
+
+    /// Der kleinste Wert des Ziels.
+    #[must_use]
+    pub fn kleinster(&self) -> f64 {
+        self.kleinster.0
+    }
+
+    /// Der größte Wert des Ziels.
+    #[must_use]
+    pub fn groesster(&self) -> f64 {
+        self.groesster.0
+    }
+
+    /// Der Wert der unsicheren Größe, an dem das Ziel am kleinsten ist.
+    #[must_use]
+    pub fn bei_kleinstem(&self) -> f64 {
+        self.kleinster.1
+    }
+
+    /// Der Wert der unsicheren Größe, an dem das Ziel am größten ist.
+    #[must_use]
+    pub fn bei_groesstem(&self) -> f64 {
+        self.groesster.1
+    }
+
+    /// Breite des Bands `größter - kleinster`.
+    #[must_use]
+    pub fn breite(&self) -> f64 {
+        self.groesster.0 - self.kleinster.0
+    }
+}
 
 /// Eine bekannte Größe, auf die sich eine gesuchte stützt.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -333,7 +377,9 @@ impl Stuetze {
         self.einfluss
     }
 
-    /// Unschärfe der bekannten Größe; noch nicht bestimmt, daher immer `None`.
+    /// Der Anteil der bekannten Größe an der Unschärfe der gesuchten; `None`, solange
+    /// [`Antwort::mit_unschaerfe`] ihn nicht eingetragen hat, und für jede Größe, die
+    /// nicht unsicher mit Bereich ist.
     #[must_use]
     pub fn unschaerfe(&self) -> Option<Unschaerfe> {
         self.unschaerfe
@@ -959,6 +1005,19 @@ impl Antwort {
                 .flatten(),
             ergebnisse,
         })
+    }
+
+    /// Trägt die Anteile der unsicheren Größen aus [`crate::unschaerfe`] in die Stützen
+    /// ein ([`Stuetze::unschaerfe`]). Rechnet nichts.
+    #[must_use]
+    pub fn mit_unschaerfe(mut self, unschaerfe: &crate::unschaerfe::Unschaerfeantwort) -> Self {
+        for stuetzen in &mut self.stuetzen {
+            let ziel = crate::kasten::Kastenziel::Groesse(stuetzen.gesucht);
+            for stuetze in &mut stuetzen.liste {
+                stuetze.unschaerfe = unschaerfe.anteil(ziel, stuetze.bekannt);
+            }
+        }
+        self
     }
 
     /// Der Punkt, um den die Werte genähert sind: der Bezug der Frage, wenn ein Ergebnis auf

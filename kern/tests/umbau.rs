@@ -194,7 +194,7 @@ fn ruecken_des_messgeraets_wird_baustein() {
     // Die Anschlüsse tragen keine Art, sie bleibt an der Größe der Ebene; die Spalten
     // bleiben stehen.
     assert!(text.contains(
-        "baustein Ruecken\n    anschluss L     [m]                  \"Stützweite der äußeren Rollen\"\n"
+        "baustein Ruecken\n    anschluss L      [m]                              \"Stützweite der äußeren Rollen\"\n"
     ), "{text}");
     let innen = text.split("\nende\n").next().unwrap();
     assert!(
@@ -202,10 +202,12 @@ fn ruecken_des_messgeraets_wird_baustein() {
         "{innen}"
     );
     assert!(
-        text.contains("\ngroesse L     [m]      waehlbar    \"Stützweite der äußeren Rollen\"\n"),
+        text.contains(
+            "\ngroesse L      [m]       waehlbar               \"Stützweite der äußeren Rollen\"\n"
+        ),
         "{text}"
     );
-    assert!(text.contains("    anschluss W     [m^3]                \"Widerstandsmoment\"\n    groesse I     [m^4]                \"Flächenmoment\"\n"), "{text}");
+    assert!(text.contains("    anschluss W      [m^3]                            \"Widerstandsmoment\"\n    groesse I      [m^4]                            \"Flächenmoment\"\n"), "{text}");
     // Ohne Teilzeile auf der Ebene: hinter ihrer letzten Größe, nicht mitten in der Liste.
     assert!(
         text.contains(
@@ -214,7 +216,9 @@ fn ruecken_des_messgeraets_wird_baustein() {
         "{text}"
     );
     assert!(
-        text.contains("\ngroesse W     [m^3]                \"Widerstandsmoment\"\ngroesse alpha"),
+        text.contains(
+            "\ngroesse W      [m^3]                            \"Widerstandsmoment\"\ngroesse alpha"
+        ),
         "{text}"
     );
     let nachher = modell(&ergebnis.quelltext);
@@ -287,7 +291,7 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = ergebnis.quelltext.schreibe();
     assert!(
         text.contains(
-            "ende\n\nbaustein Vorstufe\n    anschluss alpha   [1]    \"Eingriffswinkel\"\n"
+            "ende\n\nbaustein Vorstufe\n    anschluss alpha    [1]    \"Eingriffswinkel\"\n"
         ),
         "{text}"
     );
@@ -310,7 +314,9 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = aufgeloest.quelltext.schreibe();
     assert!(!text.contains("teil s2"));
     assert!(
-        text.contains("\ngroesse T      [N*m]   abzudecken  \"Drehmoment am Ritzel\"\ngroesse z1 "),
+        text.contains(
+            "\ngroesse T        [N*m]  abzudecken  \"Drehmoment am Ritzel\"\ngroesse z1 "
+        ),
         "{text}"
     );
     assert!(
@@ -318,7 +324,7 @@ fn kette_teil_im_teil_und_aufloesen() {
         "{text}"
     );
     assert!(
-        text.contains("\nblock Flanke Ritzel:         sigH1 <= sigHzul\n"),
+        text.contains("\nblock Flanke Ritzel:       sigH1 <= sigHzul\n"),
         "{text}"
     );
     let m = modell(&aufgeloest.quelltext);
@@ -347,7 +353,7 @@ fn kette_teil_im_teil_und_aufloesen() {
         ]
     );
     let text = ergebnis.quelltext.schreibe();
-    assert!(text.contains("baustein Regel\n    anschluss s1_n [1/s] \"Drehzahl des Ritzels\"\n    anschluss s1_u [1] \"Zähnezahlverhältnis\"\n    anschluss n2      [1/s]  \"Drehzahl der Zwischenwelle\"\n    block Drehzahl 1-2: n2 = s1_n/s1_u\nende\n"), "{text}");
+    assert!(text.contains("baustein Regel\n    anschluss s1_n [1/s] \"Drehzahl des Ritzels\"\n    anschluss s1_u [1] \"Zähnezahlverhältnis\"\n    anschluss n2       [1/s]  \"Drehzahl der Zwischenwelle\"\n    block Drehzahl 1-2: n2 = s1_n/s1_u\nende\n"), "{text}");
     let m = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&m, "AP2_Stufe1", "n2"), drehzahl);
     let zurueck = ergebnis.quelltext.loese_auf(None, "regel").unwrap();

@@ -27,6 +27,11 @@ use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
 use crate::zeilenname::geschrieben;
 
+/// So viele Teile tief nennen die Vorschläge hinter `nachweise` die Nachweise in Teilen.
+const TIEFE_NACHWEISE: usize = 8;
+/// So viele Nachweise des Modells nennen die Vorschläge hinter `nachweise` höchstens.
+const GRENZE_NACHWEISE: usize = 200;
+
 /// An was für einem Ort die Vorschläge stehen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Vorschlagsort {
@@ -553,12 +558,14 @@ impl Verzeichnis {
             | Fragewort::Kennlinie => {
                 return InFrage::WieImModell;
             }
-            Fragewort::Bekannt | Fragewort::Gesucht | Fragewort::Optimiere => frei.then(|| {
-                (
-                    Vorschlagsort::Groessen,
-                    self.namen(0, pfad, groessen, &genannt),
-                )
-            }),
+            Fragewort::Bekannt | Fragewort::Bereich | Fragewort::Gesucht | Fragewort::Optimiere => {
+                frei.then(|| {
+                    (
+                        Vorschlagsort::Groessen,
+                        self.namen(0, pfad, groessen, &genannt),
+                    )
+                })
+            }
             Fragewort::Lastfall => {
                 // `lastfall Name: Größe = Wert, …`
                 rest.split_once(':')
@@ -589,18 +596,10 @@ impl Verzeichnis {
             },
             Fragewort::Nachweise => Some({
                 let genannt: Vec<_> = glieder(liste).into_iter().map(gefaltet).collect();
-                let mut nachweise: Vec<&Eintrag> = self
-                    .bereiche
-                    .first()
-                    .into_iter()
-                    .flat_map(|b| b.bloecke.values())
-                    .filter_map(|e| self.eintraege.get(*e))
-                    .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
-                    .collect();
-                nachweise.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
+                let nachweise = self.nachweise_der_ebene();
                 let mut liste: Vec<Vorschlag> = nachweise
-                    .into_iter()
-                    .map(|e| e.name.as_str())
+                    .iter()
+                    .map(String::as_str)
                     .chain(self.eigene_der_frage(abschnitt, hier, Fragewort::Block))
                     .filter(|n| !genannt.iter().any(|g| *g == gefaltet(n)))
                     .map(|n| Vorschlag::wort(Vorschlagsart::Block, n))
@@ -648,6 +647,45 @@ impl Verzeichnis {
                 }
             }
         })
+    }
+
+    /// Die Nachweise des Modells, wie eine Frage sie nennt: erst die der Ebene in der
+    /// Reihenfolge des Texts, dann die der Teile als `teil.Name`, nahe vor fern, höchstens
+    /// [`TIEFE_NACHWEISE`] Teile tief und höchstens [`GRENZE_NACHWEISE`] Einträge.
+    fn nachweise_der_ebene(&self) -> Vec<String> {
+        let mut liste = Vec::new();
+        let mut reihe = vec![(0_usize, String::new())];
+        for _ in 0..=TIEFE_NACHWEISE {
+            let mut naechste = Vec::new();
+            for (bereich, vor) in reihe {
+                let Some(b) = self.bereiche.get(bereich) else {
+                    continue;
+                };
+                let mut eigene: Vec<&Eintrag> = b
+                    .bloecke
+                    .values()
+                    .filter_map(|e| self.eintraege.get(*e))
+                    .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
+                    .collect();
+                eigene.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
+                for eintrag in eigene {
+                    if liste.len() >= GRENZE_NACHWEISE {
+                        return liste;
+                    }
+                    liste.push(format!("{vor}{}", eintrag.name));
+                }
+                for eintrag in b.folge.iter().filter_map(|e| self.eintraege.get(*e)) {
+                    if naechste.len() < GRENZE_NACHWEISE
+                        && let Info::Teil { baustein, .. } = &eintrag.info
+                        && let Some(innen) = self.bereich_des_bausteins(bereich, baustein)
+                    {
+                        naechste.push((innen, format!("{vor}{}.", eintrag.name)));
+                    }
+                }
+            }
+            reihe = naechste;
+        }
+        liste
     }
 
     /// Die Namen der eigenen Größen (`groesse`) oder Nachweise (`block` mit `<=`, `>=`)

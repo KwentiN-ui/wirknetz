@@ -65,9 +65,10 @@ use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_katalogzeile, ist_schluesselwort,
-    ist_stuetzpunkt, lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
+    ist_stuetzpunkt, lies_groesse_teile, lies_modell_alles_gehalten, lies_modell_alles_in,
+    normalform, ohne_kommentar,
 };
-use crate::modell::pruefe_groessenname;
+use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Stelle};
 
@@ -363,6 +364,13 @@ pub enum Aenderungsfehler {
         /// Die Zeile.
         zeile: String,
     },
+    /// Mit dem neuen Bereich wäre die Zeile der Größe nicht mehr lesbar.
+    BereichUngueltig {
+        /// Name der Größe.
+        groesse: String,
+        /// Warum, als Satzteil.
+        grund: String,
+    },
     /// Der Punkt hat keinen Wert und keine Wahl für diesen Namen; es gibt nichts zu
     /// entfernen.
     KeinPunktwert {
@@ -519,6 +527,9 @@ impl fmt::Display for Aenderungsfehler {
             }
             Self::KeineZeile { auswahl, zeile } => {
                 write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")
+            }
+            Self::BereichUngueltig { groesse, grund } => {
+                write!(f, "der Bereich geht für \"{groesse}\" nicht: {grund}")
             }
             Self::KeinPunktwert { punkt, name } => {
                 write!(f, "Punkt \"{punkt}\" hat keinen Eintrag für \"{name}\"")
@@ -1097,6 +1108,73 @@ impl Quelltext {
         Ok(())
     }
 
+    /// Setzt den Bereich der Größe an `platz` auf `von..bis` oder nimmt ihn weg (`None`).
+    /// Die Grenzen stehen danach da, wie sie übergeben sind; alles andere in der Zeile
+    /// (Art, Wertemenge, Beschreibung, Kommentar, Abstände) bleibt zeichengenau. Ein neuer
+    /// Bereich steht hinter der Art, sonst hinter der Einheit. Kein Lesen des Modells.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht;
+    /// [`Aenderungsfehler::BereichUngueltig`], wenn die Zeile mit dem Bereich nicht lesbar
+    /// wäre (Grenzen keine Zahlen oder verkehrt, `ganz` ohne Bereich, ein Wert der Liste
+    /// `aus` außerhalb). Der Quelltext ist dann unverändert.
+    pub fn setze_bereich(
+        &mut self,
+        platz: Platz,
+        bereich: Option<(&str, &str)>,
+    ) -> Result<(), Aenderungsfehler> {
+        let stueck = self
+            .stuecke
+            .get_mut(platz.0)
+            .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        let text = &stueck.text;
+        let zeile = ohne_kommentar(text.lines().next().unwrap_or_default());
+        let (_, rest) = erstes_wort(zeile);
+        let ungueltig = |name: &str, grund: String| Aenderungsfehler::BereichUngueltig {
+            groesse: name.to_owned(),
+            grund,
+        };
+        let name = erstes_wort(rest).0;
+        let (_, teile) =
+            lies_groesse_teile(rest).map_err(|roh| ungueltig(name, roh.ursache.to_string()))?;
+        let ab = |stueck: &str| stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+        let neu = bereich.map(|(von, bis)| format!("{}..{}", von.trim(), bis.trim()));
+        let mut geaendert = text.clone();
+        match (teile.bereich(), &neu) {
+            (Some(alt), Some(neu)) => {
+                geaendert.replace_range(ab(alt)..ab(alt) + alt.len(), neu);
+            }
+            (Some(alt), None) => {
+                // Mit dem Leerraum davor.
+                let bis = ab(alt) + alt.len();
+                let von = text.get(..ab(alt)).map_or(ab(alt), |t| t.trim_end().len());
+                geaendert.replace_range(von..bis, "");
+            }
+            (None, Some(neu)) => {
+                // Hinter der Art, sonst hinter der Einheit.
+                let nach_einheit = rest.find(']').map_or(rest.len(), |i| i + 1);
+                let danach = rest.get(nach_einheit..).unwrap_or_default();
+                let (wort, _) = erstes_wort(danach);
+                let hinter = if matches!(normalform(wort), "waehlbar" | "abzudecken" | "unsicher") {
+                    ab(wort) + wort.len()
+                } else {
+                    ab(rest) + nach_einheit
+                };
+                geaendert.insert_str(hinter, &format!(" {neu}"));
+            }
+            (None, None) => return Ok(()),
+        }
+        // Die neue Zeile muss als Größe lesbar sein, mit gültiger Wertemenge.
+        let neue_zeile = ohne_kommentar(geaendert.lines().next().unwrap_or_default());
+        let mut groesse = lies_groesse_teile(erstes_wort(neue_zeile).1)
+            .map_err(|roh| ungueltig(name, roh.ursache.to_string()))?
+            .0;
+        pruefe_wertemenge(&mut groesse).map_err(|fehler| ungueltig(name, fehler.to_string()))?;
+        stueck.text = geaendert;
+        Ok(())
+    }
+
     /// Platz des `ende` zum Baustein an `kopf` (oder das letzte Stück, wenn es fehlt).
     fn ende_von(&self, kopf: usize) -> usize {
         self.stuecke
@@ -1371,7 +1449,7 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
             Ok(Fragezeile::Gesucht(liste)) => {
                 liste.into_iter().map(|n| (n, Bezug::Groessen)).collect()
             }
-            Ok(Fragezeile::Optimiere(freie)) => freie
+            Ok(Fragezeile::Optimiere(freie) | Fragezeile::Bereich(freie)) => freie
                 .into_iter()
                 .map(|f| (f.name, Bezug::Groessen))
                 .collect(),

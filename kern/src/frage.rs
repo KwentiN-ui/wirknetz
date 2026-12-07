@@ -49,11 +49,12 @@ use crate::ausdruck::{FormelFehler, gefaltet, lies_zahl};
 use crate::bestes::{BestesFehler, BestesFrage, Lastfall, Suchbereich, Variiert, Ziel};
 use crate::bild::{Hinweis, Hinweisursache};
 use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
+use crate::kasten::{Kastengroesse, Kastenstelle};
 use crate::lesen::{
     Abbruch, An, Blockart, Fallzeile, LeseUrsache, Roh, Sammler, Zeile, erstes_wort,
     ist_stuetzpunkt, lies_groesse_teile, normalform, roh,
 };
-use crate::modell::{Inhalt, Modell, pruefe_groessenname};
+use crate::modell::{Groesse, Inhalt, Modell, pruefe_groessenname};
 use crate::rechnen::Belegung;
 use crate::struktur::{Frage, GepruefteFrage};
 use crate::textstelle::{Fundort, Spanne, Stelle};
@@ -75,6 +76,9 @@ const ZEILENLAENGE: usize = 96;
 pub enum Fragewort {
     /// `bekannt`: Paare `Größe = Wert`.
     Bekannt,
+    /// `bereich`: bekannte Größen, die statt eines Werts eine Spanne durchlaufen
+    /// (`bereich Q = 1000..5000`, ohne Spanne der Bereich der Größe im Modell).
+    Bereich,
     /// `gesucht`: Größen.
     Gesucht,
     /// `nachweise`: Ungleichungen des Modells oder dieser Frage.
@@ -103,8 +107,9 @@ pub enum Fragewort {
 
 impl Fragewort {
     /// Alle Wörter in der Reihenfolge, in der Vorschläge und Entwürfe sie schreiben.
-    pub const ALLE: [Self; 13] = [
+    pub const ALLE: [Self; 14] = [
         Self::Bekannt,
+        Self::Bereich,
         Self::Gesucht,
         Self::Nachweise,
         Self::Start,
@@ -124,6 +129,7 @@ impl Fragewort {
     pub fn wort(self) -> &'static str {
         match self {
             Self::Bekannt => "bekannt",
+            Self::Bereich => "bereich",
             Self::Gesucht => "gesucht",
             Self::Nachweise => "nachweise",
             Self::Start => "start",
@@ -228,6 +234,12 @@ pub enum FragenFehler {
         /// Der gelesene Text.
         text: String,
     },
+    /// Ein Eintrag nach `bereich` ist nicht `Größe` oder `Größe = von..bis` mit zwei
+    /// Zahlen, die untere höchstens so groß wie die obere.
+    BereichUnlesbar {
+        /// Der gelesene Text.
+        text: String,
+    },
     /// Eine Zusatzgröße oder ein Zusatzblock ist für sich fehlerhaft.
     Zusatz(Box<ZusatzFehler>),
 }
@@ -276,6 +288,11 @@ impl fmt::Display for FragenFehler {
                 f,
                 "\"{text}\" ist keine optimierte Größe; erwartet ist `Größe` oder `Größe von..bis` \
                  mit von kleiner als bis"
+            ),
+            Self::BereichUnlesbar { text } => write!(
+                f,
+                "\"{text}\" ist kein Bereich; erwartet ist `Größe` oder `Größe = von..bis` mit \
+                 von höchstens bis"
             ),
             Self::Zusatz(fehler) => write!(f, "{fehler}"),
         }
@@ -374,6 +391,27 @@ pub enum Fragehindernis {
         /// Der Name.
         name: String,
     },
+    /// `bereich` ohne Spanne für eine Größe, die im Modell keinen Bereich hat.
+    OhneBereich {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Die Spanne unter `bereich` reicht über den Bereich der Größe im Modell hinaus.
+    BereichAusserhalb {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Eine Größe steht zugleich unter `bekannt` und unter `bereich`.
+    BekanntUndBereich {
+        /// Der Name, wie er unter `bereich` steht.
+        name: String,
+    },
+    /// `bereich` steht zusammen mit `ziel`, `optimiere` oder `lastfall`: Die Frage über
+    /// einen Bereich und die Suche nach dem Besten gehen noch nicht in einer Frage.
+    BereichMitBestem {
+        /// Das Wort der Suche nach dem Besten, das in der Frage steht.
+        wort: Fragewort,
+    },
 }
 
 impl fmt::Display for Fragehindernis {
@@ -417,6 +455,24 @@ impl fmt::Display for Fragehindernis {
                 f,
                 "\"{name}\" ist schon ein Name des Modells; die Frage braucht einen anderen"
             ),
+            Self::OhneBereich { name } => write!(
+                f,
+                "\"{name}\" hat im Modell keinen Bereich; die Zeile braucht `{name} = von..bis`"
+            ),
+            Self::BereichAusserhalb { name } => write!(
+                f,
+                "die Spanne von \"{name}\" liegt nicht im Bereich der Größe im Modell"
+            ),
+            Self::BekanntUndBereich { name } => write!(
+                f,
+                "\"{name}\" steht unter `bekannt` und unter `bereich`; eine Größe hat einen Wert \
+                 oder einen Bereich"
+            ),
+            Self::BereichMitBestem { wort } => write!(
+                f,
+                "`bereich` und `{wort}` gehen noch nicht in einer Frage; die Frage über einen \
+                 Bereich und die Suche nach dem Besten sind zwei Fragen"
+            ),
         }
     }
 }
@@ -431,6 +487,8 @@ pub enum Frageinhalt {
         /// Der Wert als Zahl; wie er geschrieben ist, steht an [`Frageeintrag::wert`].
         wert: f64,
     },
+    /// Eine bekannte Größe, die statt eines Werts eine Spanne durchläuft.
+    Bereich(Kastengroesse),
     /// Eine gesuchte Größe.
     Gesucht(GroesseId),
     /// Eine Ungleichung, die als Nachweis ausgewertet wird.
@@ -486,9 +544,33 @@ pub struct Fragestellung {
     ziel: Option<Ziel>,
     variiert: Vec<Variiert>,
     lastfaelle: Vec<Lastfall>,
+    bereiche: Vec<Kastengroesse>,
 }
 
 impl Fragestellung {
+    /// Die bekannten Größen, die statt eines Werts eine Spanne durchlaufen (`bereich`), in
+    /// der Reihenfolge des Texts: der Kasten für [`crate::bereichsfrage`]. Leer für eine
+    /// gewöhnliche Frage. In [`Fragestellung::frage`] sind sie bekannt, die
+    /// [`Fragestellung::belegung`] gibt ihnen den Wert des Startpunkts, wenn er in der
+    /// Spanne liegt, sonst deren Mitte.
+    #[must_use]
+    pub fn bereiche(&self) -> &[Kastengroesse] {
+        &self.bereiche
+    }
+
+    /// Die gewöhnliche Frage an einer Stelle des Kastens: Die Größen der Stelle sind
+    /// bekannt mit ihren Werten dort und durchlaufen keine Spanne mehr; eine Größe unter
+    /// `bereich`, die die Stelle nicht nennt, behält den Wert der Belegung. Damit springt
+    /// die Oberfläche an die schlechteste Stelle und benutzt dort alle Werkzeuge.
+    #[must_use]
+    pub fn an_stelle(&self, stelle: &Kastenstelle) -> Self {
+        Self {
+            belegung: stelle.in_belegung(&self.belegung),
+            bereiche: Vec::new(),
+            ..self.clone()
+        }
+    }
+
     /// Die Frage des Kerns für [`crate::Struktur::pruefe`]: bekannt und gesucht, mit
     /// Zusatzgrößen, Zusatzblöcken, Nachweisen und dem Startpunkt als Bezug. Eine
     /// optimierte Größe ohne Wert ist bekannt, die [`Fragestellung::belegung`] belegt sie
@@ -641,6 +723,8 @@ pub(crate) struct Frei<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fragezeile<'a> {
     Bekannt(Vec<Paar<'a>>),
+    /// Einträge `Größe = von..bis` oder `Größe`.
+    Bereich(Vec<Frei<'a>>),
     Gesucht(Vec<&'a str>),
     Nachweise(Vec<&'a str>),
     Start(&'a str),
@@ -733,6 +817,23 @@ pub(crate) fn richtungswort(richtung: Zielrichtung) -> &'static str {
 pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_>, Roh<'_>> {
     Ok(match wort {
         Fragewort::Bekannt => Fragezeile::Bekannt(paare(rest)?),
+        Fragewort::Bereich => Fragezeile::Bereich(
+            glieder(rest)
+                .into_iter()
+                .map(|ganz| match ganz.split_once('=') {
+                    Some((name, bereich)) => Frei {
+                        ganz,
+                        name: name.trim(),
+                        bereich: Some(bereich.trim()),
+                    },
+                    None => Frei {
+                        ganz,
+                        name: ganz,
+                        bereich: None,
+                    },
+                })
+                .collect(),
+        ),
         Fragewort::Wahl => {
             let paare = paare(rest)?;
             for paar in &paare {
@@ -1024,6 +1125,9 @@ struct Angaben<'a> {
     ziel_gesehen: bool,
     variiert: Vec<(Variiert, &'a str)>,
     lastfaelle: Vec<Lastfall>,
+    bereiche: Vec<(Kastengroesse, &'a str)>,
+    /// Das Wort der ersten Zeile `bereich`.
+    erster_bereich: Option<&'a str>,
     /// Das Wort der ersten Zeile `optimiere` und der ersten Zeile `lastfall`.
     erste_optimiere: Option<&'a str>,
     erster_lastfall: Option<&'a str>,
@@ -1204,6 +1308,85 @@ impl<'a> Bau<'_, '_, '_, '_> {
                 a.ziel = Some((ziel, groesse));
                 self.eintrag(Frageinhalt::Ziel(ziel), zeile.rest, groesse, Some(richtung));
             }
+            Fragezeile::Bereich(freie) => {
+                if a.erster_bereich.is_none() {
+                    a.erster_bereich = Some(zeile.wort);
+                }
+                for frei in freie {
+                    let unlesbar = || {
+                        roh(
+                            frei.ganz,
+                            FragenFehler::BereichUnlesbar {
+                                text: frei.ganz.to_owned(),
+                            },
+                        )
+                    };
+                    if frei.name.is_empty() || frei.name.contains(char::is_whitespace) {
+                        self.sammler.melde(unlesbar())?;
+                        continue;
+                    }
+                    let spanne = match frei.bereich {
+                        None => None,
+                        Some(text) => {
+                            let gelesen = text.split_once("..").and_then(|(von, bis)| {
+                                Some((lies_zahl(von.trim()).ok()?, lies_zahl(bis.trim()).ok()?))
+                            });
+                            let Some(spanne) = gelesen.filter(|(von, bis)| von <= bis) else {
+                                self.sammler.melde(unlesbar())?;
+                                continue;
+                            };
+                            Some(spanne)
+                        }
+                    };
+                    let Some(groesse) = self.groesse(frei.name) else {
+                        continue;
+                    };
+                    if a.bereiche.iter().any(|(k, _)| k.groesse() == groesse) {
+                        self.hindert(
+                            frei.name,
+                            Fragehindernis::Doppelt {
+                                name: frei.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    let im_modell = self
+                        .modell
+                        .groesse(groesse)
+                        .or_else(|| self.zusatzgroessen.groesse(groesse))
+                        .and_then(Groesse::bereich);
+                    let Some((von, bis)) = spanne.or(im_modell.map(|b| (b.untere(), b.obere())))
+                    else {
+                        self.hindert(
+                            frei.name,
+                            Fragehindernis::OhneBereich {
+                                name: frei.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    };
+                    if im_modell.is_some_and(|b| !(b.enthaelt(von) && b.enthaelt(bis))) {
+                        self.hindert(
+                            frei.bereich.unwrap_or(frei.name),
+                            Fragehindernis::BereichAusserhalb {
+                                name: frei.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
+                    let Ok(kastengroesse) = Kastengroesse::neu(groesse, von, bis) else {
+                        self.sammler.melde(unlesbar())?;
+                        continue;
+                    };
+                    a.bereiche.push((kastengroesse, frei.name));
+                    self.eintrag(
+                        Frageinhalt::Bereich(kastengroesse),
+                        frei.ganz,
+                        frei.name,
+                        frei.bereich,
+                    );
+                }
+            }
             Fragezeile::Optimiere(freie) => {
                 if a.erste_optimiere.is_none() {
                     a.erste_optimiere = Some(zeile.wort);
@@ -1322,6 +1505,39 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         name: (*name).to_owned(),
                     },
                 );
+            }
+        }
+        for (kastengroesse, name) in &a.bereiche {
+            let groesse = kastengroesse.groesse();
+            if a.bekannt.iter().any(|(g, _)| *g == groesse) {
+                self.hindert(
+                    name,
+                    Fragehindernis::BekanntUndBereich {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
+            if a.gesucht.iter().any(|(g, _)| *g == groesse) {
+                self.hindert(
+                    name,
+                    Fragehindernis::BekanntUndGesucht {
+                        name: (*name).to_owned(),
+                    },
+                );
+            }
+        }
+        if let Some(stueck) = a.erster_bereich {
+            let wort = if a.ziel_gesehen {
+                Some(Fragewort::Ziel)
+            } else if a.erste_optimiere.is_some() {
+                Some(Fragewort::Optimiere)
+            } else if a.erster_lastfall.is_some() {
+                Some(Fragewort::Lastfall)
+            } else {
+                None
+            };
+            if let Some(wort) = wort {
+                self.hindert(stueck, Fragehindernis::BereichMitBestem { wort });
             }
         }
         for (variiert, name) in &a.variiert {
@@ -1473,6 +1689,12 @@ fn lies_frage(
             }
         }
     }
+    // Eine Größe mit Bereich ist bekannt; ihren Wert gibt die Belegung.
+    for (kastengroesse, _) in &angaben.bereiche {
+        if !bekannt.contains(&kastengroesse.groesse()) {
+            bekannt.push(kastengroesse.groesse());
+        }
+    }
     let gesucht = angaben.gesucht.iter().map(|(g, _)| *g).collect();
     let mut frage = Frage::neu(bekannt, gesucht);
     if !zusatzgroessen.is_empty() {
@@ -1496,6 +1718,14 @@ fn lies_frage(
     }
     for (groesse, wert) in &angaben.bekannt {
         belegung.setze(*groesse, *wert);
+    }
+    for (kastengroesse, _) in &angaben.bereiche {
+        let g = kastengroesse.groesse();
+        let groesse = modell
+            .groesse(g)
+            .or_else(|| frage.zusatzgroessen().and_then(|zusatz| zusatz.groesse(g)));
+        let wert = wert_im_bereich(groesse, *kastengroesse, belegung.wert(g));
+        belegung.setze(g, wert);
     }
     for (auswahl, zeile) in &angaben.wahlen {
         belegung.waehle(*auswahl, *zeile);
@@ -1524,8 +1754,28 @@ fn lies_frage(
             ziel: angaben.ziel.map(|(z, _)| z),
             variiert: angaben.variiert.iter().map(|(v, _)| *v).collect(),
             lastfaelle: angaben.lastfaelle,
+            bereiche: angaben.bereiche.iter().map(|(k, _)| *k).collect(),
         },
     }))
+}
+
+/// Der Wert, den die Belegung einer Größe mit Bereich gibt: der Wert des Startpunkts, wenn
+/// er in der Spanne liegt, sonst ihre Mitte; für eine diskrete Größe der erlaubte Wert
+/// daneben.
+fn wert_im_bereich(groesse: Option<&Groesse>, spanne: Kastengroesse, start: Option<f64>) -> f64 {
+    let (von, bis) = (spanne.von(), spanne.bis());
+    let wert = start
+        .filter(|w| (von..=bis).contains(w))
+        .unwrap_or(von + (bis - von) / 2.0);
+    let Some(groesse) = groesse else {
+        return wert;
+    };
+    let (darunter, darueber) = groesse.wertemenge().nachbarn(wert, groesse.bereich());
+    [darunter, darueber]
+        .into_iter()
+        .flatten()
+        .find(|w| (von..=bis).contains(w))
+        .unwrap_or(wert)
 }
 
 /// Liest die Fragen der obersten Ebene gegen das fertige Modell. Mit `hinweise` gehen die
@@ -1590,6 +1840,9 @@ pub struct Frageentwurf {
     /// Bekannte Größen (Name oder Pfad) mit ihrem Wert als Text, so wie er im Text stehen
     /// soll (`50e3` bleibt `50e3`).
     pub bekannt: Vec<(String, String)>,
+    /// Bekannte Größen, die eine Spanne durchlaufen (`bereich`), wahlweise mit der Spanne
+    /// als Text (von, bis); ohne Spanne gilt der Bereich der Größe im Modell.
+    pub bereiche: Vec<(String, Option<(String, String)>)>,
     /// Gesuchte Größen.
     pub gesucht: Vec<String>,
     /// Ungleichungen des Modells oder dieser Frage, die als Nachweise gelten.
@@ -1660,6 +1913,13 @@ impl Frageentwurf {
         let mut texte: Vec<&str> = vec![self.name.as_str()];
         texte.extend(self.beschreibung.as_deref());
         texte.extend(paare(&self.bekannt));
+        for (groesse, bereich) in &self.bereiche {
+            texte.push(groesse);
+            if let Some((von, bis)) = bereich {
+                texte.push(von);
+                texte.push(bis);
+            }
+        }
         texte.extend(self.gesucht.iter().map(String::as_str));
         texte.extend(self.nachweise.iter().map(String::as_str));
         texte.extend(self.start.as_deref());
@@ -1694,6 +1954,20 @@ impl Frageentwurf {
             Fragewort::Bekannt,
             "",
             self.bekannt.iter().map(paar).collect(),
+        );
+        haenge_liste(
+            &mut zeilen,
+            Fragewort::Bereich,
+            "",
+            self.bereiche
+                .iter()
+                .map(|(groesse, bereich)| match bereich {
+                    Some((von, bis)) => {
+                        format!("{} = {}..{}", groesse.trim(), von.trim(), bis.trim())
+                    }
+                    None => groesse.trim().to_owned(),
+                })
+                .collect(),
         );
         haenge_liste(&mut zeilen, Fragewort::Gesucht, "", namen(&self.gesucht));
         haenge_liste(
@@ -1854,6 +2128,18 @@ impl Frageentwurf {
                 }
                 Fragezeile::Ziel { groesse, richtung } => {
                     entwurf.ziel = Some((groesse.to_owned(), zielrichtung(richtung)?));
+                }
+                Fragezeile::Bereich(freie) => {
+                    for frei in freie {
+                        let bereich = match frei.bereich {
+                            Some(text) => {
+                                let (von, bis) = text.split_once("..")?;
+                                Some((von.trim().to_owned(), bis.trim().to_owned()))
+                            }
+                            None => None,
+                        };
+                        entwurf.bereiche.push((frei.name.to_owned(), bereich));
+                    }
                 }
                 Fragezeile::Optimiere(freie) => {
                     for frei in freie {

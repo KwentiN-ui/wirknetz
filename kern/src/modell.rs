@@ -1337,7 +1337,7 @@ pub(crate) fn pruefe_staerke<'a>(
 }
 
 /// Prüft die Wertemenge einer Größe; eine Liste ohne Bereich gibt ihm ihre Enden.
-fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehler> {
+pub(crate) fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehler> {
     let name = || groesse.name.clone();
     match &groesse.wertemenge {
         Wertemenge::Stetig => Ok(()),

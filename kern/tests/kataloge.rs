@@ -79,8 +79,8 @@ fn zelle_setzen_aendert_nur_die_zahl() {
     assert_eq!(
         geaendert(KRAN, &neu),
         (
-            vec!["  S235: 235e6, 1.0", "  S355: 355e6, 1.15"],
-            vec!["  S235: 240e6, 1.0", "  S355: 355e6, 1.2e0"]
+            vec!["    S235: 235e6, 1.0", "    S355: 355e6, 1.15"],
+            vec!["    S235: 240e6, 1.0", "    S355: 355e6, 1.2e0"]
         )
     );
     let m = modell(&q);
@@ -133,11 +133,11 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
         katalog(&neu, "Werkstoff"),
         [
             "katalog Werkstoff: sig_y, preis",
-            "  S235: 235e6, 1.0",
-            "  S275: 275e6, 1.05",
-            "  S355: 355e6, 1.15",
-            "  S460: 460e6, 1.35",
-            "  S690: 690e6, 1.9",
+            "    S235: 235e6, 1.0",
+            "    S275: 275e6, 1.05",
+            "    S355: 355e6, 1.15",
+            "    S460: 460e6, 1.35",
+            "    S690: 690e6, 1.9",
         ]
     );
     assert_eq!(geaendert(KRAN, &neu).0, Vec::<&str>::new());
@@ -187,19 +187,19 @@ fn zeile_anlegen_zieht_die_stufentabelle_mit() {
         katalog(&neu, "Qualitaet"),
         [
             "katalog Qualitaet: K, KHb",
-            "  Q8:  90,  1.5",
-            "  Q9:  120, 1.6",
-            "  Q10: 174, 1.7",
-            "  Q12: 400, 2",
+            "    Q8:  90,  1.5",
+            "    Q9:  120, 1.6",
+            "    Q10: 174, 1.7",
+            "    Q12: 400, 2",
         ]
     );
     assert_eq!(
         stufentabelle(&neu),
         [
             "stufen Linienlastfaktor: fF ueber linienlast je Qualitaet",
-            "  je:       Q8,   Q9,   Q10,  Q12",
-            "  bis 100:  2.95, 2.95, 3.22, 3.37",
-            "  bis 200:  1.59, 1.59, 1.67, 1.71",
+            "    je:       Q8,   Q9,   Q10,  Q12",
+            "    bis 100:  2.95, 2.95, 3.22, 3.37",
+            "    bis 200:  1.59, 1.59, 1.67, 1.71",
         ]
     );
     // Schreiben und Lesen geben dasselbe, kein neuer Fehler.
@@ -235,13 +235,13 @@ fn zeile_anlegen_zieht_die_stufentabelle_mit() {
     )
     .unwrap();
     let neu = q.schreibe();
-    assert_eq!(katalog(&neu, "Qualitaet").last(), Some(&"  Q16: 1e3, 3"));
+    assert_eq!(katalog(&neu, "Qualitaet").last(), Some(&"    Q16: 1e3, 3"));
     assert_eq!(
         stufentabelle(&neu)[1..],
         [
-            "  je:       Q8,   Q9,   Q10,  Q14,  Q12,  Q16",
-            "  bis 100:  2.95, 2.95, 3.22, 3.22, 3.37, 3.37",
-            "  bis 200:  1.59, 1.59, 1.67, 1.67, 1.71, 1.71",
+            "    je:       Q8,   Q9,   Q10,  Q14,  Q12,  Q16",
+            "    bis 100:  2.95, 2.95, 3.22, 3.22, 3.37, 3.37",
+            "    bis 200:  1.59, 1.59, 1.67, 1.67, 1.71, 1.71",
         ]
     );
     modell(&q);
@@ -271,7 +271,7 @@ fn zeile_entfernen_nimmt_die_wahl_aus_dem_punkt() {
     let neu = q.schreibe();
     let (alt, neue) = geaendert(KRAN, &neu);
     assert_eq!(alt.len(), 2);
-    assert_eq!(alt[0], "  S235: 235e6, 1.0");
+    assert_eq!(alt[0], "    S235: 235e6, 1.0");
     assert_eq!(neue, [alt[1].replace("Werkstoff = S235, ", "")]);
     assert!(neue[0].starts_with("punkt Beispielkran: Q = 10000.0, L"));
     let [wahl] = verlust.wahlen.as_slice() else {
@@ -301,7 +301,10 @@ fn zeile_entfernen_nimmt_die_wahl_aus_dem_punkt() {
     let mut q = Quelltext::lies(KRAN);
     let Zeilenverlust { wahlen, .. } = q.entferne_katalogzeile(None, "Werkstoff", "S355").unwrap();
     let neu = q.schreibe();
-    assert_eq!(geaendert(KRAN, &neu), (vec!["  S355: 355e6, 1.15"], vec![]));
+    assert_eq!(
+        geaendert(KRAN, &neu),
+        (vec!["    S355: 355e6, 1.15"], vec![])
+    );
     let [wahl] = wahlen.as_slice() else {
         panic!("{wahlen:?}");
     };
@@ -330,9 +333,9 @@ fn zeile_entfernen_nimmt_die_spalte_aus_der_stufentabelle() {
         stufentabelle(&neu),
         [
             "stufen Linienlastfaktor: fF ueber linienlast je Qualitaet",
-            "  je:       Q8,   Q12",
-            "  bis 100:  2.95, 3.37",
-            "  bis 200:  1.59, 1.71",
+            "    je:       Q8,   Q12",
+            "    bis 100:  2.95, 3.37",
+            "    bis 200:  1.59, 1.71",
         ]
     );
     // Der Punkt AP2_Stufe1 wählte Q10.
@@ -344,7 +347,7 @@ fn zeile_entfernen_nimmt_die_spalte_aus_der_stufentabelle() {
     q.entferne_katalogzeile(None, "Qualitaet", "Q12").unwrap();
     assert_eq!(
         stufentabelle(&q.schreibe())[1..3],
-        ["  je:       Q8", "  bis 100:  2.95"]
+        ["    je:       Q8", "    bis 100:  2.95"]
     );
     modell(&q);
 }
@@ -413,9 +416,9 @@ fn spalte_anlegen_und_entfernen() {
         katalog(&neu, "Werkstoff"),
         [
             "katalog Werkstoff: sig_y, preis, D_R",
-            "  S235: 235e6, 1.0, 0.4",
-            "  S355: 355e6, 1.15, 0.5",
-            "  S460: 460e6, 1.35, 0.63",
+            "    S235: 235e6, 1.0, 0.4",
+            "    S355: 355e6, 1.15, 0.5",
+            "    S460: 460e6, 1.35, 0.63",
         ]
     );
     let m = modell(&q);
@@ -435,9 +438,9 @@ fn spalte_anlegen_und_entfernen() {
         katalog(&neu, "Werkstoff"),
         [
             "katalog Werkstoff: preis",
-            "  S235: 1.0",
-            "  S355: 1.15",
-            "  S460: 1.35",
+            "    S235: 1.0",
+            "    S355: 1.15",
+            "    S460: 1.35",
         ]
     );
     let m = modell(&q);
@@ -456,9 +459,9 @@ fn spalte_anlegen_und_entfernen() {
         katalog(&q.schreibe(), "Qualitaet"),
         [
             "katalog Qualitaet: K, KHb, x_max",
-            "  Q8:  90,  1.5, 1.5",
-            "  Q10: 174, 1.7, 1.2",
-            "  Q12: 400, 2, 1",
+            "    Q8:  90,  1.5, 1.5",
+            "    Q10: 174, 1.7, 1.2",
+            "    Q12: 400, 2, 1",
         ]
     );
     modell(&q);
@@ -721,11 +724,11 @@ fn katalog_und_auswahl_als_entwurf() {
     // Hinter dem bestehenden Katalog, in Spalten wie der Formatierer.
     assert_eq!(
         neu.lines()
-            .skip_while(|z| !z.starts_with("  S460"))
+            .skip_while(|z| !z.starts_with("    S460"))
             .take(4)
             .collect::<Vec<_>>(),
         [
-            "  S460: 460e6, 1.35",
+            "    S460: 460e6, 1.35",
             "katalog Rad: D_R, R_zul",
             "    R400:  0.4, 80e3",
             "    R1000: 1,   200e3",
@@ -828,7 +831,7 @@ fn zeile_umbenennen_nimmt_punkt_frage_und_faelle_mit() {
     let erwartet: Vec<String> = alt.iter().map(|z| z.replace("S355", "S355J2")).collect();
     assert_eq!(neu, erwartet);
     // Katalogzeile, Punkt, Wahl der Frage und Bedingung des Fallblocks.
-    assert!(neu[0].starts_with("  S355J2: 355e6"));
+    assert!(neu[0].starts_with("    S355J2: 355e6"));
     assert!(neu[1].starts_with("punkt Beispielkran: Werkstoff = S355J2,"));
     assert!(neu[2].contains("wahl      Werkstoff = S355J2"));
     assert!(neu[3].contains("wenn Werkstoff ist S355J2:"));
@@ -857,8 +860,8 @@ fn zeile_umbenennen_nimmt_die_stufentabelle_mit() {
     let (alt, neue) = geaendert(STUFE, neu);
     // Katalogzeile, Kopf `je:` der Stufentabelle und Punkt.
     assert_eq!(alt.len(), 3, "{alt:?}");
-    assert_eq!(neue[0], "  IT10: 174, 1.7");
-    assert_eq!(neue[1], "  je:       Q8,   IT10,  Q12");
+    assert_eq!(neue[0], "    IT10: 174, 1.7");
+    assert_eq!(neue[1], "    je:       Q8,   IT10,  Q12");
     assert!(neue[2].starts_with("punkt AP2_Stufe1: Qualitaet = IT10,"));
     modell(&Quelltext::lies(neu));
 }
@@ -913,7 +916,7 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     }
     writeln!(text, "katalog Sorte: k1, k2").unwrap();
     for i in 1..=200 {
-        writeln!(text, "  s{i}: {i}, {}", i * 2).unwrap();
+        writeln!(text, "    s{i}: {i}, {}", i * 2).unwrap();
     }
     writeln!(text, "punkt Start: Sorte = s100, x1 = 1").unwrap();
     let mut q = Quelltext::lies(&text);
@@ -967,4 +970,23 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     assert!(anlegen * 4 < lesen, "{anlegen:?} gegen {lesen:?}");
     assert!(spalte * 4 < lesen, "{spalte:?} gegen {lesen:?}");
     assert!(ungewaehlt * 4 < lesen, "{ungewaehlt:?} gegen {lesen:?}");
+}
+
+/// Testbefund Runde 30: Eine Zeile ohne eigene Werte ist die Kopie ihrer Vorlage, und die
+/// Werte stehen da, wie sie in der Vorlage getippt sind.
+#[test]
+fn kopie_einer_zeile_behaelt_die_schreibweise() {
+    let text = "groesse a [1]\ngroesse b [1]\nkatalog K: a, b\n    x: 2960031000, 1/3\n    \
+                y: 1, 2\n";
+    let mut q = Quelltext::lies(text);
+    q.fuege_katalogzeile_ein(None, "K", "z", &[], Zeilenort::Nach("x"), None)
+        .unwrap();
+    q.fuege_katalogzeile_ein(None, "K", "w", &[], Zeilenort::AmEnde, Some("x"))
+        .unwrap();
+    assert_eq!(
+        q.schreibe(),
+        "groesse a [1]\ngroesse b [1]\nkatalog K: a, b\n    x: 2960031000, 1/3\n    \
+         z: 2960031000, 1/3\n    y: 1, 2\n    w: 2960031000, 1/3\n"
+    );
+    modell(&q);
 }

@@ -1,8 +1,8 @@
 # Kennlinie einer Feder: Kraft über Weg aus drei Stützpunkten, dazwischen linear, außerhalb
 # kein Wert. Der Knick bei s = 0.01 ist kein Fallwechsel.
-groesse s [m] -0.01..0.05 "Federweg"
-groesse F [N] -100..400   "Federkraft"
+groesse s  [m]  -0.01..0.05  "Federweg"
+groesse F  [N]  -100..400    "Federkraft"
 kennlinie Feder: F ueber s
-  0:    0
-  0.01: 120
-  0.02: 300
+    0:    0
+    0.01: 120
+    0.02: 300

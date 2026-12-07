@@ -526,7 +526,9 @@ impl Quelltext {
     /// hinter der Spalte der Vorlagezeile und mit deren Werten ([`Katalogzeile::tabellen`]
     /// nennt sie, die Werte sind zu prüfen). `vorlage` ist der Name der Vorlagezeile; ohne
     /// Angabe ist es die Zeile, hinter der eingefügt wird, bei [`Zeilenort::AmEnde`] die
-    /// letzte. Kein Lesen des Modells, linear in der Länge des Texts.
+    /// letzte. Ist `werte` in einem Katalog leer, bekommt die neue Zeile die Werte der
+    /// Vorlagezeile, Zeichen für Zeichen wie sie dort getippt stehen (eine Kopie ändert
+    /// keine Schreibweise). Kein Lesen des Modells, linear in der Länge des Texts.
     ///
     /// # Errors
     /// [`Aenderungsfehler::UnbekannterName`] für den Katalog,
@@ -565,7 +567,6 @@ impl Quelltext {
         } else {
             0
         };
-        gefunden.pruefe_werte(werte, erwartet)?;
         // Die Zeile, hinter die die neue kommt; `None` in einer Tabelle ohne Zeilen.
         let davor = match ort {
             Zeilenort::Nach(zeile) => Some(
@@ -575,6 +576,29 @@ impl Quelltext {
             ),
             Zeilenort::AmEnde => tabelle.zeilenzahl().checked_sub(1),
         };
+        // Die Vorlage: für die Spalten der Stufentabellen und, ohne eigene Werte, für
+        // die Werte der neuen Zeile.
+        let vorlage = match vorlage {
+            Some(zeile) => Some(
+                tabelle
+                    .zeile(text, &gefaltet(zeile.trim()))
+                    .ok_or_else(|| gefunden.keine_zeile(zeile))?,
+            ),
+            None => davor,
+        };
+        // Ohne Werte: die der Vorlage, Zeichen für Zeichen wie sie dort getippt stehen.
+        let kopie: Option<Vec<&str>> = (tabelle.ist_katalog && werte.is_empty())
+            .then(|| vorlage.and_then(|k| tabelle.reihen.get(k)))
+            .flatten()
+            .map(|reihe| {
+                reihe
+                    .werte
+                    .iter()
+                    .filter_map(|&(von, bis)| text.get(von..bis))
+                    .collect()
+            });
+        let werte = kopie.as_deref().unwrap_or(werte);
+        gefunden.pruefe_werte(werte, erwartet)?;
         let neu = if tabelle.ist_katalog {
             self.mit_reihe(&gefunden, davor, &im_text, werte)
         } else {
@@ -584,18 +608,10 @@ impl Quelltext {
             };
             ersetzt(text, stelle, stelle, &format!("{davor} {im_text}"))
         };
-        // Die Vorlage für die Spalten der Stufentabellen.
-        let vorlage = match vorlage {
-            Some(zeile) => Some(
-                tabelle
-                    .zeile(text, &gefaltet(zeile.trim()))
-                    .ok_or_else(|| gefunden.keine_zeile(zeile))?,
-            ),
-            None => davor,
-        }
-        .and_then(|k| tabelle.zeilenname(k))
-        .and_then(|(von, bis)| text.get(von..bis))
-        .map(|v| gefaltet(ohne_anfuehrungszeichen(v)).into_owned());
+        let vorlage = vorlage
+            .and_then(|k| tabelle.zeilenname(k))
+            .and_then(|(von, bis)| text.get(von..bis))
+            .map(|v| gefaltet(ohne_anfuehrungszeichen(v)).into_owned());
         let mut tabellen = Vec::new();
         let mut neue_tabellen = Vec::new();
         if let Some(vorlage) = &vorlage {

@@ -745,6 +745,14 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
     let liste = |f: fn(&str) -> String| glieder(rest).into_iter().map(f).collect::<Vec<_>>();
     Some(match wort {
         Fragewort::Bekannt | Fragewort::Wahl => liste(paar).join(", "),
+        Fragewort::Bereich => liste(|glied| match glied.split_once('=') {
+            Some((name, spanne)) => {
+                let spanne: String = spanne.split_whitespace().collect();
+                format!("{} = {spanne}", woerter(name))
+            }
+            None => woerter(glied),
+        })
+        .join(", "),
         Fragewort::Gesucht | Fragewort::Nachweise | Fragewort::Optimiere => {
             liste(woerter).join(", ")
         }

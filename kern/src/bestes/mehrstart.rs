@@ -495,7 +495,7 @@ fn primzahlen(n: usize) -> Vec<usize> {
 }
 
 /// Rasterpunkte in `(0, 1)^d`.
-fn einheitsraster(d: usize) -> Vec<Vec<f64>> {
+pub(crate) fn einheitsraster(d: usize) -> Vec<Vec<f64>> {
     let n = punkte_je_groesse(d);
     if n < 2 {
         let basen = primzahlen(d);
