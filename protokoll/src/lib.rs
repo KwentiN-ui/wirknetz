@@ -68,10 +68,11 @@ pub use ebene::{
     BausteinEintrag, Bausteinwahl, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild,
     Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz,
     Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund, GRENZE_EBENE, INNENRAND,
-    Platzlage, Stummel, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, UebersichtAnfrage,
-    VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt,
-    ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer,
-    platzenden, zeichen_in,
+    Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform, Symboltextstueck, TEIL_ANSCHLUSS,
+    TEIL_KOPF, TeilEintrag, Teilanschluss, UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung,
+    Verbindungsart, Verwendung, Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen,
+    anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer, platzenden, symbolpunkt,
+    zeichen_in,
 };
 pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{

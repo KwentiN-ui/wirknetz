@@ -113,16 +113,18 @@ fn teilanschluesse<E: Ebene>(
             .and_then(|(_, g)| netz.name(g))
             .map(GroesseName::neu)
     };
-    let platz = |g: &wirknetz_kern::Groesse, anschluss: bool| Teilanschluss {
+    let symbol = baustein.symbol();
+    let platz = |id, g: &wirknetz_kern::Groesse, anschluss: bool| Teilanschluss {
         name: g.name().to_owned(),
         beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
         einheit: g.einheit().to_owned(),
         anschluss,
         aussen: uebergabe(g.name()),
+        symbolort: symbol.platz(id).map(feldpunkt),
     };
     let mut liste: Vec<Teilanschluss> = baustein
         .anschluesse()
-        .map(|(_, g)| platz(g, true))
+        .map(|(id, g)| platz(id, g, true))
         .collect();
     // Übergeben oder über einen Pfad `teil.name` benutzt, aber kein Anschluss.
     let vorsatz = format!("{}{}", teil.name(), protokoll::PFAD_TRENNER);
@@ -141,11 +143,83 @@ fn teilanschluesse<E: Ebene>(
         if liste.iter().any(|a| a.name == name) {
             continue;
         }
-        if let Some(g) = innen.groesse_id(&name).and_then(|id| innen.groesse(id)) {
-            liste.push(platz(g, false));
+        if let Some((id, g)) = innen
+            .groesse_id(&name)
+            .and_then(|id| innen.groesse(id).map(|g| (id, g)))
+        {
+            liste.push(platz(id, g, false));
         }
     }
     liste
+}
+
+fn feldpunkt(p: wirknetz_kern::symbol::Feldpunkt) -> (i32, i32) {
+    (p.x.wert(), p.y.wert())
+}
+
+/// Das Symbol eines Bausteins für das Bild; `None` ohne Abschnitt `symbol` oder leer.
+pub(crate) fn symbolbild(baustein: &wirknetz_kern::Baustein) -> Option<protokoll::Symbolbild> {
+    use protokoll::{Symbolform as P, Symboltextstueck as T};
+    use wirknetz_kern::symbol::{Form, Textstueck};
+    let symbol = baustein.symbol();
+    if symbol.ist_leer() {
+        return None;
+    }
+    let innen = baustein.beschreibung();
+    let formen = symbol
+        .formen()
+        .iter()
+        .map(|f| match &f.form {
+            Form::Rechteck { von, bis, gefuellt } => P::Rechteck {
+                von: feldpunkt(*von),
+                bis: feldpunkt(*bis),
+                gefuellt: *gefuellt,
+            },
+            Form::Ellipse {
+                mitte,
+                rx,
+                ry,
+                gefuellt,
+            } => P::Ellipse {
+                mitte: feldpunkt(*mitte),
+                rx: rx.wert(),
+                ry: ry.wert(),
+                gefuellt: *gefuellt,
+            },
+            Form::Linie { punkte } => P::Linie {
+                punkte: punkte.iter().map(feldpunkt).collect(),
+            },
+            Form::Vieleck { punkte, gefuellt } => P::Vieleck {
+                punkte: punkte.iter().map(feldpunkt).collect(),
+                gefuellt: *gefuellt,
+            },
+            Form::Text {
+                mitte,
+                hoehe,
+                inhalt,
+            } => P::Text {
+                mitte: feldpunkt(*mitte),
+                hoehe: hoehe.wert(),
+                inhalt: inhalt.to_string(),
+                stuecke: inhalt
+                    .stuecke()
+                    .iter()
+                    .map(|s| match s {
+                        Textstueck::Fest(t) => T::Fest(t.clone()),
+                        Textstueck::Name => T::Name,
+                        Textstueck::Baustein => T::Baustein,
+                        Textstueck::Groesse(g) => T::Groesse(g.clone()),
+                    })
+                    .collect(),
+            },
+        })
+        .collect();
+    let plaetze = symbol
+        .plaetze()
+        .iter()
+        .filter_map(|p| Some((innen.name(p.anschluss)?.to_owned(), feldpunkt(p.ort))))
+        .collect();
+    Some(protokoll::Symbolbild { formen, plaetze })
 }
 
 /// Waagerechter Abstand zwischen Spalten: Platz für die Verbindungen.
@@ -349,7 +423,12 @@ fn zeichne<E: Ebene>(
         let z = stelle(Element::Teil(t));
         let benutzt_hier = benutzt.remove(&t).unwrap_or_default();
         let anschluesse = teilanschluesse(netz, modell, teil, &benutzt_hier);
-        let masse = teil_masse(teil.name(), teil.baustein(), &anschluesse);
+        let symbol = modell.baustein(teil.baustein_id()).and_then(symbolbild);
+        let masse = if symbol.is_some() {
+            (protokoll::SYMBOL_KASTEN, protokoll::SYMBOL_KASTEN)
+        } else {
+            teil_masse(teil.name(), teil.baustein(), &anschluesse)
+        };
         roh.push((
             z.erste,
             3,
@@ -367,6 +446,7 @@ fn zeichne<E: Ebene>(
                         .collect(),
                     aussen_benutzt: benutzt_hier.into_iter().map(GroesseName::neu).collect(),
                     anschluesse,
+                    symbol,
                 },
                 zeilen: z,
                 bezug: Bezug::Teil(t),
@@ -822,7 +902,11 @@ fn strecke_teile<E: Ebene>(
         .iter()
         .zip(roh)
         .map(|(k, r)| match &r.element {
-            Ebenenelement::Teil { anschluesse, .. } => Kasten {
+            Ebenenelement::Teil {
+                anschluesse,
+                symbol: None,
+                ..
+            } => Kasten {
                 hoehe: k.hoehe.max(
                     protokoll::TEIL_KOPF
                         + to_f64(anschluesse.len()) * protokoll::TEIL_ANSCHLUSS
@@ -835,7 +919,16 @@ fn strecke_teile<E: Ebene>(
         .collect();
     let gewuenscht = plaetze_der_teile(roh, verbindungen, &lang);
     for (i, plaetze) in gewuenscht.iter().enumerate() {
-        if plaetze.is_empty() {
+        let mit_symbol = roh.get(i).is_some_and(|r| {
+            matches!(
+                r.element,
+                Ebenenelement::Teil {
+                    symbol: Some(_),
+                    ..
+                }
+            )
+        });
+        if plaetze.is_empty() || mit_symbol {
             continue;
         }
         let links = plaetze.iter().filter(|p| p.links).count();
@@ -900,9 +993,27 @@ fn plaetze_der_teile<E: Ebene>(
                     *z = Some(mitte(k));
                 }
             }
-            protokoll::anschlussplaetze(eigener, &ziele)
-                .into_iter()
-                .map(|(x, y, links)| protokoll::Platzlage { x, y, links })
+            // Plätze, die das Symbol vorgibt, sitzen dort; die übrigen verteilt das Bild.
+            let frei: Vec<usize> = (0..anschluesse.len())
+                .filter(|&nr| anschluesse.get(nr).is_none_or(|a| a.symbolort.is_none()))
+                .collect();
+            let frei_ziele: Vec<Option<(f64, f64)>> = frei
+                .iter()
+                .map(|&nr| ziele.get(nr).copied().flatten())
+                .collect();
+            let mut verteilt = protokoll::anschlussplaetze(eigener, &frei_ziele).into_iter();
+            anschluesse
+                .iter()
+                .map(|a| {
+                    let (x, y, links) = match a.symbolort {
+                        Some(ort) => {
+                            let (x, y) = protokoll::symbolpunkt(eigener, ort);
+                            (x, y, ort.0 <= 0)
+                        }
+                        None => verteilt.next().unwrap_or((eigener.x, eigener.y, true)),
+                    };
+                    protokoll::Platzlage { x, y, links }
+                })
                 .collect()
         })
         .collect()
@@ -1440,6 +1551,10 @@ impl Bestand {
     ///
     /// # Errors
     /// Unbekannte Datei, Datei ohne guten Stand, unbekannter Baustein.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "zwei Fälle: oberste Ebene und Baustein"
+    )]
     pub fn ebene(&self, anfrage: &EbenenAnfrage) -> Result<Ebenenbild, EbenenFehler> {
         let datei =
             self.dateien
@@ -1501,6 +1616,8 @@ impl Bestand {
                             &anfrage.datei,
                             einsetzbar(&anfrage.datei, &anfrage.datei, modell, None),
                         ),
+                        symbol: None,
+                        anschluesse: Vec::new(),
                     },
                     inhalt,
                     werte,
@@ -1640,6 +1757,11 @@ impl Bestand {
                     )
                 })
                 .unwrap_or_default(),
+            symbol: Some(symbolbild(baustein).unwrap_or_default()),
+            anschluesse: baustein
+                .anschluesse()
+                .map(|(_, g)| g.name().to_owned())
+                .collect(),
         }
     }
 

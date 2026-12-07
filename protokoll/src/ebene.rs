@@ -97,6 +97,13 @@ pub struct Ebenenkopf {
     /// die sie verwenden.
     #[serde(default)]
     pub einsetzbar: Vec<Bausteinwahl>,
+    /// In der Ebene eines Bausteins: sein Symbol (leer ohne Abschnitt `symbol`) und die
+    /// Namen seiner Anschlüsse, zum Zeichnen des Symbols.
+    #[serde(default)]
+    pub symbol: Option<Symbolbild>,
+    /// Die Anschlüsse des Bausteins (nur in seiner Ebene).
+    #[serde(default)]
+    pub anschluesse: Vec<String>,
 }
 
 /// Ein Baustein zum Einsetzen.
@@ -140,7 +147,93 @@ pub enum Ebenenelement {
         /// Wo sie sitzen, sagt [`anschlussplatz`].
         #[serde(default)]
         anschluesse: Vec<Teilanschluss>,
+        /// Das Symbol seines Bausteins; `None` ohne Abschnitt `symbol` (dann ein Kasten).
+        #[serde(default)]
+        symbol: Option<Symbolbild>,
     },
+}
+
+/// Das Symbol eines Bausteins (Abschnitt `symbol`): Formen im Feld −100..100 (y nach
+/// unten), in Zeichenreihenfolge (die letzte liegt vorn), und die Plätze der Anschlüsse.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Symbolbild {
+    /// Die Formen.
+    pub formen: Vec<Symbolform>,
+    /// Anschluss (Name der Größe im Baustein) und sein Platz im Feld.
+    pub plaetze: Vec<(String, (i32, i32))>,
+}
+
+/// Eine Form im Symbol, Koordinaten im Feld.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Symbolform {
+    /// Zwei gegenüberliegende Ecken.
+    Rechteck {
+        /// Eine Ecke.
+        von: (i32, i32),
+        /// Die gegenüberliegende.
+        bis: (i32, i32),
+        /// Gefüllt.
+        gefuellt: bool,
+    },
+    /// Mitte und Halbachsen.
+    Ellipse {
+        /// Mitte.
+        mitte: (i32, i32),
+        /// Halbachse nach rechts.
+        rx: i32,
+        /// Halbachse nach unten.
+        ry: i32,
+        /// Gefüllt.
+        gefuellt: bool,
+    },
+    /// Ein Linienzug (mindestens zwei Punkte).
+    Linie {
+        /// Seine Punkte.
+        punkte: Vec<(i32, i32)>,
+    },
+    /// Ein geschlossenes Vieleck (mindestens drei Punkte).
+    Vieleck {
+        /// Seine Ecken.
+        punkte: Vec<(i32, i32)>,
+        /// Gefüllt.
+        gefuellt: bool,
+    },
+    /// Ein Text um seine Mitte.
+    Text {
+        /// Mitte.
+        mitte: (i32, i32),
+        /// Schrifthöhe im Feld.
+        hoehe: i32,
+        /// Der Inhalt, wie er im Text steht (mit `{name}`, `{baustein}`, `{x}`).
+        inhalt: String,
+        /// Der Inhalt in Stücken.
+        stuecke: Vec<Symboltextstueck>,
+    },
+}
+
+/// Ein Stück eines Texts im Symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Symboltextstueck {
+    /// Fester Text.
+    Fest(String),
+    /// Der Name des Teils.
+    Name,
+    /// Der Name des Bausteins.
+    Baustein,
+    /// Eine Größe des Bausteins (ohne Frage ihr Formelzeichen).
+    Groesse(String),
+}
+
+/// Seitenlänge des Kastens eines Teils mit Symbol (das Feld −100..100 füllt ihn).
+pub const SYMBOL_KASTEN: f64 = 120.0;
+
+/// Ein Punkt des Felds im Kasten eines Teils mit Symbol.
+#[must_use]
+pub fn symbolpunkt(kasten: &Kasten, (x, y): (i32, i32)) -> (f64, f64) {
+    (
+        kasten.x + (f64::from(x) + 100.0) / 200.0 * kasten.breite,
+        kasten.y + (f64::from(y) + 100.0) / 200.0 * kasten.hoehe,
+    )
 }
 
 /// Ein Platz am Rand eines Teils.
@@ -157,6 +250,9 @@ pub struct Teilanschluss {
     pub anschluss: bool,
     /// Die Größe der Ebene, der sie übergeben ist.
     pub aussen: Option<crate::GroesseName>,
+    /// Ihr Platz im Symbol des Bausteins (Feld −100..100), wenn es einen nennt.
+    #[serde(default)]
+    pub symbolort: Option<(i32, i32)>,
 }
 
 /// Höhe des Kopfs eines Teils (Name und Baustein) über den Plätzen seiner Anschlüsse.
@@ -778,7 +874,25 @@ mod tests {
                     einheit: "1/s".into(),
                     anschluss: true,
                     aussen: Some(GroesseName::neu("n2")),
+                    symbolort: Some((-100, 0)),
                 }],
+                symbol: Some(Symbolbild {
+                    formen: vec![
+                        Symbolform::Ellipse {
+                            mitte: (0, 0),
+                            rx: 80,
+                            ry: 60,
+                            gefuellt: false,
+                        },
+                        Symbolform::Text {
+                            mitte: (0, 0),
+                            hoehe: 30,
+                            inhalt: "{name}".into(),
+                            stuecke: vec![Symboltextstueck::Name],
+                        },
+                    ],
+                    plaetze: vec![("n".into(), (-100, 0))],
+                }),
             },
         ];
         let lage = Ebenenlage {
@@ -833,6 +947,8 @@ mod tests {
             }],
             bausteine: Vec::new(),
             einsetzbar: Vec::new(),
+            symbol: None,
+            anschluesse: Vec::new(),
         };
         let werte = vec![Verwendungswerte {
             pfad: TeilPfad::neu("s1"),

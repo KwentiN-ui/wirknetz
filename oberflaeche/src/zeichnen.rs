@@ -84,6 +84,18 @@ pub(crate) struct Bearbeiten {
     pub(crate) abgelehnt: RwSignal<u64>,
     /// Ein Befehl wartet nach seiner Vorschau auf Ja oder Nein.
     pub(crate) vorschau: RwSignal<Option<Vorschau>>,
+    /// Werkstatt des Symbols und Freilegen nach einem Befehl.
+    pub(crate) neben: RwSignal<Neben>,
+}
+
+/// Was neben dem Bild offen ist oder ansteht.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Neben {
+    /// Die Werkstatt für das Symbol des Bausteins ist offen.
+    pub(crate) symbol_offen: bool,
+    /// Ein neues Element (`art:name`), das nicht auf anderen liegen soll: Das nächste Bild
+    /// rückt es frei.
+    pub(crate) frei_legen: Option<String>,
 }
 
 impl Bearbeiten {
@@ -102,6 +114,7 @@ impl Bearbeiten {
             anlegen_dann: RwSignal::new(None),
             abgelehnt: RwSignal::new(0),
             vorschau: RwSignal::new(None),
+            neben: RwSignal::new(Neben::default()),
         };
         provide_context(b);
         b
@@ -361,6 +374,10 @@ impl Bearbeiten {
                         }
                         Richtung::Zurueck => self.vor.update(|v| v.push(aenderungen)),
                         Richtung::Vor => self.zurueck.update(|z| z.push(aenderungen)),
+                    }
+                    if matches!(befehl, Befehl::Zusammenfassen { .. }) {
+                        let w = waehle.clone();
+                        self.neben.update(|n| n.frei_legen = w);
                     }
                     self.werkstand.gesehen(stand);
                     if waehle.is_some() {

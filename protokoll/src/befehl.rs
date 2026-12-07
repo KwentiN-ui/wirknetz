@@ -208,6 +208,9 @@ pub enum Befehl {
         /// Das Teil.
         teil: String,
     },
+    /// Das Symbol des Bausteins der Ebene setzen (der ganze Abschnitt `symbol` in einem
+    /// Stand; leer entfernt ihn). Nur in der Ebene eines Bausteins.
+    Symbol(crate::Symbolbild),
     /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
     /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
     Mehrere(Vec<Befehl>),

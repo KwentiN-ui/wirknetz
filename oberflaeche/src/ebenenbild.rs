@@ -242,6 +242,7 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
             gleichgesetzt,
             aussen_benutzt,
             anschluesse,
+            ..
         } => {
             // Übergaben an Plätze stehen bei den Plätzen; nur die übrigen (etwa Auswahlen)
             // hier.
@@ -595,6 +596,19 @@ pub(crate) fn Ebenenansicht(
             }
         }
     };
+    // Die Werkstatt des Symbols liegt außerhalb des Bilds: Sie behält Werkzeug und Wahl,
+    // wenn das Bild nach dem Speichern neu kommt.
+    let werkstatt_bearbeiten = use_context::<crate::zeichnen::Bearbeiten>();
+    let werkstatt_bild = use_context::<Bildstand>();
+    let werkstatt_offen = Memo::new(move |_| {
+        werkstatt_bearbeiten.is_some_and(|b| b.neben.with(|n| n.symbol_offen))
+            && werkstatt_bild.is_some_and(|st| {
+                st.bild.with(|b| {
+                    b.as_ref()
+                        .is_some_and(|b| matches!(b.kopf.ebene, Ebenenwahl::Baustein(_)))
+                })
+            })
+    });
     view! {
         <div class="ebene">
             <Transition fallback=|| view! { <p class="rest">"Lade das Bild der Ebene …"</p> }>
@@ -616,6 +630,21 @@ pub(crate) fn Ebenenansicht(
                     }
                 }
             </Transition>
+            {move || werkstatt_bearbeiten.filter(|_| werkstatt_offen.get()).map(|b| {
+                let kopf = move || werkstatt_bild.and_then(|st| st.bild.with(|b| b.as_ref().map(|b| b.kopf.clone())));
+                let symbol = Signal::derive(move || kopf().and_then(|k| k.symbol).unwrap_or_default());
+                let anschluesse = Signal::derive(move || kopf().map(|k| k.anschluesse).unwrap_or_default());
+                let baustein = Signal::derive(move || match kopf().map(|k| k.ebene) {
+                    Some(Ebenenwahl::Baustein(n)) => n.to_string(),
+                    _ => String::new(),
+                });
+                view! {
+                    <crate::symbol::SymbolWerkstatt symbol anschluesse baustein
+                        setze=Callback::new(move |(s, text): (protokoll::Symbolbild, &'static str)| b.fuehre(Befehl::Symbol(s), text))
+                        schliessen=Callback::new(move |()| b.neben.update(|n| n.symbol_offen = false))
+                    />
+                }
+            })}
             <div class="ebene-schalter">
                 {schalter("bloecke", bloecke_aus, " Blöcke")}
                 {schalter("innen", innen_aus, " innere Größen")}
@@ -1022,6 +1051,21 @@ fn Lagebild(
     // Bearbeiten im Bild (Scheibe 2): nur in Bauen.
     let bearbeiten = use_context::<crate::zeichnen::Bearbeiten>().filter(|_| !in_fragen);
     let zeichnen = Zeichnen::neu(&lage, gefenstert);
+    // Nach „Zu Baustein machen“: liegt das neue Teil auf anderen, rückt es frei.
+    if let Some(b) = bearbeiten {
+        Effect::new(move |_| {
+            let Some(w) = b.neben.with(|n| n.frei_legen.clone()) else {
+                return;
+            };
+            let nr = zeichnen
+                .daten
+                .with_value(|d| d.iter().position(|k| k.wahl == w));
+            if let Some(nr) = nr {
+                b.neben.update(|n| n.frei_legen = None);
+                zeichnen.lege_frei(nr, b);
+            }
+        });
+    }
     // Die ganze Lage ins Feld einpassen und mittig legen. Solange der Nutzer die Sicht
     // nicht selbst verschoben oder gezoomt hat, passt jede Größenänderung des Felds neu
     // ein; so stimmt das Bild auch, wenn es in einem verborgenen Reiter entstand.
@@ -1709,6 +1753,9 @@ fn Lagebild(
                     let nachbarn = nachbarn_aufraeumen.clone();
                     move |_| zeichnen.aufraeumen(b, &nachbarn)
                 }>"Aufräumen"</button>
+                {b.im_baustein().then(|| view! {
+                    <button type="button" data-werkzeug="symbol" title="Das Symbol des Bausteins zeichnen: so erscheinen seine Teile im Bild" class:aktiv=move || b.neben.with(|n| n.symbol_offen) on:click=move |_| b.neben.update(|n| n.symbol_offen = !n.symbol_offen)>"Symbol …"</button>
+                })}
                 {fest.then(|| view! {
                     <button type="button" data-werkzeug="anordnen" title="Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)" on:click=move |_| b.fuehre(Befehl::NeuAnordnen, "Neu angeordnet (Strg+Z holt die Lage zurück)")>"Lage verwerfen, neu anordnen"</button>
                 })}
@@ -2105,6 +2152,8 @@ struct Zeichnen {
     /// Namen der Plätze je Teil (Nummer des Knotens).
     plaetze: StoredValue<HashMap<usize, Vec<String>>>,
     ursprung: (f64, f64),
+    /// Ein Knoten, den die Suche nach einem freien Platz übergeht (er selbst rückt).
+    ohne: StoredValue<Option<usize>>,
     /// Nicht alle Elemente haben einen Ort im Text: Vor jedem Befehl mit Ort werden alle
     /// festgehalten, sonst ordnete der Dienst den Rest um das Neue herum neu.
     festhalten: bool,
@@ -2157,6 +2206,7 @@ impl Zeichnen {
                     .collect(),
             ),
             ursprung: (lage.ursprung.x, lage.ursprung.y),
+            ohne: StoredValue::new(None),
             festhalten,
         }
     }
@@ -2391,7 +2441,14 @@ impl Zeichnen {
             Griff::Platz { teil, innen, .. } => {
                 self.gummi.set(None);
                 let (x, y) = (ev.client_x(), ev.client_y());
-                let anderer = platz_unter(x, y).filter(|(t, _)| *t != teil);
+                // Auf das eigene Teil (oder einen seiner Plätze) losgelassen: nichts tun,
+                // auch nicht still umhängen.
+                if platz_unter(x, y).is_some_and(|(t, _)| t == teil)
+                    || knoten_unter(x, y) == Some(teil)
+                {
+                    return;
+                }
+                let anderer = platz_unter(x, y);
                 let ziel = knoten_unter(x, y)
                     .filter(|n| *n != teil)
                     .and_then(|n| self.knoten(n));
@@ -2399,6 +2456,16 @@ impl Zeichnen {
                     .gummi_ende
                     .get_value()
                     .filter(|_| ziel.is_none() && anderer.is_none());
+                let im_eigenen = leer.zip(self.knoten(teil)).is_some_and(|((x, y), t)| {
+                    let k = t.kasten;
+                    x >= k.x - 8.0
+                        && x <= k.x + k.breite + 8.0
+                        && y >= k.y - 8.0
+                        && y <= k.y + k.hoehe + 8.0
+                });
+                if im_eigenen {
+                    return;
+                }
                 self.verbinde_platz(teil, &innen, ziel, anderer, leer, b);
             }
             Griff::Rahmen { .. } => {
@@ -2435,6 +2502,51 @@ impl Zeichnen {
         self.freier_platz_neben(mitte, halb_b, halb_h, &[])
     }
 
+    /// Liegt der Knoten `nr` auf einem anderen, rückt er an den nächsten freien Platz
+    /// (ein eigener Schritt: Lage nur dieses Knotens).
+    fn lege_frei(self, nr: usize, b: crate::zeichnen::Bearbeiten) {
+        let Some(k) = self.knoten(nr) else {
+            return;
+        };
+        let (hb, hh) = (k.kasten.breite / 2.0, k.kasten.hoehe / 2.0);
+        let mitte = self.mitte(nr);
+        let liegt_auf = (0..self.daten.with_value(Vec::len)).any(|i| {
+            i != nr
+                && self.knoten(i).is_some_and(|o| {
+                    let (mx, my) = self.mitte(i);
+                    (mitte.0 - mx).abs() < hb + o.kasten.breite / 2.0 + 4.0
+                        && (mitte.1 - my).abs() < hh + o.kasten.hoehe / 2.0 + 4.0
+                })
+        });
+        if !liegt_auf {
+            return;
+        }
+        let ziel = self.freier_platz_ohne(nr, mitte, hb, hh);
+        let (x, y) = self.ort(ziel);
+        b.fuehre(
+            Befehl::Lage(vec![Ortwunsch {
+                element: k.wahl,
+                x,
+                y,
+            }]),
+            "Frei gelegt",
+        );
+    }
+
+    /// Wie [`Self::freier_platz_fuer`], ohne den Knoten `ausser` selbst.
+    fn freier_platz_ohne(
+        self,
+        ausser: usize,
+        mitte: (f64, f64),
+        halb_b: f64,
+        halb_h: f64,
+    ) -> (f64, f64) {
+        self.ohne.set_value(Some(ausser));
+        let p = self.freier_platz_neben(mitte, halb_b, halb_h, &[]);
+        self.ohne.set_value(None);
+        p
+    }
+
     /// Wie [`Self::freier_platz_fuer`], dazu frei von Größen, die noch nicht im Bild sind,
     /// aber im selben Schritt an `weitere` (Mitten in der Lage) entstehen.
     fn freier_platz_neben(
@@ -2448,6 +2560,9 @@ impl Zeichnen {
             weitere.iter().all(|w| {
                 (p.0 - w.0).abs() >= 2.0 * halb_b + 8.0 || (p.1 - w.1).abs() >= 2.0 * halb_h + 8.0
             }) && (0..self.daten.with_value(Vec::len)).all(|i| {
+                if self.ohne.get_value() == Some(i) {
+                    return true;
+                }
                 let Some(k) = self.knoten(i) else {
                     return true;
                 };
@@ -2845,6 +2960,7 @@ fn Knotenbild(
             verwendungen,
             anschluesse,
             aussen_benutzt,
+            symbol,
             ..
         } => {
             let n = anschluesse.len();
@@ -2927,7 +3043,26 @@ fn Knotenbild(
                     );
                 }
             };
-            view! {
+            if let Some(symbol) = symbol {
+                // Mit Symbol: das Feld füllt den Kasten; der Name steht darunter, wenn kein
+                // Text des Symbols ihn zeigt.
+                let massstab = k.breite / 200.0;
+                let zeigt = crate::symbol::zeigt_namen(symbol);
+                view! {
+                    <g class="teil-oeffnen mit-symbol" on:dblclick=oeffne>
+                        <rect class="symbol-flaeche" x=k.x y=k.y width=k.breite height=k.hoehe/>
+                        <g class="symbol" transform=format!("translate({} {}) scale({massstab})", k.x + k.breite / 2.0, k.y + k.hoehe / 2.0)>
+                            {crate::symbol::formen_view(symbol, name.als_str(), baustein.als_str())}
+                        </g>
+                        {(!zeigt).then(|| view! {
+                            <text class="symbol-name" x=cx y=k.y + k.hoehe + 12.0 text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite) + 4)}</text>
+                        })}
+                        {plaetze}
+                    </g>
+                }
+                .into_any()
+            } else {
+                view! {
                 <g class="teil-oeffnen" on:dblclick=oeffne>
                     <rect x=k.x y=k.y width=k.breite height=k.hoehe rx="4"/>
                     <text x=cx y=y_name text-anchor="middle">{kurz_auf(name.als_str(), zeichen_in(k.breite))}</text>
@@ -2936,6 +3071,7 @@ fn Knotenbild(
                 </g>
             }
             .into_any()
+            }
         }
     };
     let art = match &knoten.element {

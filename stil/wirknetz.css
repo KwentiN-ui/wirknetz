@@ -352,7 +352,7 @@ main:has(> .werkbank) { flex: 1; min-height: 0; display: flex; flex-direction: c
 .reiter-inhalt { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .reiter-inhalt.verborgen { display: none; }
 button.reiter-knopf { cursor: pointer; }
-.ebene { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ebene { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ebene-kopf { font-size: 0.9rem; margin-bottom: 0.25rem; }
 .ebene-pfad { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem; }
 .pfad-glied { border: none; background: none; padding: 0; color: var(--akzent); text-decoration: underline; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
@@ -744,3 +744,34 @@ button.chip { cursor: pointer; }
 .ebene-vorschau { position: absolute; left: 50%; top: 3.2rem; transform: translateX(-50%); z-index: 6; max-width: 32rem; background: #fff; border: 1px solid #1f5fbf; border-radius: 6px; padding: 0.5rem 0.8rem; box-shadow: 0 2px 10px rgba(0,0,0,.18); font-size: 0.9rem; }
 .ebene-vorschau p { margin: 0.3rem 0; }
 .ebene-vorschau [data-knopf=vorschau-ja] { background: #1f5fbf; color: #fff; border: 1px solid #1f5fbf; border-radius: 3px; padding: 0.15rem 0.7rem; }
+
+/* Scheibe 3: Symbole */
+.ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
+.ebene-svg .knoten.teil .symbol .symbol-form { fill: #fff; stroke: #333; stroke-width: 1.5; }
+.ebene-svg .knoten.teil .symbol .symbol-form.linie { fill: none; }
+.ebene-svg .knoten.teil .symbol .symbol-form.gefuellt { fill: #555; }
+.ebene-svg .knoten.teil.im-ausschnitt rect.symbol-flaeche { stroke: var(--akzent); }
+.ebene-svg g.knoten.gewaehlt g.teil-oeffnen.mit-symbol rect.symbol-flaeche { stroke: var(--wahl, #f39c12); stroke-dasharray: 4 3; stroke-width: 1.5; }
+.symbol .symbol-form { fill: #fff; stroke: #333; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.symbol .symbol-form.linie { fill: none; }
+.symbol .symbol-form.gefuellt { fill: #555; }
+.symbol .symbol-text { fill: #222; stroke: none; font-family: inherit; }
+.ebene-svg text.symbol-name { font-size: 11px; fill: #333; }
+.symbol-werkstatt { position: absolute; left: 50%; top: 5.2rem; transform: translateX(-50%); z-index: 7; background: #fff; border: 1px solid #1f5fbf; border-radius: 6px; padding: 0.4rem 0.6rem; box-shadow: 0 2px 12px rgba(0,0,0,.2); font-size: 0.85rem; outline: none; }
+.symbol-kopf { display: flex; justify-content: space-between; align-items: center; }
+.symbol-kopf button { border: none; background: none; cursor: pointer; font-size: 1rem; }
+.symbol-werkzeuge { display: flex; gap: 0.25rem; margin: 0.3rem 0; flex-wrap: wrap; }
+.symbol-werkzeuge button.aktiv, .symbol-anschluss button.aktiv, [data-werkzeug=symbol].aktiv { background: #1f5fbf; color: #fff; }
+.symbol-werkzeuge input { width: 9rem; }
+.symbol-mitte { display: flex; gap: 0.6rem; }
+.symbol-feld { width: 300px; height: 300px; background: #fafafa; border: 1px solid var(--linie); cursor: crosshair; touch-action: none; user-select: none; }
+.symbol-rahmen { fill: #fff; stroke: #bbb; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.symbol-achse { stroke: #e3e3e3; vector-effect: non-scaling-stroke; }
+.symbol-wahl .symbol-form, .symbol-wahl .symbol-text { fill: none; stroke: #f39c12; stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
+.symbol-platz { fill: #1f5fbf; stroke: #fff; cursor: move; }
+.symbol-platz.vorschau { fill: none; stroke: #1f5fbf; stroke-dasharray: 2 2; }
+.symbol-platz-name { font-size: 9px; fill: #1f5fbf; pointer-events: none; }
+.symbol-seite { width: 12rem; }
+.symbol-anschluss { margin: 0.15rem 0; }
+.symbol-anschluss button.gesetzt { border-color: #1f5fbf; }
+.symbol-tipp { margin: 0.3rem 0 0; max-width: 32rem; }

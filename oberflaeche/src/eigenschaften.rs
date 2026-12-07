@@ -120,6 +120,7 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             gleichgesetzt,
             aussen_benutzt,
             anschluesse,
+            ..
         } => {
             let bearbeiten = use_context::<Bearbeiten>();
             let plaetze = anschluesse

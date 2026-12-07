@@ -497,3 +497,78 @@ fn zusammenfassen_mit_vorschau_und_aufloesen() {
     let t = text(&ord, "m.wn");
     assert!(t.contains("block Spannung") && !t.contains("teil "), "{t}");
 }
+
+#[test]
+fn symbol_setzen_und_am_teil_sehen() {
+    let (ord, _) = ordner();
+    let bild = protokoll::Symbolbild {
+        formen: vec![
+            protokoll::Symbolform::Rechteck {
+                von: (-80, -40),
+                bis: (80, 40),
+                gefuellt: false,
+            },
+            protokoll::Symbolform::Text {
+                mitte: (0, 0),
+                hoehe: 30,
+                inhalt: "{name}".into(),
+                stuecke: Vec::new(),
+            },
+        ],
+        plaetze: Vec::new(),
+    };
+    let erg = befehl(
+        &ord,
+        "lager.wn",
+        Ebenenwahl::Baustein(protokoll::BausteinName::neu("Lager")),
+        Befehl::Symbol(bild),
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "lager.wn");
+    assert!(
+        t.contains("symbol") && t.contains("0, 0, 30 \"{name}\""),
+        "{t}"
+    );
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("nutzer.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let symbol = l
+        .knoten
+        .iter()
+        .find_map(|k| match &k.element {
+            Ebenenelement::Teil { symbol, .. } => symbol.clone(),
+            _ => None,
+        })
+        .expect("Teil mit Symbol");
+    assert_eq!(symbol.formen.len(), 2);
+    assert!(matches!(
+        symbol.formen.get(1),
+        Some(protokoll::Symbolform::Text { stuecke, .. }) if stuecke == &vec![protokoll::Symboltextstueck::Name]
+    ));
+    // Außerhalb des Felds: abgelehnt, nichts geändert.
+    let erg = befehl(
+        &ord,
+        "lager.wn",
+        Ebenenwahl::Baustein(protokoll::BausteinName::neu("Lager")),
+        Befehl::Symbol(protokoll::Symbolbild {
+            formen: vec![protokoll::Symbolform::Linie {
+                punkte: vec![(0, 0), (150, 0)],
+            }],
+            plaetze: Vec::new(),
+        }),
+    );
+    assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
+}

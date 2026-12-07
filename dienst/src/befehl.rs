@@ -21,6 +21,7 @@ use wirknetz_kern::quelltext::{
     Aenderungsfehler, Elementart, Lagewunsch, Platz, Quelltext, Teilgroesse, Umbaufehler,
     Umbaunamen,
 };
+use wirknetz_kern::symbol::{Feldmass, Feldpunkt, Form, Punkte, Symboltext};
 use wirknetz_kern::textstelle::Textort;
 use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
 use wirknetz_kern::{Bereich, Groesse};
@@ -723,14 +724,45 @@ fn eins(
                     },
                 )
                 .map_err(|f| aus_umbau(&f))?;
-            let mut a = einzeln(z.quelltext, Some(format!("teil:{}", z.teil)));
-            a.hinweis = zusammengefasst_satz(
+            let draussen: Vec<&str> = menge
+                .iter()
+                .map(|(_, n)| n.trim())
+                .filter(|n| !z.gewandert.iter().any(|(_, g)| g == n))
+                .collect();
+            let stellen: Vec<String> = z
+                .umgeschrieben
+                .iter()
+                .map(|st| {
+                    let zeile = text.lines().nth(st.zeile.saturating_sub(1)).unwrap_or("");
+                    let kopf: Vec<&str> = zeile
+                        .split(|c: char| c.is_whitespace() || c == ':')
+                        .filter(|w| !w.is_empty())
+                        .take(2)
+                        .collect();
+                    format!("Zeile {} ({})", st.zeile, kopf.join(" "))
+                })
+                .collect();
+            let mut satz = zusammengefasst_satz(
                 &z.baustein,
                 &z.teil,
                 z.gewandert.len(),
                 &z.anschluesse,
-                z.umgeschrieben.len(),
+                &stellen,
             );
+            if !draussen.is_empty() {
+                let _ = write!(
+                    satz,
+                    " {} {} auf der Ebene, weil außerhalb der Auswahl benutzt; das Teil bekommt sie übergeben.",
+                    aufzaehlung(&draussen),
+                    if draussen.len() == 1 {
+                        "bleibt"
+                    } else {
+                        "bleiben"
+                    },
+                );
+            }
+            let mut a = einzeln(z.quelltext, Some(format!("teil:{}", z.teil)));
+            a.hinweis = satz;
             Ok(a)
         }
         Befehl::Aufloesen { teil } => {
@@ -748,6 +780,24 @@ fn eins(
                 );
             }
             Ok(a)
+        }
+        Befehl::Symbol(bild) => {
+            let Some(baustein) = ebene else {
+                return Err(abgelehnt(
+                    "Ein Symbol gehört zu einem Baustein: erst seine Ebene öffnen.",
+                ));
+            };
+            let formen = symbolformen(&bild.formen).map_err(abgelehnt)?;
+            let mut plaetze = Vec::with_capacity(bild.plaetze.len());
+            for (name, (x, y)) in &bild.plaetze {
+                let ort = Feldpunkt::neu(*x, *y).ok_or_else(|| {
+                    abgelehnt(format!("Der Platz von {name} liegt außerhalb des Felds"))
+                })?;
+                plaetze.push((name.as_str(), ort));
+            }
+            q.setze_symbol(baustein, &formen, &plaetze)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
         }
         Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
         Befehl::Zuruecksetzen(liste) => {
@@ -784,7 +834,7 @@ fn zusammengefasst_satz(
     teil: &str,
     gewandert: usize,
     anschluesse: &[(String, String)],
-    umgeschrieben: usize,
+    umgeschrieben: &[String],
 ) -> String {
     let mut satz = format!(
         "Baustein {baustein} mit {gewandert} Element{}, an ihrer Stelle das Teil {teil}.",
@@ -805,12 +855,16 @@ fn zusammengefasst_satz(
             .collect();
         let _ = write!(satz, " Anschlüsse: {}.", liste.join(", "));
     }
-    if umgeschrieben > 0 {
+    if !umgeschrieben.is_empty() {
+        let n = umgeschrieben.len();
+        let liste: Vec<&str> = umgeschrieben.iter().take(4).map(String::as_str).collect();
         let _ = write!(
             satz,
-            " {umgeschrieben} Stelle{} außerhalb führ{} jetzt über {teil}.",
-            if umgeschrieben == 1 { "" } else { "n" },
-            if umgeschrieben == 1 { "t" } else { "en" },
+            " {n} Stelle{} außerhalb führ{} jetzt über {teil}: {}{}.",
+            if n == 1 { "" } else { "n" },
+            if n == 1 { "t" } else { "en" },
+            liste.join(", "),
+            if n > 4 { ", …" } else { "" },
         );
     }
     satz
@@ -924,6 +978,63 @@ fn aufzaehlung(namen: &[&str]) -> String {
 }
 
 /// Namen der Blöcke auf der Ebene, die die Größe `name` benutzen.
+/// Die Formen des Bilds als Formen des Kerns; Fehler als Satz.
+fn symbolformen(formen: &[protokoll::Symbolform]) -> Result<Vec<Form>, String> {
+    use protokoll::Symbolform as P;
+    let punkt = |(x, y): (i32, i32)| {
+        Feldpunkt::neu(x, y).ok_or_else(|| format!("Der Punkt {x}, {y} liegt außerhalb des Felds"))
+    };
+    let mass = |m: i32| {
+        Feldmass::neu(m).ok_or_else(|| format!("Das Maß {m} liegt nicht zwischen 1 und 200"))
+    };
+    formen
+        .iter()
+        .map(|f| {
+            Ok(match f {
+                P::Rechteck { von, bis, gefuellt } => Form::Rechteck {
+                    von: punkt(*von)?,
+                    bis: punkt(*bis)?,
+                    gefuellt: *gefuellt,
+                },
+                P::Ellipse {
+                    mitte,
+                    rx,
+                    ry,
+                    gefuellt,
+                } => Form::Ellipse {
+                    mitte: punkt(*mitte)?,
+                    rx: mass(*rx)?,
+                    ry: mass(*ry)?,
+                    gefuellt: *gefuellt,
+                },
+                P::Linie { punkte } => Form::Linie {
+                    punkte: Punkte::aus(
+                        punkte.iter().map(|p| punkt(*p)).collect::<Result<_, _>>()?,
+                    )
+                    .ok_or("Eine Linie braucht zwei Punkte")?,
+                },
+                P::Vieleck { punkte, gefuellt } => Form::Vieleck {
+                    punkte: Punkte::aus(
+                        punkte.iter().map(|p| punkt(*p)).collect::<Result<_, _>>()?,
+                    )
+                    .ok_or("Ein Vieleck braucht drei Punkte")?,
+                    gefuellt: *gefuellt,
+                },
+                P::Text {
+                    mitte,
+                    hoehe,
+                    inhalt,
+                    ..
+                } => Form::Text {
+                    mitte: punkt(*mitte)?,
+                    hoehe: mass(*hoehe)?,
+                    inhalt: Symboltext::lies(inhalt).map_err(|f| f.to_string())?,
+                },
+            })
+        })
+        .collect()
+}
+
 /// Das Angebot „x entfernen“, wenn die Größe `name` der Ebene nach einem Befehl nichts mehr
 /// nennt: Ohne sie läse sich die Ebene ohne neuen Fehler.
 fn entfernen_angebot(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<Folgevorschlag> {

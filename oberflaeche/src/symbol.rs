@@ -1,0 +1,493 @@
+//! Symbole von Bausteinen (Abschnitt `symbol`): zeichnen im Bild der Ebene und im
+//! Zeichenfeld des Bausteins.
+//!
+//! Das Feld reicht von −100 bis 100 in beiden Richtungen, y nach unten. Gezeichnet wird in
+//! Feldkoordinaten; wer einbettet, setzt die Verschiebung und den Maßstab.
+
+use leptos::prelude::*;
+use protokoll::{Symbolbild, Symbolform, Symboltextstueck};
+
+/// Der Text einer Form mit eingesetzten Platzhaltern.
+pub(crate) fn text_von(stuecke: &[Symboltextstueck], name: &str, baustein: &str) -> String {
+    stuecke
+        .iter()
+        .map(|s| match s {
+            Symboltextstueck::Fest(t) => t.as_str(),
+            Symboltextstueck::Name => name,
+            Symboltextstueck::Baustein => baustein,
+            Symboltextstueck::Groesse(g) => g.as_str(),
+        })
+        .collect()
+}
+
+/// Ob ein Text des Symbols den Namen des Teils zeigt.
+pub(crate) fn zeigt_namen(symbol: &Symbolbild) -> bool {
+    symbol.formen.iter().any(|f| match f {
+        Symbolform::Text { stuecke, .. } => stuecke.contains(&Symboltextstueck::Name),
+        _ => false,
+    })
+}
+
+fn punkte(p: &[(i32, i32)]) -> String {
+    p.iter()
+        .map(|(x, y)| format!("{x},{y}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Eine Form in Feldkoordinaten; `nr` steht als `data-form` daran.
+pub(crate) fn form_view(nr: usize, form: &Symbolform, name: &str, baustein: &str) -> AnyView {
+    match form {
+        Symbolform::Rechteck { von, bis, gefuellt } => {
+            let (x, y) = (von.0.min(bis.0), von.1.min(bis.1));
+            let (b, h) = ((von.0 - bis.0).abs(), (von.1 - bis.1).abs());
+            view! { <rect class="symbol-form" class:gefuellt=*gefuellt data-form=nr x=x y=y width=b height=h/> }
+                .into_any()
+        }
+        Symbolform::Ellipse {
+            mitte,
+            rx,
+            ry,
+            gefuellt,
+        } => view! {
+            <ellipse class="symbol-form" class:gefuellt=*gefuellt data-form=nr cx=mitte.0 cy=mitte.1 rx=*rx ry=*ry/>
+        }
+        .into_any(),
+        Symbolform::Linie { punkte: p } => view! {
+            <polyline class="symbol-form linie" data-form=nr points=punkte(p)/>
+        }
+        .into_any(),
+        Symbolform::Vieleck { punkte: p, gefuellt } => view! {
+            <polygon class="symbol-form" class:gefuellt=*gefuellt data-form=nr points=punkte(p)/>
+        }
+        .into_any(),
+        Symbolform::Text {
+            mitte,
+            hoehe,
+            stuecke,
+            ..
+        } => view! {
+            <text class="symbol-text" data-form=nr x=mitte.0 y=f64::from(mitte.1) + f64::from(*hoehe) * 0.35 font-size=*hoehe text-anchor="middle">
+                {text_von(stuecke, name, baustein)}
+            </text>
+        }
+        .into_any(),
+    }
+}
+
+/// Alle Formen des Symbols in Zeichenreihenfolge.
+pub(crate) fn formen_view(symbol: &Symbolbild, name: &str, baustein: &str) -> impl IntoView {
+    symbol
+        .formen
+        .iter()
+        .enumerate()
+        .map(|(nr, f)| form_view(nr, f, name, baustein))
+        .collect_view()
+}
+
+/// Raster beim Zeichnen, in Einheiten des Felds.
+const RASTER: i32 = 10;
+/// Ausschnitt der Werkstatt: das Feld mit etwas Rand.
+const SICHT: f64 = 115.0;
+
+fn rastere(v: f64) -> i32 {
+    let r = f64::from(RASTER);
+    let v = ((v / r).round() * r).clamp(-100.0, 100.0);
+    // Ganzzahlig und im Feld: der Wandel kann nicht überlaufen.
+    format!("{v:.0}").parse().unwrap_or(0)
+}
+
+/// Feldpunkt unter dem Zeiger.
+fn feld_unter(ev: &leptos::ev::PointerEvent) -> Option<(i32, i32)> {
+    use web_sys::wasm_bindgen::JsCast as _;
+    let svg = ev.current_target()?.dyn_into::<web_sys::Element>().ok()?;
+    let r = svg.get_bounding_client_rect();
+    if r.width() <= 0.0 || r.height() <= 0.0 {
+        return None;
+    }
+    let x = -SICHT + (f64::from(ev.client_x()) - r.left()) / r.width() * 2.0 * SICHT;
+    let y = -SICHT + (f64::from(ev.client_y()) - r.top()) / r.height() * 2.0 * SICHT;
+    Some((rastere(x), rastere(y)))
+}
+
+/// Die Form um `d` verschoben; `None`, wenn ein Punkt das Feld verließe.
+fn verschoben(form: &Symbolform, (dx, dy): (i32, i32)) -> Option<Symbolform> {
+    let p = |(x, y): (i32, i32)| {
+        let (nx, ny) = (x + dx, y + dy);
+        ((-100..=100).contains(&nx) && (-100..=100).contains(&ny)).then_some((nx, ny))
+    };
+    Some(match form {
+        Symbolform::Rechteck { von, bis, gefuellt } => Symbolform::Rechteck {
+            von: p(*von)?,
+            bis: p(*bis)?,
+            gefuellt: *gefuellt,
+        },
+        Symbolform::Ellipse {
+            mitte,
+            rx,
+            ry,
+            gefuellt,
+        } => Symbolform::Ellipse {
+            mitte: p(*mitte)?,
+            rx: *rx,
+            ry: *ry,
+            gefuellt: *gefuellt,
+        },
+        Symbolform::Linie { punkte } => Symbolform::Linie {
+            punkte: punkte.iter().map(|q| p(*q)).collect::<Option<_>>()?,
+        },
+        Symbolform::Vieleck { punkte, gefuellt } => Symbolform::Vieleck {
+            punkte: punkte.iter().map(|q| p(*q)).collect::<Option<_>>()?,
+            gefuellt: *gefuellt,
+        },
+        Symbolform::Text {
+            mitte,
+            hoehe,
+            inhalt,
+            stuecke,
+        } => Symbolform::Text {
+            mitte: p(*mitte)?,
+            hoehe: *hoehe,
+            inhalt: inhalt.clone(),
+            stuecke: stuecke.clone(),
+        },
+    })
+}
+
+/// Eine neue Form aus zwei Punkten nach dem Werkzeug; `None`, wenn sie nichts zeigte.
+fn neue_form(werkzeug: &str, a: (i32, i32), b: (i32, i32), text: &str) -> Option<Symbolform> {
+    match werkzeug {
+        "rechteck" => (a.0 != b.0 && a.1 != b.1).then_some(Symbolform::Rechteck {
+            von: a,
+            bis: b,
+            gefuellt: false,
+        }),
+        "ellipse" => {
+            let (rx, ry) = ((a.0 - b.0).abs() / 2, (a.1 - b.1).abs() / 2);
+            (rx > 0 && ry > 0).then_some(Symbolform::Ellipse {
+                mitte: (i32::midpoint(a.0, b.0), i32::midpoint(a.1, b.1)),
+                rx,
+                ry,
+                gefuellt: false,
+            })
+        }
+        "linie" => (a != b).then(|| Symbolform::Linie { punkte: vec![a, b] }),
+        "text" => {
+            let inhalt = if text.trim().is_empty() {
+                "{name}".to_owned()
+            } else {
+                text.to_owned()
+            };
+            Some(Symbolform::Text {
+                mitte: b,
+                hoehe: 24,
+                stuecke: vorschau_stuecke(&inhalt),
+                inhalt,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Stücke eines Texts für die Vorschau, bis der Server ihn gelesen hat.
+fn vorschau_stuecke(inhalt: &str) -> Vec<Symboltextstueck> {
+    let mut aus = Vec::new();
+    let mut rest = inhalt;
+    while let Some(a) = rest.find('{') {
+        let Some(e) = rest.get(a..).and_then(|r| r.find('}')).map(|e| a + e) else {
+            break;
+        };
+        if a > 0 {
+            aus.push(Symboltextstueck::Fest(
+                rest.get(..a).unwrap_or_default().to_owned(),
+            ));
+        }
+        let name = rest.get(a + 1..e).unwrap_or_default();
+        aus.push(match name {
+            "name" => Symboltextstueck::Name,
+            "baustein" => Symboltextstueck::Baustein,
+            g => Symboltextstueck::Groesse(g.to_owned()),
+        });
+        rest = rest.get(e + 1..).unwrap_or_default();
+    }
+    if !rest.is_empty() {
+        aus.push(Symboltextstueck::Fest(rest.to_owned()));
+    }
+    aus
+}
+
+/// Laufende Geste in der Werkstatt.
+#[derive(Clone, Debug, PartialEq)]
+enum Geste {
+    /// Eine neue Form aufziehen: Start und jetziger Punkt.
+    Ziehen((i32, i32), (i32, i32)),
+    /// Gewählte Form verschieben: Start und jetziger Punkt.
+    Schieben(usize, (i32, i32), (i32, i32)),
+    /// Platz eines Anschlusses verschieben.
+    Platz(String, (i32, i32)),
+}
+
+/// Die Werkstatt für das Symbol des Bausteins der gezeigten Ebene: Formen aufziehen,
+/// wählen, verschieben, füllen, entfernen; Anschlüsse auf ihren Platz setzen. Jede Geste
+/// speichert den ganzen Abschnitt `symbol` (ein Schritt für Rückgängig).
+#[component]
+#[expect(clippy::too_many_lines, reason = "eine Werkstatt: Gesten, Seite, Feld")]
+pub(crate) fn SymbolWerkstatt(
+    /// Das Symbol, wie es gespeichert ist.
+    symbol: Signal<Symbolbild>,
+    /// Die Anschlüsse des Bausteins.
+    anschluesse: Signal<Vec<String>>,
+    /// Name des Bausteins (für `{baustein}`).
+    baustein: Signal<String>,
+    /// Speichert ein neues Symbol.
+    setze: Callback<(Symbolbild, &'static str)>,
+    schliessen: Callback<()>,
+) -> impl IntoView {
+    let werkzeug = RwSignal::new("waehlen".to_owned());
+    let gewaehlt = RwSignal::new(None::<usize>);
+    let geste = RwSignal::new(None::<Geste>);
+    let text = RwSignal::new("{name}".to_owned());
+    let mit = move |f: &dyn Fn(&mut Symbolbild)| {
+        let mut s = symbol.get_untracked();
+        f(&mut s);
+        s
+    };
+    let unten = move |ev: leptos::ev::PointerEvent| {
+        let Some(p) = feld_unter(&ev) else {
+            return;
+        };
+        let w = werkzeug.get_untracked();
+        if let Some(name) = w.strip_prefix("platz:") {
+            let name = name.to_owned();
+            let neu = mit(&|s| {
+                s.plaetze.retain(|(n, _)| *n != name);
+                s.plaetze.push((name.clone(), p));
+            });
+            setze.run((neu, "Platz gesetzt"));
+            werkzeug.set("waehlen".to_owned());
+            return;
+        }
+        if w == "waehlen" {
+            // Ein Platz oder eine Form unter dem Zeiger (die vorderste zuerst).
+            use web_sys::wasm_bindgen::JsCast as _;
+            let ziel = ev
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+            if let Some(platz) = ziel.as_ref().and_then(|e| e.get_attribute("data-platz")) {
+                geste.set(Some(Geste::Platz(platz, p)));
+            } else if let Some(nr) = ziel
+                .as_ref()
+                .and_then(|e| e.get_attribute("data-form"))
+                .and_then(|n| n.parse::<usize>().ok())
+            {
+                gewaehlt.set(Some(nr));
+                geste.set(Some(Geste::Schieben(nr, p, p)));
+            } else {
+                gewaehlt.set(None);
+            }
+            return;
+        }
+        geste.set(Some(Geste::Ziehen(p, p)));
+    };
+    let bewegt = move |ev: leptos::ev::PointerEvent| {
+        let Some(p) = feld_unter(&ev) else {
+            return;
+        };
+        geste.update(|g| match g {
+            Some(Geste::Ziehen(_, b) | Geste::Schieben(_, _, b) | Geste::Platz(_, b)) => *b = p,
+            None => {}
+        });
+    };
+    let oben = move |_ev: leptos::ev::PointerEvent| {
+        let Some(g) = geste.get_untracked() else {
+            return;
+        };
+        geste.set(None);
+        match g {
+            Geste::Ziehen(a, b) => {
+                let w = werkzeug.get_untracked();
+                if let Some(form) = neue_form(&w, a, b, &text.get_untracked()) {
+                    let neu = mit(&|s| s.formen.push(form.clone()));
+                    let nr = neu.formen.len().saturating_sub(1);
+                    setze.run((neu, "Form gezeichnet"));
+                    gewaehlt.set(Some(nr));
+                }
+            }
+            Geste::Schieben(nr, a, b) if a != b => {
+                let d = (b.0 - a.0, b.1 - a.1);
+                let Some(form) = symbol
+                    .with_untracked(|s| s.formen.get(nr).cloned())
+                    .and_then(|f| verschoben(&f, d))
+                else {
+                    return;
+                };
+                let neu = mit(&|s| {
+                    if let Some(f) = s.formen.get_mut(nr) {
+                        *f = form.clone();
+                    }
+                });
+                setze.run((neu, "Verschoben"));
+            }
+            Geste::Platz(name, b) => {
+                let alt = symbol.with_untracked(|s| {
+                    s.plaetze.iter().find(|(n, _)| *n == name).map(|(_, o)| *o)
+                });
+                if alt != Some(b) {
+                    let neu = mit(&|s| {
+                        if let Some(o) = s.plaetze.iter_mut().find(|(n, _)| *n == name) {
+                            o.1 = b;
+                        }
+                    });
+                    setze.run((neu, "Platz verschoben"));
+                }
+            }
+            Geste::Schieben(..) => {}
+        }
+    };
+    let entferne = move || {
+        let Some(nr) = gewaehlt.get_untracked() else {
+            return;
+        };
+        let neu = mit(&|s| {
+            if nr < s.formen.len() {
+                s.formen.remove(nr);
+            }
+        });
+        gewaehlt.set(None);
+        setze.run((neu, "Form entfernt"));
+    };
+    let fuelle = move |an: bool| {
+        let Some(nr) = gewaehlt.get_untracked() else {
+            return;
+        };
+        let neu = mit(&|s| {
+            if let Some(
+                Symbolform::Rechteck { gefuellt, .. }
+                | Symbolform::Ellipse { gefuellt, .. }
+                | Symbolform::Vieleck { gefuellt, .. },
+            ) = s.formen.get_mut(nr)
+            {
+                *gefuellt = an;
+            }
+        });
+        setze.run((
+            neu,
+            if an {
+                "Gefüllt"
+            } else {
+                "Nicht mehr gefüllt"
+            },
+        ));
+    };
+    let taste = move |ev: leptos::ev::KeyboardEvent| {
+        if crate::zeichnen::in_eingabe(&ev) {
+            return;
+        }
+        if matches!(ev.key().as_str(), "Delete" | "Backspace") {
+            ev.prevent_default();
+            entferne();
+        }
+        if ev.key() == "Escape" {
+            schliessen.run(());
+        }
+    };
+    let vorschau = move || {
+        let g = geste.get()?;
+        match g {
+            Geste::Ziehen(a, b) => {
+                let w = werkzeug.get();
+                neue_form(&w, a, b, &text.get_untracked())
+                    .map(|f| form_view(usize::MAX, &f, "name", &baustein.get_untracked()))
+            }
+            Geste::Schieben(nr, a, b) => symbol
+                .with(|s| s.formen.get(nr).cloned())
+                .and_then(|f| verschoben(&f, (b.0 - a.0, b.1 - a.1)))
+                .map(|f| form_view(usize::MAX, &f, "name", &baustein.get_untracked())),
+            Geste::Platz(_, b) => Some(
+                view! { <rect class="symbol-platz vorschau" x=b.0 - 5 y=b.1 - 5 width="10" height="10"/> }
+                    .into_any(),
+            ),
+        }
+    };
+    let werkzeuge = [
+        ("waehlen", "Wählen"),
+        ("rechteck", "Rechteck"),
+        ("ellipse", "Ellipse"),
+        ("linie", "Linie"),
+        ("text", "Text"),
+    ];
+    view! {
+        <div class="symbol-werkstatt" data-symbol-werkstatt tabindex="0" on:keydown=taste on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
+            <div class="symbol-kopf">
+                <strong>"Symbol von "{move || baustein.get()}</strong>
+                <button type="button" title="schließen (Esc)" data-symbol="schliessen" on:click=move |_| schliessen.run(())>"×"</button>
+            </div>
+            <div class="symbol-werkzeuge">
+                {werkzeuge.into_iter().map(|(w, t)| view! {
+                    <button type="button" data-symbol-werkzeug=w class:aktiv=move || werkzeug.get() == w on:click=move |_| werkzeug.set(w.to_owned())>{t}</button>
+                }).collect_view()}
+                <input type="text" data-symbol-text title="Inhalt eines neuen Texts: {name} ist der Name des Teils, {baustein} der des Bausteins, {x} eine Größe" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))/>
+            </div>
+            <div class="symbol-mitte">
+                <svg class="symbol-feld" viewBox=format!("{} {} {} {}", -SICHT, -SICHT, 2.0 * SICHT, 2.0 * SICHT)
+                    on:pointerdown=unten on:pointermove=bewegt on:pointerup=oben on:pointerleave=move |_| geste.set(None)>
+                    <rect class="symbol-rahmen" x="-100" y="-100" width="200" height="200"/>
+                    <line class="symbol-achse" x1="-100" y1="0" x2="100" y2="0"/>
+                    <line class="symbol-achse" x1="0" y1="-100" x2="0" y2="100"/>
+                    <g class="symbol">
+                        {move || symbol.with(|s| formen_view(s, "name", &baustein.get_untracked()).into_any())}
+                    </g>
+                    {move || gewaehlt.get().and_then(|nr| symbol.with(|s| s.formen.get(nr).cloned())).map(|f| view! {
+                        <g class="symbol symbol-wahl">{form_view(usize::MAX, &f, "name", &baustein.get_untracked())}</g>
+                    })}
+                    {move || symbol.with(|s| s.plaetze.iter().map(|(n, (x, y))| view! {
+                        <g class="symbol-platz-gruppe">
+                            <rect class="symbol-platz" data-platz=n.clone() x=x - 5 y=y - 5 width="10" height="10"/>
+                            <text class="symbol-platz-name" x=*x y=y - 8 text-anchor="middle">{n.clone()}</text>
+                        </g>
+                    }).collect_view())}
+                    <g class="symbol">{vorschau}</g>
+                </svg>
+                <div class="symbol-seite">
+                    <p class="rest">"Anschlüsse: anklicken, dann ins Feld klicken."</p>
+                    {move || {
+                        let gesetzt: Vec<String> = symbol.with(|s| s.plaetze.iter().map(|(n, _)| n.clone()).collect());
+                        anschluesse.get().into_iter().map(|n| {
+                            let hat = gesetzt.contains(&n);
+                            let w = format!("platz:{n}");
+                            let w2 = w.clone();
+                            let n2 = n.clone();
+                            view! {
+                                <p class="symbol-anschluss">
+                                    <button type="button" data-symbol-anschluss=n.clone() class:aktiv=move || werkzeug.get() == w class:gesetzt=hat on:click=move |_| werkzeug.set(w2.clone())>{n.clone()}</button>
+                                    {hat.then(|| view! {
+                                        <button type="button" class="trennen" title="Platz entfernen: das Bild verteilt ihn wieder selbst" data-platz-weg=n2.clone() on:click=move |_| {
+                                            let neu = mit(&|s| s.plaetze.retain(|(m, _)| *m != n2));
+                                            setze.run((neu, "Platz entfernt"));
+                                        }>"×"</button>
+                                    })}
+                                </p>
+                            }
+                        }).collect_view()
+                    }}
+                    {move || anschluesse.with(Vec::is_empty).then(|| view! {
+                        <p class="rest">"Der Baustein hat noch keine Anschlüsse (Haken „Anschluss“ an einer Größe)."</p>
+                    })}
+                    {move || gewaehlt.get().map(|nr| {
+                        let fuellbar = symbol.with(|s| matches!(s.formen.get(nr), Some(Symbolform::Rechteck { .. } | Symbolform::Ellipse { .. } | Symbolform::Vieleck { .. })));
+                        let voll = symbol.with(|s| matches!(s.formen.get(nr), Some(Symbolform::Rechteck { gefuellt: true, .. } | Symbolform::Ellipse { gefuellt: true, .. } | Symbolform::Vieleck { gefuellt: true, .. })));
+                        view! {
+                            <div class="symbol-form-wahl">
+                                {fuellbar.then(|| view! {
+                                    <label><input type="checkbox" data-symbol="gefuellt" prop:checked=voll on:change=move |ev| fuelle(event_target_checked(&ev))/>" gefüllt"</label>
+                                })}
+                                <button type="button" class="entfernen" data-symbol="entfernen" on:click=move |_| entferne()>"Form entfernen"</button>
+                            </div>
+                        }
+                    })}
+                </div>
+            </div>
+            <p class="rest symbol-tipp">"Aufziehen zeichnet, Wählen und Ziehen verschiebt (Raster 10), Entf entfernt. Das Feld reicht von −100 bis 100."</p>
+        </div>
+    }
+}
