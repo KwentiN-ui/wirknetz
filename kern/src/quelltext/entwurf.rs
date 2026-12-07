@@ -34,6 +34,19 @@ impl Quelltext {
         entwurf: &Entwurf,
         ort: Option<Bildort>,
     ) -> Result<Platz, Aenderungsfehler> {
+        self.fuege_entwurf_ein_aus(ebene, entwurf, ort, true)
+    }
+
+    /// Wie [`Quelltext::fuege_entwurf_ein`]. Ohne `pruefen` wird der neue Text nicht
+    /// gelesen (kein Lesen des Modells): nur für Entwürfe, die der Kern selbst aus
+    /// gelesenem Text und einem freien Namen gebaut hat.
+    pub(super) fn fuege_entwurf_ein_aus(
+        &mut self,
+        ebene: Option<&str>,
+        entwurf: &Entwurf,
+        ort: Option<Bildort>,
+        pruefen: bool,
+    ) -> Result<Platz, Aenderungsfehler> {
         let gefunden = self.ebene(ebene)?;
         let baustein = gefunden.as_ref().map(|(n, _)| n.clone());
         let art = entwurf.art().elementart();
@@ -79,10 +92,45 @@ impl Quelltext {
         {
             davor.text.push_str(neu.zeilenende);
         }
-        let fehler = neu.setze(stelle, stelle, stuecke, None)?;
+        let fehler = if pruefen {
+            neu.setze(stelle, stelle, stuecke, None)?
+        } else {
+            neu.stuecke.splice(stelle..stelle, stuecke);
+            Vec::new()
+        };
         let platz = Platz(stelle);
         // In die Spalten der Nachbarn, damit der Formatierer die Zeile nicht mehr ändert.
-        if let Some(formatiert) = neu.formatiert_stueck_bei(platz, &fehler)
+        let formatiert = if pruefen {
+            neu.formatiert_stueck_bei(platz, &fehler)
+        } else {
+            // Ohne Lesen: Die Spalten bestimmen nur die Nachbarn derselben Art in Folge.
+            let gleich = |s: &Stueck| {
+                s.schluessel()
+                    .is_some_and(|k| k.art == art && k.baustein == baustein)
+            };
+            let von = neu
+                .stuecke
+                .get(..stelle)
+                .unwrap_or_default()
+                .iter()
+                .rposition(|s| !gleich(s))
+                .map_or(0, |i| i + 1);
+            let nachbarn: Vec<Stueck> = neu
+                .stuecke
+                .get(von..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|s| gleich(s))
+                .cloned()
+                .collect();
+            let ausschnitt = Quelltext {
+                stuecke: nachbarn,
+                zeilenende: neu.zeilenende,
+                ..Quelltext::default()
+            };
+            ausschnitt.formatiert_stueck_bei(Platz(stelle - von), &[])
+        };
+        if let Some(formatiert) = formatiert
             && !formatiert.text.is_empty()
             && let Some(stueck) = neu.stuecke.get_mut(stelle)
         {

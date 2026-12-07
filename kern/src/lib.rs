@@ -76,10 +76,10 @@ pub use lesen::{
     lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
-    Art, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse,
-    Herkunft, Inhalt, Katalog, Modell, ModellBauer, ModellFehler, Nutzer, Punkt, Rand, StaerkePort,
-    TOLERANZ_MENGE, TeilKnoten, Wertart, Wertemenge, Wissensform, Zeilenwahl, Zelle,
-    katalogspalte_name,
+    Anhang, Art, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Bereich, Block, Datenreihe,
+    Groesse, Herkunft, Inhalt, Katalog, Modell, ModellBauer, ModellFehler, Nutzer, Punkt, Rand,
+    StaerkePort, TOLERANZ_MENGE, TeilKnoten, Uebergabe, Uebergaben, Uebergeben, Wertart,
+    Wertemenge, Wissensform, Zeilenwahl, Zelle, katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,

@@ -507,7 +507,7 @@ impl Quelltext {
     /// Das Verzeichnis der Namen dieses Quelltexts mit den beim Lesen geladenen Dateien.
     #[must_use]
     pub fn verzeichnis(&self) -> Verzeichnis {
-        Verzeichnis::neu("", &self.schreibe(), self.bibliothek())
+        Verzeichnis::neu(self.pfad(), &self.schreibe(), self.bibliothek())
     }
 }
 

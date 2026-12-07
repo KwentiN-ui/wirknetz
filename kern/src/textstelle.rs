@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::ausdruck::gefaltet;
 
@@ -144,6 +145,9 @@ pub(crate) struct Fundorte {
     datenreihen: Vec<Option<Fundort>>,
     auswahlen: Vec<Option<Fundort>>,
     teile: Vec<Option<Fundort>>,
+    /// Je Teil (nach Nummer) die Übergaben seiner Zeile: gefalteter Name innen und die
+    /// Stelle des Paars `innen = außen`.
+    uebergaben: Vec<Vec<(Arc<str>, Stelle)>>,
     /// Nach gefaltetem Namen.
     bausteine: HashMap<String, Fundort>,
     /// Pfade der Dateien nach [`Datei::nummer`].
@@ -151,6 +155,24 @@ pub(crate) struct Fundorte {
 }
 
 impl Fundorte {
+    /// Legt die Stellen der Übergaben des Teils mit dieser Nummer ab.
+    pub(crate) fn setze_uebergaben(&mut self, teil: usize, stellen: Vec<(Arc<str>, Stelle)>) {
+        if stellen.is_empty() {
+            return;
+        }
+        if self.uebergaben.len() <= teil {
+            self.uebergaben.resize(teil + 1, Vec::new());
+        }
+        if let Some(platz) = self.uebergaben.get_mut(teil) {
+            *platz = stellen;
+        }
+    }
+
+    /// Die Stellen der Übergaben des Teils mit dieser Nummer.
+    pub(crate) fn uebergaben(&self, teil: usize) -> &[(Arc<str>, Stelle)] {
+        self.uebergaben.get(teil).map_or(&[], Vec::as_slice)
+    }
+
     /// Legt den Fundort eines Elements ab.
     pub(crate) fn setze<E: Ebene>(&mut self, element: Element<'_, E>, fundort: Fundort) {
         let (liste, nummer) = match element {

@@ -39,18 +39,20 @@ use std::fmt;
 
 use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
-use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade};
+use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade_in};
 use crate::bild::{BILD, Bildart};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
-    lies_modell_alles_gehalten, normalform, ohne_kommentar,
+    lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
 use crate::textstelle::{Datei, Stelle};
 
 mod entwurf;
 mod lage;
+mod teile;
 pub use lage::Lagewunsch;
+pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
 
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -225,6 +227,43 @@ pub enum Aenderungsfehler {
     /// Eine Größe außerhalb eines Bausteins soll Anschluss werden; Anschlüsse gibt es nur
     /// in Bausteinen.
     AnschlussAusserhalb,
+    /// Die Zeile des Teils ist nicht lesbar (Name, Baustein oder Übergaben); sie wird im
+    /// Text berichtigt.
+    TeilUnlesbar {
+        /// Name des Teils.
+        name: String,
+    },
+    /// Das Teil übergibt diese Größe nicht.
+    KeineUebergabe {
+        /// Name des Teils.
+        teil: String,
+        /// Die Größe oder Auswahl im Baustein.
+        name: String,
+    },
+    /// Eine Größe soll einer Auswahl gleichgesetzt werden oder umgekehrt.
+    UngleicheArt {
+        /// Der Name im Baustein.
+        innen: String,
+        /// Der Name auf der Ebene.
+        aussen: String,
+    },
+    /// Die Größe im Baustein und die Größe, der sie gleichgesetzt werden soll, haben
+    /// verschiedene Einheiten.
+    EinheitUngleich {
+        /// Der Name im Baustein.
+        innen: String,
+        /// Der Name auf der Ebene (oder die Größe des zweiten Teils).
+        aussen: String,
+        /// Die Einheit innen und die außen.
+        einheiten: Box<[String; 2]>,
+    },
+    /// Zwei Teile ohne bestehende Größe der Ebene zu verbinden legt eine Größe an; für
+    /// eine Auswahl geht das nicht, sie braucht eine Auswahl der Ebene mit denselben
+    /// Zeilen ([`Quelltext::verbinde`]).
+    NurGroessen {
+        /// Der Name der Auswahl im Baustein.
+        name: String,
+    },
 }
 
 impl fmt::Display for Aenderungsfehler {
@@ -245,6 +284,31 @@ impl fmt::Display for Aenderungsfehler {
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
             Self::AnschlussAusserhalb => write!(f, "Anschlüsse gibt es nur in einem Baustein"),
+            Self::TeilUnlesbar { name } => {
+                write!(f, "die Zeile des Teils \"{name}\" ist nicht lesbar")
+            }
+            Self::KeineUebergabe { teil, name } => {
+                write!(f, "Teil \"{teil}\" übergibt \"{name}\" nicht")
+            }
+            Self::UngleicheArt { innen, aussen } => write!(
+                f,
+                "\"{innen}\" und \"{aussen}\": eine Größe und eine Auswahl lassen sich nicht gleichsetzen"
+            ),
+            Self::EinheitUngleich {
+                innen,
+                aussen,
+                einheiten,
+            } => {
+                let [einheit_innen, einheit_aussen] = einheiten.as_ref();
+                write!(
+                    f,
+                    "\"{innen}\" hat die Einheit [{einheit_innen}], \"{aussen}\" die Einheit [{einheit_aussen}]"
+                )
+            }
+            Self::NurGroessen { name } => write!(
+                f,
+                "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden"
+            ),
         }
     }
 }
@@ -259,6 +323,9 @@ pub struct Quelltext {
     zeilenende: &'static str,
     /// Die Texte der genutzten Dateien nach Pfad, wie beim Lesen geladen.
     bibliothek: BTreeMap<String, String>,
+    /// Pfad der Datei unter der Wurzel der Quelle; leer, wenn sie dort liegt und ihr Name
+    /// keine Rolle spielt.
+    pfad: String,
 }
 
 /// Eine Zeile mit ihrem Zeilenende.
@@ -428,8 +495,17 @@ impl Quelltext {
     /// also; dann den Quelltext neu lesen.
     #[must_use]
     pub fn lies_mit(text: &str, quelle: &dyn Quelle) -> Self {
+        Self::lies_in("", text, quelle)
+    }
+
+    /// Wie [`Quelltext::lies_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel
+    /// von `quelle` (etwa `projekte/kran.wn`): Ihre `nutze`-Zeilen gelten relativ zu ihrem
+    /// Ordner und dürfen mit `..` bis zur Wurzel führen; die Pfade der Quelle und der
+    /// Befehle über Dateien ([`Quelltext::fuege_teil_ein`]) zählen ab der Wurzel.
+    #[must_use]
+    pub fn lies_in(pfad: &str, text: &str, quelle: &dyn Quelle) -> Self {
         let zeilenende = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let bibliothek = lade(text, quelle, Fehlend::Fehlt)
+        let bibliothek = lade_in(text, pfad, quelle, Fehlend::Fehlt)
             .dateien
             .into_iter()
             .skip(1)
@@ -439,7 +515,14 @@ impl Quelltext {
             stuecke: gliedere(&rohzeilen(text), None),
             zeilenende,
             bibliothek,
+            pfad: pfad.to_owned(),
         }
+    }
+
+    /// Pfad der Datei unter der Wurzel ihrer Quelle ([`Quelltext::lies_in`]), sonst leer.
+    #[must_use]
+    pub fn pfad(&self) -> &str {
+        &self.pfad
     }
 
     /// Der Text, zeichengenau wie gelesen (mit den Änderungen).
@@ -455,7 +538,7 @@ impl Quelltext {
     /// Liest das Modell aus dem Quelltext, mit allen Fehlern.
     #[must_use]
     pub fn modell(&self) -> Gelesen {
-        lies_modell_alles_gehalten(&self.schreibe(), &self.bibliothek)
+        lies_modell_alles_gehalten(&self.schreibe(), &self.pfad, &self.bibliothek)
     }
 
     /// Zeilenende der Datei (`\n` oder `\r\n`).
@@ -562,7 +645,7 @@ impl Quelltext {
         if let Some(quelle) = quelle {
             let verbund = Verbund(&self.bibliothek, quelle);
             let mut neue = self.bibliothek.clone();
-            for datei in lade(&text, &verbund, Fehlend::Fehlt)
+            for datei in lade_in(&text, &self.pfad, &verbund, Fehlend::Fehlt)
                 .dateien
                 .into_iter()
                 .skip(1)
@@ -572,8 +655,11 @@ impl Quelltext {
             }
             bibliothek = Some(neue);
         }
-        let gelesen =
-            lies_modell_alles_gehalten(&text, bibliothek.as_ref().unwrap_or(&self.bibliothek));
+        // Mit Quelle ist alles geladen, was es gibt: Was dann fehlt, gibt es nicht.
+        let gelesen = match &bibliothek {
+            Some(neue) => lies_modell_alles_in(&text, &self.pfad, neue),
+            None => lies_modell_alles_gehalten(&text, &self.pfad, &self.bibliothek),
+        };
         if let Some(fehler) = gelesen.fehler.iter().find(|f| {
             f.stelle.datei == Datei::HAUPT && (erste..erste + zeilen).contains(&f.stelle.zeile)
         }) {
@@ -1014,6 +1100,66 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
     }
 }
 
+/// Die Bytes einer Zeile, an denen das Ziel genannt ist: sein Name im Kopf und alle
+/// Verweise. `kopfzeile` ist der Inhalt der ersten Zeile des Stücks, `bereich` der
+/// Sichtbereich des Stücks.
+fn nennungen_der_zeile(
+    zeile: &str,
+    inhalt: &str,
+    kopfzeile: &str,
+    bereich: Option<&String>,
+    ziel: &Ziel<'_>,
+    teile: &HashMap<Option<String>, HashMap<String, String>>,
+) -> Vec<(usize, usize)> {
+    let mut ersetzungen: Vec<(usize, usize)> = Vec::new();
+    for (stueck, bezug) in bezuege(inhalt, kopfzeile) {
+        let Some(anfang) = versatz(zeile, stueck) else {
+            continue;
+        };
+        match bezug {
+            Bezug::Name(art) => {
+                let name = stueck.trim();
+                let passt = match (ziel.was, art) {
+                    (Umbenennung::Groesse(_), Elementart::Groesse)
+                    | (Umbenennung::Block(_), Elementart::Block)
+                    | (Umbenennung::Teil(_), Elementart::Teil) => bereich == ziel.bereich.as_ref(),
+                    _ => false,
+                };
+                if passt
+                    && gefaltet(name) == ziel.alt.as_str()
+                    && let Some(a) = versatz(zeile, name)
+                {
+                    ersetzungen.push((a, a + name.len()));
+                }
+            }
+            Bezug::Baustein => {
+                let name = stueck.trim();
+                if ziel.was == Umbenennung::Baustein
+                    && gefaltet(name) == ziel.alt.as_str()
+                    && let Some(a) = versatz(zeile, name)
+                {
+                    ersetzungen.push((a, a + name.len()));
+                }
+            }
+            Bezug::Groessen => {
+                pfade(stueck, anfang, bereich, ziel, teile, &mut ersetzungen);
+            }
+            Bezug::GroessenIn(baustein) => {
+                pfade(
+                    stueck,
+                    anfang,
+                    Some(&baustein),
+                    ziel,
+                    teile,
+                    &mut ersetzungen,
+                );
+            }
+        }
+    }
+    ersetzungen.sort_unstable();
+    ersetzungen
+}
+
 /// Schreibt den Text eines Stücks mit umbenannten Namen nach `aus`.
 fn benenne_im_stueck(
     text: &str,
@@ -1023,7 +1169,6 @@ fn benenne_im_stueck(
     teile: &HashMap<Option<String>, HashMap<String, String>>,
     aus: &mut String,
 ) {
-    let bereich = schluessel.baustein.clone();
     let mut kopf: Option<&str> = None;
     for zeile in text.split_inclusive('\n') {
         let inhalt = ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim();
@@ -1032,61 +1177,15 @@ fn benenne_im_stueck(
             continue;
         }
         let kopfzeile = *kopf.get_or_insert(inhalt);
-        let mut ersetzungen: Vec<(usize, usize)> = Vec::new();
-        for (stueck, bezug) in bezuege(inhalt, kopfzeile) {
-            let Some(anfang) = versatz(zeile, stueck) else {
-                continue;
-            };
-            match bezug {
-                Bezug::Name(art) => {
-                    let name = stueck.trim();
-                    let passt = match (ziel.was, art) {
-                        (Umbenennung::Groesse(_), Elementart::Groesse)
-                        | (Umbenennung::Block(_), Elementart::Block)
-                        | (Umbenennung::Teil(_), Elementart::Teil) => bereich == ziel.bereich,
-                        _ => false,
-                    };
-                    if passt
-                        && gefaltet(name) == ziel.alt.as_str()
-                        && let Some(a) = versatz(zeile, name)
-                    {
-                        ersetzungen.push((a, a + name.len()));
-                    }
-                }
-                Bezug::Baustein => {
-                    let name = stueck.trim();
-                    if ziel.was == Umbenennung::Baustein
-                        && gefaltet(name) == ziel.alt.as_str()
-                        && let Some(a) = versatz(zeile, name)
-                    {
-                        ersetzungen.push((a, a + name.len()));
-                    }
-                }
-                Bezug::Groessen => {
-                    pfade(
-                        stueck,
-                        anfang,
-                        bereich.as_ref(),
-                        ziel,
-                        teile,
-                        &mut ersetzungen,
-                    );
-                }
-                Bezug::GroessenIn(baustein) => {
-                    pfade(
-                        stueck,
-                        anfang,
-                        Some(&baustein),
-                        ziel,
-                        teile,
-                        &mut ersetzungen,
-                    );
-                }
-            }
-        }
-        ersetzungen.sort_unstable();
         let mut bisher = 0;
-        for (a, e) in ersetzungen {
+        for (a, e) in nennungen_der_zeile(
+            zeile,
+            inhalt,
+            kopfzeile,
+            schluessel.baustein.as_ref(),
+            ziel,
+            teile,
+        ) {
             if a < bisher {
                 continue;
             }

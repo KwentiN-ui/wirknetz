@@ -366,14 +366,10 @@ impl Quelle for Verbund<'_> {
 }
 
 /// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
-/// geladen; Kreise und fehlende Dateien kommen als Fehler mit.
-pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> Ladung<'t> {
-    lade_in(text, "", quelle, fehlend)
-}
-
-/// Wie [`lade`] für eine gelesene Datei mit dem Pfad `pfad` unter der Wurzel von `quelle`:
-/// Ihre `nutze`-Zeilen gelten relativ zu ihrem Ordner, und alle Pfade der Ladung zählen ab
-/// der Wurzel. Ohne Pfad liegt die Datei in der Wurzel.
+/// geladen; Kreise und fehlende Dateien kommen als Fehler mit. Die gelesene Datei hat den
+/// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `nutze`-Zeilen gelten relativ zu ihrem
+/// Ordner, und alle Pfade der Ladung zählen ab der Wurzel. Ohne Pfad liegt die Datei in
+/// der Wurzel.
 pub(crate) fn lade_in<'t>(
     text: &'t str,
     pfad: &str,
