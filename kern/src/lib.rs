@@ -15,6 +15,8 @@ pub mod ausdruck;
 mod baustein;
 pub mod bestes;
 pub mod bibliothek;
+pub mod bild;
+pub mod entwurf;
 pub mod fall;
 pub mod formatieren;
 pub mod gliederung;
@@ -57,6 +59,9 @@ pub use bestes::{
     Zielrichtung, Zielwert,
 };
 pub use bibliothek::{NutzeFehler, Quelle};
+pub use bild::{
+    Abschnitt, BildFehler, Bildart, Bildelement, Hinweis, Hinweisursache, Lage, Lageeintrag,
+};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,
@@ -71,9 +76,10 @@ pub use lesen::{
     lies_modell_alles, lies_modell_alles_mit, lies_modell_mit,
 };
 pub use modell::{
-    Art, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse, Herkunft, Inhalt, Katalog, Modell,
-    ModellBauer, ModellFehler, Punkt, Rand, StaerkePort, TOLERANZ_MENGE, TeilKnoten, Wertart,
-    Wertemenge, Wissensform, Zeilenwahl, Zelle, katalogspalte_name,
+    Art, Aussennutzung, Aussennutzungen, Auswahl, Baustein, Bereich, Block, Datenreihe, Groesse,
+    Herkunft, Inhalt, Katalog, Modell, ModellBauer, ModellFehler, Nutzer, Punkt, Rand, StaerkePort,
+    TOLERANZ_MENGE, TeilKnoten, Wertart, Wertemenge, Wissensform, Zeilenwahl, Zelle,
+    katalogspalte_name,
 };
 pub use rechengang::{
     Eingesetzt, GENAUIGKEIT_PROBE, GRENZE_EINGESETZT, Grund, Gueltigkeit, Naeherung, Rechengang,

@@ -180,6 +180,7 @@ fn art(text: &str) -> Dateiart {
             | Elementart::Daten
             | Elementart::Unschaerfe
             | Elementart::Messung
+            | Elementart::Bild
             | Elementart::Unbekannt => {
                 if s.baustein.is_none() {
                     return Dateiart::Modell;

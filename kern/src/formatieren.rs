@@ -6,19 +6,25 @@
 //!   `katalog`, `faelle`, `stufen` und `kennlinie`.
 //! - Ein Leerzeichen um `=`, die Vergleiche, zweistelliges `+` und `-` und `|`, eines nach
 //!   jedem Komma; keines um `*`, `/`, `^`, innen an Klammern und nach einem Vorzeichen.
-//! - Aufeinanderfolgende `groesse`-Zeilen stehen in Spalten (Name, Einheit, Art mit Bereich
+//! - Aufeinanderfolgende `groesse`- und `anschluss`-Zeilen stehen gemeinsam in Spalten (Name, Einheit, Art mit Bereich
 //!   und Wertemenge, Beschreibung), aufeinanderfolgende `block`-Zeilen und die Zeilen einer
 //!   Datenreihe ebenso hinter dem Doppelpunkt. Die Zeilen unter einem Kopf stehen in
 //!   Spalten.
 //! - Höchstens eine Leerzeile hintereinander, keine am Anfang und am Ende; kein Leerraum
 //!   am Zeilenende; die Datei endet mit genau einem Zeilenende.
 //!
-//! Erhalten bleiben die Reihenfolge der Stücke, jeder Kommentar, die Art der Zeilenenden,
+//! - Der Abschnitt `bild` steht am Ende seiner Ebene (im Baustein vor `ende`, sonst am
+//!   Ende der Datei nach einer Leerzeile), seine Einträge mit der Art in einer Spalte und
+//!   dem Ort in einer zweiten.
+//!
+//! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Abschnitt
+//! `bild`), jeder Kommentar, die Art der Zeilenenden,
 //! beide Schreibweisen der Schlüsselwörter und die Schreibweise von Namen, Zahlen und
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
 
 use crate::ausdruck::ist_kombinierend;
+use crate::bild::BILD;
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
 use crate::textstelle::{Datei, Textort, Textspanne};
@@ -165,9 +171,13 @@ impl Quelltext {
             }
             i += gruppe;
         }
+        let versetzt = self.versetze_bilder(&kaputt, &mut neu, zeilenende);
         // Leerzeilen: keine am Anfang, höchstens eine hintereinander, keine am Ende.
         let mut davor_leer = true;
-        for ((form, _), text) in formen.iter().zip(&mut neu) {
+        for (i, ((form, _), text)) in formen.iter().zip(&mut neu).enumerate() {
+            if versetzt.contains(&i) {
+                continue;
+            }
             let leer = matches!(form, Form::Leer);
             if leer && davor_leer {
                 text.clear();
@@ -186,6 +196,65 @@ impl Quelltext {
             letztes.push_str(zeilenende);
         }
         neu
+    }
+
+    /// Setzt jeden Abschnitt `bild`, hinter dem auf seiner Ebene noch etwas anderes als
+    /// Leerzeilen steht, ans Ende seiner Ebene: Sein Text wandert im Baustein vor das
+    /// `ende`, auf der obersten Ebene mit einer Leerzeile hinter das letzte Stück der
+    /// Datei. Ein Abschnitt mit Lesefehler bleibt, wo er ist. Gibt die Plätze der
+    /// versetzten Abschnitte (ihr eigener Text ist dann leer).
+    fn versetze_bilder(&self, kaputt: &[bool], neu: &mut [String], zeilenende: &str) -> Vec<usize> {
+        let stuecke = self.stuecke();
+        let art = |i: usize| match stuecke.get(i).map(crate::quelltext::Stueck::art) {
+            Some(Stueckart::Element(k)) => Some(k.art),
+            _ => None,
+        };
+        let leer = |i: usize| {
+            matches!(
+                stuecke.get(i).map(crate::quelltext::Stueck::art),
+                Some(Stueckart::Leerzeile)
+            )
+        };
+        let mut versetzt = Vec::new();
+        for (p, stueck) in stuecke.iter().enumerate() {
+            let Stueckart::Element(schluessel) = stueck.art() else {
+                continue;
+            };
+            if schluessel.art != Elementart::Bild || kaputt.get(p).copied().unwrap_or(true) {
+                continue;
+            }
+            let im_baustein = schluessel.baustein.is_some();
+            // Ende der Ebene: das `ende` des Bausteins oder das Ende der Datei.
+            let ende = if im_baustein {
+                (p + 1..stuecke.len())
+                    .find(|i| matches!(art(*i), Some(Elementart::Ende | Elementart::Baustein)))
+                    .unwrap_or(stuecke.len())
+            } else {
+                stuecke.len()
+            };
+            let Some(letztes) = (p + 1..ende).rfind(|i| !leer(*i)) else {
+                continue;
+            };
+            let Some(text) = neu.get_mut(p).map(std::mem::take) else {
+                continue;
+            };
+            let schliesst = im_baustein && art(ende) == Some(Elementart::Ende);
+            if schliesst {
+                if let Some(ziel) = neu.get_mut(ende) {
+                    ziel.insert_str(0, &text);
+                }
+            } else if let Some(ziel) = neu.get_mut(letztes) {
+                if !ziel.ends_with('\n') {
+                    ziel.push_str(zeilenende);
+                }
+                if !im_baustein {
+                    ziel.push_str(zeilenende);
+                }
+                ziel.push_str(&text);
+            }
+            versetzt.push(p);
+        }
+        versetzt
     }
 
     /// Je Stück, ob in ihm ein eigener Lesefehler der Datei liegt.
@@ -506,6 +575,40 @@ fn eintraege(text: &str) -> Vec<String> {
     text.split(',').map(|e| woerter(e.trim())).collect()
 }
 
+/// Die Form eines Abschnitts `bild`: Kopfzeile, Einträge mit Art und Name in einer Spalte
+/// und dem Ort in einer zweiten, `ende`.
+fn forme_bild<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
+    let mut fertig = vec![Zeile::ganz(0, woerter(kopf), kommentar)];
+    let mut davor_leer = false;
+    for zeile in zeilen {
+        let (inhalt, kommentar) = teile(zeile);
+        if inhalt.is_empty() {
+            if kommentar.is_empty() && davor_leer {
+                continue;
+            }
+            davor_leer = kommentar.is_empty();
+            fertig.push(Zeile::kommentar(1, kommentar));
+            continue;
+        }
+        davor_leer = false;
+        let (wort, rest) = erstes_wort(inhalt);
+        if normalform(wort) == "ende" {
+            fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
+            continue;
+        }
+        let Some((name, ort)) = rest.split_once(':') else {
+            return Form::Wie;
+        };
+        fertig.push(Zeile {
+            tiefe: 1,
+            kopf: format!("{wort} {}:", woerter(name)),
+            zellen: vec![eintraege(ort).join(", ")],
+            kommentar: kommentar.to_owned(),
+        });
+    }
+    Form::Zeilen(fertig)
+}
+
 /// Bestimmt die Form eines Elements aus seinem Text.
 fn forme(text: &str) -> Form {
     let mut zeilen = text.split_inclusive('\n');
@@ -536,7 +639,9 @@ fn forme(text: &str) -> Form {
         }
     };
     match art {
-        "groesse" => groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into())),
+        "groesse" | "anschluss" => {
+            groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into()))
+        }
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             if nach.is_empty() {
                 ganz(kopf)
@@ -558,56 +663,67 @@ fn forme(text: &str) -> Form {
             .and_then(|(kopf, nach)| Some(mit(kopf, teil(nach)?)))
             .unwrap_or(Form::Wie),
         "baustein" | "ende" | "nutze" => mit(wort.to_owned(), woerter(rest)),
+        BILD => forme_bild(inhalt, kommentar, zeilen),
         "katalog" | "faelle" | "stufen" | "kennlinie" => benannt()
-            .and_then(|(kopf, nach)| {
-                let nach = match art {
-                    "katalog" => eintraege(nach).join(", "),
-                    _ => woerter(nach),
-                };
-                let mut fertig = vec![Zeile::ganz(
-                    0,
-                    if nach.is_empty() {
-                        kopf
-                    } else {
-                        format!("{kopf} {nach}")
-                    },
-                    kommentar,
-                )];
-                let mut davor_leer = false;
-                for zeile in zeilen {
-                    let (inhalt, kommentar) = teile(zeile);
-                    if inhalt.is_empty() {
-                        // Leerzeilen zwischen den Zeilen: höchstens eine.
-                        if kommentar.is_empty() && davor_leer {
-                            continue;
-                        }
-                        davor_leer = kommentar.is_empty();
-                        fertig.push(Zeile::kommentar(1, kommentar));
-                        continue;
-                    }
-                    davor_leer = false;
-                    let (vor, nach) = inhalt.split_once(':')?;
-                    let werte = match art {
-                        "stufen" if vor.trim() == "je" => eintraege(nach),
-                        "katalog" | "stufen" => nach.split(',').map(formel).collect(),
-                        _ => vec![formel(nach)],
-                    };
-                    let kopf = match art {
-                        "katalog" | "stufen" => woerter(vor),
-                        _ => formel(vor),
-                    };
-                    fertig.push(Zeile {
-                        tiefe: 1,
-                        kopf: format!("{kopf}:"),
-                        zellen: werte,
-                        kommentar: kommentar.to_owned(),
-                    });
-                }
-                Some(Form::Zeilen(fertig))
-            })
+            .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
     }
+}
+
+/// Katalog, Fallblock, Stufentabelle und Kennlinie: der Kopf und die Zeilen darunter in
+/// Spalten. `None`, wenn eine Zeile keinen Doppelpunkt hat.
+fn forme_tabelle<'a>(
+    art: &str,
+    kopf: String,
+    nach: &str,
+    kommentar: &str,
+    zeilen: impl Iterator<Item = &'a str>,
+) -> Option<Form> {
+    let nach = match art {
+        "katalog" => eintraege(nach).join(", "),
+        _ => woerter(nach),
+    };
+    let mut fertig = vec![Zeile::ganz(
+        0,
+        if nach.is_empty() {
+            kopf
+        } else {
+            format!("{kopf} {nach}")
+        },
+        kommentar,
+    )];
+    let mut davor_leer = false;
+    for zeile in zeilen {
+        let (inhalt, kommentar) = teile(zeile);
+        if inhalt.is_empty() {
+            // Leerzeilen zwischen den Zeilen: höchstens eine.
+            if kommentar.is_empty() && davor_leer {
+                continue;
+            }
+            davor_leer = kommentar.is_empty();
+            fertig.push(Zeile::kommentar(1, kommentar));
+            continue;
+        }
+        davor_leer = false;
+        let (vor, nach) = inhalt.split_once(':')?;
+        let werte = match art {
+            "stufen" if vor.trim() == "je" => eintraege(nach),
+            "katalog" | "stufen" => nach.split(',').map(formel).collect(),
+            _ => vec![formel(nach)],
+        };
+        let kopf = match art {
+            "katalog" | "stufen" => woerter(vor),
+            _ => formel(vor),
+        };
+        fertig.push(Zeile {
+            tiefe: 1,
+            kopf: format!("{kopf}:"),
+            zellen: werte,
+            kommentar: kommentar.to_owned(),
+        });
+    }
+    Some(Form::Zeilen(fertig))
 }
 
 /// Die Spalten einer `groesse`-Zeile: Schlüsselwort, Name, Einheit, Mitte (Art, Bereich,

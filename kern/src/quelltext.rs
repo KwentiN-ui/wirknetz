@@ -13,8 +13,9 @@
 //! - [`Quelltext::fuege_ein`] fügt ein Element nach einem anderen, am Ende eines Bausteins
 //!   oder am Ende der Datei ein,
 //! - [`Quelltext::entferne`] entfernt ein Element. **Ein Kommentar direkt über dem
-//!   Element (ohne Leerzeile dazwischen) geht mit**; das ist die einzige Regel dieser Art.
-//!   Ein Baustein geht mit allem bis zu seinem `ende`.
+//!   Element (ohne Leerzeile dazwischen) geht mit, ebenso seine Zeile im Abschnitt `bild`
+//!   seiner Ebene**; das sind die beiden Regeln dieser Art. Ein Baustein geht mit allem
+//!   bis zu seinem `ende`.
 //! - [`Quelltext::benenne_um`] benennt eine Größe, einen Block, einen Baustein oder ein Teil
 //!   um, mit allen Verweisen (Formeln, Fälle, Punkte, Datenreihen, Übergaben an Teile und
 //!   Pfade wie `s1.x`). Kommentare und Beschreibungen bleiben unberührt.
@@ -23,6 +24,10 @@
 //! ihm liegt, verhindert die Änderung und nennt die Stelle im neuen Text. Fehler an anderen
 //! Stellen der Datei (etwa weil ein Name noch fehlt) verhindern sie nicht; eine Datei darf
 //! während des Bearbeitens unfertig sein.
+//!
+//! Die Lage im Bild ([`crate::bild`]) ändern [`Quelltext::setze_lage`] und
+//! [`Quelltext::entferne_lage`]; neue Elemente aus einem typisierten Entwurf legt
+//! [`Quelltext::fuege_entwurf_ein`] an ([`crate::entwurf`]).
 //!
 //! Für den Editor gibt der Quelltext dazu, ohne sich zu ändern: den kanonischen Text
 //! ([`Quelltext::formatiert`], [`crate::formatieren`]), die Gliederung der Datei
@@ -35,12 +40,17 @@ use std::fmt;
 use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
 use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade};
+use crate::bild::{BILD, Bildart};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
     lies_modell_alles_gehalten, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
 use crate::textstelle::{Datei, Stelle};
+
+mod entwurf;
+mod lage;
+pub use lage::Lagewunsch;
 
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -67,6 +77,9 @@ pub enum Elementart {
     Baustein,
     /// `ende` eines Bausteins.
     Ende,
+    /// Der Abschnitt `bild` einer Ebene von `bild` bis zu seinem `ende`, ohne Namen
+    /// ([`crate::bild`]).
+    Bild,
     /// `nutze` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
@@ -209,6 +222,9 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Eine Größe außerhalb eines Bausteins soll Anschluss werden; Anschlüsse gibt es nur
+    /// in Bausteinen.
+    AnschlussAusserhalb,
 }
 
 impl fmt::Display for Aenderungsfehler {
@@ -228,6 +244,7 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::AnschlussAusserhalb => write!(f, "Anschlüsse gibt es nur in einem Baustein"),
         }
     }
 }
@@ -262,7 +279,7 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
 /// Art einer nicht leeren Zeile als Kopf eines Elements.
 pub(crate) fn kopfart(wort: &str) -> Elementart {
     match normalform(wort) {
-        "groesse" => Elementart::Groesse,
+        "groesse" | "anschluss" => Elementart::Groesse,
         "auswahl" => Elementart::Auswahl,
         "katalog" => Elementart::Katalog,
         "block" | "faelle" | "stufen" | "kennlinie" => Elementart::Block,
@@ -273,6 +290,7 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "zeile" => Elementart::Messung,
         "baustein" => Elementart::Baustein,
         "ende" => Elementart::Ende,
+        BILD => Elementart::Bild,
         "nutze" => Elementart::Nutze,
         _ => Elementart::Unbekannt,
     }
@@ -288,7 +306,9 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
         Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
-        Elementart::Ende | Elementart::Unbekannt => rest.get(..0).unwrap_or_default(),
+        Elementart::Ende | Elementart::Bild | Elementart::Unbekannt => {
+            rest.get(..0).unwrap_or_default()
+        }
         Elementart::Nutze => rest.trim().trim_matches('"'),
         _ => rest
             .split_once(':')
@@ -327,6 +347,30 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
+        if normalform(wort) == BILD {
+            // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
+            // Baustein oder zur letzten Zeile mit Inhalt.
+            let mut bis = i;
+            let mut j = i;
+            while let Some(z) = zeilen.get(j) {
+                j += 1;
+                if z.inhalt.is_empty() {
+                    continue;
+                }
+                let erstes = normalform(erstes_wort(z.inhalt).0);
+                if erstes == "baustein" {
+                    break;
+                }
+                bis = j;
+                if erstes == "ende" {
+                    break;
+                }
+            }
+            for dazu in zeilen.get(i..bis).unwrap_or_default() {
+                text.push_str(dazu.ganz);
+            }
+            i = bis;
+        }
         // Zeilen, die zum Element gehören, auch über Kommentare und Leerzeilen hinweg.
         let mut j = i;
         while let Some(z) = zeilen.get(j) {
@@ -488,11 +532,12 @@ impl Quelltext {
         if !passt {
             return Err(Aenderungsfehler::KeinElement { stuecke: elemente });
         }
-        if stuecke
-            .iter()
-            .filter_map(Stueck::schluessel)
-            .any(|s| matches!(s.art, Elementart::Baustein | Elementart::Ende))
-        {
+        if stuecke.iter().filter_map(Stueck::schluessel).any(|s| {
+            matches!(
+                s.art,
+                Elementart::Baustein | Elementart::Ende | Elementart::Bild
+            )
+        }) {
             return Err(Aenderungsfehler::Bausteinzeile);
         }
         Ok(stuecke)
@@ -507,7 +552,7 @@ impl Quelltext {
         bis: usize,
         neu: Vec<Stueck>,
         quelle: Option<&dyn Quelle>,
-    ) -> Result<(), Aenderungsfehler> {
+    ) -> Result<Vec<LeseFehler>, Aenderungsfehler> {
         let erste = self.erste_zeile(von);
         let zeilen: usize = neu.iter().map(|s| s.text.matches('\n').count()).sum();
         let mut kandidat = self.stuecke.clone();
@@ -529,7 +574,7 @@ impl Quelltext {
         }
         let gelesen =
             lies_modell_alles_gehalten(&text, bibliothek.as_ref().unwrap_or(&self.bibliothek));
-        if let Some(fehler) = gelesen.fehler.into_iter().find(|f| {
+        if let Some(fehler) = gelesen.fehler.iter().find(|f| {
             f.stelle.datei == Datei::HAUPT && (erste..erste + zeilen).contains(&f.stelle.zeile)
         }) {
             return Err(Aenderungsfehler::Lesen(LeseFehler {
@@ -537,14 +582,14 @@ impl Quelltext {
                     zeile: fehler.stelle.zeile + 1 - erste,
                     ..fehler.stelle
                 },
-                ..fehler
+                ..fehler.clone()
             }));
         }
         self.stuecke = kandidat;
         if let Some(bibliothek) = bibliothek {
             self.bibliothek = bibliothek;
         }
-        Ok(())
+        Ok(gelesen.fehler)
     }
 
     /// Ersetzt den Text des Elements an `platz`. Der neue Text ist genau ein Element und
@@ -580,10 +625,15 @@ impl Quelltext {
             .stuecke
             .get(platz.0)
             .and_then(Stueck::schluessel)
-            .filter(|s| !matches!(s.art, Elementart::Baustein | Elementart::Ende))
+            .filter(|s| {
+                !matches!(
+                    s.art,
+                    Elementart::Baustein | Elementart::Ende | Elementart::Bild
+                )
+            })
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
         let neu = self.neues_element(text, alt.baustein.as_ref())?;
-        self.setze(platz.0, platz.0 + 1, neu, quelle)
+        self.setze(platz.0, platz.0 + 1, neu, quelle).map(|_| ())
     }
 
     /// Fügt ein Element ein.
@@ -648,13 +698,44 @@ impl Quelltext {
             vorher = Some(davor.text.clone());
             davor.text.push_str(self.zeilenende);
         }
-        let ergebnis = self.setze(stelle, stelle, neu, quelle);
+        let ergebnis = self.setze(stelle, stelle, neu, quelle).map(|_| ());
         if let (Err(_), Some(text)) = (&ergebnis, vorher)
             && let Some(davor) = stelle.checked_sub(1).and_then(|i| self.stuecke.get_mut(i))
         {
             davor.text = text;
         }
         ergebnis
+    }
+
+    /// Macht die Größe an `platz` zum Anschluss ihres Bausteins (`anschluss` statt
+    /// `groesse`) oder zurück zur Größe. Nur das Schlüsselwort ändert sich, der Rest der
+    /// Zeile bleibt zeichengenau. Ist sie es schon, ändert sich nichts. Für eine Größe in
+    /// einer genutzten Datei geht der Befehl an den Quelltext dieser Datei.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht;
+    /// [`Aenderungsfehler::AnschlussAusserhalb`] für eine Größe außerhalb eines Bausteins.
+    pub fn setze_anschluss(
+        &mut self,
+        platz: Platz,
+        anschluss: bool,
+    ) -> Result<(), Aenderungsfehler> {
+        let stueck = self
+            .stuecke
+            .get_mut(platz.0)
+            .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        if anschluss && stueck.schluessel().is_some_and(|k| k.baustein.is_none()) {
+            return Err(Aenderungsfehler::AnschlussAusserhalb);
+        }
+        let wort = erstes_wort(stueck.text.trim_start()).0;
+        if (wort == "anschluss") == anschluss {
+            return Ok(());
+        }
+        let von = stueck.text.len() - stueck.text.trim_start().len();
+        let neu = if anschluss { "anschluss" } else { "groesse" };
+        stueck.text.replace_range(von..von + wort.len(), neu);
+        Ok(())
     }
 
     /// Platz des `ende` zum Baustein an `kopf` (oder das letzte Stück, wenn es fehlt).
@@ -671,7 +752,8 @@ impl Quelltext {
     }
 
     /// Entfernt das Element an `platz` mit einem Kommentar direkt darüber (ohne Leerzeile
-    /// dazwischen). Ein Baustein geht mit allem bis zu seinem `ende`.
+    /// dazwischen) und mit seiner Zeile im Abschnitt `bild` seiner Ebene. Ein Baustein
+    /// geht mit allem bis zu seinem `ende`. Der Abschnitt `bild` selbst geht als Ganzes.
     ///
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort kein Element steht.
@@ -695,7 +777,12 @@ impl Quelltext {
         {
             von -= 1;
         }
+        let lagezeile = Bildart::von_elementart(schluessel.art)
+            .map(|art| (art, schluessel.name.clone(), schluessel.baustein.clone()));
         self.stuecke.drain(von..bis.min(self.stuecke.len()));
+        if let Some((art, name, ebene)) = lagezeile {
+            self.entferne_lagezeilen(ebene.as_deref(), Some(&[(art, name)]));
+        }
         Ok(())
     }
 
@@ -875,6 +962,13 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         Some((name, nach)) => vec![(name.trim(), Bezug::Name(art)), (nach, Bezug::Groessen)],
         None => Vec::new(),
     };
+    // Zeilen des Abschnitts `bild`: der Name des Elements zwischen Art und Doppelpunkt.
+    if kopfart(erstes_wort(kopf).0) == Elementart::Bild {
+        return match (Bildart::von(wort), rest.split_once(':')) {
+            (Some(art), Some((name, _))) => vec![(name.trim(), Bezug::Name(art.elementart()))],
+            _ => Vec::new(),
+        };
+    }
     // Zeilen unter einem Kopf.
     if !std::ptr::eq(inhalt, kopf) && !normalform(kopf).is_empty() {
         return match Fallzeile::von(wort) {
@@ -883,7 +977,9 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         };
     }
     match normalform(wort) {
-        "groesse" => vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))],
+        "groesse" | "anschluss" => {
+            vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))]
+        }
         "block" | "faelle" | "stufen" | "kennlinie" => vor_und_nach(Elementart::Block),
         "katalog" => vor_und_nach(Elementart::Katalog),
         "daten" => vor_und_nach(Elementart::Daten),

@@ -17,6 +17,7 @@ use std::collections::HashMap;
 
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
 use crate::bibliothek::{Fehlend, Quelle, lade_in, loese_auf, ordner_von};
+use crate::bild::{BILD, Bildart};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
     Blockart, Fallzeile, erstes_wort, ist_schluesselwort, ist_stuetzpunkt, lies_groesse,
@@ -360,6 +361,10 @@ pub struct Verzeichnis {
     /// Vorkommen darin (ein Eintrag mehr als Einträge, als Ende des letzten).
     nach_eintrag: Vec<usize>,
     ab: Vec<usize>,
+    /// Die Abschnitte `bild` der gelesenen Datei: Sichtbereich, Zeile von `bild` und die
+    /// letzte Zeile, die zu ihm gehört (`ende`; fehlt es, die Zeile vor dem nächsten
+    /// Baustein oder das Ende der Datei).
+    pub(crate) bilder: Vec<(usize, usize, usize)>,
     /// Die Texte der Dateien nach [`Datei::nummer`].
     texte: Vec<String>,
     /// Byte, an dem jede Zeile der gelesenen Datei beginnt.
@@ -418,6 +423,8 @@ pub(crate) enum Reihenart {
     Faelle,
     Stufen,
     Kennlinie,
+    /// Im Abschnitt `bild`, bis zu seinem `ende` (eingeschlossen).
+    Bild,
 }
 
 impl Reihenart {
@@ -427,6 +434,7 @@ impl Reihenart {
             "faelle" => Some(Self::Faelle),
             "stufen" => Some(Self::Stufen),
             "kennlinie" => Some(Self::Kennlinie),
+            BILD => Some(Self::Bild),
             _ => None,
         }
     }
@@ -438,6 +446,7 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
+            Self::Bild => normalform(wort) != "baustein",
         }
     }
 }
@@ -453,6 +462,9 @@ pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihen
         if let Some(art) = kopf
             && art.nimmt(zeile.wort)
         {
+            if art == Reihenart::Bild && normalform(zeile.wort) == "ende" {
+                kopf = None;
+            }
             return Some((zeile, Some(art)));
         }
         kopf = Reihenart::von(zeile.wort);
@@ -532,6 +544,7 @@ impl Verzeichnis {
             vorkommen: Vec::new(),
             nach_eintrag: Vec::new(),
             ab: Vec::new(),
+            bilder: Vec::new(),
             texte: ladung
                 .dateien
                 .iter()
@@ -742,6 +755,11 @@ impl Verzeichnis {
         Some(text.get(von..bis)?.trim_end_matches(['\n', '\r']))
     }
 
+    /// Zahl der Zeilen der gelesenen Datei.
+    pub(crate) fn anzahl_zeilen(&self) -> usize {
+        self.anfaenge.len()
+    }
+
     /// Die Größe eines Eintrags, aus ihrer Zeile gelesen; `None`, wenn die Zeile nicht
     /// lesbar ist.
     pub(crate) fn groesse(&self, eintrag: &Eintrag) -> Option<Groesse> {
@@ -754,7 +772,15 @@ impl Verzeichnis {
                 .lines()
                 .nth(eintrag.stelle.zeile.checked_sub(1)?)?
         };
-        lies_groesse(Zeile::neu(eintrag.stelle.zeile, zeile).rest).ok()
+        let zeile = Zeile::neu(eintrag.stelle.zeile, zeile);
+        let anschluss = zeile.wort == "anschluss"
+            && self
+                .bereiche
+                .get(eintrag.bereich)
+                .is_some_and(|b| b.sicht.baustein.is_some());
+        lies_groesse(zeile.rest)
+            .ok()
+            .map(|g| g.mit_anschluss(anschluss))
     }
 
     /// Erster Durchgang über eine Datei: was sie festlegt.
@@ -773,10 +799,32 @@ impl Verzeichnis {
                     }
                     continue;
                 }
+                Some(Reihenart::Bild) => {
+                    if haupt
+                        && normalform(z.wort) == "ende"
+                        && let Some(bild) = self.bilder.last_mut()
+                    {
+                        bild.2 = z.nummer;
+                    }
+                    continue;
+                }
                 Some(_) => continue,
                 None => katalog = None,
             }
             let wort = normalform(z.wort);
+            // Ein Abschnitt `bild` ohne `ende` reicht bis vor die nächste Zeile außerhalb.
+            if haupt
+                && let Some(bild) = self.bilder.last_mut()
+                && bild.2 == usize::MAX
+            {
+                bild.2 = z.nummer.saturating_sub(1);
+            }
+            if wort == BILD {
+                if haupt && let Some(bereich) = aktuell {
+                    self.bilder.push((bereich, z.nummer, usize::MAX));
+                }
+                continue;
+            }
             if wort == "baustein" {
                 let name = erstes_wort(z.rest).0;
                 let g = gefaltet(name).into_owned();
@@ -822,7 +870,7 @@ impl Verzeichnis {
             }
             let Some(bereich) = aktuell else { continue };
             match wort {
-                "groesse" => {
+                "groesse" | "anschluss" => {
                     let name = erstes_wort(z.rest).0;
                     self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
@@ -1032,6 +1080,16 @@ impl Verzeichnis {
                     continue;
                 }
                 Some(Reihenart::Kennlinie) => continue,
+                Some(Reihenart::Bild) => {
+                    // Der Name des Elements zwischen Art und Doppelpunkt.
+                    if let (Some(bereich), Some(art), Some((name, _))) =
+                        (aktuell, Bildart::von(z.wort), z.benannt())
+                        && let Some(e) = self.bildeintrag(bereich, art, name)
+                    {
+                        self.vermerke(e, z.stelle(0, name));
+                    }
+                    continue;
+                }
                 None => auswahl = None,
             }
             let wort = normalform(z.wort);
@@ -1098,7 +1156,7 @@ impl Verzeichnis {
                     .copied()
             };
             match wort {
-                "groesse" => {
+                "groesse" | "anschluss" => {
                     let name = erstes_wort(z.rest).0;
                     let e = name_in(self, name);
                     fest(self, e, name);
@@ -1222,6 +1280,26 @@ impl Verzeichnis {
                 _ => {}
             }
         }
+    }
+
+    /// Der Eintrag des Elements dieser Art und dieses Namens im Sichtbereich, wie ihn eine
+    /// Zeile im Abschnitt `bild` nennt.
+    pub(crate) fn bildeintrag(&self, bereich: usize, art: Bildart, name: &str) -> Option<usize> {
+        let b = self.bereiche.get(bereich)?;
+        let name = gefaltet(name);
+        let e = match art {
+            Bildart::Block => *b.bloecke.get(name.as_ref())?,
+            _ => *b.namen.get(name.as_ref())?,
+        };
+        let passt = match (&self.eintraege.get(e)?.info, art) {
+            (Info::Groesse, Bildart::Groesse)
+            | (Info::Teil { .. }, Bildart::Teil)
+            | (Info::Block { .. }, Bildart::Block) => true,
+            (Info::Auswahl { katalog, .. }, Bildart::Auswahl) => !katalog,
+            (Info::Auswahl { katalog, .. }, Bildart::Katalog) => *katalog,
+            _ => false,
+        };
+        passt.then_some(e)
     }
 
     /// Die Nummern der Vorkommen eines Eintrags, in der Reihenfolge des Texts.

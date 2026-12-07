@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
 use crate::bibliothek::{Quelle, ordner_von, relativ};
+use crate::bild::Bildart;
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::textstelle::{Datei, Stelle, Textort};
@@ -59,6 +60,9 @@ pub enum Vorschlagsort {
     Merkmale,
     /// Hinter `unschaerfe` und `zeile`: die Datenreihen.
     Datenreihen,
+    /// Im Abschnitt `bild` hinter der Art: die Elemente der Ebene dieser Art, die dort
+    /// noch keinen Eintrag haben.
+    Bildelemente,
 }
 
 /// Was ein Vorschlag ist.
@@ -90,6 +94,8 @@ pub enum Vorschlagsart {
     Einheit,
     /// Eine Datenreihe.
     Datenreihe,
+    /// Ein Block (im Abschnitt `bild`).
+    Block,
 }
 
 /// Ein Vorschlag.
@@ -361,18 +367,76 @@ impl Verzeichnis {
         let reihen: &[&str] = match kopf {
             Some(Reihenart::Faelle) => &["wenn", "sonst"],
             Some(Reihenart::Stufen) => &["je", "bis", "sonst"],
-            Some(Reihenart::Katalog | Reihenart::Kennlinie) | None => &[],
+            Some(Reihenart::Katalog | Reihenart::Kennlinie | Reihenart::Bild) | None => &[],
         };
         reihen
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
-                    **w != "ende"
+                    **w != "ende" && **w != "anschluss"
                 } else {
                     !VERBOTEN_IM_BAUSTEIN.contains(w)
                 }
             }))
             .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
+            .collect()
+    }
+
+    /// Die Elemente der Art `art` im Sichtbereich, die im Abschnitt `bild` (Zeilen
+    /// `abschnitt`) noch keinen Eintrag haben, in der Reihenfolge des Texts. Die Zeile
+    /// `hier` zählt nicht mit: In ihr wird gerade geschrieben.
+    fn ohne_bildeintrag(
+        &self,
+        bereich: usize,
+        art: Bildart,
+        abschnitt: (usize, usize),
+        hier: usize,
+    ) -> Vec<Vorschlag> {
+        let Some(b) = self.bereiche.get(bereich) else {
+            return Vec::new();
+        };
+        let letzte = abschnitt.1.min(self.anzahl_zeilen());
+        let vorhanden: Vec<usize> = (abschnitt.0 + 1..=letzte)
+            .filter(|nummer| *nummer != hier)
+            .filter_map(|nummer| {
+                let z = Zeile::neu(nummer, self.zeile(nummer)?);
+                let (name, _) = z.rest.split_once(':')?;
+                self.bildeintrag(bereich, Bildart::von(z.wort)?, name.trim())
+            })
+            .collect();
+        let mut kandidaten: Vec<usize> = match art {
+            Bildart::Block => b.bloecke.values().copied().collect(),
+            _ => b.folge.clone(),
+        };
+        kandidaten.sort_unstable();
+        let herkunft = Some(b.sicht.clone());
+        kandidaten
+            .into_iter()
+            .filter(|e| !vorhanden.contains(e))
+            .filter_map(|e| self.eintraege.get(e))
+            .filter_map(|e| {
+                let vorschlag = match (&e.info, art) {
+                    (Info::Groesse, Bildart::Groesse) => self.groessenvorschlag(e),
+                    (Info::Block { .. }, Bildart::Block) => {
+                        Vorschlag::wort(Vorschlagsart::Block, &e.name)
+                    }
+                    (Info::Teil { geschrieben, .. }, Bildart::Teil) => Vorschlag {
+                        baustein: Some(geschrieben.clone()),
+                        ..Vorschlag::wort(Vorschlagsart::Teil, &e.name)
+                    },
+                    (Info::Auswahl { katalog: false, .. }, Bildart::Auswahl) => {
+                        Vorschlag::wort(Vorschlagsart::Auswahl, &e.name)
+                    }
+                    (Info::Auswahl { katalog: true, .. }, Bildart::Katalog) => {
+                        Vorschlag::wort(Vorschlagsart::Katalog, &e.name)
+                    }
+                    _ => return None,
+                };
+                Some(Vorschlag {
+                    herkunft: herkunft.clone(),
+                    ..vorschlag
+                })
+            })
             .collect()
     }
 
@@ -427,6 +491,34 @@ impl Verzeichnis {
             liste,
         };
         let bereich = self.bereich_der_zeile(ort.zeile);
+        if let Some(&(bereich, erste, letzte)) = self
+            .bilder
+            .iter()
+            .find(|(_, kopf, letzte)| *kopf < ort.zeile && ort.zeile <= *letzte)
+        {
+            if pfad.is_some() || in_text {
+                return nichts;
+            }
+            if davor.trim().is_empty() {
+                return fertig(
+                    Vorschlagsort::Zeilenanfang,
+                    Bildart::ALLE
+                        .iter()
+                        .map(|a| a.wort())
+                        .chain(std::iter::once("ende"))
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
+                        .collect(),
+                );
+            }
+            let (wort, rest) = erstes_wort(davor);
+            return match Bildart::von(wort) {
+                Some(art) if !rest.contains(':') => fertig(
+                    Vorschlagsort::Bildelemente,
+                    self.ohne_bildeintrag(bereich, art, (erste, letzte), ort.zeile),
+                ),
+                _ => nichts,
+            };
+        }
         let kopf = self.kopf_ueber(ort.zeile);
         if davor.trim().is_empty() {
             if pfad.is_some() || in_text {
@@ -509,7 +601,7 @@ impl Verzeichnis {
             return nichts;
         }
         match (normalform(wort), nach) {
-            ("groesse", _) => {
+            ("groesse" | "anschluss", _) => {
                 // Die Zeile bis zur Schreibmarke, mit dem angefangenen Wort.
                 let bisher = vor.trim_start().get(wort.len()..).unwrap_or_default();
                 match (bisher.rsplit_once('['), bisher.contains(']')) {

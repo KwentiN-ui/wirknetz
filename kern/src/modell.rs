@@ -23,9 +23,13 @@ use crate::id::{
 use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Element, Fundort, Fundorte};
 
+mod anschluss;
 mod beschreibung;
+mod lage;
 mod schreiben;
+pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
 pub use beschreibung::Baustein;
+pub(crate) use schreiben::groesse_text;
 pub use schreiben::zahl;
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
@@ -283,6 +287,8 @@ pub struct Groesse {
     bereich: Option<Bereich>,
     wertemenge: Wertemenge,
     beschreibung: Option<String>,
+    /// Ob der Baustein die Größe nach außen zeigt (`anschluss` statt `groesse`).
+    anschluss: bool,
 }
 
 impl Groesse {
@@ -296,7 +302,23 @@ impl Groesse {
             bereich: None,
             wertemenge: Wertemenge::Stetig,
             beschreibung: None,
+            anschluss: false,
         }
+    }
+
+    /// Macht die Größe zum Anschluss ihres Bausteins oder nimmt das zurück. Gilt nur in
+    /// einem Baustein; an der Rechnung ändert es nichts.
+    #[must_use]
+    pub fn mit_anschluss(mut self, anschluss: bool) -> Self {
+        self.anschluss = anschluss;
+        self
+    }
+
+    /// Ob die Größe ein Anschluss ihres Bausteins ist: Der Baustein zeigt sie nach außen
+    /// (`anschluss` statt `groesse`). Auch die Größe im Teil trägt das Merkmal.
+    #[must_use]
+    pub fn ist_anschluss(&self) -> bool {
+        self.anschluss
     }
 
     /// Setzt die Wertemenge. Geprüft wird sie beim Anlegen ([`ModellBauer::groesse`]).
@@ -2293,6 +2315,8 @@ pub struct Modell<E: Ebene = Modellebene> {
     auswahl_namen: HashMap<String, AuswahlId<E>>,
     kataloge: Vec<Katalog<E>>,
     fundorte: Fundorte,
+    /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `bild`.
+    lage: crate::bild::Lage<E>,
     /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
     bausteine: TypVec<BausteinId, Baustein>,
 }

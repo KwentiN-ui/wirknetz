@@ -379,6 +379,7 @@ impl Modell {
                 })
                 .collect(),
             fundorte: self.fundorte,
+            lage: self.lage.auf(),
             bausteine: TypVec::neu(),
         })
     }
