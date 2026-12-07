@@ -25,6 +25,7 @@ use crate::lesen::{
 };
 use crate::modell::{Groesse, Modell};
 use crate::quelltext::{Elementart, FUNKTIONEN, Quelltext, RESERVIERT, kopfart, kopfname_stueck};
+use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Element, Stelle, Textort};
 
 /// Ein Sichtbereich: die Ebene einer Datei selbst oder ein Baustein in ihr.
@@ -365,6 +366,9 @@ pub struct Verzeichnis {
     /// letzte Zeile, die zu ihm gehört (`ende`; fehlt es, die Zeile vor dem nächsten
     /// Baustein oder das Ende der Datei).
     pub(crate) bilder: Vec<(usize, usize, usize)>,
+    /// Die Abschnitte `symbol` der gelesenen Datei: Sichtbereich des Bausteins, Zeile von
+    /// `symbol`, Zeile von `ende` (fehlt es, die letzte Zeile des Abschnitts).
+    pub(crate) symbole: Vec<(usize, usize, usize)>,
     /// Die Texte der Dateien nach [`Datei::nummer`].
     texte: Vec<String>,
     /// Byte, an dem jede Zeile der gelesenen Datei beginnt.
@@ -425,6 +429,8 @@ pub(crate) enum Reihenart {
     Kennlinie,
     /// Im Abschnitt `bild`, bis zu seinem `ende` (eingeschlossen).
     Bild,
+    /// Im Abschnitt `symbol`, bis zu seinem `ende` (eingeschlossen).
+    Symbol,
 }
 
 impl Reihenart {
@@ -435,6 +441,7 @@ impl Reihenart {
             "stufen" => Some(Self::Stufen),
             "kennlinie" => Some(Self::Kennlinie),
             BILD => Some(Self::Bild),
+            SYMBOL => Some(Self::Symbol),
             _ => None,
         }
     }
@@ -446,7 +453,7 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
-            Self::Bild => normalform(wort) != "baustein",
+            Self::Bild | Self::Symbol => normalform(wort) != "baustein",
         }
     }
 }
@@ -462,7 +469,9 @@ pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihen
         if let Some(art) = kopf
             && art.nimmt(zeile.wort)
         {
-            if art == Reihenart::Bild && normalform(zeile.wort) == "ende" {
+            if matches!(art, Reihenart::Bild | Reihenart::Symbol)
+                && normalform(zeile.wort) == "ende"
+            {
                 kopf = None;
             }
             return Some((zeile, Some(art)));
@@ -545,6 +554,7 @@ impl Verzeichnis {
             nach_eintrag: Vec::new(),
             ab: Vec::new(),
             bilder: Vec::new(),
+            symbole: Vec::new(),
             texte: ladung
                 .dateien
                 .iter()
@@ -808,6 +818,15 @@ impl Verzeichnis {
                     }
                     continue;
                 }
+                Some(Reihenart::Symbol) => {
+                    if haupt
+                        && normalform(z.wort) == "ende"
+                        && let Some(symbol) = self.symbole.last_mut()
+                    {
+                        symbol.2 = z.nummer;
+                    }
+                    continue;
+                }
                 Some(_) => continue,
                 None => katalog = None,
             }
@@ -819,9 +838,21 @@ impl Verzeichnis {
             {
                 bild.2 = z.nummer.saturating_sub(1);
             }
+            if haupt
+                && let Some(symbol) = self.symbole.last_mut()
+                && symbol.2 == usize::MAX
+            {
+                symbol.2 = z.nummer.saturating_sub(1);
+            }
             if wort == BILD {
                 if haupt && let Some(bereich) = aktuell {
                     self.bilder.push((bereich, z.nummer, usize::MAX));
+                }
+                continue;
+            }
+            if wort == SYMBOL {
+                if haupt && let Some(bereich) = aktuell {
+                    self.symbole.push((bereich, z.nummer, usize::MAX));
                 }
                 continue;
             }
@@ -1087,6 +1118,22 @@ impl Verzeichnis {
                         && let Some(e) = self.bildeintrag(bereich, art, name)
                     {
                         self.vermerke(e, z.stelle(0, name));
+                    }
+                    continue;
+                }
+                Some(Reihenart::Symbol) => {
+                    // Der Anschluss eines Platzes und die Größen in den Platzhaltern.
+                    let Some(bereich) = aktuell else { continue };
+                    if z.wort == ANSCHLUSS {
+                        if let Some((name, _)) = z.benannt()
+                            && let Some(e) = self.bildeintrag(bereich, Bildart::Groesse, name)
+                        {
+                            self.vermerke(e, z.stelle(0, name));
+                        }
+                    } else {
+                        for name in platzhalter_der_zeile(z.inhalt) {
+                            self.pfad(bereich, &z, name);
+                        }
                     }
                     continue;
                 }

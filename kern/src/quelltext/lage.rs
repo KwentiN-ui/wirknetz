@@ -111,6 +111,17 @@ impl Quelltext {
         })
     }
 
+    /// Platz des ersten Abschnitts (`symbol` oder `bild`) der Ebene: Davor stehen ihre
+    /// Elemente.
+    pub(super) fn abschnitt(&self, ebene: Option<&str>) -> Option<usize> {
+        self.stuecke.iter().position(|s| {
+            s.schluessel().is_some_and(|k| {
+                matches!(k.art, Elementart::Bild | Elementart::Symbol)
+                    && k.baustein.as_deref() == ebene
+            })
+        })
+    }
+
     /// Setzt die Lage einer Menge von Elementen einer Ebene in einem Zug. `ebene` ist der
     /// Name des Bausteins oder `None` für die oberste Ebene der Datei. Legt den Abschnitt
     /// `bild` am Ende der Ebene an, wenn er fehlt; ändert sonst nur die Zeilen der

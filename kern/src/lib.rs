@@ -29,6 +29,7 @@ pub mod quelltext;
 pub mod rechengang;
 pub mod rechnen;
 pub mod struktur;
+pub mod symbol;
 pub mod tendenz;
 pub mod textstelle;
 pub mod umbenennen;
@@ -92,6 +93,10 @@ pub use rechnen::{
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,
     UeberbestimmteStelle, Ueberschuss, Vorschlag,
+};
+pub use symbol::{
+    Anschlussplatz, Feldmass, Feldpunkt, Feldwert, Symbol, SymbolFehler, Symbolform, Symboltext,
+    Textstueck,
 };
 pub use tendenz::{Fruehantwort, Fruehergebnis, Nachweisteilung, OhneZahl, Teilung, Tendenz};
 pub use verlauf::{

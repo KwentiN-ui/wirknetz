@@ -31,6 +31,7 @@ use crate::modell::{
     Art, Baustein, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge,
     pruefe_groessenname,
 };
+use crate::symbol::{SYMBOL, Symbol, SymbolFehler};
 use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, umfasst};
 
 /// Fehler an Bausteinen und Teilen, als [`LeseUrsache::Baustein`] gemeldet.
@@ -320,6 +321,8 @@ pub(crate) struct RohBaustein<'a> {
     pub(crate) zeilen: Vec<Zeile<'a>>,
     /// Sein Abschnitt `bild`.
     pub(crate) bild: RohBild<'a>,
+    /// Sein Abschnitt `symbol`.
+    pub(crate) symbol: RohBild<'a>,
     /// Der Baustein hat einen Fehler in seiner Gliederung (Kopf, `ende`, Verbotenes, Kreis)
     /// und wird nicht verwendet.
     pub(crate) kaputt: bool,
@@ -339,16 +342,60 @@ pub(crate) struct Gliederung<'a> {
 pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
     ["baustein", "punkt", "daten", "unschaerfe", "zeile", "nutze"];
 
-/// Nimmt eine Zeile, die zu einem Abschnitt `bild` gehört: seine Kopfzeile, seine Zeilen
-/// und sein `ende`. `im_bild` ist der offene Abschnitt (Kopfzeile und ob seine Zeilen
-/// zählen; ein zweiter Abschnitt derselben Ebene zählt nicht), `bild` der Abschnitt der
-/// Ebene. `false`, wenn die Zeile nicht dazugehört: Vor `baustein` endet ein Abschnitt
-/// ohne `ende` mit einem Fehler.
-fn nimm_bildzeile<'a>(
+/// Die Abschnitte, die bis zu ihrem `ende` reichen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Abschnittsart {
+    /// `bild`: die Lage der Elemente einer Ebene.
+    Bild,
+    /// `symbol`: das Symbol eines Bausteins.
+    Symbol,
+}
+
+impl Abschnittsart {
+    fn von(wort_normal: &str) -> Option<Self> {
+        match wort_normal {
+            BILD => Some(Self::Bild),
+            SYMBOL => Some(Self::Symbol),
+            _ => None,
+        }
+    }
+
+    fn zweiter(self) -> LeseUrsache {
+        match self {
+            Self::Bild => BildFehler::ZweiterAbschnitt.into(),
+            Self::Symbol => SymbolFehler::ZweiterAbschnitt.into(),
+        }
+    }
+
+    fn ende_fehlt(self) -> LeseUrsache {
+        match self {
+            Self::Bild => BildFehler::EndeFehlt.into(),
+            Self::Symbol => SymbolFehler::EndeFehlt.into(),
+        }
+    }
+
+    fn als_name(self) -> LeseUrsache {
+        match self {
+            Self::Bild => BildFehler::AlsName.into(),
+            Self::Symbol => SymbolFehler::AlsName.into(),
+        }
+    }
+}
+
+/// Der offene Abschnitt: seine Kopfzeile, ob seine Zeilen zählen (ein zweiter Abschnitt
+/// derselben Art und ein `symbol` außerhalb eines Bausteins zählen nicht) und seine Art.
+type Offen<'a> = (Zeile<'a>, bool, Abschnittsart);
+
+/// Nimmt eine Zeile, die zu einem Abschnitt `bild` oder `symbol` gehört: seine Kopfzeile,
+/// seine Zeilen und sein `ende`. `offen` ist der offene Abschnitt, `ziel` der Abschnitt
+/// dieser Art an der Ebene (`None`: Die Ebene hat keinen solchen, das ist `symbol`
+/// außerhalb eines Bausteins). `false`, wenn die Zeile nicht dazugehört: Vor `baustein`
+/// endet ein Abschnitt ohne `ende` mit einem Fehler.
+fn nimm_abschnittszeile<'a>(
     zeile: &Zeile<'a>,
     wort_normal: &str,
-    im_bild: &mut Option<(Zeile<'a>, bool)>,
-    bild: &mut RohBild<'a>,
+    offen: &mut Option<Offen<'a>>,
+    ziel: Option<&mut RohBild<'a>>,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<bool, Abbruch> {
     let unerwartet = |sammler: &mut Sammler<'_, '_>| {
@@ -362,32 +409,42 @@ fn nimm_bildzeile<'a>(
             },
         ))
     };
-    let Some((kopf, zaehlt)) = *im_bild else {
-        let zaehlt = bild.kopf.is_none();
-        if zaehlt {
-            bild.kopf = Some(*zeile);
-            bild.ende = zeile.nummer;
+    let Some((kopf, zaehlt, art)) = *offen else {
+        let Some(art) = Abschnittsart::von(wort_normal) else {
+            return Ok(false);
+        };
+        let zaehlt = ziel.as_ref().is_some_and(|z| z.kopf.is_none());
+        let fehler = match &ziel {
+            None => Some(SymbolFehler::AusserhalbBaustein.into()),
+            Some(_) if !zaehlt => Some(art.zweiter()),
+            Some(_) => None,
+        };
+        if let (true, Some(ziel)) = (zaehlt, ziel) {
+            ziel.kopf = Some(*zeile);
+            ziel.ende = zeile.nummer;
         }
-        *im_bild = Some((*zeile, zaehlt));
-        if !zaehlt {
-            sammler.melde(roh(zeile.wort, BildFehler::ZweiterAbschnitt))?;
+        *offen = Some((*zeile, zaehlt, art));
+        if let Some(fehler) = fehler {
+            sammler.melde(roh(zeile.wort, fehler))?;
         }
         unerwartet(sammler)?;
         return Ok(true);
     };
     if wort_normal == "baustein" {
-        *im_bild = None;
-        sammler.melde(roh(kopf.wort, BildFehler::EndeFehlt))?;
+        *offen = None;
+        sammler.melde(roh(kopf.wort, art.ende_fehlt()))?;
         return Ok(false);
     }
-    if zaehlt {
-        bild.ende = zeile.nummer;
-    }
+    let ziel = ziel.filter(|_| zaehlt);
     if wort_normal == "ende" {
-        *im_bild = None;
+        *offen = None;
+        if let Some(ziel) = ziel {
+            ziel.ende = zeile.nummer;
+        }
         unerwartet(sammler)?;
-    } else if zaehlt {
-        bild.zeilen.push(*zeile);
+    } else if let Some(ziel) = ziel {
+        ziel.ende = zeile.nummer;
+        ziel.zeilen.push(*zeile);
     }
     Ok(true)
 }
@@ -408,25 +465,36 @@ pub(crate) fn gliedere<'a>(
     // Der offene Baustein und ob er ein zweiter gleichen Namens ist.
     let mut offen: Option<(RohBaustein<'a>, bool)> = None;
     let mut namen = HashSet::new();
-    // Der offene Abschnitt `bild`, siehe `nimm_bildzeile`.
-    let mut im_bild: Option<(Zeile<'a>, bool)> = None;
+    // Der offene Abschnitt `bild` oder `symbol`, siehe `nimm_abschnittszeile`.
+    let mut im_abschnitt: Option<Offen<'a>> = None;
     for zeile in zeilen {
         let wort_normal = normalform(zeile.wort);
-        if im_bild.is_none() && wort_normal == BILD && zeile.rest.starts_with(':') {
+        if im_abschnitt.is_none()
+            && zeile.rest.starts_with(':')
+            && let Some(art) = Abschnittsart::von(wort_normal)
+        {
             // Gemeint ist eine Zeile namens `bild` (etwa in einem Katalog), kein Abschnitt:
             // ein Fehler an der Zeile, und was folgt, wird gelesen wie ohne sie.
-            sammler.melde(roh(zeile.wort, BildFehler::AlsName))?;
+            sammler.melde(roh(zeile.wort, art.als_name()))?;
             continue;
         }
-        if im_bild.is_some() || wort_normal == BILD {
-            let bild = match &mut offen {
-                Some((baustein, _)) => {
+        let art = im_abschnitt
+            .map(|(_, _, art)| art)
+            .or_else(|| Abschnittsart::von(wort_normal));
+        if let Some(art) = art {
+            let ziel = match (&mut offen, art) {
+                (Some((baustein, _)), Abschnittsart::Bild) => {
                     baustein.ende = zeile.nummer;
-                    &mut baustein.bild
+                    Some(&mut baustein.bild)
                 }
-                None => &mut gliederung.bild,
+                (Some((baustein, _)), Abschnittsart::Symbol) => {
+                    baustein.ende = zeile.nummer;
+                    Some(&mut baustein.symbol)
+                }
+                (None, Abschnittsart::Bild) => Some(&mut gliederung.bild),
+                (None, Abschnittsart::Symbol) => None,
             };
-            if nimm_bildzeile(zeile, wort_normal, &mut im_bild, bild, sammler)? {
+            if nimm_abschnittszeile(zeile, wort_normal, &mut im_abschnitt, ziel, sammler)? {
                 continue;
             }
         }
@@ -473,6 +541,7 @@ pub(crate) fn gliedere<'a>(
                         ende: zeile.nummer,
                         zeilen: Vec::new(),
                         bild: RohBild::default(),
+                        symbol: RohBild::default(),
                         kaputt,
                     },
                     doppelt,
@@ -497,8 +566,8 @@ pub(crate) fn gliedere<'a>(
             (_, None) => gliederung.wurzel.push(*zeile),
         }
     }
-    if let Some((kopf, _)) = im_bild {
-        sammler.melde(roh(kopf.wort, BildFehler::EndeFehlt))?;
+    if let Some((kopf, _, art)) = im_abschnitt {
+        sammler.melde(roh(kopf.wort, art.ende_fehlt()))?;
     }
     if let Some((mut baustein, doppelt)) = offen {
         baustein.kaputt = true;
@@ -728,7 +797,13 @@ impl Vorlagen {
 
     /// Legt die gelesene Vorlage eines Bausteins mit seiner Stelle ab und gibt ihm die
     /// nächste Kennung. `false`, wenn das nicht geht (zu viele Bausteine).
-    pub(crate) fn ablegen(&mut self, name: &str, vorlage: Modell, fundort: Fundort) -> bool {
+    pub(crate) fn ablegen(
+        &mut self,
+        name: &str,
+        vorlage: Modell,
+        fundort: Fundort,
+        symbol: Symbol,
+    ) -> bool {
         let Some((datei, _, platz)) = self.bausteine.get_mut(name) else {
             return false;
         };
@@ -741,7 +816,7 @@ impl Vorlagen {
         let sichtbar = self.sicht.sieht(Datei::HAUPT, *datei);
         *platz = Some(Arc::clone(&vorlage));
         self.liste
-            .anhaengen(Baustein::neu(vorlage, fundort, sichtbar))
+            .anhaengen(Baustein::neu(vorlage, fundort, sichtbar, symbol))
             .is_some()
     }
 

@@ -253,8 +253,8 @@ fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
                 im_baustein = true;
                 im_bild = false;
             }
-            crate::bild::BILD => im_bild = true,
-            // Das `ende` eines Abschnitts `bild` schließt den Baustein nicht.
+            crate::bild::BILD | crate::symbol::SYMBOL => im_bild = true,
+            // Das `ende` eines Abschnitts `bild` oder `symbol` schließt den Baustein nicht.
             "ende" if im_bild => im_bild = false,
             _ if im_bild => {}
             "ende" => im_baustein = false,

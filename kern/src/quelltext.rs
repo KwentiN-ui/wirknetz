@@ -29,6 +29,13 @@
 //! [`Quelltext::entferne_lage`]; neue Elemente aus einem typisierten Entwurf legt
 //! [`Quelltext::fuege_entwurf_ein`] an ([`crate::entwurf`]).
 //!
+//! Das Symbol eines Bausteins ([`crate::symbol`]) setzt [`Quelltext::setze_symbol`] als
+//! Ganzes; einzelne Formen ändern [`Quelltext::fuege_form_an`],
+//! [`Quelltext::ersetze_form`], [`Quelltext::entferne_form`], [`Quelltext::reihe_form`]
+//! und [`Quelltext::verschiebe_formen`], den Platz eines Anschlusses
+//! [`Quelltext::setze_platz`]. Umbenennen führt die Plätze und die Platzhalter in Texten
+//! mit.
+//!
 //! Teile verbindet und trennt der Quelltext mit [`Quelltext::verbinde`],
 //! [`Quelltext::verbinde_teile`] und [`Quelltext::trenne`]; ein Teil aus einer anderen
 //! Datei setzt [`Quelltext::fuege_teil_ein`] ein. [`Quelltext::fasse_zusammen`] macht aus
@@ -52,13 +59,16 @@ use crate::lesen::{
     lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
+use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Stelle};
 
 mod entwurf;
 mod lage;
+mod symbol;
 mod teile;
 mod umbau;
 pub use lage::Lagewunsch;
+pub use symbol::Reihung;
 pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
 pub use umbau::{
     Aufgeloest, Bereichsverlust, Umbaufehler, Umbauhindernis, Umbaunamen, Zusammengefasst,
@@ -92,6 +102,9 @@ pub enum Elementart {
     /// Der Abschnitt `bild` einer Ebene von `bild` bis zu seinem `ende`, ohne Namen
     /// ([`crate::bild`]).
     Bild,
+    /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `ende`, ohne
+    /// Namen ([`crate::symbol`]).
+    Symbol,
     /// `nutze` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
@@ -274,6 +287,22 @@ pub enum Aenderungsfehler {
         /// Der Name der Auswahl im Baustein.
         name: String,
     },
+    /// Das Symbol soll einen Platz für etwas bekommen, das kein Anschluss des Bausteins
+    /// ist.
+    KeinAnschluss {
+        /// Der Name.
+        name: String,
+    },
+    /// Das Symbol hat keine Form mit dieser Nummer.
+    KeineForm {
+        /// Die Nummer, ab 0.
+        nummer: usize,
+    },
+    /// Die Form verließe beim Verschieben das Feld des Symbols.
+    AusserhalbFeld {
+        /// Die Nummer der Form.
+        nummer: usize,
+    },
 }
 
 impl fmt::Display for Aenderungsfehler {
@@ -318,6 +347,16 @@ impl fmt::Display for Aenderungsfehler {
             Self::NurGroessen { name } => write!(
                 f,
                 "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden"
+            ),
+            Self::KeinAnschluss { name } => {
+                write!(f, "\"{name}\" ist kein Anschluss des Bausteins")
+            }
+            Self::KeineForm { nummer } => {
+                write!(f, "das Symbol hat keine Form mit der Nummer {nummer}")
+            }
+            Self::AusserhalbFeld { nummer } => write!(
+                f,
+                "die Form {nummer} verließe das Feld des Symbols (-100 bis 100)"
             ),
         }
     }
@@ -368,6 +407,7 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "baustein" => Elementart::Baustein,
         "ende" => Elementart::Ende,
         BILD => Elementart::Bild,
+        SYMBOL => Elementart::Symbol,
         "nutze" => Elementart::Nutze,
         _ => Elementart::Unbekannt,
     }
@@ -383,7 +423,7 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
         Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
-        Elementart::Ende | Elementart::Bild | Elementart::Unbekannt => {
+        Elementart::Ende | Elementart::Bild | Elementart::Symbol | Elementart::Unbekannt => {
             rest.get(..0).unwrap_or_default()
         }
         Elementart::Nutze => rest.trim().trim_matches('"'),
@@ -424,7 +464,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
-        if normalform(wort) == BILD {
+        if matches!(normalform(wort), BILD | SYMBOL) {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
             // Baustein oder zur letzten Zeile mit Inhalt.
             let mut bis = i;
@@ -628,7 +668,7 @@ impl Quelltext {
         if stuecke.iter().filter_map(Stueck::schluessel).any(|s| {
             matches!(
                 s.art,
-                Elementart::Baustein | Elementart::Ende | Elementart::Bild
+                Elementart::Baustein | Elementart::Ende | Elementart::Bild | Elementart::Symbol
             )
         }) {
             return Err(Aenderungsfehler::Bausteinzeile);
@@ -724,7 +764,7 @@ impl Quelltext {
             .filter(|s| {
                 !matches!(
                     s.art,
-                    Elementart::Baustein | Elementart::Ende | Elementart::Bild
+                    Elementart::Baustein | Elementart::Ende | Elementart::Bild | Elementart::Symbol
                 )
             })
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
@@ -831,6 +871,16 @@ impl Quelltext {
         let von = stueck.text.len() - stueck.text.trim_start().len();
         let neu = if anschluss { "anschluss" } else { "groesse" };
         stueck.text.replace_range(von..von + wort.len(), neu);
+        let schluessel = stueck.schluessel().cloned();
+        if !anschluss
+            && let Some(Schluessel {
+                name,
+                baustein: Some(baustein),
+                ..
+            }) = schluessel
+        {
+            self.entferne_platzzeile(&baustein, &name);
+        }
         Ok(())
     }
 
@@ -848,8 +898,10 @@ impl Quelltext {
     }
 
     /// Entfernt das Element an `platz` mit einem Kommentar direkt darüber (ohne Leerzeile
-    /// dazwischen) und mit seiner Zeile im Abschnitt `bild` seiner Ebene. Ein Baustein
-    /// geht mit allem bis zu seinem `ende`. Der Abschnitt `bild` selbst geht als Ganzes.
+    /// dazwischen) und mit seiner Zeile im Abschnitt `bild` seiner Ebene; ein Anschluss
+    /// auch mit seinem Platz im Abschnitt `symbol` (ein Platzhalter `{x}` in einem Text
+    /// bleibt stehen und wird beim Lesen ein Hinweis). Ein Baustein geht mit allem bis zu
+    /// seinem `ende`. Die Abschnitte `bild` und `symbol` selbst gehen als Ganzes.
     ///
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort kein Element steht.
@@ -877,6 +929,9 @@ impl Quelltext {
             .map(|art| (art, schluessel.name.clone(), schluessel.baustein.clone()));
         self.stuecke.drain(von..bis.min(self.stuecke.len()));
         if let Some((art, name, ebene)) = lagezeile {
+            if let (Bildart::Groesse, Some(baustein)) = (art, &ebene) {
+                self.entferne_platzzeile(baustein, &name);
+            }
             self.entferne_lagezeilen(ebene.as_deref(), Some(&[(art, name)]));
         }
         Ok(())
@@ -1064,6 +1119,20 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
             (Some(art), Some((name, _))) => vec![(name.trim(), Bezug::Name(art.elementart()))],
             _ => Vec::new(),
         };
+    }
+    // Zeilen des Abschnitts `symbol`: der Anschluss eines Platzes und die Größen in den
+    // Platzhaltern eines Texts.
+    if kopfart(erstes_wort(kopf).0) == Elementart::Symbol {
+        if wort == ANSCHLUSS {
+            return match rest.split_once(':') {
+                Some((name, _)) => vec![(name.trim(), Bezug::Name(Elementart::Groesse))],
+                None => Vec::new(),
+            };
+        }
+        return platzhalter_der_zeile(inhalt)
+            .into_iter()
+            .map(|name| (name, Bezug::Groessen))
+            .collect();
     }
     // Zeilen unter einem Kopf.
     if !std::ptr::eq(inhalt, kopf) && !normalform(kopf).is_empty() {

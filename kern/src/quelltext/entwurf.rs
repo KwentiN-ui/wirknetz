@@ -54,9 +54,9 @@ impl Quelltext {
             s.schluessel()
                 .is_some_and(|k| k.art == art && k.baustein == baustein)
         });
-        let stelle = match (letztes, self.bildplatz(baustein.as_deref()), &gefunden) {
+        let stelle = match (letztes, self.abschnitt(baustein.as_deref()), &gefunden) {
             (Some(letztes), _, _) => letztes + 1,
-            // Vor den Abschnitt und vor die Leerzeile, die ihn vom Rest trennt.
+            // Vor die Abschnitte und die Leerzeile, die sie vom Rest trennt.
             (None, Some(bild), _) => {
                 let davor_leer = bild > 0
                     && self
@@ -184,6 +184,7 @@ impl Quelltext {
             | Elementart::Messung
             | Elementart::Ende
             | Elementart::Bild
+            | Elementart::Symbol
             | Elementart::Nutze
             | Elementart::Unbekannt => return None,
         };

@@ -339,6 +339,25 @@ pub enum Hinweisursache {
         /// Die Größe im Baustein, die kein Anschluss ist.
         groesse: String,
     },
+    /// Eine Zeile `anschluss` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
+    /// des Bausteins ist (oder die es nicht gibt).
+    SymbolOhneAnschluss {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Ein zweiter Platz im Abschnitt `symbol` für denselben Anschluss; der erste gilt.
+    SymbolDoppelt {
+        /// Der Name, wie er dasteht.
+        name: String,
+        /// Der erste Platz.
+        erster: Stelle,
+    },
+    /// Ein Platzhalter `{name}` in einem Text des Symbols nennt keine Größe des
+    /// Bausteins; die Oberfläche zeigt ihn, wie er dasteht.
+    SymbolOhneGroesse {
+        /// Der Name im Platzhalter.
+        name: String,
+    },
 }
 
 /// Ein Hinweis zu einer Stelle des Texts: etwas, das der Nutzer wissen sollte, das aber
@@ -371,6 +390,19 @@ impl fmt::Display for Hinweisursache {
             } => write!(
                 f,
                 "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\", der Anschlüsse hat"
+            ),
+            Self::SymbolOhneAnschluss { name } => write!(
+                f,
+                "das Symbol nennt einen Platz für \"{name}\", das kein Anschluss des Bausteins ist"
+            ),
+            Self::SymbolDoppelt { name, erster } => write!(
+                f,
+                "das Symbol nennt den Platz von \"{name}\" schon in Zeile {}; der erste gilt",
+                erster.zeile
+            ),
+            Self::SymbolOhneGroesse { name } => write!(
+                f,
+                "der Platzhalter \"{{{name}}}\" nennt keine Größe des Bausteins"
             ),
         }
     }

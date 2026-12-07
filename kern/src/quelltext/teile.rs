@@ -568,7 +568,7 @@ impl Quelltext {
                 return false;
             };
             if k.baustein != bereich
-                || k.art == Elementart::Bild
+                || matches!(k.art, Elementart::Bild | Elementart::Symbol)
                 || (k.art == Elementart::Groesse && k.name == name)
             {
                 return false;
