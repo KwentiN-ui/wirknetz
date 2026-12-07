@@ -30,7 +30,7 @@ use crate::ausdruck::ist_kombinierend;
 use crate::bild::BILD;
 use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
-use crate::symbol::{ANSCHLUSS, SYMBOL};
+use crate::symbol::{ANSCHLUSS, GEFUELLT, SYMBOL};
 use crate::textstelle::{Datei, Textort, Textspanne};
 
 /// Einrückung einer Ebene.
@@ -254,6 +254,13 @@ impl Quelltext {
                 let Some(&letztes) = dahinter.last() else {
                     continue;
                 };
+                // Über einen Abschnitt mit Lesefehler (etwa einen zweiten derselben Art)
+                // wandert nichts: Die Abschnitte tauschten sonst ihren Platz.
+                if dahinter.iter().any(|i| {
+                    matches!(art(*i), Some(Elementart::Bild | Elementart::Symbol)) && !heil(*i)
+                }) {
+                    continue;
+                }
                 if bild_am_ende && dahinter.len() == 1 {
                     continue;
                 }
@@ -677,7 +684,11 @@ fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'
                 Some(stelle) => rest.split_at(stelle),
                 None => (rest, ""),
             };
-            let zahlen = eintraege(zahlen).join(", ");
+            let mut zahlen = eintraege(zahlen).join(", ");
+            // Beide Schreibweisen werden gelesen, geschrieben wird `gefuellt`.
+            if let Some(davor) = zahlen.strip_suffix("gefüllt") {
+                zahlen = format!("{davor}{GEFUELLT}");
+            }
             let rest = match (zahlen.is_empty(), text.is_empty()) {
                 (_, true) => zahlen,
                 (true, false) => text.to_owned(),

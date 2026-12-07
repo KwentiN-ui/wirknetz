@@ -808,3 +808,52 @@ fn zeit_lesen_und_form_ersetzen() {
         assert!(ersetzen < lesen_ohne, "{ersetzen:?} gegen {lesen_ohne:?}");
     }
 }
+
+#[test]
+fn zwei_abschnitte_bleiben_wo_sie_sind() {
+    // Der zweite Abschnitt ist ein Lesefehler; der Formatierer verschiebt keinen Inhalt.
+    for (wort, erste, zweite) in [
+        ("symbol", "rechteck -100, -60, 100, 60", "ellipse 0,0,5,5"),
+        ("bild", "groesse a: 0, 0", "groesse a: 5,5"),
+    ] {
+        let text = format!(
+            "baustein B\n    anschluss a  [1]\n    {wort}\n        {erste}\n    ende\n    {wort}\n        {zweite}\n    ende\nende\n"
+        );
+        let q = Quelltext::lies(&text);
+        assert_eq!(q.formatiert().text, text, "{wort}");
+    }
+    // Symbol vor einem zweiten, fehlerhaften Abschnitt `bild`: Auch hier wandert nichts.
+    let text = "baustein B\n    anschluss a  [1]\n    bild\n        groesse a: 0, 0\n    ende\n    symbol\n        linie 0, 0, 1, 1\n    ende\n    bild\n        groesse a: 1, 1\n    ende\nende\n";
+    let formatiert = Quelltext::lies(text).formatiert().text;
+    assert!(formatiert.find("linie").unwrap() < formatiert.find("a: 1, 1").unwrap());
+    assert!(formatiert.find("a: 0, 0").unwrap() < formatiert.find("linie").unwrap());
+
+    // Die Befehle treffen den ersten Abschnitt, den auch der Leser nimmt.
+    let text = "baustein B\n    anschluss a  [1]\n    symbol\n        rechteck -100, -60, 100, 60\n    ende\n    symbol\n        ellipse 0, 0, 5, 5\n    ende\nende\n";
+    let mut q = Quelltext::lies(text);
+    assert_eq!(
+        q.symbol_von("B"),
+        q.finde(Elementart::Symbol, "", Some("B"))
+    );
+    let linie = Form::Linie {
+        punkte: Punkte::neu([p(0, 0), p(1, 1)], Vec::new()),
+    };
+    assert_eq!(q.fuege_form_an("B", &linie), Ok(1));
+    assert_eq!(
+        q.schreibe(),
+        text.replace("60\n    ende", "60\n        linie    0, 0, 1, 1\n    ende")
+    );
+    q.setze_symbol("B", &[linie], &[]).unwrap();
+    assert_eq!(
+        q.schreibe(),
+        "baustein B\n    anschluss a  [1]\n    symbol\n        linie 0, 0, 1, 1\n    ende\n    symbol\n        ellipse 0, 0, 5, 5\n    ende\nende\n"
+    );
+
+    // `gefüllt` wird gelesen und vom Formatierer als `gefuellt` geschrieben.
+    let text = "baustein B\n    symbol\n        rechteck 0, 0, 1, 1 gefüllt\n    ende\nende\n";
+    heil(text);
+    assert_eq!(
+        Quelltext::lies(text).formatiert().text,
+        text.replace("gefüllt", "gefuellt")
+    );
+}
