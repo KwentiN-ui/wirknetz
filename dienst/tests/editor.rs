@@ -65,10 +65,27 @@ fn groesse_anlegen_als_korrektur() {
     assert_eq!(anlegen.zeile, 3);
 }
 
+/// Kern M25: Ein Zeilenname, der Anführungszeichen braucht, hat eine Schnellkorrektur.
+#[test]
+fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
+    let (b, datei) = bestand();
+    let k = b.editor_korrekturen(&PruefAnfrage {
+        datei,
+        text: "groesse C [N] \"Tragzahl\"\n\nkatalog Lager: C\n    6204: 12700\n    L6206: 20300\n"
+            .into(),
+    });
+    let titel: Vec<&str> = k.iter().map(|k| k.titel.as_str()).collect();
+    let k = k
+        .iter()
+        .find(|k| k.titel.contains("Anführungszeichen"))
+        .unwrap_or_else(|| panic!("{titel:?}"));
+    assert!(k.text.contains("    \"6204\": 12700"), "{}", k.text);
+}
+
 /// A3 (Scheibe 6): Die Korrektur „in Anführungszeichen setzen“ des Kerns kommt im Editor
 /// als Klick an, an der Katalogzeile wie an einer Stelle, die die Zeile nennt.
 #[test]
-fn zeilenname_in_anfuehrungszeichen_als_korrektur() {
+fn zeilenname_in_anfuehrungszeichen_auch_wo_er_genannt_ist() {
     let text = "groesse C [N] \"Tragzahl\"\nkatalog Lager: C\n    6204: 13500\n    \"6205\": 14800\npunkt E: Lager = 6205\n";
     let datei = DateiPfad::neu("lager.wn").unwrap();
     let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);

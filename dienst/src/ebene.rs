@@ -1892,7 +1892,12 @@ fn bauzustand(
             protokoll::Bauhinweisart::GroesseOhneVerwendung => {
                 z.ohne_verwendung.push(name.to_owned());
             }
-            protokoll::Bauhinweisart::GroesseInEinemBlock { block } => {
+            protokoll::Bauhinweisart::GroesseInEinemBlock {
+                katalog: Some(k), ..
+            } => {
+                z.nur_aus_katalog.push((name.to_owned(), k.clone()));
+            }
+            protokoll::Bauhinweisart::GroesseInEinemBlock { block, .. } => {
                 z.in_einem_block.push((name.to_owned(), block.clone()));
             }
             protokoll::Bauhinweisart::BausteinOhneVerwendung => {}

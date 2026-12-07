@@ -829,16 +829,28 @@ impl Weg {
     }
 }
 
-/// Setzt den Fokus auf das erste Element zu `selektor`.
+/// Setzt den Fokus auf das erste Element zu `selektor`; ein Eingabefeld wird markiert,
+/// damit Tippen den Wert ersetzt (B1).
 fn fokus_selektor(selektor: &str) {
     use web_sys::wasm_bindgen::JsCast as _;
-    if let Some(e) = web_sys::window()
+    let Some(e) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.query_selector(selektor).ok().flatten())
-        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = e.focus();
+    else {
+        return;
+    };
+    if let Some(feld) = e.dyn_ref::<web_sys::HtmlInputElement>() {
+        let _ = feld.focus();
+        feld.select();
+    } else if let Some(h) = e.dyn_ref::<web_sys::HtmlElement>() {
+        let _ = h.focus();
     }
+}
+
+/// Ein Katalogwert als Text für eine neue Zeile: voll, mit Punkt; ohne Wert `1`.
+fn volle_zahl(w: Option<f64>) -> String {
+    w.filter(|w| w.is_finite())
+        .map_or_else(|| "1".to_owned(), |w| w.to_string())
 }
 
 /// Setzt den Fokus auf das Gitter, damit Strg+Z nach einem Knopf wirkt.
@@ -1246,9 +1258,9 @@ fn Katalogtabelle(
             let zn = zeile.clone();
             let zn2 = zeile.clone();
             let zn3 = zeile.clone();
-            let vorlage: Vec<String> = spalten_text
-                .iter()
-                .map(|s| s.get(i).map_or_else(|| "1".to_owned(), |t| ohne_nullen(t)))
+            // B4: die Werte ungekürzt, nicht so, wie die Tabelle sie zeigt.
+            let vorlage: Vec<String> = (0..n_spalten)
+                .map(|j| volle_zahl(z.1.get(j).copied()))
                 .collect();
             let kn2 = name.clone();
             let frage_entfernen = frage_entfernen.clone();
@@ -1358,9 +1370,8 @@ fn Katalogtabelle(
     // Unter der Tabelle: Zeile am Ende, Spalte dazu, Rückfrage vor dem Entfernen.
     let fuss = bearbeiten.map(|_| {
         let (k1, k2, k3, k4) = (name.clone(), name.clone(), name.clone(), name.clone());
-        let letzte: Vec<String> = spalten_text
-            .iter()
-            .map(|s| s.last().map_or_else(|| "1".to_owned(), |t| ohne_nullen(t)))
+        let letzte: Vec<String> = (0..n_spalten)
+            .map(|j| volle_zahl(zeilen.last().and_then(|z| z.1.get(j).copied())))
             .collect();
         let n_zeilen = anzahl;
         let liste_id = format!("wn-groessen-{name}");

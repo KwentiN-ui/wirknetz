@@ -264,6 +264,9 @@ pub enum Bauhinweisart {
     GroesseInEinemBlock {
         /// Der Block.
         block: String,
+        /// Ist der Block eine Katalogspalte: der Katalog.
+        #[serde(default)]
+        katalog: Option<String>,
     },
     /// Kein Teil setzt den Baustein ein.
     BausteinOhneVerwendung,

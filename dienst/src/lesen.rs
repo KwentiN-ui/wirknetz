@@ -113,7 +113,7 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
             satz: gelesenes
                 .and_then(|m| bausatz(m, &h.ursache))
                 .unwrap_or_else(|| h.ursache.to_string()),
-            bau: bauhinweis(&h.ursache),
+            bau: bauhinweis(gelesenes, &h.ursache),
         }
     }));
     let modell = gelesen
@@ -195,14 +195,7 @@ fn bausatz(m: &wirknetz_kern::Modell, u: &wirknetz_kern::bild::Hinweisursache) -
             baustein,
         } => {
             let w = wort(m, baustein.as_deref(), groesse);
-            let katalog = match baustein {
-                None => katalog_der_spalte(m, block),
-                Some(b) => m
-                    .baustein_id(b)
-                    .and_then(|id| m.baustein(id))
-                    .and_then(|b| katalog_der_spalte(b.beschreibung(), block)),
-            };
-            Some(match katalog {
+            Some(match katalog_von(m, baustein.as_deref(), block) {
                 Some(k) => format!(
                     "{w} kommt nur aus dem Katalog {k} und steht sonst nirgends (Eingang oder Ergebnis)"
                 ),
@@ -238,6 +231,17 @@ fn wort(m: &wirknetz_kern::Modell, baustein: Option<&str>, groesse: &str) -> Str
     }
 }
 
+/// Der Katalog, wenn `block` (auf der Ebene `baustein`) eine Katalogspalte ist.
+fn katalog_von(m: &wirknetz_kern::Modell, baustein: Option<&str>, block: &str) -> Option<String> {
+    match baustein {
+        None => katalog_der_spalte(m, block),
+        Some(b) => m
+            .baustein_id(b)
+            .and_then(|id| m.baustein(id))
+            .and_then(|b| katalog_der_spalte(b.beschreibung(), block)),
+    }
+}
+
 /// Der Name des Katalogs, wenn `block` eine seiner Spalten ist.
 fn katalog_der_spalte<E: wirknetz_kern::Ebene>(
     m: &wirknetz_kern::Modell<E>,
@@ -251,7 +255,10 @@ fn katalog_der_spalte<E: wirknetz_kern::Ebene>(
     })
 }
 
-fn bauhinweis(u: &wirknetz_kern::bild::Hinweisursache) -> Option<protokoll::Bauhinweis> {
+fn bauhinweis(
+    m: Option<&wirknetz_kern::Modell>,
+    u: &wirknetz_kern::bild::Hinweisursache,
+) -> Option<protokoll::Bauhinweis> {
     use protokoll::{Bauhinweis, Bauhinweisart};
     use wirknetz_kern::bild::Hinweisursache as H;
     match u {
@@ -269,6 +276,7 @@ fn bauhinweis(u: &wirknetz_kern::bild::Hinweisursache) -> Option<protokoll::Bauh
             baustein: baustein.clone(),
             art: Bauhinweisart::GroesseInEinemBlock {
                 block: block.clone(),
+                katalog: m.and_then(|m| katalog_von(m, baustein.as_deref(), block)),
             },
         }),
         H::BausteinOhneVerwendung { baustein } => Some(Bauhinweis {
