@@ -11,6 +11,9 @@
 // aus dem Modell folgt, abgesetzt; widerspricht er, steht der Wert des Modells darunter.
 // P5: In Fragen zeigt die Katalogtabelle je Zeile die gesuchten Größen und färbt verletzte
 // Nachweise. P6: Aus Bauen heißt der Knopf „in Fragen wählen“ und nimmt den ersten Punkt mit.
+// B: Im Gitter eine Katalogzelle ändern, eine Zeile anlegen, umbenennen, entfernen (mit
+// Rückfrage, wer sie wählt), Strg+Z holt sie zurück; eine Spalte entfernen; eine einfache
+// Auswahl anlegen.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -114,6 +117,58 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await p.waitForURL(/\/modell\/schraube5/, { timeout: 8000 });
   await p.waitForFunction(() => /bekannt=F/.test(location.search), null, { timeout: 10000 });
   pruefe(/wahl=Klasse(%3A|:)K10_9/.test(p.url()), `Adresse: ${p.url()}`);
+
+  schritt = 'B Kataloge im Gitter bearbeiten';
+  const lies = () => fs.readFileSync(path.join(ordner, 'schraube5.wn'), 'utf8');
+  async function warteDatei(bed, was, ms = 8000) {
+    const ende = Date.now() + ms;
+    while (Date.now() < ende) {
+      if (bed(lies())) return;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    pruefe(false, `${was}\n--- schraube5.wn ---\n${lies()}`);
+  }
+  async function ruhig() {
+    await p.waitForFunction(() => !document.querySelector('.werkzeug-stand.sichtbar'), null, { timeout: 8000 });
+    await p.waitForTimeout(400);
+  }
+  await p.goto(`${basis}/datei/schraube5.wn?ansicht=punkte`, { waitUntil: 'networkidle' });
+  const gw = () => p.locator('[data-gitter-katalog="Gewinde"]');
+  await gw().locator('[data-katalog-zelle="M8|1"]').waitFor({ timeout: 15000 });
+  pruefe(!(await gw().locator('summary').textContent()).includes('nur lesen'), 'Überschrift ohne „nur lesen“');
+  await gw().locator('[data-katalog-zelle="M8|1"]').fill('36,7');
+  await gw().locator('[data-katalog-zelle="M8|1"]').press('Enter');
+  await warteDatei(t => /M8: 8, 36\.7\b/.test(t), 'Zelle geändert');
+  await ruhig();
+  await gw().locator('tr[data-katalog-zeile="M10"] [data-katalog-knopf="zeile-darunter"]').click();
+  await warteDatei(t => /M10: 10, 58\.0?, 1\.5\n\s+Neu: 10, 58,\s+1\.5/.test(t), 'Zeile darunter');
+  await ruhig();
+  await gw().locator('tr[data-katalog-zeile="Neu"] th code').dblclick();
+  await p.locator('[data-katalog-umbenennen]').fill('M11');
+  await p.locator('[data-katalog-umbenennen]').press('Enter');
+  await warteDatei(t => /\n\s+M11: 10/.test(t), 'umbenannt');
+  await ruhig();
+  await bild(p, '05_katalog_bearbeitet');
+  await gw().locator('tr[data-katalog-zeile="M10"] [data-katalog-knopf="zeile-entfernen"]').click();
+  const rueck = p.locator('[data-katalog-rueckfrage]');
+  await rueck.waitFor({ timeout: 8000 });
+  pruefe((await rueck.textContent()).includes('Punkt Entwurf verliert seine Wahl.'), `Rückfrage: ${await rueck.textContent()}`);
+  await bild(p, '06_rueckfrage');
+  await p.locator('[data-katalog-knopf="entfernen-ja"]').click();
+  await warteDatei(t => !/\n\s+M10:/.test(t) && !/Gewinde = M10/.test(t), 'Zeile entfernt, Wahl weg');
+  await ruhig();
+  await p.locator('[data-gitter]').focus();
+  await p.keyboard.press('Control+z');
+  await warteDatei(t => /\n\s+M10:/.test(t) && /Gewinde = M10/.test(t), 'Strg+Z holt die Zeile zurück');
+  await ruhig();
+  await gw().locator('th:has(code:text-is("P")) [data-katalog-knopf="spalte-entfernen"]').click();
+  await warteDatei(t => /katalog Gewinde: d, A_s\n/.test(t), 'Spalte entfernt');
+  await ruhig();
+  await p.locator('[data-katalog-knopf="neu"]').click();
+  await p.locator('[data-katalog-neu-name]').fill('Farbe');
+  await p.locator('[data-katalog-knopf="neu-anlegen"]').click();
+  await warteDatei(t => /auswahl Farbe: A, B/.test(t), 'Auswahl angelegt');
+  await p.locator('[data-gitter-katalog="Farbe"]').waitFor({ timeout: 8000 });
 
   schritt = 'G7 Folge und Widerspruch im Gitter';
   await p.goto(`${basis}/datei/spannung5.wn?ansicht=punkte`, { waitUntil: 'networkidle' });

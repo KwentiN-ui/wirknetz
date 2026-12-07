@@ -659,13 +659,24 @@ fn Gittertabelle(
         view! { <p class="rest" data-gitter-leer>"Das Modell hat noch keinen Punkt. „+ Punkt“ legt einen an, oder in einer Frage „als Punkt speichern“."</p> }
     });
     let hinweis_stand = crate::antwort::letzter_guter_stand(&gitter.rechenstand);
+    let groessen: std::sync::Arc<Vec<String>> = std::sync::Arc::new(
+        gitter
+            .zeilen
+            .iter()
+            .filter_map(|z| match &z.art {
+                Gitterart::Groesse(g) if z.gruppe.is_empty() => Some(g.name.to_string()),
+                _ => None,
+            })
+            .collect(),
+    );
     let kataloge = gitter
         .kataloge
         .iter()
         .cloned()
         .map(|katalog| {
             let erster_punkt = gitter.punkte.first().map(|p| p.name.to_string());
-            view! { <Katalogtabelle katalog datei erster_punkt/> }
+            let groessen = groessen.clone();
+            view! { <Katalogtabelle katalog datei erster_punkt groessen/> }
         })
         .collect_view();
     view! {
@@ -680,6 +691,39 @@ fn Gittertabelle(
         </div>
         {hinweis_weitere}
         {kataloge}
+        {bearbeiten.map(|b| {
+            let name = RwSignal::new(String::new());
+            let spalten = RwSignal::new(String::new());
+            let offen = RwSignal::new(false);
+            let anlegen = move || {
+                let liste: Vec<String> = spalten
+                    .get_untracked()
+                    .split([',', ' '])
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
+                let text = if liste.is_empty() { "Auswahl angelegt (Strg+Z holt es zurück)" } else { "Katalog angelegt (Strg+Z holt es zurück)" };
+                b.fuehre_in(datei.get_untracked(), Befehl::Katalog(protokoll::Katalogaenderung::Neu { name: name.get_untracked().trim().to_owned(), spalten: liste }), text);
+                offen.set(false);
+                name.set(String::new());
+                spalten.set(String::new());
+            };
+            view! {
+                <div class="katalog-neu">
+                    <Show when=move || offen.get() fallback=move || view! {
+                        <button type="button" data-katalog-knopf="neu" title="Einen Katalog (Tabelle mit Spalten) oder eine einfache Auswahl anlegen" on:click=move |_| offen.set(true)>"+ Katalog oder Auswahl"</button>
+                    }>
+                        <form on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen(); }>
+                            <input type="text" data-katalog-neu-name placeholder="Name (leer: Katalog)" autofocus prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
+                            <input type="text" data-katalog-neu-spalten placeholder="Spalten: Größen mit Komma; leer: einfache Auswahl" prop:value=move || spalten.get() on:input=move |ev| spalten.set(event_target_value(&ev))/>
+                            <button type="submit" data-katalog-knopf="neu-anlegen">"anlegen"</button>
+                            <button type="button" on:click=move |_| offen.set(false)>"abbrechen"</button>
+                        </form>
+                    </Show>
+                </div>
+            }
+        })}
         </div>
     }
 }
@@ -731,20 +775,100 @@ fn Katalogtabelle(
     datei: Memo<DateiPfad>,
     /// Der erste Punkt: Aus Bauen in eine leere Frage nimmt die Wahl seine Eingänge mit.
     erster_punkt: Option<String>,
+    /// Die Größen des Modells, für eine neue Spalte.
+    groessen: std::sync::Arc<Vec<String>>,
 ) -> impl IntoView {
     let abfrage = use_query_map();
     let navigate = StoredValue::new(use_navigate());
     let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
     let vorwahl = use_context::<crate::werkbank::Vorwahlstand>();
     let name = katalog.auswahl.name.to_string();
-    let Some(tabelle) = katalog.auswahl.katalog else {
-        return ().into_any();
+    // Teil B: Bearbeiten nur auf der obersten Ebene der Datei.
+    let bearbeiten = use_context::<Bearbeiten>().filter(|_| katalog.bearbeitbar);
+    let ist_katalog = katalog.auswahl.katalog.is_some();
+    let (spaltennamen, zeilen): (Vec<String>, Vec<(String, Vec<f64>)>) =
+        match &katalog.auswahl.katalog {
+            Some(t) => (
+                t.spalten.iter().map(ToString::to_string).collect(),
+                t.zeilen
+                    .eintraege()
+                    .iter()
+                    .map(|z| (z.name.to_string(), z.werte.clone()))
+                    .collect(),
+            ),
+            None => (
+                Vec::new(),
+                katalog
+                    .auswahl
+                    .zeilen
+                    .eintraege()
+                    .iter()
+                    .map(|z| (z.to_string(), Vec::new()))
+                    .collect(),
+            ),
+        };
+    let stellen = std::sync::Arc::new(katalog.stellen.clone());
+    let befehl = move |a: protokoll::Katalogaenderung, text: &str| {
+        if let Some(b) = bearbeiten {
+            b.fuehre_in(datei.get_untracked(), Befehl::Katalog(a), text);
+        }
+    };
+    // In den Code springen: Zeile `n` der Datei.
+    let zum_code = move |n: usize| {
+        let mut q = abfrage.get_untracked();
+        q.insert("ansicht", "code".to_owned());
+        q.insert("zeile", n.to_string());
+        let ziel = vorwahl.map_or_else(
+            || crate::werkbank::datei_adresse(&datei.get_untracked(), &q),
+            |v| v.adresse(&datei.get_untracked(), &q),
+        );
+        navigate.with_value(|nav| {
+            nav(
+                &ziel,
+                NavigateOptions {
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
+        });
+    };
+    // Rückfrage vor dem Entfernen einer Zeile: was sie nach sich zieht (Vorschau des Kerns).
+    let entfernen_frage = RwSignal::new(None::<(String, Result<String, String>)>);
+    let umbenennen = RwSignal::new(None::<String>);
+    let neue_spalte = RwSignal::new(String::new());
+    let katalogname = name.clone();
+    let frage_entfernen = move |zeile: String| {
+        let werkstand = use_context::<Werkstand>();
+        let Some(w) = werkstand else {
+            return;
+        };
+        let anfrage = protokoll::BefehlAnfrage {
+            datei: datei.get_untracked(),
+            ebene: protokoll::Ebenenwahl::Oberste,
+            stand: w.stand.get_untracked(),
+            befehl: Befehl::Katalog(protokoll::Katalogaenderung::ZeileEntfernen {
+                katalog: katalogname.clone(),
+                zeile: zeile.clone(),
+            }),
+            nur_vorschau: true,
+        };
+        leptos::task::spawn_local(async move {
+            let antwort = match api::bild_befehl(anfrage).await {
+                Ok(Ok(protokoll::Befehlsergebnis::Vorschau { hinweis, .. })) => Ok(hinweis),
+                Ok(Ok(protokoll::Befehlsergebnis::Abgelehnt { grund, .. })) => Err(grund),
+                Ok(Ok(_)) => Err("Das geht gerade nicht; bitte noch einmal.".to_owned()),
+                Ok(Err(f)) => Err(f.to_string()),
+                Err(f) => Err(f.to_string()),
+            };
+            let _ = entfernen_frage.try_set(Some((zeile, antwort)));
+        });
     };
     // P5: Steht in Fragen eine Frage, rechnet die Tabelle sie je Zeile (nur aufgeklappt);
     // bis die neuen Zahlen da sind, stehen die alten grau.
     let ergebnis = Zeilenergebnis(RwSignal::new(None));
     let ergebnis_rechnet = RwSignal::new(false);
     let ergebnis_offen = RwSignal::new(true);
+    let ergebnis_fehler = RwSignal::new(None::<String>);
     {
         let werkstand = use_context::<Werkstand>();
         let auswahl = katalog.auswahl.name.clone();
@@ -757,6 +881,7 @@ fn Katalogtabelle(
             (in_fragen && f.sucht_etwas()).then_some(f)
         });
         let auswahl = katalog.auswahl.name.clone();
+        let erste_zeile = zeilen.first().map(|z| z.0.clone());
         let auftrag = StoredValue::new(0_u32);
         Effect::new(move |_| {
             let f = schluessel.get();
@@ -767,6 +892,7 @@ fn Katalogtabelle(
             auftrag.update_value(|a| *a += 1);
             let Some(mut f) = f.filter(|_| offen) else {
                 ergebnis.0.set(None);
+                ergebnis_fehler.set(None);
                 ergebnis_rechnet.set(false);
                 return;
             };
@@ -778,6 +904,12 @@ fn Katalogtabelle(
                     .find(|w| w.auswahl == auswahl)
             }) {
                 f.waehle(w);
+            } else if let Some(z) = erste_zeile.clone() {
+                // Ohne Wahl beginnt der Verlauf bei der ersten Zeile (E5).
+                f.waehle(protokoll::Wahl {
+                    auswahl: auswahl.clone(),
+                    zeile: protokoll::ZeilenName::neu(&z),
+                });
             }
             let nr = auftrag.get_value();
             ergebnis_rechnet.set(true);
@@ -789,14 +921,34 @@ fn Katalogtabelle(
                 if auftrag.try_get_value() != Some(nr) {
                     return;
                 }
-                let _ = ergebnis.0.try_set(match antwort {
-                    Ok(Ok(a)) => Some(a),
-                    _ => None,
-                });
+                let (a, fehler) = match antwort {
+                    Ok(Ok(a)) => (Some(a), None),
+                    Ok(Err(f)) => (None, Some(f.to_string())),
+                    Err(f) => (None, Some(f.to_string())),
+                };
+                let _ = ergebnis.0.try_set(a);
+                let _ = ergebnis_fehler.try_set(fehler);
                 let _ = ergebnis_rechnet.try_set(false);
             });
         });
     }
+    // E6: die erste Zeile, die alle Nachweise hält (Kataloge stehen meist der Größe nach).
+    let erste_haltende = Memo::new(move |_| {
+        ergebnis.0.with(|e| {
+            let e = e.as_ref()?;
+            if e.nachweise.is_empty() {
+                return None;
+            }
+            e.punkte
+                .iter()
+                .find(|p| {
+                    p.stand
+                        .as_ref()
+                        .is_ok_and(|s| s.nachweise.iter().all(|n| n.erfuellt() == Some(true)))
+                })
+                .map(|p| p.zeile.to_string())
+        })
+    });
     // Gewählt ist die Zeile, die die Frage in der Adresse nennt.
     let gewaehlt = {
         let name = name.clone();
@@ -812,30 +964,40 @@ fn Katalogtabelle(
             })
         })
     };
+    let n_spalten = spaltennamen.len();
     let kopf = katalog
         .spalten
         .iter()
-        .zip(&tabelle.spalten)
+        .zip(&spaltennamen)
         .map(|(info, g)| {
+            let g2 = g.clone();
+            let kn = name.clone();
             let (beschreibung, einheit) = info.as_ref().map_or((String::new(), String::new()), |i| {
                 (i.beschreibung.clone(), crate::format::einheit_schoen(&i.einheit))
             });
             view! {
                 <th class="gitter-katalog-spalte">
                     <span class="gitter-beschreibung">{beschreibung}</span>
-                    " "<code>{g.to_string()}</code>
+                    " "<code>{g.clone()}</code>
                     {(!einheit.is_empty()).then(|| view! { <span class="gitter-einheit">{format!(" [{einheit}]")}</span> })}
+                    {(bearbeiten.is_some() && n_spalten > 1).then(|| {
+                        let g2 = g2.clone();
+                        let kn = kn.clone();
+                        view! {
+                            <button type="button" class="leise entfernen" data-katalog-knopf="spalte-entfernen" title=format!("Spalte {g2} entfernen (Strg+Z holt sie zurück)")
+                                on:click=move |_| befehl(protokoll::Katalogaenderung::SpalteEntfernen { katalog: kn.clone(), groesse: g2.clone() }, "Spalte entfernt (Strg+Z holt sie zurück)")>"×"</button>
+                        }
+                    })}
                 </th>
             }
         })
         .collect_view();
     // Je Spalte einheitlich geschrieben.
-    let zeilen = tabelle.zeilen.eintraege().to_vec();
-    let spalten_text: Vec<Vec<String>> = (0..tabelle.spalten.len())
+    let spalten_text: Vec<Vec<String>> = (0..n_spalten)
         .map(|j| {
             let werte: Vec<(f64, Option<f64>)> = zeilen
                 .iter()
-                .map(|z| (z.werte.get(j).copied().unwrap_or(f64::NAN), None))
+                .map(|z| (z.1.get(j).copied().unwrap_or(f64::NAN), None))
                 .collect();
             crate::format::spalte(&werte)
         })
@@ -844,12 +1006,103 @@ fn Katalogtabelle(
         .iter()
         .enumerate()
         .map(|(i, z)| {
-            let zeile = z.name.to_string();
+            let zeile = z.0.clone();
+            let ort = stellen.get(i).cloned();
             let werte = spalten_text
                 .iter()
-                .map(|s| view! { <td class="gitter-katalog-wert">{s.get(i).map(|t| anzeige(&ohne_nullen(t))).unwrap_or_default()}</td> })
+                .enumerate()
+                .map(|(j, s)| {
+                    let text = s.get(i).map(|t| anzeige(&ohne_nullen(t))).unwrap_or_default();
+                    let sprung = ort.as_ref().and_then(|o| o.werte.get(j)).map(|w| w.0);
+                    let titel = sprung.map(|n| format!("Zeile {n} im Code; Doppelklick springt dorthin")).unwrap_or_default();
+                    match bearbeiten {
+                        Some(_) => {
+                            let (kn, zn, sn, alt) = (name.clone(), zeile.clone(), spaltennamen.get(j).cloned().unwrap_or_default(), text.clone());
+                            view! {
+                                <td class="gitter-katalog-wert">
+                                    <input type="text" class="gitter-wert" data-katalog-zelle=format!("{zeile}|{j}") title=titel prop:value=text.clone()
+                                        on:change=move |ev| {
+                                            let neu = event_target_value(&ev).trim().to_owned();
+                                            if neu.is_empty() || neu == alt {
+                                                return;
+                                            }
+                                            befehl(protokoll::Katalogaenderung::Zelle { katalog: kn.clone(), zeile: zn.clone(), spalte: sn.clone(), wert: neu }, "Wert gesetzt (Strg+Z holt ihn zurück)");
+                                        }
+                                        on:keydown=move |ev| {
+                                            if ev.key() == "Enter" {
+                                                use web_sys::wasm_bindgen::JsCast as _;
+                                                if let Some(e) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
+                                                    let _ = e.blur();
+                                                }
+                                            }
+                                        }
+                                        on:dblclick=move |_| { if let Some(n) = sprung { zum_code(n); } }/>
+                                </td>
+                            }.into_any()
+                        }
+                        None => view! {
+                            <td class="gitter-katalog-wert" title=titel on:dblclick=move |_| { if let Some(n) = sprung { zum_code(n); } }>{text}</td>
+                        }.into_any(),
+                    }
+                })
                 .collect_view();
+            let name_zeile = ort.as_ref().map(|o| o.name.0);
+            let kn = name.clone();
+            let zn = zeile.clone();
+            let zn2 = zeile.clone();
+            let zn3 = zeile.clone();
+            let vorlage: Vec<String> = spalten_text
+                .iter()
+                .map(|s| s.get(i).map_or_else(|| "1".to_owned(), |t| ohne_nullen(t)))
+                .collect();
+            let kn2 = name.clone();
+            let frage_entfernen = frage_entfernen.clone();
+            let namenszelle = move || {
+                if umbenennen.get().as_deref() == Some(zn.as_str()) {
+                    let (alt, kn) = (zn.clone(), kn.clone());
+                    view! {
+                        <input type="text" class="gitter-umbenennen" data-katalog-umbenennen value=alt.clone() autofocus
+                            on:keydown=move |ev| match ev.key().as_str() {
+                                "Enter" => {
+                                    let neu = event_target_value(&ev).trim().to_owned();
+                                    umbenennen.set(None);
+                                    if !neu.is_empty() && neu != alt {
+                                        befehl(protokoll::Katalogaenderung::ZeileUmbenennen { katalog: kn.clone(), zeile: alt.clone(), neu }, "Zeile umbenannt, überall, wo sie genannt ist (Strg+Z holt es zurück)");
+                                    }
+                                }
+                                "Escape" => umbenennen.set(None),
+                                _ => {}
+                            }
+                            on:blur=move |_| { let _ = umbenennen.try_set(None); }/>
+                    }.into_any()
+                } else {
+                    let z = zn.clone();
+                    let titel = if bearbeiten.is_some() { "Doppelklick benennt um; Strg+Doppelklick springt in den Code" } else { "Doppelklick springt in den Code" };
+                    view! {
+                        <code title=titel on:dblclick=move |ev| {
+                            if bearbeiten.is_some() && !(ev.ctrl_key() || ev.meta_key()) {
+                                umbenennen.set(Some(z.clone()));
+                            } else if let Some(n) = name_zeile {
+                                zum_code(n);
+                            }
+                        }>{zn.clone()}</code>
+                    }.into_any()
+                }
+            };
+            let zeilenknoepfe = bearbeiten.map(|_| {
+                let (kn, zn) = (kn2.clone(), zn2.clone());
+                let vorlage = vorlage.clone();
+                let frage_entfernen = frage_entfernen.clone();
+                let zn3 = zn3.clone();
+                view! {
+                    <button type="button" class="leise" data-katalog-knopf="zeile-darunter" title="Neue Zeile darunter, mit den Werten dieser Zeile"
+                        on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: kn.clone(), name: String::new(), werte: vorlage.clone(), nach: Some(zn.clone()) }, "Zeile angelegt (Strg+Z holt es zurück)")>"+ darunter"</button>
+                    <button type="button" class="leise entfernen" data-katalog-knopf="zeile-entfernen" title="Zeile entfernen; vorher steht da, wer sie wählt"
+                        on:click=move |_| frage_entfernen(zn3.clone())>"×"</button>
+                }
+            });
             let (n1, z1, z2) = (name.clone(), zeile.clone(), zeile.clone());
+            let (z4, z5) = (zeile.clone(), zeile.clone());
             let erster = erster_punkt.clone();
             let waehle = move |_| {
                 let q = mit_wahl(&abfrage.get_untracked(), &n1, &z1);
@@ -872,11 +1125,14 @@ fn Katalogtabelle(
                 navigate.with_value(|nav| nav(&ziel, NavigateOptions::default()));
             };
             view! {
-                <tr data-katalog-zeile=zeile.clone() class:gewaehlt=move || gewaehlt.get().as_deref() == Some(z2.as_str())>
-                    <th class="gitter-katalog-name"><code>{zeile.clone()}</code></th>
+                <tr data-katalog-zeile=zeile.clone() class:gewaehlt=move || gewaehlt.get().as_deref() == Some(z2.as_str())
+                    class:haelt=move || erste_haltende.get().as_deref() == Some(z4.as_str())
+                    title=move || (erste_haltende.get().as_deref() == Some(z5.as_str())).then_some("erste Zeile, die alle Nachweise hält")>
+                    <th class="gitter-katalog-name">{namenszelle}</th>
                     {werte}
                     {ergebniszellen(ergebnis.0, zeile.clone())}
-                    <td>
+                    <td class="gitter-katalog-knoepfe">
+                        {zeilenknoepfe}
                         <button type="button" class="leise" data-katalog-wahl=zeile.clone()
                             title="Diese Zeile in der Frage wählen" on:click=waehle>
                             {move || if vorwahl.is_some_and(|v| v.0.get() == Vorwahl::Fragen) { "für die Frage" } else { "in Fragen wählen" }}
@@ -886,7 +1142,78 @@ fn Katalogtabelle(
             }
         })
         .collect_view();
-    let anzahl = tabelle.zeilen.eintraege().len();
+    let anzahl = zeilen.len();
+    let unterschrift = if bearbeiten.is_some() {
+        format!(" · {anzahl} Zeilen")
+    } else if katalog.bearbeitbar {
+        format!(" · {anzahl} Zeilen, nur lesen")
+    } else {
+        format!(
+            " · {anzahl} Zeilen, aus einem Baustein oder einer genutzten Datei: bearbeiten dort"
+        )
+    };
+    let art = if ist_katalog { "Katalog" } else { "Auswahl" };
+    // Unter der Tabelle: Zeile am Ende, Spalte dazu, Rückfrage vor dem Entfernen.
+    let fuss = bearbeiten.map(|_| {
+        let (k1, k2, k3, k4) = (name.clone(), name.clone(), name.clone(), name.clone());
+        let letzte: Vec<String> = spalten_text
+            .iter()
+            .map(|s| s.last().map_or_else(|| "1".to_owned(), |t| ohne_nullen(t)))
+            .collect();
+        let n_zeilen = anzahl;
+        let liste_id = format!("wn-groessen-{name}");
+        let optionen = groessen
+            .iter()
+            .filter(|g| !spaltennamen.contains(g))
+            .map(|g| view! { <option value=g.clone()></option> })
+            .collect_view();
+        view! {
+            <div class="katalog-fuss">
+                <button type="button" data-katalog-knopf="zeile-ende" title="Neue Zeile am Ende, mit den Werten der letzten"
+                    on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: k1.clone(), name: String::new(), werte: letzte.clone(), nach: None }, "Zeile angelegt (Strg+Z holt es zurück)")>"+ Zeile"</button>
+                {ist_katalog.then(|| view! {
+                    <input type="text" class="katalog-neue-spalte" data-katalog-neue-spalte list=liste_id.clone() placeholder="+ Spalte: Größe"
+                        prop:value=move || neue_spalte.get()
+                        on:input=move |ev| neue_spalte.set(event_target_value(&ev))
+                        on:keydown=move |ev| {
+                            if ev.key() == "Enter" {
+                                let g = neue_spalte.get_untracked().trim().to_owned();
+                                if !g.is_empty() {
+                                    neue_spalte.set(String::new());
+                                    befehl(protokoll::Katalogaenderung::SpalteAnlegen { katalog: k2.clone(), groesse: g, werte: vec!["1".to_owned(); n_zeilen] }, "Spalte angelegt, Werte 1: bitte eintragen (Strg+Z holt es zurück)");
+                                }
+                            }
+                        }/>
+                    <datalist id=liste_id.clone()>{optionen}</datalist>
+                })}
+                {move || entfernen_frage.get().map(|(zeile, folgen)| {
+                    let (k3, k4, z) = (k3.clone(), k4.clone(), zeile.clone());
+                    let _ = k4;
+                    match folgen {
+                        Ok(hinweis) => {
+                            let satz = if hinweis.is_empty() { "Keine Punkte oder Fragen wählen sie.".to_owned() } else { hinweis };
+                            view! {
+                                <p class="katalog-rueckfrage" data-katalog-rueckfrage role="status">
+                                    {format!("Zeile {zeile} entfernen? {satz} ")}
+                                    <button type="button" data-katalog-knopf="entfernen-ja" on:click=move |_| {
+                                        entfernen_frage.set(None);
+                                        befehl(protokoll::Katalogaenderung::ZeileEntfernen { katalog: k3.clone(), zeile: z.clone() }, "Zeile entfernt (Strg+Z holt sie zurück)");
+                                    }>"entfernen"</button>
+                                    <button type="button" on:click=move |_| entfernen_frage.set(None)>"abbrechen"</button>
+                                </p>
+                            }.into_any()
+                        }
+                        Err(grund) => view! {
+                            <p class="katalog-rueckfrage fehler" data-katalog-rueckfrage role="status">
+                                {format!("Zeile {zeile} lässt sich nicht entfernen: {grund} ")}
+                                <button type="button" on:click=move |_| entfernen_frage.set(None)>"schließen"</button>
+                            </p>
+                        }.into_any(),
+                    }
+                })}
+            </div>
+        }
+    });
     // Eingeklappt bleibt eingeklappt, auch nach dem Neuladen (im Speicher des Browsers).
     let schluessel = StoredValue::new(format!("wn-katalog-zu:{}:{name}", datei.get_untracked()));
     let zu = RwSignal::new(false);
@@ -936,15 +1263,16 @@ fn Katalogtabelle(
             let nachweise = e
                 .nachweise
                 .iter()
-                .map(|b| view! { <th class="gitter-katalog-spalte katalog-ergebnis" title="Nachweis: Auslastung">{format!("Nachweis {}", b.name())}</th> })
+                .map(|b| view! { <th class="gitter-katalog-spalte katalog-ergebnis" title="Nachweis: Auslastung (über 100 % verletzt)">{b.name().to_string()}</th> })
                 .collect_view();
             Some(view! { {groessen}{nachweise} })
         })
     };
     view! {
         <details class="gitter-katalog" data-gitter-katalog=name.clone() prop:open=move || !zu.get() on:toggle=umgeklappt>
-            <summary><h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span>
+            <summary><h3>{format!("{art} {name}")}<span class="rest">{unterschrift}</span>
                 <span class="rest katalog-rechnet" class:sichtbar=move || rechnet.get() data-katalog-rechnet>" · rechnet die Frage je Zeile …"</span>
+                {move || ergebnis_fehler.get().map(|f| view! { <span class="rest katalog-ohne-ergebnis" data-katalog-ohne-ergebnis title=f.clone()>{format!(" · kein Ergebnis je Zeile: {f}")}</span> })}
             </h3></summary>
             <div class="gitter-rahmen">
                 <table class="gitter-tabelle" class:veraltet=move || rechnet.get()>
@@ -952,6 +1280,7 @@ fn Katalogtabelle(
                     <tbody>{koerper}</tbody>
                 </table>
             </div>
+            {fuss}
         </details>
     }
     .into_any()
@@ -991,10 +1320,24 @@ fn ergebniszellen(
                     );
                 }
             };
-            let werte = stand
-                .werte
-                .iter()
-                .map(|w| view! { <td class="gitter-katalog-wert katalog-ergebnis">{anzeige(&ohne_nullen(&crate::format::zahl(*w)))}</td> })
+            // Je Spalte einheitlich geschrieben, wie die Spalten des Katalogs (E4).
+            let i = e.punkte.iter().position(|p| p.zeile.als_str() == zeile).unwrap_or(0);
+            let werte = (0..stand.werte.len())
+                .map(|j| {
+                    let spalte: Vec<(f64, Option<f64>)> = e
+                        .punkte
+                        .iter()
+                        .map(|p| {
+                            let w = p.stand.as_ref().ok().and_then(|s| s.werte.get(j).copied());
+                            (w.unwrap_or(f64::NAN), None)
+                        })
+                        .collect();
+                    let text = crate::format::spalte(&spalte)
+                        .get(i)
+                        .map(|t| anzeige(&ohne_nullen(t)))
+                        .unwrap_or_default();
+                    view! { <td class="gitter-katalog-wert katalog-ergebnis">{text}</td> }
+                })
                 .collect_view();
             let nachweise = stand
                 .nachweise

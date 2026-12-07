@@ -211,6 +211,9 @@ pub enum Befehl {
     /// Das Symbol des Bausteins der Ebene setzen (der ganze Abschnitt `symbol` in einem
     /// Stand; leer entfernt ihn). Nur in der Ebene eines Bausteins.
     Symbol(crate::Symbolbild),
+    /// Einen Katalog oder eine Auswahl bearbeiten (Scheibe 5, Teil B): eine Zelle, eine
+    /// Zeile, eine Spalte oder ein neuer Katalog.
+    Katalog(crate::Katalogaenderung),
     /// Werte und Wahlen eines Punkts setzen oder entfernen (eine Zelle des Gitters, ein
     /// Zug). Nur auf der obersten Ebene.
     PunktWerte {

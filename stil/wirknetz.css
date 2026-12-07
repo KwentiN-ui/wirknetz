@@ -891,3 +891,17 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .gitter-katalog table.veraltet td.katalog-ergebnis { color: #aaa; }
 .gitter-katalog .katalog-rechnet { visibility: hidden; }
 .gitter-katalog .katalog-rechnet.sichtbar { visibility: visible; }
+/* Scheibe 5, Teil B: Kataloge im Gitter bearbeiten. */
+.gitter-katalog td.gitter-katalog-wert .gitter-wert { width: 6rem; }
+.gitter-katalog-knoepfe { white-space: nowrap; }
+.gitter-katalog th .entfernen { margin-left: 0.2rem; }
+.katalog-fuss { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0 0.2rem; }
+.katalog-neue-spalte { width: 11rem; }
+.katalog-rueckfrage { flex-basis: 100%; margin: 0.2rem 0; padding: 0.3rem 0.5rem; background: #fff8e5; border: 1px solid #f0d9a0; border-radius: 3px; }
+.katalog-rueckfrage.fehler { background: #fdecee; border-color: #f2b8bd; }
+.katalog-neu { margin: 0.8rem 0 0.4rem; }
+.katalog-neu form { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.katalog-neu input[data-katalog-neu-spalten] { width: 22rem; }
+.gitter-katalog tr.haelt th.gitter-katalog-name { box-shadow: inset 3px 0 0 #2e7d32; }
+.gitter-katalog tr.haelt th.gitter-katalog-name code::after { content: " ✓"; color: #2e7d32; }
+.gitter-katalog .katalog-ohne-ergebnis { font-weight: normal; font-size: 0.8rem; color: #8a5a00; }

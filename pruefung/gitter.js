@@ -137,7 +137,8 @@ const zelle = (p, zeile, spalte) => p.locator(`tr[data-gitter-zeile="${zeile}"] 
   await katalog.waitFor({ timeout: 10000 });
   const reihen = await katalog.locator('[data-katalog-zeile]').evaluateAll(e => e.map(x => x.getAttribute('data-katalog-zeile')));
   pruefe(JSON.stringify(reihen) === JSON.stringify(['S235', 'S355', 'S460']), `Zeilen ${reihen}`);
-  pruefe(await katalog.locator('input, select').count() === 0, 'Katalog ist bearbeitbar');
+  // Seit Scheibe 5 lassen sich Kataloge im Gitter bearbeiten (Zellen sind Felder).
+  pruefe(await katalog.locator('[data-katalog-zelle]').count() > 0, 'Katalogzellen sind Felder');
   await bild(p, 'katalog');
   await katalog.locator('[data-katalog-wahl=S355]').click();
   await p.waitForFunction(() => /wahl=Werkstoff(%3A|:)S355/.test(location.search), null, { timeout: 10000 });

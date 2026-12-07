@@ -95,7 +95,8 @@ pub use gespeichert::{
 };
 pub use gitter::{
     Einstieg, Einstiegsluecke, Fragevorschlag, GITTER_ALLE_BIS, GitterAnfrage, Gitterart,
-    Gitterkatalog, Gitterpunkt, Gitterzeile, Gitterzelle, Punktgitter, Punktsetzung,
+    Gitterkatalog, Gitterpunkt, Gitterzeile, Gitterzelle, Katalogaenderung, Katalogzeilenort,
+    Punktgitter, Punktsetzung,
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{

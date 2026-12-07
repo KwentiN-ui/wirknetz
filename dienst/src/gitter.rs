@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use protokoll::{
     EbenenFehler, GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterkatalog, Gitterpunkt,
-    Gitterzeile, Gitterzelle, PunktName, Punktgitter,
+    Gitterzeile, Gitterzelle, Katalogzeilenort, PunktName, Punktgitter,
 };
 use wirknetz_kern::textstelle::{Punkteintrag, Stelle};
 
@@ -96,6 +96,10 @@ impl Bestand {
     ///
     /// # Errors
     /// Unbekannte Datei oder Datei ohne guten Stand.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Zeilen, Gruppen und Kataloge in einem Durchgang"
+    )]
     pub fn punktgitter(&self, anfrage: &GitterAnfrage) -> Result<Punktgitter, EbenenFehler> {
         let datei =
             self.dateien
@@ -165,16 +169,46 @@ impl Bestand {
         let kataloge = m
             .auswahlen()
             .iter()
-            .filter_map(|(id, _)| auswahl_info(m, id))
-            .filter_map(|auswahl| {
+            .filter_map(|(id, _)| {
+                let auswahl = auswahl_info(m, id)?;
                 let spalten = auswahl
                     .katalog
-                    .as_ref()?
-                    .spalten
-                    .iter()
-                    .map(|g| m.groesse_id(g.als_str()).and_then(|id| groesse_info(m, id)))
-                    .collect();
-                Some(Gitterkatalog { auswahl, spalten })
+                    .as_ref()
+                    .map(|k| {
+                        k.spalten
+                            .iter()
+                            .map(|g| m.groesse_id(g.als_str()).and_then(|id| groesse_info(m, id)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // Stellen nur aus der Datei selbst (nicht aus `nutze`).
+                let in_datei = m
+                    .stelle(wirknetz_kern::textstelle::Element::Auswahl(id))
+                    .is_some_and(|f| {
+                        f.teile.is_empty()
+                            && f.name.datei == wirknetz_kern::textstelle::Datei::HAUPT
+                    });
+                let stellen = m
+                    .katalogstellen(id)
+                    .filter(|_| in_datei)
+                    .map(|k| {
+                        k.zeilen
+                            .iter()
+                            .map(|z| Katalogzeilenort {
+                                name: (z.name.zeile, z.name.spalte),
+                                werte: z.werte.iter().map(|w| (w.zeile, w.spalte)).collect(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let bearbeitbar =
+                    !auswahl.name.als_str().contains(protokoll::PFAD_TRENNER) && in_datei;
+                Some(Gitterkatalog {
+                    auswahl,
+                    spalten,
+                    stellen,
+                    bearbeitbar,
+                })
             })
             .collect();
         Ok(Punktgitter {

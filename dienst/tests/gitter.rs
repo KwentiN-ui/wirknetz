@@ -225,10 +225,23 @@ fn einstieg_schlaegt_fragen_vor() {
     let erste = &e.vorschlaege[0].abfrage;
     assert!(erste.contains(&("gesucht".to_owned(), "sig".to_owned())));
     assert!(erste.contains(&("start".to_owned(), "Entwurf".to_owned())));
+    let zweite = &e.vorschlaege[1].abfrage;
+    assert!(zweite.contains(&("nachweis".to_owned(), "Haelt".to_owned())));
+    // Die Größe des Nachweises ist gesucht; die Frage braucht alle drei Eingänge.
     assert!(
-        e.vorschlaege[1]
-            .abfrage
-            .contains(&("nachweis".to_owned(), "Haelt".to_owned()))
+        zweite.contains(&("gesucht".to_owned(), "sig".to_owned())),
+        "{zweite:?}"
+    );
+    assert_eq!(
+        e.vorschlaege[1].erklaerung,
+        "Spannung sig aus Kraft F, Fläche A, zulässige Spannung sig_zul"
+    );
+    // „Was folgt“ lässt sig_zul weg: sig hängt nicht daran.
+    assert!(
+        !erste
+            .iter()
+            .any(|(k, w)| k == "bekannt" && w.starts_with("sig_zul")),
+        "{erste:?}"
     );
     assert_eq!(e.luecke, None);
 
@@ -242,4 +255,151 @@ fn einstieg_schlaegt_fragen_vor() {
         e.luecke,
         Some(protokoll::Einstiegsluecke::KeinPunktKeinNachweis)
     );
+}
+
+const KATALOG: &str = "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse d [mm] \"Durchmesser\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\nkatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nauswahl Farbe: rot, blau\n\npunkt Entwurf: F = 500, Gewinde = M8, Farbe = rot\n";
+
+fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
+    ord.befehl(&BefehlAnfrage {
+        datei: p("m.wn"),
+        ebene: Ebenenwahl::Oberste,
+        stand: ord.stand(),
+        befehl: Befehl::Katalog(a),
+        nur_vorschau: vorschau,
+    })
+    .unwrap()
+}
+
+/// Scheibe 5, Teil B: Kataloge im Gitter bearbeiten; jede Handlung ein Befehl.
+#[test]
+#[expect(clippy::too_many_lines, reason = "eine Klickfolge als Test")]
+fn kataloge_im_gitter_bearbeiten() {
+    use protokoll::Katalogaenderung as K;
+    let ord = ordner_mit(KATALOG);
+    let g = gitter(&ord);
+    let mut namen: Vec<&str> = g
+        .kataloge
+        .iter()
+        .map(|k| k.auswahl.name.als_str())
+        .collect();
+    namen.sort_unstable();
+    assert_eq!(namen, ["Farbe", "Gewinde"]);
+    assert!(g.kataloge.iter().all(|k| k.bearbeitbar));
+    let gewinde = g
+        .kataloge
+        .iter()
+        .find(|k| k.auswahl.name.als_str() == "Gewinde")
+        .unwrap();
+    assert_eq!(gewinde.stellen[1].name, (10, 3));
+    assert_eq!(gewinde.stellen[1].werte, vec![(10, 7), (10, 10)]);
+
+    let ok = |e: &Befehlsergebnis| matches!(e, Befehlsergebnis::Gespeichert { .. });
+    let e = katalogbefehl(
+        &ord,
+        K::Zelle {
+            katalog: "Gewinde".into(),
+            zeile: "M8".into(),
+            spalte: "A".into(),
+            wert: "36,61".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(text(&ord).contains("M8: 8, 36.61"));
+
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileAnlegen {
+            katalog: "Gewinde".into(),
+            name: String::new(),
+            werte: vec!["7".into(), "28".into()],
+            nach: Some("M6".into()),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("  M6: 6, 20.1\n  Neu: 7, 28\n  M8:"),
+        "{}",
+        text(&ord)
+    );
+
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileUmbenennen {
+            katalog: "Gewinde".into(),
+            zeile: "M8".into(),
+            neu: "M8x1".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(text(&ord).contains("Gewinde = M8x1"), "{}", text(&ord));
+
+    // Vorab: wer die Zeile verliert; danach entfernt, der Punkt bleibt lesbar.
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileEntfernen {
+            katalog: "Gewinde".into(),
+            zeile: "M8x1".into(),
+        },
+        true,
+    );
+    let Befehlsergebnis::Vorschau { hinweis, .. } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(hinweis, "Punkt Entwurf verliert seine Wahl.");
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileEntfernen {
+            katalog: "Gewinde".into(),
+            zeile: "M8x1".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(!text(&ord).contains("M8x1"));
+
+    let e = katalogbefehl(
+        &ord,
+        K::SpalteAnlegen {
+            katalog: "Gewinde".into(),
+            groesse: "F".into(),
+            werte: vec!["1".into(), "2".into()],
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let e = katalogbefehl(
+        &ord,
+        K::SpalteEntfernen {
+            katalog: "Gewinde".into(),
+            groesse: "d".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileUmbenennen {
+            katalog: "Farbe".into(),
+            zeile: "blau".into(),
+            neu: "gruen".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let e = katalogbefehl(
+        &ord,
+        K::Neu {
+            name: String::new(),
+            spalten: vec!["d".into()],
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let t = text(&ord);
+    assert!(t.contains("auswahl Farbe: rot, gruen"), "{t}");
+    assert!(t.contains("katalog Katalog: d"), "{t}");
+    assert_eq!(gitter(&ord).kataloge.len(), 3);
 }

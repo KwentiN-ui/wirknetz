@@ -97,14 +97,98 @@ pub struct Punktgitter {
     pub kataloge: Vec<Gitterkatalog>,
 }
 
-/// Ein Katalog im Gitter: seine Zeilen und, je Spalte, die Angaben der Größe.
+/// Ein Katalog oder eine einfache Auswahl im Gitter: seine Zeilen und, je Spalte, die
+/// Angaben der Größe.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Gitterkatalog {
-    /// Die Auswahl mit der Tabelle.
+    /// Die Auswahl mit der Tabelle (ohne Tabelle: eine einfache Auswahl).
     pub auswahl: AuswahlInfo,
     /// Je Spalte der Tabelle die Größe (Beschreibung, Einheit); `None`, wenn sie sich nicht
     /// beschreiben lässt.
     pub spalten: Vec<Option<GroesseInfo>>,
+    /// Je Zeile die Stellen im Text (für den Sprung in den Code), in der Reihenfolge der
+    /// Zeilen; leer, wenn sie nicht bekannt sind.
+    #[serde(default)]
+    pub stellen: Vec<Katalogzeilenort>,
+    /// Ob er sich im Gitter bearbeiten lässt (er steht auf der obersten Ebene der Datei).
+    #[serde(default)]
+    pub bearbeitbar: bool,
+}
+
+/// Wo eine Zeile eines Katalogs im Text steht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Katalogzeilenort {
+    /// Zeile und Spalte (ab 1) des Zeilennamens.
+    pub name: (usize, usize),
+    /// Je Spalte Zeile und Spalte (ab 1) des Werts.
+    pub werte: Vec<(usize, usize)>,
+}
+
+/// Eine Änderung an einem Katalog oder einer Auswahl der obersten Ebene.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Katalogaenderung {
+    /// Wert einer Zelle setzen (Text wie getippt; Dezimalkomma geht).
+    Zelle {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Zeile.
+        zeile: String,
+        /// Die Spalte (Name ihrer Größe).
+        spalte: String,
+        /// Der Wert.
+        wert: String,
+    },
+    /// Eine Zeile anlegen, hinter `nach` oder am Ende; leerer Name: der Dienst wählt einen
+    /// freien. Stufentabellen `je Katalog` bekommen die Werte der Zeile davor.
+    ZeileAnlegen {
+        /// Der Katalog.
+        katalog: String,
+        /// Name der neuen Zeile.
+        name: String,
+        /// Je Spalte der Wert (einfache Auswahl: keiner).
+        werte: Vec<String>,
+        /// Hinter dieser Zeile; `None`: am Ende.
+        nach: Option<String>,
+    },
+    /// Eine Zeile entfernen; Punkte, die sie wählen, verlieren ihre Wahl.
+    ZeileEntfernen {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Zeile.
+        zeile: String,
+    },
+    /// Eine Zeile umbenennen, überall, wo sie genannt ist.
+    ZeileUmbenennen {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Zeile.
+        zeile: String,
+        /// Der neue Name.
+        neu: String,
+    },
+    /// Eine Spalte anlegen; die Größe muss es geben.
+    SpalteAnlegen {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Größe der Spalte.
+        groesse: String,
+        /// Je Zeile der Wert.
+        werte: Vec<String>,
+    },
+    /// Eine Spalte entfernen.
+    SpalteEntfernen {
+        /// Der Katalog.
+        katalog: String,
+        /// Die Größe der Spalte.
+        groesse: String,
+    },
+    /// Einen neuen Katalog anlegen (ohne Spalten: eine einfache Auswahl) mit einer Zeile.
+    Neu {
+        /// Wunschname; leer: der Dienst wählt einen.
+        name: String,
+        /// Die Größen der Spalten.
+        spalten: Vec<String>,
+    },
 }
 
 /// Höchstzahl der Größen und Auswahlen, bis zu der das Gitter alle als Zeilen zeigt.

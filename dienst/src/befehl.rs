@@ -933,6 +933,7 @@ fn eins(
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, None))
         }
+        Befehl::Katalog(a) => katalog_aendern(&mut q, texte, datei, text, ebene, a),
         Befehl::PunktWerte { punkt, aenderungen } => {
             if im_baustein {
                 return Err(abgelehnt(
@@ -1450,4 +1451,242 @@ fn alte_wertemenge(
             Some(netz.groesse(id)?.wertemenge().clone())
         }
     }
+}
+
+/// Wo der Name der Zeile `zeile` im Katalog oder in der Auswahl auf Platz `p` steht.
+fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
+    let text = q.stueck(p)?.text();
+    let erste = erste_zeile(q, p);
+    let zeile = zeile.trim();
+    for (i, z) in text.lines().enumerate() {
+        if i == 0 {
+            // Einfache Auswahl: `auswahl W: A, B, C` in einer Zeile.
+            let Some(doppel) = z.find(':') else {
+                continue;
+            };
+            let mut ab = doppel + 1;
+            for teil in z.get(doppel + 1..)?.split(',') {
+                let lead = teil.len() - teil.trim_start().len();
+                let wort = teil.split('#').next().unwrap_or_default().trim();
+                if wort == zeile {
+                    let byte = ab + lead;
+                    return Some(Textort {
+                        zeile: erste,
+                        spalte: z.get(..byte)?.chars().count() + 1,
+                    });
+                }
+                ab += teil.len() + 1;
+            }
+            continue;
+        }
+        let ohne = z.trim_start();
+        if let Some(rest) = ohne.strip_prefix(zeile)
+            && rest.trim_start().starts_with(':')
+        {
+            let byte = z.len() - ohne.len();
+            return Some(Textort {
+                zeile: erste + i,
+                spalte: z.get(..byte)?.chars().count() + 1,
+            });
+        }
+    }
+    None
+}
+
+/// Was das Entfernen einer Zeile nach sich zieht, als Sätze.
+fn verlust_satz(v: &wirknetz_kern::quelltext::Zeilenverlust) -> String {
+    use wirknetz_kern::quelltext::Wahlort;
+    let mut punkte = Vec::new();
+    let mut fragen = Vec::new();
+    for w in &v.wahlen {
+        match &w.ort {
+            Wahlort::Punkt(n) => punkte.push(n.clone()),
+            Wahlort::Frage(n) | Wahlort::Block(n) => fragen.push(n.clone()),
+        }
+    }
+    punkte.dedup();
+    fragen.dedup();
+    let mut saetze = Vec::new();
+    match punkte.len() {
+        0 => {}
+        1 => saetze.push(format!("Punkt {} verliert seine Wahl.", punkte.join(""))),
+        _ => saetze.push(format!(
+            "Die Punkte {} verlieren ihre Wahl.",
+            punkte.join(", ")
+        )),
+    }
+    if !fragen.is_empty() {
+        saetze.push(format!(
+            "Gespeicherte Frage {} nennt die Zeile weiter (das Lesen weist darauf hin).",
+            fragen.join(", ")
+        ));
+    }
+    if !v.tabellen.is_empty() {
+        saetze.push(format!(
+            "Stufentabelle {} verliert ihre Spalte.",
+            v.tabellen.join(", ")
+        ));
+    }
+    saetze.join(" ")
+}
+
+/// Ein Katalog oder eine Auswahl bearbeiten (Scheibe 5, Teil B).
+#[expect(clippy::too_many_lines, reason = "ein Abschnitt je Änderung")]
+fn katalog_aendern(
+    q: &mut Quelltext,
+    texte: &BTreeMap<&DateiPfad, &str>,
+    datei: &DateiPfad,
+    text: &str,
+    ebene: Option<&str>,
+    a: &protokoll::Katalogaenderung,
+) -> Result<Ausgefuehrt, Befehlsergebnis> {
+    use protokoll::Katalogaenderung as K;
+    use wirknetz_kern::quelltext::Zeilenort;
+    let komma = |w: &str| w.trim().replace(',', ".");
+    let mut hinweis = String::new();
+    let mut waehle = None;
+    match a {
+        K::Zelle {
+            katalog,
+            zeile,
+            spalte,
+            wert,
+        } => {
+            q.setze_katalogzelle(ebene, katalog, zeile, spalte, &komma(wert))
+                .map_err(|f| aus_kern(&f))?;
+        }
+        K::ZeileAnlegen {
+            katalog,
+            name,
+            werte,
+            nach,
+        } => {
+            let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
+            let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
+            let ort = nach.as_deref().map_or(Zeilenort::AmEnde, Zeilenort::Nach);
+            let wunsch = name.trim();
+            let kandidaten: Vec<String> = if wunsch.is_empty() {
+                std::iter::once("Neu".to_owned())
+                    .chain((2..1000).map(|i| format!("Neu{i}")))
+                    .collect()
+            } else {
+                vec![wunsch.to_owned()]
+            };
+            let mut ergebnis = None;
+            for k in &kandidaten {
+                match q.fuege_katalogzeile_ein(ebene, katalog, k, &werte, ort, None) {
+                    Ok(z) => {
+                        ergebnis = Some((k.clone(), z));
+                        break;
+                    }
+                    Err(Aenderungsfehler::ZeileVergeben { .. }) if wunsch.is_empty() => {}
+                    Err(f) => return Err(aus_kern(&f)),
+                }
+            }
+            let (neu, z) = ergebnis.ok_or_else(|| abgelehnt("Kein freier Zeilenname"))?;
+            if !z.tabellen.is_empty() {
+                hinweis = format!(
+                    "Stufentabelle {} hat für {neu} die Werte der Zeile davor bekommen; bitte prüfen.",
+                    z.tabellen.join(", ")
+                );
+            }
+            let _ = katalog;
+        }
+        K::ZeileEntfernen { katalog, zeile } => {
+            let v = q
+                .entferne_katalogzeile(ebene, katalog, zeile)
+                .map_err(|f| aus_kern(&f))?;
+            hinweis = verlust_satz(&v);
+        }
+        K::ZeileUmbenennen {
+            katalog,
+            zeile,
+            neu,
+        } => {
+            let p = q
+                .finde(Elementart::Katalog, katalog, ebene)
+                .or_else(|| q.finde(Elementart::Auswahl, katalog, ebene))
+                .ok_or_else(|| abgelehnt(format!("Den Katalog „{katalog}“ finde ich nicht")))?;
+            let ort = zeilen_textort(q, p, zeile)
+                .ok_or_else(|| abgelehnt(format!("Die Zeile „{zeile}“ finde ich nicht")))?;
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
+            let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
+                return Err(abgelehnt(format!("Die Zeile „{zeile}“ finde ich nicht")));
+            };
+            let alle: BTreeMap<String, String> = texte
+                .iter()
+                .map(|(p, t)| (p.als_str().to_owned(), (*t).to_owned()))
+                .collect();
+            let umbenannt = wirknetz_kern::umbenennen::benenne_um(&alle, &auskunft.ziel, neu)
+                .map_err(|f| abgelehnt(f.to_string().trim_end_matches([';', ' ']).to_owned()))?;
+            let mut neue = Vec::new();
+            for d in umbenannt.dateien {
+                let pfad = DateiPfad::neu(&d.pfad).map_err(|f| abgelehnt(f.to_string()))?;
+                neue.push((pfad, d.text));
+            }
+            return Ok(Ausgefuehrt {
+                texte: neue,
+                waehle: None,
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            });
+        }
+        K::SpalteAnlegen {
+            katalog,
+            groesse,
+            werte,
+        } => {
+            let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
+            let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
+            q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
+                .map_err(|f| aus_kern(&f))?;
+        }
+        K::SpalteEntfernen { katalog, groesse } => {
+            q.entferne_katalogspalte(ebene, katalog, groesse)
+                .map_err(|f| aus_kern(&f))?;
+        }
+        K::Neu { name, spalten } => {
+            let wunsch = if name.trim().is_empty() {
+                if spalten.is_empty() {
+                    "Auswahl"
+                } else {
+                    "Katalog"
+                }
+            } else {
+                name.trim()
+            };
+            let art = if spalten.is_empty() {
+                Elementart::Auswahl
+            } else {
+                Elementart::Katalog
+            };
+            let name = q
+                .freier_name(ebene, art, wunsch)
+                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+            let entwurf = if spalten.is_empty() {
+                Entwurf::Auswahl {
+                    name: name.clone(),
+                    zeilen: vec!["A".to_owned(), "B".to_owned()],
+                }
+            } else {
+                Entwurf::Katalog {
+                    name: name.clone(),
+                    spalten: spalten.clone(),
+                    zeilen: vec![("Z1".to_owned(), vec!["1".to_owned(); spalten.len()])],
+                }
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, None)
+                .map_err(|f| aus_kern(&f))?;
+            waehle = Some(format!("auswahl:{name}"));
+        }
+    }
+    Ok(Ausgefuehrt {
+        texte: vec![(datei.clone(), q.schreibe())],
+        waehle,
+        hinweis,
+        angebote: Vec::new(),
+        name: None,
+    })
 }

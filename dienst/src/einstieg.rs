@@ -46,6 +46,19 @@ fn aufzaehlung(woerter: &[String]) -> String {
     }
 }
 
+/// Höchstens so viele gesuchte Größen; darüber nur die Enden der Rechnung.
+const ENDEN_AB: usize = 6;
+
+/// Ein Wert als kurzer Text: sehr große und kleine mit Exponent (`210e9`).
+fn kurz(w: f64) -> String {
+    if w == 0.0 || (1e-4..1e6).contains(&w.abs()) {
+        format!("{w}")
+    } else {
+        let t = format!("{w:e}");
+        t.replace(".0e", "e")
+    }
+}
+
 /// Die Frage „Eingänge bekannt“ am Punkt, ohne Gesuchtes.
 fn basis(modell: &protokoll::ModellName, m: &Modell, p: &Punkt, eingaenge: &[GroesseId]) -> Frage {
     let mut f = Frage::leer(modell.clone());
@@ -57,11 +70,37 @@ fn basis(modell: &protokoll::ModellName, m: &Modell, p: &Punkt, eingaenge: &[Gro
         if let Some(info) = groesse_info(m, *g) {
             f.groessen.push(Eintrag {
                 groesse: info.name,
-                rolle: Rolle::Bekannt(format!("{w}")),
+                rolle: Rolle::Bekannt(kurz(*w)),
             });
         }
     }
     f
+}
+
+/// „gesucht aus bekannt“ in Worten.
+fn erklaerung(m: &Modell, f: &Frage) -> String {
+    let info = |e: &Eintrag| {
+        m.groesse_id(e.groesse.als_str())
+            .and_then(|id| groesse_info(m, id))
+            .map_or_else(|| e.groesse.to_string(), |g| wort(&g))
+    };
+    let gesucht: Vec<String> = f
+        .groessen
+        .iter()
+        .filter(|e| matches!(e.rolle, Rolle::Gesucht))
+        .map(info)
+        .collect();
+    let bekannt: Vec<String> = f
+        .groessen
+        .iter()
+        .filter(|e| matches!(e.rolle, Rolle::Bekannt(_)))
+        .map(info)
+        .collect();
+    match (gesucht.is_empty(), bekannt.is_empty()) {
+        (true, _) => format!("mit {}", aufzaehlung(&bekannt)),
+        (false, true) => format!("Gesucht: {}", aufzaehlung(&gesucht)),
+        (false, false) => format!("{} aus {}", aufzaehlung(&gesucht), aufzaehlung(&bekannt)),
+    }
 }
 
 /// Die Paare der Adresse einer Frage.
@@ -104,9 +143,10 @@ impl Bestand {
                 luecke: Some(luecke),
             });
         }
-        let nachweise: Vec<protokoll::BlockInfo> = geladen
-            .nachweis_bloecke()
-            .filter_map(|id| crate::text::block_info(m, id))
+        let nachweis_ids: Vec<wirknetz_kern::BlockId> = geladen.nachweis_bloecke().collect();
+        let nachweise: Vec<(wirknetz_kern::BlockId, protokoll::BlockInfo)> = nachweis_ids
+            .iter()
+            .filter_map(|id| crate::text::block_info(m, *id).map(|b| (*id, b)))
             .collect();
         let mut je_punkt = Vec::new();
         let mut je_nachweis: Vec<Fragevorschlag> = Vec::new();
@@ -120,18 +160,13 @@ impl Bestand {
             };
             let eingaenge: Vec<GroesseId> = rollen.eingaenge().collect();
             let basis = basis(&modell, m, p, &eingaenge);
-            let bekannt: Vec<String> = eingaenge
-                .iter()
-                .filter_map(|g| groesse_info(m, *g))
-                .map(|g| wort(&g))
-                .collect();
             if je_punkt.len() < JE_ART
-                && let Some(v) = self.was_folgt(&basis, m, p, &rollen, &bekannt)
+                && let Some(v) = self.was_folgt(&basis, m, p, &rollen, &nachweis_ids)
             {
                 je_punkt.push(v);
             }
             if je_nachweis.len() < JE_ART {
-                for n in &nachweise {
+                for (id, n) in &nachweise {
                     let name = n.name.name().to_string();
                     if schon.contains(&name) || je_nachweis.len() >= JE_ART {
                         continue;
@@ -141,9 +176,31 @@ impl Bestand {
                     if !self.stellbar(&f) {
                         continue;
                     }
+                    // Die Größen des Nachweises, die nicht bekannt sind, gesucht: Dann
+                    // zeigen Kopf und Einfluss gleich, woran er hängt.
+                    let mut mit_gesucht = f.clone();
+                    let ports = m
+                        .block(*id)
+                        .map(wirknetz_kern::Block::ports)
+                        .unwrap_or_default();
+                    for g in &ports {
+                        if eingaenge.contains(g) {
+                            continue;
+                        }
+                        if let Some(info) = groesse_info(m, *g) {
+                            mit_gesucht.groessen.push(Eintrag {
+                                groesse: info.name,
+                                rolle: Rolle::Gesucht,
+                            });
+                        }
+                    }
+                    if self.stellbar(&mit_gesucht) {
+                        f = mit_gesucht;
+                    }
+                    let f = self.ohne_ueberschuss(f);
                     je_nachweis.push(Fragevorschlag {
                         titel: format!("Hält Nachweis {name} am Punkt {}?", p.name()),
-                        erklaerung: format!("prüft {} mit den Eingängen des Punkts", n.formel),
+                        erklaerung: erklaerung(m, &f),
                         abfrage: paare(&f),
                     });
                     schon.push(name);
@@ -155,6 +212,35 @@ impl Bestand {
             vorschlaege,
             luecke: None,
         })
+    }
+
+    /// Die Frage ohne bekannte Größen, die sie nicht braucht (der Kern sagt, welche).
+    fn ohne_ueberschuss(&self, mut f: Frage) -> Frage {
+        let Ok((geladen, k, _)) = self.kern_frage(&f) else {
+            return f;
+        };
+        let struktur = geladen.struktur();
+        let Ok(geprueft) = struktur.pruefe(&k) else {
+            return f;
+        };
+        let Some(u) = struktur.ueberschuss(&geprueft) else {
+            return f;
+        };
+        let m = geladen.modell();
+        let weg: Vec<String> = u
+            .nicht_gebraucht()
+            .iter()
+            .filter_map(|g| groesse_info(m, *g))
+            .map(|g| g.name.to_string())
+            .collect();
+        if weg.is_empty() {
+            return f;
+        }
+        let vorher = f.clone();
+        f.groessen.retain(|e| {
+            !(matches!(e.rolle, Rolle::Bekannt(_)) && weg.iter().any(|w| w == e.groesse.als_str()))
+        });
+        if self.stellbar(&f) { f } else { vorher }
     }
 
     /// Ob der Kern die Frage stellen kann (nur die Struktur, ohne zu rechnen).
@@ -172,7 +258,7 @@ impl Bestand {
         m: &Modell,
         p: &Punkt,
         rollen: &wirknetz_kern::Punktrollen,
-        bekannt: &[String],
+        nachweise: &[wirknetz_kern::BlockId],
     ) -> Option<Fragevorschlag> {
         let mit = |gesucht: &[GroesseInfo]| {
             let mut f = basis.clone();
@@ -220,6 +306,24 @@ impl Bestand {
         if gesucht.is_empty() {
             return None;
         }
+        // Viele Folgen: nur die Enden der Rechnung (in einem Nachweis oder nur in einem
+        // Block), höchstens sechs.
+        if gesucht.len() > ENDEN_AB
+            && let Ok(geladen) = self.geladen(&basis.modell)
+        {
+            let struktur = geladen.struktur();
+            let ende = |g: &GroesseInfo| {
+                m.groesse_id(g.name.als_str()).is_some_and(|id| {
+                    let bloecke = struktur.bloecke_von(id);
+                    bloecke.len() <= 1 || bloecke.iter().any(|b| nachweise.contains(b))
+                })
+            };
+            let enden: Vec<GroesseInfo> = gesucht.iter().filter(|g| ende(g)).cloned().collect();
+            if !enden.is_empty() {
+                gesucht = enden;
+            }
+            gesucht.truncate(ENDEN_AB);
+        }
         // In der Reihenfolge des Modells zeigen.
         let reihe: Vec<String> = m
             .groessen()
@@ -232,15 +336,10 @@ impl Bestand {
         if !stellbar(&f) {
             return None;
         }
-        let woerter: Vec<String> = gesucht.iter().map(wort).collect();
-        let erklaerung = if bekannt.is_empty() {
-            format!("Gesucht: {}", aufzaehlung(&woerter))
-        } else {
-            format!("{} aus {}", aufzaehlung(&woerter), aufzaehlung(bekannt))
-        };
+        let f = self.ohne_ueberschuss(f);
         Some(Fragevorschlag {
             titel: format!("Was folgt am Punkt {}?", p.name()),
-            erklaerung,
+            erklaerung: erklaerung(m, &f),
             abfrage: paare(&f),
         })
     }
