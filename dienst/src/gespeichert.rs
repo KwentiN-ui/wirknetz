@@ -165,6 +165,27 @@ pub(crate) fn entwurf_aus(
     e
 }
 
+/// Der Name, den die Oberfläche aus der Frage nehmen kann, um das Hindernis zu beheben.
+fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
+    use wirknetz_kern::Fragehindernis as H;
+    match h {
+        H::UnbekannteGroesse { name }
+        | H::AuswahlStattGroesse { name }
+        | H::UnbekannterNachweis { name }
+        | H::KeinNachweis { name }
+        | H::UnbekannterPunkt { name }
+        | H::UnbekannteAuswahl { name }
+        | H::BekanntUndGesucht { name }
+        | H::OptimiertUndGesucht { name } => Some(name.clone()),
+        H::UnbekannteZeile { auswahl, .. } => Some(auswahl.clone()),
+        H::Doppelt { .. }
+        | H::ZielNichtGesucht { .. }
+        | H::OhneZiel { .. }
+        | H::LastfallArbeitspunkt { .. }
+        | H::NameImModell { .. } => None,
+    }
+}
+
 /// Das Stück des Texts an `s` (Zeile und Spalte ab 1, Länge in Zeichen).
 fn stueck(text: &str, s: &Stelle) -> Option<String> {
     let zeile = text.lines().nth(s.zeile.checked_sub(1)?)?;
@@ -211,9 +232,11 @@ pub(crate) fn gespeicherte_fragen(
                 .hindernisse()
                 .iter()
                 .map(|h| {
-                    let text_h = match &h.ursache {
-                        Hinweisursache::Frage { hindernis, .. } => hindernis.to_string(),
-                        andere => andere.to_string(),
+                    let (text_h, name) = match &h.ursache {
+                        Hinweisursache::Frage { hindernis, .. } => {
+                            (hindernis.to_string(), hindernisname(hindernis))
+                        }
+                        andere => (andere.to_string(), None),
                     };
                     let korrekturen = verzeichnis
                         .as_ref()
@@ -242,6 +265,7 @@ pub(crate) fn gespeicherte_fragen(
                         text: text_h,
                         zeile: h.stelle.zeile,
                         korrekturen,
+                        name,
                     }
                 })
                 .collect();

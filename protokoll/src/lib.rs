@@ -94,8 +94,8 @@ pub use gespeichert::{
     Fragehindernis, Fragekorrektur, FragenAnfrage, GESPEICHERT_SCHLUESSEL, GespeicherteFrage,
 };
 pub use gitter::{
-    GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterpunkt, Gitterzeile, Gitterzelle, Punktgitter,
-    Punktsetzung,
+    GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterkatalog, Gitterpunkt, Gitterzeile,
+    Gitterzelle, Punktgitter, Punktsetzung,
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kennung::{

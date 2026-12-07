@@ -135,6 +135,17 @@ const kopf = async p => {
   await warte(() => /frage Betrieb[^\n]*\n    bekannt L = 0.2/.test(lies()), 'Vorschlag nicht angewandt');
   await p.locator('[data-frage-hindernisse]').waitFor({ state: 'detached', timeout: 10000 });
 
+  schritt = 'C10 Unbekannter Name ohne Vorschlag: aus der Frage nehmen, speichern';
+  fs.writeFileSync(DATEI, lies().replace(/(frage Betrieb[^\n]*\n    bekannt )/, '$1druck = 3, '));
+  await p.goto(`${basis}/datei/messgeraet_nachweise.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
+  await p.locator('li.baum-frage.nicht-stellbar[data-frage=Betrieb] a').click();
+  await p.locator('[data-frage-heraus=druck]').click();
+  await p.waitForFunction(() => !/druck/.test(decodeURIComponent(location.search)), null, { timeout: 8000 });
+  await p.locator('[data-gespeichert-geaendert]').waitFor({ timeout: 8000 });
+  await p.locator('[data-gespeichert-knopf=speichern]').click();
+  await warte(() => !/druck/.test(lies()), '„druck“ steht noch im Text');
+  await p.locator('[data-frage-hindernisse]').waitFor({ state: 'detached', timeout: 10000 });
+
   pruefe(fehler.length === 0, `Fehler im Browser:\n${fehler.join('\n')}`);
   console.log('fragen.js: alles gut');
   await browser.close();

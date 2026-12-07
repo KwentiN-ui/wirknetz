@@ -581,6 +581,12 @@ fn Gittertabelle(
         view! { <p class="rest" data-gitter-leer>"Das Modell hat noch keinen Punkt. „+ Punkt“ legt einen an, oder in einer Frage „als Punkt speichern“."</p> }
     });
     let hinweis_stand = crate::antwort::letzter_guter_stand(&gitter.rechenstand);
+    let kataloge = gitter
+        .kataloge
+        .iter()
+        .cloned()
+        .map(|katalog| view! { <Katalogtabelle katalog datei/> })
+        .collect_view();
     view! {
         {hinweis_stand}
         {leer}
@@ -591,7 +597,129 @@ fn Gittertabelle(
             </table>
         </div>
         {hinweis_weitere}
+        {kataloge}
     }
+}
+
+/// Die Adresse mit `wahl=auswahl:zeile` statt einer früheren Wahl derselben Auswahl.
+fn mit_wahl(
+    q: &leptos_router::params::ParamsMap,
+    auswahl: &str,
+    zeile: &str,
+) -> leptos_router::params::ParamsMap {
+    let mut q = q.clone();
+    let andere: Vec<String> = q
+        .get_all("wahl")
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|w| w.split_once(':').is_none_or(|(a, _)| a.trim() != auswahl))
+        .collect();
+    q.remove("wahl");
+    for w in andere {
+        q.insert("wahl", w);
+    }
+    q.insert("wahl", format!("{auswahl}:{zeile}"));
+    q
+}
+
+/// Ein Katalog als Tabelle (Teil D): nur lesen; eine Zeile lässt sich für die Frage wählen.
+#[component]
+fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> impl IntoView {
+    let abfrage = use_query_map();
+    let navigate = StoredValue::new(use_navigate());
+    let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
+    let name = katalog.auswahl.name.to_string();
+    let Some(tabelle) = katalog.auswahl.katalog else {
+        return ().into_any();
+    };
+    // Gewählt ist die Zeile, die die Frage in der Adresse nennt.
+    let gewaehlt = {
+        let name = name.clone();
+        Memo::new(move |_| {
+            abfrage.with(|q| {
+                q.get_all("wahl")
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find_map(|w| {
+                        let (a, z) = w.split_once(':')?;
+                        (a.trim() == name).then(|| z.trim().to_owned())
+                    })
+            })
+        })
+    };
+    let kopf = katalog
+        .spalten
+        .iter()
+        .zip(&tabelle.spalten)
+        .map(|(info, g)| {
+            let (beschreibung, einheit) = info.as_ref().map_or((String::new(), String::new()), |i| {
+                (i.beschreibung.clone(), crate::format::einheit_schoen(&i.einheit))
+            });
+            view! {
+                <th class="gitter-katalog-spalte">
+                    <span class="gitter-beschreibung">{beschreibung}</span>
+                    " "<code>{g.to_string()}</code>
+                    {(!einheit.is_empty()).then(|| view! { <span class="gitter-einheit">{format!(" [{einheit}]")}</span> })}
+                </th>
+            }
+        })
+        .collect_view();
+    // Je Spalte einheitlich geschrieben.
+    let zeilen = tabelle.zeilen.eintraege().to_vec();
+    let spalten_text: Vec<Vec<String>> = (0..tabelle.spalten.len())
+        .map(|j| {
+            let werte: Vec<(f64, Option<f64>)> = zeilen
+                .iter()
+                .map(|z| (z.werte.get(j).copied().unwrap_or(f64::NAN), None))
+                .collect();
+            crate::format::spalte(&werte)
+        })
+        .collect();
+    let koerper = zeilen
+        .iter()
+        .enumerate()
+        .map(|(i, z)| {
+            let zeile = z.name.to_string();
+            let werte = spalten_text
+                .iter()
+                .map(|s| view! { <td class="gitter-katalog-wert">{s.get(i).cloned().unwrap_or_default()}</td> })
+                .collect_view();
+            let (n1, z1, z2) = (name.clone(), zeile.clone(), zeile.clone());
+            let waehle = move |_| {
+                let q = mit_wahl(&abfrage.get_untracked(), &n1, &z1);
+                let mut q = q;
+                q.remove("ansicht");
+                if let Some(f) = frage_neu {
+                    let _ = f.wartet.try_set(true);
+                }
+                let ziel = werkbank_adresse(&datei.get_untracked(), &q, Vorwahl::Fragen);
+                navigate.with_value(|nav| nav(&ziel, NavigateOptions::default()));
+            };
+            view! {
+                <tr data-katalog-zeile=zeile.clone() class:gewaehlt=move || gewaehlt.get().as_deref() == Some(z2.as_str())>
+                    <th class="gitter-katalog-name"><code>{zeile.clone()}</code></th>
+                    {werte}
+                    <td>
+                        <button type="button" class="leise" data-katalog-wahl=zeile.clone()
+                            title="Diese Zeile in der Frage wählen" on:click=waehle>"für die Frage"</button>
+                    </td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let anzahl = tabelle.zeilen.eintraege().len();
+    view! {
+        <section class="gitter-katalog" data-gitter-katalog=name.clone()>
+            <h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span></h3>
+            <div class="gitter-rahmen">
+                <table class="gitter-tabelle">
+                    <thead><tr><th class="gitter-ecke">"Zeile"</th>{kopf}<th></th></tr></thead>
+                    <tbody>{koerper}</tbody>
+                </table>
+            </div>
+        </section>
+    }
+    .into_any()
 }
 
 /// Ein gelöster Wert als Text für den Punkt: auf sechs gültige Stellen, sehr kleine und

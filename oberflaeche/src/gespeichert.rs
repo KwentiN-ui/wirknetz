@@ -184,6 +184,38 @@ pub(crate) fn FrageKopf() -> impl IntoView {
             .0
             .sucht_etwas()
     });
+    // Nach einer Korrektur im Text: die geänderte Frage neu öffnen, sobald die Liste sie
+    // bringt (sonst stünde „geändert“ da, obwohl nur der Text besser wurde).
+    let nachladen = RwSignal::new(None::<String>);
+    {
+        let navigate = navigate.clone();
+        Effect::new(move |_| {
+            let Some(n) = nachladen.get() else {
+                return;
+            };
+            let Some(f) = fragen.with(|l| l.iter().find(|f| f.name == n).cloned()) else {
+                return;
+            };
+            let jetzt = abfrage.get_untracked();
+            let (frage, vorgabe) = frage_der_adresse(&datei.get_untracked().modell(), &jetzt);
+            if !f.gleich(&datei.get_untracked().modell(), &frage, &vorgabe) {
+                nachladen.set(None);
+                oeffne(&navigate, frage_neu, &datei.get_untracked(), &f, &jetzt);
+            }
+        });
+    }
+    // Eine Rückmeldung gilt bis zur nächsten Änderung an der Frage.
+    if let Some(b) = bearbeiten {
+        let modell = Memo::new(move |_| datei.with(DateiPfad::modell));
+        let paare = Memo::new(move |_| abfrage.with(paare_der_adresse));
+        Effect::new(move |vorher: Option<()>| {
+            paare.track();
+            modell.track();
+            if vorher.is_some() {
+                let _ = b.nachricht.try_set(None);
+            }
+        });
+    }
     // Formular „Frage speichern“: Name, Beschreibung, Rückfrage vor dem Überschreiben.
     let formular = RwSignal::new(false);
     let name = RwSignal::new(String::new());
@@ -309,7 +341,7 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                             <button type="button" data-gespeichert-knopf="speichern" on:click=ueberschreiben.clone()>"speichern"</button>
                             <button type="button" data-gespeichert-knopf="zurueck" on:click=zurueck.clone()>"zurück zur gespeicherten"</button>
                         </Show>
-                        {(!f.stellbar).then(|| view! { <Hindernisse frage=f.clone() datei=datei/> })}
+                        {(!f.stellbar).then(|| view! { <Hindernisse frage=f.clone() datei=datei nachladen=nachladen/> })}
                     </div>
                 }
             })}
@@ -319,7 +351,19 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                         when=move || formular.get()
                         fallback=move || view! {
                             <button type="button" class="frage-speichern" data-gespeichert-knopf="neu"
-                                on:click=move |_| { rueckfrage.set(false); formular.set(true); }>"Frage speichern"</button>
+                                on:click=move |_| {
+                                    rueckfrage.set(false);
+                                    // Ein freier Name als Vorschlag, damit „speichern“ gleich geht.
+                                    if name.get_untracked().trim().is_empty() {
+                                        let vergeben = |n: &str| fragen.with_untracked(|l| l.iter().any(|f| f.name == n));
+                                        let frei = std::iter::once("Frage".to_owned())
+                                            .chain((2..1000).map(|i| format!("Frage{i}")))
+                                            .find(|n| !vergeben(n))
+                                            .unwrap_or_default();
+                                        name.set(frei);
+                                    }
+                                    formular.set(true);
+                                }>"Frage speichern"</button>
                         }
                     >
                         <form class="frage-speichern-form" on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen.run(false); }>
@@ -330,6 +374,12 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                                 prop:value=move || beschreibung.get()
                                 on:input=move |ev| beschreibung.set(event_target_value(&ev))/>
                             <button type="submit" data-gespeichert-knopf="anlegen">"speichern"</button>
+                            <Show when=move || name.with(|n| n.trim().contains(char::is_whitespace))>
+                                <span class="rueckfrage" data-frage-name-hinweis>{move || format!("Fragen heißen mit einem Wort: „{}“", name.get().trim().replace(char::is_whitespace, "_"))}</span>
+                            </Show>
+                            <Show when=move || name.with(|n| n.trim().is_empty())>
+                                <span class="rueckfrage" data-frage-name-hinweis>"Die Frage braucht einen Namen."</span>
+                            </Show>
                             <button type="button" on:click=move |_| formular.set(false)>"abbrechen"</button>
                             <Show when=move || rueckfrage.get()>
                                 <span class="rueckfrage">{move || format!("„{}“ gibt es schon. ", name.get().trim())}</span>
@@ -371,8 +421,47 @@ pub(crate) fn FrageKopf() -> impl IntoView {
 
 /// Was einer nicht stellbaren Frage fehlt, mit den Vorschlägen des Kerns als Knöpfe.
 #[component]
-fn Hindernisse(frage: GespeicherteFrage, datei: Memo<DateiPfad>) -> impl IntoView {
+fn Hindernisse(
+    frage: GespeicherteFrage,
+    datei: Memo<DateiPfad>,
+    /// Nach einer Korrektur die Frage neu aus dem Text öffnen.
+    nachladen: RwSignal<Option<String>>,
+) -> impl IntoView {
     let bearbeiten = use_context::<Bearbeiten>();
+    let frage_neu = use_context::<FrageNeu>();
+    let abfrage = use_query_map();
+    let navigate = StoredValue::new(use_navigate());
+    let ort = leptos_router::hooks::use_location();
+    let fname = frage.name.clone();
+    // Den Namen aus der Frage in der Adresse nehmen; danach „geändert“ mit „speichern“.
+    let heraus = move |name: String| {
+        let mut q = ParamsMap::new();
+        for (k, w) in alle_paare(&abfrage.get_untracked()) {
+            let genannt = if fragepaar(&k) {
+                let kopf = w.split([':', '=']).next().unwrap_or_default().trim();
+                kopf == name
+            } else {
+                false
+            };
+            if !genannt {
+                q.insert(k, w);
+            }
+        }
+        if let Some(n) = frage_neu {
+            n.wartet.set(true);
+        }
+        let ziel = format!("{}{}", ort.pathname.get_untracked(), q.to_query_string());
+        navigate.with_value(|nav| {
+            nav(
+                &ziel,
+                NavigateOptions {
+                    replace: true,
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
+        });
+    };
     view! {
         <div class="frage-hindernisse" data-frage-hindernisse>
             <p>"Diese Frage lässt sich so nicht stellen; das Modell bleibt benutzbar:"</p>
@@ -380,10 +469,19 @@ fn Hindernisse(frage: GespeicherteFrage, datei: Memo<DateiPfad>) -> impl IntoVie
                 {frage.hindernisse.into_iter().map(|h| view! {
                     <li>
                         {format!("Zeile {}: {}", h.zeile, h.text)}
+                        {h.name.clone().map(|n| {
+                                                        view! {
+                                <button type="button" class="korrektur" data-frage-heraus=n.clone()
+                                    title="Den Namen aus der Frage nehmen; danach „speichern“"
+                                    on:click=move |_| heraus(n.clone())>"aus der Frage nehmen"</button>
+                            }
+                        })}
                         {h.korrekturen.into_iter().map(|k| {
                             let titel = k.titel.clone();
+                            let fname = fname.clone();
                             view! {
                                 <button type="button" class="korrektur" data-frage-korrektur=k.neu.clone() on:click=move |_| {
+                                    nachladen.set(Some(fname.clone()));
                                     if let Some(b) = bearbeiten {
                                         b.fuehre_in(
                                             datei.get_untracked(),

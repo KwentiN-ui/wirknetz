@@ -863,3 +863,12 @@ button.chip { cursor: pointer; }
 .gespeichert-nachricht button { border: none; background: none; cursor: pointer; }
 .gitter-werkzeuge .werkzeug-stand { font-size: 0.8rem; color: var(--leise); visibility: hidden; min-width: 5.5em; }
 .gitter-werkzeuge .werkzeug-stand.sichtbar { visibility: visible; }
+
+/* Kataloge im Gitter (Scheibe 4, Teil D) */
+.gitter-katalog { margin-top: 1rem; }
+.gitter-katalog h3 { font-size: 0.95rem; margin: 0 0 0.3rem; }
+.gitter-katalog h3 .rest { font-weight: normal; font-size: 0.8rem; }
+.gitter-katalog-wert { text-align: right; font-variant-numeric: tabular-nums; padding: 0.1rem 0.5rem; }
+.gitter-katalog-spalte { text-align: right; font-weight: normal; }
+.gitter-katalog tr.gewaehlt th, .gitter-katalog tr.gewaehlt td { background: #e8f0fc; }
+.gitter-katalog button.leise { font-size: 0.75rem; }

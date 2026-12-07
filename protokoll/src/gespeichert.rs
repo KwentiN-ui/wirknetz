@@ -44,6 +44,10 @@ pub struct Fragehindernis {
     pub zeile: usize,
     /// Vorschläge, der ähnlichste zuerst.
     pub korrekturen: Vec<Fragekorrektur>,
+    /// Der Name, an dem es hängt (Größe, Block, Punkt, Auswahl), wenn das Hindernis einen
+    /// nennt: Ihn kann die Oberfläche aus der Frage nehmen.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// Eine gespeicherte Frage.

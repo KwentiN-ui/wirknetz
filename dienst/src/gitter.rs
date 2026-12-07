@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use protokoll::{
-    EbenenFehler, GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterpunkt, Gitterzeile, Gitterzelle,
-    PunktName, Punktgitter,
+    EbenenFehler, GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterkatalog, Gitterpunkt,
+    Gitterzeile, Gitterzelle, PunktName, Punktgitter,
 };
 use wirknetz_kern::textstelle::{Punkteintrag, Stelle};
 
@@ -155,11 +155,27 @@ impl Bestand {
             .collect();
         liste.sort_by_key(|z| rang.get(z.gruppe.as_str()).copied().unwrap_or(0));
         let gezeigt = liste.len();
+        let kataloge = m
+            .auswahlen()
+            .iter()
+            .filter_map(|(id, _)| auswahl_info(m, id))
+            .filter_map(|auswahl| {
+                let spalten = auswahl
+                    .katalog
+                    .as_ref()?
+                    .spalten
+                    .iter()
+                    .map(|g| m.groesse_id(g.als_str()).and_then(|id| groesse_info(m, id)))
+                    .collect();
+                Some(Gitterkatalog { auswahl, spalten })
+            })
+            .collect();
         Ok(Punktgitter {
             rechenstand,
             punkte,
             zeilen: liste,
             weitere: alle.saturating_sub(gezeigt),
+            kataloge,
         })
     }
 }

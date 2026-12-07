@@ -83,6 +83,20 @@ pub struct Punktgitter {
     /// Größen und Auswahlen des Modells, die nicht als Zeile dastehen (großes Modell): Sie
     /// lassen sich über ihren Namen dazunehmen.
     pub weitere: usize,
+    /// Die Kataloge des Modells als Tabellen, nur zum Lesen und zum Wählen einer Zeile
+    /// für die Frage (Teil D).
+    #[serde(default)]
+    pub kataloge: Vec<Gitterkatalog>,
+}
+
+/// Ein Katalog im Gitter: seine Zeilen und, je Spalte, die Angaben der Größe.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Gitterkatalog {
+    /// Die Auswahl mit der Tabelle.
+    pub auswahl: AuswahlInfo,
+    /// Je Spalte der Tabelle die Größe (Beschreibung, Einheit); `None`, wenn sie sich nicht
+    /// beschreiben lässt.
+    pub spalten: Vec<Option<GroesseInfo>>,
 }
 
 /// Höchstzahl der Größen und Auswahlen, bis zu der das Gitter alle als Zeilen zeigt.

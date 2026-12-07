@@ -7,7 +7,8 @@
 //
 // Am Messgerät eine Frage stellen, die Lösung als Punkt speichern, im Gitter einen Wert
 // ändern, filtern, die Spalte als Start der Frage nehmen; gleicher Name fragt nach;
-// Strg+Z im Gitter nimmt die letzte Änderung zurück.
+// Strg+Z im Gitter nimmt die letzte Änderung zurück. Ein Katalog steht als Tabelle
+// zum Lesen da, eine Zeile lässt sich für die Frage wählen.
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -129,6 +130,19 @@ const zelle = (p, zeile, spalte) => p.locator(`tr[data-gitter-zeile="${zeile}"] 
   await p.waitForFunction(() => /start=Messung/.test(location.search) && /bekannt=S%3A60000|bekannt=S:60000/.test(location.search), null, { timeout: 10000 });
   pruefe(!/bekannt=eps/.test(await p.evaluate(() => location.search)), 'eps (Folge) als bekannt übernommen');
   await bild(p, 'start');
+
+  schritt = 'D1 Katalog im Gitter: Tabelle lesen, Zeile für die Frage wählen';
+  await p.goto(`${basis}/datei/kran_katalog.wn?vorwahl=bauen&ansicht=punkte`, { waitUntil: 'networkidle' });
+  const katalog = p.locator('[data-gitter-katalog=Werkstoff]');
+  await katalog.waitFor({ timeout: 10000 });
+  const reihen = await katalog.locator('[data-katalog-zeile]').evaluateAll(e => e.map(x => x.getAttribute('data-katalog-zeile')));
+  pruefe(JSON.stringify(reihen) === JSON.stringify(['S235', 'S355', 'S460']), `Zeilen ${reihen}`);
+  pruefe(await katalog.locator('input, select').count() === 0, 'Katalog ist bearbeitbar');
+  await bild(p, 'katalog');
+  await katalog.locator('[data-katalog-wahl=S355]').click();
+  await p.waitForFunction(() => /wahl=Werkstoff(%3A|:)S355/.test(location.search), null, { timeout: 10000 });
+  await p.locator('[data-ansicht=punkte]').click();
+  await p.locator('[data-gitter-katalog=Werkstoff] tr.gewaehlt[data-katalog-zeile=S355]').waitFor({ timeout: 10000 });
 
   await browser.close();
   if (fehler.length) throw new Error(`Fehler auf der Seite:\n${fehler.join('\n')}`);
