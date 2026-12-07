@@ -588,6 +588,7 @@ fn Gittertabelle(
         .map(|katalog| view! { <Katalogtabelle katalog datei/> })
         .collect_view();
     view! {
+        <div class="gitter-inhalt" data-gitter-inhalt>
         {hinweis_stand}
         {leer}
         <div class="gitter-rahmen">
@@ -598,6 +599,7 @@ fn Gittertabelle(
         </div>
         {hinweis_weitere}
         {kataloge}
+        </div>
     }
 }
 
@@ -628,6 +630,7 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
     let abfrage = use_query_map();
     let navigate = StoredValue::new(use_navigate());
     let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
+    let vorwahl = use_context::<crate::werkbank::Vorwahlstand>();
     let name = katalog.auswahl.name.to_string();
     let Some(tabelle) = katalog.auswahl.katalog else {
         return ().into_any();
@@ -682,13 +685,17 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
             let zeile = z.name.to_string();
             let werte = spalten_text
                 .iter()
-                .map(|s| view! { <td class="gitter-katalog-wert">{s.get(i).cloned().unwrap_or_default()}</td> })
+                .map(|s| view! { <td class="gitter-katalog-wert">{s.get(i).map(|t| anzeige(t)).unwrap_or_default()}</td> })
                 .collect_view();
             let (n1, z1, z2) = (name.clone(), zeile.clone(), zeile.clone());
             let waehle = move |_| {
                 let q = mit_wahl(&abfrage.get_untracked(), &n1, &z1);
                 let mut q = q;
-                q.remove("ansicht");
+                // In Fragen bleibt das Gitter offen (Zeilen vergleichen); aus Bauen geht es
+                // in die Frage.
+                if vorwahl.is_none_or(|v| v.0.get_untracked() != Vorwahl::Fragen) {
+                    q.remove("ansicht");
+                }
                 if let Some(f) = frage_neu {
                     let _ = f.wartet.try_set(true);
                 }
@@ -709,15 +716,15 @@ fn Katalogtabelle(katalog: protokoll::Gitterkatalog, datei: Memo<DateiPfad>) -> 
         .collect_view();
     let anzahl = tabelle.zeilen.eintraege().len();
     view! {
-        <section class="gitter-katalog" data-gitter-katalog=name.clone()>
-            <h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span></h3>
+        <details class="gitter-katalog" data-gitter-katalog=name.clone() open>
+            <summary><h3>{format!("Katalog {name}")}<span class="rest">{format!(" · {anzahl} Zeilen, nur lesen; bearbeiten im Code")}</span></h3></summary>
             <div class="gitter-rahmen">
                 <table class="gitter-tabelle">
                     <thead><tr><th class="gitter-ecke">"Zeile"</th>{kopf}<th></th></tr></thead>
                     <tbody>{koerper}</tbody>
                 </table>
             </div>
-        </section>
+        </details>
     }
     .into_any()
 }

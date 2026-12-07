@@ -209,8 +209,9 @@ pub(crate) fn FrageKopf() -> impl IntoView {
         let modell = Memo::new(move |_| datei.with(DateiPfad::modell));
         let paare = Memo::new(move |_| abfrage.with(paare_der_adresse));
         Effect::new(move |vorher: Option<()>| {
-            paare.track();
-            modell.track();
+            // Lesen, nicht nur `track`: Ein Memo, das nie gelesen wurde, meldet keine Änderung.
+            paare.with(|_| ());
+            modell.with(|_| ());
             if vorher.is_some() {
                 let _ = b.nachricht.try_set(None);
             }

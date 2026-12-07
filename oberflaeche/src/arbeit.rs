@@ -220,8 +220,8 @@ impl Fragestand {
         let bestes = aufklappbares_bereitstellen(frage, abfrage, antwort);
         if let Some(neu) = frage_neu {
             Effect::new(move |_| {
-                frage.track();
-                bestes.vorgabe.track();
+                frage.with(|_| ());
+                bestes.vorgabe.with(|_| ());
                 neu.adresse_geaendert();
             });
         }

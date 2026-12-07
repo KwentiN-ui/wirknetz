@@ -872,3 +872,9 @@ button.chip { cursor: pointer; }
 .gitter-katalog-spalte { text-align: right; font-weight: normal; }
 .gitter-katalog tr.gewaehlt th, .gitter-katalog tr.gewaehlt td { background: #e8f0fc; }
 .gitter-katalog button.leise { font-size: 0.75rem; }
+/* Runde 25: ein Rollbereich für Punkte und Kataloge; Kataloge einklappbar */
+.gitter-inhalt { overflow: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.gitter-inhalt .gitter-rahmen { overflow: visible; flex: none; align-self: flex-start; }
+.gitter-katalog summary { cursor: pointer; list-style-position: inside; }
+.gitter-katalog summary h3 { display: inline; }
+.gitter-katalog button.leise { white-space: nowrap; }
