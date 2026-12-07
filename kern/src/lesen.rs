@@ -95,7 +95,7 @@ pub const SCHREIBWEISEN: [(&str, &str); 7] = [
 /// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
 /// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
 /// dazu mit `wenn`, `je`, `bis` oder `sonst`.
-pub const ZEILENANFAENGE: [&str; 17] = [
+pub const ZEILENANFAENGE: [&str; 18] = [
     "groesse",
     "anschluss",
     "auswahl",
@@ -112,6 +112,7 @@ pub const ZEILENANFAENGE: [&str; 17] = [
     "nutze",
     "baustein",
     "bild",
+    "symbol",
     "ende",
 ];
 
@@ -139,6 +140,7 @@ use crate::modell::{
     Art, Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
     Wertemenge, Zeilenwahl, Zelle,
 };
+use crate::symbol::{SymbolFehler, lies_symbol};
 use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, Stelle, umfasst};
 
 /// Seite einer Gleichung oder Ungleichung.
@@ -317,6 +319,8 @@ pub enum LeseUrsache {
     Nutze(NutzeFehler),
     /// Fehler am Abschnitt `bild`.
     Bild(BildFehler),
+    /// Fehler am Abschnitt `symbol`.
+    Symbol(SymbolFehler),
     /// Ab [`HOECHSTENS_FEHLER`] Fehlern liest [`lies_modell_alles`] nicht weiter; dieser
     /// Eintrag steht dann zuletzt.
     WeitereAusgelassen,
@@ -481,6 +485,7 @@ impl fmt::Display for LeseUrsache {
             Self::Baustein(fehler) => write!(f, "{fehler}"),
             Self::Nutze(fehler) => write!(f, "{fehler}"),
             Self::Bild(fehler) => write!(f, "{fehler}"),
+            Self::Symbol(fehler) => write!(f, "{fehler}"),
             Self::WeitereAusgelassen => write!(f, "weitere Fehler ausgelassen"),
         }
     }
@@ -504,6 +509,7 @@ impl Error for LeseFehler {
             LeseUrsache::Baustein(fehler) => Some(fehler),
             LeseUrsache::Nutze(fehler) => Some(fehler),
             LeseUrsache::Bild(fehler) => Some(fehler),
+            LeseUrsache::Symbol(fehler) => Some(fehler),
             LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
@@ -1019,7 +1025,8 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         let mut netz = bauer.fertig();
         let lage = lies_lage(&roh.bild, &netz, !fehlerhaft, sammler)?;
         netz.setze_lage(lage);
-        if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort) {
+        let symbol = lies_symbol(&roh.symbol, &netz, !fehlerhaft, sammler)?;
+        if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort, symbol) {
             sammler.baustein_fehlt(&roh.name);
         }
     }
@@ -1292,6 +1299,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "kennlinie"
             | "baustein"
             | "bild"
+            | "symbol"
             | "ende"
             | "nutze"
     ) || Fallzeile::von(wort).is_some()

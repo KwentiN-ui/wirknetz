@@ -20,6 +20,7 @@ use crate::bibliothek::{Quelle, ordner_von, relativ};
 use crate::bild::Bildart;
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
+use crate::symbol::{ANSCHLUSS, FORMEN};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
 
@@ -63,6 +64,12 @@ pub enum Vorschlagsort {
     /// Im Abschnitt `bild` hinter der Art: die Elemente der Ebene dieser Art, die dort
     /// noch keinen Eintrag haben.
     Bildelemente,
+    /// Im Abschnitt `symbol` hinter `anschluss`: die Anschlüsse des Bausteins, die dort
+    /// noch keinen Platz haben.
+    Symbolanschluesse,
+    /// Im Abschnitt `symbol` in einem Text hinter `{`: `name`, `baustein` und die Größen
+    /// des Bausteins.
+    Platzhalter,
 }
 
 /// Was ein Vorschlag ist.
@@ -367,13 +374,16 @@ impl Verzeichnis {
         let reihen: &[&str] = match kopf {
             Some(Reihenart::Faelle) => &["wenn", "sonst"],
             Some(Reihenart::Stufen) => &["je", "bis", "sonst"],
-            Some(Reihenart::Katalog | Reihenart::Kennlinie | Reihenart::Bild) | None => &[],
+            Some(
+                Reihenart::Katalog | Reihenart::Kennlinie | Reihenart::Bild | Reihenart::Symbol,
+            )
+            | None => &[],
         };
         reihen
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
-                    **w != "ende" && **w != "anschluss"
+                    !matches!(**w, "ende" | "anschluss" | "symbol")
                 } else {
                     !VERBOTEN_IM_BAUSTEIN.contains(w)
                 }
@@ -436,6 +446,46 @@ impl Verzeichnis {
                     herkunft: herkunft.clone(),
                     ..vorschlag
                 })
+            })
+            .collect()
+    }
+
+    /// Die Anschlüsse des Bausteins im Sichtbereich, die im Abschnitt `symbol` (Zeilen
+    /// `abschnitt`) noch keinen Platz haben, in der Reihenfolge des Texts. Die Zeile `hier`
+    /// zählt nicht mit: In ihr wird gerade geschrieben.
+    fn anschluesse_ohne_platz(
+        &self,
+        bereich: usize,
+        abschnitt: (usize, usize),
+        hier: usize,
+    ) -> Vec<Vorschlag> {
+        let Some(b) = self.bereiche.get(bereich) else {
+            return Vec::new();
+        };
+        let letzte = abschnitt.1.min(self.anzahl_zeilen());
+        let vorhanden: Vec<usize> = (abschnitt.0 + 1..=letzte)
+            .filter(|nummer| *nummer != hier)
+            .filter_map(|nummer| {
+                let z = Zeile::neu(nummer, self.zeile(nummer)?);
+                if z.wort != ANSCHLUSS {
+                    return None;
+                }
+                let (name, _) = z.rest.split_once(':')?;
+                self.bildeintrag(bereich, Bildart::Groesse, name.trim())
+            })
+            .collect();
+        let herkunft = Some(b.sicht.clone());
+        b.folge
+            .iter()
+            .filter(|e| !vorhanden.contains(e))
+            .filter_map(|e| self.eintraege.get(*e))
+            .filter(|e| {
+                matches!(e.info, Info::Groesse)
+                    && self.groesse(e).is_some_and(|g| g.ist_anschluss())
+            })
+            .map(|e| Vorschlag {
+                herkunft: herkunft.clone(),
+                ..self.groessenvorschlag(e)
             })
             .collect()
     }
@@ -517,6 +567,58 @@ impl Verzeichnis {
                     self.ohne_bildeintrag(bereich, art, (erste, letzte), ort.zeile),
                 ),
                 _ => nichts,
+            };
+        }
+        if let Some(&(bereich, erste, letzte)) = self
+            .symbole
+            .iter()
+            .find(|(_, kopf, letzte)| *kopf < ort.zeile && ort.zeile <= *letzte)
+        {
+            if in_text {
+                let bis_hier = davor.trim_end();
+                if !bis_hier.ends_with('{') || bis_hier.ends_with("{{") {
+                    return nichts;
+                }
+                let mut liste = Vec::new();
+                if pfad.is_none() {
+                    liste.extend(
+                        ["name", "baustein"]
+                            .iter()
+                            .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w)),
+                    );
+                }
+                liste.extend(self.namen(
+                    bereich,
+                    pfad,
+                    Namen {
+                        auswahlen: false,
+                        teile: true,
+                    },
+                    &[],
+                ));
+                return fertig(Vorschlagsort::Platzhalter, liste);
+            }
+            if pfad.is_some() {
+                return nichts;
+            }
+            if davor.trim().is_empty() {
+                return fertig(
+                    Vorschlagsort::Zeilenanfang,
+                    FORMEN
+                        .iter()
+                        .chain([ANSCHLUSS, "ende"].iter())
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
+                        .collect(),
+                );
+            }
+            let (wort, rest) = erstes_wort(davor);
+            return if wort == ANSCHLUSS && !rest.contains(':') {
+                fertig(
+                    Vorschlagsort::Symbolanschluesse,
+                    self.anschluesse_ohne_platz(bereich, (erste, letzte), ort.zeile),
+                )
+            } else {
+                nichts
             };
         }
         let kopf = self.kopf_ueber(ort.zeile);
