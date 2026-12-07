@@ -25,11 +25,22 @@
 //! Leser sie in einem Katalog liest, eine neue Spalte ist eine Größe der Ebene. Bei einem
 //! Fehler ist der Quelltext unverändert.
 //!
-//! Was die Befehle nicht mitziehen: Eine Stufentabelle `je Katalog` nennt in ihrer Zeile
-//! `je:` genau die Zeilen des Katalogs. Nach einer neuen oder entfernten Zeile passt sie
-//! nicht mehr und wird im Text nachgezogen; die Befehle melden sie
-//! ([`Katalogzeile::tabellen`], [`Wahlort::Block`]).
+//! Kein Befehl hinterlässt einen neuen Lesefehler. Darum ziehen die Befehle für Zeilen mit,
+//! was die Zeilen eines Katalogs nennen muss oder nicht mehr nennen darf:
+//! - Eine Stufentabelle `je Katalog` nennt in ihrer Zeile `je:` genau die Zeilen des
+//!   Katalogs. Eine neue Zeile bekommt dort ihre Spalte neben der einer Vorlagezeile, mit
+//!   deren Werten (zum Prüfen genannt in [`Katalogzeile::tabellen`]); mit einer entfernten
+//!   Zeile geht ihre Spalte heraus ([`Zeilenverlust::tabellen`]).
+//! - Ein Punkt, der eine entfernte Zeile wählt, verliert diese Wahl
+//!   ([`Zeilenverlust::wahlen`]). Eine gespeicherte Frage behält ihre; dort ist sie beim
+//!   Lesen ein Hinweis.
+//! - Nennt die Bedingung eines Fallblocks die Zeile (`wenn Werkstoff ist S235`), wird sie
+//!   nicht entfernt ([`Aenderungsfehler::ZeileInBedingung`]).
+//!
+//! Was das Entfernen einer Zeile nach sich zieht, sagt vorab und ohne Änderung
+//! [`Quelltext::folgen_ohne_katalogzeile`].
 
+use super::punkte::Punktzeile;
 use super::teile::ersetzt;
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext, Stueck, gliedere, kopfname_stueck};
 use super::{kopfart, rohzeilen};
@@ -53,8 +64,8 @@ pub enum Zeilenort<'a> {
 pub struct Katalogzeile {
     /// Platz des Katalogs oder der Auswahl.
     pub platz: Platz,
-    /// Die Namen der Stufentabellen `je Katalog` der Ebene: Ihnen fehlt jetzt die Spalte
-    /// der neuen Zeile, bis sie im Text steht (das Lesen meldet es dort).
+    /// Die Namen der Stufentabellen `je Katalog` der Ebene, die eine Spalte für die neue
+    /// Zeile bekommen haben, mit den Werten der Vorlagezeile: Diese Werte sind zu prüfen.
     pub tabellen: Vec<String>,
 }
 
@@ -63,32 +74,39 @@ pub struct Katalogzeile {
 pub enum Wahlort {
     /// Ein Punkt mit diesem Namen wählt sie (`Werkstoff = S235`).
     Punkt(String),
-    /// Eine gespeicherte Frage mit diesem Namen wählt sie (`wahl Werkstoff = S235`).
+    /// Eine gespeicherte Frage mit diesem Namen nennt sie (`wahl Werkstoff = S235` oder
+    /// eine Bedingung in einem ihrer Fallblöcke).
     Frage(String),
-    /// Ein Block mit diesem Namen nennt sie: die Bedingung `Werkstoff ist S235` eines
-    /// Fallblocks oder die Zeile `je:` einer Stufentabelle.
+    /// Ein Block mit diesem Namen nennt sie in der Bedingung eines Falls
+    /// (`wenn Werkstoff ist S235`).
     Block(String),
 }
 
-/// Eine Stelle, die eine entfernte Zeile nennt.
+/// Eine Stelle, die eine entfernte Zeile nennt oder nannte.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wahlstelle {
     /// Wer sie nennt.
     pub ort: Wahlort,
-    /// Der Name der Zeile dort, im Text nach dem Entfernen.
+    /// In einer Frage und in einem Block der Name der Zeile. In einem Punkt die Stelle,
+    /// an der das entfernte Paar stand (Länge 0). In [`Zeilenverlust`] gilt sie im Text
+    /// nach dem Entfernen, in [`Aenderungsfehler::ZeileInBedingung`] im unveränderten.
     pub stelle: Stelle,
 }
 
-/// Das Ergebnis von [`Quelltext::entferne_katalogzeile`].
+/// Was das Entfernen einer Zeile nach sich zieht: das Ergebnis von
+/// [`Quelltext::entferne_katalogzeile`] und von [`Quelltext::folgen_ohne_katalogzeile`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Zeilenverlust {
     /// Platz des Katalogs oder der Auswahl.
     pub platz: Platz,
-    /// Alle Stellen dieser Datei, die die entfernte Zeile noch nennen, in der Reihenfolge
-    /// des Texts. Das Lesen meldet jede: in einem Punkt und in einem Block als Fehler
-    /// ([`crate::LeseUrsache::UnbekannteAuswahlzeile`]), in einer gespeicherten Frage als
-    /// Hinweis.
+    /// Die Stellen dieser Datei, die die Zeile wählten, in der Reihenfolge des Texts:
+    /// Punkte ([`Wahlort::Punkt`]), aus denen das Paar der Wahl entfernt ist, und
+    /// gespeicherte Fragen ([`Wahlort::Frage`]), die bleiben, wie sie sind; das Lesen
+    /// meldet sie dort als Hinweis.
     pub wahlen: Vec<Wahlstelle>,
+    /// Die Namen der Stufentabellen `je Katalog` der Ebene, aus denen die Spalte der
+    /// Zeile entfernt ist.
+    pub tabellen: Vec<String>,
 }
 
 /// Bytes eines Stücks im Text seines Katalogs.
@@ -250,6 +268,93 @@ fn zeichen(text: &str, von: usize, bis: usize) -> usize {
     text.get(von..bis).map_or(0, |t| t.chars().count())
 }
 
+/// Die Zeilen einer Stufentabelle unter ihrem Kopf: je Zeile ihre Einträge und ob sie die
+/// Zeile `je:` ist. `None`, wenn eine Zeile keinen Doppelpunkt oder einen leeren Eintrag
+/// hat, die Zeile `je:` fehlt oder nicht jede Zeile so viele Einträge hat wie sie.
+fn stufenzeilen(text: &str) -> Option<Vec<(bool, Vec<Bytes>)>> {
+    let mut zeilen = Vec::new();
+    for zeile in text
+        .lines()
+        .skip_while(|z| ohne_kommentar(z).trim().is_empty())
+        .skip(1)
+    {
+        let inhalt = ohne_kommentar(zeile).trim();
+        if inhalt.is_empty() {
+            continue;
+        }
+        let (vor, nach) = inhalt.split_once(':')?;
+        zeilen.push((normalform(vor.trim()) == "je", liste(text, nach)?));
+    }
+    let spalten = zeilen.iter().find(|(je, _)| *je)?.1.len();
+    zeilen
+        .iter()
+        .all(|(_, e)| e.len() == spalten)
+        .then_some(zeilen)
+}
+
+/// Nummer der Spalte einer Stufentabelle für die Zeile `name` (gefaltet) des Katalogs.
+fn stufenspalte(text: &str, zeilen: &[(bool, Vec<Bytes>)], name: &str) -> Option<usize> {
+    let (_, je) = zeilen.iter().find(|(je, _)| *je)?;
+    je.iter()
+        .position(|&(von, bis)| text.get(von..bis).is_some_and(|e| gefaltet(e) == name))
+}
+
+/// Der Text einer Stufentabelle mit einer Spalte für die Zeile `name` hinter der Spalte
+/// der Zeile `vorlage` (gefaltet), mit deren Werten und in deren Breite. `None`, wenn die
+/// Tabelle nicht lesbar ist oder die Vorlage nicht nennt.
+fn stufen_mit_spalte(text: &str, vorlage: &str, name: &str) -> Option<String> {
+    let zeilen = stufenzeilen(text)?;
+    let k = stufenspalte(text, &zeilen, vorlage)?;
+    // Hinter der letzten Spalte: alle neuen Einträge in einer Spalte.
+    let anfang = |von: usize| {
+        text.get(..von)
+            .and_then(|t| t.rfind('\n'))
+            .map_or(0, |i| i + 1)
+    };
+    let hinten = zeilen
+        .iter()
+        .filter_map(|(_, e)| e.last())
+        .map(|&(_, bis)| zeichen(text, anfang(bis), bis) + 2)
+        .max()?;
+    let mut neu = text.to_owned();
+    for (je, eintraege) in zeilen.iter().rev() {
+        let &(von, bis) = eintraege.get(k)?;
+        let wert = if *je { name } else { text.get(von..bis)? };
+        if let Some(&(naechster, _)) = eintraege.get(k + 1) {
+            // So breit wie die Spalte der Vorlage, mindestens ein Leerzeichen.
+            let breite = zeichen(text, von, naechster);
+            let luecke = breite.saturating_sub(wert.chars().count() + 1).max(1);
+            neu.insert_str(naechster, &format!("{wert},{}", " ".repeat(luecke)));
+        } else {
+            let luecke = hinten
+                .saturating_sub(zeichen(text, anfang(bis), bis) + 1)
+                .max(1);
+            neu.insert_str(bis, &format!(",{}{wert}", " ".repeat(luecke)));
+        }
+    }
+    Some(neu)
+}
+
+/// Der Text einer Stufentabelle ohne die Spalte der Zeile `name` (gefaltet). `None`, wenn
+/// die Tabelle nicht lesbar ist, die Zeile nicht nennt oder nur diese Spalte hat.
+fn stufen_ohne_spalte(text: &str, name: &str) -> Option<String> {
+    let zeilen = stufenzeilen(text)?;
+    let k = stufenspalte(text, &zeilen, name)?;
+    let mut neu = text.to_owned();
+    for (_, eintraege) in zeilen.iter().rev() {
+        if eintraege.len() < 2 {
+            return None;
+        }
+        let &(von, bis) = eintraege.get(k)?;
+        let bytes = match eintraege.get(k + 1) {
+            Some(&(naechster, _)) => von..naechster,
+            None => eintraege.get(k.checked_sub(1)?)?.1..bis,
+        };
+        neu.replace_range(bytes, "");
+    }
+    Some(neu)
+}
+
 /// Der gefundene Katalog: sein Platz, sein Text und seine Zerlegung.
 struct Gefunden {
     platz: Platz,
@@ -310,6 +415,16 @@ impl Gefunden {
             None => Ok(()),
         }
     }
+}
+
+/// Das ausgerechnete Entfernen einer Zeile.
+struct OhneZeile {
+    verlust: Zeilenverlust,
+    gefunden: Gefunden,
+    /// Der neue Text des Katalogs.
+    katalog: String,
+    /// Die neuen Texte der Punkte und Stufentabellen nach ihrem Platz.
+    texte: Vec<(usize, String)>,
 }
 
 impl Quelltext {
@@ -404,16 +519,21 @@ impl Quelltext {
     /// Legt in einem Katalog die Zeile `name` mit einem Wert je Spalte an, in der
     /// Reihenfolge der Spalten, oder in einer Auswahl die Zeile `name` (dann ist `werte`
     /// leer). Die Zeile ist eingerückt wie ihre Nachbarzeile, ihre Werte stehen in deren
-    /// Spalten, soweit sie hineinpassen. Kein Lesen des Modells, linear in der Länge des
-    /// Texts.
+    /// Spalten, soweit sie hineinpassen.
+    ///
+    /// Jede Stufentabelle `je Katalog` der Ebene bekommt eine Spalte für die neue Zeile,
+    /// hinter der Spalte der Vorlagezeile und mit deren Werten ([`Katalogzeile::tabellen`]
+    /// nennt sie, die Werte sind zu prüfen). `vorlage` ist der Name der Vorlagezeile; ohne
+    /// Angabe ist es die Zeile, hinter der eingefügt wird, bei [`Zeilenort::AmEnde`] die
+    /// letzte. Kein Lesen des Modells, linear in der Länge des Texts.
     ///
     /// # Errors
     /// [`Aenderungsfehler::UnbekannterName`] für den Katalog,
     /// [`Aenderungsfehler::KatalogUnlesbar`], [`Aenderungsfehler::UngueltigerName`] und
     /// [`Aenderungsfehler::ZeileVergeben`] für den Namen, [`Aenderungsfehler::KeineZeile`]
-    /// für den Ort, [`Aenderungsfehler::FalscheWertezahl`], [`Aenderungsfehler::KeineZahl`];
-    /// für die Ebene wie [`Quelltext::fuege_entwurf_ein`]. Der Quelltext ist dann
-    /// unverändert.
+    /// für den Ort oder die Vorlage, [`Aenderungsfehler::FalscheWertezahl`],
+    /// [`Aenderungsfehler::KeineZahl`]; für die Ebene wie
+    /// [`Quelltext::fuege_entwurf_ein`]. Der Quelltext ist dann unverändert.
     pub fn fuege_katalogzeile_ein(
         &mut self,
         ebene: Option<&str>,
@@ -421,6 +541,7 @@ impl Quelltext {
         name: &str,
         werte: &[&str],
         ort: Zeilenort<'_>,
+        vorlage: Option<&str>,
     ) -> Result<Katalogzeile, Aenderungsfehler> {
         let gefunden = self.katalog(ebene, katalog)?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
@@ -460,11 +581,49 @@ impl Quelltext {
             };
             ersetzt(text, stelle, stelle, &format!("{davor} {name}"))
         };
+        // Die Vorlage für die Spalten der Stufentabellen.
+        let vorlage = match vorlage {
+            Some(zeile) => Some(
+                tabelle
+                    .zeile(text, &gefaltet(zeile.trim()))
+                    .ok_or_else(|| gefunden.keine_zeile(zeile))?,
+            ),
+            None => davor,
+        }
+        .and_then(|k| tabelle.zeilenname(k))
+        .and_then(|(von, bis)| text.get(von..bis))
+        .map(|v| gefaltet(v).into_owned());
+        let mut tabellen = Vec::new();
+        let mut neue_tabellen = Vec::new();
+        if let Some(vorlage) = &vorlage {
+            for (platz, tabellenname) in
+                self.stufentabellen_je(gefunden.ebene.as_deref(), &tabelle.name)
+            {
+                if let Some(mit) = self
+                    .stuecke
+                    .get(platz)
+                    .and_then(|s| stufen_mit_spalte(&s.text, vorlage, name))
+                {
+                    neue_tabellen.push((platz, mit));
+                    tabellen.push(tabellenname);
+                }
+            }
+        }
+        self.setze_texte(neue_tabellen);
         self.setze_katalog(&gefunden, &neu)?;
         Ok(Katalogzeile {
             platz: gefunden.platz,
-            tabellen: self.stufentabellen_je(gefunden.ebene.as_deref(), &tabelle.name),
+            tabellen,
         })
+    }
+
+    /// Setzt neue Texte an ihre Plätze; jeder bleibt ein Stück derselben Art.
+    fn setze_texte(&mut self, texte: Vec<(usize, String)>) {
+        for (platz, text) in texte {
+            if let Some(stueck) = self.stuecke.get_mut(platz) {
+                stueck.text = text;
+            }
+        }
     }
 
     /// Der Text des Katalogs mit einer neuen Reihe hinter der Reihe `davor` (oder hinter
@@ -517,16 +676,18 @@ impl Quelltext {
         ersetzt(text, stelle, stelle, &zeile)
     }
 
-    /// Die Namen der Stufentabellen `je <katalog>` der Ebene, in der Reihenfolge des Texts.
-    fn stufentabellen_je(&self, ebene: Option<&str>, katalog: &str) -> Vec<String> {
+    /// Platz und Name der Stufentabellen `je <katalog>` der Ebene, in der Reihenfolge des
+    /// Texts.
+    fn stufentabellen_je(&self, ebene: Option<&str>, katalog: &str) -> Vec<(usize, String)> {
         let katalog = gefaltet(katalog);
         self.stuecke
             .iter()
-            .filter(|s| {
+            .enumerate()
+            .filter(|(_, s)| {
                 s.schluessel()
                     .is_some_and(|k| k.art == Elementart::Block && k.baustein.as_deref() == ebene)
             })
-            .filter_map(|s| {
+            .filter_map(|(platz, s)| {
                 let kopf = s.text.lines().map(|z| ohne_kommentar(z).trim()).next()?;
                 let (wort, rest) = erstes_wort(kopf);
                 if normalform(wort) != "stufen" {
@@ -536,37 +697,73 @@ impl Quelltext {
                 let mut woerter = nach.split_whitespace().rev();
                 let (auswahl, je) = (woerter.next()?, woerter.next()?);
                 (normalform(je) == "je" && gefaltet(auswahl) == katalog)
-                    .then(|| name.trim().to_owned())
+                    .then(|| (platz, name.trim().to_owned()))
             })
             .collect()
     }
 
     /// Entfernt die Zeile `zeile` des Katalogs oder der Auswahl `katalog`, mit einer
-    /// Kommentarzeile direkt über ihr, und meldet alle Stellen der Datei, die die Zeile
-    /// nennen: die Punkte und gespeicherten Fragen, die sie wählen, und die Blöcke mit
-    /// einer Bedingung oder Tabelle auf sie. Sie bleiben, wie sie sind; das Lesen meldet
-    /// sie danach ([`Zeilenverlust::wahlen`]). Die letzte Zeile bleibt, weil ein Katalog
-    /// ohne Zeile nicht lesbar ist: Dann wird der Katalog entfernt
-    /// ([`Quelltext::entferne`]). Kein Lesen des Modells, linear in der Länge des Texts;
-    /// steht der Name der Zeile in einem Punkt, einer Frage oder einem Block, kostet das
-    /// Suchen der Stellen ein [`crate::verzeichnis::Verzeichnis`] (etwa so viel wie ein
-    /// Lesen).
+    /// Kommentarzeile direkt über ihr, und zieht mit, was sie nennt: Jeder Punkt der Datei,
+    /// der sie wählt, verliert das Paar dieser Wahl, und aus jeder Stufentabelle `je
+    /// Katalog` der Ebene geht ihre Spalte heraus. Gespeicherte Fragen, die sie wählen,
+    /// bleiben stehen; das Lesen meldet sie dort als Hinweis. Das Ergebnis nennt alles
+    /// ([`Zeilenverlust`]); vorab und ohne Änderung gibt es
+    /// [`Quelltext::folgen_ohne_katalogzeile`].
+    ///
+    /// Nennt die Bedingung eines Fallblocks die Zeile, wird nichts entfernt. Die letzte
+    /// Zeile bleibt, weil ein Katalog ohne Zeile nicht lesbar ist: Dann wird der Katalog
+    /// entfernt ([`Quelltext::entferne`]). Kein Lesen des Modells, linear in der Länge des
+    /// Texts; steht der Name der Zeile in einem Punkt, einer Frage oder einem Block, kostet
+    /// das Suchen der Stellen ein [`crate::verzeichnis::Verzeichnis`] (etwa so viel wie
+    /// ein Lesen).
     ///
     /// # Errors
     /// [`Aenderungsfehler::UnbekannterName`] für den Katalog,
     /// [`Aenderungsfehler::KatalogUnlesbar`], [`Aenderungsfehler::KeineZeile`],
-    /// [`Aenderungsfehler::LetzteZeile`]; für die Ebene wie
-    /// [`Quelltext::fuege_entwurf_ein`]. Der Quelltext ist dann unverändert.
+    /// [`Aenderungsfehler::LetzteZeile`], [`Aenderungsfehler::ZeileInBedingung`]; für die
+    /// Ebene wie [`Quelltext::fuege_entwurf_ein`]. Der Quelltext ist dann unverändert.
     pub fn entferne_katalogzeile(
         &mut self,
         ebene: Option<&str>,
         katalog: &str,
         zeile: &str,
     ) -> Result<Zeilenverlust, Aenderungsfehler> {
+        let ohne = self.ohne_katalogzeile(ebene, katalog, zeile)?;
+        self.setze_texte(ohne.texte);
+        self.setze_katalog(&ohne.gefunden, &ohne.katalog)?;
+        Ok(ohne.verlust)
+    }
+
+    /// Was [`Quelltext::entferne_katalogzeile`] nach sich zöge, ohne etwas zu ändern: die
+    /// Punkte, die ihre Wahl verlören, die Fragen, die die Zeile weiter nennten, und die
+    /// Stufentabellen, die ihre Spalte verlören. Die Stellen gelten im Text nach dem
+    /// Entfernen. Aufwand wie das Entfernen.
+    ///
+    /// # Errors
+    /// Wie [`Quelltext::entferne_katalogzeile`]: Der Fehler sagt, warum die Zeile nicht
+    /// entfernt würde.
+    pub fn folgen_ohne_katalogzeile(
+        &self,
+        ebene: Option<&str>,
+        katalog: &str,
+        zeile: &str,
+    ) -> Result<Zeilenverlust, Aenderungsfehler> {
+        self.ohne_katalogzeile(ebene, katalog, zeile)
+            .map(|ohne| ohne.verlust)
+    }
+
+    /// Rechnet das Entfernen einer Zeile aus, ohne den Quelltext zu ändern.
+    fn ohne_katalogzeile(
+        &self,
+        ebene: Option<&str>,
+        katalog: &str,
+        zeile: &str,
+    ) -> Result<OhneZeile, Aenderungsfehler> {
         let gefunden = self.katalog(ebene, katalog)?;
         let (tabelle, text) = (&gefunden.tabelle, &gefunden.text);
+        let gesucht = gefaltet(zeile.trim());
         let nummer = tabelle
-            .zeile(text, &gefaltet(zeile.trim()))
+            .zeile(text, &gesucht)
             .ok_or_else(|| gefunden.keine_zeile(zeile))?;
         if tabelle.zeilenzahl() == 1 {
             return Err(Aenderungsfehler::LetzteZeile {
@@ -589,7 +786,6 @@ impl Quelltext {
         };
         // Das Verzeichnis kostet etwa so viel wie ein Lesen; es entsteht nur, wenn der Name
         // der Zeile überhaupt in einem Punkt, einer Frage oder einem Block steht.
-        let gesucht = gefaltet(zeile.trim());
         let genannt = self.stuecke.iter().any(|s| {
             s.schluessel().is_some_and(|k| {
                 matches!(
@@ -604,7 +800,7 @@ impl Quelltext {
             }
             _ => Vec::new(),
         };
-        let (neu, entfernt) = if tabelle.ist_katalog {
+        let (katalog, entfernt) = if tabelle.ist_katalog {
             let reihe = tabelle
                 .reihen
                 .get(nummer)
@@ -634,17 +830,54 @@ impl Quelltext {
                 .ok_or_else(|| gefunden.unlesbar())?;
             (neu, (erste, 0))
         };
-        let wahlen = self.wahlstellen(&verwendungen, entfernt);
-        self.setze_katalog(&gefunden, &neu)?;
-        Ok(Zeilenverlust {
-            platz: gefunden.platz,
-            wahlen,
+        // Die Stufentabellen je Katalog verlieren ihre Spalte.
+        let mut texte = Vec::new();
+        let mut tabellen = Vec::new();
+        let je = self.stufentabellen_je(gefunden.ebene.as_deref(), &tabelle.name);
+        for (platz, tabellenname) in &je {
+            if let Some(ohne) = self
+                .stuecke
+                .get(*platz)
+                .and_then(|s| stufen_ohne_spalte(&s.text, &gesucht))
+            {
+                texte.push((*platz, ohne));
+                tabellen.push(tabellenname.clone());
+            }
+        }
+        let behandelt: Vec<usize> = texte.iter().map(|(platz, _)| *platz).collect();
+        let (wahlen, bedingungen) =
+            self.wahlstellen(&verwendungen, entfernt, &behandelt, &mut texte);
+        if !bedingungen.is_empty() {
+            return Err(Aenderungsfehler::ZeileInBedingung {
+                auswahl: tabelle.name.clone(),
+                zeile: zeile.trim().to_owned(),
+                stellen: bedingungen,
+            });
+        }
+        Ok(OhneZeile {
+            verlust: Zeilenverlust {
+                platz: gefunden.platz,
+                wahlen,
+                tabellen,
+            },
+            gefunden,
+            katalog,
+            texte,
         })
     }
 
-    /// Ordnet Stellen des Texts ihren Stücken zu (Punkt, Frage, Block) und verschiebt sie
-    /// um die entfernten Zeilen (`entfernt`: erste Zeile und Zahl).
-    fn wahlstellen(&self, stellen: &[Stelle], entfernt: (usize, usize)) -> Vec<Wahlstelle> {
+    /// Ordnet die Stellen, die eine Zeile nennen, ihren Stücken zu. Punkte verlieren das
+    /// Paar der Wahl (ihr neuer Text kommt nach `texte`); Fragen bleiben; Blöcke außer den
+    /// schon behandelten Stufentabellen (`behandelt`) sind Bedingungen, die das Entfernen
+    /// hindern (zweite Liste, Stellen im unveränderten Text). Die Stellen der ersten Liste
+    /// gelten nach dem Entfernen der Zeilen `entfernt` (erste Zeile und Zahl).
+    fn wahlstellen(
+        &self,
+        stellen: &[Stelle],
+        entfernt: (usize, usize),
+        behandelt: &[usize],
+        texte: &mut Vec<(usize, String)>,
+    ) -> (Vec<Wahlstelle>, Vec<Wahlstelle>) {
         // Erste Zeile jedes Stücks.
         let mut anfang = Vec::with_capacity(self.stuecke.len());
         let mut zeile = 1;
@@ -652,42 +885,93 @@ impl Quelltext {
             anfang.push(zeile);
             zeile += stueck.text.matches('\n').count();
         }
-        let ort = |stueck: &Stueck| {
+        let name = |stueck: &Stueck| {
             let kopf = stueck
                 .text
                 .lines()
                 .map(|z| ohne_kommentar(z).trim())
                 .find(|z| !z.is_empty())?;
             let (wort, rest) = erstes_wort(kopf);
-            let art = kopfart(wort);
-            let name = kopfname_stueck(art, rest).to_owned();
-            match stueck.schluessel()?.art {
-                Elementart::Punkt => Some(Wahlort::Punkt(name)),
-                Elementart::Frage => Some(Wahlort::Frage(name)),
-                Elementart::Block => Some(Wahlort::Block(name)),
-                _ => None,
-            }
+            Some(kopfname_stueck(kopfart(wort), rest).to_owned())
         };
-        stellen
-            .iter()
-            .filter_map(|&stelle| {
-                let k = anfang
-                    .partition_point(|&a| a <= stelle.zeile)
-                    .checked_sub(1)?;
-                let (ab, zahl) = entfernt;
-                Some(Wahlstelle {
-                    ort: ort(self.stuecke.get(k)?)?,
-                    stelle: Stelle {
-                        zeile: if stelle.zeile >= ab + zahl {
-                            stelle.zeile - zahl
-                        } else {
-                            stelle.zeile
-                        },
-                        ..stelle
-                    },
-                })
-            })
-            .collect()
+        let verschoben = |stelle: Stelle| Stelle {
+            zeile: if stelle.zeile >= entfernt.0 + entfernt.1 {
+                stelle.zeile - entfernt.1
+            } else {
+                stelle.zeile
+            },
+            ..stelle
+        };
+        let mut wahlen = Vec::new();
+        let mut bedingungen = Vec::new();
+        // Je Punkt die Bytes seiner entfernten Paare, aufsteigend.
+        let mut punkte: Vec<(usize, Vec<Bytes>)> = Vec::new();
+        for &stelle in stellen {
+            let Some(k) = anfang
+                .partition_point(|&a| a <= stelle.zeile)
+                .checked_sub(1)
+            else {
+                continue;
+            };
+            let Some((stueck, name)) = self.stuecke.get(k).and_then(|s| Some((s, name(s)?))) else {
+                continue;
+            };
+            match stueck.schluessel().map(|s| s.art) {
+                Some(Elementart::Frage) => wahlen.push(Wahlstelle {
+                    ort: Wahlort::Frage(name),
+                    stelle: verschoben(stelle),
+                }),
+                Some(Elementart::Block) if !behandelt.contains(&k) => {
+                    bedingungen.push(Wahlstelle {
+                        ort: Wahlort::Block(name),
+                        stelle,
+                    });
+                }
+                Some(Elementart::Punkt) => {
+                    // Das Paar, dessen Wert an dieser Spalte beginnt.
+                    let text = &stueck.text;
+                    let byte = text
+                        .char_indices()
+                        .nth(stelle.spalte.saturating_sub(1))
+                        .map_or(text.len(), |(i, _)| i);
+                    let Some(bytes) = Punktzeile::lies(text)
+                        .and_then(|z| z.bytes_ohne(z.paare.iter().position(|p| p.wert.0 == byte)?))
+                    else {
+                        continue;
+                    };
+                    let schon: usize = match punkte.last_mut() {
+                        Some((platz, liste)) if *platz == k => {
+                            let schon = liste.iter().map(|&(v, b)| zeichen(text, v, b)).sum();
+                            liste.push(bytes);
+                            schon
+                        }
+                        _ => {
+                            punkte.push((k, vec![bytes]));
+                            0
+                        }
+                    };
+                    wahlen.push(Wahlstelle {
+                        ort: Wahlort::Punkt(name),
+                        stelle: verschoben(Stelle {
+                            spalte: zeichen(text, 0, bytes.0) + 1 - schon,
+                            laenge: 0,
+                            ..stelle
+                        }),
+                    });
+                }
+                _ => {}
+            }
+        }
+        for (platz, bytes) in punkte {
+            let Some(mut text) = self.stuecke.get(platz).map(|s| s.text.clone()) else {
+                continue;
+            };
+            for (von, bis) in bytes.into_iter().rev() {
+                text.replace_range(von..bis, "");
+            }
+            texte.push((platz, text));
+        }
+        (wahlen, bedingungen)
     }
 
     /// Nimmt die Größe `groesse` der Ebene als weitere Spalte in den Katalog, hinter der

@@ -18,7 +18,7 @@ use wirknetz_kern::quelltext::{
 use wirknetz_kern::textstelle::Stelle;
 use wirknetz_kern::umbenennen::benenne_um;
 use wirknetz_kern::verzeichnis::{Sichtbereich, Ziel};
-use wirknetz_kern::{Hinweisursache, LeseUrsache, Modell};
+use wirknetz_kern::{Hinweisursache, Modell};
 
 const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
 const STUFE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
@@ -115,6 +115,7 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
             "S690",
             &["690e6", "1.9"],
             Zeilenort::AmEnde,
+            None,
         )
         .unwrap();
     assert!(ergebnis.tabellen.is_empty());
@@ -124,6 +125,7 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
         "S275",
         &["275e6", "1.05"],
         Zeilenort::Nach("S235"),
+        None,
     )
     .unwrap();
     let neu = q.schreibe();
@@ -150,13 +152,22 @@ fn zeile_anlegen_steht_wie_die_nachbarn() {
         "S420",
         &["420e6", "1.3"],
         Zeilenort::Nach("S355"),
+        None,
     )
     .unwrap();
     assert_eq!(q.formatiert().text, q.schreibe());
 }
 
+/// Die ersten Zeilen der Stufentabelle Linienlastfaktor.
+fn stufentabelle(text: &str) -> Vec<&str> {
+    text.lines()
+        .skip_while(|z| !z.starts_with("stufen Linienlastfaktor:"))
+        .take(4)
+        .collect()
+}
+
 #[test]
-fn zeile_anlegen_nimmt_die_spalten_der_nachbarzeile() {
+fn zeile_anlegen_zieht_die_stufentabelle_mit() {
     let mut q = Quelltext::lies(STUFE);
     let ergebnis = q
         .fuege_katalogzeile_ein(
@@ -165,10 +176,11 @@ fn zeile_anlegen_nimmt_die_spalten_der_nachbarzeile() {
             "Q9",
             &["120", "1.6"],
             Zeilenort::Nach("Q8"),
+            None,
         )
         .unwrap();
-    // Die Stufentabelle je Qualitaet nennt die neue Zeile noch nicht: Der Befehl sagt es,
-    // das Lesen meldet es an der Tabelle.
+    // Die Stufentabelle je Qualitaet bekommt die Spalte neben der Vorlage Q8, mit deren
+    // Werten und in deren Breite; der Befehl nennt sie zum Prüfen.
     assert_eq!(ergebnis.tabellen, ["Linienlastfaktor"]);
     let neu = q.schreibe();
     assert_eq!(
@@ -181,53 +193,115 @@ fn zeile_anlegen_nimmt_die_spalten_der_nachbarzeile() {
             "  Q12: 400, 2",
         ]
     );
-    rund(&q);
-    let fehler = q.modell().fehler;
-    assert_eq!(fehler.len(), 1, "{fehler:?}");
-    assert!(matches!(
-        fehler[0].ursache,
-        LeseUrsache::SpaltenUngleichAuswahl { .. }
-    ));
-    assert!(
-        neu.lines()
-            .nth(fehler[0].stelle.zeile - 1)
-            .unwrap()
-            .contains("je:")
+    assert_eq!(
+        stufentabelle(&neu),
+        [
+            "stufen Linienlastfaktor: fF ueber linienlast je Qualitaet",
+            "  je:       Q8,   Q9,   Q10,  Q12",
+            "  bis 100:  2.95, 2.95, 3.22, 3.37",
+            "  bis 200:  1.59, 1.59, 1.67, 1.71",
+        ]
     );
+    // Schreiben und Lesen geben dasselbe, kein neuer Fehler.
+    let m = modell(&q);
+    assert_eq!(
+        m.auswahl(m.auswahl_id("Qualitaet").unwrap())
+            .unwrap()
+            .zeilen()
+            .len(),
+        4
+    );
+
+    // Am Ende mit eigener Vorlage: die Spalte hinter der von Q10, die neue Zeile zuletzt.
+    let ergebnis = q
+        .fuege_katalogzeile_ein(
+            None,
+            "Qualitaet",
+            "Q14",
+            &["900", "2.4"],
+            Zeilenort::AmEnde,
+            Some("Q10"),
+        )
+        .unwrap();
+    assert_eq!(ergebnis.tabellen, ["Linienlastfaktor"]);
+    // Mit der Vorlage der letzten Spalte: dahinter, alle Einträge in einer Spalte.
+    q.fuege_katalogzeile_ein(
+        None,
+        "Qualitaet",
+        "Q16",
+        &["1e3", "3"],
+        Zeilenort::AmEnde,
+        Some("Q12"),
+    )
+    .unwrap();
+    let neu = q.schreibe();
+    assert_eq!(katalog(&neu, "Qualitaet").last(), Some(&"  Q16: 1e3, 3"));
+    assert_eq!(
+        stufentabelle(&neu)[1..],
+        [
+            "  je:       Q8,   Q9,   Q10,  Q14,  Q12,  Q16",
+            "  bis 100:  2.95, 2.95, 3.22, 3.22, 3.37, 3.37",
+            "  bis 200:  1.59, 1.59, 1.67, 1.67, 1.71, 1.71",
+        ]
+    );
+    modell(&q);
+    assert!(matches!(
+        q.fuege_katalogzeile_ein(
+            None,
+            "Qualitaet",
+            "Q18",
+            &["1", "2"],
+            Zeilenort::AmEnde,
+            Some("Q1")
+        ),
+        Err(Aenderungsfehler::KeineZeile { .. })
+    ));
 }
 
 #[test]
-fn zeile_entfernen_meldet_punkt_und_frage() {
-    // Der Punkt Beispielkran wählt S235.
+fn zeile_entfernen_nimmt_die_wahl_aus_dem_punkt() {
+    // Der Punkt Beispielkran wählt S235: Er verliert das Paar und bleibt lesbar.
     let mut q = Quelltext::lies(KRAN);
-    let Zeilenverlust { wahlen, .. } = q.entferne_katalogzeile(None, "Werkstoff", "S235").unwrap();
+    let vorab = q
+        .folgen_ohne_katalogzeile(None, "Werkstoff", "S235")
+        .unwrap();
+    assert_eq!(q, Quelltext::lies(KRAN));
+    let verlust = q.entferne_katalogzeile(None, "Werkstoff", "S235").unwrap();
+    assert_eq!(verlust, vorab);
     let neu = q.schreibe();
-    assert_eq!(geaendert(KRAN, &neu), (vec!["  S235: 235e6, 1.0"], vec![]));
-    let [wahl] = wahlen.as_slice() else {
-        panic!("{wahlen:?}");
+    let (alt, neue) = geaendert(KRAN, &neu);
+    assert_eq!(alt.len(), 2);
+    assert_eq!(alt[0], "  S235: 235e6, 1.0");
+    assert_eq!(neue, [alt[1].replace("Werkstoff = S235, ", "")]);
+    assert!(neue[0].starts_with("punkt Beispielkran: Q = 10000.0, L"));
+    let [wahl] = verlust.wahlen.as_slice() else {
+        panic!("{:?}", verlust.wahlen);
     };
     assert_eq!(wahl.ort, Wahlort::Punkt("Beispielkran".to_owned()));
-    assert_eq!(stueck(&neu, wahl.stelle), "S235");
-    rund(&q);
-    // Im Punkt ist die unbekannte Zeile heute ein Lesefehler an ihrem Wert; der Punkt
-    // fehlt dann im Modell, der Rest ist da.
-    let gelesen = q.modell();
-    let [fehler] = gelesen.fehler.as_slice() else {
-        panic!("{:?}", gelesen.fehler);
-    };
-    assert!(matches!(
-        fehler.ursache,
-        LeseUrsache::UnbekannteAuswahlzeile { .. }
-    ));
-    assert_eq!(fehler.stelle, wahl.stelle);
-    let m = gelesen.modell.unwrap();
-    assert!(m.punkt("Beispielkran").is_none());
-    assert_eq!(m.fragen().len(), 1);
+    // Die Stelle, an der das Paar stand: jetzt beginnt dort das nächste.
+    assert_eq!(wahl.stelle.laenge, 0);
+    assert_eq!(
+        stueck(
+            &neu,
+            Stelle {
+                laenge: 1,
+                ..wahl.stelle
+            }
+        ),
+        "Q"
+    );
+    assert!(verlust.tabellen.is_empty());
+    // Kein neuer Lesefehler: Der Punkt ist ohne Wahl da.
+    let m = modell(&q);
+    let punkt = m.punkt("Beispielkran").unwrap();
+    assert!(punkt.wahlen().is_empty());
+    assert_eq!(punkt.werte().len(), 36);
 
-    // Die Frage Kosten wählt S355: Dort ist es ein Hinweis, kein Fehler.
+    // Die Frage Kosten wählt S355: Sie bleibt stehen, dort ist es ein Hinweis.
     let mut q = Quelltext::lies(KRAN);
     let Zeilenverlust { wahlen, .. } = q.entferne_katalogzeile(None, "Werkstoff", "S355").unwrap();
     let neu = q.schreibe();
+    assert_eq!(geaendert(KRAN, &neu), (vec!["  S355: 355e6, 1.15"], vec![]));
     let [wahl] = wahlen.as_slice() else {
         panic!("{wahlen:?}");
     };
@@ -247,23 +321,59 @@ fn zeile_entfernen_meldet_punkt_und_frage() {
 }
 
 #[test]
-fn zeile_entfernen_meldet_die_stufentabelle() {
+fn zeile_entfernen_nimmt_die_spalte_aus_der_stufentabelle() {
     let mut q = Quelltext::lies(STUFE);
-    let Zeilenverlust { wahlen, .. } = q.entferne_katalogzeile(None, "Qualitaet", "Q10").unwrap();
+    let verlust = q.entferne_katalogzeile(None, "Qualitaet", "Q10").unwrap();
     let neu = q.schreibe();
-    assert_eq!(geaendert(STUFE, &neu), (vec!["  Q10: 174, 1.7"], vec![]));
-    let orte: Vec<&Wahlort> = wahlen.iter().map(|w| &w.ort).collect();
+    assert_eq!(verlust.tabellen, ["Linienlastfaktor"]);
     assert_eq!(
-        orte,
+        stufentabelle(&neu),
         [
-            &Wahlort::Block("Linienlastfaktor".to_owned()),
-            &Wahlort::Punkt("AP2_Stufe1".to_owned())
+            "stufen Linienlastfaktor: fF ueber linienlast je Qualitaet",
+            "  je:       Q8,   Q12",
+            "  bis 100:  2.95, 3.37",
+            "  bis 200:  1.59, 1.71",
         ]
     );
-    for wahl in &wahlen {
-        assert_eq!(stueck(&neu, wahl.stelle), "Q10");
-    }
-    rund(&q);
+    // Der Punkt AP2_Stufe1 wählte Q10.
+    let orte: Vec<&Wahlort> = verlust.wahlen.iter().map(|w| &w.ort).collect();
+    assert_eq!(orte, [&Wahlort::Punkt("AP2_Stufe1".to_owned())]);
+    assert!(neu.contains("punkt AP2_Stufe1: T = 205.0593,"));
+    modell(&q);
+    // Die letzte Spalte der Tabelle.
+    q.entferne_katalogzeile(None, "Qualitaet", "Q12").unwrap();
+    assert_eq!(
+        stufentabelle(&q.schreibe())[1..3],
+        ["  je:       Q8", "  bis 100:  2.95"]
+    );
+    modell(&q);
+}
+
+#[test]
+fn zeile_in_einer_bedingung_bleibt() {
+    let text = "groesse a [1]\nauswahl Lager: fest, los\npunkt P: Lager = fest, a = 1\n\
+                faelle F:\n  wenn Lager ist fest: a = 1\n  sonst: a = 2\n";
+    let mut q = Quelltext::lies(text);
+    modell(&q);
+    let vorher = q.clone();
+    let fehler = q.entferne_katalogzeile(None, "Lager", "fest").unwrap_err();
+    assert_eq!(
+        q.folgen_ohne_katalogzeile(None, "Lager", "fest"),
+        Err(fehler.clone())
+    );
+    let Aenderungsfehler::ZeileInBedingung { stellen, .. } = fehler else {
+        panic!("{fehler:?}");
+    };
+    let [stelle] = stellen.as_slice() else {
+        panic!("{stellen:?}");
+    };
+    assert_eq!(stelle.ort, Wahlort::Block("F".to_owned()));
+    assert_eq!(stueck(text, stelle.stelle), "fest");
+    assert_eq!(stelle.stelle.zeile, 5);
+    assert_eq!(q, vorher);
+    // Die andere Zeile nennt keine Bedingung.
+    q.entferne_katalogzeile(None, "Lager", "los").unwrap();
+    modell(&q);
 }
 
 #[test]
@@ -389,8 +499,15 @@ fn ablehnungen_aendern_nichts() {
         );
     }
     assert_eq!(
-        q.fuege_katalogzeile_ein(None, "Werkstoff", "S355", &["1", "2"], Zeilenort::AmEnde)
-            .unwrap_err(),
+        q.fuege_katalogzeile_ein(
+            None,
+            "Werkstoff",
+            "S355",
+            &["1", "2"],
+            Zeilenort::AmEnde,
+            None
+        )
+        .unwrap_err(),
         Aenderungsfehler::ZeileVergeben {
             auswahl: w(),
             zeile: "S355".to_owned()
@@ -398,15 +515,22 @@ fn ablehnungen_aendern_nichts() {
     );
     for ungueltig in ["", "8.8", "S 690", "S:690", "block", "wenn"] {
         assert_eq!(
-            q.fuege_katalogzeile_ein(None, "Werkstoff", ungueltig, &["1", "2"], Zeilenort::AmEnde)
-                .unwrap_err(),
+            q.fuege_katalogzeile_ein(
+                None,
+                "Werkstoff",
+                ungueltig,
+                &["1", "2"],
+                Zeilenort::AmEnde,
+                None
+            )
+            .unwrap_err(),
             Aenderungsfehler::UngueltigerName {
                 name: ungueltig.to_owned()
             }
         );
     }
     assert_eq!(
-        q.fuege_katalogzeile_ein(None, "Werkstoff", "S690", &["1"], Zeilenort::AmEnde)
+        q.fuege_katalogzeile_ein(None, "Werkstoff", "S690", &["1"], Zeilenort::AmEnde, None)
             .unwrap_err(),
         Aenderungsfehler::FalscheWertezahl {
             katalog: w(),
@@ -415,7 +539,14 @@ fn ablehnungen_aendern_nichts() {
         }
     );
     assert!(matches!(
-        q.fuege_katalogzeile_ein(None, "Werkstoff", "S690", &["1", "x"], Zeilenort::AmEnde),
+        q.fuege_katalogzeile_ein(
+            None,
+            "Werkstoff",
+            "S690",
+            &["1", "x"],
+            Zeilenort::AmEnde,
+            None
+        ),
         Err(Aenderungsfehler::KeineZahl { .. })
     ));
     assert!(matches!(
@@ -424,7 +555,8 @@ fn ablehnungen_aendern_nichts() {
             "Werkstoff",
             "S690",
             &["1", "2"],
-            Zeilenort::Nach("S1")
+            Zeilenort::Nach("S1"),
+            None,
         ),
         Err(Aenderungsfehler::KeineZeile { .. })
     ));
@@ -472,29 +604,48 @@ fn ablehnungen_aendern_nichts() {
 
 #[test]
 fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
-    let text = "groesse a [1]\nauswahl Lager : fest,  los  # Art\nfaelle F: \n  wenn Lager ist fest: a = 1\n  sonst: a = 2\npunkt P: Lager = los\n";
+    let text = "groesse a [1]\ngroesse b [1]\nauswahl Lager : fest,  los  # Art\nstufen S: a ueber b je Lager\n  je: fest, los\n  bis 1: 2, 3\npunkt P: a = 1, Lager = los\n";
     let mut q = Quelltext::lies(text);
     modell(&q);
-    q.fuege_katalogzeile_ein(None, "Lager", "schwimmend", &[], Zeilenort::AmEnde)
+    q.fuege_katalogzeile_ein(None, "Lager", "schwimmend", &[], Zeilenort::AmEnde, None)
         .unwrap();
-    q.fuege_katalogzeile_ein(None, "Lager", "halb", &[], Zeilenort::Nach("fest"))
+    let neu = q
+        .fuege_katalogzeile_ein(None, "Lager", "halb", &[], Zeilenort::Nach("fest"), None)
         .unwrap();
+    assert_eq!(neu.tabellen, ["S"]);
+    let zeilen = q.schreibe();
+    let zeilen: Vec<&str> = zeilen.lines().collect();
     assert_eq!(
-        q.schreibe().lines().nth(1).unwrap(),
+        zeilen[2],
         "auswahl Lager : fest, halb,  los, schwimmend  # Art"
     );
-    modell(&q);
-    let verlust = q.entferne_katalogzeile(None, "Lager", "fest").unwrap();
     assert_eq!(
-        q.schreibe().lines().nth(1).unwrap(),
-        "auswahl Lager : halb,  los, schwimmend  # Art"
+        zeilen[4..6],
+        ["  je: fest, halb, los, schwimmend", "  bis 1: 2, 2, 3,   3"]
     );
-    let orte: Vec<&Wahlort> = verlust.wahlen.iter().map(|w| &w.ort).collect();
-    assert_eq!(orte, [&Wahlort::Block("F".to_owned())]);
-    assert_eq!(stueck(&q.schreibe(), verlust.wahlen[0].stelle), "fest");
+    modell(&q);
     let verlust = q.entferne_katalogzeile(None, "Lager", "los").unwrap();
-    assert_eq!(verlust.wahlen[0].ort, Wahlort::Punkt("P".to_owned()));
-    rund(&q);
+    let zeilen = q.schreibe();
+    let zeilen: Vec<&str> = zeilen.lines().collect();
+    assert_eq!(zeilen[2], "auswahl Lager : fest, halb, schwimmend  # Art");
+    assert_eq!(
+        zeilen[4..7],
+        [
+            "  je: fest, halb, schwimmend",
+            "  bis 1: 2, 2, 3",
+            "punkt P: a = 1"
+        ]
+    );
+    assert_eq!(verlust.tabellen, ["S"]);
+    let [wahl] = verlust.wahlen.as_slice() else {
+        panic!("{:?}", verlust.wahlen);
+    };
+    assert_eq!(wahl.ort, Wahlort::Punkt("P".to_owned()));
+    assert_eq!(
+        (wahl.stelle.zeile, wahl.stelle.spalte, wahl.stelle.laenge),
+        (7, 15, 0)
+    );
+    modell(&q);
     let kein = Err(Aenderungsfehler::KeinKatalog {
         name: "Lager".to_owned(),
     });
@@ -505,7 +656,7 @@ fn einfache_auswahl_hat_zeilen_aber_keine_zellen() {
     );
     assert_eq!(q.entferne_katalogspalte(None, "Lager", "a"), kein);
     assert!(matches!(
-        q.fuege_katalogzeile_ein(None, "Lager", "neu", &["1"], Zeilenort::AmEnde),
+        q.fuege_katalogzeile_ein(None, "Lager", "neu", &["1"], Zeilenort::AmEnde, None),
         Err(Aenderungsfehler::FalscheWertezahl { .. })
     ));
 }
@@ -521,6 +672,7 @@ fn katalog_im_baustein_und_einspaltig() {
         "DN40",
         &["0.0431"],
         Zeilenort::Nach("DN25"),
+        None,
     )
     .unwrap();
     q.setze_katalogzelle(Some("Rohr"), "Reihe", "DN50", "d", "54.5e-3")
@@ -537,7 +689,8 @@ fn katalog_im_baustein_und_einspaltig() {
         .entferne_katalogzeile(Some("Rohr"), "Reihe", "DN25")
         .unwrap();
     assert_eq!(verlust.wahlen[0].ort, Wahlort::Punkt("P".to_owned()));
-    assert_eq!(stueck(&q.schreibe(), verlust.wahlen[0].stelle), "DN25");
+    assert!(q.schreibe().ends_with("teil r1: Rohr\npunkt P:\n"));
+    modell(&q);
     // Auf der obersten Ebene gibt es den Katalog nicht.
     assert!(matches!(
         q.setze_katalogzelle(None, "Reihe", "DN50", "d", "1"),
@@ -685,6 +838,30 @@ fn zeile_umbenennen_nimmt_punkt_frage_und_faelle_mit() {
 }
 
 #[test]
+fn zeile_umbenennen_nimmt_die_stufentabelle_mit() {
+    let dateien: BTreeMap<String, String> = [("stufe.wn".to_owned(), STUFE.to_owned())]
+        .into_iter()
+        .collect();
+    let ziel = Ziel::Wert {
+        bereich: Sichtbereich {
+            datei: "stufe.wn".to_owned(),
+            baustein: None,
+        },
+        auswahl: "Qualitaet".to_owned(),
+        name: "Q10".to_owned(),
+    };
+    let umbenannt = benenne_um(&dateien, &ziel, "IT10").unwrap();
+    let neu = &umbenannt.dateien[0].text;
+    let (alt, neue) = geaendert(STUFE, neu);
+    // Katalogzeile, Kopf `je:` der Stufentabelle und Punkt.
+    assert_eq!(alt.len(), 3, "{alt:?}");
+    assert_eq!(neue[0], "  IT10: 174, 1.7");
+    assert_eq!(neue[1], "  je:       Q8,   IT10,  Q12");
+    assert!(neue[2].starts_with("punkt AP2_Stufe1: Qualitaet = IT10,"));
+    modell(&Quelltext::lies(neu));
+}
+
+#[test]
 fn zeile_umbenennen_ueber_dateien() {
     // Der Katalog steht im Baustein einer Bibliothek; ein Punkt einer anderen Datei wählt
     // seine Zeile über den Pfad des Teils.
@@ -744,8 +921,15 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
         .unwrap();
     let zelle = t.elapsed();
     let t = Instant::now();
-    q.fuege_katalogzeile_ein(None, "Sorte", "s201", &["201", "402"], Zeilenort::AmEnde)
-        .unwrap();
+    q.fuege_katalogzeile_ein(
+        None,
+        "Sorte",
+        "s201",
+        &["201", "402"],
+        Zeilenort::AmEnde,
+        None,
+    )
+    .unwrap();
     let anlegen = t.elapsed();
     let werte: Vec<String> = (1..=201).map(|i| i.to_string()).collect();
     assert_eq!(werte.len(), 201);
@@ -762,7 +946,6 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
     let verlust = q.entferne_katalogzeile(None, "Sorte", "s100").unwrap();
     let entfernen = t.elapsed();
     assert_eq!(verlust.wahlen.len(), 1);
-    assert_eq!(stueck(&q.schreibe(), verlust.wahlen[0].stelle), "s100");
     let t = Instant::now();
     let gelesen = q.modell();
     let lesen = t.elapsed();
@@ -772,7 +955,7 @@ fn befehle_an_der_grossen_kette_lesen_kein_modell() {
          mit den Stellen der Wahlen {entfernen:.2?}, zum Vergleich das Modell lesen {lesen:.2?}"
     );
     assert_eq!(wirknetz_kern::loesungen_im_thread(), vorher);
-    assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     let m = gelesen.modell.unwrap();
     let auswahl = m.auswahl_id("Sorte").unwrap();
     assert_eq!(m.auswahl(auswahl).unwrap().zeilen().len(), 199);

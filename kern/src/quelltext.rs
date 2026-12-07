@@ -413,6 +413,16 @@ pub enum Aenderungsfehler {
         /// Name des Katalogs oder der Auswahl.
         auswahl: String,
     },
+    /// Die Bedingung eines Fallblocks nennt die Zeile, die entfernt werden soll
+    /// (`wenn Werkstoff ist S235`); erst die Bedingung ändern.
+    ZeileInBedingung {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+        /// Die Stellen der Bedingungen, je mit ihrem Block.
+        stellen: Vec<Wahlstelle>,
+    },
     /// Die letzte Spalte eines Katalogs bleibt; ohne Spalte wäre er nicht lesbar.
     LetzteSpalte {
         /// Name des Katalogs.
@@ -526,6 +536,22 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::LetzteZeile { auswahl } => {
                 write!(f, "die letzte Zeile von \"{auswahl}\" bleibt")
+            }
+            Self::ZeileInBedingung {
+                auswahl,
+                zeile,
+                stellen,
+            } => {
+                write!(
+                    f,
+                    "die Zeile \"{zeile}\" von \"{auswahl}\" steht in einer Bedingung:"
+                )?;
+                for stelle in stellen {
+                    let (Wahlort::Block(name) | Wahlort::Punkt(name) | Wahlort::Frage(name)) =
+                        &stelle.ort;
+                    write!(f, " \"{name}\" Zeile {};", stelle.stelle.zeile)?;
+                }
+                Ok(())
             }
             Self::LetzteSpalte { katalog } => {
                 write!(f, "die letzte Spalte von \"{katalog}\" bleibt")

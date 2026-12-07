@@ -75,20 +75,20 @@ impl<'a> Punktaenderung<'a> {
 }
 
 /// Ein Paar `name = wert` in der Zeile eines Punkts, als Bytes der Zeile.
-struct Paar {
-    ganz: (usize, usize),
+pub(super) struct Paar {
+    pub(super) ganz: (usize, usize),
     /// Der Name, gefaltet.
     name: String,
-    wert: (usize, usize),
+    pub(super) wert: (usize, usize),
 }
 
 /// Die Zeile eines Punkts, zerlegt.
-struct Punktzeile {
+pub(super) struct Punktzeile {
     /// Byte hinter dem Doppelpunkt nach dem Namen.
     nach_doppelpunkt: usize,
     /// Byte hinter dem letzten Zeichen der Zeile vor Kommentar und Zeilenende.
     ende: usize,
-    paare: Vec<Paar>,
+    pub(super) paare: Vec<Paar>,
 }
 
 fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
@@ -99,7 +99,7 @@ fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
 impl Punktzeile {
     /// Zerlegt den Text eines Stücks `punkt`. `None`, wenn der Doppelpunkt fehlt oder ein
     /// Eintrag kein Paar `name = wert` ist.
-    fn lies(text: &str) -> Option<Self> {
+    pub(super) fn lies(text: &str) -> Option<Self> {
         let inhalt = ohne_kommentar(text.trim_end_matches(['\n', '\r'])).trim();
         let (_, rest) = erstes_wort(inhalt);
         let (_, nach) = rest.split_once(':')?;
@@ -142,14 +142,20 @@ impl Punktzeile {
     /// beim ersten Paar, dem danach; beim einzigen bleibt `punkt Name:`.
     fn ohne(&self, text: &str, name: &str) -> Option<String> {
         let k = self.paare.iter().position(|p| p.name == name)?;
+        let (von, bis) = self.bytes_ohne(k)?;
+        Some(ersetzt(text, von, bis, ""))
+    }
+
+    /// Die Bytes, die mit dem Paar `k` aus der Zeile gehen: das Paar mit dem Komma davor
+    /// oder, beim ersten, dem danach.
+    pub(super) fn bytes_ohne(&self, k: usize) -> Option<(usize, usize)> {
         let paar = self.paare.get(k)?;
         let davor = k.checked_sub(1).and_then(|i| self.paare.get(i));
-        let (von, bis) = match (davor, self.paare.get(k + 1)) {
+        Some(match (davor, self.paare.get(k + 1)) {
             (Some(davor), _) => (davor.ganz.1, paar.ganz.1),
             (None, Some(danach)) => (paar.ganz.0, danach.ganz.0),
             (None, None) => (self.nach_doppelpunkt, paar.ganz.1),
-        };
-        Some(ersetzt(text, von, bis, ""))
+        })
     }
 }
 
