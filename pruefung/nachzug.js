@@ -29,6 +29,7 @@
 //   teil feder: Feder (F = F)
 //   teil halter: Halter (L = F)
 //   block Nachweis Grenzlast: F <= G
+//   punkt Entwurf: F = 100, G = 150
 //   ENDE
 //   wirknetz-server --adresse 127.0.0.1:3011 --modelle "$kopie" &
 //   node pruefung/nachzug.js http://127.0.0.1:3011 "$kopie" [Ordner für Bilder]
@@ -155,6 +156,7 @@ async function ruhig(p) {
   await p.locator('[data-vorschau] [data-vorschau-text]').waitFor({ timeout: 8000 });
   const vtext = await p.locator('[data-vorschau-text]').textContent();
   pruefe(/Baustein Grenzlast mit 2 Elementen/.test(vtext), `Vorschau sagt: ${vtext}`);
+  pruefe(/1 Zeile außerhalb führt jetzt über grenzlast: Zeile \d+ \(punkt Entwurf\): G\./.test(vtext), `Stellen in der Vorschau: ${vtext}`);
   const feldWert = await p.locator('[data-feld=baustein-name]').inputValue();
   pruefe(feldWert === 'Grenzlast', `Namensfeld zeigt "${feldWert}"`);
   await p.locator('[data-knopf=vorschau-ja]').click();

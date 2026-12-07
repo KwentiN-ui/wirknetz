@@ -803,17 +803,41 @@ fn eins(
                 .map(|(_, n)| n.trim())
                 .filter(|n| !z.gewandert.iter().any(|(_, g)| g == n))
                 .collect();
-            let stellen: Vec<String> = z
-                .umgeschrieben
+            // Eine Angabe je Zeile, mit den Namen, die dort jetzt über das Teil führen.
+            let mut je_zeile: Vec<(usize, Vec<String>)> = Vec::new();
+            for st in &z.umgeschrieben {
+                let zeile = text.lines().nth(st.zeile.saturating_sub(1)).unwrap_or("");
+                let name: String = zeile
+                    .chars()
+                    .skip(st.spalte.saturating_sub(1))
+                    .take(st.laenge)
+                    .collect();
+                match je_zeile.iter_mut().find(|(z, _)| *z == st.zeile) {
+                    Some((_, namen)) => {
+                        if !name.is_empty() && !namen.contains(&name) {
+                            namen.push(name);
+                        }
+                    }
+                    None => je_zeile.push((
+                        st.zeile,
+                        [name].into_iter().filter(|n| !n.is_empty()).collect(),
+                    )),
+                }
+            }
+            let stellen: Vec<String> = je_zeile
                 .iter()
-                .map(|st| {
-                    let zeile = text.lines().nth(st.zeile.saturating_sub(1)).unwrap_or("");
+                .map(|(nr, namen)| {
+                    let zeile = text.lines().nth(nr.saturating_sub(1)).unwrap_or("");
                     let kopf: Vec<&str> = zeile
                         .split(|c: char| c.is_whitespace() || c == ':')
                         .filter(|w| !w.is_empty())
                         .take(2)
                         .collect();
-                    format!("Zeile {} ({})", st.zeile, kopf.join(" "))
+                    if namen.is_empty() {
+                        format!("Zeile {nr} ({})", kopf.join(" "))
+                    } else {
+                        format!("Zeile {nr} ({}): {}", kopf.join(" "), namen.join(", "))
+                    }
                 })
                 .collect();
             let mut satz = zusammengefasst_satz(
@@ -1010,10 +1034,10 @@ fn zusammengefasst_satz(
         let liste: Vec<&str> = umgeschrieben.iter().take(4).map(String::as_str).collect();
         let _ = write!(
             satz,
-            " {n} Stelle{} außerhalb führ{} jetzt über {teil}: {}{}.",
+            " {n} Zeile{} außerhalb führ{} jetzt über {teil}: {}{}.",
             if n == 1 { "" } else { "n" },
             if n == 1 { "t" } else { "en" },
-            liste.join(", "),
+            liste.join("; "),
             if n > 4 { ", …" } else { "" },
         );
     }
