@@ -57,6 +57,7 @@ use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
 use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade_in};
 use crate::bild::{BILD, Bildart};
+use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
     lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
@@ -66,6 +67,7 @@ use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Stelle};
 
 mod entwurf;
+mod frage;
 mod lage;
 mod punkte;
 mod symbol;
@@ -110,6 +112,9 @@ pub enum Elementart {
     /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `ende`, ohne
     /// Namen ([`crate::symbol`]).
     Symbol,
+    /// Der Abschnitt `frage` von der Kopfzeile bis zu seinem `ende`, mit dem Namen der
+    /// Frage ([`crate::frage`]); nur in der obersten Ebene.
+    Frage,
     /// `nutze` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
@@ -247,6 +252,11 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Ein Name oder Wert eines Entwurfs enthält einen Zeilenumbruch.
+    Zeilenumbruch {
+        /// Der Text.
+        text: String,
+    },
     /// Der neue Name ist ein Schlüsselwort oder kein gültiger Name.
     UngueltigerName {
         /// Der Name.
@@ -367,6 +377,9 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::Zeilenumbruch { text } => {
+                write!(f, "\"{}\" enthält einen Zeilenumbruch", text.escape_debug())
+            }
             Self::AnschlussAusserhalb => write!(f, "Anschlüsse gibt es nur in einem Baustein"),
             Self::TeilUnlesbar { name } => {
                 write!(f, "die Zeile des Teils \"{name}\" ist nicht lesbar")
@@ -477,6 +490,7 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "ende" => Elementart::Ende,
         BILD => Elementart::Bild,
         SYMBOL => Elementart::Symbol,
+        FRAGE => Elementart::Frage,
         "nutze" => Elementart::Nutze,
         _ => Elementart::Unbekannt,
     }
@@ -491,7 +505,7 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 /// Schlüsselwort); bei `nutze` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
-        Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
+        Elementart::Groesse | Elementart::Baustein | Elementart::Frage => erstes_wort(rest).0,
         Elementart::Ende | Elementart::Bild | Elementart::Symbol | Elementart::Unbekannt => {
             rest.get(..0).unwrap_or_default()
         }
@@ -533,9 +547,11 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
-        if matches!(normalform(wort), BILD | SYMBOL) {
+        let abschnitt = normalform(wort);
+        if matches!(abschnitt, BILD | SYMBOL | FRAGE) {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
-            // Baustein oder zur letzten Zeile mit Inhalt.
+            // Baustein (eine Frage auch bis vor die nächste Frage) oder zur letzten Zeile
+            // mit Inhalt.
             let mut bis = i;
             let mut j = i;
             while let Some(z) = zeilen.get(j) {
@@ -544,7 +560,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                     continue;
                 }
                 let erstes = normalform(erstes_wort(z.inhalt).0);
-                if erstes == "baustein" {
+                if erstes == "baustein" || (abschnitt == FRAGE && erstes == FRAGE) {
                     break;
                 }
                 bis = j;
@@ -1176,6 +1192,7 @@ fn versatz(ganz: &str, teil: &str) -> Option<usize> {
 }
 
 /// Die Stücke einer Zeile, die Namen tragen, mit ihrer Lesart.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
 fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
     let (wort, rest) = erstes_wort(inhalt);
     let vor_und_nach = |art| match rest.split_once(':') {
@@ -1202,6 +1219,45 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
             .into_iter()
             .map(|name| (name, Bezug::Groessen))
             .collect();
+    }
+    // Zeilen des Abschnitts `frage`: die Größen und Nachweise des Modells, die sie nennen.
+    if kopfart(erstes_wort(kopf).0) == Elementart::Frage {
+        if std::ptr::eq(inhalt, kopf) {
+            return Vec::new();
+        }
+        let Some(fragewort) = Fragewort::von(wort) else {
+            return match Fallzeile::von(wort) {
+                Some(Fallzeile::Wenn | Fallzeile::Sonst) => vec![(rest, Bezug::Groessen)],
+                Some(Fallzeile::Bis | Fallzeile::Je) | None => Vec::new(),
+            };
+        };
+        let namen = |paare: Vec<crate::frage::Paar<'a>>| {
+            paare
+                .into_iter()
+                .map(|p| (p.name, Bezug::Groessen))
+                .collect()
+        };
+        return match zerlege_zeile(fragewort, rest) {
+            Ok(Fragezeile::Bekannt(paare) | Fragezeile::Wahl(paare)) => namen(paare),
+            Ok(Fragezeile::Lastfall { werte, .. }) => namen(werte),
+            Ok(Fragezeile::Gesucht(liste)) => {
+                liste.into_iter().map(|n| (n, Bezug::Groessen)).collect()
+            }
+            Ok(Fragezeile::Optimiere(freie)) => freie
+                .into_iter()
+                .map(|f| (f.name, Bezug::Groessen))
+                .collect(),
+            Ok(Fragezeile::Ziel { groesse, .. }) => vec![(groesse, Bezug::Groessen)],
+            Ok(Fragezeile::Nachweise(liste)) => liste
+                .into_iter()
+                .map(|n| (n, Bezug::Name(Elementart::Block)))
+                .collect(),
+            Ok(Fragezeile::Block(_) | Fragezeile::Tabelle(_)) => match rest.split_once(':') {
+                Some((_, nach)) => vec![(nach, Bezug::Groessen)],
+                None => Vec::new(),
+            },
+            Ok(Fragezeile::Start(_) | Fragezeile::Groesse(_)) | Err(_) => Vec::new(),
+        };
     }
     // Zeilen unter einem Kopf.
     if !std::ptr::eq(inhalt, kopf) && !normalform(kopf).is_empty() {

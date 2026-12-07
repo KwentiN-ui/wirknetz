@@ -8,7 +8,7 @@
 //! Vorschau; der Aufrufer schreibt die Texte.
 //!
 //! Umbenannt wird, was das [`Verzeichnis`] kennt: Größe, Auswahl, Katalog, Wert, Block,
-//! Teil, Baustein, Punkt, Datenreihe und die Datei eines `nutze`. Jede Datei wird einmal
+//! Teil, Baustein, Punkt, Datenreihe, Frage und die Datei eines `nutze`. Jede Datei wird einmal
 //! als gelesene Datei durchgegangen; geändert werden genau die Vorkommen des Ziels, auch
 //! hinter einem Teil (`s1.n`, über mehrere Ebenen) und in den Klammern eines Teils.
 //! Kommentare und gleichnamige Elemente anderer Sichtbereiche bleiben. Eine neue Art von
@@ -163,7 +163,9 @@ fn name_und_reichweite(ziel: &Ziel) -> (&str, Option<&str>) {
             name,
             bereich.baustein.is_none().then_some(bereich.datei.as_str()),
         ),
-        Ziel::Punkt { datei, name } | Ziel::Datenreihe { datei, name } => (name, Some(datei)),
+        Ziel::Punkt { datei, name }
+        | Ziel::Datenreihe { datei, name }
+        | Ziel::Frage { datei, name } => (name, Some(datei)),
         Ziel::Baustein { name, .. } => (name, None),
         Ziel::Datei { pfad } => (pfad.rsplit('/').next().unwrap_or(pfad), None),
     }
@@ -193,6 +195,7 @@ fn vergeben(v: &Verzeichnis, nummer: usize, eintrag: &Eintrag, neu: &str) -> Opt
         Info::Baustein { .. } => v.bausteine.get(neu).copied(),
         Info::Punkt => v.punkte.get(neu).copied(),
         Info::Datenreihe => v.daten.get(neu).copied(),
+        Info::Frage => v.fragen.get(neu).copied(),
         Info::Datei { .. } => None,
     };
     schon.filter(|s| *s != nummer)

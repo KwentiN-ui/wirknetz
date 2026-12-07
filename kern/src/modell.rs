@@ -21,7 +21,7 @@ use crate::id::{
     Modellebene, TeilId, TypVec,
 };
 use crate::kennlinie::Kennlinie;
-use crate::textstelle::{Element, Fundort, Fundorte, Punktpaar};
+use crate::textstelle::{Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
 
 mod anschluss;
 mod beschreibung;
@@ -2347,6 +2347,9 @@ pub struct Modell<E: Ebene = Modellebene> {
     fundorte: Fundorte,
     /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `bild`.
     lage: crate::bild::Lage<E>,
+    /// Die gespeicherten Fragen der gelesenen Datei; leer in der Beschreibung eines
+    /// Bausteins.
+    fragen: Vec<crate::frage::GespeicherteFrage>,
     /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
     bausteine: TypVec<BausteinId, Baustein>,
 }
@@ -2360,6 +2363,56 @@ impl Modell {
     #[must_use]
     pub fn punktpaare(&self, punkt: usize) -> &[Punktpaar] {
         self.fundorte.punktpaare(punkt)
+    }
+
+    /// Die gespeicherten Fragen der gelesenen Datei ([`crate::frage`]) in der Reihenfolge
+    /// des Texts, ohne die mit einem Lesefehler. Leer für ein Modell, das nicht aus einem
+    /// Text stammt.
+    #[must_use]
+    pub fn fragen(&self) -> &[crate::frage::GespeicherteFrage] {
+        &self.fragen
+    }
+
+    /// Die gespeicherte Frage mit diesem Namen.
+    #[must_use]
+    pub fn frage(&self, name: &str) -> Option<&crate::frage::GespeicherteFrage> {
+        let name = gefaltet(name.trim());
+        self.fragen.iter().find(|f| gefaltet(f.name()) == name)
+    }
+
+    pub(crate) fn setze_fragen(&mut self, fragen: Vec<crate::frage::GespeicherteFrage>) {
+        self.fragen = fragen;
+    }
+
+    /// Die Hinweise zu Punktwerten außerhalb des Bereichs oder der Wertemenge ihrer
+    /// Größe, je an der Stelle des Werts. Ein solcher Punkt ist kein Fehler: Er darf
+    /// bewusst außerhalb liegen.
+    pub(crate) fn hinweise_an_punktwerten(&self) -> Vec<crate::bild::Hinweis> {
+        let mut hinweise = Vec::new();
+        for (platz, punkt) in self.punkte.iter().enumerate() {
+            for paar in self.punktpaare(platz) {
+                let Punkteintrag::Wert(id) = paar.eintrag else {
+                    continue;
+                };
+                let (Some(groesse), Some(wert)) = (self.groesse(id), punkt.wert(id)) else {
+                    continue;
+                };
+                if groesse
+                    .wertemenge()
+                    .trifft(wert, groesse.bereich())
+                    .is_none()
+                {
+                    hinweise.push(crate::bild::Hinweis {
+                        stelle: paar.wert,
+                        ursache: crate::bild::Hinweisursache::PunktwertAusserhalb {
+                            punkt: punkt.name().to_owned(),
+                            groesse: groesse.name().to_owned(),
+                        },
+                    });
+                }
+            }
+        }
+        hinweise
     }
 }
 

@@ -179,8 +179,13 @@ fn ruecken_des_messgeraets_wird_baustein() {
         ]
     );
     let text = ergebnis.quelltext.schreibe();
-    // Der Punkt nennt die hineingewanderte Dichte über das Teil, sonst ist er unverändert.
-    assert_eq!(ergebnis.umgeschrieben.len(), 1);
+    // Der Punkt nennt die hineingewanderte Dichte über das Teil, sonst ist er unverändert;
+    // ebenso die gespeicherten Fragen Analyse und Auslegung Dichte und Masse.
+    assert_eq!(ergebnis.umgeschrieben.len(), 5);
+    assert!(
+        text.contains("E = 210e9, ruecken.rho = 7850\n    gesucht eps, N, ruecken.m\n"),
+        "{text}"
+    );
     assert!(
         text.contains("E = 210e9, ruecken.rho = 7850, sig_zul = 250e6"),
         "{text}"

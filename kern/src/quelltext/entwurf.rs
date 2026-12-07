@@ -159,7 +159,7 @@ impl Quelltext {
 
     /// Der nächste freie gültige Name für ein neues Element dieser Art auf der Ebene:
     /// `wunsch`, sonst `wunsch2`, `wunsch3`, … Größen, Auswahlen, Kataloge und Teile
-    /// teilen sich die Namen ihrer Ebene, Blöcke haben eigene; Bausteine, Punkte und
+    /// teilen sich die Namen ihrer Ebene, Blöcke haben eigene; Bausteine, Punkte, Fragen und
     /// Datenreihen gelten für die ganze Datei (Bausteine auch der genutzten Dateien).
     /// `None`, wenn `wunsch` selbst kein gültiger Name ist (leer, ein Schlüsselwort, eine
     /// Funktion, unerlaubte Zeichen) oder die Art keinen Namen trägt. Die Ebene wird nicht
@@ -187,6 +187,7 @@ impl Quelltext {
             Elementart::Baustein => (&[Elementart::Baustein], false),
             Elementart::Punkt => (&[Elementart::Punkt], false),
             Elementart::Daten => (&[Elementart::Daten], false),
+            Elementart::Frage => (&[Elementart::Frage], false),
             Elementart::Unschaerfe
             | Elementart::Messung
             | Elementart::Ende
@@ -196,7 +197,7 @@ impl Quelltext {
             | Elementart::Unbekannt => return None,
         };
         let gueltig = match art {
-            Elementart::Groesse | Elementart::Teil | Elementart::Baustein => {
+            Elementart::Groesse | Elementart::Teil | Elementart::Baustein | Elementart::Frage => {
                 pruefe_groessenname(wunsch).is_ok()
                     && !FUNKTIONEN.contains(&gefaltet(wunsch).as_ref())
             }

@@ -86,6 +86,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "zeile",
             "nutze",
             "baustein",
+            "frage",
             "bild"
         ]
     );

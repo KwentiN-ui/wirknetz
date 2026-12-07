@@ -358,6 +358,22 @@ pub enum Hinweisursache {
         /// Der Name im Platzhalter.
         name: String,
     },
+    /// Ein Wert eines Punkts liegt außerhalb des Bereichs oder der Wertemenge seiner
+    /// Größe. Die Stelle ist der Wert.
+    PunktwertAusserhalb {
+        /// Name des Punkts.
+        punkt: String,
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Eine gespeicherte Frage ist nicht stellbar: Sie nennt etwas, das es nicht (mehr)
+    /// gibt, oder widerspricht sich ([`crate::frage`]). Das Modell selbst bleibt heil.
+    Frage {
+        /// Name der Frage.
+        frage: String,
+        /// Was sie hindert.
+        hindernis: crate::frage::Fragehindernis,
+    },
 }
 
 /// Ein Hinweis zu einer Stelle des Texts: etwas, das der Nutzer wissen sollte, das aber
@@ -404,6 +420,13 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "der Platzhalter \"{{{name}}}\" nennt keine Größe des Bausteins"
             ),
+            Self::PunktwertAusserhalb { punkt, groesse } => write!(
+                f,
+                "der Wert von \"{groesse}\" im Punkt \"{punkt}\" liegt außerhalb des Bereichs der Größe"
+            ),
+            Self::Frage { frage, hindernis } => {
+                write!(f, "Frage \"{frage}\" ist nicht stellbar: {hindernis}")
+            }
         }
     }
 }

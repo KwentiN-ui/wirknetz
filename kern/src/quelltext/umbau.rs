@@ -454,11 +454,12 @@ impl<'q> Lage<'q> {
             .collect()
     }
 
-    /// Ob das Stück ein Punkt ist: Er nennt eine Größe im Baustein über einen Pfad und
-    /// macht sie nicht zum Anschluss (Punkte gehen nicht durch den Rand eines Teils).
+    /// Ob das Stück ein Punkt oder eine Frage ist: Sie nennen eine Größe im Baustein über
+    /// einen Pfad und machen sie nicht zum Anschluss (Punkte und Fragen gehen nicht durch
+    /// den Rand eines Teils).
     fn weich(&self, stueck: usize) -> bool {
         self.schluessel(stueck)
-            .is_some_and(|k| k.art == Elementart::Punkt)
+            .is_some_and(|k| matches!(k.art, Elementart::Punkt | Elementart::Frage))
     }
 
     /// Ob direkt hinter der Stelle ein Punkt steht und dort `naechste` beginnt: zwei
@@ -821,6 +822,7 @@ impl Quelltext {
                     | Info::Baustein { .. }
                     | Info::Punkt
                     | Info::Datenreihe
+                    | Info::Frage
                     | Info::Datei { .. },
                 ) => {}
                 ((true, false), Info::Groesse | Info::Auswahl { katalog: false, .. }) => {

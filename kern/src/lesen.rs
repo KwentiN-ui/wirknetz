@@ -95,7 +95,7 @@ pub const SCHREIBWEISEN: [(&str, &str); 7] = [
 /// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
 /// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
 /// dazu mit `wenn`, `je`, `bis` oder `sonst`.
-pub const ZEILENANFAENGE: [&str; 18] = [
+pub const ZEILENANFAENGE: [&str; 19] = [
     "groesse",
     "anschluss",
     "auswahl",
@@ -111,6 +111,7 @@ pub const ZEILENANFAENGE: [&str; 18] = [
     "zeile",
     "nutze",
     "baustein",
+    "frage",
     "bild",
     "symbol",
     "ende",
@@ -134,6 +135,7 @@ use crate::fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Stufe, Stufengrenze, Stufenspalten,
     Stufentabelle, Vergleichsart,
 };
+use crate::frage::{FragenFehler, RohFrage, lies_fragen};
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
@@ -323,6 +325,8 @@ pub enum LeseUrsache {
     Bild(BildFehler),
     /// Fehler am Abschnitt `symbol`.
     Symbol(SymbolFehler),
+    /// Fehler an einem Abschnitt `frage`.
+    Frage(FragenFehler),
     /// Ab [`HOECHSTENS_FEHLER`] Fehlern liest [`lies_modell_alles`] nicht weiter; dieser
     /// Eintrag steht dann zuletzt.
     WeitereAusgelassen,
@@ -488,6 +492,7 @@ impl fmt::Display for LeseUrsache {
             Self::Nutze(fehler) => write!(f, "{fehler}"),
             Self::Bild(fehler) => write!(f, "{fehler}"),
             Self::Symbol(fehler) => write!(f, "{fehler}"),
+            Self::Frage(fehler) => write!(f, "{fehler}"),
             Self::WeitereAusgelassen => write!(f, "weitere Fehler ausgelassen"),
         }
     }
@@ -512,6 +517,7 @@ impl Error for LeseFehler {
             LeseUrsache::Nutze(fehler) => Some(fehler),
             LeseUrsache::Bild(fehler) => Some(fehler),
             LeseUrsache::Symbol(fehler) => Some(fehler),
+            LeseUrsache::Frage(fehler) => Some(fehler),
             LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
@@ -935,7 +941,12 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
 
 /// Die Bausteine aller Dateien, die Zeilen der gelesenen Datei außerhalb von Bausteinen
 /// und ihr Abschnitt `bild` dort.
-type Gegliedert<'a> = (Vec<RohBaustein<'a>>, Vec<Zeile<'a>>, RohBild<'a>);
+type Gegliedert<'a> = (
+    Vec<RohBaustein<'a>>,
+    Vec<Zeile<'a>>,
+    RohBild<'a>,
+    Vec<RohFrage<'a>>,
+);
 
 /// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
 /// (jede Datei nach denen, die sie nutzt) und die Zeilen der gelesenen Datei außerhalb von
@@ -949,6 +960,7 @@ fn gliedere_alle<'a>(
     let mut herkunft: HashMap<String, usize> = HashMap::new();
     let mut wurzel = Vec::new();
     let mut bild = RohBild::default();
+    let mut fragen = Vec::new();
     for &nummer in &ladung.reihenfolge {
         let Some(datei) = ladung.dateien.get(nummer) else {
             continue;
@@ -958,7 +970,16 @@ fn gliedere_alle<'a>(
         if nummer == Datei::HAUPT.nummer() {
             wurzel = gliederung.wurzel;
             bild = gliederung.bild;
+            fragen = gliederung.fragen;
         } else {
+            for frage in &gliederung.fragen {
+                sammler.melde(roh(
+                    frage.kopf.wort,
+                    NutzeFehler::NurBausteine {
+                        wort: frage.kopf.wort.to_owned(),
+                    },
+                ))?;
+            }
             if let Some(kopf) = &gliederung.bild.kopf {
                 sammler.melde(roh(
                     kopf.wort,
@@ -998,7 +1019,7 @@ fn gliedere_alle<'a>(
             bausteine.push(gelesen);
         }
     }
-    Ok((bausteine, wurzel, bild))
+    Ok((bausteine, wurzel, bild, fragen))
 }
 
 fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell, Abbruch> {
@@ -1010,7 +1031,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
             .unwrap_or_default();
         sammler.melde(roh(stueck, fehler.ursache.clone()))?;
     }
-    let (mut bausteine, wurzel, bild) = gliedere_alle(ladung, sammler)?;
+    let (mut bausteine, wurzel, bild, fragen) = gliedere_alle(ladung, sammler)?;
     let sicht = ladung.sicht();
     baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
     let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
@@ -1052,7 +1073,13 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         for hinweis in modell.hinweise_an_anschluessen() {
             sammler.hinweis(hinweis);
         }
+        for hinweis in modell.hinweise_an_punktwerten() {
+            sammler.hinweis(hinweis);
+        }
     }
+    // Die Fragen zuletzt: Sie lesen gegen das fertige Modell und ändern es nicht.
+    let fragen = lies_fragen(&fragen, &modell, ganz, sammler)?;
+    modell.setze_fragen(fragen);
     Ok(modell)
 }
 
@@ -1314,6 +1341,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "baustein"
             | "bild"
             | "symbol"
+            | "frage"
             | "ende"
             | "nutze"
     ) || Fallzeile::von(wort).is_some()

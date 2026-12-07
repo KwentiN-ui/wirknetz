@@ -14,10 +14,12 @@
 
 use std::collections::HashMap;
 
+use crate::Zielrichtung;
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
 use crate::bibliothek::{Quelle, ordner_von, relativ};
 use crate::bild::Bildart;
+use crate::frage::{FRAGE, Fragewort, glieder, richtungswort};
 use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::symbol::{ANSCHLUSS, FORMEN};
@@ -70,6 +72,13 @@ pub enum Vorschlagsort {
     /// Im Abschnitt `symbol` in einem Text hinter `{`: `name`, `baustein` und die Größen
     /// des Bausteins.
     Platzhalter,
+    /// Im Abschnitt `frage` hinter `nachweise`: die Nachweise des Modells und der Frage,
+    /// die die Zeile noch nicht nennt.
+    Nachweise,
+    /// Im Abschnitt `frage` hinter `start`: die Punkte.
+    Punkte,
+    /// Im Abschnitt `frage` hinter `ziel` und der Größe: `kleinstes`, `groesstes`.
+    Richtung,
 }
 
 /// Was ein Vorschlag ist.
@@ -101,8 +110,10 @@ pub enum Vorschlagsart {
     Einheit,
     /// Eine Datenreihe.
     Datenreihe,
-    /// Ein Block (im Abschnitt `bild`).
+    /// Ein Block (im Abschnitt `bild`, als Nachweis im Abschnitt `frage`).
     Block,
+    /// Ein Punkt (im Abschnitt `frage` hinter `start`).
+    Punkt,
 }
 
 /// Ein Vorschlag.
@@ -146,6 +157,14 @@ pub struct Vorschlaege {
     pub ersetzt: Stelle,
     /// Alle am Ort gültigen Vorschläge in fester Reihenfolge.
     pub liste: Vec<Vorschlag>,
+}
+
+/// Was in einer Zeile des Abschnitts `frage` hinter ihrem Wort vorgeschlagen wird.
+enum InFrage {
+    /// Die Zeile ist wie im Modell zu behandeln (`groesse`, `block`, Tabellen).
+    WieImModell,
+    Nichts,
+    Liste(Vorschlagsort, Vec<Vorschlag>),
 }
 
 /// Welche Namen einer Ebene ein Ort annimmt.
@@ -375,7 +394,11 @@ impl Verzeichnis {
             Some(Reihenart::Faelle) => &["wenn", "sonst"],
             Some(Reihenart::Stufen) => &["je", "bis", "sonst"],
             Some(
-                Reihenart::Katalog | Reihenart::Kennlinie | Reihenart::Bild | Reihenart::Symbol,
+                Reihenart::Katalog
+                | Reihenart::Kennlinie
+                | Reihenart::Bild
+                | Reihenart::Symbol
+                | Reihenart::Frage,
             )
             | None => &[],
         };
@@ -385,7 +408,7 @@ impl Verzeichnis {
                 if bereich == 0 {
                     !matches!(**w, "ende" | "anschluss" | "symbol")
                 } else {
-                    !VERBOTEN_IM_BAUSTEIN.contains(w)
+                    !VERBOTEN_IM_BAUSTEIN.contains(w) && **w != FRAGE
                 }
             }))
             .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
@@ -487,6 +510,167 @@ impl Verzeichnis {
                 herkunft: herkunft.clone(),
                 ..self.groessenvorschlag(e)
             })
+            .collect()
+    }
+
+    /// Die Vorschläge in einer Zeile des Abschnitts `frage` hinter ihrem Wort. `rest` ist
+    /// die Zeile nach dem Wort bis zum angefangenen Wort.
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
+    fn in_frage(
+        &self,
+        wort: Fragewort,
+        rest: &str,
+        pfad: Option<&str>,
+        abschnitt: (usize, usize),
+        hier: usize,
+    ) -> InFrage {
+        let aus = |v: Option<(Vorschlagsort, Vec<Vorschlag>)>| match v {
+            Some((ort, liste)) => InFrage::Liste(ort, liste),
+            None => InFrage::Nichts,
+        };
+        let groessen = Namen {
+            auswahlen: false,
+            teile: true,
+        };
+        // Das Glied der Liste, in dem die Marke steht, und die Glieder davor.
+        let (liste, eintrag) = match rest.rsplit_once(',') {
+            Some((davor, eintrag)) => (davor, eintrag),
+            None => ("", rest),
+        };
+        let genannt: Vec<&str> = glieder(liste)
+            .into_iter()
+            .map(|g| erstes_wort(g.split_once('=').map_or(g, |(n, _)| n).trim()).0)
+            .collect();
+        let frei = eintrag.trim().is_empty();
+        let ohne_pfad = pfad.is_none();
+        aus(match wort {
+            Fragewort::Groesse
+            | Fragewort::Block
+            | Fragewort::Faelle
+            | Fragewort::Stufen
+            | Fragewort::Kennlinie => {
+                return InFrage::WieImModell;
+            }
+            Fragewort::Bekannt | Fragewort::Gesucht | Fragewort::Optimiere => frei.then(|| {
+                (
+                    Vorschlagsort::Groessen,
+                    self.namen(0, pfad, groessen, &genannt),
+                )
+            }),
+            Fragewort::Lastfall => {
+                // `lastfall Name: Größe = Wert, …`
+                rest.split_once(':')
+                    .filter(|(_, werte)| {
+                        werte.rsplit(',').next().unwrap_or(werte).trim().is_empty()
+                    })
+                    .map(|_| (Vorschlagsort::Groessen, self.namen(0, pfad, groessen, &[])))
+            }
+            Fragewort::Wahl => match eintrag.split_once('=') {
+                Some((auswahl, gewaehlt)) => {
+                    let werte = self.werte(0, auswahl.trim());
+                    (gewaehlt.trim().is_empty() && ohne_pfad && !werte.is_empty())
+                        .then_some((Vorschlagsort::Werte, werte))
+                }
+                None => frei.then(|| {
+                    let alles = Namen {
+                        auswahlen: true,
+                        teile: true,
+                    };
+                    (
+                        Vorschlagsort::Auswahlen,
+                        self.namen(0, pfad, alles, &genannt)
+                            .into_iter()
+                            .filter(|v| v.art != Vorschlagsart::Groesse)
+                            .collect(),
+                    )
+                }),
+            },
+            Fragewort::Nachweise => Some({
+                let genannt: Vec<_> = glieder(liste).into_iter().map(gefaltet).collect();
+                let mut nachweise: Vec<&Eintrag> = self
+                    .bereiche
+                    .first()
+                    .into_iter()
+                    .flat_map(|b| b.bloecke.values())
+                    .filter_map(|e| self.eintraege.get(*e))
+                    .filter(|e| matches!(e.info, Info::Block { nachweis: true }))
+                    .collect();
+                nachweise.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
+                let mut liste: Vec<Vorschlag> = nachweise
+                    .into_iter()
+                    .map(|e| e.name.as_str())
+                    .chain(self.eigene_der_frage(abschnitt, hier, Fragewort::Block))
+                    .filter(|n| !genannt.iter().any(|g| *g == gefaltet(n)))
+                    .map(|n| Vorschlag::wort(Vorschlagsart::Block, n))
+                    .collect();
+                liste.dedup();
+                (Vorschlagsort::Nachweise, liste)
+            }),
+            Fragewort::Start => Some({
+                let mut punkte: Vec<&Eintrag> = self
+                    .punkte
+                    .values()
+                    .filter_map(|e| self.eintraege.get(*e))
+                    .collect();
+                punkte.sort_by_key(|e| (e.stelle.zeile, e.stelle.spalte));
+                (
+                    Vorschlagsort::Punkte,
+                    punkte
+                        .into_iter()
+                        .map(|e| Vorschlag::wort(Vorschlagsart::Punkt, &e.name))
+                        .collect(),
+                )
+            }),
+            Fragewort::Ziel => {
+                let woerter = rest.split_whitespace().count();
+                match woerter {
+                    0 => Some((Vorschlagsort::Groessen, {
+                        let mut liste = self.namen(0, pfad, groessen, &[]);
+                        if ohne_pfad {
+                            liste.extend(
+                                self.eigene_der_frage(abschnitt, hier, Fragewort::Groesse)
+                                    .into_iter()
+                                    .map(|n| Vorschlag::wort(Vorschlagsart::Groesse, n)),
+                            );
+                        }
+                        liste
+                    })),
+                    1 if ohne_pfad => Some((
+                        Vorschlagsort::Richtung,
+                        [Zielrichtung::Kleinstes, Zielrichtung::Groesstes]
+                            .into_iter()
+                            .map(|r| Vorschlag::wort(Vorschlagsart::Wort, richtungswort(r)))
+                            .collect(),
+                    )),
+                    _ => None,
+                }
+            }
+        })
+    }
+
+    /// Die Namen der eigenen Größen (`groesse`) oder Nachweise (`block` mit `<=`, `>=`)
+    /// einer Frage, in der Reihenfolge des Texts; die Zeile `hier` zählt nicht mit.
+    fn eigene_der_frage(
+        &self,
+        abschnitt: (usize, usize),
+        hier: usize,
+        art: Fragewort,
+    ) -> Vec<&str> {
+        (abschnitt.0 + 1..=abschnitt.1.min(self.anzahl_zeilen()))
+            .filter(|nummer| *nummer != hier)
+            .filter_map(|nummer| {
+                let z = Zeile::neu(nummer, self.zeile(nummer)?);
+                if Fragewort::von(z.wort) != Some(art) {
+                    return None;
+                }
+                if art == Fragewort::Groesse {
+                    Some(erstes_wort(z.rest).0)
+                } else {
+                    let (name, nach) = z.rest.split_once(':')?;
+                    (nach.contains("<=") || nach.contains(">=")).then_some(name.trim())
+                }
+            })
+            .filter(|n| !n.is_empty())
             .collect()
     }
 
@@ -621,7 +805,67 @@ impl Verzeichnis {
                 nichts
             };
         }
-        let kopf = self.kopf_ueber(ort.zeile);
+        let in_frage = self
+            .fragenabschnitte
+            .iter()
+            .find(|(kopf, letzte)| *kopf < ort.zeile && ort.zeile <= *letzte)
+            .copied();
+        let kopf = self
+            .kopf_ueber(ort.zeile)
+            .filter(|(art, _)| *art != Reihenart::Frage);
+        if let Some(abschnitt) = in_frage {
+            if davor.trim().is_empty() {
+                if pfad.is_some() || in_text {
+                    return nichts;
+                }
+                // Unter einem Fallblock oder einer Stufentabelle auch deren Zeilen.
+                let reihen: &[&str] = match kopf {
+                    Some((Reihenart::Faelle, _)) => &["wenn", "sonst"],
+                    Some((Reihenart::Stufen, _)) => &["je", "bis", "sonst"],
+                    _ => &[],
+                };
+                return fertig(
+                    Vorschlagsort::Zeilenanfang,
+                    reihen
+                        .iter()
+                        .copied()
+                        .chain(Fragewort::ALLE.iter().map(|w| w.wort()))
+                        .chain(std::iter::once("ende"))
+                        .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
+                        .collect(),
+                );
+            }
+            let (wort, rest) = erstes_wort(davor);
+            if let Some(wort) = Fragewort::von(wort)
+                && let Some(v) = match self.in_frage(wort, rest, pfad, abschnitt, ort.zeile) {
+                    InFrage::WieImModell => None,
+                    InFrage::Nichts => Some(None),
+                    InFrage::Liste(ort, liste) => Some(Some((ort, liste))),
+                }
+            {
+                if in_text {
+                    return nichts;
+                }
+                return match v {
+                    // Namen von Nachweisen und Punkten dürfen Leerzeichen tragen: Ersetzt
+                    // wird das ganze Glied der Liste.
+                    Some((art @ (Vorschlagsort::Nachweise | Vorschlagsort::Punkte), liste)) => {
+                        let glied = vor
+                            .get(vor.len() - rest.len() - angefangen.len()..)
+                            .unwrap_or_default();
+                        let glied = glied.rsplit(',').next().unwrap_or(glied).trim_start();
+                        let zeichen = glied.chars().count();
+                        Vorschlaege {
+                            ort: art,
+                            ersetzt: stelle(ort.spalte - zeichen, zeichen),
+                            liste,
+                        }
+                    }
+                    Some((ort, liste)) => fertig(ort, liste),
+                    None => nichts,
+                };
+            }
+        }
         if davor.trim().is_empty() {
             if pfad.is_some() || in_text {
                 return nichts;

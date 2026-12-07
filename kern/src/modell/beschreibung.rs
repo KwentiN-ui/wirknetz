@@ -396,6 +396,7 @@ impl Modell {
                 .collect(),
             fundorte: self.fundorte,
             lage: self.lage.auf(),
+            fragen: Vec::new(),
             bausteine: TypVec::neu(),
         })
     }
