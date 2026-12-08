@@ -213,6 +213,10 @@ fn sprung(
     titel: String,
     gehe: impl Fn(&Kastenstelle) + Clone + 'static,
 ) -> AnyView {
+    // An keiner bestimmten Stelle (keine Größe wirkt): kein Sprung (R2).
+    if s.wirkende.is_empty() {
+        return ().into_any();
+    }
     if s.anspringbar() {
         let s = s.clone();
         view! {
@@ -317,6 +321,10 @@ pub(crate) fn KopfVonBis(name: GroesseName) -> impl IntoView {
             let a = a.as_ref()?;
             let band = a.baender.gesucht(&name)?;
             let (k, g) = (band.kleinster.as_ref()?, band.groesster.as_ref()?);
+            // Gleiche Enden (hängt an keiner Größe des Bereichs): nichts zeigen (R3).
+            if (g.wert - k.wert).abs() <= 1e-9 * g.wert.abs().max(k.wert.abs()) {
+                return None;
+            }
             let titel = format!(
                 "Über den Bereich: kleinster Wert bei {}, größter bei {}. {}",
                 stelle_satz(&k.stelle, &a.verzeichnis),

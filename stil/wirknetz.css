@@ -963,8 +963,7 @@ td.anteil.leer { color: #b8bec8; text-align: center; }
 .bereich-kopf p { margin: 0.1rem 0; }
 .bereich-urteil { font-size: 0.95rem; }
 select.rolle { min-width: 7.5rem; }
-.ebene-svg g.knoten.knoten.bereich-verletzt rect, .ebene-svg g.knoten.knoten.bereich-verletzt polygon { fill: #fdecea; stroke: #b3261e; }
-.ebene-svg .knoten.bereich-verletzt text.wert { fill: #b3261e; }
+
 .bereich-kopf.veraltet, .kopf-von-bis.veraltet, .nachweis-bereich.veraltet { opacity: 0.5; }
 .bereich-schlechteste { color: #2d6a2d; }
 .bereich-schlechteste.verletzt { color: #b3261e; font-weight: 600; }
@@ -982,3 +981,7 @@ select.rolle { min-width: 7.5rem; }
 .ebene-svg g.knoten.knoten.nur-am-wert g.auslastung-balken rect.fuellung { fill: #d99a00; }
 .ebene-svg g.knoten.knoten.nur-am-wert g.auslastung-balken rect.grund { fill: #eef0f3; stroke: #c9ced6; }
 .ebene-svg .knoten.nur-am-wert text.wert { fill: #8a5a00; }
+/* Hält im Bereich nicht: schlägt "nur am Wert" (R1), darum zuletzt und spezifischer. */
+.ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt rect, .ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt polygon { fill: #fdecea; stroke: #b3261e; }
+.ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt g.auslastung-balken rect.fuellung { fill: #b3261e; }
+.ebene-svg g.knoten.bereich-verletzt.bereich-verletzt text.wert { fill: #b3261e; }
