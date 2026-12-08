@@ -26,7 +26,7 @@ use crate::bestes::mehrstart::einheitsraster;
 use crate::id::GroesseId;
 use crate::modell::{Groesse, Wertemenge};
 use crate::rechnen::{Belegung, Ort, RechenFehler};
-use crate::struktur::GepruefteFrage;
+use crate::struktur::{GepruefteFrage, Seiten, Teil};
 use crate::verlauf::{Nachweiswert, nachweiswert};
 use crate::zusatz::Blockkennung;
 
@@ -188,6 +188,8 @@ pub enum Zielmass {
 pub struct Kastenstelle {
     werte: Vec<(GroesseId, f64)>,
     wirkend: Vec<GroesseId>,
+    /// Die Kastengrößen, die Katalogspalten sind.
+    spalten: Vec<GroesseId>,
 }
 
 impl Kastenstelle {
@@ -221,12 +223,18 @@ impl Kastenstelle {
             .map(|(_, w)| *w)
     }
 
-    /// Die Belegung `basis` mit den Werten dieser Stelle.
+    /// Die Belegung `basis` mit den Werten dieser Stelle. Eine Kastengröße, die eine
+    /// Katalogspalte ist, weicht darin vom Wert der gewählten Zeile ab
+    /// ([`Belegung::setze_katalogwert`]).
     #[must_use]
     pub fn in_belegung(&self, basis: &Belegung) -> Belegung {
         let mut belegung = basis.clone();
         for &(g, w) in &self.werte {
-            belegung.setze(g, w);
+            if self.spalten.contains(&g) {
+                belegung.setze_katalogwert(g, w);
+            } else {
+                belegung.setze(g, w);
+            }
         }
         belegung
     }
@@ -507,6 +515,8 @@ pub struct Kastensuche<'f, 'm> {
     groessen: Vec<Kastengroesse>,
     /// Je Kastengröße des Ausschnitts ihre Achse.
     achsen: Vec<(GroesseId, Achse)>,
+    /// Die Kastengrößen, die Katalogspalten sind, mit dem Wert der gewählten Zeile.
+    spalten: Vec<(GroesseId, f64)>,
     ohne_wirkung: Vec<GroesseId>,
     kombinationen: usize,
     ziele: Vec<(Kastenziel, Zielmass)>,
@@ -548,16 +558,20 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let name = |g: GroesseId| frage.name_oder_kennung(g);
         let mut achsen = Vec::new();
         let mut ohne_wirkung = Vec::new();
+        let mut spalten = Vec::new();
         let mut kombinationen = 1_usize;
         for (k, kg) in kasten.iter().enumerate() {
             let g = kg.groesse;
-            if !frage.bekannt().contains(&g) {
+            let spalte = spaltenwert(frage, belegung, g);
+            if spalte.is_none() && !frage.bekannt().contains(&g) {
                 return Err(KastenFehler::NichtBekannt { name: name(g) });
             }
             if kasten.iter().take(k).any(|a| a.groesse == g) {
                 return Err(KastenFehler::Doppelt { name: name(g) });
             }
-            if !frage.bekannt_im_ausschnitt().contains(&g) {
+            if let Some(wert) = spalte {
+                spalten.push((g, wert));
+            } else if !frage.bekannt_im_ausschnitt().contains(&g) {
                 ohne_wirkung.push(g);
                 continue;
             }
@@ -590,6 +604,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             arbeitspunkt: belegung.clone(),
             groessen: kasten.to_vec(),
             achsen,
+            spalten,
             ohne_wirkung,
             kombinationen,
             ziele,
@@ -611,6 +626,16 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let nahegelegt = suche.rechne_arbeitspunkt();
         suche.plane(nahegelegt);
         Ok(suche)
+    }
+
+    /// Der Wert einer Kastengröße am Arbeitspunkt: für eine Katalogspalte der Wert der
+    /// gewählten Zeile.
+    fn am_ort(&self, groesse: GroesseId) -> Option<f64> {
+        self.spalten
+            .iter()
+            .find(|(g, _)| *g == groesse)
+            .map(|(_, w)| *w)
+            .or_else(|| self.arbeitspunkt.wert(groesse))
     }
 
     /// Zahl der stetigen Achsen.
@@ -650,6 +675,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         Kastenstelle {
             werte,
             wirkend: self.achsen.iter().map(|(g, _)| *g).collect(),
+            spalten: self.spalten.iter().map(|(g, _)| *g).collect(),
         }
     }
 
@@ -669,7 +695,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         for ((g, wert), wirkt) in stelle.werte.iter_mut().zip(wirkt) {
             if *wirkt {
                 stelle.wirkend.push(*g);
-            } else if let Some(am_ort) = self.arbeitspunkt.wert(*g) {
+            } else if let Some(am_ort) = self.am_ort(*g) {
                 *wert = am_ort;
             }
         }
@@ -721,7 +747,9 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
                 Some(
                     self.achsen
                         .iter()
-                        .map(|(g, _)| wirkende.contains(g))
+                        .map(|(g, _)| {
+                            wirkende.contains(g) || self.spalten.iter().any(|(s, _)| s == g)
+                        })
                         .collect(),
                 )
             })
@@ -789,10 +817,58 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             steigt.push(richtung);
         }
         self.am_wert.clone_from(&werte);
+        self.pruefe_spalten(&werte);
         if let Some(punkt) = self.punkt_des_arbeitspunkts() {
             self.nimm(&punkt, &werte);
         }
         steigt
+    }
+
+    /// Ob eine Katalogspalte im Kasten auf ein Ziel wirkt, zeigt eine Rechnung mit ihrem
+    /// Wert an einem Ende der Spanne: Die Wirkungen der Lösung kennen nur bekannte Größen.
+    /// Scheitert die Rechnung, gilt die Spalte weiter als wirkend.
+    fn pruefe_spalten(&mut self, am_wert: &[Option<f64>]) {
+        let frage = self.frage;
+        for (g, am_ort) in self.spalten.clone() {
+            let Some(k) = self.achsen.iter().position(|(a, _)| *a == g) else {
+                continue;
+            };
+            let Some(kg) = self.groessen.iter().find(|kg| kg.groesse == g) else {
+                continue;
+            };
+            let probe = if kg.bis.total_cmp(&am_ort).is_eq() {
+                kg.von
+            } else {
+                kg.bis
+            };
+            let mut belegung = self.arbeitspunkt.clone();
+            belegung.setze_katalogwert(g, probe);
+            self.rechnungen += 1;
+            let Ok(loesung) = Ort::neu(frage, &belegung).and_then(Ort::loese) else {
+                continue;
+            };
+            let Some(wirkt) = self.wirkt.as_mut() else {
+                continue;
+            };
+            for (((ziel, _), vorher), wirkt) in self.ziele.iter().zip(am_wert).zip(wirkt) {
+                let nachher = match *ziel {
+                    Kastenziel::Groesse(z) => loesung.wert(z).filter(|w| w.is_finite()),
+                    Kastenziel::Nachweis(block) => match nachweiswert(frage, block, &loesung) {
+                        Nachweiswert::Auslastung(w) | Nachweiswert::Abstand(w) => Some(w),
+                        Nachweiswert::NichtBewertbar => None,
+                    },
+                };
+                let (Some(vorher), Some(nachher), Some(wirkt)) = (
+                    vorher,
+                    nachher,
+                    wirkt.as_mut().and_then(|w: &mut Vec<bool>| w.get_mut(k)),
+                ) else {
+                    continue;
+                };
+                let skala = vorher.abs().max(nachher.abs());
+                *wirkt = (nachher - vorher).abs() > 1e-12 * skala;
+            }
+        }
     }
 
     /// Der Arbeitspunkt als Punkt im Kasten, wenn er darin liegt.
@@ -801,7 +877,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let mut kombination = 0;
         let mut stufe = 1;
         for (g, achse) in &self.achsen {
-            let wert = self.arbeitspunkt.wert(*g)?;
+            let wert = self.am_ort(*g)?;
             match achse {
                 Achse::Stetig { von, bis } => {
                     if !(*von..=*bis).contains(&wert) {
@@ -1113,6 +1189,28 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             rechnungen: self.rechnungen,
         }
     }
+}
+
+/// Der Wert der gewählten Zeile, wenn `groesse` im Ausschnitt der Frage aus einer
+/// Katalogspalte kommt: Dann ist sie keine bekannte Größe, kann aber im Kasten um diesen
+/// Wert laufen. `None` für jede andere Größe und ohne Wahl in der Belegung.
+pub(crate) fn spaltenwert(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    groesse: GroesseId,
+) -> Option<f64> {
+    frage
+        .teile()
+        .iter()
+        .flat_map(Teil::bloecke)
+        .find_map(|block| match frage.seiten(block)? {
+            Seiten::Katalogspalte {
+                auswahl,
+                groesse: g,
+                werte,
+            } if g == groesse => werte.get(belegung.wahl(auswahl)?).copied(),
+            _ => None,
+        })
 }
 
 /// Die Achse einer Kastengröße; `None`, wenn ihre Spanne keinen erlaubten Wert enthält.

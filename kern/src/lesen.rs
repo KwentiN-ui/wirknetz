@@ -186,6 +186,12 @@ pub enum LeseUrsache {
     },
     /// Eine Beschreibung beginnt mit `"`, endet aber nicht damit.
     BeschreibungOffen,
+    /// Eine `groesse`-Zeile nennt eine zweite Art (`unsicher ... abzudecken`): Eine Größe
+    /// hat genau eine.
+    ZweiteArt {
+        /// Das zweite Wort der Art, wie es dasteht.
+        wort: String,
+    },
     /// Am Ende der Zeile steht noch Text, der nicht passt.
     UnerwarteterText {
         /// Der übrige Text.
@@ -439,6 +445,11 @@ impl fmt::Display for LeseUrsache {
                 write!(f, "Bereich \"{text}\" ist nicht von der Form von..bis")
             }
             Self::BeschreibungOffen => write!(f, "Beschreibung endet nicht mit \""),
+            Self::ZweiteArt { wort } => write!(
+                f,
+                "zweite Art \"{wort}\": eine Größe hat eine Art; für eine streuende Vorgabe: \
+                 `unsicher` mit Bereich, oder `abzudecken` und in der Frage die Zeile `bereich`"
+            ),
             Self::UnerwarteterText { text } => write!(f, "unerwarteter Text \"{text}\""),
             Self::DoppelpunktFehlt => write!(f, "Doppelpunkt nach dem Namen fehlt"),
             Self::UnbekannterInhalt { text } => write!(
@@ -540,6 +551,7 @@ impl Error for LeseFehler {
             | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
+            | LeseUrsache::ZweiteArt { .. }
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
             | LeseUrsache::UnbekannterInhalt { .. }
@@ -2316,6 +2328,31 @@ pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
     lies_groesse_teile(rest).map(|(groesse, _)| groesse)
 }
 
+/// Die Art, die ein Wort einer `groesse`-Zeile nennt.
+fn art_von(wort: &str) -> Option<Art> {
+    match normalform(wort) {
+        "waehlbar" => Some(Art::Waehlbar),
+        "abzudecken" => Some(Art::Abzudecken),
+        "unsicher" => Some(Art::Unsicher),
+        _ => None,
+    }
+}
+
+/// Eine Größe hat genau eine Art: Ein zweites Wort der Art vor der Beschreibung ist ein
+/// eigener Fehler, der den Weg nennt.
+fn zweite_art(rest: &str) -> Result<(), Roh<'_>> {
+    let wort = erstes_wort(rest).0;
+    match art_von(wort) {
+        Some(_) => Err(roh(
+            wort,
+            LeseUrsache::ZweiteArt {
+                wort: wort.to_owned(),
+            },
+        )),
+        None => Ok(()),
+    }
+}
+
 /// Liest den Rest einer `groesse`-Zeile; gibt dazu ihre Stücke.
 pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'_>), Roh<'_>> {
     let ganz = rest;
@@ -2340,15 +2377,11 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
-    let art = match normalform(wort) {
-        "waehlbar" => Some(Art::Waehlbar),
-        "abzudecken" => Some(Art::Abzudecken),
-        "unsicher" => Some(Art::Unsicher),
-        _ => None,
-    };
+    let art = art_von(wort);
     if let Some(art) = art {
         groesse = groesse.mit_art(art);
         rest = danach;
+        zweite_art(rest)?;
     }
 
     let (wort, danach) = erstes_wort(rest);
@@ -2366,6 +2399,9 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         groesse = groesse.mit_bereich(Bereich::neu(von, bis).an(wort)?);
         teile.bereich = Some(wort);
         rest = danach;
+        if art.is_some() {
+            zweite_art(rest)?;
+        }
     }
 
     let (wort, danach) = erstes_wort(rest);

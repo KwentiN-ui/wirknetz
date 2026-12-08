@@ -331,7 +331,9 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
                         assert_eq!(stelle, h.stelle);
                         text
                     }
-                    Korrektur::Anlegen { .. } => panic!("nichts anzulegen"),
+                    Korrektur::ErsetzeAlle { .. } | Korrektur::Anlegen { .. } => {
+                        panic!("nichts anzulegen")
+                    }
                 })
                 .collect();
             (stueck(&vertippt, h.stelle), neu)

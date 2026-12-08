@@ -315,3 +315,61 @@ fn messgeraet_band_der_anzeige() {
         Some(Bandzustand::HaeltNurAmWert { .. })
     ));
 }
+
+/// Eine unsichere Katalogspalte ist eine Vorgabe wie eine bekannte Größe: ohne Bereich
+/// steht sie in `ohne_bereich`, mit Bereich läuft sie im Kasten um den Wert der gewählten
+/// Zeile; ein Zeilenwert außerhalb des Bereichs wird gemeldet.
+#[test]
+fn unsichere_katalogspalte_ist_eine_vorgabe() {
+    let text = |bereich: &str| {
+        format!(
+            "groesse F [N]\n\
+             groesse A [mm2]\n\
+             groesse R_p [MPa] unsicher{bereich}\n\
+             groesse d [mm]\n\
+             groesse sig [MPa]\n\
+             groesse laenge [mm]\n\
+             block Spannung: sig = F / A\n\
+             block Laenge: laenge = 3*d\n\
+             block Fest: sig <= R_p\n\
+             katalog Klasse: R_p, d\n    \
+             \"8.8\": 640, 8\n    \
+             \"10.9\": 900, 10\n"
+        )
+    };
+    let rechne = |bereich: &str| {
+        let modell = lies_modell(&text(bereich)).unwrap();
+        let struktur = Struktur::neu(&modell);
+        let frage = Frage::aus_namen(&modell, &["F", "A"], &["sig", "laenge"])
+            .unwrap()
+            .mit_nachweisen_aus_namen(&modell, &["Fest"])
+            .unwrap();
+        let frage = struktur.pruefe(&frage).unwrap();
+        let mut ort = belegung(&modell, &[("F", 30_000.0), ("A", 50.0)]);
+        ort.waehle(modell.auswahl_id("Klasse").unwrap(), 0);
+        let antwort = unschaerfe(&frage, &ort).unwrap();
+        let fest = modell.block_id("Fest").unwrap();
+        (id(&modell, "R_p"), id(&modell, "laenge"), fest, antwort)
+    };
+
+    let (r_p, _, _, ohne) = rechne("");
+    assert_eq!(ohne.ohne_bereich(), [r_p]);
+
+    // Auslastung 600/640 am Zeilenwert; im Band 600..700 kippt der Nachweis bei 600.
+    let (r_p, laenge, fest, mit) = rechne(" 600..700");
+    assert!(mit.ohne_bereich().is_empty() && mit.ausserhalb().is_empty());
+    let band = mit.nachweisband(fest).unwrap().band().unwrap();
+    assert!(nahe(band.kleinster().wert(), 600.0 / 700.0));
+    assert!(nahe(band.groesster().wert(), 1.0));
+    assert_eq!(band.groesster().stelle().wert(r_p), Some(600.0));
+    assert_eq!(band.groesster().stelle().wirkende(), [r_p]);
+    // Auf die Länge wirkt die Spalte nicht: kein Band, die Stelle nennt sie nicht.
+    let band = mit.band(laenge).unwrap().band().unwrap();
+    assert!(nahe(band.breite(), 0.0));
+    assert!(band.groesster().stelle().wirkende().is_empty());
+
+    // Zeilenwert außerhalb des Bereichs: gemeldet; die Frage ist dort nicht rechenbar.
+    let (r_p, _, fest, aussen) = rechne(" 700..800");
+    assert_eq!(aussen.ausserhalb(), [r_p]);
+    assert!(aussen.nachweisband(fest).unwrap().am_wert().is_none());
+}

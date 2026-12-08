@@ -14,7 +14,7 @@ use crate::antwort::Unschaerfe;
 use crate::id::GroesseId;
 use crate::kasten::{
     KastenFehler, Kastenergebnis, Kastengroesse, Kastenstand, Kastenstelle, Kastensuche,
-    Kastenziel, Zielband, erfuellt,
+    Kastenziel, Zielband, erfuellt, spaltenwert,
 };
 use crate::modell::Art;
 use crate::rechnen::Belegung;
@@ -35,7 +35,8 @@ pub enum Bandzustand {
     HaeltNicht,
 }
 
-/// Die unsicheren bekannten Größen einer Frage, nach dem, was sie zum Band beitragen.
+/// Die unsicheren Vorgaben einer Frage (bekannte Größen und Katalogspalten, die im
+/// Ausschnitt den Wert der gewählten Zeile liefern), nach dem, was sie zum Band beitragen.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Unsichere {
     /// Der Kasten: je unsicherer bekannter Größe mit Bereich ihre Spanne (der Bereich,
@@ -43,8 +44,9 @@ pub struct Unsichere {
     pub kasten: Vec<Kastengroesse>,
     /// Unsichere bekannte Größen ohne Bereich: Sie tragen nichts zum Band bei.
     pub ohne_bereich: Vec<GroesseId>,
-    /// Größen des Kastens, deren Wert in der Frage außerhalb ihres Bereichs liegt: Ihre
-    /// Spanne ist um den Wert erweitert.
+    /// Größen, deren Wert in der Frage außerhalb ihres Bereichs liegt: Die Spanne einer
+    /// bekannten Größe ist um den Wert erweitert; eine Katalogspalte steht nicht im Kasten
+    /// (mit dem Zeilenwert außerhalb ihres Bereichs ist die Frage nicht rechenbar).
     pub ausserhalb: Vec<GroesseId>,
 }
 
@@ -79,6 +81,32 @@ impl Unsichere {
                 unsichere.ausserhalb.push(g);
             }
             unsichere.kasten.push(spanne);
+        }
+        // Eine unsichere Katalogspalte ist keine bekannte Größe, aber eine Vorgabe: Sie
+        // läuft um den Wert der gewählten Zeile.
+        for g in frage.unbekannte() {
+            let Some(groesse) = frage.groesse(g) else {
+                continue;
+            };
+            if groesse.art() != Some(Art::Unsicher) || ohne == Some(g) {
+                continue;
+            }
+            let Some(wert) = spaltenwert(frage, belegung, g) else {
+                continue;
+            };
+            let Some(bereich) = groesse.bereich() else {
+                unsichere.ohne_bereich.push(g);
+                continue;
+            };
+            // Der Bereich begrenzt die Spalte als Unbekannte: Mit einem Zeilenwert außerhalb
+            // ist schon die Frage nicht rechenbar, die Spanne lässt sich nicht erweitern.
+            if !bereich.enthaelt(wert) {
+                unsichere.ausserhalb.push(g);
+                continue;
+            }
+            if let Ok(spanne) = Kastengroesse::neu(g, bereich.untere(), bereich.obere()) {
+                unsichere.kasten.push(spanne);
+            }
         }
         unsichere
     }
@@ -178,7 +206,8 @@ impl Unschaerfeantwort {
     }
 
     /// Größen, deren Wert in der Frage außerhalb ihres Bereichs liegt: Das Band ist um
-    /// den Wert erweitert.
+    /// den Wert erweitert. Eine unsichere Katalogspalte, deren Zeilenwert außerhalb liegt,
+    /// steht auch hier; mit ihr ist die Frage nicht rechenbar.
     #[must_use]
     pub fn ausserhalb(&self) -> &[GroesseId] {
         &self.ausserhalb

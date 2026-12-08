@@ -86,6 +86,17 @@ pub enum Korrektur {
         /// Der neue Text.
         text: String,
     },
+    /// Denselben Text an mehreren Stellen der gelesenen Datei ersetzen, alle oder keine:
+    /// Erst zusammen beheben sie den Fehler, eine allein ließe einen neuen entstehen. Die
+    /// Stellen stehen in der Reihenfolge des Texts und überschneiden sich nicht.
+    ErsetzeAlle {
+        /// Was die Ersetzung behebt.
+        art: Ersetzungsart,
+        /// Die Stellen, darunter die des Fehlers.
+        stellen: Vec<Stelle>,
+        /// Der neue Text jeder Stelle.
+        text: String,
+    },
     /// Eine Größe anlegen: `text` an [`Quelltext::einfuegeort`] mit
     /// [`Quelltext::fuege_ein`] einfügen.
     Anlegen {
@@ -366,6 +377,42 @@ impl Verzeichnis {
             })
     }
 
+    /// Anführungszeichen um den Zeilennamen an `stelle` und um jede weitere Nennung
+    /// derselben Zeile ohne Anführungszeichen: die Katalogzeile (oder der Wert der
+    /// `auswahl`), Punkte, `wahl` in Fragen, Bedingungen und Köpfe `je:`. `None`, wenn die
+    /// Zeile nur an `stelle` so steht.
+    fn alle_nennungen(&self, stelle: Stelle, name: &str) -> Option<Korrektur> {
+        let ort = Textort {
+            zeile: stelle.zeile,
+            spalte: stelle.spalte,
+        };
+        let eintrag = self.vorkommen_an(ort)?.eintrag;
+        let Info::Wert { .. } = self.eintraege.get(eintrag)?.info else {
+            return None;
+        };
+        let steht_so = |s: &Stelle| {
+            self.zeile(s.zeile).is_some_and(|zeile| {
+                zeile
+                    .chars()
+                    .skip(s.spalte.saturating_sub(1))
+                    .take(s.laenge)
+                    .eq(name.chars())
+            })
+        };
+        let stellen: Vec<Stelle> = self
+            .vorkommen_von(eintrag)
+            .iter()
+            .filter_map(|i| self.vorkommen.get(*i))
+            .map(|v| v.stelle)
+            .filter(|s| s.datei == Datei::HAUPT && steht_so(s))
+            .collect();
+        (stellen.len() > 1 && stellen.contains(&stelle)).then(|| Korrektur::ErsetzeAlle {
+            art: Ersetzungsart::Anfuehrungszeichen,
+            stellen,
+            text: format!("\"{name}\""),
+        })
+    }
+
     /// Die Zeile `ende` für den Baustein, dessen Kopf in `kopf` steht. Sind seine Zeilen
     /// eingerückt, kommt sie hinter die letzte eingerückte; sonst vor die erste Zeile, die
     /// im Baustein nicht stehen darf, oder ans Ende der Datei.
@@ -515,6 +562,7 @@ impl Verzeichnis {
             &fehler.ursache
             && ist_zeilenname(name)
         {
+            liste.extend(self.alle_nennungen(fehler.stelle, name));
             liste.push(Korrektur::Ersetze {
                 art: Ersetzungsart::Anfuehrungszeichen,
                 stelle: fehler.stelle,
