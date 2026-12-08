@@ -49,7 +49,7 @@ const kopf = async p => {
   await p.goto(`${basis}/modell/messgeraet_nachweise`, { waitUntil: 'networkidle' });
   await p.locator('[data-frage-einstieg]').waitFor({ timeout: 15000 });
   const einstieg = await p.locator('[data-frage-oeffnen]').evaluateAll(e => e.map(x => x.getAttribute('data-frage-oeffnen')));
-  pruefe(JSON.stringify(einstieg) === JSON.stringify(['Analyse', 'Auslegung', 'Betrieb']), `Einstieg ${einstieg}`);
+  pruefe(JSON.stringify(einstieg) === JSON.stringify(['Analyse', 'Auslegung', 'Betrieb', 'Toleranz']), `Einstieg ${einstieg}`);
   await bild(p, 'einstieg');
 
   schritt = 'C2 Betrieb öffnen: Adresse trägt die Frage, Antwort steht';

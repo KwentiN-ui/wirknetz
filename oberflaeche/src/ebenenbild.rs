@@ -1094,6 +1094,25 @@ fn Lagebild(
             .map(|(_, k)| k.kasten)
             .collect(),
     );
+    // Die Ziele der Frage (gesuchte Größen, Nachweise, Teile mit solchen): Passt der Fokus
+    // lesbar nicht ins Feld, bleiben sie sichtbar (D1), statt dass die Sicht links beginnt.
+    let ziel: Option<Kasten> = if mit_frage {
+        let k: Vec<Kasten> = lage
+            .knoten
+            .iter()
+            .enumerate()
+            .filter(|(i, k)| {
+                matches!(
+                    werte.as_ref().and_then(|w| w.get(i)),
+                    Some(Elementwert::Gesucht { .. } | Elementwert::Nachweis { .. })
+                ) || durch_teil(&k.element)
+            })
+            .map(|(_, k)| k.kasten)
+            .collect();
+        umfang(&k)
+    } else {
+        None
+    };
     let fokus = fokus_kaesten.with_value(|k| umfang(k)).unwrap_or(Kasten {
         x: 0.0,
         y: 0.0,
@@ -1169,7 +1188,15 @@ fn Lagebild(
                     rand - von * m
                 }
             };
-            let x = lage_in(r.width(), k.x, k.breite);
+            let mut x = lage_in(r.width(), k.x, k.breite);
+            if !ganz
+                && let Some(z) = ziel
+                && x + (z.x + z.breite) * m > r.width() - rand
+            {
+                // Rechts liegen die Ziele außerhalb: so weit schieben, dass sie ganz zu sehen
+                // sind, aber ihr linker Rand nicht hinaus.
+                x = (r.width() - rand - (z.x + z.breite) * m).max(rand - z.x * m);
+            }
             // Senkrecht: mittig auf die Knoten, die waagrecht im Feld liegen. Die Spalten
             // eines Schichtenbilds stehen mittig übereinander; links oben wäre oft leer.
             let links = -x / m;
@@ -2116,7 +2143,14 @@ fn Lagebild(
         </div>
         {(ausserhalb > 0).then(|| view! { <p class="rest">{format!("{ausserhalb} Elemente außerhalb des Ausschnitts")}</p> })}
         // Die Legende des Blockbilds; ihre Stile hängen an `.bild`.
-        <div class="bild ebene-legende">{legende}</div>
+        <div class="bild ebene-legende">{legende}
+            {mit_frage.then(|| view! {
+                <span class="legende-balken" data-legende-balken="" title="Balken unter einem Nachweis (über einem Teil: sein schlechtester): gefüllt bis zur Auslastung, der Strich ist die Grenze 100 %; rot heißt verletzt">
+                    <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><rect x="1" y="2" width="32" height="6" rx="1" fill="#eef0f3" stroke="#c9ced6" stroke-width="0.5"/><rect x="1" y="2" width="16" height="6" rx="1" fill="#2e7d32"/><line x1="22.3" x2="22.3" y1="0" y2="10" stroke="#222" stroke-width="1.2"/></svg>
+                    " Auslastung (Strich: Grenze)"
+                </span>
+            })}
+        </div>
     }
 }
 
@@ -3309,7 +3343,7 @@ fn Knotenbild(
                 .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).cloned()))
                 .and_then(|t| {
                     t.hoechste
-                        .map(|h| auslastungsbalken(k, k.y - 7.0, h, t.verletzt > 0))
+                        .map(|h| auslastungsbalken(k, k.y - 9.0, h, t.verletzt > 0))
                 }),
             _ => None,
         },
@@ -3362,9 +3396,9 @@ fn auslastungsbalken(
     let grenze = x + breite * 2.0 / 3.0;
     view! {
         <g class="auslastung-balken" class:verletzt=verletzt data-auslastung=format!("{auslastung:.4}")>
-            <rect class="grund" x=x y=y width=breite height="4" rx="1"/>
-            <rect class="fuellung" x=x y=y width=voll height="4" rx="1"/>
-            <line class="grenze" x1=grenze x2=grenze y1=y - 1.5 y2=y + 5.5/>
+            <rect class="grund" x=x y=y width=breite height="6" rx="1"/>
+            <rect class="fuellung" x=x y=y width=voll height="6" rx="1"/>
+            <line class="grenze" x1=grenze x2=grenze y1=y - 1.5 y2=y + 7.5/>
             <title>{format!("Auslastung {} % (Grenze bei 100 %)", crate::format::kurz(auslastung * 100.0))}</title>
         </g>
     }

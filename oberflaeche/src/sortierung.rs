@@ -170,6 +170,8 @@ pub(crate) fn merke(schluessel: &str, s: Option<&Sortierung>) {
 }
 
 /// Ordnet die Zeilen `tr[data-katalog-zeile]` im `tbody` nach `namen` um (nur die Anzeige).
+/// Die Zeile mit dem Fokus (etwa das Namensfeld einer neuen Zeile) bleibt liegen, die
+/// anderen ordnen sich um sie: Verschieben nähme ihr den Fokus (D4).
 pub(crate) fn ordne_zeilen(tbody: &web_sys::HtmlElement, namen: &[&str]) {
     use web_sys::wasm_bindgen::JsCast as _;
     let kinder = tbody.children();
@@ -177,13 +179,40 @@ pub(crate) fn ordne_zeilen(tbody: &web_sys::HtmlElement, namen: &[&str]) {
         .filter_map(|i| kinder.item(i))
         .filter(|e| e.has_attribute("data-katalog-zeile"))
         .collect();
-    for n in namen {
-        if let Some(z) = zeilen
-            .iter()
-            .find(|z| z.get_attribute("data-katalog-zeile").as_deref() == Some(*n))
-        {
-            let _ = tbody.append_child(z.unchecked_ref::<web_sys::Node>());
-        }
+    let folge: Vec<&web_sys::Element> = namen
+        .iter()
+        .filter_map(|n| {
+            zeilen
+                .iter()
+                .find(|z| z.get_attribute("data-katalog-zeile").as_deref() == Some(*n))
+        })
+        .collect();
+    let jetzt: Vec<&web_sys::Element> = zeilen.iter().collect();
+    if folge == jetzt {
+        return;
+    }
+    let aktiv = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.active_element());
+    let anker = folge
+        .iter()
+        .position(|z| {
+            aktiv
+                .as_ref()
+                .is_some_and(|a| z.contains(Some(a.unchecked_ref())))
+        })
+        .unwrap_or(0);
+    let Some(anker_zeile) = folge.get(anker) else {
+        return;
+    };
+    let anker_knoten: &web_sys::Node = anker_zeile.unchecked_ref();
+    for z in folge.iter().take(anker) {
+        let _ = tbody.insert_before(z.unchecked_ref(), Some(anker_knoten));
+    }
+    let mut nach: web_sys::Node = anker_knoten.clone();
+    for z in folge.iter().skip(anker + 1) {
+        let _ = tbody.insert_before(z.unchecked_ref(), nach.next_sibling().as_ref());
+        nach = (*z).clone().unchecked_into();
     }
 }
 

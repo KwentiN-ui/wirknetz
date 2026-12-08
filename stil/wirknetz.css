@@ -919,10 +919,13 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .bauhinweise.nur-leise > summary { opacity: 0.75; }
 
 /* Auslastung am Nachweis und am Teil im Bild (wie im Werkzeug Nachweise) */
-.ebene-svg .auslastung-balken .grund { fill: var(--flaeche); stroke: #c9ced6; stroke-width: 0.5; }
-.ebene-svg .auslastung-balken .fuellung { fill: var(--steigt); }
-.ebene-svg .auslastung-balken.verletzt .fuellung { fill: var(--senkt); }
-.ebene-svg .auslastung-balken .grenze { stroke: var(--text); stroke-width: 1.2; }
+.ebene-svg g.knoten.knoten g.auslastung-balken rect.grund { fill: #eef0f3; stroke: #c9ced6; stroke-width: 0.5; }
+.ebene-svg g.knoten.knoten g.auslastung-balken rect.fuellung { fill: var(--steigt); stroke: none; }
+.ebene-svg g.knoten.knoten g.auslastung-balken.verletzt rect.fuellung { fill: var(--senkt); }
+.ebene-svg g.knoten.knoten g.auslastung-balken line.grenze { stroke: #222; stroke-width: 1.2; }
+.ebene-svg .knoten.erfuellt text.wert { fill: var(--steigt); }
+.ebene-svg .knoten.verletzt text.wert { fill: var(--senkt); }
+.legende-balken { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.8rem; color: var(--leise); margin-left: 0.6rem; }
 .gitter-tabelle th.sortierbar { cursor: pointer; user-select: none; }
 .gitter-tabelle th.sortierbar:hover { background: #eef2f8; }
 .gitter-tabelle th .sortiert { color: var(--akzent); font-size: 0.8em; }

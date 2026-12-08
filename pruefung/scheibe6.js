@@ -39,6 +39,7 @@ punkt Entwurf: Gewinde = M10, F = 20000, R_p = 640
 `;
 if (process.argv[5] === 'anlegen') {
   fs.writeFileSync(path.join(ordner, 'schraube6.wn'), SCHRAUBE);
+  fs.copyFileSync(path.join(__dirname, '..', 'modelle', 'messgeraet_nachweise.wn'), path.join(ordner, 'messgeraet_nachweise.wn'));
   process.exit(0);
 }
 
@@ -62,6 +63,13 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   pruefe(Math.abs(a - 20000 / 58 / 640) < 1e-3, `Auslastung ${a}`);
   const wert = await p.locator('[data-feld=mitte] g.knoten.nachweis text.wert').first().textContent();
   pruefe(/hält · 53,9/.test(wert), `Wert am Knoten: ${wert}`);
+  // D1: Der Nachweis liegt im Ausschnitt.
+  const imFeld = await p.evaluate(() => {
+    const f = document.querySelector('[data-feld=mitte] .ebene-feld').getBoundingClientRect();
+    const k = document.querySelector('[data-feld=mitte] g.knoten.nachweis').getBoundingClientRect();
+    return k.left >= f.left && k.right <= f.right && k.top >= f.top && k.bottom <= f.bottom;
+  });
+  pruefe(imFeld, 'Nachweis außerhalb des Ausschnitts');
   await bild(p, '01_balken');
   await p.locator('[data-feld=mitte] g.knoten.nachweis').first().click();
   await p.waitForURL(/auswahl=n%3AFliessen|auswahl=n:Fliessen/, { timeout: 8000 });
@@ -97,8 +105,45 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   pruefe(await folge() === 'M10,M6,M12,M8', `zurück zum Text: ${await folge()}`);
   const text = fs.readFileSync(path.join(ordner, 'schraube6.wn'), 'utf8');
   pruefe(text === SCHRAUBE, 'Text unverändert');
+  schritt = 'D4 sortiert, dann + darunter: Namensfeld hat den Fokus';
+  await p.goto(`${basis}/datei/schraube6.wn?ansicht=punkte`, { waitUntil: 'networkidle' });
+  await klick('Spannungsquerschnitt');
+  await klick('Spannungsquerschnitt');
+  pruefe(await folge() === 'M12,M10,M8,M6', `ab: ${await folge()}`);
+  await gewinde.locator('tr[data-katalog-zeile="M8"] [data-katalog-knopf="zeile-darunter"]').click();
+  await gewinde.locator('[data-katalog-umbenennen]').waitFor({ timeout: 8000 });
+  await p.waitForFunction(() => document.activeElement?.matches('[data-katalog-umbenennen]'), null, { timeout: 4000 })
+    .catch(() => pruefe(false, 'Fokus nicht im Namensfeld'));
+  await p.keyboard.type('M9');
+  await p.keyboard.press('Enter');
+  await gewinde.locator('tr[data-katalog-zeile="M9"]').waitFor({ timeout: 8000 });
+  pruefe(fs.readFileSync(path.join(ordner, 'schraube6.wn'), 'utf8').includes('M9: 8, 36.6'), 'neue Zeile M9 im Text');
+  // Die neue Zeile steht in der Sortierung an ihrem Platz.
+  pruefe(await folge() === 'M12,M10,M9,M8,M6' || await folge() === 'M12,M10,M8,M9,M6', `nach M9: ${await folge()}`);
+
+  schritt = 'B Band im Kopf und Nachweis hält nur am Wert (Messgerät, Frage Toleranz)';
+  const tol = 'bekannt=S:56e3&bekannt=L:0.2&bekannt=c:0.01&bekannt=b:0.076&bekannt=h:0.0133&bekannt=E:210e9&bekannt=sig_zul:250e6&gesucht=eps&nachweis=Spannungsnachweis&start=Bezug&werkzeug=nachweise';
+  await p.goto(`${basis}/modell/messgeraet_nachweise?${tol}`, { waitUntil: 'networkidle' });
+  const band = p.locator('.kopf-band').first();
+  await band.waitFor({ timeout: 20000 });
+  await p.waitForFunction(() => !document.querySelector('.kopf-band.veraltet'), null, { timeout: 20000 });
+  // eps = sig/E bei fast fester Spannung: größter Wert am kleinsten E (200e9).
+  const von = Number(await band.getAttribute('data-band-von'));
+  const bis = Number(await band.getAttribute('data-band-bis'));
+  pruefe(von < bis && Math.abs(bis / von - 215 / 200) < 0.01, `Band ${von}..${bis}`);
+  pruefe(/\(0,001094 bis 0,001171\)/.test(await band.innerText()), `Text: ${await band.innerText()}`);
+  const satz = p.locator('.nachweis-zeile [data-bandzustand="nur-am-wert"]');
+  await satz.waitFor({ timeout: 8000 });
+  const st = await satz.innerText();
+  // Am Wert 94 %; an E = 215e9, sig_zul = 230e6: 235,2 MPa / 230 MPa = 102 %.
+  pruefe(/Elastizitätsmodul des Rückens bei 215 GPa/.test(st) && /230 MPa/.test(st) && /102 %/.test(st), st);
+  await bild(p, '03_band');
+  await satz.locator('[data-zur-stelle]').click();
+  await p.waitForURL(/E%3A215000000000|E:215000000000/, { timeout: 8000 });
+  await p.goBack();
+  await p.waitForURL(/E%3A210e9|E:210e9/, { timeout: 8000 });
 
   pruefe(fehler.length === 0, `Fehler: ${fehler.join(' | ')}`);
   await browser.close();
   console.log('scheibe6.js: alles grün');
-})().catch(e => { console.error(e.message); process.exit(1); });
+})().catch(e => { console.error(`${schritt}: ${e.message}`); process.exit(1); });

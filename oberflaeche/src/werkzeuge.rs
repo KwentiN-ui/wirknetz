@@ -525,7 +525,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
         let titel = if verletzt {
             "verletzt; Klick zeigt den Nachweis"
         } else {
-            "bindet als Erster; Klick zeigt den Nachweis"
+            "maßgebend: der Nachweis mit der höchsten Auslastung, er bindet als Erster; Klick zeigt ihn"
         };
         let n2 = name.clone();
         Some(view! {
@@ -540,7 +540,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     werkzeug.0.set(Werkzeug::Nachweise);
                 }
             >
-                {if verletzt { "verletzt: " } else { "bindet: " }}
+                {if verletzt { "verletzt: " } else { "maßgebend: " }}
                 {format!("{} {text}", name_von(&n2))}
             </button>
         })
