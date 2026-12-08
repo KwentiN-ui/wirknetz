@@ -802,13 +802,14 @@ punkt Nach: Lager = "6204"
     assert_eq!(stueck(text, gelesen.fehler[0].stelle), "6204");
     let quelle = BTreeMap::<String, String>::new();
     let v = Verzeichnis::neu("m.wn", text, &quelle);
+    // Davor steht die Korrektur für alle Nennungen zugleich (eigener Test).
     assert_eq!(
-        v.korrekturen(&gelesen.fehler[0], &quelle),
-        [Korrektur::Ersetze {
+        v.korrekturen(&gelesen.fehler[0], &quelle).last(),
+        Some(&Korrektur::Ersetze {
             art: Ersetzungsart::Anfuehrungszeichen,
             stelle: gelesen.fehler[0].stelle,
             text: "\"6204\"".to_owned()
-        }]
+        })
     );
     // Der Katalog bleibt mit seiner guten Zeile, der Punkt darauf auch.
     let m = gelesen.modell.unwrap();
@@ -889,4 +890,80 @@ ende
         let folgen = gelesen.fehler.len() - kaputt;
         assert_eq!(folgen, 4, "{:#?}", gelesen.fehler);
     }
+}
+
+/// Fehlen die Anführungszeichen an der Katalogzeile und an ihren Nennungen, setzt die
+/// erste Korrektur sie an allen Stellen zugleich; danach bleibt kein Lesefehler.
+#[test]
+fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
+    let text = "groesse C [N] \"Tragzahl\"\n\
+                groesse P_r [N] \"Last\"\n\
+                groesse fz [1] \"Zuschlag\"\n\
+                groesse Re [MPa] \"Streckgrenze\"\n\
+                katalog Lager: C\n    6204: 12700\n    L5: 14000\n\
+                stufen Zuschlag: fz ueber P_r je Lager\n    je: 6204, L5\n    \
+                bis 1000: 1, 1.1\n    sonst: 2, 2.1\n\
+                faelle Streckgrenze:\n    wenn Lager ist 6204: Re = 640\n    sonst: Re = 900\n\
+                punkt P: Lager = 6204, P_r = 5\n\
+                frage Q\n    bekannt P_r = 2000\n    wahl Lager = 6204\n    gesucht fz\nende\n";
+    let gelesen = lies_modell_alles(text);
+    let quelle = BTreeMap::<String, String>::new();
+    let v = Verzeichnis::neu("m.wn", text, &quelle);
+    // Katalogzeile, Kopf `je:`, Bedingung, Punkt und `wahl` der Frage.
+    let zeilen = [6, 9, 13, 15, 18];
+    for fehler in &gelesen.fehler {
+        let korrekturen = v.korrekturen(fehler, &quelle);
+        let [
+            Korrektur::ErsetzeAlle {
+                art: Ersetzungsart::Anfuehrungszeichen,
+                stellen,
+                text: neu,
+            },
+            Korrektur::Ersetze { .. },
+        ] = korrekturen.as_slice()
+        else {
+            panic!("{korrekturen:?}");
+        };
+        assert_eq!(stellen.iter().map(|s| s.zeile).collect::<Vec<_>>(), zeilen);
+        assert!(stellen.contains(&fehler.stelle));
+        let mut besser: Vec<Vec<char>> = text.lines().map(|z| z.chars().collect()).collect();
+        for s in stellen.iter().rev() {
+            let von = s.spalte - 1;
+            besser[s.zeile - 1].splice(von..von + s.laenge, neu.chars());
+        }
+        let besser: String = besser
+            .iter()
+            .map(|z| z.iter().collect::<String>() + "\n")
+            .collect();
+        let danach = lies_modell_alles(&besser);
+        assert!(danach.fehler.is_empty(), "{:?}", danach.fehler);
+    }
+    assert_eq!(gelesen.fehler.len(), zeilen.len());
+}
+
+/// Eine Größe hat eine Art: Die zweite ist ein Lesefehler an ihrem Wort, der den Ausweg
+/// nennt; wer die Größe nutzt, meldet keinen eigenen Fehler.
+#[test]
+fn zweite_art_an_einer_groesse() {
+    let text = "groesse p [Pa] unsicher 150e5..170e5 abzudecken \"Betriebsdruck\"\n\
+                groesse q [Pa] \"Folge\"\n\
+                block B: q = 2*p\n\
+                punkt P: p = 160e5\n";
+    let gelesen = lies_modell_alles(text);
+    let eigene: Vec<_> = gelesen
+        .fehler
+        .iter()
+        .filter(|f| f.art == Fehlerart::Eigen)
+        .collect();
+    let [fehler] = eigene.as_slice() else {
+        panic!("{:?}", gelesen.fehler);
+    };
+    assert_eq!(stueck(text, fehler.stelle), "abzudecken");
+    assert!(matches!(&fehler.ursache, LeseUrsache::ZweiteArt { wort } if wort == "abzudecken"));
+    assert!(
+        fehler
+            .ursache
+            .to_string()
+            .contains("in der Frage die Zeile `bereich`")
+    );
 }

@@ -2399,6 +2399,56 @@ impl Modell {
         self.fragen = fragen;
     }
 
+    /// Die Hinweise zu Katalogwerten außerhalb des Bereichs oder der Wertemenge ihrer
+    /// Größe, je an der Stelle der Zelle: Die Spalte ist eine Unbekannte in ihrem Bereich,
+    /// eine Frage mit dieser Zeile ist deshalb nicht rechenbar.
+    pub(crate) fn hinweise_an_katalogwerten(&self) -> Vec<crate::bild::Hinweis> {
+        let mut hinweise = Vec::new();
+        for katalog in &self.kataloge {
+            let (Some(auswahl), Some(stellen)) = (
+                self.auswahl(katalog.auswahl),
+                self.katalogstellen(katalog.auswahl),
+            ) else {
+                continue;
+            };
+            for (k, &(id, block)) in katalog.spalten.iter().enumerate() {
+                let (Some(groesse), Some(Inhalt::Katalogspalte { werte, .. })) =
+                    (self.groesse(id), self.block(block).map(Block::inhalt))
+                else {
+                    continue;
+                };
+                for (z, &wert) in werte.iter().enumerate() {
+                    if groesse
+                        .wertemenge()
+                        .trifft(wert, groesse.bereich())
+                        .is_some()
+                    {
+                        continue;
+                    }
+                    let (Some(zeile), Some(&stelle)) = (
+                        auswahl.zeilen().get(z),
+                        stellen.zeilen.get(z).and_then(|s| s.werte.get(k)),
+                    ) else {
+                        continue;
+                    };
+                    hinweise.push(crate::bild::Hinweis {
+                        stelle,
+                        ursache: crate::bild::Hinweisursache::KatalogwertAusserhalb {
+                            katalog: auswahl.name().to_owned(),
+                            zeile: zeile.clone(),
+                            groesse: groesse.name().to_owned(),
+                            wert: zahl(wert),
+                            bereich: groesse
+                                .bereich()
+                                .map(|b| format!("{}..{}", zahl(b.untere()), zahl(b.obere()))),
+                        },
+                    });
+                }
+            }
+        }
+        hinweise
+    }
+
     /// Die Hinweise zu Punktwerten außerhalb des Bereichs oder der Wertemenge ihrer
     /// Größe, je an der Stelle des Werts. Ein solcher Punkt ist kein Fehler: Er darf
     /// bewusst außerhalb liegen.

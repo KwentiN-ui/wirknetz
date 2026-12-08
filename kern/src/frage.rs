@@ -794,6 +794,12 @@ fn paare(text: &str) -> Result<Vec<Paar<'_>>, Roh<'_>> {
         .collect()
 }
 
+/// Die Paare einer Zeile `wahl`, ohne ihre Zeilennamen zu prüfen: für das Verzeichnis,
+/// das auch eine unlesbare Nennung einer Zeile kennen soll.
+pub(crate) fn wahlpaare(rest: &str) -> Option<Vec<Paar<'_>>> {
+    paare(rest).ok()
+}
+
 /// Die Richtung eines Ziels nach ihrem Wort (`größtes` wird mitgelesen).
 pub(crate) fn zielrichtung(wort: &str) -> Option<Zielrichtung> {
     match wort {

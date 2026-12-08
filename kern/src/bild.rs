@@ -366,6 +366,21 @@ pub enum Hinweisursache {
         /// Name der Größe.
         groesse: String,
     },
+    /// Ein Wert eines Katalogs liegt außerhalb des Bereichs oder der Wertemenge der Größe
+    /// seiner Spalte: Eine Frage mit dieser Zeile ist nicht rechenbar. Die Stelle ist die
+    /// Zelle.
+    KatalogwertAusserhalb {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Name der Zeile.
+        zeile: String,
+        /// Name der Größe der Spalte.
+        groesse: String,
+        /// Der Wert, wie der Kern ihn schreibt.
+        wert: String,
+        /// Der Bereich der Größe `von..bis`; `None`, wenn nur die Wertemenge verletzt ist.
+        bereich: Option<String>,
+    },
     /// Eine gespeicherte Frage ist nicht stellbar: Sie nennt etwas, das es nicht (mehr)
     /// gibt, oder widerspricht sich ([`crate::frage`]). Das Modell selbst bleibt heil.
     Frage {
@@ -476,6 +491,23 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "der Wert von \"{groesse}\" im Punkt \"{punkt}\" liegt außerhalb des Bereichs der Größe"
             ),
+            Self::KatalogwertAusserhalb {
+                katalog,
+                zeile,
+                groesse,
+                wert,
+                bereich,
+            } => {
+                write!(
+                    f,
+                    "der Wert {wert} von \"{groesse}\" in der Zeile \"{zeile}\" des Katalogs \"{katalog}\" liegt außerhalb "
+                )?;
+                match bereich {
+                    Some(bereich) => write!(f, "des Bereichs {bereich} der Größe")?,
+                    None => write!(f, "der erlaubten Werte der Größe")?,
+                }
+                write!(f, "; Fragen mit dieser Zeile sind nicht rechenbar")
+            }
             Self::Frage { frage, hindernis } => {
                 write!(f, "Frage \"{frage}\" ist nicht stellbar: {hindernis}")
             }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
 use crate::bibliothek::{Fehlend, Quelle, lade_in, loese_auf, ordner_von};
 use crate::bild::{BILD, Bildart};
-use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
+use crate::frage::{FRAGE, Fragewort, Fragezeile, wahlpaare, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
     Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse, normalform,
@@ -1254,8 +1254,15 @@ impl Verzeichnis {
             return;
         };
         *tabelle = None;
-        let Ok(zeile) = zerlege_zeile(wort, z.rest) else {
-            return;
+        let zeile = match zerlege_zeile(wort, z.rest) {
+            Ok(zeile) => zeile,
+            // Eine Wahl mit unlesbarem Zeilennamen nennt die Zeile trotzdem: Die Korrektur
+            // findet sie so (`6204` ohne Anführungszeichen).
+            Err(_) if wort == Fragewort::Wahl => match wahlpaare(z.rest) {
+                Some(paare) => Fragezeile::Wahl(paare),
+                None => return,
+            },
+            Err(_) => return,
         };
         match zeile {
             Fragezeile::Bekannt(paare) => {
