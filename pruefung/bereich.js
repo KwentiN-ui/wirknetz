@@ -52,7 +52,11 @@ const FRAGE = `${BEKANNT}&bekannt=Q:10000&bekannt=L:22&bereich=Q:5000..12500&ber
     await kopf.waitFor({ timeout: 30000 });
     const kopfText = await kopf.textContent();
     pruefe(/Nutzlast/.test(kopfText) && /Spannweite/.test(kopfText), `Kopf: ${kopfText}`);
-    pruefe(/schlechteste Stelle/.test(kopfText), `Kopf ohne schlechteste Stelle: ${kopfText}`);
+    pruefe(/schlechtesten Stelle/.test(kopfText), `Kopf ohne schlechteste Stelle: ${kopfText}`);
+    // C1: Der Durchbiegungsnachweis kippt im Bereich (124 %): sein Knoten im Bild ist rot.
+    await p.locator('[data-feld=mitte] g.knoten.bereich-verletzt').first().waitFor({ timeout: 10000 });
+    const imBild = await p.locator('[data-feld=mitte] g.knoten.bereich-verletzt text.wert').first().textContent();
+    pruefe(/im Bereich bis 124/.test(imBild), `Knoten: ${imBild}`);
     console.log('Kopf:', kopfText.replace(/\s+/g, ' ').trim());
     const vonBis = p.locator('.kopf-von-bis');
     pruefe(await vonBis.count() >= 4, `von-bis im Kopf: ${await vonBis.count()}`);

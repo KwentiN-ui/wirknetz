@@ -242,7 +242,7 @@ pub(crate) fn zur_stelle() -> impl Fn(&Kastenstelle) + Clone + 'static {
         for b in alt {
             let name = b.split_once(':').map_or(b.as_str(), |(n, _)| n);
             match s.werte.iter().find(|(g, _)| g.als_str() == name) {
-                Some((g, x)) => q.insert("bekannt", format!("{g}:{x}")),
+                Some((g, x)) => q.insert("bekannt", format!("{g}:{}", crate::bereich::rund(*x))),
                 None => q.insert("bekannt", b.clone()),
             }
         }
@@ -295,11 +295,21 @@ pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
                     let satz = format!("kippt, wenn {}", stelle_satz(kippt, &u.verzeichnis));
                     let kippt = kippt.clone();
                     let gehe = gehe.clone();
+                    // Liegt dort ein Katalogwert zwischen den Zeilen, gibt es keinen Sprung.
+                    let teil = if kippt.anspringbar() {
+                        view! {
+                            <button type="button" class="link" data-zur-stelle="" title="Diese Werte in die Frage übernehmen (Zurück im Browser führt zurück)"
+                                on:click=move |_| gehe(&kippt)>{satz}</button>
+                        }
+                        .into_any()
+                    } else {
+                        view! { <span data-zur-stelle-nicht="" title="Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.">{satz}</span> }
+                            .into_any()
+                    };
                     view! {
                         <p class="nachweis-band nur-am-wert" data-bandzustand="nur-am-wert" title=titel>
                             <b>"hält am eingetragenen Wert, nicht im ganzen Streubereich: "</b>
-                            <button type="button" class="link" data-zur-stelle="" title="Diese Werte in die Frage übernehmen (Zurück im Browser führt zurück)"
-                                on:click=move |_| gehe(&kippt)>{satz}</button>
+                            {teil}
                             {schlecht.map(|x| format!(" (dort {})", zahl(x)))}
                         </p>
                     }

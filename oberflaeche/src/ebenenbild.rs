@@ -3353,8 +3353,21 @@ fn Knotenbild(
     let bis = nachweis_voll
         .clone()
         .map(|n| view! { <crate::unschaerfe::NachweisBis name=n/> });
+    // Über einen Bereich: der schlechteste Wert dazu, rot, wenn er dort nicht hält (C1).
+    let im_bereich = {
+        let n = nachweis_voll.clone();
+        move || n.as_ref().and_then(crate::bereich::nachweis_im_bereich)
+    };
+    let bereich_verletzt = {
+        let f = im_bereich.clone();
+        move || f().is_some_and(|(haelt, _)| !haelt)
+    };
+    let bereich_bis = {
+        let f = im_bereich.clone();
+        move || f().map(|(_, t)| format!(" (im Bereich bis {t})"))
+    };
     let wert_view = wert_text.map(|t| {
-        view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}<tspan>{bis}</tspan></text> }
+        view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}<tspan>{bis}</tspan><tspan class="im-bereich">{bereich_bis}</tspan></text> }
     });
     // Auslastung am Nachweis: ein schmaler Balken unter dem Kasten, wie im Werkzeug
     // Nachweise (Grenze bei 1 = zwei Drittel der Breite).
@@ -3402,6 +3415,7 @@ fn Knotenbild(
             class:bearbeitbar=greife.is_some()
             class:ohne-verwendung=ohne_verwendung && greife.is_some()
             class:nur-am-wert=nur_am_wert
+            class:bereich-verletzt=bereich_verletzt
             data-ohne-verwendung=(ohne_verwendung && greife.is_some()).then_some("")
             data-element=meine.als_wert()
             data-nr=nr

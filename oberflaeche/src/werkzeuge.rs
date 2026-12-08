@@ -521,6 +521,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             .collect_view();
         view! { {ergebnisse} {unbestimmt} }.into_any()
     };
+    let bereich = use_context::<crate::bereich::Bereichsstand>();
     let bindet = move || {
         let (name, text, verletzt) = st.antwort.with(|a| a.as_ref().and_then(bindend))?;
         let titel = if verletzt {
@@ -541,6 +542,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     werkzeug.0.set(Werkzeug::Nachweise);
                 }
             >
+                {move || bereich.is_some_and(|b| b.aktiv.get()).then_some("am Arbeitswert ")}
                 {if verletzt { "verletzt: " } else { "maßgebend: " }}
                 {format!("{} {text}", name_von(&n2))}
             </button>

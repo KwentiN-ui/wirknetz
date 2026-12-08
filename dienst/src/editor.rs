@@ -270,6 +270,32 @@ fn anwenden(
             ergebnis.push_str(text.get(bis..)?);
             Some((titel, ergebnis))
         }
+        Korrektur::ErsetzeAlle {
+            art,
+            stellen,
+            text: neu,
+        } => {
+            // Alle oder keine, von hinten nach vorn: so bleiben die vorderen Stellen gültig.
+            let mut bereiche = stellen
+                .iter()
+                .map(|s| bytes(text, *s))
+                .collect::<Option<Vec<_>>>()?;
+            let (von, bis) = *bereiche.first()?;
+            let alt = text.get(von..bis)?.to_owned();
+            bereiche.sort_unstable();
+            let mut ergebnis = text.to_owned();
+            for (von, bis) in bereiche.into_iter().rev() {
+                ergebnis.replace_range(von..bis, neu);
+            }
+            let n = stellen.len();
+            let titel = match art {
+                Ersetzungsart::Anfuehrungszeichen => {
+                    format!("„{alt}“ in Anführungszeichen setzen ({n}× in der Datei)")
+                }
+                _ => format!("„{alt}“ durch „{neu}“ ersetzen ({n}× in der Datei)"),
+            };
+            Some((titel, ergebnis))
+        }
         Korrektur::Anlegen { ort, text: zeile } => {
             let mut q = Quelltext::lies_mit(text, quelle);
             let einfuegeort = q.einfuegeort(ort)?;

@@ -223,6 +223,12 @@ pub(crate) fn stelle(
             .iter()
             .map(|g| t.g(*g))
             .collect::<Result<Vec<_>, _>>()?,
+        katalogwerte: s
+            .werte()
+            .iter()
+            .filter(|(g, _)| s.ist_katalogwert(*g))
+            .map(|(g, _)| t.g(*g))
+            .collect::<Result<Vec<_>, _>>()?,
     })
 }
 

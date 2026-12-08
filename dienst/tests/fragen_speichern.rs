@@ -239,6 +239,15 @@ fn frage_ueber_bereich_kommt_als_dieselbe_adresse_zurueck() {
     let liste = fragen(&ord);
     let ueber = liste.iter().find(|f| f.name == "Ueber").unwrap();
     assert!(ueber.stellbar, "{ueber:?}");
+    // Der Arbeitswert steht in der Adresse (Startpunkt fehlt: Mitte der Spanne).
+    assert!(
+        ueber
+            .abfrage
+            .iter()
+            .any(|(k, w)| k == "bekannt" && w == "F:500"),
+        "{:?}",
+        ueber.abfrage
+    );
     let modell = ModellName::neu("m");
     let roh = || adresse.iter().map(|(k, w)| (k.as_str(), w.as_str()));
     let frage = protokoll::Frage::aus_abfrage(modell.clone(), roh());

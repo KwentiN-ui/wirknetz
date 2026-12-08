@@ -960,6 +960,11 @@ td.anteil.leer { color: #b8bec8; text-align: center; }
 .ueber-bereich input { width: 6rem; }
 .ueber-bereich .arbeitswert { font-size: 0.75rem; flex-basis: 100%; }
 .bereich-kopf { font-size: 0.85rem; margin: 0.2rem 0; }
+.bereich-kopf p { margin: 0.1rem 0; }
+.bereich-urteil { font-size: 0.95rem; }
+select.rolle { min-width: 7.5rem; }
+.ebene-svg g.knoten.knoten.bereich-verletzt rect, .ebene-svg g.knoten.knoten.bereich-verletzt polygon { fill: #fdecea; stroke: #b3261e; }
+.ebene-svg .knoten.bereich-verletzt text.wert { fill: #b3261e; }
 .bereich-kopf.veraltet, .kopf-von-bis.veraltet, .nachweis-bereich.veraltet { opacity: 0.5; }
 .bereich-schlechteste { color: #2d6a2d; }
 .bereich-schlechteste.verletzt { color: #b3261e; font-weight: 600; }

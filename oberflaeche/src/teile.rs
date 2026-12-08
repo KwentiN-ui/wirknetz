@@ -300,6 +300,14 @@ pub fn bereich_lesbar(b: Bereich, einheit: &str) -> String {
     let (u, o) = (mit_einheit(b.unten, einheit), mit_einheit(b.oben, einheit));
     match (u.split_once(' '), o.split_once(' ')) {
         (Some((zu, eu)), Some((_, eo))) if eu == eo => format!("{zu} … {o}"),
+        // Verschiedene Vorsätze an den Enden (40 mm … 0,2 m): beide in der Einheit des
+        // Modells (C8).
+        (Some(_), Some(_)) => format!(
+            "{} … {} {}",
+            crate::format::kurz(b.unten),
+            crate::format::kurz(b.oben),
+            crate::format::einheit_schoen(einheit)
+        ),
         _ => format!("{u} … {o}"),
     }
 }

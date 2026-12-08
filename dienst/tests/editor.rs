@@ -105,3 +105,23 @@ fn zeilenname_in_anfuehrungszeichen_auch_wo_er_genannt_ist() {
         .unwrap_or_else(|| panic!("{k:?}"));
     assert!(punkt.text.contains("Lager = \"6205\""), "{}", punkt.text);
 }
+
+/// Kern-Nachzug M26: Steht ein Zeilenname mehrfach ohne Anführungszeichen da, setzt eine
+/// Korrektur ihn überall zugleich.
+#[test]
+fn zeilenname_an_allen_stellen_in_anfuehrungszeichen() {
+    let text = "groesse d [mm] \"Durchmesser\"\nkatalog Lager: d\n    6204: 20\n    6205: 25\npunkt A: Lager = 6204\npunkt B: Lager = 6204\n";
+    let datei = DateiPfad::neu("lager.wn").unwrap();
+    let b = Bestand::aus_dateien([(datei.clone(), Quelle::Text(text.into()))]);
+    let k = b.editor_korrekturen(&PruefAnfrage {
+        datei,
+        text: text.into(),
+    });
+    let titel: Vec<&str> = k.iter().map(|k| k.titel.as_str()).collect();
+    let alle = k
+        .iter()
+        .find(|k| k.titel.contains("6204") && k.titel.contains("× in der Datei"))
+        .unwrap_or_else(|| panic!("{titel:?}"));
+    assert_eq!(alle.text.matches("\"6204\"").count(), 3, "{}", alle.text);
+    assert!(!alle.text.contains("= 6204\n"), "{}", alle.text);
+}

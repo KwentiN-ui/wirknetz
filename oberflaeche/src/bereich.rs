@@ -171,7 +171,7 @@ fn dorthin() -> impl Fn(&Kastenstelle) + Clone + 'static {
         for b in alt {
             let name = b.split_once(':').map_or(b.as_str(), |(n, _)| n);
             match s.werte.iter().find(|(g, _)| g.als_str() == name) {
-                Some((g, x)) => q.insert("bekannt", format!("{g}:{x}")),
+                Some((g, x)) => q.insert("bekannt", format!("{g}:{}", rund(*x))),
                 None => q.insert("bekannt", b.clone()),
             }
         }
@@ -188,13 +188,45 @@ fn dorthin() -> impl Fn(&Kastenstelle) + Clone + 'static {
     }
 }
 
+/// Ein Wert einer Stelle für die Frage: sechs geltende Stellen (C7), Punkt als Dezimal-
+/// zeichen.
+pub(crate) fn rund(x: f64) -> String {
+    let r: f64 = format!("{x:.5e}").parse().unwrap_or(x);
+    format!("{r}")
+}
+
 /// Alle Werte einer Stelle („Nutzlast bei 12,5 t und Spannweite bei 25 m“).
 fn alle_werte(s: &Kastenstelle, a: &Bereichsantwort) -> String {
     let alle = Kastenstelle {
         werte: s.werte.clone(),
         wirkende: s.werte.iter().map(|(g, _)| g.clone()).collect(),
+        katalogwerte: s.katalogwerte.clone(),
     };
     stelle_satz(&alle, &a.verzeichnis)
+}
+
+/// Knopf „dorthin“; an einer Stelle, an der eine Katalogspalte zwischen den Zeilen liegt,
+/// nur ein Satz: Der Text kennt dafür keine Schreibweise.
+fn sprung(
+    s: &Kastenstelle,
+    kennung: &str,
+    titel: String,
+    gehe: impl Fn(&Kastenstelle) + Clone + 'static,
+) -> AnyView {
+    if s.anspringbar() {
+        let s = s.clone();
+        view! {
+            <button type="button" class="leise" data-dorthin=kennung.to_owned() title=titel on:click=move |_| gehe(&s)>"dorthin"</button>
+        }
+        .into_any()
+    } else {
+        view! {
+            <span class="rest" data-dorthin-nicht="" title="Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.">
+                "(Katalogwert zwischen den Zeilen, kein Sprung)"
+            </span>
+        }
+        .into_any()
+    }
 }
 
 /// Kopfzeile der Frage über einen Bereich: welche Größen welche Spanne durchlaufen, ob
@@ -244,21 +276,28 @@ pub(crate) fn BereichKopf() -> impl IntoView {
                     band.map(|b| guete_satz(b, &a.baender)).unwrap_or_default()
                 );
                 view! {
-                    " "
                     <span class="bereich-schlechteste" class:verletzt=!haelt>
-                        {format!("schlechteste Stelle: {n} {} {zahl} ({})", if haelt { "hält mit" } else { "verletzt mit" }, stelle_satz(&e.stelle, &a.verzeichnis))}
+                        {format!("Im ganzen Bereich: {n} {} {zahl} an der schlechtesten Stelle ({})", if haelt { "hält, mit" } else { "hält nicht:" }, stelle_satz(&e.stelle, &a.verzeichnis))}
                     </span>
                     " "
-                    <button type="button" class="leise" data-dorthin="kopf" title=titel on:click=move |_| gehe(&s)>"dorthin"</button>
+                    {sprung(&s, "kopf", titel, gehe)}
                 }
+            });
+            // Unsichere Größen streuen an jeder Stelle des Bereichs noch dazu (C2).
+            let streut = use_context::<crate::unschaerfe::Unschaerfestand>().is_some_and(|u| {
+                u.antwort
+                    .with(|a| a.as_ref().is_some_and(|a| !a.gesamt.kasten.is_empty()))
             });
             Some(
                 view! {
-                    <p class="bereich-kopf" class:veraltet=move || st.veraltet.get() data-bereich-kopf="">
-                        <b>"über Bereich: "</b>{spannen.join(", ")}
-                        <span class="rest">"; die Werte darunter gelten am Arbeitswert."</span>
-                        {schlecht}
-                    </p>
+                    <div class="bereich-kopf" class:veraltet=move || st.veraltet.get() data-bereich-kopf="">
+                        <p class="bereich-urteil">{schlecht}</p>
+                        <p class="rest">
+                            "über Bereich: " {spannen.join(", ")}
+                            "; die Zahlen oben gelten am Arbeitswert."
+                            {streut.then_some(" Die Streuung der unsicheren Größen kommt an jeder Stelle noch dazu; die schlechteste Stelle sagt, wo sie am meisten kostet.")}
+                        </p>
+                    </div>
                 }
                 .into_any(),
             )
@@ -287,7 +326,7 @@ pub(crate) fn KopfVonBis(name: GroesseName) -> impl IntoView {
             Some(view! {
                 <span class="kopf-von-bis" class:veraltet=move || st.veraltet.get() class:unsicher=!band.sicher() title=titel
                     data-von=k.wert.to_string() data-bis=g.wert.to_string()>
-                    {format!("von {} bis {}", wert(a, &name, k.wert), wert(a, &name, g.wert))}
+                    {format!("im Bereich {} bis {}", wert(a, &name, k.wert), wert(a, &name, g.wert))}
                 </span>
             })
         })
@@ -329,18 +368,34 @@ pub(crate) fn NachweisStelle(name: BlockName) -> impl IntoView {
             };
             let s = e.stelle.clone();
             let gehe = gehe.clone();
+            let knopf = sprung(
+                &s,
+                &name.to_string(),
+                "Die gewöhnliche Frage an dieser Stelle öffnen (Zurück im Browser führt zurück)".to_owned(),
+                gehe,
+            );
             Some(view! {
                 <p class="nachweis-bereich" class:verletzt=!haelt class:veraltet=move || st.veraltet.get()
                     data-nachweis-bereich=if haelt { "haelt" } else { "verletzt" } title=titel>
-                    {satz} " "
-                    <button type="button" class="leise" data-dorthin=name.to_string()
-                        title="Die gewöhnliche Frage an dieser Stelle öffnen (Zurück im Browser führt zurück)"
-                        on:click=move |_| gehe(&s)>"dorthin"</button>
+                    {satz} " " {knopf}
                 </p>
             })
         })
     })
     .into_any()
+}
+
+/// Ob ein Nachweis über dem Bereich hält und sein schlechtester Wert als Text (für den
+/// Knoten im Bild, C1); `None` ohne Frage über einen Bereich.
+pub(crate) fn nachweis_im_bereich(name: &BlockName) -> Option<(bool, String)> {
+    let st = use_context::<Bereichsstand>()?;
+    st.antwort
+        .try_with(|a| {
+            let band = a.as_ref()?.baender.nachweis(name)?;
+            let e = band.schlechtestes()?;
+            Some((haelt_bei(band, e.wert), nachweiszahl(band, e.wert)))
+        })
+        .flatten()
 }
 
 /// Ein Wort im Kopf nach „dorthin“.

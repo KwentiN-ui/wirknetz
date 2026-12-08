@@ -16,6 +16,19 @@ pub struct Kastenstelle {
     /// Die Größen, die auf das Ziel wirken: nur sie gehören in einen Satz wie "kippt, wenn
     /// Reibwert bei 0,2 liegt".
     pub wirkende: Vec<GroesseName>,
+    /// Katalogspalten, deren Wert an der Stelle vom Wert der gewählten Zeile abweicht: Die
+    /// Stelle lässt sich nicht als gewöhnliche Frage stellen (kein Sprung dorthin).
+    #[serde(default)]
+    pub katalogwerte: Vec<GroesseName>,
+}
+
+impl Kastenstelle {
+    /// Ob die Stelle als gewöhnliche Frage gestellt werden kann: keine wirkende Größe ist
+    /// ein abweichender Katalogwert.
+    #[must_use]
+    pub fn anspringbar(&self) -> bool {
+        !self.wirkende.iter().any(|g| self.katalogwerte.contains(g))
+    }
 }
 
 /// Wie ein Ende des Bands gefunden ist.

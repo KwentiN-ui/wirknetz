@@ -38,10 +38,21 @@ fn richtung_kern(r: protokoll::Zielrichtung) -> wirknetz_kern::Zielrichtung {
 /// Die Paare der Adresse, die den Entwurf stellen: dieselben, die die Oberfläche selbst
 /// schreibt ([`protokoll::Frage::als_abfrage`], [`Suchvorgabe::als_abfrage`]).
 #[must_use]
-pub(crate) fn abfrage_aus(modell: &ModellName, e: &Frageentwurf) -> Vec<(String, String)> {
+/// `arbeitswert` gibt einer Größe über einem Bereich den Wert, an dem die übrigen
+/// Werkzeuge rechnen (C3: sichtbar in der Adresse statt leer).
+pub(crate) fn abfrage_aus(
+    modell: &ModellName,
+    e: &Frageentwurf,
+    arbeitswert: &dyn Fn(&str) -> Option<f64>,
+) -> Vec<(String, String)> {
     let mut paare: Vec<(String, String)> = Vec::new();
     for (g, w) in &e.bekannt {
         paare.push(("bekannt".to_owned(), format!("{g}:{w}")));
+    }
+    for (g, _) in &e.bereiche {
+        if let Some(x) = arbeitswert(g) {
+            paare.push(("bekannt".to_owned(), format!("{g}:{x}")));
+        }
     }
     for (g, spanne) in &e.bereiche {
         let b = protokoll::Bereichsangabe {
@@ -250,7 +261,13 @@ pub(crate) fn gespeicherte_fragen(
         .map(|f| {
             let abfrage = q
                 .frage_entwurf(f.name())
-                .map(|e| abfrage_aus(&name_des_modells, &e))
+                .map(|e| {
+                    let arbeitswert = |g: &str| {
+                        let id = modell.groesse_id(g)?;
+                        f.stellung()?.belegung().wert(id)
+                    };
+                    abfrage_aus(&name_des_modells, &e, &arbeitswert)
+                })
                 .unwrap_or_default();
             let hindernisse = f
                 .hindernisse()
@@ -281,7 +298,8 @@ pub(crate) fn gespeicherte_fragen(
                                     neu,
                                 })
                             }
-                            Korrektur::Anlegen { .. } => None,
+                            // Eine Stelle je Vorschlag: mehrere Stellen zugleich behebt der Editor.
+                            Korrektur::Anlegen { .. } | Korrektur::ErsetzeAlle { .. } => None,
                         })
                         .take(KORREKTUREN_JE_HINDERNIS)
                         .collect();
