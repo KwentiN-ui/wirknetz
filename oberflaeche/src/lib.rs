@@ -41,6 +41,7 @@ mod rechengang;
 mod sortierung;
 mod symbol;
 mod teile;
+mod unschaerfe;
 mod verlauf;
 mod wahlverlauf;
 mod werkbank;

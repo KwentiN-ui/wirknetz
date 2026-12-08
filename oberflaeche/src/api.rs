@@ -472,6 +472,17 @@ mod endpunkte {
         im_dienst(move |b| b.wahlverlauf(&anfrage)).await
     }
 
+    /// Unschärfe der Antwort (Scheibe 6, Teil B): Bänder über den unsicheren Größen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn unschaerfe_rechnen(
+        anfrage: protokoll::UnschaerfeAnfrage,
+    ) -> Result<Result<protokoll::Unschaerfeantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.unschaerfe(&anfrage)).await
+    }
+
     /// Rechengang einer gesuchten Größe.
     ///
     /// # Errors

@@ -483,6 +483,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 .map(|t| view! { <span class="kopf-nachbarn">{t}</span> });
                 let g = Gewaehlt::Groesse(name.clone());
                 let n2 = name.clone();
+                let n3 = name.clone();
                 // Beim Ziehen: Änderung gegen den Beginn der Geste, schwebend (verschiebt nichts).
                 let aenderung = match f {
                     Fruehergebnis::MitZahl(e) => st.erkunden.aenderung(&e.gesucht, e.wert),
@@ -512,6 +513,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                         <span class="kopf-zahl" data-wert=roh data-einheit=einheit>{naeherung}{wert}</span>
                         {nachbarn}
                         {aenderung}
+                        <crate::unschaerfe::KopfBand name=n3/>
                     </button>
                 }
             })
@@ -633,6 +635,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
         <div class="kopf-rahmen">
         <div class="ergebniskopf" class:veraltet=move || st.veraltet.get()>
             <div class="kopf-werte">{werte}</div>
+            <crate::unschaerfe::OhneBereich/>
             <button
                 type="button"
                 class="kopf-vorschlag"
@@ -1077,6 +1080,7 @@ fn Nachweisliste() -> impl IntoView {
         return ().into_any();
     };
     let gewaehlt = Memo::new(move |_| auswahl.nachweis());
+    let unschaerfe = use_context::<crate::unschaerfe::Unschaerfestand>();
     view! {
         <div class="nachweisliste" class:veraltet=move || st.veraltet.get()>
             {move || {
@@ -1118,13 +1122,36 @@ fn Nachweisliste() -> impl IntoView {
                         };
                         let breite = format!("width:{:.0}%", (anteil / 1.5).clamp(0.0, 1.0) * 100.0);
                         let k = Gewaehlt::Nachweis(name.clone());
+                        // Band der Unschärfe als hellere Verlängerung des Balkens (Teil B).
+                        let band = unschaerfe.map(|u| {
+                            let name = name.clone();
+                            move || {
+                                crate::unschaerfe::nachweis_streifen(u, &name).map(|(von, bis)| {
+                                    let stil = format!("left:{:.1}%;width:{:.1}%", von * 100.0, (bis - von).max(0.005) * 100.0);
+                                    view! { <em class="band" class:veraltet=move || u.veraltet.get() style=stil></em> }
+                                })
+                            }
+                        });
+                        let n_satz = name.clone();
+                        let n_zustand = name.clone();
+                        let nur_am_wert = move || {
+                            unschaerfe.is_some_and(|u| {
+                                u.antwort.with(|a| {
+                                    matches!(
+                                        a.as_ref().and_then(|a| a.zustand(&n_zustand)),
+                                        Some(protokoll::Bandzustand::HaeltNurAmWert { .. })
+                                    )
+                                })
+                            })
+                        };
                         view! {
-                            <div class="nachweis-zeile" class:gewaehlt=ist class:verletzt=verletzt>
+                            <div class="nachweis-zeile" class:gewaehlt=ist class:verletzt=verletzt class:nur-am-wert=nur_am_wert>
                                 <button type="button" class="nachweis-kopf" title=formel on:click=move |_| auswahl.klick(k.clone(), false)>
                                     <span class="nachweis-name">{crate::teile::blockname(&kennung, v.block(&name).map(|b| &b.herkunft))}</span>
-                                    <span class="auslastung"><i style=breite></i><b class="grenzlinie"></b></span>
+                                    <span class="auslastung">{band}<i style=breite></i><b class="grenzlinie"></b></span>
                                     <span class="zahl">{text}</span>
                                 </button>
+                                <crate::unschaerfe::NachweisSatz name=n_satz/>
                                 {inhalt}
                             </div>
                         }

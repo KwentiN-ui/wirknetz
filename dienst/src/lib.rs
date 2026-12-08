@@ -19,6 +19,7 @@ mod einstieg;
 mod frage;
 mod gespeichert;
 mod gitter;
+mod kasten;
 mod lesen;
 mod ordner;
 mod rechengang;

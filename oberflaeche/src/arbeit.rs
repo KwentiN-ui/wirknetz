@@ -242,6 +242,7 @@ impl Fragestand {
         let bild = bild_ressource(gefragt, abfrage);
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
+        crate::unschaerfe::Unschaerfestand::bereitstellen(erkunden);
         provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
         crate::verlauf::ziehen_verfolgen(erkunden);
         merke_gueltiges(frage, antwort, ergebnis, erkunden);

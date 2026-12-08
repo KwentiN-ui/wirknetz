@@ -926,3 +926,19 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .gitter-tabelle th.sortierbar { cursor: pointer; user-select: none; }
 .gitter-tabelle th.sortierbar:hover { background: #eef2f8; }
 .gitter-tabelle th .sortiert { color: var(--akzent); font-size: 0.8em; }
+
+/* Unschärfe der Antwort (Scheibe 6, Teil B) */
+.kopf-band { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; color: var(--leise); margin-left: 0.3rem; }
+.kopf-band.veraltet { opacity: 0.45; }
+.kopf-band .band-strich .strich { stroke: #9aa7b8; stroke-width: 3; stroke-linecap: round; }
+.kopf-band .band-strich .marke { stroke: var(--akzent); stroke-width: 2; }
+.kopf-band.unsicher .band-strich .strich { stroke-dasharray: 3 2; }
+.auslastung em.band { position: absolute; top: 0; bottom: 0; background: var(--steigt); opacity: 0.3; border-radius: 2px; }
+.auslastung em.band.veraltet { opacity: 0.12; }
+.nachweis-zeile.verletzt .auslastung em.band { background: var(--senkt); }
+.nachweis-band { margin: 0 0.3rem 0.3rem; font-size: 0.85rem; color: var(--leise); }
+.nachweis-band.nur-am-wert { color: #8a5a00; }
+.nachweis-band.nur-am-wert b { font-weight: 600; }
+.nachweis-band button.link { background: none; border: none; padding: 0; color: #8a5a00; text-decoration: underline dotted; cursor: pointer; font: inherit; text-align: left; }
+.nachweis-zeile.nur-am-wert .auslastung i { background: #d99a00; }
+.unschaerfe-ohne-bereich { font-size: 0.8rem; margin: 0.1rem 0; }

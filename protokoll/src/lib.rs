@@ -26,6 +26,7 @@ mod frueh;
 mod gespeichert;
 mod gitter;
 mod herkunft;
+mod kasten;
 mod kennung;
 mod rechengang;
 mod verlauf;
@@ -99,6 +100,10 @@ pub use gitter::{
     Punktgitter, Punktsetzung,
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
+pub use kasten::{
+    Bandzustand, Kastenbaender, Kastenextrem, Kastenguete, Kastenstelle, UnschaerfeAnfrage,
+    Unschaerfeantwort, Zielband, Zielmass,
+};
 pub use kennung::{
     AuswahlName, BausteinName, BlockName, Blockkennung, FallName, GroesseName, ModellName,
     PunktName, ReiheName, TeilName, TeilPfad, ZeilenName,
