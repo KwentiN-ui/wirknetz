@@ -294,6 +294,16 @@ pub fn bereich_text(bereich: Option<Bereich>) -> String {
     bereich.map_or_else(String::new, |b| format!("{} … {}", b.unten, b.oben))
 }
 
+/// Bereich lesbar mit Einheit, etwa `200 … 215 GPa` (U3); gleiche Einheit nur einmal.
+#[must_use]
+pub fn bereich_lesbar(b: Bereich, einheit: &str) -> String {
+    let (u, o) = (mit_einheit(b.unten, einheit), mit_einheit(b.oben, einheit));
+    match (u.split_once(' '), o.split_once(' ')) {
+        (Some((zu, eu)), Some((_, eo))) if eu == eo => format!("{zu} … {o}"),
+        _ => format!("{u} … {o}"),
+    }
+}
+
 /// Wert mit Einheit; `1` und leer werden nicht genannt.
 #[must_use]
 pub fn mit_einheit(wert: f64, einheit: &str) -> String {

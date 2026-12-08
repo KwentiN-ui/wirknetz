@@ -945,3 +945,18 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .nachweis-band button.link { background: none; border: none; padding: 0; color: #8a5a00; text-decoration: underline dotted; cursor: pointer; font: inherit; text-align: left; }
 .nachweis-zeile.nur-am-wert .auslastung i { background: #d99a00; }
 .unschaerfe-ohne-bereich { font-size: 0.8rem; margin: 0.1rem 0; }
+.matrix th.anteil { font-size: 0.8rem; max-width: 9rem; }
+.matrix td.anteil { min-width: 4.5rem; }
+.mini i.anteil { background: #8a5a00; }
+.verlauf-svg polygon.schlauch { fill: var(--akzent); fill-opacity: 0.16; stroke: var(--akzent); stroke-opacity: 0.35; stroke-width: 0.8; }
+.verlauf-svg polygon.schlauch.veraltet { fill-opacity: 0.06; stroke-opacity: 0.15; }
+.schlauch-schalter { font-size: 0.8rem; padding: 0 0.4rem; border: 1px solid var(--rand, #c9ced6); background: #fff; border-radius: 3px; cursor: pointer; }
+.schlauch-schalter.an { background: #e6eefb; border-color: var(--akzent); }
+.nachweis-kopf .zahl { flex-basis: auto; min-width: 4.5rem; white-space: nowrap; }
+.nachweis-bis { color: #8a5a00; font-size: 0.85em; }
+.kopf-an-stelle { font-size: 0.8rem; color: #8a5a00; border: 1px dashed #d99a00; border-radius: 3px; padding: 0.1rem 0.4rem; }
+.ebene-svg g.knoten.knoten g.auslastung-band rect.band { fill: #d99a00; fill-opacity: 0.45; stroke: none; }
+.ebene-svg g.knoten.knoten.nur-am-wert rect, .ebene-svg g.knoten.knoten.nur-am-wert polygon { fill: #fff4dc; stroke: #d99a00; }
+.ebene-svg g.knoten.knoten.nur-am-wert g.auslastung-balken rect.fuellung { fill: #d99a00; }
+.ebene-svg g.knoten.knoten.nur-am-wert g.auslastung-balken rect.grund { fill: #eef0f3; stroke: #c9ced6; }
+.ebene-svg .knoten.nur-am-wert text.wert { fill: #8a5a00; }

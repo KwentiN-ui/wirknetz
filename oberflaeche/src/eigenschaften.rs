@@ -556,6 +556,12 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 </select>
             </label>
             {feld("Bereich", "bereich", bereich, "von..bis, etwa 0.02..0.1")}
+            // Unsicher ohne Bereich: Die Antwort kann ihre Unschärfe nicht zeigen (Scheibe 6).
+            {move || (art.try_get() == Some(protokoll::Art::Unsicher) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
+                <p class="rest unsicher-ohne-bereich" data-unsicher-ohne-bereich="">
+                    "Unsicher, aber ohne Bereich: Erst mit von..bis zeigt die Antwort, wie weit sie sich bewegt, wenn diese Größe streut."
+                </p>
+            })}
             {schalter}
             <div class="eigenschaft-feld nachweis-neu">
                 <span>"Nachweis"</span>

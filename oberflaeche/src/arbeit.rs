@@ -243,6 +243,7 @@ impl Fragestand {
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
         crate::unschaerfe::Unschaerfestand::bereitstellen(erkunden);
+        crate::unschaerfe::Schlauchstand::bereitstellen(erkunden);
         provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
         crate::verlauf::ziehen_verfolgen(erkunden);
         merke_gueltiges(frage, antwort, ergebnis, erkunden);
@@ -1318,7 +1319,8 @@ fn GroessenZeile(
     let wertart = zeile.info.wertart;
     let menge = zeile.info.menge.clone();
     let bereich_angabe = bereich.map(|b| {
-        view! { <span class="bereich-angabe" title="Bereich">{bereich_text(Some(b))}</span> }
+        let lesbar = crate::teile::bereich_lesbar(b, &zeile.info.einheit);
+        view! { <span class="bereich-angabe" title=format!("Bereich, im Modell: {}", bereich_text(Some(b)))>{lesbar}</span> }
     });
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     let wahl_haken = wahl_feld.clone();
@@ -2139,6 +2141,7 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         // Arbeitsplatz der Werkbank: Auswahl, Ansicht, Ebene bleiben beim Rechnen stehen.
         crate::auswahl::AUSWAHL_SCHLUESSEL,
         crate::werkzeuge::WERKZEUG_SCHLUESSEL,
+        crate::unschaerfe::SCHLAUCH_SCHLUESSEL,
         "vorwahl",
         "ansicht",
         "ebene",

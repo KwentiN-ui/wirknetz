@@ -131,17 +131,47 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   const von = Number(await band.getAttribute('data-band-von'));
   const bis = Number(await band.getAttribute('data-band-bis'));
   pruefe(von < bis && Math.abs(bis / von - 215 / 200) < 0.01, `Band ${von}..${bis}`);
-  pruefe(/\(0,001094 bis 0,001171\)/.test(await band.innerText()), `Text: ${await band.innerText()}`);
+  pruefe(/streut 0,001094 bis 0,001171/.test(await band.innerText()), `Text: ${await band.innerText()}`);
   const satz = p.locator('.nachweis-zeile [data-bandzustand="nur-am-wert"]');
   await satz.waitFor({ timeout: 8000 });
   const st = await satz.innerText();
   // Am Wert 94 %; an E = 215e9, sig_zul = 230e6: 235,2 MPa / 230 MPa = 102 %.
   pruefe(/Elastizitätsmodul des Rückens bei 215 GPa/.test(st) && /230 MPa/.test(st) && /102 %/.test(st), st);
+  pruefe((await p.locator('.nachweis-zeile [data-nachweis-bis]').first().innerText()).includes('bis 102'), 'bis 102 % neben der Zahl');
   await bild(p, '03_band');
   await satz.locator('[data-zur-stelle]').click();
   await p.waitForURL(/E%3A215000000000|E:215000000000/, { timeout: 8000 });
+  await p.locator('[data-an-stelle]').waitFor({ timeout: 8000 });
   await p.goBack();
   await p.waitForURL(/E%3A210e9|E:210e9/, { timeout: 8000 });
+
+  schritt = 'B Nachweis im Bild orange mit Band (U1)';
+  await p.goto(`${basis}/modell/messgeraet_nachweise?${tol}&ansicht=ebene`, { waitUntil: 'networkidle' });
+  await p.locator('[data-feld=mitte] g.knoten.nachweis.nur-am-wert').first().waitFor({ timeout: 20000 });
+  pruefe((await p.locator('[data-feld=mitte] g.knoten.nachweis text.wert').first().textContent()).includes('bis 102'), 'Wert am Knoten mit bis');
+  pruefe(await p.locator('[data-feld=mitte] g.knoten.nachweis g.auslastung-band rect.band').count() === 1, 'Band am Balken');
+  await bild(p, '04_bild_orange');
+
+  schritt = 'B Anteil an der Unschärfe im Einfluss';
+  await p.goto(`${basis}/modell/messgeraet_nachweise?${tol.replace('werkzeug=nachweise', 'werkzeug=einfluss')}`, { waitUntil: 'networkidle' });
+  await p.locator('[data-anteil-kopf]').waitFor({ timeout: 20000 });
+  const anteilE = Number(await p.locator('tr', { has: p.locator('.eingang', { hasText: 'Elastizitätsmodul' }) }).locator('td.anteil').getAttribute('data-anteil'));
+  // eps hängt nur am E-Modul: sein Anteil ist das ganze Band.
+  pruefe(Math.abs(anteilE - 1) < 0.02, `Anteil E ${anteilE}`);
+  await bild(p, '05_anteil');
+
+  schritt = 'B Schlauch im Verlauf';
+  await p.goto(`${basis}/modell/messgeraet_nachweise?${tol}&verlauf=eps:S`, { waitUntil: 'networkidle' });
+  const schalter = p.locator('[data-schlauch]');
+  await schalter.waitFor({ timeout: 20000 });
+  await schalter.click();
+  await p.waitForURL(/schlauch=1/, { timeout: 8000 });
+  await p.locator('polygon.schlauch:not(.veraltet)').first().waitFor({ timeout: 30000 });
+  const n = Number(await p.locator('polygon.schlauch').first().getAttribute('data-schlauch-punkte'));
+  pruefe(n >= 5, `Schlauch mit ${n} Stellen`);
+  await bild(p, '06_schlauch');
+  await schalter.click();
+  await p.waitForFunction(() => !location.search.includes('schlauch=1') && !document.querySelector('polygon.schlauch'), null, { timeout: 8000 });
 
   pruefe(fehler.length === 0, `Fehler: ${fehler.join(' | ')}`);
   await browser.close();

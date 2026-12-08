@@ -84,6 +84,66 @@ impl Bestand {
     }
 }
 
+impl Bestand {
+    /// Der Schlauch um einen Verlauf: an jeder Stelle von `ueber` die Bänder über den
+    /// unsicheren Größen (ohne `ueber` selbst), höchstens [`SCHLAUCH_STELLEN`] Stellen.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`]; `ueber` unbekannt; ein Kasten, der sich
+    /// nicht durchsuchen lässt, als Rechenfehler.
+    pub fn schlauch(
+        &self,
+        anfrage: &protokoll::SchlauchAnfrage,
+    ) -> Result<protokoll::Schlauchantwort, FrageFehler> {
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            _,
+        ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
+        let ueber = geladen
+            .modell()
+            .groesse_id(anfrage.ueber.als_str())
+            .ok_or_else(|| {
+                FrageFehler::UnbekannteKennung(protokoll::Kennung::Groesse(anfrage.ueber.clone()))
+            })?;
+        let stellen: Vec<f64> = anfrage
+            .stellen
+            .iter()
+            .copied()
+            .filter(|x| x.is_finite())
+            .take(SCHLAUCH_STELLEN)
+            .collect();
+        let punkte = wirknetz_kern::Schlauchsuche::neu(
+            &geprueft,
+            &belegung,
+            ueber,
+            &stellen,
+            SCHLAUCH_RECHNUNGEN,
+        )
+        .map_err(|f| FrageFehler::Rechnen {
+            betroffen: crate::frage::betroffen(&[], &[]),
+            text: f.to_string(),
+        })?
+        .loese();
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
+        Ok(protokoll::Schlauchantwort {
+            ueber: anfrage.ueber.clone(),
+            punkte: punkte
+                .iter()
+                .map(|p| Ok((p.x, baender(&mut t, &p.ergebnis)?)))
+                .collect::<Result<Vec<_>, FrageFehler>>()?,
+        })
+    }
+}
+
+/// Höchstzahl der Stellen eines Schlauchs.
+pub const SCHLAUCH_STELLEN: usize = 25;
+/// Obergrenze der Rechnungen je Stelle des Schlauchs.
+const SCHLAUCH_RECHNUNGEN: u64 = 2_000;
+
 /// Eine Stelle im Kasten.
 pub(crate) fn stelle(
     t: &mut Uebersetzer<'_>,

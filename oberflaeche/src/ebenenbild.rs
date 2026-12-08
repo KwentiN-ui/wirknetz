@@ -2149,6 +2149,10 @@ fn Lagebild(
                     <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><rect x="1" y="2" width="32" height="6" rx="1" fill="#eef0f3" stroke="#c9ced6" stroke-width="0.5"/><rect x="1" y="2" width="16" height="6" rx="1" fill="#2e7d32"/><line x1="22.3" x2="22.3" y1="0" y2="10" stroke="#222" stroke-width="1.2"/></svg>
                     " Auslastung (Strich: Grenze)"
                 </span>
+                <span class="legende-balken" title="Unsichere Größe: ihr Wert streut, ohne dass wir ihn festlegen; mit Bereich zeigt die Antwort, wie weit sie sich dann bewegt">
+                    <svg width="26" height="12" viewBox="0 0 26 12" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="4" fill="#fff" stroke="#e37400" stroke-width="1.8" stroke-dasharray="5 3"/></svg>
+                    " unsicher"
+                </span>
             })}
         </div>
     }
@@ -2999,6 +3003,31 @@ fn Knotenbild(
             }),
         _ => None,
     };
+    // Der volle Name des Nachweises der Frage (für die Unschärfe, Teil B).
+    let nachweis_voll: Option<protokoll::BlockName> = match (&knoten.element, &wert) {
+        (Ebenenelement::Block(_), Some(Elementwert::Nachweis { .. })) => nachweis_wahl
+            .as_deref()
+            .and_then(|w| w.strip_prefix("n:"))
+            .map(protokoll::BlockName::neu),
+        _ => None,
+    };
+    let unschaerfe = use_context::<crate::unschaerfe::Unschaerfestand>();
+    let nur_am_wert = {
+        let n = nachweis_voll.clone();
+        move || {
+            let (Some(u), Some(n)) = (unschaerfe, n.as_ref()) else {
+                return false;
+            };
+            u.antwort
+                .try_with(|a| {
+                    matches!(
+                        a.as_ref().and_then(|a| a.zustand(n)),
+                        Some(protokoll::Bandzustand::HaeltNurAmWert { .. })
+                    )
+                })
+                .unwrap_or(false)
+        }
+    };
     let waehle = {
         let steuer = steuer.clone();
         let meine = meine.clone();
@@ -3321,8 +3350,11 @@ fn Knotenbild(
         Ebenenelement::Auswahl(_) => "auswahl",
         Ebenenelement::Teil { .. } => "teil",
     };
+    let bis = nachweis_voll
+        .clone()
+        .map(|n| view! { <crate::unschaerfe::NachweisBis name=n/> });
     let wert_view = wert_text.map(|t| {
-        view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}</text> }
+        view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}<tspan>{bis}</tspan></text> }
     });
     // Auslastung am Nachweis: ein schmaler Balken unter dem Kasten, wie im Werkzeug
     // Nachweise (Grenze bei 1 = zwei Drittel der Breite).
@@ -3330,12 +3362,23 @@ fn Knotenbild(
         Some(Elementwert::Nachweis {
             zustand,
             auslastung: Some(a),
-        }) => Some(auslastungsbalken(
-            k,
-            k.y + k.hoehe + 2.0,
-            *a,
-            *zustand == Some(Zustand::Verletzt),
-        )),
+        }) => Some({
+            let y = k.y + k.hoehe + 2.0;
+            let band = nachweis_voll.clone().zip(unschaerfe).map(|(n, u)| {
+                let breite = (k.breite - 12.0).max(10.0);
+                let x = k.x + 6.0;
+                move || {
+                    crate::unschaerfe::nachweis_streifen(u, &n).map(|(von, bis)| {
+                        view! { <rect class="band" x=x + von * breite y=y width=((bis - von) * breite).max(1.0) height="6" rx="1"/> }
+                    })
+                }
+            });
+            view! {
+                {auslastungsbalken(k, y, *a, *zustand == Some(Zustand::Verletzt))}
+                <g class="auslastung-band">{band}</g>
+            }
+            .into_any()
+        }),
         _ => match &knoten.element {
             // Ein Teil fasst seine Nachweise zusammen: der Balken des schlechtesten, über dem
             // Kasten (darunter steht beim Symbol der Name).
@@ -3343,7 +3386,7 @@ fn Knotenbild(
                 .and_then(|t| t.0.with_value(|m| m.get(name.als_str()).cloned()))
                 .and_then(|t| {
                     t.hoechste
-                        .map(|h| auslastungsbalken(k, k.y - 9.0, h, t.verletzt > 0))
+                        .map(|h| auslastungsbalken(k, k.y - 9.0, h, t.verletzt > 0).into_any())
                 }),
             _ => None,
         },
@@ -3358,6 +3401,7 @@ fn Knotenbild(
             class:nah=move || nah.get()
             class:bearbeitbar=greife.is_some()
             class:ohne-verwendung=ohne_verwendung && greife.is_some()
+            class:nur-am-wert=nur_am_wert
             data-ohne-verwendung=(ohne_verwendung && greife.is_some()).then_some("")
             data-element=meine.als_wert()
             data-nr=nr

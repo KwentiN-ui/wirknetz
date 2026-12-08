@@ -188,3 +188,24 @@ impl Unschaerfeantwort {
         self.gesamt.kasten.is_empty() && self.ohne_bereich.is_empty()
     }
 }
+
+/// Anfrage nach dem Schlauch um einen Verlauf: das Band der Unschärfe an einigen Stellen
+/// der Größe, über der der Verlauf läuft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SchlauchAnfrage {
+    /// Die Frage.
+    pub frage: crate::Frage,
+    /// Die bekannte Größe der x-Achse.
+    pub ueber: GroesseName,
+    /// Die Stellen (Werte von `ueber`).
+    pub stellen: Vec<f64>,
+}
+
+/// Der Schlauch: je Stelle die Bänder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Schlauchantwort {
+    /// Die Größe der x-Achse.
+    pub ueber: GroesseName,
+    /// Je Stelle ihr Wert und die Bänder dort.
+    pub punkte: Vec<(f64, Kastenbaender)>,
+}

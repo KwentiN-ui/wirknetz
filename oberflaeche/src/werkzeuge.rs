@@ -635,6 +635,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
         <div class="kopf-rahmen">
         <div class="ergebniskopf" class:veraltet=move || st.veraltet.get()>
             <div class="kopf-werte">{werte}</div>
+            <crate::unschaerfe::AnStelle/>
             <crate::unschaerfe::OhneBereich/>
             <button
                 type="button"
@@ -803,6 +804,7 @@ fn Einflussmatrix() -> impl IntoView {
     let gewaehlt = Memo::new(move |_| auswahl.groessen());
     let nachweis = Memo::new(move |_| auswahl.nachweis());
     let abfrage = use_query_map();
+    let unschaerfe = use_context::<crate::unschaerfe::Unschaerfestand>();
     view! {
         <div class="einfluss" class:veraltet=move || st.veraltet.get()>
             {move || {
@@ -811,7 +813,8 @@ fn Einflussmatrix() -> impl IntoView {
                 };
                 let g = gewaehlt.get();
                 let n = nachweis.get();
-                matrix(&a, &g, n.as_ref(), auswahl, offen, abfrage)
+                let u = unschaerfe.and_then(|u| u.antwort.get());
+                matrix(&a, &g, n.as_ref(), auswahl, offen, abfrage, u.as_ref())
             }}
         </div>
     }
@@ -830,9 +833,28 @@ fn matrix(
     auswahl: Auswahl,
     offen: RwSignal<Option<(GroesseName, GroesseName)>>,
     abfrage: Memo<ParamsMap>,
+    unschaerfe: Option<&protokoll::Unschaerfeantwort>,
 ) -> AnyView {
     let v = &a.verzeichnis;
     let sp = spalten(a, gewaehlt);
+    // Anteil an der Unschärfe (Teil B): je unsicherer Größe, für den gewählten Nachweis,
+    // sonst die erste gezeigte Ausgabe.
+    let anteil = unschaerfe.and_then(|u| {
+        let ziel = match nachweis {
+            Some(n) => crate::unschaerfe::Anteilsziel::Nachweis(n.clone()),
+            None => crate::unschaerfe::Anteilsziel::Gesucht(sp.first()?.gesucht.clone()),
+        };
+        let liste = crate::unschaerfe::anteile(u, &ziel);
+        let name = match &ziel {
+            crate::unschaerfe::Anteilsziel::Nachweis(n) => n.to_string(),
+            crate::unschaerfe::Anteilsziel::Gesucht(g) => v
+                .groesse(g)
+                .map(|i| i.beschreibung.clone())
+                .filter(|b| !b.is_empty())
+                .unwrap_or_else(|| g.to_string()),
+        };
+        (!liste.is_empty()).then_some((name, liste))
+    });
     let z = zeilen(&sp, v);
     let groesster = z.iter().map(|(_, x)| *x).fold(0.0_f64, f64::max);
     // Abstände des gewählten Nachweises je Eingang.
@@ -859,7 +881,10 @@ fn matrix(
     let grenzkopf = grenze.as_ref().map(|(n, _)| {
         view! { <th class="grenze" title="Wie weit der Eingang gehen darf, bis der Nachweis erreicht ist (erste Näherung)">{format!("bis zur Grenze: {n}")}</th> }
     });
-    let breite = sp.len() + 1 + usize::from(grenze.is_some());
+    let anteilkopf = anteil.as_ref().map(|(name, _)| {
+        view! { <th class="anteil" data-anteil-kopf="" title=format!("Wie breit das Band von {name} wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen Band: Hier lohnt es, die Unsicherheit zu verkleinern.")>{format!("Anteil an der Unschärfe: {name}")}</th> }
+    });
+    let breite = sp.len() + 1 + usize::from(grenze.is_some()) + usize::from(anteil.is_some());
     let reihen = z
         .iter()
         .map(|(b, _)| {
@@ -912,6 +937,18 @@ fn matrix(
                     .map_or_else(|| "–".to_owned(), |x| abstand_text(x.abstand));
                 view! { <td class="grenze zahl">{t}</td> }
             });
+            let anteilzelle = anteil.as_ref().map(|(_, liste)| {
+                match liste.iter().find(|(g, _)| *g == b) {
+                    Some((_, x)) => view! {
+                        <td class="anteil" data-anteil=format!("{x:.4}")>
+                            <span class="zahl">{format!("{} %", kurz(x * 100.0))}</span>
+                            <span class="mini"><span class="mini-rechts"><i class="anteil" style=format!("width:{:.0}%", x * 100.0)></i></span></span>
+                        </td>
+                    }
+                    .into_any(),
+                    None => view! { <td class="anteil leer"></td> }.into_any(),
+                }
+            });
             let g = Gewaehlt::Groesse(b.clone());
             let (b2, b3) = (b.clone(), b.clone());
             // Aufgeklappt: Satz und die Blöcke, über die der Einfluss läuft.
@@ -933,6 +970,7 @@ fn matrix(
                         {benannt(&b, v)}
                     </td>
                     {grenzzelle}
+                    {anteilzelle}
                     {zellen}
                 </tr>
                 {detail}
@@ -966,7 +1004,7 @@ fn matrix(
         {kennz}
         <div class="matrix-rahmen">
         <table class="matrix">
-            <thead><tr><th class="eingang-kopf">"Eingang"</th>{grenzkopf}{kopf}</tr></thead>
+            <thead><tr><th class="eingang-kopf">"Eingang"</th>{grenzkopf}{anteilkopf}{kopf}</tr></thead>
             <tbody>{reihen}</tbody>
         </table>
         </div>
@@ -1133,6 +1171,7 @@ fn Nachweisliste() -> impl IntoView {
                             }
                         });
                         let n_satz = name.clone();
+                        let n_bis = name.clone();
                         let n_zustand = name.clone();
                         let nur_am_wert = move || {
                             unschaerfe.is_some_and(|u| {
@@ -1149,7 +1188,7 @@ fn Nachweisliste() -> impl IntoView {
                                 <button type="button" class="nachweis-kopf" title=formel on:click=move |_| auswahl.klick(k.clone(), false)>
                                     <span class="nachweis-name">{crate::teile::blockname(&kennung, v.block(&name).map(|b| &b.herkunft))}</span>
                                     <span class="auslastung">{band}<i style=breite></i><b class="grenzlinie"></b></span>
-                                    <span class="zahl">{text}</span>
+                                    <span class="zahl">{text}<crate::unschaerfe::NachweisBis name=n_bis/></span>
                                 </button>
                                 <crate::unschaerfe::NachweisSatz name=n_satz/>
                                 {inhalt}

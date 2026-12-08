@@ -280,6 +280,7 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                 <p class="verlauf-kopf">
                     {ueber}
                     " " <a href=schliessen>"schließen"</a>
+                    <crate::unschaerfe::SchlauchSchalter/>
                 </p>
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
@@ -1189,6 +1190,7 @@ fn bild(
                 <text x=LINKS y=OBEN - 6.0 text-anchor="start">{y_titel}</text>
                 {marken}
                 <g clip-path=flaeche_url>
+                    {schlauch_flaeche(&v.ueber, &gesucht, lx, ly)}
                     {blasse_linie}
                     {(!menge).then(|| view! { <polyline class="kurzform" points=gerade.clone()/> })}
                     {linien}
@@ -1199,6 +1201,41 @@ fn bild(
         </div>
     }
     .into_any()
+}
+
+/// Der Schlauch um die Kurve (Teil B): das Band der unsicheren Größen als Fläche,
+/// blass, solange ein neuer rechnet. Nichts, solange der Schalter aus ist.
+fn schlauch_flaeche(
+    ueber: &GroesseName,
+    g: &GroesseName,
+    lx: Achse,
+    ly: Achse,
+) -> impl IntoView + use<> {
+    let s = use_context::<crate::unschaerfe::Schlauchstand>();
+    let (ueber, g) = (ueber.clone(), g.clone());
+    move || {
+        let s = s?;
+        if !s.an.get() {
+            return None;
+        }
+        let band = s.band(&ueber, &g);
+        if band.len() < 2 {
+            return None;
+        }
+        let oben = band
+            .iter()
+            .map(|(x, _, hi)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*hi)));
+        let unten = band
+            .iter()
+            .rev()
+            .map(|(x, lo, _)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*lo)));
+        let punkte: Vec<String> = oben.chain(unten).collect();
+        Some(view! {
+            <polygon class="schlauch" class:veraltet=move || s.rechnet.get() data-schlauch-punkte=band.len() points=punkte.join(" ")>
+                <title>"Schlauch: so weit bewegt sich die Kurve, wenn die unsicheren Größen ihren Bereich durchlaufen"</title>
+            </polygon>
+        })
+    }
 }
 
 /// Die Kurve der k-ten Gesuchten; an einem Sprung unterbrochen, ein Kurvenstück je Seite.

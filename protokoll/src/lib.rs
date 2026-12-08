@@ -101,8 +101,8 @@ pub use gitter::{
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kasten::{
-    Bandzustand, Kastenbaender, Kastenextrem, Kastenguete, Kastenstelle, UnschaerfeAnfrage,
-    Unschaerfeantwort, Zielband, Zielmass,
+    Bandzustand, Kastenbaender, Kastenextrem, Kastenguete, Kastenstelle, SchlauchAnfrage,
+    Schlauchantwort, UnschaerfeAnfrage, Unschaerfeantwort, Zielband, Zielmass,
 };
 pub use kennung::{
     AuswahlName, BausteinName, BlockName, Blockkennung, FallName, GroesseName, ModellName,

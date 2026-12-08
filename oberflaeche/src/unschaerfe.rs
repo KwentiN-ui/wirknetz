@@ -186,7 +186,11 @@ pub(crate) fn KopfBand(name: GroesseName) -> impl IntoView {
             let (k, g) = (band.kleinster.as_ref()?, band.groesster.as_ref()?);
             let v = &u.verzeichnis;
             let am = band.am_wert.unwrap_or(k.wert);
-            let text = format!("({} bis {})", wert(v, &name, k.wert), wert(v, &name, g.wert));
+            // Gleiche Enden (die Größe hängt an keiner unsicheren): kein Band (U2).
+            if (g.wert - k.wert).abs() <= 1e-9 * g.wert.abs().max(k.wert.abs()) {
+                return None;
+            }
+            let text = format!("streut {} bis {}", wert(v, &name, k.wert), wert(v, &name, g.wert));
             let titel = format!(
                 "Band der Unschärfe: so weit bewegt sich {}, wenn die unsicheren Größen ihren Bereich durchlaufen. Kleinster Wert bei {}, größter bei {}. {}",
                 wort(v, &name),
@@ -231,6 +235,8 @@ pub(crate) fn zur_stelle() -> impl Fn(&Kastenstelle) + Clone + 'static {
     let navigate = StoredValue::new(use_navigate());
     move |s: &Kastenstelle| {
         let mut q = abfrage.get_untracked();
+        // Bis zur nächsten Änderung der Frage sagt der Kopf, wo man steht (U8).
+        q.insert(AN_STELLE_SCHLUESSEL, "1".to_owned());
         let alt = q.get_all("bekannt").unwrap_or_default();
         q.remove("bekannt");
         for b in alt {
@@ -291,7 +297,7 @@ pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
                     let gehe = gehe.clone();
                     view! {
                         <p class="nachweis-band nur-am-wert" data-bandzustand="nur-am-wert" title=titel>
-                            <b>"hält nur am Wert: "</b>
+                            <b>"hält am eingetragenen Wert, nicht im ganzen Streubereich: "</b>
                             <button type="button" class="link" data-zur-stelle="" title="Diese Werte in die Frage übernehmen (Zurück im Browser führt zurück)"
                                 on:click=move |_| gehe(&kippt)>{satz}</button>
                             {schlecht.map(|x| format!(" (dort {})", zahl(x)))}
@@ -341,6 +347,7 @@ pub(crate) fn OhneBereich() -> impl IntoView {
                             crate::werkbank::Vorwahl::Bauen,
                         );
                         navigate.with_value(|n| n(&ziel, NavigateOptions::default()));
+                        fokus_auf_bereich(20);
                     };
                     view! { <button type="button" class="leise" data-ohne-bereich=name on:click=geh>{w}</button> }
                 })
@@ -353,4 +360,278 @@ pub(crate) fn OhneBereich() -> impl IntoView {
         })
     })
     .into_any()
+}
+
+/// Wessen Unschärfe die Spalte „Anteil“ im Einfluss zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Anteilsziel {
+    /// Eine gesuchte Größe.
+    Gesucht(GroesseName),
+    /// Ein Nachweis.
+    Nachweis(BlockName),
+}
+
+fn breite(b: &Zielband) -> Option<f64> {
+    Some(b.groesster.as_ref()?.wert - b.kleinster.as_ref()?.wert)
+}
+
+fn band_von<'a>(k: &'a Kastenbaender, ziel: &Anteilsziel) -> Option<&'a Zielband> {
+    match ziel {
+        Anteilsziel::Gesucht(g) => k.gesucht(g),
+        Anteilsziel::Nachweis(n) => k.nachweis(n),
+    }
+}
+
+/// Je unsicherer Größe ihr Anteil an der Breite des Bands von `ziel`: die Breite, wenn nur
+/// sie läuft, geteilt durch die Breite, wenn alle laufen. Mit nur einer unsicheren Größe
+/// trägt sie alles.
+pub(crate) fn anteile(u: &Unschaerfeantwort, ziel: &Anteilsziel) -> Vec<(GroesseName, f64)> {
+    let Some(gesamt) = band_von(&u.gesamt, ziel).and_then(breite) else {
+        return Vec::new();
+    };
+    if gesamt <= 0.0 {
+        return Vec::new();
+    }
+    if u.einzeln.is_empty() {
+        return u
+            .gesamt
+            .kasten
+            .iter()
+            .map(|(g, _, _)| (g.clone(), 1.0))
+            .collect();
+    }
+    u.einzeln
+        .iter()
+        .filter_map(|(g, k)| {
+            let b = band_von(k, ziel).and_then(breite)?;
+            Some((g.clone(), (b / gesamt).clamp(0.0, 1.0)))
+        })
+        .collect()
+}
+
+/// Schlüssel der Adresse: Schlauch im Verlauf an (`1`).
+pub(crate) const SCHLAUCH_SCHLUESSEL: &str = "schlauch";
+/// So viele Stellen hat ein Schlauch (gleichmäßig aus den Punkten des Verlaufs).
+const SCHLAUCH_STELLEN: usize = 13;
+
+/// Der Schlauch um den gezeigten Verlauf: erst beim Einschalten gerechnet.
+#[derive(Clone, Copy)]
+pub(crate) struct Schlauchstand {
+    /// Letzter Schlauch; bleibt blass stehen, solange der neue rechnet.
+    pub(crate) antwort: RwSignal<Option<protokoll::Schlauchantwort>>,
+    /// Ein neuer Schlauch rechnet.
+    pub(crate) rechnet: RwSignal<bool>,
+    /// Fehler, in Worten.
+    pub(crate) fehler: RwSignal<Option<String>>,
+    /// Der Schalter steht in der Adresse.
+    pub(crate) an: Memo<bool>,
+}
+
+impl Schlauchstand {
+    /// Stellt den Stand bereit; rechnet nach, wenn der Schalter an ist und ein neuer
+    /// Verlauf eintrifft (nur im Browser).
+    pub(crate) fn bereitstellen(erkunden: Erkunden) {
+        let abfrage = use_query_map();
+        let an = Memo::new(move |_| abfrage.with(|q| q.get_str(SCHLAUCH_SCHLUESSEL) == Some("1")));
+        let st = Self {
+            antwort: RwSignal::new(None),
+            rechnet: RwSignal::new(false),
+            fehler: RwSignal::new(None),
+            an,
+        };
+        provide_context(st);
+        let auftrag = StoredValue::new(0_u32);
+        Effect::new(move |_| {
+            let an = an.get();
+            let verlauf = erkunden.letzter_verlauf.with(|v| {
+                v.as_ref().map(|v| {
+                    let n = v.punkte.len();
+                    let stellen: Vec<f64> = (0..SCHLAUCH_STELLEN.min(n))
+                        .filter_map(|i| {
+                            let j = if SCHLAUCH_STELLEN.min(n) > 1 {
+                                i * (n - 1) / (SCHLAUCH_STELLEN.min(n) - 1)
+                            } else {
+                                0
+                            };
+                            v.punkte.get(j).map(|p| p.x)
+                        })
+                        .collect();
+                    (v.ueber.clone(), stellen)
+                })
+            });
+            auftrag.update_value(|n| *n += 1);
+            let nr = auftrag.get_value();
+            let (Some((ueber, stellen)), true) = (verlauf, an) else {
+                st.rechnet.set(false);
+                return;
+            };
+            let Some(frage) = erkunden.gueltige_frage.get_value() else {
+                return;
+            };
+            st.rechnet.set(true);
+            set_timeout(
+                move || {
+                    if auftrag.try_get_value() != Some(nr) {
+                        return;
+                    }
+                    leptos::task::spawn_local(async move {
+                        let r = api::schlauch_rechnen(protokoll::SchlauchAnfrage {
+                            frage,
+                            ueber,
+                            stellen,
+                        })
+                        .await;
+                        if auftrag.try_get_value() != Some(nr) {
+                            return;
+                        }
+                        match r {
+                            Ok(Ok(s)) => {
+                                let _ = st.antwort.try_set(Some(s));
+                                let _ = st.fehler.try_set(None);
+                            }
+                            Ok(Err(f)) => {
+                                let _ = st.fehler.try_set(Some(f.to_string()));
+                            }
+                            Err(f) => {
+                                let _ = st.fehler.try_set(Some(f.to_string()));
+                            }
+                        }
+                        let _ = st.rechnet.try_set(false);
+                    });
+                },
+                std::time::Duration::from_millis(RUHE_MS),
+            );
+        });
+    }
+
+    /// Je Stelle `(x, kleinster, größter)` der gesuchten Größe `g` über `ueber`.
+    pub(crate) fn band(&self, ueber: &GroesseName, g: &GroesseName) -> Vec<(f64, f64, f64)> {
+        self.antwort.with(|s| {
+            s.as_ref()
+                .filter(|s| s.ueber == *ueber)
+                .map(|s| {
+                    s.punkte
+                        .iter()
+                        .filter_map(|(x, k)| {
+                            let b = k.gesucht(g)?;
+                            Some((*x, b.kleinster.as_ref()?.wert, b.groesster.as_ref()?.wert))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
+}
+
+/// Schalter „Schlauch“ im Kopf des Verlaufs: nur, wenn die Antwort unsichere Größen mit
+/// Bereich hat. Der Zustand steht in der Adresse.
+#[component]
+pub(crate) fn SchlauchSchalter() -> impl IntoView {
+    let (Some(u), Some(s)) = (
+        use_context::<Unschaerfestand>(),
+        use_context::<Schlauchstand>(),
+    ) else {
+        return ().into_any();
+    };
+    let abfrage = use_query_map();
+    let ort = use_location();
+    let navigate = StoredValue::new(use_navigate());
+    let umschalten = move |_| {
+        let mut q = abfrage.get_untracked();
+        if s.an.get_untracked() {
+            q.remove(SCHLAUCH_SCHLUESSEL);
+        } else {
+            q.insert(SCHLAUCH_SCHLUESSEL, "1".to_owned());
+        }
+        let ziel = format!("{}{}", ort.pathname.get_untracked(), q.to_query_string());
+        navigate.with_value(|n| {
+            n(
+                &ziel,
+                NavigateOptions {
+                    replace: true,
+                    scroll: false,
+                    ..NavigateOptions::default()
+                },
+            );
+        });
+    };
+    (move || {
+        let da = u
+            .antwort
+            .with(|a| a.as_ref().is_some_and(|a| !a.gesamt.kasten.is_empty()));
+        da.then(|| {
+            view! {
+                " "
+                <button type="button" class="schlauch-schalter" data-schlauch="" class:an=move || s.an.get()
+                    aria-pressed=move || if s.an.get() { "true" } else { "false" }
+                    title="Schlauch: das Band der unsicheren Größen um jede Kurve (wird beim Einschalten gerechnet)"
+                    on:click=umschalten>"Schlauch"</button>
+                {move || (s.an.get() && s.rechnet.get()).then(|| view! { <span class="rest schlauch-rechnet" data-schlauch-rechnet="">" rechnet den Schlauch …"</span> })}
+                {move || s.fehler.get().filter(|_| s.an.get()).map(|f| view! { <span class="rest">{format!(" Schlauch: {f}")}</span> })}
+            }
+        })
+    })
+    .into_any()
+}
+
+/// Schlüssel der Adresse: die Frage steht an der schlechtesten Stelle des Streubereichs
+/// (nach „kippt, wenn …“). Ändert sich die Frage, fällt er weg.
+pub(crate) const AN_STELLE_SCHLUESSEL: &str = "an_stelle";
+
+/// Ein Wort im Kopf nach dem Sprung an die schlechteste Stelle (U8).
+#[component]
+pub(crate) fn AnStelle() -> impl IntoView {
+    let abfrage = use_query_map();
+    move || {
+        abfrage
+            .with(|q| q.get_str(AN_STELLE_SCHLUESSEL).is_some())
+            .then(|| view! {
+                <span class="kopf-an-stelle" data-an-stelle="" title="Die unsicheren Größen stehen auf den Werten, an denen der Nachweis kippt. Zurück im Browser führt zur Frage davor.">
+                    "an der schlechtesten Stelle des Streubereichs"
+                </span>
+            })
+    }
+}
+
+/// „(bis 102 %)“ neben der Auslastung eines Nachweises, wenn sein Band weiter reicht (U6).
+#[component]
+pub(crate) fn NachweisBis(name: BlockName) -> impl IntoView {
+    let st = use_context::<Unschaerfestand>();
+    move || {
+        let st = st?;
+        st.antwort.with(|u| {
+            let b = u.as_ref()?.gesamt.nachweis(&name)?;
+            let s = b.schlechtestes()?.wert;
+            let am = b.am_wert?;
+            if (s - am).abs() < 5e-4 {
+                return None;
+            }
+            let text = match b.mass {
+                Zielmass::Auslastung => format!(" (bis {} %)", crate::format::kurz(s * 100.0)),
+                Zielmass::Abstand | Zielmass::Wert => format!(" (bis {})", crate::format::kurz(s)),
+            };
+            Some(view! { <span class="nachweis-bis" data-nachweis-bis="">{text}</span> })
+        })
+    }
+}
+
+/// Setzt den Fokus in das Feld Bereich der Eigenschaften, sobald es da ist (U5); versucht
+/// es `noch` Mal im Abstand von 100 ms.
+fn fokus_auf_bereich(noch: u32) {
+    use web_sys::wasm_bindgen::JsCast as _;
+    let feld = document()
+        .query_selector("[data-bearbeiten=groesse] input[data-feld=bereich]")
+        .ok()
+        .flatten()
+        .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+    match feld {
+        Some(f) => {
+            let _ = f.focus();
+        }
+        None if noch > 0 => set_timeout(
+            move || fokus_auf_bereich(noch - 1),
+            std::time::Duration::from_millis(100),
+        ),
+        None => {}
+    }
 }

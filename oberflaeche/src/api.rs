@@ -483,6 +483,17 @@ mod endpunkte {
         im_dienst(move |b| b.unschaerfe(&anfrage)).await
     }
 
+    /// Schlauch um einen Verlauf (Scheibe 6, Teil B).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn schlauch_rechnen(
+        anfrage: protokoll::SchlauchAnfrage,
+    ) -> Result<Result<protokoll::Schlauchantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.schlauch(&anfrage)).await
+    }
+
     /// Rechengang einer gesuchten Größe.
     ///
     /// # Errors
