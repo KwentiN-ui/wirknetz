@@ -1118,6 +1118,9 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         for hinweis in modell.hinweise_an_punktwerten() {
             sammler.hinweis(hinweis);
         }
+        for hinweis in modell.hinweise_an_katalogwerten() {
+            sammler.hinweis(hinweis);
+        }
         for hinweis in modell.hinweise_beim_bauen() {
             sammler.hinweis(hinweis);
         }

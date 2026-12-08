@@ -214,6 +214,14 @@ impl Kastenstelle {
         self.wirkend.contains(&groesse)
     }
 
+    /// Ob die Kastengröße eine Katalogspalte ist: Ihr Wert an der Stelle weicht vom Wert
+    /// der gewählten Zeile ab und lässt sich nicht als gewöhnliche Frage stellen (kein
+    /// Sprung "dorthin"); nur [`Kastenstelle::in_belegung`] rechnet dort.
+    #[must_use]
+    pub fn ist_katalogwert(&self, groesse: GroesseId) -> bool {
+        self.spalten.contains(&groesse)
+    }
+
     /// Der Wert einer Kastengröße.
     #[must_use]
     pub fn wert(&self, groesse: GroesseId) -> Option<f64> {

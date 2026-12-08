@@ -990,3 +990,51 @@ fn kopie_einer_zeile_behaelt_die_schreibweise() {
     );
     modell(&q);
 }
+
+/// Ein Katalogwert außerhalb des Bereichs seiner Größe ist ein Hinweis an der Zelle (kein
+/// Lesefehler): Fragen mit dieser Zeile sind nicht rechenbar. Kein Modell des Repos hat ihn.
+#[test]
+fn katalogwert_ausserhalb_des_bereichs_ist_ein_hinweis() {
+    use wirknetz_kern::bild::Hinweisursache;
+    let text = "groesse R_p [MPa] 700..800 \"Streckgrenze\"\n\
+                katalog Klasse: R_p\n    K8: 640\n    K10: 750\n";
+    let gelesen = wirknetz_kern::lies_modell_alles(text);
+    assert!(gelesen.fehler.is_empty() && gelesen.modell.is_some());
+    let treffer: Vec<_> = gelesen
+        .hinweise
+        .iter()
+        .filter(|h| matches!(h.ursache, Hinweisursache::KatalogwertAusserhalb { .. }))
+        .collect();
+    let [hinweis] = treffer.as_slice() else {
+        panic!("{:?}", gelesen.hinweise);
+    };
+    assert_eq!(
+        (
+            hinweis.stelle.zeile,
+            hinweis.stelle.spalte,
+            hinweis.stelle.laenge
+        ),
+        (3, 9, 3)
+    );
+    assert!(!hinweis.ursache.ist_leise() && !hinweis.ursache.ist_bauhinweis());
+    let satz = hinweis.ursache.to_string();
+    assert!(satz.contains("640") && satz.contains("700..800") && satz.contains("nicht rechenbar"));
+
+    for verzeichnis in ["../modelle", "../pruefung/modelle"] {
+        for datei in std::fs::read_dir(verzeichnis).unwrap() {
+            let pfad = datei.unwrap().path();
+            if pfad.extension().is_some_and(|e| e == "wn") {
+                let gelesen =
+                    wirknetz_kern::lies_modell_alles(&std::fs::read_to_string(&pfad).unwrap());
+                assert!(
+                    !gelesen
+                        .hinweise
+                        .iter()
+                        .any(|h| matches!(h.ursache, Hinweisursache::KatalogwertAusserhalb { .. })),
+                    "{}",
+                    pfad.display()
+                );
+            }
+        }
+    }
+}
