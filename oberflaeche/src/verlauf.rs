@@ -1190,6 +1190,7 @@ fn bild(
                 <text x=LINKS y=OBEN - 6.0 text-anchor="start">{y_titel}</text>
                 {marken}
                 <g clip-path=flaeche_url>
+                    {crate::bereich::verlauf_bereich(&v.ueber, move |x| lx.px(x), OBEN, unten)}
                     {schlauch_flaeche(&v.ueber, &gesucht, lx, ly)}
                     {blasse_linie}
                     {(!menge).then(|| view! { <polyline class="kurzform" points=gerade.clone()/> })}
@@ -1232,7 +1233,7 @@ fn schlauch_flaeche(
         let punkte: Vec<String> = oben.chain(unten).collect();
         Some(view! {
             <polygon class="schlauch" class:veraltet=move || s.rechnet.get() data-schlauch-punkte=band.len() points=punkte.join(" ")>
-                <title>"Schlauch: so weit bewegt sich die Kurve, wenn die unsicheren Größen ihren Bereich durchlaufen"</title>
+                <title>"Streubereich: so weit bewegt sich die Kurve, wenn die unsicheren Größen ihren Bereich durchlaufen"</title>
             </polygon>
         })
     }

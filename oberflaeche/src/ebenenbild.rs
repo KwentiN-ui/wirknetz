@@ -3576,6 +3576,11 @@ fn FrageKarte(
             let wert_bitte = use_context::<crate::teile::WertAnfrage>();
             let entfernen = use_context::<crate::teile::EntfernAnfrage>();
             let optimieren = use_context::<crate::teile::OptimierAnfrage>();
+            let ueber_bereich = use_context::<crate::teile::UeberBereichAnfrage>();
+            let ist_bereich = {
+                let name = info.name.clone();
+                Memo::new(move |_| frage.with(|f| f.bereich(&name).is_some()))
+            };
             // Rolle in der Frage der Adresse.
             let rolle = {
                 let name = info.name.clone();
@@ -3637,7 +3642,13 @@ fn FrageKarte(
             let i_b = info.clone();
             let i_o = info.clone();
             let n_e = info.name.clone();
+            let i_u = info.clone();
+            let mit_bereich =
+                ueber_bereich.is_some() && !matches!(info.menge, protokoll::Wertemenge::Liste(_));
             let rollentext = move || match rolle.get() {
+                Some(protokoll::Rolle::Bekannt(_)) if ist_bereich.get() => {
+                    "in der Frage: über Bereich"
+                }
                 Some(protokoll::Rolle::Bekannt(_)) => "in der Frage: bekannt",
                 Some(protokoll::Rolle::Gesucht) => "in der Frage: gesucht",
                 Some(protokoll::Rolle::Frei) => "in der Frage: frei",
@@ -3668,6 +3679,13 @@ fn FrageKarte(
                     <button type="button" data-karte="bekannt" class:aktiv=ist_bekannt title="als bekannt, mit dem Wert aus dem Punkt" on:click=move |_| {
                         if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
                     }>"bekannt"</button>
+                    {mit_bereich.then(|| view! {
+                        <button type="button" data-karte="bereich" class:aktiv=move || ist_bereich.get()
+                            title="bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle"
+                            on:click=move |_| {
+                                if let Some(u) = ueber_bereich { u.0.set(Some(i_u.clone())); }
+                            }>"über Bereich"</button>
+                    })}
                     {(stetig_waehlbar && optimieren.is_some()).then(|| view! {
                         <button type="button" data-karte="optimieren" class:aktiv=optimiert.clone() on:click=move |_| {
                             if let Some(o) = optimieren { o.0.set(Some(i_o.clone())); }

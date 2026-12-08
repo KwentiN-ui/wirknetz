@@ -513,7 +513,8 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                         <span class="kopf-zahl" data-wert=roh data-einheit=einheit>{naeherung}{wert}</span>
                         {nachbarn}
                         {aenderung}
-                        <crate::unschaerfe::KopfBand name=n3/>
+                        <crate::unschaerfe::KopfBand name=n3.clone()/>
+                        <crate::bereich::KopfVonBis name=n3/>
                     </button>
                 }
             })
@@ -636,6 +637,8 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
         <div class="ergebniskopf" class:veraltet=move || st.veraltet.get()>
             <div class="kopf-werte">{werte}</div>
             <crate::unschaerfe::AnStelle/>
+            <crate::bereich::Dort/>
+            <crate::bereich::BereichKopf/>
             <crate::unschaerfe::OhneBereich/>
             <button
                 type="button"
@@ -882,7 +885,7 @@ fn matrix(
         view! { <th class="grenze" title="Wie weit der Eingang gehen darf, bis der Nachweis erreicht ist (erste Näherung)">{format!("bis zur Grenze: {n}")}</th> }
     });
     let anteilkopf = anteil.as_ref().map(|(name, _)| {
-        view! { <th class="anteil" data-anteil-kopf="" title=format!("Wie breit das Band von {name} wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen Band: Hier lohnt es, die Unsicherheit zu verkleinern.")>{format!("Anteil an der Unschärfe: {name}")}</th> }
+        view! { <th class="anteil" data-anteil-kopf="" title=format!("Wie breit der Streubereich von {name} wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen Streubereich: Hier lohnt es, die Unsicherheit zu verkleinern.")>{format!("Anteil an der Streuung: {name}")}</th> }
     });
     let breite = sp.len() + 1 + usize::from(grenze.is_some()) + usize::from(anteil.is_some());
     let reihen = z
@@ -946,7 +949,7 @@ fn matrix(
                         </td>
                     }
                     .into_any(),
-                    None => view! { <td class="anteil leer"></td> }.into_any(),
+                    None => view! { <td class="anteil leer" title="sicher bekannt: trägt nichts zur Streuung bei">"–"</td> }.into_any(),
                 }
             });
             let g = Gewaehlt::Groesse(b.clone());
@@ -1190,7 +1193,8 @@ fn Nachweisliste() -> impl IntoView {
                                     <span class="auslastung">{band}<i style=breite></i><b class="grenzlinie"></b></span>
                                     <span class="zahl">{text}<crate::unschaerfe::NachweisBis name=n_bis/></span>
                                 </button>
-                                <crate::unschaerfe::NachweisSatz name=n_satz/>
+                                <crate::unschaerfe::NachweisSatz name=n_satz.clone()/>
+                                <crate::bereich::NachweisStelle name=n_satz/>
                                 {inhalt}
                             </div>
                         }

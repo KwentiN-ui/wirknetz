@@ -63,6 +63,7 @@ fn frage(modell: &str, bekannt: &[(&str, &str)], gesucht: &[&str], start: Option
         zusatz: vec![],
         wahlen: vec![],
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     }
 }
 

@@ -483,6 +483,17 @@ mod endpunkte {
         im_dienst(move |b| b.unschaerfe(&anfrage)).await
     }
 
+    /// Antwort über die Bereiche einer Frage (Scheibe 6, Teil C).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bereich_rechnen(
+        anfrage: protokoll::BereichAnfrage,
+    ) -> Result<Result<protokoll::Bereichsantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.bereich(&anfrage)).await
+    }
+
     /// Schlauch um einen Verlauf (Scheibe 6, Teil B).
     ///
     /// # Errors

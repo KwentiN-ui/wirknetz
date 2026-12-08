@@ -369,6 +369,7 @@ fn als_frage(
         zusatz: Vec::new(),
         wahlen: Vec::new(),
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     })
 }
 

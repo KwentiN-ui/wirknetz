@@ -85,8 +85,8 @@ pub use fall::{
 };
 pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
-    Eintrag, FRAGE_SCHLUESSEL, Frage, Rolle, SuchAnfrage, dezimalpunkt, zusatz_aus_wertfeld,
-    zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
+    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, FRAGE_SCHLUESSEL, Frage, Rolle, SuchAnfrage,
+    dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,
@@ -101,8 +101,9 @@ pub use gitter::{
 };
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
 pub use kasten::{
-    Bandzustand, Kastenbaender, Kastenextrem, Kastenguete, Kastenstelle, SchlauchAnfrage,
-    Schlauchantwort, UnschaerfeAnfrage, Unschaerfeantwort, Zielband, Zielmass,
+    Bandzustand, BereichAnfrage, Bereichsantwort, Kastenbaender, Kastenextrem, Kastenguete,
+    Kastenstelle, SchlauchAnfrage, Schlauchantwort, UnschaerfeAnfrage, Unschaerfeantwort, Zielband,
+    Zielmass,
 };
 pub use kennung::{
     AuswahlName, BausteinName, BlockName, Blockkennung, FallName, GroesseName, ModellName,

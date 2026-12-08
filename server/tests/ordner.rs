@@ -78,6 +78,7 @@ fn frage() -> Frage {
         zusatz: vec![],
         wahlen: vec![],
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     }
 }
 

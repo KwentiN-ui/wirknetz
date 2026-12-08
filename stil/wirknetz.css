@@ -948,10 +948,27 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .matrix th.anteil { font-size: 0.8rem; max-width: 9rem; }
 .matrix td.anteil { min-width: 4.5rem; }
 .mini i.anteil { background: #8a5a00; }
-.verlauf-svg polygon.schlauch { fill: var(--akzent); fill-opacity: 0.16; stroke: var(--akzent); stroke-opacity: 0.35; stroke-width: 0.8; }
+.verlauf-svg polygon.schlauch { fill: var(--akzent); fill-opacity: 0.22; stroke: var(--akzent); stroke-opacity: 0.85; stroke-width: 1.2; stroke-dasharray: 4 2; }
 .verlauf-svg polygon.schlauch.veraltet { fill-opacity: 0.06; stroke-opacity: 0.15; }
 .schlauch-schalter { font-size: 0.8rem; padding: 0 0.4rem; border: 1px solid var(--rand, #c9ced6); background: #fff; border-radius: 3px; cursor: pointer; }
-.schlauch-schalter.an { background: #e6eefb; border-color: var(--akzent); }
+.schlauch-schalter.an { background: var(--akzent); border-color: var(--akzent); color: #fff; font-weight: 600; }
+.schlauch-schalter.an::before { content: "✓ "; }
+.schlauch-breite { font-size: 0.8rem; }
+td.anteil.leer { color: #b8bec8; text-align: center; }
+/* Frage über einen Bereich (Teil C) */
+.ueber-bereich { display: inline-flex; flex-wrap: wrap; gap: 0.2rem; align-items: baseline; margin-bottom: 0.15rem; }
+.ueber-bereich input { width: 6rem; }
+.ueber-bereich .arbeitswert { font-size: 0.75rem; flex-basis: 100%; }
+.bereich-kopf { font-size: 0.85rem; margin: 0.2rem 0; }
+.bereich-kopf.veraltet, .kopf-von-bis.veraltet, .nachweis-bereich.veraltet { opacity: 0.5; }
+.bereich-schlechteste { color: #2d6a2d; }
+.bereich-schlechteste.verletzt { color: #b3261e; font-weight: 600; }
+.kopf-von-bis { display: block; font-size: 0.75rem; color: #3d5a80; }
+.kopf-von-bis.unsicher { font-style: italic; }
+.nachweis-bereich { font-size: 0.8rem; margin: 0.1rem 0 0.3rem 0.4rem; color: #2d6a2d; }
+.nachweis-bereich.verletzt { color: #b3261e; }
+.verlauf-svg rect.bereich-flaeche { fill: #3d5a80; fill-opacity: 0.08; stroke: #3d5a80; stroke-opacity: 0.4; stroke-dasharray: 3 3; }
+.verlauf-svg line.bereich-marke { stroke: #b3261e; stroke-width: 1.5; stroke-dasharray: 5 3; }
 .nachweis-kopf .zahl { flex-basis: auto; min-width: 4.5rem; white-space: nowrap; }
 .nachweis-bis { color: #8a5a00; font-size: 0.85em; }
 .kopf-an-stelle { font-size: 0.8rem; color: #8a5a00; border: 1px dashed #d99a00; border-radius: 3px; padding: 0.1rem 0.4rem; }

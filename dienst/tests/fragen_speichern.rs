@@ -211,3 +211,74 @@ fn nicht_stellbar_mit_vorschlag_und_entfernen() {
     assert!(fragen(&ord).is_empty());
     assert!(!text(&ord).contains("frage"), "{}", text(&ord));
 }
+
+#[test]
+fn frage_ueber_bereich_kommt_als_dieselbe_adresse_zurueck() {
+    let ord = ordner();
+    let adresse = paare(&[
+        ("bekannt", "F:600"),
+        ("bereich", "F:100..900"),
+        ("bekannt", "A:10"),
+        ("bekannt", "sig_zul:80"),
+        ("gesucht", "sig"),
+        ("nachweis", "Halt"),
+    ]);
+    let b = befehl(
+        &ord,
+        Befehl::FrageSpeichern {
+            name: "Ueber".to_owned(),
+            beschreibung: String::new(),
+            abfrage: adresse.clone(),
+            ersetzen: false,
+        },
+    );
+    assert!(gespeichert(&b), "{b:?}");
+    let t = text(&ord);
+    assert!(t.contains("bereich"), "{t}");
+    assert!(!t.contains("F = 600"), "nur die Spanne steht im Text: {t}");
+    let liste = fragen(&ord);
+    let ueber = liste.iter().find(|f| f.name == "Ueber").unwrap();
+    assert!(ueber.stellbar, "{ueber:?}");
+    let modell = ModellName::neu("m");
+    let roh = || adresse.iter().map(|(k, w)| (k.as_str(), w.as_str()));
+    let frage = protokoll::Frage::aus_abfrage(modell.clone(), roh());
+    assert!(
+        ueber.gleich(&modell, &frage, &Suchvorgabe::aus_abfrage(roh())),
+        "zurück: {:?}",
+        ueber.abfrage
+    );
+    // Über den Bereich: F = 900 ist die schlechteste Stelle (sig = 90 > 80).
+    let antwort = ord
+        .bestand()
+        .bereich(&protokoll::BereichAnfrage { frage })
+        .unwrap();
+    let halt = antwort
+        .baender
+        .nachweis(&protokoll::BlockName::neu("Halt"))
+        .unwrap();
+    let schlecht = halt.schlechtestes().unwrap();
+    assert!(
+        schlecht
+            .stelle
+            .werte
+            .iter()
+            .any(|(g, w)| g.als_str() == "F" && (*w - 900.0).abs() < 1e-6),
+        "{schlecht:?}"
+    );
+    assert_eq!(
+        antwort.haelt(&protokoll::BlockName::neu("Halt")),
+        Some(false)
+    );
+    let sig = antwort
+        .baender
+        .gesucht(&protokoll::GroesseName::neu("sig"))
+        .unwrap();
+    let (k, g) = (
+        sig.kleinster.as_ref().unwrap().wert,
+        sig.groesster.as_ref().unwrap().wert,
+    );
+    assert!(
+        (k - 10.0).abs() < 1e-6 && (g - 90.0).abs() < 1e-6,
+        "{k} {g}"
+    );
+}

@@ -396,9 +396,18 @@ impl Bestand {
         let mut bekannt = Vec::new();
         let mut gesucht = Vec::new();
         let mut werte = Belegung::neu();
+        // Größen über einem Bereich ohne eigenen Wert: Startpunkt, wenn er in der Spanne
+        // liegt, sonst deren Mitte.
+        let mut ohne_wert = Vec::new();
         for eintrag in &frage.groessen {
             let id = groesse(&eintrag.groesse)?;
             match &eintrag.rolle {
+                Rolle::Bekannt(text)
+                    if text.trim().is_empty() && frage.bereich(&eintrag.groesse).is_some() =>
+                {
+                    bekannt.push(id);
+                    ohne_wert.push((id, frage.bereich(&eintrag.groesse)));
+                }
                 Rolle::Bekannt(text) => {
                     let wert = lies_zahl(&protokoll::dezimalpunkt(text))
                         .map_err(|f| unlesbar(modell, eintrag, text, &f))?;
@@ -443,6 +452,13 @@ impl Bestand {
         for (g, w) in werte.iter() {
             belegung.setze(g, w);
         }
+        for (id, angabe) in ohne_wert {
+            if let Some((von, bis)) = angabe.and_then(|a| spanne(modell, id, a))
+                && !belegung.wert(id).is_some_and(|w| (von..=bis).contains(&w))
+            {
+                belegung.setze(id, 0.5 * (von + bis));
+            }
+        }
         for w in &frage.wahlen {
             let (auswahl, zeile) = zeilenwahl(modell, w)?;
             belegung.waehle(auswahl, zeile);
@@ -456,6 +472,21 @@ impl Bestand {
         };
         Ok((geladen, kern_frage, belegung))
     }
+}
+
+/// Die Spanne einer Größe über einem Bereich: wie angegeben, ohne Angabe der Bereich der
+/// Größe im Modell; `None`, wenn beides fehlt.
+pub(crate) fn spanne(
+    modell: &Modell,
+    id: GroesseId,
+    angabe: &protokoll::Bereichsangabe,
+) -> Option<(f64, f64)> {
+    angabe.spanne().or_else(|| {
+        modell
+            .groesse(id)
+            .and_then(wirknetz_kern::Groesse::bereich)
+            .map(|b| (b.untere(), b.obere()))
+    })
 }
 
 /// Auswahl und Zeilennummer einer Wahl der Frage.

@@ -614,6 +614,9 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
     .into_any()
 }
 
+/// Warum Suche und Lastfälle nicht mit einer Frage über einen Bereich gehen.
+const BEREICH_SPERRE: &str = "Die Frage läuft über einen Bereich; die Suche nach dem Besten und Lastfälle brauchen einen festen Wert jeder bekannten Größe. Erst die Rolle „über Bereich“ zurück auf „bekannt“ stellen.";
+
 /// Was vor dem Suchen fehlt, als Teile des Satzes „Es fehlt: …“.
 fn was_fehlt(
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
@@ -770,6 +773,9 @@ pub(crate) fn SuchEingabe(
     punkte: Signal<Vec<Lastfall>>,
     /// Startet die Suche.
     suchen: Callback<()>,
+    /// Die Frage hat Größen über einem Bereich: Suche und Lastfälle gehen dann nicht.
+    #[prop(into)]
+    ueber_bereich: Signal<bool>,
 ) -> impl IntoView {
     let stand = use_context::<BestesStand>();
     let fehler = Memo::new(move |_| stand.and_then(|s| s.fehler.get()));
@@ -799,7 +805,11 @@ pub(crate) fn SuchEingabe(
                     <p class="rest">"Noch keine: Setze den Haken „optimieren“ an einer bekannten Größe."</p>
                 })}
                 <h4>"Lastfälle"</h4>
-                <LastfallWahl lastfaelle punkte fehler/>
+                {move || if ueber_bereich.get() {
+                    view! { <p class="rest" data-bestes-gesperrt="">{BEREICH_SPERRE}</p> }.into_any()
+                } else {
+                    view! { <LastfallWahl lastfaelle punkte fehler/> }.into_any()
+                }}
             }
         })
     };
@@ -812,13 +822,16 @@ pub(crate) fn SuchEingabe(
                         type="button"
                         class="bestes-suchen"
                         class:laeuft=laeuft
-                        prop:disabled=move || laeuft() || fehlt.with(|f| !f.is_empty())
+                        prop:disabled=move || laeuft() || ueber_bereich.get() || fehlt.with(|f| !f.is_empty())
                         on:click=move |_| suchen.run(())
                     >
                         <span class:verborgen=laeuft>"Bestes suchen"</span>
                         <span class="suche-laeuft" class:verborgen=move || !laeuft()>"Suche läuft …"</span>
                     </button>
-                    {move || fehlt.with(|f| (!f.is_empty()).then(|| view! {
+                    {move || ueber_bereich.get().then(|| view! {
+                        <span class="es-fehlt" data-bestes-gesperrt="">{format!(" {BEREICH_SPERRE}")}</span>
+                    })}
+                    {move || fehlt.with(|f| (!ueber_bereich.get() && !f.is_empty()).then(|| view! {
                         <span class="es-fehlt">{format!(" Es fehlt: {}", f.join(", "))}</span>
                     }))}
                 </p>

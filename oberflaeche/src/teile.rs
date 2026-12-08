@@ -315,6 +315,10 @@ pub fn mit_einheit(wert: f64, einheit: &str) -> String {
 #[derive(Clone, Copy)]
 pub struct WertAnfrage(pub RwSignal<Option<(protokoll::GroesseInfo, String)>>);
 
+/// Bitte an den Frage-Bereich, eine Größe über ihren Bereich laufen zu lassen.
+#[derive(Clone, Copy)]
+pub struct UeberBereichAnfrage(pub RwSignal<Option<protokoll::GroesseInfo>>);
+
 /// Bitte an den Frage-Bereich, eine Größe zum Optimieren anzuhaken.
 #[derive(Clone, Copy)]
 pub struct OptimierAnfrage(pub RwSignal<Option<protokoll::GroesseInfo>>);

@@ -209,3 +209,37 @@ pub struct Schlauchantwort {
     /// Je Stelle ihr Wert und die Bänder dort.
     pub punkte: Vec<(f64, Kastenbaender)>,
 }
+
+/// Anfrage nach der Antwort über die Bereiche einer Frage ([`crate::Frage::bereiche`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BereichAnfrage {
+    /// Die Frage mit ihren Bereichen.
+    pub frage: crate::Frage,
+}
+
+/// Die Antwort über die Bereiche: je gesuchter Größe ihr kleinster und größter Wert, je
+/// Nachweis seine schlechteste und beste Stelle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bereichsantwort {
+    /// Stand, auf dem gerechnet ist.
+    pub rechenstand: Rechenstand,
+    /// Die Bänder über dem Kasten der Bereiche.
+    pub baender: Kastenbaender,
+    /// Angaben zu den genannten Größen und Blöcken.
+    pub verzeichnis: Verzeichnis,
+}
+
+impl Bereichsantwort {
+    /// Ob ein Nachweis überall im Bereich hält: sein schlechtestes Ende ist nicht verletzt.
+    /// `None` ohne Band.
+    #[must_use]
+    pub fn haelt(&self, name: &crate::BlockName) -> Option<bool> {
+        let b = self.baender.nachweis(name)?;
+        let s = b.schlechtestes()?.wert;
+        Some(match b.mass {
+            Zielmass::Auslastung => s <= 1.0,
+            Zielmass::Abstand => s >= 0.0,
+            Zielmass::Wert => true,
+        })
+    }
+}

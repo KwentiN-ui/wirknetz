@@ -150,14 +150,14 @@ pub(crate) fn guete_satz(band: &Zielband, alle: &Kastenbaender) -> String {
     if alle.abgebrochen {
         let _ = write!(
             s,
-            " Nach {} Rechnungen abgebrochen: das Band ist das bisher gefundene.",
+            " Nach {} Rechnungen abgebrochen: der Streubereich ist der bisher gefundene.",
             alle.rechnungen
         );
     }
     if let Some((_, grund)) = &alle.nicht_rechenbar {
         let _ = write!(
             s,
-            " An einer Stelle des Bereichs nicht rechenbar ({grund}); das Band gilt für den Rest."
+            " An einer Stelle des Bereichs nicht rechenbar ({grund}); der Streubereich gilt für den Rest."
         );
     }
     s
@@ -192,7 +192,7 @@ pub(crate) fn KopfBand(name: GroesseName) -> impl IntoView {
             }
             let text = format!("streut {} bis {}", wert(v, &name, k.wert), wert(v, &name, g.wert));
             let titel = format!(
-                "Band der Unschärfe: so weit bewegt sich {}, wenn die unsicheren Größen ihren Bereich durchlaufen. Kleinster Wert bei {}, größter bei {}. {}",
+                "Streubereich: so weit bewegt sich {}, wenn die unsicheren Größen ihren Bereich durchlaufen. Kleinster Wert bei {}, größter bei {}. {}",
                 wort(v, &name),
                 stelle_satz(&k.stelle, v),
                 stelle_satz(&g.stelle, v),
@@ -281,13 +281,13 @@ pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
             Some(match z {
                 protokoll::Bandzustand::HaeltImBand => view! {
                     <p class="nachweis-band haelt" data-bandzustand="haelt" title=titel>
-                        {format!("hält im ganzen Band der unsicheren Größen (schlechtestens {})", schlecht.map(zahl).unwrap_or_default())}
+                        {format!("hält im ganzen Streubereich (schlechtestens {})", schlecht.map(zahl).unwrap_or_default())}
                     </p>
                 }
                 .into_any(),
                 protokoll::Bandzustand::HaeltNicht => view! {
                     <p class="nachweis-band" data-bandzustand="haelt-nicht" title=titel>
-                        {format!("hält schon am Wert nicht; im Band schlechtestens {}", schlecht.map(zahl).unwrap_or_default())}
+                        {format!("hält schon am Wert nicht; im Streubereich schlechtestens {}", schlecht.map(zahl).unwrap_or_default())}
                     </p>
                 }
                 .into_any(),
@@ -354,7 +354,7 @@ pub(crate) fn OhneBereich() -> impl IntoView {
                 .collect_view();
             Some(view! {
                 <p class="rest unschaerfe-ohne-bereich" data-unschaerfe-ohne-bereich="">
-                    "Unsicher, aber ohne Bereich (tragen nichts zum Band bei): " {knoepfe}
+                    "Unsicher, aber ohne Bereich (tragen nichts zur Streuung bei): " {knoepfe}
                 </p>
             })
         })
@@ -525,6 +525,26 @@ impl Schlauchstand {
 
 /// Schalter „Schlauch“ im Kopf des Verlaufs: nur, wenn die Antwort unsichere Größen mit
 /// Bereich hat. Der Zustand steht in der Adresse.
+impl Schlauchstand {
+    /// Größte halbe Breite des Schlauchs relativ zum Wert am jeweiligen Punkt, über alle
+    /// Punkte und gesuchten Größen; `None` ohne Schlauch.
+    fn breite(self) -> Option<f64> {
+        self.antwort.with(|a| {
+            a.as_ref()?
+                .punkte
+                .iter()
+                .flat_map(|(_, k)| k.gesucht.iter())
+                .filter_map(|(_, b)| {
+                    let (lo, hi) = (b.kleinster.as_ref()?.wert, b.groesster.as_ref()?.wert);
+                    let mitte = b.am_wert.unwrap_or(0.5 * (lo + hi)).abs();
+                    (mitte > 0.0).then(|| (hi - lo).abs() / (2.0 * mitte))
+                })
+                .filter(|x| x.is_finite())
+                .reduce(f64::max)
+        })
+    }
+}
+
 #[component]
 pub(crate) fn SchlauchSchalter() -> impl IntoView {
     let (Some(u), Some(s)) = (
@@ -564,10 +584,17 @@ pub(crate) fn SchlauchSchalter() -> impl IntoView {
                 " "
                 <button type="button" class="schlauch-schalter" data-schlauch="" class:an=move || s.an.get()
                     aria-pressed=move || if s.an.get() { "true" } else { "false" }
-                    title="Schlauch: das Band der unsicheren Größen um jede Kurve (wird beim Einschalten gerechnet)"
-                    on:click=umschalten>"Schlauch"</button>
-                {move || (s.an.get() && s.rechnet.get()).then(|| view! { <span class="rest schlauch-rechnet" data-schlauch-rechnet="">" rechnet den Schlauch …"</span> })}
-                {move || s.fehler.get().filter(|_| s.an.get()).map(|f| view! { <span class="rest">{format!(" Schlauch: {f}")}</span> })}
+                    title="Streubereich um jede Kurve: wie weit sie sich bewegt, wenn die unsicheren Größen ihren Bereich durchlaufen (wird beim Einschalten gerechnet)"
+                    on:click=umschalten>"Streubereich"</button>
+                {move || (s.an.get() && s.rechnet.get()).then(|| view! { <span class="rest schlauch-rechnet" data-schlauch-rechnet="">" rechnet den Streubereich …"</span> })}
+                // Auf einer Achse über Zehnerpotenzen sieht man wenige Prozent kaum: die
+                // Breite als Zahl (S1).
+                {move || (s.an.get() && !s.rechnet.get()).then(|| s.breite()).flatten().map(|p| view! {
+                    <span class="rest schlauch-breite" data-schlauch-breite=format!("{p:.4}")>
+                        {format!(" bis ±{} % um die Kurve", crate::format::kurz(p * 100.0))}
+                    </span>
+                })}
+                {move || s.fehler.get().filter(|_| s.an.get()).map(|f| view! { <span class="rest">{format!(" Streubereich: {f}")}</span> })}
             }
         })
     })

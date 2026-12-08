@@ -7,10 +7,10 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
-    GroesseName, Lastfall, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe, TeilInfo,
-    TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung, zusatz_ist_mehrzeilig,
-    zusatz_ist_ungleichung, zusatz_name,
+    Art, Bereichsangabe, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage,
+    FrageFehler, GroesseInfo, GroesseName, Lastfall, ModellName, PunktInfo, Rolle, SuchAnfrage,
+    Suchvorgabe, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
+    zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 
 use crate::api::{self, Startdaten};
@@ -32,6 +32,9 @@ type Gestalt = (Vec<(String, bool)>, Vec<String>, Vec<String>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wahl {
     Bekannt,
+    /// Bekannt über einer Spanne (Frage über einen Bereich); der Wert im Feld ist der
+    /// Arbeitswert der übrigen Werkzeuge.
+    Bereich,
     Gesucht,
     Frei,
 }
@@ -40,14 +43,21 @@ impl Wahl {
     fn als_text(self) -> &'static str {
         match self {
             Self::Bekannt => "bekannt",
+            Self::Bereich => "bereich",
             Self::Gesucht => "gesucht",
             Self::Frei => "frei",
         }
     }
 
+    /// Bekannt, mit festem Wert oder über einem Bereich.
+    fn ist_bekannt(self) -> bool {
+        matches!(self, Self::Bekannt | Self::Bereich)
+    }
+
     fn aus_text(text: &str) -> Self {
         match text {
             "bekannt" => Self::Bekannt,
+            "bereich" => Self::Bereich,
             "gesucht" => Self::Gesucht,
             _ => Self::Frei,
         }
@@ -64,6 +74,9 @@ struct Zeile {
     info: GroesseInfo,
     wahl: ArcRwSignal<Wahl>,
     wert: ArcRwSignal<String>,
+    /// Spanne „von“ und „bis“ der Rolle über Bereich, wie eingegeben.
+    von: ArcRwSignal<String>,
+    bis: ArcRwSignal<String>,
 }
 
 impl Zeile {
@@ -77,18 +90,73 @@ impl Zeile {
             info,
             wahl: ArcRwSignal::new(wahl),
             wert: ArcRwSignal::new(wert),
+            von: ArcRwSignal::new(String::new()),
+            bis: ArcRwSignal::new(String::new()),
         }
+    }
+
+    /// Aus der Adresse: mit Spanne wird die Zeile zur Rolle über Bereich (ohne Spanne
+    /// in der Adresse vorbelegt mit dem Bereich im Modell).
+    fn aus_frage(info: GroesseInfo, rolle: &Rolle, bereich: Option<&Bereichsangabe>) -> Self {
+        let zeile = Self::neu(info, rolle);
+        if let Some(b) = bereich {
+            zeile.wahl.set(Wahl::Bereich);
+            zeile.setze_spanne(b);
+        }
+        zeile
+    }
+
+    fn setze_spanne(&self, b: &Bereichsangabe) {
+        let (von, bis) = if b.von.trim().is_empty() && b.bis.trim().is_empty() {
+            self.info.bereich.map_or_else(Default::default, |m| {
+                (format!("{}", m.unten), format!("{}", m.oben))
+            })
+        } else {
+            (b.von.clone(), b.bis.clone())
+        };
+        self.von.set(von);
+        self.bis.set(bis);
     }
 
     fn eintrag(&self) -> Eintrag {
         Eintrag {
             groesse: self.info.name.clone(),
             rolle: match self.wahl.get_untracked() {
-                Wahl::Bekannt => Rolle::Bekannt(self.wert.get_untracked()),
+                Wahl::Bekannt | Wahl::Bereich => Rolle::Bekannt(self.wert.get_untracked()),
                 Wahl::Gesucht => Rolle::Gesucht,
                 Wahl::Frei => Rolle::Frei,
             },
         }
+    }
+
+    /// Beim Wechsel auf über Bereich: leere Felder mit dem Bereich im Modell, sonst um den
+    /// Wert herum (±20 %).
+    fn spanne_vorbelegen(&self) {
+        if !(self.von.get_untracked().trim().is_empty()
+            && self.bis.get_untracked().trim().is_empty())
+        {
+            return;
+        }
+        if let Some(m) = self.info.bereich {
+            self.von.set(format!("{}", m.unten));
+            self.bis.set(format!("{}", m.oben));
+        } else if let Some(x) = self
+            .wert
+            .with_untracked(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
+        {
+            let (a, b) = (0.8 * x, 1.2 * x);
+            self.von.set(format!("{}", a.min(b)));
+            self.bis.set(format!("{}", a.max(b)));
+        }
+    }
+
+    /// Die Spanne für die Adresse, solange die Zeile über einem Bereich steht.
+    fn bereichsangabe(&self) -> Option<Bereichsangabe> {
+        (self.wahl.get_untracked() == Wahl::Bereich).then(|| Bereichsangabe {
+            groesse: self.info.name.clone(),
+            von: self.von.get_untracked(),
+            bis: self.bis.get_untracked(),
+        })
     }
 }
 
@@ -203,6 +271,7 @@ impl Fragestand {
         provide_context(crate::teile::EntfernAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::WertAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::OptimierAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::UeberBereichAnfrage(RwSignal::new(None)));
         provide_context(crate::teile::Optimierte(RwSignal::new(Vec::new())));
         provide_context(crate::teile::NachweisAnfrage(RwSignal::new(None)));
         provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
@@ -243,6 +312,7 @@ impl Fragestand {
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
         crate::unschaerfe::Unschaerfestand::bereitstellen(erkunden);
+        crate::bereich::Bereichsstand::bereitstellen(erkunden);
         crate::unschaerfe::Schlauchstand::bereitstellen(erkunden);
         provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
         crate::verlauf::ziehen_verfolgen(erkunden);
@@ -474,7 +544,7 @@ fn FrageBereich(
                     .groessen
                     .iter()
                     .find(|i| i.name == e.groesse)
-                    .map(|info| Zeile::neu(info.clone(), &e.rolle))
+                    .map(|info| Zeile::aus_frage(info.clone(), &e.rolle, frage.bereich(&e.groesse)))
             })
             .collect::<Vec<_>>(),
     );
@@ -547,6 +617,8 @@ fn FrageBereich(
             zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
             wahlen: wahlen.get_untracked(),
             zusatzgroessen: zusatzgroessen.get_untracked(),
+            bereiche: zeilen
+                .with_untracked(|z| z.iter().filter_map(Zeile::bereichsangabe).collect()),
         }
     };
     // Vorgabe der Suche: optimierte Größen nur, solange sie bekannt sind.
@@ -622,6 +694,8 @@ fn FrageBereich(
                 for zeile in z {
                     zeile.wahl.track();
                     zeile.wert.track();
+                    zeile.von.track();
+                    zeile.bis.track();
                 }
             });
             nachweise.track();
@@ -707,7 +781,7 @@ fn FrageBereich(
         let mut g: Vec<(String, bool)> = zeilen.with(|z| {
             z.iter()
                 .filter_map(|zeile| match zeile.wahl.get() {
-                    Wahl::Bekannt => Some((zeile.info.name.to_string(), true)),
+                    Wahl::Bekannt | Wahl::Bereich => Some((zeile.info.name.to_string(), true)),
                     Wahl::Gesucht => Some((zeile.info.name.to_string(), false)),
                     Wahl::Frei => None,
                 })
@@ -728,8 +802,11 @@ fn FrageBereich(
             for pw in punkt.werte.iter().filter(|pw| !pw.folge) {
                 let text = format!("{}", pw.wert);
                 if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == pw.groesse.name) {
-                    if zeile.wahl.get_untracked() != Wahl::Gesucht {
+                    let wahl = zeile.wahl.get_untracked();
+                    if wahl == Wahl::Frei {
                         zeile.wahl.set(Wahl::Bekannt);
+                    }
+                    if wahl != Wahl::Gesucht {
                         zeile.wert.set(text);
                     }
                 } else {
@@ -901,6 +978,24 @@ fn FrageBereich(
             let _ = optimierte.0.try_set(namen);
         });
     }
+    // Aus der Karte im Bild: die Größe über ihren Bereich (aufnehmen, wenn sie fehlt).
+    if let Some(anfrage) = use_context::<crate::teile::UeberBereichAnfrage>() {
+        Effect::new(move |_| {
+            let Some(info) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let da = zeilen
+                .with_untracked(|z| z.iter().find(|zeile| zeile.info.name == info.name).cloned());
+            let zeile = da.unwrap_or_else(|| {
+                let neu = Zeile::neu(info.clone(), &Rolle::Bekannt(String::new()));
+                zeilen.update(|z| z.push(neu.clone()));
+                neu
+            });
+            zeile.spanne_vorbelegen();
+            zeile.wahl.set(Wahl::Bereich);
+        });
+    }
     if let Some(anfrage) = use_context::<crate::teile::OptimierAnfrage>() {
         Effect::new(move |_| {
             let Some(info) = anfrage.0.get() else {
@@ -1004,7 +1099,7 @@ fn FrageBereich(
         zeilen
             .get()
             .into_iter()
-            .filter(|z| z.wahl.get() != Wahl::Bekannt)
+            .filter(|z| !z.wahl.get().ist_bekannt())
             .collect::<Vec<_>>()
     };
     let antwortstand_hier = use_context::<crate::werkzeuge::Antwortstand>();
@@ -1016,7 +1111,7 @@ fn FrageBereich(
         zeilen
             .get()
             .into_iter()
-            .filter(|z| z.wahl.get() == Wahl::Bekannt)
+            .filter(|z| z.wahl.get().ist_bekannt())
             .collect::<Vec<_>>()
     };
     view! {
@@ -1058,6 +1153,7 @@ fn FrageBereich(
                             fehler
                             variiert
                             ziel
+                            lastfaelle
                             entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
@@ -1074,6 +1170,7 @@ fn FrageBereich(
                             fehler
                             variiert
                             ziel
+                            lastfaelle
                             entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
@@ -1163,6 +1260,9 @@ fn FrageBereich(
                     lastfaelle
                     punkte=als_lastfaelle
                     suchen=Callback::new(suchen)
+                    ueber_bereich=Signal::derive(move || {
+                        zeilen.with(|z| z.iter().any(|zeile| zeile.wahl.get() == Wahl::Bereich))
+                    })
                 />
             </details>
             {teile}
@@ -1191,6 +1291,11 @@ fn live_abfrage(
         q.remove(k);
     }
     q.remove(protokoll::SUCHE_SCHLUESSEL);
+    // Ein Wort über die Stelle, an der die Frage steht, gilt nur bis zur nächsten Änderung.
+    if abfrage_frage_anders(abfrage, frage) {
+        q.remove(crate::unschaerfe::AN_STELLE_SCHLUESSEL);
+        q.remove(crate::bereich::DORT_SCHLUESSEL);
+    }
     for (k, w) in frage.als_abfrage() {
         q.insert(k, w);
     }
@@ -1210,6 +1315,25 @@ fn live_abfrage(
         q.insert(protokoll::SUCHE_SCHLUESSEL, "1".to_owned());
     }
     q
+}
+
+/// Ob die Frage eine andere ist als die der Adresse.
+fn abfrage_frage_anders(abfrage: &ParamsMap, frage: &Frage) -> bool {
+    let paare: Vec<(String, String)> = protokoll::FRAGE_SCHLUESSEL
+        .iter()
+        .flat_map(|k| {
+            abfrage
+                .get_all(k)
+                .unwrap_or_default()
+                .into_iter()
+                .map(move |w| ((*k).to_owned(), w))
+        })
+        .collect();
+    let alt = Frage::aus_abfrage(
+        frage.modell.clone(),
+        paare.iter().map(|(k, w)| (k.as_str(), w.as_str())),
+    );
+    alt != *frage
 }
 
 /// Hängt einen Zusatzblock an, wenn derselbe Text noch fehlt.
@@ -1234,6 +1358,7 @@ fn GroessenZeile(
     fehler: Memo<Option<FrageFehler>>,
     variiert: RwSignal<Vec<crate::bestes::OptZeile>>,
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
+    lastfaelle: RwSignal<Vec<Lastfall>>,
     entfernen: impl Fn(GroesseName) + 'static,
     uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
@@ -1322,6 +1447,23 @@ fn GroessenZeile(
         let lesbar = crate::teile::bereich_lesbar(b, &zeile.info.einheit);
         view! { <span class="bereich-angabe" title=format!("Bereich, im Modell: {}", bereich_text(Some(b)))>{lesbar}</span> }
     });
+    // Über einem Bereich: nicht zusammen mit Lastfällen oder der Suche nach dem Besten.
+    let bereich_gesperrt = move || {
+        if ziel.with(Option::is_some) {
+            Some(
+                "Über einem Bereich geht nicht zusammen mit der Suche nach dem Besten: die Suche braucht einen festen Wert jeder bekannten Größe.",
+            )
+        } else if lastfaelle.with(|l| !l.is_empty()) {
+            Some(
+                "Über einem Bereich geht nicht zusammen mit Lastfällen: ein Bereich deckt seine Werte schon selbst ab.",
+            )
+        } else {
+            None
+        }
+    };
+    let z_felder = zeile.clone();
+    let (zeile_wahl, z_bereich) = (zeile.clone(), zeile.clone());
+    let wahl_sperre = wahl.clone();
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     let wahl_haken = wahl_feld.clone();
     let einheit = zeile.info.einheit.clone();
@@ -1408,15 +1550,27 @@ fn GroessenZeile(
                     class="rolle"
                     aria-label=format!("Rolle von {name}")
                     prop:value=move || wahl_zeigen.get().als_text()
-                    on:change:target=move |ev| wahl_setzen.set(Wahl::aus_text(&ev.target().value()))
+                    on:change:target=move |ev| {
+                        let neu = Wahl::aus_text(&ev.target().value());
+                        if neu == Wahl::Bereich {
+                            zeile_wahl.spanne_vorbelegen();
+                        }
+                        wahl_setzen.set(neu);
+                    }
                 >
                     <option value="bekannt">"bekannt"</option>
+                    <option
+                        value="bereich"
+                        prop:disabled=move || bereich_gesperrt().is_some() && wahl_sperre.get() != Wahl::Bereich
+                        title=move || bereich_gesperrt().unwrap_or("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle")
+                    >"über Bereich"</option>
                     <option value="gesucht">"gesucht"</option>
                     <option value="frei">"frei"</option>
                 </select>
             </td>
             <td class="wert-zelle">
-                {move || (wahl_feld.get() == Wahl::Bekannt).then(|| {
+                {move || (z_bereich.wahl.get() == Wahl::Bereich).then(|| bereich_felder(&z_felder, bereich_gesperrt))}
+                {move || wahl_feld.get().ist_bekannt().then(|| {
                     view! {
                         <span class="wert-reihe">
                             {wertfeld(&feld, &name, &menge, &wert)}
@@ -1438,6 +1592,51 @@ fn GroessenZeile(
         </tr>
         {opt_zeile}
     }
+}
+
+/// Felder „von“ und „bis“ einer Größe über einem Bereich; der Wert darunter bleibt der
+/// Arbeitswert der übrigen Werkzeuge. Geht der Bereich mit der Frage nicht zusammen, sagt
+/// ein Satz warum.
+fn bereich_felder(
+    zeile: &Zeile,
+    gesperrt: impl Fn() -> Option<&'static str> + Copy + Send + Sync + 'static,
+) -> AnyView {
+    let name = zeile.info.name.clone();
+    let (v_lesen, v_schreiben) = (zeile.von.clone(), zeile.von.clone());
+    let (b_lesen, b_schreiben) = (zeile.bis.clone(), zeile.bis.clone());
+    let einheit = crate::format::einheit_schoen(&zeile.info.einheit);
+    view! {
+        <span class="ueber-bereich" data-ueber-bereich=name.to_string()>
+            <label>
+                "über "
+                <input
+                    class="bereich-von"
+                    data-bereich-von=""
+                    aria-label=format!("Bereich von {name}, von")
+                    size="7"
+                    inputmode="decimal"
+                    prop:value=move || v_lesen.get()
+                    on:input:target=move |ev| v_schreiben.set(ev.target().value())
+                />
+            </label>
+            <label>
+                " … "
+                <input
+                    class="bereich-bis"
+                    data-bereich-bis=""
+                    aria-label=format!("Bereich von {name}, bis")
+                    size="7"
+                    inputmode="decimal"
+                    prop:value=move || b_lesen.get()
+                    on:input:target=move |ev| b_schreiben.set(ev.target().value())
+                />
+            </label>
+            " " <span class="einheit">{einheit}</span>
+            <span class="rest arbeitswert">" Arbeitswert für die übrigen Werkzeuge:"</span>
+        </span>
+        {move || gesperrt().map(|satz| view! { <p class="fehler-satz" data-bereich-gesperrt="">{satz}</p> })}
+    }
+    .into_any()
 }
 
 /// Wertfeld nach der Wertemenge: stetig ein Textfeld, ganz ein Zahlenfeld mit Schritt 1,
@@ -2110,7 +2309,7 @@ fn abweichend(
                 z.iter()
                     .find(|zeile| zeile.info.name == pw.groesse.name)
                     .is_some_and(|zeile| {
-                        zeile.wahl.get() == Wahl::Bekannt
+                        zeile.wahl.get().ist_bekannt()
                             && zeile.wert.with(|w| {
                                 protokoll::dezimalpunkt(w)
                                     .trim()
@@ -2340,7 +2539,7 @@ fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
         if let Some(zeile) = z.iter().find(|zeile| &zeile.info.name == groesse) {
             // Nur bei Änderung setzen: ein gesetztes Signal baut das Feld und den
             // Schieber neu, mitten in der Geste.
-            if zeile.wahl.get_untracked() != Wahl::Bekannt {
+            if !zeile.wahl.get_untracked().ist_bekannt() {
                 zeile.wahl.set(Wahl::Bekannt);
             }
             zeile.wert.set(format!("{wert}"));

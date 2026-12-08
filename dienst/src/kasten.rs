@@ -1,4 +1,5 @@
-//! Bänder über einem Kasten (Kern M26): Unschärfe der Antwort (Scheibe 6, Teil B).
+//! Bänder über einem Kasten (Kern M26): Unschärfe der Antwort (Scheibe 6, Teil B) und
+//! Frage über einen Bereich (Teil C).
 
 use protokoll::{FrageFehler, UnschaerfeAnfrage};
 use wirknetz_kern::{Kastenergebnis, Kastenziel, Zielmass};
@@ -85,6 +86,68 @@ impl Bestand {
 }
 
 impl Bestand {
+    /// Die Antwort über die Bereiche der Frage: je gesuchter Größe kleinster und größter
+    /// Wert, je Nachweis schlechteste und beste Stelle. Die übrigen bekannten Größen stehen
+    /// auf ihrem Wert.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`]; eine Größe über einem Bereich ohne
+    /// Spanne (weder angegeben noch im Modell) oder ein Kasten, der sich nicht durchsuchen
+    /// lässt, als Rechenfehler.
+    pub fn bereich(
+        &self,
+        anfrage: &protokoll::BereichAnfrage,
+    ) -> Result<protokoll::Bereichsantwort, FrageFehler> {
+        let (
+            Vorbereitet {
+                geladen,
+                geprueft,
+                belegung,
+            },
+            _,
+        ) = self.bereite_vor_mit_zahl(&anfrage.frage)?;
+        let modell = geladen.modell();
+        let rechnen = |text: String, name: &protokoll::GroesseName| FrageFehler::Rechnen {
+            betroffen: crate::frage::betroffen(&[&name.to_string()], &[]),
+            text,
+        };
+        let kasten = anfrage
+            .frage
+            .bereiche
+            .iter()
+            .map(|a| {
+                let id = modell.groesse_id(a.groesse.als_str()).ok_or_else(|| {
+                    FrageFehler::UnbekannteKennung(protokoll::Kennung::Groesse(a.groesse.clone()))
+                })?;
+                let (von, bis) = crate::frage::spanne(modell, id, a).ok_or_else(|| {
+                    rechnen(
+                        format!(
+                            "{} hat weder eine Spanne in der Frage noch einen Bereich im Modell",
+                            a.groesse
+                        ),
+                        &a.groesse,
+                    )
+                })?;
+                wirknetz_kern::Kastengroesse::neu(id, von, bis)
+                    .map_err(|f| rechnen(f.to_string(), &a.groesse))
+            })
+            .collect::<Result<Vec<_>, FrageFehler>>()?;
+        let antwort =
+            wirknetz_kern::bereichsantwort(&geprueft, &belegung, &kasten).map_err(|f| {
+                FrageFehler::Rechnen {
+                    betroffen: crate::frage::betroffen(&[], &[]),
+                    text: f.to_string(),
+                }
+            })?;
+        let mut t = Uebersetzer::neu(geladen, &geprueft);
+        let baender = baender(&mut t, antwort.ergebnis())?;
+        Ok(protokoll::Bereichsantwort {
+            rechenstand: self.rechenstand(&anfrage.frage.modell),
+            baender,
+            verzeichnis: t.verzeichnis(),
+        })
+    }
+
     /// Der Schlauch um einen Verlauf: an jeder Stelle von `ueber` die Bänder über den
     /// unsicheren Größen (ohne `ueber` selbst), höchstens [`SCHLAUCH_STELLEN`] Stellen.
     ///

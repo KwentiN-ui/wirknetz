@@ -71,6 +71,7 @@ fn frage(modell: &str, vorne: &str) -> Frage {
         zusatz: vec![],
         wahlen: vec![],
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     }
 }
 

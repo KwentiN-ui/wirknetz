@@ -85,9 +85,20 @@ fn vergleichbar(frage: &Frage) -> Frage {
     f.groessen.retain(|e| !matches!(e.rolle, Rolle::Frei));
     for e in &mut f.groessen {
         if let Rolle::Bekannt(w) = &mut e.rolle {
-            *w = crate::frage::dezimalpunkt(w.trim()).into_owned();
+            // Der Wert einer Größe über einem Bereich ist nur der Arbeitswert der übrigen
+            // Werkzeuge; gespeichert ist die Spanne.
+            *w = if frage.bereich(&e.groesse).is_some() {
+                String::new()
+            } else {
+                crate::frage::dezimalpunkt(w.trim()).into_owned()
+            };
         }
     }
+    for b in &mut f.bereiche {
+        b.von = crate::frage::dezimalpunkt(b.von.trim()).into_owned();
+        b.bis = crate::frage::dezimalpunkt(b.bis.trim()).into_owned();
+    }
+    f.bereiche.sort_by(|a, b| a.groesse.cmp(&b.groesse));
     f.groessen.sort_by(|a, b| a.groesse.cmp(&b.groesse));
     f.nachweise.sort();
     f.wahlen.sort_by(|a, b| a.auswahl.cmp(&b.auswahl));

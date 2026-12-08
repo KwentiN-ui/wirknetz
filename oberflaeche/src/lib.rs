@@ -20,6 +20,7 @@ pub mod api;
 mod arbeit;
 mod auswahl;
 mod baum;
+mod bereich;
 mod bestes;
 mod bild;
 mod code;

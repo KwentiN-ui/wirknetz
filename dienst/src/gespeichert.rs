@@ -43,6 +43,14 @@ pub(crate) fn abfrage_aus(modell: &ModellName, e: &Frageentwurf) -> Vec<(String,
     for (g, w) in &e.bekannt {
         paare.push(("bekannt".to_owned(), format!("{g}:{w}")));
     }
+    for (g, spanne) in &e.bereiche {
+        let b = protokoll::Bereichsangabe {
+            groesse: protokoll::GroesseName::neu(g),
+            von: spanne.as_ref().map(|s| s.0.clone()).unwrap_or_default(),
+            bis: spanne.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
+        };
+        paare.push((protokoll::BEREICH_SCHLUESSEL.to_owned(), b.als_wert()));
+    }
     for g in &e.gesucht {
         paare.push(("gesucht".to_owned(), g.clone()));
     }
@@ -121,8 +129,20 @@ pub(crate) fn entwurf_aus(
         beschreibung: Some(beschreibung.trim().to_owned()).filter(|b| !b.is_empty()),
         ..Frageentwurf::default()
     };
+    // Eine Größe über einem Bereich steht im Text nur unter `bereich`, ihr Wert in der
+    // Adresse ist der Arbeitswert der übrigen Werkzeuge.
+    e.bereiche = frage
+        .bereiche
+        .iter()
+        .map(|b| {
+            let spanne = (!b.von.trim().is_empty() || !b.bis.trim().is_empty())
+                .then(|| (punkt(&b.von), punkt(&b.bis)));
+            (b.groesse.to_string(), spanne)
+        })
+        .collect();
     for eintrag in &frage.groessen {
         match &eintrag.rolle {
+            Rolle::Bekannt(_) if frage.bereich(&eintrag.groesse).is_some() => {}
             Rolle::Bekannt(w) => e.bekannt.push((eintrag.groesse.to_string(), punkt(w))),
             Rolle::Gesucht => e.gesucht.push(eintrag.groesse.to_string()),
             Rolle::Frei => {}
