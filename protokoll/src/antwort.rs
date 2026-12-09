@@ -87,6 +87,10 @@ pub struct GroesseInfo {
     pub herkunft: Herkunft,
     /// Welche Werte die Größe annimmt.
     pub menge: crate::Wertemenge,
+    /// Ein Anschluss ihres Bausteins (`anschluss` statt `groesse`): am Rand jedes Teils
+    /// sichtbar.
+    #[serde(default)]
+    pub anschluss: bool,
 }
 
 /// Wertart einer Größe.
@@ -221,6 +225,10 @@ pub struct PunktWert {
     pub groesse: GroesseInfo,
     /// Ihr Wert.
     pub wert: f64,
+    /// `true`, wenn der Wert schon aus den übrigen Werten des Punkts folgt (Kern:
+    /// `Punktrolle::Folge`). Beim Übernehmen wird er nicht bekannt, sonst wäre die Frage
+    /// überbestimmt; als Startwert dient er weiter.
+    pub folge: bool,
 }
 
 /// Ein Punkt des Modells zur Vorbelegung.
@@ -228,8 +236,9 @@ pub struct PunktWert {
 pub struct PunktInfo {
     /// Name.
     pub name: PunktName,
-    /// Werte, höchstens [`crate::HOECHSTENS`].
-    pub werte: Liste<PunktWert>,
+    /// Alle Werte des Punkts: wer ihn übernimmt, braucht jeden (eine Kappung ließe die
+    /// Frage still unbestimmt).
+    pub werte: Vec<PunktWert>,
     /// Gewählte Zeilen von Auswahlen.
     pub wahlen: Vec<crate::Wahl>,
 }
@@ -541,6 +550,74 @@ pub struct Antwort {
     /// Zusatzblöcke der Frage, die nicht in die Antwort eingehen: Ungleichungen, die nicht
     /// als Nachweis genannt sind, und Gleichungen außerhalb des Ausschnitts.
     pub ungenutzte_zusatzbloecke: Vec<BlockName>,
+    /// Was an der Frage überzählig ist (ein Hinweis, die Antwort gilt trotzdem).
+    #[serde(default)]
+    pub ueberzaehlig: Ueberzaehlig,
+    /// Gewählte Nachweise, die sich mit der Frage nicht auswerten lassen, weil eine ihrer
+    /// Größen (meist die Grenze) keinen Wert hat. Die Antwort gilt ohne sie.
+    #[serde(default)]
+    pub nicht_auswertbar: Vec<NichtAuswertbar>,
+    /// Gesuchte Größen, die unbestimmt bleiben, während die übrigen beantwortet sind: je
+    /// Größe, was bekannt sein müsste.
+    #[serde(default)]
+    pub unbestimmt: Vec<crate::Fehlt>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
+}
+
+/// Ein gewählter Nachweis, der die Frage unbestimmt machte und darum weggelassen ist.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NichtAuswertbar {
+    /// Der Nachweis.
+    pub nachweis: BlockName,
+    /// Was ihm fehlt: je unbestimmter Größe die Vorschläge, was bekannt sein müsste.
+    pub fehlt: Vec<crate::Fehlt>,
+}
+
+/// Überzähliges an einer Frage: bekannte Größen ohne Wirkung und Stellen, an denen ein Block
+/// eine schon festliegende Größe ein zweites Mal festlegt.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Ueberzaehlig {
+    /// Bekannte Größen, die auf keine gesuchte Größe und keinen gewählten Nachweis wirken.
+    pub nicht_gebraucht: Vec<GroesseName>,
+    /// Überbestimmte Stellen außerhalb des Ausschnitts.
+    pub stellen: Vec<Ueberbestimmt>,
+}
+
+impl Ueberzaehlig {
+    /// Nichts ist überzählig.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.nicht_gebraucht.is_empty() && self.stellen.is_empty()
+    }
+}
+
+/// Eine überbestimmte Stelle: Ein Block legt eine Größe fest, die die Bekannten schon
+/// festlegen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ueberbestimmt {
+    /// Der Block.
+    pub block: Blockkennung,
+    /// Die beteiligten bekannten Größen.
+    pub bekannte: Vec<GroesseName>,
+    /// Ob die Werte zueinander passen.
+    pub stand: Widerspruchsstand,
+}
+
+/// Passen die Werte an einer überbestimmten Stelle zusammen?
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Widerspruchsstand {
+    /// Beide Seiten stimmen im Rahmen der Lösertoleranz.
+    Stimmt,
+    /// Die Seiten weichen ab: linke und rechte Seite, relative Abweichung.
+    Widerspricht {
+        /// Linke Seite.
+        links: f64,
+        /// Rechte Seite.
+        rechts: f64,
+        /// Relative Abweichung.
+        relativ: f64,
+    },
+    /// Lässt sich nicht beziffern (eine Größe folgt erst aus anderen Bekannten).
+    OhneZahl,
 }

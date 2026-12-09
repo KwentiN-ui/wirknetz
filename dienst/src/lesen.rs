@@ -34,9 +34,9 @@ impl Lesung {
 
 /// Die Texte des Modellordners für `nutze`, aus Sicht der gelesenen Datei: Pfade relativ
 /// zu ihrem Ordner.
-struct Ordnerquelle<'a> {
-    ordner: &'a str,
-    texte: &'a BTreeMap<&'a DateiPfad, &'a str>,
+pub(crate) struct Ordnerquelle<'a> {
+    pub(crate) ordner: &'a str,
+    pub(crate) texte: &'a BTreeMap<&'a DateiPfad, &'a str>,
 }
 
 impl Ordnerquelle<'_> {
@@ -78,7 +78,19 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
     let meldungen: Vec<Meldung> = gelesen
         .fehler
         .iter()
-        .map(|f| meldung(f, datei_von(f.stelle.datei.nummer())))
+        .map(|f| {
+            let mut m = meldung(f, datei_von(f.stelle.datei.nummer()));
+            if f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+                && let Some(hinweis) = text
+                    .lines()
+                    .nth(f.stelle.zeile.saturating_sub(1))
+                    .and_then(komma_hinweis)
+                && !m.satz.contains("Dezimalpunkt")
+            {
+                m.satz.push_str(&hinweis);
+            }
+            m
+        })
         .collect();
     let nutzt = gelesen
         .dateien
@@ -87,7 +99,26 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         .filter_map(|relativ| quelle.pfad(relativ))
         .collect();
     let erster = gelesen.fehler.first().map(lade_fehler);
-    let modell = gelesen.modell.filter(|_| meldungen.is_empty());
+    let mut meldungen = meldungen;
+    let gelesenes = gelesen.modell.as_ref();
+    meldungen.extend(gelesen.hinweise.iter().map(|h| {
+        Meldung {
+            datei: datei_von(h.stelle.datei.nummer()),
+            stelle: Textstelle {
+                zeile: h.stelle.zeile,
+                spalte: h.stelle.spalte,
+                laenge: h.stelle.laenge,
+            },
+            art: Meldungsart::Hinweis,
+            satz: gelesenes
+                .and_then(|m| bausatz(m, &h.ursache))
+                .unwrap_or_else(|| h.ursache.to_string()),
+            bau: bauhinweis(gelesenes, &h.ursache),
+        }
+    }));
+    let modell = gelesen
+        .modell
+        .filter(|_| meldungen.iter().all(|m| m.art == Meldungsart::Hinweis));
     Lesung {
         art: art(text),
         meldungen,
@@ -95,6 +126,39 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
         nutzt,
         modell,
     }
+}
+
+/// Steht in der Zeile eine Zahl mit Komma (`0,04`), ein Hinweis auf den Dezimalpunkt.
+fn komma_hinweis(zeile: &str) -> Option<String> {
+    let ohne_kommentar = zeile.split('#').next().unwrap_or_default();
+    // Text in Anführungszeichen (Beschreibungen) zählt nicht.
+    let mut in_text = false;
+    let zeichen: Vec<char> = ohne_kommentar
+        .chars()
+        .map(|c| {
+            if c == '"' {
+                in_text = !in_text;
+            }
+            if in_text { ' ' } else { c }
+        })
+        .collect();
+    let i = zeichen
+        .windows(3)
+        .position(|w| matches!(w, [a, ',', b] if a.is_ascii_digit() && b.is_ascii_digit()))?;
+    // Die ganze Zahl um das Komma herum.
+    let mut a = i;
+    while a > 0 && zeichen.get(a - 1).is_some_and(char::is_ascii_digit) {
+        a -= 1;
+    }
+    let mut e = i + 2;
+    while zeichen.get(e + 1).is_some_and(char::is_ascii_digit) {
+        e += 1;
+    }
+    let zahl: String = zeichen.get(a..=e)?.iter().collect();
+    Some(format!(
+        " Zahlen mit Dezimalpunkt schreiben: „{}“ statt „{zahl}“.",
+        zahl.replace(',', ".")
+    ))
 }
 
 /// Meldung eines Lesefehlers in der Datei `datei`.
@@ -111,6 +175,116 @@ fn meldung(f: &LeseFehler, datei: DateiPfad) -> Meldung {
             Fehlerart::Folge => Meldungsart::Folge,
         },
         satz: f.ursache.to_string(),
+        bau: None,
+    }
+}
+
+/// Ein Hinweis vom Bauen für die Oberfläche; `None` für andere Hinweise.
+/// Der Satz eines Hinweises vom Bauen, Beschreibung vor Formelzeichen (C3); eine
+/// Katalogspalte heißt Katalog, nicht Block (C2). `None`: den Satz des Kerns nehmen.
+fn bausatz(m: &wirknetz_kern::Modell, u: &wirknetz_kern::bild::Hinweisursache) -> Option<String> {
+    use wirknetz_kern::bild::Hinweisursache as H;
+    match u {
+        H::GroesseOhneVerwendung { groesse, baustein } => Some(format!(
+            "{} nennt kein Block und kein Teil; hier fehlt wohl noch ein Block",
+            wort(m, baustein.as_deref(), groesse)
+        )),
+        H::GroesseInEinemBlock {
+            groesse,
+            block,
+            baustein,
+        } => {
+            let w = wort(m, baustein.as_deref(), groesse);
+            Some(match katalog_von(m, baustein.as_deref(), block) {
+                Some(k) => format!(
+                    "{w} kommt nur aus dem Katalog {k} und steht sonst nirgends (Eingang oder Ergebnis)"
+                ),
+                None => format!(
+                    "{w} steht nur im Block „{block}“ und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+                ),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// „Kraft F“ oder nur „F“, wenn die Größe keine Beschreibung hat.
+fn wort(m: &wirknetz_kern::Modell, baustein: Option<&str>, groesse: &str) -> String {
+    let beschreibung = match baustein {
+        None => m
+            .groesse_id(groesse)
+            .and_then(|g| m.groesse(g))
+            .and_then(|g| g.beschreibung().map(ToOwned::to_owned)),
+        Some(b) => m
+            .baustein_id(b)
+            .and_then(|id| m.baustein(id))
+            .and_then(|b| {
+                let e = b.beschreibung();
+                e.groesse_id(groesse)
+                    .and_then(|g| e.groesse(g))
+                    .and_then(|g| g.beschreibung().map(ToOwned::to_owned))
+            }),
+    };
+    match beschreibung {
+        Some(t) if !t.trim().is_empty() => format!("{t} {groesse}"),
+        _ => groesse.to_owned(),
+    }
+}
+
+/// Der Katalog, wenn `block` (auf der Ebene `baustein`) eine Katalogspalte ist.
+fn katalog_von(m: &wirknetz_kern::Modell, baustein: Option<&str>, block: &str) -> Option<String> {
+    match baustein {
+        None => katalog_der_spalte(m, block),
+        Some(b) => m
+            .baustein_id(b)
+            .and_then(|id| m.baustein(id))
+            .and_then(|b| katalog_der_spalte(b.beschreibung(), block)),
+    }
+}
+
+/// Der Name des Katalogs, wenn `block` eine seiner Spalten ist.
+fn katalog_der_spalte<E: wirknetz_kern::Ebene>(
+    m: &wirknetz_kern::Modell<E>,
+    block: &str,
+) -> Option<String> {
+    m.bloecke().iter().find_map(|(_, b)| match b.inhalt() {
+        wirknetz_kern::Inhalt::Katalogspalte { auswahl, .. } if b.name() == block => {
+            m.auswahl(*auswahl).map(|a| a.name().to_owned())
+        }
+        _ => None,
+    })
+}
+
+fn bauhinweis(
+    m: Option<&wirknetz_kern::Modell>,
+    u: &wirknetz_kern::bild::Hinweisursache,
+) -> Option<protokoll::Bauhinweis> {
+    use protokoll::{Bauhinweis, Bauhinweisart};
+    use wirknetz_kern::bild::Hinweisursache as H;
+    match u {
+        H::GroesseOhneVerwendung { groesse, baustein } => Some(Bauhinweis {
+            element: format!("groesse:{groesse}"),
+            baustein: baustein.clone(),
+            art: Bauhinweisart::GroesseOhneVerwendung,
+        }),
+        H::GroesseInEinemBlock {
+            groesse,
+            block,
+            baustein,
+        } => Some(Bauhinweis {
+            element: format!("groesse:{groesse}"),
+            baustein: baustein.clone(),
+            art: Bauhinweisart::GroesseInEinemBlock {
+                block: block.clone(),
+                katalog: m.and_then(|m| katalog_von(m, baustein.as_deref(), block)),
+            },
+        }),
+        H::BausteinOhneVerwendung { baustein } => Some(Bauhinweis {
+            element: format!("baustein:{baustein}"),
+            baustein: None,
+            art: Bauhinweisart::BausteinOhneVerwendung,
+        }),
+        _ => None,
     }
 }
 
@@ -135,6 +309,9 @@ fn art(text: &str) -> Dateiart {
             | Elementart::Daten
             | Elementart::Unschaerfe
             | Elementart::Messung
+            | Elementart::Bild
+            | Elementart::Symbol
+            | Elementart::Frage
             | Elementart::Unbekannt => {
                 if s.baustein.is_none() {
                     return Dateiart::Modell;
@@ -146,5 +323,19 @@ fn art(text: &str) -> Dateiart {
         Dateiart::Bibliothek
     } else {
         Dateiart::Modell
+    }
+}
+
+#[cfg(test)]
+mod komma_tests {
+    use super::komma_hinweis;
+
+    #[test]
+    fn komma_in_zahl_aber_nicht_in_beschreibung() {
+        assert_eq!(
+            komma_hinweis("groesse b [m] waehlbar 0,04..0,2 \"Breite\"").as_deref(),
+            Some(" Zahlen mit Dezimalpunkt schreiben: „0.04“ statt „0,04“.")
+        );
+        assert_eq!(komma_hinweis("groesse b [m] \"Maß 1,5 fach\""), None);
     }
 }

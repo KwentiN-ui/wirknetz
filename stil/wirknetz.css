@@ -332,6 +332,7 @@ main:has(> .werkbank) { flex: 1; min-height: 0; display: flex; flex-direction: c
 .editor .cm-scroller { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 14px; }
 .editor .wn-eigen { text-decoration: underline wavy var(--fehler); text-decoration-skip-ink: none; }
 .editor .wn-folge { text-decoration: underline dotted #b26a00; text-decoration-skip-ink: none; }
+.editor .wn-hinweis-leer { text-decoration: underline dotted #6a8caf; text-decoration-skip-ink: none; }
 .wn-hinweis { padding: 0.2rem 0.45rem; font-size: 0.85rem; max-width: 28rem; }
 
 /* Meldungen */
@@ -351,7 +352,7 @@ main:has(> .werkbank) { flex: 1; min-height: 0; display: flex; flex-direction: c
 .reiter-inhalt { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .reiter-inhalt.verborgen { display: none; }
 button.reiter-knopf { cursor: pointer; }
-.ebene { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ebene { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ebene-kopf { font-size: 0.9rem; margin-bottom: 0.25rem; }
 .ebene-pfad { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem; }
 .pfad-glied { border: none; background: none; padding: 0; color: var(--akzent); text-decoration: underline; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
@@ -381,6 +382,39 @@ button.reiter-knopf { cursor: pointer; }
 .ebene-svg .knoten.nah rect, .ebene-svg .knoten.nah polygon, .ebene-svg .knoten.nah ellipse { stroke: #f5b041; stroke-width: 2; }
 .ebene-svg text.wert { font-size: 10px; fill: var(--akzent); font-weight: 600; }
 .ebene-svg text.beschreibung { font-size: 10px; fill: var(--leise); }
+/* Beschreibung vor Formelzeichen: das Zeichen klein unter der Beschreibung. */
+.ebene-svg text.zeichen { font-size: 10px; fill: var(--leise); font-family: ui-monospace, monospace; }
+/* Art einer Größe: wählbar grün, abzudecken violett und doppelt, unsicher orange gestrichelt,
+   was aus dem Modell folgt, dünn und grau. */
+.ebene-svg .knoten.art-waehlbar rect { stroke: #188038; stroke-width: 1.8; }
+.ebene-svg .knoten.art-abzudecken rect { stroke: #7b3fb5; stroke-width: 2.6; }
+.ebene-svg .knoten.art-unsicher rect { stroke: #e37400; stroke-width: 1.8; stroke-dasharray: 5 3; }
+.ebene-svg .knoten.art-folgt rect { stroke: #b0b5ba; }
+.ebene-svg .knoten.nachweis polygon, .ebene-svg .knoten.nachweis rect, .ebene-svg .knoten.nachweis ellipse { fill: #fff8e6; stroke: #c58a00; }
+/* Mit Frage: was nicht in ihr vorkommt, tritt zurück; ihre Verbindungen treten hervor. */
+.ebene-svg .knoten.abseits { opacity: 0.28; }
+.ebene-svg polyline.abseits { opacity: 0.25; }
+.ebene-svg polyline.in-frage { stroke: #5f6368; stroke-width: 1.8; }
+.ebene-svg .knoten.im-ausschnitt rect { fill: #f6f8fc; }
+/* Weit herausgezoomt: nur Kästen. */
+.ebene-svg.ohne-schrift text { display: none; }
+.ebene-karte { position: absolute; right: 8px; bottom: 8px; opacity: 0.75; background: rgba(255,255,255,0.92); border: 1px solid var(--linie); border-radius: 3px; cursor: crosshair; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
+.ebene-karte:hover { opacity: 1; }
+.ebene-karte .karte-kasten { fill: #9aa0a6; }
+.ebene-karte .karte-kasten.abseits { fill: #dadce0; }
+.ebene-karte .karte-sicht { fill: rgba(26,115,232,0.08); stroke: var(--akzent); stroke-width: 1.5; }
+.kaertchen { max-width: 300px; white-space: normal; text-align: left; }
+.kaertchen p { margin: 0.1rem 0; }
+.kaertchen .kaertchen-angaben { color: var(--leise); font-size: 0.8rem; }
+.kaertchen .kaertchen-wert { font-weight: 600; color: var(--akzent); }
+.kaertchen .kaertchen-liste { margin: 0.2rem 0; padding-left: 1rem; font-size: 0.85rem; }
+/* Rolle in der Frage und Wahl gehen der Art vor. */
+.ebene-svg .knoten.gesucht.groesse rect { fill: #e3ecfa; stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-svg .knoten.bekannt.groesse rect { fill: #eef1f4; }
+.ebene-svg .knoten.erfuellt.block rect, .ebene-svg .knoten.erfuellt.block polygon { fill: #e6f4ea; stroke: var(--steigt); stroke-width: 2; }
+.ebene-svg .knoten.verletzt.block rect, .ebene-svg .knoten.verletzt.block polygon { fill: #fde7ea; stroke: var(--senkt); stroke-width: 2; }
+.ebene-svg .knoten.nah.knoten rect, .ebene-svg .knoten.nah.knoten polygon, .ebene-svg .knoten.nah.knoten ellipse { stroke: #f5b041; stroke-width: 2; }
+.ebene-svg .knoten.gewaehlt.knoten rect, .ebene-svg .knoten.gewaehlt.knoten polygon, .ebene-svg .knoten.gewaehlt.knoten ellipse { stroke: #f29900; stroke-width: 3; }
 .ebene-zoom { position: absolute; right: 0.4rem; top: 0.4rem; display: flex; gap: 0.2rem; }
 .ebene-hinweis { position: absolute; z-index: 2; pointer-events: none; background: #fff; border: 1px solid var(--linie); border-radius: 3px; padding: 0.2rem 0.45rem; font-size: 0.85rem; max-width: 26rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); }
 .ebene-schalter { display: flex; gap: 1rem; font-size: 0.85rem; color: var(--leise); margin-top: 0.2rem; }
@@ -400,5 +434,554 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .reiter-inhalt.frage-bild { overflow: auto; }
 .reiter-inhalt.frage-bild .bild { max-height: none; }
 /* Bild der Frage auf die Breite der Spalte einpassen statt rechts abschneiden */
-.bild-gezoomt.eingepasst svg.blockbild { max-width: 100%; height: auto; }
+/* Eingepasst auf die Breite, aber nie unlesbar klein: darunter rollt das Feld. */
+/* Eingepasst: große Bilder in lesbarer Größe (dann scrollen), kleine wachsen bis auf das
+   1,6-fache, so weit Breite und Höhe des Felds reichen, und stehen in der Mitte. */
+.feld-inhalt:has(> .bild-gezoomt) { container-type: size; }
+.bild-gezoomt.eingepasst svg.blockbild {
+  max-width: none; height: auto; display: block; margin: 0 auto;
+  width: clamp(calc(var(--eigen) * 0.95), min(100cqw - 1rem, (100cqh - 5rem) * var(--eigen-b, 1) / var(--eigen-h, 1)), calc(var(--eigen) * 1.6));
+}
 .bild-zoom { position: sticky; top: 0; z-index: 1; display: flex; gap: 0.2rem; justify-content: flex-end; }
+
+/* Einstieg: neues Modell, leere Datei, Entwurf, Kurzreferenz */
+.start-neu { margin: 0.5rem 0 1rem; }
+.start-neu .neue-datei-knopf { background: var(--akzent); color: #fff; border-color: var(--akzent); padding: 0.3rem 1rem; }
+.code-kopf { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.code-kopf .referenz-knopf { margin-left: auto; }
+.referenz-knopf.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.code-rumpf { display: flex; flex: 1; min-height: 0; gap: 0.5rem; }
+.code-rumpf > .editor { flex: 1; min-width: 0; }
+.leer-hinweis, .entwurf-hinweis { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; background: #eef3fb; border: 1px solid var(--akzent); border-radius: 3px; }
+.leer-hinweis button.geruest, .leer-hinweis button.anlegen { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.kurzreferenz { flex: 0 0 22rem; overflow: auto; border: 1px solid var(--linie); padding: 0.3rem 0.6rem; font-size: 0.85rem; background: var(--flaeche); }
+.kurzreferenz summary { font-weight: 600; cursor: pointer; margin: 0.3rem 0; }
+.kurzreferenz ul { list-style: none; padding: 0; margin: 0; }
+.kurzreferenz li { margin: 0 0 0.6rem; }
+.kurzreferenz .ref-kopf { display: flex; justify-content: space-between; align-items: center; }
+.kurzreferenz p { margin: 0.1rem 0; color: var(--leise); }
+.kurzreferenz pre { margin: 0.1rem 0; padding: 0.2rem 0.4rem; background: #fff; border: 1px solid var(--linie); white-space: pre-wrap; font-size: 0.8rem; }
+.kurzreferenz .ref-einfuegen { font-size: 0.75rem; padding: 0 0.4rem; }
+
+/* Fragen-Werkbank: Ergebniskopf, Werkzeuge, Frage-Tabelle, Verlaufsstreifen */
+.ergebniskopf { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; padding: 0.35rem 0.5rem; margin-bottom: 0.35rem; border: 1px solid var(--linie); border-radius: 4px; background: #fff; min-height: 2.2rem; }
+.ergebniskopf.veraltet { opacity: 0.6; }
+.kopf-werte { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.kopf-wert { position: relative; display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.2rem 0.55rem; border: 1px solid var(--linie); border-radius: 4px; background: var(--flaeche); cursor: pointer; }
+.kopf-wert:hover { border-color: var(--akzent); }
+.kopf-wert.gewaehlt { border-color: var(--akzent); background: #e6eefb; box-shadow: inset 0 0 0 1px var(--akzent); }
+.kopf-zahl { font-weight: 600; font-variant-numeric: tabular-nums; }
+.kopf-nachbarn { font-size: 0.8rem; color: var(--leise); }
+/* Änderung beim Ziehen: schwebt über der Ecke, damit der Kopf nicht umbricht. */
+.kopf-aenderung { position: absolute; top: -0.65rem; right: -0.3rem; padding: 0 0.3rem; border-radius: 3px; background: var(--akzent); color: #fff; font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.kopf-bindet { padding: 0.2rem 0.55rem; border: 1px solid #e0b252; background: #fff6e0; border-radius: 4px; cursor: pointer; }
+.kopf-bindet.verletzt { border-color: var(--senkt); background: #fdecea; color: var(--senkt); }
+.kopf-bindet.gewaehlt { box-shadow: inset 0 0 0 1px currentColor; }
+.kopf-zustand { font-size: 0.85rem; color: var(--leise); }
+.kopf-zustand.fehler { color: var(--fehler); }
+/* „rechnet …“ darf den Kopf nicht umbrechen: sonst rutscht die Werkbank unter dem Zeiger
+   weg und eine laufende Schiebergeste bricht ab. */
+.kopf-zustand.rechnet { position: absolute; right: 0.5rem; bottom: 0.1rem; font-size: 0.75rem; background: #fff; padding: 0 0.25rem; pointer-events: none; }
+.kopf-auswahl { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-left: auto; }
+.chip { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.05rem 0.2rem 0.05rem 0.5rem; border-radius: 999px; background: #e6eefb; color: var(--akzent); font-size: 0.85rem; }
+.chip-weg { border: none; background: none; color: inherit; padding: 0 0.25rem; cursor: pointer; }
+.beschr { color: var(--text); }
+.zeichen { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; color: var(--leise); font-size: 0.9em; }
+.zeichen.allein { color: var(--text); }
+
+.reiter.klein .reiter-knopf { font-size: 0.85rem; padding: 0.1rem 0.5rem; }
+.werkzeug.verborgen { display: none; }
+.werkzeug-hilfe { font-size: 0.85rem; color: var(--leise); margin: 0.2rem 0 0.4rem; }
+
+/* Einfluss als Matrix: Eingänge mal Ausgänge */
+table.matrix { border-collapse: collapse; font-size: 0.9rem; width: 100%; }
+table.matrix th, table.matrix td { border-bottom: 1px solid #e3e5e8; padding: 0.2rem 0.35rem; vertical-align: middle; }
+table.matrix thead th { text-align: left; font-weight: 600; position: sticky; top: 0; background: #fff; }
+table.matrix td.eingang { text-align: left; font-weight: normal; cursor: pointer; max-width: 14rem; }
+table.matrix td.eingang:hover, table.matrix tr.gewaehlt th.eingang { color: var(--akzent); }
+table.matrix tr.gewaehlt { background: #f0f5fd; }
+.einfluss-zelle { cursor: pointer; white-space: nowrap; }
+.einfluss-zelle.offen { background: #e6eefb; }
+.einfluss-zelle .zahl { font-variant-numeric: tabular-nums; margin-left: 0.3rem; font-size: 0.85rem; }
+.mini { display: inline-flex; width: 4rem; height: 0.6rem; vertical-align: middle; background: var(--flaeche); border-radius: 2px; }
+.mini-links, .mini-rechts { flex: 1; display: flex; }
+.mini-links { justify-content: flex-end; border-right: 1px solid var(--leise); }
+.mini i { display: block; height: 100%; }
+.mini i.steigt { background: var(--steigt); }
+.mini i.senkt { background: var(--senkt); }
+.einfluss-detail td { background: var(--flaeche); font-size: 0.85rem; }
+
+/* Nachweise mit Auslastungsbalken (Grenze bei 1 = zwei Drittel der Breite) */
+.nachweis-zeile { border-bottom: 1px solid #e3e5e8; }
+.nachweis-zeile.gewaehlt { background: #f0f5fd; }
+.nachweis-kopf { display: flex; align-items: center; gap: 0.5rem; width: 100%; border: none; background: none; padding: 0.3rem 0.2rem; text-align: left; cursor: pointer; }
+.nachweis-name { flex: 0 1 auto; min-width: 7rem; max-width: 55%; }
+.auslastung { position: relative; flex: 1; height: 0.7rem; background: var(--flaeche); border-radius: 2px; }
+.auslastung i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--steigt); border-radius: 2px; }
+.nachweis-zeile.verletzt .auslastung i { background: var(--senkt); }
+.auslastung .grenzlinie { position: absolute; left: 66.7%; top: -2px; bottom: -2px; border-left: 2px solid var(--text); }
+.nachweis-kopf .zahl { flex: 0 0 4.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Frage als kompakte Tabelle */
+.frage-links { overflow: visible; }
+.frage-abschnitt { margin: 0.4rem 0; }
+.frage-abschnitt > summary { cursor: pointer; font-weight: 600; color: var(--leise); }
+table.gewaehlt { border-collapse: collapse; width: 100%; }
+table.gewaehlt th, table.gewaehlt td { padding: 0.2rem 0.3rem; border-bottom: 1px solid #e3e5e8; vertical-align: top; }
+table.gewaehlt tr.gewaehlt { background: #e6eefb; }
+table.gewaehlt tr.zeiger { background: #f0f5fd; }
+.groesse-zelle { cursor: pointer; max-width: 13rem; }
+.groesse-zelle .beschr { display: block; line-height: 1.2; }
+.groesse-zelle .zeichen { display: block; }
+.groesse-zelle:hover .beschr { color: var(--akzent); }
+select.rolle { font-size: 0.85rem; }
+.wert-zelle .wert-reihe { display: inline-flex; align-items: baseline; gap: 0.25rem; }
+.wert-zelle { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.3rem; }
+.wert-zelle input.wert { width: 5.5rem; }
+.wert-zelle .einheit { color: var(--leise); font-size: 0.85rem; }
+.wert-zelle .schieber-rahmen { display: block; flex: 1 1 100%; margin: 0; }
+.wert-zelle input.schieber { width: 100%; }
+button.weg { border: none; background: none; color: var(--leise); font-size: 1rem; cursor: pointer; padding: 0 0.3rem; }
+button.weg:hover { color: var(--senkt); }
+tr.zeile-optimierung td { border-bottom: 1px solid #e3e5e8; font-size: 0.85rem; }
+
+/* Verlauf: Streifen über gemeinsamer x-Achse */
+.streifen-feld.verlauf { border-left: none; padding-left: 0; margin: 0; }
+.streifen-feld .verlauf-kopf { margin: 0 0 0.2rem; }
+.streifen-gitter { display: flex; flex-direction: column; gap: 0.1rem; }
+.streifen { display: block; }
+.streifen-titel { margin: 0.1rem 0 0; font-size: 0.85rem; }
+.streifen .verlauf-bild { margin: 0; }
+.streifen svg.verlauf-svg { width: 100%; max-width: 900px; height: auto; display: block; }
+/* Im unteren Feld teilen sich die Streifen seine Höhe: die Breite folgt aus der Höhe, die
+   jeder Streifen bekommt, damit alle über derselben x-Achse sichtbar bleiben. */
+.feld.unten .feld-inhalt { container-type: size; }
+.feld.unten .streifen-gitter svg.verlauf-svg {
+  width: min(100%, 900px, max(260px, calc((100cqh - 2.4rem - var(--streifen, 1) * 1.3rem) * 560 / var(--einheiten, 195))));
+}
+.nicht-auswertbar { margin: 0.2rem 0; padding: 0.2rem 0.4rem; border-left: 3px solid var(--warnung, #c80); background: rgba(200, 136, 0, 0.07); font-size: 0.85rem; }
+.nicht-auswertbar p { margin: 0.1rem 0; }
+.verlauf-details > summary { cursor: pointer; color: var(--leise); font-size: 0.9rem; }
+.kopf-rahmen { position: relative; }
+.kopf-fehler { position: relative; flex: 1 1 16rem; min-width: 0; color: var(--fehler); font-size: 0.85rem; }
+.kopf-fehler-zeile { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.kopf-fehler-voll { display: none; position: absolute; left: 0; top: 100%; z-index: 30; min-width: 22rem; max-width: 40rem; background: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.18); border-radius: 4px; padding: 0.3rem; color: var(--text); }
+.kopf-fehler:hover .kopf-fehler-voll, .kopf-fehler:focus-within .kopf-fehler-voll { display: block; }
+.in-frage { color: var(--akzent); font-size: 0.85em; }
+.matrix-rahmen { overflow-x: auto; max-width: 100%;
+  /* Schatten am Rand, solange dort noch Spalten liegen: eine Zahl am Rand wirkt nie vollständig. */
+  background: linear-gradient(to left, #fff 30%, rgba(255,255,255,0)) right / 2rem 100% no-repeat local,
+              linear-gradient(to left, rgba(0,0,0,0.18), rgba(0,0,0,0)) right / 0.6rem 100% no-repeat scroll; }
+table.matrix td.eingang, table.matrix th.eingang-kopf { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 4.5rem; max-width: 9rem; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+table.matrix tr.gewaehlt td.eingang { background: #f0f5fd; }
+table.matrix thead th { min-width: 5.5rem; }
+.mini { width: 2.6rem; }
+.kopf-vorschlag { padding: 0.2rem 0.55rem; border: 1px solid var(--steigt); background: #e9f5ea; color: var(--steigt); border-radius: 4px; cursor: pointer; }
+.kopf-vorschlag.verborgen { display: none; }
+
+/* Bestes suchen: Knopf zeigt die laufende Suche. */
+button.bestes-suchen.laeuft { cursor: progress; background-image: linear-gradient(90deg, transparent 0%, rgba(43, 108, 176, 0.18) 50%, transparent 100%); background-size: 200% 100%; animation: suche-laeuft 1.2s linear infinite; }
+@keyframes suche-laeuft { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* Matrix schmal (G4): Balken als Linie unter der Zahl, Kopf der Ausgänge darf umbrechen. */
+table.matrix td.einfluss-zelle { white-space: nowrap; text-align: right; }
+table.matrix td.einfluss-zelle .zahl { display: block; }
+table.matrix td.einfluss-zelle .mini { display: flex; width: 100%; height: 3px; margin-top: 2px; }
+table.matrix thead th { min-width: 0; }
+table.matrix td.einfluss-zelle { padding-left: 0.2rem; padding-right: 0.25rem; }
+table.matrix th.ausgang { max-width: 8rem; white-space: normal; overflow-wrap: anywhere; hyphens: auto; vertical-align: bottom; font-size: 0.85rem; }
+
+/* Unbestimmte Frage: Vorschläge zum Aufnehmen als Knöpfe (H1). */
+p.fehlt { margin: 0.3rem 0; font-size: 0.85rem; color: var(--text); line-height: 1.8; }
+button.aufnehmen { font-size: 0.8rem; padding: 0.1rem 0.45rem; border: 1px solid var(--akzent); color: var(--akzent); background: #fff; border-radius: 3px; cursor: pointer; }
+button.aufnehmen:hover { background: #eef4fc; }
+.fehlt-hier { background: #fff6e5; border-left: 3px solid #e0a030; padding: 0.1rem 0.5rem; margin: 0.3rem 0; }
+
+/* Überzähliges (H2): Hinweis im Kopf, blasse Zeilen ohne Wirkung. */
+button.kopf-hinweis { font-size: 0.8rem; border-radius: 3px; padding: 0.1rem 0.45rem; cursor: pointer; border: 1px solid var(--leise); background: #fff; color: #666; }
+button.kopf-hinweis.widerspruch { border-color: var(--fehler); color: var(--fehler); background: #fdecee; font-weight: 600; }
+table.gewaehlt tr.ohne-wirkung td.groesse-zelle { opacity: 0.55; }
+table.gewaehlt tr.ohne-wirkung td.groesse-zelle::after { content: " · ohne Wirkung"; font-size: 0.75rem; color: #888; }
+ul.ueberzaehlig li.fehler { color: var(--fehler); }
+
+.schieber-rahmen.gesperrt { opacity: 0.35; }
+
+/* Finder (Strg+K) */
+.finder-knopf { margin-left: auto; display: inline-flex; gap: 0.4rem; align-items: center; padding: 0.2rem 0.6rem; border: 1px solid var(--linie); border-radius: 4px; background: #fff; color: var(--leise); cursor: pointer; min-width: 14rem; }
+.finder-knopf kbd { font-size: 0.75rem; border: 1px solid var(--linie); border-radius: 3px; padding: 0 0.25rem; background: var(--flaeche); }
+.finder-grund { position: fixed; inset: 0; z-index: 50; background: rgba(32,33,36,0.25); display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; }
+.finder { width: min(44rem, 92vw); max-height: 70vh; display: flex; flex-direction: column; background: #fff; border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 0.6rem; }
+.finder-eingabe { font-size: 1.05rem; padding: 0.45rem 0.6rem; border: 1px solid var(--akzent); border-radius: 4px; }
+.finder-liste { list-style: none; margin: 0.4rem 0 0; padding: 0; overflow-y: auto; }
+.finder-treffer { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0.4rem; border-radius: 4px; cursor: pointer; }
+.finder-treffer.markiert { background: #e8f0fe; }
+.finder-art { flex: 0 0 4.6rem; font-size: 0.75rem; color: var(--leise); text-transform: uppercase; letter-spacing: 0.03em; }
+.finder-titel { font-weight: 600; }
+.finder-zeichen { color: var(--leise); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
+.finder-ort { margin-left: auto; font-size: 0.8rem; color: var(--leise); white-space: nowrap; }
+.finder-code, .finder-aufnehmen { font-size: 0.75rem; padding: 0 0.35rem; }
+.finder-treffer:not(.markiert) .finder-code { visibility: hidden; }
+.finder-hilfe { margin: 0.4rem 0 0; font-size: 0.75rem; }
+.finder-grund.verborgen { display: none; }
+/* Revision 4: Bild groß, leere untere Zeile nur als Kopf. */
+.werkbank .feld.mitte { position: relative; }
+.bild-gross { position: absolute; top: 0.3rem; right: 0.6rem; z-index: 3; font-size: 0.8rem; padding: 0.1rem 0.5rem; background: var(--grund, #fff); border: 1px solid var(--linie); border-radius: 3px; cursor: pointer; color: var(--leise); }
+.bild-gross:hover, .bild-gross.aktiv { color: inherit; border-color: var(--akzent); }
+.feld.unten.leer .feld-inhalt { display: none; }
+.feld.unten.leer .feld-titel { font-weight: 400; font-style: italic; }
+.feld.unten.leer + * , .werkbank:has(.feld.unten.leer) .trenner.waagrecht { cursor: default; }
+.frage-karte { position: absolute; z-index: 4; max-width: 300px; background: #fff; border: 1px solid var(--akzent); border-radius: 4px; padding: 0.4rem 0.6rem; box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 0.85rem; }
+.frage-karte { max-height: calc(100% - 1rem); overflow: auto; width: 300px; box-sizing: border-box; }
+.frage-karte .karte-zu { position: absolute; top: 0.1rem; right: 0.2rem; border: none; background: none; cursor: pointer; font-size: 1rem; color: var(--leise); }
+.frage-karte .karte-wert { display: flex; gap: 0.3rem; align-items: center; margin-top: 0.3rem; }
+.frage-karte .karte-wert input { width: 7rem; }
+.frage-karte .karte-knoepfe { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.ebene-svg .knoten.teil.im-ausschnitt rect { stroke: var(--akzent); stroke-width: 2.5; }
+svg.blockbild g.groesse text.beschreibung { font-size: 9px; }
+svg.blockbild g.groesse text.zeichen { font-size: 8px; fill: var(--leise); font-family: ui-monospace, monospace; }
+svg.blockbild g.groesse text.wert { font-size: 9px; font-weight: 600; fill: var(--akzent); }
+/* Revision 5: Frage-Tabelle passt immer ins Feld; der Schieber nimmt den Rest der Wertspalte. */
+table.gewaehlt { table-layout: fixed; }
+table.gewaehlt thead th:nth-child(1) { width: 29%; }
+table.gewaehlt thead th:nth-child(2) { width: 5.5rem; }
+table.gewaehlt thead th:nth-child(4) { width: 1.4rem; }
+table.gewaehlt th, table.gewaehlt td { padding-left: 0.2rem; padding-right: 0.2rem; }
+table.gewaehlt td { overflow: hidden; }
+table.gewaehlt td.groesse-zelle { max-width: none; overflow-wrap: anywhere; }
+table.gewaehlt select.rolle { width: 100%; }
+.wert-zelle input.wert { width: auto; min-width: 3.6rem; flex: 1 1 4rem; max-width: 7rem; }
+.wert-zelle .wert-reihe { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.wert-zelle input.schieber { min-width: 0; }
+/* Werkzeugreiter brechen um, statt rechts abgeschnitten zu werden. */
+.reiter.werkzeug-reiter { flex-wrap: wrap; row-gap: 0.25rem; }
+.reiter.werkzeug-reiter .reiter-knopf { font-size: 0.9rem; padding: 0.15rem 0.55rem; }
+
+/* Revision 6 */
+.kopf-wert.unbestimmt { border-style: dashed; color: var(--leise); cursor: default; }
+.kopf-wert.unbestimmt .kopf-zahl { font-weight: 400; font-style: italic; }
+table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }
+.ebene-svg .knoten.zwischen text.wert { fill: var(--leise); font-weight: 400; }
+
+/* Scheibe 2: Bearbeiten im Bild. */
+.ebene-feld.bearbeitbar .ebene-svg .knoten.bearbeitbar { cursor: move; }
+.ebene-svg .knoten .anfasser { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; opacity: 0; cursor: crosshair; }
+.ebene-svg .knoten:hover .anfasser, .ebene-svg .knoten.gewaehlt .anfasser, .ebene-svg .knoten.markiert .anfasser { opacity: 1; }
+.ebene-svg .knoten .anfasser:hover { fill: var(--akzent); }
+.ebene-svg .knoten.markiert rect, .ebene-svg .knoten.markiert polygon, .ebene-svg .knoten.markiert ellipse { stroke: #f29900; stroke-width: 2.5; stroke-dasharray: 5 2; }
+.ebene-svg .gummi { stroke: var(--akzent); stroke-width: 2; stroke-dasharray: 6 3; pointer-events: none; }
+.ebene-svg .gummi-rahmen { fill: rgba(31,95,191,0.07); stroke: var(--akzent); stroke-dasharray: 4 3; pointer-events: none; }
+.ebene-werkzeug { position: absolute; left: 0.4rem; top: 0.4rem; display: flex; gap: 0.2rem; align-items: center; background: rgba(255,255,255,0.92); border: 1px solid var(--linie); border-radius: 3px; padding: 0.15rem; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+.ebene-werkzeug button { font-size: 0.85rem; padding: 0.1rem 0.45rem; }
+.ebene-werkzeug button:disabled { opacity: 0.4; }
+.ebene-werkzeug .trenner { width: 1px; align-self: stretch; background: var(--linie); margin: 0 0.15rem; }
+.ebene-werkzeug .werkzeug-stand { font-size: 0.8rem; color: var(--leise); visibility: hidden; min-width: 5.5em; }
+.ebene-werkzeug .werkzeug-stand.sichtbar { visibility: visible; }
+.ebene-nachricht { position: absolute; left: 50%; bottom: 1.4rem; transform: translateX(-50%); max-width: 80%; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.3rem 0.5rem; font-size: 0.85rem; box-shadow: 0 1px 3px rgba(0,0,0,0.15); z-index: 3; }
+.ebene-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.ebene-nachricht button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; }
+.ebene-tipp { position: absolute; left: 0.5rem; right: 160px; bottom: 0.2rem; margin: 0; font-size: 0.75rem; color: var(--leise); pointer-events: none; background: rgba(255,255,255,0.8); }
+.neue-groesse { position: absolute; z-index: 4; width: 250px; display: flex; flex-direction: column; gap: 0.3rem; background: #fff; border: 1px solid var(--akzent); border-radius: 4px; padding: 0.5rem; box-shadow: 0 2px 8px rgba(0,0,0,0.2); font-size: 0.85rem; }
+.neue-groesse label { display: flex; flex-direction: column; gap: 0.1rem; color: var(--leise); }
+.neue-groesse input, .neue-groesse select { font-size: 0.9rem; }
+.neue-groesse .zeile { display: flex; gap: 0.4rem; }
+.neue-groesse .zeile label { flex: 1; }
+.neue-groesse .zeile input { width: 100%; box-sizing: border-box; }
+.neue-groesse .knoepfe { display: flex; gap: 0.4rem; justify-content: flex-end; }
+.bearbeiten { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.8rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--linie); }
+.eigenschaft-feld { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.4rem; align-items: center; font-size: 0.9rem; }
+.eigenschaft-feld > span:first-child { color: var(--leise); }
+.eigenschaft-feld input, .eigenschaft-feld select { font-size: 0.9rem; min-width: 0; }
+.eigenschaft-feld.nachweis-neu { grid-template-columns: 6.5rem auto auto 1fr auto; }
+.eigenschaft-feld.formel { grid-template-columns: 6.5rem 1fr auto; }
+.name-feld { font-family: ui-monospace, monospace; }
+.bearbeiten .entfernen { align-self: flex-start; font-size: 0.8rem; color: var(--fehler); }
+.leiter { display: flex; gap: 0; margin: 0.2rem 0; }
+.leiter .stufe { flex: 1; font-size: 0.8rem; padding: 0.2rem 0.1rem; border: 1px solid var(--linie); background: #fff; cursor: pointer; }
+.leiter .stufe + .stufe { border-left: none; }
+.leiter .stufe.erreicht { background: #eef3fb; }
+.leiter .stufe.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.chip { display: inline-flex; align-items: center; gap: 0.2rem; border: 1px solid var(--linie); border-radius: 10px; padding: 0 0.4rem; background: var(--flaeche); font-family: ui-monospace, monospace; font-size: 0.85rem; cursor: default; }
+button.chip { cursor: pointer; }
+.chip button { border: none; background: none; cursor: pointer; padding: 0; color: var(--leise); }
+.waage { display: grid; grid-template-columns: 1fr 2px 1fr; gap: 0.4rem; align-items: start; }
+.waage .seite { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.6rem; }
+.waage .strich { align-self: stretch; background: var(--leise); }
+.erste-groesse .neue-groesse { position: static; box-shadow: none; }
+.leer-hinweis button[data-knopf=erste-groesse] { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.bausteine-der-datei { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.6rem; }
+.bausteine-der-datei .knoepfe { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.bausteine-der-datei button { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.eigenschaft-feld.formel { grid-template-columns: 1fr; }
+.eigenschaft-feld.formel input { width: 100%; box-sizing: border-box; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+.ebene-nachricht button.vorschlag { background: #fff; border: 1px solid currentColor; border-radius: 3px; padding: 0.05rem 0.4rem; white-space: nowrap; }
+.ebene-legende { min-height: 1.6rem; }
+.ebene-svg text.ohne-beschreibung { fill: #b9770e; font-weight: 700; font-size: 11px; }
+.ebene-svg polyline.kante.leuchtet { stroke: #1f6fd1; stroke-width: 3; opacity: 1; }
+.ebene-svg text.ohne-beschreibung { font-size: 15px; }
+
+/* Scheibe 3: Teile und Anschlüsse im Bild. */
+.ebene-svg .knoten.teil .platz .platz-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
+.ebene-svg .knoten.teil .platz.offen .platz-marke { fill: #fff; stroke: var(--akzent); stroke-width: 1.5; }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-marke { fill: #9aa0a6; stroke: var(--leise); stroke-width: 1.2; stroke-dasharray: 2 1.5; }
+.ebene-svg .knoten.teil .platz.gestrichelt.offen .platz-marke { fill: #fff; }
+.ebene-svg .knoten.teil .platz .platz-name { font-size: 10px; fill: var(--text, #222); }
+.ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--leise); font-style: italic; }
+.ebene-svg .knoten.groesse .anschluss-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
+.eigenschaften tr.gestrichelt td, .kaertchen-liste li.gestrichelt { color: var(--leise); font-style: italic; }
+.anschluss-schalter { flex-direction: row !important; align-items: center; gap: 0.4rem; }
+.teil-wahl-form { width: 280px; }
+.teil-wahl-form .baustein-liste { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.teil-wahl-form .baustein-liste button { width: 100%; text-align: left; display: flex; flex-direction: column; padding: 0.2rem 0.35rem; background: none; border: 1px solid transparent; border-radius: 3px; cursor: pointer; }
+.teil-wahl-form .baustein-liste button:hover, .teil-wahl-form .baustein-liste li:first-child button { border-color: var(--linie); background: var(--flaeche); }
+.teil-wahl-form .baustein-liste .rest { font-size: 0.75rem; }
+.teil-wahl-form .gleichnamig { flex-direction: row !important; align-items: center; color: var(--text, #222) !important; }
+.ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz { cursor: crosshair; }
+.ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz:hover .platz-marke { stroke: #f29900; stroke-width: 2.5; }
+.eigenschaften button.trennen, .plaetze button.trennen { border: none; background: none; color: var(--fehler); cursor: pointer; padding: 0 0.2rem; font-size: 0.9rem; }
+
+/* Scheibe 3: Vorschau vor Zusammenfassen und Auflösen */
+.ebene-vorschau { position: absolute; left: 50%; top: 3.2rem; transform: translateX(-50%); z-index: 6; max-width: 32rem; background: #fff; border: 1px solid #1f5fbf; border-radius: 6px; padding: 0.5rem 0.8rem; box-shadow: 0 2px 10px rgba(0,0,0,.18); font-size: 0.9rem; }
+.ebene-vorschau p { margin: 0.3rem 0; }
+.ebene-vorschau [data-knopf=vorschau-ja] { background: #1f5fbf; color: #fff; border: 1px solid #1f5fbf; border-radius: 3px; padding: 0.15rem 0.7rem; }
+
+/* Scheibe 3: Symbole */
+.ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche { fill: transparent; stroke: transparent; }
+.ebene-svg .knoten.teil .symbol .symbol-form { fill: none; stroke: #333; stroke-width: 1.5; }
+.ebene-svg .knoten.teil .symbol .symbol-form.linie { fill: none; }
+.ebene-svg .knoten.teil .symbol .symbol-form.gefuellt { fill: #d3d7dd; }
+.ebene-svg .knoten.teil.im-ausschnitt rect.symbol-flaeche { stroke: var(--akzent); }
+.ebene-svg .knoten.teil g.teil-oeffnen.mit-symbol rect.symbol-flaeche.mit-freien { stroke: #c4c8ce; stroke-dasharray: 3 3; stroke-width: 1; }
+.ebene-svg g.knoten.gewaehlt g.teil-oeffnen.mit-symbol rect.symbol-flaeche { stroke: var(--wahl, #f39c12); stroke-dasharray: 4 3; stroke-width: 1.5; }
+.symbol .symbol-form { fill: none; stroke: #333; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; pointer-events: all; }
+.symbol .symbol-form.linie { fill: none; }
+.symbol .symbol-form.gefuellt { fill: #d3d7dd; }
+.symbol .symbol-text { fill: #222; stroke: none; font-family: inherit; }
+.ebene-svg text.symbol-name { font-size: 11px; fill: #333; }
+.symbol-werkstatt { position: absolute; left: 50%; top: 5.2rem; transform: translateX(-50%); z-index: 7; background: #fff; border: 1px solid #1f5fbf; border-radius: 6px; padding: 0.4rem 0.6rem; box-shadow: 0 2px 12px rgba(0,0,0,.2); font-size: 0.85rem; outline: none; }
+.symbol-kopf { display: flex; justify-content: space-between; align-items: center; }
+.symbol-kopf button { border: none; background: none; cursor: pointer; font-size: 1rem; }
+.symbol-werkzeuge { display: flex; gap: 0.25rem; margin: 0.3rem 0; flex-wrap: wrap; }
+.symbol-werkzeuge button.aktiv, .symbol-anschluss button.aktiv, [data-werkzeug=symbol].aktiv { background: #1f5fbf; color: #fff; }
+.symbol-werkzeuge input { width: 9rem; }
+.symbol-mitte { display: flex; gap: 0.6rem; }
+.symbol-feld { width: 300px; height: 300px; background: #fafafa; border: 1px solid var(--linie); cursor: crosshair; touch-action: none; user-select: none; }
+.symbol-rahmen { fill: #fff; stroke: #bbb; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.symbol-achse { stroke: #e3e3e3; vector-effect: non-scaling-stroke; }
+.symbol-wahl .symbol-form, .symbol-wahl .symbol-text { fill: none; stroke: #f39c12; stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
+.symbol-platz { fill: #1f5fbf; stroke: #fff; cursor: move; }
+.symbol-platz.vorschau { fill: none; stroke: #1f5fbf; stroke-dasharray: 2 2; }
+.symbol-platz-name { font-size: 9px; fill: #1f5fbf; pointer-events: none; }
+.symbol-seite { width: 12rem; }
+.symbol-anschluss { margin: 0.15rem 0; }
+.symbol-anschluss button.gesetzt { border-color: #1f5fbf; }
+.symbol-tipp { margin: 0.3rem 0 0; max-width: 32rem; }
+.symbol-vorschau { display: block; margin: 0 0 0.4rem; background: #fff; border: 1px solid var(--linie); }
+.symbol-vorschau .symbol-form { stroke-width: 1.5; }
+.symbol-knoepfe { display: flex; gap: 0.2rem; flex-wrap: wrap; margin: 0.3rem 0; }
+.symbol-form-wahl { margin-top: 0.4rem; }
+/* R7: Werte an den Plätzen eines Teils in einer Frage. */
+.ebene-svg .knoten.teil .platz .platz-wert { font-size: 10px; font-weight: 600; fill: var(--akzent); pointer-events: none; }
+.ebene-svg .knoten.teil .platz .platz-wert.zwischen { fill: var(--leise); font-weight: 400; }
+.ebene-svg .knoten.teil .platz .platz-wert.verletzt { fill: #b3261e; }
+/* Werkstatt: Griffe der gewählten Form und der laufende Zug (Linie, Vieleck). */
+.symbol-feld .symbol-griff { fill: #fff; stroke: #1f5fbf; stroke-width: 1.5; cursor: nwse-resize; }
+.symbol-feld .symbol-rahmenwahl { fill: rgba(31, 95, 191, 0.06); stroke: #1f5fbf; stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
+.symbol-feld .symbol-form.zug { stroke-dasharray: 4 3; fill: none; }
+.symbol-feld .zug-punkt { fill: #1f5fbf; pointer-events: none; }
+/* U4: Marke am Teil, dessen Baustein Nachweise enthält. */
+.ebene-svg .knoten.teil .teil-nachweise { font-size: 9px; fill: #8a5a00; font-weight: 600; }
+.ebene-svg .knoten.teil .teil-nachweise.in-frage { fill: #1e7a3c; }
+.ebene-svg .knoten.teil .teil-nachweise.verletzt { fill: #c0392b; }
+
+/* Gitter der Punkte (Scheibe 4) */
+.gitter { display: flex; flex-direction: column; gap: 0.4rem; height: 100%; min-height: 0; outline: none; }
+.gitter-werkzeuge { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.gitter-filter { flex: 1 1 14rem; min-width: 10rem; }
+.gitter-nachricht { margin: 0; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.2rem 0.5rem; font-size: 0.85rem; }
+.gitter-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.gitter-nachricht button { border: none; background: none; cursor: pointer; }
+.gitter-rahmen { overflow: auto; flex: 1 1 auto; min-height: 0; border: 1px solid #ddd; }
+.gitter-tabelle { border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
+.gitter-tabelle thead th { position: sticky; top: 0; background: #f7f7f7; z-index: 2; border-bottom: 1px solid #ccc; padding: 0.2rem 0.4rem; text-align: left; vertical-align: bottom; }
+.gitter-tabelle th.gitter-ecke, .gitter-tabelle th.gitter-groesse { position: sticky; left: 0; background: #fff; z-index: 1; }
+.gitter-tabelle thead th.gitter-ecke { z-index: 3; background: #f7f7f7; }
+.gitter-groesse { text-align: left; font-weight: normal; padding: 0.1rem 0.5rem 0.1rem 0.3rem; max-width: 22rem; cursor: pointer; border-right: 1px solid #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gitter-zeile:hover .gitter-groesse { background: #f1f6fe; }
+.gitter-zeile.gewaehlt .gitter-groesse { background: #e3edfc; box-shadow: inset 3px 0 0 var(--akzent, #1f5fbf); }
+.gitter-zeichen { color: var(--leise, #666); }
+.gitter-einheit { color: var(--leise, #666); font-size: 0.8rem; }
+.gitter-gruppe th { text-align: left; background: #fafafa; color: var(--leise, #666); font-weight: 600; padding: 0.3rem 0.3rem 0.1rem; border-top: 1px solid #e5e5e5; position: sticky; left: 0; }
+.gitter-punkt { min-width: 7.5rem; }
+.gitter-punktname { font-weight: 600; display: block; }
+.gitter-punktknoepfe { display: flex; flex-wrap: wrap; gap: 0.15rem; font-weight: normal; }
+.gitter-punktknoepfe button { font-size: 0.7rem; padding: 0 0.25rem; }
+.gitter-umbenennen { width: 7rem; }
+.gitter-zelle { padding: 0; border-bottom: 1px solid #f0f0f0; }
+.gitter-wert, .gitter-wahl { width: 7.5rem; box-sizing: border-box; border: 1px solid transparent; background: transparent; padding: 0.15rem 0.3rem; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.gitter-wahl { text-align: left; }
+.gitter-wert:hover, .gitter-wahl:hover { border-color: #ddd; }
+.gitter-wert:focus, .gitter-wahl:focus { border-color: var(--akzent, #1f5fbf); background: #fff; outline: none; }
+.gitter-wert.ausserhalb { color: var(--fehler, #b3261e); background: #fdecee; }
+/* Scheibe 5, G7: Werte, die im Punkt aus dem Modell folgen, leicht abgesetzt; Widerspruch ruhig daneben. */
+.gitter-wert.folge { color: #5f6b78; font-style: italic; }
+tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
+.gitter-wert.widerspricht { text-decoration: underline wavy #c77700; text-underline-offset: 3px; }
+.gitter-modellwert { display: block; font-size: 0.72rem; color: #8a5a00; text-align: right; padding-right: 0.3rem; white-space: nowrap; }
+.frage-einstieg li button { text-align: left; }
+.gitter-weitere input { width: 14rem; }
+.gitter .verborgen, .gitter-tabelle tr.verborgen { display: none; }
+.als-punkt { display: inline-flex; align-items: center; }
+.als-punkt-feld { display: inline-flex; gap: 0.25rem; align-items: center; font-size: 0.85rem; }
+.als-punkt-feld input { width: 9rem; }
+.als-punkt-rueckfrage { color: var(--fehler, #b3261e); }
+
+/* Gespeicherte Fragen (Scheibe 4, Teil C) */
+.baum-frage .baum-zeile a { flex-shrink: 0; }
+.baum-frage.nicht-stellbar .baum-zeile a { color: var(--fehler); }
+.baum-frage .baum-knoepfe { margin-left: auto; display: none; gap: 0.2rem; }
+.baum-frage:hover .baum-knoepfe, .baum-frage:focus-within .baum-knoepfe { display: inline-flex; }
+.baum-frage .baum-knoepfe button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; color: #666; }
+.baum-umbenennen { font: inherit; width: 10rem; }
+.marke { color: var(--fehler); }
+.gespeichert { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.5rem; }
+.gespeichert:empty { display: none; }
+.gespeichert-offen { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; font-size: 0.9rem; padding: 0.25rem 0.4rem; background: #f6f7f9; border-radius: 3px; }
+.gespeichert-offen.nicht-stellbar { background: #fdf3f4; }
+.gespeichert-offen .geaendert { color: #8a5a00; background: #fff4d6; border-radius: 3px; padding: 0 0.35rem; font-size: 0.8rem; }
+.gespeichert-offen button, .frage-speichern-form button, .frage-speichern, .frage-hindernisse button.korrektur { font-size: 0.8rem; }
+.frage-speichern { align-self: flex-start; }
+.frage-speichern-form { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.frage-speichern-form input[data-frage-name] { width: 9rem; }
+.frage-speichern-form input[data-frage-beschreibung] { flex: 1 1 12rem; min-width: 8rem; }
+.frage-speichern-form .rueckfrage { font-size: 0.85rem; color: #8a5a00; }
+.frage-hindernisse { flex-basis: 100%; font-size: 0.85rem; }
+.frage-hindernisse p { margin: 0 0 0.2rem; }
+.frage-hindernisse ul { margin: 0; padding-left: 1.1rem; }
+.frage-hindernisse button.korrektur { margin-left: 0.4rem; }
+.frage-einstieg { border: 1px solid #dde3ea; border-radius: 4px; padding: 0.4rem 0.6rem; }
+.frage-einstieg .einstieg-titel { margin: 0 0 0.3rem; font-weight: 600; }
+.frage-einstieg ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.frage-einstieg li.nicht-stellbar button { color: var(--fehler); }
+.frage-einstieg p.rest { margin: 0.3rem 0 0; font-size: 0.85rem; }
+.gespeichert-nachricht { margin: 0; display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.2rem 0.5rem; font-size: 0.85rem; }
+.gespeichert-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.gespeichert-nachricht button { border: none; background: none; cursor: pointer; }
+.gitter-werkzeuge .werkzeug-stand { font-size: 0.8rem; color: var(--leise); visibility: hidden; min-width: 5.5em; }
+.gitter-werkzeuge .werkzeug-stand.sichtbar { visibility: visible; }
+
+/* Kataloge im Gitter (Scheibe 4, Teil D) */
+.gitter-katalog { margin-top: 1rem; }
+.gitter-katalog h3 { font-size: 0.95rem; margin: 0 0 0.3rem; }
+.gitter-katalog h3 .rest { font-weight: normal; font-size: 0.8rem; }
+.gitter-katalog-wert { text-align: right; font-variant-numeric: tabular-nums; padding: 0.1rem 0.5rem; }
+.gitter-katalog-spalte { text-align: right; font-weight: normal; }
+.gitter-katalog tr.gewaehlt th, .gitter-katalog tr.gewaehlt td { background: #e8f0fc; }
+.gitter-katalog button.leise { font-size: 0.75rem; }
+/* Runde 25: ein Rollbereich für Punkte und Kataloge; Kataloge einklappbar */
+.gitter-inhalt { overflow: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.gitter-inhalt .gitter-rahmen { overflow: visible; flex: none; align-self: flex-start; }
+.gitter-katalog summary { cursor: pointer; list-style-position: inside; }
+.gitter-katalog summary h3 { display: inline; }
+.gitter-katalog button.leise { white-space: nowrap; }
+/* Scheibe 5, P5: Ergebnis der Frage je Katalogzeile. */
+.gitter-katalog th.katalog-ergebnis, .gitter-katalog td.katalog-ergebnis { background: #f6f8fb; }
+.gitter-katalog td.katalog-ergebnis.verletzt { color: var(--fehler, #b3261e); background: #fdecee; font-weight: 600; }
+.gitter-katalog td.katalog-ergebnis.ohne { color: #999; }
+.gitter-katalog table.veraltet td.katalog-ergebnis { color: #aaa; }
+.gitter-katalog .katalog-rechnet { visibility: hidden; }
+.gitter-katalog .katalog-rechnet.sichtbar { visibility: visible; }
+/* Scheibe 5, Teil B: Kataloge im Gitter bearbeiten. */
+.gitter-katalog td.gitter-katalog-wert .gitter-wert { width: 6rem; }
+.gitter-katalog-knoepfe { white-space: nowrap; }
+.gitter-katalog th .entfernen { margin-left: 0.2rem; }
+.katalog-fuss { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0 0.2rem; }
+.katalog-neue-spalte { width: 11rem; }
+.katalog-rueckfrage { flex-basis: 100%; margin: 0.2rem 0; padding: 0.3rem 0.5rem; background: #fff8e5; border: 1px solid #f0d9a0; border-radius: 3px; }
+.katalog-rueckfrage.fehler { background: #fdecee; border-color: #f2b8bd; }
+.katalog-neu { margin: 0.8rem 0 0.4rem; }
+.katalog-neu form { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.katalog-neu input[data-katalog-neu-spalten] { width: 22rem; }
+.gitter-katalog tr.haelt th.gitter-katalog-name { box-shadow: inset 3px 0 0 #2e7d32; }
+.gitter-katalog tr.haelt th.gitter-katalog-name code::after { content: " ✓"; color: #2e7d32; }
+.gitter-katalog .katalog-ohne-ergebnis { font-weight: normal; font-size: 0.8rem; color: #8a5a00; }
+
+/* Scheibe 5 Teil C: Hinweise vom Bauen. */
+.ebene-svg .knoten.groesse.ohne-verwendung > rect { stroke-dasharray: 4 3; stroke: #c9a063; }
+.bauhinweise { margin-top: 0.4rem; color: var(--leise); }
+.bauhinweise > summary { cursor: pointer; font-size: 0.9em; }
+.bauhinweise ul.meldungen li.leise { opacity: 0.7; }
+.bauhinweise .bau-angebot { margin-left: 0.5rem; font-size: 0.85em; }
+.bau-satz { color: var(--leise); font-size: 0.9em; margin: 0.3rem 0; }
+.bau-satz button { margin-left: 0.4rem; font-size: 0.9em; }
+.bilanz { color: var(--leise); font-size: 0.9em; }
+.gitter-katalog th.gitter-katalog-name { white-space: nowrap; }
+.bauhinweise.nur-leise > summary { opacity: 0.75; }
+
+/* Auslastung am Nachweis und am Teil im Bild (wie im Werkzeug Nachweise) */
+.ebene-svg g.knoten.knoten g.auslastung-balken rect.grund { fill: #eef0f3; stroke: #c9ced6; stroke-width: 0.5; }
+.ebene-svg g.knoten.knoten g.auslastung-balken rect.fuellung { fill: var(--steigt); stroke: none; }
+.ebene-svg g.knoten.knoten g.auslastung-balken.verletzt rect.fuellung { fill: var(--senkt); }
+.ebene-svg g.knoten.knoten g.auslastung-balken line.grenze { stroke: #222; stroke-width: 1.2; }
+.ebene-svg .knoten.erfuellt text.wert { fill: var(--steigt); }
+.ebene-svg .knoten.verletzt text.wert { fill: var(--senkt); }
+.legende-balken { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.8rem; color: var(--leise); margin-left: 0.6rem; }
+.gitter-tabelle th.sortierbar { cursor: pointer; user-select: none; }
+.gitter-tabelle th.sortierbar:hover { background: #eef2f8; }
+.gitter-tabelle th .sortiert { color: var(--akzent); font-size: 0.8em; }
+
+/* Unschärfe der Antwort (Scheibe 6, Teil B) */
+.kopf-band { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; color: var(--leise); margin-left: 0.3rem; }
+.kopf-band.veraltet { opacity: 0.45; }
+.kopf-band .band-strich .strich { stroke: #9aa7b8; stroke-width: 3; stroke-linecap: round; }
+.kopf-band .band-strich .marke { stroke: var(--akzent); stroke-width: 2; }
+.kopf-band.unsicher .band-strich .strich { stroke-dasharray: 3 2; }
+.auslastung em.band { position: absolute; top: 0; bottom: 0; background: var(--steigt); opacity: 0.3; border-radius: 2px; }
+.auslastung em.band.veraltet { opacity: 0.12; }
+.nachweis-zeile.verletzt .auslastung em.band { background: var(--senkt); }
+.nachweis-band { margin: 0 0.3rem 0.3rem; font-size: 0.85rem; color: var(--leise); }
+.nachweis-band.nur-am-wert { color: #8a5a00; }
+.nachweis-band.nur-am-wert b { font-weight: 600; }
+.nachweis-band button.link { background: none; border: none; padding: 0; color: #8a5a00; text-decoration: underline dotted; cursor: pointer; font: inherit; text-align: left; }
+.nachweis-zeile.nur-am-wert .auslastung i { background: #d99a00; }
+.unschaerfe-ohne-bereich { font-size: 0.8rem; margin: 0.1rem 0; }
+.matrix th.anteil { font-size: 0.8rem; max-width: 9rem; }
+.matrix td.anteil { min-width: 4.5rem; }
+.mini i.anteil { background: #8a5a00; }
+.verlauf-svg polygon.schlauch { fill: var(--akzent); fill-opacity: 0.22; stroke: var(--akzent); stroke-opacity: 0.85; stroke-width: 1.2; stroke-dasharray: 4 2; }
+.verlauf-svg polygon.schlauch.veraltet { fill-opacity: 0.06; stroke-opacity: 0.15; }
+.schlauch-schalter { font-size: 0.8rem; padding: 0 0.4rem; border: 1px solid var(--rand, #c9ced6); background: #fff; border-radius: 3px; cursor: pointer; }
+.schlauch-schalter.an { background: var(--akzent); border-color: var(--akzent); color: #fff; font-weight: 600; }
+.schlauch-schalter.an::before { content: "✓ "; }
+.schlauch-breite { font-size: 0.8rem; }
+td.anteil.leer { color: #b8bec8; text-align: center; }
+/* Frage über einen Bereich (Teil C) */
+.ueber-bereich { display: inline-flex; flex-wrap: wrap; gap: 0.2rem; align-items: baseline; margin-bottom: 0.15rem; }
+.ueber-bereich input { width: 6rem; }
+.ueber-bereich .arbeitswert { font-size: 0.75rem; flex-basis: 100%; }
+.bereich-kopf { font-size: 0.85rem; margin: 0.2rem 0; }
+.bereich-kopf p { margin: 0.1rem 0; }
+.bereich-urteil { font-size: 0.95rem; }
+select.rolle { min-width: 7.5rem; }
+
+.bereich-kopf.veraltet, .kopf-von-bis.veraltet, .nachweis-bereich.veraltet { opacity: 0.5; }
+.bereich-schlechteste { color: #2d6a2d; }
+.bereich-schlechteste.verletzt { color: #b3261e; font-weight: 600; }
+.kopf-von-bis { display: block; font-size: 0.75rem; color: #3d5a80; }
+.kopf-von-bis.unsicher { font-style: italic; }
+.nachweis-bereich { font-size: 0.8rem; margin: 0.1rem 0 0.3rem 0.4rem; color: #2d6a2d; }
+.nachweis-bereich.verletzt { color: #b3261e; }
+.verlauf-svg rect.bereich-flaeche { fill: #3d5a80; fill-opacity: 0.08; stroke: #3d5a80; stroke-opacity: 0.4; stroke-dasharray: 3 3; }
+.verlauf-svg line.bereich-marke { stroke: #b3261e; stroke-width: 1.5; stroke-dasharray: 5 3; }
+.nachweis-kopf .zahl { flex-basis: auto; min-width: 4.5rem; white-space: nowrap; }
+.nachweis-bis { color: #8a5a00; font-size: 0.85em; }
+.kopf-an-stelle { font-size: 0.8rem; color: #8a5a00; border: 1px dashed #d99a00; border-radius: 3px; padding: 0.1rem 0.4rem; }
+.ebene-svg g.knoten.knoten g.auslastung-band rect.band { fill: #d99a00; fill-opacity: 0.45; stroke: none; }
+.ebene-svg g.knoten.knoten.nur-am-wert rect, .ebene-svg g.knoten.knoten.nur-am-wert polygon { fill: #fff4dc; stroke: #d99a00; }
+.ebene-svg g.knoten.knoten.nur-am-wert g.auslastung-balken rect.fuellung { fill: #d99a00; }
+.ebene-svg g.knoten.knoten.nur-am-wert g.auslastung-balken rect.grund { fill: #eef0f3; stroke: #c9ced6; }
+.ebene-svg .knoten.nur-am-wert text.wert { fill: #8a5a00; }
+/* Hält im Bereich nicht: schlägt "nur am Wert" (R1), darum zuletzt und spezifischer. */
+.ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt rect, .ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt polygon { fill: #fdecea; stroke: #b3261e; }
+.ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt g.auslastung-balken rect.fuellung { fill: #b3261e; }
+.ebene-svg g.knoten.bereich-verletzt.bereich-verletzt text.wert { fill: #b3261e; }

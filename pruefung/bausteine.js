@@ -6,6 +6,7 @@
 //   wirknetz-server --adresse 127.0.0.1:3001 --modelle pruefung/modelle &
 //   node pruefung/bausteine.js http://127.0.0.1:3000 http://127.0.0.1:3001
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber, abschnitt } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const basis2 = process.argv[3] || 'http://127.0.0.1:3001';
@@ -23,20 +24,14 @@ const PAAR_S2 = `${basis2}/modell/getriebe_paar?${mitP(`${STUFE1}&${AUSSEN}&${s2
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const abfrage = p => new URL(p.url()).searchParams;
-async function ruhig(p) {
-  await p.waitForTimeout(300);
-  await p.waitForLoadState('networkidle');
-  await p.waitForTimeout(200);
-}
 async function treffer(p, text, name) {
   await p.locator('input[type=search]').nth(0).fill(text);
   await p.locator('ul.treffer button', { hasText: new RegExp(`^${name.replace(/\./g, '\\.')} \\[`) }).first().click();
 }
 const teilAuf = (p, pfad) => p.click(`svg g[aria-label="Teil ${pfad} aufklappen"]`);
-const teilZu = (p, pfad) => p.click(`svg g[aria-label="Teil ${pfad} zuklappen"]`);
+// Der Kopf eines Rahmens ist im eingepassten Bild winzig; das Ereignis direkt senden.
+const teilZu = (p, pfad) => p.locator(`svg g[aria-label="Teil ${pfad} zuklappen"]`).dispatchEvent('click');
 const rahmen = p => p.locator('svg g.rahmen').count();
 
 // [Name, Folge, erwarteter Text im Antwortbereich, Startadresse]
@@ -44,6 +39,7 @@ const FOLGEN = [
   ['Kette: Punkt übernehmen, s2-Werte eintragen, s2.sigH1 suchen und fragen', async p => {
     await p.click('text=Punkt übernehmen: AP2_Stufe1');
     // Ein Klick auf s2 in der Übersicht setzt die Suche auf das Teil.
+    await abschnitt(p, 'Teile');
     await p.click('button.teil-wahl:text-is("s2")');
     if (await p.inputValue('input[type=search] >> nth=0') !== 's2.') throw new Error('Suche nicht auf s2 gesetzt');
     for (const [n, w] of Object.entries(S2)) {
@@ -52,11 +48,11 @@ const FOLGEN = [
       await p.fill(`input[aria-label="Wert von s2.${n}"]`, w);
     }
     await treffer(p, 'sigH1', 's2.sigH1');
-    await p.click('button.fragen'); await ruhig(p);
+    await p.waitForTimeout(600); await ruhig(p);
     if (!abfrage(p).getAll('gesucht').includes('s2.sigH1')) throw new Error('gesucht fehlt: ' + p.url());
     // Pfad abgesetzt in Frage und Antwort.
-    if (await p.locator('table.gewaehlt td.name .pfad', { hasText: 's2.' }).count() < 9) throw new Error('Pfad in der Frage fehlt');
-    if (await p.locator('p.ergebnis .pfad:text-is("s2.")').count() !== 1) throw new Error('Pfad im Ergebnis fehlt');
+    if (await p.locator('td.groesse-zelle .pfad', { hasText: 's2.' }).count() < 9) throw new Error('Pfad in der Frage fehlt');
+    if (await p.locator('.ergebniskopf .pfad:text-is("s2.")').count() !== 1) throw new Error('Pfad im Ergebnis fehlt');
   }, /s2\.sigH1 = \d+/, KETTE],
   ['Kette: s1 im Blockbild aufklappen, neu laden, zurück', async p => {
     if (await p.locator('svg g.teil').count() !== 2) throw new Error('zwei Kästen erwartet');
@@ -69,7 +65,7 @@ const FOLGEN = [
     await p.goBack(); await ruhig(p);
     if (abfrage(p).getAll('offen').length) throw new Error('zurück lässt s1 offen: ' + p.url());
     if (await rahmen(p) !== 0 || await p.locator('svg g.teil').count() !== 2) throw new Error('zurück zeigt nicht beide Kästen');
-  }, /s2\.sigH1 = /, KETTE_S2],
+  }, /s2\.sigH1 = /, `${KETTE_S2}&ansicht=frage`],
   ['Kette: Suche über Teile und gleichgesetzte Namen', async p => {
     await p.locator('input[type=search]').nth(0).fill('sigH1'); await ruhig(p);
     const liste = await p.locator('ul.treffer').innerText();
@@ -80,7 +76,7 @@ const FOLGEN = [
     if (!/^alpha \[1\]/m.test(alpha)) throw new Error('s1.alpha findet alpha nicht: ' + alpha);
   }, /Noch keine Frage/, KETTE],
   ['Kette: Verlauf über s2.a, Schieber an s2.bw, Zusatzblock mit Pfadnamen', async p => {
-    await p.click('section.bereich >> nth=1 >> td.name a:has-text("s2.a")'); await ruhig(p);
+    await verlaufUeber(p, 's2.a');
     if (abfrage(p).get('verlauf') !== 's2.sigH1:s2.a') throw new Error('Verlauf fehlt: ' + p.url());
     if (await p.locator('svg.verlauf-svg').count() !== 1) throw new Error('kein Verlaufsbild');
     const regler = p.locator('input[aria-label="s2.bw stufenlos verstellen"]');
@@ -91,11 +87,12 @@ const FOLGEN = [
     await p.mouse.up(); await ruhig(p);
     const bw = Number((abfrage(p).getAll('bekannt').find(b => b.startsWith('s2.bw:')) || '').split(':')[1]);
     if (!(bw > 0.045)) throw new Error('s2.bw nicht verstellt: ' + bw);
+    await abschnitt(p, 'Zusatzblöcke');
     await p.fill('textarea.zusatz', 'Probe: s2.sigH1 <= 900');
     await p.click('button:text-is("Hinzufügen")');
     await p.locator('ul.zusatzbloecke li', { hasText: 'Probe' }).locator('input[type=checkbox]').check();
-    await p.click('button.fragen'); await ruhig(p);
-    if (!/Probe[\s\S]*Auslastung/.test(await antwortText(p))) throw new Error('Zusatzblock nicht bewertet');
+    await p.waitForTimeout(600); await ruhig(p);
+    if (!/Probe \d+ %/.test(await antwortText(p))) throw new Error('Zusatzblock nicht bewertet');
   }, /s2\.sigH1 = /, KETTE_S2],
   ['Paar: Aufklappen über zwei Ebenen, neu laden, zurück', async p => {
     if (await p.locator('svg g.teil').count() !== 1) throw new Error('ein Kasten p erwartet');
@@ -112,9 +109,10 @@ const FOLGEN = [
     if (await rahmen(p) !== 2) throw new Error('zurück stellt zwei Rahmen nicht her');
     await p.goBack(); await ruhig(p);
     if (await rahmen(p) !== 1) throw new Error('zweimal zurück: ein Rahmen erwartet');
+    await abschnitt(p, 'Teile');
     const baum = await p.locator('.teile-uebersicht').innerText();
     if (!/p: Paar/.test(baum) || !/s1: Stufe/.test(baum) || !/s2: Stufe/.test(baum)) throw new Error('Übersicht: ' + baum);
-  }, /p\.s2\.sigH1 = /, PAAR_S2],
+  }, /p\.s2\.sigH1 = /, `${PAAR_S2}&ansicht=frage`],
 ];
 
 (async () => {

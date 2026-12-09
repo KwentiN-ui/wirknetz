@@ -4,6 +4,7 @@
 //   wirknetz-server --adresse 127.0.0.1:3000 --modelle modelle &
 //   node pruefung/frueh.js http://127.0.0.1:3000 [Ordner für Bilder]
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber, wert, reiter } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const bilder = process.argv[3];
@@ -16,23 +17,11 @@ const MIT_PUNKT = `${KRAN}&gesucht=eta_sig&gesucht=m_ges&start=Beispielkran`;
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const abfrage = p => new URL(p.url()).searchParams;
-async function ruhig(p) {
-  await p.waitForTimeout(300);
-  await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
-  await p.waitForTimeout(200);
-}
 async function keinFehler(p) {
-  const f = p.locator('section.bereich >> nth=1 >> .meldung.fehler');
+  const f = p.locator('section.feld.rechts .meldung.fehler, .kopf-fehler .meldung.fehler');
   if (await f.count()) throw new Error('Fehlermeldung: ' + (await f.first().innerText()));
 }
-const wert = async (p, name) => {
-  const t = await p.locator('p.ergebnis', { hasText: name + ' = ' }).first().innerText();
-  return Number(t.split('=')[1].trim().split(' ')[0]);
-};
 const tendenzen = p => p.locator('table.tendenzen').first().innerText();
 
 // [Name, Folge, erwarteter Text im Antwortbereich, Startadresse, Bild, Fehler erlaubt]
@@ -47,8 +36,8 @@ const FOLGEN = [
     if (!/h\s+gegenläufig\s+steigt über .*; fällt über .*Widerstandsmoment/.test(tab)) throw new Error('h gegenläufig: ' + tab.slice(0, 600));
     if (!/kein Einfluss/.test(tab)) throw new Error('kein Einfluss fehlt');
     if (!/Was fehlt für Zahlen/.test(t)) throw new Error('Abschnitt heben fehlt');
-    if (!/eta_sig: keine Waage ohne Zahl/.test(t)) throw new Error('Satz statt Waage fehlt');
-    if (bilder) await p.locator('section.bereich').nth(1).screenshot({ path: `${bilder}/m13b_antwort.png` });
+    if (!/für eta_sig nicht: Ohne Zahl hat sie keine Ableitung/.test(t)) throw new Error('Satz statt Waage fehlt');
+    if (bilder) await p.locator('section.feld.rechts').screenshot({ path: `${bilder}/m13b_antwort.png` });
     await p.reload(); await ruhig(p); await keinFehler(p);
     if (!/eta_sig: keine Zahl/.test(await antwortText(p))) throw new Error('nach Neuladen');
   }, /keine Zahl/, MIT_PUNKT],
@@ -62,6 +51,8 @@ const FOLGEN = [
   ['3 Ohne Punkt: Satz zum fehlenden Bezug, Knopf behebt ihn', async p => {
     const t = await antwortText(p);
     if (!/ist eine Stärke und braucht einen Punkt als Bezug, der .* belegt/.test(t)) throw new Error('Satz: ' + t.slice(0, 400));
+    // Der Knopf steht in der vollen Meldung unter dem Kopf (aufklappen beim Zeigen).
+    await p.hover('.kopf-fehler');
     await p.click('button.bezug'); await ruhig(p);
     await keinFehler(p);
     if (abfrage(p).get('start') !== 'Beispielkran') throw new Error('start fehlt: ' + p.url());
@@ -87,7 +78,8 @@ const FOLGEN = [
     if (!/gilt nahe dem Bezug \(Punkt Beispielkran\)/.test(t)) throw new Error('Hinweis fehlt: ' + t.slice(0, 800));
   }, /Rechengang von m_ges/, `${MIT_PUNKT}&gang=m_ges`],
   ['6 Blockbild: vier Formen, heben hervorgehoben, Legende', async p => {
-    const bild = p.locator('div.bild').first();
+    await p.click('[data-ansicht="frage"]'); await ruhig(p);
+    const bild = p.locator('section.feld.mitte .frage-bild').first();
     for (const k of ['staerke', 'waage', 'block']) {
       if (await bild.locator(`svg g.block.${k}`).count() < 1) throw new Error('Form fehlt: ' + k);
     }
@@ -95,21 +87,22 @@ const FOLGEN = [
     const legende = await bild.locator('p.legende').innerText();
     if (!/Gleichung.*Stärke.*Waage.*Abhängigkeit/s.test(legende)) throw new Error('Legende: ' + legende);
     // Ein Block aus „Was fehlt für Zahlen“ hebt im Bild hervor.
+    await reiter(p, 'rechnung');
     await p.locator('ul.heben .blockknopf').first().hover();
     if (await bild.locator('svg g.block.hervor').count() !== 1) throw new Error('Hervorheben aus der Liste');
     if (bilder) await bild.screenshot({ path: `${bilder}/m13b_blockbild.png` });
   }, /Was fehlt für Zahlen/, MIT_PUNKT],
   ['7 Verlauf m_ges über Q: Kurve mit Hinweis auf die Näherung', async p => {
     if (await p.locator('.verlauf-svg polyline.modell').count() < 1) throw new Error('keine Kurve');
-    const t = await p.locator('div.verlauf').first().innerText();
+    const t = await p.locator('section.feld.unten').first().innerText();
     if (!/Näherung um den Punkt Beispielkran/.test(t)) throw new Error('Hinweis fehlt: ' + t.slice(0, 300));
-  }, /Verlauf von m_ges über Q/, `${MIT_PUNKT}&verlauf=m_ges:Q&faktoren=0.5:2`],
+  }, /Über Q/, `${MIT_PUNKT}&verlauf=m_ges:Q&faktoren=0.5:2`],
   ['8 Nachweis mit Zahl bewertet, Nachweis über eine Waage nicht: Satz in Antwort und Verlauf', async p => {
     const t = await antwortText(p);
     if (/Kein Nachweis gewählt/.test(t)) throw new Error('Nachweis still verschwunden');
     if (/Z: nicht bewertbar/.test(t)) throw new Error('Z fälschlich nicht bewertet: ' + t.slice(0, 600));
     if (!/S: nicht bewertbar wegen [^.]*Widerstandsmoment \(Waage\)/.test(t)) throw new Error('Satz zu S fehlt: ' + t.slice(0, 600));
-    const v = await p.locator('div.verlauf').first().innerText();
+    const v = await p.locator('section.feld.unten').first().innerText();
     if (!/S: nicht bewertbar wegen/.test(v)) throw new Error('Satz im Verlauf fehlt: ' + v.slice(0, 300));
   }, /S: nicht bewertbar/, `${MIT_PUNKT}&zusatz=${encodeURIComponent('Z: R <= R_zul')}&zusatz=${encodeURIComponent('S: sig <= sig_y')}&nachweis=Z&nachweis=S&verlauf=m_ges:Q`],
 ];

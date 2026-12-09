@@ -244,11 +244,19 @@ fn versatz(text: &str, stueck: &str) -> usize {
 fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
     let mut verweise = Vec::new();
     let mut im_baustein = false;
+    let mut im_bild = false;
     for zeile in text.lines() {
         let ganz = ohne_kommentar(zeile).trim();
         let (wort, rest) = erstes_wort(ganz);
         match normalform(wort) {
-            "baustein" => im_baustein = true,
+            "baustein" => {
+                im_baustein = true;
+                im_bild = false;
+            }
+            crate::bild::BILD | crate::symbol::SYMBOL => im_bild = true,
+            // Das `ende` eines Abschnitts `bild` oder `symbol` schließt den Baustein nicht.
+            "ende" if im_bild => im_bild = false,
+            _ if im_bild => {}
             "ende" => im_baustein = false,
             "nutze" if !im_baustein => {
                 let (stueck, pfad) = match in_anfuehrung(rest) {
@@ -358,14 +366,10 @@ impl Quelle for Verbund<'_> {
 }
 
 /// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
-/// geladen; Kreise und fehlende Dateien kommen als Fehler mit.
-pub(crate) fn lade<'t>(text: &'t str, quelle: &dyn Quelle, fehlend: Fehlend) -> Ladung<'t> {
-    lade_in(text, "", quelle, fehlend)
-}
-
-/// Wie [`lade`] für eine gelesene Datei mit dem Pfad `pfad` unter der Wurzel von `quelle`:
-/// Ihre `nutze`-Zeilen gelten relativ zu ihrem Ordner, und alle Pfade der Ladung zählen ab
-/// der Wurzel. Ohne Pfad liegt die Datei in der Wurzel.
+/// geladen; Kreise und fehlende Dateien kommen als Fehler mit. Die gelesene Datei hat den
+/// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `nutze`-Zeilen gelten relativ zu ihrem
+/// Ordner, und alle Pfade der Ladung zählen ab der Wurzel. Ohne Pfad liegt die Datei in
+/// der Wurzel.
 pub(crate) fn lade_in<'t>(
     text: &'t str,
     pfad: &str,

@@ -1,0 +1,550 @@
+//! Befehle aus dem Bild einer Ebene (GUI Scheibe 2): Lage ziehen, Größen und Blöcke
+//! anlegen, verbinden, heben, ändern, umbenennen, entfernen.
+//!
+//! Jeder Befehl ist eine Änderung von einem Stand zum nächsten. Der Browser setzt keinen
+//! Modelltext zusammen: Er schickt einen typisierten Befehl, der Dienst lässt ihn den Kern
+//! am Quelltext ausführen und speichert nur, wenn die Datei danach keinen eigenen Fehler
+//! hat. Der Text bleibt die einzige Wahrheit, auch für die Lage.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Art, DateiPfad, Ebenenwahl, Meldung, Neugelesen, Ordnerstand};
+
+/// Ein Element einer Ebene in der Schreibweise der Adresse: `groesse:d1`, `block:Umfangskraft`,
+/// `auswahl:Werkstoff`, `teil:s1`.
+pub type Elementwahl = String;
+
+/// Ein Element und der Ort seiner Mitte im Bild, in den ganzen Bildpunkten des Texts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ortwunsch {
+    /// Das Element (`art:name`).
+    pub element: Elementwahl,
+    /// Waagrecht.
+    pub x: i32,
+    /// Senkrecht.
+    pub y: i32,
+}
+
+/// Was eine neue oder geänderte Größe angibt. Leere Felder bleiben weg.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Groessenangaben {
+    /// Formelzeichen.
+    pub name: String,
+    /// Einheit; leer heißt `1`.
+    pub einheit: String,
+    /// Art; [`Art::Folgt`] schreibt keine.
+    pub art: Art,
+    /// Bereich als Text (`0.02..0.1`), leer ohne.
+    pub bereich: String,
+    /// Beschreibung.
+    pub beschreibung: String,
+    /// Anschluss (nur im Baustein).
+    #[serde(default)]
+    pub anschluss: bool,
+}
+
+/// Die nächste Stufe eines Blocks auf der Leiter der Wissensformen, oder eine Formel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Blockstufe {
+    /// Abhängigkeit zwischen diesen Größen.
+    Abhaengigkeit(Vec<String>),
+    /// Waage: Größen, die mitlaufen, und Größen, die gegenläufig laufen.
+    Waage {
+        /// Linke Seite.
+        links: Vec<String>,
+        /// Rechte Seite.
+        rechts: Vec<String>,
+    },
+    /// Stärke: Exponent je Größe.
+    Staerke(Vec<(String, f64)>),
+    /// Eine Formel, ein Nachweis oder ein anderer Inhalt als Text, wie der Nutzer ihn schreibt.
+    Text(String),
+}
+
+/// Ein Befehl an eine Ebene.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Befehl {
+    /// Lage setzen für diese Elemente (in einem Zug).
+    Lage(Vec<Ortwunsch>),
+    /// Lage der ganzen Ebene entfernen: Der Dienst ordnet wieder selbst an.
+    NeuAnordnen,
+    /// Eine Größe anlegen, mit Ort. Ist der Name vergeben, nimmt der Dienst den nächsten
+    /// freien (`x2`, …).
+    GroesseAnlegen {
+        /// Angaben.
+        angaben: Groessenangaben,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
+    /// Einen Block als Abhängigkeit zwischen Größen anlegen (ein gezogener Block).
+    BlockAnlegen {
+        /// Wunschname; leer: „Zusammenhang“.
+        name: String,
+        /// Die beteiligten Größen.
+        groessen: Vec<String>,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
+    /// Einen Nachweis `links <= rechts` anlegen.
+    NachweisAnlegen {
+        /// Wunschname.
+        name: String,
+        /// Linke Seite.
+        links: String,
+        /// Rechte Seite.
+        rechts: String,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
+    /// Eine Größe an einen Block hängen (Abhängigkeit, Waage auf der linken Seite, Stärke
+    /// mit Exponent 1) oder sie lösen.
+    Verbinden {
+        /// Der Block.
+        block: String,
+        /// Die Größe.
+        groesse: String,
+        /// Lösen statt verbinden.
+        loesen: bool,
+    },
+    /// Den Inhalt eines Blocks ersetzen: heben auf der Leiter oder Formel schreiben.
+    Inhalt {
+        /// Der Block.
+        block: String,
+        /// Der neue Inhalt.
+        stufe: Blockstufe,
+    },
+    /// Die Angaben einer Größe ändern (nicht den Namen).
+    GroesseAendern {
+        /// Name der Größe.
+        name: String,
+        /// Neue Angaben; ihr Name wird nicht benutzt.
+        angaben: Groessenangaben,
+    },
+    /// Ein Element umbenennen, mit allen Verweisen in allen Dateien des Ordners.
+    Umbenennen {
+        /// Das Element.
+        element: Elementwahl,
+        /// Der neue Name.
+        neu: String,
+    },
+    /// Elemente entfernen, mit ihren Lagezeilen.
+    Entfernen(Vec<Elementwahl>),
+    /// Größen eines Bausteins zu Anschlüssen machen (`anschluss` statt `groesse`) oder
+    /// zurück. Nur in der Ebene eines Bausteins.
+    Anschluss {
+        /// Namen der Größen.
+        groessen: Vec<String>,
+        /// Anschluss (sonst: wieder eine gewöhnliche Größe).
+        an: bool,
+    },
+    /// Ein Teil eines Bausteins einsetzen, mit Ort.
+    TeilAnlegen {
+        /// Der Baustein.
+        baustein: String,
+        /// Wunschname; leer: aus dem Namen des Bausteins. Ist er vergeben, nimmt der Dienst
+        /// den nächsten freien.
+        name: String,
+        /// Jeden Anschluss des Bausteins gleich übergeben, für den die Ebene eine Größe
+        /// gleichen Namens hat.
+        gleichnamige: bool,
+        /// Die Datei des Bausteins, wenn es nicht die Datei der Ebene ist
+        /// ([`crate::Bausteinwahl::aus`]): Die `nutze`-Zeile kommt dazu, wenn nötig.
+        #[serde(default)]
+        datei: Option<DateiPfad>,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
+    /// Eine Größe eines Teils mit einer Größe der Ebene gleichsetzen (Übergabe); was dort
+    /// übergeben war, wird ersetzt.
+    Uebergabe {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe in seinem Baustein.
+        innen: String,
+        /// Die Größe der Ebene (oder ein Pfad in ein anderes Teil).
+        aussen: String,
+    },
+    /// Zwei Plätze zweier Teile verbinden: beide hängen danach an derselben Größe der
+    /// Ebene, die der Befehl anlegt, wenn keine da ist (mit Ort).
+    TeileVerbinden {
+        /// Teil und Größe im Baustein des ersten.
+        a: (String, String),
+        /// Teil und Größe im Baustein des zweiten.
+        b: (String, String),
+        /// Ort einer neuen Größe.
+        ort: Option<(i32, i32)>,
+    },
+    /// Einen Platz eines Teils nach außen führen: eine neue Größe der Ebene mit Einheit,
+    /// Art und Beschreibung der Größe im Baustein anlegen (Name wie innen, sonst der nächste
+    /// freie) und sie übergeben.
+    UebergabeNeu {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe in seinem Baustein.
+        innen: String,
+        /// Ort der neuen Größe.
+        ort: Option<(i32, i32)>,
+    },
+    /// Die Übergabe einer Größe eines Teils entfernen.
+    Trennen {
+        /// Das Teil.
+        teil: String,
+        /// Die Größe in seinem Baustein.
+        innen: String,
+    },
+    /// Die gewählten Elemente der Ebene (`art:name`: Größen, Blöcke, Teile, Auswahlen,
+    /// Kataloge) zu einem neuen Baustein machen; an ihre Stelle tritt ein Teil. Leere
+    /// Namen lässt der Kern wählen.
+    Zusammenfassen {
+        /// Die Elemente.
+        elemente: Vec<Elementwahl>,
+        /// Name des Bausteins; leer: frei gewählt (`Gruppe`, …).
+        baustein: String,
+        /// Name des Teils; leer: wie der Baustein, klein begonnen.
+        teil: String,
+    },
+    /// Ein Teil auflösen: sein Inhalt kommt auf die Ebene, das Teil fällt weg.
+    Aufloesen {
+        /// Das Teil.
+        teil: String,
+    },
+    /// Das Symbol des Bausteins der Ebene setzen (der ganze Abschnitt `symbol` in einem
+    /// Stand; leer entfernt ihn). Nur in der Ebene eines Bausteins.
+    Symbol(crate::Symbolbild),
+    /// Einen Katalog oder eine Auswahl bearbeiten (Scheibe 5, Teil B): eine Zelle, eine
+    /// Zeile, eine Spalte oder ein neuer Katalog.
+    Katalog(crate::Katalogaenderung),
+    /// Werte und Wahlen eines Punkts setzen oder entfernen (eine Zelle des Gitters, ein
+    /// Zug). Nur auf der obersten Ebene.
+    PunktWerte {
+        /// Der Punkt.
+        punkt: String,
+        /// Die Änderungen, alle oder keine.
+        aenderungen: Vec<crate::Punktsetzung>,
+    },
+    /// Einen Punkt anlegen (Spalte im Gitter, „als Punkt speichern“). Ist der Name
+    /// vergeben, nimmt der Dienst ohne `ersetzen` den nächsten freien; mit `ersetzen`
+    /// bekommt der bestehende Punkt genau diese Werte und Wahlen (an seinem Platz).
+    PunktAnlegen {
+        /// Wunschname; leer: „Punkt“.
+        name: String,
+        /// Werte: Name oder Pfad der Größe und Wert als Text.
+        werte: Vec<(String, String)>,
+        /// Wahlen: Auswahl und Zeile.
+        wahlen: Vec<(String, String)>,
+        /// Einen gleichnamigen Punkt überschreiben.
+        ersetzen: bool,
+    },
+    /// Eine Frage als Abschnitt `frage` speichern (Scheibe 4, Teil C). Ohne `ersetzen`
+    /// lehnt der Dienst einen vergebenen Namen ab; mit `ersetzen` tritt die Frage an die
+    /// Stelle der gleichnamigen. Nur auf der obersten Ebene.
+    FrageSpeichern {
+        /// Name, ein Wort.
+        name: String,
+        /// Beschreibung; leer: keine.
+        beschreibung: String,
+        /// Die Paare der Adresse, die die Frage stellen (Frage und Vorgabe der Suche).
+        abfrage: Vec<(String, String)>,
+        /// Eine gleichnamige Frage überschreiben.
+        ersetzen: bool,
+    },
+    /// Eine Stelle der Datei ersetzen, wenn dort noch `alt` steht (ein Vorschlag des
+    /// Kerns, etwa zu einer gespeicherten Frage).
+    Ersetzen {
+        /// Zeile, ab 1.
+        zeile: usize,
+        /// Spalte in Zeichen, ab 1.
+        spalte: usize,
+        /// Länge in Zeichen.
+        laenge: usize,
+        /// Was dort stehen muss.
+        alt: String,
+        /// Was hin soll.
+        neu: String,
+    },
+    /// Mehrere Befehle nacheinander als ein Stand und ein Schritt für Rückgängig (etwa:
+    /// die Lage aller Elemente festhalten und eine neue Größe anlegen).
+    Mehrere(Vec<Befehl>),
+    /// Dateien zurücksetzen (Rückgängig): Jede muss noch ihren Text `nachher` haben und
+    /// bekommt `vorher` zurück, alle in einem Zug. Für Wiederholen vertauscht der Browser
+    /// beide.
+    Zuruecksetzen(Vec<Aenderung>),
+}
+
+/// Ein Befehl an die Ebene einer Datei.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BefehlAnfrage {
+    /// Die Datei, in der die Ebene steht ([`crate::Ebenenkopf::datei`]).
+    pub datei: DateiPfad,
+    /// Die Ebene.
+    pub ebene: Ebenenwahl,
+    /// Der Stand, auf dem das Bild gezeichnet war.
+    pub stand: Ordnerstand,
+    /// Der Befehl.
+    pub befehl: Befehl,
+    /// Nur prüfen und sagen, was geschähe ([`Befehlsergebnis::Vorschau`]); nichts
+    /// speichern.
+    #[serde(default)]
+    pub nur_vorschau: bool,
+}
+
+/// Eine Datei vor und nach einem Befehl, für Rückgängig.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aenderung {
+    /// Die Datei.
+    pub datei: DateiPfad,
+    /// Text davor.
+    pub vorher: String,
+    /// Text danach.
+    pub nachher: String,
+}
+
+/// Antwort auf einen Befehl.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Befehlsergebnis {
+    /// Ausgeführt und gespeichert.
+    Gespeichert {
+        /// Der neue Stand.
+        stand: Ordnerstand,
+        /// Die neu gelesenen Dateien.
+        neu_gelesen: Vec<Neugelesen>,
+        /// Die geänderten Dateien.
+        aenderungen: Vec<Aenderung>,
+        /// Das Element, das jetzt gewählt sein soll (das neue oder umbenannte), `art:name`.
+        waehle: Option<Elementwahl>,
+        /// Was der Befehl dazu sagt und anbietet.
+        #[serde(default)]
+        nachsatz: Box<Nachsatz>,
+    },
+    /// Nichts zu tun (der Text bliebe gleich).
+    Unveraendert,
+    /// Nicht ausgeführt: Seit dem Stand hat sich der Ordner geändert.
+    Veraltet {
+        /// Der aktuelle Stand.
+        stand: Ordnerstand,
+    },
+    /// Nicht ausgeführt: Der Befehl geht nicht oder ergäbe einen Fehler.
+    Abgelehnt {
+        /// Warum, als Satz.
+        grund: String,
+        /// Die Fehler, die er erzeugt hätte.
+        meldungen: Vec<Meldung>,
+        /// Befehle, die das Hindernis beheben (etwa „mit diesen Blöcken entfernen“).
+        #[serde(default)]
+        vorschlaege: Vec<Folgevorschlag>,
+        /// Elemente, die das Hindernis sind (etwa die Blöcke, die eine Größe benutzen).
+        #[serde(default)]
+        zeige: Vec<Elementwahl>,
+    },
+    /// Nicht ausgeführt: Der Server läuft nur lesend.
+    NurLesen,
+    /// Antwort auf [`BefehlAnfrage::nur_vorschau`]: Der Befehl ginge, ohne Fehler; nichts
+    /// ist gespeichert.
+    Vorschau {
+        /// Was geschähe, als Sätze.
+        hinweis: String,
+        /// Die Dateien, die sich änderten.
+        dateien: Vec<DateiPfad>,
+        /// Der Name, den der Dienst für ein leeres Namensfeld gewählt hat (Zusammenfassen:
+        /// der des Bausteins), zum Vorbelegen des Felds.
+        #[serde(default)]
+        name: Option<String>,
+    },
+}
+
+/// Was ein gespeicherter Befehl dazu sagt und anbietet.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Nachsatz {
+    /// Ein Satz zum Ergebnis, wenn der Befehl mehr getan hat als gewünscht (etwa eine
+    /// Übergabe ersetzt); leer sonst.
+    pub hinweis: String,
+    /// Befehle, die sich danach anbieten (etwa: die Größe entfernen, die niemand mehr
+    /// benutzt).
+    pub angebote: Vec<Folgevorschlag>,
+}
+
+/// Ein Befehl, den die Oberfläche nach einer Ablehnung als Knopf anbietet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Folgevorschlag {
+    /// Aufschrift des Knopfs.
+    pub text: String,
+    /// Was der Knopf ausführt.
+    pub befehl: Befehl,
+}
+
+/// Exponent als kurze Zahl (`-0.75`, `2`).
+fn exponent(e: f64) -> String {
+    let t = format!("{e}");
+    t.strip_suffix(".0")
+        .map_or_else(|| t.clone(), str::to_owned)
+}
+
+/// Gleich bis auf Groß- und Kleinschreibung und Leerraum am Rand.
+fn gleich(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+fn namen(s: &str) -> Vec<String> {
+    s.split(',')
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .collect()
+}
+
+impl Blockstufe {
+    /// Liest den Inhalt eines Blocks unterhalb des Verlaufs (`abhaengig a, b`,
+    /// `waage a | b, c`, `staerke a * b^-0.75`); `None` für jeden anderen Inhalt.
+    #[must_use]
+    pub fn aus_text(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (wort, inhalt) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        match wort {
+            "abhaengig" | "abhängig" => Some(Self::Abhaengigkeit(namen(inhalt))),
+            "waage" => {
+                let (l, r) = inhalt.split_once('|').unwrap_or((inhalt, ""));
+                Some(Self::Waage {
+                    links: namen(l),
+                    rechts: namen(r),
+                })
+            }
+            "staerke" | "stärke" => Some(Self::Staerke(
+                inhalt
+                    .split('*')
+                    .filter_map(|t| {
+                        let t = t.trim();
+                        if t.is_empty() {
+                            return None;
+                        }
+                        Some(match t.split_once('^') {
+                            Some((n, e)) => (
+                                n.trim().to_owned(),
+                                e.trim()
+                                    .trim_matches(['(', ')'])
+                                    .parse::<f64>()
+                                    .unwrap_or(1.0),
+                            ),
+                            None => (t.to_owned(), 1.0),
+                        })
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        }
+    }
+
+    /// Der Inhalt als Text hinter dem Doppelpunkt des Blocks.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let liste = |v: &[String]| {
+            v.iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match self {
+            Self::Abhaengigkeit(g) => format!("abhaengig {}", liste(g)),
+            Self::Waage { links, rechts } => format!("waage {} | {}", liste(links), liste(rechts)),
+            Self::Staerke(g) => {
+                let terme: Vec<String> = g
+                    .iter()
+                    .map(|(name, e)| {
+                        if (*e - 1.0).abs() > f64::EPSILON {
+                            format!("{}^{}", name.trim(), exponent(*e))
+                        } else {
+                            name.trim().to_owned()
+                        }
+                    })
+                    .collect();
+                format!("staerke {}", terme.join(" * "))
+            }
+            Self::Text(s) => s.trim().to_owned(),
+        }
+    }
+
+    /// Die Größen der Stufe in ihrer Reihenfolge (bei einem Text keine).
+    #[must_use]
+    pub fn groessen(&self) -> Vec<String> {
+        match self {
+            Self::Abhaengigkeit(g) => g.clone(),
+            Self::Waage { links, rechts } => links.iter().chain(rechts).cloned().collect(),
+            Self::Staerke(g) => g.iter().map(|(n, _)| n.clone()).collect(),
+            Self::Text(_) => Vec::new(),
+        }
+    }
+
+    /// Dieselbe Stufe mit der Größe dazu (Waage: links, Stärke: Exponent 1) oder ohne sie;
+    /// `None`, wenn sich nichts ändert oder die Stufe ein Text ist.
+    #[must_use]
+    pub fn verbunden(self, groesse: &str, loesen: bool) -> Option<Self> {
+        let drin = |v: &[String]| v.iter().any(|n| gleich(n, groesse));
+        match self {
+            Self::Abhaengigkeit(mut v) => {
+                if loesen {
+                    let vorher = v.len();
+                    v.retain(|n| !gleich(n, groesse));
+                    (v.len() != vorher).then_some(Self::Abhaengigkeit(v))
+                } else if drin(&v) {
+                    None
+                } else {
+                    v.push(groesse.to_owned());
+                    Some(Self::Abhaengigkeit(v))
+                }
+            }
+            Self::Waage {
+                mut links,
+                mut rechts,
+            } => {
+                if loesen {
+                    let vorher = links.len() + rechts.len();
+                    links.retain(|n| !gleich(n, groesse));
+                    rechts.retain(|n| !gleich(n, groesse));
+                    (links.len() + rechts.len() != vorher).then_some(Self::Waage { links, rechts })
+                } else if drin(&links) || drin(&rechts) {
+                    None
+                } else {
+                    links.push(groesse.to_owned());
+                    Some(Self::Waage { links, rechts })
+                }
+            }
+            Self::Staerke(mut v) => {
+                if loesen {
+                    let vorher = v.len();
+                    v.retain(|(n, _)| !gleich(n, groesse));
+                    (v.len() != vorher).then_some(Self::Staerke(v))
+                } else if v.iter().any(|(n, _)| gleich(n, groesse)) {
+                    None
+                } else {
+                    v.push((groesse.to_owned(), 1.0));
+                    Some(Self::Staerke(v))
+                }
+            }
+            Self::Text(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Blockstufe;
+
+    #[test]
+    fn leiter_hin_und_zurueck() {
+        let s = Blockstufe::aus_text("waage I | h, t_w").unwrap_or(Blockstufe::Text(String::new()));
+        assert_eq!(s.text(), "waage I | h, t_w");
+        let s = Blockstufe::aus_text("staerke m_K^1 * Q^-0.75")
+            .unwrap_or(Blockstufe::Text(String::new()));
+        assert_eq!(s.text(), "staerke m_K * Q^-0.75");
+        let s = s
+            .verbunden("v", false)
+            .unwrap_or(Blockstufe::Text(String::new()));
+        assert_eq!(s.text(), "staerke m_K * Q^-0.75 * v");
+        let a = Blockstufe::aus_text("abhaengig a, b").unwrap_or(Blockstufe::Text(String::new()));
+        assert!(a.clone().verbunden("A", false).is_none());
+        assert_eq!(
+            a.verbunden("a", true).map(|s| s.text()).as_deref(),
+            Some("abhaengig b")
+        );
+        assert!(Blockstufe::aus_text("F = m*a").is_none());
+    }
+}

@@ -76,7 +76,16 @@ pub(crate) struct Erkunden {
     pub(crate) offen: StoredValue<Option<(GroesseName, f64)>>,
     /// Hinweis nach einer Geste, die auf einem nicht lösbaren Stand endete.
     pub(crate) gescheitert: RwSignal<Option<Gescheitert>>,
+    /// Werte der Gesuchten beim Beginn der laufenden Geste; der Kopf zeigt die Änderung
+    /// dagegen, bis kurz nach dem Loslassen.
+    pub(crate) bezug: RwSignal<Option<Vec<(GroesseName, f64)>>>,
+    /// Nummer der jüngsten Geste und ob sie läuft; das verzögerte Löschen des Bezugs trifft
+    /// so keine neue Geste.
+    bezug_nr: StoredValue<(u32, bool)>,
 }
+
+/// Wie lange die Änderung im Kopf nach dem Loslassen stehen bleibt.
+const BEZUG_NACHLAUF_MS: u64 = 2500;
 
 impl Erkunden {
     pub(crate) fn neu() -> Self {
@@ -91,6 +100,8 @@ impl Erkunden {
             eingetroffen: RwSignal::new(None),
             offen: StoredValue::new(None),
             gescheitert: RwSignal::new(None),
+            bezug: RwSignal::new(None),
+            bezug_nr: StoredValue::new((0, false)),
         }
     }
 
@@ -98,12 +109,66 @@ impl Erkunden {
     /// der Server; Skala und Kurve liefern nur passende.
     pub(crate) fn schritt(self, groesse: GroesseName, wert: f64, ende: bool) {
         if wert.is_finite() {
+            self.merke_bezug(ende);
             self.verstellen.set(Some(Verstellung {
                 groesse,
                 wert: gerundet(wert),
                 ende,
             }));
         }
+    }
+}
+
+impl Erkunden {
+    /// Beginn einer Geste: Werte der Gesuchten merken. Ende: kurz danach vergessen.
+    fn merke_bezug(self, ende: bool) {
+        let (nr, in_geste) = self.bezug_nr.get_value();
+        if !in_geste {
+            let werte: Vec<(GroesseName, f64)> = self.letzte_antwort.with_untracked(|a| {
+                a.iter()
+                    .flat_map(Antwort::mit_zahl)
+                    .map(|e| (e.gesucht.clone(), e.wert))
+                    .collect()
+            });
+            self.bezug.set(Some(werte));
+        }
+        let nr = if in_geste { nr } else { nr.wrapping_add(1) };
+        self.bezug_nr.set_value((nr, !ende));
+        if ende {
+            let bezug = self.bezug;
+            let zaehler = self.bezug_nr;
+            set_timeout(
+                move || {
+                    if zaehler.try_get_value() == Some((nr, false)) {
+                        let _ = bezug.try_set(None);
+                    }
+                },
+                std::time::Duration::from_millis(BEZUG_NACHLAUF_MS),
+            );
+        }
+    }
+
+    /// Änderung einer Gesuchten gegen den Beginn der Geste, etwa `+26 %`; ohne Geste `None`.
+    pub(crate) fn aenderung(self, groesse: &GroesseName, jetzt: f64) -> Option<String> {
+        let vorher = self.bezug.with(|b| {
+            b.as_ref()?
+                .iter()
+                .find(|(n, _)| n == groesse)
+                .map(|(_, w)| *w)
+        })?;
+        if vorher == 0.0 || !vorher.is_finite() || !jetzt.is_finite() {
+            return None;
+        }
+        let p = (jetzt / vorher - 1.0) * 100.0;
+        Some(if p.abs() < 0.05 {
+            "±0 %".to_owned()
+        } else {
+            format!(
+                "{}{} %",
+                if p < 0.0 { "−" } else { "+" },
+                crate::format::kurz(p.abs())
+            )
+        })
     }
 }
 

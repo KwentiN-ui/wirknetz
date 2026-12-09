@@ -9,11 +9,17 @@
 #![warn(missing_docs)]
 
 mod abgleich;
+mod befehl;
 mod bestand;
 mod bestes;
 mod bild;
 mod ebene;
+mod editor;
+mod einstieg;
 mod frage;
+mod gespeichert;
+mod gitter;
+mod kasten;
 mod lesen;
 mod ordner;
 mod rechengang;

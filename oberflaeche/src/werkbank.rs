@@ -3,12 +3,12 @@
 //! Zeile. Breiten ziehbar, jedes Feld zuklappbar; die Breiten merkt sich der Browser, alles
 //! andere steht in der Adresse.
 //!
-//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|frage` (fehlt: Ebene in
-//! Bauen, Bild der Frage in Fragen), `ebene=<Baustein>` (fehlt: oberste Ebene),
+//! Schlüssel der Adresse: `vorwahl=bauen|fragen`, `ansicht=ebene|code|frage` (fehlt: Ebene,
+//! in Fragen mit der Frage darüber; `frage` ist der Rechenweg), `ebene=<Baustein>` (fehlt: oberste Ebene),
 //! `ort=<Pfad der Verwendung>`, `zeile=<n>` (Sprung im Code), dazu die Schlüssel der Frage.
 //!
 //! Die Vorwahl Fragen eines Modells hat die alte Adresse `/modell/<name>?…` (M18 B5): dort
-//! zeigt dieselbe Werkbank Frage und Antwort rechts, den Verlauf unten und das Bild der Frage
+//! zeigt dieselbe Werkbank Frage und Antwort rechts, den Verlauf unten und den Rechenweg
 //! als Reiter der Mitte.
 
 use std::fmt::Write as _;
@@ -20,7 +20,7 @@ use leptos_router::params::ParamsMap;
 use protokoll::{BausteinName, DateiPfad, Meldung, ModellName, Ordnerstand, TeilPfad};
 
 use crate::api;
-use crate::arbeit::{FrageBild, FrageSpalte, Fragestand, VerlaufZeile};
+use crate::arbeit::{FrageBild, Fragestand, VerlaufZeile};
 use crate::baum::Baum;
 use crate::code::Codeansicht;
 use crate::ebenenbild::{Bildstand, ELEMENT, Ebenenansicht, Wahl};
@@ -114,6 +114,24 @@ fn kodiert(text: &str) -> String {
     aus
 }
 
+/// Pfad der Seite eines Modells: `/modell/<name>`, der Name als ein Pfadglied kodiert (ein
+/// Modell im Unterordner `federn/reihe` steht als `federn%2Freihe` darin).
+#[must_use]
+pub fn modell_pfad(modell: &ModellName) -> String {
+    let mut aus = String::from("/modell/");
+    for c in modell.als_str().chars() {
+        if c != '/' && bleibt_im_pfad(c) {
+            aus.push(c);
+        } else {
+            let mut puffer = [0_u8; 4];
+            for b in c.encode_utf8(&mut puffer).bytes() {
+                let _ = write!(aus, "%{b:02X}");
+            }
+        }
+    }
+    aus
+}
+
 /// Pfad der Datei aus dem Parameter der Adresse. Der Router liefert ihn auf dem Server ganz
 /// dekodiert, im Browser nach `decodeURI`, das `#` und `?` kodiert lässt; beides gibt
 /// denselben Pfad.
@@ -136,15 +154,10 @@ pub fn werkbank_adresse(pfad: &DateiPfad, abfrage: &ParamsMap, vorwahl: Vorwahl)
     let mut q = abfrage.clone();
     q.remove("vorwahl");
     let modell = pfad.modell();
-    let eigene_seite = !modell.als_str().contains('/')
-        && DateiPfad::aus_modell(&modell).ok().as_ref() == Some(pfad);
+    let eigene_seite = DateiPfad::aus_modell(&modell).ok().as_ref() == Some(pfad);
     match vorwahl {
         Vorwahl::Fragen if eigene_seite => {
-            format!(
-                "/modell/{}{}",
-                kodiert(modell.als_str()),
-                q.to_query_string()
-            )
+            format!("{}{}", modell_pfad(&modell), q.to_query_string())
         }
         Vorwahl::Fragen => {
             q.insert("vorwahl", "fragen".to_owned());
@@ -179,19 +192,21 @@ enum Ansicht {
     Ebene,
     Code,
     Frage,
+    /// Das Gitter der Punkte.
+    Punkte,
 }
 
 impl Ansicht {
-    fn standard(vorwahl: Vorwahl) -> Self {
-        match vorwahl {
-            Vorwahl::Bauen => Self::Ebene,
-            Vorwahl::Fragen => Self::Frage,
-        }
+    /// In beiden Vorwahlen zuerst die Ebene: in Fragen mit der Frage darüber (ihre
+    /// Elemente hervorgehoben, Werte daran), auf der Karte, die der Nutzer vom Bauen kennt.
+    fn standard(_vorwahl: Vorwahl) -> Self {
+        Self::Ebene
     }
 
     fn aus_abfrage(abfrage: &ParamsMap, vorwahl: Vorwahl) -> Self {
         match (abfrage.get_str("ansicht"), vorwahl) {
             (Some("code"), _) => Self::Code,
+            (Some("punkte"), _) => Self::Punkte,
             (Some("ebene"), _) | (Some("frage"), Vorwahl::Bauen) => Self::Ebene,
             (Some("frage"), Vorwahl::Fragen) => Self::Frage,
             (Some(_) | None, v) => Self::standard(v),
@@ -203,9 +218,14 @@ impl Ansicht {
             Self::Ebene => "ebene",
             Self::Code => "code",
             Self::Frage => "frage",
+            Self::Punkte => "punkte",
         }
     }
 }
+
+/// Die Datei der Werkbank, für Teile, die nicht am Bild hängen (etwa „als Punkt speichern“).
+#[derive(Clone, Copy)]
+pub(crate) struct Dateistand(pub(crate) Memo<DateiPfad>);
 
 /// Vorwahl der Werkbank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,9 +266,11 @@ struct Masse {
 }
 
 impl Masse {
-    /// Anfang je Vorwahl: in Fragen eine breite rechte Spalte für Frage und Antwort und eine
-    /// höhere untere Zeile für den Verlauf.
-    const fn anfang(vorwahl: Vorwahl) -> Self {
+    /// Anfang je Vorwahl und Fenstergröße: in Fragen bekommt das Bild in der Mitte den
+    /// meisten Platz; Frage und Antwort je etwa ein Viertel der Breite, der Verlauf gut ein
+    /// Drittel der Höhe, sobald einer gewählt ist.
+    fn anfang(vorwahl: Vorwahl, fenster: (f64, f64)) -> Self {
+        let (breite, hoehe) = fenster;
         match vorwahl {
             Vorwahl::Bauen => Self {
                 links: 240.0,
@@ -259,9 +281,9 @@ impl Masse {
                 unten_zu: false,
             },
             Vorwahl::Fragen => Self {
-                links: 200.0,
-                rechts: 560.0,
-                unten: 300.0,
+                links: (breite * 0.25).clamp(280.0, 440.0),
+                rechts: (breite * 0.26).clamp(280.0, 500.0),
+                unten: (hoehe * 0.36).clamp(200.0, 420.0),
                 links_zu: false,
                 rechts_zu: false,
                 unten_zu: false,
@@ -273,7 +295,7 @@ impl Masse {
     const fn schluessel(vorwahl: Vorwahl) -> &'static str {
         match vorwahl {
             Vorwahl::Bauen => "wirknetz.felder",
-            Vorwahl::Fragen => "wirknetz.felder.fragen",
+            Vorwahl::Fragen => "wirknetz.felder.fragen4",
         }
     }
     const ZU: f64 = 28.0;
@@ -304,14 +326,32 @@ impl Masse {
         Some(m)
     }
 
-    fn stil(&self) -> String {
+    /// Gitter der Werkbank; `unten_leer` klappt die untere Zeile zu, solange sie nichts zu
+    /// zeigen hat (Fragen ohne gewählten Verlauf).
+    fn stil(&self, unten_leer: bool) -> String {
         let breite = |zu: bool, w: f64| if zu { Self::ZU } else { w };
         format!(
             "grid-template-columns: {}px 6px minmax(0, 1fr) 6px {}px; grid-template-rows: minmax(0, 1fr) 6px {}px;",
             breite(self.links_zu, self.links),
             breite(self.rechts_zu, self.rechts),
-            breite(self.unten_zu, self.unten)
+            breite(self.unten_zu || unten_leer, self.unten)
         )
+    }
+
+    /// Bild groß: alle Seitenfelder zu; noch einmal stellt den Zustand davor wieder her.
+    fn bild_gross(&mut self, vorher: &mut Option<(bool, bool, bool)>) {
+        let alle_zu = self.links_zu && self.rechts_zu && self.unten_zu;
+        if alle_zu {
+            let (l, r, u) = vorher.take().unwrap_or((false, false, false));
+            self.links_zu = l;
+            self.rechts_zu = r;
+            self.unten_zu = u;
+        } else {
+            *vorher = Some((self.links_zu, self.rechts_zu, self.unten_zu));
+            self.links_zu = true;
+            self.rechts_zu = true;
+            self.unten_zu = true;
+        }
     }
 
     fn zu(&self, feld: Feld) -> bool {
@@ -329,6 +369,18 @@ impl Masse {
             Feld::Unten => self.unten_zu = !self.unten_zu,
         }
     }
+}
+
+/// Innere Größe des Browserfensters; auf dem Server eine übliche.
+fn fenstermass() -> (f64, f64) {
+    let w = web_sys::window();
+    let zahl = |v: Option<web_sys::wasm_bindgen::JsValue>, sonst: f64| {
+        v.and_then(|v| v.as_f64()).unwrap_or(sonst)
+    };
+    (
+        zahl(w.as_ref().and_then(|w| w.inner_width().ok()), 1600.0),
+        zahl(w.as_ref().and_then(|w| w.inner_height().ok()), 1000.0),
+    )
 }
 
 fn speicher() -> Option<web_sys::Storage> {
@@ -350,18 +402,23 @@ fn Felder(
     #[prop(into)] mitte: ViewFn,
     #[prop(into)] rechts: ViewFn,
     #[prop(into)] unten: ViewFn,
+    titel_links: Signal<&'static str>,
     titel_rechts: Signal<&'static str>,
     titel_unten: Signal<&'static str>,
+    /// Die untere Zeile hat nichts zu zeigen und steht nur als Kopf da.
+    unten_leer: Signal<bool>,
     vorwahl: Memo<Vorwahl>,
 ) -> impl IntoView {
-    let masse = RwSignal::new(Masse::anfang(vorwahl.get_untracked()));
+    // Auf dem Server ohne Fenster: eine übliche Größe; im Browser gleich ersetzt.
+    let masse = RwSignal::new(Masse::anfang(vorwahl.get_untracked(), (1600.0, 1000.0)));
+    let vor_gross = StoredValue::new(None::<(bool, bool, bool)>);
     let zug = StoredValue::new(None::<Zug>);
     Effect::new(move |_| {
         let v = vorwahl.get();
         let m = speicher()
             .and_then(|s| s.get_item(Masse::schluessel(v)).ok().flatten())
             .and_then(|t| Masse::aus_text(&t))
-            .unwrap_or(Masse::anfang(v));
+            .unwrap_or_else(|| Masse::anfang(v, fenstermass()));
         masse.set(m);
     });
     let merke = move || {
@@ -428,6 +485,11 @@ fn Felder(
         }
     };
     let zu = move |feld: Feld| move || masse.get().zu(feld);
+    let gross = move || {
+        masse.update(|m| vor_gross.update_value(|v| m.bild_gross(v)));
+        merke();
+    };
+    let ist_gross = move || masse.with(|m| m.links_zu && m.rechts_zu && m.unten_zu);
     let zeichen = move |feld: Feld| {
         move || {
             let zu = masse.get().zu(feld);
@@ -440,16 +502,38 @@ fn Felder(
         }
     };
     view! {
-        <div class="werkbank" style=move || masse.get().stil()>
+        <div class="werkbank" style=move || masse.get().stil(unten_leer.get())>
             <section class="feld links" class:zu=zu(Feld::Links) data-feld="links">
                 <div class="feld-kopf">
-                    <span class="feld-titel">"Dateien"</span>
+                    <span class="feld-titel">{titel_links}</span>
                     <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Links)>{zeichen(Feld::Links)}</button>
                 </div>
                 <div class="feld-inhalt">{links.run()}</div>
             </section>
             <div class="trenner senkrecht" data-trenner="links" on:pointerdown=fasse(Feld::Links)></div>
-            <section class="feld mitte" data-feld="mitte">{mitte.run()}</section>
+            <section class="feld mitte" data-feld="mitte" on:dblclick=move |ev| {
+                // Doppelklick auf die Reiterleiste: Bild groß.
+                use web_sys::wasm_bindgen::JsCast as _;
+                let auf_reitern = ev
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                    .is_some_and(|e| e.closest("nav.reiter").ok().flatten().is_some());
+                if auf_reitern {
+                    gross();
+                }
+            }>
+                <button
+                    type="button"
+                    class="bild-gross"
+                    data-bild-gross=""
+                    class:aktiv=ist_gross
+                    title="Bild groß: Seitenfelder zu- und wieder aufklappen (auch Doppelklick auf die Reiter)"
+                    on:click=move |_| gross()
+                >
+                    {move || if ist_gross() { "⇲ zurück" } else { "⛶ Bild groß" }}
+                </button>
+                {mitte.run()}
+            </section>
             <div class="trenner senkrecht" data-trenner="rechts" on:pointerdown=fasse(Feld::Rechts)></div>
             <section class="feld rechts" class:zu=zu(Feld::Rechts) data-feld="rechts">
                 <div class="feld-kopf">
@@ -459,10 +543,10 @@ fn Felder(
                 <div class="feld-inhalt">{rechts.run()}</div>
             </section>
             <div class="trenner waagrecht" data-trenner="unten" on:pointerdown=fasse(Feld::Unten)></div>
-            <section class="feld unten" class:zu=zu(Feld::Unten) data-feld="unten">
+            <section class="feld unten" class:zu=zu(Feld::Unten) class:leer=move || unten_leer.get() data-feld="unten">
                 <div class="feld-kopf">
                     <span class="feld-titel">{titel_unten}</span>
-                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
+                    <button type="button" class="klappe" class:verborgen=move || unten_leer.get() title="Feld zu- oder aufklappen" on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
                 </div>
                 <div class="feld-inhalt">{unten.run()}</div>
             </section>
@@ -528,10 +612,30 @@ fn Werkbank(
     let vorwahl = Memo::new(move |_| abfrage.with(|q| Vorwahl::aus_abfrage(q, standard)));
     let vorwahlstand = Vorwahlstand(vorwahl);
     provide_context(vorwahlstand);
+    provide_context(crate::gespeichert::FrageNeu::neu());
+    // Vor dem Stand der Frage: Er rechnet nach jedem Befehl neu.
+    let bildstand = Bildstand::neu();
+    provide_context(bildstand);
+    crate::zeichnen::Bearbeiten::bereitstellen(werkstand, bildstand);
     Fragestand::bereitstellen(
         Memo::new(move |_| datei.get().modell()),
         Memo::new(move |_| vorwahl.get() == Vorwahl::Fragen),
     );
+    // Eine Auswahl für alle Werkzeuge der Antwort; die x-Achse des Verlaufs folgt ihr.
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+    crate::auswahl::Auswahl::bereitstellen(
+        antwortstand
+            .as_ref()
+            .map(crate::werkzeuge::verlauf_folgt_auswahl),
+    );
+    crate::werkzeuge::Werkzeugwahl::bereitstellen(abfrage);
+    provide_context(crate::finder::FinderGesucht(RwSignal::new(None)));
+    provide_context(crate::gitter::PunktStart(RwSignal::new(None)));
+    provide_context(Dateistand(datei));
+    let finder_offen = RwSignal::new(false);
+    provide_context(crate::finder::FinderOffen(finder_offen));
+    // Links in Fragen: die Frage, daneben als Reiter der Baum.
+    let links_baum = RwSignal::new(false);
     let ebene = Memo::new(move |_| abfrage.with(|q| q.get("ebene").map(BausteinName::neu)));
     let zeile = Memo::new(move |_| {
         abfrage.with(|q| q.get_str("zeile").and_then(|z| z.parse::<usize>().ok()))
@@ -541,13 +645,17 @@ fn Werkbank(
     let ansicht = Memo::new(move |_| abfrage.with(|q| Ansicht::aus_abfrage(q, vorwahl.get())));
     // Ein Reiter wird erst gebaut, wenn er zum ersten Mal gezeigt wird, und bleibt dann
     // stehen. In Bauen stehen Ebene und Code von Anfang an (der Code folgt der Schreibmarke).
+    // In Fragen zeichnet der Server die Ebene nicht: Ihre Ressource entstünde dort in
+    // anderer Reihenfolge als beim Hydrieren (die Werkzeuge der Antwort legen eigene an),
+    // und das Hydrieren bräche ab. Der Effekt darunter baut sie gleich danach im Browser.
     let besucht = RwSignal::new({
         let a = ansicht.get_untracked();
         let bauen = vorwahl.get_untracked() == Vorwahl::Bauen;
         [
-            bauen || a == Ansicht::Ebene,
+            bauen,
             bauen || a == Ansicht::Code,
             a == Ansicht::Frage,
+            a == Ansicht::Punkte,
         ]
     });
     Effect::new(move |_| {
@@ -555,6 +663,7 @@ fn Werkbank(
             Ansicht::Ebene => 0,
             Ansicht::Code => 1,
             Ansicht::Frage => 2,
+            Ansicht::Punkte => 3,
         };
         if besucht.with_untracked(|b| b.get(i) == Some(&false)) {
             besucht.update(|b| {
@@ -565,9 +674,7 @@ fn Werkbank(
         }
     });
     let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
-    let (ebene_da, code_da, frage_da) = (da(0), da(1), da(2));
-    let bildstand = Bildstand::neu();
-    provide_context(bildstand);
+    let (ebene_da, code_da, frage_da, punkte_da) = (da(0), da(1), da(2), da(3));
     let navigate = leptos_router::hooks::use_navigate();
     // Wechsel des Reiters: die Auswahl geht mit. Zum Code springt die Schreibmarke auf die
     // Zeile des gewählten Elements; zurück zum Bild wird das Element unter der
@@ -584,7 +691,7 @@ fn Werkbank(
                 q.insert("ansicht", ziel.wert().to_owned());
             }
             match ziel {
-                Ansicht::Frage => {}
+                Ansicht::Frage | Ansicht::Punkte => {}
                 Ansicht::Code => {
                     // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
                     let marke = werkstand.marke.get_untracked();
@@ -632,12 +739,32 @@ fn Werkbank(
         }
     };
     let ist = move |v: Vorwahl| move || vorwahl.get() == v;
+    let titel_links = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Bauen => "Dateien",
+        Vorwahl::Fragen => "Frage",
+    });
     let titel_rechts = Signal::derive(move || match vorwahl.get() {
         Vorwahl::Bauen => "Eigenschaften",
-        Vorwahl::Fragen => "Frage und Antwort",
+        Vorwahl::Fragen => "Antwort",
+    });
+    // Fragen ohne gewählten Verlauf: die untere Zeile ist nur ein Kopf mit dem Hinweis.
+    let verlauf_wahl = use_context::<crate::verlauf::VerlaufStand>().map(|v| v.wahl);
+    let wahlverlauf = use_context::<crate::wahlverlauf::WahlverlaufStand>();
+    let meldungen_leer = crate::meldungen::MeldungenLeer(RwSignal::new(false));
+    provide_context(meldungen_leer);
+    let unten_leer = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Fragen => {
+            !verlauf_wahl.is_some_and(|w| w.with(Option::is_some))
+                && !wahlverlauf.is_some_and(|w| w.gewaehlt())
+        }
+        Vorwahl::Bauen => meldungen_leer.0.get(),
     });
     let titel_unten = Signal::derive(move || match vorwahl.get() {
+        Vorwahl::Bauen if unten_leer.get() => "Meldungen: keine",
         Vorwahl::Bauen => "Meldungen",
+        Vorwahl::Fragen if unten_leer.get() => {
+            "Verlauf: einen Eingang in „Einfluss“ oder eine bekannte Größe der Frage anklicken"
+        }
         Vorwahl::Fragen => "Verlauf",
     });
 
@@ -648,18 +775,50 @@ fn Werkbank(
                 <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">"Bauen"</a>
                 <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">"Fragen"</a>
             </nav>
+            <button type="button" class="finder-knopf" title="Größen, Blöcke, Bausteine und Dateien finden" on:click=move |_| finder_offen.set(true)>
+                "Suchen …" <kbd>"Strg+K"</kbd>
+            </button>
         </div>
+        <crate::finder::Finder datei abfrage offen=finder_offen/>
+        <Show when=move || vorwahl.get() == Vorwahl::Fragen>
+            <crate::werkzeuge::MitErsterAntwort>
+                <crate::werkzeuge::Ergebniskopf/>
+            </crate::werkzeuge::MitErsterAntwort>
+        </Show>
         <Felder
+            titel_links
             titel_rechts
             titel_unten
+            unten_leer
             vorwahl
-            links=move || view! { <Baum datei/> }.into_any()
+            links=move || {
+                view! {
+                    {move || match vorwahl.get() {
+                        Vorwahl::Bauen => view! { <Baum datei/> }.into_any(),
+                        Vorwahl::Fragen => view! {
+                            <nav class="reiter klein" aria-label="Links">
+                                <button type="button" class="reiter-knopf" class:aktiv=move || !links_baum.get() data-links="frage" on:click=move |_| links_baum.set(false)>"Frage"</button>
+                                <button type="button" class="reiter-knopf" class:aktiv=move || links_baum.get() data-links="dateien" on:click=move |_| links_baum.set(true)>"Dateien"</button>
+                            </nav>
+                            <div class="reiter-inhalt frage-links" class:verborgen=move || links_baum.get()>
+                                <crate::arbeit::FrageTabelle/>
+                            </div>
+                            <div class="reiter-inhalt" class:verborgen=move || !links_baum.get()>
+                                <Baum datei/>
+                            </div>
+                        }
+                        .into_any(),
+                    }}
+                }
+                .into_any()
+            }
             mitte=move || {
                 view! {
                     <nav class="reiter" aria-label="Ansicht">
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>"Ebene"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
-                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" on:click=reiter(Ansicht::Frage)>"Bild der Frage"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Punkte) data-ansicht="punkte" title="Die Punkte des Modells als Gitter: Zeilen sind Größen, Spalten Punkte" on:click=reiter(Ansicht::Punkte)>"Punkte"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title="Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten" on:click=reiter(Ansicht::Frage)>"Rechenweg"</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
                         <Show when=move || ebene_da.get()>
@@ -669,6 +828,11 @@ fn Werkbank(
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Code>
                         <Show when=move || code_da.get()>
                             <Codeansicht datei ebene zeile/>
+                        </Show>
+                    </div>
+                    <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Punkte>
+                        <Show when=move || punkte_da.get()>
+                            <crate::gitter::Gitteransicht datei wahl/>
                         </Show>
                     </div>
                     <div class="reiter-inhalt frage-bild" class:verborgen=move || ansicht.get() != Ansicht::Frage>
@@ -683,7 +847,12 @@ fn Werkbank(
                 view! {
                     {move || match vorwahl.get() {
                         Vorwahl::Bauen => view! { <Eigenschaften wahl/> }.into_any(),
-                        Vorwahl::Fragen => view! { <FrageSpalte/> }.into_any(),
+                        Vorwahl::Fragen => view! {
+                            <crate::werkzeuge::MitErsterAntwort>
+                                <crate::werkzeuge::Werkzeugfeld/>
+                            </crate::werkzeuge::MitErsterAntwort>
+                        }
+                        .into_any(),
                     }}
                 }
                 .into_any()
@@ -780,6 +949,19 @@ fn FrageBildZoom() -> impl IntoView {
             <button type="button" title="vergrößern (auch Strg+Rad)" on:click=move |_| zoome(1.25)>"+"</button>
             <button type="button" title="verkleinern (auch Strg+Rad)" on:click=move |_| zoome(0.8)>"−"</button>
             <button type="button" title="auf die Breite einpassen" on:click=move |_| massstab.set(None)>"⤢"</button>
+            <button type="button" title="ganzes Bild ins Feld" data-ganz="" on:click=move |_| {
+                let ganz = (|| {
+                    let feld = inhalt.get_untracked()?;
+                    let svg = feld.query_selector("svg.blockbild").ok()??;
+                    let b: f64 = svg.get_attribute("width")?.parse().ok()?;
+                    let h: f64 = svg.get_attribute("height")?.parse().ok()?;
+                    let r = feld.get_bounding_client_rect();
+                    (b > 0.0 && h > 0.0).then(|| ((r.width() - 8.0) / b).min((r.height() - 8.0) / h))
+                })();
+                if let Some(m) = ganz {
+                    massstab.set(Some(m.clamp(0.05, 4.0)));
+                }
+            }>"▣"</button>
         </div>
         <div
             class="bild-gezoomt"

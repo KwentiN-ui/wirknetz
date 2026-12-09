@@ -3,10 +3,8 @@
 use leptos::prelude::*;
 use protokoll::{
     Art, Bereich, Blockkennung, FrageFehler, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
-    Richtung, Verzeichnis, Wertart, Zustand,
+    Verzeichnis, Wertart, Zustand,
 };
-
-use crate::format::zahl;
 
 /// Art einer Meldung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +50,117 @@ pub fn FehlerMeldung(fehler: FrageFehler) -> impl IntoView {
         _ => None,
     };
     let naechste = crate::diskret::naechste_werte_knoepfe(&fehler);
-    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} {naechste} }
+    let aufnehmen = fehlt_knoepfe(&fehler);
+    view! { <Meldung art=MeldungArt::Fehler text=fehler.to_string()/> {knopf} {naechste} {aufnehmen} }
 }
+
+/// Bei einer unbestimmten Frage je unbestimmter Größe die Vorschläge als Knöpfe: ein Klick
+/// nimmt die Größen als bekannt in die Frage (mit dem Wert aus dem Startpunkt, falls er ihn
+/// hat).
+pub(crate) fn fehlt_knoepfe(fehler: &FrageFehler) -> Option<AnyView> {
+    let FrageFehler::Struktur { fehlt, .. } = fehler else {
+        return None;
+    };
+    fehlt_liste(fehlt, false)
+}
+
+/// Ein gewählter Nachweis, den die Antwort weglässt, weil ihm ein Wert fehlt: ein Satz und
+/// je fehlender Größe der Knopf, der sie als bekannt aufnimmt.
+pub(crate) fn nicht_auswertbar(n: &protokoll::NichtAuswertbar) -> AnyView {
+    let knoepfe = fehlt_liste(&n.fehlt, true);
+    view! {
+        <div class="nicht-auswertbar" data-nicht-auswertbar=n.nachweis.to_string()>
+            <p>{format!("{} lässt sich so nicht auswerten; die Antwort gilt ohne ihn.", n.nachweis)}</p>
+            {knoepfe}
+        </div>
+    }
+    .into_any()
+}
+
+pub(crate) fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Option<AnyView> {
+    let anfrage = use_context::<GroessenAnfrage>()?;
+    (!fehlt.is_empty()).then(|| {
+        fehlt
+            .iter()
+            .map(|f| {
+                // Die kürzesten Möglichkeiten zuerst und höchstens zwei offen; lange Listen
+                // gekürzt, der Knopf nimmt trotzdem alle auf.
+                // Wählbare und abzudeckende Größen zuerst (die legt man fest), dann kurze.
+                let mut sortiert: Vec<&Vec<protokoll::GroesseInfo>> = f.vorschlaege.iter().collect();
+                sortiert.sort_by_key(|v| {
+                    (
+                        v.iter().filter(|g| g.art == protokoll::Art::Folgt).count(),
+                        v.len(),
+                    )
+                });
+                let weitere = sortiert.len().saturating_sub(2);
+                let knoepfe = sortiert
+                    .into_iter()
+                    .take(2)
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let namen: Vec<String> = v
+                            .iter()
+                            .map(|g| {
+                                if g.beschreibung.is_empty() {
+                                    g.name.to_string()
+                                } else {
+                                    format!("{} ({})", g.beschreibung, g.name)
+                                }
+                            })
+                            .collect();
+                        let text = if namen.len() > 6 {
+                            format!(
+                                "{} … und {} weitere",
+                                namen.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
+                                namen.len() - 5
+                            )
+                        } else {
+                            namen.join(", ")
+                        };
+                        let v = v.clone();
+                        view! {
+                            {(i > 0).then_some(" oder ")}
+                            <button type="button" class="aufnehmen" on:click=move |_| anfrage.0.set(Some(v.clone()))>{text}</button>
+                        }
+                    })
+                    .collect_view();
+                let satz = if fuer_nachweis {
+                    let wer = if f.beschreibung.is_empty() {
+                        f.gesucht.to_string()
+                    } else {
+                        format!("{} ({})", f.beschreibung, f.gesucht)
+                    };
+                    format!("{wer} braucht einen Wert. Als bekannt aufnehmen: ")
+                } else if f.vorschlaege.is_empty() {
+                    format!("Keine Gleichung legt {} fest; es fehlt ein Block im Modell.", f.gesucht)
+                } else {
+                    format!("Damit {} eine Zahl bekommt, als bekannt aufnehmen: ", f.gesucht)
+                };
+                let rest = (weitere > 0).then(|| view! {
+                    <span class="rest">{format!(" (noch {weitere} längere Möglichkeit{})", if weitere == 1 { "" } else { "en" })}</span>
+                });
+                view! { <p class="fehlt">{satz} {knoepfe} {rest}</p> }
+            })
+            .collect_view()
+            .into_any()
+    })
+}
+
+/// Bitte an den Frage-Bereich, Größen aus der Frage zu nehmen; gesetzt vom Knopf an den
+/// Bekannten ohne Wirkung.
+#[derive(Clone, Copy)]
+pub struct EntfernAnfrage(pub RwSignal<Option<Vec<GroesseName>>>);
+
+/// Bitte an den Frage-Bereich, Größen als bekannt aufzunehmen; gesetzt von den Knöpfen an
+/// einer unbestimmten Frage.
+#[derive(Clone, Copy)]
+pub struct GroessenAnfrage(pub RwSignal<Option<Vec<protokoll::GroesseInfo>>>);
+
+/// Die Größen, die die Frage gerade optimieren soll (Haken „optimieren“), für die Karte im
+/// Bild; der Frage-Bereich hält sie aktuell.
+#[derive(Clone, Copy)]
+pub struct Optimierte(pub RwSignal<Vec<GroesseName>>);
 
 /// Bitte an den Frage-Bereich, einen Punkt als Startpunkt (Bezug) zu nehmen und neu zu
 /// fragen; gesetzt vom Knopf an einem fehlenden Bezug.
@@ -132,18 +239,6 @@ pub fn mit_pfad(voll: &str, herkunft: Option<&Herkunft>) -> AnyView {
     }
 }
 
-/// Wie [`mit_pfad`], dahinter ein Text; ohne Pfad als ein einziger Text.
-#[must_use]
-pub fn mit_pfad_und(voll: &str, herkunft: Option<&Herkunft>, rest: &str) -> AnyView {
-    match herkunft.and_then(|h| h.teil().map(|p| (p, h.name.clone()))) {
-        Some((pfad, name)) => view! {
-            <span class="pfad">{format!("{pfad}{PFAD_TRENNER}")}</span>{format!("{name}{rest}")}
-        }
-        .into_any(),
-        None => format!("{voll}{rest}").into_any(),
-    }
-}
-
 /// Name einer Größe der Antwort, mit Pfad aus dem Verzeichnis.
 #[must_use]
 pub fn groessenname(name: &GroesseName, verzeichnis: &Verzeichnis) -> AnyView {
@@ -151,16 +246,6 @@ pub fn groessenname(name: &GroesseName, verzeichnis: &Verzeichnis) -> AnyView {
         name.als_str(),
         verzeichnis.groesse(name).map(|g| &g.herkunft),
     )
-}
-
-/// Wort für eine Richtung.
-#[must_use]
-pub fn richtung(r: Richtung) -> &'static str {
-    match r {
-        Richtung::Steigt => "steigt",
-        Richtung::Faellt => "fällt",
-        Richtung::KeinEinfluss => "kein Einfluss",
-    }
 }
 
 /// Wort für einen Zustand.
@@ -209,12 +294,52 @@ pub fn bereich_text(bereich: Option<Bereich>) -> String {
     bereich.map_or_else(String::new, |b| format!("{} … {}", b.unten, b.oben))
 }
 
+/// Bereich lesbar mit Einheit, etwa `200 … 215 GPa` (U3); gleiche Einheit nur einmal.
+#[must_use]
+pub fn bereich_lesbar(b: Bereich, einheit: &str) -> String {
+    let (u, o) = (mit_einheit(b.unten, einheit), mit_einheit(b.oben, einheit));
+    match (u.split_once(' '), o.split_once(' ')) {
+        (Some((zu, eu)), Some((_, eo))) if eu == eo => format!("{zu} … {o}"),
+        // Verschiedene Vorsätze an den Enden (40 mm … 0,2 m): beide in der Einheit des
+        // Modells (C8).
+        (Some(_), Some(_)) => format!(
+            "{} … {} {}",
+            crate::format::kurz(b.unten),
+            crate::format::kurz(b.oben),
+            crate::format::einheit_schoen(einheit)
+        ),
+        _ => format!("{u} … {o}"),
+    }
+}
+
 /// Wert mit Einheit; `1` und leer werden nicht genannt.
 #[must_use]
 pub fn mit_einheit(wert: f64, einheit: &str) -> String {
-    if einheit.is_empty() || einheit == "1" {
-        zahl(wert)
-    } else {
-        format!("{} {einheit}", zahl(wert))
-    }
+    crate::format::mit_einheit(wert, einheit, 4)
 }
+
+/// Bitte an den Frage-Bereich, einer Größe einen Wert zu geben (sie wird dabei bekannt);
+/// gesetzt von der Karte einer gewählten Größe im Bild der Ebene.
+#[derive(Clone, Copy)]
+pub struct WertAnfrage(pub RwSignal<Option<(protokoll::GroesseInfo, String)>>);
+
+/// Bitte an den Frage-Bereich, eine Größe über ihren Bereich laufen zu lassen.
+#[derive(Clone, Copy)]
+pub struct UeberBereichAnfrage(pub RwSignal<Option<protokoll::GroesseInfo>>);
+
+/// Bitte an den Frage-Bereich, eine Größe zum Optimieren anzuhaken.
+#[derive(Clone, Copy)]
+pub struct OptimierAnfrage(pub RwSignal<Option<protokoll::GroesseInfo>>);
+
+/// Was mit einem Nachweis geschehen soll.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NachweisBitte {
+    /// In die Frage nehmen.
+    Dazu(Box<protokoll::BlockInfo>),
+    /// Aus der Frage nehmen (kommt nicht von selbst wieder).
+    Weg(protokoll::BlockName),
+}
+
+/// Bitte an die Nachweiswahl, einen Nachweis dazu- oder wegzunehmen.
+#[derive(Clone, Copy)]
+pub struct NachweisAnfrage(pub RwSignal<Option<NachweisBitte>>);

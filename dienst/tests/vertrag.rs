@@ -52,6 +52,7 @@ fn frage(modell: &str, groessen: Vec<Eintrag>, nachweise: &[&str]) -> Frage {
         zusatz: vec![],
         wahlen: vec![],
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     }
 }
 
@@ -302,10 +303,14 @@ fn unlesbare_eingaben() {
         let f = fehler(frage("messgeraet", groessen, &[]));
         assert!(
             matches!(&f, FrageFehler::EingabeUnlesbar { groesse, .. }
-                | FrageFehler::EingabeIstFormel { groesse, .. } if groesse.als_str() == "S"),
+                | FrageFehler::EingabeIstFormel { groesse, .. }
+                | FrageFehler::WertFehlt { groesse, .. } if groesse.als_str() == "S"),
             "{eingabe:?}: {f:?}"
         );
         assert!(f.betrifft_groesse(&GroesseName::neu("S")));
+        if eingabe.is_empty() {
+            assert_eq!(f.to_string(), "Seilkraft (S) braucht einen Wert");
+        }
     }
 }
 
@@ -358,6 +363,17 @@ fn unbestimmt_und_ueberzaehlig() {
     assert!(matches!(&f, FrageFehler::Struktur { .. }), "{f:?}");
     assert!(f.betrifft_groesse(&GroesseName::neu("eps")));
     assert!(f.to_string().contains("unbestimmt"), "{f}");
+    let FrageFehler::Struktur { fehlt, .. } = &f else {
+        panic!("{f:?}")
+    };
+    assert!(
+        fehlt.iter().any(|x| x.gesucht.als_str() == "eps"
+            && x.vorschlaege
+                .iter()
+                .flatten()
+                .any(|g| g.name.als_str() == "S")),
+        "{fehlt:?}"
+    );
 
     let mut groessen = bezug_ohne(&["rho"]);
     groessen.push(bekannt("P", "9454"));
@@ -410,4 +426,34 @@ fn nur_nachweis() {
     assert!(a.ergebnisse.is_empty());
     let r = reichweite(&a, "Spannungsnachweis");
     assert!(r.auslastung > 0.0);
+}
+
+#[test]
+fn ueberbestimmt_mit_widerspruch() {
+    let bestand = Bestand::aus_quellen([(
+        ModellName::neu("ueber"),
+        Quelle::Text(
+            "groesse a [1]\ngroesse b [1]\ngroesse c [1]\ngroesse z [1]\nblock X: a = 2 * b\nblock Y: c = b + 1\n"
+                .into(),
+        ),
+    )]);
+    let mut f = frage(
+        "ueber",
+        vec![
+            bekannt("a", "5"),
+            bekannt("b", "2"),
+            bekannt("z", "7"),
+            gesucht("c"),
+        ],
+        &[],
+    );
+    f.start = None;
+    let a = bestand.frage(&f).unwrap();
+    nahe(wert(&a, "c"), 3.0, 1e-9, "c");
+    let u = &a.ueberzaehlig;
+    assert!(
+        u.stellen.iter().any(|s| s.block.name().als_str() == "X"
+            && matches!(s.stand, protokoll::Widerspruchsstand::Widerspricht { .. })),
+        "{u:?}"
+    );
 }

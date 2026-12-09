@@ -40,7 +40,7 @@ const FOLGEN = [
   ['… Als Frage öffnen, Zurück, andere Reihe', async p => {
     await grundstellung(p); await abgleichen(p);
     await p.click('text=Als Frage öffnen');
-    await p.waitForFunction(() => /U = /.test(document.body.innerText));
+    await p.waitForFunction(() => /^U\b/.test(document.querySelector('.kopf-wert .kopf-name .zeichen')?.textContent || ''));
     if (!/\/modell\/messgeraet_feld\?/.test(p.url())) throw new Error('nicht auf der Arbeitsseite: ' + p.url());
     await p.goBack(); await p.waitForTimeout(800);
     await reihe(p, 'Feld_gewichtet'); await abgleichen(p);

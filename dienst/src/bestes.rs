@@ -207,10 +207,12 @@ fn lastfaelle(
             .werte
             .iter()
             .map(|(g, text)| {
-                let wert = lies_zahl(text).map_err(|_| BestesFehler::LastfallUnlesbar {
-                    lastfall: l.name.clone(),
-                    groesse: g.clone(),
-                    eingabe: text.clone(),
+                let wert = lies_zahl(&protokoll::dezimalpunkt(text)).map_err(|_| {
+                    BestesFehler::LastfallUnlesbar {
+                        lastfall: l.name.clone(),
+                        groesse: g.clone(),
+                        eingabe: text.clone(),
+                    }
                 })?;
                 Ok((id(g)?, wert))
             })

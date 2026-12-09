@@ -9,13 +9,15 @@
 //! Bausteins ([`crate::Baustein::beschreibung`]): Ihre eigenen Größen, Blöcke, Auswahlen und
 //! Teile haben ihren Text im Baustein, die Elemente ihrer Teile nicht.
 
+use std::borrow::Cow;
 use std::fmt::Write;
 
-use super::{Art, Inhalt, Modell, Wertemenge};
+use super::{Art, Groesse, Inhalt, Modell, Wertemenge};
 use crate::ausdruck::Ausdruck;
 use crate::fall::{Bedingung, Faelle, Stufengrenze};
 use crate::id::{AuswahlId, Ebene, GroesseId, Kennung};
 use crate::textstelle::Element;
+use crate::zeilenname::geschrieben;
 
 /// Eine Zahl in der kürzesten Form, die gelesen denselben Wert gibt: wie `{}`, in
 /// Exponentenschreibweise, wenn diese um mindestens drei Zeichen kürzer ist (`1e-9`).
@@ -28,6 +30,50 @@ pub fn zahl(x: f64) -> String {
     } else {
         fest
     }
+}
+
+/// Eine gerechnete Zahl für den Text, auf `stellen` gültige Stellen gerundet (mindestens
+/// eine, höchstens 17) und in der kürzesten Form wie [`zahl`]: `1.25e8` statt
+/// `1.2499999999999966e8`, `0.3333` statt `0.3333333333333333`. Nur für gerechnete Werte;
+/// was der Nutzer eingibt, bleibt, wie er es schreibt. `None` für eine nicht endliche Zahl.
+#[must_use]
+pub fn zahl_gekuerzt(x: f64, stellen: usize) -> Option<String> {
+    if !x.is_finite() {
+        return None;
+    }
+    let nachkomma = stellen.clamp(1, 17) - 1;
+    // Über die Exponentenschreibweise runden: Sie zählt gültige Stellen.
+    let gerundet: f64 = format!("{x:.nachkomma$e}").parse().ok()?;
+    Some(zahl(gerundet))
+}
+
+/// Die Zeile einer Größe in der kanonischen Schreibweise; ein Anschluss beginnt mit
+/// `anschluss`.
+pub(crate) fn groesse_text(g: &Groesse) -> String {
+    let wort = if g.anschluss { "anschluss" } else { "groesse" };
+    let mut text = format!("{wort} {} [{}]", g.name, g.einheit);
+    if let Some(art) = g.art {
+        text.push_str(match art {
+            Art::Waehlbar => " waehlbar",
+            Art::Abzudecken => " abzudecken",
+            Art::Unsicher => " unsicher",
+        });
+    }
+    if let Some(b) = g.bereich {
+        let _ = write!(text, " {}..{}", zahl(b.untere()), zahl(b.obere()));
+    }
+    match &g.wertemenge {
+        Wertemenge::Stetig => {}
+        Wertemenge::Ganz => text.push_str(" ganz"),
+        Wertemenge::Liste(werte) => {
+            let werte: Vec<String> = werte.iter().map(|w| zahl(*w)).collect();
+            let _ = write!(text, " aus {}", werte.join(", "));
+        }
+    }
+    if let Some(beschreibung) = &g.beschreibung {
+        let _ = write!(text, " \"{beschreibung}\"");
+    }
+    text
 }
 
 impl<E: Ebene> Modell<E> {
@@ -93,7 +139,7 @@ impl<E: Ebene> Modell<E> {
                     eintraege.push(format!(
                         "{} = {}",
                         auswahl.name,
-                        auswahl.zeilen.get(*zeile)?
+                        geschrieben(auswahl.zeilen.get(*zeile)?)
                     ));
                 }
                 Some(format!("punkt {}: {}", punkt.name, eintraege.join(", ")))
@@ -148,30 +194,7 @@ impl<E: Ebene> Modell<E> {
     }
 
     fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {
-        let g = self.groessen.get(id)?;
-        let mut text = format!("groesse {} [{}]", g.name, g.einheit);
-        if let Some(art) = g.art {
-            text.push_str(match art {
-                Art::Waehlbar => " waehlbar",
-                Art::Abzudecken => " abzudecken",
-                Art::Unsicher => " unsicher",
-            });
-        }
-        if let Some(b) = g.bereich {
-            let _ = write!(text, " {}..{}", zahl(b.untere()), zahl(b.obere()));
-        }
-        match &g.wertemenge {
-            Wertemenge::Stetig => {}
-            Wertemenge::Ganz => text.push_str(" ganz"),
-            Wertemenge::Liste(werte) => {
-                let werte: Vec<String> = werte.iter().map(|w| zahl(*w)).collect();
-                let _ = write!(text, " aus {}", werte.join(", "));
-            }
-        }
-        if let Some(beschreibung) = &g.beschreibung {
-            let _ = write!(text, " \"{beschreibung}\"");
-        }
-        Some(text)
+        Some(groesse_text(self.groessen.get(id)?))
     }
 
     fn schreibe_block(&self, name: &str, inhalt: &Inhalt<E>) -> Option<String> {
@@ -221,10 +244,15 @@ impl<E: Ebene> Modell<E> {
             );
             if let Some(spalten) = tabelle.spalten() {
                 let auswahl = self.auswahlen.get(spalten.auswahl)?;
-                let namen: Vec<&str> = spalten
+                let namen: Vec<Cow<'_, str>> = spalten
                     .zeilen
                     .iter()
-                    .map(|z| auswahl.zeilen.get(*z).map_or("?", String::as_str))
+                    .map(|z| {
+                        auswahl
+                            .zeilen
+                            .get(*z)
+                            .map_or("?".into(), |z| geschrieben(z))
+                    })
                     .collect();
                 let _ = write!(text, " je {}\n  je: {}", auswahl.name, namen.join(", "));
             }
@@ -270,7 +298,7 @@ impl<E: Ebene> Modell<E> {
                         teile.push(format!(
                             "{} ist {}",
                             auswahl.name,
-                            auswahl.zeilen.get(wahl.zeile)?
+                            geschrieben(auswahl.zeilen.get(wahl.zeile)?)
                         ));
                     }
                     let _ = write!(text, "\n  wenn {}: {gleichung}", teile.join(" und "));
@@ -286,11 +314,8 @@ impl<E: Ebene> Modell<E> {
             return None;
         }
         let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == id) else {
-            return Some(format!(
-                "auswahl {}: {}",
-                auswahl.name,
-                auswahl.zeilen.join(", ")
-            ));
+            let zeilen: Vec<Cow<'_, str>> = auswahl.zeilen.iter().map(|z| geschrieben(z)).collect();
+            return Some(format!("auswahl {}: {}", auswahl.name, zeilen.join(", ")));
         };
         let spalten: Vec<GroesseId<E>> = katalog.spalten.iter().map(|(g, _)| *g).collect();
         let mut text = format!("katalog {}: {}", auswahl.name, self.namen(&spalten));
@@ -303,7 +328,7 @@ impl<E: Ebene> Modell<E> {
                     _ => None,
                 })
                 .collect();
-            let _ = write!(text, "\n  {zeile}: {}", werte.join(", "));
+            let _ = write!(text, "\n  {}: {}", geschrieben(zeile), werte.join(", "));
         }
         Some(text)
     }

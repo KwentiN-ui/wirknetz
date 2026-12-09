@@ -4,6 +4,7 @@
 //   ./starten.sh --adresse 127.0.0.1:3000 &
 //   node pruefung/erkunden.js http://127.0.0.1:3000
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const FRAGE = `${basis}/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0.2&bekannt=c:0.01` +
@@ -17,15 +18,8 @@ const GETRIEBE = `${basis}/modell/getriebestufe_gerade?bekannt=T:205.0593&bekann
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 const q = p => new URL(p.url()).searchParams;
 const bekannt = (p, n) => (q(p).getAll('bekannt').find(b => b.startsWith(n + ':')) || '').split(':')[1];
-async function ruhig(p) {
-  await p.waitForTimeout(400);
-  await p.waitForLoadState('networkidle');
-  await p.waitForTimeout(200);
-}
 // Schieber einer Größe um einen Bruchteil seiner Breite aus der Mitte ziehen.
 async function schiebe(p, name, anteil) {
   const box = await p.locator(`input[aria-label="${name} stufenlos verstellen"]`).boundingBox();
@@ -61,7 +55,7 @@ const FOLGEN = [
     if (q(p).get('verlauf') !== 'eps:S') throw new Error('Verlauf aus der Adresse verloren');
     const feld = await p.inputValue('input[aria-label="Wert von S"]');
     if (Number(feld) !== s1) throw new Error(`Wertfeld ${feld} statt ${s1}`);
-    if (!/abweichend von Punkt Bezug/.test(await p.locator('section.bereich').nth(0).innerText())) throw new Error('kein Hinweis „abweichend“');
+    if (!/abweichend von Punkt Bezug/.test(await p.locator('.frage .punkte').innerText())) throw new Error('kein Hinweis „abweichend“');
     await p.goBack(); await ruhig(p);
     if (p.url() !== vorher) throw new Error('Zurück landet nicht vor dem Ziehen: ' + p.url());
   }, /eps = /],
@@ -107,7 +101,8 @@ const FOLGEN = [
     if (await stellung(p, 'm') !== '500') throw new Error('Schieber nicht mittig');
     await schiebe(p, 'bw', 0.1);
     const bw = Number(bekannt(p, 'bw'));
-    if (!(bw > 0.037 && bw < 0.042)) throw new Error('bw: ' + bw);
+    // Der Schieber füllt die Zelle; je nach Breite nimmt der Daumen mehr oder weniger ein.
+    if (!(bw > 0.034 && bw < 0.045)) throw new Error('bw: ' + bw);
   }, /sigH1 = /, GETRIEBE],
   ['Getriebe: fünf Pfeiltasten am Stück sind ein Eintrag', async p => {
     const vorher = await p.evaluate(() => history.length);

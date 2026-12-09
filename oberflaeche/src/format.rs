@@ -176,9 +176,21 @@ pub struct Satzgroesse<'a> {
     pub einheit: &'a str,
     /// Bereich.
     pub bereich: Option<protokoll::Bereich>,
+    /// Beschreibung; steht im Satz vor dem Zeichen, leer nur das Zeichen.
+    pub beschreibung: &'a str,
 }
 
 impl Satzgroesse<'_> {
+    /// Name im Satz: „Breite des Rückens (b)“, ohne Beschreibung nur „b“.
+    #[must_use]
+    pub fn benannt(&self) -> String {
+        if self.beschreibung.is_empty() {
+            self.name.to_string()
+        } else {
+            format!("{} ({})", self.beschreibung, self.name)
+        }
+    }
+
     /// Betrag mit Einheit, etwa `0,05` oder `0,002 m`.
     fn menge(&self, x: f64) -> String {
         match self.einheit {
@@ -203,7 +215,7 @@ pub enum Aussage<'a> {
     /// Zeile der Reichweite: Abstand eines Nachweises über `bekannt`.
     Reichweite {
         /// Die bekannte Größe.
-        bekannt: &'a protokoll::GroesseName,
+        bekannt: Satzgroesse<'a>,
         /// Der Nachweis.
         nachweis: &'a protokoll::BlockName,
         /// Ob der Nachweis am Ort erfüllt ist.
@@ -236,7 +248,7 @@ pub fn satz(aussage: Aussage<'_>) -> String {
 
 fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) -> String {
     use protokoll::{Richtung, Wirkform};
-    let (bekannt, gesucht) = (x.name, z.name);
+    let (bekannt, gesucht) = (x.benannt(), z.benannt());
     if e.richtung == Richtung::KeinEinfluss {
         return format!("{bekannt} wirkt nicht auf {gesucht}");
     }
@@ -279,12 +291,13 @@ fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) 
 }
 
 fn reichweitensatz(
-    bekannt: &protokoll::GroesseName,
+    bekannt: Satzgroesse<'_>,
     nachweis: &protokoll::BlockName,
     zustand: protokoll::Zustand,
     abstand: protokoll::Abstand,
 ) -> String {
     use protokoll::{Abstand, Zustand};
+    let bekannt = bekannt.benannt();
     match abstand {
         Abstand::KeinEinfluss => format!("{bekannt} wirkt nicht auf {nachweis}"),
         Abstand::Fern => format!(
@@ -347,6 +360,116 @@ pub fn kurz(x: f64) -> String {
 #[must_use]
 pub fn faktor(x: f64) -> String {
     geltend(x, 4)
+}
+
+/// Einheiten, vor die ein SI-Vorsatz (k, M, m, µ …) passt.
+const MIT_VORSATZ: [&str; 17] = [
+    "Pa", "N", "W", "J", "Hz", "V", "A", "Ω", "m", "s", "Nm", "N·m", "N*m", "Wh", "F", "H", "C",
+];
+
+/// Wert mit Einheit für Kopf, Werkzeuge und Tabellen: `stellen` geltende Stellen mit
+/// Dezimalkomma. Außerhalb von 1e-3 bis 1e5 trägt eine Einheit, vor die ein Vorsatz passt,
+/// ihn (`95,26 MPa`, `4,5 µm`); sonst steht die Zehnerpotenz hochgestellt da
+/// (`79,34·10⁶ kg`). Ohne Einheit (leer oder `1`) nur die Zahl.
+#[must_use]
+pub fn mit_einheit(x: f64, einheit: &str, stellen: i32) -> String {
+    let ohne = einheit.is_empty() || einheit == "1";
+    let schoen = einheit_schoen(einheit);
+    let hinten = |zahl: String, vorsatz: &str| {
+        if ohne && vorsatz.is_empty() {
+            zahl
+        } else {
+            format!("{zahl} {vorsatz}{schoen}")
+        }
+    };
+    let betrag = x.abs();
+    // Mit einer Einheit, vor die ein Vorsatz passt, schon ab 1e4 und unter 0,1 der Vorsatz
+    // (47,06 kN, 22,62 mm); sonst erst außerhalb von 1e-3 bis 1e5.
+    let vorsatzfaehig = MIT_VORSATZ.contains(&einheit);
+    let schlicht = if vorsatzfaehig { 0.1..1e4 } else { 1e-3..1e5 };
+    if !x.is_finite() || x == 0.0 || schlicht.contains(&betrag) {
+        return hinten(geltend(x, stellen), "");
+    }
+    let mut hoch = zehnerpotenz(betrag).div_euclid(3) * 3;
+    // Rundung kann 999,96 zu 1000 machen: dann eine Stufe weiter.
+    if geltend(betrag / 10f64.powi(hoch), stellen).starts_with("1000") {
+        hoch += 3;
+    }
+    let mantisse = geltend(x / 10f64.powi(hoch), stellen);
+    let vorsatz = match hoch {
+        -12 => Some("p"),
+        -9 => Some("n"),
+        -6 => Some("µ"),
+        -3 => Some("m"),
+        3 => Some("k"),
+        6 => Some("M"),
+        9 => Some("G"),
+        12 => Some("T"),
+        _ => None,
+    };
+    match vorsatz {
+        Some(v) if MIT_VORSATZ.contains(&einheit) => hinten(mantisse, v),
+        _ => hinten(format!("{mantisse}·10{}", hochgestellt(hoch)), ""),
+    }
+}
+
+/// Einheit zum Lesen: Potenzen hochgestellt, Mal als Punkt (`N/mm^2` → `N/mm²`,
+/// `N*m` → `N·m`, `m^-1` → `m⁻¹`).
+#[must_use]
+pub fn einheit_schoen(einheit: &str) -> String {
+    let mut aus = String::with_capacity(einheit.len());
+    let mut zeichen = einheit.chars().peekable();
+    while let Some(c) = zeichen.next() {
+        match c {
+            '*' => aus.push('·'),
+            '^' => {
+                let mut zahl = String::new();
+                while let Some(&z) = zeichen.peek() {
+                    if z.is_ascii_digit() || (z == '-' && zahl.is_empty()) {
+                        zahl.push(z);
+                        zeichen.next();
+                    } else {
+                        break;
+                    }
+                }
+                if let Ok(n) = zahl.parse::<i32>() {
+                    aus.push_str(&hochgestellt(n));
+                } else {
+                    aus.push('^');
+                    aus.push_str(&zahl);
+                }
+            }
+            andere => aus.push(andere),
+        }
+    }
+    aus
+}
+
+/// Ganze Zahl in hochgestellten Ziffern, etwa `⁻¹²`.
+fn hochgestellt(n: i32) -> String {
+    n.to_string()
+        .chars()
+        .map(|c| match c {
+            '-' => '⁻',
+            '0' => '⁰',
+            '1' => '¹',
+            '2' => '²',
+            '3' => '³',
+            '4' => '⁴',
+            '5' => '⁵',
+            '6' => '⁶',
+            '7' => '⁷',
+            '8' => '⁸',
+            '9' => '⁹',
+            andere => andere,
+        })
+        .collect()
+}
+
+/// Auslastung eines Nachweises in Prozent, etwa `93,3 %`.
+#[must_use]
+pub fn prozent(anteil: f64) -> String {
+    format!("{} %", geltend(anteil * 100.0, 3))
 }
 
 /// `stellen` geltende Stellen (2 bis 4) ohne Nullen am Ende, mit Dezimalkomma.
@@ -492,6 +615,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wert_mit_einheit_und_vorsatz() {
+        assert_eq!(mit_einheit(95.26e6, "Pa", 4), "95,26 MPa");
+        assert_eq!(mit_einheit(746.4, "N/mm^2", 4), "746,4 N/mm²");
+        assert_eq!(mit_einheit(47_060.0, "N", 4), "47,06 kN");
+        assert_eq!(mit_einheit(0.022_62, "m", 4), "22,62 mm");
+        assert_eq!(mit_einheit(0.5, "m", 4), "0,5 m");
+        assert_eq!(mit_einheit(1500.0, "N*m", 4), "1500 N·m");
+        assert_eq!(einheit_schoen("m^-1"), "m⁻¹");
+        assert_eq!(mit_einheit(79.34e6, "kg", 4), "79,34·10⁶ kg");
+        assert_eq!(mit_einheit(4.5e-6, "m", 3), "4,5 µm");
+        assert_eq!(mit_einheit(-2.5e5, "", 3), "-250·10³");
+        assert_eq!(mit_einheit(999_960.0, "N", 4), "1 MN");
+        assert_eq!(mit_einheit(0.0, "N", 4), "0 N");
+        assert_eq!(prozent(0.933), "93,3 %");
+    }
+
+    #[test]
     fn vier_stellen_und_technisch() {
         assert_eq!(zahl(0.0), "0");
         assert_eq!(zahl(9454.3), "9454");
@@ -549,6 +689,7 @@ mod tests {
             name,
             einheit: "1",
             bereich: None,
+            beschreibung: "",
         };
         let wirkung = |wert, richtung| Aussage::Wirkung {
             bekannt: g(&h),
@@ -586,11 +727,30 @@ mod tests {
             "h wirkt nicht auf eps"
         );
         let reichweite = |zustand, abstand| Aussage::Reichweite {
-            bekannt: &s,
+            bekannt: g(&s),
             nachweis: &n,
             zustand,
             abstand,
         };
+        let breite = GroesseName::neu("b");
+        assert_eq!(
+            satz(Aussage::Wirkung {
+                bekannt: Satzgroesse {
+                    beschreibung: "Breite des Rückens",
+                    ..g(&breite)
+                },
+                gesucht: Satzgroesse {
+                    beschreibung: "Dehnung",
+                    ..g(&eps)
+                },
+                einfluss: Einfluss {
+                    form: Wirkform::Exponent,
+                    wert: -0.95,
+                    richtung: Richtung::Faellt,
+                },
+            }),
+            "1 % mehr Breite des Rückens (b) gibt 0,95 % weniger Dehnung (eps)"
+        );
         assert_eq!(
             satz(reichweite(Zustand::Erfuellt, Abstand::Faktor(1.2))),
             "S darf um 20 % steigen, bis Spannungsnachweis erreicht ist (erste Näherung)"
@@ -614,11 +774,13 @@ mod tests {
                 unten: -2.0,
                 oben: 2.0,
             }),
+            beschreibung: "",
         };
         let pos = Satzgroesse {
             name: &z,
             einheit: "m",
             bereich: None,
+            beschreibung: "",
         };
         assert!((schritt(mit.bereich) - 0.05).abs() < 1e-15);
         assert!(
@@ -673,7 +835,7 @@ mod tests {
         let n = BlockName::neu("Unterschnitt Rad");
         assert_eq!(
             satz(Aussage::Reichweite {
-                bekannt: &x,
+                bekannt: mit,
                 nachweis: &n,
                 zustand: Zustand::Erfuellt,
                 abstand: Abstand::Wert(-0.256_75),

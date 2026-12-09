@@ -52,6 +52,7 @@ fn frage(groessen: Vec<Eintrag>, zusatz: &[&str], nachweise: &[&str]) -> Frage {
         zusatz: zusatz.iter().map(|z| (*z).to_owned()).collect(),
         wahlen: vec![],
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     }
 }
 
@@ -184,7 +185,10 @@ fn fall_4_ueberzaehliger_zusatzblock() {
     let f = bestand()
         .frage(&frage_a(&["Verhaeltnis: h = 0.175*b"], &[]))
         .unwrap_err();
-    let FrageFehler::Struktur { betroffen, text } = &f else {
+    let FrageFehler::Struktur {
+        betroffen, text, ..
+    } = &f
+    else {
         panic!("Strukturfehler erwartet: {f:?}");
     };
     assert_eq!(betroffen.bloecke.eintraege(), [zusatz("Verhaeltnis")]);

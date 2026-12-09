@@ -10,6 +10,7 @@
 // Jede Folge startet auf Frage A von messgeraet_nachweise und verlangt: keine Panik, kein
 // Seitenfehler, am Ende den erwarteten Text im Antwortbereich und die erwartete Adresse.
 const { chromium } = require('playwright');
+const { antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const falteBasis = process.argv[3];
@@ -20,19 +21,11 @@ const FRAGE_A = `${basis}/modell/messgeraet_nachweise?bekannt=S:50e3&bekannt=L:0
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
-async function ruhig(p) {
-  await p.waitForTimeout(300);
-  await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => !/Rechne/.test((document.querySelectorAll('section.bereich')[1]?.innerText || '') + (document.querySelector('section.feld.unten')?.innerText || '')));
-  await p.waitForTimeout(200);
-}
 // Zeile "über x" unter der Tabelle der gesuchten Größe wählen.
 async function zeile(p, gesucht, ueber) {
-  const tabelle = p.locator(`p.ergebnis:text-matches("^${gesucht} = ") + table`);
-  await tabelle.locator(`td.name a:text-is("${ueber}")`).click();
-  await ruhig(p);
+  // Seit Revision 2: der Eingang in der Einfluss-Matrix wählt die x-Achse; alle Gesuchten
+  // erscheinen als Streifen.
+  await verlaufUeber(p, ueber);
 }
 function adresse(p, soll) {
   const ist = new URL(p.url()).searchParams.get('verlauf');
@@ -40,8 +33,9 @@ function adresse(p, soll) {
 }
 async function bild(p, gesucht, ueber) {
   const t = await antwortText(p);
-  if (!new RegExp(`Verlauf von ${gesucht} über ${ueber}`).test(t)) throw new Error(`Verlauf ${gesucht} über ${ueber} fehlt`);
-  if (await p.locator('.verlauf-bild svg polyline.modell').count() !== 1) throw new Error('genau ein Bild erwartet');
+  if (!new RegExp(`Über ${ueber}`).test(t)) throw new Error(`Verlauf über ${ueber} fehlt`);
+  const titel = await p.locator('.streifen-titel .zeichen').allTextContents();
+  if (!titel.includes(gesucht)) throw new Error(`kein Streifen für ${gesucht}: ${titel}`);
 }
 
 // [Name, Folge, erwarteter Text im Antwortbereich]
@@ -52,37 +46,37 @@ const FOLGEN = [
   ['… andere Zeile: eps über h', async p => {
     await zeile(p, 'eps', 'S'); await zeile(p, 'eps', 'h'); adresse(p, 'eps:h'); await bild(p, 'eps', 'h');
   }, /Spannungsnachweis: Auslastung 1 bei Faktor 0,911/],
-  ['… andere Gesuchte: N über S', async p => {
-    await zeile(p, 'eps', 'S'); await zeile(p, 'N', 'S'); adresse(p, 'N:S'); await bild(p, 'N', 'S');
-  }, /Verlauf von N über S/],
-  ['Frage ändern: Nachweis entfernen und fragen', async p => {
+  ['… nur N gewählt: ein Streifen für N über S', async p => {
+    await zeile(p, 'eps', 'S');
+    await p.locator('.kopf-wert', { has: p.locator('.zeichen:text-is("N")') }).click(); await ruhig(p);
+    adresse(p, 'eps:S'); await bild(p, 'N', 'S');
+    if (await p.locator('.streifen').count() !== 1) throw new Error('mehr als ein Streifen');
+  }, /Über S/],
+  ['Frage ändern: Nachweis entfernen, der Verlauf bleibt stehen', async p => {
     await zeile(p, 'eps', 'S');
     await p.click('button:has-text("Entfernen") >> nth=-1');
-    await p.click('button.fragen'); await ruhig(p);
-    if (await p.locator('.verlauf-bild').count() !== 0) throw new Error('Bild nach geänderter Frage');
+    await p.waitForTimeout(600); await ruhig(p);
+    if (await p.locator('.verlauf-bild').count() < 1) throw new Error('Bild nach geänderter Frage weg');
   }, /eps = /],
-  ['Zurück und vor', async p => {
+  ['Neu laden behält die Wahl', async p => {
     await zeile(p, 'eps', 'S'); await zeile(p, 'eps', 'h');
-    await p.goBack(); await ruhig(p); adresse(p, 'eps:S'); await bild(p, 'eps', 'S');
-    await p.goBack(); await ruhig(p); adresse(p, null);
-    if (await p.locator('.verlauf-bild').count() !== 0) throw new Error('Bild ohne Wahl');
-    await p.goForward(); await ruhig(p); adresse(p, 'eps:S');
-  }, /Verlauf von eps über S/],
+    await p.reload(); await ruhig(p); adresse(p, 'eps:h'); await bild(p, 'eps', 'h');
+  }, /Über h/],
   ['Schließen', async p => {
     await zeile(p, 'eps', 'S'); await p.click('.verlauf-kopf a:text-is("schließen")'); await ruhig(p);
     adresse(p, null);
     if (await p.locator('.verlauf').count() !== 0) throw new Error('Verlauf nicht geschlossen');
-  }, /1 % mehr S gibt/],
+  }, /Für einen Verlauf eine bekannte Größe wählen/],
   ['Ohne Einfluss: Fehler statt Bild, dann andere Zeile', async p => {
     await p.goto(`${FRAGE_A}&verlauf=eps:rho`); await ruhig(p);
     if (await p.locator('.verlauf .meldung.fehler').count() !== 1) throw new Error('Fehlermeldung fehlt');
     await zeile(p, 'eps', 'S'); await bild(p, 'eps', 'S');
-  }, /Verlauf von eps über S/],
+  }, /Über S/],
 ];
 if (falteBasis) {
   FOLGEN.push(['Früh endend auf beiden Seiten (Falte)', async p => {
-    await p.goto(`${falteBasis}/modell/falte?bekannt=a:2&bekannt=lim:2&gesucht=y&nachweis=N&start=Start`); await ruhig(p);
-    await zeile(p, 'y', 'a'); adresse(p, 'y:a'); await bild(p, 'y', 'a');
+    await p.goto(`${falteBasis}/modell/falte?bekannt=a:2&bekannt=lim:2&gesucht=y&nachweis=N&start=Start&verlauf=y:a`, { timeout: 60000 }); await ruhig(p);
+    adresse(p, 'y:a'); await bild(p, 'y', 'a');
     const t = await antwortText(p);
     if (!/Nach oben endet der Lösungsast bei Faktor 2,\d+, vor Faktor/.test(t)) throw new Error('Ast-Ende oben fehlt');
     if (/Falte/.test(t)) throw new Error('"Falte" im Text');

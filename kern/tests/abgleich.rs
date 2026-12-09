@@ -382,9 +382,9 @@ fn ohne_freiheitsgrad_keine_streuung() {
 #[test]
 fn bereich_einer_unbekannten_bremst() {
     // Der Bereich von w aus dem Messgerät (1e-6..0.1) verbietet große E.
-    let alt = "groesse w     [m] 1e-9..0.1";
+    let alt = "groesse w      [m]       1e-9..0.1";
     assert!(MODELL.contains(alt));
-    let text = MODELL.replace(alt, "groesse w     [m] 1e-6..0.1");
+    let text = MODELL.replace(alt, "groesse w      [m]       1e-6..0.1");
     let modell = lies_modell(&text).unwrap();
     let ergebnis = abgleich(&modell, "Feldversuch", &FEST, &[("kd", 1000.0), ("E", 3e9)]).unwrap();
     assert!(wert(&modell, &ergebnis, "E") < 1e12);

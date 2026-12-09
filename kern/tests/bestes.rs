@@ -165,12 +165,12 @@ const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
 fn getriebe(a: &str) -> Modell {
     let text = GETRIEBE
         .replace(
-            "groesse bw     [m]     waehlbar",
-            "groesse bw     [m]     waehlbar 0.005..0.2",
+            "groesse bw       [m]    waehlbar",
+            "groesse bw       [m]    waehlbar 0.005..0.2",
         )
         .replace(
-            "groesse a      [m]     waehlbar",
-            &format!("groesse a      [m]     waehlbar {a}"),
+            "groesse a        [m]    waehlbar",
+            &format!("groesse a        [m]    waehlbar {a}"),
         );
     lies_modell(&text).unwrap()
 }
@@ -539,12 +539,12 @@ fn abnahme_6_leichtester_kran() {
 fn abnahme_7_groesste_dehnung() {
     let text = include_str!("../../modelle/messgeraet_nachweise.wn")
         .replace(
-            "groesse b     [m]      waehlbar",
-            "groesse b     [m]      waehlbar 0.01..0.2",
+            "groesse b      [m]       waehlbar",
+            "groesse b      [m]       waehlbar 0.01..0.2",
         )
         .replace(
-            "groesse h     [m]      waehlbar",
-            "groesse h     [m]      waehlbar 0.005..0.05",
+            "groesse h      [m]       waehlbar",
+            "groesse h      [m]       waehlbar 0.005..0.05",
         );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -598,8 +598,8 @@ fn abnahme_7_groesste_dehnung() {
 
 fn tabellen(bw: &str) -> Modell {
     let text = include_str!("../../modelle/getriebestufe_tabellen.wn").replace(
-        "groesse bw     [m]     waehlbar",
-        &format!("groesse bw     [m]     waehlbar {bw}"),
+        "groesse bw       [m]    waehlbar",
+        &format!("groesse bw       [m]    waehlbar {bw}"),
     );
     lies_modell(&text).unwrap()
 }

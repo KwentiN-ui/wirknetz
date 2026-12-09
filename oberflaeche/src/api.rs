@@ -64,6 +64,7 @@ mod endpunkte {
         MeldungsAnfrage, Modellmeldungen, Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage,
         TextAnfrage,
     };
+    use protokoll::{BefehlAnfrage, Befehlsergebnis};
     #[cfg(feature = "ssr")]
     use protokoll::{BlockName, GroesseName};
 
@@ -140,6 +141,63 @@ mod endpunkte {
         im_dienst(move |b| b.ebene(&anfrage)).await
     }
 
+    /// Das Gitter der Punkte einer Datei.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn punktgitter_holen(
+        anfrage: protokoll::GitterAnfrage,
+    ) -> Result<Result<protokoll::Punktgitter, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.punktgitter(&anfrage)).await
+    }
+
+    /// Die gespeicherten Fragen einer Datei (Scheibe 4, Teil C).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn fragen_holen(
+        anfrage: protokoll::FragenAnfrage,
+    ) -> Result<Result<Vec<protokoll::GespeicherteFrage>, protokoll::EbenenFehler>, ServerFnError>
+    {
+        im_dienst(move |b| b.gespeicherte_fragen(&anfrage)).await
+    }
+
+    /// Vorschläge für eine leere Frage an eine Datei (Scheibe 5, H6).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn einstieg_holen(
+        anfrage: protokoll::FragenAnfrage,
+    ) -> Result<Result<protokoll::Einstieg, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.einstieg(&anfrage)).await
+    }
+
+    /// Finder (Strg+K): Elemente aller Ebenen, Bausteine und Dateien zu einem Suchtext.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn finden(
+        anfrage: protokoll::FindAnfrage,
+    ) -> Result<Result<Vec<protokoll::Fund>, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.finde(&anfrage)).await
+    }
+
+    /// Vorschläge des leeren Finders aus dem Zustand der Frage.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn finder_vorschlaege(
+        datei: protokoll::DateiPfad,
+        frage: protokoll::Frage,
+    ) -> Result<Result<Vec<protokoll::Findvorschlag>, protokoll::EbenenFehler>, ServerFnError> {
+        im_dienst(move |b| b.vorschlage(&datei, &frage)).await
+    }
+
     /// Übersicht einer Datei für den Baum und die Hinweise im Code.
     ///
     /// # Errors
@@ -149,6 +207,40 @@ mod endpunkte {
         anfrage: protokoll::UebersichtAnfrage,
     ) -> Result<Result<protokoll::Dateiuebersicht, protokoll::EbenenFehler>, ServerFnError> {
         im_dienst(move |b| b.uebersicht(&anfrage)).await
+    }
+
+    /// Vorschläge an der Schreibmarke des Editors. Der Editor ruft das direkt (fester
+    /// Endpunkt `/api/editor_vorschlaege`, JSON hin und zurück).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_vorschlaege")]
+    pub async fn editor_vorschlaege(
+        anfrage: protokoll::EditorOrt,
+    ) -> Result<protokoll::Editorvorschlaege, ServerFnError> {
+        im_dienst(move |b| b.editor_vorschlaege(&anfrage)).await
+    }
+
+    /// Auskunft über den Namen an einem Ort des Editors (`/api/editor_auskunft`).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_auskunft")]
+    pub async fn editor_auskunft(
+        anfrage: protokoll::EditorOrt,
+    ) -> Result<Option<String>, ServerFnError> {
+        im_dienst(move |b| b.editor_auskunft(&anfrage)).await
+    }
+
+    /// Korrekturen zu den eigenen Fehlern eines Texts (`/api/editor_korrekturen`).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_korrekturen")]
+    pub async fn editor_korrekturen(
+        anfrage: PruefAnfrage,
+    ) -> Result<Vec<protokoll::Editorkorrektur>, ServerFnError> {
+        im_dienst(move |b| b.editor_korrekturen(&anfrage)).await
     }
 
     /// Text prüfen, ohne zu speichern.
@@ -170,6 +262,18 @@ mod endpunkte {
         anfrage: SetzAnfrage,
     ) -> Result<Result<Gesetzt, DateiFehler>, ServerFnError> {
         im_ordner(move |o| o.setze(&anfrage)).await
+    }
+
+    /// Ein Befehl aus dem Bild einer Ebene (Scheibe 2): Lage, Anlegen, Verbinden, Heben,
+    /// Ändern, Umbenennen, Entfernen, Rückgängig. Gespeichert wird nur ohne neuen Fehler.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bild_befehl(
+        anfrage: BefehlAnfrage,
+    ) -> Result<Result<Befehlsergebnis, DateiFehler>, ServerFnError> {
+        im_ordner(move |o| o.befehl(&anfrage)).await
     }
 
     /// Eine leere Datei anlegen.
@@ -225,6 +329,17 @@ mod endpunkte {
         im_dienst(move |b| b.suche_nachweise(&anfrage)).await
     }
 
+    /// Die Punkte eines Modells mit ihren Werten und Rollen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Anfrage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn punkte_holen(
+        modell: protokoll::ModellName,
+    ) -> Result<Result<Liste<protokoll::PunktInfo>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.punkte(&modell)).await
+    }
+
     /// Anfrage 3 und die Angaben zu den Kennungen der Adresse.
     ///
     /// # Errors
@@ -248,12 +363,29 @@ mod endpunkte {
                 .filter(|n| !zusatz.contains(&n.als_str()))
                 .cloned()
                 .collect();
-            Ok(Startdaten {
-                groessen: b.beschreibe_groessen_der_frage(
+            // Ein unbekannter Name (alte Adresse, Tippfehler) fällt nur selbst weg; die
+            // Antwort nennt ihn, die übrige Frage bleibt in der Tabelle stehen.
+            let mut groessen = Vec::new();
+            for n in &namen {
+                match b.beschreibe_groessen_der_frage(
                     &frage.modell,
-                    &namen,
+                    std::slice::from_ref(n),
                     &frage.zusatzgroessen,
-                )?,
+                ) {
+                    Ok(g) => groessen.extend(g),
+                    Err(protokoll::FrageFehler::UnbekannteKennung(_)) => {}
+                    Err(f) => return Err(f),
+                }
+            }
+            let nachweise: Vec<BlockName> = nachweise
+                .into_iter()
+                .filter(|n| {
+                    b.beschreibe_bloecke(&frage.modell, std::slice::from_ref(n))
+                        .is_ok()
+                })
+                .collect();
+            Ok(Startdaten {
+                groessen,
                 nachweise: b.beschreibe_bloecke(&frage.modell, &nachweise)?,
                 punkte: b.punkte(&frage.modell)?,
                 teile: b.teile(&frage.modell)?,
@@ -272,6 +404,17 @@ mod endpunkte {
         frage: Frage,
     ) -> Result<Result<Antwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.frage(&frage)).await
+    }
+
+    /// Nachweise des Modells, die sich mit der Frage zusätzlich auswerten lassen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn passende_nachweise(
+        frage: Frage,
+    ) -> Result<Result<Vec<BlockInfo>, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.passende_nachweise(&frage)).await
     }
 
     /// Blockbild des Ausschnitts einer Frage mit den aufgeklappten Teilen.
@@ -327,6 +470,39 @@ mod endpunkte {
         anfrage: WahlverlaufAnfrage,
     ) -> Result<Result<WahlverlaufAntwort, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.wahlverlauf(&anfrage)).await
+    }
+
+    /// Unschärfe der Antwort (Scheibe 6, Teil B): Bänder über den unsicheren Größen.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn unschaerfe_rechnen(
+        anfrage: protokoll::UnschaerfeAnfrage,
+    ) -> Result<Result<protokoll::Unschaerfeantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.unschaerfe(&anfrage)).await
+    }
+
+    /// Antwort über die Bereiche einer Frage (Scheibe 6, Teil C).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn bereich_rechnen(
+        anfrage: protokoll::BereichAnfrage,
+    ) -> Result<Result<protokoll::Bereichsantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.bereich(&anfrage)).await
+    }
+
+    /// Schlauch um einen Verlauf (Scheibe 6, Teil B).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn schlauch_rechnen(
+        anfrage: protokoll::SchlauchAnfrage,
+    ) -> Result<Result<protokoll::Schlauchantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.schlauch(&anfrage)).await
     }
 
     /// Rechengang einer gesuchten Größe.
@@ -391,7 +567,11 @@ mod endpunkte {
 #[must_use]
 pub fn adresse(frage: &Frage) -> String {
     let abfrage: leptos_router::params::ParamsMap = frage.als_abfrage().into_iter().collect();
-    format!("/modell/{}{}", frage.modell, abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(&frage.modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Liest die Frage aus Modellname und Abfrageteil.
@@ -408,8 +588,8 @@ pub fn frage_aus(modell: &ModellName, abfrage: &leptos_router::params::ParamsMap
 pub fn abgleich_adresse(anfrage: &AbgleichAnfrage) -> String {
     let paare: leptos_router::params::ParamsMap = anfrage.als_abfrage().into_iter().collect();
     format!(
-        "/modell/{}/abgleich{}",
-        anfrage.modell,
+        "{}/abgleich{}",
+        crate::werkbank::modell_pfad(&anfrage.modell),
         paare.to_query_string()
     )
 }

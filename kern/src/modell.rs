@@ -21,12 +21,20 @@ use crate::id::{
     Modellebene, TeilId, TypVec,
 };
 use crate::kennlinie::Kennlinie;
-use crate::textstelle::{Element, Fundort, Fundorte};
+use crate::textstelle::{Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
 
+mod anschluss;
+mod bauhinweise;
 mod beschreibung;
+mod lage;
 mod schreiben;
+mod uebergabe;
+pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
+pub use bauhinweise::{Freiheiten, Gleichungszahl, Teilbilanz};
 pub use beschreibung::Baustein;
-pub use schreiben::zahl;
+pub(crate) use schreiben::groesse_text;
+pub use schreiben::{zahl, zahl_gekuerzt};
+pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 
 /// Art einer Größe. Ohne Art folgt die Größe aus dem Modell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,6 +291,8 @@ pub struct Groesse {
     bereich: Option<Bereich>,
     wertemenge: Wertemenge,
     beschreibung: Option<String>,
+    /// Ob der Baustein die Größe nach außen zeigt (`anschluss` statt `groesse`).
+    anschluss: bool,
 }
 
 impl Groesse {
@@ -296,7 +306,23 @@ impl Groesse {
             bereich: None,
             wertemenge: Wertemenge::Stetig,
             beschreibung: None,
+            anschluss: false,
         }
+    }
+
+    /// Macht die Größe zum Anschluss ihres Bausteins oder nimmt das zurück. Gilt nur in
+    /// einem Baustein; an der Rechnung ändert es nichts.
+    #[must_use]
+    pub fn mit_anschluss(mut self, anschluss: bool) -> Self {
+        self.anschluss = anschluss;
+        self
+    }
+
+    /// Ob die Größe ein Anschluss ihres Bausteins ist: Der Baustein zeigt sie nach außen
+    /// (`anschluss` statt `groesse`). Auch die Größe im Teil trägt das Merkmal.
+    #[must_use]
+    pub fn ist_anschluss(&self) -> bool {
+        self.anschluss
     }
 
     /// Setzt die Wertemenge. Geprüft wird sie beim Anlegen ([`ModellBauer::groesse`]).
@@ -321,6 +347,13 @@ impl Groesse {
     #[must_use]
     pub fn mit_art(mut self, art: Art) -> Self {
         self.art = Some(art);
+        self
+    }
+
+    /// Dieselbe Größe ohne Art.
+    #[must_use]
+    pub(crate) fn ohne_art(mut self) -> Self {
+        self.art = None;
         self
     }
 
@@ -983,8 +1016,8 @@ pub enum ModellFehler {
         /// Der Zeilenname.
         zeile: String,
     },
-    /// Ein Zeilenname ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend
-    /// mit Buchstabe).
+    /// Ein Zeilenname ist kein gültiger Name ([`crate::zeilenname::ist_zeilenname`]): leer,
+    /// mit Anführungszeichen, Zeilenumbruch oder kombinierendem Zeichen.
     UngueltigeZeile {
         /// Name der Auswahl.
         auswahl: String,
@@ -1147,7 +1180,8 @@ impl ModellFehler {
             }
             ModellFehler::UngueltigeZeile { auswahl, zeile } => write!(
                 f,
-                "\"{auswahl}\": \"{zeile}\" ist kein gültiger Zeilenname (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
+                "\"{auswahl}\": \"{zeile}\" ist kein gültiger Zeilenname ({})",
+                crate::zeilenname::REGEL
             ),
             ModellFehler::KatalogOhneSpalte { name } => {
                 write!(f, "Katalog \"{name}\" hat keine Spalte")
@@ -1202,6 +1236,7 @@ impl Error for ModellFehler {}
 
 pub use crate::ausdruck::{DOPPELGAENGER, KONSTANTEN, ist_groessenname};
 use crate::ausdruck::{gefaltet, kombinierendes_zeichen};
+use crate::zeilenname::ist_zeilenname;
 
 /// Prüft den Namen eines Blocks, Punkts oder einer Datenreihe: nicht leer, ohne
 /// kombinierende Zeichen. Leerzeichen und andere Zeichen sind erlaubt.
@@ -1302,7 +1337,7 @@ pub(crate) fn pruefe_staerke<'a>(
 }
 
 /// Prüft die Wertemenge einer Größe; eine Liste ohne Bereich gibt ihm ihre Enden.
-fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehler> {
+pub(crate) fn pruefe_wertemenge(groesse: &mut Groesse) -> Result<(), ModellFehler> {
     let name = || groesse.name.clone();
     match &groesse.wertemenge {
         Wertemenge::Stetig => Ok(()),
@@ -1666,6 +1701,18 @@ impl ModellBauer {
         Ok(id)
     }
 
+    /// Hält die Stellen der Übergaben des Teils fest: je Paar `innen = außen` der gefaltete
+    /// Name innen und die Stelle des Paars im Text.
+    pub(crate) fn uebergabestellen(
+        &mut self,
+        teil: TeilId,
+        stellen: Vec<(Arc<str>, crate::textstelle::Stelle)>,
+    ) {
+        self.modell
+            .fundorte
+            .setze_uebergaben(teil.nummer(), stellen);
+    }
+
     /// Hält fest, dass die Größe `innen` des Teils die Größe `id` außerhalb ist.
     pub(crate) fn gleichgesetzt(&mut self, teil: TeilId, innen: Arc<str>, id: GroesseId) {
         if let Some(t) = self.modell.teile.get_mut(teil) {
@@ -1768,7 +1815,11 @@ impl ModellBauer {
                 self.modell.fundorte.setze(Element::Auswahl(*ziel), f);
             }
         }
-        for ((_, innen), ziel) in netz.teile.iter().zip(&teile) {
+        for ((lokal_teil, innen), ziel) in netz.teile.iter().zip(&teile) {
+            self.uebergabestellen(
+                *ziel,
+                netz.fundorte.uebergaben(lokal_teil.nummer()).to_vec(),
+            );
             for (name, lokal) in &innen.gleichgesetzt {
                 if let Some(id) = neu.get(lokal.nummer()) {
                     self.gleichgesetzt(*ziel, Arc::clone(name), *id);
@@ -1942,7 +1993,7 @@ impl ModellBauer {
         let mut geprueft: Vec<String> = Vec::with_capacity(zeilen.len());
         for zeile in zeilen {
             let zeile = gefaltet(zeile.trim()).into_owned();
-            if !ist_groessenname(&zeile) || kombinierendes_zeichen(&zeile).is_some() {
+            if !ist_zeilenname(&zeile) {
                 return Err(ModellFehler::UngueltigeZeile {
                     auswahl: name,
                     zeile,
@@ -2238,6 +2289,22 @@ impl ModellBauer {
         self.modell.fundorte.setze(element, fundort);
     }
 
+    /// Legt die Stellen der Paare des Punkts an diesem Platz ab.
+    pub(crate) fn punktpaare(&mut self, punkt: usize, paare: Vec<Punktpaar>) {
+        self.modell.fundorte.setze_punktpaare(punkt, paare);
+    }
+
+    /// Legt die Stellen eines Katalogs im Text ab.
+    pub(crate) fn katalogstellen(
+        &mut self,
+        auswahl: AuswahlId,
+        stellen: crate::textstelle::Katalogstellen,
+    ) {
+        self.modell
+            .fundorte
+            .setze_katalog(auswahl.nummer(), stellen);
+    }
+
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
     pub fn fertig(self) -> Modell {
@@ -2293,8 +2360,125 @@ pub struct Modell<E: Ebene = Modellebene> {
     auswahl_namen: HashMap<String, AuswahlId<E>>,
     kataloge: Vec<Katalog<E>>,
     fundorte: Fundorte,
+    /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `bild`.
+    lage: crate::bild::Lage<E>,
+    /// Die gespeicherten Fragen der gelesenen Datei; leer in der Beschreibung eines
+    /// Bausteins.
+    fragen: Vec<crate::frage::GespeicherteFrage>,
     /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
     bausteine: TypVec<BausteinId, Baustein>,
+}
+
+impl Modell {
+    /// Die Paare `name = wert` des Punkts an diesem Platz in [`Modell::punkte`], in der
+    /// Reihenfolge seiner Zeile, je mit der Größe oder Auswahl und den Stellen von Paar,
+    /// Name und Wert im Text: Von einer Zelle im Gitter der Punkte führt das in den Text.
+    /// Leer für einen Punkt, der nicht aus einem Text stammt. Die Paare ändert
+    /// [`crate::quelltext::Quelltext::setze_punktwerte`].
+    #[must_use]
+    pub fn punktpaare(&self, punkt: usize) -> &[Punktpaar] {
+        self.fundorte.punktpaare(punkt)
+    }
+
+    /// Die gespeicherten Fragen der gelesenen Datei ([`crate::frage`]) in der Reihenfolge
+    /// des Texts, ohne die mit einem Lesefehler. Leer für ein Modell, das nicht aus einem
+    /// Text stammt.
+    #[must_use]
+    pub fn fragen(&self) -> &[crate::frage::GespeicherteFrage] {
+        &self.fragen
+    }
+
+    /// Die gespeicherte Frage mit diesem Namen.
+    #[must_use]
+    pub fn frage(&self, name: &str) -> Option<&crate::frage::GespeicherteFrage> {
+        let name = gefaltet(name.trim());
+        self.fragen.iter().find(|f| gefaltet(f.name()) == name)
+    }
+
+    pub(crate) fn setze_fragen(&mut self, fragen: Vec<crate::frage::GespeicherteFrage>) {
+        self.fragen = fragen;
+    }
+
+    /// Die Hinweise zu Katalogwerten außerhalb des Bereichs oder der Wertemenge ihrer
+    /// Größe, je an der Stelle der Zelle: Die Spalte ist eine Unbekannte in ihrem Bereich,
+    /// eine Frage mit dieser Zeile ist deshalb nicht rechenbar.
+    pub(crate) fn hinweise_an_katalogwerten(&self) -> Vec<crate::bild::Hinweis> {
+        let mut hinweise = Vec::new();
+        for katalog in &self.kataloge {
+            let (Some(auswahl), Some(stellen)) = (
+                self.auswahl(katalog.auswahl),
+                self.katalogstellen(katalog.auswahl),
+            ) else {
+                continue;
+            };
+            for (k, &(id, block)) in katalog.spalten.iter().enumerate() {
+                let (Some(groesse), Some(Inhalt::Katalogspalte { werte, .. })) =
+                    (self.groesse(id), self.block(block).map(Block::inhalt))
+                else {
+                    continue;
+                };
+                for (z, &wert) in werte.iter().enumerate() {
+                    if groesse
+                        .wertemenge()
+                        .trifft(wert, groesse.bereich())
+                        .is_some()
+                    {
+                        continue;
+                    }
+                    let (Some(zeile), Some(&stelle)) = (
+                        auswahl.zeilen().get(z),
+                        stellen.zeilen.get(z).and_then(|s| s.werte.get(k)),
+                    ) else {
+                        continue;
+                    };
+                    hinweise.push(crate::bild::Hinweis {
+                        stelle,
+                        ursache: crate::bild::Hinweisursache::KatalogwertAusserhalb {
+                            katalog: auswahl.name().to_owned(),
+                            zeile: zeile.clone(),
+                            groesse: groesse.name().to_owned(),
+                            wert: zahl(wert),
+                            bereich: groesse
+                                .bereich()
+                                .map(|b| format!("{}..{}", zahl(b.untere()), zahl(b.obere()))),
+                        },
+                    });
+                }
+            }
+        }
+        hinweise
+    }
+
+    /// Die Hinweise zu Punktwerten außerhalb des Bereichs oder der Wertemenge ihrer
+    /// Größe, je an der Stelle des Werts. Ein solcher Punkt ist kein Fehler: Er darf
+    /// bewusst außerhalb liegen.
+    pub(crate) fn hinweise_an_punktwerten(&self) -> Vec<crate::bild::Hinweis> {
+        let mut hinweise = Vec::new();
+        for (platz, punkt) in self.punkte.iter().enumerate() {
+            for paar in self.punktpaare(platz) {
+                let Punkteintrag::Wert(id) = paar.eintrag else {
+                    continue;
+                };
+                let (Some(groesse), Some(wert)) = (self.groesse(id), punkt.wert(id)) else {
+                    continue;
+                };
+                if groesse
+                    .wertemenge()
+                    .trifft(wert, groesse.bereich())
+                    .is_none()
+                {
+                    hinweise.push(crate::bild::Hinweis {
+                        stelle: paar.wert,
+                        ursache: crate::bild::Hinweisursache::PunktwertAusserhalb {
+                            punkt: punkt.name().to_owned(),
+                            groesse: groesse.name().to_owned(),
+                        },
+                    });
+                }
+            }
+        }
+        hinweise
+    }
 }
 
 impl<E: Ebene> Modell<E> {
@@ -2303,6 +2487,20 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn stelle(&self, element: Element<'_, E>) -> Option<&Fundort> {
         self.fundorte.von(element)
+    }
+
+    /// Die Stellen eines Katalogs im Text: je Spalte ihr Name im Kopf, je Zeile ihr Name
+    /// und ihre Werte, in der Reihenfolge von [`Katalog::spalten`] und
+    /// [`Auswahl::zeilen`]. Von einer Zelle im Gitter der Kataloge führt das in den Text.
+    /// `None` für eine Auswahl ohne Spalten und für einen Katalog, der nicht aus der Zeile
+    /// `katalog` dieser Ebene gelesen wurde (etwa der eines Teils). Die Zellen ändert
+    /// [`crate::quelltext::Quelltext::setze_katalogzelle`].
+    #[must_use]
+    pub fn katalogstellen(
+        &self,
+        auswahl: AuswahlId<E>,
+    ) -> Option<&crate::textstelle::Katalogstellen> {
+        self.fundorte.katalog(auswahl.nummer())
     }
 
     /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach

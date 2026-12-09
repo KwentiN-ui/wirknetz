@@ -47,7 +47,11 @@ pub(crate) fn adresse_mit(
     if let Some(w) = wahl {
         abfrage.insert(VERLAUF_SCHLUESSEL, w.als_wert());
     }
-    format!("/modell/{modell}{}", abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Spanne des Verlaufs aus dem Abfrageteil; Faktoren vor Werten.
@@ -65,7 +69,11 @@ fn adresse_spanne(modell: &ModellName, abfrage: &ParamsMap, spanne: &Spanne) -> 
     abfrage.remove(WERTE_SCHLUESSEL);
     let (k, w) = spanne.als_abfrage();
     abfrage.insert(k, w);
-    format!("/modell/{modell}{}", abfrage.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Ziehen des Arbeitspunkts: der gezeigte Punkt während der Geste und die Lage des
@@ -187,36 +195,61 @@ fn auf_kurve(kurve: &[(f64, f64)], stelle: f64, mx: Mass, my: Mass) -> Option<f6
 /// nicht über dem Bild steht.
 fn spalte_im_bild(ev: &leptos::ev::PointerEvent, nur_im_bild: bool) -> Option<f64> {
     use web_sys::wasm_bindgen::JsCast;
-    let svg = document().query_selector("svg.verlauf-svg").ok()??;
-    if nur_im_bild {
-        let ziel = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
-        if !svg.contains(Some(&ziel)) {
-            return None;
-        }
+    // Mehrere Streifen teilen die x-Achse; gemessen wird am Bild unter dem Zeiger, sonst
+    // am ersten.
+    let ziel = ev
+        .target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+    let unter = ziel
+        .as_ref()
+        .and_then(|z| z.closest("svg.verlauf-svg").ok().flatten());
+    if nur_im_bild && unter.is_none() {
+        return None;
     }
+    let svg = match unter {
+        Some(s) => s,
+        None => document().query_selector("svg.verlauf-svg").ok()??,
+    };
     let r = svg.get_bounding_client_rect();
     (r.width() > 0.0).then(|| (f64::from(ev.client_x()) - r.left()) * BREITE / r.width())
 }
 
-/// Der Verlauf unter der Tabelle der gesuchten Größe, falls die Wahl sie betrifft. Der
-/// Arbeitspunkt lässt sich im Bild waagerecht ziehen; er bleibt auf der Kurve.
+/// Verlauf als Werkzeug der Fragen-Werkbank: ein Streifen je gesuchter Größe (oder je
+/// gewählter), alle über derselben x-Achse. Die x-Größe folgt der Auswahl.
 #[component]
-pub(crate) fn VerlaufBereich(
-    modell: ModellName,
-    gesucht: GroesseName,
-    /// Hinweis, wenn der Wert eine Näherung um den Bezug ist (Stärke auf dem Weg).
-    #[prop(optional_no_strip)]
-    naeherung: Option<String>,
-) -> impl IntoView {
+pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
     let stand = use_context::<VerlaufStand>();
     let erkunden = use_context::<Erkunden>();
+    let auswahl = use_context::<crate::auswahl::Auswahl>();
     let abfrage = use_query_map();
-    move || {
-        let stand = stand?;
-        let wahl = stand.wahl.get().filter(|w| w.gesucht == gesucht)?;
-        let gesucht = gesucht.clone();
+    // Hooks hier oben holen: das Rechnen im Suspend läuft womöglich, nachdem die Ansicht neu
+    // gebaut wurde, und fände dort keinen Router mehr.
+    let navigate = use_navigate();
+    let Some(stand) = stand else {
+        return ().into_any();
+    };
+    // Nur Wahl ja/nein baut neu; ein Wechsel der x-Achse behält das Feld und zeigt die
+    // alten Streifen, bis die neuen da sind.
+    let gewaehlt = Memo::new(move |_| stand.wahl.with(Option::is_some));
+    let ueber = move || {
+        stand
+            .wahl
+            .with(|w| w.as_ref().map(|w| format!("Über {}", w.ueber)))
+    };
+    (move || {
+        if !gewaehlt.get() {
+            return view! {
+                <p class="leer-hinweis">
+                    "Für einen Verlauf eine bekannte Größe wählen: Klick auf einen Eingang in „Einfluss“ "
+                    "oder auf den Namen einer bekannten Größe in der Frage. Alle gesuchten Größen "
+                    "erscheinen dann als Streifen über ihr."
+                </p>
+            }
+            .into_any();
+        }
         let modell = modell.clone();
         let modell_zu = modell.clone();
+        let navigate = navigate.clone();
         let schliessen = move || adresse_mit(&modell_zu, &abfrage.get(), None);
         let druecken = move |ev: leptos::ev::PointerEvent| {
             let Some(e) = erkunden else {
@@ -233,75 +266,183 @@ pub(crate) fn VerlaufBereich(
             e.zug.bewege(e, px, false);
         };
         let zug = erkunden.map_or_else(Zug::neu, |e| e.zug);
-        Some(view! {
-            <div
-                class="verlauf"
-                on:pointerdown=druecken
-            >
+        // Als Memo: Der Verlauf kann vor der Antwort eintreffen (Wechsel aus Bauen); dann
+        // zeichnet er nach, sobald die Näherung bekannt ist, aber nicht bei jedem Schritt.
+        // Erst nach dem Hydrieren gefüllt (Effekte laufen nur im Browser): Ob die Antwort beim
+        // Zeichnen schon da ist, hängt auf Server und Browser vom Zufall ab, die Gestalt darf
+        // es nicht.
+        let naeherung = RwSignal::new(Vec::<(GroesseName, String)>::new());
+        if let Some(e) = erkunden {
+            Effect::new(move |_| naeherung.set(naeherungen(e)));
+        }
+        view! {
+            <div class="verlauf streifen-feld" on:pointerdown=druecken>
                 <p class="verlauf-kopf">
-                    {format!("Verlauf von {} über {}", wahl.gesucht, wahl.ueber)}
+                    {ueber}
                     " " <a href=schliessen>"schließen"</a>
+                    <crate::unschaerfe::SchlauchSchalter/>
                 </p>
-                {naeherung.clone().map(|t| view! { <p class="kennzeichnung">{t}</p> })}
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
-                        let gesucht = gesucht.clone();
                         let modell = modell.clone();
+                        let navigate = navigate.clone();
                         Suspend::new(async move {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
-                            match stand.ergebnis.await {
+                            let gewaehlt = auswahl.map(|a| a.groessen()).unwrap_or_default();
+                            let ergebnis = stand.ergebnis.await;
+                            match ergebnis {
                                 None => ().into_any(),
                                 Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
                                 Some(Ok(Err(f))) => {
-                                    // Beim Erkunden bleibt der letzte gültige Stand stehen.
-                                    let letzter = erkunden
-                                        .filter(|e| e.aktiv.get_untracked())
-                                        .and_then(|e| e.letzter_verlauf.get_untracked());
+                                    let letzter = erkunden.and_then(|e| e.letzter_verlauf.get_untracked());
                                     match letzter {
                                         Some(v) => view! {
                                             <FehlerMeldung fehler=f/>
-                                            <p class="rest">"Letzter gültiger Stand:"</p>
-                                            {verlauf(&v, &gesucht, zug, blass.as_ref(), &modell)}
+                                            <div class="veraltet">
+                                                {streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate)}
+                                            </div>
                                         }
                                         .into_any(),
                                         None => view! { <FehlerMeldung fehler=f/> }.into_any(),
                                     }
                                 }
-                                Some(Ok(Ok(v))) => verlauf(&v, &gesucht, zug, blass.as_ref(), &modell),
+                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate),
                             }
                         })
                     }}
                 </Transition>
             </div>
-        })
-    }
+        }
+        .into_any()
+    })
+    .into_any()
 }
 
-/// Bild, Sätze zu Tragweite und Übergängen, Spanne, Zahlentabelle.
-fn verlauf(
+/// Je gesuchter Größe mit genäherter Zahl der Satz, woher die Näherung kommt (aus der
+/// letzten Antwort; der Verlauf rechnet um denselben Bezug).
+fn naeherungen(e: crate::erkunden::Erkunden) -> Vec<(GroesseName, String)> {
+    e.letzte_antwort.with(|a| {
+        a.as_ref().map_or_else(Vec::new, |a| {
+            a.ergebnisse
+                .iter()
+                .filter_map(|f| match f {
+                    protokoll::Fruehergebnis::MitZahl(e) => {
+                        crate::frueh::naeherung_text(e, a.bezug.as_ref())
+                            .map(|t| (e.gesucht.clone(), t))
+                    }
+                    protokoll::Fruehergebnis::OhneZahl(_) => None,
+                })
+                .collect()
+        })
+    })
+}
+
+/// Die Streifen übereinander, darunter Spanne und (eingeklappt) Sätze und Zahlen.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "alles, was ein Streifenbild braucht"
+)]
+fn streifen(
     v: &VerlaufAntwort,
-    gesucht: &GroesseName,
+    gewaehlt: &[GroesseName],
+    naeherungen: RwSignal<Vec<(GroesseName, String)>>,
     zug: Zug,
     blass: Option<&VerlaufAntwort>,
     modell: &ModellName,
+    abfrage: Memo<ParamsMap>,
+    navigate: impl Fn(&str, NavigateOptions) + Clone + Send + Sync + 'static,
 ) -> AnyView {
-    let Some(k) = v.gesucht.iter().position(|g| g == gesucht) else {
-        return view! { <Meldung art=MeldungArt::Hinweis text=format!("{gesucht} ist im Verlauf nicht gesucht.")/> }.into_any();
+    let mut ks: Vec<(usize, &GroesseName)> = v
+        .gesucht
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| gewaehlt.contains(g))
+        .collect();
+    if ks.is_empty() {
+        ks = v.gesucht.iter().enumerate().collect();
+    }
+    let mx = mass_x(v);
+    let letzter = ks.len().saturating_sub(1);
+    // Viele Streifen werden flacher, damit mehrere ins Feld passen.
+    let streifenhoehe = if ks.len() > 2 { 110.0 } else { 150.0 };
+    // Alle Streifen teilen sich die Höhe des Felds (CSS rechnet die Breite daraus).
+    #[expect(clippy::cast_precision_loss, reason = "wenige Streifen")]
+    let gitter_stil = format!(
+        "--streifen: {}; --einheiten: {}",
+        ks.len().max(1),
+        ks.len().max(1) as f64 * streifenhoehe + UNTEN
+    );
+    let bilder = ks
+        .iter()
+        .enumerate()
+        .map(|(i, &(k, g))| {
+            let my = mass_von(&v.verzeichnis, g);
+            let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
+                b.gesucht
+                    .iter()
+                    .position(|h| h == g)
+                    .map(|j| kurve(b, j, mx, my))
+            });
+            // Streifen übereinander; nur der unterste trägt die x-Achse.
+            let unten = i == letzter;
+            let r = Rahmen {
+                hoehe: streifenhoehe + if unten { UNTEN } else { 0.0 },
+                x_beschriftet: unten,
+                nr: i,
+            };
+            view! {
+                <div class="streifen">
+                    <p class="streifen-titel">
+                        {crate::werkzeuge::benannt(g, &v.verzeichnis)}
+                        {
+                            let g = g.clone();
+                            move || naeherungen.with(|n| n.iter().find(|(x, _)| *x == g).map(|(_, t)| t.clone())).map(|t| view! {
+                                " " <span class="kennzeichnung" title=t>"≈ Näherung"</span>
+                            })
+                        }
+                    </p>
+                    {bild(v, k, zug, blass.as_deref(), r)}
+                </div>
+            }
+        })
+        .collect_view();
+    let details = ks
+        .iter()
+        .map(|&(k, g)| {
+            let saetze = saetze(v, k);
+            view! {
+                <h4>{g.to_string()}</h4>
+                <ul class="verlauf-saetze">{saetze.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
+                {tabelle(v, k)}
+            }
+        })
+        .collect_view();
+    // Was im ganzen Verlauf nicht bewertbar ist, steht einmal sichtbar unter den Streifen.
+    let nicht_bewertet: Vec<String> = v
+        .nicht_bewertet
+        .iter()
+        .map(|n| crate::frueh::nicht_bewertet_satz(n, &v.verzeichnis))
+        .collect();
+    let gezeigt: Vec<GroesseName> = ks.iter().map(|(_, g)| (*g).clone()).collect();
+    let kennzeichnungen = move || {
+        naeherungen.with(|n| {
+            gezeigt
+                .iter()
+                .filter_map(|g| n.iter().find(|(x, _)| x == g).map(|(_, t)| t.clone()))
+                .map(|t| view! { <p class="kennzeichnung">{t}</p> })
+                .collect_view()
+        })
     };
-    let saetze = saetze(v, k);
-    let (mx, my) = (mass_x(v), mass_von(&v.verzeichnis, gesucht));
-    // Die blasse Kurve vor dem Verstellen, wenn sie dieselbe Wahl zeigt.
-    let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
-        b.gesucht
-            .iter()
-            .position(|g| g == gesucht)
-            .map(|j| kurve(b, j, mx, my))
-    });
     view! {
-        {bild(v, k, zug, blass.as_deref())}
-        <ul class="verlauf-saetze">{saetze.into_iter().map(|s| view! { <li>{s}</li> }).collect_view()}</ul>
-        {spanne_feld(v, modell)}
-        {tabelle(v, k)}
+        <div class="streifen-gitter" style=gitter_stil>{bilder}</div>
+        {kennzeichnungen}
+        {nicht_bewertet.into_iter().map(|t| view! { <p class="rest nicht-bewertet">{t}</p> }).collect_view()}
+        {spanne_feld(v, modell, abfrage, navigate)}
+        <details class="verlauf-details">
+            <summary>"Legende, Sätze und Zahlen"</summary>
+            <p class="rest">{legende(ueber_menge(v))}</p>
+            {details}
+        </details>
     }
     .into_any()
 }
@@ -310,7 +451,15 @@ fn verlauf(
 /// oder eine Menge.
 /// Vorbelegt mit den Enden des gezeigten Verlaufs; „Spanne setzen“ schreibt sie in die
 /// Adresse.
-fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<> {
+fn spanne_feld<N>(
+    v: &VerlaufAntwort,
+    modell: &ModellName,
+    abfrage: Memo<ParamsMap>,
+    navigate: N,
+) -> impl IntoView + use<N>
+where
+    N: Fn(&str, NavigateOptions) + Clone + Send + Sync + 'static,
+{
     // Über einer Menge zählen Werte, keine Faktoren.
     let menge = ueber_menge(v);
     let werte = mass_x(v) == Mass::Linear || menge;
@@ -323,13 +472,15 @@ fn spanne_feld(v: &VerlaufAntwort, modell: &ModellName) -> impl IntoView + use<>
     };
     let unten = RwSignal::new(enden(v.punkte.first()));
     let oben = RwSignal::new(enden(v.punkte.last()));
-    let abfrage = use_query_map();
-    let navigate = use_navigate();
     let modell = modell.clone();
     let ort = v.punkte.get(v.ort).map_or(1.0, |p| p.x);
     let setzen = move |_| {
         let (a, b) = (unten.get_untracked(), oben.get_untracked());
-        let spanne = match (menge, a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+        let spanne = match (
+            menge,
+            protokoll::dezimalpunkt(&a).trim().parse::<f64>(),
+            protokoll::dezimalpunkt(&b).trim().parse::<f64>(),
+        ) {
             // Werte einer Menge gehen als Faktoren um den Ort zum Server; der Ort bleibt
             // eingeschlossen.
             (true, Ok(von), Ok(bis)) if ort > 0.0 => Spanne::Faktoren {
@@ -528,11 +679,7 @@ fn grenzmass(v: &VerlaufAntwort, j: usize) -> Grenzmass {
 }
 
 fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
-    let mut saetze: Vec<String> = v
-        .nicht_bewertet
-        .iter()
-        .map(|n| crate::frueh::nicht_bewertet_satz(n, &v.verzeichnis))
-        .collect();
+    let mut saetze: Vec<String> = Vec::new();
     if let Some(t) = v
         .tragweiten
         .iter()
@@ -709,11 +856,27 @@ fn x_bei(v: &VerlaufAntwort, faktor: f64) -> Option<f64> {
 }
 
 const BREITE: f64 = 560.0;
-const HOEHE: f64 = 320.0;
 const LINKS: f64 = 70.0;
 const RECHTS: f64 = 20.0;
 const OBEN: f64 = 28.0;
 const UNTEN: f64 = 45.0;
+
+/// Höhe eines Bilds und ob es die x-Achse beschriftet. Streifen übereinander teilen eine
+/// x-Achse: nur der unterste beschriftet sie.
+#[derive(Debug, Clone, Copy)]
+struct Rahmen {
+    hoehe: f64,
+    x_beschriftet: bool,
+    /// Nummer des Bilds auf der Seite, für eindeutige Kennungen im SVG.
+    nr: usize,
+}
+
+impl Rahmen {
+    /// Unterkante der Zeichenfläche.
+    fn unten(self) -> f64 {
+        self.hoehe - if self.x_beschriftet { UNTEN } else { 8.0 }
+    }
+}
 
 /// Maß einer Achse: logarithmisch für positive Größen, linear für Größen mit Vorzeichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -923,7 +1086,17 @@ fn titel(v: &Verzeichnis, name: &GroesseName) -> String {
 
 /// Das Bild: Gitter, Nulllinie, Tragweite, verletzte Strecken, Übergänge, Kurzform,
 /// Verlauf, blasse Kurve vor dem Verstellen, Ort (ziehbar), Enden.
-fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) -> AnyView {
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Bild aus vielen Schichten, die dieselben Achsen teilen"
+)]
+fn bild(
+    v: &VerlaufAntwort,
+    k: usize,
+    zug: Zug,
+    blass: Option<&[(f64, f64)]>,
+    r: Rahmen,
+) -> AnyView {
     let gesucht = v
         .gesucht
         .get(k)
@@ -938,7 +1111,7 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         .and_then(|p| p.werte.get(k).map(|y| (p.x, *y)));
     let (Some(lx), Some(ly), Some((x0, y0))) = (
         Achse::neu(mx, alle().map(|w| w.0), false, LINKS, BREITE - RECHTS),
-        Achse::neu(my, alle().map(|w| w.1), true, HOEHE - UNTEN, OBEN),
+        Achse::neu(my, alle().map(|w| w.1), true, r.unten(), OBEN),
         ort.filter(|(x, y)| mx.gilt(*x) && my.gilt(*y)),
     ) else {
         return view! {
@@ -963,8 +1136,8 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         ly.px(kurzform(xb))
     );
     let menge = ueber_menge(v);
-    let tragweite = (!menge).then(|| tragweite(v, &gesucht, lx, x0));
-    let unten = HOEHE - UNTEN;
+    let tragweite = (!menge).then(|| tragweite(v, &gesucht, lx, x0, r));
+    let unten = r.unten();
     zug.lage.set_value(Some(Lage {
         lx,
         my,
@@ -972,35 +1145,39 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
         ueber: v.ueber.clone(),
         rastet: menge,
     }));
-    let (verletzt, blasse_linie, gezogen) = ueberlagerung(v, lx, ly, zug, blass);
-    let marken = marken(v, lx, x0, &werte);
+    let (verletzt, blasse_linie, gezogen) = ueberlagerung(v, lx, ly, zug, blass, r);
+    let marken = marken(v, lx, x0, &werte, r);
     let raster: Option<Vec<f64>> = menge.then(|| werte.iter().map(|w| w.0).collect());
-    let gitter = gitter(lx, ly, raster.as_deref());
+    let gitter = gitter(lx, ly, raster.as_deref(), r);
     let linien = if menge {
         stufenpunkte(&werte, lx, ly).into_any()
     } else {
         linien.into_any()
     };
-    let legende = legende(menge);
     let nulllinie = (my == Mass::Linear).then(|| {
         let y = ly.px(0.0);
         view! { <line class="null" x1=LINKS y1=y x2=BREITE - RECHTS y2=y><title>"Null"</title></line> }
     });
-    let x_titel = titel(&v.verzeichnis, &v.ueber);
+    let x_titel = r.x_beschriftet.then(|| {
+        let t = titel(&v.verzeichnis, &v.ueber);
+        view! { <text x=(LINKS + BREITE - RECHTS) / 2.0 y=r.hoehe - 8.0 text-anchor="middle">{t}</text> }
+    });
     let y_titel = titel(&v.verzeichnis, &gesucht);
+    let flaeche = format!("verlauf-flaeche-{}", r.nr);
+    let flaeche_url = format!("url(#{flaeche})");
     view! {
         <div class="bild kurve verlauf-bild">
             <svg
                 class="verlauf-svg"
                 width=BREITE
-                height=HOEHE
-                viewBox=format!("0 0 {BREITE} {HOEHE}")
+                height=r.hoehe
+                viewBox=format!("0 0 {BREITE} {}", r.hoehe)
                 role="img"
                 aria-label=format!("Verlauf von {gesucht} über {}", v.ueber)
             >
                 <defs>
-                    <clipPath id="verlauf-flaeche">
-                        <rect x=LINKS y=OBEN width=BREITE - LINKS - RECHTS height=HOEHE - OBEN - UNTEN/>
+                    <clipPath id=flaeche>
+                        <rect x=LINKS y=OBEN width=BREITE - LINKS - RECHTS height=unten - OBEN/>
                     </clipPath>
                 </defs>
                 {tragweite}
@@ -1009,10 +1186,12 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
                 {nulllinie}
                 <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
                 <line class="achse" x1=LINKS y1=OBEN x2=LINKS y2=unten/>
-                <text x=(LINKS + BREITE - RECHTS) / 2.0 y=HOEHE - 8.0 text-anchor="middle">{x_titel}</text>
+                {x_titel}
                 <text x=LINKS y=OBEN - 6.0 text-anchor="start">{y_titel}</text>
                 {marken}
-                <g clip-path="url(#verlauf-flaeche)">
+                <g clip-path=flaeche_url>
+                    {crate::bereich::verlauf_bereich(&v.ueber, move |x| lx.px(x), OBEN, unten)}
+                    {schlauch_flaeche(&v.ueber, &gesucht, lx, ly)}
                     {blasse_linie}
                     {(!menge).then(|| view! { <polyline class="kurzform" points=gerade.clone()/> })}
                     {linien}
@@ -1020,10 +1199,44 @@ fn bild(v: &VerlaufAntwort, k: usize, zug: Zug, blass: Option<&[(f64, f64)]>) ->
                 <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Waagerecht ziehen, um {} zu verstellen.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
                 {gezogen}
             </svg>
-            <p class="rest">{legende}</p>
         </div>
     }
     .into_any()
+}
+
+/// Der Schlauch um die Kurve (Teil B): das Band der unsicheren Größen als Fläche,
+/// blass, solange ein neuer rechnet. Nichts, solange der Schalter aus ist.
+fn schlauch_flaeche(
+    ueber: &GroesseName,
+    g: &GroesseName,
+    lx: Achse,
+    ly: Achse,
+) -> impl IntoView + use<> {
+    let s = use_context::<crate::unschaerfe::Schlauchstand>();
+    let (ueber, g) = (ueber.clone(), g.clone());
+    move || {
+        let s = s?;
+        if !s.an.get() {
+            return None;
+        }
+        let band = s.band(&ueber, &g);
+        if band.len() < 2 {
+            return None;
+        }
+        let oben = band
+            .iter()
+            .map(|(x, _, hi)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*hi)));
+        let unten = band
+            .iter()
+            .rev()
+            .map(|(x, lo, _)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*lo)));
+        let punkte: Vec<String> = oben.chain(unten).collect();
+        Some(view! {
+            <polygon class="schlauch" class:veraltet=move || s.rechnet.get() data-schlauch-punkte=band.len() points=punkte.join(" ")>
+                <title>"Streubereich: so weit bewegt sich die Kurve, wenn die unsicheren Größen ihren Bereich durchlaufen"</title>
+            </polygon>
+        })
+    }
 }
 
 /// Die Kurve der k-ten Gesuchten; an einem Sprung unterbrochen, ein Kurvenstück je Seite.
@@ -1092,6 +1305,7 @@ fn tragweite(
     gesucht: &GroesseName,
     lx: Achse,
     x0: f64,
+    r: Rahmen,
 ) -> impl IntoView + use<> {
     v.tragweiten.iter().find(|t| &t.gesucht == gesucht).map(|t| {
         let rand = |g: Tragweitengrenze, ende: f64| match g {
@@ -1100,7 +1314,7 @@ fn tragweite(
         };
         let a = rand(t.unten, LINKS).max(LINKS);
         let b = rand(t.oben, BREITE - RECHTS).min(BREITE - RECHTS);
-        view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=HOEHE - OBEN - UNTEN><title>"Tragweite der Kurzform"</title></rect> }
+        view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=r.unten() - OBEN><title>"Tragweite der Kurzform"</title></rect> }
     })
 }
 
@@ -1112,12 +1326,13 @@ fn ueberlagerung(
     ly: Achse,
     zug: Zug,
     blass: Option<&[(f64, f64)]>,
+    r: Rahmen,
 ) -> (
     impl IntoView + use<>,
     impl IntoView + use<>,
     impl IntoView + use<>,
 ) {
-    let unten = HOEHE - UNTEN;
+    let unten = r.unten();
     let verletzt = verletzte_strecken(v, lx.mass)
         .into_iter()
         .map(|(name, a, b)| {
@@ -1155,7 +1370,13 @@ pub(crate) fn kippt_zwischen(a: f64, b: f64) -> String {
 }
 
 /// Senkrechte Linien: Übergang jedes Nachweises mit Namen, Ende jeder unvollständigen Seite.
-fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl IntoView + use<> {
+fn marken(
+    v: &VerlaufAntwort,
+    lx: Achse,
+    x0: f64,
+    werte: &[(f64, f64)],
+    r: Rahmen,
+) -> impl IntoView + use<> {
     let mut marken: Vec<Marke> = v
         .uebergaenge
         .iter()
@@ -1210,7 +1431,7 @@ fn marken(v: &VerlaufAntwort, lx: Achse, x0: f64, werte: &[(f64, f64)]) -> impl 
             });
         }
     }
-    let unten = HOEHE - UNTEN;
+    let unten = r.unten();
     staffeln(&mut marken)
         .into_iter()
         .map(|(m, links, y)| {
@@ -1274,8 +1495,8 @@ fn staffeln(marken: &mut [Marke]) -> Vec<(&Marke, f64, f64)> {
         .collect()
 }
 
-fn gitter(lx: Achse, ly: Achse, raster: Option<&[f64]>) -> impl IntoView + use<> {
-    let unten = HOEHE - UNTEN;
+fn gitter(lx: Achse, ly: Achse, raster: Option<&[f64]>, r: Rahmen) -> impl IntoView + use<> {
+    let unten = r.unten();
     let striche = raster.map_or_else(
         || lx.striche(),
         |r| {
@@ -1294,7 +1515,7 @@ fn gitter(lx: Achse, ly: Achse, raster: Option<&[f64]>) -> impl IntoView + use<>
         let x = lx.px(t.wert);
         view! {
             <line class="gitter" x1=x y1=OBEN x2=x y2=unten/>
-            <text x=x y=unten + 16.0 text-anchor="middle">{t.text}</text>
+            {r.x_beschriftet.then(|| view! { <text x=x y=unten + 16.0 text-anchor="middle">{t.text.clone()}</text> })}
         }
     });
     let waagerecht = ly.striche().into_iter().map(move |t| {

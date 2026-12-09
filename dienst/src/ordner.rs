@@ -11,11 +11,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use protokoll::{
-    Angelegt, AnlegeAnfrage, AnlegeFehler, DateiEintrag, DateiFehler, DateiPfad, DateiText,
-    Dateiart, Dateiliste, Gesetzt, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen,
-    Ordnerstand, PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
+    Aenderung, Angelegt, AnlegeAnfrage, AnlegeFehler, Art, Befehl, BefehlAnfrage, Befehlsergebnis,
+    DateiEintrag, DateiFehler, DateiPfad, DateiText, Dateiart, Dateiliste, Folgevorschlag, Gesetzt,
+    Groessenangaben, MeldungsAnfrage, Meldungsart, Modellmeldungen, Neugelesen, Ordnerstand,
+    PruefAnfrage, Pruefung, SetzAnfrage, TextAnfrage,
 };
 
+use crate::befehl;
 use crate::bestand::{Bestand, Datei, Dateiinhalt, Quelle};
 use crate::lesen::{Lesung, lies};
 
@@ -169,6 +171,132 @@ impl Ordner {
         let stand = neu.stand;
         self.ersetze(neu);
         Ok(Gesetzt::Gespeichert { stand, neu_gelesen })
+    }
+
+    /// Führt einen Befehl aus dem Bild einer Ebene aus (GUI Scheibe 2). Gespeichert wird
+    /// nur, wenn der Stand aktuell ist und keine geänderte Datei danach einen eigenen
+    /// Fehler hat; dann alle geänderten Dateien in einem Zug.
+    ///
+    /// # Errors
+    /// Schreibfehler; Dateien, die davor schon geschrieben waren, bleiben geschrieben und
+    /// werden neu gelesen.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ein Ablauf: prüfen, ausführen, jede Datei prüfen, speichern"
+    )]
+    pub fn befehl(&self, anfrage: &BefehlAnfrage) -> Result<Befehlsergebnis, DateiFehler> {
+        let Some(ablage) = self.zugang.ablage() else {
+            return Ok(Befehlsergebnis::NurLesen);
+        };
+        let _sperre = self.aendern.lock().unwrap_or_else(PoisonError::into_inner);
+        let alt = self.bestand();
+        if anfrage.stand != alt.stand {
+            return Ok(Befehlsergebnis::Veraltet { stand: alt.stand });
+        }
+        if !alt.dateien.contains_key(&anfrage.datei) {
+            return Err(DateiFehler::Unbekannt {
+                datei: anfrage.datei.clone(),
+            });
+        }
+        let ausgefuehrt =
+            match befehl::fuehre_aus(&alt, &anfrage.datei, &anfrage.ebene, &anfrage.befehl) {
+                Ok(a) => a,
+                Err(Befehlsergebnis::Abgelehnt {
+                    grund,
+                    meldungen,
+                    mut vorschlaege,
+                    zeige,
+                }) => {
+                    if vorschlaege.is_empty() {
+                        vorschlaege.extend(anlegen_vorschlag(&grund, &anfrage.befehl));
+                    }
+                    return Ok(Befehlsergebnis::Abgelehnt {
+                        grund,
+                        meldungen,
+                        vorschlaege,
+                        zeige,
+                    });
+                }
+                Err(e) => return Ok(e),
+            };
+        // Nur, was sich wirklich ändert; jede geänderte Datei ohne eigenen Fehler.
+        let mut texte = alt.texte();
+        let mut geaendert: Vec<(DateiPfad, String, String)> = Vec::new();
+        for (pfad, text) in &ausgefuehrt.texte {
+            let vorher = alt
+                .dateien
+                .get(pfad)
+                .and_then(|d| d.text().map(ToString::to_string))
+                .unwrap_or_default();
+            if vorher != *text {
+                geaendert.push((pfad.clone(), vorher, text.clone()));
+            }
+        }
+        if geaendert.is_empty() {
+            return Ok(Befehlsergebnis::Unveraendert);
+        }
+        for (pfad, _, text) in &geaendert {
+            texte.insert(pfad, text);
+        }
+        for (pfad, _, text) in &geaendert {
+            let lesung = lies(pfad, text, &texte);
+            if lesung.hat_eigene_fehler(pfad) {
+                let erste = lesung
+                    .meldungen
+                    .iter()
+                    .find(|m| m.art == Meldungsart::Eigen && &m.datei == pfad)
+                    .map(|m| m.satz.clone())
+                    .unwrap_or_default();
+                let vorschlaege = anlegen_vorschlag(&erste, &anfrage.befehl)
+                    .into_iter()
+                    .collect();
+                return Ok(Befehlsergebnis::Abgelehnt {
+                    grund: format!("Das ergäbe einen Fehler in {pfad}: {erste}"),
+                    meldungen: lesung.meldungen,
+                    vorschlaege,
+                    zeige: Vec::new(),
+                });
+            }
+        }
+        if anfrage.nur_vorschau {
+            return Ok(Befehlsergebnis::Vorschau {
+                hinweis: ausgefuehrt.hinweis,
+                dateien: geaendert.into_iter().map(|(p, _, _)| p).collect(),
+                name: ausgefuehrt.name,
+            });
+        }
+        let mut bestand = Arc::clone(&alt);
+        let mut neu_gelesen = Vec::new();
+        for (pfad, _, text) in &geaendert {
+            ablage
+                .schreibe(pfad, text)
+                .map_err(|f| DateiFehler::Schreiben {
+                    text: f.to_string(),
+                })?;
+            let (neu, gelesen) =
+                bestand.mit_text(pfad, &Dateiinhalt::Text(text.as_str().into()), None, false);
+            bestand = Arc::new(neu);
+            neu_gelesen.extend(gelesen);
+        }
+        let stand = bestand.stand;
+        *self.aktuell.write().unwrap_or_else(PoisonError::into_inner) = bestand;
+        Ok(Befehlsergebnis::Gespeichert {
+            stand,
+            neu_gelesen,
+            aenderungen: geaendert
+                .into_iter()
+                .map(|(datei, vorher, nachher)| Aenderung {
+                    datei,
+                    vorher,
+                    nachher,
+                })
+                .collect(),
+            waehle: ausgefuehrt.waehle,
+            nachsatz: Box::new(protokoll::Nachsatz {
+                hinweis: ausgefuehrt.hinweis,
+                angebote: ausgefuehrt.angebote,
+            }),
+        })
     }
 
     /// Legt eine leere Datei an. Der Pfad wird geprüft; eine bestehende Datei bleibt.
@@ -440,4 +568,36 @@ impl Bestand {
             .get(pfad)
             .is_some_and(|d| d.art == Dateiart::Bibliothek)
     }
+}
+
+/// Der Name aus einem Satz „… Größe "x" ist nicht angelegt“.
+fn fehlende_groesse(satz: &str) -> Option<String> {
+    let (vorne, _) = satz.split_once("\" ist nicht angelegt")?;
+    let (_, name) = vorne.rsplit_once("Größe \"")?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Fehlt in `satz` eine Größe: der Vorschlag, sie anzulegen und `befehl` dann noch einmal
+/// auszuführen (in einem Schritt, also ein Rückgängig).
+fn anlegen_vorschlag(satz: &str, befehl: &Befehl) -> Option<Folgevorschlag> {
+    let name = fehlende_groesse(satz)?;
+    let mut befehle = vec![Befehl::GroesseAnlegen {
+        angaben: Groessenangaben {
+            name: name.clone(),
+            einheit: String::new(),
+            art: Art::Folgt,
+            bereich: String::new(),
+            beschreibung: String::new(),
+            anschluss: false,
+        },
+        ort: None,
+    }];
+    match befehl {
+        Befehl::Mehrere(v) => befehle.extend(v.iter().cloned()),
+        b => befehle.push(b.clone()),
+    }
+    Some(Folgevorschlag {
+        text: format!("Größe {name} anlegen"),
+        befehl: Befehl::Mehrere(befehle),
+    })
 }

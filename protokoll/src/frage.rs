@@ -47,6 +47,60 @@ pub struct Frage {
     /// `vol [m^3] 1e-6..1 "Bauvolumen"`. Zusatzblöcke dürfen sie nennen, die Frage darf sie
     /// suchen, etwa als zusammengesetztes Ziel.
     pub zusatzgroessen: Vec<String>,
+    /// Bekannte Größen, die statt eines Werts eine Spanne durchlaufen (Frage über einen
+    /// Bereich, Scheibe 6 Teil C). Jede steht zugleich unter [`Frage::groessen`] als bekannt
+    /// mit dem Wert, an dem die übrigen Werkzeuge rechnen.
+    #[serde(default)]
+    pub bereiche: Vec<Bereichsangabe>,
+}
+
+/// Eine bekannte Größe über einer Spanne, die Grenzen als Text wie eingegeben; beide leer
+/// heißt: der Bereich der Größe im Modell. In der Adresse `bereich=Q:1000..5000`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bereichsangabe {
+    /// Die Größe.
+    pub groesse: GroesseName,
+    /// Untere Grenze.
+    pub von: String,
+    /// Obere Grenze.
+    pub bis: String,
+}
+
+impl Bereichsangabe {
+    /// Aus dem Wert in der Adresse (`Q:1000..5000` oder `Q`).
+    #[must_use]
+    pub fn aus_wert(wert: &str) -> Self {
+        let (name, spanne) = wert.split_once(':').unwrap_or((wert, ""));
+        let (von, bis) = spanne.split_once("..").unwrap_or((spanne, ""));
+        Self {
+            groesse: GroesseName::neu(name.trim()),
+            von: von.trim().to_owned(),
+            bis: bis.trim().to_owned(),
+        }
+    }
+
+    /// Der Wert in der Adresse.
+    #[must_use]
+    pub fn als_wert(&self) -> String {
+        if self.von.trim().is_empty() && self.bis.trim().is_empty() {
+            self.groesse.to_string()
+        } else {
+            format!("{}:{}..{}", self.groesse, self.von.trim(), self.bis.trim())
+        }
+    }
+
+    /// Die Spanne als Zahlen (Dezimalkomma erlaubt); `None`, wenn eine Grenze fehlt oder
+    /// keine endliche Zahl ist.
+    #[must_use]
+    pub fn spanne(&self) -> Option<(f64, f64)> {
+        let lies = |t: &str| {
+            dezimalpunkt(t.trim())
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+        };
+        Some((lies(&self.von)?, lies(&self.bis)?))
+    }
 }
 
 /// Schlüssel im Abfrageteil der Adresse.
@@ -58,6 +112,22 @@ const START: &str = "start";
 const ZUSATZ: &str = "zusatz";
 const WAHL: &str = "wahl";
 const ZUSATZGROESSE: &str = "zusatzgroesse";
+/// Schlüssel einer Größe über einem Bereich (mehrfach), Wert `Q:1000..5000`.
+pub const BEREICH_SCHLUESSEL: &str = "bereich";
+
+/// Alle Schlüssel, mit denen eine Frage im Abfrageteil steht; was sonst dort steht (Ansicht,
+/// Auswahl, Verlauf), gehört nicht zur Frage.
+pub const FRAGE_SCHLUESSEL: [&str; 9] = [
+    BEKANNT,
+    BEREICH_SCHLUESSEL,
+    GESUCHT,
+    FREI,
+    NACHWEIS,
+    START,
+    ZUSATZ,
+    WAHL,
+    ZUSATZGROESSE,
+];
 
 impl Frage {
     /// Leere Frage an ein Modell.
@@ -71,7 +141,14 @@ impl Frage {
             zusatz: Vec::new(),
             wahlen: Vec::new(),
             zusatzgroessen: Vec::new(),
+            bereiche: Vec::new(),
         }
+    }
+
+    /// Die Spanne einer Größe über einem Bereich.
+    #[must_use]
+    pub fn bereich(&self, g: &GroesseName) -> Option<&Bereichsangabe> {
+        self.bereiche.iter().find(|b| b.groesse == *g)
     }
 
     /// Setzt die Wahl einer Auswahl; eine frühere Wahl derselben Auswahl wird ersetzt.
@@ -106,6 +183,11 @@ impl Frage {
                 Rolle::Frei => (FREI, e.groesse.to_string()),
             })
             .collect();
+        paare.extend(
+            self.bereiche
+                .iter()
+                .map(|b| (BEREICH_SCHLUESSEL, b.als_wert())),
+        );
         paare.extend(
             self.zusatzgroessen
                 .iter()
@@ -159,7 +241,23 @@ impl Frage {
                         });
                     }
                 }
+                BEREICH_SCHLUESSEL => {
+                    let b = Bereichsangabe::aus_wert(wert);
+                    if !b.groesse.als_str().is_empty() && frage.bereich(&b.groesse).is_none() {
+                        frage.bereiche.push(b);
+                    }
+                }
                 _ => {}
+            }
+        }
+        // Eine Größe über einem Bereich ist bekannt; fehlt ihr Wert in der Adresse, wählt
+        // ihn der Server (Startpunkt oder Mitte der Spanne).
+        for b in &frage.bereiche {
+            if !frage.groessen.iter().any(|e| e.groesse == b.groesse) {
+                frage.groessen.push(Eintrag {
+                    groesse: b.groesse.clone(),
+                    rolle: Rolle::Bekannt(String::new()),
+                });
             }
         }
         frage
@@ -228,6 +326,33 @@ pub struct SuchAnfrage {
     pub ohne_bloecke: Vec<BlockName>,
 }
 
+/// Eingabe einer Zahl mit Dezimalkomma (`4,5`, `-0,25e3`, `,5`) in Punktschreibweise; jede
+/// andere Eingabe (auch eine Formel wie `max(a, b)`) bleibt, wie sie ist.
+#[must_use]
+pub fn dezimalpunkt(text: &str) -> std::borrow::Cow<'_, str> {
+    let t = text.trim();
+    let ohne_vorzeichen = t.strip_prefix(['+', '-']).unwrap_or(t);
+    let (mantisse, exponent) = match ohne_vorzeichen.find(['e', 'E']) {
+        Some(i) => ohne_vorzeichen.split_at(i),
+        None => (ohne_vorzeichen, ""),
+    };
+    let exponent_gut = exponent.is_empty() || {
+        let e = &exponent[1..];
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit())
+    };
+    let zahl_mit_komma = mantisse.split_once(',').is_some_and(|(vor, nach)| {
+        !nach.is_empty()
+            && vor.bytes().all(|b| b.is_ascii_digit())
+            && nach.bytes().all(|b| b.is_ascii_digit())
+    });
+    if zahl_mit_komma && exponent_gut {
+        std::borrow::Cow::Owned(t.replacen(',', ".", 1))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,10 +402,49 @@ mod tests {
                 zeile: crate::ZeilenName::neu("S355"),
             }],
             zusatzgroessen: vec![],
+            bereiche: Vec::new(),
         };
         let paare = frage.als_abfrage();
         let zurueck = Frage::aus_abfrage(
             ModellName::neu("messgeraet"),
+            paare.iter().map(|(k, v)| (*k, v.as_str())),
+        );
+        assert_eq!(zurueck, frage);
+    }
+
+    #[test]
+    fn dezimalkomma_wird_punkt() {
+        assert_eq!(dezimalpunkt("4,5"), "4.5");
+        assert_eq!(dezimalpunkt(" -0,25e3 "), "-0.25e3");
+        assert_eq!(dezimalpunkt(",5"), ".5");
+        assert_eq!(dezimalpunkt("4.5"), "4.5");
+        assert_eq!(dezimalpunkt("max(a, b)"), "max(a, b)");
+        assert_eq!(dezimalpunkt("1,2,3"), "1,2,3");
+        assert_eq!(dezimalpunkt("4,"), "4,");
+    }
+
+    /// Zeilennamen der Praxis (Kern M25: jeder Text ohne Anführungszeichen und
+    /// Zeilenumbruch) kommen heil durch die Paare der Adresse: Getrennt wird am ersten
+    /// Doppelpunkt, und der Name einer Auswahl hat keinen.
+    #[test]
+    fn wahl_mit_sonderzeichen_hin_und_zurueck() {
+        let mut frage = Frage::leer(ModellName::neu("lager"));
+        for (auswahl, zeile) in [
+            ("Lager", "6204"),
+            ("Klasse", "8.8"),
+            ("Gewinde", "M10x1,5"),
+            ("Profil", "IPE 200"),
+            ("s1.Passung", "H7/h6: fest = 1 & \u{fc}"),
+        ] {
+            frage.waehle(crate::Wahl {
+                auswahl: crate::AuswahlName::neu(auswahl),
+                zeile: crate::ZeilenName::neu(zeile),
+            });
+        }
+        let paare = frage.als_abfrage();
+        assert_eq!(paare[2], (WAHL, "Gewinde:M10x1,5".to_owned()));
+        let zurueck = Frage::aus_abfrage(
+            ModellName::neu("lager"),
             paare.iter().map(|(k, v)| (*k, v.as_str())),
         );
         assert_eq!(zurueck, frage);

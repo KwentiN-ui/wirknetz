@@ -7,13 +7,12 @@ use leptos_router::NavigateOptions;
 use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
-    Art, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage, FrageFehler, GroesseInfo,
-    GroesseName, Lastfall, ModellName, PunktInfo, Rolle, SuchAnfrage, Suchvorgabe, TeilInfo,
-    TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung, zusatz_ist_mehrzeilig,
-    zusatz_ist_ungleichung, zusatz_name,
+    Art, Bereichsangabe, BildAnfrage, BlockInfo, BlockName, Blockkennung, Eintrag, Frage,
+    FrageFehler, GroesseInfo, GroesseName, Lastfall, ModellName, PunktInfo, Rolle, SuchAnfrage,
+    Suchvorgabe, TeilInfo, TeilPfad, VERLAUF_SCHLUESSEL, VerlaufAnfrage, VerlaufWahl, Zielrichtung,
+    zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 
-use crate::antwort::AntwortBereich;
 use crate::api::{self, Startdaten};
 use crate::bild::Blockbild;
 use crate::erkunden::{
@@ -25,10 +24,17 @@ use crate::teile::{
 };
 use crate::verlauf::{VerlaufStand, adresse_mit};
 
+/// Gestalt einer Frage ohne Werte: Namen mit `true` für bekannt (sortiert), Zusatzblöcke,
+/// Zusatzgrößen.
+type Gestalt = (Vec<(String, bool)>, Vec<String>, Vec<String>);
+
 /// Rolle in der Tabelle; der Wert einer bekannten Größe steht im eigenen Feld.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wahl {
     Bekannt,
+    /// Bekannt über einer Spanne (Frage über einen Bereich); der Wert im Feld ist der
+    /// Arbeitswert der übrigen Werkzeuge.
+    Bereich,
     Gesucht,
     Frei,
 }
@@ -37,14 +43,21 @@ impl Wahl {
     fn als_text(self) -> &'static str {
         match self {
             Self::Bekannt => "bekannt",
+            Self::Bereich => "bereich",
             Self::Gesucht => "gesucht",
             Self::Frei => "frei",
         }
     }
 
+    /// Bekannt, mit festem Wert oder über einem Bereich.
+    fn ist_bekannt(self) -> bool {
+        matches!(self, Self::Bekannt | Self::Bereich)
+    }
+
     fn aus_text(text: &str) -> Self {
         match text {
             "bekannt" => Self::Bekannt,
+            "bereich" => Self::Bereich,
             "gesucht" => Self::Gesucht,
             _ => Self::Frei,
         }
@@ -61,6 +74,9 @@ struct Zeile {
     info: GroesseInfo,
     wahl: ArcRwSignal<Wahl>,
     wert: ArcRwSignal<String>,
+    /// Spanne „von“ und „bis“ der Rolle über Bereich, wie eingegeben.
+    von: ArcRwSignal<String>,
+    bis: ArcRwSignal<String>,
 }
 
 impl Zeile {
@@ -74,18 +90,73 @@ impl Zeile {
             info,
             wahl: ArcRwSignal::new(wahl),
             wert: ArcRwSignal::new(wert),
+            von: ArcRwSignal::new(String::new()),
+            bis: ArcRwSignal::new(String::new()),
         }
+    }
+
+    /// Aus der Adresse: mit Spanne wird die Zeile zur Rolle über Bereich (ohne Spanne
+    /// in der Adresse vorbelegt mit dem Bereich im Modell).
+    fn aus_frage(info: GroesseInfo, rolle: &Rolle, bereich: Option<&Bereichsangabe>) -> Self {
+        let zeile = Self::neu(info, rolle);
+        if let Some(b) = bereich {
+            zeile.wahl.set(Wahl::Bereich);
+            zeile.setze_spanne(b);
+        }
+        zeile
+    }
+
+    fn setze_spanne(&self, b: &Bereichsangabe) {
+        let (von, bis) = if b.von.trim().is_empty() && b.bis.trim().is_empty() {
+            self.info.bereich.map_or_else(Default::default, |m| {
+                (format!("{}", m.unten), format!("{}", m.oben))
+            })
+        } else {
+            (b.von.clone(), b.bis.clone())
+        };
+        self.von.set(von);
+        self.bis.set(bis);
     }
 
     fn eintrag(&self) -> Eintrag {
         Eintrag {
             groesse: self.info.name.clone(),
             rolle: match self.wahl.get_untracked() {
-                Wahl::Bekannt => Rolle::Bekannt(self.wert.get_untracked()),
+                Wahl::Bekannt | Wahl::Bereich => Rolle::Bekannt(self.wert.get_untracked()),
                 Wahl::Gesucht => Rolle::Gesucht,
                 Wahl::Frei => Rolle::Frei,
             },
         }
+    }
+
+    /// Beim Wechsel auf über Bereich: leere Felder mit dem Bereich im Modell, sonst um den
+    /// Wert herum (±20 %).
+    fn spanne_vorbelegen(&self) {
+        if !(self.von.get_untracked().trim().is_empty()
+            && self.bis.get_untracked().trim().is_empty())
+        {
+            return;
+        }
+        if let Some(m) = self.info.bereich {
+            self.von.set(format!("{}", m.unten));
+            self.bis.set(format!("{}", m.oben));
+        } else if let Some(x) = self
+            .wert
+            .with_untracked(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
+        {
+            let (a, b) = (0.8 * x, 1.2 * x);
+            self.von.set(format!("{}", a.min(b)));
+            self.bis.set(format!("{}", a.max(b)));
+        }
+    }
+
+    /// Die Spanne für die Adresse, solange die Zeile über einem Bereich steht.
+    fn bereichsangabe(&self) -> Option<Bereichsangabe> {
+        (self.wahl.get_untracked() == Wahl::Bereich).then(|| Bereichsangabe {
+            groesse: self.info.name.clone(),
+            von: self.von.get_untracked(),
+            bis: self.bis.get_untracked(),
+        })
     }
 }
 
@@ -117,8 +188,6 @@ impl ZusatzZeile {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hervor(pub(crate) RwSignal<Option<Blockkennung>>);
 
-type Antwortressource =
-    Resource<Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>>;
 type Bildressource =
     Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>;
 
@@ -131,7 +200,6 @@ pub(crate) struct Fragestand {
     modell: Memo<ModellName>,
     frage: Memo<Frage>,
     stand: Resource<Option<Result<Result<Startdaten, FrageFehler>, ServerFnError>>>,
-    antwort: Antwortressource,
     bild: Bildressource,
     bestes: crate::bestes::BestesStand,
     erkunden: Erkunden,
@@ -141,6 +209,10 @@ pub(crate) struct Fragestand {
 impl Fragestand {
     /// Legt Frage, Antwort und alles Aufklappbare an und stellt sie samt diesem Stand als
     /// Zusammenhang bereit.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "legt die Ressourcen der Seite an einer Stelle an, damit das Hydrieren sie findet"
+    )]
     pub(crate) fn bereitstellen(modell: Memo<ModellName>, aktiv: Memo<bool>) {
         let abfrage = use_query_map();
         let frage = Memo::new(move |_| abfrage.with(|q| api::frage_aus(&modell.get(), q)));
@@ -152,9 +224,31 @@ impl Fragestand {
 
         // Angaben zu den Größen der Adresse werden nur beim Öffnen des Modells geladen;
         // danach führt die Seite die Tabelle selbst.
+        // Eine gespeicherte Frage öffnen baut die Tabelle neu, sobald die Adresse sie trägt.
+        // Ändert ein Befehl das Modell (etwa eine Katalogzelle im Gitter), rechnen Antwort und
+        // die Tabelle der Frage (A1) neu.
+        let modell_neu = RwSignal::new(0_u32);
+        if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+            // Ein Befehl ist fertig, wenn `laeuft` wieder fällt.
+            Effect::new(move |alt: Option<bool>| {
+                let jetzt = b.laeuft.get();
+                if alt == Some(true) && !jetzt {
+                    modell_neu.update(|z| *z += 1);
+                }
+                jetzt
+            });
+        }
+        let frage_neu = use_context::<crate::gespeichert::FrageNeu>();
         let stand = Resource::new(
-            move || (modell.get(), aktiv.get()),
-            move |(_, aktiv)| async move {
+            move || {
+                (
+                    modell.get(),
+                    aktiv.get(),
+                    frage_neu.map(|n| n.zaehler.get()),
+                    modell_neu.get(),
+                )
+            },
+            move |(_, aktiv, _, _)| async move {
                 if aktiv {
                     Some(api::arbeitsstand(frage.get_untracked()).await)
                 } else {
@@ -163,8 +257,8 @@ impl Fragestand {
             },
         );
         let antwort = Resource::new(
-            move || gefragt.get(),
-            |f| async move {
+            move || (gefragt.get(), modell_neu.get()),
+            |(f, _)| async move {
                 match f {
                     Some(f) => Some(api::frage_stellen(f).await),
                     None => None,
@@ -173,6 +267,13 @@ impl Fragestand {
         );
         provide_context(Hervor(RwSignal::new(None)));
         provide_context(crate::teile::PunktAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::GroessenAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::EntfernAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::WertAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::OptimierAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::UeberBereichAnfrage(RwSignal::new(None)));
+        provide_context(crate::teile::Optimierte(RwSignal::new(Vec::new())));
+        provide_context(crate::teile::NachweisAnfrage(RwSignal::new(None)));
         provide_context(crate::diskret::WahlAnfrage(RwSignal::new(None)));
         // Gewählter Verlauf: ändert nur den Abfrageteil, nicht die Frage; die Antwort bleibt.
         let wahl = Memo::new(move |_| {
@@ -183,8 +284,8 @@ impl Fragestand {
         });
         let spanne = Memo::new(move |_| abfrage.with(crate::verlauf::spanne_aus));
         let ergebnis = Resource::new(
-            move || (gefragt.get(), wahl.get(), spanne.get()),
-            |(f, w, spanne)| async move {
+            move || (gefragt.get(), wahl.get(), spanne.get(), modell_neu.get()),
+            |(f, w, spanne, _)| async move {
                 match (f, w) {
                     (Some(f), Some(w)) => Some(
                         api::verlauf_rechnen(VerlaufAnfrage {
@@ -200,22 +301,73 @@ impl Fragestand {
         );
         provide_context(VerlaufStand { wahl, ergebnis });
         let bestes = aufklappbares_bereitstellen(frage, abfrage, antwort);
+        if let Some(neu) = frage_neu {
+            Effect::new(move |_| {
+                frage.with(|_| ());
+                bestes.vorgabe.with(|_| ());
+                neu.adresse_geaendert();
+            });
+        }
         let bild = bild_ressource(gefragt, abfrage);
         let erkunden = Erkunden::neu();
         provide_context(erkunden);
+        crate::unschaerfe::Unschaerfestand::bereitstellen(erkunden);
+        crate::bereich::Bereichsstand::bereitstellen(erkunden);
+        crate::unschaerfe::Schlauchstand::bereitstellen(erkunden);
         provide_context(crate::faelle::Fallwechsel(RwSignal::new(Vec::new())));
         crate::verlauf::ziehen_verfolgen(erkunden);
         merke_gueltiges(frage, antwort, ergebnis, erkunden);
         // Letzter Fehler der Frage, damit die Tabelle das betroffene Feld markiert.
-        let letzter_fehler = Memo::new(move |_| match antwort.get() {
-            Some(Some(Ok(Err(f)))) => Some(f),
-            _ => None,
+        // Aus der eingetroffenen Antwort, nicht aus der Ressource: so sehen Server und
+        // Hydrieren denselben Stand (die erste Antwort sät ihn auf beiden Seiten).
+        let letzter_fehler = Memo::new(move |_| {
+            let f = frage.get();
+            erkunden.eingetroffen.with(|e| match e {
+                Some((g, Some(fehler))) if *g == f => Some(fehler.clone()),
+                _ => None,
+            })
+        });
+        // Die Werkzeuge zeigen immer die letzte gültige Antwort; scheitert die neue, bleibt
+        // die alte blass stehen.
+        erkunden.aktiv.set(true);
+        let veraltet = Memo::new(move |_| {
+            erkunden.letzte_antwort.track();
+            let f = frage.get();
+            erkunden
+                .gueltige_frage
+                .with_value(|g| g.as_ref().is_some_and(|g| *g != f))
+        });
+        let rechnet = Memo::new(move |_| {
+            let Some(f) = gefragt.get() else {
+                return false;
+            };
+            erkunden
+                .eingetroffen
+                .with(|e| e.as_ref().is_none_or(|(x, _)| *x != f))
+        });
+        let erste = Resource::new(
+            move || (modell.get(), aktiv.get()),
+            move |(_, aktiv)| async move {
+                let f = gefragt.get_untracked().filter(|_| aktiv)?;
+                Some((f.clone(), api::frage_stellen(f).await))
+            },
+        );
+        provide_context(crate::werkzeuge::Antwortstand {
+            antwort: erkunden.letzte_antwort,
+            fehler: letzter_fehler,
+            veraltet,
+            rechnet,
+            gefragt: Memo::new(move |_| gefragt.with(Option::is_some)),
+            erste,
+            erkunden,
+            saat: StoredValue::new(std::sync::Arc::new(std::sync::atomic::AtomicU8::new(
+                crate::werkzeuge::SAAT_OFFEN,
+            ))),
         });
         provide_context(Self {
             modell,
             frage,
             stand,
-            antwort,
             bild,
             bestes,
             erkunden,
@@ -224,49 +376,45 @@ impl Fragestand {
     }
 }
 
-/// Rechte Spalte der Vorwahl Fragen: Frage und Antwort, darüber der Weg zum Abgleich.
+/// Linkes Feld der Vorwahl Fragen: die Frage allein (Größen mit Rolle und Wert, Punkte,
+/// Nachweise, Zusätze, Optimierung). Die Antwort steht im Kopf und in den Werkzeugen.
 #[component]
-pub(crate) fn FrageSpalte() -> impl IntoView {
+pub(crate) fn FrageTabelle() -> impl IntoView {
     let Some(stand) = use_context::<Fragestand>() else {
         return ().into_any();
     };
     let Fragestand {
-        modell,
         frage,
         stand,
-        antwort,
-        erkunden,
         letzter_fehler,
+        erkunden,
         ..
     } = stand;
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
     view! {
-        <p class="zum-abgleich"><a href=move || format!("/modell/{}/abgleich", modell.get())>"Abgleich mit einer Datenreihe"</a></p>
-        <div class="arbeit">
-            <section class="bereich">
-                <h2>"Frage"</h2>
-                <Suspense fallback=|| view! { <p>"Lade …"</p> }>
-                    {move || Suspend::new(async move {
-                        match stand.await {
-                            None => ().into_any(),
-                            Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                            Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
-                            Some(Ok(Ok(s))) => view! {
-                                <FrageBereich stand=s frage=frage.get_untracked() fehler=letzter_fehler/>
-                            }
-                            .into_any(),
-                        }
-                    })}
-                </Suspense>
-            </section>
-            <section class="bereich">
-                <h2>"Antwort"</h2>
-                <crate::bestes::VorschlagBereich/>
-                {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
-                <Transition fallback=|| view! { <p>"Rechne …"</p> }>
-                    {move || Suspend::new(async move { antwort_inhalt(antwort.await, erkunden) })}
-                </Transition>
-            </section>
-        </div>
+        <crate::gespeichert::FrageKopf/>
+        {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
+        <Suspense fallback=|| view! { <p>"Lade …"</p> }>
+            {move || Suspend::new(async move {
+                // Erst die erste Antwort säen: die Zeilen markieren ihren Fehler auf dem
+                // Server und beim Hydrieren gleich.
+                if let Some(st) = antwortstand {
+                    if !st.lebt() {
+                        return ().into_any();
+                    }
+                    st.saeen(st.erste.await);
+                }
+                match stand.await {
+                    None => ().into_any(),
+                    Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
+                    Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
+                    Some(Ok(Ok(s))) => view! {
+                        <FrageBereich stand=s frage=frage.get_untracked() fehler=letzter_fehler/>
+                    }
+                    .into_any(),
+                }
+            })}
+        </Suspense>
     }
     .into_any()
 }
@@ -283,28 +431,12 @@ pub(crate) fn VerlaufZeile() -> impl IntoView {
     } = stand;
     let verlauf = use_context::<VerlaufStand>();
     let wahlverlauf = use_context::<crate::wahlverlauf::WahlverlaufStand>();
-    let leer = move || {
-        verlauf.is_none_or(|v| v.wahl.with(Option::is_none))
-            && wahlverlauf.is_none_or(|w| !w.gewaehlt())
-    };
+    let _ = (verlauf, erkunden);
+    let wahl_da = move || wahlverlauf.is_some_and(|w| w.gewaehlt());
     view! {
-        {move || leer().then(|| view! {
-            <p class="rest">"Kein Verlauf gewählt: in der Antwort den Namen einer Größe anklicken."</p>
+        {move || (!wahl_da()).then(|| view! {
+            <crate::verlauf::VerlaufStreifen modell=modell.get()/>
         })}
-        {move || {
-            let w = verlauf.and_then(|v| v.wahl.get())?;
-            // Hinweis auf eine Näherung aus der zuletzt gültigen Antwort.
-            let naeherung = erkunden.letzte_antwort.with(|a| {
-                a.as_ref().and_then(|a| {
-                    a.mit_zahl()
-                        .find(|e| e.gesucht == w.gesucht)
-                        .and_then(|e| crate::frueh::naeherung_text(e, a.bezug.as_ref()))
-                })
-            });
-            Some(view! {
-                <crate::verlauf::VerlaufBereich modell=modell.get() gesucht=w.gesucht naeherung/>
-            })
-        }}
         {move || {
             let g = wahlverlauf.and_then(|w| w.gesucht())?;
             Some(view! { <crate::wahlverlauf::WahlverlaufBereich modell=modell.get() gesucht=g/> })
@@ -335,17 +467,28 @@ fn BildBereich(
     bild: Resource<Option<Result<Result<protokoll::Blockbild, FrageFehler>, ServerFnError>>>,
     bestes: crate::bestes::BestesStand,
 ) -> impl IntoView {
+    // Scheitert die Frage, bleibt das letzte Bild blass stehen.
+    let letztes = StoredValue::new(None::<protokoll::Blockbild>);
     view! {
         <Transition fallback=|| view! { <p>"Rechne …"</p> }>
             {move || Suspend::new(async move {
                 // Die Marken des Vorschlags gehören zur Gestalt des Bilds.
                 let _ = bestes.ergebnis.await;
                 match bild.await {
-                    Some(Ok(Ok(b))) => view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any(),
-                    None | Some(Err(_) | Ok(Err(_))) => view! {
-                        <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
+                    Some(Ok(Ok(b))) => {
+                        letztes.set_value(Some(b.clone()));
+                        view! { <Blockbild modell=modell.get_untracked() bild=b/> }.into_any()
                     }
-                    .into_any(),
+                    None | Some(Err(_) | Ok(Err(_))) => match letztes.get_value() {
+                        Some(b) => view! {
+                            <div class="veraltet"><Blockbild modell=modell.get_untracked() bild=b/></div>
+                        }
+                        .into_any(),
+                        None => view! {
+                            <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
+                        }
+                        .into_any(),
+                    },
                 }
             })}
         </Transition>
@@ -392,12 +535,17 @@ fn FrageBereich(
 ) -> impl IntoView {
     let modell = frage.modell.clone();
     let zeilen = RwSignal::new(
-        stand
+        // Nach Namen zusammenführen: unbekannte Namen der Adresse fehlen in den Angaben.
+        frage
             .groessen
             .iter()
-            .cloned()
-            .zip(frage.groessen.iter())
-            .map(|(info, e)| Zeile::neu(info, &e.rolle))
+            .filter_map(|e| {
+                stand
+                    .groessen
+                    .iter()
+                    .find(|i| i.name == e.groesse)
+                    .map(|info| Zeile::aus_frage(info.clone(), &e.rolle, frage.bereich(&e.groesse)))
+            })
             .collect::<Vec<_>>(),
     );
     let nachweise = RwSignal::new(stand.nachweise.clone());
@@ -469,6 +617,8 @@ fn FrageBereich(
             zusatz: zusatz.with_untracked(|z| z.iter().map(|z| z.text.clone()).collect()),
             wahlen: wahlen.get_untracked(),
             zusatzgroessen: zusatzgroessen.get_untracked(),
+            bereiche: zeilen
+                .with_untracked(|z| z.iter().filter_map(Zeile::bereichsangabe).collect()),
         }
     };
     // Vorgabe der Suche: optimierte Größen nur, solange sie bekannt sind.
@@ -491,35 +641,93 @@ fn FrageBereich(
     };
     let erkunden = use_context::<Erkunden>();
     let navigate = use_navigate();
-    let stellen = {
-        let baue = baue.clone();
+    let ort = leptos_router::hooks::use_location();
+    let abfrage_jetzt = use_query_map();
+    // Die Frage in die Adresse, alles andere (Auswahl, Verlauf, Ansicht) bleibt stehen;
+    // ersetzt den Eintrag im Verlauf des Browsers und scrollt nicht.
+    let schreibe = {
         let navigate = navigate.clone();
-        move || {
-            if let Some(e) = erkunden {
-                e.aktiv.set(false);
-                e.blass.set(None);
-                e.gescheitert.set(None);
-                e.offen.set_value(None);
-            }
+        move |frage: &Frage, vorgabe: Option<&Suchvorgabe>, suche: bool| {
+            let q = abfrage_jetzt.with_untracked(|q| live_abfrage(q, frage, vorgabe, suche));
             navigate(
-                &crate::bestes::adresse(&baue(), &vorgabe(), false),
-                NavigateOptions::default(),
-            );
-        }
-    };
-    let suchen = {
-        let baue = baue.clone();
-        let navigate = navigate.clone();
-        move |()| {
-            navigate(
-                &crate::bestes::adresse(&baue(), &vorgabe(), true),
+                &format!("{}{}", ort.pathname.get_untracked(), q.to_query_string()),
                 NavigateOptions {
+                    replace: !suche,
                     scroll: false,
                     ..NavigateOptions::default()
                 },
             );
         }
     };
+    let stellen = {
+        let baue = baue.clone();
+        let schreibe = schreibe.clone();
+        move || {
+            if let Some(e) = erkunden {
+                e.blass.set(None);
+                e.gescheitert.set(None);
+                e.offen.set_value(None);
+            }
+            schreibe(&baue(), None, false);
+        }
+    };
+    // Bestes suchen öffnet rechts den Reiter mit dem Vorschlag.
+    let werkzeugwahl = use_context::<crate::werkzeuge::Werkzeugwahl>();
+    let suchen = {
+        let baue = baue.clone();
+        let schreibe = schreibe.clone();
+        move |()| {
+            if let Some(w) = werkzeugwahl {
+                w.0.set(crate::werkzeuge::Werkzeug::Bestes);
+            }
+            schreibe(&baue(), Some(&vorgabe()), true);
+        }
+    };
+    // Live: jede Änderung an der Frage rechnet nach einer kurzen Pause neu, ohne Knopf.
+    {
+        let baue = baue.clone();
+        let stellen = stellen.clone();
+        let jetzt = use_context::<Fragestand>().map(|f| f.frage);
+        let takt = StoredValue::new(None::<leptos::leptos_dom::helpers::TimeoutHandle>);
+        Effect::new(move |vorher: Option<()>| {
+            zeilen.with(|z| {
+                for zeile in z {
+                    zeile.wahl.track();
+                    zeile.wert.track();
+                    zeile.von.track();
+                    zeile.bis.track();
+                }
+            });
+            nachweise.track();
+            zusatz.with(|z| {
+                for x in z {
+                    x.nachweis.track();
+                }
+            });
+            start.track();
+            wahlen.track();
+            zusatzgroessen.track();
+            if vorher.is_none() {
+                return;
+            }
+            if let Some(h) = takt.get_value() {
+                h.clear();
+            }
+            let baue = baue.clone();
+            let stellen = stellen.clone();
+            let h = set_timeout_with_handle(
+                move || {
+                    let neu = baue();
+                    if jetzt.is_some_and(|f| f.with_untracked(|f| *f != neu)) {
+                        stellen();
+                    }
+                },
+                std::time::Duration::from_millis(LIVE_PAUSE_MS),
+            )
+            .ok();
+            takt.set_value(h);
+        });
+    }
     let fragen = {
         let stellen = stellen.clone();
         move |ev: leptos::ev::SubmitEvent| {
@@ -538,6 +746,7 @@ fn FrageBereich(
         n
     });
     wahl_umsetzen(erkunden, wahlen, vom_punkt, baue.clone(), navigate.clone());
+    let baue_nachweis = baue.clone();
     erkunden_umsetzen(erkunden, zeilen, baue, navigate);
 
     // Ein Vorschlag, den die Antwort übernehmen lässt: freie Größen setzen, neu fragen;
@@ -554,20 +763,52 @@ fn FrageBereich(
             neu_fragen.update(|n| *n += 1);
         });
     }
+    // Aufnehmen als gesucht; steht die Größe schon in der Frage, wird sie gesucht.
     let hinzufuegen = move |info: GroesseInfo| {
-        zeilen.update(|z| {
-            if !z.iter().any(|zeile| zeile.info.name == info.name) {
-                z.push(Zeile::neu(info, &Rolle::Gesucht));
-            }
+        let schon = zeilen.with_untracked(|z| {
+            z.iter()
+                .find(|zeile| zeile.info.name == info.name)
+                .map(|zeile| zeile.wahl.clone())
         });
+        match schon {
+            Some(wahl) => wahl.set(Wahl::Gesucht),
+            None => zeilen.update(|z| z.push(Zeile::neu(info, &Rolle::Gesucht))),
+        }
     };
+    // Gestalt der Frage ohne Werte und Nachweise: Ändert sie sich, wird neu nach
+    // passenden Nachweisen gefragt.
+    let gestalt = Memo::new(move |_| {
+        let mut g: Vec<(String, bool)> = zeilen.with(|z| {
+            z.iter()
+                .filter_map(|zeile| match zeile.wahl.get() {
+                    Wahl::Bekannt | Wahl::Bereich => Some((zeile.info.name.to_string(), true)),
+                    Wahl::Gesucht => Some((zeile.info.name.to_string(), false)),
+                    Wahl::Frei => None,
+                })
+                .collect()
+        });
+        g.sort();
+        (
+            g,
+            zusatz.with(|z| z.iter().map(|x| x.text.clone()).collect::<Vec<_>>()),
+            zusatzgroessen.get(),
+        )
+    });
+    // Nur die Eingänge des Punkts werden bekannt; was aus ihnen folgt, bleibt Startwert
+    // (der Punkt wird Startpunkt), sonst wäre die Frage sofort überbestimmt. Eine gesuchte
+    // Größe bleibt gesucht.
     let punkt_uebernehmen = move |punkt: PunktInfo| {
         zeilen.update(|z| {
-            for pw in punkt.werte.eintraege() {
+            for pw in punkt.werte.iter().filter(|pw| !pw.folge) {
                 let text = format!("{}", pw.wert);
                 if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == pw.groesse.name) {
-                    zeile.wahl.set(Wahl::Bekannt);
-                    zeile.wert.set(text);
+                    let wahl = zeile.wahl.get_untracked();
+                    if wahl == Wahl::Frei {
+                        zeile.wahl.set(Wahl::Bekannt);
+                    }
+                    if wahl != Wahl::Gesucht {
+                        zeile.wert.set(text);
+                    }
                 } else {
                     z.push(Zeile::neu(pw.groesse.clone(), &Rolle::Bekannt(text)));
                 }
@@ -580,6 +821,205 @@ fn FrageBereich(
         });
         start.set(Some(punkt.name.clone()));
     };
+    // Aus dem Gitter: ein Punkt als Start der Frage. Die Punkte kommen frisch vom Server,
+    // denn das Gitter hat sie womöglich eben geändert.
+    if let Some(ps) = use_context::<crate::gitter::PunktStart>() {
+        let modell = modell.clone();
+        let wahlen_vorrang = StoredValue::new(Vec::<protokoll::Wahl>::new());
+        // Das Gitter schreibt den Punkt als `uebernehmen=Name` in die Adresse: Der Wechsel
+        // aus Bauen baut die Werkbank neu, ein Signal überlebte ihn nicht.
+        {
+            let modell_q = modell.clone();
+            let abfrage = use_query_map();
+            let navigate = use_navigate();
+            let ort = leptos_router::hooks::use_location();
+            Effect::new(move |_| {
+                let Some(name) = abfrage.with(|q| {
+                    q.get_str(crate::gitter::UEBERNEHMEN_SCHLUESSEL)
+                        .map(ToOwned::to_owned)
+                }) else {
+                    return;
+                };
+                let mut q = abfrage.get_untracked();
+                // Wahlen der Adresse (etwa eine Katalogzeile aus dem Gitter) gehen vor die
+                // Wahlen des Punkts.
+                let vorrang = api::frage_aus(&modell_q, &q).wahlen;
+                let _ = wahlen_vorrang.try_set_value(vorrang);
+                q.remove(crate::gitter::UEBERNEHMEN_SCHLUESSEL);
+                navigate(
+                    &format!("{}{}", ort.pathname.get_untracked(), q.to_query_string()),
+                    NavigateOptions {
+                        replace: true,
+                        scroll: false,
+                        ..NavigateOptions::default()
+                    },
+                );
+                ps.0.set(Some(protokoll::PunktName::neu(&name)));
+            });
+        }
+        Effect::new(move |_| {
+            let Some(name) = ps.0.get() else {
+                return;
+            };
+            ps.0.set(None);
+            let modell = modell.clone();
+            leptos::task::spawn_local(async move {
+                let Ok(Ok(liste)) = api::punkte_holen(modell).await else {
+                    return;
+                };
+                let p = liste.eintraege().iter().find(|x| x.name == name).cloned();
+                let _ = punkte.try_set_value(liste);
+                if let Some(p) = p {
+                    punkt_uebernehmen(p);
+                    let vorrang = wahlen_vorrang.try_get_value().unwrap_or_default();
+                    let _ = wahlen_vorrang.try_set_value(Vec::new());
+                    if !vorrang.is_empty() {
+                        wahlen.update(|w| {
+                            for x in vorrang {
+                                crate::diskret::setze_wahl(w, x);
+                            }
+                        });
+                    }
+                }
+            });
+        });
+    }
+    // Der Finder nimmt eine Größe als gesucht auf.
+    if let Some(f) = use_context::<crate::finder::FinderGesucht>() {
+        Effect::new(move |_| {
+            let Some(info) = f.0.get() else {
+                return;
+            };
+            f.0.set(None);
+            hinzufuegen(info);
+        });
+    }
+    // Größen ohne Wirkung auf Bitte aus der Antwort aus der Frage nehmen.
+    if let Some(anfrage) = use_context::<crate::teile::EntfernAnfrage>() {
+        Effect::new(move |_| {
+            let Some(namen) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            zeilen.update(|z| z.retain(|zeile| !namen.contains(&zeile.info.name)));
+        });
+    }
+    // Größen, die eine unbestimmte Frage festlegen würden: als bekannt aufnehmen, mit dem
+    // Wert aus dem Startpunkt (sonst aus dem ersten Punkt, der sie nennt, sonst leer).
+    if let Some(anfrage) = use_context::<crate::teile::GroessenAnfrage>() {
+        Effect::new(move |_| {
+            let Some(infos) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let s = start.get_untracked();
+            let wert_aus_punkt = |name: &GroesseName| {
+                punkte.with_value(|p| {
+                    let mut liste: Vec<&PunktInfo> = p.eintraege().iter().collect();
+                    liste.sort_by_key(|x| Some(&x.name) != s.as_ref());
+                    liste.into_iter().find_map(|x| {
+                        x.werte
+                            .iter()
+                            .find(|w| &w.groesse.name == name)
+                            .map(|w| format!("{}", w.wert))
+                    })
+                })
+            };
+            // Das erste Feld ohne Wert bekommt den Fokus, damit man gleich tippen kann.
+            let mut ohne_wert = None;
+            zeilen.update(|z| {
+                for info in infos {
+                    let wert = wert_aus_punkt(&info.name).unwrap_or_default();
+                    if wert.is_empty() && ohne_wert.is_none() {
+                        ohne_wert = Some(info.name.clone());
+                    }
+                    if let Some(zeile) = z.iter().find(|zeile| zeile.info.name == info.name) {
+                        zeile.wahl.set(Wahl::Bekannt);
+                        if !wert.is_empty() {
+                            zeile.wert.set(wert);
+                        }
+                    } else {
+                        z.push(Zeile::neu(info, &Rolle::Bekannt(wert)));
+                    }
+                }
+            });
+            if let Some(name) = ohne_wert {
+                fokus_auf_wert(&name);
+            }
+        });
+    }
+    // Ein Wert aus der Karte im Bild: die Größe wird bekannt mit diesem Wert.
+    if let Some(anfrage) = use_context::<crate::teile::WertAnfrage>() {
+        Effect::new(move |_| {
+            let Some((info, wert)) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let schon = zeilen.with_untracked(|z| {
+                z.iter()
+                    .find(|zeile| zeile.info.name == info.name)
+                    .map(|zeile| (zeile.wahl.clone(), zeile.wert.clone()))
+            });
+            match schon {
+                Some((wahl, w)) => {
+                    wahl.set(Wahl::Bekannt);
+                    w.set(wert);
+                }
+                None => zeilen.update(|z| z.push(Zeile::neu(info, &Rolle::Bekannt(wert)))),
+            }
+        });
+    }
+    // Optimieren aus der Karte im Bild: Haken setzen; die Größe steht dazu als bekannt in
+    // der Frage (ihr Wert ist der Start), und ohne Ziel klappt die Optimierung auf.
+    if let Some(optimierte) = use_context::<crate::teile::Optimierte>() {
+        Effect::new(move |_| {
+            let namen: Vec<GroesseName> =
+                variiert.with(|v| v.iter().map(|o| o.groesse.clone()).collect());
+            let _ = optimierte.0.try_set(namen);
+        });
+    }
+    // Aus der Karte im Bild: die Größe über ihren Bereich (aufnehmen, wenn sie fehlt).
+    if let Some(anfrage) = use_context::<crate::teile::UeberBereichAnfrage>() {
+        Effect::new(move |_| {
+            let Some(info) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let da = zeilen
+                .with_untracked(|z| z.iter().find(|zeile| zeile.info.name == info.name).cloned());
+            let zeile = da.unwrap_or_else(|| {
+                let neu = Zeile::neu(info.clone(), &Rolle::Bekannt(String::new()));
+                zeilen.update(|z| z.push(neu.clone()));
+                neu
+            });
+            zeile.spanne_vorbelegen();
+            zeile.wahl.set(Wahl::Bereich);
+        });
+    }
+    if let Some(anfrage) = use_context::<crate::teile::OptimierAnfrage>() {
+        Effect::new(move |_| {
+            let Some(info) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            let da = zeilen.with_untracked(|z| z.iter().any(|zeile| zeile.info.name == info.name));
+            if !da && let Some(g) = use_context::<crate::teile::GroessenAnfrage>() {
+                g.0.set(Some(vec![info.clone()]));
+            }
+            let name = info.name.clone();
+            if !variiert.with_untracked(|v| v.iter().any(|o| o.groesse == name)) {
+                variiert.update(|v| {
+                    v.push(crate::bestes::OptZeile::neu(
+                        &protokoll::Optimiert::ohne_bereich(name.clone()),
+                        info.bereich,
+                    ));
+                });
+            }
+            if ziel.with_untracked(Option::is_none) {
+                zeige_optimierung();
+            }
+        });
+    }
     // Ein Punkt, um den die Antwort bittet (fehlender Bezug einer Stärke): als Startpunkt und
     // damit als Bezug nehmen und neu fragen. Die eingegebenen Werte bleiben.
     if let Some(anfrage) = use_context::<crate::teile::PunktAnfrage>() {
@@ -622,7 +1062,6 @@ fn FrageBereich(
                     name: punkt.name.to_string(),
                     werte: punkt
                         .werte
-                        .eintraege()
                         .iter()
                         .filter(|pw| {
                             variiert.with(|v| !v.iter().any(|o| o.groesse == pw.groesse.name))
@@ -642,106 +1081,259 @@ fn FrageBereich(
 
     let suchtext = RwSignal::new(String::new());
     let teile = (!stand.teile.is_empty()).then(|| {
-        view! { <TeileUebersicht teile=stand.teile.clone() waehle=move |p: TeilPfad| suchtext.set(format!("{p}."))/> }
+        view! {
+            <details class="frage-abschnitt">
+                <summary>"Teile"</summary>
+                <TeileUebersicht teile=stand.teile.clone() waehle=move |p: TeilPfad| suchtext.set(format!("{p}."))/>
+            </details>
+        }
     });
+    let punkte_zahl = punkte.with_value(|p| p.eintraege().len());
+    let nachweise_zahl = move || {
+        nachweise.with(Vec::len)
+            + zusatz.with(|z| z.iter().filter(|x| x.nachweis().is_some()).count())
+    };
 
+    // Gesuchte und freie zuerst: das, wonach man fragt, steht oben.
+    let gesuchte_zeilen = move || {
+        zeilen
+            .get()
+            .into_iter()
+            .filter(|z| !z.wahl.get().ist_bekannt())
+            .collect::<Vec<_>>()
+    };
+    let antwortstand_hier = use_context::<crate::werkzeuge::Antwortstand>();
+    let bereit_unbestimmt = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = bereit_unbestimmt.try_set(true);
+    });
+    let bekannte_zeilen = move || {
+        zeilen
+            .get()
+            .into_iter()
+            .filter(|z| z.wahl.get().ist_bekannt())
+            .collect::<Vec<_>>()
+    };
     view! {
         <form on:submit=fragen class="frage">
-            {teile}
             <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen text=suchtext/>
+            // Was einer unbestimmten Frage fehlt, steht als Knöpfe dort, wo man es behebt.
+            {move || fehler.get().and_then(|f| crate::teile::fehlt_knoepfe(&f)).map(|k| view! { <div class="fehlt-hier">{k}</div> })}
+            // Gesuchte, die unbestimmt bleiben, während die übrigen beantwortet sind.
+            {move || {
+                // Beim Neuaufbau nach einem Befehl kann der Bereich schon weg sein.
+                if !bereit_unbestimmt.try_get().unwrap_or(false)
+                    || fehler.try_with(Option::is_some).unwrap_or(true)
+                {
+                    return None;
+                }
+                let fehlt = antwortstand_hier?
+                    .antwort
+                    .try_with(|a| a.as_ref().map(|a| a.unbestimmt.clone()))??;
+                crate::teile::fehlt_liste(&fehlt, false)
+                    .map(|k| view! { <div class="fehlt-hier unbestimmt-hier">{k}</div> })
+            }}
             <table class="gewaehlt">
                 <thead>
                     <tr>
                         <th>"Größe"</th>
-                        <th>"Beschreibung"</th>
-                        <th>"Einheit"</th>
                         <th>"Rolle"</th>
                         <th>"Wert"</th>
-                        <th>{move || ziel.with(Option::is_some).then_some("Optimierung")}</th>
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
-                    <For each=move || zeilen.get() key=|z| z.info.name.clone() let(zeile)>
+                <tbody class="gesuchte">
+                    <For
+                        each=gesuchte_zeilen
+                        key=|z| z.info.name.clone()
+                        let(zeile)
+                    >
                         <GroessenZeile
                             zeile=zeile.clone()
                             fehler
                             variiert
                             ziel
+                            lastfaelle
+                            entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+                            uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
+                        />
+                    </For>
+                </tbody>
+                <tbody class="bekannte">
+                    <For
+                        each=bekannte_zeilen
+                        key=|z| z.info.name.clone()
+                        let(zeile)
+                    >
+                        <GroessenZeile
+                            zeile=zeile.clone()
+                            fehler
+                            variiert
+                            ziel
+                            lastfaelle
                             entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
                     </For>
                 </tbody>
             </table>
-            {move || zeilen.with(Vec::is_empty).then(|| view! { <p class="rest">"Noch keine Größe gewählt."</p> })}
-            <div class="punkte">
-                {punkte.with_value(|p| {
-                    let gezeigt = p.eintraege().len();
-                    let gesamt = p.gesamt();
-                    let knoepfe = p
-                        .eintraege()
-                        .iter()
-                        .cloned()
-                        .map(|punkt| {
-                            let titel = format!("Punkt übernehmen: {}", punkt.name);
+            {move || zeilen.with(Vec::is_empty).then(|| view! {
+                <p class="rest">"Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert."</p>
+            })}
+            <details class="frage-abschnitt" open={punkte_zahl > 0}>
+                <summary>"Punkte " <span class="rest">{format!("({punkte_zahl})")}</span></summary>
+                <div class="punkte">
+                    {punkte.with_value(|p| {
+                        let gezeigt = p.eintraege().len();
+                        let gesamt = p.gesamt();
+                        let knoepfe = p
+                            .eintraege()
+                            .iter()
+                            .cloned()
+                            .map(|punkt| {
+                                let titel = format!("Punkt übernehmen: {}", punkt.name);
+                                view! {
+                                    <button type="button" on:click=move |_| punkt_uebernehmen(punkt.clone())>{titel}</button>
+                                }
+                            })
+                            .collect_view();
+                        view! { {knoepfe} <Rest gezeigt gesamt/> }
+                    })}
+                    <span class="start">
+                        {move || match start.get() {
+                            Some(p) => format!("Startwerte aus Punkt {p}"),
+                            None => "Startwerte wählt der Kern (Bereichsmitte, sonst 1)".to_owned(),
+                        }}
+                    </span>
+                    {move || {
+                        let p = start.get()?;
+                        let punkt = punkte.with_value(|l| l.eintraege().iter().find(|x| x.name == p).cloned())?;
+                        abweichend(&punkt, zeilen, wahlen).then(|| {
+                            let titel = format!("zurück zu Punkt {p}");
                             view! {
-                                <button type="button" on:click=move |_| punkt_uebernehmen(punkt.clone())>{titel}</button>
+                                <span class="abweichend">{format!("abweichend von Punkt {p}")}</span>
+                                <button type="button" on:click=move |_| {
+                                    punkt_uebernehmen(punkt.clone());
+                                    neu_fragen.update(|n| *n += 1);
+                                }>{titel}</button>
                             }
                         })
-                        .collect_view();
-                    view! { {knoepfe} <Rest gezeigt gesamt/> }
-                })}
-                <span class="start">
-                    {move || match start.get() {
-                        Some(p) => format!("Startwerte aus Punkt {p}"),
-                        None => "Startwerte wählt der Kern (Bereichsmitte, sonst 1)".to_owned(),
                     }}
-                </span>
-                {move || {
-                    let p = start.get()?;
-                    let punkt = punkte.with_value(|l| l.eintraege().iter().find(|x| x.name == p).cloned())?;
-                    abweichend(&punkt, zeilen, wahlen).then(|| {
-                        let titel = format!("zurück zu Punkt {p}");
-                        view! {
-                            <span class="abweichend">{format!("abweichend von Punkt {p}")}</span>
-                            <button type="button" on:click=move |_| {
-                                punkt_uebernehmen(punkt.clone());
-                                neu_fragen.update(|n| *n += 1);
-                            }>{titel}</button>
+                    {move || start.get().map(|_| view! {
+                        <button type="button" on:click=move |_| start.set(None)>"ohne Startpunkt"</button>
+                    })}
+                </div>
+            </details>
+            {(!stand.auswahlen.is_empty()).then(|| view! {
+                <details class="frage-abschnitt" open>
+                    <summary>"Diskrete Wahlen"</summary>
+                    <crate::diskret::WahlZeilen auswahlen=stand.auswahlen.clone() wahlen vom_punkt/>
+                </details>
+            })}
+            <details class="frage-abschnitt" open>
+                <summary>"Nachweise " <span class="rest">{move || format!("({})", nachweise_zahl())}</span></summary>
+                <NachweisWahl modell=modell.clone() nachweise fehler gestalt frage_jetzt=Callback::new(move |()| baue_nachweis())/>
+            </details>
+            <details
+                class="frage-abschnitt"
+                open=move || zusatz.with_untracked(|z| !z.is_empty()) || zusatzgroessen.with_untracked(|z| !z.is_empty())
+            >
+                <summary>"Zusatzblöcke und Zusatzgrößen"</summary>
+                <ZusatzWahl zusatz fehler/>
+                <crate::bestes::ZusatzgroessenWahl
+                    zusatzgroessen
+                    anlegen=move |info: GroesseInfo| zeilen.update(|z| {
+                        if !z.iter().any(|zeile| zeile.info.name == info.name) {
+                            z.push(Zeile::neu(info, &Rolle::Gesucht));
                         }
                     })
-                }}
-                {move || start.get().map(|_| view! {
-                    <button type="button" on:click=move |_| start.set(None)>"ohne Startpunkt"</button>
-                })}
-            </div>
-            {(!stand.auswahlen.is_empty()).then(|| view! {
-                <crate::diskret::WahlZeilen auswahlen=stand.auswahlen.clone() wahlen vom_punkt/>
-            })}
-            <NachweisWahl modell=modell.clone() nachweise fehler/>
-            <ZusatzWahl zusatz fehler/>
-            <crate::bestes::ZusatzgroessenWahl
-                zusatzgroessen
-                anlegen=move |info: GroesseInfo| zeilen.update(|z| {
-                    if !z.iter().any(|zeile| zeile.info.name == info.name) {
-                        z.push(Zeile::neu(info, &Rolle::Gesucht));
-                    }
-                })
-                entfernen=move |name: GroesseName| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
-            />
-            <crate::bestes::SuchEingabe
-                ziel
-                gesuchte
-                bekannte
-                variiert
-                lastfaelle
-                punkte=als_lastfaelle
-                suchen=Callback::new(suchen)
-            />
-            <button type="submit" class="fragen">"Fragen"</button>
+                    entfernen=move |name: GroesseName| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+                />
+            </details>
+            <details class="frage-abschnitt" data-abschnitt="optimierung" open=move || ziel.with_untracked(Option::is_some)>
+                <summary>"Optimierung"</summary>
+                <crate::bestes::SuchEingabe
+                    ziel
+                    gesuchte
+                    bekannte
+                    variiert
+                    lastfaelle
+                    punkte=als_lastfaelle
+                    suchen=Callback::new(suchen)
+                    ueber_bereich=Signal::derive(move || {
+                        zeilen.with(|z| z.iter().any(|zeile| zeile.wahl.get() == Wahl::Bereich))
+                    })
+                />
+            </details>
+            {teile}
+            <p class="weitere-wege rest">
+                "Werte aus Messungen? "
+                <a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&modell))>"Abgleich mit einer Datenreihe"</a>
+            </p>
         </form>
     }
+}
+
+/// Pause nach der letzten Änderung an der Frage, bis neu gerechnet wird.
+const LIVE_PAUSE_MS: u64 = 350;
+
+/// Der Abfrageteil mit dieser Frage statt der bisherigen; alles, was nicht zur Frage gehört,
+/// bleibt. Ein laufender Vorschlag verschwindet (er gehört zur alten Frage); mit `suche`
+/// steht die Vorgabe der Suche darin und der Vorschlag wird gerechnet.
+fn live_abfrage(
+    abfrage: &ParamsMap,
+    frage: &Frage,
+    vorgabe: Option<&Suchvorgabe>,
+    suche: bool,
+) -> ParamsMap {
+    let mut q = abfrage.clone();
+    for k in protokoll::FRAGE_SCHLUESSEL {
+        q.remove(k);
+    }
+    q.remove(protokoll::SUCHE_SCHLUESSEL);
+    // Ein Wort über die Stelle, an der die Frage steht, gilt nur bis zur nächsten Änderung.
+    if abfrage_frage_anders(abfrage, frage) {
+        q.remove(crate::unschaerfe::AN_STELLE_SCHLUESSEL);
+        q.remove(crate::bereich::DORT_SCHLUESSEL);
+    }
+    for (k, w) in frage.als_abfrage() {
+        q.insert(k, w);
+    }
+    if let Some(v) = vorgabe {
+        for k in [
+            protokoll::ZIEL_SCHLUESSEL,
+            protokoll::VARIIERT_SCHLUESSEL,
+            protokoll::LASTFALL_SCHLUESSEL,
+        ] {
+            q.remove(k);
+        }
+        for (k, w) in v.als_abfrage() {
+            q.insert(k, w);
+        }
+    }
+    if suche {
+        q.insert(protokoll::SUCHE_SCHLUESSEL, "1".to_owned());
+    }
+    q
+}
+
+/// Ob die Frage eine andere ist als die der Adresse.
+fn abfrage_frage_anders(abfrage: &ParamsMap, frage: &Frage) -> bool {
+    let paare: Vec<(String, String)> = protokoll::FRAGE_SCHLUESSEL
+        .iter()
+        .flat_map(|k| {
+            abfrage
+                .get_all(k)
+                .unwrap_or_default()
+                .into_iter()
+                .map(move |w| ((*k).to_owned(), w))
+        })
+        .collect();
+    let alt = Frage::aus_abfrage(
+        frage.modell.clone(),
+        paare.iter().map(|(k, w)| (k.as_str(), w.as_str())),
+    );
+    alt != *frage
 }
 
 /// Hängt einen Zusatzblock an, wenn derselbe Text noch fehlt.
@@ -766,6 +1358,7 @@ fn GroessenZeile(
     fehler: Memo<Option<FrageFehler>>,
     variiert: RwSignal<Vec<crate::bestes::OptZeile>>,
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
+    lastfaelle: RwSignal<Vec<Lastfall>>,
     entfernen: impl Fn(GroesseName) + 'static,
     uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
@@ -793,7 +1386,7 @@ fn GroessenZeile(
         let wahl = zeile.wahl.clone();
         crate::bestes::Handlungen {
             vorschlagen: Signal::derive(move || {
-                wert.with(|t| t.trim().parse::<f64>().ok())
+                wert.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
                     .and_then(|x| crate::bestes::bereich_vorschlag(x, wertart))
             }),
             setzen: Callback::new(move |b: protokoll::Bereich| {
@@ -851,48 +1444,199 @@ fn GroessenZeile(
     let wertart = zeile.info.wertart;
     let menge = zeile.info.menge.clone();
     let bereich_angabe = bereich.map(|b| {
-        view! { <span class="bereich-angabe" title="Bereich">{bereich_text(Some(b))}</span> }
+        let lesbar = crate::teile::bereich_lesbar(b, &zeile.info.einheit);
+        view! { <span class="bereich-angabe" title=format!("Bereich, im Modell: {}", bereich_text(Some(b)))>{lesbar}</span> }
     });
+    // Über einem Bereich: nicht zusammen mit Lastfällen oder der Suche nach dem Besten.
+    let bereich_gesperrt = move || {
+        if ziel.with(Option::is_some) {
+            Some(
+                "Über einem Bereich geht nicht zusammen mit der Suche nach dem Besten: die Suche braucht einen festen Wert jeder bekannten Größe.",
+            )
+        } else if lastfaelle.with(|l| !l.is_empty()) {
+            Some(
+                "Über einem Bereich geht nicht zusammen mit Lastfällen: ein Bereich deckt seine Werte schon selbst ab.",
+            )
+        } else {
+            None
+        }
+    };
+    let z_felder = zeile.clone();
+    let (zeile_wahl, z_bereich) = (zeile.clone(), zeile.clone());
+    let wahl_sperre = wahl.clone();
     let (wahl_zeigen, wahl_setzen, wahl_feld) = (wahl.clone(), wahl.clone(), wahl);
     let wahl_haken = wahl_feld.clone();
+    let einheit = zeile.info.einheit.clone();
+    // Der Name wählt die Größe für die Werkzeuge der Antwort (Strg: dazu); Überfahren hebt
+    // sie dort hervor.
+    let auswahl = use_context::<crate::auswahl::Auswahl>();
+    let (n_gew, n_zeig, n_klick, n_rein) = (name.clone(), name.clone(), name.clone(), name.clone());
+    let gewaehlt = move || auswahl.is_some_and(|a| a.hat_groesse(&n_gew));
+    let zeigt = move || auswahl.is_some_and(|a| a.zeiger.with(|z| z.as_ref() == Some(&n_zeig)));
+    // Eine bekannte Größe, die auf nichts Gesuchtes wirkt, steht blass.
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+    let n_ohne = name.clone();
+    let ohne_wirkung = move || {
+        antwortstand.is_some_and(|st| {
+            st.antwort.with(|a| {
+                a.as_ref()
+                    .is_some_and(|a| a.ueberzaehlig.nicht_gebraucht.contains(&n_ohne))
+            })
+        })
+    };
+    let beschreibung = zeile.info.beschreibung.clone();
+    let titel_name = format!(
+        "{}{} [{}], {}. Klick wählt für die Antwort (Strg: dazu)",
+        if beschreibung.is_empty() {
+            String::new()
+        } else {
+            format!("{beschreibung}: ")
+        },
+        name,
+        if einheit.is_empty() {
+            "1"
+        } else {
+            einheit.as_str()
+        },
+        art(zeile.info.art),
+    );
+    let mit_optimierung = {
+        let w = wahl_haken.clone();
+        let name = zeile.info.name.clone();
+        move || {
+            (ziel.with(Option::is_some) || variiert.with(|v| v.iter().any(|o| o.groesse == name)))
+                && w.get() == Wahl::Bekannt
+        }
+    };
+    let opt_zeile = {
+        let opt = optimieren.clone();
+        move || {
+            mit_optimierung().then(|| {
+                view! {
+                    <tr class="zeile-optimierung">
+                        <td></td>
+                        <td colspan="3" class="optimierung">{opt()}</td>
+                    </tr>
+                }
+            })
+        }
+    };
     view! {
-        <tr class:fehler=markiert>
-            <td class="name">{mit_pfad(name.als_str(), Some(&zeile.info.herkunft))}</td>
-            <td>{zeile.info.beschreibung.clone()} " " <span class="art">{art(zeile.info.art)}</span></td>
-            <td>{zeile.info.einheit.clone()}</td>
-            <td>
-                <select
-                    aria-label=format!("Rolle von {name}")
-                    prop:value=move || wahl_zeigen.get().als_text()
-                    on:change:target=move |ev| wahl_setzen.set(Wahl::aus_text(&ev.target().value()))
-                >
-                    <option value="bekannt">"bekannt"</option>
-                    <option value="gesucht">"gesucht"</option>
-                    <option value="frei">"frei (weder bekannt noch gesucht)"</option>
-                </select>
+        <tr class:fehler=markiert class:gewaehlt=gewaehlt class:zeiger=zeigt class:ohne-wirkung=ohne_wirkung>
+            <td
+                class="groesse-zelle"
+                title=titel_name
+                on:click=move |ev| {
+                    if let Some(a) = auswahl {
+                        a.klick_maus(crate::auswahl::Gewaehlt::Groesse(n_klick.clone()), &ev);
+                    }
+                }
+                on:mouseenter=move |_| {
+                    if let Some(a) = auswahl {
+                        a.zeiger.set(Some(n_rein.clone()));
+                    }
+                }
+                on:mouseleave=move |_| {
+                    if let Some(a) = auswahl {
+                        a.zeiger.set(None);
+                    }
+                }
+            >
+                {(!beschreibung.is_empty()).then(|| view! { <span class="beschr">{beschreibung.clone()}</span> })}
+                <span class="zeichen">{mit_pfad(name.als_str(), Some(&zeile.info.herkunft))}</span>
             </td>
             <td>
-                {move || (wahl_feld.get() == Wahl::Bekannt).then(|| {
+                <select
+                    class="rolle"
+                    aria-label=format!("Rolle von {name}")
+                    prop:value=move || wahl_zeigen.get().als_text()
+                    on:change:target=move |ev| {
+                        let neu = Wahl::aus_text(&ev.target().value());
+                        if neu == Wahl::Bereich {
+                            zeile_wahl.spanne_vorbelegen();
+                        }
+                        wahl_setzen.set(neu);
+                    }
+                >
+                    <option value="bekannt">"bekannt"</option>
+                    <option
+                        value="bereich"
+                        prop:disabled=move || bereich_gesperrt().is_some() && wahl_sperre.get() != Wahl::Bereich
+                        title=move || bereich_gesperrt().unwrap_or("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle")
+                    >"über Bereich"</option>
+                    <option value="gesucht">"gesucht"</option>
+                    <option value="frei">"frei"</option>
+                </select>
+            </td>
+            <td class="wert-zelle">
+                {move || (z_bereich.wahl.get() == Wahl::Bereich).then(|| bereich_felder(&z_felder, bereich_gesperrt))}
+                {move || wahl_feld.get().ist_bekannt().then(|| {
                     view! {
-                        {wertfeld(&feld, &name, &menge, &wert)}
+                        <span class="wert-reihe">
+                            {wertfeld(&feld, &name, &menge, &wert)}
+                            <span class="einheit">{crate::format::einheit_schoen(&einheit)}</span>
+                        </span>
                         <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone() suchbereich/>
                     }
                 })}
                 {bereich_angabe}
                 {angebot}
-            </td>
-            <td class="optimierung">
-                {move || (wahl_haken.get() == Wahl::Bekannt).then(optimieren.clone()).flatten()}
                 {satz_bestes}
             </td>
             <td>
-                <button type="button" on:click={
+                <button type="button" class="weg" title="aus der Frage nehmen" on:click={
                     let name = zeile.info.name.clone();
                     move |_| entfernen(name.clone())
-                }>"Entfernen"</button>
+                }>"×"</button>
             </td>
         </tr>
+        {opt_zeile}
     }
+}
+
+/// Felder „von“ und „bis“ einer Größe über einem Bereich; der Wert darunter bleibt der
+/// Arbeitswert der übrigen Werkzeuge. Geht der Bereich mit der Frage nicht zusammen, sagt
+/// ein Satz warum.
+fn bereich_felder(
+    zeile: &Zeile,
+    gesperrt: impl Fn() -> Option<&'static str> + Copy + Send + Sync + 'static,
+) -> AnyView {
+    let name = zeile.info.name.clone();
+    let (v_lesen, v_schreiben) = (zeile.von.clone(), zeile.von.clone());
+    let (b_lesen, b_schreiben) = (zeile.bis.clone(), zeile.bis.clone());
+    let einheit = crate::format::einheit_schoen(&zeile.info.einheit);
+    view! {
+        <span class="ueber-bereich" data-ueber-bereich=name.to_string()>
+            <label>
+                "über "
+                <input
+                    class="bereich-von"
+                    data-bereich-von=""
+                    aria-label=format!("Bereich von {name}, von")
+                    size="7"
+                    inputmode="decimal"
+                    prop:value=move || v_lesen.get()
+                    on:input:target=move |ev| v_schreiben.set(ev.target().value())
+                />
+            </label>
+            <label>
+                " … "
+                <input
+                    class="bereich-bis"
+                    data-bereich-bis=""
+                    aria-label=format!("Bereich von {name}, bis")
+                    size="7"
+                    inputmode="decimal"
+                    prop:value=move || b_lesen.get()
+                    on:input:target=move |ev| b_schreiben.set(ev.target().value())
+                />
+            </label>
+            " " <span class="einheit">{einheit}</span>
+            <span class="rest arbeitswert">" Arbeitswert für die übrigen Werkzeuge:"</span>
+        </span>
+        {move || gesperrt().map(|satz| view! { <p class="fehler-satz" data-bereich-gesperrt="">{satz}</p> })}
+    }
+    .into_any()
 }
 
 /// Wertfeld nach der Wertemenge: stetig ein Textfeld, ganz ein Zahlenfeld mit Schritt 1,
@@ -944,7 +1688,7 @@ fn wertfeld(
                     aria-label=titel
                     prop:value=move || {
                         // Gleiche Zahl, andere Schreibweise: die Schreibweise der Liste.
-                        lesen.with(|t| t.trim().parse::<f64>().ok().map(|x| format!("{x}")))
+                        lesen.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok().map(|x| format!("{x}")))
                             .unwrap_or_default()
                     }
                     on:change:target=move |ev| schreiben.set(ev.target().value())
@@ -1057,9 +1801,12 @@ pub(crate) fn GroessenSuche(
 ) -> impl IntoView {
     let text = text.unwrap_or_else(|| RwSignal::new(String::new()));
     let art_filter = RwSignal::new(None::<Art>);
+    // Größen der Frage bleiben unter den Treffern, markiert: so findet man sie und kann sie
+    // umstellen, statt still nichts zu finden.
     let treffer = Resource::new(
-        move || (text.get(), art_filter.get(), gelistet.get()),
-        move |(t, art, ohne)| {
+        move || (text.get(), art_filter.get()),
+        move |(t, art)| {
+            let ohne = Vec::new();
             let modell = modell.clone();
             async move {
                 if t.trim().is_empty() {
@@ -1079,10 +1826,28 @@ pub(crate) fn GroessenSuche(
             }
         },
     );
+    // Erster Treffer für Enter.
+    let erster = StoredValue::new(None::<GroesseInfo>);
+    let nehmen = move |info: GroesseInfo| {
+        waehle(info);
+        text.set(String::new());
+    };
     view! {
         <label class="suche">
             "Größe suchen "
-            <input type="search" prop:value=move || text.get() on:input:target=move |ev| text.set(ev.target().value())/>
+            <input
+                type="search"
+                prop:value=move || text.get()
+                on:input:target=move |ev| text.set(ev.target().value())
+                on:keydown=move |ev| {
+                    if ev.key() == "Enter" {
+                        ev.prevent_default();
+                        if let Some(info) = erster.get_value() {
+                            nehmen(info);
+                        }
+                    }
+                }
+            />
             " "
             <select
                 aria-label="Art der Größe"
@@ -1104,18 +1869,33 @@ pub(crate) fn GroessenSuche(
                     Some(Ok(Ok(liste))) => {
                         let gezeigt = liste.eintraege().len();
                         let gesamt = liste.gesamt();
-                        let eintraege = liste
-                            .eintraege()
-                            .iter()
-                            .cloned()
+                        let schon = gelistet.get_untracked();
+                        // Neue Größen vor denen der Frage, genaue Treffer vor Teiltreffern.
+                        // Enter nimmt nur eine neue: eine Größe der Frage stellt allein der
+                        // ausdrückliche Klick um.
+                        let suchtext = text.get_untracked().trim().to_lowercase();
+                        let mut sortiert: Vec<GroesseInfo> = liste.eintraege().to_vec();
+                        sortiert.sort_by_key(|i| {
+                            (
+                                schon.contains(&i.name),
+                                i.name.als_str().to_lowercase() != suchtext
+                                    && i.beschreibung.to_lowercase() != suchtext,
+                            )
+                        });
+                        erster.set_value(sortiert.iter().find(|i| !schon.contains(&i.name)).cloned());
+                        let eintraege = sortiert
+                            .into_iter()
                             .map(|info| {
                                 let name = mit_pfad(info.name.als_str(), Some(&info.herkunft));
                                 let bereich = info
                                     .bereich
                                     .map_or_else(String::new, |b| format!("{} ", bereich_text(Some(b))));
                                 let rest = format!(" [{}] {bereich}{}", info.einheit, info.beschreibung);
+                                let marke = schon.contains(&info.name).then(|| {
+                                    view! { <span class="in-frage">" steht schon in der Frage: Klick stellt auf gesucht"</span> }
+                                });
                                 view! {
-                                    <li><button type="button" on:click=move |_| waehle(info.clone())>{name}{rest}</button></li>
+                                    <li><button type="button" on:click=move |_| nehmen(info.clone())>{name}{rest}{marke}</button></li>
                                 }
                             })
                             .collect_view();
@@ -1133,18 +1913,126 @@ fn NachweisWahl(
     modell: ModellName,
     nachweise: RwSignal<Vec<BlockInfo>>,
     fehler: Memo<Option<FrageFehler>>,
+    /// Gestalt der Frage (Rollen, Zusätze) ohne Werte.
+    gestalt: Memo<Gestalt>,
+    /// Die Frage, wie sie gerade in der Tabelle steht.
+    frage_jetzt: Callback<(), Frage>,
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
+    // Mit dem Fokus im leeren Suchfeld stehen alle Nachweise des Modells darunter.
+    let offen = RwSignal::new(false);
+    // Nachweise, die der Nutzer entfernt hat: Sie kommen nicht von selbst wieder.
+    let abgewaehlt = RwSignal::new(Vec::<BlockName>::new());
+    // Nachweise, die sich mit der Frage auswerten lassen. Ändert sich die Gestalt der Frage
+    // im Browser, kommen sie von selbst dazu (abwählen statt zuwählen); beim Öffnen einer
+    // Adresse bleibt die Frage, wie sie ist.
+    // Im Browser nachgeladen, nie auf dem Server: Ein Lesen in der Suspense der Frage
+    // ließe den Server anders zeichnen als das Hydrieren.
+    let passend = RwSignal::new(None::<Vec<BlockInfo>>);
+    let anfrage_nr = StoredValue::new(0_u32);
+    Effect::new(move |_| {
+        let g = gestalt.get();
+        let frage = frage_jetzt.run(());
+        anfrage_nr.update_value(|n| *n = n.wrapping_add(1));
+        let nr = anfrage_nr.get_value();
+        if !g.0.iter().any(|(_, bekannt)| !*bekannt) {
+            passend.set(Some(Vec::new()));
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            let liste = match api::passende_nachweise(frage).await {
+                Ok(Ok(liste)) => liste,
+                Ok(Err(_)) | Err(_) => Vec::new(),
+            };
+            // Nur die jüngste Anfrage zählt.
+            if anfrage_nr.try_get_value() == Some(nr) {
+                let _ = passend.try_set(Some(liste));
+            }
+        });
+    });
+    let erste_gestalt = StoredValue::new(gestalt.get_untracked());
+    let geaendert = StoredValue::new(false);
+    Effect::new(move |_| {
+        let Some(liste) = passend.get() else {
+            return;
+        };
+        if !geaendert.get_value()
+            && gestalt.with_untracked(|g| erste_gestalt.with_value(|e| e == g))
+        {
+            return;
+        }
+        geaendert.set_value(true);
+        let neu: Vec<BlockInfo> = liste
+            .iter()
+            .filter(|b| abgewaehlt.with_untracked(|a| !a.contains(b.name.name())))
+            .filter(|b| nachweise.with_untracked(|n| !n.iter().any(|x| x.name == b.name)))
+            .cloned()
+            .collect();
+        if !neu.is_empty() {
+            nachweise.update(|n| n.extend(neu));
+        }
+    });
+    // Nachweis dazu oder weg aus der Karte im Bild.
+    if let Some(anfrage) = use_context::<crate::teile::NachweisAnfrage>() {
+        Effect::new(move |_| {
+            let Some(bitte) = anfrage.0.get() else {
+                return;
+            };
+            anfrage.0.set(None);
+            match bitte {
+                crate::teile::NachweisBitte::Dazu(info) => {
+                    abgewaehlt.update(|a| a.retain(|n| n != info.name.name()));
+                    nachweise.update(|n| {
+                        if !n.iter().any(|x| x.name == info.name) {
+                            n.push(*info);
+                        }
+                    });
+                }
+                crate::teile::NachweisBitte::Weg(name) => {
+                    abgewaehlt.update(|a| a.push(name.clone()));
+                    nachweise.update(|n| n.retain(|x| x.name.name() != &name));
+                }
+            }
+        });
+    }
+    // Passende, die (noch) nicht in der Frage stehen: ein Klick nimmt sie auf.
+    let weitere = move || {
+        let liste = passend.get()?;
+        let fehlen: Vec<BlockInfo> = liste
+            .into_iter()
+            .filter(|b| nachweise.with(|n| !n.iter().any(|x| x.name == b.name)))
+            .collect();
+        (!fehlen.is_empty()).then(|| {
+            let zahl = fehlen.len();
+            let alle = fehlen.clone();
+            view! {
+                <p class="passende-nachweise">
+                    {format!("{zahl} weitere{} lässt sich mit der Frage auswerten. ", if zahl == 1 { "r Nachweis" } else { " Nachweise" })}
+                    <button type="button" data-alle-nachweise="" on:click=move |_| {
+                        let alle = alle.clone();
+                        abgewaehlt.update(|a| a.retain(|n| !alle.iter().any(|b| b.name.name() == n)));
+                        nachweise.update(|n| {
+                            for b in alle {
+                                if !n.iter().any(|x| x.name == b.name) {
+                                    n.push(b);
+                                }
+                            }
+                        });
+                    }>"alle dazu"</button>
+                </p>
+            }
+        })
+    };
     // Gewählte Nachweise stehen schon in der Auflistung und erscheinen nicht unter den Treffern.
     let gewaehlt = Memo::new(move |_| {
         nachweise.with(|n| n.iter().map(|b| b.name.name().clone()).collect::<Vec<_>>())
     });
     let treffer = Resource::new(
-        move || (text.get(), gewaehlt.get()),
-        move |(t, ohne_bloecke)| {
+        move || (text.get(), gewaehlt.get(), offen.get()),
+        move |(t, ohne_bloecke, offen)| {
             let modell = modell.clone();
             async move {
-                if t.trim().is_empty() {
+                if t.trim().is_empty() && !offen {
                     None
                 } else {
                     Some(
@@ -1161,6 +2049,11 @@ fn NachweisWahl(
             }
         },
     );
+    let antwortstand = use_context::<crate::werkzeuge::Antwortstand>();
+    let bereit = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = bereit.try_set(true);
+    });
     let waehle = move |info: BlockInfo| {
         nachweise.update(|n| {
             if !n.iter().any(|b| b.name == info.name) {
@@ -1169,7 +2062,6 @@ fn NachweisWahl(
         });
     };
     view! {
-        <h3>"Nachweise"</h3>
         <ul class="nachweise">
             <For each=move || nachweise.get() key=|b| b.name.clone() let(b)>
                 {
@@ -1178,18 +2070,50 @@ fn NachweisWahl(
                         let name = name.clone();
                         move || fehler.with(|f| f.as_ref().is_some_and(|f| f.betrifft_block(name.name())))
                     };
+                    // Lässt die Antwort den Nachweis weg, steht hier, was ihm fehlt. Erst im
+                    // Browser, damit Server und Hydrieren dasselbe zeichnen.
+                    let ohne = {
+                        let name = name.name().clone();
+                        move || {
+                            if !bereit.get() {
+                                return None;
+                            }
+                            let st = antwortstand?;
+                            let n = st.antwort.try_with(|a| {
+                                a.as_ref().and_then(|a| {
+                                    a.nicht_auswertbar.iter().find(|n| n.nachweis == name).cloned()
+                                })
+                            })??;
+                            Some(crate::teile::nicht_auswertbar(&n))
+                        }
+                    };
                     view! {
                         <li class:fehler=markiert>
                             {blockname(&b.name, Some(&b.herkunft))} ": " <code>{b.formel.clone()}</code> " "
-                            <button type="button" on:click=move |_| nachweise.update(|n| n.retain(|x| x.name != name))>"Entfernen"</button>
+                            <button type="button" on:click=move |_| {
+                                abgewaehlt.update(|a| a.push(name.name().clone()));
+                                nachweise.update(|n| n.retain(|x| x.name != name));
+                            }>"Entfernen"</button>
+                            {ohne}
                         </li>
                     }
                 }
             </For>
         </ul>
+        {weitere}
         <label class="suche">
             "Nachweis suchen "
-            <input type="search" prop:value=move || text.get() on:input:target=move |ev| text.set(ev.target().value())/>
+            <input
+                type="search"
+                placeholder="Name oder Formel; leer: alle"
+                prop:value=move || text.get()
+                on:input:target=move |ev| text.set(ev.target().value())
+                on:focus=move |_| offen.set(true)
+                on:blur=move |_| {
+                    // Erst nach dem Klick auf einen Treffer schließen.
+                    set_timeout(move || { let _ = offen.try_set(false); }, std::time::Duration::from_millis(200));
+                }
+            />
         </label>
         <Transition fallback=|| ()>
             {move || Suspend::new(async move {
@@ -1234,7 +2158,6 @@ fn ZusatzWahl(
         eingabe.set(String::new());
     };
     view! {
-        <h3>"Zusatzblöcke"</h3>
         <ul class="zusatzbloecke">
             <For each=move || zusatz.get() key=|z| z.text.clone() let(z)>
                 <ZusatzEintrag zeile=z zusatz fehler/>
@@ -1382,13 +2305,14 @@ fn abweichend(
     });
     andere_wahl
         || zeilen.with(|z| {
-            punkt.werte.eintraege().iter().any(|pw| {
+            punkt.werte.iter().any(|pw| {
                 z.iter()
                     .find(|zeile| zeile.info.name == pw.groesse.name)
                     .is_some_and(|zeile| {
-                        zeile.wahl.get() == Wahl::Bekannt
+                        zeile.wahl.get().ist_bekannt()
                             && zeile.wert.with(|w| {
-                                w.trim()
+                                protokoll::dezimalpunkt(w)
+                                    .trim()
                                     .parse::<f64>()
                                     .map_or(true, |x| (x - pw.wert).abs() > 1e-9 * pw.wert.abs())
                             })
@@ -1413,6 +2337,14 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         protokoll::ZIEL_SCHLUESSEL,
         protokoll::VARIIERT_SCHLUESSEL,
         protokoll::LASTFALL_SCHLUESSEL,
+        // Arbeitsplatz der Werkbank: Auswahl, Ansicht, Ebene bleiben beim Rechnen stehen.
+        crate::auswahl::AUSWAHL_SCHLUESSEL,
+        crate::werkzeuge::WERKZEUG_SCHLUESSEL,
+        crate::unschaerfe::SCHLAUCH_SCHLUESSEL,
+        "vorwahl",
+        "ansicht",
+        "ebene",
+        "element",
     ] {
         for w in abfrage.get_all(k).unwrap_or_default() {
             paare.insert(k, w);
@@ -1607,10 +2539,26 @@ fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
         if let Some(zeile) = z.iter().find(|zeile| &zeile.info.name == groesse) {
             // Nur bei Änderung setzen: ein gesetztes Signal baut das Feld und den
             // Schieber neu, mitten in der Geste.
-            if zeile.wahl.get_untracked() != Wahl::Bekannt {
+            if !zeile.wahl.get_untracked().ist_bekannt() {
                 zeile.wahl.set(Wahl::Bekannt);
             }
             zeile.wert.set(format!("{wert}"));
+        }
+    });
+}
+
+/// Setzt den Fokus nach dem nächsten Zeichnen in das Wertfeld einer Größe.
+fn fokus_auf_wert(name: &GroesseName) {
+    let auswahl = format!("input[aria-label=\"Wert von {name}\"]");
+    request_animation_frame(move || {
+        use web_sys::wasm_bindgen::JsCast as _;
+        if let Some(feld) = document()
+            .query_selector(&auswahl)
+            .ok()
+            .flatten()
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            let _ = feld.focus();
         }
     });
 }
@@ -1664,13 +2612,13 @@ fn Schieber(
     let tasten = StoredValue::new(0_u32);
     let per_taste = StoredValue::new(false);
     let zahl = move |w: &ArcRwSignal<String>| {
-        w.with_untracked(|t| t.trim().parse::<f64>().ok())
+        w.with_untracked(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
             .filter(|x| passt(*x))
     };
     let lesen = wert.clone();
     let gueltig = Memo::new(move |_| {
         lesen
-            .with(|t| t.trim().parse::<f64>().ok())
+            .with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
             .is_some_and(passt)
     });
     let beginne = {
@@ -1684,7 +2632,7 @@ fn Schieber(
     let stellung = {
         let w = wert.clone();
         move || {
-            let jetzt = w.with(|t| t.trim().parse::<f64>().ok());
+            let jetzt = w.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok());
             match (anker.get(), jetzt) {
                 (Some(a), Some(x)) => {
                     Skala::neu(bereich, wertart, a).map_or(STUFEN / 2.0, |s| s.stellung(x))
@@ -1718,7 +2666,7 @@ fn Schieber(
                 a.as_ref()
                     .and_then(|a| crate::faelle::naechster_wechsel(a, &name))
             })?;
-            let jetzt = w.with(|t| t.trim().parse::<f64>().ok())?;
+            let jetzt = w.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())?;
             let ziel = match abstand {
                 protokoll::Abstand::Faktor(f) => jetzt * f,
                 protokoll::Abstand::Wert(x) => x,
@@ -1738,7 +2686,7 @@ fn Schieber(
         let w = wert.clone();
         move || {
             let b = suchbereich?.get()?;
-            let jetzt = w.with(|t| t.trim().parse::<f64>().ok())?;
+            let jetzt = w.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())?;
             let s = Skala::neu(bereich, wertart, anker.get().unwrap_or(jetzt))?;
             let links = (s.stellung(b.unten) / STUFEN).clamp(0.0, 1.0);
             let rechts = (s.stellung(b.oben) / STUFEN).clamp(0.0, 1.0);
@@ -1758,15 +2706,16 @@ fn Schieber(
             })
         }
     };
-    move || {
+    {
         let marke = marke.clone();
         let band = band.clone();
-        gueltig.get().then(|| {
+        {
             let (n_zug, n_ende) = (name.clone(), name.clone());
             let (b_zeiger, b_taste) = (beginne.clone(), beginne.clone());
             let stellung = stellung.clone();
             view! {
-                <span class="schieber-rahmen">
+                // Ohne gültigen Wert bleibt der Schieber stehen, nur gesperrt: die Zeile springt nicht.
+                <span class="schieber-rahmen" class:gesperrt=move || !gueltig.get()>
                 {band}
                 {marke}
                 <input
@@ -1774,6 +2723,7 @@ fn Schieber(
                     class="schieber"
                     min="0"
                     max=STUFEN
+                    prop:disabled=move || !gueltig.get()
                     aria-label=format!("{name} stufenlos verstellen")
                     prop:value=stellung
                     on:pointerdown=move |_| {
@@ -1815,36 +2765,8 @@ fn Schieber(
                 />
                 </span>
             }
-        })
+        }
     }
-}
-
-/// Inhalt des Antwortbereichs. Beim Erkunden bleibt bei einem Fehler der letzte gültige
-/// Stand stehen, darüber der Grund.
-fn antwort_inhalt(
-    ergebnis: Option<Result<Result<protokoll::Antwort, FrageFehler>, ServerFnError>>,
-    erkunden: Erkunden,
-) -> AnyView {
-    match ergebnis {
-                            Some(Ok(Err(f))) if erkunden.aktiv.get_untracked() => {
-                                match erkunden.letzte_antwort.get_untracked() {
-                                    Some(a) => view! {
-                                        <FehlerMeldung fehler=f/>
-                                        <p class="rest">"Letzter gültiger Stand:"</p>
-                                        <div class="veraltet"><AntwortBereich antwort=a/></div>
-                                    }
-                                    .into_any(),
-                                    None => view! { <FehlerMeldung fehler=f/> }.into_any(),
-                                }
-                            }
-                            None => view! {
-                                <Meldung art=MeldungArt::Hinweis text="Noch keine Frage: eine Größe als gesucht oder einen Nachweis wählen.".to_owned()/>
-                            }
-                            .into_any(),
-                            Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                            Some(Ok(Err(f))) => view! { <FehlerMeldung fehler=f/> }.into_any(),
-                            Some(Ok(Ok(a))) => view! { <AntwortBereich antwort=a/> }.into_any(),
-                        }
 }
 
 /// Merkt sich die letzte gültige Antwort und den letzten gültigen Verlauf; beim Erkunden
@@ -1887,4 +2809,27 @@ fn merke_gueltiges(
             erkunden.letzter_verlauf.set(Some(v));
         }
     });
+}
+
+/// Zeigt links die Frage mit aufgeklapptem Abschnitt „Optimierung“ und setzt den Fokus auf
+/// die Wahl des Ziels. Nur in einem Ereignis im Browser aufrufen.
+pub(crate) fn zeige_optimierung() {
+    use web_sys::wasm_bindgen::JsCast as _;
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    if let Ok(Some(reiter)) = doc.query_selector("[data-links=frage]")
+        && let Ok(reiter) = reiter.dyn_into::<web_sys::HtmlElement>()
+    {
+        reiter.click();
+    }
+    if let Ok(Some(abschnitt)) = doc.query_selector("details[data-abschnitt=optimierung]") {
+        let _ = abschnitt.set_attribute("open", "");
+        abschnitt.scroll_into_view();
+        if let Ok(Some(ziel)) = abschnitt.query_selector("select, input")
+            && let Ok(ziel) = ziel.dyn_into::<web_sys::HtmlElement>()
+        {
+            let _ = ziel.focus();
+        }
+    }
 }

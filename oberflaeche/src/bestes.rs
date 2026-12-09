@@ -13,7 +13,7 @@ use protokoll::{
 };
 
 use crate::api;
-use crate::format::{Aussage, Satzgroesse, kurz, satz, zahl};
+use crate::format::{Aussage, Satzgroesse, faktor, kurz, satz, zahl};
 use crate::teile::{Meldung, MeldungArt, bereich_text, mit_einheit};
 
 /// Ergebnis der Suche, wie es vom Server kommt; `None` ohne Suche.
@@ -35,6 +35,8 @@ pub(crate) struct BestesStand {
     pub(crate) variiert: Memo<Vec<GroesseName>>,
     /// Bindende Nachweise des Vorschlags (Blockbild).
     pub(crate) bindend: Memo<Vec<Blockkennung>>,
+    /// Zahl der Suchen unterwegs (nur im Browser gezählt; der Knopf zeigt es).
+    pub(crate) sucht: RwSignal<u32>,
 }
 
 impl BestesStand {
@@ -44,22 +46,31 @@ impl BestesStand {
             abfrage.with(|q| Suchvorgabe::aus_abfrage(q.into_iter().map(|(k, v)| (k.as_ref(), v))))
         });
         let suche = Memo::new(move |_| abfrage.with(|q| q.get_str(SUCHE_SCHLUESSEL).is_some()));
+        let unterwegs = RwSignal::new(0_u32);
         let ergebnis = Resource::new(
             move || (frage.get(), vorgabe.get(), suche.get()),
-            |(f, v, suche)| async move {
+            move |(f, v, suche)| async move {
                 let (Some((ziel, richtung)), true) = (v.ziel, suche) else {
                     return None;
                 };
-                Some(
-                    api::bestes_suchen(BestesAnfrage {
-                        frage: f,
-                        ziel,
-                        richtung,
-                        optimiert: v.optimiert,
-                        lastfaelle: v.lastfaelle,
-                    })
-                    .await,
-                )
+                // Nur im Browser: beim Rendern auf dem Server sähe das Hydrieren sonst
+                // einen anderen Knopf.
+                let im_browser = cfg!(feature = "hydrate");
+                if im_browser {
+                    unterwegs.update(|n| *n += 1);
+                }
+                let a = api::bestes_suchen(BestesAnfrage {
+                    frage: f,
+                    ziel,
+                    richtung,
+                    optimiert: v.optimiert,
+                    lastfaelle: v.lastfaelle,
+                })
+                .await;
+                if im_browser {
+                    unterwegs.update(|n| *n = n.saturating_sub(1));
+                }
+                Some(a)
             },
         );
         let fehler = Memo::new(move |_| match ergebnis.get() {
@@ -106,20 +117,9 @@ impl BestesStand {
             uebernehmen: RwSignal::new(None),
             variiert,
             bindend,
+            sucht: unterwegs,
         }
     }
-}
-
-/// Adresse der Frage mit der Vorgabe der Suche; mit `suche` steht der Vorschlag.
-pub(crate) fn adresse(frage: &Frage, vorgabe: &Suchvorgabe, suche: bool) -> String {
-    let mut paare: ParamsMap = frage.als_abfrage().into_iter().collect();
-    for (k, w) in vorgabe.als_abfrage() {
-        paare.insert(k, w);
-    }
-    if suche {
-        paare.insert(SUCHE_SCHLUESSEL, "1".to_owned());
-    }
-    format!("/modell/{}{}", frage.modell, paare.to_query_string())
 }
 
 /// Die Größe, die ein Fehler des Baus betrifft, damit ihre Zeile ihn zeigt.
@@ -191,6 +191,7 @@ pub(crate) fn zusatzgroesse_info(text: &str) -> Option<GroesseInfo> {
             _ => protokoll::Wertart::Positiv,
         },
         menge: protokoll::Wertemenge::Stetig,
+        anschluss: false,
     })
 }
 
@@ -458,7 +459,11 @@ pub(crate) fn optimieren_zelle(
 ) -> impl Fn() -> Option<AnyView> + Clone + Send + Sync + use<> {
     let info = info.clone();
     move || {
-        if ziel.with(Option::is_none) {
+        // Ohne Ziel nur, wenn die Größe schon optimiert werden soll (etwa aus der Karte im
+        // Bild): dann steht der Haken mit dem Suchbereich, das Ziel folgt.
+        if ziel.with(Option::is_none)
+            && variiert.with(|v| !v.iter().any(|o| o.groesse == info.name))
+        {
             return None;
         }
         let name = info.name.clone();
@@ -527,7 +532,7 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
     let vorschlag = {
         let wert = wert.clone();
         Memo::new(move |_| {
-            wert.with(|t| t.trim().parse::<f64>().ok())
+            wert.with(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
                 .and_then(|x| bereich_vorschlag(x, wertart))
         })
     };
@@ -608,6 +613,9 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
     }
     .into_any()
 }
+
+/// Warum Suche und Lastfälle nicht mit einer Frage über einen Bereich gehen.
+const BEREICH_SPERRE: &str = "Die Frage läuft über einen Bereich; die Suche nach dem Besten und Lastfälle brauchen einen festen Wert jeder bekannten Größe. Erst die Rolle „über Bereich“ zurück auf „bekannt“ stellen.";
 
 /// Was vor dem Suchen fehlt, als Teile des Satzes „Es fehlt: …“.
 fn was_fehlt(
@@ -765,13 +773,16 @@ pub(crate) fn SuchEingabe(
     punkte: Signal<Vec<Lastfall>>,
     /// Startet die Suche.
     suchen: Callback<()>,
+    /// Die Frage hat Größen über einem Bereich: Suche und Lastfälle gehen dann nicht.
+    #[prop(into)]
+    ueber_bereich: Signal<bool>,
 ) -> impl IntoView {
     let stand = use_context::<BestesStand>();
     let fehler = Memo::new(move |_| stand.and_then(|s| s.fehler.get()));
     let fehlt = was_fehlt(ziel, bekannte, variiert);
     let ziel_zeile = view! { <ZielZeile ziel gesuchte fehler/> };
     let liste = move || {
-        ziel.with(Option::is_some).then(|| {
+        (ziel.with(Option::is_some) || variiert.with(|v| !v.is_empty())).then(|| {
             let zeilen = move || {
                 let bekannte = bekannte.get();
                 variiert
@@ -794,10 +805,15 @@ pub(crate) fn SuchEingabe(
                     <p class="rest">"Noch keine: Setze den Haken „optimieren“ an einer bekannten Größe."</p>
                 })}
                 <h4>"Lastfälle"</h4>
-                <LastfallWahl lastfaelle punkte fehler/>
+                {move || if ueber_bereich.get() {
+                    view! { <p class="rest" data-bestes-gesperrt="">{BEREICH_SPERRE}</p> }.into_any()
+                } else {
+                    view! { <LastfallWahl lastfaelle punkte fehler/> }.into_any()
+                }}
             }
         })
     };
+    let laeuft = move || stand.is_some_and(|s| s.sucht.get() > 0);
     let knopf = move || {
         ziel.with(Option::is_some).then(|| {
             view! {
@@ -805,10 +821,17 @@ pub(crate) fn SuchEingabe(
                     <button
                         type="button"
                         class="bestes-suchen"
-                        prop:disabled=move || fehlt.with(|f| !f.is_empty())
+                        class:laeuft=laeuft
+                        prop:disabled=move || laeuft() || ueber_bereich.get() || fehlt.with(|f| !f.is_empty())
                         on:click=move |_| suchen.run(())
-                    >"Bestes suchen"</button>
-                    {move || fehlt.with(|f| (!f.is_empty()).then(|| view! {
+                    >
+                        <span class:verborgen=laeuft>"Bestes suchen"</span>
+                        <span class="suche-laeuft" class:verborgen=move || !laeuft()>"Suche läuft …"</span>
+                    </button>
+                    {move || ueber_bereich.get().then(|| view! {
+                        <span class="es-fehlt" data-bestes-gesperrt="">{format!(" {BEREICH_SPERRE}")}</span>
+                    })}
+                    {move || fehlt.with(|f| (!ueber_bereich.get() && !f.is_empty()).then(|| view! {
                         <span class="es-fehlt">{format!(" Es fehlt: {}", f.join(", "))}</span>
                     }))}
                 </p>
@@ -1067,7 +1090,14 @@ pub(crate) fn VorschlagBereich() -> impl IntoView {
         <Transition fallback=|| view! { <p>"Suche …"</p> }>
             {move || Suspend::new(async move {
                 match stand.ergebnis.await {
-                    None | Some(Ok(Err(_))) => ().into_any(),
+                    None => view! {
+                        <p class="bestes-leer">
+                            "Bestes sucht die Werte der Größen, die du optimierst, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise halten. "
+                            <button type="button" data-ziel-festlegen="" on:click=move |_| crate::arbeit::zeige_optimierung()>"Ziel festlegen"</button>
+                        </p>
+                    }
+                    .into_any(),
+                    Some(Ok(Err(_))) => ().into_any(),
                     Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
                     Some(Ok(Ok(a))) => vorschlag_ansicht(&a, stand),
                 }
@@ -1088,7 +1118,7 @@ fn im_lastfall(a: &BestesAntwort, lastfall: &str) -> String {
 
 fn nachweiswert(w: Nachweiswert) -> String {
     match w {
-        Nachweiswert::Auslastung(x) => format!("Auslastung {}", kurz(x)),
+        Nachweiswert::Auslastung(x) => format!("Auslastung {}", crate::format::prozent(x)),
         Nachweiswert::Abstand(x) => format!("Abstand {}", kurz(x)),
         Nachweiswert::NichtBewertbar => "nicht bewertbar".to_owned(),
     }
@@ -1151,7 +1181,7 @@ fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
             .map(|x| format!(" (Arbeitspunkt {})", mit_einheit(x, einheit)))
             .unwrap_or_default();
         return format!(
-            "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Lösungen",
+            "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Modellrechnungen",
             benannt(a, &a.ziel),
             mit_einheit(v.ziel_nachher, einheit),
             v.guete,
@@ -1197,9 +1227,9 @@ fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     let ziel = benannt(a, &a.ziel);
     // Die Güte steht im Kopf nur, wenn kein Satz zu den Starts sie nennt.
     let loesungen = if starts_satz(a, v).is_some() {
-        format!("{} Lösungen", v.loesungen)
+        format!("{} Modellrechnungen", v.loesungen)
     } else {
-        format!("{}, {} Lösungen", v.guete, v.loesungen)
+        format!("{}, {} Modellrechnungen", v.guete, v.loesungen)
     };
     let nachher = mit_einheit(v.ziel_nachher, einheit);
     let Some(vorher) = v.ziel_vorher else {
@@ -1337,6 +1367,7 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
         name: &a.ziel,
         einheit: ziel_info.map_or("", |g| g.einheit.as_str()),
         bereich: ziel_info.and_then(|g| g.bereich),
+        beschreibung: ziel_info.map_or("", |g| g.beschreibung.as_str()),
     };
     let preis = |name: &GroesseName, einfluss| {
         satz(Aussage::Wirkung {
@@ -1344,6 +1375,10 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
                 name,
                 einheit: "",
                 bereich: None,
+                beschreibung: a
+                    .verzeichnis
+                    .groesse(name)
+                    .map_or("", |g| g.beschreibung.as_str()),
             },
             gesucht: ziel,
             einfluss,
@@ -1411,7 +1446,7 @@ fn freie_zeilen(a: &BestesAntwort, v: &Vorschlag, mit_vorher: bool) -> AnyView {
             let einheit = info.map_or_else(String::new, |g| g.einheit.clone());
             let beschreibung = info.map_or("", |g| g.beschreibung.as_str());
             let (vorher, aend) = match f.vorher {
-                Some(x) => (zahl(x), aenderung(x, f.nachher)),
+                Some(x) => (faktor(x), aenderung(x, f.nachher)),
                 None => (String::new(), String::new()),
             };
             let vorher = mit_vorher.then(|| view! { <td class="zahl">{vorher}</td> });
@@ -1425,7 +1460,7 @@ fn freie_zeilen(a: &BestesAntwort, v: &Vorschlag, mit_vorher: bool) -> AnyView {
                     <td class="name">{name_mit_beschreibung(&f.groesse, beschreibung)}</td>
                     <td>{einheit}</td>
                     {vorher}
-                    <td class="zahl">{zahl(f.nachher)}</td>
+                    <td class="zahl">{faktor(f.nachher)}</td>
                     {aend}
                     <td class="rand">{rand}</td>
                 </tr>
@@ -1582,7 +1617,7 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
                 })}
                 <button type="button" class="verwerfen" on:click=verwerfen>"verwerfen"</button>
             </p>
-            <p class="rest">"Die Antwort darunter zeigt weiter den Arbeitspunkt."</p>
+            <p class="rest">"Kopf, Einfluss und Verlauf zeigen weiter den Arbeitspunkt, bis du den Vorschlag übernimmst."</p>
         </div>
     }
     .into_any()

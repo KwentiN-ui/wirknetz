@@ -1,0 +1,503 @@
+//! Gitter der Punkte (GUI Scheibe 4, Teil B): Vertrag zwischen Oberfläche, Dienst und Kern.
+//! Zellen zeigen den Wert, wie er im Text steht; eine Zelle ändern ändert nur ihr Paar;
+//! „als Punkt speichern“ legt an oder überschreibt an Ort und Stelle.
+#![expect(
+    clippy::unwrap_used,
+    reason = "Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use dienst::{Ordner, Quelle};
+use protokoll::{
+    Befehl, BefehlAnfrage, Befehlsergebnis, DateiPfad, Ebenenwahl, GitterAnfrage, Gitterart,
+    Punktgitter, Punktsetzung,
+};
+
+fn p(t: &str) -> DateiPfad {
+    DateiPfad::neu(t).unwrap()
+}
+
+const MODELL: &str = "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\nauswahl W: S235, S355\n\nblock Spannung: sig = F/A\n\npunkt Entwurf: F = 50e1, A = 10, W = S235  # erster\npunkt Grenze: F = 2000\n";
+
+#[derive(Clone, Default)]
+struct Speicher(std::sync::Arc<std::sync::Mutex<String>>);
+
+impl dienst::Ablage for Speicher {
+    fn schreibe(&self, _: &DateiPfad, text: &str) -> std::io::Result<()> {
+        text.clone_into(&mut self.0.lock().unwrap());
+        Ok(())
+    }
+    fn lege_an(&self, p: &DateiPfad, text: &str) -> std::io::Result<()> {
+        self.schreibe(p, text)
+    }
+}
+
+fn ordner() -> Ordner {
+    Ordner::neu(
+        [(p("m.wn"), Quelle::Text(MODELL.to_owned()))],
+        Box::new(Speicher::default()),
+    )
+}
+
+fn gitter(ord: &Ordner) -> Punktgitter {
+    ord.bestand()
+        .punktgitter(&GitterAnfrage { datei: p("m.wn") })
+        .unwrap()
+}
+
+fn befehl(ord: &Ordner, b: Befehl) -> Befehlsergebnis {
+    ord.befehl(&BefehlAnfrage {
+        datei: p("m.wn"),
+        ebene: Ebenenwahl::Oberste,
+        stand: ord.stand(),
+        befehl: b,
+        nur_vorschau: false,
+    })
+    .unwrap()
+}
+
+fn text(ord: &Ordner) -> String {
+    ord.bestand()
+        .text(&protokoll::TextAnfrage { datei: p("m.wn") })
+        .unwrap()
+        .text
+}
+
+fn zelle(g: &Punktgitter, zeile: &str, punkt: usize) -> Option<(String, bool)> {
+    g.zeilen
+        .iter()
+        .find(|z| z.art.name() == zeile)?
+        .zellen
+        .get(punkt)?
+        .as_ref()
+        .map(|c| (c.text.clone(), c.ausserhalb))
+}
+
+#[test]
+fn gitter_zeigt_werte_wie_im_text() {
+    let ord = ordner();
+    let g = gitter(&ord);
+    let namen: Vec<&str> = g.punkte.iter().map(|p| p.name.als_str()).collect();
+    assert_eq!(namen, ["Entwurf", "Grenze"]);
+    assert_eq!(zelle(&g, "F", 0), Some(("50e1".to_owned(), false)));
+    assert_eq!(zelle(&g, "F", 1), Some(("2000".to_owned(), true)));
+    assert_eq!(zelle(&g, "A", 1), None);
+    assert_eq!(zelle(&g, "W", 0), Some(("S235".to_owned(), false)));
+    // Kleines Modell: auch die Größe ohne Wert steht als Zeile da.
+    assert!(
+        g.zeilen
+            .iter()
+            .any(|z| matches!(&z.art, Gitterart::Groesse(i) if i.name.als_str() == "sig"))
+    );
+    assert_eq!(g.weitere, 0);
+}
+
+#[test]
+fn zelle_aendern_aendert_nur_ihr_paar() {
+    let ord = ordner();
+    let erg = befehl(
+        &ord,
+        Befehl::PunktWerte {
+            punkt: "Entwurf".to_owned(),
+            aenderungen: vec![
+                Punktsetzung::Wert {
+                    groesse: "A".to_owned(),
+                    wert: "12,5".to_owned(),
+                },
+                Punktsetzung::Wahl {
+                    auswahl: "W".to_owned(),
+                    zeile: "S355".to_owned(),
+                },
+            ],
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    assert!(text(&ord).contains("punkt Entwurf: F = 50e1, A = 12.5, W = S355  # erster"));
+    let erg = befehl(
+        &ord,
+        Befehl::PunktWerte {
+            punkt: "Grenze".to_owned(),
+            aenderungen: vec![Punktsetzung::Wert {
+                groesse: "X".to_owned(),
+                wert: "1".to_owned(),
+            }],
+        },
+    );
+    assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
+}
+
+#[test]
+fn als_punkt_speichern_legt_an_und_ueberschreibt() {
+    let ord = ordner();
+    let anlegen = |name: &str, ersetzen: bool| Befehl::PunktAnlegen {
+        name: name.to_owned(),
+        werte: vec![
+            ("F".to_owned(), "300".to_owned()),
+            ("sig".to_owned(), "30".to_owned()),
+        ],
+        wahlen: vec![("W".to_owned(), "S355".to_owned())],
+        ersetzen,
+    };
+    // Vergebener Name ohne Ersetzen: der nächste freie.
+    assert!(matches!(
+        befehl(&ord, anlegen("Entwurf", false)),
+        Befehlsergebnis::Gespeichert { .. }
+    ));
+    assert!(text(&ord).contains("punkt Entwurf2: F = 300, sig = 30, W = S355"));
+    // Mit Ersetzen: an Ort und Stelle, genau diese Werte.
+    assert!(matches!(
+        befehl(&ord, anlegen("Grenze", true)),
+        Befehlsergebnis::Gespeichert { .. }
+    ));
+    let t = text(&ord);
+    assert!(
+        t.contains("punkt Grenze: F = 300, sig = 30, W = S355"),
+        "{t}"
+    );
+    assert!(t.find("punkt Grenze").unwrap() < t.find("punkt Entwurf2").unwrap());
+    // Entfernen über den bestehenden Befehl.
+    assert!(matches!(
+        befehl(&ord, Befehl::Entfernen(vec!["punkt:Entwurf2".to_owned()])),
+        Befehlsergebnis::Gespeichert { .. }
+    ));
+    assert!(!text(&ord).contains("Entwurf2"));
+    // Ein leerer Punkt („+ Punkt“ im Gitter).
+    let leer = Befehl::PunktAnlegen {
+        name: String::new(),
+        werte: Vec::new(),
+        wahlen: Vec::new(),
+        ersetzen: false,
+    };
+    let erg = befehl(&ord, leer);
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    assert_eq!(gitter(&ord).punkte.len(), 3);
+}
+
+fn ordner_mit(text: &str) -> Ordner {
+    Ordner::neu(
+        [(p("m.wn"), Quelle::Text(text.to_owned()))],
+        Box::new(Speicher::default()),
+    )
+}
+
+/// Scheibe 5, G7: Ein Wert, der im Punkt aus den übrigen folgt, ist als Folge markiert;
+/// widerspricht er dem Modell, trägt die Zelle den Wert des Modells.
+#[test]
+fn folge_und_widerspruch_im_gitter() {
+    let ord = ordner_mit(
+        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npunkt Passt: F = 500, A = 10, sig = 50\npunkt Falsch: F = 500, A = 10, sig = 60\n",
+    );
+    let g = gitter(&ord);
+    let sig = g.zeilen.iter().find(|z| z.art.name() == "sig").unwrap();
+    let passt = sig.zellen[0].as_ref().unwrap();
+    let falsch = sig.zellen[1].as_ref().unwrap();
+    assert!(passt.folge && falsch.folge);
+    assert_eq!(passt.modellwert, None);
+    assert!((falsch.modellwert.unwrap() - 50.0).abs() < 1e-9);
+    let f = g.zeilen.iter().find(|z| z.art.name() == "F").unwrap();
+    assert!(!f.zellen[0].as_ref().unwrap().folge);
+}
+
+/// Scheibe 5, H6: Vorschläge je Punkt und je Nachweis; ohne Punkt sagt der Einstieg, was
+/// fehlt.
+#[test]
+fn einstieg_schlaegt_fragen_vor() {
+    let ord = ordner_mit(
+        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npunkt Entwurf: F = 500, A = 10, sig_zul = 100\n",
+    );
+    let e = ord
+        .bestand()
+        .einstieg(&protokoll::FragenAnfrage { datei: p("m.wn") })
+        .unwrap();
+    let titel: Vec<&str> = e.vorschlaege.iter().map(|v| v.titel.as_str()).collect();
+    assert_eq!(
+        titel,
+        [
+            "Was folgt am Punkt Entwurf?",
+            "Hält Nachweis Haelt am Punkt Entwurf?"
+        ]
+    );
+    let erste = &e.vorschlaege[0].abfrage;
+    assert!(erste.contains(&("gesucht".to_owned(), "sig".to_owned())));
+    assert!(erste.contains(&("start".to_owned(), "Entwurf".to_owned())));
+    let zweite = &e.vorschlaege[1].abfrage;
+    assert!(zweite.contains(&("nachweis".to_owned(), "Haelt".to_owned())));
+    // Die Größe des Nachweises ist gesucht; die Frage braucht alle drei Eingänge.
+    assert!(
+        zweite.contains(&("gesucht".to_owned(), "sig".to_owned())),
+        "{zweite:?}"
+    );
+    assert_eq!(
+        e.vorschlaege[1].erklaerung,
+        "Spannung sig aus Kraft F, Fläche A, zulässige Spannung sig_zul"
+    );
+    // „Was folgt“ lässt sig_zul weg: sig hängt nicht daran.
+    assert!(
+        !erste
+            .iter()
+            .any(|(k, w)| k == "bekannt" && w.starts_with("sig_zul")),
+        "{erste:?}"
+    );
+    assert_eq!(e.luecke, None);
+
+    let ohne = ordner_mit("groesse F [N] \"Kraft\"\n");
+    let e = ohne
+        .bestand()
+        .einstieg(&protokoll::FragenAnfrage { datei: p("m.wn") })
+        .unwrap();
+    assert!(e.vorschlaege.is_empty());
+    assert_eq!(
+        e.luecke,
+        Some(protokoll::Einstiegsluecke::KeinPunktKeinNachweis)
+    );
+}
+
+const KATALOG: &str = "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse d [mm] \"Durchmesser\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\nkatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nauswahl Farbe: rot, blau\n\npunkt Entwurf: F = 500, Gewinde = M8, Farbe = rot\n";
+
+fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
+    ord.befehl(&BefehlAnfrage {
+        datei: p("m.wn"),
+        ebene: Ebenenwahl::Oberste,
+        stand: ord.stand(),
+        befehl: Befehl::Katalog(a),
+        nur_vorschau: vorschau,
+    })
+    .unwrap()
+}
+
+/// Scheibe 5, Teil B: Kataloge im Gitter bearbeiten; jede Handlung ein Befehl.
+#[test]
+#[expect(clippy::too_many_lines, reason = "eine Klickfolge als Test")]
+fn kataloge_im_gitter_bearbeiten() {
+    use protokoll::Katalogaenderung as K;
+    let ord = ordner_mit(KATALOG);
+    let g = gitter(&ord);
+    let mut namen: Vec<&str> = g
+        .kataloge
+        .iter()
+        .map(|k| k.auswahl.name.als_str())
+        .collect();
+    namen.sort_unstable();
+    assert_eq!(namen, ["Farbe", "Gewinde"]);
+    assert!(g.kataloge.iter().all(|k| k.bearbeitbar));
+    let gewinde = g
+        .kataloge
+        .iter()
+        .find(|k| k.auswahl.name.als_str() == "Gewinde")
+        .unwrap();
+    assert_eq!(gewinde.stellen[1].name, (10, 3));
+    assert_eq!(gewinde.stellen[1].werte, vec![(10, 7), (10, 10)]);
+
+    let ok = |e: &Befehlsergebnis| matches!(e, Befehlsergebnis::Gespeichert { .. });
+    let e = katalogbefehl(
+        &ord,
+        K::Zelle {
+            katalog: "Gewinde".into(),
+            zeile: "M8".into(),
+            spalte: "A".into(),
+            wert: "36,61".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(text(&ord).contains("M8: 8, 36.61"));
+
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileAnlegen {
+            katalog: "Gewinde".into(),
+            name: String::new(),
+            werte: vec!["7".into(), "28".into()],
+            nach: Some("M6".into()),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("  M6: 6, 20.1\n  Neu: 7, 28\n  M8:"),
+        "{}",
+        text(&ord)
+    );
+
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileUmbenennen {
+            katalog: "Gewinde".into(),
+            zeile: "M8".into(),
+            neu: "M8x1".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(text(&ord).contains("Gewinde = M8x1"), "{}", text(&ord));
+
+    // Vorab: wer die Zeile verliert; danach entfernt, der Punkt bleibt lesbar.
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileEntfernen {
+            katalog: "Gewinde".into(),
+            zeile: "M8x1".into(),
+        },
+        true,
+    );
+    let Befehlsergebnis::Vorschau { hinweis, .. } = e else {
+        panic!("{e:?}")
+    };
+    assert_eq!(hinweis, "Punkt Entwurf verliert seine Wahl.");
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileEntfernen {
+            katalog: "Gewinde".into(),
+            zeile: "M8x1".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    assert!(!text(&ord).contains("M8x1"));
+
+    let e = katalogbefehl(
+        &ord,
+        K::SpalteAnlegen {
+            katalog: "Gewinde".into(),
+            groesse: "F".into(),
+            werte: vec!["1".into(), "2".into()],
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let e = katalogbefehl(
+        &ord,
+        K::SpalteEntfernen {
+            katalog: "Gewinde".into(),
+            groesse: "d".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let e = katalogbefehl(
+        &ord,
+        K::ZeileUmbenennen {
+            katalog: "Farbe".into(),
+            zeile: "blau".into(),
+            neu: "gruen".into(),
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let e = katalogbefehl(
+        &ord,
+        K::Neu {
+            name: String::new(),
+            spalten: vec!["d".into()],
+        },
+        false,
+    );
+    assert!(ok(&e), "{e:?}");
+    let t = text(&ord);
+    assert!(t.contains("auswahl Farbe: rot, gruen"), "{t}");
+    assert!(t.contains("katalog Katalog: d"), "{t}");
+    assert_eq!(gitter(&ord).kataloge.len(), 3);
+}
+
+/// Scheibe 5, Teil C: Das Bild einer Ebene trägt die Hinweise vom Bauen und ihre Bilanz.
+#[test]
+fn bauzustand_im_ebenenbild() {
+    let o = ordner_mit(
+        "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse x [mm] \"Übrig\"\n\nblock Spannung: sig = F/A\n",
+    );
+    let bild = o
+        .bestand()
+        .ebene(&protokoll::EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: protokoll::Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+        })
+        .unwrap();
+    assert_eq!(bild.bau.ohne_verwendung, vec!["x".to_owned()]);
+    assert!(
+        bild.bau
+            .in_einem_block
+            .contains(&("F".to_owned(), "Spannung".to_owned()))
+    );
+    assert_eq!(
+        bild.bau.bilanz,
+        Some(protokoll::Bilanz {
+            groessen: 4,
+            gleichungen: 1,
+            nachweise: 0,
+            vorzugeben: 3,
+        })
+    );
+}
+
+/// Kern M25: Zeilennamen in Anführungszeichen lassen sich im Gitter umbenennen, hin und
+/// zurück, auch in einer einzeiligen Auswahl mit Komma im Namen.
+#[test]
+fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
+    use protokoll::Katalogaenderung as K;
+    let ord = ordner_mit(KATALOG);
+    let ok = |e: &Befehlsergebnis| matches!(e, Befehlsergebnis::Gespeichert { .. });
+    let um = |katalog: &str, zeile: &str, neu: &str| {
+        katalogbefehl(
+            &ord,
+            K::ZeileUmbenennen {
+                katalog: katalog.into(),
+                zeile: zeile.into(),
+                neu: neu.into(),
+            },
+            false,
+        )
+    };
+    let e = um("Gewinde", "M8", "M10x1,5");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("  \"M10x1,5\": 8, 36.6"),
+        "{}",
+        text(&ord)
+    );
+    assert!(
+        text(&ord).contains("Gewinde = \"M10x1,5\""),
+        "{}",
+        text(&ord)
+    );
+    let e = um("Gewinde", "M10x1,5", "IPE 200");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("  \"IPE 200\": 8, 36.6"),
+        "{}",
+        text(&ord)
+    );
+    let e = um("Gewinde", "IPE 200", "M8");
+    assert!(ok(&e), "{e:?}");
+    assert!(text(&ord).contains("  M8: 8, 36.6"), "{}", text(&ord));
+
+    let e = um("Farbe", "rot", "rot, matt");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("auswahl Farbe: \"rot, matt\", blau"),
+        "{}",
+        text(&ord)
+    );
+    let e = um("Farbe", "blau", "8.8");
+    assert!(ok(&e), "{e:?}");
+    let e = um("Farbe", "rot, matt", "rot");
+    assert!(ok(&e), "{e:?}");
+    assert!(
+        text(&ord).contains("auswahl Farbe: rot, \"8.8\""),
+        "{}",
+        text(&ord)
+    );
+
+    let e = um("Gewinde", "M8", "a\"b");
+    assert!(
+        matches!(&e, Befehlsergebnis::Abgelehnt { grund, .. } if grund.contains("Anführungszeichen")),
+        "{e:?}"
+    );
+}

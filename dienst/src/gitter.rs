@@ -1,0 +1,298 @@
+//! Das Gitter der Punkte einer Datei (Scheibe 4, Teil B): Zeilen sind Größen und
+//! Auswahlen, Spalten die Punkte. Jede Zelle zeigt den Wert so, wie er im Text steht, und
+//! seine Stelle; geändert wird über den Befehl `PunktWerte`.
+
+use std::collections::HashMap;
+
+use protokoll::{
+    EbenenFehler, GITTER_ALLE_BIS, GitterAnfrage, Gitterart, Gitterkatalog, Gitterpunkt,
+    Gitterzeile, Gitterzelle, Katalogzeilenort, PunktName, Punktgitter,
+};
+use wirknetz_kern::textstelle::{Punkteintrag, Stelle};
+
+use crate::Bestand;
+use crate::text::{auswahl_info, groesse_info};
+
+/// Das Stück des Texts an `s` (Zeile und Spalte ab 1, Länge in Zeichen).
+fn stueck(text: &str, s: &Stelle) -> Option<String> {
+    let zeile = text.lines().nth(s.zeile.checked_sub(1)?)?;
+    Some(
+        zeile
+            .chars()
+            .skip(s.spalte.checked_sub(1)?)
+            .take(s.laenge)
+            .collect(),
+    )
+}
+
+/// Gruppe einer Größe oder Auswahl nach ihrem Namen: der Pfad des Teils davor.
+fn gruppe(name: &str) -> &str {
+    name.rsplit_once(protokoll::PFAD_TRENNER)
+        .map_or("", |(g, _)| g)
+}
+
+/// Zellen je Größe oder Auswahl, eine je Punkt.
+type Zellen<K> = HashMap<K, Vec<Option<Gitterzelle>>>;
+
+/// Die Punkte als Spalten und je Größe und Auswahl die Zellen der Punkte.
+fn zellen_der_punkte(
+    m: &wirknetz_kern::Modell,
+    struktur: &wirknetz_kern::Struktur<'_>,
+    text: &str,
+) -> (
+    Vec<Gitterpunkt>,
+    Zellen<wirknetz_kern::GroesseId>,
+    Zellen<wirknetz_kern::AuswahlId>,
+) {
+    let n = m.punkte().len();
+    let mut werte: HashMap<wirknetz_kern::GroesseId, Vec<Option<Gitterzelle>>> = HashMap::new();
+    let mut wahlen: Zellen<wirknetz_kern::AuswahlId> = HashMap::new();
+    let mut punkte = Vec::with_capacity(n);
+    for (i, p) in m.punkte().iter().enumerate() {
+        let paare = m.punktpaare(i);
+        let rollen = struktur.rollen(p, &[]).ok();
+        punkte.push(Gitterpunkt {
+            name: PunktName::neu(p.name()),
+            zeile: paare.first().map_or(0, |q| q.paar.zeile),
+        });
+        for paar in paare {
+            let mut zelle = Gitterzelle {
+                text: stueck(text, &paar.wert).unwrap_or_default(),
+                zeile: paar.wert.zeile,
+                spalte: paar.wert.spalte,
+                ausserhalb: false,
+                folge: false,
+                modellwert: None,
+            };
+            match paar.eintrag {
+                Punkteintrag::Wert(g) => {
+                    let wert = p.wert(g);
+                    if zelle.text.is_empty() {
+                        zelle.text = wert.map(|w| w.to_string()).unwrap_or_default();
+                    }
+                    zelle.ausserhalb = wert
+                        .zip(m.groesse(g).and_then(wirknetz_kern::Groesse::bereich))
+                        .is_some_and(|(w, b)| w < b.untere() || w > b.obere());
+                    zelle.folge = rollen.as_ref().and_then(|r| r.rolle(g))
+                        == Some(wirknetz_kern::Punktrolle::Folge);
+                    if let Some(z) = werte.entry(g).or_insert_with(|| vec![None; n]).get_mut(i) {
+                        *z = Some(zelle);
+                    }
+                }
+                Punkteintrag::Wahl(a) => {
+                    // M25: Die Stelle umfasst die Anführungszeichen; der Name hat keine.
+                    let name = zelle.text.trim().trim_matches('"').to_owned();
+                    zelle.text = name;
+                    if let Some(z) = wahlen.entry(a).or_insert_with(|| vec![None; n]).get_mut(i) {
+                        *z = Some(zelle);
+                    }
+                }
+            }
+        }
+    }
+
+    (punkte, werte, wahlen)
+}
+
+impl Bestand {
+    /// Das Gitter der Punkte einer Datei, auf dem letzten fehlerfreien Stand.
+    ///
+    /// # Errors
+    /// Unbekannte Datei oder Datei ohne guten Stand.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Zeilen, Gruppen und Kataloge in einem Durchgang"
+    )]
+    pub fn punktgitter(&self, anfrage: &GitterAnfrage) -> Result<Punktgitter, EbenenFehler> {
+        let datei =
+            self.dateien
+                .get(&anfrage.datei)
+                .ok_or_else(|| EbenenFehler::UnbekannteDatei {
+                    datei: anfrage.datei.clone(),
+                })?;
+        let geladen = datei
+            .geladen
+            .as_ref()
+            .ok_or_else(|| EbenenFehler::KeinGuterStand {
+                datei: anfrage.datei.clone(),
+            })?;
+        let m = geladen.modell();
+        let text = datei.text().map(AsRef::as_ref).unwrap_or_default();
+        let rechenstand = self.rechenstand(&anfrage.datei.modell());
+        let n = m.punkte().len();
+        let (punkte, mut werte, mut wahlen) = zellen_der_punkte(m, geladen.struktur(), text);
+        self.modellwerte(&anfrage.datei.modell(), m, &mut werte);
+
+        let alle = m.groessen().len() + m.auswahlen().len();
+        let klein = alle <= GITTER_ALLE_BIS;
+        let mut liste: Vec<Gitterzeile> = Vec::new();
+        for (id, _) in m.groessen().iter() {
+            let zellen = werte.remove(&id);
+            if zellen.is_none() && !klein {
+                continue;
+            }
+            let Some(info) = groesse_info(m, id) else {
+                continue;
+            };
+            liste.push(Gitterzeile {
+                gruppe: gruppe(info.name.als_str()).to_owned(),
+                art: Gitterart::Groesse(info),
+                zellen: zellen.unwrap_or_else(|| vec![None; n]),
+            });
+        }
+        for (id, _) in m.auswahlen().iter() {
+            let zellen = wahlen.remove(&id);
+            if zellen.is_none() && !klein {
+                continue;
+            }
+            let Some(info) = auswahl_info(m, id) else {
+                continue;
+            };
+            liste.push(Gitterzeile {
+                gruppe: gruppe(info.name.als_str()).to_owned(),
+                art: Gitterart::Auswahl(info),
+                zellen: zellen.unwrap_or_else(|| vec![None; n]),
+            });
+        }
+        // Gruppen in der Reihenfolge ihres ersten Auftretens, die oberste Ebene zuerst; in
+        // jeder Gruppe bleibt die Reihenfolge des Modells (stabil sortiert).
+        let mut reihe: Vec<String> = vec![String::new()];
+        for z in &liste {
+            if !reihe.contains(&z.gruppe) {
+                reihe.push(z.gruppe.clone());
+            }
+        }
+        let rang: HashMap<&str, usize> = reihe
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g.as_str(), i))
+            .collect();
+        liste.sort_by_key(|z| rang.get(z.gruppe.as_str()).copied().unwrap_or(0));
+        let gezeigt = liste.len();
+        let kataloge = m
+            .auswahlen()
+            .iter()
+            .filter_map(|(id, _)| {
+                let auswahl = auswahl_info(m, id)?;
+                let spalten = auswahl
+                    .katalog
+                    .as_ref()
+                    .map(|k| {
+                        k.spalten
+                            .iter()
+                            .map(|g| m.groesse_id(g.als_str()).and_then(|id| groesse_info(m, id)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // Stellen nur aus der Datei selbst (nicht aus `nutze`).
+                let in_datei = m
+                    .stelle(wirknetz_kern::textstelle::Element::Auswahl(id))
+                    .is_some_and(|f| {
+                        f.teile.is_empty()
+                            && f.name.datei == wirknetz_kern::textstelle::Datei::HAUPT
+                    });
+                let stellen = m
+                    .katalogstellen(id)
+                    .filter(|_| in_datei)
+                    .map(|k| {
+                        k.zeilen
+                            .iter()
+                            .map(|z| Katalogzeilenort {
+                                name: (z.name.zeile, z.name.spalte),
+                                werte: z.werte.iter().map(|w| (w.zeile, w.spalte)).collect(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let bearbeitbar =
+                    !auswahl.name.als_str().contains(protokoll::PFAD_TRENNER) && in_datei;
+                Some(Gitterkatalog {
+                    auswahl,
+                    spalten,
+                    stellen,
+                    bearbeitbar,
+                })
+            })
+            .collect();
+        Ok(Punktgitter {
+            rechenstand,
+            punkte,
+            zeilen: liste,
+            weitere: alle.saturating_sub(gezeigt),
+            kataloge,
+        })
+    }
+}
+
+/// Relative Abweichung, ab der ein Wert im Punkt dem Modell widerspricht: Gerechnete Werte
+/// stehen mit sechs gültigen Stellen im Text, das darf nicht als Widerspruch gelten.
+const WIDERSPRUCH_AB: f64 = 1e-4;
+
+/// Zeit, die das Gitter höchstens für die Modellwerte der Punkte rechnet; was dann fehlt,
+/// bleibt ohne Prüfung.
+const MODELLWERTE_FRIST: std::time::Duration = std::time::Duration::from_millis(400);
+
+impl Bestand {
+    /// Je Punkt mit Folgen: die Frage „Eingänge bekannt, Folgen gesucht“ rechnen und bei
+    /// jeder Folge, deren Wert im Punkt davon abweicht, den Wert des Modells eintragen.
+    fn modellwerte(
+        &self,
+        modell: &protokoll::ModellName,
+        m: &wirknetz_kern::Modell,
+        werte: &mut Zellen<wirknetz_kern::GroesseId>,
+    ) {
+        let beginn = std::time::Instant::now();
+        for (i, p) in m.punkte().iter().enumerate() {
+            if beginn.elapsed() > MODELLWERTE_FRIST {
+                return;
+            }
+            let folgen: Vec<wirknetz_kern::GroesseId> = p
+                .werte()
+                .iter()
+                .map(|(g, _)| *g)
+                .filter(|g| {
+                    werte
+                        .get(g)
+                        .and_then(|z| z.get(i))
+                        .is_some_and(|z| z.as_ref().is_some_and(|z| z.folge))
+                })
+                .collect();
+            if folgen.is_empty() {
+                continue;
+            }
+            let mut frage = protokoll::Frage::leer(modell.clone());
+            frage.start = Some(PunktName::neu(p.name()));
+            for (g, w) in p.werte() {
+                let Some(name) = groesse_info(m, *g).map(|x| x.name) else {
+                    continue;
+                };
+                let rolle = if folgen.contains(g) {
+                    protokoll::Rolle::Gesucht
+                } else {
+                    protokoll::Rolle::Bekannt(format!("{w}"))
+                };
+                frage.groessen.push(protokoll::Eintrag {
+                    groesse: name,
+                    rolle,
+                });
+            }
+            let Ok(antwort) = self.frage(&frage) else {
+                continue;
+            };
+            for e in antwort.mit_zahl() {
+                let Some(g) = m.groesse_id(e.gesucht.als_str()) else {
+                    continue;
+                };
+                let Some(im_punkt) = p.wert(g) else {
+                    continue;
+                };
+                let massstab = e.wert.abs().max(im_punkt.abs()).max(f64::MIN_POSITIVE);
+                if (e.wert - im_punkt).abs() / massstab > WIDERSPRUCH_AB
+                    && let Some(Some(z)) = werte.get_mut(&g).and_then(|z| z.get_mut(i))
+                {
+                    z.modellwert = Some(e.wert);
+                }
+            }
+        }
+    }
+}

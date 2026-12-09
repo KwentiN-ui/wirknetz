@@ -44,6 +44,32 @@ async fn hole(app: axum::Router, adresse: &str) -> (StatusCode, String) {
     (status, String::from_utf8(text.to_vec()).unwrap())
 }
 
+/// Sichtbarer Text der Seite: ohne Marken und Skripte, Leerraum zusammengefasst.
+fn klar(html: &str) -> String {
+    let mut text = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find('<') {
+        text.push_str(&rest[..i]);
+        text.push(' ');
+        rest = &rest[i..];
+        let ende = if rest.starts_with("<script") {
+            rest.find("</script>")
+                .map_or(rest.len(), |e| e + "</script>".len())
+        } else {
+            rest.find('>').map_or(rest.len(), |e| e + 1)
+        };
+        rest = &rest[ende..];
+    }
+    text.push_str(rest);
+    let text = text
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&amp;", "&");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn modelle() -> Bestand {
     let verzeichnis = Path::new(env!("CARGO_MANIFEST_DIR")).join("../modelle");
     server::lade_modelle(&verzeichnis).unwrap()
@@ -64,10 +90,14 @@ async fn modellliste_und_arbeitsseite() {
 
     let (status, text) = hole(app.clone(), "/modell/messgeraet").await;
     assert_eq!(status, StatusCode::OK);
-    // Seit M18 B5 die Werkbank in der Vorwahl Fragen: Frage und Antwort rechts, das Bild
-    // der Frage als Reiter der Mitte.
-    for ueberschrift in ["<h2>Frage</h2>", "<h2>Antwort</h2>", "Bild der Frage"] {
-        assert!(text.contains(ueberschrift), "{ueberschrift} fehlt");
+    // Die Fragen-Werkbank: Kopf mit den Ergebnissen, Frage links, Werkzeuge rechts, das
+    // Bild der Frage als Reiter der Mitte.
+    for teil in [
+        "class=\"ergebniskopf\"",
+        "data-werkzeug=\"einfluss\"",
+        "Bild der Frage",
+    ] {
+        assert!(text.contains(teil), "{teil} fehlt");
     }
 
     let (status, text) = hole(app.clone(), "/modell/gibt_es_nicht").await;
@@ -80,7 +110,7 @@ async fn modellliste_und_arbeitsseite() {
     // Die vom Server gelieferte Seite enthält die Antwort bereits: eps = 1.005e-3.
     let (status, text) = hole(app, FRAGE_A).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(text.contains("eps = 0.001005"), "Wert von eps fehlt");
+    assert!(klar(&text).contains("eps 0,001005"), "Wert von eps fehlt");
     assert!(text.contains("Spannungsnachweis"));
 }
 
@@ -99,7 +129,8 @@ async fn teile_in_uebersicht_und_antwort() {
     assert_eq!(status, StatusCode::OK);
     // Antwort im HTML, der Pfad abgesetzt vor dem Namen im Baustein.
     assert!(
-        text.contains(r#"<span class="pfad">s2.</span>sigH1 = "#),
+        text.contains(r#"<span class="pfad">s2.</span>sigH1</span>"#)
+            && klar(&text).contains("s2. sigH1 1305 MPa"),
         "Antwort zu s2.sigH1 fehlt"
     );
     // Beide Teile in der Übersicht.
@@ -122,19 +153,25 @@ const VORZEICHEN: &str = "/modell/getriebestufe_vorzeichen?bekannt=T:205.0593&be
 
 #[tokio::test]
 async fn groessen_mit_vorzeichen() {
-    let (status, text) = hole(anwendung(modelle()).await, VORZEICHEN).await;
+    let app = anwendung(modelle()).await;
+    let (status, text) = hole(app.clone(), VORZEICHEN).await;
     assert_eq!(status, StatusCode::OK);
-    // Negative Werte, ein Satz der Form „Einheiten je relativ“ über a, der Abstand.
-    for teil in [
-        "xs = -0.04528",
-        "x2 = -0.2567",
-        "1 % mehr a gibt xs um ",
-        "Abstand 0.04325, erfüllt",
-        "Grenze bei x_min = -0.2567",
-    ] {
+    // Negative Werte, ein Satz der Form „Einheiten je relativ“ über a.
+    let sichtbar = klar(&text);
+    for teil in ["xs -0,04528", "x2 -0,2567"] {
+        assert!(sichtbar.contains(teil), "{teil} fehlt");
+    }
+    assert!(
+        text.contains("1 % mehr Achsabstand (a) gibt Summe der Profilverschiebungen (xs) um "),
+        "Satz fehlt"
+    );
+    assert!(!text.contains("noch nicht"), "Platzhalter in der Antwort");
+    // Der gewählte Nachweis zeigt seinen Abstand und die Grenze je Eingang.
+    let (status, text) = hole(app, &format!("{VORZEICHEN}&auswahl=n:Unterschnitt%20Rad")).await;
+    assert_eq!(status, StatusCode::OK);
+    for teil in ["Abstand 0.04325, erfüllt", "Grenze bei x_min = -0.2567"] {
         assert!(text.contains(teil), "{teil} fehlt");
     }
-    assert!(!text.contains("noch nicht"), "Platzhalter in der Antwort");
 }
 
 #[tokio::test]
@@ -206,16 +243,17 @@ async fn arbeitsseite_mit_verlauf() {
     let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), FRAGE_A).await;
     assert_eq!(status, StatusCode::OK);
+    // Ohne Wahl ein Hinweis, wie man zu einem Verlauf kommt.
     assert!(
-        text.contains("verlauf=eps%3AS") || text.contains("verlauf=eps:S"),
-        "Verweis auf den Verlauf fehlt"
+        text.contains("Für einen Verlauf eine bekannte Größe wählen"),
+        "Hinweis auf den Verlauf fehlt"
     );
     assert!(!text.contains("verlauf-bild"), "Bild ohne Wahl");
 
     let (status, text) = hole(app, &format!("{FRAGE_A}&verlauf=eps:S")).await;
     assert_eq!(status, StatusCode::OK);
     for teil in [
-        "Verlauf von eps über S",
+        "Über S",
         "verlauf-bild",
         "class=\"kurzform\"",
         "class=\"tragweite\"",
@@ -240,17 +278,14 @@ async fn namen_mit_umlauten() {
         &nachweis=Spannungsnachweis&start=Bezug";
     let (status, text) = hole(app.clone(), adresse).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(text.contains("ε = 0.001005"), "Antwort fehlt");
+    assert!(klar(&text).contains("ε 0,001005"), "Antwort fehlt");
     let (status, text) = hole(
         app,
         &format!("{adresse}&verlauf=%CE%B5:R%C3%BCckenh%C3%B6he"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(
-        text.contains("Verlauf von ε über Rückenhöhe"),
-        "Verlauf fehlt"
-    );
+    assert!(text.contains("Über Rückenhöhe"), "Verlauf fehlt");
 }
 
 #[tokio::test]
@@ -261,7 +296,7 @@ async fn zusatzblock_in_der_adresse() {
         &zusatz=Probe%3A%20eps*E%20%3C%3D%20200e6&nachweis=Probe&start=Bezug";
     let (status, text) = hole(app, adresse).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(text.contains("eps = 0.001005"), "Antwort fehlt");
+    assert!(klar(&text).contains("eps 0,001005"), "Antwort fehlt");
     assert!(
         text.contains("Probe: eps*E &lt;= 200e6"),
         "Zusatzblock fehlt"
@@ -333,8 +368,8 @@ async fn fruehe_auslegung_mit_und_ohne_zahl() {
     let app = anwendung(modelle()).await;
     let (status, text) = hole(app, KRAN_FRUEH).await;
     assert_eq!(status, StatusCode::OK);
+    assert!(klar(&text).contains("m_ges ≈ 4"), "m_ges fehlt");
     for teil in [
-        "m_ges = 4",
         "Näherung um den Punkt Beispielkran, über Stärke-Blöcke: ",
         "Katzmasse",
         "keine Zahl, weil: ",
@@ -358,7 +393,10 @@ async fn katalog_mit_wahl_und_nachbarwahl() {
     let app = anwendung(modelle()).await;
     let (status, text) = hole(app.clone(), KRAN_KATALOG).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(text.contains("Wahl: Werkstoff: S235"), "Wahl fehlt");
+    assert!(
+        klar(&text).contains("Diskrete Wahlen: Werkstoff: S235"),
+        "Wahl fehlt"
+    );
     assert!(
         text.contains("Was die Nachbarwahl ändert"),
         "Abschnitt fehlt"
@@ -400,7 +438,7 @@ async fn bestes_als_vorschlag() {
         "<span class=\"beschreibung\">Trägerhöhe</span>",
         "<table class=\"frei\">",
         "bindet: 1 % mehr Grenze gibt ",
-        "% weniger m_ges",
+        "% weniger Gesamtmasse (m_ges)",
         "als Arbeitspunkt übernehmen",
     ] {
         assert!(text.contains(teil), "{teil} fehlt");
@@ -409,7 +447,10 @@ async fn bestes_als_vorschlag() {
     // Ohne `suche` bleibt die Vorgabe in der Frage, gerechnet wird nur die Antwort.
     let (status, text) = hole(app, KRAN_BESTES).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(text.contains("m_ges = "), "Antwort fehlt");
+    assert!(
+        klar(&text).contains("Gesamtmasse m_ges 5990 kg"),
+        "Antwort fehlt"
+    );
     assert!(!text.contains("Vorschlag: "), "ohne suche gerechnet");
 }
 

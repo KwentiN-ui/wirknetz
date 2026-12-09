@@ -53,6 +53,15 @@ der CI, sondern lokal mit Playwright:
     node pruefung/faelle.js http://127.0.0.1:3000 http://127.0.0.1:3001
     node pruefung/frueh.js http://127.0.0.1:3000
 
+Zwei Folgen ändern Dateien und laufen deshalb gegen eine Kopie des Modellordners:
+`pruefung/bauen.js` (Werkbank Bauen, Code und Bild) und `pruefung/zeichnen.js` (Bearbeiten im
+Bild: ein Modell entsteht auf einer leeren Datei nur durch Gesten):
+
+    kopie=$(mktemp -d) && cp -r modelle/. pruefung/modelle/. "$kopie" && : > "$kopie/leer.wn"
+    wirknetz-server --adresse 127.0.0.1:3010 --modelle "$kopie" &
+    node pruefung/bauen.js http://127.0.0.1:3010 "$kopie"
+    node pruefung/zeichnen.js http://127.0.0.1:3010 "$kopie"
+
 `pruefung/abgleich.js` tut dasselbe für die Abgleichseite `/modell/<name>/abgleich`,
 `pruefung/verlauf.js` für den Verlauf einer Ergebniszeile (Adresse `verlauf=gesucht:über`),
 `pruefung/namen.js` für Namen mit Umlauten und griechischen Buchstaben (`messgerät_umlaute`),

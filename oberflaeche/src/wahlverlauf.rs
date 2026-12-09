@@ -105,17 +105,11 @@ pub(crate) fn adresse_wahlverlauf(
     if let Some(w) = neu.filter(|_| !gleich) {
         abfrage.insert(WAHLVERLAUF_SCHLUESSEL, w);
     }
-    format!("/modell/{modell}{}", abfrage.to_query_string())
-}
-
-/// Ob der Verlauf von `gesucht` über `auswahl` gerade gezeigt wird.
-pub(crate) fn ist_gewaehlt(gesucht: &GroesseName, auswahl: &AuswahlName) -> bool {
-    use_context::<WahlverlaufStand>().is_some_and(|s| {
-        s.wahl.with(|w| {
-            w.as_ref()
-                .is_some_and(|w| w.gesucht == *gesucht && w.auswahl == *auswahl)
-        })
-    })
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        abfrage.to_query_string()
+    )
 }
 
 /// Der Verlauf über eine Auswahl unter der Tabelle der gesuchten Größe, falls die Wahl der
@@ -133,7 +127,7 @@ pub(crate) fn WahlverlaufBereich(modell: ModellName, gesucht: GroesseName) -> im
         Some(view! {
             <div class="verlauf wahlverlauf">
                 <p class="verlauf-kopf">
-                    {format!("Verlauf von {} über {}", wahl.gesucht, wahl.auswahl)}
+                    {format!("Über {} · {}", wahl.auswahl, wahl.gesucht)}
                     " " <a href=schliessen>"schließen"</a>
                 </p>
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>

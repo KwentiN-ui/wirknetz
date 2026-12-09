@@ -86,6 +86,8 @@ pub enum Start {
 pub struct Belegung {
     werte: HashMap<GroesseId, f64>,
     wahlen: HashMap<AuswahlId, usize>,
+    /// Werte von Katalogspalten, die von der gewählten Zeile abweichen.
+    katalogwerte: Vec<(GroesseId, f64)>,
 }
 
 impl Belegung {
@@ -101,6 +103,7 @@ impl Belegung {
         Self {
             werte: punkt.werte().iter().copied().collect(),
             wahlen: punkt.wahlen().iter().copied().collect(),
+            katalogwerte: Vec::new(),
         }
     }
 
@@ -118,6 +121,26 @@ impl Belegung {
     /// Alle Wahlen, ohne feste Reihenfolge.
     pub fn wahlen(&self) -> impl Iterator<Item = (AuswahlId, usize)> + '_ {
         self.wahlen.iter().map(|(a, z)| (*a, *z))
+    }
+
+    /// Lässt die Größe einer Katalogspalte vom Wert der gewählten Zeile abweichen: Die
+    /// Spalte liefert `wert`, solange die Belegung gilt. Für eine unsichere Spalte, die im
+    /// Kasten um den Zeilenwert läuft ([`crate::kasten::Kastenstelle::in_belegung`]). Ohne
+    /// Wirkung für eine Größe, die keine Katalogspalte ist.
+    pub fn setze_katalogwert(&mut self, groesse: GroesseId, wert: f64) {
+        match self.katalogwerte.iter_mut().find(|(g, _)| *g == groesse) {
+            Some((_, alt)) => *alt = wert,
+            None => self.katalogwerte.push((groesse, wert)),
+        }
+    }
+
+    /// Der abweichende Wert einer Katalogspalte, falls gesetzt.
+    #[must_use]
+    pub fn katalogwert(&self, groesse: GroesseId) -> Option<f64> {
+        self.katalogwerte
+            .iter()
+            .find(|(g, _)| *g == groesse)
+            .map(|(_, w)| *w)
     }
 
     /// Setzt oder ersetzt einen Wert.
@@ -1180,6 +1203,8 @@ pub struct Ort<'f, 'm> {
     herkunft: Vec<Start>,
     /// Gewählte Zeile jeder Auswahl des Ausschnitts.
     wahlen: Vec<(AuswahlId, usize)>,
+    /// Abweichende Werte von Katalogspalten ([`Belegung::setze_katalogwert`]).
+    katalogwerte: Vec<(GroesseId, f64)>,
 }
 
 impl<'f, 'm> Ort<'f, 'm> {
@@ -1284,6 +1309,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             grenzen,
             herkunft,
             wahlen,
+            katalogwerte: belegung.katalogwerte.clone(),
         })
     }
 
@@ -1303,6 +1329,7 @@ impl<'f, 'm> Ort<'f, 'm> {
     }
 
     /// Alle Werte des Ausschnitts als Belegung, etwa als Startwerte einer weiteren Frage.
+    /// Abweichende Katalogwerte ([`Belegung::setze_katalogwert`]) gehen nicht mit.
     #[must_use]
     pub fn belegung(&self) -> Belegung {
         Belegung {
@@ -1313,6 +1340,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 .zip(self.werte.iter().copied())
                 .collect(),
             wahlen: self.wahlen.iter().copied().collect(),
+            katalogwerte: Vec::new(),
         }
     }
 
@@ -1417,7 +1445,10 @@ impl<'f, 'm> Ort<'f, 'm> {
                 werte,
             } => {
                 let zeile = self.wahl(auswahl).ok_or(RechenFehler::Intern)?;
-                let wert = *werte.get(zeile).ok_or(RechenFehler::Intern)?;
+                let wert = match self.katalogwerte.iter().find(|(g, _)| *g == groesse) {
+                    Some((_, abweichend)) => *abweichend,
+                    None => *werte.get(zeile).ok_or(RechenFehler::Intern)?,
+                };
                 Ok(Zeile::Gleichung(self.gleichungszeile(
                     &Ausdruck::Groesse(groesse),
                     &Ausdruck::Zahl(wert),

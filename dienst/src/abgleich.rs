@@ -249,10 +249,12 @@ fn abgleichsfrage(
         liste
             .iter()
             .map(|(name, text)| {
-                let wert = lies_zahl(text).map_err(|f| FrageFehler::EingabeUnlesbar {
-                    groesse: name.clone(),
-                    eingabe: text.clone(),
-                    text: f.to_string(),
+                let wert = lies_zahl(&protokoll::dezimalpunkt(text)).map_err(|f| {
+                    FrageFehler::EingabeUnlesbar {
+                        groesse: name.clone(),
+                        eingabe: text.clone(),
+                        text: f.to_string(),
+                    }
                 })?;
                 Ok((id(name)?, wert))
             })
@@ -367,6 +369,7 @@ fn als_frage(
         zusatz: Vec::new(),
         wahlen: Vec::new(),
         zusatzgroessen: vec![],
+        bereiche: Vec::new(),
     })
 }
 
@@ -464,7 +467,7 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::FallblockNochNicht { bloecke } => FrageFehler::FallblockImAbgleich {
             bloecke: Liste::aus(bloecke.iter().map(kennung)),
         },
-        AbgleichFehler::Struktur(s) => struktur_fehler(s),
+        AbgleichFehler::Struktur(s) => struktur_fehler(s, None),
         AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {
                 betroffen,

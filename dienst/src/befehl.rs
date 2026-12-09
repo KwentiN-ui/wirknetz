@@ -1,0 +1,1806 @@
+//! Befehle aus dem Bild einer Ebene (GUI Scheibe 2) am Quelltext des Kerns ausführen.
+//!
+//! Der Dienst setzt keinen Modelltext aus Stücken zusammen, wo der Kern es kann: Lage,
+//! neue Größen, Blöcke und Nachweise, Entfernen und Umbenennen gehen über die Befehle des
+//! `Quelltext`s und über [`wirknetz_kern::umbenennen::benenne_um`]. Nur der Inhalt hinter
+//! dem Doppelpunkt eines Blocks (die Leiter der Wissensformen) wird hier geschrieben; der
+//! Kern prüft ihn beim Ersetzen. Gespeichert wird in [`crate::Ordner::befehl`], und nur,
+//! wenn keine geänderte Datei einen eigenen Fehler hat.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use protokoll::{
+    Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
+    Groessenangaben, Ortwunsch,
+};
+use wirknetz_kern::bild::{Bildart, Bildort};
+use wirknetz_kern::entwurf::Entwurf;
+use wirknetz_kern::modell::Wissensform;
+use wirknetz_kern::quelltext::{
+    Aenderungsfehler, Elementart, Lagewunsch, Platz, Punktaenderung, Quelltext, Teilgroesse,
+    Umbaufehler, Umbaunamen,
+};
+use wirknetz_kern::symbol::{Feldmass, Feldpunkt, Form, Punkte, Symboltext};
+use wirknetz_kern::textstelle::Textort;
+use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
+use wirknetz_kern::{Bereich, Groesse};
+
+use crate::bestand::Bestand;
+use crate::lesen::Ordnerquelle;
+
+/// Was ein Befehl ergibt, bevor es gespeichert ist: neue Texte je Datei und was danach
+/// gewählt sein soll.
+pub(crate) struct Ausgefuehrt {
+    pub(crate) texte: Vec<(DateiPfad, String)>,
+    pub(crate) waehle: Option<String>,
+    /// Ein Satz dazu, leer ohne.
+    pub(crate) hinweis: String,
+    /// Befehle, die sich danach anbieten.
+    pub(crate) angebote: Vec<Folgevorschlag>,
+    /// Ein Name, den der Dienst für ein leeres Feld gewählt hat.
+    pub(crate) name: Option<String>,
+}
+
+fn abgelehnt(grund: impl Into<String>) -> Befehlsergebnis {
+    Befehlsergebnis::Abgelehnt {
+        grund: grund.into(),
+        meldungen: Vec::new(),
+        vorschlaege: Vec::new(),
+        zeige: Vec::new(),
+    }
+}
+
+fn aus_kern(f: &Aenderungsfehler) -> Befehlsergebnis {
+    abgelehnt(match f {
+        Aenderungsfehler::Lesen(l) => format!("Das ergäbe einen Fehler: {}", l.ursache),
+        Aenderungsfehler::InAndererDatei { datei, .. } => {
+            format!("Das steht in der genutzten Datei {datei}; dort ändern.")
+        }
+        anders => {
+            let mut s = anders.to_string();
+            if let Some(erstes) = s.get(..1) {
+                s = erstes.to_uppercase() + s.get(1..).unwrap_or_default();
+            }
+            s
+        }
+    })
+}
+
+/// `art:name` zerlegt, mit der Elementart im Quelltext. `auswahl` meint auch einen Katalog.
+fn element(wahl: &str) -> Option<(Elementart, &str)> {
+    let (art, name) = wahl.split_once(':')?;
+    let art = match art {
+        "groesse" => Elementart::Groesse,
+        "block" => Elementart::Block,
+        "auswahl" => Elementart::Auswahl,
+        "teil" => Elementart::Teil,
+        "baustein" => Elementart::Baustein,
+        "punkt" => Elementart::Punkt,
+        "frage" => Elementart::Frage,
+        _ => return None,
+    };
+    Some((art, name))
+}
+
+/// Ein Name für den neuen Baustein, wenn keiner angegeben ist: der des ersten Nachweises
+/// in der Auswahl, sonst der des ersten Blocks, mit großem Anfangsbuchstaben; `None`, wenn
+/// es keinen gibt oder es den Baustein schon gibt (dann wählt der Kern).
+fn namensvorschlag(q: &Quelltext, text: &str, menge: &[(Bildart, &str)]) -> Option<String> {
+    let bloecke: Vec<&str> = menge
+        .iter()
+        .filter(|(a, _)| *a == Bildart::Block)
+        .map(|(_, n)| n.trim())
+        .collect();
+    let ist_nachweis = |name: &str| {
+        text.lines().any(|z| {
+            z.trim_start()
+                .strip_prefix("block")
+                .and_then(|r| r.trim_start().split_once(':'))
+                .is_some_and(|(n, rest)| {
+                    n.trim() == name && ["<", ">", "≤", "≥"].iter().any(|v| rest.contains(v))
+                })
+        })
+    };
+    let name = bloecke
+        .iter()
+        .find(|n| ist_nachweis(n))
+        .or_else(|| bloecke.first())?;
+    // Blocknamen dürfen Leerzeichen haben, Bausteinnamen nicht: die Wörter mit großem
+    // Anfang aneinander ("Nachweis Knicken" wird "Knicken": das Wort Nachweis sagt am
+    // Baustein nichts), nur Buchstaben, Ziffern und `_`, vorn ein Buchstabe.
+    let mut woerter: Vec<&str> = name.split_whitespace().collect();
+    if woerter.len() > 1
+        && woerter
+            .first()
+            .is_some_and(|w| w.eq_ignore_ascii_case("nachweis"))
+    {
+        woerter.remove(0);
+    }
+    let gross: String = woerter
+        .iter()
+        .flat_map(|w| {
+            let mut z = w.chars().filter(|c| c.is_alphanumeric() || *c == '_');
+            z.next().into_iter().flat_map(char::to_uppercase).chain(z)
+        })
+        .skip_while(|c| !c.is_alphabetic())
+        .collect();
+    (!gross.is_empty() && q.finde(Elementart::Baustein, &gross, None).is_none()).then_some(gross)
+}
+
+/// Platz eines Elements der Ebene; eine Auswahl darf auch ein Katalog sein.
+fn platz(q: &Quelltext, art: Elementart, name: &str, ebene: Option<&str>) -> Option<Platz> {
+    // Ein Baustein steht immer oben in der Datei, welche Ebene auch gezeigt ist.
+    let ebene = if art == Elementart::Baustein {
+        None
+    } else {
+        ebene
+    };
+    q.finde(art, name, ebene).or_else(|| {
+        (art == Elementart::Auswahl)
+            .then(|| q.finde(Elementart::Katalog, name, ebene))
+            .flatten()
+    })
+}
+
+fn bildart(q: &Quelltext, art: Elementart, name: &str, ebene: Option<&str>) -> Option<Bildart> {
+    if art == Elementart::Auswahl && q.finde(Elementart::Auswahl, name, ebene).is_none() {
+        return Some(Bildart::Katalog);
+    }
+    Bildart::von_elementart(art)
+}
+
+/// Erste Zeile (ab 1) des Stücks an `platz`.
+fn erste_zeile(q: &Quelltext, platz: Platz) -> usize {
+    q.stuecke()
+        .iter()
+        .take(platz.nummer())
+        .map(|s| s.text().matches('\n').count())
+        .sum::<usize>()
+        + 1
+}
+
+/// Einrückung des Elements an `platz`.
+fn einzug(q: &Quelltext, platz: Platz) -> String {
+    q.stueck(platz).map_or_else(String::new, |s| {
+        let t = s.text();
+        t.get(..t.len() - t.trim_start_matches([' ', '\t']).len())
+            .unwrap_or_default()
+            .to_owned()
+    })
+}
+
+/// Der Text nach dem Doppelpunkt der Kopfzeile eines Blocks, ohne Kommentar.
+fn blockrest(q: &Quelltext, platz: Platz) -> Option<String> {
+    let erste = q.stueck(platz)?.text().lines().next()?;
+    let ohne = erste.split('#').next().unwrap_or_default();
+    Some(ohne.split_once(':')?.1.trim().to_owned())
+}
+
+/// Bereich `a..b` aus Text.
+fn bereich(text: &str) -> Result<Option<Bereich>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let zahl = |s: &str| -> Result<f64, String> {
+        protokoll::dezimalpunkt(s.trim())
+            .trim()
+            .parse::<f64>()
+            .map_err(|_| format!("„{}“ ist keine Zahl", s.trim()))
+    };
+    let (a, b) = t
+        .split_once("..")
+        .ok_or_else(|| "Bereich bitte als „von..bis“ schreiben, etwa 0.02..0.1".to_owned())?;
+    Bereich::neu(zahl(a)?, zahl(b)?)
+        .map(Some)
+        .map_err(|f| f.to_string())
+}
+
+/// Eine Größe des Kerns aus den Angaben, mit Name `name`.
+fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse, String> {
+    let einheit = if a.einheit.trim().is_empty() {
+        "1"
+    } else {
+        a.einheit.trim()
+    };
+    let mut g = Groesse::neu(name.trim(), einheit).mit_anschluss(a.anschluss && im_baustein);
+    match a.art {
+        Art::Waehlbar => g = g.mit_art(wirknetz_kern::Art::Waehlbar),
+        Art::Abzudecken => g = g.mit_art(wirknetz_kern::Art::Abzudecken),
+        Art::Unsicher => g = g.mit_art(wirknetz_kern::Art::Unsicher),
+        Art::Folgt => {}
+    }
+    if let Some(b) = bereich(&a.bereich)? {
+        g = g.mit_bereich(b);
+    }
+    let beschreibung = a.beschreibung.trim().replace('"', "'");
+    if !beschreibung.is_empty() {
+        g = g.mit_beschreibung(beschreibung);
+    }
+    Ok(g)
+}
+
+/// Die Blöcke der obersten Ebene, die `groesse` nennen (ohne Katalogspalten).
+fn nutzer_der_groesse(q: &Quelltext, groesse: &str) -> Vec<String> {
+    let Some(m) = q.modell().modell else {
+        return Vec::new();
+    };
+    let Some(g) = m.groesse_id(groesse) else {
+        return Vec::new();
+    };
+    m.bloecke()
+        .iter()
+        .filter(|(_, b)| {
+            !matches!(b.inhalt(), wirknetz_kern::Inhalt::Katalogspalte { .. })
+                && b.ports().contains(&g)
+        })
+        .map(|(_, b)| b.name().to_owned())
+        .collect()
+}
+
+/// Die Punkte der obersten Ebene, die `groesse` setzen.
+fn punkte_mit_wert(q: &Quelltext, groesse: &str) -> Vec<String> {
+    let Some(m) = q.modell().modell else {
+        return Vec::new();
+    };
+    let Some(g) = m.groesse_id(groesse) else {
+        return Vec::new();
+    };
+    m.punkte()
+        .iter()
+        .filter(|p| p.wert(g).is_some())
+        .map(|p| p.name().to_owned())
+        .collect()
+}
+
+/// Zeilennamen sind seit Kern M25 jeder Text ohne Anführungszeichen und Zeilenumbruch
+/// (6204, 8.8, IPE 200); der Kern schreibt die Anführungszeichen selbst. Die Ablehnung nennt
+/// die Regel. Leer heißt: Den Namen wählt der Dienst.
+fn zeilenname_pruefen(wunsch: &str) -> Result<(), Befehlsergebnis> {
+    if wunsch.is_empty() || wirknetz_kern::zeilenname::ist_zeilenname(wunsch) {
+        return Ok(());
+    }
+    Err(abgelehnt(format!(
+        "„{wunsch}“ geht als Zeilenname nicht: Ein Zeilenname darf alles enthalten außer Anführungszeichen und Zeilenumbrüchen"
+    )))
+}
+
+/// „A“, „A und B“, „A, B und C“.
+fn liste_und(namen: &[String]) -> String {
+    match namen {
+        [] => String::new(),
+        [a] => a.clone(),
+        [anfang @ .., letzter] => format!("{} und {letzter}", anfang.join(", ")),
+    }
+}
+
+/// Ersetzt den Inhalt des Blocks `name` durch `inhalt`, Kopf und Einzug bleiben.
+fn setze_inhalt(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    name: &str,
+    inhalt: &str,
+) -> Result<(), Befehlsergebnis> {
+    let p = q
+        .finde(Elementart::Block, name, ebene)
+        .ok_or_else(|| abgelehnt(format!("Kein Block „{name}“ auf dieser Ebene")))?;
+    let kopf = q
+        .stueck(p)
+        .and_then(|s| s.text().lines().next())
+        .and_then(|z| z.split_once(':'))
+        .map_or_else(|| format!("block {name}"), |(k, _)| k.trim().to_owned());
+    let text = format!("{}{kopf}: {}", einzug(q, p), inhalt.trim());
+    q.ersetze(p, &text).map_err(|f| aus_kern(&f))
+}
+
+/// Ort im Text des Namens eines Elements (in seiner ersten Zeile, hinter dem ersten Wort).
+fn namensort(q: &Quelltext, p: Platz, name: &str) -> Option<Textort> {
+    let zeile = q.stueck(p)?.text().lines().next()?;
+    let wort_ende = {
+        let ohne = zeile.trim_start();
+        let lead = zeile.len() - ohne.len();
+        lead + ohne.find(char::is_whitespace)?
+    };
+    let rest = zeile.get(wort_ende..)?;
+    let im_rest = rest.find(name.trim())?;
+    let byte = wort_ende + im_rest;
+    Some(Textort {
+        zeile: erste_zeile(q, p),
+        spalte: zeile.get(..byte)?.chars().count() + 1,
+    })
+}
+
+fn wunsch_ort(ort: Option<(i32, i32)>) -> Option<Bildort> {
+    ort.map(|(x, y)| Bildort { x, y })
+}
+
+/// Führt `befehl` an der Ebene `ebene` der Datei `datei` aus; [`Befehl::Mehrere`] Schritt
+/// für Schritt auf den Texten des vorigen Schritts.
+pub(crate) fn fuehre_aus(
+    bestand: &Bestand,
+    datei: &DateiPfad,
+    ebene: &Ebenenwahl,
+    befehl: &Befehl,
+) -> Result<Ausgefuehrt, Befehlsergebnis> {
+    let start = bestand.texte();
+    let liste: Vec<&Befehl> = match befehl {
+        Befehl::Mehrere(v) => v.iter().collect(),
+        b => vec![b],
+    };
+    let mut geaendert: BTreeMap<DateiPfad, String> = BTreeMap::new();
+    let mut waehle = None;
+    let mut hinweise: Vec<String> = Vec::new();
+    let mut angebote = Vec::new();
+    let mut name = None;
+    for b in liste {
+        let schritt = {
+            let mut sicht = start.clone();
+            for (p, t) in &geaendert {
+                sicht.insert(p, t.as_str());
+            }
+            eins(&sicht, datei, ebene, b)?
+        };
+        geaendert.extend(schritt.texte);
+        if schritt.waehle.is_some() {
+            waehle = schritt.waehle;
+        }
+        if schritt.name.is_some() {
+            name = schritt.name;
+        }
+        if !schritt.hinweis.is_empty() {
+            hinweise.push(schritt.hinweis);
+        }
+        angebote.extend(schritt.angebote);
+    }
+    Ok(Ausgefuehrt {
+        texte: geaendert.into_iter().collect(),
+        waehle,
+        hinweis: hinweise.join(" "),
+        angebote,
+        name,
+    })
+}
+
+/// Ein Befehl auf den Texten `texte` des Ordners.
+#[expect(clippy::too_many_lines, reason = "ein Abschnitt je Befehl")]
+fn eins(
+    texte: &BTreeMap<&DateiPfad, &str>,
+    datei: &DateiPfad,
+    ebene: &Ebenenwahl,
+    befehl: &Befehl,
+) -> Result<Ausgefuehrt, Befehlsergebnis> {
+    let text = texte
+        .get(datei)
+        .copied()
+        .ok_or_else(|| abgelehnt(format!("{datei} ist nicht lesbar")))?;
+    // Ab der Wurzel des Ordners gelesen: `nutze` mit `..` und neue `nutze`-Zeilen gehen
+    // dann über Unterordner hinweg, ein Kreis wird erkannt.
+    let wurzel = Ordnerquelle { ordner: "", texte };
+    let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
+    let ebene: Option<&str> = match ebene {
+        Ebenenwahl::Oberste => None,
+        Ebenenwahl::Baustein(b) => Some(b.als_str()),
+    };
+    let im_baustein = ebene.is_some();
+    let einzeln = |q: Quelltext, waehle: Option<String>| Ausgefuehrt {
+        texte: vec![(datei.clone(), q.schreibe())],
+        waehle,
+        hinweis: String::new(),
+        angebote: Vec::new(),
+        name: None,
+    };
+    match befehl {
+        Befehl::Lage(orte) => {
+            let mut wuensche = Vec::with_capacity(orte.len());
+            for Ortwunsch { element: e, x, y } in orte {
+                let Some((art, name)) = element(e) else {
+                    continue;
+                };
+                let Some(bild) = bildart(&q, art, name, ebene) else {
+                    continue;
+                };
+                wuensche.push(Lagewunsch {
+                    art: bild,
+                    name,
+                    ort: Bildort { x: *x, y: *y },
+                });
+            }
+            q.setze_lage(ebene, &wuensche).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::NeuAnordnen => {
+            q.entferne_lage(ebene, None).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::GroesseAnlegen { angaben, ort } => {
+            let wunsch = if angaben.name.trim().is_empty() {
+                "x"
+            } else {
+                angaben.name.trim()
+            };
+            let name = q
+                .freier_name(ebene, Elementart::Groesse, wunsch)
+                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+            let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
+            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+        }
+        Befehl::BlockAnlegen {
+            name,
+            groessen,
+            ort,
+        } => {
+            if groessen.is_empty() {
+                return Err(abgelehnt("Ein Block braucht mindestens eine Größe"));
+            }
+            let name = if name.trim().is_empty() {
+                // Vorgabe aus den Größen, damit nicht jeder Block gleich heißt.
+                [
+                    Some(format!("Zusammenhang {}", groessen.join(" "))),
+                    Some("Zusammenhang".to_owned()),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+                .ok_or_else(|| abgelehnt("Kein freier Name für den Block"))?
+            } else {
+                let wunsch = name.trim();
+                q.freier_name(ebene, Elementart::Block, wunsch)
+                    .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?
+            };
+            let entwurf = Entwurf::Abhaengigkeit {
+                name: name.clone(),
+                groessen: groessen.clone(),
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{name}"))))
+        }
+        Befehl::NachweisAnlegen {
+            name,
+            links,
+            rechts,
+            ort,
+        } => {
+            let name = if name.trim().is_empty() {
+                // Vorgabe aus der Beschreibung der Größe, sonst aus ihrem Namen.
+                let beschreibung = alte_beschreibung(&q, ebene, links);
+                [
+                    beschreibung.map(|b| format!("Nachweis {b}")),
+                    Some(format!("Nachweis {links}")),
+                    Some("Nachweis".to_owned()),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+                .ok_or_else(|| abgelehnt("Kein freier Name für den Nachweis"))?
+            } else {
+                let wunsch = name.trim();
+                q.freier_name(ebene, Elementart::Block, wunsch)
+                    .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?
+            };
+            let entwurf = Entwurf::Nachweis {
+                name: name.clone(),
+                links: links.clone(),
+                rechts: rechts.clone(),
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{name}"))))
+        }
+        Befehl::Verbinden {
+            block,
+            groesse,
+            loesen,
+        } => {
+            let p = q
+                .finde(Elementart::Block, block, ebene)
+                .ok_or_else(|| abgelehnt(format!("Kein Block „{block}“ auf dieser Ebene")))?;
+            let form = q
+                .blockinhalt(p)
+                .map_or(Wissensform::Verlauf, |b| b.wissensform);
+            let rest = blockrest(&q, p).unwrap_or_default();
+            let stufe = (form != Wissensform::Verlauf)
+                .then(|| Blockstufe::aus_text(&rest))
+                .flatten();
+            let Some(stufe) = stufe else {
+                return Err(abgelehnt(format!(
+                    "„{block}“ hat eine Formel: Welche Größen er verbindet, sagt die Formel. In den Eigenschaften die Formel ändern."
+                )));
+            };
+            let Some(neu) = stufe.verbunden(groesse, *loesen) else {
+                return Err(Befehlsergebnis::Unveraendert);
+            };
+            setze_inhalt(&mut q, ebene, block, &neu.text())?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::Inhalt { block, stufe } => {
+            // Ohne Größen (etwa beim Senken einer Formel): die Größen des Blocks nehmen.
+            let stufe = if stufe.groessen().is_empty() {
+                let alle = block_groessen(&q, ebene, block).unwrap_or_default();
+                match stufe {
+                    Blockstufe::Abhaengigkeit(_) => Blockstufe::Abhaengigkeit(alle),
+                    Blockstufe::Waage { .. } => {
+                        let (l, r) = alle.split_at(alle.len().min(1));
+                        Blockstufe::Waage {
+                            links: l.to_vec(),
+                            rechts: r.to_vec(),
+                        }
+                    }
+                    Blockstufe::Staerke(_) => {
+                        Blockstufe::Staerke(alle.into_iter().map(|g| (g, 1.0)).collect())
+                    }
+                    Blockstufe::Text(t) => Blockstufe::Text(t.clone()),
+                }
+            } else {
+                stufe.clone()
+            };
+            let inhalt = stufe.text();
+            if inhalt.is_empty() {
+                return Err(abgelehnt("Der Inhalt des Blocks ist leer"));
+            }
+            setze_inhalt(&mut q, ebene, block, &inhalt)?;
+            Ok(einzeln(q, Some(format!("block:{block}"))))
+        }
+        Befehl::GroesseAendern { name, angaben } => {
+            let p = q
+                .finde(Elementart::Groesse, name, ebene)
+                .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
+            let alt_menge = alte_wertemenge(&q, ebene, name);
+            let mut g = groesse(name, angaben, im_baustein).map_err(abgelehnt)?;
+            if let Some(m) = alt_menge {
+                g = g.mit_wertemenge(m);
+            }
+            let text = format!("{}{}", einzug(&q, p), Entwurf::Groesse(g).text());
+            q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+        }
+        Befehl::Umbenennen { element: e, neu } => {
+            let (art, name) = element(e).ok_or_else(|| abgelehnt("Unbekanntes Element"))?;
+            let p = platz(&q, art, name, ebene)
+                .ok_or_else(|| abgelehnt(format!("„{name}“ steht nicht auf dieser Ebene")))?;
+            let ort = namensort(&q, p, name)
+                .ok_or_else(|| abgelehnt(format!("Den Namen „{name}“ finde ich nicht")))?;
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
+            let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
+                return Err(abgelehnt(format!("Den Namen „{name}“ finde ich nicht")));
+            };
+            let alle: BTreeMap<String, String> = texte
+                .iter()
+                .map(|(p, t)| (p.als_str().to_owned(), (*t).to_owned()))
+                .collect();
+            let umbenannt = wirknetz_kern::umbenennen::benenne_um(&alle, &auskunft.ziel, neu)
+                .map_err(|f| abgelehnt(f.to_string().trim_end_matches([';', ' ']).to_owned()))?;
+            let mut neue = Vec::new();
+            for d in umbenannt.dateien {
+                let pfad = DateiPfad::neu(&d.pfad).map_err(|f| abgelehnt(f.to_string()))?;
+                neue.push((pfad, d.text));
+            }
+            let art_wort = e.split_once(':').map_or("groesse", |(a, _)| a);
+            Ok(Ausgefuehrt {
+                texte: neue,
+                waehle: Some(format!("{art_wort}:{}", neu.trim())),
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            })
+        }
+        Befehl::Entfernen(liste) => {
+            // Eine Größe, die ein Block benutzt, der bleibt: sagen, welche Blöcke es sind.
+            let mut nutzer: Vec<String> = Vec::new();
+            let mut benutzte: Vec<&str> = Vec::new();
+            for e in liste {
+                if let Some((Elementart::Groesse, name)) = element(e) {
+                    let bleiben: Vec<String> = groessen_nutzer(&q, ebene, name)
+                        .into_iter()
+                        .filter(|b| !liste.contains(&format!("block:{b}")))
+                        .collect();
+                    if !bleiben.is_empty() {
+                        benutzte.push(name);
+                    }
+                    for b in bleiben {
+                        if !nutzer.contains(&b) {
+                            nutzer.push(b);
+                        }
+                    }
+                }
+            }
+            if !nutzer.is_empty() {
+                let mut alle = liste.clone();
+                alle.extend(nutzer.iter().map(|b| format!("block:{b}")));
+                return Err(Befehlsergebnis::Abgelehnt {
+                    grund: format!(
+                        "{} {} in {} benutzt.",
+                        aufzaehlung(&benutzte),
+                        if benutzte.len() == 1 {
+                            "wird"
+                        } else {
+                            "werden"
+                        },
+                        aufzaehlung(&nutzer.iter().map(String::as_str).collect::<Vec<_>>())
+                    ),
+                    meldungen: Vec::new(),
+                    vorschlaege: vec![Folgevorschlag {
+                        text: if nutzer.len() == 1 {
+                            "mit diesem Block entfernen".to_owned()
+                        } else {
+                            "mit diesen Blöcken entfernen".to_owned()
+                        },
+                        befehl: Befehl::Entfernen(alle),
+                    }],
+                    zeige: nutzer.iter().map(|b| format!("block:{b}")).collect(),
+                });
+            }
+            for e in liste {
+                let Some((art, name)) = element(e) else {
+                    continue;
+                };
+                let Some(p) = platz(&q, art, name, ebene) else {
+                    continue;
+                };
+                q.entferne(p).map_err(|f| aus_kern(&f))?;
+            }
+            Ok(einzeln(q, None))
+        }
+        Befehl::Anschluss { groessen, an } => {
+            if !im_baustein && *an {
+                return Err(abgelehnt(
+                    "Anschlüsse gibt es nur in einem Baustein: Sie zeigen, was ein Teil nach außen anbietet.",
+                ));
+            }
+            let mut erste = None;
+            for name in groessen {
+                let p = q
+                    .finde(Elementart::Groesse, name, ebene)
+                    .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
+                q.setze_anschluss(p, *an).map_err(|f| aus_kern(&f))?;
+                erste.get_or_insert_with(|| format!("groesse:{name}"));
+            }
+            Ok(einzeln(q, erste))
+        }
+        Befehl::TeilAnlegen {
+            baustein,
+            name,
+            gleichnamige,
+            ort,
+            datei: bausteindatei,
+        } => {
+            if ebene == Some(baustein.as_str()) {
+                return Err(abgelehnt("Ein Baustein kann sich nicht selbst enthalten."));
+            }
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            // Die Anschlüsse des Bausteins: aus dieser Datei oder aus seiner.
+            let anschluesse: Vec<String> = {
+                let fremd = bausteindatei.as_ref().filter(|d| *d != datei).map(|d| {
+                    let text = texte.get(d).copied().unwrap_or_default();
+                    Quelltext::lies_in(d.als_str(), text, &wurzel)
+                });
+                let gelesen = fremd.as_ref().unwrap_or(&q).modell();
+                let modell = gelesen.modell.as_ref().ok_or_else(|| {
+                    abgelehnt("Die Datei des Bausteins hat einen Fehler; erst den beheben")
+                })?;
+                let b = modell
+                    .baustein_id(baustein)
+                    .and_then(|id| modell.baustein(id))
+                    .ok_or_else(|| abgelehnt(format!("Keinen Baustein „{baustein}“ gefunden")))?;
+                b.anschluesse().map(|(_, g)| g.name().to_owned()).collect()
+            };
+            let uebergaben: Vec<(String, String)> = if *gleichnamige {
+                anschluesse
+                    .into_iter()
+                    .filter(|n| q.finde(Elementart::Groesse, n, ebene).is_some())
+                    .map(|n| (n.clone(), n))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let wunsch = if name.trim().is_empty() {
+                teilname_aus(baustein)
+            } else {
+                name.trim().to_owned()
+            };
+            let name = q
+                .freier_name(ebene, Elementart::Teil, &wunsch)
+                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+            let entwurf = Entwurf::Teil {
+                name: name.clone(),
+                baustein: baustein.clone(),
+                uebergaben,
+            };
+            let ziel = bausteindatei.as_ref().unwrap_or(datei);
+            let eingesetzt = q
+                .fuege_teil_ein(ebene, &entwurf, wunsch_ort(*ort), ziel.als_str(), &wurzel)
+                .map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, Some(format!("teil:{name}")));
+            if let Some(n) = eingesetzt.nutze {
+                a.hinweis = format!("Dazu die Zeile nutze \"{n}\" am Dateianfang.");
+            }
+            Ok(a)
+        }
+        Befehl::Uebergabe {
+            teil,
+            innen,
+            aussen,
+        } => {
+            let v = q
+                .verbinde(ebene, teil, innen, aussen)
+                .map_err(|f| aus_kern(&f))?;
+            let angebot = v
+                .vorher
+                .as_deref()
+                .and_then(|alt| entfernen_angebot(&q, ebene, alt));
+            let mut a = einzeln(q, Some(format!("teil:{teil}")));
+            if let Some(vorher) = v.vorher {
+                a.hinweis = format!("{teil}.{innen} hing vorher an {vorher}.");
+            }
+            a.angebote.extend(angebot);
+            Ok(a)
+        }
+        Befehl::TeileVerbinden {
+            a: (ta, ga),
+            b: (tb, gb),
+            ort,
+        } => {
+            let v = q
+                .verbinde_teile(
+                    ebene,
+                    Teilgroesse {
+                        teil: ta,
+                        groesse: ga,
+                    },
+                    Teilgroesse {
+                        teil: tb,
+                        groesse: gb,
+                    },
+                    wunsch_ort(*ort),
+                )
+                .map_err(|f| aus_kern(&f))?;
+            let groesse = v.groesse.clone();
+            let mut a = einzeln(q, Some(format!("groesse:{groesse}")));
+            a.hinweis = match (v.angelegt.is_some(), v.ersetzt) {
+                (true, _) => format!("Neue Größe {groesse} verbindet beide."),
+                (false, Some(alt)) => {
+                    format!("{tb}.{gb} hängt jetzt an {groesse} statt an {alt}.")
+                }
+                (false, None) => format!("Beide hängen an {groesse}."),
+            };
+            Ok(a)
+        }
+        Befehl::UebergabeNeu { teil, innen, ort } => {
+            let angaben = teilgroesse_angaben(&q, ebene, teil, innen).ok_or_else(|| {
+                abgelehnt(format!("„{innen}“ ist keine Größe im Baustein von {teil}"))
+            })?;
+            let name = q
+                .freier_name(ebene, Elementart::Groesse, innen)
+                .ok_or_else(|| abgelehnt(format!("„{innen}“ ist kein gültiger Name")))?;
+            let mut angaben = angaben;
+            if name != innen.trim() && !angaben.beschreibung.is_empty() {
+                // Zwei herausgeführte Größen gleicher Herkunft sollen sich unterscheiden.
+                angaben.beschreibung = format!("{} {teil}", angaben.beschreibung);
+            }
+            let g = groesse(&name, &angaben, false).map_err(abgelehnt)?;
+            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            let v = q
+                .verbinde(ebene, teil, innen, &name)
+                .map_err(|f| aus_kern(&f))?;
+            let angebot = v
+                .vorher
+                .as_deref()
+                .and_then(|alt| entfernen_angebot(&q, ebene, alt));
+            let mut a = einzeln(q, Some(format!("groesse:{name}")));
+            a.hinweis = format!("Neue Größe {name} = {teil}.{innen}.");
+            if let Some(vorher) = v.vorher {
+                let _ = write!(
+                    a.hinweis,
+                    " Vorher hing {teil}.{innen} an {vorher}; diese Verbindung ist gelöst."
+                );
+            }
+            a.angebote.extend(angebot);
+            Ok(a)
+        }
+        Befehl::Trennen { teil, innen } => {
+            let g = q.trenne(ebene, teil, innen).map_err(|f| aus_kern(&f))?;
+            let mut a = einzeln(q, Some(format!("teil:{teil}")));
+            if g.ohne_verwendung {
+                a.hinweis = format!("{} wird jetzt nirgends mehr benutzt.", g.aussen);
+                a.angebote.push(Folgevorschlag {
+                    text: format!("{} entfernen", g.aussen),
+                    befehl: Befehl::Entfernen(vec![format!("groesse:{}", g.aussen)]),
+                });
+            }
+            Ok(a)
+        }
+        Befehl::Zusammenfassen {
+            elemente,
+            baustein,
+            teil,
+        } => {
+            let mut menge: Vec<(Bildart, &str)> = Vec::with_capacity(elemente.len());
+            for e in elemente {
+                let Some((art, name)) = element(e) else {
+                    continue;
+                };
+                let Some(bild) = bildart(&q, art, name, ebene) else {
+                    continue;
+                };
+                menge.push((bild, name));
+            }
+            let leer = |t: &str| (!t.trim().is_empty()).then(|| t.trim().to_owned());
+            let teil = leer(teil);
+            let gegeben = leer(baustein);
+            let vorschlag = gegeben
+                .is_none()
+                .then(|| namensvorschlag(&q, text, &menge))
+                .flatten();
+            let mit = |name: Option<&str>| {
+                q.fasse_zusammen(
+                    ebene,
+                    &menge,
+                    Umbaunamen {
+                        baustein: name,
+                        teil: teil.as_deref(),
+                    },
+                )
+            };
+            // Scheitert es nur am vorgeschlagenen Namen, wählt der Kern selbst.
+            let z = match (gegeben.as_deref(), vorschlag.as_deref()) {
+                (Some(g), _) => mit(Some(g)),
+                (None, Some(v)) => mit(Some(v)).or_else(|_| mit(None)),
+                (None, None) => mit(None),
+            }
+            .map_err(|f| aus_umbau(&f))?;
+            let baustein = Some(z.baustein.clone());
+            let draussen: Vec<&str> = menge
+                .iter()
+                .map(|(_, n)| n.trim())
+                .filter(|n| !z.gewandert.iter().any(|(_, g)| g == n))
+                .collect();
+            // Eine Angabe je Zeile, mit den Namen, die dort jetzt über das Teil führen.
+            let mut je_zeile: Vec<(usize, Vec<String>)> = Vec::new();
+            for st in &z.umgeschrieben {
+                let zeile = text.lines().nth(st.zeile.saturating_sub(1)).unwrap_or("");
+                let name: String = zeile
+                    .chars()
+                    .skip(st.spalte.saturating_sub(1))
+                    .take(st.laenge)
+                    .collect();
+                match je_zeile.iter_mut().find(|(z, _)| *z == st.zeile) {
+                    Some((_, namen)) => {
+                        if !name.is_empty() && !namen.contains(&name) {
+                            namen.push(name);
+                        }
+                    }
+                    None => je_zeile.push((
+                        st.zeile,
+                        [name].into_iter().filter(|n| !n.is_empty()).collect(),
+                    )),
+                }
+            }
+            let stellen: Vec<String> = je_zeile
+                .iter()
+                .map(|(nr, namen)| {
+                    let zeile = text.lines().nth(nr.saturating_sub(1)).unwrap_or("");
+                    let kopf: Vec<&str> = zeile
+                        .split(|c: char| c.is_whitespace() || c == ':')
+                        .filter(|w| !w.is_empty())
+                        .take(2)
+                        .collect();
+                    if namen.is_empty() {
+                        format!("Zeile {nr} ({})", kopf.join(" "))
+                    } else {
+                        format!("Zeile {nr} ({}): {}", kopf.join(" "), namen.join(", "))
+                    }
+                })
+                .collect();
+            let mut satz = zusammengefasst_satz(
+                &z.baustein,
+                &z.teil,
+                z.gewandert.len(),
+                &z.anschluesse,
+                &stellen,
+            );
+            // Viele Anschlüsse (U3): sagen, welche Größe dazugewählt welche spart.
+            if z.anschluesse.len() >= VIELE_ANSCHLUESSE {
+                let sparen = anschluesse_sparen(&q, ebene, &menge, &z, baustein.as_deref());
+                if !sparen.is_empty() {
+                    let liste: Vec<String> = sparen
+                        .iter()
+                        .map(|(g, n)| format!("{g} ({n} weniger)"))
+                        .collect();
+                    let _ = write!(
+                        satz,
+                        " Viele Anschlüsse; dazugewählt sparen welche: {}.",
+                        liste.join(", ")
+                    );
+                }
+            }
+            if !draussen.is_empty() {
+                let _ = write!(
+                    satz,
+                    " {} {} auf der Ebene, weil außerhalb der Auswahl benutzt; das Teil bekommt sie übergeben.",
+                    aufzaehlung(&draussen),
+                    if draussen.len() == 1 {
+                        "bleibt"
+                    } else {
+                        "bleiben"
+                    },
+                );
+            }
+            let mut a = einzeln(z.quelltext, Some(format!("teil:{}", z.teil)));
+            a.hinweis = satz;
+            a.name = gegeben.is_none().then_some(z.baustein);
+            Ok(a)
+        }
+        Befehl::Aufloesen { teil } => {
+            // Der Baustein des Teils, für das Angebot, ihn danach zu entfernen.
+            let baustein_name = text.lines().find_map(|z| {
+                let rest = z.trim_start().strip_prefix("teil")?.trim_start();
+                let (name, rest) = rest.split_once(':')?;
+                (name.trim() == teil.trim()).then(|| {
+                    rest.split(['(', '#'])
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned()
+                })
+            });
+            let g = q.loese_auf(ebene, teil).map_err(|f| aus_umbau(&f))?;
+            let mut a = einzeln(g.quelltext, None);
+            a.hinweis = aufgeloest_satz(
+                teil,
+                &g.eingesetzt,
+                g.umgeschrieben.len(),
+                &g.bereich_verloren,
+            );
+            if g.baustein_ohne_verwendung {
+                a.hinweis.push_str(
+                    " Der Baustein wird in dieser Datei nicht mehr verwendet; er bleibt stehen.",
+                );
+                if let Some(b) = baustein_name.filter(|b| !b.is_empty()) {
+                    a.angebote.push(Folgevorschlag {
+                        text: format!("Baustein {b} entfernen"),
+                        befehl: Befehl::Entfernen(vec![format!("baustein:{b}")]),
+                    });
+                }
+            }
+            Ok(a)
+        }
+        Befehl::Symbol(bild) => {
+            let Some(baustein) = ebene else {
+                return Err(abgelehnt(
+                    "Ein Symbol gehört zu einem Baustein: erst seine Ebene öffnen.",
+                ));
+            };
+            let formen = symbolformen(&bild.formen).map_err(abgelehnt)?;
+            let mut plaetze = Vec::with_capacity(bild.plaetze.len());
+            for (name, (x, y)) in &bild.plaetze {
+                let ort = Feldpunkt::neu(*x, *y).ok_or_else(|| {
+                    abgelehnt(format!("Der Platz von {name} liegt außerhalb des Felds"))
+                })?;
+                plaetze.push((name.as_str(), ort));
+            }
+            q.setze_symbol(baustein, &formen, &plaetze)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::Katalog(a) => katalog_aendern(&mut q, texte, datei, text, ebene, a),
+        Befehl::PunktWerte { punkt, aenderungen } => {
+            if im_baustein {
+                return Err(abgelehnt(
+                    "Punkte stehen auf der obersten Ebene einer Datei.",
+                ));
+            }
+            // Dezimalkomma wie überall in der Oberfläche: Der Text bekommt den Punkt.
+            let mit_punkt: Vec<String> = aenderungen
+                .iter()
+                .map(|a| match a {
+                    protokoll::Punktsetzung::Wert { wert, .. } => wert.trim().replace(',', "."),
+                    _ => String::new(),
+                })
+                .collect();
+            let liste: Vec<Punktaenderung<'_>> = aenderungen
+                .iter()
+                .zip(&mit_punkt)
+                .map(|(a, w)| match a {
+                    protokoll::Punktsetzung::Wert { groesse, .. } => Punktaenderung::Wert {
+                        groesse,
+                        wert: w.as_str(),
+                    },
+                    protokoll::Punktsetzung::OhneWert { groesse } => {
+                        Punktaenderung::OhneWert { groesse }
+                    }
+                    protokoll::Punktsetzung::Wahl { auswahl, zeile } => Punktaenderung::Wahl {
+                        auswahl,
+                        zeile: zeile.as_str(),
+                    },
+                    protokoll::Punktsetzung::OhneWahl { auswahl } => {
+                        Punktaenderung::OhneWahl { auswahl }
+                    }
+                })
+                .collect();
+            q.setze_punktwerte(punkt, &liste)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::PunktAnlegen {
+            name,
+            werte,
+            wahlen,
+            ersetzen,
+        } => {
+            if im_baustein {
+                return Err(abgelehnt(
+                    "Punkte stehen auf der obersten Ebene einer Datei.",
+                ));
+            }
+            let wunsch = if name.trim().is_empty() {
+                "Punkt"
+            } else {
+                name.trim()
+            };
+            let werte: Vec<(String, String)> = werte
+                .iter()
+                .map(|(g, w)| (g.clone(), w.trim().replace(',', ".")))
+                .collect();
+            let bestehend = q.finde(Elementart::Punkt, wunsch, None);
+            let name = match bestehend {
+                Some(_) if *ersetzen => wunsch.to_owned(),
+                _ => q
+                    .freier_name(None, Elementart::Punkt, wunsch)
+                    .ok_or_else(|| {
+                        abgelehnt(format!("„{wunsch}“ geht nicht als Name eines Punkts"))
+                    })?,
+            };
+            let entwurf = Entwurf::Punkt {
+                name: name.clone(),
+                werte: werte.clone(),
+                wahlen: wahlen.clone(),
+            };
+            match bestehend.filter(|_| *ersetzen) {
+                Some(_) => {
+                    // Überschreiben setzt die genannten Werte und Wahlen; was der Punkt
+                    // sonst nennt (etwa eine Größe, die die Frage nicht kennt), bleibt.
+                    let liste: Vec<Punktaenderung<'_>> = werte
+                        .iter()
+                        .map(|(g, w)| Punktaenderung::Wert {
+                            groesse: g,
+                            wert: w,
+                        })
+                        .chain(wahlen.iter().map(|(a, z)| Punktaenderung::Wahl {
+                            auswahl: a,
+                            zeile: z,
+                        }))
+                        .collect();
+                    q.setze_punktwerte(&name, &liste)
+                        .map_err(|f| aus_kern(&f))?;
+                }
+                None => {
+                    q.fuege_entwurf_ein(None, &entwurf, None)
+                        .map_err(|f| aus_kern(&f))?;
+                }
+            }
+            Ok(einzeln(q, None))
+        }
+        Befehl::FrageSpeichern {
+            name,
+            beschreibung,
+            abfrage,
+            ersetzen,
+        } => {
+            if im_baustein {
+                return Err(abgelehnt(
+                    "Fragen stehen auf der obersten Ebene einer Datei.",
+                ));
+            }
+            let wunsch = name.trim();
+            if wunsch.is_empty() {
+                return Err(abgelehnt("Die Frage braucht einen Namen."));
+            }
+            if q.finde(Elementart::Frage, wunsch, None).is_some() && !*ersetzen {
+                return Err(abgelehnt(format!("Eine Frage „{wunsch}“ gibt es schon.")));
+            }
+            let entwurf = crate::gespeichert::entwurf_aus(wunsch, beschreibung, abfrage);
+            q.setze_frage(&entwurf).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("frage:{wunsch}"))))
+        }
+        Befehl::Ersetzen {
+            zeile,
+            spalte,
+            laenge,
+            alt,
+            neu,
+        } => {
+            let neu_text =
+                crate::gespeichert::ersetze_stelle(text, *zeile, *spalte, *laenge, alt, neu)
+                    .ok_or_else(|| abgelehnt(format!("An der Stelle steht nicht mehr „{alt}“.")))?;
+            Ok(Ausgefuehrt {
+                texte: vec![(datei.clone(), neu_text)],
+                waehle: None,
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            })
+        }
+        Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
+        Befehl::Zuruecksetzen(liste) => {
+            let mut neue = Vec::new();
+            for a in liste {
+                if texte.get(&a.datei).copied() != Some(a.nachher.as_str()) {
+                    return Err(abgelehnt(format!(
+                        "{} wurde inzwischen anders geändert; Rückgängig geht hier nicht mehr.",
+                        a.datei
+                    )));
+                }
+                neue.push((a.datei.clone(), a.vorher.clone()));
+            }
+            Ok(Ausgefuehrt {
+                texte: neue,
+                waehle: None,
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            })
+        }
+    }
+}
+
+fn aus_umbau(f: &Umbaufehler) -> Befehlsergebnis {
+    match f {
+        Umbaufehler::Befehl(f) => aus_kern(f),
+        Umbaufehler::Verhindert(_) => abgelehnt(format!("Geht nicht: {f}")),
+    }
+}
+
+/// Satz zu einem neuen Baustein aus einer Auswahl.
+/// Ab so vielen Anschlüssen sagt die Vorschau, welche Größe dazugewählt welche spart.
+const VIELE_ANSCHLUESSE: usize = 5;
+
+/// Größen außerhalb der Menge, die dazugewählt Anschlüsse sparen, mit der Zahl: die besten
+/// drei. Probiert jede übergebene Größe einzeln (höchstens zwölf).
+fn anschluesse_sparen(
+    q: &Quelltext,
+    ebene: Option<&str>,
+    menge: &[(Bildart, &str)],
+    z: &wirknetz_kern::quelltext::Zusammengefasst,
+    baustein: Option<&str>,
+) -> Vec<(String, usize)> {
+    let mut sparen: Vec<(String, usize)> = z
+        .anschluesse
+        .iter()
+        .map(|(_, aussen)| aussen.as_str())
+        .filter(|a| !menge.iter().any(|(_, n)| n.trim() == *a))
+        .filter(|a| q.finde(Elementart::Groesse, a, ebene).is_some())
+        .take(12)
+        .filter_map(|a| {
+            let mut mehr = menge.to_vec();
+            mehr.push((Bildart::Groesse, a));
+            let probe = q
+                .fasse_zusammen(
+                    ebene,
+                    &mehr,
+                    Umbaunamen {
+                        baustein,
+                        teil: None,
+                    },
+                )
+                .ok()?;
+            let weniger = z.anschluesse.len().checked_sub(probe.anschluesse.len())?;
+            (weniger > 0).then(|| (a.to_owned(), weniger))
+        })
+        .collect();
+    sparen.sort_by_key(|s| std::cmp::Reverse(s.1));
+    sparen.truncate(3);
+    sparen
+}
+
+fn zusammengefasst_satz(
+    baustein: &str,
+    teil: &str,
+    gewandert: usize,
+    anschluesse: &[(String, String)],
+    umgeschrieben: &[String],
+) -> String {
+    let mut satz = format!(
+        "Baustein {baustein} mit {gewandert} Element{}, an ihrer Stelle das Teil {teil}.",
+        if gewandert == 1 { "" } else { "en" }
+    );
+    if anschluesse.is_empty() {
+        satz.push_str(" Er hat keine Anschlüsse.");
+    } else {
+        let liste: Vec<String> = anschluesse
+            .iter()
+            .map(|(innen, aussen)| {
+                if innen == aussen {
+                    innen.clone()
+                } else {
+                    format!("{innen} = {aussen}")
+                }
+            })
+            .collect();
+        let _ = write!(satz, " Anschlüsse: {}.", liste.join(", "));
+    }
+    if !umgeschrieben.is_empty() {
+        let n = umgeschrieben.len();
+        let liste: Vec<&str> = umgeschrieben.iter().take(4).map(String::as_str).collect();
+        let _ = write!(
+            satz,
+            " {n} Zeile{} außerhalb führ{} jetzt über {teil}: {}{}.",
+            if n == 1 { "" } else { "n" },
+            if n == 1 { "t" } else { "en" },
+            liste.join("; "),
+            if n > 4 { ", …" } else { "" },
+        );
+    }
+    satz
+}
+
+/// Satz zu einem aufgelösten Teil.
+fn aufgeloest_satz(
+    teil: &str,
+    eingesetzt: &[(Bildart, String, String)],
+    umgeschrieben: usize,
+    verloren: &[wirknetz_kern::quelltext::Bereichsverlust],
+) -> String {
+    let n = eingesetzt.len();
+    let mut satz = format!(
+        "Teil {teil} aufgelöst: {n} Element{} auf der Ebene.",
+        if n == 1 { "" } else { "e" }
+    );
+    let umbenannt: Vec<String> = eingesetzt
+        .iter()
+        .filter(|(_, innen, aussen)| innen != aussen)
+        .map(|(_, innen, aussen)| format!("{innen} heißt jetzt {aussen}"))
+        .collect();
+    if !umbenannt.is_empty() {
+        let _ = write!(satz, " {}.", umbenannt.join(", "));
+    }
+    if umgeschrieben > 0 {
+        let _ = write!(
+            satz,
+            " {umgeschrieben} Stelle{} außerhalb geändert.",
+            if umgeschrieben == 1 { "" } else { "n" }
+        );
+    }
+    for v in verloren {
+        let innen = format!("{}..{}", v.bereich_innen.untere(), v.bereich_innen.obere());
+        let aussen = v.bereich_aussen.as_ref().map_or_else(
+            || "keinen Bereich".to_owned(),
+            |b| format!("den Bereich {}..{}", b.untere(), b.obere()),
+        );
+        let _ = write!(
+            satz,
+            " Achtung: der Bereich {innen} von {teil}.{} gilt nicht mehr; {} hat {aussen}.",
+            v.innen, v.aussen
+        );
+    }
+    satz
+}
+
+/// Einheit, Art, Bereich und Beschreibung der Größe `innen` im Baustein des Teils `teil`
+/// der Ebene, als Angaben für eine neue Größe.
+fn teilgroesse_angaben(
+    q: &Quelltext,
+    ebene: Option<&str>,
+    teil: &str,
+    innen: &str,
+) -> Option<Groessenangaben> {
+    fn baustein_von<E: wirknetz_kern::Ebene>(
+        netz: &wirknetz_kern::Modell<E>,
+        teil: &str,
+    ) -> Option<wirknetz_kern::BausteinId> {
+        netz.oberste_teile()
+            .filter_map(|t| netz.teil(t))
+            .find(|t| t.name() == teil)
+            .map(wirknetz_kern::TeilKnoten::baustein_id)
+    }
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    let id = match ebene {
+        None => baustein_von(modell, teil)?,
+        Some(b) => {
+            let bs = modell.baustein(modell.baustein_id(b)?)?;
+            baustein_von(bs.beschreibung(), teil)?
+        }
+    };
+    let netz = modell.baustein(id)?.beschreibung();
+    let g = netz.groesse(netz.groesse_id(innen)?)?;
+    Some(Groessenangaben {
+        name: g.name().to_owned(),
+        einheit: g.einheit().to_owned(),
+        art: match g.art() {
+            Some(wirknetz_kern::Art::Waehlbar) => Art::Waehlbar,
+            Some(wirknetz_kern::Art::Abzudecken) => Art::Abzudecken,
+            Some(wirknetz_kern::Art::Unsicher) => Art::Unsicher,
+            None => Art::Folgt,
+        },
+        bereich: g
+            .bereich()
+            .map(|b| format!("{}..{}", b.untere(), b.obere()))
+            .unwrap_or_default(),
+        beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
+        anschluss: false,
+    })
+}
+
+/// Vorgabe für den Namen eines Teils: der Baustein mit kleinem Anfang (`Stufe` gibt
+/// `stufe`, dann `stufe2`, …).
+fn teilname_aus(baustein: &str) -> String {
+    let mut z = baustein.trim().chars();
+    z.next().map_or_else(
+        || "teil".to_owned(),
+        |c| c.to_lowercase().chain(z).collect(),
+    )
+}
+
+/// „a“, „a und b“, „a, b und c“.
+fn aufzaehlung(namen: &[&str]) -> String {
+    match namen {
+        [] => String::new(),
+        [a] => (*a).to_owned(),
+        [kopf @ .., letzter] => format!("{} und {letzter}", kopf.join(", ")),
+    }
+}
+
+/// Namen der Blöcke auf der Ebene, die die Größe `name` benutzen.
+/// Die Formen des Bilds als Formen des Kerns; Fehler als Satz.
+fn symbolformen(formen: &[protokoll::Symbolform]) -> Result<Vec<Form>, String> {
+    use protokoll::Symbolform as P;
+    let punkt = |(x, y): (i32, i32)| {
+        Feldpunkt::neu(x, y).ok_or_else(|| format!("Der Punkt {x}, {y} liegt außerhalb des Felds"))
+    };
+    let mass = |m: i32| {
+        Feldmass::neu(m).ok_or_else(|| format!("Das Maß {m} liegt nicht zwischen 1 und 200"))
+    };
+    formen
+        .iter()
+        .map(|f| {
+            Ok(match f {
+                P::Rechteck { von, bis, gefuellt } => Form::Rechteck {
+                    von: punkt(*von)?,
+                    bis: punkt(*bis)?,
+                    gefuellt: *gefuellt,
+                },
+                P::Ellipse {
+                    mitte,
+                    rx,
+                    ry,
+                    gefuellt,
+                } => Form::Ellipse {
+                    mitte: punkt(*mitte)?,
+                    rx: mass(*rx)?,
+                    ry: mass(*ry)?,
+                    gefuellt: *gefuellt,
+                },
+                P::Linie { punkte } => Form::Linie {
+                    punkte: Punkte::aus(
+                        punkte.iter().map(|p| punkt(*p)).collect::<Result<_, _>>()?,
+                    )
+                    .ok_or("Eine Linie braucht zwei Punkte")?,
+                },
+                P::Vieleck { punkte, gefuellt } => Form::Vieleck {
+                    punkte: Punkte::aus(
+                        punkte.iter().map(|p| punkt(*p)).collect::<Result<_, _>>()?,
+                    )
+                    .ok_or("Ein Vieleck braucht drei Punkte")?,
+                    gefuellt: *gefuellt,
+                },
+                P::Text {
+                    mitte,
+                    hoehe,
+                    inhalt,
+                    ..
+                } => Form::Text {
+                    mitte: punkt(*mitte)?,
+                    hoehe: mass(*hoehe)?,
+                    inhalt: Symboltext::lies(inhalt).map_err(|f| f.to_string())?,
+                },
+            })
+        })
+        .collect()
+}
+
+/// Das Angebot „x entfernen“, wenn die Größe `name` der Ebene nach einem Befehl nichts mehr
+/// nennt: Ohne sie läse sich die Ebene ohne neuen Fehler.
+fn entfernen_angebot(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<Folgevorschlag> {
+    let p = q.finde(Elementart::Groesse, name, ebene)?;
+    if !groessen_nutzer(q, ebene, name).is_empty() {
+        return None;
+    }
+    let vorher = q.modell().fehler.len();
+    let mut ohne = q.clone();
+    ohne.entferne(p).ok()?;
+    (ohne.modell().fehler.len() <= vorher).then(|| Folgevorschlag {
+        text: format!("{name} entfernen"),
+        befehl: Befehl::Entfernen(vec![format!("groesse:{name}")]),
+    })
+}
+
+fn groessen_nutzer(q: &Quelltext, ebene: Option<&str>, name: &str) -> Vec<String> {
+    fn in_netz<E: wirknetz_kern::Ebene>(
+        netz: &wirknetz_kern::Modell<E>,
+        name: &str,
+    ) -> Vec<String> {
+        let Some(id) = netz.groesse_id(name) else {
+            return Vec::new();
+        };
+        netz.bloecke()
+            .iter()
+            .filter(|(_, b)| b.ports().contains(&id))
+            .map(|(_, b)| b.name().to_owned())
+            .collect()
+    }
+    let gelesen = q.modell();
+    let Some(modell) = gelesen.modell.as_ref() else {
+        return Vec::new();
+    };
+    match ebene {
+        None => in_netz(modell, name),
+        Some(b) => modell
+            .baustein_id(b)
+            .and_then(|id| modell.baustein(id))
+            .map(|bs| in_netz(bs.beschreibung(), name))
+            .unwrap_or_default(),
+    }
+}
+
+/// Namen der Größen, die der Block `name` auf der Ebene benutzt.
+fn block_groessen(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<Vec<String>> {
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    match ebene {
+        None => {
+            let blk = modell.block(modell.block_id(name)?)?;
+            blk.ports()
+                .into_iter()
+                .map(|id| modell.groesse(id).map(|g| g.name().to_owned()))
+                .collect()
+        }
+        Some(b) => {
+            let baustein = modell.baustein(modell.baustein_id(b)?)?;
+            let netz = baustein.beschreibung();
+            let blk = netz.block(netz.block_id(name)?)?;
+            blk.ports()
+                .into_iter()
+                .map(|id| netz.groesse(id).map(|g| g.name().to_owned()))
+                .collect()
+        }
+    }
+}
+
+/// Beschreibung der Größe `name` auf der Ebene, falls angegeben.
+fn alte_beschreibung(q: &Quelltext, ebene: Option<&str>, name: &str) -> Option<String> {
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    let b = match ebene {
+        None => modell.groesse(modell.groesse_id(name)?)?.beschreibung(),
+        Some(b) => {
+            let baustein = modell.baustein(modell.baustein_id(b)?)?;
+            let netz = baustein.beschreibung();
+            netz.groesse(netz.groesse_id(name)?)?.beschreibung()
+        }
+    };
+    b.map(str::to_owned)
+}
+
+fn alte_wertemenge(
+    q: &Quelltext,
+    ebene: Option<&str>,
+    name: &str,
+) -> Option<wirknetz_kern::Wertemenge> {
+    let gelesen = q.modell();
+    let modell = gelesen.modell.as_ref()?;
+    match ebene {
+        None => {
+            let id = modell.groesse_id(name)?;
+            Some(modell.groesse(id)?.wertemenge().clone())
+        }
+        Some(b) => {
+            let baustein = modell.baustein(modell.baustein_id(b)?)?;
+            let netz = baustein.beschreibung();
+            let id = netz.groesse_id(name)?;
+            Some(netz.groesse(id)?.wertemenge().clone())
+        }
+    }
+}
+
+/// Wo der Name der Zeile `zeile` im Katalog oder in der Auswahl auf Platz `p` steht.
+fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
+    let text = q.stueck(p)?.text();
+    let erste = erste_zeile(q, p);
+    // M25: Im Text steht der Name, wo nötig, in Anführungszeichen; der Ort zeigt dann auf
+    // das erste Zeichen dahinter.
+    let geschrieben = wirknetz_kern::zeilenname::geschrieben(zeile);
+    let zeile = geschrieben.as_ref();
+    let versatz = usize::from(zeile.starts_with('"'));
+    for (i, z) in text.lines().enumerate() {
+        if i == 0 {
+            // Einfache Auswahl: `auswahl W: A, B, C` in einer Zeile.
+            let Some(doppel) = z.find(':') else {
+                continue;
+            };
+            let mut ab = doppel + 1;
+            for teil in kommateile(z.get(doppel + 1..)?) {
+                let lead = teil.len() - teil.trim_start().len();
+                let wort = teil.split('#').next().unwrap_or_default().trim();
+                if wort == zeile {
+                    let byte = ab + lead;
+                    return Some(Textort {
+                        zeile: erste,
+                        spalte: z.get(..byte)?.chars().count() + 1 + versatz,
+                    });
+                }
+                ab += teil.len() + 1;
+            }
+            continue;
+        }
+        let ohne = z.trim_start();
+        if let Some(rest) = ohne.strip_prefix(zeile)
+            && rest.trim_start().starts_with(':')
+        {
+            let byte = z.len() - ohne.len();
+            return Some(Textort {
+                zeile: erste + i,
+                spalte: z.get(..byte)?.chars().count() + 1 + versatz,
+            });
+        }
+    }
+    None
+}
+
+/// Teilt an Kommas außerhalb von Anführungszeichen (`A, "M10x1,5", B`).
+fn kommateile(text: &str) -> Vec<&str> {
+    let mut teile = Vec::new();
+    let mut in_zeichen = false;
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '"' => in_zeichen = !in_zeichen,
+            ',' if !in_zeichen => {
+                teile.push(text.get(start..i).unwrap_or_default());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    teile.push(text.get(start..).unwrap_or_default());
+    teile
+}
+
+/// Was das Entfernen einer Zeile nach sich zieht, als Sätze.
+fn verlust_satz(v: &wirknetz_kern::quelltext::Zeilenverlust) -> String {
+    use wirknetz_kern::quelltext::Wahlort;
+    let mut punkte = Vec::new();
+    let mut fragen = Vec::new();
+    for w in &v.wahlen {
+        match &w.ort {
+            Wahlort::Punkt(n) => punkte.push(n.clone()),
+            Wahlort::Frage(n) | Wahlort::Block(n) => fragen.push(n.clone()),
+        }
+    }
+    punkte.dedup();
+    fragen.dedup();
+    let mut saetze = Vec::new();
+    match punkte.len() {
+        0 => {}
+        1 => saetze.push(format!("Punkt {} verliert seine Wahl.", punkte.join(""))),
+        _ => saetze.push(format!(
+            "Die Punkte {} verlieren ihre Wahl.",
+            punkte.join(", ")
+        )),
+    }
+    if !fragen.is_empty() {
+        saetze.push(format!(
+            "Gespeicherte Frage {} nennt die Zeile weiter (das Lesen weist darauf hin).",
+            fragen.join(", ")
+        ));
+    }
+    if !v.tabellen.is_empty() {
+        saetze.push(format!(
+            "Stufentabelle {} verliert ihre Spalte.",
+            v.tabellen.join(", ")
+        ));
+    }
+    saetze.join(" ")
+}
+
+/// Ein Katalog oder eine Auswahl bearbeiten (Scheibe 5, Teil B).
+#[expect(clippy::too_many_lines, reason = "ein Abschnitt je Änderung")]
+fn katalog_aendern(
+    q: &mut Quelltext,
+    texte: &BTreeMap<&DateiPfad, &str>,
+    datei: &DateiPfad,
+    text: &str,
+    ebene: Option<&str>,
+    a: &protokoll::Katalogaenderung,
+) -> Result<Ausgefuehrt, Befehlsergebnis> {
+    use protokoll::Katalogaenderung as K;
+    use wirknetz_kern::quelltext::Zeilenort;
+    let komma = |w: &str| w.trim().replace(',', ".");
+    let mut hinweis = String::new();
+    let mut waehle = None;
+    match a {
+        K::Zelle {
+            katalog,
+            zeile,
+            spalte,
+            wert,
+        } => {
+            q.setze_katalogzelle(ebene, katalog, zeile, spalte, &komma(wert))
+                .map_err(|f| aus_kern(&f))?;
+        }
+        K::ZeileAnlegen {
+            katalog,
+            name,
+            werte,
+            nach,
+        } => {
+            let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
+            let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
+            let ort = nach.as_deref().map_or(Zeilenort::AmEnde, Zeilenort::Nach);
+            let wunsch = name.trim();
+            zeilenname_pruefen(wunsch)?;
+            let kandidaten: Vec<String> = if wunsch.is_empty() {
+                std::iter::once("Neu".to_owned())
+                    .chain((2..1000).map(|i| format!("Neu{i}")))
+                    .collect()
+            } else {
+                vec![wunsch.to_owned()]
+            };
+            let mut ergebnis = None;
+            for k in &kandidaten {
+                match q.fuege_katalogzeile_ein(ebene, katalog, k, &werte, ort, None) {
+                    Ok(z) => {
+                        ergebnis = Some((k.clone(), z));
+                        break;
+                    }
+                    Err(Aenderungsfehler::ZeileVergeben { .. }) if wunsch.is_empty() => {}
+                    Err(f) => return Err(aus_kern(&f)),
+                }
+            }
+            let (neu, z) = ergebnis.ok_or_else(|| abgelehnt("Kein freier Zeilenname"))?;
+            if !z.tabellen.is_empty() {
+                hinweis = format!(
+                    "Stufentabelle {} hat für {neu} die Werte der Zeile davor bekommen; bitte prüfen.",
+                    z.tabellen.join(", ")
+                );
+            }
+            // K6: Eine Zeile mit Vorgabenamen öffnet gleich ihr Umbenennen.
+            if wunsch.is_empty() {
+                waehle = Some(format!("katalogzeile:{katalog}:{neu}"));
+            }
+        }
+        K::ZeileEntfernen { katalog, zeile } => {
+            let v = q
+                .entferne_katalogzeile(ebene, katalog, zeile)
+                .map_err(|f| aus_kern(&f))?;
+            hinweis = verlust_satz(&v);
+        }
+        K::ZeileUmbenennen {
+            katalog,
+            zeile,
+            neu,
+        } => {
+            zeilenname_pruefen(neu.trim())?;
+            let p = q
+                .finde(Elementart::Katalog, katalog, ebene)
+                .or_else(|| q.finde(Elementart::Auswahl, katalog, ebene))
+                .ok_or_else(|| abgelehnt(format!("Den Katalog „{katalog}“ finde ich nicht")))?;
+            let ort = zeilen_textort(q, p, zeile)
+                .ok_or_else(|| abgelehnt(format!("Die Zeile „{zeile}“ finde ich nicht")))?;
+            let wurzel = Ordnerquelle { ordner: "", texte };
+            let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
+            let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
+                return Err(abgelehnt(format!("Die Zeile „{zeile}“ finde ich nicht")));
+            };
+            let alle: BTreeMap<String, String> = texte
+                .iter()
+                .map(|(p, t)| (p.als_str().to_owned(), (*t).to_owned()))
+                .collect();
+            let umbenannt = wirknetz_kern::umbenennen::benenne_um(&alle, &auskunft.ziel, neu)
+                .map_err(|f| abgelehnt(f.to_string().trim_end_matches([';', ' ']).to_owned()))?;
+            let mut neue = Vec::new();
+            for d in umbenannt.dateien {
+                let pfad = DateiPfad::neu(&d.pfad).map_err(|f| abgelehnt(f.to_string()))?;
+                neue.push((pfad, d.text));
+            }
+            // A5: Danach steht der Fokus in der ersten Zelle der Zeile.
+            return Ok(Ausgefuehrt {
+                texte: neue,
+                waehle: Some(format!("katalogzelle:{katalog}:{}", neu.trim())),
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            });
+        }
+        K::SpalteAnlegen {
+            katalog,
+            groesse,
+            werte,
+        } => {
+            let werte: Vec<String> = werte.iter().map(|w| komma(w)).collect();
+            let werte: Vec<&str> = werte.iter().map(String::as_str).collect();
+            // K4: Setzen Punkte die Größe schon, oder ist sie abzudecken, sagt es der Hinweis.
+            let punkte = punkte_mit_wert(q, groesse);
+            let abzudecken = q.modell().modell.is_some_and(|m| {
+                m.groesse_id(groesse)
+                    .and_then(|g| m.groesse(g))
+                    .is_some_and(|g| g.art() == Some(wirknetz_kern::Art::Abzudecken))
+            });
+            q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
+                .map_err(|f| aus_kern(&f))?;
+            if abzudecken {
+                hinweis = format!(
+                    "{groesse} ist abzudecken, eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
+                );
+            } else if !punkte.is_empty() {
+                hinweis = format!(
+                    "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
+                    if punkte.len() == 1 {
+                        "der Punkt"
+                    } else {
+                        "die Punkte"
+                    },
+                    liste_und(&punkte)
+                );
+            }
+        }
+        K::SpalteEntfernen { katalog, groesse } => {
+            // Die Rückfrage nennt die Blöcke, die die Größe brauchen (K3): danach bestimmt der
+            // Katalog sie nicht mehr.
+            let nutzer = nutzer_der_groesse(q, groesse);
+            q.entferne_katalogspalte(ebene, katalog, groesse)
+                .map_err(|f| aus_kern(&f))?;
+            if !nutzer.is_empty() {
+                hinweis = format!(
+                    "{groesse} steht in {}; danach bestimmt der Katalog sie nicht mehr.",
+                    liste_und(&nutzer)
+                );
+            }
+        }
+        K::Neu { name, spalten } => {
+            let wunsch = if name.trim().is_empty() {
+                if spalten.is_empty() {
+                    "Auswahl"
+                } else {
+                    "Katalog"
+                }
+            } else {
+                name.trim()
+            };
+            let art = if spalten.is_empty() {
+                Elementart::Auswahl
+            } else {
+                Elementart::Katalog
+            };
+            let name = q
+                .freier_name(ebene, art, wunsch)
+                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+            let entwurf = if spalten.is_empty() {
+                Entwurf::Auswahl {
+                    name: name.clone(),
+                    zeilen: vec!["A".to_owned(), "B".to_owned()],
+                }
+            } else {
+                Entwurf::Katalog {
+                    name: name.clone(),
+                    spalten: spalten.clone(),
+                    zeilen: vec![("Z1".to_owned(), vec!["1".to_owned(); spalten.len()])],
+                }
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, None)
+                .map_err(|f| aus_kern(&f))?;
+            waehle = Some(format!("auswahl:{name}"));
+        }
+    }
+    Ok(Ausgefuehrt {
+        texte: vec![(datei.clone(), q.schreibe())],
+        waehle,
+        hinweis,
+        angebote: Vec::new(),
+        name: None,
+    })
+}

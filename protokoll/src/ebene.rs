@@ -36,6 +36,10 @@ pub struct EbenenAnfrage {
     /// Eine Frage an das Modell der Datei: Dann nennt die Antwort je Element Rolle und Wert,
     /// für jede Verwendung getrennt. Die Lage ändert sich dadurch nicht.
     pub frage: Option<Frage>,
+    /// Mit Fenster: das Fenster um dieses Element legen (Schreibweise wie in der Adresse,
+    /// `art:name`, etwa `groesse:f_80`), Größe des Fensters wie angefragt.
+    #[serde(default)]
+    pub um: Option<String>,
 }
 
 /// Erste und letzte Zeile eines Elements in seiner Datei, ab 1.
@@ -84,6 +88,33 @@ pub struct Ebenenkopf {
     pub alle_verwendungen: Vec<Verwendung>,
     /// Teile anderer Bausteine, die diesen einsetzen.
     pub eingesetzt_in: Vec<Einsatz>,
+    /// Nur für die oberste Ebene: die Bausteine, die in dieser Datei stehen (eine
+    /// Bibliotheksdatei hat oft nur sie).
+    #[serde(default)]
+    pub bausteine: Vec<BausteinName>,
+    /// Bausteine, die sich auf dieser Ebene als Teil einsetzen lassen: alle, die das Modell
+    /// der Datei kennt (auch aus genutzten Dateien), ohne die Ebene selbst und ohne die,
+    /// die sie verwenden.
+    #[serde(default)]
+    pub einsetzbar: Vec<Bausteinwahl>,
+    /// In der Ebene eines Bausteins: sein Symbol (leer ohne Abschnitt `symbol`) und die
+    /// Namen seiner Anschlüsse, zum Zeichnen des Symbols.
+    #[serde(default)]
+    pub symbol: Option<Symbolbild>,
+    /// Die Anschlüsse des Bausteins (nur in seiner Ebene).
+    #[serde(default)]
+    pub anschluesse: Vec<String>,
+}
+
+/// Ein Baustein zum Einsetzen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bausteinwahl {
+    /// Name.
+    pub name: BausteinName,
+    /// Seine Anschlüsse in der Reihenfolge des Texts.
+    pub anschluesse: Vec<String>,
+    /// Die Datei, in der er steht, wenn es nicht die Datei der Ebene ist.
+    pub aus: Option<DateiPfad>,
 }
 
 /// Ein Element der Ebene.
@@ -107,7 +138,237 @@ pub enum Ebenenelement {
         verwendungen: usize,
         /// Die übergebenen Größen.
         gleichgesetzt: Vec<Gleichsetzung>,
+        /// Größen des Teils (voller Name, etwa `links.p`), die Blöcke dieser Ebene
+        /// verwenden, ohne dass sie übergeben sind.
+        #[serde(default)]
+        aussen_benutzt: Vec<crate::GroesseName>,
+        /// Die Plätze am Rand: erst die Anschlüsse des Bausteins in der Reihenfolge des
+        /// Texts, dann die übrigen Größen, die von außen benutzt werden (gestrichelt).
+        /// Wo sie sitzen, sagt [`anschlussplatz`].
+        #[serde(default)]
+        anschluesse: Vec<Teilanschluss>,
+        /// Das Symbol seines Bausteins; `None` ohne Abschnitt `symbol` (dann ein Kasten).
+        #[serde(default)]
+        symbol: Option<Symbolbild>,
+        /// Nachweise im Baustein, auch in seinen Teilen: Das Bild zeigt sie als Marke am
+        /// Teil, damit keiner übersehen wird.
+        #[serde(default)]
+        nachweise: usize,
     },
+}
+
+/// Das Symbol eines Bausteins (Abschnitt `symbol`): Formen im Feld −100..100 (y nach
+/// unten), in Zeichenreihenfolge (die letzte liegt vorn), und die Plätze der Anschlüsse.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Symbolbild {
+    /// Die Formen.
+    pub formen: Vec<Symbolform>,
+    /// Anschluss (Name der Größe im Baustein) und sein Platz im Feld.
+    pub plaetze: Vec<(String, (i32, i32))>,
+}
+
+/// Eine Form im Symbol, Koordinaten im Feld.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Symbolform {
+    /// Zwei gegenüberliegende Ecken.
+    Rechteck {
+        /// Eine Ecke.
+        von: (i32, i32),
+        /// Die gegenüberliegende.
+        bis: (i32, i32),
+        /// Gefüllt.
+        gefuellt: bool,
+    },
+    /// Mitte und Halbachsen.
+    Ellipse {
+        /// Mitte.
+        mitte: (i32, i32),
+        /// Halbachse nach rechts.
+        rx: i32,
+        /// Halbachse nach unten.
+        ry: i32,
+        /// Gefüllt.
+        gefuellt: bool,
+    },
+    /// Ein Linienzug (mindestens zwei Punkte).
+    Linie {
+        /// Seine Punkte.
+        punkte: Vec<(i32, i32)>,
+    },
+    /// Ein geschlossenes Vieleck (mindestens drei Punkte).
+    Vieleck {
+        /// Seine Ecken.
+        punkte: Vec<(i32, i32)>,
+        /// Gefüllt.
+        gefuellt: bool,
+    },
+    /// Ein Text um seine Mitte.
+    Text {
+        /// Mitte.
+        mitte: (i32, i32),
+        /// Schrifthöhe im Feld.
+        hoehe: i32,
+        /// Der Inhalt, wie er im Text steht (mit `{name}`, `{baustein}`, `{x}`).
+        inhalt: String,
+        /// Der Inhalt in Stücken.
+        stuecke: Vec<Symboltextstueck>,
+    },
+}
+
+/// Ein Stück eines Texts im Symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Symboltextstueck {
+    /// Fester Text.
+    Fest(String),
+    /// Der Name des Teils.
+    Name,
+    /// Der Name des Bausteins.
+    Baustein,
+    /// Eine Größe des Bausteins (ohne Frage ihr Formelzeichen).
+    Groesse(String),
+}
+
+/// Seitenlänge des Kastens eines Teils mit Symbol (das Feld −100..100 füllt ihn).
+pub const SYMBOL_KASTEN: f64 = 120.0;
+
+/// Ein Punkt des Felds im Kasten eines Teils mit Symbol.
+#[must_use]
+pub fn symbolpunkt(kasten: &Kasten, (x, y): (i32, i32)) -> (f64, f64) {
+    (
+        kasten.x + (f64::from(x) + 100.0) / 200.0 * kasten.breite,
+        kasten.y + (f64::from(y) + 100.0) / 200.0 * kasten.hoehe,
+    )
+}
+
+/// Ein Platz am Rand eines Teils.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Teilanschluss {
+    /// Name der Größe im Baustein.
+    pub name: String,
+    /// Ihre Beschreibung, leer ohne.
+    pub beschreibung: String,
+    /// Ihre Einheit.
+    pub einheit: String,
+    /// Ein Anschluss des Bausteins; sonst eine andere Größe, die von außen benutzt wird
+    /// (gestrichelt).
+    pub anschluss: bool,
+    /// Die Größe der Ebene, der sie übergeben ist.
+    pub aussen: Option<crate::GroesseName>,
+    /// Ihr Platz im Symbol des Bausteins (Feld −100..100), wenn es einen nennt.
+    #[serde(default)]
+    pub symbolort: Option<(i32, i32)>,
+}
+
+/// Höhe des Kopfs eines Teils (Name und Baustein) über den Plätzen seiner Anschlüsse.
+pub const TEIL_KOPF: f64 = 40.0;
+/// Abstand der Plätze am Rand eines Teils.
+pub const TEIL_ANSCHLUSS: f64 = 18.0;
+
+/// Reihen der Plätze eines Teils mit `anzahl` Plätzen (links und rechts je eine Spalte).
+#[must_use]
+pub fn anschlussreihen(anzahl: usize) -> usize {
+    anzahl.div_ceil(2)
+}
+
+/// Mitte des Platzes `nr` von `anzahl` am Rand des Teils im Kasten `kasten`, und ob er links
+/// sitzt: die erste Hälfte links von oben nach unten, die zweite rechts.
+#[must_use]
+pub fn anschlussplatz(kasten: &Kasten, nr: usize, anzahl: usize) -> (f64, f64, bool) {
+    let reihen = anschlussreihen(anzahl);
+    let links = nr < reihen;
+    let reihe = if links { nr } else { nr - reihen };
+    let y = kasten.y
+        + TEIL_KOPF
+        + (f64::from(u32::try_from(reihe).unwrap_or(0)) + 0.5) * TEIL_ANSCHLUSS;
+    let x = if links {
+        kasten.x
+    } else {
+        kasten.x + kasten.breite
+    };
+    (x, y, links)
+}
+
+/// Mitten der Plätze eines Teils im Kasten `kasten`, und ob sie links sitzen. `ziele` nennt
+/// je Platz die Mitte der Größe, der er übergeben ist: Ein Platz sitzt auf der Seite seines
+/// Ziels (höchstens so viele je Seite, wie der Kasten Reihen fasst, mindestens
+/// [`anschlussreihen`]; was nicht passt, wechselt die Seite) und
+/// innerhalb der Seite in der Reihenfolge der Ziele von oben nach unten, damit sich Linien
+/// nicht kreuzen. Plätze ohne Ziel behalten ihre Seite aus [`anschlussplatz`].
+#[must_use]
+pub fn anschlussplaetze(kasten: &Kasten, ziele: &[Option<(f64, f64)>]) -> Vec<(f64, f64, bool)> {
+    /// Ein Platz auf dem Weg zu seiner Seite.
+    struct Platz {
+        nr: usize,
+        links: bool,
+        /// Sortierschlüssel in der Seite: y des Ziels, sonst des Platzes von heute.
+        y: f64,
+        /// x des Ziels, sonst die Mitte des Teils.
+        x: f64,
+    }
+    let n = ziele.len();
+    // So viele Reihen, wie der Kasten fasst, mindestens die halbe Zahl der Plätze.
+    let fasst = ((kasten.hoehe - TEIL_KOPF - 6.0) / TEIL_ANSCHLUSS).floor();
+    let fasst = if fasst.is_finite() && fasst > 0.0 {
+        format!("{fasst:.0}").parse::<usize>().unwrap_or(0)
+    } else {
+        0
+    };
+    let reihen = anschlussreihen(n).max(fasst.min(n));
+    let mitte = kasten.x + kasten.breite / 2.0;
+    let wunsch: Vec<Platz> = ziele
+        .iter()
+        .enumerate()
+        .map(|(nr, z)| {
+            let (_, y, links) = anschlussplatz(kasten, nr, n);
+            match z {
+                Some((zx, zy)) => Platz {
+                    nr,
+                    links: *zx < mitte,
+                    y: *zy,
+                    x: *zx,
+                },
+                None => Platz {
+                    nr,
+                    links,
+                    y,
+                    x: mitte,
+                },
+            }
+        })
+        .collect();
+    let (mut links, mut rechts): (Vec<Platz>, Vec<Platz>) =
+        wunsch.into_iter().partition(|p| p.links);
+    // Zu viele auf einer Seite: die mit dem fernsten Ziel wechseln.
+    links.sort_by(|a, b| a.x.total_cmp(&b.x));
+    while links.len() > reihen {
+        if let Some(p) = links.pop() {
+            rechts.push(p);
+        }
+    }
+    rechts.sort_by(|a, b| b.x.total_cmp(&a.x));
+    while rechts.len() > reihen {
+        if let Some(p) = rechts.pop() {
+            links.push(p);
+        }
+    }
+    let mut plaetze = vec![(0.0, 0.0, true); n];
+    for (seite, mut liste) in [(true, links), (false, rechts)] {
+        liste.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.nr.cmp(&b.nr)));
+        for (reihe, p) in liste.iter().enumerate() {
+            let y = kasten.y
+                + TEIL_KOPF
+                + (f64::from(u32::try_from(reihe).unwrap_or(0)) + 0.5) * TEIL_ANSCHLUSS;
+            let x = if seite {
+                kasten.x
+            } else {
+                kasten.x + kasten.breite
+            };
+            if let Some(ziel) = plaetze.get_mut(p.nr) {
+                *ziel = (x, y, seite);
+            }
+        }
+    }
+    plaetze
 }
 
 /// Ein Element mit seinem Platz.
@@ -119,6 +380,13 @@ pub struct Ebenenknoten {
     pub kasten: Kasten,
     /// Zeilen des Elements in der Datei der Ebene.
     pub zeilen: Zeilen,
+    /// Ob der Text seinen Ort nennt (Abschnitt `bild`); sonst hat der Dienst angeordnet.
+    #[serde(default)]
+    pub fest: bool,
+    /// Bei einem Teil: die Plätze seiner Anschlüsse in der Reihenfolge von
+    /// [`Ebenenelement::Teil`]`::anschluesse`, jeder auf der Seite, zu der seine Linie führt.
+    #[serde(default)]
+    pub plaetze: Vec<Platzlage>,
 }
 
 /// Art einer Verbindung.
@@ -137,10 +405,67 @@ pub enum Verbindungsart {
         /// Name im Baustein.
         innen: String,
     },
+    /// Ein Block verwendet die Größe `innen` eines Teils über ihren Pfad (`a` Block, `b`
+    /// Teil); die Linie endet an ihrem Platz.
+    Teilgroesse {
+        /// Name im Baustein.
+        innen: String,
+    },
+}
+
+/// Die Enden einer Verbindung `art` von `a` nach `b`, die an einem Platz am Rand eines
+/// Teils liegen (je Element mit seinen Plätzen): die Übergabe am Teil `a` (und am Teil `b`,
+/// wenn sie einen Pfad in dieses nennt, `n = s1.n`), die Teilgröße am Teil `b`.
+#[must_use]
+pub fn platzenden(
+    a: (&Ebenenelement, &[Platzlage]),
+    b: (&Ebenenelement, &[Platzlage]),
+    art: &Verbindungsart,
+) -> (Option<Platzlage>, Option<Platzlage>) {
+    let ende = |(e, plaetze): (&Ebenenelement, &[Platzlage]), innen: &str| match e {
+        Ebenenelement::Teil { anschluesse, .. } => anschluesse
+            .iter()
+            .position(|p| p.name == innen)
+            .and_then(|nr| plaetze.get(nr).copied()),
+        _ => None,
+    };
+    match art {
+        Verbindungsart::Uebergabe { innen } => {
+            let aussen = match a.0 {
+                Ebenenelement::Teil { anschluesse, .. } => anschluesse
+                    .iter()
+                    .find(|p| &p.name == innen)
+                    .and_then(|p| p.aussen.clone()),
+                _ => None,
+            };
+            let am_b = match (b.0, aussen) {
+                (Ebenenelement::Teil { name, .. }, Some(g)) => g
+                    .als_str()
+                    .strip_prefix(name.als_str())
+                    .and_then(|r| r.strip_prefix(crate::PFAD_TRENNER))
+                    .and_then(|x| ende(b, x)),
+                _ => None,
+            };
+            (ende(a, innen), am_b)
+        }
+        Verbindungsart::Teilgroesse { innen } => (None, ende(b, innen)),
+        _ => (None, None),
+    }
+}
+
+/// Ein Platz am Rand eines Teils im Bild: Mitte und Seite.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Platzlage {
+    /// Waagrecht.
+    pub x: f64,
+    /// Senkrecht.
+    pub y: f64,
+    /// Am linken Rand (sonst am rechten).
+    pub links: bool,
 }
 
 /// Zwischenpunkt einer Verbindung, die um fremde Kästen herumführt.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Wegpunkt {
     /// Waagrecht.
     pub x: f64,
@@ -178,6 +503,14 @@ pub struct Ebenenlage {
     pub stummel: Vec<Stummel>,
     /// Elemente außerhalb des Fensters.
     pub ausserhalb: usize,
+    /// Das Fenster, das der Dienst benutzt hat (um [`EbenenAnfrage::um`] gelegt); ohne
+    /// Fenster `None`.
+    #[serde(default)]
+    pub fenster: Option<Kasten>,
+    /// Wo der Ursprung der Orte im Text (Abschnitt `bild`) in der Lage liegt: Ein Ort
+    /// `(x, y)` im Text ist die Mitte `(x + ursprung.x, y + ursprung.y)` in der Lage.
+    #[serde(default)]
+    pub ursprung: Wegpunkt,
 }
 
 /// Eine Verbindung aus dem Fenster hinaus: das Element drinnen und der Kasten des
@@ -220,6 +553,20 @@ pub enum Elementwert {
     Nachweis {
         /// Erfüllt oder verletzt.
         zustand: Option<Zustand>,
+        /// Auslastung `links / rechts`, wenn bewertet und ohne Größe mit Vorzeichen; für
+        /// den Balken am Nachweis im Bild.
+        #[serde(default)]
+        auslastung: Option<f64>,
+    },
+    /// Weder bekannt noch gesucht noch Nachweis, aber im Ausschnitt der Frage: eine Größe,
+    /// die auf dem Weg zur Antwort mitgerechnet wird, oder ein Block, den die Antwort
+    /// braucht. Was keinen Wert hat, liegt außerhalb des Ausschnitts.
+    ImAusschnitt,
+    /// Wie [`Elementwert::ImAusschnitt`], mit dem Wert, den die Größe beim Lösen bekam: ein
+    /// Zwischenergebnis auf dem Weg zur Antwort.
+    Zwischen {
+        /// Wert am Ort.
+        wert: f64,
     },
 }
 
@@ -230,6 +577,28 @@ pub struct Verwendungswerte {
     pub pfad: TeilPfad,
     /// Wert je Knoten, der in der Frage vorkommt.
     pub werte: Vec<(KnotenNr, Elementwert)>,
+    /// Werte der Größen in Teilen, die Blöcke dieser Ebene verwenden
+    /// ([`Ebenenelement::Teil`] `aussen_benutzt`), mit dem Namen wie auf dieser Ebene und
+    /// der Einheit.
+    #[serde(default)]
+    pub in_teilen: Vec<(crate::GroesseName, Elementwert, String)>,
+    /// Nachweise der Frage in Teilen dieser Ebene, je Teil zusammengefasst (Marke am Teil).
+    #[serde(default)]
+    pub nachweise_in_teilen: Vec<(TeilName, Teilnachweise)>,
+}
+
+/// Die Nachweise der Frage in einem Teil (in allen Tiefen), zusammengefasst für die Marke.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Teilnachweise {
+    /// Nachweise der Frage im Teil.
+    pub anzahl: usize,
+    /// Davon verletzt.
+    pub verletzt: usize,
+    /// Höchste Auslastung unter denen mit Auslastung (ohne Größe mit Vorzeichen).
+    pub hoechste: Option<f64>,
+    /// Name des Nachweises mit der höchsten Auslastung, im Teil (`Grenze`, `f.Grenze`).
+    #[serde(default)]
+    pub massgebend: String,
 }
 
 /// Das Bild einer Ebene.
@@ -244,6 +613,36 @@ pub struct Ebenenbild {
     pub inhalt: Ebeneninhalt,
     /// Mit Frage: Werte je Verwendung oder der Fehler der Frage.
     pub werte: Option<Result<Vec<Verwendungswerte>, FrageFehler>>,
+    /// Hinweise vom Bauen auf dieser Ebene und ihre Bilanz (Scheibe 5, Teil C).
+    #[serde(default)]
+    pub bau: Bauzustand,
+}
+
+/// Hinweise vom Bauen für eine Ebene und die Bilanz ihrer Freiheiten.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Bauzustand {
+    /// Größen der Ebene, die kein Block und kein Teil nennt (sie tragen eine Marke).
+    pub ohne_verwendung: Vec<String>,
+    /// Größen der Ebene, die nur ein Block nennt, mit diesem Block (ohne Marke).
+    pub in_einem_block: Vec<(String, String)>,
+    /// Größen der Ebene, die nur aus einem Katalog kommen, mit dem Katalog (B2).
+    #[serde(default)]
+    pub nur_aus_katalog: Vec<(String, String)>,
+    /// Die Bilanz: Größen, Gleichungen, Werte vorzugeben.
+    pub bilanz: Option<Bilanz>,
+}
+
+/// Bilanz der Freiheiten einer Ebene samt ihrer Teile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bilanz {
+    /// Größen.
+    pub groessen: usize,
+    /// Gleichungen.
+    pub gleichungen: usize,
+    /// Nachweise.
+    pub nachweise: usize,
+    /// Werte, die man vorgeben muss (Größen minus Gleichungen; negativ: mehr Gleichungen).
+    pub vorzugeben: isize,
 }
 
 /// Lage einer Ebene oder der Grund, warum keine kommt.
@@ -390,11 +789,54 @@ pub struct Dateiuebersicht {
     /// Die Größen der Datei (oberste Ebene und ihre Bausteine) mit Beschreibung, Einheit und
     /// Art, je Name einmal, für Hinweise beim Überfahren im Code.
     pub groessen: Vec<GroesseInfo>,
+    /// Die gespeicherten Fragen der Datei (nur ohne [`UebersichtAnfrage::unter`]).
+    #[serde(default)]
+    pub fragen: Vec<crate::GespeicherteFrage>,
 }
 
 #[cfg(test)]
 mod tests_beschriftung {
     use super::*;
+
+    #[test]
+    fn plaetze_auf_der_seite_ihres_ziels() {
+        let k = Kasten {
+            x: 0.0,
+            y: 0.0,
+            breite: 100.0,
+            hoehe: 100.0,
+        };
+        // Vier Plätze: zwei Ziele rechts (unten, oben), eines links, eines ohne Ziel.
+        let p = anschlussplaetze(
+            &k,
+            &[
+                Some((300.0, 90.0)),
+                Some((300.0, 10.0)),
+                Some((-200.0, 50.0)),
+                None,
+            ],
+        );
+        assert!(!p[0].2 && !p[1].2, "Ziele rechts: rechte Seite");
+        assert!(p[1].1 < p[0].1, "oberes Ziel, oberer Platz");
+        assert!(p[2].2, "Ziel links: linke Seite");
+        // Drei Ziele rechts, der Kasten fasst zwei Reihen: das nächste wechselt nach links.
+        let zwei = Kasten {
+            hoehe: TEIL_KOPF + 2.0 * TEIL_ANSCHLUSS + 6.0,
+            ..k
+        };
+        let p = anschlussplaetze(
+            &zwei,
+            &[Some((300.0, 0.0)), Some((120.0, 0.0)), Some((400.0, 0.0))],
+        );
+        assert_eq!(p.iter().filter(|x| x.2).count(), 1);
+        assert!(p[1].2, "das nächste Ziel wechselt die Seite");
+        // Fasst der Kasten drei Reihen, bleiben alle rechts.
+        let p = anschlussplaetze(
+            &k,
+            &[Some((300.0, 0.0)), Some((120.0, 0.0)), Some((400.0, 0.0))],
+        );
+        assert!(p.iter().all(|x| !x.2));
+    }
 
     #[test]
     fn was_breite_fuer_verlangt_passt_hinein() {
@@ -444,6 +886,7 @@ mod tests {
                 ebene,
                 fenster: Some(kasten),
                 frage: None,
+                um: None,
             });
         }
         let zeilen = Zeilen {
@@ -460,6 +903,7 @@ mod tests {
                 wertart: Wertart::Positiv,
                 herkunft: Herkunft::direkt("Q"),
                 menge: crate::Wertemenge::Stetig,
+                anschluss: false,
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -481,9 +925,38 @@ mod tests {
                     innen: "n".into(),
                     aussen: GroesseName::neu("n2"),
                 }],
+                aussen_benutzt: Vec::new(),
+                anschluesse: vec![Teilanschluss {
+                    name: "n".into(),
+                    beschreibung: String::new(),
+                    einheit: "1/s".into(),
+                    anschluss: true,
+                    aussen: Some(GroesseName::neu("n2")),
+                    symbolort: Some((-100, 0)),
+                }],
+                symbol: Some(Symbolbild {
+                    formen: vec![
+                        Symbolform::Ellipse {
+                            mitte: (0, 0),
+                            rx: 80,
+                            ry: 60,
+                            gefuellt: false,
+                        },
+                        Symbolform::Text {
+                            mitte: (0, 0),
+                            hoehe: 30,
+                            inhalt: "{name}".into(),
+                            stuecke: vec![Symboltextstueck::Name],
+                        },
+                    ],
+                    plaetze: vec![("n".into(), (-100, 0))],
+                }),
+                nachweise: 1,
             },
         ];
         let lage = Ebenenlage {
+            fenster: None,
+            ursprung: Wegpunkt { x: 3.0, y: -4.0 },
             breite: 10.0,
             hoehe: 20.0,
             knoten: elemente
@@ -492,6 +965,8 @@ mod tests {
                     element,
                     kasten,
                     zeilen,
+                    fest: true,
+                    plaetze: Vec::new(),
                 })
                 .collect(),
             verbindungen: [
@@ -529,14 +1004,34 @@ mod tests {
                 baustein: BausteinName::neu("Aussen"),
                 teil: TeilName::neu("i"),
             }],
+            bausteine: Vec::new(),
+            einsetzbar: Vec::new(),
+            symbol: None,
+            anschluesse: Vec::new(),
         };
         let werte = vec![Verwendungswerte {
             pfad: TeilPfad::neu("s1"),
             werte: vec![
                 (nr(0), Elementwert::Bekannt { wert: "3".into() }),
                 (nr(0), Elementwert::Gesucht { wert: Some(1.5) }),
-                (nr(1), Elementwert::Nachweis { zustand: None }),
+                (
+                    nr(1),
+                    Elementwert::Nachweis {
+                        zustand: None,
+                        auslastung: None,
+                    },
+                ),
             ],
+            in_teilen: Vec::new(),
+            nachweise_in_teilen: vec![(
+                TeilName::neu("s1"),
+                Teilnachweise {
+                    anzahl: 2,
+                    verletzt: 1,
+                    hoechste: Some(1.2),
+                    massgebend: "Grenze".into(),
+                },
+            )],
         }];
         for inhalt in [
             Ebeneninhalt::Lage(lage),
@@ -557,6 +1052,17 @@ mod tests {
                 kopf: kopf.clone(),
                 inhalt,
                 werte: Some(Ok(werte.clone())),
+                bau: crate::Bauzustand {
+                    ohne_verwendung: vec!["x".into()],
+                    in_einem_block: vec![("m".into(), "Masse".into())],
+                    nur_aus_katalog: vec![("d".into(), "Gewinde".into())],
+                    bilanz: Some(crate::Bilanz {
+                        groessen: 5,
+                        gleichungen: 3,
+                        nachweise: 1,
+                        vorzugeben: 2,
+                    }),
+                },
             });
         }
         for f in [
@@ -581,6 +1087,7 @@ mod tests {
             });
         }
         hin_und_zurueck(&Dateiuebersicht {
+            fragen: Vec::new(),
             bausteine: vec![BausteinEintrag {
                 name: BausteinName::neu("Stufe"),
                 zeilen: Zeilen {
@@ -604,7 +1111,62 @@ mod tests {
                 wertart: Wertart::Positiv,
                 herkunft: Herkunft::direkt("Q"),
                 menge: crate::Wertemenge::Stetig,
+                anschluss: false,
             }],
         });
     }
 }
+
+/// Anfrage des Finders (Strg+K): ein Suchtext an die Datei der Werkbank.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindAnfrage {
+    /// Die Datei, deren Modell (mit Bausteinen aus genutzten Dateien) durchsucht wird.
+    pub datei: DateiPfad,
+    /// Der Suchtext; leer: nichts.
+    pub text: String,
+}
+
+/// Vorschlag des leeren Finders aus dem Zustand der Frage: ein Treffer und warum er
+/// vorgeschlagen wird.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Findvorschlag {
+    /// Kurz, warum: etwa „fehlt für s“, „Nachweis lässt sich auswerten“.
+    pub grund: String,
+    /// Der Treffer.
+    pub fund: Fund,
+}
+
+/// Höchstens so viele Vorschläge des leeren Finders.
+pub const VORSCHLAEGE_HOECHSTENS: usize = 12;
+
+/// Ein Treffer des Finders.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Fund {
+    /// Ein Element einer Ebene.
+    Element {
+        /// Die Ebene: `None` die oberste des Modells, sonst ein Baustein.
+        ebene: Option<BausteinName>,
+        /// Das Element mit seinen Angaben.
+        element: Box<Ebenenelement>,
+        /// Seine Zeilen in der Datei der Ebene.
+        zeilen: Zeilen,
+        /// In einem Baustein: die Verwendung, für die der Treffer steht (je Verwendung ein
+        /// Treffer, damit sich die Größe dort fragen lässt); sonst `None`.
+        ort: Option<TeilPfad>,
+    },
+    /// Ein Baustein, den die Datei sieht.
+    Baustein {
+        /// Sein Name.
+        name: BausteinName,
+        /// Seine Verwendungen im Modell.
+        verwendungen: usize,
+    },
+    /// Eine andere Datei des Ordners.
+    Datei {
+        /// Ihr Pfad.
+        pfad: DateiPfad,
+    },
+}
+
+/// Höchstzahl der Treffer des Finders.
+pub const FUNDE_HOECHSTENS: usize = 40;

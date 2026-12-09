@@ -148,7 +148,11 @@ fn adresse_fall(modell: &ModellName, abfrage: &ParamsMap, block: &str, auf: bool
     for b in offen {
         neu.insert(FALL_SCHLUESSEL, b);
     }
-    format!("/modell/{modell}{}", neu.to_query_string())
+    format!(
+        "{}{}",
+        crate::werkbank::modell_pfad(modell),
+        neu.to_query_string()
+    )
 }
 
 /// Der Abschnitt „Fälle“; nichts, wenn der Ausschnitt weder Fallblock noch Kennlinie hat.

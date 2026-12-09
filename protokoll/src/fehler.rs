@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::antwort::{Bereich, Liste};
+use crate::antwort::{Bereich, GroesseInfo, Liste};
 use crate::fall::Belegt;
 use crate::kennung::{
     BlockName, Blockkennung, FallName, GroesseName, ModellName, PunktName, ReiheName,
@@ -52,6 +52,19 @@ pub struct Betroffen {
     pub bloecke: Liste<Blockkennung>,
 }
 
+/// Was einer unbestimmten gesuchten Größe fehlt: Vorschläge, welche Größen als bekannt
+/// sie festlegen würden, der kleinste zuerst.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fehlt {
+    /// Die unbestimmte Größe.
+    pub gesucht: GroesseName,
+    /// Ihre Beschreibung, leer ohne.
+    #[serde(default)]
+    pub beschreibung: String,
+    /// Je Vorschlag die Größen, die zusammen bekannt sein müssten (mindestens eine).
+    pub vorschlaege: Vec<Vec<GroesseInfo>>,
+}
+
 /// Fehler einer Anfrage. Jede Variante trägt die betroffenen Kennungen und den deutschen
 /// Text aus dem Kern, damit die Oberfläche das Feld markieren kann.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +78,13 @@ pub enum FrageFehler {
     },
     /// Eine Kennung der Anfrage steht nicht im Modell.
     UnbekannteKennung(Kennung),
+    /// Eine bekannte Größe hat noch keinen Wert (leeres Feld).
+    WertFehlt {
+        /// Die Größe.
+        groesse: GroesseName,
+        /// Ihre Beschreibung, leer ohne.
+        beschreibung: String,
+    },
     /// Die Eingabe einer Größe ist keine lesbare Zahl.
     EingabeUnlesbar {
         /// Die Größe.
@@ -80,6 +100,10 @@ pub enum FrageFehler {
         betroffen: Betroffen,
         /// Meldung des Kerns.
         text: String,
+        /// Bei einer unbestimmten Frage: was jeder unbestimmten Größe fehlt, mit Vorschlägen
+        /// zum Aufnehmen; sonst leer.
+        #[serde(default)]
+        fehlt: Vec<Fehlt>,
     },
     /// Das Rechnen am Ort scheiterte.
     Rechnen {
@@ -211,6 +235,7 @@ impl FrageFehler {
         match self {
             Self::UnbekannteKennung(Kennung::Groesse(g))
             | Self::EingabeUnlesbar { groesse: g, .. }
+            | Self::WertFehlt { groesse: g, .. }
             | Self::EingabeIstFormel { groesse: g, .. }
             | Self::WertNichtPositiv { groesse: g, .. }
             | Self::AusserhalbKennlinie { groesse: g, .. }
@@ -271,6 +296,7 @@ impl FrageFehler {
             | Self::DiskretImAbgleich { .. }
             | Self::Zusatzblock { .. }
             | Self::EingabeUnlesbar { .. }
+            | Self::WertFehlt { .. }
             | Self::EingabeIstFormel { .. }
             | Self::WertNichtPositiv { .. }
             | Self::ModellNichtGeladen { .. }
@@ -287,6 +313,16 @@ impl fmt::Display for FrageFehler {
                 write!(f, "Modell \"{modell}\" ist nicht geladen: {text}")
             }
             Self::UnbekannteKennung(kennung) => write!(f, "{kennung} gibt es nicht"),
+            Self::WertFehlt {
+                groesse,
+                beschreibung,
+            } => {
+                if beschreibung.is_empty() {
+                    write!(f, "{groesse} braucht einen Wert")
+                } else {
+                    write!(f, "{beschreibung} ({groesse}) braucht einen Wert")
+                }
+            }
             Self::EingabeUnlesbar {
                 groesse,
                 eingabe,

@@ -12,16 +12,21 @@
 
 mod abgleich;
 mod antwort;
+mod befehl;
 mod bestes;
 mod bild;
 mod datei;
 mod diskret;
 mod ebene;
+mod editor;
 mod fall;
 mod fehler;
 mod frage;
 mod frueh;
+mod gespeichert;
+mod gitter;
 mod herkunft;
+mod kasten;
 mod kennung;
 mod rechengang;
 mod verlauf;
@@ -33,8 +38,13 @@ pub use abgleich::{
 pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, Bewertung,
     BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Liste, ModellEintrag,
-    ModellZustand, Nachweis, NachweisStand, PunktInfo, PunktWert, Reichweite, Richtung, Spielraum,
-    Startauskunft, Stuetze, Stuetzen, Verzeichnis, Wertart, Wirkform, Wirkung, Zustand,
+    ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert, Reichweite,
+    Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
+    Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
+};
+pub use befehl::{
+    Aenderung, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, Elementwahl, Folgevorschlag,
+    Groessenangaben, Nachsatz, Ortwunsch,
 };
 pub use bestes::{
     ARBEITSPUNKT, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Freiwert,
@@ -47,10 +57,10 @@ pub use bild::{
     KnotenNr, Lage, Rahmen,
 };
 pub use datei::{
-    Angelegt, AnlegeAnfrage, AnlegeFehler, DateiEintrag, DateiFehler, DateiPfad, DateiText,
-    Dateiart, Dateiliste, ENDUNG, Gesetzt, Meldung, MeldungsAnfrage, Meldungsart,
-    Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand, PfadFehler, PruefAnfrage,
-    Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
+    Angelegt, AnlegeAnfrage, AnlegeFehler, Bauhinweis, Bauhinweisart, DateiEintrag, DateiFehler,
+    DateiPfad, DateiText, Dateiart, Dateiliste, ENDUNG, Gesetzt, Meldung, MeldungsAnfrage,
+    Meldungsart, Modellgueltigkeit, Modellmeldungen, Neugelesen, Ordnerstand, PfadFehler,
+    PruefAnfrage, Pruefung, Rechenstand, SetzAnfrage, TextAnfrage, Textstelle,
 };
 pub use diskret::{
     AuswahlInfo, Katalogtabelle, Katalogzeile, Nachbarn, Nachbarnachweis, Nachbarwahl,
@@ -58,25 +68,43 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
-    BausteinEintrag, Dateiuebersicht, EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement,
-    Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage, Ebenenwahl, Einsatz, Elementwert,
-    GRENZE_EBENE, INNENRAND, Stummel, TeilEintrag, UebersichtAnfrage, Verbindung, Verbindungsart,
-    Verwendung, Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, breite_fuer, zeichen_in,
+    BausteinEintrag, Bausteinwahl, Bauzustand, Bilanz, Dateiuebersicht, EbenenAnfrage,
+    EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
+    Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund,
+    GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform,
+    Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, Teilnachweise,
+    UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
+    Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz,
+    anschlussreihen, breite_fuer, platzenden, symbolpunkt, zeichen_in,
 };
+pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,
     StuetzpunktAnfrage, StufenInfo, Stufenzeile, Vergleichsart,
 };
-pub use fehler::{Betroffen, FrageFehler, Kennung};
+pub use fehler::{Betroffen, Fehlt, FrageFehler, Kennung};
 pub use frage::{
-    Eintrag, Frage, Rolle, SuchAnfrage, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig,
-    zusatz_ist_ungleichung, zusatz_name,
+    BEREICH_SCHLUESSEL, Bereichsangabe, Eintrag, FRAGE_SCHLUESSEL, Frage, Rolle, SuchAnfrage,
+    dezimalpunkt, zusatz_aus_wertfeld, zusatz_ist_mehrzeilig, zusatz_ist_ungleichung, zusatz_name,
 };
 pub use frueh::{
     Fruehergebnis, Kennzeichnung, NichtBewertet, OhneZahl, Tendenz, Tendenzzeile, Wissensform,
 };
+pub use gespeichert::{
+    Fragehindernis, Fragekorrektur, FragenAnfrage, GESPEICHERT_SCHLUESSEL, GespeicherteFrage,
+};
+pub use gitter::{
+    Einstieg, Einstiegsluecke, Fragevorschlag, GITTER_ALLE_BIS, GitterAnfrage, Gitterart,
+    Gitterkatalog, Gitterpunkt, Gitterzeile, Gitterzelle, Katalogaenderung, Katalogzeilenort,
+    Punktgitter, Punktsetzung,
+};
 pub use herkunft::{Gleichsetzung, Herkunft, OFFEN_SCHLUESSEL, PFAD_TRENNER, TeilInfo, pfad_aus};
+pub use kasten::{
+    Bandzustand, BereichAnfrage, Bereichsantwort, Kastenbaender, Kastenextrem, Kastenguete,
+    Kastenstelle, SchlauchAnfrage, Schlauchantwort, UnschaerfeAnfrage, Unschaerfeantwort, Zielband,
+    Zielmass,
+};
 pub use kennung::{
     AuswahlName, BausteinName, BlockName, Blockkennung, FallName, GroesseName, ModellName,
     PunktName, ReiheName, TeilName, TeilPfad, ZeilenName,

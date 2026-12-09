@@ -5,31 +5,23 @@
 //   ./starten.sh --adresse 127.0.0.1:3000 &
 //   node pruefung/namen.js http://127.0.0.1:3000
 const { chromium } = require('playwright');
+const { nachweisDazu, antwortText, ruhig, fehlerText, verlaufUeber } = require('./hilfe');
 
 const basis = process.argv[2] || 'http://127.0.0.1:3000';
 const SEITE = `${basis}/modell/messgerät_umlaute`;
 
 // Seit M18 B5 steht der Verlauf in der unteren Zeile der Werkbank, die Antwort rechts;
 // geprüft wird beides zusammen.
-const antwortText = async p => (await p.locator('section.bereich').nth(1).innerText())
-  + '\n' + (await p.locator('section.feld.unten .feld-inhalt').innerText());
 async function groesse(p, suche, name) {
   await p.locator('input[type=search]').nth(0).fill(suche);
   await p.locator('ul.treffer button', { hasText: new RegExp(`^${name} \\[`) }).first().click();
 }
 async function nachweis(p) {
-  await p.locator('input[type=search]').nth(1).fill('Spann');
-  await p.locator('ul.treffer button', { hasText: 'Spannungsnachweis' }).first().click();
+  await nachweisDazu(p, 'Spannungsnachweis');
 }
 async function fragen(p) {
-  await p.click('button.fragen');
+  await p.waitForTimeout(600);
   await ruhig(p);
-}
-async function ruhig(p) {
-  await p.waitForTimeout(300);
-  await p.waitForLoadState('networkidle');
-  await p.waitForFunction(() => /Ergebnis|Fehler|Noch keine Frage/.test(document.querySelectorAll('section.bereich')[1]?.innerText || ''));
-  await p.waitForTimeout(200);
 }
 function frage(p) {
   const q = new URL(p.url()).searchParams;
@@ -67,10 +59,10 @@ const FOLGEN = [
   }, /ε = 0\.001005/],
   ['Verlauf ε über Rückenhöhe', async p => {
     await p.click('text=Punkt übernehmen: Bezug'); await groesse(p, 'ε', 'ε'); await nachweis(p); await fragen(p);
-    await p.locator('td.name a:text-is("Rückenhöhe")').first().click(); await ruhig(p);
+    await verlaufUeber(p, 'Rückenhöhe');
     if (new URL(p.url()).searchParams.get('verlauf') !== 'ε:Rückenhöhe') throw new Error('Wahl falsch: ' + p.url());
     if (await p.locator('.verlauf-bild polyline.modell').count() !== 1) throw new Error('kein Bild');
-  }, /Verlauf von ε über Rückenhöhe/],
+  }, /Über Rückenhöhe/],
 ];
 
 (async () => {

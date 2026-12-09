@@ -100,7 +100,7 @@ pub fn Abgleichseite() -> impl IntoView {
 
     view! {
         <h1>{move || format!("Abgleich, Modell {}", modell.get())}</h1>
-        <p><a href=move || format!("/modell/{}", modell.get())>"zur Frage an das Modell"</a></p>
+        <p><a href=move || crate::werkbank::modell_pfad(&modell.get())>"zur Frage an das Modell"</a></p>
         <div class="arbeit">
             <section class="bereich">
                 <h2>"Eingabe"</h2>
@@ -205,7 +205,7 @@ fn EingabeBereich(
     };
     let punkt_uebernehmen = move |punkt: PunktInfo| {
         wahlen.update(|w| {
-            for pw in punkt.werte.eintraege() {
+            for pw in &punkt.werte {
                 // Spalten kommen aus der Reihe. Unsichere Größen werden als frei
                 // vorgeschlagen, nicht aus dem Punkt festgesetzt. Abzudeckende Größen
                 // (Lasten) stellt im Versuch die Reihe ein; aus dem Punkt fest gesetzt,
