@@ -387,7 +387,7 @@ fn datei_anlegen_und_ein_kleines_modell_tippen() {
     assert_eq!(a.pfad, p("neu/zwei.wn"));
     assert_eq!(o.stand(), a.stand);
     assert_eq!(speicher.geschrieben().get(&a.pfad), Some(&String::new()));
-    let text = "groesse x [m]\ngroesse y [m]\nblock Y: y = x + 1\npunkt P: x = 2\n";
+    let text = "groesse x [m]\ngroesse y [m]\nblock Y: y = x + 1[m]\npunkt P: x = 2\n";
     assert!(matches!(
         setze(&o, "neu/zwei.wn", text),
         Gesetzt::Gespeichert { .. }

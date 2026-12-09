@@ -874,7 +874,9 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
         | FormelFehler::EndeZuFrueh { .. }
         | FormelFehler::KommaFehlt { .. }
         | FormelFehler::ZuTief { .. }
-        | FormelFehler::ZusammengesetztesZeichen { .. } => 1,
+        | FormelFehler::ZusammengesetztesZeichen { .. }
+        | FormelFehler::EinheitUnlesbar { .. }
+        | FormelFehler::EinheitImWert { .. } => 1,
     }
 }
 
@@ -2377,6 +2379,9 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         return Err(roh(einheit_text, LeseUrsache::EinheitLeer));
     }
     let mut groesse = Groesse::neu(name, einheit);
+    if let Err(fehler) = crate::modell::pruefe_einheit(&groesse) {
+        return Err(roh(einheit_text, fehler));
+    }
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
@@ -2781,7 +2786,7 @@ mod tests {
         lies_modell(text).unwrap_err()
     }
 
-    const KOPF: &str = "groesse a [m]\ngroesse b [1]\n";
+    const KOPF: &str = "groesse a [1]\ngroesse b [1]\n";
 
     #[test]
     fn liest_groesse_mit_allen_teilen() {

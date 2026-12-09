@@ -21,8 +21,8 @@ groesse bw       [m]    waehlbar 0.015..0.05  "Gemeinsame Zahnbreite"
 groesse alpha    [1]                          "Eingriffswinkel"
 groesse KA       [1]                          "Anwendungsfaktor"
 groesse KHb      [1]                          "Breitenfaktor Flanke (Tabelle, Qualität)"
-groesse K        [1]                          "Faktor K des Dynamikfaktors (Tabelle, Qualität)"
-groesse ZE       [1]                          "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
+groesse K        [s/m]                          "Faktor K des Dynamikfaktors (Tabelle, Qualität)"
+groesse ZE       [1000*MPa^0.5]                          "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
 groesse sigHzul  [MPa]                        "Zulässige Flankenpressung"
 groesse x_max    [1]                          "Größte zulässige Profilverschiebung"
 groesse x_min    [1]    -2..2                 "Kleinste Profilverschiebung ohne Unterschnitt"
@@ -42,9 +42,9 @@ groesse a01         [1]    0.05..1.4  "Kopfeingriffswinkel Ritzel"
 groesse a02         [1]    0.05..1.4  "Kopfeingriffswinkel Rad"
 groesse epsa        [1]    0.1..4     "Profilüberdeckung"
 groesse Ft          [N]               "Umfangskraft"
-groesse linienlast  [1]               "Linienlast wie im alten Rechengang, T*1e-3/(bw*d1)*KA"
+groesse linienlast  [N/mm]               "Linienlast T/(bw*d1)*KA"
 groesse fF          [1]               "Linienlastfaktor des Dynamikfaktors (Tabelle)"
-groesse fK          [1]               "Beiwert des Dynamikfaktors"
+groesse fK          [s/m]               "Beiwert des Dynamikfaktors"
 groesse v           [m/s]             "Umfangsgeschwindigkeit"
 groesse KV          [1]               "Dynamikfaktor"
 groesse ZH          [1]               "Zonenfaktor"
@@ -68,7 +68,7 @@ block Kopfwinkel Rad:        cos(a02) = d2*cos(alpha)/da2
 block Profilueberdeckung:    epsa = (z1*(tan(a01) - tan(atw)) + z2*(tan(a02) - tan(atw)))/(2*pi)
 block Umfangskraft:          Ft = 2*T/dw1
 block Geschwindigkeit:       v = d1*pi*n
-block Linienlast:            linienlast = T*1e-3/(bw*d1)*KA
+block Linienlast:            linienlast = T/(bw*d1)*KA
 block Beiwert Dynamikfaktor: fK = fF*K
 block Dynamikfaktor:         KV = 1 + fK*z1*v*sqrt(u^2/(1 + u^2))*1e-5
 

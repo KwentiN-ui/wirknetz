@@ -23,7 +23,7 @@ nutze \"bibliothek/stufe.wn\"
 groesse n [1/s] \"Drehzahl am Eingang\"
 groesse m_ges [kg] \"Masse\"
 teil g: Stufe (n = n)
-block Masse: m_ges = 100*g.a + n*0
+block Masse: m_ges = 100[kg/m]*g.a + n*0
 ";
 
 /// Eine Bibliothek im Unterordner, die eine zweite nutzt, und ihr Nutzer: zwei Ebenen.
@@ -193,7 +193,7 @@ fn groesse_eines_bausteins() {
     let zweite = neu.get("zweite.wn").unwrap();
     assert!(zweite.contains("groesse n [1/s]"));
     assert!(zweite.contains("teil g: Stufe (drehzahl = n)"));
-    assert!(zweite.contains("100*g.a + n*0"));
+    assert!(zweite.contains("100[kg/m]*g.a + n*0"));
     assert!(zweite.contains("# n bleibt"));
     // Über zwei Ebenen und im Baustein, der die Stufe einsetzt.
     assert!(neu.get("doppelt.wn").unwrap().contains("x = g.a.drehzahl"));
@@ -217,7 +217,7 @@ fn groesse_eines_bausteins() {
     assert_eq!(geaendert(&umbenannt), [("zweite.wn", 3)]);
     let zweite = &umbenannt.dateien.first().unwrap().text;
     assert!(zweite.contains("teil g: Stufe (n = n_ein)"));
-    assert!(zweite.contains("100*g.a + n_ein*0"));
+    assert!(zweite.contains("100[kg/m]*g.a + n_ein*0"));
 }
 
 #[test]

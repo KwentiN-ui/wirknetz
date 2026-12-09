@@ -490,7 +490,7 @@ impl fmt::Display for Aenderungsfehler {
                 let [einheit_innen, einheit_aussen] = einheiten.as_ref();
                 write!(
                     f,
-                    "\"{innen}\" hat die Einheit [{einheit_innen}], \"{aussen}\" die Einheit [{einheit_aussen}]"
+                    "\"{innen}\" hat die Einheit [{einheit_innen}], \"{aussen}\" die Einheit [{einheit_aussen}]; ihre Dimensionen sind verschieden"
                 )
             }
             Self::NurGroessen { name } => write!(

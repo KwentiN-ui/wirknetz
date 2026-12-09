@@ -17,6 +17,7 @@ pub mod bereichsfrage;
 pub mod bestes;
 pub mod bibliothek;
 pub mod bild;
+pub mod einheit;
 pub mod entwurf;
 pub mod fall;
 pub mod formatieren;
@@ -69,6 +70,7 @@ pub use bibliothek::{NutzeFehler, Quelle};
 pub use bild::{
     Abschnitt, BildFehler, Bildart, Bildelement, Hinweis, Hinweisursache, Lage, Lageeintrag,
 };
+pub use einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung};
 pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,

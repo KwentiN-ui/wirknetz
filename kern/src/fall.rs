@@ -619,6 +619,22 @@ impl<E: Ebene> Faelle<E> {
         menge.into_iter().collect()
     }
 
+    /// Alle Paare von Seiten zum Prüfen und Umrechnen der Einheiten: je Fall seine Vergleiche
+    /// und seine Gleichung, mit dem Namen des Falls. Die Stufentabelle bleibt, wie sie
+    /// gelesen wurde; gerechnet wird mit den Fällen.
+    pub(crate) fn beziehungen_mut(&mut self) -> Vec<(&str, &mut Ausdruck<E>, &mut Ausdruck<E>)> {
+        let mut paare = Vec::new();
+        for fall in &mut self.faelle {
+            if let Bedingung::Wenn { vergleiche, .. } = &mut fall.bedingung {
+                for v in vergleiche {
+                    paare.push((fall.name.as_str(), &mut v.links, &mut v.rechts));
+                }
+            }
+            paare.push((fall.name.as_str(), &mut fall.links, &mut fall.rechts));
+        }
+        paare
+    }
+
     pub(crate) fn umbenannt<F: Ebene>(
         &self,
         neu: &impl Fn(GroesseId<E>) -> Option<GroesseId<F>>,

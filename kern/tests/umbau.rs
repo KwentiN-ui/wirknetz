@@ -369,7 +369,7 @@ fn kette_teil_im_teil_und_aufloesen() {
 #[test]
 fn ebene_im_baustein_lage_und_namensvorsatz() {
     // Zusammenfassen in einem Baustein: der neue steht davor; die Lage wandert mit.
-    let text = "# Kopf\n\nbaustein Feder\n    anschluss F [N] \"Kraft\"\n    anschluss s [m] \"Weg\"\n    groesse c [N/m] \"Rate\"\n    groesse G [Pa] \"Schubmodul\"\n    groesse d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    block Kennlinie: F = c*s\n    bild\n        groesse c: 100, 100\n        block Rate: 200, 100\n        groesse d: 300, 200\n        block Kennlinie: 0, 0\n    ende\nende\n\ngroesse F [N] \"Kraft\"\ngroesse s [m] \"Weg\"\ngroesse c [N/m] \"Rate außen\"\nteil f: Feder (F = F, s = s)\nblock Rate: c = F/s\npunkt P: F = 10, f.G = 80e9, f.d = 0.002\n\nbild\n    teil f: 500, 500\nende\n";
+    let text = "# Kopf\n\nbaustein Feder\n    anschluss F [N] \"Kraft\"\n    anschluss s [m] \"Weg\"\n    groesse c [N/m] \"Rate\"\n    groesse G [N/m^5] \"Schubmodul\"\n    groesse d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    block Kennlinie: F = c*s\n    bild\n        groesse c: 100, 100\n        block Rate: 200, 100\n        groesse d: 300, 200\n        block Kennlinie: 0, 0\n    ende\nende\n\ngroesse F [N] \"Kraft\"\ngroesse s [m] \"Weg\"\ngroesse c [N/m] \"Rate außen\"\nteil f: Feder (F = F, s = s)\nblock Rate: c = F/s\npunkt P: F = 10, f.G = 80e9, f.d = 0.002\n\nbild\n    teil f: 500, 500\nende\n";
     let q = Quelltext::lies(text);
     let vorher = modell(&q);
     let weg = antwort(&vorher, "P", "s");
@@ -379,7 +379,7 @@ fn ebene_im_baustein_lage_und_namensvorsatz() {
         .unwrap();
     assert_eq!(
         ergebnis.quelltext.schreibe(),
-        "# Kopf\n\nbaustein Draht\n    anschluss c [N/m] \"Rate\"\n    groesse G [Pa] \"Schubmodul\"\n    groesse d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    bild\n        block Rate: 200, 100\n        groesse d: 300, 200\n    ende\nende\n\nbaustein Feder\n    anschluss F [N] \"Kraft\"\n    anschluss s [m] \"Weg\"\n    groesse c [N/m] \"Rate\"\n    teil draht: Draht (c = c)\n    block Kennlinie: F = c*s\n    bild\n        groesse c: 100, 100\n        block Kennlinie: 0, 0\n        teil draht:      250, 150\n    ende\nende\n\ngroesse F [N] \"Kraft\"\ngroesse s [m] \"Weg\"\ngroesse c [N/m] \"Rate außen\"\nteil f: Feder (F = F, s = s)\nblock Rate: c = F/s\npunkt P: F = 10, f.draht.G = 80e9, f.draht.d = 0.002\n\nbild\n    teil f: 500, 500\nende\n"
+        "# Kopf\n\nbaustein Draht\n    anschluss c [N/m] \"Rate\"\n    groesse G [N/m^5] \"Schubmodul\"\n    groesse d [m] \"Draht\"\n    # Rate aus dem Draht\n    block Rate: c = G*d^4\n    bild\n        block Rate: 200, 100\n        groesse d: 300, 200\n    ende\nende\n\nbaustein Feder\n    anschluss F [N] \"Kraft\"\n    anschluss s [m] \"Weg\"\n    groesse c [N/m] \"Rate\"\n    teil draht: Draht (c = c)\n    block Kennlinie: F = c*s\n    bild\n        groesse c: 100, 100\n        block Kennlinie: 0, 0\n        teil draht:      250, 150\n    ende\nende\n\ngroesse F [N] \"Kraft\"\ngroesse s [m] \"Weg\"\ngroesse c [N/m] \"Rate außen\"\nteil f: Feder (F = F, s = s)\nblock Rate: c = F/s\npunkt P: F = 10, f.draht.G = 80e9, f.draht.d = 0.002\n\nbild\n    teil f: 500, 500\nende\n"
     );
     let nachher = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&nachher, "P", "s"), weg);
@@ -403,7 +403,7 @@ fn ebene_im_baustein_lage_und_namensvorsatz() {
     let aufgeloest = q.loese_auf(None, "f").unwrap();
     assert!(aufgeloest.baustein_ohne_verwendung);
     let neu = aufgeloest.quelltext.schreibe();
-    assert!(neu.ends_with("groesse F [N] \"Kraft\"\ngroesse s [m] \"Weg\"\ngroesse c [N/m] \"Rate außen\"\ngroesse f_c [N/m] \"Rate\"\ngroesse G [Pa] \"Schubmodul\"\ngroesse d [m] \"Draht\"\n# Rate aus dem Draht\nblock f Rate: f_c = G*d^4\nblock Kennlinie: F = f_c*s\nblock Rate: c = F/s\npunkt P: F = 10, G = 80e9, d = 0.002\n\nbild\n    groesse f_c:     450, 500\n    block f Rate:    550, 500\n    groesse d:       650, 600\n    block Kennlinie: 350, 400\nende\n"), "{neu}");
+    assert!(neu.ends_with("groesse F [N] \"Kraft\"\ngroesse s [m] \"Weg\"\ngroesse c [N/m] \"Rate außen\"\ngroesse f_c [N/m] \"Rate\"\ngroesse G [N/m^5] \"Schubmodul\"\ngroesse d [m] \"Draht\"\n# Rate aus dem Draht\nblock f Rate: f_c = G*d^4\nblock Kennlinie: F = f_c*s\nblock Rate: c = F/s\npunkt P: F = 10, G = 80e9, d = 0.002\n\nbild\n    groesse f_c:     450, 500\n    block f Rate:    550, 500\n    groesse d:       650, 600\n    block Kennlinie: 350, 400\nende\n"), "{neu}");
     assert_eq!(
         aufgeloest
             .eingesetzt

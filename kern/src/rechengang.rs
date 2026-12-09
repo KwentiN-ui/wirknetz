@@ -671,8 +671,9 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
 /// Knoten eines Ausdrucks, eine Größe mit dem Gewicht `je`, gesättigt.
 fn gewichtet(ausdruck: &Ausdruck, je: &impl Fn(GroesseId) -> u64) -> u64 {
     match ausdruck {
-        Ausdruck::Zahl(_) | Ausdruck::Pi => 1,
+        Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::ZahlMitEinheit { .. } => 1,
         Ausdruck::Groesse(g) => je(*g),
+        Ausdruck::Umgerechnet { innen, .. } => gewichtet(innen, je),
         Ausdruck::Neg(a) | Ausdruck::Fkt(_, a) => gewichtet(a, je).saturating_add(1),
         Ausdruck::Add(a, b)
         | Ausdruck::Sub(a, b)
@@ -697,9 +698,17 @@ fn gewichtet(ausdruck: &Ausdruck, je: &impl Fn(GroesseId) -> u64) -> u64 {
 fn ersetzt(ausdruck: &Ausdruck, neu: &impl Fn(GroesseId) -> Option<Ausdruck>) -> Ausdruck {
     let b = |a: &Ausdruck| Box::new(ersetzt(a, neu));
     match ausdruck {
-        Ausdruck::Zahl(x) => Ausdruck::Zahl(*x),
-        Ausdruck::Pi => Ausdruck::Pi,
+        Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::ZahlMitEinheit { .. } => ausdruck.clone(),
         Ausdruck::Groesse(g) => neu(*g).unwrap_or(Ausdruck::Groesse(*g)),
+        Ausdruck::Umgerechnet {
+            innen,
+            faktor,
+            versatz,
+        } => Ausdruck::Umgerechnet {
+            innen: b(innen),
+            faktor: *faktor,
+            versatz: *versatz,
+        },
         Ausdruck::Neg(a) => Ausdruck::Neg(b(a)),
         Ausdruck::Fkt(f, a) => Ausdruck::Fkt(*f, b(a)),
         Ausdruck::Add(x, y) => Ausdruck::Add(b(x), b(y)),
@@ -920,10 +929,23 @@ fn stelle_um(
         // `seite = andere`; `seite` enthält `u` genau einmal.
         (seite, andere) = match seite {
             Ausdruck::Groesse(g) if *g == u => return Ok((andere, gueltigkeit)),
-            Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::Groesse(_) => {
+            Ausdruck::Zahl(_)
+            | Ausdruck::Pi
+            | Ausdruck::ZahlMitEinheit { .. }
+            | Ausdruck::Groesse(_) => {
                 return Err(Grund::Intern);
             }
             Ausdruck::Neg(a) => (&**a, Ausdruck::Neg(kiste(andere))),
+            // faktor * a + versatz = andere: a = (andere - versatz) / faktor, unsichtbar
+            // wie die Umrechnung selbst.
+            Ausdruck::Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => (
+                &**innen,
+                crate::ausdruck::umgerechnet(andere, 1.0 / faktor, -versatz / faktor),
+            ),
             Ausdruck::Add(x, y) => {
                 if x.vorkommen(u) > 0 {
                     (&**x, Ausdruck::Sub(kiste(andere), kopie(y)))

@@ -154,7 +154,7 @@ fn zwei_teile_verbinden() {
     let platz = verbindung.angelegt.unwrap();
     assert_eq!(
         q.stueck(platz).unwrap().text(),
-        "groesse T        [N*m]  abzudecken  \"Drehmoment am Ritzel\"\n"
+        "groesse T        [N*m]           abzudecken  \"Drehmoment am Ritzel\"\n"
     );
     let text = q.schreibe();
     assert!(text.contains("teil s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, T = T)\n"));

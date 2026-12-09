@@ -259,7 +259,7 @@ fn namensregeln_und_schluesselwoerter() {
         );
     }
     let modell = lies_modell(
-        "größe σ_zul [Pa] wählbar\ngroesse Zähnezahl [1] waehlbar\ngröße η [1]\n\
+        "größe σ_zul [1] wählbar\ngroesse Zähnezahl [1] waehlbar\ngröße η [1]\n\
          block A: η = σ_zul*Zähnezahl\nblock B: abhängig η, σ_zul\nblock C: stärke η^1 * Zähnezahl^-1\n\
          daten R: σ_zul, η\nunschärfe R: 1, -\nzeile R: 2, 3\nunschaerfe Q: 1\n",
     );
@@ -269,7 +269,7 @@ fn namensregeln_und_schluesselwoerter() {
         LeseUrsache::UnbekannteDatenreihe { .. }
     ));
     let modell = lies_modell(
-        "größe σ_zul [Pa] wählbar\ngroesse Zähnezahl [1] waehlbar\ngröße η [1]\n\
+        "größe σ_zul [1] wählbar\ngroesse Zähnezahl [1] waehlbar\ngröße η [1]\n\
          block A: η = σ_zul*Zähnezahl\nblock B: abhängig η, σ_zul\nblock C: stärke η^1 * Zähnezahl^-1\n\
          daten R: σ_zul, η\nunschärfe R: 1, -\nzeile R: 2, 3\n",
     )

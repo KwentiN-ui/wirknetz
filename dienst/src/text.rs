@@ -435,8 +435,10 @@ pub(crate) fn skizze(stellen: &[f64], werte: &[f64]) -> Vec<Stuetzpunkt> {
 /// Bindungsstärke eines Ausdrucks: je höher, desto weniger Klammern braucht er.
 fn rang<E: Ebene>(a: &Ausdruck<E>) -> u8 {
     match a {
+        Ausdruck::Umgerechnet { innen, .. } => rang(innen),
         Ausdruck::Zahl(x) if *x < 0.0 => 3,
         Ausdruck::Zahl(_)
+        | Ausdruck::ZahlMitEinheit { .. }
         | Ausdruck::Pi
         | Ausdruck::Groesse(_)
         | Ausdruck::Fkt(..)
@@ -478,7 +480,12 @@ fn schreibe<E: Ebene>(modell: &Modell<E>, a: &Ausdruck<E>, text: &mut String) {
             let _ = write!(text, "{x}");
         }
         Ausdruck::Pi => text.push_str("pi"),
+        Ausdruck::ZahlMitEinheit { zahl, einheit, .. } => {
+            let _ = write!(text, "{zahl}[{einheit}]");
+        }
         Ausdruck::Groesse(g) => text.push_str(modell.name(*g).unwrap_or("?")),
+        // Die Umrechnung in SI steht nicht im Text.
+        Ausdruck::Umgerechnet { innen, .. } => schreibe(modell, innen, text),
         Ausdruck::Neg(x) => {
             text.push('-');
             teil(modell, x, 4, text);

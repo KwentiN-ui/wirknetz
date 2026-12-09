@@ -231,6 +231,11 @@ impl<I: Kennung, T> TypVec<I, T> {
             .filter_map(|(nummer, wert)| I::aus_nummer(nummer).map(|id| (id, wert)))
     }
 
+    /// Alle Einträge veränderbar, in Reihenfolge des Anlegens.
+    pub(crate) fn werte_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.daten.iter_mut()
+    }
+
     /// Alle Kennungen der Tabelle.
     pub fn ids(&self) -> impl Iterator<Item = I> + '_ {
         self.iter().map(|(id, _)| id)
