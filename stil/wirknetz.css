@@ -1003,3 +1003,23 @@ table.gewaehlt tr.zeile-optimierung td.optimierung { padding-top: 0; }
 .ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt rect, .ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt polygon { fill: #fdecea; stroke: #b3261e; }
 .ebene-svg g.knoten.knoten.bereich-verletzt.bereich-verletzt g.auslastung-balken rect.fuellung { fill: #b3261e; }
 .ebene-svg g.knoten.bereich-verletzt.bereich-verletzt text.wert { fill: #b3261e; }
+
+/* Rückmeldung zu F2 im Code und das Feld für den neuen Namen. */
+.code-nachricht { display: flex; gap: 0.5rem; align-items: start; background: #f1f6fe; border: 1px solid #b6cdf0; border-radius: 3px; padding: 0.3rem 0.5rem; font-size: 0.85rem; margin-bottom: 0.25rem; }
+.code-nachricht.fehler { background: #fdecee; border-color: #f2b8bf; color: var(--fehler); }
+.code-nachricht button { border: none; background: none; cursor: pointer; padding: 0 0.2rem; margin-left: auto; }
+input.wn-umbenennen { font: inherit; font-family: monospace; font-size: 0.9rem; padding: 0.1rem 0.3rem; border: 1px solid var(--akzent); border-radius: 3px; box-shadow: 0 2px 6px rgba(0,0,0,0.2); background: #fff; }
+
+/* Achsenwahl im Verlauf */
+.achsen-wahl { display: inline-flex; margin-left: 0.6rem; font-weight: normal; }
+.achsen-wahl button { font-size: 0.8rem; padding: 0.05rem 0.45rem; border: 1px solid #c4c9d0; background: #fff; cursor: pointer; }
+.achsen-wahl button + button { border-left: none; }
+.achsen-wahl button:first-child { border-radius: 3px 0 0 3px; }
+.achsen-wahl button:last-child { border-radius: 0 3px 3px 0; }
+.achsen-wahl button.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.achsen-hinweis { font-size: 0.8rem; color: var(--leise); margin: 0 0 0.3rem; }
+
+/* Punkte: leere Zellen, die aus den Eingängen des Punkts schon folgen */
+.gitter-wert.bestimmt::placeholder { color: #8a94a3; font-style: italic; opacity: 1; }
+.gitter-zelle.bestimmt { background: #f6f7f9; }
+.gitter-zeile.bestimmt .gitter-groesse { color: #8a94a3; }

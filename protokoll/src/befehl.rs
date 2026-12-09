@@ -127,6 +127,17 @@ pub enum Befehl {
         /// Der neue Name.
         neu: String,
     },
+    /// Den Namen an einer Stelle des Texts der Datei umbenennen (F2 im Code), mit allen
+    /// Verweisen in allen Dateien des Ordners. Was dort steht (Größe, Block, Teil, Punkt,
+    /// Wert eines Katalogs …), sagt das Verzeichnis des Kerns.
+    UmbenennenAn {
+        /// Zeile, ab 1.
+        zeile: usize,
+        /// Spalte, ab 1, in Zeichen.
+        spalte: usize,
+        /// Der neue Name.
+        neu: String,
+    },
     /// Elemente entfernen, mit ihren Lagezeilen.
     Entfernen(Vec<Elementwahl>),
     /// Größen eines Bausteins zu Anschlüssen machen (`anschluss` statt `groesse`) oder

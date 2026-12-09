@@ -5,6 +5,8 @@
 //   wn-bereit      ""                       Editor steht (gast.wnEditor ist gesetzt)
 //   wn-pause       Text                     Tipp-Pause nach einer Änderung: der ganze Text
 //   wn-marke       "Zeile"                  Schreibmarke auf neuer Zeile (ab 1, als Text)
+//   wn-umbenennen  "Zeile\tSpalte\tAlt\tNeu" F2: den Namen an der Stelle umbenennen (Spalte
+//                                           ab 1 in Zeichen), in allen Dateien
 // Ereignisse an das Gastelement, auf die der Editor hört (detail als JSON-Text):
 //   wn-text        {text, behalten}         ganzer Text; behalten: Schreibmarke halten
 //   wn-meldungen   [{von, bis, art, satz}]  Unterstreichungen (UTF-16 im Dokument)
@@ -360,7 +362,76 @@ function erzeuge(gast) {
     melde("wn-pause", view.state.sliceDoc());
   };
 
+  // F2: Feld mit dem Namen an der Schreibmarke (bei `s1.n` der Teil unter der Marke);
+  // Enter meldet ihn zum Umbenennen, Escape bricht ab. Vorher wird formatiert und
+  // gespeichert, damit die Stelle zum gespeicherten Text passt.
+  let umbenennenOffen = false;
+  const umbenennen = async () => {
+    if (umbenennenOffen) return;
+    umbenennenOffen = true;
+    await formatieren();
+    jetztMelden();
+    const state = view.state;
+    const kopf = state.selection.main.head;
+    const w = wortBei(state, kopf);
+    if (!w) {
+      umbenennenOffen = false;
+      return;
+    }
+    // Der Teil zwischen zwei Punkten, in dem die Marke steht.
+    let von = w.von;
+    for (const teil of w.wort.split(".")) {
+      if (kopf <= von + teil.length) break;
+      von += teil.length + 1;
+    }
+    const rest = state.sliceDoc(von, w.bis);
+    const alt = rest.split(".")[0];
+    if (!alt) {
+      umbenennenOffen = false;
+      return;
+    }
+    const zeile = state.doc.lineAt(von);
+    const spalte = zeichenBis(zeile.text, von - zeile.from) + 1;
+    const ort = view.coordsAtPos(von);
+    const feld = document.createElement("input");
+    feld.className = "wn-umbenennen";
+    feld.value = alt;
+    feld.setAttribute("aria-label", `${alt} umbenennen`);
+    feld.title = "Neuer Name (Enter: überall umbenennen, Escape: abbrechen)";
+    Object.assign(feld.style, {
+      position: "fixed",
+      left: `${ort ? ort.left : 0}px`,
+      top: `${ort ? ort.bottom + 2 : 0}px`,
+      zIndex: 1000,
+    });
+    let fertig = false;
+    const weg = () => {
+      if (fertig) return;
+      fertig = true;
+      feld.remove();
+      umbenennenOffen = false;
+    };
+    feld.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const neu = feld.value.trim();
+        weg();
+        view.focus();
+        if (neu && neu !== alt) melde("wn-umbenennen", `${zeile.number}\t${spalte}\t${alt}\t${neu}`);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        weg();
+        view.focus();
+      }
+    });
+    feld.addEventListener("blur", weg);
+    document.body.appendChild(feld);
+    feld.focus();
+    feld.select();
+  };
+
   const formatTasten = [
+    { key: "F2", run: () => (umbenennen(), true), preventDefault: true },
     { key: "Shift-Alt-f", run: () => (formatieren(), true), preventDefault: true },
     {
       key: "Mod-s",
@@ -411,7 +482,7 @@ function erzeuge(gast) {
         indentUnit.of(" ".repeat(TABWEITE)),
         EditorView.domEventHandlers({
           blur() {
-            formatieren();
+            if (!umbenennenOffen) formatieren();
             return false;
           },
         }),

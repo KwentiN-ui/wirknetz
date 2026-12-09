@@ -473,6 +473,13 @@ fn Gittertabelle(
             }
         };
         let zeile_folgt = z.zellen.iter().flatten().any(|c| c.folge);
+        // Jeder Punkt nennt die Größe nicht, aber jeder bestimmt sie schon: Die Zeile ist
+        // blass, denn hier fehlt nichts.
+        let zeile_bestimmt = n > 0
+            && (0..n).all(|i| {
+                z.zellen.get(i).is_some_and(Option::is_none)
+                    && z.folgt.get(i).copied().flatten().is_some()
+            });
         let zeile_nur_folge = zeile_folgt && z.zellen.iter().flatten().all(|c| c.folge);
         let zellen = (0..n)
             .map(|i| {
@@ -488,6 +495,14 @@ fn Gittertabelle(
                 // Leere Zelle einer Zeile, die in einem anderen Punkt Folge ist: beim
                 // Eintragen sagen, dass der Wert sonst aus dem Modell folgt.
                 let folge_sonst = zelle.is_none() && zeile_folgt;
+                // Leer, aber durch die Eingänge des Punkts schon bestimmt: blass mit dem
+                // Wert des Modells; einzutragen bleibt, was leer und ohne Wert ist.
+                let bestimmt = if zelle.is_none() {
+                    z.folgt.get(i).copied().flatten()
+                } else {
+                    None
+                };
+                let bestimmt_text = bestimmt.map(|w| anzeige(&crate::format::zahl(w))).unwrap_or_default();
                 let fuehre = move |befehl: Befehl, text: &str| {
                     if let Some(b) = bearbeiten {
                         b.fuehre_in(datei.get_untracked(), befehl, text);
@@ -499,8 +514,13 @@ fn Gittertabelle(
                         let groesse = g.name.to_string();
                         let alt2 = alt.clone();
                         view! {
-                            <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb class:folge=folge class:widerspricht=modellwert.is_some() data-zelle=schluessel.clone() data-spalte=i
-                                title=zellentitel(ausserhalb, folge || folge_sonst, modellwert, titel_code.as_deref())
+                            <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb class:folge=folge class:widerspricht=modellwert.is_some() class:bestimmt=bestimmt.is_some() data-zelle=schluessel.clone() data-spalte=i
+                                placeholder=bestimmt_text.clone()
+                                title=if bestimmt.is_some() {
+                                    format!("Folgt schon aus den Werten dieses Punkts: {bestimmt_text}. Hier ist nichts einzutragen.")
+                                } else {
+                                    zellentitel(ausserhalb, folge || folge_sonst, modellwert, titel_code.as_deref())
+                                }
                                 prop:value=alt.clone()
                                 on:focus=move |_| fokus.0.set_value(Some(s_fokus.clone()))
                                 on:change=move |ev| {
@@ -611,13 +631,13 @@ fn Gittertabelle(
                         {format!("Modell: {}", anzeige(&crate::format::zahl(w)))}
                     </span>
                 });
-                view! { <td class="gitter-zelle" class:leer=zelle.is_none() class:folge=folge>{feld}{modell_text}</td> }
+                view! { <td class="gitter-zelle" class:leer=zelle.is_none() class:folge=folge class:bestimmt=bestimmt.is_some()>{feld}{modell_text}</td> }
             })
             .collect_view();
         let wv = wahlwert.clone();
         koerper.push(
             view! {
-                <tr class="gitter-zeile" class:verborgen=move || !sichtbar.get() class:gewaehlt=move || gewaehlt.get() class:folgt=zeile_nur_folge data-gitter-zeile=z.art.name().to_owned()>
+                <tr class="gitter-zeile" class:verborgen=move || !sichtbar.get() class:gewaehlt=move || gewaehlt.get() class:folgt=zeile_nur_folge class:bestimmt=zeile_bestimmt data-gitter-zeile=z.art.name().to_owned()>
                     <th class="gitter-groesse" title="Klick wählt die Größe in Ebene und Code" on:click=move |_| gehe(vec![(ELEMENT, Some(wv.clone()))])>{kopfzelle}</th>
                     {zellen}
                 </tr>
