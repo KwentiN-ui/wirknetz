@@ -68,16 +68,16 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
-    BausteinEintrag, Bausteinwahl, Bauzustand, Bilanz, Dateiuebersicht, EbenenAnfrage,
-    EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf, Ebenenlage,
-    Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag, Fund,
-    GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform,
+    Abzweig, Abzweigart, BausteinEintrag, Bausteinwahl, Bauzustand, Bilanz, Dateiuebersicht,
+    EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf,
+    Ebenenlage, Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag,
+    Fund, GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform,
     Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, Teilnachweise,
     UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
     Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz,
     anschlussreihen, breite_fuer, platzenden, symbolpunkt, zeichen_in,
 };
-pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
+pub use editor::{EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,

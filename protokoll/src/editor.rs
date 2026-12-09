@@ -55,3 +55,20 @@ pub struct Editorkorrektur {
     /// Der Text mit der Korrektur.
     pub text: String,
 }
+
+/// Eine Ersetzung im Text des Editors, damit er formatiert ist. Orte wie im Kern: Zeile
+/// und Spalte ab 1, Spalten in Zeichen; `bis` ist der Ort nach dem letzten ersetzten
+/// Zeichen (gleich `von` zum Einfügen).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Editorersetzung {
+    /// Zeile des ersten ersetzten Zeichens.
+    pub von_zeile: usize,
+    /// Spalte des ersten ersetzten Zeichens.
+    pub von_spalte: usize,
+    /// Zeile des Orts nach dem letzten ersetzten Zeichen.
+    pub bis_zeile: usize,
+    /// Spalte des Orts nach dem letzten ersetzten Zeichen.
+    pub bis_spalte: usize,
+    /// Der Text an seiner Stelle.
+    pub text: String,
+}

@@ -201,7 +201,8 @@ pub(crate) fn Gitteransicht(datei: Memo<DateiPfad>, wahl: Memo<Option<Wahl>>) ->
                     .target()
                     .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
                     .is_none_or(|e| e.tag_name() == "BODY" || e.tag_name() == "HTML");
-                if auf_dokument {
+                // Hat die Tabelle der Frage Strg+Z schon genommen, gilt es nicht noch hier.
+                if auf_dokument && !ev.default_prevented() {
                     taste(ev);
                 }
             });

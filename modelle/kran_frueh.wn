@@ -1,6 +1,6 @@
 # Brückenkran in der frühen Auslegung: wenige Formeln, zwei Stärken, sonst Waagen.
 # Spielzeugmodell zur Probe der Methode, keine Kranberechnung nach Norm.
-# Nach den Kran-Proben vom 29.11. (designtool/kran.py, kran_stufe4_check.py): dieselben
+# Nach den Kran-Proben vom 29.11. (Python-Vorstudie, nicht im Repo): dieselben
 # 23 Blöcke; eine Waage "a, b | c" heißt, Größen auf verschiedenen Seiten bewegen sich
 # gleich, auf derselben gegenläufig. Als Formel stehen Querschnitt, Trägermasse, Spannung
 # und die Schleife aus Radlast, Kopfträger und Gesamtmasse; Katzmasse und Eigengewicht

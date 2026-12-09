@@ -710,6 +710,12 @@ fn Codekopf(e: Editor) -> impl IntoView {
             {move || e.datei.get().to_string()} " · " {kopf}
             <button
                 type="button"
+                class="format-knopf"
+                title="Text formatieren: Einrückung, Spalten, Leerraum (auch Umschalt+Alt+F, Strg+S und beim Verlassen des Editors)"
+                on:click=move |_| e.sende("wn-formatieren", "")
+            >"Formatieren"</button>
+            <button
+                type="button"
                 class="referenz-knopf"
                 class:aktiv=move || e.referenz.get()
                 title="Kurzreferenz des Textformats ein- oder ausblenden"

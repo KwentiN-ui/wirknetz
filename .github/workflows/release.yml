@@ -1,0 +1,115 @@
+# Release von Hand auslösen (Actions → Release → Run workflow): erhöht die Version
+# (patch, minor oder major) und baut den Server (WASM, CSS und Editor sind eingebettet)
+# für Linux und Windows. Erst wenn beide Bauten gelingen, landen Versions-Commit und Tag
+# auf main, und das GitHub Release mit beiden Archiven und automatischen Notes entsteht.
+# Schlägt ein Bau fehl, bleibt main unberührt.
+#
+# Alle Jobs gehen vom selben Commit aus (github.sha) und erhöhen die Version mit demselben
+# Skript, bauen also denselben Stand, der am Ende als Commit gepusht wird. Ist main
+# inzwischen weitergelaufen, schlägt der Push fehl und es entsteht kein Release; dann den
+# Workflow einfach neu starten. Pushes mit GITHUB_TOKEN lösen die anderen Workflows nicht
+# aus.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      stufe:
+        description: Welche Stelle der Version steigt
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bauen:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Sonst checkt Windows mit CRLF aus und das Versionsskript findet die Zeile nicht.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml, dazu das WASM-Ziel
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+      - name: Version erhöhen
+        id: version
+        run: echo "version=$(.github/skripte/version_erhoehen.sh '${{ inputs.stufe }}')" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - uses: cargo-bins/cargo-binstall@main
+      - name: cargo-leptos 0.3.12 (vorgebaut)
+        run: cargo binstall --no-confirm --locked cargo-leptos@0.3.12
+      - name: Bauen (cargo leptos build --release)
+        run: cargo leptos build --release --precompress
+      - name: Packen
+        run: |
+          paket="wirknetz-${{ steps.version.outputs.version }}-${{ matrix.name }}"
+          mkdir -p "$paket"
+          cp -r modelle "$paket/modelle"
+          cp LICENSE README.md "$paket/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/wirknetz-server.exe "$paket/"
+            printf '@echo off\r\ncd /d "%%~dp0"\r\nwirknetz-server.exe --modelle modelle %%*\r\n' > "$paket/starten.cmd"
+            7z a -tzip "$paket.zip" "$paket" > /dev/null
+          else
+            cp target/release/wirknetz-server "$paket/"
+            printf '#!/bin/sh\ncd "$(dirname "$0")"\nexec ./wirknetz-server --modelle modelle "$@"\n' > "$paket/starten.sh"
+            chmod +x "$paket/starten.sh"
+            tar czf "$paket.tar.gz" "$paket"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: wirknetz-*.*
+          if-no-files-found: error
+          retention-days: 1
+
+  veroeffentlichen:
+    needs: bauen
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.bauen.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version erhöhen, Commit und Tag auf main
+        run: |
+          rustup toolchain install
+          test "$(.github/skripte/version_erhoehen.sh '${{ inputs.stufe }}')" = "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Version $VERSION"
+          git tag -a "v$VERSION" -m "wirknetz $VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+      - uses: actions/download-artifact@v4
+        with:
+          path: pakete
+          merge-multiple: true
+      - name: GitHub Release
+        run: gh release create "v$VERSION" pakete/* --title "wirknetz $VERSION" --generate-notes --verify-tag

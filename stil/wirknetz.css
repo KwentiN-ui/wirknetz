@@ -366,6 +366,10 @@ button.reiter-knopf { cursor: pointer; }
 .ebene-svg .kante, .ebene-svg polyline { fill: none; stroke: #9aa0a6; stroke-width: 1.2; }
 .ebene-svg polyline.wahl { stroke-dasharray: 4 3; }
 .ebene-svg polyline.uebergabe { stroke: var(--akzent); }
+.ebene-svg circle.abzweig { fill: #9aa0a6; stroke: none; }
+.ebene-svg circle.abzweig.uebergabe { fill: var(--akzent); }
+.ebene-svg circle.abzweig.abseits { opacity: 0.25; }
+.ebene-svg circle.abzweig.weg { display: none; }
 .ebene-svg .stummel { stroke: #9aa0a6; stroke-dasharray: 2 3; }
 .ebene-svg .weg { display: none; }
 .ebene-svg .knoten { cursor: pointer; }
@@ -448,7 +452,7 @@ pre.block-inhalt { white-space: pre-wrap; font-size: 0.85rem; background: var(--
 .start-neu { margin: 0.5rem 0 1rem; }
 .start-neu .neue-datei-knopf { background: var(--akzent); color: #fff; border-color: var(--akzent); padding: 0.3rem 1rem; }
 .code-kopf { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-.code-kopf .referenz-knopf { margin-left: auto; }
+.code-kopf .format-knopf { margin-left: auto; }
 .referenz-knopf.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
 .code-rumpf { display: flex; flex: 1; min-height: 0; gap: 0.5rem; }
 .code-rumpf > .editor { flex: 1; min-width: 0; }
@@ -963,6 +967,20 @@ td.anteil.leer { color: #b8bec8; text-align: center; }
 .bereich-kopf p { margin: 0.1rem 0; }
 .bereich-urteil { font-size: 0.95rem; }
 select.rolle { min-width: 7.5rem; }
+/* In der Tabelle der Frage füllt die Rolle ihre Spalte, die breit genug für jede Rolle ist. */
+table.gewaehlt thead th:nth-child(2) { width: 6.6rem; }
+table.gewaehlt select.rolle { min-width: 0; }
+/* Eine Tabellenzelle mit display: flex ist keine Zelle mehr: Grund und Trennlinie rutschten
+   gegen die Zeile, der Regler lief unter das ×. Die Zelle bleibt Zelle, ihr Inhalt stapelt sich. */
+table.gewaehlt td.wert-zelle { display: table-cell; }
+table.gewaehlt td.wert-zelle > * + * { margin-top: 0.15rem; }
+table.gewaehlt td.wert-zelle .wert-reihe { gap: 0.15rem 0.3rem; align-items: baseline; }
+/* Die Zeile der Optimierung gehört zur Größe darüber: keine Linie dazwischen, gleicher Grund. */
+table.gewaehlt tr:has(+ tr.zeile-optimierung) > td { border-bottom: none; }
+table.gewaehlt tr.gewaehlt + tr.zeile-optimierung { background: #e6eefb; }
+table.gewaehlt tr.zeiger + tr.zeile-optimierung { background: #f0f5fd; }
+table.gewaehlt tr.zeile-optimierung td.optimierung { padding-top: 0; }
+.entfernt-hinweis { margin: 0.3rem 0; font-size: 0.85rem; }
 
 .bereich-kopf.veraltet, .kopf-von-bis.veraltet, .nachweis-bereich.veraltet { opacity: 0.5; }
 .bereich-schlechteste { color: #2d6a2d; }

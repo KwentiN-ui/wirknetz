@@ -1379,6 +1379,21 @@ fn Lagebild(
             })
         })
         .collect_view();
+    // Knotenpunkte gebündelter Stränge; beim Ziehen laufen die Linien gerade, dann fort.
+    let ziehen = zeichnen.versatz;
+    let abzweige = lage
+        .abzweige
+        .iter()
+        .map(|a| {
+            let klasse = match a.art {
+                protokoll::Abzweigart::Uebergabe => "abzweig uebergabe",
+                protokoll::Abzweigart::Teilgroesse => "abzweig",
+            };
+            view! {
+                <circle class=klasse class:abseits=mit_frage cx=a.ort.x cy=a.ort.y r="3" class:weg=move || ziehen.with(|v| !v.is_empty())/>
+            }
+        })
+        .collect_view();
     let stummel = lage
         .stummel
         .iter()
@@ -2013,6 +2028,7 @@ fn Lagebild(
                 <rect class="grund" x="0" y="0" width="100%" height="100%"/>
                 <g transform=move || { let s = sicht.get(); format!("translate({} {}) scale({})", s.x, s.y, s.massstab) }>
                     {linien}
+                    {abzweige}
                     {stummel}
                     {knoten}
                     {move || zeichnen.gummi.get().map(|((x1, y1), (x2, y2))| view! { <line class="gummi" x1=x1 y1=y1 x2=x2 y2=y2/> })}
@@ -2970,9 +2986,9 @@ fn Knotenbild(
         }
     };
     let weg_hinweis = move |_| hinweis.set(None);
-    // Ein Nachweis der Frage wird mit dem Klick auch in der Auswahl der Werkbank gewählt:
-    // das Werkzeug Nachweise und der Kopf zeigen ihn dann aufgeklappt.
-    let nachweis_wahl = match (&knoten.element, &wert) {
+    // Ein Nachweis der Frage (oder eine Größe) wird mit dem Klick auch in der Auswahl der
+    // Werkbank gewählt: das Werkzeug Nachweise und der Kopf zeigen ihn dann aufgeklappt.
+    let werkbank_wahl = match (&knoten.element, &wert) {
         (Ebenenelement::Block(b), Some(Elementwert::Nachweis { .. })) => {
             let ort = steuer
                 .abfrage
@@ -2981,6 +2997,20 @@ fn Knotenbild(
                 crate::auswahl::Gewaehlt::Nachweis(protokoll::BlockName::neu(in_frage_name(
                     ort.as_deref(),
                     b.name.name().als_str(),
+                )))
+                .als_wert(),
+            )
+        }
+        // Eine Größe: dieselbe Auswahl wie ein Klick auf ihren Namen in der Tabelle der
+        // Frage (Verlauf, Kopf, Wirkungen zeigen sie dann).
+        (Ebenenelement::Groesse(g), _) => {
+            let ort = steuer
+                .abfrage
+                .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+            Some(
+                crate::auswahl::Gewaehlt::Groesse(protokoll::GroesseName::neu(in_frage_name(
+                    ort.as_deref(),
+                    g.name.als_str(),
                 )))
                 .als_wert(),
             )
@@ -3005,7 +3035,7 @@ fn Knotenbild(
     };
     // Der volle Name des Nachweises der Frage (für die Unschärfe, Teil B).
     let nachweis_voll: Option<protokoll::BlockName> = match (&knoten.element, &wert) {
-        (Ebenenelement::Block(_), Some(Elementwert::Nachweis { .. })) => nachweis_wahl
+        (Ebenenelement::Block(_), Some(Elementwert::Nachweis { .. })) => werkbank_wahl
             .as_deref()
             .and_then(|w| w.strip_prefix("n:"))
             .map(protokoll::BlockName::neu),
@@ -3037,7 +3067,7 @@ fn Knotenbild(
                 k.run((nr, ev));
                 return;
             }
-            match &nachweis_wahl {
+            match &werkbank_wahl {
                 Some(n) => steuer.gehe(
                     &[
                         (ELEMENT, Some(meine.als_wert())),

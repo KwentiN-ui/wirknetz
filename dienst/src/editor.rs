@@ -1,7 +1,9 @@
 //! Hilfen für den Code-Editor aus dem Verzeichnis des Kerns (M19): Vorschläge an der
-//! Schreibmarke, Auskunft über einen Namen, Korrekturen zu den eigenen Fehlern.
+//! Schreibmarke, Auskunft über einen Namen, Korrekturen zu den eigenen Fehlern, Formatieren.
 
-use protokoll::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag, PruefAnfrage};
+use protokoll::{
+    EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag, PruefAnfrage,
+};
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::textstelle::{Stelle, Textort};
@@ -16,6 +18,31 @@ use crate::lesen::Ordnerquelle;
 const KORREKTUREN_JE_MELDUNG: usize = 4;
 
 impl Bestand {
+    /// Die Ersetzungen, die den Text des Editors formatieren (Regeln in
+    /// [`wirknetz_kern::formatieren`]); leer, wenn er schon formatiert ist. Stücke mit eigenem
+    /// Lesefehler bleiben, wie sie sind. `nutze` gilt wie beim Speichern ab dem Ordner der
+    /// Datei.
+    #[must_use]
+    pub fn editor_formatieren(&self, anfrage: &PruefAnfrage) -> Vec<Editorersetzung> {
+        let texte = self.texte();
+        let wurzel = Ordnerquelle {
+            ordner: "",
+            texte: &texte,
+        };
+        Quelltext::lies_in(anfrage.datei.als_str(), &anfrage.text, &wurzel)
+            .formatiert()
+            .ersetzungen
+            .into_iter()
+            .map(|e| Editorersetzung {
+                von_zeile: e.spanne.von.zeile,
+                von_spalte: e.spanne.von.spalte,
+                bis_zeile: e.spanne.bis.zeile,
+                bis_spalte: e.spanne.bis.spalte,
+                text: e.text,
+            })
+            .collect()
+    }
+
     /// Was an der Schreibmarke stehen kann, mit Beschreibung und Einheit der Größen.
     #[must_use]
     pub fn editor_vorschlaege(&self, ort: &EditorOrt) -> Editorvorschlaege {

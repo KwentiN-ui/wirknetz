@@ -1,6 +1,6 @@
 # Beispielkran mit Zahlen: Zweiträger-Brückenkran, Hauptträger als Kastenquerschnitt.
 # Spielzeugmodell zur Prüfung der Methode, keine Kranberechnung nach Norm.
-# Herausgelesen aus /mnt/project-files/designtool/kran_stufe4_check.py (Funktion forward),
+# Herausgelesen aus einer Python-Vorstudie (nicht im Repo, Funktion forward),
 # dort nur gelesen. Feste Zahlen wie dort: g = 9.81 m/s^2, rho = 7850 kg/m^3,
 # E = 210e9 Pa, nu = 0.3, Sicherheit gamma = 1.5, Beulwert K0 = 23.9.
 # Radlast und Kopfträger hängen im Kreis voneinander ab (dort ein Fixpunkt, hier ein Netz).

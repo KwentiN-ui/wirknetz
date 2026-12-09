@@ -125,3 +125,51 @@ fn zeilenname_an_allen_stellen_in_anfuehrungszeichen() {
     assert_eq!(alle.text.matches("\"6204\"").count(), 3, "{}", alle.text);
     assert!(!alle.text.contains("= 6204\n"), "{}", alle.text);
 }
+
+/// Wendet Ersetzungen (Orte in Zeichen, ab 1) von hinten nach vorn auf `text` an.
+fn wende_an(text: &str, liste: &[protokoll::Editorersetzung]) -> String {
+    let byte = |zeile: usize, spalte: usize| -> usize {
+        let anfang: usize = text
+            .split_inclusive('\n')
+            .take(zeile - 1)
+            .map(str::len)
+            .sum();
+        let rest = &text[anfang..];
+        anfang
+            + rest
+                .char_indices()
+                .nth(spalte - 1)
+                .map_or(rest.len(), |(i, _)| i)
+    };
+    let mut neu = text.to_owned();
+    for e in liste.iter().rev() {
+        neu.replace_range(
+            byte(e.von_zeile, e.von_spalte)..byte(e.bis_zeile, e.bis_spalte),
+            &e.text,
+        );
+    }
+    neu
+}
+
+#[test]
+fn formatieren_liefert_ersetzungen_zum_kanonischen_text() {
+    let text = "groesse p [MPa]\ngroesse F [N] \"Kraft\"\ngroesse Fläche [mm^2]   \"Fläche\"\n\n\nblock Druck:   p=F/Fläche\n";
+    let p = DateiPfad::neu("zylinder.wn").unwrap();
+    let b = Bestand::aus_dateien([(p.clone(), Quelle::Text(text.into()))]);
+    let liste = b.editor_formatieren(&PruefAnfrage {
+        datei: p.clone(),
+        text: text.into(),
+    });
+    assert!(!liste.is_empty());
+    let neu = wende_an(text, &liste);
+    assert!(neu.contains("block Druck: p = F/Fläche\n"), "{neu}");
+    assert!(!neu.contains("\n\n\n"), "{neu}");
+    // Ein zweites Mal ist nichts mehr zu tun.
+    assert!(
+        b.editor_formatieren(&PruefAnfrage {
+            datei: p,
+            text: neu
+        })
+        .is_empty()
+    );
+}

@@ -1,0 +1,96 @@
+# Entwickeln
+
+## Grundsätze
+
+- **Gerechnet wird nur auf dem Server.** Der Kern (`kern`) und der Dienst (`dienst`) kommen
+  nie in die WASM-Datei des Browsers. Die CI prüft das am Abhängigkeitsbaum von `browser`.
+- **Die Ansicht zeigt nie alles.** Keine Liste, deren Länge mit dem Modell wächst, wird
+  vollständig gezeichnet. Listen kommen begrenzt vom Server und nennen ihre Gesamtzahl.
+  Modelle mit Tausenden Größen sollen flüssig bleiben.
+- **Keine Panik außerhalb von Tests.** `unwrap`, `expect`, `panic!`, Indexzugriff mit `[]`,
+  `todo!`, `unimplemented!` und `unreachable!` sind per Clippy verboten, `unsafe` ebenso.
+  Ausnahmen gibt es nur einzeln mit `#[expect(…, reason = "…")]`. Die Lints stehen im
+  `Cargo.toml` des Arbeitsbereichs, `clippy::pedantic` ist an.
+- **Feste Versionen.** Die Toolchain steht in `rust-toolchain.toml`, Abhängigkeiten sind mit
+  `=` festgelegt, damit lokal und in der CI dieselben Lints greifen.
+- **Bezeichner sind deutsch**, wie das Textformat.
+
+## Vor jedem Push
+
+```sh
+cargo build
+cargo clippy --all-targets
+cargo fmt --all --check
+```
+
+## Tests
+
+```sh
+cargo test -p wirknetz-kern                                     # Rechenkern
+cargo test -p protokoll -p dienst -p oberflaeche -p server     # Verträge und Seiten
+```
+
+Getestet wird gezielt: die Verträge zwischen den Crates und wichtiges Verhalten, keine
+Nebensächlichkeiten. Beide Workflows in `.github/workflows/` haben Pfadfilter. Eine Änderung
+nur an der Oberfläche startet die Tests des Kerns nicht. Eine Änderung am Kern prüft auch den
+Bau von Protokoll, Dienst und Server.
+
+## Entwickeln mit Neuladen
+
+```sh
+cargo leptos watch
+```
+
+baut bei jeder Änderung neu (Server auf <http://127.0.0.1:3000>). Liegt `target/site/pkg`
+neben dem Aufruf, liefert der Server WASM und CSS von dort statt aus der eingebetteten Kopie.
+
+## Codeansicht (CodeMirror)
+
+Der Editor der Codeansicht ist JavaScript und liegt gebündelt als `server/editor.js` im Repo.
+Bauen und Server brauchen deshalb kein Node. Wie man ihn nach einer Änderung neu bündelt,
+steht in [`oberflaeche/editor/README.md`](../oberflaeche/editor/README.md).
+
+## Klickfolgen im Browser
+
+`pruefung/*.js` sind Klickfolgen mit Playwright gegen einen laufenden Server. Sie klicken
+wie ein Mensch und melden Panik, Seitenfehler, Konsolenfehler und Fehlermeldungen. Sie laufen
+nicht in der CI, sondern lokal. Der Kopf jedes Skripts nennt den genauen Aufruf. Die meisten
+brauchen einen Server mit `modelle/`, manche zusätzlich einen zweiten mit `pruefung/modelle/`:
+
+```sh
+./starten.sh --adresse 127.0.0.1:3000 &
+target/release/wirknetz-server --adresse 127.0.0.1:3001 --modelle pruefung/modelle &
+node pruefung/folgen.js http://127.0.0.1:3000
+node pruefung/rechengang.js http://127.0.0.1:3000 http://127.0.0.1:3001
+```
+
+Folgen, die Dateien ändern (`bauen.js`, `zeichnen.js`, `fragen.js`, `gitter.js`,
+`nachzug.js`, `teile.js`, `scheibe4.js` bis `scheibe6.js`, `bereich.js`), laufen gegen eine Kopie des
+Modellordners:
+
+```sh
+kopie=$(mktemp -d) && cp -r modelle/. pruefung/modelle/. "$kopie" && : > "$kopie/leer.wn"
+target/release/wirknetz-server --adresse 127.0.0.1:3010 --modelle "$kopie" &
+node pruefung/bauen.js http://127.0.0.1:3010 "$kopie"
+node pruefung/zeichnen.js http://127.0.0.1:3010 "$kopie"
+```
+
+| Skript | Prüft |
+| --- | --- |
+| `folgen.js` | Suche, Punkt, Nachweis und Fragen |
+| `abgleich.js` | Abgleichseite `/modell/<name>/abgleich` |
+| `verlauf.js` | Verlauf einer Ergebniszeile |
+| `namen.js` | Namen mit Umlauten und griechischen Buchstaben (`messgerät_umlaute`) |
+| `zusatz.js` | Zusatzblöcke der Frage (`messgeraet_nachweise`) |
+| `erkunden.js` | Arbeitspunkt ziehen, Schieber an den Bekannten |
+| `bausteine.js` | Teile auf `getriebe_kette` und geschachtelt auf `getriebe_paar` |
+| `vorzeichen.js` | Größen mit Vorzeichen (`getriebestufe_vorzeichen`) |
+| `rechengang.js` | aufklappbarer Rechengang |
+| `faelle.js` | Fallblöcke, Stufentabellen, Kennlinien |
+| `frueh.js` | frühe Auslegung (`kran_frueh`) |
+| `diskret.js` | Kataloge, Auswahlen, ganze Zahlen, Nachbarwahl |
+| `bestes.js` | Optimierung, Lastfälle |
+| `teile.js` | Teile, Anschlüsse und Symbole im Bild |
+| `bauen.js`, `zeichnen.js` | Bauen in Code und Bild, ein Modell nur aus Gesten |
+| `fragen.js`, `gitter.js` | gespeicherte Fragen, Punkte im Gitter |
+| `nachzug.js`, `scheibe4.js` … `scheibe6.js`, `bereich.js` | Werte an Plätzen, Werkstatt, Einstieg, Kataloge, Streuung, Frage über einen Bereich |
