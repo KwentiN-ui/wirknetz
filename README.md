@@ -149,4 +149,7 @@ Weiteres im Verzeichnis `doku/`:
 
 ## Lizenz
 
-Noch nicht festgelegt.
+wirknetz steht unter der [GNU Affero General Public License, Version 3](LICENSE)
+(`AGPL-3.0-only`). Wer eine veränderte Fassung weitergibt oder anderen über ein Netz zur
+Nutzung anbietet, muss ihnen den Quelltext dieser Fassung unter derselben Lizenz zugänglich
+machen.
