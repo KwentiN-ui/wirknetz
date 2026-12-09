@@ -1379,6 +1379,21 @@ fn Lagebild(
             })
         })
         .collect_view();
+    // Knotenpunkte gebündelter Stränge; beim Ziehen laufen die Linien gerade, dann fort.
+    let ziehen = zeichnen.versatz;
+    let abzweige = lage
+        .abzweige
+        .iter()
+        .map(|a| {
+            let klasse = match a.art {
+                protokoll::Abzweigart::Uebergabe => "abzweig uebergabe",
+                protokoll::Abzweigart::Teilgroesse => "abzweig",
+            };
+            view! {
+                <circle class=klasse class:abseits=mit_frage cx=a.ort.x cy=a.ort.y r="3" class:weg=move || ziehen.with(|v| !v.is_empty())/>
+            }
+        })
+        .collect_view();
     let stummel = lage
         .stummel
         .iter()
@@ -2013,6 +2028,7 @@ fn Lagebild(
                 <rect class="grund" x="0" y="0" width="100%" height="100%"/>
                 <g transform=move || { let s = sicht.get(); format!("translate({} {}) scale({})", s.x, s.y, s.massstab) }>
                     {linien}
+                    {abzweige}
                     {stummel}
                     {knoten}
                     {move || zeichnen.gummi.get().map(|((x1, y1), (x2, y2))| view! { <line class="gummi" x1=x1 y1=y1 x2=x2 y2=y2/> })}

@@ -511,6 +511,28 @@ pub struct Ebenenlage {
     /// `(x, y)` im Text ist die Mitte `(x + ursprung.x, y + ursprung.y)` in der Lage.
     #[serde(default)]
     pub ursprung: Wegpunkt,
+    /// Sichtbare Knotenpunkte, an denen ein gebündelter Strang (mehrere Verbindungen zu
+    /// derselben Größe oder demselben Platz) zu einem Ende abzweigt.
+    #[serde(default)]
+    pub abzweige: Vec<Abzweig>,
+}
+
+/// Ein Knotenpunkt eines gebündelten Strangs: Hier zweigt eine Leitung ab.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Abzweig {
+    /// Ort in der Lage.
+    pub ort: Wegpunkt,
+    /// Welche Art Leitung abzweigt (bestimmt die Farbe wie die der Linie).
+    pub art: Abzweigart,
+}
+
+/// Art der Leitungen an einem [`Abzweig`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Abzweigart {
+    /// Übergaben an Teile (wie [`Verbindungsart::Uebergabe`]).
+    Uebergabe,
+    /// Blöcke, die eine Größe eines Teils verwenden (wie [`Verbindungsart::Teilgroesse`]).
+    Teilgroesse,
 }
 
 /// Eine Verbindung aus dem Fenster hinaus: das Element drinnen und der Kasten des
@@ -990,6 +1012,10 @@ mod tests {
                 innen_ist_a: true,
             }],
             ausserhalb: 3,
+            abzweige: vec![Abzweig {
+                ort: Wegpunkt { x: 5.0, y: 6.0 },
+                art: Abzweigart::Uebergabe,
+            }],
         };
         let kopf = Ebenenkopf {
             ebene: Ebenenwahl::Baustein(BausteinName::neu("Stufe")),
