@@ -2,7 +2,7 @@
 //! Die Felder speichern weiter nur Zahlen in der Einheit der Größe; die Umrechnung geschieht
 //! beim Verlassen des Feldes (Ereignis `change`).
 
-use wirknetz_kern::einheit::{self, Einheit};
+use wirknetz_einheit::{self as einheit, Einheit};
 
 /// Was aus einem eingetippten Text mit Einheit wird.
 #[derive(Debug, Clone, PartialEq)]
