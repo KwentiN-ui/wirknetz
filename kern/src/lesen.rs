@@ -192,6 +192,12 @@ pub enum LeseUrsache {
         /// Das zweite Wort der Art, wie es dasteht.
         wort: String,
     },
+    /// In einer `groesse`-Zeile steht ein Wert (`groesse s [Pa] 320e6`): Werte stehen in
+    /// einem Block, einem Punkt oder der Frage, nicht bei der Größe.
+    WertInGroesse {
+        /// Der Wert, wie er dasteht.
+        wert: String,
+    },
     /// Am Ende der Zeile steht noch Text, der nicht passt.
     UnerwarteterText {
         /// Der übrige Text.
@@ -450,6 +456,12 @@ impl fmt::Display for LeseUrsache {
                 "zweite Art \"{wort}\": eine Größe hat eine Art; für eine streuende Vorgabe: \
                  `unsicher` mit Bereich, oder `abzudecken` und in der Frage die Zeile `bereich`"
             ),
+            Self::WertInGroesse { wert } => write!(
+                f,
+                "ein Wert ({wert}) steht nicht in der groesse-Zeile: fest als Block \
+                 (block Name: Größe = {wert}), als Arbeitspunkt in einer punkt-Zeile oder \
+                 in der Frage als bekannt"
+            ),
             Self::UnerwarteterText { text } => write!(f, "unerwarteter Text \"{text}\""),
             Self::DoppelpunktFehlt => write!(f, "Doppelpunkt nach dem Namen fehlt"),
             Self::UnbekannterInhalt { text } => write!(
@@ -552,6 +564,7 @@ impl Error for LeseFehler {
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
             | LeseUrsache::ZweiteArt { .. }
+            | LeseUrsache::WertInGroesse { .. }
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
             | LeseUrsache::UnbekannterInhalt { .. }
@@ -2441,6 +2454,19 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         rest = danach.trim_start();
     }
 
+    // Ein Wert hinter Einheit oder Art: eigene Meldung mit dem Weg, wie es richtig geht.
+    let erstes = rest.split_whitespace().next().unwrap_or_default();
+    if !erstes.is_empty()
+        && !erstes.starts_with('"')
+        && crate::ausdruck::lies_zahl(&erstes.replace(',', ".")).is_ok()
+    {
+        return Err(roh(
+            erstes,
+            LeseUrsache::WertInGroesse {
+                wert: erstes.to_owned(),
+            },
+        ));
+    }
     if rest.is_empty() {
         Ok((groesse, teile))
     } else {
