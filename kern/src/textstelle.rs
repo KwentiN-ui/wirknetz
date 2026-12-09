@@ -136,6 +136,49 @@ impl Fundort {
     }
 }
 
+/// Was ein Paar `name = wert` in der Zeile eines Punkts setzt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Punkteintrag {
+    /// Den Wert einer Größe.
+    Wert(GroesseId),
+    /// Die gewählte Zeile einer Auswahl oder eines Katalogs.
+    Wahl(AuswahlId),
+}
+
+/// Ein Paar `name = wert` in der Zeile eines Punkts mit seinen Stellen im Text
+/// ([`crate::Modell::punktpaare`]): Von einer Zelle im Gitter der Punkte führt `wert` in
+/// den Text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Punktpaar {
+    /// Die Größe oder Auswahl, die das Paar setzt.
+    pub eintrag: Punkteintrag,
+    /// Das ganze Paar `name = wert`.
+    pub paar: Stelle,
+    /// Der Name der Größe oder Auswahl, wie er im Punkt steht (auch ein Pfad `s1.n`).
+    pub name: Stelle,
+    /// Der Wert (die Zahl, wie sie geschrieben ist) oder der Name der gewählten Zeile.
+    pub wert: Stelle,
+}
+
+/// Die Stellen eines Katalogs im Text ([`crate::Modell::katalogstellen`]): Von einer Zelle
+/// im Gitter der Kataloge führt das in den Text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Katalogstellen {
+    /// Je Spalte der Name ihrer Größe im Kopf, in der Reihenfolge der Spalten.
+    pub spalten: Vec<Stelle>,
+    /// Je Zeile ihre Stellen, in der Reihenfolge der Zeilen.
+    pub zeilen: Vec<Katalogzeilenstellen>,
+}
+
+/// Die Stellen einer Zeile eines Katalogs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Katalogzeilenstellen {
+    /// Der Name der Zeile.
+    pub name: Stelle,
+    /// Je Spalte der Wert, wie er geschrieben ist.
+    pub werte: Vec<Stelle>,
+}
+
 /// Die Fundorte der Elemente eines Modells, je Art nach Nummer der Kennung.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Fundorte {
@@ -148,6 +191,11 @@ pub(crate) struct Fundorte {
     /// Je Teil (nach Nummer) die Übergaben seiner Zeile: gefalteter Name innen und die
     /// Stelle des Paars `innen = außen`.
     uebergaben: Vec<Vec<(Arc<str>, Stelle)>>,
+    /// Je Punkt (nach seinem Platz) die Paare seiner Zeile in der Reihenfolge des Texts.
+    punktpaare: Vec<Vec<Punktpaar>>,
+    /// Je Auswahl (nach Nummer) die Stellen ihres Katalogs; `None` für eine Auswahl ohne
+    /// Spalten.
+    kataloge: Vec<Option<Katalogstellen>>,
     /// Nach gefaltetem Namen.
     bausteine: HashMap<String, Fundort>,
     /// Pfade der Dateien nach [`Datei::nummer`].
@@ -171,6 +219,36 @@ impl Fundorte {
     /// Die Stellen der Übergaben des Teils mit dieser Nummer.
     pub(crate) fn uebergaben(&self, teil: usize) -> &[(Arc<str>, Stelle)] {
         self.uebergaben.get(teil).map_or(&[], Vec::as_slice)
+    }
+
+    /// Legt die Paare des Punkts an diesem Platz ab.
+    pub(crate) fn setze_punktpaare(&mut self, punkt: usize, paare: Vec<Punktpaar>) {
+        if self.punktpaare.len() <= punkt {
+            self.punktpaare.resize(punkt + 1, Vec::new());
+        }
+        if let Some(platz) = self.punktpaare.get_mut(punkt) {
+            *platz = paare;
+        }
+    }
+
+    /// Legt die Stellen des Katalogs mit dieser Nummer seiner Auswahl ab.
+    pub(crate) fn setze_katalog(&mut self, auswahl: usize, stellen: Katalogstellen) {
+        if self.kataloge.len() <= auswahl {
+            self.kataloge.resize(auswahl + 1, None);
+        }
+        if let Some(platz) = self.kataloge.get_mut(auswahl) {
+            *platz = Some(stellen);
+        }
+    }
+
+    /// Die Stellen des Katalogs mit dieser Nummer seiner Auswahl.
+    pub(crate) fn katalog(&self, auswahl: usize) -> Option<&Katalogstellen> {
+        self.kataloge.get(auswahl)?.as_ref()
+    }
+
+    /// Die Paare des Punkts an diesem Platz.
+    pub(crate) fn punktpaare(&self, punkt: usize) -> &[Punktpaar] {
+        self.punktpaare.get(punkt).map_or(&[], Vec::as_slice)
     }
 
     /// Legt den Fundort eines Elements ab.

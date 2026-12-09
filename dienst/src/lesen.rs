@@ -136,6 +136,8 @@ fn art(text: &str) -> Dateiart {
             | Elementart::Unschaerfe
             | Elementart::Messung
             | Elementart::Bild
+            | Elementart::Symbol
+            | Elementart::Frage
             | Elementart::Unbekannt => {
                 if s.baustein.is_none() {
                     return Dateiart::Modell;

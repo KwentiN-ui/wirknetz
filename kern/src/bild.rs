@@ -339,6 +339,108 @@ pub enum Hinweisursache {
         /// Die Größe im Baustein, die kein Anschluss ist.
         groesse: String,
     },
+    /// Eine Zeile `anschluss` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
+    /// des Bausteins ist (oder die es nicht gibt).
+    SymbolOhneAnschluss {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Ein zweiter Platz im Abschnitt `symbol` für denselben Anschluss; der erste gilt.
+    SymbolDoppelt {
+        /// Der Name, wie er dasteht.
+        name: String,
+        /// Der erste Platz.
+        erster: Stelle,
+    },
+    /// Ein Platzhalter `{name}` in einem Text des Symbols nennt keine Größe des
+    /// Bausteins; die Oberfläche zeigt ihn, wie er dasteht.
+    SymbolOhneGroesse {
+        /// Der Name im Platzhalter.
+        name: String,
+    },
+    /// Ein Wert eines Punkts liegt außerhalb des Bereichs oder der Wertemenge seiner
+    /// Größe. Die Stelle ist der Wert.
+    PunktwertAusserhalb {
+        /// Name des Punkts.
+        punkt: String,
+        /// Name der Größe.
+        groesse: String,
+    },
+    /// Ein Wert eines Katalogs liegt außerhalb des Bereichs oder der Wertemenge der Größe
+    /// seiner Spalte: Eine Frage mit dieser Zeile ist nicht rechenbar. Die Stelle ist die
+    /// Zelle.
+    KatalogwertAusserhalb {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Name der Zeile.
+        zeile: String,
+        /// Name der Größe der Spalte.
+        groesse: String,
+        /// Der Wert, wie der Kern ihn schreibt.
+        wert: String,
+        /// Der Bereich der Größe `von..bis`; `None`, wenn nur die Wertemenge verletzt ist.
+        bereich: Option<String>,
+    },
+    /// Eine gespeicherte Frage ist nicht stellbar: Sie nennt etwas, das es nicht (mehr)
+    /// gibt, oder widerspricht sich ([`crate::frage`]). Das Modell selbst bleibt heil.
+    Frage {
+        /// Name der Frage.
+        frage: String,
+        /// Was sie hindert.
+        hindernis: crate::frage::Fragehindernis,
+    },
+    /// Kein Block (auch kein Nachweis) und kein Teil der Ebene nennt die Größe; Punkte,
+    /// Fragen und die Lage zählen nicht ([`crate::modell::Freiheiten`] und seine
+    /// Nachbarn). Oft fehlt hier noch ein Block. Die Stelle ist der Name der Größe.
+    GroesseOhneVerwendung {
+        /// Name der Größe.
+        groesse: String,
+        /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
+        baustein: Option<String>,
+    },
+    /// Genau ein Block nennt die Größe, und sie ist weder Anschluss noch einem Teil
+    /// übergeben noch hat sie eine Art (`waehlbar`, `abzudecken`, `unsicher`): Sie hat
+    /// keine Gegenwirkung. Das ist oft richtig (ein Eingang wie die Last, ein Ergebnis wie
+    /// die Masse) und darum ein leiser Hinweis, den die Oberfläche getrennt und
+    /// zurückhaltend zeigt. Die Stelle ist der Name der Größe.
+    GroesseInEinemBlock {
+        /// Name der Größe.
+        groesse: String,
+        /// Name des einen Blocks.
+        block: String,
+        /// Der Baustein, in dem sie steht; `None` auf der obersten Ebene.
+        baustein: Option<String>,
+    },
+    /// Ein Baustein der gelesenen Datei, den weder ein Teil des Modells noch ein anderer
+    /// Baustein einsetzt. Eine Datei, die nur Bausteine trägt, bekommt den Hinweis nicht;
+    /// ob eine andere Datei den Baustein nutzt, sieht das Lesen nicht. Die Stelle ist der
+    /// Name des Bausteins.
+    BausteinOhneVerwendung {
+        /// Name des Bausteins.
+        baustein: String,
+    },
+}
+
+impl Hinweisursache {
+    /// Ob der Hinweis leise ist: etwas, das oft richtig ist und das die Oberfläche
+    /// getrennt und zurückhaltend zeigt ([`Hinweisursache::GroesseInEinemBlock`]).
+    #[must_use]
+    pub fn ist_leise(&self) -> bool {
+        matches!(self, Self::GroesseInEinemBlock { .. })
+    }
+
+    /// Ob der Hinweis einer vom Bauen ist: Er fällt am Netz ohne eine Frage auf
+    /// (Größe ohne Verwendung, Größe in nur einem Block, Baustein ohne Verwendung) und
+    /// steht an fast jedem halb gebauten Modell. Die Oberfläche zeigt diese Gruppe für sich.
+    #[must_use]
+    pub fn ist_bauhinweis(&self) -> bool {
+        matches!(
+            self,
+            Self::GroesseOhneVerwendung { .. }
+                | Self::GroesseInEinemBlock { .. }
+                | Self::BausteinOhneVerwendung { .. }
+        )
+    }
 }
 
 /// Ein Hinweis zu einer Stelle des Texts: etwas, das der Nutzer wissen sollte, das aber
@@ -372,6 +474,54 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\", der Anschlüsse hat"
             ),
+            Self::SymbolOhneAnschluss { name } => write!(
+                f,
+                "das Symbol nennt einen Platz für \"{name}\", das kein Anschluss des Bausteins ist"
+            ),
+            Self::SymbolDoppelt { name, erster } => write!(
+                f,
+                "das Symbol nennt den Platz von \"{name}\" schon in Zeile {}; der erste gilt",
+                erster.zeile
+            ),
+            Self::SymbolOhneGroesse { name } => write!(
+                f,
+                "der Platzhalter \"{{{name}}}\" nennt keine Größe des Bausteins"
+            ),
+            Self::PunktwertAusserhalb { punkt, groesse } => write!(
+                f,
+                "der Wert von \"{groesse}\" im Punkt \"{punkt}\" liegt außerhalb des Bereichs der Größe"
+            ),
+            Self::KatalogwertAusserhalb {
+                katalog,
+                zeile,
+                groesse,
+                wert,
+                bereich,
+            } => {
+                write!(
+                    f,
+                    "der Wert {wert} von \"{groesse}\" in der Zeile \"{zeile}\" des Katalogs \"{katalog}\" liegt außerhalb "
+                )?;
+                match bereich {
+                    Some(bereich) => write!(f, "des Bereichs {bereich} der Größe")?,
+                    None => write!(f, "der erlaubten Werte der Größe")?,
+                }
+                write!(f, "; Fragen mit dieser Zeile sind nicht rechenbar")
+            }
+            Self::Frage { frage, hindernis } => {
+                write!(f, "Frage \"{frage}\" ist nicht stellbar: {hindernis}")
+            }
+            Self::GroesseOhneVerwendung { groesse, .. } => write!(
+                f,
+                "kein Block und kein Teil nennt \"{groesse}\"; hier fehlt wohl noch ein Block"
+            ),
+            Self::GroesseInEinemBlock { groesse, block, .. } => write!(
+                f,
+                "\"{groesse}\" steht nur im Block \"{block}\" und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+            ),
+            Self::BausteinOhneVerwendung { baustein } => {
+                write!(f, "kein Teil verwendet den Baustein \"{baustein}\"")
+            }
         }
     }
 }

@@ -14,7 +14,7 @@
 //! Jedes Ergebnis gilt lokal, vom Arbeitspunkt aus; der Kern behauptet nie ein globales
 //! Optimum.
 
-mod mehrstart;
+pub(crate) mod mehrstart;
 mod qp;
 
 pub use mehrstart::{

@@ -4,7 +4,7 @@
 //! groesse <name> [<einheit>] [waehlbar|abzudecken|unsicher] [<von>..<bis>] [ganz|aus <wert>, ...] ["Beschreibung"]
 //! auswahl <Name>: <zeile>, <zeile>, ...
 //! katalog <Name>: <größe>, <größe>, ...
-//!   <zeile>: <wert>, <wert>, ...
+//!   <zeile>: <wert>, <wert>, ...        (<zeile>: S235 oder "6204")
 //! block <Name>: <ausdruck> = <ausdruck>
 //! block <Name>: <ausdruck> <= <ausdruck>
 //! block <Name>: abhaengig a, b, c
@@ -49,6 +49,13 @@
 //! Zeilen `<zeile>: <wert>, ...`) je Spaltengröße einen Wert tragen; er legt je Spalte einen
 //! Block `Name (spalte)` an ([`crate::Inhalt::Katalogspalte`]). Spalten eines Katalogs sind
 //! Größen dieses Sichtbereichs, keine Pfade in Teile.
+//!
+//! Der Name einer Zeile ist ohne Anführungszeichen ein Bezeichner wie der Name einer Größe
+//! (`S235`) und in Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch
+//! (`"6204"`, `"8.8"`, `"M10x1,5"`, `"IPE 200"`); `"M12"` und `M12` sind derselbe Name.
+//! Das gilt überall, wo eine Zeile genannt wird: unter `katalog`, nach `auswahl`, als Wahl
+//! in `punkt` und in `wahl` einer Frage, nach `ist` in einer Bedingung und in der Zeile
+//! `je:` einer Stufentabelle, siehe [`crate::zeilenname`].
 //!
 //! Eine Datenreihe beginnt mit `daten` und ihren Spalten. Danach, unter ihrem Namen:
 //! wahlweise einmal `unschaerfe` mit der absoluten halben Breite je Spalte (`-` für keine
@@ -95,7 +102,7 @@ pub const SCHREIBWEISEN: [(&str, &str); 7] = [
 /// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
 /// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
 /// dazu mit `wenn`, `je`, `bis` oder `sonst`.
-pub const ZEILENANFAENGE: [&str; 17] = [
+pub const ZEILENANFAENGE: [&str; 19] = [
     "groesse",
     "anschluss",
     "auswahl",
@@ -111,7 +118,9 @@ pub const ZEILENANFAENGE: [&str; 17] = [
     "zeile",
     "nutze",
     "baustein",
+    "frage",
     "bild",
+    "symbol",
     "ende",
 ];
 
@@ -133,13 +142,19 @@ use crate::fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Stufe, Stufengrenze, Stufenspalten,
     Stufentabelle, Vergleichsart,
 };
+use crate::frage::{FragenFehler, RohFrage, lies_fragen};
 use crate::id::{AuswahlId, BlockId, DatenreiheId, GroesseId};
 use crate::kennlinie::{Kennlinie, KennlinieFehler};
 use crate::modell::{
     Art, Auswahl, Bereich, Groesse, Inhalt, Modell, ModellBauer, ModellFehler, StaerkePort,
     Wertemenge, Zeilenwahl, Zelle,
 };
-use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, Stelle, umfasst};
+use crate::symbol::{SymbolFehler, lies_symbol};
+use crate::textstelle::{
+    Datei, Element, Fundort, Karten, Katalogstellen, Katalogzeilenstellen, Punkteintrag, Punktpaar,
+    Spanne, Stelle, umfasst,
+};
+use crate::zeilenname::{self, Geschrieben, Zeilennamenfehler, teile, teile_einmal, woerter};
 
 /// Seite einer Gleichung oder Ungleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +186,12 @@ pub enum LeseUrsache {
     },
     /// Eine Beschreibung beginnt mit `"`, endet aber nicht damit.
     BeschreibungOffen,
+    /// Eine `groesse`-Zeile nennt eine zweite Art (`unsicher ... abzudecken`): Eine Größe
+    /// hat genau eine.
+    ZweiteArt {
+        /// Das zweite Wort der Art, wie es dasteht.
+        wort: String,
+    },
     /// Am Ende der Zeile steht noch Text, der nicht passt.
     UnerwarteterText {
         /// Der übrige Text.
@@ -277,6 +298,9 @@ pub enum LeseUrsache {
         text: String,
     },
     /// Ein Punkt, eine Bedingung `ist` oder eine Spalte einer Stufentabelle nennt eine
+    /// Ein Zeilenname ist nicht lesbar: Anführungszeichen offen, leer, oder ohne
+    /// Anführungszeichen kein Bezeichner ([`crate::zeilenname`]).
+    Zeilenname(Zeilennamenfehler),
     /// Zeile, die die Auswahl nicht hat.
     UnbekannteAuswahlzeile {
         /// Name der Auswahl.
@@ -317,6 +341,10 @@ pub enum LeseUrsache {
     Nutze(NutzeFehler),
     /// Fehler am Abschnitt `bild`.
     Bild(BildFehler),
+    /// Fehler am Abschnitt `symbol`.
+    Symbol(SymbolFehler),
+    /// Fehler an einem Abschnitt `frage`.
+    Frage(FragenFehler),
     /// Ab [`HOECHSTENS_FEHLER`] Fehlern liest [`lies_modell_alles`] nicht weiter; dieser
     /// Eintrag steht dann zuletzt.
     WeitereAusgelassen,
@@ -417,6 +445,11 @@ impl fmt::Display for LeseUrsache {
                 write!(f, "Bereich \"{text}\" ist nicht von der Form von..bis")
             }
             Self::BeschreibungOffen => write!(f, "Beschreibung endet nicht mit \""),
+            Self::ZweiteArt { wort } => write!(
+                f,
+                "zweite Art \"{wort}\": eine Größe hat eine Art; für eine streuende Vorgabe: \
+                 `unsicher` mit Bereich, oder `abzudecken` und in der Frage die Zeile `bereich`"
+            ),
             Self::UnerwarteterText { text } => write!(f, "unerwarteter Text \"{text}\""),
             Self::DoppelpunktFehlt => write!(f, "Doppelpunkt nach dem Namen fehlt"),
             Self::UnbekannterInhalt { text } => write!(
@@ -456,6 +489,7 @@ impl fmt::Display for LeseUrsache {
                 f,
                 "\"{text}\" ist keine Katalogzeile der Form Name: wert, wert, ..."
             ),
+            Self::Zeilenname(fehler) => write!(f, "{fehler}"),
             Self::UnbekannteAuswahlzeile { auswahl, zeile } => {
                 write!(f, "Auswahl \"{auswahl}\" hat keine Zeile \"{zeile}\"")
             }
@@ -481,6 +515,8 @@ impl fmt::Display for LeseUrsache {
             Self::Baustein(fehler) => write!(f, "{fehler}"),
             Self::Nutze(fehler) => write!(f, "{fehler}"),
             Self::Bild(fehler) => write!(f, "{fehler}"),
+            Self::Symbol(fehler) => write!(f, "{fehler}"),
+            Self::Frage(fehler) => write!(f, "{fehler}"),
             Self::WeitereAusgelassen => write!(f, "weitere Fehler ausgelassen"),
         }
     }
@@ -504,7 +540,10 @@ impl Error for LeseFehler {
             LeseUrsache::Baustein(fehler) => Some(fehler),
             LeseUrsache::Nutze(fehler) => Some(fehler),
             LeseUrsache::Bild(fehler) => Some(fehler),
+            LeseUrsache::Symbol(fehler) => Some(fehler),
+            LeseUrsache::Frage(fehler) => Some(fehler),
             LeseUrsache::Kennlinie(fehler) => Some(fehler),
+            LeseUrsache::Zeilenname(fehler) => Some(fehler),
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
             | LeseUrsache::NameFehlt
@@ -512,6 +551,7 @@ impl Error for LeseFehler {
             | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
             | LeseUrsache::BeschreibungOffen
+            | LeseUrsache::ZweiteArt { .. }
             | LeseUrsache::UnerwarteterText { .. }
             | LeseUrsache::DoppelpunktFehlt
             | LeseUrsache::UnbekannterInhalt { .. }
@@ -637,6 +677,8 @@ enum Namensart {
     Groesse,
     Auswahl,
     Datenreihe,
+    /// Eine Zeile eines Katalogs, als `katalog/zeile`.
+    Zeile,
 }
 
 /// Sammelt die Fehler einer Datei und merkt sich, welche Elemente fehlen.
@@ -728,6 +770,14 @@ impl<'k, 'a> Sammler<'k, 'a> {
         }
     }
 
+    /// Vermerkt eine nicht lesbare Zeile eines Katalogs: Wer sie wählt, meldet eine Folge.
+    fn zeile_fehlt(&mut self, katalog: &str, zeile: &str) {
+        self.namen.insert((
+            Namensart::Zeile,
+            format!("{}/{}", gefaltet(katalog), gefaltet(zeile)),
+        ));
+    }
+
     /// Vermerkt das Element einer Zeile als fehlend.
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
         let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
@@ -758,8 +808,10 @@ impl<'k, 'a> Sammler<'k, 'a> {
     fn ist_folge(&self, ursache: &LeseUrsache) -> bool {
         use Namensart::{Auswahl, Datenreihe, Groesse};
         let (arten, name): (&[Namensart], _) = match ursache {
+            // `Lager = 6205` im Punkt: Fehlt der Katalog `Lager` wegen eigener Fehler, ist
+            // das keine Größe, die nicht angelegt wäre.
+            LeseUrsache::UnbekannteGroesseImPunkt { name } => (&[Groesse, Auswahl], name),
             LeseUrsache::UnbekannteGroesse { name }
-            | LeseUrsache::UnbekannteGroesseImPunkt { name }
             | LeseUrsache::Formel {
                 fehler: FormelFehler::UnbekannteGroesse { name, .. },
                 ..
@@ -771,6 +823,10 @@ impl<'k, 'a> Sammler<'k, 'a> {
             }
             LeseUrsache::Baustein(BausteinFehler::UnbekannterBaustein { name }) => {
                 return self.bausteine.contains(gefaltet(name.trim()).as_ref());
+            }
+            LeseUrsache::UnbekannteAuswahlzeile { auswahl, zeile } => {
+                let name = format!("{}/{}", gefaltet(auswahl.trim()), gefaltet(zeile.trim()));
+                return self.namen.contains(&(Namensart::Zeile, name));
             }
             _ => return false,
         };
@@ -927,7 +983,12 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
 
 /// Die Bausteine aller Dateien, die Zeilen der gelesenen Datei außerhalb von Bausteinen
 /// und ihr Abschnitt `bild` dort.
-type Gegliedert<'a> = (Vec<RohBaustein<'a>>, Vec<Zeile<'a>>, RohBild<'a>);
+type Gegliedert<'a> = (
+    Vec<RohBaustein<'a>>,
+    Vec<Zeile<'a>>,
+    RohBild<'a>,
+    Vec<RohFrage<'a>>,
+);
 
 /// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
 /// (jede Datei nach denen, die sie nutzt) und die Zeilen der gelesenen Datei außerhalb von
@@ -941,6 +1002,7 @@ fn gliedere_alle<'a>(
     let mut herkunft: HashMap<String, usize> = HashMap::new();
     let mut wurzel = Vec::new();
     let mut bild = RohBild::default();
+    let mut fragen = Vec::new();
     for &nummer in &ladung.reihenfolge {
         let Some(datei) = ladung.dateien.get(nummer) else {
             continue;
@@ -950,7 +1012,16 @@ fn gliedere_alle<'a>(
         if nummer == Datei::HAUPT.nummer() {
             wurzel = gliederung.wurzel;
             bild = gliederung.bild;
+            fragen = gliederung.fragen;
         } else {
+            for frage in &gliederung.fragen {
+                sammler.melde(roh(
+                    frage.kopf.wort,
+                    NutzeFehler::NurBausteine {
+                        wort: frage.kopf.wort.to_owned(),
+                    },
+                ))?;
+            }
             if let Some(kopf) = &gliederung.bild.kopf {
                 sammler.melde(roh(
                     kopf.wort,
@@ -990,7 +1061,7 @@ fn gliedere_alle<'a>(
             bausteine.push(gelesen);
         }
     }
-    Ok((bausteine, wurzel, bild))
+    Ok((bausteine, wurzel, bild, fragen))
 }
 
 fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell, Abbruch> {
@@ -1002,7 +1073,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
             .unwrap_or_default();
         sammler.melde(roh(stueck, fehler.ursache.clone()))?;
     }
-    let (mut bausteine, wurzel, bild) = gliedere_alle(ladung, sammler)?;
+    let (mut bausteine, wurzel, bild, fragen) = gliedere_alle(ladung, sammler)?;
     let sicht = ladung.sicht();
     baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
     let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
@@ -1019,7 +1090,8 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         let mut netz = bauer.fertig();
         let lage = lies_lage(&roh.bild, &netz, !fehlerhaft, sammler)?;
         netz.setze_lage(lage);
-        if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort) {
+        let symbol = lies_symbol(&roh.symbol, &netz, !fehlerhaft, sammler)?;
+        if fehlerhaft || !vorlagen.ablegen(&roh.name, netz, fundort, symbol) {
             sammler.baustein_fehlt(&roh.name);
         }
     }
@@ -1043,7 +1115,19 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         for hinweis in modell.hinweise_an_anschluessen() {
             sammler.hinweis(hinweis);
         }
+        for hinweis in modell.hinweise_an_punktwerten() {
+            sammler.hinweis(hinweis);
+        }
+        for hinweis in modell.hinweise_an_katalogwerten() {
+            sammler.hinweis(hinweis);
+        }
+        for hinweis in modell.hinweise_beim_bauen() {
+            sammler.hinweis(hinweis);
+        }
     }
+    // Die Fragen zuletzt: Sie lesen gegen das fertige Modell und ändern es nicht.
+    let fragen = lies_fragen(&fragen, &modell, ganz, sammler)?;
+    modell.setze_fragen(fragen);
     Ok(modell)
 }
 
@@ -1093,7 +1177,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 let anfang = naechste;
                 while zeilen
                     .get(naechste)
-                    .is_some_and(|z| !ist_schluesselwort(z.wort))
+                    .is_some_and(|z| ist_katalogzeile(z.wort))
                 {
                     naechste += 1;
                 }
@@ -1126,11 +1210,28 @@ fn lies_bereich(
     let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler)?;
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     for (kopf, reihen) in kataloge {
-        let ergebnis = lies_katalog(kopf.rest, reihen, bauer);
-        if let Some((id, name)) = sammler.element(&kopf, ergebnis)? {
+        let mut zeilenfehler = Vec::new();
+        let ergebnis = lies_katalog(kopf.rest, reihen, bauer, &mut zeilenfehler);
+        let katalog = kopf.rest.split_once(':').map_or("", |(n, _)| n.trim());
+        for (fehler, gemeint) in zeilenfehler {
+            if let Some(zeile) = gemeint {
+                sammler.zeile_fehlt(katalog, &zeile);
+            }
+            sammler.melde(fehler)?;
+        }
+        let gelesen = match sammler.element(&kopf, ergebnis)? {
+            Some(None) => {
+                sammler.fehlt(&kopf);
+                None
+            }
+            andere => andere.flatten(),
+        };
+        if let Some((id, name, reihen)) = gelesen {
+            let reihen = reihen.as_slice();
             let letzte = reihen.last().map_or(kopf.nummer, |z| z.nummer);
             let fundort = sammler.fundort(name, kopf.nummer, letzte);
             bauer.fundort(Element::Auswahl(id), fundort.clone());
+            bauer.katalogstellen(id, katalogstellen(kopf.rest, reihen, sammler));
             let spalten = bauer
                 .katalog_spalten(id)
                 .map(<[_]>::to_vec)
@@ -1202,6 +1303,16 @@ fn lies_bereich(
             }
             continue;
         }
+        if normalform(zeile.wort) == "katalog" {
+            // Seine Zeilen sind gelesen; auch `6204: 1` ist hier keine Zeile ohne Kennlinie.
+            while zeilen
+                .get(naechste)
+                .is_some_and(|z| ist_katalogzeile(z.wort))
+            {
+                naechste += 1;
+            }
+            continue;
+        }
         if normalform(zeile.wort) == "kennlinie" {
             let anfang = naechste;
             while zeilen
@@ -1239,8 +1350,20 @@ fn lies_bereich(
                 }
             }
             "punkt" => {
-                if let Some((nummer, name)) = sammler.element(zeile, lies_punkt(rest, bauer))? {
+                if let Some((nummer, name, paare)) =
+                    sammler.element(zeile, lies_punkt(rest, bauer))?
+                {
                     bauer.fundort(Element::Punkt(nummer), einzeln(sammler, name));
+                    let paare = paare
+                        .into_iter()
+                        .map(|(eintrag, [paar, name, wert])| Punktpaar {
+                            eintrag,
+                            paar: sammler.karten.stelle(paar),
+                            name: sammler.karten.stelle(name),
+                            wert: sammler.karten.stelle(wert),
+                        })
+                        .collect();
+                    bauer.punktpaare(nummer, paare);
                 }
             }
             "daten" => {
@@ -1292,15 +1415,45 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "kennlinie"
             | "baustein"
             | "bild"
+            | "symbol"
+            | "frage"
             | "ende"
             | "nutze"
     ) || Fallzeile::von(wort).is_some()
         || ist_stuetzpunkt(wort)
 }
 
-/// Die Einträge einer Liste `a, b, c` als Stücke ohne Leerraum, leere ausgelassen.
+/// Ob eine Zeile mit diesem ersten Wort unter einem Katalog seine Zeile ist: jede, die
+/// nicht mit einem Schlüsselwort oder einer Fallzeile beginnt. Auch `6204: 13500, 20`
+/// gehört dazu (und meldet dort die fehlenden Anführungszeichen); ein Stützpunkt ist eine
+/// solche Zeile nur unter einer Kennlinie.
+pub(crate) fn ist_katalogzeile(wort: &str) -> bool {
+    !ist_schluesselwort(wort) || (ist_stuetzpunkt(wort) && Fallzeile::von(wort).is_none())
+}
+
+/// Die Einträge einer Liste `a, b, c` als Stücke ohne Leerraum, leere ausgelassen. Ein
+/// Komma in Anführungszeichen trennt nicht ([`crate::zeilenname`]).
 fn eintraege(text: &str) -> impl Iterator<Item = &str> {
-    text.split(',').map(str::trim).filter(|e| !e.is_empty())
+    teile(text, ',').map(str::trim).filter(|e| !e.is_empty())
+}
+
+/// Liest einen Zeilennamen, wie er im Text steht; ein Fehler trifft sein Stück.
+fn zeilenname(stueck: &str) -> Result<Geschrieben<'_>, Roh<'_>> {
+    zeilenname::lies(stueck).map_err(|f| roh(stueck.trim(), LeseUrsache::Zeilenname(f)))
+}
+
+/// Nummer der Zeile der Auswahl, die das Stück nennt.
+fn zeile_von<'a>(a: &Auswahl, auswahl: &str, stueck: &'a str) -> Result<usize, Roh<'a>> {
+    let zeile = zeilenname(stueck)?;
+    a.zeile(zeile.name).ok_or_else(|| {
+        roh(
+            zeile.stueck,
+            LeseUrsache::UnbekannteAuswahlzeile {
+                auswahl: auswahl.to_owned(),
+                zeile: zeile.name.to_owned(),
+            },
+        )
+    })
 }
 
 /// Das `vorkommen`-te Wort (ab 0) in `text`, das gefaltet `name` ist. Wörter sind Folgen
@@ -1312,11 +1465,12 @@ fn wort_in<'a>(text: &'a str, name: &str, vorkommen: usize) -> Option<&'a str> {
         .nth(vorkommen)
 }
 
-/// Der `vorkommen`-te Eintrag (ab 0) der Liste `text`, der gefaltet `name` ist.
+/// Der `vorkommen`-te Eintrag (ab 0) der Liste `text`, der gefaltet `name` ist, mit oder
+/// ohne Anführungszeichen geschrieben.
 fn eintrag_in<'a>(text: &'a str, name: &str, vorkommen: usize) -> Option<&'a str> {
     let name = gefaltet(name.trim());
     eintraege(text)
-        .filter(|e| gefaltet(e) == name)
+        .filter(|e| zeilenname::ist_name(e, &name))
         .nth(vorkommen)
 }
 
@@ -1326,7 +1480,9 @@ fn lies_auswahl<'a>(
     bauer: &mut ModellBauer,
 ) -> Result<(AuswahlId, &'a str), Roh<'a>> {
     let (name, text) = name_und_rest(rest).an(rest)?;
-    let zeilen = eintraege(text).map(str::to_owned).collect();
+    let zeilen = eintraege(text)
+        .map(|e| zeilenname(e).map(|z| z.name.to_owned()))
+        .collect::<Result<_, _>>()?;
     let id = bauer.auswahl(name, zeilen).map_err(|f| {
         let stueck = match &f {
             ModellFehler::DoppelteZeile { zeile, .. } => eintrag_in(text, zeile, 1),
@@ -1339,58 +1495,140 @@ fn lies_auswahl<'a>(
     Ok((id, name))
 }
 
+/// Eine Zeile eines Katalogs: ihr Name und ihre Werte, oder warum sie nicht zählt.
+fn lies_katalogzeile<'a>(
+    reihe: &Zeile<'a>,
+    katalog: &str,
+    spalten: usize,
+) -> Result<(Geschrieben<'a>, Vec<f64>), Roh<'a>> {
+    let ganz = reihe.ganz;
+    let (vorn, werte) = teile_einmal(ganz, ':').ok_or_else(|| {
+        // Ein offenes Anführungszeichen verschluckt den Doppelpunkt.
+        let ursache = if ganz.starts_with('"') && ganz.matches('"').count() == 1 {
+            LeseUrsache::Zeilenname(Zeilennamenfehler::Offen {
+                text: ganz.to_owned(),
+            })
+        } else if ganz.starts_with('"') {
+            // Ein Anführungszeichen im Namen: Die Paare gehen nicht auf.
+            LeseUrsache::Zeilenname(Zeilennamenfehler::Unlesbar {
+                text: ganz.to_owned(),
+            })
+        } else {
+            LeseUrsache::KatalogzeileUnlesbar {
+                text: ganz.to_owned(),
+            }
+        };
+        roh(ganz, ursache)
+    })?;
+    // Erst der Name: Sein Fehler ist die Ursache, auch wenn danach noch etwas nicht passt.
+    let zeile = zeilenname(vorn)?;
+    if !zeilenname::ist_zeilenname(zeile.name) {
+        return Err(roh(
+            zeile.stueck,
+            ModellFehler::UngueltigeZeile {
+                auswahl: katalog.to_owned(),
+                zeile: zeile.name.to_owned(),
+            },
+        ));
+    }
+    let werte = eintraege(werte)
+        .map(|w| stuetzwert(w, Seite::Rechts))
+        .collect::<Result<Vec<f64>, _>>()?;
+    if werte.len() != spalten {
+        return Err(roh(
+            zeile.stueck,
+            ModellFehler::KatalogzeileUnvollstaendig {
+                katalog: katalog.to_owned(),
+                zeile: zeile.name.to_owned(),
+                erwartet: spalten,
+                gefunden: werte.len(),
+            },
+        ));
+    }
+    Ok((zeile, werte))
+}
+
+/// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name und seine guten Zeilen.
+type GelesenerKatalog<'a> = (AuswahlId, &'a str, Vec<Zeile<'a>>);
+
 /// Liest einen Katalog: den Kopf `Name: spalte, ...` und seine Zeilen `zeile: wert, ...`.
-/// Gibt die Kennung seiner Auswahl und seinen Namen.
+///
+/// Eine Zeile, die nicht lesbar ist (Name, Werte, Zahl der Werte, doppelt), kommt mit
+/// genau einem Fehler nach `zeilenfehler` und zählt nicht; der Katalog besteht aus den
+/// übrigen. `Ok(None)`, wenn so keine Zeile bleibt: Dann fehlt der Katalog, ohne weiteren
+/// Fehler.
 fn lies_katalog<'a>(
     kopf: &'a str,
     reihen: &[Zeile<'a>],
     bauer: &mut ModellBauer,
-) -> Result<(AuswahlId, &'a str), Roh<'a>> {
+    zeilenfehler: &mut Vec<(Roh<'a>, Option<String>)>,
+) -> Result<Option<GelesenerKatalog<'a>>, Roh<'a>> {
     let (name, text) = name_und_rest(kopf).an(kopf)?;
     let spalten = liste(&|n| bauer.groesse_id(n), text)?;
-    let mut eintraege_ = Vec::with_capacity(reihen.len());
-    let mut zeilennamen = Vec::with_capacity(reihen.len());
+    let katalog = gefaltet(name);
+    let mut eintraege_: Vec<(String, Vec<f64>)> = Vec::with_capacity(reihen.len());
+    let mut gute = Vec::with_capacity(reihen.len());
     for reihe in reihen {
-        let ganz = reihe.ganz;
-        let (zeilenname, werte) = ganz.split_once(':').ok_or_else(|| {
-            roh(
-                ganz,
-                LeseUrsache::KatalogzeileUnlesbar {
-                    text: ganz.to_owned(),
-                },
-            )
-        })?;
-        let werte = eintraege(werte)
-            .map(|w| stuetzwert(w, Seite::Rechts))
-            .collect::<Result<Vec<f64>, _>>()?;
-        let zeilenname = zeilenname.trim();
-        zeilennamen.push(zeilenname);
-        eintraege_.push((zeilenname.to_owned(), werte));
-    }
-    // Ein Fehler einer Zeile (unvollständig, doppelt) gehört zu ihr, sonst zum Kopf.
-    // Bei einer doppelten Zeile ist es ihr zweites Vorkommen.
-    let stueck = |fehler: &ModellFehler| -> &'a str {
-        let (zeile, vorkommen) = match fehler {
-            ModellFehler::DoppelteZeile { zeile, .. } => (zeile, 1),
-            ModellFehler::KatalogzeileUnvollstaendig { zeile, .. }
-            | ModellFehler::UngueltigeZeile { zeile, .. } => (zeile, 0),
-            ModellFehler::DoppelteKatalogspalte { groesse, .. } => {
-                return eintrag_in(text, groesse, 1).unwrap_or(name);
+        // Der Name, den die Zeile wohl tragen sollte: Wer ihn wählt, meldet eine Folge.
+        let gemeint = teile_einmal(reihe.ganz, ':')
+            .map(|(vorn, _)| gefaltet(zeilenname::ohne_anfuehrungszeichen(vorn)).into_owned());
+        let gelesen = lies_katalogzeile(reihe, &katalog, spalten.len()).and_then(|(z, werte)| {
+            let gefalteter = gefaltet(z.name);
+            if eintraege_.iter().any(|(n, _)| *n == gefalteter) {
+                return Err(roh(
+                    z.stueck,
+                    ModellFehler::DoppelteZeile {
+                        auswahl: katalog.clone().into_owned(),
+                        zeile: gefalteter.into_owned(),
+                    },
+                ));
             }
-            ModellFehler::KatalogOhneSpalte { .. } => return kopf,
-            _ => return name,
-        };
-        zeilennamen
-            .iter()
-            .filter(|n| gefaltet(n) == zeile.as_str())
-            .nth(vorkommen)
-            .copied()
-            .unwrap_or(name)
+            Ok((gefalteter.into_owned(), werte))
+        });
+        match gelesen {
+            Ok(eintrag) => {
+                eintraege_.push(eintrag);
+                gute.push(*reihe);
+            }
+            Err(fehler) => zeilenfehler.push((fehler, gemeint)),
+        }
+    }
+    if eintraege_.is_empty() && !zeilenfehler.is_empty() {
+        return Ok(None);
+    }
+    // Was bleibt, gehört zum Kopf: keine Spalte, doppelte Spalte, keine Zeile.
+    let stueck = |fehler: &ModellFehler| -> &'a str {
+        match fehler {
+            ModellFehler::DoppelteKatalogspalte { groesse, .. } => {
+                eintrag_in(text, groesse, 1).unwrap_or(name)
+            }
+            ModellFehler::KatalogOhneSpalte { .. } => kopf,
+            _ => name,
+        }
     };
     let id = bauer
         .katalog(name, &spalten, &eintraege_)
         .map_err(|f| roh(stueck(&f), f))?;
-    Ok((id, name))
+    Ok(Some((id, name, gute)))
+}
+
+/// Die Stellen eines gelesenen Katalogs: die Spalten des Kopfs und je Zeile Name und Werte.
+fn katalogstellen(kopf: &str, reihen: &[Zeile<'_>], sammler: &Sammler<'_, '_>) -> Katalogstellen {
+    let stelle = |stueck: &str| sammler.karten.stelle(stueck);
+    Katalogstellen {
+        spalten: kopf
+            .split_once(':')
+            .map(|(_, spalten)| eintraege(spalten).map(stelle).collect())
+            .unwrap_or_default(),
+        zeilen: reihen
+            .iter()
+            .filter_map(|reihe| teile_einmal(reihe.ganz, ':'))
+            .map(|(name, werte)| Katalogzeilenstellen {
+                name: stelle(name.trim()),
+                werte: eintraege(werte).map(stelle).collect(),
+            })
+            .collect(),
+    }
 }
 
 /// Ob eine Zeile mit diesem ersten Wort ein Stützpunkt `<stelle>: <wert>` ist: Sie beginnt
@@ -1707,21 +1945,13 @@ fn spaltenkopf<'a>(
     };
     let mut zeilen = Vec::with_capacity(a.zeilen().len());
     let mut namen = Vec::with_capacity(a.zeilen().len());
-    for spalte in text.split(',').map(str::trim) {
-        let zeile = a.zeile(spalte).ok_or_else(|| {
-            roh(
-                spalte,
-                LeseUrsache::UnbekannteAuswahlzeile {
-                    auswahl: auswahl_name.to_owned(),
-                    zeile: spalte.to_owned(),
-                },
-            )
-        })?;
+    for spalte in teile(text, ',').map(str::trim) {
+        let zeile = zeile_von(a, auswahl_name, spalte)?;
         if zeilen.contains(&zeile) {
             return Err(ungleich(spalte));
         }
         zeilen.push(zeile);
-        namen.push(spalte.to_owned());
+        namen.push(a.zeilenname(zeile).unwrap_or_default().to_owned());
     }
     if zeilen.len() != a.zeilen().len() {
         return Err(ungleich(text.trim()));
@@ -1797,13 +2027,11 @@ fn sonst_fall<'a>(
 
 /// Fall `wenn bedingung: gleichung`.
 fn wenn_fall<'a>(zeile: &Zeile<'a>, namen: &Namen<'_>) -> Result<Fall, Roh<'a>> {
-    let (bedingung, nach) = zeile
-        .rest
-        .split_once(':')
+    let (bedingung, nach) = teile_einmal(zeile.rest, ':')
         .ok_or_else(|| roh(zeile.ganz, LeseUrsache::DoppelpunktFehlt))?;
     let (vergleiche, ist) = lies_bedingung(bedingung, namen)?;
     let (links, rechts) = gleichung(nach, namen.groesse)?;
-    let text = bedingung.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = zeilenname::bedingung_geschrieben(bedingung);
     Ok(Fall::neu(
         format!("wenn {text}"),
         Bedingung::Wenn { vergleiche, ist },
@@ -1970,7 +2198,8 @@ fn lies_bedingung<'a>(
     text: &'a str,
     namen: &Namen<'_>,
 ) -> Result<(Vec<Fallvergleich>, Vec<Zeilenwahl>), Roh<'a>> {
-    let normal = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let woerter: Vec<&'a str> = woerter(text);
+    let normal = woerter.join(" ");
     let unlesbar = |stueck: &'a str| {
         roh(
             stueck,
@@ -1979,7 +2208,6 @@ fn lies_bedingung<'a>(
             },
         )
     };
-    let woerter: Vec<&'a str> = text.split_whitespace().collect();
     if let Some(oder) = woerter.iter().find(|w| **w == "oder") {
         return Err(unlesbar(oder));
     }
@@ -2002,15 +2230,7 @@ fn lies_bedingung<'a>(
                     },
                 )
             })?;
-            let nummer = a.zeile(zeile).ok_or_else(|| {
-                roh(
-                    zeile,
-                    LeseUrsache::UnbekannteAuswahlzeile {
-                        auswahl: (*auswahl).to_owned(),
-                        zeile: (*zeile).to_owned(),
-                    },
-                )
-            })?;
+            let nummer = zeile_von(&a, auswahl, zeile)?;
             ist.push(Zeilenwahl {
                 auswahl: kennung,
                 zeile: nummer,
@@ -2087,6 +2307,11 @@ pub(crate) struct Groessenteile<'a> {
 }
 
 impl<'a> Groessenteile<'a> {
+    /// Der Bereich `von..bis`, wie er dasteht.
+    pub(crate) fn bereich(&self) -> Option<&'a str> {
+        self.bereich
+    }
+
     /// Das Stück, das ein Fehler beim Anlegen der Größe trifft.
     pub(crate) fn stueck_fuer(&self, fehler: &ModellFehler) -> &'a str {
         let stueck = match fehler {
@@ -2104,6 +2329,31 @@ impl<'a> Groessenteile<'a> {
 /// Liest den Rest einer `groesse`-Zeile.
 pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
     lies_groesse_teile(rest).map(|(groesse, _)| groesse)
+}
+
+/// Die Art, die ein Wort einer `groesse`-Zeile nennt.
+fn art_von(wort: &str) -> Option<Art> {
+    match normalform(wort) {
+        "waehlbar" => Some(Art::Waehlbar),
+        "abzudecken" => Some(Art::Abzudecken),
+        "unsicher" => Some(Art::Unsicher),
+        _ => None,
+    }
+}
+
+/// Eine Größe hat genau eine Art: Ein zweites Wort der Art vor der Beschreibung ist ein
+/// eigener Fehler, der den Weg nennt.
+fn zweite_art(rest: &str) -> Result<(), Roh<'_>> {
+    let wort = erstes_wort(rest).0;
+    match art_von(wort) {
+        Some(_) => Err(roh(
+            wort,
+            LeseUrsache::ZweiteArt {
+                wort: wort.to_owned(),
+            },
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Liest den Rest einer `groesse`-Zeile; gibt dazu ihre Stücke.
@@ -2130,15 +2380,11 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
-    let art = match normalform(wort) {
-        "waehlbar" => Some(Art::Waehlbar),
-        "abzudecken" => Some(Art::Abzudecken),
-        "unsicher" => Some(Art::Unsicher),
-        _ => None,
-    };
+    let art = art_von(wort);
     if let Some(art) = art {
         groesse = groesse.mit_art(art);
         rest = danach;
+        zweite_art(rest)?;
     }
 
     let (wort, danach) = erstes_wort(rest);
@@ -2156,6 +2402,9 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         groesse = groesse.mit_bereich(Bereich::neu(von, bis).an(wort)?);
         teile.bereich = Some(wort);
         rest = danach;
+        if art.is_some() {
+            zweite_art(rest)?;
+        }
     }
 
     let (wort, danach) = erstes_wort(rest);
@@ -2351,11 +2600,18 @@ fn lies_block<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(BlockId, &'
     Ok((id, name))
 }
 
-/// Liest einen Punkt; gibt seinen Platz unter den Punkten und seinen Namen.
-fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a str), Roh<'a>> {
+/// Ein Paar eines Punkts beim Lesen: was es setzt und seine Stücke (Paar, Name, Wert).
+type RohPunktpaar<'a> = (Punkteintrag, [&'a str; 3]);
+
+/// Ein gelesener Punkt: sein Platz unter den Punkten, sein Name und seine Paare.
+type RohPunkt<'a> = (usize, &'a str, Vec<RohPunktpaar<'a>>);
+
+/// Liest einen Punkt; gibt seinen Platz unter den Punkten, seinen Namen und seine Paare.
+fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>, Roh<'a>> {
     let (name, text) = name_und_rest(rest).an(rest)?;
     let mut werte = Vec::new();
     let mut wahlen = Vec::new();
+    let mut paare = Vec::new();
     for eintrag in eintraege(text) {
         let unlesbar = || {
             roh(
@@ -2365,23 +2621,25 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
                 },
             )
         };
-        let (groesse, wert) = eintrag.split_once('=').ok_or_else(unlesbar)?;
+        let (groesse, wert) = teile_einmal(eintrag, '=').ok_or_else(unlesbar)?;
         let (groesse, wert) = (groesse.trim(), wert.trim());
         if let Some(auswahl) = bauer.auswahl_id(groesse) {
-            let zeile = bauer
-                .auswahl_von(auswahl)
-                .and_then(|a| a.zeile(wert))
-                .ok_or_else(|| {
-                    roh(
-                        wert,
-                        LeseUrsache::UnbekannteAuswahlzeile {
-                            auswahl: groesse.to_owned(),
-                            zeile: wert.to_owned(),
-                        },
-                    )
-                })?;
+            let zeile = match bauer.auswahl_von(auswahl) {
+                Some(a) => zeile_von(a, groesse, wert)?,
+                None => return Err(unlesbar()),
+            };
             wahlen.push((auswahl, zeile));
+            paare.push((Punkteintrag::Wahl(auswahl), [eintrag, groesse, wert]));
             continue;
+        }
+        // Ein Name in Anführungszeichen wählt eine Zeile; links steht dann keine Auswahl.
+        if wert.starts_with('"') {
+            return Err(roh(
+                groesse,
+                LeseUrsache::KeineAuswahl {
+                    name: groesse.to_owned(),
+                },
+            ));
         }
         let zahl: f64 = wert.parse().map_err(|_| {
             roh(
@@ -2400,6 +2658,7 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
             )
         })?;
         werte.push((id, zahl));
+        paare.push((Punkteintrag::Wert(id), [eintrag, groesse, wert]));
     }
     bauer.punkt_mit_wahlen(name, werte, wahlen).map_err(|f| {
         let stueck = match &f {
@@ -2408,7 +2667,7 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<(usize, &'a 
         };
         roh(stueck.unwrap_or(name), f)
     })?;
-    Ok((bauer.punktzahl().saturating_sub(1), name))
+    Ok((bauer.punktzahl().saturating_sub(1), name, paare))
 }
 
 fn lies_daten<'a>(

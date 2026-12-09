@@ -23,6 +23,7 @@ use super::{Auswahl, Block, Groesse, Katalog, Modell, TeilKnoten, Ursprung, Vorl
 use crate::id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, GroesseId, Kennung, TeilId, TypVec,
 };
+use crate::symbol::Symbol;
 use crate::textstelle::{Datei, Fundort};
 
 /// Ein gelesener Baustein: Name, Stelle im Text, seine Beschreibung und seine Verwendungen
@@ -34,17 +35,32 @@ pub struct Baustein {
     sichtbar: bool,
     verwendungen: Vec<TeilId>,
     eingesetzt_in: Vec<(BausteinId, TeilId<Bausteinebene>)>,
+    symbol: Arc<Symbol>,
 }
 
 impl Baustein {
-    pub(crate) fn neu(vorlage: Arc<Vorlage>, fundort: Fundort, sichtbar: bool) -> Self {
+    pub(crate) fn neu(
+        vorlage: Arc<Vorlage>,
+        fundort: Fundort,
+        sichtbar: bool,
+        symbol: Symbol,
+    ) -> Self {
         Self {
             vorlage,
             fundort,
             sichtbar,
             verwendungen: Vec::new(),
             eingesetzt_in: Vec::new(),
+            symbol: Arc::new(symbol),
         }
+    }
+
+    /// Das Symbol des Bausteins aus seinem Abschnitt `symbol` ([`crate::symbol`]): die
+    /// Formen und die Plätze der Anschlüsse. Alle Teile des Bausteins teilen es; ein
+    /// Baustein aus einer genutzten Datei bringt seines mit. Leer ohne Abschnitt.
+    #[must_use]
+    pub fn symbol(&self) -> &Symbol {
+        &self.symbol
     }
 
     /// Kennung des Bausteins im Modell.
@@ -380,6 +396,7 @@ impl Modell {
                 .collect(),
             fundorte: self.fundorte,
             lage: self.lage.auf(),
+            fragen: Vec::new(),
             bausteine: TypVec::neu(),
         })
     }

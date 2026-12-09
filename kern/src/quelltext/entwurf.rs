@@ -18,7 +18,8 @@ impl Quelltext {
     /// Fügt ein neues Element aus einem Entwurf in die Ebene ein (`ebene`: Name des
     /// Bausteins oder `None` für die oberste Ebene der Datei) und gibt seinen Platz:
     /// Größen hinter die letzte Größe der Ebene, Blöcke hinter den letzten Block, Teile
-    /// hinter das letzte Teil; gibt es noch keins dieser Art, ans Ende der Ebene vor den
+    /// hinter das letzte Teil, Punkte hinter den letzten Punkt (Punkte gibt es nur auf der
+    /// obersten Ebene); gibt es noch keins dieser Art, ans Ende der Ebene vor den
     /// Abschnitt `bild`. Das Element steht in den Spalten seiner Nachbarn, wie der
     /// Formatierer es schreibt. Mit `ort` kommt seine Zeile im Abschnitt `bild` dazu
     /// ([`Quelltext::setze_lage`]).
@@ -27,13 +28,19 @@ impl Quelltext {
     /// [`Aenderungsfehler::Lesen`], wenn der Entwurf kein gültiges Element ergibt (Name
     /// vergeben oder ungültig, unbekannte Größe, unbekannter Baustein, …);
     /// [`Aenderungsfehler::InAndererDatei`] und [`Aenderungsfehler::UnbekannterBaustein`]
-    /// für die Ebene. Der Quelltext ist dann unverändert.
+    /// für die Ebene; [`Aenderungsfehler::OhneLage`] für einen Punkt mit `ort`. Der
+    /// Quelltext ist dann unverändert.
     pub fn fuege_entwurf_ein(
         &mut self,
         ebene: Option<&str>,
         entwurf: &Entwurf,
         ort: Option<Bildort>,
     ) -> Result<Platz, Aenderungsfehler> {
+        if ort.is_some() && entwurf.art().is_none() {
+            return Err(Aenderungsfehler::OhneLage {
+                name: entwurf.name().trim().to_owned(),
+            });
+        }
         self.fuege_entwurf_ein_aus(ebene, entwurf, ort, true)
     }
 
@@ -49,14 +56,11 @@ impl Quelltext {
     ) -> Result<Platz, Aenderungsfehler> {
         let gefunden = self.ebene(ebene)?;
         let baustein = gefunden.as_ref().map(|(n, _)| n.clone());
-        let art = entwurf.art().elementart();
-        let letztes = self.stuecke.iter().rposition(|s| {
-            s.schluessel()
-                .is_some_and(|k| k.art == art && k.baustein == baustein)
-        });
-        let stelle = match (letztes, self.bildplatz(baustein.as_deref()), &gefunden) {
+        let art = entwurf.elementart();
+        let letztes = self.letztes_verwandtes(art, baustein.as_ref());
+        let stelle = match (letztes, self.abschnitt(baustein.as_deref()), &gefunden) {
             (Some(letztes), _, _) => letztes + 1,
-            // Vor den Abschnitt und vor die Leerzeile, die ihn vom Rest trennt.
+            // Vor die Abschnitte und die Leerzeile, die sie vom Rest trennt.
             (None, Some(bild), _) => {
                 let davor_leer = bild > 0
                     && self
@@ -81,7 +85,8 @@ impl Quelltext {
                 .map_or(0, |i| i + 1),
         };
         let mut neu = self.clone();
-        let stuecke = neu.neues_element(&entwurf.text(), baustein.as_ref())?;
+        let text = entwurf.text().replace('\n', self.zeilenende);
+        let stuecke = neu.neues_element(&text, baustein.as_ref())?;
         if stuecke.len() != 1 {
             return Err(Aenderungsfehler::KeinElement {
                 stuecke: stuecke.len(),
@@ -136,11 +141,11 @@ impl Quelltext {
         {
             stueck.text = formatiert.text;
         }
-        if let Some(ort) = ort {
+        if let (Some(ort), Some(art)) = (ort, entwurf.art()) {
             neu.setze_lage(
                 ebene,
                 &[Lagewunsch {
-                    art: entwurf.art(),
+                    art,
                     name: entwurf.name(),
                     ort,
                 }],
@@ -150,9 +155,21 @@ impl Quelltext {
         Ok(platz)
     }
 
+    /// Platz des letzten Elements dieser Art auf der Ebene; Kataloge und Auswahlen stehen
+    /// beieinander und zählen als eine Art.
+    fn letztes_verwandtes(&self, art: Elementart, baustein: Option<&String>) -> Option<usize> {
+        let tabelle = |a| matches!(a, Elementart::Katalog | Elementart::Auswahl);
+        self.stuecke.iter().rposition(|s| {
+            s.schluessel().is_some_and(|k| {
+                (k.art == art || (tabelle(art) && tabelle(k.art)))
+                    && k.baustein.as_ref() == baustein
+            })
+        })
+    }
+
     /// Der nächste freie gültige Name für ein neues Element dieser Art auf der Ebene:
     /// `wunsch`, sonst `wunsch2`, `wunsch3`, … Größen, Auswahlen, Kataloge und Teile
-    /// teilen sich die Namen ihrer Ebene, Blöcke haben eigene; Bausteine, Punkte und
+    /// teilen sich die Namen ihrer Ebene, Blöcke haben eigene; Bausteine, Punkte, Fragen und
     /// Datenreihen gelten für die ganze Datei (Bausteine auch der genutzten Dateien).
     /// `None`, wenn `wunsch` selbst kein gültiger Name ist (leer, ein Schlüsselwort, eine
     /// Funktion, unerlaubte Zeichen) oder die Art keinen Namen trägt. Die Ebene wird nicht
@@ -180,15 +197,17 @@ impl Quelltext {
             Elementart::Baustein => (&[Elementart::Baustein], false),
             Elementart::Punkt => (&[Elementart::Punkt], false),
             Elementart::Daten => (&[Elementart::Daten], false),
+            Elementart::Frage => (&[Elementart::Frage], false),
             Elementart::Unschaerfe
             | Elementart::Messung
             | Elementart::Ende
             | Elementart::Bild
+            | Elementart::Symbol
             | Elementart::Nutze
             | Elementart::Unbekannt => return None,
         };
         let gueltig = match art {
-            Elementart::Groesse | Elementart::Teil | Elementart::Baustein => {
+            Elementart::Groesse | Elementart::Teil | Elementart::Baustein | Elementart::Frage => {
                 pruefe_groessenname(wunsch).is_ok()
                     && !FUNKTIONEN.contains(&gefaltet(wunsch).as_ref())
             }

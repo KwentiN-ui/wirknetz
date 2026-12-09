@@ -49,6 +49,12 @@ fn angewendet(text: &str, korrektur: &Korrektur, dateien: &Dateien) -> String {
         Korrektur::Ersetze {
             stelle, text: neu, ..
         } => ersetzt(text, *stelle, neu),
+        Korrektur::ErsetzeAlle {
+            stellen, text: neu, ..
+        } => stellen
+            .iter()
+            .rev()
+            .fold(text.to_owned(), |text, stelle| ersetzt(&text, *stelle, neu)),
         Korrektur::Anlegen { ort, text: neu } => {
             let mut quelltext = Quelltext::lies_mit(text, dateien);
             let ort = quelltext.einfuegeort(ort).unwrap();
@@ -84,7 +90,7 @@ fn ersetzungen(liste: &[(Korrektur, String)]) -> Vec<(Ersetzungsart, &str)> {
         .iter()
         .filter_map(|(k, _)| match k {
             Korrektur::Ersetze { art, text, .. } => Some((*art, text.as_str())),
-            Korrektur::Anlegen { .. } => None,
+            Korrektur::ErsetzeAlle { .. } | Korrektur::Anlegen { .. } => None,
         })
         .collect()
 }
@@ -92,7 +98,7 @@ fn ersetzungen(liste: &[(Korrektur, String)]) -> Vec<(Ersetzungsart, &str)> {
 fn anlegen(liste: &[(Korrektur, String)]) -> Option<(&Anlegeort, &str)> {
     liste.iter().find_map(|(k, _)| match k {
         Korrektur::Anlegen { ort, text } => Some((ort, text.as_str())),
-        Korrektur::Ersetze { .. } => None,
+        Korrektur::Ersetze { .. } | Korrektur::ErsetzeAlle { .. } => None,
     })
 }
 

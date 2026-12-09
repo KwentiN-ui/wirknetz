@@ -17,6 +17,9 @@
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
 //!   hinter der letzten Größe des Sichtbereichs.
 //!
+//! [`Verzeichnis::korrekturen_zu_hinweis`] gibt dasselbe zu einem Hinweis: ähnliche Namen
+//! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt.
+//!
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
 //! im Text und hat einen eigenen Fehler.
 
@@ -24,12 +27,15 @@ use crate::BausteinFehler;
 use crate::ausdruck::{FormelFehler, KONSTANTEN, gefaltet};
 use crate::baustein::VERBOTEN_IM_BAUSTEIN;
 use crate::bibliothek::{NutzeFehler, Quelle};
+use crate::bild::{Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
+use crate::frage::{Fragehindernis, FragenFehler};
 use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, normalform, ohne_kommentar};
 use crate::quelltext::{Einfuegeort, Elementart, FUNKTIONEN, Quelltext, RESERVIERT};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Info, Verzeichnis};
 use crate::vorschlag::{Vorschlagsart, Vorschlagsort, ist_wortzeichen};
+use crate::zeilenname::{Zeilennamenfehler, ist_zeilenname, ohne_anfuehrungszeichen};
 
 /// So viele ähnliche Namen nennt [`Verzeichnis::korrekturen`] höchstens.
 pub const HOECHSTENS_AEHNLICHE: usize = 3;
@@ -47,6 +53,9 @@ pub enum Ersetzungsart {
     Dezimalpunkt,
     /// Die fehlende Zeile `ende` eines Bausteins.
     EndeErgaenzen,
+    /// Ein Zeilenname, der Anführungszeichen braucht, in Anführungszeichen
+    /// ([`crate::zeilenname`]): `6204` wird `"6204"`.
+    Anfuehrungszeichen,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -75,6 +84,17 @@ pub enum Korrektur {
         /// Die Stelle in der gelesenen Datei.
         stelle: Stelle,
         /// Der neue Text.
+        text: String,
+    },
+    /// Denselben Text an mehreren Stellen der gelesenen Datei ersetzen, alle oder keine:
+    /// Erst zusammen beheben sie den Fehler, eine allein ließe einen neuen entstehen. Die
+    /// Stellen stehen in der Reihenfolge des Texts und überschneiden sich nicht.
+    ErsetzeAlle {
+        /// Was die Ersetzung behebt.
+        art: Ersetzungsart,
+        /// Die Stellen, darunter die des Fehlers.
+        stellen: Vec<Stelle>,
+        /// Der neue Text jeder Stelle.
         text: String,
     },
     /// Eine Größe anlegen: `text` an [`Quelltext::einfuegeort`] mit
@@ -166,6 +186,7 @@ fn nennt_unbekanntes(ursache: &LeseUrsache) -> bool {
                     | BausteinFehler::GleichsetzenAussenUnbekannt { .. },
             )
             | LeseUrsache::Nutze(NutzeFehler::DateiFehlt { .. })
+            | LeseUrsache::Frage(FragenFehler::UnbekanntesWort { .. })
     )
 }
 
@@ -213,9 +234,6 @@ impl Verzeichnis {
     /// Ähnliche Namen zu dem unbekannten an der Stelle: Glied für Glied des Pfads, was
     /// dort gültig ist; am ersten Glied, das es nicht gibt, die ähnlichsten.
     fn aehnliche(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
-        let Some((stueck, _)) = self.stueck(fehler.stelle) else {
-            return Vec::new();
-        };
         let datei = matches!(fehler.ursache, LeseUrsache::Nutze(_));
         let funktion = matches!(
             fehler.ursache,
@@ -224,12 +242,30 @@ impl Verzeichnis {
                 ..
             }
         );
-        let glieder: Vec<&str> = if datei {
+        self.aehnliche_an(fehler.stelle, datei, funktion, quelle)
+    }
+
+    /// Wie [`Self::aehnliche`] für eine Stelle. `ganz`: Das Stück ist ein Name im Ganzen
+    /// (eine Datei, ein Nachweis, ein Punkt), kein Pfad aus Gliedern.
+    fn aehnliche_an(
+        &self,
+        fehlerstelle: Stelle,
+        ganz: bool,
+        funktion: bool,
+        quelle: &dyn Quelle,
+    ) -> Vec<Korrektur> {
+        let Some((stueck, _)) = self.stueck(fehlerstelle) else {
+            return Vec::new();
+        };
+        if stueck.starts_with('"') {
+            return self.aehnliche_zeilen(fehlerstelle, stueck, quelle);
+        }
+        let glieder: Vec<&str> = if ganz {
             vec![stueck]
         } else {
             stueck.split('.').collect()
         };
-        let mut spalte = fehler.stelle.spalte;
+        let mut spalte = fehlerstelle.spalte;
         let zahl = glieder.len();
         for (nummer, glied) in glieder.into_iter().enumerate() {
             // Ein Teil steht nie allein, und vor einem Punkt steht nur ein Teil.
@@ -237,7 +273,7 @@ impl Verzeichnis {
             let zeichen = glied.chars().count();
             spalte += zeichen;
             let ort = Textort {
-                zeile: fehler.stelle.zeile,
+                zeile: fehlerstelle.zeile,
                 spalte,
             };
             // Hinter dem Glied steht der Punkt zum nächsten.
@@ -278,6 +314,47 @@ impl Verzeichnis {
         Vec::new()
     }
 
+    /// Ähnliche Zeilen zu einem unbekannten Zeilennamen in Anführungszeichen: unter den
+    /// Zeilen der Auswahl, die an der Stelle gelten. Die Ersetzung trifft den ganzen Namen
+    /// mit seinen Anführungszeichen und setzt den neuen so ein, wie er im Text steht.
+    fn aehnliche_zeilen(
+        &self,
+        stelle: Stelle,
+        stueck: &str,
+        quelle: &dyn Quelle,
+    ) -> Vec<Korrektur> {
+        let v = self.vorschlaege(
+            Textort {
+                zeile: stelle.zeile,
+                spalte: stelle.spalte,
+            },
+            quelle,
+        );
+        if !matches!(v.ort, Vorschlagsort::Werte) {
+            return Vec::new();
+        }
+        let gesucht = gefaltet(ohne_anfuehrungszeichen(stueck));
+        let hoechstens = grenze(gesucht.chars().count());
+        let mut nahe: Vec<(usize, &str)> = v
+            .liste
+            .iter()
+            .map(|k| {
+                let name = gefaltet(ohne_anfuehrungszeichen(&k.text));
+                (abstand(&gesucht, &name), k.text.as_str())
+            })
+            .filter(|(a, _)| (1..=hoechstens).contains(a))
+            .collect();
+        nahe.sort_by_key(|(a, _)| *a);
+        nahe.into_iter()
+            .take(HOECHSTENS_AEHNLICHE)
+            .map(|(_, text)| Korrektur::Ersetze {
+                art: Ersetzungsart::AehnlicherName,
+                stelle,
+                text: text.to_owned(),
+            })
+            .collect()
+    }
+
     /// Das Komma zwischen zwei Ziffern in oder direkt an der Stelle.
     fn dezimalpunkt(&self, stelle: Stelle) -> Option<Korrektur> {
         let zeile: Vec<char> = self.zeile(stelle.zeile)?.chars().collect();
@@ -298,6 +375,42 @@ impl Verzeichnis {
                 },
                 text: ".".to_owned(),
             })
+    }
+
+    /// Anführungszeichen um den Zeilennamen an `stelle` und um jede weitere Nennung
+    /// derselben Zeile ohne Anführungszeichen: die Katalogzeile (oder der Wert der
+    /// `auswahl`), Punkte, `wahl` in Fragen, Bedingungen und Köpfe `je:`. `None`, wenn die
+    /// Zeile nur an `stelle` so steht.
+    fn alle_nennungen(&self, stelle: Stelle, name: &str) -> Option<Korrektur> {
+        let ort = Textort {
+            zeile: stelle.zeile,
+            spalte: stelle.spalte,
+        };
+        let eintrag = self.vorkommen_an(ort)?.eintrag;
+        let Info::Wert { .. } = self.eintraege.get(eintrag)?.info else {
+            return None;
+        };
+        let steht_so = |s: &Stelle| {
+            self.zeile(s.zeile).is_some_and(|zeile| {
+                zeile
+                    .chars()
+                    .skip(s.spalte.saturating_sub(1))
+                    .take(s.laenge)
+                    .eq(name.chars())
+            })
+        };
+        let stellen: Vec<Stelle> = self
+            .vorkommen_von(eintrag)
+            .iter()
+            .filter_map(|i| self.vorkommen.get(*i))
+            .map(|v| v.stelle)
+            .filter(|s| s.datei == Datei::HAUPT && steht_so(s))
+            .collect();
+        (stellen.len() > 1 && stellen.contains(&stelle)).then(|| Korrektur::ErsetzeAlle {
+            art: Ersetzungsart::Anfuehrungszeichen,
+            stellen,
+            text: format!("\"{name}\""),
+        })
     }
 
     /// Die Zeile `ende` für den Baustein, dessen Kopf in `kopf` steht. Sind seine Zeilen
@@ -399,6 +512,29 @@ impl Verzeichnis {
         })
     }
 
+    /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage
+    /// einen Namen, den es nicht gibt (Größe, Nachweis, Punkt, Auswahl, Zeile einer
+    /// Auswahl), höchstens [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle
+    /// gültig ist, die ähnlichsten zuerst. Zu jedem anderen Hinweis nichts.
+    #[must_use]
+    pub fn korrekturen_zu_hinweis(&self, hinweis: &Hinweis, quelle: &dyn Quelle) -> Vec<Korrektur> {
+        if hinweis.stelle.datei != Datei::HAUPT {
+            return Vec::new();
+        }
+        let Hinweisursache::Frage { hindernis, .. } = &hinweis.ursache else {
+            return Vec::new();
+        };
+        let ganz = match hindernis {
+            Fragehindernis::UnbekannteGroesse { .. }
+            | Fragehindernis::UnbekannteAuswahl { .. }
+            | Fragehindernis::UnbekannteZeile { .. } => false,
+            Fragehindernis::UnbekannterNachweis { .. }
+            | Fragehindernis::UnbekannterPunkt { .. } => true,
+            _ => return Vec::new(),
+        };
+        self.aehnliche_an(hinweis.stelle, ganz, false, quelle)
+    }
+
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
@@ -420,6 +556,17 @@ impl Verzeichnis {
                 art: Ersetzungsart::Zeilenanfang,
                 stelle: fehler.stelle,
                 text: "groesse".to_owned(),
+            });
+        }
+        if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
+            &fehler.ursache
+            && ist_zeilenname(name)
+        {
+            liste.extend(self.alle_nennungen(fehler.stelle, name));
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::Anfuehrungszeichen,
+                stelle: fehler.stelle,
+                text: format!("\"{name}\""),
             });
         }
         if nennt_unbekanntes(&fehler.ursache) {

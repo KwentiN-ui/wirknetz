@@ -202,7 +202,7 @@ impl Teilzeile {
 }
 
 /// `text` mit `neu` an der Stelle der Bytes `von..bis`.
-fn ersetzt(text: &str, von: usize, bis: usize, neu: &str) -> String {
+pub(super) fn ersetzt(text: &str, von: usize, bis: usize, neu: &str) -> String {
     let mut aus = String::with_capacity(text.len() + neu.len());
     aus.push_str(text.get(..von).unwrap_or_default());
     aus.push_str(neu);
@@ -211,9 +211,9 @@ fn ersetzt(text: &str, von: usize, bis: usize, neu: &str) -> String {
 }
 
 /// Ein Name einer Ebene: seine Art und seine Zeile.
-struct Fund {
-    art: Elementart,
-    text: String,
+pub(super) struct Fund {
+    pub(super) art: Elementart,
+    pub(super) text: String,
 }
 
 impl Fund {
@@ -247,7 +247,7 @@ fn pruefe_einheit(
 }
 
 /// Die Arten, die sich die Namen einer Ebene teilen.
-const BENANNT: [Elementart; 4] = [
+pub(super) const BENANNT: [Elementart; 4] = [
     Elementart::Groesse,
     Elementart::Auswahl,
     Elementart::Katalog,
@@ -287,7 +287,7 @@ impl Quelltext {
 
     /// Löst einen Namen oder Pfad (`s1.n`) von der Ebene `ebene` aus auf: Teile führen in
     /// ihren Baustein, das letzte Glied ist eine Größe, eine Auswahl oder ein Katalog.
-    fn loese(&self, ebene: Option<&str>, pfad: &str) -> Option<Fund> {
+    pub(super) fn loese(&self, ebene: Option<&str>, pfad: &str) -> Option<Fund> {
         let mut sicht = ebene.map(str::to_owned);
         let mut glieder = pfad.trim().split('.').peekable();
         while let Some(glied) = glieder.next() {
@@ -568,7 +568,7 @@ impl Quelltext {
                 return false;
             };
             if k.baustein != bereich
-                || k.art == Elementart::Bild
+                || matches!(k.art, Elementart::Bild | Elementart::Symbol)
                 || (k.art == Elementart::Groesse && k.name == name)
             {
                 return false;

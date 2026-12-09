@@ -1,0 +1,305 @@
+//! Punkte bearbeiten: einzelne Werte und Wahlen in der Zeile `punkt Name: a = 1, W = S235`.
+//!
+//! Im Gitter der Punkte ist jede Zelle ein Paar einer solchen Zeile.
+//! [`Quelltext::setze_punktwerte`] wendet eine Liste von [`Punktaenderung`]en auf einen
+//! Punkt an: Wert einer Größe setzen (ersetzt den bestehenden oder hängt ein Paar an),
+//! Wert entfernen, Wahl einer Auswahl setzen oder entfernen. Nur die Zeile des Punkts
+//! ändert sich, und in ihr nur die betroffenen Paare; alle anderen Paare, die Abstände und
+//! ein Kommentar am Zeilenende bleiben zeichengenau. Der Wert steht danach so im Text, wie
+//! er übergeben wurde (`50e3` wird nicht zu `50000`).
+//!
+//! Der Befehl liest kein Modell und ist linear in der Länge des Texts. Er prüft am Text:
+//! Der Punkt ist da und seine Zeile lesbar; jeder Name ist eine Größe (für einen Wert) oder
+//! eine Auswahl oder ein Katalog (für eine Wahl) der obersten Ebene, auch als Pfad `s1.n`
+//! in ein Teil; ein Wert ist eine endliche Zahl, wie der Leser sie in einem Punkt liest;
+//! die Zeile ist eine Zeile der Auswahl. Bereich und Wertemenge der Größe prüft er nicht,
+//! das meldet das Lesen. Bei einem Fehler ist der Quelltext unverändert, auch wenn frühere
+//! Änderungen der Liste gegangen wären.
+//!
+//! Einen neuen Punkt legt [`crate::entwurf::Entwurf::Punkt`] an, entfernt wird er mit
+//! [`Quelltext::entferne`], umbenannt mit [`crate::umbenennen::benenne_um`]. Wo die Paare
+//! im Text stehen, sagt [`crate::Modell::punktpaare`].
+
+use std::collections::{HashMap, HashSet};
+
+use super::teile::{BENANNT, Fund, ersetzt};
+use super::{Aenderungsfehler, Elementart, Platz, Quelltext};
+use crate::ausdruck::gefaltet;
+use crate::lesen::{erstes_wort, ohne_kommentar};
+use crate::zeilenname::{geschrieben, ohne_anfuehrungszeichen, teile, teile_einmal};
+
+/// Eine Änderung an einem Punkt ([`Quelltext::setze_punktwerte`]). Namen sind Namen der
+/// obersten Ebene oder Pfade in ein Teil (`s1.n`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Punktaenderung<'a> {
+    /// Setzt den Wert einer Größe: ersetzt ihn, wenn der Punkt die Größe schon nennt,
+    /// sonst kommt das Paar ans Ende der Zeile.
+    Wert {
+        /// Die Größe.
+        groesse: &'a str,
+        /// Der Wert als Text, so wie er im Text stehen soll.
+        wert: &'a str,
+    },
+    /// Nimmt den Wert einer Größe aus dem Punkt.
+    OhneWert {
+        /// Die Größe.
+        groesse: &'a str,
+    },
+    /// Wählt eine Zeile einer Auswahl oder eines Katalogs: ersetzt die bestehende Wahl
+    /// oder hängt das Paar an.
+    Wahl {
+        /// Die Auswahl oder der Katalog.
+        auswahl: &'a str,
+        /// Der Name der Zeile.
+        zeile: &'a str,
+    },
+    /// Nimmt die Wahl einer Auswahl aus dem Punkt.
+    OhneWahl {
+        /// Die Auswahl oder der Katalog.
+        auswahl: &'a str,
+    },
+}
+
+impl<'a> Punktaenderung<'a> {
+    /// Der Name der Größe oder Auswahl, ohne Leerraum am Rand.
+    fn name(&self) -> &'a str {
+        match self {
+            Self::Wert { groesse, .. } | Self::OhneWert { groesse } => groesse.trim(),
+            Self::Wahl { auswahl, .. } | Self::OhneWahl { auswahl } => auswahl.trim(),
+        }
+    }
+
+    /// Ob die Änderung eine Auswahl meint (sonst eine Größe).
+    fn meint_auswahl(&self) -> bool {
+        matches!(self, Self::Wahl { .. } | Self::OhneWahl { .. })
+    }
+}
+
+/// Ein Paar `name = wert` in der Zeile eines Punkts, als Bytes der Zeile.
+pub(super) struct Paar {
+    pub(super) ganz: (usize, usize),
+    /// Der Name, gefaltet.
+    name: String,
+    pub(super) wert: (usize, usize),
+}
+
+/// Die Zeile eines Punkts, zerlegt.
+pub(super) struct Punktzeile {
+    /// Byte hinter dem Doppelpunkt nach dem Namen.
+    nach_doppelpunkt: usize,
+    /// Byte hinter dem letzten Zeichen der Zeile vor Kommentar und Zeilenende.
+    ende: usize,
+    pub(super) paare: Vec<Paar>,
+}
+
+fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
+    let von = teil.as_ptr().addr().saturating_sub(ganz.as_ptr().addr());
+    (von, von + teil.len())
+}
+
+impl Punktzeile {
+    /// Zerlegt den Text eines Stücks `punkt`. `None`, wenn der Doppelpunkt fehlt oder ein
+    /// Eintrag kein Paar `name = wert` ist.
+    pub(super) fn lies(text: &str) -> Option<Self> {
+        let inhalt = ohne_kommentar(text.trim_end_matches(['\n', '\r'])).trim();
+        let (_, rest) = erstes_wort(inhalt);
+        let (_, nach) = rest.split_once(':')?;
+        let mut paare = Vec::new();
+        for eintrag in teile(nach, ',').map(str::trim).filter(|e| !e.is_empty()) {
+            let (name, wert) = teile_einmal(eintrag, '=')?;
+            paare.push(Paar {
+                ganz: spanne(text, eintrag),
+                name: gefaltet(name.trim()).into_owned(),
+                wert: spanne(text, wert.trim()),
+            });
+        }
+        Some(Self {
+            nach_doppelpunkt: spanne(text, nach).0,
+            ende: spanne(text, inhalt).1,
+            paare,
+        })
+    }
+
+    /// Der Text der Zeile mit dem Paar `name = wert`: Der Wert ist ersetzt, wenn der Name
+    /// schon ein Paar hat, sonst steht das Paar als letztes.
+    fn mit(&self, text: &str, name: &str, wert: &str) -> String {
+        let gefaltet = gefaltet(name);
+        match (
+            self.paare.iter().find(|p| p.name == gefaltet.as_ref()),
+            self.paare.last(),
+        ) {
+            (Some(paar), _) => ersetzt(text, paar.wert.0, paar.wert.1, wert),
+            (None, Some(letztes)) => ersetzt(
+                text,
+                letztes.ganz.1,
+                letztes.ganz.1,
+                &format!(", {name} = {wert}"),
+            ),
+            (None, None) => ersetzt(text, self.ende, self.ende, &format!(" {name} = {wert}")),
+        }
+    }
+
+    /// Der Text der Zeile ohne das Paar von `name` (gefaltet), mit dem Komma davor oder,
+    /// beim ersten Paar, dem danach; beim einzigen bleibt `punkt Name:`.
+    fn ohne(&self, text: &str, name: &str) -> Option<String> {
+        let k = self.paare.iter().position(|p| p.name == name)?;
+        let (von, bis) = self.bytes_ohne(k)?;
+        Some(ersetzt(text, von, bis, ""))
+    }
+
+    /// Die Bytes, die mit dem Paar `k` aus der Zeile gehen: das Paar mit dem Komma davor
+    /// oder, beim ersten, dem danach.
+    pub(super) fn bytes_ohne(&self, k: usize) -> Option<(usize, usize)> {
+        let paar = self.paare.get(k)?;
+        let davor = k.checked_sub(1).and_then(|i| self.paare.get(i));
+        Some(match (davor, self.paare.get(k + 1)) {
+            (Some(davor), _) => (davor.ganz.1, paar.ganz.1),
+            (None, Some(danach)) => (paar.ganz.0, danach.ganz.0),
+            (None, None) => (self.nach_doppelpunkt, paar.ganz.1),
+        })
+    }
+}
+
+/// Die gefalteten Namen (ohne Anführungszeichen) der Zeilen einer Auswahl (`auswahl A: x, y`) oder eines Katalogs
+/// (die Zeilen `x: 1, 2` unter seinem Kopf), aus dem Text ihres Stücks.
+fn zeilen_von(fund: &Fund) -> HashSet<String> {
+    let mut zeilen = fund
+        .text
+        .lines()
+        .map(|z| ohne_kommentar(z).trim())
+        .filter(|z| !z.is_empty());
+    let kopf = zeilen.next().unwrap_or_default();
+    if fund.art == Elementart::Auswahl {
+        let nach = erstes_wort(kopf)
+            .1
+            .split_once(':')
+            .map_or("", |(_, nach)| nach);
+        return teile(nach, ',')
+            .map(|z| gefaltet(ohne_anfuehrungszeichen(z)).into_owned())
+            .filter(|z| !z.is_empty())
+            .collect();
+    }
+    zeilen
+        .filter_map(|z| teile_einmal(z, ':'))
+        .map(|(name, _)| gefaltet(ohne_anfuehrungszeichen(name)).into_owned())
+        .collect()
+}
+
+/// Ob der Leser `wert` in einem Punkt als endliche Zahl liest.
+fn ist_zahl(wert: &str) -> bool {
+    wert.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+impl Quelltext {
+    /// Die Größen, Auswahlen und Kataloge der obersten Ebene mit diesen gefalteten Namen,
+    /// in einem Durchgang.
+    fn funde(&self, namen: &HashSet<String>) -> HashMap<String, Fund> {
+        let mut funde = HashMap::with_capacity(namen.len());
+        for stueck in &self.stuecke {
+            let Some(k) = stueck.schluessel() else {
+                continue;
+            };
+            if k.baustein.is_none() && BENANNT.contains(&k.art) && namen.contains(&k.name) {
+                funde.entry(k.name.clone()).or_insert_with(|| Fund {
+                    art: k.art,
+                    text: stueck.text.clone(),
+                });
+            }
+        }
+        funde
+    }
+
+    /// Wendet `aenderungen` der Reihe nach auf den Punkt `punkt` an und gibt seinen Platz,
+    /// siehe [`crate::quelltext`] und [`Punktaenderung`]. Nur die Zeile des Punkts ändert
+    /// sich, alle anderen Paare bleiben zeichengenau. Kein Lesen des Modells, linear in der
+    /// Länge des Texts. Alles oder nichts.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::UnbekannterName`] für einen Punkt, eine Größe oder eine
+    /// Auswahl, die es nicht gibt; [`Aenderungsfehler::PunktUnlesbar`];
+    /// [`Aenderungsfehler::FalscherPunkteintrag`] für eine Zahl an einer Auswahl oder
+    /// eine Wahl an einer Größe; [`Aenderungsfehler::KeineZahl`];
+    /// [`Aenderungsfehler::KeineZeile`]; [`Aenderungsfehler::KeinPunktwert`], wenn es
+    /// nichts zu entfernen gibt. Der Quelltext ist dann unverändert.
+    pub fn setze_punktwerte(
+        &mut self,
+        punkt: &str,
+        aenderungen: &[Punktaenderung<'_>],
+    ) -> Result<Platz, Aenderungsfehler> {
+        let unbekannt = |name: &str| Aenderungsfehler::UnbekannterName {
+            name: name.trim().to_owned(),
+        };
+        let platz = self
+            .finde(Elementart::Punkt, punkt, None)
+            .ok_or_else(|| unbekannt(punkt))?;
+        let unlesbar = || Aenderungsfehler::PunktUnlesbar {
+            name: punkt.trim().to_owned(),
+        };
+        let mut text = self
+            .stuecke
+            .get(platz.0)
+            .map(|s| s.text.clone())
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        // Einfache Namen in einem Durchgang, Pfade einzeln über ihre Teile.
+        let einfache: HashSet<String> = aenderungen
+            .iter()
+            .map(Punktaenderung::name)
+            .filter(|n| !n.contains('.'))
+            .map(|n| gefaltet(n).into_owned())
+            .collect();
+        let funde = self.funde(&einfache);
+        for aenderung in aenderungen {
+            let name = aenderung.name();
+            let gefalteter = gefaltet(name);
+            let geloest;
+            let fund = if name.contains('.') {
+                geloest = self.loese(None, name);
+                geloest.as_ref()
+            } else {
+                funde.get(gefalteter.as_ref())
+            }
+            .filter(|f| f.art != Elementart::Teil)
+            .ok_or_else(|| unbekannt(name))?;
+            let ist_auswahl = fund.art != Elementart::Groesse;
+            if ist_auswahl != aenderung.meint_auswahl() {
+                return Err(Aenderungsfehler::FalscherPunkteintrag {
+                    name: name.to_owned(),
+                    ist_auswahl,
+                });
+            }
+            let zeile = Punktzeile::lies(&text).ok_or_else(unlesbar)?;
+            text = match *aenderung {
+                Punktaenderung::Wert { wert, .. } => {
+                    let wert = wert.trim();
+                    if !ist_zahl(wert) {
+                        return Err(Aenderungsfehler::KeineZahl {
+                            groesse: name.to_owned(),
+                            wert: wert.to_owned(),
+                        });
+                    }
+                    zeile.mit(&text, name, wert)
+                }
+                Punktaenderung::Wahl { zeile: wahl, .. } => {
+                    let wahl = wahl.trim();
+                    if !zeilen_von(fund).contains(gefaltet(wahl).as_ref()) {
+                        return Err(Aenderungsfehler::KeineZeile {
+                            auswahl: name.to_owned(),
+                            zeile: wahl.to_owned(),
+                        });
+                    }
+                    zeile.mit(&text, name, &geschrieben(wahl))
+                }
+                Punktaenderung::OhneWert { .. } | Punktaenderung::OhneWahl { .. } => zeile
+                    .ohne(&text, &gefalteter)
+                    .ok_or_else(|| Aenderungsfehler::KeinPunktwert {
+                        punkt: punkt.trim().to_owned(),
+                        name: name.to_owned(),
+                    })?,
+            };
+        }
+        if let Some(stueck) = self.stuecke.get_mut(platz.0) {
+            stueck.text = text;
+        }
+        Ok(platz)
+    }
+}

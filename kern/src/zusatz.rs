@@ -153,44 +153,68 @@ impl Zusatzblock {
         zusatzgroessen: &Zusatzgroessen,
         text: &str,
     ) -> Result<Self, ZusatzFehler> {
+        Self::lies_mit_stueck(modell, zusatzgroessen, text).map_err(|(fehler, _)| fehler)
+    }
+
+    /// Wie [`Zusatzblock::lies_mit`]; ein Fehler trägt dazu das Stück von `text`, das er
+    /// trifft, wenn er an einer Stelle der Formel hängt.
+    pub(crate) fn lies_mit_stueck<'a>(
+        modell: &Modell,
+        zusatzgroessen: &Zusatzgroessen,
+        text: &'a str,
+    ) -> Result<Self, (ZusatzFehler, Option<&'a str>)> {
+        let ohne = |fehler: ZusatzFehler| (fehler, None);
         let finde = |n: &str| modell.groesse_id(n).or_else(|| zusatzgroessen.id(n));
         let name_von = |g: GroesseId| modell.name(g).or_else(|| zusatzgroessen.name(g));
         let groesse_von = |g: GroesseId| modell.groesse(g).or_else(|| zusatzgroessen.groesse(g));
-        if let Some(block) = Self::lies_faelle(modell, &finde, text)? {
+        if let Some(block) = Self::lies_faelle(modell, &finde, text).map_err(ohne)? {
             return Ok(block);
         }
-        if let Some(block) = Self::lies_kennlinie(modell, &finde, text)? {
+        if let Some(block) = Self::lies_kennlinie(modell, &finde, text).map_err(ohne)? {
             return Ok(block);
         }
-        let (name, formel) = name_und_rest(text.trim()).map_err(ZusatzFehler::Lesen)?;
+        let (name, formel) =
+            name_und_rest(text.trim()).map_err(|u| ohne(ZusatzFehler::Lesen(u)))?;
+        let name_stueck = name;
         let name = crate::ausdruck::gefaltet(name);
         let name = name.as_ref();
         if name.is_empty() {
-            return Err(ZusatzFehler::NameLeer);
+            return Err(ohne(ZusatzFehler::NameLeer));
         }
         if crate::ausdruck::kombinierendes_zeichen(name).is_some() {
-            return Err(ZusatzFehler::ZusammengesetztesZeichen {
-                name: name.to_owned(),
-            });
+            return Err((
+                ZusatzFehler::ZusammengesetztesZeichen {
+                    name: name.to_owned(),
+                },
+                Some(name_stueck),
+            ));
         }
         if modell.block_id(name).is_some() {
-            return Err(ZusatzFehler::NameImModell {
-                name: name.to_owned(),
-            });
+            return Err((
+                ZusatzFehler::NameImModell {
+                    name: name.to_owned(),
+                },
+                Some(name_stueck),
+            ));
         }
         let gelesen = lies_inhalt(formel, &finde)
-            .map_err(|r| ZusatzFehler::Lesen(r.ursache))?
-            .ok_or_else(|| ZusatzFehler::KeinVergleich {
-                text: formel.to_owned(),
+            .map_err(|r| (ZusatzFehler::Lesen(r.ursache), Some(r.stueck)))?
+            .ok_or_else(|| {
+                (
+                    ZusatzFehler::KeinVergleich {
+                        text: formel.to_owned(),
+                    },
+                    Some(formel),
+                )
             })?;
         let ports = gelesen.ports();
         if ports.is_empty() {
-            return Err(ZusatzFehler::OhneGroesse {
+            return Err(ohne(ZusatzFehler::OhneGroesse {
                 name: name.to_owned(),
-            });
+            }));
         }
-        pruefe_inhalt(name, &gelesen, &name_von).map_err(ZusatzFehler::Inhalt)?;
-        pruefe_staerke(name, &gelesen, &groesse_von).map_err(ZusatzFehler::Inhalt)?;
+        pruefe_inhalt(name, &gelesen, &name_von).map_err(|f| ohne(ZusatzFehler::Inhalt(f)))?;
+        pruefe_staerke(name, &gelesen, &groesse_von).map_err(|f| ohne(ZusatzFehler::Inhalt(f)))?;
         let inhalt = match gelesen {
             Inhalt::Gleichung { links, rechts } => Zusatzinhalt::Gleichung { links, rechts },
             Inhalt::Ungleichung { links, rechts } => Zusatzinhalt::Ungleichung { links, rechts },
@@ -198,9 +222,9 @@ impl Zusatzblock {
             Inhalt::Richtung { links, rechts } => Zusatzinhalt::Richtung { links, rechts },
             Inhalt::Staerke { ports } => Zusatzinhalt::Staerke { ports },
             Inhalt::Faelle(_) | Inhalt::Kennlinie(_) | Inhalt::Katalogspalte { .. } => {
-                return Err(ZusatzFehler::KeinVergleich {
+                return Err(ohne(ZusatzFehler::KeinVergleich {
                     text: formel.to_owned(),
-                });
+                }));
             }
         };
         Ok(Self {

@@ -14,7 +14,8 @@ use wirknetz_kern::quelltext::{
     Aenderungsfehler, Quelltext, Umbaufehler, Umbauhindernis, Umbaunamen,
 };
 use wirknetz_kern::{
-    Belegung, Bildart, Frage, LeseUrsache, Modell, Ort, Struktur, Wissensform, lies_modell,
+    Art, Belegung, Bildart, Frage, LeseUrsache, Modell, Ort, Punktrolle, Struktur, Wissensform,
+    lies_modell,
 };
 
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
@@ -29,7 +30,8 @@ const T: Bildart = Bildart::Teil;
 
 /// Das Modell eines Quelltexts ohne Fehler und ohne Hinweise.
 fn modell(q: &Quelltext) -> Modell {
-    let gelesen = q.modell();
+    let mut gelesen = q.modell();
+    gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(
         gelesen.fehler.is_empty(),
         "{:?}\n{}",
@@ -90,6 +92,36 @@ fn gestalt(m: &Modell) -> Vec<String> {
     zeilen
 }
 
+/// Die Art jeder Größe unter ihrem Namen im Baustein (ohne Pfad), sortiert.
+fn arten(m: &Modell) -> Vec<(String, Option<Art>)> {
+    let mut arten: Vec<(String, Option<Art>)> = m
+        .groessen()
+        .iter()
+        .map(|(_, g)| (g.name().rsplit('.').next().unwrap().to_owned(), g.art()))
+        .collect();
+    arten.sort_by(|a, b| a.0.cmp(&b.0));
+    arten
+}
+
+/// Die Rolle jedes Werts des Punkts `punkt` unter dem Namen ohne Pfad, sortiert.
+fn rollen(m: &Modell, punkt: &str) -> Vec<(String, Punktrolle)> {
+    let rollen = Struktur::neu(m)
+        .rollen(m.punkt(punkt).unwrap(), &[])
+        .unwrap();
+    let mut rollen: Vec<(String, Punktrolle)> = rollen
+        .alle()
+        .iter()
+        .map(|(g, r)| {
+            (
+                m.name(*g).unwrap().rsplit('.').next().unwrap().to_owned(),
+                *r,
+            )
+        })
+        .collect();
+    rollen.sort_by(|a, b| a.0.cmp(&b.0));
+    rollen
+}
+
 fn namen<'a>(baustein: &'a str, teil: &'a str) -> Umbaunamen<'a> {
     Umbaunamen {
         baustein: Some(baustein),
@@ -148,28 +180,52 @@ fn ruecken_des_messgeraets_wird_baustein() {
         ]
     );
     let text = ergebnis.quelltext.schreibe();
-    // Der Punkt nennt die hineingewanderte Dichte über das Teil, sonst ist er unverändert.
-    assert_eq!(ergebnis.umgeschrieben.len(), 1);
+    // Der Punkt nennt die hineingewanderte Dichte über das Teil, sonst ist er unverändert;
+    // ebenso die gespeicherten Fragen Analyse und Auslegung Dichte und Masse.
+    assert_eq!(ergebnis.umgeschrieben.len(), 5);
+    assert!(
+        text.contains("E = 210e9, ruecken.rho = 7850\n    gesucht eps, N, ruecken.m\n"),
+        "{text}"
+    );
     assert!(
         text.contains("E = 210e9, ruecken.rho = 7850, sig_zul = 250e6"),
         "{text}"
     );
+    // Die Anschlüsse tragen keine Art, sie bleibt an der Größe der Ebene; die Spalten
+    // bleiben stehen.
     assert!(text.contains(
-        "baustein Ruecken\n    anschluss L     [m]      waehlbar    \"Stützweite der äußeren Rollen\"\n"
+        "baustein Ruecken\n    anschluss L      [m]                              \"Stützweite der äußeren Rollen\"\n"
     ), "{text}");
-    assert!(text.contains("    anschluss W     [m^3]                \"Widerstandsmoment\"\n    groesse I     [m^4]                \"Flächenmoment\"\n"), "{text}");
+    let innen = text.split("\nende\n").next().unwrap();
+    assert!(
+        !innen.contains("waehlbar") && !innen.contains("abzudecken"),
+        "{innen}"
+    );
     assert!(
         text.contains(
-            "\nteil ruecken: Ruecken (L = L, b = b, h = h, E = E, P = P, W = W, w = w, k = k)\n"
+            "\ngroesse L      [m]       waehlbar               \"Stützweite der äußeren Rollen\"\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("    anschluss W      [m^3]                            \"Widerstandsmoment\"\n    groesse I      [m^4]                            \"Flächenmoment\"\n"), "{text}");
+    // Ohne Teilzeile auf der Ebene: hinter ihrer letzten Größe, nicht mitten in der Liste.
+    assert!(
+        text.contains(
+            "\"Mindestbreite des Rückens\"\nteil ruecken: Ruecken (L = L, b = b, h = h, E = E, P = P, W = W, w = w, k = k)\n"
         ),
         "{text}"
     );
     assert!(
-        text.contains("\ngroesse W     [m^3]                \"Widerstandsmoment\"\ngroesse alpha"),
+        text.contains(
+            "\ngroesse W      [m^3]                            \"Widerstandsmoment\"\ngroesse alpha"
+        ),
         "{text}"
     );
     let nachher = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&nachher, "Bezug", "eps"), eps);
+    // Art und Rollen wie vorher: Die Art kommt von der Größe außen.
+    assert_eq!(arten(&nachher), arten(&vorher));
+    assert_eq!(rollen(&nachher, "Bezug"), rollen(&vorher, "Bezug"));
     assert!(nachher.groesse_id("ruecken.I").is_some());
     assert!(nachher.groesse_id("I").is_none());
     assert_eq!(nachher.bloecke().len(), vorher.bloecke().len());
@@ -235,12 +291,13 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = ergebnis.quelltext.schreibe();
     assert!(
         text.contains(
-            "ende\n\nbaustein Vorstufe\n    anschluss alpha   [1]    \"Eingriffswinkel\"\n"
+            "ende\n\nbaustein Vorstufe\n    anschluss alpha    [1]    \"Eingriffswinkel\"\n"
         ),
         "{text}"
     );
     assert!(text.contains("    teil s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)\n\n    block Drehzahl 1-2: n2 = s1.n/s1.u\nende\n"), "{text}");
-    assert!(text.contains("\nteil vor: Vorstufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n2 = n2)\nteil s2: Stufe ("), "{text}");
+    // Das neue Teil steht hinter der letzten Teilzeile der Ebene.
+    assert!(text.contains(", n = n2)\nteil vor: Vorstufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n2 = n2)\n\n"), "{text}");
     assert!(
         text.contains("punkt AP2_Stufe1: vor.s1.T = 205.0593, vor.s1.n = 25,"),
         "{text}"
@@ -257,7 +314,9 @@ fn kette_teil_im_teil_und_aufloesen() {
     let text = aufgeloest.quelltext.schreibe();
     assert!(!text.contains("teil s2"));
     assert!(
-        text.contains("\ngroesse T      [N*m]   abzudecken  \"Drehmoment am Ritzel\"\ngroesse z1 "),
+        text.contains(
+            "\ngroesse T        [N*m]  abzudecken  \"Drehmoment am Ritzel\"\ngroesse z1 "
+        ),
         "{text}"
     );
     assert!(
@@ -265,7 +324,7 @@ fn kette_teil_im_teil_und_aufloesen() {
         "{text}"
     );
     assert!(
-        text.contains("\nblock Flanke Ritzel:         sigH1 <= sigHzul\n"),
+        text.contains("\nblock Flanke Ritzel:       sigH1 <= sigHzul\n"),
         "{text}"
     );
     let m = modell(&aufgeloest.quelltext);
@@ -294,7 +353,7 @@ fn kette_teil_im_teil_und_aufloesen() {
         ]
     );
     let text = ergebnis.quelltext.schreibe();
-    assert!(text.contains("baustein Regel\n    anschluss s1_n [1/s] abzudecken \"Drehzahl des Ritzels\"\n    anschluss s1_u [1] \"Zähnezahlverhältnis\"\n    anschluss n2      [1/s]  \"Drehzahl der Zwischenwelle\"\n    block Drehzahl 1-2: n2 = s1_n/s1_u\nende\n"), "{text}");
+    assert!(text.contains("baustein Regel\n    anschluss s1_n [1/s] \"Drehzahl des Ritzels\"\n    anschluss s1_u [1] \"Zähnezahlverhältnis\"\n    anschluss n2       [1/s]  \"Drehzahl der Zwischenwelle\"\n    block Drehzahl 1-2: n2 = s1_n/s1_u\nende\n"), "{text}");
     let m = modell(&ergebnis.quelltext);
     assert_eq!(antwort(&m, "AP2_Stufe1", "n2"), drehzahl);
     let zurueck = ergebnis.quelltext.loese_auf(None, "regel").unwrap();

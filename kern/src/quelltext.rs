@@ -29,11 +29,26 @@
 //! [`Quelltext::entferne_lage`]; neue Elemente aus einem typisierten Entwurf legt
 //! [`Quelltext::fuege_entwurf_ein`] an ([`crate::entwurf`]).
 //!
+//! Das Symbol eines Bausteins ([`crate::symbol`]) setzt [`Quelltext::setze_symbol`] als
+//! Ganzes; einzelne Formen ändern [`Quelltext::fuege_form_an`],
+//! [`Quelltext::ersetze_form`], [`Quelltext::entferne_form`], [`Quelltext::reihe_form`]
+//! und [`Quelltext::verschiebe_formen`], den Platz eines Anschlusses
+//! [`Quelltext::setze_platz`]. Umbenennen führt die Plätze und die Platzhalter in Texten
+//! mit.
+//!
 //! Teile verbindet und trennt der Quelltext mit [`Quelltext::verbinde`],
 //! [`Quelltext::verbinde_teile`] und [`Quelltext::trenne`]; ein Teil aus einer anderen
 //! Datei setzt [`Quelltext::fuege_teil_ein`] ein. [`Quelltext::fasse_zusammen`] macht aus
 //! einer Auswahl einen Baustein, [`Quelltext::loese_auf`] löst ein Teil wieder auf; beide
 //! geben den neuen Stand zurück, statt den Quelltext zu ändern.
+//!
+//! Die Werte und Wahlen eines Punkts ändert [`Quelltext::setze_punktwerte`]; ein neuer
+//! Punkt ist ein Entwurf ([`crate::entwurf::Entwurf::Punkt`]).
+//!
+//! Die Zellen, Zeilen und Spalten eines Katalogs ändern [`Quelltext::setze_katalogzelle`],
+//! [`Quelltext::fuege_katalogzeile_ein`], [`Quelltext::entferne_katalogzeile`],
+//! [`Quelltext::fuege_katalogspalte_ein`] und [`Quelltext::entferne_katalogspalte`]; ein
+//! neuer Katalog ist ein Entwurf ([`crate::entwurf::Entwurf::Katalog`]).
 //!
 //! Für den Editor gibt der Quelltext dazu, ohne sich zu ändern: den kanonischen Text
 //! ([`Quelltext::formatiert`], [`crate::formatieren`]), die Gliederung der Datei
@@ -47,18 +62,28 @@ use crate::ausdruck::gefaltet;
 use crate::baustein::lies_teil_kopf;
 use crate::bibliothek::{Fehlend, KeineQuelle, Quelle, Verbund, lade_in};
 use crate::bild::{BILD, Bildart};
+use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
-    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_schluesselwort, ist_stuetzpunkt,
-    lies_modell_alles_gehalten, lies_modell_alles_in, normalform, ohne_kommentar,
+    Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_katalogzeile, ist_schluesselwort,
+    ist_stuetzpunkt, lies_groesse_teile, lies_modell_alles_gehalten, lies_modell_alles_in,
+    normalform, ohne_kommentar,
 };
-use crate::modell::pruefe_groessenname;
+use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
+use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Stelle};
 
 mod entwurf;
+mod frage;
+mod katalog;
 mod lage;
+mod punkte;
+mod symbol;
 mod teile;
 mod umbau;
+pub use katalog::{Katalogzeile, Wahlort, Wahlstelle, Zeilenort, Zeilenverlust};
 pub use lage::Lagewunsch;
+pub use punkte::Punktaenderung;
+pub use symbol::Reihung;
 pub use teile::{Eingesetzt, Getrennt, Teilgroesse, Verbindung, Verbunden};
 pub use umbau::{
     Aufgeloest, Bereichsverlust, Umbaufehler, Umbauhindernis, Umbaunamen, Zusammengefasst,
@@ -92,6 +117,12 @@ pub enum Elementart {
     /// Der Abschnitt `bild` einer Ebene von `bild` bis zu seinem `ende`, ohne Namen
     /// ([`crate::bild`]).
     Bild,
+    /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `ende`, ohne
+    /// Namen ([`crate::symbol`]).
+    Symbol,
+    /// Der Abschnitt `frage` von der Kopfzeile bis zu seinem `ende`, mit dem Namen der
+    /// Frage ([`crate::frage`]); nur in der obersten Ebene.
+    Frage,
     /// `nutze` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
@@ -229,8 +260,19 @@ pub enum Aenderungsfehler {
         /// Der Name.
         name: String,
     },
+    /// Ein Name oder Wert eines Entwurfs enthält einen Zeilenumbruch.
+    Zeilenumbruch {
+        /// Der Text.
+        text: String,
+    },
     /// Der neue Name ist ein Schlüsselwort oder kein gültiger Name.
     UngueltigerName {
+        /// Der Name.
+        name: String,
+    },
+    /// Der neue Name einer Zeile eines Katalogs oder einer Auswahl ist kein Zeilenname
+    /// ([`crate::zeilenname::ist_zeilenname`]).
+    UngueltigerZeilenname {
         /// Der Name.
         name: String,
     },
@@ -274,9 +316,136 @@ pub enum Aenderungsfehler {
         /// Der Name der Auswahl im Baustein.
         name: String,
     },
+    /// Das Symbol soll einen Platz für etwas bekommen, das kein Anschluss des Bausteins
+    /// ist.
+    KeinAnschluss {
+        /// Der Name.
+        name: String,
+    },
+    /// Das Symbol hat keine Form mit dieser Nummer.
+    KeineForm {
+        /// Die Nummer, ab 0.
+        nummer: usize,
+    },
+    /// Die Form verließe beim Verschieben das Feld des Symbols.
+    AusserhalbFeld {
+        /// Die Nummer der Form.
+        nummer: usize,
+    },
+    /// Ein Entwurf, der nicht im Bild liegt (ein Punkt), soll eine Lage bekommen.
+    OhneLage {
+        /// Name des Elements.
+        name: String,
+    },
+    /// Die Zeile des Punkts ist nicht lesbar (Doppelpunkt fehlt oder ein Eintrag ist kein
+    /// Paar `name = wert`); sie wird im Text berichtigt.
+    PunktUnlesbar {
+        /// Name des Punkts.
+        name: String,
+    },
+    /// Ein Punkt soll für eine Auswahl eine Zahl oder für eine Größe eine Zeile bekommen.
+    FalscherPunkteintrag {
+        /// Der Name der Größe oder Auswahl.
+        name: String,
+        /// Ob der Name eine Auswahl (oder ein Katalog) ist; sonst ist er eine Größe.
+        ist_auswahl: bool,
+    },
+    /// Der Wert für eine Größe eines Punkts ist keine endliche Zahl.
+    KeineZahl {
+        /// Die Größe.
+        groesse: String,
+        /// Der Wert, wie er übergeben wurde.
+        wert: String,
+    },
+    /// Die Auswahl hat keine Zeile dieses Namens.
+    KeineZeile {
+        /// Die Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+    },
+    /// Mit dem neuen Bereich wäre die Zeile der Größe nicht mehr lesbar.
+    BereichUngueltig {
+        /// Name der Größe.
+        groesse: String,
+        /// Warum, als Satzteil.
+        grund: String,
+    },
+    /// Der Punkt hat keinen Wert und keine Wahl für diesen Namen; es gibt nichts zu
+    /// entfernen.
+    KeinPunktwert {
+        /// Name des Punkts.
+        punkt: String,
+        /// Die Größe oder Auswahl.
+        name: String,
+    },
+    /// Der Katalog oder die Auswahl ist nicht lesbar (Doppelpunkt fehlt, ein Eintrag ist
+    /// leer, eine Zeile hat nicht einen Wert je Spalte), oder die Änderung ließe eine
+    /// Zeile nicht mehr zu ihm gehören; er wird im Text berichtigt.
+    KatalogUnlesbar {
+        /// Name des Katalogs.
+        name: String,
+    },
+    /// Eine einfache Auswahl hat keine Spalten und keine Zellen.
+    KeinKatalog {
+        /// Name der Auswahl.
+        name: String,
+    },
+    /// Der Katalog hat keine Spalte für diese Größe.
+    KeineSpalte {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Die Größe.
+        groesse: String,
+    },
+    /// Der Katalog hat diese Größe schon als Spalte.
+    SpalteVergeben {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Die Größe.
+        groesse: String,
+    },
+    /// Der Katalog oder die Auswahl hat schon eine Zeile dieses Namens.
+    ZeileVergeben {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+    },
+    /// Eine neue Zeile braucht einen Wert je Spalte, eine neue Spalte einen je Zeile.
+    FalscheWertezahl {
+        /// Name des Katalogs.
+        katalog: String,
+        /// Zahl der Spalten oder Zeilen.
+        erwartet: usize,
+        /// Zahl der übergebenen Werte.
+        gefunden: usize,
+    },
+    /// Die letzte Zeile eines Katalogs oder einer Auswahl bleibt; ohne Zeile wären sie
+    /// nicht lesbar.
+    LetzteZeile {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+    },
+    /// Die Bedingung eines Fallblocks nennt die Zeile, die entfernt werden soll
+    /// (`wenn Werkstoff ist S235`); erst die Bedingung ändern.
+    ZeileInBedingung {
+        /// Name des Katalogs oder der Auswahl.
+        auswahl: String,
+        /// Die Zeile.
+        zeile: String,
+        /// Die Stellen der Bedingungen, je mit ihrem Block.
+        stellen: Vec<Wahlstelle>,
+    },
+    /// Die letzte Spalte eines Katalogs bleibt; ohne Spalte wäre er nicht lesbar.
+    LetzteSpalte {
+        /// Name des Katalogs.
+        katalog: String,
+    },
 }
 
 impl fmt::Display for Aenderungsfehler {
+    #[expect(clippy::too_many_lines, reason = "ein Zweig je Fehler")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lesen(fehler) => write!(f, "im neuen Text, {fehler}"),
@@ -293,6 +462,15 @@ impl fmt::Display for Aenderungsfehler {
             ),
             Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
             Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
+            Self::UngueltigerZeilenname { name } => write!(
+                f,
+                "\"{}\" ist kein gültiger Zeilenname ({})",
+                name.escape_debug(),
+                crate::zeilenname::REGEL
+            ),
+            Self::Zeilenumbruch { text } => {
+                write!(f, "\"{}\" enthält einen Zeilenumbruch", text.escape_debug())
+            }
             Self::AnschlussAusserhalb => write!(f, "Anschlüsse gibt es nur in einem Baustein"),
             Self::TeilUnlesbar { name } => {
                 write!(f, "die Zeile des Teils \"{name}\" ist nicht lesbar")
@@ -319,6 +497,88 @@ impl fmt::Display for Aenderungsfehler {
                 f,
                 "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden"
             ),
+            Self::KeinAnschluss { name } => {
+                write!(f, "\"{name}\" ist kein Anschluss des Bausteins")
+            }
+            Self::KeineForm { nummer } => {
+                write!(f, "das Symbol hat keine Form mit der Nummer {nummer}")
+            }
+            Self::AusserhalbFeld { nummer } => write!(
+                f,
+                "die Form {nummer} verließe das Feld des Symbols (-100 bis 100)"
+            ),
+            Self::OhneLage { name } => write!(f, "\"{name}\" liegt nicht im Bild"),
+            Self::PunktUnlesbar { name } => {
+                write!(f, "die Zeile des Punkts \"{name}\" ist nicht lesbar")
+            }
+            Self::FalscherPunkteintrag {
+                name,
+                ist_auswahl: true,
+            } => write!(
+                f,
+                "\"{name}\" ist eine Auswahl; ein Punkt wählt eine ihrer Zeilen"
+            ),
+            Self::FalscherPunkteintrag {
+                name,
+                ist_auswahl: false,
+            } => write!(f, "\"{name}\" ist eine Größe; ein Punkt gibt ihr eine Zahl"),
+            Self::KeineZahl { groesse, wert } => {
+                write!(f, "\"{wert}\" ist keine Zahl für \"{groesse}\"")
+            }
+            Self::KeineZeile { auswahl, zeile } => {
+                write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")
+            }
+            Self::BereichUngueltig { groesse, grund } => {
+                write!(f, "der Bereich geht für \"{groesse}\" nicht: {grund}")
+            }
+            Self::KeinPunktwert { punkt, name } => {
+                write!(f, "Punkt \"{punkt}\" hat keinen Eintrag für \"{name}\"")
+            }
+            Self::KatalogUnlesbar { name } => {
+                write!(f, "der Katalog \"{name}\" ist nicht lesbar")
+            }
+            Self::KeinKatalog { name } => {
+                write!(f, "\"{name}\" ist eine Auswahl ohne Spalten, kein Katalog")
+            }
+            Self::KeineSpalte { katalog, groesse } => {
+                write!(f, "\"{katalog}\" hat keine Spalte \"{groesse}\"")
+            }
+            Self::SpalteVergeben { katalog, groesse } => {
+                write!(f, "\"{katalog}\" hat die Spalte \"{groesse}\" schon")
+            }
+            Self::ZeileVergeben { auswahl, zeile } => {
+                write!(f, "\"{auswahl}\" hat die Zeile \"{zeile}\" schon")
+            }
+            Self::FalscheWertezahl {
+                katalog,
+                erwartet,
+                gefunden,
+            } => write!(
+                f,
+                "\"{katalog}\" braucht hier {erwartet} Werte, übergeben sind {gefunden}"
+            ),
+            Self::LetzteZeile { auswahl } => {
+                write!(f, "die letzte Zeile von \"{auswahl}\" bleibt")
+            }
+            Self::ZeileInBedingung {
+                auswahl,
+                zeile,
+                stellen,
+            } => {
+                write!(
+                    f,
+                    "die Zeile \"{zeile}\" von \"{auswahl}\" steht in einer Bedingung:"
+                )?;
+                for stelle in stellen {
+                    let (Wahlort::Block(name) | Wahlort::Punkt(name) | Wahlort::Frage(name)) =
+                        &stelle.ort;
+                    write!(f, " \"{name}\" Zeile {};", stelle.stelle.zeile)?;
+                }
+                Ok(())
+            }
+            Self::LetzteSpalte { katalog } => {
+                write!(f, "die letzte Spalte von \"{katalog}\" bleibt")
+            }
         }
     }
 }
@@ -368,6 +628,8 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         "baustein" => Elementart::Baustein,
         "ende" => Elementart::Ende,
         BILD => Elementart::Bild,
+        SYMBOL => Elementart::Symbol,
+        FRAGE => Elementart::Frage,
         "nutze" => Elementart::Nutze,
         _ => Elementart::Unbekannt,
     }
@@ -382,8 +644,8 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 /// Schlüsselwort); bei `nutze` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
-        Elementart::Groesse | Elementart::Baustein => erstes_wort(rest).0,
-        Elementart::Ende | Elementart::Bild | Elementart::Unbekannt => {
+        Elementart::Groesse | Elementart::Baustein | Elementart::Frage => erstes_wort(rest).0,
+        Elementart::Ende | Elementart::Bild | Elementart::Symbol | Elementart::Unbekannt => {
             rest.get(..0).unwrap_or_default()
         }
         Elementart::Nutze => rest.trim().trim_matches('"'),
@@ -396,7 +658,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
 /// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
 fn gehoert_zu(kopf: &str, wort: &str) -> bool {
     match normalform(kopf) {
-        "katalog" => !ist_schluesselwort(wort),
+        "katalog" => ist_katalogzeile(wort),
         "faelle" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
         "stufen" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
         "kennlinie" => ist_stuetzpunkt(wort),
@@ -424,9 +686,11 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
-        if normalform(wort) == BILD {
+        let abschnitt = normalform(wort);
+        if matches!(abschnitt, BILD | SYMBOL | FRAGE) {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
-            // Baustein oder zur letzten Zeile mit Inhalt.
+            // Baustein (eine Frage auch bis vor die nächste Frage) oder zur letzten Zeile
+            // mit Inhalt.
             let mut bis = i;
             let mut j = i;
             while let Some(z) = zeilen.get(j) {
@@ -435,7 +699,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                     continue;
                 }
                 let erstes = normalform(erstes_wort(z.inhalt).0);
-                if erstes == "baustein" {
+                if erstes == "baustein" || (abschnitt == FRAGE && erstes == FRAGE) {
                     break;
                 }
                 bis = j;
@@ -628,7 +892,7 @@ impl Quelltext {
         if stuecke.iter().filter_map(Stueck::schluessel).any(|s| {
             matches!(
                 s.art,
-                Elementart::Baustein | Elementart::Ende | Elementart::Bild
+                Elementart::Baustein | Elementart::Ende | Elementart::Bild | Elementart::Symbol
             )
         }) {
             return Err(Aenderungsfehler::Bausteinzeile);
@@ -724,7 +988,7 @@ impl Quelltext {
             .filter(|s| {
                 !matches!(
                     s.art,
-                    Elementart::Baustein | Elementart::Ende | Elementart::Bild
+                    Elementart::Baustein | Elementart::Ende | Elementart::Bild | Elementart::Symbol
                 )
             })
             .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
@@ -831,6 +1095,83 @@ impl Quelltext {
         let von = stueck.text.len() - stueck.text.trim_start().len();
         let neu = if anschluss { "anschluss" } else { "groesse" };
         stueck.text.replace_range(von..von + wort.len(), neu);
+        let schluessel = stueck.schluessel().cloned();
+        if !anschluss
+            && let Some(Schluessel {
+                name,
+                baustein: Some(baustein),
+                ..
+            }) = schluessel
+        {
+            self.entferne_platzzeile(&baustein, &name);
+        }
+        Ok(())
+    }
+
+    /// Setzt den Bereich der Größe an `platz` auf `von..bis` oder nimmt ihn weg (`None`).
+    /// Die Grenzen stehen danach da, wie sie übergeben sind; alles andere in der Zeile
+    /// (Art, Wertemenge, Beschreibung, Kommentar, Abstände) bleibt zeichengenau. Ein neuer
+    /// Bereich steht hinter der Art, sonst hinter der Einheit. Kein Lesen des Modells.
+    ///
+    /// # Errors
+    /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht;
+    /// [`Aenderungsfehler::BereichUngueltig`], wenn die Zeile mit dem Bereich nicht lesbar
+    /// wäre (Grenzen keine Zahlen oder verkehrt, `ganz` ohne Bereich, ein Wert der Liste
+    /// `aus` außerhalb). Der Quelltext ist dann unverändert.
+    pub fn setze_bereich(
+        &mut self,
+        platz: Platz,
+        bereich: Option<(&str, &str)>,
+    ) -> Result<(), Aenderungsfehler> {
+        let stueck = self
+            .stuecke
+            .get_mut(platz.0)
+            .filter(|s| s.schluessel().is_some_and(|k| k.art == Elementart::Groesse))
+            .ok_or(Aenderungsfehler::KeinPlatz { platz })?;
+        let text = &stueck.text;
+        let zeile = ohne_kommentar(text.lines().next().unwrap_or_default());
+        let (_, rest) = erstes_wort(zeile);
+        let ungueltig = |name: &str, grund: String| Aenderungsfehler::BereichUngueltig {
+            groesse: name.to_owned(),
+            grund,
+        };
+        let name = erstes_wort(rest).0;
+        let (_, teile) =
+            lies_groesse_teile(rest).map_err(|roh| ungueltig(name, roh.ursache.to_string()))?;
+        let ab = |stueck: &str| stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+        let neu = bereich.map(|(von, bis)| format!("{}..{}", von.trim(), bis.trim()));
+        let mut geaendert = text.clone();
+        match (teile.bereich(), &neu) {
+            (Some(alt), Some(neu)) => {
+                geaendert.replace_range(ab(alt)..ab(alt) + alt.len(), neu);
+            }
+            (Some(alt), None) => {
+                // Mit dem Leerraum davor.
+                let bis = ab(alt) + alt.len();
+                let von = text.get(..ab(alt)).map_or(ab(alt), |t| t.trim_end().len());
+                geaendert.replace_range(von..bis, "");
+            }
+            (None, Some(neu)) => {
+                // Hinter der Art, sonst hinter der Einheit.
+                let nach_einheit = rest.find(']').map_or(rest.len(), |i| i + 1);
+                let danach = rest.get(nach_einheit..).unwrap_or_default();
+                let (wort, _) = erstes_wort(danach);
+                let hinter = if matches!(normalform(wort), "waehlbar" | "abzudecken" | "unsicher") {
+                    ab(wort) + wort.len()
+                } else {
+                    ab(rest) + nach_einheit
+                };
+                geaendert.insert_str(hinter, &format!(" {neu}"));
+            }
+            (None, None) => return Ok(()),
+        }
+        // Die neue Zeile muss als Größe lesbar sein, mit gültiger Wertemenge.
+        let neue_zeile = ohne_kommentar(geaendert.lines().next().unwrap_or_default());
+        let mut groesse = lies_groesse_teile(erstes_wort(neue_zeile).1)
+            .map_err(|roh| ungueltig(name, roh.ursache.to_string()))?
+            .0;
+        pruefe_wertemenge(&mut groesse).map_err(|fehler| ungueltig(name, fehler.to_string()))?;
+        stueck.text = geaendert;
         Ok(())
     }
 
@@ -848,8 +1189,10 @@ impl Quelltext {
     }
 
     /// Entfernt das Element an `platz` mit einem Kommentar direkt darüber (ohne Leerzeile
-    /// dazwischen) und mit seiner Zeile im Abschnitt `bild` seiner Ebene. Ein Baustein
-    /// geht mit allem bis zu seinem `ende`. Der Abschnitt `bild` selbst geht als Ganzes.
+    /// dazwischen) und mit seiner Zeile im Abschnitt `bild` seiner Ebene; ein Anschluss
+    /// auch mit seinem Platz im Abschnitt `symbol` (ein Platzhalter `{x}` in einem Text
+    /// bleibt stehen und wird beim Lesen ein Hinweis). Ein Baustein geht mit allem bis zu
+    /// seinem `ende`. Die Abschnitte `bild` und `symbol` selbst gehen als Ganzes.
     ///
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort kein Element steht.
@@ -877,6 +1220,9 @@ impl Quelltext {
             .map(|art| (art, schluessel.name.clone(), schluessel.baustein.clone()));
         self.stuecke.drain(von..bis.min(self.stuecke.len()));
         if let Some((art, name, ebene)) = lagezeile {
+            if let (Bildart::Groesse, Some(baustein)) = (art, &ebene) {
+                self.entferne_platzzeile(baustein, &name);
+            }
             self.entferne_lagezeilen(ebene.as_deref(), Some(&[(art, name)]));
         }
         Ok(())
@@ -1052,6 +1398,7 @@ fn versatz(ganz: &str, teil: &str) -> Option<usize> {
 }
 
 /// Die Stücke einer Zeile, die Namen tragen, mit ihrer Lesart.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
 fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
     let (wort, rest) = erstes_wort(inhalt);
     let vor_und_nach = |art| match rest.split_once(':') {
@@ -1063,6 +1410,59 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         return match (Bildart::von(wort), rest.split_once(':')) {
             (Some(art), Some((name, _))) => vec![(name.trim(), Bezug::Name(art.elementart()))],
             _ => Vec::new(),
+        };
+    }
+    // Zeilen des Abschnitts `symbol`: der Anschluss eines Platzes und die Größen in den
+    // Platzhaltern eines Texts.
+    if kopfart(erstes_wort(kopf).0) == Elementart::Symbol {
+        if wort == ANSCHLUSS {
+            return match rest.split_once(':') {
+                Some((name, _)) => vec![(name.trim(), Bezug::Name(Elementart::Groesse))],
+                None => Vec::new(),
+            };
+        }
+        return platzhalter_der_zeile(inhalt)
+            .into_iter()
+            .map(|name| (name, Bezug::Groessen))
+            .collect();
+    }
+    // Zeilen des Abschnitts `frage`: die Größen und Nachweise des Modells, die sie nennen.
+    if kopfart(erstes_wort(kopf).0) == Elementart::Frage {
+        if std::ptr::eq(inhalt, kopf) {
+            return Vec::new();
+        }
+        let Some(fragewort) = Fragewort::von(wort) else {
+            return match Fallzeile::von(wort) {
+                Some(Fallzeile::Wenn | Fallzeile::Sonst) => vec![(rest, Bezug::Groessen)],
+                Some(Fallzeile::Bis | Fallzeile::Je) | None => Vec::new(),
+            };
+        };
+        let namen = |paare: Vec<crate::frage::Paar<'a>>| {
+            paare
+                .into_iter()
+                .map(|p| (p.name, Bezug::Groessen))
+                .collect()
+        };
+        return match zerlege_zeile(fragewort, rest) {
+            Ok(Fragezeile::Bekannt(paare) | Fragezeile::Wahl(paare)) => namen(paare),
+            Ok(Fragezeile::Lastfall { werte, .. }) => namen(werte),
+            Ok(Fragezeile::Gesucht(liste)) => {
+                liste.into_iter().map(|n| (n, Bezug::Groessen)).collect()
+            }
+            Ok(Fragezeile::Optimiere(freie) | Fragezeile::Bereich(freie)) => freie
+                .into_iter()
+                .map(|f| (f.name, Bezug::Groessen))
+                .collect(),
+            Ok(Fragezeile::Ziel { groesse, .. }) => vec![(groesse, Bezug::Groessen)],
+            Ok(Fragezeile::Nachweise(liste)) => liste
+                .into_iter()
+                .map(|n| (n, Bezug::Name(Elementart::Block)))
+                .collect(),
+            Ok(Fragezeile::Block(_) | Fragezeile::Tabelle(_)) => match rest.split_once(':') {
+                Some((_, nach)) => vec![(nach, Bezug::Groessen)],
+                None => Vec::new(),
+            },
+            Ok(Fragezeile::Start(_) | Fragezeile::Groesse(_)) | Err(_) => Vec::new(),
         };
     }
     // Zeilen unter einem Kopf.
@@ -1222,11 +1622,16 @@ fn pfade(
         c.is_alphanumeric() || c == '_' || c == '.' || crate::ausdruck::ist_kombinierend(c)
     };
     let mut woerter = Vec::new();
+    // In Anführungszeichen steht ein Zeilenname ([`crate::zeilenname`]), keine Größe.
+    let mut in_text = false;
     for (i, c) in text
         .char_indices()
         .chain(std::iter::once((text.len(), ' ')))
     {
-        match (wortanfang, ist_namenszeichen(c)) {
+        if c == '"' {
+            in_text = !in_text;
+        }
+        match (wortanfang, ist_namenszeichen(c) && !in_text) {
             (None, true) => wortanfang = Some(i),
             (Some(a), false) => {
                 woerter.push((a, i));
