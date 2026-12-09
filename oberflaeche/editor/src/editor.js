@@ -12,10 +12,15 @@
 //   wn-springe     {zeile}                  zur Zeile springen und sie zeigen
 //   wn-einfuegen   {text}                   Text an der Schreibmarke einfügen, auf eigener
 //                                           Zeile, wenn die Zeile nicht leer ist
+//   wn-formatieren ""                       den Text formatieren
 //
-// Vorschläge beim Tippen, Kärtchen beim Überfahren und Korrekturen an den Meldungen holt
-// der Editor selbst beim Server (/api/editor_vorschlaege, /api/editor_auskunft,
-// /api/editor_korrekturen, JSON), für die Datei in data-datei des Gastelements. Der Kern
+// Formatiert wird beim Verlassen des Editors, mit Strg+S (speichert danach sofort) und mit
+// Umschalt+Alt+F; die Ersetzungen holt der Editor beim Server (/api/editor_formatieren).
+// Nicht bei jeder Tipp-Pause: sonst verschwänden beim Tippen Leerzeichen.
+//
+// Vorschläge beim Tippen, Kärtchen beim Überfahren, Korrekturen an den Meldungen und das
+// Formatieren holt der Editor selbst beim Server (/api/editor_vorschlaege,
+// /api/editor_auskunft, /api/editor_korrekturen, /api/editor_formatieren, JSON), für die Datei in data-datei des Gastelements. Der Kern
 // zählt Spalten in Zeichen, CodeMirror in UTF-16: umgerechnet wird hier.
 //
 // Zeilenenden: Der Text behält die Zeilenenden der Datei (\r\n oder \n), weil der Editor
@@ -320,6 +325,53 @@ function erzeuge(gast) {
     view.dispatch(setDiagnostics(view.state, liste));
   };
 
+  // Ort des Kerns (Zeile, Spalte ab 1, in Zeichen) im Dokument; hinter der letzten Zeile
+  // das Ende.
+  const ortImDokument = (doc, zeile, spalte) => {
+    if (zeile > doc.lines) return doc.length;
+    const z = doc.line(Math.max(1, zeile));
+    return z.from + utf16Bis(z.text, spalte - 1);
+  };
+
+  // Formatiert den Text mit den Ersetzungen des Kerns, als eine Änderung (Rückgängig holt
+  // den alten Text zurück; die Schreibmarke wandert mit). Hat sich der Text inzwischen
+  // geändert, bleibt er, wie er ist. Gibt zurück, ob sich etwas geändert hat.
+  const formatieren = async () => {
+    const datei = gast.dataset.datei;
+    if (!datei) return false;
+    const text = view.state.sliceDoc();
+    const liste = await frageServer("editor_formatieren", { datei, text });
+    if (!Array.isArray(liste) || liste.length === 0 || view.state.sliceDoc() !== text) return false;
+    const doc = view.state.doc;
+    const changes = liste.map((e) => ({
+      from: ortImDokument(doc, e.von_zeile, e.von_spalte),
+      to: ortImDokument(doc, e.bis_zeile, e.bis_spalte),
+      insert: e.text,
+    }));
+    view.dispatch({ changes, userEvent: "input.format" });
+    return true;
+  };
+
+  // Die Tipp-Pause sofort melden (speichert), wenn eine aussteht.
+  const jetztMelden = () => {
+    if (warten === null) return;
+    clearTimeout(warten);
+    warten = null;
+    melde("wn-pause", view.state.sliceDoc());
+  };
+
+  const formatTasten = [
+    { key: "Shift-Alt-f", run: () => (formatieren(), true), preventDefault: true },
+    {
+      key: "Mod-s",
+      run: () => {
+        formatieren().finally(jetztMelden);
+        return true;
+      },
+      preventDefault: true,
+    },
+  ];
+
   const zuhoeren = EditorView.updateListener.of((u) => {
     if (u.docChanged) {
       clearTimeout(warten);
@@ -357,7 +409,14 @@ function erzeuge(gast) {
         zuhoeren,
         EditorState.tabSize.of(TABWEITE),
         indentUnit.of(" ".repeat(TABWEITE)),
+        EditorView.domEventHandlers({
+          blur() {
+            formatieren();
+            return false;
+          },
+        }),
         keymap.of([
+          ...formatTasten,
           ...completionKeymap,
           { key: "Tab", run: acceptCompletion },
           ...defaultKeymap,
@@ -454,6 +513,10 @@ function erzeuge(gast) {
       userEvent: "input",
     });
     view.focus();
+  });
+
+  gast.addEventListener("wn-formatieren", () => {
+    formatieren().finally(jetztMelden);
   });
 
   gast.wnEditor = view;

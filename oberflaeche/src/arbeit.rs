@@ -1102,6 +1102,59 @@ fn FrageBereich(
             .filter(|z| !z.wahl.get().ist_bekannt())
             .collect::<Vec<_>>()
     };
+    // Aus der Tabelle entfernte Zeilen mit ihrem Platz, die jüngste zuletzt: Strg+Z (oder
+    // der Knopf unter der Tabelle) holt sie mit Rolle und Wert zurück.
+    let entfernt: RwSignal<Vec<(usize, Zeile)>> = RwSignal::new(Vec::new());
+    let entferne = move |name: GroesseName| {
+        let weg = zeilen
+            .try_update(|z| {
+                let i = z.iter().position(|zeile| zeile.info.name == name)?;
+                Some((i, z.remove(i)))
+            })
+            .flatten();
+        if let Some(weg) = weg {
+            entfernt.update(|e| e.push(weg));
+        }
+    };
+    let zurueckholen = move || {
+        let Some((i, zeile)) = entfernt.try_update(Vec::pop).flatten() else {
+            return false;
+        };
+        zeilen.update(|z| {
+            if !z.iter().any(|x| x.info.name == zeile.info.name) {
+                z.insert(i.min(z.len()), zeile);
+            }
+        });
+        true
+    };
+    // Nach dem ×-Knopf steht der Fokus auf dem Dokument (der Knopf ist weg): Strg+Z gilt dann
+    // der Tabelle, ebenso mit dem Fokus in der Frage außerhalb eines Eingabefelds.
+    Effect::new(move |_| {
+        let h = window_event_listener(leptos::ev::keydown, move |ev| {
+            use web_sys::wasm_bindgen::JsCast as _;
+            if ev.default_prevented()
+                || !(ev.ctrl_key() || ev.meta_key())
+                || ev.shift_key()
+                || !ev.key().eq_ignore_ascii_case("z")
+                || crate::zeichnen::in_eingabe(&ev)
+                || entfernt.try_with_untracked(Vec::is_empty).unwrap_or(true)
+            {
+                return;
+            }
+            let hier = ev
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .is_none_or(|e| {
+                    e.tag_name() == "BODY"
+                        || e.tag_name() == "HTML"
+                        || e.closest("form.frage").ok().flatten().is_some()
+                });
+            if hier && zurueckholen() {
+                ev.prevent_default();
+            }
+        });
+        on_cleanup(move || h.remove());
+    });
     let antwortstand_hier = use_context::<crate::werkzeuge::Antwortstand>();
     let bereit_unbestimmt = RwSignal::new(false);
     Effect::new(move |_| {
@@ -1154,7 +1207,7 @@ fn FrageBereich(
                             variiert
                             ziel
                             lastfaelle
-                            entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+                            entfernen=entferne
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
                     </For>
@@ -1171,12 +1224,24 @@ fn FrageBereich(
                             variiert
                             ziel
                             lastfaelle
-                            entfernen=move |name| zeilen.update(|z| z.retain(|zeile| zeile.info.name != name))
+                            entfernen=entferne
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
                     </For>
                 </tbody>
             </table>
+            {move || {
+                entfernt
+                    .with(|e| e.last().map(|(_, z)| z.info.name.clone()))
+                    .map(|n| view! {
+                        <p class="entfernt-hinweis rest" role="status">
+                            {format!("{n} entfernt. ")}
+                            <button type="button" data-zurueckholen on:click=move |_| {
+                                zurueckholen();
+                            }>"zurückholen (Strg+Z)"</button>
+                        </p>
+                    })
+            }}
             {move || zeilen.with(Vec::is_empty).then(|| view! {
                 <p class="rest">"Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert."</p>
             })}
@@ -1563,7 +1628,7 @@ fn GroessenZeile(
                         value="bereich"
                         prop:disabled=move || bereich_gesperrt().is_some() && wahl_sperre.get() != Wahl::Bereich
                         title=move || bereich_gesperrt().unwrap_or("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle")
-                    >"über Bereich"</option>
+                    >"Bereich"</option>
                     <option value="gesucht">"gesucht"</option>
                     <option value="frei">"frei"</option>
                 </select>

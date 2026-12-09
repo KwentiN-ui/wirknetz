@@ -58,6 +58,12 @@ fn jede_leseursache_trifft_ihr_stueck() {
     fall!("groesse a [m] 1..x\n", 1, "1..x", L::BereichUnlesbar { .. });
     fall!("groesse a [m] \"abc\n", 1, "\"abc", L::BeschreibungOffen);
     fall!("groesse a [m] xyz\n", 1, "xyz", L::UnerwarteterText { .. });
+    fall!(
+        "groesse s [Pa] 320e6 \"Zulässig\"\n",
+        1,
+        "320e6",
+        L::WertInGroesse { .. }
+    );
     fall!(k("block B a = b\n"), 3, "B a = b", L::DoppelpunktFehlt);
     fall!(k("block B: a b\n"), 3, "a b", L::UnbekannterInhalt { .. });
     fall!(k("block B: waage a, b\n"), 3, "a, b", L::WaageOhneTrenner);

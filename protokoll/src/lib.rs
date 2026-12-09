@@ -77,7 +77,7 @@ pub use ebene::{
     Verwendungswerte, Wegpunkt, ZEICHENBREITE, Zeilen, anschlussplaetze, anschlussplatz,
     anschlussreihen, breite_fuer, platzenden, symbolpunkt, zeichen_in,
 };
-pub use editor::{EditorOrt, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
+pub use editor::{EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag};
 pub use fall::{
     Bedingung, Belegt, Blockinhalt, FALL_SCHLUESSEL, FallInfo, Fallpruefung, Fallstand,
     Fallvergleich, Fallwahl, KennlinieInfo, SKIZZE_PUNKTE, Segmentstand, Segmentwahl, Stuetzpunkt,

@@ -243,6 +243,17 @@ mod endpunkte {
         im_dienst(move |b| b.editor_korrekturen(&anfrage)).await
     }
 
+    /// Ersetzungen, die den Text des Editors formatieren (`/api/editor_formatieren`).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_formatieren")]
+    pub async fn editor_formatieren(
+        anfrage: PruefAnfrage,
+    ) -> Result<Vec<protokoll::Editorersetzung>, ServerFnError> {
+        im_dienst(move |b| b.editor_formatieren(&anfrage)).await
+    }
+
     /// Text prüfen, ohne zu speichern.
     ///
     /// # Errors

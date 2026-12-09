@@ -2970,9 +2970,9 @@ fn Knotenbild(
         }
     };
     let weg_hinweis = move |_| hinweis.set(None);
-    // Ein Nachweis der Frage wird mit dem Klick auch in der Auswahl der Werkbank gewählt:
-    // das Werkzeug Nachweise und der Kopf zeigen ihn dann aufgeklappt.
-    let nachweis_wahl = match (&knoten.element, &wert) {
+    // Ein Nachweis der Frage (oder eine Größe) wird mit dem Klick auch in der Auswahl der
+    // Werkbank gewählt: das Werkzeug Nachweise und der Kopf zeigen ihn dann aufgeklappt.
+    let werkbank_wahl = match (&knoten.element, &wert) {
         (Ebenenelement::Block(b), Some(Elementwert::Nachweis { .. })) => {
             let ort = steuer
                 .abfrage
@@ -2981,6 +2981,20 @@ fn Knotenbild(
                 crate::auswahl::Gewaehlt::Nachweis(protokoll::BlockName::neu(in_frage_name(
                     ort.as_deref(),
                     b.name.name().als_str(),
+                )))
+                .als_wert(),
+            )
+        }
+        // Eine Größe: dieselbe Auswahl wie ein Klick auf ihren Namen in der Tabelle der
+        // Frage (Verlauf, Kopf, Wirkungen zeigen sie dann).
+        (Ebenenelement::Groesse(g), _) => {
+            let ort = steuer
+                .abfrage
+                .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+            Some(
+                crate::auswahl::Gewaehlt::Groesse(protokoll::GroesseName::neu(in_frage_name(
+                    ort.as_deref(),
+                    g.name.als_str(),
                 )))
                 .als_wert(),
             )
@@ -3005,7 +3019,7 @@ fn Knotenbild(
     };
     // Der volle Name des Nachweises der Frage (für die Unschärfe, Teil B).
     let nachweis_voll: Option<protokoll::BlockName> = match (&knoten.element, &wert) {
-        (Ebenenelement::Block(_), Some(Elementwert::Nachweis { .. })) => nachweis_wahl
+        (Ebenenelement::Block(_), Some(Elementwert::Nachweis { .. })) => werkbank_wahl
             .as_deref()
             .and_then(|w| w.strip_prefix("n:"))
             .map(protokoll::BlockName::neu),
@@ -3037,7 +3051,7 @@ fn Knotenbild(
                 k.run((nr, ev));
                 return;
             }
-            match &nachweis_wahl {
+            match &werkbank_wahl {
                 Some(n) => steuer.gehe(
                     &[
                         (ELEMENT, Some(meine.als_wert())),
