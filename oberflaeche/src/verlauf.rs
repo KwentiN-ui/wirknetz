@@ -108,16 +108,26 @@ impl Zug {
         self.punkt.set((!ende).then_some((x, y)));
         erkunden.schritt(ueber, x, ende);
     }
+
+    /// Nur die Marke unter dem Zeiger, ohne zu rechnen: Gesetzt wird erst beim Loslassen.
+    fn zeige(self, px: f64) {
+        let p = self
+            .lage
+            .with_value(|l| l.as_ref().and_then(|l| l.punkt(px)));
+        self.punkt.set(p);
+    }
 }
 
 /// Hört Bewegung und Loslassen im ganzen Fenster, solange der Arbeitspunkt gezogen wird.
+/// Ein Klick (oder Loslassen nach Ziehen) setzt den Arbeitspunkt genau einmal und rechnet
+/// einmal; beim Ziehen folgt nur die Marke dem Zeiger.
 pub(crate) fn ziehen_verfolgen(erkunden: Erkunden) {
     let zug = erkunden.zug;
     let ziehen = move |ev: leptos::ev::PointerEvent| {
         if zug.zieht.get_value()
             && let Some(px) = spalte_im_bild(&ev, false)
         {
-            zug.bewege(erkunden, px, false);
+            zug.zeige(px);
         }
     };
     let loslassen = move |ev: leptos::ev::PointerEvent| {
@@ -228,6 +238,7 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
     let Some(stand) = stand else {
         return ().into_any();
     };
+    let linear = Achsenwahl::holen();
     // Nur Wahl ja/nein baut neu; ein Wechsel der x-Achse behält das Feld und zeigt die
     // alten Streifen, bis die neuen da sind.
     let gewaehlt = Memo::new(move |_| stand.wahl.with(Option::is_some));
@@ -263,7 +274,7 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
             };
             ev.prevent_default();
             e.zug.zieht.set_value(true);
-            e.zug.bewege(e, px, false);
+            e.zug.zeige(px);
         };
         let zug = erkunden.map_or_else(Zug::neu, |e| e.zug);
         // Als Memo: Der Verlauf kann vor der Antwort eintreffen (Wechsel aus Bauen); dann
@@ -281,13 +292,16 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                     {ueber}
                     " " <a href=schliessen>"schließen"</a>
                     <crate::unschaerfe::SchlauchSchalter/>
+                    <AchsenSchalter linear/>
                 </p>
+                <AchsenHinweis linear/>
                 <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
                     {move || {
                         let modell = modell.clone();
                         let navigate = navigate.clone();
                         Suspend::new(async move {
                             let blass = erkunden.and_then(|e| e.blass.get_untracked());
+                            let linear = linear.get();
                             let gewaehlt = auswahl.map(|a| a.groessen()).unwrap_or_default();
                             let ergebnis = stand.ergebnis.await;
                             match ergebnis {
@@ -299,14 +313,14 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
                                         Some(v) => view! {
                                             <FehlerMeldung fehler=f/>
                                             <div class="veraltet">
-                                                {streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate)}
+                                                {streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate, linear)}
                                             </div>
                                         }
                                         .into_any(),
                                         None => view! { <FehlerMeldung fehler=f/> }.into_any(),
                                     }
                                 }
-                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate),
+                                Some(Ok(Ok(v))) => streifen(&v, &gewaehlt, naeherung, zug, blass.as_ref(), &modell, abfrage, navigate, linear),
                             }
                         })
                     }}
@@ -316,6 +330,31 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
         .into_any()
     })
     .into_any()
+}
+
+/// Wahl der Achsen über den Streifen, bei log-log mit dem Hinweis, wie man sie liest.
+#[component]
+fn AchsenSchalter(linear: RwSignal<bool>) -> impl IntoView {
+    view! {
+        <span class="achsen-wahl" role="group" aria-label="Achsen">
+            <button type="button" data-achsen="log" class:aktiv=move || !linear.get()
+                title="Logarithmische Achsen (wo die Werte positiv sind): ein Potenzgesetz ist eine Gerade, ihre Steigung ist der Exponent."
+                on:click=move |_| Achsenwahl::setze(linear, false)>"log-log"</button>
+            <button type="button" data-achsen="linear" class:aktiv=move || linear.get()
+                title="Lineare Achsen: die Kurve, wie sie im Diagramm auf Papier aussähe."
+                on:click=move |_| Achsenwahl::setze(linear, true)>"linear"</button>
+        </span>
+    }
+}
+
+/// Hinweis unter dem Kopf des Verlaufs, solange die Achsen logarithmisch sind.
+#[component]
+fn AchsenHinweis(linear: RwSignal<bool>) -> impl IntoView {
+    move || {
+        (!linear.get()).then(|| view! {
+        <p class="achsen-hinweis">"Doppelt logarithmisch: ein Potenzgesetz y ~ x^n ist eine Gerade, ihre Steigung ist der Exponent n. Gilt für Achsen positiver Größen."</p>
+    })
+    }
 }
 
 /// Je gesuchter Größe mit genäherter Zahl der Satz, woher die Näherung kommt (aus der
@@ -351,6 +390,7 @@ fn streifen(
     modell: &ModellName,
     abfrage: Memo<ParamsMap>,
     navigate: impl Fn(&str, NavigateOptions) + Clone + Send + Sync + 'static,
+    linear: bool,
 ) -> AnyView {
     let mut ks: Vec<(usize, &GroesseName)> = v
         .gesucht
@@ -361,7 +401,7 @@ fn streifen(
     if ks.is_empty() {
         ks = v.gesucht.iter().enumerate().collect();
     }
-    let mx = mass_x(v);
+    let mx = if linear { Mass::Linear } else { mass_x(v) };
     let letzter = ks.len().saturating_sub(1);
     // Viele Streifen werden flacher, damit mehrere ins Feld passen.
     let streifenhoehe = if ks.len() > 2 { 110.0 } else { 150.0 };
@@ -376,7 +416,11 @@ fn streifen(
         .iter()
         .enumerate()
         .map(|(i, &(k, g))| {
-            let my = mass_von(&v.verzeichnis, g);
+            let my = if linear {
+                Mass::Linear
+            } else {
+                mass_von(&v.verzeichnis, g)
+            };
             let blass = blass.filter(|b| b.ueber == v.ueber).and_then(|b| {
                 b.gesucht
                     .iter()
@@ -401,7 +445,7 @@ fn streifen(
                             })
                         }
                     </p>
-                    {bild(v, k, zug, blass.as_deref(), r)}
+                    {bild(v, k, zug, blass.as_deref(), r, linear)}
                 </div>
             }
         })
@@ -878,6 +922,36 @@ impl Rahmen {
     }
 }
 
+/// Wahl der Achsen im Verlauf: `true` linear, sonst logarithmisch (wo die Werte positiv
+/// sind). Gilt für alle Streifen und bleibt im Browser gemerkt.
+struct Achsenwahl;
+
+impl Achsenwahl {
+    const SCHLUESSEL: &str = "wirknetz.verlauf.linear";
+
+    fn holen() -> RwSignal<bool> {
+        let s = RwSignal::new(false);
+        // Erst im Browser: Server und erstes Bild zeigen gleich (log-log).
+        Effect::new(move |_| {
+            let gemerkt = web_sys::window()
+                .and_then(|w| w.local_storage().ok().flatten())
+                .and_then(|l| l.get_item(Self::SCHLUESSEL).ok().flatten())
+                .is_some_and(|t| t == "1");
+            if gemerkt {
+                s.set(true);
+            }
+        });
+        s
+    }
+
+    fn setze(s: RwSignal<bool>, linear: bool) {
+        s.set(linear);
+        if let Some(l) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+            let _ = l.set_item(Self::SCHLUESSEL, if linear { "1" } else { "0" });
+        }
+    }
+}
+
 /// Maß einer Achse: logarithmisch für positive Größen, linear für Größen mit Vorzeichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mass {
@@ -1096,13 +1170,20 @@ fn bild(
     zug: Zug,
     blass: Option<&[(f64, f64)]>,
     r: Rahmen,
+    linear: bool,
 ) -> AnyView {
     let gesucht = v
         .gesucht
         .get(k)
         .cloned()
         .unwrap_or_else(|| GroesseName::neu(""));
-    let (mx, my) = (mass_x(v), mass_von(&v.verzeichnis, &gesucht));
+    // Maß der Größen (darin ist der Einfluss die Steigung) und Maß der gezeigten Achsen.
+    let (mx0, my0) = (mass_x(v), mass_von(&v.verzeichnis, &gesucht));
+    let (mx, my) = if linear {
+        (Mass::Linear, Mass::Linear)
+    } else {
+        (mx0, my0)
+    };
     let werte = kurve(v, k, mx, my);
     let alle = || werte.iter().chain(blass.into_iter().flatten());
     let ort = v
@@ -1125,16 +1206,22 @@ fn bild(
         .get(v.ort)
         .and_then(|p| p.einfluesse.get(k))
         .map_or(0.0, |e| e.wert);
-    // Kurzform: Gerade im Maß beider Achsen durch den Ort.
-    let kurzform = |x: f64| my.her(my.hin(y0) + steigung * (mx.hin(x) - mx.hin(x0)));
+    // Kurzform durch den Ort: im Maß der Größen eine Gerade (bei log-log ein Potenzgesetz),
+    // auf linearen Achsen eine Kurve, daher in Stücken gezeichnet.
+    let kurzform = |x: f64| my0.her(my0.hin(y0) + steigung * (mx0.hin(x) - mx0.hin(x0)));
     let (xa, xb) = (lx.unten(), lx.oben());
-    let gerade = format!(
-        "{:.1},{:.1} {:.1},{:.1}",
-        lx.px(xa),
-        ly.px(kurzform(xa)),
-        lx.px(xb),
-        ly.px(kurzform(xb))
-    );
+    let stuecke: u32 = if (mx, my) == (mx0, my0) { 1 } else { 60 };
+    let gerade = (0..=stuecke)
+        .map(|i| {
+            let t = f64::from(i) / f64::from(stuecke);
+            mx.her(mx.hin(xa) + t * (mx.hin(xb) - mx.hin(xa)))
+        })
+        .filter(|&x| mx0.gilt(x))
+        .map(|x| (x, kurzform(x)))
+        .filter(|&(_, y)| y.is_finite() && my.gilt(y))
+        .map(|(x, y)| format!("{:.1},{:.1}", lx.px(x), ly.px(y)))
+        .collect::<Vec<_>>()
+        .join(" ");
     let menge = ueber_menge(v);
     let tragweite = (!menge).then(|| tragweite(v, &gesucht, lx, x0, r));
     let unten = r.unten();
@@ -1196,7 +1283,7 @@ fn bild(
                     {(!menge).then(|| view! { <polyline class="kurzform" points=gerade.clone()/> })}
                     {linien}
                 </g>
-                <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Waagerecht ziehen, um {} zu verstellen.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
+                <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Klick (oder Ziehen und Loslassen) in den Verlauf setzt {} dorthin.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
                 {gezogen}
             </svg>
         </div>

@@ -138,6 +138,7 @@ impl Bestand {
                 gruppe: gruppe(info.name.als_str()).to_owned(),
                 art: Gitterart::Groesse(info),
                 zellen: zellen.unwrap_or_else(|| vec![None; n]),
+                folgt: Vec::new(),
             });
         }
         for (id, _) in m.auswahlen().iter() {
@@ -152,6 +153,7 @@ impl Bestand {
                 gruppe: gruppe(info.name.als_str()).to_owned(),
                 art: Gitterart::Auswahl(info),
                 zellen: zellen.unwrap_or_else(|| vec![None; n]),
+                folgt: Vec::new(),
             });
         }
         // Gruppen in der Reihenfolge ihres ersten Auftretens, die oberste Ebene zuerst; in
@@ -168,6 +170,7 @@ impl Bestand {
             .map(|(i, g)| (g.as_str(), i))
             .collect();
         liste.sort_by_key(|z| rang.get(z.gruppe.as_str()).copied().unwrap_or(0));
+        self.folgende(&anfrage.datei.modell(), m, geladen.struktur(), &mut liste);
         let gezeigt = liste.len();
         let kataloge = m
             .auswahlen()
@@ -232,7 +235,86 @@ const WIDERSPRUCH_AB: f64 = 1e-4;
 /// bleibt ohne Prüfung.
 const MODELLWERTE_FRIST: std::time::Duration = std::time::Duration::from_millis(400);
 
+/// Zeit, die das Gitter höchstens für die Werte rechnet, die aus den Eingängen der Punkte
+/// folgen; was dann fehlt, bleibt ohne.
+const FOLGT_FRIST: std::time::Duration = std::time::Duration::from_millis(600);
+
 impl Bestand {
+    /// Je Punkt die Frage „Eingänge des Punkts bekannt, die Größen der leeren Zeilen
+    /// gesucht“: was eine Zahl bekommt, ist durch den Punkt schon bestimmt und steht in
+    /// [`Gitterzeile::folgt`].
+    fn folgende(
+        &self,
+        modell: &protokoll::ModellName,
+        m: &wirknetz_kern::Modell,
+        struktur: &wirknetz_kern::Struktur<'_>,
+        liste: &mut [Gitterzeile],
+    ) {
+        let beginn = std::time::Instant::now();
+        let n = m.punkte().len();
+        for (i, p) in m.punkte().iter().enumerate() {
+            if beginn.elapsed() > FOLGT_FRIST {
+                return;
+            }
+            let gesucht: Vec<protokoll::GroesseName> = liste
+                .iter()
+                .filter(|z| z.zellen.get(i).is_some_and(Option::is_none))
+                .filter_map(|z| match &z.art {
+                    Gitterart::Groesse(g) => Some(g.name.clone()),
+                    Gitterart::Auswahl(_) => None,
+                })
+                .collect();
+            if gesucht.is_empty() || p.werte().is_empty() && p.wahlen().is_empty() {
+                continue;
+            }
+            let Ok(rollen) = struktur.rollen(p, &[]) else {
+                continue;
+            };
+            let mut frage = protokoll::Frage::leer(modell.clone());
+            frage.start = Some(PunktName::neu(p.name()));
+            for (g, rolle) in rollen.alle() {
+                if *rolle != wirknetz_kern::Punktrolle::Eingang {
+                    continue;
+                }
+                let (Some(info), Some(w)) = (groesse_info(m, *g), p.wert(*g)) else {
+                    continue;
+                };
+                frage.groessen.push(protokoll::Eintrag {
+                    groesse: info.name,
+                    rolle: protokoll::Rolle::Bekannt(format!("{w}")),
+                });
+            }
+            for &(auswahl, zeile) in p.wahlen() {
+                if let Some(w) = crate::text::wahl(m, wirknetz_kern::Zeilenwahl { auswahl, zeile })
+                {
+                    frage.wahlen.push(w);
+                }
+            }
+            frage
+                .groessen
+                .extend(gesucht.into_iter().map(|g| protokoll::Eintrag {
+                    groesse: g,
+                    rolle: protokoll::Rolle::Gesucht,
+                }));
+            let Ok(antwort) = self.frage(&frage) else {
+                continue;
+            };
+            for e in antwort.mit_zahl() {
+                let zeile = liste
+                    .iter_mut()
+                    .find(|z| matches!(&z.art, Gitterart::Groesse(g) if g.name == e.gesucht));
+                if let Some(z) = zeile {
+                    if z.folgt.is_empty() {
+                        z.folgt = vec![None; n];
+                    }
+                    if let Some(f) = z.folgt.get_mut(i) {
+                        *f = Some(e.wert);
+                    }
+                }
+            }
+        }
+    }
+
     /// Je Punkt mit Folgen: die Frage „Eingänge bekannt, Folgen gesucht“ rechnen und bei
     /// jeder Folge, deren Wert im Punkt davon abweicht, den Wert des Modells eintragen.
     fn modellwerte(
