@@ -92,7 +92,11 @@ Ausschnitt, den er anzeigt.
 Voraussetzung ist [`rustup`](https://rustup.rs). Die passende Toolchain (Rust 1.97) steht in
 `rust-toolchain.toml` und wird beim ersten Aufruf von selbst geholt.
 
-**Linux und macOS:**
+**Fertig gebaut:** Unter [Releases](https://github.com/KwentiN-ui/wirknetz/releases) liegt
+wirknetz für Linux und Windows. Archiv entpacken und `starten.sh` bzw. `starten.cmd`
+ausführen; der Server startet mit den Beispielmodellen auf <http://127.0.0.1:3000>.
+
+**Selbst bauen unter Linux und macOS:**
 
 ```sh
 ./starten.sh
