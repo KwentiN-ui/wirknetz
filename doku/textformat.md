@@ -44,6 +44,34 @@ groesse sig   [Pa]                             "Spannung"
 
 `ganz` lässt nur ganze Zahlen zu, `aus` nur die Werte einer Liste.
 
+### Einheiten
+
+Bekannt sind die SI-Einheiten mit Vorsatz (`mm`, `kN`, `MPa`, `GPa`), dazu `min`, `h`, `bar`,
+`l`, `°`, `%`, `°C` und daraus Zusammengesetztes: `N*m`, `N/mm^2`, `1/min`, `kg/m^3`,
+`MPa^0.5`, `m^(1/3)`. Ein Zahlfaktor ist erlaubt (`[1000*MPa^0.5]`). `°C` steht nur allein
+und meint die absolute Temperatur; Temperaturdifferenzen und zusammengesetzte Einheiten
+nehmen `K`.
+
+Jeder Wert einer Größe (Punkt, Bereich, Liste, Tabelle, Kennlinie, Katalog, Eingabe in der
+Oberfläche) steht in **ihrer** Einheit. Gerechnet wird intern in SI, umgerechnet wird von
+selbst. Ein Teil darf eine Größe in `[mm]` an eine in `[m]` binden; nur die Dimension muss
+gleich sein. In der Oberfläche darf man eine Einheit dazuschreiben: `3 mm` im Feld einer
+Größe in `[m]` wird zu `0,003`.
+
+Jede Formel wird auf ihre **Dimension** geprüft. Passt sie nicht, ist der Block ein Fehler;
+die Meldung nennt beide Seiten mit ihrer Dimension. Zahlen in Formeln sind dimensionslos,
+mit drei Ausnahmen:
+
+- `0` passt zu jeder Dimension (`x >= 0`).
+- Eine Zahl, die einer einzelnen Größe gegenübersteht, gilt in deren Einheit
+  (`d <= 0.05` bei `d [m]`).
+- Eine Zahl darf ihre Einheit in eckigen Klammern tragen: `9.81[m/s^2]`,
+  `7850[kg/m^3]`, `210e9[Pa]`.
+
+Für Näherungs- und Zahlenwertgleichungen, deren Einheiten nicht aufgehen, hilft ein Beiwert
+mit passender Einheit oder eine dimensionslose Hilfsgröße: `groesse d_rel [1]` mit
+`block Bezug: d_rel = d/1[mm]`.
+
 ## Blöcke
 
 Ein Block ist eine ungerichtete Beziehung zwischen Größen. Welche Größe aus welcher folgt,
