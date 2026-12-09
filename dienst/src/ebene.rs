@@ -828,6 +828,8 @@ pub(crate) struct Gelegt {
     kaesten: Vec<Kasten>,
     /// Je Verbindung (in der Reihenfolge von [`verbindungen`]) die Zwischenpunkte.
     wege: Vec<Vec<protokoll::Wegpunkt>>,
+    /// Knotenpunkte gebündelter Stränge.
+    abzweige: Vec<protokoll::Abzweig>,
     /// Je Element die Plätze am Rand (nur bei Teilen).
     plaetze: Vec<Vec<protokoll::Platzlage>>,
     breite: f64,
@@ -927,10 +929,26 @@ fn lege_ebene<E: Ebene>(
         .iter()
         .map(|(a, b, art)| platzenden(roh, &plaetze, &zonen, *a, *b, art))
         .collect();
-    let wege = crate::weg::wege_mit_plaetzen(&huellen, &kanten, &enden);
+    let leitungen = crate::weg::wege_mit_plaetzen(&huellen, &kanten, &enden);
+    let arten: Vec<&Verbindungsart> = verbindungen.iter().map(|(_, _, art)| art).collect();
+    let abzweige = leitungen
+        .abzweige
+        .iter()
+        .filter_map(|k| {
+            let art = match arten.get(k.verbindung)? {
+                Verbindungsart::Uebergabe { .. } => protokoll::Abzweigart::Uebergabe,
+                Verbindungsart::Teilgroesse { .. } => protokoll::Abzweigart::Teilgroesse,
+                Verbindungsart::Port | Verbindungsart::Wahl | Verbindungsart::Spalte => {
+                    return None;
+                }
+            };
+            Some(protokoll::Abzweig { ort: k.ort, art })
+        })
+        .collect();
     Gelegt {
         kaesten,
-        wege,
+        wege: leitungen.wege,
+        abzweige,
         plaetze,
         breite,
         hoehe,
@@ -1547,6 +1565,17 @@ fn inhalt<E: Ebene>(
             ausserhalb: drin.iter().filter(|d| !**d).count(),
             fenster: gelegt_fenster,
             ursprung: gelegt.ursprung,
+            abzweige: gelegt
+                .abzweige
+                .iter()
+                .filter(|a| {
+                    fenster.is_none_or(|f| {
+                        (f.x..=f.x + f.breite).contains(&a.ort.x)
+                            && (f.y..=f.y + f.hoehe).contains(&a.ort.y)
+                    })
+                })
+                .copied()
+                .collect(),
         }),
         bezuege,
     )
