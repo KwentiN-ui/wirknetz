@@ -295,6 +295,41 @@ fn setze_inhalt(
 }
 
 /// Ort im Text des Namens eines Elements (in seiner ersten Zeile, hinter dem ersten Wort).
+/// Benennt den Namen an `ort` im Text der Datei `datei` in allen Dateien des Ordners um.
+/// `None`, wenn dort kein Name steht, den das Verzeichnis kennt.
+fn umbenennen_an(
+    texte: &BTreeMap<&DateiPfad, &str>,
+    datei: &DateiPfad,
+    text: &str,
+    ort: Textort,
+    neu: &str,
+) -> Option<Result<Vec<(DateiPfad, String)>, Befehlsergebnis>> {
+    let wurzel = Ordnerquelle { ordner: "", texte };
+    let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
+    let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
+        return None;
+    };
+    let alle: BTreeMap<String, String> = texte
+        .iter()
+        .map(|(p, t)| (p.als_str().to_owned(), (*t).to_owned()))
+        .collect();
+    Some(
+        wirknetz_kern::umbenennen::benenne_um(&alle, &auskunft.ziel, neu)
+            .map_err(|f| abgelehnt(f.to_string().trim_end_matches([';', ' ']).to_owned()))
+            .and_then(|umbenannt| {
+                umbenannt
+                    .dateien
+                    .into_iter()
+                    .map(|d| {
+                        DateiPfad::neu(&d.pfad)
+                            .map(|p| (p, d.text))
+                            .map_err(|f| abgelehnt(f.to_string()))
+                    })
+                    .collect()
+            }),
+    )
+}
+
 fn namensort(q: &Quelltext, p: Platz, name: &str) -> Option<Textort> {
     let zeile = q.stueck(p)?.text().lines().next()?;
     let wort_ende = {
@@ -563,26 +598,28 @@ fn eins(
                 .ok_or_else(|| abgelehnt(format!("„{name}“ steht nicht auf dieser Ebene")))?;
             let ort = namensort(&q, p, name)
                 .ok_or_else(|| abgelehnt(format!("Den Namen „{name}“ finde ich nicht")))?;
-            let wurzel = Ordnerquelle { ordner: "", texte };
-            let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
-            let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
-                return Err(abgelehnt(format!("Den Namen „{name}“ finde ich nicht")));
-            };
-            let alle: BTreeMap<String, String> = texte
-                .iter()
-                .map(|(p, t)| (p.als_str().to_owned(), (*t).to_owned()))
-                .collect();
-            let umbenannt = wirknetz_kern::umbenennen::benenne_um(&alle, &auskunft.ziel, neu)
-                .map_err(|f| abgelehnt(f.to_string().trim_end_matches([';', ' ']).to_owned()))?;
-            let mut neue = Vec::new();
-            for d in umbenannt.dateien {
-                let pfad = DateiPfad::neu(&d.pfad).map_err(|f| abgelehnt(f.to_string()))?;
-                neue.push((pfad, d.text));
-            }
+            let neue = umbenennen_an(texte, datei, text, ort, neu)
+                .ok_or_else(|| abgelehnt(format!("Den Namen „{name}“ finde ich nicht")))??;
             let art_wort = e.split_once(':').map_or("groesse", |(a, _)| a);
             Ok(Ausgefuehrt {
                 texte: neue,
                 waehle: Some(format!("{art_wort}:{}", neu.trim())),
+                hinweis: String::new(),
+                angebote: Vec::new(),
+                name: None,
+            })
+        }
+        Befehl::UmbenennenAn { zeile, spalte, neu } => {
+            let ort = Textort {
+                zeile: *zeile,
+                spalte: *spalte,
+            };
+            let neue = umbenennen_an(texte, datei, text, ort, neu).ok_or_else(|| {
+                abgelehnt("An dieser Stelle steht kein Name, den ich umbenennen kann")
+            })??;
+            Ok(Ausgefuehrt {
+                texte: neue,
+                waehle: None,
                 hinweis: String::new(),
                 angebote: Vec::new(),
                 name: None,

@@ -75,6 +75,11 @@ pub struct Gitterzeile {
     /// Je Punkt (in der Reihenfolge der Spalten) die Zelle; `None`: Der Punkt nennt sie
     /// nicht.
     pub zellen: Vec<Option<Gitterzelle>>,
+    /// Je Punkt: Nennt er die Größe nicht, ist sie aber durch seine Eingänge schon bestimmt,
+    /// ihr Wert (das Gitter zeigt ihn blass; einzutragen bleibt, was hier `None` hat). Leer,
+    /// wenn nicht gerechnet (Auswahl, Frist um).
+    #[serde(default)]
+    pub folgt: Vec<Option<f64>>,
 }
 
 /// Das Gitter der Punkte einer Datei.

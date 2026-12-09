@@ -501,3 +501,20 @@ fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
         "{e:?}"
     );
 }
+
+/// Eine leere Zelle, deren Größe aus den Eingängen des Punkts folgt, trägt den Wert des
+/// Modells; eine Größe, die der Punkt nicht bestimmt, bleibt ohne.
+#[test]
+fn leere_zelle_zeigt_was_aus_dem_punkt_folgt() {
+    let g = gitter(&ordner());
+    let sig = g
+        .zeilen
+        .iter()
+        .find(|z| matches!(&z.art, Gitterart::Groesse(i) if i.name.als_str() == "sig"))
+        .unwrap();
+    // Entwurf: F = 500, A = 10 -> sig = 50; Grenze: nur F, sig bleibt offen.
+    assert!(sig.zellen.iter().all(Option::is_none));
+    let w = sig.folgt.first().copied().flatten().unwrap();
+    assert!((w - 50.0).abs() < 1e-9, "{w}");
+    assert_eq!(sig.folgt.get(1).copied().flatten(), None);
+}

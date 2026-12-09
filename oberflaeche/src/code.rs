@@ -231,6 +231,10 @@ struct Editor {
     referenz: RwSignal<bool>,
     /// Der Text im Editor ist leer (nur Leerraum).
     leer: RwSignal<bool>,
+    /// Befehle an den Ordner (Umbenennen mit F2), mit Rückgängig im Bild.
+    bearbeiten: Option<crate::zeichnen::Bearbeiten>,
+    /// Die letzte Rückmeldung der Befehle kam von hier (F2): der Kopf zeigt sie.
+    von_hier: RwSignal<bool>,
 }
 
 /// Ein im Browser gemerkter, nicht gespeicherter Text einer Datei.
@@ -477,6 +481,7 @@ impl Editor {
         };
         self.getippt.set_value(text.clone());
         self.leer.set(text.trim().is_empty());
+        self.von_hier.set(false);
         leptos::task::spawn_local(async move {
             let d = grund.datei.clone();
             let anfrage = SetzAnfrage {
@@ -587,6 +592,57 @@ impl Editor {
                 }
             }
         });
+    }
+
+    /// F2 im Editor (`Zeile\tSpalte\tAlt\tNeu`): den Namen an der Stelle in allen Dateien
+    /// umbenennen. Der Editor hat den Text eben zum Speichern gemeldet; solange er nicht
+    /// gespeichert ist, wird kurz gewartet. Den neuen Text holt danach der neue Stand.
+    fn umbenennen(self, detail: String, versuch: u8) {
+        let Some(b) = self.bearbeiten else {
+            return;
+        };
+        self.von_hier.set(true);
+        let mut teile = detail.split('\t');
+        let (Some(Ok(zeile)), Some(Ok(spalte)), Some(alt), Some(neu)) = (
+            teile.next().map(str::parse::<usize>),
+            teile.next().map(str::parse::<usize>),
+            teile.next(),
+            teile.next(),
+        ) else {
+            return;
+        };
+        if self.ungespeichert() {
+            let fehlerhaft = matches!(
+                self.zustand.try_get_untracked(),
+                Some(Speicherzustand::NichtGespeichert { .. } | Speicherzustand::Veraltet)
+            );
+            if fehlerhaft || versuch >= 20 {
+                b.melde(
+                    "Umbenennen geht erst, wenn der Text gespeichert ist: erst die Fehler im Code beheben.",
+                    true,
+                );
+            } else {
+                set_timeout(
+                    move || self.umbenennen(detail, versuch + 1),
+                    std::time::Duration::from_millis(150),
+                );
+            }
+            return;
+        }
+        let Some(Some(grund)) = self.grund.try_get_untracked() else {
+            return;
+        };
+        b.fuehre_in(
+            grund.datei,
+            protokoll::Befehl::UmbenennenAn {
+                zeile,
+                spalte,
+                neu: neu.to_owned(),
+            },
+            &format!(
+                "„{alt}“ heißt jetzt „{neu}“, überall im Ordner (Strg+Z im Bild holt es zurück)."
+            ),
+        );
     }
 
     /// "meinen Text behalten und erneut prüfen": auf den aktuellen Stand setzen.
@@ -722,6 +778,19 @@ fn Codekopf(e: Editor) -> impl IntoView {
                 on:click=move |_| e.referenz.update(|r| *r = !*r)
             >"Kurzreferenz"</button>
         </div>
+        {move || {
+            e.von_hier.get().then_some(())?;
+            e.bearbeiten.and_then(|b| b.nachricht.get()).map(|n| view! {
+                <div class="code-nachricht" class:fehler=n.fehler role="status">
+                    <span>{n.text}</span>
+                    <button type="button" title="schließen" on:click=move |_| {
+                        if let Some(b) = e.bearbeiten {
+                            b.nachricht.set(None);
+                        }
+                    }>"×"</button>
+                </div>
+            })
+        }}
         {leer}
         {fund}
         {veraltet}
@@ -753,6 +822,8 @@ pub fn Codeansicht(
         fund: RwSignal::new(None),
         referenz: RwSignal::new(false),
         leer: RwSignal::new(false),
+        bearbeiten: use_context::<crate::zeichnen::Bearbeiten>(),
+        von_hier: RwSignal::new(false),
     };
     // Verlassen der Seite mit ungespeichertem Text: der Browser fragt nach. Der Entwurf
     // liegt ohnehin im Speicher des Browsers und kommt beim nächsten Öffnen zurück.
@@ -803,6 +874,7 @@ pub fn Codeansicht(
                         .node_ref(e.gast)
                         .on(Custom::new("wn-bereit"), move |_: web_sys::Event| e.lade(false))
                         .on(Custom::new("wn-pause"), move |ev: web_sys::Event| e.setze(detail(&ev)))
+                        .on(Custom::new("wn-umbenennen"), move |ev: web_sys::Event| e.umbenennen(detail(&ev), 0))
                         .on(Custom::new("wn-marke"), move |ev: web_sys::Event| {
                             if let (Some(w), Ok(z)) = (e.werkstand, detail(&ev).parse::<usize>()) {
                                 w.marke.set(Some(z));

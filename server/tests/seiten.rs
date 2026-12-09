@@ -90,12 +90,12 @@ async fn modellliste_und_arbeitsseite() {
 
     let (status, text) = hole(app.clone(), "/modell/messgeraet").await;
     assert_eq!(status, StatusCode::OK);
-    // Die Fragen-Werkbank: Kopf mit den Ergebnissen, Frage links, Werkzeuge rechts, das
-    // Bild der Frage als Reiter der Mitte.
+    // Die Fragen-Werkbank: Kopf mit den Ergebnissen, Frage links, Werkzeuge rechts, die
+    // Ebene (seit PR 90 statt des Bilds der Frage) als Reiter der Mitte.
     for teil in [
         "class=\"ergebniskopf\"",
         "data-werkzeug=\"einfluss\"",
-        "Bild der Frage",
+        "data-ansicht=\"ebene\"",
     ] {
         assert!(text.contains(teil), "{teil} fehlt");
     }
@@ -138,10 +138,9 @@ async fn teile_in_uebersicht_und_antwort() {
     for teil in ["Größen von s1 suchen", "Größen von s2 suchen"] {
         assert!(uebersicht.contains(teil), "{teil} fehlt");
     }
-    // Blockbild: zugeklappt zwei Kästen, mit offen=s1 ein Rahmen.
-    assert!(text.contains("Teil s1 aufklappen") && text.contains("Teil s2 aufklappen"));
-    let (_, auf) = hole(app, &format!("{KETTE_S2}&offen=s1")).await;
-    assert!(auf.contains("Teil s1 zuklappen") && auf.contains("Teil s2 aufklappen"));
+    // Das Blockbild mit seinen Kästen ist seit PR 90 der Ebene gewichen, die der Browser
+    // zeichnet; im HTML steht ihr Reiter.
+    assert!(text.contains("data-ansicht=\"ebene\""));
 }
 
 /// Fall 2 mit Vorzeichen: `AP2_Stufe1` mit z2 = 70 und m = 0.00275, gesucht `xs` und `x2`.
