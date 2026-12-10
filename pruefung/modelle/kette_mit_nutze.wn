@@ -16,4 +16,4 @@ teil s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_ma
 block Drehzahl 1-2: n2 = s1.n/s1.u
 
 # Stufe 1 mit den Werten von AP2_Stufe1 aus getriebestufe_gerade.wn
-punkt AP2_Stufe1: s1.T = 205.0593, s1.n = 25, s1.z1 = 21, s1.z2 = 60, s1.m = 0.003, s1.a = 0.125, s1.bw = 0.035, alpha = 0.3490658503988659, KA = 1.1, s1.KHb = 1.7, s1.fK = 290.58, ZE = 0.1898, sigHzul = 1200, x_max = 1.5
+punkt AP2_Stufe1: s1.T = 205.0593[N*m], s1.n = 25[1/s], s1.z1 = 21, s1.z2 = 60, s1.m = 0.003[m], s1.a = 0.125[m], s1.bw = 0.035[m], alpha = 0.3490658503988659, KA = 1.1, s1.KHb = 1.7, s1.fK = 290.58[s/m], ZE = 0.1898[1000*MPa^0.5], sigHzul = 1200[MPa], x_max = 1.5

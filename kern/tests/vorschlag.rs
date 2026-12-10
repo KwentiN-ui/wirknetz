@@ -211,7 +211,7 @@ fn punkt_und_werte() {
     assert_eq!(am_ende(KRAN, "punkt P: Q = ").ort, Vorschlagsort::Nichts);
 
     // Ort 10: der nächste Eintrag nennt nur, was der Punkt noch nicht setzt.
-    let v = am_ende(KRAN, "punkt P: Werkstoff = S235, Q = 1e4, ");
+    let v = am_ende(KRAN, "punkt P: Werkstoff = S235, Q = 1e4[kg], ");
     assert_eq!(v.ort, Vorschlagsort::Punkt);
     assert!(!texte(&v).contains(&"Werkstoff"));
     assert!(!texte(&v).contains(&"Q"));

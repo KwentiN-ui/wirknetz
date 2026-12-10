@@ -16,7 +16,7 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\nauswahl W: S235, S355\n\nblock Spannung: sig = F/A\n\npunkt Entwurf: F = 50e1, A = 10, W = S235  # erster\npunkt Grenze: F = 2000\n";
+const MODELL: &str = "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\nauswahl W: S235, S355\n\nblock Spannung: sig = F/A\n\npunkt Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npunkt Grenze: F = 2000[N]\n";
 
 #[derive(Clone, Default)]
 struct Speicher(std::sync::Arc<std::sync::Mutex<String>>);
@@ -114,7 +114,7 @@ fn zelle_aendern_aendert_nur_ihr_paar() {
         matches!(erg, Befehlsergebnis::Gespeichert { .. }),
         "{erg:?}"
     );
-    assert!(text(&ord).contains("punkt Entwurf: F = 50e1, A = 12.5, W = S355  # erster"));
+    assert!(text(&ord).contains("punkt Entwurf: F = 50e1[N], A = 12.5[mm^2], W = S355  # erster"));
     let erg = befehl(
         &ord,
         Befehl::PunktWerte {
@@ -145,7 +145,7 @@ fn als_punkt_speichern_legt_an_und_ueberschreibt() {
         befehl(&ord, anlegen("Entwurf", false)),
         Befehlsergebnis::Gespeichert { .. }
     ));
-    assert!(text(&ord).contains("punkt Entwurf2: F = 300, sig = 30, W = S355"));
+    assert!(text(&ord).contains("punkt Entwurf2: F = 300[N], sig = 30[MPa], W = S355"));
     // Mit Ersetzen: an Ort und Stelle, genau diese Werte.
     assert!(matches!(
         befehl(&ord, anlegen("Grenze", true)),
@@ -153,7 +153,7 @@ fn als_punkt_speichern_legt_an_und_ueberschreibt() {
     ));
     let t = text(&ord);
     assert!(
-        t.contains("punkt Grenze: F = 300, sig = 30, W = S355"),
+        t.contains("punkt Grenze: F = 300[N], sig = 30[MPa], W = S355"),
         "{t}"
     );
     assert!(t.find("punkt Grenze").unwrap() < t.find("punkt Entwurf2").unwrap());
@@ -190,7 +190,7 @@ fn ordner_mit(text: &str) -> Ordner {
 #[test]
 fn folge_und_widerspruch_im_gitter() {
     let ord = ordner_mit(
-        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npunkt Passt: F = 500, A = 10, sig = 50\npunkt Falsch: F = 500, A = 10, sig = 60\n",
+        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npunkt Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]\npunkt Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]\n",
     );
     let g = gitter(&ord);
     let sig = g.zeilen.iter().find(|z| z.art.name() == "sig").unwrap();
@@ -208,7 +208,7 @@ fn folge_und_widerspruch_im_gitter() {
 #[test]
 fn einstieg_schlaegt_fragen_vor() {
     let ord = ordner_mit(
-        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npunkt Entwurf: F = 500, A = 10, sig_zul = 100\n",
+        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npunkt Entwurf: F = 500[N], A = 10[mm^2], sig_zul = 100[MPa]\n",
     );
     let e = ord
         .bestand()
@@ -257,7 +257,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
 }
 
-const KATALOG: &str = "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse d [mm] \"Durchmesser\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\nkatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nauswahl Farbe: rot, blau\n\npunkt Entwurf: F = 500, Gewinde = M8, Farbe = rot\n";
+const KATALOG: &str = "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse d [mm] \"Durchmesser\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\nkatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nauswahl Farbe: rot, blau\n\npunkt Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
 
 fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
     ord.befehl(&BefehlAnfrage {

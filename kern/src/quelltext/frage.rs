@@ -3,9 +3,57 @@
 use super::{
     Aenderungsfehler, Elementart, Platz, Quelltext, Stueck, Stueckart, gliedere, rohzeilen,
 };
+use crate::ausdruck::gefaltet;
 use crate::frage::Frageentwurf;
+use crate::lesen::lies_groesse_teile;
+use crate::wertangabe;
 
 impl Quelltext {
+    /// Die Einheit der Größe `name` für die Frage `entwurf`: eine Größe der Datei (auch als
+    /// Pfad `s1.n`) oder eine Zusatzgröße der Frage. `None`, wenn es keine solche gibt.
+    fn einheit_in_frage(&self, entwurf: &Frageentwurf, name: &str) -> Option<String> {
+        let gefaltet_name = gefaltet(name.trim());
+        let zusatz = entwurf.zusatzgroessen.iter().find_map(|z| {
+            let (g, _) = lies_groesse_teile(z.trim()).ok()?;
+            (gefaltet(g.name()) == gefaltet_name).then(|| g.einheit().to_owned())
+        });
+        zusatz.or_else(|| Some(self.loese(None, name)?.groesse()?.einheit().to_owned()))
+    }
+
+    /// Der Entwurf mit der Einheit der Größe an jedem Wert, der eine braucht und keine
+    /// trägt ([`crate::wertangabe`]): `bekannt`, `bereich`, `optimiere`, `lastfall`.
+    fn frage_mit_einheiten(&self, entwurf: &Frageentwurf) -> Frageentwurf {
+        let einheit = |name: &str| self.einheit_in_frage(entwurf, name);
+        let wert = |(name, w): &(String, String)| {
+            let w = einheit(name).map_or_else(|| w.clone(), |e| wertangabe::mit_einheit(w, &e));
+            (name.clone(), w)
+        };
+        let spanne = |(name, bereich): &(String, Option<(String, String)>)| {
+            let bereich = bereich.as_ref().map(|(von, bis)| {
+                match (
+                    einheit(name),
+                    wertangabe::teile(von).1,
+                    wertangabe::teile(bis).1,
+                ) {
+                    (Some(e), None, None) => (von.clone(), wertangabe::mit_einheit(bis, &e)),
+                    _ => (von.clone(), bis.clone()),
+                }
+            });
+            (name.clone(), bereich)
+        };
+        Frageentwurf {
+            bekannt: entwurf.bekannt.iter().map(wert).collect(),
+            bereiche: entwurf.bereiche.iter().map(spanne).collect(),
+            optimiert: entwurf.optimiert.iter().map(spanne).collect(),
+            lastfaelle: entwurf
+                .lastfaelle
+                .iter()
+                .map(|(name, werte)| (name.clone(), werte.iter().map(wert).collect()))
+                .collect(),
+            ..entwurf.clone()
+        }
+    }
+
     /// Schreibt eine Frage als Abschnitt `frage` in den Text und gibt ihren Platz. Gibt es
     /// eine Frage dieses Namens, wird ihr Abschnitt ersetzt; Kommentare über ihrer
     /// Kopfzeile bleiben, Kommentare im Abschnitt gehen. Eine neue Frage kommt hinter die
@@ -39,6 +87,7 @@ impl Quelltext {
             "" => "\n",
             ende => ende,
         };
+        let entwurf = &self.frage_mit_einheiten(entwurf);
         let roh = Self::lies(&entwurf.text(zeilenende));
         let text = roh.formatiert_bei(&[]).text;
         let stuecke = gliedere(&rohzeilen(&text), None);

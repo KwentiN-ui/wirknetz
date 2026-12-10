@@ -57,10 +57,10 @@ block Querschnitt:       A = pi*d^2/4
 block Spannung:          sig = F/A
 block Nachweis Spannung: sig <= sig_zul
 
-punkt Beispiel: F = 1000, d = 0.01, sig_zul = 200e6
+punkt Beispiel: F = 1000[N], d = 10[mm], sig_zul = 200[MPa]
 
 frage Auslegung "Durchmesser für die Last bei gewählter Spannung"
-    bekannt   F = 1000, sig = 150e6, sig_zul = 200e6
+    bekannt   F = 1000[N], sig = 150[MPa], sig_zul = 200[MPa]
     gesucht   d
     nachweise Nachweis Spannung
     start     Beispiel

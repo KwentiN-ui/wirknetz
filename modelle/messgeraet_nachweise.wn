@@ -39,25 +39,26 @@ groesse b_min    [m]                          "Mindestbreite des Rückens"
 block Spannungsnachweis: eps*E <= sig_zul
 block Mindestbreite:     b_min <= b
 
-punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850, sig_zul = 250e6, b_min = 0.030
+punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], sig_zul = 250e6[Pa], b_min = 0.030[m]
 
 # Gespeicherte Fragen: nachrechnen, auslegen und im Betrieb rückwärts rechnen.
 frage Analyse "Dehnung, Nichtlinearität und Masse des Geräts nachrechnen"
-    bekannt S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850
+    bekannt S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa]
+    bekannt rho = 7850[kg/m^3]
     gesucht eps, N, m
     start   Bezug
 ende
 
 frage Auslegung "Rücken für Seilkraft, Dehnung und Nichtlinearität auslegen"
-    bekannt   S = 50e3, L = 0.2, c = 0.01, E = 210e9, rho = 7850, eps = 1e-3, N = 0.05, sig_zul = 250e6
-    bekannt   b_min = 0.030
+    bekannt   S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], eps = 1e-3, N = 0.05
+    bekannt   sig_zul = 250e6[Pa], b_min = 0.030[m]
     gesucht   b, h, m
     nachweise Spannungsnachweis, Mindestbreite
     start     Bezug
 ende
 
 frage Betrieb "Seilkraft aus der gemessenen Dehnung"
-    bekannt L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, eps = 0.8e-3
+    bekannt L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], eps = 0.8e-3
     gesucht S
     start   Bezug
 ende
@@ -65,7 +66,8 @@ ende
 # Unschärfe: E-Modul und zulässige Spannung streuen. Das Band der Anzeige eps folgt dem
 # E-Modul; der Spannungsnachweis hält am Wert, aber nicht im ganzen Band.
 frage Toleranz "Anzeige und Spannungsnachweis mit streuendem Werkstoff"
-    bekannt   S = 56e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, sig_zul = 250e6
+    bekannt   S = 56e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa]
+    bekannt   sig_zul = 250e6[Pa]
     gesucht   eps
     nachweise Spannungsnachweis
     start     Bezug

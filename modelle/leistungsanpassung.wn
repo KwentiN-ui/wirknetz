@@ -12,11 +12,11 @@ groesse P_zul  [W]                       "Zulässige Verlustleistung der Last"
 block Leistung:   P = U^2*R_L/(R_L + R_i)^2
 block Erwaermung: P <= P_zul
 
-punkt Netzteil: U = 12, R_i = 8, R_L = 50, P_zul = 4
+punkt Netzteil: U = 12[V], R_i = 8[Ohm], R_L = 50[Ohm], P_zul = 4[W]
 
 frage Lastbereich "Größte Leistung über alle Lastwiderstände"
-    bekannt   U = 12, R_i = 8, P_zul = 4
-    bereich   R_L = 2..50
+    bekannt   U = 12[V], R_i = 8[Ohm], P_zul = 4[W]
+    bereich   R_L = 2..50[Ohm]
     gesucht   P
     nachweise Erwaermung
     start     Netzteil

@@ -300,7 +300,7 @@ const FOLGEN = [
     if (!fs.existsSync(datei('klein_neu.wn'))) throw new Error('Datei nicht angelegt');
     await p.evaluate(() => document.querySelector('[data-wn-editor]').wnEditor.focus());
     const antwort = p.waitForResponse(r => r.url().includes('text_setzen'));
-    await p.keyboard.type('groesse a [m] "Länge"\ngroesse b [m] "Doppelte Länge"\nblock Doppelt: b = 2*a\npunkt P: a = 3\n');
+    await p.keyboard.type('groesse a [m] "Länge"\ngroesse b [m] "Doppelte Länge"\nblock Doppelt: b = 2*a\npunkt P: a = 3[m]\n');
     await antwort;
     await warteSpeicher(p, /^gespeichert$/);
     await p.waitForTimeout(300);

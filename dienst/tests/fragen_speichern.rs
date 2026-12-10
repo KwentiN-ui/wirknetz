@@ -24,10 +24,10 @@ groesse sig_zul [MPa] \"zulässig\"
 block Spannung: sig = F/A
 block Halt: sig <= sig_zul
 
-punkt Entwurf: F = 500, A = 10
+punkt Entwurf: F = 500[N], A = 10[mm^2]
 
 frage Alt \"kaputt\"
-    bekannt Fx = 3, A = 2
+    bekannt Fx = 3[N], A = 2[mm^2]
     gesucht sig
 ende
 ";

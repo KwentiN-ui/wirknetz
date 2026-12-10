@@ -51,13 +51,14 @@ use crate::bild::{Hinweis, Hinweisursache};
 use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
 use crate::kasten::{Kastengroesse, Kastenstelle};
 use crate::lesen::{
-    Abbruch, An, Blockart, Fallzeile, LeseUrsache, Roh, Sammler, Zeile, erstes_wort,
-    ist_stuetzpunkt, lies_groesse_teile, normalform, roh,
+    Abbruch, An, Blockart, Fallzeile, LeseUrsache, Roh, Sammler, Zeile, einheiten_fehlen,
+    erstes_wort, ist_stuetzpunkt, lies_groesse_teile, normalform, roh,
 };
 use crate::modell::{Groesse, Inhalt, Modell, pruefe_groessenname};
 use crate::rechnen::Belegung;
 use crate::struktur::{Frage, GepruefteFrage};
 use crate::textstelle::{Fundort, Spanne, Stelle};
+use crate::wertangabe::{self, Wertfehler};
 use crate::zeilenname::{self, geschrieben, ohne_anfuehrungszeichen, teile_einmal};
 use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock, Zusatzgroessen};
 use crate::{Zielrichtung, formatieren::EINRUECKUNG};
@@ -905,14 +906,6 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
     })
 }
 
-/// Der Suchbereich `von..bis` einer optimierten Größe.
-fn lies_suchbereich(text: &str) -> Option<Suchbereich> {
-    let (von, bis) = text.split_once("..")?;
-    let von = lies_zahl(von.trim()).ok()?;
-    let bis = lies_zahl(bis.trim()).ok()?;
-    Suchbereich::neu(von, bis).ok()
-}
-
 /// Name und Beschreibung aus dem Rest der Kopfzeile `frage Name "Beschreibung"`.
 pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
     let rest = rest.trim_start();
@@ -1053,20 +1046,69 @@ impl Bau<'_, '_, '_, '_> {
         gefunden
     }
 
-    /// Größe und Zahl eines Paars `Größe = Wert`. Ein Wert, der keine Zahl ist, ist ein
+    /// Die Größe zur Kennung, aus dem Modell oder den Zusatzgrößen der Frage.
+    fn groesse_zu(&self, id: GroesseId) -> Option<Groesse> {
+        self.modell
+            .groesse(id)
+            .or_else(|| self.zusatzgroessen.groesse(id))
+            .cloned()
+    }
+
+    /// Meldet einen Fehler der Einheit am Wert `stueck` der Größe `name`. Ein Fehler, der
+    /// nicht an der Einheit liegt, wird zu `sonst`.
+    fn melde_wertfehler<'x>(
+        &mut self,
+        name: &'x str,
+        stueck: &'x str,
+        fehler: Wertfehler,
+        sonst: Roh<'x>,
+    ) -> Result<(), Abbruch> {
+        let roh_fehler = match fehler {
+            Wertfehler::EinheitFehlt { groesse: einheit } => {
+                einheiten_fehlen(stueck, &[(name, einheit, stueck)]).unwrap_or(sonst)
+            }
+            Wertfehler::KeineZahl { .. } => sonst,
+            fehler => roh(
+                stueck,
+                LeseUrsache::Wert {
+                    groesse: name.to_owned(),
+                    fehler: Box::new(fehler),
+                },
+            ),
+        };
+        self.sammler.melde(roh_fehler)
+    }
+
+    /// Größe und Zahl eines Paars `Größe = Wert`, die Zahl in der Einheit der Größe. Ein
+    /// Wert, der keine Zahl ist oder dessen Einheit fehlt oder nicht passt, ist ein
     /// Lesefehler.
     fn wertpaar(&mut self, paar: &Paar<'_>) -> Result<Option<(GroesseId, f64)>, Abbruch> {
-        let Ok(wert) = lies_zahl(paar.wert) else {
-            self.sammler.melde(roh(
+        let keine_zahl = || {
+            roh(
                 paar.wert,
                 FragenFehler::KeineZahl {
                     groesse: paar.name.to_owned(),
                     text: paar.wert.to_owned(),
                 },
-            ))?;
+            )
+        };
+        let Some(id) = self.groesse(paar.name) else {
+            // Den Wert trotzdem lesen: Eine falsche Zahl ist auch dann ein Fehler.
+            if lies_zahl(wertangabe::teile(paar.wert).0).is_err() {
+                self.sammler.melde(keine_zahl())?;
+            }
             return Ok(None);
         };
-        Ok(self.groesse(paar.name).map(|g| (g, wert)))
+        let Some(groesse) = self.groesse_zu(id) else {
+            return Ok(None);
+        };
+        match wertangabe::lies_wert(paar.wert, &groesse) {
+            Ok(wert) => Ok(Some((id, wert))),
+            Err(fehler) => {
+                self.melde_wertfehler(paar.name, paar.wert, fehler, keine_zahl())?;
+                Ok(None)
+            }
+        }
     }
 
     fn zusatzgroesse(&mut self, zeile: &Zeile<'_>) -> Result<(), Abbruch> {
@@ -1331,21 +1373,23 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         self.sammler.melde(unlesbar())?;
                         continue;
                     }
-                    let spanne = match frei.bereich {
-                        None => None,
-                        Some(text) => {
-                            let gelesen = text.split_once("..").and_then(|(von, bis)| {
-                                Some((lies_zahl(von.trim()).ok()?, lies_zahl(bis.trim()).ok()?))
-                            });
-                            let Some(spanne) = gelesen.filter(|(von, bis)| von <= bis) else {
-                                self.sammler.melde(unlesbar())?;
-                                continue;
-                            };
-                            Some(spanne)
-                        }
-                    };
                     let Some(groesse) = self.groesse(frei.name) else {
                         continue;
+                    };
+                    let spanne = match (frei.bereich, self.groesse_zu(groesse)) {
+                        (None, _) => None,
+                        (Some(_), None) => continue,
+                        (Some(text), Some(g)) => match wertangabe::lies_spanne(text, &g) {
+                            Some(Ok(spanne)) if spanne.0 <= spanne.1 => Some(spanne),
+                            Some(Err(fehler)) => {
+                                self.melde_wertfehler(frei.name, text, fehler, unlesbar())?;
+                                continue;
+                            }
+                            Some(Ok(_)) | None => {
+                                self.sammler.melde(unlesbar())?;
+                                continue;
+                            }
+                        },
                     };
                     if a.bereiche.iter().any(|(k, _)| k.groesse() == groesse) {
                         self.hindert(
@@ -1398,23 +1442,37 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     a.erste_optimiere = Some(zeile.wort);
                 }
                 for frei in freie {
-                    let suchbereich = match frei.bereich {
-                        None => None,
-                        Some(text) => {
-                            let Some(bereich) = lies_suchbereich(text) else {
-                                self.sammler.melde(roh(
-                                    frei.ganz,
-                                    FragenFehler::SuchbereichUnlesbar {
-                                        text: frei.ganz.to_owned(),
-                                    },
-                                ))?;
-                                continue;
-                            };
-                            Some(bereich)
-                        }
+                    let unlesbar = || {
+                        roh(
+                            frei.ganz,
+                            FragenFehler::SuchbereichUnlesbar {
+                                text: frei.ganz.to_owned(),
+                            },
+                        )
                     };
                     let Some(groesse) = self.groesse(frei.name) else {
                         continue;
+                    };
+                    let suchbereich = match (frei.bereich, self.groesse_zu(groesse)) {
+                        (None, _) => None,
+                        (Some(_), None) => continue,
+                        (Some(text), Some(g)) => match wertangabe::lies_spanne(text, &g) {
+                            Some(Ok((von, bis))) => {
+                                let Ok(bereich) = Suchbereich::neu(von, bis) else {
+                                    self.sammler.melde(unlesbar())?;
+                                    continue;
+                                };
+                                Some(bereich)
+                            }
+                            Some(Err(fehler)) => {
+                                self.melde_wertfehler(frei.name, text, fehler, unlesbar())?;
+                                continue;
+                            }
+                            None => {
+                                self.sammler.melde(unlesbar())?;
+                                continue;
+                            }
+                        },
                     };
                     if a.variiert.iter().any(|(v, _)| v.groesse == groesse) {
                         self.hindert(
@@ -1911,6 +1969,70 @@ fn haenge_liste(
 }
 
 impl Frageentwurf {
+    /// Derselbe Entwurf mit jedem Wert als bloße Zahl in der Einheit seiner Größe
+    /// ([`crate::wertangabe`]): `20[kN]` bei `S [N]` wird `20000`. Für die Oberfläche, die
+    /// Werte in der Einheit der Größe zeigt. Ein Wert, der sich nicht lesen lässt (oder
+    /// eine Größe, die es nicht gibt), bleibt, wie er ist.
+    #[must_use]
+    pub fn in_zahlen(&self, modell: &Modell) -> Self {
+        let zusatz: Vec<Groesse> = self
+            .zusatzgroessen
+            .iter()
+            .filter_map(|z| Some(lies_groesse_teile(z.trim()).ok()?.0))
+            .collect();
+        let groesse = |name: &str| -> Option<Groesse> {
+            let name = name.trim();
+            modell
+                .groesse_id(name)
+                .and_then(|id| modell.groesse(id))
+                .or_else(|| zusatz.iter().find(|g| gefaltet(g.name()) == gefaltet(name)))
+                .cloned()
+        };
+        // In der Einheit der Größe bleibt die Zahl, wie sie dasteht (`2.5e2[N]` wird
+        // `2.5e2`); sonst die umgerechnete.
+        let zahl_in = |g: &Groesse, w: &str| -> Option<String> {
+            let x = wertangabe::lies_wert(w, g).ok()?;
+            Some(match wertangabe::teile(w) {
+                (z, Some(e)) if e == g.einheit().trim() => z.to_owned(),
+                (z, None) => z.to_owned(),
+                _ => x.to_string(),
+            })
+        };
+        let zahl = |name: &str, w: &str| -> String {
+            groesse(name)
+                .and_then(|g| zahl_in(&g, w))
+                .unwrap_or_else(|| w.to_owned())
+        };
+        let wert = |(name, w): &(String, String)| (name.clone(), zahl(name, w));
+        let spanne = |(name, bereich): &(String, Option<(String, String)>)| {
+            let neu = bereich.as_ref().map(|(von, bis)| {
+                let gelesen = groesse(name).and_then(|g| {
+                    wertangabe::lies_spanne(&format!("{von}..{bis}"), &g)?.ok()?;
+                    // Eine Einheit nur am Ende gilt für beide Enden.
+                    let gemeinsam = wertangabe::teile(bis).1.or(wertangabe::teile(von).1);
+                    let ende = |w: &str| match (wertangabe::teile(w).1, gemeinsam) {
+                        (None, Some(e)) => zahl_in(&g, &format!("{w}[{e}]")),
+                        _ => zahl_in(&g, w),
+                    };
+                    Some((ende(von)?, ende(bis)?))
+                });
+                gelesen.unwrap_or_else(|| (von.clone(), bis.clone()))
+            });
+            (name.clone(), neu)
+        };
+        Self {
+            bekannt: self.bekannt.iter().map(wert).collect(),
+            bereiche: self.bereiche.iter().map(spanne).collect(),
+            optimiert: self.optimiert.iter().map(spanne).collect(),
+            lastfaelle: self
+                .lastfaelle
+                .iter()
+                .map(|(name, werte)| (name.clone(), werte.iter().map(wert).collect()))
+                .collect(),
+            ..self.clone()
+        }
+    }
+
     /// Alle Texte des Entwurfs, die in einer Zeile stehen müssen.
     pub(crate) fn einzeilige(&self) -> Vec<&str> {
         fn paare(liste: &[(String, String)]) -> impl Iterator<Item = &str> {

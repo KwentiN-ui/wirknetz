@@ -35,7 +35,7 @@ katalog Gewinde: d, A_s
   M12: 12, 84.3
   M8: 8, 36.6
 
-punkt Entwurf: Gewinde = M10, F = 20000, R_p = 640
+punkt Entwurf: Gewinde = M10, F = 20000[N], R_p = 640[MPa]
 `;
 if (process.argv[5] === 'anlegen') {
   fs.writeFileSync(path.join(ordner, 'schraube6.wn'), SCHRAUBE);

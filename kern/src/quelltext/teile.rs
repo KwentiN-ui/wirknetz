@@ -219,7 +219,7 @@ pub(super) struct Fund {
 impl Fund {
     /// Die Größe, aus ihrer Zeile gelesen; `None` für eine Auswahl, einen Katalog, ein
     /// Teil oder eine unlesbare Zeile.
-    fn groesse(&self) -> Option<Groesse> {
+    pub(super) fn groesse(&self) -> Option<Groesse> {
         if self.art != Elementart::Groesse {
             return None;
         }

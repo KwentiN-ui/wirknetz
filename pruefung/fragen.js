@@ -132,7 +132,7 @@ const kopf = async p => {
   await p.locator('[data-frage-hindernisse]').waitFor({ timeout: 10000 });
   await bild(p, 'hindernis');
   await p.locator('[data-frage-korrektur=L]').click();
-  await warte(() => /frage Betrieb[^\n]*\n    bekannt L = 0.2/.test(lies()), 'Vorschlag nicht angewandt');
+  await warte(() => /frage Betrieb[^\n]*\n    bekannt L = 0.2/.test(lies())[m], 'Vorschlag nicht angewandt');
   await p.locator('[data-frage-hindernisse]').waitFor({ state: 'detached', timeout: 10000 });
 
   schritt = 'C10 Unbekannter Name ohne Vorschlag: aus der Frage nehmen, speichern';

@@ -357,6 +357,14 @@ pub enum Aenderungsfehler {
         /// Der Wert, wie er übergeben wurde.
         wert: String,
     },
+    /// Die Einheit am Wert einer Größe ist unlesbar oder passt nicht zu ihr
+    /// ([`crate::wertangabe`]).
+    Werteinheit {
+        /// Die Größe.
+        groesse: String,
+        /// Was nicht stimmt.
+        fehler: Box<crate::wertangabe::Wertfehler>,
+    },
     /// Die Auswahl hat keine Zeile dieses Namens.
     KeineZeile {
         /// Die Auswahl.
@@ -524,6 +532,9 @@ impl fmt::Display for Aenderungsfehler {
             } => write!(f, "\"{name}\" ist eine Größe; ein Punkt gibt ihr eine Zahl"),
             Self::KeineZahl { groesse, wert } => {
                 write!(f, "\"{wert}\" ist keine Zahl für \"{groesse}\"")
+            }
+            Self::Werteinheit { groesse, fehler } => {
+                write!(f, "Wert von \"{groesse}\": {fehler}")
             }
             Self::KeineZeile { auswahl, zeile } => {
                 write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")

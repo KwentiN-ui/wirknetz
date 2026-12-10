@@ -409,8 +409,16 @@ impl Bestand {
                     ohne_wert.push((id, frage.bereich(&eintrag.groesse)));
                 }
                 Rolle::Bekannt(text) => {
-                    let wert = lies_zahl(&protokoll::dezimalpunkt(text))
-                        .map_err(|f| unlesbar(modell, eintrag, text, &f))?;
+                    // Eine Einheit darf dabeistehen (`20 cm`): Die Oberfläche rechnet schon
+                    // beim Tippen, bevor sie selbst umrechnet.
+                    let eingabe = protokoll::dezimalpunkt(text);
+                    let wert = match modell.groesse(id).or_else(|| zusatzgroessen.groesse(id)) {
+                        Some(g) => wirknetz_kern::wertangabe::lies_eingabe(&eingabe, g)
+                            .map_err(|f| unlesbar(modell, eintrag, text, &f))?,
+                        None => {
+                            lies_zahl(&eingabe).map_err(|f| unlesbar(modell, eintrag, text, &f))?
+                        }
+                    };
                     bekannt.push(id);
                     werte.setze(id, wert);
                 }

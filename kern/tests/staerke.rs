@@ -123,7 +123,9 @@ fn getriebe_mit_staerke(block: &str, ersatz: &Ersatz) -> String {
         } else if zeile.starts_with("punkt AP2_Stufe1:") {
             let _ = write!(text, "{zeile}");
             for n in ["u", "d1", "Ft", "v", "KV", "ZH", "Zeps", "sigH1"] {
-                let _ = write!(text, ", {n} = {}", wert(n));
+                let einheit = modell.groesse(id(&modell, n)).unwrap().einheit();
+                let w = wirknetz_kern::wertangabe::mit_einheit(&wert(n).to_string(), einheit);
+                let _ = write!(text, ", {n} = {w}");
             }
             text.push('\n');
         } else {

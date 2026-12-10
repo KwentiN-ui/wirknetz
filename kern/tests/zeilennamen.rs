@@ -52,10 +52,10 @@ stufen Zuschlag: fz ueber P_r je Lager
     je:       "6204", "6205", L6206
     bis 1000: 1,      1.1,    1.2
     sonst:    2,      2.1,    2.2
-punkt Entwurf: P_r = 2000, Lager = "6204", Klasse = "8.8", Gewinde = "M10x1,5", Profil = "IPE 200"
+punkt Entwurf: P_r = 2000[N], Lager = "6204", Klasse = "8.8", Gewinde = "M10x1,5", Profil = "IPE 200"
 
 frage Leben
-    bekannt P_r = 2000
+    bekannt P_r = 2000[N]
     gesucht L10
     wahl    Lager = "6205"
 ende
@@ -328,7 +328,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     assert!(text.contains("    \"M10x1,5\": 10, 1.25\n"), "{text}");
     assert!(
         text.contains(
-            "punkt Entwurf: P_r = 2000, Lager = \"6304 2RS\", Klasse = \"8.8\", Gewinde = M16, Profil = \"IPE 200\""
+            "punkt Entwurf: P_r = 2000[N], Lager = \"6304 2RS\", Klasse = \"8.8\", Gewinde = M16, Profil = \"IPE 200\""
         ),
         "{text}"
     );
@@ -380,7 +380,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
         "{text}"
     );
     assert!(
-        text.contains("punkt Zweiter: P_r = 1500, Passfeder = \"A 8x7x32\", Toleranz = frei"),
+        text.contains("punkt Zweiter: P_r = 1500[N], Passfeder = \"A 8x7x32\", Toleranz = frei"),
         "{text}"
     );
     let m = modell(&q);
@@ -449,7 +449,7 @@ fn zeile_umbenennen_wechselt_die_schreibweise() {
         "    \"6204\":",
         "je:       \"6204\",",
         "wenn Lager ist \"6204\":",
-        "P_r = 2000, Lager = \"6204\",",
+        "P_r = 2000[N], Lager = \"6204\",",
         "wahl    Lager = \"6204\"",
     ] {
         assert!(neu.contains(stelle), "{stelle}\n{neu}");
@@ -588,10 +588,10 @@ stufen Zuschlag: fz ueber P_r je Lager
     je: {name}, L2
     bis 1000: 1, 1.1
     sonst: 2, 2.1
-punkt Entwurf: P_r = 2000, Lager = {name}, Art = {name} # Punkt
+punkt Entwurf: P_r = 2000[N], Lager = {name}, Art = {name} # Punkt
 
 frage Leben
-    bekannt P_r = 2000
+    bekannt P_r = 2000[N]
     gesucht L10
     wahl Lager = {name}, Art = {name}
 ende
@@ -860,10 +860,10 @@ stufen Z: fz ueber P je Lager
     bis 1: 1, 2
     sonst: 2, 3
 punkt E: Lager = "6204", P = 3
-punkt F: Lager = 6205, P = 3
+punkt F: Lager = 6205, P = 3[N]
 
 frage Mit
-    bekannt P = 1
+    bekannt P = 1[N]
     gesucht fz
     wahl Lager = "6204"
 ende
@@ -904,8 +904,8 @@ fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
                 stufen Zuschlag: fz ueber P_r je Lager\n    je: 6204, L5\n    \
                 bis 1000: 1, 1.1\n    sonst: 2, 2.1\n\
                 faelle Streckgrenze:\n    wenn Lager ist 6204: Re = 640\n    sonst: Re = 900\n\
-                punkt P: Lager = 6204, P_r = 5\n\
-                frage Q\n    bekannt P_r = 2000\n    wahl Lager = 6204\n    gesucht fz\nende\n";
+                punkt P: Lager = 6204, P_r = 5[N]\n\
+                frage Q\n    bekannt P_r = 2000[N]\n    wahl Lager = 6204\n    gesucht fz\nende\n";
     let gelesen = lies_modell_alles(text);
     let quelle = BTreeMap::<String, String>::new();
     let v = Verzeichnis::neu("m.wn", text, &quelle);
@@ -948,7 +948,7 @@ fn zweite_art_an_einer_groesse() {
     let text = "groesse p [Pa] unsicher 150e5..170e5 abzudecken \"Betriebsdruck\"\n\
                 groesse q [Pa] \"Folge\"\n\
                 block B: q = 2*p\n\
-                punkt P: p = 160e5\n";
+                punkt P: p = 160e5[Pa]\n";
     let gelesen = lies_modell_alles(text);
     let eigene: Vec<_> = gelesen
         .fehler

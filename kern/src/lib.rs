@@ -42,6 +42,7 @@ pub mod verlauf;
 pub mod verzeichnis;
 pub mod vorschlag;
 pub mod wahl;
+pub mod wertangabe;
 pub mod zeilenname;
 pub mod zusatz;
 
@@ -131,6 +132,7 @@ pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
     Zeilenwirkung,
 };
+pub use wertangabe::Wertfehler;
 pub use zusatz::{
     Blockkennung, Blockname, ZusatzFehler, Zusatzblock, Zusatzgroessen, Zusatzinhalt,
 };

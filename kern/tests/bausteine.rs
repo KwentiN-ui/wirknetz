@@ -420,7 +420,7 @@ fn fall_6_lesefehler_mit_zeile() {
     ));
     assert!(matches!(baustein_fehler(&mit("ende")), (6, B::EndeAllein)));
     assert!(matches!(
-        baustein_fehler("baustein A\ngroesse a [m]\npunkt P: a = 1\nende"),
+        baustein_fehler("baustein A\ngroesse a [m]\npunkt P: a = 1[m]\nende"),
         (3, B::VerbotenImBaustein { wort, .. }) if wort == "punkt"
     ));
     assert!(matches!(

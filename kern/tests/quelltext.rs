@@ -275,7 +275,7 @@ fn umbenennen_in_der_kette() {
     );
     assert!(neu.contains("xmax = x_max"), "{neu}");
     assert!(
-        neu.contains("punkt AP2_Stufe1: erste.T = 205.0593"),
+        neu.contains("punkt AP2_Stufe1: erste.T = 205.0593[N*m]"),
         "{neu}"
     );
     assert!(neu.contains("# Stufe 1 mit den Werten von AP2_Stufe1 aus getriebestufe_gerade.wn"));

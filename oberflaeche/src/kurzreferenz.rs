@@ -21,7 +21,7 @@ block Spannung:          sig = F/A
 block Nachweis Spannung: sig <= sig_zul
 
 # Punkte: benannte Arbeitspunkte, Startwerte und Bezug für Fragen.
-punkt Beispiel: F = 1000, d = 0.01, sig_zul = 200e6
+punkt Beispiel: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
 ";
 
 /// Ein Eintrag der Kurzreferenz: Überschrift, Erklärung und Text zum Einfügen.
@@ -149,7 +149,7 @@ const ABSCHNITTE: &[(&str, &[Eintrag])] = &[
             Eintrag {
                 titel: "Punkt",
                 satz: "Benannter Arbeitspunkt: Startwerte und Bezug für Fragen.",
-                text: "punkt Beispiel: F = 1000, d = 0.01",
+                text: "punkt Beispiel: F = 1000[N], d = 0.01[m]",
             },
             Eintrag {
                 titel: "Datenreihe",

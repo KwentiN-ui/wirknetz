@@ -7,4 +7,4 @@ groesse F    [N]      "Gewichtskraft"
 groesse sig  [Pa]     "Spannung"
 block Last:     F = m*g
 block Spannung: sig = F/A
-punkt Start: m = 2, g = 9.81, A = 0.01
+punkt Start: m = 2[kg], g = 9.81[m/s^2], A = 0.01[m^2]

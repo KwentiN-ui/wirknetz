@@ -216,7 +216,7 @@ fn verstelltes_messgeraet_wird_zur_erwarteten_fassung() {
         "block Widerstandsmoment:    W = b*h^2/6",
         "block Durchbiegung Ruecken: w = P/k",
         "block Auslenkung:           d + w = c",
-        "punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850",
+        "punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3]",
     ] {
         assert!(
             f.text.contains(&format!("\r\n{zeile}\r\n")),

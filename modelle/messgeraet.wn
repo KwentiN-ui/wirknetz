@@ -33,4 +33,4 @@ block Ringverstaerkung:     g = 4*S/(L*k)
 block Nichtlinearitaet:     N = g/(1 + g)
 block Masse Ruecken:        m = rho*b*h*L
 
-punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850
+punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3]

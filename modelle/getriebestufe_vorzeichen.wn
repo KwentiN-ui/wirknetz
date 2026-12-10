@@ -74,4 +74,4 @@ block Verschiebung Rad:    x2 <= x_max
 block Unterschnitt Rad:    x2 >= x_min
 
 # Stufe 1 des Getriebes aus AP2 (i = 60/21, Qualität 10, Stahl auf Stahl, 17CrNiMo6 einsatzgehärtet)
-punkt AP2_Stufe1: T = 205.0593, n = 25, z1 = 21, z2 = 60, m = 0.003, a = 0.125, bw = 0.035, alpha = 0.3490658503988659, KA = 1.1, KHb = 1.7, fK = 290.58, ZE = 0.1898, sigHzul = 1200, x_max = 1.5, x_min = -2
+punkt AP2_Stufe1: T = 205.0593[N*m], n = 25[1/s], z1 = 21, z2 = 60, m = 0.003[m], a = 0.125[m], bw = 0.035[m], alpha = 0.3490658503988659, KA = 1.1, KHb = 1.7, fK = 290.58[s/m], ZE = 0.1898[1000*MPa^0.5], sigHzul = 1200[MPa], x_max = 1.5, x_min = -2

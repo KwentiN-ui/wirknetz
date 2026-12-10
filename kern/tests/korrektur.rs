@@ -242,7 +242,7 @@ fn zeilenanfang_dezimalkomma_und_ende() {
             "groesse neu [m] 0,5..2 \"Neu\"",
             "groesse neu [m] 0.5..2 \"Neu\"",
         ),
-        ("punkt P: Q = 2,5", "punkt P: Q = 2.5"),
+        ("punkt P: Q = 2,5[kg]", "punkt P: Q = 2.5[kg]"),
     ] {
         let text = format!("{KRAN}\n{zeile}\n");
         let liste = korrekturen(&text, &Dateien::new());
@@ -272,11 +272,11 @@ fn zeilenanfang_dezimalkomma_und_ende() {
     let liste = korrekturen(text, &Dateien::new());
     assert_eq!(liste.first().unwrap().1, format!("{text}\nende"));
     // Ohne Einrückung vor der ersten Zeile, die im Baustein nicht stehen darf.
-    let text = "groesse a [m]\nbaustein B\ngroesse x [1]\n\n# Punkt\npunkt P: a = 1\n";
+    let text = "groesse a [m]\nbaustein B\ngroesse x [1]\n\n# Punkt\npunkt P: a = 1[m]\n";
     let liste = korrekturen(text, &Dateien::new());
     assert_eq!(
         liste.first().unwrap().1,
-        "groesse a [m]\nbaustein B\ngroesse x [1]\nende\n\n# Punkt\npunkt P: a = 1\n"
+        "groesse a [m]\nbaustein B\ngroesse x [1]\nende\n\n# Punkt\npunkt P: a = 1[m]\n"
     );
 }
 

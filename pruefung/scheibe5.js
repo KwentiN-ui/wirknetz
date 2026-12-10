@@ -48,7 +48,7 @@ katalog Klasse: R_p, R_m
   K8_8: 640, 800
   K10_9: 900, 1000
 
-punkt Entwurf: Gewinde = M10, Klasse = K8_8, F = 20000
+punkt Entwurf: Gewinde = M10, Klasse = K8_8, F = 20000[N]
 `;
 const SPANNUNG = `groesse F [N] "Kraft"
 groesse A [mm^2] "Fläche"
@@ -56,8 +56,8 @@ groesse sig [MPa] "Spannung"
 
 block Spannung: sig = F/A
 
-punkt Passt: F = 500, A = 10, sig = 50
-punkt Falsch: F = 500, A = 10, sig = 60
+punkt Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]
+punkt Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]
 `;
 if (process.argv[5] === 'anlegen') {
   fs.writeFileSync(path.join(ordner, 'schraube5.wn'), SCHRAUBE);
@@ -274,7 +274,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await p.locator('[data-bau-satz="in-einem-block"]').waitFor({ timeout: 8000 });
 
   schritt = 'M25 Zeilennamen mit Leerzeichen';
-  fs.writeFileSync(path.join(ordner, 'profil5.wn'), 'groesse W [mm^3] "Widerstandsmoment"\ngroesse M [N*mm] "Moment"\ngroesse sig [MPa] "Biegespannung"\n\nblock Biegung: sig = M/W\n\nkatalog Profil: W\n    "IPE 200": 194000\n    "IPE 240": 324000\n\npunkt Entwurf: M = 1e7, Profil = "IPE 200"\n');
+  fs.writeFileSync(path.join(ordner, 'profil5.wn'), 'groesse W [mm^3] "Widerstandsmoment"\ngroesse M [N*mm] "Moment"\ngroesse sig [MPa] "Biegespannung"\n\nblock Biegung: sig = M/W\n\nkatalog Profil: W\n    "IPE 200": 194000\n    "IPE 240": 324000\n\npunkt Entwurf: M = 1e7[N*mm], Profil = "IPE 200"\n');
   await p.waitForTimeout(1500);
   await p.goto(`${basis}/datei/profil5.wn?ansicht=punkte`, { waitUntil: 'networkidle' });
   const wahlZelle = p.locator('select.gitter-wahl').first();

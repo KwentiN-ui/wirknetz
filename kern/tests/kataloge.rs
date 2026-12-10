@@ -273,7 +273,7 @@ fn zeile_entfernen_nimmt_die_wahl_aus_dem_punkt() {
     assert_eq!(alt.len(), 2);
     assert_eq!(alt[0], "    S235: 235e6, 1.0");
     assert_eq!(neue, [alt[1].replace("Werkstoff = S235, ", "")]);
-    assert!(neue[0].starts_with("punkt Beispielkran: Q = 10000.0, L"));
+    assert!(neue[0].starts_with("punkt Beispielkran: Q = 10000.0[kg], L"));
     let [wahl] = verlust.wahlen.as_slice() else {
         panic!("{:?}", verlust.wahlen);
     };
@@ -341,7 +341,7 @@ fn zeile_entfernen_nimmt_die_spalte_aus_der_stufentabelle() {
     // Der Punkt AP2_Stufe1 wählte Q10.
     let orte: Vec<&Wahlort> = verlust.wahlen.iter().map(|w| &w.ort).collect();
     assert_eq!(orte, [&Wahlort::Punkt("AP2_Stufe1".to_owned())]);
-    assert!(neu.contains("punkt AP2_Stufe1: T = 205.0593,"));
+    assert!(neu.contains("punkt AP2_Stufe1: T = 205.0593[N*m],"));
     modell(&q);
     // Die letzte Spalte der Tabelle.
     q.entferne_katalogzeile(None, "Qualitaet", "Q12").unwrap();

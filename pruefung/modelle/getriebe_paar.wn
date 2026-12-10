@@ -81,4 +81,4 @@ ende
 
 teil p: Paar
 
-punkt AP2_Stufe1: p.s1.T = 205.0593, p.s1.n = 25, p.s1.z1 = 21, p.s1.z2 = 60, p.s1.m = 0.003, p.s1.a = 0.125, p.s1.bw = 0.035, p.alpha = 0.3490658503988659, p.KA = 1.1, p.s1.KHb = 1.7, p.s1.fK = 290.58, p.ZE = 0.1898, p.sigHzul = 1200, p.x_max = 1.5
+punkt AP2_Stufe1: p.s1.T = 205.0593[N*m], p.s1.n = 25[1/s], p.s1.z1 = 21, p.s1.z2 = 60, p.s1.m = 0.003[m], p.s1.a = 0.125[m], p.s1.bw = 0.035[m], p.alpha = 0.3490658503988659, p.KA = 1.1, p.s1.KHb = 1.7, p.s1.fK = 290.58[s/m], p.ZE = 0.1898[1000*MPa^0.5], p.sigHzul = 1200[MPa], p.x_max = 1.5

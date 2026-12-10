@@ -262,8 +262,8 @@ fn gesuchte_groesse_im_punkt_ist_folge() {
 fn rollen_ueber_teile_hinweg() {
     // n2 steht außen und folgt aus Größen des Teils s1; s2.v folgt über n2 aus dem Teil s2.
     let text = format!(
-        "{GETRIEBE_KETTE}\npunkt Probe: s1.u = 2.857, n2 = 8.75, s1.d1 = 0.063, s2.v = 1.7, \
-         s2.d1 = 0.06, s1.z1 = 21, s1.z2 = 60, s1.m = 0.003, s1.n = 25, s2.m = 0.004, s2.z1 = 15\n"
+        "{GETRIEBE_KETTE}\npunkt Probe: s1.u = 2.857, n2 = 8.75[1/s], s1.d1 = 0.063[m], s2.v = 1.7[m/s], \
+         s2.d1 = 0.06[m], s1.z1 = 21, s1.z2 = 60, s1.m = 0.003[m], s1.n = 25[1/s], s2.m = 0.004[m], s2.z1 = 15\n"
     );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);

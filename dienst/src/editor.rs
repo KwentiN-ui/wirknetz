@@ -214,7 +214,35 @@ impl Bestand {
                 });
             }
         }
+        // Werte ohne Einheit: alle der Datei auf einmal, damit ein altes Modell mit einem
+        // Griff stimmt.
+        let ohne_einheit: Vec<(wirknetz_kern::textstelle::Stelle, &str)> = eigene
+            .iter()
+            .filter_map(|f| match &f.ursache {
+                wirknetz_kern::LeseUrsache::EinheitenFehlen { ersatz, .. } => {
+                    Some((f.stelle, ersatz.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        let alle_einheiten = (ohne_einheit.len() > 1)
+            .then(|| einheiten_ergaenzt(&anfrage.text, &ohne_einheit))
+            .flatten();
         for f in eigene {
+            if let (Some(ergebnis), wirknetz_kern::LeseUrsache::EinheitenFehlen { .. }) =
+                (&alle_einheiten, &f.ursache)
+            {
+                liste.push(Editorkorrektur {
+                    zeile: f.stelle.zeile,
+                    spalte: f.stelle.spalte,
+                    laenge: f.stelle.laenge,
+                    titel: format!(
+                        "Einheiten in der ganzen Datei ergänzen ({} Stellen)",
+                        ohne_einheit.len()
+                    ),
+                    text: ergebnis.clone(),
+                });
+            }
             for k in verzeichnis
                 .korrekturen(f, &wurzel)
                 .into_iter()
@@ -290,6 +318,7 @@ fn anwenden(
                 | Ersetzungsart::Dezimalpunkt => format!("„{alt}“ durch „{neu}“ ersetzen"),
                 Ersetzungsart::EndeErgaenzen => "Zeile „ende“ ergänzen".to_owned(),
                 Ersetzungsart::Anfuehrungszeichen => format!("„{alt}“ in Anführungszeichen setzen"),
+                Ersetzungsart::Einheit => format!("Einheit ergänzen: „{neu}“"),
             };
             let mut ergebnis = String::with_capacity(text.len() + neu.len());
             ergebnis.push_str(text.get(..von)?);
@@ -377,6 +406,30 @@ fn blockformel(text: &str, zeile: usize) -> Option<String> {
     } else {
         Some(f.to_owned())
     }
+}
+
+/// Der Text mit jedem Ersatz an seiner Stelle, von hinten nach vorn. `None`, wenn eine
+/// Stelle nicht im Text liegt oder zwei sich überschneiden.
+fn einheiten_ergaenzt(
+    text: &str,
+    ersaetze: &[(wirknetz_kern::textstelle::Stelle, &str)],
+) -> Option<String> {
+    let mut bereiche = ersaetze
+        .iter()
+        .map(|(s, neu)| Some((bytes(text, *s)?, *neu)))
+        .collect::<Option<Vec<_>>>()?;
+    bereiche.sort_unstable_by_key(|((von, _), _)| *von);
+    if bereiche.windows(2).any(|w| match w {
+        [((_, bis), _), ((von, _), _)] => von < bis,
+        _ => false,
+    }) {
+        return None;
+    }
+    let mut ergebnis = text.to_owned();
+    for ((von, bis), neu) in bereiche.into_iter().rev() {
+        ergebnis.replace_range(von..bis, neu);
+    }
+    Some(ergebnis)
 }
 
 /// Ersetzt in Zeile `zeile` (ab 1) jedes Komma zwischen zwei Ziffern außerhalb von

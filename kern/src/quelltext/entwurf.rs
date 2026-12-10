@@ -44,6 +44,36 @@ impl Quelltext {
         self.fuege_entwurf_ein_aus(ebene, entwurf, ort, true)
     }
 
+    /// Ein Punkt, dessen Werte die Einheit ihrer Größe tragen, wo sie eine brauchen
+    /// ([`crate::wertangabe`]); `None` für andere Entwürfe. Eine Größe, die es nicht gibt,
+    /// meldet erst das Lesen.
+    fn punkt_mit_einheiten(&self, entwurf: &Entwurf) -> Option<Entwurf> {
+        let Entwurf::Punkt {
+            name,
+            werte,
+            wahlen,
+        } = entwurf
+        else {
+            return None;
+        };
+        let werte = werte
+            .iter()
+            .map(|(groesse, wert)| {
+                // Was sich nicht lesen lässt, meldet das Lesen des neuen Texts.
+                let wert = self
+                    .loese(None, groesse)
+                    .and_then(|fund| super::punkte::geschriebener_wert(groesse, wert, &fund).ok())
+                    .unwrap_or_else(|| wert.clone());
+                (groesse.clone(), wert)
+            })
+            .collect();
+        Some(Entwurf::Punkt {
+            name: name.clone(),
+            werte,
+            wahlen: wahlen.clone(),
+        })
+    }
+
     /// Wie [`Quelltext::fuege_entwurf_ein`]. Ohne `pruefen` wird der neue Text nicht
     /// gelesen (kein Lesen des Modells): nur für Entwürfe, die der Kern selbst aus
     /// gelesenem Text und einem freien Namen gebaut hat.
@@ -84,6 +114,8 @@ impl Quelltext {
                 .rposition(|s| s.art != Stueckart::Leerzeile)
                 .map_or(0, |i| i + 1),
         };
+        let mit_einheiten = self.punkt_mit_einheiten(entwurf);
+        let entwurf = mit_einheiten.as_ref().unwrap_or(entwurf);
         let mut neu = self.clone();
         let text = entwurf.text().replace('\n', self.zeilenende);
         let stuecke = neu.neues_element(&text, baustein.as_ref())?;
