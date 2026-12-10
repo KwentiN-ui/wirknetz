@@ -54,17 +54,21 @@ pub enum Wertfehler {
 impl fmt::Display for Wertfehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::KeineZahl { text } => write!(f, "\"{text}\" ist keine Zahl"),
+            Self::KeineZahl { text } => {
+                schreibe!(f, "\"{text}\" ist keine Zahl", "\"{text}\" is not a number")
+            }
             Self::EinheitUnlesbar { einheit, fehler } => {
                 write!(f, "[{einheit}]: {fehler}")
             }
-            Self::EinheitPasstNicht { einheit, groesse } => write!(
+            Self::EinheitPasstNicht { einheit, groesse } => schreibe!(
                 f,
-                "[{einheit}] lässt sich nicht in [{groesse}] umrechnen, die Einheit der Größe"
+                "[{einheit}] lässt sich nicht in [{groesse}] umrechnen, die Einheit der Größe",
+                "[{einheit}] cannot be converted into [{groesse}], the unit of the quantity"
             ),
-            Self::EinheitFehlt { groesse } => write!(
+            Self::EinheitFehlt { groesse } => schreibe!(
                 f,
-                "der Wert braucht eine Einheit, etwa die der Größe: [{groesse}]"
+                "der Wert braucht eine Einheit, etwa die der Größe: [{groesse}]",
+                "the value needs a unit, e.g. that of the quantity: [{groesse}]"
             ),
         }
     }

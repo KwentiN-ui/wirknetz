@@ -964,6 +964,13 @@ fn zweite_art_an_einer_groesse() {
         fehler
             .ursache
             .to_string()
-            .contains("in der Frage die Zeile `bereich`")
+            .contains("in der Frage die Zeile `range`")
+    );
+    // Dieselbe Meldung englisch, wenn die Anfrage Englisch ist.
+    let englisch =
+        wirknetz_sprache::mit(wirknetz_sprache::Sprache::En, || fehler.ursache.to_string());
+    assert!(
+        englisch.contains("the line `range` in the question"),
+        "{englisch}"
     );
 }

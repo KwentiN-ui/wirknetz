@@ -14,6 +14,7 @@ use protokoll::{
 };
 
 use wirknetz_kern::{BlockId, GroesseId, Inhalt, Modell, Struktur, TeilId};
+use wirknetz_sprache::Beide;
 
 use crate::bild::teil_pfad;
 use crate::lesen::{Lesung, lies};
@@ -132,10 +133,11 @@ pub(crate) struct Datei {
     pub(crate) inhalt: Dateiinhalt,
     /// Modell, Bibliothek oder unlesbar.
     pub(crate) art: Dateiart,
-    /// Meldungen beim Lesen dieser Datei (als gelesene Datei), auch die in genutzten Dateien.
-    pub(crate) meldungen: Vec<Meldung>,
+    /// Meldungen beim Lesen dieser Datei (als gelesene Datei), auch die in genutzten Dateien;
+    /// in beiden Sprachen, denn Anfragen beider Sprachen lesen sie.
+    pub(crate) meldungen: Beide<Vec<Meldung>>,
     /// Ladefehler für die Modellliste: der erste Fehler, wenn es kein gutes Modell gibt.
-    pub(crate) erster: Option<LadeFehler>,
+    pub(crate) erster: Beide<Option<LadeFehler>>,
     /// Die Dateien, die das Lesen (auch mittelbar) geladen hat, ohne sie selbst.
     pub(crate) nutzt: Vec<DateiPfad>,
     /// Das zuletzt fehlerfrei gelesene Modell; bleibt, solange der Text Fehler hat.
@@ -152,6 +154,7 @@ impl Datei {
             erster,
             nutzt,
             modell,
+            fehlende_groesse: _,
         } = lesung;
         let geladen = match modell {
             Some(m) => Some(Arc::new(Geladen::neu(m))),
@@ -169,10 +172,10 @@ impl Datei {
 
     pub(crate) fn unlesbar(text: String, vorher: Option<Arc<Geladen>>) -> Self {
         Self {
-            inhalt: Dateiinhalt::Unlesbar(text.clone()),
             art: Dateiart::Unlesbar { text: text.clone() },
-            meldungen: Vec::new(),
-            erster: Some(LadeFehler::Datei { text }),
+            meldungen: Beide::default(),
+            erster: Beide::gleich(Some(LadeFehler::Datei { text: text.clone() })),
+            inhalt: Dateiinhalt::Unlesbar(text),
             nutzt: Vec::new(),
             geladen: vorher,
         }
@@ -260,11 +263,11 @@ impl Bestand {
                     bloecke: g.modell().bloecke().len(),
                     punkte: g.modell().punkte().len(),
                 },
-                (Dateiart::Modell | Dateiart::Unlesbar { .. }, None) => {
-                    ModellZustand::Fehlerhaft(d.erster.clone().unwrap_or(LadeFehler::Datei {
+                (Dateiart::Modell | Dateiart::Unlesbar { .. }, None) => ModellZustand::Fehlerhaft(
+                    d.erster.jetzt().clone().unwrap_or(LadeFehler::Datei {
                         text: t!("kein Modell gelesen", "no model read").to_owned(),
-                    }))
-                }
+                    }),
+                ),
             };
             Some(ModellEintrag {
                 name: pfad.modell(),
@@ -293,6 +296,7 @@ impl Bestand {
         let modell = match (self.datei(name), pfad) {
             (Some(d), Some(pfad)) => match (
                 d.meldungen
+                    .jetzt()
                     .iter()
                     .find(|m| m.art != protokoll::Meldungsart::Hinweis),
                 &d.inhalt,
@@ -300,6 +304,7 @@ impl Bestand {
                 (Some(erste), _) => Modellgueltigkeit::LetzterGuterStand {
                     meldungen: d
                         .meldungen
+                        .jetzt()
                         .iter()
                         .filter(|m| m.art != protokoll::Meldungsart::Hinweis)
                         .count(),
@@ -335,7 +340,7 @@ impl Bestand {
             .datei(name)
             .filter(|d| !matches!(d.art, Dateiart::Bibliothek))
             .ok_or_else(|| FrageFehler::UnbekannteKennung(Kennung::Modell(name.clone())))?;
-        match (&datei.geladen, &datei.erster) {
+        match (&datei.geladen, datei.erster.jetzt()) {
             (Some(g), _) => Ok(g),
             (None, f) => Err(FrageFehler::ModellNichtGeladen {
                 modell: name.clone(),

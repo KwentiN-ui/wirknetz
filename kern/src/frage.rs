@@ -248,19 +248,34 @@ pub enum FragenFehler {
 impl fmt::Display for FragenFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ImBaustein { baustein } => write!(
+            Self::ImBaustein { baustein } => schreibe!(
                 f,
-                "`question` steht im Baustein \"{baustein}\"; Fragen gibt es nur auf der obersten Ebene"
+                "`question` steht im Baustein \"{baustein}\"; Fragen gibt es nur auf der obersten Ebene",
+                "`question` is in the component \"{baustein}\"; questions only exist on the top level"
             ),
-            Self::EndeFehlt => write!(f, "dem Abschnitt `question` fehlt `end`"),
-            Self::AlsName => write!(
+            Self::EndeFehlt => schreibe!(
                 f,
-                "`frage` ist ein Schlüsselwort und beginnt eine gespeicherte Frage; als Name \
-                 steht es direkt vor dem Doppelpunkt (`frage:`)"
+                "dem Abschnitt `question` fehlt `end`",
+                "the section `question` lacks `end`"
             ),
-            Self::Doppelt { name } => write!(f, "zwei Fragen heißen \"{name}\""),
+            Self::AlsName => schreibe!(
+                f,
+                "`question` ist ein Schlüsselwort und beginnt eine gespeicherte Frage; als Name \
+                 steht es direkt vor dem Doppelpunkt (`question:`)",
+                "`question` is a keyword and starts a saved question; as a name \
+                 it stands directly before the colon (`question:`)"
+            ),
+            Self::Doppelt { name } => schreibe!(
+                f,
+                "zwei Fragen heißen \"{name}\"",
+                "two questions are named \"{name}\""
+            ),
             Self::UnbekanntesWort { wort } => {
-                write!(f, "\"{wort}\" beginnt keine Zeile einer Frage (")?;
+                schreibe!(
+                    f,
+                    "\"{wort}\" beginnt keine Zeile einer Frage (",
+                    "\"{wort}\" does not start a line of a question ("
+                )?;
                 for (i, w) in Fragewort::ALLE.iter().enumerate() {
                     if i > 0 {
                         write!(f, ", ")?;
@@ -270,30 +285,52 @@ impl fmt::Display for FragenFehler {
                 write!(f, ")")
             }
             Self::PaarUnlesbar { text } => {
-                write!(f, "\"{text}\" ist kein Paar `name = wert`")
+                schreibe!(
+                    f,
+                    "\"{text}\" ist kein Paar `name = wert`",
+                    "\"{text}\" is not a pair `name = value`"
+                )
             }
             Self::KeineZahl { groesse, text } => {
-                write!(f, "\"{text}\" ist keine Zahl für \"{groesse}\"")
+                schreibe!(
+                    f,
+                    "\"{text}\" ist keine Zahl für \"{groesse}\"",
+                    "\"{text}\" is not a number for \"{groesse}\""
+                )
             }
-            Self::StartUnlesbar { text } => write!(
+            Self::StartUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\": nach `start` steht genau ein Punkt des Modells"
+                "\"{text}\": nach `start` steht genau ein Punkt des Modells",
+                "\"{text}\": after `start` comes exactly one point of the model"
             ),
-            Self::ZweiterStart => write!(f, "die Frage hat schon eine Zeile `start`"),
-            Self::ZielUnlesbar { text } => write!(
+            Self::ZweiterStart => schreibe!(
                 f,
-                "\"{text}\" ist kein Ziel; erwartet ist `Größe min` oder `Größe max`"
+                "die Frage hat schon eine Zeile `start`",
+                "the question already has a `start` line"
             ),
-            Self::ZweitesZiel => write!(f, "die Frage hat schon ein Ziel"),
-            Self::SuchbereichUnlesbar { text } => write!(
+            Self::ZielUnlesbar { text } => schreibe!(
+                f,
+                "\"{text}\" ist kein Ziel; erwartet ist `Größe min` oder `Größe max`",
+                "\"{text}\" is not a goal; expected is `quantity min` or `quantity max`"
+            ),
+            Self::ZweitesZiel => schreibe!(
+                f,
+                "die Frage hat schon ein Ziel",
+                "the question already has a goal"
+            ),
+            Self::SuchbereichUnlesbar { text } => schreibe!(
                 f,
                 "\"{text}\" ist keine optimierte Größe; erwartet ist `Größe` oder `Größe von..bis` \
-                 mit von kleiner als bis"
+                 mit von kleiner als bis",
+                "\"{text}\" is not an optimized quantity; expected is `quantity` or `quantity from..to` \
+                 with from less than to"
             ),
-            Self::BereichUnlesbar { text } => write!(
+            Self::BereichUnlesbar { text } => schreibe!(
                 f,
                 "\"{text}\" ist kein Bereich; erwartet ist `Größe` oder `Größe = von..bis` mit \
-                 von höchstens bis"
+                 von höchstens bis",
+                "\"{text}\" is not a range; expected is `quantity` or `quantity = from..to` with \
+                 from at most to"
             ),
             Self::Zusatz(fehler) => write!(f, "{fehler}"),
         }
@@ -416,63 +453,115 @@ pub enum Fragehindernis {
 }
 
 impl fmt::Display for Fragehindernis {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Fall, in zwei Sprachen"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnbekannteGroesse { name } => write!(f, "die Größe \"{name}\" gibt es nicht"),
-            Self::AuswahlStattGroesse { name } => write!(
+            Self::UnbekannteGroesse { name } => schreibe!(
                 f,
-                "\"{name}\" ist eine Auswahl; ihre Zeile steht unter `pick`"
+                "die Größe \"{name}\" gibt es nicht",
+                "the quantity \"{name}\" does not exist"
+            ),
+            Self::AuswahlStattGroesse { name } => schreibe!(
+                f,
+                "\"{name}\" ist eine Auswahl; ihre Zeile steht unter `pick`",
+                "\"{name}\" is a choice; its row goes under `pick`"
             ),
             Self::UnbekannterNachweis { name } => {
-                write!(f, "den Block \"{name}\" gibt es nicht")
+                schreibe!(
+                    f,
+                    "den Block \"{name}\" gibt es nicht",
+                    "the block \"{name}\" does not exist"
+                )
             }
-            Self::KeinNachweis { name } => write!(
+            Self::KeinNachweis { name } => schreibe!(
                 f,
-                "der Block \"{name}\" ist keine Ungleichung und kein Nachweis"
+                "der Block \"{name}\" ist keine Ungleichung und kein Nachweis",
+                "the block \"{name}\" is neither an inequality nor a check"
             ),
-            Self::UnbekannterPunkt { name } => write!(f, "den Punkt \"{name}\" gibt es nicht"),
+            Self::UnbekannterPunkt { name } => schreibe!(
+                f,
+                "den Punkt \"{name}\" gibt es nicht",
+                "the point \"{name}\" does not exist"
+            ),
             Self::UnbekannteAuswahl { name } => {
-                write!(f, "die Auswahl \"{name}\" gibt es nicht")
+                schreibe!(
+                    f,
+                    "die Auswahl \"{name}\" gibt es nicht",
+                    "the choice \"{name}\" does not exist"
+                )
             }
             Self::UnbekannteZeile { auswahl, zeile } => {
-                write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")
+                schreibe!(
+                    f,
+                    "\"{auswahl}\" hat keine Zeile \"{zeile}\"",
+                    "\"{auswahl}\" has no row \"{zeile}\""
+                )
             }
-            Self::Doppelt { name } => write!(f, "\"{name}\" steht ein zweites Mal"),
+            Self::Doppelt { name } => schreibe!(
+                f,
+                "\"{name}\" steht ein zweites Mal",
+                "\"{name}\" appears a second time"
+            ),
             Self::BekanntUndGesucht { name } => {
-                write!(f, "\"{name}\" ist zugleich bekannt und gesucht")
+                schreibe!(
+                    f,
+                    "\"{name}\" ist zugleich bekannt und gesucht",
+                    "\"{name}\" is both known and sought"
+                )
             }
             Self::ZielNichtGesucht { name } => {
-                write!(f, "das Ziel \"{name}\" ist nicht gesucht")
+                schreibe!(
+                    f,
+                    "das Ziel \"{name}\" ist nicht gesucht",
+                    "the goal \"{name}\" is not sought"
+                )
             }
             Self::OptimiertUndGesucht { name } => {
-                write!(f, "\"{name}\" wird optimiert und ist zugleich gesucht")
+                schreibe!(
+                    f,
+                    "\"{name}\" wird optimiert und ist zugleich gesucht",
+                    "\"{name}\" is optimized and sought at the same time"
+                )
             }
-            Self::OhneZiel { wort } => write!(f, "`{wort}` ohne `goal`"),
-            Self::LastfallArbeitspunkt { name } => write!(
+            Self::OhneZiel { wort } => {
+                schreibe!(f, "`{wort}` ohne `goal`", "`{wort}` without `goal`")
+            }
+            Self::LastfallArbeitspunkt { name } => schreibe!(
                 f,
-                "\"{name}\" heißt der Arbeitspunkt selbst; der Lastfall braucht einen anderen Namen"
+                "\"{name}\" heißt der Arbeitspunkt selbst; der Lastfall braucht einen anderen Namen",
+                "\"{name}\" is the name of the working point itself; the load case needs another name"
             ),
-            Self::NameImModell { name } => write!(
+            Self::NameImModell { name } => schreibe!(
                 f,
-                "\"{name}\" ist schon ein Name des Modells; die Frage braucht einen anderen"
+                "\"{name}\" ist schon ein Name des Modells; die Frage braucht einen anderen",
+                "\"{name}\" is already a name in the model; the question needs another one"
             ),
-            Self::OhneBereich { name } => write!(
+            Self::OhneBereich { name } => schreibe!(
                 f,
-                "\"{name}\" hat im Modell keinen Bereich; die Zeile braucht `{name} = von..bis`"
+                "\"{name}\" hat im Modell keinen Bereich; die Zeile braucht `{name} = von..bis`",
+                "\"{name}\" has no range in the model; the line needs `{name} = from..to`"
             ),
-            Self::BereichAusserhalb { name } => write!(
+            Self::BereichAusserhalb { name } => schreibe!(
                 f,
-                "die Spanne von \"{name}\" liegt nicht im Bereich der Größe im Modell"
+                "die Spanne von \"{name}\" liegt nicht im Bereich der Größe im Modell",
+                "the span of \"{name}\" is not within the range of the quantity in the model"
             ),
-            Self::BekanntUndBereich { name } => write!(
+            Self::BekanntUndBereich { name } => schreibe!(
                 f,
-                "\"{name}\" steht unter `bekannt` und unter `bereich`; eine Größe hat einen Wert \
-                 oder einen Bereich"
+                "\"{name}\" steht unter `known` und unter `range`; eine Größe hat einen Wert \
+                 oder einen Bereich",
+                "\"{name}\" is under `known` and under `range`; a quantity has a value \
+                 or a range"
             ),
-            Self::BereichMitBestem { wort } => write!(
+            Self::BereichMitBestem { wort } => schreibe!(
                 f,
-                "`bereich` und `{wort}` gehen noch nicht in einer Frage; die Frage über einen \
-                 Bereich und die Suche nach dem Besten sind zwei Fragen"
+                "`range` und `{wort}` gehen noch nicht in einer Frage; die Frage über einen \
+                 Bereich und die Suche nach dem Besten sind zwei Fragen",
+                "`range` and `{wort}` do not work in one question yet; the question over a \
+                 range and the search for the best are two questions"
             ),
         }
     }

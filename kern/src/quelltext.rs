@@ -456,39 +456,86 @@ impl fmt::Display for Aenderungsfehler {
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Fehler")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Lesen(fehler) => write!(f, "im neuen Text, {fehler}"),
-            Self::KeinElement { stuecke } => {
-                write!(f, "der neue Text hat {stuecke} Stücke statt eines Elements")
+            Self::Lesen(fehler) => {
+                schreibe!(f, "im neuen Text, {fehler}", "in the new text, {fehler}")
             }
-            Self::Bausteinzeile => write!(f, "`component` und `end` gehen nur als eigene Zeilen"),
-            Self::KeinPlatz { platz } => write!(f, "kein Element an Platz {}", platz.0),
-            Self::UnbekannterBaustein { name } => write!(f, "kein Baustein \"{name}\""),
-            Self::UnbekannterName { name } => write!(f, "nichts heißt \"{name}\""),
-            Self::InAndererDatei { name, datei } => write!(
+            Self::KeinElement { stuecke } => {
+                schreibe!(
+                    f,
+                    "der neue Text hat {stuecke} Stücke statt eines Elements",
+                    "the new text has {stuecke} pieces instead of one element"
+                )
+            }
+            Self::Bausteinzeile => schreibe!(
                 f,
-                "\"{name}\" steht in der genutzten Datei \"{datei}\" und wird dort umbenannt"
+                "`component` und `end` gehen nur als eigene Zeilen",
+                "`component` and `end` only work as lines of their own"
             ),
-            Self::NameVergeben { name } => write!(f, "\"{name}\" ist schon vergeben"),
-            Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
-            Self::UngueltigerZeilenname { name } => write!(
+            Self::KeinPlatz { platz } => schreibe!(
+                f,
+                "kein Element an Platz {}",
+                "no element at place {}",
+                platz.0
+            ),
+            Self::UnbekannterBaustein { name } => {
+                schreibe!(f, "kein Baustein \"{name}\"", "no component \"{name}\"")
+            }
+            Self::UnbekannterName { name } => {
+                schreibe!(f, "nichts heißt \"{name}\"", "nothing is named \"{name}\"")
+            }
+            Self::InAndererDatei { name, datei } => schreibe!(
+                f,
+                "\"{name}\" steht in der genutzten Datei \"{datei}\" und wird dort umbenannt",
+                "\"{name}\" is in the used file \"{datei}\" and is renamed there"
+            ),
+            Self::NameVergeben { name } => schreibe!(
+                f,
+                "\"{name}\" ist schon vergeben",
+                "\"{name}\" is already taken"
+            ),
+            Self::UngueltigerName { name } => schreibe!(
+                f,
+                "\"{name}\" ist kein gültiger Name",
+                "\"{name}\" is not a valid name"
+            ),
+            Self::UngueltigerZeilenname { name } => schreibe!(
                 f,
                 "\"{}\" ist kein gültiger Zeilenname ({})",
+                "\"{}\" is not a valid row name ({})",
                 name.escape_debug(),
-                crate::zeilenname::REGEL
+                crate::zeilenname::regel()
             ),
             Self::Zeilenumbruch { text } => {
-                write!(f, "\"{}\" enthält einen Zeilenumbruch", text.escape_debug())
+                schreibe!(
+                    f,
+                    "\"{}\" enthält einen Zeilenumbruch",
+                    "\"{}\" contains a line break",
+                    text.escape_debug()
+                )
             }
-            Self::AnschlussAusserhalb => write!(f, "Anschlüsse gibt es nur in einem Baustein"),
+            Self::AnschlussAusserhalb => schreibe!(
+                f,
+                "Anschlüsse gibt es nur in einem Baustein",
+                "ports only exist in a component"
+            ),
             Self::TeilUnlesbar { name } => {
-                write!(f, "die Zeile des Teils \"{name}\" ist nicht lesbar")
+                schreibe!(
+                    f,
+                    "die Zeile des Teils \"{name}\" ist nicht lesbar",
+                    "the line of the part \"{name}\" is not readable"
+                )
             }
             Self::KeineUebergabe { teil, name } => {
-                write!(f, "Teil \"{teil}\" übergibt \"{name}\" nicht")
+                schreibe!(
+                    f,
+                    "Teil \"{teil}\" übergibt \"{name}\" nicht",
+                    "part \"{teil}\" does not pass \"{name}\""
+                )
             }
-            Self::UngleicheArt { innen, aussen } => write!(
+            Self::UngleicheArt { innen, aussen } => schreibe!(
                 f,
-                "\"{innen}\" und \"{aussen}\": eine Größe und eine Auswahl lassen sich nicht gleichsetzen"
+                "\"{innen}\" und \"{aussen}\": eine Größe und eine Auswahl lassen sich nicht gleichsetzen",
+                "\"{innen}\" and \"{aussen}\": a quantity and a choice cannot be equated"
             ),
             Self::EinheitUngleich {
                 innen,
@@ -496,99 +543,178 @@ impl fmt::Display for Aenderungsfehler {
                 einheiten,
             } => {
                 let [einheit_innen, einheit_aussen] = einheiten.as_ref();
-                write!(
+                schreibe!(
                     f,
-                    "\"{innen}\" hat die Einheit [{einheit_innen}], \"{aussen}\" die Einheit [{einheit_aussen}]; ihre Dimensionen sind verschieden"
+                    "\"{innen}\" hat die Einheit [{einheit_innen}], \"{aussen}\" die Einheit [{einheit_aussen}]; ihre Dimensionen sind verschieden",
+                    "\"{innen}\" has the unit [{einheit_innen}], \"{aussen}\" the unit [{einheit_aussen}]; their dimensions differ"
                 )
             }
-            Self::NurGroessen { name } => write!(
+            Self::NurGroessen { name } => schreibe!(
                 f,
-                "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden"
+                "\"{name}\" ist eine Auswahl; sie wird mit einer Auswahl der Ebene verbunden",
+                "\"{name}\" is a choice; it is connected to a choice of the level"
             ),
             Self::KeinAnschluss { name } => {
-                write!(f, "\"{name}\" ist kein Anschluss des Bausteins")
+                schreibe!(
+                    f,
+                    "\"{name}\" ist kein Anschluss des Bausteins",
+                    "\"{name}\" is not a port of the component"
+                )
             }
             Self::KeineForm { nummer } => {
-                write!(f, "das Symbol hat keine Form mit der Nummer {nummer}")
+                schreibe!(
+                    f,
+                    "das Symbol hat keine Form mit der Nummer {nummer}",
+                    "the symbol has no shape with number {nummer}"
+                )
             }
-            Self::AusserhalbFeld { nummer } => write!(
+            Self::AusserhalbFeld { nummer } => schreibe!(
                 f,
-                "die Form {nummer} verließe das Feld des Symbols (-100 bis 100)"
+                "die Form {nummer} verließe das Feld des Symbols (-100 bis 100)",
+                "the shape {nummer} would leave the field of the symbol (-100 to 100)"
             ),
-            Self::OhneLage { name } => write!(f, "\"{name}\" liegt nicht im Bild"),
+            Self::OhneLage { name } => schreibe!(
+                f,
+                "\"{name}\" liegt nicht im Bild",
+                "\"{name}\" is not in the picture"
+            ),
             Self::PunktUnlesbar { name } => {
-                write!(f, "die Zeile des Punkts \"{name}\" ist nicht lesbar")
+                schreibe!(
+                    f,
+                    "die Zeile des Punkts \"{name}\" ist nicht lesbar",
+                    "the line of the point \"{name}\" is not readable"
+                )
             }
             Self::FalscherPunkteintrag {
                 name,
                 ist_auswahl: true,
-            } => write!(
+            } => schreibe!(
                 f,
-                "\"{name}\" ist eine Auswahl; ein Punkt wählt eine ihrer Zeilen"
+                "\"{name}\" ist eine Auswahl; ein Punkt wählt eine ihrer Zeilen",
+                "\"{name}\" is a choice; a point picks one of its rows"
             ),
             Self::FalscherPunkteintrag {
                 name,
                 ist_auswahl: false,
-            } => write!(f, "\"{name}\" ist eine Größe; ein Punkt gibt ihr eine Zahl"),
+            } => schreibe!(
+                f,
+                "\"{name}\" ist eine Größe; ein Punkt gibt ihr eine Zahl",
+                "\"{name}\" is a quantity; a point gives it a number"
+            ),
             Self::KeineZahl { groesse, wert } => {
-                write!(f, "\"{wert}\" ist keine Zahl für \"{groesse}\"")
+                schreibe!(
+                    f,
+                    "\"{wert}\" ist keine Zahl für \"{groesse}\"",
+                    "\"{wert}\" is not a number for \"{groesse}\""
+                )
             }
             Self::Werteinheit { groesse, fehler } => {
-                write!(f, "Wert von \"{groesse}\": {fehler}")
+                schreibe!(
+                    f,
+                    "Wert von \"{groesse}\": {fehler}",
+                    "value of \"{groesse}\": {fehler}"
+                )
             }
             Self::KeineZeile { auswahl, zeile } => {
-                write!(f, "\"{auswahl}\" hat keine Zeile \"{zeile}\"")
+                schreibe!(
+                    f,
+                    "\"{auswahl}\" hat keine Zeile \"{zeile}\"",
+                    "\"{auswahl}\" has no row \"{zeile}\""
+                )
             }
             Self::BereichUngueltig { groesse, grund } => {
-                write!(f, "der Bereich geht für \"{groesse}\" nicht: {grund}")
+                schreibe!(
+                    f,
+                    "der Bereich geht für \"{groesse}\" nicht: {grund}",
+                    "the range does not work for \"{groesse}\": {grund}"
+                )
             }
             Self::KeinPunktwert { punkt, name } => {
-                write!(f, "Punkt \"{punkt}\" hat keinen Eintrag für \"{name}\"")
+                schreibe!(
+                    f,
+                    "Punkt \"{punkt}\" hat keinen Eintrag für \"{name}\"",
+                    "point \"{punkt}\" has no entry for \"{name}\""
+                )
             }
             Self::KatalogUnlesbar { name } => {
-                write!(f, "der Katalog \"{name}\" ist nicht lesbar")
+                schreibe!(
+                    f,
+                    "der Katalog \"{name}\" ist nicht lesbar",
+                    "the catalog \"{name}\" is not readable"
+                )
             }
             Self::KeinKatalog { name } => {
-                write!(f, "\"{name}\" ist eine Auswahl ohne Spalten, kein Katalog")
+                schreibe!(
+                    f,
+                    "\"{name}\" ist eine Auswahl ohne Spalten, kein Katalog",
+                    "\"{name}\" is a choice without columns, not a catalog"
+                )
             }
             Self::KeineSpalte { katalog, groesse } => {
-                write!(f, "\"{katalog}\" hat keine Spalte \"{groesse}\"")
+                schreibe!(
+                    f,
+                    "\"{katalog}\" hat keine Spalte \"{groesse}\"",
+                    "\"{katalog}\" has no column \"{groesse}\""
+                )
             }
             Self::SpalteVergeben { katalog, groesse } => {
-                write!(f, "\"{katalog}\" hat die Spalte \"{groesse}\" schon")
+                schreibe!(
+                    f,
+                    "\"{katalog}\" hat die Spalte \"{groesse}\" schon",
+                    "\"{katalog}\" already has the column \"{groesse}\""
+                )
             }
             Self::ZeileVergeben { auswahl, zeile } => {
-                write!(f, "\"{auswahl}\" hat die Zeile \"{zeile}\" schon")
+                schreibe!(
+                    f,
+                    "\"{auswahl}\" hat die Zeile \"{zeile}\" schon",
+                    "\"{auswahl}\" already has the row \"{zeile}\""
+                )
             }
             Self::FalscheWertezahl {
                 katalog,
                 erwartet,
                 gefunden,
-            } => write!(
+            } => schreibe!(
                 f,
-                "\"{katalog}\" braucht hier {erwartet} Werte, übergeben sind {gefunden}"
+                "\"{katalog}\" braucht hier {erwartet} Werte, übergeben sind {gefunden}",
+                "\"{katalog}\" needs {erwartet} values here, {gefunden} are given"
             ),
             Self::LetzteZeile { auswahl } => {
-                write!(f, "die letzte Zeile von \"{auswahl}\" bleibt")
+                schreibe!(
+                    f,
+                    "die letzte Zeile von \"{auswahl}\" bleibt",
+                    "the last row of \"{auswahl}\" stays"
+                )
             }
             Self::ZeileInBedingung {
                 auswahl,
                 zeile,
                 stellen,
             } => {
-                write!(
+                schreibe!(
                     f,
-                    "die Zeile \"{zeile}\" von \"{auswahl}\" steht in einer Bedingung:"
+                    "die Zeile \"{zeile}\" von \"{auswahl}\" steht in einer Bedingung:",
+                    "the row \"{zeile}\" of \"{auswahl}\" is used in a condition:"
                 )?;
                 for stelle in stellen {
                     let (Wahlort::Block(name) | Wahlort::Punkt(name) | Wahlort::Frage(name)) =
                         &stelle.ort;
-                    write!(f, " \"{name}\" Zeile {};", stelle.stelle.zeile)?;
+                    schreibe!(
+                        f,
+                        " \"{name}\" Zeile {};",
+                        " \"{name}\" line {};",
+                        stelle.stelle.zeile
+                    )?;
                 }
                 Ok(())
             }
             Self::LetzteSpalte { katalog } => {
-                write!(f, "die letzte Spalte von \"{katalog}\" bleibt")
+                schreibe!(
+                    f,
+                    "die letzte Spalte von \"{katalog}\" bleibt",
+                    "the last column of \"{katalog}\" stays"
+                )
             }
         }
     }

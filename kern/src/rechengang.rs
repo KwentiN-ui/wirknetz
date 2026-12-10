@@ -62,22 +62,37 @@ impl fmt::Display for Grund {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Mehrfach { anzahl } => {
-                write!(f, "die Größe kommt {anzahl} Mal in der Gleichung vor")
+                schreibe!(
+                    f,
+                    "die Größe kommt {anzahl} Mal in der Gleichung vor",
+                    "the quantity occurs {anzahl} times in the equation"
+                )
             }
-            Self::AndererAst => write!(
+            Self::AndererAst => schreibe!(
                 f,
-                "die Umkehrung gibt nur den Hauptwert, der gelöste Wert liegt auf einem anderen Ast"
+                "die Umkehrung gibt nur den Hauptwert, der gelöste Wert liegt auf einem anderen Ast",
+                "the inverse only gives the principal value, the solved value lies on another branch"
             ),
-            Self::ProbeGescheitert => write!(
+            Self::ProbeGescheitert => schreibe!(
                 f,
-                "die umgestellte Formel ergibt am Ort nicht den gelösten Wert"
+                "die umgestellte Formel ergibt am Ort nicht den gelösten Wert",
+                "the rearranged formula does not give the solved value at the location"
             ),
-            Self::Knick => write!(
+            Self::Knick => schreibe!(
                 f,
-                "die Größe steht in min, max oder abs, diese werden nicht umgestellt"
+                "die Größe steht in min, max oder abs, diese werden nicht umgestellt",
+                "the quantity is inside min, max or abs, these are not rearranged"
             ),
-            Self::KeineGleichung => write!(f, "der Block ist keine Gleichung"),
-            Self::Intern => write!(f, "interner Fehler beim Umstellen"),
+            Self::KeineGleichung => schreibe!(
+                f,
+                "der Block ist keine Gleichung",
+                "the block is not an equation"
+            ),
+            Self::Intern => schreibe!(
+                f,
+                "interner Fehler beim Umstellen",
+                "internal error while rearranging"
+            ),
         }
     }
 }
@@ -545,9 +560,10 @@ impl Rechengang {
                     groesse,
                     block,
                     grund,
-                } => writeln!(
+                } => schreibe_zeile!(
                     text,
                     "{} numerisch aus \"{}\": {grund}",
+                    "{} numerically from \"{}\": {grund}",
                     name(*groesse).unwrap_or("?"),
                     frage.blockname(*block)
                 ),
@@ -558,9 +574,10 @@ impl Rechengang {
                         .iter()
                         .map(|(b, _)| format!("\"{}\"", frage.blockname(*b)))
                         .collect();
-                    writeln!(
+                    schreibe_zeile!(
                         text,
                         "{} gemeinsam numerisch aus {}",
+                        "{} jointly numerically from {}",
                         groessen.join(", "),
                         bloecke.join(", ")
                     )
@@ -573,6 +590,10 @@ impl Rechengang {
 
 /// Zusatz zu einer Formel im Text des Rechengangs: die Fälle und Segmente, in denen sie
 /// gilt; leer ohne beides.
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Meldung je Fall, in zwei Sprachen"
+)]
 fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> String {
     match gueltigkeit {
         Gueltigkeit::Allgemein | Gueltigkeit::AstDesOrts => String::new(),
@@ -582,8 +603,9 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                 .iter()
                 .map(|w| {
                     let auswahl = modell.auswahl(w.auswahl);
-                    format!(
+                    formatiere!(
                         "für die Wahl {} ({})",
+                        "for the pick {} ({})",
                         auswahl
                             .and_then(|a| a.zeilenname(w.zeile))
                             .map_or_else(|| (w.zeile + 1).to_string(), str::to_owned),
@@ -623,8 +645,9 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                     )
                     | None => None,
                 };
-                format!(
+                formatiere!(
                     "im Fall {} von {}",
+                    "in case {} of {}",
                     fall.unwrap_or_else(|| (wahl.fall + 1).to_string()),
                     frage.blockname(wahl.block)
                 )
@@ -644,14 +667,18 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                 };
                 let wo = enden.map_or_else(
                     || (wahl.segment + 1).to_string(),
-                    |((x0, _), (x1, _))| format!("{x0} bis {x1}"),
+                    |((x0, _), (x1, _))| formatiere!("{x0} bis {x1}", "{x0} to {x1}"),
                 );
-                format!("im Segment {wo} von {}", frage.blockname(wahl.block))
+                formatiere!(
+                    "im Segment {wo} von {}",
+                    "in segment {wo} of {}",
+                    frage.blockname(wahl.block)
+                )
             });
             let bezug = matches!(gueltigkeit, Gueltigkeit::NaheBezug { .. }).then(|| {
                 frage.bezug().map_or_else(
-                    || "nahe dem Bezug".to_owned(),
-                    |p| format!("nahe dem Bezug {}", p.name()),
+                    || t!("nahe dem Bezug", "near the reference").to_owned(),
+                    |p| formatiere!("nahe dem Bezug {}", "near the reference {}", p.name()),
                 )
             });
             let namen: Vec<String> = bezug.into_iter().chain(faelle).chain(segmente).collect();
@@ -659,7 +686,10 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
                 " ({}{})",
                 namen.join(", "),
                 if *ast_des_orts {
-                    ", nur auf dem Ast des Orts"
+                    t!(
+                        ", nur auf dem Ast des Orts",
+                        ", only on the branch of the location"
+                    )
                 } else {
                     ""
                 }

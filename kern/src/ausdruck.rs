@@ -878,9 +878,10 @@ where
                 rechts,
                 dann,
                 sonst,
-            } => write!(
+            } => schreibe!(
                 f,
                 "[{} wenn {} <= {}, sonst {}]",
+                "[{} if {} <= {}, else {}]",
                 self.ohne(dann),
                 self.ohne(links),
                 self.ohne(rechts),
@@ -1036,38 +1037,73 @@ impl FormelFehler {
 
 impl fmt::Display for FormelFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Zeichen {}: ", self.stelle() + 1)?;
+        schreibe!(f, "Zeichen {}: ", "character {}: ", self.stelle() + 1)?;
         match self {
-            Self::UnerwartetesZeichen { .. } => write!(f, "unerwartetes Zeichen"),
-            Self::KlammerFehlt { .. } => write!(f, "schließende Klammer fehlt"),
-            Self::WertErwartet { .. } => write!(f, "Zahl, Größe oder Klammer erwartet"),
-            Self::EndeZuFrueh { .. } => write!(f, "Formel endet zu früh"),
-            Self::KommaFehlt { .. } => {
-                write!(f, "Komma erwartet, min und max brauchen zwei Werte")
+            Self::UnerwartetesZeichen { .. } => {
+                schreibe!(f, "unerwartetes Zeichen", "unexpected character")
             }
-            Self::KeineZahl { text, .. } => write!(f, "\"{text}\" ist keine Zahl"),
-            Self::ZahlNichtEndlich { text, .. } => {
-                write!(f, "\"{text}\" ist keine endliche Zahl")
+            Self::KlammerFehlt { .. } => {
+                schreibe!(f, "schließende Klammer fehlt", "closing bracket is missing")
             }
-            Self::ZuTief { .. } => write!(
+            Self::WertErwartet { .. } => schreibe!(
                 f,
-                "Formel ist tiefer als {HOECHSTE_TIEFE} Stufen geschachtelt"
+                "Zahl, Größe oder Klammer erwartet",
+                "number, quantity or bracket expected"
             ),
-            Self::UnbekannteFunktion { name, .. } => write!(f, "unbekannte Funktion \"{name}\""),
+            Self::EndeZuFrueh { .. } => {
+                schreibe!(f, "Formel endet zu früh", "formula ends too early")
+            }
+            Self::KommaFehlt { .. } => {
+                schreibe!(
+                    f,
+                    "Komma erwartet, min und max brauchen zwei Werte",
+                    "comma expected, min and max need two values"
+                )
+            }
+            Self::KeineZahl { text, .. } => {
+                schreibe!(f, "\"{text}\" ist keine Zahl", "\"{text}\" is not a number")
+            }
+            Self::ZahlNichtEndlich { text, .. } => {
+                schreibe!(
+                    f,
+                    "\"{text}\" ist keine endliche Zahl",
+                    "\"{text}\" is not a finite number"
+                )
+            }
+            Self::ZuTief { .. } => schreibe!(
+                f,
+                "Formel ist tiefer als {HOECHSTE_TIEFE} Stufen geschachtelt",
+                "formula is nested deeper than {HOECHSTE_TIEFE} levels"
+            ),
+            Self::UnbekannteFunktion { name, .. } => schreibe!(
+                f,
+                "unbekannte Funktion \"{name}\"",
+                "unknown function \"{name}\""
+            ),
             Self::UnbekannteGroesse { name, .. } => {
-                write!(f, "Größe \"{name}\" ist nicht angelegt")
+                schreibe!(
+                    f,
+                    "Größe \"{name}\" ist nicht angelegt",
+                    "quantity \"{name}\" is not defined"
+                )
             }
             Self::GroesseImWert { name, .. } => {
-                write!(f, "Wert darf keine Größe enthalten: {name}")
+                schreibe!(
+                    f,
+                    "Wert darf keine Größe enthalten: {name}",
+                    "a value must not contain a quantity: {name}"
+                )
             }
-            Self::ZusammengesetztesZeichen { name, .. } => write!(
+            Self::ZusammengesetztesZeichen { name, .. } => schreibe!(
                 f,
-                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)",
+                "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
             Self::EinheitUnlesbar { fehler, .. } => write!(f, "{fehler}"),
-            Self::EinheitImWert { .. } => write!(
+            Self::EinheitImWert { .. } => schreibe!(
                 f,
-                "ein Wert steht in der Einheit seiner Größe, ohne eigene Einheit"
+                "ein Wert steht in der Einheit seiner Größe, ohne eigene Einheit",
+                "a value is given in the unit of its quantity, without its own unit"
             ),
         }
     }

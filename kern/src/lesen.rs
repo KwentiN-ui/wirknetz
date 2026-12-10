@@ -445,86 +445,214 @@ pub struct Gelesen {
     pub dateien: Vec<String>,
 }
 
+impl LeseUrsache {
+    /// Der Name einer Größe, die der Text nennt, die aber nicht angelegt ist (auch in einer
+    /// Formel); `None` für jede andere Ursache. Für Angebote wie „Größe anlegen“, ohne den
+    /// Satz der Meldung zu lesen.
+    #[must_use]
+    pub fn fehlende_groesse(&self) -> Option<&str> {
+        match self {
+            Self::UnbekannteGroesse { name }
+            | Self::Formel {
+                fehler: FormelFehler::UnbekannteGroesse { name, .. },
+                ..
+            } => Some(name),
+            Self::Formel { .. }
+            | Self::Modell(_)
+            | Self::Baustein(_)
+            | Self::Nutze(_)
+            | Self::Bild(_)
+            | Self::Symbol(_)
+            | Self::Frage(_)
+            | Self::Kennlinie(_)
+            | Self::Zeilenname(_)
+            | Self::UnbekannteZeile { .. }
+            | Self::StuetzpunktOhneKennlinie { .. }
+            | Self::NameFehlt
+            | Self::EinheitFehlt
+            | Self::EinheitLeer
+            | Self::BereichUnlesbar { .. }
+            | Self::BeschreibungOffen
+            | Self::ZweiteArt { .. }
+            | Self::WertInGroesse { .. }
+            | Self::UnerwarteterText { .. }
+            | Self::DoppelpunktFehlt
+            | Self::UnbekannterInhalt { .. }
+            | Self::WaageOhneTrenner
+            | Self::StaerkeUnlesbar { .. }
+            | Self::UnbekannteGroesseImPunkt { .. }
+            | Self::PunktwertUnlesbar { .. }
+            | Self::Wert { .. }
+            | Self::EinheitenFehlen { .. }
+            | Self::UnbekannteDatenreihe { .. }
+            | Self::DatenwertUnlesbar { .. }
+            | Self::FallblockLeer { .. }
+            | Self::SonstNichtZuletzt
+            | Self::StufenNichtSteigend { .. }
+            | Self::BedingungUnlesbar { .. }
+            | Self::FallOhneGleichung { .. }
+            | Self::FallzeileOhneBlock { .. }
+            | Self::StufenKopfUnlesbar { .. }
+            | Self::ListeUnlesbar { .. }
+            | Self::KatalogzeileUnlesbar { .. }
+            | Self::UnbekannteAuswahlzeile { .. }
+            | Self::KeineAuswahl { .. }
+            | Self::SpaltenUngleichAuswahl { .. }
+            | Self::JeZeileFehlt { .. }
+            | Self::StufenzeileUnvollstaendig { .. }
+            | Self::WeitereAusgelassen => None,
+        }
+    }
+}
+
 impl fmt::Display for LeseUrsache {
     #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnbekannteZeile { wort } => {
                 let (letzter, davor) = ZEILENANFAENGE.split_last().unwrap_or((&"", &[]));
-                write!(
+                schreibe!(
                     f,
                     "\"{wort}\": Zeile muss mit {} oder {letzter} beginnen",
+                    "\"{wort}\": a line must start with {} or {letzter}",
                     davor.join(", ")
                 )
             }
-            Self::FallblockLeer { name } => write!(
+            Self::FallblockLeer { name } => schreibe!(
                 f,
-                "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit `if`, `upto` oder `else`"
+                "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit `if`, `upto` oder `else`",
+                "\"{name}\" has no case, lines with `if`, `upto` or `else` are missing below it"
             ),
-            Self::SonstNichtZuletzt => write!(f, "`else` muss der letzte Fall sein"),
-            Self::StufenNichtSteigend { grenze, vorher } => write!(
+            Self::SonstNichtZuletzt => schreibe!(
                 f,
-                "Grenze {grenze} ist nicht größer als die Grenze {vorher} davor, die Grenzen müssen steigen"
+                "`else` muss der letzte Fall sein",
+                "`else` must be the last case"
             ),
-            Self::BedingungUnlesbar { text } => write!(
+            Self::StufenNichtSteigend { grenze, vorher } => schreibe!(
                 f,
-                "\"{text}\" ist keine Bedingung: ein oder mehrere Vergleiche mit <, <=, > oder >=, verbunden mit `and`"
+                "Grenze {grenze} ist nicht größer als die Grenze {vorher} davor, die Grenzen müssen steigen",
+                "limit {grenze} is not greater than the limit {vorher} before it, the limits must increase"
+            ),
+            Self::BedingungUnlesbar { text } => schreibe!(
+                f,
+                "\"{text}\" ist keine Bedingung: ein oder mehrere Vergleiche mit <, <=, > oder >=, verbunden mit `and`",
+                "\"{text}\" is not a condition: one or more comparisons with <, <=, > or >=, joined with `and`"
             ),
             Self::FallOhneGleichung { text } => {
-                write!(f, "\"{text}\" ist keine Gleichung a = b")
+                schreibe!(
+                    f,
+                    "\"{text}\" ist keine Gleichung a = b",
+                    "\"{text}\" is not an equation a = b"
+                )
             }
-            Self::FallzeileOhneBlock { wort } => write!(
+            Self::FallzeileOhneBlock { wort } => schreibe!(
                 f,
-                "\"{wort}\" steht nicht unter `cases` (if, else) oder `steps` (per, upto, else)"
+                "\"{wort}\" steht nicht unter `cases` (if, else) oder `steps` (per, upto, else)",
+                "\"{wort}\" is not below `cases` (if, else) or `steps` (per, upto, else)"
             ),
-            Self::StufenKopfUnlesbar { text } => write!(
+            Self::StufenKopfUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\" ist nicht von der Form `Name: Größe over Größe (per Auswahl)`"
+                "\"{text}\" ist nicht von der Form `Name: Größe over Größe (per Auswahl)`",
+                "\"{text}\" is not of the form `Name: quantity over quantity (per choice)`"
             ),
             Self::Kennlinie(fehler) => write!(f, "{fehler}"),
-            Self::StuetzpunktOhneKennlinie { text } => write!(
+            Self::StuetzpunktOhneKennlinie { text } => schreibe!(
                 f,
-                "\"{text}\" steht nicht unter einer Kennlinie (`curve Name: Größe over Größe`)"
+                "\"{text}\" steht nicht unter einer Kennlinie (`curve Name: Größe over Größe`)",
+                "\"{text}\" is not below a curve (`curve Name: quantity over quantity`)"
             ),
-            Self::NameFehlt => write!(f, "Name der Größe fehlt"),
-            Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
-            Self::EinheitLeer => write!(
+            Self::NameFehlt => {
+                schreibe!(f, "Name der Größe fehlt", "name of the quantity is missing")
+            }
+            Self::EinheitFehlt => schreibe!(
                 f,
-                "Einheit ist leer, für dimensionslose Größen [1] schreiben"
+                "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]",
+                "unit in square brackets is missing, e.g. [m] or [1]"
+            ),
+            Self::EinheitLeer => schreibe!(
+                f,
+                "Einheit ist leer, für dimensionslose Größen [1] schreiben",
+                "unit is empty, write [1] for dimensionless quantities"
             ),
             Self::BereichUnlesbar { text } => {
-                write!(f, "Bereich \"{text}\" ist nicht von der Form von..bis")
+                schreibe!(
+                    f,
+                    "Bereich \"{text}\" ist nicht von der Form von..bis",
+                    "range \"{text}\" is not of the form from..to"
+                )
             }
-            Self::BeschreibungOffen => write!(f, "Beschreibung endet nicht mit \""),
-            Self::ZweiteArt { wort } => write!(
+            Self::BeschreibungOffen => schreibe!(
+                f,
+                "Beschreibung endet nicht mit \"",
+                "description does not end with \""
+            ),
+            Self::ZweiteArt { wort } => schreibe!(
                 f,
                 "zweite Art \"{wort}\": eine Größe hat eine Art; für eine streuende Vorgabe: \
-                 `unsicher` mit Bereich, oder `abzudecken` und in der Frage die Zeile `bereich`"
+                 `uncertain` mit Bereich, oder `demand` und in der Frage die Zeile `range`",
+                "second kind \"{wort}\": a quantity has one kind; for a scattering input: \
+                 `uncertain` with a range, or `demand` and the line `range` in the question"
             ),
-            Self::WertInGroesse { wert } => write!(
+            Self::WertInGroesse { wert } => schreibe!(
                 f,
                 "ein Wert ({wert}) steht nicht in der `quantity`-Zeile: fest als Block \
                  (`block Name: Größe = {wert}`), als Arbeitspunkt in einer `point`-Zeile oder \
-                 in der Frage unter `known`"
+                 in der Frage unter `known`",
+                "a value ({wert}) does not belong in the `quantity` line: fixed as a block \
+                 (`block Name: quantity = {wert}`), as working point in a `point` line or \
+                 in the question under `known`"
             ),
-            Self::UnerwarteterText { text } => write!(f, "unerwarteter Text \"{text}\""),
-            Self::DoppelpunktFehlt => write!(f, "Doppelpunkt nach dem Namen fehlt"),
-            Self::UnbekannterInhalt { text } => write!(
+            Self::UnerwarteterText { text } => schreibe!(
                 f,
-                "\"{text}\" ist weder Gleichung, Ungleichung noch `depends`, `balance` oder `scaling`"
+                "unerwarteter Text \"{text}\"",
+                "unexpected text \"{text}\""
             ),
-            Self::WaageOhneTrenner => write!(f, "Waage braucht | zwischen den Seiten"),
+            Self::DoppelpunktFehlt => schreibe!(
+                f,
+                "Doppelpunkt nach dem Namen fehlt",
+                "colon after the name is missing"
+            ),
+            Self::UnbekannterInhalt { text } => schreibe!(
+                f,
+                "\"{text}\" ist weder Gleichung, Ungleichung noch `depends`, `balance` oder `scaling`",
+                "\"{text}\" is neither equation, inequality nor `depends`, `balance` or `scaling`"
+            ),
+            Self::WaageOhneTrenner => schreibe!(
+                f,
+                "Waage braucht | zwischen den Seiten",
+                "balance needs | between the sides"
+            ),
             Self::StaerkeUnlesbar { text } => {
-                write!(f, "\"{text}\" ist nicht von der Form name^exponent")
+                schreibe!(
+                    f,
+                    "\"{text}\" ist nicht von der Form name^exponent",
+                    "\"{text}\" is not of the form name^exponent"
+                )
             }
-            Self::UnbekannteGroesse { name } => write!(f, "Größe \"{name}\" ist nicht angelegt"),
+            Self::UnbekannteGroesse { name } => schreibe!(
+                f,
+                "Größe \"{name}\" ist nicht angelegt",
+                "quantity \"{name}\" is not defined"
+            ),
             Self::UnbekannteGroesseImPunkt { name } => {
-                write!(f, "Punkt nennt Größe \"{name}\", die nicht angelegt ist")
+                schreibe!(
+                    f,
+                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist",
+                    "point names quantity \"{name}\", which is not defined"
+                )
             }
             Self::PunktwertUnlesbar { text } => {
-                write!(f, "\"{text}\" ist nicht von der Form name = zahl")
+                schreibe!(
+                    f,
+                    "\"{text}\" ist nicht von der Form name = zahl",
+                    "\"{text}\" is not of the form name = number"
+                )
             }
-            Self::Wert { groesse, fehler } => write!(f, "Wert von \"{groesse}\": {fehler}"),
+            Self::Wert { groesse, fehler } => schreibe!(
+                f,
+                "Wert von \"{groesse}\": {fehler}",
+                "value of \"{groesse}\": {fehler}"
+            ),
             Self::EinheitenFehlen { groessen, .. } => {
                 let liste: Vec<String> = groessen
                     .iter()
@@ -532,58 +660,82 @@ impl fmt::Display for LeseUrsache {
                     .collect();
                 let beispiel = groessen
                     .first()
-                    .map(|(name, einheit)| format!(", etwa {name} = 2[{einheit}]"))
+                    .map(|(name, einheit)| {
+                        formatiere!(
+                            ", etwa {name} = 2[{einheit}]",
+                            ", e.g. {name} = 2[{einheit}]"
+                        )
+                    })
                     .unwrap_or_default();
-                write!(
+                schreibe!(
                     f,
                     "Wert ohne Einheit: {}; ein Wert einer Größe mit Einheit trägt sie in \
                      eckigen Klammern{beispiel}",
+                    "value without unit: {}; a value of a quantity with a unit carries it in \
+                     square brackets{beispiel}",
                     liste.join(", ")
                 )
             }
-            Self::UnbekannteDatenreihe { name } => write!(
+            Self::UnbekannteDatenreihe { name } => schreibe!(
                 f,
-                "Datenreihe \"{name}\" ist nicht angelegt, zuerst `data {name}: ...` schreiben"
+                "Datenreihe \"{name}\" ist nicht angelegt, zuerst `data {name}: ...` schreiben",
+                "data series \"{name}\" is not defined, write `data {name}: ...` first"
             ),
             Self::DatenwertUnlesbar { text } => {
-                write!(f, "\"{text}\" ist weder Zahl noch zahl±unschärfe")
+                schreibe!(
+                    f,
+                    "\"{text}\" ist weder Zahl noch zahl±unschärfe",
+                    "\"{text}\" is neither a number nor number±uncertainty"
+                )
             }
             Self::Formel { seite, fehler } => {
                 let seite = match seite {
-                    Seite::Links => "linke",
-                    Seite::Rechts => "rechte",
+                    Seite::Links => t!("linke", "left"),
+                    Seite::Rechts => t!("rechte", "right"),
                 };
-                write!(f, "{seite} Seite, {fehler}")
+                schreibe!(f, "{seite} Seite, {fehler}", "{seite} side, {fehler}")
             }
-            Self::ListeUnlesbar { text } => write!(
+            Self::ListeUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\" ist keine Liste von Zahlen, mit Komma getrennt"
+                "\"{text}\" ist keine Liste von Zahlen, mit Komma getrennt",
+                "\"{text}\" is not a list of numbers separated by commas"
             ),
-            Self::KatalogzeileUnlesbar { text } => write!(
+            Self::KatalogzeileUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\" ist keine Katalogzeile der Form Name: wert, wert, ..."
+                "\"{text}\" ist keine Katalogzeile der Form Name: wert, wert, ...",
+                "\"{text}\" is not a catalog row of the form Name: value, value, ..."
             ),
             Self::Zeilenname(fehler) => write!(f, "{fehler}"),
             Self::UnbekannteAuswahlzeile { auswahl, zeile } => {
-                write!(f, "Auswahl \"{auswahl}\" hat keine Zeile \"{zeile}\"")
+                schreibe!(
+                    f,
+                    "Auswahl \"{auswahl}\" hat keine Zeile \"{zeile}\"",
+                    "choice \"{auswahl}\" has no row \"{zeile}\""
+                )
             }
-            Self::KeineAuswahl { name } => write!(
+            Self::KeineAuswahl { name } => schreibe!(
                 f,
-                "\"{name}\" ist keine Auswahl; `is` und `per` gehen nur mit einer Auswahl"
+                "\"{name}\" ist keine Auswahl; `is` und `per` gehen nur mit einer Auswahl",
+                "\"{name}\" is not a choice; `is` and `per` only work with a choice"
             ),
-            Self::SpaltenUngleichAuswahl { auswahl, spalten } => write!(
+            Self::SpaltenUngleichAuswahl { auswahl, spalten } => schreibe!(
                 f,
                 "die Spalten \"{spalten}\" sind nicht genau die Zeilen der Auswahl \"{auswahl}\", \
-                 jede einmal"
+                 jede einmal",
+                "the columns \"{spalten}\" are not exactly the rows of the choice \"{auswahl}\", \
+                 each once"
             ),
-            Self::JeZeileFehlt { auswahl } => write!(
+            Self::JeZeileFehlt { auswahl } => schreibe!(
                 f,
-                "die Stufentabelle je \"{auswahl}\" braucht als erste Zeile je: mit den \
-                 Spalten"
+                "die Stufentabelle je \"{auswahl}\" braucht als erste Zeile per: mit den \
+                 Spalten",
+                "the step table per \"{auswahl}\" needs per: with the columns as its first \
+                 line"
             ),
-            Self::StufenzeileUnvollstaendig { erwartet, gelesen } => write!(
+            Self::StufenzeileUnvollstaendig { erwartet, gelesen } => schreibe!(
                 f,
-                "die Zeile hat {gelesen} Werte, die Tabelle {erwartet} Spalten"
+                "die Zeile hat {gelesen} Werte, die Tabelle {erwartet} Spalten",
+                "the line has {gelesen} values, the table {erwartet} columns"
             ),
             Self::Modell(fehler) => write!(f, "{fehler}"),
             Self::Baustein(fehler) => write!(f, "{fehler}"),
@@ -591,7 +743,9 @@ impl fmt::Display for LeseUrsache {
             Self::Bild(fehler) => write!(f, "{fehler}"),
             Self::Symbol(fehler) => write!(f, "{fehler}"),
             Self::Frage(fehler) => write!(f, "{fehler}"),
-            Self::WeitereAusgelassen => write!(f, "weitere Fehler ausgelassen"),
+            Self::WeitereAusgelassen => {
+                schreibe!(f, "weitere Fehler ausgelassen", "further errors omitted")
+            }
         }
     }
 }
@@ -601,7 +755,7 @@ impl fmt::Display for LeseFehler {
         write!(f, "{}: {}", self.stelle, self.ursache)?;
         match self.art {
             Fehlerart::Eigen => Ok(()),
-            Fehlerart::Folge => write!(f, " (Folgefehler)"),
+            Fehlerart::Folge => schreibe!(f, " (Folgefehler)", " (follow-up error)"),
         }
     }
 }

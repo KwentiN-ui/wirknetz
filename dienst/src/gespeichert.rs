@@ -399,7 +399,7 @@ impl crate::Bestand {
         let texte = self.texte();
         let text = datei.text().map(AsRef::as_ref).unwrap_or_default();
         let mut fragen = gespeicherte_fragen(pfad, text, modell, &texte);
-        if datei.meldungen.iter().any(|m| {
+        if datei.meldungen.jetzt().iter().any(|m| {
             m.art != protokoll::Meldungsart::Folge && m.art != protokoll::Meldungsart::Hinweis
         }) {
             for f in &mut fragen {

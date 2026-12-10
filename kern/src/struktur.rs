@@ -1394,29 +1394,55 @@ pub enum StrukturFehler {
 impl fmt::Display for StrukturFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnbekannterName { name } => write!(f, "Größe \"{name}\" ist nicht angelegt"),
+            Self::UnbekannterName { name } => schreibe!(
+                f,
+                "Größe \"{name}\" ist nicht angelegt",
+                "quantity \"{name}\" is not defined"
+            ),
             Self::FremdeKennung { groesse } => {
-                write!(f, "Kennung {groesse:?} gehört nicht zu diesem Modell")
-            }
-            Self::UnbekannterBlock { name } => write!(f, "Block \"{name}\" ist nicht angelegt"),
-            Self::FremderBlock { block } => {
-                write!(f, "Kennung {block:?} gehört zu keinem Block dieses Modells")
-            }
-            Self::FremderZusatzblock { zusatz } => {
-                write!(
+                schreibe!(
                     f,
-                    "Kennung {zusatz:?} gehört zu keinem Zusatzblock der Frage"
+                    "Kennung {groesse:?} gehört nicht zu diesem Modell",
+                    "id {groesse:?} does not belong to this model"
                 )
             }
-            Self::KeineUngleichung { block } => write!(
+            Self::UnbekannterBlock { name } => schreibe!(
                 f,
-                "{block} ist keine Ungleichung und kann kein Nachweis sein"
+                "Block \"{name}\" ist nicht angelegt",
+                "block \"{name}\" is not defined"
+            ),
+            Self::FremderBlock { block } => {
+                schreibe!(
+                    f,
+                    "Kennung {block:?} gehört zu keinem Block dieses Modells",
+                    "id {block:?} belongs to no block of this model"
+                )
+            }
+            Self::FremderZusatzblock { zusatz } => {
+                schreibe!(
+                    f,
+                    "Kennung {zusatz:?} gehört zu keinem Zusatzblock der Frage",
+                    "id {zusatz:?} belongs to no extra block of the question"
+                )
+            }
+            Self::KeineUngleichung { block } => schreibe!(
+                f,
+                "{block} ist keine Ungleichung und kann kein Nachweis sein",
+                "{block} is not an inequality and cannot be a check"
             ),
             Self::NichtsGesucht => {
-                write!(f, "die Frage sucht keine Größe und nennt keinen Nachweis")
+                schreibe!(
+                    f,
+                    "die Frage sucht keine Größe und nennt keinen Nachweis",
+                    "the question looks for no quantity and names no check"
+                )
             }
             Self::GesuchtIstBekannt { name } => {
-                write!(f, "Größe \"{name}\" ist zugleich gesucht und bekannt")
+                schreibe!(
+                    f,
+                    "Größe \"{name}\" ist zugleich gesucht und bekannt",
+                    "quantity \"{name}\" is both sought and known"
+                )
             }
             Self::Unbestimmt {
                 gesucht,
@@ -1424,17 +1450,21 @@ impl fmt::Display for StrukturFehler {
                 fehlt,
             } => {
                 if fehlt.is_empty() {
-                    let (verb, was) = if frei.len() == 1 {
-                        ("fehlt", "Gleichung oder bekannte Größe")
+                    let gesucht = gesucht.join(", ");
+                    let n = frei.len();
+                    return if n == 1 {
+                        schreibe!(
+                            f,
+                            "unbestimmt: {gesucht}; es fehlt 1 Gleichung oder bekannte Größe",
+                            "underdetermined: {gesucht}; 1 equation or known quantity is missing"
+                        )
                     } else {
-                        ("fehlen", "Gleichungen oder bekannte Größen")
+                        schreibe!(
+                            f,
+                            "unbestimmt: {gesucht}; es fehlen {n} Gleichungen oder bekannte Größen",
+                            "underdetermined: {gesucht}; {n} equations or known quantities are missing"
+                        )
                     };
-                    return write!(
-                        f,
-                        "unbestimmt: {}; es {verb} {} {was}",
-                        gesucht.join(", "),
-                        frei.len()
-                    );
                 }
                 for (i, eintrag) in fehlt.iter().enumerate() {
                     if i > 0 {
@@ -1444,16 +1474,21 @@ impl fmt::Display for StrukturFehler {
                 }
                 Ok(())
             }
-            Self::Ueberzaehlig { bloecke } => write!(
+            Self::Ueberzaehlig { bloecke } => schreibe!(
                 f,
                 "überzählig, diese Blöcke legen bereits bestimmte Größen erneut fest: {}",
+                "overdetermined, these blocks fix already determined quantities again: {}",
                 bloecke
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::Intern => write!(f, "innerer Fehler der Strukturanalyse"),
+            Self::Intern => schreibe!(
+                f,
+                "innerer Fehler der Strukturanalyse",
+                "internal error of the structure analysis"
+            ),
         }
     }
 }

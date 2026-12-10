@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 wirknetz-einheit.workspace = true
+wirknetz-sprache.workspace = true
 
 [lints]
 workspace = true

@@ -160,37 +160,68 @@ pub enum Umbauhindernis {
 impl fmt::Display for Umbauhindernis {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Leer => write!(f, "die Menge ist leer"),
+            Self::Leer => schreibe!(f, "die Menge ist leer", "the set is empty"),
             Self::Unbekannt { art, name } => {
-                write!(f, "auf der Ebene steht kein {art} \"{name}\"")
+                schreibe!(
+                    f,
+                    "auf der Ebene steht kein {art} \"{name}\"",
+                    "there is no {art} \"{name}\" on the level"
+                )
             }
             Self::NameVergeben { name, stelle } => {
-                write!(f, "\"{name}\" ist schon vergeben ({stelle})")
+                schreibe!(
+                    f,
+                    "\"{name}\" ist schon vergeben ({stelle})",
+                    "\"{name}\" is already taken ({stelle})"
+                )
             }
-            Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
-            Self::Lesefehler(fehler) => write!(f, "die Ebene hat einen Lesefehler: {fehler}"),
-            Self::KatalogUeberGrenze { name, stelle } => write!(
+            Self::UngueltigerName { name } => schreibe!(
                 f,
-                "der Katalog \"{name}\" würde innen und außen gebraucht ({stelle})"
+                "\"{name}\" ist kein gültiger Name",
+                "\"{name}\" is not a valid name"
             ),
-            Self::PfadNachAussen { stelle } => write!(
+            Self::Lesefehler(fehler) => schreibe!(
                 f,
-                "{stelle}: der Pfad führt über ein Teil außerhalb der Menge zu keiner Größe"
+                "die Ebene hat einen Lesefehler: {fehler}",
+                "the level has a read error: {fehler}"
             ),
-            Self::VerweisInTeil { stelle } => write!(
+            Self::KatalogUeberGrenze { name, stelle } => schreibe!(
                 f,
-                "{stelle}: der Pfad führt von außen in ein Teil der Menge, an den Anschlüssen vorbei"
+                "der Katalog \"{name}\" würde innen und außen gebraucht ({stelle})",
+                "the catalog \"{name}\" would be needed inside and outside ({stelle})"
+            ),
+            Self::PfadNachAussen { stelle } => schreibe!(
+                f,
+                "{stelle}: der Pfad führt über ein Teil außerhalb der Menge zu keiner Größe",
+                "{stelle}: the path leads through a part outside the set to no quantity"
+            ),
+            Self::VerweisInTeil { stelle } => schreibe!(
+                f,
+                "{stelle}: der Pfad führt von außen in ein Teil der Menge, an den Anschlüssen vorbei",
+                "{stelle}: the path leads from outside into a part of the set, bypassing the ports"
             ),
             Self::UebergabeMitPfad { name } => {
-                write!(f, "die Übergabe an \"{name}\" nennt innen einen Pfad")
+                schreibe!(
+                    f,
+                    "die Übergabe an \"{name}\" nennt innen einen Pfad",
+                    "the passing to \"{name}\" names a path inside"
+                )
             }
-            Self::BausteinFehlt { name } => write!(f, "kein Baustein \"{name}\""),
-            Self::Hinweis(hinweis) => write!(
+            Self::BausteinFehlt { name } => {
+                schreibe!(f, "kein Baustein \"{name}\"", "no component \"{name}\"")
+            }
+            Self::Hinweis(hinweis) => schreibe!(
                 f,
                 "der neue Text hätte einen Hinweis: {}: {}",
-                hinweis.stelle, hinweis.ursache
+                "the new text would have a hint: {}: {}",
+                hinweis.stelle,
+                hinweis.ursache
             ),
-            Self::Ergebnis(fehler) => write!(f, "der neue Text hätte einen Fehler: {fehler}"),
+            Self::Ergebnis(fehler) => schreibe!(
+                f,
+                "der neue Text hätte einen Fehler: {fehler}",
+                "the new text would have an error: {fehler}"
+            ),
         }
     }
 }

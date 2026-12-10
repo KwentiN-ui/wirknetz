@@ -854,15 +854,20 @@ impl fmt::Display for NachweisFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NichtAuswertbar { block } => {
-                write!(f, "Nachweis {block} ist am Ort nicht auswertbar")
+                schreibe!(
+                    f,
+                    "Nachweis {block} ist am Ort nicht auswertbar",
+                    "check {block} cannot be evaluated at the location"
+                )
             }
             Self::SeiteNichtPositiv {
                 block,
                 links,
                 rechts,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Nachweis {block}: beide Seiten müssen positiv sein, links {links}, rechts {rechts}"
+                "Nachweis {block}: beide Seiten müssen positiv sein, links {links}, rechts {rechts}",
+                "check {block}: both sides must be positive, left {links}, right {rechts}"
             ),
         }
     }
@@ -880,7 +885,11 @@ pub enum AntwortFehler {
 impl fmt::Display for AntwortFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Intern => write!(f, "innerer Fehler beim Bilden der Antwort"),
+            Self::Intern => schreibe!(
+                f,
+                "innerer Fehler beim Bilden der Antwort",
+                "internal error while forming the answer"
+            ),
         }
     }
 }

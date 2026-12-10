@@ -318,26 +318,29 @@ fn schreibe_keine_loesung(
     immer_singulaer: bool,
 ) -> fmt::Result {
     if immer_singulaer {
-        return write!(
+        return schreibe!(
             f,
             "keine Lösung: am ersten Start und in {anlaeufe} weiteren Anläufen singulär, die Gleichungen widersprechen sich oder hängen voneinander ab, in: {}",
+            "no solution: singular at the first start and in {anlaeufe} further attempts, the equations contradict each other or depend on each other, in: {}",
             namen(bloecke)
         );
     }
     if ohne_bereich.is_empty() {
-        write!(f, "keine Lösung im Bereich")?;
+        schreibe!(f, "keine Lösung im Bereich", "no solution within the range")?;
     } else {
-        write!(f, "keine Lösung gefunden")?;
+        schreibe!(f, "keine Lösung gefunden", "no solution found")?;
     }
-    write!(
+    schreibe!(
         f,
         " nach dem ersten Start und {anlaeufe} weiteren Anläufen in: {} ({erster})",
+        " after the first start and {anlaeufe} further attempts in: {} ({erster})",
         namen(bloecke)
     )?;
     if !ohne_bereich.is_empty() {
-        write!(
+        schreibe!(
             f,
             "; ohne Bereich sind {}, ein Bereich oder Startwert dafür hilft",
+            "; without a range they are {}, a range or start value for it helps",
             ohne_bereich.join(", ")
         )?;
     }
@@ -352,10 +355,20 @@ fn schreibe_nicht_in_menge(
     darunter: Option<f64>,
     darueber: Option<f64>,
 ) -> fmt::Result {
-    write!(f, "Wert {wert} von \"{name}\" ist kein erlaubter Wert")?;
+    schreibe!(
+        f,
+        "Wert {wert} von \"{name}\" ist kein erlaubter Wert",
+        "value {wert} of \"{name}\" is not an allowed value"
+    )?;
     match (darunter, darueber) {
-        (Some(a), Some(b)) => write!(f, ", die nächsten sind {a} und {b}"),
-        (Some(a), None) | (None, Some(a)) => write!(f, ", der nächste ist {a}"),
+        (Some(a), Some(b)) => schreibe!(
+            f,
+            ", die nächsten sind {a} und {b}",
+            ", the nearest are {a} and {b}"
+        ),
+        (Some(a), None) | (None, Some(a)) => {
+            schreibe!(f, ", der nächste ist {a}", ", the nearest is {a}")
+        }
         (None, None) => Ok(()),
     }
 }
@@ -367,12 +380,21 @@ fn schreibe_ohne_bezug(
     punkt: Option<&str>,
     fehlend: &[String],
 ) -> fmt::Result {
-    write!(f, "{block} ist eine Stärke und braucht einen Bezug, ")?;
+    schreibe!(
+        f,
+        "{block} ist eine Stärke und braucht einen Bezug, ",
+        "{block} is a scaling and needs a reference, "
+    )?;
     match punkt {
-        None => write!(f, "die Frage hat aber keinen Punkt"),
-        Some(punkt) => write!(
+        None => schreibe!(
+            f,
+            "die Frage hat aber keinen Punkt",
+            "but the question has no point"
+        ),
+        Some(punkt) => schreibe!(
             f,
             "der Punkt \"{punkt}\" belegt {} nicht",
+            "the point \"{punkt}\" does not set {}",
             fehlend.join(", ")
         ),
     }
@@ -385,10 +407,18 @@ fn schreibe_kein_fall(
     werte: &[(String, f64)],
     mit_sonst: bool,
 ) -> fmt::Result {
-    write!(f, "in {block} trifft kein Fall zu")?;
+    schreibe!(
+        f,
+        "in {block} trifft kein Fall zu",
+        "no case applies in {block}"
+    )?;
     schreibe_werte(f, werte)?;
     if mit_sonst {
-        write!(f, " (eine Bedingung hat keinen Wert)")?;
+        schreibe!(
+            f,
+            " (eine Bedingung hat keinen Wert)",
+            " (a condition has no value)"
+        )?;
     }
     Ok(())
 }
@@ -399,7 +429,7 @@ fn schreibe_werte(f: &mut fmt::Formatter<'_>, werte: &[(String, f64)]) -> fmt::R
         return Ok(());
     }
     let werte: Vec<String> = werte.iter().map(|(n, w)| format!("{n} = {w}")).collect();
-    write!(f, " bei {}", werte.join(", "))
+    schreibe!(f, " bei {}", " at {}", werte.join(", "))
 }
 
 /// `; am Rand des Bereichs: a unten, b oben`, nichts ohne Größen am Rand.
@@ -410,11 +440,16 @@ fn schreibe_am_rand(f: &mut fmt::Formatter<'_>, am_rand: &[(String, Rand)]) -> f
     let namen: Vec<String> = am_rand
         .iter()
         .map(|(name, rand)| match rand {
-            Rand::Unten => format!("{name} unten"),
-            Rand::Oben => format!("{name} oben"),
+            Rand::Unten => formatiere!("{name} unten", "{name} at the bottom"),
+            Rand::Oben => formatiere!("{name} oben", "{name} at the top"),
         })
         .collect();
-    write!(f, "; am Rand des Bereichs: {}", namen.join(", "))
+    schreibe!(
+        f,
+        "; am Rand des Bereichs: {}",
+        "; at the edge of the range: {}",
+        namen.join(", ")
+    )
 }
 
 /// Blocknamen für Meldungen, durch Komma getrennt.
@@ -427,32 +462,47 @@ fn namen(bloecke: &[Blockname]) -> String {
 }
 
 impl fmt::Display for RechenFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Fall, in zwei Sprachen"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::FehlenderWert { name } => write!(f, "Größe \"{name}\" hat keinen Wert"),
+            Self::FehlenderWert { name } => schreibe!(
+                f,
+                "Größe \"{name}\" hat keinen Wert",
+                "quantity \"{name}\" has no value"
+            ),
             Self::NichtInMenge {
                 name,
                 wert,
                 darunter,
                 darueber,
             } => schreibe_nicht_in_menge(f, name, *wert, *darunter, *darueber),
-            Self::WahlFehlt { auswahl } => write!(
+            Self::WahlFehlt { auswahl } => schreibe!(
                 f,
-                "Auswahl \"{auswahl}\" hat keine Wahl, etwa {auswahl} = Zeilenname im Punkt"
+                "Auswahl \"{auswahl}\" hat keine Wahl, etwa {auswahl} = Zeilenname im Punkt",
+                "choice \"{auswahl}\" has no pick, e.g. {auswahl} = row name in the point"
             ),
-            Self::NichtEndlich { name } => write!(f, "Wert von \"{name}\" ist nicht endlich"),
-            Self::NichtPositiv { name, wert } => write!(
+            Self::NichtEndlich { name } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" ist nicht positiv; null und negative Werte brauchen einen Bereich mit unterer Grenze von null oder darunter"
+                "Wert von \"{name}\" ist nicht endlich",
+                "value of \"{name}\" is not finite"
+            ),
+            Self::NichtPositiv { name, wert } => schreibe!(
+                f,
+                "Wert {wert} von \"{name}\" ist nicht positiv; null und negative Werte brauchen einen Bereich mit unterer Grenze von null oder darunter",
+                "value {wert} of \"{name}\" is not positive; zero and negative values need a range with a lower limit of zero or below"
             ),
             Self::AusserhalbBereich {
                 name,
                 wert,
                 untere,
                 obere,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {untere}..{obere}"
+                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {untere}..{obere}",
+                "value {wert} of \"{name}\" is outside the range {untere}..{obere}"
             ),
             Self::KeineLoesung {
                 bloecke,
@@ -468,38 +518,55 @@ impl fmt::Display for RechenFehler {
                 erster,
                 *immer_singulaer,
             ),
-            Self::KeineGleichung { block } => write!(f, "{block} ist keine Gleichung"),
+            Self::KeineGleichung { block } => schreibe!(
+                f,
+                "{block} ist keine Gleichung",
+                "{block} is not an equation"
+            ),
             Self::OhneBezug {
                 block,
                 punkt,
                 fehlend,
             } => schreibe_ohne_bezug(f, block, punkt.as_deref(), fehlend),
             Self::NichtAuswertbar { bloecke, werte } => {
-                write!(f, "Formeln ohne Wert in: {}", namen(bloecke))?;
-                schreibe_werte(f, werte)?;
-                write!(
+                schreibe!(
                     f,
-                    " (etwa Wurzel oder ln einer negativen Zahl, ln(0), Teilen durch null)"
+                    "Formeln ohne Wert in: {}",
+                    "formulas without a value in: {}",
+                    namen(bloecke)
+                )?;
+                schreibe_werte(f, werte)?;
+                schreibe!(
+                    f,
+                    " (etwa Wurzel oder ln einer negativen Zahl, ln(0), Teilen durch null)",
+                    " (e.g. root or ln of a negative number, ln(0), division by zero)"
                 )
             }
             Self::Singulaer { bloecke } => {
-                write!(f, "Jacobi-Matrix singulär in: {}", namen(bloecke))
+                schreibe!(
+                    f,
+                    "Jacobi-Matrix singulär in: {}",
+                    "Jacobian matrix singular in: {}",
+                    namen(bloecke)
+                )
             }
             Self::KeineKonvergenz {
                 bloecke,
                 rest,
                 am_rand,
             } => {
-                write!(
+                schreibe!(
                     f,
                     "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
+                    "no solution found (residual {rest:.1e}) in: {}",
                     namen(bloecke)
                 )?;
                 schreibe_am_rand(f, am_rand)
             }
-            Self::Fallsprung { block, von, nach } => write!(
+            Self::Fallsprung { block, von, nach } => schreibe!(
                 f,
-                "keine Lösung in {block}: der Löser springt zwischen den Fällen \"{von}\" und \"{nach}\", die Lösung des einen liegt jeweils im anderen"
+                "keine Lösung in {block}: der Löser springt zwischen den Fällen \"{von}\" und \"{nach}\", die Lösung des einen liegt jeweils im anderen",
+                "no solution in {block}: the solver jumps between the cases \"{von}\" and \"{nach}\", the solution of each lies in the other"
             ),
             Self::KeinFall {
                 block,
@@ -512,11 +579,16 @@ impl fmt::Display for RechenFehler {
                 wert,
                 von,
                 bis,
-            } => write!(
+            } => schreibe!(
                 f,
-                "{groesse} = {wert} liegt außerhalb der Kennlinie {block}, die von {von} bis {bis} reicht"
+                "{groesse} = {wert} liegt außerhalb der Kennlinie {block}, die von {von} bis {bis} reicht",
+                "{groesse} = {wert} lies outside the curve {block}, which reaches from {von} to {bis}"
             ),
-            Self::Intern => write!(f, "innerer Fehler beim Rechnen"),
+            Self::Intern => schreibe!(
+                f,
+                "innerer Fehler beim Rechnen",
+                "internal error while calculating"
+            ),
         }
     }
 }

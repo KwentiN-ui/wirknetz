@@ -129,41 +129,56 @@ impl fmt::Display for NutzeFehler {
             }
         };
         match self {
-            Self::PfadFehlt => write!(
+            Self::PfadFehlt => schreibe!(
                 f,
-                "nach `use` fehlt der Pfad in Anführungszeichen, etwa `use \"bibliothek/stufe.wn\"`"
+                "nach `use` fehlt der Pfad in Anführungszeichen, etwa `use \"bibliothek/stufe.wn\"`",
+                "after `use` the path in quotes is missing, e.g. `use \"bibliothek/stufe.wn\"`"
             ),
-            Self::UngueltigerPfad { pfad } => write!(
+            Self::UngueltigerPfad { pfad } => schreibe!(
                 f,
-                "Pfad \"{pfad}\" ist leer, absolut oder enthält \\; Pfade sind relativ und mit / getrennt"
+                "Pfad \"{pfad}\" ist leer, absolut oder enthält \\; Pfade sind relativ und mit / getrennt",
+                "path \"{pfad}\" is empty, absolute or contains \\; paths are relative and separated by /"
             ),
-            Self::UeberDieWurzel { pfad } => write!(
+            Self::UeberDieWurzel { pfad } => schreibe!(
                 f,
-                "Pfad \"{pfad}\" führt mit .. über den Ordner der gelesenen Datei hinaus"
+                "Pfad \"{pfad}\" führt mit .. über den Ordner der gelesenen Datei hinaus",
+                "path \"{pfad}\" leads with .. beyond the folder of the read file"
             ),
-            Self::DateiFehlt { pfad } => write!(f, "Datei \"{pfad}\" gibt es nicht"),
-            Self::DateiNichtGeladen { pfad } => write!(
+            Self::DateiFehlt { pfad } => schreibe!(
                 f,
-                "Datei \"{pfad}\" ist nicht geladen; mit einer Quelle einfügen oder neu lesen"
+                "Datei \"{pfad}\" gibt es nicht",
+                "file \"{pfad}\" does not exist"
+            ),
+            Self::DateiNichtGeladen { pfad } => schreibe!(
+                f,
+                "Datei \"{pfad}\" ist nicht geladen; mit einer Quelle einfügen oder neu lesen",
+                "file \"{pfad}\" is not loaded; insert it with a source or read again"
             ),
             Self::Kreis { dateien } => {
                 let kreis: Vec<String> = dateien
                     .iter()
-                    .map(|d| datei(d, "die gelesene Datei"))
+                    .map(|d| datei(d, t!("die gelesene Datei", "the read file")))
                     .collect();
-                write!(f, "Dateien nutzen sich im Kreis: {}", kreis.join(" → "))
+                schreibe!(
+                    f,
+                    "Dateien nutzen sich im Kreis: {}",
+                    "files use each other in a circle: {}",
+                    kreis.join(" → ")
+                )
             }
-            Self::NurBausteine { wort } => write!(
+            Self::NurBausteine { wort } => schreibe!(
                 f,
-                "\"{wort}\" in einer genutzten Datei: sie darf nur Bausteine und `use` enthalten"
+                "\"{wort}\" in einer genutzten Datei: sie darf nur Bausteine und `use` enthalten",
+                "\"{wort}\" in a used file: it may only contain components and `use`"
             ),
             Self::BausteinInZweiDateien { name, dateien } => {
                 let [erste, zweite] = dateien.as_ref();
-                write!(
+                schreibe!(
                     f,
                     "Baustein \"{name}\" steht in {} und in {}",
-                    datei(erste, "der gelesenen Datei"),
-                    datei(zweite, "der gelesenen Datei")
+                    "component \"{name}\" is in {} and in {}",
+                    datei(erste, t!("der gelesenen Datei", "the read file")),
+                    datei(zweite, t!("der gelesenen Datei", "the read file"))
                 )
             }
         }

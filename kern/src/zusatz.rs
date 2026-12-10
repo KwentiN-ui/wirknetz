@@ -76,7 +76,7 @@ impl fmt::Display for Blockname {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Modell(name) => write!(f, "{name}"),
-            Self::Zusatz(name) => write!(f, "Zusatzblock {name}"),
+            Self::Zusatz(name) => schreibe!(f, "Zusatzblock {name}", "extra block {name}"),
         }
     }
 }
@@ -441,31 +441,51 @@ impl fmt::Display for ZusatzFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Lesen(ursache) => write!(f, "{ursache}"),
-            Self::NameLeer => write!(f, "Zusatzblock braucht einen Namen vor dem Doppelpunkt"),
-            Self::KeinVergleich { text } => write!(
+            Self::NameLeer => schreibe!(
                 f,
-                "\"{text}\" ist weder Gleichung noch Ungleichung (=, <= oder >=) noch abhaengig, waage oder staerke"
+                "Zusatzblock braucht einen Namen vor dem Doppelpunkt",
+                "extra block needs a name before the colon"
+            ),
+            Self::KeinVergleich { text } => schreibe!(
+                f,
+                "\"{text}\" ist weder Gleichung noch Ungleichung (=, <= oder >=) noch depends, balance oder scaling",
+                "\"{text}\" is neither an equation nor an inequality (=, <= or >=) nor depends, balance or scaling"
             ),
             Self::Inhalt(fehler) => write!(f, "{fehler}"),
             Self::OhneGroesse { name } => {
-                write!(f, "Zusatzblock \"{name}\" enthält keine Größe des Modells")
+                schreibe!(
+                    f,
+                    "Zusatzblock \"{name}\" enthält keine Größe des Modells",
+                    "extra block \"{name}\" contains no quantity of the model"
+                )
             }
-            Self::NameImModell { name } => write!(
+            Self::NameImModell { name } => schreibe!(
                 f,
-                "\"{name}\" ist schon ein Block des Modells, der Zusatzblock braucht einen anderen Namen"
+                "\"{name}\" ist schon ein Block des Modells, der Zusatzblock braucht einen anderen Namen",
+                "\"{name}\" is already a block of the model, the extra block needs another name"
             ),
             Self::Doppelt { name } => {
-                write!(f, "zwei Zusatzblöcke heißen \"{name}\"")
+                schreibe!(
+                    f,
+                    "zwei Zusatzblöcke heißen \"{name}\"",
+                    "two extra blocks are named \"{name}\""
+                )
             }
-            Self::ZuViele => write!(f, "zu viele Zusatzblöcke"),
-            Self::GroesseImModell { name } => write!(
+            Self::ZuViele => schreibe!(f, "zu viele Zusatzblöcke", "too many extra blocks"),
+            Self::GroesseImModell { name } => schreibe!(
                 f,
-                "\"{name}\" ist schon eine Größe oder Auswahl des Modells, die Zusatzgröße braucht einen anderen Namen"
+                "\"{name}\" ist schon eine Größe oder Auswahl des Modells, die Zusatzgröße braucht einen anderen Namen",
+                "\"{name}\" is already a quantity or choice of the model, the extra quantity needs another name"
             ),
-            Self::GroesseDoppelt { name } => write!(f, "zwei Zusatzgrößen heißen \"{name}\""),
-            Self::ZusammengesetztesZeichen { name } => write!(
+            Self::GroesseDoppelt { name } => schreibe!(
                 f,
-                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+                "zwei Zusatzgrößen heißen \"{name}\"",
+                "two extra quantities are named \"{name}\""
+            ),
+            Self::ZusammengesetztesZeichen { name } => schreibe!(
+                f,
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)",
+                "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
         }
     }

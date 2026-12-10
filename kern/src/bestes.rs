@@ -147,10 +147,15 @@ pub enum SuchbereichFehler {
 impl fmt::Display for SuchbereichFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NichtEndlich => write!(f, "Grenze des Suchbereichs ist nicht endlich"),
-            Self::Verkehrt { untere, obere } => write!(
+            Self::NichtEndlich => schreibe!(
                 f,
-                "untere Grenze des Suchbereichs {untere} ist nicht kleiner als die obere {obere}"
+                "Grenze des Suchbereichs ist nicht endlich",
+                "limit of the search range is not finite"
+            ),
+            Self::Verkehrt { untere, obere } => schreibe!(
+                f,
+                "untere Grenze des Suchbereichs {untere} ist nicht kleiner als die obere {obere}",
+                "lower limit of the search range {untere} is not less than the upper one {obere}"
             ),
         }
     }
@@ -284,27 +289,45 @@ pub enum BestesFehler {
 }
 
 impl fmt::Display for BestesFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Fall, in zwei Sprachen"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::KeineFreieGroesse => write!(f, "keine freie Größe angegeben"),
+            Self::KeineFreieGroesse => {
+                schreibe!(f, "keine freie Größe angegeben", "no free quantity given")
+            }
             Self::ZielNichtGesucht { name } => {
-                write!(f, "Ziel {name} ist keine gesuchte Größe der Frage")
+                schreibe!(
+                    f,
+                    "Ziel {name} ist keine gesuchte Größe der Frage",
+                    "goal {name} is not a sought quantity of the question"
+                )
             }
             Self::FreieNichtBekannt { name } => {
-                write!(f, "freie Größe {name} ist keine bekannte Größe der Frage")
+                schreibe!(
+                    f,
+                    "freie Größe {name} ist keine bekannte Größe der Frage",
+                    "free quantity {name} is not a known quantity of the question"
+                )
             }
-            Self::FreieOhneBereich { name } => write!(
+            Self::FreieOhneBereich { name } => schreibe!(
                 f,
-                "freie Größe {name} hat weder einen Bereich im Modell noch einen Suchbereich"
+                "freie Größe {name} hat weder einen Bereich im Modell noch einen Suchbereich",
+                "free quantity {name} has neither a range in the model nor a search range"
             ),
-            Self::SuchbereichDoppelt { name } => write!(
+            Self::SuchbereichDoppelt { name } => schreibe!(
                 f,
-                "freie Größe {name} ist mit verschiedenen Suchbereichen genannt"
+                "freie Größe {name} ist mit verschiedenen Suchbereichen genannt",
+                "free quantity {name} is named with different search ranges"
             ),
-            Self::SuchbereichNichtPositiv { name, suchbereich } => write!(
+            Self::SuchbereichNichtPositiv { name, suchbereich } => schreibe!(
                 f,
                 "Suchbereich {} .. {} von {name} reicht bis null oder darunter; {name} ist \
                  positiv",
+                "search range {} .. {} of {name} reaches zero or below; {name} is \
+                 positive",
                 suchbereich.untere(),
                 suchbereich.obere()
             ),
@@ -312,54 +335,80 @@ impl fmt::Display for BestesFehler {
                 name,
                 suchbereich,
                 modell,
-            } => write!(
+            } => schreibe!(
                 f,
                 "Suchbereich {} .. {} von {name} liegt außerhalb des Bereichs im Modell {} .. {}",
+                "search range {} .. {} of {name} is outside the range in the model {} .. {}",
                 suchbereich.untere(),
                 suchbereich.obere(),
                 modell.untere(),
                 modell.obere()
             ),
-            Self::FreieDiskret { name } => write!(
+            Self::FreieDiskret { name } => schreibe!(
                 f,
                 "freie Größe {name} hat eine Wertemenge oder kommt aus einer Auswahl; das ist \
-                 noch nicht unterstützt"
+                 noch nicht unterstützt",
+                "free quantity {name} has a value set or comes from a choice; that is \
+                 not supported yet"
             ),
             Self::ZielOhneFreie { name } => {
-                write!(f, "Ziel {name} hängt von keiner freien Größe ab")
+                schreibe!(
+                    f,
+                    "Ziel {name} hängt von keiner freien Größe ab",
+                    "goal {name} depends on no free quantity"
+                )
             }
             Self::UnterStaerke { bloecke } => {
-                write!(
+                schreibe!(
                     f,
                     "auf dem Weg zum Ziel oder zu einem Nachweis liegen Blöcke unterhalb der \
-                     Wissensform Stärke:"
+                     Wissensform Stärke:",
+                    "on the way to the goal or to a check there are blocks below the \
+                     knowledge form scaling:"
                 )?;
                 for b in bloecke {
                     write!(f, " {b}")?;
                 }
                 Ok(())
             }
-            Self::Arbeitspunkt(e) => write!(f, "Arbeitspunkt nicht lösbar: {e}"),
-            Self::NachweisAmArbeitspunkt(e) => write!(f, "am Arbeitspunkt: {e}"),
-            Self::KeinLastfall => write!(f, "keine Lastfälle angegeben"),
-            Self::LastfallBelegtFreie { lastfall, name } => {
-                write!(f, "Lastfall {lastfall} belegt die freie Größe {name}")
-            }
-            Self::LastfallBelegtUnbekannte { lastfall, name } => write!(
+            Self::Arbeitspunkt(e) => schreibe!(
                 f,
-                "Lastfall {lastfall} belegt {name}, das in der Frage nicht bekannt ist"
+                "Arbeitspunkt nicht lösbar: {e}",
+                "working point not solvable: {e}"
             ),
-            Self::LastfallNichtLoesbar { lastfall, fehler } => {
-                write!(
+            Self::NachweisAmArbeitspunkt(e) => {
+                schreibe!(f, "am Arbeitspunkt: {e}", "at the working point: {e}")
+            }
+            Self::KeinLastfall => schreibe!(f, "keine Lastfälle angegeben", "no load cases given"),
+            Self::LastfallBelegtFreie { lastfall, name } => {
+                schreibe!(
                     f,
-                    "Arbeitspunkt im Lastfall {lastfall} nicht lösbar: {fehler}"
+                    "Lastfall {lastfall} belegt die freie Größe {name}",
+                    "load case {lastfall} sets the free quantity {name}"
                 )
             }
-            Self::KeinStartLoesbar { starts, erster } => write!(
+            Self::LastfallBelegtUnbekannte { lastfall, name } => schreibe!(
                 f,
-                "keiner der {starts} Starts ist lösbar; der erste: {erster}"
+                "Lastfall {lastfall} belegt {name}, das in der Frage nicht bekannt ist",
+                "load case {lastfall} sets {name}, which is not known in the question"
             ),
-            Self::Intern => write!(f, "innerer Fehler bei der Suche"),
+            Self::LastfallNichtLoesbar { lastfall, fehler } => {
+                schreibe!(
+                    f,
+                    "Arbeitspunkt im Lastfall {lastfall} nicht lösbar: {fehler}",
+                    "working point in load case {lastfall} not solvable: {fehler}"
+                )
+            }
+            Self::KeinStartLoesbar { starts, erster } => schreibe!(
+                f,
+                "keiner der {starts} Starts ist lösbar; der erste: {erster}",
+                "none of the {starts} starts is solvable; the first: {erster}"
+            ),
+            Self::Intern => schreibe!(
+                f,
+                "innerer Fehler bei der Suche",
+                "internal error during the search"
+            ),
         }
     }
 }

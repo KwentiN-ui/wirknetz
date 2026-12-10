@@ -395,6 +395,28 @@ fn ablehnung_mit_vorschlag_und_senken_der_formel() {
         panic!("{erg:?}");
     };
     assert_eq!(vorschlaege[0].text, "Größe k anlegen");
+    // Englisch derselbe Vorschlag: Der Name kommt aus der Art des Fehlers, nicht aus dem Satz.
+    let englisch = wirknetz_sprache::mit(wirknetz_sprache::Sprache::En, || {
+        befehl(
+            &ord,
+            "m.wn",
+            o.clone(),
+            Befehl::Inhalt {
+                block: "Spannung".to_owned(),
+                stufe: Blockstufe::Text("sig = k*F/A".to_owned()),
+            },
+        )
+    });
+    let Befehlsergebnis::Abgelehnt {
+        grund,
+        vorschlaege: englische,
+        ..
+    } = englisch
+    else {
+        panic!("{englisch:?}");
+    };
+    assert!(grund.contains("quantity \"k\" is not defined"), "{grund}");
+    assert_eq!(englische.len(), 1, "{englische:?}");
     let erg = befehl(&ord, "m.wn", o.clone(), vorschlaege[0].befehl.clone());
     let Befehlsergebnis::Gespeichert { aenderungen, .. } = erg else {
         panic!("{erg:?}");

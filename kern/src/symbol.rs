@@ -595,60 +595,93 @@ impl fmt::Display for SymbolFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZweiterAbschnitt => {
-                write!(f, "der Baustein hat schon einen Abschnitt `symbol`")
+                schreibe!(
+                    f,
+                    "der Baustein hat schon einen Abschnitt `symbol`",
+                    "the component already has a `symbol` section"
+                )
             }
-            Self::EndeFehlt => write!(f, "dem Abschnitt `symbol` fehlt `end`"),
-            Self::AlsName => write!(
+            Self::EndeFehlt => schreibe!(
+                f,
+                "dem Abschnitt `symbol` fehlt `end`",
+                "the section `symbol` lacks `end`"
+            ),
+            Self::AlsName => schreibe!(
                 f,
                 "`symbol` ist ein Schlüsselwort und beginnt den Abschnitt des Symbols; als \
-                 Name steht es direkt vor dem Doppelpunkt (`symbol:`)"
+                 Name steht es direkt vor dem Doppelpunkt (`symbol:`)",
+                "`symbol` is a keyword and starts the section of the symbol; as a \
+                 name it stands directly before the colon (`symbol:`)"
             ),
             Self::AusserhalbBaustein => {
-                write!(f, "ein Abschnitt `symbol` steht nur in einem Baustein")
+                schreibe!(
+                    f,
+                    "ein Abschnitt `symbol` steht nur in einem Baustein",
+                    "a `symbol` section only goes in a component"
+                )
             }
-            Self::UnbekannteForm { wort } => write!(
+            Self::UnbekannteForm { wort } => schreibe!(
                 f,
-                "\"{wort}\" ist keine Form im Abschnitt `symbol` (rechteck, ellipse, linie, \
-                 vieleck, text) und nicht `anschluss`"
+                "\"{wort}\" ist keine Form im Abschnitt `symbol` (rect, ellipse, line, \
+                 polygon, text) und nicht `port`",
+                "\"{wort}\" is not a shape in the section `symbol` (rect, ellipse, line, \
+                 polygon, text) and not `port`"
             ),
-            Self::KeineZahl { text } => write!(f, "\"{text}\" ist keine ganze Zahl"),
-            Self::AusserhalbFeld { zahl } => write!(
+            Self::KeineZahl { text } => schreibe!(
                 f,
-                "{zahl} liegt außerhalb des Felds; Koordinaten reichen von -100 bis 100"
+                "\"{text}\" ist keine ganze Zahl",
+                "\"{text}\" is not an integer"
             ),
-            Self::MassUngueltig { zahl } => write!(
+            Self::AusserhalbFeld { zahl } => schreibe!(
                 f,
-                "{zahl} ist kein Maß; Halbachsen und Schrifthöhe reichen von 1 bis 200"
+                "{zahl} liegt außerhalb des Felds; Koordinaten reichen von -100 bis 100",
+                "{zahl} is outside the field; coordinates reach from -100 to 100"
+            ),
+            Self::MassUngueltig { zahl } => schreibe!(
+                f,
+                "{zahl} ist kein Maß; Halbachsen und Schrifthöhe reichen von 1 bis 200",
+                "{zahl} is not a size; half axes and text height reach from 1 to 200"
             ),
             Self::Zahlen {
                 form,
                 erwartet,
                 gelesen,
-            } => write!(
+            } => schreibe!(
                 f,
-                "`{form}` braucht {erwartet}; hier stehen {gelesen} Zahlen"
+                "`{form}` braucht {erwartet}; hier stehen {gelesen} Zahlen",
+                "`{form}` needs {erwartet}; here there are {gelesen} numbers"
             ),
             Self::NichtFuellbar { form } => {
-                write!(f, "`{form}` hat keine Fläche und kann nicht `filled` sein")
+                schreibe!(
+                    f,
+                    "`{form}` hat keine Fläche und kann nicht `filled` sein",
+                    "`{form}` has no area and cannot be `filled`"
+                )
             }
-            Self::TextFehlt => write!(
+            Self::TextFehlt => schreibe!(
                 f,
                 "`text` braucht hinter den drei Zahlen seinen Inhalt in Anführungszeichen \
-                 und nichts dahinter"
+                 und nichts dahinter",
+                "`text` needs its content in quotes after the three numbers \
+                 and nothing after it"
             ),
-            Self::Klammer => write!(
+            Self::Klammer => schreibe!(
                 f,
                 "eine einzelne geschweifte Klammer im Text; ein Platzhalter ist `{{name}}`, \
-                 die Klammer selbst schreibt man doppelt"
+                 die Klammer selbst schreibt man doppelt",
+                "a single curly brace in the text; a placeholder is `{{name}}`, \
+                 the brace itself is written twice"
             ),
-            Self::TextZeichen => write!(
+            Self::TextZeichen => schreibe!(
                 f,
                 "der Inhalt eines Texts darf kein Anführungszeichen und keinen Zeilenumbruch \
-                 enthalten"
+                 enthalten",
+                "the content of a text must not contain a quote or a line break"
             ),
-            Self::PlatzUnlesbar { text } => write!(
+            Self::PlatzUnlesbar { text } => schreibe!(
                 f,
-                "\"{text}\" ist kein Platz; erwartet sind zwei ganze Zahlen `x, y`"
+                "\"{text}\" ist kein Platz; erwartet sind zwei ganze Zahlen `x, y`",
+                "\"{text}\" is not a place; expected are two integers `x, y`"
             ),
         }
     }
@@ -795,9 +828,21 @@ fn lies_vier<'a>(wort: &'a str, rest: &'a str, ellipse: bool) -> Result<Form, Ro
     let zahlen = liste(zahlen);
     let [a, b, c, d] = zahlen.as_slice() else {
         let (form, erwartet) = if ellipse {
-            ("ellipse", "vier Zahlen `mx, my, rx, ry`")
+            (
+                "ellipse",
+                t!(
+                    "vier Zahlen `mx, my, rx, ry`",
+                    "four numbers `mx, my, rx, ry`"
+                ),
+            )
         } else {
-            ("rect", "vier Zahlen `x1, y1, x2, y2`")
+            (
+                "rect",
+                t!(
+                    "vier Zahlen `x1, y1, x2, y2`",
+                    "four numbers `x1, y1, x2, y2`"
+                ),
+            )
         };
         return Err(zahlen_fehler(wort, rest, form, erwartet, zahlen.len()));
     };
@@ -833,9 +878,21 @@ fn lies_zug<'a>(wort: &'a str, rest: &'a str, vieleck: bool) -> Result<Form, Roh
     let zahlen = liste(zahlen);
     let fehler = || {
         let (form, erwartet) = if vieleck {
-            ("polygon", "mindestens drei Punkte `x1, y1, x2, y2, x3, y3`")
+            (
+                "polygon",
+                t!(
+                    "mindestens drei Punkte `x1, y1, x2, y2, x3, y3`",
+                    "at least three points `x1, y1, x2, y2, x3, y3`"
+                ),
+            )
         } else {
-            ("line", "mindestens zwei Punkte `x1, y1, x2, y2`")
+            (
+                "line",
+                t!(
+                    "mindestens zwei Punkte `x1, y1, x2, y2`",
+                    "at least two points `x1, y1, x2, y2`"
+                ),
+            )
         };
         zahlen_fehler(wort, rest, form, erwartet, zahlen.len())
     };
@@ -871,7 +928,10 @@ fn lies_text<'a>(wort: &'a str, rest: &'a str) -> Result<Form, Roh<'a>> {
             wort,
             rest,
             "text",
-            "drei Zahlen `x, y, hoehe` vor dem Inhalt",
+            t!(
+                "drei Zahlen `x, y, hoehe` vor dem Inhalt",
+                "three numbers `x, y, height` before the content"
+            ),
             zahlen.len(),
         ));
     };

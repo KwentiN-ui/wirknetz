@@ -476,10 +476,10 @@ pub enum Wissensform {
 impl fmt::Display for Wissensform {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Abhaengigkeit => "Abhängigkeit",
-            Self::Richtung => "Richtung",
-            Self::Staerke => "Stärke",
-            Self::Verlauf => "Verlauf",
+            Self::Abhaengigkeit => t!("Abhängigkeit", "dependency"),
+            Self::Richtung => t!("Richtung", "direction"),
+            Self::Staerke => t!("Stärke", "scaling"),
+            Self::Verlauf => t!("Verlauf", "full relation"),
         })
     }
 }
@@ -1104,73 +1104,130 @@ pub enum ModellFehler {
 }
 
 impl fmt::Display for ModellFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Fall, in zwei Sprachen"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ZusammengesetztesZeichen { name } => write!(
+            Self::ZusammengesetztesZeichen { name } => schreibe!(
                 f,
-                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+                "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)",
+                "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
-            Self::UngueltigerName { name } => write!(
+            Self::UngueltigerName { name } => schreibe!(
                 f,
-                "\"{name}\" ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)"
+                "\"{name}\" ist kein gültiger Name (Buchstaben, Ziffern, Unterstrich, beginnend mit Buchstabe)",
+                "\"{name}\" is not a valid name (letters, digits, underscore, starting with a letter)"
             ),
-            Self::ReservierterName { name } => write!(
+            Self::ReservierterName { name } => schreibe!(
                 f,
-                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen"
+                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen",
+                "\"{name}\" is a constant in formulas and cannot name a quantity"
             ),
-            Self::DoppelteGroesse { name } => write!(f, "Größe \"{name}\" ist doppelt angelegt"),
-            Self::DoppelterBlock { name } => write!(f, "Block \"{name}\" ist doppelt angelegt"),
-            Self::DoppelterPunkt { name } => write!(f, "Punkt \"{name}\" ist doppelt angelegt"),
+            Self::DoppelteGroesse { name } => schreibe!(
+                f,
+                "Größe \"{name}\" ist doppelt angelegt",
+                "quantity \"{name}\" is defined twice"
+            ),
+            Self::DoppelterBlock { name } => schreibe!(
+                f,
+                "Block \"{name}\" ist doppelt angelegt",
+                "block \"{name}\" is defined twice"
+            ),
+            Self::DoppelterPunkt { name } => schreibe!(
+                f,
+                "Punkt \"{name}\" ist doppelt angelegt",
+                "point \"{name}\" is defined twice"
+            ),
             Self::FremdeKennung { groesse } => {
-                write!(f, "Kennung {groesse:?} gehört nicht zu diesem Modell")
-            }
-            Self::LeererBlock { name } => write!(f, "Block \"{name}\" hat keine Größe"),
-            Self::DoppelterPort { block, groesse } => {
-                write!(f, "Block \"{block}\" nennt Größe \"{groesse}\" mehrfach")
-            }
-            Self::BereichVerkehrt { untere, obere } => {
-                write!(
+                schreibe!(
                     f,
-                    "Bereich {untere}..{obere}: untere Grenze liegt über der oberen"
+                    "Kennung {groesse:?} gehört nicht zu diesem Modell",
+                    "id {groesse:?} does not belong to this model"
                 )
             }
-            Self::NichtEndlich => write!(f, "Zahl ist nicht endlich"),
-            Self::DoppelterPunktwert { punkt, groesse } => {
-                write!(f, "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach")
+            Self::LeererBlock { name } => schreibe!(
+                f,
+                "Block \"{name}\" hat keine Größe",
+                "block \"{name}\" has no quantity"
+            ),
+            Self::DoppelterPort { block, groesse } => {
+                schreibe!(
+                    f,
+                    "Block \"{block}\" nennt Größe \"{groesse}\" mehrfach",
+                    "block \"{block}\" names quantity \"{groesse}\" more than once"
+                )
             }
-            Self::ZuVieleEintraege => write!(f, "zu viele Einträge für eine Kennung"),
+            Self::BereichVerkehrt { untere, obere } => {
+                schreibe!(
+                    f,
+                    "Bereich {untere}..{obere}: untere Grenze liegt über der oberen",
+                    "range {untere}..{obere}: lower limit is above the upper one"
+                )
+            }
+            Self::NichtEndlich => schreibe!(f, "Zahl ist nicht endlich", "number is not finite"),
+            Self::DoppelterPunktwert { punkt, groesse } => {
+                schreibe!(
+                    f,
+                    "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach",
+                    "point \"{punkt}\" names quantity \"{groesse}\" more than once"
+                )
+            }
+            Self::ZuVieleEintraege => schreibe!(
+                f,
+                "zu viele Einträge für eine Kennung",
+                "too many entries for one id"
+            ),
             Self::DoppelteDatenreihe { name } => {
-                write!(f, "Datenreihe \"{name}\" ist doppelt angelegt")
+                schreibe!(
+                    f,
+                    "Datenreihe \"{name}\" ist doppelt angelegt",
+                    "data series \"{name}\" is defined twice"
+                )
             }
             Self::DatenreiheOhneSpalte { name } => {
-                write!(f, "Datenreihe \"{name}\" hat keine Spalte")
+                schreibe!(
+                    f,
+                    "Datenreihe \"{name}\" hat keine Spalte",
+                    "data series \"{name}\" has no column"
+                )
             }
-            Self::DoppelteSpalte { reihe, groesse } => write!(
+            Self::DoppelteSpalte { reihe, groesse } => schreibe!(
                 f,
-                "Datenreihe \"{reihe}\" nennt Größe \"{groesse}\" mehrfach als Spalte"
+                "Datenreihe \"{reihe}\" nennt Größe \"{groesse}\" mehrfach als Spalte",
+                "data series \"{reihe}\" names quantity \"{groesse}\" more than once as a column"
             ),
             Self::FremdeDatenreihe { reihe } => {
-                write!(f, "Kennung {reihe:?} gehört nicht zu diesem Modell")
+                schreibe!(
+                    f,
+                    "Kennung {reihe:?} gehört nicht zu diesem Modell",
+                    "id {reihe:?} does not belong to this model"
+                )
             }
             Self::FalscheWertezahl {
                 reihe,
                 erwartet,
                 gefunden,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Datenreihe \"{reihe}\" hat {erwartet} Spalten, angegeben sind {gefunden} Werte"
+                "Datenreihe \"{reihe}\" hat {erwartet} Spalten, angegeben sind {gefunden} Werte",
+                "data series \"{reihe}\" has {erwartet} columns, {gefunden} values are given"
             ),
-            Self::DatenNichtPositiv { reihe, wert } => write!(
+            Self::DatenNichtPositiv { reihe, wert } => schreibe!(
                 f,
-                "Datenreihe \"{reihe}\": {wert} ist nicht positiv, Werte und Unschärfen müssen über null liegen"
+                "Datenreihe \"{reihe}\": {wert} ist nicht positiv, Werte und Unschärfen müssen über null liegen",
+                "data series \"{reihe}\": {wert} is not positive, values and uncertainties must be above zero"
             ),
-            Self::DoppelteUnschaerfe { reihe } => write!(
+            Self::DoppelteUnschaerfe { reihe } => schreibe!(
                 f,
-                "Datenreihe \"{reihe}\" hat ihre Unschärfe je Spalte schon"
+                "Datenreihe \"{reihe}\" hat ihre Unschärfe je Spalte schon",
+                "data series \"{reihe}\" already has its uncertainty per column"
             ),
-            Self::StaerkeMitVorzeichen { block, groesse } => write!(
+            Self::StaerkeMitVorzeichen { block, groesse } => schreibe!(
                 f,
-                "Block \"{block}\": Größe \"{groesse}\" hat ein Vorzeichen, eine Stärke verbindet nur positive Größen"
+                "Block \"{block}\": Größe \"{groesse}\" hat ein Vorzeichen, eine Stärke verbindet nur positive Größen",
+                "block \"{block}\": quantity \"{groesse}\" has a sign, a scaling only connects positive quantities"
             ),
             Self::GanzOhneBereich { .. }
             | Self::MengeLeer { .. }
@@ -1193,76 +1250,118 @@ impl fmt::Display for ModellFehler {
 
 impl ModellFehler {
     /// Meldungen zu Wertemengen, Auswahlen und Katalogen.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Fall, in zwei Sprachen"
+    )]
     fn schreibe_diskret(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ModellFehler::GanzOhneBereich { groesse } => write!(
+            ModellFehler::GanzOhneBereich { groesse } => schreibe!(
                 f,
-                "Größe \"{groesse}\" ist ganz und braucht einen Bereich, etwa 1..8"
+                "Größe \"{groesse}\" ist ganz und braucht einen Bereich, etwa 1..8",
+                "quantity \"{groesse}\" is integer and needs a range, e.g. 1..8"
             ),
             ModellFehler::MengeLeer { groesse } => {
-                write!(f, "Größe \"{groesse}\" hat keinen erlaubten Wert")
+                schreibe!(
+                    f,
+                    "Größe \"{groesse}\" hat keinen erlaubten Wert",
+                    "quantity \"{groesse}\" has no allowed value"
+                )
             }
             ModellFehler::ListeNichtSteigend {
                 groesse,
                 wert,
                 vorher,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Größe \"{groesse}\": {wert} liegt nicht über {vorher} davor, die Liste muss streng steigen"
+                "Größe \"{groesse}\": {wert} liegt nicht über {vorher} davor, die Liste muss streng steigen",
+                "quantity \"{groesse}\": {wert} is not above {vorher} before it, the list must strictly increase"
             ),
-            ModellFehler::ListeAusserhalbBereich { groesse, wert } => write!(
+            ModellFehler::ListeAusserhalbBereich { groesse, wert } => schreibe!(
                 f,
-                "Größe \"{groesse}\": {wert} liegt nicht in ihrem Bereich"
+                "Größe \"{groesse}\": {wert} liegt nicht in ihrem Bereich",
+                "quantity \"{groesse}\": {wert} is not within its range"
             ),
-            ModellFehler::DoppelteAuswahl { name } => write!(
+            ModellFehler::DoppelteAuswahl { name } => schreibe!(
                 f,
-                "Auswahl \"{name}\" ist doppelt angelegt oder heißt wie eine Größe"
+                "Auswahl \"{name}\" ist doppelt angelegt oder heißt wie eine Größe",
+                "choice \"{name}\" is defined twice or is named like a quantity"
             ),
-            ModellFehler::AuswahlOhneZeile { name } => write!(f, "\"{name}\" hat keine Zeile"),
-            ModellFehler::DoppelteZeile { auswahl, zeile } => {
-                write!(f, "\"{auswahl}\" nennt die Zeile \"{zeile}\" mehrfach")
+            ModellFehler::AuswahlOhneZeile { name } => {
+                schreibe!(f, "\"{name}\" hat keine Zeile", "\"{name}\" has no row")
             }
-            ModellFehler::UngueltigeZeile { auswahl, zeile } => write!(
+            ModellFehler::DoppelteZeile { auswahl, zeile } => {
+                schreibe!(
+                    f,
+                    "\"{auswahl}\" nennt die Zeile \"{zeile}\" mehrfach",
+                    "\"{auswahl}\" names the row \"{zeile}\" more than once"
+                )
+            }
+            ModellFehler::UngueltigeZeile { auswahl, zeile } => schreibe!(
                 f,
                 "\"{auswahl}\": \"{zeile}\" ist kein gültiger Zeilenname ({})",
-                crate::zeilenname::REGEL
+                "\"{auswahl}\": \"{zeile}\" is not a valid row name ({})",
+                crate::zeilenname::regel()
             ),
             ModellFehler::KatalogOhneSpalte { name } => {
-                write!(f, "Katalog \"{name}\" hat keine Spalte")
+                schreibe!(
+                    f,
+                    "Katalog \"{name}\" hat keine Spalte",
+                    "catalog \"{name}\" has no column"
+                )
             }
-            ModellFehler::DoppelteKatalogspalte { katalog, groesse } => write!(
+            ModellFehler::DoppelteKatalogspalte { katalog, groesse } => schreibe!(
                 f,
-                "Katalog \"{katalog}\" nennt Größe \"{groesse}\" mehrfach als Spalte"
+                "Katalog \"{katalog}\" nennt Größe \"{groesse}\" mehrfach als Spalte",
+                "catalog \"{katalog}\" names quantity \"{groesse}\" more than once as a column"
             ),
             ModellFehler::KatalogzeileUnvollstaendig {
                 katalog,
                 zeile,
                 erwartet,
                 gefunden,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Katalog \"{katalog}\", Zeile \"{zeile}\": {gefunden} Werte, der Katalog hat {erwartet} Spalten"
+                "Katalog \"{katalog}\", Zeile \"{zeile}\": {gefunden} Werte, der Katalog hat {erwartet} Spalten",
+                "catalog \"{katalog}\", row \"{zeile}\": {gefunden} values, the catalog has {erwartet} columns"
             ),
             ModellFehler::FremdeAuswahl { auswahl } => {
-                write!(f, "Kennung {auswahl:?} gehört nicht zu diesem Modell")
+                schreibe!(
+                    f,
+                    "Kennung {auswahl:?} gehört nicht zu diesem Modell",
+                    "id {auswahl:?} does not belong to this model"
+                )
             }
-            ModellFehler::FalscheWahl { punkt, auswahl } => write!(
+            ModellFehler::FalscheWahl { punkt, auswahl } => schreibe!(
                 f,
-                "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Auswahl oder doppelt"
+                "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Auswahl oder doppelt",
+                "point \"{punkt}\": pick for \"{auswahl}\" is not a row of the choice or is duplicated"
             ),
             ModellFehler::EinheitUnlesbar { groesse, fehler } => {
-                write!(f, "Größe \"{groesse}\": {fehler}")
+                schreibe!(
+                    f,
+                    "Größe \"{groesse}\": {fehler}",
+                    "quantity \"{groesse}\": {fehler}"
+                )
             }
             ModellFehler::DimensionUnstimmig {
                 block,
                 fall: Some(fall),
                 unstimmigkeit,
-            } => write!(f, "Block \"{block}\", Fall \"{fall}\": {unstimmigkeit}"),
+            } => schreibe!(
+                f,
+                "Block \"{block}\", Fall \"{fall}\": {unstimmigkeit}",
+                "block \"{block}\", case \"{fall}\": {unstimmigkeit}"
+            ),
             ModellFehler::DimensionUnstimmig {
                 block,
                 fall: None,
                 unstimmigkeit,
-            } => write!(f, "Block \"{block}\": {unstimmigkeit}"),
+            } => schreibe!(
+                f,
+                "Block \"{block}\": {unstimmigkeit}",
+                "block \"{block}\": {unstimmigkeit}"
+            ),
             // Die übrigen schreibt `fmt` selbst.
             ModellFehler::UngueltigerName { .. }
             | ModellFehler::ZusammengesetztesZeichen { .. }

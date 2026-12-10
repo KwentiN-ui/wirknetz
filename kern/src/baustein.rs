@@ -190,37 +190,63 @@ impl fmt::Display for BausteinFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnbekannterBaustein { name } => {
-                write!(f, "Baustein \"{name}\" gibt es nicht")
+                schreibe!(
+                    f,
+                    "Baustein \"{name}\" gibt es nicht",
+                    "component \"{name}\" does not exist"
+                )
             }
-            Self::BausteinSpaeter { name, zeile } => write!(
+            Self::BausteinSpaeter { name, zeile } => schreibe!(
                 f,
-                "Baustein \"{name}\" steht erst in Zeile {zeile}, er muss vor seiner Verwendung stehen"
+                "Baustein \"{name}\" steht erst in Zeile {zeile}, er muss vor seiner Verwendung stehen",
+                "component \"{name}\" only appears in line {zeile}, it must come before its use"
             ),
             Self::BausteinDoppelt { name } => {
-                write!(f, "Baustein \"{name}\" ist doppelt angelegt")
+                schreibe!(
+                    f,
+                    "Baustein \"{name}\" ist doppelt angelegt",
+                    "component \"{name}\" is defined twice"
+                )
             }
             Self::EndeFehlt { baustein } => {
-                write!(f, "Baustein \"{baustein}\" endet nicht mit `end`")
+                schreibe!(
+                    f,
+                    "Baustein \"{baustein}\" endet nicht mit `end`",
+                    "component \"{baustein}\" does not end with `end`"
+                )
             }
-            Self::EndeAllein => write!(f, "`end` steht außerhalb eines Bausteins"),
-            Self::VerbotenImBaustein { wort, baustein } => write!(
+            Self::EndeAllein => schreibe!(
                 f,
-                "\"{wort}\" ist im Baustein \"{baustein}\" nicht erlaubt, dort stehen nur `quantity`, `port`, `block` und `part`"
+                "`end` steht außerhalb eines Bausteins",
+                "`end` is outside a component"
             ),
-            Self::AnschlussAusserhalb => write!(
+            Self::VerbotenImBaustein { wort, baustein } => schreibe!(
                 f,
-                "`port` gibt es nur in einem Baustein; außerhalb heißt die Zeile `quantity`"
+                "\"{wort}\" ist im Baustein \"{baustein}\" nicht erlaubt, dort stehen nur `quantity`, `port`, `block` und `part`",
+                "\"{wort}\" is not allowed in component \"{baustein}\", only `quantity`, `port`, `block` and `part` go there"
+            ),
+            Self::AnschlussAusserhalb => schreibe!(
+                f,
+                "`port` gibt es nur in einem Baustein; außerhalb heißt die Zeile `quantity`",
+                "`port` only exists in a component; outside, the line is called `quantity`"
             ),
             Self::BausteinKreis { kreis } => {
-                write!(f, "Baustein enthält sich selbst: {}", kreis.join(" > "))
+                schreibe!(
+                    f,
+                    "Baustein enthält sich selbst: {}",
+                    "component contains itself: {}",
+                    kreis.join(" > ")
+                )
             }
-            Self::GleichsetzenInnenUnbekannt { teil, name } => write!(
+            Self::GleichsetzenInnenUnbekannt { teil, name } => schreibe!(
                 f,
-                "Teil \"{teil}\": Baustein hat keine Größe \"{name}\" zum Gleichsetzen"
+                "Teil \"{teil}\": Baustein hat keine Größe \"{name}\" zum Gleichsetzen",
+                "part \"{teil}\": component has no quantity \"{name}\" to equate"
             ),
-            Self::GleichsetzenAussenUnbekannt { teil, name } => write!(
+            Self::GleichsetzenAussenUnbekannt { teil, name } => schreibe!(
                 f,
-                "Teil \"{teil}\": Größe \"{name}\" zum Gleichsetzen ist nicht angelegt"
+                "Teil \"{teil}\": Größe \"{name}\" zum Gleichsetzen ist nicht angelegt",
+                "part \"{teil}\": quantity \"{name}\" to equate is not defined"
             ),
             Self::EinheitUngleich {
                 teil,
@@ -229,27 +255,30 @@ impl fmt::Display for BausteinFehler {
                 einheiten,
             } => {
                 let [einheit_innen, einheit_aussen] = einheiten.as_ref();
-                write!(
+                schreibe!(
                     f,
-                    "Teil \"{teil}\": {teil}.{innen} [{einheit_innen}] und {aussen} [{einheit_aussen}] haben verschiedene Dimensionen und lassen sich nicht ineinander umrechnen"
+                    "Teil \"{teil}\": {teil}.{innen} [{einheit_innen}] und {aussen} [{einheit_aussen}] haben verschiedene Dimensionen und lassen sich nicht ineinander umrechnen",
+                    "part \"{teil}\": {teil}.{innen} [{einheit_innen}] and {aussen} [{einheit_aussen}] have different dimensions and cannot be converted into each other"
                 )
             }
             Self::BereichLeer {
                 teil,
                 innen,
                 aussen,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Teil \"{teil}\": Bereiche von {teil}.{innen} und {aussen} haben keinen gemeinsamen Wert"
+                "Teil \"{teil}\": Bereiche von {teil}.{innen} und {aussen} haben keinen gemeinsamen Wert",
+                "part \"{teil}\": ranges of {teil}.{innen} and {aussen} have no common value"
             ),
             Self::WertartUngleich {
                 teil,
                 innen,
                 aussen,
                 wertarten: [wertart_innen, wertart_aussen],
-            } => write!(
+            } => schreibe!(
                 f,
                 "Teil \"{teil}\": {teil}.{innen} ist {} und {aussen} ist {}; gleichgesetzte Größen brauchen dieselbe Wertart",
+                "part \"{teil}\": {teil}.{innen} is {} and {aussen} is {}; equated quantities need the same value kind",
                 wertart_wort(*wertart_innen),
                 wertart_wort(*wertart_aussen)
             ),
@@ -259,23 +288,34 @@ impl fmt::Display for BausteinFehler {
                 art_innen,
                 aussen,
                 art_aussen,
-            } => write!(
+            } => schreibe!(
                 f,
                 "Teil \"{teil}\": {teil}.{innen} ist {}, {aussen} ist {}, die Art kommt von außen",
+                "part \"{teil}\": {teil}.{innen} is {}, {aussen} is {}, the kind comes from outside",
                 art_wort(*art_innen),
                 art_wort(*art_aussen)
             ),
-            Self::InnenDoppelt { teil, name } => write!(
+            Self::InnenDoppelt { teil, name } => schreibe!(
                 f,
-                "Teil \"{teil}\": {teil}.{name} ist zweimal gleichgesetzt"
+                "Teil \"{teil}\": {teil}.{name} ist zweimal gleichgesetzt",
+                "part \"{teil}\": {teil}.{name} is equated twice"
             ),
             Self::TeilWieGroesse { name } => {
-                write!(f, "Teil \"{name}\" heißt wie eine Größe")
+                schreibe!(
+                    f,
+                    "Teil \"{name}\" heißt wie eine Größe",
+                    "part \"{name}\" is named like a quantity"
+                )
             }
-            Self::TeilDoppelt { name } => write!(f, "Teil \"{name}\" ist doppelt angelegt"),
-            Self::TeilUnlesbar { text } => write!(
+            Self::TeilDoppelt { name } => schreibe!(
                 f,
-                "\"{text}\" ist nicht von der Form name: Baustein (innen = außen, ...)"
+                "Teil \"{name}\" ist doppelt angelegt",
+                "part \"{name}\" is defined twice"
+            ),
+            Self::TeilUnlesbar { text } => schreibe!(
+                f,
+                "\"{text}\" ist nicht von der Form name: Baustein (innen = außen, ...)",
+                "\"{text}\" is not of the form name: component (inner = outer, ...)"
             ),
             Self::AuswahlUngleich {
                 teil,
@@ -286,13 +326,25 @@ impl fmt::Display for BausteinFehler {
                 teil,
                 innen,
                 aussen,
-                "haben nicht dieselben Zeilen in derselben Reihenfolge",
+                t!(
+                    "haben nicht dieselben Zeilen in derselben Reihenfolge",
+                    "do not have the same rows in the same order"
+                ),
             ),
             Self::WertemengeUngleich {
                 teil,
                 innen,
                 aussen,
-            } => paar(f, teil, innen, aussen, "haben verschiedene Wertemengen"),
+            } => paar(
+                f,
+                teil,
+                innen,
+                aussen,
+                t!(
+                    "haben verschiedene Wertemengen",
+                    "have different value sets"
+                ),
+            ),
         }
     }
 }
@@ -1195,14 +1247,18 @@ fn paar(
     aussen: &str,
     was: &str,
 ) -> fmt::Result {
-    write!(f, "Teil \"{teil}\": {teil}.{innen} und {aussen} {was}")
+    schreibe!(
+        f,
+        "Teil \"{teil}\": {teil}.{innen} und {aussen} {was}",
+        "part \"{teil}\": {teil}.{innen} and {aussen} {was}"
+    )
 }
 
 /// Für Meldungen: eine Wertart in Worten.
 fn wertart_wort(wertart: Wertart) -> &'static str {
     match wertart {
-        Wertart::Positiv => "positiv",
-        Wertart::MitVorzeichen => "mit Vorzeichen",
+        Wertart::Positiv => t!("positiv", "positive"),
+        Wertart::MitVorzeichen => t!("mit Vorzeichen", "signed"),
     }
 }
 

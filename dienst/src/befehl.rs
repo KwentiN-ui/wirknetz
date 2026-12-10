@@ -42,17 +42,42 @@ pub(crate) struct Ausgefuehrt {
     pub(crate) name: Option<String>,
 }
 
-fn abgelehnt(grund: impl Into<String>) -> Befehlsergebnis {
+fn abgelehnt(grund: impl Into<String>) -> Abgewiesen {
     Befehlsergebnis::Abgelehnt {
         grund: grund.into(),
         meldungen: Vec::new(),
         vorschlaege: Vec::new(),
         zeige: Vec::new(),
     }
+    .into()
 }
 
-fn aus_kern(f: &Aenderungsfehler) -> Befehlsergebnis {
-    abgelehnt(match f {
+/// Ein abgelehnter Befehl, wie er an die Oberfläche geht, und was der Dienst daraus noch
+/// anbieten kann.
+pub(crate) struct Abgewiesen {
+    /// Das Ergebnis für die Oberfläche.
+    pub(crate) ergebnis: Befehlsergebnis,
+    /// Lehnt der Kern ab, weil eine Größe nicht angelegt ist: ihr Name (aus der Art des
+    /// Fehlers, nicht aus dem Satz).
+    pub(crate) fehlende_groesse: Option<String>,
+}
+
+impl From<Befehlsergebnis> for Abgewiesen {
+    fn from(ergebnis: Befehlsergebnis) -> Self {
+        Self {
+            ergebnis,
+            fehlende_groesse: None,
+        }
+    }
+}
+
+fn aus_kern(f: &Aenderungsfehler) -> Abgewiesen {
+    let fehlende_groesse = if let Aenderungsfehler::Lesen(l) = f {
+        l.ursache.fehlende_groesse().map(str::to_owned)
+    } else {
+        None
+    };
+    let Abgewiesen { ergebnis, .. } = abgelehnt(match f {
         Aenderungsfehler::Lesen(l) => t!(
             format!("Das ergäbe einen Fehler: {}", l.ursache),
             format!("That would give an error: {}", l.ursache)
@@ -70,7 +95,11 @@ fn aus_kern(f: &Aenderungsfehler) -> Befehlsergebnis {
             }
             s
         }
-    })
+    });
+    Abgewiesen {
+        ergebnis,
+        fehlende_groesse,
+    }
 }
 
 /// `art:name` zerlegt, mit der Elementart im Quelltext. `auswahl` meint auch einen Katalog.
@@ -272,7 +301,7 @@ fn punkte_mit_wert(q: &Quelltext, groesse: &str) -> Vec<String> {
 /// Zeilennamen sind seit Kern M25 jeder Text ohne Anführungszeichen und Zeilenumbruch
 /// (6204, 8.8, IPE 200); der Kern schreibt die Anführungszeichen selbst. Die Ablehnung nennt
 /// die Regel. Leer heißt: Den Namen wählt der Dienst.
-fn zeilenname_pruefen(wunsch: &str) -> Result<(), Befehlsergebnis> {
+fn zeilenname_pruefen(wunsch: &str) -> Result<(), Abgewiesen> {
     if wunsch.is_empty() || wirknetz_kern::zeilenname::ist_zeilenname(wunsch) {
         return Ok(());
     }
@@ -291,7 +320,9 @@ fn liste_und(namen: &[String]) -> String {
     match namen {
         [] => String::new(),
         [a] => a.clone(),
-        [anfang @ .., letzter] => format!("{} und {letzter}", anfang.join(", ")),
+        [anfang @ .., letzter] => {
+            format!("{} {} {letzter}", anfang.join(", "), t!("und", "and"))
+        }
     }
 }
 
@@ -301,7 +332,7 @@ fn setze_inhalt(
     ebene: Option<&str>,
     name: &str,
     inhalt: &str,
-) -> Result<(), Befehlsergebnis> {
+) -> Result<(), Abgewiesen> {
     let p = q.finde(Elementart::Block, name, ebene).ok_or_else(|| {
         abgelehnt(t!(
             format!("Kein Block „{name}“ auf dieser Ebene"),
@@ -326,7 +357,7 @@ fn umbenennen_an(
     text: &str,
     ort: Textort,
     neu: &str,
-) -> Option<Result<Vec<(DateiPfad, String)>, Befehlsergebnis>> {
+) -> Option<Result<Vec<(DateiPfad, String)>, Abgewiesen>> {
     let wurzel = Ordnerquelle { ordner: "", texte };
     let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
     let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
@@ -380,7 +411,7 @@ pub(crate) fn fuehre_aus(
     datei: &DateiPfad,
     ebene: &Ebenenwahl,
     befehl: &Befehl,
-) -> Result<Ausgefuehrt, Befehlsergebnis> {
+) -> Result<Ausgefuehrt, Abgewiesen> {
     let start = bestand.texte();
     let liste: Vec<&Befehl> = match befehl {
         Befehl::Mehrere(v) => v.iter().collect(),
@@ -427,7 +458,7 @@ fn eins(
     datei: &DateiPfad,
     ebene: &Ebenenwahl,
     befehl: &Befehl,
-) -> Result<Ausgefuehrt, Befehlsergebnis> {
+) -> Result<Ausgefuehrt, Abgewiesen> {
     let text = texte.get(datei).copied().ok_or_else(|| {
         abgelehnt(t!(
             format!("{datei} ist nicht lesbar"),
@@ -610,7 +641,7 @@ fn eins(
                 )));
             };
             let Some(neu) = stufe.verbunden(groesse, *loesen) else {
-                return Err(Befehlsergebnis::Unveraendert);
+                return Err(Befehlsergebnis::Unveraendert.into());
             };
             setze_inhalt(&mut q, ebene, block, &neu.text())?;
             Ok(einzeln(q, Some(format!("block:{block}"))))
@@ -775,7 +806,8 @@ fn eins(
                         befehl: Befehl::Entfernen(alle),
                     }],
                     zeige: nutzer.iter().map(|b| format!("block:{b}")).collect(),
-                });
+                }
+                .into());
             }
             for e in liste {
                 let Some((art, name)) = element(e) else {
@@ -1405,7 +1437,7 @@ fn eins(
     }
 }
 
-fn aus_umbau(f: &Umbaufehler) -> Befehlsergebnis {
+fn aus_umbau(f: &Umbaufehler) -> Abgewiesen {
     match f {
         Umbaufehler::Befehl(f) => aus_kern(f),
         Umbaufehler::Verhindert(_) => {
@@ -1952,7 +1984,7 @@ fn katalog_aendern(
     text: &str,
     ebene: Option<&str>,
     a: &protokoll::Katalogaenderung,
-) -> Result<Ausgefuehrt, Befehlsergebnis> {
+) -> Result<Ausgefuehrt, Abgewiesen> {
     use protokoll::Katalogaenderung as K;
     use wirknetz_kern::quelltext::Zeilenort;
     let komma = |w: &str| w.trim().replace(',', ".");

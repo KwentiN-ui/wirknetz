@@ -173,6 +173,61 @@ impl Text {
     }
 }
 
+/// Ein Wert, der von der Sprache abhängt, in jeder Sprache einmal gebildet: für Meldungen,
+/// die der Server aufhebt und Anfragen beider Sprachen gibt. Fehlt eine Sprache, baut
+/// der Code nicht.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Beide<T> {
+    de: T,
+    en: T,
+}
+
+impl<T> Beide<T> {
+    /// Bildet den Wert je Sprache: `bilde` läuft einmal je Sprache innerhalb von [`mit`].
+    pub fn bilde(mut bilde: impl FnMut() -> T) -> Self {
+        Self {
+            de: mit(Sprache::De, &mut bilde),
+            en: mit(Sprache::En, &mut bilde),
+        }
+    }
+
+    /// Derselbe Wert für jede Sprache (etwa ein Text, der nicht vom Server stammt).
+    #[must_use]
+    pub fn gleich(wert: T) -> Self
+    where
+        T: Clone,
+    {
+        Self {
+            de: wert.clone(),
+            en: wert,
+        }
+    }
+
+    /// Der Wert in der Sprache.
+    #[must_use]
+    pub const fn in_sprache(&self, sprache: Sprache) -> &T {
+        match sprache {
+            Sprache::De => &self.de,
+            Sprache::En => &self.en,
+        }
+    }
+
+    /// Der Wert in der Sprache von [`jetzt`].
+    #[must_use]
+    pub fn jetzt(&self) -> &T {
+        self.in_sprache(jetzt())
+    }
+
+    /// Der Wert in der Sprache von [`jetzt`], ohne den anderen.
+    #[must_use]
+    pub fn in_jetzt(self) -> T {
+        match jetzt() {
+            Sprache::De => self.de,
+            Sprache::En => self.en,
+        }
+    }
+}
+
 /// Wählt den Text der Sprache: `de_en!(sprache; "Speichern", "Save")`. Beide Texte sind
 /// Pflicht; es wird nur der gewählte ausgewertet, `format!` darf also in beiden stehen.
 #[macro_export]
@@ -216,5 +271,13 @@ mod tests {
         );
         assert_eq!(innen, "inside");
         assert_eq!(super::jetzt(), Sprache::De);
+    }
+
+    #[test]
+    fn beide_bildet_je_sprache() {
+        let beide = super::Beide::bilde(|| super::de_en!(super::jetzt(); "ja", "yes"));
+        assert_eq!(*beide.in_sprache(Sprache::De), "ja");
+        assert_eq!(*beide.in_sprache(Sprache::En), "yes");
+        assert_eq!(super::mit(Sprache::En, || *beide.jetzt()), "yes");
     }
 }

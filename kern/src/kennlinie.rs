@@ -60,21 +60,28 @@ pub enum KennlinieFehler {
 impl fmt::Display for KennlinieFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ZuWenigPunkte { anzahl } => write!(
+            Self::ZuWenigPunkte { anzahl } => schreibe!(
                 f,
-                "eine Kennlinie braucht mindestens zwei Stützpunkte, hier {anzahl}"
+                "eine Kennlinie braucht mindestens zwei Stützpunkte, hier {anzahl}",
+                "a curve needs at least two points, here {anzahl}"
             ),
             Self::NichtSteigend {
                 punkt,
                 stelle,
                 vorher,
-            } => write!(
+            } => schreibe!(
                 f,
                 "Stützpunkt {}: Stelle {stelle} ist nicht größer als {vorher} davor, die Stellen müssen steigen",
+                "point {}: position {stelle} is not greater than {vorher} before it, the positions must increase",
                 punkt + 1
             ),
             Self::NichtEndlich { punkt } => {
-                write!(f, "Stützpunkt {}: Zahl ist nicht endlich", punkt + 1)
+                schreibe!(
+                    f,
+                    "Stützpunkt {}: Zahl ist nicht endlich",
+                    "point {}: number is not finite",
+                    punkt + 1
+                )
             }
         }
     }
