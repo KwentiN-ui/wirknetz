@@ -582,7 +582,7 @@ impl<'f> Netz<'f> {
         }
     }
 
-    /// Die Blöcke der Teile mit einer Kante, für die `auswahl` gilt, ohne Doppelte, in
+    /// Die Blöcke der Teile mit einer Kante, für die `choice` gilt, ohne Doppelte, in
     /// Lösungsreihenfolge.
     fn bloecke(&self, auswahl: impl Fn(&Verbindung) -> bool) -> Vec<Blockkennung> {
         let mut gesehen = HashSet::new();

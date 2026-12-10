@@ -130,7 +130,7 @@ fn abnahme_1_getriebe_ohne_fk() {
     relativ(werte[0], 1.2850, 1e-4, "KV");
     relativ(werte[1], 1221.78, 1e-4, "sigH1");
     relativ(werte[2], 290.58, 1e-12, "fK");
-    assert_eq!((fall, name.as_str()), (1, "bis 200"));
+    assert_eq!((fall, name.as_str()), (1, "upto 200"));
 }
 
 #[test]
@@ -188,14 +188,14 @@ fn abnahme_3_sprung_an_der_linienlast_200() {
     let (unten, _, fall_unten, _) = getriebe(&[("bw", grenze * (1.0 + 1e-6))], &["fF", "KV"]);
     let (oben, _, fall_oben, name_oben) = getriebe(&[("bw", grenze * (1.0 - 1e-6))], &["fF", "KV"]);
     assert_eq!((fall_unten, fall_oben), (1, 2));
-    assert_eq!(name_oben, "bis 350");
+    assert_eq!(name_oben, "upto 350");
     assert_eq!((unten[0], oben[0]), (1.67, 1.0));
     // KV - 1 ist proportional zu fF.
     relativ((unten[1] - 1.0) / (oben[1] - 1.0), 1.67, 1e-12, "KV");
 }
 
-const EPS: &str = "groesse epsa [1]\ngroesse epsb [1]\ngroesse Yeps [1]\n\
-faelle Y:\n  wenn epsb < 1: Yeps = 0.2 + 0.8/epsa\n  sonst: Yeps = 1/epsa\n";
+const EPS: &str = "quantity epsa [1]\nquantity epsb [1]\nquantity Yeps [1]\n\
+cases Y:\n  if epsb < 1: Yeps = 0.2 + 0.8/epsa\n  else: Yeps = 1/epsa\n";
 
 #[test]
 fn abnahme_4_kleiner_fallblock() {
@@ -222,8 +222,8 @@ fn abnahme_4_kleiner_fallblock() {
     }
 }
 
-const B: &str = "groesse x [1]\ngroesse y [1]\ngroesse s [1]\n\
-faelle B:\n  wenn x < 2: y = x\n  sonst: y = 2*x - 2\nblock Summe: x + y = s\n";
+const B: &str = "quantity x [1]\nquantity y [1]\nquantity s [1]\n\
+cases B:\n  if x < 2: y = x\n  else: y = 2*x - 2\nblock Summe: x + y = s\n";
 
 #[test]
 fn abnahme_5_fall_mit_unbekannter_in_der_bedingung() {
@@ -260,8 +260,8 @@ fn abnahme_5_fall_mit_unbekannter_in_der_bedingung() {
 #[test]
 fn abnahme_6_sprung_zwischen_faellen() {
     let modell = lies_modell(
-        "groesse x [1] 0..20\ngroesse y [1] -20..20\ngroesse s [1]\n\
-         faelle S:\n  wenn x < 1: y = 0\n  sonst: y = 10\nblock Summe: x + y = s\n",
+        "quantity x [1] 0..20\nquantity y [1] -20..20\nquantity s [1]\n\
+         cases S:\n  if x < 1: y = 0\n  else: y = 10\nblock Summe: x + y = s\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -273,16 +273,17 @@ fn abnahme_6_sprung_zwischen_faellen() {
     assert_eq!(block, &Blockname::Modell("S".into()));
     let mut faelle = [von.as_str(), nach.as_str()];
     faelle.sort_unstable();
-    assert_eq!(faelle, ["sonst", "wenn x < 1"]);
+    assert_eq!(faelle, ["else", "if x < 1"]);
     let text = fehler.to_string();
-    assert!(text.contains('S') && text.contains("sonst") && text.contains("wenn x < 1"));
+    assert!(text.contains('S') && text.contains("else") && text.contains("if x < 1"));
 }
 
 #[test]
 fn abnahme_7_stufen_ohne_sonst_ueber_der_letzten_grenze() {
-    let modell =
-        lies_modell("groesse q [1]\ngroesse f [1]\nstufen F: f ueber q\n  bis 1: 2\n  bis 2: 3\n")
-            .unwrap();
+    let modell = lies_modell(
+        "quantity q [1]\nquantity f [1]\nsteps F: f over q\n  upto 1: 2\n  upto 2: 3\n",
+    )
+    .unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &modell, &["q"], &["f"]);
     let l = loese(&f, &belegung(&modell, &[("q", 2.0)])).unwrap();
@@ -332,8 +333,8 @@ fn stufentabelle_erkennbar() {
     );
     // Mit sonst, und ein von Hand geschriebener Fallblock gleicher Wirkung ist keine Tabelle.
     let modell = lies_modell(
-        "groesse q [1]\ngroesse f [1]\nstufen F: f ueber q\n  bis 1: 2\n  sonst: 3\n\
-         faelle G:\n  wenn q <= 1: f = 2\n  sonst: f = 3\n",
+        "quantity q [1]\nquantity f [1]\nsteps F: f over q\n  upto 1: 2\n  else: 3\n\
+         cases G:\n  if q <= 1: f = 2\n  else: f = 3\n",
     )
     .unwrap();
     let inhalt = |name: &str| {
@@ -448,7 +449,7 @@ fn abnahme_8_min_max_abs_am_knick() {
         ("3*max(2*a, b) - min(a, -a)", 0.5, 1.0, 7.0),
     ] {
         let modell = lies_modell(&format!(
-            "groesse a [1] -10..10\ngroesse b [1] -10..10\ngroesse y [1] -100..100\n\
+            "quantity a [1] -10..10\nquantity b [1] -10..10\nquantity y [1] -100..100\n\
              block Y: y = {formel}\n"
         ))
         .unwrap();
@@ -467,7 +468,7 @@ fn abnahme_8_min_max_abs_am_knick() {
     }
     // Werte an einer Stelle.
     let modell = lies_modell(
-        "groesse a [1] -10..10\ngroesse b [1] -10..10\ngroesse y [1] -100..100\n\
+        "quantity a [1] -10..10\nquantity b [1] -10..10\nquantity y [1] -100..100\n\
          block Y: y = max(a, b) + 10*min(a, b) + 100*abs(a)\n",
     )
     .unwrap();
@@ -511,7 +512,7 @@ fn abnahme_9_rechengang_im_fall() {
     assert_eq!(gueltigkeit, &im_fall);
     assert_eq!(ausdruck, &wirknetz_kern::Ausdruck::Zahl(1.67));
     let text = gang.text(&f);
-    assert!(text.contains("fF = 1.67 (im Fall bis 200"), "{text}");
+    assert!(text.contains("fF = 1.67 (im Fall upto 200"), "{text}");
     // Die eingesetzte Formel von KV erbt den Fall.
     let Some(wirknetz_kern::Eingesetzt::Geschlossen { gueltigkeit, .. }) =
         gang.eingesetzt(id(&modell, "KV"))
@@ -523,45 +524,43 @@ fn abnahme_9_rechengang_im_fall() {
 
 #[test]
 fn abnahme_10_lesefehler() {
-    let kopf = "groesse x [1]\ngroesse y [1]\n";
+    let kopf = "quantity x [1]\nquantity y [1]\n";
     for (text, zeile, pruefe) in [
         (
-            "faelle F:\n  sonst: y = 1\n  wenn x < 1: y = 2\n",
+            "cases F:\n  else: y = 1\n  if x < 1: y = 2\n",
             4,
             &(|u: &LeseUrsache| matches!(u, LeseUrsache::SonstNichtZuletzt))
                 as &dyn Fn(&LeseUrsache) -> bool,
         ),
         (
-            "faelle F:\n",
+            "cases F:\n",
             3,
             &|u: &LeseUrsache| matches!(u, LeseUrsache::FallblockLeer { name } if name == "F"),
         ),
         (
-            "stufen F: y ueber x\n  bis 2: 1\n  bis 2: 3\n",
+            "steps F: y over x\n  upto 2: 1\n  upto 2: 3\n",
             5,
             &|u: &LeseUrsache| matches!(u, LeseUrsache::StufenNichtSteigend { grenze, vorher } if *grenze == 2.0 && *vorher == 2.0),
         ),
-        ("faelle F:\n  wenn x = 1: y = 2\n", 4, &|u: &LeseUrsache| {
+        ("cases F:\n  if x = 1: y = 2\n", 4, &|u: &LeseUrsache| {
             matches!(u, LeseUrsache::BedingungUnlesbar { .. })
         }),
         (
-            "faelle F:\n  wenn x < 1 oder x > 2: y = 2\n",
+            "cases F:\n  if x < 1 or x > 2: y = 2\n",
             4,
             &|u: &LeseUrsache| matches!(u, LeseUrsache::BedingungUnlesbar { .. }),
         ),
-        (
-            "faelle F:\n  wenn x < 1: y <= 2\n",
-            4,
-            &|u: &LeseUrsache| matches!(u, LeseUrsache::FallOhneGleichung { .. }),
-        ),
-        ("wenn x < 1: y = 2\n", 3, &|u: &LeseUrsache| {
+        ("cases F:\n  if x < 1: y <= 2\n", 4, &|u: &LeseUrsache| {
+            matches!(u, LeseUrsache::FallOhneGleichung { .. })
+        }),
+        ("if x < 1: y = 2\n", 3, &|u: &LeseUrsache| {
             matches!(u, LeseUrsache::FallzeileOhneBlock { .. })
         }),
-        ("faelle F:\n  bis 1: 2\n", 3, &|u: &LeseUrsache| {
+        ("cases F:\n  upto 1: 2\n", 3, &|u: &LeseUrsache| {
             matches!(u, LeseUrsache::FallblockLeer { .. })
         }),
         (
-            "faelle F:\n  sonst: y = 1\n  bis 1: 2\n",
+            "cases F:\n  else: y = 1\n  upto 1: 2\n",
             5,
             &|u: &LeseUrsache| matches!(u, LeseUrsache::FallzeileOhneBlock { .. }),
         ),
@@ -572,7 +571,7 @@ fn abnahme_10_lesefehler() {
     }
     // Ein `sonst` mitten in einer Stufentabelle; Bedingungen mit `und`, `>=` und `>`.
     let fehler = lies_modell(&format!(
-        "{kopf}stufen F: y ueber x\n  bis 1: 1\n  sonst: 2\n  bis 3: 3\n"
+        "{kopf}steps F: y over x\n  upto 1: 1\n  else: 2\n  upto 3: 3\n"
     ))
     .unwrap_err();
     assert_eq!(
@@ -580,7 +579,7 @@ fn abnahme_10_lesefehler() {
         (5, &LeseUrsache::SonstNichtZuletzt)
     );
     let modell = lies_modell(&format!(
-        "{kopf}groesse z [1]\nfälle F:\n  wenn x >= 1 und x*2 > z: y = 2\n  sonst: y = 3\n"
+        "{kopf}quantity z [1]\ncases F:\n  if x >= 1 and x*2 > z: y = 2\n  else: y = 3\n"
     ))
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -595,8 +594,8 @@ fn abnahme_10_lesefehler() {
 fn abnahme_11_baustein_zusatzblock_und_abgleich() {
     // Fallblock in einem Baustein.
     let modell = lies_modell(
-        "baustein Stufe\n  groesse q [1]\n  groesse f [1]\n  stufen F: f ueber q\n    bis 1: 2\n    sonst: 3\nende\n\
-         groesse a [1]\ngroesse b [1]\nteil s1: Stufe (q = a, f = b)\n",
+        "component Stufe\n  quantity q [1]\n  quantity f [1]\n  steps F: f over q\n    upto 1: 2\n    else: 3\nend\n\
+         quantity a [1]\nquantity b [1]\npart s1: Stufe (q = a, f = b)\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -608,10 +607,10 @@ fn abnahme_11_baustein_zusatzblock_und_abgleich() {
     }
 
     // Fallblock als Zusatzblock.
-    let modell = lies_modell("groesse x [1]\ngroesse y [1]\n").unwrap();
+    let modell = lies_modell("quantity x [1]\nquantity y [1]\n").unwrap();
     let zusatz =
-        Zusatzblock::lies(&modell, "faelle Z:\n  wenn x < 1: y = 2*x\n  sonst: y = x").unwrap();
-    assert!(zusatz.als_modellzeile().starts_with("faelle Z:"));
+        Zusatzblock::lies(&modell, "cases Z:\n  if x < 1: y = 2*x\n  else: y = x").unwrap();
+    assert!(zusatz.als_modellzeile().starts_with("cases Z:"));
     let struktur = Struktur::neu(&modell);
     let roh = Frage::aus_namen(&modell, &["x"], &["y"])
         .unwrap()
@@ -627,9 +626,9 @@ fn abnahme_11_baustein_zusatzblock_und_abgleich() {
 
     // Der Abgleich nimmt keine Fallblöcke.
     let modell = lies_modell(
-        "groesse e [1]\ngroesse g [1]\ngroesse c [1]\n\
-         faelle G:\n  wenn e < 1: g = c*e\n  sonst: g = c\n\
-         daten D: e, g\nzeile D: 0.5, 1\nzeile D: 2, 2\n",
+        "quantity e [1]\nquantity g [1]\nquantity c [1]\n\
+         cases G:\n  if e < 1: g = c*e\n  else: g = c\n\
+         data D: e, g\nrow D: 0.5, 1\nrow D: 2, 2\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -646,9 +645,9 @@ fn abnahme_11_baustein_zusatzblock_und_abgleich() {
 
 /// Kette `y_i = 2*y_(i-1) - y_(i-1)/2 ...` ohne Fallblock: `y_i^2 = y_(i-1)`.
 fn kette(anzahl: usize) -> String {
-    let mut text = String::from("groesse y0 [1]\n");
+    let mut text = String::from("quantity y0 [1]\n");
     for i in 1..=anzahl {
-        let _ = writeln!(text, "groesse y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
+        let _ = writeln!(text, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
     }
     text
 }

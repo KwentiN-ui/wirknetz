@@ -37,7 +37,7 @@ fn am_ende(basis: &str, zeile: &str) -> Vorschlaege {
 
 /// Vor dem `ende` des Bausteins Stufe in der Kette.
 fn in_stufe(zeile: &str) -> Vorschlaege {
-    let ende = KETTE.lines().position(|z| z == "ende").unwrap() + 1;
+    let ende = KETTE.lines().position(|z| z == "end").unwrap() + 1;
     nach(KETTE, Some(ende), zeile, &Dateien::new())
 }
 
@@ -57,8 +57,8 @@ fn von_art(v: &Vorschlaege, art: Vorschlagsart) -> Vec<&str> {
 fn groessen_der_stufe() -> Vec<&'static str> {
     KETTE
         .lines()
-        .take_while(|z| *z != "ende")
-        .filter_map(|z| z.trim().strip_prefix("groesse "))
+        .take_while(|z| *z != "end")
+        .filter_map(|z| z.trim().strip_prefix("quantity "))
         .filter_map(|z| z.split_whitespace().next())
         .collect()
 }
@@ -72,22 +72,22 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
     assert_eq!(
         texte(&v),
         [
-            "groesse",
-            "auswahl",
-            "katalog",
+            "quantity",
+            "choice",
+            "catalog",
             "block",
-            "faelle",
-            "stufen",
-            "kennlinie",
-            "teil",
-            "punkt",
-            "daten",
-            "unschaerfe",
-            "zeile",
-            "nutze",
-            "baustein",
-            "frage",
-            "bild"
+            "cases",
+            "steps",
+            "curve",
+            "part",
+            "point",
+            "data",
+            "uncertainty",
+            "row",
+            "use",
+            "component",
+            "question",
+            "layout"
         ]
     );
     // Ort 2: angefangenes Wort im Baustein; der Kern filtert nicht, nennt aber das Wort.
@@ -98,18 +98,8 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
     assert_eq!(
         texte(&v),
         [
-            "groesse",
-            "anschluss",
-            "auswahl",
-            "katalog",
-            "block",
-            "faelle",
-            "stufen",
-            "kennlinie",
-            "teil",
-            "bild",
-            "symbol",
-            "ende"
+            "quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve", "part",
+            "layout", "symbol", "end"
         ]
     );
 }
@@ -174,14 +164,14 @@ fn hinter_einem_teil_stehen_die_groessen_seines_bausteins() {
 #[test]
 fn teil_baustein_und_uebergaben() {
     // Ort 6: hinter `teil x:` die sichtbaren Bausteine.
-    let v = am_ende(KETTE, "teil s3: ");
+    let v = am_ende(KETTE, "part s3: ");
     assert_eq!(v.ort, Vorschlagsort::Bausteine);
     assert_eq!(texte(&v), ["Stufe"]);
     // Im Baustein selbst ist er nicht einsetzbar.
-    assert!(in_stufe("    teil t: ").liste.is_empty());
+    assert!(in_stufe("    part t: ").liste.is_empty());
 
     // Ort 7: links vom `=` die Größen des Bausteins, die noch nicht übergeben sind.
-    let v = am_ende(KETTE, "teil s3: Stufe (alpha = alpha, KA = KA, ");
+    let v = am_ende(KETTE, "part s3: Stufe (alpha = alpha, KA = KA, ");
     assert_eq!(v.ort, Vorschlagsort::UebergabeInnen);
     let erwartet: Vec<_> = groessen_der_stufe()
         .into_iter()
@@ -190,91 +180,91 @@ fn teil_baustein_und_uebergaben() {
     assert_eq!(texte(&v), erwartet);
 
     // Ort 8: rechts vom `=` die Namen der Ebene.
-    let v = am_ende(KETTE, "teil s3: Stufe (n = ");
+    let v = am_ende(KETTE, "part s3: Stufe (n = ");
     assert_eq!(v.ort, Vorschlagsort::UebergabeAussen);
     assert_eq!(
         von_art(&v, Vorschlagsart::Groesse),
         ["alpha", "KA", "ZE", "sigHzul", "x_max", "n2"]
     );
-    let v = am_ende(KETTE, "teil s3: Stufe (n = s1.");
+    let v = am_ende(KETTE, "part s3: Stufe (n = s1.");
     assert_eq!(texte(&v), groessen_der_stufe());
 }
 
 #[test]
 fn punkt_und_werte() {
     // Ort 9: hinter `Katalog =` seine Zeilen.
-    let v = am_ende(KRAN, "punkt P: Werkstoff = ");
+    let v = am_ende(KRAN, "point P: Werkstoff = ");
     assert_eq!(v.ort, Vorschlagsort::Werte);
     assert_eq!(texte(&v), ["S235", "S355", "S460"]);
     assert!(v.liste.iter().all(|v| v.art == Vorschlagsart::Wert));
     // Hinter `Größe =` steht eine Zahl: kein Vorschlag.
-    assert_eq!(am_ende(KRAN, "punkt P: Q = ").ort, Vorschlagsort::Nichts);
+    assert_eq!(am_ende(KRAN, "point P: Q = ").ort, Vorschlagsort::Nichts);
 
     // Ort 10: der nächste Eintrag nennt nur, was der Punkt noch nicht setzt.
-    let v = am_ende(KRAN, "punkt P: Werkstoff = S235, Q = 1e4[kg], ");
+    let v = am_ende(KRAN, "point P: Werkstoff = S235, Q = 1e4[kg], ");
     assert_eq!(v.ort, Vorschlagsort::Punkt);
     assert!(!texte(&v).contains(&"Werkstoff"));
     assert!(!texte(&v).contains(&"Q"));
     assert_eq!(von_art(&v, Vorschlagsart::Groesse).len(), 37);
-    let v = am_ende(KRAN, "punkt P: ");
+    let v = am_ende(KRAN, "point P: ");
     assert_eq!(von_art(&v, Vorschlagsart::Katalog), ["Werkstoff"]);
     // In der Kette nennt ein Punkt die Größen der Teile über den Pfad.
-    let v = am_ende(KETTE, "punkt P: s1.");
+    let v = am_ende(KETTE, "point P: s1.");
     assert_eq!(texte(&v), groessen_der_stufe());
 }
 
 #[test]
 fn zeilen_unter_einem_kopf() {
     let mit = |zeile: &str| {
-        let basis = format!("{KRAN}\nfaelle Zuschlag:");
+        let basis = format!("{KRAN}\ncases Zuschlag:");
         am_ende(&basis, zeile)
     };
-    let v = mit("  wenn Werkstoff ist ");
+    let v = mit("  if Werkstoff is ");
     assert_eq!(v.ort, Vorschlagsort::Werte);
     assert_eq!(texte(&v), ["S235", "S355", "S460"]);
-    let v = mit("  wenn ");
+    let v = mit("  if ");
     assert_eq!(v.ort, Vorschlagsort::Bedingung);
     assert!(texte(&v).contains(&"Werkstoff"));
     assert!(texte(&v).contains(&"Q"));
-    let v = mit("  wenn Werkstoff ist S235: K = ");
+    let v = mit("  if Werkstoff is S235: K = ");
     assert_eq!(v.ort, Vorschlagsort::Formel);
     assert!(!texte(&v).contains(&"Werkstoff"));
     let v = mit("  ");
     assert_eq!(
         texte(&v).get(..3),
-        Some(["wenn", "sonst", "groesse"].as_slice())
+        Some(["if", "else", "quantity"].as_slice())
     );
 }
 
 #[test]
 fn listen_von_groessen_einheiten_und_merkmale() {
-    let v = am_ende(KRAN, "block X: waage I | ");
+    let v = am_ende(KRAN, "block X: balance I | ");
     assert_eq!(v.ort, Vorschlagsort::Groessen);
     assert_eq!(von_art(&v, Vorschlagsart::Groesse).len(), 38);
     assert!(von_art(&v, Vorschlagsart::Funktion).is_empty());
     let v = am_ende(KRAN, "block X: ");
     assert_eq!(
         von_art(&v, Vorschlagsart::Wort),
-        ["abhaengig", "waage", "staerke"]
+        ["depends", "balance", "scaling"]
     );
-    let v = am_ende(KRAN, "katalog Profil: ");
+    let v = am_ende(KRAN, "catalog Profil: ");
     assert_eq!(v.ort, Vorschlagsort::Groessen);
 
     // Einheiten: die häufigste zuerst, bei Gleichstand die frühere.
-    let v = am_ende(KRAN, "groesse neu [");
+    let v = am_ende(KRAN, "quantity neu [");
     assert_eq!(v.ort, Vorschlagsort::Einheiten);
     assert_eq!(texte(&v).get(..4), Some(["m", "1", "kg", "N"].as_slice()));
     assert!(v.liste.iter().all(|v| v.art == Vorschlagsart::Einheit));
-    let v = am_ende(KRAN, "groesse neu [N*");
-    assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (14, 2));
+    let v = am_ende(KRAN, "quantity neu [N*");
+    assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (15, 2));
 
-    let v = am_ende(KRAN, "groesse neu [m] ");
+    let v = am_ende(KRAN, "quantity neu [m] ");
     assert_eq!(v.ort, Vorschlagsort::Merkmale);
-    assert!(texte(&v).contains(&"waehlbar"));
+    assert!(texte(&v).contains(&"design"));
     // Im Namen, in der Beschreibung und im Kommentar schlägt der Kern nichts vor.
     for zeile in [
-        "groesse ne",
-        "groesse neu [m] \"Tr",
+        "quantity ne",
+        "quantity neu [m] \"Tr",
         "block X: A = h # und",
         "block Neuer Na",
     ] {
@@ -289,18 +279,18 @@ fn dateien_hinter_nutze_und_bausteine_genutzter_dateien() {
     let dateien: Dateien = [
         ("bibliothek/stufe.wn", STUFE),
         ("modell.wn", KETTE_GETEILT),
-        ("anderes.wn", "groesse x [1]\n"),
+        ("anderes.wn", "quantity x [1]\n"),
     ]
     .into_iter()
     .map(|(p, t)| (p.to_owned(), t.to_owned()))
     .collect();
-    let v = nach(KETTE_GETEILT, Some(1), "nutze \"bib", &dateien);
+    let v = nach(KETTE_GETEILT, Some(1), "use \"bib", &dateien);
     assert_eq!(v.ort, Vorschlagsort::Dateien);
-    assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (8, 3));
+    assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (6, 3));
     assert_eq!(texte(&v), ["anderes.wn", "bibliothek/stufe.wn"]);
 
     // Der Baustein der genutzten Datei ist sichtbar, seine Größen stehen hinter dem Teil.
-    let v = nach(KETTE_GETEILT, None, "teil s3: ", &dateien);
+    let v = nach(KETTE_GETEILT, None, "part s3: ", &dateien);
     assert_eq!(texte(&v), ["Stufe"]);
     let v = nach(KETTE_GETEILT, None, "block X: n2 = s1.", &dateien);
     assert!(texte(&v).contains(&"sigH1"));
@@ -309,7 +299,7 @@ fn dateien_hinter_nutze_und_bausteine_genutzter_dateien() {
     assert_eq!(n.einheit.as_deref(), Some("1/s"));
     let herkunft = n.herkunft.as_ref().unwrap();
     assert_eq!(herkunft.datei, "bibliothek/stufe.wn");
-    let v = nach(KETTE_GETEILT, None, "teil s3: Stufe (", &dateien);
+    let v = nach(KETTE_GETEILT, None, "part s3: Stufe (", &dateien);
     assert_eq!(v.ort, Vorschlagsort::UebergabeInnen);
     assert!(texte(&v).contains(&"alpha"));
 }
@@ -344,7 +334,7 @@ fn zeitmass() {
     let n = 100_000;
     let mut text = String::new();
     for i in 0..=n {
-        writeln!(text, "groesse x{i} [1] \"Glied {i}\"").unwrap();
+        writeln!(text, "quantity x{i} [1] \"Glied {i}\"").unwrap();
     }
     for i in 1..=n {
         writeln!(text, "block Glied {i}: x{i} = x{} + 1", i - 1).unwrap();

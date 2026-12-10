@@ -1,5 +1,5 @@
 //! Teile verbinden, trennen und über Dateien einsetzen: Befehle an den Übergaben einer
-//! Zeile `teil x: B (innen = aussen)`.
+//! Zeile `part x: B (innen = aussen)`.
 //!
 //! Im Bild ist eine Übergabe die Linie von einem Anschluss eines Teils zu einer Größe der
 //! Ebene, und eine Linie zwischen zwei Anschlüssen ist eine Größe der Ebene, an der beide
@@ -11,7 +11,7 @@
 //!   sie an, wenn noch keine da ist,
 //! - [`Quelltext::trenne`] nimmt eine Übergabe weg,
 //! - [`Quelltext::fuege_teil_ein`] setzt ein Teil ein, dessen Baustein in einer anderen
-//!   Datei liegt, und schreibt die `nutze`-Zeile dazu.
+//!   Datei liegt, und schreibt die `use`-Zeile dazu.
 //!
 //! Verbinden und Trennen lesen kein Modell und sind linear in der Länge des Texts. Sie
 //! prüfen, dass die Ebene, das Teil und beide Namen da sind, dass Größe zu Größe und
@@ -89,7 +89,7 @@ pub struct Getrennt {
 pub struct Eingesetzt {
     /// Platz des neuen Teils.
     pub platz: Platz,
-    /// Der Pfad der neuen `nutze`-Zeile, wie er im Text steht; `None`, wenn die Datei den
+    /// Der Pfad der neuen `use`-Zeile, wie er im Text steht; `None`, wenn die Datei den
     /// Baustein schon sah.
     pub nutze: Option<String>,
 }
@@ -113,7 +113,7 @@ pub(super) struct Teilzeile {
     pub(super) paare: Vec<Paar>,
 }
 
-/// Byte, an dem `teil` in `ganz` beginnt.
+/// Byte, an dem `part` in `integer` beginnt.
 fn versatz(ganz: &str, teil: &str) -> usize {
     teil.as_ptr().addr().saturating_sub(ganz.as_ptr().addr())
 }
@@ -124,7 +124,7 @@ fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
 }
 
 impl Teilzeile {
-    /// Zerlegt den Text eines Stücks `teil`. `None`, wenn die Zeile nicht lesbar ist.
+    /// Zerlegt den Text eines Stücks `part`. `None`, wenn die Zeile nicht lesbar ist.
     pub(super) fn lies(text: &str) -> Option<Self> {
         let inhalt = ohne_kommentar(text.trim_end_matches(['\n', '\r'])).trim();
         let (_, rest) = erstes_wort(inhalt);
@@ -303,7 +303,7 @@ impl Quelltext {
         None
     }
 
-    /// Platz und zerlegte Zeile des Teils `teil` auf der Ebene `ebene` (gefaltet).
+    /// Platz und zerlegte Zeile des Teils `part` auf der Ebene `ebene` (gefaltet).
     pub(super) fn teilzeile(
         &self,
         ebene: Option<&str>,
@@ -322,7 +322,7 @@ impl Quelltext {
         Ok((platz.0, zeile))
     }
 
-    /// Setzt die Größe oder Auswahl `innen` des Teils `teil` der Größe oder Auswahl
+    /// Setzt die Größe oder Auswahl `innen` des Teils `part` der Größe oder Auswahl
     /// `aussen` der Ebene gleich: schreibt die Übergabe `innen = aussen` in die Zeile des
     /// Teils oder ersetzt, was dort an `innen` übergeben war (das Ergebnis nennt es).
     /// `ebene` ist der Name des Bausteins, in dem das Teil steht, oder `None` für die
@@ -392,7 +392,7 @@ impl Quelltext {
     ///   Name ist der nächste freie nach dem Namen der Größe von `a`
     ///   ([`Quelltext::freier_name`]), Einheit und Beschreibung kommen von dort, ebenso
     ///   die Art, wenn die Größe von `b` ihr nicht widerspricht. Sie steht bei den Größen
-    ///   der Ebene; mit `ort` kommt ihre Zeile im Abschnitt `bild` dazu.
+    ///   der Ebene; mit `ort` kommt ihre Zeile im Abschnitt `layout` dazu.
     ///
     /// Ein Zug, ein Stand. `ort` wirkt nur, wenn eine Größe angelegt wird.
     ///
@@ -499,7 +499,7 @@ impl Quelltext {
     }
 
     /// Entfernt die Übergabe der Größe oder Auswahl `innen` aus der Zeile des Teils
-    /// `teil`; mit der letzten Übergabe gehen die Klammern. Das Ergebnis nennt, was
+    /// `part`; mit der letzten Übergabe gehen die Klammern. Das Ergebnis nennt, was
     /// übergeben war, und ob das eine Größe der Ebene ist, die jetzt keine Verwendung
     /// mehr hat. Nur die Zeile des Teils ändert sich.
     ///
@@ -589,8 +589,8 @@ impl Quelltext {
     /// Fügt ein Teil aus einem Entwurf ein wie [`Quelltext::fuege_entwurf_ein`], für einen
     /// Baustein, der in der Datei `datei` liegt (Pfad ab der Wurzel von `quelle`, wie der
     /// eigene Pfad aus [`Quelltext::lies_in`]): Nutzt diese Datei `datei` noch nicht,
-    /// kommt die Zeile `nutze "…"` dazu, mit dem Pfad relativ zum Ordner dieser Datei
-    /// (`../bibliothek/stufe.wn`). Sie steht hinter der letzten `nutze`-Zeile; gibt es
+    /// kommt die Zeile `use "…"` dazu, mit dem Pfad relativ zum Ordner dieser Datei
+    /// (`../bibliothek/stufe.wn`). Sie steht hinter der letzten `use`-Zeile; gibt es
     /// keine, am Dateianfang hinter dem Kopfkommentar (Kommentarzeilen, denen eine
     /// Leerzeile folgt), von beidem durch eine Leerzeile getrennt. Beides ist eine
     /// Änderung, ein Stand. Liegt der Baustein in dieser Datei selbst, ist es
@@ -621,7 +621,7 @@ impl Quelltext {
         Ok(Eingesetzt { platz, nutze })
     }
 
-    /// Ob eine `nutze`-Zeile dieser Datei die Datei `datei` (Pfad ab der Wurzel) nennt.
+    /// Ob eine `use`-Zeile dieser Datei die Datei `datei` (Pfad ab der Wurzel) nennt.
     pub(super) fn nutzt(&self, datei: &str) -> bool {
         let ordner = ordner_von(&self.pfad);
         self.nutze_zeilen().any(|(_, stueck)| {
@@ -631,7 +631,7 @@ impl Quelltext {
         })
     }
 
-    /// Die `nutze`-Zeilen außerhalb von Bausteinen mit ihrem Platz.
+    /// Die `use`-Zeilen außerhalb von Bausteinen mit ihrem Platz.
     fn nutze_zeilen(&self) -> impl DoubleEndedIterator<Item = (usize, &Stueck)> {
         self.stuecke.iter().enumerate().filter(|(_, s)| {
             s.schluessel()
@@ -639,14 +639,14 @@ impl Quelltext {
         })
     }
 
-    /// Fügt die Zeile `nutze "pfad"` ein und lädt die Datei aus `quelle`.
+    /// Fügt die Zeile `use "pfad"` ein und lädt die Datei aus `quelle`.
     pub(super) fn fuege_nutze_ein(
         &mut self,
         pfad: &str,
         quelle: &dyn Quelle,
     ) -> Result<(), Aenderungsfehler> {
         let zeilenende = self.zeilenende;
-        let zeile = format!("nutze \"{pfad}\"{zeilenende}");
+        let zeile = format!("use \"{pfad}\"{zeilenende}");
         let leer = |i: usize| {
             self.stuecke
                 .get(i)

@@ -1,5 +1,5 @@
-//! Abnahme M8 Teil A: Umlaute und griechische Buchstaben in Namen, Schlüsselwörter in
-//! beiden Schreibweisen.
+//! Abnahme M8 Teil A: Umlaute und griechische Buchstaben in Namen; Schlüsselwörter nur
+//! englisch.
 #![expect(
     clippy::unwrap_used,
     clippy::many_single_char_names,
@@ -156,7 +156,7 @@ fn zusatzblock_mit_umlauten() {
 /// Fall 3: Zeile und Stelle (in Zeichen) eines Lesefehlers hinter einem Umlaut.
 #[test]
 fn lesefehler_hinter_umlaut() {
-    let kopf = "größe Rückenhöhe [m]\ngröße b [m]\n";
+    let kopf = "quantity Rückenhöhe [m]\nquantity b [m]\n";
     let fehler = lies_modell(&format!("{kopf}block X: Rückenhöhe = 2*gibtsnicht\n")).unwrap_err();
     assert_eq!(fehler.stelle.zeile, 3);
     let LeseUrsache::Formel { fehler: f, .. } = &fehler.ursache else {
@@ -184,7 +184,7 @@ fn lesefehler_hinter_umlaut() {
 #[test]
 fn kombinierendes_zeichen_wird_abgewiesen() {
     let zerlegt = "u\u{308}ber";
-    let fehler = lies_modell(&format!("größe {zerlegt} [1]\n")).unwrap_err();
+    let fehler = lies_modell(&format!("quantity {zerlegt} [1]\n")).unwrap_err();
     assert_eq!(
         fehler.ursache,
         LeseUrsache::Modell(ModellFehler::ZusammengesetztesZeichen {
@@ -193,7 +193,7 @@ fn kombinierendes_zeichen_wird_abgewiesen() {
     );
     assert!(fehler.to_string().contains("fertige Zeichen"), "{fehler}");
     // In einer Formel, als Punkt- und Blockname, als Zusatzblock.
-    let fehler = lies_modell(&format!("größe a [1]\nblock A: a = 2*{zerlegt}\n")).unwrap_err();
+    let fehler = lies_modell(&format!("quantity a [1]\nblock A: a = 2*{zerlegt}\n")).unwrap_err();
     assert!(
         matches!(
             fehler.ursache,
@@ -204,7 +204,7 @@ fn kombinierendes_zeichen_wird_abgewiesen() {
         ),
         "{fehler:?}"
     );
-    let fehler = lies_modell(&format!("größe a [1]\npunkt {zerlegt}: a = 1\n")).unwrap_err();
+    let fehler = lies_modell(&format!("quantity a [1]\npoint {zerlegt}: a = 1\n")).unwrap_err();
     assert!(
         matches!(
             fehler.ursache,
@@ -212,7 +212,7 @@ fn kombinierendes_zeichen_wird_abgewiesen() {
         ),
         "{fehler:?}"
     );
-    let fehler = lies_modell(&format!("größe a [1]\nblock {zerlegt}: a = 1\n")).unwrap_err();
+    let fehler = lies_modell(&format!("quantity a [1]\nblock {zerlegt}: a = 1\n")).unwrap_err();
     assert!(
         matches!(
             fehler.ursache,
@@ -220,13 +220,13 @@ fn kombinierendes_zeichen_wird_abgewiesen() {
         ),
         "{fehler:?}"
     );
-    let modell = lies_modell("größe a [1]\n").unwrap();
+    let modell = lies_modell("quantity a [1]\n").unwrap();
     assert!(matches!(
         Zusatzblock::lies(&modell, &format!("{zerlegt}: a = 2")),
         Err(ZusatzFehler::ZusammengesetztesZeichen { .. })
     ));
     // Das fertige Zeichen geht.
-    assert!(lies_modell("größe über [1]\n").is_ok());
+    assert!(lies_modell("quantity over [1]\n").is_ok());
 }
 
 /// Fall 5: π ist die Konstante wie pi.
@@ -234,7 +234,7 @@ fn kombinierendes_zeichen_wird_abgewiesen() {
 fn pi_in_beiden_schreibweisen() {
     for name in ["π", "pi"] {
         assert_eq!(
-            lies_modell(&format!("größe {name} [1]\n"))
+            lies_modell(&format!("quantity {name} [1]\n"))
                 .unwrap_err()
                 .ursache,
             LeseUrsache::Modell(ModellFehler::ReservierterName { name: name.into() })
@@ -244,13 +244,14 @@ fn pi_in_beiden_schreibweisen() {
     assert!((lies_zahl("2*π").unwrap() - 2.0 * std::f64::consts::PI).abs() < 1e-15);
 }
 
-/// Fall 6: Namen beginnen mit einem Buchstaben; Schlüsselwörter in beiden Schreibweisen.
+/// Fall 6: Namen beginnen mit einem Buchstaben; Schlüsselwörter nur englisch, die alten
+/// deutschen liest der Kern nicht mehr.
 #[test]
 fn namensregeln_und_schluesselwoerter() {
     for name in ["1a", "_a", "a-b", "a.b"] {
         assert!(
             matches!(
-                lies_modell(&format!("größe {name} [1]\n"))
+                lies_modell(&format!("quantity {name} [1]\n"))
                     .unwrap_err()
                     .ursache,
                 LeseUrsache::Modell(ModellFehler::UngueltigerName { .. })
@@ -259,23 +260,26 @@ fn namensregeln_und_schluesselwoerter() {
         );
     }
     let modell = lies_modell(
-        "größe σ_zul [1] wählbar\ngroesse Zähnezahl [1] waehlbar\ngröße η [1]\n\
-         block A: η = σ_zul*Zähnezahl\nblock B: abhängig η, σ_zul\nblock C: stärke η^1 * Zähnezahl^-1\n\
-         daten R: σ_zul, η\nunschärfe R: 1, -\nzeile R: 2, 3\nunschaerfe Q: 1\n",
+        "quantity σ_zul [1] design\nquantity Zähnezahl [1] design\nquantity η [1]\n\
+         block A: η = σ_zul*Zähnezahl\nblock B: depends η, σ_zul\nblock C: scaling η^1 * Zähnezahl^-1\n\
+         data R: σ_zul, η\nuncertainty R: 1, -\nrow R: 2, 3\nuncertainty Q: 1\n",
     );
-    // `unschaerfe Q` nennt eine Reihe, die es nicht gibt: Das Schlüsselwort wurde erkannt.
+    // `uncertainty Q` nennt eine Reihe, die es nicht gibt: Das Schlüsselwort wurde erkannt.
     assert!(matches!(
         modell.unwrap_err().ursache,
         LeseUrsache::UnbekannteDatenreihe { .. }
     ));
     let modell = lies_modell(
-        "größe σ_zul [1] wählbar\ngroesse Zähnezahl [1] waehlbar\ngröße η [1]\n\
-         block A: η = σ_zul*Zähnezahl\nblock B: abhängig η, σ_zul\nblock C: stärke η^1 * Zähnezahl^-1\n\
-         daten R: σ_zul, η\nunschärfe R: 1, -\nzeile R: 2, 3\n",
+        "quantity σ_zul [1] design\nquantity Zähnezahl [1] design\nquantity η [1]\n\
+         block A: η = σ_zul*Zähnezahl\nblock B: depends η, σ_zul\nblock C: scaling η^1 * Zähnezahl^-1\n\
+         data R: σ_zul, η\nuncertainty R: 1, -\nrow R: 2, 3\n",
     )
     .unwrap();
     assert_eq!(modell.groessen().len(), 3);
     assert_eq!(modell.bloecke().len(), 3);
+    for alt in ["groesse a [1]\n", "größe a [1]\n", "baustein B\nende\n"] {
+        assert!(lies_modell(alt).is_err(), "{alt}");
+    }
 }
 
 /// Fall 7: Doppelgänger (Mikro und My, Ohm und Omega, Kelvin und K, Ångström und Å) sind
@@ -286,8 +290,8 @@ fn doppelgaenger_sind_ein_name() {
     let my = '\u{3bc}';
     // Angelegt mit Mikro (AltGr+M), in der Formel mit My.
     let modell = lies_modell(&format!(
-        "größe {mikro} [1]\ngröße y [1]\nblock A: y = 2*{my}\n\
-         punkt P{mikro}: {my} = 1, y = 2\ndaten R{my}: {mikro}, y\nzeile R{mikro}: 1, 2\n"
+        "quantity {mikro} [1]\nquantity y [1]\nblock A: y = 2*{my}\n\
+         point P{mikro}: {my} = 1, y = 2\ndata R{my}: {mikro}, y\nrow R{mikro}: 1, 2\n"
     ))
     .unwrap();
     let id = modell.groesse_id(&mikro.to_string()).unwrap();
@@ -305,7 +309,7 @@ fn doppelgaenger_sind_ein_name() {
         ('\u{212a}', 'K'),
         ('\u{212b}', '\u{c5}'),
     ] {
-        let fehler = lies_modell(&format!("größe {a} [1]\ngröße {b} [1]\n")).unwrap_err();
+        let fehler = lies_modell(&format!("quantity {a} [1]\nquantity {b} [1]\n")).unwrap_err();
         assert!(
             matches!(
                 fehler.ursache,
@@ -313,7 +317,7 @@ fn doppelgaenger_sind_ein_name() {
             ),
             "{a} {b}: {fehler:?}"
         );
-        let modell = lies_modell(&format!("größe {b} [1]\n")).unwrap();
+        let modell = lies_modell(&format!("quantity {b} [1]\n")).unwrap();
         assert!(modell.groesse_id(&a.to_string()).is_some(), "{a}");
     }
 }
@@ -332,7 +336,7 @@ fn formelzeichen_aus_unterlagen() {
     ] {
         assert_eq!(lies_zahl(text), Ok(wert), "{text}");
     }
-    let modell = lies_modell("größe a [1]\ngröße y [1]\nblock A: y = 2\u{22c5}a\u{2212}1\n");
+    let modell = lies_modell("quantity a [1]\nquantity y [1]\nblock A: y = 2\u{22c5}a\u{2212}1\n");
     assert!(modell.is_ok(), "{modell:?}");
     // Stellen bleiben in Zeichen: "2·\u{a0}x", der Name beginnt an Zeichen 3.
     assert_eq!(

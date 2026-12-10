@@ -5,16 +5,17 @@ use leptos::prelude::*;
 use wirknetz_sprache::Text;
 
 /// Gerüst einer neuen Modelldatei: kommentiert, rechnet sofort.
-pub(crate) const GERUEST: &str = "\
+pub(crate) const GERUEST: Text = Text {
+    de: "\
 # Modell: was es beschreibt, welche Annahmen gelten.
 
-# Größen: groesse <Zeichen> [<Einheit>] <Art> <Bereich> \"<Beschreibung>\"
-# Art: abzudecken (Vorgabe), waehlbar (Entwurf), unsicher; ohne Art folgt sie aus dem Modell.
-groesse F       [N]   abzudecken          \"Last\"
-groesse d       [m]   waehlbar 0.001..0.1 \"Durchmesser\"
-groesse A       [m^2]                     \"Querschnittsfläche\"
-groesse sig     [Pa]                      \"Spannung\"
-groesse sig_zul [Pa]                      \"Zulässige Spannung\"
+# Größen: quantity <Zeichen> [<Einheit>] <Art> <Bereich> \"<Beschreibung>\"
+# Art: demand (Vorgabe), design (Entwurf), uncertain; ohne Art folgt sie aus dem Modell.
+quantity F        [N]    demand             \"Last\"
+quantity d        [m]    design 0.001..0.1  \"Durchmesser\"
+quantity A        [m^2]                     \"Querschnittsfläche\"
+quantity sig      [Pa]                      \"Spannung\"
+quantity sig_zul  [Pa]                      \"Zulässige Spannung\"
 
 # Blöcke: block <Name>: <Gleichung>; eine Ungleichung ist ein Nachweis.
 block Querschnitt:       A = pi*d^2/4
@@ -22,8 +23,28 @@ block Spannung:          sig = F/A
 block Nachweis Spannung: sig <= sig_zul
 
 # Punkte: benannte Arbeitspunkte, Startwerte und Bezug für Fragen.
-punkt Beispiel: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
-";
+point Beispiel: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
+",
+    en: "\
+# Model: what it describes, which assumptions hold.
+
+# Quantities: quantity <symbol> [<unit>] <kind> <range> \"<description>\"
+# Kind: demand (requirement), design (free to choose), uncertain; without a kind the model decides.
+quantity F        [N]    demand             \"Load\"
+quantity d        [m]    design 0.001..0.1  \"Diameter\"
+quantity A        [m^2]                     \"Cross-section area\"
+quantity sig      [Pa]                      \"Stress\"
+quantity sig_zul  [Pa]                      \"Allowable stress\"
+
+# Blocks: block <name>: <equation>; an inequality is a check.
+block Cross section:  A = pi*d^2/4
+block Stress:         sig = F/A
+block Check stress:   sig <= sig_zul
+
+# Points: named working points, start values and reference for questions.
+point Example: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
+",
+};
 
 /// Ein Eintrag der Kurzreferenz: Überschrift, Erklärung und Text zum Einfügen.
 struct Eintrag {
@@ -50,39 +71,39 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Zeichen, Einheit in eckigen Klammern, Beschreibung in Anführungszeichen.",
                     "Symbol, unit in square brackets, description in quotes."
                 ),
-                text: "groesse x [m] \"Beschreibung\"",
+                text: "quantity x [m] \"Beschreibung\"",
             },
             Eintrag {
                 titel: zwei!("Vorgabe", "Requirement"),
                 satz: zwei!(
-                    "abzudecken: liegt fest (Last, Bauraum); in Fragen meist bekannt.",
+                    "demand: liegt fest (Last, Bauraum); in Fragen meist bekannt.",
                     "demand: fixed (load, installation space); usually known in questions."
                 ),
-                text: "groesse F [N] abzudecken \"Last\"",
+                text: "quantity F [N] demand \"Last\"",
             },
             Eintrag {
                 titel: zwei!("Entwurfsgröße mit Bereich", "Design quantity with range"),
                 satz: zwei!(
-                    "waehlbar: darf der Entwurf verstellen; von..bis begrenzt Schieber und Suche.",
+                    "design: darf der Entwurf verstellen; von..bis begrenzt Schieber und Suche.",
                     "design: the design may adjust it; from..to limits slider and search."
                 ),
-                text: "groesse d [m] waehlbar 0.001..0.1 \"Durchmesser\"",
+                text: "quantity d [m] design 0.001..0.1 \"Durchmesser\"",
             },
             Eintrag {
                 titel: zwei!("Ganze Zahl", "Integer"),
                 satz: zwei!(
-                    "ganz nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",
+                    "integer nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",
                     "integer after the range: whole values only (number of gears, teeth)."
                 ),
-                text: "groesse n [1] waehlbar 1..8 ganz \"Anzahl\"",
+                text: "quantity n [1] design 1..8 integer \"Anzahl\"",
             },
             Eintrag {
                 titel: zwei!("Unsichere Größe", "Uncertain quantity"),
                 satz: zwei!(
-                    "unsicher: streut (Reibwert, Werkstoffkennwert).",
+                    "uncertain: streut (Reibwert, Werkstoffkennwert).",
                     "uncertain: scatters (friction coefficient, material property)."
                 ),
-                text: "groesse mu [1] unsicher 0.1..0.2 \"Reibwert\"",
+                text: "quantity mu [1] uncertain 0.1..0.2 \"Reibwert\"",
             },
         ],
     ),
@@ -119,7 +140,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Frühe Auslegung: nur dass die Größen zusammenhängen, ohne Formel.",
                     "Early design: only that the quantities are related, without a formula."
                 ),
-                text: "block Ahnung: abhaengig a, b",
+                text: "block Ahnung: depends a, b",
             },
             Eintrag {
                 titel: zwei!("Waage", "Balance"),
@@ -127,7 +148,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Richtung ohne Zahl: Größen links und rechts vom | bewegen sich gleich, auf derselben Seite gegenläufig.",
                     "Direction without numbers: quantities left and right of | move alike, on the same side oppositely."
                 ),
-                text: "block Moment: waage M | F, L",
+                text: "block Moment: balance M | F, L",
             },
             Eintrag {
                 titel: zwei!("Stärke", "Scaling"),
@@ -135,7 +156,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Potenzgesetz um den Bezugspunkt der Frage: y wächst mit x hoch Exponent.",
                     "Power law around the question's reference point: y grows with x to the exponent."
                 ),
-                text: "block Masse: staerke m * Q^0.75",
+                text: "block Masse: scaling m * Q^0.75",
             },
         ],
     ),
@@ -145,10 +166,10 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Stufen", "Steps"),
                 satz: zwei!(
-                    "Treppe: der Wert gilt bis zur genannten Grenze der Größe nach ueber.",
+                    "Treppe: der Wert gilt bis zur genannten Grenze der Größe nach over.",
                     "Staircase: the value holds up to the given limit of the quantity after over."
                 ),
-                text: "stufen Faktor: f ueber q\n  bis 100: 3.2\n  bis 200: 1.7\n  bis 500: 0.7",
+                text: "steps Faktor: f over q\n  upto 100: 3.2\n  upto 200: 1.7\n  upto 500: 0.7",
             },
             Eintrag {
                 titel: zwei!("Kennlinie", "Curve"),
@@ -156,15 +177,15 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Stützstellen, dazwischen linear.",
                     "Support points, linear in between."
                 ),
-                text: "kennlinie Feder: F ueber s\n  0:    0\n  0.01: 120\n  0.02: 300",
+                text: "curve Feder: F over s\n  0:    0\n  0.01: 120\n  0.02: 300",
             },
             Eintrag {
                 titel: zwei!("Fälle", "Cases"),
                 satz: zwei!(
-                    "Je Bedingung eine eigene Gleichung; sonst gilt, wenn keine passt.",
+                    "Je Bedingung eine eigene Gleichung; else gilt, wenn keine passt.",
                     "One equation per condition; else holds when none fits."
                 ),
-                text: "faelle Anschlag:\n  wenn x < 1: y = 0\n  sonst: y = 10",
+                text: "cases Anschlag:\n  if x < 1: y = 0\n  else: y = 10",
             },
             Eintrag {
                 titel: zwei!("Katalog", "Catalog"),
@@ -172,7 +193,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Diskrete Wahl: je Zeile ein Satz Werte; die Frage wählt eine Zeile.",
                     "Discrete pick: one set of values per row; the question picks a row."
                 ),
-                text: "katalog Werkstoff: sig_y, preis\n  S235: 235e6, 1.0\n  S355: 355e6, 1.15",
+                text: "catalog Werkstoff: sig_y, preis\n  S235: 235e6, 1.0\n  S355: 355e6, 1.15",
             },
         ],
     ),
@@ -182,10 +203,10 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Baustein", "Component"),
                 satz: zwei!(
-                    "Wiederverwendbare Einheit mit eigenen Größen und Blöcken, endet mit ende.",
+                    "Wiederverwendbare Einheit mit eigenen Größen und Blöcken, endet mit end.",
                     "Reusable unit with its own quantities and blocks, ends with end."
                 ),
-                text: "baustein Stufe\n    groesse T [N*m] \"Drehmoment\"\n    block Moment: T = F*r\nende",
+                text: "component Stufe\n    quantity T [N*m] \"Drehmoment\"\n    block Moment: T = F*r\nend",
             },
             Eintrag {
                 titel: zwei!("Teil", "Part"),
@@ -193,7 +214,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Verwendung eines Bausteins; in Klammern innen = außen gleichgesetzt.",
                     "Use of a component; in brackets inner = outer are equated."
                 ),
-                text: "teil s1: Stufe (T = T_an)",
+                text: "part s1: Stufe (T = T_an)",
             },
             Eintrag {
                 titel: zwei!("Andere Datei nutzen", "Use another file"),
@@ -201,7 +222,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Bausteine aus einer Bibliotheksdatei des Ordners.",
                     "Components from a library file of the folder."
                 ),
-                text: "nutze \"bibliothek/stufe.wn\"",
+                text: "use \"bibliothek/stufe.wn\"",
             },
         ],
     ),
@@ -214,7 +235,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Benannter Arbeitspunkt: Startwerte und Bezug für Fragen.",
                     "Named working point: start values and reference for questions."
                 ),
-                text: "punkt Beispiel: F = 1000[N], d = 0.01[m]",
+                text: "point Beispiel: F = 1000[N], d = 0.01[m]",
             },
             Eintrag {
                 titel: zwei!("Datenreihe", "Data series"),
@@ -222,7 +243,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                     "Messwerte für den Abgleich, je Zeile ein Messpunkt.",
                     "Measurements for the fit, one measuring point per row."
                 ),
-                text: "daten Versuch: F, s\nzeile Versuch: 100, 0.002\nzeile Versuch: 200, 0.0041",
+                text: "data Versuch: F, s\nrow Versuch: 100, 0.002\nrow Versuch: 200, 0.0041",
             },
             Eintrag {
                 titel: zwei!("Kommentar", "Comment"),

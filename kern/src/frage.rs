@@ -1,28 +1,28 @@
-//! Gespeicherte Fragen: der Abschnitt `frage … ende` im Text eines Modells.
+//! Gespeicherte Fragen: der Abschnitt `question … ende` im Text eines Modells.
 //!
 //! Ein Modell bringt seine Fragen mit. Jede steht mit Namen auf der obersten Ebene der
 //! gelesenen Datei:
 //!
 //! ```text
-//! frage Auslegung "Balken für gegebene Seilkraft auslegen"
-//!     bekannt   S = 50e3, L = 0.2, c = 0.01
-//!     gesucht   b, h
-//!     nachweise Spannungsnachweis, Mindestbreite
+//! question Auslegung "Balken für gegebene Seilkraft auslegen"
+//!     known   S = 50e3, L = 0.2, c = 0.01
+//!     find   b, h
+//!     checks Spannungsnachweis, Mindestbreite
 //!     start     Bezug
-//!     wahl      Werkstoff = S235
-//!     groesse   vol [m^3] 1e-6..1 "Bauvolumen"
+//!     pick      Werkstoff = S235
+//!     quantity   vol [m^3] 1e-6..1 "Bauvolumen"
 //!     block     Volumen: vol = b*h*L
-//!     ziel      vol kleinstes
-//!     optimiere b 0.03..0.1, h
-//!     lastfall  schwer: S = 80e3
-//! ende
+//!     goal      vol min
+//!     optimize b 0.03..0.1, h
+//!     loadcase  schwer: S = 80e3
+//! end
 //! ```
 //!
 //! Jede Zeile beginnt mit einem [`Fragewort`]; jedes Wort darf mehrfach stehen, die Listen
-//! hängen sich aneinander, die Reihenfolge ist frei. `groesse`, `block`, `faelle`,
-//! `stufen` und `kennlinie` stehen wie im Modell (die Zeilen eines Fallblocks, einer
+//! hängen sich aneinander, die Reihenfolge ist frei. `quantity`, `block`, `cases`,
+//! `steps` und `curve` stehen wie im Modell (die Zeilen eines Fallblocks, einer
 //! Stufentabelle und einer Kennlinie darunter) und gelten nur in dieser Frage. Eine Größe
-//! unter `optimiere` darf in `bekannt` fehlen: Sie startet dann nur aus dem Raster.
+//! unter `optimize` darf in `known` fehlen: Sie startet dann nur aus dem Raster.
 //!
 //! **Der Inhalt einer Frage macht das Modell nie unlesbar.** Schreibfehler im Abschnitt
 //! sind Lesefehler ([`FragenFehler`]) und lassen nur die Frage wegfallen. Nennt eine Frage
@@ -52,7 +52,7 @@ use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
 use crate::kasten::{Kastengroesse, Kastenstelle};
 use crate::lesen::{
     Abbruch, An, Blockart, Fallzeile, LeseUrsache, Roh, Sammler, Zeile, einheiten_fehlen,
-    erstes_wort, ist_stuetzpunkt, lies_groesse_teile, normalform, roh,
+    erstes_wort, ist_stuetzpunkt, lies_groesse_teile, roh,
 };
 use crate::modell::{Groesse, Inhalt, Modell, pruefe_groessenname};
 use crate::rechnen::Belegung;
@@ -64,7 +64,7 @@ use crate::zusatz::{Blockkennung, ZusatzFehler, Zusatzblock, Zusatzgroessen};
 use crate::{Zielrichtung, formatieren::EINRUECKUNG};
 
 /// Das Schlüsselwort, mit dem der Abschnitt beginnt.
-pub const FRAGE: &str = "frage";
+pub const FRAGE: &str = "question";
 
 /// Name des Lastfalls ohne Abweichung, der immer als erster gilt.
 pub const ARBEITSPUNKT: &str = "Arbeitspunkt";
@@ -72,37 +72,37 @@ pub const ARBEITSPUNKT: &str = "Arbeitspunkt";
 /// Länge, ab der [`Frageentwurf::text`] eine Liste auf eine weitere Zeile umbricht.
 const ZEILENLAENGE: usize = 96;
 
-/// Das erste Wort einer Zeile im Abschnitt `frage`.
+/// Das erste Wort einer Zeile im Abschnitt `question`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Fragewort {
-    /// `bekannt`: Paare `Größe = Wert`.
+    /// `known`: Paare `Größe = Wert`.
     Bekannt,
-    /// `bereich`: bekannte Größen, die statt eines Werts eine Spanne durchlaufen
-    /// (`bereich Q = 1000..5000`, ohne Spanne der Bereich der Größe im Modell).
+    /// `range`: bekannte Größen, die statt eines Werts eine Spanne durchlaufen
+    /// (`range Q = 1000..5000`, ohne Spanne der Bereich der Größe im Modell).
     Bereich,
-    /// `gesucht`: Größen.
+    /// `find`: Größen.
     Gesucht,
-    /// `nachweise`: Ungleichungen des Modells oder dieser Frage.
+    /// `checks`: Ungleichungen des Modells oder dieser Frage.
     Nachweise,
     /// `start`: ein Punkt des Modells.
     Start,
-    /// `wahl`: Paare `Auswahl = Zeile`.
+    /// `pick`: Paare `Auswahl = Zeile`.
     Wahl,
-    /// `groesse`: eine Zusatzgröße.
+    /// `quantity`: eine Zusatzgröße.
     Groesse,
     /// `block`: ein Zusatzblock in einer Zeile.
     Block,
-    /// `faelle`: ein Zusatz-Fallblock mit seinen Zeilen.
+    /// `cases`: ein Zusatz-Fallblock mit seinen Zeilen.
     Faelle,
-    /// `stufen`: eine Zusatz-Stufentabelle mit ihren Zeilen.
+    /// `steps`: eine Zusatz-Stufentabelle mit ihren Zeilen.
     Stufen,
-    /// `kennlinie`: eine Zusatz-Kennlinie mit ihren Stützpunkten.
+    /// `curve`: eine Zusatz-Kennlinie mit ihren Stützpunkten.
     Kennlinie,
-    /// `ziel`: die Größe, die möglichst klein oder groß werden soll.
+    /// `goal`: die Größe, die möglichst klein oder groß werden soll.
     Ziel,
-    /// `optimiere`: Größen, die die Suche verändern darf, wahlweise mit Suchbereich.
+    /// `optimize`: Größen, die die Suche verändern darf, wahlweise mit Suchbereich.
     Optimiere,
-    /// `lastfall`: ein weiterer Lastfall mit abweichenden Werten.
+    /// `loadcase`: ein weiterer Lastfall mit abweichenden Werten.
     Lastfall,
 }
 
@@ -125,35 +125,35 @@ impl Fragewort {
         Self::Lastfall,
     ];
 
-    /// Das Wort in der Schreibweise ohne Umlaut.
+    /// Das Wort im Text.
     #[must_use]
     pub fn wort(self) -> &'static str {
         match self {
-            Self::Bekannt => "bekannt",
-            Self::Bereich => "bereich",
-            Self::Gesucht => "gesucht",
-            Self::Nachweise => "nachweise",
+            Self::Bekannt => "known",
+            Self::Bereich => "range",
+            Self::Gesucht => "find",
+            Self::Nachweise => "checks",
             Self::Start => "start",
-            Self::Wahl => "wahl",
-            Self::Groesse => "groesse",
+            Self::Wahl => "pick",
+            Self::Groesse => "quantity",
             Self::Block => "block",
-            Self::Faelle => "faelle",
-            Self::Stufen => "stufen",
-            Self::Kennlinie => "kennlinie",
-            Self::Ziel => "ziel",
-            Self::Optimiere => "optimiere",
-            Self::Lastfall => "lastfall",
+            Self::Faelle => "cases",
+            Self::Stufen => "steps",
+            Self::Kennlinie => "curve",
+            Self::Ziel => "goal",
+            Self::Optimiere => "optimize",
+            Self::Lastfall => "loadcase",
         }
     }
 
-    /// Das Wort zu einem ersten Wort der Zeile (beide Schreibweisen mit Umlaut).
+    /// Das Wort zu einem ersten Wort der Zeile.
     #[must_use]
     pub fn von(wort: &str) -> Option<Self> {
-        let normal = normalform(wort);
+        let normal = wort;
         Self::ALLE.into_iter().find(|w| w.wort() == normal)
     }
 
-    /// Die Art der Zeilen darunter, für `faelle` und `stufen`.
+    /// Die Art der Zeilen darunter, für `cases` und `steps`.
     fn blockart(self) -> Option<Blockart> {
         match self {
             Self::Faelle => Some(Blockart::Faelle),
@@ -162,8 +162,8 @@ impl Fragewort {
         }
     }
 
-    /// Ob eine Zeile mit diesem ersten Wort unter den Kopf gehört (`faelle`, `stufen`,
-    /// `kennlinie`); für jedes andere Wort nie.
+    /// Ob eine Zeile mit diesem ersten Wort unter den Kopf gehört (`cases`, `steps`,
+    /// `curve`); für jedes andere Wort nie.
     pub(crate) fn nimmt(self, wort: &str) -> bool {
         match self {
             Self::Kennlinie => ist_stuetzpunkt(wort),
@@ -180,7 +180,7 @@ impl fmt::Display for Fragewort {
     }
 }
 
-/// Lesefehler am Abschnitt `frage`: Schreibfehler, die nur die Frage wegfallen lassen.
+/// Lesefehler am Abschnitt `question`: Schreibfehler, die nur die Frage wegfallen lassen.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FragenFehler {
     /// Eine Frage steht in einem Baustein; Fragen gibt es nur auf der obersten Ebene.
@@ -188,9 +188,9 @@ pub enum FragenFehler {
         /// Der Baustein.
         baustein: String,
     },
-    /// Dem Abschnitt fehlt sein `ende`.
+    /// Dem Abschnitt fehlt sein `end`.
     EndeFehlt,
-    /// `frage :` am Zeilenanfang: gemeint ist ein Name, `frage` ist dort aber das
+    /// `question :` am Zeilenanfang: gemeint ist ein Name, `question` ist dort aber das
     /// Schlüsselwort des Abschnitts.
     AlsName,
     /// Zwei Fragen der Datei tragen denselben Namen.
@@ -222,20 +222,20 @@ pub enum FragenFehler {
     },
     /// Eine zweite Zeile `start`.
     ZweiterStart,
-    /// Die Zeile `ziel` ist nicht `Größe kleinstes` oder `Größe groesstes`.
+    /// Die Zeile `goal` ist nicht `Größe min` oder `Größe max`.
     ZielUnlesbar {
         /// Der gelesene Text.
         text: String,
     },
-    /// Eine zweite Zeile `ziel`.
+    /// Eine zweite Zeile `goal`.
     ZweitesZiel,
-    /// Ein Eintrag nach `optimiere` ist nicht `Größe` oder `Größe von..bis` mit zwei
+    /// Ein Eintrag nach `optimize` ist nicht `Größe` oder `Größe von..bis` mit zwei
     /// Zahlen, die untere kleiner als die obere.
     SuchbereichUnlesbar {
         /// Der gelesene Text.
         text: String,
     },
-    /// Ein Eintrag nach `bereich` ist nicht `Größe` oder `Größe = von..bis` mit zwei
+    /// Ein Eintrag nach `range` ist nicht `Größe` oder `Größe = von..bis` mit zwei
     /// Zahlen, die untere höchstens so groß wie die obere.
     BereichUnlesbar {
         /// Der gelesene Text.
@@ -250,9 +250,9 @@ impl fmt::Display for FragenFehler {
         match self {
             Self::ImBaustein { baustein } => write!(
                 f,
-                "`frage` steht im Baustein \"{baustein}\"; Fragen gibt es nur auf der obersten Ebene"
+                "`question` steht im Baustein \"{baustein}\"; Fragen gibt es nur auf der obersten Ebene"
             ),
-            Self::EndeFehlt => write!(f, "dem Abschnitt `frage` fehlt `ende`"),
+            Self::EndeFehlt => write!(f, "dem Abschnitt `question` fehlt `end`"),
             Self::AlsName => write!(
                 f,
                 "`frage` ist ein Schlüsselwort und beginnt eine gespeicherte Frage; als Name \
@@ -282,7 +282,7 @@ impl fmt::Display for FragenFehler {
             Self::ZweiterStart => write!(f, "die Frage hat schon eine Zeile `start`"),
             Self::ZielUnlesbar { text } => write!(
                 f,
-                "\"{text}\" ist kein Ziel; erwartet ist `Größe kleinstes` oder `Größe groesstes`"
+                "\"{text}\" ist kein Ziel; erwartet ist `Größe min` oder `Größe max`"
             ),
             Self::ZweitesZiel => write!(f, "die Frage hat schon ein Ziel"),
             Self::SuchbereichUnlesbar { text } => write!(
@@ -325,17 +325,17 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// Wo eine Größe stehen soll, steht eine Auswahl (sie gehört unter `wahl`).
+    /// Wo eine Größe stehen soll, steht eine Auswahl (sie gehört unter `pick`).
     AuswahlStattGroesse {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `nachweise` nennt einen Block, den es weder im Modell noch in der Frage gibt.
+    /// `checks` nennt einen Block, den es weder im Modell noch in der Frage gibt.
     UnbekannterNachweis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `nachweise` nennt einen Block, der keine Ungleichung ist.
+    /// `checks` nennt einen Block, der keine Ungleichung ist.
     KeinNachweis {
         /// Der Name, wie er dasteht.
         name: String,
@@ -345,12 +345,12 @@ pub enum Fragehindernis {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `wahl` nennt eine Auswahl, die es nicht gibt.
+    /// `pick` nennt eine Auswahl, die es nicht gibt.
     UnbekannteAuswahl {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// `wahl` nennt eine Zeile, die die Auswahl nicht hat.
+    /// `pick` nennt eine Zeile, die die Auswahl nicht hat.
     UnbekannteZeile {
         /// Die Auswahl.
         auswahl: String,
@@ -364,7 +364,7 @@ pub enum Fragehindernis {
     },
     /// Eine Größe ist zugleich bekannt und gesucht.
     BekanntUndGesucht {
-        /// Der Name, wie er unter `gesucht` steht.
+        /// Der Name, wie er unter `find` steht.
         name: String,
     },
     /// Das Ziel ist nicht gesucht.
@@ -374,10 +374,10 @@ pub enum Fragehindernis {
     },
     /// Eine optimierte Größe ist zugleich gesucht.
     OptimiertUndGesucht {
-        /// Der Name, wie er unter `optimiere` steht.
+        /// Der Name, wie er unter `optimize` steht.
         name: String,
     },
-    /// `optimiere` oder `lastfall` ohne `ziel`: Beide gehören zur Suche nach dem Besten.
+    /// `optimize` oder `loadcase` ohne `goal`: Beide gehören zur Suche nach dem Besten.
     OhneZiel {
         /// Das Wort der Zeile.
         wort: Fragewort,
@@ -392,22 +392,22 @@ pub enum Fragehindernis {
         /// Der Name.
         name: String,
     },
-    /// `bereich` ohne Spanne für eine Größe, die im Modell keinen Bereich hat.
+    /// `range` ohne Spanne für eine Größe, die im Modell keinen Bereich hat.
     OhneBereich {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// Die Spanne unter `bereich` reicht über den Bereich der Größe im Modell hinaus.
+    /// Die Spanne unter `range` reicht über den Bereich der Größe im Modell hinaus.
     BereichAusserhalb {
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// Eine Größe steht zugleich unter `bekannt` und unter `bereich`.
+    /// Eine Größe steht zugleich unter `known` und unter `range`.
     BekanntUndBereich {
-        /// Der Name, wie er unter `bereich` steht.
+        /// Der Name, wie er unter `range` steht.
         name: String,
     },
-    /// `bereich` steht zusammen mit `ziel`, `optimiere` oder `lastfall`: Die Frage über
+    /// `range` steht zusammen mit `goal`, `optimize` oder `loadcase`: Die Frage über
     /// einen Bereich und die Suche nach dem Besten gehen noch nicht in einer Frage.
     BereichMitBestem {
         /// Das Wort der Suche nach dem Besten, das in der Frage steht.
@@ -421,7 +421,7 @@ impl fmt::Display for Fragehindernis {
             Self::UnbekannteGroesse { name } => write!(f, "die Größe \"{name}\" gibt es nicht"),
             Self::AuswahlStattGroesse { name } => write!(
                 f,
-                "\"{name}\" ist eine Auswahl; ihre Zeile steht unter `wahl`"
+                "\"{name}\" ist eine Auswahl; ihre Zeile steht unter `pick`"
             ),
             Self::UnbekannterNachweis { name } => {
                 write!(f, "den Block \"{name}\" gibt es nicht")
@@ -447,7 +447,7 @@ impl fmt::Display for Fragehindernis {
             Self::OptimiertUndGesucht { name } => {
                 write!(f, "\"{name}\" wird optimiert und ist zugleich gesucht")
             }
-            Self::OhneZiel { wort } => write!(f, "`{wort}` ohne `ziel`"),
+            Self::OhneZiel { wort } => write!(f, "`{wort}` ohne `goal`"),
             Self::LastfallArbeitspunkt { name } => write!(
                 f,
                 "\"{name}\" heißt der Arbeitspunkt selbst; der Lastfall braucht einen anderen Namen"
@@ -549,7 +549,7 @@ pub struct Fragestellung {
 }
 
 impl Fragestellung {
-    /// Die bekannten Größen, die statt eines Werts eine Spanne durchlaufen (`bereich`), in
+    /// Die bekannten Größen, die statt eines Werts eine Spanne durchlaufen (`range`), in
     /// der Reihenfolge des Texts: der Kasten für [`crate::bereichsfrage`]. Leer für eine
     /// gewöhnliche Frage. In [`Fragestellung::frage`] sind sie bekannt, die
     /// [`Fragestellung::belegung`] gibt ihnen den Wert des Startpunkts, wenn er in der
@@ -561,7 +561,7 @@ impl Fragestellung {
 
     /// Die gewöhnliche Frage an einer Stelle des Kastens: Die Größen der Stelle sind
     /// bekannt mit ihren Werten dort und durchlaufen keine Spanne mehr; eine Größe unter
-    /// `bereich`, die die Stelle nicht nennt, behält den Wert der Belegung. Damit springt
+    /// `range`, die die Stelle nicht nennt, behält den Wert der Belegung. Damit springt
     /// die Oberfläche an die schlechteste Stelle und benutzt dort alle Werkzeuge.
     #[must_use]
     pub fn an_stelle(&self, stelle: &Kastenstelle) -> Self {
@@ -656,7 +656,7 @@ impl GespeicherteFrage {
         self.beschreibung.as_deref()
     }
 
-    /// Wo die Frage steht: ihr Name und die Zeilen von `frage` bis `ende`.
+    /// Wo die Frage steht: ihr Name und die Zeilen von `question` bis `end`.
     #[must_use]
     pub fn stelle(&self) -> &Fundort {
         &self.fundort
@@ -712,7 +712,7 @@ pub(crate) struct Paar<'a> {
     pub(crate) wert: &'a str,
 }
 
-/// Ein Eintrag nach `optimiere`: die Größe und der Suchbereich `von..bis`, wie er dasteht.
+/// Ein Eintrag nach `optimize`: die Größe und der Suchbereich `von..bis`, wie er dasteht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Frei<'a> {
     pub(crate) ganz: &'a str,
@@ -730,7 +730,7 @@ pub(crate) enum Fragezeile<'a> {
     Nachweise(Vec<&'a str>),
     Start(&'a str),
     Wahl(Vec<Paar<'a>>),
-    /// Der Rest der Zeile nach `groesse`.
+    /// Der Rest der Zeile nach `quantity`.
     Groesse(&'a str),
     /// Der Rest der Zeile nach `block`: `Name: Formel`.
     Block(&'a str),
@@ -795,17 +795,17 @@ fn paare(text: &str) -> Result<Vec<Paar<'_>>, Roh<'_>> {
         .collect()
 }
 
-/// Die Paare einer Zeile `wahl`, ohne ihre Zeilennamen zu prüfen: für das Verzeichnis,
+/// Die Paare einer Zeile `pick`, ohne ihre Zeilennamen zu prüfen: für das Verzeichnis,
 /// das auch eine unlesbare Nennung einer Zeile kennen soll.
 pub(crate) fn wahlpaare(rest: &str) -> Option<Vec<Paar<'_>>> {
     paare(rest).ok()
 }
 
-/// Die Richtung eines Ziels nach ihrem Wort (`größtes` wird mitgelesen).
+/// Die Richtung eines Ziels nach ihrem Wort (`max` wird mitgelesen).
 pub(crate) fn zielrichtung(wort: &str) -> Option<Zielrichtung> {
     match wort {
-        "kleinstes" => Some(Zielrichtung::Kleinstes),
-        "groesstes" | "größtes" => Some(Zielrichtung::Groesstes),
+        "min" => Some(Zielrichtung::Kleinstes),
+        "max" => Some(Zielrichtung::Groesstes),
         _ => None,
     }
 }
@@ -814,8 +814,8 @@ pub(crate) fn zielrichtung(wort: &str) -> Option<Zielrichtung> {
 #[must_use]
 pub(crate) fn richtungswort(richtung: Zielrichtung) -> &'static str {
     match richtung {
-        Zielrichtung::Kleinstes => "kleinstes",
-        Zielrichtung::Groesstes => "groesstes",
+        Zielrichtung::Kleinstes => "min",
+        Zielrichtung::Groesstes => "max",
     }
 }
 
@@ -906,7 +906,7 @@ pub(crate) fn zerlege_zeile(wort: Fragewort, rest: &str) -> Result<Fragezeile<'_
     })
 }
 
-/// Name und Beschreibung aus dem Rest der Kopfzeile `frage Name "Beschreibung"`.
+/// Name und Beschreibung aus dem Rest der Kopfzeile `question Name "Beschreibung"`.
 pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
     let rest = rest.trim_start();
     let (name, danach) = erstes_wort(rest);
@@ -948,17 +948,17 @@ pub(crate) fn lies_kopf(rest: &str) -> Result<(&str, Option<&str>), Roh<'_>> {
     Ok((name, Some(beschreibung)))
 }
 
-/// Ein Abschnitt `frage`, wie er in der Datei steht, noch ungelesen.
+/// Ein Abschnitt `question`, wie er in der Datei steht, noch ungelesen.
 #[derive(Debug)]
 pub(crate) struct RohFrage<'a> {
-    /// Die Zeile `frage Name "…"`.
+    /// Die Zeile `question Name "…"`.
     pub(crate) kopf: Zeile<'a>,
-    /// Die Zeilen zwischen Kopf und `ende`.
+    /// Die Zeilen zwischen Kopf und `end`.
     pub(crate) zeilen: Vec<Zeile<'a>>,
-    /// Zeile von `ende` (fehlt sie, die letzte Zeile des Abschnitts).
+    /// Zeile von `end` (fehlt sie, die letzte Zeile des Abschnitts).
     pub(crate) ende: usize,
-    /// Der Abschnitt hat einen Fehler in seiner Gliederung (kein `ende`, Text hinter
-    /// `ende`) und wird nicht gelesen.
+    /// Der Abschnitt hat einen Fehler in seiner Gliederung (kein `end`, Text hinter
+    /// `end`) und wird nicht gelesen.
     pub(crate) kaputt: bool,
 }
 
@@ -1055,7 +1055,7 @@ impl Bau<'_, '_, '_, '_> {
     }
 
     /// Meldet einen Fehler der Einheit am Wert `stueck` der Größe `name`. Ein Fehler, der
-    /// nicht an der Einheit liegt, wird zu `sonst`.
+    /// nicht an der Einheit liegt, wird zu `else`.
     fn melde_wertfehler<'x>(
         &mut self,
         name: &'x str,
@@ -1174,9 +1174,9 @@ struct Angaben<'a> {
     variiert: Vec<(Variiert, &'a str)>,
     lastfaelle: Vec<Lastfall>,
     bereiche: Vec<(Kastengroesse, &'a str)>,
-    /// Das Wort der ersten Zeile `bereich`.
+    /// Das Wort der ersten Zeile `range`.
     erster_bereich: Option<&'a str>,
-    /// Das Wort der ersten Zeile `optimiere` und der ersten Zeile `lastfall`.
+    /// Das Wort der ersten Zeile `optimize` und der ersten Zeile `loadcase`.
     erste_optimiere: Option<&'a str>,
     erster_lastfall: Option<&'a str>,
 }
@@ -1904,7 +1904,7 @@ pub struct Frageentwurf {
     /// Bekannte Größen (Name oder Pfad) mit ihrem Wert als Text, so wie er im Text stehen
     /// soll (`50e3` bleibt `50e3`).
     pub bekannt: Vec<(String, String)>,
-    /// Bekannte Größen, die eine Spanne durchlaufen (`bereich`), wahlweise mit der Spanne
+    /// Bekannte Größen, die eine Spanne durchlaufen (`range`), wahlweise mit der Spanne
     /// als Text (von, bis); ohne Spanne gilt der Bereich der Größe im Modell.
     pub bereiche: Vec<(String, Option<(String, String)>)>,
     /// Gesuchte Größen.
@@ -1916,7 +1916,7 @@ pub struct Frageentwurf {
     /// Gewählte Zeilen: Auswahl und Zeile, die Zeile ohne Anführungszeichen
     /// ([`crate::zeilenname`]).
     pub wahlen: Vec<(String, String)>,
-    /// Zusatzgrößen wie eine `groesse`-Zeile ohne das Schlüsselwort, etwa
+    /// Zusatzgrößen wie eine `quantity`-Zeile ohne das Schlüsselwort, etwa
     /// `vol [m^3] 1e-6..1 "Bauvolumen"`.
     pub zusatzgroessen: Vec<String>,
     /// Zusatzblöcke wie in der Adresse: `Name: Formel` für eine Zeile `block`, oder der
@@ -1931,7 +1931,7 @@ pub struct Frageentwurf {
     pub lastfaelle: Vec<(String, Vec<(String, String)>)>,
 }
 
-/// Ob ein Zusatzblock als Text mit einem Kopf `faelle`, `stufen` oder `kennlinie` beginnt.
+/// Ob ein Zusatzblock als Text mit einem Kopf `cases`, `steps` oder `curve` beginnt.
 fn tabellenwort(text: &str) -> Option<Fragewort> {
     Fragewort::von(erstes_wort(text).0).filter(|w| {
         matches!(
@@ -2068,7 +2068,7 @@ impl Frageentwurf {
         texte
     }
 
-    /// Der kanonische Text des Abschnitts von `frage` bis `ende`, so wie der Formatierer
+    /// Der kanonische Text des Abschnitts von `question` bis `end`, so wie der Formatierer
     /// ihn schreibt: die Wörter in einer Spalte, lange Listen auf mehrere Zeilen desselben
     /// Worts verteilt. Jede Zeile endet mit `zeilenende`.
     #[must_use]
@@ -2190,12 +2190,12 @@ impl Frageentwurf {
                 text.push_str(zeilenende);
             }
         }
-        text.push_str("ende");
+        text.push_str("end");
         text.push_str(zeilenende);
         text
     }
 
-    /// Der Entwurf aus dem Text eines Abschnitts (von `frage` bis `ende`, mit Kommentaren
+    /// Der Entwurf aus dem Text eines Abschnitts (von `question` bis `end`, mit Kommentaren
     /// und Leerzeilen dazwischen). `None`, wenn sich der Kopf oder eine Zeile nicht
     /// zerlegen lässt. Gelesen wird ohne Modell: Ob es die Namen gibt, spielt keine Rolle.
     #[must_use]
@@ -2206,7 +2206,7 @@ impl Frageentwurf {
             .filter(|z| !z.is_empty())
             .peekable();
         let (wort, rest) = erstes_wort(zeilen.next()?);
-        if normalform(wort) != FRAGE {
+        if wort != FRAGE {
             return None;
         }
         let (name, beschreibung) = lies_kopf(rest).ok()?;
@@ -2223,7 +2223,7 @@ impl Frageentwurf {
         };
         while let Some(zeile) = zeilen.next() {
             let (wort, rest) = erstes_wort(zeile);
-            if normalform(wort) == "ende" {
+            if wort == "end" {
                 break;
             }
             let wort = Fragewort::von(wort)?;
@@ -2313,7 +2313,7 @@ mod tests {
     fn zeilen_zerlegen() {
         let z = zerlege_zeile(Fragewort::Optimiere, "b 0.03..0.1, h").unwrap();
         let Fragezeile::Optimiere(freie) = z else {
-            panic!("optimiere")
+            panic!("optimize")
         };
         assert_eq!(freie[0].name, "b");
         assert_eq!(freie[0].bereich, Some("0.03..0.1"));

@@ -196,7 +196,7 @@ fn exp_ring_zufallsstarts() {
     // exp(x) + x*y = k, y = x^3 + sqrt(x), k so, dass x = 2.
     let k = 2_f64.exp() + 2.0 * (8.0 + 2_f64.sqrt());
     let modell = lies_modell(
-        "groesse x [1]\ngroesse y [1]\ngroesse k [1]\n\
+        "quantity x [1]\nquantity y [1]\nquantity k [1]\n\
          block R1: exp(x) + x*y = k\nblock R2: y = x^3 + sqrt(x)\n",
     )
     .unwrap();
@@ -265,7 +265,7 @@ fn bereiche_binden() {
 #[test]
 fn ring_ohne_bereich_weit_von_eins() {
     // x*y = k, x = y^3*1e-9 + y mit k = 1e24: Lösung y um 1.8e8, x um 5.6e15.
-    let text = "groesse x [1]\ngroesse y [1]\ngroesse k [1]\n\
+    let text = "quantity x [1]\nquantity y [1]\nquantity k [1]\n\
                 block P: x*y = k\nblock Q: x = y^3*1e-9 + y\n";
     let modell = lies_modell(text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -282,7 +282,7 @@ fn ring_ohne_bereich_weit_von_eins() {
     println!("x = {x:e}, y = {y:e}, Start {:?}", loesung.starts());
 
     // Ohne Lösung: Der Fehler nennt die Unbekannten ohne Bereich.
-    let modell = lies_modell("groesse x [1]\ngroesse k [1]\nblock A: x + 1/x = k\n").unwrap();
+    let modell = lies_modell("quantity x [1]\nquantity k [1]\nblock A: x + 1/x = k\n").unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["k"], &["x"]);
     let mut bekannt = Belegung::neu();

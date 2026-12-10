@@ -16,20 +16,20 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "groesse F [N] 1..1000 \"Kraft\"
-groesse A [mm^2] 1..100 \"Fläche\"
-groesse sig [MPa] \"Spannung\"
-groesse sig_zul [MPa] \"zulässig\"
+const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"
+quantity A [mm^2] 1..100 \"Fläche\"
+quantity sig [MPa] \"Spannung\"
+quantity sig_zul [MPa] \"zulässig\"
 
 block Spannung: sig = F/A
 block Halt: sig <= sig_zul
 
-punkt Entwurf: F = 500[N], A = 10[mm^2]
+point Entwurf: F = 500[N], A = 10[mm^2]
 
-frage Alt \"kaputt\"
-    bekannt Fx = 3[N], A = 2[mm^2]
-    gesucht sig
-ende
+question Alt \"kaputt\"
+    known Fx = 3[N], A = 2[mm^2]
+    find sig
+end
 ";
 
 #[derive(Clone, Default)]
@@ -112,7 +112,10 @@ fn gespeicherte_frage_kommt_als_dieselbe_adresse_zurueck() {
     );
     assert!(gespeichert(&b), "{b:?}");
     let t = text(&ord);
-    assert!(t.contains("frage Analyse \"Spannung im Entwurf\""), "{t}");
+    assert!(
+        t.contains("question Analyse \"Spannung im Entwurf\""),
+        "{t}"
+    );
     assert!(t.contains("F = 2.5e2"), "Dezimalpunkt im Text: {t}");
     let liste = fragen(&ord);
     let namen: Vec<&str> = liste.iter().map(|f| f.name.as_str()).collect();
@@ -234,7 +237,7 @@ fn frage_ueber_bereich_kommt_als_dieselbe_adresse_zurueck() {
     );
     assert!(gespeichert(&b), "{b:?}");
     let t = text(&ord);
-    assert!(t.contains("bereich"), "{t}");
+    assert!(t.contains("range"), "{t}");
     assert!(!t.contains("F = 600"), "nur die Spanne steht im Text: {t}");
     let liste = fragen(&ord);
     let ueber = liste.iter().find(|f| f.name == "Ueber").unwrap();

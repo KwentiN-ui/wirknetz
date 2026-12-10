@@ -61,7 +61,7 @@ pub enum Bedingung {
     Wenn {
         /// Die Vergleiche von Zahlen.
         vergleiche: Vec<Fallvergleich>,
-        /// Die Vergleiche `Auswahl ist Zeile`.
+        /// Die Vergleiche `Auswahl is Zeile`.
         ist: Vec<crate::Wahl>,
     },
     /// Kein früherer Fall trifft zu.
@@ -71,7 +71,7 @@ pub enum Bedingung {
 /// Ein Fall eines Fallblocks: Name, Bedingung und Gleichung.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FallInfo {
-    /// Name, etwa `bis 200` in einer Stufentabelle.
+    /// Name, etwa `upto 200` in einer Stufentabelle.
     pub name: FallName,
     /// Bedingung.
     pub bedingung: Bedingung,
@@ -91,7 +91,7 @@ pub struct Stuetzpunkt {
 /// Höchstzahl der gezeichneten Stützpunkte einer Kennlinie ([`KennlinieInfo::skizze`]).
 pub const SKIZZE_PUNKTE: usize = 200;
 
-/// Was der Browser über eine Kennlinie `y ueber x` zeigt. Die Stützpunkte selbst kommen nur
+/// Was der Browser über eine Kennlinie `y over x` zeigt. Die Stützpunkte selbst kommen nur
 /// auf eigene Anfrage ([`StuetzpunktAnfrage`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct KennlinieInfo {
@@ -115,7 +115,7 @@ pub struct KennlinieInfo {
 pub struct Stufenzeile {
     /// Der Fall dieser Zeile, etwa „bis 200“.
     pub fall: FallName,
-    /// Die Grenze `bis`; `None` für `sonst`.
+    /// Die Grenze `upto`; `None` für `else`.
     pub bis: Option<f64>,
     /// Der Wert der Zielgröße in dieser Stufe als Formel, je Spalte einer; ohne Spalten
     /// genau einer.
@@ -129,7 +129,7 @@ pub struct StufenInfo {
     pub ziel: GroesseName,
     /// Die Größe, über der die Tabelle steht.
     pub ueber: GroesseName,
-    /// Bei `je Auswahl` die Namen der Spalten (Zeilen der Auswahl); sonst leer.
+    /// Bei `per Auswahl` die Namen der Spalten (Zeilen der Auswahl); sonst leer.
     pub spalten: Vec<String>,
     /// Die Zeilen in ihrer Reihenfolge, eine je Fall.
     pub zeilen: Liste<Stufenzeile>,
@@ -196,7 +196,7 @@ pub struct Fallstand {
     /// Blocks. Bei den Fällen vor dem aktiven ist mindestens einer nicht erfüllt, beim
     /// aktiven sind alle erfüllt.
     pub pruefungen: Liste<Fallpruefung>,
-    /// Jeder Vergleich `Auswahl ist Zeile` der Fälle bis einschließlich des aktiven, ohne
+    /// Jeder Vergleich `Auswahl is Zeile` der Fälle bis einschließlich des aktiven, ohne
     /// Abstand. Trifft die Wahl eines Falls nicht zu, fehlen seine Zahlenvergleiche.
     pub wahlpruefungen: Vec<crate::Wahlpruefung>,
 }

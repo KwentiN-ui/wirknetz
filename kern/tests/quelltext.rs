@@ -34,12 +34,11 @@ fn dateien() -> Vec<(String, String)> {
 const DISKRET: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
 const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 
-/// Eine Datei mit `\r\n`, Tabulatoren, beiden Schreibweisen und Kommentaren an jeder Art
-/// von Stelle.
-const BUNT: &str = "# Kopfkommentar\r\n\r\ngrö\u{df}e\ta [m]\t\"mit # im Text\" # danach\r\n  groesse b [m]   \r\n\
+/// Eine Datei mit `\r\n`, Tabulatoren, Umlauten und Kommentaren an jeder Art von Stelle.
+const BUNT: &str = "# Kopfkommentar\r\n\r\nquantity\ta [m]\t\"mit # im Text\" # danach\r\n  quantity b [m]   \r\n\
 # vor dem Block\r\nblock B: a = 2*b # hinter dem Block\r\n\
-faelle F:\r\n  # zwischen den Fällen\r\n\r\n  wenn a > b: a = 3*b\r\n  sonst: a = 4*b\r\n\
-\t\r\nbaustein S # Baustein\r\n\tgroesse x [m]\r\nende # Ende\r\n# Schluss ohne Zeilenende";
+cases F:\r\n  # zwischen den Fällen\r\n\r\n  if a > b: a = 3*b\r\n  else: a = 4*b\r\n\
+\t\r\ncomponent S # Baustein\r\n\tquantity x [m]\r\nend # Ende\r\n# Schluss ohne Zeilenende";
 
 #[test]
 fn lesen_und_schreiben_aendert_kein_zeichen() {
@@ -50,7 +49,7 @@ fn lesen_und_schreiben_aendert_kein_zeichen() {
     assert_eq!(q.schreibe(), BUNT);
     // Der Fallblock nimmt den Kommentar und die Leerzeile zwischen seinen Fällen mit.
     let f = q.finde(Elementart::Block, "F", None).unwrap();
-    assert!(q.stueck(f).unwrap().text().contains("sonst: a = 4*b\r\n"));
+    assert!(q.stueck(f).unwrap().text().contains("else: a = 4*b\r\n"));
     assert!(q.stueck(f).unwrap().text().contains("# zwischen"));
     assert!(q.finde(Elementart::Groesse, "x", Some("S")).is_some());
     assert!(q.modell().fehler.is_empty(), "{:?}", q.modell().fehler);
@@ -118,17 +117,17 @@ fn ersetzen_mit_fehler_nennt_die_stelle_im_neuen_text() {
     let fehler = q
         .ersetze(
             platz,
-            "faelle Linienlast:\n  wenn T > 1: linienlast = T\n  sonst: linienlast = q",
+            "cases Linienlast:\n  if T > 1: linienlast = T\n  else: linienlast = q",
         )
         .unwrap_err();
     let Aenderungsfehler::Lesen(f) = &fehler else {
         panic!("{fehler:?}");
     };
-    assert_eq!((f.stelle.zeile, f.stelle.spalte), (3, 23));
+    assert_eq!((f.stelle.zeile, f.stelle.spalte), (3, 22));
     assert_eq!(q.schreibe(), DISKRET);
     // Kein einzelnes Element.
     assert!(matches!(
-        q.ersetze(platz, "groesse u1 [1]\ngroesse u2 [1]"),
+        q.ersetze(platz, "quantity u1 [1]\nquantity u2 [1]"),
         Err(Aenderungsfehler::KeinElement { stuecke: 2 })
     ));
 }
@@ -137,50 +136,50 @@ fn ersetzen_mit_fehler_nennt_die_stelle_im_neuen_text() {
 fn einfuegen_und_entfernen() {
     let mut q = Quelltext::lies(DISKRET);
     let nach = q.finde(Elementart::Groesse, "bw", None).unwrap();
-    q.fuege_ein(Einfuegeort::Nach(nach), "groesse neu [m] \"Neu\"")
+    q.fuege_ein(Einfuegeort::Nach(nach), "quantity neu [m] \"Neu\"")
         .unwrap();
     let neu = q.schreibe();
     let (alt, dazu) = geaendert(DISKRET, &neu);
     assert!(alt.is_empty());
-    assert_eq!(dazu, ["groesse neu [m] \"Neu\""]);
+    assert_eq!(dazu, ["quantity neu [m] \"Neu\""]);
     let modell = lies_modell(&neu).unwrap();
     assert!(modell.groesse_id("neu").is_some());
 
     // Entfernen nimmt den Kommentar direkt darüber mit, nicht aber über eine Leerzeile.
-    let text = "groesse a [m]\n\n# weg\n# auch weg\ngroesse b [m]\n# bleibt\n\n# bleibt auch\n\ngroesse c [m]\n";
+    let text = "quantity a [m]\n\n# weg\n# auch weg\nquantity b [m]\n# bleibt\n\n# bleibt auch\n\nquantity c [m]\n";
     let mut q = Quelltext::lies(text);
     q.entferne(q.finde(Elementart::Groesse, "b", None).unwrap())
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "groesse a [m]\n\n# bleibt\n\n# bleibt auch\n\ngroesse c [m]\n"
+        "quantity a [m]\n\n# bleibt\n\n# bleibt auch\n\nquantity c [m]\n"
     );
     q.entferne(q.finde(Elementart::Groesse, "c", None).unwrap())
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "groesse a [m]\n\n# bleibt\n\n# bleibt auch\n\n"
+        "quantity a [m]\n\n# bleibt\n\n# bleibt auch\n\n"
     );
 
     // Am Ende eines Bausteins und am Ende der Datei ohne Zeilenende.
-    let mut q = Quelltext::lies("baustein S\ngroesse x [m]\nende\ngroesse y [m]");
-    q.fuege_ein(Einfuegeort::EndeVon("S"), "groesse z [m]")
+    let mut q = Quelltext::lies("component S\nquantity x [m]\nend\nquantity y [m]");
+    q.fuege_ein(Einfuegeort::EndeVon("S"), "quantity z [m]")
         .unwrap();
-    q.fuege_ein(Einfuegeort::Dateiende, "groesse w [m]")
+    q.fuege_ein(Einfuegeort::Dateiende, "quantity w [m]")
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "baustein S\ngroesse x [m]\ngroesse z [m]\nende\ngroesse y [m]\ngroesse w [m]\n"
+        "component S\nquantity x [m]\nquantity z [m]\nend\nquantity y [m]\nquantity w [m]\n"
     );
     assert!(q.finde(Elementart::Groesse, "z", Some("S")).is_some());
     // Fehlerhafter Text wird nicht eingefügt.
     let vorher = q.schreibe();
-    assert!(q.fuege_ein(Einfuegeort::Dateiende, "groesse v m").is_err());
+    assert!(q.fuege_ein(Einfuegeort::Dateiende, "quantity v m").is_err());
     assert_eq!(q.schreibe(), vorher);
     // Ein Baustein geht ganz.
     q.entferne(q.finde(Elementart::Baustein, "S", None).unwrap())
         .unwrap();
-    assert_eq!(q.schreibe(), "groesse y [m]\ngroesse w [m]\n");
+    assert_eq!(q.schreibe(), "quantity y [m]\nquantity w [m]\n");
 }
 
 #[test]
@@ -270,12 +269,12 @@ fn umbenennen_in_der_kette() {
         .unwrap();
     let neu = q.schreibe();
     assert!(
-        neu.contains("teil erste: Zahnradstufe (alpha = alpha, KA = K_A"),
+        neu.contains("part erste: Zahnradstufe (alpha = alpha, KA = K_A"),
         "{neu}"
     );
     assert!(neu.contains("xmax = x_max"), "{neu}");
     assert!(
-        neu.contains("punkt AP2_Stufe1: erste.T = 205.0593[N*m]"),
+        neu.contains("point AP2_Stufe1: erste.T = 205.0593[N*m]"),
         "{neu}"
     );
     assert!(neu.contains("# Stufe 1 mit den Werten von AP2_Stufe1 aus getriebestufe_gerade.wn"));
@@ -409,10 +408,14 @@ fn zahlen_kurz_und_genau() {
 }
 
 fn kette_als_text(ringe: usize) -> String {
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "# Ring {i}\nblock R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}\n").unwrap();
@@ -454,7 +457,7 @@ fn zeit_linear() {
 
 #[test]
 fn funktionsnamen_werden_nie_umbenannt() {
-    let text = "groesse s [1]\ngroesse a1 [1]\ngroesse a [1]\nblock B: a1 = a*sin(s)\n";
+    let text = "quantity s [1]\nquantity a1 [1]\nquantity a [1]\nblock B: a1 = a*sin(s)\n";
     let mut q = Quelltext::lies(text);
     assert!(matches!(
         q.benenne_um(Umbenennung::Groesse(None), "s", "sin"),
@@ -462,41 +465,41 @@ fn funktionsnamen_werden_nie_umbenannt() {
     ));
     assert_eq!(q.schreibe(), text);
     // Eine Größe, die (heute erlaubt) wie eine Funktion heißt: Der Aufruf bleibt.
-    let text = "groesse sin [1]\ngroesse a [1]\nblock B: a = sin(sin) + sin\n";
+    let text = "quantity sin [1]\nquantity a [1]\nblock B: a = sin(sin) + sin\n";
     let mut q = Quelltext::lies(text);
     q.benenne_um(Umbenennung::Groesse(None), "sin", "s")
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "groesse s [1]\ngroesse a [1]\nblock B: a = sin(s) + s\n"
+        "quantity s [1]\nquantity a [1]\nblock B: a = sin(s) + s\n"
     );
     assert!(q.modell().fehler.is_empty());
 }
 
 #[test]
 fn entferntes_kommt_mit_seinem_kommentar_in_einem_zug_zurueck() {
-    let text = "groesse a [m]\n# zu b\n# noch zu b\ngroesse b [m]\ngroesse c [m]\n";
+    let text = "quantity a [m]\n# zu b\n# noch zu b\nquantity b [m]\nquantity c [m]\n";
     let mut q = Quelltext::lies(text);
     q.entferne(q.finde(Elementart::Groesse, "b", None).unwrap())
         .unwrap();
     let nach = q.finde(Elementart::Groesse, "a", None).unwrap();
     q.fuege_ein(
         Einfuegeort::Nach(nach),
-        "# zu b\n# noch zu b\ngroesse b [m]",
+        "# zu b\n# noch zu b\nquantity b [m]",
     )
     .unwrap();
     assert_eq!(q.schreibe(), text);
     // Ersetzen nimmt Kommentare davor ebenso, Leerzeilen nicht.
     let platz = q.finde(Elementart::Groesse, "c", None).unwrap();
-    q.ersetze(platz, "# neu\ngroesse c [s]").unwrap();
-    assert!(q.schreibe().ends_with("# neu\ngroesse c [s]\n"));
+    q.ersetze(platz, "# neu\nquantity c [s]").unwrap();
+    assert!(q.schreibe().ends_with("# neu\nquantity c [s]\n"));
     let platz = q.finde(Elementart::Groesse, "c", None).unwrap();
     assert!(matches!(
-        q.ersetze(platz, "\ngroesse c [s]"),
+        q.ersetze(platz, "\nquantity c [s]"),
         Err(Aenderungsfehler::KeinElement { .. })
     ));
     assert!(matches!(
-        q.ersetze(platz, "groesse c [s]\n# danach"),
+        q.ersetze(platz, "quantity c [s]\n# danach"),
         Err(Aenderungsfehler::KeinElement { .. })
     ));
 }

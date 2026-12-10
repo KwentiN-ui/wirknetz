@@ -3,11 +3,11 @@
 //! [`Quelltext::gliederung`] gibt die Datei als Liste von Einträgen, die ihre Zeilen ohne
 //! Lücke und ohne Überlappung decken: jedes Element mit Art, Name und Zeilen, dazwischen
 //! Kommentarblöcke und Leerzeilen als Einträge ohne Namen. Ein Baustein reicht von
-//! `baustein` bis `ende` und trägt, was dazwischen steht, als Kinder; der Abschnitt `bild`
+//! `component` bis `end` und trägt, was dazwischen steht, als Kinder; der Abschnitt `layout`
 //! einer Ebene und der Abschnitt `symbol` eines Bausteins sind eigene Einträge ohne Namen
-//! vom Kopf bis zu ihrem `ende`, eine gespeicherte Frage ein Eintrag mit ihrem Namen von
-//! `frage` bis `ende`; die Kinder decken
-//! die Zeilen zwischen Kopf und `ende` ebenso lückenlos. Tiefer geht der Baum nicht.
+//! vom Kopf bis zu ihrem `end`, eine gespeicherte Frage ein Eintrag mit ihrem Namen von
+//! `question` bis `end`; die Kinder decken
+//! die Zeilen zwischen Kopf und `end` ebenso lückenlos. Tiefer geht der Baum nicht.
 //!
 //! Die Gliederung liest kein Modell und gilt für jeden Text. Eine Zeile, die mit keinem
 //! Schlüsselwort beginnt, und ein Element ohne lesbaren Namen sind
@@ -21,7 +21,7 @@ use crate::textstelle::{Datei, Spanne, Stelle};
 /// Was ein Eintrag der Gliederung ist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Eintragsart {
-    /// Ein Element dieser Art, mit Namen (`ende` ausgenommen: Es gehört zum Baustein).
+    /// Ein Element dieser Art, mit Namen (`end` ausgenommen: Es gehört zum Baustein).
     Element(Elementart),
     /// Aufeinanderfolgende Kommentarzeilen.
     Kommentar,
@@ -34,7 +34,7 @@ pub enum Eintragsart {
 /// Der Name eines Eintrags, wie er im Text steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Benennung {
-    /// Der Name (bei `nutze` der Pfad ohne Anführungszeichen).
+    /// Der Name (bei `use` der Pfad ohne Anführungszeichen).
     pub text: String,
     /// Wo er steht.
     pub stelle: Stelle,
@@ -47,10 +47,10 @@ pub struct Eintrag {
     pub art: Eintragsart,
     /// Sein Name; `None` für Kommentare, Leerzeilen und Unlesbares.
     pub name: Option<Benennung>,
-    /// Seine Zeilen. Bei einem Baustein von `baustein` bis `ende` (fehlt es: bis vor den
+    /// Seine Zeilen. Bei einem Baustein von `component` bis `end` (fehlt es: bis vor den
     /// nächsten Baustein oder zum Ende der Datei).
     pub zeilen: Spanne,
-    /// Bei einem Baustein die Einträge zwischen Kopf und `ende`, sonst leer.
+    /// Bei einem Baustein die Einträge zwischen Kopf und `end`, sonst leer.
     pub kinder: Vec<Eintrag>,
 }
 

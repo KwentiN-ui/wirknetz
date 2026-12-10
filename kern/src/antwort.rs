@@ -704,7 +704,7 @@ impl Fallpruefung {
     }
 }
 
-/// Eine geprüfte Wahl `Auswahl ist Zeile` der Bedingung eines Falls. Sie trifft zu oder
+/// Eine geprüfte Wahl `Auswahl is Zeile` der Bedingung eines Falls. Sie trifft zu oder
 /// nicht; einen Abstand hat sie nicht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wahlpruefung {
@@ -764,7 +764,7 @@ impl Fallstand {
         &self.pruefungen
     }
 
-    /// Jede Wahl `Auswahl ist Zeile` der Fälle bis einschließlich des aktiven, in der
+    /// Jede Wahl `Auswahl is Zeile` der Fälle bis einschließlich des aktiven, in der
     /// Reihenfolge des Blocks.
     #[must_use]
     pub fn wahlpruefungen(&self) -> &[Wahlpruefung] {

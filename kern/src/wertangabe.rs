@@ -1,7 +1,7 @@
-//! Werte einer Größe im Text: `S = 20e3[N]`, `bereich Q = 1000..5000[kg/h]`.
+//! Werte einer Größe im Text: `S = 20e3[N]`, `range Q = 1000..5000[kg/h]`.
 //!
-//! Ein Wert, den der Text einer Größe gibt (Punkt, `bekannt`, `lastfall`, `bereich`,
-//! `optimiere` in einer Frage), trägt seine Einheit in eckigen Klammern direkt hinter der
+//! Ein Wert, den der Text einer Größe gibt (Punkt, `known`, `loadcase`, `range`,
+//! `optimize` in einer Frage), trägt seine Einheit in eckigen Klammern direkt hinter der
 //! Zahl, so wie eine Zahl in einer Formel (`9.81[m/s^2]`). Die Einheit muss nicht die der
 //! Größe sein, nur dieselbe Dimension haben: `S = 20[kN]` bei `S [N]` ist `20000`.
 //!
@@ -13,7 +13,7 @@
 //! Enden (`0.03..0.1[m]`). Trägt jedes Ende eine, gilt jede für sich.
 //!
 //! Werte in Tabellen (Katalog, Stufen, Fälle, Kennlinie, Daten) und der Bereich in der
-//! Zeile `groesse` stehen weiter ohne Einheit in der Einheit der Größe: Die steht dort im
+//! Zeile `quantity` stehen weiter ohne Einheit in der Einheit der Größe: Die steht dort im
 //! Kopf oder in derselben Zeile.
 
 use std::fmt;
@@ -160,7 +160,7 @@ fn ohne_einheit_erlaubt(groesse: &Groesse) -> bool {
         .is_none_or(|e| e.dimension().ist_eins())
 }
 
-/// Liest einen Wert der Größe `groesse`, in ihrer Einheit.
+/// Liest einen Wert der Größe `quantity`, in ihrer Einheit.
 ///
 /// # Errors
 /// [`Wertfehler`]: keine Zahl, unlesbare oder unpassende Einheit, fehlende Einheit bei
@@ -181,7 +181,7 @@ pub fn lies_wert(text: &str, groesse: &Groesse) -> Result<f64, Wertfehler> {
     }
 }
 
-/// Liest eine Spanne `von..bis` der Größe `groesse`, in ihrer Einheit. `None`, wenn kein
+/// Liest eine Spanne `von..bis` der Größe `quantity`, in ihrer Einheit. `None`, wenn kein
 /// `..` darin steht.
 ///
 /// # Errors
@@ -199,7 +199,7 @@ pub fn lies_spanne(text: &str, groesse: &Groesse) -> Option<Result<(f64, f64), W
     Some(ende(von_z, von_e).and_then(|u| Ok((u, ende(bis_z, bis_e)?))))
 }
 
-/// Liest eine Eingabe aus der Oberfläche für die Größe `groesse`, in ihrer Einheit: eine
+/// Liest eine Eingabe aus der Oberfläche für die Größe `quantity`, in ihrer Einheit: eine
 /// bloße Zahl gilt in der Einheit der Größe, eine Einheit darf in Klammern (`20[cm]`) oder
 /// nach Leerraum (`20 cm`) folgen.
 ///

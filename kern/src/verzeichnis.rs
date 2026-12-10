@@ -21,7 +21,7 @@ use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, wahlpaare, zerlege_zeile};
 use crate::id::{BausteinId, Bausteinebene, Ebene};
 use crate::lesen::{
-    Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse, normalform,
+    Blockart, Fallzeile, erstes_wort, ist_katalogzeile, ist_stuetzpunkt, lies_groesse,
     ohne_kommentar,
 };
 use crate::modell::{Groesse, Modell};
@@ -101,14 +101,14 @@ pub enum Ziel {
         /// Ihr Name.
         name: String,
     },
-    /// Eine im Text gespeicherte Frage (Abschnitt `frage`).
+    /// Eine im Text gespeicherte Frage (Abschnitt `question`).
     Frage {
         /// Pfad ihrer Datei.
         datei: String,
         /// Ihr Name.
         name: String,
     },
-    /// Eine mit `nutze` genannte Datei.
+    /// Eine mit `use` genannte Datei.
     Datei {
         /// Ihr Pfad, aufgelöst gegen den Ordner der nutzenden Datei.
         pfad: String,
@@ -264,7 +264,7 @@ pub enum Auskunft {
     Nichts,
     /// Ein Schlüsselwort.
     Schluesselwort {
-        /// In der Schreibweise ohne Umlaut.
+        /// Das Wort.
         wort: String,
         /// Wo es steht.
         stelle: Stelle,
@@ -342,7 +342,7 @@ pub(crate) struct Bereich {
     pub(crate) bloecke: HashMap<String, usize>,
     /// Größen, Auswahlen, Kataloge und Teile in der Reihenfolge des Texts.
     pub(crate) folge: Vec<usize>,
-    /// Erste und letzte Zeile (für Bausteine der gelesenen Datei: `baustein` bis `ende`).
+    /// Erste und letzte Zeile (für Bausteine der gelesenen Datei: `component` bis `end`).
     pub(crate) zeilen: (usize, usize),
 }
 
@@ -378,14 +378,14 @@ pub struct Verzeichnis {
     /// Vorkommen darin (ein Eintrag mehr als Einträge, als Ende des letzten).
     nach_eintrag: Vec<usize>,
     ab: Vec<usize>,
-    /// Die Abschnitte `bild` der gelesenen Datei: Sichtbereich, Zeile von `bild` und die
-    /// letzte Zeile, die zu ihm gehört (`ende`; fehlt es, die Zeile vor dem nächsten
+    /// Die Abschnitte `layout` der gelesenen Datei: Sichtbereich, Zeile von `layout` und die
+    /// letzte Zeile, die zu ihm gehört (`end`; fehlt es, die Zeile vor dem nächsten
     /// Baustein oder das Ende der Datei).
     pub(crate) bilder: Vec<(usize, usize, usize)>,
     /// Die Abschnitte `symbol` der gelesenen Datei: Sichtbereich des Bausteins, Zeile von
-    /// `symbol`, Zeile von `ende` (fehlt es, die letzte Zeile des Abschnitts).
+    /// `symbol`, Zeile von `end` (fehlt es, die letzte Zeile des Abschnitts).
     pub(crate) symbole: Vec<(usize, usize, usize)>,
-    /// Die Abschnitte `frage` der gelesenen Datei: Zeile von `frage` und Zeile von `ende`
+    /// Die Abschnitte `question` der gelesenen Datei: Zeile von `question` und Zeile von `end`
     /// (fehlt es, die letzte Zeile des Abschnitts).
     pub(crate) fragenabschnitte: Vec<(usize, usize)>,
     /// Die Texte der Dateien nach [`Datei::nummer`].
@@ -446,21 +446,21 @@ pub(crate) enum Reihenart {
     Faelle,
     Stufen,
     Kennlinie,
-    /// Im Abschnitt `bild`, bis zu seinem `ende` (eingeschlossen).
+    /// Im Abschnitt `layout`, bis zu seinem `end` (eingeschlossen).
     Bild,
-    /// Im Abschnitt `symbol`, bis zu seinem `ende` (eingeschlossen).
+    /// Im Abschnitt `symbol`, bis zu seinem `end` (eingeschlossen).
     Symbol,
-    /// Im Abschnitt `frage`, bis zu seinem `ende` (eingeschlossen).
+    /// Im Abschnitt `question`, bis zu seinem `end` (eingeschlossen).
     Frage,
 }
 
 impl Reihenart {
     pub(crate) fn von(kopf: &str) -> Option<Self> {
-        match normalform(kopf) {
-            "katalog" => Some(Self::Katalog),
-            "faelle" => Some(Self::Faelle),
-            "stufen" => Some(Self::Stufen),
-            "kennlinie" => Some(Self::Kennlinie),
+        match kopf {
+            "catalog" => Some(Self::Katalog),
+            "cases" => Some(Self::Faelle),
+            "steps" => Some(Self::Stufen),
+            "curve" => Some(Self::Kennlinie),
             BILD => Some(Self::Bild),
             SYMBOL => Some(Self::Symbol),
             FRAGE => Some(Self::Frage),
@@ -475,8 +475,8 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
-            Self::Bild | Self::Symbol => normalform(wort) != "baustein",
-            Self::Frage => !matches!(normalform(wort), "baustein" | FRAGE),
+            Self::Bild | Self::Symbol => wort != "component",
+            Self::Frage => !matches!(wort, "component" | FRAGE),
         }
     }
 }
@@ -493,7 +493,7 @@ pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihen
             && art.nimmt(zeile.wort)
         {
             if matches!(art, Reihenart::Bild | Reihenart::Symbol | Reihenart::Frage)
-                && normalform(zeile.wort) == "ende"
+                && zeile.wort == "end"
             {
                 kopf = None;
             }
@@ -546,7 +546,7 @@ impl Quelltext {
 impl Verzeichnis {
     /// Das Verzeichnis eines Texts. `pfad` ist der Pfad der Datei unter dem Ordner, auf
     /// den sich `quelle` bezieht (leer, wenn die Datei in diesem Ordner liegt und ihr Name
-    /// keine Rolle spielt); ihre `nutze`-Zeilen gelten relativ zu ihrem eigenen Ordner und
+    /// keine Rolle spielt); ihre `use`-Zeilen gelten relativ zu ihrem eigenen Ordner und
     /// dürfen mit `..` bis zur Wurzel der Quelle führen. Alle Pfade des Verzeichnisses
     /// zählen ab dieser Wurzel.
     #[must_use]
@@ -698,7 +698,7 @@ impl Verzeichnis {
         Some(e)
     }
 
-    /// Legt einen Wert der Auswahl `auswahl` an: `name` ohne Anführungszeichen, `stelle`
+    /// Legt einen Wert der Auswahl `choice` an: `name` ohne Anführungszeichen, `stelle`
     /// ist die des Namens, wie er dasteht (mit ihnen).
     fn wert(&mut self, auswahl: usize, name: &str, stelle: Stelle) {
         let Some(bereich) = self.eintraege.get(auswahl).map(|a| a.bereich) else {
@@ -819,7 +819,7 @@ impl Verzeichnis {
                 .nth(eintrag.stelle.zeile.checked_sub(1)?)?
         };
         let zeile = Zeile::neu(eintrag.stelle.zeile, zeile);
-        let anschluss = zeile.wort == "anschluss"
+        let anschluss = zeile.wort == "port"
             && self
                 .bereiche
                 .get(eintrag.bereich)
@@ -851,7 +851,7 @@ impl Verzeichnis {
                 }
                 Some(Reihenart::Bild) => {
                     if haupt
-                        && normalform(z.wort) == "ende"
+                        && z.wort == "end"
                         && let Some(bild) = self.bilder.last_mut()
                     {
                         bild.2 = z.nummer;
@@ -860,7 +860,7 @@ impl Verzeichnis {
                 }
                 Some(Reihenart::Symbol) => {
                     if haupt
-                        && normalform(z.wort) == "ende"
+                        && z.wort == "end"
                         && let Some(symbol) = self.symbole.last_mut()
                     {
                         symbol.2 = z.nummer;
@@ -876,7 +876,7 @@ impl Verzeichnis {
                 Some(_) => continue,
                 None => katalog = None,
             }
-            let wort = normalform(z.wort);
+            let wort = z.wort;
             if wort == FRAGE {
                 if haupt {
                     self.fragenabschnitte.push((z.nummer, z.nummer));
@@ -914,7 +914,7 @@ impl Verzeichnis {
                 }
                 continue;
             }
-            if wort == "baustein" {
+            if wort == "component" {
                 let name = erstes_wort(z.rest).0;
                 let g = gefaltet(name).into_owned();
                 if let Some(offen) = aktuell.filter(|b| Some(*b) != wurzel)
@@ -948,7 +948,7 @@ impl Verzeichnis {
                 }
                 continue;
             }
-            if wort == "ende" {
+            if wort == "end" {
                 if let Some(offen) = aktuell.filter(|b| Some(*b) != wurzel)
                     && let Some(b) = self.bereiche.get_mut(offen)
                 {
@@ -959,22 +959,22 @@ impl Verzeichnis {
             }
             let Some(bereich) = aktuell else { continue };
             match wort {
-                "groesse" | "anschluss" => {
+                "quantity" | "port" => {
                     let name = erstes_wort(z.rest).0;
                     self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
-                "auswahl" | "katalog" => {
+                "choice" | "catalog" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
                     let info = Info::Auswahl {
                         werte: Vec::new(),
-                        katalog: wort == "katalog",
+                        katalog: wort == "catalog",
                     };
                     let Some(e) = self.benenne(bereich, name, z.stelle(datei, name), info) else {
                         continue;
                     };
-                    if wort == "katalog" {
+                    if wort == "catalog" {
                         katalog = Some(e);
                     } else {
                         for w in teile(nach, ',').map(str::trim) {
@@ -982,7 +982,7 @@ impl Verzeichnis {
                         }
                     }
                 }
-                "teil" => {
+                "part" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -993,7 +993,7 @@ impl Verzeichnis {
                     };
                     self.benenne(bereich, name, z.stelle(datei, name), info);
                 }
-                "block" | "faelle" | "stufen" | "kennlinie" => {
+                "block" | "cases" | "steps" | "curve" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -1001,12 +1001,12 @@ impl Verzeichnis {
                     let info = Info::Block { nachweis };
                     self.benenne(bereich, name, z.stelle(datei, name), info);
                 }
-                "punkt" | "daten" if haupt && bereich == 0 => {
+                "point" | "data" if haupt && bereich == 0 => {
                     let Some((name, _)) = z.benannt() else {
                         continue;
                     };
                     let g = gefaltet(name).into_owned();
-                    let punkt = wort == "punkt";
+                    let punkt = wort == "point";
                     let vergeben = if punkt {
                         self.punkte.contains_key(&g)
                     } else {
@@ -1100,17 +1100,17 @@ impl Verzeichnis {
         }
     }
 
-    /// Vermerkt die Namen einer Bedingung; nach `Auswahl ist` steht einer ihrer Werte.
+    /// Vermerkt die Namen einer Bedingung; nach `Auswahl is` steht einer ihrer Werte.
     fn bedingung(&mut self, bereich: usize, z: &Zeile<'_>, text: &str) {
         let mut vorher = None;
         let mut nach_ist = false;
         for wort in woerter(text) {
             match wort {
-                "ist" => {
+                "is" => {
                     nach_ist = true;
                     continue;
                 }
-                "und" | "oder" => {
+                "and" | "or" => {
                     vorher = None;
                     nach_ist = false;
                     continue;
@@ -1137,7 +1137,7 @@ impl Verzeichnis {
         }
     }
 
-    /// Eine Zeile `wenn`/`sonst` unter `faelle`.
+    /// Eine Zeile `if`/`else` unter `cases`.
     fn fallzeile(&mut self, bereich: usize, z: &Zeile<'_>) {
         let (vor, nach) = teile_einmal(z.inhalt, ':').unwrap_or((z.inhalt, ""));
         if Fallzeile::von(z.wort) == Some(Fallzeile::Wenn) {
@@ -1146,7 +1146,7 @@ impl Verzeichnis {
         self.formel(bereich, z, nach);
     }
 
-    /// Eine Zeile unter `stufen`: `je` nennt Werte der Auswahl.
+    /// Eine Zeile unter `steps`: `per` nennt Werte der Auswahl.
     fn stufenzeile(&mut self, auswahl: Option<usize>, z: &Zeile<'_>) {
         if Fallzeile::von(z.wort) == Some(Fallzeile::Je)
             && let (Some(a), Some((_, nach))) = (auswahl, z.inhalt.split_once(':'))
@@ -1159,8 +1159,8 @@ impl Verzeichnis {
         }
     }
 
-    /// Die Namen im Inhalt einer Zeile `block`, `faelle`, `stufen` oder `kennlinie` nach
-    /// dem Doppelpunkt; gibt die Auswahl hinter `je`.
+    /// Die Namen im Inhalt einer Zeile `block`, `cases`, `steps` oder `curve` nach
+    /// dem Doppelpunkt; gibt die Auswahl hinter `per`.
     fn blockinhalt(
         &mut self,
         bereich: usize,
@@ -1172,20 +1172,20 @@ impl Verzeichnis {
         match wort {
             "block" => {
                 let (erstes, weiter) = erstes_wort(nach);
-                let inhalt = match normalform(erstes) {
-                    "abhaengig" | "waage" | "staerke" => weiter,
+                let inhalt = match erstes {
+                    "depends" | "balance" | "scaling" => weiter,
                     _ => nach,
                 };
                 self.formel(bereich, z, inhalt);
             }
-            "faelle" => {}
+            "cases" => {}
             _ => {
                 // `ziel ueber groesse [je Auswahl]`
                 let mut nach_je = false;
                 for w in namen_in(nach) {
-                    match normalform(w) {
-                        "ueber" => {}
-                        "je" => nach_je = true,
+                    match w {
+                        "over" => {}
+                        "per" => nach_je = true,
                         _ => {
                             let e = self.pfad(bereich, z, w);
                             if nach_je {
@@ -1236,7 +1236,7 @@ impl Verzeichnis {
         }
     }
 
-    /// Eine Zeile im Abschnitt `frage`: die Namen des Modells, die sie nennt. Die eigenen
+    /// Eine Zeile im Abschnitt `question`: die Namen des Modells, die sie nennt. Die eigenen
     /// Größen und Blöcke der Frage kennt das Verzeichnis nicht.
     fn fragezeile(
         &mut self,
@@ -1386,7 +1386,7 @@ impl Verzeichnis {
                 }
                 None => auswahl = None,
             }
-            let wort = normalform(z.wort);
+            let wort = z.wort;
             match wort {
                 FRAGE => {
                     let name = erstes_wort(z.rest).0;
@@ -1399,7 +1399,7 @@ impl Verzeichnis {
                     tabelle = None;
                     continue;
                 }
-                "baustein" => {
+                "component" => {
                     let name = erstes_wort(z.rest).0;
                     let stelle = z.stelle(0, name);
                     aktuell = None;
@@ -1416,11 +1416,11 @@ impl Verzeichnis {
                     }
                     continue;
                 }
-                "ende" => {
+                "end" => {
                     aktuell = Some(0);
                     continue;
                 }
-                "nutze" => {
+                "use" => {
                     let geschrieben = kopfname_stueck(Elementart::Nutze, z.rest);
                     let Ok(pfad) = loese_auf(ordner, geschrieben) else {
                         continue;
@@ -1461,12 +1461,12 @@ impl Verzeichnis {
                     .copied()
             };
             match wort {
-                "groesse" | "anschluss" => {
+                "quantity" | "port" => {
                     let name = erstes_wort(z.rest).0;
                     let e = name_in(self, name);
                     fest(self, e, name);
                 }
-                "auswahl" => {
+                "choice" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -1477,7 +1477,7 @@ impl Verzeichnis {
                         fest(self, eintrag, w);
                     }
                 }
-                "katalog" => {
+                "catalog" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -1486,7 +1486,7 @@ impl Verzeichnis {
                     auswahl = e;
                     self.formel(bereich, &z, nach);
                 }
-                "block" | "faelle" | "stufen" | "kennlinie" => {
+                "block" | "cases" | "steps" | "curve" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -1500,7 +1500,7 @@ impl Verzeichnis {
                         auswahl = Some(a);
                     }
                 }
-                "teil" => {
+                "part" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -1530,7 +1530,7 @@ impl Verzeichnis {
                         }
                     }
                 }
-                "punkt" => {
+                "point" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
@@ -1548,13 +1548,13 @@ impl Verzeichnis {
                         }
                     }
                 }
-                "daten" | "unschaerfe" | "zeile" => {
+                "data" | "uncertainty" | "row" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
                     };
                     let e = self.daten.get(gefaltet(name).as_ref()).copied();
                     fest(self, e, name);
-                    if wort == "daten" {
+                    if wort == "data" {
                         self.formel(bereich, &z, nach);
                     }
                 }
@@ -1564,7 +1564,7 @@ impl Verzeichnis {
     }
 
     /// Der Eintrag des Elements dieser Art und dieses Namens im Sichtbereich, wie ihn eine
-    /// Zeile im Abschnitt `bild` nennt.
+    /// Zeile im Abschnitt `layout` nennt.
     pub(crate) fn bildeintrag(&self, bereich: usize, art: Bildart, name: &str) -> Option<usize> {
         let b = self.bereiche.get(bereich)?;
         let name = gefaltet(name);
@@ -1701,16 +1701,15 @@ impl Verzeichnis {
             spalte: anfang + 1,
             laenge: ende - anfang,
         };
-        let normal = normalform(&wort);
         let erstes = zeichen.get(..anfang)?.iter().all(|z| z.is_whitespace());
         let schluessel = if erstes {
             kopfart(&wort) != Elementart::Unbekannt || Fallzeile::von(&wort).is_some()
         } else {
-            RESERVIERT.contains(&normal) || normal == "staerke"
+            RESERVIERT.contains(&wort.as_str()) || wort == "scaling"
         };
         if schluessel {
             return Some(Auskunft::Schluesselwort {
-                wort: normal.to_owned(),
+                wort: wort.clone(),
                 stelle,
             });
         }

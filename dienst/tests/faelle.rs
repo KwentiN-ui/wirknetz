@@ -34,9 +34,9 @@ fn bestand() -> Bestand {
         (
             ModellName::neu("abgleich"),
             Quelle::Text(
-                "groesse e [1]\ngroesse g [1]\ngroesse c [1]\n\
-                 faelle G:\n  wenn e < 1: g = c*e\n  sonst: g = c\n\
-                 daten D: e, g\nzeile D: 0.5, 1\nzeile D: 2, 2\n"
+                "quantity e [1]\nquantity g [1]\nquantity c [1]\n\
+                 cases G:\n  if e < 1: g = c*e\n  else: g = c\n\
+                 data D: e, g\nrow D: 0.5, 1\nrow D: 2, 2\n"
                     .into(),
             ),
         ),
@@ -106,16 +106,16 @@ fn fallstand_mit_lesbarem_fall_und_grenzabstand() {
         .iter()
         .find(|f| f.block.name().als_str() == "Linienlastfaktor")
         .unwrap();
-    assert_eq!(stand.aktiv.als_str(), "bis 200");
+    assert_eq!(stand.aktiv.als_str(), "upto 200");
     assert_eq!(stand.gleichung, "fF = 1.67");
-    // Geprüft: "bis 100" (nicht erfüllt) und "bis 200" (erfüllt), je mit Abstand über bw.
+    // Geprüft: "upto 100" (nicht erfüllt) und "upto 200" (erfüllt), je mit Abstand über bw.
     let faelle: Vec<&str> = stand
         .pruefungen
         .eintraege()
         .iter()
         .map(|p| p.fall.als_str())
         .collect();
-    assert_eq!(faelle, ["bis 100", "bis 200"]);
+    assert_eq!(faelle, ["upto 100", "upto 200"]);
     let p = stand.pruefungen.eintraege().last().unwrap();
     assert_eq!(p.vergleich.art, Vergleichsart::KleinerGleich);
     assert_eq!(p.vergleich.to_string(), "linienlast <= 200");
@@ -151,13 +151,13 @@ fn fallstand_mit_lesbarem_fall_und_grenzabstand() {
     assert_eq!(stufen.ueber.als_str(), "linienlast");
     assert_eq!(stufen.zeilen.gesamt(), 8);
     let zeile = stufen.zeilen.eintraege().first().unwrap();
-    assert_eq!(zeile.fall.als_str(), "bis 100");
+    assert_eq!(zeile.fall.als_str(), "upto 100");
     assert_eq!(zeile.bis, Some(100.0));
     assert_eq!(zeile.werte, ["3.22"]);
     assert!(stufen.spalten.is_empty());
     assert_eq!(liste.gesamt(), 8);
     let erster = liste.eintraege().first().unwrap();
-    assert_eq!(erster.name.als_str(), "bis 100");
+    assert_eq!(erster.name.als_str(), "upto 100");
     assert_eq!(erster.gleichung, "fF = 3.22");
     assert!(
         matches!(&erster.bedingung, Bedingung::Wenn { vergleiche: v, ist } if v.len() == 1 && ist.is_empty())
@@ -176,7 +176,7 @@ fn fallsprung() {
     assert_eq!(block, &Blockkennung::Modell(BlockName::neu("S")));
     let mut faelle = [von.als_str(), nach.als_str()];
     faelle.sort_unstable();
-    assert_eq!(faelle, ["sonst", "wenn x < 1"]);
+    assert_eq!(faelle, ["else", "if x < 1"]);
     assert!(f.betrifft_block(&BlockName::neu("S")));
     assert!(f.to_string().contains("liegt im Sprung"));
 }
@@ -250,7 +250,7 @@ fn stufen_ohne_sonst_kein_fall() {
             .any(|w| w.groesse.als_str() == "q" && w.wert == 2.5),
         "{werte:?}"
     );
-    assert!(f.to_string().contains("sonst"));
+    assert!(f.to_string().contains("else"));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn rechengang_im_fall_und_im_segment() {
     let fall = faelle.first().unwrap();
     assert_eq!(
         (fall.block.name().als_str(), fall.fall.als_str()),
-        ("Linienlastfaktor", "bis 200")
+        ("Linienlastfaktor", "upto 200")
     );
 
     let g = b
@@ -325,7 +325,7 @@ fn verlauf_mit_fallwechseln() {
         assert_eq!(oben.faelle.first(), Some(&w.nach));
         assert_ne!(w.von, w.nach);
     }
-    // Am Ort "bis 200"; bei breiterem Rad sinkt die Linienlast in "bis 100".
+    // Am Ort "upto 200"; bei breiterem Rad sinkt die Linienlast in "upto 100".
     assert_eq!(
         v.punkte
             .get(v.ort)
@@ -334,7 +334,7 @@ fn verlauf_mit_fallwechseln() {
             .first()
             .unwrap()
             .als_str(),
-        "bis 200"
+        "upto 200"
     );
 }
 
@@ -342,19 +342,21 @@ fn verlauf_mit_fallwechseln() {
 fn zusatzblock_stufen() {
     let mut f = frage("stufen", &[("q", "1.5")], &["g"], None);
     f.zusatz
-        .push("stufen Z: f ueber q\n  bis 1: 5\n  sonst: 7".to_owned());
+        .push("steps Z: f over q\n  upto 1: 5\n  else: 7".to_owned());
     // Der Zusatzblock bestimmt f doppelt neben F: überzählig. Ohne F also eine eigene Frage
     // auf ein Modell ohne Fallblock.
     let ohne = Bestand::aus_quellen([(
         ModellName::neu("m"),
-        Quelle::Text("groesse q [1]\ngroesse f [1]\ngroesse g [1]\nblock Folge: g = f*q\n".into()),
+        Quelle::Text(
+            "quantity q [1]\nquantity f [1]\nquantity g [1]\nblock Folge: g = f*q\n".into(),
+        ),
     )]);
     f.modell = ModellName::neu("m");
     let a = ohne.frage(&f).unwrap();
     assert!((wert(&a, "g") - 10.5).abs() < 1e-9);
     let stand = a.faelle.eintraege().first().unwrap();
     assert_eq!(stand.block, Blockkennung::Zusatz(BlockName::neu("Z")));
-    assert_eq!(stand.aktiv.als_str(), "sonst");
+    assert_eq!(stand.aktiv.als_str(), "else");
     let info = a.verzeichnis.block(&BlockName::neu("Z")).unwrap();
     assert_eq!(info.form, BlockForm::Fallblock);
     let Blockinhalt::Faelle {
@@ -366,7 +368,7 @@ fn zusatzblock_stufen() {
     };
     assert_eq!(stufen.zeilen.eintraege().last().unwrap().bis, None);
 
-    f.zusatz = vec!["stufen Z: f ueber q\n  bis eins: 5".to_owned()];
+    f.zusatz = vec!["steps Z: f over q\n  upto eins: 5".to_owned()];
     let fehler = ohne.frage(&f).unwrap_err();
     assert!(
         matches!(fehler, FrageFehler::Zusatzblock { .. }),
@@ -378,12 +380,14 @@ fn zusatzblock_stufen() {
 fn zusatzblock_kennlinie() {
     let ohne = Bestand::aus_quellen([(
         ModellName::neu("m"),
-        Quelle::Text("groesse s [m]\ngroesse F [N]\ngroesse W [J]\nblock Arbeit: W = F*s\n".into()),
+        Quelle::Text(
+            "quantity s [m]\nquantity F [N]\nquantity W [J]\nblock Arbeit: W = F*s\n".into(),
+        ),
     )]);
     let mut f = frage("m", &[("s", "0.015")], &["W", "F"], None);
     f.modell = ModellName::neu("m");
     f.zusatz
-        .push("kennlinie K: F ueber s\n  0: 0\n  0.01: 120\n  0.02: 300".to_owned());
+        .push("curve K: F over s\n  0: 0\n  0.01: 120\n  0.02: 300".to_owned());
     let a = ohne.frage(&f).unwrap();
     assert!((wert(&a, "F") - 210.0).abs() < 1e-9);
     let seg = a.segmente.eintraege().first().unwrap();
@@ -423,7 +427,7 @@ fn abgleich_ohne_fallblock() {
 #[test]
 fn grosse_kennlinie() {
     const PUNKTE: usize = 100_000;
-    let mut text = String::from("groesse s [m] 0..2\ngroesse F [N]\nkennlinie Gross: F ueber s\n");
+    let mut text = String::from("quantity s [m] 0..2\nquantity F [N]\ncurve Gross: F over s\n");
     for i in 0..PUNKTE {
         #[expect(clippy::cast_precision_loss, reason = "Nummern unter 2^52")]
         let x = i as f64 / PUNKTE as f64;

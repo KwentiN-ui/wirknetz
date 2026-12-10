@@ -18,29 +18,29 @@ const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 
 /// Eine zweite Datei, die dieselbe Bibliothek nutzt, mit einer eigenen Größe `n`.
 const ZWEITE: &str = "\
-nutze \"bibliothek/stufe.wn\"
+use \"bibliothek/stufe.wn\"
 # n bleibt, Stufe im Kommentar auch
-groesse n [1/s] \"Drehzahl am Eingang\"
-groesse m_ges [kg] \"Masse\"
-teil g: Stufe (n = n)
+quantity n [1/s] \"Drehzahl am Eingang\"
+quantity m_ges [kg] \"Masse\"
+part g: Stufe (n = n)
 block Masse: m_ges = 100[kg/m]*g.a + n*0
 ";
 
 /// Eine Bibliothek im Unterordner, die eine zweite nutzt, und ihr Nutzer: zwei Ebenen.
 const GETRIEBE: &str = "\
-nutze \"stufe.wn\"
-baustein Getriebe
-    groesse i [1] \"Übersetzung\"
-    teil a: Stufe
+use \"stufe.wn\"
+component Getriebe
+    quantity i [1] \"Übersetzung\"
+    part a: Stufe
     block Uebersetzung: i = a.u*a.n/a.n
-ende
+end
 ";
 const DOPPELT: &str = "\
-nutze \"bibliothek/getriebe.wn\"
-groesse x [1/s] \"Drehzahl\"
-teil g: Getriebe
+use \"bibliothek/getriebe.wn\"
+quantity x [1/s] \"Drehzahl\"
+part g: Getriebe
 block Drehzahl: x = g.a.n
-punkt P: g.a.n = 25[1/s]
+point P: g.a.n = 25[1/s]
 ";
 
 type Dateien = BTreeMap<String, String>;
@@ -145,7 +145,7 @@ fn baustein_einer_bibliothek() {
     let stufe = ziel(
         &dateien,
         "bibliothek/stufe.wn",
-        "baustein Stufe",
+        "component Stufe",
         "Stufe",
         0,
     );
@@ -162,7 +162,7 @@ fn baustein_einer_bibliothek() {
     let neu = danach(&dateien, &umbenannt);
     gleich(&neu, &dateien, "Zahnradstufe", "Stufe");
     let zweite = neu.get("zweite.wn").unwrap();
-    assert!(zweite.contains("teil g: Zahnradstufe (n = n)"));
+    assert!(zweite.contains("part g: Zahnradstufe (n = n)"));
     assert!(zweite.contains("# n bleibt, Stufe im Kommentar auch"));
     assert!(
         umbenannt
@@ -171,7 +171,7 @@ fn baustein_einer_bibliothek() {
             .all(|d| d.eingesetzt == "Zahnradstufe")
     );
     // Dasselbe Ziel von der Nutzerseite aus.
-    let von_aussen = ziel(&dateien, "modell.wn", "teil s1:", "Stufe", 0);
+    let von_aussen = ziel(&dateien, "modell.wn", "part s1:", "Stufe", 0);
     assert_eq!(von_aussen, stufe);
 }
 
@@ -191,8 +191,8 @@ fn groesse_eines_bausteins() {
     assert!(modell.contains("s1.drehzahl = 25"));
     // Die gleichnamige Größe der Ebene bleibt, die Übergabe ändert nur ihre linke Seite.
     let zweite = neu.get("zweite.wn").unwrap();
-    assert!(zweite.contains("groesse n [1/s]"));
-    assert!(zweite.contains("teil g: Stufe (drehzahl = n)"));
+    assert!(zweite.contains("quantity n [1/s]"));
+    assert!(zweite.contains("part g: Stufe (drehzahl = n)"));
     assert!(zweite.contains("100[kg/m]*g.a + n*0"));
     assert!(zweite.contains("# n bleibt"));
     // Über zwei Ebenen und im Baustein, der die Stufe einsetzt.
@@ -200,7 +200,7 @@ fn groesse_eines_bausteins() {
     assert!(
         neu.get("doppelt.wn")
             .unwrap()
-            .contains("punkt P: g.a.drehzahl = 25")
+            .contains("point P: g.a.drehzahl = 25")
     );
     assert!(
         neu.get("bibliothek/getriebe.wn")
@@ -208,27 +208,27 @@ fn groesse_eines_bausteins() {
             .contains("i = a.u*a.drehzahl/a.drehzahl")
     );
     let stufe = neu.get("bibliothek/stufe.wn").unwrap();
-    assert!(stufe.contains("groesse drehzahl "));
+    assert!(stufe.contains("quantity drehzahl "));
     assert!(stufe.contains("v = d1*pi*drehzahl"));
 
     // Die Größe der Ebene der zweiten Datei: nur diese Datei.
-    let aussen = ziel(&dateien, "zweite.wn", "groesse n ", "n ", 0);
+    let aussen = ziel(&dateien, "zweite.wn", "quantity n ", "n ", 0);
     let umbenannt = benenne_um(&dateien, &aussen, "n_ein").unwrap();
     assert_eq!(geaendert(&umbenannt), [("zweite.wn", 3)]);
     let zweite = &umbenannt.dateien.first().unwrap().text;
-    assert!(zweite.contains("teil g: Stufe (n = n_ein)"));
+    assert!(zweite.contains("part g: Stufe (n = n_ein)"));
     assert!(zweite.contains("100[kg/m]*g.a + n_ein*0"));
 }
 
 #[test]
 fn hindernisse_aendern_nichts() {
     let dateien = ordner();
-    let n = ziel(&dateien, "bibliothek/stufe.wn", "groesse n ", "n ", 0);
+    let n = ziel(&dateien, "bibliothek/stufe.wn", "quantity n ", "n ", 0);
     // Im Baustein vergeben.
     let h = hindernisse(benenne_um(&dateien, &n, "u").unwrap_err());
     let zeile = STUFE
         .lines()
-        .position(|z| z.contains("groesse u "))
+        .position(|z| z.contains("quantity u "))
         .unwrap()
         + 1;
     assert!(
@@ -241,18 +241,18 @@ fn hindernisse_aendern_nichts() {
     mit_welle
         .get_mut("zweite.wn")
         .unwrap()
-        .push_str("baustein Welle\n    groesse d [m] \"Durchmesser\"\nende\n");
+        .push_str("component Welle\n    quantity d [m] \"Durchmesser\"\nend\n");
     let stufe = ziel(
         &mit_welle,
         "bibliothek/stufe.wn",
-        "baustein Stufe",
+        "component Stufe",
         "Stufe",
         0,
     );
     let h = hindernisse(benenne_um(&mit_welle, &stufe, "Welle").unwrap_err());
     assert!(
         matches!(h.as_slice(), [Hindernis::NameVergeben { datei, stelle }]
-        if datei == "zweite.wn" && stelle.zeile == 7 && stelle.spalte == 10)
+        if datei == "zweite.wn" && stelle.zeile == 7 && stelle.spalte == 11)
     );
 
     // Eine Nutzerdatei mit eigenem Lesefehler; eine Datei mit Fehler, die den Namen nicht
@@ -263,7 +263,13 @@ fn hindernisse_aendern_nichts() {
         .unwrap()
         .push_str("grosse y [1]\n");
     kaputt.insert("fremd.wn".to_owned(), "grosse z [1]\n".to_owned());
-    let stufe = ziel(&kaputt, "bibliothek/stufe.wn", "baustein Stufe", "Stufe", 0);
+    let stufe = ziel(
+        &kaputt,
+        "bibliothek/stufe.wn",
+        "component Stufe",
+        "Stufe",
+        0,
+    );
     let h = hindernisse(benenne_um(&kaputt, &stufe, "Zahnradstufe").unwrap_err());
     assert!(
         matches!(h.as_slice(), [Hindernis::Lesefehler { datei, fehler }]
@@ -274,7 +280,7 @@ fn hindernisse_aendern_nichts() {
     assert_eq!(h.len(), 2);
 
     // Ungültige Namen und ein Ziel, das es nicht gibt.
-    for name in ["sqrt", "groesse", "", "a b", "ist", "pi"] {
+    for name in ["sqrt", "quantity", "", "a b", "is", "pi"] {
         assert_eq!(
             benenne_um(&dateien, &n, name),
             Err(Umbenennfehler::UngueltigerName {
@@ -299,7 +305,7 @@ fn datei_eines_nutze() {
         pfad: "bibliothek/stufe.wn".to_owned(),
     };
     assert_eq!(
-        ziel(&dateien, "modell.wn", "nutze \"", "bibliothek/stufe.wn", 0),
+        ziel(&dateien, "modell.wn", "use \"", "bibliothek/stufe.wn", 0),
         datei
     );
     let umbenannt = benenne_um(&dateien, &datei, "teile/zahnrad.wn").unwrap();
@@ -323,12 +329,12 @@ fn datei_eines_nutze() {
     assert!(
         neu.get("bibliothek/getriebe.wn")
             .unwrap()
-            .starts_with("nutze \"../teile/zahnrad.wn\"\n")
+            .starts_with("use \"../teile/zahnrad.wn\"\n")
     );
 
     // Die Bibliothek im Unterordner nutzt die zweite jetzt mit `../`: Als gelesene Datei
     // geht sie richtig auf, der Baustein wird auch dort umbenannt.
-    let stufe = ziel(&neu, "teile/zahnrad.wn", "baustein Stufe", "Stufe", 0);
+    let stufe = ziel(&neu, "teile/zahnrad.wn", "component Stufe", "Stufe", 0);
     let umbenannt = benenne_um(&neu, &stufe, "Zahnradstufe").unwrap();
     assert_eq!(
         geaendert(&umbenannt),
@@ -359,22 +365,22 @@ fn datei_eines_nutze() {
 #[test]
 fn auswahl_wert_und_katalog_eines_bausteins() {
     let bibliothek = "\
-baustein Traeger
-    groesse sig_y [Pa] \"Streckgrenze\"
-    groesse k [1] \"Zuschlag\"
-    auswahl Guete: fein, grob
-    katalog Werkstoff: sig_y
+component Traeger
+    quantity sig_y [Pa] \"Streckgrenze\"
+    quantity k [1] \"Zuschlag\"
+    choice Guete: fein, grob
+    catalog Werkstoff: sig_y
         S235: 235e6
         S355: 355e6
-    faelle Zuschlag:
-        wenn Guete ist fein: k = 1
-        sonst: k = 2
-ende
+    cases Zuschlag:
+        if Guete is fein: k = 1
+        else: k = 2
+end
 ";
     let nutzer = "\
-nutze \"traeger.wn\"
-teil t: Traeger
-punkt P: t.Werkstoff = S235, t.Guete = fein
+use \"traeger.wn\"
+part t: Traeger
+point P: t.Werkstoff = S235, t.Guete = fein
 ";
     let dateien: Dateien = [("traeger.wn", bibliothek), ("kran.wn", nutzer)]
         .into_iter()
@@ -390,32 +396,28 @@ punkt P: t.Werkstoff = S235, t.Guete = fein
     assert!(neu.get("kran.wn").unwrap().contains("t.Werkstoff = St37,"));
     gleich(&neu, &dateien, "St37", "S235");
 
-    let katalog = ziel(&dateien, "kran.wn", "punkt P", "Werkstoff", 0);
+    let katalog = ziel(&dateien, "kran.wn", "point P", "Werkstoff", 0);
     let neu = danach(&dateien, &benenne_um(&dateien, &katalog, "Stahl").unwrap());
     assert!(
         neu.get("traeger.wn")
             .unwrap()
-            .contains("katalog Stahl: sig_y")
+            .contains("catalog Stahl: sig_y")
     );
     assert!(neu.get("kran.wn").unwrap().contains("t.Stahl = S235"));
     gleich(&neu, &dateien, "Stahl", "Werkstoff");
 
-    let auswahl = ziel(&dateien, "traeger.wn", "auswahl Guete", "Guete", 0);
+    let auswahl = ziel(&dateien, "traeger.wn", "choice Guete", "Guete", 0);
     let neu = danach(&dateien, &benenne_um(&dateien, &auswahl, "Klasse").unwrap());
-    assert!(
-        neu.get("traeger.wn")
-            .unwrap()
-            .contains("wenn Klasse ist fein")
-    );
+    assert!(neu.get("traeger.wn").unwrap().contains("if Klasse is fein"));
     assert!(neu.get("kran.wn").unwrap().contains("t.Klasse = fein"));
-    let fein = ziel(&dateien, "kran.wn", "punkt P", "fein", 0);
+    let fein = ziel(&dateien, "kran.wn", "point P", "fein", 0);
     let neu = danach(&dateien, &benenne_um(&dateien, &fein, "glatt").unwrap());
     assert!(
         neu.get("traeger.wn")
             .unwrap()
-            .contains("auswahl Guete: glatt, grob")
+            .contains("choice Guete: glatt, grob")
     );
-    assert!(neu.get("traeger.wn").unwrap().contains("ist glatt: k = 1"));
+    assert!(neu.get("traeger.wn").unwrap().contains("is glatt: k = 1"));
     assert!(neu.get("kran.wn").unwrap().contains("t.Guete = glatt"));
     // Ein Wert, den die Auswahl schon hat.
     assert!(matches!(
@@ -431,7 +433,7 @@ fn zeitmass() {
         .map(|i| (format!("modell{i:02}.wn"), KETTE_GETEILT.to_owned()))
         .collect();
     dateien.insert("bibliothek/stufe.wn".to_owned(), STUFE.to_owned());
-    let n = ziel(&dateien, "bibliothek/stufe.wn", "groesse n ", "n ", 0);
+    let n = ziel(&dateien, "bibliothek/stufe.wn", "quantity n ", "n ", 0);
     let beginn = Instant::now();
     let umbenannt = benenne_um(&dateien, &n, "drehzahl").unwrap();
     let dauer = beginn.elapsed();

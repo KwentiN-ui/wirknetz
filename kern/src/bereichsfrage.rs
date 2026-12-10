@@ -1,5 +1,5 @@
 //! Frage über einen Bereich: Bekannte Größen tragen statt eines Werts eine Spanne
-//! (`bereich Q = 1000..5000` im Abschnitt `frage`), und die Antwort nennt je Nachweis die
+//! (`range Q = 1000..5000` im Abschnitt `question`), und die Antwort nennt je Nachweis die
 //! schlechteste Stelle im Kasten dieser Spannen.
 //!
 //! Gedacht für abzudeckende Größen (Nutzlast, Spannweite), erlaubt für jede bekannte Größe.
@@ -94,7 +94,7 @@ impl Bereichsantwort {
 /// Die Antwort auf die Frage über die Bereiche `bereiche`
 /// ([`crate::Fragestellung::bereiche`]) an der Belegung der Frage, mit
 /// [`GRENZE_RECHNUNGEN`]. In Schritten: [`Kastensuche`] mit denselben Angaben, danach
-/// [`Bereichsantwort::aus`].
+/// [`Bereichsantwort::from`].
 ///
 /// # Errors
 /// [`KastenFehler`] wie [`Kastensuche::neu`].

@@ -6,8 +6,8 @@
 //!   Teil der Ebene nennt die Größe. Punkte, Fragen und die Lage zählen nicht. Ein Anschluss
 //!   zählt nur als verwendet, wenn der Baustein ihn innen verwendet.
 //! - [`Hinweisursache::GroesseInEinemBlock`]: Genau ein Block nennt die Größe, sie ist
-//!   kein Anschluss, keinem Teil übergeben und hat keine Art (`waehlbar`, `abzudecken`,
-//!   `unsicher`). Sie hat keine Gegenwirkung. Das ist oft richtig, für einen Eingang wie
+//!   kein Anschluss, keinem Teil übergeben und hat keine Art (`design`, `demand`,
+//!   `uncertain`). Sie hat keine Gegenwirkung. Das ist oft richtig, für einen Eingang wie
 //!   die Last oder ein Ergebnis wie die Masse; darum eine eigene, leise Ursache.
 //! - [`Hinweisursache::BausteinOhneVerwendung`]: Ein Baustein der gelesenen Datei, den
 //!   weder ein Teil des Modells noch ein anderer Baustein einsetzt. Eine Datei, die nur
@@ -31,11 +31,11 @@ use crate::textstelle::{Datei, Element};
 /// Die Zahl der Gleichungen nach Wissensform. Ein Nachweis ist keine Gleichung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Gleichungszahl {
-    /// Blöcke `abhaengig`.
+    /// Blöcke `depends`.
     pub abhaengigkeit: usize,
-    /// Blöcke `waage`.
+    /// Blöcke `balance`.
     pub richtung: usize,
-    /// Blöcke `staerke`.
+    /// Blöcke `scaling`.
     pub staerke: usize,
     /// Formeln, Fallblöcke, Stufentabellen, Kennlinien und Spalten von Katalogen.
     pub verlauf: usize,
@@ -187,7 +187,7 @@ impl<E: Ebene> Modell<E> {
     }
 
     /// Die Hinweise an den Größen, die diese Ebene selbst anlegt: ohne Verwendung oder in
-    /// nur einem Block. `baustein` ist der Name des Bausteins, dessen Beschreibung das
+    /// nur einem Block. `component` ist der Name des Bausteins, dessen Beschreibung das
     /// Netz ist.
     fn hinweise_an_groessen(&self, baustein: Option<&str>, hinweise: &mut Vec<Hinweis>) {
         let anzahl = self.groessen.len();
@@ -328,16 +328,16 @@ mod tests {
         } else {
             100_000
         };
-        let mut flach = String::from("groesse y0 [1]\n");
+        let mut flach = String::from("quantity y0 [1]\n");
         for i in 1..=ANZAHL {
-            let _ = writeln!(flach, "groesse y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
+            let _ = writeln!(flach, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
         }
         let mut teile = String::from(
-            "baustein Glied\ngroesse x [1]\ngroesse y [1]\nblock R: y^2 = x\nende\n\
-             groesse x0 [1]\nteil g1: Glied (x = x0)\n",
+            "component Glied\nquantity x [1]\nquantity y [1]\nblock R: y^2 = x\nend\n\
+             quantity x0 [1]\npart g1: Glied (x = x0)\n",
         );
         for i in 2..=ANZAHL {
-            let _ = writeln!(teile, "teil g{i}: Glied (x = g{}.y)", i - 1);
+            let _ = writeln!(teile, "part g{i}: Glied (x = g{}.y)", i - 1);
         }
         for (art, text, erwartet) in [("flach", &flach, 2), ("Teile", &teile, 2)] {
             let lesen = median(

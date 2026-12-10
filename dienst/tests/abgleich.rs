@@ -234,8 +234,8 @@ fn fehler_nach_ursache() {
 #[test]
 fn wirkungslose_spalte() {
     let text = format!(
-        "{FELD}\ndaten Zwei: last, c, U\nzeile Zwei: 40, 0.008, 0.050\nzeile Zwei: 60, 0.010, 0.062\n\
-         zeile Zwei: 80, 0.012, 0.075\nzeile Zwei: 95.5, 0.014, 0.087\n"
+        "{FELD}\ndata Zwei: last, c, U\nrow Zwei: 40, 0.008, 0.050\nrow Zwei: 60, 0.010, 0.062\n\
+         row Zwei: 80, 0.012, 0.075\nrow Zwei: 95.5, 0.014, 0.087\n"
     );
     let b = Bestand::aus_quellen([(ModellName::neu("feld"), Quelle::Text(text))]);
     let mut fest: Vec<(&str, &str)> = FEST.iter().copied().filter(|(n, _)| *n != "c").collect();

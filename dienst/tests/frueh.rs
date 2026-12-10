@@ -19,8 +19,8 @@ const KRAN: &str = include_str!("../../modelle/kran_frueh.wn");
 
 /// Kleines Modell mit jeder Tendenz: `z` aus einer Waage über `a` (andere Seite) und `c`
 /// (dieselbe Seite), `y` aus einer Abhängigkeit über `d`.
-const TENDENZEN: &str = "groesse a [1]\ngroesse c [1]\ngroesse d [1]\ngroesse z [1]\n\
-    groesse y [1]\nblock W: waage z, c | a\nblock A: abhaengig y, d\n";
+const TENDENZEN: &str = "quantity a [1]\nquantity c [1]\nquantity d [1]\nquantity z [1]\n\
+    quantity y [1]\nblock W: balance z, c | a\nblock A: depends y, d\n";
 
 fn bestand() -> Bestand {
     Bestand::aus_quellen([
@@ -28,12 +28,12 @@ fn bestand() -> Bestand {
         (ModellName::neu("tendenzen"), Quelle::Text(TENDENZEN.into())),
         (
             ModellName::neu("vorzeichen"),
-            Quelle::Text("groesse x [1] -1..1\ngroesse w [1]\nblock S: staerke w * x^2\n".into()),
+            Quelle::Text("quantity x [1] -1..1\nquantity w [1]\nblock S: scaling w * x^2\n".into()),
         ),
         (
             ModellName::neu("kran_abgleich"),
             Quelle::Text(format!(
-                "{KRAN}\ndaten D: Q, m_K\nzeile D: 1000, 200\nzeile D: 2000, 300\n"
+                "{KRAN}\ndata D: Q, m_K\nrow D: 1000, 200\nrow D: 2000, 300\n"
             )),
         ),
     ])

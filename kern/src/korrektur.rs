@@ -7,13 +7,13 @@
 //!
 //! - Ein unbekannter Name (Größe, Auswahl, Wert, Baustein, Datenreihe, Funktion, auch als
 //!   Glied eines Pfads `s1.n` und in den Klammern eines Teils), ein unbekannter
-//!   Zeilenanfang und eine unbekannte Datei hinter `nutze`: höchstens
+//!   Zeilenanfang und eine unbekannte Datei hinter `use`: höchstens
 //!   [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle gültig ist
 //!   ([`Verzeichnis::vorschlaege`]), die ähnlichsten zuerst.
 //! - Ein Komma zwischen zwei Ziffern, wo eine Zahl steht: der Dezimalpunkt.
-//! - Ein Baustein ohne `ende`: die Zeile `ende`.
+//! - Ein Baustein ohne `end`: die Zeile `end`.
 //! - Werte ohne Einheit in einer Zeile: dieselben Werte mit der Einheit ihrer Größe.
-//! - `anschluss` außerhalb eines Bausteins: `groesse`.
+//! - `port` außerhalb eines Bausteins: `quantity`.
 //! - Eine unbekannte Größe auf der Ebene der Datei oder in einem ihrer Bausteine: die
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
 //!   hinter der letzten Größe des Sichtbereichs.
@@ -31,7 +31,7 @@ use crate::bibliothek::{NutzeFehler, Quelle};
 use crate::bild::{Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
 use crate::frage::{Fragehindernis, FragenFehler};
-use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{Fehlerart, LeseFehler, LeseUrsache, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Einfuegeort, Elementart, FUNKTIONEN, Quelltext, RESERVIERT};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Info, Verzeichnis};
@@ -48,11 +48,11 @@ pub enum Ersetzungsart {
     AehnlicherName,
     /// Ein ähnliches Schlüsselwort am Anfang der Zeile.
     Zeilenanfang,
-    /// Eine ähnliche Datei hinter `nutze`.
+    /// Eine ähnliche Datei hinter `use`.
     Datei,
     /// Dezimalpunkt statt Komma.
     Dezimalpunkt,
-    /// Die fehlende Zeile `ende` eines Bausteins.
+    /// Die fehlende Zeile `end` eines Bausteins.
     EndeErgaenzen,
     /// Ein Zeilenname, der Anführungszeichen braucht, in Anführungszeichen
     /// ([`crate::zeilenname`]): `6204` wird `"6204"`.
@@ -106,7 +106,7 @@ pub enum Korrektur {
     Anlegen {
         /// Wo die Zeile hinkommt.
         ort: Anlegeort,
-        /// Die Zeile `groesse <name> [1] ""`, im Baustein eingerückt.
+        /// Die Zeile `quantity <name> [1] ""`, im Baustein eingerückt.
         text: String,
     },
 }
@@ -249,7 +249,7 @@ impl Verzeichnis {
         self.aehnliche_an(fehler.stelle, datei, funktion, quelle)
     }
 
-    /// Wie [`Self::aehnliche`] für eine Stelle. `ganz`: Das Stück ist ein Name im Ganzen
+    /// Wie [`Self::aehnliche`] für eine Stelle. `integer`: Das Stück ist ein Name im Ganzen
     /// (eine Datei, ein Nachweis, ein Punkt), kein Pfad aus Gliedern.
     fn aehnliche_an(
         &self,
@@ -383,7 +383,7 @@ impl Verzeichnis {
 
     /// Anführungszeichen um den Zeilennamen an `stelle` und um jede weitere Nennung
     /// derselben Zeile ohne Anführungszeichen: die Katalogzeile (oder der Wert der
-    /// `auswahl`), Punkte, `wahl` in Fragen, Bedingungen und Köpfe `je:`. `None`, wenn die
+    /// `choice`), Punkte, `pick` in Fragen, Bedingungen und Köpfe `per:`. `None`, wenn die
     /// Zeile nur an `stelle` so steht.
     fn alle_nennungen(&self, stelle: Stelle, name: &str) -> Option<Korrektur> {
         let ort = Textort {
@@ -417,7 +417,7 @@ impl Verzeichnis {
         })
     }
 
-    /// Die Zeile `ende` für den Baustein, dessen Kopf in `kopf` steht. Sind seine Zeilen
+    /// Die Zeile `end` für den Baustein, dessen Kopf in `kopf` steht. Sind seine Zeilen
     /// eingerückt, kommt sie hinter die letzte eingerückte; sonst vor die erste Zeile, die
     /// im Baustein nicht stehen darf, oder ans Ende der Datei.
     fn ende(&self, kopf: usize) -> Option<Korrektur> {
@@ -437,7 +437,7 @@ impl Verzeichnis {
                 let draussen = if eingerueckt {
                     !zeile.starts_with(char::is_whitespace)
                 } else {
-                    VERBOTEN_IM_BAUSTEIN.contains(&normalform(erstes_wort(zeile).0))
+                    VERBOTEN_IM_BAUSTEIN.contains(&erstes_wort(zeile).0)
                 };
                 if draussen {
                     break;
@@ -453,10 +453,10 @@ impl Verzeichnis {
             laenge: 0,
         };
         let (stelle, text) = if self.zeile(letzte + 1).is_some() {
-            (stelle(letzte + 1, 1), "ende\n".to_owned())
+            (stelle(letzte + 1, 1), "end\n".to_owned())
         } else {
             let zeichen = self.zeile(letzte)?.chars().count();
-            (stelle(letzte, zeichen + 1), "\nende".to_owned())
+            (stelle(letzte, zeichen + 1), "\nend".to_owned())
         };
         Some(Korrektur::Ersetze {
             art: Ersetzungsart::EndeErgaenzen,
@@ -470,7 +470,7 @@ impl Verzeichnis {
         let (name, _) = self.stueck(stelle)?;
         let gueltig = name.chars().all(ist_wortzeichen)
             && name.chars().next().is_some_and(|z| !z.is_numeric())
-            && !RESERVIERT.contains(&normalform(name))
+            && !RESERVIERT.contains(&name)
             && !FUNKTIONEN.contains(&gefaltet(name).as_ref())
             && !KONSTANTEN.contains(&name);
         if !gueltig {
@@ -512,7 +512,7 @@ impl Verzeichnis {
         let einzug = if baustein.is_some() { EINRUECKUNG } else { "" };
         Some(Korrektur::Anlegen {
             ort,
-            text: format!("{einzug}groesse {name} [1] \"\""),
+            text: format!("{einzug}quantity {name} [1] \"\""),
         })
     }
 
@@ -542,7 +542,7 @@ impl Verzeichnis {
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe
     /// [`crate::korrektur`]: erst die Ersetzungen, die ähnlichste zuerst, dann das
     /// Anlegen. Leer, wenn der Kern nichts vorschlagen kann oder der Fehler in einer
-    /// genutzten Datei steht. `quelle` nennt die Dateien für `nutze`.
+    /// genutzten Datei steht. `quelle` nennt die Dateien für `use`.
     #[must_use]
     pub fn korrekturen(&self, fehler: &LeseFehler, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if fehler.stelle.datei != Datei::HAUPT {
@@ -559,7 +559,7 @@ impl Verzeichnis {
             liste.push(Korrektur::Ersetze {
                 art: Ersetzungsart::Zeilenanfang,
                 stelle: fehler.stelle,
-                text: "groesse".to_owned(),
+                text: "quantity".to_owned(),
             });
         }
         if let LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { name }) =
@@ -597,7 +597,7 @@ mod tests {
     #[test]
     fn abstaende() {
         assert_eq!(abstand("sigHzull", "sigHzul"), 1);
-        assert_eq!(abstand("grosse", "groesse"), 1);
+        assert_eq!(abstand("quantiy", "quantity"), 1);
         assert_eq!(abstand("bolck", "block"), 1);
         assert_eq!(abstand("abc", "abc"), 0);
         assert_eq!(abstand("", "abc"), 3);

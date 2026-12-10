@@ -654,7 +654,7 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
                 stelle_text(v, *erreicht),
                 if *ohne_sonst {
                     t!(
-                        "; der Block hat keinen Fall „sonst“",
+                        "; der Block hat keinen Fall „else“",
                         "; the block has no “else” case"
                     )
                 } else {
@@ -666,7 +666,7 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
                 stelle_text(v, *erreicht),
                 if *ohne_sonst {
                     t!(
-                        "; der Block hat keinen Fall „sonst“",
+                        "; der Block hat keinen Fall „else“",
                         "; the block has no “else” case"
                     )
                 } else {

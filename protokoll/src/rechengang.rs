@@ -127,7 +127,7 @@ pub struct Paar {
 /// Ein Schritt des Rechengangs, in Lösereihenfolge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Schritt {
-    /// Nach der Größe umgestellt: `groesse = formel`.
+    /// Nach der Größe umgestellt: `quantity = formel`.
     Formel {
         /// Die berechnete Größe.
         groesse: GroesseName,

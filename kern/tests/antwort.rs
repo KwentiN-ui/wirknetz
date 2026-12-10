@@ -116,17 +116,17 @@ fn pruefe_waage(
     let ist = waage(modell, antwort, gesucht, ueber);
     for (block, wert) in &ist {
         match soll.iter().find(|(b, _)| b == block) {
-            Some((_, s)) => nahe(*wert, *s, 0.01, &format!("{gesucht} über {ueber}, {block}")),
+            Some((_, s)) => nahe(*wert, *s, 0.01, &format!("{gesucht} over {ueber}, {block}")),
             None => assert!(
                 wert.abs() <= 1e-9,
-                "{gesucht} über {ueber}: unerwarteter Beitrag {block} {wert}"
+                "{gesucht} over {ueber}: unerwarteter Beitrag {block} {wert}"
             ),
         }
     }
     for (block, _) in soll {
         assert!(
             ist.iter().any(|(b, _)| b == block),
-            "{gesucht} über {ueber}: {block} fehlt in {ist:?}"
+            "{gesucht} over {ueber}: {block} fehlt in {ist:?}"
         );
     }
 }
@@ -293,7 +293,7 @@ fn waage_haengt_nicht_von_der_schreibweise_ab() {
     let mut beitraege = Vec::new();
     for gleichung in ["W = b*h^2/6", "6*W - b*h^2 = 0", "W*1e9 = b*h^2/6*1e9"] {
         let text = format!(
-            "groesse W [1]\ngroesse b [1]\ngroesse h [1]\ngroesse z [1]\n\
+            "quantity W [1]\nquantity b [1]\nquantity h [1]\nquantity z [1]\n\
              block Moment: {gleichung}\nblock Ziel: z = 3/W + W\n"
         );
         let modell = lies_modell(&text).unwrap();
@@ -357,7 +357,7 @@ fn nachweis_bringt_seine_ports_in_den_ausschnitt() {
 #[test]
 fn nicht_positive_seite_betrifft_nur_den_nachweis() {
     let modell = lies_modell(
-        "groesse x [1]\ngroesse k [1]\nblock A: x = 2*k\n\
+        "quantity x [1]\nquantity k [1]\nblock A: x = 2*k\n\
          block Unsinn: x - 3*k <= k\nblock Gut: x <= 4*k\n",
     )
     .unwrap();
@@ -391,7 +391,7 @@ fn nicht_positive_seite_betrifft_nur_den_nachweis() {
 #[test]
 fn verletzter_nachweis() {
     let modell =
-        lies_modell("groesse x [1]\ngroesse k [1]\nblock A: x = k^2\nblock Grenze: x <= 3\n")
+        lies_modell("quantity x [1]\nquantity k [1]\nblock A: x = k^2\nblock Grenze: x <= 3\n")
             .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = frage(&struktur, &["k"], &["x"], &["Grenze"]);
@@ -416,10 +416,10 @@ fn verletzter_nachweis() {
 fn antwort_fuer_lange_kette() {
     let mut zeiten = Vec::new();
     for glieder in [999_usize, 99_999] {
-        let mut text = String::from("groesse k [1]\ngroesse x0 [1]\nblock K: x0 = k\n");
+        let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock K: x0 = k\n");
         for i in 1..=glieder {
             let p = i - 1;
-            writeln!(text, "groesse x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
+            writeln!(text, "quantity x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
         }
         let modell = lies_modell(&text).unwrap();
         let struktur = Struktur::neu(&modell);
@@ -460,7 +460,7 @@ fn antwort_fuer_lange_kette() {
 fn ferner_abstand() {
     // eta = 1e-3 mit Exponent 1: Faktor 1000 liegt außerhalb der ersten Näherung.
     let modell =
-        lies_modell("groesse x [1]\ngroesse k [1]\nblock A: x = k\nblock Grenze: x <= 1000\n")
+        lies_modell("quantity x [1]\nquantity k [1]\nblock A: x = k\nblock Grenze: x <= 1000\n")
             .unwrap();
     let struktur = Struktur::neu(&modell);
     let frage = frage(&struktur, &["k"], &[], &["Grenze"]);
@@ -504,14 +504,14 @@ fn frage_nur_mit_nachweisen() {
 #[test]
 fn nachweis_kette_bleibt_duenn() {
     for glieder in [200_usize, 2000] {
-        let mut text = String::from("groesse k [1]\ngroesse x0 [1]\nblock K: x0 = k\n");
+        let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock K: x0 = k\n");
         let mut bekannt = vec!["k".to_owned()];
         let mut nachweise = Vec::new();
         for i in 1..=glieder {
             let p = i - 1;
             writeln!(
                 text,
-                "groesse x{i} [1]\ngroesse g{i} [1]\nblock G{i}: x{i} = 1.001*x{p}\nblock N{i}: x{i} <= g{i}"
+                "quantity x{i} [1]\nquantity g{i} [1]\nblock G{i}: x{i} = 1.001*x{p}\nblock N{i}: x{i} <= g{i}"
             )
             .unwrap();
             bekannt.push(format!("g{i}"));

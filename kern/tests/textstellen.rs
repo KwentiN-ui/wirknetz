@@ -43,7 +43,7 @@ macro_rules! fall {
     }};
 }
 
-const K: &str = "groesse a [m]\ngroesse b [m]\n";
+const K: &str = "quantity a [m]\nquantity b [m]\n";
 
 fn k(rest: &str) -> String {
     format!("{K}{rest}")
@@ -52,178 +52,178 @@ fn k(rest: &str) -> String {
 #[test]
 fn jede_leseursache_trifft_ihr_stueck() {
     fall!("foo bar\n", 1, "foo", L::UnbekannteZeile { .. });
-    fall!("groesse\n", 1, "", L::NameFehlt);
-    fall!("groesse a m\n", 1, "m", L::EinheitFehlt);
-    fall!("groesse a [ ]\n", 1, " ", L::EinheitLeer);
-    fall!("groesse a [m] 1..x\n", 1, "1..x", L::BereichUnlesbar { .. });
-    fall!("groesse a [m] \"abc\n", 1, "\"abc", L::BeschreibungOffen);
-    fall!("groesse a [m] xyz\n", 1, "xyz", L::UnerwarteterText { .. });
+    fall!("quantity\n", 1, "", L::NameFehlt);
+    fall!("quantity a m\n", 1, "m", L::EinheitFehlt);
+    fall!("quantity a [ ]\n", 1, " ", L::EinheitLeer);
     fall!(
-        "groesse s [Pa] 320e6 \"Zulässig\"\n",
+        "quantity a [m] 1..x\n",
+        1,
+        "1..x",
+        L::BereichUnlesbar { .. }
+    );
+    fall!("quantity a [m] \"abc\n", 1, "\"abc", L::BeschreibungOffen);
+    fall!("quantity a [m] xyz\n", 1, "xyz", L::UnerwarteterText { .. });
+    fall!(
+        "quantity s [Pa] 320e6 \"Zulässig\"\n",
         1,
         "320e6",
         L::WertInGroesse { .. }
     );
     fall!(k("block B a = b\n"), 3, "B a = b", L::DoppelpunktFehlt);
     fall!(k("block B: a b\n"), 3, "a b", L::UnbekannterInhalt { .. });
-    fall!(k("block B: waage a, b\n"), 3, "a, b", L::WaageOhneTrenner);
+    fall!(k("block B: balance a, b\n"), 3, "a, b", L::WaageOhneTrenner);
     fall!(
-        k("block B: staerke a^x * b\n"),
+        k("block B: scaling a^x * b\n"),
         3,
         "a^x",
         L::StaerkeUnlesbar { .. }
     );
     fall!(
-        k("block B: abhaengig a, q\n"),
+        k("block B: depends a, q\n"),
         3,
         "q",
         L::UnbekannteGroesse { .. }
     );
     fall!(
-        k("punkt P: q = 1\n"),
+        k("point P: q = 1\n"),
         3,
         "q",
         L::UnbekannteGroesseImPunkt { .. }
     );
     fall!(
-        k("punkt P: a = x1, b = 2[m]\n"),
+        k("point P: a = x1, b = 2[m]\n"),
         3,
         "x1",
         L::PunktwertUnlesbar { .. }
     );
-    fall!(k("punkt P: a 1\n"), 3, "a 1", L::PunktwertUnlesbar { .. });
+    fall!(k("point P: a 1\n"), 3, "a 1", L::PunktwertUnlesbar { .. });
     fall!(
-        k("daten D: a, b\nunschaerfe D: 1, y\n"),
+        k("data D: a, b\nuncertainty D: 1, y\n"),
         4,
         "y",
         L::DatenwertUnlesbar { .. }
     );
     fall!(
-        k("daten D: a, b\nzeile D: 1, 2±z\n"),
+        k("data D: a, b\nrow D: 1, 2±z\n"),
         4,
         "z",
         L::DatenwertUnlesbar { .. }
     );
     fall!(
-        k("kennlinie L: a ueber b\n  1: 2\n  +x: 3\n"),
+        k("curve L: a over b\n  1: 2\n  +x: 3\n"),
         5,
         "x",
         L::Formel { .. }
     );
     fall!(
-        k("kennlinie L: a ueber b\n  1: 2\n  2: 3y\n"),
+        k("curve L: a over b\n  1: 2\n  2: 3y\n"),
         5,
         "y",
         L::Formel { .. }
     );
-    fall!(k("katalog W: a, b\n  x: 1, 2q\n"), 4, "q", L::Formel { .. });
-    fall!(k("zeile D: 1, 2\n"), 3, "D", L::UnbekannteDatenreihe { .. });
+    fall!(k("catalog W: a, b\n  x: 1, 2q\n"), 4, "q", L::Formel { .. });
+    fall!(k("row D: 1, 2\n"), 3, "D", L::UnbekannteDatenreihe { .. });
     fall!(
-        k("daten D: a, b\nzeile D: 1, x\n"),
+        k("data D: a, b\nrow D: 1, x\n"),
         4,
         "x",
         L::DatenwertUnlesbar { .. }
     );
     fall!(
-        k("faelle F:\nblock B: a = b\n"),
+        k("cases F:\nblock B: a = b\n"),
         3,
         "F",
         L::FallblockLeer { .. }
     );
     fall!(
-        k("faelle F:\n  sonst: a = b\n  wenn a > b: a = 2*b\n"),
+        k("cases F:\n  else: a = b\n  if a > b: a = 2*b\n"),
         4,
-        "sonst:",
+        "else:",
         L::SonstNichtZuletzt
     );
     fall!(
-        k("stufen S: a ueber b\n  bis 2: 1\n  bis 1: 2\n"),
+        k("steps S: a over b\n  upto 2: 1\n  upto 1: 2\n"),
         5,
         "1",
         L::StufenNichtSteigend { .. }
     );
     fall!(
-        k("faelle F:\n  wenn a = 1: a = b\n"),
+        k("cases F:\n  if a = 1: a = b\n"),
         4,
         "a = 1",
         L::BedingungUnlesbar { .. }
     );
     fall!(
-        k("faelle F:\n  wenn a > b oder a < b: a = b\n"),
+        k("cases F:\n  if a > b or a < b: a = b\n"),
         4,
-        "oder",
+        "or",
         L::BedingungUnlesbar { .. }
     );
     fall!(
-        k("faelle F:\n  wenn a > b: a <= b\n"),
+        k("cases F:\n  if a > b: a <= b\n"),
         4,
         "a <= b",
         L::FallOhneGleichung { .. }
     );
     fall!(
-        k("wenn a > b: a = b\n"),
+        k("if a > b: a = b\n"),
         3,
-        "wenn",
+        "if",
         L::FallzeileOhneBlock { .. }
     );
     fall!(
-        k("stufen S: a b\n  bis 1: 1\n"),
+        k("steps S: a b\n  upto 1: 1\n"),
         3,
         "a b",
         L::StufenKopfUnlesbar { .. }
     );
+    fall!(k("curve L: a over b\n  1: 2\n"), 3, "L", L::Kennlinie(_));
     fall!(
-        k("kennlinie L: a ueber b\n  1: 2\n"),
-        3,
-        "L",
-        L::Kennlinie(_)
-    );
-    fall!(
-        k("kennlinie L: a ueber b\n  1: 2\n  1: 3\n"),
+        k("curve L: a over b\n  1: 2\n  1: 3\n"),
         5,
         "1: 3",
         L::Kennlinie(_)
     );
     fall!(k("1: 2\n"), 3, "1: 2", L::StuetzpunktOhneKennlinie { .. });
     fall!(
-        "groesse a [m] aus 1, x\n",
+        "quantity a [m] from 1, x\n",
         1,
         "1, x",
         L::ListeUnlesbar { .. }
     );
     fall!(
-        k("katalog W: a\n  S235 1\n"),
+        k("catalog W: a\n  S235 1\n"),
         4,
         "S235 1",
         L::KatalogzeileUnlesbar { .. }
     );
     fall!(
-        k("auswahl W: x, y\npunkt P: W = z\n"),
+        k("choice W: x, y\npoint P: W = z\n"),
         4,
         "z",
         L::UnbekannteAuswahlzeile { .. }
     );
     fall!(
-        k("faelle F:\n  wenn Q ist x: a = b\n"),
+        k("cases F:\n  if Q is x: a = b\n"),
         4,
         "Q",
         L::KeineAuswahl { .. }
     );
-    let je = "auswahl W: x, y\nstufen S: a ueber b je W\n";
+    let je = "choice W: x, y\nsteps S: a over b per W\n";
     fall!(
-        k(&format!("{je}  je: x, x\n  bis 1: 1, 2\n")),
+        k(&format!("{je}  per: x, x\n  upto 1: 1, 2\n")),
         5,
         "x",
         L::SpaltenUngleichAuswahl { .. }
     );
     fall!(
-        k(&format!("{je}  bis 1: 1, 2\n")),
+        k(&format!("{je}  upto 1: 1, 2\n")),
         5,
-        "bis 1: 1, 2",
+        "upto 1: 1, 2",
         L::JeZeileFehlt { .. }
     );
     fall!(
-        k(&format!("{je}  je: x, y\n  bis 1: 1\n")),
+        k(&format!("{je}  per: x, y\n  upto 1: 1\n")),
         6,
         "1",
         L::StufenzeileUnvollstaendig { .. }
@@ -245,50 +245,50 @@ fn fehler_in_formeln_nennen_die_stelle_in_der_formel() {
     fall!(k("block B: a = 2 $ b\n"), 3, "$", L::Formel { .. });
     // In Fällen, Bedingungen und Tabellen.
     fall!(
-        k("faelle F:\n  wenn a > 2*q: a = b\n"),
+        k("cases F:\n  if a > 2*q: a = b\n"),
         4,
         "q",
         L::Formel { .. }
     );
-    fall!(k("faelle F:\n  sonst: a = q\n"), 4, "q", L::Formel { .. });
+    fall!(k("cases F:\n  else: a = q\n"), 4, "q", L::Formel { .. });
     fall!(
-        k("stufen S: a ueber b\n  bis 1: 2*q\n"),
+        k("steps S: a over b\n  upto 1: 2*q\n"),
         4,
         "q",
         L::Formel { .. }
     );
-    fall!(k("katalog W: a\n  x: 1*q\n"), 4, "q", L::Formel { .. });
+    fall!(k("catalog W: a\n  x: 1*q\n"), 4, "q", L::Formel { .. });
     // Umlaute und zusammengesetzte Zeichen: Spalten in Zeichen.
-    let text = "groesse Größe [m]\nblock Bä: Größe = 2*q\n";
+    let text = "quantity Größe [m]\nblock Bä: Größe = 2*q\n";
     let f = trifft(text, 2, "q");
     assert_eq!(f.stelle.spalte, 21);
-    let text = "groesse u\u{308}x [m]\n";
+    let text = "quantity u\u{308}x [m]\n";
     let f = trifft(text, 1, "u\u{308}x");
-    assert_eq!((f.stelle.spalte, f.stelle.laenge), (9, 3));
+    assert_eq!((f.stelle.spalte, f.stelle.laenge), (10, 3));
 }
 
 #[test]
 fn jeder_modellfehler_trifft_sein_stueck() {
     fall!(
-        "groesse 1a [m]\n",
+        "quantity 1a [m]\n",
         1,
         "1a",
         L::Modell(M::UngueltigerName { .. })
     );
     fall!(
-        "groesse u\u{308} [m]\n",
+        "quantity u\u{308} [m]\n",
         1,
         "u\u{308}",
         L::Modell(M::ZusammengesetztesZeichen { .. })
     );
     fall!(
-        "groesse pi [1]\n",
+        "quantity pi [1]\n",
         1,
         "pi",
         L::Modell(M::ReservierterName { .. })
     );
     fall!(
-        k("groesse a [s]\n"),
+        k("quantity a [s]\n"),
         3,
         "a",
         L::Modell(M::DoppelteGroesse { .. })
@@ -300,116 +300,116 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::DoppelterBlock { .. })
     );
     fall!(
-        k("punkt P: a = 1[m]\npunkt P: a = 2[m]\n"),
+        k("point P: a = 1[m]\npoint P: a = 2[m]\n"),
         4,
         "P",
         L::Modell(M::DoppelterPunkt { .. })
     );
     fall!(
-        k("block B: abhaengig\n"),
+        k("block B: depends\n"),
         3,
-        "abhaengig",
+        "depends",
         L::Modell(M::LeererBlock { .. })
     );
     fall!(
-        k("block B: abhaengig a, a\n"),
+        k("block B: depends a, a\n"),
         3,
         "a",
         L::Modell(M::DoppelterPort { .. })
     );
     fall!(
-        "groesse a [m] 2..1\n",
+        "quantity a [m] 2..1\n",
         1,
         "2..1",
         L::Modell(M::BereichVerkehrt { .. })
     );
     fall!(
-        "groesse a [m] 1..inf\n",
+        "quantity a [m] 1..inf\n",
         1,
         "1..inf",
         L::Modell(M::NichtEndlich)
     );
     fall!(
-        k("punkt P: a = 1[m], a = 2[m]\n"),
+        k("point P: a = 1[m], a = 2[m]\n"),
         3,
         "a",
         L::Modell(M::DoppelterPunktwert { .. })
     );
     fall!(
-        k("daten D: a\ndaten D: b\n"),
+        k("data D: a\ndata D: b\n"),
         4,
         "D",
         L::Modell(M::DoppelteDatenreihe { .. })
     );
     fall!(
-        k("daten D:\n"),
+        k("data D:\n"),
         3,
         "D",
         L::Modell(M::DatenreiheOhneSpalte { .. })
     );
     fall!(
-        k("daten D: a, a\n"),
+        k("data D: a, a\n"),
         3,
         "a",
         L::Modell(M::DoppelteSpalte { .. })
     );
     fall!(
-        k("daten D: a, b\nzeile D: 1\n"),
+        k("data D: a, b\nrow D: 1\n"),
         4,
         "1",
         L::Modell(M::FalscheWertezahl { .. })
     );
     fall!(
-        k("daten D: a, b\nzeile D: 1, -2\n"),
+        k("data D: a, b\nrow D: 1, -2\n"),
         4,
         "-2",
         L::Modell(M::DatenNichtPositiv { .. })
     );
     fall!(
-        k("daten D: a\nunschaerfe D: 1\nunschaerfe D: 2\n"),
+        k("data D: a\nuncertainty D: 1\nuncertainty D: 2\n"),
         5,
         "2",
         L::Modell(M::DoppelteUnschaerfe { .. })
     );
     fall!(
-        "groesse a [m] -1..1\ngroesse b [m]\nblock B: staerke a * b\n",
+        "quantity a [m] -1..1\nquantity b [m]\nblock B: scaling a * b\n",
         3,
         "a",
         L::Modell(M::StaerkeMitVorzeichen { .. })
     );
     fall!(
-        "groesse a [1] ganz\n",
+        "quantity a [1] integer\n",
         1,
-        "ganz",
+        "integer",
         L::Modell(M::GanzOhneBereich { .. })
     );
     fall!(
-        "groesse a [1] 0.1..0.9 ganz\n",
+        "quantity a [1] 0.1..0.9 integer\n",
         1,
-        "ganz",
+        "integer",
         L::Modell(M::MengeLeer { .. })
     );
     fall!(
-        "groesse a [1] aus 2, 1\n",
+        "quantity a [1] from 2, 1\n",
         1,
         "2, 1",
         L::Modell(M::ListeNichtSteigend { .. })
     );
     fall!(
-        "groesse a [1] 1..2 aus 1, 3\n",
+        "quantity a [1] 1..2 from 1, 3\n",
         1,
         "1, 3",
         L::Modell(M::ListeAusserhalbBereich { .. })
     );
     fall!(
-        "auswahl W: x\nauswahl W: y\n",
+        "choice W: x\nchoice W: y\n",
         2,
         "W",
         L::Modell(M::DoppelteAuswahl { .. })
     );
-    fall!("auswahl W:\n", 1, "", L::Modell(M::AuswahlOhneZeile { .. }));
+    fall!("choice W:\n", 1, "", L::Modell(M::AuswahlOhneZeile { .. }));
     fall!(
-        "auswahl W: x, y, x\n",
+        "choice W: x, y, x\n",
         1,
         "x",
         L::Modell(M::DoppelteZeile { .. })
@@ -417,31 +417,31 @@ fn jeder_modellfehler_trifft_sein_stueck() {
     // Seit M25: ohne Anführungszeichen ein Bezeichner, mit ihnen jeder Text ohne
     // kombinierende Zeichen.
     fall!(
-        "auswahl W: x, 1y\n",
+        "choice W: x, 1y\n",
         1,
         "1y",
         L::Zeilenname(wirknetz_kern::zeilenname::Zeilennamenfehler::OhneAnfuehrungszeichen { .. })
     );
     fall!(
-        "auswahl W: x, \"a\u{301}\"\n",
+        "choice W: x, \"a\u{301}\"\n",
         1,
         "\"a\u{301}\"",
         L::Modell(M::UngueltigeZeile { .. })
     );
     fall!(
-        k("katalog W: a, a\n  x: 1, 2\n"),
+        k("catalog W: a, a\n  x: 1, 2\n"),
         3,
         "a",
         L::Modell(M::DoppelteKatalogspalte { .. })
     );
     fall!(
-        k("katalog W: a, b\n  x: 1\n"),
+        k("catalog W: a, b\n  x: 1\n"),
         4,
         "x",
         L::Modell(M::KatalogzeileUnvollstaendig { .. })
     );
     fall!(
-        k("katalog W: a\n  x: 1\n  x: 2\n"),
+        k("catalog W: a\n  x: 1\n  x: 2\n"),
         5,
         "x",
         L::Modell(M::DoppelteZeile { .. })
@@ -450,119 +450,119 @@ fn jeder_modellfehler_trifft_sein_stueck() {
     // entstehen nur über den ModellBauer mit fremden Kennungen, nie aus einem Text.
 }
 
-const STUFE: &str = "baustein S\ngroesse x [m] waehlbar 1..2\nauswahl W: p, q\nende\n";
+const STUFE: &str = "component S\nquantity x [m] design 1..2\nchoice W: p, q\nend\n";
 
 #[test]
 fn jeder_bausteinfehler_trifft_sein_stueck() {
     let s = |rest: &str| format!("{STUFE}{rest}");
     fall!(
-        k("teil s: Nix\n"),
+        k("part s: Nix\n"),
         3,
         "Nix",
         L::Baustein(B::UnbekannterBaustein { .. })
     );
-    let spaeter = format!("teil t: S\n{STUFE}");
+    let spaeter = format!("part t: S\n{STUFE}");
     fall!(spaeter, 1, "S", L::Baustein(B::BausteinSpaeter { .. }));
     fall!(
-        s("baustein S\nende\n"),
+        s("component S\nend\n"),
         5,
         "S",
         L::Baustein(B::BausteinDoppelt { .. })
     );
     fall!(
-        "baustein S\ngroesse x [1]\n",
+        "component S\nquantity x [1]\n",
         1,
         "S",
         L::Baustein(B::EndeFehlt { .. })
     );
-    fall!("ende\n", 1, "ende", L::Baustein(B::EndeAllein));
+    fall!("end\n", 1, "end", L::Baustein(B::EndeAllein));
     fall!(
-        "baustein S\npunkt P: x = 1\nende\n",
+        "component S\npoint P: x = 1\nend\n",
         2,
-        "punkt",
+        "point",
         L::Baustein(B::VerbotenImBaustein { .. })
     );
     fall!(
-        "baustein A\nteil b: B\nende\nbaustein B\nteil a: A\nende\n",
+        "component A\npart b: B\nend\ncomponent B\npart a: A\nend\n",
         5,
         "A",
         L::Baustein(B::BausteinKreis { .. })
     );
     fall!(
-        s("groesse y [m]\nteil t: S (q = y)\n"),
+        s("quantity y [m]\npart t: S (q = y)\n"),
         6,
         "q",
         L::Baustein(B::GleichsetzenInnenUnbekannt { .. })
     );
     fall!(
-        s("teil t: S (x = q)\n"),
+        s("part t: S (x = q)\n"),
         5,
         "q",
         L::Baustein(B::GleichsetzenAussenUnbekannt { .. })
     );
     fall!(
-        s("groesse y [s]\nteil t: S (x = y)\n"),
+        s("quantity y [s]\npart t: S (x = y)\n"),
         6,
         "x = y",
         L::Baustein(B::EinheitUngleich { .. })
     );
     fall!(
-        s("groesse y [m] 3..4\nteil t: S (x = y)\n"),
+        s("quantity y [m] 3..4\npart t: S (x = y)\n"),
         6,
         "x = y",
         L::Baustein(B::BereichLeer { .. })
     );
     fall!(
-        s("groesse y [m] -1..3\nteil t: S (x = y)\n"),
+        s("quantity y [m] -1..3\npart t: S (x = y)\n"),
         6,
         "x = y",
         L::Baustein(B::WertartUngleich { .. })
     );
     fall!(
-        s("groesse y [m] unsicher\nteil t: S (x = y)\n"),
+        s("quantity y [m] uncertain\npart t: S (x = y)\n"),
         6,
         "x = y",
         L::Baustein(B::ArtWiderspruch { .. })
     );
     fall!(
-        s("groesse y [m]\ngroesse z [m]\nteil t: S (x = y, x = z)\n"),
+        s("quantity y [m]\nquantity z [m]\npart t: S (x = y, x = z)\n"),
         7,
         "x",
         L::Baustein(B::InnenDoppelt { .. })
     );
     fall!(
-        s("groesse t [m]\nteil t: S\n"),
+        s("quantity t [m]\npart t: S\n"),
         6,
         "t",
         L::Baustein(B::TeilWieGroesse { .. })
     );
     fall!(
-        s("teil t: S\nteil t: S\n"),
+        s("part t: S\npart t: S\n"),
         6,
         "t",
         L::Baustein(B::TeilDoppelt { .. })
     );
     fall!(
-        s("teil t: S (x)\n"),
+        s("part t: S (x)\n"),
         5,
         "x",
         L::Baustein(B::TeilUnlesbar { .. })
     );
     fall!(
-        s("auswahl V: p, r\nteil t: S (W = V)\n"),
+        s("choice V: p, r\npart t: S (W = V)\n"),
         6,
         "W = V",
         L::Baustein(B::AuswahlUngleich { .. })
     );
     fall!(
-        "baustein S\ngroesse x [1] 1..5 ganz\nende\ngroesse y [1] aus 1, 2\nteil t: S (x = y)\n",
+        "component S\nquantity x [1] 1..5 integer\nend\nquantity y [1] from 1, 2\npart t: S (x = y)\n",
         5,
         "x = y",
         L::Baustein(B::WertemengeUngleich { .. })
     );
     // Ein Fehler im Baustein steht im Baustein.
     fall!(
-        "baustein S\ngroesse x [m]\nblock V: x = 2*q\nende\n",
+        "component S\nquantity x [m]\nblock V: x = 2*q\nend\n",
         3,
         "q",
         L::Formel { .. }
@@ -572,16 +572,16 @@ fn jeder_bausteinfehler_trifft_sein_stueck() {
 #[test]
 fn fuenf_unabhaengige_fehler_und_ein_rechenbares_modell() {
     let text = "\
-groesse a [m]
-groesse b [m] 2..1
+quantity a [m]
+quantity b [m] 2..1
 block B1: a = 2*q
-groesse c [m]
-punkt P: c = x
+quantity c [m]
+point P: c = x
 block B2: a = c
 foo
-groesse d [m]
+quantity d [m]
 block B3: d = 3*c
-daten D: a, a
+data D: a, a
 ";
     let gelesen = lies_modell_alles(text);
     let zeilen: Vec<usize> = gelesen.fehler.iter().map(|f| f.stelle.zeile).collect();
@@ -608,11 +608,11 @@ daten D: a, a
 #[test]
 fn folgen_einer_fehlerhaften_groesse_sind_als_folge_erkennbar() {
     let text = "\
-groesse a [m]
-groesse b [m] 2..1
+quantity a [m]
+quantity b [m] 2..1
 block B1: a = 2*b
-block B2: abhaengig a, b
-punkt P: b = 1[m]
+block B2: depends a, b
+point P: b = 1[m]
 ";
     let gelesen = lies_modell_alles(text);
     let arten: Vec<(usize, Fehlerart)> = gelesen
@@ -632,23 +632,23 @@ punkt P: b = 1[m]
     assert!(
         gelesen.fehler[0]
             .to_string()
-            .starts_with("Zeile 2, Spalte 15")
+            .starts_with("Zeile 2, Spalte 16")
     );
     assert!(gelesen.fehler[1].to_string().ends_with("(Folgefehler)"));
     // Eine wirklich unbekannte Größe bleibt ein eigener Fehler.
-    let gelesen = lies_modell_alles("groesse a [m]\nblock B: a = 2*q\n");
+    let gelesen = lies_modell_alles("quantity a [m]\nblock B: a = 2*q\n");
     assert_eq!(gelesen.fehler[0].art, Fehlerart::Eigen);
 }
 
 #[test]
 fn fehlerhafter_baustein_faellt_ganz_weg_seine_teile_sind_folgen() {
     let text = "\
-baustein S
-groesse x [m]
+component S
+quantity x [m]
 block V: x = 2*q
-ende
-groesse y [m]
-teil s1: S (x = y)
+end
+quantity y [m]
+part s1: S (x = y)
 block A: y = 2*s1.x
 ";
     let gelesen = lies_modell_alles(text);
@@ -764,13 +764,13 @@ fn stellen_aller_elemente_beginnen_mit_ihrem_namen() {
     assert_eq!(an(&text, fundort.name), baustein);
     assert!(fundort.zeilen.letzte > fundort.zeilen.erste);
     let ende = text.lines().nth(fundort.zeilen.letzte - 1).unwrap().trim();
-    assert!(ende.starts_with("ende"), "{ende}");
+    assert!(ende.starts_with("end"), "{ende}");
 }
 
 #[test]
 fn folge_nur_bei_fehlerhaftem_element_derselben_art() {
     // Ein fehlerhafter Block `a1` macht eine fehlende Größe `a1` nicht zur Folge.
-    let text = "groesse b [m]\nblock a1: q = 2\npunkt P: a1 = 1\n";
+    let text = "quantity b [m]\nblock a1: q = 2\npoint P: a1 = 1\n";
     let gelesen = lies_modell_alles(text);
     let arten: Vec<Fehlerart> = gelesen.fehler.iter().map(|f| f.art).collect();
     assert_eq!(

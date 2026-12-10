@@ -250,7 +250,7 @@ pub enum RechenFehler {
         /// Fall, in den der nächste Schritt führte.
         nach: String,
     },
-    /// In einem Fallblock trifft an der Stelle kein Fall zu (ohne `sonst` etwa oberhalb der
+    /// In einem Fallblock trifft an der Stelle kein Fall zu (ohne `else` etwa oberhalb der
     /// letzten Grenze einer Stufentabelle), oder eine Bedingung hat keinen Wert. Der Block
     /// hat dort keine Gleichung, wie eine Formel ohne Wert; ein weiterer Anlauf kann helfen,
     /// wenn eine Größe der Bedingungen unbekannt ist.
@@ -259,7 +259,7 @@ pub enum RechenFehler {
         block: Blockname,
         /// Die Größen der Bedingungen mit ihrem Wert an der Stelle.
         werte: Vec<(String, f64)>,
-        /// Ob der Block einen Fall `sonst` hat; dann hatte eine Bedingung keinen Wert.
+        /// Ob der Block einen Fall `else` hat; dann hatte eine Bedingung keinen Wert.
         mit_sonst: bool,
     },
     /// Eine bekannte Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird:
@@ -612,7 +612,7 @@ enum Befehl {
     Fkt(Funktion),
     Abs,
     Ext(Extrem),
-    /// Nimmt `links, rechts, dann, sonst` und lässt `dann` stehen, wenn `links <= rechts`.
+    /// Nimmt `links, rechts, dann, else` und lässt `dann` stehen, wenn `links <= rechts`.
     Zweig,
 }
 
@@ -898,11 +898,11 @@ struct Fallzeile {
     groessen: Vec<usize>,
     /// Größen der Bedingungen (dichter Index), für die Meldung, dass kein Fall zutrifft.
     bedingung: Vec<usize>,
-    /// Der letzte Fall ist `sonst`.
+    /// Der letzte Fall ist `else`.
     mit_sonst: bool,
 }
 
-/// Ein Fall: ob seine Wahlen am Ort zutreffen, Vergleiche der Bedingung (leer für `sonst`)
+/// Ein Fall: ob seine Wahlen am Ort zutreffen, Vergleiche der Bedingung (leer für `else`)
 /// und die Gleichung.
 #[derive(Debug, Clone)]
 struct Fallprogramm {
@@ -2304,9 +2304,9 @@ impl<'f, 'm> Loesung<'f, 'm> {
 
     /// Lokaler Exponent `d ln(gesucht) / d ln(bekannt)` zwischen zwei positiven Größen.
     ///
-    /// `gesucht` ist ein Ziel der Frage (eine gesuchte Größe oder ein unbekannter Port eines
-    /// Nachweises, siehe [`GepruefteFrage::ziele`]). `None`, wenn `gesucht` kein Ziel oder
-    /// `bekannt` nicht bekannt ist oder eine der beiden ein Vorzeichen hat (dann gilt
+    /// `find` ist ein Ziel der Frage (eine gesuchte Größe oder ein unbekannter Port eines
+    /// Nachweises, siehe [`GepruefteFrage::ziele`]). `None`, wenn `find` kein Ziel oder
+    /// `known` nicht bekannt ist oder eine der beiden ein Vorzeichen hat (dann gilt
     /// [`Loesung::einfluss`]). Eine bekannte Größe außerhalb des Ausschnitts hat den
     /// Exponenten 0.
     #[must_use]
@@ -2318,7 +2318,7 @@ impl<'f, 'm> Loesung<'f, 'm> {
         }
     }
 
-    /// Wirkung von `bekannt` auf `gesucht` in der Form nach ihren Wertarten.
+    /// Wirkung von `known` auf `find` in der Form nach ihren Wertarten.
     ///
     /// `None` wie bei [`Loesung::exponent`], außer dass jede Wertart erlaubt ist. Eine
     /// bekannte Größe außerhalb des Ausschnitts hat die Wirkung 0.
@@ -2366,7 +2366,7 @@ impl<'f, 'm> Loesung<'f, 'm> {
 
     /// Die bekannten Größen, die strukturell auf das Ziel wirken, mit ihrer Wirkung
     /// `du_z / du_x` im Maß des Lösers, in der Reihenfolge des Ausschnitts. `None`, wenn
-    /// `ziel` kein Ziel der Frage ist.
+    /// `goal` kein Ziel der Frage ist.
     pub(crate) fn wirkungen(&self, ziel: GroesseId) -> Option<Vec<(GroesseId, f64)>> {
         self.empfindlichkeit
             .exponenten
@@ -2382,13 +2382,13 @@ impl<'f, 'm> Loesung<'f, 'm> {
     }
 
     /// Zerlegung der Wirkung `du(gesucht) / du(bekannt)` nach den Blöcken des Ausschnitts,
-    /// in denen `bekannt` steht: Beitrag von Block B ist
+    /// in denen `known` steht: Beitrag von Block B ist
     /// `-(Adjungierte von gesucht, Zeile B) * d Rest_B / du(bekannt)`. Die Summe ist die
     /// Wirkung. Das Produkt hängt nicht von der Skalierung der Zeile ab, weil die
     /// Adjungierte mit dem Kehrwert skaliert.
     ///
-    /// Nur Blöcke, von denen `gesucht` abhängt. Reihenfolge wie im Ausschnitt. `None`, wenn
-    /// `gesucht` kein Ziel ist; leer, wenn `bekannt` nicht im Ausschnitt vorkommt.
+    /// Nur Blöcke, von denen `find` abhängt. Reihenfolge wie im Ausschnitt. `None`, wenn
+    /// `find` kein Ziel ist; leer, wenn `known` nicht im Ausschnitt vorkommt.
     pub(crate) fn zerlegung(
         &self,
         gesucht: GroesseId,

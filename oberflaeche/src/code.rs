@@ -459,7 +459,7 @@ impl Editor {
 
     /// Ersetzt den leeren Text durch das Gerüst eines Modells.
     fn geruest(self) {
-        self.wiederherstellen(crate::kurzreferenz::GERUEST.to_owned());
+        self.wiederherstellen(crate::sprache::text(crate::kurzreferenz::GERUEST).to_owned());
     }
 
     /// Setzt einen Entwurf in den Editor und prüft ihn wie getippten Text.
@@ -912,26 +912,26 @@ mod tests {
     #[test]
     fn umrechnung_mit_umlaut_und_zeichen_ausserhalb_der_grundebene() {
         // Zeile 2 enthält ein Ä (1 Einheit) und ein 𝜎 (2 Einheiten, außerhalb der BMP).
-        let text = "groesse a [m]\r\nblock Ä: 𝜎 = 2*a\nende";
-        // Zeile 1 hat 13 Zeichen, mit dem Zeilenende 14 Einheiten.
+        let text = "quantity a [m]\r\nblock Ä: 𝜎 = 2*a\nend";
+        // Zeile 1 hat 14 Zeichen, mit dem Zeilenende 15 Einheiten.
         assert_eq!(
             utf16_bereich(text, 2, 1, 5),
-            Utf16Bereich { von: 14, bis: 19 }
+            Utf16Bereich { von: 15, bis: 20 }
         );
         // `𝜎` beginnt bei Spalte 10 und ist ein Zeichen lang: zwei Einheiten.
         assert_eq!(
             utf16_bereich(text, 2, 10, 1),
-            Utf16Bereich { von: 23, bis: 25 }
+            Utf16Bereich { von: 24, bis: 26 }
         );
         // Danach `= 2*a`: Spalte 12 liegt eine Einheit weiter, als Zeichen zählen.
         assert_eq!(
             utf16_bereich(text, 2, 12, 1),
-            Utf16Bereich { von: 26, bis: 27 }
+            Utf16Bereich { von: 27, bis: 28 }
         );
-        // Dritte Zeile: 14 + 16 Zeichen in Zeile 2 (+1 für 𝜎) + 1 Zeilenende.
+        // Dritte Zeile: 15 + 16 Zeichen in Zeile 2 (+1 für 𝜎) + 1 Zeilenende.
         assert_eq!(
-            utf16_bereich(text, 3, 1, 4),
-            Utf16Bereich { von: 32, bis: 36 }
+            utf16_bereich(text, 3, 1, 3),
+            Utf16Bereich { von: 33, bis: 36 }
         );
         // Hinter dem Text: am Ende.
         assert_eq!(utf16_bereich(text, 9, 1, 1).von, 36);

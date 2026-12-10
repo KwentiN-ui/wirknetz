@@ -1,4 +1,4 @@
-//! Gespeicherte Fragen eines Modells: Abschnitte `frage` im Text (Scheibe 4, Teil C). Der
+//! Gespeicherte Fragen eines Modells: Abschnitte `question` im Text (Scheibe 4, Teil C). Der
 //! Browser sieht eine gespeicherte Frage als die Paare der Adresse, die sie stellen.
 
 use serde::{Deserialize, Serialize};
@@ -57,7 +57,7 @@ pub struct GespeicherteFrage {
     pub name: String,
     /// Beschreibung hinter dem Namen.
     pub beschreibung: Option<String>,
-    /// Zeile des Kopfs `frage` im Text, ab 1.
+    /// Zeile des Kopfs `question` im Text, ab 1.
     pub zeile: usize,
     /// Die Paare der Adresse, die die Frage stellen (Frage und Vorgabe der Suche).
     pub abfrage: Vec<(String, String)>,

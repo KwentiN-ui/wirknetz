@@ -154,7 +154,7 @@ fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
     .unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt Bezug: S = 80e3[N], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], \
+        "point Bezug: S = 80e3[N], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], \
          sig_zul = 250e6[Pa], b_min = 0.030[m], alpha = 0.1   # Stand der Messung"
     );
     let m = modell(&q);
@@ -175,7 +175,7 @@ fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
     q.setze_punktwerte("Bezug", &alle).unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt Bezug:   # Stand der Messung"
+        "point Bezug:   # Stand der Messung"
     );
     assert!(modell(&q).punkt("Bezug").unwrap().werte().is_empty());
     q.setze_punktwerte(
@@ -188,7 +188,7 @@ fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
     .unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt Bezug: S = 50e3[N]   # Stand der Messung"
+        "point Bezug: S = 50e3[N]   # Stand der Messung"
     );
     modell(&q);
 }
@@ -317,14 +317,14 @@ fn ablehnungen_aendern_nichts() {
 #[test]
 fn werte_in_teilen_ueber_pfade() {
     let text = "\
-baustein Feder
-    groesse c [N/m] \"Steifigkeit\"
-    auswahl Draht: rund, flach
-ende
-groesse F [N] \"Kraft\"
-teil f1: Feder
+component Feder
+    quantity c [N/m] \"Steifigkeit\"
+    choice Draht: rund, flach
+end
+quantity F [N] \"Kraft\"
+part f1: Feder
 block Kraft: F = f1.c*0.01[m]
-punkt P: F = 1[N]
+point P: F = 1[N]
 ";
     let mut q = Quelltext::lies(text);
     q.setze_punktwerte(
@@ -343,7 +343,7 @@ punkt P: F = 1[N]
     .unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt P: F = 1[N], f1.c = 2e3[N/m], f1.Draht = flach"
+        "point P: F = 1[N], f1.c = 2e3[N/m], f1.Draht = flach"
     );
     let m = modell(&q);
     assert_eq!(
@@ -415,7 +415,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     let neu = text.strip_prefix(MESSGERAET.as_str()).unwrap();
     assert_eq!(neu.lines().count(), 1, "{neu}");
     assert!(
-        neu.starts_with("punkt Analyse 50 kN: S = 5e4[N], L = 2e-1[m], c = 1e-2[m],"),
+        neu.starts_with("point Analyse 50 kN: S = 5e4[N], L = 2e-1[m], c = 1e-2[m],"),
         "{neu}"
     );
     assert_eq!(
@@ -443,7 +443,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     kran.fuege_entwurf_ein(None, &entwurf, None).unwrap();
     assert_eq!(
         kran.schreibe().strip_prefix(KRAN.as_str()).unwrap(),
-        "punkt Leicht: Q = 5e3[kg], Werkstoff = S460\n"
+        "point Leicht: Q = 5e3[kg], Werkstoff = S460\n"
     );
     let m = modell(&kran);
     let punkt = m.punkt("Leicht").unwrap();
@@ -480,7 +480,7 @@ fn entfernen_und_umbenennen_gehen_ueber_die_bestehenden_wege() {
             KRAN.lines()
                 .last()
                 .unwrap()
-                .replace("punkt Beispielkran:", "punkt Hallenkran:")
+                .replace("point Beispielkran:", "point Hallenkran:")
                 .as_str()
         )]
     );
@@ -491,16 +491,20 @@ fn entfernen_und_umbenennen_gehen_ueber_die_bestehenden_wege() {
 fn werte_setzen_an_der_grossen_kette_liest_kein_modell() {
     // 33 334 Ringe = 100 002 Blöcke, der Punkt am Ende nennt 300 Größen.
     let ringe = 33_334;
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
     }
     let werte: Vec<String> = (1..=300).map(|i| format!("x{i} = 1")).collect();
-    writeln!(text, "punkt Start: {}", werte.join(", ")).unwrap();
+    writeln!(text, "point Start: {}", werte.join(", ")).unwrap();
     let mut q = Quelltext::lies(&text);
     let namen: Vec<String> = (20_000..20_040).map(|i| format!("y{i}")).collect();
     let viele: Vec<Punktaenderung<'_>> = namen

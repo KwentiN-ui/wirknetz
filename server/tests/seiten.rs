@@ -218,12 +218,12 @@ async fn groessen_mit_vorzeichen() {
 
 #[tokio::test]
 async fn kette_mit_100_000_bloecken_bleibt_klein() {
-    let mut kette = String::from("groesse x0 [1]\n");
+    let mut kette = String::from("quantity x0 [1]\n");
     for i in 1..=33_334 {
         let p = i - 1;
         writeln!(
             kette,
-            "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]"
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
         )
         .unwrap();
         writeln!(kette, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
@@ -388,10 +388,10 @@ async fn faelle_mit_aktivem_fall_und_grenzabstand() {
     assert_eq!(status, StatusCode::OK);
     for teil in [
         "<h3>Fälle</h3>",
-        "bis 200",
+        "upto 200",
         "fF = 1.67",
-        "Wechsel zu „bis 100“ bei bw mal ",
-        "„bis 200“ endet bei bw mal ",
+        "Wechsel zu „upto 100“ bei bw mal ",
+        "„upto 200“ endet bei bw mal ",
         "linienlast &lt;= 200",
         "<table class=\"stufen\">",
     ] {
@@ -498,7 +498,7 @@ async fn bestes_als_vorschlag() {
 
 #[tokio::test]
 async fn hinweis_auf_den_letzten_guten_stand() {
-    let klein = "groesse a [m]\ngroesse b [m]\nblock B: b = 2*a\n";
+    let klein = "quantity a [m]\nquantity b [m]\nblock B: b = 2*a\n";
     let ordner = Ordner::aus_bestand(
         Bestand::aus_quellen([(ModellName::neu("klein"), Quelle::Text(klein.to_owned()))]),
         Box::new(KeineAblage),

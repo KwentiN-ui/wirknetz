@@ -10,11 +10,11 @@ use crate::kennung::{Blockkennung, GroesseName};
 /// Reihenfolge der Varianten ist die Ordnung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Wissensform {
-    /// Die Größen hängen zusammen, mehr ist nicht bekannt (`abhaengig`).
+    /// Die Größen hängen zusammen, mehr ist nicht bekannt (`depends`).
     Abhaengigkeit,
-    /// Bekannt ist, welche Größen gleich- und welche gegenläufig wirken (`waage`).
+    /// Bekannt ist, welche Größen gleich- und welche gegenläufig wirken (`balance`).
     Richtung,
-    /// Bekannt sind die Exponenten eines Potenzgesetzes um einen Bezug (`staerke`).
+    /// Bekannt sind die Exponenten eines Potenzgesetzes um einen Bezug (`scaling`).
     Staerke,
     /// Der volle Verlauf: Gleichung, Ungleichung, Fallblock oder Kennlinie.
     Verlauf,

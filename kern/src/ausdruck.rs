@@ -266,7 +266,7 @@ pub enum Ausdruck<E: Ebene = Modellebene> {
     Fkt(Funktion, Box<Ausdruck<E>>),
     /// `min(a, b)` oder `max(a, b)`.
     Extrem(Extrem, Box<Ausdruck<E>>, Box<Ausdruck<E>>),
-    /// Fallweise: `dann`, wenn `links <= rechts`, sonst `sonst`. Entsteht nur beim Ableiten
+    /// Fallweise: `dann`, wenn `links <= rechts`, sonst `else`. Entsteht nur beim Ableiten
     /// von `min`, `max` und `abs` und wird nicht gelesen.
     Zweig {
         /// Linke Seite des Vergleichs.
@@ -316,7 +316,7 @@ pub(crate) fn umgerechnet<E: Ebene>(innen: Ausdruck<E>, faktor: f64, versatz: f6
     }
 }
 
-/// `dann`, wenn `links <= rechts`, sonst `sonst`.
+/// `dann`, wenn `links <= rechts`, sonst `else`.
 fn zweig(links: Ausdruck, rechts: Ausdruck, dann: Ausdruck, sonst: Ausdruck) -> Ausdruck {
     Zweig {
         links: Box::new(links),
@@ -326,7 +326,7 @@ fn zweig(links: Ausdruck, rechts: Ausdruck, dann: Ausdruck, sonst: Ausdruck) -> 
     }
 }
 
-/// `true`, wenn `x` genau den Wert `ziel` hat. Gedacht für die Vereinfachung mit 0 und 1.
+/// `true`, wenn `x` genau den Wert `goal` hat. Gedacht für die Vereinfachung mit 0 und 1.
 #[expect(
     clippy::float_cmp,
     reason = "Vereinfachung nur bei exakt 0 oder 1, Rundung ist hier gewollt ausgeschlossen"
@@ -627,7 +627,7 @@ impl<E: Ebene> Ausdruck<E> {
         }
     }
 
-    /// Wie oft die Größe `groesse` im Ausdruck vorkommt.
+    /// Wie oft die Größe `quantity` im Ausdruck vorkommt.
     #[must_use]
     pub fn vorkommen(&self, groesse: GroesseId<E>) -> usize {
         match self {

@@ -1,14 +1,14 @@
 //! Bausteine: benannte Teilnetze, die als Teile verwendet werden.
 //!
 //! ```text
-//! baustein Stufe
-//! groesse T1 [N*m]
+//! component Stufe
+//! quantity T1 [N*m]
 //! block Verhaeltnis: u = z2/z1
-//! teil innen: Anderer (x = T1)
-//! ende
+//! part innen: Anderer (x = T1)
+//! end
 //!
-//! teil s1: Stufe (alpha = alpha)
-//! teil s2: Stufe (alpha = alpha, n = s1.n2)
+//! part s1: Stufe (alpha = alpha)
+//! part s2: Stufe (alpha = alpha, n = s1.n2)
 //! ```
 //! Der Leser löst Bausteine beim Lesen in das flache [`Modell`] auf. Jeder Baustein wird
 //! einmal gelesen und geprüft (auch ein nie verwendeter) und als Vorlage, selbst ein
@@ -27,7 +27,7 @@ use crate::bibliothek::Sicht;
 use crate::bild::{BILD, BildFehler, RohBild};
 use crate::frage::{FRAGE, FragenFehler, RohFrage};
 use crate::id::{AuswahlId, BausteinId, Bausteinebene, GroesseId, Kennung, TypVec};
-use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, normalform, roh};
+use crate::lesen::{Abbruch, An, LeseUrsache, Roh, Sammler, Zeile, name_und_rest, roh};
 use crate::modell::{
     Art, Baustein, Bereich, Groesse, Modell, ModellBauer, Vorlage, Wertart, Wertemenge,
     pruefe_groessenname,
@@ -55,22 +55,22 @@ pub enum BausteinFehler {
         /// Der Name.
         name: String,
     },
-    /// Ein Baustein endet nicht mit `ende`.
+    /// Ein Baustein endet nicht mit `end`.
     EndeFehlt {
         /// Der Baustein.
         baustein: String,
     },
-    /// `ende` steht außerhalb eines Bausteins.
+    /// `end` steht außerhalb eines Bausteins.
     EndeAllein,
-    /// In einem Baustein steht, was dort nicht erlaubt ist: `punkt`, `daten`,
-    /// `unschaerfe`, `zeile` oder ein weiterer `baustein`.
+    /// In einem Baustein steht, was dort nicht erlaubt ist: `point`, `data`,
+    /// `uncertainty`, `row` oder ein weiterer `component`.
     VerbotenImBaustein {
         /// Das Schlüsselwort.
         wort: String,
         /// Der Baustein.
         baustein: String,
     },
-    /// `anschluss` steht außerhalb eines Bausteins; dort heißt die Zeile `groesse`.
+    /// `port` steht außerhalb eines Bausteins; dort heißt die Zeile `quantity`.
     AnschlussAusserhalb,
     /// Ein Baustein enthält sich selbst mittelbar oder unmittelbar.
     BausteinKreis {
@@ -156,7 +156,7 @@ pub enum BausteinFehler {
         /// Der Name.
         name: String,
     },
-    /// Eine `teil`-Zeile ist nicht von der Form `name: Baustein (innen = außen, ...)`.
+    /// Eine `part`-Zeile ist nicht von der Form `name: Baustein (innen = außen, ...)`.
     TeilUnlesbar {
         /// Der gelesene Text.
         text: String,
@@ -200,16 +200,16 @@ impl fmt::Display for BausteinFehler {
                 write!(f, "Baustein \"{name}\" ist doppelt angelegt")
             }
             Self::EndeFehlt { baustein } => {
-                write!(f, "Baustein \"{baustein}\" endet nicht mit ende")
+                write!(f, "Baustein \"{baustein}\" endet nicht mit `end`")
             }
-            Self::EndeAllein => write!(f, "ende steht außerhalb eines Bausteins"),
+            Self::EndeAllein => write!(f, "`end` steht außerhalb eines Bausteins"),
             Self::VerbotenImBaustein { wort, baustein } => write!(
                 f,
-                "\"{wort}\" ist im Baustein \"{baustein}\" nicht erlaubt, dort stehen nur groesse, block und teil"
+                "\"{wort}\" ist im Baustein \"{baustein}\" nicht erlaubt, dort stehen nur `quantity`, `port`, `block` und `part`"
             ),
             Self::AnschlussAusserhalb => write!(
                 f,
-                "anschluss gibt es nur in einem Baustein; außerhalb heißt die Zeile groesse"
+                "`port` gibt es nur in einem Baustein; außerhalb heißt die Zeile `quantity`"
             ),
             Self::BausteinKreis { kreis } => {
                 write!(f, "Baustein enthält sich selbst: {}", kreis.join(" > "))
@@ -315,17 +315,17 @@ pub(crate) struct RohBaustein<'a> {
     pub(crate) name_stueck: &'a str,
     /// Datei des Bausteins.
     pub(crate) datei: Datei,
-    /// Zeile von `baustein`.
+    /// Zeile von `component`.
     pub(crate) zeile: usize,
-    /// Zeile von `ende` (fehlt sie, die letzte Zeile des Bausteins).
+    /// Zeile von `end` (fehlt sie, die letzte Zeile des Bausteins).
     pub(crate) ende: usize,
-    /// Die Zeilen zwischen `baustein` und `ende`.
+    /// Die Zeilen zwischen `component` und `end`.
     pub(crate) zeilen: Vec<Zeile<'a>>,
-    /// Sein Abschnitt `bild`.
+    /// Sein Abschnitt `layout`.
     pub(crate) bild: RohBild<'a>,
     /// Sein Abschnitt `symbol`.
     pub(crate) symbol: RohBild<'a>,
-    /// Der Baustein hat einen Fehler in seiner Gliederung (Kopf, `ende`, Verbotenes, Kreis)
+    /// Der Baustein hat einen Fehler in seiner Gliederung (Kopf, `end`, Verbotenes, Kreis)
     /// und wird nicht verwendet.
     pub(crate) kaputt: bool,
 }
@@ -336,20 +336,20 @@ pub(crate) struct Gliederung<'a> {
     pub(crate) bausteine: Vec<RohBaustein<'a>>,
     /// Zeilen außerhalb aller Bausteine.
     pub(crate) wurzel: Vec<Zeile<'a>>,
-    /// Der Abschnitt `bild` außerhalb aller Bausteine.
+    /// Der Abschnitt `layout` außerhalb aller Bausteine.
     pub(crate) bild: RohBild<'a>,
-    /// Die Abschnitte `frage` außerhalb aller Bausteine, in der Reihenfolge der Datei.
+    /// Die Abschnitte `question` außerhalb aller Bausteine, in der Reihenfolge der Datei.
     pub(crate) fragen: Vec<RohFrage<'a>>,
 }
 
-/// Was in einem Baustein nicht stehen darf (Schreibweise ohne Umlaut).
+/// Was in einem Baustein nicht stehen darf.
 pub(crate) const VERBOTEN_IM_BAUSTEIN: [&str; 6] =
-    ["baustein", "punkt", "daten", "unschaerfe", "zeile", "nutze"];
+    ["component", "point", "data", "uncertainty", "row", "use"];
 
-/// Die Abschnitte, die bis zu ihrem `ende` reichen.
+/// Die Abschnitte, die bis zu ihrem `end` reichen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Abschnittsart {
-    /// `bild`: die Lage der Elemente einer Ebene.
+    /// `layout`: die Lage der Elemente einer Ebene.
     Bild,
     /// `symbol`: das Symbol eines Bausteins.
     Symbol,
@@ -390,11 +390,11 @@ impl Abschnittsart {
 /// derselben Art und ein `symbol` außerhalb eines Bausteins zählen nicht) und seine Art.
 type Offen<'a> = (Zeile<'a>, bool, Abschnittsart);
 
-/// Nimmt eine Zeile, die zu einem Abschnitt `bild` oder `symbol` gehört: seine Kopfzeile,
-/// seine Zeilen und sein `ende`. `offen` ist der offene Abschnitt, `ziel` der Abschnitt
+/// Nimmt eine Zeile, die zu einem Abschnitt `layout` oder `symbol` gehört: seine Kopfzeile,
+/// seine Zeilen und sein `end`. `offen` ist der offene Abschnitt, `goal` der Abschnitt
 /// dieser Art an der Ebene (`None`: Die Ebene hat keinen solchen, das ist `symbol`
-/// außerhalb eines Bausteins). `false`, wenn die Zeile nicht dazugehört: Vor `baustein`
-/// endet ein Abschnitt ohne `ende` mit einem Fehler.
+/// außerhalb eines Bausteins). `false`, wenn die Zeile nicht dazugehört: Vor `component`
+/// endet ein Abschnitt ohne `end` mit einem Fehler.
 fn nimm_abschnittszeile<'a>(
     zeile: &Zeile<'a>,
     wort_normal: &str,
@@ -434,13 +434,13 @@ fn nimm_abschnittszeile<'a>(
         unerwartet(sammler)?;
         return Ok(true);
     };
-    if wort_normal == "baustein" {
+    if wort_normal == "component" {
         *offen = None;
         sammler.melde(roh(kopf.wort, art.ende_fehlt()))?;
         return Ok(false);
     }
     let ziel = ziel.filter(|_| zaehlt);
-    if wort_normal == "ende" {
+    if wort_normal == "end" {
         *offen = None;
         if let Some(ziel) = ziel {
             ziel.ende = zeile.nummer;
@@ -453,7 +453,7 @@ fn nimm_abschnittszeile<'a>(
     Ok(true)
 }
 
-/// Teilt die Zeilen in Bausteine und den Rest. Prüft `baustein` und `ende`, doppelte
+/// Teilt die Zeilen in Bausteine und den Rest. Prüft `component` und `end`, doppelte
 /// Bausteine und Verbotenes im Baustein. Ein Baustein mit Fehler wird als `kaputt`
 /// vermerkt, ein zweiter gleichen Namens fällt weg.
 #[expect(clippy::too_many_lines, reason = "ein Zweig je Zustand der Gliederung")]
@@ -475,14 +475,14 @@ pub(crate) fn gliedere<'a>(
     // Die offene Frage und ob sie zählt (in einem Baustein zählt sie nicht).
     let mut offene_frage: Option<(RohFrage<'a>, bool)> = None;
     for zeile in zeilen {
-        let wort_normal = normalform(zeile.wort);
+        let wort_normal = zeile.wort;
         // Eine Frage reicht bis zu ihrem `ende`; vor `baustein` und der nächsten `frage`
         // endet sie ohne `ende` mit einem Fehler.
         if let Some((mut frage, zaehlt)) = offene_frage.take() {
             if let Some((baustein, _)) = &mut offen {
                 baustein.ende = zeile.nummer;
             }
-            if matches!(wort_normal, "baustein" | FRAGE) {
+            if matches!(wort_normal, "component" | FRAGE) {
                 sammler.melde(roh(frage.kopf.wort, FragenFehler::EndeFehlt))?;
                 frage.kaputt = true;
                 if zaehlt {
@@ -490,7 +490,7 @@ pub(crate) fn gliedere<'a>(
                 }
             } else {
                 frage.ende = zeile.nummer;
-                if wort_normal == "ende" {
+                if wort_normal == "end" {
                     if !zeile.rest.is_empty() {
                         frage.kaputt = true;
                         sammler.melde(roh(
@@ -571,8 +571,8 @@ pub(crate) fn gliedere<'a>(
             }
         }
         match (wort_normal, offen.take()) {
-            ("ende", None) => sammler.melde(roh(zeile.wort, BausteinFehler::EndeAllein))?,
-            ("ende", Some((mut baustein, doppelt))) => {
+            ("end", None) => sammler.melde(roh(zeile.wort, BausteinFehler::EndeAllein))?,
+            ("end", Some((mut baustein, doppelt))) => {
                 baustein.ende = zeile.nummer;
                 if !zeile.rest.is_empty() {
                     baustein.kaputt = true;
@@ -587,7 +587,7 @@ pub(crate) fn gliedere<'a>(
                     gliederung.bausteine.push(baustein);
                 }
             }
-            ("baustein", None) => {
+            ("component", None) => {
                 let (name, name_stueck, mut kaputt) = match baustein_name(zeile) {
                     Ok((name, stueck)) => (name, stueck, false),
                     Err(fehler) => {
@@ -663,7 +663,7 @@ pub(crate) fn gliedere<'a>(
     Ok(gliederung)
 }
 
-/// Name nach `baustein`: ein gültiger Name ohne weiteren Text. Gibt ihn gefaltet und als
+/// Name nach `component`: ein gültiger Name ohne weiteren Text. Gibt ihn gefaltet und als
 /// Stück.
 fn baustein_name<'a>(zeile: &Zeile<'a>) -> Result<(String, &'a str), Roh<'a>> {
     let rest = zeile.rest;
@@ -684,7 +684,7 @@ fn baustein_name<'a>(zeile: &Zeile<'a>) -> Result<(String, &'a str), Roh<'a>> {
     Ok((gefaltet, name))
 }
 
-/// Kopf einer `teil`-Zeile: `name: Baustein (innen = außen, ...)`.
+/// Kopf einer `part`-Zeile: `name: Baustein (innen = außen, ...)`.
 pub(crate) struct TeilKopf<'a> {
     ganz: &'a str,
     pub(crate) name: &'a str,
@@ -722,7 +722,7 @@ impl<'a> TeilKopf<'a> {
     }
 }
 
-/// Liest den Kopf einer `teil`-Zeile, ohne Namen nachzuschlagen.
+/// Liest den Kopf einer `part`-Zeile, ohne Namen nachzuschlagen.
 pub(crate) fn lies_teil_kopf(rest: &str) -> Result<TeilKopf<'_>, Roh<'_>> {
     let (name, text) = name_und_rest(rest).an(rest)?;
     let unlesbar = |stueck| {
@@ -755,8 +755,8 @@ pub(crate) fn lies_teil_kopf(rest: &str) -> Result<TeilKopf<'_>, Roh<'_>> {
 }
 
 /// Prüft, dass kein Baustein sich selbst mittelbar oder unmittelbar enthält. Unbekannte
-/// Bausteine und unlesbare `teil`-Zeilen übergeht die Prüfung, sie meldet das Lesen. Jeder
-/// Kreis wird einmal gemeldet (an der `teil`-Zeile, die ihn schließt), seine Bausteine
+/// Bausteine und unlesbare `part`-Zeilen übergeht die Prüfung, sie meldet das Lesen. Jeder
+/// Kreis wird einmal gemeldet (an der `part`-Zeile, die ihn schließt), seine Bausteine
 /// werden `kaputt`.
 pub(crate) fn pruefe_kreise(
     bausteine: &mut [RohBaustein<'_>],
@@ -779,7 +779,7 @@ pub(crate) fn pruefe_kreise(
 }
 
 /// Ein Kreis unter den heilen Bausteinen: die Bausteine (der erste zuletzt noch einmal)
-/// und der Name des Bausteins in der `teil`-Zeile, die ihn schließt.
+/// und der Name des Bausteins in der `part`-Zeile, die ihn schließt.
 fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>], sicht: &Sicht) -> Option<(Vec<usize>, &'a str)> {
     let index: HashMap<&str, usize> = bausteine
         .iter()
@@ -796,7 +796,7 @@ fn finde_kreis<'a>(bausteine: &[RohBaustein<'a>], sicht: &Sicht) -> Option<(Vec<
             }
             b.zeilen
                 .iter()
-                .filter(|z| z.wort == "teil")
+                .filter(|z| z.wort == "part")
                 .filter_map(|z| {
                     let kopf = lies_teil_kopf(z.rest).ok()?;
                     let ziel = *index.get(gefaltet(kopf.baustein).as_ref())?;
@@ -904,7 +904,7 @@ impl Vorlagen {
         self.liste
     }
 
-    /// Vorlage für ein Teil in Zeile `zeile` der Datei `datei`. Ein Baustein derselben
+    /// Vorlage für ein Teil in Zeile `row` der Datei `datei`. Ein Baustein derselben
     /// Datei muss vorher stehen, einer aus einer anderen Datei muss in einer Datei stehen,
     /// die diese nutzt; ein fehlerhafter Baustein hat keine Vorlage und gilt als unbekannt.
     fn finde(&self, name: &str, datei: Datei, zeile: usize) -> Result<&Vorlage, BausteinFehler> {
@@ -924,7 +924,7 @@ impl Vorlagen {
     }
 }
 
-/// Liest eine `teil`-Zeile und setzt die Vorlage in `bauer` ein. `teile` sind die Namen
+/// Liest eine `part`-Zeile und setzt die Vorlage in `bauer` ein. `teile` sind die Namen
 /// der schon angelegten Teile dieses Sichtbereichs. Schlägt das Einsetzen fehl, nachdem das
 /// Teil angelegt ist, ist `verdorben` danach wahr.
 #[expect(
@@ -1209,8 +1209,8 @@ fn wertart_wort(wertart: Wertart) -> &'static str {
 /// Für Meldungen: eine Art als Wort der Datei.
 fn art_wort(art: Art) -> &'static str {
     match art {
-        Art::Waehlbar => "waehlbar",
-        Art::Abzudecken => "abzudecken",
-        Art::Unsicher => "unsicher",
+        Art::Waehlbar => "design",
+        Art::Abzudecken => "demand",
+        Art::Unsicher => "uncertain",
     }
 }

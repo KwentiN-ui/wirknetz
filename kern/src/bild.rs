@@ -1,19 +1,19 @@
 //! Die Lage der Elemente im Bild einer Ebene, wie sie im Text steht.
 //!
-//! Ein Abschnitt `bild … ende` je Ebene (in einem Baustein für dessen Ebene, außerhalb
+//! Ein Abschnitt `layout … ende` je Ebene (in einem Baustein für dessen Ebene, außerhalb
 //! jedes Bausteins für die oberste Ebene der Datei) nennt je Zeile ein Element und seinen
 //! Ort:
 //!
 //! ```text
-//! bild
-//!     groesse T:          40, 480
+//! layout
+//!     quantity T:          40, 480
 //!     block Umfangskraft: 200, 480
-//!     teil lager:         400, 300
-//! ende
+//!     part lager:         400, 300
+//! end
 //! ```
 //!
-//! Die Art ist `groesse`, `block` (jede Wissensform, auch Nachweis, Fallblock,
-//! Stufentabelle und Kennlinie), `teil`, `auswahl` oder `katalog` ([`Bildart`]); der Name
+//! Die Art ist `quantity`, `block` (jede Wissensform, auch Nachweis, Fallblock,
+//! Stufentabelle und Kennlinie), `part`, `choice` oder `catalog` ([`Bildart`]); der Name
 //! steht wie im Text, der Doppelpunkt beendet ihn; der Ort sind zwei ganze Zahlen und meint
 //! die Mitte des Elements ([`Bildort`]). Größe und Form eines Kastens und die Wege der Linien
 //! stehen nicht im Text.
@@ -27,7 +27,7 @@
 //! die Elemente ohne Ort). Ein Eintrag für ein Element, das es auf der Ebene nicht gibt,
 //! und ein zweiter Eintrag für dasselbe Element sind [`Hinweis`]e, keine Lesefehler: Die
 //! Datei bleibt speicherbar, das Modell rechnet. Eine Zeile, die sich nicht lesen lässt,
-//! ein zweiter Abschnitt auf derselben Ebene und ein Abschnitt ohne `ende` sind Lesefehler
+//! ein zweiter Abschnitt auf derselben Ebene und ein Abschnitt ohne `end` sind Lesefehler
 //! ([`BildFehler`]); sie lassen das Modell sonst unberührt.
 //!
 //! Geändert wird die Lage am [`crate::quelltext::Quelltext`]
@@ -39,27 +39,27 @@ use std::fmt;
 
 use crate::ausdruck::gefaltet;
 use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId};
-use crate::lesen::{Abbruch, LeseUrsache, Sammler, Zeile, normalform, roh};
+use crate::lesen::{Abbruch, LeseUrsache, Sammler, Zeile, roh};
 use crate::modell::Modell;
 use crate::quelltext::Elementart;
 use crate::textstelle::{Datei, Spanne, Stelle};
 
 /// Das Schlüsselwort, mit dem der Abschnitt beginnt.
-pub const BILD: &str = "bild";
+pub const BILD: &str = "layout";
 
-/// Art eines Eintrags im Abschnitt `bild`, nach seinem ersten Wort.
+/// Art eines Eintrags im Abschnitt `layout`, nach seinem ersten Wort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Bildart {
-    /// `groesse`.
+    /// `quantity`.
     Groesse,
     /// `block`: ein Block jeder Wissensform, auch ein Nachweis, ein Fallblock, eine
     /// Stufentabelle oder eine Kennlinie.
     Block,
-    /// `teil`.
+    /// `part`.
     Teil,
-    /// `auswahl`.
+    /// `choice`.
     Auswahl,
-    /// `katalog`.
+    /// `catalog`.
     Katalog,
 }
 
@@ -73,24 +73,22 @@ impl Bildart {
         Self::Katalog,
     ];
 
-    /// Das Schlüsselwort der Art (Schreibweise ohne Umlaut).
+    /// Das Schlüsselwort der Art.
     #[must_use]
     pub fn wort(self) -> &'static str {
         match self {
-            Self::Groesse => "groesse",
+            Self::Groesse => "quantity",
             Self::Block => "block",
-            Self::Teil => "teil",
-            Self::Auswahl => "auswahl",
-            Self::Katalog => "katalog",
+            Self::Teil => "part",
+            Self::Auswahl => "choice",
+            Self::Katalog => "catalog",
         }
     }
 
-    /// Die Art zu einem ersten Wort (beide Schreibweisen von `groesse`).
+    /// Die Art zu einem ersten Wort.
     #[must_use]
     pub fn von(wort: &str) -> Option<Self> {
-        Self::ALLE
-            .into_iter()
-            .find(|a| a.wort() == normalform(wort))
+        Self::ALLE.into_iter().find(|a| a.wort() == wort)
     }
 }
 
@@ -108,7 +106,7 @@ impl Bildart {
     }
 
     /// Die Art des Eintrags für ein Element des Quelltexts; `None` für Elemente, die nicht
-    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `nutze`).
+    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `use`).
     #[must_use]
     pub fn von_elementart(art: Elementart) -> Option<Self> {
         Self::ALLE.into_iter().find(|a| a.elementart() == art)
@@ -174,12 +172,12 @@ pub struct Lageeintrag<E: Ebene = Modellebene> {
     pub stelle: Stelle,
 }
 
-/// Wo der Abschnitt `bild` einer Ebene im Text steht.
+/// Wo der Abschnitt `layout` einer Ebene im Text steht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Abschnitt {
     /// Die Datei.
     pub datei: Datei,
-    /// Die Zeilen von `bild` bis `ende`.
+    /// Die Zeilen von `layout` bis `end`.
     pub zeilen: Spanne,
 }
 
@@ -254,18 +252,18 @@ impl<E: Ebene> Lage<E> {
     }
 }
 
-/// Lesefehler am Abschnitt `bild`.
+/// Lesefehler am Abschnitt `layout`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BildFehler {
-    /// Ein zweiter Abschnitt `bild` auf derselben Ebene.
+    /// Ein zweiter Abschnitt `layout` auf derselben Ebene.
     ZweiterAbschnitt,
-    /// Dem Abschnitt fehlt sein `ende`.
+    /// Dem Abschnitt fehlt sein `end`.
     EndeFehlt,
-    /// `bild :` am Zeilenanfang: gemeint ist ein Name, `bild` ist dort aber das
+    /// `layout :` am Zeilenanfang: gemeint ist ein Name, `layout` ist dort aber das
     /// Schlüsselwort des Abschnitts.
     AlsName,
-    /// Eine Zeile im Abschnitt beginnt nicht mit `groesse`, `block`, `teil`, `auswahl`
-    /// oder `katalog`.
+    /// Eine Zeile im Abschnitt beginnt nicht mit `quantity`, `block`, `part`, `choice`
+    /// oder `catalog`.
     UnbekannteArt {
         /// Das erste Wort der Zeile.
         wort: String,
@@ -281,9 +279,9 @@ impl fmt::Display for BildFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZweiterAbschnitt => {
-                write!(f, "die Ebene hat schon einen Abschnitt `bild`")
+                write!(f, "die Ebene hat schon einen Abschnitt `layout`")
             }
-            Self::EndeFehlt => write!(f, "dem Abschnitt `bild` fehlt `ende`"),
+            Self::EndeFehlt => write!(f, "dem Abschnitt `layout` fehlt `end`"),
             Self::AlsName => write!(
                 f,
                 "`bild` ist ein Schlüsselwort und beginnt den Abschnitt der Lage; als Name \
@@ -291,7 +289,7 @@ impl fmt::Display for BildFehler {
             ),
             Self::UnbekannteArt { wort } => write!(
                 f,
-                "\"{wort}\" ist keine Art im Abschnitt `bild` (groesse, block, teil, auswahl, katalog)"
+                "\"{wort}\" ist keine Art im Abschnitt `layout` (quantity, block, part, choice, catalog)"
             ),
             Self::OrtUnlesbar { text } => write!(
                 f,
@@ -312,14 +310,14 @@ impl From<BildFehler> for LeseUrsache {
 /// Warum ein Hinweis steht.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Hinweisursache {
-    /// Ein Eintrag im Abschnitt `bild` nennt ein Element, das es auf der Ebene nicht gibt.
+    /// Ein Eintrag im Abschnitt `layout` nennt ein Element, das es auf der Ebene nicht gibt.
     BildOhneElement {
         /// Art des Eintrags.
         art: Bildart,
         /// Der Name, wie er dasteht.
         name: String,
     },
-    /// Ein zweiter Eintrag im Abschnitt `bild` für dasselbe Element; der erste gilt.
+    /// Ein zweiter Eintrag im Abschnitt `layout` für dasselbe Element; der erste gilt.
     BildDoppelt {
         /// Art des Eintrags.
         art: Bildart,
@@ -339,7 +337,7 @@ pub enum Hinweisursache {
         /// Die Größe im Baustein, die kein Anschluss ist.
         groesse: String,
     },
-    /// Eine Zeile `anschluss` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
+    /// Eine Zeile `port` im Abschnitt `symbol` nennt eine Größe, die kein Anschluss
     /// des Bausteins ist (oder die es nicht gibt).
     SymbolOhneAnschluss {
         /// Der Name, wie er dasteht.
@@ -399,7 +397,7 @@ pub enum Hinweisursache {
         baustein: Option<String>,
     },
     /// Genau ein Block nennt die Größe, und sie ist weder Anschluss noch einem Teil
-    /// übergeben noch hat sie eine Art (`waehlbar`, `abzudecken`, `unsicher`): Sie hat
+    /// übergeben noch hat sie eine Art (`design`, `demand`, `uncertain`): Sie hat
     /// keine Gegenwirkung. Das ist oft richtig (ein Eingang wie die Last, ein Ergebnis wie
     /// die Masse) und darum ein leiser Hinweis, den die Oberfläche getrennt und
     /// zurückhaltend zeigt. Die Stelle ist der Name der Größe.
@@ -532,14 +530,14 @@ impl fmt::Display for Hinweis {
     }
 }
 
-/// Der Abschnitt `bild` einer Ebene, wie er in der Datei steht, noch ungelesen.
+/// Der Abschnitt `layout` einer Ebene, wie er in der Datei steht, noch ungelesen.
 #[derive(Debug, Default)]
 pub(crate) struct RohBild<'a> {
-    /// Die Zeile `bild`.
+    /// Die Zeile `layout`.
     pub(crate) kopf: Option<Zeile<'a>>,
-    /// Die Zeilen zwischen `bild` und `ende`.
+    /// Die Zeilen zwischen `layout` und `end`.
     pub(crate) zeilen: Vec<Zeile<'a>>,
-    /// Zeile von `ende` (fehlt sie, die letzte Zeile des Abschnitts).
+    /// Zeile von `end` (fehlt sie, die letzte Zeile des Abschnitts).
     pub(crate) ende: usize,
 }
 

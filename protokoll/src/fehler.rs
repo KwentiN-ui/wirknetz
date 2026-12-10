@@ -168,7 +168,7 @@ pub enum FrageFehler {
         block: Blockkennung,
         /// Werte der Größen des Blocks an der Stelle.
         werte: Liste<Belegt>,
-        /// Der Block hat keinen Fall `sonst`.
+        /// Der Block hat keinen Fall `else`.
         ohne_sonst: bool,
     },
     /// Eine Größe liegt außerhalb einer Kennlinie, die nicht fortgesetzt wird.
@@ -392,7 +392,7 @@ impl fmt::Display for FrageFehler {
                 }
                 if *ohne_sonst {
                     f.write_str(t!(
-                        ". Der Block hat keinen Fall „sonst“, der die übrigen Werte abdeckt.",
+                        ". Der Block hat keinen Fall „else“, der die übrigen Werte abdeckt.",
                         ". The block has no case “else” covering the remaining values."
                     ))
                 } else {

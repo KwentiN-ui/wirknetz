@@ -2,24 +2,24 @@
 # Annahmen: Rollen reibungsfrei, Seil biegeweich, Rücken als Rechteckbalken b x h
 # in Dreipunktbiegung, Dehnmessstreifen in der Randfaser in Balkenmitte.
 
-groesse S      [N]       abzudecken             "Seilkraft"
-groesse L      [m]       waehlbar               "Stützweite der äußeren Rollen"
-groesse c      [m]       waehlbar               "Zustellung der mittleren Rolle"
-groesse b      [m]       waehlbar               "Breite des Rückens"
-groesse h      [m]       waehlbar               "Höhe des Rückens"
-groesse E      [Pa]      unsicher 200e9..215e9  "Elastizitätsmodul des Rückens"
-groesse rho    [kg/m^3]                         "Dichte des Rückens"
-groesse W      [m^3]                            "Widerstandsmoment"
-groesse I      [m^4]                            "Flächenmoment"
-groesse alpha  [1]       0.001..1.5             "Seilwinkel an der mittleren Rolle"
-groesse d      [m]       1e-6..0.1              "Auslenkung des Seils"
-groesse P      [N]                              "Querkraft auf den Rücken"
-groesse w      [m]       1e-6..0.1              "Durchbiegung des Rückens"
-groesse eps    [1]                              "Dehnung am Dehnmessstreifen"
-groesse k      [N/m]                            "Steifigkeit des Rückens"
-groesse g      [1]       1e-4..100              "Ringverstärkung (Hilfsgröße)"
-groesse N      [1]       1e-4..1                "Nichtlinearität der Kennlinie"
-groesse m      [kg]                             "Masse des Rückens"
+quantity S      [N]       demand                  "Seilkraft"
+quantity L      [m]       design                  "Stützweite der äußeren Rollen"
+quantity c      [m]       design                  "Zustellung der mittleren Rolle"
+quantity b      [m]       design                  "Breite des Rückens"
+quantity h      [m]       design                  "Höhe des Rückens"
+quantity E      [Pa]      uncertain 200e9..215e9  "Elastizitätsmodul des Rückens"
+quantity rho    [kg/m^3]                          "Dichte des Rückens"
+quantity W      [m^3]                             "Widerstandsmoment"
+quantity I      [m^4]                             "Flächenmoment"
+quantity alpha  [1]       0.001..1.5              "Seilwinkel an der mittleren Rolle"
+quantity d      [m]       1e-6..0.1               "Auslenkung des Seils"
+quantity P      [N]                               "Querkraft auf den Rücken"
+quantity w      [m]       1e-6..0.1               "Durchbiegung des Rückens"
+quantity eps    [1]                               "Dehnung am Dehnmessstreifen"
+quantity k      [N/m]                             "Steifigkeit des Rückens"
+quantity g      [1]       1e-4..100               "Ringverstärkung (Hilfsgröße)"
+quantity N      [1]       1e-4..1                 "Nichtlinearität der Kennlinie"
+quantity m      [kg]                              "Masse des Rückens"
 
 block Widerstandsmoment:    W = b*h^2/6
 block Flaechenmoment:       I = b*h^3/12
@@ -33,42 +33,42 @@ block Ringverstaerkung:     g = 4*S/(L*k)
 block Nichtlinearitaet:     N = g/(1 + g)
 block Masse Ruecken:        m = rho*b*h*L
 
-groesse sig_zul  [Pa]  unsicher 230e6..260e6  "Zulässige Spannung"
-groesse b_min    [m]                          "Mindestbreite des Rückens"
+quantity sig_zul  [Pa]  uncertain 230e6..260e6  "Zulässige Spannung"
+quantity b_min    [m]                           "Mindestbreite des Rückens"
 
 block Spannungsnachweis: eps*E <= sig_zul
 block Mindestbreite:     b_min <= b
 
-punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], sig_zul = 250e6[Pa], b_min = 0.030[m]
+point Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], sig_zul = 250e6[Pa], b_min = 0.030[m]
 
 # Gespeicherte Fragen: nachrechnen, auslegen und im Betrieb rückwärts rechnen.
-frage Analyse "Dehnung, Nichtlinearität und Masse des Geräts nachrechnen"
-    bekannt S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa]
-    bekannt rho = 7850[kg/m^3]
-    gesucht eps, N, m
-    start   Bezug
-ende
+question Analyse "Dehnung, Nichtlinearität und Masse des Geräts nachrechnen"
+    known S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa]
+    known rho = 7850[kg/m^3]
+    find  eps, N, m
+    start Bezug
+end
 
-frage Auslegung "Rücken für Seilkraft, Dehnung und Nichtlinearität auslegen"
-    bekannt   S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], eps = 1e-3, N = 0.05
-    bekannt   sig_zul = 250e6[Pa], b_min = 0.030[m]
-    gesucht   b, h, m
-    nachweise Spannungsnachweis, Mindestbreite
-    start     Bezug
-ende
+question Auslegung "Rücken für Seilkraft, Dehnung und Nichtlinearität auslegen"
+    known  S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], eps = 1e-3, N = 0.05
+    known  sig_zul = 250e6[Pa], b_min = 0.030[m]
+    find   b, h, m
+    checks Spannungsnachweis, Mindestbreite
+    start  Bezug
+end
 
-frage Betrieb "Seilkraft aus der gemessenen Dehnung"
-    bekannt L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], eps = 0.8e-3
-    gesucht S
-    start   Bezug
-ende
+question Betrieb "Seilkraft aus der gemessenen Dehnung"
+    known L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], eps = 0.8e-3
+    find  S
+    start Bezug
+end
 
 # Unschärfe: E-Modul und zulässige Spannung streuen. Das Band der Anzeige eps folgt dem
 # E-Modul; der Spannungsnachweis hält am Wert, aber nicht im ganzen Band.
-frage Toleranz "Anzeige und Spannungsnachweis mit streuendem Werkstoff"
-    bekannt   S = 56e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa]
-    bekannt   sig_zul = 250e6[Pa]
-    gesucht   eps
-    nachweise Spannungsnachweis
-    start     Bezug
-ende
+question Toleranz "Anzeige und Spannungsnachweis mit streuendem Werkstoff"
+    known  S = 56e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa]
+    known  sig_zul = 250e6[Pa]
+    find   eps
+    checks Spannungsnachweis
+    start  Bezug
+end

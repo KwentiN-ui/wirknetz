@@ -102,21 +102,21 @@ fn einer(groesse: &str, block: &str, baustein: Option<&str>) -> Hinweisursache {
 #[test]
 fn groesse_ohne_verwendung_und_in_einem_block() {
     let text = "\
-groesse F [N] abzudecken
-groesse A [m^2]
-groesse sig [Pa]
-groesse sig_zul [Pa] unsicher
-groesse lose [1]
-groesse nur_punkt [1]
-groesse nur_nachweis [1]
+quantity F [N] demand
+quantity A [m^2]
+quantity sig [Pa]
+quantity sig_zul [Pa] uncertain
+quantity lose [1]
+quantity nur_punkt [1]
+quantity nur_nachweis [1]
 block Spannung: sig = F/A
 block Nachweis: sig <= sig_zul
 block Grenze: nur_nachweis <= 1
-punkt P: nur_punkt = 1, F = 1[N]
-frage Q
-    bekannt lose = 1
-    gesucht sig
-ende
+point P: nur_punkt = 1, F = 1[N]
+question Q
+    known lose = 1
+    find sig
+end
 ";
     assert_eq!(
         hinweise(text, &BTreeMap::new()),
@@ -135,22 +135,22 @@ ende
 #[test]
 fn bausteine_anschluesse_und_uebergaben() {
     let text = "\
-baustein Feder
-    anschluss F [N]
-    anschluss s [m]
-    anschluss frei [1]
-    groesse c [N/m]
-    groesse innen [1]
+component Feder
+    port F [N]
+    port s [m]
+    port frei [1]
+    quantity c [N/m]
+    quantity innen [1]
     block Gesetz: F = c*s
-ende
-baustein Unbenutzt
-    anschluss x [1]
-    groesse y [1]
+end
+component Unbenutzt
+    port x [1]
+    quantity y [1]
     block B: y = 2*x
-ende
-groesse Last [N]
-groesse weg [m]
-teil f1: Feder (F = Last)
+end
+quantity Last [N]
+quantity weg [m]
+part f1: Feder (F = Last)
 block Weg: weg = 2*f1.s
 ";
     assert_eq!(
@@ -177,13 +177,13 @@ block Weg: weg = 2*f1.s
 #[test]
 fn bibliothek_bekommt_keinen_hinweis_auf_unbenutzte_bausteine() {
     let bibliothek = "\
-baustein Feder
-    anschluss F [N]
-    anschluss s [m]
-    groesse c [N/m] waehlbar
-    groesse vergessen [1]
+component Feder
+    port F [N]
+    port s [m]
+    quantity c [N/m] design
+    quantity vergessen [1]
     block Gesetz: F = c*s
-ende
+end
 ";
     // Die Datei trägt nur Bausteine: kein Hinweis auf den Baustein, wohl auf die Größe.
     assert_eq!(
@@ -194,7 +194,7 @@ ende
     let quelle: BTreeMap<String, String> = [("federn.wn".to_owned(), bibliothek.to_owned())]
         .into_iter()
         .collect();
-    let text = "nutze \"federn.wn\"\ngroesse Last [N] abzudecken\nteil f1: Feder (F = Last)\n";
+    let text = "use \"federn.wn\"\nquantity Last [N] demand\npart f1: Feder (F = Last)\n";
     assert_eq!(hinweise(text, &quelle), []);
 }
 

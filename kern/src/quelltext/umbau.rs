@@ -28,7 +28,7 @@ use crate::ausdruck::gefaltet;
 use crate::bibliothek::{ordner_von, relativ};
 use crate::bild::{Bildart, Bildort, Hinweis, Hinweisursache};
 use crate::formatieren::EINRUECKUNG;
-use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
 use crate::modell::{Bereich, Groesse, groesse_text};
 use crate::textstelle::{Datei, Stelle};
 use crate::verzeichnis::{Info, Verzeichnis, Vorkommen};
@@ -87,7 +87,7 @@ pub struct Aufgeloest {
 pub struct Bereichsverlust {
     /// Name der Größe im Baustein.
     pub innen: String,
-    /// Was ihr übergeben war, wie es in der Zeile `teil` steht.
+    /// Was ihr übergeben war, wie es in der Zeile `part` steht.
     pub aussen: String,
     /// Der Bereich im Baustein, der nicht mehr gilt.
     pub bereich_innen: Bereich,
@@ -321,7 +321,7 @@ fn mit_wort(zeile: &str, wort: &str) -> String {
     format!("{wort}{}", inhalt.get(altes.len()..).unwrap_or_default())
 }
 
-/// Die Zeile einer Größe ohne ihre Art (`waehlbar`, `abzudecken`, `unsicher`). In einer
+/// Die Zeile einer Größe ohne ihre Art (`design`, `demand`, `uncertain`). In einer
 /// Zeile mit Spalten bleibt die Spalte leer stehen, sonst fällt das Wort mit einem
 /// Leerzeichen weg.
 fn ohne_art(zeile: &str) -> String {
@@ -337,9 +337,7 @@ fn ohne_art(zeile: &str) -> String {
             continue;
         }
         if let Some(von) = anfang.take()
-            && kopf
-                .get(von..i)
-                .is_some_and(|w| ARTEN.contains(&normalform(w)))
+            && kopf.get(von..i).is_some_and(|w| ARTEN.contains(&w))
         {
             wort = Some((von, i));
             break;
@@ -363,8 +361,8 @@ fn ohne_art(zeile: &str) -> String {
     }
 }
 
-/// Die Wörter für die Art einer Größe (Schreibweise ohne Umlaut).
-const ARTEN: [&str; 3] = ["waehlbar", "abzudecken", "unsicher"];
+/// Die Wörter für die Art einer Größe.
+const ARTEN: [&str; 3] = ["design", "demand", "uncertain"];
 
 /// Der erste Name aus `wunsch`, `wunsch2`, …, den `vergeben` (gefaltet) nicht enthält.
 fn frei(wunsch: &str, vergeben: &HashSet<String>) -> String {
@@ -422,7 +420,7 @@ impl<'q> Lage<'q> {
         self.q.stuecke.get(stueck).and_then(Stueck::schluessel)
     }
 
-    /// Ob das Stück ein Element der Ebene ist (auch ihr Abschnitt `bild`, auf der
+    /// Ob das Stück ein Element der Ebene ist (auch ihr Abschnitt `layout`, auf der
     /// obersten Ebene auch Punkte und Datenreihen).
     fn auf_ebene(&self, stueck: usize) -> bool {
         self.schluessel(stueck).is_some_and(|k| {
@@ -526,7 +524,7 @@ impl<'q> Lage<'q> {
         von..stueck
     }
 
-    /// Prüft den neuen Stand: Ein Lesefehler auf der Ebene oder in `baustein` (gefaltet),
+    /// Prüft den neuen Stand: Ein Lesefehler auf der Ebene oder in `component` (gefaltet),
     /// den es vorher nicht gab, verhindert den Umbau.
     fn pruefe(&self, neu: &Quelltext, baustein: Option<&str>) -> Vec<Umbauhindernis> {
         let mut erste = Vec::with_capacity(neu.stuecke.len());
@@ -573,7 +571,7 @@ impl<'q> Lage<'q> {
     }
 }
 
-/// Die Größe, die `pfad` (`x` oder `s1.x`) im Sichtbereich `bereich` nennt, aus ihrer
+/// Die Größe, die `pfad` (`x` oder `s1.x`) im Sichtbereich `range` nennt, aus ihrer
 /// Zeile gelesen; `None`, wenn der Pfad nichts nennt oder die Zeile nicht lesbar ist.
 fn groesse_am_pfad(v: &Verzeichnis, bereich: usize, pfad: &str) -> Option<Groesse> {
     let mut bereich = bereich;
@@ -604,7 +602,7 @@ fn groesse_am_pfad(v: &Verzeichnis, bereich: usize, pfad: &str) -> Option<Groess
     None
 }
 
-/// Richtet den Abschnitt `bild` der Ebene `ebene` (gefaltet) in Spalten aus, wie der
+/// Richtet den Abschnitt `layout` der Ebene `ebene` (gefaltet) in Spalten aus, wie der
 /// Formatierer ihn schreibt. Liest nur den Abschnitt.
 fn richte_bild_aus(neu: &mut Quelltext, ebene: Option<&str>) {
     let Some(platz) = neu.bildplatz(ebene) else {
@@ -658,11 +656,11 @@ impl Quelltext {
     ///   diese Punkte nennen sie danach über den Pfad `teil.name`.
     /// - Eine Größe der Menge, die außerhalb sonst gebraucht wird (Formel, Nachweis, Fälle,
     ///   Übergabe an ein Teil, Datenreihe, …), bleibt als Größe der Ebene stehen, wo sie
-    ///   ist; im Baustein steht sie gleichnamig als `anschluss` und wird übergeben. Ein
+    ///   ist; im Baustein steht sie gleichnamig als `port` und wird übergeben. Ein
     ///   Anschluss des neuen Bausteins trägt keine Art: Sie bleibt an der Größe außen und
     ///   kommt von dort.
     /// - Eine Größe außerhalb der Menge, die etwas in der Menge nennt, bekommt im Baustein
-    ///   ebenso einen gleichnamigen `anschluss` und wird übergeben. Für Auswahlen gilt
+    ///   ebenso einen gleichnamigen `port` und wird übergeben. Für Auswahlen gilt
     ///   dasselbe (als Kopie ihrer Zeile).
     /// - Nennt etwas in der Menge eine Größe eines Teils außerhalb (`s2.n`), entsteht im
     ///   Baustein ein Anschluss `s2_n`, dem der Pfad übergeben wird.
@@ -676,7 +674,7 @@ impl Quelltext {
     ///   (aber hinter den Bausteinen, die Teile der Menge verwenden), für eine Ebene in einem
     ///   Baustein vor diesem. Das Teil steht hinter der letzten Teilzeile der Ebene, ohne eine hinter
     ///   ihrer letzten Größe oder Auswahl.
-    /// - Die Lagezeilen der Menge wandern in den Abschnitt `bild` des Bausteins, die Orte
+    /// - Die Lagezeilen der Menge wandern in den Abschnitt `layout` des Bausteins, die Orte
     ///   bleiben; das Teil bekommt die Mitte der Menge.
     /// - Ein Katalog, der über die Grenze hinweg gebraucht würde, ist ein Hindernis: Eine
     ///   Kopie verdoppelte seine Gleichungen.
@@ -729,7 +727,7 @@ impl Quelltext {
         for platz in &gewaehlt {
             if self.stuecke.get(*platz).is_some_and(|s| {
                 s.schluessel().is_some_and(|k| k.art == Elementart::Groesse)
-                    && erstes_wort(s.text.trim_start()).0 == "anschluss"
+                    && erstes_wort(s.text.trim_start()).0 == "port"
             }) {
                 anschluss.insert(*platz);
                 bleibt.insert(*platz);
@@ -930,7 +928,7 @@ impl Quelltext {
             let text = stueck.text.trim_end_matches(['\n', '\r']);
             let zeile = match k.art {
                 // Die Art bleibt an der Größe der Ebene: Sie kommt von außen.
-                Elementart::Groesse => ohne_art(&mit_wort(text, "anschluss")),
+                Elementart::Groesse => ohne_art(&mit_wort(text, "port")),
                 _ => text.trim_start().to_owned(),
             };
             let eintrag = v
@@ -1036,7 +1034,7 @@ impl Quelltext {
             .collect();
         let mut bild = String::new();
         if !lagezeilen.is_empty() {
-            let _ = write!(bild, "{EINRUECKUNG}bild{zeilenende}");
+            let _ = write!(bild, "{EINRUECKUNG}layout{zeilenende}");
             for (art, element, ort) in &lagezeilen {
                 // Wie der Name dasteht: beim Gewanderten oder bei den Anschlüssen.
                 let geschrieben = gewandert
@@ -1055,7 +1053,7 @@ impl Quelltext {
                     "{EINRUECKUNG}{EINRUECKUNG}{art} {geschrieben}: {ort}{zeilenende}"
                 );
             }
-            let _ = write!(bild, "{EINRUECKUNG}ende{zeilenende}");
+            let _ = write!(bild, "{EINRUECKUNG}end{zeilenende}");
         }
         if !uebergaben.is_empty() && !in_teile.is_empty() {
             return Err(Umbaufehler::Verhindert(
@@ -1066,7 +1064,7 @@ impl Quelltext {
             ));
         }
         let block = format!(
-            "baustein {baustein}{zeilenende}{kopfzeilen}{rumpf}{bild}ende{zeilenende}{zeilenende}"
+            "component {baustein}{zeilenende}{kopfzeilen}{rumpf}{bild}end{zeilenende}{zeilenende}"
         );
         let paare: Vec<String> = uebergaben
             .iter()
@@ -1078,7 +1076,7 @@ impl Quelltext {
             format!(" ({})", paare.join(", "))
         };
         let einzug = if name.is_some() { EINRUECKUNG } else { "" };
-        let teilzeile = format!("{einzug}teil {teil}: {baustein}{klammer}{zeilenende}");
+        let teilzeile = format!("{einzug}part {teil}: {baustein}{klammer}{zeilenende}");
 
         // Wohin der Baustein kommt: vor die Ebene, aber hinter die Bausteine dieser Datei,
         // die Teile der Menge verwenden.
@@ -1251,7 +1249,7 @@ impl Quelltext {
         wunsch.to_owned()
     }
 
-    /// Löst das Teil `teil` der Ebene `ebene` auf: Der Inhalt seines Bausteins tritt an
+    /// Löst das Teil `part` der Ebene `ebene` auf: Der Inhalt seines Bausteins tritt an
     /// seine Stelle. Der Quelltext selbst bleibt unverändert; das Ergebnis trägt den neuen
     /// Stand und den Bericht.
     ///
@@ -1260,10 +1258,10 @@ impl Quelltext {
     /// ist, sonst bleibt er. Eine übergebene Größe fällt weg, an ihrer Stelle steht überall,
     /// was übergeben war; ihr Bereich und ihre Wertemenge gelten danach nicht mehr, wenn die
     /// Größe außen keine eigenen hat. Anschlüsse werden Größen. Verweise von außen
-    /// (`s2.d1`) nennen den neuen Namen. Die Lage des Inhalts kommt in den Abschnitt `bild`
+    /// (`s2.d1`) nennen den neuen Namen. Die Lage des Inhalts kommt in den Abschnitt `layout`
     /// der Ebene, um die Mitte des Teils. Ein Baustein aus einer genutzten Datei wird als
     /// Kopie aufgelöst, seine Datei bleibt unberührt; verwendet er Bausteine aus Dateien, die
-    /// diese Datei nicht nutzt, kommen deren `nutze`-Zeilen dazu.
+    /// diese Datei nicht nutzt, kommen deren `use`-Zeilen dazu.
     ///
     /// # Errors
     /// [`Umbaufehler::Befehl`] für die Ebene und das Teil
@@ -1492,10 +1490,11 @@ impl Quelltext {
             if stueck
                 .schluessel()
                 .is_some_and(|k| k.art == Elementart::Groesse)
-                && erstes_wort(text.trim_start()).0 == "anschluss"
+                && erstes_wort(text.trim_start()).0 == "port"
             {
                 let einzug = text.len() - text.trim_start().len();
-                text.replace_range(einzug..einzug + "anschluss".len(), "groesse");
+                let laenge = erstes_wort(text.trim_start()).0.len();
+                text.replace_range(einzug..einzug + laenge, "quantity");
             }
             if !text.ends_with('\n') {
                 text.push_str(if stueck.text.contains("\r\n") {

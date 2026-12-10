@@ -165,7 +165,7 @@ impl Gueltigkeit {
         }
     }
 
-    /// [`Gueltigkeit::und`] für zwei Gültigkeiten ohne Wahl.
+    /// [`Gueltigkeit::and`] für zwei Gültigkeiten ohne Wahl.
     fn und_ohne_wahl(self, andere: Self) -> Self {
         let teile = |g: Self| match g {
             // `FuerDieWahl` kommt nicht vor: `und` nimmt die Wahlen vorher heraus.
@@ -224,7 +224,7 @@ pub enum Schritt {
         groesse: GroesseId,
         /// Der Block.
         block: Blockkennung,
-        /// `groesse = ausdruck`.
+        /// `quantity = ausdruck`.
         ausdruck: Ausdruck,
         /// Ob die Formel allgemein gilt oder nur auf dem Ast des Orts.
         gueltigkeit: Gueltigkeit,
@@ -408,11 +408,11 @@ impl Rechengang {
             .and_then(|i| self.schritte.get(*i))
     }
 
-    /// Die Schritte, von denen `ziel` abhängt, in Lösereihenfolge, und die bekannten Größen,
+    /// Die Schritte, von denen `goal` abhängt, in Lösereihenfolge, und die bekannten Größen,
     /// die darin vorkommen. Strukturell: dieselben bekannten Größen, auf die die Lösung
-    /// eine Wirkung für `ziel` bestimmt. Einzige Ausnahme: Ist die Wirkung eines früheren
+    /// eine Wirkung für `goal` bestimmt. Einzige Ausnahme: Ist die Wirkung eines früheren
     /// Teils am Ort genau null (etwa `y = x^2` bei `x = 0`), übergeht die Lösung dessen
-    /// bekannte Größen, der Weg nennt sie. `None`, wenn `ziel` keine Unbekannte der Frage ist.
+    /// bekannte Größen, der Weg nennt sie. `None`, wenn `goal` keine Unbekannte der Frage ist.
     #[must_use]
     pub fn fuer(&self, ziel: GroesseId) -> Option<Weg<'_>> {
         let (indizes, bekannt) = self.weg(ziel)?;
@@ -423,7 +423,7 @@ impl Rechengang {
         Some(Weg { schritte, bekannt })
     }
 
-    /// Schrittnummern des Wegs zu `ziel`, aufsteigend, und seine bekannten Größen.
+    /// Schrittnummern des Wegs zu `goal`, aufsteigend, und seine bekannten Größen.
     fn weg(&self, ziel: GroesseId) -> Option<(Vec<usize>, Vec<GroesseId>)> {
         let start = *self.schritt_von.get(&ziel)?;
         let mut besucht = vec![false; self.schritte.len()];
@@ -455,7 +455,7 @@ impl Rechengang {
         Some((indizes, bekannt.into_iter().collect()))
     }
 
-    /// Die eingesetzte Formel von `ziel`. `None`, wenn `ziel` keine Unbekannte der Frage
+    /// Die eingesetzte Formel von `goal`. `None`, wenn `goal` keine Unbekannte der Frage
     /// ist. Die Knotenzahl wird ohne Aufbau des Baums bestimmt; der Aufwand ist linear in der
     /// Länge des Wegs.
     #[must_use]
@@ -520,7 +520,7 @@ impl Rechengang {
         })
     }
 
-    /// Der Rechengang als Text, eine Zeile je Schritt: `groesse = ausdruck` oder ein Satz
+    /// Der Rechengang als Text, eine Zeile je Schritt: `quantity = ausdruck` oder ein Satz
     /// mit Block und Grund. Für Tests und Fehlersuche; Texte für Menschen sind Sache der
     /// Oberfläche.
     #[must_use]
@@ -668,7 +668,7 @@ fn gueltigkeit_text(gueltigkeit: &Gueltigkeit, frage: &GepruefteFrage<'_>) -> St
     }
 }
 
-/// Knoten eines Ausdrucks, eine Größe mit dem Gewicht `je`, gesättigt.
+/// Knoten eines Ausdrucks, eine Größe mit dem Gewicht `per`, gesättigt.
 fn gewichtet(ausdruck: &Ausdruck, je: &impl Fn(GroesseId) -> u64) -> u64 {
     match ausdruck {
         Ausdruck::Zahl(_) | Ausdruck::Pi | Ausdruck::ZahlMitEinheit { .. } => 1,
@@ -1101,7 +1101,7 @@ pub struct Naeherung {
 }
 
 impl Naeherung {
-    /// Näherung von `ziel` am Ort. `None`, wenn `ziel` kein Ziel der Frage ist.
+    /// Näherung von `goal` am Ort. `None`, wenn `goal` kein Ziel der Frage ist.
     #[must_use]
     pub fn aus(loesung: &Loesung<'_, '_>, ziel: GroesseId) -> Option<Self> {
         let z0 = loesung.wert(ziel)?;

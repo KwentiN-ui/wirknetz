@@ -74,7 +74,7 @@ const FOLGEN = [
     for (let i = 1; i <= 8; i++) { await p.mouse.move(x0 + 0.08 * box.width * i / 8, y); await p.waitForTimeout(40); }
     await p.mouse.up(); await ruhig(p);
     if (!(bekannt(p, 'bw') > 0.0358)) throw new Error('bw nicht über den Wechsel: ' + bekannt(p, 'bw'));
-    if (await aktiv(p) !== 'bis 100') throw new Error('Fall: ' + await aktiv(p));
+    if (await aktiv(p) !== 'upto 100') throw new Error('Fall: ' + await aktiv(p));
     const s1 = await wert(p, 'sigH1');
     // Breiter senkt sigH1 stetig; über den Wechsel steigt fF von 1.67 auf 3.22.
     if (!(s1 > s0)) throw new Error(`sigH1 springt nicht: ${s0} -> ${s1}`);
@@ -101,7 +101,7 @@ const FOLGEN = [
     const von = (ort.x + ort.width / 2 - box.x) / box.width;
     await ziehe(p, von, von + 0.12);
     if (!(bekannt(p, 'bw') > 0.0358)) throw new Error('Arbeitspunkt nicht über den Wechsel: ' + bekannt(p, 'bw'));
-    if (await aktiv(p) !== 'bis 100') throw new Error('Fall nach dem Ziehen: ' + await aktiv(p));
+    if (await aktiv(p) !== 'upto 100') throw new Error('Fall nach dem Ziehen: ' + await aktiv(p));
   }, /Über bw/, `${TABELLEN}&verlauf=sigH1:bw&faktoren=0.3:3`, null],
   ['5 Fallsprung: Satz zum Sprung', async p => {
     const t = await antwortText(p);
@@ -130,11 +130,11 @@ const FOLGEN = [
   }, /kein Fall zu/, `${klein}/modell/stufen?bekannt=q:2.5&gesucht=g`, null, true],
   ['8 Zusatzblock stufen und kennlinie im Feld; fehlerhafte Tabelle zeigt den Lesefehler', async p => {
     await abschnitt(p, 'Zusatzblöcke');
-    await p.fill('textarea.zusatz', 'stufen Erde: g ueber m\n  bis 1: 9.8\n  sonst: 9.81');
+    await p.fill('textarea.zusatz', 'steps Erde: g over m\n  upto 1: 9.8\n  else: 9.81');
     await p.click('button:text-is("Hinzufügen")');
     await p.waitForTimeout(600); await ruhig(p);
     await keinFehler(p);
-    if (!abfrage(p).getAll('zusatz').some(z => z.startsWith('stufen Erde'))) throw new Error('zusatz fehlt in der Adresse');
+    if (!abfrage(p).getAll('zusatz').some(z => z.startsWith('steps Erde'))) throw new Error('zusatz fehlt in der Adresse');
     if (Math.abs(await wert(p, 'sig') - 1962) > 0.5) throw new Error('sig: ' + await wert(p, 'sig'));
     if (!/Erde( Zusatz)?: sonst, g = 9\.81/.test(await p.locator('div.faelle').innerText())) throw new Error('Fall des Zusatzblocks');
     await p.reload(); await ruhig(p);
@@ -142,7 +142,7 @@ const FOLGEN = [
     await p.click('ul.zusatzbloecke button:text-is("Entfernen")');
     // Eine Kennlinie als Zusatzblock: Segmentzeile im Abschnitt.
     await abschnitt(p, 'Zusatzblöcke');
-    await p.fill('textarea.zusatz', 'kennlinie Erde: g ueber m\n  0: 9.7\n  4: 9.9');
+    await p.fill('textarea.zusatz', 'curve Erde: g over m\n  0: 9.7\n  4: 9.9');
     await p.click('button:text-is("Hinzufügen")');
     await p.waitForTimeout(600); await ruhig(p);
     await keinFehler(p);
@@ -151,7 +151,7 @@ const FOLGEN = [
     if (!/Erde( Zusatz)?: zwischen m = 0 und 4/.test(seg)) throw new Error('Segment des Zusatzblocks: ' + seg);
     await p.click('ul.zusatzbloecke button:text-is("Entfernen")');
     await abschnitt(p, 'Zusatzblöcke');
-    await p.fill('textarea.zusatz', 'stufen Erde: g ueber m\n  bis eins: 9.8');
+    await p.fill('textarea.zusatz', 'steps Erde: g over m\n  upto eins: 9.8');
     await p.click('button:text-is("Hinzufügen")');
     await p.waitForTimeout(600); await ruhig(p);
     const zeile = p.locator('ul.zusatzbloecke li.fehler');

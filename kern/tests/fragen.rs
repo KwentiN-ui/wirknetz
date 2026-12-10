@@ -284,7 +284,7 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
             .nth(hinweis.stelle.zeile - 1)
             .unwrap()
             .trim_start()
-            .starts_with("nachweise")
+            .starts_with("checks")
     );
     assert_eq!(
         hinweis.ursache,
@@ -306,14 +306,11 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
     // Tippfehler in Nachweis, Größe und Punkt: je ein Hinweis mit dem ähnlichen Namen.
     let vertippt = MESSGERAET
         .replace(
-            "nachweise Spannungsnachweis, Mindestbreite",
-            "nachweise Spannungsnachweis, Mindesbreite",
+            "checks Spannungsnachweis, Mindestbreite",
+            "checks Spannungsnachweis, Mindesbreite",
         )
-        .replace("gesucht eps, N, m", "gesucht epss, N, m")
-        .replace(
-            "gesucht S\n    start   Bezug",
-            "gesucht S\n    start   Bezugg",
-        );
+        .replace("find  eps, N, m", "find  epss, N, m")
+        .replace("find  S\n    start Bezug", "find  S\n    start Bezugg");
     let q = Quelltext::lies(&vertippt);
     let mut gelesen = q.modell();
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
@@ -350,34 +347,34 @@ fn entfernter_nachweis_ist_ein_hinweis_an_der_frage() {
 }
 
 const TRAEGER: &str = "\
-baustein Traeger
-    anschluss F     [N]   \"Last\"
-    anschluss sig   [Pa]  \"Spannung\"
-    groesse   W     [m^3] \"Widerstandsmoment\"
-    groesse   l     [m]   \"Länge\"
+component Traeger
+    port F     [N]   \"Last\"
+    port sig   [Pa]  \"Spannung\"
+    quantity   W     [m^3] \"Widerstandsmoment\"
+    quantity   l     [m]   \"Länge\"
     block Spannung: sig = F*l/(4*W)
-ende
+end
 ";
 
 const HALLE: &str = "\
-nutze \"traeger.wn\"
+use \"traeger.wn\"
 
-groesse Last [N]  \"Last\"
-groesse sig  [Pa] \"Spannung\"
-groesse zul  [Pa] \"Zulässige Spannung\"
+quantity Last [N]  \"Last\"
+quantity sig  [Pa] \"Spannung\"
+quantity zul  [Pa] \"Zulässige Spannung\"
 
-teil t: Traeger (F = Last, sig = sig)
+part t: Traeger (F = Last, sig = sig)
 
 block Festigkeit: sig <= zul
 
-punkt Anfang: Last = 1e3[N], t.W = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
+point Anfang: Last = 1e3[N], t.W = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
 
-frage Nachrechnen \"Spannung für die Last\"
-    bekannt   Last = 2e3[N], t.W = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
-    gesucht   sig
-    nachweise Festigkeit
-    start     Anfang
-ende
+question Nachrechnen \"Spannung für die Last\"
+    known  Last = 2e3[N], t.W = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
+    find   sig
+    checks Festigkeit
+    start  Anfang
+end
 ";
 
 /// Abnahme: Umbenennen über zwei Dateien schreibt die Frage mit um; die Frage selbst, ihr
@@ -398,7 +395,7 @@ fn umbenennen_fuehrt_die_frage_mit() {
     let (q, m) = lies(&dateien);
     assert!(m.frage("Nachrechnen").unwrap().ist_stellbar());
     // Die Auskunft am Namen in der Frage nennt die Größe im Baustein der anderen Datei.
-    let zeile = HALLE.lines().position(|z| z.contains("bekannt")).unwrap() + 1;
+    let zeile = HALLE.lines().position(|z| z.contains("known")).unwrap() + 1;
     let spalte = HALLE.lines().nth(zeile - 1).unwrap().find("t.W").unwrap() + 3;
     let Auskunft::Name(auskunft) = q.verzeichnis().auskunft(Textort { zeile, spalte }) else {
         panic!("kein Name");
@@ -415,7 +412,7 @@ fn umbenennen_fuehrt_die_frage_mit() {
         neu.insert(datei.pfad, datei.text);
     }
     assert!(
-        neu["halle.wn"].contains("    bekannt   Last = 2e3[N], t.W_y = 1e-5[m^3], t.l = 2[m], zul")
+        neu["halle.wn"].contains("    known  Last = 2e3[N], t.W_y = 1e-5[m^3], t.l = 2[m], zul")
     );
     assert!(neu["traeger.wn"].contains("sig = F*l/(4*W_y)"));
     let (q, m) = lies(&neu);
@@ -442,7 +439,7 @@ fn umbenennen_fuehrt_die_frage_mit() {
         }
     };
     let halle = neu["halle.wn"].clone();
-    let frage_ziel = ziel_an(&halle, "Nachrechnen", "frage ");
+    let frage_ziel = ziel_an(&halle, "Nachrechnen", "question ");
     assert_eq!(
         frage_ziel,
         Namensziel::Frage {
@@ -452,9 +449,9 @@ fn umbenennen_fuehrt_die_frage_mit() {
     );
     let mut text = halle;
     for (ziel, name) in [
-        (ziel_an(&text, "Last", "    bekannt"), "Kraft"),
+        (ziel_an(&text, "Last", "    known"), "Kraft"),
         (
-            ziel_an(&text, "Festigkeit", "    nachweise"),
+            ziel_an(&text, "Festigkeit", "    checks"),
             "Spannung zulaessig",
         ),
         (ziel_an(&text, "Anfang", "    start"), "Beginn"),
@@ -468,11 +465,13 @@ fn umbenennen_fuehrt_die_frage_mit() {
     }
     assert!(
         text.ends_with(
-            "frage Pruefen \"Spannung für die Last\"\n    \
-             bekannt   Kraft = 2e3[N], t.W_y = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]\n    \
-             gesucht   sig\n    \
-             nachweise Spannung zulaessig\n    \
-             start     Beginn\nende\n"
+            "question Pruefen \"Spannung für die Last\"
+    known  Kraft = 2e3[N], t.W_y = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
+    find   sig
+    checks Spannung zulaessig
+    start  Beginn
+end
+"
         ),
         "{text}"
     );
@@ -486,9 +485,9 @@ fn umbenennen_fuehrt_die_frage_mit() {
     );
     // Auch in der Formel eines eigenen Blocks der Frage und unter `faelle` zieht der Name mit.
     let mit_block = neu["halle.wn"].replace(
-        "    start     Beginn\n",
-        "    start     Beginn\n    groesse   k [1]\n    block     Reserve: k = zul/sig\n    \
-         faelle    Stufe:\n        wenn Kraft < 1: k = zul\n        sonst:          k = 2*zul\n",
+        "    start  Beginn\n",
+        "    start  Beginn\n    quantity k [1]\n    block  Reserve: k = zul/sig\n    \
+         cases  Stufe:\n        if Kraft < 1: k = zul\n        else:          k = 2*zul\n",
     );
     let mut stand = neu.clone();
     stand.insert("halle.wn".to_owned(), mit_block);
@@ -502,9 +501,9 @@ fn umbenennen_fuehrt_die_frage_mit() {
     let umbenannt = benenne_um(&stand, &zul, "grenze").unwrap();
     let text = &umbenannt.dateien[0].text;
     assert!(
-        text.contains("    block     Reserve: k = grenze/sig\n")
-            && text.contains("        wenn Kraft < 1: k = grenze\n")
-            && text.contains("        sonst:          k = 2*grenze\n"),
+        text.contains("    block  Reserve: k = grenze/sig\n")
+            && text.contains("        if Kraft < 1: k = grenze\n")
+            && text.contains("        else:          k = 2*grenze\n"),
         "{text}"
     );
     // Umbenennen in der einen Datei (der ältere Weg) führt die Frage ebenso mit.
@@ -516,13 +515,13 @@ fn umbenennen_fuehrt_die_frage_mit() {
     .unwrap();
     assert!(
         q.schreibe()
-            .contains("t.l = 2[m], sig_zul = 200e6[Pa]\n    gesucht")
+            .contains("t.l = 2[m], sig_zul = 200e6[Pa]\n    find")
     );
     // Entfernen über den bestehenden Weg, mit dem Kommentar darüber.
     let platz = q.finde(Elementart::Frage, "Pruefen", None).unwrap();
     q.entferne(platz).unwrap();
     assert!(modell(&q).fragen().is_empty());
-    assert!(!q.schreibe().contains("frage"));
+    assert!(!q.schreibe().contains("question"));
 }
 
 /// Zusammenfassen und Auflösen behandeln, was eine Frage nennt, wie in einem Punkt: Die
@@ -544,7 +543,7 @@ fn umbau_fuehrt_die_frage_mit() {
     let text = zusammen.quelltext.schreibe();
     assert!(
         text.contains(
-            "E = 210e9[Pa]\n    bekannt masse.rho = 7850[kg/m^3]\n    gesucht eps, N, masse.m\n"
+            "E = 210e9[Pa]\n    known masse.rho = 7850[kg/m^3]\n    find  eps, N, masse.m\n"
         ),
         "{text}"
     );
@@ -569,16 +568,16 @@ fn umbau_fuehrt_die_frage_mit() {
     let mit_nachweis = q.fasse_zusammen(None, &menge, namen).unwrap();
     let text = mit_nachweis.quelltext.schreibe();
     assert!(
-        text.contains("    bekannt   sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
-            && text.contains("    nachweise Spannungsnachweis, br.Mindestbreite\n"),
+        text.contains("    known  sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
+            && text.contains("    checks Spannungsnachweis, br.Mindestbreite\n"),
         "{text}"
     );
     // Die Vorschläge hinter `nachweise` nennen auch den Nachweis im Teil.
     let offen = text.replace(
-        "    nachweise Spannungsnachweis, br.Mindestbreite\n",
-        "    nachweise \n",
+        "    checks Spannungsnachweis, br.Mindestbreite\n",
+        "    checks \n",
     );
-    let v = vorschlaege(&offen, "    nachweise ");
+    let v = vorschlaege(&offen, "    checks ");
     assert_eq!(v.ort, Vorschlagsort::Nachweise);
     assert!(
         texte(&v).contains(&"br.Mindestbreite") && texte(&v).contains(&"Spannungsnachweis"),
@@ -603,14 +602,14 @@ fn umbau_fuehrt_die_frage_mit() {
         .quelltext
         .schreibe();
     assert!(
-        text.contains("    bekannt   sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
-            && text.contains("    nachweise Spannungsnachweis, Mindestbreite\n"),
+        text.contains("    known  sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
+            && text.contains("    checks Spannungsnachweis, Mindestbreite\n"),
         "{text}"
     );
     let zurueck = zusammen.quelltext.loese_auf(None, "masse").unwrap();
     let text = zurueck.quelltext.schreibe();
     assert!(
-        text.contains("E = 210e9[Pa]\n    bekannt rho = 7850[kg/m^3]\n    gesucht eps, N, m\n"),
+        text.contains("E = 210e9[Pa]\n    known rho = 7850[kg/m^3]\n    find  eps, N, m\n"),
         "{text}"
     );
     assert!(
@@ -662,19 +661,19 @@ fn frage_setzen_und_zuruecklesen() {
     };
     let platz = q.setze_frage(&entwurf).unwrap();
     let erwartet = "\
-frage Leicht \"Leichtesten Rücken finden\"
-    bekannt   S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
-    bekannt   sig_zul = 250e6[Pa], b_min = 0.030[m]
-    gesucht   m, vol, eps
-    nachweise Spannungsnachweis, Schlank
-    start     Bezug
-    groesse   vol [m^3] 1e-9..1 \"Bauvolumen\"
-    block     Volumen: vol = b*h*L
-    block     Schlank: h <= 0.5*b
-    ziel      m kleinstes
-    optimiere b 0.03..0.1[m]
-    lastfall  schwer: S = 60e3[N]
-ende
+question Leicht \"Leichtesten Rücken finden\"
+    known    S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
+    known    sig_zul = 250e6[Pa], b_min = 0.030[m]
+    find     m, vol, eps
+    checks   Spannungsnachweis, Schlank
+    start    Bezug
+    quantity vol [m^3] 1e-9..1 \"Bauvolumen\"
+    block    Volumen: vol = b*h*L
+    block    Schlank: h <= 0.5*b
+    goal     m min
+    optimize b 0.03..0.1[m]
+    loadcase schwer: S = 60e3[N]
+end
 ";
     assert_eq!(q.schreibe(), format!("{ohne}\n{erwartet}"));
     assert_eq!(q.stueck(platz).unwrap().text(), erwartet);
@@ -722,14 +721,12 @@ ende
     // Ersetzen: der Kommentar über der Kopfzeile bleibt, eine zweite Frage kommt dahinter.
     let mit_kommentar = q
         .schreibe()
-        .replace("frage Leicht", "# Vom Versuch 3\nfrage Leicht");
+        .replace("question Leicht", "# Vom Versuch 3\nquestion Leicht");
     let mut q = Quelltext::lies(&mit_kommentar);
     let zweite = Frageentwurf {
         name: "Dehnung".to_owned(),
         gesucht: vec!["eps".to_owned()],
-        zusatzbloecke: vec![
-            "faelle Zustellung:\n wenn S<60e3: c=0.05*L\nsonst:   c=0.04*L".to_owned(),
-        ],
+        zusatzbloecke: vec!["cases Zustellung:\n if S<60e3: c=0.05*L\nelse:   c=0.04*L".to_owned()],
         bekannt: paare(&[("S", "50e3"), ("L", "0.2"), ("b", "0.076")]),
         ..Frageentwurf::default()
     };
@@ -739,15 +736,22 @@ ende
     let platz = q.setze_frage(&entwurf).unwrap();
     let text = q.schreibe();
     assert!(
-        text.contains("# Vom Versuch 3\nfrage Leicht\n    bekannt"),
+        text.contains("# Vom Versuch 3\nquestion Leicht\n    known"),
         "{text}"
     );
-    assert!(!text.contains("lastfall"));
+    assert!(!text.contains("loadcase"));
     assert!(
         text.ends_with(
-            "ende\n\nfrage Dehnung\n    bekannt S = 50e3[N], L = 0.2[m], b = 0.076[m]\n    \
-             gesucht eps\n    faelle  Zustellung:\n        wenn S < 60e3: c = 0.05*L\n        \
-             sonst:         c = 0.04*L\nende\n"
+            "end
+
+question Dehnung
+    known S = 50e3[N], L = 0.2[m], b = 0.076[m]
+    find  eps
+    cases Zustellung:
+        if S < 60e3: c = 0.05*L
+        else:        c = 0.04*L
+end
+"
         ),
         "{text}"
     );
@@ -756,7 +760,7 @@ ende
         let platz = q.finde(Elementart::Frage, "Dehnung", None).unwrap();
         q.stueck(platz).unwrap().text().to_owned()
     });
-    assert_eq!(q.formatiert().text.matches("frage ").count(), 2);
+    assert_eq!(q.formatiert().text.matches("question ").count(), 2);
 
     // Schreibfehler verhindern das Setzen, der Quelltext bleibt; Inhaltliches nicht.
     let vorher = q.clone();
@@ -774,7 +778,7 @@ ende
         Err(Aenderungsfehler::Lesen(_))
     ));
     kaputt.name = "Dehnung".to_owned();
-    kaputt.gesucht.push("eps\nende".to_owned());
+    kaputt.gesucht.push("eps\nend".to_owned());
     assert!(matches!(
         q.setze_frage(&kaputt),
         Err(Aenderungsfehler::Zeilenumbruch { .. })
@@ -815,13 +819,13 @@ fn schreibfehler_treffen_nur_die_frage() {
             + 1
     };
     // Ein unbekanntes Wort: der Fehler steht an seiner Zeile, ähnliche Wörter als Korrektur.
-    let text = MESSGERAET.replace("    gesucht eps, N, m", "    gesuch eps, N, m");
+    let text = MESSGERAET.replace("    find  eps, N, m", "    fnd eps, N, m");
     let fehler = fehler_von(&text);
     assert_eq!(fehler.len(), 1);
-    assert_eq!(fehler[0].0, zeile(&text, "gesuch "));
+    assert_eq!(fehler[0].0, zeile(&text, "fnd "));
     assert!(matches!(
         &fehler[0].1,
-        LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort }) if wort == "gesuch"
+        LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort }) if wort == "fnd"
     ));
     let q = Quelltext::lies(&text);
     let gelesen = q.modell();
@@ -838,23 +842,23 @@ fn schreibfehler_treffen_nur_die_frage() {
         .verzeichnis()
         .korrekturen(&gelesen.fehler[0], &KeineQuelle);
     assert!(
-        matches!(korrekturen.first(), Some(Korrektur::Ersetze { text, .. }) if text == "gesucht"),
+        matches!(korrekturen.first(), Some(Korrektur::Ersetze { text, .. }) if text == "find"),
         "{korrekturen:?}"
     );
     // Der Formatierer lässt die Frage mit Fehler zeichengenau stehen.
-    assert!(q.formatiert().text.contains("    gesuch eps, N, m\n"));
+    assert!(q.formatiert().text.contains("    fnd eps, N, m\n"));
 
     for (alt, neu, ursache) in [
         (
-            "frage Betrieb \"",
-            "frage Analyse \"",
+            "question Betrieb \"",
+            "question Analyse \"",
             FragenFehler::Doppelt {
                 name: "Analyse".to_owned(),
             },
         ),
         (
-            "    start   Bezug\nende\n\nfrage Aus",
-            "    start   Bezug\n\nfrage Aus",
+            "    start Bezug\nend\n\nquestion Aus",
+            "    start Bezug\n\nquestion Aus",
             FragenFehler::EndeFehlt,
         ),
     ] {
@@ -865,7 +869,7 @@ fn schreibfehler_treffen_nur_die_frage() {
     }
     // In einem Baustein und in einer genutzten Datei steht keine Frage.
     let im_baustein =
-        "baustein B\n    groesse x [1]\n    frage F\n        gesucht x\n    ende\nende\n";
+        "component B\n    quantity x [1]\n    question F\n        find x\n    end\nend\n";
     let gelesen = lies_modell_alles(im_baustein);
     assert!(matches!(
         &gelesen.fehler[0].ursache,
@@ -874,10 +878,10 @@ fn schreibfehler_treffen_nur_die_frage() {
     assert_eq!(gelesen.fehler[0].stelle.zeile, 3);
     let dateien: BTreeMap<String, String> = [(
         "b.wn".to_owned(),
-        "baustein B\n    groesse x [1]\nende\nfrage F\n    gesucht x\nende\n".to_owned(),
+        "component B\n    quantity x [1]\nend\nquestion F\n    find x\nend\n".to_owned(),
     )]
     .into();
-    let gelesen = Quelltext::lies_in("a.wn", "nutze \"b.wn\"\n", &dateien).modell();
+    let gelesen = Quelltext::lies_in("a.wn", "use \"b.wn\"\n", &dateien).modell();
     assert!(!gelesen.fehler.is_empty());
 
     // Wunsch der Durchsicht von Teil 1: ein Punktwert außerhalb des Bereichs ist ein Hinweis.
@@ -900,38 +904,22 @@ fn schreibfehler_treffen_nur_die_frage() {
 /// Nachweise, Punkte, Auswahlen und ihre Zeilen.
 #[test]
 fn vorschlaege_im_abschnitt() {
-    let mit = |zeile: &str| KRAN.replace("    ziel      K kleinstes\n", &format!("{zeile}\n"));
+    let mit = |zeile: &str| KRAN.replace("    goal      K min\n", &format!("{zeile}\n"));
     let v = vorschlaege(&mit("    "), "    ");
     assert_eq!(v.ort, Vorschlagsort::Zeilenanfang);
     assert_eq!(
         texte(&v),
         [
-            "bekannt",
-            "bereich",
-            "gesucht",
-            "nachweise",
-            "start",
-            "wahl",
-            "groesse",
-            "block",
-            "faelle",
-            "stufen",
-            "kennlinie",
-            "ziel",
-            "optimiere",
-            "lastfall",
-            "ende"
+            "known", "range", "find", "checks", "start", "pick", "quantity", "block", "cases",
+            "steps", "curve", "goal", "optimize", "loadcase", "end"
         ]
     );
-    let v = vorschlaege(&mit("    gesucht   K, eta"), "    gesucht   K, eta");
+    let v = vorschlaege(&mit("    find   K, eta"), "    find   K, eta");
     assert_eq!(v.ort, Vorschlagsort::Groessen);
     assert_eq!(v.ersetzt.laenge, 3);
     assert!(texte(&v).contains(&"eta_R") && !texte(&v).contains(&"K"));
     assert!(!texte(&v).contains(&"Werkstoff"));
-    let v = vorschlaege(
-        &mit("    nachweise Radlast zul"),
-        "    nachweise Radlast zul",
-    );
+    let v = vorschlaege(&mit("    checks Radlast zul"), "    checks Radlast zul");
     assert_eq!(v.ort, Vorschlagsort::Nachweise);
     assert_eq!(texte(&v), ["Radlast zulaessig"]);
     assert_eq!(v.ersetzt.laenge, "Radlast zul".len());
@@ -940,47 +928,47 @@ fn vorschlaege_im_abschnitt() {
         (v.ort, texte(&v)),
         (Vorschlagsort::Punkte, vec!["Beispielkran"])
     );
-    let v = vorschlaege(&mit("    wahl "), "    wahl ");
+    let v = vorschlaege(&mit("    pick "), "    pick ");
     assert_eq!(
         (v.ort, texte(&v)),
         (Vorschlagsort::Auswahlen, vec!["Werkstoff"])
     );
-    let v = vorschlaege(&mit("    wahl Werkstoff = "), "    wahl Werkstoff = ");
+    let v = vorschlaege(&mit("    pick Werkstoff = "), "    pick Werkstoff = ");
     assert_eq!(
         (v.ort, texte(&v)),
         (Vorschlagsort::Werte, vec!["S235", "S355", "S460"])
     );
-    let v = vorschlaege(&mit("    ziel K "), "    ziel K ");
+    let v = vorschlaege(&mit("    goal K "), "    goal K ");
     assert_eq!(
         (v.ort, texte(&v)),
-        (Vorschlagsort::Richtung, vec!["kleinstes", "groesstes"])
+        (Vorschlagsort::Richtung, vec!["min", "max"])
     );
     let v = vorschlaege(&mit("    block X: K <= "), "    block X: K <= ");
     assert_eq!(v.ort, Vorschlagsort::Formel);
     assert!(texte(&v).contains(&"m_ges"));
     // Außerhalb einer Frage beginnt eine Zeile auch mit `frage`, im Baustein nicht.
     let v = vorschlaege(&format!("{KRAN}fr"), "fr");
-    assert!(texte(&v).contains(&"frage"));
+    assert!(texte(&v).contains(&"question"));
 }
 
 /// Der Formatierer richtet nur die Spalte hinter dem Wort aus und setzt den Leerraum;
-/// Kommentare, Reihenfolge und Zahlen bleiben. `größtes` wird `groesstes`.
+/// Kommentare, Reihenfolge und Zahlen bleiben.
 #[test]
 fn formatierer_richtet_die_frage_aus() {
     let roh = "\
-groesse a [1] 0.1..10
-groesse b [1]
+quantity a [1] 0.1..10
+quantity b [1]
 block B: b=a^2
-frage   Klein   \"Kleinstes b\"   # wozu
-  bekannt a=2   # Start
+question   Klein   \"Kleinstes b\"   # wozu
+  known a=2   # Start
   # frei
-  gesucht b
-  ziel b größtes
-  optimiere a   0.5 .. 4
-  stufen T: b ueber a
-      bis 1 : 2
-     sonst: 3
-ende
+  find b
+  goal b max
+  optimize a   0.5 .. 4
+  steps T: b over a
+      upto 1 : 2
+     else: 3
+end
 ";
     let q = Quelltext::lies(roh);
     assert!(q.modell().fehler.is_empty(), "{:?}", q.modell().fehler);
@@ -988,16 +976,16 @@ ende
     assert!(
         formatiert.ends_with(
             "\
-frage Klein \"Kleinstes b\"  # wozu
-    bekannt   a = 2  # Start
+question Klein \"Kleinstes b\"  # wozu
+    known    a = 2  # Start
     # frei
-    gesucht   b
-    ziel      b groesstes
-    optimiere a 0.5 .. 4
-    stufen    T: b ueber a
-        bis 1: 2
-        sonst: 3
-ende
+    find     b
+    goal     b max
+    optimize a 0.5 .. 4
+    steps    T: b over a
+        upto 1: 2
+        else:   3
+end
 "
         ),
         "{formatiert}"
@@ -1011,16 +999,20 @@ ende
 #[test]
 fn grosse_kette_liest_mit_frage_gleich_schnell() {
     let ringe = 33_334;
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
     }
     let mit = format!(
-        "{text}\nfrage Anfang \"Erster Ring\"\n    bekannt x0 = 1\n    gesucht x1, y1, z1\nende\n"
+        "{text}\nquestion Anfang \"Erster Ring\"\n    known x0 = 1\n    find x1, y1, z1\nend\n"
     );
     let lies = |text: &str| {
         let beginn = Instant::now();

@@ -2256,7 +2256,7 @@ impl Bestand {
     /// Verwendungen des Bausteins `name` aus der Datei `ort` in allen Modellen des
     /// Ordners, die des Modells der Datei `zuerst` zuerst.
     /// `liste` und dazu die Bausteine der Bibliotheken des Ordners, die die Datei `ort`
-    /// noch nicht kennt: Beim Einsetzen kommt die `nutze`-Zeile dazu. Ohne Dateien, die
+    /// noch nicht kennt: Beim Einsetzen kommt die `use`-Zeile dazu. Ohne Dateien, die
     /// `ort` (mittelbar) nutzen, sonst entstünde ein Kreis.
     fn mit_weiteren(
         &self,
@@ -2266,7 +2266,7 @@ impl Bestand {
         let mut dateien: Vec<(&DateiPfad, &Datei)> = self
             .dateien
             .iter()
-            // Nur Bibliotheken: Eine genutzte Datei darf nur Bausteine und `nutze` enthalten.
+            // Nur Bibliotheken: Eine genutzte Datei darf nur Bausteine und `use` enthalten.
             .filter(|(p, d)| *p != ort && matches!(d.art, Dateiart::Bibliothek))
             .map(|(p, d)| (p, d.as_ref()))
             .collect();

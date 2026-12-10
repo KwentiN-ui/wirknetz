@@ -1,4 +1,4 @@
-//! Gespeicherte Fragen (Scheibe 4, Teil C): Abschnitte `frage` im Text. Im Fragefeld oben
+//! Gespeicherte Fragen (Scheibe 4, Teil C): Abschnitte `question` im Text. Im Fragefeld oben
 //! steht, welche gespeicherte Frage offen ist und ob die Frage davon abweicht („geändert“
 //! mit „speichern“ und „zurück zur gespeicherten“); ohne offene steht dort „Frage
 //! speichern“, bei leerer Frage die gespeicherten als Einstieg. Im Baum stehen sie unter

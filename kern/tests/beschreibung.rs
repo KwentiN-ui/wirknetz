@@ -40,13 +40,13 @@ fn stueck(text: &str, zeile: usize, spalte: usize, laenge: usize) -> String {
 #[test]
 fn abnahme_1_baustein_ohne_verwendung() {
     let text = "# Feder\n\
-                baustein Feder\n\
-                groesse F [N] \"Kraft\"\n\
-                groesse s [m] 0..0.1\n\
-                groesse c [N/m]\n\
+                component Feder\n\
+                quantity F [N] \"Kraft\"\n\
+                quantity s [m] 0..0.1\n\
+                quantity c [N/m]\n\
                 block Gesetz: F = c*s\n\
-                block Richtung: waage F | s\n\
-                ende\n";
+                block Richtung: balance F | s\n\
+                end\n";
     let gelesen = lies_modell_alles(text);
     assert!(gelesen.fehler.is_empty());
     let modell = gelesen.modell.unwrap();
@@ -110,7 +110,7 @@ fn abnahme_1_baustein_ohne_verwendung() {
     let c = netz
         .stelle(Element::Groesse(netz.groesse_id("c").unwrap()))
         .unwrap();
-    assert_eq!((c.name.zeile, c.name.spalte), (5, 9));
+    assert_eq!((c.name.zeile, c.name.spalte), (5, 10));
     assert!(c.teile.is_empty());
 }
 
@@ -202,32 +202,32 @@ fn abnahme_3_baustein_aus_genutzter_datei() {
 
     // Eine genutzte Datei, deren Baustein die gelesene Datei nicht nennt, sieht sie nicht.
     let quelle: HashMap<String, String> = [
-        ("a.wn".to_owned(), "nutze \"b.wn\"\n".to_owned()),
+        ("a.wn".to_owned(), "use \"b.wn\"\n".to_owned()),
         (
             "b.wn".to_owned(),
-            "baustein B\ngroesse x [m]\nende\n".to_owned(),
+            "component B\nquantity x [m]\nend\n".to_owned(),
         ),
     ]
     .into();
-    let gelesen = lies_modell_alles_mit("nutze \"a.wn\"\n", &quelle);
+    let gelesen = lies_modell_alles_mit("use \"a.wn\"\n", &quelle);
     assert!(gelesen.fehler.is_empty());
     let modell = gelesen.modell.unwrap();
     assert!(!baustein(&modell, "B").sichtbar());
 }
 
-const GESCHACHTELT: &str = "baustein Innen\n\
-                            groesse x [m]\n\
-                            groesse y [m]\n\
+const GESCHACHTELT: &str = "component Innen\n\
+                            quantity x [m]\n\
+                            quantity y [m]\n\
                             block B: y = 2*x\n\
-                            ende\n\
-                            baustein Aussen\n\
-                            groesse a [m]\n\
-                            groesse b [m]\n\
-                            teil i: Innen (x = a)\n\
+                            end\n\
+                            component Aussen\n\
+                            quantity a [m]\n\
+                            quantity b [m]\n\
+                            part i: Innen (x = a)\n\
                             block C: b = i.y + a\n\
-                            ende\n\
-                            teil p: Aussen\n\
-                            teil q: Aussen\n";
+                            end\n\
+                            part p: Aussen\n\
+                            part q: Aussen\n";
 
 #[test]
 fn abnahme_4_geschachtelt() {
@@ -258,7 +258,7 @@ fn abnahme_4_geschachtelt() {
     assert_eq!(netz.herkunft(iy).unwrap().name(), "y");
     assert_eq!(
         netz.schreibe(Element::Teil(teil_i)).unwrap(),
-        "teil i: Innen (x = a)"
+        "part i: Innen (x = a)"
     );
 
     // Verwendungen des inneren: die Teile im Baum.
@@ -304,40 +304,40 @@ fn abnahme_4_geschachtelt() {
 
 /// Ein Baustein mit allen Wissensformen, Fallblock, Stufentabelle, Kennlinie, Auswahl und
 /// Katalog; derselbe Inhalt steht im Vergleich direkt im Modell.
-const INHALT: &str = "groesse a [1]\n\
-                      groesse b [1]\n\
-                      groesse c [1]\n\
-                      groesse F [N]\n\
-                      groesse s [m]\n\
-                      groesse fF [1]\n\
-                      groesse q [1]\n\
-                      groesse K [1]\n\
-                      groesse KHb [1]\n\
-                      auswahl Werkstoff: S235, S355\n\
-                      katalog Qualitaet: K, KHb\n  \
+const INHALT: &str = "quantity a [1]\n\
+                      quantity b [1]\n\
+                      quantity c [1]\n\
+                      quantity F [N]\n\
+                      quantity s [m]\n\
+                      quantity fF [1]\n\
+                      quantity q [1]\n\
+                      quantity K [1]\n\
+                      quantity KHb [1]\n\
+                      choice Werkstoff: S235, S355\n\
+                      catalog Qualitaet: K, KHb\n  \
                         Q8:  90,  1.5\n  \
                         Q10: 174, 1.7\n\
-                      block Ahnung: abhaengig a, b\n\
-                      block Waage: waage a | b, c\n\
-                      block Stark: staerke a * b^-0.5\n\
+                      block Ahnung: depends a, b\n\
+                      block Waage: balance a | b, c\n\
+                      block Stark: scaling a * b^-0.5\n\
                       block Gl: a = b*c\n\
                       block Un: a <= 2*c\n\
-                      faelle S:\n  \
-                        wenn a < 1: b = 0\n  \
-                        wenn Werkstoff ist S355: b = 1\n  \
-                        sonst: b = 10\n\
-                      stufen Lastfaktor: fF ueber q je Qualitaet\n  \
-                        je:      Q8,   Q10\n  \
-                        bis 100: 2.95, 3.22\n  \
-                        sonst:   1.59, 1.67\n\
-                      kennlinie Feder: F ueber s\n  \
+                      cases S:\n  \
+                        if a < 1: b = 0\n  \
+                        if Werkstoff is S355: b = 1\n  \
+                        else: b = 10\n\
+                      steps Lastfaktor: fF over q per Qualitaet\n  \
+                        per:      Q8,   Q10\n  \
+                        upto 100: 2.95, 3.22\n  \
+                        else:   1.59, 1.67\n\
+                      curve Feder: F over s\n  \
                         0:    0\n  \
                         0.01: 120\n";
 
 #[test]
 fn abnahme_5_alle_formen_wie_im_modell() {
     let flach = lies_modell(INHALT).unwrap();
-    let modell = lies_modell(&format!("baustein Alles\n{INHALT}ende\n")).unwrap();
+    let modell = lies_modell(&format!("component Alles\n{INHALT}end\n")).unwrap();
     let alles = baustein(&modell, "Alles");
     let netz = alles.beschreibung();
 
@@ -387,13 +387,13 @@ fn abnahme_5_alle_formen_wie_im_modell() {
 
 #[test]
 fn abnahme_6_fehlerhafter_und_fehlerfreier_baustein() {
-    let text = "baustein Kaputt\n\
-                groesse x [m]\n\
+    let text = "component Kaputt\n\
+                quantity x [m]\n\
                 block B: y = x\n\
-                ende\n\
-                baustein Gut\n\
-                groesse x [m]\n\
-                ende\n";
+                end\n\
+                component Gut\n\
+                quantity x [m]\n\
+                end\n";
     let gelesen = lies_modell_alles(text);
     assert_eq!(gelesen.fehler.len(), 1);
     let fehler = &gelesen.fehler[0];
@@ -409,7 +409,7 @@ fn abnahme_8_schreiben_und_wieder_lesen() {
     let modell = lies_modell(KETTE).unwrap();
     let stufe = baustein(&modell, "Stufe");
     let netz = stufe.beschreibung();
-    let mut zeilen = vec!["baustein Stufe".to_owned()];
+    let mut zeilen = vec!["component Stufe".to_owned()];
     zeilen.extend(
         stufe
             .groessen()
@@ -420,7 +420,7 @@ fn abnahme_8_schreiben_und_wieder_lesen() {
             .bloecke()
             .map(|(id, _)| netz.schreibe(Element::Block(id)).unwrap()),
     );
-    zeilen.push("ende".to_owned());
+    zeilen.push("end".to_owned());
     let neu = lies_modell(&zeilen.join("\n")).unwrap();
     let wieder = baustein(&neu, "Stufe");
     let zurueck = wieder.beschreibung();

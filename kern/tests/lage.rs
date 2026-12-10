@@ -27,8 +27,8 @@ const KETTE: &str = include_str!("../../modelle/getriebe_kette.wn");
 const STUFE: &str = include_str!("../../pruefung/modelle/bibliothek/stufe.wn");
 const MIT_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn");
 
-const BILD_STUFE: &str = "    bild\n        groesse T:          40, 480\n        block Umfangskraft: 200, 480\n        groesse d1:         -20, 300\n    ende\n";
-const BILD_OBEN: &str = "\nbild\n    teil s1:            100, 100\n    teil s2:            400, 100\n    block Drehzahl 1-2: 250, 40\n    groesse n2:         250, 160\nende\n";
+const BILD_STUFE: &str = "    layout\n        quantity T:         40, 480\n        block Umfangskraft: 200, 480\n        quantity d1:        -20, 300\n    end\n";
+const BILD_OBEN: &str = "\nlayout\n    part s1:            100, 100\n    part s2:            400, 100\n    block Drehzahl 1-2: 250, 40\n    quantity n2:        250, 160\nend\n";
 
 fn ort(x: i32, y: i32) -> Bildort {
     Bildort { x, y }
@@ -36,8 +36,8 @@ fn ort(x: i32, y: i32) -> Bildort {
 
 /// Die Kette mit einem Abschnitt im Baustein `Stufe` und einem auf der obersten Ebene.
 fn kette_mit_bild() -> String {
-    let (vor, nach) = KETTE.split_once("ende\n").unwrap();
-    format!("{vor}{BILD_STUFE}ende\n{nach}{BILD_OBEN}")
+    let (vor, nach) = KETTE.split_once("end\n").unwrap();
+    format!("{vor}{BILD_STUFE}end\n{nach}{BILD_OBEN}")
 }
 
 /// Die Flankenpressung der ersten Stufe am Punkt `AP2_Stufe1`: die feste Frage.
@@ -119,19 +119,19 @@ fn lage_je_ebene_und_dasselbe_modell() {
     let eintrag = netz.lage().eintrag(t).unwrap();
     assert_eq!(
         text.lines().nth(eintrag.stelle.zeile - 1).unwrap().trim(),
-        "groesse T:          40, 480"
+        "quantity T:         40, 480"
     );
     let abschnitt = netz.lage().abschnitt().unwrap();
     assert_eq!(
         text.lines().nth(abschnitt.zeilen.erste - 1).unwrap().trim(),
-        "bild"
+        "layout"
     );
     assert_eq!(
         text.lines()
             .nth(abschnitt.zeilen.letzte - 1)
             .unwrap()
             .trim(),
-        "ende"
+        "end"
     );
     assert!(!netz.ohne_ort().contains(&t));
     assert_eq!(netz.ohne_ort().len(), netz.bildelemente().count() - 3);
@@ -189,7 +189,7 @@ fn jedes_modell_bleibt_mit_abschnitt_dasselbe() {
         // Formatieren lässt den neuen Abschnitt stehen und ist beim zweiten Mal fertig.
         let f = q.formatiert().text;
         let abschnitt = q.schreibe();
-        let abschnitt = abschnitt.rsplit_once("\nbild\n").unwrap().1;
+        let abschnitt = abschnitt.rsplit_once("\nlayout\n").unwrap().1;
         assert!(f.ends_with(abschnitt), "{pfad:?}");
         assert_eq!(Quelltext::lies(&f).formatiert().text, f, "{pfad:?}");
     }
@@ -198,7 +198,7 @@ fn jedes_modell_bleibt_mit_abschnitt_dasselbe() {
 #[test]
 fn hinweise_und_fehler_des_abschnitts() {
     // Eintrag für eine gelöschte Größe und ein doppelter: Hinweise, kein Fehler.
-    let text = "groesse a [1]\nblock B: a = 2\nbild\n    groesse a: 1, 2\n    groesse weg: 3, 4\n    groesse a: 5, 6\nende\n";
+    let text = "quantity a [1]\nblock B: a = 2\nlayout\n    quantity a: 1, 2\n    quantity weg: 3, 4\n    quantity a: 5, 6\nend\n";
     let mut gelesen = lies_modell_alles(text);
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
@@ -208,7 +208,7 @@ fn hinweise_und_fehler_des_abschnitts() {
     let h = &gelesen.hinweise[0];
     assert_eq!(
         (h.stelle.zeile, h.stelle.spalte, h.stelle.laenge),
-        (5, 5, 17)
+        (5, 5, 18)
     );
     assert_eq!(
         h.ursache,
@@ -224,7 +224,7 @@ fn hinweise_und_fehler_des_abschnitts() {
     assert!(h.to_string().contains("weg"));
 
     // Unlesbare Zeile, zweiter Abschnitt, fehlendes `ende`: Lesefehler, das Modell bleibt.
-    let text = "groesse a [1]\nbild\n    groesse a: 1\n    kreis a: 1, 2\nende\nbild\nende\nbaustein B\n    groesse x [1]\n    bild\n        groesse x: 1, 1\nende\n";
+    let text = "quantity a [1]\nlayout\n    quantity a: 1\n    kreis a: 1, 2\nend\nlayout\nend\ncomponent B\n    quantity x [1]\n    layout\n        quantity x: 1, 1\nend\n";
     let gelesen = lies_modell_alles(text);
     let ursachen: Vec<_> = gelesen
         .fehler
@@ -252,9 +252,9 @@ fn hinweise_und_fehler_des_abschnitts() {
 
     // `bild` als Name: `bild:` ist eine gewöhnliche Katalogzeile; mit Leerzeichen vor dem
     // Doppelpunkt nennt ein einziger Fehler das Schlüsselwort, ohne Folgefehler.
-    let gelesen = lies_modell_alles("groesse s [1]\nkatalog W: s\n  bild: 1\n  B: 3\n");
+    let gelesen = lies_modell_alles("quantity s [1]\ncatalog W: s\n  layout: 1\n  B: 3\n");
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
-    let gelesen = lies_modell_alles("groesse s [1]\nkatalog W: s\n  bild : 1\n  B: 3\n");
+    let gelesen = lies_modell_alles("quantity s [1]\ncatalog W: s\n  layout : 1\n  B: 3\n");
     assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
     let fehler = &gelesen.fehler[0];
     assert_eq!(fehler.stelle.zeile, 3);
@@ -286,9 +286,9 @@ fn lage_setzen_und_entfernen_zeichengenau() {
         // Ohne Abschnitt: Er entsteht vor dem `ende` des Bausteins.
         let mut q = Quelltext::lies(&kette);
         q.setze_lage(Some("Stufe"), &wuensche).unwrap();
-        let (vor, nach) = kette.split_once(&format!("ende{zeilenende}")).unwrap();
+        let (vor, nach) = kette.split_once(&format!("end{zeilenende}")).unwrap();
         let erwartet = format!(
-            "{vor}{}ende{zeilenende}{nach}",
+            "{vor}{}end{zeilenende}{nach}",
             BILD_STUFE.replace('\n', zeilenende)
         );
         assert_eq!(q.schreibe(), erwartet);
@@ -319,7 +319,7 @@ fn lage_setzen_und_entfernen_zeichengenau() {
             .replace("block Umfangskraft: 200, 480", "block Umfangskraft: 7, -8")
             .replace(
                 &format!("-20, 300{zeilenende}"),
-                &format!("-20, 300{zeilenende}        groesse sigHzul:    1, 2{zeilenende}"),
+                &format!("-20, 300{zeilenende}        quantity sigHzul:   1, 2{zeilenende}"),
             );
         assert_eq!(q.schreibe(), neu);
         assert_eq!(
@@ -340,7 +340,7 @@ fn lage_setzen_und_entfernen_zeichengenau() {
         assert_eq!(
             q.schreibe(),
             format!(
-                "{neu}{zeilenende}bild{zeilenende}    teil s1: 1, 1{zeilenende}ende{zeilenende}"
+                "{neu}{zeilenende}layout{zeilenende}    part s1: 1, 1{zeilenende}end{zeilenende}"
             )
         );
         // Entfernen: einzelne Zeilen, dann der leere Abschnitt ganz.
@@ -376,7 +376,7 @@ fn entfernen_und_umbenennen_fuehren_die_lagezeile_mit() {
     let mut q = Quelltext::lies(&kette_mit_bild());
     let d1 = q.finde(Elementart::Groesse, "d1", Some("Stufe")).unwrap();
     q.entferne(d1).unwrap();
-    assert!(!q.schreibe().contains("groesse d1"));
+    assert!(!q.schreibe().contains("quantity d1"));
     q.benenne_um(
         Umbenennung::Block(Some("Stufe")),
         "Umfangskraft",
@@ -390,8 +390,8 @@ fn entfernen_und_umbenennen_fuehren_die_lagezeile_mit() {
     q.benenne_um(Umbenennung::Baustein, "Stufe", "Radpaar")
         .unwrap();
     let text = q.schreibe();
-    assert!(text.contains("        groesse M_t:          40, 480\n        block Kraft am Umfang: 200, 480\n    ende\n"), "{text}");
-    assert!(text.contains("    teil zweite:            400, 100\n"));
+    assert!(text.contains("        quantity M_t:         40, 480\n        block Kraft am Umfang: 200, 480\n    end\n"), "{text}");
+    assert!(text.contains("    part zweite:            400, 100\n"));
     // Das Verzeichnis kennt die Lagezeile als Verwendung (so findet sie auch das
     // Umbenennen über Dateien).
     let text = kette_mit_bild();
@@ -495,11 +495,11 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
         "{zeile_g}"
     );
     assert!(
-        text.contains(&format!("x2 <= x_max\n{zeile_b}    bild\n")),
+        text.contains(&format!("x2 <= x_max\n{zeile_b}    layout\n")),
         "{zeile_b}"
     );
     assert!(text.contains(
-        "        groesse P:          60, 70\n        block Leistung:     80, 90\n    ende\n"
+        "        quantity P:         60, 70\n        block Leistung:     80, 90\n    end\n"
     ));
     let mut gelesen = q.modell();
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
@@ -511,7 +511,7 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
     for neu in [
         zeile_g.as_str(),
         zeile_b.as_str(),
-        "        groesse P:          60, 70\n",
+        "        quantity P:         60, 70\n",
         "        block Leistung:     80, 90\n",
     ] {
         assert!(f.contains(neu), "{neu}");
@@ -572,11 +572,11 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
         .unwrap();
     let text = q.schreibe();
     assert!(
-        text.contains("n = n2)\nteil s3: Stufe (alpha = alpha)\n"),
+        text.contains("n = n2)\npart s3: Stufe (alpha = alpha)\n"),
         "{text}"
     );
     assert!(
-        text.ends_with("    block Grenze:       5, 5\n    teil s3:            700, 100\nende\n"),
+        text.ends_with("    block Grenze:       5, 5\n    part s3:            700, 100\nend\n"),
         "{text}"
     );
     assert!(q.modell().fehler.is_empty());
@@ -584,8 +584,8 @@ fn entwuerfe_freie_namen_und_blockinhalt() {
 
 #[test]
 fn lage_aus_genutzter_datei() {
-    let (vor, nach) = STUFE.split_once("ende\n").unwrap();
-    let stufe = format!("{vor}{BILD_STUFE}ende\n{nach}");
+    let (vor, nach) = STUFE.split_once("end\n").unwrap();
+    let stufe = format!("{vor}{BILD_STUFE}end\n{nach}");
     let quelle = HashMap::from([("bibliothek/stufe.wn".to_owned(), stufe)]);
     let gelesen = lies_modell_alles_mit(MIT_NUTZE, &quelle);
     assert!(gelesen.fehler.is_empty() && gelesen.hinweise.is_empty());
@@ -618,12 +618,12 @@ fn lage_aus_genutzter_datei() {
 
 #[test]
 fn formatieren_setzt_den_abschnitt_ans_ende_und_in_spalten() {
-    let text = "bild\n  groesse a : 1,2\n  # Notiz\n  block Lang und breit:3 , -4\nende\n\ngroesse a [1]\nbaustein B\n    bild\n    groesse x:1,1\n    ende\n    groesse x [1]\nende\nblock Lang und breit: a = 2\n";
+    let text = "layout\n  quantity a : 1,2\n  # Notiz\n  block Lang and breit:3 , -4\nend\n\nquantity a [1]\ncomponent B\n    layout\n    quantity x:1,1\n    end\n    quantity x [1]\nend\nblock Lang and breit: a = 2\n";
     let q = Quelltext::lies(text);
     let f = q.formatiert();
     assert_eq!(
         f.text,
-        "groesse a  [1]\nbaustein B\n    groesse x  [1]\n    bild\n        groesse x: 1, 1\n    ende\nende\nblock Lang und breit: a = 2\n\nbild\n    groesse a:            1, 2\n    # Notiz\n    block Lang und breit: 3, -4\nende\n"
+        "quantity a  [1]\ncomponent B\n    quantity x  [1]\n    layout\n        quantity x: 1, 1\n    end\nend\nblock Lang and breit: a = 2\n\nlayout\n    quantity a:           1, 2\n    # Notiz\n    block Lang and breit: 3, -4\nend\n"
     );
     assert_eq!(Quelltext::lies(&f.text).formatiert().text, f.text);
     assert!(Quelltext::lies(&f.text).formatiert().ersetzungen.is_empty());
@@ -638,7 +638,7 @@ fn vorschlaege_im_abschnitt() {
     let keine = HashMap::<String, String>::new();
     let zeile = text
         .lines()
-        .position(|z| z.trim() == "groesse d1:         -20, 300")
+        .position(|z| z.trim() == "quantity d1:        -20, 300")
         .unwrap()
         + 1;
     // Am Zeilenanfang die Arten und `ende`.
@@ -647,10 +647,10 @@ fn vorschlaege_im_abschnitt() {
     let woerter: Vec<_> = anfang.liste.iter().map(|v| v.text.as_str()).collect();
     assert_eq!(
         woerter,
-        ["groesse", "block", "teil", "auswahl", "katalog", "ende"]
+        ["quantity", "block", "part", "choice", "catalog", "end"]
     );
     // Hinter der Art die Elemente der Ebene ohne Eintrag (die eigene Zeile zählt nicht).
-    let nach = v.vorschlaege(Textort { zeile, spalte: 17 }, &keine);
+    let nach = v.vorschlaege(Textort { zeile, spalte: 18 }, &keine);
     assert_eq!(nach.ort, Vorschlagsort::Bildelemente);
     let woerter: Vec<_> = nach.liste.iter().map(|v| v.text.as_str()).collect();
     assert!(woerter.contains(&"d1") && woerter.contains(&"n") && !woerter.contains(&"T"));
@@ -668,10 +668,14 @@ fn vorschlaege_im_abschnitt() {
 }
 
 fn kette_als_text(ringe: usize) -> String {
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
@@ -684,7 +688,7 @@ fn zeit_mit_grossem_abschnitt() {
     let ringe = 33_334;
     let ohne = kette_als_text(ringe);
     let mut mit = ohne.clone();
-    mit.push_str("bild\n");
+    mit.push_str("layout\n");
     for i in 1..=ringe {
         writeln!(
             mit,
@@ -692,7 +696,7 @@ fn zeit_mit_grossem_abschnitt() {
         )
         .unwrap();
     }
-    mit.push_str("ende\n");
+    mit.push_str("end\n");
     let miss = |text: &str| {
         (0..3)
             .map(|_| {

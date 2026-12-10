@@ -144,7 +144,7 @@ const STUFE1: [(&str, &str); 14] = [
     ("x_max", "1.5"),
 ];
 
-const KLEIN: &str = "groesse a [m]\ngroesse b [m]\nblock B: b = 2*a\n";
+const KLEIN: &str = "quantity a [m]\nquantity b [m]\nblock B: b = 2*a\n";
 
 #[test]
 fn text_setzen_aendert_modell_und_stand() {
@@ -324,7 +324,7 @@ fn fehler_nur_im_nutzer_wird_gespeichert_nutzer_behaelt_letzten_guten_stand() {
         .unwrap()
         .text;
     // Für sich fehlerfrei, im Nutzer fehlt der Baustein Stufe.
-    let umbenannt = text.replace("baustein Stufe", "baustein Stufe2");
+    let umbenannt = text.replace("component Stufe", "component Stufe2");
     let Gesetzt::Gespeichert { stand, neu_gelesen } = setze(&o, stufe.als_str(), &umbenannt) else {
         panic!("nicht gespeichert");
     };
@@ -387,7 +387,7 @@ fn datei_anlegen_und_ein_kleines_modell_tippen() {
     assert_eq!(a.pfad, p("neu/zwei.wn"));
     assert_eq!(o.stand(), a.stand);
     assert_eq!(speicher.geschrieben().get(&a.pfad), Some(&String::new()));
-    let text = "groesse x [m]\ngroesse y [m]\nblock Y: y = x + 1[m]\npunkt P: x = 2[m]\n";
+    let text = "quantity x [m]\nquantity y [m]\nblock Y: y = x + 1[m]\npoint P: x = 2[m]\n";
     assert!(matches!(
         setze(&o, "neu/zwei.wn", text),
         Gesetzt::Gespeichert { .. }
@@ -496,10 +496,14 @@ fn laufende_frage_endet_auf_ihrem_stand() {
 /// Kette wie `kern/tests/gross.rs`: Ring `i` hängt über `x_(i-1)` am vorigen.
 fn kette(ringe: usize) -> String {
     use std::fmt::Write as _;
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();

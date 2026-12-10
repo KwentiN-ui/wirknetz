@@ -227,8 +227,8 @@ fn fall_5_start_weit_weg() {
 #[test]
 fn fall_6_fehler() {
     let text = format!(
-        "{MODELL}\ndaten Einzeln: last, U\nzeile Einzeln: 40, 0.062\n\
-         daten Teilweise: last, U\nzeile Teilweise: 40, 0.062±0.001\nzeile Teilweise: 58.5, 0.092\n"
+        "{MODELL}\ndata Einzeln: last, U\nrow Einzeln: 40, 0.062\n\
+         data Teilweise: last, U\nrow Teilweise: 40, 0.062±0.001\nrow Teilweise: 58.5, 0.092\n"
     );
     let modell = lies_modell(&text).unwrap();
     let frei = [("kd", 1000.0), ("E", 3e9)];
@@ -336,7 +336,7 @@ fn lange_reihe() {
     for (name, w) in FEST.iter().copied().chain([("E", 4.4e9), ("kd", 160.0)]) {
         belegung.setze(id(&basis, name), w);
     }
-    let mut text = format!("{MODELL}\ndaten Lang: last, U\n");
+    let mut text = format!("{MODELL}\ndata Lang: last, U\n");
     for i in 0..ZEILEN {
         let anteil =
             f64::from(u32::try_from(i).unwrap()) / f64::from(u32::try_from(ZEILEN).unwrap());
@@ -346,7 +346,7 @@ fn lange_reihe() {
         // Gleichmäßig verteiltes Rauschen von ±1 %.
         let rauschen = 1.0 + 0.01 * (7.0 * anteil * std::f64::consts::TAU * 100.0).sin();
         let u = loesung.wert(id(&basis, "U")).unwrap() * rauschen;
-        writeln!(text, "zeile Lang: {last}, {u}").unwrap();
+        writeln!(text, "row Lang: {last}, {u}").unwrap();
     }
     let modell = lies_modell(&text).unwrap();
     let start = std::time::Instant::now();
@@ -365,7 +365,7 @@ fn lange_reihe() {
 
 #[test]
 fn ohne_freiheitsgrad_keine_streuung() {
-    let text = format!("{MODELL}\ndaten Einzeln: last, U\nzeile Einzeln: 40, 0.062\n");
+    let text = format!("{MODELL}\ndata Einzeln: last, U\nrow Einzeln: 40, 0.062\n");
     let modell = lies_modell(&text).unwrap();
     let fest: Vec<(&str, f64)> = FEST.iter().copied().chain([("E", 4.4e9)]).collect();
     let ergebnis = abgleich(&modell, "Einzeln", &fest, &[("kd", 1000.0)]).unwrap();
@@ -382,9 +382,9 @@ fn ohne_freiheitsgrad_keine_streuung() {
 #[test]
 fn bereich_einer_unbekannten_bremst() {
     // Der Bereich von w aus dem Messgerät (1e-6..0.1) verbietet große E.
-    let alt = "groesse w      [m]       1e-9..0.1";
+    let alt = "quantity w      [m]       1e-9..0.1";
     assert!(MODELL.contains(alt));
-    let text = MODELL.replace(alt, "groesse w      [m]       1e-6..0.1");
+    let text = MODELL.replace(alt, "quantity w      [m]       1e-6..0.1");
     let modell = lies_modell(&text).unwrap();
     let ergebnis = abgleich(&modell, "Feldversuch", &FEST, &[("kd", 1000.0), ("E", 3e9)]).unwrap();
     assert!(wert(&modell, &ergebnis, "E") < 1e12);
@@ -438,9 +438,9 @@ fn eingestellte_spalte_ohne_wirkung() {
             .unwrap()
             .wert(id(&modell, "U"))
             .unwrap();
-        writeln!(zeilen, "zeile Zwei: {last}, {c}, {u}").unwrap();
+        writeln!(zeilen, "row Zwei: {last}, {c}, {u}").unwrap();
     }
-    let modell = lies_modell(&format!("{MODELL}\ndaten Zwei: last, c, U\n{zeilen}")).unwrap();
+    let modell = lies_modell(&format!("{MODELL}\ndata Zwei: last, c, U\n{zeilen}")).unwrap();
     let rollen = [
         ("last", Rolle::Eingestellt),
         ("c", Rolle::Eingestellt),

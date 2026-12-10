@@ -2,41 +2,41 @@
 //!
 //! [`Quelltext::formatiert`] gibt den formatierten Text der ganzen Datei, ohne den
 //! Quelltext zu ändern. Die Regeln sind fest:
-//! - Einrückung vier Leerzeichen je Ebene: in `baustein … ende` und für die Zeilen unter
-//!   `katalog`, `faelle`, `stufen` und `kennlinie`.
+//! - Einrückung vier Leerzeichen je Ebene: in `component … ende` und für die Zeilen unter
+//!   `catalog`, `cases`, `steps` und `curve`.
 //! - Ein Leerzeichen um `=`, die Vergleiche, zweistelliges `+` und `-` und `|`, eines nach
 //!   jedem Komma; keines um `*`, `/`, `^`, innen an Klammern und nach einem Vorzeichen.
-//! - Aufeinanderfolgende `groesse`- und `anschluss`-Zeilen stehen gemeinsam in Spalten (Name, Einheit, Art mit Bereich
+//! - Aufeinanderfolgende `quantity`- und `port`-Zeilen stehen gemeinsam in Spalten (Name, Einheit, Art mit Bereich
 //!   und Wertemenge, Beschreibung), aufeinanderfolgende `block`-Zeilen und die Zeilen einer
 //!   Datenreihe ebenso hinter dem Doppelpunkt. Die Zeilen unter einem Kopf stehen in
 //!   Spalten.
 //! - Höchstens eine Leerzeile hintereinander, keine am Anfang und am Ende; kein Leerraum
 //!   am Zeilenende; die Datei endet mit genau einem Zeilenende.
 //!
-//! - Der Abschnitt `bild` steht am Ende seiner Ebene (im Baustein vor `ende`, sonst am
+//! - Der Abschnitt `layout` steht am Ende seiner Ebene (im Baustein vor `end`, sonst am
 //!   Ende der Datei nach einer Leerzeile), seine Einträge mit der Art in einer Spalte und
 //!   dem Ort in einer zweiten.
-//! - Der Abschnitt `symbol` steht am Ende seines Bausteins vor dem Abschnitt `bild`, die
+//! - Der Abschnitt `symbol` steht am Ende seines Bausteins vor dem Abschnitt `layout`, die
 //!   Wörter der Formen in einer Spalte, die Plätze der Anschlüsse in einer eigenen; der
 //!   Inhalt eines Texts bleibt zeichengenau.
 //!
-//! - Im Abschnitt `frage` stehen die Wörter der Zeilen in einer Spalte, dahinter der Rest
-//!   mit dem Leerraum der Regeln; die Zeilen unter `faelle`, `stufen` und `kennlinie`
-//!   stehen wie im Modell in Spalten, eine Ebene tiefer. `größtes` wird `groesstes`. Der
+//! - Im Abschnitt `question` stehen die Wörter der Zeilen in einer Spalte, dahinter der Rest
+//!   mit dem Leerraum der Regeln; die Zeilen unter `cases`, `steps` und `curve`
+//!   stehen wie im Modell in Spalten, eine Ebene tiefer. Der
 //!   Abschnitt bleibt, wo er steht, und seine Zeilen in ihrer Reihenfolge.
 //!
 //! Erhalten bleiben die Reihenfolge der Stücke (bis auf einen versetzten Abschnitt
-//! `bild` oder `symbol`), jeder Kommentar, die Art der Zeilenenden,
-//! beide Schreibweisen der Schlüsselwörter und die Schreibweise von Namen, Zahlen und
+//! `layout` oder `symbol`), jeder Kommentar, die Art der Zeilenenden,
+//! die Schreibweise von Namen, Zahlen und
 //! Formeln bis auf den Leerraum. Ein Stück mit eigenem Lesefehler bleibt zeichengenau
 //! stehen. Das gelesene Modell ist vor und nach dem Formatieren dasselbe.
 
 use crate::ausdruck::ist_kombinierend;
 use crate::bild::BILD;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort, zielrichtung};
-use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{Fehlerart, LeseFehler, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, Platz, Quelltext, Stueckart};
-use crate::symbol::{ANSCHLUSS, GEFUELLT, SYMBOL};
+use crate::symbol::{ANSCHLUSS, SYMBOL};
 use crate::textstelle::{Datei, Textort, Textspanne};
 use crate::zeilenname;
 
@@ -209,9 +209,9 @@ impl Quelltext {
         neu
     }
 
-    /// Setzt die Abschnitte `symbol` und `bild` ans Ende ihrer Ebene, wenn dahinter noch
-    /// etwas anderes steht: im Baustein vor das `ende`, erst `symbol`, dann `bild`; auf
-    /// der obersten Ebene `bild` mit einer Leerzeile hinter das letzte Stück der Datei. Ein
+    /// Setzt die Abschnitte `symbol` und `layout` ans Ende ihrer Ebene, wenn dahinter noch
+    /// etwas anderes steht: im Baustein vor das `end`, erst `symbol`, dann `layout`; auf
+    /// der obersten Ebene `layout` mit einer Leerzeile hinter das letzte Stück der Datei. Ein
     /// Abschnitt mit Lesefehler bleibt, wo er ist. Gibt die Plätze der versetzten
     /// Abschnitte (ihr eigener Text ist dann leer).
     fn versetze_bilder(&self, kaputt: &[bool], neu: &mut [String], zeilenende: &str) -> Vec<usize> {
@@ -323,7 +323,7 @@ impl Quelltext {
     }
 }
 
-/// Vermerkt die Ersetzungen, die aus `alt` (ab Zeile `zeile`) `neu` machen.
+/// Vermerkt die Ersetzungen, die aus `alt` (ab Zeile `row`) `neu` machen.
 fn ersetze(alt: &str, neu: &str, zeile: usize, ersetzungen: &mut Vec<Ersetzung>) {
     if alt == neu {
         return;
@@ -453,18 +453,18 @@ enum Form {
     Wie,
     /// Fertige Zeilen; die mit Zellen stehen untereinander in Spalten.
     Zeilen(Vec<Zeile>),
-    /// Eine `groesse`-Zeile: Schlüsselwort, Name, Einheit, Mitte, Beschreibung.
+    /// Eine `quantity`-Zeile: Schlüsselwort, Name, Einheit, Mitte, Beschreibung.
     Groesse([String; 5], String),
     /// Eine `block`-Zeile: Kopf mit Doppelpunkt und Inhalt.
     Block(Zeile),
-    /// Eine Zeile `zeile` oder `unschaerfe`: Kopf mit Doppelpunkt und Zellen.
+    /// Eine Zeile `row` oder `uncertainty`: Kopf mit Doppelpunkt und Zellen.
     Messung(Zeile),
 }
 
 /// Breiten der Spalten einer Gruppe, in Zeichen.
 #[derive(Debug, Default)]
 struct Breiten {
-    /// Schlüsselwort, Name, Einheit, Mitte einer `groesse`-Zeile.
+    /// Schlüsselwort, Name, Einheit, Mitte einer `quantity`-Zeile.
     groesse: [usize; 4],
     kopf: usize,
     zellen: Vec<usize>,
@@ -632,8 +632,8 @@ fn eintraege(text: &str) -> Vec<String> {
     zeilenname::teile(text, ',').map(zeilenname_form).collect()
 }
 
-/// Die Form eines Abschnitts `bild`: Kopfzeile, Einträge mit Art und Name in einer Spalte
-/// und dem Ort in einer zweiten, `ende`.
+/// Die Form eines Abschnitts `layout`: Kopfzeile, Einträge mit Art und Name in einer Spalte
+/// und dem Ort in einer zweiten, `end`.
 fn forme_bild<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
     let mut fertig = vec![Zeile::ganz(0, woerter(kopf), kommentar)];
     let mut davor_leer = false;
@@ -649,7 +649,7 @@ fn forme_bild<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a 
         }
         davor_leer = false;
         let (wort, rest) = erstes_wort(inhalt);
-        if normalform(wort) == "ende" {
+        if wort == "end" {
             fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
             continue;
         }
@@ -668,7 +668,7 @@ fn forme_bild<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a 
 
 /// Die Form eines Abschnitts `symbol`: Kopfzeile, die Formen mit ihrem Wort in einer
 /// Spalte und den Zahlen dahinter, die Plätze der Anschlüsse mit Name und Doppelpunkt in
-/// einer eigenen Spalte, `ende`. Der Inhalt eines Texts bleibt zeichengenau.
+/// einer eigenen Spalte, `end`. Der Inhalt eines Texts bleibt zeichengenau.
 fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'a str>) -> Form {
     // Je Zeile: Kopf, Rest, Kommentar, ob sie ein Platz ist; `None` für Kommentarzeilen.
     let mut fertig = vec![Zeile::ganz(0, woerter(kopf), kommentar)];
@@ -686,7 +686,7 @@ fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'
         }
         davor_leer = false;
         let (wort, rest) = erstes_wort(inhalt);
-        if normalform(wort) == "ende" {
+        if wort == "end" {
             fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
             continue;
         }
@@ -705,11 +705,7 @@ fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'
                 Some(stelle) => rest.split_at(stelle),
                 None => (rest, ""),
             };
-            let mut zahlen = eintraege(zahlen).join(", ");
-            // Beide Schreibweisen werden gelesen, geschrieben wird `gefuellt`.
-            if let Some(davor) = zahlen.strip_suffix("gefüllt") {
-                zahlen = format!("{davor}{GEFUELLT}");
-            }
+            let zahlen = eintraege(zahlen).join(", ");
             let rest = match (zahlen.is_empty(), text.is_empty()) {
                 (_, true) => zahlen,
                 (true, false) => text.to_owned(),
@@ -739,7 +735,7 @@ fn forme_symbol<'a>(kopf: &str, kommentar: &str, zeilen: impl Iterator<Item = &'
     Form::Zeilen(fertig)
 }
 
-/// Der Rest einer Zeile des Abschnitts `frage` hinter ihrem Wort, mit dem Leerraum der
+/// Der Rest einer Zeile des Abschnitts `question` hinter ihrem Wort, mit dem Leerraum der
 /// Regeln. `None`, wenn er sich nicht zerlegen lässt.
 fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
     let liste = |f: fn(&str) -> String| glieder(rest).into_iter().map(f).collect::<Vec<_>>();
@@ -796,9 +792,9 @@ fn fragerest(wort: Fragewort, rest: &str) -> Option<String> {
     })
 }
 
-/// Die Form eines Abschnitts `frage`: Kopfzeile, die Zeilen mit ihrem Wort in einer
-/// Spalte, die Zeilen unter `faelle`, `stufen` und `kennlinie` eine Ebene tiefer in
-/// Spalten, `ende`.
+/// Die Form eines Abschnitts `question`: Kopfzeile, die Zeilen mit ihrem Wort in einer
+/// Spalte, die Zeilen unter `cases`, `steps` und `curve` eine Ebene tiefer in
+/// Spalten, `end`.
 fn forme_frage<'a>(
     wort: &str,
     rest: &str,
@@ -844,7 +840,7 @@ fn forme_frage<'a>(
             continue;
         }
         tabellen.extend(tabelle.take().map(|(_, reihen)| reihen));
-        if normalform(wort) == "ende" {
+        if wort == "end" {
             fertig.push(Zeile::ganz(0, woerter(inhalt), kommentar));
             continue;
         }
@@ -911,7 +907,7 @@ fn forme(text: &str) -> Form {
     };
     let (inhalt, kommentar) = teile(erste);
     let (wort, rest) = erstes_wort(inhalt);
-    let art = normalform(wort);
+    let art = wort;
     // `Name: rest`, der Kopf mit Doppelpunkt.
     let benannt = || {
         let (name, nach) = rest.split_once(':')?;
@@ -933,7 +929,7 @@ fn forme(text: &str) -> Form {
         }
     };
     match art {
-        "groesse" | "anschluss" => {
+        "quantity" | "port" => {
             groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into()))
         }
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {
@@ -943,24 +939,24 @@ fn forme(text: &str) -> Form {
                 Form::Block(einzeln(kopf, vec![formel(nach)]))
             }
         }),
-        "zeile" | "unschaerfe" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+        "row" | "uncertainty" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             Form::Messung(einzeln(kopf, eintraege(nach)))
         }),
-        "auswahl" | "daten" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+        "choice" | "data" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             mit(kopf, eintraege(nach).join(", "))
         }),
-        "punkt" => benannt().map_or(Form::Wie, |(kopf, nach)| {
+        "point" => benannt().map_or(Form::Wie, |(kopf, nach)| {
             let werte: Vec<String> = zeilenname::teile(nach, ',').map(paar).collect();
             mit(kopf, werte.join(", "))
         }),
-        "teil" => benannt()
+        "part" => benannt()
             .and_then(|(kopf, nach)| Some(mit(kopf, teil(nach)?)))
             .unwrap_or(Form::Wie),
-        "baustein" | "ende" | "nutze" => mit(wort.to_owned(), woerter(rest)),
+        "component" | "end" | "use" => mit(wort.to_owned(), woerter(rest)),
         BILD => forme_bild(inhalt, kommentar, zeilen),
         SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
         FRAGE => forme_frage(wort, rest, kommentar, zeilen),
-        "katalog" | "faelle" | "stufen" | "kennlinie" => benannt()
+        "catalog" | "cases" | "steps" | "curve" => benannt()
             .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
@@ -977,7 +973,7 @@ fn forme_tabelle<'a>(
     zeilen: impl Iterator<Item = &'a str>,
 ) -> Option<Form> {
     let nach = match art {
-        "katalog" => eintraege(nach).join(", "),
+        "catalog" => eintraege(nach).join(", "),
         _ => woerter(nach),
     };
     let mut fertig = vec![Zeile::ganz(
@@ -1004,13 +1000,13 @@ fn forme_tabelle<'a>(
         davor_leer = false;
         let (vor, nach) = zeilenname::teile_einmal(inhalt, ':')?;
         let werte = match art {
-            "stufen" if vor.trim() == "je" => eintraege(nach),
-            "katalog" | "stufen" => nach.split(',').map(formel).collect(),
+            "steps" if vor.trim() == "per" => eintraege(nach),
+            "catalog" | "steps" => nach.split(',').map(formel).collect(),
             _ => vec![formel(nach)],
         };
         let kopf = match art {
-            "katalog" => zeilenname_form(vor),
-            "stufen" => woerter(vor),
+            "catalog" => zeilenname_form(vor),
+            "steps" => woerter(vor),
             _ => formel(vor),
         };
         fertig.push(Zeile {
@@ -1023,7 +1019,7 @@ fn forme_tabelle<'a>(
     Some(Form::Zeilen(fertig))
 }
 
-/// Die Spalten einer `groesse`-Zeile: Schlüsselwort, Name, Einheit, Mitte (Art, Bereich,
+/// Die Spalten einer `quantity`-Zeile: Schlüsselwort, Name, Einheit, Mitte (Art, Bereich,
 /// Wertemenge), Beschreibung.
 fn groesse(wort: &str, rest: &str) -> Option<[String; 5]> {
     let (name, rest) = erstes_wort(rest);
@@ -1049,7 +1045,7 @@ fn paar(text: &str) -> String {
     }
 }
 
-/// Der Text einer `teil`-Zeile nach dem Doppelpunkt: `Baustein (innen = außen, ...)`.
+/// Der Text einer `part`-Zeile nach dem Doppelpunkt: `Baustein (innen = außen, ...)`.
 fn teil(text: &str) -> Option<String> {
     let Some((baustein, klammer)) = text.split_once('(') else {
         return Some(woerter(text));
@@ -1218,12 +1214,9 @@ mod tests {
             ),
             ("k = - a ^ - 1 + 1e-5", "k = -a^-1 + 1e-5"),
             ("sigH1<=sigHzul", "sigH1 <= sigHzul"),
-            ("waage I|h,t_w", "waage I | h, t_w"),
+            ("balance I|h,t_w", "balance I | h, t_w"),
             ("max(a , b)*-2", "max(a, b)*-2"),
-            (
-                "wenn (a+b) < 1 und W ist S235",
-                "wenn (a + b) < 1 und W ist S235",
-            ),
+            ("if (a+b) < 1 and W is S235", "if (a + b) < 1 and W is S235"),
             (
                 "s1.n/s1.u \u{2212} 2\u{b7}pi",
                 "s1.n/s1.u \u{2212} 2\u{b7}pi",

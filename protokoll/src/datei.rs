@@ -186,7 +186,7 @@ impl fmt::Display for Ordnerstand {
 pub enum Dateiart {
     /// Ein Modell: Es hat Elemente außerhalb von Bausteinen (oder ist leer).
     Modell,
-    /// Eine Bibliothek: nur Bausteine und `nutze`.
+    /// Eine Bibliothek: nur Bausteine und `use`.
     Bibliothek,
     /// Die Datei war nicht lesbar; Meldung des Betriebssystems.
     Unlesbar {
@@ -225,7 +225,7 @@ pub enum Meldungsart {
     /// Folge eines anderen Fehlers (ein Name, dessen Element wegen eines eigenen Fehlers
     /// fehlt).
     Folge,
-    /// Hinweis: hindert weder Speichern noch Rechnen (etwa ein Eintrag im Abschnitt `bild`
+    /// Hinweis: hindert weder Speichern noch Rechnen (etwa ein Eintrag im Abschnitt `layout`
     /// für ein Element, das es nicht mehr gibt).
     Hinweis,
 }
@@ -318,7 +318,7 @@ pub struct DateiText {
 /// Einen Text prüfen, ohne ihn zu speichern.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PruefAnfrage {
-    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `nutze` sucht).
+    /// Die Datei, für die der Text gedacht ist (bestimmt, wo `use` sucht).
     pub datei: DateiPfad,
     /// Der Text.
     pub text: String,
@@ -633,7 +633,7 @@ mod tests {
         hin_und_zurueck(&DateiText {
             datei: p("a.wn"),
             stand,
-            text: "groesse a [m]\r\n\tgroesse b [m]".into(),
+            text: "quantity a [m]\r\n\tquantity b [m]".into(),
             meldungen: vec![meldung(Meldungsart::Eigen), meldung(Meldungsart::Folge)],
         });
         hin_und_zurueck(&PruefAnfrage {

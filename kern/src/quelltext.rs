@@ -1,9 +1,9 @@
 //! Der Text einer `.wn`-Datei als Folge von Stücken, verlustfrei lesbar und schreibbar.
 //!
 //! Ein [`Quelltext`] teilt die Datei in Stücke: Elemente mit ihrem Text (eine Zeile oder,
-//! bei `faelle`, `stufen`, `kennlinie` und `katalog`, der Kopf mit seinen Zeilen), ganze
+//! bei `cases`, `steps`, `curve` und `catalog`, der Kopf mit seinen Zeilen), ganze
 //! Kommentarzeilen und Leerzeilen. [`Quelltext::schreibe`] gibt den gelesenen Text
-//! zeichengenau zurück, mit Umlauten, beiden Schreibweisen der Schlüsselwörter,
+//! zeichengenau zurück, mit Umlauten,
 //! Tabulatoren und `\r\n`. Der Quelltext hält kein Modell; das Modell entsteht aus ihm
 //! ([`Quelltext::modell`]).
 //!
@@ -13,9 +13,9 @@
 //! - [`Quelltext::fuege_ein`] fügt ein Element nach einem anderen, am Ende eines Bausteins
 //!   oder am Ende der Datei ein,
 //! - [`Quelltext::entferne`] entfernt ein Element. **Ein Kommentar direkt über dem
-//!   Element (ohne Leerzeile dazwischen) geht mit, ebenso seine Zeile im Abschnitt `bild`
+//!   Element (ohne Leerzeile dazwischen) geht mit, ebenso seine Zeile im Abschnitt `layout`
 //!   seiner Ebene**; das sind die beiden Regeln dieser Art. Ein Baustein geht mit allem
-//!   bis zu seinem `ende`.
+//!   bis zu seinem `end`.
 //! - [`Quelltext::benenne_um`] benennt eine Größe, einen Block, einen Baustein oder ein Teil
 //!   um, mit allen Verweisen (Formeln, Fälle, Punkte, Datenreihen, Übergaben an Teile und
 //!   Pfade wie `s1.x`). Kommentare und Beschreibungen bleiben unberührt.
@@ -66,7 +66,7 @@ use crate::frage::{FRAGE, Fragewort, Fragezeile, zerlege_zeile};
 use crate::lesen::{
     Blockart, Fallzeile, Gelesen, LeseFehler, erstes_wort, ist_katalogzeile, ist_schluesselwort,
     ist_stuetzpunkt, lies_groesse_teile, lies_modell_alles_gehalten, lies_modell_alles_in,
-    normalform, ohne_kommentar,
+    ohne_kommentar,
 };
 use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
@@ -92,38 +92,38 @@ pub use umbau::{
 /// Art eines Elements im Quelltext, nach seinem Schlüsselwort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Elementart {
-    /// `groesse`.
+    /// `quantity`.
     Groesse,
-    /// `auswahl`.
+    /// `choice`.
     Auswahl,
-    /// `katalog` mit seinen Zeilen.
+    /// `catalog` mit seinen Zeilen.
     Katalog,
-    /// `block`, `faelle`, `stufen`, `kennlinie`.
+    /// `block`, `cases`, `steps`, `curve`.
     Block,
-    /// `teil`.
+    /// `part`.
     Teil,
-    /// `punkt`.
+    /// `point`.
     Punkt,
-    /// `daten`.
+    /// `data`.
     Daten,
-    /// `unschaerfe` einer Datenreihe (Name ist der der Reihe).
+    /// `uncertainty` einer Datenreihe (Name ist der der Reihe).
     Unschaerfe,
-    /// `zeile` einer Datenreihe (Name ist der der Reihe).
+    /// `row` einer Datenreihe (Name ist der der Reihe).
     Messung,
-    /// `baustein`: nur die Kopfzeile, sein Inhalt sind eigene Stücke.
+    /// `component`: nur die Kopfzeile, sein Inhalt sind eigene Stücke.
     Baustein,
-    /// `ende` eines Bausteins.
+    /// `end` eines Bausteins.
     Ende,
-    /// Der Abschnitt `bild` einer Ebene von `bild` bis zu seinem `ende`, ohne Namen
+    /// Der Abschnitt `layout` einer Ebene von `layout` bis zu seinem `end`, ohne Namen
     /// ([`crate::bild`]).
     Bild,
-    /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `ende`, ohne
+    /// Der Abschnitt `symbol` eines Bausteins von `symbol` bis zu seinem `end`, ohne
     /// Namen ([`crate::symbol`]).
     Symbol,
-    /// Der Abschnitt `frage` von der Kopfzeile bis zu seinem `ende`, mit dem Namen der
+    /// Der Abschnitt `question` von der Kopfzeile bis zu seinem `end`, mit dem Namen der
     /// Frage ([`crate::frage`]); nur in der obersten Ebene.
     Frage,
-    /// `nutze` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
+    /// `use` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
     Unbekannt,
@@ -136,7 +136,7 @@ pub enum Elementart {
 pub struct Schluessel {
     /// Art.
     pub art: Elementart,
-    /// Name, gefaltet (für `unschaerfe` und `zeile` der Name der Reihe).
+    /// Name, gefaltet (für `uncertainty` und `row` der Name der Reihe).
     pub name: String,
     /// Der Baustein (gefaltet), in dem das Element steht; `None` im Modell selbst.
     pub baustein: Option<String>,
@@ -196,9 +196,9 @@ impl Platz {
 /// Wo ein neues Element hinkommt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Einfuegeort<'a> {
-    /// Direkt nach diesem Element (bei einem Baustein: nach seinem `ende`).
+    /// Direkt nach diesem Element (bei einem Baustein: nach seinem `end`).
     Nach(Platz),
-    /// Als letztes Element des Bausteins mit diesem Namen, vor `ende`.
+    /// Als letztes Element des Bausteins mit diesem Namen, vor `end`.
     EndeVon(&'a str),
     /// Am Ende der Datei.
     Dateiende,
@@ -229,7 +229,7 @@ pub enum Aenderungsfehler {
         /// Zahl der Stücke im neuen Text, die Elemente sind.
         stuecke: usize,
     },
-    /// Der neue Text ist ein `baustein` oder `ende`; Bausteine werden zeilenweise gebaut.
+    /// Der neue Text ist ein `component` oder `end`; Bausteine werden zeilenweise gebaut.
     Bausteinzeile,
     /// Kein Element an diesem Platz.
     KeinPlatz {
@@ -436,7 +436,7 @@ pub enum Aenderungsfehler {
         auswahl: String,
     },
     /// Die Bedingung eines Fallblocks nennt die Zeile, die entfernt werden soll
-    /// (`wenn Werkstoff ist S235`); erst die Bedingung ändern.
+    /// (`if Werkstoff is S235`); erst die Bedingung ändern.
     ZeileInBedingung {
         /// Name des Katalogs oder der Auswahl.
         auswahl: String,
@@ -460,7 +460,7 @@ impl fmt::Display for Aenderungsfehler {
             Self::KeinElement { stuecke } => {
                 write!(f, "der neue Text hat {stuecke} Stücke statt eines Elements")
             }
-            Self::Bausteinzeile => write!(f, "`baustein` und `ende` gehen nur als eigene Zeilen"),
+            Self::Bausteinzeile => write!(f, "`component` und `end` gehen nur als eigene Zeilen"),
             Self::KeinPlatz { platz } => write!(f, "kein Element an Platz {}", platz.0),
             Self::UnbekannterBaustein { name } => write!(f, "kein Baustein \"{name}\""),
             Self::UnbekannterName { name } => write!(f, "nichts heißt \"{name}\""),
@@ -626,22 +626,22 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
 
 /// Art einer nicht leeren Zeile als Kopf eines Elements.
 pub(crate) fn kopfart(wort: &str) -> Elementart {
-    match normalform(wort) {
-        "groesse" | "anschluss" => Elementart::Groesse,
-        "auswahl" => Elementart::Auswahl,
-        "katalog" => Elementart::Katalog,
-        "block" | "faelle" | "stufen" | "kennlinie" => Elementart::Block,
-        "teil" => Elementart::Teil,
-        "punkt" => Elementart::Punkt,
-        "daten" => Elementart::Daten,
-        "unschaerfe" => Elementart::Unschaerfe,
-        "zeile" => Elementart::Messung,
-        "baustein" => Elementart::Baustein,
-        "ende" => Elementart::Ende,
+    match wort {
+        "quantity" | "port" => Elementart::Groesse,
+        "choice" => Elementart::Auswahl,
+        "catalog" => Elementart::Katalog,
+        "block" | "cases" | "steps" | "curve" => Elementart::Block,
+        "part" => Elementart::Teil,
+        "point" => Elementart::Punkt,
+        "data" => Elementart::Daten,
+        "uncertainty" => Elementart::Unschaerfe,
+        "row" => Elementart::Messung,
+        "component" => Elementart::Baustein,
+        "end" => Elementart::Ende,
         BILD => Elementart::Bild,
         SYMBOL => Elementart::Symbol,
         FRAGE => Elementart::Frage,
-        "nutze" => Elementart::Nutze,
+        "use" => Elementart::Nutze,
         _ => Elementart::Unbekannt,
     }
 }
@@ -652,7 +652,7 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 }
 
 /// Name eines Elements als Stück seiner Kopfzeile (`rest`: die Zeile nach dem
-/// Schlüsselwort); bei `nutze` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
+/// Schlüsselwort); bei `use` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
         Elementart::Groesse | Elementart::Baustein | Elementart::Frage => erstes_wort(rest).0,
@@ -668,16 +668,16 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
 
 /// Ob eine Zeile mit diesem ersten Wort zum Element mit diesem Kopf gehört.
 fn gehoert_zu(kopf: &str, wort: &str) -> bool {
-    match normalform(kopf) {
-        "katalog" => ist_katalogzeile(wort),
-        "faelle" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
-        "stufen" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
-        "kennlinie" => ist_stuetzpunkt(wort),
+    match kopf {
+        "catalog" => ist_katalogzeile(wort),
+        "cases" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
+        "steps" => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
+        "curve" => ist_stuetzpunkt(wort),
         _ => false,
     }
 }
 
-/// Teilt Zeilen in Stücke. `baustein` ist der Baustein, in dem die erste Zeile steht.
+/// Teilt Zeilen in Stücke. `component` ist der Baustein, in dem die erste Zeile steht.
 fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck> {
     let mut stuecke = Vec::with_capacity(zeilen.len());
     let mut i = 0;
@@ -697,7 +697,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         }
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
-        let abschnitt = normalform(wort);
+        let abschnitt = wort;
         if matches!(abschnitt, BILD | SYMBOL | FRAGE) {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
             // Baustein (eine Frage auch bis vor die nächste Frage) oder zur letzten Zeile
@@ -709,12 +709,12 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
                 if z.inhalt.is_empty() {
                     continue;
                 }
-                let erstes = normalform(erstes_wort(z.inhalt).0);
-                if erstes == "baustein" || (abschnitt == FRAGE && erstes == FRAGE) {
+                let erstes = erstes_wort(z.inhalt).0;
+                if erstes == "component" || (abschnitt == FRAGE && erstes == FRAGE) {
                     break;
                 }
                 bis = j;
-                if erstes == "ende" {
+                if erstes == "end" {
                     break;
                 }
             }
@@ -774,7 +774,7 @@ impl Quelltext {
         Self::lies_mit(text, &KeineQuelle)
     }
 
-    /// Liest einen Text, der mit `nutze` andere Dateien nutzt, und hält deren Texte aus
+    /// Liest einen Text, der mit `use` andere Dateien nutzt, und hält deren Texte aus
     /// `quelle` fest: [`Quelltext::modell`] und die Prüfung der Änderungen lesen sie von
     /// dort, nicht erneut aus der Quelle. Eine Datei, die erst eine Änderung nutzt, fehlt
     /// also; dann den Quelltext neu lesen.
@@ -784,7 +784,7 @@ impl Quelltext {
     }
 
     /// Wie [`Quelltext::lies_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel
-    /// von `quelle` (etwa `projekte/kran.wn`): Ihre `nutze`-Zeilen gelten relativ zu ihrem
+    /// von `quelle` (etwa `projekte/kran.wn`): Ihre `use`-Zeilen gelten relativ zu ihrem
     /// Ordner und dürfen mit `..` bis zur Wurzel führen; die Pfade der Quelle und der
     /// Befehle über Dateien ([`Quelltext::fuege_teil_ein`]) zählen ab der Wurzel.
     #[must_use]
@@ -877,7 +877,7 @@ impl Quelltext {
             + 1
     }
 
-    /// Liest neuen Text als genau ein Element im Baustein `baustein`.
+    /// Liest neuen Text als genau ein Element im Baustein `component`.
     fn neues_element(
         &self,
         text: &str,
@@ -1016,7 +1016,7 @@ impl Quelltext {
     }
 
     /// Wie [`Quelltext::fuege_ein`]; nutzt der neue Text eine Datei, die noch nicht
-    /// geladen ist (etwa eine neue `nutze`-Zeile), kommt sie aus `quelle`. Ohne Quelle ist
+    /// geladen ist (etwa eine neue `use`-Zeile), kommt sie aus `quelle`. Ohne Quelle ist
     /// sie [`crate::NutzeFehler::DateiNichtGeladen`].
     ///
     /// # Errors
@@ -1078,8 +1078,8 @@ impl Quelltext {
         ergebnis
     }
 
-    /// Macht die Größe an `platz` zum Anschluss ihres Bausteins (`anschluss` statt
-    /// `groesse`) oder zurück zur Größe. Nur das Schlüsselwort ändert sich, der Rest der
+    /// Macht die Größe an `platz` zum Anschluss ihres Bausteins (`port` statt
+    /// `quantity`) oder zurück zur Größe. Nur das Schlüsselwort ändert sich, der Rest der
     /// Zeile bleibt zeichengenau. Ist sie es schon, ändert sich nichts. Für eine Größe in
     /// einer genutzten Datei geht der Befehl an den Quelltext dieser Datei.
     ///
@@ -1100,11 +1100,11 @@ impl Quelltext {
             return Err(Aenderungsfehler::AnschlussAusserhalb);
         }
         let wort = erstes_wort(stueck.text.trim_start()).0;
-        if (wort == "anschluss") == anschluss {
+        if (wort == "port") == anschluss {
             return Ok(());
         }
         let von = stueck.text.len() - stueck.text.trim_start().len();
-        let neu = if anschluss { "anschluss" } else { "groesse" };
+        let neu = if anschluss { "port" } else { "quantity" };
         stueck.text.replace_range(von..von + wort.len(), neu);
         let schluessel = stueck.schluessel().cloned();
         if !anschluss
@@ -1127,8 +1127,8 @@ impl Quelltext {
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort keine Größe steht;
     /// [`Aenderungsfehler::BereichUngueltig`], wenn die Zeile mit dem Bereich nicht lesbar
-    /// wäre (Grenzen keine Zahlen oder verkehrt, `ganz` ohne Bereich, ein Wert der Liste
-    /// `aus` außerhalb). Der Quelltext ist dann unverändert.
+    /// wäre (Grenzen keine Zahlen oder verkehrt, `integer` ohne Bereich, ein Wert der Liste
+    /// `from` außerhalb). Der Quelltext ist dann unverändert.
     pub fn setze_bereich(
         &mut self,
         platz: Platz,
@@ -1167,7 +1167,7 @@ impl Quelltext {
                 let nach_einheit = rest.find(']').map_or(rest.len(), |i| i + 1);
                 let danach = rest.get(nach_einheit..).unwrap_or_default();
                 let (wort, _) = erstes_wort(danach);
-                let hinter = if matches!(normalform(wort), "waehlbar" | "abzudecken" | "unsicher") {
+                let hinter = if matches!(wort, "design" | "demand" | "uncertain") {
                     ab(wort) + wort.len()
                 } else {
                     ab(rest) + nach_einheit
@@ -1186,7 +1186,7 @@ impl Quelltext {
         Ok(())
     }
 
-    /// Platz des `ende` zum Baustein an `kopf` (oder das letzte Stück, wenn es fehlt).
+    /// Platz des `end` zum Baustein an `kopf` (oder das letzte Stück, wenn es fehlt).
     fn ende_von(&self, kopf: usize) -> usize {
         self.stuecke
             .iter()
@@ -1200,10 +1200,10 @@ impl Quelltext {
     }
 
     /// Entfernt das Element an `platz` mit einem Kommentar direkt darüber (ohne Leerzeile
-    /// dazwischen) und mit seiner Zeile im Abschnitt `bild` seiner Ebene; ein Anschluss
+    /// dazwischen) und mit seiner Zeile im Abschnitt `layout` seiner Ebene; ein Anschluss
     /// auch mit seinem Platz im Abschnitt `symbol` (ein Platzhalter `{x}` in einem Text
     /// bleibt stehen und wird beim Lesen ein Hinweis). Ein Baustein geht mit allem bis zu
-    /// seinem `ende`. Die Abschnitte `bild` und `symbol` selbst gehen als Ganzes.
+    /// seinem `end`. Die Abschnitte `layout` und `symbol` selbst gehen als Ganzes.
     ///
     /// # Errors
     /// [`Aenderungsfehler::KeinPlatz`], wenn dort kein Element steht.
@@ -1291,7 +1291,7 @@ impl Quelltext {
         };
         if !gueltig
             || ist_schluesselwort(neu)
-            || RESERVIERT.contains(&normalform(neu))
+            || RESERVIERT.contains(&neu)
             || FUNKTIONEN.contains(&neu_g.as_str())
         {
             return Err(Aenderungsfehler::UngueltigerName {
@@ -1363,18 +1363,18 @@ impl Quelltext {
 
 /// Wörter, die in Köpfen und Bedingungen eine Bedeutung haben und kein Name sein dürfen.
 pub(crate) const RESERVIERT: [&str; 12] = [
-    "ueber",
-    "je",
-    "ist",
-    "und",
-    "oder",
-    "aus",
-    "ganz",
-    "waehlbar",
-    "abzudecken",
-    "unsicher",
-    "abhaengig",
-    "waage",
+    "over",
+    "per",
+    "is",
+    "and",
+    "or",
+    "from",
+    "integer",
+    "design",
+    "demand",
+    "uncertain",
+    "depends",
+    "balance",
 ];
 
 /// Namen der Funktionen in Formeln: kein neuer Name, und ein Name vor `(` ist nie ein
@@ -1403,7 +1403,7 @@ enum Bezug {
     GroessenIn(String),
 }
 
-/// Byte, an dem `teil` in `ganz` beginnt.
+/// Byte, an dem `part` in `integer` beginnt.
 fn versatz(ganz: &str, teil: &str) -> Option<usize> {
     teil.as_ptr().addr().checked_sub(ganz.as_ptr().addr())
 }
@@ -1477,28 +1477,28 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         };
     }
     // Zeilen unter einem Kopf.
-    if !std::ptr::eq(inhalt, kopf) && !normalform(kopf).is_empty() {
+    if !std::ptr::eq(inhalt, kopf) && !kopf.is_empty() {
         return match Fallzeile::von(wort) {
             Some(Fallzeile::Wenn | Fallzeile::Sonst) => vec![(rest, Bezug::Groessen)],
             Some(Fallzeile::Bis | Fallzeile::Je) | None => Vec::new(),
         };
     }
-    match normalform(wort) {
-        "groesse" | "anschluss" => {
+    match wort {
+        "quantity" | "port" => {
             vec![(erstes_wort(rest).0, Bezug::Name(Elementart::Groesse))]
         }
-        "block" | "faelle" | "stufen" | "kennlinie" => vor_und_nach(Elementart::Block),
-        "katalog" => vor_und_nach(Elementart::Katalog),
-        "daten" => vor_und_nach(Elementart::Daten),
-        "punkt" => match rest.split_once(':') {
+        "block" | "cases" | "steps" | "curve" => vor_und_nach(Elementart::Block),
+        "catalog" => vor_und_nach(Elementart::Katalog),
+        "data" => vor_und_nach(Elementart::Daten),
+        "point" => match rest.split_once(':') {
             Some((_, nach)) => nach
                 .split(',')
                 .filter_map(|e| e.split_once('=').map(|(g, _)| (g, Bezug::Groessen)))
                 .collect(),
             None => Vec::new(),
         },
-        "baustein" => vec![(erstes_wort(rest).0, Bezug::Baustein)],
-        "teil" => {
+        "component" => vec![(erstes_wort(rest).0, Bezug::Baustein)],
+        "part" => {
             let Ok(kopf) = lies_teil_kopf(rest) else {
                 return Vec::new();
             };
@@ -1522,7 +1522,7 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
 }
 
 /// Die Bytes einer Zeile, an denen das Ziel genannt ist: sein Name im Kopf und alle
-/// Verweise. `kopfzeile` ist der Inhalt der ersten Zeile des Stücks, `bereich` der
+/// Verweise. `kopfzeile` ist der Inhalt der ersten Zeile des Stücks, `range` der
 /// Sichtbereich des Stücks.
 fn nennungen_der_zeile(
     zeile: &str,
@@ -1581,7 +1581,7 @@ fn nennungen_der_zeile(
     ersetzungen
 }
 
-/// Schreibt den Text eines Stücks mit umbenannten Namen nach `aus`.
+/// Schreibt den Text eines Stücks mit umbenannten Namen nach `from`.
 fn benenne_im_stueck(
     text: &str,
     schluessel: &Schluessel,

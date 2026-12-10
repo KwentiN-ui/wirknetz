@@ -43,28 +43,28 @@ Auch eine frühe Auslegung ist möglich, bevor es Formeln gibt: Mit „hängt ab
 
 ## Ein Modell im Text
 
-Ein Modell ist eine Textdatei `.wn`. Die Schlüsselwörter sind deutsch:
+Ein Modell ist eine Textdatei `.wn`. Die Schlüsselwörter sind englisch, Namen und Beschreibungen frei:
 
 ```text
 # Zugstab: Durchmesser so wählen, dass die Spannung hält.
-groesse F       [N]   abzudecken          "Last"
-groesse d       [m]   waehlbar 0.001..0.1 "Durchmesser"
-groesse A       [m^2]                     "Querschnittsfläche"
-groesse sig     [Pa]                      "Spannung"
-groesse sig_zul [Pa]  unsicher 180e6..220e6 "Zulässige Spannung"
+quantity F        [N]    demand                  "Last"
+quantity d        [m]    design 0.001..0.1       "Durchmesser"
+quantity A        [m^2]                          "Querschnittsfläche"
+quantity sig      [Pa]                           "Spannung"
+quantity sig_zul  [Pa]   uncertain 180e6..220e6  "Zulässige Spannung"
 
 block Querschnitt:       A = pi*d^2/4
 block Spannung:          sig = F/A
 block Nachweis Spannung: sig <= sig_zul
 
-punkt Beispiel: F = 1000[N], d = 10[mm], sig_zul = 200[MPa]
+point Beispiel: F = 1000[N], d = 10[mm], sig_zul = 200[MPa]
 
-frage Auslegung "Durchmesser für die Last bei gewählter Spannung"
-    bekannt   F = 1000[N], sig = 150[MPa], sig_zul = 200[MPa]
-    gesucht   d
-    nachweise Nachweis Spannung
-    start     Beispiel
-ende
+question Auslegung "Durchmesser für die Last bei gewählter Spannung"
+    known  F = 1000[N], sig = 150[MPa], sig_zul = 200[MPa]
+    find   d
+    checks Nachweis Spannung
+    start  Beispiel
+end
 ```
 
 Mehr dazu in [doku/textformat.md](doku/textformat.md). Die Oberfläche schreibt dasselbe
