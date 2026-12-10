@@ -610,6 +610,7 @@ button.kopf-hinweis { font-size: 0.8rem; border-radius: 3px; padding: 0.1rem 0.4
 button.kopf-hinweis.widerspruch { border-color: var(--fehler); color: var(--fehler); background: #fdecee; font-weight: 600; }
 table.gewaehlt tr.ohne-wirkung td.groesse-zelle { opacity: 0.55; }
 table.gewaehlt tr.ohne-wirkung td.groesse-zelle::after { content: " · ohne Wirkung"; font-size: 0.75rem; color: #888; }
+html:lang(en) table.gewaehlt tr.ohne-wirkung td.groesse-zelle::after { content: " · no effect"; }
 ul.ueberzaehlig li.fehler { color: var(--fehler); }
 
 .schieber-rahmen.gesperrt { opacity: 0.35; }
