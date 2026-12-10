@@ -11,7 +11,9 @@
 //! Der Befehl liest kein Modell und ist linear in der Länge des Texts. Er prüft am Text:
 //! Der Punkt ist da und seine Zeile lesbar; jeder Name ist eine Größe (für einen Wert) oder
 //! eine Auswahl oder ein Katalog (für eine Wahl) der obersten Ebene, auch als Pfad `s1.n`
-//! in ein Teil; ein Wert ist eine endliche Zahl, wie der Leser sie in einem Punkt liest;
+//! in ein Teil; ein Wert ist eine endliche Zahl, wie der Leser sie in einem Punkt liest,
+//! wahlweise mit Einheit (`20[kN]`); fehlt sie und braucht die Größe eine, schreibt der
+//! Befehl die Einheit der Größe dazu ([`crate::wertangabe`]);
 //! die Zeile ist eine Zeile der Auswahl. Bereich und Wertemenge der Größe prüft er nicht,
 //! das meldet das Lesen. Bei einem Fehler ist der Quelltext unverändert, auch wenn frühere
 //! Änderungen der Liste gegangen wären.
@@ -24,8 +26,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::teile::{BENANNT, Fund, ersetzt};
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext};
-use crate::ausdruck::gefaltet;
+use crate::ausdruck::{gefaltet, lies_zahl};
 use crate::lesen::{erstes_wort, ohne_kommentar};
+use crate::wertangabe::{self, Wertfehler};
 use crate::zeilenname::{geschrieben, ohne_anfuehrungszeichen, teile, teile_einmal};
 
 /// Eine Änderung an einem Punkt ([`Quelltext::setze_punktwerte`]). Namen sind Namen der
@@ -185,9 +188,38 @@ fn zeilen_von(fund: &Fund) -> HashSet<String> {
         .collect()
 }
 
-/// Ob der Leser `wert` in einem Punkt als endliche Zahl liest.
-fn ist_zahl(wert: &str) -> bool {
-    wert.parse::<f64>().is_ok_and(f64::is_finite)
+/// Der Wert `wert` der Größe `name` (gefunden als `fund`), wie er im Punkt stehen soll:
+/// mit der Einheit der Größe, wenn er keine trägt und sie eine braucht
+/// ([`crate::wertangabe`]).
+///
+/// # Errors
+/// [`Aenderungsfehler::KeineZahl`], [`Aenderungsfehler::Werteinheit`] für eine unlesbare
+/// oder unpassende Einheit.
+pub(super) fn geschriebener_wert(
+    name: &str,
+    wert: &str,
+    fund: &Fund,
+) -> Result<String, Aenderungsfehler> {
+    let wert = wert.trim();
+    let keine_zahl = || Aenderungsfehler::KeineZahl {
+        groesse: name.to_owned(),
+        wert: wert.to_owned(),
+    };
+    let Some(groesse) = fund.groesse() else {
+        return lies_zahl(wert)
+            .map(|_| wert.to_owned())
+            .map_err(|_| keine_zahl());
+    };
+    match wertangabe::lies_wert(wert, &groesse) {
+        Ok(_) | Err(Wertfehler::EinheitFehlt { .. }) => {
+            Ok(wertangabe::mit_einheit(wert, groesse.einheit()))
+        }
+        Err(Wertfehler::KeineZahl { .. }) => Err(keine_zahl()),
+        Err(fehler) => Err(Aenderungsfehler::Werteinheit {
+            groesse: name.to_owned(),
+            fehler: Box::new(fehler),
+        }),
+    }
 }
 
 impl Quelltext {
@@ -270,14 +302,8 @@ impl Quelltext {
             let zeile = Punktzeile::lies(&text).ok_or_else(unlesbar)?;
             text = match *aenderung {
                 Punktaenderung::Wert { wert, .. } => {
-                    let wert = wert.trim();
-                    if !ist_zahl(wert) {
-                        return Err(Aenderungsfehler::KeineZahl {
-                            groesse: name.to_owned(),
-                            wert: wert.to_owned(),
-                        });
-                    }
-                    zeile.mit(&text, name, wert)
+                    let wert = geschriebener_wert(name, wert, fund)?;
+                    zeile.mit(&text, name, &wert)
                 }
                 Punktaenderung::Wahl { zeile: wahl, .. } => {
                     let wahl = wahl.trim();

@@ -447,7 +447,7 @@ fn gliederung_von_kran_und_kette() {
             "86-86 Punkt Beispielkran",
             "87-87 Leerzeilen ",
             "88-89 Kommentar ",
-            "90-100 Frage Kosten",
+            "90-101 Frage Kosten",
         ]
     );
     // Der Name steht an seiner Stelle.

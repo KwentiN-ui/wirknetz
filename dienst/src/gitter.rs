@@ -70,6 +70,14 @@ fn zellen_der_punkte(
                     if zelle.text.is_empty() {
                         zelle.text = wert.map(|w| w.to_string()).unwrap_or_default();
                     }
+                    // Die Einheit der Größe steht schon an der Zeile: in der Zelle nur die
+                    // Zahl. Beim Speichern schreibt der Kern sie wieder dazu.
+                    if let Some(g) = m.groesse(g)
+                        && let (zahl, Some(einheit)) = wirknetz_kern::wertangabe::teile(&zelle.text)
+                        && einheit == g.einheit().trim()
+                    {
+                        zelle.text = String::from(zahl);
+                    }
                     zelle.ausserhalb = wert
                         .zip(m.groesse(g).and_then(wirknetz_kern::Groesse::bereich))
                         .is_some_and(|(w, b)| w < b.untere() || w > b.obere());

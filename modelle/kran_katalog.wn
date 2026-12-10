@@ -83,18 +83,19 @@ katalog Werkstoff: sig_y, preis
 
 # Beispielkran aus kran_frueh.wn mit S235 und zwei Rädern je Kopfträger; Radlast,
 # Kopfträger, Gesamtmasse und Kosten dazu nachgerechnet.
-punkt Beispielkran: Werkstoff = S235, Q = 10000.0, L = 22.0, HK = 1.0, v_h = 0.13, H_max = 2.0, R_zul = 80000.0, h = 1.0, b = 0.5, a = 2.0, D_R = 0.4, A = 0.01737968262310253, I = 0.002425725351068655, W = 0.00485145070213731, m_T = 3001.471189009807, q = 1338.383289281191, phi = 1.1442, m_K = 1000.0, F = 123470.62200000002, M = 760060.6100015121, sig = 156666666.6666667, eta_sig = 1.0000000000000002, f = 0.04699239458701464, eta_f = 1.6020134518300446, sig_krit = 156666666.66666663, eta_B = 1.0000000000000004, m_KT = 463.8489156241796, m_ges = 4465.320104633986, R = 42571.43706793782, eta_R = 0.5321429633492227, eta_P = 0.7142857142857143, H = 1.47, eta_H = 0.735, K = 3565.3201046339864, t_f = 0.0058645107948606685, t_w = 0.005757585914120929, n_R = 2.0
+punkt Beispielkran: Werkstoff = S235, Q = 10000.0[kg], L = 22.0[m], HK = 1.0, v_h = 0.13[m/s], H_max = 2.0[m], R_zul = 80000.0[N], h = 1.0[m], b = 0.5[m], a = 2.0[m], D_R = 0.4[m], A = 0.01737968262310253[m^2], I = 0.002425725351068655[m^4], W = 0.00485145070213731[m^3], m_T = 3001.471189009807[kg], q = 1338.383289281191[N/m], phi = 1.1442, m_K = 1000.0[kg], F = 123470.62200000002[N], M = 760060.6100015121[N*m], sig = 156666666.6666667[Pa], eta_sig = 1.0000000000000002, f = 0.04699239458701464[m], eta_f = 1.6020134518300446, sig_krit = 156666666.66666663[Pa], eta_B = 1.0000000000000004, m_KT = 463.8489156241796[kg], m_ges = 4465.320104633986[kg], R = 42571.43706793782[N], eta_R = 0.5321429633492227, eta_P = 0.7142857142857143, H = 1.47[m], eta_H = 0.735, K = 3565.3201046339864, t_f = 0.0058645107948606685[m], t_w = 0.005757585914120929[m], n_R = 2.0
 
 # Gespeicherte Frage: Trägerhöhe und Gurtbreite für die kleinsten Kosten, auch für den
 # Lastfall mit schwerer Nutzlast.
 frage Kosten "Günstigsten Träger in S355 für beide Lastfälle finden"
-    bekannt   Q = 10000, L = 22, HK = 1, v_h = 0.13, H_max = 2, R_zul = 80000, h = 1, b = 0.5
-    bekannt   t_w = 0.005757585914120929, t_f = 0.0058645107948606685, a = 2, n_R = 2, D_R = 0.4
+    bekannt   Q = 10000[kg], L = 22[m], HK = 1, v_h = 0.13[m/s], H_max = 2[m], R_zul = 80000[N], h = 1[m]
+    bekannt   b = 0.5[m], t_w = 0.005757585914120929[m], t_f = 0.0058645107948606685[m], a = 2[m], n_R = 2
+    bekannt   D_R = 0.4[m]
     gesucht   K, eta_R
     nachweise Radlast zulaessig
     start     Beispielkran
     wahl      Werkstoff = S355
     ziel      K kleinstes
-    optimiere h 0.8..1.5, b 0.3..0.8
-    lastfall  schwer: Q = 12500
+    optimiere h 0.8..1.5[m], b 0.3..0.8[m]
+    lastfall  schwer: Q = 12500[kg]
 ende

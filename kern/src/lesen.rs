@@ -154,6 +154,7 @@ use crate::textstelle::{
     Datei, Element, Fundort, Karten, Katalogstellen, Katalogzeilenstellen, Punkteintrag, Punktpaar,
     Spanne, Stelle, umfasst,
 };
+use crate::wertangabe::{self, Wertfehler};
 use crate::zeilenname::{self, Geschrieben, Zeilennamenfehler, teile, teile_einmal, woerter};
 
 /// Seite einer Gleichung oder Ungleichung.
@@ -231,6 +232,22 @@ pub enum LeseUrsache {
     PunktwertUnlesbar {
         /// Der gelesene Text.
         text: String,
+    },
+    /// Ein Wert einer Größe (Punkt, `bekannt`, `bereich`, `optimiere`, `lastfall`) hat
+    /// eine unlesbare oder unpassende Einheit ([`crate::wertangabe`]).
+    Wert {
+        /// Die Größe.
+        groesse: String,
+        /// Was nicht stimmt.
+        fehler: Box<Wertfehler>,
+    },
+    /// Werte von Größen mit Dimension stehen ohne Einheit da ([`crate::wertangabe`]). Die
+    /// Stelle reicht vom ersten bis zum letzten solchen Wert der Zeile.
+    EinheitenFehlen {
+        /// Die Größen ohne Einheit am Wert, mit ihrer Einheit.
+        groessen: Vec<(String, String)>,
+        /// Der Text der Stelle mit allen Einheiten ergänzt: der Korrekturvorschlag.
+        ersatz: String,
     },
     /// `unschaerfe` oder `zeile` nennt eine Datenreihe, die (noch) nicht mit `daten` angelegt ist.
     UnbekannteDatenreihe {
@@ -479,6 +496,23 @@ impl fmt::Display for LeseUrsache {
             Self::PunktwertUnlesbar { text } => {
                 write!(f, "\"{text}\" ist nicht von der Form name = zahl")
             }
+            Self::Wert { groesse, fehler } => write!(f, "Wert von \"{groesse}\": {fehler}"),
+            Self::EinheitenFehlen { groessen, .. } => {
+                let liste: Vec<String> = groessen
+                    .iter()
+                    .map(|(name, einheit)| format!("{name} [{einheit}]"))
+                    .collect();
+                let beispiel = groessen
+                    .first()
+                    .map(|(name, einheit)| format!(", etwa {name} = 2[{einheit}]"))
+                    .unwrap_or_default();
+                write!(
+                    f,
+                    "Wert ohne Einheit: {}; ein Wert einer Größe mit Einheit trägt sie in \
+                     eckigen Klammern{beispiel}",
+                    liste.join(", ")
+                )
+            }
             Self::UnbekannteDatenreihe { name } => write!(
                 f,
                 "Datenreihe \"{name}\" ist nicht angelegt, zuerst daten {name}: ... schreiben"
@@ -573,6 +607,8 @@ impl Error for LeseFehler {
             | LeseUrsache::UnbekannteGroesse { .. }
             | LeseUrsache::UnbekannteGroesseImPunkt { .. }
             | LeseUrsache::PunktwertUnlesbar { .. }
+            | LeseUrsache::Wert { .. }
+            | LeseUrsache::EinheitenFehlen { .. }
             | LeseUrsache::UnbekannteDatenreihe { .. }
             | LeseUrsache::DatenwertUnlesbar { .. }
             | LeseUrsache::FallblockLeer { .. }
@@ -2647,6 +2683,7 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>
     let mut werte = Vec::new();
     let mut wahlen = Vec::new();
     let mut paare = Vec::new();
+    let mut ohne_einheit: Vec<(&str, String, &str)> = Vec::new();
     for eintrag in eintraege(text) {
         let unlesbar = || {
             roh(
@@ -2676,14 +2713,6 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>
                 },
             ));
         }
-        let zahl: f64 = wert.parse().map_err(|_| {
-            roh(
-                wert,
-                LeseUrsache::PunktwertUnlesbar {
-                    text: eintrag.to_owned(),
-                },
-            )
-        })?;
         let id = bauer.groesse_id(groesse).ok_or_else(|| {
             roh(
                 groesse,
@@ -2692,8 +2721,39 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>
                 },
             )
         })?;
+        let Some(g) = bauer.groesse_von(id) else {
+            return Err(unlesbar());
+        };
+        let zahl = match wertangabe::lies_wert(wert, g) {
+            Ok(zahl) => zahl,
+            Err(Wertfehler::EinheitFehlt { groesse: einheit }) => {
+                // Weiterlesen: Alle Werte ohne Einheit kommen in einen Fehler.
+                ohne_einheit.push((groesse, einheit, wert));
+                0.0
+            }
+            Err(Wertfehler::KeineZahl { .. }) => {
+                return Err(roh(
+                    wert,
+                    LeseUrsache::PunktwertUnlesbar {
+                        text: eintrag.to_owned(),
+                    },
+                ));
+            }
+            Err(fehler) => {
+                return Err(roh(
+                    wert,
+                    LeseUrsache::Wert {
+                        groesse: groesse.to_owned(),
+                        fehler: Box::new(fehler),
+                    },
+                ));
+            }
+        };
         werte.push((id, zahl));
         paare.push((Punkteintrag::Wert(id), [eintrag, groesse, wert]));
+    }
+    if let Some(fehler) = einheiten_fehlen(text, &ohne_einheit) {
+        return Err(fehler);
     }
     bauer.punkt_mit_wahlen(name, werte, wahlen).map_err(|f| {
         let stueck = match &f {
@@ -2703,6 +2763,41 @@ fn lies_punkt<'a>(rest: &'a str, bauer: &mut ModellBauer) -> Result<RohPunkt<'a>
         roh(stueck.unwrap_or(name), f)
     })?;
     Ok((bauer.punktzahl().saturating_sub(1), name, paare))
+}
+
+/// Der Fehler für Werte ohne Einheit in `text`: `ohne` nennt je Wert die Größe, ihre
+/// Einheit und das Stück des Werts in `text`, in der Reihenfolge des Texts. Die Stelle reicht
+/// vom ersten bis zum letzten Wert; der Ersatz ist ihr Text mit allen Einheiten. `None`,
+/// wenn `ohne` leer ist.
+pub(crate) fn einheiten_fehlen<'a>(
+    text: &'a str,
+    ohne: &[(&str, String, &'a str)],
+) -> Option<Roh<'a>> {
+    let anfang = text.as_ptr().addr();
+    let von_bis = |stueck: &str| {
+        let von = stueck.as_ptr().addr().checked_sub(anfang)?;
+        Some((von, von + stueck.len()))
+    };
+    let (erstes, _) = von_bis(ohne.first()?.2)?;
+    let (_, letztes) = von_bis(ohne.last()?.2)?;
+    let mut ersatz = String::new();
+    let mut bis_hier = erstes;
+    for (_, einheit, wert) in ohne {
+        let (von, bis) = von_bis(wert)?;
+        ersatz.push_str(text.get(bis_hier..von)?);
+        ersatz.push_str(&wertangabe::mit_einheit(wert, einheit));
+        bis_hier = bis;
+    }
+    Some(roh(
+        text.get(erstes..letztes)?,
+        LeseUrsache::EinheitenFehlen {
+            groessen: ohne
+                .iter()
+                .map(|(name, einheit, _)| ((*name).to_owned(), einheit.clone()))
+                .collect(),
+            ersatz,
+        },
+    ))
 }
 
 fn lies_daten<'a>(
@@ -2937,6 +3032,25 @@ mod tests {
             f.ursache,
             LeseUrsache::Modell(ModellFehler::DoppelterBlock { .. })
         ));
+    }
+
+    #[test]
+    fn punktwert_braucht_einheit_und_wird_umgerechnet() {
+        let kopf = "groesse F [N]\ngroesse L [m]\ngroesse u [1]\n";
+        let m = lies_modell(&format!("{kopf}punkt P: F = 2[kN], L = 300[mm], u = 3\n"));
+        let m = m.ok();
+        let p = m.as_ref().and_then(|m| m.punkt("P"));
+        let wert = |n: &str| p?.wert(m.as_ref()?.groesse_id(n)?);
+        assert_eq!(wert("F"), Some(2000.0));
+        assert!(wert("L").is_some_and(|l| (l - 0.3).abs() < 1e-12));
+        assert_eq!(wert("u"), Some(3.0));
+        // Ohne Einheit: ein Fehler für die ganze Zeile, der Ersatz ergänzt alle.
+        let f = fehler(&format!("{kopf}punkt P: F = 2, u = 3, L = 0.3\n"));
+        let LeseUrsache::EinheitenFehlen { groessen, ersatz } = f.ursache else {
+            panic!("{f}");
+        };
+        assert_eq!(groessen.len(), 2);
+        assert_eq!(ersatz, "2[N], u = 3, L = 0.3[m]");
     }
 
     #[test]

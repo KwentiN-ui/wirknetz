@@ -112,7 +112,7 @@ groesse nur_nachweis [1]
 block Spannung: sig = F/A
 block Nachweis: sig <= sig_zul
 block Grenze: nur_nachweis <= 1
-punkt P: nur_punkt = 1, F = 1
+punkt P: nur_punkt = 1, F = 1[N]
 frage Q
     bekannt lose = 1
     gesucht sig

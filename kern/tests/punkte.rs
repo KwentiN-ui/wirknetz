@@ -110,11 +110,11 @@ fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
     let alt = KRAN.lines().last().unwrap();
     let soll = alt
         .replace(
-            "Werkstoff = S235, Q = 10000.0,",
-            "Werkstoff = S355, Q = 12.5e3,",
+            "Werkstoff = S235, Q = 10000.0[kg],",
+            "Werkstoff = S355, Q = 12.5e3[kg],",
         )
         .replace(", eta_H = 0.735", "")
-        .replace(", n_R = 2.0", ", sig_y = 355e6");
+        .replace(", n_R = 2.0", ", sig_y = 355e6[Pa]");
     assert_eq!(unterschiede(&KRAN, &text), [(alt, soll.as_str())]);
 
     let m = modell(&q);
@@ -128,14 +128,14 @@ fn kran_werte_und_wahl_aendern_nur_ihre_paare() {
     let im_text = paare(&m, &text, "Beispielkran");
     assert_eq!(im_text.len(), punkt.werte().len() + punkt.wahlen().len());
     assert_eq!(im_text[0], ("Werkstoff".to_owned(), "S355".to_owned()));
-    assert_eq!(im_text[1], ("Q".to_owned(), "12.5e3".to_owned()));
+    assert_eq!(im_text[1], ("Q".to_owned(), "12.5e3[kg]".to_owned()));
     assert_eq!(im_text.last().unwrap().0, "sig_y");
 }
 
 #[test]
 fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
     let mut q = Quelltext::lies(
-        &MESSGERAET.replace("b_min = 0.030", "b_min = 0.030   # Stand der Messung"),
+        &MESSGERAET.replace("b_min = 0.030[m]", "b_min = 0.030[m]   # Stand der Messung"),
     );
     q.setze_punktwerte(
         "Bezug",
@@ -154,8 +154,8 @@ fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
     .unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt Bezug: S = 80e3, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850, \
-         sig_zul = 250e6, b_min = 0.030, alpha = 0.1   # Stand der Messung"
+        "punkt Bezug: S = 80e3[N], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], \
+         sig_zul = 250e6[Pa], b_min = 0.030[m], alpha = 0.1   # Stand der Messung"
     );
     let m = modell(&q);
     assert_eq!(
@@ -188,7 +188,7 @@ fn messgeraet_aendern_anhaengen_entfernen_bis_leer() {
     .unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt Bezug: S = 50e3   # Stand der Messung"
+        "punkt Bezug: S = 50e3[N]   # Stand der Messung"
     );
     modell(&q);
 }
@@ -324,7 +324,7 @@ ende
 groesse F [N] \"Kraft\"
 teil f1: Feder
 block Kraft: F = f1.c*0.01[m]
-punkt P: F = 1
+punkt P: F = 1[N]
 ";
     let mut q = Quelltext::lies(text);
     q.setze_punktwerte(
@@ -343,12 +343,12 @@ punkt P: F = 1
     .unwrap();
     assert_eq!(
         q.schreibe().lines().last().unwrap(),
-        "punkt P: F = 1, f1.c = 2e3, f1.Draht = flach"
+        "punkt P: F = 1[N], f1.c = 2e3[N/m], f1.Draht = flach"
     );
     let m = modell(&q);
     assert_eq!(
         paare(&m, &q.schreibe(), "P")[1],
-        ("f1.c".to_owned(), "2e3".to_owned())
+        ("f1.c".to_owned(), "2e3[N/m]".to_owned())
     );
     assert_eq!(
         q.setze_punktwerte(
@@ -411,9 +411,12 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     let platz = q.fuege_entwurf_ein(None, &entwurf, None).unwrap();
     // Hinter dem letzten Punkt, eine neue Zeile, sonst nichts.
     let text = q.schreibe();
-    assert_eq!(
-        text.strip_prefix(MESSGERAET.as_str()).unwrap(),
-        format!("{}\n", entwurf.text())
+    // Die Werte tragen die Einheit ihrer Größe.
+    let neu = text.strip_prefix(MESSGERAET.as_str()).unwrap();
+    assert_eq!(neu.lines().count(), 1, "{neu}");
+    assert!(
+        neu.starts_with("punkt Analyse 50 kN: S = 5e4[N], L = 2e-1[m], c = 1e-2[m],"),
+        "{neu}"
     );
     assert_eq!(
         q.finde(Elementart::Punkt, "Analyse 50 kN", None),
@@ -424,7 +427,11 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     for (id, wert) in punkt.werte() {
         assert_eq!(loesung.wert(*id).map(f64::to_bits), Some(wert.to_bits()));
     }
-    assert_eq!(paare(&neu, &text, "Analyse 50 kN"), werte);
+    let ohne_einheit: Vec<(String, String)> = paare(&neu, &text, "Analyse 50 kN")
+        .into_iter()
+        .map(|(n, w)| (n, wirknetz_kern::wertangabe::teile(&w).0.to_owned()))
+        .collect();
+    assert_eq!(ohne_einheit, werte);
 
     // Am Kran mit Wahl: der Punkt steht bei den Punkten, die Wahl hinter den Werten.
     let mut kran = Quelltext::lies(&KRAN);
@@ -436,7 +443,7 @@ fn neuer_punkt_aus_allen_werten_einer_loesung() {
     kran.fuege_entwurf_ein(None, &entwurf, None).unwrap();
     assert_eq!(
         kran.schreibe().strip_prefix(KRAN.as_str()).unwrap(),
-        "punkt Leicht: Q = 5e3, Werkstoff = S460\n"
+        "punkt Leicht: Q = 5e3[kg], Werkstoff = S460\n"
     );
     let m = modell(&kran);
     let punkt = m.punkt("Leicht").unwrap();

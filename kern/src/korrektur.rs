@@ -12,6 +12,7 @@
 //!   ([`Verzeichnis::vorschlaege`]), die ähnlichsten zuerst.
 //! - Ein Komma zwischen zwei Ziffern, wo eine Zahl steht: der Dezimalpunkt.
 //! - Ein Baustein ohne `ende`: die Zeile `ende`.
+//! - Werte ohne Einheit in einer Zeile: dieselben Werte mit der Einheit ihrer Größe.
 //! - `anschluss` außerhalb eines Bausteins: `groesse`.
 //! - Eine unbekannte Größe auf der Ebene der Datei oder in einem ihrer Bausteine: die
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
@@ -56,6 +57,9 @@ pub enum Ersetzungsart {
     /// Ein Zeilenname, der Anführungszeichen braucht, in Anführungszeichen
     /// ([`crate::zeilenname`]): `6204` wird `"6204"`.
     Anfuehrungszeichen,
+    /// Die Einheit der Größe an Werten ohne Einheit ([`crate::wertangabe`]): `20e3` wird
+    /// `20e3[N]`, für alle solchen Werte einer Zeile auf einmal.
+    Einheit,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -567,6 +571,13 @@ impl Verzeichnis {
                 art: Ersetzungsart::Anfuehrungszeichen,
                 stelle: fehler.stelle,
                 text: format!("\"{name}\""),
+            });
+        }
+        if let LeseUrsache::EinheitenFehlen { ersatz, .. } = &fehler.ursache {
+            liste.push(Korrektur::Ersetze {
+                art: Ersetzungsart::Einheit,
+                stelle: fehler.stelle,
+                text: ersatz.clone(),
             });
         }
         if nennt_unbekanntes(&fehler.ursache) {

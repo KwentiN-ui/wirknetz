@@ -40,7 +40,7 @@ nutze \"bibliothek/getriebe.wn\"
 groesse x [1/s] \"Drehzahl\"
 teil g: Getriebe
 block Drehzahl: x = g.a.n
-punkt P: g.a.n = 25
+punkt P: g.a.n = 25[1/s]
 ";
 
 type Dateien = BTreeMap<String, String>;

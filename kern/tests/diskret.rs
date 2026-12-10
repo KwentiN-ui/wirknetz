@@ -725,7 +725,7 @@ fn abnahme_8_baustein_mit_katalog() {
     let text = format!(
         "{TRAEGER}groesse M [N*m]\ngroesse W [m^3]\n\
          teil s1: Traeger (M = M, W = W)\nteil s2: Traeger (M = M, W = W)\n\
-         punkt P: M = 1e5, W = 1e-3, s1.Werkstoff = S235, s2.Werkstoff = S355\n"
+         punkt P: M = 1e5[N*m], W = 1e-3[m^3], s1.Werkstoff = S235, s2.Werkstoff = S355\n"
     );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -768,7 +768,7 @@ fn abnahme_8_baustein_mit_katalog() {
     let text = format!(
         "{TRAEGER}groesse M [N*m]\ngroesse W [m^3]\nauswahl Stahl: S235, S355\n\
          teil s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n\
-         punkt P: M = 1e5, W = 1e-3, Stahl = S355\n"
+         punkt P: M = 1e5[N*m], W = 1e-3[m^3], Stahl = S355\n"
     );
     let modell = lies_modell(&text).unwrap();
     assert_eq!(
@@ -924,7 +924,7 @@ groesse h [m]\ngroesse t_w [m]\ngroesse b [m]\ngroesse t_f [m]\ngroesse A [m^2]\
 faelle Stegform:\n\
   wenn Bauart ist Kasten: A = 2*h*t_w + 2*b*t_f\n\
   sonst:                  A = h*t_w + 2*b*t_f\n\
-punkt P: Bauart = Kasten, h = 1, t_w = 0.01, b = 0.5, t_f = 0.02\n";
+punkt P: Bauart = Kasten, h = 1[m], t_w = 0.01[m], b = 0.5[m], t_f = 0.02[m]\n";
 
 #[test]
 fn abnahme_10_fall_ueber_auswahl() {
@@ -1024,7 +1024,7 @@ fn fall_ueber_auswahl_im_baustein() {
                 faelle Form:\n  wenn Bauart ist Kasten: A = 2*h\n  sonst: A = h\nende\n\
                 groesse h [m]\n\
                 teil s1: Steg (h = h)\nteil s2: Steg (h = h)\n\
-                punkt P: h = 1, s1.Bauart = Kasten, s2.Bauart = Offen\n";
+                punkt P: h = 1[m], s1.Bauart = Kasten, s2.Bauart = Offen\n";
     let modell = lies_modell(text).unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["h"], &["s1.A", "s2.A"]);

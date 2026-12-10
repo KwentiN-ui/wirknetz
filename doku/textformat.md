@@ -52,11 +52,22 @@ Bekannt sind die SI-Einheiten mit Vorsatz (`mm`, `kN`, `MPa`, `GPa`), dazu `min`
 und meint die absolute Temperatur; Temperaturdifferenzen und zusammengesetzte Einheiten
 nehmen `K`.
 
-Jeder Wert einer Größe (Punkt, Bereich, Liste, Tabelle, Kennlinie, Katalog, Eingabe in der
-Oberfläche) steht in **ihrer** Einheit. Gerechnet wird intern in SI, umgerechnet wird von
-selbst. Ein Teil darf eine Größe in `[mm]` an eine in `[m]` binden; nur die Dimension muss
-gleich sein. In der Oberfläche darf man eine Einheit dazuschreiben: `3 mm` im Feld einer
-Größe in `[m]` wird zu `0,003`.
+Ein Wert, den der Text einer Größe gibt (Punkt, `bekannt`, `lastfall`, `bereich`,
+`optimiere`), trägt seine Einheit in eckigen Klammern direkt hinter der Zahl:
+`S = 20e3[N]`. Es darf jede Einheit derselben Dimension sein, umgerechnet wird von selbst:
+`S = 20[kN]` ist dasselbe. Eine Spanne trägt die Einheit einmal am Ende, sie gilt für beide
+Enden: `bereich Q = 1000..5000[kg/h]`. Nur Werte dimensionsloser Größen (`[1]`, `[%]`,
+`[°]`) dürfen ohne Einheit stehen; sie gelten dann in der Einheit der Größe. Fehlt eine
+Einheit, ist das ein Lesefehler; der Editor bietet an, die Einheit der Größe zu ergänzen,
+für eine Zeile oder die ganze Datei auf einmal.
+
+Werte in Tabellen (Katalog, Stufen, Fälle, Kennlinie, Messdaten) und der Bereich in der
+Zeile `groesse` stehen ohne Einheit in der Einheit der Größe, die dort im Kopf oder in
+derselben Zeile steht. Gerechnet wird intern in SI. Ein Teil darf eine Größe in `[mm]` an
+eine in `[m]` binden; nur die Dimension muss gleich sein. In der Oberfläche darf man eine
+Einheit dazuschreiben: `3 mm` im Feld einer Größe in `[m]` wird zu `0,003`. Was die
+Oberfläche in den Text schreibt (Punkt speichern, Gitter, Frage speichern), trägt die
+Einheit der Größe.
 
 Jede Formel wird auf ihre **Dimension** geprüft. Passt sie nicht, ist der Block ein Fehler;
 die Meldung nennt beide Seiten mit ihrer Dimension. Zahlen in Formeln sind dimensionslos,
@@ -142,7 +153,7 @@ Anführungszeichen. Eine Frage kann eine Zeile fest wählen oder alle Zeilen dur
 Ein Punkt ist ein benannter Arbeitspunkt: Startwerte für das Rechnen und Bezug für Fragen.
 
 ```text
-punkt Beispiel: F = 1000, d = 0.01, Werkstoff = S235
+punkt Beispiel: F = 1000[N], d = 10[mm], Werkstoff = S235
 ```
 
 ## Bausteine und Teile
@@ -216,7 +227,7 @@ Fragewort. Alle Wörter dürfen mehrfach stehen, die Reihenfolge ist frei.
 
 ```text
 frage Auslegung "Balken für gegebene Seilkraft auslegen"
-    bekannt   S = 50e3, L = 0.2, c = 0.01
+    bekannt   S = 50e3[N], L = 0.2[m], c = 0.01[m]
     gesucht   b, h
     nachweise Spannungsnachweis, Mindestbreite
     start     Bezug
@@ -228,14 +239,14 @@ ende
 | --- | --- |
 | `bekannt` | Größen mit Wert, die feststehen |
 | `gesucht` | Größen, die die Antwort liefern soll |
-| `bereich` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `bereich Q = 1000..5000` |
+| `bereich` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `bereich Q = 1000..5000[kg/h]` |
 | `nachweise` | Ungleichungen, deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
 | `wahl` | feste Zeile einer Auswahl oder eines Katalogs |
 | `groesse`, `block`, `faelle`, `stufen`, `kennlinie` | Zusätze, die nur in dieser Frage gelten |
 | `ziel` | für die Suche nach dem Besten: `ziel m kleinstes` oder `ziel P groesstes` |
-| `optimiere` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimiere b 0.03..0.1, h` |
-| `lastfall` | weiterer Lastfall mit abweichenden Werten: `lastfall schwer: S = 80e3` |
+| `optimiere` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimiere b 0.03..0.1[m], h` |
+| `lastfall` | weiterer Lastfall mit abweichenden Werten: `lastfall schwer: S = 80e3[N]` |
 
 Ein Fehler in einer Frage macht nie das Modell unlesbar. Nur die Frage fällt weg.
 

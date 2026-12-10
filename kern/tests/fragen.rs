@@ -188,7 +188,7 @@ fn messgeraet_fragen_antworten_wie_von_hand() {
             _ => None,
         })
         .collect();
-    assert_eq!(bekannt[0], ("S".to_owned(), "50e3".to_owned()));
+    assert_eq!(bekannt[0], ("S".to_owned(), "50e3[N]".to_owned()));
     assert_eq!(bekannt.len(), 7);
     assert!(analyse.eintraege().iter().any(|e| {
         matches!(e.inhalt, Frageinhalt::Start(0)) && stueck(MESSGERAET, e.name) == "Bezug"
@@ -370,10 +370,10 @@ teil t: Traeger (F = Last, sig = sig)
 
 block Festigkeit: sig <= zul
 
-punkt Anfang: Last = 1e3, t.W = 1e-5, t.l = 2, zul = 200e6
+punkt Anfang: Last = 1e3[N], t.W = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
 
 frage Nachrechnen \"Spannung für die Last\"
-    bekannt   Last = 2e3, t.W = 1e-5, t.l = 2, zul = 200e6
+    bekannt   Last = 2e3[N], t.W = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]
     gesucht   sig
     nachweise Festigkeit
     start     Anfang
@@ -414,7 +414,9 @@ fn umbenennen_fuehrt_die_frage_mit() {
     for datei in umbenannt.dateien {
         neu.insert(datei.pfad, datei.text);
     }
-    assert!(neu["halle.wn"].contains("    bekannt   Last = 2e3, t.W_y = 1e-5, t.l = 2, zul"));
+    assert!(
+        neu["halle.wn"].contains("    bekannt   Last = 2e3[N], t.W_y = 1e-5[m^3], t.l = 2[m], zul")
+    );
     assert!(neu["traeger.wn"].contains("sig = F*l/(4*W_y)"));
     let (q, m) = lies(&neu);
     let frage = m.frage("Nachrechnen").unwrap();
@@ -467,7 +469,7 @@ fn umbenennen_fuehrt_die_frage_mit() {
     assert!(
         text.ends_with(
             "frage Pruefen \"Spannung für die Last\"\n    \
-             bekannt   Kraft = 2e3, t.W_y = 1e-5, t.l = 2, zul = 200e6\n    \
+             bekannt   Kraft = 2e3[N], t.W_y = 1e-5[m^3], t.l = 2[m], zul = 200e6[Pa]\n    \
              gesucht   sig\n    \
              nachweise Spannung zulaessig\n    \
              start     Beginn\nende\n"
@@ -514,7 +516,7 @@ fn umbenennen_fuehrt_die_frage_mit() {
     .unwrap();
     assert!(
         q.schreibe()
-            .contains("t.l = 2, sig_zul = 200e6\n    gesucht")
+            .contains("t.l = 2[m], sig_zul = 200e6[Pa]\n    gesucht")
     );
     // Entfernen über den bestehenden Weg, mit dem Kommentar darüber.
     let platz = q.finde(Elementart::Frage, "Pruefen", None).unwrap();
@@ -541,7 +543,9 @@ fn umbau_fuehrt_die_frage_mit() {
     let zusammen = q.fasse_zusammen(None, &menge, namen).unwrap();
     let text = zusammen.quelltext.schreibe();
     assert!(
-        text.contains("E = 210e9, masse.rho = 7850\n    gesucht eps, N, masse.m\n"),
+        text.contains(
+            "E = 210e9[Pa]\n    bekannt masse.rho = 7850[kg/m^3]\n    gesucht eps, N, masse.m\n"
+        ),
         "{text}"
     );
     let mut gelesen = zusammen.quelltext.modell();
@@ -565,7 +569,7 @@ fn umbau_fuehrt_die_frage_mit() {
     let mit_nachweis = q.fasse_zusammen(None, &menge, namen).unwrap();
     let text = mit_nachweis.quelltext.schreibe();
     assert!(
-        text.contains("    bekannt   br.b_min = 0.030\n")
+        text.contains("    bekannt   sig_zul = 250e6[Pa], br.b_min = 0.030[m]\n")
             && text.contains("    nachweise Spannungsnachweis, br.Mindestbreite\n"),
         "{text}"
     );
@@ -599,14 +603,14 @@ fn umbau_fuehrt_die_frage_mit() {
         .quelltext
         .schreibe();
     assert!(
-        text.contains("    bekannt   b_min = 0.030\n")
+        text.contains("    bekannt   sig_zul = 250e6[Pa], b_min = 0.030[m]\n")
             && text.contains("    nachweise Spannungsnachweis, Mindestbreite\n"),
         "{text}"
     );
     let zurueck = zusammen.quelltext.loese_auf(None, "masse").unwrap();
     let text = zurueck.quelltext.schreibe();
     assert!(
-        text.contains("E = 210e9, rho = 7850\n    gesucht eps, N, m\n"),
+        text.contains("E = 210e9[Pa]\n    bekannt rho = 7850[kg/m^3]\n    gesucht eps, N, m\n"),
         "{text}"
     );
     assert!(
@@ -659,7 +663,8 @@ fn frage_setzen_und_zuruecklesen() {
     let platz = q.setze_frage(&entwurf).unwrap();
     let erwartet = "\
 frage Leicht \"Leichtesten Rücken finden\"
-    bekannt   S = 50e3, L = 0.2, c = 0.01, E = 210e9, rho = 7850, h = 0.0133, sig_zul = 250e6, b_min = 0.030
+    bekannt   S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
+    bekannt   sig_zul = 250e6[Pa], b_min = 0.030[m]
     gesucht   m, vol, eps
     nachweise Spannungsnachweis, Schlank
     start     Bezug
@@ -667,8 +672,8 @@ frage Leicht \"Leichtesten Rücken finden\"
     block     Volumen: vol = b*h*L
     block     Schlank: h <= 0.5*b
     ziel      m kleinstes
-    optimiere b 0.03..0.1
-    lastfall  schwer: S = 60e3
+    optimiere b 0.03..0.1[m]
+    lastfall  schwer: S = 60e3[N]
 ende
 ";
     assert_eq!(q.schreibe(), format!("{ohne}\n{erwartet}"));
@@ -696,6 +701,22 @@ ende
         "Volumen: vol = b*h*L".to_owned(),
         "Schlank: h <= 0.5*b".to_owned(),
     ];
+    // Die Werte tragen danach die Einheit ihrer Größe.
+    entwurf.bekannt = paare(&[
+        ("S", "50e3[N]"),
+        ("L", "0.2[m]"),
+        ("c", "0.01[m]"),
+        ("E", "210e9[Pa]"),
+        ("rho", "7850[kg/m^3]"),
+        ("h", "0.0133[m]"),
+        ("sig_zul", "250e6[Pa]"),
+        ("b_min", "0.030[m]"),
+    ]);
+    entwurf.optimiert = vec![(
+        "b".to_owned(),
+        Some(("0.03".to_owned(), "0.1[m]".to_owned())),
+    )];
+    entwurf.lastfaelle = vec![("schwer".to_owned(), paare(&[("S", "60e3[N]")]))];
     assert_eq!(gelesen, entwurf);
 
     // Ersetzen: der Kommentar über der Kopfzeile bleibt, eine zweite Frage kommt dahinter.
@@ -724,7 +745,7 @@ ende
     assert!(!text.contains("lastfall"));
     assert!(
         text.ends_with(
-            "ende\n\nfrage Dehnung\n    bekannt S = 50e3, L = 0.2, b = 0.076\n    \
+            "ende\n\nfrage Dehnung\n    bekannt S = 50e3[N], L = 0.2[m], b = 0.076[m]\n    \
              gesucht eps\n    faelle  Zustellung:\n        wenn S < 60e3: c = 0.05*L\n        \
              sonst:         c = 0.04*L\nende\n"
         ),
@@ -860,7 +881,7 @@ fn schreibfehler_treffen_nur_die_frage() {
     assert!(!gelesen.fehler.is_empty());
 
     // Wunsch der Durchsicht von Teil 1: ein Punktwert außerhalb des Bereichs ist ein Hinweis.
-    let text = MESSGERAET.replace("b_min = 0.030\n", "b_min = 0.030, w = 0.5\n");
+    let text = MESSGERAET.replace("b_min = 0.030[m]\n", "b_min = 0.030[m], w = 0.5[m]\n");
     let mut gelesen = lies_modell_alles(&text);
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty());
@@ -872,7 +893,7 @@ fn schreibfehler_treffen_nur_die_frage() {
             groesse: "w".to_owned()
         }
     );
-    assert_eq!(stueck(&text, gelesen.hinweise[0].stelle), "0.5");
+    assert_eq!(stueck(&text, gelesen.hinweise[0].stelle), "0.5[m]");
 }
 
 /// Vorschläge im Abschnitt: am Zeilenanfang die Wörter, dahinter je nach Wort Größen,

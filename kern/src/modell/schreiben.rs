@@ -132,7 +132,16 @@ impl<E: Ebene> Modell<E> {
                 let mut eintraege: Vec<String> = punkt
                     .werte
                     .iter()
-                    .map(|(g, w)| format!("{} = {}", self.groessenname(*g), zahl(*w)))
+                    .map(|(g, w)| {
+                        let wert = zahl(*w);
+                        let wert = match self.groessen.get(*g) {
+                            Some(groesse) => {
+                                crate::wertangabe::mit_einheit(&wert, groesse.einheit())
+                            }
+                            None => wert,
+                        };
+                        format!("{} = {wert}", self.groessenname(*g))
+                    })
                     .collect();
                 for (a, zeile) in &punkt.wahlen {
                     let auswahl = self.auswahlen.get(*a)?;

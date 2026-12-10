@@ -41,4 +41,4 @@ groesse b_min    [m]   "Mindestbreite des Rückens"
 block Spannungsnachweis: eps*E <= sig_zul
 block Mindestbreite:     b_min <= b
 
-punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850, sig_zul = 250e6, b_min = 0.030
+punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], sig_zul = 250e6[Pa], b_min = 0.030[m]

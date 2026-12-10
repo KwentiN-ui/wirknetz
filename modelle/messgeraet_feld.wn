@@ -40,7 +40,7 @@ block Masse Ruecken:        m = rho*b*h*L
 block Seilkraft aus Last:   S = last*gE
 block Signal:               U = kd*eps
 
-punkt Bezug: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, rho = 7850, gE = 9.81
+punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3], gE = 9.81[m/s^2]
 
 # Feldversuch: Hublast in kg, Signal in mV/V.
 daten Feldversuch: last, U

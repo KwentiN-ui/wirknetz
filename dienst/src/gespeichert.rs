@@ -261,6 +261,7 @@ pub(crate) fn gespeicherte_fragen(
         .map(|f| {
             let abfrage = q
                 .frage_entwurf(f.name())
+                .map(|e| e.in_zahlen(modell))
                 .map(|e| {
                     let arbeitswert = |g: &str| {
                         let id = modell.groesse_id(g)?;

@@ -86,7 +86,7 @@ fn jede_leseursache_trifft_ihr_stueck() {
         L::UnbekannteGroesseImPunkt { .. }
     );
     fall!(
-        k("punkt P: a = x1, b = 2\n"),
+        k("punkt P: a = x1, b = 2[m]\n"),
         3,
         "x1",
         L::PunktwertUnlesbar { .. }
@@ -300,7 +300,7 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::DoppelterBlock { .. })
     );
     fall!(
-        k("punkt P: a = 1\npunkt P: a = 2\n"),
+        k("punkt P: a = 1[m]\npunkt P: a = 2[m]\n"),
         4,
         "P",
         L::Modell(M::DoppelterPunkt { .. })
@@ -330,7 +330,7 @@ fn jeder_modellfehler_trifft_sein_stueck() {
         L::Modell(M::NichtEndlich)
     );
     fall!(
-        k("punkt P: a = 1, a = 2\n"),
+        k("punkt P: a = 1[m], a = 2[m]\n"),
         3,
         "a",
         L::Modell(M::DoppelterPunktwert { .. })
@@ -612,7 +612,7 @@ groesse a [m]
 groesse b [m] 2..1
 block B1: a = 2*b
 block B2: abhaengig a, b
-punkt P: b = 1
+punkt P: b = 1[m]
 ";
     let gelesen = lies_modell_alles(text);
     let arten: Vec<(usize, Fehlerart)> = gelesen
