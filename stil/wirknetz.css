@@ -1034,5 +1034,6 @@ button > span.verborgen { display: none; }
 .bild-gezoomt.eingepasst { cursor: grab; }
 
 /* Bekannte Größe auf ihren Wert in einem Punkt zurücksetzen */
-.wert-reihe .aus-punkt { flex: none; padding: 0 0.3rem; min-width: 0; font-size: 0.9em; cursor: pointer; }
-.wert-reihe select.aus-punkt { width: 2.2rem; }
+.wert-reihe .aus-punkt { flex: none; width: 1.1rem; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: #2a62b8; font-size: 1em; text-align: center; text-align-last: center; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.wert-reihe .aus-punkt:hover, .wert-reihe .aus-punkt:focus-visible { border-color: #b9c7dc; background: #eef3fb; }
+.wert-zelle .wert-reihe:has(.aus-punkt) input.wert { min-width: 2.8rem; flex-basis: 2.8rem; }
