@@ -243,6 +243,15 @@ mod endpunkte {
         im_dienst(move |b| b.editor_korrekturen(&anfrage)).await
     }
 
+    /// Die Schlüsselwörter für die Hervorhebung im Editor (`/api/editor_schluessel`).
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung.
+    #[server(input = Json, output = Json, endpoint = "editor_schluessel")]
+    pub async fn editor_schluessel() -> Result<protokoll::Editorschluessel, ServerFnError> {
+        im_dienst(|_| dienst::editor_schluessel()).await
+    }
+
     /// Ersetzungen, die den Text des Editors formatieren (`/api/editor_formatieren`).
     ///
     /// # Errors

@@ -124,6 +124,58 @@ pub const ZEILENANFAENGE: [&str; 19] = [
     "ende",
 ];
 
+/// Die Schlüsselwörter des Textformats, wie ein Editor sie hervorhebt: in beiden
+/// Schreibweisen (ohne und mit Umlaut), aus denselben Listen, aus denen der Kern liest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Schluesselwoerter {
+    /// Wörter, die nur als erstes Wort einer Zeile Schlüsselwort sind (Zeilenanfänge,
+    /// Zeilen in `frage`, `symbol` und unter `faelle`/`stufen`); sonst dürfen sie Namen sein.
+    pub zeilenanfang: Vec<&'static str>,
+    /// Wörter, die überall Schlüsselwort sind und kein Name sein dürfen.
+    pub ueberall: Vec<&'static str>,
+}
+
+/// Die Schlüsselwörter des Textformats, siehe [`Schluesselwoerter`].
+#[must_use]
+pub fn schluesselwoerter() -> Schluesselwoerter {
+    fn beide(woerter: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
+        let mut liste: Vec<&'static str> = Vec::new();
+        for wort in woerter {
+            let mit = SCHREIBWEISEN
+                .iter()
+                .find(|(ohne, _)| *ohne == wort)
+                .map(|(_, mit)| *mit);
+            for w in std::iter::once(wort).chain(mit) {
+                if !liste.contains(&w) {
+                    liste.push(w);
+                }
+            }
+        }
+        liste
+    }
+    let zeilenanfang = ZEILENANFAENGE
+        .into_iter()
+        .chain(crate::frage::Fragewort::ALLE.map(crate::frage::Fragewort::wort))
+        .chain(crate::symbol::FORMEN)
+        .chain([crate::symbol::GEFUELLT, crate::symbol::ANSCHLUSS])
+        .chain(["wenn", "je", "bis", "sonst"]);
+    let ueberall = crate::quelltext::RESERVIERT.into_iter().chain([
+        "ist",
+        "staerke",
+        "wenn",
+        "bis",
+        "sonst",
+        "kleinstes",
+        "groesstes",
+    ]);
+    let mut ueberall = beide(ueberall);
+    ueberall.push("größtes");
+    Schluesselwoerter {
+        zeilenanfang: beide(zeilenanfang),
+        ueberall,
+    }
+}
+
 /// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
 pub(crate) fn normalform(wort: &str) -> &str {
     SCHREIBWEISEN

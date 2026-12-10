@@ -76,16 +76,52 @@ const tabTasten = [
   { key: "Tab", run: tabEinfuegen, shift: indentLess },
 ];
 
-const SCHLUESSEL = new Set([
-  "groesse", "auswahl", "katalog", "block", "faelle", "stufen", "kennlinie", "teil",
-  "punkt", "daten", "unschaerfe", "zeile", "baustein", "ende", "nutze", "wenn", "sonst",
-  "bis", "ist", "ueber", "aus", "waehlbar", "abzudecken", "unsicher", "waage", "staerke",
-  "abhaengig", "ganz", "werte", "min", "max",
+// Schlüsselwörter: die Liste kommt vom Kern (`/api/editor_schluessel`, beide
+// Schreibweisen); bis sie da ist, gilt diese Grundliste. Zeilenanfänge sind nur als
+// erstes Wort einer Zeile Schlüsselwort, sonst dürfen sie Namen sein.
+let zeilenanfang = new Set([
+  "groesse", "größe", "anschluss", "auswahl", "katalog", "block", "faelle", "fälle",
+  "stufen", "kennlinie", "teil", "punkt", "daten", "unschaerfe", "unschärfe", "zeile",
+  "nutze", "baustein", "frage", "bild", "symbol", "ende", "wenn", "je", "bis", "sonst",
+  "bekannt", "bereich", "gesucht", "nachweise", "start", "wahl", "ziel", "optimiere",
+  "lastfall",
 ]);
+let ueberall = new Set([
+  "ueber", "über", "je", "ist", "und", "oder", "aus", "ganz", "waehlbar", "wählbar",
+  "abzudecken", "unsicher", "abhaengig", "abhängig", "waage", "staerke", "stärke",
+  "wenn", "bis", "sonst", "kleinstes", "groesstes", "größtes",
+]);
+const sprachFach = new Compartment();
+const offeneEditoren = new Set();
+let schluesselGeholt = null;
+function holeSchluessel() {
+  if (schluesselGeholt) return schluesselGeholt;
+  schluesselGeholt = fetch("/api/editor_schluessel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: "{}",
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((w) => {
+      if (!w || !Array.isArray(w.zeilenanfang) || !Array.isArray(w.ueberall)) return;
+      zeilenanfang = new Set(w.zeilenanfang);
+      ueberall = new Set(w.ueberall);
+      // Neu einfärben: die Sprache neu setzen, damit schon gelesene Zeilen neu zählen.
+      for (const v of offeneEditoren) {
+        if (!v.dom.isConnected) {
+          offeneEditoren.delete(v);
+          continue;
+        }
+        v.dispatch({ effects: sprachFach.reconfigure(macheSprache()) });
+      }
+    })
+    .catch(() => {});
+  return schluesselGeholt;
+}
 
 // Der Zustand zählt, wie tief die Zeile in `baustein … ende` steht: Enter rückt danach
 // ein, eine Zeile `ende` rückt wieder aus.
-const wirknetzSprache = StreamLanguage.define({
+const macheSprache = () => StreamLanguage.define({
   name: "wirknetz",
   startState: () => ({ tiefe: 0, erstes: true }),
   copyState: (s) => ({ tiefe: s.tiefe, erstes: s.erstes }),
@@ -110,7 +146,8 @@ const wirknetzSprache = StreamLanguage.define({
       const wort = stream.current();
       if (erstes && wort === "baustein") state.tiefe += 1;
       if (erstes && wort === "ende") state.tiefe = Math.max(0, state.tiefe - 1);
-      return SCHLUESSEL.has(wort) ? "keyword" : "variableName";
+      const schluessel = ueberall.has(wort) || (erstes && zeilenanfang.has(wort));
+      return schluessel ? "keyword" : "variableName";
     }
     stream.next();
     return null;
@@ -471,7 +508,7 @@ function erzeuge(gast) {
         drawSelection(),
         history(),
         lintGutter(),
-        wirknetzSprache,
+        sprachFach.of(macheSprache()),
         syntaxHighlighting(stil),
         highlightSelectionMatches(),
         hinweis,
@@ -499,6 +536,8 @@ function erzeuge(gast) {
     });
 
   const view = new EditorView({ state: zustand(""), parent: gast });
+  offeneEditoren.add(view);
+  holeSchluessel();
 
   // Wird das Feld kleiner (etwa weil unten die Meldungen aufgehen), bleibt die
   // Schreibmarke sichtbar: sonst verschwindet gerade die Zeile mit dem Fehler.

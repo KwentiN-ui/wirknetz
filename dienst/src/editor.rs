@@ -14,6 +14,18 @@ use wirknetz_kern::{Art, Fehlerart, lies_modell_alles_mit};
 use crate::bestand::Bestand;
 use crate::lesen::Ordnerquelle;
 
+/// Die Schlüsselwörter des Textformats für die Hervorhebung im Editor, aus denselben
+/// Listen, aus denen der Kern liest.
+#[must_use]
+pub fn editor_schluessel() -> protokoll::Editorschluessel {
+    let w = wirknetz_kern::schluesselwoerter();
+    let text = |v: Vec<&str>| v.into_iter().map(str::to_owned).collect();
+    protokoll::Editorschluessel {
+        zeilenanfang: text(w.zeilenanfang),
+        ueberall: text(w.ueberall),
+    }
+}
+
 /// So viele Korrekturen je Meldung höchstens.
 const KORREKTUREN_JE_MELDUNG: usize = 4;
 
