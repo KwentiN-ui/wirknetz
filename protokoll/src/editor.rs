@@ -72,3 +72,12 @@ pub struct Editorersetzung {
     /// Der Text an seiner Stelle.
     pub text: String,
 }
+
+/// Die Schlüsselwörter, die der Editor hervorhebt, in beiden Schreibweisen (aus dem Kern).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Editorschluessel {
+    /// Nur als erstes Wort einer Zeile Schlüsselwort.
+    pub zeilenanfang: Vec<String>,
+    /// Überall Schlüsselwort.
+    pub ueberall: Vec<String>,
+}

@@ -348,6 +348,11 @@ struct TeilWerte(StoredValue<HashMap<String, (Elementwert, String)>>);
 #[derive(Clone, Copy)]
 struct TeilNachweise(StoredValue<HashMap<String, protokoll::Teilnachweise>>);
 
+/// In Fragen: das Element, dessen Karte offen ist. Ein Klick wählt nur; die Karte geht erst
+/// mit Doppelklick oder Rechtsklick auf, damit sie beim Wählen nicht im Weg steht.
+#[derive(Clone, Copy)]
+struct KarteOffen(RwSignal<Option<Wahl>>);
+
 fn teilnachweise_hier(
     bild: &Ebenenbild,
     ort: Option<&TeilPfad>,
@@ -1042,8 +1047,15 @@ fn Lagebild(
             .collect::<Vec<_>>(),
     );
     let karten_werte = StoredValue::new(werte.clone().unwrap_or_default());
+    let karte_offen = KarteOffen(RwSignal::new(None));
+    if in_fragen {
+        provide_context(karte_offen);
+    }
     let gewaehlt_nr = Memo::new(move |_| {
         let w = wahl.get()?;
+        if karte_offen.0.with(|k| k.as_ref() != Some(&w)) {
+            return None;
+        }
         karten_knoten.with_value(|k| k.iter().position(|(e, _)| Wahl::von(e) == w))
     });
     // Mit einer Frage: welche Knoten in ihr vorkommen (bekannt, gesucht, Nachweis oder im
@@ -1085,6 +1097,43 @@ fn Lagebild(
             })
             .collect(),
     );
+    // Mit Frage: Rolle je Knoten, gezählt für die Leiste über dem Bild. Ein Klick auf eine
+    // Zahl hebt diese Knoten hervor (`betont`), ein zweiter nimmt es zurück.
+    let rollen: Vec<Option<Fragerolle>> = lage
+        .knoten
+        .iter()
+        .enumerate()
+        .map(|(i, k)| {
+            let blass = mit_frage && !in_frage.get(i).copied().unwrap_or(false);
+            Fragerolle::von(&k.element, werte.as_ref().and_then(|w| w.get(&i)), blass)
+        })
+        .collect();
+    let betont = RwSignal::new(None::<Fragerolle>);
+    let leiste = mit_frage.then(|| {
+        let knoepfe = Fragerolle::ALLE
+            .iter()
+            .filter_map(|&r| {
+                let n = rollen.iter().filter(|x| **x == Some(r)).count();
+                (n > 0).then(|| {
+                    view! {
+                        <button type="button" class=format!("rollenzahl rolle-{}", r.wort()) data-rollenzahl=r.wort()
+                            class:an=move || betont.get() == Some(r)
+                            title=format!("{}. Klick: im Bild hervorheben", r.erklaerung())
+                            on:click=move |_| betont.update(|b| *b = if *b == Some(r) { None } else { Some(r) })>
+                            {r.leiste(n)}
+                        </button>
+                    }
+                })
+            })
+            .collect_view();
+        view! { <div class="ebene-rollen" data-ebene-rollen="">{knoepfe}</div> }
+    });
+    // In Fragen: Schnellwahl unter einer Größe, die nicht in der Frage ist.
+    let schnell = (mit_frage && in_fragen).then(|| {
+        let s = Schnellwahl(RwSignal::new(None));
+        provide_context(s);
+        s
+    });
     // Was das Einpassen zeigen soll: mit Frage ihre Knoten, sonst alles.
     let fokus_kaesten: StoredValue<Vec<Kasten>> = StoredValue::new(
         lage.knoten
@@ -1472,26 +1521,48 @@ fn Lagebild(
             }
         })
     });
+    // Die gemeinsame Auswahl der Werkbank (Tabelle der Frage, Einfluss, Verlauf …): Ein
+    // Klick auf eine Größe oder einen Nachweis wählt sie dort mit.
+    let werkbank_auswahl = use_context::<crate::auswahl::Auswahl>();
     let klick = bearbeiten.map(|_| {
         let steuer = steuer.clone();
-        Callback::new(move |(nr, ev): (usize, leptos::ev::MouseEvent)| {
-            if zeichnen.gerade_gezogen.get_value() {
-                zeichnen.gerade_gezogen.set_value(false);
-                return;
-            }
-            if ev.shift_key() || ev.ctrl_key() || ev.meta_key() {
-                zeichnen.markiert.update(|m| {
-                    if !m.remove(&nr) {
-                        m.insert(nr);
+        Callback::new(
+            move |(nr, ev, werkbank): (usize, leptos::ev::MouseEvent, Option<String>)| {
+                if zeichnen.gerade_gezogen.get_value() {
+                    zeichnen.gerade_gezogen.set_value(false);
+                    return;
+                }
+                if ev.shift_key() || ev.ctrl_key() || ev.meta_key() {
+                    zeichnen.markiert.update(|m| {
+                        if !m.remove(&nr) {
+                            m.insert(nr);
+                        }
+                    });
+                    if let (Some(a), Some(g)) = (
+                        werkbank_auswahl,
+                        werkbank
+                            .as_deref()
+                            .and_then(crate::auswahl::Gewaehlt::aus_wert),
+                    ) {
+                        a.klick(g, true);
                     }
-                });
-                return;
-            }
-            zeichnen.markiert.set(std::iter::once(nr).collect());
-            if let Some(w) = zeichnen.wahlwert(nr) {
-                steuer.gehe(&[(ELEMENT, Some(w))], true);
-            }
-        })
+                    return;
+                }
+                zeichnen.markiert.set(std::iter::once(nr).collect());
+                if let Some(w) = zeichnen.wahlwert(nr) {
+                    match werkbank {
+                        Some(a) => steuer.gehe(
+                            &[
+                                (ELEMENT, Some(w)),
+                                (crate::auswahl::AUSWAHL_SCHLUESSEL, Some(a)),
+                            ],
+                            true,
+                        ),
+                        None => steuer.gehe(&[(ELEMENT, Some(w))], true),
+                    }
+                }
+            },
+        )
     });
     // Die Wahl in der Adresse (auch aus dem Finder oder dem Code) ist die Mehrfachwahl,
     // solange sie nicht schon darin liegt.
@@ -2016,11 +2087,14 @@ fn Lagebild(
             </svg>
         }
     });
+    let schnell_abfrage = steuer.abfrage;
     view! {
+        {leiste}
         <div class="ebene-feld" class:bearbeitbar=bearbeiten.is_some() node_ref=feld on:pointerdown=fassen on:pointermove=zeiger_merken on:pointerleave=move |_| { zeiger.set_value(None); ueber.set(None); } on:wheel=rad on:dblclick=doppelklick>
             <svg
                 class="bild ebene-svg"
                 class:mit-frage=mit_frage
+                data-betont=move || betont.get().map(Fragerolle::wort)
                 class:ohne-schrift=move || sicht.get().massstab < OHNE_SCHRIFT
                 width="100%"
                 height="100%"
@@ -2155,6 +2229,41 @@ fn Lagebild(
                 });
                 let ort = steuer.abfrage.with_untracked(|q| q.get_str("ort").map(str::to_owned));
                 Some(view! { <FrageKarte element wert lage ort steuer=steuer.clone()/> })
+            }}
+            {move || {
+                let s = schnell?;
+                let i = s.0.get()?;
+                let (element, kasten) = karten_knoten.with_value(|k| k.get(i).cloned())?;
+                let Ebenenelement::Groesse(g) = element else {
+                    return None;
+                };
+                let ort = schnell_abfrage.with_untracked(|q| q.get_str("ort").map(str::to_owned));
+                let mut info = g.clone();
+                info.herkunft = herkunft_am(ort.as_deref(), g.name.als_str());
+                info.name = protokoll::GroesseName::neu(in_frage_name(ort.as_deref(), g.name.als_str()));
+                let gesucht = use_context::<crate::finder::FinderGesucht>();
+                let bekannt = use_context::<crate::teile::GroessenAnfrage>();
+                let i_b = info.clone();
+                // Unter dem Kasten, mittig; folgt dem Verschieben und Zoomen.
+                let lage = move || {
+                    let v = sicht.get();
+                    format!(
+                        "left: {}px; top: {}px;",
+                        v.x + (kasten.x + kasten.breite / 2.0) * v.massstab,
+                        v.y + (kasten.y + kasten.hoehe - 2.0) * v.massstab,
+                    )
+                };
+                Some(view! {
+                    <div class="schnellwahl" data-schnellwahl=g.name.to_string() style=lage
+                        on:pointerdown=|ev| ev.stop_propagation()
+                        on:dblclick=|ev| ev.stop_propagation()
+                        on:mouseleave=move |_| s.0.set(None)>
+                        <button type="button" class="rolle-gesucht" data-schnell="gesucht" title="als gesuchte Größe in die Frage"
+                            on:click=move |_| { s.0.set(None); if let Some(g) = gesucht { g.0.set(Some(info.clone())); } }>"? gesucht"</button>
+                        <button type="button" class="rolle-bekannt" data-schnell="bekannt" title="als bekannt in die Frage, mit dem Wert aus dem Punkt"
+                            on:click=move |_| { s.0.set(None); if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); } }>"= bekannt"</button>
+                    </div>
+                })
             }}
         </div>
         {(ausserhalb > 0).then(|| view! { <p class="rest">{format!("{ausserhalb} Elemente außerhalb des Ausschnitts")}</p> })}
@@ -2949,7 +3058,7 @@ fn Knotenbild(
     /// Beim Bearbeiten: Zeiger gedrückt auf dem Knoten (oder seinem Anfasser).
     greife: Option<Callback<(usize, leptos::ev::PointerEvent)>>,
     /// Beim Bearbeiten: Klick mit der Umschalttaste oder nach dem Ziehen.
-    klick: Option<Callback<(usize, leptos::ev::MouseEvent)>>,
+    klick: Option<Callback<(usize, leptos::ev::MouseEvent, Option<String>)>>,
     /// Bei einem Teil: Mitte und Seite (links) jedes Platzes am Rand.
     #[prop(optional)]
     plaetze: Vec<(f64, f64, bool)>,
@@ -2960,9 +3069,29 @@ fn Knotenbild(
     let k = knoten.kasten;
     let (cx, cy) = mitte(&k);
     let meine = Wahl::von(&knoten.element);
+    // Gewählt hier oder in der gemeinsamen Auswahl der Werkbank (eine Größe aus der Tabelle
+    // der Frage, aus Einfluss …), mit dem vollen Namen am Ort der Ebene.
+    let in_werkbank = {
+        let ort = steuer
+            .abfrage
+            .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+        match &knoten.element {
+            Ebenenelement::Groesse(g) => Some(crate::auswahl::Gewaehlt::Groesse(
+                protokoll::GroesseName::neu(in_frage_name(ort.as_deref(), g.name.als_str())),
+            )),
+            _ => None,
+        }
+    };
+    let werkbank_auswahl = use_context::<crate::auswahl::Auswahl>();
+    let karte_auf = use_context::<KarteOffen>();
     let gewaehlt = {
         let meine = meine.clone();
-        Memo::new(move |_| wahl.with(|w| w.as_ref() == Some(&meine)))
+        Memo::new(move |_| {
+            wahl.with(|w| w.as_ref() == Some(&meine))
+                || werkbank_auswahl
+                    .zip(in_werkbank.as_ref())
+                    .is_some_and(|(a, g)| a.liste.with(|l| l.contains(g)))
+        })
     };
     let zeige = {
         let element = knoten.element.clone();
@@ -3064,7 +3193,7 @@ fn Knotenbild(
         move |ev: leptos::ev::MouseEvent| {
             ev.stop_propagation();
             if let Some(k) = klick {
-                k.run((nr, ev));
+                k.run((nr, ev, werkbank_wahl.clone()));
                 return;
             }
             match &werkbank_wahl {
@@ -3396,6 +3525,21 @@ fn Knotenbild(
         let f = im_bereich.clone();
         move || f().map(|(_, t)| format!(" (im Bereich bis {t})"))
     };
+    // Mit Frage: die Rolle als Marke an der linken oberen Ecke des Kastens (? gesucht,
+    // = bekannt, + nicht in der Frage).
+    let rolle = Fragerolle::von(&knoten.element, wert.as_ref(), blass);
+    let rolle_klasse = rolle.map_or(String::new(), |r| format!(" rolle-{}", r.wort()));
+    let rollenmarke = rolle.and_then(Fragerolle::zeichen).map(|z| {
+        let (x, y) = (k.x + 7.0, k.y + 4.0);
+        view! {
+            <g class="rollenmarke" data-rollenmarke=z>
+                <circle cx=x cy=y r="6.5"/>
+                <text x=x y=y + 3.5 text-anchor="middle">{z}</text>
+            </g>
+        }
+    });
+    // Schnellwahl: über einer Größe, die nicht in der Frage ist, erscheint sie darunter.
+    let schnell = use_context::<Schnellwahl>().filter(|_| rolle == Some(Fragerolle::Nicht));
     let wert_view = wert_text.map(|t| {
         view! { <text class="wert" x=cx y=k.y - 3.0 text-anchor="middle">{t}<tspan>{bis}</tspan><tspan class="im-bereich">{bereich_bis}</tspan></text> }
     });
@@ -3436,7 +3580,7 @@ fn Knotenbild(
     };
     view! {
         <g
-            class=format!("knoten {art} {wert_klasse}")
+            class=format!("knoten {art} {wert_klasse}{rolle_klasse}")
             class:abseits=blass
             class:gewaehlt=move || gewaehlt.get()
             class:markiert=move || markiert.get()
@@ -3453,9 +3597,49 @@ fn Knotenbild(
                 let (x, y) = versatz.get();
                 if x == 0.0 && y == 0.0 { String::new() } else { format!("translate({x} {y})") }
             }
-            on:click=waehle
-            on:mouseenter=zeige
-            on:mouseleave=weg_hinweis
+            on:click=waehle.clone()
+            on:dblclick={
+                let meine = meine.clone();
+                move |ev: leptos::ev::MouseEvent| {
+                    if let Some(k) = karte_auf {
+                        ev.stop_propagation();
+                        k.0.set(Some(meine.clone()));
+                    }
+                }
+            }
+            on:contextmenu={
+                let meine = meine.clone();
+                move |ev: leptos::ev::MouseEvent| {
+                    if let Some(k) = karte_auf {
+                        ev.prevent_default();
+                        if !gewaehlt.get_untracked() {
+                            waehle(ev);
+                        }
+                        k.0.set(Some(meine.clone()));
+                    }
+                }
+            }
+            on:mouseenter=move |ev| {
+                if let Some(s) = schnell {
+                    s.0.set(Some(nr));
+                }
+                zeige(ev);
+            }
+            on:mouseleave=move |ev: leptos::ev::MouseEvent| {
+                // Zur Schnellwahl darunter hinüber: sie bleibt.
+                let zur_wahl = ev
+                    .related_target()
+                    .and_then(|t| {
+                        use web_sys::wasm_bindgen::JsCast as _;
+                        t.dyn_into::<web_sys::Element>().ok()
+                    })
+                    .and_then(|e| e.closest(".schnellwahl").ok().flatten())
+                    .is_some();
+                if let Some(s) = schnell.filter(|_| !zur_wahl) {
+                    s.0.set(None);
+                }
+                weg_hinweis(ev);
+            }
             on:pointerdown=move |ev| {
                 if let Some(g) = greife {
                     g.run((nr, ev));
@@ -3467,6 +3651,7 @@ fn Knotenbild(
             {balken}
             {anfasser}
             {ohne_beschreibung}
+            {rollenmarke}
         </g>
     }
 }
@@ -3538,6 +3723,93 @@ fn EbenenFehlerHinweis(fehler: protokoll::EbenenFehler, steuer: Steuer) -> impl 
 }
 
 /// Name in der Frage: in einem Baustein mit dem Pfad der Verwendung davor.
+/// Was ein Knoten in der Frage ist; trägt die Marke am Knoten und zählt in der Leiste über
+/// dem Bild. Nur Größen und Nachweise haben eine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fragerolle {
+    Gesucht,
+    Bekannt,
+    Nachweis,
+    /// Auf dem Weg zur Antwort mitgerechnet, ohne dass die Frage sie nennt.
+    Mitgerechnet,
+    /// Eine Größe, die die Frage (noch) nicht einbezieht.
+    Nicht,
+}
+
+impl Fragerolle {
+    const ALLE: [Self; 5] = [
+        Self::Gesucht,
+        Self::Bekannt,
+        Self::Nachweis,
+        Self::Mitgerechnet,
+        Self::Nicht,
+    ];
+
+    fn von(element: &Ebenenelement, wert: Option<&Elementwert>, blass: bool) -> Option<Self> {
+        match (element, wert) {
+            (Ebenenelement::Groesse(_), Some(Elementwert::Gesucht { .. })) => Some(Self::Gesucht),
+            (Ebenenelement::Groesse(_), Some(Elementwert::Bekannt { .. })) => Some(Self::Bekannt),
+            (
+                Ebenenelement::Groesse(_),
+                Some(Elementwert::Zwischen { .. } | Elementwert::ImAusschnitt),
+            ) => Some(Self::Mitgerechnet),
+            (Ebenenelement::Groesse(_), None) if blass => Some(Self::Nicht),
+            (Ebenenelement::Block(_), Some(Elementwert::Nachweis { .. })) => Some(Self::Nachweis),
+            _ => None,
+        }
+    }
+
+    /// Wort für Klassen und Daten im Bild.
+    fn wort(self) -> &'static str {
+        match self {
+            Self::Gesucht => "gesucht",
+            Self::Bekannt => "bekannt",
+            Self::Nachweis => "nachweis",
+            Self::Mitgerechnet => "mitgerechnet",
+            Self::Nicht => "nicht",
+        }
+    }
+
+    /// Zeichen der Marke am Knoten.
+    fn zeichen(self) -> Option<&'static str> {
+        match self {
+            Self::Gesucht => Some("?"),
+            Self::Bekannt => Some("="),
+            Self::Nicht => Some("+"),
+            Self::Nachweis | Self::Mitgerechnet => None,
+        }
+    }
+
+    /// Text in der Leiste über dem Bild.
+    fn leiste(self, n: usize) -> String {
+        match self {
+            Self::Gesucht => format!("? {n} gesucht"),
+            Self::Bekannt => format!("= {n} bekannt"),
+            Self::Nachweis if n == 1 => "1 Nachweis".to_owned(),
+            Self::Nachweis => format!("{n} Nachweise"),
+            Self::Mitgerechnet => format!("{n} mitgerechnet"),
+            Self::Nicht => format!("+ {n} nicht in der Frage"),
+        }
+    }
+
+    fn erklaerung(self) -> &'static str {
+        match self {
+            Self::Gesucht => "Gesucht: die Antwort nennt ihren Wert",
+            Self::Bekannt => "Bekannt: ihr Wert steht in der Frage",
+            Self::Nachweis => "Nachweise der Frage",
+            Self::Mitgerechnet => {
+                "Mitgerechnet: liegt auf dem Weg zur Antwort und bekommt dabei einen Wert, ohne dass die Frage sie nennt"
+            }
+            Self::Nicht => "Nicht in der Frage: beim Überfahren als gesucht oder bekannt aufnehmen",
+        }
+    }
+}
+
+/// In Fragen: die Größe (Nummer im Bild), über der der Zeiger steht und die nicht in der
+/// Frage ist; unter ihr erscheint die Schnellwahl „gesucht / bekannt“.
+#[derive(Clone, Copy)]
+struct Schnellwahl(RwSignal<Option<usize>>);
+
 fn in_frage_name(ort: Option<&str>, name: &str) -> String {
     match ort {
         Some(o) if !o.is_empty() => format!("{o}{}{name}", protokoll::PFAD_TRENNER),
@@ -3575,9 +3847,13 @@ fn FrageKarte(
     steuer: Steuer,
 ) -> impl IntoView {
     let ort = ort.as_deref();
+    let karte_offen = use_context::<KarteOffen>();
     let schliessen = {
         let steuer = steuer.clone();
-        move |_| steuer.gehe(&[(ELEMENT, None)], true)
+        move |_| match karte_offen {
+            Some(k) => k.0.set(None),
+            None => steuer.gehe(&[(ELEMENT, None)], true),
+        }
     };
     // Esc schließt die Karte, solange kein Finder offen ist (der schließt mit Esc sich).
     {
@@ -3600,7 +3876,10 @@ fn FrageKarte(
                         .flatten()
                         .is_some();
                 if ev.key() == "Escape" && !ev.default_prevented() && !finder_offen {
-                    steuer.gehe(&[(ELEMENT, None)], true);
+                    match karte_offen {
+                        Some(k) => k.0.set(None),
+                        None => steuer.gehe(&[(ELEMENT, None)], true),
+                    }
                 }
             });
             on_cleanup(move || h.remove());

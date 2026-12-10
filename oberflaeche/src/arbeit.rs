@@ -1207,6 +1207,7 @@ fn FrageBereich(
                             variiert
                             ziel
                             lastfaelle
+                            punkte
                             entfernen=entferne
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
@@ -1224,6 +1225,7 @@ fn FrageBereich(
                             variiert
                             ziel
                             lastfaelle
+                            punkte
                             entfernen=entferne
                             uebernehmen=move |text: String| zusatz_hinzu(zusatz, &text)
                         />
@@ -1424,6 +1426,7 @@ fn GroessenZeile(
     variiert: RwSignal<Vec<crate::bestes::OptZeile>>,
     ziel: RwSignal<Option<(GroesseName, Zielrichtung)>>,
     lastfaelle: RwSignal<Vec<Lastfall>>,
+    punkte: StoredValue<protokoll::Liste<PunktInfo>>,
     entfernen: impl Fn(GroesseName) + 'static,
     uebernehmen: impl Fn(String) + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
@@ -1640,6 +1643,7 @@ fn GroessenZeile(
                         <span class="wert-reihe">
                             {wertfeld(&feld, &name, &menge, &wert, &einheit)}
                             <span class="einheit">{crate::format::einheit_schoen(&einheit)}</span>
+                            {aus_punkt(&aus_punkten(punkte, &name), &wert)}
                         </span>
                         <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone() suchbereich/>
                     }
@@ -1725,6 +1729,77 @@ fn bereich_felder(
 /// Wertfeld nach der Wertemenge: stetig ein Textfeld, ganz ein Zahlenfeld mit Schritt 1,
 /// eine Liste ein Auswahlfeld mit ihren Werten (bei mehr als [`protokoll::HOECHSTENS`] ein
 /// Feld mit Vorschlägen).
+/// Die Werte, die die gespeicherten Punkte für `name` nennen: (Punktname, Wert).
+fn aus_punkten(
+    punkte: StoredValue<protokoll::Liste<PunktInfo>>,
+    name: &GroesseName,
+) -> Vec<(String, f64)> {
+    punkte
+        .try_with_value(|p| {
+            p.eintraege()
+                .iter()
+                .filter_map(|x| {
+                    x.werte
+                        .iter()
+                        .find(|w| &w.groesse.name == name)
+                        .map(|w| (x.name.to_string(), w.wert))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Knopf (oder Liste bei mehreren Punkten), der eine bekannte Größe auf ihren Wert in
+/// einem Punkt zurücksetzt. Ohne Punkt, der die Größe nennt, nichts.
+fn aus_punkt(punkte: &[(String, f64)], wert: &ArcRwSignal<String>) -> Option<AnyView> {
+    match punkte {
+        [] => None,
+        [(punkt, x)] => {
+            let (x, wert) = (*x, wert.clone());
+            let titel = format!(
+                "auf den Wert im Punkt {punkt} zurücksetzen: {}",
+                crate::format::zahl(x)
+            );
+            Some(
+                view! {
+                    <button type="button" class="aus-punkt" data-aus-punkt title=titel
+                        on:click=move |_| wert.set(format!("{x}"))>"↺"</button>
+                }
+                .into_any(),
+            )
+        }
+        viele => {
+            let werte: Vec<f64> = viele.iter().map(|(_, x)| *x).collect();
+            let wert = wert.clone();
+            let optionen = viele
+                .iter()
+                .enumerate()
+                .map(|(i, (punkt, x))| {
+                    view! { <option value=i.to_string()>{format!("{punkt}: {}", crate::format::zahl(*x))}</option> }
+                })
+                .collect_view();
+            Some(
+                view! {
+                    <select class="aus-punkt" data-aus-punkt title="auf den Wert in einem Punkt zurücksetzen"
+                        prop:value=""
+                        on:change=move |ev| {
+                            let el = event_target::<web_sys::HtmlSelectElement>(&ev);
+                            if let Some(x) = el.value().parse::<usize>().ok().and_then(|i| werte.get(i)) {
+                                wert.set(format!("{x}"));
+                            }
+                            el.set_value("");
+                        }
+                    >
+                        <option value="" selected>"↺"</option>
+                        {optionen}
+                    </select>
+                }
+                .into_any(),
+            )
+        }
+    }
+}
+
 fn wertfeld(
     feld: &str,
     name: &GroesseName,
