@@ -1036,3 +1036,54 @@ button > span.verborgen { display: none; }
 /* Bekannte Größe auf ihren Wert in einem Punkt zurücksetzen */
 .wert-reihe .aus-punkt { flex: none; padding: 0 0.3rem; min-width: 0; font-size: 0.9em; cursor: pointer; }
 .wert-reihe select.aus-punkt { width: 2.2rem; }
+
+/* Mit Frage: die Rolle jeder Größe ist auf einen Blick lesbar. Bekannt durchgezogen und
+   kräftig, gesucht blau, mitgerechnet gestrichelt mit leisem Wert, nicht in der Frage
+   gepunktet und hell, aber lesbar (man soll sie aufnehmen können). Die Farbe der Art tritt
+   in der Frage zurück (sie stünde neben dem Grün der Nachweise); das Kärtchen nennt sie. */
+.ebene-svg.mit-frage g.knoten.groesse.abseits { opacity: 1; }
+.ebene-svg.mit-frage g.knoten.block.abseits, .ebene-svg.mit-frage g.knoten.teil.abseits { opacity: 0.45; }
+.ebene-svg.mit-frage polyline.abseits { opacity: 0.35; }
+.ebene-svg.mit-frage g.knoten.groesse rect { stroke: #9aa0a6; stroke-width: 1.2; stroke-dasharray: none; }
+.ebene-svg.mit-frage g.knoten.groesse.rolle-bekannt rect { fill: #fff; stroke: #3c4043; stroke-width: 1.8; }
+.ebene-svg.mit-frage g.knoten.groesse.rolle-gesucht rect { fill: #e3ecfa; stroke: var(--akzent); stroke-width: 2.5; }
+.ebene-svg.mit-frage g.knoten.groesse.rolle-mitgerechnet rect { fill: #fff; stroke: #b0b5ba; stroke-dasharray: 4 3; }
+.ebene-svg.mit-frage g.knoten.rolle-mitgerechnet text.wert { fill: #80868b; font-style: italic; font-weight: 400; }
+.ebene-svg.mit-frage g.knoten.groesse.rolle-nicht rect { fill: #fafafa; stroke: #c4c8ce; stroke-dasharray: 2 3; }
+.ebene-svg.mit-frage g.knoten.rolle-nicht text { fill: #9aa0a6; }
+.ebene-svg.mit-frage g.knoten.groesse.art-unsicher rect { stroke: #e37400; }
+.ebene-svg.mit-frage g.knoten.knoten.rolle-nicht:hover rect { fill: #fff; stroke: #f29900; stroke-width: 2; stroke-dasharray: none; }
+.ebene-svg.mit-frage g.knoten.rolle-nicht:hover text { fill: var(--text, #202124); }
+.ebene-svg.mit-frage g.knoten.rolle-nicht:hover text.zeichen { fill: var(--leise); }
+.ebene-svg.mit-frage g.knoten.knoten.nah rect { stroke: #f5b041; stroke-width: 2; stroke-dasharray: none; }
+.ebene-svg.mit-frage g.knoten.knoten.gewaehlt rect { stroke: #f29900; stroke-width: 3; stroke-dasharray: none; }
+.ebene-svg .rollenmarke { pointer-events: none; }
+.ebene-svg .rollenmarke text { font-size: 10px; font-weight: 700; fill: #fff; }
+.ebene-svg g.rolle-gesucht .rollenmarke circle { fill: var(--akzent); }
+.ebene-svg g.rolle-bekannt .rollenmarke circle { fill: #3c4043; }
+.ebene-svg g.rolle-nicht .rollenmarke circle { fill: #fff; stroke: #9aa0a6; stroke-width: 1.2; }
+.ebene-svg g.rolle-nicht .rollenmarke text { fill: #80868b; }
+.ebene-svg g.knoten.rolle-nicht:hover .rollenmarke circle { stroke: #f29900; }
+/* Eine Zahl der Leiste angeklickt: nur diese Knoten bleiben kräftig. */
+.ebene-svg.mit-frage[data-betont] g.knoten.knoten { opacity: 0.2; }
+.ebene-svg.mit-frage[data-betont] polyline, .ebene-svg.mit-frage[data-betont] circle.abzweig { opacity: 0.2; }
+.ebene-svg.mit-frage[data-betont="gesucht"] g.knoten.knoten.rolle-gesucht,
+.ebene-svg.mit-frage[data-betont="bekannt"] g.knoten.knoten.rolle-bekannt,
+.ebene-svg.mit-frage[data-betont="nachweis"] g.knoten.knoten.rolle-nachweis,
+.ebene-svg.mit-frage[data-betont="mitgerechnet"] g.knoten.knoten.rolle-mitgerechnet,
+.ebene-svg.mit-frage[data-betont="nicht"] g.knoten.knoten.rolle-nicht { opacity: 1; }
+/* Leiste über dem Bild: wie viele Größen welche Rolle haben. */
+.ebene-rollen { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.15rem 0 0.3rem; }
+.ebene-rollen .rollenzahl { font-size: 0.8rem; padding: 0.05rem 0.55rem; border-radius: 1rem; border: 1px solid #dadce0; background: #fff; color: var(--text, #202124); cursor: pointer; }
+.ebene-rollen .rollenzahl.rolle-gesucht { background: #e3ecfa; border-color: var(--akzent); color: #174ea6; }
+.ebene-rollen .rollenzahl.rolle-bekannt { border-color: #3c4043; }
+.ebene-rollen .rollenzahl.rolle-nachweis { border-color: #c58a00; }
+.ebene-rollen .rollenzahl.rolle-mitgerechnet { border-style: dashed; color: #5f6368; }
+.ebene-rollen .rollenzahl.rolle-nicht { border-style: dotted; border-color: #9aa0a6; color: #80868b; }
+.ebene-rollen .rollenzahl.an { box-shadow: 0 0 0 2px #f29900; }
+/* Schnellwahl unter einer Größe, die nicht in der Frage ist. */
+.schnellwahl { position: absolute; transform: translateX(-50%); display: flex; gap: 0.25rem; padding-top: 4px; z-index: 5; }
+.schnellwahl button { font-size: 0.8rem; padding: 0.1rem 0.5rem; border-radius: 0.35rem; border: 1px solid #9aa0a6; background: #fff; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.18); white-space: nowrap; }
+.schnellwahl button.rolle-gesucht { background: #e3ecfa; border-color: var(--akzent); color: #174ea6; }
+.schnellwahl button.rolle-bekannt { border-color: #3c4043; }
+.schnellwahl button:hover { border-color: #f29900; }
