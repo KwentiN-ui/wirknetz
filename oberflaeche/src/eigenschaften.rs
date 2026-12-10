@@ -6,7 +6,7 @@ use protokoll::{BlockForm, Blockinhalt, Ebenenelement, Ebenenknoten, Wertart, We
 
 use crate::ebenenbild::{Bildstand, Wahl};
 use crate::teile::{art, bereich_text};
-use crate::zeichnen::{ARTEN, Bearbeiten, art_aus, art_wert};
+use crate::zeichnen::{Bearbeiten, art_aus, art_wert, arten};
 use protokoll::{Befehl, BlockInfo, Blockstufe, GroesseInfo, Groessenangaben};
 
 fn zeile(name: &'static str, wert: String) -> impl IntoView + use<> {
@@ -15,32 +15,47 @@ fn zeile(name: &'static str, wert: String) -> impl IntoView + use<> {
 
 fn form_wort(f: BlockForm) -> &'static str {
     match f {
-        BlockForm::Abhaengigkeit => "Abhängigkeit (Wissen ohne Zahl)",
-        BlockForm::Waage => "Waage (Wissen ohne Zahl)",
-        BlockForm::Staerke => "Stärke (Potenzgesetz)",
-        BlockForm::Gleichung => "Gleichung",
-        BlockForm::Ungleichung => "Ungleichung (Nachweis)",
-        BlockForm::Fallblock => "Fallblock",
-        BlockForm::Kennlinie => "Kennlinie",
-        BlockForm::Katalog => "Katalogspalte",
+        BlockForm::Abhaengigkeit => t!(
+            "Abhängigkeit (Wissen ohne Zahl)",
+            "Dependency (knowledge without numbers)"
+        ),
+        BlockForm::Waage => t!(
+            "Waage (Wissen ohne Zahl)",
+            "Balance (knowledge without numbers)"
+        ),
+        BlockForm::Staerke => t!("Stärke (Potenzgesetz)", "Scaling (power law)"),
+        BlockForm::Gleichung => t!("Gleichung", "Equation"),
+        BlockForm::Ungleichung => t!("Ungleichung (Nachweis)", "Inequality (check)"),
+        BlockForm::Fallblock => t!("Fallblock", "Case block"),
+        BlockForm::Kennlinie => t!("Kennlinie", "Curve"),
+        BlockForm::Katalog => t!("Katalogspalte", "Catalog column"),
     }
 }
 
 fn menge_text(m: &Wertemenge, wa: Wertart) -> String {
     let menge = match m {
-        Wertemenge::Stetig => "stetig".to_owned(),
-        Wertemenge::Ganz => "ganzzahlig".to_owned(),
-        Wertemenge::Liste(w) => format!(
-            "nur {}",
-            w.iter()
-                .map(|x| crate::format::zahl(*x))
-                .collect::<Vec<_>>()
-                .join(", ")
+        Wertemenge::Stetig => t!("stetig", "continuous").to_owned(),
+        Wertemenge::Ganz => t!("ganzzahlig", "integer").to_owned(),
+        Wertemenge::Liste(w) => t!(
+            format!(
+                "nur {}",
+                w.iter()
+                    .map(|x| crate::format::zahl(*x))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            format!(
+                "only {}",
+                w.iter()
+                    .map(|x| crate::format::zahl(*x))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         ),
     };
     let vorzeichen = match wa {
-        Wertart::Positiv => "positiv",
-        Wertart::MitVorzeichen => "mit Vorzeichen",
+        Wertart::Positiv => t!("positiv", "positive"),
+        Wertart::MitVorzeichen => t!("mit Vorzeichen", "signed"),
     };
     format!("{menge}, {vorzeichen}")
 }
@@ -50,7 +65,10 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
     let zeilen = if k.zeilen.erste == k.zeilen.letzte {
         format!("{}", k.zeilen.erste)
     } else {
-        format!("{} bis {}", k.zeilen.erste, k.zeilen.letzte)
+        t!(
+            format!("{} bis {}", k.zeilen.erste, k.zeilen.letzte),
+            format!("{} to {}", k.zeilen.erste, k.zeilen.letzte)
+        )
     };
     match &k.element {
         Ebenenelement::Groesse(g) => view! {
@@ -59,14 +77,14 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                 " " <span class="name">{g.name.to_string()}</span>
             </h3>
             <table class="eigenschaften">
-                {zeile("Größe", g.name.to_string())}
-                {zeile("Beschreibung", g.beschreibung.clone())}
-                {zeile("Einheit", g.einheit.clone())}
-                {zeile("Art", match art(g.art) { "" => "folgt aus dem Modell".to_owned(), a => a.to_owned() })}
-                {zeile("Bereich", match bereich_text(g.bereich) { b if b.is_empty() => "ohne".to_owned(), b => b })}
-                {zeile("Wertemenge", menge_text(&g.menge, g.wertart))}
-                {g.anschluss.then(|| zeile("Anschluss", "ja, am Rand jedes Teils".to_owned()))}
-                {zeile("Zeilen", zeilen)}
+                {zeile(t!("Größe", "Quantity"), g.name.to_string())}
+                {zeile(t!("Beschreibung", "Description"), g.beschreibung.clone())}
+                {zeile(t!("Einheit", "Unit"), g.einheit.clone())}
+                {zeile(t!("Art", "Kind"), match art(g.art) { "" => t!("folgt aus dem Modell", "follows from the model").to_owned(), a => a.to_owned() })}
+                {zeile(t!("Bereich", "Range"), match bereich_text(g.bereich) { b if b.is_empty() => t!("ohne", "none").to_owned(), b => b })}
+                {zeile(t!("Wertemenge", "Value set"), menge_text(&g.menge, g.wertart))}
+                {g.anschluss.then(|| zeile(t!("Anschluss", "Port"), t!("ja, am Rand jedes Teils", "yes, at the edge of every part").to_owned()))}
+                {zeile(t!("Zeilen", "Lines"), zeilen)}
             </table>
         }
         .into_any(),
@@ -79,17 +97,17 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                     .map(|f| format!("{}: {}", f.name, f.gleichung))
                     .collect::<Vec<_>>()
                     .join("\n"),
-                Blockinhalt::Kennlinie(k) => format!("{} über {}", k.y, k.x),
+                Blockinhalt::Kennlinie(k) => t!(format!("{} über {}", k.y, k.x), format!("{} over {}", k.y, k.x)),
                 Blockinhalt::Katalogspalte { katalog, spalte } => {
-                    format!("Spalte {spalte} aus Katalog {katalog}")
+                    t!(format!("Spalte {spalte} aus Katalog {katalog}"), format!("Column {spalte} from catalog {katalog}"))
                 }
             };
             view! {
                 <h3 class="eigenschaft-titel"><span class="name">{b.name.to_string()}</span></h3>
                 <table class="eigenschaften">
                     {zeile("Block", b.name.to_string())}
-                    {zeile("Wissensform", form_wort(b.form).to_owned())}
-                    {zeile("Zeilen", zeilen)}
+                    {zeile(t!("Wissensform", "Form of knowledge"), form_wort(b.form).to_owned())}
+                    {zeile(t!("Zeilen", "Lines"), zeilen)}
                 </table>
                 <pre class="block-inhalt">{text}</pre>
             }
@@ -106,9 +124,9 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             view! {
                 <h3 class="eigenschaft-titel"><span class="name">{a.name.to_string()}</span></h3>
                 <table class="eigenschaften">
-                    {zeile(if a.katalog.is_some() { "Katalog" } else { "Auswahl" }, a.name.to_string())}
-                    {zeile("Zeilen der Wahl", werte)}
-                    {zeile("Zeilen", zeilen)}
+                    {zeile(if a.katalog.is_some() { t!("Katalog", "Catalog") } else { t!("Auswahl", "Choice") }, a.name.to_string())}
+                    {zeile(t!("Zeilen der Wahl", "Rows of the pick"), werte)}
+                    {zeile(t!("Zeilen", "Lines"), zeilen)}
                 </table>
             }
             .into_any()
@@ -130,15 +148,15 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                         let teil = name.to_string();
                         let innen = a.name.clone();
                         view! {
-                            <button type="button" class="trennen" data-trennen=innen.clone() title="Übergabe lösen"
-                                on:click=move |_| b.fuehre(Befehl::Trennen { teil: teil.clone(), innen: innen.clone() }, "Getrennt")>"×"</button>
+                            <button type="button" class="trennen" data-trennen=innen.clone() title=t!("Übergabe lösen", "Release the hand-over")
+                                on:click=move |_| b.fuehre(Befehl::Trennen { teil: teil.clone(), innen: innen.clone() }, t!("Getrennt", "Separated"))>"×"</button>
                         }
                     });
                     let rechts = a.aussen.as_ref().map_or_else(
-                        || view! { <span class="rest">"offen"</span> }.into_any(),
+                        || view! { <span class="rest">{t!("offen", "open")}</span> }.into_any(),
                         |g| view! { "= "<span class="name">{g.to_string()}</span> " " {trennen} }.into_any(),
                     );
-                    let art = if a.anschluss { "Anschluss" } else { "kein Anschluss, von außen benutzt" };
+                    let art = if a.anschluss { t!("Anschluss", "Port") } else { t!("kein Anschluss, von außen benutzt", "no port, used from outside") };
                     view! {
                         <tr class:gestrichelt=!a.anschluss data-platz=a.name.clone() title=art>
                             <td class="name">{a.name.clone()}</td>
@@ -149,7 +167,7 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
                 })
                 .collect_view();
             let anschluesse_view = (!anschluesse.is_empty()).then(|| view! {
-                <h4>"Anschlüsse"</h4>
+                <h4>{t!("Anschlüsse", "Ports")}</h4>
                 <table class="uebergaben plaetze">{plaetze}</table>
             });
             let gleichgesetzt: Vec<_> = gleichgesetzt
@@ -160,7 +178,7 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             let benutzt = (!aussen_benutzt.is_empty()).then(|| {
                 let namen: Vec<String> = aussen_benutzt.iter().map(ToString::to_string).collect();
                 view! {
-                    <h4>"Von außen benutzt"</h4>
+                    <h4>{t!("Von außen benutzt", "Used from outside")}</h4>
                     <p class="name">{namen.join(", ")}</p>
                 }
             });
@@ -171,18 +189,18 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
             view! {
                 <h3 class="eigenschaft-titel"><span class="name">{name.to_string()}</span></h3>
                 <table class="eigenschaften">
-                    {zeile("Teil", name.to_string())}
-                    {zeile("Baustein", baustein.to_string())}
-                    {zeile("Verwendungen", verwendungen.to_string())}
-                    {zeile("Zeilen", zeilen)}
+                    {zeile(t!("Teil", "Part"), name.to_string())}
+                    {zeile(t!("Baustein", "Component"), baustein.to_string())}
+                    {zeile(t!("Verwendungen", "Uses"), verwendungen.to_string())}
+                    {zeile(t!("Zeilen", "Lines"), zeilen)}
                 </table>
                 {anschluesse_view}
                 {(!gleichgesetzt.is_empty()).then(|| view! {
-                    <h4>"Weitere Übergaben"</h4>
+                    <h4>{t!("Weitere Übergaben", "Further hand-overs")}</h4>
                     <table class="uebergaben">{uebergaben}</table>
                 })}
                 {(anschluesse.is_empty() && gleichgesetzt.is_empty()).then(|| view! {
-                    <p class="rest">"Der Baustein hat keine Anschlüsse, und nichts ist übergeben."</p>
+                    <p class="rest">{t!("Der Baustein hat keine Anschlüsse, und nichts ist übergeben.", "The component has no ports, and nothing is handed over.")}</p>
                 })}
                 {benutzt}
             }
@@ -211,9 +229,9 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     let k = groessen.len();
                     view! {
                         <p>
-                            <button type="button" data-knopf="anschluesse-an" on:click=move |_| b.fuehre(Befehl::Anschluss { groessen: an.clone(), an: true }, "Zu Anschlüssen gemacht")>{format!("{k} Größen zu Anschlüssen machen")}</button>
+                            <button type="button" data-knopf="anschluesse-an" on:click=move |_| b.fuehre(Befehl::Anschluss { groessen: an.clone(), an: true }, t!("Zu Anschlüssen gemacht", "Made into ports"))>{t!(format!("{k} Größen zu Anschlüssen machen"), format!("Make {k} quantities ports"))}</button>
                             " "
-                            <button type="button" data-knopf="anschluesse-ab" on:click=move |_| b.fuehre(Befehl::Anschluss { groessen: ab.clone(), an: false }, "Keine Anschlüsse mehr")>"keine Anschlüsse"</button>
+                            <button type="button" data-knopf="anschluesse-ab" on:click=move |_| b.fuehre(Befehl::Anschluss { groessen: ab.clone(), an: false }, t!("Keine Anschlüsse mehr", "No ports any more"))>{t!("keine Anschlüsse", "no ports")}</button>
                         </p>
                     }
                 });
@@ -233,16 +251,19 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                 let weg = move |_| {
                     b.fuehre(
                         Befehl::Entfernen(liste.clone()),
-                        "Entfernt (Strg+Z holt alles zurück)",
+                        t!(
+                            "Entfernt (Strg+Z holt alles zurück)",
+                            "Removed (Ctrl+Z brings everything back)"
+                        ),
                     );
                 };
                 return view! {
                     <div class="bearbeiten" data-bearbeiten="mehrere">
-                        <p><strong>{format!("{n} Elemente gewählt")}</strong></p>
-                        <p class="rest">"Ziehen verschiebt alle; Umschalt+Klick nimmt eines dazu oder heraus; Taste B macht aus den gewählten Größen einen Block."</p>
+                        <p><strong>{t!(format!("{n} Elemente gewählt"), format!("{n} elements chosen"))}</strong></p>
+                        <p class="rest">{t!("Ziehen verschiebt alle; Umschalt+Klick nimmt eines dazu oder heraus; Taste B macht aus den gewählten Größen einen Block.", "Dragging moves all; Shift+click adds or removes one; key B makes a block from the chosen quantities.")}</p>
                         {anschluss_knoepfe}
-                        <p><button type="button" data-knopf="zu-baustein" title="Die gewählten Elemente wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil. Erst kommt eine Vorschau." on:click=zu_baustein>"Zu Baustein machen …"</button></p>
-                        <button type="button" class="entfernen" data-knopf="entfernen" on:click=weg>{format!("{n} entfernen")}</button>
+                        <p><button type="button" data-knopf="zu-baustein" title=t!("Die gewählten Elemente wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil. Erst kommt eine Vorschau.", "The chosen elements move into a new component; a part takes their place. A preview comes first.") on:click=zu_baustein>{t!("Zu Baustein machen …", "Make component …")}</button></p>
+                        <button type="button" class="entfernen" data-knopf="entfernen" on:click=weg>{t!(format!("{n} entfernen"), format!("remove {n}"))}</button>
                     </div>
                 }
                 .into_any();
@@ -251,7 +272,7 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
         let Some(w) = wahl.get() else {
             let bilanz = bildstand.and_then(ebenenbilanz);
             return view! {
-                <p class="rest">"Wähle ein Element im Bild der Ebene."</p>
+                <p class="rest">{t!("Wähle ein Element im Bild der Ebene.", "Pick an element in the level picture.")}</p>
                 {bilanz.map(|t| view! { <p class="bilanz" data-bilanz="">{t}</p> })}
             }
             .into_any();
@@ -285,7 +306,7 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     .into_any()
             }
             None => {
-                view! { <p class="rest">{format!("{} steht nicht im Bild.", w.als_wert())}</p> }
+                view! { <p class="rest">{t!(format!("{} steht nicht im Bild.", w.als_wert()), format!("{} is not in the picture.", w.als_wert()))}</p> }
                     .into_any()
             }
         }
@@ -309,9 +330,9 @@ fn ebenenbilanz(s: Bildstand) -> Option<String> {
 /// Die Bilanz einer Ebene als ein Satz: Größen, Gleichungen, Werte vorzugeben.
 fn bilanz_satz(z: protokoll::Bilanz, im_baustein: bool) -> String {
     let wer = if im_baustein {
-        "Dieser Baustein für sich"
+        t!("Dieser Baustein für sich", "This component on its own")
     } else {
-        "Diese Ebene samt ihrer Teile"
+        t!("Diese Ebene samt ihrer Teile", "This level with its parts")
     };
     let zahl = |n: usize, eins: &str, viele: &str| {
         if n == 1 {
@@ -323,21 +344,63 @@ fn bilanz_satz(z: protokoll::Bilanz, im_baustein: bool) -> String {
     let nachweise = if z.nachweise == 0 {
         String::new()
     } else {
-        format!(" und {}", zahl(z.nachweise, "Nachweis", "Nachweise"))
+        t!(
+            format!(
+                " und {}",
+                zahl(
+                    z.nachweise,
+                    t!("Nachweis", "check"),
+                    t!("Nachweise", "checks")
+                )
+            ),
+            format!(
+                " and {}",
+                zahl(
+                    z.nachweise,
+                    t!("Nachweis", "Check"),
+                    t!("Nachweise", "checks")
+                )
+            )
+        )
     };
     let folge = match z.vorzugeben {
-        0 => "nichts ist vorzugeben.".to_owned(),
-        1 => "1 Wert ist vorzugeben.".to_owned(),
-        n if n > 1 => format!("{n} Werte sind vorzugeben."),
-        n => format!(
-            "{} mehr als Größen: Etwas ist doppelt bestimmt.",
-            zahl(n.unsigned_abs(), "Gleichung", "Gleichungen")
+        0 => t!("nichts ist vorzugeben.", "nothing needs to be given.").to_owned(),
+        1 => t!("1 Wert ist vorzugeben.", "1 value needs to be given.").to_owned(),
+        n if n > 1 => t!(
+            format!("{n} Werte sind vorzugeben."),
+            format!("{n} values need to be given.")
+        ),
+        n => t!(
+            format!(
+                "{} mehr als Größen: Etwas ist doppelt bestimmt.",
+                zahl(
+                    n.unsigned_abs(),
+                    t!("Gleichung", "equation"),
+                    t!("Gleichungen", "equations")
+                )
+            ),
+            format!(
+                "{} more than quantities: something is determined twice.",
+                zahl(
+                    n.unsigned_abs(),
+                    t!("Gleichung", "equation"),
+                    t!("Gleichungen", "equations")
+                )
+            )
         ),
     };
     format!(
         "{wer}: {}, {}{nachweise}; {folge}",
-        zahl(z.groessen, "Größe", "Größen"),
-        zahl(z.gleichungen, "Gleichung", "Gleichungen"),
+        zahl(
+            z.groessen,
+            t!("Größe", "quantity"),
+            t!("Größen", "quantities")
+        ),
+        zahl(
+            z.gleichungen,
+            t!("Gleichung", "equation"),
+            t!("Gleichungen", "equations")
+        ),
     )
 }
 
@@ -364,14 +427,14 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
         return Some(
             view! {
                 <p class="bau-satz" data-bau-satz="ohne-verwendung">
-                    "Kein Block und kein Teil nennt diese Größe; sie wirkt noch nicht."
-                    <button type="button" data-bau-knopf="block" title="Legt einen Block mit dieser Größe an; weitere Größen hängt man per Linie an." on:click=move |_| {
+                    {t!("Kein Block und kein Teil nennt diese Größe; sie wirkt noch nicht.", "No block and no part names this quantity; it has no effect yet.")}
+                    <button type="button" data-bau-knopf="block" title=t!("Legt einen Block mit dieser Größe an; weitere Größen hängt man per Linie an.", "Creates a block with this quantity; further quantities are attached by a line.") on:click=move |_| {
                         FORMEL_FOKUS.with(|f| f.set(crate::erkunden::jetzt_ms()));
                         b.fuehre(
                             Befehl::BlockAnlegen { name: String::new(), groessen: vec![mit_block.clone()], ort: None },
-                            "Block angelegt. Weitere Größen per Linie vom Rand anhängen.",
+                            t!("Block angelegt. Weitere Größen per Linie vom Rand anhängen.", "Block created. Attach further quantities by a line from the edge."),
                         );
-                    }>"Block mit ihr anlegen"</button>
+                    }>{t!("Block mit ihr anlegen", "Create block with it")}</button>
                 </p>
             }
             .into_any(),
@@ -379,9 +442,9 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
     }
     block.map(|(blk, katalog)| {
         let satz = if katalog {
-            format!("Die Größe kommt nur aus dem Katalog {blk} und steht sonst nirgends. Das ist oft gewollt, etwa für einen Wert zum Ablesen.")
+            t!(format!("Die Größe kommt nur aus dem Katalog {blk} und steht sonst nirgends. Das ist oft gewollt, etwa für einen Wert zum Ablesen."), format!("The quantity comes only from the catalog {blk} and appears nowhere else. That is often intended, e.g. for a value to read off."))
         } else {
-            format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, etwa für ein Ergebnis zum Ablesen.")
+            t!(format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, etwa für ein Ergebnis zum Ablesen."), format!("Only block “{blk}” names this quantity: it is attached to nothing else. That is often intended, e.g. for a result to read off."))
         };
         view! {
             <p class="bau-satz" data-bau-satz="in-einem-block">
@@ -411,7 +474,10 @@ fn Namensfeld(art: &'static str, name: String, b: Bearbeiten) -> impl IntoView {
                 element: format!("{art}:{alt}"),
                 neu: neu.trim().to_owned(),
             },
-            "Umbenannt, auch überall, wo der Name vorkommt",
+            t!(
+                "Umbenannt, auch überall, wo der Name vorkommt",
+                "Renamed, also everywhere the name occurs"
+            ),
         );
     };
     let los2 = los.clone();
@@ -446,17 +512,17 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                     an: !anschluss,
                 },
                 if anschluss {
-                    "Kein Anschluss mehr (Strg+Z holt ihn zurück)"
+                    t!("Kein Anschluss mehr (Strg+Z holt ihn zurück)", "No longer a port (Ctrl+Z brings it back)")
                 } else {
-                    "Ist jetzt Anschluss: am Rand jedes Teils sichtbar"
+                    t!("Ist jetzt Anschluss: am Rand jedes Teils sichtbar", "Is now a port: visible at the edge of every part")
                 },
             );
         };
         view! {
-            <label class="eigenschaft-feld anschluss-schalter" title="Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils, an den man von außen eine Größe übergibt.">
-                <span>"Anschluss"</span>
+            <label class="eigenschaft-feld anschluss-schalter" title=t!("Ein Anschluss ist eine Größe, die der Baustein nach außen zeigt: ein Platz am Rand jedes Teils, an den man von außen eine Größe übergibt.", "A port is a quantity the component shows to the outside: a place at the edge of every part, where a quantity is handed in from outside.")>
+                <span>{t!("Anschluss", "Port")}</span>
                 <input type="checkbox" data-feld="anschluss" prop:checked=anschluss on:change=umschalten/>
-                <span class="rest">"am Rand jedes Teils zeigen"</span>
+                <span class="rest">{t!("am Rand jedes Teils zeigen", "show at the edge of every part")}</span>
             </label>
         }
     });
@@ -491,7 +557,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                         anschluss,
                     },
                 },
-                "Größe geändert",
+                t!("Größe geändert", "Quantity changed"),
             );
         }
     };
@@ -529,7 +595,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                     rechts: r,
                     ort: None,
                 },
-                "Nachweis angelegt",
+                t!("Nachweis angelegt", "Check created"),
             );
             rechts.try_set(String::new());
         }
@@ -540,40 +606,43 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
         move |_| {
             b.fuehre(
                 Befehl::Entfernen(vec![format!("groesse:{name}")]),
-                "Größe entfernt (Strg+Z holt sie zurück)",
+                t!(
+                    "Größe entfernt (Strg+Z holt sie zurück)",
+                    "Quantity removed (Ctrl+Z brings it back)"
+                ),
             );
         }
     };
     view! {
         <div class="bearbeiten" data-bearbeiten="groesse">
-            <label class="eigenschaft-feld"><span>"Zeichen"</span><Namensfeld art="groesse" name=name.clone() b/></label>
-            {feld("Beschreibung", "beschreibung", beschreibung, "wofür die Größe steht")}
-            {feld("Einheit", "einheit", einheit, "1")}
+            <label class="eigenschaft-feld"><span>{t!("Zeichen", "Symbol")}</span><Namensfeld art="groesse" name=name.clone() b/></label>
+            {feld(t!("Beschreibung", "Description"), "beschreibung", beschreibung, t!("wofür die Größe steht", "what the quantity stands for"))}
+            {feld(t!("Einheit", "Unit"), "einheit", einheit, "1")}
             <label class="eigenschaft-feld">
-                <span>"Art"</span>
+                <span>{t!("Art", "Kind")}</span>
                 <select data-feld="art" on:change=move |ev| { art.try_set(art_aus(&event_target_value(&ev))); aendern_art(); }>
-                    {ARTEN.iter().map(|(a, t)| view! { <option value=art_wert(*a) selected=*a == g.art>{*t}</option> }).collect_view()}
+                    {arten().into_iter().map(|(a, t)| view! { <option value=art_wert(a) selected=a == g.art>{t}</option> }).collect_view()}
                 </select>
             </label>
-            {feld("Bereich", "bereich", bereich, "von..bis, etwa 0.02..0.1")}
+            {feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1", "from..to, e.g. 0.02..0.1"))}
             // Unsicher ohne Bereich: Die Antwort kann ihre Unschärfe nicht zeigen (Scheibe 6).
             {move || (art.try_get() == Some(protokoll::Art::Unsicher) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
                 <p class="rest unsicher-ohne-bereich" data-unsicher-ohne-bereich="">
-                    "Unsicher, aber ohne Bereich: Erst mit von..bis zeigt die Antwort, wie weit sie sich bewegt, wenn diese Größe streut."
+                    {t!("Unsicher, aber ohne Bereich: Erst mit von..bis zeigt die Antwort, wie weit sie sich bewegt, wenn diese Größe streut.", "Uncertain, but without a range: only with from..to does the answer show how far it moves when this quantity scatters.")}
                 </p>
             })}
             {schalter}
             <div class="eigenschaft-feld nachweis-neu">
-                <span>"Nachweis"</span>
+                <span>{t!("Nachweis", "Check")}</span>
                 <span class="name">{name.clone()}</span>" ≤ "
                 <input type="text" data-feld="nachweis" placeholder="Grenze, etwa tau_zul"
                     prop:value=move || rechts.get()
                     on:input=move |ev| rechts.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); nachweis(); }
                 />
-                <button type="button" data-knopf="nachweis" on:click=move |_| nachweis2()>"anlegen"</button>
+                <button type="button" data-knopf="nachweis" on:click=move |_| nachweis2()>{t!("anlegen", "create")}</button>
             </div>
-            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Größe entfernen"</button>
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Größe entfernen", "Remove quantity")}</button>
         </div>
     }
 }
@@ -597,9 +666,9 @@ fn TeilBearbeiten(
         let baustein = baustein.clone();
         let n = gestrichelt.len();
         let text = if n == 1 {
-            format!("{} im Baustein zum Anschluss machen", gestrichelt.join(""))
+            t!(format!("{} im Baustein zum Anschluss machen", gestrichelt.join("")), format!("make {} a port in the component", gestrichelt.join("")))
         } else {
-            format!("{n} benutzte Größen im Baustein zu Anschlüssen machen")
+            t!(format!("{n} benutzte Größen im Baustein zu Anschlüssen machen"), format!("make {n} used quantities ports in the component"))
         };
         let klick = move |_| {
             b.fuehre_im_baustein(
@@ -608,16 +677,16 @@ fn TeilBearbeiten(
                     groessen: gestrichelt.clone(),
                     an: true,
                 },
-                "Im Baustein zu Anschlüssen gemacht (gilt für jedes Teil)",
+                t!("Im Baustein zu Anschlüssen gemacht (gilt für jedes Teil)", "Made into ports in the component (applies to every part)"),
             );
         };
         view! {
-            <button type="button" data-knopf="zu-anschluessen" title="Gestrichelte Plätze: Größen, die von außen benutzt werden, ohne dass der Baustein sie als Anschluss zeigt." on:click=klick>{text}</button>
+            <button type="button" data-knopf="zu-anschluessen" title=t!("Gestrichelte Plätze: Größen, die von außen benutzt werden, ohne dass der Baustein sie als Anschluss zeigt.", "Dashed places: quantities used from outside without the component showing them as a port.") on:click=klick>{text}</button>
         }
     });
     let hinweis = ohne.then(|| {
         view! {
-            <p class="rest">"Der Baustein zeigt noch keine Anschlüsse. Doppelklick auf das Teil öffnet ihn; dort macht der Haken „Anschluss“ an einer Größe sie zum Platz am Rand."</p>
+            <p class="rest">{t!("Der Baustein zeigt noch keine Anschlüsse. Doppelklick auf das Teil öffnet ihn; dort macht der Haken „Anschluss“ an einer Größe sie zum Platz am Rand.", "The component shows no ports yet. Double-click the part to open it; there the “Port” tick on a quantity makes it a place at the edge.")}</p>
         }
     });
     let aufloesen = {
@@ -634,7 +703,10 @@ fn TeilBearbeiten(
         move |_| {
             b.fuehre(
                 Befehl::Entfernen(vec![format!("teil:{name}")]),
-                "Teil entfernt (Strg+Z holt es zurück)",
+                t!(
+                    "Teil entfernt (Strg+Z holt es zurück)",
+                    "Part removed (Ctrl+Z brings it back)"
+                ),
             );
         }
     };
@@ -643,8 +715,8 @@ fn TeilBearbeiten(
             <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="teil" name=name.clone() b/></label>
             {zu_anschluessen}
             {hinweis}
-            <p><button type="button" data-knopf="aufloesen" title="Der Inhalt des Teils kommt auf diese Ebene, das Teil fällt weg. Erst kommt eine Vorschau." on:click=aufloesen>"Auflösen …"</button></p>
-            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Teil entfernen"</button>
+            <p><button type="button" data-knopf="aufloesen" title=t!("Der Inhalt des Teils kommt auf diese Ebene, das Teil fällt weg. Erst kommt eine Vorschau.", "The part's content comes to this level, the part goes away. A preview comes first.") on:click=aufloesen>{t!("Auflösen …", "Dissolve …")}</button></p>
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Teil entfernen", "Remove part")}</button>
         </div>
     }
 }
@@ -792,12 +864,29 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
     let leiter = {
         let setze = setze.clone();
         let groessen = groessen.clone();
-        let namen = ["Abhängigkeit", "Waage", "Stärke", "Formel"];
+        let namen = [
+            t!("Abhängigkeit", "Dependency"),
+            t!("Waage", "Balance"),
+            t!("Stärke", "Scaling"),
+            t!("Formel", "Formula"),
+        ];
         let hilfe = [
-            "Diese Größen hängen zusammen; mehr ist nicht bekannt.",
-            "Welche Größen gemeinsam steigen und welche einander ausgleichen.",
-            "Wie stark jede Größe wirkt: Exponent eines Potenzgesetzes.",
-            "Der volle Zusammenhang als Gleichung oder Nachweis.",
+            t!(
+                "Diese Größen hängen zusammen; mehr ist nicht bekannt.",
+                "These quantities are related; nothing more is known."
+            ),
+            t!(
+                "Welche Größen gemeinsam steigen und welche einander ausgleichen.",
+                "Which quantities rise together and which balance each other."
+            ),
+            t!(
+                "Wie stark jede Größe wirkt: Exponent eines Potenzgesetzes.",
+                "How strongly each quantity acts: exponent of a power law."
+            ),
+            t!(
+                "Der volle Zusammenhang als Gleichung oder Nachweis.",
+                "The full relation as an equation or check."
+            ),
         ];
         namen
             .iter()
@@ -814,19 +903,19 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                     // beim Senken einer Formel).
                     let exp = exponenten(stufe.as_ref());
                     let senken = jetzt.is_some_and(|j| i < j);
-                    let nach = if senken { "Gesenkt" } else { "Gehoben" };
+                    let nach = if senken { t!("Gesenkt", "Lowered") } else { t!("Gehoben", "Raised") };
                     match i {
-                        0 => setze(Blockstufe::Abhaengigkeit(groessen.clone()), &format!("{nach}: Abhängigkeit (Strg+Z holt das Wissen zurück)")),
+                        0 => setze(Blockstufe::Abhaengigkeit(groessen.clone()), &t!(format!("{nach}: Abhängigkeit (Strg+Z holt das Wissen zurück)"), format!("{nach}: dependency (Ctrl+Z brings the knowledge back)"))),
                         1 => {
                             let waage = exp.as_deref().and_then(waage_aus).unwrap_or_else(|| {
                                 let (l, r) = groessen.split_at(groessen.len().min(1));
                                 Blockstufe::Waage { links: l.to_vec(), rechts: r.to_vec() }
                             });
-                            setze(waage, &format!("{nach}: Waage. Die Seiten unten prüfen."));
+                            setze(waage, &t!(format!("{nach}: Waage. Die Seiten unten prüfen."), format!("{nach}: balance. Check the sides below.")));
                         }
                         2 => {
                             let v = exp.unwrap_or_else(|| groessen.iter().map(|g| (g.clone(), 1.0)).collect());
-                            setze(Blockstufe::Staerke(v), &format!("{nach}: Stärke. Die Exponenten unten prüfen."));
+                            setze(Blockstufe::Staerke(v), &t!(format!("{nach}: Stärke. Die Exponenten unten prüfen."), format!("{nach}: scaling. Check the exponents below.")));
                         }
                         _ => {
                             if formel.with_untracked(String::is_empty) {
@@ -862,13 +951,13 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                     let g2 = g.clone();
                     view! {
                         <span class="chip"><span class="name">{g.clone()}</span>
-                            <button type="button" title="vom Block lösen" on:click=move |_| b.fuehre(Befehl::Verbinden { block: name.clone(), groesse: g2.clone(), loesen: true }, "Gelöst")>"×"</button>
+                            <button type="button" title=t!("vom Block lösen", "detach from the block") on:click=move |_| b.fuehre(Befehl::Verbinden { block: name.clone(), groesse: g2.clone(), loesen: true }, t!("Gelöst", "Detached"))>"×"</button>
                         </span>
                     }
                 })
                 .collect_view();
             view! {
-                <p class="rest">"Weitere Größen: im Bild eine Linie vom Punkt am Rand einer Größe zum Block ziehen."</p>
+                <p class="rest">{t!("Weitere Größen: im Bild eine Linie vom Punkt am Rand einer Größe zum Block ziehen.", "Further quantities: in the picture, drag a line from the dot at a quantity's edge to the block.")}</p>
                 <div class="chips">{chips}</div>
             }
             .into_any()
@@ -887,14 +976,14 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                             let mut neu_andere = andere.clone();
                             neu_andere.push(g2.clone());
                             let (l, r) = if links_ist { (neu_eigene, neu_andere) } else { (neu_andere, neu_eigene) };
-                            setze(Blockstufe::Waage { links: l, rechts: r }, "Seite gewechselt");
+                            setze(Blockstufe::Waage { links: l, rechts: r }, t!("Seite gewechselt", "Side switched"));
                         };
-                        view! { <button type="button" class="chip" data-waage=g.clone() title="auf die andere Seite" on:click=wechsel>{g.clone()}" ⇄"</button> }
+                        view! { <button type="button" class="chip" data-waage=g.clone() title=t!("auf die andere Seite", "to the other side") on:click=wechsel>{g.clone()}" ⇄"</button> }
                     })
                     .collect_view()
             };
             view! {
-                <p class="rest">"Links und rechts steigen gemeinsam; auf derselben Seite gleicht eine Größe die andere aus. Klick wechselt die Seite."</p>
+                <p class="rest">{t!("Links und rechts steigen gemeinsam; auf derselben Seite gleicht eine Größe die andere aus. Klick wechselt die Seite.", "Left and right rise together; on the same side one quantity balances the other. Click switches the side.")}</p>
                 <div class="waage">
                     <div class="seite">{seite(links.clone(), rechts.clone(), true)}</div>
                     <div class="strich"></div>
@@ -921,7 +1010,7 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                                         if let Ok(x) = protokoll::dezimalpunkt(&event_target_value(&ev)).parse::<f64>() {
                                             werte.try_update(|w| if let Some(p) = w.get_mut(i) { p.1 = x; });
                                             if let Some(w) = werte.try_get_untracked() {
-                                                setze(Blockstufe::Staerke(w), "Exponent geändert");
+                                                setze(Blockstufe::Staerke(w), t!("Exponent geändert", "Exponent changed"));
                                             }
                                         }
                                     }
@@ -932,7 +1021,7 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                     .collect_view()
             };
             view! {
-                <p class="rest">"Exponent je Größe: Das Produkt der Potenzen bleibt gleich. 1 heißt verhältnisgleich, −1 umgekehrt."</p>
+                <p class="rest">{t!("Exponent je Größe: Das Produkt der Potenzen bleibt gleich. 1 heißt verhältnisgleich, −1 umgekehrt.", "Exponent per quantity: the product of the powers stays constant. 1 means proportional, −1 inversely.")}</p>
                 {zeilen}
             }
             .into_any()
@@ -947,13 +1036,13 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
             let setze2 = setze2.clone();
             formel_offen.get().then(|| view! {
                 <label class="eigenschaft-feld formel">
-                    <span>"Formel"</span>
+                    <span>{t!("Formel", "Formula")}</span>
                     <input type="text" data-feld="formel" node_ref=formel_feld placeholder="etwa P = M*om oder tau <= tau_zul"
                         prop:value=move || formel.get()
                         on:input=move |ev| formel.set(event_target_value(&ev))
-                        on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), "Formel gespeichert"); } }
+                        on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), t!("Formel gespeichert", "Formula saved")); } }
                     />
-                    <button type="button" data-knopf="formel" on:click=move |_| if let Some(f) = formel.try_get_untracked() { setze2(Blockstufe::Text(f), "Formel gespeichert"); }>"übernehmen"</button>
+                    <button type="button" data-knopf="formel" on:click=move |_| if let Some(f) = formel.try_get_untracked() { setze2(Blockstufe::Text(f), t!("Formel gespeichert", "Formula saved")); }>{t!("übernehmen", "apply")}</button>
                 </label>
             })
         }
@@ -963,17 +1052,20 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
         move |_| {
             b.fuehre(
                 Befehl::Entfernen(vec![format!("block:{name}")]),
-                "Block entfernt (Strg+Z holt ihn zurück)",
+                t!(
+                    "Block entfernt (Strg+Z holt ihn zurück)",
+                    "Block removed (Ctrl+Z brings it back)"
+                ),
             );
         }
     };
     view! {
         <div class="bearbeiten" data-bearbeiten="block">
             <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="block" name=name.clone() b/></label>
-            {jetzt.is_some().then(|| view! { <div class="leiter" role="group" aria-label="Wissensform">{leiter}</div> })}
+            {jetzt.is_some().then(|| view! { <div class="leiter" role="group" aria-label=t!("Wissensform", "Form of knowledge")>{leiter}</div> })}
             {editor}
             {formel_editor}
-            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>"Block entfernen"</button>
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Block entfernen", "Remove block")}</button>
         </div>
     }
 }

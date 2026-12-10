@@ -16,7 +16,11 @@
 }
 body { margin: 0; }
 main { padding: 0 1.25rem 2rem; }
-.kopf { padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--linie); background: var(--flaeche); }
+.kopf { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 1.25rem; border-bottom: 1px solid var(--linie); background: var(--flaeche); }
+.sprachwahl { display: inline-flex; border: 1px solid var(--linie); border-radius: 4px; overflow: hidden; }
+.sprachwahl button { border: 0; border-radius: 0; padding: 0.1rem 0.5rem; font-size: 0.8rem; background: transparent; color: var(--leise); cursor: pointer; }
+.sprachwahl button + button { border-left: 1px solid var(--linie); }
+.sprachwahl button.gewaehlt { background: var(--akzent); color: #fff; cursor: default; }
 .kopf a { font-weight: 600; color: var(--text); text-decoration: none; }
 h1 { font-size: 1.35rem; margin: 1rem 0; }
 h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }

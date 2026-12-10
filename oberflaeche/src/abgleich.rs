@@ -99,12 +99,12 @@ pub fn Abgleichseite() -> impl IntoView {
     });
 
     view! {
-        <h1>{move || format!("Abgleich, Modell {}", modell.get())}</h1>
-        <p><a href=move || crate::werkbank::modell_pfad(&modell.get())>"zur Frage an das Modell"</a></p>
+        <h1>{move || t!(format!("Abgleich, Modell {}", modell.get()), format!("Fit, model {}", modell.get()))}</h1>
+        <p><a href=move || crate::werkbank::modell_pfad(&modell.get())>{t!("zur Frage an das Modell", "to the question on the model")}</a></p>
         <div class="arbeit">
             <section class="bereich">
-                <h2>"Eingabe"</h2>
-                <Suspense fallback=|| view! { <p>"Lade …"</p> }>
+                <h2>{t!("Eingabe", "Input")}</h2>
+                <Suspense fallback=|| view! { <p>{t!("Lade …", "Loading …")}</p> }>
                     {move || Suspend::new(async move {
                         match stand.await {
                             Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -118,12 +118,12 @@ pub fn Abgleichseite() -> impl IntoView {
                 </Suspense>
             </section>
             <section class="bereich">
-                <h2>"Vorschlag"</h2>
-                <Suspense fallback=|| view! { <p>"Gleiche ab …"</p> }>
+                <h2>{t!("Vorschlag", "Proposal")}</h2>
+                <Suspense fallback=|| view! { <p>{t!("Gleiche ab …", "Fitting …")}</p> }>
                     {move || Suspend::new(async move {
                         match antwort.await {
                             None => view! {
-                                <Meldung art=MeldungArt::Hinweis text="Noch kein Abgleich: eine Datenreihe und mindestens eine freie Größe wählen.".to_owned()/>
+                                <Meldung art=MeldungArt::Hinweis text=t!("Noch kein Abgleich: eine Datenreihe und mindestens eine freie Größe wählen.", "No fit yet: choose a data series and at least one free quantity.").to_owned()/>
                             }
                             .into_any(),
                             Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -134,13 +134,13 @@ pub fn Abgleichseite() -> impl IntoView {
                 </Suspense>
             </section>
             <section class="bereich">
-                <h2>"Messung und Modell"</h2>
-                <Suspense fallback=|| view! { <p>"Gleiche ab …"</p> }>
+                <h2>{t!("Messung und Modell", "Measurement and model")}</h2>
+                <Suspense fallback=|| view! { <p>{t!("Gleiche ab …", "Fitting …")}</p> }>
                     {move || Suspend::new(async move {
                         match antwort.await {
                             Some(Ok(Ok(a))) => view! { <AbgleichBild antwort=a/> }.into_any(),
                             None | Some(Err(_) | Ok(Err(_))) => view! {
-                                <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit dem Abgleich.".to_owned()/>
+                                <Meldung art=MeldungArt::Hinweis text=t!("Das Bild erscheint mit dem Abgleich.", "The plot appears with the fit.").to_owned()/>
                             }
                             .into_any(),
                         }
@@ -269,18 +269,18 @@ fn EingabeBereich(
     view! {
         <form on:submit=abgleichen class="frage">
             <label class="suche">
-                "Datenreihe "
+                {t!("Datenreihe ", "Data series ")}
                 <select
-                    aria-label="Datenreihe"
+                    aria-label=t!("Datenreihe", "Data series")
                     prop:value=move || reihe.get().map(|r| r.to_string()).unwrap_or_default()
                     on:change:target=move |ev| waehle_reihe(ev.target().value())
                 >
-                    <option value="">"– wählen –"</option>
+                    <option value="">{t!("– wählen –", "– choose –")}</option>
                     {reihen.with_value(|alle| {
                         alle.iter()
                             .map(|r| {
                                 let name = r.name.to_string();
-                                let text = format!("{} ({} Zeilen)", r.name, r.zeilen.gesamt());
+                                let text = t!(format!("{} ({} Zeilen)", r.name, r.zeilen.gesamt()), format!("{} ({} rows)", r.name, r.zeilen.gesamt()));
                                 view! { <option value=name>{text}</option> }
                             })
                             .collect_view()
@@ -292,16 +292,16 @@ fn EingabeBereich(
                 reihe.get().and_then(|r| reihen.with_value(|alle| alle.iter().find(|x| x.name == r).cloned()))
                     .map(|r| view! { <Spalten reihe=r rollen/> })
             }}
-            <h3>"Feste und freie Größen"</h3>
+            <h3>{t!("Feste und freie Größen", "Fixed and free quantities")}</h3>
             <GroessenSuche modell=modell.clone() gelistet waehle=hinzufuegen/>
             <table class="gewaehlt">
                 <thead>
                     <tr>
-                        <th>"Größe"</th>
-                        <th>"Beschreibung"</th>
-                        <th>"Einheit"</th>
-                        <th>"Rolle"</th>
-                        <th>"Wert / Start"</th>
+                        <th>{t!("Größe", "Quantity")}</th>
+                        <th>{t!("Beschreibung", "Description")}</th>
+                        <th>{t!("Einheit", "Unit")}</th>
+                        <th>{t!("Rolle", "Role")}</th>
+                        <th>{t!("Wert / Start", "Value / start")}</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -311,7 +311,7 @@ fn EingabeBereich(
                     </For>
                 </tbody>
             </table>
-            {move || wahlen.with(Vec::is_empty).then(|| view! { <p class="rest">"Noch keine Größe gewählt."</p> })}
+            {move || wahlen.with(Vec::is_empty).then(|| view! { <p class="rest">{t!("Noch keine Größe gewählt.", "No quantity chosen yet.")}</p> })}
             <div class="punkte">
                 {punkte.with_value(|p| {
                     let gezeigt = p.eintraege().len();
@@ -321,7 +321,7 @@ fn EingabeBereich(
                         .iter()
                         .cloned()
                         .map(|punkt| {
-                            let titel = format!("Punkt übernehmen: {}", punkt.name);
+                            let titel = t!(format!("Punkt übernehmen: {}", punkt.name), format!("Take over point: {}", punkt.name));
                             view! {
                                 <button type="button" on:click=move |_| punkt_uebernehmen(punkt.clone())>{titel}</button>
                             }
@@ -346,7 +346,7 @@ fn EingabeBereich(
                         let knoepfe = offen
                             .into_iter()
                             .map(|s| {
-                                let titel = format!("als frei übernehmen: {} (Start {})", s.groesse.name, zahl(s.start));
+                                let titel = t!(format!("als frei übernehmen: {} (Start {})", s.groesse.name, zahl(s.start)), format!("take as free: {} (start {})", s.groesse.name, zahl(s.start)));
                                 view! {
                                     <button type="button" on:click=move |_| {
                                         let s = s.clone();
@@ -355,11 +355,11 @@ fn EingabeBereich(
                                 }
                             })
                             .collect_view();
-                        view! { <span class="start">"Unsicher, also als frei vorgeschlagen:"</span> {knoepfe} }
+                        view! { <span class="start">{t!("Unsicher, also als frei vorgeschlagen:", "Uncertain, so proposed as free:")}</span> {knoepfe} }
                     })
                 }}
             </div>
-            <button type="submit" class="fragen">"Abgleichen"</button>
+            <button type="submit" class="fragen">{t!("Abgleichen", "Fit")}</button>
         </form>
     }
 }
@@ -405,12 +405,12 @@ fn Spalten(reihe: Datenreihe, rollen: RwSignal<Vec<(GroesseInfo, SpaltenRolle)>>
                     <span class="name">{titel.clone()}</span>
                     <br/>
                     <select
-                        aria-label=format!("Rolle von {titel}")
+                        aria-label=t!(format!("Rolle von {titel}"), format!("Role of {titel}"))
                         prop:value=wert
                         on:change:target=move |ev| setzen(ev.target().value())
                     >
-                        <option value="eingestellt">"eingestellt"</option>
-                        <option value="gemessen">"gemessen"</option>
+                        <option value="eingestellt">{t!("eingestellt", "set")}</option>
+                        <option value="gemessen">{t!("gemessen", "measured")}</option>
                     </select>
                 </th>
             }
@@ -482,18 +482,18 @@ fn WahlZeile(
             <td>{wahl.info.einheit.clone()}</td>
             <td>
                 <select
-                    aria-label=format!("Rolle von {name}")
+                    aria-label=t!(format!("Rolle von {name}"), format!("Role of {name}"))
                     prop:value=move || if frei_zeigen.get() { "frei" } else { "fest" }
                     on:change:target=move |ev| frei_setzen.set(ev.target().value() == "frei")
                 >
-                    <option value="fest">"fest"</option>
-                    <option value="frei">"frei"</option>
+                    <option value="fest">{t!("fest", "fixed")}</option>
+                    <option value="frei">{t!("frei", "free")}</option>
                 </select>
             </td>
             <td>
                 <input
                     class="wert"
-                    aria-label=format!("Wert von {name}")
+                    aria-label=t!(format!("Wert von {name}"), format!("Value of {name}"))
                     prop:value=move || wert_lesen.get()
                     on:input:target=move |ev| wert_schreiben.set(ev.target().value())
                 />
@@ -502,7 +502,7 @@ fn WahlZeile(
                 <button type="button" on:click={
                     let name = name.clone();
                     move |_| entfernen(name.clone())
-                }>"Entfernen"</button>
+                }>{t!("Entfernen", "Remove")}</button>
             </td>
         </tr>
     }

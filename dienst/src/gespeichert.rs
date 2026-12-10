@@ -291,7 +291,10 @@ pub(crate) fn gespeicherte_fragen(
                             } => {
                                 let alt = stueck(text, &stelle)?;
                                 Some(Fragekorrektur {
-                                    titel: format!("„{alt}“ durch „{neu}“ ersetzen"),
+                                    titel: t!(
+                                        format!("„{alt}“ durch „{neu}“ ersetzen"),
+                                        format!("Replace “{alt}” with “{neu}”")
+                                    ),
                                     zeile: stelle.zeile,
                                     spalte: stelle.spalte,
                                     laenge: stelle.laenge,

@@ -10,6 +10,7 @@ rust-version.workspace = true
 [dependencies]
 protokoll.workspace = true
 wirknetz-einheit.workspace = true
+wirknetz-sprache.workspace = true
 leptos.workspace = true
 leptos_router.workspace = true
 leptos_meta.workspace = true
@@ -17,13 +18,14 @@ serde.workspace = true
 send_wrapper.workspace = true
 dienst = { workspace = true, optional = true }
 leptos_axum = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true, features = ["rt"] }
-web-sys = { workspace = true, features = ["BeforeUnloadEvent", "Clipboard", "CustomEvent", "CustomEventInit", "DomRect", "DomTokenList", "Element", "HtmlCollection", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "Document", "DomRectList", "KeyboardEvent", "Navigator", "Node", "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "Storage", "Window"] }
+web-sys = { workspace = true, features = ["BeforeUnloadEvent", "Clipboard", "CustomEvent", "CustomEventInit", "DomRect", "DomTokenList", "Element", "HtmlCollection", "HtmlDocument", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "Document", "DomRectList", "KeyboardEvent", "Navigator", "Node", "PointerEvent", "ResizeObserver", "ResizeObserverEntry", "Storage", "Window"] }
 
 [features]
 default = []
 hydrate = ["leptos/hydrate"]
-ssr = ["dep:dienst", "dep:leptos_axum", "dep:tokio", "leptos/ssr", "leptos_router/ssr", "leptos_meta/ssr"]
+ssr = ["dep:dienst", "dep:leptos_axum", "dep:http", "dep:tokio", "leptos/ssr", "leptos_router/ssr", "leptos_meta/ssr"]
 
 [lints]
 workspace = true

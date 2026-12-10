@@ -471,7 +471,7 @@ pub(crate) fn SymbolWerkstatt(
                 s.plaetze.retain(|(n, _)| *n != name);
                 s.plaetze.push((name.clone(), p));
             });
-            setze.run((neu, "Platz gesetzt"));
+            setze.run((neu, t!("Platz gesetzt", "Place set")));
             werkzeug.set("waehlen".to_owned());
             return;
         }
@@ -548,14 +548,20 @@ pub(crate) fn SymbolWerkstatt(
         if let Some(form) = zug(&w, &punkte) {
             let neu = mit(&|s| s.formen.push(form.clone()));
             let nr = neu.formen.len().saturating_sub(1);
-            setze.run((neu, "Form gezeichnet"));
+            setze.run((neu, t!("Form gezeichnet", "Shape drawn")));
             gewaehlt.set(vec![nr]);
         } else if let Some(b) = bearbeiten {
             b.melde(
                 if w == "vieleck" {
-                    "Ein Vieleck braucht mindestens drei Punkte."
+                    t!(
+                        "Ein Vieleck braucht mindestens drei Punkte.",
+                        "A polygon needs at least three points."
+                    )
                 } else {
-                    "Eine Linie braucht mindestens zwei Punkte."
+                    t!(
+                        "Eine Linie braucht mindestens zwei Punkte.",
+                        "A line needs at least two points."
+                    )
                 },
                 true,
             );
@@ -586,7 +592,7 @@ pub(crate) fn SymbolWerkstatt(
                 if let Some(form) = neue_form(&w, a, b, &text.get_untracked()) {
                     let neu = mit(&|s| s.formen.push(form.clone()));
                     let nr = neu.formen.len().saturating_sub(1);
-                    setze.run((neu, "Form gezeichnet"));
+                    setze.run((neu, t!("Form gezeichnet", "Shape drawn")));
                     gewaehlt.set(vec![nr]);
                 }
             }
@@ -603,7 +609,7 @@ pub(crate) fn SymbolWerkstatt(
                         }
                     }
                 });
-                setze.run((neu, "Verschoben"));
+                setze.run((neu, t!("Verschoben", "Moved")));
             }
             Geste::Rahmen(a, b) => {
                 if a != b {
@@ -625,7 +631,7 @@ pub(crate) fn SymbolWerkstatt(
                             o.1 = b;
                         }
                     });
-                    setze.run((neu, "Platz verschoben"));
+                    setze.run((neu, t!("Platz verschoben", "Place moved")));
                 }
             }
             Geste::Griff(nr, g, b) => {
@@ -640,7 +646,7 @@ pub(crate) fn SymbolWerkstatt(
                         *f = form.clone();
                     }
                 });
-                setze.run((neu, "Größe geändert"));
+                setze.run((neu, t!("Größe geändert", "Size changed")));
             }
             Geste::Schieben(..) => {}
         }
@@ -662,9 +668,9 @@ pub(crate) fn SymbolWerkstatt(
         setze.run((
             neu,
             if nr.len() == 1 {
-                "Form entfernt"
+                t!("Form entfernt", "Shape removed")
             } else {
-                "Formen entfernt"
+                t!("Formen entfernt", "Shapes removed")
             },
         ));
     };
@@ -688,9 +694,9 @@ pub(crate) fn SymbolWerkstatt(
         setze.run((
             neu,
             if an {
-                "Gefüllt"
+                t!("Gefüllt", "Filled")
             } else {
-                "Nicht mehr gefüllt"
+                t!("Nicht mehr gefüllt", "No longer filled")
             },
         ));
     };
@@ -726,7 +732,7 @@ pub(crate) fn SymbolWerkstatt(
             // Eine Kopie läge genau auf dem Original: das sähe niemand.
             if let Some(b) = bearbeiten {
                 b.melde(
-                    "Die Wahl füllt das Feld; eine Kopie läge genau auf ihr. Erst verkleinern oder verschieben.",
+                    t!("Die Wahl füllt das Feld; eine Kopie läge genau auf ihr. Erst verkleinern oder verschieben.", "The selection fills the field; a copy would lie exactly on it. Shrink or move it first."),
                     true,
                 );
             }
@@ -734,7 +740,7 @@ pub(crate) fn SymbolWerkstatt(
         };
         let neu = mit(&|s| s.formen.extend(kopie.iter().cloned()));
         let ende = neu.formen.len();
-        setze.run((neu, "Kopiert"));
+        setze.run((neu, t!("Kopiert", "Copied")));
         gewaehlt.set((ende - kopie.len()..ende).collect());
     };
     // Reihenfolge: nach vorn ans Ende, nach hinten an den Anfang der Liste.
@@ -761,7 +767,14 @@ pub(crate) fn SymbolWerkstatt(
         });
         let ende = neu.formen.len();
         let anzahl = nr.iter().filter(|n| **n < ende).count();
-        setze.run((neu, if vorn { "Nach vorn" } else { "Nach hinten" }));
+        setze.run((
+            neu,
+            if vorn {
+                t!("Nach vorn", "To front")
+            } else {
+                t!("Nach hinten", "To back")
+            },
+        ));
         gewaehlt.set(if vorn {
             (ende - anzahl..ende).collect()
         } else {
@@ -805,7 +818,7 @@ pub(crate) fn SymbolWerkstatt(
             ],
             plaetze,
         };
-        setze.run((neu, "Startsymbol gezeichnet"));
+        setze.run((neu, t!("Startsymbol gezeichnet", "Start symbol drawn")));
     };
     let taste = move |ev: leptos::ev::KeyboardEvent| {
         if crate::zeichnen::in_eingabe(&ev) {
@@ -845,7 +858,7 @@ pub(crate) fn SymbolWerkstatt(
                 return;
             };
             gesendet.set_value(Some(neu.clone()));
-            setze.run((neu, "Verschoben"));
+            setze.run((neu, t!("Verschoben", "Moved")));
         }
         if (ev.ctrl_key() || ev.meta_key()) && ev.key() == "a" {
             ev.prevent_default();
@@ -929,7 +942,7 @@ pub(crate) fn SymbolWerkstatt(
                 .map(|(i, (x, y))| {
                     view! {
                         <rect class="symbol-griff" data-griff=i x=x - 4 y=y - 4 width="8" height="8">
-                            <title>"Ziehen ändert die Größe"</title>
+                            <title>{t!("Ziehen ändert die Größe", "Dragging changes the size")}</title>
                         </rect>
                     }
                 })
@@ -937,24 +950,24 @@ pub(crate) fn SymbolWerkstatt(
         )
     };
     let werkzeuge = [
-        ("waehlen", "Wählen"),
-        ("rechteck", "Rechteck"),
+        ("waehlen", t!("Wählen", "Select")),
+        ("rechteck", t!("Rechteck", "Rectangle")),
         ("ellipse", "Ellipse"),
-        ("linie", "Linie"),
-        ("vieleck", "Vieleck"),
+        ("linie", t!("Linie", "Line")),
+        ("vieleck", t!("Vieleck", "Polygon")),
         ("text", "Text"),
     ];
     view! {
         <div class="symbol-werkstatt" data-symbol-werkstatt tabindex="0" on:keydown=taste on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
             <div class="symbol-kopf">
-                <strong>"Symbol von "{move || baustein.get()}</strong>
-                <button type="button" title="schließen (Esc)" data-symbol="schliessen" on:click=move |_| schliessen.run(())>"×"</button>
+                <strong>{t!("Symbol von ", "Symbol of ")}{move || baustein.get()}</strong>
+                <button type="button" title=t!("schließen (Esc)", "close (Esc)") data-symbol="schliessen" on:click=move |_| schliessen.run(())>"×"</button>
             </div>
             <div class="symbol-werkzeuge">
                 {werkzeuge.into_iter().map(|(w, t)| view! {
                     <button type="button" data-symbol-werkzeug=w class:aktiv=move || werkzeug.get() == w on:click=move |_| { zugpunkte.set(Vec::new()); werkzeug.set(w.to_owned()); }>{t}</button>
                 }).collect_view()}
-                <input type="text" data-symbol-text title="Inhalt eines neuen Texts: {name} ist der Name des Teils, {baustein} der des Bausteins, {x} eine Größe" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))/>
+                <input type="text" data-symbol-text title=t!("Inhalt eines neuen Texts: {name} ist der Name des Teils, {baustein} der des Bausteins, {x} eine Größe", "Content of a new text: {name} is the part's name, {baustein} the component's, {x} a quantity") prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))/>
             </div>
             <div class="symbol-mitte">
                 <svg class="symbol-feld" viewBox=format!("{} {} {} {}", -SICHT, -SICHT, 2.0 * SICHT, 2.0 * SICHT)
@@ -986,7 +999,7 @@ pub(crate) fn SymbolWerkstatt(
                 </svg>
                 <div class="symbol-seite">
                     {move || symbol.with(|s| s.formen.is_empty()).then(|| view! {
-                        <p><button type="button" data-symbol="start" title="Rahmen, Name und die Anschlüsse links und rechts verteilt; danach frei änderbar" on:click=move |_| startsymbol()>"Startsymbol zeichnen"</button></p>
+                        <p><button type="button" data-symbol="start" title=t!("Rahmen, Name und die Anschlüsse links und rechts verteilt; danach frei änderbar", "Frame, name and the ports spread left and right; freely editable afterwards") on:click=move |_| startsymbol()>{t!("Startsymbol zeichnen", "Draw start symbol")}</button></p>
                     })}
                     <svg class="symbol-vorschau" viewBox="-100 -100 200 200" width="120" height="120" data-symbol-vorschau>
                         <g class="symbol">{move || symbol.with(|s| formen_view(s, &teilname.get(), &baustein.get(), None).into_any())}</g>
@@ -994,7 +1007,7 @@ pub(crate) fn SymbolWerkstatt(
                             <rect class="symbol-platz" x=x - 6 y=y - 6 width="12" height="12"/>
                         }).collect_view())}
                     </svg>
-                    <p class="rest">"Anschlüsse: anklicken, dann ins Feld klicken."</p>
+                    <p class="rest">{t!("Anschlüsse: anklicken, dann ins Feld klicken.", "Ports: click one, then click into the field.")}</p>
                     {move || {
                         let gesetzt: Vec<String> = symbol.with(|s| s.plaetze.iter().map(|(n, _)| n.clone()).collect());
                         anschluesse.get().into_iter().map(|n| {
@@ -1006,9 +1019,9 @@ pub(crate) fn SymbolWerkstatt(
                                 <p class="symbol-anschluss">
                                     <button type="button" data-symbol-anschluss=n.clone() class:aktiv=move || werkzeug.get() == w class:gesetzt=hat on:click=move |_| werkzeug.set(w2.clone())>{n.clone()}</button>
                                     {hat.then(|| view! {
-                                        <button type="button" class="trennen" title="Platz entfernen: das Bild verteilt ihn wieder selbst" data-platz-weg=n2.clone() on:click=move |_| {
+                                        <button type="button" class="trennen" title=t!("Platz entfernen: das Bild verteilt ihn wieder selbst", "Remove place: the picture spreads it again by itself") data-platz-weg=n2.clone() on:click=move |_| {
                                             let neu = mit(&|s| s.plaetze.retain(|(m, _)| *m != n2));
-                                            setze.run((neu, "Platz entfernt"));
+                                            setze.run((neu, t!("Platz entfernt", "Place removed")));
                                         }>"×"</button>
                                     })}
                                 </p>
@@ -1016,7 +1029,7 @@ pub(crate) fn SymbolWerkstatt(
                         }).collect_view()
                     }}
                     {move || anschluesse.with(Vec::is_empty).then(|| view! {
-                        <p class="rest">"Der Baustein hat noch keine Anschlüsse (Haken „Anschluss“ an einer Größe)."</p>
+                        <p class="rest">{t!("Der Baustein hat noch keine Anschlüsse (Haken „Anschluss“ an einer Größe).", "The component has no ports yet (tick “Port” on a quantity).")}</p>
                     })}
                     {move || {
                         let nr = gewaehlt.get();
@@ -1030,23 +1043,23 @@ pub(crate) fn SymbolWerkstatt(
                         Some(view! {
                             <div class="symbol-form-wahl">
                                 {fuellbar.then(|| view! {
-                                    <label><input type="checkbox" data-symbol="gefuellt" prop:checked=voll on:change=move |ev| fuelle(event_target_checked(&ev))/>" gefüllt"</label>
+                                    <label><input type="checkbox" data-symbol="gefuellt" prop:checked=voll on:change=move |ev| fuelle(event_target_checked(&ev))/>{t!(" gefüllt", " filled")}</label>
                                 })}
                                 <span class="symbol-knoepfe">
-                                    <button type="button" data-symbol="vorn" title="nach vorn" on:click=move |_| reihe(true)>"nach vorn"</button>
-                                    <button type="button" data-symbol="hinten" title="nach hinten" on:click=move |_| reihe(false)>"nach hinten"</button>
-                                    <button type="button" data-symbol="kopieren" title="Kopieren (Strg+D)" on:click=move |_| kopiere()>"kopieren"</button>
+                                    <button type="button" data-symbol="vorn" title=t!("nach vorn", "to front") on:click=move |_| reihe(true)>{t!("nach vorn", "to front")}</button>
+                                    <button type="button" data-symbol="hinten" title=t!("nach hinten", "to back") on:click=move |_| reihe(false)>{t!("nach hinten", "to back")}</button>
+                                    <button type="button" data-symbol=t!("kopieren", "copy") title=t!("Kopieren (Strg+D)", "Copy (Ctrl+D)") on:click=move |_| kopiere()>{t!("kopieren", "copy")}</button>
                                 </span>
                                 <button type="button" class="entfernen" data-symbol="entfernen" on:click=move |_| entferne()>
-                                    {if mehrere { format!("{anzahl} Formen entfernen") } else { "Form entfernen".to_owned() }}
+                                    {if mehrere { t!(format!("{anzahl} Formen entfernen"), format!("Remove {anzahl} shapes")) } else { t!("Form entfernen", "Remove shape").to_owned() }}
                                 </button>
-                                {mehrere.then(|| view! { <p class="rest" data-symbol-wahl-anzahl=anzahl>{format!("{anzahl} Formen gewählt; Griffe nur bei einer.")}</p> })}
+                                {mehrere.then(|| view! { <p class="rest" data-symbol-wahl-anzahl=anzahl>{t!(format!("{anzahl} Formen gewählt; Griffe nur bei einer."), format!("{anzahl} shapes selected; handles only with one."))}</p> })}
                             </div>
                         })
                     }}
                 </div>
             </div>
-            <p class="rest symbol-tipp">"Aufziehen zeichnet; Linie und Vieleck auch Klick für Klick (Doppelklick oder Eingabe beendet, Esc verwirft). Wählen und Ziehen verschiebt (Raster 10); Umschalt+Klick oder ein Rahmen wählt mehrere, Strg+A alle; die Griffe an Ecken und Punkten ändern die Größe, Pfeiltasten schieben, Strg+D kopiert, Entf entfernt. Das Feld reicht von −100 bis 100."</p>
+            <p class="rest symbol-tipp">{t!("Aufziehen zeichnet; Linie und Vieleck auch Klick für Klick (Doppelklick oder Eingabe beendet, Esc verwirft). Wählen und Ziehen verschiebt (Raster 10); Umschalt+Klick oder ein Rahmen wählt mehrere, Strg+A alle; die Griffe an Ecken und Punkten ändern die Größe, Pfeiltasten schieben, Strg+D kopiert, Entf entfernt. Das Feld reicht von −100 bis 100.", "Dragging draws; line and polygon also click by click (double-click or Enter finishes, Esc discards). Select and drag moves (grid 10); Shift+click or a frame selects several, Ctrl+A all; the handles at corners and points change the size, arrow keys move, Ctrl+D copies, Del removes. The field ranges from −100 to 100.")}</p>
         </div>
     }
 }

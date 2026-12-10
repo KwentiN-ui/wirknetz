@@ -38,10 +38,17 @@ fn aufzaehlung(woerter: &[String]) -> String {
     match woerter.len() {
         0 => String::new(),
         1..=3 => woerter.join(", "),
-        n => format!(
-            "{} und {} weitere",
-            woerter.get(..3).unwrap_or_default().join(", "),
-            n - 3
+        n => t!(
+            format!(
+                "{} und {} weitere",
+                woerter.get(..3).unwrap_or_default().join(", "),
+                n - 3
+            ),
+            format!(
+                "{} and {} more",
+                woerter.get(..3).unwrap_or_default().join(", "),
+                n - 3
+            )
         ),
     }
 }
@@ -97,8 +104,14 @@ fn erklaerung(m: &Modell, f: &Frage) -> String {
         .map(info)
         .collect();
     match (gesucht.is_empty(), bekannt.is_empty()) {
-        (true, _) => format!("mit {}", aufzaehlung(&bekannt)),
-        (false, true) => format!("Gesucht: {}", aufzaehlung(&gesucht)),
+        (true, _) => t!(
+            format!("mit {}", aufzaehlung(&bekannt)),
+            format!("with {}", aufzaehlung(&bekannt))
+        ),
+        (false, true) => t!(
+            format!("Gesucht: {}", aufzaehlung(&gesucht)),
+            format!("Sought: {}", aufzaehlung(&gesucht))
+        ),
         (false, false) => format!("{} aus {}", aufzaehlung(&gesucht), aufzaehlung(&bekannt)),
     }
 }
@@ -199,7 +212,10 @@ impl Bestand {
                     }
                     let f = self.ohne_ueberschuss(f);
                     je_nachweis.push(Fragevorschlag {
-                        titel: format!("Hält {} am Punkt {}?", nachweis_wort(&name), p.name()),
+                        titel: t!(
+                            format!("Hält {} am Punkt {}?", nachweis_wort(&name), p.name()),
+                            format!("Does {} hold at point {}?", nachweis_wort(&name), p.name())
+                        ),
                         erklaerung: erklaerung(m, &f),
                         abfrage: paare(&f),
                     });
@@ -338,7 +354,10 @@ impl Bestand {
         }
         let f = self.ohne_ueberschuss(f);
         Some(Fragevorschlag {
-            titel: format!("Was folgt am Punkt {}?", p.name()),
+            titel: t!(
+                format!("Was folgt am Punkt {}?", p.name()),
+                format!("What follows at point {}?", p.name())
+            ),
             erklaerung: erklaerung(m, &f),
             abfrage: paare(&f),
         })
@@ -347,9 +366,10 @@ impl Bestand {
 
 /// „Nachweis Fliessen“, aber nicht „Nachweis Nachweis Wand“, wenn der Name schon so beginnt.
 fn nachweis_wort(name: &str) -> String {
-    if name.to_lowercase().starts_with("nachweis") {
+    let klein = name.to_lowercase();
+    if klein.starts_with("nachweis") || klein.starts_with("check") {
         name.to_owned()
     } else {
-        format!("Nachweis {name}")
+        t!(format!("Nachweis {name}"), format!("check {name}"))
     }
 }

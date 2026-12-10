@@ -46,6 +46,9 @@ import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
 
 const PAUSE_MS = 400;
+
+/** Sprache der Seite: der Server schreibt sie in `<html lang>`. */
+const englisch = () => document.documentElement.lang === "en";
 const TABWEITE = 4;
 
 // Tab fügt an der Schreibmarke Leerzeichen bis zur nächsten Tabstelle ein (die Modelle
@@ -357,7 +360,9 @@ function erzeuge(gast) {
         to: von + m[2].length,
         severity: "info",
         markClass: "wn-hinweis-leer",
-        message: `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, etwa "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
+        message: englisch()
+          ? `Description missing: at the end of the line in quotes, e.g. "Width of the beam". It then appears next to ${m[2]} in lists and in the picture.`
+          : `Beschreibung fehlt: am Ende der Zeile in Anführungszeichen, etwa "Breite des Balkens". Sie steht dann neben ${m[2]} in Listen und im Bild.`,
         actions: [],
       });
     }
@@ -433,8 +438,10 @@ function erzeuge(gast) {
     const feld = document.createElement("input");
     feld.className = "wn-umbenennen";
     feld.value = alt;
-    feld.setAttribute("aria-label", `${alt} umbenennen`);
-    feld.title = "Neuer Name (Enter: überall umbenennen, Escape: abbrechen)";
+    feld.setAttribute("aria-label", englisch() ? `Rename ${alt}` : `${alt} umbenennen`);
+    feld.title = englisch()
+      ? "New name (Enter: rename everywhere, Escape: cancel)"
+      : "Neuer Name (Enter: überall umbenennen, Escape: abbrechen)";
     Object.assign(feld.style, {
       position: "fixed",
       left: `${ort ? ort.left : 0}px`,

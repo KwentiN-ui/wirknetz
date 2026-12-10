@@ -2,6 +2,7 @@
 //! Eintrag lässt sich an der Schreibmarke einfügen.
 
 use leptos::prelude::*;
+use wirknetz_sprache::Text;
 
 /// Gerüst einer neuen Modelldatei: kommentiert, rechnet sofort.
 pub(crate) const GERUEST: &str = "\
@@ -26,139 +27,209 @@ punkt Beispiel: F = 1000[N], d = 0.01[m], sig_zul = 200e6[Pa]
 
 /// Ein Eintrag der Kurzreferenz: Überschrift, Erklärung und Text zum Einfügen.
 struct Eintrag {
-    titel: &'static str,
-    satz: &'static str,
+    titel: Text,
+    satz: Text,
     text: &'static str,
 }
 
+/// Fester Text in beiden Sprachen.
+macro_rules! zwei {
+    ($de:expr, $en:expr $(,)?) => {
+        Text { de: $de, en: $en }
+    };
+}
+
 /// Abschnitte der Kurzreferenz.
-const ABSCHNITTE: &[(&str, &[Eintrag])] = &[
+const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
     (
-        "Größen",
+        zwei!("Größen", "Quantities"),
         &[
             Eintrag {
-                titel: "Größe",
-                satz: "Zeichen, Einheit in eckigen Klammern, Beschreibung in Anführungszeichen.",
+                titel: zwei!("Größe", "Quantity"),
+                satz: zwei!(
+                    "Zeichen, Einheit in eckigen Klammern, Beschreibung in Anführungszeichen.",
+                    "Symbol, unit in square brackets, description in quotes."
+                ),
                 text: "groesse x [m] \"Beschreibung\"",
             },
             Eintrag {
-                titel: "Vorgabe",
-                satz: "abzudecken: liegt fest (Last, Bauraum); in Fragen meist bekannt.",
+                titel: zwei!("Vorgabe", "Requirement"),
+                satz: zwei!(
+                    "abzudecken: liegt fest (Last, Bauraum); in Fragen meist bekannt.",
+                    "demand: fixed (load, installation space); usually known in questions."
+                ),
                 text: "groesse F [N] abzudecken \"Last\"",
             },
             Eintrag {
-                titel: "Entwurfsgröße mit Bereich",
-                satz: "waehlbar: darf der Entwurf verstellen; von..bis begrenzt Schieber und Suche.",
+                titel: zwei!("Entwurfsgröße mit Bereich", "Design quantity with range"),
+                satz: zwei!(
+                    "waehlbar: darf der Entwurf verstellen; von..bis begrenzt Schieber und Suche.",
+                    "design: the design may adjust it; from..to limits slider and search."
+                ),
                 text: "groesse d [m] waehlbar 0.001..0.1 \"Durchmesser\"",
             },
             Eintrag {
-                titel: "Ganze Zahl",
-                satz: "ganz nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",
+                titel: zwei!("Ganze Zahl", "Integer"),
+                satz: zwei!(
+                    "ganz nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",
+                    "integer after the range: whole values only (number of gears, teeth)."
+                ),
                 text: "groesse n [1] waehlbar 1..8 ganz \"Anzahl\"",
             },
             Eintrag {
-                titel: "Unsichere Größe",
-                satz: "unsicher: streut (Reibwert, Werkstoffkennwert).",
+                titel: zwei!("Unsichere Größe", "Uncertain quantity"),
+                satz: zwei!(
+                    "unsicher: streut (Reibwert, Werkstoffkennwert).",
+                    "uncertain: scatters (friction coefficient, material property)."
+                ),
                 text: "groesse mu [1] unsicher 0.1..0.2 \"Reibwert\"",
             },
         ],
     ),
     (
-        "Blöcke",
+        zwei!("Blöcke", "Blocks"),
         &[
             Eintrag {
-                titel: "Gleichung",
-                satz: "Ungerichtet: jede Größe kann gesucht oder bekannt sein. + - * / ^, sqrt, sin, cos, tan, exp, ln, abs, min, max, pi.",
+                titel: zwei!("Gleichung", "Equation"),
+                satz: zwei!(
+                    "Ungerichtet: jede Größe kann gesucht oder bekannt sein. + - * / ^, sqrt, sin, cos, tan, exp, ln, abs, min, max, pi.",
+                    "Undirected: every quantity can be sought or known. + - * / ^, sqrt, sin, cos, tan, exp, ln, abs, min, max, pi."
+                ),
                 text: "block Spannung: sig = F/A",
             },
             Eintrag {
-                titel: "Zahl mit Einheit",
-                satz: "Formeln werden auf ihre Dimension geprüft; eine Konstante trägt ihre Einheit in eckigen Klammern.",
+                titel: zwei!("Zahl mit Einheit", "Number with unit"),
+                satz: zwei!(
+                    "Formeln werden auf ihre Dimension geprüft; eine Konstante trägt ihre Einheit in eckigen Klammern.",
+                    "Formulas are checked for their dimension; a constant carries its unit in square brackets."
+                ),
                 text: "block Gewicht: G = m*9.81[m/s^2]",
             },
             Eintrag {
-                titel: "Nachweis",
-                satz: "Eine Ungleichung (<= oder >=) ist ein Nachweis; die Antwort zeigt seine Auslastung.",
+                titel: zwei!("Nachweis", "Check"),
+                satz: zwei!(
+                    "Eine Ungleichung (<= oder >=) ist ein Nachweis; die Antwort zeigt seine Auslastung.",
+                    "An inequality (<= or >=) is a check; the answer shows its utilisation."
+                ),
                 text: "block Nachweis Spannung: sig <= sig_zul",
             },
             Eintrag {
-                titel: "Abhängigkeit",
-                satz: "Frühe Auslegung: nur dass die Größen zusammenhängen, ohne Formel.",
+                titel: zwei!("Abhängigkeit", "Dependency"),
+                satz: zwei!(
+                    "Frühe Auslegung: nur dass die Größen zusammenhängen, ohne Formel.",
+                    "Early design: only that the quantities are related, without a formula."
+                ),
                 text: "block Ahnung: abhaengig a, b",
             },
             Eintrag {
-                titel: "Waage",
-                satz: "Richtung ohne Zahl: Größen links und rechts vom | bewegen sich gleich, auf derselben Seite gegenläufig.",
+                titel: zwei!("Waage", "Balance"),
+                satz: zwei!(
+                    "Richtung ohne Zahl: Größen links und rechts vom | bewegen sich gleich, auf derselben Seite gegenläufig.",
+                    "Direction without numbers: quantities left and right of | move alike, on the same side oppositely."
+                ),
                 text: "block Moment: waage M | F, L",
             },
             Eintrag {
-                titel: "Stärke",
-                satz: "Potenzgesetz um den Bezugspunkt der Frage: y wächst mit x hoch Exponent.",
+                titel: zwei!("Stärke", "Scaling"),
+                satz: zwei!(
+                    "Potenzgesetz um den Bezugspunkt der Frage: y wächst mit x hoch Exponent.",
+                    "Power law around the question's reference point: y grows with x to the exponent."
+                ),
                 text: "block Masse: staerke m * Q^0.75",
             },
         ],
     ),
     (
-        "Tabellen und Fälle",
+        zwei!("Tabellen und Fälle", "Tables and cases"),
         &[
             Eintrag {
-                titel: "Stufen",
-                satz: "Treppe: der Wert gilt bis zur genannten Grenze der Größe nach ueber.",
+                titel: zwei!("Stufen", "Steps"),
+                satz: zwei!(
+                    "Treppe: der Wert gilt bis zur genannten Grenze der Größe nach ueber.",
+                    "Staircase: the value holds up to the given limit of the quantity after over."
+                ),
                 text: "stufen Faktor: f ueber q\n  bis 100: 3.2\n  bis 200: 1.7\n  bis 500: 0.7",
             },
             Eintrag {
-                titel: "Kennlinie",
-                satz: "Stützstellen, dazwischen linear.",
+                titel: zwei!("Kennlinie", "Curve"),
+                satz: zwei!(
+                    "Stützstellen, dazwischen linear.",
+                    "Support points, linear in between."
+                ),
                 text: "kennlinie Feder: F ueber s\n  0:    0\n  0.01: 120\n  0.02: 300",
             },
             Eintrag {
-                titel: "Fälle",
-                satz: "Je Bedingung eine eigene Gleichung; sonst gilt, wenn keine passt.",
+                titel: zwei!("Fälle", "Cases"),
+                satz: zwei!(
+                    "Je Bedingung eine eigene Gleichung; sonst gilt, wenn keine passt.",
+                    "One equation per condition; else holds when none fits."
+                ),
                 text: "faelle Anschlag:\n  wenn x < 1: y = 0\n  sonst: y = 10",
             },
             Eintrag {
-                titel: "Katalog",
-                satz: "Diskrete Wahl: je Zeile ein Satz Werte; die Frage wählt eine Zeile.",
+                titel: zwei!("Katalog", "Catalog"),
+                satz: zwei!(
+                    "Diskrete Wahl: je Zeile ein Satz Werte; die Frage wählt eine Zeile.",
+                    "Discrete pick: one set of values per row; the question picks a row."
+                ),
                 text: "katalog Werkstoff: sig_y, preis\n  S235: 235e6, 1.0\n  S355: 355e6, 1.15",
             },
         ],
     ),
     (
-        "Bausteine",
+        zwei!("Bausteine", "Components"),
         &[
             Eintrag {
-                titel: "Baustein",
-                satz: "Wiederverwendbare Einheit mit eigenen Größen und Blöcken, endet mit ende.",
+                titel: zwei!("Baustein", "Component"),
+                satz: zwei!(
+                    "Wiederverwendbare Einheit mit eigenen Größen und Blöcken, endet mit ende.",
+                    "Reusable unit with its own quantities and blocks, ends with end."
+                ),
                 text: "baustein Stufe\n    groesse T [N*m] \"Drehmoment\"\n    block Moment: T = F*r\nende",
             },
             Eintrag {
-                titel: "Teil",
-                satz: "Verwendung eines Bausteins; in Klammern innen = außen gleichgesetzt.",
+                titel: zwei!("Teil", "Part"),
+                satz: zwei!(
+                    "Verwendung eines Bausteins; in Klammern innen = außen gleichgesetzt.",
+                    "Use of a component; in brackets inner = outer are equated."
+                ),
                 text: "teil s1: Stufe (T = T_an)",
             },
             Eintrag {
-                titel: "Andere Datei nutzen",
-                satz: "Bausteine aus einer Bibliotheksdatei des Ordners.",
+                titel: zwei!("Andere Datei nutzen", "Use another file"),
+                satz: zwei!(
+                    "Bausteine aus einer Bibliotheksdatei des Ordners.",
+                    "Components from a library file of the folder."
+                ),
                 text: "nutze \"bibliothek/stufe.wn\"",
             },
         ],
     ),
     (
-        "Punkte und Daten",
+        zwei!("Punkte und Daten", "Points and data"),
         &[
             Eintrag {
-                titel: "Punkt",
-                satz: "Benannter Arbeitspunkt: Startwerte und Bezug für Fragen.",
+                titel: zwei!("Punkt", "Point"),
+                satz: zwei!(
+                    "Benannter Arbeitspunkt: Startwerte und Bezug für Fragen.",
+                    "Named working point: start values and reference for questions."
+                ),
                 text: "punkt Beispiel: F = 1000[N], d = 0.01[m]",
             },
             Eintrag {
-                titel: "Datenreihe",
-                satz: "Messwerte für den Abgleich, je Zeile ein Messpunkt.",
+                titel: zwei!("Datenreihe", "Data series"),
+                satz: zwei!(
+                    "Messwerte für den Abgleich, je Zeile ein Messpunkt.",
+                    "Measurements for the fit, one measuring point per row."
+                ),
                 text: "daten Versuch: F, s\nzeile Versuch: 100, 0.002\nzeile Versuch: 200, 0.0041",
             },
             Eintrag {
-                titel: "Kommentar",
-                satz: "Alles hinter # bis zum Zeilenende.",
+                titel: zwei!("Kommentar", "Comment"),
+                satz: zwei!(
+                    "Alles hinter # bis zum Zeilenende.",
+                    "Everything after # up to the end of the line."
+                ),
                 text: "# Annahme: ",
             },
         ],
@@ -178,10 +249,10 @@ pub(crate) fn Kurzreferenz(einfuegen: Callback<String>) -> impl IntoView {
                     view! {
                         <li>
                             <div class="ref-kopf">
-                                <b>{e.titel}</b>
-                                <button type="button" class="ref-einfuegen" title="an der Schreibmarke einfügen" on:click=move |_| einfuegen.run(text.to_owned())>"einfügen"</button>
+                                <b>{crate::sprache::text(e.titel)}</b>
+                                <button type="button" class="ref-einfuegen" title=t!("an der Schreibmarke einfügen", "insert at the cursor") on:click=move |_| einfuegen.run(text.to_owned())>{t!("einfügen", "insert")}</button>
                             </div>
-                            <p>{e.satz}</p>
+                            <p>{crate::sprache::text(e.satz)}</p>
                             <pre>{text}</pre>
                         </li>
                     }
@@ -189,14 +260,14 @@ pub(crate) fn Kurzreferenz(einfuegen: Callback<String>) -> impl IntoView {
                 .collect_view();
             view! {
                 <details open>
-                    <summary>{*titel}</summary>
+                    <summary>{crate::sprache::text(*titel)}</summary>
                     <ul>{liste}</ul>
                 </details>
             }
         })
         .collect_view();
     view! {
-        <aside class="kurzreferenz" aria-label="Kurzreferenz des Textformats">
+        <aside class="kurzreferenz" aria-label=t!("Kurzreferenz des Textformats", "Quick reference of the text format")>
             {abschnitte}
         </aside>
     }

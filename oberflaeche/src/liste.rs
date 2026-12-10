@@ -10,12 +10,20 @@ use crate::werkbank::datei_adresse;
 
 fn fehlertext(e: &DateiEintrag) -> String {
     match &e.art {
-        Dateiart::Unlesbar { text } => format!("unlesbar: {text}"),
+        Dateiart::Unlesbar { text } => {
+            t!(format!("unlesbar: {text}"), format!("unreadable: {text}"))
+        }
         Dateiart::Modell | Dateiart::Bibliothek => match (e.eigene_fehler, e.folgefehler) {
             (0, 0) => String::new(),
-            (eigen, 0) => format!("{eigen} Fehler"),
-            (0, folge) => format!("{folge} Folgefehler"),
-            (eigen, folge) => format!("{eigen} Fehler, {folge} Folgefehler"),
+            (eigen, 0) => t!(format!("{eigen} Fehler"), format!("{eigen} errors")),
+            (0, folge) => t!(
+                format!("{folge} Folgefehler"),
+                format!("{folge} follow-on errors")
+            ),
+            (eigen, folge) => t!(
+                format!("{eigen} Fehler, {folge} Folgefehler"),
+                format!("{eigen} errors, {folge} follow-on errors")
+            ),
         },
     }
 }
@@ -27,7 +35,7 @@ fn zeile(e: &DateiEintrag, mit_fragen: bool) -> impl IntoView + use<> {
     view! {
         <tr data-datei=e.pfad.to_string()>
             <td><a href=bauen class="bauen">{e.pfad.to_string()}</a></td>
-            <td>{mit_fragen.then(|| view! { <a href=fragen class="fragen">"Fragen"</a> })}</td>
+            <td>{mit_fragen.then(|| view! { <a href=fragen class="fragen">{t!("Fragen", "Questions")}</a> })}</td>
             <td class="fehler-text">{fehler}</td>
         </tr>
     }
@@ -45,7 +53,7 @@ fn abschnitt(
         <section class=klasse>
             <h2>{titel}</h2>
             {if leer {
-                view! { <p class="rest">"Keine."</p> }.into_any()
+                view! { <p class="rest">{t!("Keine.", "None.")}</p> }.into_any()
             } else {
                 view! { <table><tbody>{zeilen}</tbody></table> }.into_any()
             }}
@@ -58,11 +66,11 @@ fn abschnitt(
 pub fn Startseite() -> impl IntoView {
     let liste = Resource::new(|| (), |()| dateien_holen());
     view! {
-        <h1>"Modellordner"</h1>
+        <h1>{t!("Modellordner", "Model folder")}</h1>
         <div class="start-neu">
-            <crate::baum::NeueDatei knopf="Neues Modell" platzhalter="name.wn"/>
+            <crate::baum::NeueDatei knopf=t!("Neues Modell", "New model") platzhalter="name.wn"/>
         </div>
-        <Suspense fallback=|| view! { <p>"Lade …"</p> }>
+        <Suspense fallback=|| view! { <p>{t!("Lade …", "Loading …")}</p> }>
             {move || Suspend::new(async move {
                 match liste.await {
                     Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -88,9 +96,9 @@ pub fn Startseite() -> impl IntoView {
                             .collect();
                         view! {
                             <div class="startseite">
-                                {abschnitt("Modelle", "modelle", &modelle, true)}
-                                {abschnitt("Bibliotheken", "bibliotheken", &bibliotheken, false)}
-                                {abschnitt("Dateien mit Fehlern", "fehlerhaft", &fehlerhaft, false)}
+                                {abschnitt(t!("Modelle", "Models"), "modelle", &modelle, true)}
+                                {abschnitt(t!("Bibliotheken", "Libraries"), "bibliotheken", &bibliotheken, false)}
+                                {abschnitt(t!("Dateien mit Fehlern", "Files with errors"), "fehlerhaft", &fehlerhaft, false)}
                             </div>
                         }
                         .into_any()

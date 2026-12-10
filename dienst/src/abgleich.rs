@@ -235,7 +235,7 @@ fn abgleichsfrage(
         .as_ref()
         .ok_or_else(|| FrageFehler::Abgleich {
             betroffen: betroffen(&[], &[]),
-            text: "keine Datenreihe gewählt".to_owned(),
+            text: t!("keine Datenreihe gewählt", "no data series chosen").to_owned(),
         })?;
     let reihe_id = modell
         .datenreihe_id(reihe_name.als_str())
@@ -395,7 +395,11 @@ fn zahl(n: usize) -> f64 {
 
 fn intern() -> FrageFehler {
     FrageFehler::Intern {
-        text: "Kennung aus dem Kern ohne Namen".to_owned(),
+        text: t!(
+            "Kennung aus dem Kern ohne Namen",
+            "identifier from the core without a name"
+        )
+        .to_owned(),
     }
 }
 
@@ -471,7 +475,10 @@ fn abgleich_fehler(f: &AbgleichFehler) -> FrageFehler {
         AbgleichFehler::Rechnen { zeile, fehler } => match rechen_fehler(fehler) {
             FrageFehler::Rechnen { betroffen, text } => FrageFehler::Rechnen {
                 betroffen,
-                text: format!("Zeile {zeile} der Reihe: {text}"),
+                text: t!(
+                    format!("Zeile {zeile} der Reihe: {text}"),
+                    format!("Row {zeile} of the series: {text}")
+                ),
             },
             anders => anders,
         },

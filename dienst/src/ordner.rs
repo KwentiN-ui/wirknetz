@@ -45,7 +45,7 @@ impl Ablage for KeineAblage {
     fn schreibe(&self, _: &DateiPfad, _: &str) -> std::io::Result<()> {
         Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
-            "Dieser Ordner wird nur gelesen",
+            t!("Dieser Ordner wird nur gelesen", "This folder is read-only"),
         ))
     }
     fn lege_an(&self, pfad: &DateiPfad, text: &str) -> std::io::Result<()> {
@@ -251,7 +251,10 @@ impl Ordner {
                     .into_iter()
                     .collect();
                 return Ok(Befehlsergebnis::Abgelehnt {
-                    grund: format!("Das ergäbe einen Fehler in {pfad}: {erste}"),
+                    grund: t!(
+                        format!("Das ergäbe einen Fehler in {pfad}: {erste}"),
+                        format!("That would give an error in {pfad}: {erste}")
+                    ),
                     meldungen: lesung.meldungen,
                     vorschlaege,
                     zeige: Vec::new(),
@@ -597,7 +600,10 @@ fn anlegen_vorschlag(satz: &str, befehl: &Befehl) -> Option<Folgevorschlag> {
         b => befehle.push(b.clone()),
     }
     Some(Folgevorschlag {
-        text: format!("Größe {name} anlegen"),
+        text: t!(
+            format!("Größe {name} anlegen"),
+            format!("Create quantity {name}")
+        ),
         befehl: Befehl::Mehrere(befehle),
     })
 }

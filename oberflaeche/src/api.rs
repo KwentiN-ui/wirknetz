@@ -83,7 +83,8 @@ mod endpunkte {
         arbeit: impl FnOnce(&dienst::Ordner) -> T + Send + 'static,
     ) -> Result<T, ServerFnError> {
         let ordner = ordner()?;
-        tokio::task::spawn_blocking(move || arbeit(&ordner))
+        let sprache = crate::sprache::aktuell();
+        tokio::task::spawn_blocking(move || wirknetz_sprache::mit(sprache, || arbeit(&ordner)))
             .await
             .map_err(|f| ServerFnError::new(f.to_string()))
     }
@@ -94,7 +95,8 @@ mod endpunkte {
     ) -> Result<T, ServerFnError> {
         // Die Anfrage rechnet auf dem Stand, auf dem sie beginnt.
         let bestand = ordner()?.bestand();
-        tokio::task::spawn_blocking(move || arbeit(&bestand))
+        let sprache = crate::sprache::aktuell();
+        tokio::task::spawn_blocking(move || wirknetz_sprache::mit(sprache, || arbeit(&bestand)))
             .await
             .map_err(|f| ServerFnError::new(f.to_string()))
     }

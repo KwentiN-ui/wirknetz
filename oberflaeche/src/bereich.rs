@@ -220,13 +220,13 @@ fn sprung(
     if s.anspringbar() {
         let s = s.clone();
         view! {
-            <button type="button" class="leise" data-dorthin=kennung.to_owned() title=titel on:click=move |_| gehe(&s)>"dorthin"</button>
+            <button type="button" class="leise" data-dorthin=kennung.to_owned() title=titel on:click=move |_| gehe(&s)>{t!("dorthin", "go there")}</button>
         }
         .into_any()
     } else {
         view! {
-            <span class="rest" data-dorthin-nicht="" title="Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.">
-                "(Katalogwert zwischen den Zeilen, kein Sprung)"
+            <span class="rest" data-dorthin-nicht="" title=t!("Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.", "A catalog value lies there between the catalog's rows; it cannot be asked as an ordinary question.")>
+                {t!("(Katalogwert zwischen den Zeilen, kein Sprung)", "(catalog value between rows, no jump)")}
             </span>
         }
         .into_any()
@@ -249,7 +249,7 @@ pub(crate) fn BereichKopf() -> impl IntoView {
             return Some(
                 view! {
                     <p class="bereich-kopf fehler-satz" data-bereich-kopf="fehler">
-                        {format!("Über den Bereich nicht rechenbar: {f}")}
+                        {t!(format!("Über den Bereich nicht rechenbar: {f}"), format!("Not computable over the range: {f}"))}
                     </p>
                 }
                 .into_any(),
@@ -258,7 +258,7 @@ pub(crate) fn BereichKopf() -> impl IntoView {
         st.antwort.with(|a| {
             let Some(a) = a.as_ref() else {
                 return Some(
-                    view! { <p class="bereich-kopf rest" data-bereich-kopf="rechnet">"rechnet über den Bereich …"</p> }
+                    view! { <p class="bereich-kopf rest" data-bereich-kopf="rechnet">{t!("rechnet über den Bereich …", "computing over the range …")}</p> }
                         .into_any(),
                 );
             };
@@ -274,14 +274,18 @@ pub(crate) fn BereichKopf() -> impl IntoView {
                 let zahl = band.map(|b| nachweiszahl(b, e.wert)).unwrap_or_default();
                 let s = e.stelle.clone();
                 let gehe = gehe.clone();
-                let titel = format!(
+                let titel = t!(format!(
                     "{} — {}. Klick: die gewöhnliche Frage an dieser Stelle (Zurück im Browser führt zurück).",
                     alle_werte(&e.stelle, a),
                     band.map(|b| guete_satz(b, &a.baender)).unwrap_or_default()
-                );
+                ), format!(
+                    "{} — {}. Click: the ordinary question at this point (Back in the browser returns).",
+                    alle_werte(&e.stelle, a),
+                    band.map(|b| guete_satz(b, &a.baender)).unwrap_or_default()
+                ));
                 view! {
                     <span class="bereich-schlechteste" class:verletzt=!haelt>
-                        {format!("Im ganzen Bereich: {n} {} {zahl} an der schlechtesten Stelle ({})", if haelt { "hält, mit" } else { "hält nicht:" }, stelle_satz(&e.stelle, &a.verzeichnis))}
+                        {t!(format!("Im ganzen Bereich: {n} {} {zahl} an der schlechtesten Stelle ({})", if haelt { t!("hält, mit", "holds, with") } else { t!("hält nicht:", "fails:") }, stelle_satz(&e.stelle, &a.verzeichnis)), format!("Over the whole range: {n} {} {zahl} at the worst point ({})", if haelt { t!("hält, mit", "holds, with") } else { t!("hält nicht:", "fails:") }, stelle_satz(&e.stelle, &a.verzeichnis)))}
                     </span>
                     " "
                     {sprung(&s, "kopf", titel, gehe)}
@@ -297,9 +301,9 @@ pub(crate) fn BereichKopf() -> impl IntoView {
                     <div class="bereich-kopf" class:veraltet=move || st.veraltet.get() data-bereich-kopf="">
                         <p class="bereich-urteil">{schlecht}</p>
                         <p class="rest">
-                            "über Bereich: " {spannen.join(", ")}
-                            "; die Zahlen oben gelten am Arbeitswert."
-                            {streut.then_some(" Die Streuung der unsicheren Größen kommt an jeder Stelle noch dazu; die schlechteste Stelle sagt, wo sie am meisten kostet.")}
+                            {t!("über Bereich: ", "over range: ")} {spannen.join(", ")}
+                            {t!("; die Zahlen oben gelten am Arbeitswert.", "; the numbers above hold at the working value.")}
+                            {streut.then_some(t!(" Die Streuung der unsicheren Größen kommt an jeder Stelle noch dazu; die schlechteste Stelle sagt, wo sie am meisten kostet.", " The scatter of the uncertain quantities adds at every point; the worst point tells where it costs most."))}
                         </p>
                     </div>
                 }
@@ -325,16 +329,21 @@ pub(crate) fn KopfVonBis(name: GroesseName) -> impl IntoView {
             if (g.wert - k.wert).abs() <= 1e-9 * g.wert.abs().max(k.wert.abs()) {
                 return None;
             }
-            let titel = format!(
+            let titel = t!(format!(
                 "Über den Bereich: kleinster Wert bei {}, größter bei {}. {}",
                 stelle_satz(&k.stelle, &a.verzeichnis),
                 stelle_satz(&g.stelle, &a.verzeichnis),
                 guete_satz(band, &a.baender)
-            );
+            ), format!(
+                "Over the range: smallest value at {}, largest at {}. {}",
+                stelle_satz(&k.stelle, &a.verzeichnis),
+                stelle_satz(&g.stelle, &a.verzeichnis),
+                guete_satz(band, &a.baender)
+            ));
             Some(view! {
                 <span class="kopf-von-bis" class:veraltet=move || st.veraltet.get() class:unsicher=!band.sicher() title=titel
                     data-von=k.wert.to_string() data-bis=g.wert.to_string()>
-                    {format!("im Bereich {} bis {}", wert(a, &name, k.wert), wert(a, &name, g.wert))}
+                    {t!(format!("im Bereich {} bis {}", wert(a, &name, k.wert), wert(a, &name, g.wert)), format!("in the range {} to {}", wert(a, &name, k.wert), wert(a, &name, g.wert)))}
                 </span>
             })
         })
@@ -362,24 +371,32 @@ pub(crate) fn NachweisStelle(name: BlockName) -> impl IntoView {
                 guete_satz(band, &a.baender)
             );
             let satz = if haelt {
-                format!(
+                t!(format!(
                     "hält im ganzen Bereich; am schlechtesten {} ({})",
                     nachweiszahl(band, e.wert),
                     stelle_satz(&e.stelle, &a.verzeichnis)
-                )
+                ), format!(
+                    "holds over the whole range; worst {} ({})",
+                    nachweiszahl(band, e.wert),
+                    stelle_satz(&e.stelle, &a.verzeichnis)
+                ))
             } else {
-                format!(
+                t!(format!(
                     "hält nicht im ganzen Bereich: am schlechtesten {} ({})",
                     nachweiszahl(band, e.wert),
                     stelle_satz(&e.stelle, &a.verzeichnis)
-                )
+                ), format!(
+                    "does not hold over the whole range: worst {} ({})",
+                    nachweiszahl(band, e.wert),
+                    stelle_satz(&e.stelle, &a.verzeichnis)
+                ))
             };
             let s = e.stelle.clone();
             let gehe = gehe.clone();
             let knopf = sprung(
                 &s,
                 &name.to_string(),
-                "Die gewöhnliche Frage an dieser Stelle öffnen (Zurück im Browser führt zurück)".to_owned(),
+                t!("Die gewöhnliche Frage an dieser Stelle öffnen (Zurück im Browser führt zurück)", "Open the ordinary question at this point (Back in the browser returns)").to_owned(),
                 gehe,
             );
             Some(view! {
@@ -414,8 +431,8 @@ pub(crate) fn Dort() -> impl IntoView {
         abfrage
             .with(|q| q.get_str(DORT_SCHLUESSEL).is_some())
             .then(|| view! {
-                <span class="kopf-an-stelle" data-dort="" title="Die Größen des Bereichs stehen auf den Werten der schlechtesten Stelle. Zurück im Browser führt zur Frage über den Bereich.">
-                    "an der schlechtesten Stelle des Bereichs"
+                <span class="kopf-an-stelle" data-dort="" title=t!("Die Größen des Bereichs stehen auf den Werten der schlechtesten Stelle. Zurück im Browser führt zur Frage über den Bereich.", "The range quantities are set to the values of the worst point. Back in the browser returns to the question over the range.")>
+                    {t!("an der schlechtesten Stelle des Bereichs", "at the worst point of the range")}
                 </span>
             })
     }
@@ -445,13 +462,13 @@ where
                 let p = px(x);
                 Some(view! {
                     <line class="bereich-marke" data-bereich-marke=x.to_string() x1=p x2=p y1=oben y2=unten>
-                        <title>{format!("schlechteste Stelle ({n}) bei {}", wert(a, &ueber, x))}</title>
+                        <title>{t!(format!("schlechteste Stelle ({n}) bei {}", wert(a, &ueber, x)), format!("worst point ({n}) at {}", wert(a, &ueber, x)))}</title>
                     </line>
                 })
             });
             Some(view! {
                 <rect class="bereich-flaeche" data-bereich-flaeche="" x=x1.min(x2) y=oben width=(x2 - x1).abs() height=unten - oben>
-                    <title>{format!("Bereich der Frage: {} … {}", wert(a, &ueber, *von), wert(a, &ueber, *bis))}</title>
+                    <title>{t!(format!("Bereich der Frage: {} … {}", wert(a, &ueber, *von), wert(a, &ueber, *bis)), format!("Range of the question: {} … {}", wert(a, &ueber, *von), wert(a, &ueber, *bis)))}</title>
                 </rect>
                 {marke}
             })

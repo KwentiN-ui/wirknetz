@@ -41,16 +41,35 @@ fn einfluss_zelle(
 pub fn letzter_guter_stand(rechenstand: &protokoll::Rechenstand) -> Option<String> {
     match &rechenstand.modell {
         protokoll::Modellgueltigkeit::Fehlerfrei => None,
-        protokoll::Modellgueltigkeit::LetzterGuterStand { meldungen, erste } => Some(format!(
-            "Die Datei hat Fehler; gerechnet ist der letzte Stand ohne Fehler. {}, Zeile {}: {}{}",
-            erste.datei,
-            erste.stelle.zeile,
-            erste.satz,
-            if *meldungen > 1 {
-                format!(" (und {} weitere Meldungen)", meldungen - 1)
-            } else {
-                String::new()
-            }
+        protokoll::Modellgueltigkeit::LetzterGuterStand { meldungen, erste } => Some(t!(
+            format!(
+                "Die Datei hat Fehler; gerechnet ist der letzte Stand ohne Fehler. {}, Zeile {}: {}{}",
+                erste.datei,
+                erste.stelle.zeile,
+                erste.satz,
+                if *meldungen > 1 {
+                    t!(
+                        format!(" (und {} weitere Meldungen)", meldungen - 1),
+                        format!(" (and {} more messages)", meldungen - 1)
+                    )
+                } else {
+                    String::new()
+                }
+            ),
+            format!(
+                "The file has errors; the result uses the last state without errors. {}, line {}: {}{}",
+                erste.datei,
+                erste.stelle.zeile,
+                erste.satz,
+                if *meldungen > 1 {
+                    t!(
+                        format!(" (und {} weitere Meldungen)", meldungen - 1),
+                        format!(" (and {} more messages)", meldungen - 1)
+                    )
+                } else {
+                    String::new()
+                }
+            )
         )),
     }
 }
@@ -64,18 +83,30 @@ pub(crate) fn bewertung(
 ) -> AnyView {
     let (kopf, spalte) = match b {
         Bewertung::Auslastung(r) => (
-            format!("Auslastung {}, {}", zahl(r.auslastung), zustand(r.zustand)),
-            "Einfluss auf die Auslastung",
+            t!(
+                format!("Auslastung {}, {}", zahl(r.auslastung), zustand(r.zustand)),
+                format!("Utilisation {}, {}", zahl(r.auslastung), zustand(r.zustand))
+            ),
+            t!("Einfluss auf die Auslastung", "Influence on utilisation"),
         ),
         Bewertung::Abstand(s) => (
-            format!(
-                "Abstand {}, {} (links {}, rechts {})",
-                zahl(s.abstand),
-                zustand(s.zustand),
-                zahl(s.links),
-                zahl(s.rechts)
+            t!(
+                format!(
+                    "Abstand {}, {} (links {}, rechts {})",
+                    zahl(s.abstand),
+                    zustand(s.zustand),
+                    zahl(s.links),
+                    zahl(s.rechts)
+                ),
+                format!(
+                    "Margin {}, {} (left {}, right {})",
+                    zahl(s.abstand),
+                    zustand(s.zustand),
+                    zahl(s.links),
+                    zahl(s.rechts)
+                )
             ),
-            "Einfluss auf den Abstand",
+            t!("Einfluss auf den Abstand", "Influence on the margin"),
         ),
     };
     let verletzt = b.zustand() == Zustand::Verletzt;
@@ -83,11 +114,11 @@ pub(crate) fn bewertung(
     view! {
         <p class:verletzt=verletzt>{kopf}</p>
         <table>
-            <thead><tr><th>"über"</th><th>{spalte}</th><th>"bis zur Grenze"</th><th>"Satz"</th></tr></thead>
+            <thead><tr><th>{t!("über", "over")}</th><th>{spalte}</th><th>{t!("bis zur Grenze", "to the limit")}</th><th>{t!("Satz", "Sentence")}</th></tr></thead>
             <tbody>{tabelle}</tbody>
         </table>
         <Rest gezeigt=b.abstaende().eintraege().len() gesamt=b.abstaende().gesamt()/>
-        <p class="rest">"Abstand zur Grenze: Näherung erster Ordnung, als Faktor für positive Größen, als Wert für Größen mit Vorzeichen."</p>
+        <p class="rest">{t!("Abstand zur Grenze: Näherung erster Ordnung, als Faktor für positive Größen, als Wert für Größen mit Vorzeichen.", "Distance to the limit: first-order approximation, as a factor for positive quantities, as a value for signed quantities.")}</p>
     }
     .into_any()
 }
@@ -103,10 +134,15 @@ fn abstaende(
         .iter()
         .map(|a| {
             let grenze = match a.abstand {
-                Abstand::Faktor(f) => format!("Faktor {}", zahl(f)),
-                Abstand::Wert(x) => format!("Grenze bei {} = {}", a.bekannt, zahl(x)),
-                Abstand::Fern => "fern".to_owned(),
-                Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
+                Abstand::Faktor(f) => {
+                    t!(format!("Faktor {}", zahl(f)), format!("factor {}", zahl(f)))
+                }
+                Abstand::Wert(x) => t!(
+                    format!("Grenze bei {} = {}", a.bekannt, zahl(x)),
+                    format!("limit at {} = {}", a.bekannt, zahl(x))
+                ),
+                Abstand::Fern => t!("fern", "far").to_owned(),
+                Abstand::KeinEinfluss => t!("kein Einfluss", "no influence").to_owned(),
             };
             let text = satz(Aussage::Reichweite {
                 bekannt: satzgroesse(v, &a.bekannt),

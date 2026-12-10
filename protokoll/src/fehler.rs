@@ -32,13 +32,19 @@ pub enum Kennung {
 impl fmt::Display for Kennung {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Modell(n) => write!(f, "Modell \"{n}\""),
-            Self::Groesse(n) => write!(f, "Größe \"{n}\""),
+            Self::Modell(n) => schreibe!(f, "Modell \"{n}\"", "Model \"{n}\""),
+            Self::Groesse(n) => schreibe!(f, "Größe \"{n}\"", "Quantity \"{n}\""),
             Self::Block(n) => write!(f, "Block \"{n}\""),
-            Self::Punkt(n) => write!(f, "Punkt \"{n}\""),
-            Self::Reihe(n) => write!(f, "Datenreihe \"{n}\""),
-            Self::Auswahl(n) => write!(f, "Auswahl \"{n}\""),
-            Self::Zeile(w) => write!(f, "Zeile \"{}\" der Auswahl \"{}\"", w.zeile, w.auswahl),
+            Self::Punkt(n) => schreibe!(f, "Punkt \"{n}\"", "Point \"{n}\""),
+            Self::Reihe(n) => schreibe!(f, "Datenreihe \"{n}\"", "Data series \"{n}\""),
+            Self::Auswahl(n) => schreibe!(f, "Auswahl \"{n}\"", "Choice \"{n}\""),
+            Self::Zeile(w) => schreibe!(
+                f,
+                "Zeile \"{}\" der Auswahl \"{}\"",
+                "Row \"{}\" of choice \"{}\"",
+                w.zeile,
+                w.auswahl
+            ),
         }
     }
 }
@@ -310,59 +316,85 @@ impl fmt::Display for FrageFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ModellNichtGeladen { modell, text } => {
-                write!(f, "Modell \"{modell}\" ist nicht geladen: {text}")
+                schreibe!(
+                    f,
+                    "Modell \"{modell}\" ist nicht geladen: {text}",
+                    "Model \"{modell}\" is not loaded: {text}"
+                )
             }
-            Self::UnbekannteKennung(kennung) => write!(f, "{kennung} gibt es nicht"),
+            Self::UnbekannteKennung(kennung) => {
+                schreibe!(f, "{kennung} gibt es nicht", "{kennung} does not exist")
+            }
             Self::WertFehlt {
                 groesse,
                 beschreibung,
             } => {
                 if beschreibung.is_empty() {
-                    write!(f, "{groesse} braucht einen Wert")
+                    schreibe!(f, "{groesse} braucht einen Wert", "{groesse} needs a value")
                 } else {
-                    write!(f, "{beschreibung} ({groesse}) braucht einen Wert")
+                    schreibe!(
+                        f,
+                        "{beschreibung} ({groesse}) braucht einen Wert",
+                        "{beschreibung} ({groesse}) needs a value"
+                    )
                 }
             }
             Self::EingabeUnlesbar {
                 groesse,
                 eingabe,
                 text,
-            } => write!(f, "Wert \"{eingabe}\" für {groesse} ist unlesbar: {text}"),
+            } => schreibe!(
+                f,
+                "Wert \"{eingabe}\" für {groesse} ist unlesbar: {text}",
+                "Value \"{eingabe}\" for {groesse} is unreadable: {text}"
+            ),
             Self::EingabeIstFormel {
                 groesse, eingabe, ..
-            } => write!(
+            } => schreibe!(
                 f,
-                "Wert \"{eingabe}\" für {groesse} ist keine Zahl, sondern eine Formel über Größen des Modells"
+                "Wert \"{eingabe}\" für {groesse} ist keine Zahl, sondern eine Formel über Größen des Modells",
+                "Value \"{eingabe}\" for {groesse} is not a number but a formula over quantities of the model"
             ),
-            Self::WertNichtPositiv { groesse, eingabe } => write!(
+            Self::WertNichtPositiv { groesse, eingabe } => schreibe!(
                 f,
-                "Wert \"{eingabe}\" für {groesse} muss positiv sein: der Abgleich rechnet mit dem Logarithmus"
+                "Wert \"{eingabe}\" für {groesse} muss positiv sein: der Abgleich rechnet mit dem Logarithmus",
+                "Value \"{eingabe}\" for {groesse} must be positive: the fit works with the logarithm"
             ),
             Self::Zusatzblock { eingabe, text } => {
-                write!(f, "Zusatzblock \"{eingabe}\": {text}")
+                schreibe!(
+                    f,
+                    "Zusatzblock \"{eingabe}\": {text}",
+                    "Extra block \"{eingabe}\": {text}"
+                )
             }
-            Self::Fallsprung { block, von, nach } => write!(
+            Self::Fallsprung { block, von, nach } => schreibe!(
                 f,
-                "Keine Lösung: in {block} liegt die Lösung des Falls „{von}“ im Fall „{nach}“ und umgekehrt. Die gesuchte Stelle liegt im Sprung."
+                "Keine Lösung: in {block} liegt die Lösung des Falls „{von}“ im Fall „{nach}“ und umgekehrt. Die gesuchte Stelle liegt im Sprung.",
+                "No solution: in {block} the solution of case “{von}” lies in case “{nach}” and vice versa. The point sought lies in the jump."
             ),
             Self::KeinFall {
                 block,
                 werte,
                 ohne_sonst,
             } => {
-                write!(f, "In {block} trifft kein Fall zu")?;
+                schreibe!(
+                    f,
+                    "In {block} trifft kein Fall zu",
+                    "No case of {block} applies"
+                )?;
                 let werte: Vec<String> = werte
                     .eintraege()
                     .iter()
                     .map(|b| format!("{} = {}", b.groesse, b.wert))
                     .collect();
                 if !werte.is_empty() {
-                    write!(f, " bei {}", werte.join(", "))?;
+                    schreibe!(f, " bei {}", " at {}", werte.join(", "))?;
                 }
                 if *ohne_sonst {
-                    f.write_str(
+                    f.write_str(t!(
                         ". Der Block hat keinen Fall „sonst“, der die übrigen Werte abdeckt.",
-                    )
+                        ". The block has no case “else” covering the remaining values."
+                    ))
                 } else {
                     f.write_str(".")
                 }
@@ -372,10 +404,12 @@ impl fmt::Display for FrageFehler {
                 groesse,
                 wert,
                 bereich,
-            } => write!(
+            } => schreibe!(
                 f,
                 "{groesse} = {wert} liegt außerhalb der Kennlinie {block}, die für {groesse} von {} bis {} reicht.",
-                bereich.unten, bereich.oben
+                "{groesse} = {wert} lies outside the curve {block}, which covers {groesse} from {} to {}.",
+                bereich.unten,
+                bereich.oben
             ),
             Self::FallblockImAbgleich { bloecke } => {
                 let namen: Vec<String> = bloecke
@@ -383,15 +417,17 @@ impl fmt::Display for FrageFehler {
                     .iter()
                     .map(ToString::to_string)
                     .collect();
-                write!(
+                schreibe!(
                     f,
                     "Fallblöcke und Kennlinien im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                    "The fit does not yet support case blocks and curves in the excerpt: {}",
                     namen.join(", ")
                 )
             }
-            Self::WissensformImAbgleich { bloecke } => write!(
+            Self::WissensformImAbgleich { bloecke } => schreibe!(
                 f,
                 "Stärken, Waagen und Abhängigkeiten im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                "The fit does not yet support scalings, balances and dependencies in the excerpt: {}",
                 namen(bloecke).join(", ")
             ),
             Self::OhneBezug {
@@ -406,16 +442,27 @@ impl fmt::Display for FrageFehler {
                 darunter,
                 darueber,
             } => {
-                write!(f, "{groesse} = {wert} ist kein erlaubter Wert")?;
+                schreibe!(
+                    f,
+                    "{groesse} = {wert} ist kein erlaubter Wert",
+                    "{groesse} = {wert} is not an allowed value"
+                )?;
                 match (darunter, darueber) {
-                    (Some(a), Some(b)) => write!(f, "; die nächsten sind {a} und {b}"),
-                    (Some(a), None) | (None, Some(a)) => write!(f, "; der nächste ist {a}"),
+                    (Some(a), Some(b)) => schreibe!(
+                        f,
+                        "; die nächsten sind {a} und {b}",
+                        "; the nearest are {a} and {b}"
+                    ),
+                    (Some(a), None) | (None, Some(a)) => {
+                        schreibe!(f, "; der nächste ist {a}", "; the nearest is {a}")
+                    }
                     (None, None) => Ok(()),
                 }
             }
-            Self::WahlFehlt { auswahl } => write!(
+            Self::WahlFehlt { auswahl } => schreibe!(
                 f,
-                "Die Auswahl {auswahl} braucht eine Wahl, in der Frage oder im Punkt"
+                "Die Auswahl {auswahl} braucht eine Wahl, in der Frage oder im Punkt",
+                "The choice {auswahl} needs a pick, in the question or in the point"
             ),
             Self::DiskretImAbgleich { text }
             | Self::Struktur { text, .. }
@@ -438,12 +485,19 @@ fn ohne_bezug(
     fehlend: &Liste<GroesseName>,
 ) -> String {
     let namen = und_liste(&namen(fehlend));
-    let satz = format!(
-        "Der Block {block} ist eine Stärke und braucht einen Punkt als Bezug, der {namen} belegt"
+    let satz = t!(
+        format!(
+            "Der Block {block} ist eine Stärke und braucht einen Punkt als Bezug, der {namen} \
+             belegt"
+        ),
+        format!("The block {block} is a scaling and needs a point as reference that sets {namen}")
     );
     match punkt {
         None => satz,
-        Some(p) => format!("{satz}; der Punkt {p} belegt nicht alle"),
+        Some(p) => t!(
+            format!("{satz}; der Punkt {p} belegt nicht alle"),
+            format!("{satz}; the point {p} does not set all of them")
+        ),
     }
 }
 
@@ -452,6 +506,9 @@ fn und_liste(namen: &[String]) -> String {
     match namen.split_last() {
         None => String::new(),
         Some((letzter, [])) => letzter.clone(),
-        Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
+        Some((letzter, davor)) => t!(
+            format!("{} und {letzter}", davor.join(", ")),
+            format!("{} and {letzter}", davor.join(", "))
+        ),
     }
 }

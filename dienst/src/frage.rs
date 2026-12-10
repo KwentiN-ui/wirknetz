@@ -156,7 +156,11 @@ impl Bestand {
             &belegung,
         )
         .ok_or_else(|| FrageFehler::Intern {
-            text: "Blockbild nicht berechenbar".to_owned(),
+            text: t!(
+                "Blockbild nicht berechenbar",
+                "block picture not computable"
+            )
+            .to_owned(),
         })
     }
 
@@ -620,7 +624,11 @@ pub(crate) struct Uebersetzer<'g> {
 
 fn intern() -> FrageFehler {
     FrageFehler::Intern {
-        text: "Kennung aus dem Kern ohne Namen".to_owned(),
+        text: t!(
+            "Kennung aus dem Kern ohne Namen",
+            "identifier from the core without a name"
+        )
+        .to_owned(),
     }
 }
 

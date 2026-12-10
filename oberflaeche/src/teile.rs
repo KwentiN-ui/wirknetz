@@ -42,7 +42,10 @@ pub fn FehlerMeldung(fehler: FrageFehler) -> impl IntoView {
             Some(anfrage),
         ) => {
             let p = p.clone();
-            let titel = format!("Punkt {p} als Bezug übernehmen");
+            let titel = t!(
+                format!("Punkt {p} als Bezug übernehmen"),
+                format!("Take point {p} as reference")
+            );
             Some(view! {
                 <button type="button" class="bezug" on:click=move |_| anfrage.0.set(Some(p.clone()))>{titel}</button>
             })
@@ -70,7 +73,7 @@ pub(crate) fn nicht_auswertbar(n: &protokoll::NichtAuswertbar) -> AnyView {
     let knoepfe = fehlt_liste(&n.fehlt, true);
     view! {
         <div class="nicht-auswertbar" data-nicht-auswertbar=n.nachweis.to_string()>
-            <p>{format!("{} lässt sich so nicht auswerten; die Antwort gilt ohne ihn.", n.nachweis)}</p>
+            <p>{t!(format!("{} lässt sich so nicht auswerten; die Antwort gilt ohne ihn.", n.nachweis), format!("{} cannot be evaluated like this; the answer holds without it.", n.nachweis))}</p>
             {knoepfe}
         </div>
     }
@@ -110,17 +113,21 @@ pub(crate) fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Op
                             })
                             .collect();
                         let text = if namen.len() > 6 {
-                            format!(
+                            t!(format!(
                                 "{} … und {} weitere",
                                 namen.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
                                 namen.len() - 5
-                            )
+                            ), format!(
+                                "{} … and {} more",
+                                namen.iter().take(5).cloned().collect::<Vec<_>>().join(", "),
+                                namen.len() - 5
+                            ))
                         } else {
                             namen.join(", ")
                         };
                         let v = v.clone();
                         view! {
-                            {(i > 0).then_some(" oder ")}
+                            {(i > 0).then_some(t!(" oder ", " or "))}
                             <button type="button" class="aufnehmen" on:click=move |_| anfrage.0.set(Some(v.clone()))>{text}</button>
                         }
                     })
@@ -131,14 +138,14 @@ pub(crate) fn fehlt_liste(fehlt: &[protokoll::Fehlt], fuer_nachweis: bool) -> Op
                     } else {
                         format!("{} ({})", f.beschreibung, f.gesucht)
                     };
-                    format!("{wer} braucht einen Wert. Als bekannt aufnehmen: ")
+                    t!(format!("{wer} braucht einen Wert. Als bekannt aufnehmen: "), format!("{wer} needs a value. Add as known: "))
                 } else if f.vorschlaege.is_empty() {
-                    format!("Keine Gleichung legt {} fest; es fehlt ein Block im Modell.", f.gesucht)
+                    t!(format!("Keine Gleichung legt {} fest; es fehlt ein Block im Modell.", f.gesucht), format!("No equation fixes {}; a block is missing in the model.", f.gesucht))
                 } else {
-                    format!("Damit {} eine Zahl bekommt, als bekannt aufnehmen: ", f.gesucht)
+                    t!(format!("Damit {} eine Zahl bekommt, als bekannt aufnehmen: ", f.gesucht), format!("For {} to get a number, add as known: ", f.gesucht))
                 };
                 let rest = (weitere > 0).then(|| view! {
-                    <span class="rest">{format!(" (noch {weitere} längere Möglichkeit{})", if weitere == 1 { "" } else { "en" })}</span>
+                    <span class="rest">{t!(format!(" (noch {weitere} längere Möglichkeit{})", if weitere == 1 { "" } else { t!("en", "s") }), format!(" ({weitere} more, longer option{})", if weitere == 1 { "" } else { t!("en", "s") }))}</span>
                 });
                 view! { <p class="fehlt">{satz} {knoepfe} {rest}</p> }
             })
@@ -171,7 +178,7 @@ pub struct PunktAnfrage(pub RwSignal<Option<protokoll::PunktName>>);
 #[component]
 pub fn Rest(gezeigt: usize, gesamt: usize) -> impl IntoView {
     (gesamt > gezeigt).then(|| {
-        view! { <p class="rest">{format!("{gezeigt} von {gesamt} gezeigt")}</p> }
+        view! { <p class="rest">{t!(format!("{gezeigt} von {gesamt} gezeigt"), format!("{gezeigt} of {gesamt} shown"))}</p> }
     })
 }
 
@@ -213,7 +220,7 @@ pub fn Balken(
 
 /// Etikett, das einen Zusatzblock überall von den Blöcken des Modells unterscheidet.
 fn zusatz_etikett() -> AnyView {
-    view! { <span class="etikett">"Zusatz"</span> }.into_any()
+    view! { <span class="etikett">{t!("Zusatz", "Extra")}</span> }.into_any()
 }
 
 /// Name eines Blocks, der Pfad seines Teils abgesetzt; ein Zusatzblock mit dem Etikett
@@ -252,8 +259,8 @@ pub fn groessenname(name: &GroesseName, verzeichnis: &Verzeichnis) -> AnyView {
 #[must_use]
 pub fn zustand(z: Zustand) -> &'static str {
     match z {
-        Zustand::Erfuellt => "erfüllt",
-        Zustand::Verletzt => "verletzt",
+        Zustand::Erfuellt => t!("erfüllt", "passes"),
+        Zustand::Verletzt => t!("verletzt", "fails"),
     }
 }
 
@@ -261,9 +268,9 @@ pub fn zustand(z: Zustand) -> &'static str {
 #[must_use]
 pub fn art(a: Art) -> &'static str {
     match a {
-        Art::Waehlbar => "wählbar",
-        Art::Abzudecken => "abzudecken",
-        Art::Unsicher => "unsicher",
+        Art::Waehlbar => t!("wählbar", "design"),
+        Art::Abzudecken => t!("abzudecken", "demand"),
+        Art::Unsicher => t!("unsicher", "uncertain"),
         Art::Folgt => "",
     }
 }

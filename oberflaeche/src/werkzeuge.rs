@@ -127,7 +127,7 @@ pub(crate) fn MitErsterAntwort(children: ChildrenFn) -> impl IntoView {
         return children().into_any();
     };
     view! {
-        <Suspense fallback=|| view! { <p class="rest">"Rechne …"</p> }>
+        <Suspense fallback=|| view! { <p class="rest">{t!("Rechne …", "Computing …")}</p> }>
             {move || {
                 let children = children.clone();
                 Suspend::new(async move {
@@ -162,13 +162,13 @@ impl Werkzeug {
         Self::Rechnung,
     ];
 
-    const fn titel(self) -> &'static str {
+    fn titel(self) -> &'static str {
         match self {
-            Self::Einfluss => "Einfluss",
-            Self::Nachweise => "Nachweise",
-            Self::Rechengang => "Rechengang",
-            Self::Bestes => "Bestes",
-            Self::Rechnung => "Rechnung",
+            Self::Einfluss => t!("Einfluss", "Influence"),
+            Self::Nachweise => t!("Nachweise", "Checks"),
+            Self::Rechengang => t!("Rechengang", "Calculation"),
+            Self::Bestes => t!("Bestes", "Best"),
+            Self::Rechnung => t!("Rechnung", "Computation"),
         }
     }
 
@@ -182,17 +182,32 @@ impl Werkzeug {
         }
     }
 
-    const fn hilfe(self) -> &'static str {
+    fn hilfe(self) -> &'static str {
         match self {
             Self::Einfluss => {
-                "Wie stark jede gesuchte Größe auf jeden Eingang reagiert: 1 % mehr Eingang gibt so viel % mehr oder weniger Ergebnis."
+                t!(
+                    "Wie stark jede gesuchte Größe auf jeden Eingang reagiert: 1 % mehr Eingang gibt so viel % mehr oder weniger Ergebnis.",
+                    "How strongly every sought quantity responds to every input: 1 % more input gives this many % more or less result."
+                )
             }
-            Self::Nachweise => "Auslastung jedes Nachweises der Frage; 100 % ist die Grenze.",
-            Self::Rechengang => "Wie die Zahl entsteht: Block für Block, mit eingesetzten Werten.",
+            Self::Nachweise => t!(
+                "Auslastung jedes Nachweises der Frage; 100 % ist die Grenze.",
+                "Utilisation of every check of the question; 100 % is the limit."
+            ),
+            Self::Rechengang => t!(
+                "Wie die Zahl entsteht: Block für Block, mit eingesetzten Werten.",
+                "How the number comes about: block by block, with values substituted."
+            ),
             Self::Bestes => {
-                "Vorschlag der Optimierung; Ziel und Suchbereiche stehen in der Frage unter „Optimierung“."
+                t!(
+                    "Vorschlag der Optimierung; Ziel und Suchbereiche stehen in der Frage unter „Optimierung“.",
+                    "Proposal of the optimisation; goal and search ranges are in the question under “Optimisation”."
+                )
             }
-            Self::Rechnung => "Was gerechnet wurde: Ausschnitt, Startwerte, Fälle, Hinweise.",
+            Self::Rechnung => t!(
+                "Was gerechnet wurde: Ausschnitt, Startwerte, Fälle, Hinweise.",
+                "What was computed: excerpt, start values, cases, hints."
+            ),
         }
     }
 }
@@ -291,7 +306,10 @@ fn bindend(a: &Antwort) -> Option<(BlockName, String, bool)> {
                 n.block.name().clone(),
                 // Abstand: kleiner ist knapper; als Rang 1 − Abstand.
                 1.0 - s.abstand,
-                format!("Abstand {}", kurz(s.abstand)),
+                t!(
+                    format!("Abstand {}", kurz(s.abstand)),
+                    format!("margin {}", kurz(s.abstand))
+                ),
                 s.zustand == Zustand::Verletzt,
             )),
             NachweisStand::NichtBewertbar { .. } => None,
@@ -323,17 +341,20 @@ fn ueberzaehlig_abschnitt(a: &Antwort) -> Option<AnyView> {
         let namen: Vec<String> = u.nicht_gebraucht.iter().map(nenne).collect();
         let weg = u.nicht_gebraucht.clone();
         let knopf = use_context::<crate::teile::EntfernAnfrage>().map(|anfrage| {
-            let titel = if weg.len() == 1 { "aus der Frage nehmen" } else { "alle aus der Frage nehmen" };
+            let titel = if weg.len() == 1 { t!("aus der Frage nehmen", "remove from the question") } else { t!("alle aus der Frage nehmen", "remove all from the question") };
             view! {
                 " "
                 <button type="button" class="entfernen" on:click=move |_| anfrage.0.set(Some(weg.clone()))>{titel}</button>
             }
         });
         view! {
-            <li>{format!(
+            <li>{t!(format!(
                 "Ohne Wirkung auf die gesuchten Größen und gewählten Nachweise: {}.",
                 namen.join(", ")
-            )}{knopf}</li>
+            ), format!(
+                "Without effect on the sought quantities and chosen checks: {}.",
+                namen.join(", ")
+            ))}{knopf}</li>
         }
     });
     let stellen = u
@@ -345,29 +366,39 @@ fn ueberzaehlig_abschnitt(a: &Antwort) -> Option<AnyView> {
             let (klasse, satz) = match x.stand {
                 protokoll::Widerspruchsstand::Stimmt => (
                     "",
-                    format!("{block} legt eine Größe ein zweites Mal fest ({}); die Werte passen zusammen.", bekannte.join(", ")),
+                    t!(format!("{block} legt eine Größe ein zweites Mal fest ({}); die Werte passen zusammen.", bekannte.join(", ")), format!("{block} fixes a quantity a second time ({}); the values agree.", bekannte.join(", "))),
                 ),
                 protokoll::Widerspruchsstand::Widerspricht { relativ, .. } if nur_rundung(relativ) => (
                     "",
-                    format!(
+                    t!(format!(
                         "{block} legt eine Größe ein zweites Mal fest ({}); die Werte passen bis auf Rundung ({} %).",
                         bekannte.join(", "),
                         crate::format::kurz(relativ * 100.0)
-                    ),
+                    ), format!(
+                        "{block} fixes a quantity a second time ({}); the values agree up to rounding ({} %).",
+                        bekannte.join(", "),
+                        crate::format::kurz(relativ * 100.0)
+                    )),
                 ),
                 protokoll::Widerspruchsstand::Widerspricht { links, rechts, relativ } => (
                     "fehler",
-                    format!(
+                    t!(format!(
                         "Widerspruch in {block}: links {}, rechts {} (Abweichung {} %). Beteiligt: {}. Eine davon sollte gesucht oder frei sein.",
                         crate::format::kurz(links),
                         crate::format::kurz(rechts),
                         crate::format::kurz(relativ * 100.0),
                         bekannte.join(", ")
-                    ),
+                    ), format!(
+                        "Contradiction in {block}: left {}, right {} (deviation {} %). Involved: {}. One of them should be sought or free.",
+                        crate::format::kurz(links),
+                        crate::format::kurz(rechts),
+                        crate::format::kurz(relativ * 100.0),
+                        bekannte.join(", ")
+                    )),
                 ),
                 protokoll::Widerspruchsstand::OhneZahl => (
                     "",
-                    format!("{block} legt eine Größe ein zweites Mal fest ({}); ob die Werte passen, lässt sich nicht beziffern.", bekannte.join(", ")),
+                    t!(format!("{block} legt eine Größe ein zweites Mal fest ({}); ob die Werte passen, lässt sich nicht beziffern.", bekannte.join(", ")), format!("{block} fixes a quantity a second time ({}); whether the values agree cannot be quantified.", bekannte.join(", "))),
                 ),
             };
             view! { <li class=klasse>{satz}</li> }
@@ -375,7 +406,7 @@ fn ueberzaehlig_abschnitt(a: &Antwort) -> Option<AnyView> {
         .collect_view();
     Some(
         view! {
-            <h4>"Überzählig"</h4>
+            <h4>{t!("Überzählig", "Surplus")}</h4>
             <ul class="ueberzaehlig">{ohne}{stellen}</ul>
         }
         .into_any(),
@@ -397,8 +428,18 @@ fn kopf_fehlertext(f: &FrageFehler) -> String {
                     }
                 })
                 .collect();
-            let verb = if namen.len() == 1 { "ist" } else { "sind" };
-            format!("{} {verb} noch unbestimmt, siehe Frage", namen.join(", "))
+            let verb = if namen.len() == 1 {
+                t!("ist", "is")
+            } else {
+                t!("sind", "are")
+            };
+            t!(
+                format!("{} {verb} noch unbestimmt, siehe Frage", namen.join(", ")),
+                format!(
+                    "{} {verb} still undetermined, see question",
+                    namen.join(", ")
+                )
+            )
         }
         _ => f.to_string(),
     }
@@ -424,16 +465,19 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
             let text = if st.fehler.with(Option::is_some) {
                 ""
             } else if st.gefragt.get() {
-                "Rechne …"
+                t!("Rechne …", "Computing …")
             } else {
-                "Noch keine Frage: eine Größe im Bild anklicken oder links suchen und als gesucht aufnehmen."
+                t!(
+                    "Noch keine Frage: eine Größe im Bild anklicken oder links suchen und als gesucht aufnehmen.",
+                    "No question yet: click a quantity in the picture or search on the left and add it as sought."
+                )
             };
-            let vorschlaege = (text.starts_with("Noch keine Frage"))
+            let vorschlaege = (text.starts_with(t!("Noch keine Frage", "No question yet")))
                 .then(use_context::<crate::finder::FinderOffen>)
                 .flatten()
                 .map(|f| view! {
                     " "
-                    <button type="button" class="vorschlaege-knopf" data-vorschlaege="" on:click=move |_| f.0.set(true)>"Vorschläge (Strg+K)"</button>
+                    <button type="button" class="vorschlaege-knopf" data-vorschlaege="" on:click=move |_| f.0.set(true)>{t!("Vorschläge (Strg+K)", "Suggestions (Ctrl+K)")}</button>
                 });
             return view! { <span class="rest">{text}</span> {vorschlaege} }.into_any();
         };
@@ -449,9 +493,9 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     format!("{} {}", f.beschreibung, f.gesucht)
                 };
                 view! {
-                    <span class="kopf-wert unbestimmt" data-unbestimmt=f.gesucht.to_string() title="noch unbestimmt; links steht, was bekannt sein müsste">
+                    <span class="kopf-wert unbestimmt" data-unbestimmt=f.gesucht.to_string() title=t!("noch unbestimmt; links steht, was bekannt sein müsste", "still undetermined; the left side says what would need to be known")>
                         <span class="kopf-name">{name}</span>
-                        <span class="kopf-zahl">"unbestimmt"</span>
+                        <span class="kopf-zahl">{t!("unbestimmt", "undetermined")}</span>
                     </span>
                 }
             })
@@ -462,7 +506,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 let name = f.gesucht().clone();
                 let wert = match f {
                     Fruehergebnis::MitZahl(e) => wert_text(e.wert, v.groesse(&e.gesucht)),
-                    Fruehergebnis::OhneZahl(_) => "ohne Zahl".to_owned(),
+                    Fruehergebnis::OhneZahl(_) => t!("ohne Zahl", "no number").to_owned(),
                 };
                 let naeherung = match f {
                     Fruehergebnis::MitZahl(e) if e.kennzeichnung.ist_naeherung() => "≈ ",
@@ -473,7 +517,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     Fruehergebnis::MitZahl(e) => crate::frueh::naeherung_text(e, a.bezug.as_ref()),
                     Fruehergebnis::OhneZahl(_) => None,
                 }
-                .unwrap_or_else(|| "wählen (Strg: dazu)".to_owned());
+                .unwrap_or_else(|| t!("wählen (Strg: dazu)", "select (Ctrl: add)").to_owned());
                 let nachbarn = match f {
                     Fruehergebnis::MitZahl(e) => {
                         e.nachbarn.as_ref().and_then(crate::diskret::nachbarn_text)
@@ -489,7 +533,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     Fruehergebnis::MitZahl(e) => st.erkunden.aenderung(&e.gesucht, e.wert),
                     Fruehergebnis::OhneZahl(_) => None,
                 }
-                .map(|t| view! { <span class="kopf-aenderung" title="Änderung seit Beginn des Ziehens">{t}</span> });
+                .map(|t| view! { <span class="kopf-aenderung" title=t!("Änderung seit Beginn des Ziehens", "Change since the start of dragging")>{t}</span> });
                 // Volle Zahl und Einheit für Kopieren und Klickskripte.
                 let (roh, einheit) = match f {
                     Fruehergebnis::MitZahl(e) => {
@@ -525,9 +569,15 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
     let bindet = move || {
         let (name, text, verletzt) = st.antwort.with(|a| a.as_ref().and_then(bindend))?;
         let titel = if verletzt {
-            "verletzt; Klick zeigt den Nachweis"
+            t!(
+                "verletzt; Klick zeigt den Nachweis",
+                "fails; click shows the check"
+            )
         } else {
-            "maßgebend: der Nachweis mit der höchsten Auslastung, er bindet als Erster; Klick zeigt ihn"
+            t!(
+                "maßgebend: der Nachweis mit der höchsten Auslastung, er bindet als Erster; Klick zeigt ihn",
+                "governing: the check with the highest utilisation, it binds first; click shows it"
+            )
         };
         let n2 = name.clone();
         Some(view! {
@@ -542,20 +592,23 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                     werkzeug.0.set(Werkzeug::Nachweise);
                 }
             >
-                {move || bereich.is_some_and(|b| b.aktiv.get()).then_some("am Arbeitswert ")}
-                {if verletzt { "verletzt: " } else { "maßgebend: " }}
+                {move || bereich.is_some_and(|b| b.aktiv.get()).then_some(t!("am Arbeitswert ", "at the working value "))}
+                {if verletzt { t!("verletzt: ", "fails: ") } else { t!("maßgebend: ", "governing: ") }}
                 {format!("{} {text}", name_von(&n2))}
             </button>
         })
     };
     let zustand = move || {
         if st.rechnet.get() {
-            Some(view! { <span class="kopf-zustand rechnet">"rechnet …"</span> }.into_any())
+            Some(view! { <span class="kopf-zustand rechnet">{t!("rechnet …", "computing …")}</span> }.into_any())
         } else if st.fehler.with(Option::is_some) {
             let text = if st.antwort.with(Option::is_some) {
-                "keine Lösung für die Eingabe; gezeigt ist der letzte gültige Stand"
+                t!(
+                    "keine Lösung für die Eingabe; gezeigt ist der letzte gültige Stand",
+                    "no solution for the input; the last valid state is shown"
+                )
             } else {
-                "keine Lösung für die Eingabe"
+                t!("keine Lösung für die Eingabe", "no solution for the input")
             };
             Some(view! { <span class="kopf-zustand fehler">{text}</span> }.into_any())
         } else {
@@ -572,12 +625,12 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 .filter(|x| matches!(x.stand, protokoll::Widerspruchsstand::Widerspricht { relativ, .. } if !nur_rundung(relativ)))
                 .count();
             let (klasse, text) = if widersprueche > 0 {
-                ("kopf-hinweis widerspruch", format!("Widerspruch an {widersprueche} Stelle{}", if widersprueche == 1 { "" } else { "n" }))
+                ("kopf-hinweis widerspruch", t!(format!("Widerspruch an {widersprueche} Stelle{}", if widersprueche == 1 { "" } else { "n" }), format!("Contradiction at {widersprueche} place{}", if widersprueche == 1 { "" } else { "s" })))
             } else if !u.nicht_gebraucht.is_empty() {
                 let n = u.nicht_gebraucht.len();
-                ("kopf-hinweis leise", format!("{n} Bekannte ohne Wirkung"))
+                ("kopf-hinweis leise", t!(format!("{n} Bekannte ohne Wirkung"), format!("{n} known without effect")))
             } else if !u.stellen.is_empty() {
-                ("kopf-hinweis leise", "überbestimmt, Werte passen".to_owned())
+                ("kopf-hinweis leise", t!("überbestimmt, Werte passen", "overdetermined, values agree").to_owned())
             } else {
                 return None;
             };
@@ -585,7 +638,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 <button
                     type="button"
                     class=klasse
-                    title="Überzähliges an der Frage; Einzelheiten im Reiter Rechnung"
+                    title=t!("Überzähliges an der Frage; Einzelheiten im Reiter Rechnung", "Surplus in the question; details in the Computation tab")
                     on:click=move |_| werkzeug.0.set(Werkzeug::Rechnung)
                 >{text}</button>
             })
@@ -607,15 +660,15 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                         });
                         b.map_or_else(|| n.to_string(), |b| format!("{b} ({n})"))
                     }
-                    Gewaehlt::Nachweis(n) if n.als_str().starts_with("Nachweis") => n.to_string(),
-                    Gewaehlt::Nachweis(n) => format!("Nachweis {n}"),
+                    Gewaehlt::Nachweis(n) if n.als_str().starts_with("Nachweis") || n.als_str().starts_with("Check") => n.to_string(),
+                    Gewaehlt::Nachweis(n) => t!(format!("Nachweis {n}"), format!("Check {n}")),
                     Gewaehlt::Block(n) => format!("Block {n}"),
                 };
                 let weg = g.clone();
                 view! {
                     <span class="chip">
                         {text}
-                        <button type="button" class="chip-weg" title="aus der Auswahl nehmen" on:click=move |_| {
+                        <button type="button" class="chip-weg" title=t!("aus der Auswahl nehmen", "remove from the selection") on:click=move |_| {
                             let neu: Vec<Gewaehlt> = auswahl.liste.get_untracked().into_iter().filter(|x| *x != weg).collect();
                             auswahl.setze(neu);
                         }>"×"</button>
@@ -646,9 +699,9 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 type="button"
                 class="kopf-vorschlag"
                 class:verborgen=ohne_vorschlag
-                title="Vorschlag der Optimierung im Reiter „Bestes“"
+                title=t!("Vorschlag der Optimierung im Reiter „Bestes“", "Proposal of the optimisation in the “Best” tab")
                 on:click=move |_| werkzeug.0.set(Werkzeug::Bestes)
-            >"Vorschlag der Optimierung ansehen"</button>
+            >{t!("Vorschlag der Optimierung ansehen", "View the optimisation proposal")}</button>
             {alter_stand}
             // Fehler der Eingabe: eine Zeile im Kopf, ganz beim Überfahren. Verschiebt nichts
             // und verdeckt keine Reiter.
@@ -706,7 +759,7 @@ pub(crate) fn Werkzeugfeld() -> impl IntoView {
         }
     };
     view! {
-        <nav class="reiter werkzeug-reiter" aria-label="Werkzeuge">{reiter}</nav>
+        <nav class="reiter werkzeug-reiter" aria-label=t!("Werkzeuge", "Tools")>{reiter}</nav>
         {teil(Werkzeug::Einfluss, view! { <Einflussmatrix/> }.into_any())}
         {teil(Werkzeug::Nachweise, view! { <Nachweisliste/> }.into_any())}
         {teil(Werkzeug::Rechengang, view! { <Rechengaenge/> }.into_any())}
@@ -788,7 +841,7 @@ fn zelle_zahl(x: f64) -> String {
         }
         format!("{x:.stellen$}")
     };
-    text.replace('.', ",")
+    crate::sprache::dezimal(&text)
 }
 
 /// Auf sechs gültige Stellen gerundet, für Vergleiche, die die Gestalt bestimmen.
@@ -814,7 +867,7 @@ fn Einflussmatrix() -> impl IntoView {
         <div class="einfluss" class:veraltet=move || st.veraltet.get()>
             {move || {
                 let Some(a) = st.antwort.get() else {
-                    return view! { <p class="rest">"Die Matrix erscheint mit der ersten Antwort."</p> }.into_any();
+                    return view! { <p class="rest">{t!("Die Matrix erscheint mit der ersten Antwort.", "The matrix appears with the first answer.")}</p> }.into_any();
                 };
                 let g = gewaehlt.get();
                 let n = nachweis.get();
@@ -877,17 +930,17 @@ fn matrix(
         .map(|e| {
             let g = Gewaehlt::Groesse(e.gesucht.clone());
             view! {
-                <th class="ausgang" title="nur diese Ausgabe zeigen (Strg: dazu)" on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
+                <th class="ausgang" title=t!("nur diese Ausgabe zeigen (Strg: dazu)", "show only this output (Ctrl: add)") on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
                     {benannt(&e.gesucht, v)}
                 </th>
             }
         })
         .collect_view();
     let grenzkopf = grenze.as_ref().map(|(n, _)| {
-        view! { <th class="grenze" title="Wie weit der Eingang gehen darf, bis der Nachweis erreicht ist (erste Näherung)">{format!("bis zur Grenze: {n}")}</th> }
+        view! { <th class="grenze" title=t!("Wie weit der Eingang gehen darf, bis der Nachweis erreicht ist (erste Näherung)", "How far the input may go before the check is reached (first approximation)")>{t!(format!("bis zur Grenze: {n}"), format!("to the limit: {n}"))}</th> }
     });
     let anteilkopf = anteil.as_ref().map(|(name, _)| {
-        view! { <th class="anteil" data-anteil-kopf="" title=format!("Wie breit der Streubereich von {name} wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen Streubereich: Hier lohnt es, die Unsicherheit zu verkleinern.")>{format!("Anteil an der Streuung: {name}")}</th> }
+        view! { <th class="anteil" data-anteil-kopf="" title=t!(format!("Wie breit der Streubereich von {name} wäre, wenn nur diese unsichere Größe ihren Bereich durchläuft, im Verhältnis zum ganzen Streubereich: Hier lohnt es, die Unsicherheit zu verkleinern."), format!("How wide the scatter range of {name} would be if only this uncertain quantity ran through its range, relative to the whole scatter range: here it pays to reduce the uncertainty."))>{t!(format!("Anteil an der Streuung: {name}"), format!("Share of the scatter: {name}"))}</th> }
     });
     let breite = sp.len() + 1 + usize::from(grenze.is_some()) + usize::from(anteil.is_some());
     let reihen = z
@@ -917,7 +970,7 @@ fn matrix(
                         <td
                             class="einfluss-zelle"
                             class:offen=move || offen.with(|o| o.as_ref() == Some(&s2))
-                            title=format!("{titel}. Klick: über welche Blöcke")
+                            title=t!(format!("{titel}. Klick: über welche Blöcke"), format!("{titel}. Click: via which blocks"))
                             on:click=move |_| offen.update(|o| {
                                 *o = if o.as_ref() == Some(&schluessel) { None } else { Some(schluessel.clone()) };
                             })
@@ -951,7 +1004,7 @@ fn matrix(
                         </td>
                     }
                     .into_any(),
-                    None => view! { <td class="anteil leer" title="sicher bekannt: trägt nichts zur Streuung bei">"–"</td> }.into_any(),
+                    None => view! { <td class="anteil leer" title=t!("sicher bekannt: trägt nichts zur Streuung bei", "known for sure: adds nothing to the scatter")>"–"</td> }.into_any(),
                 }
             });
             let g = Gewaehlt::Groesse(b.clone());
@@ -971,7 +1024,7 @@ fn matrix(
                     on:mouseenter=move |_| auswahl.zeiger.set(Some(b3.clone()))
                     on:mouseleave=move |_| auswahl.zeiger.set(None)
                 >
-                    <td class="eingang" title="wählen: Verlauf über diesen Eingang (Strg: dazu)" on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
+                    <td class="eingang" title=t!("wählen: Verlauf über diesen Eingang (Strg: dazu)", "select: plot over this input (Ctrl: add)") on:click=move |ev| auswahl.klick_maus(g.clone(), &ev)>
                         {benannt(&b, v)}
                     </td>
                     {grenzzelle}
@@ -985,7 +1038,7 @@ fn matrix(
     let rest = sp
         .iter()
         .any(|e| e.wirkungen.gesamt() > e.wirkungen.eintraege().len())
-        .then(|| view! { <p class="rest">"Gezeigt sind die stärksten Eingänge; weitere wirken schwächer."</p> });
+        .then(|| view! { <p class="rest">{t!("Gezeigt sind die stärksten Eingänge; weitere wirken schwächer.", "Shown are the strongest inputs; others act more weakly.")}</p> });
     let wahlen = wahlzeilen(a, abfrage);
     let ohne = a
         .ohne_zahl()
@@ -1003,13 +1056,13 @@ fn matrix(
         .filter_map(|e| crate::frueh::kennzeichnung(e, a.bezug.as_ref(), v))
         .collect_view();
     let leer = z.is_empty().then(|| {
-        view! { <p class="rest">"Keine Eingänge mit Einfluss: die gesuchten Größen hängen an keiner bekannten."</p> }
+        view! { <p class="rest">{t!("Keine Eingänge mit Einfluss: die gesuchten Größen hängen an keiner bekannten.", "No inputs with influence: the sought quantities depend on no known one.")}</p> }
     });
     view! {
         {kennz}
         <div class="matrix-rahmen">
         <table class="matrix">
-            <thead><tr><th class="eingang-kopf">"Eingang"</th>{grenzkopf}{anteilkopf}{kopf}</tr></thead>
+            <thead><tr><th class="eingang-kopf">{t!("Eingang", "Input")}</th>{grenzkopf}{anteilkopf}{kopf}</tr></thead>
             <tbody>{reihen}</tbody>
         </table>
         </div>
@@ -1026,9 +1079,9 @@ fn abstand_text(a: Abstand) -> String {
     match a {
         Abstand::Faktor(f) if f >= 1.0 => format!("+{} %", kurz((f - 1.0) * 100.0)),
         Abstand::Faktor(f) => format!("−{} %", kurz((1.0 - f) * 100.0)),
-        Abstand::Wert(x) => format!("bis {}", kurz(x)),
-        Abstand::Fern => "fern".to_owned(),
-        Abstand::KeinEinfluss => "kein Einfluss".to_owned(),
+        Abstand::Wert(x) => t!(format!("bis {}", kurz(x)), format!("up to {}", kurz(x))),
+        Abstand::Fern => t!("fern", "far").to_owned(),
+        Abstand::KeinEinfluss => t!("kein Einfluss", "no influence").to_owned(),
     }
 }
 
@@ -1050,13 +1103,13 @@ fn wahlzeilen(a: &Antwort, abfrage: Memo<ParamsMap>) -> Option<AnyView> {
             view! {
                 <li>
                     {format!("{}: {} ", w.auswahl, w.zeile)}
-                    <a href=ziel>"Verlauf über alle Zeilen"</a>
+                    <a href=ziel>{t!("Verlauf über alle Zeilen", "Plot over all rows")}</a>
                 </li>
             }
         })
         .collect_view();
     Some(
-        view! { <p class="rest">"Diskrete Wahlen:"</p><ul class="wahlen-liste">{liste}</ul> }
+        view! { <p class="rest">{t!("Diskrete Wahlen:", "Discrete picks:")}</p><ul class="wahlen-liste">{liste}</ul> }
             .into_any(),
     )
 }
@@ -1106,7 +1159,7 @@ fn waage_detail(
         <tr class="einfluss-detail">
             <td colspan=spalten>
                 <p>{text}</p>
-                <p class="rest">"Beitrag der Blöcke auf dem Weg:"</p>
+                <p class="rest">{t!("Beitrag der Blöcke auf dem Weg:", "Contribution of the blocks on the way:")}</p>
                 <div class="waage">{balken}</div>
             </td>
         </tr>
@@ -1128,11 +1181,11 @@ fn Nachweisliste() -> impl IntoView {
         <div class="nachweisliste" class:veraltet=move || st.veraltet.get()>
             {move || {
                 let Some(a) = st.antwort.get() else {
-                    return view! { <p class="rest">"Die Nachweise erscheinen mit der ersten Antwort."</p> }.into_any();
+                    return view! { <p class="rest">{t!("Die Nachweise erscheinen mit der ersten Antwort.", "The checks appear with the first answer.")}</p> }.into_any();
                 };
                 let v = a.verzeichnis.clone();
                 if a.nachweise.is_empty() && a.nicht_bewertet.is_empty() && a.nicht_auswertbar.is_empty() {
-                    return view! { <p class="rest">"Keine Nachweise in der Frage. Links unter „Nachweise“ aufnehmen."</p> }.into_any();
+                    return view! { <p class="rest">{t!("Keine Nachweise in der Frage. Links unter „Nachweise“ aufnehmen.", "No checks in the question. Add them on the left under “Checks”.")}</p> }.into_any();
                 }
                 let g = gewaehlt.get();
                 let zeilen = a
@@ -1152,13 +1205,13 @@ fn Nachweisliste() -> impl IntoView {
                             ),
                             NachweisStand::Bewertet(b @ Bewertung::Abstand(s)) => (
                                 1.0 - s.abstand.clamp(-1.0, 1.0),
-                                format!("Abstand {}", kurz(s.abstand)),
+                                t!(format!("Abstand {}", kurz(s.abstand)), format!("margin {}", kurz(s.abstand))),
                                 s.zustand == Zustand::Verletzt,
                                 ist.then(|| bewertung(b, &name, &v)),
                             ),
                             NachweisStand::NichtBewertbar { text } => (
                                 0.0,
-                                "nicht bewertbar".to_owned(),
+                                t!("nicht bewertbar", "not assessable").to_owned(),
                                 false,
                                 ist.then(|| view! { <Meldung art=MeldungArt::Fehler text=text.clone()/> }.into_any()),
                             ),
@@ -1216,7 +1269,7 @@ fn Nachweisliste() -> impl IntoView {
                     {zeilen}
                     {nicht}
                     {nicht_auswertbar}
-                    <p class="rest">"Balken: Auslastung bis 150 %, der Strich ist die Grenze (100 %). Gewählter Nachweis: in „Einfluss“ steht je Eingang, wie weit er bis zur Grenze gehen darf."</p>
+                    <p class="rest">{t!("Balken: Auslastung bis 150 %, der Strich ist die Grenze (100 %). Gewählter Nachweis: in „Einfluss“ steht je Eingang, wie weit er bis zur Grenze gehen darf.", "Bars: utilisation up to 150 %, the line is the limit (100 %). Chosen check: “Influence” shows per input how far it may go to the limit.")}</p>
                 }
                 .into_any()
             }}
@@ -1258,7 +1311,7 @@ fn Rechengaenge() -> impl IntoView {
             <h4 class="gang-titel">{titel}</h4>
             <crate::rechengang::RechengangBereich modell gesucht/>
         </For>
-        {move || liste.with(Vec::is_empty).then(|| view! { <p class="rest">"Der Rechengang erscheint mit der ersten Antwort."</p> })}
+        {move || liste.with(Vec::is_empty).then(|| view! { <p class="rest">{t!("Der Rechengang erscheint mit der ersten Antwort.", "The calculation appears with the first answer.")}</p> })}
     }
     .into_any()
 }
@@ -1276,27 +1329,27 @@ fn Rechnung() -> impl IntoView {
             let s = a.start_auskunft;
             let mut start = Vec::new();
             if s.aus_werten > 0 {
-                start.push(format!("{} aus Werten der Frage oder des Punkts", s.aus_werten));
+                start.push(t!(format!("{} aus Werten der Frage oder des Punkts", s.aus_werten), format!("{} from values of the question or the point", s.aus_werten)));
             }
             if s.bereichsmitte > 0 {
-                start.push(format!("{} aus der Mitte ihres Bereichs", s.bereichsmitte));
+                start.push(t!(format!("{} aus der Mitte ihres Bereichs", s.bereichsmitte), format!("{} from the middle of their range", s.bereichsmitte)));
             }
             if s.bei_eins > 0 {
-                start.push(format!("{} bei 1 (ohne Wert und Bereich)", s.bei_eins));
+                start.push(t!(format!("{} bei 1 (ohne Wert und Bereich)", s.bei_eins), format!("{} at 1 (without value and range)", s.bei_eins)));
             }
             if s.nach_anlauf > 0 {
-                start.push(format!("{} erst nach weiterem Anlauf", s.nach_anlauf));
+                start.push(t!(format!("{} erst nach weiterem Anlauf", s.nach_anlauf), format!("{} only after a further attempt", s.nach_anlauf)));
             }
             let ungenutzt = (!a.ungenutzte_zusatzbloecke.is_empty()).then(|| {
                 let namen: Vec<String> = a.ungenutzte_zusatzbloecke.iter().map(ToString::to_string).collect();
-                view! { <Meldung art=MeldungArt::Hinweis text=format!("Zusatzblock {} geht nicht in die Antwort ein: eine Ungleichung, die nicht als Nachweis gewählt ist, oder eine Gleichung außerhalb des Ausschnitts.", namen.join(", "))/> }
+                view! { <Meldung art=MeldungArt::Hinweis text=t!(format!("Zusatzblock {} geht nicht in die Antwort ein: eine Ungleichung, die nicht als Nachweis gewählt ist, oder eine Gleichung außerhalb des Ausschnitts.", namen.join(", ")), format!("Extra block {} does not enter the answer: an inequality not chosen as a check, or an equation outside the excerpt.", namen.join(", ")))/> }
             });
             Some(view! {
                 <ul class="rechnung">
-                    <li>{format!("Gerechnet wurde nur der Teil des Modells, von dem die Antwort abhängt: {} Größen, {} Blöcke.", x.groessen, x.bloecke)}</li>
-                    <li>{format!("Gelöst in {} Newton-Schritten.", x.schritte)}</li>
-                    {(!start.is_empty()).then(|| view! { <li>{format!("Startwerte der Teilprobleme: {}.", start.join(", "))}</li> })}
-                    {a.start.as_ref().map(|p| view! { <li>{format!("Startpunkt: {p}.")}</li> })}
+                    <li>{t!(format!("Gerechnet wurde nur der Teil des Modells, von dem die Antwort abhängt: {} Größen, {} Blöcke.", x.groessen, x.bloecke), format!("Only the part of the model the answer depends on was computed: {} quantities, {} blocks.", x.groessen, x.bloecke))}</li>
+                    <li>{t!(format!("Gelöst in {} Newton-Schritten.", x.schritte), format!("Solved in {} Newton steps.", x.schritte))}</li>
+                    {(!start.is_empty()).then(|| view! { <li>{t!(format!("Startwerte der Teilprobleme: {}.", start.join(", ")), format!("Start values of the sub-problems: {}.", start.join(", ")))}</li> })}
+                    {a.start.as_ref().map(|p| view! { <li>{t!(format!("Startpunkt: {p}."), format!("Start point: {p}."))}</li> })}
                 </ul>
                 {ungenutzt}
                 {ueberzaehlig_abschnitt(&a)}

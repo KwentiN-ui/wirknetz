@@ -79,7 +79,7 @@ impl Bestand {
                 .into_iter()
                 .map(|x| {
                     let info = match (&x.beschreibung, &x.einheit, &x.baustein) {
-                        (_, _, Some(b)) => format!("Baustein {b}"),
+                        (_, _, Some(b)) => t!(format!("Baustein {b}"), format!("component {b}")),
                         (Some(b), Some(e), None) if !b.is_empty() => format!("{b} [{e}]"),
                         (_, Some(e), None) => format!("[{e}]"),
                         (Some(b), None, None) => b.clone(),
@@ -110,14 +110,24 @@ impl Bestand {
             spalte: ort.spalte,
         }) {
             Auskunft::Nichts | Auskunft::Konstante { .. } => None,
-            Auskunft::Schluesselwort { wort, .. } => Some(format!("Schlüsselwort {wort}")),
-            Auskunft::Funktion { name, .. } => Some(format!("Funktion {name}")),
+            Auskunft::Schluesselwort { wort, .. } => Some(t!(
+                format!("Schlüsselwort {wort}"),
+                format!("keyword {wort}")
+            )),
+            Auskunft::Funktion { name, .. } => {
+                Some(t!(format!("Funktion {name}"), format!("function {name}")))
+            }
             Auskunft::Name(n) => {
                 let hier = n
                     .festlegung
                     .filter(|s| s.datei == wirknetz_kern::textstelle::Datei::HAUPT);
                 let wo = hier
-                    .map(|s| format!(" · festgelegt in Zeile {}", s.zeile))
+                    .map(|s| {
+                        t!(
+                            format!(" · festgelegt in Zeile {}", s.zeile),
+                            format!(" · defined in line {}", s.zeile)
+                        )
+                    })
                     .unwrap_or_default();
                 // Ein Block wird nicht benutzt, er legt fest: seine Formel sagt mehr.
                 let formel = matches!(n.bedeutung, Bedeutung::Block { .. })
@@ -125,44 +135,11 @@ impl Bestand {
                     .flatten();
                 let benutzt = match (&formel, n.verwendungen.len()) {
                     (Some(f), _) => format!(": {f}"),
-                    (None, 0) => " · nirgends benutzt".to_owned(),
-                    (None, 1) => " · 1× benutzt".to_owned(),
-                    (None, k) => format!(" · {k}× benutzt"),
+                    (None, 0) => t!(" · nirgends benutzt", " · used nowhere").to_owned(),
+                    (None, 1) => t!(" · 1× benutzt", " · used 1×").to_owned(),
+                    (None, k) => t!(format!(" · {k}× benutzt"), format!(" · used {k}×")),
                 };
-                let was = match &n.bedeutung {
-                    Bedeutung::Groesse(Some(g)) => {
-                        let art = match g.art() {
-                            Some(Art::Waehlbar) => ", wählbar",
-                            Some(Art::Abzudecken) => ", abzudecken",
-                            Some(Art::Unsicher) => ", unsicher",
-                            None => "",
-                        };
-                        let b = g.beschreibung().unwrap_or("");
-                        if b.is_empty() {
-                            format!("Größe {} [{}]{art}", n.name, g.einheit())
-                        } else {
-                            format!("{b}: Größe {} [{}]{art}", n.name, g.einheit())
-                        }
-                    }
-                    Bedeutung::Groesse(None) => format!("Größe {}", n.name),
-                    Bedeutung::Auswahl { werte } => {
-                        format!("Auswahl {}: {}", n.name, werte.join(", "))
-                    }
-                    Bedeutung::Katalog { zeilen } => {
-                        format!("Katalog {} mit {} Zeilen", n.name, zeilen.len())
-                    }
-                    Bedeutung::Wert { auswahl } => format!("Wert von {auswahl}"),
-                    Bedeutung::Block { nachweis: true } => format!("Nachweis {}", n.name),
-                    Bedeutung::Block { nachweis: false } => format!("Block {}", n.name),
-                    Bedeutung::Teil { baustein } => {
-                        format!("Teil {} aus Baustein {baustein}", n.name)
-                    }
-                    Bedeutung::Baustein => format!("Baustein {}", n.name),
-                    Bedeutung::Punkt => format!("Punkt {}", n.name),
-                    Bedeutung::Frage => format!("Frage {}", n.name),
-                    Bedeutung::Datenreihe => format!("Datenreihe {}", n.name),
-                    Bedeutung::Datei => format!("Datei {}", n.name),
-                };
+                let was = bedeutung_text(&n.name, &n.bedeutung);
                 if formel.is_some() {
                     Some(format!("{was}{benutzt}{wo}"))
                 } else {
@@ -248,9 +225,15 @@ impl Bestand {
                     zeile: f.stelle.zeile,
                     spalte: f.stelle.spalte,
                     laenge: f.stelle.laenge,
-                    titel: format!(
-                        "Einheiten in der ganzen Datei ergänzen ({} Stellen)",
-                        ohne_einheit.len()
+                    titel: t!(
+                        format!(
+                            "Einheiten in der ganzen Datei ergänzen ({} Stellen)",
+                            ohne_einheit.len()
+                        ),
+                        format!(
+                            "Add units in the whole file ({} places)",
+                            ohne_einheit.len()
+                        )
                     ),
                     text: ergebnis.clone(),
                 });
@@ -278,20 +261,20 @@ impl Bestand {
 
 fn vorschlagsart(art: Vorschlagsart) -> &'static str {
     match art {
-        Vorschlagsart::Zeilenanfang | Vorschlagsart::Wort => "Schlüsselwort",
-        Vorschlagsart::Groesse => "Größe",
-        Vorschlagsart::Auswahl => "Auswahl",
-        Vorschlagsart::Katalog => "Katalog",
-        Vorschlagsart::Teil => "Teil",
-        Vorschlagsart::Block => "Block",
-        Vorschlagsart::Baustein => "Baustein",
-        Vorschlagsart::Wert => "Wert",
-        Vorschlagsart::Funktion => "Funktion",
-        Vorschlagsart::Konstante => "Konstante",
-        Vorschlagsart::Datei => "Datei",
-        Vorschlagsart::Einheit => "Einheit",
-        Vorschlagsart::Datenreihe => "Datenreihe",
-        Vorschlagsart::Punkt => "Punkt",
+        Vorschlagsart::Zeilenanfang | Vorschlagsart::Wort => t!("Schlüsselwort", "keyword"),
+        Vorschlagsart::Groesse => t!("Größe", "quantity"),
+        Vorschlagsart::Auswahl => t!("Auswahl", "choice"),
+        Vorschlagsart::Katalog => t!("Katalog", "catalog"),
+        Vorschlagsart::Teil => t!("Teil", "part"),
+        Vorschlagsart::Block => t!("Block", "block"),
+        Vorschlagsart::Baustein => t!("Baustein", "component"),
+        Vorschlagsart::Wert => t!("Wert", "value"),
+        Vorschlagsart::Funktion => t!("Funktion", "function"),
+        Vorschlagsart::Konstante => t!("Konstante", "constant"),
+        Vorschlagsart::Datei => t!("Datei", "file"),
+        Vorschlagsart::Einheit => t!("Einheit", "unit"),
+        Vorschlagsart::Datenreihe => t!("Datenreihe", "data series"),
+        Vorschlagsart::Punkt => t!("Punkt", "point"),
     }
 }
 
@@ -310,9 +293,12 @@ fn anwenden(
             // Gleich alle Zahlen der Zeile: wer ein Komma schreibt, schreibt meist mehrere.
             let (anzahl, ergebnis) = dezimalpunkte(text, stelle.zeile)?;
             let titel = if anzahl == 1 {
-                "Dezimalpunkt statt Komma".to_owned()
+                t!("Dezimalpunkt statt Komma", "Decimal point instead of comma").to_owned()
             } else {
-                format!("Dezimalpunkt statt Komma ({anzahl}× in der Zeile)")
+                t!(
+                    format!("Dezimalpunkt statt Komma ({anzahl}× in der Zeile)"),
+                    format!("Decimal point instead of comma ({anzahl}× in the line)")
+                )
             };
             Some((titel, ergebnis))
         }
@@ -327,10 +313,21 @@ fn anwenden(
                 Ersetzungsart::AehnlicherName
                 | Ersetzungsart::Zeilenanfang
                 | Ersetzungsart::Datei
-                | Ersetzungsart::Dezimalpunkt => format!("„{alt}“ durch „{neu}“ ersetzen"),
-                Ersetzungsart::EndeErgaenzen => "Zeile „ende“ ergänzen".to_owned(),
-                Ersetzungsart::Anfuehrungszeichen => format!("„{alt}“ in Anführungszeichen setzen"),
-                Ersetzungsart::Einheit => format!("Einheit ergänzen: „{neu}“"),
+                | Ersetzungsart::Dezimalpunkt => t!(
+                    format!("„{alt}“ durch „{neu}“ ersetzen"),
+                    format!("Replace “{alt}” with “{neu}”")
+                ),
+                Ersetzungsart::EndeErgaenzen => {
+                    t!("Zeile „ende“ ergänzen", "Add line “end”").to_owned()
+                }
+                Ersetzungsart::Anfuehrungszeichen => t!(
+                    format!("„{alt}“ in Anführungszeichen setzen"),
+                    format!("Put “{alt}” in quotes")
+                ),
+                Ersetzungsart::Einheit => t!(
+                    format!("Einheit ergänzen: „{neu}“"),
+                    format!("Add unit: “{neu}”")
+                ),
             };
             let mut ergebnis = String::with_capacity(text.len() + neu.len());
             ergebnis.push_str(text.get(..von)?);
@@ -358,9 +355,15 @@ fn anwenden(
             let n = stellen.len();
             let titel = match art {
                 Ersetzungsart::Anfuehrungszeichen => {
-                    format!("„{alt}“ in Anführungszeichen setzen ({n}× in der Datei)")
+                    t!(
+                        format!("„{alt}“ in Anführungszeichen setzen ({n}× in der Datei)"),
+                        format!("Put “{alt}” in quotes ({n}× in the file)")
+                    )
                 }
-                _ => format!("„{alt}“ durch „{neu}“ ersetzen ({n}× in der Datei)"),
+                _ => t!(
+                    format!("„{alt}“ durch „{neu}“ ersetzen ({n}× in der Datei)"),
+                    format!("Replace “{alt}” with “{neu}” ({n}× in the file)")
+                ),
             };
             Some((titel, ergebnis))
         }
@@ -373,7 +376,13 @@ fn anwenden(
                 .nth(1)
                 .unwrap_or_default()
                 .to_owned();
-            Some((format!("Größe {name} anlegen"), q.schreibe()))
+            Some((
+                t!(
+                    format!("Größe {name} anlegen"),
+                    format!("Create quantity {name}")
+                ),
+                q.schreibe(),
+            ))
         }
     }
 }
@@ -522,5 +531,71 @@ mod tests {
         };
         let (von, bis) = bytes(text, s).unwrap_or_default();
         assert_eq!(text.get(von..bis), Some("x"));
+    }
+}
+
+/// Was ein Name im Text bedeutet, als kurzer Satzanfang.
+fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> String {
+    let n = name;
+    match bedeutung {
+        Bedeutung::Groesse(Some(g)) => {
+            let art = match g.art() {
+                Some(Art::Waehlbar) => t!(", wählbar", ", design"),
+                Some(Art::Abzudecken) => t!(", abzudecken", ", demand"),
+                Some(Art::Unsicher) => t!(", unsicher", ", uncertain"),
+                None => "",
+            };
+            let b = g.beschreibung().unwrap_or("");
+            if b.is_empty() {
+                t!(
+                    format!("Größe {} [{}]{art}", n, g.einheit()),
+                    format!("quantity {} [{}]{art}", n, g.einheit())
+                )
+            } else {
+                t!(
+                    format!("{b}: Größe {} [{}]{art}", n, g.einheit()),
+                    format!("{b}: quantity {} [{}]{art}", n, g.einheit())
+                )
+            }
+        }
+        Bedeutung::Groesse(None) => {
+            t!(format!("Größe {}", n), format!("quantity {}", n))
+        }
+        Bedeutung::Auswahl { werte } => {
+            t!(
+                format!("Auswahl {}: {}", n, werte.join(", ")),
+                format!("choice {}: {}", n, werte.join(", "))
+            )
+        }
+        Bedeutung::Katalog { zeilen } => {
+            t!(
+                format!("Katalog {} mit {} Zeilen", n, zeilen.len()),
+                format!("catalog {} with {} rows", n, zeilen.len())
+            )
+        }
+        Bedeutung::Wert { auswahl } => {
+            t!(format!("Wert von {auswahl}"), format!("value of {auswahl}"))
+        }
+        Bedeutung::Block { nachweis: true } => {
+            t!(format!("Nachweis {}", n), format!("check {}", n))
+        }
+        Bedeutung::Block { nachweis: false } => {
+            t!(format!("Block {}", n), format!("block {}", n))
+        }
+        Bedeutung::Teil { baustein } => {
+            t!(
+                format!("Teil {} aus Baustein {baustein}", n),
+                format!("part {} from component {baustein}", n)
+            )
+        }
+        Bedeutung::Baustein => t!(format!("Baustein {}", n), format!("component {}", n)),
+        Bedeutung::Punkt => {
+            t!(format!("Punkt {}", n), format!("point {}", n))
+        }
+        Bedeutung::Frage => {
+            t!(format!("Frage {}", n), format!("question {}", n))
+        }
+        Bedeutung::Datenreihe => t!(format!("Datenreihe {}", n), format!("data series {}", n)),
+        Bedeutung::Datei => t!(format!("Datei {}", n), format!("file {}", n)),
     }
 }

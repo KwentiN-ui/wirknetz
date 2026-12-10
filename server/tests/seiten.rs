@@ -34,9 +34,16 @@ async fn anwendung(bestand: Bestand) -> axum::Router {
 }
 
 async fn hole(app: axum::Router, adresse: &str) -> (StatusCode, String) {
+    hole_mit(app, Request::get(adresse)).await
+}
+
+async fn hole_mit(
+    app: axum::Router,
+    anfrage: axum::http::request::Builder,
+) -> (StatusCode, String) {
     let _rendern = BAU.read().await;
     let antwort = app
-        .oneshot(Request::get(adresse).body(Body::empty()).unwrap())
+        .oneshot(anfrage.body(Body::empty()).unwrap())
         .await
         .unwrap();
     let status = antwort.status();
@@ -112,6 +119,42 @@ async fn modellliste_und_arbeitsseite() {
     assert_eq!(status, StatusCode::OK);
     assert!(klar(&text).contains("eps 0,001005"), "Wert von eps fehlt");
     assert!(text.contains("Spannungsnachweis"));
+}
+
+/// Die Sprache kommt aus dem Cookie, sonst aus der Browsersprache, sonst Deutsch; sie gilt
+/// für Seite, Zahlen und Meldungen des Dienstes.
+#[tokio::test]
+async fn seite_in_der_gewaehlten_sprache() {
+    let app = anwendung(modelle()).await;
+    let (_, text) = hole(app.clone(), FRAGE_A).await;
+    assert!(text.contains("<html lang=\"de\""));
+    assert!(klar(&text).contains("eps 0,001005"));
+
+    let englisch = Request::get(FRAGE_A).header("accept-language", "en-US,en;q=0.9");
+    let (status, text) = hole_mit(app.clone(), englisch).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(text.contains("<html lang=\"en\""));
+    assert!(
+        klar(&text).contains("eps 0.001005"),
+        "Dezimalpunkt im Englischen"
+    );
+
+    let cookie = Request::get(FRAGE_A)
+        .header("accept-language", "en")
+        .header("cookie", "a=b; wirknetz_sprache=de");
+    let (_, text) = hole_mit(app.clone(), cookie).await;
+    assert!(
+        text.contains("<html lang=\"de\""),
+        "Cookie vor Browsersprache"
+    );
+
+    let fehlt = Request::get("/modell/gibt_es_nicht").header("cookie", "wirknetz_sprache=en");
+    let (status, text) = hole_mit(app, fehlt).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(
+        !klar(&text).contains("Modell"),
+        "Meldung des Dienstes auf Englisch: {text}"
+    );
 }
 
 /// Zweite Stufe des Getriebes aus Teilen: erste Stufe aus `AP2_Stufe1`, gesucht `s2.sigH1`.

@@ -31,8 +31,13 @@ pub fn in_einheit(text: &str, ziel: &str) -> Umgerechnet {
     };
     let ziel_text = if ziel.trim().is_empty() { "1" } else { ziel };
     let Ok(nach) = einheit::lies(ziel_text) else {
-        return Umgerechnet::Fehler(format!(
-            "die Einheit der Größe ({ziel}) ist nicht lesbar; bitte die Zahl ohne Einheit eingeben"
+        return Umgerechnet::Fehler(t!(
+            format!(
+                "die Einheit der Größe ({ziel}) ist nicht lesbar; bitte die Zahl ohne Einheit eingeben"
+            ),
+            format!(
+                "the unit of the quantity ({ziel}) is unreadable; please enter the number without a unit"
+            )
         ));
     };
     match von.nach(&nach) {
@@ -55,7 +60,7 @@ fn passt_nicht(einheit: &str, von: &Einheit, ziel: &str, nach: &Einheit) -> Stri
     let dim = |e: &Einheit, text: &str| {
         let d = e.dimension();
         let name = if d.ist_eins() {
-            "dimensionslos".to_owned()
+            t!("dimensionslos", "dimensionless").to_owned()
         } else {
             d.name().map_or_else(|| d.to_string(), str::to_owned)
         };
@@ -65,10 +70,17 @@ fn passt_nicht(einheit: &str, von: &Einheit, ziel: &str, nach: &Einheit) -> Stri
             format!(" ({name})")
         }
     };
-    format!(
-        "{einheit}{} lässt sich nicht in {ziel}{} umrechnen; die Größe ist in {ziel}",
-        dim(von, einheit),
-        dim(nach, ziel)
+    t!(
+        format!(
+            "{einheit}{} lässt sich nicht in {ziel}{} umrechnen; die Größe ist in {ziel}",
+            dim(von, einheit),
+            dim(nach, ziel)
+        ),
+        format!(
+            "{einheit}{} cannot be converted to {ziel}{}; the quantity is in {ziel}",
+            dim(von, einheit),
+            dim(nach, ziel)
+        )
     )
 }
 

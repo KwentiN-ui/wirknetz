@@ -53,7 +53,10 @@ impl Bestand {
                 bloecke: Liste::aus(std::iter::empty()),
             },
             fehlt: Vec::new(),
-            text: format!("{} ist keine gesuchte Größe der Frage", anfrage.ziel),
+            text: t!(
+                format!("{} ist keine gesuchte Größe der Frage", anfrage.ziel),
+                format!("{} is not a sought quantity of the question", anfrage.ziel)
+            ),
         };
         let weg = gang.fuer(ziel).ok_or_else(keine)?;
         let eingesetzt = gang.eingesetzt(ziel).ok_or_else(keine)?;
@@ -131,7 +134,11 @@ struct Schreiber<'s, 'g> {
 impl Schreiber<'_, '_> {
     fn wert(&self, g: GroesseId) -> Result<f64, FrageFehler> {
         self.loesung.wert(g).ok_or_else(|| FrageFehler::Intern {
-            text: "Größe eines Schritts ohne gelösten Wert".to_owned(),
+            text: t!(
+                "Größe eines Schritts ohne gelösten Wert",
+                "quantity of a step without a solved value"
+            )
+            .to_owned(),
         })
     }
 
@@ -201,7 +208,7 @@ impl Schreiber<'_, '_> {
                     .kennlinie_von(w.block)
                     .and_then(|k| k.enden(w.segment))
                     .ok_or_else(|| FrageFehler::Intern {
-                        text: "Segment ohne Kennlinie".to_owned(),
+                        text: t!("Segment ohne Kennlinie", "segment without a curve").to_owned(),
                     })?;
                 Ok(Segmentwahl {
                     block: self.t.b(w.block)?,
@@ -288,7 +295,11 @@ impl Schreiber<'_, '_> {
 
 fn fehlende_marke() -> FrageFehler {
     FrageFehler::Intern {
-        text: "Formel ohne lesbare Marke einer Größe".to_owned(),
+        text: t!(
+            "Formel ohne lesbare Marke einer Größe",
+            "formula without a readable quantity mark"
+        )
+        .to_owned(),
     }
 }
 

@@ -85,11 +85,17 @@ fn adresse(
 
 fn fehlerzahl(e: &DateiEintrag) -> Option<String> {
     match (&e.art, e.eigene_fehler, e.folgefehler) {
-        (Dateiart::Unlesbar { .. }, _, _) => Some("unlesbar".to_owned()),
+        (Dateiart::Unlesbar { .. }, _, _) => Some(t!("unlesbar", "unreadable").to_owned()),
         (_, 0, 0) => None,
-        (_, eigen, 0) => Some(format!("{eigen} Fehler")),
-        (_, 0, folge) => Some(format!("{folge} Folgefehler")),
-        (_, eigen, folge) => Some(format!("{eigen} Fehler, {folge} Folgefehler")),
+        (_, eigen, 0) => Some(t!(format!("{eigen} Fehler"), format!("{eigen} errors"))),
+        (_, 0, folge) => Some(t!(
+            format!("{folge} Folgefehler"),
+            format!("{folge} follow-on errors")
+        )),
+        (_, eigen, folge) => Some(t!(
+            format!("{eigen} Fehler, {folge} Folgefehler"),
+            format!("{eigen} errors, {folge} follow-on errors")
+        )),
     }
 }
 
@@ -104,7 +110,7 @@ pub fn Baum(datei: Memo<DateiPfad>) -> impl IntoView {
     );
     view! {
         <NeueDatei/>
-        <Transition fallback=|| view! { <p class="rest">"Lade …"</p> }>
+        <Transition fallback=|| view! { <p class="rest">{t!("Lade …", "Loading …")}</p> }>
             {move || Suspend::new(async move {
                 match liste.await {
                     Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
@@ -158,9 +164,9 @@ fn Dateiknoten(eintrag: DateiEintrag, offen: Memo<DateiPfad>) -> impl IntoView {
         }
     };
     let art = match eintrag.art {
-        Dateiart::Modell => "Modell",
-        Dateiart::Bibliothek => "Bibliothek",
-        Dateiart::Unlesbar { .. } => "unlesbar",
+        Dateiart::Modell => t!("Modell", "Model"),
+        Dateiart::Bibliothek => t!("Bibliothek", "Library"),
+        Dateiart::Unlesbar { .. } => t!("unlesbar", "unreadable"),
     };
     let href = {
         let pfad = pfad.clone();
@@ -174,7 +180,9 @@ fn Dateiknoten(eintrag: DateiEintrag, offen: Memo<DateiPfad>) -> impl IntoView {
         let pfad = pfad.clone();
         move || {
             kinder.get().map(|k| match k {
-                Kinder::Laedt => view! { <p class="rest">"Lade …"</p> }.into_any(),
+                Kinder::Laedt => {
+                    view! { <p class="rest">{t!("Lade …", "Loading …")}</p> }.into_any()
+                }
                 Kinder::Fehler(f) => view! { <p class="rest">{f}</p> }.into_any(),
                 Kinder::Da(u) => view! { <Inhalt datei=pfad.clone() uebersicht=u/> }.into_any(),
             })
@@ -184,7 +192,7 @@ fn Dateiknoten(eintrag: DateiEintrag, offen: Memo<DateiPfad>) -> impl IntoView {
         <li class="baum-datei" role="treeitem" data-datei=pfad.to_string() class:offen=ist_offen>
             <span class="baum-zeile">
                 {lesbar.then(|| view! {
-                    <button type="button" class="aufklappen" aria-label="aufklappen" on:click=umschalten>
+                    <button type="button" class=t!("aufklappen", "expand") aria-label=t!("aufklappen", "expand") on:click=umschalten>
                         {move || if kinder.get().is_some() { "▾" } else { "▸" }}
                     </button>
                 })}
@@ -226,14 +234,14 @@ fn Bausteinknoten(datei: DateiPfad, baustein: BausteinEintrag) -> impl IntoView 
         move || abfrage.with(|q| adresse(&hin, &datei, &[("ebene", name.als_str())], q))
     };
     let verwendungen = match baustein.verwendungen {
-        0 => "keine Verwendung".to_owned(),
-        1 => "1 Verwendung".to_owned(),
-        n => format!("{n} Verwendungen"),
+        0 => t!("keine Verwendung", "no use").to_owned(),
+        1 => t!("1 Verwendung", "1 use").to_owned(),
+        n => t!(format!("{n} Verwendungen"), format!("{n} uses")),
     };
     view! {
         <li class="baum-baustein" role="treeitem" data-baustein=baustein.name.to_string()>
             <span class="baum-zeile">
-                <span class="art">"Baustein "</span>
+                <span class="art">{t!("Baustein ", "Component ")}</span>
                 <a href=href>{baustein.name.to_string()}</a>
                 <span class="rest">{format!(" · {verwendungen}")}</span>
             </span>
@@ -284,7 +292,7 @@ fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
         let datei = datei.clone();
         move || {
             kinder.get().map(|k| match k {
-                Kinder::Laedt => view! { <p class="rest">"Lade …"</p> }.into_any(),
+                Kinder::Laedt => view! { <p class="rest">{t!("Lade …", "Loading …")}</p> }.into_any(),
                 Kinder::Fehler(f) => view! { <p class="rest">{f}</p> }.into_any(),
                 Kinder::Da(u) => view! {
                     <ul role="group">
@@ -299,7 +307,7 @@ fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
         <li class="baum-teil" role="treeitem" data-teil=teil.pfad.to_string()>
             <span class="baum-zeile">
                 {(teil.kinder > 0).then(|| view! {
-                    <button type="button" class="aufklappen" aria-label="aufklappen" on:click=umschalten>
+                    <button type="button" class=t!("aufklappen", "expand") aria-label=t!("aufklappen", "expand") on:click=umschalten>
                         {move || if kinder.get().is_some() { "▾" } else { "▸" }}
                     </button>
                 })}
@@ -314,13 +322,14 @@ fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
 /// "Neue Datei": Name eingeben, anlegen, im Code öffnen.
 #[component]
 pub(crate) fn NeueDatei(
-    /// Aufschrift des Knopfs.
-    #[prop(default = "Neue Datei")]
-    knopf: &'static str,
+    /// Aufschrift des Knopfs; ohne „Neue Datei“.
+    #[prop(optional)]
+    knopf: Option<&'static str>,
     /// Vorschlag im Namensfeld.
     #[prop(default = "ordner/name.wn")]
     platzhalter: &'static str,
 ) -> impl IntoView {
+    let knopf = knopf.unwrap_or_else(|| t!("Neue Datei", "New file"));
     let offen = RwSignal::new(false);
     let feld = NodeRef::<leptos::html::Input>::new();
     // Nach dem Aufklappen gleich tippen können.
@@ -396,7 +405,7 @@ pub(crate) fn NeueDatei(
                         }
                     }
                 />
-                <button type="button" class="anlegen" on:click=anlegen_klick.clone()>"anlegen"</button>
+                <button type="button" class=t!("anlegen", "create") on:click=anlegen_klick.clone()>{t!("anlegen", "create")}</button>
             </Show>
             {move || fehler.get().map(|f| view! { <Meldung art=MeldungArt::Fehler text=f/> })}
         </div>

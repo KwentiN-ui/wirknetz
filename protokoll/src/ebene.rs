@@ -754,12 +754,24 @@ pub enum EbenenFehler {
 impl std::fmt::Display for EbenenFehler {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnbekannteDatei { datei } => write!(f, "Die Datei {datei} gibt es nicht"),
+            Self::UnbekannteDatei { datei } => schreibe!(
+                f,
+                "Die Datei {datei} gibt es nicht",
+                "The file {datei} does not exist"
+            ),
             Self::KeinGuterStand { datei } => {
-                write!(f, "Die Datei {datei} wurde noch nie ohne Fehler gelesen")
+                schreibe!(
+                    f,
+                    "Die Datei {datei} wurde noch nie ohne Fehler gelesen",
+                    "The file {datei} has never been read without errors"
+                )
             }
             Self::UnbekannterBaustein { baustein } => {
-                write!(f, "Die Datei sieht keinen Baustein {baustein}")
+                schreibe!(
+                    f,
+                    "Die Datei sieht keinen Baustein {baustein}",
+                    "The file sees no component {baustein}"
+                )
             }
         }
     }

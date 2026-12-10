@@ -549,7 +549,7 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
             erster: Box::new(fehler(*erster)),
         },
         K::KeinLastfall => BestesFehler::Intern {
-            text: "keine Lastfälle".to_owned(),
+            text: t!("keine Lastfälle", "no load cases").to_owned(),
         },
         K::LastfallBelegtFreie { lastfall, name } => BestesFehler::LastfallBelegtFreie {
             lastfall,
@@ -564,7 +564,11 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
             fehler: Box::new(rechen_fehler(&fehler)),
         },
         K::Intern => BestesFehler::Intern {
-            text: "Annahme der Suche verletzt".to_owned(),
+            text: t!(
+                "Annahme der Suche verletzt",
+                "assumption of the search violated"
+            )
+            .to_owned(),
         },
     }
 }

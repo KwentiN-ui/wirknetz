@@ -262,7 +262,7 @@ impl Bestand {
                 },
                 (Dateiart::Modell | Dateiart::Unlesbar { .. }, None) => {
                     ModellZustand::Fehlerhaft(d.erster.clone().unwrap_or(LadeFehler::Datei {
-                        text: "kein Modell gelesen".to_owned(),
+                        text: t!("kein Modell gelesen", "no model read").to_owned(),
                     }))
                 }
             };
@@ -341,13 +341,19 @@ impl Bestand {
                 modell: name.clone(),
                 text: match f {
                     Some(LadeFehler::Datei { text }) => text.clone(),
-                    Some(LadeFehler::Lesen { zeile, text }) => format!("Zeile {zeile}: {text}"),
+                    Some(LadeFehler::Lesen { zeile, text }) => t!(
+                        format!("Zeile {zeile}: {text}"),
+                        format!("Line {zeile}: {text}")
+                    ),
                     Some(LadeFehler::StaerkeMitVorzeichen {
                         zeile,
                         block,
                         groesse,
-                    }) => format!("Zeile {zeile}: {}", staerke_mit_vorzeichen(block, groesse)),
-                    None => "kein Modell gelesen".to_owned(),
+                    }) => t!(
+                        format!("Zeile {zeile}: {}", staerke_mit_vorzeichen(block, groesse)),
+                        format!("Line {zeile}: {}", staerke_mit_vorzeichen(block, groesse))
+                    ),
+                    None => t!("kein Modell gelesen", "no model read").to_owned(),
                 },
             }),
         }
@@ -614,7 +620,12 @@ pub(crate) fn lade_fehler(fehler: &wirknetz_kern::LeseFehler) -> LadeFehler {
 
 /// Satz zu einer Stärke mit einer Größe mit Vorzeichen.
 pub(crate) fn staerke_mit_vorzeichen(block: &BlockName, groesse: &GroesseName) -> String {
-    format!(
-        "Der Stärke-Block {block} enthält {groesse}, eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur positive Größen"
+    t!(
+        format!(
+            "Der Stärke-Block {block} enthält {groesse}, eine Größe mit Vorzeichen; ein Potenzgesetz verbindet nur positive Größen"
+        ),
+        format!(
+            "The scaling block {block} contains {groesse}, a signed quantity; a power law connects only positive quantities"
+        )
     )
 }

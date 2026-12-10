@@ -66,9 +66,18 @@ pub(crate) fn gerastet(menge: &Wertemenge, x: f64) -> f64 {
 pub(crate) fn nachbarn_text(n: &Nachbarn) -> Option<String> {
     match (n.darunter, n.darueber) {
         (Some(a), Some(b)) if a.total_cmp(&b).is_eq() => None,
-        (Some(a), Some(b)) => Some(format!("zwischen {} und {}", knapp(a), knapp(b))),
-        (Some(a), None) => Some(format!("über dem größten erlaubten Wert {}", knapp(a))),
-        (None, Some(b)) => Some(format!("unter dem kleinsten erlaubten Wert {}", knapp(b))),
+        (Some(a), Some(b)) => Some(t!(
+            format!("zwischen {} und {}", knapp(a), knapp(b)),
+            format!("between {} and {}", knapp(a), knapp(b))
+        )),
+        (Some(a), None) => Some(t!(
+            format!("über dem größten erlaubten Wert {}", knapp(a)),
+            format!("above the largest allowed value {}", knapp(a))
+        )),
+        (None, Some(b)) => Some(t!(
+            format!("unter dem kleinsten erlaubten Wert {}", knapp(b)),
+            format!("below the smallest allowed value {}", knapp(b))
+        )),
         (None, None) => None,
     }
 }
@@ -118,7 +127,7 @@ pub(crate) fn WahlZeilen(
                 Some(view! { <span class="rest katalog-werte">{text}</span> })
             };
             let rest = a.zeilen.weggelassen();
-            let art = if a.katalog.is_some() { "Katalog" } else { "Auswahl" };
+            let art = if a.katalog.is_some() { t!("Katalog", "Catalog") } else { t!("Auswahl", "Choice") };
             // Eine Zeile, die es nicht gibt (etwa aus einer getippten Adresse): die
             // vorhandenen Zeilen als Knöpfe, wie die nächsten Werte einer Menge.
             let vorhanden = StoredValue::new(a.zeilen.eintraege().to_vec());
@@ -155,7 +164,7 @@ pub(crate) fn WahlZeilen(
                         })
                         .collect_view();
                     Some(view! {
-                        <p class="naechste">{format!("Die Zeile „{z}“ gibt es in {name} nicht. Vorhanden: ")} {knoepfe}</p>
+                        <p class="naechste">{t!(format!("Die Zeile „{z}“ gibt es in {name} nicht. Vorhanden: "), format!("There is no row “{z}” in {name}. Available: "))} {knoepfe}</p>
                     })
                 }
             };
@@ -164,16 +173,16 @@ pub(crate) fn WahlZeilen(
                     <label>
                         <span class="name" title=art>{name.to_string()}</span> ": "
                         <select
-                            aria-label=format!("Wahl von {name}")
+                            aria-label=t!(format!("Wahl von {name}"), format!("Pick of {name}"))
                             prop:value=move || gewaehlt.get().map(|z| z.to_string()).unwrap_or_default()
                             on:change:target=move |ev| wechsel(ev.target().value())
                         >
-                            <option value="" disabled=true selected=move || gewaehlt.with(Option::is_none)>"– wählen –"</option>
+                            <option value="" disabled=true selected=move || gewaehlt.with(Option::is_none)>{t!("– wählen –", "– pick –")}</option>
                             {optionen}
                         </select>
                     </label>
                     " " {werte}
-                    {(rest > 0).then(|| view! { <span class="rest">{format!(" ({rest} weitere Zeilen nicht im Feld)")}</span> })}
+                    {(rest > 0).then(|| view! { <span class="rest">{t!(format!(" ({rest} weitere Zeilen nicht im Feld)"), format!(" ({rest} more rows not in the field)"))}</span> })}
                     {unbekannt}
                 </div>
             }
@@ -195,7 +204,7 @@ pub(crate) fn nachbar_abschnitt(antwort: &Antwort) -> Option<AnyView> {
         .collect_view();
     Some(
         view! {
-            <h3>"Was die Nachbarwahl ändert"</h3>
+            <h3>{t!("Was die Nachbarwahl ändert", "What picking a neighbour changes")}</h3>
             {teile}
         }
         .into_any(),
@@ -304,8 +313,11 @@ fn NachbarTeil(quelle: Wirkungsquelle, antwort: Antwort) -> impl IntoView {
         }
     };
     let art = match &quelle {
-        Wirkungsquelle::Groesse(_) => "nächster erlaubter Wert nach unten und oben",
-        Wirkungsquelle::Auswahl(_) => "jede andere Zeile",
+        Wirkungsquelle::Groesse(_) => t!(
+            "nächster erlaubter Wert nach unten und oben",
+            "next allowed value below and above"
+        ),
+        Wirkungsquelle::Auswahl(_) => t!("jede andere Zeile", "every other row"),
     };
     let basis = StoredValue::new(antwort);
     let titel = format!("{name}: {art}");
@@ -316,7 +328,7 @@ fn NachbarTeil(quelle: Wirkungsquelle, antwort: Antwort) -> impl IntoView {
                 let stand = stand?;
                 let name = name.clone();
                 offen.get().then(|| view! {
-                    <Transition fallback=|| view! { <p>"Rechne die Nachbarn …"</p> }>
+                    <Transition fallback=|| view! { <p>{t!("Rechne die Nachbarn …", "Computing the neighbours …")}</p> }>
                         {move || {
                             let name = name.clone();
                             Suspend::new(async move {
@@ -366,11 +378,11 @@ fn nachbar_tabelle(w: &WirkungAntwort, a: &Antwort) -> AnyView {
         view! { <Rest gezeigt=w.zeilen.len() gesamt=w.gesamt/> }
     });
     let leer = w.zeilen.is_empty().then(|| {
-        view! { <p class="rest">"Kein Nachbar: Der Wert liegt am Rand der Menge auf beiden Seiten."</p> }
+        view! { <p class="rest">{t!("Kein Nachbar: Der Wert liegt am Rand der Menge auf beiden Seiten.", "No neighbour: the value lies at the edge of the set on both sides.")}</p> }
     });
     view! {
         <table class="nachbarn">
-            <thead><tr><th>"Nachbar"</th>{kopf_gesucht}{kopf_nachweise}<th></th></tr></thead>
+            <thead><tr><th>{t!("Nachbar", "Neighbour")}</th>{kopf_gesucht}{kopf_nachweise}<th></th></tr></thead>
             <tbody>{zeilen}</tbody>
         </table>
         {rest}
@@ -428,9 +440,15 @@ fn nachbar_zeile(
                 .iter()
                 .map(|x| {
                     let (klasse, text) = match &x.zustand {
-                        Ok(Zustand::Erfuellt) => ("erfuellt", "erfüllt".to_owned()),
-                        Ok(Zustand::Verletzt) => ("verletzt", "verletzt".to_owned()),
-                        Err(t) => ("", format!("nicht bewertbar: {t}")),
+                        Ok(Zustand::Erfuellt) => ("erfuellt", t!("erfüllt", "passes").to_owned()),
+                        Ok(Zustand::Verletzt) => ("verletzt", t!("verletzt", "fails").to_owned()),
+                        Err(t) => (
+                            "",
+                            t!(
+                                format!("nicht bewertbar: {t}"),
+                                format!("not assessable: {t}")
+                            ),
+                        ),
                     };
                     view! { <td class=klasse>{text}</td> }
                 })
@@ -455,7 +473,7 @@ enum Uebernahme {
 }
 
 fn uebernahme_knopf(u: Uebernahme, titel: &str) -> Option<AnyView> {
-    let titel = format!("{titel} übernehmen");
+    let titel = t!(format!("{titel} übernehmen"), format!("apply {titel}"));
     match u {
         Uebernahme::Wert(g, x) => {
             let erkunden = use_context::<Erkunden>()?;
@@ -493,7 +511,10 @@ fn aenderung(alt: f64, neu: f64, mit_vorzeichen: bool) -> String {
 
 /// Grund, warum die Frage am Nachbarn nicht lösbar ist, als Satz.
 fn fehler_satz(f: &FrageFehler) -> String {
-    format!("Dort nicht lösbar: {f}")
+    t!(
+        format!("Dort nicht lösbar: {f}"),
+        format!("Not solvable there: {f}")
+    )
 }
 
 /// Knöpfe zu einem Wert außerhalb der Menge: die zwei nächsten erlaubten Werte.
@@ -519,5 +540,5 @@ pub(crate) fn naechste_werte_knoepfe(f: &FrageFehler) -> Option<AnyView> {
             }
         })
         .collect_view();
-    Some(view! { <p class="naechste">"Nächste erlaubte Werte: " {knoepfe}</p> }.into_any())
+    Some(view! { <p class="naechste">{t!("Nächste erlaubte Werte: ", "Next allowed values: ")} {knoepfe}</p> }.into_any())
 }

@@ -1,0 +1,13 @@
+[package]
+name = "wirknetz-sprache"
+description = "Sprache der Oberfläche und der Meldungen von wirknetz (Deutsch, Englisch); ohne Abhängigkeiten, auch im Browser"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

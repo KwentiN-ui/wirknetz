@@ -121,10 +121,13 @@ impl Bestand {
                 })?;
                 let (von, bis) = crate::frage::spanne(modell, id, a).ok_or_else(|| {
                     rechnen(
-                        format!(
+                        t!(format!(
                             "{} hat weder eine Spanne in der Frage noch einen Bereich im Modell",
                             a.groesse
-                        ),
+                        ), format!(
+                            "{} has neither a span in the question nor a range in the model",
+                            a.groesse
+                        )),
                         &a.groesse,
                     )
                 })?;

@@ -25,14 +25,25 @@ pub(crate) fn kennzeichnung(
         return None;
     }
     let um = bezug.map_or_else(
-        || "Näherung um den Bezug".to_owned(),
-        |p| format!("Näherung um den Punkt {p}"),
+        || {
+            t!(
+                "Näherung um den Bezug",
+                "Approximation around the reference"
+            )
+            .to_owned()
+        },
+        |p| {
+            t!(
+                format!("Näherung um den Punkt {p}"),
+                format!("Approximation around point {p}")
+            )
+        },
     );
     let form = k.form.name();
     Some(
         view! {
             <p class="kennzeichnung">
-                {format!("{um}, über {form}-Blöcke: ")}
+                {t!(format!("{um}, über {form}-Blöcke: "), format!("{um}, via {form} blocks: "))}
                 {block_liste(&k.bloecke, v)}
             </p>
         }
@@ -43,10 +54,12 @@ pub(crate) fn kennzeichnung(
 /// Satz zum Verlauf eines Werts auf Stärke: Die Kurve ist eine Näherung um den Bezug.
 pub(crate) fn naeherung_text(e: &Ergebnis, bezug: Option<&PunktName>) -> Option<String> {
     e.kennzeichnung.ist_naeherung().then(|| {
-        let um = bezug.map_or_else(|| "den Bezug".to_owned(), |p| format!("den Punkt {p}"));
-        format!(
+        let um = bezug.map_or_else(|| t!("den Bezug", "the reference").to_owned(), |p| t!(format!("den Punkt {p}"), format!("point {p}")));
+        t!(format!(
             "Näherung um {um}: Die Kurve folgt dem Potenzgesetz der Stärke-Blöcke und wird mit dem Abstand vom Bezug ungenauer."
-        )
+        ), format!(
+            "Approximation around {um}: the curve follows the power law of the scaling blocks and gets less accurate with distance from the reference."
+        ))
     })
 }
 
@@ -59,8 +72,8 @@ pub(crate) fn nicht_bewertet_satz(n: &NichtBewertet, v: &Verzeichnis) -> String 
         .take(GENANNT)
         .map(|b| {
             let form = match v.block(b.name()).map(|i| i.form) {
-                Some(BlockForm::Waage) => " (Waage)",
-                Some(BlockForm::Abhaengigkeit) => " (Abhängigkeit)",
+                Some(BlockForm::Waage) => t!(" (Waage)", " (balance)"),
+                Some(BlockForm::Abhaengigkeit) => t!(" (Abhängigkeit)", " (dependency)"),
                 _ => "",
             };
             format!("{}{form}", b.name())
@@ -69,10 +82,17 @@ pub(crate) fn nicht_bewertet_satz(n: &NichtBewertet, v: &Verzeichnis) -> String 
     if n.wegen.len() > GENANNT {
         namen.push("…".to_owned());
     }
-    format!(
-        "{}: nicht bewertbar wegen {}.",
-        n.nachweis.name(),
-        namen.join(", ")
+    t!(
+        format!(
+            "{}: nicht bewertbar wegen {}.",
+            n.nachweis.name(),
+            namen.join(", ")
+        ),
+        format!(
+            "{}: not assessable because of {}.",
+            n.nachweis.name(),
+            namen.join(", ")
+        )
     )
 }
 
@@ -99,20 +119,23 @@ pub(crate) fn ohne_zahl(o: &OhneZahl, v: &Verzeichnis) -> AnyView {
     view! {
         <p class="ergebnis ohne-zahl">
             {groessenname(&o.gesucht, v)}
-            ": keine Zahl, weil: "
+            {t!(": keine Zahl, weil: ", ": no number, because: ")}
             {block_liste(&o.wegen, v)}
             {format!(" ({formen})")}
         </p>
         <table class="tendenzen">
-            <thead><tr><th>"über"</th><th>"Richtung"</th><th>"Satz"</th></tr></thead>
+            <thead><tr><th>{t!("über", "over")}</th><th>{t!("Richtung", "Direction")}</th><th>{t!("Satz", "Sentence")}</th></tr></thead>
             <tbody>{zeilen}</tbody>
         </table>
         <crate::teile::Rest gezeigt gesamt/>
         <p class="rest">
-            {format!(
+            {t!(format!(
                 "Waage, Stützen, Rechengang und Verlauf gibt es für {} nicht: Ohne Zahl hat sie keine Ableitung.",
                 o.gesucht
-            )}
+            ), format!(
+                "Balance, supports, calculation and plot are not available for {}: without a number it has no derivative.",
+                o.gesucht
+            ))}
         </p>
     }
     .into_any()
@@ -127,30 +150,40 @@ fn tendenz(
 ) -> (&'static str, AnyView) {
     match t {
         Tendenz::Steigt => (
-            "steigt",
-            format!("Mehr {bekannt} gibt mehr {gesucht}, wie viel sagt erst eine Stärke.")
-                .into_any(),
+            t!("steigt", "rises"),
+            t!(
+                format!("Mehr {bekannt} gibt mehr {gesucht}, wie viel sagt erst eine Stärke."),
+                format!("More {bekannt} gives more {gesucht}; how much, only a scaling tells.")
+            )
+            .into_any(),
         ),
         Tendenz::Faellt => (
-            "fällt",
-            format!("Mehr {bekannt} gibt weniger {gesucht}, wie viel sagt erst eine Stärke.")
-                .into_any(),
+            t!("fällt", "falls"),
+            t!(
+                format!("Mehr {bekannt} gibt weniger {gesucht}, wie viel sagt erst eine Stärke."),
+                format!("More {bekannt} gives less {gesucht}; how much, only a scaling tells.")
+            )
+            .into_any(),
         ),
         Tendenz::KeinEinfluss => (
-            "kein Einfluss",
-            format!("{bekannt} wirkt nicht auf {gesucht}.").into_any(),
+            t!("kein Einfluss", "no influence"),
+            t!(
+                format!("{bekannt} wirkt nicht auf {gesucht}."),
+                format!("{bekannt} does not act on {gesucht}.")
+            )
+            .into_any(),
         ),
         Tendenz::Gegenlaeufig { steigend, fallend } => (
-            "gegenläufig",
+            t!("gegenläufig", "opposing"),
             view! {
-                "steigt über " {block_liste(steigend, v)}
-                "; fällt über " {block_liste(fallend, v)}
+                t!("steigt über ", "rises via ") {block_liste(steigend, v)}
+                {t!("; fällt über ", "; falls via ")} {block_liste(fallend, v)}
             }
             .into_any(),
         ),
         Tendenz::Offen { wegen } => (
-            "offen",
-            view! { "offen wegen " {block_liste(wegen, v)} }.into_any(),
+            t!("offen", "open"),
+            view! { t!("offen wegen ", "open because of ") {block_liste(wegen, v)} }.into_any(),
         ),
     }
 }
@@ -177,8 +210,8 @@ pub(crate) fn heben_abschnitt(antwort: &Antwort) -> Option<AnyView> {
         .collect_view();
     Some(
         view! {
-            <h3>"Was fehlt für Zahlen"</h3>
-            <p class="rest">"Diese Blöcke müssten mindestens eine Stärke sein, damit jede gesuchte Größe eine Zahl bekommt:"</p>
+            <h3>{t!("Was fehlt für Zahlen", "What is missing for numbers")}</h3>
+            <p class="rest">{t!("Diese Blöcke müssten mindestens eine Stärke sein, damit jede gesuchte Größe eine Zahl bekommt:", "These blocks would need to be at least a scaling for every sought quantity to get a number:")}</p>
             <ul class="heben">{zeilen}</ul>
         }
         .into_any(),
@@ -198,12 +231,12 @@ pub(crate) fn blockinhalt(info: &BlockInfo) -> AnyView {
     match info.form {
         BlockForm::Waage => view! {
             <code>{ohne("waage")}</code>
-            <span class="rest">" verschiedene Seiten gleichläufig, dieselbe Seite gegenläufig"</span>
+            <span class="rest">{t!(" verschiedene Seiten gleichläufig, dieselbe Seite gegenläufig", " different sides move together, the same side opposite")}</span>
         }
         .into_any(),
         BlockForm::Staerke => view! { <code>{ohne("staerke").replace(" * ", " · ")}</code> }.into_any(),
         BlockForm::Abhaengigkeit => {
-            view! { "hängen zusammen: " <code>{ohne("abhaengig")}</code> }.into_any()
+            view! { {t!("hängen zusammen: ", "are related: ")} <code>{ohne("abhaengig")}</code> }.into_any()
         }
         BlockForm::Gleichung
         | BlockForm::Ungleichung
@@ -262,7 +295,7 @@ fn block_knopf(b: &Blockkennung, v: &Verzeichnis) -> AnyView {
             class="blockknopf"
             role="button"
             tabindex="0"
-            title="im Blockbild hervorheben"
+            title=t!("im Blockbild hervorheben", "highlight in the block picture")
             on:click=setze.clone()
             on:mouseenter=setze
             on:mouseleave=raus

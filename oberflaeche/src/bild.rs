@@ -75,7 +75,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
             return view! {
                 <Meldung
                     art=MeldungArt::Hinweis
-                    text=format!("Der Ausschnitt hat {knoten} Knoten und {kanten} Kanten, mehr als {grenze}: kein Bild. Zugeklappte Teile zählen als ein Knoten.")
+                    text=t!(format!("Der Ausschnitt hat {knoten} Knoten und {kanten} Kanten, mehr als {grenze}: kein Bild. Zugeklappte Teile zählen als ein Knoten."), format!("The view has {knoten} nodes and {kanten} edges, more than {grenze}: no picture. Collapsed parts count as one node."))
                 />
             }
             .into_any();
@@ -129,14 +129,14 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
         (frei || bindend).then(|| {
             view! {
                 <p class="legende">
-                    "Vorschlag: "
+                    {t!("Vorschlag: ", "Proposal: ")}
                     {frei.then(|| view! {
                         <svg width="26" height="14" class="groesse bekannt variiert"><rect x="1" y="1" width="24" height="12" rx="6"/></svg>
-                        " optimiert (die Suche verändert sie) "
+                        {t!(" optimiert (die Suche verändert sie) ", " optimised (the search changes them) ")}
                     })}
                     {bindend.then(|| view! {
                         <svg width="26" height="14" class="block bindend"><rect x="1" y="1" width="24" height="12"/></svg>
-                        " bindender Nachweis"
+                        {t!(" bindender Nachweis", " binding check")}
                     })}
                 </p>
             }
@@ -153,7 +153,7 @@ pub fn Blockbild(modell: ModellName, bild: protokoll::Blockbild) -> impl IntoVie
                 style=format!("--eigen: {}px; --eigen-b: {}; --eigen-h: {}", lage.breite, lage.breite, lage.hoehe)
                 viewBox=format!("0 0 {} {}", lage.breite, lage.hoehe)
                 role="img"
-                aria-label="Blockbild des Ausschnitts"
+                aria-label=t!("Blockbild des Ausschnitts", "Block picture of the view")
             >
                 {rahmen}
                 {kaesten}
@@ -181,11 +181,11 @@ where
                 class="rahmen-kopf"
                 role="button"
                 tabindex="0"
-                aria-label=format!("Teil {} zuklappen", r.pfad)
+                aria-label=t!(format!("Teil {} zuklappen", r.pfad), format!("Collapse part {}", r.pfad))
                 on:click=move |_| zu()
                 on:keydown=move |ev| if ev.key() == "Enter" { zu_taste() }
             >
-                <title>{format!("Teil {} (Baustein {}): zuklappen", r.pfad, r.baustein)}</title>
+                <title>{t!(format!("Teil {} (Baustein {}): zuklappen", r.pfad, r.baustein), format!("Part {} (component {}): collapse", r.pfad, r.baustein))}</title>
                 <text x=k.x + 8.0 y=k.y + 16.0>{format!("▾ {}: {}", r.name, r.baustein)}</text>
             </g>
         </g>
@@ -214,7 +214,10 @@ pub(crate) fn blockform_breit(
     match form {
         BlockForm::Fallblock => (
             "fall",
-            format!("{titel} (Fallblock)"),
+            t!(
+                format!("{titel} (Fallblock)"),
+                format!("{titel} (case block)")
+            ),
             view! {
                 <polygon points=format!(
                     "{},{} {},{} {},{} {},{} {},{} {},{}",
@@ -226,7 +229,7 @@ pub(crate) fn blockform_breit(
         ),
         BlockForm::Kennlinie => (
             "kennlinie",
-            format!("{titel} (Kennlinie)"),
+            t!(format!("{titel} (Kennlinie)"), format!("{titel} (curve)")),
             view! {
                 <rect x=x - h y=y - 14.0 width=2.0 * h height="28" rx="8"/>
                 <polyline class="knick" points=format!(
@@ -240,7 +243,10 @@ pub(crate) fn blockform_breit(
         // und sind hervorgehoben (Klasse heben).
         BlockForm::Waage => (
             "waage heben",
-            format!("{titel} (Waage, fehlt für Zahlen)"),
+            t!(
+                format!("{titel} (Waage, fehlt für Zahlen)"),
+                format!("{titel} (balance, missing for numbers)")
+            ),
             view! {
                 <rect x=x - h y=y - 14.0 width=2.0 * h height="28" rx="14"/>
                 <line class="teiler" x1=x - h + 6.0 y1=y - 14.0 x2=x - h + 6.0 y2=y + 14.0/>
@@ -250,12 +256,18 @@ pub(crate) fn blockform_breit(
         ),
         BlockForm::Abhaengigkeit => (
             "abhaengig heben",
-            format!("{titel} (Abhängigkeit, fehlt für Zahlen)"),
+            t!(
+                format!("{titel} (Abhängigkeit, fehlt für Zahlen)"),
+                format!("{titel} (dependency, missing for numbers)")
+            ),
             view! { <ellipse cx=x cy=y rx=h + 2.0 ry="16"/> }.into_any(),
         ),
         BlockForm::Staerke => (
             "staerke",
-            format!("{titel} (Stärke, Näherung um den Bezug)"),
+            t!(
+                format!("{titel} (Stärke, Näherung um den Bezug)"),
+                format!("{titel} (scaling, approximation around the reference)")
+            ),
             view! {
                 <rect x=x - h y=y - 14.0 width=2.0 * h height="28"/>
                 <rect class="innen" x=x - h + 4.0 y=y - 10.0 width=2.0 * h - 8.0 height="20"/>
@@ -297,28 +309,28 @@ pub(crate) fn legende(knoten: &[Knoten]) -> Option<impl IntoView + use<>> {
         view! {
             <p class="legende">
                 <svg width="26" height="14" class="block"><rect x="1" y="1" width="24" height="12"/></svg>
-                " Gleichung "
+                {t!(" Gleichung ", " Equation ")}
                 {fall.then(|| view! {
                     <svg width="26" height="14" class="block fall"><polygon points="1,7 5,1 21,1 25,7 21,13 5,13"/></svg>
-                    " Fallblock "
+                    {t!(" Fallblock ", " Case block ")}
                     <svg width="26" height="14" class="block kennlinie"><rect x="1" y="1" width="24" height="12" rx="4"/><polyline class="knick" points="4,10 8,8 12,3"/></svg>
-                    " Kennlinie "
+                    {t!(" Kennlinie ", " Curve ")}
                 })}
                 {frueh.then(|| view! {
                     <svg width="26" height="14" class="block staerke"><rect x="1" y="1" width="24" height="12"/><rect class="innen" x="3" y="3" width="20" height="8"/></svg>
-                    " Stärke "
+                    {t!(" Stärke ", " Scaling ")}
                     <svg width="26" height="14" class="block waage heben"><rect x="1" y="1" width="24" height="12" rx="6"/><line class="teiler" x1="6" y1="1" x2="6" y2="13"/><line class="teiler" x1="20" y1="1" x2="20" y2="13"/></svg>
-                    " Waage "
+                    {t!(" Waage ", " Balance ")}
                     <svg width="26" height="14" class="block abhaengig heben"><ellipse cx="13" cy="7" rx="12" ry="6"/></svg>
-                    " Abhängigkeit (hervorgehoben: fehlt für Zahlen)"
+                    {t!(" Abhängigkeit (hervorgehoben: fehlt für Zahlen)", " Dependency (highlighted: missing for numbers)")}
                 })}
                 {katalog.then(|| view! {
                     <svg width="26" height="14" class="auswahl katalog"><rect x="1" y="1" width="24" height="12" rx="2"/><line x1="1" y1="5" x2="25" y2="5"/><line x1="9" y1="5" x2="9" y2="13"/></svg>
-                    " Katalog (gewählte Zeile hervorgehoben) "
+                    {t!(" Katalog (gewählte Zeile hervorgehoben) ", " Catalog (chosen row highlighted) ")}
                 })}
                 {auswahl.then(|| view! {
                     <svg width="26" height="14" class="auswahl"><polygon points="1,1 20,1 25,7 20,13 1,13"/></svg>
-                    " Auswahl "
+                    {t!(" Auswahl ", " Choice ")}
                 })}
             </p>
         }
@@ -336,11 +348,14 @@ pub(crate) fn auswahl_ansicht(
     katalog: Option<&protokoll::Katalogtabelle>,
     gewaehlt: Option<&protokoll::ZeilenName>,
 ) -> AnyView {
-    let wahl = gewaehlt.map_or_else(|| "keine Wahl".to_owned(), ToString::to_string);
+    let wahl = gewaehlt.map_or_else(
+        || t!("keine Wahl", "no pick").to_owned(),
+        ToString::to_string,
+    );
     let Some(tabelle) = katalog else {
         return view! {
             <g class="auswahl">
-                <title>{format!("Auswahl {name}: {wahl}")}</title>
+                <title>{t!(format!("Auswahl {name}: {wahl}"), format!("Choice {name}: {wahl}"))}</title>
                 <polygon points=format!(
                     "{},{} {},{} {},{} {},{} {},{}",
                     k.x - 65.0, k.y - 14.0, k.x + 55.0, k.y - 14.0, k.x + 65.0, k.y,
@@ -395,13 +410,13 @@ pub(crate) fn auswahl_ansicht(
     let rest = tabelle.zeilen.weggelassen();
     view! {
         <g class="auswahl katalog">
-            <title>{format!("Katalog {name}: gewählt {wahl}")}</title>
+            <title>{t!(format!("Katalog {name}: gewählt {wahl}"), format!("Catalog {name}: picked {wahl}"))}</title>
             <rect x=links y=oben width="130" height=hoehe rx="3"/>
             <text class="titel" x=k.x y=oben + KATALOG_ZEILE - 4.0 text-anchor="middle">{kurz(name.als_str())}</text>
             <line x1=links y1=zeile_y(1) x2=links + 130.0 y2=zeile_y(1)/>
             {kopf}
             {reihen}
-            {(rest > 0).then(|| view! { <text class="rest" x=k.x y=oben + hoehe - 3.0 text-anchor="middle">{format!("… {rest} weitere")}</text> })}
+            {(rest > 0).then(|| view! { <text class="rest" x=k.x y=oben + hoehe - 3.0 text-anchor="middle">{t!(format!("… {rest} weitere"), format!("… {rest} more"))}</text> })}
         </g>
     }
     .into_any()
@@ -526,6 +541,7 @@ fn groesse_ansicht(
 }
 
 /// Ein Knoten: Größe, Block oder zugeklapptes Teil (ein Klick klappt es auf).
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 fn knoten_ansicht<K, F>(k: &Knoten, hervor: Option<Hervor>, klappe: &K) -> AnyView
 where
     K: Fn(TeilPfad, bool) -> F,
@@ -560,7 +576,10 @@ where
                 }
             };
             let (klasse, titel) = if name.ist_zusatz() {
-                ("block zusatz", format!("Zusatzblock {name}"))
+                (
+                    "block zusatz",
+                    t!(format!("Zusatzblock {name}"), format!("Extra block {name}")),
+                )
             } else {
                 ("block", name.to_string())
             };
@@ -595,12 +614,22 @@ where
             let auf_taste = auf.clone();
             let beteiligt = *bloecke > 0;
             let titel = if beteiligt {
-                format!(
-                    "Teil {pfad} (Baustein {baustein}): {bloecke} Blöcke und {groessen} Größen des Ausschnitts. Aufklappen."
+                t!(
+                    format!(
+                        "Teil {pfad} (Baustein {baustein}): {bloecke} Blöcke und {groessen} Größen des Ausschnitts. Aufklappen."
+                    ),
+                    format!(
+                        "Part {pfad} (component {baustein}): {bloecke} blocks and {groessen} quantities of the view. Expand."
+                    )
                 )
             } else {
-                format!(
-                    "Teil {pfad} (Baustein {baustein}): {groessen} bekannte Größen. Aufklappen."
+                t!(
+                    format!(
+                        "Teil {pfad} (Baustein {baustein}): {groessen} bekannte Größen. Aufklappen."
+                    ),
+                    format!(
+                        "Part {pfad} (component {baustein}): {groessen} known quantities. Expand."
+                    )
                 )
             };
             view! {
@@ -608,7 +637,7 @@ where
                         class=if beteiligt { "teil beteiligt" } else { "teil" }
                         role="button"
                         tabindex="0"
-                        aria-label=format!("Teil {pfad} aufklappen")
+                        aria-label=t!(format!("Teil {pfad} aufklappen"), format!("Expand part {pfad}"))
                         on:click=move |_| auf()
                         on:keydown=move |ev| if ev.key() == "Enter" { auf_taste() }
                     >

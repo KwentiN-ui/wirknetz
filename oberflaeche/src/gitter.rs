@@ -33,7 +33,7 @@ fn anzeige(text: &str) -> String {
             .chars()
             .all(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E'));
     if zahl {
-        text.replace('.', ",")
+        crate::sprache::dezimal(text)
     } else {
         text.to_owned()
     }
@@ -131,15 +131,33 @@ fn zellentitel(
 ) -> String {
     let mut teile = Vec::new();
     if ausserhalb {
-        teile.push("Außerhalb des Bereichs der Größe".to_owned());
+        teile.push(
+            t!(
+                "Außerhalb des Bereichs der Größe",
+                "Outside the quantity's range"
+            )
+            .to_owned(),
+        );
     }
     if let Some(w) = modellwert {
-        teile.push(format!(
-            "Widerspricht dem Modell: Aus den Eingängen des Punkts folgt {}",
-            anzeige(&crate::format::zahl(w))
+        teile.push(t!(
+            format!(
+                "Widerspricht dem Modell: Aus den Eingängen des Punkts folgt {}",
+                anzeige(&crate::format::zahl(w))
+            ),
+            format!(
+                "Contradicts the model: the point's inputs give {}",
+                anzeige(&crate::format::zahl(w))
+            )
         ));
     } else if folge {
-        teile.push("Folgt sonst aus dem Modell (taugt als Startwert)".to_owned());
+        teile.push(
+            t!(
+                "Folgt sonst aus dem Modell (taugt als Startwert)",
+                "Otherwise follows from the model (serves as a start value)"
+            )
+            .to_owned(),
+        );
     }
     if let Some(s) = stelle {
         teile.push(s.to_owned());
@@ -220,29 +238,29 @@ pub(crate) fn Gitteransicht(datei: Memo<DateiPfad>, wahl: Memo<Option<Wahl>>) ->
             <div class="gitter-werkzeuge">
                 <input type="search" class="gitter-filter" data-gitter-filter placeholder="Zeilen filtern: Beschreibung, Zeichen, Einheit, Teil"
                     prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev))/>
-                <label class="schalter" title="Nur Zeilen, in denen sich die Punkte unterscheiden">
+                <label class="schalter" title=t!("Nur Zeilen, in denen sich die Punkte unterscheiden", "Only rows in which the points differ")>
                     <input type="checkbox" data-gitter-unterschiede prop:checked=move || nur_unterschiede.get() on:change=move |ev| nur_unterschiede.set(event_target_checked(&ev))/>
-                    " nur Unterschiede"
+                    {t!(" nur Unterschiede", " differences only")}
                 </label>
                 {bearbeiten.map(|b| view! {
-                    <button type="button" data-gitter-knopf="punkt-neu" title="Einen neuen, leeren Punkt anlegen" on:click=move |_| {
-                        b.fuehre_in(datei.get_untracked(), Befehl::PunktAnlegen { name: String::new(), werte: Vec::new(), wahlen: Vec::new(), ersetzen: false }, "Punkt angelegt (Strg+Z holt es zurück)");
-                    }>"+ Punkt"</button>
-                    <button type="button" title="Rückgängig (Strg+Z)" disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
-                    <button type="button" title="Wiederholen (Strg+Umschalt+Z)" disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
-                    <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>"speichert …"</span>
+                    <button type="button" data-gitter-knopf="punkt-neu" title=t!("Einen neuen, leeren Punkt anlegen", "Create a new, empty point") on:click=move |_| {
+                        b.fuehre_in(datei.get_untracked(), Befehl::PunktAnlegen { name: String::new(), werte: Vec::new(), wahlen: Vec::new(), ersetzen: false }, t!("Punkt angelegt (Strg+Z holt es zurück)", "Point created (Ctrl+Z brings it back)"));
+                    }>{t!("+ Punkt", "+ Point")}</button>
+                    <button type="button" title=t!("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)") disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
+                    <button type="button" title=t!("Wiederholen (Strg+Umschalt+Z)", "Redo (Ctrl+Shift+Z)") disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
+                    <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>{t!("speichert …", "saving …")}</span>
                 })}
             </div>
             {bearbeiten.map(|b| view! {
                 {move || b.nachricht.get().map(|n| view! {
                     <p class="gitter-nachricht" class:fehler=n.fehler role="status">
                         <span>{n.text}</span>
-                        <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
+                        <button type="button" title=t!("schließen", "close") on:click=move |_| b.nachricht.set(None)>"×"</button>
                     </p>
                 })}
             })}
             {move || match geladen.get() {
-                None => view! { <p class="rest">"Lade die Punkte …"</p> }.into_any(),
+                None => view! { <p class="rest">{t!("Lade die Punkte …", "Loading the points …")}</p> }.into_any(),
                 Some(Err(f)) => view! { <p class="fehler">{f}</p> }.into_any(),
                 Some(Ok(g)) => view! { <Gittertabelle gitter=g datei wahl filter nur_unterschiede fokus/> }.into_any(),
             }}
@@ -331,7 +349,7 @@ fn Gittertabelle(
                 b.fuehre_in(
                     datei.get_untracked(),
                     Befehl::PunktAnlegen { name: n2.clone(), werte, wahlen, ersetzen: false },
-                    "Punkt kopiert (Strg+Z holt es zurück)",
+                    t!("Punkt kopiert (Strg+Z holt es zurück)", "Point copied (Ctrl+Z brings it back)"),
                 );
             };
             view! {
@@ -346,7 +364,7 @@ fn Gittertabelle(
                                             let neu = event_target_value(&ev).trim().to_owned();
                                             umbenennen.set(None);
                                             if let Some(b) = bearbeiten.filter(|_| !neu.is_empty() && neu != alt) {
-                                                b.fuehre_in(datei.get_untracked(), Befehl::Umbenennen { element: format!("punkt:{alt}"), neu }, "Punkt umbenannt (Strg+Z holt es zurück)");
+                                                b.fuehre_in(datei.get_untracked(), Befehl::Umbenennen { element: format!("punkt:{alt}"), neu }, t!("Punkt umbenannt (Strg+Z holt es zurück)", "Point renamed (Ctrl+Z brings it back)"));
                                             }
                                         }
                                         "Escape" => umbenennen.set(None),
@@ -357,10 +375,10 @@ fn Gittertabelle(
                         }.into_any()
                     } else {
                         let n = n1.clone();
-                        view! { <span class="gitter-punktname" title="Doppelklick benennt um" on:dblclick=move |_| umbenennen.set(Some(n.clone()))>{n1.clone()}</span> }.into_any()
+                        view! { <span class="gitter-punktname" title=t!("Doppelklick benennt um", "Double-click renames") on:dblclick=move |_| umbenennen.set(Some(n.clone()))>{n1.clone()}</span> }.into_any()
                     }}
                     <span class="gitter-punktknoepfe">
-                        <button type="button" data-gitter-knopf="start" title="Diesen Punkt als Start der Frage nehmen: seine Eingänge werden bekannt (wie „Punkt übernehmen“)" on:click=move |_| {
+                        <button type="button" data-gitter-knopf="start" title=t!("Diesen Punkt als Start der Frage nehmen: seine Eingänge werden bekannt (wie „Punkt übernehmen“)", "Use this point as the question's start: its inputs become known (like “Take over point”)") on:click=move |_| {
                             // Über die Adresse: Aus Bauen entsteht die Werkbank neu.
                             let mut q = abfrage.get_untracked();
                             q.remove("ansicht");
@@ -368,13 +386,13 @@ fn Gittertabelle(
                             q.insert(UEBERNEHMEN_SCHLUESSEL, n3.clone());
                             let ziel = werkbank_adresse(&datei.get_untracked(), &q, Vorwahl::Fragen);
                             navigate.with_value(|nav| nav(&ziel, NavigateOptions::default()));
-                        }>"als Start"</button>
-                        <button type="button" data-gitter-knopf="kopieren" title="Kopie dieses Punkts anlegen" on:click=kopiere>"kopieren"</button>
-                        <button type="button" data-gitter-knopf="umbenennen" title="umbenennen" on:click=move |_| umbenennen.set(Some(n4.clone()))>"umbenennen"</button>
-                        <button type="button" data-gitter-knopf="code" title=format!("Im Code zeigen (Zeile {zeile_im_text})") on:click=move |_| gehe(vec![("ansicht", Some("code".to_owned())), ("zeile", Some(zeile_im_text.to_string()))])>"Code"</button>
-                        <button type="button" class="entfernen" data-gitter-knopf="entfernen" title="Punkt entfernen (Strg+Z holt ihn zurück)" on:click=move |_| {
+                        }>{t!("als Start", "as start")}</button>
+                        <button type="button" data-gitter-knopf=t!("kopieren", "copy") title=t!("Kopie dieses Punkts anlegen", "Create a copy of this point") on:click=kopiere>{t!("kopieren", "copy")}</button>
+                        <button type="button" data-gitter-knopf=t!("umbenennen", "rename") title=t!("umbenennen", "rename") on:click=move |_| umbenennen.set(Some(n4.clone()))>{t!("umbenennen", "rename")}</button>
+                        <button type="button" data-gitter-knopf="code" title=t!(format!("Im Code zeigen (Zeile {zeile_im_text})"), format!("Show in code (line {zeile_im_text})")) on:click=move |_| gehe(vec![("ansicht", Some("code".to_owned())), ("zeile", Some(zeile_im_text.to_string()))])>"Code"</button>
+                        <button type="button" class=t!("entfernen", "remove") data-gitter-knopf=t!("entfernen", "remove") title=t!("Punkt entfernen (Strg+Z holt ihn zurück)", "Remove point (Ctrl+Z brings it back)") on:click=move |_| {
                             if let Some(b) = bearbeiten {
-                                b.fuehre_in(datei.get_untracked(), Befehl::Entfernen(vec![format!("punkt:{n5}")]), "Punkt entfernt (Strg+Z holt ihn zurück)");
+                                b.fuehre_in(datei.get_untracked(), Befehl::Entfernen(vec![format!("punkt:{n5}")]), t!("Punkt entfernt (Strg+Z holt ihn zurück)", "Point removed (Ctrl+Z brings it back)"));
                             }
                         }>"×"</button>
                     </span>
@@ -390,9 +408,9 @@ fn Gittertabelle(
         if gruppe_vorher.as_deref() != Some(z.gruppe.as_str()) {
             gruppe_vorher = Some(z.gruppe.clone());
             let titel = if z.gruppe.is_empty() {
-                "Oberste Ebene".to_owned()
+                t!("Oberste Ebene", "Top level").to_owned()
             } else {
-                format!("Teil {}", z.gruppe)
+                t!(format!("Teil {}", z.gruppe), format!("Part {}", z.gruppe))
             };
             let g = z.gruppe.clone();
             let zeilen = zeilen.clone();
@@ -435,10 +453,17 @@ fn Gittertabelle(
                     format!("[{}]", crate::format::einheit_schoen(&g.einheit))
                 };
                 let bereich = g.bereich.map(|b| {
-                    format!(
-                        "Bereich {} bis {}",
-                        crate::format::zahl(b.unten),
-                        crate::format::zahl(b.oben)
+                    t!(
+                        format!(
+                            "Bereich {} bis {}",
+                            crate::format::zahl(b.unten),
+                            crate::format::zahl(b.oben)
+                        ),
+                        format!(
+                            "Range {} to {}",
+                            crate::format::zahl(b.unten),
+                            crate::format::zahl(b.oben)
+                        )
                     )
                 });
                 let kurz = g
@@ -466,7 +491,7 @@ fn Gittertabelle(
                     .unwrap_or_default()
                     .to_owned();
                 view! {
-                    <span class="gitter-beschreibung">"Auswahl "</span>
+                    <span class="gitter-beschreibung">{t!("Auswahl ", "Choice ")}</span>
                     <code class="gitter-zeichen">{kurz}</code>
                 }
                 .into_any()
@@ -487,7 +512,7 @@ fn Gittertabelle(
                 let punkt = punkte.get(i).map(|p| p.name.to_string()).unwrap_or_default();
                 let schluessel = format!("{}|{i}", z.art.name());
                 let s_fokus = schluessel.clone();
-                let titel_code = zelle.as_ref().map(|c| format!("Zeile {}, Spalte {}; Doppelklick zeigt den Code", c.zeile, c.spalte));
+                let titel_code = zelle.as_ref().map(|c| t!(format!("Zeile {}, Spalte {}; Doppelklick zeigt den Code", c.zeile, c.spalte), format!("Line {}, column {}; double-click shows the code", c.zeile, c.spalte)));
                 let sprung = zelle.as_ref().map(|c| c.zeile);
                 let ausserhalb = zelle.as_ref().is_some_and(|c| c.ausserhalb);
                 let folge = zelle.as_ref().is_some_and(|c| c.folge);
@@ -518,7 +543,7 @@ fn Gittertabelle(
                             <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb class:folge=folge class:widerspricht=modellwert.is_some() class:bestimmt=bestimmt.is_some() data-zelle=schluessel.clone() data-spalte=i
                                 placeholder=bestimmt_text.clone()
                                 title=if bestimmt.is_some() {
-                                    format!("Folgt schon aus den Werten dieses Punkts: {bestimmt_text}. Hier ist nichts einzutragen.")
+                                    t!(format!("Folgt schon aus den Werten dieses Punkts: {bestimmt_text}. Hier ist nichts einzutragen."), format!("Already follows from this point's values: {bestimmt_text}. Nothing to enter here."))
                                 } else {
                                     zellentitel(ausserhalb, folge || folge_sonst, modellwert, titel_code.as_deref())
                                 }
@@ -541,7 +566,7 @@ fn Gittertabelle(
                                     } else {
                                         Punktsetzung::Wert { groesse: groesse.clone(), wert: neu }
                                     };
-                                    fuehre(Befehl::PunktWerte { punkt: punkt.clone(), aenderungen: vec![s] }, "Wert gesetzt (Strg+Z holt ihn zurück)");
+                                    fuehre(Befehl::PunktWerte { punkt: punkt.clone(), aenderungen: vec![s] }, t!("Wert gesetzt (Strg+Z holt ihn zurück)", "Value set (Ctrl+Z brings it back)"));
                                 }
                                 on:keydown=move |ev| {
                                     use web_sys::wasm_bindgen::JsCast as _;
@@ -625,7 +650,7 @@ fn Gittertabelle(
                                     } else {
                                         Punktsetzung::Wahl { auswahl: auswahl.clone(), zeile: neu }
                                     };
-                                    fuehre(Befehl::PunktWerte { punkt: punkt.clone(), aenderungen: vec![s] }, "Wahl gesetzt (Strg+Z holt sie zurück)");
+                                    fuehre(Befehl::PunktWerte { punkt: punkt.clone(), aenderungen: vec![s] }, t!("Wahl gesetzt (Strg+Z holt sie zurück)", "Pick set (Ctrl+Z brings it back)"));
                                 }>
                                 <option value="" selected=alt.is_empty()>"—"</option>
                                 {optionen}
@@ -635,8 +660,8 @@ fn Gittertabelle(
                     }
                 };
                 let modell_text = modellwert.map(|w| view! {
-                    <span class="gitter-modellwert" data-modellwert title="Der Punkt ist hier überbestimmt: Aus seinen Eingängen ergibt das Modell diesen Wert. Der Punkt bleibt, wie er ist.">
-                        {format!("Modell: {}", anzeige(&crate::format::zahl(w)))}
+                    <span class="gitter-modellwert" data-modellwert title=t!("Der Punkt ist hier überbestimmt: Aus seinen Eingängen ergibt das Modell diesen Wert. Der Punkt bleibt, wie er ist.", "The point is overdetermined here: from its inputs the model gives this value. The point stays as it is.")>
+                        {t!(format!("Modell: {}", anzeige(&crate::format::zahl(w))), format!("Model: {}", anzeige(&crate::format::zahl(w))))}
                     </span>
                 });
                 view! { <td class="gitter-zelle" class:leer=zelle.is_none() class:folge=folge class:bestimmt=bestimmt.is_some()>{feld}{modell_text}</td> }
@@ -646,7 +671,7 @@ fn Gittertabelle(
         koerper.push(
             view! {
                 <tr class="gitter-zeile" class:verborgen=move || !sichtbar.get() class:gewaehlt=move || gewaehlt.get() class:folgt=zeile_nur_folge class:bestimmt=zeile_bestimmt data-gitter-zeile=z.art.name().to_owned()>
-                    <th class="gitter-groesse" title="Klick wählt die Größe in Ebene und Code" on:click=move |_| gehe(vec![(ELEMENT, Some(wv.clone()))])>{kopfzelle}</th>
+                    <th class="gitter-groesse" title=t!("Klick wählt die Größe in Ebene und Code", "Click selects the quantity in level and code") on:click=move |_| gehe(vec![(ELEMENT, Some(wv.clone()))])>{kopfzelle}</th>
                     {zellen}
                 </tr>
             }
@@ -673,7 +698,7 @@ fn Gittertabelle(
                                             return;
                                         }
                                         if let Some(b) = bearbeiten {
-                                            b.fuehre_in(datei.get_untracked(), Befehl::PunktWerte { punkt: punkt.clone(), aenderungen: vec![Punktsetzung::Wert { groesse: groesse.clone(), wert: neu }] }, "Wert gesetzt (Strg+Z holt ihn zurück)");
+                                            b.fuehre_in(datei.get_untracked(), Befehl::PunktWerte { punkt: punkt.clone(), aenderungen: vec![Punktsetzung::Wert { groesse: groesse.clone(), wert: neu }] }, t!("Wert gesetzt (Strg+Z holt ihn zurück)", "Value set (Ctrl+Z brings it back)"));
                                         }
                                     }/>
                             </td>
@@ -687,7 +712,7 @@ fn Gittertabelle(
     let hinweis_weitere = (gitter.weitere > 0).then(|| {
         view! {
             <p class="rest gitter-weitere">
-                {format!("{} weitere Größen und Auswahlen nennt noch kein Punkt. ", gitter.weitere)}
+                {t!(format!("{} weitere Größen und Auswahlen nennt noch kein Punkt. ", gitter.weitere), format!("{} more quantities and choices are not named by any point yet. ", gitter.weitere))}
                 <input type="text" data-gitter-weitere placeholder="Name oder Pfad dazunehmen" prop:value=move || neu_zeile.get()
                     on:input=move |ev| neu_zeile.set(event_target_value(&ev))
                     on:keydown=move |ev| {
@@ -703,7 +728,7 @@ fn Gittertabelle(
         }
     });
     let leer = gitter.punkte.is_empty().then(|| {
-        view! { <p class="rest" data-gitter-leer>"Das Modell hat noch keinen Punkt. „+ Punkt“ legt einen an, oder in einer Frage „als Punkt speichern“."</p> }
+        view! { <p class="rest" data-gitter-leer>{t!("Das Modell hat noch keinen Punkt. „+ Punkt“ legt einen an, oder in einer Frage „als Punkt speichern“.", "The model has no point yet. “+ Point” creates one, or “save as point” in a question.")}</p> }
     });
     let hinweis_stand = crate::antwort::letzter_guter_stand(&gitter.rechenstand);
     let groessen: std::sync::Arc<Vec<String>> = std::sync::Arc::new(
@@ -732,7 +757,7 @@ fn Gittertabelle(
         {leer}
         <div class="gitter-rahmen">
             <table class="gitter-tabelle">
-                <thead><tr><th class="gitter-ecke">"Größe"</th>{kopf}</tr></thead>
+                <thead><tr><th class="gitter-ecke">{t!("Größe", "Quantity")}</th>{kopf}</tr></thead>
                 <tbody>{koerper}{weitere_zeilen}</tbody>
             </table>
         </div>
@@ -750,7 +775,7 @@ fn Gittertabelle(
                     .filter(|g| !g.is_empty())
                     .map(ToOwned::to_owned)
                     .collect();
-                let text = if liste.is_empty() { "Auswahl angelegt (Strg+Z holt es zurück)" } else { "Katalog angelegt (Strg+Z holt es zurück)" };
+                let text = if liste.is_empty() { t!("Auswahl angelegt (Strg+Z holt es zurück)", "Choice created (Ctrl+Z brings it back)") } else { t!("Katalog angelegt (Strg+Z holt es zurück)", "Catalog created (Ctrl+Z brings it back)") };
                 b.fuehre_in(datei.get_untracked(), Befehl::Katalog(protokoll::Katalogaenderung::Neu { name: name.get_untracked().trim().to_owned(), spalten: liste }), text);
                 offen.set(false);
                 name.set(String::new());
@@ -759,13 +784,13 @@ fn Gittertabelle(
             view! {
                 <div class="katalog-neu">
                     <Show when=move || offen.get() fallback=move || view! {
-                        <button type="button" data-katalog-knopf="neu" title="Einen Katalog (Tabelle mit Spalten) oder eine einfache Auswahl anlegen" on:click=move |_| offen.set(true)>"+ Katalog oder Auswahl"</button>
+                        <button type="button" data-katalog-knopf="neu" title=t!("Einen Katalog (Tabelle mit Spalten) oder eine einfache Auswahl anlegen", "Create a catalog (table with columns) or a simple choice") on:click=move |_| offen.set(true)>{t!("+ Katalog oder Auswahl", "+ Catalog or choice")}</button>
                     }>
                         <form on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen(); }>
                             <input type="text" data-katalog-neu-name placeholder="Name (leer: Katalog)" autofocus prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
                             <input type="text" data-katalog-neu-spalten placeholder="Spalten: Größen mit Komma; leer: einfache Auswahl" prop:value=move || spalten.get() on:input=move |ev| spalten.set(event_target_value(&ev))/>
-                            <button type="submit" data-katalog-knopf="neu-anlegen">"anlegen"</button>
-                            <button type="button" on:click=move |_| offen.set(false)>"abbrechen"</button>
+                            <button type="submit" data-katalog-knopf="neu-anlegen">{t!("anlegen", "create")}</button>
+                            <button type="button" on:click=move |_| offen.set(false)>{t!("abbrechen", "cancel")}</button>
                         </form>
                     </Show>
                 </div>
@@ -838,22 +863,34 @@ impl Weg {
 
     fn titel(&self) -> String {
         match self {
-            Self::Zeile(z) => format!("Zeile {z}"),
-            Self::Spalte(g) => format!("Spalte {g}"),
+            Self::Zeile(z) => t!(format!("Zeile {z}"), format!("Row {z}")),
+            Self::Spalte(g) => t!(format!("Spalte {g}"), format!("Column {g}")),
         }
     }
 
     fn ohne_folgen(&self) -> &'static str {
         match self {
-            Self::Zeile(_) => "Keine Punkte oder Fragen wählen sie.",
-            Self::Spalte(_) => "Kein Block braucht die Größe.",
+            Self::Zeile(_) => t!(
+                "Keine Punkte oder Fragen wählen sie.",
+                "No points or questions pick it."
+            ),
+            Self::Spalte(_) => t!(
+                "Kein Block braucht die Größe.",
+                "No block needs the quantity."
+            ),
         }
     }
 
     fn erledigt(&self) -> &'static str {
         match self {
-            Self::Zeile(_) => "Zeile entfernt (Strg+Z holt sie zurück)",
-            Self::Spalte(_) => "Spalte entfernt (Strg+Z holt sie zurück)",
+            Self::Zeile(_) => t!(
+                "Zeile entfernt (Strg+Z holt sie zurück)",
+                "Row removed (Ctrl+Z brings it back)"
+            ),
+            Self::Spalte(_) => t!(
+                "Spalte entfernt (Strg+Z holt sie zurück)",
+                "Column removed (Ctrl+Z brings it back)"
+            ),
         }
     }
 }
@@ -1012,7 +1049,11 @@ fn Katalogtabelle(
             let antwort = match api::bild_befehl(anfrage).await {
                 Ok(Ok(protokoll::Befehlsergebnis::Vorschau { hinweis, .. })) => Ok(hinweis),
                 Ok(Ok(protokoll::Befehlsergebnis::Abgelehnt { grund, .. })) => Err(grund),
-                Ok(Ok(_)) => Err("Das geht gerade nicht; bitte noch einmal.".to_owned()),
+                Ok(Ok(_)) => Err(t!(
+                    "Das geht gerade nicht; bitte noch einmal.",
+                    "That does not work right now; please try again."
+                )
+                .to_owned()),
                 Ok(Err(f)) => Err(f.to_string()),
                 Err(f) => Err(f.to_string()),
             };
@@ -1211,7 +1252,7 @@ fn Katalogtabelle(
             let sp = Sortspalte::Wert(g.clone());
             let klick = crate::sortierung::kopf_klick(sortierung, sp.clone());
             view! {
-                <th class="gitter-katalog-spalte sortierbar" title="Klick sortiert die Anzeige (der Text bleibt)" on:click=klick>
+                <th class="gitter-katalog-spalte sortierbar" title=t!("Klick sortiert die Anzeige (der Text bleibt)", "Click sorts the display (the text stays)") on:click=klick>
                     <span class="gitter-beschreibung">{beschreibung}</span>
                     " "<code>{g.clone()}</code>
                     {(!einheit.is_empty()).then(|| view! { <span class="gitter-einheit">{format!(" [{einheit}]")}</span> })}
@@ -1220,7 +1261,7 @@ fn Katalogtabelle(
                         let g2 = g2.clone();
                         let fe = fe.clone();
                         view! {
-                            <button type="button" class="leise entfernen" data-katalog-knopf="spalte-entfernen" title=format!("Spalte {g2} entfernen; vorher steht da, welche Blöcke sie brauchen")
+                            <button type="button" class="leise entfernen" data-katalog-knopf="spalte-entfernen" title=t!(format!("Spalte {g2} entfernen; vorher steht da, welche Blöcke sie brauchen"), format!("Remove column {g2}; first it says which blocks need it"))
                                 on:click=move |_| fe(Weg::Spalte(g2.clone()))>"×"</button>
                         }
                     })}
@@ -1250,7 +1291,7 @@ fn Katalogtabelle(
                 .map(|(j, s)| {
                     let text = s.get(i).map(|t| anzeige(&ohne_nullen(t))).unwrap_or_default();
                     let sprung = ort.as_ref().and_then(|o| o.werte.get(j)).map(|w| w.0);
-                    let titel = sprung.map(|n| format!("Zeile {n} im Code; Doppelklick springt dorthin")).unwrap_or_default();
+                    let titel = sprung.map(|n| t!(format!("Zeile {n} im Code; Doppelklick springt dorthin"), format!("Line {n} in code; double-click jumps there"))).unwrap_or_default();
                     match bearbeiten {
                         Some(_) => {
                             let (kn, zn, sn, alt) = (name.clone(), zeile.clone(), spaltennamen.get(j).cloned().unwrap_or_default(), text.clone());
@@ -1262,7 +1303,7 @@ fn Katalogtabelle(
                                             if neu.is_empty() || neu == alt {
                                                 return;
                                             }
-                                            befehl(protokoll::Katalogaenderung::Zelle { katalog: kn.clone(), zeile: zn.clone(), spalte: sn.clone(), wert: neu }, "Wert gesetzt (Strg+Z holt ihn zurück)");
+                                            befehl(protokoll::Katalogaenderung::Zelle { katalog: kn.clone(), zeile: zn.clone(), spalte: sn.clone(), wert: neu }, t!("Wert gesetzt (Strg+Z holt ihn zurück)", "Value set (Ctrl+Z brings it back)"));
                                         }
                                         on:keydown=move |ev| {
                                             if ev.key() == "Enter" {
@@ -1310,7 +1351,7 @@ fn Katalogtabelle(
                                     let neu = event_target_value(&ev).trim().to_owned();
                                     umbenennen.set(None);
                                     if !neu.is_empty() && neu != alt {
-                                        befehl(protokoll::Katalogaenderung::ZeileUmbenennen { katalog: kn.clone(), zeile: alt.clone(), neu }, "Zeile umbenannt, überall, wo sie genannt ist (Strg+Z holt es zurück)");
+                                        befehl(protokoll::Katalogaenderung::ZeileUmbenennen { katalog: kn.clone(), zeile: alt.clone(), neu }, t!("Zeile umbenannt, überall, wo sie genannt ist (Strg+Z holt es zurück)", "Row renamed, everywhere it is named (Ctrl+Z brings it back)"));
                                     }
                                 }
                                 "Escape" => umbenennen.set(None),
@@ -1320,7 +1361,7 @@ fn Katalogtabelle(
                     }.into_any()
                 } else {
                     let z = zn.clone();
-                    let titel = if bearbeiten.is_some() { "Doppelklick benennt um; Strg+Doppelklick springt in den Code" } else { "Doppelklick springt in den Code" };
+                    let titel = if bearbeiten.is_some() { t!("Doppelklick benennt um; Strg+Doppelklick springt in den Code", "Double-click renames; Ctrl+double-click jumps to the code") } else { t!("Doppelklick springt in den Code", "Double-click jumps to the code") };
                     view! {
                         <code title=titel on:dblclick=move |ev| {
                             if bearbeiten.is_some() && !(ev.ctrl_key() || ev.meta_key()) {
@@ -1338,9 +1379,9 @@ fn Katalogtabelle(
                 let frage_entfernen = frage_entfernen.clone();
                 let zn3 = zn3.clone();
                 view! {
-                    <button type="button" class="leise" data-katalog-knopf="zeile-darunter" title="Neue Zeile darunter, mit den Werten dieser Zeile"
-                        on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: kn.clone(), name: String::new(), werte: vorlage.clone(), nach: Some(zn.clone()) }, "Zeile angelegt (Strg+Z holt es zurück)")>"+ darunter"</button>
-                    <button type="button" class="leise entfernen" data-katalog-knopf="zeile-entfernen" title="Zeile entfernen; vorher steht da, wer sie wählt"
+                    <button type="button" class="leise" data-katalog-knopf="zeile-darunter" title=t!("Neue Zeile darunter, mit den Werten dieser Zeile", "New row below, with this row's values")
+                        on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: kn.clone(), name: String::new(), werte: vorlage.clone(), nach: Some(zn.clone()) }, t!("Zeile angelegt (Strg+Z holt es zurück)", "Row created (Ctrl+Z brings it back)"))>{t!("+ darunter", "+ below")}</button>
+                    <button type="button" class="leise entfernen" data-katalog-knopf="zeile-entfernen" title=t!("Zeile entfernen; vorher steht da, wer sie wählt", "Remove row; first it says who picks it")
                         on:click=move |_| frage_entfernen(Weg::Zeile(zn3.clone()))>"×"</button>
                 }
             });
@@ -1370,15 +1411,15 @@ fn Katalogtabelle(
             view! {
                 <tr data-katalog-zeile=zeile.clone() class:gewaehlt=move || gewaehlt.get().as_deref() == Some(z2.as_str())
                     class:haelt=move || erste_haltende.get().as_deref() == Some(z4.as_str())
-                    title=move || (erste_haltende.get().as_deref() == Some(z5.as_str())).then_some("erste Zeile, die alle Nachweise hält")>
+                    title=move || (erste_haltende.get().as_deref() == Some(z5.as_str())).then_some(t!("erste Zeile, die alle Nachweise hält", "first row that passes all checks"))>
                     <th class="gitter-katalog-name">{namenszelle}</th>
                     {werte}
                     {ergebniszellen(ergebnis.0, zeile.clone())}
                     <td class="gitter-katalog-knoepfe">
                         {zeilenknoepfe}
                         <button type="button" class="leise" data-katalog-wahl=zeile.clone()
-                            title="Diese Zeile in der Frage wählen" on:click=waehle>
-                            {move || if vorwahl.is_some_and(|v| v.0.get() == Vorwahl::Fragen) { "für die Frage" } else { "in Fragen wählen" }}
+                            title=t!("Diese Zeile in der Frage wählen", "Pick this row in the question") on:click=waehle>
+                            {move || if vorwahl.is_some_and(|v| v.0.get() == Vorwahl::Fragen) { t!("für die Frage", "for the question") } else { t!("in Fragen wählen", "pick in questions") }}
                         </button>
                     </td>
                 </tr>
@@ -1387,15 +1428,25 @@ fn Katalogtabelle(
         .collect_view();
     let anzahl = zeilen.len();
     let unterschrift = if bearbeiten.is_some() {
-        format!(" · {anzahl} Zeilen")
+        t!(format!(" · {anzahl} Zeilen"), format!(" · {anzahl} rows"))
     } else if katalog.bearbeitbar {
-        format!(" · {anzahl} Zeilen, nur lesen")
+        t!(
+            format!(" · {anzahl} Zeilen, nur lesen"),
+            format!(" · {anzahl} rows, read only")
+        )
     } else {
-        format!(
-            " · {anzahl} Zeilen, aus einem Baustein oder einer genutzten Datei: bearbeiten dort"
+        t!(
+            format!(
+                " · {anzahl} Zeilen, aus einem Baustein oder einer genutzten Datei: bearbeiten dort"
+            ),
+            format!(" · {anzahl} rows, from a component or a used file: edit there")
         )
     };
-    let art = if ist_katalog { "Katalog" } else { "Auswahl" };
+    let art = if ist_katalog {
+        t!("Katalog", "Catalog")
+    } else {
+        t!("Auswahl", "Choice")
+    };
     // Unter der Tabelle: Zeile am Ende, Spalte dazu, Rückfrage vor dem Entfernen.
     let fuss = bearbeiten.map(|_| {
         let (k1, k2, k3, k4) = (name.clone(), name.clone(), name.clone(), name.clone());
@@ -1411,8 +1462,8 @@ fn Katalogtabelle(
             .collect_view();
         view! {
             <div class="katalog-fuss">
-                <button type="button" data-katalog-knopf="zeile-ende" title="Neue Zeile am Ende, mit den Werten der letzten"
-                    on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: k1.clone(), name: String::new(), werte: letzte.clone(), nach: None }, "Zeile angelegt (Strg+Z holt es zurück)")>"+ Zeile"</button>
+                <button type="button" data-katalog-knopf="zeile-ende" title=t!("Neue Zeile am Ende, mit den Werten der letzten", "New row at the end, with the values of the last one")
+                    on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: k1.clone(), name: String::new(), werte: letzte.clone(), nach: None }, t!("Zeile angelegt (Strg+Z holt es zurück)", "Row created (Ctrl+Z brings it back)"))>{t!("+ Zeile", "+ Row")}</button>
                 {ist_katalog.then(|| view! {
                     <input type="text" class="katalog-neue-spalte" data-katalog-neue-spalte list=liste_id.clone() placeholder="+ Spalte: Größe"
                         prop:value=move || neue_spalte.get()
@@ -1422,7 +1473,7 @@ fn Katalogtabelle(
                                 let g = neue_spalte.get_untracked().trim().to_owned();
                                 if !g.is_empty() {
                                     neue_spalte.set(String::new());
-                                    befehl(protokoll::Katalogaenderung::SpalteAnlegen { katalog: k2.clone(), groesse: g, werte: vec!["1".to_owned(); n_zeilen] }, "Spalte angelegt, alle Werte stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)");
+                                    befehl(protokoll::Katalogaenderung::SpalteAnlegen { katalog: k2.clone(), groesse: g, werte: vec!["1".to_owned(); n_zeilen] }, t!("Spalte angelegt, alle Werte stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)", "Column created, all values are 1 and need to be filled in (Ctrl+Z takes it back)"));
                                     fokus_ins_gitter();
                                 }
                             }
@@ -1437,20 +1488,20 @@ fn Katalogtabelle(
                             let satz = if hinweis.is_empty() { weg.ohne_folgen().to_owned() } else { hinweis };
                             view! {
                                 <p class="katalog-rueckfrage" data-katalog-rueckfrage role="status">
-                                    {format!("{} entfernen? {satz} ", weg.titel())}
+                                    {t!(format!("{} entfernen? {satz} ", weg.titel()), format!("Remove {}? {satz} ", weg.titel()))}
                                     <button type="button" data-katalog-knopf="entfernen-ja" on:click=move |_| {
                                         entfernen_frage.set(None);
                                         befehl(w.aenderung(&k3), w.erledigt());
                                         fokus_ins_gitter();
-                                    }>"entfernen"</button>
-                                    <button type="button" on:click=move |_| entfernen_frage.set(None)>"abbrechen"</button>
+                                    }>{t!("entfernen", "remove")}</button>
+                                    <button type="button" on:click=move |_| entfernen_frage.set(None)>{t!("abbrechen", "cancel")}</button>
                                 </p>
                             }.into_any()
                         }
                         Err(grund) => view! {
                             <p class="katalog-rueckfrage fehler" data-katalog-rueckfrage role="status">
-                                {format!("{} lässt sich nicht entfernen: {grund} ", weg.titel())}
-                                <button type="button" on:click=move |_| entfernen_frage.set(None)>"schließen"</button>
+                                {t!(format!("{} lässt sich nicht entfernen: {grund} ", weg.titel()), format!("{} cannot be removed: {grund} ", weg.titel()))}
+                                <button type="button" on:click=move |_| entfernen_frage.set(None)>{t!("schließen", "close")}</button>
                             </p>
                         }.into_any(),
                     }
@@ -1499,7 +1550,7 @@ fn Katalogtabelle(
                     let sp = Sortspalte::Gesucht(g.to_string());
                     let klick = crate::sortierung::kopf_klick(sortierung, sp.clone());
                     view! {
-                        <th class="gitter-katalog-spalte katalog-ergebnis sortierbar" title="gesucht in der Frage; Klick sortiert die Anzeige" on:click=klick>
+                        <th class="gitter-katalog-spalte katalog-ergebnis sortierbar" title=t!("gesucht in der Frage; Klick sortiert die Anzeige", "sought in the question; click sorts the display") on:click=klick>
                             <span class="gitter-beschreibung">{beschreibung}</span>" "<code>{g.to_string()}</code>
                             <span class="gitter-einheit">{einheit}</span>
                             <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &sp))}</span>
@@ -1514,7 +1565,7 @@ fn Katalogtabelle(
                     let sp = Sortspalte::Nachweis(b.name().to_string());
                     let klick = crate::sortierung::kopf_klick(sortierung, sp.clone());
                     view! {
-                        <th class="gitter-katalog-spalte katalog-ergebnis sortierbar" title="Nachweis: Auslastung (über 100 % verletzt); Klick sortiert die Anzeige" on:click=klick>
+                        <th class="gitter-katalog-spalte katalog-ergebnis sortierbar" title=t!("Nachweis: Auslastung (über 100 % verletzt); Klick sortiert die Anzeige", "Check: utilisation (above 100 % fails); click sorts the display") on:click=klick>
                             {b.name().to_string()}
                             <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &sp))}</span>
                         </th>
@@ -1527,12 +1578,12 @@ fn Katalogtabelle(
     view! {
         <details class="gitter-katalog" data-gitter-katalog=name.clone() prop:open=move || !zu.get() on:toggle=umgeklappt>
             <summary><h3>{format!("{art} {name}")}<span class="rest">{unterschrift}</span>
-                <span class="rest katalog-rechnet" class:sichtbar=move || rechnet.get() data-katalog-rechnet>" · rechnet die Frage je Zeile …"</span>
-                {move || ergebnis_fehler.get().map(|f| view! { <span class="rest katalog-ohne-ergebnis" data-katalog-ohne-ergebnis title=f.clone()>{format!(" · kein Ergebnis je Zeile: {f}")}</span> })}
+                <span class="rest katalog-rechnet" class:sichtbar=move || rechnet.get() data-katalog-rechnet>{t!(" · rechnet die Frage je Zeile …", " · computing the question per row …")}</span>
+                {move || ergebnis_fehler.get().map(|f| view! { <span class="rest katalog-ohne-ergebnis" data-katalog-ohne-ergebnis title=f.clone()>{t!(format!(" · kein Ergebnis je Zeile: {f}"), format!(" · no result per row: {f}"))}</span> })}
             </h3></summary>
             <div class="gitter-rahmen">
                 <table class="gitter-tabelle" class:veraltet=move || rechnet.get()>
-                    <thead><tr><th class="gitter-ecke sortierbar" title="Klick sortiert nach dem Zeilennamen (nur die Anzeige)" on:click=crate::sortierung::kopf_klick(sortierung, Sortspalte::Name)>"Zeile"
+                    <thead><tr><th class="gitter-ecke sortierbar" title=t!("Klick sortiert nach dem Zeilennamen (nur die Anzeige)", "Click sorts by row name (display only)") on:click=crate::sortierung::kopf_klick(sortierung, Sortspalte::Name)>{t!("Zeile", "Row")}
                         <span class="sortiert">{move || sortierung.with(|s| crate::sortierung::zeichen(s.as_ref(), &Sortspalte::Name))}</span>
                     </th>{kopf}{ergebniskopf}<th></th></tr></thead>
                     <tbody node_ref=tbody>{koerper}</tbody>
@@ -1572,7 +1623,7 @@ fn ergebniszellen(
                 None => {
                     return Some(
                         (0..n)
-                            .map(|_| view! { <td class="gitter-katalog-wert katalog-ergebnis ohne" title="nicht gerechnet (zu weit von der gewählten Zeile)"></td> })
+                            .map(|_| view! { <td class="gitter-katalog-wert katalog-ergebnis ohne" title=t!("nicht gerechnet (zu weit von der gewählten Zeile)", "not computed (too far from the picked row)")></td> })
                             .collect_view()
                             .into_any(),
                     );
@@ -1610,7 +1661,7 @@ fn ergebniszellen(
                     };
                     view! {
                         <td class="gitter-katalog-wert katalog-ergebnis" class:verletzt=verletzt
-                            title=if verletzt { "Nachweis verletzt" } else { "Nachweis erfüllt" }>{text}</td>
+                            title=if verletzt { t!("Nachweis verletzt", "Check fails") } else { t!("Nachweis erfüllt", "Check passes") }>{text}</td>
                     }
                 })
                 .collect_view();
@@ -1664,6 +1715,7 @@ fn punktwerte(f: &protokoll::Frage, antwort: Option<&protokoll::Antwort>) -> Vec
 /// „als Punkt speichern“ im Ergebniskopf: die bekannten und die gelösten Werte der Frage
 /// samt Wahlen als Punkt. Der Name wird gefragt; ein vorhandener Punkt wird nur nach
 /// Rückfrage überschrieben.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 #[component]
 pub(crate) fn AlsPunktSpeichern() -> impl IntoView {
     let (Some(st), Some(b), Some(datei)) = (
@@ -1684,7 +1736,7 @@ pub(crate) fn AlsPunktSpeichern() -> impl IntoView {
         let f = frage();
         name.set(
             f.start
-                .map_or_else(|| "Lösung".to_owned(), |s| s.to_string()),
+                .map_or_else(|| t!("Lösung", "Solution").to_owned(), |s| s.to_string()),
         );
         rueckfrage.set(false);
         offen.set(true);
@@ -1720,9 +1772,15 @@ pub(crate) fn AlsPunktSpeichern() -> impl IntoView {
                 ersetzen,
             },
             if ersetzen {
-                "Punkt überschrieben; Werte, die die Frage nicht nennt, bleiben stehen"
+                t!(
+                    "Punkt überschrieben; Werte, die die Frage nicht nennt, bleiben stehen",
+                    "Point overwritten; values the question does not name stay"
+                )
             } else {
-                "Als Punkt gespeichert; er steht im Reiter „Punkte“"
+                t!(
+                    "Als Punkt gespeichert; er steht im Reiter „Punkte“",
+                    "Saved as a point; it is in the “Points” tab"
+                )
             },
         );
         offen.set(false);
@@ -1742,21 +1800,21 @@ pub(crate) fn AlsPunktSpeichern() -> impl IntoView {
                             }/>
                         {move || if rueckfrage.get() {
                             view! {
-                                <span class="als-punkt-rueckfrage">{format!("Punkt {} gibt es schon.", name.get())}</span>
-                                <button type="button" data-als-punkt="ueberschreiben" on:click=move |_| speichere(true)>"überschreiben"</button>
+                                <span class="als-punkt-rueckfrage">{t!(format!("Punkt {} gibt es schon.", name.get()), format!("Point {} already exists.", name.get()))}</span>
+                                <button type="button" data-als-punkt="ueberschreiben" on:click=move |_| speichere(true)>{t!("überschreiben", "overwrite")}</button>
                             }.into_any()
                         } else {
-                            view! { <button type="button" data-als-punkt="speichern" on:click=move |_| speichere(false)>"speichern"</button> }.into_any()
+                            view! { <button type="button" data-als-punkt=t!("speichern", "save") on:click=move |_| speichere(false)>{t!("speichern", "save")}</button> }.into_any()
                         }}
-                        <button type="button" title="abbrechen (Esc)" on:click=move |_| offen.set(false)>"×"</button>
+                        <button type="button" title=t!("abbrechen (Esc)", "cancel (Esc)") on:click=move |_| offen.set(false)>"×"</button>
                     </span>
                 }.into_any()
             } else {
                 view! {
                     <button type="button" class="kopf-hinweis leise" data-als-punkt="oeffnen"
-                        title="Die bekannten und die gelösten Werte samt Wahlen als Punkt im Modell speichern"
+                        title=t!("Die bekannten und die gelösten Werte samt Wahlen als Punkt im Modell speichern", "Save the known and solved values with picks as a point in the model")
                         disabled=move || st.antwort.with(Option::is_none)
-                        on:click=oeffne>"als Punkt speichern"</button>
+                        on:click=oeffne>{t!("als Punkt speichern", "save as point")}</button>
                 }.into_any()
             }}
         </span>

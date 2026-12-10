@@ -35,7 +35,7 @@ pub fn Meldungsfeld(datei: Memo<DateiPfad>) -> impl IntoView {
     );
     let entwurf = move || werkstand.and_then(|w| w.entwurf.get());
     view! {
-        <Transition fallback=|| view! { <p class="rest">"Lade …"</p> }>
+        <Transition fallback=|| view! { <p class="rest">{t!("Lade …", "Loading …")}</p> }>
             {move || Suspend::new(async move {
                 let liste = match entwurf() {
                     Some(m) => Ok((m, true)),
@@ -59,7 +59,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
         });
     }
     if meldungen.is_empty() {
-        return view! { <p class="rest keine-meldungen">"Keine Meldungen."</p> }.into_any();
+        return view! { <p class="rest keine-meldungen">{t!("Keine Meldungen.", "No messages.")}</p> }.into_any();
     }
     // Hinweise vom Bauen stehen für sich, leise und einklappbar, nach den Fehlern.
     let (bau, meldungen): (Vec<Meldung>, Vec<Meldung>) =
@@ -91,14 +91,14 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
                 }
             };
             let (klasse, art) = match m.art {
-                Meldungsart::Eigen => ("meldungszeile eigen", "Fehler"),
-                Meldungsart::Folge => ("meldungszeile folge", "Folgefehler"),
-                Meldungsart::Hinweis => ("meldungszeile hinweis", "Hinweis"),
+                Meldungsart::Eigen => ("meldungszeile eigen", t!("Fehler", "Error")),
+                Meldungsart::Folge => ("meldungszeile folge", t!("Folgefehler", "Follow-on error")),
+                Meldungsart::Hinweis => ("meldungszeile hinweis", t!("Hinweis", "Hint")),
             };
             view! {
                 <li class=klasse>
                     <button type="button" class="springe" on:click=springe data-zeile=zeile>
-                        <span class="ort">{format!("{}, Zeile {}, Spalte {}", m.datei, m.stelle.zeile, m.stelle.spalte)}</span>
+                        <span class="ort">{t!(format!("{}, Zeile {}, Spalte {}", m.datei, m.stelle.zeile, m.stelle.spalte), format!("{}, line {}, column {}", m.datei, m.stelle.zeile, m.stelle.spalte))}</span>
                         <span class="art">{format!(" · {art}: ")}</span>
                         <span class="satz">{m.satz}</span>
                     </button>
@@ -107,7 +107,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
         })
         .collect_view();
     let oben = if gesamt == 0 {
-        view! { <p class="rest keine-meldungen">"Keine Fehler."</p> }.into_any()
+        view! { <p class="rest keine-meldungen">{t!("Keine Fehler.", "No errors.")}</p> }.into_any()
     } else {
         view! {
             <ul class="meldungen">{zeilen}</ul>
@@ -116,7 +116,7 @@ fn Liste(meldungen: Vec<Meldung>, ungespeichert: bool, datei: Memo<DateiPfad>) -
         .into_any()
     };
     view! {
-        {ungespeichert.then(|| view! { <p class="rest">"Meldungen des Texts im Editor (nicht gespeichert)"</p> })}
+        {ungespeichert.then(|| view! { <p class="rest">{t!("Meldungen des Texts im Editor (nicht gespeichert)", "Messages of the text in the editor (not saved)")}</p> })}
         {oben}
         {(!bau.is_empty()).then(|| view! { <Bauhinweise liste=bau datei/> })}
     }
@@ -206,7 +206,7 @@ fn Bauhinweise(liste: Vec<Meldung>, datei: Memo<DateiPfad>) -> impl IntoView {
             view! {
                 <li class="meldungszeile bauhinweis" class:leise=leise>
                     <button type="button" class="springe" on:click=springe data-zeile=zeile data-bauhinweis=element>
-                        <span class="ort">{format!("{}, Zeile {}", m.datei, m.stelle.zeile)}</span>
+                        <span class="ort">{t!(format!("{}, Zeile {}", m.datei, m.stelle.zeile), format!("{}, line {}", m.datei, m.stelle.zeile))}</span>
                         <span class="art">" · "</span>
                         <span class="satz">{m.satz}</span>
                     </button>
@@ -219,23 +219,32 @@ fn Bauhinweise(liste: Vec<Meldung>, datei: Memo<DateiPfad>) -> impl IntoView {
         let mut teile = Vec::new();
         if laut > 0 {
             teile.push(if laut == 1 {
-                "1 Hinweis vom Bauen".to_owned()
+                t!("1 Hinweis vom Bauen", "1 building hint").to_owned()
             } else {
-                format!("{laut} Hinweise vom Bauen")
+                t!(
+                    format!("{laut} Hinweise vom Bauen"),
+                    format!("{laut} building hints")
+                )
             });
         }
         if leise > 0 {
             teile.push(if laut == 0 {
-                format!("Hinweise vom Bauen: {leise} nur an einem Block, oft gewollt")
+                t!(
+                    format!("Hinweise vom Bauen: {leise} nur an einem Block, oft gewollt"),
+                    format!("Building hints: {leise} only at one block, often intended")
+                )
             } else {
-                format!("{leise} nur an einem Block")
+                t!(
+                    format!("{leise} nur an einem Block"),
+                    format!("{leise} only at one block")
+                )
             });
         }
         teile.join(" · ")
     };
     view! {
         <details class="bauhinweise" class:nur-leise=laut == 0 data-bauhinweise=gesamt data-bauhinweise-laut=laut prop:open=move || offen.get() on:toggle=umgeklappt>
-            <summary title="Was beim Bauen auffällt, aber kein Fehler ist: Größen, die nichts nennt, Größen an nur einem Block, Bausteine ohne Teil.">{titel}</summary>
+            <summary title=t!("Was beim Bauen auffällt, aber kein Fehler ist: Größen, die nichts nennt, Größen an nur einem Block, Bausteine ohne Teil.", "What stands out while building but is no error: quantities nothing names, quantities at only one block, components without a part.")>{titel}</summary>
             <ul class="meldungen">{zeilen}</ul>
             <Rest gezeigt=gesamt.min(HOECHSTENS) gesamt/>
         </details>
