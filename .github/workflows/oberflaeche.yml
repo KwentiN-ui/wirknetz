@@ -1,6 +1,13 @@
 # Server und Oberfläche. Läuft bei Änderungen an protokoll, dienst, oberflaeche, browser,
 # server, dem Stil oder am Kern (die Tests hier sind die Verträge zwischen Kern und
 # Server). Die Testsuite des Kerns läuft hier nicht.
+#
+# Die Jobs laufen gleichzeitig: Format und Clippy (nativ und WASM), die Tests im
+# Debug-Profil, und die Zeitgrenzen des Dienstes im Release-Profil (sie gelten nur ohne
+# debug_assertions; der Dienst braucht dafür die Oberfläche nicht). Der volle Release-Bau
+# mit cargo-leptos dauert über zehn Minuten, weil die Oberfläche optimiert sehr langsam
+# baut; er läuft nur auf main, von Hand gestartet (beides mit der WASM-Größe in der
+# Zusammenfassung) und im Release-Workflow. Den Typcheck für Server und Browser deckt Clippy schon im PR ab.
 name: Oberfläche
 
 on:
@@ -39,14 +46,27 @@ on:
       - "rust-toolchain.toml"
       - "clippy.toml"
       - ".github/workflows/oberflaeche.yml"
+  # Von Hand (Actions → Oberfläche → Run workflow) auf einem beliebigen Zweig, auch mit
+  # dem Release-Bau.
+  workflow_dispatch:
+
+
+# Ein neuer Push auf denselben PR bricht den laufenden Lauf ab.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Keine Debug-Infos: die Oberfläche baut damit gut ein Drittel schneller, der Cache
+  # bleibt klein.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   PAKETE: -p protokoll -p dienst -p oberflaeche -p browser -p server
 
 jobs:
-  pruefen:
+  statisch:
+    name: Format und Clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,14 +75,11 @@ jobs:
           rustup toolchain install
           rustup target add wasm32-unknown-unknown
           rustup show active-toolchain
+      # Nur main schreibt den Cache, PRs lesen ihn; so verdrängen PR-Zweige ihn nicht.
       - uses: Swatinem/rust-cache@v2
         with:
-          key: oberflaeche
-      - uses: cargo-bins/cargo-binstall@main
-      - name: cargo-leptos 0.3.12 (vorgebaut)
-        run: |
-          cargo binstall --no-confirm --locked cargo-leptos@0.3.12
-          cargo leptos --version
+          key: oberflaeche-statisch
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         run: cargo fmt $PAKETE --check
       - name: Kern und Dienst nicht im WASM
@@ -78,11 +95,65 @@ jobs:
         run: |
           cargo clippy -p oberflaeche --all-targets --features ssr -- -D warnings
           cargo clippy -p oberflaeche -p browser --target wasm32-unknown-unknown --features oberflaeche/hydrate -- -D warnings
+
+  tests:
+    name: Tests (Verträge, Seiten, große Kette)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: oberflaeche-tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Tests
+        run: cargo nextest run -p protokoll -p dienst -p oberflaeche -p server --no-fail-fast
+      - name: Doku-Tests
+        run: cargo test -p protokoll -p dienst --doc
+
+  zeiten:
+    name: Zeitgrenzen des Dienstes (Release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: oberflaeche-zeiten
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Tests (Release)
+        run: cargo nextest run -p protokoll -p dienst --release --no-fail-fast
+
+  bauen:
+    name: Release-Bau und WASM-Größe
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain aus rust-toolchain.toml, dazu das WASM-Ziel
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: oberflaeche-bauen
+      - uses: cargo-bins/cargo-binstall@main
+      - name: cargo-leptos 0.3.12 (vorgebaut)
+        run: |
+          cargo binstall --no-confirm --locked cargo-leptos@0.3.12
+          cargo leptos --version
       - name: Bauen (cargo leptos build --release)
         run: cargo leptos build --release --precompress
       - name: Größe der WASM-Datei
         run: |
           ls -l target/site/pkg/
           echo "WASM: $(stat -c %s target/site/pkg/wirknetz.wasm) Bytes, Brotli $(stat -c %s target/site/pkg/wirknetz.wasm.br) Bytes" >> "$GITHUB_STEP_SUMMARY"
-      - name: Tests (Verträge, Seiten, große Kette)
-        run: cargo test -p protokoll -p dienst -p oberflaeche -p server --release -- --nocapture
