@@ -43,12 +43,27 @@ pub enum PfadFehler {
 impl fmt::Display for PfadFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Leer => "Der Dateiname ist leer",
-            Self::Endung => "Der Dateiname muss auf .wn enden",
-            Self::Absolut => "Der Pfad muss relativ zum Modellordner sein",
-            Self::Glied => "Der Pfad darf keine leeren Glieder, „.“ oder „..“ enthalten",
-            Self::Zeichen => "Der Pfad darf weder \\ noch : noch Steuerzeichen enthalten",
-            Self::Versteckt => "Kein Glied des Pfads darf mit einem Punkt beginnen",
+            Self::Leer => t!("Der Dateiname ist leer", "The file name is empty"),
+            Self::Endung => t!(
+                "Der Dateiname muss auf .wn enden",
+                "The file name must end in .wn"
+            ),
+            Self::Absolut => t!(
+                "Der Pfad muss relativ zum Modellordner sein",
+                "The path must be relative to the model folder"
+            ),
+            Self::Glied => t!(
+                "Der Pfad darf keine leeren Glieder, „.“ oder „..“ enthalten",
+                "The path must not contain empty parts, “.” or “..”"
+            ),
+            Self::Zeichen => t!(
+                "Der Pfad darf weder \\ noch : noch Steuerzeichen enthalten",
+                "The path must contain neither \\ nor : nor control characters"
+            ),
+            Self::Versteckt => t!(
+                "Kein Glied des Pfads darf mit einem Punkt beginnen",
+                "No part of the path may start with a dot"
+            ),
         })
     }
 }
@@ -162,7 +177,7 @@ impl Ordnerstand {
 
 impl fmt::Display for Ordnerstand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Stand {}", self.0)
+        schreibe!(f, "Stand {}", "Revision {}", self.0)
     }
 }
 
@@ -404,9 +419,18 @@ impl fmt::Display for AnlegeFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Pfad(p) => p.fmt(f),
-            Self::Vorhanden { pfad } => write!(f, "{pfad} gibt es schon"),
-            Self::Schreiben { text } => write!(f, "Schreiben fehlgeschlagen: {text}"),
-            Self::NurLesen => f.write_str("Der Server läuft nur lesend; nichts wird angelegt"),
+            Self::Vorhanden { pfad } => {
+                schreibe!(f, "{pfad} gibt es schon", "{pfad} already exists")
+            }
+            Self::Schreiben { text } => schreibe!(
+                f,
+                "Schreiben fehlgeschlagen: {text}",
+                "Writing failed: {text}"
+            ),
+            Self::NurLesen => f.write_str(t!(
+                "Der Server läuft nur lesend; nichts wird angelegt",
+                "The server runs read-only; nothing is created"
+            )),
         }
     }
 }
@@ -443,9 +467,17 @@ pub enum DateiFehler {
 impl fmt::Display for DateiFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unbekannt { datei } => write!(f, "{datei} gibt es nicht"),
-            Self::Unlesbar { text } => write!(f, "Datei nicht lesbar: {text}"),
-            Self::Schreiben { text } => write!(f, "Schreiben fehlgeschlagen: {text}"),
+            Self::Unbekannt { datei } => {
+                schreibe!(f, "{datei} gibt es nicht", "{datei} does not exist")
+            }
+            Self::Unlesbar { text } => {
+                schreibe!(f, "Datei nicht lesbar: {text}", "File not readable: {text}")
+            }
+            Self::Schreiben { text } => schreibe!(
+                f,
+                "Schreiben fehlgeschlagen: {text}",
+                "Writing failed: {text}"
+            ),
         }
     }
 }

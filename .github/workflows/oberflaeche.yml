@@ -16,6 +16,7 @@ on:
     paths:
       - "kern/src/**"
       - "einheit/src/**"
+      - "sprache/src/**"
       - "protokoll/**"
       - "dienst/**"
       - "oberflaeche/**"
@@ -33,6 +34,7 @@ on:
     paths:
       - "kern/src/**"
       - "einheit/src/**"
+      - "sprache/src/**"
       - "protokoll/**"
       - "dienst/**"
       - "oberflaeche/**"
@@ -62,7 +64,7 @@ env:
   # Keine Debug-Infos: die Oberfläche baut damit gut ein Drittel schneller, der Cache
   # bleibt klein.
   CARGO_PROFILE_DEV_DEBUG: "0"
-  PAKETE: -p protokoll -p dienst -p oberflaeche -p browser -p server
+  PAKETE: -p wirknetz-sprache -p protokoll -p dienst -p oberflaeche -p browser -p server
 
 jobs:
   statisch:
@@ -90,7 +92,7 @@ jobs:
             exit 1
           fi
       - name: Clippy nativ
-        run: cargo clippy -p protokoll -p dienst -p server --all-targets -- -D warnings
+        run: cargo clippy -p wirknetz-sprache -p protokoll -p dienst -p server --all-targets -- -D warnings
       - name: Clippy oberflaeche (Server und Browser)
         run: |
           cargo clippy -p oberflaeche --all-targets --features ssr -- -D warnings
@@ -111,7 +113,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: Tests
-        run: cargo nextest run -p protokoll -p dienst -p oberflaeche -p server --no-fail-fast
+        run: cargo nextest run -p wirknetz-sprache -p protokoll -p dienst -p oberflaeche -p server --no-fail-fast
       - name: Doku-Tests
         run: cargo test -p protokoll -p dienst --doc
 

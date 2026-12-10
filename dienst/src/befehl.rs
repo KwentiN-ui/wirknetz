@@ -53,9 +53,15 @@ fn abgelehnt(grund: impl Into<String>) -> Befehlsergebnis {
 
 fn aus_kern(f: &Aenderungsfehler) -> Befehlsergebnis {
     abgelehnt(match f {
-        Aenderungsfehler::Lesen(l) => format!("Das ergäbe einen Fehler: {}", l.ursache),
+        Aenderungsfehler::Lesen(l) => t!(
+            format!("Das ergäbe einen Fehler: {}", l.ursache),
+            format!("That would give an error: {}", l.ursache)
+        ),
         Aenderungsfehler::InAndererDatei { datei, .. } => {
-            format!("Das steht in der genutzten Datei {datei}; dort ändern.")
+            t!(
+                format!("Das steht in der genutzten Datei {datei}; dort ändern."),
+                format!("That is in the used file {datei}; change it there.")
+            )
         }
         anders => {
             let mut s = anders.to_string();
@@ -187,11 +193,20 @@ fn bereich(text: &str) -> Result<Option<Bereich>, String> {
         protokoll::dezimalpunkt(s.trim())
             .trim()
             .parse::<f64>()
-            .map_err(|_| format!("„{}“ ist keine Zahl", s.trim()))
+            .map_err(|_| {
+                t!(
+                    format!("„{}“ ist keine Zahl", s.trim()),
+                    format!("“{}” is not a number", s.trim())
+                )
+            })
     };
-    let (a, b) = t
-        .split_once("..")
-        .ok_or_else(|| "Bereich bitte als „von..bis“ schreiben, etwa 0.02..0.1".to_owned())?;
+    let (a, b) = t.split_once("..").ok_or_else(|| {
+        t!(
+            "Bereich bitte als „von..bis“ schreiben, etwa 0.02..0.1",
+            "Please write the range as “from..to”, e.g. 0.02..0.1"
+        )
+        .to_owned()
+    })?;
     Bereich::neu(zahl(a)?, zahl(b)?)
         .map(Some)
         .map_err(|f| f.to_string())
@@ -261,8 +276,13 @@ fn zeilenname_pruefen(wunsch: &str) -> Result<(), Befehlsergebnis> {
     if wunsch.is_empty() || wirknetz_kern::zeilenname::ist_zeilenname(wunsch) {
         return Ok(());
     }
-    Err(abgelehnt(format!(
-        "„{wunsch}“ geht als Zeilenname nicht: Ein Zeilenname darf alles enthalten außer Anführungszeichen und Zeilenumbrüchen"
+    Err(abgelehnt(t!(
+        format!(
+            "„{wunsch}“ geht als Zeilenname nicht: Ein Zeilenname darf alles enthalten außer Anführungszeichen und Zeilenumbrüchen"
+        ),
+        format!(
+            "“{wunsch}” does not work as a row name: a row name may contain anything except quotes and line breaks"
+        )
     )))
 }
 
@@ -282,9 +302,12 @@ fn setze_inhalt(
     name: &str,
     inhalt: &str,
 ) -> Result<(), Befehlsergebnis> {
-    let p = q
-        .finde(Elementart::Block, name, ebene)
-        .ok_or_else(|| abgelehnt(format!("Kein Block „{name}“ auf dieser Ebene")))?;
+    let p = q.finde(Elementart::Block, name, ebene).ok_or_else(|| {
+        abgelehnt(t!(
+            format!("Kein Block „{name}“ auf dieser Ebene"),
+            format!("No block “{name}” on this level")
+        ))
+    })?;
     let kopf = q
         .stueck(p)
         .and_then(|s| s.text().lines().next())
@@ -405,10 +428,12 @@ fn eins(
     ebene: &Ebenenwahl,
     befehl: &Befehl,
 ) -> Result<Ausgefuehrt, Befehlsergebnis> {
-    let text = texte
-        .get(datei)
-        .copied()
-        .ok_or_else(|| abgelehnt(format!("{datei} ist nicht lesbar")))?;
+    let text = texte.get(datei).copied().ok_or_else(|| {
+        abgelehnt(t!(
+            format!("{datei} ist nicht lesbar"),
+            format!("{datei} is not readable")
+        ))
+    })?;
     // Ab der Wurzel des Ordners gelesen: `use` mit `..` und neue `use`-Zeilen gehen
     // dann über Unterordner hinweg, ein Kreis wird erkannt.
     let wurzel = Ordnerquelle { ordner: "", texte };
@@ -456,7 +481,12 @@ fn eins(
             };
             let name = q
                 .freier_name(ebene, Elementart::Groesse, wunsch)
-                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("„{wunsch}“ ist kein gültiger Name"),
+                        format!("“{wunsch}” is not a valid name")
+                    ))
+                })?;
             let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
             q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
                 .map_err(|f| aus_kern(&f))?;
@@ -468,22 +498,38 @@ fn eins(
             ort,
         } => {
             if groessen.is_empty() {
-                return Err(abgelehnt("Ein Block braucht mindestens eine Größe"));
+                return Err(abgelehnt(t!(
+                    "Ein Block braucht mindestens eine Größe",
+                    "A block needs at least one quantity"
+                )));
             }
             let name = if name.trim().is_empty() {
                 // Vorgabe aus den Größen, damit nicht jeder Block gleich heißt.
                 [
-                    Some(format!("Zusammenhang {}", groessen.join(" "))),
-                    Some("Zusammenhang".to_owned()),
+                    Some(t!(
+                        format!("Zusammenhang {}", groessen.join(" ")),
+                        format!("Relation {}", groessen.join(" "))
+                    )),
+                    Some(t!("Zusammenhang", "Relation").to_owned()),
                 ]
                 .into_iter()
                 .flatten()
                 .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
-                .ok_or_else(|| abgelehnt("Kein freier Name für den Block"))?
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        "Kein freier Name für den Block",
+                        "No free name for the block"
+                    ))
+                })?
             } else {
                 let wunsch = name.trim();
                 q.freier_name(ebene, Elementart::Block, wunsch)
-                    .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?
+                    .ok_or_else(|| {
+                        abgelehnt(t!(
+                            format!("„{wunsch}“ ist kein gültiger Blockname"),
+                            format!("“{wunsch}” is not a valid block name")
+                        ))
+                    })?
             };
             let entwurf = Entwurf::Abhaengigkeit {
                 name: name.clone(),
@@ -503,18 +549,28 @@ fn eins(
                 // Vorgabe aus der Beschreibung der Größe, sonst aus ihrem Namen.
                 let beschreibung = alte_beschreibung(&q, ebene, links);
                 [
-                    beschreibung.map(|b| format!("Nachweis {b}")),
-                    Some(format!("Nachweis {links}")),
-                    Some("Nachweis".to_owned()),
+                    beschreibung.map(|b| t!(format!("Nachweis {b}"), format!("Check {b}"))),
+                    Some(t!(format!("Nachweis {links}"), format!("Check {links}"))),
+                    Some(t!("Nachweis", "Check").to_owned()),
                 ]
                 .into_iter()
                 .flatten()
                 .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
-                .ok_or_else(|| abgelehnt("Kein freier Name für den Nachweis"))?
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        "Kein freier Name für den Nachweis",
+                        "No free name for the check"
+                    ))
+                })?
             } else {
                 let wunsch = name.trim();
                 q.freier_name(ebene, Elementart::Block, wunsch)
-                    .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Blockname")))?
+                    .ok_or_else(|| {
+                        abgelehnt(t!(
+                            format!("„{wunsch}“ ist kein gültiger Blockname"),
+                            format!("“{wunsch}” is not a valid block name")
+                        ))
+                    })?
             };
             let entwurf = Entwurf::Nachweis {
                 name: name.clone(),
@@ -530,9 +586,12 @@ fn eins(
             groesse,
             loesen,
         } => {
-            let p = q
-                .finde(Elementart::Block, block, ebene)
-                .ok_or_else(|| abgelehnt(format!("Kein Block „{block}“ auf dieser Ebene")))?;
+            let p = q.finde(Elementart::Block, block, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Kein Block „{block}“ auf dieser Ebene"),
+                    format!("No block “{block}” on this level")
+                ))
+            })?;
             let form = q
                 .blockinhalt(p)
                 .map_or(Wissensform::Verlauf, |b| b.wissensform);
@@ -541,8 +600,13 @@ fn eins(
                 .then(|| Blockstufe::aus_text(&rest))
                 .flatten();
             let Some(stufe) = stufe else {
-                return Err(abgelehnt(format!(
-                    "„{block}“ hat eine Formel: Welche Größen er verbindet, sagt die Formel. In den Eigenschaften die Formel ändern."
+                return Err(abgelehnt(t!(
+                    format!(
+                        "„{block}“ hat eine Formel: Welche Größen er verbindet, sagt die Formel. In den Eigenschaften die Formel ändern."
+                    ),
+                    format!(
+                        "“{block}” has a formula: the formula says which quantities it connects. Change the formula in the properties."
+                    )
                 )));
             };
             let Some(neu) = stufe.verbunden(groesse, *loesen) else {
@@ -574,15 +638,21 @@ fn eins(
             };
             let inhalt = stufe.text();
             if inhalt.is_empty() {
-                return Err(abgelehnt("Der Inhalt des Blocks ist leer"));
+                return Err(abgelehnt(t!(
+                    "Der Inhalt des Blocks ist leer",
+                    "The block's content is empty"
+                )));
             }
             setze_inhalt(&mut q, ebene, block, &inhalt)?;
             Ok(einzeln(q, Some(format!("block:{block}"))))
         }
         Befehl::GroesseAendern { name, angaben } => {
-            let p = q
-                .finde(Elementart::Groesse, name, ebene)
-                .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
+            let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Keine Größe „{name}“ auf dieser Ebene"),
+                    format!("No quantity “{name}” on this level")
+                ))
+            })?;
             let alt_menge = alte_wertemenge(&q, ebene, name);
             let mut g = groesse(name, angaben, im_baustein).map_err(abgelehnt)?;
             if let Some(m) = alt_menge {
@@ -593,13 +663,26 @@ fn eins(
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
         }
         Befehl::Umbenennen { element: e, neu } => {
-            let (art, name) = element(e).ok_or_else(|| abgelehnt("Unbekanntes Element"))?;
-            let p = platz(&q, art, name, ebene)
-                .ok_or_else(|| abgelehnt(format!("„{name}“ steht nicht auf dieser Ebene")))?;
-            let ort = namensort(&q, p, name)
-                .ok_or_else(|| abgelehnt(format!("Den Namen „{name}“ finde ich nicht")))?;
-            let neue = umbenennen_an(texte, datei, text, ort, neu)
-                .ok_or_else(|| abgelehnt(format!("Den Namen „{name}“ finde ich nicht")))??;
+            let (art, name) = element(e)
+                .ok_or_else(|| abgelehnt(t!("Unbekanntes Element", "Unknown element")))?;
+            let p = platz(&q, art, name, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("„{name}“ steht nicht auf dieser Ebene"),
+                    format!("“{name}” is not on this level")
+                ))
+            })?;
+            let ort = namensort(&q, p, name).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Den Namen „{name}“ finde ich nicht"),
+                    format!("I cannot find the name “{name}”")
+                ))
+            })?;
+            let neue = umbenennen_an(texte, datei, text, ort, neu).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Den Namen „{name}“ finde ich nicht"),
+                    format!("I cannot find the name “{name}”")
+                ))
+            })??;
             let art_wort = e.split_once(':').map_or("groesse", |(a, _)| a);
             Ok(Ausgefuehrt {
                 texte: neue,
@@ -615,7 +698,10 @@ fn eins(
                 spalte: *spalte,
             };
             let neue = umbenennen_an(texte, datei, text, ort, neu).ok_or_else(|| {
-                abgelehnt("An dieser Stelle steht kein Name, den ich umbenennen kann")
+                abgelehnt(t!(
+                    "An dieser Stelle steht kein Name, den ich umbenennen kann",
+                    "There is no name here that I can rename"
+                ))
             })??;
             Ok(Ausgefuehrt {
                 texte: neue,
@@ -649,22 +735,42 @@ fn eins(
                 let mut alle = liste.clone();
                 alle.extend(nutzer.iter().map(|b| format!("block:{b}")));
                 return Err(Befehlsergebnis::Abgelehnt {
-                    grund: format!(
-                        "{} {} in {} benutzt.",
-                        aufzaehlung(&benutzte),
-                        if benutzte.len() == 1 {
-                            "wird"
-                        } else {
-                            "werden"
-                        },
-                        aufzaehlung(&nutzer.iter().map(String::as_str).collect::<Vec<_>>())
+                    grund: t!(
+                        format!(
+                            "{} {} in {} benutzt.",
+                            aufzaehlung(&benutzte),
+                            if benutzte.len() == 1 {
+                                t!("wird", "is")
+                            } else {
+                                t!("werden", "are")
+                            },
+                            aufzaehlung(&nutzer.iter().map(String::as_str).collect::<Vec<_>>())
+                        ),
+                        format!(
+                            "{} {} used in {}.",
+                            aufzaehlung(&benutzte),
+                            if benutzte.len() == 1 {
+                                t!("wird", "is")
+                            } else {
+                                t!("werden", "are")
+                            },
+                            aufzaehlung(&nutzer.iter().map(String::as_str).collect::<Vec<_>>())
+                        )
                     ),
                     meldungen: Vec::new(),
                     vorschlaege: vec![Folgevorschlag {
                         text: if nutzer.len() == 1 {
-                            "mit diesem Block entfernen".to_owned()
+                            t!(
+                                "mit diesem Block entfernen",
+                                "remove together with this block"
+                            )
+                            .to_owned()
                         } else {
-                            "mit diesen Blöcken entfernen".to_owned()
+                            t!(
+                                "mit diesen Blöcken entfernen",
+                                "remove together with these blocks"
+                            )
+                            .to_owned()
                         },
                         befehl: Befehl::Entfernen(alle),
                     }],
@@ -684,15 +790,19 @@ fn eins(
         }
         Befehl::Anschluss { groessen, an } => {
             if !im_baustein && *an {
-                return Err(abgelehnt(
+                return Err(abgelehnt(t!(
                     "Anschlüsse gibt es nur in einem Baustein: Sie zeigen, was ein Teil nach außen anbietet.",
-                ));
+                    "Ports exist only in a component: they show what a part offers to the outside."
+                )));
             }
             let mut erste = None;
             for name in groessen {
-                let p = q
-                    .finde(Elementart::Groesse, name, ebene)
-                    .ok_or_else(|| abgelehnt(format!("Keine Größe „{name}“ auf dieser Ebene")))?;
+                let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("Keine Größe „{name}“ auf dieser Ebene"),
+                        format!("No quantity “{name}” on this level")
+                    ))
+                })?;
                 q.setze_anschluss(p, *an).map_err(|f| aus_kern(&f))?;
                 erste.get_or_insert_with(|| format!("groesse:{name}"));
             }
@@ -706,7 +816,10 @@ fn eins(
             datei: bausteindatei,
         } => {
             if ebene == Some(baustein.as_str()) {
-                return Err(abgelehnt("Ein Baustein kann sich nicht selbst enthalten."));
+                return Err(abgelehnt(t!(
+                    "Ein Baustein kann sich nicht selbst enthalten.",
+                    "A component cannot contain itself."
+                )));
             }
             let wurzel = Ordnerquelle { ordner: "", texte };
             // Die Anschlüsse des Bausteins: aus dieser Datei oder aus seiner.
@@ -717,12 +830,20 @@ fn eins(
                 });
                 let gelesen = fremd.as_ref().unwrap_or(&q).modell();
                 let modell = gelesen.modell.as_ref().ok_or_else(|| {
-                    abgelehnt("Die Datei des Bausteins hat einen Fehler; erst den beheben")
+                    abgelehnt(t!(
+                        "Die Datei des Bausteins hat einen Fehler; erst den beheben",
+                        "The component's file has an error; fix that first"
+                    ))
                 })?;
                 let b = modell
                     .baustein_id(baustein)
                     .and_then(|id| modell.baustein(id))
-                    .ok_or_else(|| abgelehnt(format!("Keinen Baustein „{baustein}“ gefunden")))?;
+                    .ok_or_else(|| {
+                        abgelehnt(t!(
+                            format!("Keinen Baustein „{baustein}“ gefunden"),
+                            format!("No component “{baustein}” found")
+                        ))
+                    })?;
                 b.anschluesse().map(|(_, g)| g.name().to_owned()).collect()
             };
             let uebergaben: Vec<(String, String)> = if *gleichnamige {
@@ -741,7 +862,12 @@ fn eins(
             };
             let name = q
                 .freier_name(ebene, Elementart::Teil, &wunsch)
-                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("„{wunsch}“ ist kein gültiger Name"),
+                        format!("“{wunsch}” is not a valid name")
+                    ))
+                })?;
             let entwurf = Entwurf::Teil {
                 name: name.clone(),
                 baustein: baustein.clone(),
@@ -753,7 +879,10 @@ fn eins(
                 .map_err(|f| aus_kern(&f))?;
             let mut a = einzeln(q, Some(format!("teil:{name}")));
             if let Some(n) = eingesetzt.nutze {
-                a.hinweis = format!("Dazu die Zeile nutze \"{n}\" am Dateianfang.");
+                a.hinweis = t!(
+                    format!("Dazu die Zeile nutze \"{n}\" am Dateianfang."),
+                    format!("This needs the line use \"{n}\" at the start of the file.")
+                );
             }
             Ok(a)
         }
@@ -771,7 +900,10 @@ fn eins(
                 .and_then(|alt| entfernen_angebot(&q, ebene, alt));
             let mut a = einzeln(q, Some(format!("teil:{teil}")));
             if let Some(vorher) = v.vorher {
-                a.hinweis = format!("{teil}.{innen} hing vorher an {vorher}.");
+                a.hinweis = t!(
+                    format!("{teil}.{innen} hing vorher an {vorher}."),
+                    format!("{teil}.{innen} was attached to {vorher} before.")
+                );
             }
             a.angebote.extend(angebot);
             Ok(a)
@@ -798,21 +930,38 @@ fn eins(
             let groesse = v.groesse.clone();
             let mut a = einzeln(q, Some(format!("groesse:{groesse}")));
             a.hinweis = match (v.angelegt.is_some(), v.ersetzt) {
-                (true, _) => format!("Neue Größe {groesse} verbindet beide."),
+                (true, _) => t!(
+                    format!("Neue Größe {groesse} verbindet beide."),
+                    format!("New quantity {groesse} connects both.")
+                ),
                 (false, Some(alt)) => {
-                    format!("{tb}.{gb} hängt jetzt an {groesse} statt an {alt}.")
+                    t!(
+                        format!("{tb}.{gb} hängt jetzt an {groesse} statt an {alt}."),
+                        format!("{tb}.{gb} is now attached to {groesse} instead of {alt}.")
+                    )
                 }
-                (false, None) => format!("Beide hängen an {groesse}."),
+                (false, None) => t!(
+                    format!("Beide hängen an {groesse}."),
+                    format!("Both are attached to {groesse}.")
+                ),
             };
             Ok(a)
         }
         Befehl::UebergabeNeu { teil, innen, ort } => {
             let angaben = teilgroesse_angaben(&q, ebene, teil, innen).ok_or_else(|| {
-                abgelehnt(format!("„{innen}“ ist keine Größe im Baustein von {teil}"))
+                abgelehnt(t!(
+                    format!("„{innen}“ ist keine Größe im Baustein von {teil}"),
+                    format!("“{innen}” is not a quantity in the component of {teil}")
+                ))
             })?;
             let name = q
                 .freier_name(ebene, Elementart::Groesse, innen)
-                .ok_or_else(|| abgelehnt(format!("„{innen}“ ist kein gültiger Name")))?;
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("„{innen}“ ist kein gültiger Name"),
+                        format!("“{innen}” is not a valid name")
+                    ))
+                })?;
             let mut angaben = angaben;
             if name != innen.trim() && !angaben.beschreibung.is_empty() {
                 // Zwei herausgeführte Größen gleicher Herkunft sollen sich unterscheiden.
@@ -829,11 +978,20 @@ fn eins(
                 .as_deref()
                 .and_then(|alt| entfernen_angebot(&q, ebene, alt));
             let mut a = einzeln(q, Some(format!("groesse:{name}")));
-            a.hinweis = format!("Neue Größe {name} = {teil}.{innen}.");
+            a.hinweis = t!(
+                format!("Neue Größe {name} = {teil}.{innen}."),
+                format!("New quantity {name} = {teil}.{innen}.")
+            );
             if let Some(vorher) = v.vorher {
-                let _ = write!(
-                    a.hinweis,
-                    " Vorher hing {teil}.{innen} an {vorher}; diese Verbindung ist gelöst."
+                let _ = t!(
+                    write!(
+                        a.hinweis,
+                        " Vorher hing {teil}.{innen} an {vorher}; diese Verbindung ist gelöst."
+                    ),
+                    write!(
+                        a.hinweis,
+                        " Before, {teil}.{innen} was attached to {vorher}; that connection is released."
+                    )
                 );
             }
             a.angebote.extend(angebot);
@@ -843,7 +1001,10 @@ fn eins(
             let g = q.trenne(ebene, teil, innen).map_err(|f| aus_kern(&f))?;
             let mut a = einzeln(q, Some(format!("teil:{teil}")));
             if g.ohne_verwendung {
-                a.hinweis = format!("{} wird jetzt nirgends mehr benutzt.", g.aussen);
+                a.hinweis = t!(
+                    format!("{} wird jetzt nirgends mehr benutzt.", g.aussen),
+                    format!("{} is no longer used anywhere.", g.aussen)
+                );
                 a.angebote.push(Folgevorschlag {
                     text: format!("{} entfernen", g.aussen),
                     befehl: Befehl::Entfernen(vec![format!("groesse:{}", g.aussen)]),
@@ -927,9 +1088,15 @@ fn eins(
                         .take(2)
                         .collect();
                     if namen.is_empty() {
-                        format!("Zeile {nr} ({})", kopf.join(" "))
+                        t!(
+                            format!("Zeile {nr} ({})", kopf.join(" ")),
+                            format!("Line {nr} ({})", kopf.join(" "))
+                        )
                     } else {
-                        format!("Zeile {nr} ({}): {}", kopf.join(" "), namen.join(", "))
+                        t!(
+                            format!("Zeile {nr} ({}): {}", kopf.join(" "), namen.join(", ")),
+                            format!("Line {nr} ({}): {}", kopf.join(" "), namen.join(", "))
+                        )
                     }
                 })
                 .collect();
@@ -948,23 +1115,42 @@ fn eins(
                         .iter()
                         .map(|(g, n)| format!("{g} ({n} weniger)"))
                         .collect();
-                    let _ = write!(
-                        satz,
-                        " Viele Anschlüsse; dazugewählt sparen welche: {}.",
-                        liste.join(", ")
+                    let _ = t!(
+                        write!(
+                            satz,
+                            " Viele Anschlüsse; dazugewählt sparen welche: {}.",
+                            liste.join(", ")
+                        ),
+                        write!(
+                            satz,
+                            " Many ports; selecting these too would save some: {}.",
+                            liste.join(", ")
+                        )
                     );
                 }
             }
             if !draussen.is_empty() {
-                let _ = write!(
-                    satz,
-                    " {} {} auf der Ebene, weil außerhalb der Auswahl benutzt; das Teil bekommt sie übergeben.",
-                    aufzaehlung(&draussen),
-                    if draussen.len() == 1 {
-                        "bleibt"
-                    } else {
-                        "bleiben"
-                    },
+                let _ = t!(
+                    write!(
+                        satz,
+                        " {} {} auf der Ebene, weil außerhalb der Auswahl benutzt; das Teil bekommt sie übergeben.",
+                        aufzaehlung(&draussen),
+                        if draussen.len() == 1 {
+                            t!("bleibt", "stays")
+                        } else {
+                            t!("bleiben", "stay")
+                        },
+                    ),
+                    write!(
+                        satz,
+                        " {} {} on the level because used outside the selection; the part gets them handed over.",
+                        aufzaehlung(&draussen),
+                        if draussen.len() == 1 {
+                            t!("bleibt", "stays")
+                        } else {
+                            t!("bleiben", "stay")
+                        },
+                    )
                 );
             }
             let mut a = einzeln(z.quelltext, Some(format!("teil:{}", z.teil)));
@@ -994,12 +1180,16 @@ fn eins(
                 &g.bereich_verloren,
             );
             if g.baustein_ohne_verwendung {
-                a.hinweis.push_str(
+                a.hinweis.push_str(t!(
                     " Der Baustein wird in dieser Datei nicht mehr verwendet; er bleibt stehen.",
-                );
+                    " The component is no longer used in this file; it stays."
+                ));
                 if let Some(b) = baustein_name.filter(|b| !b.is_empty()) {
                     a.angebote.push(Folgevorschlag {
-                        text: format!("Baustein {b} entfernen"),
+                        text: t!(
+                            format!("Baustein {b} entfernen"),
+                            format!("Remove component {b}")
+                        ),
                         befehl: Befehl::Entfernen(vec![format!("baustein:{b}")]),
                     });
                 }
@@ -1008,15 +1198,19 @@ fn eins(
         }
         Befehl::Symbol(bild) => {
             let Some(baustein) = ebene else {
-                return Err(abgelehnt(
+                return Err(abgelehnt(t!(
                     "Ein Symbol gehört zu einem Baustein: erst seine Ebene öffnen.",
-                ));
+                    "A symbol belongs to a component: open its level first."
+                )));
             };
             let formen = symbolformen(&bild.formen).map_err(abgelehnt)?;
             let mut plaetze = Vec::with_capacity(bild.plaetze.len());
             for (name, (x, y)) in &bild.plaetze {
                 let ort = Feldpunkt::neu(*x, *y).ok_or_else(|| {
-                    abgelehnt(format!("Der Platz von {name} liegt außerhalb des Felds"))
+                    abgelehnt(t!(
+                        format!("Der Platz von {name} liegt außerhalb des Felds"),
+                        format!("The place of {name} lies outside the field")
+                    ))
                 })?;
                 plaetze.push((name.as_str(), ort));
             }
@@ -1027,9 +1221,10 @@ fn eins(
         Befehl::Katalog(a) => katalog_aendern(&mut q, texte, datei, text, ebene, a),
         Befehl::PunktWerte { punkt, aenderungen } => {
             if im_baustein {
-                return Err(abgelehnt(
+                return Err(abgelehnt(t!(
                     "Punkte stehen auf der obersten Ebene einer Datei.",
-                ));
+                    "Points are on the top level of a file."
+                )));
             }
             // Dezimalkomma wie überall in der Oberfläche: Der Text bekommt den Punkt.
             let mit_punkt: Vec<String> = aenderungen
@@ -1070,12 +1265,13 @@ fn eins(
             ersetzen,
         } => {
             if im_baustein {
-                return Err(abgelehnt(
+                return Err(abgelehnt(t!(
                     "Punkte stehen auf der obersten Ebene einer Datei.",
-                ));
+                    "Points are on the top level of a file."
+                )));
             }
             let wunsch = if name.trim().is_empty() {
-                "Punkt"
+                t!("Punkt", "Point")
             } else {
                 name.trim()
             };
@@ -1089,7 +1285,10 @@ fn eins(
                 _ => q
                     .freier_name(None, Elementart::Punkt, wunsch)
                     .ok_or_else(|| {
-                        abgelehnt(format!("„{wunsch}“ geht nicht als Name eines Punkts"))
+                        abgelehnt(t!(
+                            format!("„{wunsch}“ geht nicht als Name eines Punkts"),
+                            format!("“{wunsch}” does not work as a point name")
+                        ))
                     })?,
             };
             let entwurf = Entwurf::Punkt {
@@ -1129,16 +1328,23 @@ fn eins(
             ersetzen,
         } => {
             if im_baustein {
-                return Err(abgelehnt(
+                return Err(abgelehnt(t!(
                     "Fragen stehen auf der obersten Ebene einer Datei.",
-                ));
+                    "Questions are on the top level of a file."
+                )));
             }
             let wunsch = name.trim();
             if wunsch.is_empty() {
-                return Err(abgelehnt("Die Frage braucht einen Namen."));
+                return Err(abgelehnt(t!(
+                    "Die Frage braucht einen Namen.",
+                    "The question needs a name."
+                )));
             }
             if q.finde(Elementart::Frage, wunsch, None).is_some() && !*ersetzen {
-                return Err(abgelehnt(format!("Eine Frage „{wunsch}“ gibt es schon.")));
+                return Err(abgelehnt(t!(
+                    format!("Eine Frage „{wunsch}“ gibt es schon."),
+                    format!("A question “{wunsch}” already exists.")
+                )));
             }
             let entwurf = crate::gespeichert::entwurf_aus(wunsch, beschreibung, abfrage);
             q.setze_frage(&entwurf).map_err(|f| aus_kern(&f))?;
@@ -1153,7 +1359,12 @@ fn eins(
         } => {
             let neu_text =
                 crate::gespeichert::ersetze_stelle(text, *zeile, *spalte, *laenge, alt, neu)
-                    .ok_or_else(|| abgelehnt(format!("An der Stelle steht nicht mehr „{alt}“.")))?;
+                    .ok_or_else(|| {
+                        abgelehnt(t!(
+                            format!("An der Stelle steht nicht mehr „{alt}“."),
+                            format!("“{alt}” is no longer at that place.")
+                        ))
+                    })?;
             Ok(Ausgefuehrt {
                 texte: vec![(datei.clone(), neu_text)],
                 waehle: None,
@@ -1162,14 +1373,23 @@ fn eins(
                 name: None,
             })
         }
-        Befehl::Mehrere(_) => Err(abgelehnt("Mehrere Befehle lassen sich nicht schachteln")),
+        Befehl::Mehrere(_) => Err(abgelehnt(t!(
+            "Mehrere Befehle lassen sich nicht schachteln",
+            "Several commands cannot be nested"
+        ))),
         Befehl::Zuruecksetzen(liste) => {
             let mut neue = Vec::new();
             for a in liste {
                 if texte.get(&a.datei).copied() != Some(a.nachher.as_str()) {
-                    return Err(abgelehnt(format!(
-                        "{} wurde inzwischen anders geändert; Rückgängig geht hier nicht mehr.",
-                        a.datei
+                    return Err(abgelehnt(t!(
+                        format!(
+                            "{} wurde inzwischen anders geändert; Rückgängig geht hier nicht mehr.",
+                            a.datei
+                        ),
+                        format!(
+                            "{} has been changed differently in the meantime; undo is no longer possible here.",
+                            a.datei
+                        )
                     )));
                 }
                 neue.push((a.datei.clone(), a.vorher.clone()));
@@ -1188,7 +1408,9 @@ fn eins(
 fn aus_umbau(f: &Umbaufehler) -> Befehlsergebnis {
     match f {
         Umbaufehler::Befehl(f) => aus_kern(f),
-        Umbaufehler::Verhindert(_) => abgelehnt(format!("Geht nicht: {f}")),
+        Umbaufehler::Verhindert(_) => {
+            abgelehnt(t!(format!("Geht nicht: {f}"), format!("Not possible: {f}")))
+        }
     }
 }
 
@@ -1241,12 +1463,18 @@ fn zusammengefasst_satz(
     anschluesse: &[(String, String)],
     umgeschrieben: &[String],
 ) -> String {
-    let mut satz = format!(
-        "Baustein {baustein} mit {gewandert} Element{}, an ihrer Stelle das Teil {teil}.",
-        if gewandert == 1 { "" } else { "en" }
+    let mut satz = t!(
+        format!(
+            "Baustein {baustein} mit {gewandert} Element{}, an ihrer Stelle das Teil {teil}.",
+            if gewandert == 1 { "" } else { "en" }
+        ),
+        format!(
+            "Component {baustein} with {gewandert} element{}, in their place the part {teil}.",
+            if gewandert == 1 { "" } else { "s" }
+        )
     );
     if anschluesse.is_empty() {
-        satz.push_str(" Er hat keine Anschlüsse.");
+        satz.push_str(t!(" Er hat keine Anschlüsse.", " It has no ports."));
     } else {
         let liste: Vec<String> = anschluesse
             .iter()
@@ -1258,18 +1486,31 @@ fn zusammengefasst_satz(
                 }
             })
             .collect();
-        let _ = write!(satz, " Anschlüsse: {}.", liste.join(", "));
+        let _ = t!(
+            write!(satz, " Anschlüsse: {}.", liste.join(", ")),
+            write!(satz, " Ports: {}.", liste.join(", "))
+        );
     }
     if !umgeschrieben.is_empty() {
         let n = umgeschrieben.len();
         let liste: Vec<&str> = umgeschrieben.iter().take(4).map(String::as_str).collect();
-        let _ = write!(
-            satz,
-            " {n} Zeile{} außerhalb führ{} jetzt über {teil}: {}{}.",
-            if n == 1 { "" } else { "n" },
-            if n == 1 { "t" } else { "en" },
-            liste.join("; "),
-            if n > 4 { ", …" } else { "" },
+        let _ = t!(
+            write!(
+                satz,
+                " {n} Zeile{} außerhalb führ{} jetzt über {teil}: {}{}.",
+                if n == 1 { "" } else { "n" },
+                if n == 1 { "t" } else { "en" },
+                liste.join("; "),
+                if n > 4 { ", …" } else { "" },
+            ),
+            write!(
+                satz,
+                " {n} line{} outside now lead{} via {teil}: {}{}.",
+                if n == 1 { "" } else { "s" },
+                if n == 1 { "s" } else { "" },
+                liste.join("; "),
+                if n > 4 { ", …" } else { "" },
+            )
         );
     }
     satz
@@ -1283,35 +1524,65 @@ fn aufgeloest_satz(
     verloren: &[wirknetz_kern::quelltext::Bereichsverlust],
 ) -> String {
     let n = eingesetzt.len();
-    let mut satz = format!(
-        "Teil {teil} aufgelöst: {n} Element{} auf der Ebene.",
-        if n == 1 { "" } else { "e" }
+    let mut satz = t!(
+        format!(
+            "Teil {teil} aufgelöst: {n} Element{} auf der Ebene.",
+            if n == 1 { "" } else { "e" }
+        ),
+        format!(
+            "Part {teil} dissolved: {n} element{} on the level.",
+            if n == 1 { "" } else { "s" }
+        )
     );
     let umbenannt: Vec<String> = eingesetzt
         .iter()
         .filter(|(_, innen, aussen)| innen != aussen)
-        .map(|(_, innen, aussen)| format!("{innen} heißt jetzt {aussen}"))
+        .map(|(_, innen, aussen)| {
+            t!(
+                format!("{innen} heißt jetzt {aussen}"),
+                format!("{innen} is now called {aussen}")
+            )
+        })
         .collect();
     if !umbenannt.is_empty() {
         let _ = write!(satz, " {}.", umbenannt.join(", "));
     }
     if umgeschrieben > 0 {
-        let _ = write!(
-            satz,
-            " {umgeschrieben} Stelle{} außerhalb geändert.",
-            if umgeschrieben == 1 { "" } else { "n" }
+        let _ = t!(
+            write!(
+                satz,
+                " {umgeschrieben} Stelle{} außerhalb geändert.",
+                if umgeschrieben == 1 { "" } else { "n" }
+            ),
+            write!(
+                satz,
+                " {umgeschrieben} place{} outside changed.",
+                if umgeschrieben == 1 { "" } else { "s" }
+            )
         );
     }
     for v in verloren {
         let innen = format!("{}..{}", v.bereich_innen.untere(), v.bereich_innen.obere());
         let aussen = v.bereich_aussen.as_ref().map_or_else(
-            || "keinen Bereich".to_owned(),
-            |b| format!("den Bereich {}..{}", b.untere(), b.obere()),
+            || t!("keinen Bereich", "no range").to_owned(),
+            |b| {
+                t!(
+                    format!("den Bereich {}..{}", b.untere(), b.obere()),
+                    format!("the range {}..{}", b.untere(), b.obere())
+                )
+            },
         );
-        let _ = write!(
-            satz,
-            " Achtung: der Bereich {innen} von {teil}.{} gilt nicht mehr; {} hat {aussen}.",
-            v.innen, v.aussen
+        let _ = t!(
+            write!(
+                satz,
+                " Achtung: der Bereich {innen} von {teil}.{} gilt nicht mehr; {} hat {aussen}.",
+                v.innen, v.aussen
+            ),
+            write!(
+                satz,
+                " Note: the range {innen} of {teil}.{} no longer applies; {} has {aussen}.",
+                v.innen, v.aussen
+            )
         );
     }
     satz
@@ -1387,10 +1658,20 @@ fn aufzaehlung(namen: &[&str]) -> String {
 fn symbolformen(formen: &[protokoll::Symbolform]) -> Result<Vec<Form>, String> {
     use protokoll::Symbolform as P;
     let punkt = |(x, y): (i32, i32)| {
-        Feldpunkt::neu(x, y).ok_or_else(|| format!("Der Punkt {x}, {y} liegt außerhalb des Felds"))
+        Feldpunkt::neu(x, y).ok_or_else(|| {
+            t!(
+                format!("Der Punkt {x}, {y} liegt außerhalb des Felds"),
+                format!("The point {x}, {y} lies outside the field")
+            )
+        })
     };
     let mass = |m: i32| {
-        Feldmass::neu(m).ok_or_else(|| format!("Das Maß {m} liegt nicht zwischen 1 und 200"))
+        Feldmass::neu(m).ok_or_else(|| {
+            t!(
+                format!("Das Maß {m} liegt nicht zwischen 1 und 200"),
+                format!("The size {m} is not between 1 and 200")
+            )
+        })
     };
     formen
         .iter()
@@ -1416,13 +1697,19 @@ fn symbolformen(formen: &[protokoll::Symbolform]) -> Result<Vec<Form>, String> {
                     punkte: Punkte::aus(
                         punkte.iter().map(|p| punkt(*p)).collect::<Result<_, _>>()?,
                     )
-                    .ok_or("Eine Linie braucht zwei Punkte")?,
+                    .ok_or(t!(
+                        "Eine Linie braucht zwei Punkte",
+                        "A line needs two points"
+                    ))?,
                 },
                 P::Vieleck { punkte, gefuellt } => Form::Vieleck {
                     punkte: Punkte::aus(
                         punkte.iter().map(|p| punkt(*p)).collect::<Result<_, _>>()?,
                     )
-                    .ok_or("Ein Vieleck braucht drei Punkte")?,
+                    .ok_or(t!(
+                        "Ein Vieleck braucht drei Punkte",
+                        "A polygon needs three points"
+                    ))?,
                     gefuellt: *gefuellt,
                 },
                 P::Text {
@@ -1623,22 +1910,34 @@ fn verlust_satz(v: &wirknetz_kern::quelltext::Zeilenverlust) -> String {
     let mut saetze = Vec::new();
     match punkte.len() {
         0 => {}
-        1 => saetze.push(format!("Punkt {} verliert seine Wahl.", punkte.join(""))),
-        _ => saetze.push(format!(
-            "Die Punkte {} verlieren ihre Wahl.",
-            punkte.join(", ")
+        1 => saetze.push(t!(
+            format!("Punkt {} verliert seine Wahl.", punkte.join("")),
+            format!("Point {} loses its pick.", punkte.join(""))
+        )),
+        _ => saetze.push(t!(
+            format!("Die Punkte {} verlieren ihre Wahl.", punkte.join(", ")),
+            format!("Points {} lose their pick.", punkte.join(", "))
         )),
     }
     if !fragen.is_empty() {
-        saetze.push(format!(
-            "Gespeicherte Frage {} nennt die Zeile weiter (das Lesen weist darauf hin).",
-            fragen.join(", ")
+        saetze.push(t!(
+            format!(
+                "Gespeicherte Frage {} nennt die Zeile weiter (das Lesen weist darauf hin).",
+                fragen.join(", ")
+            ),
+            format!(
+                "Saved question {} still names the row (reading points this out).",
+                fragen.join(", ")
+            )
         ));
     }
     if !v.tabellen.is_empty() {
-        saetze.push(format!(
-            "Stufentabelle {} verliert ihre Spalte.",
-            v.tabellen.join(", ")
+        saetze.push(t!(
+            format!(
+                "Stufentabelle {} verliert ihre Spalte.",
+                v.tabellen.join(", ")
+            ),
+            format!("Step table {} loses its column.", v.tabellen.join(", "))
         ));
     }
     saetze.join(" ")
@@ -1681,8 +1980,8 @@ fn katalog_aendern(
             let wunsch = name.trim();
             zeilenname_pruefen(wunsch)?;
             let kandidaten: Vec<String> = if wunsch.is_empty() {
-                std::iter::once("Neu".to_owned())
-                    .chain((2..1000).map(|i| format!("Neu{i}")))
+                std::iter::once(t!("Neu", "New").to_owned())
+                    .chain((2..1000).map(|i| t!(format!("Neu{i}"), format!("New{i}"))))
                     .collect()
             } else {
                 vec![wunsch.to_owned()]
@@ -1698,11 +1997,18 @@ fn katalog_aendern(
                     Err(f) => return Err(aus_kern(&f)),
                 }
             }
-            let (neu, z) = ergebnis.ok_or_else(|| abgelehnt("Kein freier Zeilenname"))?;
+            let (neu, z) = ergebnis
+                .ok_or_else(|| abgelehnt(t!("Kein freier Zeilenname", "No free row name")))?;
             if !z.tabellen.is_empty() {
-                hinweis = format!(
-                    "Stufentabelle {} hat für {neu} die Werte der Zeile davor bekommen; bitte prüfen.",
-                    z.tabellen.join(", ")
+                hinweis = t!(
+                    format!(
+                        "Stufentabelle {} hat für {neu} die Werte der Zeile davor bekommen; bitte prüfen.",
+                        z.tabellen.join(", ")
+                    ),
+                    format!(
+                        "Step table {} got the values of the row before for {neu}; please check.",
+                        z.tabellen.join(", ")
+                    )
                 );
             }
             // K6: Eine Zeile mit Vorgabenamen öffnet gleich ihr Umbenennen.
@@ -1725,13 +2031,25 @@ fn katalog_aendern(
             let p = q
                 .finde(Elementart::Katalog, katalog, ebene)
                 .or_else(|| q.finde(Elementart::Auswahl, katalog, ebene))
-                .ok_or_else(|| abgelehnt(format!("Den Katalog „{katalog}“ finde ich nicht")))?;
-            let ort = zeilen_textort(q, p, zeile)
-                .ok_or_else(|| abgelehnt(format!("Die Zeile „{zeile}“ finde ich nicht")))?;
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("Den Katalog „{katalog}“ finde ich nicht"),
+                        format!("I cannot find the catalog “{katalog}”")
+                    ))
+                })?;
+            let ort = zeilen_textort(q, p, zeile).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Die Zeile „{zeile}“ finde ich nicht"),
+                    format!("I cannot find the row “{zeile}”")
+                ))
+            })?;
             let wurzel = Ordnerquelle { ordner: "", texte };
             let verzeichnis = Verzeichnis::neu(datei.als_str(), text, &wurzel);
             let Auskunft::Name(auskunft) = verzeichnis.auskunft(ort) else {
-                return Err(abgelehnt(format!("Die Zeile „{zeile}“ finde ich nicht")));
+                return Err(abgelehnt(t!(
+                    format!("Die Zeile „{zeile}“ finde ich nicht"),
+                    format!("I cannot find the row “{zeile}”")
+                )));
             };
             let alle: BTreeMap<String, String> = texte
                 .iter()
@@ -1770,18 +2088,34 @@ fn katalog_aendern(
             q.fuege_katalogspalte_ein(ebene, katalog, groesse, &werte)
                 .map_err(|f| aus_kern(&f))?;
             if abzudecken {
-                hinweis = format!(
-                    "{groesse} ist als demand eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
+                hinweis = t!(
+                    format!(
+                        "{groesse} ist als demand eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
+                    ),
+                    format!(
+                        "{groesse} is a demand, a requirement from outside; a catalog does not fix it otherwise."
+                    )
                 );
             } else if !punkte.is_empty() {
-                hinweis = format!(
-                    "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
-                    if punkte.len() == 1 {
-                        "der Punkt"
-                    } else {
-                        "die Punkte"
-                    },
-                    liste_und(&punkte)
+                hinweis = t!(
+                    format!(
+                        "{groesse} setzt auch {} {}; dort gilt dann zusätzlich die Zeile des Katalogs.",
+                        if punkte.len() == 1 {
+                            t!("der Punkt", "point")
+                        } else {
+                            t!("die Punkte", "points")
+                        },
+                        liste_und(&punkte)
+                    ),
+                    format!(
+                        "{groesse} is also set by {} {}; there the catalog's row then applies in addition.",
+                        if punkte.len() == 1 {
+                            t!("der Punkt", "point")
+                        } else {
+                            t!("die Punkte", "points")
+                        },
+                        liste_und(&punkte)
+                    )
                 );
             }
         }
@@ -1792,18 +2126,24 @@ fn katalog_aendern(
             q.entferne_katalogspalte(ebene, katalog, groesse)
                 .map_err(|f| aus_kern(&f))?;
             if !nutzer.is_empty() {
-                hinweis = format!(
-                    "{groesse} steht in {}; danach bestimmt der Katalog sie nicht mehr.",
-                    liste_und(&nutzer)
+                hinweis = t!(
+                    format!(
+                        "{groesse} steht in {}; danach bestimmt der Katalog sie nicht mehr.",
+                        liste_und(&nutzer)
+                    ),
+                    format!(
+                        "{groesse} is in {}; after that the catalog no longer determines it.",
+                        liste_und(&nutzer)
+                    )
                 );
             }
         }
         K::Neu { name, spalten } => {
             let wunsch = if name.trim().is_empty() {
                 if spalten.is_empty() {
-                    "Auswahl"
+                    t!("Auswahl", "Choice")
                 } else {
-                    "Katalog"
+                    t!("Katalog", "Catalog")
                 }
             } else {
                 name.trim()
@@ -1813,9 +2153,12 @@ fn katalog_aendern(
             } else {
                 Elementart::Katalog
             };
-            let name = q
-                .freier_name(ebene, art, wunsch)
-                .ok_or_else(|| abgelehnt(format!("„{wunsch}“ ist kein gültiger Name")))?;
+            let name = q.freier_name(ebene, art, wunsch).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("„{wunsch}“ ist kein gültiger Name"),
+                    format!("“{wunsch}” is not a valid name")
+                ))
+            })?;
             let entwurf = if spalten.is_empty() {
                 Entwurf::Auswahl {
                     name: name.clone(),

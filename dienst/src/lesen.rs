@@ -155,9 +155,15 @@ fn komma_hinweis(zeile: &str) -> Option<String> {
         e += 1;
     }
     let zahl: String = zeichen.get(a..=e)?.iter().collect();
-    Some(format!(
-        " Zahlen mit Dezimalpunkt schreiben: „{}“ statt „{zahl}“.",
-        zahl.replace(',', ".")
+    Some(t!(
+        format!(
+            " Zahlen mit Dezimalpunkt schreiben: „{}“ statt „{zahl}“.",
+            zahl.replace(',', ".")
+        ),
+        format!(
+            " Write numbers with a decimal point: “{}” instead of “{zahl}”.",
+            zahl.replace(',', ".")
+        )
     ))
 }
 
@@ -185,9 +191,15 @@ fn meldung(f: &LeseFehler, datei: DateiPfad) -> Meldung {
 fn bausatz(m: &wirknetz_kern::Modell, u: &wirknetz_kern::bild::Hinweisursache) -> Option<String> {
     use wirknetz_kern::bild::Hinweisursache as H;
     match u {
-        H::GroesseOhneVerwendung { groesse, baustein } => Some(format!(
-            "{} nennt kein Block und kein Teil; hier fehlt wohl noch ein Block",
-            wort(m, baustein.as_deref(), groesse)
+        H::GroesseOhneVerwendung { groesse, baustein } => Some(t!(
+            format!(
+                "{} nennt kein Block und kein Teil; hier fehlt wohl noch ein Block",
+                wort(m, baustein.as_deref(), groesse)
+            ),
+            format!(
+                "{} is named by no block and no part; a block is probably still missing here",
+                wort(m, baustein.as_deref(), groesse)
+            )
         )),
         H::GroesseInEinemBlock {
             groesse,
@@ -196,11 +208,21 @@ fn bausatz(m: &wirknetz_kern::Modell, u: &wirknetz_kern::bild::Hinweisursache) -
         } => {
             let w = wort(m, baustein.as_deref(), groesse);
             Some(match katalog_von(m, baustein.as_deref(), block) {
-                Some(k) => format!(
-                    "{w} kommt nur aus dem Katalog {k} und steht sonst nirgends (Eingang oder Ergebnis)"
+                Some(k) => t!(
+                    format!(
+                        "{w} kommt nur aus dem Katalog {k} und steht sonst nirgends (Eingang oder Ergebnis)"
+                    ),
+                    format!(
+                        "{w} comes only from the catalog {k} and appears nowhere else (input or result)"
+                    )
                 ),
-                None => format!(
-                    "{w} steht nur im Block „{block}“ und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+                None => t!(
+                    format!(
+                        "{w} steht nur im Block „{block}“ und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+                    ),
+                    format!(
+                        "{w} appears only in block “{block}” and has no counterpart (input or result)"
+                    )
                 ),
             })
         }

@@ -84,15 +84,30 @@ fn folgen(f: &Fallstand) -> Vec<(&Fallpruefung, Folge<'_>)> {
 /// Satz zu einem Grenzabstand eines Vergleichs, keiner ohne Einfluss oder bei „fern“.
 fn wechselsatz(bekannt: &GroesseName, folge: Folge<'_>, abstand: Abstand) -> Option<String> {
     let bei = match abstand {
-        Abstand::Faktor(f) => format!("bei {bekannt} mal {}", faktor(f)),
-        Abstand::Wert(x) => format!("bei {bekannt} = {}", kurz(x)),
+        Abstand::Faktor(f) => t!(
+            format!("bei {bekannt} mal {}", faktor(f)),
+            format!("at {bekannt} times {}", faktor(f))
+        ),
+        Abstand::Wert(x) => t!(
+            format!("bei {bekannt} = {}", kurz(x)),
+            format!("at {bekannt} = {}", kurz(x))
+        ),
         Abstand::Fern | Abstand::KeinEinfluss => return None,
     };
     Some(match folge {
-        Folge::Endet(fall) => format!("„{fall}“ endet {bei} (erste Näherung)"),
-        Folge::Zu(fall) => format!("Wechsel zu „{fall}“ {bei} (erste Näherung)"),
+        Folge::Endet(fall) => t!(
+            format!("„{fall}“ endet {bei} (erste Näherung)"),
+            format!("“{fall}” ends {bei} (first approximation)")
+        ),
+        Folge::Zu(fall) => t!(
+            format!("Wechsel zu „{fall}“ {bei} (erste Näherung)"),
+            format!("switch to “{fall}” {bei} (first approximation)")
+        ),
         Folge::Teil(fall) => {
-            format!("Vergleich von „{fall}“ trifft zu {bei}; der Fall braucht noch weitere")
+            t!(
+                format!("Vergleich von „{fall}“ trifft zu {bei}; der Fall braucht noch weitere"),
+                format!("comparison of “{fall}” holds {bei}; the case needs further ones")
+            )
         }
     })
 }
@@ -161,9 +176,9 @@ pub(crate) fn faelle_abschnitt(antwort: &Antwort) -> Option<AnyView> {
         return None;
     }
     let ueberschrift = match (antwort.faelle.gesamt() > 0, antwort.segmente.gesamt() > 0) {
-        (true, true) => "Fälle und Kennlinien",
-        (false, true) => "Kennlinien",
-        (_, false) => "Fälle",
+        (true, true) => t!("Fälle und Kennlinien", "Cases and curves"),
+        (false, true) => t!("Kennlinien", "Curves"),
+        (_, false) => t!("Fälle", "Cases"),
     };
     let v = &antwort.verzeichnis;
     let zeilen = antwort
@@ -352,21 +367,30 @@ fn stufentabelle(t: &StufenInfo, aktiv: &FallName, spalte: Option<usize>) -> Any
 fn stand_text(p: &Fallpruefung) -> (String, String) {
     match &p.stand {
         NachweisStand::Bewertet(Bewertung::Auslastung(r)) => (
-            format!("Auslastung {}", zahl(r.auslastung)),
+            t!(
+                format!("Auslastung {}", zahl(r.auslastung)),
+                format!("utilisation {}", zahl(r.auslastung))
+            ),
             trifft(r.zustand).to_owned(),
         ),
         NachweisStand::Bewertet(Bewertung::Abstand(s)) => (
-            format!("Abstand {}", zahl(s.abstand)),
+            t!(
+                format!("Abstand {}", zahl(s.abstand)),
+                format!("margin {}", zahl(s.abstand))
+            ),
             trifft(s.zustand).to_owned(),
         ),
-        NachweisStand::NichtBewertbar { text } => (text.clone(), "nicht bewertbar".to_owned()),
+        NachweisStand::NichtBewertbar { text } => (
+            text.clone(),
+            t!("nicht bewertbar", "not assessable").to_owned(),
+        ),
     }
 }
 
 fn trifft(z: Zustand) -> &'static str {
     match z {
-        Zustand::Erfuellt => "trifft zu",
-        Zustand::Verletzt => "trifft nicht zu",
+        Zustand::Erfuellt => t!("trifft zu", "holds"),
+        Zustand::Verletzt => t!("trifft nicht zu", "does not hold"),
     }
 }
 
@@ -390,15 +414,15 @@ fn pruefungstabelle(f: &Fallstand) -> AnyView {
         .iter()
         .map(|w| {
             let text = if w.trifft_zu {
-                "trifft zu"
+                t!("trifft zu", "holds")
             } else {
-                "trifft nicht zu"
+                t!("trifft nicht zu", "does not hold")
             };
             view! {
                 <tr class="wahlpruefung">
                     <td class="fallname">{w.fall.to_string()}</td>
-                    <td><code>{format!("{} ist {}", w.wahl.auswahl, w.wahl.zeile)}</code></td>
-                    <td class="zahl">"Wahl"</td>
+                    <td><code>{t!(format!("{} ist {}", w.wahl.auswahl, w.wahl.zeile), format!("{} is {}", w.wahl.auswahl, w.wahl.zeile))}</code></td>
+                    <td class="zahl">{t!("Wahl", "Pick")}</td>
                     <td>{text}</td>
                     <td class="satz"></td>
                 </tr>
@@ -432,7 +456,7 @@ fn pruefungstabelle(f: &Fallstand) -> AnyView {
                 .map(|(_, s)| view! { <li>{s}</li> })
                 .collect_view();
             let weitere = (weitere > 0)
-                .then(|| view! { <li class="rest">{format!("und {weitere} weitere")}</li> });
+                .then(|| view! { <li class="rest">{t!(format!("und {weitere} weitere"), format!("and {weitere} more"))}</li> });
             view! {
                 <tr>
                     <td class="fallname">{p.fall.to_string()}</td>
@@ -446,7 +470,7 @@ fn pruefungstabelle(f: &Fallstand) -> AnyView {
         .collect_view();
     view! {
         <table class="pruefungen">
-            <thead><tr><th>"Fall"</th><th>"Vergleich"</th><th>"Stand"</th><th>""</th><th>"Grenzabstände"</th></tr></thead>
+            <thead><tr><th>{t!("Fall", "Case")}</th><th>{t!("Vergleich", "Comparison")}</th><th>{t!("Stand", "Status")}</th><th>""</th><th>{t!("Grenzabstände", "Limit margins")}</th></tr></thead>
             <tbody>{wahlen}{zeilen}</tbody>
         </table>
         <Rest gezeigt=f.pruefungen.eintraege().len() gesamt=f.pruefungen.gesamt()/>
@@ -471,8 +495,8 @@ fn segmentzeile(modell: &ModellName, s: &Segmentstand, v: &Verzeichnis) -> AnyVi
         <div class="segment">
             <p>
                 {blockname(&s.block, info.map(|b| &b.herkunft))}
-                ": zwischen " {groessenname(&s.x, v)} " = " {knapp(s.von.x)} " und " {knapp(s.bis.x)}
-                <span class="rest">{format!(" ({} = {} bis {})", s.y, knapp(s.von.y), knapp(s.bis.y))}</span>
+                {t!(": zwischen ", ": between ")} {groessenname(&s.x, v)} " = " {knapp(s.von.x)} {t!(" und ", " and ")} {knapp(s.bis.x)}
+                <span class="rest">{t!(format!(" ({} = {} bis {})", s.y, knapp(s.von.y), knapp(s.bis.y)), format!(" ({} = {} to {})", s.y, knapp(s.von.y), knapp(s.bis.y)))}</span>
             </p>
             {skizze}
         </div>
@@ -482,6 +506,7 @@ fn segmentzeile(modell: &ModellName, s: &Segmentstand, v: &Verzeichnis) -> AnyVi
 
 /// Eine Kennlinie als Zeile: Bereich, Punktzahl, kleine Zeichnung (das aktive Segment
 /// betont) und die Stützpunkte auf eigene Anfrage.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 pub(crate) fn kennlinie_ansicht(
     modell: &ModellName,
     block: String,
@@ -517,13 +542,23 @@ pub(crate) fn kennlinie_ansicht(
             <line class="aktiv" x1=sx(s.von.x) y1=sy(s.von.y) x2=sx(s.bis.x) y2=sy(s.bis.y)/>
         }
     });
-    let text = format!(
-        "{} über {} von {} bis {}, {} Stützpunkte",
-        k.y,
-        k.x,
-        knapp(x0),
-        knapp(x1),
-        k.punkte
+    let text = t!(
+        format!(
+            "{} über {} von {} bis {}, {} Stützpunkte",
+            k.y,
+            k.x,
+            knapp(x0),
+            knapp(x1),
+            k.punkte
+        ),
+        format!(
+            "{} over {} from {} to {}, {} support points",
+            k.y,
+            k.x,
+            knapp(x0),
+            knapp(x1),
+            k.punkte
+        )
     );
     let zeigen = RwSignal::new(false);
     let anfrage = StuetzpunktAnfrage {
@@ -553,7 +588,7 @@ pub(crate) fn kennlinie_ansicht(
             <span class="rest">{text}</span>
             " "
             <button type="button" on:click=move |_| zeigen.update(|z| *z = !*z)>
-                {move || if zeigen.get() { "Stützpunkte verbergen" } else { "Stützpunkte zeigen" }}
+                {move || if zeigen.get() { t!("Stützpunkte verbergen", "Hide support points") } else { t!("Stützpunkte zeigen", "Show support points") }}
             </button>
             <Transition fallback=|| ()>
                 {move || Suspend::new(async move {
@@ -570,7 +605,7 @@ pub(crate) fn kennlinie_ansicht(
                             let weitere = liste.weggelassen();
                             view! {
                                 <table class="stuetzpunkte"><tbody>{punkte}</tbody></table>
-                                {(weitere > 0).then(|| view! { <p class="rest">{format!("und {weitere} weitere")}</p> })}
+                                {(weitere > 0).then(|| view! { <p class="rest">{t!(format!("und {weitere} weitere"), format!("and {weitere} more"))}</p> })}
                             }
                             .into_any()
                         }

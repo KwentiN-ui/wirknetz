@@ -49,9 +49,9 @@ pub fn wirkung(e: protokoll::Einfluss) -> String {
 pub fn form(f: protokoll::Wirkform) -> &'static str {
     match f {
         protokoll::Wirkform::Exponent => "Exponent",
-        protokoll::Wirkform::RelativJeEinheit => "relativ je Einheit",
-        protokoll::Wirkform::EinheitenJeRelativ => "Einheiten je relativ",
-        protokoll::Wirkform::Steigung => "Steigung",
+        protokoll::Wirkform::RelativJeEinheit => t!("relativ je Einheit", "relative per unit"),
+        protokoll::Wirkform::EinheitenJeRelativ => t!("Einheiten je relativ", "units per relative"),
+        protokoll::Wirkform::Steigung => t!("Steigung", "Slope"),
     }
 }
 
@@ -120,10 +120,18 @@ pub fn mass_zusatz(
     match f {
         protokoll::Wirkform::Exponent => String::new(),
         protokoll::Wirkform::EinheitenJeRelativ => {
-            format!("{} je 1 %", einheit_dahinter(einheit_z))
+            t!(
+                format!("{} je 1 %", einheit_dahinter(einheit_z)),
+                format!("{} per 1 %", einheit_dahinter(einheit_z))
+            )
         }
-        protokoll::Wirkform::RelativJeEinheit => format!(" % je {}", delta()),
-        protokoll::Wirkform::Steigung => format!("{} je {}", einheit_dahinter(einheit_z), delta()),
+        protokoll::Wirkform::RelativJeEinheit => {
+            t!(format!(" % je {}", delta()), format!(" % per {}", delta()))
+        }
+        protokoll::Wirkform::Steigung => t!(
+            format!("{} je {}", einheit_dahinter(einheit_z), delta()),
+            format!("{} per {}", einheit_dahinter(einheit_z), delta())
+        ),
     }
 }
 
@@ -250,41 +258,86 @@ fn wirkungssatz(x: Satzgroesse<'_>, z: Satzgroesse<'_>, e: protokoll::Einfluss) 
     use protokoll::{Richtung, Wirkform};
     let (bekannt, gesucht) = (x.benannt(), z.benannt());
     if e.richtung == Richtung::KeinEinfluss {
-        return format!("{bekannt} wirkt nicht auf {gesucht}");
+        return t!(
+            format!("{bekannt} wirkt nicht auf {gesucht}"),
+            format!("{bekannt} does not act on {gesucht}")
+        );
     }
-    let mehr = |w: f64| if w > 0.0 { "mehr" } else { "weniger" };
-    let groesser = |w: f64| if w > 0.0 { "größer" } else { "kleiner" };
+    let mehr = |w: f64| {
+        if w > 0.0 {
+            t!("mehr", "more")
+        } else {
+            t!("weniger", "less")
+        }
+    };
+    let groesser = |w: f64| {
+        if w > 0.0 {
+            t!("größer", "larger")
+        } else {
+            t!("kleiner", "smaller")
+        }
+    };
     let delta = schritt(x.bereich);
     match e.form {
-        Wirkform::Exponent => format!(
-            "1 % mehr {bekannt} gibt {} % {} {gesucht}",
-            kurz(e.wert.abs()),
-            mehr(e.wert)
+        Wirkform::Exponent => t!(
+            format!(
+                "1 % mehr {bekannt} gibt {} % {} {gesucht}",
+                kurz(e.wert.abs()),
+                mehr(e.wert)
+            ),
+            format!(
+                "1 % more {bekannt} gives {} % {} {gesucht}",
+                kurz(e.wert.abs()),
+                mehr(e.wert)
+            )
         ),
         Wirkform::RelativJeEinheit => {
             let p = e.wert * delta * 100.0;
-            format!(
-                "{bekannt} um {} größer gibt {} % {} {gesucht}",
-                x.menge(delta),
-                kurz(p.abs()),
-                mehr(p)
+            t!(
+                format!(
+                    "{bekannt} um {} größer gibt {} % {} {gesucht}",
+                    x.menge(delta),
+                    kurz(p.abs()),
+                    mehr(p)
+                ),
+                format!(
+                    "{bekannt} larger by {} gives {} % {} {gesucht}",
+                    x.menge(delta),
+                    kurz(p.abs()),
+                    mehr(p)
+                )
             )
         }
         Wirkform::EinheitenJeRelativ => {
             let w = e.wert * 0.01;
-            format!(
-                "1 % mehr {bekannt} gibt {gesucht} um {} {}",
-                z.menge(w.abs()),
-                groesser(w)
+            t!(
+                format!(
+                    "1 % mehr {bekannt} gibt {gesucht} um {} {}",
+                    z.menge(w.abs()),
+                    groesser(w)
+                ),
+                format!(
+                    "1 % more {bekannt} makes {gesucht} {1} by {0}",
+                    z.menge(w.abs()),
+                    groesser(w)
+                )
             )
         }
         Wirkform::Steigung => {
             let w = e.wert * delta;
-            format!(
-                "{bekannt} um {} größer gibt {gesucht} um {} {}",
-                x.menge(delta),
-                z.menge(w.abs()),
-                groesser(w)
+            t!(
+                format!(
+                    "{bekannt} um {} größer gibt {gesucht} um {} {}",
+                    x.menge(delta),
+                    z.menge(w.abs()),
+                    groesser(w)
+                ),
+                format!(
+                    "{bekannt} larger by {0} makes {gesucht} {2} by {1}",
+                    x.menge(delta),
+                    z.menge(w.abs()),
+                    groesser(w)
+                )
             )
         }
     }
@@ -299,36 +352,67 @@ fn reichweitensatz(
     use protokoll::{Abstand, Zustand};
     let bekannt = bekannt.benannt();
     match abstand {
-        Abstand::KeinEinfluss => format!("{bekannt} wirkt nicht auf {nachweis}"),
-        Abstand::Fern => format!(
-            "In seiner Reichweite (Faktor 0,1 bis 10 oder Bereich) bringt {bekannt} \
-             {nachweis} nicht an die Grenze (erste Näherung)"
+        Abstand::KeinEinfluss => t!(
+            format!("{bekannt} wirkt nicht auf {nachweis}"),
+            format!("{bekannt} does not act on {nachweis}")
+        ),
+        Abstand::Fern => t!(
+            format!(
+                "In seiner Reichweite (Faktor 0,1 bis 10 oder Bereich) bringt {bekannt} {nachweis} nicht an die Grenze (erste Näherung)"
+            ),
+            format!(
+                "Within its reach (factor 0.1 to 10 or range) {bekannt} does not bring {nachweis} to the limit (first approximation)"
+            )
         ),
         Abstand::Faktor(f) => {
             let (wie, prozent) = if f >= 1.0 {
-                ("steigen", (f - 1.0) * 100.0)
+                (t!("steigen", "rise"), (f - 1.0) * 100.0)
             } else {
-                ("sinken", (1.0 - f) * 100.0)
+                (t!("sinken", "fall"), (1.0 - f) * 100.0)
             };
             match zustand {
-                Zustand::Erfuellt => format!(
-                    "{bekannt} darf um {} % {wie}, bis {nachweis} erreicht ist (erste Näherung)",
-                    kurz(prozent)
+                Zustand::Erfuellt => t!(
+                    format!(
+                        "{bekannt} darf um {} % {wie}, bis {nachweis} erreicht ist (erste Näherung)",
+                        kurz(prozent)
+                    ),
+                    format!(
+                        "{bekannt} may {wie} by {} % before {nachweis} is reached (first approximation)",
+                        kurz(prozent)
+                    )
                 ),
-                Zustand::Verletzt => format!(
-                    "{bekannt} muss um {} % {wie}, bis {nachweis} erfüllt ist (erste Näherung)",
-                    kurz(prozent)
+                Zustand::Verletzt => t!(
+                    format!(
+                        "{bekannt} muss um {} % {wie}, bis {nachweis} erfüllt ist (erste Näherung)",
+                        kurz(prozent)
+                    ),
+                    format!(
+                        "{bekannt} must {wie} by {} % until {nachweis} is met (first approximation)",
+                        kurz(prozent)
+                    )
                 ),
             }
         }
         Abstand::Wert(x) => match zustand {
-            Zustand::Erfuellt => format!(
-                "{bekannt} darf bis {} gehen, bis {nachweis} erreicht ist (erste Näherung)",
-                kurz(x)
+            Zustand::Erfuellt => t!(
+                format!(
+                    "{bekannt} darf bis {} gehen, bis {nachweis} erreicht ist (erste Näherung)",
+                    kurz(x)
+                ),
+                format!(
+                    "{bekannt} may go up to {} before {nachweis} is reached (first approximation)",
+                    kurz(x)
+                )
             ),
-            Zustand::Verletzt => format!(
-                "{bekannt} muss auf {} gehen, bis {nachweis} erfüllt ist (erste Näherung)",
-                kurz(x)
+            Zustand::Verletzt => t!(
+                format!(
+                    "{bekannt} muss auf {} gehen, bis {nachweis} erfüllt ist (erste Näherung)",
+                    kurz(x)
+                ),
+                format!(
+                    "{bekannt} must go to {} until {nachweis} is met (first approximation)",
+                    kurz(x)
+                )
             ),
         },
     }
@@ -505,7 +589,7 @@ fn geltend(x: f64, stellen: i32) -> String {
     } else {
         mantisse
     };
-    let mantisse = mantisse.replace('.', ",");
+    let mantisse = crate::sprache::dezimal(mantisse);
     match rest {
         Some(e) => format!("{mantisse}e{e}"),
         None => mantisse,

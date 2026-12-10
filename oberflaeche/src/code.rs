@@ -159,13 +159,26 @@ pub enum Speicherzustand {
 impl Speicherzustand {
     fn text(&self) -> String {
         match self {
-            Self::Laedt => "lade …".to_owned(),
-            Self::Gespeichert => "gespeichert".to_owned(),
-            Self::NichtGespeichert { fehler: 1 } => "nicht gespeichert: 1 Fehler".to_owned(),
-            Self::NichtGespeichert { fehler } => format!("nicht gespeichert: {fehler} Fehler"),
-            Self::Veraltet => "nicht gespeichert: die Datei wurde inzwischen geändert".to_owned(),
-            Self::NurLesen => "nicht gespeichert: der Server läuft nur lesend".to_owned(),
-            Self::Fehler(f) => format!("nicht gespeichert: {f}"),
+            Self::Laedt => t!("lade …", "loading …").to_owned(),
+            Self::Gespeichert => t!("gespeichert", "saved").to_owned(),
+            Self::NichtGespeichert { fehler: 1 } => {
+                t!("nicht gespeichert: 1 Fehler", "not saved: 1 error").to_owned()
+            }
+            Self::NichtGespeichert { fehler } => t!(
+                format!("nicht gespeichert: {fehler} Fehler"),
+                format!("not saved: {fehler} errors")
+            ),
+            Self::Veraltet => t!(
+                "nicht gespeichert: die Datei wurde inzwischen geändert",
+                "not saved: the file has changed meanwhile"
+            )
+            .to_owned(),
+            Self::NurLesen => t!(
+                "nicht gespeichert: der Server läuft nur lesend",
+                "not saved: the server is read-only"
+            )
+            .to_owned(),
+            Self::Fehler(f) => t!(format!("nicht gespeichert: {f}"), format!("not saved: {f}")),
         }
     }
 }
@@ -446,7 +459,7 @@ impl Editor {
 
     /// Ersetzt den leeren Text durch das Gerüst eines Modells.
     fn geruest(self) {
-        self.wiederherstellen(crate::kurzreferenz::GERUEST.to_owned());
+        self.wiederherstellen(crate::sprache::text(crate::kurzreferenz::GERUEST).to_owned());
     }
 
     /// Setzt einen Entwurf in den Editor und prüft ihn wie getippten Text.
@@ -618,7 +631,7 @@ impl Editor {
             );
             if fehlerhaft || versuch >= 20 {
                 b.melde(
-                    "Umbenennen geht erst, wenn der Text gespeichert ist: erst die Fehler im Code beheben.",
+                    t!("Umbenennen geht erst, wenn der Text gespeichert ist: erst die Fehler im Code beheben.", "Renaming works only once the text is saved: fix the errors in the code first."),
                     true,
                 );
             } else {
@@ -639,9 +652,11 @@ impl Editor {
                 spalte,
                 neu: neu.to_owned(),
             },
-            &format!(
+            &t!(format!(
                 "„{alt}“ heißt jetzt „{neu}“, überall im Ordner (Strg+Z im Bild holt es zurück)."
-            ),
+            ), format!(
+                "“{alt}” is now “{neu}”, everywhere in the folder (Ctrl+Z in the picture brings it back)."
+            )),
         );
     }
 
@@ -721,9 +736,9 @@ fn Codekopf(e: Editor) -> impl IntoView {
         (e.zustand.get() == Speicherzustand::Veraltet).then(|| {
             view! {
                 <div class="veraltet-hinweis" role="status">
-                    "Die Datei wurde geändert, seit dieser Text geladen wurde. "
-                    <button type="button" class="neu-laden" on:click=move |_| e.lade(false)>"neu laden"</button>
-                    <button type="button" class="behalten" on:click=move |_| e.behalten()>"meinen Text behalten und erneut prüfen"</button>
+                    {t!("Die Datei wurde geändert, seit dieser Text geladen wurde. ", "The file has changed since this text was loaded. ")}
+                    <button type="button" class="neu-laden" on:click=move |_| e.lade(false)>{t!("neu laden", "reload")}</button>
+                    <button type="button" class=t!("behalten", "keep") on:click=move |_| e.behalten()>{t!("meinen Text behalten und erneut prüfen", "keep my text and check again")}</button>
                 </div>
             }
         })
@@ -732,20 +747,20 @@ fn Codekopf(e: Editor) -> impl IntoView {
         e.fund.get().map(|f| match f {
             Entwurfsfund::Wiederhergestellt => view! {
                 <div class="entwurf-hinweis" role="status">
-                    "Ungespeicherter Entwurf von vorhin wiederhergestellt. "
-                    <button type="button" on:click=move |_| e.fund.set(None)>"behalten"</button>
-                    <button type="button" class="verwerfen" on:click=move |_| e.verwerfen()>"verwerfen, gespeicherten Text zeigen"</button>
+                    {t!("Ungespeicherter Entwurf von vorhin wiederhergestellt. ", "Unsaved draft from earlier restored. ")}
+                    <button type="button" on:click=move |_| e.fund.set(None)>{t!("behalten", "keep")}</button>
+                    <button type="button" class=t!("verwerfen", "discard") on:click=move |_| e.verwerfen()>{t!("verwerfen, gespeicherten Text zeigen", "discard, show saved text")}</button>
                 </div>
             }
             .into_any(),
             Entwurfsfund::Angeboten(text) => view! {
                 <div class="entwurf-hinweis" role="status">
-                    "Es gibt einen ungespeicherten Entwurf von vorhin; die Datei wurde seitdem geändert. "
+                    {t!("Es gibt einen ungespeicherten Entwurf von vorhin; die Datei wurde seitdem geändert. ", "There is an unsaved draft from earlier; the file has changed since. ")}
                     <button type="button" on:click=move |_| {
                         e.fund.set(None);
                         e.wiederherstellen(text.clone());
-                    }>"Entwurf öffnen"</button>
-                    <button type="button" class="verwerfen" on:click=move |_| e.verwerfen()>"verwerfen"</button>
+                    }>{t!("Entwurf öffnen", "Open draft")}</button>
+                    <button type="button" class=t!("verwerfen", "discard") on:click=move |_| e.verwerfen()>{t!("verwerfen", "discard")}</button>
                 </div>
             }
             .into_any(),
@@ -755,8 +770,8 @@ fn Codekopf(e: Editor) -> impl IntoView {
         e.leer.get().then(|| {
             view! {
                 <div class="leer-hinweis" role="status">
-                    "Die Datei ist leer. Ein Modell besteht aus Größen, Blöcken (Gleichungen, Nachweisen) und Punkten; rechts steht die Kurzreferenz. "
-                    <button type="button" class="geruest" on:click=move |_| e.geruest()>"Gerüst eines Modells einfügen"</button>
+                    {t!("Die Datei ist leer. Ein Modell besteht aus Größen, Blöcken (Gleichungen, Nachweisen) und Punkten; rechts steht die Kurzreferenz. ", "The file is empty. A model consists of quantities, blocks (equations, checks) and points; the quick reference is on the right. ")}
+                    <button type="button" class="geruest" on:click=move |_| e.geruest()>{t!("Gerüst eines Modells einfügen", "Insert a model skeleton")}</button>
                 </div>
             }
         })
@@ -767,23 +782,23 @@ fn Codekopf(e: Editor) -> impl IntoView {
             <button
                 type="button"
                 class="format-knopf"
-                title="Text formatieren: Einrückung, Spalten, Leerraum (auch Umschalt+Alt+F, Strg+S und beim Verlassen des Editors)"
+                title=t!("Text formatieren: Einrückung, Spalten, Leerraum (auch Umschalt+Alt+F, Strg+S und beim Verlassen des Editors)", "Format text: indentation, columns, whitespace (also Shift+Alt+F, Ctrl+S and when leaving the editor)")
                 on:click=move |_| e.sende("wn-formatieren", "")
-            >"Formatieren"</button>
+            >{t!("Formatieren", "Format")}</button>
             <button
                 type="button"
                 class="referenz-knopf"
                 class:aktiv=move || e.referenz.get()
-                title="Kurzreferenz des Textformats ein- oder ausblenden"
+                title=t!("Kurzreferenz des Textformats ein- oder ausblenden", "Show or hide the quick reference of the text format")
                 on:click=move |_| e.referenz.update(|r| *r = !*r)
-            >"Kurzreferenz"</button>
+            >{t!("Kurzreferenz", "Quick reference")}</button>
         </div>
         {move || {
             e.von_hier.get().then_some(())?;
             e.bearbeiten.and_then(|b| b.nachricht.get()).map(|n| view! {
                 <div class="code-nachricht" class:fehler=n.fehler role="status">
                     <span>{n.text}</span>
-                    <button type="button" title="schließen" on:click=move |_| {
+                    <button type="button" title=t!("schließen", "close") on:click=move |_| {
                         if let Some(b) = e.bearbeiten {
                             b.nachricht.set(None);
                         }
@@ -856,7 +871,7 @@ pub fn Codeansicht(
         <div class="code">
             <Codekopf e/>
             <div class="code-rumpf">
-            <Show when=move || im_browser.get() fallback=|| view! { <p class="rest">"Lade den Editor …"</p> }>
+            <Show when=move || im_browser.get() fallback=|| view! { <p class="rest">{t!("Lade den Editor …", "Loading the editor …")}</p> }>
                 {move || {
                     // Die Zuhörer hängen am Element, bevor es im Dokument steht; der Editor
                     // entsteht erst danach und meldet sich mit wn-bereit.

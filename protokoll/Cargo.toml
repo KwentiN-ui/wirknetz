@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 serde.workspace = true
+wirknetz-sprache.workspace = true
 # Leptos überträgt Ressourcen als JSON. Ohne `float_roundtrip` kommen Zahlen im Browser um
 # ein ulp anders an als auf dem Server; dann kann eine Reihenfolge kippen und das Hydrieren
 # scheitern. Das Merkmal gilt für alle, die serde_json im Baum nutzen.

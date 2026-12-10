@@ -156,18 +156,25 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
     };
     let wert_zeile = wert.map(|w| {
         let text = match w {
-            Elementwert::ImAusschnitt => "wird für die Antwort mitgerechnet".to_owned(),
+            Elementwert::ImAusschnitt => t!(
+                "wird für die Antwort mitgerechnet",
+                "is computed along for the answer"
+            )
+            .to_owned(),
             Elementwert::Zwischen { .. } => {
-                format!("mitgerechnet: {}", wert_text(w, &einheit).1)
+                t!(
+                    format!("mitgerechnet: {}", wert_text(w, &einheit).1),
+                    format!("computed along: {}", wert_text(w, &einheit).1)
+                )
             }
             Elementwert::Bekannt { .. }
             | Elementwert::Gesucht { .. }
             | Elementwert::Nachweis { .. } => {
                 let (klasse, t) = wert_text(w, &einheit);
                 let rolle = match klasse {
-                    "bekannt" => "bekannt",
-                    "gesucht" => "gesucht",
-                    _ => "Nachweis",
+                    "bekannt" => t!("bekannt", "known"),
+                    "gesucht" => t!("gesucht", "sought"),
+                    _ => t!("Nachweis", "Check"),
                 };
                 format!("{rolle}: {t}")
             }
@@ -183,22 +190,29 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
             };
             let mut angaben = Vec::new();
             if !g.einheit.is_empty() && g.einheit != "1" {
-                angaben.push(format!(
-                    "Einheit {}",
-                    crate::format::einheit_schoen(&g.einheit)
+                angaben.push(t!(
+                    format!("Einheit {}", crate::format::einheit_schoen(&g.einheit)),
+                    format!("Unit {}", crate::format::einheit_schoen(&g.einheit))
                 ));
             }
             let art = crate::teile::art(g.art);
             angaben.push(if art.is_empty() {
-                "folgt aus dem Modell".to_owned()
+                t!("folgt aus dem Modell", "follows from the model").to_owned()
             } else {
                 art.to_owned()
             });
             if let Some(b) = g.bereich {
-                angaben.push(format!(
-                    "Bereich {} … {}",
-                    crate::format::kurz(b.unten),
-                    crate::format::kurz(b.oben)
+                angaben.push(t!(
+                    format!(
+                        "Bereich {} … {}",
+                        crate::format::kurz(b.unten),
+                        crate::format::kurz(b.oben)
+                    ),
+                    format!(
+                        "Range {} … {}",
+                        crate::format::kurz(b.unten),
+                        crate::format::kurz(b.oben)
+                    )
                 ));
             }
             view! {
@@ -209,14 +223,14 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
         }
         Ebenenelement::Block(b) => {
             let art = match b.form {
-                protokoll::BlockForm::Ungleichung => "Nachweis",
-                protokoll::BlockForm::Fallblock => "Fallblock",
-                protokoll::BlockForm::Kennlinie => "Kennlinie",
-                protokoll::BlockForm::Katalog => "Katalog",
-                protokoll::BlockForm::Staerke => "Stärke",
-                protokoll::BlockForm::Waage => "Waage",
-                protokoll::BlockForm::Abhaengigkeit => "Abhängigkeit",
-                protokoll::BlockForm::Gleichung => "Gleichung",
+                protokoll::BlockForm::Ungleichung => t!("Nachweis", "Check"),
+                protokoll::BlockForm::Fallblock => t!("Fallblock", "Case block"),
+                protokoll::BlockForm::Kennlinie => t!("Kennlinie", "Curve"),
+                protokoll::BlockForm::Katalog => t!("Katalog", "Catalog"),
+                protokoll::BlockForm::Staerke => t!("Stärke", "Scaling"),
+                protokoll::BlockForm::Waage => t!("Waage", "Balance"),
+                protokoll::BlockForm::Abhaengigkeit => t!("Abhängigkeit", "Dependency"),
+                protokoll::BlockForm::Gleichung => t!("Gleichung", "Equation"),
             };
             view! {
                 <p class="kaertchen-titel"><strong>{b.name.to_string()}</strong> " " <span class="rest">{art}</span></p>
@@ -226,9 +240,9 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
         }
         Ebenenelement::Auswahl(a) => {
             let art = if a.katalog.is_some() {
-                "Katalog"
+                t!("Katalog", "Catalog")
             } else {
-                "Auswahl"
+                t!("Auswahl", "Choice")
             };
             view! {
                 <p class="kaertchen-titel"><strong>{a.name.to_string()}</strong> " " <span class="rest">{art}</span></p>
@@ -255,14 +269,14 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                 .iter()
                 .map(|a| {
                     let rechts = a.aussen.as_ref().map_or_else(
-                        || " offen".to_owned(),
+                        || t!(" offen", " open").to_owned(),
                         |g| format!(" = {g}"),
                     );
                     view! { <li class:gestrichelt=!a.anschluss><code>{a.name.clone()}</code>{rechts}</li> }
                 })
                 .collect_view();
             let plaetze_titel = (!anschluesse.is_empty()).then(|| {
-                view! { <p class="rest">"Anschlüsse:"</p> }
+                view! { <p class="rest">{t!("Anschlüsse:", "Ports:")}</p> }
             });
             // Größen des Teils, die Blöcke hier verwenden, mit ihrem Wert in der Frage.
             let teilwerte = use_context::<TeilWerte>();
@@ -281,23 +295,23 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                     view! { <li><code>{n.to_string()}</code>{wert}</li> }
                 })
                 .collect_view();
-            let benutzt_titel =
-                (!aussen_benutzt.is_empty()).then(|| view! { <p class="rest">"Hier benutzt:"</p> });
+            let benutzt_titel = (!aussen_benutzt.is_empty())
+                .then(|| view! { <p class="rest">{t!("Hier benutzt:", "Used here:")}</p> });
             let leer = (gleichgesetzt.is_empty()
                 && aussen_benutzt.is_empty()
                 && anschluesse.is_empty())
             .then(|| {
-                view! { <p class="rest">"Keine Größe übergeben: alle Anschlüsse offen."</p> }
+                view! { <p class="rest">{t!("Keine Größe übergeben: alle Anschlüsse offen.", "No quantity handed over: all ports open.")}</p> }
             });
             view! {
-                <p class="kaertchen-titel"><strong>{name.to_string()}</strong> " " <span class="rest">{format!("Teil aus Baustein {baustein}, {verwendungen}× verwendet")}</span></p>
+                <p class="kaertchen-titel"><strong>{name.to_string()}</strong> " " <span class="rest">{t!(format!("Teil aus Baustein {baustein}, {verwendungen}× verwendet"), format!("Part from component {baustein}, used {verwendungen}×"))}</span></p>
                 {plaetze_titel}
                 <ul class="kaertchen-liste">{plaetze}</ul>
                 <ul class="kaertchen-liste">{paare}</ul>
                 {benutzt_titel}
                 <ul class="kaertchen-liste">{benutzt}</ul>
                 {leer}
-                <p class="rest">"Doppelklick öffnet die Ebene des Teils."</p>
+                <p class="rest">{t!("Doppelklick öffnet die Ebene des Teils.", "Double-click opens the part's level.")}</p>
             }
             .into_any()
         }
@@ -431,14 +445,14 @@ fn wert_text(w: &Elementwert, einheit: &str) -> (&'static str, String) {
         Elementwert::Gesucht { wert: Some(x) } => {
             ("gesucht", crate::teile::mit_einheit(*x, einheit))
         }
-        Elementwert::Gesucht { wert: None } => ("gesucht", "ohne Wert".to_owned()),
+        Elementwert::Gesucht { wert: None } => ("gesucht", t!("ohne Wert", "no value").to_owned()),
         Elementwert::Nachweis {
             zustand: Some(z),
             auslastung,
         } => {
             let (klasse, wort) = match z {
-                Zustand::Erfuellt => ("erfuellt", "hält"),
-                Zustand::Verletzt => ("verletzt", "hält nicht"),
+                Zustand::Erfuellt => ("erfuellt", t!("hält", "holds")),
+                Zustand::Verletzt => ("verletzt", t!("hält nicht", "fails")),
             };
             (
                 klasse,
@@ -448,7 +462,9 @@ fn wert_text(w: &Elementwert, einheit: &str) -> (&'static str, String) {
                 ),
             )
         }
-        Elementwert::Nachweis { zustand: None, .. } => ("nachweis", "nicht bewertet".to_owned()),
+        Elementwert::Nachweis { zustand: None, .. } => {
+            ("nachweis", t!("nicht bewertet", "not assessed").to_owned())
+        }
         Elementwert::ImAusschnitt => ("im-ausschnitt", String::new()),
         Elementwert::Zwischen { wert } => (
             "im-ausschnitt zwischen",
@@ -659,7 +675,7 @@ pub(crate) fn Ebenenansicht(
     });
     view! {
         <div class="ebene">
-            <Transition fallback=|| view! { <p class="rest">"Lade das Bild der Ebene …"</p> }>
+            <Transition fallback=|| view! { <p class="rest">{t!("Lade das Bild der Ebene …", "Loading the level picture …")}</p> }>
                 {
                     let steuer = steuer.clone();
                     move || {
@@ -700,8 +716,8 @@ pub(crate) fn Ebenenansicht(
                 }
             })}
             <div class="ebene-schalter">
-                {schalter("bloecke", bloecke_aus, " Blöcke")}
-                {schalter("innen", innen_aus, " innere Größen")}
+                {schalter("bloecke", bloecke_aus, t!(" Blöcke", " Blocks"))}
+                {schalter("innen", innen_aus, t!(" innere Größen", " inner quantities"))}
             </div>
         </div>
     }
@@ -781,12 +797,18 @@ fn Ebenenkopf(
         })
         .collect_view();
     let (titel, wahl_verwendung) = match &bild.kopf.ebene {
-        Ebenenwahl::Oberste => (format!("Oberste Ebene von {modell}"), None),
+        Ebenenwahl::Oberste => (
+            t!(
+                format!("Oberste Ebene von {modell}"),
+                format!("Top level of {modell}")
+            ),
+            None,
+        ),
         Ebenenwahl::Baustein(b) => {
             let zahl = bild.kopf.verwendungen.len();
             let worte = match zahl {
-                1 => "1 Verwendung".to_owned(),
-                n => format!("{n} Verwendungen"),
+                1 => t!("1 Verwendung", "1 use").to_owned(),
+                n => t!(format!("{n} Verwendungen"), format!("{n} uses")),
             };
             let angebot = ort_jetzt.is_none().then(|| {
                 let hier = bild.kopf.verwendungen.iter().map(|p| {
@@ -810,9 +832,15 @@ fn Ebenenkopf(
                     .map(IntoAny::into_any)
                     .chain(fremd.map(IntoAny::into_any))
                     .collect();
-                (!alle.is_empty()).then(|| view! { <span class="verwendungen">"Werte an einer Verwendung: " {alle}</span> })
+                (!alle.is_empty()).then(|| view! { <span class="verwendungen">{t!("Werte an einer Verwendung: ", "Values at a use: ")} {alle}</span> })
             });
-            (format!("Baustein {b}, {worte}"), angebot.flatten())
+            (
+                t!(
+                    format!("Baustein {b}, {worte}"),
+                    format!("Component {b}, {worte}")
+                ),
+                angebot.flatten(),
+            )
         }
     };
     let werte = match (&bild.werte, frage) {
@@ -824,18 +852,18 @@ fn Ebenenkopf(
                 .map(|e| e.groesse.to_string())
                 .collect();
             let wo = ort_jetzt.as_ref().map_or_else(
-                || "an der obersten Ebene".to_owned(),
-                |o| format!("am Ort {o}"),
+                || t!("an der obersten Ebene", "at the top level").to_owned(),
+                |o| t!(format!("am Ort {o}"), format!("at location {o}")),
             );
             let zeigt = werte_hier(&bild, ort_jetzt.as_ref()).is_some();
             zeigt.then(|| {
-                view! { <span class="werte-von">{format!("Werte der Frage (gesucht {}) {wo}", gesucht.join(", "))}</span> }
+                view! { <span class="werte-von">{t!(format!("Werte der Frage (gesucht {}) {wo}", gesucht.join(", ")), format!("Values of the question (sought {}) {wo}", gesucht.join(", ")))}</span> }
                     .into_any()
             })
         }
         (Some(Err(f)), Some(_)) => {
             // Kurz: der ganze Text steht im Kopf der Antwort und hier beim Überfahren.
-            let ganz = format!("Keine Werte: {f}");
+            let ganz = t!(format!("Keine Werte: {f}"), format!("No values: {f}"));
             let kurz = if ganz.chars().count() > 120 {
                 format!("{} …", ganz.chars().take(118).collect::<String>())
             } else {
@@ -893,13 +921,13 @@ fn Inhalt(
 ) -> impl IntoView {
     match bild.inhalt.clone() {
         Ebeneninhalt::EbeneZuGross { elemente, grenze } => view! {
-            <Meldung art=MeldungArt::Hinweis text=format!("Die Ebene hat {elemente} Elemente, mehr als {grenze}; sie wird nicht gezeichnet.")/>
+            <Meldung art=MeldungArt::Hinweis text=t!(format!("Die Ebene hat {elemente} Elemente, mehr als {grenze}; sie wird nicht gezeichnet."), format!("The level has {elemente} elements, more than {grenze}; it is not drawn."))/>
         }
         .into_any(),
         Ebeneninhalt::ZuGross {
             elemente, grenze, ..
         } => view! {
-            <Meldung art=MeldungArt::Hinweis text=format!("Im Ausschnitt stehen {elemente} Elemente, mehr als {grenze}; die Sicht wird kleiner gezeichnet …")/>
+            <Meldung art=MeldungArt::Hinweis text=t!(format!("Im Ausschnitt stehen {elemente} Elemente, mehr als {grenze}; die Sicht wird kleiner gezeichnet …"), format!("The view holds {elemente} elements, more than {grenze}; the view is drawn smaller …"))/>
         }
         .into_any(),
         Ebeneninhalt::Lage(lage) if lage.knoten.is_empty() && lage.ausserhalb == 0 => {
@@ -928,42 +956,42 @@ fn Inhalt(
                             let n = name.to_string();
                             view! {
                                 <button type="button" class="baustein-oeffnen" data-baustein=n.clone() on:click=move |_| steuer.gehe(&[("ebene", Some(n.clone())), ("ort", None), (ELEMENT, None), ("zeile", None)], false)>
-                                    "Baustein "{name.to_string()}" öffnen"
+                                    {t!("Baustein ", "Open component ")}{name.to_string()}{t!(" öffnen", "")}
                                 </button>
                             }
                         })
                         .collect_view();
                     view! {
                         <div class="bausteine-der-datei">
-                            <Meldung art=MeldungArt::Hinweis text="Diese Datei legt oben nichts an; sie enthält Bausteine. Öffne einen, um ihn im Bild zu bearbeiten.".to_owned()/>
+                            <Meldung art=MeldungArt::Hinweis text=t!("Diese Datei legt oben nichts an; sie enthält Bausteine. Öffne einen, um ihn im Bild zu bearbeiten.", "This file creates nothing at the top; it contains components. Open one to edit it in the picture.").to_owned()/>
                             <div class="knoepfe">{knoepfe}</div>
                         </div>
                     }
                 })
             };
             let text = if mit_bausteinen {
-                "Oben in dieser Datei steht nichts. Hier lässt sich eine Größe anlegen; die Bausteine sind darüber erreichbar."
+                t!("Oben in dieser Datei steht nichts. Hier lässt sich eine Größe anlegen; die Bausteine sind darüber erreichbar.", "Nothing is at the top of this file. A quantity can be created here; the components are reachable above.")
             } else if bearbeiten.is_some() {
-                "Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach: Doppelklick ins Bild legt weitere an, eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block."
+                t!("Die Ebene ist noch leer. Lege die erste Größe an (oder beginne im Code); danach: Doppelklick ins Bild legt weitere an, eine Linie vom Punkt am Rand einer Größe zu einer anderen zieht einen Block.", "The level is still empty. Create the first quantity (or start in code); then: double-click in the picture creates more, a line from the dot at a quantity's edge to another one draws a block.")
             } else {
-                "Die Ebene ist noch leer. Größen und Blöcke entstehen im Code; das Bild folgt jeder gespeicherten Änderung."
+                t!("Die Ebene ist noch leer. Größen und Blöcke entstehen im Code; das Bild folgt jeder gespeicherten Änderung.", "The level is still empty. Quantities and blocks are written in code; the picture follows every saved change.")
             };
             view! {
                 {liste}
                 <div class="leer-hinweis">
                     <Meldung art=MeldungArt::Hinweis text=text.to_owned()/>
                     {bearbeiten.map(|_| view! {
-                        <button type="button" data-knopf="erste-groesse" on:click=move |_| formular.set(true)>"Erste Größe anlegen"</button>
+                        <button type="button" data-knopf="erste-groesse" on:click=move |_| formular.set(true)>{t!("Erste Größe anlegen", "Create first quantity")}</button>
                     })}
                     {bearbeiten.filter(|_| hat_einsetzbare).map(|_| view! {
-                        <button type="button" data-knopf="erstes-teil" on:click=move |_| teil_formular.set(true)>"Erstes Teil einsetzen"</button>
+                        <button type="button" data-knopf="erstes-teil" on:click=move |_| teil_formular.set(true)>{t!("Erstes Teil einsetzen", "Insert first part")}</button>
                     })}
-                    <button type="button" on:click=code>"Im Code beginnen"</button>
+                    <button type="button" on:click=code>{t!("Im Code beginnen", "Start in code")}</button>
                 </div>
                 {move || (formular.get()).then_some(bearbeiten).flatten().map(|b| view! {
                     <div class="erste-groesse"><crate::zeichnen::NeueGroesse links=24.0 oben=120.0
                         anlegen=Callback::new(move |angaben| {
-                            b.fuehre(Befehl::GroesseAnlegen { angaben, ort: Some((0, 0)) }, "Größe angelegt");
+                            b.fuehre(Befehl::GroesseAnlegen { angaben, ort: Some((0, 0)) }, t!("Größe angelegt", "Quantity created"));
                         })
                         schliessen=Callback::new(move |()| formular.set(false))
                     /></div>
@@ -979,7 +1007,7 @@ fn Inhalt(
                                 let datei = dateien.get(&baustein).cloned().flatten();
                                 b.fuehre(
                                     Befehl::TeilAnlegen { baustein, name: String::new(), gleichnamige, ort: Some((0, 0)), datei },
-                                    "Teil eingesetzt. Doppelklick öffnet seinen Baustein; Platz am Rand ins Leere ziehen führt eine Größe nach außen.",
+                                    t!("Teil eingesetzt. Doppelklick öffnet seinen Baustein; Platz am Rand ins Leere ziehen führt eine Größe nach außen.", "Part inserted. Double-click opens its component; dragging a place at the edge into empty space leads a quantity outside."),
                                 );
                             })
                             schliessen=Callback::new(move |()| teil_formular.set(false))
@@ -1118,7 +1146,7 @@ fn Lagebild(
                     view! {
                         <button type="button" class=format!("rollenzahl rolle-{}", r.wort()) data-rollenzahl=r.wort()
                             class:an=move || betont.get() == Some(r)
-                            title=format!("{}. Klick: im Bild hervorheben", r.erklaerung())
+                            title=t!(format!("{}. Klick: im Bild hervorheben", r.erklaerung()), format!("{}. Click: highlight in the picture", r.erklaerung()))
                             on:click=move |_| betont.update(|b| *b = if *b == Some(r) { None } else { Some(r) })>
                             {r.leiste(n)}
                         </button>
@@ -1799,7 +1827,7 @@ fn Lagebild(
         let (namen, mitte) = zeichnen.gewaehlte_groessen();
         if namen.len() < 2 {
             b.melde(
-                "Für einen Block mindestens zwei Größen wählen (Umschalt+Klick), oder eine Linie vom Punkt am Rand einer Größe zur anderen ziehen.",
+                t!("Für einen Block mindestens zwei Größen wählen (Umschalt+Klick), oder eine Linie vom Punkt am Rand einer Größe zur anderen ziehen.", "For a block select at least two quantities (Shift+click), or drag a line from the dot at a quantity's edge to another."),
                 false,
             );
             return;
@@ -1810,7 +1838,10 @@ fn Lagebild(
                 groessen: namen,
                 ort: Some(zeichnen.ort((mitte.0 + 90.0, mitte.1))),
             }),
-            "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
+            t!(
+                "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
+                "Block created: a dependency. On the right it can be named and raised."
+            ),
         );
     };
     let entferne_wahl = {
@@ -1829,9 +1860,16 @@ fn Lagebild(
                 return;
             }
             let text = if namen.len() == 1 {
-                "Entfernt (Strg+Z holt es zurück)".to_owned()
+                t!(
+                    "Entfernt (Strg+Z holt es zurück)",
+                    "Removed (Ctrl+Z brings it back)"
+                )
+                .to_owned()
             } else {
-                format!("{} Elemente entfernt (Strg+Z holt sie zurück)", namen.len())
+                t!(
+                    format!("{} Elemente entfernt (Strg+Z holt sie zurück)", namen.len()),
+                    format!("{} elements removed (Ctrl+Z brings them back)", namen.len())
+                )
             };
             b.fuehre(Befehl::Entfernen(namen), &text);
             steuer.gehe(&[(ELEMENT, None)], true);
@@ -1912,25 +1950,25 @@ fn Lagebild(
         };
         view! {
             <div class="ebene-werkzeug" on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
-                <button type="button" data-werkzeug="groesse" title="Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)" on:click=move |_| zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht())))>"+ Größe"</button>
-                <button type="button" data-werkzeug="teil" title="Neues Teil eines Bausteins (Taste T)" on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>"+ Teil"</button>
-                <button type="button" data-werkzeug="block" title="Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen." prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
-                <button type="button" data-werkzeug="entfernen" title="Gewählte entfernen (Entf)" prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| entferne_wahl()>"Entfernen"</button>
+                <button type="button" data-werkzeug="groesse" title=t!("Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)", "New quantity (key N, or double-click on a free spot)") on:click=move |_| zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht())))>{t!("+ Größe", "+ Quantity")}</button>
+                <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
+                <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
+                <button type="button" data-werkzeug="entfernen" title=t!("Gewählte entfernen (Entf)", "Remove selected (Del)") prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| entferne_wahl()>{t!("Entfernen", "Remove")}</button>
                 <span class="trenner"></span>
-                <button type="button" data-werkzeug="zurueck" title="Rückgängig (Strg+Z)" prop:disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
-                <button type="button" data-werkzeug="vor" title="Wiederholen (Strg+Umschalt+Z)" prop:disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
+                <button type="button" data-werkzeug="zurueck" title=t!("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)") prop:disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
+                <button type="button" data-werkzeug="vor" title=t!("Wiederholen (Strg+Umschalt+Z)", "Redo (Ctrl+Shift+Z)") prop:disabled=move || !b.kann_vor() on:click=move |_| b.wiederholen()>"↷"</button>
                 <span class="trenner"></span>
-                <button type="button" data-werkzeug="aufraeumen" title="Überschneidungen lösen und ferne Blöcke zu ihren Größen holen; die übrige Lage bleibt" on:click={
+                <button type="button" data-werkzeug="aufraeumen" title=t!("Überschneidungen lösen und ferne Blöcke zu ihren Größen holen; die übrige Lage bleibt", "Resolve overlaps and bring distant blocks to their quantities; the rest of the layout stays") on:click={
                     let nachbarn = nachbarn_aufraeumen.clone();
                     move |_| zeichnen.aufraeumen(b, &nachbarn)
-                }>"Aufräumen"</button>
+                }>{t!("Aufräumen", "Tidy up")}</button>
                 {move || b.im_baustein_gebunden().then(|| view! {
-                    <button type="button" data-werkzeug="symbol" title="Das Symbol des Bausteins zeichnen: so erscheinen seine Teile im Bild" class:aktiv=move || b.neben.with(|n| n.symbol_offen) on:click=move |_| b.neben.update(|n| n.symbol_offen = !n.symbol_offen)>"Symbol …"</button>
+                    <button type="button" data-werkzeug="symbol" title=t!("Das Symbol des Bausteins zeichnen: so erscheinen seine Teile im Bild", "Draw the component's symbol: this is how its parts appear in the picture") class:aktiv=move || b.neben.with(|n| n.symbol_offen) on:click=move |_| b.neben.update(|n| n.symbol_offen = !n.symbol_offen)>"Symbol …"</button>
                 })}
                 {fest.then(|| view! {
-                    <button type="button" data-werkzeug="anordnen" title="Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)" on:click=move |_| b.fuehre(Befehl::NeuAnordnen, "Neu angeordnet (Strg+Z holt die Lage zurück)")>"Lage verwerfen, neu anordnen"</button>
+                    <button type="button" data-werkzeug="anordnen" title=t!("Die Lage im Text löschen: der Server ordnet wieder selbst an (Strg+Z holt sie zurück)", "Delete the layout in the text: the server arranges again by itself (Ctrl+Z brings it back)") on:click=move |_| b.fuehre(Befehl::NeuAnordnen, t!("Neu angeordnet (Strg+Z holt die Lage zurück)", "Rearranged (Ctrl+Z brings the layout back)"))>{t!("Lage verwerfen, neu anordnen", "Discard layout, rearrange")}</button>
                 })}
-                <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>"speichert …"</span>
+                <span class="werkzeug-stand" class:sichtbar=move || b.laeuft.get()>{t!("speichert …", "saving …")}</span>
             </div>
             {move || b.nachricht.get().map(|n| view! {
                 <div class="ebene-nachricht" class:fehler=n.fehler role="status" on:pointerdown=|ev| ev.stop_propagation()>
@@ -1942,13 +1980,13 @@ fn Lagebild(
                                 b.nachricht.set(None);
                                 b.anlegen_dann.set(Some(dann));
                             }
-                            None => b.fuehre(befehl.clone(), "Erledigt (Strg+Z holt es zurück)"),
+                            None => b.fuehre(befehl.clone(), t!("Erledigt (Strg+Z holt es zurück)", "Done (Ctrl+Z brings it back)")),
                         };
                         view! {
                             <button type="button" class="vorschlag" data-vorschlag=v.text.clone() on:click=klick>{v.text.clone()}</button>
                         }
                     }).collect_view()}
-                    <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
+                    <button type="button" title=t!("schließen", "close") on:click=move |_| b.nachricht.set(None)>"×"</button>
                 </div>
             })}
             {move || b.vorschau.get().map(|v| {
@@ -1963,7 +2001,7 @@ fn Lagebild(
                             baustein.clone()
                         };
                         Some(view! {
-                            <label class="eigenschaft-feld"><span>"Name des Bausteins"</span>
+                            <label class="eigenschaft-feld"><span>{t!("Name des Bausteins", "Name of the component")}</span>
                                 <input type="text" data-feld="baustein-name" placeholder="frei gewählt" prop:value=wert
                                     on:focus=|ev| {
                                         use web_sys::wasm_bindgen::JsCast as _;
@@ -1987,8 +2025,8 @@ fn Lagebild(
                     _ => None,
                 };
                 let titel = match &v.befehl {
-                    Befehl::Aufloesen { .. } => "Teil auflösen?",
-                    _ => "Zu Baustein machen?",
+                    Befehl::Aufloesen { .. } => t!("Teil auflösen?", "Dissolve part?"),
+                    _ => t!("Zu Baustein machen?", "Make component?"),
                 };
                 view! {
                     <div class="ebene-vorschau" data-vorschau role="dialog" on:pointerdown=|ev| ev.stop_propagation()>
@@ -1996,14 +2034,14 @@ fn Lagebild(
                         <p data-vorschau-text>{v.text.clone()}</p>
                         {name_feld}
                         <p>
-                            <button type="button" data-knopf="vorschau-ja" on:click=move |_| b.vorschau_ausfuehren()>"Ausführen"</button>
+                            <button type="button" data-knopf="vorschau-ja" on:click=move |_| b.vorschau_ausfuehren()>{t!("Ausführen", "Execute")}</button>
                             " "
-                            <button type="button" data-knopf="vorschau-nein" on:click=move |_| b.vorschau.set(None)>"Abbrechen"</button>
+                            <button type="button" data-knopf="vorschau-nein" on:click=move |_| b.vorschau.set(None)>{t!("Abbrechen", "Cancel")}</button>
                         </p>
                     </div>
                 }
             })}
-            <p class="ebene-tipp">"Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z"</p>
+            <p class="ebene-tipp">{t!("Doppelklick: neue Größe · T: neues Teil · Punkt am Rand ziehen: verbinden · Platz am Teil ziehen: übergeben · Ziehen: verschieben · Umschalt: mehrere wählen · Entf · Strg+Z", "Double-click: new quantity · T: new part · drag edge dot: connect · drag place at part: hand over · drag: move · Shift: select several · Del · Ctrl+Z")}</p>
         }
     });
     let ausserhalb = lage.ausserhalb;
@@ -2081,7 +2119,7 @@ fn Lagebild(
                 on:pointerup=move |_| karte_zug.set_value(false)
                 on:pointerleave=move |_| karte_zug.set_value(false)
             >
-                <title>"Übersicht: Klick oder Ziehen verschiebt die Sicht"</title>
+                <title>{t!("Übersicht: Klick oder Ziehen verschiebt die Sicht", "Overview: click or drag moves the view")}</title>
                 {kaesten}
                 <rect class="karte-sicht" style=rahmen/>
             </svg>
@@ -2138,7 +2176,7 @@ fn Lagebild(
                             }
                             alle.push(Befehl::GroesseAnlegen { angaben, ort: Some(zeichnen.ort(p)) });
                             alle.extend(dann.iter().cloned());
-                            b.fuehre(Befehl::Mehrere(alle), "Größe angelegt und Formel gesetzt");
+                            b.fuehre(Befehl::Mehrere(alle), t!("Größe angelegt und Formel gesetzt", "Quantity created and formula set"));
                         })
                         schliessen=Callback::new(move |()| b.anlegen_dann.set(None))
                     />
@@ -2153,7 +2191,7 @@ fn Lagebild(
                 Some(view! {
                     <crate::zeichnen::NeueGroesse links oben
                         anlegen=Callback::new(move |angaben| {
-                            b.fuehre(zeichnen.mit_festhalten(Befehl::GroesseAnlegen { angaben, ort: Some(zeichnen.ort(p)) }), "Größe angelegt");
+                            b.fuehre(zeichnen.mit_festhalten(Befehl::GroesseAnlegen { angaben, ort: Some(zeichnen.ort(p)) }), t!("Größe angelegt", "Quantity created"));
                         })
                         schliessen=Callback::new(move |()| zeichnen.neu_an.set(None))
                     />
@@ -2184,7 +2222,7 @@ fn Lagebild(
                                     ort: Some(zeichnen.ort(p)),
                                     datei,
                                 }),
-                                "Teil eingesetzt. Doppelklick öffnet seinen Baustein; rechts lässt es sich umbenennen.",
+                                t!("Teil eingesetzt. Doppelklick öffnet seinen Baustein; rechts lässt es sich umbenennen.", "Part inserted. Double-click opens its component; it can be renamed on the right."),
                             );
                         })
                         schliessen=Callback::new(move |()| zeichnen.teil_an.set(None))
@@ -2192,11 +2230,11 @@ fn Lagebild(
                 })
             })}
             <div class="ebene-zoom">
-                <button type="button" title="vergrößern" on:click=zoom(1.25)>"+"</button>
-                <button type="button" title="verkleinern" on:click=zoom(0.8)>"−"</button>
+                <button type="button" title=t!("vergrößern", "zoom in") on:click=zoom(1.25)>"+"</button>
+                <button type="button" title=t!("verkleinern", "zoom out") on:click=zoom(0.8)>"−"</button>
                 {(!gefenstert).then(|| view! {
-                    <button type="button" title="lesbar einpassen (mit Frage: auf ihre Elemente)" data-einpassen="" on:click=move |_| { angefasst.set_value(false); einpassen(); }>"⤢"</button>
-                    <button type="button" title="ganzes Bild, auch klein" data-ganz="" on:click=move |_| { angefasst.set_value(true); einpassen_auf(true); }>"▣"</button>
+                    <button type="button" title=t!("lesbar einpassen (mit Frage: auf ihre Elemente)", "fit readably (with a question: to its elements)") data-einpassen="" on:click=move |_| { angefasst.set_value(false); einpassen(); }>"⤢"</button>
+                    <button type="button" title=t!("ganzes Bild, auch klein", "whole picture, even if small") data-ganz="" on:click=move |_| { angefasst.set_value(true); einpassen_auf(true); }>"▣"</button>
                 })}
             </div>
             {karte}
@@ -2258,25 +2296,25 @@ fn Lagebild(
                         on:pointerdown=|ev| ev.stop_propagation()
                         on:dblclick=|ev| ev.stop_propagation()
                         on:mouseleave=move |_| s.0.set(None)>
-                        <button type="button" class="rolle-gesucht" data-schnell="gesucht" title="als gesuchte Größe in die Frage"
-                            on:click=move |_| { s.0.set(None); if let Some(g) = gesucht { g.0.set(Some(info.clone())); } }>"? gesucht"</button>
-                        <button type="button" class="rolle-bekannt" data-schnell="bekannt" title="als bekannt in die Frage, mit dem Wert aus dem Punkt"
-                            on:click=move |_| { s.0.set(None); if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); } }>"= bekannt"</button>
+                        <button type="button" class="rolle-gesucht" data-schnell="gesucht" title=t!("als gesuchte Größe in die Frage", "into the question as a sought quantity")
+                            on:click=move |_| { s.0.set(None); if let Some(g) = gesucht { g.0.set(Some(info.clone())); } }>{t!("? gesucht", "? sought")}</button>
+                        <button type="button" class="rolle-bekannt" data-schnell="bekannt" title=t!("als bekannt in die Frage, mit dem Wert aus dem Punkt", "into the question as known, with the value from the point")
+                            on:click=move |_| { s.0.set(None); if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); } }>{t!("= bekannt", "= known")}</button>
                     </div>
                 })
             }}
         </div>
-        {(ausserhalb > 0).then(|| view! { <p class="rest">{format!("{ausserhalb} Elemente außerhalb des Ausschnitts")}</p> })}
+        {(ausserhalb > 0).then(|| view! { <p class="rest">{t!(format!("{ausserhalb} Elemente außerhalb des Ausschnitts"), format!("{ausserhalb} elements outside the view"))}</p> })}
         // Die Legende des Blockbilds; ihre Stile hängen an `.bild`.
         <div class="bild ebene-legende">{legende}
             {mit_frage.then(|| view! {
-                <span class="legende-balken" data-legende-balken="" title="Balken unter einem Nachweis (über einem Teil: sein schlechtester): gefüllt bis zur Auslastung, der Strich ist die Grenze 100 %; rot heißt verletzt">
+                <span class="legende-balken" data-legende-balken="" title=t!("Balken unter einem Nachweis (über einem Teil: sein schlechtester): gefüllt bis zur Auslastung, der Strich ist die Grenze 100 %; rot heißt verletzt", "Bar under a check (over a part: its worst): filled up to the utilisation, the line is the limit 100 %; red means failing")>
                     <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden="true"><rect x="1" y="2" width="32" height="6" rx="1" fill="#eef0f3" stroke="#c9ced6" stroke-width="0.5"/><rect x="1" y="2" width="16" height="6" rx="1" fill="#2e7d32"/><line x1="22.3" x2="22.3" y1="0" y2="10" stroke="#222" stroke-width="1.2"/></svg>
-                    " Auslastung (Strich: Grenze)"
+                    {t!(" Auslastung (Strich: Grenze)", " Utilisation (line: limit)")}
                 </span>
-                <span class="legende-balken" title="Unsichere Größe: ihr Wert streut, ohne dass wir ihn festlegen; mit Bereich zeigt die Antwort, wie weit sie sich dann bewegt">
+                <span class="legende-balken" title=t!("Unsichere Größe: ihr Wert streut, ohne dass wir ihn festlegen; mit Bereich zeigt die Antwort, wie weit sie sich dann bewegt", "Uncertain quantity: its value scatters without us fixing it; with a range the answer shows how far it then moves")>
                     <svg width="26" height="12" viewBox="0 0 26 12" aria-hidden="true"><rect x="1" y="1" width="24" height="10" rx="4" fill="#fff" stroke="#e37400" stroke-width="1.8" stroke-dasharray="5 3"/></svg>
-                    " unsicher"
+                    {t!(" unsicher", " uncertain")}
                 </span>
             })}
         </div>
@@ -2490,6 +2528,7 @@ impl Zeichnen {
     /// Überschneidungen lösen, die Handlage sonst lassen: Paare, die sich (mit etwas Luft)
     /// überdecken, rücken entlang der kürzeren Richtung auseinander, bis keine mehr
     /// übrig ist. Schickt die Lage der verschobenen Knoten.
+    #[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
     fn aufraeumen(self, b: crate::zeichnen::Bearbeiten, nachbarn: &[Vec<usize>]) {
         const LUFT: f64 = 14.0;
         type Punkte = Vec<(f64, f64)>;
@@ -2577,7 +2616,10 @@ impl Zeichnen {
         }
         if verschoben.is_empty() {
             b.melde(
-                "Nichts zu tun: nichts überdeckt sich, jeder Block liegt bei seinen Größen.",
+                t!(
+                    "Nichts zu tun: nichts überdeckt sich, jeder Block liegt bei seinen Größen.",
+                    "Nothing to do: nothing overlaps, every block lies near its quantities."
+                ),
                 false,
             );
             return;
@@ -2586,7 +2628,10 @@ impl Zeichnen {
         let n = verschoben.len();
         b.fuehre(
             Befehl::Lage(self.orte(&verschoben)),
-            &format!("Aufgeräumt: {n} Knoten gerückt (Strg+Z holt die Lage zurück)"),
+            &t!(
+                format!("Aufgeräumt: {n} Knoten gerückt (Strg+Z holt die Lage zurück)"),
+                format!("Tidied up: {n} nodes moved (Ctrl+Z brings the layout back)")
+            ),
         );
     }
 
@@ -2656,7 +2701,10 @@ impl Zeichnen {
                 ..
             } => {
                 self.gerade_gezogen.set_value(true);
-                b.fuehre(Befehl::Lage(self.orte(&gruppe)), "Lage gespeichert");
+                b.fuehre(
+                    Befehl::Lage(self.orte(&gruppe)),
+                    t!("Lage gespeichert", "Layout saved"),
+                );
             }
             Griff::Knoten { .. } => {}
             Griff::Linie { von } => {
@@ -2762,7 +2810,7 @@ impl Zeichnen {
                 x,
                 y,
             }]),
-            "Frei gelegt",
+            t!("Frei gelegt", "Placed freely"),
         );
     }
 
@@ -2837,7 +2885,7 @@ impl Zeichnen {
         ) else {
             if ziel.is_none() {
                 b.melde(
-                    "Die Linie auf eine andere Größe ziehen (gibt einen neuen Block) oder auf einen Block (hängt die Größe an).",
+                    t!("Die Linie auf eine andere Größe ziehen (gibt einen neuen Block) oder auf einen Block (hängt die Größe an).", "Drag the line onto another quantity (gives a new block) or onto a block (attaches the quantity)."),
                     false,
                 );
             }
@@ -2855,7 +2903,7 @@ impl Zeichnen {
                         groessen: vec![start.name, ende.name],
                         ort: Some(self.ort(mitte)),
                     }),
-                    "Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.",
+                    t!("Block angelegt: eine Abhängigkeit. Rechts lässt er sich benennen und heben.", "Block created: a dependency. On the right it can be named and raised."),
                 );
             }
             (Knotenart::Groesse, Knotenart::Block) | (Knotenart::Block, Knotenart::Groesse) => {
@@ -2870,7 +2918,7 @@ impl Zeichnen {
                         groesse: groesse.name,
                         loesen: false,
                     },
-                    "Größe an den Block gehängt",
+                    t!("Größe an den Block gehängt", "Quantity attached to the block"),
                 );
             }
             (Knotenart::Groesse, Knotenart::Teil) | (Knotenart::Teil, Knotenart::Groesse) => {
@@ -2892,17 +2940,17 @@ impl Zeichnen {
                             innen: groesse.name.clone(),
                             aussen: groesse.name,
                         },
-                        "Übergeben",
+                        t!("Übergeben", "Handed over"),
                     );
                 } else {
                     b.melde(
-                        "Die Linie auf einen Platz am Rand des Teils ziehen: dort wird die Größe übergeben.",
+                        t!("Die Linie auf einen Platz am Rand des Teils ziehen: dort wird die Größe übergeben.", "Drag the line onto a place at the part's edge: the quantity is handed over there."),
                         false,
                     );
                 }
             }
             _ => b.melde(
-                "Linien verbinden Größen und Blöcke, und Größen mit den Plätzen am Rand eines Teils.",
+                t!("Linien verbinden Größen und Blöcke, und Größen mit den Plätzen am Rand eines Teils.", "Lines connect quantities and blocks, and quantities with the places at a part's edge."),
                 false,
             ),
         }
@@ -2949,7 +2997,7 @@ impl Zeichnen {
                     b: (tb.name, innen_b),
                     ort: Some(self.ort(mitte)),
                 }),
-                "Verbunden",
+                t!("Verbunden", "Connected"),
             );
             return;
         }
@@ -2960,10 +3008,10 @@ impl Zeichnen {
                     innen: innen.to_owned(),
                     aussen: g.name,
                 },
-                "Übergeben",
+                t!("Übergeben", "Handed over"),
             ),
             Some(_) => b.melde(
-                "Einen Platz verbindet man mit einer Größe, mit dem Platz eines anderen Teils oder, auf freiem Grund losgelassen, mit einer neuen Größe.",
+                t!("Einen Platz verbindet man mit einer Größe, mit dem Platz eines anderen Teils oder, auf freiem Grund losgelassen, mit einer neuen Größe.", "A place is connected to a quantity, to another part's place or, released on free ground, to a new quantity."),
                 false,
             ),
             None => {
@@ -2977,7 +3025,7 @@ impl Zeichnen {
                         innen: innen.to_owned(),
                         ort: Some(self.ort(p)),
                     }),
-                    "Nach außen geführt",
+                    t!("Nach außen geführt", "Led outside"),
                 );
             }
         }
@@ -3218,7 +3266,7 @@ fn Knotenbild(
     .then(|| {
         view! {
             <circle class="anfasser" data-anfasser="" cx=k.x + k.breite - 3.0 cy=cy r="5">
-                <title>"Ziehen: zu einer anderen Größe (neuer Block) oder zu einem Block (anhängen)"</title>
+                <title>{t!("Ziehen: zu einer anderen Größe (neuer Block) oder zu einem Block (anhängen)", "Drag: to another quantity (new block) or to a block (attach)")}</title>
             </circle>
         }
     });
@@ -3229,7 +3277,7 @@ fn Knotenbild(
     .then(|| {
         view! {
             <text class="ohne-beschreibung" data-ohne-beschreibung="" x=k.x + 5.0 y=k.y + 15.0>"?"
-                <title>"Beschreibung fehlt: in den Eigenschaften eintragen"</title>
+                <title>{t!("Beschreibung fehlt: in den Eigenschaften eintragen", "Description missing: enter it in the properties")}</title>
             </text>
         }
     });
@@ -3256,7 +3304,7 @@ fn Knotenbild(
             };
             let marke = g.anschluss.then(|| view! {
                 <rect class="anschluss-marke" data-anschluss-marke="" x=k.x y=cy - 5.0 width="9" height="10">
-                    <title>"Anschluss: am Rand jedes Teils dieses Bausteins sichtbar"</title>
+                    <title>{t!("Anschluss: am Rand jedes Teils dieses Bausteins sichtbar", "Port: visible at the edge of every part of this component")}</title>
                 </rect>
             });
             view! {
@@ -3313,21 +3361,32 @@ fn Knotenbild(
                 Some(protokoll::Teilnachweise {
                     hoechste: Some(h), ..
                 }) => format!("max. {}", crate::format::prozent(*h)),
-                Some(t) if t.verletzt > 0 => format!("{} verletzt", t.verletzt),
-                Some(_) => "erfüllt".to_owned(),
-                None if *nachweise == 1 => "1 Nachweis".to_owned(),
-                None => format!("{nachweise} Nachweise"),
+                Some(t) if t.verletzt > 0 => t!(
+                    format!("{} verletzt", t.verletzt),
+                    format!("{} failing", t.verletzt)
+                ),
+                Some(_) => t!("erfüllt", "passes").to_owned(),
+                None if *nachweise == 1 => t!("1 Nachweis", "1 check").to_owned(),
+                None => t!(
+                    format!("{nachweise} Nachweise"),
+                    format!("{nachweise} checks")
+                ),
             });
             let verletzt = in_frage.as_ref().is_some_and(|t| t.verletzt > 0);
             let ist_in_frage = in_frage.is_some();
             let marke_titel = match &in_frage {
-                Some(t) => format!(
+                Some(t) => t!(format!(
                     "{} von {} Nachweisen der Frage in diesem Teil verletzt{}; Doppelklick öffnet ihn.",
                     t.verletzt,
                     t.anzahl,
-                    t.hoechste.map_or_else(String::new, |h| format!(", höchste Auslastung {}: {}", crate::format::prozent(h), t.massgebend)),
-                ),
-                None => "Der Baustein dieses Teils enthält Nachweise (Ungleichungen); Doppelklick öffnet ihn.".to_owned(),
+                    t.hoechste.map_or_else(String::new, |h| t!(format!(", höchste Auslastung {}: {}", crate::format::prozent(h), t.massgebend), format!(", highest utilisation {}: {}", crate::format::prozent(h), t.massgebend))),
+                ), format!(
+                    "{} of {} checks of the question in this part fail{}; double-click opens it.",
+                    t.verletzt,
+                    t.anzahl,
+                    t.hoechste.map_or_else(String::new, |h| t!(format!(", höchste Auslastung {}: {}", crate::format::prozent(h), t.massgebend), format!(", highest utilisation {}: {}", crate::format::prozent(h), t.massgebend))),
+                )),
+                None => t!("Der Baustein dieses Teils enthält Nachweise (Ungleichungen); Doppelklick öffnet ihn.", "The component of this part contains checks (inequalities); double-click opens it.").to_owned(),
             };
             let nachweis_marke = marke_text.clone().filter(|_| symbol.is_none()).map(|text| {
                 let titel = marke_titel.clone();
@@ -3389,17 +3448,19 @@ fn Knotenbild(
                             t = format!("{t} [{}]", a.einheit);
                         }
                         t = match &a.aussen {
-                            Some(g) => format!("{t}, übergeben: {} = {g}", a.name),
-                            None if benutzt(a) => format!("{t}, von einem Block hier benutzt"),
-                            None => format!(
+                            Some(g) => t!(format!("{t}, übergeben: {} = {g}", a.name), format!("{t}, handed over: {} = {g}", a.name)),
+                            None if benutzt(a) => t!(format!("{t}, von einem Block hier benutzt"), format!("{t}, used by a block here")),
+                            None => t!(format!(
                                 "{t}, offen: Linie zu einer Größe oder einem anderen Platz ziehen"
-                            ),
+                            ), format!(
+                                "{t}, open: drag a line to a quantity or another place"
+                            )),
                         };
                         if let Some(w) = werte_im_teil.get(&a.name) {
-                            t = format!("{t}. In der Frage: {w}");
+                            t = t!(format!("{t}. In der Frage: {w}"), format!("{t}. In the question: {w}"));
                         }
                         if !a.anschluss {
-                            t.push_str(". Kein Anschluss des Bausteins, wird aber von außen benutzt (gestrichelt).");
+                            t.push_str(t!(". Kein Anschluss des Bausteins, wird aber von außen benutzt (gestrichelt).", ". Not a port of the component, but used from outside (dashed)."));
                         }
                         t
                     };
@@ -3523,7 +3584,14 @@ fn Knotenbild(
     };
     let bereich_bis = {
         let f = im_bereich.clone();
-        move || f().map(|(_, t)| format!(" (im Bereich bis {t})"))
+        move || {
+            f().map(|(_, t)| {
+                t!(
+                    format!(" (im Bereich bis {t})"),
+                    format!(" (in the range up to {t})")
+                )
+            })
+        }
     };
     // Mit Frage: die Rolle als Marke an der linken oberen Ecke des Kastens (? gesucht,
     // = bekannt, + nicht in der Frage).
@@ -3672,7 +3740,7 @@ fn auslastungsbalken(
             <rect class="grund" x=x y=y width=breite height="6" rx="1"/>
             <rect class="fuellung" x=x y=y width=voll height="6" rx="1"/>
             <line class="grenze" x1=grenze x2=grenze y1=y - 1.5 y2=y + 7.5/>
-            <title>{format!("Auslastung {} % (Grenze bei 100 %)", crate::format::kurz(auslastung * 100.0))}</title>
+            <title>{t!(format!("Auslastung {} % (Grenze bei 100 %)", crate::format::kurz(auslastung * 100.0)), format!("Utilisation {} % (limit at 100 %)", crate::format::kurz(auslastung * 100.0)))}</title>
         </g>
     }
 }
@@ -3703,7 +3771,7 @@ fn EbenenFehlerHinweis(fehler: protokoll::EbenenFehler, steuer: Steuer) -> impl 
             view! {
                 <div class="leer-hinweis">
                     <Meldung art=MeldungArt::Hinweis text/>
-                    <button type="button" class="anlegen" on:click=anlegen>"Datei anlegen und im Code öffnen"</button>
+                    <button type="button" class="anlegen" on:click=anlegen>{t!("Datei anlegen und im Code öffnen", "Create file and open in code")}</button>
                     {move || meldung.get().map(|t| view! { <Meldung art=MeldungArt::Fehler text=t/> })}
                 </div>
             }
@@ -3711,8 +3779,8 @@ fn EbenenFehlerHinweis(fehler: protokoll::EbenenFehler, steuer: Steuer) -> impl 
         }
         protokoll::EbenenFehler::KeinGuterStand { .. } => view! {
             <div class="leer-hinweis">
-                <Meldung art=MeldungArt::Hinweis text=format!("{text}. Das Bild erscheint, sobald der Text keine Fehler mehr hat.")/>
-                <button type="button" on:click=code>"Im Code weiterschreiben"</button>
+                <Meldung art=MeldungArt::Hinweis text=t!(format!("{text}. Das Bild erscheint, sobald der Text keine Fehler mehr hat."), format!("{text}. The picture appears once the text has no more errors."))/>
+                <button type="button" on:click=code>{t!("Im Code weiterschreiben", "Continue writing in code")}</button>
             </div>
         }
         .into_any(),
@@ -3783,24 +3851,39 @@ impl Fragerolle {
     /// Text in der Leiste über dem Bild.
     fn leiste(self, n: usize) -> String {
         match self {
-            Self::Gesucht => format!("? {n} gesucht"),
-            Self::Bekannt => format!("= {n} bekannt"),
-            Self::Nachweis if n == 1 => "1 Nachweis".to_owned(),
-            Self::Nachweis => format!("{n} Nachweise"),
-            Self::Mitgerechnet => format!("{n} mitgerechnet"),
-            Self::Nicht => format!("+ {n} nicht in der Frage"),
+            Self::Gesucht => t!(format!("? {n} gesucht"), format!("? {n} sought")),
+            Self::Bekannt => t!(format!("= {n} bekannt"), format!("= {n} known")),
+            Self::Nachweis if n == 1 => t!("1 Nachweis", "1 check").to_owned(),
+            Self::Nachweis => t!(format!("{n} Nachweise"), format!("{n} checks")),
+            Self::Mitgerechnet => t!(format!("{n} mitgerechnet"), format!("{n} computed along")),
+            Self::Nicht => t!(
+                format!("+ {n} nicht in der Frage"),
+                format!("+ {n} not in the question")
+            ),
         }
     }
 
     fn erklaerung(self) -> &'static str {
         match self {
-            Self::Gesucht => "Gesucht: die Antwort nennt ihren Wert",
-            Self::Bekannt => "Bekannt: ihr Wert steht in der Frage",
-            Self::Nachweis => "Nachweise der Frage",
+            Self::Gesucht => t!(
+                "Gesucht: die Antwort nennt ihren Wert",
+                "Sought: the answer gives its value"
+            ),
+            Self::Bekannt => t!(
+                "Bekannt: ihr Wert steht in der Frage",
+                "Known: its value is in the question"
+            ),
+            Self::Nachweis => t!("Nachweise der Frage", "Checks of the question"),
             Self::Mitgerechnet => {
-                "Mitgerechnet: liegt auf dem Weg zur Antwort und bekommt dabei einen Wert, ohne dass die Frage sie nennt"
+                t!(
+                    "Mitgerechnet: liegt auf dem Weg zur Antwort und bekommt dabei einen Wert, ohne dass die Frage sie nennt",
+                    "Computed along: lies on the way to the answer and gets a value there without the question naming it"
+                )
             }
-            Self::Nicht => "Nicht in der Frage: beim Überfahren als gesucht oder bekannt aufnehmen",
+            Self::Nicht => t!(
+                "Nicht in der Frage: beim Überfahren als gesucht oder bekannt aufnehmen",
+                "Not in the question: add as sought or known on hover"
+            ),
         }
     }
 }
@@ -3945,10 +4028,10 @@ fn FrageKarte(
                     _ => String::new(),
                 },
             };
-            let feld = RwSignal::new(anfang.replace('.', ","));
+            let feld = RwSignal::new(crate::sprache::dezimal(&anfang));
             Effect::new(move |_| {
                 if let Some(protokoll::Rolle::Bekannt(w)) = rolle.get() {
-                    let _ = feld.try_set(w.replace('.', ","));
+                    let _ = feld.try_set(crate::sprache::dezimal(&w));
                 }
             });
             let i_wert = info.clone();
@@ -3982,18 +4065,22 @@ fn FrageKarte(
                 ueber_bereich.is_some() && !matches!(info.menge, protokoll::Wertemenge::Liste(_));
             let rollentext = move || match rolle.get() {
                 Some(protokoll::Rolle::Bekannt(_)) if ist_bereich.get() => {
-                    "in der Frage: über Bereich"
+                    t!("in der Frage: über Bereich", "in the question: over range")
                 }
-                Some(protokoll::Rolle::Bekannt(_)) => "in der Frage: bekannt",
-                Some(protokoll::Rolle::Gesucht) => "in der Frage: gesucht",
-                Some(protokoll::Rolle::Frei) => "in der Frage: frei",
-                None => "nicht in der Frage",
+                Some(protokoll::Rolle::Bekannt(_)) => {
+                    t!("in der Frage: bekannt", "in the question: known")
+                }
+                Some(protokoll::Rolle::Gesucht) => {
+                    t!("in der Frage: gesucht", "in the question: sought")
+                }
+                Some(protokoll::Rolle::Frei) => t!("in der Frage: frei", "in the question: free"),
+                None => t!("nicht in der Frage", "not in the question"),
             };
             view! {
                 <p class="karte-rolle" data-karte-rolle="">{rollentext}</p>
                 <div class="karte-wert">
                     <label>
-                        "Wert "
+                        {t!("Wert ", "Value ")}
                         <input
                             type="text"
                             inputmode="decimal"
@@ -4008,39 +4095,39 @@ fn FrageKarte(
                         />
                         " " {crate::format::einheit_schoen(&info.einheit)}
                     </label>
-                    <button type="button" data-karte="bekannt-wert" on:click=move |_| setze2()>"setzen"</button>
+                    <button type="button" data-karte="bekannt-wert" on:click=move |_| setze2()>{t!("setzen", "set")}</button>
                 </div>
                 {move || einheit_falsch.get().map(|satz| view! { <p class="fehler-satz" data-karte-einheit="">{satz}</p> })}
                 <div class="karte-knoepfe">
                     <button type="button" data-karte="gesucht" class:aktiv=ist_gesucht on:click=move |_| {
                         if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }
-                    }>"gesucht"</button>
-                    <button type="button" data-karte="bekannt" class:aktiv=ist_bekannt title="als bekannt, mit dem Wert aus dem Punkt" on:click=move |_| {
+                    }>{t!("gesucht", "sought")}</button>
+                    <button type="button" data-karte="bekannt" class:aktiv=ist_bekannt title=t!("als bekannt, mit dem Wert aus dem Punkt", "as known, with the value from the point") on:click=move |_| {
                         if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
-                    }>"bekannt"</button>
+                    }>{t!("bekannt", "known")}</button>
                     {mit_bereich.then(|| view! {
                         <button type="button" data-karte="bereich" class:aktiv=move || ist_bereich.get()
-                            title="bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle"
+                            title=t!("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle", "known over a span from … to …: the answer gives the smallest and largest value and the worst point per check")
                             on:click=move |_| {
                                 if let Some(u) = ueber_bereich { u.0.set(Some(i_u.clone())); }
-                            }>"über Bereich"</button>
+                            }>{t!("über Bereich", "over range")}</button>
                     })}
                     {(stetig_waehlbar && optimieren.is_some()).then(|| view! {
-                        <button type="button" data-karte="optimieren" class:aktiv=optimiert.clone() on:click=move |_| {
+                        <button type="button" data-karte=t!("optimieren", "optimise") class:aktiv=optimiert.clone() on:click=move |_| {
                             if let Some(o) = optimieren { o.0.set(Some(i_o.clone())); }
-                        }>"optimieren"</button>
+                        }>{t!("optimieren", "optimise")}</button>
                     })}
                     {move || rolle.get().is_some().then(|| {
                         let n_e = n_e.clone();
                         view! {
                             <button type="button" data-karte="heraus" on:click=move |_| {
                                 if let Some(e) = entfernen { e.0.set(Some(vec![n_e.clone()])); }
-                            }>"aus der Frage"</button>
+                            }>{t!("aus der Frage", "out of the question")}</button>
                         }
                     })}
                 </div>
                 {move || (stetig_waehlbar && optimiert() && ohne_ziel()).then(|| view! {
-                    <p class="karte-hinweis">"Zum Optimieren fehlt noch ein Ziel: links unter „Optimierung“."</p>
+                    <p class="karte-hinweis">{t!("Zum Optimieren fehlt noch ein Ziel: links unter „Optimierung“.", "A goal is still missing for optimising: on the left under “Optimisation”.")}</p>
                 })}
             }
             .into_any()
@@ -4059,7 +4146,7 @@ fn FrageKarte(
             let voll_fehlt = voll.clone();
             view! {
                 <p class="karte-rolle" data-karte-rolle="">
-                    {move || if drin.get() { "in der Frage: Nachweis" } else { "nicht in der Frage" }}
+                    {move || if drin.get() { t!("in der Frage: Nachweis", "in the question: check") } else { t!("nicht in der Frage", "not in the question") }}
                 </p>
                 <div class="karte-knoepfe">
                     {move || if drin.get() {
@@ -4067,14 +4154,14 @@ fn FrageKarte(
                         view! {
                             <button type="button" data-karte="nachweis-weg" on:click=move |_| {
                                 if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Weg(voll.clone()))); }
-                            }>"Nachweis aus der Frage"</button>
+                            }>{t!("Nachweis aus der Frage", "Check out of the question")}</button>
                         }.into_any()
                     } else {
                         let info = info.clone();
                         view! {
                             <button type="button" data-karte="nachweis-dazu" on:click=move |_| {
                                 if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Dazu(Box::new(info.clone())))); }
-                            }>"Nachweis in die Frage"</button>
+                            }>{t!("Nachweis in die Frage", "Check into the question")}</button>
                         }.into_any()
                     }}
                 </div>
@@ -4092,7 +4179,7 @@ fn FrageKarte(
     };
     view! {
         <div class="frage-karte kaertchen" data-frage-karte="" style=move || { let (x, y) = lage.get(); format!("left: {x}px; top: {y}px;") }>
-            <button type="button" class="karte-zu" title="schließen" on:click=schliessen>"×"</button>
+            <button type="button" class="karte-zu" title=t!("schließen", "close") on:click=schliessen>"×"</button>
             {kaertchen(&element, wert.as_ref())}
             {knoepfe}
         </div>

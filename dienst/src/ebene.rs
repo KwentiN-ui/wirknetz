@@ -2582,7 +2582,10 @@ impl Bestand {
                     |r| (r.element.clone(), r.zeilen),
                 );
                 liste.push(Findvorschlag {
-                    grund: format!("fehlt für {}", f.gesucht),
+                    grund: t!(
+                        format!("fehlt für {}", f.gesucht),
+                        format!("missing for {}", f.gesucht)
+                    ),
                     fund: als_fund(e, z),
                 });
             }
@@ -2593,7 +2596,7 @@ impl Bestand {
                 |r| (r.element.clone(), r.zeilen),
             );
             liste.push(Findvorschlag {
-                grund: "Nachweis lässt sich auswerten".to_owned(),
+                grund: t!("Nachweis lässt sich auswerten", "check can be evaluated").to_owned(),
                 fund: als_fund(e, z),
             });
         }
@@ -2621,7 +2624,8 @@ impl Bestand {
                     && an_block(i)
                 {
                     liste.push(Findvorschlag {
-                        grund: "Ergebnis, noch nicht gefragt".to_owned(),
+                        grund: t!("Ergebnis, noch nicht gefragt", "result, not asked yet")
+                            .to_owned(),
                         fund: als_fund(r.element.clone(), r.zeilen),
                     });
                 }

@@ -44,9 +44,12 @@ fn beschriftung(f: &Fund) -> (String, String, String, &'static str) {
         |ebene: &Option<protokoll::BausteinName>, ort: &Option<protokoll::TeilPfad>| match (
             ebene, ort,
         ) {
-            (None, _) => "oberste Ebene".to_owned(),
-            (Some(b), Some(o)) => format!("{o} › Baustein {b}"),
-            (Some(b), None) => format!("in Baustein {b}"),
+            (None, _) => t!("oberste Ebene", "top level").to_owned(),
+            (Some(b), Some(o)) => t!(
+                format!("{o} › Baustein {b}"),
+                format!("{o} › component {b}")
+            ),
+            (Some(b), None) => t!(format!("in Baustein {b}"), format!("in component {b}")),
         };
     match f {
         Fund::Element {
@@ -68,34 +71,53 @@ fn beschriftung(f: &Fund) -> (String, String, String, &'static str) {
                     } else {
                         format!(" [{}]", g.einheit)
                     };
-                    (titel, format!("{}{einheit}", g.name), ort(ebene), "Größe")
+                    (
+                        titel,
+                        format!("{}{einheit}", g.name),
+                        ort(ebene),
+                        t!("Größe", "Quantity"),
+                    )
                 }
                 Ebenenelement::Block(b) => {
                     let art = if b.form == protokoll::BlockForm::Ungleichung {
-                        "Nachweis"
+                        t!("Nachweis", "Check")
                     } else {
                         "Block"
                     };
                     (b.name.to_string(), b.formel.clone(), ort(ebene), art)
                 }
-                Ebenenelement::Auswahl(a) => {
-                    (a.name.to_string(), String::new(), ort(ebene), "Auswahl")
-                }
+                Ebenenelement::Auswahl(a) => (
+                    a.name.to_string(),
+                    String::new(),
+                    ort(ebene),
+                    t!("Auswahl", "Choice"),
+                ),
                 Ebenenelement::Teil { name, baustein, .. } => (
                     name.to_string(),
-                    format!("Baustein {baustein}"),
+                    t!(
+                        format!("Baustein {baustein}"),
+                        format!("Component {baustein}")
+                    ),
                     ort(ebene),
-                    "Teil",
+                    t!("Teil", "Part"),
                 ),
             }
         }
         Fund::Baustein { name, verwendungen } => (
             name.to_string(),
-            format!("{verwendungen}× verwendet"),
+            t!(
+                format!("{verwendungen}× verwendet"),
+                format!("used {verwendungen}×")
+            ),
             String::new(),
-            "Baustein",
+            t!("Baustein", "Component"),
         ),
-        Fund::Datei { pfad } => (pfad.to_string(), String::new(), String::new(), "Datei"),
+        Fund::Datei { pfad } => (
+            pfad.to_string(),
+            String::new(),
+            String::new(),
+            t!("Datei", "File"),
+        ),
     }
 }
 
@@ -399,13 +421,13 @@ pub(crate) fn Finder(
                     Some(Aufnahme::Groesse(g)) => {
                         let g2 = g.clone();
                         view! {
-                            {gesucht.map(|s| knopf("als-gesucht", "+ gesucht", "in die Frage aufnehmen, als gesucht", Box::new(move || s.0.set(Some(g.clone())))))}
-                            {bekannt.map(|b| knopf("als-bekannt", "+ bekannt", "in die Frage aufnehmen, als bekannt (Wert aus dem Punkt)", Box::new(move || b.0.set(Some(vec![g2.clone()])))))}
+                            {gesucht.map(|s| knopf("als-gesucht", t!("+ gesucht", "+ sought"), t!("in die Frage aufnehmen, als gesucht", "add to the question, as sought"), Box::new(move || s.0.set(Some(g.clone())))))}
+                            {bekannt.map(|b| knopf("als-bekannt", t!("+ bekannt", "+ known"), t!("in die Frage aufnehmen, als bekannt (Wert aus dem Punkt)", "add to the question, as known (value from the point)"), Box::new(move || b.0.set(Some(vec![g2.clone()])))))}
                         }
                         .into_any()
                     }
                     Some(Aufnahme::Nachweis(b)) => nachweis
-                        .map(|n| knopf("als-nachweis", "+ Nachweis", "als Nachweis in die Frage", Box::new(move || n.0.set(Some(crate::teile::NachweisBitte::Dazu(Box::new(b.clone())))))))
+                        .map(|n| knopf("als-nachweis", t!("+ Nachweis", "+ check"), t!("als Nachweis in die Frage", "into the question as a check"), Box::new(move || n.0.set(Some(crate::teile::NachweisBitte::Dazu(Box::new(b.clone())))))))
                         .into_any(),
                     None => ().into_any(),
                 };
@@ -428,7 +450,7 @@ pub(crate) fn Finder(
                         <button
                             type="button"
                             class="finder-code"
-                            title="im Code zeigen (Umschalt+Eingabe)"
+                            title=t!("im Code zeigen (Umschalt+Eingabe)", "show in code (Shift+Enter)")
                             on:click=move |ev| {
                                 ev.stop_propagation();
                                 g2(&f2, Ziel::Code);
@@ -442,7 +464,7 @@ pub(crate) fn Finder(
     };
     let leer = move || {
         (funde.with(Vec::is_empty) && !text.with(|t| t.trim().is_empty()) && !laeuft.get_value())
-            .then(|| view! { <p class="rest finder-leer">"Nichts gefunden."</p> })
+            .then(|| view! { <p class="rest finder-leer">{t!("Nichts gefunden.", "Nothing found.")}</p> })
     };
     view! {
         <div class="finder-grund" class:verborgen=move || !offen.get() on:click=move |_| offen.set(false)>
@@ -465,7 +487,7 @@ pub(crate) fn Finder(
                 />
                 <ul class="finder-liste">{liste}</ul>
                 {leer}
-                <p class="finder-hilfe rest">"↑↓ wählen · Eingabe: auf der Ebene zeigen · Umschalt+Eingabe: im Code · Esc: schließen"</p>
+                <p class="finder-hilfe rest">{t!("↑↓ wählen · Eingabe: auf der Ebene zeigen · Umschalt+Eingabe: im Code · Esc: schließen", "↑↓ choose · Enter: show on the level · Shift+Enter: in code · Esc: close")}</p>
             </div>
         </div>
     }

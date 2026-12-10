@@ -121,19 +121,31 @@ pub(crate) fn stelle_satz(s: &Kastenstelle, v: &Verzeichnis) -> String {
         .werte
         .iter()
         .filter(|(g, _)| s.wirkende.contains(g))
-        .map(|(g, x)| format!("{} bei {}", wort(v, g), wert(v, g, *x)))
+        .map(|(g, x)| {
+            t!(
+                format!("{} bei {}", wort(v, g), wert(v, g, *x)),
+                format!("{} at {}", wort(v, g), wert(v, g, *x))
+            )
+        })
         .collect();
     match teile.as_slice() {
-        [] => "an keiner bestimmten Stelle".to_owned(),
+        [] => t!("an keiner bestimmten Stelle", "at no particular point").to_owned(),
         [eins] => eins.clone(),
-        [vorn @ .., letzt] => format!("{} und {letzt}", vorn.join(", ")),
+        [vorn @ .., letzt] => t!(
+            format!("{} und {letzt}", vorn.join(", ")),
+            format!("{} and {letzt}", vorn.join(", "))
+        ),
     }
 }
 
 /// Wie das Band gefunden ist, in Worten (Tooltip am Band).
 pub(crate) fn guete_satz(band: &Zielband, alle: &Kastenbaender) -> String {
     let mut s = if band.sicher() {
-        "Beide Enden liegen an Ecken des Bereichs; alle Ecken sind gerechnet.".to_owned()
+        t!(
+            "Beide Enden liegen an Ecken des Bereichs; alle Ecken sind gerechnet.",
+            "Both ends lie at corners of the range; all corners are computed."
+        )
+        .to_owned()
     } else {
         let starts = [&band.kleinster, &band.groesster]
             .iter()
@@ -143,21 +155,39 @@ pub(crate) fn guete_satz(band: &Zielband, alle: &Kastenbaender) -> String {
             })
             .max()
             .unwrap_or(0);
-        format!(
-            "Ein Ende liegt im Inneren des Bereichs, gefunden mit einer Suche ({starts} Startpunkte); ein Wert etwas weiter draußen ist nicht ausgeschlossen."
+        t!(
+            format!(
+                "Ein Ende liegt im Inneren des Bereichs, gefunden mit einer Suche ({starts} Startpunkte); ein Wert etwas weiter draußen ist nicht ausgeschlossen."
+            ),
+            format!(
+                "One end lies inside the range, found by a search ({starts} start points); a value somewhat further out is not ruled out."
+            )
         )
     };
     if alle.abgebrochen {
-        let _ = write!(
-            s,
-            " Nach {} Rechnungen abgebrochen: der Streubereich ist der bisher gefundene.",
-            alle.rechnungen
+        let _ = t!(
+            write!(
+                s,
+                " Nach {} Rechnungen abgebrochen: der Streubereich ist der bisher gefundene.",
+                alle.rechnungen
+            ),
+            write!(
+                s,
+                " Stopped after {} computations: the scatter range is the one found so far.",
+                alle.rechnungen
+            )
         );
     }
     if let Some((_, grund)) = &alle.nicht_rechenbar {
-        let _ = write!(
-            s,
-            " An einer Stelle des Bereichs nicht rechenbar ({grund}); der Streubereich gilt für den Rest."
+        let _ = t!(
+            write!(
+                s,
+                " An einer Stelle des Bereichs nicht rechenbar ({grund}); der Streubereich gilt für den Rest."
+            ),
+            write!(
+                s,
+                " Not computable at one point of the range ({grund}); the scatter range holds for the rest."
+            )
         );
     }
     s
@@ -190,14 +220,20 @@ pub(crate) fn KopfBand(name: GroesseName) -> impl IntoView {
             if (g.wert - k.wert).abs() <= 1e-9 * g.wert.abs().max(k.wert.abs()) {
                 return None;
             }
-            let text = format!("streut {} bis {}", wert(v, &name, k.wert), wert(v, &name, g.wert));
-            let titel = format!(
+            let text = t!(format!("streut {} bis {}", wert(v, &name, k.wert), wert(v, &name, g.wert)), format!("scatters {} to {}", wert(v, &name, k.wert), wert(v, &name, g.wert)));
+            let titel = t!(format!(
                 "Streubereich: so weit bewegt sich {}, wenn die unsicheren Größen ihren Bereich durchlaufen. Kleinster Wert bei {}, größter bei {}. {}",
                 wort(v, &name),
                 stelle_satz(&k.stelle, v),
                 stelle_satz(&g.stelle, v),
                 guete_satz(band, &u.gesamt)
-            );
+            ), format!(
+                "Scatter range: this far {} moves when the uncertain quantities run through their range. Smallest value at {}, largest at {}. {}",
+                wort(v, &name),
+                stelle_satz(&k.stelle, v),
+                stelle_satz(&g.stelle, v),
+                guete_satz(band, &u.gesamt)
+            ));
             let marke = format!("{:.1}", 2.0 + 56.0 * lage(am, k.wert, g.wert));
             Some(view! {
                 <span class="kopf-band" class:veraltet=move || st.veraltet.get() class:unsicher=!band.sicher() title=titel data-band-von=k.wert.to_string() data-band-bis=g.wert.to_string()>
@@ -281,36 +317,36 @@ pub(crate) fn NachweisSatz(name: BlockName) -> impl IntoView {
             Some(match z {
                 protokoll::Bandzustand::HaeltImBand => view! {
                     <p class="nachweis-band haelt" data-bandzustand="haelt" title=titel>
-                        {format!("hält im ganzen Streubereich (schlechtestens {})", schlecht.map(zahl).unwrap_or_default())}
+                        {t!(format!("hält im ganzen Streubereich (schlechtestens {})", schlecht.map(zahl).unwrap_or_default()), format!("holds over the whole scatter range (worst {})", schlecht.map(zahl).unwrap_or_default()))}
                     </p>
                 }
                 .into_any(),
                 protokoll::Bandzustand::HaeltNicht => view! {
                     <p class="nachweis-band" data-bandzustand="haelt-nicht" title=titel>
-                        {format!("hält schon am Wert nicht; im Streubereich schlechtestens {}", schlecht.map(zahl).unwrap_or_default())}
+                        {t!(format!("hält schon am Wert nicht; im Streubereich schlechtestens {}", schlecht.map(zahl).unwrap_or_default()), format!("fails already at the value; worst in the scatter range {}", schlecht.map(zahl).unwrap_or_default()))}
                     </p>
                 }
                 .into_any(),
                 protokoll::Bandzustand::HaeltNurAmWert { kippt } => {
-                    let satz = format!("kippt, wenn {}", stelle_satz(kippt, &u.verzeichnis));
+                    let satz = t!(format!("kippt, wenn {}", stelle_satz(kippt, &u.verzeichnis)), format!("tips when {}", stelle_satz(kippt, &u.verzeichnis)));
                     let kippt = kippt.clone();
                     let gehe = gehe.clone();
                     // Liegt dort ein Katalogwert zwischen den Zeilen, gibt es keinen Sprung.
                     let teil = if kippt.anspringbar() {
                         view! {
-                            <button type="button" class="link" data-zur-stelle="" title="Diese Werte in die Frage übernehmen (Zurück im Browser führt zurück)"
+                            <button type="button" class="link" data-zur-stelle="" title=t!("Diese Werte in die Frage übernehmen (Zurück im Browser führt zurück)", "Take these values into the question (Back in the browser returns)")
                                 on:click=move |_| gehe(&kippt)>{satz}</button>
                         }
                         .into_any()
                     } else {
-                        view! { <span data-zur-stelle-nicht="" title="Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.">{satz}</span> }
+                        view! { <span data-zur-stelle-nicht="" title=t!("Ein Katalogwert liegt dort zwischen den Zeilen des Katalogs; als gewöhnliche Frage lässt sich das nicht stellen.", "A catalog value lies there between the catalog's rows; it cannot be asked as an ordinary question.")>{satz}</span> }
                             .into_any()
                     };
                     view! {
                         <p class="nachweis-band nur-am-wert" data-bandzustand="nur-am-wert" title=titel>
-                            <b>"hält am eingetragenen Wert, nicht im ganzen Streubereich: "</b>
+                            <b>{t!("hält am eingetragenen Wert, nicht im ganzen Streubereich: ", "holds at the entered value, not over the whole scatter range: ")}</b>
                             {teil}
-                            {schlecht.map(|x| format!(" (dort {})", zahl(x)))}
+                            {schlecht.map(|x| t!(format!(" (dort {})", zahl(x)), format!(" (there {})", zahl(x))))}
                         </p>
                     }
                     .into_any()
@@ -364,7 +400,7 @@ pub(crate) fn OhneBereich() -> impl IntoView {
                 .collect_view();
             Some(view! {
                 <p class="rest unschaerfe-ohne-bereich" data-unschaerfe-ohne-bereich="">
-                    "Unsicher, aber ohne Bereich (tragen nichts zur Streuung bei): " {knoepfe}
+                    {t!("Unsicher, aber ohne Bereich (tragen nichts zur Streuung bei): ", "Uncertain, but without a range (add nothing to the scatter): ")} {knoepfe}
                 </p>
             })
         })
@@ -594,17 +630,17 @@ pub(crate) fn SchlauchSchalter() -> impl IntoView {
                 " "
                 <button type="button" class="schlauch-schalter" data-schlauch="" class:an=move || s.an.get()
                     aria-pressed=move || if s.an.get() { "true" } else { "false" }
-                    title="Streubereich um jede Kurve: wie weit sie sich bewegt, wenn die unsicheren Größen ihren Bereich durchlaufen (wird beim Einschalten gerechnet)"
-                    on:click=umschalten>"Streubereich"</button>
-                {move || (s.an.get() && s.rechnet.get()).then(|| view! { <span class="rest schlauch-rechnet" data-schlauch-rechnet="">" rechnet den Streubereich …"</span> })}
+                    title=t!("Streubereich um jede Kurve: wie weit sie sich bewegt, wenn die unsicheren Größen ihren Bereich durchlaufen (wird beim Einschalten gerechnet)", "Scatter range around every curve: how far it moves when the uncertain quantities run through their range (computed when switched on)")
+                    on:click=umschalten>{t!("Streubereich", "Scatter range")}</button>
+                {move || (s.an.get() && s.rechnet.get()).then(|| view! { <span class="rest schlauch-rechnet" data-schlauch-rechnet="">{t!(" rechnet den Streubereich …", " computing the scatter range …")}</span> })}
                 // Auf einer Achse über Zehnerpotenzen sieht man wenige Prozent kaum: die
                 // Breite als Zahl (S1).
                 {move || (s.an.get() && !s.rechnet.get()).then(|| s.breite()).flatten().map(|p| view! {
                     <span class="rest schlauch-breite" data-schlauch-breite=format!("{p:.4}")>
-                        {format!(" bis ±{} % um die Kurve", crate::format::kurz(p * 100.0))}
+                        {t!(format!(" bis ±{} % um die Kurve", crate::format::kurz(p * 100.0)), format!(" up to ±{} % around the curve", crate::format::kurz(p * 100.0)))}
                     </span>
                 })}
-                {move || s.fehler.get().filter(|_| s.an.get()).map(|f| view! { <span class="rest">{format!(" Streubereich: {f}")}</span> })}
+                {move || s.fehler.get().filter(|_| s.an.get()).map(|f| view! { <span class="rest">{t!(format!(" Streubereich: {f}"), format!(" Scatter range: {f}"))}</span> })}
             }
         })
     })
@@ -623,8 +659,8 @@ pub(crate) fn AnStelle() -> impl IntoView {
         abfrage
             .with(|q| q.get_str(AN_STELLE_SCHLUESSEL).is_some())
             .then(|| view! {
-                <span class="kopf-an-stelle" data-an-stelle="" title="Die unsicheren Größen stehen auf den Werten, an denen der Nachweis kippt. Zurück im Browser führt zur Frage davor.">
-                    "an der schlechtesten Stelle des Streubereichs"
+                <span class="kopf-an-stelle" data-an-stelle="" title=t!("Die unsicheren Größen stehen auf den Werten, an denen der Nachweis kippt. Zurück im Browser führt zur Frage davor.", "The uncertain quantities are set to the values at which the check tips. Back in the browser returns to the question before.")>
+                    {t!("an der schlechtesten Stelle des Streubereichs", "at the worst point of the scatter range")}
                 </span>
             })
     }
@@ -644,8 +680,14 @@ pub(crate) fn NachweisBis(name: BlockName) -> impl IntoView {
                 return None;
             }
             let text = match b.mass {
-                Zielmass::Auslastung => format!(" (bis {} %)", crate::format::kurz(s * 100.0)),
-                Zielmass::Abstand | Zielmass::Wert => format!(" (bis {})", crate::format::kurz(s)),
+                Zielmass::Auslastung => t!(
+                    format!(" (bis {} %)", crate::format::kurz(s * 100.0)),
+                    format!(" (up to {} %)", crate::format::kurz(s * 100.0))
+                ),
+                Zielmass::Abstand | Zielmass::Wert => t!(
+                    format!(" (bis {})", crate::format::kurz(s)),
+                    format!(" (up to {})", crate::format::kurz(s))
+                ),
             };
             Some(view! { <span class="nachweis-bis" data-nachweis-bis="">{text}</span> })
         })

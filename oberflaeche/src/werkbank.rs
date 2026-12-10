@@ -506,7 +506,7 @@ fn Felder(
             <section class="feld links" class:zu=zu(Feld::Links) data-feld="links">
                 <div class="feld-kopf">
                     <span class="feld-titel">{titel_links}</span>
-                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Links)>{zeichen(Feld::Links)}</button>
+                    <button type="button" class="klappe" title=t!("Feld zu- oder aufklappen", "Collapse or expand panel") on:click=klappe(Feld::Links)>{zeichen(Feld::Links)}</button>
                 </div>
                 <div class="feld-inhalt">{links.run()}</div>
             </section>
@@ -527,17 +527,17 @@ fn Felder(
                     class="bild-gross"
                     data-bild-gross=""
                     class:aktiv=ist_gross
-                    title="Bild groß: Seitenfelder zu- und wieder aufklappen (auch Doppelklick auf die Reiter)"
+                    title=t!("Bild groß: Seitenfelder zu- und wieder aufklappen (auch Doppelklick auf die Reiter)", "Large picture: collapse and expand the side panels (also double-click on the tabs)")
                     on:click=move |_| gross()
                 >
-                    {move || if ist_gross() { "⇲ zurück" } else { "⛶ Bild groß" }}
+                    {move || if ist_gross() { t!("⇲ zurück", "⇲ back") } else { t!("⛶ Bild groß", "⛶ Large picture") }}
                 </button>
                 {mitte.run()}
             </section>
             <div class="trenner senkrecht" data-trenner="rechts" on:pointerdown=fasse(Feld::Rechts)></div>
             <section class="feld rechts" class:zu=zu(Feld::Rechts) data-feld="rechts">
                 <div class="feld-kopf">
-                    <button type="button" class="klappe" title="Feld zu- oder aufklappen" on:click=klappe(Feld::Rechts)>{zeichen(Feld::Rechts)}</button>
+                    <button type="button" class="klappe" title=t!("Feld zu- oder aufklappen", "Collapse or expand panel") on:click=klappe(Feld::Rechts)>{zeichen(Feld::Rechts)}</button>
                     <span class="feld-titel">{titel_rechts}</span>
                 </div>
                 <div class="feld-inhalt">{rechts.run()}</div>
@@ -546,7 +546,7 @@ fn Felder(
             <section class="feld unten" class:zu=zu(Feld::Unten) class:leer=move || unten_leer.get() data-feld="unten">
                 <div class="feld-kopf">
                     <span class="feld-titel">{titel_unten}</span>
-                    <button type="button" class="klappe" class:verborgen=move || unten_leer.get() title="Feld zu- oder aufklappen" on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
+                    <button type="button" class="klappe" class:verborgen=move || unten_leer.get() title=t!("Feld zu- oder aufklappen", "Collapse or expand panel") on:click=klappe(Feld::Unten)>{zeichen(Feld::Unten)}</button>
                 </div>
                 <div class="feld-inhalt">{unten.run()}</div>
             </section>
@@ -567,7 +567,7 @@ pub fn Werkbankseite() -> impl IntoView {
         <Show
             when=move || pfad.with(Option::is_some)
             fallback=|| view! {
-                <MeldungZeile art=MeldungArt::Fehler text="Kein gültiger Dateipfad in der Adresse".to_owned()/>
+                <MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Dateipfad in der Adresse", "No valid file path in the address").to_owned()/>
             }
         >
             {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Bauen/> })}
@@ -589,7 +589,7 @@ pub fn Modellseite() -> impl IntoView {
         <Show
             when=move || pfad.with(Option::is_some)
             fallback=|| view! {
-                <MeldungZeile art=MeldungArt::Fehler text="Kein gültiger Modellname in der Adresse".to_owned()/>
+                <MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Modellname in der Adresse", "No valid model name in the address").to_owned()/>
             }
         >
             {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Fragen/> })}
@@ -740,12 +740,12 @@ fn Werkbank(
     };
     let ist = move |v: Vorwahl| move || vorwahl.get() == v;
     let titel_links = Signal::derive(move || match vorwahl.get() {
-        Vorwahl::Bauen => "Dateien",
-        Vorwahl::Fragen => "Frage",
+        Vorwahl::Bauen => t!("Dateien", "Files"),
+        Vorwahl::Fragen => t!("Frage", "Question"),
     });
     let titel_rechts = Signal::derive(move || match vorwahl.get() {
-        Vorwahl::Bauen => "Eigenschaften",
-        Vorwahl::Fragen => "Antwort",
+        Vorwahl::Bauen => t!("Eigenschaften", "Properties"),
+        Vorwahl::Fragen => t!("Antwort", "Answer"),
     });
     // Fragen ohne gewählten Verlauf: die untere Zeile ist nur ein Kopf mit dem Hinweis.
     let verlauf_wahl = use_context::<crate::verlauf::VerlaufStand>().map(|v| v.wahl);
@@ -760,23 +760,26 @@ fn Werkbank(
         Vorwahl::Bauen => meldungen_leer.0.get(),
     });
     let titel_unten = Signal::derive(move || match vorwahl.get() {
-        Vorwahl::Bauen if unten_leer.get() => "Meldungen: keine",
-        Vorwahl::Bauen => "Meldungen",
+        Vorwahl::Bauen if unten_leer.get() => t!("Meldungen: keine", "Messages: none"),
+        Vorwahl::Bauen => t!("Meldungen", "Messages"),
         Vorwahl::Fragen if unten_leer.get() => {
-            "Verlauf: einen Eingang in „Einfluss“ oder eine bekannte Größe der Frage anklicken"
+            t!(
+                "Verlauf: einen Eingang in „Einfluss“ oder eine bekannte Größe der Frage anklicken",
+                "Plot: click an input in “Influence” or a known quantity of the question"
+            )
         }
-        Vorwahl::Fragen => "Verlauf",
+        Vorwahl::Fragen => t!("Verlauf", "Plot"),
     });
 
     view! {
         <div class="werkbank-kopf">
             <span class="datei-name">{move || datei.get().to_string()}</span>
-            <nav class="vorwahl" aria-label="Vorwahl">
-                <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">"Bauen"</a>
-                <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">"Fragen"</a>
+            <nav class="vorwahl" aria-label=t!("Vorwahl", "Mode")>
+                <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">{t!("Bauen", "Build")}</a>
+                <a href=vorwahl_link(Vorwahl::Fragen) class:aktiv=ist(Vorwahl::Fragen) data-vorwahl="fragen">{t!("Fragen", "Ask")}</a>
             </nav>
-            <button type="button" class="finder-knopf" title="Größen, Blöcke, Bausteine und Dateien finden" on:click=move |_| finder_offen.set(true)>
-                "Suchen …" <kbd>"Strg+K"</kbd>
+            <button type="button" class="finder-knopf" title=t!("Größen, Blöcke, Bausteine und Dateien finden", "Find quantities, blocks, components and files") on:click=move |_| finder_offen.set(true)>
+                {t!("Suchen …", "Search …")} <kbd>{t!("Strg+K", "Ctrl+K")}</kbd>
             </button>
         </div>
         <crate::finder::Finder datei abfrage offen=finder_offen/>
@@ -796,9 +799,9 @@ fn Werkbank(
                     {move || match vorwahl.get() {
                         Vorwahl::Bauen => view! { <Baum datei/> }.into_any(),
                         Vorwahl::Fragen => view! {
-                            <nav class="reiter klein" aria-label="Links">
-                                <button type="button" class="reiter-knopf" class:aktiv=move || !links_baum.get() data-links="frage" on:click=move |_| links_baum.set(false)>"Frage"</button>
-                                <button type="button" class="reiter-knopf" class:aktiv=move || links_baum.get() data-links="dateien" on:click=move |_| links_baum.set(true)>"Dateien"</button>
+                            <nav class="reiter klein" aria-label=t!("Links", "Left")>
+                                <button type="button" class="reiter-knopf" class:aktiv=move || !links_baum.get() data-links="frage" on:click=move |_| links_baum.set(false)>{t!("Frage", "Question")}</button>
+                                <button type="button" class="reiter-knopf" class:aktiv=move || links_baum.get() data-links="dateien" on:click=move |_| links_baum.set(true)>{t!("Dateien", "Files")}</button>
                             </nav>
                             <div class="reiter-inhalt frage-links" class:verborgen=move || links_baum.get()>
                                 <crate::arbeit::FrageTabelle/>
@@ -814,11 +817,11 @@ fn Werkbank(
             }
             mitte=move || {
                 view! {
-                    <nav class="reiter" aria-label="Ansicht">
-                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>"Ebene"</button>
+                    <nav class="reiter" aria-label=t!("Ansicht", "View")>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>{t!("Ebene", "Level")}</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
-                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Punkte) data-ansicht="punkte" title="Die Punkte des Modells als Gitter: Zeilen sind Größen, Spalten Punkte" on:click=reiter(Ansicht::Punkte)>"Punkte"</button>
-                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title="Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten" on:click=reiter(Ansicht::Frage)>"Rechenweg"</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Punkte) data-ansicht="punkte" title=t!("Die Punkte des Modells als Gitter: Zeilen sind Größen, Spalten Punkte", "The model's points as a grid: rows are quantities, columns points") on:click=reiter(Ansicht::Punkte)>{t!("Punkte", "Points")}</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title=t!("Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten", "Solution path of the question: from the known ones on the left step by step to the sought ones") on:click=reiter(Ansicht::Frage)>{t!("Rechenweg", "Solution path")}</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
                         <Show when=move || ebene_da.get()>

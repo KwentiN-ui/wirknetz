@@ -127,10 +127,10 @@ pub(crate) fn WahlverlaufBereich(modell: ModellName, gesucht: GroesseName) -> im
         Some(view! {
             <div class="verlauf wahlverlauf">
                 <p class="verlauf-kopf">
-                    {format!("Über {} · {}", wahl.auswahl, wahl.gesucht)}
-                    " " <a href=schliessen>"schließen"</a>
+                    {t!(format!("Über {} · {}", wahl.auswahl, wahl.gesucht), format!("Over {} · {}", wahl.auswahl, wahl.gesucht))}
+                    " " <a href=schliessen>{t!("schließen", "close")}</a>
                 </p>
-                <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
+                <Transition fallback=|| view! { <p>{t!("Rechne den Verlauf …", "Computing the plot …")}</p> }>
                     {move || {
                         let gesucht = gesucht.clone();
                         Suspend::new(async move {
@@ -163,7 +163,7 @@ fn verletzt(n: &[Nachweiswert]) -> bool {
 /// Bild mit einem Balken je Zeile, darunter die Zahlen.
 fn inhalt(antwort: &WahlverlaufAntwort, gesucht: &GroesseName) -> AnyView {
     let Some(k) = antwort.gesucht.iter().position(|g| g == gesucht) else {
-        return view! { <Meldung art=MeldungArt::Hinweis text=format!("{gesucht} ist im Verlauf nicht gesucht.")/> }.into_any();
+        return view! { <Meldung art=MeldungArt::Hinweis text=t!(format!("{gesucht} ist im Verlauf nicht gesucht."), format!("{gesucht} is not sought in the plot."))/> }.into_any();
     };
     let werte: Vec<Option<f64>> = antwort
         .punkte
@@ -219,7 +219,7 @@ fn inhalt(antwort: &WahlverlaufAntwort, gesucht: &GroesseName) -> AnyView {
                         format!("{}: {gesucht} = {}", p.zeile, zahl(*wert)),
                     )
                 }
-                None => (unten - 2.0, 2.0, format!("{}: keine Lösung", p.zeile)),
+                None => (unten - 2.0, 2.0, t!(format!("{}: keine Lösung", p.zeile), format!("{}: no solution", p.zeile))),
             };
             view! {
                 <g class="zeile" class:gewaehlt=ort class:verletzt=schlecht class:ohne=y.is_none() on:click=klick>
@@ -239,7 +239,7 @@ fn inhalt(antwort: &WahlverlaufAntwort, gesucht: &GroesseName) -> AnyView {
                 height=HOEHE
                 viewBox=format!("0 0 {BREITE} {HOEHE}")
                 role="img"
-                aria-label=format!("Verlauf von {gesucht} über {}", antwort.auswahl)
+                aria-label=t!(format!("Verlauf von {gesucht} über {}", antwort.auswahl), format!("Plot of {gesucht} over {}", antwort.auswahl))
             >
                 {striche}
                 <line class="achse" x1=LINKS y1=null x2=BREITE - RECHTS y2=null/>
@@ -247,7 +247,7 @@ fn inhalt(antwort: &WahlverlaufAntwort, gesucht: &GroesseName) -> AnyView {
                 <text x=(LINKS + BREITE - RECHTS) / 2.0 y=HOEHE - 8.0 text-anchor="middle">{antwort.auswahl.to_string()}</text>
                 {balken}
             </svg>
-            <p class="rest">"Ein Balken je Zeile in der Reihenfolge des Katalogs. Hervorgehoben: die gewählte Zeile. Rot: ein Nachweis ist verletzt. Klick auf einen Balken wählt die Zeile."</p>
+            <p class="rest">{t!("Ein Balken je Zeile in der Reihenfolge des Katalogs. Hervorgehoben: die gewählte Zeile. Rot: ein Nachweis ist verletzt. Klick auf einen Balken wählt die Zeile.", "One bar per row in catalog order. Highlighted: the picked row. Red: a check fails. Clicking a bar picks the row.")}</p>
         </div>
         {tabelle(antwort, k)}
     }
@@ -272,7 +272,7 @@ fn tabelle(antwort: &WahlverlaufAntwort, k: usize) -> impl IntoView + use<> {
         .collect_view();
     view! {
         <table class="verlauf-tabelle">
-            <thead><tr><th>"Zeile"</th><th>{kopf_g}</th>{kopf_n}</tr></thead>
+            <thead><tr><th>{t!("Zeile", "Row")}</th><th>{kopf_g}</th>{kopf_n}</tr></thead>
             <tbody>{zeilen}</tbody>
         </table>
         <Rest gezeigt=antwort.punkte.len() gesamt=antwort.gesamt/>
@@ -290,10 +290,10 @@ fn tabellenzeile(p: &protokoll::Wahlpunkt, k: usize, ort: bool, spalten: usize) 
                 .map(|n| {
                     let (text, schlecht) = match n {
                         Nachweiswert::Auslastung(x) => {
-                            (format!("Auslastung {}", knapp(*x)), *x > 1.0)
+                            (t!(format!("Auslastung {}", knapp(*x)), format!("Utilisation {}", knapp(*x))), *x > 1.0)
                         }
-                        Nachweiswert::Abstand(x) => (format!("Abstand {}", knapp(*x)), *x < 0.0),
-                        Nachweiswert::NichtBewertbar => ("nicht bewertbar".to_owned(), false),
+                        Nachweiswert::Abstand(x) => (t!(format!("Abstand {}", knapp(*x)), format!("Margin {}", knapp(*x))), *x < 0.0),
+                        Nachweiswert::NichtBewertbar => (t!("nicht bewertbar", "not assessable").to_owned(), false),
                     };
                     view! { <td class:verletzt=schlecht>{text}</td> }
                 })
@@ -303,7 +303,7 @@ fn tabellenzeile(p: &protokoll::Wahlpunkt, k: usize, ort: bool, spalten: usize) 
         Err(f) => view! {
             <tr class:ort=ort>
                 <td>{p.zeile.to_string()}</td>
-                <td colspan=spalten - 1 class="grund">{format!("keine Lösung: {f}")}</td>
+                <td colspan=spalten - 1 class="grund">{t!(format!("keine Lösung: {f}"), format!("no solution: {f}"))}</td>
             </tr>
         }
         .into_any(),

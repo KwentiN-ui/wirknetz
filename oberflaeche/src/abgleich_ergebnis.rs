@@ -19,8 +19,8 @@ fn einheit<'v>(verzeichnis: &'v Verzeichnis, name: &GroesseName) -> &'v str {
 
 fn rand(r: Rand) -> &'static str {
     match r {
-        Rand::Unten => "unteren",
-        Rand::Oben => "oberen",
+        Rand::Unten => t!("unteren", "lower"),
+        Rand::Oben => t!("oberen", "upper"),
     }
 }
 
@@ -34,13 +34,28 @@ fn halt(h: Halt, wert: f64, einheit: &str) -> String {
         )
     };
     match h {
-        Halt::Fest { sigma_ln } => format!("fest, etwa {}", spanne(sigma_ln)),
-        Halt::Schwach { sigma_ln } => format!("schwach, etwa {}", spanne(sigma_ln)),
-        Halt::Unbestimmt => {
-            "unbestimmt: die Daten legen den Wert allein nicht fest, siehe Freiheiten".to_owned()
-        }
-        Halt::OhneStreuung => "Streuung nicht schätzbar, zu wenige Messwerte".to_owned(),
-        Halt::AmRand { rand: r } => format!("am {} Rand des Bereichs", rand(r)),
+        Halt::Fest { sigma_ln } => t!(
+            format!("fest, etwa {}", spanne(sigma_ln)),
+            format!("firm, about {}", spanne(sigma_ln))
+        ),
+        Halt::Schwach { sigma_ln } => t!(
+            format!("schwach, etwa {}", spanne(sigma_ln)),
+            format!("weak, about {}", spanne(sigma_ln))
+        ),
+        Halt::Unbestimmt => t!(
+            "unbestimmt: die Daten legen den Wert allein nicht fest, siehe Freiheiten",
+            "undetermined: the data alone do not fix the value, see freedoms"
+        )
+        .to_owned(),
+        Halt::OhneStreuung => t!(
+            "Streuung nicht schätzbar, zu wenige Messwerte",
+            "scatter not estimable, too few measurements"
+        )
+        .to_owned(),
+        Halt::AmRand { rand: r } => t!(
+            format!("am {} Rand des Bereichs", rand(r)),
+            format!("at the {} edge of the range", rand(r))
+        ),
     }
 }
 
@@ -49,7 +64,10 @@ fn aufzaehlung(namen: &[String]) -> String {
     match namen {
         [] => String::new(),
         [eins] => eins.clone(),
-        [vorne @ .., letzter] => format!("{} und {letzter}", vorne.join(", ")),
+        [vorne @ .., letzter] => t!(
+            format!("{} und {letzter}", vorne.join(", ")),
+            format!("{} and {letzter}", vorne.join(", "))
+        ),
     }
 }
 
@@ -92,27 +110,45 @@ fn freiheit(freiheit: &Freiheit) -> String {
     let kombi = kombination(&beteiligt);
     match freiheit.festlegung {
         Festlegung::Unbestimmt => match beteiligt.as_slice() {
-            [(g, _)] => format!("Die Daten legen {g} nicht fest; der Wert bleibt, wie gestartet."),
-            _ => format!(
-                "Die Daten legen {} nur gemeinsam fest: {kombi} bleibt, wie gestartet.",
-                aufzaehlung(&namen)
+            [(g, _)] => t!(
+                format!("Die Daten legen {g} nicht fest; der Wert bleibt, wie gestartet."),
+                format!("The data do not fix {g}; the value stays as started.")
+            ),
+            _ => t!(
+                format!(
+                    "Die Daten legen {} nur gemeinsam fest: {kombi} bleibt, wie gestartet.",
+                    aufzaehlung(&namen)
+                ),
+                format!(
+                    "The data fix {} only jointly: {kombi} stays as started.",
+                    aufzaehlung(&namen)
+                )
             ),
         },
-        Festlegung::Bestimmt { sigma_ln } => format!(
-            "{kombi} ist auf etwa Faktor {} festgelegt.",
-            zahl(sigma_ln.exp())
+        Festlegung::Bestimmt { sigma_ln } => t!(
+            format!(
+                "{kombi} ist auf etwa Faktor {} festgelegt.",
+                zahl(sigma_ln.exp())
+            ),
+            format!(
+                "{kombi} is fixed to about a factor {}.",
+                zahl(sigma_ln.exp())
+            )
         ),
         Festlegung::OhneStreuung => {
-            format!("{kombi} ist festgelegt; Streuung nicht schätzbar, zu wenige Messwerte.")
+            t!(
+                format!("{kombi} ist festgelegt; Streuung nicht schätzbar, zu wenige Messwerte."),
+                format!("{kombi} is fixed; scatter not estimable, too few measurements.")
+            )
         }
     }
 }
 
 fn stand(s: Stand) -> &'static str {
     match s {
-        Stand::Innerhalb => "innerhalb der Unschärfe",
-        Stand::Ausserhalb => "außerhalb der Unschärfe",
-        Stand::OhneUnschaerfe => "ohne Unschärfe",
+        Stand::Innerhalb => t!("innerhalb der Unschärfe", "within the uncertainty"),
+        Stand::Ausserhalb => t!("außerhalb der Unschärfe", "outside the uncertainty"),
+        Stand::OhneUnschaerfe => t!("ohne Unschärfe", "without uncertainty"),
     }
 }
 
@@ -126,26 +162,36 @@ fn hinweise(antwort: &AbgleichAntwort) -> impl IntoView + use<> {
         .begrenzt_durch
         .iter()
         .map(|b| {
-            let text = format!(
+            let text = t!(format!(
                 "Aufgehalten durch den Bereich von {} (am {} Rand): Das beste Ergebnis liegt womöglich jenseits.",
                 b.groesse,
                 rand(b.rand)
-            );
+            ), format!(
+                "Stopped by the range of {} (at the {} edge): the best result may lie beyond.",
+                b.groesse,
+                rand(b.rand)
+            ));
             view! { <Meldung art=MeldungArt::Hinweis text/> }
         })
         .collect_view();
     let wirkungslos = (!antwort.wirkungslos.is_empty()).then(|| {
         let namen: Vec<String> = antwort.wirkungslos.iter().map(ToString::to_string).collect();
         let text = if namen.len() == 1 {
-            format!(
+            t!(format!(
                 "Die eingestellte Spalte {} wirkt auf keine gemessene: Ihre Werte gehen in den Abgleich nicht ein.",
                 namen.join("")
-            )
+            ), format!(
+                "The set column {} acts on no measured one: its values do not enter the fit.",
+                namen.join("")
+            ))
         } else {
-            format!(
+            t!(format!(
                 "Die eingestellten Spalten {} wirken auf keine gemessene: Ihre Werte gehen in den Abgleich nicht ein.",
                 namen.join(", ")
-            )
+            ), format!(
+                "The set columns {} act on no measured one: their values do not enter the fit.",
+                namen.join(", ")
+            ))
         };
         view! { <Meldung art=MeldungArt::Hinweis text/> }
     });
@@ -177,17 +223,32 @@ pub fn ErgebnisBereich(antwort: AbgleichAntwort) -> impl IntoView {
         })
         .collect_view();
     let gesamt = if antwort.gewichtet {
-        format!(
-            "Gewichtet mit den Unschärfen: Summe der normierten Restquadrate {}, mittlerer Rest in ln {}, {} Auswertungen.",
-            zahl(antwort.summe_normiert),
-            zahl(antwort.rms_ln),
-            antwort.auswertungen
+        t!(
+            format!(
+                "Gewichtet mit den Unschärfen: Summe der normierten Restquadrate {}, mittlerer Rest in ln {}, {} Auswertungen.",
+                zahl(antwort.summe_normiert),
+                zahl(antwort.rms_ln),
+                antwort.auswertungen
+            ),
+            format!(
+                "Weighted by the uncertainties: sum of normalised squared residuals {}, mean residual in ln {}, {} evaluations.",
+                zahl(antwort.summe_normiert),
+                zahl(antwort.rms_ln),
+                antwort.auswertungen
+            )
         )
     } else {
-        format!(
-            "Ohne Unschärfen, Streuung aus den Resten geschätzt: mittlerer Rest in ln {}, {} Auswertungen.",
-            zahl(antwort.rms_ln),
-            antwort.auswertungen
+        t!(
+            format!(
+                "Ohne Unschärfen, Streuung aus den Resten geschätzt: mittlerer Rest in ln {}, {} Auswertungen.",
+                zahl(antwort.rms_ln),
+                antwort.auswertungen
+            ),
+            format!(
+                "Without uncertainties, scatter estimated from the residuals: mean residual in ln {}, {} evaluations.",
+                zahl(antwort.rms_ln),
+                antwort.auswertungen
+            )
         )
     };
     let hinweise = hinweise(&antwort);
@@ -222,22 +283,22 @@ pub fn ErgebnisBereich(antwort: AbgleichAntwort) -> impl IntoView {
     let alle = antwort.vergleiche.gesamt();
     let frage = crate::api::adresse(&antwort.als_frage);
     view! {
-        <p class="rest">"Vorschlag aus den Daten, nicht eingegeben. Die Werte gelten mit den Freiheiten darunter."</p>
+        <p class="rest">{t!("Vorschlag aus den Daten, nicht eingegeben. Die Werte gelten mit den Freiheiten darunter.", "Proposal from the data, not entered. The values hold with the freedoms below.")}</p>
         <table>
-            <thead><tr><th>"Größe"</th><th>"Start"</th><th>"Wert"</th><th>"Faktor"</th><th>"Halt"</th></tr></thead>
+            <thead><tr><th>{t!("Größe", "Quantity")}</th><th>"Start"</th><th>{t!("Wert", "Value")}</th><th>{t!("Faktor", "Factor")}</th><th>{t!("Halt", "Hold")}</th></tr></thead>
             <tbody>{freie}</tbody>
         </table>
         <p class="rest">{gesamt}</p>
         {hinweise}
-        <h3>"Freiheiten"</h3>
+        <h3>{t!("Freiheiten", "Freedoms")}</h3>
         <ul class="freiheiten">{freiheiten}</ul>
-        <h3>"Zeilen"</h3>
+        <h3>{t!("Zeilen", "Rows")}</h3>
         <table>
-            <thead><tr><th>"Zeile"</th><th>"Größe"</th><th>"Messung"</th><th>"Modell"</th><th>"Abweichung"</th><th>"Stand"</th></tr></thead>
+            <thead><tr><th>{t!("Zeile", "Row")}</th><th>{t!("Größe", "Quantity")}</th><th>{t!("Messung", "Measurement")}</th><th>{t!("Modell", "Model")}</th><th>{t!("Abweichung", "Deviation")}</th><th>{t!("Stand", "Status")}</th></tr></thead>
             <tbody>{zeilen}</tbody>
         </table>
         <Rest gezeigt gesamt=alle/>
-        <p><a class="knopf" href=frage>"Als Frage öffnen"</a></p>
+        <p><a class="knopf" href=frage>{t!("Als Frage öffnen", "Open as question")}</a></p>
     }
 }
 
@@ -280,7 +341,7 @@ fn spanne(werte: impl Iterator<Item = f64>) -> (f64, f64) {
 
 fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
     let x_titel = k.x.as_ref().map_or_else(
-        || "Zeile".to_owned(),
+        || t!("Zeile", "Row").to_owned(),
         |x| match einheit(v, x) {
             "" | "1" => x.to_string(),
             e => format!("{x} [{e}]"),
@@ -311,14 +372,21 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
             let balken = p.unschaerfe.map(|u| {
                 view! { <line class="unschaerfe" x1=x y1=py(p.messung - u) x2=x y2=py(p.messung + u)/> }
             });
-            let titel = format!(
+            let titel = t!(format!(
                 "{} = {}: gemessen {}, Modell {}",
-                k.x.as_ref().map_or_else(|| "Zeile".to_owned(), ToString::to_string),
+                k.x.as_ref().map_or_else(|| t!("Zeile", "Row").to_owned(), ToString::to_string),
                 zahl(p.x),
                 p.unschaerfe
                     .map_or_else(|| zahl(p.messung), |u| mit_unschaerfe(p.messung, u)),
                 zahl(p.modell)
-            );
+            ), format!(
+                "{} = {}: measured {}, model {}",
+                k.x.as_ref().map_or_else(|| t!("Zeile", "Row").to_owned(), ToString::to_string),
+                zahl(p.x),
+                p.unschaerfe
+                    .map_or_else(|| zahl(p.messung), |u| mit_unschaerfe(p.messung, u)),
+                zahl(p.modell)
+            ));
             view! {
                 <g class="messpunkt">
                     <title>{titel}</title>
@@ -330,7 +398,7 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
         .collect_view();
     let hinweis = (k.gesamt > k.punkte.len()).then(|| {
         view! {
-            <p class="rest">{format!("{} von {} Punkten gezeichnet, gleichmäßig ausgedünnt.", k.punkte.len(), k.gesamt)}</p>
+            <p class="rest">{t!(format!("{} von {} Punkten gezeichnet, gleichmäßig ausgedünnt.", k.punkte.len(), k.gesamt), format!("{} of {} points drawn, evenly thinned.", k.punkte.len(), k.gesamt))}</p>
         }
     });
     let unten = HOEHE - UNTEN;
@@ -356,7 +424,7 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
                 height=HOEHE
                 viewBox=format!("0 0 {BREITE} {HOEHE}")
                 role="img"
-                aria-label=format!("{} über {}: Messung und Modell", k.y, x_titel)
+                aria-label=t!(format!("{} über {}: Messung und Modell", k.y, x_titel), format!("{} over {}: measurement and model", k.y, x_titel))
             >
                 <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
                 <line class="achse" x1=LINKS y1=OBEN x2=LINKS y2=unten/>
@@ -366,7 +434,7 @@ fn kurvenbild(k: &Kurve, v: &Verzeichnis) -> AnyView {
                 <polyline class="modell" points=linie/>
                 {punkte}
             </svg>
-            <p class="rest">"Punkte: Messung mit Unschärfe. Linie: Modell am Abgleich, durch die Zeilenwerte."</p>
+            <p class="rest">{t!("Punkte: Messung mit Unschärfe. Linie: Modell am Abgleich, durch die Zeilenwerte.", "Points: measurement with uncertainty. Line: model at the fit, through the row values.")}</p>
             {hinweis}
         </div>
     }

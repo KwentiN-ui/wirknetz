@@ -8,6 +8,14 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// Wählt den Text in der Sprache der laufenden Anfrage (siehe [`wirknetz_sprache::mit`]):
+/// `t!("Kein Block", "No block")`. Beide Texte sind Pflicht.
+macro_rules! t {
+    ($de:expr, $en:expr $(,)?) => {
+        wirknetz_sprache::de_en!(wirknetz_sprache::jetzt(); $de, $en)
+    };
+}
+
 mod abgleich;
 mod befehl;
 mod bestand;

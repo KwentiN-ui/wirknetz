@@ -223,7 +223,7 @@ fn zeilenname(modell: &Modell, a: AuswahlId, zeile: usize) -> Result<ZeilenName,
         .and_then(|x| x.zeilenname(zeile))
         .map(ZeilenName::neu)
         .ok_or_else(|| FrageFehler::Intern {
-            text: "Zeile ohne Namen".to_owned(),
+            text: t!("Zeile ohne Namen", "row without a name").to_owned(),
         })
 }
 
@@ -239,8 +239,13 @@ fn kein_nachbar(ueber: &Wirkungsquelle) -> FrageFehler {
             bloecke: Liste::aus(std::iter::empty()),
         },
         fehlt: Vec::new(),
-        text: format!(
-            "{ueber} hat im Ausschnitt keine Nachbarwahl: nur eine bekannte Größe mit Wertemenge oder eine Auswahl, von der eine gesuchte Größe abhängt"
+        text: t!(
+            format!(
+                "{ueber} hat im Ausschnitt keine Nachbarwahl: nur eine bekannte Größe mit Wertemenge oder eine Auswahl, von der eine gesuchte Größe abhängt"
+            ),
+            format!(
+                "{ueber} has no neighbour pick in the excerpt: only a known quantity with a value set or a choice on which a sought quantity depends"
+            )
         ),
     }
 }

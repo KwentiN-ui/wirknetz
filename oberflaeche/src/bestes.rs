@@ -222,7 +222,7 @@ pub(crate) fn ZusatzgroessenWahl(
         eingabe.set(String::new());
     };
     view! {
-        <h3>"Zusatzgrößen"</h3>
+        <h3>{t!("Zusatzgrößen", "Extra quantities")}</h3>
         <ul class="zusatzgroessen">
             <For each=move || zusatzgroessen.get() key=Clone::clone let(text)>
                 {
@@ -248,17 +248,17 @@ pub(crate) fn ZusatzgroessenWahl(
                                 if let Some(n) = name.clone() {
                                     entfernen(n);
                                 }
-                            }>"Entfernen"</button>
+                            }>{t!("Entfernen", "Remove")}</button>
                         </li>
                     }
                 }
             </For>
         </ul>
         <label class="suche zusatzgroesse-eingabe">
-            "Zusatzgröße "
+            {t!("Zusatzgröße ", "Extra quantity ")}
             <input
                 class="zusatzgroesse"
-                aria-label="Zusatzgröße"
+                aria-label=t!("Zusatzgröße", "Extra quantity")
                 placeholder="Name [Einheit] von..bis, etwa vol [m^3]"
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
@@ -270,7 +270,7 @@ pub(crate) fn ZusatzgroessenWahl(
                 }
             />
             " "
-            <button type="button" on:click=move |_| hinzu()>"Zusatzgröße anlegen"</button>
+            <button type="button" on:click=move |_| hinzu()>{t!("Zusatzgröße anlegen", "Create extra quantity")}</button>
         </label>
     }
 }
@@ -383,18 +383,39 @@ impl Mangel {
     /// Satz an der Zeile: was zu tun ist.
     pub(crate) fn satz(self, name: &GroesseName) -> String {
         match self {
-            Self::Fehlt => format!("Suchbereich für {name} angeben"),
+            Self::Fehlt => t!(
+                format!("Suchbereich für {name} angeben"),
+                format!("Give a search range for {name}")
+            ),
             Self::KeineZahl => {
-                format!("Suchbereich für {name}: „von“ und „bis“ als Zahlen angeben")
+                t!(
+                    format!("Suchbereich für {name}: „von“ und „bis“ als Zahlen angeben"),
+                    format!("Search range for {name}: give “from” and “to” as numbers")
+                )
             }
-            Self::Verkehrt => format!("Suchbereich für {name}: „von“ muss kleiner als „bis“ sein"),
+            Self::Verkehrt => t!(
+                format!("Suchbereich für {name}: „von“ muss kleiner als „bis“ sein"),
+                format!("Search range for {name}: “from” must be smaller than “to”")
+            ),
             Self::NichtPositiv => {
-                format!("Suchbereich für {name}: {name} ist positiv, „von“ muss größer als 0 sein")
+                t!(
+                    format!(
+                        "Suchbereich für {name}: {name} ist positiv, „von“ muss größer als 0 sein"
+                    ),
+                    format!(
+                        "Search range for {name}: {name} is positive, “from” must be greater than 0"
+                    )
+                )
             }
-            Self::AusserhalbModell(m) => format!(
-                "Suchbereich für {name} liegt ganz außerhalb des Modellbereichs {}; dort gilt das \
-                 Modell nicht",
-                bereich_text(Some(m))
+            Self::AusserhalbModell(m) => t!(
+                format!(
+                    "Suchbereich für {name} liegt ganz außerhalb des Modellbereichs {}; dort gilt das Modell nicht",
+                    bereich_text(Some(m))
+                ),
+                format!(
+                    "Search range for {name} lies entirely outside the model range {}; the model does not hold there",
+                    bereich_text(Some(m))
+                )
             ),
         }
     }
@@ -470,17 +491,18 @@ pub(crate) fn optimieren_zelle(
         if !matches!(info.menge, protokoll::Wertemenge::Stetig) {
             return Some(
                 view! {
-                    <span class="optimieren-hinweis">"diskrete Größen optimiert die Suche noch nicht"</span>
+                    <span class="optimieren-hinweis">{t!("diskrete Größen optimiert die Suche noch nicht", "the search does not optimise discrete quantities yet")}</span>
                 }
                 .into_any(),
             );
         }
         let waehlbar = info.art == protokoll::Art::Waehlbar;
         let titel = (!waehlbar).then(|| {
-            format!(
-                "{name} ist nicht als wählbar beschrieben; die Suche verändert sie trotzdem, \
-                 wenn der Haken sitzt."
-            )
+            t!(format!(
+                "{name} ist nicht als wählbar beschrieben; die Suche verändert sie trotzdem, wenn der Haken sitzt."
+            ), format!(
+                "{name} is not declared as design; the search still changes it when ticked."
+            ))
         });
         let (lesen, schreiben) = (name.clone(), name.clone());
         let modell = info.bereich;
@@ -488,7 +510,7 @@ pub(crate) fn optimieren_zelle(
             <label class="optimieren-haken" class:nicht-waehlbar=!waehlbar title=titel>
                 <input
                     type="checkbox"
-                    aria-label=format!("{name} optimieren")
+                    aria-label=t!(format!("{name} optimieren"), format!("optimise {name}"))
                     prop:checked=move || variiert.with(|v| v.iter().any(|o| o.groesse == lesen))
                     on:change:target=move |ev| {
                         let an = ev.target().checked();
@@ -500,7 +522,7 @@ pub(crate) fn optimieren_zelle(
                         });
                     }
                 />
-                " optimieren"
+                {t!(" optimieren", " optimise")}
             </label>
         };
         let felder = {
@@ -517,12 +539,18 @@ pub(crate) fn optimieren_zelle(
 }
 
 /// Felder „von“ und „bis“ einer optimierten Größe mit Modellbereich, Satz und Knopf.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<String>) -> AnyView {
     let name = info.name.clone();
     let (von, bis) = (zeile.von.clone(), zeile.bis.clone());
     let modell = info.bereich.map_or_else(
-        || "Modell: ohne Bereich".to_owned(),
-        |b| format!("Modell: {}", bereich_text(Some(b))),
+        || t!("Modell: ohne Bereich", "Model: no range").to_owned(),
+        |b| {
+            t!(
+                format!("Modell: {}", bereich_text(Some(b))),
+                format!("Model: {}", bereich_text(Some(b)))
+            )
+        },
     );
     let pruefung = {
         let (von, bis, info) = (von.clone(), bis.clone(), info.clone());
@@ -554,20 +582,20 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
     view! {
         <span class="suchbereich" class:fehlt=fehlt>
             <label>
-                " von "
+                {t!(" von ", " from ")}
                 <input
                     class="suchbereich-von"
-                    aria-label=format!("Suchbereich von {name}, von")
+                    aria-label=t!(format!("Suchbereich von {name}, von"), format!("Search range of {name}, from"))
                     size="7"
                     prop:value=move || v_lesen.get()
                     on:input:target=move |ev| v_schreiben.set(ev.target().value())
                 />
             </label>
             <label>
-                " bis "
+                {t!(" bis ", " to ")}
                 <input
                     class="suchbereich-bis"
-                    aria-label=format!("Suchbereich von {name}, bis")
+                    aria-label=t!(format!("Suchbereich von {name}, bis"), format!("Search range of {name}, to"))
                     size="7"
                     prop:value=move || b_lesen.get()
                     on:input:target=move |ev| b_schreiben.set(ev.target().value())
@@ -579,11 +607,13 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
             let satz = match pruefung.get() {
                 Ok(None) => None,
                 Ok(Some(m)) => Some((
-                    format!(
-                        "Ein Teil des Suchbereichs liegt außerhalb des Modellbereichs {}; die Suche \
-                         bleibt im Modellbereich.",
+                    t!(format!(
+                        "Ein Teil des Suchbereichs liegt außerhalb des Modellbereichs {}; die Suche bleibt im Modellbereich.",
                         bereich_text(Some(m))
-                    ),
+                    ), format!(
+                        "Part of the search range lies outside the model range {}; the search stays within the model range.",
+                        bereich_text(Some(m))
+                    )),
                     false,
                 )),
                 Err(m) => Some((m.satz(&n_satz), true)),
@@ -595,13 +625,13 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
                     view! {
                         " "
                         <button type="button" class="bereich-vorschlag" title=titel on:click=move |_| setze(b)>
-                            "Vorschlag"
+                            {t!("Vorschlag", "Proposal")}
                         </button>
                     }
                     .into_any()
                 }
                 None => view! {
-                    <span class="rest">" Ohne Wert am Arbeitspunkt gibt es keinen Vorschlag: „von“ und „bis“ eintippen."</span>
+                    <span class="rest">{t!(" Ohne Wert am Arbeitspunkt gibt es keinen Vorschlag: „von“ und „bis“ eintippen.", " Without a value at the working point there is no proposal: type “from” and “to”.")}</span>
                 }
                 .into_any(),
             });
@@ -609,13 +639,18 @@ fn suchbereich_felder(info: &GroesseInfo, zeile: &OptZeile, wert: &ArcRwSignal<S
                 <p class="suchbereich-satz" class:fehler-satz=satz.1>{satz.0} {knopf}</p>
             })
         }}
-        {move || ohne_wert().then(|| view! { <p class="rest">"Ohne Wert: Start aus dem Raster."</p> })}
+        {move || ohne_wert().then(|| view! { <p class="rest">{t!("Ohne Wert: Start aus dem Raster.", "Without a value: start from the grid.")}</p> })}
     }
     .into_any()
 }
 
 /// Warum Suche und Lastfälle nicht mit einer Frage über einen Bereich gehen.
-const BEREICH_SPERRE: &str = "Die Frage läuft über einen Bereich; die Suche nach dem Besten und Lastfälle brauchen einen festen Wert jeder bekannten Größe. Erst die Rolle „über Bereich“ zurück auf „bekannt“ stellen.";
+fn bereich_sperre() -> &'static str {
+    t!(
+        "Die Frage läuft über einen Bereich; die Suche nach dem Besten und Lastfälle brauchen einen festen Wert jeder bekannten Größe. Erst die Rolle „über Bereich“ zurück auf „bekannt“ stellen.",
+        "The question runs over a range; the search for the best and load cases need a fixed value of every known quantity. First set the role “over range” back to “known”."
+    )
+}
 
 /// Was vor dem Suchen fehlt, als Teile des Satzes „Es fehlt: …“.
 fn was_fehlt(
@@ -626,7 +661,7 @@ fn was_fehlt(
     Memo::new(move |_| {
         let mut fehlt = Vec::new();
         if ziel.with(Option::is_none) {
-            fehlt.push("Ziel".to_owned());
+            fehlt.push(t!("Ziel", "goal").to_owned());
             return fehlt;
         }
         let bekannte = bekannte.get();
@@ -642,15 +677,21 @@ fn was_fehlt(
                     .with(|von| o.bis.with(|bis| pruefe_suchbereich(von, bis, info)));
                 match geprueft {
                     Ok(_) => {}
-                    Err(Mangel::Fehlt) => fehlt.push(format!("Suchbereich für {}", o.groesse)),
-                    Err(_) => fehlt.push(format!("gültiger Suchbereich für {}", o.groesse)),
+                    Err(Mangel::Fehlt) => fehlt.push(t!(
+                        format!("Suchbereich für {}", o.groesse),
+                        format!("search range for {}", o.groesse)
+                    )),
+                    Err(_) => fehlt.push(t!(
+                        format!("gültiger Suchbereich für {}", o.groesse),
+                        format!("valid search range for {}", o.groesse)
+                    )),
                 }
             }
         });
         if optimiert == 0 {
             fehlt.insert(
                 0,
-                "mindestens eine optimierte Größe (Haken „optimieren“ an einer bekannten Größe)"
+                t!("mindestens eine optimierte Größe (Haken „optimieren“ an einer bekannten Größe)", "at least one optimised quantity (tick “optimise” on a known quantity)")
                     .to_owned(),
             );
         }
@@ -719,13 +760,13 @@ fn ZielZeile(
             matches!(f, BestesFehler::ZielNichtGesucht { .. } | BestesFehler::ZielOhneFreie { .. } | BestesFehler::KeineFreieGroesse)
         }))>
             <label>
-                "Ziel: "
+                {t!("Ziel: ", "Goal: ")}
                 <select
-                    aria-label="Ziel"
+                    aria-label=t!("Ziel", "goal")
                     prop:value=ziel_name
                     on:change:target=move |ev| setze_ziel(ev.target().value())
                 >
-                    <option value="" selected=move || ziel.with(Option::is_none)>"keins"</option>
+                    <option value="" selected=move || ziel.with(Option::is_none)>{t!("keins", "none")}</option>
                     {optionen}
                 </select>
             </label>
@@ -734,17 +775,17 @@ fn ZielZeile(
                 let r = richtung();
                 view! {
                     <select
-                        aria-label="Richtung des Ziels"
+                        aria-label=t!("Richtung des Ziels", "Direction of the goal")
                         prop:value=move || richtung().als_wort()
                         on:change:target=move |ev| setze_richtung(ev.target().value())
                     >
-                        <option value=Zielrichtung::Kleinstes.als_wort() selected=r == Zielrichtung::Kleinstes>"kleinstes"</option>
-                        <option value=Zielrichtung::Groesstes.als_wort() selected=r == Zielrichtung::Groesstes>"größtes"</option>
+                        <option value=Zielrichtung::Kleinstes.als_wort() selected=r == Zielrichtung::Kleinstes>{t!("kleinstes", "smallest")}</option>
+                        <option value=Zielrichtung::Groesstes.als_wort() selected=r == Zielrichtung::Groesstes>{t!("größtes", "largest")}</option>
                     </select>
                 }
             })}
             {move || ziel.with(Option::is_none).then(|| view! {
-                <span class="rest">" Mit einem Ziel sucht die Optimierung die besten Werte der Größen, die du optimierst."</span>
+                <span class="rest">{t!(" Mit einem Ziel sucht die Optimierung die besten Werte der Größen, die du optimierst.", " With a goal the optimisation searches the best values of the quantities you optimise.")}</span>
             })}
             {satz_fehler}
         </div>
@@ -799,14 +840,14 @@ pub(crate) fn SuchEingabe(
                 variiert.with(|v| !v.iter().any(|o| bekannte.iter().any(|i| i.name == o.groesse)))
             };
             view! {
-                <h4>"Optimierte Größen"</h4>
+                <h4>{t!("Optimierte Größen", "Optimised quantities")}</h4>
                 <ul class="optimiert">{zeilen}</ul>
                 {move || leer().then(|| view! {
-                    <p class="rest">"Noch keine: Setze den Haken „optimieren“ an einer bekannten Größe."</p>
+                    <p class="rest">{t!("Noch keine: Setze den Haken „optimieren“ an einer bekannten Größe.", "None yet: tick “optimise” on a known quantity.")}</p>
                 })}
-                <h4>"Lastfälle"</h4>
+                <h4>{t!("Lastfälle", "Load cases")}</h4>
                 {move || if ueber_bereich.get() {
-                    view! { <p class="rest" data-bestes-gesperrt="">{BEREICH_SPERRE}</p> }.into_any()
+                    view! { <p class="rest" data-bestes-gesperrt="">{bereich_sperre()}</p> }.into_any()
                 } else {
                     view! { <LastfallWahl lastfaelle punkte fehler/> }.into_any()
                 }}
@@ -825,28 +866,28 @@ pub(crate) fn SuchEingabe(
                         prop:disabled=move || laeuft() || ueber_bereich.get() || fehlt.with(|f| !f.is_empty())
                         on:click=move |_| suchen.run(())
                     >
-                        <span class:verborgen=laeuft>"Bestes suchen"</span>
-                        <span class="suche-laeuft" class:verborgen=move || !laeuft()>"Suche läuft …"</span>
+                        <span class:verborgen=laeuft>{t!("Bestes suchen", "Search best")}</span>
+                        <span class="suche-laeuft" class:verborgen=move || !laeuft()>{t!("Suche läuft …", "Searching …")}</span>
                     </button>
                     {move || ueber_bereich.get().then(|| view! {
-                        <span class="es-fehlt" data-bestes-gesperrt="">{format!(" {BEREICH_SPERRE}")}</span>
+                        <span class="es-fehlt" data-bestes-gesperrt="">{format!(" {}", bereich_sperre())}</span>
                     })}
                     {move || fehlt.with(|f| (!ueber_bereich.get() && !f.is_empty()).then(|| view! {
-                        <span class="es-fehlt">{format!(" Es fehlt: {}", f.join(", "))}</span>
+                        <span class="es-fehlt">{t!(format!(" Es fehlt: {}", f.join(", ")), format!(" Missing: {}", f.join(", ")))}</span>
                     }))}
                 </p>
                 <details class="optimierung-hinweis">
-                    <summary>"Was die Optimierung tut"</summary>
-                    <p>"Ziel: die gesuchte Größe, die möglichst klein oder groß werden soll."</p>
-                    <p>"Optimierte Größen: bekannte Größen, die die Suche innerhalb ihres Suchbereichs verändern darf; alle anderen bleiben, wie sie sind. Die Suche startet von einem Raster im Suchbereich und, wenn er Werte hat, vom Arbeitspunkt."</p>
-                    <p>"Nachweise: Jeder gewählte Nachweis muss am Ergebnis in jedem Lastfall gelten. Das Ergebnis ist ein Vorschlag; nichts ändert sich, bis du ihn übernimmst."</p>
+                    <summary>{t!("Was die Optimierung tut", "What the optimisation does")}</summary>
+                    <p>{t!("Ziel: die gesuchte Größe, die möglichst klein oder groß werden soll.", "Goal: the sought quantity that should become as small or large as possible.")}</p>
+                    <p>{t!("Optimierte Größen: bekannte Größen, die die Suche innerhalb ihres Suchbereichs verändern darf; alle anderen bleiben, wie sie sind. Die Suche startet von einem Raster im Suchbereich und, wenn er Werte hat, vom Arbeitspunkt.", "Optimised quantities: known quantities the search may change within their search range; all others stay as they are. The search starts from a grid in the search range and, if it has values, from the working point.")}</p>
+                    <p>{t!("Nachweise: Jeder gewählte Nachweis muss am Ergebnis in jedem Lastfall gelten. Das Ergebnis ist ein Vorschlag; nichts ändert sich, bis du ihn übernimmst.", "Checks: every chosen check must hold at the result in every load case. The result is a proposal; nothing changes until you apply it.")}</p>
                 </details>
             }
         })
     };
     view! {
         <section class="optimierung">
-            <h3>"Optimierung"</h3>
+            <h3>{t!("Optimierung", "Optimisation")}</h3>
             {ziel_zeile}
             {liste}
             {knopf}
@@ -886,7 +927,7 @@ fn LastfallWahl(
     };
     view! {
         <div class="lastfaelle">
-            <p class="rest">"Der Arbeitspunkt ist der erste Lastfall; jeder weitere ändert bekannte, nicht optimierte Größen. Die Nachweise gelten in allen."</p>
+            <p class="rest">{t!("Der Arbeitspunkt ist der erste Lastfall; jeder weitere ändert bekannte, nicht optimierte Größen. Die Nachweise gelten in allen.", "The working point is the first load case; each further one changes known, non-optimised quantities. The checks hold in all of them.")}</p>
             <ul>
                 <For each=move || lastfaelle.get() key=|l| l.als_wert() let(l)>
                     {
@@ -904,17 +945,17 @@ fn LastfallWahl(
                         view! {
                             <li class="lastfall" class:fehler=markiert>
                                 <strong>{l.name.clone()}</strong> ": " {werte} " "
-                                <button type="button" on:click=move |_| lastfaelle.update(|v| v.retain(|x| x.name != n))>"Entfernen"</button>
+                                <button type="button" on:click=move |_| lastfaelle.update(|v| v.retain(|x| x.name != n))>{t!("Entfernen", "Remove")}</button>
                             </li>
                         }
                     }
                 </For>
             </ul>
             <label class="suche">
-                "Lastfall "
+                {t!("Lastfall ", "Load case ")}
                 <input
                     class="lastfall-name"
-                    aria-label="Name des Lastfalls"
+                    aria-label=t!("Name des Lastfalls", "Name of the load case")
                     placeholder="Name"
                     prop:value=move || name.get()
                     on:input:target=move |ev| name.set(ev.target().value())
@@ -922,7 +963,7 @@ fn LastfallWahl(
                 " "
                 <input
                     class="lastfall-werte"
-                    aria-label="Werte des Lastfalls"
+                    aria-label=t!("Werte des Lastfalls", "Values of the load case")
                     placeholder="Q=16000, L=26"
                     prop:value=move || werte.get()
                     on:input:target=move |ev| werte.set(ev.target().value())
@@ -934,7 +975,7 @@ fn LastfallWahl(
                     }
                 />
                 " "
-                <button type="button" on:click=move |_| hinzu()>"Lastfall anlegen"</button>
+                <button type="button" on:click=move |_| hinzu()>{t!("Lastfall anlegen", "Create load case")}</button>
             </label>
             {move || {
                 let knoepfe = punkte
@@ -942,7 +983,7 @@ fn LastfallWahl(
                     .into_iter()
                     .filter(|l| !l.werte.is_empty())
                     .map(|l| {
-                        let titel = format!("Punkt {} als Lastfall", l.name);
+                        let titel = t!(format!("Punkt {} als Lastfall", l.name), format!("Point {} as load case", l.name));
                         view! { <button type="button" on:click=move |_| als_lastfall(l.clone())>{titel}</button> }
                     })
                     .collect_view();
@@ -987,8 +1028,8 @@ fn optimiert_eintrag(
                 view! { <span class:fehler-satz=fehlt>{text}</span> }
             }}
             " "
-            <button type="button" class="entfernen" on:click=move |_| variiert.update(|v| v.retain(|o| o.groesse != weg))>
-                "entfernen"
+            <button type="button" class=t!("entfernen", "remove") on:click=move |_| variiert.update(|v| v.retain(|o| o.groesse != weg))>
+                {t!("entfernen", "remove")}
             </button>
         </li>
     }
@@ -1015,7 +1056,7 @@ fn fehler_knoepfe(f: &BestesFehler, h: Handlungen) -> AnyView {
             view! {
                 " "
                 <button type="button" class="bereich-vorschlag" title=titel on:click=move |_| h.setzen.run(b)>
-                    "Suchbereich vorschlagen"
+                    {t!("Suchbereich vorschlagen", "Propose search range")}
                 </button>
             }
         })
@@ -1024,7 +1065,7 @@ fn fehler_knoepfe(f: &BestesFehler, h: Handlungen) -> AnyView {
         view! {
             " "
             <button type="button" class="aus-optimierung" on:click=move |_| h.entfernen.run(())>
-                "aus der Optimierung nehmen"
+                {t!("aus der Optimierung nehmen", "remove from the optimisation")}
             </button>
         }
     };
@@ -1041,7 +1082,7 @@ fn fehler_knoepfe(f: &BestesFehler, h: Handlungen) -> AnyView {
         BestesFehler::ZielNichtGesucht { .. } => view! {
             " "
             <button type="button" class="als-gesucht" on:click=move |_| h.gesucht.run(())>
-                "Ziel als gesucht setzen"
+                {t!("Ziel als gesucht setzen", "Set goal as sought")}
             </button>
         }
         .into_any(),
@@ -1087,13 +1128,13 @@ pub(crate) fn VorschlagBereich() -> impl IntoView {
         return ().into_any();
     };
     view! {
-        <Transition fallback=|| view! { <p>"Suche …"</p> }>
+        <Transition fallback=|| view! { <p>{t!("Suche …", "Searching …")}</p> }>
             {move || Suspend::new(async move {
                 match stand.ergebnis.await {
                     None => view! {
                         <p class="bestes-leer">
-                            "Bestes sucht die Werte der Größen, die du optimierst, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise halten. "
-                            <button type="button" data-ziel-festlegen="" on:click=move |_| crate::arbeit::zeige_optimierung()>"Ziel festlegen"</button>
+                            {t!("Bestes sucht die Werte der Größen, die du optimierst, bei denen ein Ziel am kleinsten oder größten wird und alle Nachweise halten. ", "Best searches the values of the quantities you optimise at which a goal becomes smallest or largest and all checks hold. ")}
+                            <button type="button" data-ziel-festlegen="" on:click=move |_| crate::arbeit::zeige_optimierung()>{t!("Ziel festlegen", "Set goal")}</button>
                         </p>
                     }
                     .into_any(),
@@ -1110,7 +1151,10 @@ pub(crate) fn VorschlagBereich() -> impl IntoView {
 /// Lastfall im Satz: Mit nur dem Arbeitspunkt wird er nicht genannt.
 fn im_lastfall(a: &BestesAntwort, lastfall: &str) -> String {
     if a.lastfaelle.len() > 1 {
-        format!(" im Lastfall {lastfall}")
+        t!(
+            format!(" im Lastfall {lastfall}"),
+            format!(" in load case {lastfall}")
+        )
     } else {
         String::new()
     }
@@ -1118,16 +1162,22 @@ fn im_lastfall(a: &BestesAntwort, lastfall: &str) -> String {
 
 fn nachweiswert(w: Nachweiswert) -> String {
     match w {
-        Nachweiswert::Auslastung(x) => format!("Auslastung {}", crate::format::prozent(x)),
-        Nachweiswert::Abstand(x) => format!("Abstand {}", kurz(x)),
-        Nachweiswert::NichtBewertbar => "nicht bewertbar".to_owned(),
+        Nachweiswert::Auslastung(x) => t!(
+            format!("Auslastung {}", crate::format::prozent(x)),
+            format!("utilisation {}", crate::format::prozent(x))
+        ),
+        Nachweiswert::Abstand(x) => t!(
+            format!("Abstand {}", kurz(x)),
+            format!("margin {}", kurz(x))
+        ),
+        Nachweiswert::NichtBewertbar => t!("nicht bewertbar", "not assessable").to_owned(),
     }
 }
 
 fn rand_wort(r: Rand) -> &'static str {
     match r {
-        Rand::Unten => "unteren",
-        Rand::Oben => "oberen",
+        Rand::Unten => t!("unteren", "lower"),
+        Rand::Oben => t!("oberen", "upper"),
     }
 }
 
@@ -1151,7 +1201,10 @@ fn aufzaehlung(namen: &[String]) -> String {
     match namen.split_last() {
         None => String::new(),
         Some((letzter, [])) => letzter.clone(),
-        Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
+        Some((letzter, davor)) => t!(
+            format!("{} und {letzter}", davor.join(", ")),
+            format!("{} and {letzter}", davor.join(", "))
+        ),
     }
 }
 
@@ -1159,14 +1212,14 @@ fn aufzaehlung(namen: &[String]) -> String {
 fn aenderung(vorher: f64, nachher: f64) -> String {
     if vorher == 0.0 {
         return if nachher == 0.0 {
-            "unverändert".to_owned()
+            t!("unverändert", "unchanged").to_owned()
         } else {
             zahl(nachher - vorher)
         };
     }
     let p = (nachher / vorher - 1.0) * 100.0;
     if p.abs() < 0.05 {
-        "unverändert".to_owned()
+        t!("unverändert", "unchanged").to_owned()
     } else {
         format!("{}{} %", if p < 0.0 { "−" } else { "+" }, kurz(p.abs()))
     }
@@ -1178,14 +1231,28 @@ fn kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     if let BestesErgebnis::NichtErfuellbar { .. } = a.ergebnis {
         let vorher = v
             .ziel_vorher
-            .map(|x| format!(" (Arbeitspunkt {})", mit_einheit(x, einheit)))
+            .map(|x| {
+                t!(
+                    format!(" (Arbeitspunkt {})", mit_einheit(x, einheit)),
+                    format!(" (working point {})", mit_einheit(x, einheit))
+                )
+            })
             .unwrap_or_default();
-        return format!(
-            "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Modellrechnungen",
-            benannt(a, &a.ziel),
-            mit_einheit(v.ziel_nachher, einheit),
-            v.guete,
-            v.loesungen
+        return t!(
+            format!(
+                "Ort kleinster Verletzung: {} {}{vorher}, {}, {} Modellrechnungen",
+                benannt(a, &a.ziel),
+                mit_einheit(v.ziel_nachher, einheit),
+                v.guete,
+                v.loesungen
+            ),
+            format!(
+                "Location of least violation: {} {}{vorher}, {}, {} model evaluations",
+                benannt(a, &a.ziel),
+                mit_einheit(v.ziel_nachher, einheit),
+                v.guete,
+                v.loesungen
+            )
         );
     }
     vorschlag_kopf(a, v)
@@ -1209,14 +1276,23 @@ fn start_satz(a: &BestesAntwort, v: &Vorschlag) -> String {
             let liste = match namen.split_last() {
                 None => return None,
                 Some((letzter, [])) => letzter.clone(),
-                Some((letzter, davor)) => format!("{} und {letzter}", davor.join(", ")),
+                Some((letzter, davor)) => t!(
+                    format!("{} und {letzter}", davor.join(", ")),
+                    format!("{} and {letzter}", davor.join(", "))
+                ),
             };
             Some(format!("{liste}{}", im_lastfall(a, lf)))
         })
         .collect();
-    format!(
-        "Der Arbeitspunkt verletzt {}; der Vorschlag ist der beste zulässige Entwurf von dort aus.",
-        gruppen.join(" sowie ")
+    t!(
+        format!(
+            "Der Arbeitspunkt verletzt {}; der Vorschlag ist der beste zulässige Entwurf von dort aus.",
+            gruppen.join(t!(" sowie ", " as well as "))
+        ),
+        format!(
+            "The working point violates {}; the proposal is the best feasible design from there.",
+            gruppen.join(t!(" sowie ", " as well as "))
+        )
     )
 }
 
@@ -1227,24 +1303,46 @@ fn vorschlag_kopf(a: &BestesAntwort, v: &Vorschlag) -> String {
     let ziel = benannt(a, &a.ziel);
     // Die Güte steht im Kopf nur, wenn kein Satz zu den Starts sie nennt.
     let loesungen = if starts_satz(a, v).is_some() {
-        format!("{} Modellrechnungen", v.loesungen)
+        t!(
+            format!("{} Modellrechnungen", v.loesungen),
+            format!("{} model evaluations", v.loesungen)
+        )
     } else {
-        format!("{}, {} Modellrechnungen", v.guete, v.loesungen)
+        t!(
+            format!("{}, {} Modellrechnungen", v.guete, v.loesungen),
+            format!("{}, {} model evaluations", v.guete, v.loesungen)
+        )
     };
     let nachher = mit_einheit(v.ziel_nachher, einheit);
     let Some(vorher) = v.ziel_vorher else {
-        return format!("Vorschlag: {ziel} {nachher}, {loesungen}");
+        return t!(
+            format!("Vorschlag: {ziel} {nachher}, {loesungen}"),
+            format!("Proposal: {ziel} {nachher}, {loesungen}")
+        );
     };
     if keine_verbesserung(v) {
-        return format!(
-            "Keine Verbesserung: {ziel} bleibt bei {}, {loesungen}",
-            mit_einheit(vorher, einheit),
+        return t!(
+            format!(
+                "Keine Verbesserung: {ziel} bleibt bei {}, {loesungen}",
+                mit_einheit(vorher, einheit),
+            ),
+            format!(
+                "No improvement: {ziel} stays at {}, {loesungen}",
+                mit_einheit(vorher, einheit),
+            )
         );
     }
-    format!(
-        "Vorschlag: {ziel} {} → {nachher} ({}), {loesungen}",
-        mit_einheit(vorher, einheit),
-        aenderung(vorher, v.ziel_nachher),
+    t!(
+        format!(
+            "Vorschlag: {ziel} {} → {nachher} ({}), {loesungen}",
+            mit_einheit(vorher, einheit),
+            aenderung(vorher, v.ziel_nachher),
+        ),
+        format!(
+            "Proposal: {ziel} {} → {nachher} ({}), {loesungen}",
+            mit_einheit(vorher, einheit),
+            aenderung(vorher, v.ziel_nachher),
+        )
     )
 }
 
@@ -1264,10 +1362,13 @@ fn starts_saetze(a: &BestesAntwort, v: &Vorschlag) -> Vec<String> {
     let mut saetze: Vec<String> = starts_satz(a, v).into_iter().collect();
     if !v.start_ausserhalb.is_empty() {
         let namen: Vec<String> = v.start_ausserhalb.iter().map(ToString::to_string).collect();
-        saetze.push(format!(
+        saetze.push(t!(format!(
             "Der Arbeitspunkt liegt außerhalb des Suchbereichs von {}; kein Vergleich mit vorher.",
             aufzaehlung(&namen)
-        ));
+        ), format!(
+            "The working point lies outside the search range of {}; no comparison with before.",
+            aufzaehlung(&namen)
+        )));
     }
     let bindende: Vec<String> = match &a.ergebnis {
         BestesErgebnis::Gefunden { bindend, .. } => bindend
@@ -1287,27 +1388,51 @@ fn starts_saetze(a: &BestesAntwort, v: &Vorschlag) -> Vec<String> {
         // Das Ziel hängt am Nachweis, nicht an den optimierten Größen.
         let optimiert: Vec<String> = v.frei.iter().map(|f| f.groesse.to_string()).collect();
         let koennen = if optimiert.len() == 1 {
-            "kann"
+            t!("kann", "can")
         } else {
-            "können"
+            t!("können", "can")
         };
-        saetze.push(format!(
-            "{} ist durch {} begrenzt; {} {koennen} das nicht weiter verbessern.",
-            benannt(a, &a.ziel),
-            aufzaehlung(&bindende),
-            aufzaehlung(&optimiert)
+        saetze.push(t!(
+            format!(
+                "{} ist durch {} begrenzt; {} {koennen} das nicht weiter verbessern.",
+                benannt(a, &a.ziel),
+                aufzaehlung(&bindende),
+                aufzaehlung(&optimiert)
+            ),
+            format!(
+                "{} is limited by {}; {} {koennen} not improve it further.",
+                benannt(a, &a.ziel),
+                aufzaehlung(&bindende),
+                aufzaehlung(&optimiert)
+            )
         ));
     }
     if !mehrdeutig.is_empty() {
         let gezeigt = if v.ziel_vorher.is_some() {
-            "gezeigt ist der Ort, der dem Arbeitspunkt am nächsten liegt"
+            t!(
+                "gezeigt ist der Ort, der dem Arbeitspunkt am nächsten liegt",
+                "shown is the location closest to the working point"
+            )
         } else {
-            "gezeigt ist der Ort des ersten Starts, der dort endete"
+            t!(
+                "gezeigt ist der Ort des ersten Starts, der dort endete",
+                "shown is the location of the first start that ended there"
+            )
         };
-        let ist = if mehrdeutig.len() == 1 { "ist" } else { "sind" };
-        saetze.push(format!(
-            "Die optimierten Größen {ist} dort nicht eindeutig bestimmt ({}); {gezeigt}.",
-            aufzaehlung(&mehrdeutig)
+        let ist = if mehrdeutig.len() == 1 {
+            t!("ist", "is")
+        } else {
+            t!("sind", "are")
+        };
+        saetze.push(t!(
+            format!(
+                "Die optimierten Größen {ist} dort nicht eindeutig bestimmt ({}); {gezeigt}.",
+                aufzaehlung(&mehrdeutig)
+            ),
+            format!(
+                "The optimised quantities {ist} not uniquely determined there ({}); {gezeigt}.",
+                aufzaehlung(&mehrdeutig)
+            )
         ));
     }
     saetze
@@ -1325,27 +1450,40 @@ fn starts_satz(a: &BestesAntwort, v: &Vorschlag) -> Option<String> {
     match verschiedene {
         0 => None,
         1 if starts <= 1 => None,
-        1 if zulaessig == starts => Some(format!(
-            "Bestes von {starts} Starts, alle enden beim selben Ziel."
+        1 if zulaessig == starts => Some(t!(
+            format!("Bestes von {starts} Starts, alle enden beim selben Ziel."),
+            format!("Best of {starts} starts, all end at the same goal.")
         )),
-        1 => Some(format!(
-            "Bestes von {starts} Starts ({gelaufen} lösbar, {zulaessig} zulässig), alle \
-             zulässigen enden beim selben Ziel."
+        1 => Some(t!(
+            format!(
+                "Bestes von {starts} Starts ({gelaufen} lösbar, {zulaessig} zulässig), alle zulässigen enden beim selben Ziel."
+            ),
+            format!(
+                "Best of {starts} starts ({gelaufen} solvable, {zulaessig} feasible), all feasible ones end at the same goal."
+            )
         )),
         n => {
             let naechstes = v
                 .weitere
                 .first()
                 .map(|x| {
-                    format!(
-                        ", das nächste liegt bei {} = {}",
-                        a.ziel,
-                        mit_einheit(*x, einheit_von(a, &a.ziel))
+                    t!(
+                        format!(
+                            ", das nächste liegt bei {} = {}",
+                            a.ziel,
+                            mit_einheit(*x, einheit_von(a, &a.ziel))
+                        ),
+                        format!(
+                            ", the next one is at {} = {}",
+                            a.ziel,
+                            mit_einheit(*x, einheit_von(a, &a.ziel))
+                        )
                     )
                 })
                 .unwrap_or_default();
-            Some(format!(
-                "{n} verschiedene Ergebnisse aus {starts} Starts{naechstes}."
+            Some(t!(
+                format!("{n} verschiedene Ergebnisse aus {starts} Starts{naechstes}."),
+                format!("{n} different results from {starts} starts{naechstes}.")
             ))
         }
     }
@@ -1354,13 +1492,17 @@ fn starts_satz(a: &BestesAntwort, v: &Vorschlag) -> Option<String> {
 /// „am oberen Rand des Suchbereichs“ oder „… des Modellbereichs“.
 fn rand_text(r: Rand, herkunft: Randherkunft) -> String {
     let von = match herkunft {
-        Randherkunft::Modell => "Modellbereichs",
-        Randherkunft::Frage => "Suchbereichs",
+        Randherkunft::Modell => t!("Modellbereichs", "model range"),
+        Randherkunft::Frage => t!("Suchbereichs", "search range"),
     };
-    format!("am {} Rand des {von}", rand_wort(r))
+    t!(
+        format!("am {} Rand des {von}", rand_wort(r)),
+        format!("at the {} edge of the {von}", rand_wort(r))
+    )
 }
 
 /// Ein Satz je bindendem Ding.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
     let ziel_info = a.verzeichnis.groesse(&a.ziel);
     let ziel = Satzgroesse {
@@ -1389,10 +1531,17 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
             block,
             lastfall,
             preis: p,
-        } => format!(
-            "{block} bindet{}: {}",
-            im_lastfall(a, lastfall),
-            preis(&GroesseName::neu("Grenze"), *p)
+        } => t!(
+            format!(
+                "{block} bindet{}: {}",
+                im_lastfall(a, lastfall),
+                preis(&GroesseName::neu(t!("Grenze", "limit")), *p)
+            ),
+            format!(
+                "{block} binds{}: {}",
+                im_lastfall(a, lastfall),
+                preis(&GroesseName::neu(t!("Grenze", "limit")), *p)
+            )
         ),
         Bindend::Rand {
             groesse,
@@ -1402,15 +1551,30 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
             preis: p,
         } => {
             let woher = match herkunft {
-                Randherkunft::Frage => "; der Rand kommt aus dem Suchbereich der Frage",
-                Randherkunft::Modell => "; der Rand kommt aus dem Bereich im Modell",
+                Randherkunft::Frage => t!(
+                    "; der Rand kommt aus dem Suchbereich der Frage",
+                    "; the edge comes from the question's search range"
+                ),
+                Randherkunft::Modell => t!(
+                    "; der Rand kommt aus dem Bereich im Modell",
+                    "; the edge comes from the range in the model"
+                ),
             };
-            format!(
-                "{} liegt {} {}{woher}: {}",
-                benannt(a, groesse),
-                rand_text(*rand, *herkunft),
-                mit_einheit(*wert, einheit_von(a, groesse)),
-                preis(&GroesseName::neu("Rand"), *p)
+            t!(
+                format!(
+                    "{} liegt {} {}{woher}: {}",
+                    benannt(a, groesse),
+                    rand_text(*rand, *herkunft),
+                    mit_einheit(*wert, einheit_von(a, groesse)),
+                    preis(&GroesseName::neu(t!("Rand", "edge")), *p)
+                ),
+                format!(
+                    "{} lies {} {}{woher}: {}",
+                    benannt(a, groesse),
+                    rand_text(*rand, *herkunft),
+                    mit_einheit(*wert, einheit_von(a, groesse)),
+                    preis(&GroesseName::neu(t!("Rand", "edge")), *p)
+                )
             )
         }
         Bindend::Fallgrenze {
@@ -1418,19 +1582,36 @@ fn bindend_satz(a: &BestesAntwort, b: &Bindend) -> String {
             lastfall,
             fall,
             nachbar,
-        } => format!(
-            "{block} liegt{} am Fallwechsel von {fall} zu {nachbar}; jenseits wird {} nicht besser",
-            im_lastfall(a, lastfall),
-            a.ziel
+        } => t!(
+            format!(
+                "{block} liegt{} am Fallwechsel von {fall} zu {nachbar}; jenseits wird {} nicht besser",
+                im_lastfall(a, lastfall),
+                a.ziel
+            ),
+            format!(
+                "{block} lies{} at the case change from {fall} to {nachbar}; beyond it {} does not get better",
+                im_lastfall(a, lastfall),
+                a.ziel
+            )
         ),
         Bindend::Loesbarkeit { lastfall, grenze } => match grenze {
-            Loesbarkeitsgrenze::Bereich { groesse, rand } => format!(
-                "Weiter geht es nicht, weil {groesse}{} den {} Rand seines Bereichs erreicht",
-                im_lastfall(a, lastfall),
-                rand_wort(*rand)
+            Loesbarkeitsgrenze::Bereich { groesse, rand } => t!(
+                format!(
+                    "Weiter geht es nicht, weil {groesse}{} den {} Rand seines Bereichs erreicht",
+                    im_lastfall(a, lastfall),
+                    rand_wort(*rand)
+                ),
+                format!(
+                    "It cannot go further because {groesse}{} reaches the {} edge of its range",
+                    im_lastfall(a, lastfall),
+                    rand_wort(*rand)
+                )
             ),
             Loesbarkeitsgrenze::Fehler(f) => {
-                format!("Weiter geht es nicht{}: {f}", im_lastfall(a, lastfall))
+                t!(
+                    format!("Weiter geht es nicht{}: {f}", im_lastfall(a, lastfall)),
+                    format!("It cannot go further{}: {f}", im_lastfall(a, lastfall))
+                )
             }
         },
     }
@@ -1492,18 +1673,18 @@ fn listen(a: &BestesAntwort, v: &Vorschlag) -> AnyView {
             .iter()
             .map(|b| view! { <li>{bindend_satz(a, b)}</li> })
             .collect_view();
-        view! { <h4>"Was das Ergebnis festhält"</h4> <ul class="bindend">{saetze}</ul> }
+        view! { <h4>{t!("Was das Ergebnis festhält", "What holds the result")}</h4> <ul class="bindend">{saetze}</ul> }
     });
     let verletzt_liste = (!verletzt.is_empty()).then(|| {
         let saetze = verletzt
             .iter()
             .map(|x| {
                 view! {
-                    <li>{format!("{} verletzt{}: {}", x.block, im_lastfall(a, &x.lastfall), nachweiswert(x.wert))}</li>
+                    <li>{t!(format!("{} verletzt{}: {}", x.block, im_lastfall(a, &x.lastfall), nachweiswert(x.wert)), format!("{} fails{}: {}", x.block, im_lastfall(a, &x.lastfall), nachweiswert(x.wert)))}</li>
                 }
             })
             .collect_view();
-        view! { <h4>"Verletzte Nachweise"</h4> <ul class="verletzt">{saetze}</ul> }
+        view! { <h4>{t!("Verletzte Nachweise", "Failing checks")}</h4> <ul class="verletzt">{saetze}</ul> }
     });
     let weitere: Vec<_> = v
         .nachweise
@@ -1520,9 +1701,9 @@ fn listen(a: &BestesAntwort, v: &Vorschlag) -> AnyView {
             })
             .collect_view();
         let titel = if a.lastfaelle.len() > 1 {
-            "Weitere Nachweise am Vorschlag (je Nachweis der maßgebende Lastfall)"
+            t!("Weitere Nachweise am Vorschlag (je Nachweis der maßgebende Lastfall)", "Further checks at the proposal (governing load case per check)")
         } else {
-            "Weitere Nachweise am Vorschlag"
+            t!("Weitere Nachweise am Vorschlag", "Further checks at the proposal")
         };
         view! { <h4>{titel}</h4> <ul class="weitere">{saetze}</ul> }
     });
@@ -1531,29 +1712,55 @@ fn listen(a: &BestesAntwort, v: &Vorschlag) -> AnyView {
 
 /// Der Vorschlag: Kopf, Tabelle der freien Größen, bindende Dinge, weitere Nachweise und die
 /// Knöpfe „als Arbeitspunkt übernehmen“ und „verwerfen“.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
     let v = a.ergebnis.vorschlag();
     let (zustand, hinweis, klasse) = match &a.ergebnis {
         BestesErgebnis::Gefunden { .. } => (None, None, "vorschlag"),
         BestesErgebnis::NichtErfuellbar { .. } => (
-            Some("Kein zulässiger Entwurf gefunden".to_owned()),
-            Some("Gezeigt ist der Ort kleinster Verletzung.".to_owned()),
+            Some(
+                t!(
+                    "Kein zulässiger Entwurf gefunden",
+                    "No feasible design found"
+                )
+                .to_owned(),
+            ),
+            Some(
+                t!(
+                    "Gezeigt ist der Ort kleinster Verletzung.",
+                    "Shown is the location of least violation."
+                )
+                .to_owned(),
+            ),
             "vorschlag unzulaessig",
         ),
         BestesErgebnis::Schrittgrenze { .. } => (
-            Some("Nicht zu Ende gerechnet".to_owned()),
-            Some(format!(
-                "Nach {} Schritten ist die Höchstzahl erreicht; gezeigt ist der beste Stand bisher.",
-                v.schritte
+            Some(t!("Nicht zu Ende gerechnet", "Not computed to the end").to_owned()),
+            Some(t!(
+                format!(
+                    "Nach {} Schritten ist die Höchstzahl erreicht; gezeigt ist der beste Stand bisher.",
+                    v.schritte
+                ),
+                format!(
+                    "After {} steps the maximum is reached; shown is the best state so far.",
+                    v.schritte
+                )
             )),
             "vorschlag offen",
         ),
         BestesErgebnis::Abgebrochen { sekunden, .. } => (
-            Some("Nicht zu Ende gerechnet".to_owned()),
-            Some(format!(
-                "Nach {} s abgebrochen, nach {} Schritten; gezeigt ist der beste Stand bisher.",
-                kurz(*sekunden),
-                v.schritte
+            Some(t!("Nicht zu Ende gerechnet", "Not computed to the end").to_owned()),
+            Some(t!(
+                format!(
+                    "Nach {} s abgebrochen, nach {} Schritten; gezeigt ist der beste Stand bisher.",
+                    kurz(*sekunden),
+                    v.schritte
+                ),
+                format!(
+                    "Stopped after {} s, after {} steps; shown is the best state so far.",
+                    kurz(*sekunden),
+                    v.schritte
+                )
             )),
             "vorschlag offen",
         ),
@@ -1599,10 +1806,10 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
             <table class="frei">
                 <thead>
                     <tr>
-                        <th>"optimierte Größe"</th><th>"Einheit"</th>
-                        {mit_vorher.then(|| view! { <th>"vorher"</th> })}
-                        <th>"nachher"</th>
-                        {mit_vorher.then(|| view! { <th>"Änderung"</th> })}
+                        <th>{t!("optimierte Größe", "optimised quantity")}</th><th>{t!("Einheit", "Unit")}</th>
+                        {mit_vorher.then(|| view! { <th>{t!("vorher", "before")}</th> })}
+                        <th>{t!("nachher", "after")}</th>
+                        {mit_vorher.then(|| view! { <th>{t!("Änderung", "Change")}</th> })}
                         <th></th>
                     </tr>
                 </thead>
@@ -1612,12 +1819,12 @@ fn vorschlag_ansicht(a: &BestesAntwort, stand: BestesStand) -> AnyView {
             <p class="knoepfe">
                 {(!ohne_verbesserung).then(|| view! {
                     <button type="button" class="uebernehmen" on:click=move |_| stand.uebernehmen.set(Some(werte.clone()))>
-                        "als Arbeitspunkt übernehmen"
+                        {t!("als Arbeitspunkt übernehmen", "apply as working point")}
                     </button>
                 })}
-                <button type="button" class="verwerfen" on:click=verwerfen>"verwerfen"</button>
+                <button type="button" class=t!("verwerfen", "discard") on:click=verwerfen>{t!("verwerfen", "discard")}</button>
             </p>
-            <p class="rest">"Kopf, Einfluss und Verlauf zeigen weiter den Arbeitspunkt, bis du den Vorschlag übernimmst."</p>
+            <p class="rest">{t!("Kopf, Einfluss und Verlauf zeigen weiter den Arbeitspunkt, bis du den Vorschlag übernimmst.", "Header, influence and plot keep showing the working point until you apply the proposal.")}</p>
         </div>
     }
     .into_any()

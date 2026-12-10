@@ -243,17 +243,18 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
     // alten Streifen, bis die neuen da sind.
     let gewaehlt = Memo::new(move |_| stand.wahl.with(Option::is_some));
     let ueber = move || {
-        stand
-            .wahl
-            .with(|w| w.as_ref().map(|w| format!("Über {}", w.ueber)))
+        stand.wahl.with(|w| {
+            w.as_ref()
+                .map(|w| t!(format!("Über {}", w.ueber), format!("Over {}", w.ueber)))
+        })
     };
     (move || {
         if !gewaehlt.get() {
             return view! {
                 <p class="leer-hinweis">
-                    "Für einen Verlauf eine bekannte Größe wählen: Klick auf einen Eingang in „Einfluss“ "
-                    "oder auf den Namen einer bekannten Größe in der Frage. Alle gesuchten Größen "
-                    "erscheinen dann als Streifen über ihr."
+                    {t!("Für einen Verlauf eine bekannte Größe wählen: Klick auf einen Eingang in „Einfluss“ ", "For a plot choose a known quantity: click an input in “Influence” ")}
+                    t!("oder auf den Namen einer bekannten Größe in der Frage. Alle gesuchten Größen ", "or the name of a known quantity in the question. All sought quantities ")
+                    {t!("erscheinen dann als Streifen über ihr.", "then appear as strips over it.")}
                 </p>
             }
             .into_any();
@@ -290,12 +291,12 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
             <div class="verlauf streifen-feld" on:pointerdown=druecken>
                 <p class="verlauf-kopf">
                     {ueber}
-                    " " <a href=schliessen>"schließen"</a>
+                    " " <a href=schliessen>{t!("schließen", "close")}</a>
                     <crate::unschaerfe::SchlauchSchalter/>
                     <AchsenSchalter linear/>
                 </p>
                 <AchsenHinweis linear/>
-                <Transition fallback=|| view! { <p>"Rechne den Verlauf …"</p> }>
+                <Transition fallback=|| view! { <p>{t!("Rechne den Verlauf …", "Computing the plot …")}</p> }>
                     {move || {
                         let modell = modell.clone();
                         let navigate = navigate.clone();
@@ -336,12 +337,12 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
 #[component]
 fn AchsenSchalter(linear: RwSignal<bool>) -> impl IntoView {
     view! {
-        <span class="achsen-wahl" role="group" aria-label="Achsen">
+        <span class="achsen-wahl" role="group" aria-label=t!("Achsen", "Axes")>
             <button type="button" data-achsen="log" class:aktiv=move || !linear.get()
-                title="Logarithmische Achsen (wo die Werte positiv sind): ein Potenzgesetz ist eine Gerade, ihre Steigung ist der Exponent."
+                title=t!("Logarithmische Achsen (wo die Werte positiv sind): ein Potenzgesetz ist eine Gerade, ihre Steigung ist der Exponent.", "Logarithmic axes (where the values are positive): a power law is a straight line, its slope is the exponent.")
                 on:click=move |_| Achsenwahl::setze(linear, false)>"log-log"</button>
             <button type="button" data-achsen="linear" class:aktiv=move || linear.get()
-                title="Lineare Achsen: die Kurve, wie sie im Diagramm auf Papier aussähe."
+                title=t!("Lineare Achsen: die Kurve, wie sie im Diagramm auf Papier aussähe.", "Linear axes: the curve as it would look in a chart on paper.")
                 on:click=move |_| Achsenwahl::setze(linear, true)>"linear"</button>
         </span>
     }
@@ -352,7 +353,7 @@ fn AchsenSchalter(linear: RwSignal<bool>) -> impl IntoView {
 fn AchsenHinweis(linear: RwSignal<bool>) -> impl IntoView {
     move || {
         (!linear.get()).then(|| view! {
-        <p class="achsen-hinweis">"Doppelt logarithmisch: ein Potenzgesetz y ~ x^n ist eine Gerade, ihre Steigung ist der Exponent n. Gilt für Achsen positiver Größen."</p>
+        <p class="achsen-hinweis">{t!("Doppelt logarithmisch: ein Potenzgesetz y ~ x^n ist eine Gerade, ihre Steigung ist der Exponent n. Gilt für Achsen positiver Größen.", "Log-log: a power law y ~ x^n is a straight line, its slope is the exponent n. Applies to axes of positive quantities.")}</p>
     })
     }
 }
@@ -441,7 +442,7 @@ fn streifen(
                         {
                             let g = g.clone();
                             move || naeherungen.with(|n| n.iter().find(|(x, _)| *x == g).map(|(_, t)| t.clone())).map(|t| view! {
-                                " " <span class="kennzeichnung" title=t>"≈ Näherung"</span>
+                                " " <span class="kennzeichnung" title=t>{t!("≈ Näherung", "≈ approximation")}</span>
                             })
                         }
                     </p>
@@ -483,7 +484,7 @@ fn streifen(
         {nicht_bewertet.into_iter().map(|t| view! { <p class="rest nicht-bewertet">{t}</p> }).collect_view()}
         {spanne_feld(v, modell, abfrage, navigate)}
         <details class="verlauf-details">
-            <summary>"Legende, Sätze und Zahlen"</summary>
+            <summary>{t!("Legende, Sätze und Zahlen", "Legend, sentences and numbers")}</summary>
             <p class="rest">{legende(ueber_menge(v))}</p>
             {details}
         </details>
@@ -544,17 +545,29 @@ where
         );
     };
     let (art, was) = if werte {
-        ("Werte", format!("Werte von {}", v.ueber))
+        (
+            t!("Werte", "Values"),
+            t!(
+                format!("Werte von {}", v.ueber),
+                format!("Values of {}", v.ueber)
+            ),
+        )
     } else {
-        ("Faktoren", format!("Faktoren um den Ort von {}", v.ueber))
+        (
+            t!("Faktoren", "Factors"),
+            t!(
+                format!("Faktoren um den Ort von {}", v.ueber),
+                format!("Factors around the location of {}", v.ueber)
+            ),
+        )
     };
     view! {
         <p class="spanne">
             {format!("{was}: ")}
-            <input class="spanne" aria-label=format!("{art} von") size="8" prop:value=move || unten.get() on:input:target=move |ev| unten.set(ev.target().value())/>
-            " bis "
-            <input class="spanne" aria-label=format!("{art} bis") size="8" prop:value=move || oben.get() on:input:target=move |ev| oben.set(ev.target().value())/>
-            " " <button type="button" on:click=setzen>"Spanne setzen"</button>
+            <input class="spanne" aria-label=t!(format!("{art} von"), format!("{art} from")) size="8" prop:value=move || unten.get() on:input:target=move |ev| unten.set(ev.target().value())/>
+            {t!(" bis ", " to ")}
+            <input class="spanne" aria-label=t!(format!("{art} bis"), format!("{art} to")) size="8" prop:value=move || oben.get() on:input:target=move |ev| oben.set(ev.target().value())/>
+            " " <button type="button" on:click=setzen>{t!("Spanne setzen", "Set span")}</button>
         </p>
     }
 }
@@ -576,26 +589,35 @@ fn einheiten<'v>(
 
 /// Seitenname für Sätze.
 fn seite(oben: bool) -> &'static str {
-    if oben { "Nach oben" } else { "Nach unten" }
+    if oben {
+        t!("Nach oben", "Upwards")
+    } else {
+        t!("Nach unten", "Downwards")
+    }
 }
 
 /// Stelle auf der Achse in Worten: „Faktor 1,197“ oder „`x_min` = -0,2567“ (vier Stellen).
 fn stelle_text(v: &VerlaufAntwort, s: Stelle) -> String {
     match s {
-        Stelle::Faktor(f) => format!("Faktor {}", format::faktor(f)),
+        Stelle::Faktor(f) => t!(
+            format!("Faktor {}", format::faktor(f)),
+            format!("factor {}", format::faktor(f))
+        ),
         Stelle::Wert(x) => format!("{} = {}", v.ueber, format::faktor(x)),
     }
 }
 
 /// Ende einer Seite in Worten; `None`, wenn alle Punkte gelöst sind. `AstEndet` und
 /// `NichtLoesbar` sind verschieden benannt: Der Ast hört auf, oder der Löser scheitert.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<String> {
     let s = seite(oben);
     match ende {
         VerlaufEnde::Vollstaendig => None,
-        VerlaufEnde::BereichVonX => {
-            Some(format!("{s} endet der Verlauf am Bereich von {}.", v.ueber))
-        }
+        VerlaufEnde::BereichVonX => Some(t!(
+            format!("{s} endet der Verlauf am Bereich von {}.", v.ueber),
+            format!("{s} the plot ends at the range of {}.", v.ueber)
+        )),
         VerlaufEnde::NichtLoesbar {
             erreicht,
             fehler:
@@ -606,11 +628,19 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
                     ..
                 },
             ..
-        } => Some(format!(
-            "{s} endet der Verlauf bei {} am Rand der Kennlinie {block}: sie reicht für {groesse} von {} bis {}.",
-            stelle_text(v, *erreicht),
-            format::faktor(bereich.unten),
-            format::faktor(bereich.oben)
+        } => Some(t!(
+            format!(
+                "{s} endet der Verlauf bei {} am Rand der Kennlinie {block}: sie reicht für {groesse} von {} bis {}.",
+                stelle_text(v, *erreicht),
+                format::faktor(bereich.unten),
+                format::faktor(bereich.oben)
+            ),
+            format!(
+                "{s} the plot ends at {} at the edge of the curve {block}: it covers {groesse} from {} to {}.",
+                stelle_text(v, *erreicht),
+                format::faktor(bereich.unten),
+                format::faktor(bereich.oben)
+            )
         )),
         VerlaufEnde::NichtLoesbar {
             erreicht,
@@ -618,14 +648,31 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
                 block, ohne_sonst, ..
             },
             ..
-        } => Some(format!(
-            "{s} endet der Verlauf bei {}: dahinter trifft in {block} kein Fall zu{}.",
-            stelle_text(v, *erreicht),
-            if *ohne_sonst {
-                "; der Block hat keinen Fall „sonst“"
-            } else {
-                ""
-            }
+        } => Some(t!(
+            format!(
+                "{s} endet der Verlauf bei {}: dahinter trifft in {block} kein Fall zu{}.",
+                stelle_text(v, *erreicht),
+                if *ohne_sonst {
+                    t!(
+                        "; der Block hat keinen Fall „else“",
+                        "; the block has no “else” case"
+                    )
+                } else {
+                    ""
+                }
+            ),
+            format!(
+                "{s} the plot ends at {}: beyond it no case of {block} holds{}.",
+                stelle_text(v, *erreicht),
+                if *ohne_sonst {
+                    t!(
+                        "; der Block hat keinen Fall „else“",
+                        "; the block has no “else” case"
+                    )
+                } else {
+                    ""
+                }
+            )
         )),
         VerlaufEnde::NichtLoesbar {
             stelle,
@@ -633,11 +680,20 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             am_rand,
             fehler,
         } => {
-            let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
-            Some(format!(
-                "{s} gelöst bis {}; der Punkt bei {} ist nicht lösbar{grund}: {fehler}",
-                stelle_text(v, *erreicht),
-                stelle_text(v, *stelle)
+            let grund = randgrund(am_rand).map_or_else(String::new, |g| {
+                t!(format!(", weil {g}"), format!(", because {g}"))
+            });
+            Some(t!(
+                format!(
+                    "{s} gelöst bis {}; der Punkt bei {} ist nicht lösbar{grund}: {fehler}",
+                    stelle_text(v, *erreicht),
+                    stelle_text(v, *stelle)
+                ),
+                format!(
+                    "{s} solved up to {}; the point at {} is not solvable{grund}: {fehler}",
+                    stelle_text(v, *erreicht),
+                    stelle_text(v, *stelle)
+                )
             ))
         }
         VerlaufEnde::AstEndet {
@@ -645,11 +701,20 @@ fn ende_text(v: &VerlaufAntwort, ende: &VerlaufEnde, oben: bool) -> Option<Strin
             erreicht,
             am_rand,
         } => {
-            let grund = randgrund(am_rand).map_or_else(String::new, |g| format!(", weil {g}"));
-            Some(format!(
-                "{s} endet der Lösungsast bei {}, vor {}{grund}; der Verlauf springt nicht auf einen anderen Ast.",
-                stelle_text(v, *erreicht),
-                stelle_text(v, *stelle)
+            let grund = randgrund(am_rand).map_or_else(String::new, |g| {
+                t!(format!(", weil {g}"), format!(", because {g}"))
+            });
+            Some(t!(
+                format!(
+                    "{s} endet der Lösungsast bei {}, vor {}{grund}; der Verlauf springt nicht auf einen anderen Ast.",
+                    stelle_text(v, *erreicht),
+                    stelle_text(v, *stelle)
+                ),
+                format!(
+                    "{s} the solution branch ends at {}, before {}{grund}; the plot does not jump to another branch.",
+                    stelle_text(v, *erreicht),
+                    stelle_text(v, *stelle)
+                )
             ))
         }
     }
@@ -661,30 +726,33 @@ fn randgrund(am_rand: &[AmRand]) -> Option<String> {
         .iter()
         .map(|r| {
             let welcher = match r.rand {
-                Rand::Unten => "unteren",
-                Rand::Oben => "oberen",
+                Rand::Unten => t!("unteren", "lower"),
+                Rand::Oben => t!("oberen", "upper"),
             };
-            format!("{} den {welcher} Rand seines Bereichs erreicht", r.groesse)
+            t!(
+                format!("{} den {welcher} Rand seines Bereichs erreicht", r.groesse),
+                format!("{} reaches the {welcher} edge of its range", r.groesse)
+            )
         })
         .collect();
-    (!teile.is_empty()).then(|| teile.join(" und "))
+    (!teile.is_empty()).then(|| teile.join(t!(" und ", " and ")))
 }
 
 /// Kurzbeschriftung des Endes im Bild.
 fn ende_marke(ende: &VerlaufEnde) -> Option<&'static str> {
     match ende {
         VerlaufEnde::Vollstaendig => None,
-        VerlaufEnde::BereichVonX => Some("Bereich"),
+        VerlaufEnde::BereichVonX => Some(t!("Bereich", "range")),
         VerlaufEnde::NichtLoesbar {
             fehler: FrageFehler::AusserhalbKennlinie { .. },
             ..
-        } => Some("Rand der Kennlinie"),
+        } => Some(t!("Rand der Kennlinie", "edge of the curve")),
         VerlaufEnde::NichtLoesbar {
             fehler: FrageFehler::KeinFall { .. },
             ..
-        } => Some("kein Fall"),
-        VerlaufEnde::NichtLoesbar { .. } => Some("nicht lösbar"),
-        VerlaufEnde::AstEndet { .. } => Some("Ast endet"),
+        } => Some(t!("kein Fall", "no case")),
+        VerlaufEnde::NichtLoesbar { .. } => Some(t!("nicht lösbar", "not solvable")),
+        VerlaufEnde::AstEndet { .. } => Some(t!("Ast endet", "branch ends")),
     }
 }
 
@@ -699,15 +767,15 @@ impl Grenzmass {
     /// Die Grenze in Worten.
     fn grenze(self) -> &'static str {
         match self {
-            Self::Auslastung => "Auslastung 1",
-            Self::Abstand => "Abstand null",
+            Self::Auslastung => t!("Auslastung 1", "utilisation 1"),
+            Self::Abstand => t!("Abstand null", "margin zero"),
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Self::Auslastung => "Auslastung",
-            Self::Abstand => "Abstand",
+            Self::Auslastung => t!("Auslastung", "Utilisation"),
+            Self::Abstand => t!("Abstand", "Margin"),
         }
     }
 }
@@ -731,36 +799,64 @@ fn saetze(v: &VerlaufAntwort, k: usize) -> Vec<String> {
     {
         let gesucht = &t.gesucht;
         let satz = if t.einfluss.richtung == Richtung::KeinEinfluss {
-            format!("{} wirkt in diesem Verlauf nicht auf {gesucht}.", v.ueber)
+            t!(
+                format!("{} wirkt in diesem Verlauf nicht auf {gesucht}.", v.ueber),
+                format!("{} does not act on {gesucht} in this plot.", v.ueber)
+            )
         } else {
             let bereich = match (t.unten, t.oben) {
                 (Tragweitengrenze::BisRandDesVerlaufs, Tragweitengrenze::BisRandDesVerlaufs) => {
-                    "im ganzen Verlauf".to_owned()
+                    t!("im ganzen Verlauf", "over the whole plot").to_owned()
                 }
                 (Tragweitengrenze::Bei(u), Tragweitengrenze::BisRandDesVerlaufs) => {
-                    format!("von {} bis zum Rand des Verlaufs", stelle_text(v, u))
+                    t!(
+                        format!("von {} bis zum Rand des Verlaufs", stelle_text(v, u)),
+                        format!("from {} to the edge of the plot", stelle_text(v, u))
+                    )
                 }
                 (Tragweitengrenze::BisRandDesVerlaufs, Tragweitengrenze::Bei(o)) => {
-                    format!("vom Rand des Verlaufs bis {}", stelle_text(v, o))
+                    t!(
+                        format!("vom Rand des Verlaufs bis {}", stelle_text(v, o)),
+                        format!("from the edge of the plot to {}", stelle_text(v, o))
+                    )
                 }
                 (Tragweitengrenze::Bei(u), Tragweitengrenze::Bei(o)) => {
-                    format!("von {} bis {}", stelle_text(v, u), stelle_text(v, o))
+                    t!(
+                        format!("von {} bis {}", stelle_text(v, u), stelle_text(v, o)),
+                        format!("from {} to {}", stelle_text(v, u), stelle_text(v, o))
+                    )
                 }
             };
             let wie_weit = match mass_von(&v.verzeichnis, gesucht) {
-                Mass::Log => "höchstens 5 %",
-                Mass::Linear => "höchstens 5 % der Spanne der Kurve",
+                Mass::Log => t!("höchstens 5 %", "at most 5 %"),
+                Mass::Linear => t!(
+                    "höchstens 5 % der Spanne der Kurve",
+                    "at most 5 % of the curve's span"
+                ),
             };
             let (bereich_x, einheit_x, einheit_z) = einheiten(v, gesucht);
             match t.einfluss.form {
-                protokoll::Wirkform::Exponent => format!(
-                    "Die Kurzform mit Exponent {} weicht {bereich} {wie_weit} vom Verlauf ab.",
-                    kurz(t.einfluss.wert)
+                protokoll::Wirkform::Exponent => t!(
+                    format!(
+                        "Die Kurzform mit Exponent {} weicht {bereich} {wie_weit} vom Verlauf ab.",
+                        kurz(t.einfluss.wert)
+                    ),
+                    format!(
+                        "The short form with exponent {} deviates {bereich} {wie_weit} from the plot.",
+                        kurz(t.einfluss.wert)
+                    )
                 ),
-                f => format!(
-                    "Die Gerade mit {}{} weicht {bereich} {wie_weit} vom Verlauf ab.",
-                    kurz(t.einfluss.wert * format::mass_faktor(f, bereich_x)),
-                    format::mass_zusatz(f, bereich_x, einheit_x, einheit_z)
+                f => t!(
+                    format!(
+                        "Die Gerade mit {}{} weicht {bereich} {wie_weit} vom Verlauf ab.",
+                        kurz(t.einfluss.wert * format::mass_faktor(f, bereich_x)),
+                        format::mass_zusatz(f, bereich_x, einheit_x, einheit_z)
+                    ),
+                    format!(
+                        "The straight line with {}{} deviates {bereich} {wie_weit} from the plot.",
+                        kurz(t.einfluss.wert * format::mass_faktor(f, bereich_x)),
+                        format::mass_zusatz(f, bereich_x, einheit_x, einheit_z)
+                    )
                 ),
             }
         };
@@ -808,37 +904,70 @@ fn uebergang_saetze(v: &VerlaufAntwort) -> Vec<String> {
         if !kreuzungen.is_empty() {
             kippt.insert(
                 0,
-                format!(
-                    "{} bei {}",
-                    grenzmass(v, j).grenze(),
-                    kreuzungen.join(" und ")
+                t!(
+                    format!(
+                        "{} bei {}",
+                        grenzmass(v, j).grenze(),
+                        kreuzungen.join(t!(" und ", " and "))
+                    ),
+                    format!(
+                        "{} at {}",
+                        grenzmass(v, j).grenze(),
+                        kreuzungen.join(t!(" und ", " and "))
+                    )
                 ),
             );
         }
         let wahr = if kippt.is_empty() {
-            "im Verlauf kein Übergang".to_owned()
+            t!("im Verlauf kein Übergang", "no transition in the plot").to_owned()
         } else {
             kippt.join("; ")
         };
         // Über einer Menge ist die erste Näherung stetig gerechnet: als Wert der Größe.
         let x0 = v.punkte.get(v.ort).map(|p| p.x);
         let erste = match (u.erste_ordnung, x0) {
-            (Some(Abstand::Faktor(f)), Some(x0)) if menge => format!(
-                "; stetig gerechnet bei {} ≈ {}",
-                v.ueber,
-                format::kurz(x0 * f)
+            (Some(Abstand::Faktor(f)), Some(x0)) if menge => t!(
+                format!(
+                    "; stetig gerechnet bei {} ≈ {}",
+                    v.ueber,
+                    format::kurz(x0 * f)
+                ),
+                format!(
+                    "; computed continuously at {} ≈ {}",
+                    v.ueber,
+                    format::kurz(x0 * f)
+                )
             ),
             (Some(Abstand::Wert(x)), _) if menge => {
-                format!("; stetig gerechnet bei {} ≈ {}", v.ueber, format::kurz(x))
+                t!(
+                    format!("; stetig gerechnet bei {} ≈ {}", v.ueber, format::kurz(x)),
+                    format!(
+                        "; computed continuously at {} ≈ {}",
+                        v.ueber,
+                        format::kurz(x)
+                    )
+                )
             }
             (Some(_), _) if menge => String::new(),
             _ => match u.erste_ordnung {
-                Some(Abstand::Faktor(f)) => format!("; erste Näherung {}", format::faktor(f)),
+                Some(Abstand::Faktor(f)) => t!(
+                    format!("; erste Näherung {}", format::faktor(f)),
+                    format!("; first approximation {}", format::faktor(f))
+                ),
                 Some(Abstand::Wert(x)) => {
-                    format!("; erste Näherung {} = {}", v.ueber, format::faktor(x))
+                    t!(
+                        format!("; erste Näherung {} = {}", v.ueber, format::faktor(x)),
+                        format!("; first approximation {} = {}", v.ueber, format::faktor(x))
+                    )
                 }
-                Some(Abstand::Fern) => "; erste Näherung: fern".to_owned(),
-                Some(Abstand::KeinEinfluss) => "; erste Näherung: kein Einfluss".to_owned(),
+                Some(Abstand::Fern) => {
+                    t!("; erste Näherung: fern", "; first approximation: far").to_owned()
+                }
+                Some(Abstand::KeinEinfluss) => t!(
+                    "; erste Näherung: kein Einfluss",
+                    "; first approximation: no influence"
+                )
+                .to_owned(),
                 None => String::new(),
             },
         };
@@ -881,16 +1010,29 @@ fn wechsel_text(v: &VerlaufAntwort, wechsel: &Fallwechsel, k: usize) -> String {
         Stelle::Wert(_) => stelle_text(v, wechsel.stelle),
     };
     let springt = match (sprung(v, wechsel, k), v.gesucht.get(k)) {
-        (Some((davor, danach)), Some(name)) => format!(
-            "; {name} springt von {} auf {}",
-            format::faktor(davor),
-            format::faktor(danach)
+        (Some((davor, danach)), Some(name)) => t!(
+            format!(
+                "; {name} springt von {} auf {}",
+                format::faktor(davor),
+                format::faktor(danach)
+            ),
+            format!(
+                "; {name} jumps from {} to {}",
+                format::faktor(davor),
+                format::faktor(danach)
+            )
         ),
         _ => String::new(),
     };
-    format!(
-        "{}: Fallwechsel bei {stelle} von „{}“ zu „{}“{springt}.",
-        wechsel.block, wechsel.von, wechsel.nach
+    t!(
+        format!(
+            "{}: Fallwechsel bei {stelle} von „{}“ zu „{}“{springt}.",
+            wechsel.block, wechsel.von, wechsel.nach
+        ),
+        format!(
+            "{}: case change at {stelle} from “{}” to “{}”{springt}.",
+            wechsel.block, wechsel.von, wechsel.nach
+        )
     )
 }
 
@@ -1196,7 +1338,7 @@ fn bild(
         ort.filter(|(x, y)| mx.gilt(*x) && my.gilt(*y)),
     ) else {
         return view! {
-            <Meldung art=MeldungArt::Hinweis text="Werte nicht positiv: kein logarithmisches Bild, nur die Tabelle.".to_owned()/>
+            <Meldung art=MeldungArt::Hinweis text=t!("Werte nicht positiv: kein logarithmisches Bild, nur die Tabelle.", "Values not positive: no logarithmic picture, only the table.").to_owned()/>
         }
         .into_any();
     };
@@ -1243,7 +1385,7 @@ fn bild(
     };
     let nulllinie = (my == Mass::Linear).then(|| {
         let y = ly.px(0.0);
-        view! { <line class="null" x1=LINKS y1=y x2=BREITE - RECHTS y2=y><title>"Null"</title></line> }
+        view! { <line class="null" x1=LINKS y1=y x2=BREITE - RECHTS y2=y><title>{t!("Null", "Zero")}</title></line> }
     });
     let x_titel = r.x_beschriftet.then(|| {
         let t = titel(&v.verzeichnis, &v.ueber);
@@ -1260,7 +1402,7 @@ fn bild(
                 height=r.hoehe
                 viewBox=format!("0 0 {BREITE} {}", r.hoehe)
                 role="img"
-                aria-label=format!("Verlauf von {gesucht} über {}", v.ueber)
+                aria-label=t!(format!("Verlauf von {gesucht} über {}", v.ueber), format!("Plot of {gesucht} over {}", v.ueber))
             >
                 <defs>
                     <clipPath id=flaeche>
@@ -1283,7 +1425,7 @@ fn bild(
                     {(!menge).then(|| view! { <polyline class="kurzform" points=gerade.clone()/> })}
                     {linien}
                 </g>
-                <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{format!("Ort: {} = {}, {gesucht} = {}. Klick (oder Ziehen und Loslassen) in den Verlauf setzt {} dorthin.", v.ueber, zahl(x0), zahl(y0), v.ueber)}</title></circle>
+                <circle class="ort" cx=lx.px(x0) cy=ly.px(y0) r="5"><title>{t!(format!("Ort: {} = {}, {gesucht} = {}. Klick (oder Ziehen und Loslassen) in den Verlauf setzt {} dorthin.", v.ueber, zahl(x0), zahl(y0), v.ueber), format!("Location: {} = {}, {gesucht} = {}. Click (or drag and release) in the plot sets {} there.", v.ueber, zahl(x0), zahl(y0), v.ueber))}</title></circle>
                 {gezogen}
             </svg>
         </div>
@@ -1320,7 +1462,7 @@ fn schlauch_flaeche(
         let punkte: Vec<String> = oben.chain(unten).collect();
         Some(view! {
             <polygon class="schlauch" class:veraltet=move || s.rechnet.get() data-schlauch-punkte=band.len() points=punkte.join(" ")>
-                <title>"Streubereich: so weit bewegt sich die Kurve, wenn die unsicheren Größen ihren Bereich durchlaufen"</title>
+                <title>{t!("Streubereich: so weit bewegt sich die Kurve, wenn die unsicheren Größen ihren Bereich durchlaufen", "Scatter range: this far the curve moves when the uncertain quantities run through their range")}</title>
             </polygon>
         })
     }
@@ -1359,9 +1501,15 @@ fn kurvenstuecke(
 /// Erklärung unter dem Bild.
 fn legende(menge: bool) -> &'static str {
     if menge {
-        "Punkte: die erlaubten Werte von x, dünn gestrichelt verbunden; zwischen ihnen gibt es keine Werte. Großer Punkt: Ort, waagerecht ziehbar, rastet auf die Werte. Rot getönt: ein Nachweis ist verletzt. Senkrecht: ein Nachweis kippt zwischen zwei Werten. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."
+        t!(
+            "Punkte: die erlaubten Werte von x, dünn gestrichelt verbunden; zwischen ihnen gibt es keine Werte. Großer Punkt: Ort, waagerecht ziehbar, rastet auf die Werte. Rot getönt: ein Nachweis ist verletzt. Senkrecht: ein Nachweis kippt zwischen zwei Werten. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen.",
+            "Points: the allowed values of x, joined by thin dashes; there are no values between them. Large point: location, draggable horizontally, snaps to the values. Red tint: a check fails. Vertical: a check tips between two values. Axes logarithmic for positive quantities, linear for signed quantities."
+        )
     } else {
-        "Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null); blau gestrichelt: Fallwechsel, dort gilt eine andere Gleichung, eine Lücke in der Linie ist ein Sprung. Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen."
+        t!(
+            "Linie: Verlauf. Gestrichelt: Kurzform mit dem Einfluss am Ort. Punkt: Ort, waagerecht ziehbar. Hinterlegt: Tragweite der Kurzform. Rot getönt: ein Nachweis ist verletzt. Senkrecht: Grenze eines Nachweises (Auslastung 1 oder Abstand null); blau gestrichelt: Fallwechsel, dort gilt eine andere Gleichung, eine Lücke in der Linie ist ein Sprung. Blass: Verlauf vor dem Verstellen einer anderen Größe. Achsen logarithmisch für positive Größen, linear für Größen mit Vorzeichen.",
+            "Line: plot. Dashed: short form with the influence at the location. Point: location, draggable horizontally. Shaded: reach of the short form. Red tint: a check fails. Vertical: limit of a check (utilisation 1 or margin zero); blue dashed: case change, a different equation holds there, a gap in the line is a jump. Faint: plot before another quantity was changed. Axes logarithmic for positive quantities, linear for signed quantities."
+        )
     }
 }
 
@@ -1401,7 +1549,7 @@ fn tragweite(
         };
         let a = rand(t.unten, LINKS).max(LINKS);
         let b = rand(t.oben, BREITE - RECHTS).min(BREITE - RECHTS);
-        view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=r.unten() - OBEN><title>"Tragweite der Kurzform"</title></rect> }
+        view! { <rect class="tragweite" x=a y=OBEN width=(b - a).max(0.0) height=r.unten() - OBEN><title>{t!("Tragweite der Kurzform", "Reach of the short form")}</title></rect> }
     })
 }
 
@@ -1426,7 +1574,7 @@ fn ueberlagerung(
             let (pa, pb) = (lx.px(a).max(LINKS), lx.px(b).min(BREITE - RECHTS));
             view! {
                 <rect class="verletzt" x=pa y=OBEN width=(pb - pa).max(0.0) height=unten - OBEN>
-                    <title>{format!("{name} verletzt")}</title>
+                    <title>{t!(format!("{name} verletzt"), format!("{name} fails"))}</title>
                 </rect>
             }
         })
@@ -1437,7 +1585,7 @@ fn ueberlagerung(
             .map(|(x, y)| format!("{:.1},{:.1}", lx.px(*x), ly.px(*y)))
             .collect::<Vec<_>>()
             .join(" ");
-        view! { <polyline class="blass" points=punkte><title>"Verlauf vor dem Verstellen"</title></polyline> }
+        view! { <polyline class="blass" points=punkte><title>{t!("Verlauf vor dem Verstellen", "Plot before the change")}</title></polyline> }
     });
     let ueber_name = v.ueber.clone();
     let gezogen = move || {
@@ -1453,7 +1601,10 @@ fn ueberlagerung(
 
 /// Satz zu einem Übergang zwischen zwei erlaubten Werten, der kleinere zuerst.
 pub(crate) fn kippt_zwischen(a: f64, b: f64) -> String {
-    format!("kippt zwischen {} und {}", knapp(a.min(b)), knapp(a.max(b)))
+    t!(
+        format!("kippt zwischen {} und {}", knapp(a.min(b)), knapp(a.max(b))),
+        format!("tips between {} and {}", knapp(a.min(b)), knapp(a.max(b)))
+    )
 }
 
 /// Senkrechte Linien: Übergang jedes Nachweises mit Namen, Ende jeder unvollständigen Seite.
@@ -1474,10 +1625,17 @@ fn marken(
                 match kr {
                     Kreuzung::Bei(s) => Some(Marke {
                         x: lx.px(s.x(x0)),
-                        titel: format!(
-                            "{name}: {} bei {}",
-                            grenzmass(v, j).grenze(),
-                            stelle_text(v, s)
+                        titel: t!(
+                            format!(
+                                "{name}: {} bei {}",
+                                grenzmass(v, j).grenze(),
+                                stelle_text(v, s)
+                            ),
+                            format!(
+                                "{name}: {} at {}",
+                                grenzmass(v, j).grenze(),
+                                stelle_text(v, s)
+                            )
                         ),
                         text: name,
                         klasse: "uebergang",
@@ -1498,12 +1656,21 @@ fn marken(
         .collect();
     marken.extend(v.fallwechsel.iter().enumerate().map(|(i, w)| Marke {
         x: lx.px(w.stelle.x(x0)),
-        titel: format!(
-            "{}: Fallwechsel bei {} von „{}“ zu „{}“",
-            w.block,
-            stelle_text(v, w.stelle),
-            w.von,
-            w.nach
+        titel: t!(
+            format!(
+                "{}: Fallwechsel bei {} von „{}“ zu „{}“",
+                w.block,
+                stelle_text(v, w.stelle),
+                w.von,
+                w.nach
+            ),
+            format!(
+                "{}: case change at {} from “{}” to “{}”",
+                w.block,
+                stelle_text(v, w.stelle),
+                w.von,
+                w.nach
+            )
         ),
         text: wechsel_marke(v, i, w),
         klasse: "fallwechsel",
@@ -1634,11 +1801,21 @@ fn einfluss_spalte(v: &VerlaufAntwort, k: usize, gesucht: &GroesseName) -> (Vec<
         .and_then(|p| p.einfluesse.get(k))
         .map(|e| e.form);
     let kopf = match form_am_ort {
-        Some(protokoll::Wirkform::Exponent) | None => format!("Exponent über {}", v.ueber),
-        Some(f) => format!(
-            "über {} ({})",
-            v.ueber,
-            format::mass_zusatz(f, bereich_x, einheit_x, einheit_z).trim()
+        Some(protokoll::Wirkform::Exponent) | None => t!(
+            format!("Exponent über {}", v.ueber),
+            format!("Exponent over {}", v.ueber)
+        ),
+        Some(f) => t!(
+            format!(
+                "über {} ({})",
+                v.ueber,
+                format::mass_zusatz(f, bereich_x, einheit_x, einheit_z).trim()
+            ),
+            format!(
+                "over {} ({})",
+                v.ueber,
+                format::mass_zusatz(f, bereich_x, einheit_x, einheit_z).trim()
+            )
         ),
     };
     (werte, kopf)
@@ -1663,7 +1840,7 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
                 .map(|p| p.stelle.faktor().unwrap_or(f64::NAN))
                 .collect(),
         ));
-        koepfe.push("Faktor".to_owned());
+        koepfe.push(t!("Faktor", "Factor").to_owned());
     }
     spalten.push(ohne(v.punkte.iter().map(|p| p.x).collect()));
     spalten.push(ohne(
@@ -1716,12 +1893,21 @@ fn tabelle(v: &VerlaufAntwort, k: usize) -> impl IntoView + use<> {
         .map(|t| view! { <th>{t}</th> })
         .collect_view();
     let hinweis = if jede > 1 {
-        format!(
-            "{anzahl} von {} Punkten: jede {jede}. Zeile, dazu Ort und beide Enden; die Zeile des Orts ist hervorgehoben.",
-            v.punkte.len()
+        t!(
+            format!(
+                "{anzahl} von {} Punkten: jede {jede}. Zeile, dazu Ort und beide Enden; die Zeile des Orts ist hervorgehoben.",
+                v.punkte.len()
+            ),
+            format!(
+                "{anzahl} of {} points: every {jede}th row, plus location and both ends; the location's row is highlighted.",
+                v.punkte.len()
+            )
         )
     } else {
-        format!("{anzahl} Punkte; die Zeile des Orts ist hervorgehoben.")
+        t!(
+            format!("{anzahl} Punkte; die Zeile des Orts ist hervorgehoben."),
+            format!("{anzahl} points; the location's row is highlighted.")
+        )
     };
     view! {
         <div class="verlauf-zahlen">

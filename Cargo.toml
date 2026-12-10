@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["einheit", "kern", "protokoll", "dienst", "oberflaeche", "browser", "server"]
+members = ["einheit", "sprache", "kern", "protokoll", "dienst", "oberflaeche", "browser", "server"]
 
 [workspace.package]
 edition = "2024"
@@ -11,6 +11,7 @@ rust-version = "1.97"
 
 [workspace.dependencies]
 wirknetz-einheit = { path = "einheit" }
+wirknetz-sprache = { path = "sprache" }
 wirknetz-kern = { path = "kern" }
 protokoll = { path = "protokoll" }
 dienst = { path = "dienst" }
@@ -21,6 +22,7 @@ leptos_router = { version = "=0.8.17" }
 leptos_meta = { version = "=0.8.7" }
 leptos_axum = { version = "=0.8.10" }
 axum = { version = "=0.8.9" }
+http = { version = "=1.5.0" }
 tokio = { version = "=1.54.1" }
 tower = { version = "=0.5.3" }
 wasm-bindgen = { version = "=0.2.130" }

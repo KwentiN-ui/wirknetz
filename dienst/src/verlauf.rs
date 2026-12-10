@@ -155,7 +155,8 @@ fn faelle(
                     .find(|w| w.block == *b)
                     .map(|w| w.fall)
                     .ok_or_else(|| FrageFehler::Intern {
-                        text: "Punkt des Verlaufs ohne Fall".to_owned(),
+                        text: t!("Punkt des Verlaufs ohne Fall", "plot point without a case")
+                            .to_owned(),
                     })?;
                 t.fall(*b, nummer)
             })
@@ -238,18 +239,21 @@ fn spanne(anfrage: &VerlaufAnfrage) -> Result<wirknetz_kern::Spanne, FrageFehler
         lies_zahl(&protokoll::dezimalpunkt(text)).map_err(|f| FrageFehler::EingabeUnlesbar {
             groesse: anfrage.ueber.clone(),
             eingabe: text.clone(),
-            text: format!("{was} des Verlaufs: {f}"),
+            text: t!(
+                format!("{was} des Verlaufs: {f}"),
+                format!("{was} of the plot: {f}")
+            ),
         })
     };
     Ok(match &anfrage.spanne {
         None => wirknetz_kern::Spanne::Vorgabe,
         Some(Spanne::Faktoren { unten, oben }) => wirknetz_kern::Spanne::Faktoren {
-            unten: lies(unten, "Faktor")?,
-            oben: lies(oben, "Faktor")?,
+            unten: lies(unten, t!("Faktor", "Factor"))?,
+            oben: lies(oben, t!("Faktor", "Factor"))?,
         },
         Some(Spanne::Werte { von, bis }) => wirknetz_kern::Spanne::Werte {
-            von: lies(von, "Wert")?,
-            bis: lies(bis, "Wert")?,
+            von: lies(von, t!("Wert", "Value"))?,
+            bis: lies(bis, t!("Wert", "Value"))?,
         },
     })
 }

@@ -12,6 +12,9 @@
 #![recursion_limit = "256"]
 #![warn(missing_docs)]
 
+// Zuerst, damit das Makro `t!` in allen Modulen darunter gilt.
+#[macro_use]
+pub mod sprache;
 mod abgleich;
 mod abgleich_ergebnis;
 pub mod achsen;
@@ -61,9 +64,10 @@ pub const AUSGABE: &str = "wirknetz";
 /// Rahmen der Seite für das Rendern auf dem Server.
 #[must_use]
 pub fn shell(options: LeptosOptions) -> impl IntoView {
+    let sprache = sprache::aktuell();
     view! {
         <!DOCTYPE html>
-        <html lang="de">
+        <html lang=sprache.kuerzel()>
             <head>
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -86,16 +90,18 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
+    sprache::festlegen();
     view! {
         <Stylesheet id="wirknetz" href="/pkg/wirknetz.css"/>
         <Title text="wirknetz"/>
         <Router>
             <header class="kopf">
                 <a href="/">"wirknetz"</a>
+                <sprache::Sprachwahl/>
             </header>
             <main>
                 <Routes fallback=|| {
-                    view! { <teile::Meldung art=teile::MeldungArt::Fehler text="Seite nicht gefunden".to_owned()/> }
+                    view! { <teile::Meldung art=teile::MeldungArt::Fehler text=t!("Seite nicht gefunden", "Page not found").to_owned()/> }
                 }>
                     <Route path=StaticSegment("") view=liste::Startseite/>
                     <Route path=(StaticSegment("datei"), WildcardSegment("pfad")) view=werkbank::Werkbankseite/>

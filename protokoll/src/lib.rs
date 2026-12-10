@@ -10,6 +10,24 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// Text in der Sprache der laufenden Anfrage ([`wirknetz_sprache::jetzt`]); beide Texte sind
+/// Pflicht.
+macro_rules! t {
+    ($de:expr, $en:expr $(,)?) => {
+        wirknetz_sprache::de_en!(wirknetz_sprache::jetzt(); $de, $en)
+    };
+}
+
+/// `write!` mit je einem Formattext für Deutsch und Englisch und denselben Werten.
+macro_rules! schreibe {
+    ($f:expr, $de:literal, $en:literal $(, $wert:expr)* $(,)?) => {
+        match wirknetz_sprache::jetzt() {
+            wirknetz_sprache::Sprache::De => write!($f, $de $(, $wert)*),
+            wirknetz_sprache::Sprache::En => write!($f, $en $(, $wert)*),
+        }
+    };
+}
+
 mod abgleich;
 mod antwort;
 mod befehl;

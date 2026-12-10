@@ -394,7 +394,7 @@ pub(crate) fn FrageTabelle() -> impl IntoView {
     view! {
         <crate::gespeichert::FrageKopf/>
         {move || erkunden.gescheitert.get().map(gescheitert_hinweis)}
-        <Suspense fallback=|| view! { <p>"Lade …"</p> }>
+        <Suspense fallback=|| view! { <p>{t!("Lade …", "Loading …")}</p> }>
             {move || Suspend::new(async move {
                 // Erst die erste Antwort säen: die Zeilen markieren ihren Fehler auf dem
                 // Server und beim Hydrieren gleich.
@@ -470,7 +470,7 @@ fn BildBereich(
     // Scheitert die Frage, bleibt das letzte Bild blass stehen.
     let letztes = StoredValue::new(None::<protokoll::Blockbild>);
     view! {
-        <Transition fallback=|| view! { <p>"Rechne …"</p> }>
+        <Transition fallback=|| view! { <p>{t!("Rechne …", "Computing …")}</p> }>
             {move || Suspend::new(async move {
                 // Die Marken des Vorschlags gehören zur Gestalt des Bilds.
                 let _ = bestes.ergebnis.await;
@@ -485,7 +485,7 @@ fn BildBereich(
                         }
                         .into_any(),
                         None => view! {
-                            <Meldung art=MeldungArt::Hinweis text="Das Bild erscheint mit der Antwort.".to_owned()/>
+                            <Meldung art=MeldungArt::Hinweis text=t!("Das Bild erscheint mit der Antwort.", "The picture appears with the answer.").to_owned()/>
                         }
                         .into_any(),
                     },
@@ -1083,7 +1083,7 @@ fn FrageBereich(
     let teile = (!stand.teile.is_empty()).then(|| {
         view! {
             <details class="frage-abschnitt">
-                <summary>"Teile"</summary>
+                <summary>{t!("Teile", "Parts")}</summary>
                 <TeileUebersicht teile=stand.teile.clone() waehle=move |p: TeilPfad| suchtext.set(format!("{p}."))/>
             </details>
         }
@@ -1189,9 +1189,9 @@ fn FrageBereich(
             <table class="gewaehlt">
                 <thead>
                     <tr>
-                        <th>"Größe"</th>
-                        <th>"Rolle"</th>
-                        <th>"Wert"</th>
+                        <th>{t!("Größe", "Quantity")}</th>
+                        <th>{t!("Rolle", "Role")}</th>
+                        <th>{t!("Wert", "Value")}</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -1237,18 +1237,18 @@ fn FrageBereich(
                     .with(|e| e.last().map(|(_, z)| z.info.name.clone()))
                     .map(|n| view! {
                         <p class="entfernt-hinweis rest" role="status">
-                            {format!("{n} entfernt. ")}
+                            {t!(format!("{n} entfernt. "), format!("{n} removed. "))}
                             <button type="button" data-zurueckholen on:click=move |_| {
                                 zurueckholen();
-                            }>"zurückholen (Strg+Z)"</button>
+                            }>{t!("zurückholen (Strg+Z)", "bring back (Ctrl+Z)")}</button>
                         </p>
                     })
             }}
             {move || zeilen.with(Vec::is_empty).then(|| view! {
-                <p class="rest">"Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert."</p>
+                <p class="rest">{t!("Noch keine Größe in der Frage. Oben suchen und aufnehmen: was du wissen willst als gesucht, was feststeht als bekannt mit Wert.", "No quantity in the question yet. Search above and add: what you want to know as sought, what is fixed as known with a value.")}</p>
             })}
             <details class="frage-abschnitt" open={punkte_zahl > 0}>
-                <summary>"Punkte " <span class="rest">{format!("({punkte_zahl})")}</span></summary>
+                <summary>{t!("Punkte ", "Points ")} <span class="rest">{format!("({punkte_zahl})")}</span></summary>
                 <div class="punkte">
                     {punkte.with_value(|p| {
                         let gezeigt = p.eintraege().len();
@@ -1258,7 +1258,7 @@ fn FrageBereich(
                             .iter()
                             .cloned()
                             .map(|punkt| {
-                                let titel = format!("Punkt übernehmen: {}", punkt.name);
+                                let titel = t!(format!("Punkt übernehmen: {}", punkt.name), format!("Take over point: {}", punkt.name));
                                 view! {
                                     <button type="button" on:click=move |_| punkt_uebernehmen(punkt.clone())>{titel}</button>
                                 }
@@ -1268,17 +1268,17 @@ fn FrageBereich(
                     })}
                     <span class="start">
                         {move || match start.get() {
-                            Some(p) => format!("Startwerte aus Punkt {p}"),
-                            None => "Startwerte wählt der Kern (Bereichsmitte, sonst 1)".to_owned(),
+                            Some(p) => t!(format!("Startwerte aus Punkt {p}"), format!("Start values from point {p}")),
+                            None => t!("Startwerte wählt der Kern (Bereichsmitte, sonst 1)", "The core picks start values (middle of range, else 1)").to_owned(),
                         }}
                     </span>
                     {move || {
                         let p = start.get()?;
                         let punkt = punkte.with_value(|l| l.eintraege().iter().find(|x| x.name == p).cloned())?;
                         abweichend(&punkt, zeilen, wahlen).then(|| {
-                            let titel = format!("zurück zu Punkt {p}");
+                            let titel = t!(format!("zurück zu Punkt {p}"), format!("back to point {p}"));
                             view! {
-                                <span class="abweichend">{format!("abweichend von Punkt {p}")}</span>
+                                <span class="abweichend">{t!(format!("abweichend von Punkt {p}"), format!("differs from point {p}"))}</span>
                                 <button type="button" on:click=move |_| {
                                     punkt_uebernehmen(punkt.clone());
                                     neu_fragen.update(|n| *n += 1);
@@ -1287,25 +1287,25 @@ fn FrageBereich(
                         })
                     }}
                     {move || start.get().map(|_| view! {
-                        <button type="button" on:click=move |_| start.set(None)>"ohne Startpunkt"</button>
+                        <button type="button" on:click=move |_| start.set(None)>{t!("ohne Startpunkt", "without start point")}</button>
                     })}
                 </div>
             </details>
             {(!stand.auswahlen.is_empty()).then(|| view! {
                 <details class="frage-abschnitt" open>
-                    <summary>"Diskrete Wahlen"</summary>
+                    <summary>{t!("Diskrete Wahlen", "Discrete picks")}</summary>
                     <crate::diskret::WahlZeilen auswahlen=stand.auswahlen.clone() wahlen vom_punkt/>
                 </details>
             })}
             <details class="frage-abschnitt" open>
-                <summary>"Nachweise " <span class="rest">{move || format!("({})", nachweise_zahl())}</span></summary>
+                <summary>{t!("Nachweise ", "Checks ")} <span class="rest">{move || format!("({})", nachweise_zahl())}</span></summary>
                 <NachweisWahl modell=modell.clone() nachweise fehler gestalt frage_jetzt=Callback::new(move |()| baue_nachweis())/>
             </details>
             <details
                 class="frage-abschnitt"
                 open=move || zusatz.with_untracked(|z| !z.is_empty()) || zusatzgroessen.with_untracked(|z| !z.is_empty())
             >
-                <summary>"Zusatzblöcke und Zusatzgrößen"</summary>
+                <summary>{t!("Zusatzblöcke und Zusatzgrößen", "Extra blocks and extra quantities")}</summary>
                 <ZusatzWahl zusatz fehler/>
                 <crate::bestes::ZusatzgroessenWahl
                     zusatzgroessen
@@ -1318,7 +1318,7 @@ fn FrageBereich(
                 />
             </details>
             <details class="frage-abschnitt" data-abschnitt="optimierung" open=move || ziel.with_untracked(Option::is_some)>
-                <summary>"Optimierung"</summary>
+                <summary>{t!("Optimierung", "Optimisation")}</summary>
                 <crate::bestes::SuchEingabe
                     ziel
                     gesuchte
@@ -1334,8 +1334,8 @@ fn FrageBereich(
             </details>
             {teile}
             <p class="weitere-wege rest">
-                "Werte aus Messungen? "
-                <a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&modell))>"Abgleich mit einer Datenreihe"</a>
+                {t!("Werte aus Messungen? ", "Values from measurements? ")}
+                <a href=format!("{}/abgleich", crate::werkbank::modell_pfad(&modell))>{t!("Abgleich mit einer Datenreihe", "Fit to a data series")}</a>
             </p>
         </form>
     }
@@ -1492,15 +1492,18 @@ fn GroessenZeile(
                 _ => None,
             })?;
             let wahl = wahl.clone();
-            let titel = format!("Als Zusatzblock „{vorschlag}“ übernehmen und {name} frei setzen");
+            let titel = t!(
+                format!("Als Zusatzblock „{vorschlag}“ übernehmen und {name} frei setzen"),
+                format!("Take over as extra block “{vorschlag}” and set {name} free")
+            );
             Some(view! {
                 <p class="angebot">
-                    "Der Wert ist eine Formel. "
+                    {t!("Der Wert ist eine Formel. ", "The value is a formula. ")}
                     // Ein Absendeknopf: erst der Klick (Zusatzblock, Rolle), dann die Frage.
                     <button type="submit" title=titel on:click=move |_| {
                         uebernehmen(vorschlag.clone());
                         wahl.set(Wahl::Frei);
-                    }>"Als Zusatzblock übernehmen"</button>
+                    }>{t!("Als Zusatzblock übernehmen", "Take over as extra block")}</button>
                 </p>
             })
         }
@@ -1513,18 +1516,20 @@ fn GroessenZeile(
     let menge = zeile.info.menge.clone();
     let bereich_angabe = bereich.map(|b| {
         let lesbar = crate::teile::bereich_lesbar(b, &zeile.info.einheit);
-        view! { <span class="bereich-angabe" title=format!("Bereich, im Modell: {}", bereich_text(Some(b)))>{lesbar}</span> }
+        view! { <span class="bereich-angabe" title=t!(format!("Bereich, im Modell: {}", bereich_text(Some(b))), format!("Range, in the model: {}", bereich_text(Some(b))))>{lesbar}</span> }
     });
     // Über einem Bereich: nicht zusammen mit Lastfällen oder der Suche nach dem Besten.
     let bereich_gesperrt = move || {
         if ziel.with(Option::is_some) {
-            Some(
+            Some(t!(
                 "Über einem Bereich geht nicht zusammen mit der Suche nach dem Besten: die Suche braucht einen festen Wert jeder bekannten Größe.",
-            )
+                "Over a range does not go together with the search for the best: the search needs a fixed value of every known quantity."
+            ))
         } else if lastfaelle.with(|l| !l.is_empty()) {
-            Some(
+            Some(t!(
                 "Über einem Bereich geht nicht zusammen mit Lastfällen: ein Bereich deckt seine Werte schon selbst ab.",
-            )
+                "Over a range does not go together with load cases: a range already covers its values itself."
+            ))
         } else {
             None
         }
@@ -1553,20 +1558,37 @@ fn GroessenZeile(
         })
     };
     let beschreibung = zeile.info.beschreibung.clone();
-    let titel_name = format!(
-        "{}{} [{}], {}. Klick wählt für die Antwort (Strg: dazu)",
-        if beschreibung.is_empty() {
-            String::new()
-        } else {
-            format!("{beschreibung}: ")
-        },
-        name,
-        if einheit.is_empty() {
-            "1"
-        } else {
-            einheit.as_str()
-        },
-        art(zeile.info.art),
+    let titel_name = t!(
+        format!(
+            "{}{} [{}], {}. Klick wählt für die Antwort (Strg: dazu)",
+            if beschreibung.is_empty() {
+                String::new()
+            } else {
+                format!("{beschreibung}: ")
+            },
+            name,
+            if einheit.is_empty() {
+                "1"
+            } else {
+                einheit.as_str()
+            },
+            art(zeile.info.art),
+        ),
+        format!(
+            "{}{} [{}], {}. Click selects for the answer (Ctrl: add)",
+            if beschreibung.is_empty() {
+                String::new()
+            } else {
+                format!("{beschreibung}: ")
+            },
+            name,
+            if einheit.is_empty() {
+                "1"
+            } else {
+                einheit.as_str()
+            },
+            art(zeile.info.art),
+        )
     );
     let mit_optimierung = {
         let w = wahl_haken.clone();
@@ -1616,7 +1638,7 @@ fn GroessenZeile(
             <td>
                 <select
                     class="rolle"
-                    aria-label=format!("Rolle von {name}")
+                    aria-label=t!(format!("Rolle von {name}"), format!("Role of {name}"))
                     prop:value=move || wahl_zeigen.get().als_text()
                     on:change:target=move |ev| {
                         let neu = Wahl::aus_text(&ev.target().value());
@@ -1626,14 +1648,14 @@ fn GroessenZeile(
                         wahl_setzen.set(neu);
                     }
                 >
-                    <option value="bekannt">"bekannt"</option>
+                    <option value="bekannt">{t!("bekannt", "known")}</option>
                     <option
                         value="bereich"
                         prop:disabled=move || bereich_gesperrt().is_some() && wahl_sperre.get() != Wahl::Bereich
-                        title=move || bereich_gesperrt().unwrap_or("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle")
-                    >"Bereich"</option>
-                    <option value="gesucht">"gesucht"</option>
-                    <option value="frei">"frei"</option>
+                        title=move || bereich_gesperrt().unwrap_or(t!("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle", "known over a span from … to …: the answer gives the smallest and largest value and the worst point per check"))
+                    >{t!("Bereich", "range")}</option>
+                    <option value="gesucht">{t!("gesucht", "sought")}</option>
+                    <option value="frei">{t!("frei", "free")}</option>
                 </select>
             </td>
             <td class="wert-zelle">
@@ -1653,7 +1675,7 @@ fn GroessenZeile(
                 {satz_bestes}
             </td>
             <td>
-                <button type="button" class="weg" title="aus der Frage nehmen" on:click={
+                <button type="button" class="weg" title=t!("aus der Frage nehmen", "remove from the question") on:click={
                     let name = zeile.info.name.clone();
                     move |_| entfernen(name.clone())
                 }>"×"</button>
@@ -1679,11 +1701,11 @@ fn bereich_felder(
     view! {
         <span class="ueber-bereich" data-ueber-bereich=name.to_string()>
             <label>
-                "über "
+                {t!("über ", "over ")}
                 <input
                     class="bereich-von"
                     data-bereich-von=""
-                    aria-label=format!("Bereich von {name}, von")
+                    aria-label=t!(format!("Bereich von {name}, von"), format!("Range of {name}, from"))
                     size="7"
                     inputmode="decimal"
                     prop:value=move || v_lesen.get()
@@ -1703,7 +1725,7 @@ fn bereich_felder(
                 <input
                     class="bereich-bis"
                     data-bereich-bis=""
-                    aria-label=format!("Bereich von {name}, bis")
+                    aria-label=t!(format!("Bereich von {name}, bis"), format!("Range of {name}, to"))
                     size="7"
                     inputmode="decimal"
                     prop:value=move || b_lesen.get()
@@ -1719,7 +1741,7 @@ fn bereich_felder(
                 />
             </label>
             " " <span class="einheit">{einheit}</span>
-            <span class="rest arbeitswert">" Arbeitswert für die übrigen Werkzeuge:"</span>
+            <span class="rest arbeitswert">{t!(" Arbeitswert für die übrigen Werkzeuge:", " Working value for the other tools:")}</span>
         </span>
         {move || gesperrt().map(|satz| view! { <p class="fehler-satz" data-bereich-gesperrt="">{satz}</p> })}
     }
@@ -1756,9 +1778,15 @@ fn aus_punkt(punkte: &[(String, f64)], wert: &ArcRwSignal<String>) -> Option<Any
         [] => None,
         [(punkt, x)] => {
             let (x, wert) = (*x, wert.clone());
-            let titel = format!(
-                "auf den Wert im Punkt {punkt} zurücksetzen: {}",
-                crate::format::zahl(x)
+            let titel = t!(
+                format!(
+                    "auf den Wert im Punkt {punkt} zurücksetzen: {}",
+                    crate::format::zahl(x)
+                ),
+                format!(
+                    "reset to the value in point {punkt}: {}",
+                    crate::format::zahl(x)
+                )
             );
             Some(
                 view! {
@@ -1780,7 +1808,7 @@ fn aus_punkt(punkte: &[(String, f64)], wert: &ArcRwSignal<String>) -> Option<Any
                 .collect_view();
             Some(
                 view! {
-                    <select class="aus-punkt" data-aus-punkt title="auf den Wert in einem Punkt zurücksetzen"
+                    <select class="aus-punkt" data-aus-punkt title=t!("auf den Wert in einem Punkt zurücksetzen", "reset to the value in a point")
                         prop:value=""
                         on:change=move |ev| {
                             let el = event_target::<web_sys::HtmlSelectElement>(&ev);
@@ -1820,7 +1848,7 @@ fn wertfeld(
         }
     };
     let umrechnen2 = umrechnen.clone();
-    let titel = format!("Wert von {name}");
+    let titel = t!(format!("Wert von {name}"), format!("Value of {name}"));
     match menge {
         protokoll::Wertemenge::Stetig => view! {
             <input
@@ -1908,7 +1936,7 @@ fn TeileUebersicht(
 ) -> impl IntoView {
     view! {
         <details class="teile-uebersicht" open>
-            <summary>"Teile"</summary>
+            <summary>{t!("Teile", "Parts")}</summary>
             <ul class="teilbaum">{teile.into_iter().map(|t| teil_eintrag(t, waehle)).collect_view()}</ul>
         </details>
     }
@@ -1920,7 +1948,10 @@ fn teil_eintrag(
     waehle: impl Fn(TeilPfad) + Copy + Send + Sync + 'static,
 ) -> AnyView {
     let pfad = teil.pfad.clone();
-    let zahlen = format!(" ({} Größen, {} Blöcke)", teil.groessen, teil.bloecke);
+    let zahlen = t!(
+        format!(" ({} Größen, {} Blöcke)", teil.groessen, teil.bloecke),
+        format!(" ({} quantities, {} blocks)", teil.groessen, teil.bloecke)
+    );
     let gleich = (!teil.gleichgesetzt.is_empty()).then(|| {
         let text = teil
             .gleichgesetzt
@@ -1928,10 +1959,10 @@ fn teil_eintrag(
             .map(|g| format!("{} = {}", g.innen, g.aussen))
             .collect::<Vec<_>>()
             .join(", ");
-        view! { <p class="gleichgesetzt">"gleichgesetzt: " {text}</p> }
+        view! { <p class="gleichgesetzt">{t!("gleichgesetzt: ", "equated: ")} {text}</p> }
     });
     let kopf = view! {
-        <button type="button" class="teil-wahl" title=format!("Größen von {pfad} suchen") on:click=move |_| waehle(pfad.clone())>
+        <button type="button" class="teil-wahl" title=t!(format!("Größen von {pfad} suchen"), format!("Search quantities of {pfad}")) on:click=move |_| waehle(pfad.clone())>
             {teil.name.to_string()}
         </button>
         ": " {teil.baustein.clone()} <span class="rest">{zahlen}</span>
@@ -2013,7 +2044,7 @@ pub(crate) fn GroessenSuche(
     };
     view! {
         <label class="suche">
-            "Größe suchen "
+            {t!("Größe suchen ", "Search quantity ")}
             <input
                 type="search"
                 prop:value=move || text.get()
@@ -2029,14 +2060,14 @@ pub(crate) fn GroessenSuche(
             />
             " "
             <select
-                aria-label="Art der Größe"
+                aria-label=t!("Art der Größe", "Kind of quantity")
                 on:change:target=move |ev| art_filter.set(art_aus_text(&ev.target().value()))
             >
-                <option value="">"jede Art"</option>
-                <option value="waehlbar">"wählbar"</option>
-                <option value="abzudecken">"abzudecken"</option>
-                <option value="unsicher">"unsicher"</option>
-                <option value="folgt">"folgt aus dem Modell"</option>
+                <option value="">{t!("jede Art", "any kind")}</option>
+                <option value="waehlbar">{t!("wählbar", "design")}</option>
+                <option value="abzudecken">{t!("abzudecken", "demand")}</option>
+                <option value="unsicher">{t!("unsicher", "uncertain")}</option>
+                <option value="folgt">{t!("folgt aus dem Modell", "follows from the model")}</option>
             </select>
         </label>
         <Transition fallback=|| ()>
@@ -2071,7 +2102,7 @@ pub(crate) fn GroessenSuche(
                                     .map_or_else(String::new, |b| format!("{} ", bereich_text(Some(b))));
                                 let rest = format!(" [{}] {bereich}{}", info.einheit, info.beschreibung);
                                 let marke = schon.contains(&info.name).then(|| {
-                                    view! { <span class="in-frage">" steht schon in der Frage: Klick stellt auf gesucht"</span> }
+                                    view! { <span class="in-frage">{t!(" steht schon in der Frage: Klick stellt auf gesucht", " is already in the question: click sets it to sought")}</span> }
                                 });
                                 view! {
                                     <li><button type="button" on:click=move |_| nehmen(info.clone())>{name}{rest}{marke}</button></li>
@@ -2186,7 +2217,7 @@ fn NachweisWahl(
             let alle = fehlen.clone();
             view! {
                 <p class="passende-nachweise">
-                    {format!("{zahl} weitere{} lässt sich mit der Frage auswerten. ", if zahl == 1 { "r Nachweis" } else { " Nachweise" })}
+                    {t!(format!("{zahl} weitere{} lässt sich mit der Frage auswerten. ", if zahl == 1 { t!("r Nachweis", " check") } else { t!(" Nachweise", " checks") }), format!("{zahl} more{} can be evaluated with the question. ", if zahl == 1 { t!("r Nachweis", " check") } else { t!(" Nachweise", " checks") }))}
                     <button type="button" data-alle-nachweise="" on:click=move |_| {
                         let alle = alle.clone();
                         abgewaehlt.update(|a| a.retain(|n| !alle.iter().any(|b| b.name.name() == n)));
@@ -2197,7 +2228,7 @@ fn NachweisWahl(
                                 }
                             }
                         });
-                    }>"alle dazu"</button>
+                    }>{t!("alle dazu", "add all")}</button>
                 </p>
             }
         })
@@ -2272,7 +2303,7 @@ fn NachweisWahl(
                             <button type="button" on:click=move |_| {
                                 abgewaehlt.update(|a| a.push(name.name().clone()));
                                 nachweise.update(|n| n.retain(|x| x.name != name));
-                            }>"Entfernen"</button>
+                            }>{t!("Entfernen", "Remove")}</button>
                             {ohne}
                         </li>
                     }
@@ -2281,7 +2312,7 @@ fn NachweisWahl(
         </ul>
         {weitere}
         <label class="suche">
-            "Nachweis suchen "
+            {t!("Nachweis suchen ", "Search check ")}
             <input
                 type="search"
                 placeholder="Name oder Formel; leer: alle"
@@ -2343,7 +2374,7 @@ fn ZusatzWahl(
             </For>
         </ul>
         <label class="suche zusatz-eingabe">
-            "Zusatzblock "
+            {t!("Zusatzblock ", "Extra block ")}
             <textarea
                 class="zusatz"
                 rows="2"
@@ -2360,7 +2391,7 @@ fn ZusatzWahl(
                 }
             ></textarea>
             " "
-            <button type="button" on:click=move |_| hinzu()>"Hinzufügen"</button>
+            <button type="button" on:click=move |_| hinzu()>{t!("Hinzufügen", "Add")}</button>
         </label>
     }
 }
@@ -2393,7 +2424,7 @@ fn ZusatzEintrag(
                     prop:checked=move || lesen.get()
                     on:change:target=move |ev| schreiben.set(ev.target().checked())
                 />
-                " als Nachweis"
+                {t!(" als Nachweis", " as check")}
             </label>
         }
     });
@@ -2434,10 +2465,10 @@ fn ZusatzEintrag(
             <code class="zusatztext">{text.clone()}</code>
             {lesefehler}
             {nachweis}
-            <button type="button" on:click=kopieren>"Als Modellzeile kopieren"</button>
-            <button type="button" on:click=entfernen>"Entfernen"</button>
+            <button type="button" on:click=kopieren>{t!("Als Modellzeile kopieren", "Copy as model line")}</button>
+            <button type="button" on:click=entfernen>{t!("Entfernen", "Remove")}</button>
             {move || zeigen.get().then(|| view! {
-                <textarea class="modellzeile" readonly aria-label="Modellzeile" prop:value=modellzeile.clone()></textarea>
+                <textarea class="modellzeile" readonly aria-label=t!("Modellzeile", "Model line") prop:value=modellzeile.clone()></textarea>
             })}
         </li>
     }
@@ -2583,7 +2614,7 @@ fn erkunden_umsetzen(
             erkunden.gescheitert.set(Some(Gescheitert {
                 bei: format!("{g} = {w}"),
                 fehler,
-                zurueck: zurueck.map(|z| format!("Wert {g} = {z}")),
+                zurueck: zurueck.map(|z| t!(format!("Wert {g} = {z}"), format!("Value {g} = {z}"))),
             }));
         }
     };
@@ -2707,7 +2738,12 @@ fn wahl_umsetzen(
         erkunden.gescheitert.set(Some(Gescheitert {
             bei: format!("{}: {}", neu.auswahl, neu.zeile),
             fehler,
-            zurueck: alt.map(|a| format!("Wahl {}: {}", a.auswahl, a.zeile)),
+            zurueck: alt.map(|a| {
+                t!(
+                    format!("Wahl {}: {}", a.auswahl, a.zeile),
+                    format!("Pick {}: {}", a.auswahl, a.zeile)
+                )
+            }),
         }));
     });
 }
@@ -2728,7 +2764,10 @@ fn setze_wert(zeilen: RwSignal<Vec<Zeile>>, groesse: &GroesseName, wert: f64) {
 
 /// Setzt den Fokus nach dem nächsten Zeichnen in das Wertfeld einer Größe.
 fn fokus_auf_wert(name: &GroesseName) {
-    let auswahl = format!("input[aria-label=\"Wert von {name}\"]");
+    let auswahl = t!(
+        format!("input[aria-label=\"Wert von {name}\"]"),
+        format!("input[aria-label=\"Value of {name}\"]")
+    );
     request_animation_frame(move || {
         use web_sys::wasm_bindgen::JsCast as _;
         if let Some(feld) = document()
@@ -2745,11 +2784,20 @@ fn fokus_auf_wert(name: &GroesseName) {
 /// Hinweis nach einer Geste, die auf einem nicht lösbaren Stand endete.
 fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
     let text = match g.zurueck {
-        Some(z) => format!(
-            "Bei {} gibt es keine Lösung; zurück auf den letzten gültigen {z}.",
-            g.bei
+        Some(z) => t!(
+            format!(
+                "Bei {} gibt es keine Lösung; zurück auf den letzten gültigen {z}.",
+                g.bei
+            ),
+            format!(
+                "At {} there is no solution; back to the last valid {z}.",
+                g.bei
+            )
         ),
-        None => format!("Bei {} gibt es keine Lösung.", g.bei),
+        None => t!(
+            format!("Bei {} gibt es keine Lösung.", g.bei),
+            format!("At {} there is no solution.", g.bei)
+        ),
     };
     view! {
         <div class="gescheitert">
@@ -2870,11 +2918,15 @@ fn Schieber(
             let links = (s.stellung(b.unten) / STUFEN).clamp(0.0, 1.0);
             let rechts = (s.stellung(b.oben) / STUFEN).clamp(0.0, 1.0);
             (rechts > links).then(|| {
-                let titel = format!(
+                let titel = t!(format!(
                     "Suchbereich {} … {}",
                     crate::format::kurz(b.unten),
                     crate::format::kurz(b.oben)
-                );
+                ), format!(
+                    "Search range {} … {}",
+                    crate::format::kurz(b.unten),
+                    crate::format::kurz(b.oben)
+                ));
                 view! {
                     <span
                         class="suchbereich-marke"
@@ -2903,7 +2955,7 @@ fn Schieber(
                     min="0"
                     max=STUFEN
                     prop:disabled=move || !gueltig.get()
-                    aria-label=format!("{name} stufenlos verstellen")
+                    aria-label=t!(format!("{name} stufenlos verstellen"), format!("Adjust {name} continuously"))
                     prop:value=stellung
                     on:pointerdown=move |_| {
                         tasten.update_value(|n| *n = n.wrapping_add(1));

@@ -111,14 +111,14 @@ pub(crate) fn RechengangBereich(modell: ModellName, gesucht: GroesseName) -> imp
     };
     view! {
         <details class="rechengang" open=move || ist_offen.get() on:toggle=umschalten>
-            <summary>{format!("Rechengang von {gesucht}")}</summary>
+            <summary>{t!(format!("Rechengang von {gesucht}"), format!("Calculation of {gesucht}"))}</summary>
             {move || {
                 let stand = stand?;
                 ist_offen.get().then(|| {
                     let gesucht = gesucht.clone();
                     let modell = modell.clone();
                     view! {
-                        <Transition fallback=|| view! { <p>"Rechne den Rechengang …"</p> }>
+                        <Transition fallback=|| view! { <p>{t!("Rechne den Rechengang …", "Computing the calculation …")}</p> }>
                             {move || {
                                 let gesucht = gesucht.clone();
                                 let modell = modell.clone();
@@ -157,14 +157,14 @@ fn inhalt(g: &RechengangAntwort, modell: &ModellName) -> AnyView {
     };
     view! {
         <p class="gang-legende">
-            "Größen: " <span class="bekannt">"bekannt"</span> ", "
-            <span class="berechnet">"aus einem früheren Schritt"</span>
-            " " <button class="kopieren" on:click=kopieren>"Als Text kopieren"</button>
+            {t!("Größen: ", "Quantities: ")} <span class=t!("bekannt", "known")>"bekannt"</span> ", "
+            <span class="berechnet">{t!("aus einem früheren Schritt", "from an earlier step")}</span>
+            " " <button class="kopieren" on:click=kopieren>{t!("Als Text kopieren", "Copy as text")}</button>
         </p>
         <div class="gang-rahmen"><table class="gang">
             <tbody>{zeilen}</tbody>
         </table></div>
-        {(mehr > 0).then(|| view! { <p class="rest">{format!("… und {mehr} weitere Schritte")}</p> })}
+        {(mehr > 0).then(|| view! { <p class="rest">{t!(format!("… und {mehr} weitere Schritte"), format!("… and {mehr} more steps"))}</p> })}
         <p class="eingesetzt">{eingesetzt(g)}</p>
         {naeherung(g, modell)}
         <pre class="gang-text" hidden>{text}</pre>
@@ -194,11 +194,11 @@ fn formel_ansicht(f: &Formel, v: &Verzeichnis) -> AnyView {
         .map(|s| match s {
             FormelStueck::Text(t) => t.clone().into_any(),
             FormelStueck::Bekannt(g) => {
-                view! { <span class="bekannt" title="bekannt">{groessenname(g, v)}</span> }
+                view! { <span class=t!("bekannt", "known") title=t!("bekannt", "known")>{groessenname(g, v)}</span> }
                     .into_any()
             }
             FormelStueck::Berechnet(g) => view! {
-                <span class="berechnet" title="aus einem früheren Schritt">{groessenname(g, v)}</span>
+                <span class="berechnet" title=t!("aus einem früheren Schritt", "from an earlier step")>{groessenname(g, v)}</span>
             }
             .into_any(),
         })
@@ -272,6 +272,7 @@ fn schritt_zeile(s: &Schritt, v: &Verzeichnis) -> AnyView {
 }
 
 /// Satz zur Gültigkeit einer Formel; keiner, wenn sie allgemein gilt.
+#[expect(clippy::too_many_lines, reason = "jeder Text steht zweisprachig da")]
 fn gilt(g: &Gueltigkeit) -> Option<String> {
     match g {
         Gueltigkeit::Allgemein => None,
@@ -282,9 +283,9 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
             segmente,
             ast_des_orts,
         } => {
-            let um = bezug
-                .as_ref()
-                .map_or_else(String::new, |p| format!(" (Punkt {p})"));
+            let um = bezug.as_ref().map_or_else(String::new, |p| {
+                t!(format!(" (Punkt {p})"), format!(" (point {p})"))
+            });
             let mehr = gilt(&Gueltigkeit::ImFall {
                 faelle: faelle.clone(),
                 segmente: segmente.clone(),
@@ -292,13 +293,28 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
             })
             .filter(|_| !faelle.is_empty() || !segmente.is_empty());
             let ast = if *ast_des_orts && mehr.is_none() {
-                " und nur auf dem Ast dieses Arbeitspunkts"
+                t!(
+                    " und nur auf dem Ast dieses Arbeitspunkts",
+                    " and only on the branch of this working point"
+                )
             } else {
                 ""
             };
             Some(match mehr {
-                Some(m) => format!("gilt nahe dem Bezug{um}, {}", m.trim_start_matches("gilt ")),
-                None => format!("gilt nahe dem Bezug{um}{ast}"),
+                Some(m) => t!(
+                    format!(
+                        "gilt nahe dem Bezug{um}, {}",
+                        m.trim_start_matches(t!("gilt ", "holds "))
+                    ),
+                    format!(
+                        "holds near the reference{um}, {}",
+                        m.trim_start_matches(t!("gilt ", "holds "))
+                    )
+                ),
+                None => t!(
+                    format!("gilt nahe dem Bezug{um}{ast}"),
+                    format!("holds near the reference{um}{ast}")
+                ),
             })
         }
         Gueltigkeit::ImFall {
@@ -308,32 +324,59 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
         } => {
             let teile: Vec<String> = faelle
                 .iter()
-                .map(|w| format!("im Fall {} von {}", w.fall, w.block.name()))
+                .map(|w| {
+                    t!(
+                        format!("im Fall {} von {}", w.fall, w.block.name()),
+                        format!("in case {} of {}", w.fall, w.block.name())
+                    )
+                })
                 .chain(segmente.iter().map(|w| {
-                    format!(
-                        "im Segment {} bis {} von {}",
-                        knapp(w.von),
-                        knapp(w.bis),
-                        w.block.name()
+                    t!(
+                        format!(
+                            "im Segment {} bis {} von {}",
+                            knapp(w.von),
+                            knapp(w.bis),
+                            w.block.name()
+                        ),
+                        format!(
+                            "in the segment {} to {} of {}",
+                            knapp(w.von),
+                            knapp(w.bis),
+                            w.block.name()
+                        )
                     )
                 }))
                 .collect();
             let ast = if *ast_des_orts {
-                " und nur auf dem Ast dieses Arbeitspunkts"
+                t!(
+                    " und nur auf dem Ast dieses Arbeitspunkts",
+                    " and only on the branch of this working point"
+                )
             } else {
                 ""
             };
-            Some(format!("gilt {}{ast}", teile.join(", ")))
+            Some(t!(
+                format!("gilt {}{ast}", teile.join(", ")),
+                format!("holds {}{ast}", teile.join(", "))
+            ))
         }
         Gueltigkeit::FuerDieWahl { wahlen, dazu } => {
             let wahl = wahlen
                 .iter()
-                .map(|w| format!("{} von {}", w.zeile, w.auswahl))
+                .map(|w| {
+                    t!(
+                        format!("{} von {}", w.zeile, w.auswahl),
+                        format!("{} of {}", w.zeile, w.auswahl)
+                    )
+                })
                 .collect::<Vec<_>>()
-                .join(" und ");
-            let satz = format!("gilt für die Wahl {wahl}");
+                .join(t!(" und ", " and "));
+            let satz = t!(
+                format!("gilt für die Wahl {wahl}"),
+                format!("holds for the pick {wahl}")
+            );
             Some(match gilt(dazu) {
-                Some(mehr) => format!("{satz}, {}", mehr.trim_start_matches("gilt ")),
+                Some(mehr) => format!("{satz}, {}", mehr.trim_start_matches(t!("gilt ", "holds "))),
                 None => satz,
             })
         }
@@ -342,11 +385,11 @@ fn gilt(g: &Gueltigkeit) -> Option<String> {
 
 fn mal(anzahl: usize) -> String {
     match anzahl {
-        0 => "nicht".to_owned(),
-        2 => "zweimal".to_owned(),
-        3 => "dreimal".to_owned(),
-        4 => "viermal".to_owned(),
-        n => format!("{n}-mal"),
+        0 => t!("nicht", "not").to_owned(),
+        2 => t!("zweimal", "twice").to_owned(),
+        3 => t!("dreimal", "three times").to_owned(),
+        4 => t!("viermal", "four times").to_owned(),
+        n => t!(format!("{n}-mal"), format!("{n} times")),
     }
 }
 
@@ -354,20 +397,22 @@ fn mal(anzahl: usize) -> String {
 /// weil atw dort zweimal vorkommt“.
 fn numerisch_satz(groesse: &GroesseName, block: &Blockkennung, grund: Grund) -> String {
     let weil = match grund {
-        Grund::Mehrfach { anzahl } => format!("weil {groesse} dort {} vorkommt", mal(anzahl)),
-        Grund::AndererAst => "weil die Umkehrung nur den Hauptwert gibt und der gelöste Wert auf \
-                              einem anderen Ast liegt"
+        Grund::Mehrfach { anzahl } => t!(format!("weil {groesse} dort {} vorkommt", mal(anzahl)), format!("because {groesse} occurs {} there", mal(anzahl))),
+        Grund::AndererAst => t!("weil die Umkehrung nur den Hauptwert gibt und der gelöste Wert auf einem anderen Ast liegt", "because the inversion gives only the principal value and the solved value lies on another branch")
             .to_owned(),
         Grund::ProbeGescheitert => {
-            "weil die umgestellte Formel am Arbeitspunkt nicht den gelösten Wert ergibt".to_owned()
+            t!("weil die umgestellte Formel am Arbeitspunkt nicht den gelösten Wert ergibt", "because the rearranged formula does not give the solved value at the working point").to_owned()
         }
         Grund::Knick => {
-            format!("weil {groesse} dort in min, max oder abs steht, die nicht umgestellt werden")
+            t!(format!("weil {groesse} dort in min, max oder abs steht, die nicht umgestellt werden"), format!("because {groesse} appears there inside min, max or abs, which are not rearranged"))
         }
-        Grund::KeineGleichung => "weil der Block keine Gleichung ist".to_owned(),
-        Grund::Intern => "weil das Umstellen intern scheiterte".to_owned(),
+        Grund::KeineGleichung => t!("weil der Block keine Gleichung ist", "because the block is not an equation").to_owned(),
+        Grund::Intern => t!("weil das Umstellen intern scheiterte", "because rearranging failed internally").to_owned(),
     };
-    format!("numerisch aus Block {}, {weil}", block.name())
+    t!(
+        format!("numerisch aus Block {}, {weil}", block.name()),
+        format!("numerically from block {}, {weil}", block.name())
+    )
 }
 
 fn gemeinsam_satz(s: &Schritt) -> String {
@@ -378,7 +423,10 @@ fn gemeinsam_satz(s: &Schritt) -> String {
         .iter()
         .map(|p| p.block.name().to_string())
         .collect::<Vec<_>>();
-    format!("gemeinsam numerisch aus den Blöcken {}", bloecke.join(", "))
+    t!(
+        format!("gemeinsam numerisch aus den Blöcken {}", bloecke.join(", ")),
+        format!("jointly numerically from the blocks {}", bloecke.join(", "))
+    )
 }
 
 /// Satz eines Schritts als eine Zeile Text.
@@ -426,7 +474,7 @@ fn eingesetzt_text(g: &RechengangAntwort) -> String {
             gueltigkeit,
         } => {
             let ast = gilt(gueltigkeit).map_or_else(String::new, |t| format!(" ({t})"));
-            format!("Eingesetzt: {ziel} = {formel}{ast}")
+            t!(format!("Eingesetzt: {ziel} = {formel}{ast}"), format!("Substituted: {ziel} = {formel}{ast}"))
         }
         Eingesetzt::NichtGeschlossen { schritt } => {
             let namen = match schritt {
@@ -439,16 +487,18 @@ fn eingesetzt_text(g: &RechengangAntwort) -> String {
                     .collect::<Vec<_>>()
                     .join(", "),
             };
-            format!(
-                "Keine eingesetzte Formel: Der Weg ist nicht geschlossen, {namen} wird numerisch \
-                 gelöst."
-            )
+            t!(format!(
+                "Keine eingesetzte Formel: Der Weg ist nicht geschlossen, {namen} wird numerisch gelöst."
+            ), format!(
+                "No substituted formula: the path is not closed, {namen} is solved numerically."
+            ))
         }
-        Eingesetzt::ZuGross { knoten, grenze } => format!(
+        Eingesetzt::ZuGross { knoten, grenze } => t!(format!(
             "Keine eingesetzte Formel: Sie wäre zu groß ({knoten} Knoten, Grenze {grenze})."
-        ),
-        Eingesetzt::ProbeGescheitert => "Keine eingesetzte Formel: Sie ergibt am Arbeitspunkt \
-                                         nicht den gelösten Wert (Rundung über viele Schritte)."
+        ), format!(
+            "No substituted formula: it would be too large ({knoten} nodes, limit {grenze})."
+        )),
+        Eingesetzt::ProbeGescheitert => t!("Keine eingesetzte Formel: Sie ergibt am Arbeitspunkt nicht den gelösten Wert (Rundung über viele Schritte).", "No substituted formula: it does not give the solved value at the working point (rounding over many steps).")
             .to_owned(),
     }
 }
@@ -459,7 +509,7 @@ fn eingesetzt(g: &RechengangAntwort) -> AnyView {
             formel,
             gueltigkeit,
         } => view! {
-            "Eingesetzt: " <span class="name">{groessenname(&g.ziel, &g.verzeichnis)}</span>
+            {t!("Eingesetzt: ", "Substituted: ")} <span class="name">{groessenname(&g.ziel, &g.verzeichnis)}</span>
             " = " {formel_ansicht(formel, &g.verzeichnis)}
             {gilt(gueltigkeit).map(|t| view! { <span class="ast">{t}</span> })}
         }
@@ -529,7 +579,10 @@ fn naeherung_text(g: &RechengangAntwort) -> String {
     };
     let weitere = n.terme.gesamt().saturating_sub(gezeigt.len());
     if weitere > 0 {
-        let _ = write!(zeile, " … und {weitere} weitere");
+        let _ = t!(
+            write!(zeile, " … und {weitere} weitere"),
+            write!(zeile, " … and {weitere} more")
+        );
     }
     zeile
 }
@@ -544,11 +597,11 @@ fn naeherung(g: &RechengangAntwort, modell: &ModellName) -> impl IntoView + use<
     view! {
         <p class="naeherung"><code>{naeherung_text(g)}</code></p>
         <p class="rest">
-            "Die Näherung gilt nur nahe am Arbeitspunkt."
+            {t!("Die Näherung gilt nur nahe am Arbeitspunkt.", "The approximation holds only near the working point.")}
             {staerkste.map(|w| {
-                let text = format!("Verlauf über {}", w.ueber);
+                let text = t!(format!("Verlauf über {}", w.ueber), format!("plot over {}", w.ueber));
                 let ziel = move || adresse_mit(&modell, &abfrage.get(), Some(&w));
-                view! { " Wie weit sie trägt, zeigt der " <a href=ziel>{text}</a> "." }
+                view! { {t!(" Wie weit sie trägt, zeigt der ", " How far it reaches is shown by the ")} <a href=ziel>{text}</a> "." }
             })}
         </p>
     }
@@ -564,7 +617,10 @@ fn als_text(g: &RechengangAntwort) -> String {
         .collect();
     let mehr = g.schritte.gesamt() - g.schritte.eintraege().len();
     if mehr > 0 {
-        zeilen.push(format!("… und {mehr} weitere Schritte"));
+        zeilen.push(t!(
+            format!("… und {mehr} weitere Schritte"),
+            format!("… and {mehr} more steps")
+        ));
     }
     zeilen.push(eingesetzt_text(g));
     zeilen.push(naeherung_text(g));

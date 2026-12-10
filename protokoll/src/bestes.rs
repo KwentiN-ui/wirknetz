@@ -63,8 +63,8 @@ impl Zielrichtung {
 impl fmt::Display for Zielrichtung {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Kleinstes => "kleinstes",
-            Self::Groesstes => "größtes",
+            Self::Kleinstes => t!("kleinstes", "smallest"),
+            Self::Groesstes => t!("größtes", "largest"),
         })
     }
 }
@@ -305,7 +305,9 @@ pub enum Guete {
 impl fmt::Display for Guete {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BestesVonStarts { starts, .. } => write!(f, "bestes von {starts} Starts"),
+            Self::BestesVonStarts { starts, .. } => {
+                schreibe!(f, "bestes von {starts} Starts", "best of {starts} starts")
+            }
         }
     }
 }
@@ -603,29 +605,38 @@ impl BestesFehler {
     /// Satz der Fehler eines Lastfalls.
     fn lastfall_satz(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LastfallBelegtFreie { lastfall, groesse } => write!(
+            Self::LastfallBelegtFreie { lastfall, groesse } => schreibe!(
                 f,
                 "Lastfall {lastfall} belegt die optimierte Größe {groesse}; ein Lastfall ändert \
-                 nur bekannte, nicht optimierte Größen."
+                 nur bekannte, nicht optimierte Größen.",
+                "Load case {lastfall} sets the optimised quantity {groesse}; a load case only \
+                 changes known, non-optimised quantities."
             ),
-            Self::LastfallBelegtUnbekannte { lastfall, groesse } => write!(
+            Self::LastfallBelegtUnbekannte { lastfall, groesse } => schreibe!(
                 f,
-                "Lastfall {lastfall} belegt {groesse}, das in der Frage nicht bekannt ist."
+                "Lastfall {lastfall} belegt {groesse}, das in der Frage nicht bekannt ist.",
+                "Load case {lastfall} sets {groesse}, which is not known in the question."
             ),
             Self::LastfallUnlesbar {
                 lastfall,
                 groesse,
                 eingabe,
-            } => write!(
+            } => schreibe!(
                 f,
-                "Lastfall {lastfall}: „{eingabe}“ ist keine Zahl für {groesse}."
+                "Lastfall {lastfall}: „{eingabe}“ ist keine Zahl für {groesse}.",
+                "Load case {lastfall}: “{eingabe}” is not a number for {groesse}."
             ),
             Self::LastfallDoppelt { lastfall } => {
-                write!(f, "Zwei Lastfälle heißen {lastfall}.")
+                schreibe!(
+                    f,
+                    "Zwei Lastfälle heißen {lastfall}.",
+                    "Two load cases are called {lastfall}."
+                )
             }
-            Self::LastfallNichtLoesbar { lastfall, fehler } => write!(
+            Self::LastfallNichtLoesbar { lastfall, fehler } => schreibe!(
                 f,
-                "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}"
+                "Der Arbeitspunkt ist im Lastfall {lastfall} nicht lösbar: {fehler}",
+                "The working point cannot be solved in load case {lastfall}: {fehler}"
             ),
             _ => Ok(()),
         }
@@ -633,66 +644,96 @@ impl BestesFehler {
 }
 
 impl fmt::Display for BestesFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "ein Satz je Fehlerart in beiden Sprachen"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Frage(e) => write!(f, "{e}"),
-            Self::KeineFreieGroesse => f.write_str(
+            Self::KeineFreieGroesse => f.write_str(t!(
                 "Keine optimierte Größe: Setze den Haken „optimieren“ an einer bekannten Größe.",
-            ),
+                "No optimised quantity: tick “optimise” on a known quantity."
+            )),
             Self::ZielNichtGesucht { ziel } => {
-                write!(f, "Das Ziel {ziel} ist keine gesuchte Größe der Frage.")
-            }
-            Self::FreieNichtBekannt { groesse } => {
-                write!(
+                schreibe!(
                     f,
-                    "{groesse} soll optimiert werden, ist aber keine bekannte Größe der Frage."
+                    "Das Ziel {ziel} ist keine gesuchte Größe der Frage.",
+                    "The goal {ziel} is not a sought quantity of the question."
                 )
             }
-            Self::FreieOhneBereich { groesse } => write!(
+            Self::FreieNichtBekannt { groesse } => {
+                schreibe!(
+                    f,
+                    "{groesse} soll optimiert werden, ist aber keine bekannte Größe der Frage.",
+                    "{groesse} is to be optimised but is not a known quantity of the question."
+                )
+            }
+            Self::FreieOhneBereich { groesse } => schreibe!(
                 f,
                 "Suchbereich für {groesse} angeben: Das Modell nennt keinen Bereich, und die \
-                 Suche muss wissen, wie weit sie gehen darf."
+                 Suche muss wissen, wie weit sie gehen darf.",
+                "Give a search range for {groesse}: the model names no range, and the \
+                 search must know how far it may go."
             ),
             Self::SuchbereichUngueltig {
                 groesse,
                 suchbereich,
-            } => write!(
+            } => schreibe!(
                 f,
                 "Der Suchbereich von {groesse} ({} bis {}) ist keiner: „von“ muss kleiner als \
                  „bis“ sein.",
-                suchbereich.unten, suchbereich.oben
+                "The search range of {groesse} ({} to {}) is empty: “from” must be less than \
+                 “to”.",
+                suchbereich.unten,
+                suchbereich.oben
             ),
             Self::SuchbereichNichtPositiv {
                 groesse,
                 suchbereich,
-            } => write!(
+            } => schreibe!(
                 f,
                 "Der Suchbereich von {groesse} ({} bis {}) reicht bis null oder darunter; \
                  {groesse} ist positiv, „von“ muss größer als null sein.",
-                suchbereich.unten, suchbereich.oben
+                "The search range of {groesse} ({} to {}) reaches zero or below; \
+                 {groesse} is positive, “from” must be greater than zero.",
+                suchbereich.unten,
+                suchbereich.oben
             ),
             Self::SuchbereichAusserhalbModell {
                 groesse,
                 suchbereich,
                 modell,
-            } => write!(
+            } => schreibe!(
                 f,
                 "Der Suchbereich von {groesse} ({} bis {}) liegt außerhalb des Bereichs im \
                  Modell ({} bis {}); dort gilt das Modell nicht.",
-                suchbereich.unten, suchbereich.oben, modell.unten, modell.oben
+                "The search range of {groesse} ({} to {}) lies outside the range in the \
+                 model ({} to {}); the model does not hold there.",
+                suchbereich.unten,
+                suchbereich.oben,
+                modell.unten,
+                modell.oben
             ),
             Self::SuchbereichDoppelt { groesse } => {
-                write!(f, "{groesse} ist mit verschiedenen Suchbereichen genannt.")
+                schreibe!(
+                    f,
+                    "{groesse} ist mit verschiedenen Suchbereichen genannt.",
+                    "{groesse} is given with different search ranges."
+                )
             }
-            Self::FreieDiskret { groesse } => write!(
+            Self::FreieDiskret { groesse } => schreibe!(
                 f,
-                "{groesse} ist diskret; diskrete Größen sucht die Optimierung noch nicht."
+                "{groesse} ist diskret; diskrete Größen sucht die Optimierung noch nicht.",
+                "{groesse} is discrete; the optimisation does not search discrete quantities yet."
             ),
             Self::ZielOhneFreie { ziel } => {
-                write!(
+                schreibe!(
                     f,
                     "Das Ziel {ziel} hängt von keiner optimierten Größe ab; optimiere eine \
-                     Größe, die auf {ziel} wirkt."
+                     Größe, die auf {ziel} wirkt.",
+                    "The goal {ziel} depends on no optimised quantity; optimise a \
+                     quantity that acts on {ziel}."
                 )
             }
             Self::UnterStaerke { bloecke } => {
@@ -701,17 +742,24 @@ impl fmt::Display for BestesFehler {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
-                write!(
+                schreibe!(
                     f,
                     "Auf dem Weg zum Ziel oder zu einem Nachweis liegen Blöcke unterhalb von \
-                     Stärke: {namen}. Die Suche braucht dort Formeln."
+                     Stärke: {namen}. Die Suche braucht dort Formeln.",
+                    "On the way to the goal or to a check lie blocks below a \
+                     scaling: {namen}. The search needs formulas there."
                 )
             }
-            Self::Arbeitspunkt(e) => write!(f, "Der Arbeitspunkt ist nicht lösbar: {e}"),
+            Self::Arbeitspunkt(e) => schreibe!(
+                f,
+                "Der Arbeitspunkt ist nicht lösbar: {e}",
+                "The working point cannot be solved: {e}"
+            ),
             Self::NachweisAmArbeitspunkt { text } => {
-                write!(
+                schreibe!(
                     f,
-                    "Ein Nachweis ist am Arbeitspunkt nicht auswertbar: {text}"
+                    "Ein Nachweis ist am Arbeitspunkt nicht auswertbar: {text}",
+                    "A check cannot be evaluated at the working point: {text}"
                 )
             }
             Self::LastfallBelegtFreie { .. }
@@ -719,11 +767,16 @@ impl fmt::Display for BestesFehler {
             | Self::LastfallUnlesbar { .. }
             | Self::LastfallDoppelt { .. }
             | Self::LastfallNichtLoesbar { .. } => self.lastfall_satz(f),
-            Self::KeinStartLoesbar { starts, erster } => write!(
+            Self::KeinStartLoesbar { starts, erster } => schreibe!(
                 f,
-                "Keiner der {starts} Starts ist lösbar; der erste: {erster}"
+                "Keiner der {starts} Starts ist lösbar; der erste: {erster}",
+                "None of the {starts} starts can be solved; the first: {erster}"
             ),
-            Self::Intern { text } => write!(f, "Innerer Fehler bei der Suche: {text}"),
+            Self::Intern { text } => schreibe!(
+                f,
+                "Innerer Fehler bei der Suche: {text}",
+                "Internal error in the search: {text}"
+            ),
         }
     }
 }

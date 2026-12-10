@@ -232,7 +232,7 @@ impl Bearbeiten {
         };
         if self.werkstand.entwurf.with_untracked(Option::is_some) {
             self.melde(
-                "Der Code hat ungespeicherte Fehler: erst dort beheben oder den Entwurf verwerfen, dann im Bild weiterbauen.",
+                t!("Der Code hat ungespeicherte Fehler: erst dort beheben oder den Entwurf verwerfen, dann im Bild weiterbauen.", "The code has unsaved errors: fix them there or discard the draft first, then keep building in the picture."),
                 true,
             );
             return;
@@ -272,13 +272,27 @@ impl Bearbeiten {
                     let _ = self.zeige.try_set(zeige);
                     self.melde_mit(grund, true, vorschlaege);
                 }
-                Ok(Ok(Befehlsergebnis::Unveraendert)) => self.melde("Nichts zu ändern.", false),
+                Ok(Ok(Befehlsergebnis::Unveraendert)) => {
+                    self.melde(t!("Nichts zu ändern.", "Nothing to change."), false);
+                }
                 Ok(Ok(Befehlsergebnis::Veraltet { stand })) => {
                     self.werkstand.gesehen(stand);
-                    self.melde("Das Bild war nicht mehr aktuell; bitte noch einmal.", true);
+                    self.melde(
+                        t!(
+                            "Das Bild war nicht mehr aktuell; bitte noch einmal.",
+                            "The picture was out of date; please try again."
+                        ),
+                        true,
+                    );
                 }
                 Ok(Ok(Befehlsergebnis::NurLesen)) => {
-                    self.melde("Der Server läuft nur lesend: nichts gespeichert.", true);
+                    self.melde(
+                        t!(
+                            "Der Server läuft nur lesend: nichts gespeichert.",
+                            "The server is read-only: nothing saved."
+                        ),
+                        true,
+                    );
                 }
                 Ok(Ok(Befehlsergebnis::Gespeichert { .. })) => {}
                 Ok(Err(f)) => self.melde(f.to_string(), true),
@@ -328,7 +342,11 @@ impl Bearbeiten {
         let Some(letzte) = self.zurueck.try_update(Vec::pop).flatten() else {
             return;
         };
-        self.zuruecksetzen(letzte, Richtung::Zurueck, "Rückgängig gemacht");
+        self.zuruecksetzen(
+            letzte,
+            Richtung::Zurueck,
+            t!("Rückgängig gemacht", "Undone"),
+        );
     }
 
     /// Wiederholt den zuletzt rückgängig gemachten Befehl.
@@ -336,7 +354,7 @@ impl Bearbeiten {
         let Some(letzte) = self.vor.try_update(Vec::pop).flatten() else {
             return;
         };
-        self.zuruecksetzen(letzte, Richtung::Vor, "Wiederholt");
+        self.zuruecksetzen(letzte, Richtung::Vor, t!("Wiederholt", "Redone"));
     }
 
     fn zuruecksetzen(self, aenderungen: Vec<Aenderung>, richtung: Richtung, text: &str) {
@@ -364,7 +382,7 @@ impl Bearbeiten {
     ) {
         if self.werkstand.entwurf.with_untracked(Option::is_some) {
             self.melde(
-                "Der Code hat ungespeicherte Fehler: erst dort beheben oder den Entwurf verwerfen, dann im Bild weiterbauen.",
+                t!("Der Code hat ungespeicherte Fehler: erst dort beheben oder den Entwurf verwerfen, dann im Bild weiterbauen.", "The code has unsaved errors: fix them there or discard the draft first, then keep building in the picture."),
                 true,
             );
             return;
@@ -431,13 +449,13 @@ impl Bearbeiten {
                         self.sende(datei, ebene, befehl, richtung, erledigt, 1);
                     } else {
                         self.melde(
-                            "Die Datei ändert sich gerade von außen; bitte gleich noch einmal.",
+                            t!("Die Datei ändert sich gerade von außen; bitte gleich noch einmal.", "The file is being changed from outside; please try again in a moment."),
                             true,
                         );
                     }
                 }
                 Ok(Ok(Befehlsergebnis::Unveraendert)) => {
-                    self.melde("Nichts zu ändern.", false);
+                    self.melde(t!("Nichts zu ändern.", "Nothing to change."), false);
                 }
                 Ok(Ok(Befehlsergebnis::Abgelehnt {
                     grund,
@@ -449,7 +467,13 @@ impl Bearbeiten {
                     self.melde_mit(grund, true, vorschlaege);
                 }
                 Ok(Ok(Befehlsergebnis::NurLesen)) => {
-                    self.melde("Der Server läuft nur lesend: nichts gespeichert.", true);
+                    self.melde(
+                        t!(
+                            "Der Server läuft nur lesend: nichts gespeichert.",
+                            "The server is read-only: nothing saved."
+                        ),
+                        true,
+                    );
                 }
                 Ok(Ok(Befehlsergebnis::Vorschau { .. })) => {}
                 Ok(Err(f)) => self.melde(f.to_string(), true),
@@ -494,12 +518,17 @@ pub(crate) fn in_eingabe(ev: &web_sys::KeyboardEvent) -> bool {
 }
 
 /// Die Arten zur Wahl im Formular.
-pub(crate) const ARTEN: [(Art, &str); 4] = [
-    (Art::Folgt, "folgt aus dem Modell"),
-    (Art::Waehlbar, "wählbar"),
-    (Art::Abzudecken, "abzudecken"),
-    (Art::Unsicher, "unsicher"),
-];
+pub(crate) fn arten() -> [(Art, &'static str); 4] {
+    [
+        (
+            Art::Folgt,
+            t!("folgt aus dem Modell", "follows from the model"),
+        ),
+        (Art::Waehlbar, t!("wählbar", "design")),
+        (Art::Abzudecken, t!("abzudecken", "demand")),
+        (Art::Unsicher, t!("unsicher", "uncertain")),
+    ]
+}
 
 /// Wert einer Art im Formular.
 pub(crate) fn art_wert(a: Art) -> &'static str {
@@ -580,29 +609,29 @@ pub(crate) fn NeueGroesse(
             on:pointerdown=|ev| ev.stop_propagation()
             on:dblclick=|ev| ev.stop_propagation()
         >
-            <strong>"Neue Größe"</strong>
-            <label>"Beschreibung"
+            <strong>{t!("Neue Größe", "New quantity")}</strong>
+            <label>{t!("Beschreibung", "Description")}
                 <input type="text" node_ref=erstes data-neu="beschreibung" placeholder="etwa Leistung der Pumpe"
                     prop:value=move || beschreibung.get() on:input=move |ev| beschreibung.set(feldwert(&ev))/>
             </label>
             <div class="zeile">
-                <label>"Zeichen"
+                <label>{t!("Zeichen", "Symbol")}
                     <input type="text" data-neu="name" placeholder="x" size="6"
                         prop:value=move || name.get() on:input=move |ev| name.set(feldwert(&ev))/>
                 </label>
-                <label>"Einheit"
+                <label>{t!("Einheit", "Unit")}
                     <input type="text" data-neu="einheit" placeholder="1" size="6"
                         prop:value=move || einheit.get() on:input=move |ev| einheit.set(feldwert(&ev))/>
                 </label>
             </div>
-            <label>"Art"
+            <label>{t!("Art", "Kind")}
                 <select data-neu="art" on:change=move |ev| art.set(art_aus(&feldwert(&ev)))>
-                    {ARTEN.iter().map(|(a, t)| view! { <option value=art_wert(*a) selected=*a == Art::Folgt>{*t}</option> }).collect_view()}
+                    {arten().into_iter().map(|(a, t)| view! { <option value=art_wert(a) selected=a == Art::Folgt>{t}</option> }).collect_view()}
                 </select>
             </label>
             <div class="knoepfe">
-                <button type="submit" data-neu="anlegen">"Anlegen"</button>
-                <button type="button" on:click=move |_| schliessen.run(())>"Abbrechen"</button>
+                <button type="submit" data-neu="anlegen">{t!("Anlegen", "Create")}</button>
+                <button type="button" on:click=move |_| schliessen.run(())>{t!("Abbrechen", "Cancel")}</button>
             </div>
         </form>
     }
@@ -667,9 +696,9 @@ pub(crate) fn TeilWahl(
             on:pointerdown=|ev| ev.stop_propagation()
             on:dblclick=|ev| ev.stop_propagation()
         >
-            <strong>"Neues Teil"</strong>
+            <strong>{t!("Neues Teil", "New part")}</strong>
             {if leer {
-                view! { <p class="rest">"Kein Baustein zum Einsetzen. Einen Baustein schreibt man im Code (baustein Name … ende) oder holt ihn mit nutze aus einer Bibliothek."</p> }.into_any()
+                view! { <p class="rest">{t!("Kein Baustein zum Einsetzen. Einen Baustein schreibt man im Code (baustein Name … ende) oder holt ihn mit nutze aus einer Bibliothek.", "No component to insert. A component is written in code (component Name … end) or brought in from a library with use.")}</p> }.into_any()
             } else {
                 view! {
                     <input type="text" node_ref=erstes data-neu="baustein-suche" placeholder="Baustein suchen"
@@ -678,11 +707,11 @@ pub(crate) fn TeilWahl(
                         {move || treffer().into_iter().map(|w| {
                             let name = w.name.to_string();
                             let anschluesse = if w.anschluesse.is_empty() {
-                                "keine Anschlüsse".to_owned()
+                                t!("keine Anschlüsse", "no ports").to_owned()
                             } else {
                                 w.anschluesse.join(", ")
                             };
-                            let aus = w.aus.as_ref().map(|d| format!(" · aus {d}"));
+                            let aus = w.aus.as_ref().map(|d| t!(format!(" · aus {d}"), format!(" · from {d}")));
                             let klick = {
                                 let name = name.clone();
                                 move |_| nimm(name.clone())
@@ -697,14 +726,14 @@ pub(crate) fn TeilWahl(
                             }
                         }).collect_view()}
                     </ul>
-                    <label class="gleichnamig" title="Jeden Anschluss gleich der Größe gleichen Namens auf dieser Ebene setzen (Übergabe).">
+                    <label class="gleichnamig" title=t!("Jeden Anschluss gleich der Größe gleichen Namens auf dieser Ebene setzen (Übergabe).", "Set every port equal to the quantity of the same name on this level (hand-over).")>
                         <input type="checkbox" data-neu="gleichnamige" prop:checked=move || gleichnamige.get() on:change=move |ev| gleichnamige.set(event_target_checked(&ev))/>
-                        " Anschlüsse mit gleichnamigen Größen verbinden"
+                        {t!(" Anschlüsse mit gleichnamigen Größen verbinden", " Connect ports with quantities of the same name")}
                     </label>
                 }.into_any()
             }}
             <div class="knoepfe">
-                <button type="button" on:click=move |_| schliessen.run(())>"Abbrechen"</button>
+                <button type="button" on:click=move |_| schliessen.run(())>{t!("Abbrechen", "Cancel")}</button>
             </div>
         </form>
     }

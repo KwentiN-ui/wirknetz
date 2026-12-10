@@ -358,6 +358,7 @@ dependencies = [
  "protokoll",
  "self_cell",
  "wirknetz-kern",
+ "wirknetz-sprache",
 ]
 
 [[package]]
@@ -1306,6 +1307,7 @@ name = "oberflaeche"
 version = "0.1.0"
 dependencies = [
  "dienst",
+ "http",
  "leptos",
  "leptos_axum",
  "leptos_meta",
@@ -1316,6 +1318,7 @@ dependencies = [
  "tokio",
  "web-sys",
  "wirknetz-einheit",
+ "wirknetz-sprache",
 ]
 
 [[package]]
@@ -1475,6 +1478,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "wirknetz-sprache",
 ]
 
 [[package]]
@@ -2517,6 +2521,10 @@ version = "0.1.0"
 dependencies = [
  "wirknetz-einheit",
 ]
+
+[[package]]
+name = "wirknetz-sprache"
+version = "0.1.0"
 
 [[package]]
 name = "wit-bindgen"

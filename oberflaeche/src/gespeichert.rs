@@ -264,7 +264,10 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                     abfrage: paare,
                     ersetzen,
                 },
-                &format!("Frage „{name_neu}“ gespeichert."),
+                &t!(
+                    format!("Frage „{name_neu}“ gespeichert."),
+                    format!("Question “{name_neu}” saved.")
+                ),
             );
             // Die Adresse nennt die gespeicherte Frage gleich; scheitert das Speichern,
             // findet sie sie nicht und zeigt wieder „Frage speichern“.
@@ -392,10 +395,10 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                     {n.text.clone()}
                     {(!n.fehler).then(|| view! {
                         <button type="button" class="rueckgaengig" data-gespeichert-knopf="rueckgaengig"
-                            title="Die letzte Änderung an der Datei zurücknehmen"
-                            on:click=move |_| b.rueckgaengig()>"rückgängig"</button>
+                            title=t!("Die letzte Änderung an der Datei zurücknehmen", "Undo the last change to the file")
+                            on:click=move |_| b.rueckgaengig()>{t!("rückgängig", "undo")}</button>
                     })}
-                    <button type="button" title="schließen" on:click=move |_| b.nachricht.set(None)>"×"</button>
+                    <button type="button" title=t!("schließen", "close") on:click=move |_| b.nachricht.set(None)>"×"</button>
                 </p>
             }
         })
@@ -409,14 +412,14 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                 view! {
                     <div class="gespeichert-offen" data-gespeichert=f.name.clone() class:nicht-stellbar=!f.stellbar>
                         <span class="gespeichert-titel">
-                            <span class="art">"Gespeicherte Frage "</span>
+                            <span class="art">{t!("Gespeicherte Frage ", "Saved question ")}</span>
                             <strong>{f.name.clone()}</strong>
                             {f.beschreibung.clone().map(|b| view! { <span class="rest">{format!(": {b}")}</span> })}
                         </span>
                         <Show when=move || geaendert.get()>
-                            <span class="geaendert" data-gespeichert-geaendert title="Die Frage weicht von der gespeicherten ab">"geändert"</span>
-                            <button type="button" data-gespeichert-knopf="speichern" on:click=ueberschreiben.clone()>"speichern"</button>
-                            <button type="button" data-gespeichert-knopf="zurueck" on:click=zurueck.clone()>"zurück zur gespeicherten"</button>
+                            <span class="geaendert" data-gespeichert-geaendert title=t!("Die Frage weicht von der gespeicherten ab", "The question differs from the saved one")>{t!("geändert", "changed")}</span>
+                            <button type="button" data-gespeichert-knopf=t!("speichern", "save") on:click=ueberschreiben.clone()>{t!("speichern", "save")}</button>
+                            <button type="button" data-gespeichert-knopf="zurueck" on:click=zurueck.clone()>{t!("zurück zur gespeicherten", "back to the saved one")}</button>
                         </Show>
                         {(!f.stellbar).then(|| view! { <Hindernisse frage=f.clone() datei=datei nachladen=nachladen/> })}
                     </div>
@@ -433,14 +436,14 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                                     // Ein freier Name als Vorschlag, damit „speichern“ gleich geht.
                                     if name.get_untracked().trim().is_empty() {
                                         let vergeben = |n: &str| fragen.with_untracked(|l| l.iter().any(|f| f.name == n));
-                                        let frei = std::iter::once("Frage".to_owned())
-                                            .chain((2..1000).map(|i| format!("Frage{i}")))
+                                        let frei = std::iter::once(t!("Frage", "Question").to_owned())
+                                            .chain((2..1000).map(|i| t!(format!("Frage{i}"), format!("Question{i}"))))
                                             .find(|n| !vergeben(n))
                                             .unwrap_or_default();
                                         name.set(frei);
                                     }
                                     formular.set(true);
-                                }>"Frage speichern"</button>
+                                }>{t!("Frage speichern", "Save question")}</button>
                         }
                     >
                         <form class="frage-speichern-form" on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen.run(false); }>
@@ -450,17 +453,17 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                             <input type="text" data-frage-beschreibung placeholder="Beschreibung (was sie fragt)"
                                 prop:value=move || beschreibung.get()
                                 on:input=move |ev| beschreibung.set(event_target_value(&ev))/>
-                            <button type="submit" data-gespeichert-knopf="anlegen">"speichern"</button>
+                            <button type="submit" data-gespeichert-knopf="anlegen">{t!("speichern", "save")}</button>
                             <Show when=move || name.with(|n| n.trim().contains(char::is_whitespace))>
-                                <span class="rueckfrage" data-frage-name-hinweis>{move || format!("Fragen heißen mit einem Wort: „{}“", name.get().trim().replace(char::is_whitespace, "_"))}</span>
+                                <span class="rueckfrage" data-frage-name-hinweis>{move || t!(format!("Fragen heißen mit einem Wort: „{}“", name.get().trim().replace(char::is_whitespace, "_")), format!("Questions are named with one word: “{}”", name.get().trim().replace(char::is_whitespace, "_")))}</span>
                             </Show>
                             <Show when=move || name.with(|n| n.trim().is_empty())>
-                                <span class="rueckfrage" data-frage-name-hinweis>"Die Frage braucht einen Namen."</span>
+                                <span class="rueckfrage" data-frage-name-hinweis>{t!("Die Frage braucht einen Namen.", "The question needs a name.")}</span>
                             </Show>
-                            <button type="button" on:click=move |_| formular.set(false)>"abbrechen"</button>
+                            <button type="button" on:click=move |_| formular.set(false)>{t!("abbrechen", "cancel")}</button>
                             <Show when=move || rueckfrage.get()>
-                                <span class="rueckfrage">{move || format!("„{}“ gibt es schon. ", name.get().trim())}</span>
-                                <button type="button" data-gespeichert-knopf="ueberschreiben" on:click=move |_| anlegen.run(true)>"überschreiben"</button>
+                                <span class="rueckfrage">{move || t!(format!("„{}“ gibt es schon. ", name.get().trim()), format!("“{}” already exists. ", name.get().trim()))}</span>
+                                <button type="button" data-gespeichert-knopf="ueberschreiben" on:click=move |_| anlegen.run(true)>{t!("überschreiben", "overwrite")}</button>
                             </Show>
                         </form>
                     </Show>
@@ -470,7 +473,7 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                 let einstieg = einstieg.clone();
                 view! {
                     <div class="frage-einstieg" data-frage-einstieg>
-                        <p class="einstieg-titel">"Was kann ich dieses Modell fragen?"</p>
+                        <p class="einstieg-titel">{t!("Was kann ich dieses Modell fragen?", "What can I ask this model?")}</p>
                         <ul>
                             {fragen.get().into_iter().map(|f| {
                                 let einstieg = einstieg.clone();
@@ -481,12 +484,12 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                                             {f.name.clone()}
                                         </button>
                                         {f.beschreibung.clone().map(|b| view! { <span class="rest">{format!(" {b}")}</span> })}
-                                        {(!f.stellbar).then(|| view! { <span class="marke" title="nicht stellbar">" ⚠ nicht stellbar"</span> })}
+                                        {(!f.stellbar).then(|| view! { <span class="marke" title=t!("nicht stellbar", "cannot be asked")>{t!(" ⚠ nicht stellbar", " ⚠ cannot be asked")}</span> })}
                                     </li>
                                 }
                             }).collect_view()}
                         </ul>
-                        <p class="rest">"… oder unten eine eigene Frage stellen."</p>
+                        <p class="rest">{t!("… oder unten eine eigene Frage stellen.", "… or ask your own question below.")}</p>
                     </div>
                 }
             })}
@@ -497,13 +500,13 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                 Some(match e.luecke {
                     Some(luecke) => {
                         let satz = match luecke {
-                            protokoll::Einstiegsluecke::KeinPunkt => "Für Vorschläge fehlt ein Punkt: Werte, an denen das Modell gerechnet wird.",
-                            protokoll::Einstiegsluecke::KeinPunktKeinNachweis => "Für Vorschläge fehlt ein Punkt (Werte, an denen das Modell gerechnet wird); Nachweise hat es auch noch keine.",
+                            protokoll::Einstiegsluecke::KeinPunkt => t!("Für Vorschläge fehlt ein Punkt: Werte, an denen das Modell gerechnet wird.", "Suggestions need a point: values at which the model is computed."),
+                            protokoll::Einstiegsluecke::KeinPunktKeinNachweis => t!("Für Vorschläge fehlt ein Punkt (Werte, an denen das Modell gerechnet wird); Nachweise hat es auch noch keine.", "Suggestions need a point (values at which the model is computed); it has no checks yet either."),
                         };
                         view! {
                             <div class="frage-einstieg" data-frage-einstieg="luecke">
                                 <p class="rest">{satz}" "
-                                    <button type="button" data-einstieg-knopf="punkte" on:click=zu_den_punkten>"zu den Punkten"</button>
+                                    <button type="button" data-einstieg-knopf="punkte" on:click=zu_den_punkten>{t!("zu den Punkten", "to the points")}</button>
                                 </p>
                             </div>
                         }.into_any()
@@ -511,14 +514,14 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                     None if e.vorschlaege.is_empty() => ().into_any(),
                     None => view! {
                         <div class="frage-einstieg" data-frage-einstieg="vorschlaege">
-                            <p class="einstieg-titel">"Was kann ich dieses Modell fragen?"</p>
+                            <p class="einstieg-titel">{t!("Was kann ich dieses Modell fragen?", "What can I ask this model?")}</p>
                             <ul>
                                 {e.vorschlaege.into_iter().map(|v| {
                                     let oeffnen = oeffnen.clone();
                                     let v2 = v.clone();
                                     view! {
                                         <li>
-                                            <button type="button" data-frage-vorschlag=v.titel.clone() title="Stellt diese Frage; gespeichert wird nichts" on:click=move |_| oeffnen(v2.clone())>
+                                            <button type="button" data-frage-vorschlag=v.titel.clone() title=t!("Stellt diese Frage; gespeichert wird nichts", "Asks this question; nothing is saved") on:click=move |_| oeffnen(v2.clone())>
                                                 {v.titel.clone()}
                                             </button>
                                             <span class="rest">{format!(" {}", v.erklaerung)}</span>
@@ -526,7 +529,7 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                                     }
                                 }).collect_view()}
                             </ul>
-                            <p class="rest">"… oder unten eine eigene Frage stellen."</p>
+                            <p class="rest">{t!("… oder unten eine eigene Frage stellen.", "… or ask your own question below.")}</p>
                         </div>
                     }.into_any(),
                 })
@@ -582,16 +585,16 @@ fn Hindernisse(
     };
     view! {
         <div class="frage-hindernisse" data-frage-hindernisse>
-            <p>"Diese Frage lässt sich so nicht stellen; das Modell bleibt benutzbar:"</p>
+            <p>{t!("Diese Frage lässt sich so nicht stellen; das Modell bleibt benutzbar:", "This question cannot be asked like this; the model stays usable:")}</p>
             <ul>
                 {frage.hindernisse.into_iter().map(|h| view! {
                     <li>
-                        {format!("Zeile {}: {}", h.zeile, h.text)}
+                        {t!(format!("Zeile {}: {}", h.zeile, h.text), format!("Line {}: {}", h.zeile, h.text))}
                         {h.name.clone().map(|n| {
                                                         view! {
                                 <button type="button" class="korrektur" data-frage-heraus=n.clone()
-                                    title="Den Namen aus der Frage nehmen; danach „speichern“"
-                                    on:click=move |_| heraus(n.clone())>"aus der Frage nehmen"</button>
+                                    title=t!("Den Namen aus der Frage nehmen; danach „speichern“", "Remove the name from the question; then “save”")
+                                    on:click=move |_| heraus(n.clone())>{t!("aus der Frage nehmen", "remove from the question")}</button>
                             }
                         })}
                         {h.korrekturen.into_iter().map(|k| {
@@ -610,7 +613,7 @@ fn Hindernisse(
                                                 alt: k.alt.clone(),
                                                 neu: k.neu.clone(),
                                             },
-                                            &format!("{} erledigt.", k.titel),
+                                            &t!(format!("{} erledigt.", k.titel), format!("{} done.", k.titel)),
                                         );
                                     }
                                 }>{titel}</button>
@@ -676,7 +679,10 @@ pub(crate) fn Frageknoten(datei: DateiPfad, frage: GespeicherteFrage) -> impl In
                         element: format!("frage:{alt}"),
                         neu: neu.clone(),
                     },
-                    &format!("Frage „{alt}“ heißt jetzt „{neu}“."),
+                    &t!(
+                        format!("Frage „{alt}“ heißt jetzt „{neu}“."),
+                        format!("Question “{alt}” is now “{neu}”.")
+                    ),
                 );
             }
         }
@@ -689,7 +695,10 @@ pub(crate) fn Frageknoten(datei: DateiPfad, frage: GespeicherteFrage) -> impl In
                 b.fuehre_in(
                     datei.clone(),
                     Befehl::Entfernen(vec![format!("frage:{name}")]),
-                    &format!("Frage „{name}“ entfernt (Strg+Z holt sie zurück)."),
+                    &t!(
+                        format!("Frage „{name}“ entfernt (Strg+Z holt sie zurück)."),
+                        format!("Question “{name}” removed (Ctrl+Z brings it back).")
+                    ),
                 );
             }
         }
@@ -708,7 +717,7 @@ pub(crate) fn Frageknoten(datei: DateiPfad, frage: GespeicherteFrage) -> impl In
     view! {
         <li class="baum-frage" role="treeitem" data-frage=frage.name.clone() class:nicht-stellbar=!frage.stellbar>
             <span class="baum-zeile">
-                <span class="art">"Frage "</span>
+                <span class="art">{t!("Frage ", "Question ")}</span>
                 <Show
                     when=move || umbenennen.get()
                     fallback={
@@ -735,12 +744,12 @@ pub(crate) fn Frageknoten(datei: DateiPfad, frage: GespeicherteFrage) -> impl In
                             move |_| benenne()
                         }/>
                 </Show>
-                {(!frage.stellbar).then(|| view! { <span class="marke" title="nicht stellbar">" ⚠"</span> })}
+                {(!frage.stellbar).then(|| view! { <span class="marke" title=t!("nicht stellbar", "cannot be asked")>" ⚠"</span> })}
                 {frage.beschreibung.clone().map(|b| view! { <span class="rest">{format!(" · {b}")}</span> })}
                 {bearbeiten.map(|_| view! {
                     <span class="baum-knoepfe">
-                        <button type="button" data-frage-knopf="umbenennen" title="umbenennen" on:click=move |_| umbenennen.set(true)>"✎"</button>
-                        <button type="button" data-frage-knopf="entfernen" title="entfernen" on:click=entferne.clone()>"×"</button>
+                        <button type="button" data-frage-knopf=t!("umbenennen", "rename") title=t!("umbenennen", "rename") on:click=move |_| umbenennen.set(true)>"✎"</button>
+                        <button type="button" data-frage-knopf=t!("entfernen", "remove") title=t!("entfernen", "remove") on:click=entferne.clone()>"×"</button>
                     </span>
                 })}
             </span>
