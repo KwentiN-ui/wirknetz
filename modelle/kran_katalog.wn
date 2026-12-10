@@ -23,7 +23,7 @@ groesse t_w    [m]   waehlbar            "Stegdicke"
 groesse t_f    [m]   waehlbar            "Gurtdicke"
 groesse a      [m]   waehlbar            "Steifenabstand"
 groesse sig_y  [Pa]                      "Streckgrenze (Katalog Werkstoff)"
-groesse preis  [1]                       "Preis je kg, bezogen auf S235 (Katalog Werkstoff)"
+groesse preis  [1/kg]                   "Preis je kg, bezogen auf S235 (Katalog Werkstoff)"
 groesse n_R    [1]   waehlbar 1..8 ganz  "Zahl der Räder je Kopfträger"
 groesse D_R    [m]   waehlbar            "Raddurchmesser"
 
@@ -54,7 +54,7 @@ groesse K         [1]    "Kosten"
 block Querschnittsflaeche:   A = 2*h*t_w + 2*b*t_f
 block Flaechenmoment:        waage I | h, t_w, b, t_f
 block Widerstandsmoment:     waage W | h, t_w, b, t_f
-block Traegermasse:          m_T = 7850*A*L
+block Traegermasse:          m_T = 7850[kg/m^3]*A*L
 block Eigengewicht:          staerke q*A^-1
 block Dynamikbeiwert:        waage phi | v_h, HK
 block Katzmasse:             staerke m_K*Q^-0.75
@@ -66,9 +66,9 @@ block Durchbiegung:          waage f, I | Q, m_K, L
 block Nachweis Durchbiegung: waage eta_f, L | f
 block Beulspannung:          waage sig_krit, h, a | t_w
 block Nachweis Beulen:       waage eta_B, sig_krit | sig
-block Kopftraegermasse:      m_KT = 600*(R/60e3)^0.75
+block Kopftraegermasse:      m_KT = 600[kg]*(R/60e3[N])^0.75
 block Gesamtmasse:           m_ges = m_T + m_K + m_KT
-block Radlast:               R = 0.6*9.81*(m_ges + Q)/n_R
+block Radlast:               R = 0.6*9.81[m/s^2]*(m_ges + Q)/n_R
 block Nachweis Radlast:      eta_R = R/R_zul
 block Radlast zulaessig:     eta_R <= 1
 block Nachweis Radpressung:  waage eta_P, D_R | R

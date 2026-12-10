@@ -27,6 +27,7 @@ mod code;
 mod diskret;
 mod ebenenbild;
 mod eigenschaften;
+mod eingabe;
 mod erkunden;
 mod faelle;
 mod finder;

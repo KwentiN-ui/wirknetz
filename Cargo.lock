@@ -1315,6 +1315,7 @@ dependencies = [
  "serde",
  "tokio",
  "web-sys",
+ "wirknetz-einheit",
 ]
 
 [[package]]
@@ -2507,8 +2508,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wirknetz-einheit"
+version = "0.1.0"
+
+[[package]]
 name = "wirknetz-kern"
 version = "0.1.0"
+dependencies = [
+ "wirknetz-einheit",
+]
 
 [[package]]
 name = "wit-bindgen"

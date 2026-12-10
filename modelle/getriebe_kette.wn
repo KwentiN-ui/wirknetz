@@ -14,8 +14,8 @@ baustein Stufe
     groesse alpha    [1]                "Eingriffswinkel"
     groesse KA       [1]                "Anwendungsfaktor"
     groesse KHb      [1]                "Breitenfaktor Flanke (Tabelle, Qualität)"
-    groesse fK       [1]                "Beiwert des Dynamikfaktors (Tabelle, Qualität und Linienlast)"
-    groesse ZE       [1]                "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
+    groesse fK       [s/m]                "Beiwert des Dynamikfaktors (Tabelle, Qualität und Linienlast)"
+    groesse ZE       [1000*MPa^0.5]                "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
     groesse sigHzul  [MPa]              "Zulässige Flankenpressung"
     groesse x_max    [1]                "Größte zulässige Profilverschiebung"
 
@@ -71,7 +71,7 @@ ende
 
 groesse alpha    [1]    "Eingriffswinkel"
 groesse KA       [1]    "Anwendungsfaktor"
-groesse ZE       [1]    "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
+groesse ZE       [1000*MPa^0.5]    "Elastizitätsfaktor (Tabelle, Werkstoffpaarung)"
 groesse sigHzul  [MPa]  "Zulässige Flankenpressung"
 groesse x_max    [1]    "Größte zulässige Profilverschiebung"
 groesse n2       [1/s]  "Drehzahl der Zwischenwelle"

@@ -654,6 +654,7 @@ impl Programm {
         };
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(x.abs())),
+            Ausdruck::ZahlMitEinheit { si, .. } => ziel.push(Befehl::Zahl(si.abs())),
             Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(_)
             | Ausdruck::Fkt(..)
@@ -663,6 +664,14 @@ impl Programm {
                 ziel.push(Befehl::Abs);
             }
             Ausdruck::Neg(a) => Self::schreibe_betrag(a, index, ziel)?,
+            Ausdruck::Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => {
+                Self::schreibe_betrag(innen, index, ziel)?;
+                Self::umrechnen(faktor.abs(), versatz.abs(), ziel);
+            }
             Ausdruck::Add(a, b) | Ausdruck::Sub(a, b) => zwei(a, b, Befehl::Add, ziel)?,
             Ausdruck::Mul(a, b) => zwei(a, b, Befehl::Mul, ziel)?,
             Ausdruck::Div(a, b) => zwei(a, b, Befehl::Div, ziel)?,
@@ -674,6 +683,18 @@ impl Programm {
             }
         }
         Ok(())
+    }
+
+    /// `faktor * oben + versatz` für den Wert oben auf dem Stapel.
+    fn umrechnen(faktor: f64, versatz: f64, ziel: &mut Vec<Befehl>) {
+        if (faktor - 1.0).abs() > 4.0 * f64::EPSILON {
+            ziel.push(Befehl::Zahl(faktor));
+            ziel.push(Befehl::Mul);
+        }
+        if versatz != 0.0 {
+            ziel.push(Befehl::Zahl(versatz));
+            ziel.push(Befehl::Add);
+        }
     }
 
     /// Rekursion über den Baum; seine Tiefe ist durch den Leser begrenzt.
@@ -690,6 +711,7 @@ impl Programm {
         };
         match ausdruck {
             Ausdruck::Zahl(x) => ziel.push(Befehl::Zahl(*x)),
+            Ausdruck::ZahlMitEinheit { si, .. } => ziel.push(Befehl::Zahl(*si)),
             Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(g) => {
                 ziel.push(Befehl::Wert(*index.get(g).ok_or(RechenFehler::Intern)?));
@@ -697,6 +719,14 @@ impl Programm {
             Ausdruck::Neg(a) => {
                 Self::schreibe(a, index, ziel)?;
                 ziel.push(Befehl::Neg);
+            }
+            Ausdruck::Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => {
+                Self::schreibe(innen, index, ziel)?;
+                Self::umrechnen(*faktor, *versatz, ziel);
             }
             Ausdruck::Add(a, b) => zwei(a, b, Befehl::Add, ziel)?,
             Ausdruck::Sub(a, b) => zwei(a, b, Befehl::Sub, ziel)?,
@@ -2449,6 +2479,29 @@ impl<'f, 'm> Loesung<'f, 'm> {
         let bl = wert(Programm::betrag(links, &index))?;
         let br = wert(Programm::betrag(rechts, &index))?;
         let rest = Rest::aus(l, r, bl, br, vorzeichen)?;
+        // Gerechnet wird in SI; gezeigt werden beide Seiten in der Einheit der Größe, die
+        // allein auf einer Seite steht (`R = G*d^4/...` in der Einheit von `R`).
+        let (l, r) = match (links, rechts) {
+            (
+                Ausdruck::Umgerechnet {
+                    innen,
+                    faktor,
+                    versatz,
+                },
+                _,
+            )
+            | (
+                _,
+                Ausdruck::Umgerechnet {
+                    innen,
+                    faktor,
+                    versatz,
+                },
+            ) if matches!(**innen, Ausdruck::Groesse(_)) => {
+                ((l - versatz) / faktor, (r - versatz) / faktor)
+            }
+            _ => (l, r),
+        };
         let groesste = l.abs().max(r.abs());
         let relativ = if groesste > 0.0 {
             (l - r).abs() / groesste

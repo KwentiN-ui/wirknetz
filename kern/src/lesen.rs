@@ -887,7 +887,9 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
         | FormelFehler::EndeZuFrueh { .. }
         | FormelFehler::KommaFehlt { .. }
         | FormelFehler::ZuTief { .. }
-        | FormelFehler::ZusammengesetztesZeichen { .. } => 1,
+        | FormelFehler::ZusammengesetztesZeichen { .. }
+        | FormelFehler::EinheitUnlesbar { .. }
+        | FormelFehler::EinheitImWert { .. } => 1,
     }
 }
 
@@ -2369,6 +2371,21 @@ fn zweite_art(rest: &str) -> Result<(), Roh<'_>> {
     }
 }
 
+/// Name und `[Einheit]` einer Größenzeile: die Größe und der Text hinter der Klammer. Eine
+/// unlesbare Einheit wird an ihrer Stelle gemeldet.
+fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a str), Roh<'a>> {
+    let einheit_fehlt = || roh(rest, LeseUrsache::EinheitFehlt);
+    let nach_klammer = rest.strip_prefix('[').ok_or_else(einheit_fehlt)?;
+    let (einheit_text, rest) = nach_klammer.split_once(']').ok_or_else(einheit_fehlt)?;
+    let einheit = einheit_text.trim();
+    if einheit.is_empty() {
+        return Err(roh(einheit_text, LeseUrsache::EinheitLeer));
+    }
+    let groesse = Groesse::neu(name, einheit);
+    crate::modell::pruefe_einheit(&groesse).map_err(|fehler| roh(einheit_text, fehler))?;
+    Ok((groesse, rest))
+}
+
 /// Liest den Rest einer `groesse`-Zeile; gibt dazu ihre Stücke.
 pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'_>), Roh<'_>> {
     let ganz = rest;
@@ -2381,15 +2398,7 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
         bereich: None,
         menge: None,
     };
-    let einheit_fehlt = || roh(rest, LeseUrsache::EinheitFehlt);
-    let nach_klammer = rest.strip_prefix('[').ok_or_else(einheit_fehlt)?;
-    let (einheit, rest) = nach_klammer.split_once(']').ok_or_else(einheit_fehlt)?;
-    let einheit_text = einheit;
-    let einheit = einheit.trim();
-    if einheit.is_empty() {
-        return Err(roh(einheit_text, LeseUrsache::EinheitLeer));
-    }
-    let mut groesse = Groesse::neu(name, einheit);
+    let (mut groesse, rest) = groesse_mit_einheit(name, rest)?;
     let mut rest = rest.trim_start();
 
     let (wort, danach) = erstes_wort(rest);
@@ -2807,7 +2816,7 @@ mod tests {
         lies_modell(text).unwrap_err()
     }
 
-    const KOPF: &str = "groesse a [m]\ngroesse b [1]\n";
+    const KOPF: &str = "groesse a [1]\ngroesse b [1]\n";
 
     #[test]
     fn liest_groesse_mit_allen_teilen() {

@@ -323,7 +323,7 @@ baustein Feder
 ende
 groesse F [N] \"Kraft\"
 teil f1: Feder
-block Kraft: F = f1.c*0.01
+block Kraft: F = f1.c*0.01[m]
 punkt P: F = 1
 ";
     let mut q = Quelltext::lies(text);

@@ -91,7 +91,8 @@ pub enum BausteinFehler {
         /// Der Name außen.
         name: String,
     },
-    /// Gleichgesetzte Größen haben verschiedene Einheiten.
+    /// Gleichgesetzte Größen haben verschiedene Dimensionen (gleiche Dimension wird
+    /// umgerechnet).
     EinheitUngleich {
         /// Das Teil.
         teil: Box<str>,
@@ -230,7 +231,7 @@ impl fmt::Display for BausteinFehler {
                 let [einheit_innen, einheit_aussen] = einheiten.as_ref();
                 write!(
                     f,
-                    "Teil \"{teil}\": {teil}.{innen} [{einheit_innen}] und {aussen} [{einheit_aussen}] haben verschiedene Einheiten"
+                    "Teil \"{teil}\": {teil}.{innen} [{einheit_innen}] und {aussen} [{einheit_aussen}] haben verschiedene Dimensionen und lassen sich nicht ineinander umrechnen"
                 )
             }
             Self::BereichLeer {
@@ -1016,14 +1017,17 @@ pub(crate) fn lies_teil<'a>(
             ));
         }
         *platz = Some(aussen_id);
-        if i.einheit() != a.einheit() {
+        // Gleiche Dimension genügt: Werte innen werden in die Einheit außen umgerechnet.
+        let Some(umrechnung) = i.umrechnung_nach(a) else {
             return Err(am_paar(BausteinFehler::EinheitUngleich {
                 teil: name.into_owned().into(),
                 innen: i.name().to_owned(),
                 aussen: a.name().to_owned(),
                 einheiten: Box::new([i.einheit().to_owned(), a.einheit().to_owned()]),
             }));
-        }
+        };
+        let innen_umgerechnet = innen_in(i, umrechnung).map_err(|f| roh(paar, f))?;
+        let i = &innen_umgerechnet;
         // Die Art kommt von außen: Widerspruch nur, wenn beide eine Art haben.
         if let (Some(art), Some(art_aussen)) = (i.art(), a.art())
             && art != art_aussen
@@ -1128,6 +1132,23 @@ fn binde_auswahl(
     }
     *platz = Some(aussen_id);
     Ok(())
+}
+
+/// Die Größe innen mit Bereich und Werteliste in der Einheit außen.
+fn innen_in(i: &Groesse, u: crate::einheit::Umrechnung) -> Result<Groesse, LeseUrsache> {
+    if u.ist_gleich() {
+        return Ok(i.clone());
+    }
+    let mut neu = i.clone();
+    if let Some(b) = i.bereich() {
+        neu.setze_bereich(Bereich::neu(u.wert(b.untere()), u.wert(b.obere()))?);
+    }
+    if let Wertemenge::Liste(werte) = i.wertemenge() {
+        neu.setze_wertemenge(Wertemenge::Liste(
+            werte.iter().map(|w| u.wert(*w)).collect(),
+        ));
+    }
+    Ok(neu)
 }
 
 /// Bereich der gleichgesetzten Größe außen: Schnitt der Bereiche innen und außen; hat nur

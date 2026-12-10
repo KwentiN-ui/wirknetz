@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["kern", "protokoll", "dienst", "oberflaeche", "browser", "server"]
+members = ["einheit", "kern", "protokoll", "dienst", "oberflaeche", "browser", "server"]
 
 [workspace.package]
 edition = "2024"
@@ -10,6 +10,7 @@ publish = false
 rust-version = "1.97"
 
 [workspace.dependencies]
+wirknetz-einheit = { path = "einheit" }
 wirknetz-kern = { path = "kern" }
 protokoll = { path = "protokoll" }
 dienst = { path = "dienst" }

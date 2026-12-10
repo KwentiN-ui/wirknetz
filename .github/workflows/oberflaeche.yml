@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "kern/src/**"
+      - "einheit/src/**"
       - "protokoll/**"
       - "dienst/**"
       - "oberflaeche/**"
@@ -24,6 +25,7 @@ on:
   pull_request:
     paths:
       - "kern/src/**"
+      - "einheit/src/**"
       - "protokoll/**"
       - "dienst/**"
       - "oberflaeche/**"

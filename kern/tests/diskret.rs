@@ -1020,7 +1020,7 @@ fn abnahme_10_fall_ueber_auswahl() {
 #[test]
 fn fall_ueber_auswahl_im_baustein() {
     let text = "baustein Steg\nauswahl Bauart: Kasten, Offen\n\
-                groesse h [m]\ngroesse A [m^2]\n\
+                groesse h [m]\ngroesse A [m]\n\
                 faelle Form:\n  wenn Bauart ist Kasten: A = 2*h\n  sonst: A = h\nende\n\
                 groesse h [m]\n\
                 teil s1: Steg (h = h)\nteil s2: Steg (h = h)\n\

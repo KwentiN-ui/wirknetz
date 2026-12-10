@@ -19,7 +19,7 @@ block Wickelverhaeltnis:      w = D/d
 block Beiwert:                k = (w + 0.5)/(w - 0.75)
 block Spannung:               tau = k*8*F*D/(pi*d^3)
 block Blocklaenge:            L_c = (n + 2)*d
-block Masse:                  m = 7850*pi^2*d^2*D*(n + 2)/4
+block Masse:                  m = 7850[kg/m^3]*pi^2*d^2*D*(n + 2)/4
 block Nachweis Schubspannung: tau <= tau_zul
 block Nachweis Blocklaenge:   L_c + s <= L_0
 punkt Entwurf: F = 500, d = 4, D = 32, n = 6, G = 81500, tau_zul = 800, L_0 = 80

@@ -324,7 +324,7 @@ fn unsichere_katalogspalte_ist_eine_vorgabe() {
     let text = |bereich: &str| {
         format!(
             "groesse F [N]\n\
-             groesse A [mm2]\n\
+             groesse A [mm^2]\n\
              groesse R_p [MPa] unsicher{bereich}\n\
              groesse d [mm]\n\
              groesse sig [MPa]\n\

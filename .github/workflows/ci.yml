@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "kern/**"
+      - "einheit/**"
       - "modelle/**"
       - "Cargo.toml"
       - "rust-toolchain.toml"
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - "kern/**"
+      - "einheit/**"
       - "modelle/**"
       - "Cargo.toml"
       - "rust-toolchain.toml"
@@ -37,12 +39,12 @@ jobs:
         with:
           key: kern
       - name: Format
-        run: cargo fmt -p wirknetz-kern --check
+        run: cargo fmt -p wirknetz-kern -p wirknetz-einheit --check
       - name: Clippy
-        run: cargo clippy -p wirknetz-kern --all-targets -- -D warnings
+        run: cargo clippy -p wirknetz-kern -p wirknetz-einheit --all-targets -- -D warnings
       - name: Arbeitsbereich bauen (Verträge des Kerns mit Protokoll, Dienst und Server)
         run: cargo check -p protokoll -p dienst -p server --all-targets
       - name: Tests
-        run: cargo test -p wirknetz-kern
+        run: cargo test -p wirknetz-kern -p wirknetz-einheit
       - name: Tests (Release, mit Zeitmessung)
         run: cargo test -p wirknetz-kern --release -- --nocapture

@@ -1638,7 +1638,7 @@ fn GroessenZeile(
                 {move || wahl_feld.get().ist_bekannt().then(|| {
                     view! {
                         <span class="wert-reihe">
-                            {wertfeld(&feld, &name, &menge, &wert)}
+                            {wertfeld(&feld, &name, &menge, &wert, &einheit)}
                             <span class="einheit">{crate::format::einheit_schoen(&einheit)}</span>
                         </span>
                         <Schieber name=name.clone() bereich wertart menge=menge.clone() wert=wert.clone() suchbereich/>
@@ -1669,6 +1669,8 @@ fn bereich_felder(
     let name = zeile.info.name.clone();
     let (v_lesen, v_schreiben) = (zeile.von.clone(), zeile.von.clone());
     let (b_lesen, b_schreiben) = (zeile.bis.clone(), zeile.bis.clone());
+    let (v_umgerechnet, b_umgerechnet) = (zeile.von.clone(), zeile.bis.clone());
+    let (v_einheit, b_einheit) = (zeile.info.einheit.clone(), zeile.info.einheit.clone());
     let einheit = crate::format::einheit_schoen(&zeile.info.einheit);
     view! {
         <span class="ueber-bereich" data-ueber-bereich=name.to_string()>
@@ -1681,7 +1683,15 @@ fn bereich_felder(
                     size="7"
                     inputmode="decimal"
                     prop:value=move || v_lesen.get()
-                    on:input:target=move |ev| v_schreiben.set(ev.target().value())
+                    on:input:target=move |ev| {
+                        crate::eingabe::beim_tippen(&ev.target());
+                        v_schreiben.set(ev.target().value());
+                    }
+                    on:change:target=move |ev| {
+                        if let crate::eingabe::Umgerechnet::Zahl(t) = crate::eingabe::beim_verlassen(&ev.target(), &v_einheit) {
+                            v_umgerechnet.set(t);
+                        }
+                    }
                 />
             </label>
             <label>
@@ -1693,7 +1703,15 @@ fn bereich_felder(
                     size="7"
                     inputmode="decimal"
                     prop:value=move || b_lesen.get()
-                    on:input:target=move |ev| b_schreiben.set(ev.target().value())
+                    on:input:target=move |ev| {
+                        crate::eingabe::beim_tippen(&ev.target());
+                        b_schreiben.set(ev.target().value());
+                    }
+                    on:change:target=move |ev| {
+                        if let crate::eingabe::Umgerechnet::Zahl(t) = crate::eingabe::beim_verlassen(&ev.target(), &b_einheit) {
+                            b_umgerechnet.set(t);
+                        }
+                    }
                 />
             </label>
             " " <span class="einheit">{einheit}</span>
@@ -1712,8 +1730,21 @@ fn wertfeld(
     name: &GroesseName,
     menge: &protokoll::Wertemenge,
     wert: &ArcRwSignal<String>,
+    einheit: &str,
 ) -> AnyView {
     let (lesen, schreiben) = (wert.clone(), wert.clone());
+    // `3 mm` in einem Feld in m wird beim Verlassen zu 0,003 (stetig und lange Listen).
+    let umrechnen = {
+        let (wert, einheit) = (wert.clone(), einheit.to_owned());
+        move |feld: web_sys::HtmlInputElement| {
+            if let crate::eingabe::Umgerechnet::Zahl(t) =
+                crate::eingabe::beim_verlassen(&feld, &einheit)
+            {
+                wert.set(t);
+            }
+        }
+    };
+    let umrechnen2 = umrechnen.clone();
     let titel = format!("Wert von {name}");
     match menge {
         protokoll::Wertemenge::Stetig => view! {
@@ -1722,7 +1753,11 @@ fn wertfeld(
                 class="wert"
                 aria-label=titel
                 prop:value=move || lesen.get()
-                on:input:target=move |ev| schreiben.set(ev.target().value())
+                on:input:target=move |ev| {
+                    crate::eingabe::beim_tippen(&ev.target());
+                    schreiben.set(ev.target().value());
+                }
+                on:change:target=move |ev| umrechnen(ev.target())
             />
         }
         .into_any(),
@@ -1776,7 +1811,11 @@ fn wertfeld(
                     list=liste.clone()
                     aria-label=titel
                     prop:value=move || lesen.get()
-                    on:input:target=move |ev| schreiben.set(ev.target().value())
+                    on:input:target=move |ev| {
+                        crate::eingabe::beim_tippen(&ev.target());
+                        schreiben.set(ev.target().value());
+                    }
+                    on:change:target=move |ev| umrechnen2(ev.target())
                 />
                 <datalist id=liste>{optionen}</datalist>
             }

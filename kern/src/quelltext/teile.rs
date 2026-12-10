@@ -233,7 +233,7 @@ fn pruefe_einheit(
     (innen, von_innen): (&str, &Groesse),
     (aussen, von_aussen): (&str, &Groesse),
 ) -> Result<(), Aenderungsfehler> {
-    if von_innen.einheit() == von_aussen.einheit() {
+    if von_innen.umrechnung_nach(von_aussen).is_some() {
         return Ok(());
     }
     Err(Aenderungsfehler::EinheitUngleich {

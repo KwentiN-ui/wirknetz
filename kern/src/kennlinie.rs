@@ -211,6 +211,24 @@ impl<E: Ebene> Kennlinie<E> {
         Some(y0 + self.steigung(segment)? * (x - x0))
     }
 
+    /// Dieselbe Kennlinie mit Stellen und Werten in anderen Einheiten (beim Gleichsetzen in
+    /// einem Teil). Die Faktoren sind positiv, die Stellen steigen weiter.
+    #[must_use]
+    pub(crate) fn umgerechnet(
+        &self,
+        x: crate::einheit::Umrechnung,
+        y: crate::einheit::Umrechnung,
+    ) -> Self {
+        let (unten, oben) = self.wertebereich;
+        Self {
+            y: self.y,
+            x: self.x,
+            stellen: self.stellen.iter().map(|s| x.wert(*s)).collect(),
+            werte: self.werte.iter().map(|w| y.wert(*w)).collect(),
+            wertebereich: (y.wert(unten), y.wert(oben)),
+        }
+    }
+
     /// Dieselbe Kennlinie mit umbenannten Größen.
     pub(crate) fn umbenannt<F: Ebene>(
         &self,

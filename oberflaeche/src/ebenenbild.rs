@@ -3673,7 +3673,19 @@ fn FrageKarte(
                 }
             });
             let i_wert = info.clone();
+            // Meldung, wenn die eingetippte Einheit nicht zur Größe passt.
+            let einheit_falsch = RwSignal::new(None::<String>);
             let setze = move || {
+                // `3 mm` bei einer Größe in m wird zu 0,003.
+                match crate::eingabe::in_einheit(&feld.get_untracked(), &i_wert.einheit) {
+                    crate::eingabe::Umgerechnet::Zahl(t) => feld.set(t),
+                    crate::eingabe::Umgerechnet::Fehler(satz) => {
+                        einheit_falsch.set(Some(satz));
+                        return;
+                    }
+                    crate::eingabe::Umgerechnet::OhneEinheit => {}
+                }
+                einheit_falsch.set(None);
                 let t = feld.get_untracked().trim().replace(',', ".");
                 if !t.is_empty()
                     && let Some(w) = wert_bitte
@@ -3709,13 +3721,17 @@ fn FrageKarte(
                             data-karte-wert=""
                             placeholder="als bekannt"
                             prop:value=move || feld.get()
-                            on:input:target=move |ev| feld.set(ev.target().value())
+                            on:input:target=move |ev| {
+                                einheit_falsch.set(None);
+                                feld.set(ev.target().value());
+                            }
                             on:keydown=move |ev| if ev.key() == "Enter" { setze() }
                         />
                         " " {crate::format::einheit_schoen(&info.einheit)}
                     </label>
                     <button type="button" data-karte="bekannt-wert" on:click=move |_| setze2()>"setzen"</button>
                 </div>
+                {move || einheit_falsch.get().map(|satz| view! { <p class="fehler-satz" data-karte-einheit="">{satz}</p> })}
                 <div class="karte-knoepfe">
                     <button type="button" data-karte="gesucht" class:aktiv=ist_gesucht on:click=move |_| {
                         if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }

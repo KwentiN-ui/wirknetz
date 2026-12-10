@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 protokoll.workspace = true
+wirknetz-einheit.workspace = true
 leptos.workspace = true
 leptos_router.workspace = true
 leptos_meta.workspace = true

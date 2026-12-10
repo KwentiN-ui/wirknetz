@@ -512,6 +512,7 @@ fn Gittertabelle(
                     Gitterart::Groesse(g) => {
                         let alt = zelle.as_ref().map(|c| anzeige(&c.text)).unwrap_or_default();
                         let groesse = g.name.to_string();
+                        let einheit = g.einheit.clone();
                         let alt2 = alt.clone();
                         view! {
                             <input type="text" class="gitter-wert" class:ausserhalb=ausserhalb class:folge=folge class:widerspricht=modellwert.is_some() class:bestimmt=bestimmt.is_some() data-zelle=schluessel.clone() data-spalte=i
@@ -523,8 +524,15 @@ fn Gittertabelle(
                                 }
                                 prop:value=alt.clone()
                                 on:focus=move |_| fokus.0.set_value(Some(s_fokus.clone()))
-                                on:change=move |ev| {
-                                    let neu = event_target_value(&ev).trim().to_owned();
+                                on:input:target=move |ev| crate::eingabe::beim_tippen(&ev.target())
+                                on:change:target=move |ev| {
+                                    // `3 mm` in einer Zeile in m wird zu 0,003; eine Einheit, die
+                                    // nicht passt, meldet das Feld und nichts wird gesetzt.
+                                    let neu = match crate::eingabe::beim_verlassen(&ev.target(), &einheit) {
+                                        crate::eingabe::Umgerechnet::Zahl(t) => t,
+                                        crate::eingabe::Umgerechnet::OhneEinheit => ev.target().value().trim().to_owned(),
+                                        crate::eingabe::Umgerechnet::Fehler(_) => return,
+                                    };
                                     if neu == alt2 {
                                         return;
                                     }

@@ -139,6 +139,7 @@ Wie man mit der Oberfläche arbeitet, steht in [doku/bedienung.md](doku/bedienun
 | Crate | Aufgabe |
 | --- | --- |
 | `kern` | Rechenkern: Formeln, Modell, Textformat, Strukturanalyse, Rechnen, Antwort, Optimierung. Keine Ein- und Ausgabe. |
+| `einheit` | Einheiten lesen, Dimension, Umrechnung. Ohne Kern, damit auch der Browser `3 mm` umrechnen kann. |
 | `protokoll` | Datentypen auf der Leitung zwischen Server und Browser (serde), ohne Kern. |
 | `dienst` | Hält die Modelle, übersetzt Protokoll in Kern-Aufrufe und zurück, rechnet die Lage des Bilds. Nur nativ. |
 | `oberflaeche` | Leptos-Komponenten und Server-Funktionen. |

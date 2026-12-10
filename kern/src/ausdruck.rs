@@ -25,6 +25,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 
 use crate::id::{Ebene, GroesseId, Modellebene};
 
@@ -238,6 +239,15 @@ pub enum Ausdruck<E: Ebene = Modellebene> {
     Zahl(f64),
     /// Die Konstante π, benannt, damit sie als `pi` geschrieben wird.
     Pi,
+    /// Zahl mit Einheit, `9.81[m/s^2]`: geschrieben, wie sie dasteht, gerechnet in SI.
+    ZahlMitEinheit {
+        /// Die Zahl, wie sie dasteht.
+        zahl: f64,
+        /// Die Einheit als Text, wie sie dasteht.
+        einheit: Arc<str>,
+        /// Der Wert in SI.
+        si: f64,
+    },
     /// Wert einer Größe.
     Groesse(GroesseId<E>),
     /// Einstelliges Minus.
@@ -268,9 +278,43 @@ pub enum Ausdruck<E: Ebene = Modellebene> {
         /// Wert sonst.
         sonst: Box<Ausdruck<E>>,
     },
+    /// `faktor * innen + versatz`: `innen` in eine andere Einheit umgerechnet, meist eine
+    /// Größe oder Zahl von ihrer Einheit in SI (siehe [`crate::einheit`]). Entsteht beim
+    /// Anlegen eines Blocks und beim Umstellen, wird nicht gelesen und wie `innen`
+    /// geschrieben: Der Text bleibt, wie er dasteht, nur der Wert ist umgerechnet.
+    Umgerechnet {
+        /// Der umgerechnete Ausdruck.
+        innen: Box<Ausdruck<E>>,
+        /// Faktor.
+        faktor: f64,
+        /// Versatz (nur bei `°C` nicht null).
+        versatz: f64,
+    },
 }
 
-use Ausdruck::{Add, Div, Extrem as Ext, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Zahl, Zweig};
+use Ausdruck::{
+    Add, Div, Extrem as Ext, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Umgerechnet, Zahl,
+    ZahlMitEinheit, Zweig,
+};
+
+/// `faktor * innen + versatz`; ohne Umrechnung `innen` selbst, eine Zahl gefaltet.
+pub(crate) fn umgerechnet<E: Ebene>(innen: Ausdruck<E>, faktor: f64, versatz: f64) -> Ausdruck<E> {
+    if versatz == 0.0 && (faktor - 1.0).abs() <= 4.0 * f64::EPSILON {
+        return innen;
+    }
+    match innen {
+        Umgerechnet {
+            innen,
+            faktor: f2,
+            versatz: v2,
+        } => umgerechnet(*innen, faktor * f2, faktor * v2 + versatz),
+        innen => Umgerechnet {
+            innen: Box::new(innen),
+            faktor,
+            versatz,
+        },
+    }
+}
 
 /// `dann`, wenn `links <= rechts`, sonst `sonst`.
 fn zweig(links: Ausdruck, rechts: Ausdruck, dann: Ausdruck, sonst: Ausdruck) -> Ausdruck {
@@ -398,6 +442,7 @@ impl<E: Ebene> Ausdruck<E> {
         Some(match self {
             Zahl(x) => *x,
             Pi => std::f64::consts::PI,
+            ZahlMitEinheit { si, .. } => *si,
             Groesse(id) => belegung(*id)?,
             Neg(a) => -a.wert(belegung)?,
             Add(a, b) => a.wert(belegung)? + b.wert(belegung)?,
@@ -419,6 +464,11 @@ impl<E: Ebene> Ausdruck<E> {
                     sonst.wert(belegung)?
                 }
             }
+            Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => faktor * innen.wert(belegung)? + versatz,
         })
     }
 }
@@ -428,7 +478,7 @@ impl Ausdruck {
     #[must_use]
     pub fn ableitung(&self, nach: GroesseId) -> Ausdruck {
         match self {
-            Zahl(_) | Pi => Zahl(0.0),
+            Zahl(_) | Pi | ZahlMitEinheit { .. } => Zahl(0.0),
             Groesse(id) => Zahl(if *id == nach { 1.0 } else { 0.0 }),
             Neg(a) => neg(a.ableitung(nach)),
             Add(a, b) => add(a.ableitung(nach), b.ableitung(nach)),
@@ -496,6 +546,7 @@ impl Ausdruck {
                 dann.ableitung(nach),
                 sonst.ableitung(nach),
             ),
+            Umgerechnet { innen, faktor, .. } => mul(Zahl(*faktor), innen.ableitung(nach)),
         }
     }
 }
@@ -520,6 +571,11 @@ impl<E: Ebene> Ausdruck<E> {
         Some(match self {
             Zahl(x) => Zahl(*x),
             Pi => Pi,
+            ZahlMitEinheit { zahl, einheit, si } => ZahlMitEinheit {
+                zahl: *zahl,
+                einheit: Arc::clone(einheit),
+                si: *si,
+            },
             Groesse(id) => Groesse(neu(*id)?),
             Neg(a) => Neg(b(a)?),
             Fkt(f, a) => Fkt(*f, b(a)?),
@@ -540,16 +596,44 @@ impl<E: Ebene> Ausdruck<E> {
                 dann: b(dann)?,
                 sonst: b(sonst)?,
             },
+            Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => Umgerechnet {
+                innen: b(innen)?,
+                faktor: *faktor,
+                versatz: *versatz,
+            },
         })
+    }
+
+    /// `true`, wenn eine Zahl mit Einheit vorkommt.
+    #[must_use]
+    pub fn hat_einheit(&self) -> bool {
+        match self {
+            ZahlMitEinheit { .. } => true,
+            Zahl(_) | Pi | Groesse(_) => false,
+            Neg(a) | Fkt(_, a) | Umgerechnet { innen: a, .. } => a.hat_einheit(),
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
+                a.hat_einheit() || b.hat_einheit()
+            }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => [links, rechts, dann, sonst].iter().any(|t| t.hat_einheit()),
+        }
     }
 
     /// Wie oft die Größe `groesse` im Ausdruck vorkommt.
     #[must_use]
     pub fn vorkommen(&self, groesse: GroesseId<E>) -> usize {
         match self {
-            Zahl(_) | Pi => 0,
+            Zahl(_) | Pi | ZahlMitEinheit { .. } => 0,
             Groesse(id) => usize::from(*id == groesse),
-            Neg(a) | Fkt(_, a) => a.vorkommen(groesse),
+            Neg(a) | Fkt(_, a) | Umgerechnet { innen: a, .. } => a.vorkommen(groesse),
             Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
                 a.vorkommen(groesse) + b.vorkommen(groesse)
             }
@@ -571,7 +655,9 @@ impl<E: Ebene> Ausdruck<E> {
     #[must_use]
     pub fn knoten(&self) -> usize {
         match self {
-            Zahl(_) | Pi | Groesse(_) => 1,
+            Zahl(_) | Pi | ZahlMitEinheit { .. } | Groesse(_) => 1,
+            // Unsichtbar: zählt wie der Ausdruck darin.
+            Umgerechnet { innen, .. } => innen.knoten(),
             Neg(a) | Fkt(_, a) => 1 + a.knoten(),
             Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
                 1 + a.knoten() + b.knoten()
@@ -603,6 +689,7 @@ impl Ausdruck {
         match self {
             Zahl(x) => Zahl(*x),
             Pi => Pi,
+            ZahlMitEinheit { .. } => self.clone(),
             Groesse(id) => Groesse(*id),
             Neg(a) => einfach_neg(a.vereinfacht()),
             Fkt(f, a) => Fkt(*f, kiste(a.vereinfacht())),
@@ -636,6 +723,11 @@ impl Ausdruck {
                 dann.vereinfacht(),
                 sonst.vereinfacht(),
             ),
+            Umgerechnet {
+                innen,
+                faktor,
+                versatz,
+            } => umgerechnet(innen.vereinfacht(), *faktor, *versatz),
         }
     }
 }
@@ -643,11 +735,11 @@ impl Ausdruck {
 impl<E: Ebene> Ausdruck<E> {
     pub(crate) fn sammle(&self, ziel: &mut BTreeSet<GroesseId<E>>) {
         match self {
-            Zahl(_) | Pi => {}
+            Zahl(_) | Pi | ZahlMitEinheit { .. } => {}
             Groesse(id) => {
                 ziel.insert(*id);
             }
-            Neg(a) | Fkt(_, a) => a.sammle(ziel),
+            Neg(a) | Fkt(_, a) | Umgerechnet { innen: a, .. } => a.sammle(ziel),
             Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
                 a.sammle(ziel);
                 b.sammle(ziel);
@@ -689,8 +781,9 @@ struct Schreiber<'a, E: Ebene, F> {
 /// mit Minus.
 fn rang<E: Ebene>(a: &Ausdruck<E>) -> u8 {
     match a {
+        Umgerechnet { innen, .. } => rang(innen),
         Zahl(x) if x.is_sign_negative() => 3,
-        Zahl(_) | Pi | Groesse(_) | Fkt(..) | Ext(..) | Zweig { .. } => 5,
+        Zahl(_) | ZahlMitEinheit { .. } | Pi | Groesse(_) | Fkt(..) | Ext(..) | Zweig { .. } => 5,
         Pot(..) => 4,
         Neg(_) => 3,
         Mul(..) | Div(..) => 2,
@@ -751,11 +844,13 @@ where
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.ausdruck {
             Zahl(x) => write!(f, "{x}"),
+            ZahlMitEinheit { zahl, einheit, .. } => write!(f, "{zahl}[{einheit}]"),
             Pi => write!(f, "pi"),
             Groesse(id) => match (self.name)(*id) {
                 Some(n) => write!(f, "{n}"),
                 None => write!(f, "{id:?}"),
             },
+            Umgerechnet { innen, .. } => write!(f, "{}", self.ohne(innen)),
             Neg(a) => {
                 write!(f, "-")?;
                 self.teil(f, a, 3, false)
@@ -872,6 +967,18 @@ pub enum FormelFehler {
         /// Der Name bis einschließlich dieses Zeichens.
         name: String,
     },
+    /// Die Einheit hinter einer Zahl (`9.81[m/s^2]`) ist nicht lesbar.
+    EinheitUnlesbar {
+        /// Stelle der öffnenden Klammer.
+        stelle: usize,
+        /// Was nicht stimmt.
+        fehler: crate::einheit::EinheitFehler,
+    },
+    /// Ein Wert ([`lies_zahl`]) trägt eine Einheit; dort gilt die Einheit der Größe.
+    EinheitImWert {
+        /// Stelle der öffnenden Klammer.
+        stelle: usize,
+    },
 }
 
 impl FormelFehler {
@@ -890,7 +997,9 @@ impl FormelFehler {
             | Self::UnbekannteFunktion { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
             | Self::GroesseImWert { stelle, .. }
-            | Self::ZusammengesetztesZeichen { stelle, .. } => *stelle,
+            | Self::ZusammengesetztesZeichen { stelle, .. }
+            | Self::EinheitUnlesbar { stelle, .. }
+            | Self::EinheitImWert { stelle } => *stelle,
         }
     }
 
@@ -917,7 +1026,9 @@ impl FormelFehler {
             | Self::UnbekannteFunktion { stelle, .. }
             | Self::UnbekannteGroesse { stelle, .. }
             | Self::GroesseImWert { stelle, .. }
-            | Self::ZusammengesetztesZeichen { stelle, .. } => *stelle = neu(*stelle),
+            | Self::ZusammengesetztesZeichen { stelle, .. }
+            | Self::EinheitUnlesbar { stelle, .. }
+            | Self::EinheitImWert { stelle } => *stelle = neu(*stelle),
         }
         self
     }
@@ -952,6 +1063,11 @@ impl fmt::Display for FormelFehler {
             Self::ZusammengesetztesZeichen { name, .. } => write!(
                 f,
                 "\"{name}\" enthält ein kombinierendes Zeichen; bitte das fertige Zeichen verwenden (etwa ü statt u mit Trema)"
+            ),
+            Self::EinheitUnlesbar { fehler, .. } => write!(f, "{fehler}"),
+            Self::EinheitImWert { .. } => write!(
+                f,
+                "ein Wert steht in der Einheit seiner Größe, ohne eigene Einheit"
             ),
         }
     }
@@ -1021,6 +1137,16 @@ pub fn lies_zahl(text: &str) -> Result<f64, FormelFehler> {
         },
         andere => andere.verschoben(versatz),
     })?;
+    if let Some(stelle) = ohne_plus.find('[')
+        && ausdruck.hat_einheit()
+    {
+        return Err(FormelFehler::EinheitImWert {
+            stelle: ohne_plus
+                .get(..stelle)
+                .map_or(stelle, |t| t.chars().count())
+                + versatz,
+        });
+    }
     match ausdruck.wert(&|_| None) {
         Some(wert) if wert.is_finite() => Ok(wert),
         Some(_) | None => Err(FormelFehler::ZahlNichtEndlich {
@@ -1178,8 +1304,39 @@ where
         }
     }
 
+    /// Eine Zahl, dahinter wahlweise ihre Einheit in eckigen Klammern: `9.81[m/s^2]`.
     fn zahl(&mut self) -> Result<Ausdruck<E>, FormelFehler> {
-        self.zahl_wert().map(Zahl)
+        let zahl = self.zahl_wert()?;
+        let vor_einheit = self.pos;
+        if self.naechstes() != Some(b'[') {
+            self.pos = vor_einheit;
+            return Ok(Zahl(zahl));
+        }
+        let start = self.pos;
+        let Some(laenge) = self.text.get(start..).and_then(|t| t.find(']')) else {
+            return Err(FormelFehler::KlammerFehlt {
+                stelle: self.text.len(),
+            });
+        };
+        let text = self.text.get(start + 1..start + laenge).unwrap_or_default();
+        self.pos = start + laenge + 1;
+        let einheit =
+            crate::einheit::lies(text).map_err(|fehler| FormelFehler::EinheitUnlesbar {
+                stelle: start,
+                fehler,
+            })?;
+        let si = einheit.in_si(zahl);
+        if !si.is_finite() {
+            return Err(FormelFehler::ZahlNichtEndlich {
+                stelle: start,
+                text: text.to_owned(),
+            });
+        }
+        Ok(ZahlMitEinheit {
+            zahl,
+            einheit: Arc::from(text.trim()),
+            si,
+        })
     }
 
     fn zahl_wert(&mut self) -> Result<f64, FormelFehler> {

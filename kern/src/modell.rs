@@ -15,6 +15,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ausdruck::Ausdruck;
+use crate::einheit::{self, Einheit, EinheitFehler, Unstimmigkeit};
 use crate::fall::Faelle;
 use crate::id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Kennung,
@@ -287,6 +288,9 @@ fn ganze_grenzen(bereich: Bereich) -> Option<(f64, f64)> {
 pub struct Groesse {
     name: String,
     einheit: String,
+    /// Die gelesene Einheit; `None`, wenn der Text keine ist. Im Modell immer `Some`: Der
+    /// [`ModellBauer`] nimmt keine Größe mit unlesbarer Einheit an.
+    gelesen: Option<Einheit>,
     art: Option<Art>,
     bereich: Option<Bereich>,
     wertemenge: Wertemenge,
@@ -299,9 +303,11 @@ impl Groesse {
     /// Neue Größe mit Name und Einheit, ohne Art, Bereich und Beschreibung.
     #[must_use]
     pub fn neu(name: impl Into<String>, einheit: impl Into<String>) -> Self {
+        let einheit = einheit.into();
         Self {
             name: name.into(),
-            einheit: einheit.into(),
+            gelesen: einheit::lies(&einheit).ok(),
+            einheit,
             art: None,
             bereich: None,
             wertemenge: Wertemenge::Stetig,
@@ -391,10 +397,30 @@ impl Groesse {
         self.bereich = Some(bereich);
     }
 
-    /// Einheit als Text (noch ohne Dimensionsprüfung).
+    /// Einheit als Text, wie sie dasteht.
     #[must_use]
     pub fn einheit(&self) -> &str {
         &self.einheit
+    }
+
+    /// Wie ein Wert dieser Größe in die Einheit von `ziel` umgerechnet wird; `None`, wenn
+    /// beide verschiedene Dimensionen haben. Ohne lesbare Einheit zählt der Text.
+    #[must_use]
+    pub fn umrechnung_nach(&self, ziel: &Groesse) -> Option<einheit::Umrechnung> {
+        match (self.gelesen, ziel.gelesen) {
+            (Some(a), Some(b)) => a.nach(&b),
+            _ => (self.einheit == ziel.einheit).then_some(einheit::Umrechnung {
+                faktor: 1.0,
+                versatz: 0.0,
+            }),
+        }
+    }
+
+    /// Die gelesene Einheit: Dimension und Umrechnung in SI. Für eine Größe eines Modells
+    /// immer `Some`.
+    #[must_use]
+    pub fn gelesene_einheit(&self) -> Option<Einheit> {
+        self.gelesen
     }
 
     /// Art, falls angegeben.
@@ -1059,6 +1085,22 @@ pub enum ModellFehler {
         /// Name der Auswahl.
         auswahl: String,
     },
+    /// Die Einheit einer Größe ist nicht lesbar.
+    EinheitUnlesbar {
+        /// Name der Größe.
+        groesse: String,
+        /// Was nicht stimmt.
+        fehler: EinheitFehler,
+    },
+    /// Die Dimensionen einer Formel passen nicht zusammen.
+    DimensionUnstimmig {
+        /// Name des Blocks.
+        block: String,
+        /// Name des Falls in einem Fallblock.
+        fall: Option<String>,
+        /// Was nicht passt.
+        unstimmigkeit: Box<Unstimmigkeit>,
+    },
 }
 
 impl fmt::Display for ModellFehler {
@@ -1142,7 +1184,9 @@ impl fmt::Display for ModellFehler {
             | Self::DoppelteKatalogspalte { .. }
             | Self::KatalogzeileUnvollstaendig { .. }
             | Self::FremdeAuswahl { .. }
-            | Self::FalscheWahl { .. } => self.schreibe_diskret(f),
+            | Self::FalscheWahl { .. }
+            | Self::EinheitUnlesbar { .. }
+            | Self::DimensionUnstimmig { .. } => self.schreibe_diskret(f),
         }
     }
 }
@@ -1206,6 +1250,19 @@ impl ModellFehler {
                 f,
                 "Punkt \"{punkt}\": Wahl für \"{auswahl}\" ist keine Zeile der Auswahl oder doppelt"
             ),
+            ModellFehler::EinheitUnlesbar { groesse, fehler } => {
+                write!(f, "Größe \"{groesse}\": {fehler}")
+            }
+            ModellFehler::DimensionUnstimmig {
+                block,
+                fall: Some(fall),
+                unstimmigkeit,
+            } => write!(f, "Block \"{block}\", Fall \"{fall}\": {unstimmigkeit}"),
+            ModellFehler::DimensionUnstimmig {
+                block,
+                fall: None,
+                unstimmigkeit,
+            } => write!(f, "Block \"{block}\": {unstimmigkeit}"),
             // Die übrigen schreibt `fmt` selbst.
             ModellFehler::UngueltigerName { .. }
             | ModellFehler::ZusammengesetztesZeichen { .. }
@@ -1311,6 +1368,17 @@ pub(crate) fn pruefe_inhalt<'a>(
         return Err(ModellFehler::NichtEndlich);
     }
     Ok(())
+}
+
+/// Prüft, dass die Einheit einer Größe lesbar ist.
+pub(crate) fn pruefe_einheit(groesse: &Groesse) -> Result<(), ModellFehler> {
+    match einheit::lies(&groesse.einheit) {
+        Ok(_) => Ok(()),
+        Err(fehler) => Err(ModellFehler::EinheitUnlesbar {
+            groesse: groesse.name.clone(),
+            fehler,
+        }),
+    }
 }
 
 /// Prüft, dass ein Stärke-Block nur positive Größen verbindet. `groesse_von` gibt die
@@ -1596,6 +1664,7 @@ impl ModellBauer {
         if let Cow::Owned(name) = pruefe_groessenname(&groesse.name)? {
             groesse.name = name;
         }
+        pruefe_einheit(&groesse)?;
         pruefe_wertemenge(&mut groesse)?;
         self.groesse_anlegen(groesse, None)
     }
@@ -1848,6 +1917,43 @@ impl ModellBauer {
                 .ok_or_else(|| ModellFehler::LeererBlock {
                     name: block.name.clone(),
                 })?;
+            // Tabellen stehen in den Einheiten innen; eine gleichgesetzte Größe hat die von
+            // außen.
+            let umrechnung = |innen: GroesseId<Bausteinebene>, aussen: GroesseId| {
+                let ohne = einheit::Umrechnung {
+                    faktor: 1.0,
+                    versatz: 0.0,
+                };
+                match (netz.groessen.get(innen), self.modell.groessen.get(aussen)) {
+                    (Some(i), Some(a)) => i.umrechnung_nach(a).unwrap_or(ohne),
+                    _ => ohne,
+                }
+            };
+            let inhalt = match (inhalt, &block.inhalt) {
+                (Inhalt::Kennlinie(k), Inhalt::Kennlinie(innen)) => Inhalt::Kennlinie(
+                    k.umgerechnet(umrechnung(innen.x(), k.x()), umrechnung(innen.y(), k.y())),
+                ),
+                (
+                    Inhalt::Katalogspalte {
+                        auswahl,
+                        groesse,
+                        werte,
+                    },
+                    Inhalt::Katalogspalte { groesse: innen, .. },
+                ) => {
+                    let u = umrechnung(*innen, groesse);
+                    Inhalt::Katalogspalte {
+                        auswahl,
+                        groesse,
+                        werte: if u.ist_gleich() {
+                            werte
+                        } else {
+                            werte.iter().map(|w| u.wert(*w)).collect()
+                        },
+                    }
+                }
+                (inhalt, _) => inhalt,
+            };
             let name = pfadname(praefix, &block.name);
             let id = self.block_anlegen(name, inhalt, ursprung(herkunft), pruefen)?;
             if let Some(f) = fundort(Element::Block(lokal)) {
@@ -1932,7 +2038,51 @@ impl ModellBauer {
         inhalt: Inhalt,
     ) -> Result<BlockId, ModellFehler> {
         let name = pruefe_blockname(&name.into())?;
-        self.block_anlegen(name, inhalt, None, true)
+        let mut inhalt = inhalt;
+        pruefe_inhalt(&name, &inhalt, &|g| {
+            self.modell.groessen.get(g).map(Groesse::name)
+        })?;
+        self.pruefe_dimensionen(&name, &mut inhalt)?;
+        self.block_anlegen(name, inhalt, None, false)
+    }
+
+    /// Prüft die Dimensionen der Formeln eines Blocks und setzt jede Zahl, die allein einer
+    /// Größe allein gegenübersteht, in deren Einheit (siehe [`crate::einheit`]).
+    fn pruefe_dimensionen(&self, block: &str, inhalt: &mut Inhalt) -> Result<(), ModellFehler> {
+        let groessen = &self.modell.groessen;
+        let einheit = |g: GroesseId| groessen.get(g).and_then(Groesse::gelesene_einheit);
+        let name = |g: GroesseId| groessen.get(g).map(Groesse::name);
+        let pruefer = einheit::Pruefer {
+            einheit: &einheit,
+            name: &name,
+        };
+        let fehler = |fall: Option<&str>, unstimmigkeit| ModellFehler::DimensionUnstimmig {
+            block: block.to_owned(),
+            fall: fall.map(ToOwned::to_owned),
+            unstimmigkeit: Box::new(unstimmigkeit),
+        };
+        match inhalt {
+            Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } => {
+                pruefer
+                    .beziehung(links, rechts)
+                    .map_err(|u| fehler(None, u))?;
+            }
+            Inhalt::Faelle(faelle) => {
+                for (fall, links, rechts) in faelle.beziehungen_mut() {
+                    pruefer
+                        .beziehung(links, rechts)
+                        .map_err(|u| fehler(Some(fall), u))?;
+                }
+            }
+            // Tabellen stehen in den Einheiten ihrer Größen; die Wissensformen unter dem
+            // Verlauf kennen keine Formel.
+            Inhalt::Abhaengigkeit { .. }
+            | Inhalt::Richtung { .. }
+            | Inhalt::Staerke { .. }
+            | Inhalt::Kennlinie(_)
+            | Inhalt::Katalogspalte { .. } => {}
+        }
+        Ok(())
     }
 
     /// Legt einen Block an, dessen Name schon geprüft ist oder ein Pfad ist. Den Inhalt
@@ -2307,7 +2457,8 @@ impl ModellBauer {
 
     /// Das fertige Modell. Alle Prüfungen sind beim Anlegen geschehen.
     #[must_use]
-    pub fn fertig(self) -> Modell {
+    pub fn fertig(mut self) -> Modell {
+        self.modell.formeln_in_si();
         self.modell
     }
 }
@@ -2370,6 +2521,32 @@ pub struct Modell<E: Ebene = Modellebene> {
 }
 
 impl Modell {
+    /// Setzt jede Größe in jeder Formel in SI um, mit der Einheit, die sie jetzt hat. Nach
+    /// dem Einsetzen der Teile hat eine gleichgesetzte Größe die Einheit von außen.
+    fn formeln_in_si(&mut self) {
+        let groessen = &self.groessen;
+        let einheit = |g: GroesseId| groessen.get(g).and_then(Groesse::gelesene_einheit);
+        for block in self.bloecke.werte_mut() {
+            match &mut block.inhalt {
+                Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } => {
+                    einheit::in_si(links, &einheit);
+                    einheit::in_si(rechts, &einheit);
+                }
+                Inhalt::Faelle(faelle) => {
+                    for (_, links, rechts) in faelle.beziehungen_mut() {
+                        einheit::in_si(links, &einheit);
+                        einheit::in_si(rechts, &einheit);
+                    }
+                }
+                Inhalt::Abhaengigkeit { .. }
+                | Inhalt::Richtung { .. }
+                | Inhalt::Staerke { .. }
+                | Inhalt::Kennlinie(_)
+                | Inhalt::Katalogspalte { .. } => {}
+            }
+        }
+    }
+
     /// Die Paare `name = wert` des Punkts an diesem Platz in [`Modell::punkte`], in der
     /// Reihenfolge seiner Zeile, je mit der Größe oder Auswahl und den Stellen von Paar,
     /// Name und Wert im Text: Von einer Zelle im Gitter der Punkte führt das in den Text.

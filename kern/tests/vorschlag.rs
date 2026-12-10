@@ -263,7 +263,7 @@ fn listen_von_groessen_einheiten_und_merkmale() {
     // Einheiten: die häufigste zuerst, bei Gleichstand die frühere.
     let v = am_ende(KRAN, "groesse neu [");
     assert_eq!(v.ort, Vorschlagsort::Einheiten);
-    assert_eq!(texte(&v).get(..4), Some(["1", "m", "kg", "N"].as_slice()));
+    assert_eq!(texte(&v).get(..4), Some(["m", "1", "kg", "N"].as_slice()));
     assert!(v.liste.iter().all(|v| v.art == Vorschlagsart::Einheit));
     let v = am_ende(KRAN, "groesse neu [N*");
     assert_eq!((v.ersetzt.spalte, v.ersetzt.laenge), (14, 2));

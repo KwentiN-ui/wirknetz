@@ -3,7 +3,8 @@
 ## Grundsätze
 
 - **Gerechnet wird nur auf dem Server.** Der Kern (`kern`) und der Dienst (`dienst`) kommen
-  nie in die WASM-Datei des Browsers. Die CI prüft das am Abhängigkeitsbaum von `browser`.
+  nie in die WASM-Datei des Browsers. Die CI prüft das am Abhängigkeitsbaum von `browser`. Nur der
+  kleine Einheitenleser (`einheit`) darf hinein: Er rechnet Eingaben wie `3 mm` um.
 - **Die Ansicht zeigt nie alles.** Keine Liste, deren Länge mit dem Modell wächst, wird
   vollständig gezeichnet. Listen kommen begrenzt vom Server und nennen ihre Gesamtzahl.
   Modelle mit Tausenden Größen sollen flüssig bleiben.

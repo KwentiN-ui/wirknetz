@@ -237,7 +237,7 @@ fn zeilenanfang_dezimalkomma_und_ende() {
 
     // `2,5` in Formel, Bereich und Punkt.
     for (zeile, erwartet) in [
-        ("block X: A = 2,5*h", "block X: A = 2.5*h"),
+        ("block X: A = 2,5*h^2", "block X: A = 2.5*h^2"),
         (
             "groesse neu [m] 0,5..2 \"Neu\"",
             "groesse neu [m] 0.5..2 \"Neu\"",

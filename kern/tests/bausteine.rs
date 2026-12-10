@@ -222,7 +222,7 @@ const PAAR: &str = "
 baustein Paar
 groesse alpha   [1]
 groesse KA      [1]
-groesse ZE      [1]
+groesse ZE      [1000*MPa^0.5]
 groesse sigHzul [MPa]
 groesse x_max   [1]
 groesse n2      [1/s]

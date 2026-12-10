@@ -72,6 +72,11 @@ const ABSCHNITTE: &[(&str, &[Eintrag])] = &[
                 text: "block Spannung: sig = F/A",
             },
             Eintrag {
+                titel: "Zahl mit Einheit",
+                satz: "Formeln werden auf ihre Dimension geprüft; eine Konstante trägt ihre Einheit in eckigen Klammern.",
+                text: "block Gewicht: G = m*9.81[m/s^2]",
+            },
+            Eintrag {
                 titel: "Nachweis",
                 satz: "Eine Ungleichung (<= oder >=) ist ein Nachweis; die Antwort zeigt seine Auslastung.",
                 text: "block Nachweis Spannung: sig <= sig_zul",
