@@ -916,61 +916,146 @@ mod tests {
     }
 }
 
-/// Bild der Frage mit Zoom: anfangs auf die Breite der Spalte eingepasst, mit +/− oder
-/// Strg+Rad vergrößert oder verkleinert (die Spalte scrollt dann), ⤢ passt wieder ein.
+/// Bild der Frage (Rechenweg) mit derselben Kamera wie die Ebene: anfangs eingepasst; das
+/// Rad zoomt um den Zeiger, Ziehen auf dem Grund verschiebt, +/− zoomen um die Mitte, ⤢
+/// passt wieder ein, ▣ zeigt das ganze Bild.
 #[component]
 fn FrageBildZoom() -> impl IntoView {
-    let massstab = RwSignal::new(None::<f64>);
-    let inhalt = NodeRef::<leptos::html::Div>::new();
-    // Maßstab, mit dem das Bild gerade gezeichnet ist (eingepasst: gezeichnete durch eigene Breite).
+    // Lage der Leinwand im Feld (x, y in Pixeln, Maßstab); `None`: eingepasst.
+    let sicht = RwSignal::new(None::<(f64, f64, f64)>);
+    let feld = NodeRef::<leptos::html::Div>::new();
+    // Ziehen: Start des Zeigers und Sicht bei Beginn; `bewegt` verhindert danach den Klick.
+    let zug = StoredValue::new(None::<(f64, f64, (f64, f64, f64))>);
+    let bewegt = StoredValue::new(false);
+    let svg_von = move || {
+        feld.get_untracked()?
+            .query_selector("svg.blockbild")
+            .ok()
+            .flatten()
+    };
+    // Die Sicht, wie sie gerade aussieht (auch eingepasst, aus der Lage des Bilds).
     let jetzt = move || {
-        massstab.get_untracked().or_else(|| {
-            let svg = inhalt
-                .get_untracked()?
-                .query_selector("svg.blockbild")
-                .ok()??;
+        sicht.get_untracked().or_else(|| {
+            let f = feld.get_untracked()?;
+            let svg = svg_von()?;
             let eigen: f64 = svg.get_attribute("width")?.parse().ok()?;
-            (eigen > 0.0).then(|| svg.get_bounding_client_rect().width() / eigen)
+            let (r, c) = (svg.get_bounding_client_rect(), f.get_bounding_client_rect());
+            (eigen > 0.0).then(|| (r.left() - c.left(), r.top() - c.top(), r.width() / eigen))
         })
     };
-    let zoome = move |faktor: f64| {
-        if let Some(m) = jetzt() {
-            massstab.set(Some((m * faktor).clamp(0.05, 4.0)));
+    let zoome_um = move |px: f64, py: f64, faktor: f64| {
+        if let Some((x, y, m)) = jetzt() {
+            let neu = (m * faktor).clamp(0.05, 4.0);
+            let k = neu / m;
+            sicht.set(Some((px - (px - x) * k, py - (py - y) * k, neu)));
         }
     };
+    let mitte = move || {
+        feld.get_untracked().map_or((0.0, 0.0), |f| {
+            let r = f.get_bounding_client_rect();
+            (r.width() / 2.0, r.height() / 2.0)
+        })
+    };
     let rad = move |ev: leptos::ev::WheelEvent| {
-        if ev.ctrl_key() {
-            ev.prevent_default();
-            zoome((-ev.delta_y() * 0.0015).exp());
+        let Some(f) = feld.get_untracked() else {
+            return;
+        };
+        ev.prevent_default();
+        let r = f.get_bounding_client_rect();
+        zoome_um(
+            f64::from(ev.client_x()) - r.left(),
+            f64::from(ev.client_y()) - r.top(),
+            (-ev.delta_y() * 0.0015).exp(),
+        );
+    };
+    let fassen = move |ev: leptos::ev::PointerEvent| {
+        use web_sys::wasm_bindgen::JsCast as _;
+        if ev.button() != 0 {
+            return;
         }
+        let bedienbar = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|e| {
+                e.closest("a, button, input, select, textarea, .bild-zoom")
+                    .ok()
+                    .flatten()
+                    .is_some()
+            });
+        if bedienbar {
+            return;
+        }
+        if let Some(s) = jetzt() {
+            bewegt.set_value(false);
+            zug.set_value(Some((
+                f64::from(ev.client_x()),
+                f64::from(ev.client_y()),
+                s,
+            )));
+        }
+    };
+    let ziehen = move |ev: leptos::ev::PointerEvent| {
+        if let Some((x0, y0, (x, y, m))) = zug.get_value() {
+            let (dx, dy) = (f64::from(ev.client_x()) - x0, f64::from(ev.client_y()) - y0);
+            if !bewegt.get_value() && dx.hypot(dy) < 3.0 {
+                return;
+            }
+            bewegt.set_value(true);
+            sicht.set(Some((x + dx, y + dy, m)));
+        }
+    };
+    let loslassen = move |_: leptos::ev::PointerEvent| zug.set_value(None);
+    let ganz = move || {
+        let f = feld.get_untracked()?;
+        let svg = svg_von()?;
+        let b: f64 = svg.get_attribute("width")?.parse().ok()?;
+        let h: f64 = svg.get_attribute("height")?.parse().ok()?;
+        let r = f.get_bounding_client_rect();
+        let m = ((r.width() - 8.0) / b)
+            .min((r.height() - 8.0) / h)
+            .clamp(0.05, 4.0);
+        (b > 0.0 && h > 0.0).then(|| ((r.width() - b * m) / 2.0, (r.height() - h * m) / 2.0, m))
     };
     view! {
         <div class="bild-zoom">
-            <button type="button" title="vergrößern (auch Strg+Rad)" on:click=move |_| zoome(1.25)>"+"</button>
-            <button type="button" title="verkleinern (auch Strg+Rad)" on:click=move |_| zoome(0.8)>"−"</button>
-            <button type="button" title="auf die Breite einpassen" on:click=move |_| massstab.set(None)>"⤢"</button>
+            <button type="button" title="vergrößern (auch Rad)" on:click=move |_| { let (x, y) = mitte(); zoome_um(x, y, 1.25); }>"+"</button>
+            <button type="button" title="verkleinern (auch Rad)" on:click=move |_| { let (x, y) = mitte(); zoome_um(x, y, 0.8); }>"−"</button>
+            <button type="button" title="lesbar einpassen" on:click=move |_| sicht.set(None)>"⤢"</button>
             <button type="button" title="ganzes Bild ins Feld" data-ganz="" on:click=move |_| {
-                let ganz = (|| {
-                    let feld = inhalt.get_untracked()?;
-                    let svg = feld.query_selector("svg.blockbild").ok()??;
-                    let b: f64 = svg.get_attribute("width")?.parse().ok()?;
-                    let h: f64 = svg.get_attribute("height")?.parse().ok()?;
-                    let r = feld.get_bounding_client_rect();
-                    (b > 0.0 && h > 0.0).then(|| ((r.width() - 8.0) / b).min((r.height() - 8.0) / h))
-                })();
-                if let Some(m) = ganz {
-                    massstab.set(Some(m.clamp(0.05, 4.0)));
+                if let Some(s) = ganz() {
+                    sicht.set(Some(s));
                 }
             }>"▣"</button>
         </div>
         <div
             class="bild-gezoomt"
-            class:eingepasst=move || massstab.get().is_none()
-            node_ref=inhalt
+            class:eingepasst=move || sicht.get().is_none()
+            class:frei=move || sicht.get().is_some()
+            node_ref=feld
             on:wheel=rad
-            style=move || massstab.get().map_or_else(String::new, |m| format!("zoom: {m}"))
+            on:pointerdown=fassen
+            on:pointermove=ziehen
+            on:pointerup=loslassen
+            on:pointerleave=loslassen
+            // Nach dem Verschieben ist das Loslassen kein Klick auf das Bild.
+            on:click:capture=move |ev| {
+                if bewegt.get_value() {
+                    bewegt.set_value(false);
+                    ev.prevent_default();
+                    ev.stop_propagation();
+                }
+            }
         >
-            <FrageBild/>
+            <div
+                class="bild-leinwand"
+                style=move || {
+                    sicht.get().map_or_else(String::new, |(x, y, m)| {
+                        format!("transform: translate({x:.1}px, {y:.1}px) scale({m:.4})")
+                    })
+                }
+            >
+                <FrageBild/>
+            </div>
         </div>
     }
 }

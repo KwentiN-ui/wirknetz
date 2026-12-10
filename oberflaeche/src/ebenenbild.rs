@@ -348,6 +348,11 @@ struct TeilWerte(StoredValue<HashMap<String, (Elementwert, String)>>);
 #[derive(Clone, Copy)]
 struct TeilNachweise(StoredValue<HashMap<String, protokoll::Teilnachweise>>);
 
+/// In Fragen: das Element, dessen Karte offen ist. Ein Klick wählt nur; die Karte geht erst
+/// mit Doppelklick oder Rechtsklick auf, damit sie beim Wählen nicht im Weg steht.
+#[derive(Clone, Copy)]
+struct KarteOffen(RwSignal<Option<Wahl>>);
+
 fn teilnachweise_hier(
     bild: &Ebenenbild,
     ort: Option<&TeilPfad>,
@@ -1042,8 +1047,15 @@ fn Lagebild(
             .collect::<Vec<_>>(),
     );
     let karten_werte = StoredValue::new(werte.clone().unwrap_or_default());
+    let karte_offen = KarteOffen(RwSignal::new(None));
+    if in_fragen {
+        provide_context(karte_offen);
+    }
     let gewaehlt_nr = Memo::new(move |_| {
         let w = wahl.get()?;
+        if karte_offen.0.with(|k| k.as_ref() != Some(&w)) {
+            return None;
+        }
         karten_knoten.with_value(|k| k.iter().position(|(e, _)| Wahl::von(e) == w))
     });
     // Mit einer Frage: welche Knoten in ihr vorkommen (bekannt, gesucht, Nachweis oder im
@@ -1472,26 +1484,48 @@ fn Lagebild(
             }
         })
     });
+    // Die gemeinsame Auswahl der Werkbank (Tabelle der Frage, Einfluss, Verlauf …): Ein
+    // Klick auf eine Größe oder einen Nachweis wählt sie dort mit.
+    let werkbank_auswahl = use_context::<crate::auswahl::Auswahl>();
     let klick = bearbeiten.map(|_| {
         let steuer = steuer.clone();
-        Callback::new(move |(nr, ev): (usize, leptos::ev::MouseEvent)| {
-            if zeichnen.gerade_gezogen.get_value() {
-                zeichnen.gerade_gezogen.set_value(false);
-                return;
-            }
-            if ev.shift_key() || ev.ctrl_key() || ev.meta_key() {
-                zeichnen.markiert.update(|m| {
-                    if !m.remove(&nr) {
-                        m.insert(nr);
+        Callback::new(
+            move |(nr, ev, werkbank): (usize, leptos::ev::MouseEvent, Option<String>)| {
+                if zeichnen.gerade_gezogen.get_value() {
+                    zeichnen.gerade_gezogen.set_value(false);
+                    return;
+                }
+                if ev.shift_key() || ev.ctrl_key() || ev.meta_key() {
+                    zeichnen.markiert.update(|m| {
+                        if !m.remove(&nr) {
+                            m.insert(nr);
+                        }
+                    });
+                    if let (Some(a), Some(g)) = (
+                        werkbank_auswahl,
+                        werkbank
+                            .as_deref()
+                            .and_then(crate::auswahl::Gewaehlt::aus_wert),
+                    ) {
+                        a.klick(g, true);
                     }
-                });
-                return;
-            }
-            zeichnen.markiert.set(std::iter::once(nr).collect());
-            if let Some(w) = zeichnen.wahlwert(nr) {
-                steuer.gehe(&[(ELEMENT, Some(w))], true);
-            }
-        })
+                    return;
+                }
+                zeichnen.markiert.set(std::iter::once(nr).collect());
+                if let Some(w) = zeichnen.wahlwert(nr) {
+                    match werkbank {
+                        Some(a) => steuer.gehe(
+                            &[
+                                (ELEMENT, Some(w)),
+                                (crate::auswahl::AUSWAHL_SCHLUESSEL, Some(a)),
+                            ],
+                            true,
+                        ),
+                        None => steuer.gehe(&[(ELEMENT, Some(w))], true),
+                    }
+                }
+            },
+        )
     });
     // Die Wahl in der Adresse (auch aus dem Finder oder dem Code) ist die Mehrfachwahl,
     // solange sie nicht schon darin liegt.
@@ -2949,7 +2983,7 @@ fn Knotenbild(
     /// Beim Bearbeiten: Zeiger gedrückt auf dem Knoten (oder seinem Anfasser).
     greife: Option<Callback<(usize, leptos::ev::PointerEvent)>>,
     /// Beim Bearbeiten: Klick mit der Umschalttaste oder nach dem Ziehen.
-    klick: Option<Callback<(usize, leptos::ev::MouseEvent)>>,
+    klick: Option<Callback<(usize, leptos::ev::MouseEvent, Option<String>)>>,
     /// Bei einem Teil: Mitte und Seite (links) jedes Platzes am Rand.
     #[prop(optional)]
     plaetze: Vec<(f64, f64, bool)>,
@@ -2960,9 +2994,29 @@ fn Knotenbild(
     let k = knoten.kasten;
     let (cx, cy) = mitte(&k);
     let meine = Wahl::von(&knoten.element);
+    // Gewählt hier oder in der gemeinsamen Auswahl der Werkbank (eine Größe aus der Tabelle
+    // der Frage, aus Einfluss …), mit dem vollen Namen am Ort der Ebene.
+    let in_werkbank = {
+        let ort = steuer
+            .abfrage
+            .with_untracked(|q| q.get_str("ort").map(str::to_owned));
+        match &knoten.element {
+            Ebenenelement::Groesse(g) => Some(crate::auswahl::Gewaehlt::Groesse(
+                protokoll::GroesseName::neu(in_frage_name(ort.as_deref(), g.name.als_str())),
+            )),
+            _ => None,
+        }
+    };
+    let werkbank_auswahl = use_context::<crate::auswahl::Auswahl>();
+    let karte_auf = use_context::<KarteOffen>();
     let gewaehlt = {
         let meine = meine.clone();
-        Memo::new(move |_| wahl.with(|w| w.as_ref() == Some(&meine)))
+        Memo::new(move |_| {
+            wahl.with(|w| w.as_ref() == Some(&meine))
+                || werkbank_auswahl
+                    .zip(in_werkbank.as_ref())
+                    .is_some_and(|(a, g)| a.liste.with(|l| l.contains(g)))
+        })
     };
     let zeige = {
         let element = knoten.element.clone();
@@ -3064,7 +3118,7 @@ fn Knotenbild(
         move |ev: leptos::ev::MouseEvent| {
             ev.stop_propagation();
             if let Some(k) = klick {
-                k.run((nr, ev));
+                k.run((nr, ev, werkbank_wahl.clone()));
                 return;
             }
             match &werkbank_wahl {
@@ -3453,7 +3507,28 @@ fn Knotenbild(
                 let (x, y) = versatz.get();
                 if x == 0.0 && y == 0.0 { String::new() } else { format!("translate({x} {y})") }
             }
-            on:click=waehle
+            on:click=waehle.clone()
+            on:dblclick={
+                let meine = meine.clone();
+                move |ev: leptos::ev::MouseEvent| {
+                    if let Some(k) = karte_auf {
+                        ev.stop_propagation();
+                        k.0.set(Some(meine.clone()));
+                    }
+                }
+            }
+            on:contextmenu={
+                let meine = meine.clone();
+                move |ev: leptos::ev::MouseEvent| {
+                    if let Some(k) = karte_auf {
+                        ev.prevent_default();
+                        if !gewaehlt.get_untracked() {
+                            waehle(ev);
+                        }
+                        k.0.set(Some(meine.clone()));
+                    }
+                }
+            }
             on:mouseenter=zeige
             on:mouseleave=weg_hinweis
             on:pointerdown=move |ev| {
@@ -3575,9 +3650,13 @@ fn FrageKarte(
     steuer: Steuer,
 ) -> impl IntoView {
     let ort = ort.as_deref();
+    let karte_offen = use_context::<KarteOffen>();
     let schliessen = {
         let steuer = steuer.clone();
-        move |_| steuer.gehe(&[(ELEMENT, None)], true)
+        move |_| match karte_offen {
+            Some(k) => k.0.set(None),
+            None => steuer.gehe(&[(ELEMENT, None)], true),
+        }
     };
     // Esc schließt die Karte, solange kein Finder offen ist (der schließt mit Esc sich).
     {
@@ -3600,7 +3679,10 @@ fn FrageKarte(
                         .flatten()
                         .is_some();
                 if ev.key() == "Escape" && !ev.default_prevented() && !finder_offen {
-                    steuer.gehe(&[(ELEMENT, None)], true);
+                    match karte_offen {
+                        Some(k) => k.0.set(None),
+                        None => steuer.gehe(&[(ELEMENT, None)], true),
+                    }
                 }
             });
             on_cleanup(move || h.remove());
