@@ -1,7 +1,7 @@
 //! Anschlüsse: welche Größen ein Baustein nach außen zeigt und welche von außen benutzt
 //! werden.
 //!
-//! Eine Größe, die im Baustein mit `anschluss` statt `groesse` beginnt, ist ein Anschluss
+//! Eine Größe, die im Baustein mit `port` statt `quantity` beginnt, ist ein Anschluss
 //! ([`super::Groesse::ist_anschluss`]). An der Rechnung ändert das nichts; Übergaben und
 //! Pfade auf andere Größen bleiben erlaubt. [`Modell::aussennutzung`] sagt je Teil und je
 //! Baustein, welche Größen von außen benutzt werden (durch eine Übergabe oder über einen
@@ -30,10 +30,10 @@ pub struct Aussennutzung {
 /// Wer eine Größe eines Teils von außen benutzt, auf der Ebene `E`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Nutzer<E: Ebene> {
-    /// Das Teil selbst mit einer Übergabe (`teil s1: Stufe (n = n1)`).
+    /// Das Teil selbst mit einer Übergabe (`part s1: Stufe (n = n1)`).
     Uebergabe(TeilId<E>),
     /// Ein anderes Teil, dessen Übergabe außen diese Größe nennt
-    /// (`teil s2: Stufe (n = s1.n)`).
+    /// (`part s2: Stufe (n = s1.n)`).
     UebergabeAn(TeilId<E>),
     /// Ein Block jeder Wissensform, auch ein Nachweis, mit einem Pfad auf die Größe.
     Block(BlockId<E>),
@@ -59,7 +59,7 @@ impl Aussennutzungen {
         self.teile.get(&teil).unwrap_or(&self.leer)
     }
 
-    /// Dasselbe für ein Teil in der Beschreibung des Bausteins `baustein`, auch wenn das
+    /// Dasselbe für ein Teil in der Beschreibung des Bausteins `component`, auch wenn das
     /// Modell diesen Baustein nicht verwendet.
     #[must_use]
     pub fn teil_im_baustein(
@@ -82,7 +82,7 @@ impl Aussennutzungen {
 
 impl Baustein {
     /// Die Anschlüsse des Bausteins in der Reihenfolge des Texts: seine Größen, die mit
-    /// `anschluss` beginnen.
+    /// `port` beginnen.
     pub fn anschluesse(&self) -> impl Iterator<Item = (GroesseId<Bausteinebene>, &Groesse)> + '_ {
         self.groessen().filter(|(_, g)| g.ist_anschluss())
     }

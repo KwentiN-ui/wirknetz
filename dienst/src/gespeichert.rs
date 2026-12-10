@@ -1,4 +1,4 @@
-//! Gespeicherte Fragen (Scheibe 4, Teil C): der Abschnitt `frage` des Kerns als Paare der
+//! Gespeicherte Fragen (Scheibe 4, Teil C): der Abschnitt `question` des Kerns als Paare der
 //! Adresse und zurück. Der Dienst baut nichts nach, was der Kern liefert: Lesen, Stellbarkeit
 //! und Vorschläge kommen aus dem Kern, hier wird nur übersetzt.
 

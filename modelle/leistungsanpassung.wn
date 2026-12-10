@@ -3,21 +3,21 @@
 # gleicht (P = U^2/(4*R_i)); an beiden Enden des Lastbereichs ist sie kleiner. Wer nur die
 # Ecken des Bereichs rechnet, hält die Erwärmung für nachgewiesen.
 
-groesse U      [V]                       "Leerlaufspannung der Quelle"
-groesse R_i    [Ohm]                     "Innenwiderstand der Quelle"
-groesse R_L    [Ohm]  abzudecken 1..100  "Lastwiderstand"
-groesse P      [W]                       "Leistung an der Last"
-groesse P_zul  [W]                       "Zulässige Verlustleistung der Last"
+quantity U      [V]                   "Leerlaufspannung der Quelle"
+quantity R_i    [Ohm]                 "Innenwiderstand der Quelle"
+quantity R_L    [Ohm]  demand 1..100  "Lastwiderstand"
+quantity P      [W]                   "Leistung an der Last"
+quantity P_zul  [W]                   "Zulässige Verlustleistung der Last"
 
 block Leistung:   P = U^2*R_L/(R_L + R_i)^2
 block Erwaermung: P <= P_zul
 
-punkt Netzteil: U = 12[V], R_i = 8[Ohm], R_L = 50[Ohm], P_zul = 4[W]
+point Netzteil: U = 12[V], R_i = 8[Ohm], R_L = 50[Ohm], P_zul = 4[W]
 
-frage Lastbereich "Größte Leistung über alle Lastwiderstände"
-    bekannt   U = 12[V], R_i = 8[Ohm], P_zul = 4[W]
-    bereich   R_L = 2..50[Ohm]
-    gesucht   P
-    nachweise Erwaermung
-    start     Netzteil
-ende
+question Lastbereich "Größte Leistung über alle Lastwiderstände"
+    known  U = 12[V], R_i = 8[Ohm], P_zul = 4[W]
+    range  R_L = 2..50[Ohm]
+    find   P
+    checks Erwaermung
+    start  Netzteil
+end

@@ -262,7 +262,7 @@ fn gesuchte_groesse_im_punkt_ist_folge() {
 fn rollen_ueber_teile_hinweg() {
     // n2 steht außen und folgt aus Größen des Teils s1; s2.v folgt über n2 aus dem Teil s2.
     let text = format!(
-        "{GETRIEBE_KETTE}\npunkt Probe: s1.u = 2.857, n2 = 8.75[1/s], s1.d1 = 0.063[m], s2.v = 1.7[m/s], \
+        "{GETRIEBE_KETTE}\npoint Probe: s1.u = 2.857, n2 = 8.75[1/s], s1.d1 = 0.063[m], s2.v = 1.7[m/s], \
          s2.d1 = 0.06[m], s1.z1 = 21, s1.z2 = 60, s1.m = 0.003[m], s1.n = 25[1/s], s2.m = 0.004[m], s2.z1 = 15\n"
     );
     let modell = lies_modell(&text).unwrap();
@@ -297,11 +297,11 @@ fn rollen_ueber_teile_hinweg() {
 fn auskunft_an_langer_kette() {
     use std::fmt::Write as _;
     let glieder = 100_000;
-    let mut text = String::from("groesse k [1] waehlbar\ngroesse x0 [1]\nblock B0: x0 = k\n");
+    let mut text = String::from("quantity k [1] design\nquantity x0 [1]\nblock B0: x0 = k\n");
     for i in 1..=glieder {
         writeln!(
             text,
-            "groesse x{i} [1]\nblock B{i}: x{i} = 1.001*x{}",
+            "quantity x{i} [1]\nblock B{i}: x{i} = 1.001*x{}",
             i - 1
         )
         .unwrap();

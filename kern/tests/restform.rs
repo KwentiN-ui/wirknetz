@@ -19,7 +19,7 @@ fn loese(
 ) -> f64 {
     let mut text = String::new();
     for g in groessen.split_whitespace() {
-        writeln!(text, "groesse {g} [1]").unwrap();
+        writeln!(text, "quantity {g} [1]").unwrap();
     }
     text.push_str(bloecke);
     let modell = lies_modell(&text).unwrap();

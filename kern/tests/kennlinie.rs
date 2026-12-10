@@ -14,8 +14,8 @@ use wirknetz_kern::{
     Struktur, Verlaufsfrage, ZusatzFehler, Zusatzblock, Zusatzinhalt, lies_modell, verlauf,
 };
 
-const FEDER: &str = "groesse s [m] -0.01..0.05\ngroesse F [N] -100..400\n\
-kennlinie Feder: F ueber s\n  0:    0\n  0.01: 120\n  0.02: 300\n";
+const FEDER: &str = "quantity s [m] -0.01..0.05\nquantity F [N] -100..400\n\
+curve Feder: F over s\n  0:    0\n  0.01: 120\n  0.02: 300\n";
 
 fn id(modell: &Modell, name: &str) -> GroesseId {
     modell.groesse_id(name).unwrap()
@@ -163,18 +163,18 @@ fn abnahme_15_kennlinie_in_beide_richtungen() {
 #[test]
 fn abnahme_15_lesefehler() {
     let fehler =
-        lies_modell("groesse s [m]\ngroesse F [N]\nkennlinie K: F ueber s\n  0: 1\n").unwrap_err();
+        lies_modell("quantity s [m]\nquantity F [N]\ncurve K: F over s\n  0: 1\n").unwrap_err();
     assert_eq!(fehler.stelle.zeile, 3);
     assert!(
         matches!(fehler.ursache, LeseUrsache::Kennlinie(_)),
         "{fehler}"
     );
     let fehler = lies_modell(
-        "groesse s [m]\ngroesse F [N]\nkennlinie K: F ueber s\n  0: 1\n  0.5: 2\n  0.5: 3\n",
+        "quantity s [m]\nquantity F [N]\ncurve K: F over s\n  0: 1\n  0.5: 2\n  0.5: 3\n",
     )
     .unwrap_err();
     assert_eq!(fehler.stelle.zeile, 6, "{fehler}");
-    let fehler = lies_modell("groesse s [m]\n0.5: 2\n").unwrap_err();
+    let fehler = lies_modell("quantity s [m]\n0.5: 2\n").unwrap_err();
     assert_eq!(fehler.stelle.zeile, 2);
     assert!(
         matches!(fehler.ursache, LeseUrsache::StuetzpunktOhneKennlinie { .. }),
@@ -182,7 +182,7 @@ fn abnahme_15_lesefehler() {
     );
     // Schreibweisen des Stützpunkts.
     let modell = lies_modell(
-        "groesse s [m]\ngroesse F [N]\nkennlinie K: F über s\n  1 : 2\n  2:4\n  3: 6 # Kommentar\n",
+        "quantity s [m]\nquantity F [N]\ncurve K: F over s\n  1 : 2\n  2:4\n  3: 6 # Kommentar\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -195,7 +195,7 @@ fn abnahme_15_lesefehler() {
 fn abnahme_16_kennlinie_mit_100000_punkten() {
     const ANZAHL: u32 = 100_000;
     // y = x^2 über x von 1 bis 2.
-    let mut text = String::from("groesse x [1]\ngroesse y [1]\nkennlinie Parabel: y ueber x\n");
+    let mut text = String::from("quantity x [1]\nquantity y [1]\ncurve Parabel: y over x\n");
     for i in 0..ANZAHL {
         let x = 1.0 + f64::from(i) / f64::from(ANZAHL - 1);
         let _ = writeln!(text, "  {x}: {}", x * x);
@@ -225,8 +225,8 @@ fn abnahme_16_kennlinie_mit_100000_punkten() {
 
 #[test]
 fn kennlinie_als_zusatzblock() {
-    let modell = lies_modell("groesse s [m] -0.01..0.05\ngroesse F [N] -100..400\n").unwrap();
-    let text = "kennlinie Feder: F ueber s\n  0:    0\n  0.01: 120\n  0.02: 300\n";
+    let modell = lies_modell("quantity s [m] -0.01..0.05\nquantity F [N] -100..400\n").unwrap();
+    let text = "curve Feder: F over s\n  0:    0\n  0.01: 120\n  0.02: 300\n";
     let zusatz = Zusatzblock::lies(&modell, text).unwrap();
     assert!(matches!(zusatz.inhalt(), Zusatzinhalt::Kennlinie(_)));
     assert!(zusatz.ist_gleichung());
@@ -243,13 +243,12 @@ fn kennlinie_als_zusatzblock() {
     let l = loese(&frage, id(&modell, "s"), 0.015).unwrap();
     nahe(l.wert(id(&modell, "F")).unwrap(), 210.0, "F(0.015)");
     // Dieselben Lesefehler wie in der Datei.
-    let fehler = Zusatzblock::lies(&modell, "kennlinie K: F ueber s\n  0: 1\n").unwrap_err();
+    let fehler = Zusatzblock::lies(&modell, "curve K: F over s\n  0: 1\n").unwrap_err();
     assert!(
         matches!(fehler, ZusatzFehler::Lesen(LeseUrsache::Kennlinie(_))),
         "{fehler}"
     );
-    let fehler =
-        Zusatzblock::lies(&modell, "kennlinie K: F ueber s\n  0: 1\n  0.5 2\n").unwrap_err();
+    let fehler = Zusatzblock::lies(&modell, "curve K: F over s\n  0: 1\n  0.5 2\n").unwrap_err();
     assert!(
         matches!(fehler, ZusatzFehler::Lesen(LeseUrsache::DoppelpunktFehlt)),
         "{fehler}"

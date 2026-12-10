@@ -230,7 +230,7 @@ fn abnahme_10_kleine_faelle() {
     };
     // Abhängigkeit allein: offen wegen dieses Blocks.
     let (m, o, heben) = lies(
-        "groesse a [1]\ngroesse b [1]\nblock A: abhaengig a, b\n",
+        "quantity a [1]\nquantity b [1]\nblock A: depends a, b\n",
         &["a"],
         "b",
     );
@@ -243,21 +243,21 @@ fn abnahme_10_kleine_faelle() {
     );
     assert_eq!(heben, a_block);
     // Zwei Waagen hintereinander: Vorzeichen multiplizieren sich.
-    let zwei = "groesse x [1]\ngroesse y [1]\ngroesse z [1]\nblock W1: waage x, y |\n\
-                block W2: waage y, z |\n";
+    let zwei = "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock W1: balance x, y |\n\
+                block W2: balance y, z |\n";
     let (m, o, _) = lies(zwei, &["x"], "z");
     assert_eq!(
         o.tendenz(id(&m, "x")),
         Some(&Tendenz::Steigt),
         "- mal - ist +"
     );
-    let eins = "groesse x [1]\ngroesse y [1]\ngroesse z [1]\nblock W1: waage x, y |\n\
-                block W2: waage z | y\n";
+    let eins = "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock W1: balance x, y |\n\
+                block W2: balance z | y\n";
     let (m, o, _) = lies(eins, &["x"], "z");
     assert_eq!(o.tendenz(id(&m, "x")), Some(&Tendenz::Faellt));
     // Zwei Wege mit verschiedenem Vorzeichen.
-    let beide = "groesse x [1]\ngroesse y [1]\ngroesse w [1]\ngroesse z [1]\n\
-                 block Auf: waage y | x\nblock Ab: waage w, x |\nblock Summe: waage z | y, w\n";
+    let beide = "quantity x [1]\nquantity y [1]\nquantity w [1]\nquantity z [1]\n\
+                 block Auf: balance y | x\nblock Ab: balance w, x |\nblock Summe: balance z | y, w\n";
     let (m, o, _) = lies(beide, &["x"], "z");
     assert_eq!(
         o.tendenz(id(&m, "x")),
@@ -268,7 +268,7 @@ fn abnahme_10_kleine_faelle() {
     );
     // Eine unbeteiligte bekannte Größe.
     let (m, o, _) = lies(
-        "groesse x [1]\ngroesse y [1]\ngroesse u [1]\nblock W: waage y | x\n",
+        "quantity x [1]\nquantity y [1]\nquantity u [1]\nblock W: balance y | x\n",
         &["x", "u"],
         "y",
     );
@@ -279,8 +279,8 @@ fn abnahme_10_kleine_faelle() {
 #[test]
 fn abnahme_11_schleife_aus_waagen() {
     let modell = lies_modell(
-        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\nblock W1: waage y | x, z\n\
-         block W2: waage z | y, x\n",
+        "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock W1: balance y | x, z\n\
+         block W2: balance z | y, x\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -303,9 +303,9 @@ fn schleife_aus_formeln_am_punkt() {
     // y = x + z/2, z = y/2 + x: am Punkt linear gelöst steigen beide mit x. Eine Waage
     // außerhalb verhindert die Zahl.
     let modell = lies_modell(
-        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\ngroesse v [1]\n\
-         block G1: y = x + z/2\nblock G2: z = y/2 + x\nblock W: waage v | y\n\
-         punkt P: x = 1, y = 4, z = 3, v = 1\n",
+        "quantity x [1]\nquantity y [1]\nquantity z [1]\nquantity v [1]\n\
+         block G1: y = x + z/2\nblock G2: z = y/2 + x\nblock W: balance v | y\n\
+         point P: x = 1, y = 4, z = 3, v = 1\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -330,9 +330,9 @@ fn schleife_aus_formeln_am_punkt() {
 fn schleife_aus_formel_und_staerke() {
     // y = x + z und z proportional zu y: am Punkt dy = dx + dz, dz = dy/2, also dy = 2 dx.
     let modell = lies_modell(
-        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\ngroesse v [1]\n\
-         block G: y = x + z\nblock S: staerke z * y^-1\nblock W: waage v | y\n\
-         punkt P: x = 1, y = 2, z = 1, v = 1\n",
+        "quantity x [1]\nquantity y [1]\nquantity z [1]\nquantity v [1]\n\
+         block G: y = x + z\nblock S: scaling z * y^-1\nblock W: balance v | y\n\
+         point P: x = 1, y = 2, z = 1, v = 1\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -345,9 +345,9 @@ fn schleife_aus_formel_und_staerke() {
     assert_eq!(o.tendenz(id(&modell, "x")), Some(&Tendenz::Steigt));
     // Mit z proportional zu y^4 ist dz = 4 z/y dy = 2 dy, also dy = dx + 2 dy und dy = -dx.
     let modell = lies_modell(
-        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\ngroesse v [1]\n\
-         block G: y = x + z\nblock S: staerke z * y^-4\nblock W: waage v | y\n\
-         punkt P: x = 1, y = 2, z = 1, v = 1\n",
+        "quantity x [1]\nquantity y [1]\nquantity z [1]\nquantity v [1]\n\
+         block G: y = x + z\nblock S: scaling z * y^-4\nblock W: balance v | y\n\
+         point P: x = 1, y = 2, z = 1, v = 1\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -386,13 +386,13 @@ fn abnahme_13_kette_aus_waagen() {
     } else {
         100_000
     };
-    let mut text = String::from("groesse y0 [1]\n");
+    let mut text = String::from("quantity y0 [1]\n");
     for i in 1..=ANZAHL {
         // Abwechselnd gleich- und gegenläufig: am Ende steigt y mit y0 (gerade Zahl).
         let (seite, ende) = if i % 2 == 0 { ("|", "") } else { (",", " |") };
         let _ = writeln!(
             text,
-            "groesse y{i} [1]\nblock W{i}: waage y{i} {seite} y{}{ende}",
+            "quantity y{i} [1]\nblock W{i}: balance y{i} {seite} y{}{ende}",
             i - 1
         );
     }
@@ -421,11 +421,11 @@ fn abnahme_13_kette_aus_waagen() {
 
 #[test]
 fn zusatzblock_jeder_wissensform() {
-    let modell = lies_modell("groesse x [1]\ngroesse y [1]\ngroesse z [1] -1..1\n").unwrap();
+    let modell = lies_modell("quantity x [1]\nquantity y [1]\nquantity z [1] -1..1\n").unwrap();
     for (text, form) in [
-        ("Ahnung: abhaengig x, y", Wissensform::Abhaengigkeit),
-        ("Richtung: waage y | x", Wissensform::Richtung),
-        ("Gesetz: staerke y * x^-2", Wissensform::Staerke),
+        ("Ahnung: depends x, y", Wissensform::Abhaengigkeit),
+        ("Richtung: balance y | x", Wissensform::Richtung),
+        ("Gesetz: scaling y * x^-2", Wissensform::Staerke),
         ("Formel: y = 2*x", Wissensform::Verlauf),
     ] {
         let zusatz = Zusatzblock::lies(&modell, text).unwrap();
@@ -434,7 +434,7 @@ fn zusatzblock_jeder_wissensform() {
         assert!(zusatz.als_modellzeile().starts_with("block "));
     }
     // Eine Waage als Zusatzblock gibt die Antwort ohne Zahl.
-    let zusatz = Zusatzblock::lies(&modell, "Richtung: waage y | x").unwrap();
+    let zusatz = Zusatzblock::lies(&modell, "Richtung: balance y | x").unwrap();
     let struktur = Struktur::neu(&modell);
     let f = struktur
         .pruefe(
@@ -450,5 +450,5 @@ fn zusatzblock_jeder_wissensform() {
     };
     assert_eq!(o.tendenz(id(&modell, "x")), Some(&Tendenz::Steigt));
     // Größe mit Vorzeichen in einer Stärke: derselbe Fehler wie im Modell.
-    assert!(Zusatzblock::lies(&modell, "Gesetz: staerke y * z").is_err());
+    assert!(Zusatzblock::lies(&modell, "Gesetz: scaling y * z").is_err());
 }

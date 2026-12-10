@@ -34,11 +34,11 @@ fn nahe(a: f64, b: f64) -> bool {
 
 /// Ein Extrem im Inneren: `y` hat sein Maximum bei `x = 3`, beide Ecken geben 6. Der
 /// Eckenweg allein gäbe das Band 6..9 (mit dem Wert); die Suche findet 10.
-const PARABEL: &str = "groesse x [1] unsicher 1..5\n\
-                       groesse a [1] unsicher 0.9..1.1\n\
-                       groesse r [1] unsicher\n\
-                       groesse y [1]\n\
-                       groesse z [1]\n\
+const PARABEL: &str = "quantity x [1] uncertain 1..5\n\
+                       quantity a [1] uncertain 0.9..1.1\n\
+                       quantity r [1] uncertain\n\
+                       quantity y [1]\n\
+                       quantity z [1]\n\
                        block Y: y = 10 - (x - 3)^2\n\
                        block Z: z = a*y*r\n\
                        block Grenze: y <= 9.5\n\
@@ -178,9 +178,9 @@ fn obergrenze_schritte_und_schlauch() {
 
 #[test]
 fn diskrete_groessen_und_nicht_rechenbare_stellen() {
-    let text = "groesse n [1] 1..200 ganz\n\
-                groesse x [1] 1..5\n\
-                groesse y [1]\n\
+    let text = "quantity n [1] 1..200 integer\n\
+                quantity x [1] 1..5\n\
+                quantity y [1]\n\
                 block Y: y = n*sqrt(x - 2)\n";
     let modell = lies_modell(text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -229,9 +229,9 @@ fn diskrete_groessen_und_nicht_rechenbare_stellen() {
 
 #[test]
 fn bereich_im_text_setzen() {
-    let text = "groesse mu [1] unsicher  \"Reibwert\"  # geschätzt\n\
-                groesse n [1] 1..9 ganz\n\
-                groesse t [K]\n";
+    let text = "quantity mu [1] uncertain  \"Reibwert\"  # geschätzt\n\
+                quantity n [1] 1..9 integer\n\
+                quantity t [K]\n";
     let mut q = Quelltext::lies(text);
     let platz = |q: &Quelltext, name: &str| {
         q.finde(wirknetz_kern::quelltext::Elementart::Groesse, name, None)
@@ -244,9 +244,9 @@ fn bereich_im_text_setzen() {
     q.setze_bereich(platz(&q, "n"), Some(("2", "9"))).unwrap();
     assert_eq!(
         q.schreibe(),
-        "groesse mu [1] unsicher 0.10..0.2  \"Reibwert\"  # geschätzt\n\
-         groesse n [1] 2..9 ganz\n\
-         groesse t [K] 250..3e2\n"
+        "quantity mu [1] uncertain 0.10..0.2  \"Reibwert\"  # geschätzt\n\
+         quantity n [1] 2..9 integer\n\
+         quantity t [K] 250..3e2\n"
     );
     assert!(q.modell().fehler.is_empty());
     // Ablehnungen ändern nichts: verkehrt, keine Zahl, `ganz` ohne Bereich.
@@ -323,16 +323,16 @@ fn messgeraet_band_der_anzeige() {
 fn unsichere_katalogspalte_ist_eine_vorgabe() {
     let text = |bereich: &str| {
         format!(
-            "groesse F [N]\n\
-             groesse A [mm^2]\n\
-             groesse R_p [MPa] unsicher{bereich}\n\
-             groesse d [mm]\n\
-             groesse sig [MPa]\n\
-             groesse laenge [mm]\n\
+            "quantity F [N]\n\
+             quantity A [mm^2]\n\
+             quantity R_p [MPa] uncertain{bereich}\n\
+             quantity d [mm]\n\
+             quantity sig [MPa]\n\
+             quantity laenge [mm]\n\
              block Spannung: sig = F / A\n\
              block Laenge: laenge = 3*d\n\
              block Fest: sig <= R_p\n\
-             katalog Klasse: R_p, d\n    \
+             catalog Klasse: R_p, d\n    \
              \"8.8\": 640, 8\n    \
              \"10.9\": 900, 10\n"
         )

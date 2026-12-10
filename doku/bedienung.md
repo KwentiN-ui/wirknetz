@@ -60,7 +60,7 @@ Eine Frage sagt, welche Größen **bekannt** (mit Wert) und welche **gesucht** s
 
 Unter jedem bekannten Wert liegt ein **Schieber**. Damit verschiebt man den Arbeitspunkt
 stufenlos und sieht die Antwort sofort mitlaufen. „Frage speichern“ schreibt die Frage als
-Abschnitt `frage` in die Datei, „als Punkt speichern“ legt den Stand als Punkt ab.
+Abschnitt `question` in die Datei, „als Punkt speichern“ legt den Stand als Punkt ab.
 
 Fehlt der Frage etwas oder ist sie überbestimmt, sagt wirknetz, was fehlt oder zu viel ist,
 und schlägt vor, welche Größe man noch bekannt geben könnte.

@@ -7,9 +7,9 @@
 //!
 //! Textform wie eine `block`-Zeile ohne das Schlüsselwort: `Verhaeltnis: h = 0.175*b`,
 //! `Probe: eps*E <= 200e6` (`a >= b` wird `b <= a`), ebenso jede andere Wissensform:
-//! `Ahnung: abhaengig a, b`, `Richtung: waage a | b`, `Gesetz: staerke y * x^-2`. Ein Fallblock oder eine Stufentabelle
+//! `Ahnung: depends a, b`, `Richtung: balance a | b`, `Gesetz: scaling y * x^-2`. Ein Fallblock oder eine Stufentabelle
 //! steht wie in der Datei, mit Schlüsselwort und ihren Zeilen darunter:
-//! `faelle Y:\n wenn x < 1: y = 0\n sonst: y = 1`.
+//! `cases Y:\n if x < 1: y = 0\n else: y = 1`.
 
 use std::error::Error;
 use std::fmt;
@@ -236,9 +236,9 @@ impl Zusatzblock {
         })
     }
 
-    /// Liest einen Fallblock `faelle Name:` oder eine Stufentabelle `stufen Name: ...` mit
+    /// Liest einen Fallblock `cases Name:` oder eine Stufentabelle `steps Name: ...` mit
     /// ihren Zeilen darunter, eine je Zeile des Texts. `None`, wenn der Text nicht mit
-    /// `faelle` oder `stufen` beginnt.
+    /// `cases` oder `steps` beginnt.
     fn lies_faelle(
         modell: &Modell,
         finde: &dyn Fn(&str) -> Option<GroesseId>,
@@ -271,8 +271,8 @@ impl Zusatzblock {
         }))
     }
 
-    /// Liest eine Kennlinie `kennlinie Name: y ueber x` mit ihren Stützpunkten darunter,
-    /// einer je Zeile des Texts. `None`, wenn der Text nicht mit `kennlinie` beginnt.
+    /// Liest eine Kennlinie `curve Name: y over x` mit ihren Stützpunkten darunter,
+    /// einer je Zeile des Texts. `None`, wenn der Text nicht mit `curve` beginnt.
     fn lies_kennlinie(
         modell: &Modell,
         finde: &dyn Fn(&str) -> Option<GroesseId>,
@@ -513,7 +513,7 @@ impl Zusatzgroessen {
         }
     }
 
-    /// Liest eine Zusatzgröße wie eine `groesse`-Zeile ohne das Schlüsselwort, etwa
+    /// Liest eine Zusatzgröße wie eine `quantity`-Zeile ohne das Schlüsselwort, etwa
     /// `vol [m^3] "Bauvolumen"`, und legt sie an.
     ///
     /// # Errors

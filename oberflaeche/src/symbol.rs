@@ -363,7 +363,7 @@ fn vorschau_stuecke(inhalt: &str) -> Vec<Symboltextstueck> {
         let name = rest.get(a + 1..e).unwrap_or_default();
         aus.push(match name {
             "name" => Symboltextstueck::Name,
-            "baustein" => Symboltextstueck::Baustein,
+            "component" => Symboltextstueck::Baustein,
             g => Symboltextstueck::Groesse(g.to_owned()),
         });
         rest = rest.get(e + 1..).unwrap_or_default();
@@ -413,7 +413,7 @@ pub(crate) fn SymbolWerkstatt(
     symbol: Signal<Symbolbild>,
     /// Die Anschlüsse des Bausteins.
     anschluesse: Signal<Vec<String>>,
-    /// Name des Bausteins (für `{baustein}`).
+    /// Name des Bausteins (für `{component}`).
     baustein: Signal<String>,
     /// Ein Name für `{name}` in der Werkstatt (etwa das erste Teil des Bausteins).
     teilname: Signal<String>,
@@ -954,7 +954,7 @@ pub(crate) fn SymbolWerkstatt(
                 {werkzeuge.into_iter().map(|(w, t)| view! {
                     <button type="button" data-symbol-werkzeug=w class:aktiv=move || werkzeug.get() == w on:click=move |_| { zugpunkte.set(Vec::new()); werkzeug.set(w.to_owned()); }>{t}</button>
                 }).collect_view()}
-                <input type="text" data-symbol-text title="Inhalt eines neuen Texts: {name} ist der Name des Teils, {baustein} der des Bausteins, {x} eine Größe" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))/>
+                <input type="text" data-symbol-text title="Inhalt eines neuen Texts: {name} ist der Name des Teils, {component} der des Bausteins, {x} eine Größe" prop:value=move || text.get() on:input=move |ev| text.set(event_target_value(&ev))/>
             </div>
             <div class="symbol-mitte">
                 <svg class="symbol-feld" viewBox=format!("{} {} {} {}", -SICHT, -SICHT, 2.0 * SICHT, 2.0 * SICHT)

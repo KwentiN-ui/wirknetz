@@ -5,9 +5,9 @@
 //! zusammen: Er füllt einen [`Entwurf`], und [`Quelltext::fuege_entwurf_ein`] schreibt das
 //! Element an die passende Stelle seiner Ebene (Größen zu den Größen, Blöcke zu den
 //! Blöcken, Teile zu den Teilen, Punkte zu den Punkten, sonst ans Ende der Ebene vor den
-//! Abschnitt `bild`),
+//! Abschnitt `layout`),
 //! geprüft wie jeder neue Text, in den Spalten seiner Nachbarn und auf Wunsch mit seiner
-//! Zeile im Abschnitt `bild`. Das ist eine Änderung, ein Stand. Was ein Entwurf nicht
+//! Zeile im Abschnitt `layout`. Das ist eine Änderung, ein Stand. Was ein Entwurf nicht
 //! ausdrücken kann (Formeln, Fälle, Tabellen), schreibt der Nutzer im Text.
 //!
 //! Dazu gibt der Quelltext den nächsten freien Namen einer Ebene
@@ -31,7 +31,7 @@ pub enum Entwurf {
     /// Eine Größe mit Name, Einheit, Art, Bereich, Wertemenge und Beschreibung, in einem
     /// Baustein auch als Anschluss ([`Groesse::mit_anschluss`]).
     Groesse(Groesse),
-    /// Ein Block als Abhängigkeit zwischen Größen (`abhaengig a, b`): Ein im Bild
+    /// Ein Block als Abhängigkeit zwischen Größen (`depends a, b`): Ein im Bild
     /// gezogener Block ist eine Abhängigkeit.
     Abhaengigkeit {
         /// Name des Blocks.
@@ -143,7 +143,7 @@ impl Entwurf {
             Self::Groesse(groesse) => groesse_text(groesse),
             Self::Abhaengigkeit { name, groessen } => {
                 let liste: Vec<&str> = groessen.iter().map(|g| g.trim()).collect();
-                format!("block {}: abhaengig {}", name.trim(), liste.join(", "))
+                format!("block {}: depends {}", name.trim(), liste.join(", "))
             }
             Self::Nachweis {
                 name,
@@ -169,7 +169,7 @@ impl Entwurf {
                 } else {
                     format!(" ({})", paare.join(", "))
                 };
-                format!("teil {}: {}{klammer}", name.trim(), baustein.trim())
+                format!("part {}: {}{klammer}", name.trim(), baustein.trim())
             }
             Self::Punkt {
                 name,
@@ -184,7 +184,7 @@ impl Entwurf {
                             format!("{} = {}", name.trim(), geschrieben(zeile))
                         }))
                         .collect();
-                format!("punkt {}: {}", name.trim(), paare.join(", "))
+                format!("point {}: {}", name.trim(), paare.join(", "))
                     .trim_end()
                     .to_owned()
             }
@@ -202,7 +202,7 @@ impl Entwurf {
                     .map(|(zeile, werte)| format!("\n  {}: {}", geschrieben(zeile), liste(werte)))
                     .collect();
                 format!(
-                    "katalog {}: {}{}",
+                    "catalog {}: {}{}",
                     name.trim(),
                     liste(spalten),
                     zeilen.concat()
@@ -210,7 +210,7 @@ impl Entwurf {
             }
             Self::Auswahl { name, zeilen } => {
                 let zeilen: Vec<Cow<'_, str>> = zeilen.iter().map(|z| geschrieben(z)).collect();
-                format!("auswahl {}: {}", name.trim(), zeilen.join(", "))
+                format!("choice {}: {}", name.trim(), zeilen.join(", "))
             }
         }
     }

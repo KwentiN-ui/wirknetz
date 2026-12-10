@@ -1,7 +1,7 @@
 //! Elemente eines Modells als Text in der kanonischen Schreibweise.
 //!
-//! [`Modell::schreibe`] erzeugt den Text eines Elements aus seinen Werten: Schlüsselwörter
-//! ohne Umlaut, ein Leerzeichen zwischen den Teilen, Zeilen unter einem Kopf um zwei
+//! [`Modell::schreibe`] erzeugt den Text eines Elements aus seinen Werten: englische
+//! Schlüsselwörter, ein Leerzeichen zwischen den Teilen, Zeilen unter einem Kopf um zwei
 //! Leerzeichen eingerückt, Formeln mit so wenig Klammern wie nötig. Lesen des Texts gibt
 //! dasselbe Element; Zahlen stehen in der kürzesten Form, die beim Lesen denselben Wert
 //! gibt ([`zahl`]). Elemente, die ein Teil aus einem Baustein angelegt hat, stehen im
@@ -48,15 +48,15 @@ pub fn zahl_gekuerzt(x: f64, stellen: usize) -> Option<String> {
 }
 
 /// Die Zeile einer Größe in der kanonischen Schreibweise; ein Anschluss beginnt mit
-/// `anschluss`.
+/// `port`.
 pub(crate) fn groesse_text(g: &Groesse) -> String {
-    let wort = if g.anschluss { "anschluss" } else { "groesse" };
+    let wort = if g.anschluss { "port" } else { "quantity" };
     let mut text = format!("{wort} {} [{}]", g.name, g.einheit);
     if let Some(art) = g.art {
         text.push_str(match art {
-            Art::Waehlbar => " waehlbar",
-            Art::Abzudecken => " abzudecken",
-            Art::Unsicher => " unsicher",
+            Art::Waehlbar => " design",
+            Art::Abzudecken => " demand",
+            Art::Unsicher => " uncertain",
         });
     }
     if let Some(b) = g.bereich {
@@ -64,10 +64,10 @@ pub(crate) fn groesse_text(g: &Groesse) -> String {
     }
     match &g.wertemenge {
         Wertemenge::Stetig => {}
-        Wertemenge::Ganz => text.push_str(" ganz"),
+        Wertemenge::Ganz => text.push_str(" integer"),
         Wertemenge::Liste(werte) => {
             let werte: Vec<String> = werte.iter().map(|w| zahl(*w)).collect();
-            let _ = write!(text, " aus {}", werte.join(", "));
+            let _ = write!(text, " from {}", werte.join(", "));
         }
     }
     if let Some(beschreibung) = &g.beschreibung {
@@ -151,18 +151,18 @@ impl<E: Ebene> Modell<E> {
                         geschrieben(auswahl.zeilen.get(*zeile)?)
                     ));
                 }
-                Some(format!("punkt {}: {}", punkt.name, eintraege.join(", ")))
+                Some(format!("point {}: {}", punkt.name, eintraege.join(", ")))
             }
             Element::Datenreihe(id) => {
                 let reihe = self.datenreihen.get(id)?;
-                let mut text = format!("daten {}: {}", reihe.name, self.namen(&reihe.spalten));
+                let mut text = format!("data {}: {}", reihe.name, self.namen(&reihe.spalten));
                 if reihe.unschaerfe_gesetzt {
                     let werte: Vec<String> = reihe
                         .unschaerfe
                         .iter()
                         .map(|u| u.map_or_else(|| "-".to_owned(), zahl))
                         .collect();
-                    let _ = write!(text, "\nunschaerfe {}: {}", reihe.name, werte.join(", "));
+                    let _ = write!(text, "\nuncertainty {}: {}", reihe.name, werte.join(", "));
                 }
                 for zeile in reihe.zeilen() {
                     let werte: Vec<String> = zeile
@@ -172,7 +172,7 @@ impl<E: Ebene> Modell<E> {
                             None => zahl(z.wert()),
                         })
                         .collect();
-                    let _ = write!(text, "\nzeile {}: {}", reihe.name, werte.join(", "));
+                    let _ = write!(text, "\nrow {}: {}", reihe.name, werte.join(", "));
                 }
                 Some(text)
             }
@@ -196,7 +196,7 @@ impl<E: Ebene> Modell<E> {
                 } else {
                     format!(" ({})", paare.join(", "))
                 };
-                Some(format!("teil {}: {}{klammer}", teil.name, teil.baustein))
+                Some(format!("part {}: {}{klammer}", teil.name, teil.baustein))
             }
             Element::Baustein(_) => None,
         }
@@ -215,9 +215,9 @@ impl<E: Ebene> Modell<E> {
             Inhalt::Ungleichung { links, rechts } => {
                 kopf(format!("{} <= {}", self.formel(links), self.formel(rechts)))
             }
-            Inhalt::Abhaengigkeit { ports } => kopf(format!("abhaengig {}", self.namen(ports))),
+            Inhalt::Abhaengigkeit { ports } => kopf(format!("depends {}", self.namen(ports))),
             Inhalt::Richtung { links, rechts } => kopf(format!(
-                "waage {} | {}",
+                "balance {} | {}",
                 self.namen(links),
                 self.namen(rechts)
             )),
@@ -226,11 +226,11 @@ impl<E: Ebene> Modell<E> {
                     .iter()
                     .map(|p| format!("{}^{}", self.groessenname(p.groesse), zahl(p.exponent)))
                     .collect();
-                kopf(format!("staerke {}", glieder.join(" * ")))
+                kopf(format!("scaling {}", glieder.join(" * ")))
             }
             Inhalt::Kennlinie(k) => {
                 let mut text = format!(
-                    "kennlinie {name}: {} ueber {}",
+                    "curve {name}: {} over {}",
                     self.groessenname(k.y()),
                     self.groessenname(k.x())
                 );
@@ -247,7 +247,7 @@ impl<E: Ebene> Modell<E> {
     fn schreibe_faelle(&self, name: &str, faelle: &Faelle<E>) -> Option<String> {
         if let Some(tabelle) = faelle.stufentabelle() {
             let mut text = format!(
-                "stufen {name}: {} ueber {}",
+                "steps {name}: {} over {}",
                 self.groessenname(tabelle.ziel()),
                 self.groessenname(tabelle.ueber())
             );
@@ -263,23 +263,23 @@ impl<E: Ebene> Modell<E> {
                             .map_or("?".into(), |z| geschrieben(z))
                     })
                     .collect();
-                let _ = write!(text, " je {}\n  je: {}", auswahl.name, namen.join(", "));
+                let _ = write!(text, " per {}\n  per: {}", auswahl.name, namen.join(", "));
             }
             for stufe in tabelle.zeilen() {
                 let werte: Vec<String> = stufe.werte.iter().map(|w| self.formel(w)).collect();
                 let werte = werte.join(", ");
                 match stufe.grenze {
                     Stufengrenze::Bis(g) => {
-                        let _ = write!(text, "\n  bis {}: {werte}", zahl(g));
+                        let _ = write!(text, "\n  upto {}: {werte}", zahl(g));
                     }
                     Stufengrenze::Sonst => {
-                        let _ = write!(text, "\n  sonst: {werte}");
+                        let _ = write!(text, "\n  else: {werte}");
                     }
                 }
             }
             return Some(text);
         }
-        let mut text = format!("faelle {name}:");
+        let mut text = format!("cases {name}:");
         for fall in faelle.faelle() {
             let gleichung = format!(
                 "{} = {}",
@@ -288,7 +288,7 @@ impl<E: Ebene> Modell<E> {
             );
             match fall.bedingung() {
                 Bedingung::Sonst => {
-                    let _ = write!(text, "\n  sonst: {gleichung}");
+                    let _ = write!(text, "\n  else: {gleichung}");
                 }
                 Bedingung::Wenn { vergleiche, ist } => {
                     let mut teile: Vec<String> = vergleiche
@@ -305,12 +305,12 @@ impl<E: Ebene> Modell<E> {
                     for wahl in ist {
                         let auswahl = self.auswahlen.get(wahl.auswahl)?;
                         teile.push(format!(
-                            "{} ist {}",
+                            "{} is {}",
                             auswahl.name,
                             geschrieben(auswahl.zeilen.get(wahl.zeile)?)
                         ));
                     }
-                    let _ = write!(text, "\n  wenn {}: {gleichung}", teile.join(" und "));
+                    let _ = write!(text, "\n  if {}: {gleichung}", teile.join(" and "));
                 }
             }
         }
@@ -324,10 +324,10 @@ impl<E: Ebene> Modell<E> {
         }
         let Some(katalog) = self.kataloge.iter().find(|k| k.auswahl == id) else {
             let zeilen: Vec<Cow<'_, str>> = auswahl.zeilen.iter().map(|z| geschrieben(z)).collect();
-            return Some(format!("auswahl {}: {}", auswahl.name, zeilen.join(", ")));
+            return Some(format!("choice {}: {}", auswahl.name, zeilen.join(", ")));
         };
         let spalten: Vec<GroesseId<E>> = katalog.spalten.iter().map(|(g, _)| *g).collect();
-        let mut text = format!("katalog {}: {}", auswahl.name, self.namen(&spalten));
+        let mut text = format!("catalog {}: {}", auswahl.name, self.namen(&spalten));
         for (nummer, zeile) in auswahl.zeilen.iter().enumerate() {
             let werte: Vec<String> = katalog
                 .spalten

@@ -1,5 +1,5 @@
 //! Die Lage im Bild als Teil des Modells: die Elemente einer Ebene und ihr Ort aus dem
-//! Abschnitt `bild` ([`crate::bild`]).
+//! Abschnitt `layout` ([`crate::bild`]).
 
 use super::{Inhalt, Modell};
 use crate::ausdruck::gefaltet;
@@ -7,7 +7,7 @@ use crate::bild::{Bildart, Bildelement, Lage};
 use crate::id::{Ebene, Kennung};
 
 impl<E: Ebene> Modell<E> {
-    /// Die Lage der Elemente dieser Ebene, wie sie im Abschnitt `bild` steht: für das
+    /// Die Lage der Elemente dieser Ebene, wie sie im Abschnitt `layout` steht: für das
     /// Modell die oberste Ebene der gelesenen Datei, für die Beschreibung eines Bausteins
     /// ([`crate::Baustein::beschreibung`]) dessen Ebene, auch wenn er aus einer genutzten
     /// Datei stammt. Leer ohne Abschnitt und für ein Modell aus dem
@@ -60,7 +60,7 @@ impl<E: Ebene> Modell<E> {
             .collect()
     }
 
-    /// Art und Name, unter denen ein Element im Abschnitt `bild` steht; `None` für eine
+    /// Art und Name, unter denen ein Element im Abschnitt `layout` steht; `None` für eine
     /// fremde Kennung.
     #[must_use]
     pub fn bildname(&self, element: Bildelement<E>) -> Option<(Bildart, &str)> {

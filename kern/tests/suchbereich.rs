@@ -30,9 +30,9 @@ fn gefunden(bestes: &Bestes) -> &wirknetz_kern::Gefunden {
 /// (leer: ohne Bereich).
 fn klein(bereich_x: &str) -> Modell {
     lies_modell(&format!(
-        "groesse x [1] {bereich_x}\n\
-         groesse y [1] 0.1..10\n\
-         groesse s [1]\n\
+        "quantity x [1] {bereich_x}\n\
+         quantity y [1] 0.1..10\n\
+         quantity s [1]\n\
          block Summe: s = x + y\n\
          block Produkt: 1 <= x*y\n"
     ))

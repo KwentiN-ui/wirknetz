@@ -237,8 +237,8 @@ pub(crate) fn nachbarn(
 
 /// Schritt- und Wahlwirkungen einer Lösung, getrennt von der [`crate::Antwort`], weil jeder
 /// Nachbar und jede andere Zeile eine weitere Lösung kostet. Der Dienst holt sie als eigene
-/// Anfrage, wie Blockbild und Rechengang; einzeln geht es mit [`Schrittwirkung::aus`] und
-/// [`Wahlwirkung::aus`].
+/// Anfrage, wie Blockbild und Rechengang; einzeln geht es mit [`Schrittwirkung::from`] und
+/// [`Wahlwirkung::from`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wirkungen {
     schritte: Vec<Schrittwirkung>,

@@ -32,10 +32,10 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
+const MODELL: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n";
 
-const BIB: &str = "baustein Lager\n    groesse Fr [N] \"Radialkraft\"\n    groesse C [N] \"Tragzahl\"\n    block Lebensdauer: abhaengig Fr, C\nende\n";
-const NUTZER: &str = "nutze \"lager.wn\"\n\ngroesse F [N]\nteil A: Lager (Fr = F)\n";
+const BIB: &str = "component Lager\n    quantity Fr [N] \"Radialkraft\"\n    quantity C [N] \"Tragzahl\"\n    block Lebensdauer: depends Fr, C\nend\n";
+const NUTZER: &str = "use \"lager.wn\"\n\nquantity F [N]\npart A: Lager (Fr = F)\n";
 
 fn ordner() -> (Ordner, Speicher) {
     let s = Speicher::default();
@@ -105,7 +105,7 @@ fn lage_ziehen_und_bild_folgt() {
     );
     let t = text(&ord, "m.wn");
     assert!(t.starts_with(MODELL), "Rest bleibt zeichengenau: {t}");
-    assert!(t.contains("bild"), "{t}");
+    assert!(t.contains("layout"), "{t}");
     assert_eq!(speicher.0.lock().unwrap().get(&p("m.wn")), Some(&t));
     let bild = ord
         .bestand()
@@ -163,7 +163,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
     assert_eq!(waehle.as_deref(), Some("groesse:F2"));
     let t = text(&ord, "m.wn");
     assert!(
-        t.contains("groesse F2") && t.contains("[kW]") && t.contains("waehlbar"),
+        t.contains("quantity F2") && t.contains("[kW]") && t.contains("design"),
         "{t}"
     );
     let erg = befehl(
@@ -180,7 +180,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
         matches!(erg, Befehlsergebnis::Gespeichert { .. }),
         "{erg:?}"
     );
-    assert!(text(&ord, "m.wn").contains("block Zusammenhang F F2: abhaengig F, F2"));
+    assert!(text(&ord, "m.wn").contains("block Zusammenhang F F2: depends F, F2"));
     befehl(
         &ord,
         "m.wn",
@@ -191,7 +191,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
             loesen: false,
         },
     );
-    assert!(text(&ord, "m.wn").contains("abhaengig F, F2, A"));
+    assert!(text(&ord, "m.wn").contains("depends F, F2, A"));
     // Eine Formel nimmt keine Größe per Linie an.
     let erg = befehl(
         &ord,
@@ -217,7 +217,7 @@ fn groesse_und_block_anlegen_verbinden_heben() {
             ]),
         },
     );
-    assert!(text(&ord, "m.wn").contains("block Zusammenhang F F2: staerke F * F2^-0.5 * A^2"));
+    assert!(text(&ord, "m.wn").contains("block Zusammenhang F F2: scaling F * F2^-0.5 * A^2"));
     // Eine Formel mit unbekanntem Namen wird abgelehnt, die Datei bleibt.
     let vorher = text(&ord, "m.wn");
     let erg = befehl(
@@ -255,7 +255,7 @@ fn im_baustein_aendern_umbenennen_entfernen() {
         "{erg:?}"
     );
     assert!(
-        text(&ord, "lager.wn").contains("    groesse C [kN] \"Dynamische Tragzahl\""),
+        text(&ord, "lager.wn").contains("    quantity C [kN] \"Dynamische Tragzahl\""),
         "{}",
         text(&ord, "lager.wn")
     );
@@ -273,7 +273,7 @@ fn im_baustein_aendern_umbenennen_entfernen() {
         panic!("{erg:?}");
     };
     assert_eq!(aenderungen.len(), 2);
-    assert!(text(&ord, "nutzer.wn").contains("teil A: Lager (F_r = F)"));
+    assert!(text(&ord, "nutzer.wn").contains("part A: Lager (F_r = F)"));
     // Rückgängig nimmt beide Dateien in einem Zug zurück.
     let erg = befehl(
         &ord,
@@ -286,7 +286,7 @@ fn im_baustein_aendern_umbenennen_entfernen() {
         "{erg:?}"
     );
     assert_eq!(text(&ord, "nutzer.wn"), NUTZER);
-    assert!(text(&ord, "lager.wn").contains("groesse Fr"));
+    assert!(text(&ord, "lager.wn").contains("quantity Fr"));
     // Entfernen im Baustein.
     befehl(
         &ord,
@@ -329,7 +329,10 @@ fn mehrere_in_einem_stand() {
     assert_eq!(waehle.as_deref(), Some("groesse:P"));
     assert_eq!(ord.stand(), vorher.naechster());
     let t = text(&ord, "m.wn");
-    assert!(t.contains("groesse F:") && t.contains("groesse P:"), "{t}");
+    assert!(
+        t.contains("quantity F:") && t.contains("quantity P:"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -375,7 +378,7 @@ fn ablehnung_mit_vorschlag_und_senken_der_formel() {
         "{erg:?}"
     );
     assert!(!text(&ord, "m.wn").contains("Spannung:"));
-    assert!(!text(&ord, "m.wn").contains("groesse A"));
+    assert!(!text(&ord, "m.wn").contains("quantity A"));
 
     // Eine Formel mit unbekannter Größe: Vorschlag, sie anzulegen, in einem Stand.
     let (ord, _) = ordner();
@@ -397,7 +400,7 @@ fn ablehnung_mit_vorschlag_und_senken_der_formel() {
         panic!("{erg:?}");
     };
     assert_eq!(aenderungen.len(), 1);
-    assert!(text(&ord, "m.wn").contains("groesse k"));
+    assert!(text(&ord, "m.wn").contains("quantity k"));
     assert!(text(&ord, "m.wn").contains("block Spannung: sig = k*F/A"));
 
     // Senken der Formel zur Abhängigkeit: die Größen kommen aus dem Block.
@@ -415,7 +418,7 @@ fn ablehnung_mit_vorschlag_und_senken_der_formel() {
         "{erg:?}"
     );
     let t = text(&ord, "m.wn");
-    assert!(t.contains("block Spannung: abhaengig "), "{t}");
+    assert!(t.contains("block Spannung: depends "), "{t}");
     for g in ["sig", "k", "F", "A"] {
         assert!(
             t.lines()
@@ -484,7 +487,7 @@ fn zusammenfassen_mit_vorschau_und_aufloesen() {
     };
     let teil = waehle.unwrap();
     let t = text(&ord, "m.wn");
-    assert!(t.contains("baustein ") && t.contains("teil "), "{t}");
+    assert!(t.contains("component ") && t.contains("part "), "{t}");
 
     let name = teil.strip_prefix("teil:").unwrap().to_owned();
     let erg = befehl(
@@ -498,7 +501,7 @@ fn zusammenfassen_mit_vorschau_und_aufloesen() {
         "{erg:?}"
     );
     let t = text(&ord, "m.wn");
-    assert!(t.contains("block Spannung") && !t.contains("teil "), "{t}");
+    assert!(t.contains("block Spannung") && !t.contains("part "), "{t}");
 }
 
 #[test]

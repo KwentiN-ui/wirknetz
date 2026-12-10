@@ -269,14 +269,14 @@ pub(crate) fn faelle_liste(info: &BlockInfo, aktiv: &FallName) -> Option<AnyView
         .map(|fall| {
             let ist = &fall.name == aktiv;
             let bedingung = match &fall.bedingung {
-                Bedingung::Sonst => "sonst".to_owned(),
+                Bedingung::Sonst => "else".to_owned(),
                 Bedingung::Wenn { vergleiche, ist } => format!(
-                    "wenn {}",
+                    "if {}",
                     ist.iter()
-                        .map(|w| format!("{} ist {}", w.auswahl, w.zeile))
+                        .map(|w| format!("{} is {}", w.auswahl, w.zeile))
                         .chain(vergleiche.iter().map(ToString::to_string))
                         .collect::<Vec<_>>()
-                        .join(" und ")
+                        .join(" and ")
                 ),
             };
             view! {
@@ -306,7 +306,7 @@ fn stufentabelle(t: &StufenInfo, aktiv: &FallName, spalte: Option<usize>) -> Any
             let ist = &z.fall == aktiv;
             let grenze = z
                 .bis
-                .map_or_else(|| "sonst".to_owned(), |b| format!("bis {}", knapp(b)));
+                .map_or_else(|| "else".to_owned(), |b| format!("upto {}", knapp(b)));
             let werte = z
                 .werte
                 .iter()
@@ -589,14 +589,14 @@ mod tests {
     #[test]
     fn saetze_zum_wechsel() {
         let bw = GroesseName::neu("bw");
-        let fall = FallName::neu("bis 100");
+        let fall = FallName::neu("upto 100");
         assert_eq!(
             wechselsatz(&bw, Folge::Zu(&fall), Abstand::Faktor(2.3141)).as_deref(),
-            Some("Wechsel zu „bis 100“ bei bw mal 2,314 (erste Näherung)")
+            Some("Wechsel zu „upto 100“ bei bw mal 2,314 (erste Näherung)")
         );
         assert_eq!(
             wechselsatz(&bw, Folge::Endet(&fall), Abstand::Wert(-0.5)).as_deref(),
-            Some("„bis 100“ endet bei bw = -0,5 (erste Näherung)")
+            Some("„upto 100“ endet bei bw = -0,5 (erste Näherung)")
         );
         assert_eq!(wechselsatz(&bw, Folge::Zu(&fall), Abstand::Fern), None);
     }

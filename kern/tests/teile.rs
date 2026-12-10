@@ -24,7 +24,7 @@ const MIT_NUTZE: &str = include_str!("../../pruefung/modelle/kette_mit_nutze.wn"
 const STUFE_WN: &str = "bibliothek/stufe.wn";
 /// Die Zeile des Teils `s2` der Kette ohne die schließende Klammer.
 const S2: &str =
-    "teil s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2";
+    "part s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2";
 
 /// Die Zeilen, in denen sich zwei Texte unterscheiden (alt, neu); beide haben gleich viele.
 fn unterschiede<'a>(alt: &'a str, neu: &'a str) -> Vec<(&'a str, &'a str)> {
@@ -129,7 +129,7 @@ fn verbinden_umhaengen_trennen_an_der_kette() {
     q.trenne(None, "s1", "x_max").unwrap();
     assert_eq!(
         unterschiede(&vorher, &q.schreibe()),
-        [("teil s1: Stufe (x_max = x_max)\n", "teil s1: Stufe\n")]
+        [("part s1: Stufe (x_max = x_max)\n", "part s1: Stufe\n")]
     );
     modell(&q);
     q.verbinde(None, "s1", "x_max", "x_max").unwrap();
@@ -154,12 +154,12 @@ fn zwei_teile_verbinden() {
     let platz = verbindung.angelegt.unwrap();
     assert_eq!(
         q.stueck(platz).unwrap().text(),
-        "groesse T        [N*m]           abzudecken  \"Drehmoment am Ritzel\"\n"
+        "quantity T        [N*m]           demand  \"Drehmoment am Ritzel\"\n"
     );
     let text = q.schreibe();
-    assert!(text.contains("teil s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, T = T)\n"));
+    assert!(text.contains("part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, T = T)\n"));
     assert!(text.contains("x_max = x_max, n = n2, T = T)\n"));
-    assert!(!text.contains("bild"));
+    assert!(!text.contains("layout"));
     assert_eq!(text.lines().count(), KETTE.lines().count() + 1);
     let m = modell(&q);
     assert_eq!(m.groesse_id("s1.T"), m.groesse_id("s2.T"));
@@ -177,7 +177,7 @@ fn zwei_teile_verbinden() {
     assert_eq!(verbindung.groesse, "u");
     assert!(
         q.schreibe()
-            .ends_with("\nbild\n    groesse u: 250, 90\nende\n")
+            .ends_with("\nlayout\n    quantity u: 250, 90\nend\n")
     );
     let alpha = |teil| Teilgroesse {
         teil,
@@ -207,10 +207,10 @@ fn zwei_teile_verbinden() {
         1,
         "nur die Zeile von s1"
     );
-    assert!(q.schreibe().contains("teil s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)\n"));
+    assert!(q.schreibe().contains("part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)\n"));
     let mut q = Quelltext::lies(KETTE);
     q.verbinde_teile(None, n("s2"), n("s1"), None).unwrap();
-    assert!(q.schreibe().contains("x_max = x_max, n = n2)\nteil s2"));
+    assert!(q.schreibe().contains("x_max = x_max, n = n2)\npart s2"));
 
     // Beide hängen an verschiedenen Größen: die zweite kommt zur Größe der ersten.
     let mut q = Quelltext::lies(KETTE);
@@ -229,7 +229,7 @@ fn zwei_teile_verbinden() {
 #[test]
 fn teile_in_einem_baustein_und_zeilenenden() {
     // Eine Ebene im Baustein, mit \r\n und Kommentar hinter der Zeile.
-    let text = "baustein Rad\r\n    groesse d [m] \"Durchmesser\"\r\nende\r\n\r\nbaustein Paar\r\n    teil r1: Rad   # Ritzel\r\n    teil r2: Rad\r\nende\r\n\r\nteil p: Paar\r\n";
+    let text = "component Rad\r\n    quantity d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad   # Ritzel\r\n    part r2: Rad\r\nend\r\n\r\npart p: Paar\r\n";
     let mut q = Quelltext::lies(text);
     let d = |teil| Teilgroesse { teil, groesse: "d" };
     let verbindung = q
@@ -238,7 +238,7 @@ fn teile_in_einem_baustein_und_zeilenenden() {
     assert_eq!(verbindung.groesse, "d");
     assert_eq!(
         q.schreibe(),
-        "baustein Rad\r\n    groesse d [m] \"Durchmesser\"\r\nende\r\n\r\nbaustein Paar\r\n    teil r1: Rad (d = d)   # Ritzel\r\n    teil r2: Rad (d = d)\r\n    groesse d  [m]  \"Durchmesser\"\r\nende\r\n\r\nteil p: Paar\r\n"
+        "component Rad\r\n    quantity d [m] \"Durchmesser\"\r\nend\r\n\r\ncomponent Paar\r\n    part r1: Rad (d = d)   # Ritzel\r\n    part r2: Rad (d = d)\r\n    quantity d  [m]  \"Durchmesser\"\r\nend\r\n\r\npart p: Paar\r\n"
     );
     let m = modell(&q);
     assert_eq!(m.groesse_id("p.r1.d"), m.groesse_id("p.d"));
@@ -252,7 +252,7 @@ fn teile_in_einem_baustein_und_zeilenenden() {
     assert!(getrennt.ohne_verwendung);
     assert!(
         q.schreibe()
-            .contains("    teil r1: Rad   # Ritzel\r\n    teil r2: Rad\r\n")
+            .contains("    part r1: Rad   # Ritzel\r\n    part r2: Rad\r\n")
     );
 }
 
@@ -337,7 +337,7 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     assert_eq!(q, vorher);
 
     // Größe gegen Auswahl; eine unlesbare Zeile.
-    let text = "baustein B\n    groesse x [1]\n    auswahl w: a, b\nende\ngroesse y [1]\nauswahl v: a, b\nteil t: B\nteil u: B\nteil kaputt: B (x\n";
+    let text = "component B\n    quantity x [1]\n    choice w: a, b\nend\nquantity y [1]\nchoice v: a, b\npart t: B\npart u: B\npart kaputt: B (x\n";
     let mut q = Quelltext::lies(text);
     assert_eq!(
         q.verbinde(None, "t", "x", "v"),
@@ -368,7 +368,7 @@ fn ablehnungen_lassen_den_text_unveraendert() {
     assert_eq!(verbindung.groesse, "v");
     assert!(
         q.schreibe()
-            .contains("teil t: B (w = v)\nteil u: B (w = v)\n")
+            .contains("part t: B (w = v)\npart u: B (w = v)\n")
     );
 }
 
@@ -391,11 +391,11 @@ fn teil(name: &str) -> Entwurf {
 fn teil_aus_anderer_datei_bringt_nutze_mit() {
     let ordner = dateien(&[
         ("bibliothek/stufe.wn", STUFE),
-        ("bibliothek/kreis.wn", "nutze \"../projekte/neu.wn\"\n"),
+        ("bibliothek/kreis.wn", "use \"../projekte/neu.wn\"\n"),
     ]);
 
     // Datei ohne `nutze` und ohne Kopfkommentar: die Zeile an den Anfang.
-    let alt = "groesse x [1]\n";
+    let alt = "quantity x [1]\n";
     let mut q = Quelltext::lies_in("modell.wn", alt, &ordner);
     let eingesetzt = q
         .fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner)
@@ -403,11 +403,11 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     assert_eq!(eingesetzt.nutze.as_deref(), Some("bibliothek/stufe.wn"));
     assert_eq!(
         q.schreibe(),
-        "nutze \"bibliothek/stufe.wn\"\n\ngroesse x [1]\nteil s1: Stufe\n"
+        "use \"bibliothek/stufe.wn\"\n\nquantity x [1]\npart s1: Stufe\n"
     );
     assert_eq!(
         q.stueck(eingesetzt.platz).unwrap().text(),
-        "teil s1: Stufe\n"
+        "part s1: Stufe\n"
     );
     let m = modell_in(&q, "modell.wn", &ordner);
     assert!(m.groesse_id("s1.sigH1").is_some());
@@ -416,10 +416,10 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
         .fuege_teil_ein(None, &teil("s2"), None, STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(eingesetzt.nutze, None);
-    assert_eq!(q.schreibe().matches("nutze").count(), 1);
+    assert_eq!(q.schreibe().matches("use").count(), 1);
 
     // Aus einem Unterordner, hinter den Kopfkommentar.
-    let alt = "# Ein Versuch.\n# Zweite Zeile.\n\ngroesse x [1]\n";
+    let alt = "# Ein Versuch.\n# Zweite Zeile.\n\nquantity x [1]\n";
     let mut q = Quelltext::lies_in("projekte/neu.wn", alt, &ordner);
     let eingesetzt = q
         .fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner)
@@ -427,32 +427,32 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     assert_eq!(eingesetzt.nutze.as_deref(), Some("../bibliothek/stufe.wn"));
     assert_eq!(
         q.schreibe(),
-        "# Ein Versuch.\n# Zweite Zeile.\n\nnutze \"../bibliothek/stufe.wn\"\n\ngroesse x [1]\nteil s1: Stufe\n"
+        "# Ein Versuch.\n# Zweite Zeile.\n\nuse \"../bibliothek/stufe.wn\"\n\nquantity x [1]\npart s1: Stufe\n"
     );
     modell_in(&q, "projekte/neu.wn", &ordner);
 
     // Ein Kommentar direkt über dem ersten Element gehört zu ihm, nicht an den Kopf.
-    let mut q = Quelltext::lies_in("a.wn", "# zu x\r\ngroesse x [1]\r\n", &ordner);
+    let mut q = Quelltext::lies_in("a.wn", "# zu x\r\nquantity x [1]\r\n", &ordner);
     q.fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner)
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "nutze \"bibliothek/stufe.wn\"\r\n\r\n# zu x\r\ngroesse x [1]\r\nteil s1: Stufe\r\n"
+        "use \"bibliothek/stufe.wn\"\r\n\r\n# zu x\r\nquantity x [1]\r\npart s1: Stufe\r\n"
     );
 
     // Hinter die übrigen `nutze`-Zeilen.
-    let alt = "# Kopf\n\nnutze \"bibliothek/kreis2.wn\"\n\ngroesse x [1]\n";
+    let alt = "# Kopf\n\nuse \"bibliothek/kreis2.wn\"\n\nquantity x [1]\n";
     let mut ordner2 = ordner.clone();
     ordner2.insert(
         "bibliothek/kreis2.wn".into(),
-        "baustein Leer\nende\n".into(),
+        "component Leer\nend\n".into(),
     );
     let mut q = Quelltext::lies_in("modell.wn", alt, &ordner2);
     q.fuege_teil_ein(None, &teil("s1"), None, STUFE_WN, &ordner2)
         .unwrap();
     assert_eq!(
         q.schreibe(),
-        "# Kopf\n\nnutze \"bibliothek/kreis2.wn\"\nnutze \"bibliothek/stufe.wn\"\n\ngroesse x [1]\nteil s1: Stufe\n"
+        "# Kopf\n\nuse \"bibliothek/kreis2.wn\"\nuse \"bibliothek/stufe.wn\"\n\nquantity x [1]\npart s1: Stufe\n"
     );
 
     // Der Baustein liegt in der Datei selbst: wie `fuege_entwurf_ein`.
@@ -464,7 +464,7 @@ fn teil_aus_anderer_datei_bringt_nutze_mit() {
     assert_eq!(q.schreibe().lines().count(), KETTE.lines().count() + 1);
 
     // Abgelehnt, nichts geändert: Kreis, fehlende Datei, unbekannter Baustein.
-    let mut q = Quelltext::lies_in("projekte/neu.wn", "groesse x [1]\n", &ordner);
+    let mut q = Quelltext::lies_in("projekte/neu.wn", "quantity x [1]\n", &ordner);
     let vorher = q.clone();
     let fehler = q
         .fuege_teil_ein(None, &teil("s1"), None, "bibliothek/kreis.wn", &ordner)
@@ -513,16 +513,20 @@ fn modell_in(q: &Quelltext, pfad: &str, ordner: &BTreeMap<String, String>) -> Mo
 /// Die Kette aus `ringe` Ringen mit einem Baustein und zwei Teilen am Ende.
 fn kette_mit_teilen(ringe: usize) -> String {
     let mut text = String::from(
-        "baustein Glied\n    groesse ein [1] \"Eingang\"\n    groesse ab [1] \"Ausgang\"\n    block Regel: ab = 2*ein\nende\n\ngroesse x0 [1]\n",
+        "component Glied\n    quantity ein [1] \"Eingang\"\n    quantity ab [1] \"Ausgang\"\n    block Regel: ab = 2*ein\nend\n\nquantity x0 [1]\n",
     );
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();
     }
-    text.push_str("teil g1: Glied (ein = x7)\nteil g2: Glied\n");
+    text.push_str("part g1: Glied (ein = x7)\npart g2: Glied\n");
     text
 }
 

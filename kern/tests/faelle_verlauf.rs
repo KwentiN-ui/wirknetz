@@ -165,8 +165,8 @@ fn abnahme_17_tragweite_bis_zum_ersten_fallwechsel() {
     assert!(faktor(unten) >= LINIENLAST / 200.0 * (1.0 - 1e-6), "{t:?}");
 }
 
-const SPRUNG: &str = "groesse x [1] 0.01..20\ngroesse y [1] -20..20\ngroesse s [1]\n\
-groesse z [1]\nfaelle S:\n  wenn x < 1: y = 0\n  sonst: y = 10\nblock X: x = s\n\
+const SPRUNG: &str = "quantity x [1] 0.01..20\nquantity y [1] -20..20\nquantity s [1]\n\
+quantity z [1]\ncases S:\n  if x < 1: y = 0\n  else: y = 10\nblock X: x = s\n\
 block Z: z = x + y\n";
 
 #[test]
@@ -228,8 +228,8 @@ fn abnahme_14_zwei_kurvenstuecke() {
 fn ende_jenseits_des_wechsels_nennt_den_fallblock() {
     // Ohne Lösung zwischen s = 1 und s = 11 (Abnahme 6).
     let modell = lies_modell(
-        "groesse x [1] 0..20\ngroesse y [1] -20..20\ngroesse s [1]\n\
-         faelle S:\n  wenn x < 1: y = 0\n  sonst: y = 10\nblock Summe: x + y = s\n",
+        "quantity x [1] 0..20\nquantity y [1] -20..20\nquantity s [1]\n\
+         cases S:\n  if x < 1: y = 0\n  else: y = 10\nblock Summe: x + y = s\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);

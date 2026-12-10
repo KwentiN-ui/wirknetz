@@ -8,13 +8,13 @@
 //! Vorschau; der Aufrufer schreibt die Texte.
 //!
 //! Umbenannt wird, was das [`Verzeichnis`] kennt: Größe, Auswahl, Katalog, Wert, Block,
-//! Teil, Baustein, Punkt, Datenreihe, Frage und die Datei eines `nutze`. Jede Datei wird einmal
+//! Teil, Baustein, Punkt, Datenreihe, Frage und die Datei eines `use`. Jede Datei wird einmal
 //! als gelesene Datei durchgegangen; geändert werden genau die Vorkommen des Ziels, auch
 //! hinter einem Teil (`s1.n`, über mehrere Ebenen) und in den Klammern eines Teils.
 //! Kommentare und gleichnamige Elemente anderer Sichtbereiche bleiben. Eine neue Art von
 //! Zeile muss nur das Verzeichnis kennen.
 //!
-//! Beim Umbenennen einer Datei ändern sich die `nutze`-Zeilen aller Nutzer, jede relativ
+//! Beim Umbenennen einer Datei ändern sich die `use`-Zeilen aller Nutzer, jede relativ
 //! zum Ordner ihrer Datei; das Verschieben der Datei selbst macht der Aufrufer.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +23,7 @@ use std::fmt;
 use crate::ausdruck::gefaltet;
 use crate::bibliothek::{loese_auf, ordner_von, relativ};
 use crate::lesen::{
-    Fehlerart, LeseFehler, ist_schluesselwort, lies_modell_alles_in, normalform, ohne_kommentar,
+    Fehlerart, LeseFehler, ist_schluesselwort, lies_modell_alles_in, ohne_kommentar,
 };
 use crate::modell::pruefe_groessenname;
 use crate::quelltext::{FUNKTIONEN, RESERVIERT};
@@ -193,7 +193,7 @@ fn gueltig(ziel: &Ziel, neu: &str) -> bool {
         _ => {
             pruefe_groessenname(neu).is_ok()
                 && !ist_schluesselwort(neu)
-                && !RESERVIERT.contains(&normalform(neu))
+                && !RESERVIERT.contains(&neu)
                 && !FUNKTIONEN.contains(&gefaltet(neu).as_ref())
         }
     }
@@ -262,9 +262,9 @@ fn ersetzt(text: &str, stellen: &[Stelle], neu: &str) -> String {
     aus
 }
 
-/// Benennt `ziel` in allen Dateien des Modellordners in `neu` um, siehe
+/// Benennt `goal` in allen Dateien des Modellordners in `neu` um, siehe
 /// [`crate::umbenennen`]. `dateien` sind alle Dateien des Ordners: Pfad ab seiner Wurzel
-/// und Text; die Pfade in `ziel` zählen ebenso (wie bei [`Verzeichnis::neu`] mit dem Pfad
+/// und Text; die Pfade in `goal` zählen ebenso (wie bei [`Verzeichnis::neu`] mit dem Pfad
 /// der Datei und diesen Dateien als Quelle). Für eine Datei ist `neu` ihr neuer Pfad ab
 /// der Wurzel.
 ///

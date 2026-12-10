@@ -298,10 +298,10 @@ fn zusatzblock_in_langer_kette() {
     let mut besucht = Vec::new();
     for glieder in [999_usize, 99_999] {
         let mut text =
-            String::from("groesse k [1]\ngroesse y [1]\ngroesse x0 [1]\nblock K: x0 = k\n");
+            String::from("quantity k [1]\nquantity y [1]\nquantity x0 [1]\nblock K: x0 = k\n");
         for i in 1..=glieder {
             let p = i - 1;
-            writeln!(text, "groesse x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
+            writeln!(text, "quantity x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
         }
         let modell = lies_modell(&text).unwrap();
         let struktur = Struktur::neu(&modell);

@@ -157,10 +157,14 @@ fn blockbild_frage_a() {
 
 /// Kette wie `kern/tests/gross.rs`: Ring `i` hängt über `x_(i-1)` am vorigen.
 fn kette(ringe: usize) -> String {
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "block R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}").unwrap();

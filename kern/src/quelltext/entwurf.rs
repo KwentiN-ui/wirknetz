@@ -9,7 +9,7 @@ use super::{
 use crate::ausdruck::gefaltet;
 use crate::bild::Bildort;
 use crate::entwurf::{Blockinhalt, Entwurf};
-use crate::lesen::{erstes_wort, ist_schluesselwort, normalform, ohne_kommentar};
+use crate::lesen::{erstes_wort, ist_schluesselwort, ohne_kommentar};
 use crate::modell::{Wissensform, pruefe_groessenname};
 use crate::quelltext::Lagewunsch;
 use crate::textstelle::{Textort, Textspanne};
@@ -20,8 +20,8 @@ impl Quelltext {
     /// Größen hinter die letzte Größe der Ebene, Blöcke hinter den letzten Block, Teile
     /// hinter das letzte Teil, Punkte hinter den letzten Punkt (Punkte gibt es nur auf der
     /// obersten Ebene); gibt es noch keins dieser Art, ans Ende der Ebene vor den
-    /// Abschnitt `bild`. Das Element steht in den Spalten seiner Nachbarn, wie der
-    /// Formatierer es schreibt. Mit `ort` kommt seine Zeile im Abschnitt `bild` dazu
+    /// Abschnitt `layout`. Das Element steht in den Spalten seiner Nachbarn, wie der
+    /// Formatierer es schreibt. Mit `ort` kommt seine Zeile im Abschnitt `layout` dazu
     /// ([`Quelltext::setze_lage`]).
     ///
     /// # Errors
@@ -245,7 +245,7 @@ impl Quelltext {
             }
             _ => !wunsch.is_empty() && !wunsch.contains([':', '#', '"', '\n', '\r']),
         };
-        if !gueltig || ist_schluesselwort(wunsch) || RESERVIERT.contains(&normalform(wunsch)) {
+        if !gueltig || ist_schluesselwort(wunsch) || RESERVIERT.contains(&wunsch) {
             return None;
         }
         let mut vergeben: HashSet<String> = self
@@ -297,11 +297,11 @@ impl Quelltext {
             if von.is_none() {
                 let (wort, rest) = erstes_wort(inhalt);
                 let nach = rest.split_once(':')?.1.trim();
-                if normalform(wort) == "block" {
-                    wissensform = match normalform(erstes_wort(nach).0) {
-                        "abhaengig" => Wissensform::Abhaengigkeit,
-                        "waage" => Wissensform::Richtung,
-                        "staerke" => Wissensform::Staerke,
+                if wort == "block" {
+                    wissensform = match erstes_wort(nach).0 {
+                        "depends" => Wissensform::Abhaengigkeit,
+                        "balance" => Wissensform::Richtung,
+                        "scaling" => Wissensform::Staerke,
                         _ => Wissensform::Verlauf,
                     };
                 }

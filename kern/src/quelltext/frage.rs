@@ -21,7 +21,7 @@ impl Quelltext {
     }
 
     /// Der Entwurf mit der Einheit der Größe an jedem Wert, der eine braucht und keine
-    /// trägt ([`crate::wertangabe`]): `bekannt`, `bereich`, `optimiere`, `lastfall`.
+    /// trägt ([`crate::wertangabe`]): `known`, `range`, `optimize`, `loadcase`.
     fn frage_mit_einheiten(&self, entwurf: &Frageentwurf) -> Frageentwurf {
         let einheit = |name: &str| self.einheit_in_frage(entwurf, name);
         let wert = |(name, w): &(String, String)| {
@@ -54,11 +54,11 @@ impl Quelltext {
         }
     }
 
-    /// Schreibt eine Frage als Abschnitt `frage` in den Text und gibt ihren Platz. Gibt es
+    /// Schreibt eine Frage als Abschnitt `question` in den Text und gibt ihren Platz. Gibt es
     /// eine Frage dieses Namens, wird ihr Abschnitt ersetzt; Kommentare über ihrer
     /// Kopfzeile bleiben, Kommentare im Abschnitt gehen. Eine neue Frage kommt hinter die
     /// letzte Frage, sonst hinter den letzten Punkt, sonst ans Ende der obersten Ebene vor
-    /// den Abschnitt `bild`, durch eine Leerzeile abgesetzt. Der Text ist der des Entwurfs
+    /// den Abschnitt `layout`, durch eine Leerzeile abgesetzt. Der Text ist der des Entwurfs
     /// ([`Frageentwurf::text`]), wie der Formatierer ihn schreibt.
     ///
     /// Was die Frage nicht stellbar macht (ein unbekannter Name, bekannt und gesucht
@@ -68,7 +68,7 @@ impl Quelltext {
     /// # Errors
     /// [`Aenderungsfehler::Zeilenumbruch`] für einen Namen oder Wert mit Zeilenumbruch,
     /// [`Aenderungsfehler::KeinElement`], wenn der Entwurf nicht genau einen Abschnitt
-    /// ergibt (etwa `ende` oder `frage` in einem Zusatzblock), [`Aenderungsfehler::Lesen`]
+    /// ergibt (etwa `end` oder `question` in einem Zusatzblock), [`Aenderungsfehler::Lesen`]
     /// für einen Schreibfehler im Abschnitt (ungültiger Name der Frage, unlesbarer Wert,
     /// unlesbare Zusatzgröße, …). Der Quelltext ist dann unverändert.
     pub fn setze_frage(&mut self, entwurf: &Frageentwurf) -> Result<Platz, Aenderungsfehler> {

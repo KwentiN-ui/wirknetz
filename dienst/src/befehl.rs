@@ -409,7 +409,7 @@ fn eins(
         .get(datei)
         .copied()
         .ok_or_else(|| abgelehnt(format!("{datei} ist nicht lesbar")))?;
-    // Ab der Wurzel des Ordners gelesen: `nutze` mit `..` und neue `nutze`-Zeilen gehen
+    // Ab der Wurzel des Ordners gelesen: `use` mit `..` und neue `use`-Zeilen gehen
     // dann über Unterordner hinweg, ein Kreis wird erkannt.
     let wurzel = Ordnerquelle { ordner: "", texte };
     let mut q = Quelltext::lies_in(datei.als_str(), text, &wurzel);
@@ -1555,7 +1555,7 @@ fn zeilen_textort(q: &Quelltext, p: Platz, zeile: &str) -> Option<Textort> {
     let versatz = usize::from(zeile.starts_with('"'));
     for (i, z) in text.lines().enumerate() {
         if i == 0 {
-            // Einfache Auswahl: `auswahl W: A, B, C` in einer Zeile.
+            // Einfache Auswahl: `choice W: A, B, C` in einer Zeile.
             let Some(doppel) = z.find(':') else {
                 continue;
             };
@@ -1771,7 +1771,7 @@ fn katalog_aendern(
                 .map_err(|f| aus_kern(&f))?;
             if abzudecken {
                 hinweis = format!(
-                    "{groesse} ist abzudecken, eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
+                    "{groesse} ist als demand eine Anforderung von außen; ein Katalog legt sie sonst nicht fest."
                 );
             } else if !punkte.is_empty() {
                 hinweis = format!(

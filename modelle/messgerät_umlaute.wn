@@ -4,24 +4,24 @@
 # Annahmen: Rollen reibungsfrei, Seil biegeweich, Rücken als Rechteckbalken b x h
 # in Dreipunktbiegung, Dehnmessstreifen in der Randfaser in Balkenmitte.
 
-größe S           [N]       abzudecken  "Seilkraft"
-größe L           [m]       wählbar     "Stützweite der äußeren Rollen"
-größe c           [m]       wählbar     "Zustellung der mittleren Rolle"
-größe b           [m]       wählbar     "Breite des Rückens"
-größe Rückenhöhe  [m]       wählbar     "Höhe des Rückens"
-größe E           [Pa]                  "Elastizitätsmodul des Rückens"
-größe ρ           [kg/m^3]              "Dichte des Rückens"
-größe W           [m^3]                 "Widerstandsmoment"
-größe I           [m^4]                 "Flächenmoment"
-größe α           [1]       0.001..1.5  "Seilwinkel an der mittleren Rolle"
-größe d           [m]       1e-6..0.1   "Auslenkung des Seils"
-größe P           [N]                   "Querkraft auf den Rücken"
-größe w           [m]       1e-6..0.1   "Durchbiegung des Rückens"
-größe ε           [1]                   "Dehnung am Dehnmessstreifen"
-größe k           [N/m]                 "Steifigkeit des Rückens"
-größe g           [1]       1e-4..100   "Ringverstärkung (Hilfsgröße)"
-größe N           [1]       1e-4..1     "Nichtlinearität der Kennlinie"
-größe m           [kg]                  "Masse des Rückens"
+quantity S           [N]       demand      "Seilkraft"
+quantity L           [m]       design      "Stützweite der äußeren Rollen"
+quantity c           [m]       design      "Zustellung der mittleren Rolle"
+quantity b           [m]       design      "Breite des Rückens"
+quantity Rückenhöhe  [m]       design      "Höhe des Rückens"
+quantity E           [Pa]                  "Elastizitätsmodul des Rückens"
+quantity ρ           [kg/m^3]              "Dichte des Rückens"
+quantity W           [m^3]                 "Widerstandsmoment"
+quantity I           [m^4]                 "Flächenmoment"
+quantity α           [1]       0.001..1.5  "Seilwinkel an der mittleren Rolle"
+quantity d           [m]       1e-6..0.1   "Auslenkung des Seils"
+quantity P           [N]                   "Querkraft auf den Rücken"
+quantity w           [m]       1e-6..0.1   "Durchbiegung des Rückens"
+quantity ε           [1]                   "Dehnung am Dehnmessstreifen"
+quantity k           [N/m]                 "Steifigkeit des Rückens"
+quantity g           [1]       1e-4..100   "Ringverstärkung (Hilfsgröße)"
+quantity N           [1]       1e-4..1     "Nichtlinearität der Kennlinie"
+quantity m           [kg]                  "Masse des Rückens"
 
 block Widerstandsmoment:    W = b*Rückenhöhe^2/6
 block Flaechenmoment:       I = b*Rückenhöhe^3/12
@@ -35,10 +35,10 @@ block Ringverstaerkung:     g = 4*S/(L*k)
 block Nichtlinearitaet:     N = g/(1 + g)
 block Masse Ruecken:        m = ρ*b*Rückenhöhe*L
 
-größe σ_zul  [Pa]  "Zulässige Spannung"
-größe b_min  [m]   "Mindestbreite des Rückens"
+quantity σ_zul  [Pa]  "Zulässige Spannung"
+quantity b_min  [m]   "Mindestbreite des Rückens"
 
 block Spannungsnachweis: ε*E <= σ_zul
 block Mindestbreite:     b_min <= b
 
-punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], Rückenhöhe = 0.0133[m], E = 210e9[Pa], ρ = 7850[kg/m^3], σ_zul = 250e6[Pa], b_min = 0.030[m]
+point Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], Rückenhöhe = 0.0133[m], E = 210e9[Pa], ρ = 7850[kg/m^3], σ_zul = 250e6[Pa], b_min = 0.030[m]

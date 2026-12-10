@@ -61,7 +61,7 @@ fn groesse_in_einer_formel_im_baustein() {
         ("MPa", None, Some("Flankenpressung Ritzel"))
     );
     let fest = n.festlegung.unwrap();
-    assert_eq!(fest.zeile, zeile_mit(KETTE, "groesse sigH1"));
+    assert_eq!(fest.zeile, zeile_mit(KETTE, "quantity sigH1"));
     assert_eq!((fest.datei, fest.laenge), (Datei::HAUPT, 5));
     // Verwendet in der Formel und im Nachweis, im Baustein; nicht die Festlegung.
     let zeilen: Vec<usize> = n.verwendungen.iter().map(|s| s.zeile).collect();
@@ -94,7 +94,7 @@ fn groesse_in_einer_formel_im_baustein() {
 #[test]
 fn teil_und_uebergabe() {
     let v = Quelltext::lies(KETTE).verzeichnis();
-    let zeile = zeile_mit(KETTE, "teil s2:");
+    let zeile = zeile_mit(KETTE, "part s2:");
     let s2 = name(v.auskunft(ort(KETTE, zeile, "s2", 0, 1)));
     assert_eq!(
         s2.bedeutung,
@@ -108,7 +108,7 @@ fn teil_und_uebergabe() {
     assert_eq!(stufe.bedeutung, Bedeutung::Baustein);
     assert_eq!(
         stufe.festlegung.unwrap().zeile,
-        zeile_mit(KETTE, "baustein Stufe")
+        zeile_mit(KETTE, "component Stufe")
     );
     assert_eq!(stufe.verwendungen.len(), 2);
     // `n = n2`: links die Größe des Bausteins, rechts die der Ebene.
@@ -135,7 +135,7 @@ fn teil_und_uebergabe() {
         [
             zeile,
             zeile_mit(KETTE, "block Drehzahl 1-2"),
-            zeile_mit(KETTE, "punkt AP2_Stufe1")
+            zeile_mit(KETTE, "point AP2_Stufe1")
         ]
     );
 }
@@ -143,7 +143,7 @@ fn teil_und_uebergabe() {
 #[test]
 fn pfad_im_punkt_loest_je_glied_auf() {
     let v = Quelltext::lies(KETTE).verzeichnis();
-    let zeile = zeile_mit(KETTE, "punkt AP2_Stufe1");
+    let zeile = zeile_mit(KETTE, "point AP2_Stufe1");
     let s1 = name(v.auskunft(ort(KETTE, zeile, "s1.T", 0, 0)));
     assert!(matches!(s1.bedeutung, Bedeutung::Teil { .. }));
     assert_eq!(s1.stelle.laenge, 2);
@@ -153,7 +153,7 @@ fn pfad_im_punkt_loest_je_glied_auf() {
         panic!()
     };
     assert_eq!(g.beschreibung(), Some("Drehmoment am Ritzel"));
-    assert_eq!(t.festlegung.unwrap().zeile, zeile_mit(KETTE, "groesse T "));
+    assert_eq!(t.festlegung.unwrap().zeile, zeile_mit(KETTE, "quantity T "));
     let punkt = name(v.auskunft(ort(KETTE, zeile, "AP2_Stufe1", 0, 0)));
     assert_eq!(punkt.bedeutung, Bedeutung::Punkt);
 }
@@ -164,11 +164,11 @@ fn baustein_aus_genutzter_datei() {
     let q = Quelltext::lies_mit(KETTE_GETEILT, &quelle);
     let v = q.verzeichnis();
     assert_eq!(v.dateien(), ["", "bibliothek/stufe.wn"]);
-    let zeile = zeile_mit(KETTE_GETEILT, "teil s1:");
+    let zeile = zeile_mit(KETTE_GETEILT, "part s1:");
     let stufe = name(v.auskunft(ort(KETTE_GETEILT, zeile, "Stufe", 0, 3)));
     let fest = stufe.festlegung.unwrap();
     assert_eq!(fest.datei.nummer(), 1);
-    assert_eq!(fest.zeile, zeile_mit(STUFE, "baustein Stufe"));
+    assert_eq!(fest.zeile, zeile_mit(STUFE, "component Stufe"));
     assert_eq!(
         stufe.ziel,
         Ziel::Baustein {
@@ -189,7 +189,7 @@ fn baustein_aus_genutzter_datei() {
     // Die Datei hinter `nutze`.
     let datei = name(v.auskunft(ort(
         KETTE_GETEILT,
-        zeile_mit(KETTE_GETEILT, "nutze"),
+        zeile_mit(KETTE_GETEILT, "use"),
         "bibliothek",
         0,
         0,
@@ -222,16 +222,16 @@ fn baustein_aus_genutzter_datei() {
 }
 
 const WAHL: &str = "\
-auswahl Werkstoff: S235, S355
-groesse sig [Pa] \"Spannung\"
-groesse x [1] waehlbar 0.1..10
-katalog Profil: sig
+choice Werkstoff: S235, S355
+quantity sig [Pa] \"Spannung\"
+quantity x [1] design 0.1..10
+catalog Profil: sig
     IPE100: 1e6
     IPE200: 2e6
-faelle Grenze:
-    wenn x < 1 und Werkstoff ist S355: sig = 2*sqrt(x) + pi
-    sonst: sig = 1
-punkt P: Werkstoff = S235, Profil = IPE200, x = 2
+cases Grenze:
+    if x < 1 and Werkstoff is S355: sig = 2*sqrt(x) + pi
+    else: sig = 1
+point P: Werkstoff = S235, Profil = IPE200, x = 2
 ";
 
 #[test]
@@ -285,10 +285,10 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
         Auskunft::Schluesselwort { wort, .. } => wort,
         andere => panic!("{andere:?}"),
     };
-    assert_eq!(schluessel(7, "faelle"), "faelle");
-    assert_eq!(schluessel(8, "wenn"), "wenn");
-    assert_eq!(schluessel(8, "ist"), "ist");
-    assert_eq!(schluessel(3, "waehlbar"), "waehlbar");
+    assert_eq!(schluessel(7, "cases"), "cases");
+    assert_eq!(schluessel(8, "if"), "if");
+    assert_eq!(schluessel(8, "is"), "is");
+    assert_eq!(schluessel(3, "design"), "design");
     assert!(matches!(
         v.auskunft(ort(WAHL, 8, "sqrt", 0, 0)),
         Auskunft::Funktion { name, stelle: Stelle { laenge: 4, .. } } if name == "sqrt"
@@ -313,7 +313,7 @@ fn werte_einer_auswahl_schluesselwoerter_und_funktionen() {
 fn auskunft_in_einer_datei_mit_fehlern() {
     // Die zweite Zeile ist unlesbar, die dritte nennt eine unbekannte Größe, die letzte
     // ist unfertig; was sich erkennen lässt, hat trotzdem seine Auskunft.
-    let text = "groesse a [m] \"Länge\"\ngrosse b [m]\nblock B: a = 2*c\nblock C: a + \n";
+    let text = "quantity a [m] \"Länge\"\ngrosse b [m]\nblock B: a = 2*c\nblock C: a + \n";
     let q = Quelltext::lies(text);
     assert!(q.modell().fehler.len() >= 3);
     let v = q.verzeichnis();
@@ -329,10 +329,14 @@ fn auskunft_in_einer_datei_mit_fehlern() {
 }
 
 fn kette_als_text(ringe: usize) -> String {
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "# Ring {i}\nblock R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i} = y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}\n").unwrap();
@@ -484,7 +488,10 @@ fn gliederung_von_kran_und_kette() {
     let stufe = &g.iter().find(|e| !e.kinder.is_empty()).unwrap();
     assert_eq!(
         (stufe.zeilen.erste, stufe.zeilen.letzte),
-        (zeile_mit(KETTE, "baustein Stufe"), zeile_mit(KETTE, "ende"))
+        (
+            zeile_mit(KETTE, "component Stufe"),
+            KETTE.lines().position(|z| z == "end").unwrap() + 1
+        )
     );
     let groessen = stufe
         .kinder
@@ -507,7 +514,7 @@ fn gliederung_von_kran_und_kette() {
 
 #[test]
 fn gliederung_einer_datei_mit_fehlern() {
-    let text = "# Kopf\n\n\nbaustein B\n  groesse a [m]\n  was soll das\n\ngroesse b [m]\nblock : a = b\nende zu viel";
+    let text = "# Kopf\n\n\ncomponent B\n  quantity a [m]\n  was soll das\n\nquantity b [m]\nblock : a = b\nend zu viel";
     let g = Quelltext::lies(text).gliederung();
     deckt(&g, 1, 10);
     let mut aus = String::new();
@@ -518,7 +525,7 @@ fn gliederung_einer_datei_mit_fehlern() {
          7-7 Leerzeilen \n  8-8 Groesse b\n  9-9 Unlesbar \n"
     );
     // Ohne `ende` reicht der Baustein bis zum Ende der Datei.
-    let g = Quelltext::lies("baustein B\ngroesse a [m]\n").gliederung();
+    let g = Quelltext::lies("component B\nquantity a [m]\n").gliederung();
     assert_eq!(g.len(), 1);
     assert_eq!((g[0].zeilen.erste, g[0].zeilen.letzte), (1, 2));
     assert_eq!(g[0].kinder.len(), 1);

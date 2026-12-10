@@ -109,7 +109,7 @@ fn wert_in(ausdruck: &Ausdruck, loesung: &Loesung<'_, '_>) -> f64 {
 #[test]
 fn abnahme_1_kraft_und_spannung() {
     let modell = lies_modell(
-        "groesse m [kg]\ngroesse g [m/s^2]\ngroesse F [N]\ngroesse A [m^2]\ngroesse sig [Pa]\n\
+        "quantity m [kg]\nquantity g [m/s^2]\nquantity F [N]\nquantity A [m^2]\nquantity sig [Pa]\n\
          block Gewicht: F = m*g\nblock Spannung: sig = F/A",
     )
     .unwrap();
@@ -235,7 +235,7 @@ fn abnahme_3_getriebe_rueckwaerts() {
 #[test]
 fn abnahme_4_schleife_gemeinsam() {
     let modell = lies_modell(
-        "groesse x [1] -10..10\ngroesse y [1] -10..10\ngroesse c [1]\n\
+        "quantity x [1] -10..10\nquantity y [1] -10..10\nquantity c [1]\n\
          block S: x + y = c\nblock D: x - y = 3",
     )
     .unwrap();
@@ -262,7 +262,7 @@ fn abnahme_4_schleife_gemeinsam() {
 fn abnahme_5_wurzel_nach_dem_ast() {
     for (bereich, soll) in [("-5..0", "-sqrt(y + 4)"), ("0..5", "sqrt(y + 4)")] {
         let modell = lies_modell(&format!(
-            "groesse x [1] {bereich}\ngroesse y [1] -10..30\nblock P: y = x^2 - 4"
+            "quantity x [1] {bereich}\nquantity y [1] -10..30\nblock P: y = x^2 - 4"
         ))
         .unwrap();
         let f = frage(&modell, &["y"], &["x"]);
@@ -283,7 +283,7 @@ fn abnahme_5_wurzel_nach_dem_ast() {
 #[test]
 fn abnahme_6_sinus_nur_im_hauptwert() {
     let modell =
-        lies_modell("groesse x [1] 0.1..3\ngroesse y [1] -2..2\nblock S: y = sin(x)").unwrap();
+        lies_modell("quantity x [1] 0.1..3\nquantity y [1] -2..2\nblock S: y = sin(x)").unwrap();
     let f = frage(&modell, &["y"], &["x"]);
     let x = id(&modell, "x");
     let l = loese(&f, &belegung(&modell, &[("y", 2.5_f64.sin()), ("x", 2.5)]));
@@ -305,7 +305,7 @@ fn abnahme_6_sinus_nur_im_hauptwert() {
 
 #[test]
 fn abnahme_7_exponent_und_dritte_wurzel() {
-    let modell = lies_modell("groesse x [1] -10..10\ngroesse y [1]\nblock P: y = 2^x").unwrap();
+    let modell = lies_modell("quantity x [1] -10..10\nquantity y [1]\nblock P: y = 2^x").unwrap();
     let f = frage(&modell, &["y"], &["x"]);
     let l = loese(&f, &belegung(&modell, &[("y", 8.0)]));
     let gang = Rechengang::aus(&l);
@@ -319,7 +319,7 @@ fn abnahme_7_exponent_und_dritte_wurzel() {
     );
 
     let modell =
-        lies_modell("groesse x [1] -5..5\ngroesse y [1] -200..200\nblock P: y = x^3").unwrap();
+        lies_modell("quantity x [1] -5..5\nquantity y [1] -200..200\nblock P: y = x^3").unwrap();
     let f = frage(&modell, &["y"], &["x"]);
     let x = id(&modell, "x");
     for y in [-8.0, 8.0] {
@@ -455,7 +455,7 @@ fn abweichungen(modell: &Modell, werte: &[(String, f64)], gesucht: &str, schritt
                 Some(breite) => (genaehert - genau).abs() / breite,
             };
             println!(
-                "{gesucht} über {} um {schritt}: Abweichung {abweichung:.2e}",
+                "{gesucht} over {} um {schritt}: Abweichung {abweichung:.2e}",
                 modell.name(x).unwrap()
             );
             abweichung
@@ -512,7 +512,7 @@ fn abnahme_10_naeherung_am_ort() {
 #[test]
 fn abnahme_11_arkusfunktionen_im_modell() {
     let modell = lies_modell(
-        "groesse x [1] 0.1..0.9\ngroesse y [1]\nblock B: y = asin(x) + acos(x/2) * atan(3*x)",
+        "quantity x [1] 0.1..0.9\nquantity y [1]\nblock B: y = asin(x) + acos(x/2) * atan(3*x)",
     )
     .unwrap();
     let x = id(&modell, "x");
@@ -543,9 +543,9 @@ fn abnahme_11_arkusfunktionen_im_modell() {
 
 /// Kette `y_i^2 = y_(i-1)`: jeder Schritt `y_i = sqrt(y_(i-1))`.
 fn kette(anzahl: usize) -> String {
-    let mut text = String::from("groesse y0 [1]\n");
+    let mut text = String::from("quantity y0 [1]\n");
     for i in 1..=anzahl {
-        let _ = writeln!(text, "groesse y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
+        let _ = writeln!(text, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
     }
     text
 }

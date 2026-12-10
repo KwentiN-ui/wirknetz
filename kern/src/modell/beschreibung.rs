@@ -4,7 +4,7 @@
 //! Der Leser liest jeden Baustein einmal als kleines Netz (Vorlage) und setzt dieses Netz
 //! für jedes Teil ein. Dasselbe Netz ist die Beschreibung des Bausteins: ein
 //! [`Modell<Bausteinebene>`], abgefragt mit denselben Methoden wie das aufgelöste Modell
-//! (`groesse`, `block`, `ports`, `stelle`, `schreibe`, …). Seine Kennungen tragen die
+//! (`quantity`, `block`, `ports`, `stelle`, `schreibe`, …). Seine Kennungen tragen die
 //! [`Bausteinebene`] im Typ und lassen sich nicht im Modell verwenden; die Übersetzung
 //! zwischen beiden Ebenen geben [`Modell::groesse_in_beschreibung`],
 //! [`Modell::groesse_im_teil`] und ihre Geschwister für Blöcke und Teile.
@@ -81,7 +81,7 @@ impl Baustein {
         self.fundort.name.datei
     }
 
-    /// Stelle des Bausteins: sein Name in der Zeile `baustein`, die Zeilen bis `ende`.
+    /// Stelle des Bausteins: sein Name in der Zeile `component`, die Zeilen bis `end`.
     /// Dieselbe wie [`Modell::stelle`] mit [`crate::textstelle::Element::Baustein`].
     #[must_use]
     pub fn stelle(&self) -> &Fundort {
@@ -89,7 +89,7 @@ impl Baustein {
     }
 
     /// Ob die gelesene Datei den Baustein sieht: er steht in ihr oder in einer Datei, die
-    /// sie selbst mit `nutze` nennt (nicht mittelbar, wie beim Lesen).
+    /// sie selbst mit `use` nennt (nicht mittelbar, wie beim Lesen).
     #[must_use]
     pub fn sichtbar(&self) -> bool {
         self.sichtbar
@@ -265,10 +265,10 @@ impl Modell {
         Some((eltern.baustein_id, innen))
     }
 
-    /// Größe im Modell zu einer Größe der Beschreibung im Teil `teil`: die Größe, die das
+    /// Größe im Modell zu einer Größe der Beschreibung im Teil `part`: die Größe, die das
     /// Teil angelegt hat, oder die Größe außen, der sie übergeben ist. `innen` stammt aus
     /// der Beschreibung des Bausteins dieses Teils (eine Größe eines inneren Teils, etwa
-    /// `innen.x`, ist dabei die Größe in dessen Verwendung unter `teil`).
+    /// `innen.x`, ist dabei die Größe in dessen Verwendung unter `part`).
     #[must_use]
     pub fn groesse_im_teil(
         &self,
@@ -279,7 +279,7 @@ impl Modell {
         self.groesse_id(&self.pfad_in(teil, name)?)
     }
 
-    /// Block im Modell zu einem Block der Beschreibung im Teil `teil`, wie
+    /// Block im Modell zu einem Block der Beschreibung im Teil `part`, wie
     /// [`Modell::groesse_im_teil`].
     #[must_use]
     pub fn block_im_teil(&self, teil: TeilId, innen: BlockId<Bausteinebene>) -> Option<BlockId> {
@@ -287,8 +287,8 @@ impl Modell {
         self.block_id(&self.pfad_in(teil, name)?)
     }
 
-    /// Teil im Modell zu einem Teil der Beschreibung im Teil `teil`: seine Verwendung unter
-    /// `teil` (auch tiefer geschachtelt).
+    /// Teil im Modell zu einem Teil der Beschreibung im Teil `part`: seine Verwendung unter
+    /// `part` (auch tiefer geschachtelt).
     #[must_use]
     pub fn teil_im_teil(&self, teil: TeilId, innen: TeilId<Bausteinebene>) -> Option<TeilId> {
         let netz = self.beschreibung_von(teil)?;

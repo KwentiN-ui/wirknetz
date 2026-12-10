@@ -67,14 +67,14 @@ fn lesefehler(text: &str) -> LeseUrsache {
 #[test]
 fn abnahme_1_lesen() {
     let modell = lies_modell(
-        "groesse n [1] 1..8 ganz \"Zahl\"\n\
-         groesse m [m] aus 0.002, 0.0025, 0.003 \"Modul\"\n\
-         groesse s [Pa]\ngroesse p [1]\n\
-         auswahl Qualitaet: Q8, Q10, Q12\n\
-         katalog Werkstoff: s, p\n\
+        "quantity n [1] 1..8 integer \"Zahl\"\n\
+         quantity m [m] from 0.002, 0.0025, 0.003 \"Modul\"\n\
+         quantity s [Pa]\nquantity p [1]\n\
+         choice Qualitaet: Q8, Q10, Q12\n\
+         catalog Werkstoff: s, p\n\
          \x20 S235: 235e6, 1.0\n\
          \x20 S355: 355e6, 2*0.575\n\
-         punkt P: Qualitaet = Q10, Werkstoff = S355, n = 3\n",
+         point P: Qualitaet = Q10, Werkstoff = S355, n = 3\n",
     )
     .unwrap();
     let n = modell.groesse(id(&modell, "n")).unwrap();
@@ -124,37 +124,37 @@ fn abnahme_1_lesefehler() {
         andere => panic!("{andere:?}"),
     };
     assert!(matches!(
-        modell_fehler("groesse m [m] aus 0.003, 0.002\n"),
+        modell_fehler("quantity m [m] from 0.003, 0.002\n"),
         ModellFehler::ListeNichtSteigend { wert, vorher, .. } if wert == 0.002 && vorher == 0.003
     ));
     assert!(matches!(
-        modell_fehler("groesse m [m] 0.001..0.0025 aus 0.002, 0.003\n"),
+        modell_fehler("quantity m [m] 0.001..0.0025 from 0.002, 0.003\n"),
         ModellFehler::ListeAusserhalbBereich { wert, .. } if wert == 0.003
     ));
     assert_eq!(
-        modell_fehler("groesse n [1] ganz\n"),
+        modell_fehler("quantity n [1] integer\n"),
         ModellFehler::GanzOhneBereich {
             groesse: "n".into()
         }
     );
     assert_eq!(
-        modell_fehler("groesse n [1] 1.2..1.8 ganz\n"),
+        modell_fehler("quantity n [1] 1.2..1.8 integer\n"),
         ModellFehler::MengeLeer {
             groesse: "n".into()
         }
     );
     assert!(matches!(
-        lesefehler("groesse m [m] aus 0.002, x\n"),
+        lesefehler("quantity m [m] from 0.002, x\n"),
         LeseUrsache::ListeUnlesbar { .. }
     ));
     assert_eq!(
-        modell_fehler("auswahl Q: Q8, Q10, Q8\n"),
+        modell_fehler("choice Q: Q8, Q10, Q8\n"),
         ModellFehler::DoppelteZeile {
             auswahl: "Q".into(),
             zeile: "Q8".into()
         }
     );
-    let fehler = lies_modell("groesse s [1]\nkatalog W: s\n  A: 1\n  A: 2\n").unwrap_err();
+    let fehler = lies_modell("quantity s [1]\ncatalog W: s\n  A: 1\n  A: 2\n").unwrap_err();
     assert_eq!(
         fehler.stelle.zeile, 4,
         "der Fehler gehört zur doppelten Zeile"
@@ -166,8 +166,9 @@ fn abnahme_1_lesefehler() {
             zeile: "A".into()
         })
     );
-    let fehler = lies_modell("groesse s [1]\ngroesse p [1]\nkatalog W: s, p\n  A: 1, 2\n  B: 3\n")
-        .unwrap_err();
+    let fehler =
+        lies_modell("quantity s [1]\nquantity p [1]\ncatalog W: s, p\n  A: 1, 2\n  B: 3\n")
+            .unwrap_err();
     assert_eq!(fehler.stelle.zeile, 5);
     assert_eq!(
         fehler.ursache,
@@ -179,15 +180,15 @@ fn abnahme_1_lesefehler() {
         })
     );
     assert_eq!(
-        modell_fehler("groesse s [1]\nkatalog W: s\nblock X: s = 1\n"),
+        modell_fehler("quantity s [1]\ncatalog W: s\nblock X: s = 1\n"),
         ModellFehler::AuswahlOhneZeile { name: "W".into() }
     );
     assert_eq!(
-        modell_fehler("groesse W [1]\nauswahl W: A, B\n"),
+        modell_fehler("quantity W [1]\nchoice W: A, B\n"),
         ModellFehler::DoppelteAuswahl { name: "W".into() }
     );
     assert_eq!(
-        lesefehler("auswahl Q: Q8, Q10\npunkt P: Q = Q9\n"),
+        lesefehler("choice Q: Q8, Q10\npoint P: Q = Q9\n"),
         LeseUrsache::UnbekannteAuswahlzeile {
             auswahl: "Q".into(),
             zeile: "Q9".into()
@@ -198,7 +199,7 @@ fn abnahme_1_lesefehler() {
 // ---------------------------------------------------------------------------------------
 // Abnahme 2 und 3: F = n*F1 mit n ganz 1..8
 
-const KLEIN: &str = "groesse n [1] 1..8 ganz\ngroesse F1 [N]\ngroesse F [N]\n\
+const KLEIN: &str = "quantity n [1] 1..8 integer\nquantity F1 [N]\nquantity F [N]\n\
 block Kraft: F = n*F1\nblock Grenze: F <= 25\n";
 
 #[test]
@@ -527,8 +528,8 @@ fn abnahme_7_rechengang_fuer_die_wahl() {
 #[test]
 fn eingesetzte_formel_erbt_die_wahl() {
     let modell = lies_modell(
-        "groesse x [1]\ngroesse k [1]\ngroesse y [1]\nblock Y: y = k*x^2\n\
-         katalog Sorte: k\n  A: 2\n  B: 3\npunkt P: Sorte = B\n",
+        "quantity x [1]\nquantity k [1]\nquantity y [1]\nblock Y: y = k*x^2\n\
+         catalog Sorte: k\n  A: 2\n  B: 3\npoint P: Sorte = B\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -714,18 +715,18 @@ fn abnahme_6_katalogspalte_bekannt_und_wahl_fehlt() {
 // ---------------------------------------------------------------------------------------
 // Abnahme 8: Bausteine
 
-const TRAEGER: &str = "baustein Traeger\n\
-groesse M [N*m]\ngroesse W [m^3]\ngroesse sig_y [Pa]\ngroesse eta [1]\n\
-katalog Werkstoff: sig_y\n  S235: 235e6\n  S355: 355e6\n\
+const TRAEGER: &str = "component Traeger\n\
+quantity M [N*m]\nquantity W [m^3]\nquantity sig_y [Pa]\nquantity eta [1]\n\
+catalog Werkstoff: sig_y\n  S235: 235e6\n  S355: 355e6\n\
 block Auslastung: eta = M/(W*sig_y)\n\
-ende\n";
+end\n";
 
 #[test]
 fn abnahme_8_baustein_mit_katalog() {
     let text = format!(
-        "{TRAEGER}groesse M [N*m]\ngroesse W [m^3]\n\
-         teil s1: Traeger (M = M, W = W)\nteil s2: Traeger (M = M, W = W)\n\
-         punkt P: M = 1e5[N*m], W = 1e-3[m^3], s1.Werkstoff = S235, s2.Werkstoff = S355\n"
+        "{TRAEGER}quantity M [N*m]\nquantity W [m^3]\n\
+         part s1: Traeger (M = M, W = W)\npart s2: Traeger (M = M, W = W)\n\
+         point P: M = 1e5[N*m], W = 1e-3[m^3], s1.Werkstoff = S235, s2.Werkstoff = S355\n"
     );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -766,9 +767,9 @@ fn abnahme_8_baustein_mit_katalog() {
 
     // Eine Auswahl wird übergeben, wenn die Zeilen gleich sind.
     let text = format!(
-        "{TRAEGER}groesse M [N*m]\ngroesse W [m^3]\nauswahl Stahl: S235, S355\n\
-         teil s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n\
-         punkt P: M = 1e5[N*m], W = 1e-3[m^3], Stahl = S355\n"
+        "{TRAEGER}quantity M [N*m]\nquantity W [m^3]\nchoice Stahl: S235, S355\n\
+         part s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n\
+         point P: M = 1e5[N*m], W = 1e-3[m^3], Stahl = S355\n"
     );
     let modell = lies_modell(&text).unwrap();
     assert_eq!(
@@ -788,8 +789,8 @@ fn abnahme_8_baustein_mit_katalog() {
     // Andere Zeilen oder andere Reihenfolge: Fehler beim Bau.
     for zeilen in ["S235, S460", "S355, S235"] {
         let text = format!(
-            "{TRAEGER}groesse M [N*m]\ngroesse W [m^3]\nauswahl Stahl: {zeilen}\n\
-             teil s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n"
+            "{TRAEGER}quantity M [N*m]\nquantity W [m^3]\nchoice Stahl: {zeilen}\n\
+             part s1: Traeger (M = M, W = W, Werkstoff = Stahl)\n"
         );
         assert_eq!(
             lesefehler(&text),
@@ -808,9 +809,9 @@ fn abnahme_8_baustein_mit_katalog() {
 #[test]
 fn abnahme_9_abgleich_noch_nicht() {
     let modell = lies_modell(
-        "groesse n [1] 1..8 ganz\ngroesse c [1]\ngroesse F1 [N]\ngroesse F [N]\n\
+        "quantity n [1] 1..8 integer\nquantity c [1]\nquantity F1 [N]\nquantity F [N]\n\
          block Kraft: F = c*n*F1\n\
-         daten Reihe: F1, F\nzeile Reihe: 1, 3.1\nzeile Reihe: 2, 6.2\nzeile Reihe: 3, 9.1\n",
+         data Reihe: F1, F\nrow Reihe: 1, 3.1\nrow Reihe: 2, 6.2\nrow Reihe: 3, 9.1\n",
     )
     .unwrap();
     let rollen = [("F1", Rolle::Eingestellt), ("F", Rolle::Gemessen)];
@@ -919,12 +920,12 @@ fn antwort_loest_nicht_nach_wirkungen_schon() {
 // ---------------------------------------------------------------------------------------
 // Teil 2, Abnahme 10: Fall über eine Auswahl
 
-const STEG: &str = "auswahl Bauart: Kasten, Offen\n\
-groesse h [m]\ngroesse t_w [m]\ngroesse b [m]\ngroesse t_f [m]\ngroesse A [m^2]\n\
-faelle Stegform:\n\
-  wenn Bauart ist Kasten: A = 2*h*t_w + 2*b*t_f\n\
-  sonst:                  A = h*t_w + 2*b*t_f\n\
-punkt P: Bauart = Kasten, h = 1[m], t_w = 0.01[m], b = 0.5[m], t_f = 0.02[m]\n";
+const STEG: &str = "choice Bauart: Kasten, Offen\n\
+quantity h [m]\nquantity t_w [m]\nquantity b [m]\nquantity t_f [m]\nquantity A [m^2]\n\
+cases Stegform:\n\
+  if Bauart is Kasten: A = 2*h*t_w + 2*b*t_f\n\
+  else:                  A = h*t_w + 2*b*t_f\n\
+point P: Bauart = Kasten, h = 1[m], t_w = 0.01[m], b = 0.5[m], t_f = 0.02[m]\n";
 
 #[test]
 fn abnahme_10_fall_ueber_auswahl() {
@@ -989,10 +990,7 @@ fn abnahme_10_fall_ueber_auswahl() {
     );
 
     // Mit Vergleich verbunden.
-    let text = STEG.replace(
-        "wenn Bauart ist Kasten:",
-        "wenn Bauart ist Kasten und h > 2:",
-    );
+    let text = STEG.replace("if Bauart is Kasten:", "if Bauart is Kasten and h > 2:");
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["h", "t_w", "b", "t_f"], &["A"]);
@@ -1001,30 +999,30 @@ fn abnahme_10_fall_ueber_auswahl() {
 
     // Lesefehler: unbekannte Zeile, ist auf eine Zahlgröße, ist ohne Zeile.
     assert_eq!(
-        lesefehler(&STEG.replace("ist Kasten", "ist Gitter")),
+        lesefehler(&STEG.replace("is Kasten", "is Gitter")),
         LeseUrsache::UnbekannteAuswahlzeile {
             auswahl: "Bauart".into(),
             zeile: "Gitter".into()
         }
     );
     assert_eq!(
-        lesefehler(&STEG.replace("Bauart ist Kasten", "h ist Kasten")),
+        lesefehler(&STEG.replace("Bauart is Kasten", "h is Kasten")),
         LeseUrsache::KeineAuswahl { name: "h".into() }
     );
     assert!(matches!(
-        lesefehler(&STEG.replace("Bauart ist Kasten", "Bauart ist")),
+        lesefehler(&STEG.replace("Bauart is Kasten", "Bauart is")),
         LeseUrsache::BedingungUnlesbar { .. }
     ));
 }
 
 #[test]
 fn fall_ueber_auswahl_im_baustein() {
-    let text = "baustein Steg\nauswahl Bauart: Kasten, Offen\n\
-                groesse h [m]\ngroesse A [m]\n\
-                faelle Form:\n  wenn Bauart ist Kasten: A = 2*h\n  sonst: A = h\nende\n\
-                groesse h [m]\n\
-                teil s1: Steg (h = h)\nteil s2: Steg (h = h)\n\
-                punkt P: h = 1[m], s1.Bauart = Kasten, s2.Bauart = Offen\n";
+    let text = "component Steg\nchoice Bauart: Kasten, Offen\n\
+                quantity h [m]\nquantity A [m]\n\
+                cases Form:\n  if Bauart is Kasten: A = 2*h\n  else: A = h\nend\n\
+                quantity h [m]\n\
+                part s1: Steg (h = h)\npart s2: Steg (h = h)\n\
+                point P: h = 1[m], s1.Bauart = Kasten, s2.Bauart = Offen\n";
     let modell = lies_modell(text).unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["h"], &["s1.A", "s2.A"]);
@@ -1076,7 +1074,7 @@ fn abnahme_11_stufentabelle_je_qualitaet() {
         [2.95, 3.22, 3.37].map(wirknetz_kern::Ausdruck::Zahl)
     );
     assert_eq!(faelle.faelle().len(), 24);
-    assert_eq!(faelle.faelle()[8].name(), "bis 100 (Q10)");
+    assert_eq!(faelle.faelle()[8].name(), "upto 100 (Q10)");
 
     // Mit Q10 dieselben Zahlen wie M12.
     let struktur = Struktur::neu(&modell);
@@ -1122,49 +1120,49 @@ fn abnahme_11_stufentabelle_je_qualitaet() {
 #[test]
 fn stufentabelle_je_auswahl_lesen() {
     // Lesefehler der Spalten.
-    let tabelle_text = "groesse q [1]\ngroesse f [1]\nauswahl Q: A, B\n";
+    let tabelle_text = "quantity q [1]\nquantity f [1]\nchoice Q: A, B\n";
     for (zeilen, erwartet) in [
         (
-            "  je: A\n  bis 1: 2\n",
+            "  per: A\n  upto 1: 2\n",
             LeseUrsache::SpaltenUngleichAuswahl {
                 auswahl: "Q".into(),
                 spalten: "A".into(),
             },
         ),
         (
-            "  je: A, C\n  bis 1: 2, 3\n",
+            "  per: A, C\n  upto 1: 2, 3\n",
             LeseUrsache::UnbekannteAuswahlzeile {
                 auswahl: "Q".into(),
                 zeile: "C".into(),
             },
         ),
         (
-            "  je: A, B\n  bis 1: 2\n",
+            "  per: A, B\n  upto 1: 2\n",
             LeseUrsache::StufenzeileUnvollstaendig {
                 erwartet: 2,
                 gelesen: 1,
             },
         ),
         (
-            "  bis 1: 2, 3\n",
+            "  upto 1: 2, 3\n",
             LeseUrsache::JeZeileFehlt {
                 auswahl: "Q".into(),
             },
         ),
     ] {
-        let text = format!("{tabelle_text}stufen S: f ueber q je Q\n{zeilen}");
+        let text = format!("{tabelle_text}steps S: f over q per Q\n{zeilen}");
         assert_eq!(lesefehler(&text), erwartet, "{zeilen}");
     }
     assert_eq!(
         lesefehler(&format!(
-            "{tabelle_text}stufen S: f ueber q je f\n  je: A, B\n"
+            "{tabelle_text}steps S: f over q per f\n  per: A, B\n"
         )),
         LeseUrsache::KeineAuswahl { name: "f".into() }
     );
     // Spalten in anderer Reihenfolge und sonst je Spalte.
     let modell = lies_modell(&format!(
-        "{tabelle_text}stufen S: f ueber q je Q\n  je: B, A\n  bis 1: 2, 3\n  sonst: 4, 5\n\
-         punkt P: q = 2, Q = A\n"
+        "{tabelle_text}steps S: f over q per Q\n  per: B, A\n  upto 1: 2, 3\n  else: 4, 5\n\
+         point P: q = 2, Q = A\n"
     ))
     .unwrap();
     let struktur = Struktur::neu(&modell);

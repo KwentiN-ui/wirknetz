@@ -185,7 +185,7 @@ pub struct WirkungAntwort {
     pub verzeichnis: Verzeichnis,
 }
 
-/// Ein geprüfter Vergleich `Auswahl ist Zeile` in der Bedingung eines Falls; ohne Abstand.
+/// Ein geprüfter Vergleich `Auswahl is Zeile` in der Bedingung eines Falls; ohne Abstand.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wahlpruefung {
     /// Der Fall, zu dessen Bedingung der Vergleich gehört.

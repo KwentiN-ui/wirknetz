@@ -434,7 +434,7 @@ fn fenster_zeigt_einen_ausschnitt_derselben_lage() {
 fn flach(n: usize) -> String {
     let mut text = String::new();
     for i in 0..n {
-        let _ = writeln!(text, "groesse x{i} [1]");
+        let _ = writeln!(text, "quantity x{i} [1]");
     }
     text
 }

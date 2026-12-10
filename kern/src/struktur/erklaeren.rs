@@ -475,7 +475,7 @@ pub(super) fn fehlende(
 }
 
 /// Prüft einen Vorschlag mit der Strukturanalyse selbst: Mit `vorschlag` zusätzlich bekannt
-/// ist `gesucht` bestimmt, und keine Größe des Vorschlags liegt an einer überbestimmten
+/// ist `find` bestimmt, und keine Größe des Vorschlags liegt an einer überbestimmten
 /// Stelle.
 fn geprueft(
     struktur: &Struktur<'_>,
@@ -607,14 +607,14 @@ impl<'m> Struktur<'m> {
     /// Die Eingänge sind eine größte Menge von Größen des Punkts, mit der nichts
     /// überbestimmt ist. Sind mehrere Teilungen möglich, werden zuerst abzudeckende, dann
     /// wählbare, unsichere und zuletzt Größen ohne Art Eingang, darin in der Reihenfolge
-    /// des Punkts. Eine Größe aus `gesucht`, die im Punkt steht, ist immer Folge. Die
+    /// des Punkts. Eine Größe aus `find`, die im Punkt steht, ist immer Folge. Die
     /// Spalte eines Katalogs ist immer Folge (sie folgt aus der gewählten Zeile).
     ///
     /// Gerechnet wird nur auf Anfrage. Aufwand: die Zusammenhangskomponenten der Größen
     /// des Punkts, je Wert höchstens ein Durchgang.
     ///
     /// # Errors
-    /// [`StrukturFehler::FremdeKennung`], wenn der Punkt oder `gesucht` eine Größe nennt,
+    /// [`StrukturFehler::FremdeKennung`], wenn der Punkt oder `find` eine Größe nennt,
     /// die nicht zum Modell gehört.
     pub fn rollen(
         &self,

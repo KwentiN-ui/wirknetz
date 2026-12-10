@@ -144,7 +144,7 @@ pub enum Katalogaenderung {
         wert: String,
     },
     /// Eine Zeile anlegen, hinter `nach` oder am Ende; leerer Name: der Dienst wählt einen
-    /// freien. Stufentabellen `je Katalog` bekommen die Werte der Zeile davor.
+    /// freien. Stufentabellen `per Katalog` bekommen die Werte der Zeile davor.
     ZeileAnlegen {
         /// Der Katalog.
         katalog: String,

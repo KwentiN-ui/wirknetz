@@ -144,22 +144,22 @@ fn kran_schlechteste_stelle_je_nachweis() {
     assert!(!vier.abgebrochen());
 }
 
-const KLEIN: &str = "groesse a [1] abzudecken 1..10\n\
-                     groesse b [1]\n\
-                     groesse c [1]\n\
+const KLEIN: &str = "quantity a [1] demand 1..10\n\
+                     quantity b [1]\n\
+                     quantity c [1]\n\
                      block C: c = a*b\n\
                      block Grenze: c <= 50\n\
-                     punkt P: a = 2, b = 3\n";
+                     point P: a = 2, b = 3\n";
 
 fn mit_frage(zeilen: &str) -> String {
-    format!("{KLEIN}\nfrage F\n{zeilen}    gesucht c\n    start P\nende\n")
+    format!("{KLEIN}\nquestion F\n{zeilen}    find c\n    start P\nend\n")
 }
 
 #[test]
 fn bereich_im_text_der_frage() {
     // Ohne Spanne gilt der Bereich des Modells; der Formatierer und der Entwurf kennen
     // die Zeile.
-    let text = mit_frage("    bekannt b = 3\n    bereich   a\n");
+    let text = mit_frage("    known b = 3\n    range   a\n");
     let m = modell(&text);
     let frage = m.frage("F").unwrap();
     assert!(frage.ist_stellbar(), "{:?}", frage.hindernisse());
@@ -170,28 +170,25 @@ fn bereich_im_text_der_frage() {
     );
     let formatiert = Quelltext::lies(&text).formatiert().text;
     assert!(
-        formatiert.contains("    bekannt b = 3\n    bereich a\n    gesucht c\n"),
+        formatiert.contains("    known b = 3\n    range a\n    find  c\n"),
         "{formatiert}"
     );
-    let eng = mit_frage("    bekannt b = 3\n    bereich a=2 .. 4\n");
+    let eng = mit_frage("    known b = 3\n    range a=2 .. 4\n");
     let formatiert = Quelltext::lies(&eng).formatiert().text;
-    assert!(
-        formatiert.contains("    bereich a = 2..4\n"),
-        "{formatiert}"
-    );
-    let abschnitt = formatiert.split_once("frage F").unwrap().1;
-    let entwurf = Frageentwurf::aus_text(&format!("frage F{abschnitt}")).unwrap();
+    assert!(formatiert.contains("    range a = 2..4\n"), "{formatiert}");
+    let abschnitt = formatiert.split_once("question F").unwrap().1;
+    let entwurf = Frageentwurf::aus_text(&format!("question F{abschnitt}")).unwrap();
     assert_eq!(
         entwurf.bereiche,
         [("a".to_owned(), Some(("2".to_owned(), "4".to_owned())))]
     );
-    assert!(entwurf.text("\n").contains("    bereich a = 2..4\n"));
+    assert!(entwurf.text("\n").contains("    range a = 2..4\n"));
     // setze_frage schreibt die Zeile, Umbenennen führt sie mit.
-    let mut q = Quelltext::lies(&mit_frage("    bekannt a = 2, b = 3\n"));
+    let mut q = Quelltext::lies(&mit_frage("    known a = 2, b = 3\n"));
     q.setze_frage(&entwurf).unwrap();
     let neu = q.schreibe();
     assert!(
-        neu.contains("    bekannt b = 3\n    bereich a = 2..4\n"),
+        neu.contains("    known b = 3\n    range a = 2..4\n"),
         "{neu}"
     );
     let dateien = std::collections::BTreeMap::from([("m.wn".to_owned(), neu)]);
@@ -204,7 +201,7 @@ fn bereich_im_text_der_frage() {
     };
     let um = wirknetz_kern::umbenennen::benenne_um(&dateien, &ziel, "last").unwrap();
     let um = &um.dateien[0].text;
-    assert!(um.contains("    bereich last = 2..4\n"), "{um}");
+    assert!(um.contains("    range last = 2..4\n"), "{um}");
 }
 
 #[test]
@@ -227,23 +224,23 @@ fn fehler_im_inhalt_sind_hinweise() {
             .collect()
     };
     assert!(matches!(
-        hindernis("    bekannt a = 2\n    bereich b\n")[..],
+        hindernis("    known a = 2\n    range b\n")[..],
         [Fragehindernis::OhneBereich { .. }]
     ));
     assert!(matches!(
-        hindernis("    bekannt b = 3\n    bereich a = 5..20\n")[..],
+        hindernis("    known b = 3\n    range a = 5..20\n")[..],
         [Fragehindernis::BereichAusserhalb { .. }]
     ));
     assert!(matches!(
-        hindernis("    bekannt a = 2, b = 3\n    bereich a\n")[..],
+        hindernis("    known a = 2, b = 3\n    range a\n")[..],
         [Fragehindernis::BekanntUndBereich { .. }]
     ));
     assert!(matches!(
-        hindernis("    bekannt b = 3\n    bereich a\n    lastfall schwer: b = 4\n")[..],
+        hindernis("    known b = 3\n    range a\n    loadcase schwer: b = 4\n")[..],
         [Fragehindernis::BereichMitBestem { .. }, ..]
     ));
     // Eine unlesbare Spanne ist wie bei `optimiere` ein Lesefehler der Frage.
-    let gelesen = Quelltext::lies(&mit_frage("    bekannt b = 3\n    bereich a = 4..2\n")).modell();
+    let gelesen = Quelltext::lies(&mit_frage("    known b = 3\n    range a = 4..2\n")).modell();
     assert_eq!(gelesen.fehler.len(), 1);
 }
 

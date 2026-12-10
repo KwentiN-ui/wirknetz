@@ -2,33 +2,33 @@
 //!
 //! Ein Fallblock ([`Faelle`]) ist eine geordnete Liste von [`Fall`]en. Jeder Fall hat eine
 //! [`Bedingung`] und genau eine Gleichung. Es gilt der erste Fall, dessen Bedingung zutrifft;
-//! ein Fall `sonst` darf nur als letzter stehen. Eine Bedingung ist ein oder mehrere
-//! [`Fallvergleich`]e und Wahlen `Auswahl ist Zeile`, die alle zutreffen müssen (`und`).
+//! ein Fall `else` darf nur als letzter stehen. Eine Bedingung ist ein oder mehrere
+//! [`Fallvergleich`]e und Wahlen `Auswahl is Zeile`, die alle zutreffen müssen (`and`).
 //! Eine Wahl ist kein Vergleich von Zahlen: Sie trifft zu oder nicht, ohne Abstand, und
 //! wechselt in einem Verlauf über stetige Größen nie (Meilenstein 14).
 //!
 //! ```text
-//! faelle Name:
-//!   wenn epsb < 1: Yeps = 0.2 + 0.8/epsa
-//!   sonst: Yeps = 1/epsa
+//! cases Name:
+//!   if epsb < 1: Yeps = 0.2 + 0.8/epsa
+//!   else: Yeps = 1/epsa
 //! ```
 //!
-//! Eine Stufentabelle ist eine Kurzform dafür: `stufen fF: fF ueber linienlast` mit Zeilen
-//! `bis 100: 1.61` heißt `wenn linienlast <= 100: fF = 1.61`. Gerechnet wird sie wie der
-//! Fallblock; ein aus `stufen` gelesener Fallblock trägt dazu seine [`Stufentabelle`]. Ein
-//! von Hand geschriebener `faelle`-Block gleicher Wirkung trägt keine.
+//! Eine Stufentabelle ist eine Kurzform dafür: `steps fF: fF over linienlast` mit Zeilen
+//! `upto 100: 1.61` heißt `if linienlast <= 100: fF = 1.61`. Gerechnet wird sie wie der
+//! Fallblock; ein aus `steps` gelesener Fallblock trägt dazu seine [`Stufentabelle`]. Ein
+//! von Hand geschriebener `cases`-Block gleicher Wirkung trägt keine.
 //!
 //! Eine Stufentabelle mit Spalten je Zeile einer Auswahl
 //!
 //! ```text
-//! stufen Linienlastfaktor: fF ueber linienlast je Qualitaet
-//!   je:      Q8,  Q10,  Q12
-//!   bis 100: 2.1, 3.22, 4.5
+//! steps Linienlastfaktor: fF over linienlast per Qualitaet
+//!   per:      Q8,  Q10,  Q12
+//!   upto 100: 2.1, 3.22, 4.5
 //! ```
 //!
-//! heißt je Spalte und Zeile `wenn Qualitaet ist Q8 und linienlast <= 100: fF = 2.1`, Spalte
-//! um Spalte in der Reihenfolge der Tabelle; `sonst` wird je Spalte zu
-//! `wenn Qualitaet ist Q8`.
+//! heißt je Spalte und Zeile `if Qualitaet is Q8 and linienlast <= 100: fF = 2.1`, Spalte
+//! um Spalte in der Reihenfolge der Tabelle; `else` wird je Spalte zu
+//! `if Qualitaet is Q8`.
 //!
 //! Ports eines Fallblocks sind alle Größen aller Fälle und Bedingungen. Gepaart werden nur
 //! Größen der Gleichungen; eine Größe, die nur in Bedingungen steht, gehört zum Ausschnitt,
@@ -134,7 +134,7 @@ pub enum Bedingung<E: Ebene = Modellebene> {
     Wenn {
         /// Vergleiche von Zahlen.
         vergleiche: Vec<Fallvergleich<E>>,
-        /// Wahlen `Auswahl ist Zeile`.
+        /// Wahlen `Auswahl is Zeile`.
         ist: Vec<Zeilenwahl<E>>,
     },
     /// Trifft immer zu; nur als letzter Fall.
@@ -142,7 +142,7 @@ pub enum Bedingung<E: Ebene = Modellebene> {
 }
 
 impl<E: Ebene> Bedingung<E> {
-    /// Eine Bedingung `wenn` nur aus Vergleichen.
+    /// Eine Bedingung `if` nur aus Vergleichen.
     #[must_use]
     pub fn wenn(vergleiche: Vec<Fallvergleich<E>>) -> Self {
         Self::Wenn {
@@ -151,7 +151,7 @@ impl<E: Ebene> Bedingung<E> {
         }
     }
 
-    /// Die Vergleiche; leer für `sonst`.
+    /// Die Vergleiche; leer für `else`.
     #[must_use]
     pub fn vergleiche(&self) -> &[Fallvergleich<E>] {
         match self {
@@ -160,7 +160,7 @@ impl<E: Ebene> Bedingung<E> {
         }
     }
 
-    /// Die Wahlen `Auswahl ist Zeile`; leer für `sonst`.
+    /// Die Wahlen `Auswahl is Zeile`; leer für `else`.
     #[must_use]
     pub fn ist(&self) -> &[Zeilenwahl<E>] {
         match self {
@@ -209,8 +209,8 @@ pub struct Fall<E: Ebene = Modellebene> {
 }
 
 impl<E: Ebene> Fall<E> {
-    /// Ein Fall. Der Name nennt ihn in Meldungen, etwa `bis 200`, `sonst` oder
-    /// `wenn epsb < 1`.
+    /// Ein Fall. Der Name nennt ihn in Meldungen, etwa `upto 200`, `else` oder
+    /// `if epsb < 1`.
     #[must_use]
     pub fn neu(
         name: impl Into<String>,
@@ -265,12 +265,12 @@ impl<E: Ebene> Fall<E> {
 pub enum FallFehler {
     /// Der Fallblock hat keinen Fall.
     Leer,
-    /// `sonst` steht nicht als letzter Fall; die Nummer zählt ab 0.
+    /// `else` steht nicht als letzter Fall; die Nummer zählt ab 0.
     SonstNichtZuletzt {
-        /// Nummer des Falls `sonst`.
+        /// Nummer des Falls `else`.
         fall: usize,
     },
-    /// Eine Bedingung `wenn` ohne Vergleich und ohne Wahl; die Nummer zählt ab 0.
+    /// Eine Bedingung `if` ohne Vergleich und ohne Wahl; die Nummer zählt ab 0.
     BedingungLeer {
         /// Nummer des Falls.
         fall: usize,
@@ -280,10 +280,10 @@ pub enum FallFehler {
 impl fmt::Display for FallFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Leer => write!(f, "Fallblock ohne Fall, mindestens ein wenn oder sonst"),
+            Self::Leer => write!(f, "Fallblock ohne Fall, mindestens ein `if` oder `else`"),
             Self::SonstNichtZuletzt { fall } => write!(
                 f,
-                "sonst steht als Fall {} und nicht als letzter Fall",
+                "`else` steht als Fall {} und nicht als letzter Fall",
                 fall + 1
             ),
             Self::BedingungLeer { fall } => {
@@ -298,9 +298,9 @@ impl Error for FallFehler {}
 /// Grenze einer Zeile einer Stufentabelle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stufengrenze {
-    /// `bis g`: gilt für `ueber <= g`, wenn keine Zeile davor gilt.
+    /// `upto g`: gilt für `over <= g`, wenn keine Zeile davor gilt.
     Bis(f64),
-    /// `sonst`: gilt oberhalb der letzten Grenze.
+    /// `else`: gilt oberhalb der letzten Grenze.
     Sonst,
 }
 
@@ -321,7 +321,7 @@ impl<E: Ebene> Stufe<E> {
     }
 }
 
-/// Die Spalten einer Stufentabelle `je Auswahl`: genau die Zeilen der Auswahl, jede einmal,
+/// Die Spalten einer Stufentabelle `per Auswahl`: genau die Zeilen der Auswahl, jede einmal,
 /// in der Reihenfolge der Tabelle.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stufenspalten<E: Ebene = Modellebene> {
@@ -331,8 +331,8 @@ pub struct Stufenspalten<E: Ebene = Modellebene> {
     pub zeilen: Vec<usize>,
 }
 
-/// Eine Stufentabelle `stufen Name: ziel ueber ueber`, mit oder ohne `je Auswahl`, wie sie
-/// gelesen wurde. Garantiert streng steigende Grenzen, `sonst` höchstens als letzte Zeile
+/// Eine Stufentabelle `steps Name: ziel over over`, mit oder ohne `per Auswahl`, wie sie
+/// gelesen wurde. Garantiert streng steigende Grenzen, `else` höchstens als letzte Zeile
 /// und je Zeile einen Wert je Spalte, wie ihr Fallblock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stufentabelle<E: Ebene = Modellebene> {
@@ -358,7 +358,7 @@ impl<E: Ebene> Stufentabelle<E> {
         }
     }
 
-    /// Die Spalten je Zeile einer Auswahl; `None` für eine Tabelle ohne `je`.
+    /// Die Spalten je Zeile einer Auswahl; `None` für eine Tabelle ohne `per`.
     #[must_use]
     pub fn spalten(&self) -> Option<&Stufenspalten<E>> {
         self.spalten.as_ref()
@@ -422,7 +422,7 @@ impl<E: Ebene> Stufentabelle<E> {
 }
 
 /// Ein Fallblock: geordnete Fälle, es gilt der erste zutreffende. Garantiert mindestens einen
-/// Fall, `sonst` höchstens als letzten, und jede Bedingung `wenn` mit mindestens einem
+/// Fall, `else` höchstens als letzten, und jede Bedingung `if` mit mindestens einem
 /// Vergleich oder einer Wahl.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Faelle<E: Ebene = Modellebene> {
@@ -434,7 +434,7 @@ impl<E: Ebene> Faelle<E> {
     /// Prüft die Fälle.
     ///
     /// # Errors
-    /// [`FallFehler`], wenn kein Fall da ist, `sonst` nicht zuletzt steht oder eine
+    /// [`FallFehler`], wenn kein Fall da ist, `else` nicht zuletzt steht oder eine
     /// Bedingung weder Vergleich noch Wahl hat.
     pub fn neu(faelle: Vec<Fall<E>>) -> Result<Self, FallFehler> {
         if faelle.is_empty() {
@@ -458,9 +458,9 @@ impl<E: Ebene> Faelle<E> {
         })
     }
 
-    /// Der Fallblock einer Stufentabelle. Ohne Spalten je Zeile `ziel = wert` unter
-    /// `ueber <= g` oder `sonst`; mit Spalten Spalte um Spalte je Zeile
-    /// `wenn Auswahl ist Spalte und ueber <= g` oder `wenn Auswahl ist Spalte`. Die Namen der
+    /// Der Fallblock einer Stufentabelle. Ohne Spalten je Zeile `goal = wert` unter
+    /// `over <= g` oder `else`; mit Spalten Spalte um Spalte je Zeile
+    /// `if Auswahl is Spalte and over <= g` oder `if Auswahl is Spalte`. Die Namen der
     /// Fälle sind die der Zeilen, mit Spalten dazu der Spaltenname in Klammern.
     ///
     /// # Errors
@@ -527,7 +527,7 @@ impl<E: Ebene> Faelle<E> {
         Ok(faelle)
     }
 
-    /// Die Stufentabelle, wenn der Fallblock aus `stufen` gelesen wurde.
+    /// Die Stufentabelle, wenn der Fallblock aus `steps` gelesen wurde.
     #[must_use]
     pub fn stufentabelle(&self) -> Option<&Stufentabelle<E>> {
         self.stufen.as_ref()

@@ -77,7 +77,7 @@ pub struct Ebenenkopf {
     /// Die Datei, in der die Ebene steht (bei einem Baustein aus einer genutzten Datei
     /// diese).
     pub datei: DateiPfad,
-    /// Zeilen der Ebene in ihrer Datei: beim Baustein von `baustein` bis `ende`, bei der
+    /// Zeilen der Ebene in ihrer Datei: beim Baustein von `component` bis `end`, bei der
     /// obersten Ebene die ganze Datei.
     pub zeilen: Zeilen,
     /// Verwendungen im Modell der angefragten Datei, in der Reihenfolge des Baums der Teile;
@@ -208,7 +208,7 @@ pub enum Symbolform {
         mitte: (i32, i32),
         /// Schrifthöhe im Feld.
         hoehe: i32,
-        /// Der Inhalt, wie er im Text steht (mit `{name}`, `{baustein}`, `{x}`).
+        /// Der Inhalt, wie er im Text steht (mit `{name}`, `{component}`, `{x}`).
         inhalt: String,
         /// Der Inhalt in Stücken.
         stuecke: Vec<Symboltextstueck>,
@@ -380,7 +380,7 @@ pub struct Ebenenknoten {
     pub kasten: Kasten,
     /// Zeilen des Elements in der Datei der Ebene.
     pub zeilen: Zeilen,
-    /// Ob der Text seinen Ort nennt (Abschnitt `bild`); sonst hat der Dienst angeordnet.
+    /// Ob der Text seinen Ort nennt (Abschnitt `layout`); sonst hat der Dienst angeordnet.
     #[serde(default)]
     pub fest: bool,
     /// Bei einem Teil: die Plätze seiner Anschlüsse in der Reihenfolge von
@@ -507,7 +507,7 @@ pub struct Ebenenlage {
     /// Fenster `None`.
     #[serde(default)]
     pub fenster: Option<Kasten>,
-    /// Wo der Ursprung der Orte im Text (Abschnitt `bild`) in der Lage liegt: Ein Ort
+    /// Wo der Ursprung der Orte im Text (Abschnitt `layout`) in der Lage liegt: Ein Ort
     /// `(x, y)` im Text ist die Mitte `(x + ursprung.x, y + ursprung.y)` in der Lage.
     #[serde(default)]
     pub ursprung: Wegpunkt,
@@ -782,7 +782,7 @@ pub struct UebersichtAnfrage {
 pub struct BausteinEintrag {
     /// Name.
     pub name: BausteinName,
-    /// Zeilen von `baustein` bis `ende`.
+    /// Zeilen von `component` bis `end`.
     pub zeilen: Zeilen,
     /// Zahl der Verwendungen im Modell der Datei.
     pub verwendungen: usize,

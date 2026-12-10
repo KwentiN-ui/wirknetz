@@ -58,7 +58,7 @@ impl Kastengroesse {
     ///
     /// # Errors
     /// [`KastenFehler::SpanneVerkehrt`], wenn eine Grenze nicht endlich ist oder
-    /// `von > bis`.
+    /// `von > upto`.
     pub fn neu(groesse: GroesseId, von: f64, bis: f64) -> Result<Self, KastenFehler> {
         if von.is_finite() && bis.is_finite() && von <= bis {
             Ok(Self { groesse, von, bis })
@@ -103,7 +103,7 @@ impl Kastengroesse {
 /// Warum ein Kasten nicht durchsucht wird.
 #[derive(Debug, Clone, PartialEq)]
 pub enum KastenFehler {
-    /// Eine Grenze ist nicht endlich oder `von > bis`.
+    /// Eine Grenze ist nicht endlich oder `von > upto`.
     SpanneVerkehrt {
         /// Die Größe.
         groesse: GroesseId,
@@ -687,7 +687,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         }
     }
 
-    /// Die Stelle eines Extrems des Ziels `ziel`: Größen ohne Wirkung auf das Ziel stehen
+    /// Die Stelle eines Extrems des Ziels `goal`: Größen ohne Wirkung auf das Ziel stehen
     /// mit ihrem Wert am Arbeitspunkt, und die Stelle nennt die wirkenden.
     fn stelle_fuer(&self, ziel: usize, punkt: &Punkt) -> Kastenstelle {
         let mut stelle = self.stelle(punkt);
@@ -1020,7 +1020,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         liste.get(ziel).and_then(Option::as_ref)
     }
 
-    /// Die nächste Aufgabe der Verbesserung nach `(ziel, groesstes)`.
+    /// Die nächste Aufgabe der Verbesserung nach `(ziel, max)`.
     fn naechste_aufgabe(&self, nach: Option<(usize, bool)>) -> Phase {
         let (ziel, groesstes) = match nach {
             None => (0, false),
@@ -1199,7 +1199,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
     }
 }
 
-/// Der Wert der gewählten Zeile, wenn `groesse` im Ausschnitt der Frage aus einer
+/// Der Wert der gewählten Zeile, wenn `quantity` im Ausschnitt der Frage aus einer
 /// Katalogspalte kommt: Dann ist sie keine bekannte Größe, kann aber im Kasten um diesen
 /// Wert laufen. `None` für jede andere Größe und ohne Wahl in der Belegung.
 pub(crate) fn spaltenwert(
