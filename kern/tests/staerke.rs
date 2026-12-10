@@ -45,8 +45,8 @@ fn frage<'m>(
     struktur.pruefe(&f).unwrap()
 }
 
-const POTENZ: &str = "groesse x [1]\ngroesse y [1]\nblock Gesetz: staerke y^1 * x^-2\n\
-punkt P: x = 2, y = 8\n";
+const POTENZ: &str = "quantity x [1]\nquantity y [1]\nblock Gesetz: scaling y^1 * x^-2\n\
+point P: x = 2, y = 8\n";
 
 #[test]
 fn abnahme_1_staerke_am_bezug() {
@@ -80,7 +80,7 @@ fn abnahme_1_staerke_am_bezug() {
     assert_eq!(punkt, &None);
     assert_eq!(fehlend, &["y", "x"], "in der Reihenfolge des Blocks");
     // Ein Punkt, der eine Größe des Blocks nicht belegt.
-    let modell = lies_modell(&format!("{POTENZ}punkt Q: x = 2\n")).unwrap();
+    let modell = lies_modell(&format!("{POTENZ}point Q: x = 2\n")).unwrap();
     let struktur = Struktur::neu(&modell);
     let f = frage(&struktur, &["x"], &["y"], Some("Q"));
     let fehler = Ort::neu(&f, &b).unwrap().loese().unwrap_err();
@@ -119,8 +119,8 @@ fn getriebe_mit_staerke(block: &str, ersatz: &Ersatz) -> String {
     let mut text = String::new();
     for zeile in GETRIEBE.lines() {
         if zeile.starts_with(&format!("block {block}:")) {
-            let _ = writeln!(text, "block {block}: staerke {}", ersatz(&wert));
-        } else if zeile.starts_with("punkt AP2_Stufe1:") {
+            let _ = writeln!(text, "block {block}: scaling {}", ersatz(&wert));
+        } else if zeile.starts_with("point AP2_Stufe1:") {
             let _ = write!(text, "{zeile}");
             for n in ["u", "d1", "Ft", "v", "KV", "ZH", "Zeps", "sigH1"] {
                 let einheit = modell.groesse(id(&modell, n)).unwrap().einheit();
@@ -243,8 +243,8 @@ fn abnahme_3_dynamikfaktor_als_staerke() {
 #[test]
 fn abnahme_4_rechengang_mit_staerke() {
     let modell = lies_modell(
-        "groesse x [1]\ngroesse y [1]\ngroesse z [1]\nblock Gesetz: staerke y^1 * x^-2\n\
-         block Doppelt: z = 2*y\npunkt P: x = 2, y = 8\n",
+        "quantity x [1]\nquantity y [1]\nquantity z [1]\nblock Gesetz: scaling y^1 * x^-2\n\
+         block Doppelt: z = 2*y\npoint P: x = 2, y = 8\n",
     )
     .unwrap();
     let struktur = Struktur::neu(&modell);
@@ -296,8 +296,9 @@ fn abnahme_4_rechengang_mit_staerke() {
 
 #[test]
 fn abnahme_5_staerke_mit_vorzeichen() {
-    let fehler = lies_modell("groesse x [1] -1..1\ngroesse y [1]\nblock Gesetz: staerke y * x^2\n")
-        .unwrap_err();
+    let fehler =
+        lies_modell("quantity x [1] -1..1\nquantity y [1]\nblock Gesetz: scaling y * x^2\n")
+            .unwrap_err();
     assert!(
         matches!(
             &fehler.ursache,
@@ -314,8 +315,8 @@ fn wissensform_ist_geordnet() {
     assert!(Wissensform::Richtung < Wissensform::Staerke);
     assert!(Wissensform::Staerke < Wissensform::Verlauf);
     let modell = lies_modell(
-        "groesse a [1]\ngroesse b [1]\ngroesse c [1]\nblock A: abhaengig a, b\n\
-         block W: waage a | b\nblock S: staerke a * b^2\nblock G: c = a\n",
+        "quantity a [1]\nquantity b [1]\nquantity c [1]\nblock A: depends a, b\n\
+         block W: balance a | b\nblock S: scaling a * b^2\nblock G: c = a\n",
     )
     .unwrap();
     let form = |n: &str| {

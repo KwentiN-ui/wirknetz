@@ -72,7 +72,7 @@ fn gestalt(m: &Modell) -> String {
     writeln!(s, "{:?}", m.kataloge()).unwrap();
     for (_, b) in m.bausteine().iter() {
         let innen = b.beschreibung();
-        writeln!(s, "baustein {}", b.name()).unwrap();
+        writeln!(s, "component {}", b.name()).unwrap();
         for (_, g) in innen.groessen().iter() {
             writeln!(s, "  {g:?}").unwrap();
         }
@@ -170,14 +170,14 @@ fn abnahme_gleich_und_idempotent() {
 fn verstellt() -> String {
     let mut text = String::from("\r\n\r\n");
     for zeile in MESSGERAET.lines() {
-        let zeile = if let Some(rest) = zeile.strip_prefix("groesse ") {
+        let zeile = if let Some(rest) = zeile.strip_prefix("quantity ") {
             let (name, rest) = rest.split_once(' ').unwrap();
-            format!("groesse\t{name} {}", rest.trim_start().replace("  ", " "))
+            format!("quantity\t{name} {}", rest.trim_start().replace("  ", " "))
         } else if let Some(rest) = zeile.strip_prefix("block ") {
             let (name, formel) = rest.split_once(':').unwrap();
             let formel = formel.trim().replace(" = ", "=").replace('*', " * ");
             format!("  block {name}:{formel}  \t")
-        } else if zeile.starts_with("punkt") {
+        } else if zeile.starts_with("point") {
             zeile.replace(", ", " ,").replace(" = ", "=")
         } else {
             zeile.to_owned()
@@ -210,13 +210,13 @@ fn verstelltes_messgeraet_wird_zur_erwarteten_fassung() {
             .starts_with("# Seilkraft-Messgerät (Dreipunkt-Auslenkung)\r\n")
     );
     for zeile in [
-        "groesse S      [N]       abzudecken  \"Seilkraft\"",
-        "groesse rho    [kg/m^3]              \"Dichte des Rückens\"",
-        "groesse alpha  [1]       0.001..1.5  \"Seilwinkel an der mittleren Rolle\"",
+        "quantity S      [N]       demand      \"Seilkraft\"",
+        "quantity rho    [kg/m^3]              \"Dichte des Rückens\"",
+        "quantity alpha  [1]       0.001..1.5  \"Seilwinkel an der mittleren Rolle\"",
         "block Widerstandsmoment:    W = b*h^2/6",
         "block Durchbiegung Ruecken: w = P/k",
         "block Auslenkung:           d + w = c",
-        "punkt Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3]",
+        "point Bezug: S = 50e3[N], L = 0.2[m], c = 0.01[m], b = 0.076[m], h = 0.0133[m], E = 210e9[Pa], rho = 7850[kg/m^3]",
     ] {
         assert!(
             f.text.contains(&format!("\r\n{zeile}\r\n")),
@@ -228,14 +228,14 @@ fn verstelltes_messgeraet_wird_zur_erwarteten_fassung() {
 
 #[test]
 fn fehlerhaftes_stueck_bleibt_zeichengenau() {
-    let text = "groesse   a [m]\ngroesse b  [m]\nblock  B:a=2*b\nblock   C:  a=2*c\nblock D :a   =b\n\n\n# Ende  \n";
+    let text = "quantity   a [m]\nquantity b  [m]\nblock  B:a=2*b\nblock   C:  a=2*c\nblock D :a   =b\n\n\n# Ende  \n";
     let q = Quelltext::lies(text);
     let fehler = q.modell().fehler;
     assert_eq!(fehler.len(), 1, "{fehler:?}");
     let f = q.formatiert_bei(&fehler);
     assert_eq!(
         f.text,
-        "groesse a  [m]\ngroesse b  [m]\nblock B: a = 2*b\nblock   C:  a=2*c\nblock D: a = b\n\n# Ende\n"
+        "quantity a  [m]\nquantity b  [m]\nblock B: a = 2*b\nblock   C:  a=2*c\nblock D: a = b\n\n# Ende\n"
     );
     assert_eq!(angewandt(text, &f.ersetzungen), f.text);
     assert_eq!(f, q.formatiert());
@@ -252,53 +252,53 @@ fn fehlerhaftes_stueck_bleibt_zeichengenau() {
 #[test]
 fn bausteine_tabellen_und_kommentare() {
     let text = "\
-baustein B # der Baustein
+component B # der Baustein
 # innen
-groesse x [1]   # Eingang
-  größe yy [ m ]waehlbar 1..8  ganz \"mit # und  Leerraum\"
-\tstufen T: yy ueber   x je Q
- je: Q8,Q10
-   bis 100:2.95,3.22 # erste
+quantity x [1]   # Eingang
+  quantity yy [ m ]design 1..8  integer \"mit # und  Leerraum\"
+\tsteps T: yy over   x per Q
+ per: Q8,Q10
+   upto 100:2.95,3.22 # erste
 
       # dazwischen
-   bis  1200 : 1 , 1
-   sonst:0.5,-0.25
-auswahl Q:Q8 ,Q10
-ende
-teil t:B(x=a ,Q = W)
-teil u : B
-kennlinie K: a ueber b
+   upto  1200 : 1 , 1
+   else:0.5,-0.25
+choice Q:Q8 ,Q10
+end
+part t:B(x=a ,Q = W)
+part u : B
+curve K: a over b
 0.01:120
  2 : 2*pi
-daten D:a,b
-unschaerfe D: - , 0.5
-zeile D: 21.5,0.030\u{b1}0.005
-zeile D: 40,0.062+-0.001
+data D:a,b
+uncertainty D: - , 0.5
+row D: 21.5,0.030\u{b1}0.005
+row D: 40,0.062+-0.001
 ";
     let f = Quelltext::lies(text).formatiert_bei(&[]);
     let erwartet = "\
-baustein B  # der Baustein
+component B  # der Baustein
     # innen
-    groesse x   [1]  # Eingang
-    größe   yy  [m]  waehlbar 1..8 ganz  \"mit # und  Leerraum\"
-    stufen T: yy ueber x je Q
-        je:       Q8,   Q10
-        bis 100:  2.95, 3.22  # erste
+    quantity x   [1]  # Eingang
+    quantity yy  [m]  design 1..8 integer  \"mit # und  Leerraum\"
+    steps T: yy over x per Q
+        per:       Q8,   Q10
+        upto 100:  2.95, 3.22  # erste
 
         # dazwischen
-        bis 1200: 1,    1
-        sonst:    0.5,  -0.25
-    auswahl Q: Q8, Q10
-ende
-teil t: B (x = a, Q = W)
-teil u: B
-kennlinie K: a ueber b
+        upto 1200: 1,    1
+        else:      0.5,  -0.25
+    choice Q: Q8, Q10
+end
+part t: B (x = a, Q = W)
+part u: B
+curve K: a over b
     0.01: 120
     2:    2*pi
-daten D: a, b
-unschaerfe D: -,    0.5
-zeile D:      21.5, 0.030\u{b1}0.005
-zeile D:      40,   0.062+-0.001
+data D: a, b
+uncertainty D: -,    0.5
+row D:         21.5, 0.030\u{b1}0.005
+row D:         40,   0.062+-0.001
 ";
     assert_eq!(f.text, erwartet);
     assert_eq!(angewandt(text, &f.ersetzungen), f.text);
@@ -306,10 +306,14 @@ zeile D:      40,   0.062+-0.001
 }
 
 fn kette_als_text(ringe: usize) -> String {
-    let mut text = String::from("groesse x0 [1]\n");
+    let mut text = String::from("quantity x0 [1]\n");
     for i in 1..=ringe {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\ngroesse y{i} [1]\ngroesse z{i} [1]").unwrap();
+        writeln!(
+            text,
+            "quantity x{i} [1]\nquantity y{i} [1]\nquantity z{i} [1]"
+        )
+        .unwrap();
         writeln!(text, "# Ring {i}\nblock R{i}a: y{i}*z{i} = 2*x{p}").unwrap();
         writeln!(text, "block R{i}b: z{i}=y{i} + x{i}").unwrap();
         writeln!(text, "block R{i}c: 2*x{i}*y{i} = z{i}\n").unwrap();

@@ -16,7 +16,7 @@ fn p(t: &str) -> DateiPfad {
     DateiPfad::neu(t).unwrap()
 }
 
-const MODELL: &str = "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\nauswahl W: S235, S355\n\nblock Spannung: sig = F/A\n\npunkt Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npunkt Grenze: F = 2000[N]\n";
+const MODELL: &str = "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\nchoice W: S235, S355\n\nblock Spannung: sig = F/A\n\npoint Entwurf: F = 50e1[N], A = 10[mm^2], W = S235  # erster\npoint Grenze: F = 2000[N]\n";
 
 #[derive(Clone, Default)]
 struct Speicher(std::sync::Arc<std::sync::Mutex<String>>);
@@ -114,7 +114,7 @@ fn zelle_aendern_aendert_nur_ihr_paar() {
         matches!(erg, Befehlsergebnis::Gespeichert { .. }),
         "{erg:?}"
     );
-    assert!(text(&ord).contains("punkt Entwurf: F = 50e1[N], A = 12.5[mm^2], W = S355  # erster"));
+    assert!(text(&ord).contains("point Entwurf: F = 50e1[N], A = 12.5[mm^2], W = S355  # erster"));
     let erg = befehl(
         &ord,
         Befehl::PunktWerte {
@@ -145,7 +145,7 @@ fn als_punkt_speichern_legt_an_und_ueberschreibt() {
         befehl(&ord, anlegen("Entwurf", false)),
         Befehlsergebnis::Gespeichert { .. }
     ));
-    assert!(text(&ord).contains("punkt Entwurf2: F = 300[N], sig = 30[MPa], W = S355"));
+    assert!(text(&ord).contains("point Entwurf2: F = 300[N], sig = 30[MPa], W = S355"));
     // Mit Ersetzen: an Ort und Stelle, genau diese Werte.
     assert!(matches!(
         befehl(&ord, anlegen("Grenze", true)),
@@ -153,10 +153,10 @@ fn als_punkt_speichern_legt_an_und_ueberschreibt() {
     ));
     let t = text(&ord);
     assert!(
-        t.contains("punkt Grenze: F = 300[N], sig = 30[MPa], W = S355"),
+        t.contains("point Grenze: F = 300[N], sig = 30[MPa], W = S355"),
         "{t}"
     );
-    assert!(t.find("punkt Grenze").unwrap() < t.find("punkt Entwurf2").unwrap());
+    assert!(t.find("point Grenze").unwrap() < t.find("point Entwurf2").unwrap());
     // Entfernen über den bestehenden Befehl.
     assert!(matches!(
         befehl(&ord, Befehl::Entfernen(vec!["punkt:Entwurf2".to_owned()])),
@@ -190,7 +190,7 @@ fn ordner_mit(text: &str) -> Ordner {
 #[test]
 fn folge_und_widerspruch_im_gitter() {
     let ord = ordner_mit(
-        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npunkt Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]\npunkt Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]\n",
+        "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\npoint Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]\npoint Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]\n",
     );
     let g = gitter(&ord);
     let sig = g.zeilen.iter().find(|z| z.art.name() == "sig").unwrap();
@@ -208,7 +208,7 @@ fn folge_und_widerspruch_im_gitter() {
 #[test]
 fn einstieg_schlaegt_fragen_vor() {
     let ord = ordner_mit(
-        "groesse F [N] 1..1000 \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npunkt Entwurf: F = 500[N], A = 10[mm^2], sig_zul = 100[MPa]\n",
+        "quantity F [N] 1..1000 \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\nquantity sig_zul [MPa] \"zulässige Spannung\"\n\nblock Spannung: sig = F/A\nblock Haelt: sig <= sig_zul\n\npoint Entwurf: F = 500[N], A = 10[mm^2], sig_zul = 100[MPa]\n",
     );
     let e = ord
         .bestand()
@@ -245,7 +245,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
     assert_eq!(e.luecke, None);
 
-    let ohne = ordner_mit("groesse F [N] \"Kraft\"\n");
+    let ohne = ordner_mit("quantity F [N] \"Kraft\"\n");
     let e = ohne
         .bestand()
         .einstieg(&protokoll::FragenAnfrage { datei: p("m.wn") })
@@ -257,7 +257,7 @@ fn einstieg_schlaegt_fragen_vor() {
     );
 }
 
-const KATALOG: &str = "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse d [mm] \"Durchmesser\"\ngroesse sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\nkatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nauswahl Farbe: rot, blau\n\npunkt Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
+const KATALOG: &str = "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity d [mm] \"Durchmesser\"\nquantity sig [MPa] \"Spannung\"\n\nblock Spannung: sig = F/A\n\ncatalog Gewinde: d, A\n  M6: 6, 20.1\n  M8: 8, 36.6\n\nchoice Farbe: rot, blau\n\npoint Entwurf: F = 500[N], Gewinde = M8, Farbe = rot\n";
 
 fn katalogbefehl(ord: &Ordner, a: protokoll::Katalogaenderung, vorschau: bool) -> Befehlsergebnis {
     ord.befehl(&BefehlAnfrage {
@@ -399,8 +399,8 @@ fn kataloge_im_gitter_bearbeiten() {
     );
     assert!(ok(&e), "{e:?}");
     let t = text(&ord);
-    assert!(t.contains("auswahl Farbe: rot, gruen"), "{t}");
-    assert!(t.contains("katalog Katalog: d"), "{t}");
+    assert!(t.contains("choice Farbe: rot, gruen"), "{t}");
+    assert!(t.contains("catalog Katalog: d"), "{t}");
     assert_eq!(gitter(&ord).kataloge.len(), 3);
 }
 
@@ -408,7 +408,7 @@ fn kataloge_im_gitter_bearbeiten() {
 #[test]
 fn bauzustand_im_ebenenbild() {
     let o = ordner_mit(
-        "groesse F [N] \"Kraft\"\ngroesse A [mm^2] \"Fläche\"\ngroesse sig [MPa] \"Spannung\"\ngroesse x [mm] \"Übrig\"\n\nblock Spannung: sig = F/A\n",
+        "quantity F [N] \"Kraft\"\nquantity A [mm^2] \"Fläche\"\nquantity sig [MPa] \"Spannung\"\nquantity x [mm] \"Übrig\"\n\nblock Spannung: sig = F/A\n",
     );
     let bild = o
         .bestand()
@@ -481,7 +481,7 @@ fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
     let e = um("Farbe", "rot", "rot, matt");
     assert!(ok(&e), "{e:?}");
     assert!(
-        text(&ord).contains("auswahl Farbe: \"rot, matt\", blau"),
+        text(&ord).contains("choice Farbe: \"rot, matt\", blau"),
         "{}",
         text(&ord)
     );
@@ -490,7 +490,7 @@ fn zeilennamen_in_anfuehrungszeichen_umbenennen() {
     let e = um("Farbe", "rot, matt", "rot");
     assert!(ok(&e), "{e:?}");
     assert!(
-        text(&ord).contains("auswahl Farbe: rot, \"8.8\""),
+        text(&ord).contains("choice Farbe: rot, \"8.8\""),
         "{}",
         text(&ord)
     );

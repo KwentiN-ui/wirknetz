@@ -7,72 +7,72 @@
 # sind Stärken (Potenzgesetze um den Punkt). Einheiten SI: kg, m, N, Pa.
 
 # Vorgaben
-groesse Q      [kg]   abzudecken  "Nutzlast"
-groesse L      [m]    abzudecken  "Spannweite"
-groesse HK     [1]    abzudecken  "Hubklassenbeiwert"
-groesse v_h    [m/s]  abzudecken  "Hubgeschwindigkeit"
-groesse H_max  [m]    abzudecken  "Größte Bauhöhe"
-groesse R_zul  [N]    abzudecken  "Zulässige Radlast"
+quantity Q      [kg]   demand  "Nutzlast"
+quantity L      [m]    demand  "Spannweite"
+quantity HK     [1]    demand  "Hubklassenbeiwert"
+quantity v_h    [m/s]  demand  "Hubgeschwindigkeit"
+quantity H_max  [m]    demand  "Größte Bauhöhe"
+quantity R_zul  [N]    demand  "Zulässige Radlast"
 
 # Entwurf
-groesse h      [m]   waehlbar  "Trägerhöhe"
-groesse b      [m]   waehlbar  "Gurtbreite"
-groesse t_w    [m]   waehlbar  "Stegdicke"
-groesse t_f    [m]   waehlbar  "Gurtdicke"
-groesse a      [m]   waehlbar  "Steifenabstand"
-groesse sig_y  [Pa]  waehlbar  "Streckgrenze"
-groesse n_R    [1]   waehlbar  "Zahl der Räder je Kopfträger"
-groesse D_R    [m]   waehlbar  "Raddurchmesser"
+quantity h      [m]   design  "Trägerhöhe"
+quantity b      [m]   design  "Gurtbreite"
+quantity t_w    [m]   design  "Stegdicke"
+quantity t_f    [m]   design  "Gurtdicke"
+quantity a      [m]   design  "Steifenabstand"
+quantity sig_y  [Pa]  design  "Streckgrenze"
+quantity n_R    [1]   design  "Zahl der Räder je Kopfträger"
+quantity D_R    [m]   design  "Raddurchmesser"
 
-groesse A         [m^2]  "Querschnittsfläche"
-groesse I         [m^4]  "Flächenmoment"
-groesse W         [m^3]  "Widerstandsmoment"
-groesse m_T       [kg]   "Trägermasse"
-groesse q         [N/m]  "Eigengewicht je Länge"
-groesse phi       [1]    "Dynamikbeiwert"
-groesse m_K       [kg]   "Katzmasse"
-groesse F         [N]    "Bemessungslast"
-groesse M         [N*m]  "Biegemoment"
-groesse sig       [Pa]   "Biegespannung"
-groesse eta_sig   [1]    "Auslastung Spannung"
-groesse f         [m]    "Durchbiegung"
-groesse eta_f     [1]    "Auslastung Durchbiegung"
-groesse sig_krit  [Pa]   "Beulspannung"
-groesse eta_B     [1]    "Auslastung Beulen"
-groesse m_KT      [kg]   "Kopfträgermasse"
-groesse m_ges     [kg]   "Gesamtmasse"
-groesse R         [N]    "Radlast"
-groesse eta_R     [1]    "Auslastung Radlast"
-groesse eta_P     [1]    "Auslastung Radpressung"
-groesse H         [m]    "Bauhöhe"
-groesse eta_H     [1]    "Auslastung Bauhöhe"
-groesse K         [1]    "Kosten"
+quantity A         [m^2]  "Querschnittsfläche"
+quantity I         [m^4]  "Flächenmoment"
+quantity W         [m^3]  "Widerstandsmoment"
+quantity m_T       [kg]   "Trägermasse"
+quantity q         [N/m]  "Eigengewicht je Länge"
+quantity phi       [1]    "Dynamikbeiwert"
+quantity m_K       [kg]   "Katzmasse"
+quantity F         [N]    "Bemessungslast"
+quantity M         [N*m]  "Biegemoment"
+quantity sig       [Pa]   "Biegespannung"
+quantity eta_sig   [1]    "Auslastung Spannung"
+quantity f         [m]    "Durchbiegung"
+quantity eta_f     [1]    "Auslastung Durchbiegung"
+quantity sig_krit  [Pa]   "Beulspannung"
+quantity eta_B     [1]    "Auslastung Beulen"
+quantity m_KT      [kg]   "Kopfträgermasse"
+quantity m_ges     [kg]   "Gesamtmasse"
+quantity R         [N]    "Radlast"
+quantity eta_R     [1]    "Auslastung Radlast"
+quantity eta_P     [1]    "Auslastung Radpressung"
+quantity H         [m]    "Bauhöhe"
+quantity eta_H     [1]    "Auslastung Bauhöhe"
+quantity K         [1]    "Kosten"
 
 block Querschnittsflaeche:   A = 2*h*t_w + 2*b*t_f
-block Flaechenmoment:        waage I | h, t_w, b, t_f
-block Widerstandsmoment:     waage W | h, t_w, b, t_f
+block Flaechenmoment:        balance I | h, t_w, b, t_f
+block Widerstandsmoment:     balance W | h, t_w, b, t_f
 block Traegermasse:          m_T = 7850[kg/m^3]*A*L
-block Eigengewicht:          staerke q*A^-1
-block Dynamikbeiwert:        waage phi | v_h, HK
-block Katzmasse:             staerke m_K*Q^-0.75
-block Bemessungslast:        waage F | Q, m_K, phi
-block Moment:                waage M | F, L, q
+block Eigengewicht:          scaling q*A^-1
+block Dynamikbeiwert:        balance phi | v_h, HK
+block Katzmasse:             scaling m_K*Q^-0.75
+block Bemessungslast:        balance F | Q, m_K, phi
+block Moment:                balance M | F, L, q
 block Spannung:              sig = M/W
-block Nachweis Spannung:     waage eta_sig, sig_y | sig
-block Durchbiegung:          waage f, I | Q, m_K, L
-block Nachweis Durchbiegung: waage eta_f, L | f
-block Beulspannung:          waage sig_krit, h, a | t_w
-block Nachweis Beulen:       waage eta_B, sig_krit | sig
+block Nachweis Spannung:     balance eta_sig, sig_y | sig
+block Durchbiegung:          balance f, I | Q, m_K, L
+block Nachweis Durchbiegung: balance eta_f, L | f
+block Beulspannung:          balance sig_krit, h, a | t_w
+block Nachweis Beulen:       balance eta_B, sig_krit | sig
 block Kopftraegermasse:      m_KT = 600[kg]*(R/60e3[N])^0.75
 block Gesamtmasse:           m_ges = m_T + m_K + m_KT
 block Radlast:               R = 0.6*9.81[m/s^2]*(m_ges + Q)/n_R
-block Nachweis Radlast:      waage eta_R, R_zul | R
-block Nachweis Radpressung:  waage eta_P, D_R | R
-block Bauhoehe:              waage H | h, D_R
-block Nachweis Bauhoehe:     waage eta_H, H_max | H
-block Kosten:                waage K, a | m_T, sig_y, L
+block Nachweis Radlast:      balance eta_R, R_zul | R
+block Nachweis Radpressung:  balance eta_P, D_R | R
+block Bauhoehe:              balance H | h, D_R
+block Nachweis Bauhoehe:     balance eta_H, H_max | H
+block Kosten:                balance K, a | m_T, sig_y, L
 
 # Beispielkran aus kran_stufe4_check.py (Q = 10 t, L = 22 m, h = 1 m, b = 0.5 m, a = 2 m,
 # S235), Gurt, Steg und Räder ausgelegt; alle Größen belegt, damit Stärken ihren Bezug und
 # Formeln ihre Ableitung am Punkt haben.
-punkt Beispielkran: Q = 10000.0[kg], L = 22.0[m], HK = 1.0, v_h = 0.13[m/s], H_max = 2.0[m], R_zul = 80000.0[N], h = 1.0[m], b = 0.5[m], a = 2.0[m], sig_y = 235000000.0[Pa], D_R = 0.4[m], A = 0.01737968262310253[m^2], I = 0.002425725351068655[m^4], W = 0.00485145070213731[m^3], m_T = 3001.471189009807[kg], q = 1338.383289281191[N/m], phi = 1.1442, m_K = 1000.0[kg], F = 123470.62200000002[N], M = 760060.6100015121[N*m], sig = 156666666.6666667[Pa], eta_sig = 1.0000000000000002, f = 0.04699239458701464[m], eta_f = 1.6020134518300446, sig_krit = 156666666.66666663[Pa], eta_B = 1.0000000000000004, m_KT = 744.4838872816797[kg], m_ges = 4745.955076291487[kg], R = 80000.0[N], eta_R = 1.0, eta_P = 0.7142857142857143, H = 1.47[m], eta_H = 0.735, K = 8823.677972524518, t_f = 0.0058645107948606685[m], t_w = 0.005757585914120929[m], n_R = 1.0849336447381461
+point Beispielkran: Q = 10000.0[kg], L = 22.0[m], HK = 1.0, v_h = 0.13[m/s], H_max = 2.0[m], R_zul = 80000.0[N], h = 1.0[m], b = 0.5[m], a = 2.0[m], sig_y = 235000000.0[Pa], D_R = 0.4[m], A = 0.01737968262310253[m^2], I = 0.002425725351068655[m^4], W = 0.00485145070213731[m^3], m_T = 3001.471189009807[kg], q = 1338.383289281191[N/m], phi = 1.1442, m_K = 1000.0[kg], F = 123470.62200000002[N], M = 760060.6100015121[N*m], sig = 156666666.6666667[Pa], eta_sig = 1.0000000000000002, f = 0.04699239458701464[m], eta_f = 1.6020134518300446, sig_krit = 156666666.66666663[Pa], eta_B = 1.0000000000000004, m_KT = 744.4838872816797[kg], m_ges = 4745.955076291487[kg], R = 80000.0[N], eta_R = 1.0, eta_P = 0.7142857142857143, H = 1.47[m], eta_H = 0.735, K = 8823.677972524518, t_f = 0.0058645107948606685[m], t_w = 0.005757585914120929[m], n_R = 1.0849336447381461

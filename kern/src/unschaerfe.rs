@@ -1,8 +1,8 @@
 //! Unschärfe einer Antwort: Wie weit bewegen sich die Ergebnisse, wenn die unsicheren
 //! bekannten Größen ihren Bereich durchlaufen?
 //!
-//! Eine bekannte Größe der Art `unsicher` mit Bereich im Modell
-//! (`groesse mu [1] unsicher 0.1..0.2`) ist in der Frage bekannt mit ihrem Wert; ihr
+//! Eine bekannte Größe der Art `uncertain` mit Bereich im Modell
+//! (`quantity mu [1] uncertain 0.1..0.2`) ist in der Frage bekannt mit ihrem Wert; ihr
 //! Bereich ist die Spanne, in der der wahre Wert liegen kann. Die [`Unschaerfesuche`]
 //! rechnet über dem Kasten aller dieser Bereiche ([`crate::kasten`]) je gesuchter Größe
 //! und je Nachweis das Band und dazu je unsicherer Größe das Band, wenn nur sie läuft
@@ -166,7 +166,7 @@ impl Unschaerfeantwort {
         self.gesamt.kasten()
     }
 
-    /// Das Ergebnis, wenn nur die unsichere Größe `unsicher` läuft: ihr Anteil an jedem
+    /// Das Ergebnis, wenn nur die unsichere Größe `uncertain` läuft: ihr Anteil an jedem
     /// Band, mit Stellen und Güte.
     #[must_use]
     pub fn nur(&self, unsicher: GroesseId) -> Option<&Kastenergebnis> {
@@ -361,8 +361,8 @@ pub struct Schlauchsuche<'f, 'm> {
 }
 
 impl<'f, 'm> Schlauchsuche<'f, 'm> {
-    /// Bereitet den Schlauch vor: je Wert aus `stellen` der bekannten Größe `ueber` eine
-    /// Suche über dem Kasten der unsicheren Größen (ohne `ueber` selbst). `grenze` ist
+    /// Bereitet den Schlauch vor: je Wert aus `stellen` der bekannten Größe `over` eine
+    /// Suche über dem Kasten der unsicheren Größen (ohne `over` selbst). `grenze` ist
     /// die Obergrenze der Rechnungen je Stützstelle.
     ///
     /// # Errors

@@ -1,6 +1,6 @@
 //! Diskrete Größen (M14 Teil B) über das Protokoll: Wertemenge, Auswahl und Katalog,
 //! Nachbarn, Wahlen in Frage, Punkt und Stützen, Schritt- und Wahlwirkung als eigene
-//! Anfrage, Fälle mit `ist`, Stufentabelle mit Spalten, Gültigkeit „für die Wahl“,
+//! Anfrage, Fälle mit `is`, Stufentabelle mit Spalten, Gültigkeit „für die Wahl“,
 //! Verlauf über ganze Zahlen und über eine Auswahl, die neuen Fehler.
 #![expect(
     clippy::panic,
@@ -20,8 +20,8 @@ const KRAN: &str = include_str!("../../modelle/kran_katalog.wn");
 const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_diskret.wn");
 
 /// Fall über eine Auswahl: Kasten oder offen.
-const BAUART: &str = "groesse h [1]\ngroesse A [1]\nauswahl Bauart: Kasten, Offen\n\
-    faelle Stegform:\n  wenn Bauart ist Kasten: A = 2*h\n  sonst: A = h\n";
+const BAUART: &str = "quantity h [1]\nquantity A [1]\nchoice Bauart: Kasten, Offen\n\
+    cases Stegform:\n  if Bauart is Kasten: A = 2*h\n  else: A = h\n";
 
 fn bestand() -> Bestand {
     Bestand::aus_quellen([
@@ -31,8 +31,8 @@ fn bestand() -> Bestand {
         (
             ModellName::neu("ganz_abgleich"),
             Quelle::Text(
-                "groesse n [1] 1..5 ganz\ngroesse c [1]\ngroesse y [1]\nblock B: y = c*n\n\
-                 daten D: n, y\nzeile D: 1, 2\nzeile D: 2, 4\n"
+                "quantity n [1] 1..5 integer\nquantity c [1]\nquantity y [1]\nblock B: y = c*n\n\
+                 data D: n, y\nrow D: 1, 2\nrow D: 2, 4\n"
                     .into(),
             ),
         ),
@@ -383,7 +383,7 @@ fn fall_ueber_auswahl_und_stufen_je_qualitaet() {
         .unwrap();
     assert!((wert(&a, "A") - 2.0).abs() < 1e-12);
     let stand = a.faelle.eintraege().first().unwrap();
-    assert_eq!(stand.aktiv.als_str(), "sonst");
+    assert_eq!(stand.aktiv.als_str(), "else");
     let p = stand.wahlpruefungen.first().unwrap();
     assert_eq!(p.wahl, wahl("Bauart", "Kasten"));
     assert!(!p.trifft_zu);

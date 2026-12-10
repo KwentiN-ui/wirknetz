@@ -32,7 +32,7 @@ const KORREKTUREN_JE_MELDUNG: usize = 4;
 impl Bestand {
     /// Die Ersetzungen, die den Text des Editors formatieren (Regeln in
     /// [`wirknetz_kern::formatieren`]); leer, wenn er schon formatiert ist. Stücke mit eigenem
-    /// Lesefehler bleiben, wie sie sind. `nutze` gilt wie beim Speichern ab dem Ordner der
+    /// Lesefehler bleiben, wie sie sind. `use` gilt wie beim Speichern ab dem Ordner der
     /// Datei.
     #[must_use]
     pub fn editor_formatieren(&self, anfrage: &PruefAnfrage) -> Vec<Editorersetzung> {
@@ -487,12 +487,12 @@ mod zeilen_tests {
 
     #[test]
     fn alle_kommas_der_zeile_aber_nicht_im_text() {
-        let t = "a\ngroesse b [m] waehlbar 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
+        let t = "a\nquantity b [m] design 0,04..0,2 \"Maß 1,5\" # 2,5\nc 1,2\n";
         assert_eq!(
             dezimalpunkte(t, 2),
             Some((
                 2,
-                "a\ngroesse b [m] waehlbar 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
+                "a\nquantity b [m] design 0.04..0.2 \"Maß 1,5\" # 2,5\nc 1,2\n".to_owned()
             ))
         );
         assert_eq!(dezimalpunkte(t, 1), None);
@@ -513,11 +513,11 @@ mod tests {
 
     #[test]
     fn bytes_mit_umlaut_und_crlf() {
-        let text = "a\r\ngröße x\r\n";
+        let text = "a\r\nquantity x\r\n";
         let s = Stelle {
             datei: Datei::HAUPT,
             zeile: 2,
-            spalte: 7,
+            spalte: 10,
             laenge: 1,
         };
         let (von, bis) = bytes(text, s).unwrap_or_default();

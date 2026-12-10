@@ -1,7 +1,7 @@
 # Kein zulässiger Entwurf: x*y erreicht in den Bereichen höchstens 0.25 (M15, pruefung/bestes.js).
-groesse x  [1]  waehlbar 0.1..0.5  "Erste Seite"
-groesse y  [1]  waehlbar 0.1..0.5  "Zweite Seite"
-groesse s  [1]                     "Summe"
+quantity x  [1]  design 0.1..0.5  "Erste Seite"
+quantity y  [1]  design 0.1..0.5  "Zweite Seite"
+quantity s  [1]                   "Summe"
 block Summe:   s = x + y
 block Produkt: 1 <= x*y
-punkt Start: x = 0.3, y = 0.2
+point Start: x = 0.3, y = 0.2

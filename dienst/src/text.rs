@@ -168,16 +168,16 @@ pub(crate) fn block_angaben<E: Ebene>(
     let (form, formel) = match block.inhalt() {
         Inhalt::Abhaengigkeit { ports } => (
             BlockForm::Abhaengigkeit,
-            format!("abhaengig {}", liste(ports)),
+            format!("depends {}", liste(ports)),
         ),
         Inhalt::Richtung { links, rechts } => (
             BlockForm::Waage,
-            format!("waage {} | {}", liste(links), liste(rechts)),
+            format!("balance {} | {}", liste(links), liste(rechts)),
         ),
         Inhalt::Staerke { ports } => (
             BlockForm::Staerke,
             format!(
-                "staerke {}",
+                "scaling {}",
                 ports
                     .iter()
                     .map(|p| format!("{}^{}", name(p.groesse), p.exponent))
@@ -224,7 +224,7 @@ pub(crate) fn block_angaben<E: Ebene>(
             (
                 BlockForm::Kennlinie,
                 format!(
-                    "kennlinie {} ueber {} von {von} bis {bis}, {} Stützpunkte",
+                    "curve {} over {} von {von} bis {bis}, {} Stützpunkte",
                     name(kennlinie.y()),
                     name(kennlinie.x()),
                     kennlinie.stellen().len()
@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn formel_liest_sich_zurueck() {
         let modell = lies_modell(
-            "groesse a [1]\ngroesse b [1]\ngroesse c [1]\n\
+            "quantity a [1]\nquantity b [1]\nquantity c [1]\n\
              block X: a = b*c^2/6 - (b - c) + -(b + c)*2^-1 + sin(a/b)/(b*c)\n",
         )
         .unwrap();
@@ -536,7 +536,7 @@ mod tests {
         );
         // Derselbe Text ergibt wieder dasselbe Modell.
         let wieder = lies_modell(&format!(
-            "groesse a [1]\ngroesse b [1]\ngroesse c [1]\nblock X: {}\n",
+            "quantity a [1]\nquantity b [1]\nquantity c [1]\nblock X: {}\n",
             info.formel
         ))
         .unwrap();

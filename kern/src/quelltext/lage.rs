@@ -1,4 +1,4 @@
-//! Die Lage im Bild ändern: Zeilen im Abschnitt `bild` einer Ebene setzen und entfernen.
+//! Die Lage im Bild ändern: Zeilen im Abschnitt `layout` einer Ebene setzen und entfernen.
 //!
 //! Die Befehle lesen kein Modell und sind linear in der Länge des Texts. Sie ändern nur die
 //! betroffenen Zeilen des Abschnitts; alles andere in der Datei bleibt zeichengenau.
@@ -9,7 +9,7 @@ use super::{Aenderungsfehler, Elementart, Quelltext, Schluessel, Stueck, Stuecka
 use crate::ausdruck::gefaltet;
 use crate::bild::{BILD, Bildart, Bildort};
 use crate::formatieren::EINRUECKUNG;
-use crate::lesen::{erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{erstes_wort, ohne_kommentar};
 
 /// Ein Element und der Bildort, an den es soll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +35,7 @@ struct Eintragszeile<'a> {
     einzug: &'a str,
 }
 
-/// Byte, an dem `teil` in `ganz` beginnt.
+/// Byte, an dem `part` in `integer` beginnt.
 fn versatz(ganz: &str, teil: &str) -> usize {
     teil.as_ptr().addr().saturating_sub(ganz.as_ptr().addr())
 }
@@ -45,9 +45,9 @@ fn einzug(zeile: &str) -> &str {
     zeile.get(..zeile.len() - inhalt.len()).unwrap_or_default()
 }
 
-/// Erstes Wort einer Zeile ohne Kommentar, in der Schreibweise ohne Umlaut.
+/// Erstes Wort einer Zeile ohne Kommentar.
 fn anfang(zeile: &str) -> &str {
-    normalform(erstes_wort(ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim()).0)
+    erstes_wort(ohne_kommentar(zeile.trim_end_matches(['\n', '\r'])).trim()).0
 }
 
 fn eintragszeile(zeile: &str) -> Option<Eintragszeile<'_>> {
@@ -103,7 +103,7 @@ impl Quelltext {
         })
     }
 
-    /// Platz des Abschnitts `bild` der Ebene (der erste, wenn es fälschlich mehrere gibt).
+    /// Platz des Abschnitts `layout` der Ebene (der erste, wenn es fälschlich mehrere gibt).
     pub(super) fn bildplatz(&self, ebene: Option<&str>) -> Option<usize> {
         self.stuecke.iter().position(|s| {
             s.schluessel()
@@ -111,7 +111,7 @@ impl Quelltext {
         })
     }
 
-    /// Platz des ersten Abschnitts (`symbol` oder `bild`) der Ebene: Davor stehen ihre
+    /// Platz des ersten Abschnitts (`symbol` oder `layout`) der Ebene: Davor stehen ihre
     /// Elemente.
     pub(super) fn abschnitt(&self, ebene: Option<&str>) -> Option<usize> {
         self.stuecke.iter().position(|s| {
@@ -124,7 +124,7 @@ impl Quelltext {
 
     /// Setzt die Lage einer Menge von Elementen einer Ebene in einem Zug. `ebene` ist der
     /// Name des Bausteins oder `None` für die oberste Ebene der Datei. Legt den Abschnitt
-    /// `bild` am Ende der Ebene an, wenn er fehlt; ändert sonst nur die Zeilen der
+    /// `layout` am Ende der Ebene an, wenn er fehlt; ändert sonst nur die Zeilen der
     /// genannten Elemente und fügt neue ans Ende des Abschnitts. Alles andere in der Datei
     /// bleibt zeichengenau. Nennt die Liste ein Element zweimal, gilt der letzte Bildort.
     ///
@@ -186,7 +186,7 @@ impl Quelltext {
         }
         // Neuer Abschnitt am Ende der Ebene.
         let tiefe = if name.is_some() { EINRUECKUNG } else { "" };
-        let kopfzeile = format!("{tiefe}{BILD}{zeilenende}{tiefe}ende{zeilenende}");
+        let kopfzeile = format!("{tiefe}{BILD}{zeilenende}{tiefe}end{zeilenende}");
         let text = setze_im_abschnitt(&kopfzeile, &folge, &wuensche, zeilenende);
         let neu = Stueck {
             art: Stueckart::Element(Schluessel {
@@ -258,7 +258,7 @@ impl Quelltext {
         Ok(())
     }
 
-    /// Entfernt Zeilen aus dem Abschnitt `bild` der Ebene `ebene` (gefaltet): die der
+    /// Entfernt Zeilen aus dem Abschnitt `layout` der Ebene `ebene` (gefaltet): die der
     /// Elemente (Art und gefalteter Name) oder alle. Bleibt kein Eintrag, geht der
     /// Abschnitt, und mit ihm eine Leerzeile, die ihn allein vom Rest trennt.
     pub(super) fn entferne_lagezeilen(
@@ -286,7 +286,7 @@ impl Quelltext {
                     continue;
                 }
                 let wort = anfang(zeile);
-                eintraege += usize::from(i > 0 && !wort.is_empty() && wort != "ende");
+                eintraege += usize::from(i > 0 && !wort.is_empty() && wort != "end");
                 text.push_str(zeile);
             }
             if eintraege > 0 {
@@ -306,7 +306,7 @@ impl Quelltext {
 }
 
 /// Der Text eines Abschnitts mit den Wünschen: Zeilen genannter Elemente bekommen den
-/// neuen Bildort, die übrigen Wünsche kommen als neue Zeilen vor `ende`.
+/// neuen Bildort, die übrigen Wünsche kommen als neue Zeilen vor `end`.
 fn setze_im_abschnitt(
     text: &str,
     folge: &[(Bildart, String)],
@@ -325,7 +325,7 @@ fn setze_im_abschnitt(
             aus.push_str(zeile);
             continue;
         }
-        if anfang(zeile) == "ende" {
+        if anfang(zeile) == "end" {
             ende = text.get(versatz(text, zeile)..).unwrap_or_default();
             break;
         }

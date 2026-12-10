@@ -1,36 +1,36 @@
 //! Textformat `.wn` lesen.
 //!
 //! ```text
-//! groesse <name> [<einheit>] [waehlbar|abzudecken|unsicher] [<von>..<bis>] [ganz|aus <wert>, ...] ["Beschreibung"]
-//! auswahl <Name>: <zeile>, <zeile>, ...
-//! katalog <Name>: <größe>, <größe>, ...
+//! quantity <name> [<einheit>] [design|demand|uncertain] [<von>..<bis>] [integer|from <wert>, ...] ["Beschreibung"]
+//! choice <Name>: <zeile>, <zeile>, ...
+//! catalog <Name>: <größe>, <größe>, ...
 //!   <zeile>: <wert>, <wert>, ...        (<zeile>: S235 oder "6204")
 //! block <Name>: <ausdruck> = <ausdruck>
 //! block <Name>: <ausdruck> <= <ausdruck>
-//! block <Name>: abhaengig a, b, c
-//! block <Name>: waage a, b | c, d
-//! block <Name>: staerke a^1 * b^-0.75 * c^2
-//! punkt <Name>: a = 1.0, b = 2e3
-//! daten <Name>: a, b
-//! unschaerfe <Name>: 0.25, -
-//! zeile <Name>: 21.5, 0.030±0.005
-//! nutze "<pfad>"
-//! baustein <Name>
-//! teil <name>: <Baustein> (innen = außen, ...)
-//! ende
-//! faelle <Name>:
-//!   wenn <vergleich> [und <vergleich> ...]: <ausdruck> = <ausdruck>
-//!   sonst: <ausdruck> = <ausdruck>
-//! stufen <Name>: <größe> ueber <größe>
-//!   bis <wert>: <wert>
-//!   sonst: <wert>
-//! kennlinie <Name>: <größe> ueber <größe>
+//! block <Name>: depends a, b, c
+//! block <Name>: balance a, b | c, d
+//! block <Name>: scaling a^1 * b^-0.75 * c^2
+//! point <Name>: a = 1.0, b = 2e3
+//! data <Name>: a, b
+//! uncertainty <Name>: 0.25, -
+//! row <Name>: 21.5, 0.030±0.005
+//! use "<pfad>"
+//! component <Name>
+//! part <name>: <Baustein> (innen = außen, ...)
+//! end
+//! cases <Name>:
+//!   if <vergleich> [and <vergleich> ...]: <ausdruck> = <ausdruck>
+//!   else: <ausdruck> = <ausdruck>
+//! steps <Name>: <größe> over <größe>
+//!   upto <wert>: <wert>
+//!   else: <wert>
+//! curve <Name>: <größe> over <größe>
 //!   <stelle>: <wert>
 //! ```
-//! Ein Fallblock (`faelle`) und eine Stufentabelle (`stufen`) nehmen die direkt folgenden
-//! Zeilen mit `wenn`, `sonst` beziehungsweise `bis`, `sonst` als ihre Fälle, siehe
-//! [`crate::fall`]. Ein Vergleich ist `<`, `<=`, `>` oder `>=`; `bis g` heißt `<= g`.
-//! `a >= b` wird als Ungleichung `b <= a` gespeichert. Eine Kennlinie (`kennlinie`) nimmt
+//! Ein Fallblock (`cases`) und eine Stufentabelle (`steps`) nehmen die direkt folgenden
+//! Zeilen mit `if`, `else` beziehungsweise `upto`, `else` als ihre Fälle, siehe
+//! [`crate::fall`]. Ein Vergleich ist `<`, `<=`, `>` oder `>=`; `upto g` heißt `<= g`.
+//! `a >= b` wird als Ungleichung `b <= a` gespeichert. Eine Kennlinie (`curve`) nimmt
 //! die direkt folgenden Zeilen `<stelle>: <wert>` als Stützpunkte, siehe
 //! [`crate::kennlinie`]; eine solche Zeile beginnt mit einer Ziffer, einem Vorzeichen oder
 //! einem Punkt.
@@ -39,10 +39,10 @@
 //! Art, Bereich und Beschreibung sind wahlweise und stehen in dieser Reihenfolge.
 //! `#` leitet einen Kommentar ein (außer in einer Beschreibung), Leerzeilen sind erlaubt.
 //! Größen dürfen in der Datei auch nach den Blöcken stehen, die sie benutzen:
-//! Zuerst werden alle `groesse`- und `auswahl`-Zeilen gelesen, dann die Kataloge, dann
+//! Zuerst werden alle `quantity`- und `choice`-Zeilen gelesen, dann die Kataloge, dann
 //! die Teile, danach Blöcke, Punkte und Datenreihen.
 //!
-//! Eine Größe nimmt mit `ganz` nur ganze Zahlen ihres Bereichs an, mit `aus` nur die Werte
+//! Eine Größe nimmt mit `integer` nur ganze Zahlen ihres Bereichs an, mit `from` nur die Werte
 //! der Liste (streng steigend; ohne Bereich folgt er aus der Liste). Eine Auswahl ist eine
 //! Größe ohne Zahl: Ihr Wert ist einer ihrer Zeilennamen, ein Punkt setzt ihn mit
 //! `Werkstoff = S235`. Ein Katalog ist eine Auswahl, deren Zeilen (die direkt folgenden
@@ -53,25 +53,23 @@
 //! Der Name einer Zeile ist ohne Anführungszeichen ein Bezeichner wie der Name einer Größe
 //! (`S235`) und in Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch
 //! (`"6204"`, `"8.8"`, `"M10x1,5"`, `"IPE 200"`); `"M12"` und `M12` sind derselbe Name.
-//! Das gilt überall, wo eine Zeile genannt wird: unter `katalog`, nach `auswahl`, als Wahl
-//! in `punkt` und in `wahl` einer Frage, nach `ist` in einer Bedingung und in der Zeile
-//! `je:` einer Stufentabelle, siehe [`crate::zeilenname`].
+//! Das gilt überall, wo eine Zeile genannt wird: unter `catalog`, nach `choice`, als Wahl
+//! in `point` und in `pick` einer Frage, nach `is` in einer Bedingung und in der Zeile
+//! `per:` einer Stufentabelle, siehe [`crate::zeilenname`].
 //!
-//! Eine Datenreihe beginnt mit `daten` und ihren Spalten. Danach, unter ihrem Namen:
-//! wahlweise einmal `unschaerfe` mit der absoluten halben Breite je Spalte (`-` für keine
-//! Angabe), und je Messung eine `zeile` mit einem Wert je Spalte. Eine Zelle darf ihre
+//! Eine Datenreihe beginnt mit `data` und ihren Spalten. Danach, unter ihrem Namen:
+//! wahlweise einmal `uncertainty` mit der absoluten halben Breite je Spalte (`-` für keine
+//! Angabe), und je Messung eine `row` mit einem Wert je Spalte. Eine Zelle darf ihre
 //! eigene Unschärfe tragen: `0.030±0.005` (oder `0.030+-0.005`).
 //!
-//! Ein Baustein reicht von `baustein` bis `ende` und enthält nur `groesse`, `block` und
-//! `teil`. Ein Teil verwendet einen Baustein, der vor ihm steht; seine Größen und Blöcke
+//! Ein Baustein reicht von `component` bis `end` und enthält nur `quantity`, `block` und
+//! `part`. Ein Teil verwendet einen Baustein, der vor ihm steht; seine Größen und Blöcke
 //! heißen dann `teil.name`. Gleichgesetzte Größen in Klammern sind die Größen außen. Pfade
 //! wie `s1.z1` stehen überall, wo ein Größenname steht. Den Baum der Teile und die
-//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `nutze "pfad"` kommen Bausteine
+//! Herkunft jeder Größe gibt das [`Modell`] heraus. Mit `use "pfad"` kommen Bausteine
 //! aus anderen Dateien dazu ([`crate::bibliothek`], [`lies_modell_mit`]).
 //!
-//! Schlüsselwörter mit Umlaut gehen in beiden Schreibweisen: `größe`, `wählbar`,
-//! `unschärfe`, `abhängig`, `stärke` neben `groesse`, `waehlbar`, `unschaerfe`,
-//! `abhaengig`, `staerke` ([`SCHREIBWEISEN`]). Namen dürfen Umlaute und griechische
+//! Die Schlüsselwörter sind englisch ([`schluesselwoerter`]). Namen dürfen Umlaute und griechische
 //! Buchstaben enthalten, siehe [`crate::ausdruck`]. Doppelgänger wie `µ` (Mikro) und `μ`
 //! (My) sind derselbe Name ([`crate::ausdruck::DOPPELGAENGER`]). In Formeln gelten
 //! geschützte Leerzeichen, das Minuszeichen `−` und die Malpunkte `·` und `⋅` wie ihr
@@ -85,103 +83,81 @@
 use std::error::Error;
 use std::fmt;
 
-/// Schlüsselwörter mit Umlaut: Schreibweise ohne und mit Umlaut. Die einzige Stelle dieser
-/// Zuordnung; gelesen wird immer über [`normalform`].
-pub const SCHREIBWEISEN: [(&str, &str); 7] = [
-    ("groesse", "größe"),
-    ("waehlbar", "wählbar"),
-    ("unschaerfe", "unschärfe"),
-    ("abhaengig", "abhängig"),
-    ("staerke", "stärke"),
-    ("faelle", "fälle"),
-    ("ueber", "über"),
-];
-
-/// Die Schlüsselwörter, mit denen eine Zeile beginnen kann (Schreibweise ohne Umlaut), in
-/// der Reihenfolge, in der Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser
-/// Liste: Die Meldung [`LeseUrsache::UnbekannteZeile`] und
-/// [`crate::vorschlag`] nehmen sie von hier. Zeilen unter `faelle` und `stufen` beginnen
-/// dazu mit `wenn`, `je`, `bis` oder `sonst`.
+/// Die Schlüsselwörter, mit denen eine Zeile beginnen kann, in der Reihenfolge, in der
+/// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
+/// [`LeseUrsache::UnbekannteZeile`] und [`crate::vorschlag`] nehmen sie von hier. Zeilen
+/// unter `cases` und `steps` beginnen dazu mit `if`, `per`, `upto` oder `else`.
 pub const ZEILENANFAENGE: [&str; 19] = [
-    "groesse",
-    "anschluss",
-    "auswahl",
-    "katalog",
+    "quantity",
+    "port",
+    "choice",
+    "catalog",
     "block",
-    "faelle",
-    "stufen",
-    "kennlinie",
-    "teil",
-    "punkt",
-    "daten",
-    "unschaerfe",
-    "zeile",
-    "nutze",
-    "baustein",
-    "frage",
-    "bild",
+    "cases",
+    "steps",
+    "curve",
+    "part",
+    "point",
+    "data",
+    "uncertainty",
+    "row",
+    "use",
+    "component",
+    "question",
+    "layout",
     "symbol",
-    "ende",
+    "end",
 ];
 
-/// Die Schlüsselwörter des Textformats, wie ein Editor sie hervorhebt: in beiden
-/// Schreibweisen (ohne und mit Umlaut), aus denselben Listen, aus denen der Kern liest.
+/// Die Wörter der Zeilen unter `cases` und `steps`.
+pub(crate) const FALLWOERTER: [&str; 4] = ["if", "per", "upto", "else"];
+
+/// Die Schlüsselwörter des Textformats, wie ein Editor sie hervorhebt, aus denselben Listen,
+/// aus denen der Kern liest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schluesselwoerter {
     /// Wörter, die nur als erstes Wort einer Zeile Schlüsselwort sind (Zeilenanfänge,
-    /// Zeilen in `frage`, `symbol` und unter `faelle`/`stufen`); sonst dürfen sie Namen sein.
+    /// Zeilen in `question`, `symbol` und unter `cases`/`steps`); sonst dürfen sie Namen
+    /// sein.
     pub zeilenanfang: Vec<&'static str>,
     /// Wörter, die überall Schlüsselwort sind und kein Name sein dürfen.
     pub ueberall: Vec<&'static str>,
 }
 
-/// Die Schlüsselwörter des Textformats, siehe [`Schluesselwoerter`].
-#[must_use]
-pub fn schluesselwoerter() -> Schluesselwoerter {
-    fn beide(woerter: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
-        let mut liste: Vec<&'static str> = Vec::new();
-        for wort in woerter {
-            let mit = SCHREIBWEISEN
-                .iter()
-                .find(|(ohne, _)| *ohne == wort)
-                .map(|(_, mit)| *mit);
-            for w in std::iter::once(wort).chain(mit) {
-                if !liste.contains(&w) {
-                    liste.push(w);
-                }
-            }
-        }
-        liste
-    }
-    let zeilenanfang = ZEILENANFAENGE
+/// Die Wörter, die nur als erstes Wort einer Zeile Schlüsselwort sind (englisch).
+fn zeilenanfangswoerter() -> impl Iterator<Item = &'static str> {
+    ZEILENANFAENGE
         .into_iter()
         .chain(crate::frage::Fragewort::ALLE.map(crate::frage::Fragewort::wort))
         .chain(crate::symbol::FORMEN)
         .chain([crate::symbol::GEFUELLT, crate::symbol::ANSCHLUSS])
-        .chain(["wenn", "je", "bis", "sonst"]);
-    let ueberall = crate::quelltext::RESERVIERT.into_iter().chain([
-        "ist",
-        "staerke",
-        "wenn",
-        "bis",
-        "sonst",
-        "kleinstes",
-        "groesstes",
-    ]);
-    let mut ueberall = beide(ueberall);
-    ueberall.push("größtes");
-    Schluesselwoerter {
-        zeilenanfang: beide(zeilenanfang),
-        ueberall,
-    }
+        .chain(FALLWOERTER)
 }
 
-/// Schlüsselwort in der Schreibweise ohne Umlaut; andere Wörter unverändert.
-pub(crate) fn normalform(wort: &str) -> &str {
-    SCHREIBWEISEN
-        .iter()
-        .find(|(_, mit)| *mit == wort)
-        .map_or(wort, |(ohne, _)| ohne)
+/// Die Wörter, die überall Schlüsselwort sind und kein Name sein dürfen (englisch).
+fn ueberall_woerter() -> impl Iterator<Item = &'static str> {
+    crate::quelltext::RESERVIERT
+        .into_iter()
+        .chain(["scaling", "min", "max"])
+        .chain(FALLWOERTER)
+}
+
+/// Die Schlüsselwörter des Textformats, siehe [`Schluesselwoerter`].
+#[must_use]
+pub fn schluesselwoerter() -> Schluesselwoerter {
+    fn einmal(woerter: impl IntoIterator<Item = &'static str>) -> Vec<&'static str> {
+        let mut liste: Vec<&'static str> = Vec::new();
+        for wort in woerter {
+            if !liste.contains(&wort) {
+                liste.push(wort);
+            }
+        }
+        liste
+    }
+    Schluesselwoerter {
+        zeilenanfang: einmal(zeilenanfangswoerter()),
+        ueberall: einmal(ueberall_woerter()),
+    }
 }
 
 use std::collections::{HashMap, HashSet};
@@ -226,7 +202,7 @@ pub enum LeseUrsache {
         /// Das erste Wort der Zeile.
         wort: String,
     },
-    /// Nach `groesse` fehlt der Name.
+    /// Nach `quantity` fehlt der Name.
     NameFehlt,
     /// Die Einheit in eckigen Klammern fehlt oder ist nicht geschlossen.
     EinheitFehlt,
@@ -239,13 +215,13 @@ pub enum LeseUrsache {
     },
     /// Eine Beschreibung beginnt mit `"`, endet aber nicht damit.
     BeschreibungOffen,
-    /// Eine `groesse`-Zeile nennt eine zweite Art (`unsicher ... abzudecken`): Eine Größe
+    /// Eine `quantity`-Zeile nennt eine zweite Art (`uncertain ... demand`): Eine Größe
     /// hat genau eine.
     ZweiteArt {
         /// Das zweite Wort der Art, wie es dasteht.
         wort: String,
     },
-    /// In einer `groesse`-Zeile steht ein Wert (`groesse s [Pa] 320e6`): Werte stehen in
+    /// In einer `quantity`-Zeile steht ein Wert (`quantity s [Pa] 320e6`): Werte stehen in
     /// einem Block, einem Punkt oder der Frage, nicht bei der Größe.
     WertInGroesse {
         /// Der Wert, wie er dasteht.
@@ -285,7 +261,7 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
-    /// Ein Wert einer Größe (Punkt, `bekannt`, `bereich`, `optimiere`, `lastfall`) hat
+    /// Ein Wert einer Größe (Punkt, `known`, `range`, `optimize`, `loadcase`) hat
     /// eine unlesbare oder unpassende Einheit ([`crate::wertangabe`]).
     Wert {
         /// Die Größe.
@@ -301,12 +277,12 @@ pub enum LeseUrsache {
         /// Der Text der Stelle mit allen Einheiten ergänzt: der Korrekturvorschlag.
         ersatz: String,
     },
-    /// `unschaerfe` oder `zeile` nennt eine Datenreihe, die (noch) nicht mit `daten` angelegt ist.
+    /// `uncertainty` oder `row` nennt eine Datenreihe, die (noch) nicht mit `data` angelegt ist.
     UnbekannteDatenreihe {
         /// Der Name.
         name: String,
     },
-    /// Ein Wert einer Datenreihe ist weder Zahl noch `zahl±zahl` (in `unschaerfe`: Zahl oder `-`).
+    /// Ein Wert einer Datenreihe ist weder Zahl noch `zahl±zahl` (in `uncertainty`: Zahl oder `-`).
     DatenwertUnlesbar {
         /// Der gelesene Text.
         text: String,
@@ -323,7 +299,7 @@ pub enum LeseUrsache {
         /// Name des Blocks.
         name: String,
     },
-    /// `sonst` steht nicht als letzter Fall (die Zeile ist die von `sonst`).
+    /// `else` steht nicht als letzter Fall (die Zeile ist die von `else`).
     SonstNichtZuletzt,
     /// Die Grenzen einer Stufentabelle steigen nicht streng.
     StufenNichtSteigend {
@@ -332,7 +308,7 @@ pub enum LeseUrsache {
         /// Die Grenze davor.
         vorher: f64,
     },
-    /// Eine Bedingung ist nicht ein oder mehrere Vergleiche `<`, `<=`, `>`, `>=`, mit `und`
+    /// Eine Bedingung ist nicht ein oder mehrere Vergleiche `<`, `<=`, `>`, `>=`, mit `and`
     /// verbunden.
     BedingungUnlesbar {
         /// Der gelesene Text.
@@ -343,14 +319,14 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
-    /// Eine Zeile mit `wenn`, `sonst` oder `bis` steht nicht unter einem passenden
-    /// `faelle` oder `stufen`.
+    /// Eine Zeile mit `if`, `else` oder `upto` steht nicht unter einem passenden
+    /// `cases` oder `steps`.
     FallzeileOhneBlock {
         /// Das erste Wort der Zeile.
         wort: String,
     },
-    /// Der Kopf einer Stufentabelle ist nicht `Name: größe ueber größe` mit oder ohne
-    /// `je Auswahl`.
+    /// Der Kopf einer Stufentabelle ist nicht `Name: größe over größe` mit oder ohne
+    /// `per Auswahl`.
     StufenKopfUnlesbar {
         /// Der gelesene Text.
         text: String,
@@ -362,7 +338,7 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
-    /// Die Liste nach `aus` ist keine Folge von Zahlen, mit Komma getrennt.
+    /// Die Liste nach `from` ist keine Folge von Zahlen, mit Komma getrennt.
     ListeUnlesbar {
         /// Der gelesene Text.
         text: String,
@@ -372,7 +348,7 @@ pub enum LeseUrsache {
         /// Der gelesene Text.
         text: String,
     },
-    /// Ein Punkt, eine Bedingung `ist` oder eine Spalte einer Stufentabelle nennt eine
+    /// Ein Punkt, eine Bedingung `is` oder eine Spalte einer Stufentabelle nennt eine
     /// Ein Zeilenname ist nicht lesbar: Anführungszeichen offen, leer, oder ohne
     /// Anführungszeichen kein Bezeichner ([`crate::zeilenname`]).
     Zeilenname(Zeilennamenfehler),
@@ -383,12 +359,12 @@ pub enum LeseUrsache {
         /// Der Zeilenname.
         zeile: String,
     },
-    /// `ist` oder `je` nennt etwas, das keine Auswahl ist, etwa eine Größe mit Zahl.
+    /// `is` oder `per` nennt etwas, das keine Auswahl ist, etwa eine Größe mit Zahl.
     KeineAuswahl {
         /// Der gelesene Name.
         name: String,
     },
-    /// Die Zeile `je:` einer Stufentabelle nennt nicht genau die Zeilen der Auswahl, jede
+    /// Die Zeile `per:` einer Stufentabelle nennt nicht genau die Zeilen der Auswahl, jede
     /// einmal.
     SpaltenUngleichAuswahl {
         /// Name der Auswahl.
@@ -396,7 +372,7 @@ pub enum LeseUrsache {
         /// Die gelesenen Spalten.
         spalten: String,
     },
-    /// Eine Stufentabelle `je Auswahl` ohne Zeile `je:` als erste Zeile.
+    /// Eine Stufentabelle `per Auswahl` ohne Zeile `per:` als erste Zeile.
     JeZeileFehlt {
         /// Name der Auswahl.
         auswahl: String,
@@ -412,13 +388,13 @@ pub enum LeseUrsache {
     Modell(ModellFehler),
     /// Fehler an Bausteinen und Teilen.
     Baustein(BausteinFehler),
-    /// Fehler an `nutze` und genutzten Dateien.
+    /// Fehler an `use` und genutzten Dateien.
     Nutze(NutzeFehler),
-    /// Fehler am Abschnitt `bild`.
+    /// Fehler am Abschnitt `layout`.
     Bild(BildFehler),
     /// Fehler am Abschnitt `symbol`.
     Symbol(SymbolFehler),
-    /// Fehler an einem Abschnitt `frage`.
+    /// Fehler an einem Abschnitt `question`.
     Frage(FragenFehler),
     /// Ab [`HOECHSTENS_FEHLER`] Fehlern liest [`lies_modell_alles`] nicht weiter; dieser
     /// Eintrag steht dann zuletzt.
@@ -483,32 +459,32 @@ impl fmt::Display for LeseUrsache {
             }
             Self::FallblockLeer { name } => write!(
                 f,
-                "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit wenn, bis oder sonst"
+                "\"{name}\" hat keinen Fall, darunter fehlen Zeilen mit `if`, `upto` oder `else`"
             ),
-            Self::SonstNichtZuletzt => write!(f, "sonst muss der letzte Fall sein"),
+            Self::SonstNichtZuletzt => write!(f, "`else` muss der letzte Fall sein"),
             Self::StufenNichtSteigend { grenze, vorher } => write!(
                 f,
                 "Grenze {grenze} ist nicht größer als die Grenze {vorher} davor, die Grenzen müssen steigen"
             ),
             Self::BedingungUnlesbar { text } => write!(
                 f,
-                "\"{text}\" ist keine Bedingung: ein oder mehrere Vergleiche mit <, <=, > oder >=, verbunden mit und"
+                "\"{text}\" ist keine Bedingung: ein oder mehrere Vergleiche mit <, <=, > oder >=, verbunden mit `and`"
             ),
             Self::FallOhneGleichung { text } => {
                 write!(f, "\"{text}\" ist keine Gleichung a = b")
             }
             Self::FallzeileOhneBlock { wort } => write!(
                 f,
-                "\"{wort}\" steht nicht unter faelle (wenn, sonst) oder stufen (je, bis, sonst)"
+                "\"{wort}\" steht nicht unter `cases` (if, else) oder `steps` (per, upto, else)"
             ),
             Self::StufenKopfUnlesbar { text } => write!(
                 f,
-                "\"{text}\" ist nicht von der Form Name: größe ueber größe (je Auswahl)"
+                "\"{text}\" ist nicht von der Form `Name: Größe over Größe (per Auswahl)`"
             ),
             Self::Kennlinie(fehler) => write!(f, "{fehler}"),
             Self::StuetzpunktOhneKennlinie { text } => write!(
                 f,
-                "\"{text}\" steht nicht unter einer Kennlinie (kennlinie Name: größe ueber größe)"
+                "\"{text}\" steht nicht unter einer Kennlinie (`curve Name: Größe over Größe`)"
             ),
             Self::NameFehlt => write!(f, "Name der Größe fehlt"),
             Self::EinheitFehlt => write!(f, "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]"),
@@ -527,15 +503,15 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::WertInGroesse { wert } => write!(
                 f,
-                "ein Wert ({wert}) steht nicht in der groesse-Zeile: fest als Block \
-                 (block Name: Größe = {wert}), als Arbeitspunkt in einer punkt-Zeile oder \
-                 in der Frage als bekannt"
+                "ein Wert ({wert}) steht nicht in der `quantity`-Zeile: fest als Block \
+                 (`block Name: Größe = {wert}`), als Arbeitspunkt in einer `point`-Zeile oder \
+                 in der Frage unter `known`"
             ),
             Self::UnerwarteterText { text } => write!(f, "unerwarteter Text \"{text}\""),
             Self::DoppelpunktFehlt => write!(f, "Doppelpunkt nach dem Namen fehlt"),
             Self::UnbekannterInhalt { text } => write!(
                 f,
-                "\"{text}\" ist weder Gleichung, Ungleichung noch abhaengig, waage oder staerke"
+                "\"{text}\" ist weder Gleichung, Ungleichung noch `depends`, `balance` oder `scaling`"
             ),
             Self::WaageOhneTrenner => write!(f, "Waage braucht | zwischen den Seiten"),
             Self::StaerkeUnlesbar { text } => {
@@ -567,7 +543,7 @@ impl fmt::Display for LeseUrsache {
             }
             Self::UnbekannteDatenreihe { name } => write!(
                 f,
-                "Datenreihe \"{name}\" ist nicht angelegt, zuerst daten {name}: ... schreiben"
+                "Datenreihe \"{name}\" ist nicht angelegt, zuerst `data {name}: ...` schreiben"
             ),
             Self::DatenwertUnlesbar { text } => {
                 write!(f, "\"{text}\" ist weder Zahl noch zahl±unschärfe")
@@ -593,7 +569,7 @@ impl fmt::Display for LeseUrsache {
             }
             Self::KeineAuswahl { name } => write!(
                 f,
-                "\"{name}\" ist keine Auswahl; ist und je gehen nur mit einer Auswahl"
+                "\"{name}\" ist keine Auswahl; `is` und `per` gehen nur mit einer Auswahl"
             ),
             Self::SpaltenUngleichAuswahl { auswahl, spalten } => write!(
                 f,
@@ -778,7 +754,7 @@ enum Namensart {
     Groesse,
     Auswahl,
     Datenreihe,
-    /// Eine Zeile eines Katalogs, als `katalog/zeile`.
+    /// Eine Zeile eines Katalogs, als `catalog/zeile`.
     Zeile,
 }
 
@@ -882,11 +858,11 @@ impl<'k, 'a> Sammler<'k, 'a> {
     /// Vermerkt das Element einer Zeile als fehlend.
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
         let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
-        let (art, name) = match normalform(zeile.wort) {
-            "groesse" | "anschluss" => (Namensart::Groesse, erstes_wort(zeile.rest).0),
-            "auswahl" | "katalog" => (Namensart::Auswahl, nach_doppelpunkt()),
-            "daten" => (Namensart::Datenreihe, nach_doppelpunkt()),
-            "teil" => {
+        let (art, name) = match zeile.wort {
+            "quantity" | "port" => (Namensart::Groesse, erstes_wort(zeile.rest).0),
+            "choice" | "catalog" => (Namensart::Auswahl, nach_doppelpunkt()),
+            "data" => (Namensart::Datenreihe, nach_doppelpunkt()),
+            "part" => {
                 let name = nach_doppelpunkt();
                 if !name.is_empty() {
                     self.teile.push(format!("{}.", gefaltet(name)));
@@ -981,7 +957,7 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
     }
 }
 
-/// Liest ein Modell aus dem Textformat. Eine `nutze`-Zeile ist hier ein Fehler (die Datei
+/// Liest ein Modell aus dem Textformat. Eine `use`-Zeile ist hier ein Fehler (die Datei
 /// fehlt), siehe [`lies_modell_mit`].
 ///
 /// # Errors
@@ -992,11 +968,11 @@ pub fn lies_modell(text: &str) -> Result<Modell, LeseFehler> {
     lies_modell_mit(text, &KeineQuelle)
 }
 
-/// Liest ein Modell, das mit `nutze` Bausteine aus anderen Dateien verwendet; deren Text
+/// Liest ein Modell, das mit `use` Bausteine aus anderen Dateien verwendet; deren Text
 /// kommt aus `quelle` ([`crate::bibliothek`]).
 ///
 /// # Errors
-/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `nutze`-Zeilen zuerst. Den
+/// Der erste [`LeseFehler`] wie bei [`lies_modell`]; Fehler an `use`-Zeilen zuerst. Den
 /// Pfad zur Datei eines Fehlers nennt [`lies_modell_alles_mit`].
 pub fn lies_modell_mit(text: &str, quelle: &dyn Quelle) -> Result<Modell, LeseFehler> {
     let Gelesen { modell, fehler, .. } = lies(text, "", quelle, Modus::Erster, Fehlend::Fehlt);
@@ -1042,7 +1018,7 @@ pub(crate) fn lies_modell_alles_gehalten(text: &str, pfad: &str, quelle: &dyn Qu
 }
 
 /// Wie [`lies_modell_alles_mit`] für eine Datei mit dem Pfad `pfad` unter der Wurzel von
-/// `quelle`: Ihre `nutze`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
+/// `quelle`: Ihre `use`-Zeilen gelten relativ zu ihrem Ordner, die Pfade in
 /// [`Gelesen::dateien`] zählen ab der Wurzel.
 pub(crate) fn lies_modell_alles_in(text: &str, pfad: &str, quelle: &dyn Quelle) -> Gelesen {
     lies_alles_in(text, pfad, quelle, Fehlend::Fehlt)
@@ -1085,7 +1061,7 @@ fn lies(text: &str, pfad: &str, quelle: &dyn Quelle, modus: Modus, fehlend: Fehl
 }
 
 /// Die Bausteine aller Dateien, die Zeilen der gelesenen Datei außerhalb von Bausteinen
-/// und ihr Abschnitt `bild` dort.
+/// und ihr Abschnitt `layout` dort.
 type Gegliedert<'a> = (
     Vec<RohBaustein<'a>>,
     Vec<Zeile<'a>>,
@@ -1095,7 +1071,7 @@ type Gegliedert<'a> = (
 
 /// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
 /// (jede Datei nach denen, die sie nutzt) und die Zeilen der gelesenen Datei außerhalb von
-/// Bausteinen. Eine genutzte Datei darf außerhalb von Bausteinen nur `nutze` enthalten; ein
+/// Bausteinen. Eine genutzte Datei darf außerhalb von Bausteinen nur `use` enthalten; ein
 /// Baustein, dessen Name schon in einer anderen Datei vorkommt, fällt weg.
 fn gliedere_alle<'a>(
     ladung: &'a Ladung<'_>,
@@ -1134,7 +1110,7 @@ fn gliedere_alle<'a>(
                 ))?;
             }
             for zeile in &gliederung.wurzel {
-                if normalform(zeile.wort) != "nutze" {
+                if zeile.wort != "use" {
                     sammler.melde(roh(
                         zeile.wort,
                         NutzeFehler::NurBausteine {
@@ -1250,9 +1226,9 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
     let mut naechste = 0;
     while let Some(zeile) = zeilen.get(naechste) {
         naechste += 1;
-        match normalform(zeile.wort) {
-            wort @ ("groesse" | "anschluss") => {
-                let anschluss = wort == "anschluss";
+        match zeile.wort {
+            wort @ ("quantity" | "port") => {
+                let anschluss = wort == "port";
                 if anschluss && !im_baustein {
                     // Außerhalb eines Bausteins gibt es keine Anschlüsse; die Zeile zählt
                     // als Größe, damit ihr Name nicht auch noch fehlt.
@@ -1269,14 +1245,14 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                     bauer.fundort(Element::Groesse(id), fundort);
                 }
             }
-            "auswahl" => {
+            "choice" => {
                 let ergebnis = lies_auswahl(zeile.rest, bauer);
                 if let Some((id, name)) = sammler.element(zeile, ergebnis)? {
                     let fundort = sammler.fundort(name, zeile.nummer, zeile.nummer);
                     bauer.fundort(Element::Auswahl(id), fundort);
                 }
             }
-            "katalog" => {
+            "catalog" => {
                 let anfang = naechste;
                 while zeilen
                     .get(naechste)
@@ -1286,8 +1262,8 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                 }
                 kataloge.push((*zeile, zeilen.get(anfang..naechste).unwrap_or_default()));
             }
-            "block" | "teil" | "punkt" | "daten" | "unschaerfe" | "zeile" | "faelle" | "stufen"
-            | "kennlinie" | "nutze" => {}
+            "block" | "part" | "point" | "data" | "uncertainty" | "row" | "cases" | "steps"
+            | "curve" | "use" => {}
             _ if Fallzeile::von(zeile.wort).is_some() || ist_stuetzpunkt(zeile.wort) => {}
             andere => sammler.melde(roh(
                 zeile.wort,
@@ -1348,7 +1324,7 @@ fn lies_bereich(
     // Gleichsetzen Größen früherer Teile nennen.
     let mut teile = HashSet::new();
     for zeile in zeilen {
-        if zeile.wort == "teil" {
+        if zeile.wort == "part" {
             let mut verdorben = false;
             let ergebnis = baustein::lies_teil(
                 zeile,
@@ -1367,9 +1343,9 @@ fn lies_bereich(
     let mut naechste = 0;
     while let Some(zeile) = zeilen.get(naechste) {
         naechste += 1;
-        let art = match normalform(zeile.wort) {
-            "faelle" => Some(Blockart::Faelle),
-            "stufen" => Some(Blockart::Stufen),
+        let art = match zeile.wort {
+            "cases" => Some(Blockart::Faelle),
+            "steps" => Some(Blockart::Stufen),
             _ => None,
         };
         if let Some(art) = art {
@@ -1406,7 +1382,7 @@ fn lies_bereich(
             }
             continue;
         }
-        if normalform(zeile.wort) == "katalog" {
+        if zeile.wort == "catalog" {
             // Seine Zeilen sind gelesen; auch `6204: 1` ist hier keine Zeile ohne Kennlinie.
             while zeilen
                 .get(naechste)
@@ -1416,7 +1392,7 @@ fn lies_bereich(
             }
             continue;
         }
-        if normalform(zeile.wort) == "kennlinie" {
+        if zeile.wort == "curve" {
             let anfang = naechste;
             while zeilen
                 .get(naechste)
@@ -1446,13 +1422,13 @@ fn lies_bereich(
         let einzeln = |sammler: &Sammler<'_, '_>, name: &str| {
             sammler.fundort(name, zeile.nummer, zeile.nummer)
         };
-        match normalform(zeile.wort) {
+        match zeile.wort {
             "block" => {
                 if let Some((id, name)) = sammler.element(zeile, lies_block(rest, bauer))? {
                     bauer.fundort(Element::Block(id), einzeln(sammler, name));
                 }
             }
-            "punkt" => {
+            "point" => {
                 if let Some((nummer, name, paare)) =
                     sammler.element(zeile, lies_punkt(rest, bauer))?
                 {
@@ -1469,15 +1445,15 @@ fn lies_bereich(
                     bauer.punktpaare(nummer, paare);
                 }
             }
-            "daten" => {
+            "data" => {
                 if let Some((id, name)) = sammler.element(zeile, lies_daten(rest, bauer))? {
                     bauer.fundort(Element::Datenreihe(id), einzeln(sammler, name));
                 }
             }
-            "unschaerfe" => {
+            "uncertainty" => {
                 sammler.element(zeile, lies_unschaerfe(rest, bauer))?;
             }
-            "zeile" => {
+            "row" => {
                 sammler.element(zeile, lies_zeile(rest, bauer))?;
             }
             _ if Fallzeile::von(zeile.wort).is_some() => sammler.melde(roh(
@@ -1499,29 +1475,29 @@ fn lies_bereich(
 }
 
 /// Ob ein erstes Wort eine Zeile eigener Art beginnt (Schlüsselwort, Fallzeile oder
-/// Stützpunkt); alle anderen Zeilen nach `katalog` sind seine Zeilen.
+/// Stützpunkt); alle anderen Zeilen nach `catalog` sind seine Zeilen.
 pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
     matches!(
-        normalform(wort),
-        "groesse"
-            | "anschluss"
-            | "auswahl"
-            | "katalog"
+        wort,
+        "quantity"
+            | "port"
+            | "choice"
+            | "catalog"
             | "block"
-            | "teil"
-            | "punkt"
-            | "daten"
-            | "unschaerfe"
-            | "zeile"
-            | "faelle"
-            | "stufen"
-            | "kennlinie"
-            | "baustein"
-            | "bild"
+            | "part"
+            | "point"
+            | "data"
+            | "uncertainty"
+            | "row"
+            | "cases"
+            | "steps"
+            | "curve"
+            | "component"
+            | "layout"
             | "symbol"
-            | "frage"
-            | "ende"
-            | "nutze"
+            | "question"
+            | "end"
+            | "use"
     ) || Fallzeile::von(wort).is_some()
         || ist_stuetzpunkt(wort)
 }
@@ -1577,7 +1553,7 @@ fn eintrag_in<'a>(text: &'a str, name: &str, vorkommen: usize) -> Option<&'a str
         .nth(vorkommen)
 }
 
-/// Liest `auswahl Name: zeile, zeile, ...`; gibt Kennung und Namen.
+/// Liest `choice Name: zeile, zeile, ...`; gibt Kennung und Namen.
 fn lies_auswahl<'a>(
     rest: &'a str,
     bauer: &mut ModellBauer,
@@ -1654,7 +1630,7 @@ fn lies_katalogzeile<'a>(
 /// Ein gelesener Katalog: die Kennung seiner Auswahl, sein Name und seine guten Zeilen.
 type GelesenerKatalog<'a> = (AuswahlId, &'a str, Vec<Zeile<'a>>);
 
-/// Liest einen Katalog: den Kopf `Name: spalte, ...` und seine Zeilen `zeile: wert, ...`.
+/// Liest einen Katalog: den Kopf `Name: spalte, ...` und seine Zeilen `row: wert, ...`.
 ///
 /// Eine Zeile, die nicht lesbar ist (Name, Werte, Zahl der Werte, doppelt), kommt mit
 /// genau einem Fehler nach `zeilenfehler` und zählt nicht; der Katalog besteht aus den
@@ -1749,7 +1725,7 @@ fn stuetzwert(text: &str, seite: Seite) -> Result<f64, Roh<'_>> {
     }
 }
 
-/// Liest eine Kennlinie: den Kopf `Name: y ueber x` und die Stützpunktzeilen. Gibt den
+/// Liest eine Kennlinie: den Kopf `Name: y over x` und die Stützpunktzeilen. Gibt den
 /// Namen und die Kennlinie.
 fn lies_kennlinie<'a>(
     kopf: &'a str,
@@ -1800,9 +1776,9 @@ fn lies_kennlinie<'a>(
 /// Art eines Blocks mit Fallzeilen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Blockart {
-    /// `faelle`: Zeilen `wenn` und `sonst`.
+    /// `cases`: Zeilen `if` und `else`.
     Faelle,
-    /// `stufen`: Zeilen `bis` und `sonst`.
+    /// `steps`: Zeilen `upto` und `else`.
     Stufen,
 }
 
@@ -1816,23 +1792,18 @@ pub(crate) enum Fallzeile {
 }
 
 impl Fallzeile {
-    /// Art der Zeile nach dem ersten Wort; `sonst` darf den Doppelpunkt direkt tragen.
+    /// Art der Zeile nach dem ersten Wort; `else` darf den Doppelpunkt direkt tragen.
     pub(crate) fn von(wort: &str) -> Option<Self> {
-        match wort {
-            "wenn" => Some(Self::Wenn),
-            "bis" => Some(Self::Bis),
-            _ if wort
-                .strip_prefix("je")
-                .is_some_and(|r| r.is_empty() || r.starts_with(':')) =>
-            {
-                Some(Self::Je)
-            }
-            _ if wort
-                .strip_prefix("sonst")
-                .is_some_and(|r| r.is_empty() || r.starts_with(':')) =>
-            {
-                Some(Self::Sonst)
-            }
+        // `per` und `else` dürfen den Doppelpunkt direkt tragen.
+        let (kopf, doppelpunkt) = match wort.split_once(':') {
+            Some((kopf, _)) => (kopf, true),
+            None => (wort, false),
+        };
+        match (kopf, doppelpunkt) {
+            ("if", false) => Some(Self::Wenn),
+            ("upto", false) => Some(Self::Bis),
+            ("per", _) => Some(Self::Je),
+            ("else", _) => Some(Self::Sonst),
             _ => None,
         }
     }
@@ -1905,7 +1876,7 @@ fn fallfehler<'a>(name: &'a str, zeilen: &[Zeile<'a>], fehler: FallFehler) -> Ro
     }
 }
 
-/// Die Zeilen `wenn` und `sonst` eines Fallblocks.
+/// Die Zeilen `if` und `else` eines Fallblocks.
 fn faelle_aus_zeilen<'a>(
     name: &'a str,
     zeilen: &[Zeile<'a>],
@@ -1937,7 +1908,7 @@ fn faelle_aus_zeilen<'a>(
     Faelle::neu(faelle).map_err(|f| fallfehler(name, zeilen, f))
 }
 
-/// Text nach einem Schlüsselwort, das den Doppelpunkt direkt tragen darf (`sonst:`, `je:`).
+/// Text nach einem Schlüsselwort, das den Doppelpunkt direkt tragen darf (`else:`, `per:`).
 fn nach_doppelpunkt<'a>(zeile: &Zeile<'a>, schluessel: &str) -> Result<&'a str, Roh<'a>> {
     zeile
         .ganz
@@ -1946,13 +1917,13 @@ fn nach_doppelpunkt<'a>(zeile: &Zeile<'a>, schluessel: &str) -> Result<&'a str, 
         .ok_or_else(|| roh(zeile.ganz, LeseUrsache::DoppelpunktFehlt))
 }
 
-/// Spalten einer Stufentabelle `je Auswahl`: die Auswahl, je Spalte die Zeile der Auswahl
+/// Spalten einer Stufentabelle `per Auswahl`: die Auswahl, je Spalte die Zeile der Auswahl
 /// und ihr Name.
 type Spaltenkopf = (AuswahlId, Vec<usize>, Vec<String>);
 
-/// Liest eine Stufentabelle: Kopf `ziel ueber größe` oder `ziel ueber größe je Auswahl`,
-/// bei Spalten zuerst die Zeile `je:`, dann Zeilen `bis` mit steigenden Grenzen und
-/// höchstens zuletzt `sonst`.
+/// Liest eine Stufentabelle: Kopf `goal over größe` oder `goal over größe per Auswahl`,
+/// bei Spalten zuerst die Zeile `per:`, dann Zeilen `upto` mit steigenden Grenzen und
+/// höchstens zuletzt `else`.
 fn lies_stufen<'a>(
     name: &'a str,
     kopf: &'a str,
@@ -1978,7 +1949,7 @@ fn lies_stufen<'a>(
                 ));
             };
             erste = 1;
-            let text = nach_doppelpunkt(je_zeile, "je")?;
+            let text = nach_doppelpunkt(je_zeile, "per")?;
             Some(spaltenkopf(text, auswahl, auswahl_stueck, &a)?)
         }
     };
@@ -1994,9 +1965,9 @@ fn lies_stufen<'a>(
         let (zeilenname, stufe) = match Fallzeile::von(zeile.wort) {
             Some(Fallzeile::Sonst) => {
                 sonst_in = Some(zeile.wort);
-                let werte = nach_doppelpunkt(zeile, "sonst")?;
+                let werte = nach_doppelpunkt(zeile, "else")?;
                 (
-                    "sonst".to_owned(),
+                    "else".to_owned(),
                     Stufe {
                         grenze: Stufengrenze::Sonst,
                         werte: stufenwerte(werte, spaltenzahl, spalten.is_some())?,
@@ -2030,7 +2001,7 @@ fn lies_stufen<'a>(
     .map_err(|f| fallfehler(name, zeilen.get(erste..).unwrap_or_default(), f))
 }
 
-/// Die Spalten der Zeile `je:`: genau die Zeilen der Auswahl, jede einmal.
+/// Die Spalten der Zeile `per:`: genau die Zeilen der Auswahl, jede einmal.
 fn spaltenkopf<'a>(
     text: &'a str,
     auswahl: AuswahlId,
@@ -2088,7 +2059,7 @@ fn stufenwerte(
     Ok(werte)
 }
 
-/// Zeile `bis grenze: werte` einer Stufentabelle; die Grenzen steigen.
+/// Zeile `upto grenze: werte` einer Stufentabelle; die Grenzen steigen.
 fn bis_stufe<'a>(
     zeile: &Zeile<'a>,
     spaltenzahl: usize,
@@ -2110,7 +2081,7 @@ fn bis_stufe<'a>(
     }
     *letzte_grenze = Some(grenze);
     Ok((
-        format!("bis {}", grenze_text.trim()),
+        format!("upto {}", grenze_text.trim()),
         Stufe {
             grenze: Stufengrenze::Bis(grenze),
             werte: stufenwerte(wert_text, spaltenzahl, mit_spalten)?,
@@ -2118,17 +2089,17 @@ fn bis_stufe<'a>(
     ))
 }
 
-/// Fall `sonst: gleichung`.
+/// Fall `else: gleichung`.
 fn sonst_fall<'a>(
     zeile: &Zeile<'a>,
     finde: &dyn Fn(&str) -> Option<GroesseId>,
 ) -> Result<Fall, Roh<'a>> {
-    let nach = nach_doppelpunkt(zeile, "sonst")?;
+    let nach = nach_doppelpunkt(zeile, "else")?;
     let (links, rechts) = gleichung(nach, finde)?;
-    Ok(Fall::neu("sonst", Bedingung::Sonst, links, rechts))
+    Ok(Fall::neu("else", Bedingung::Sonst, links, rechts))
 }
 
-/// Fall `wenn bedingung: gleichung`.
+/// Fall `if bedingung: gleichung`.
 fn wenn_fall<'a>(zeile: &Zeile<'a>, namen: &Namen<'_>) -> Result<Fall, Roh<'a>> {
     let (bedingung, nach) = teile_einmal(zeile.rest, ':')
         .ok_or_else(|| roh(zeile.ganz, LeseUrsache::DoppelpunktFehlt))?;
@@ -2136,15 +2107,15 @@ fn wenn_fall<'a>(zeile: &Zeile<'a>, namen: &Namen<'_>) -> Result<Fall, Roh<'a>> 
     let (links, rechts) = gleichung(nach, namen.groesse)?;
     let text = zeilenname::bedingung_geschrieben(bedingung);
     Ok(Fall::neu(
-        format!("wenn {text}"),
+        format!("if {text}"),
         Bedingung::Wenn { vergleiche, ist },
         links,
         rechts,
     ))
 }
 
-/// Liest eine Kennlinie aus einem Text `kennlinie Name: y ueber x` mit den Stützpunkten
-/// darunter, einer je Zeile. `None`, wenn der Text nicht mit `kennlinie` beginnt.
+/// Liest eine Kennlinie aus einem Text `curve Name: y over x` mit den Stützpunkten
+/// darunter, einer je Zeile. `None`, wenn der Text nicht mit `curve` beginnt.
 pub(crate) fn lies_kennlinie_text<'a>(
     text: &'a str,
     finde: &dyn Fn(&str) -> Option<GroesseId>,
@@ -2153,7 +2124,7 @@ pub(crate) fn lies_kennlinie_text<'a>(
     let Some((kopf, punkte)) = zeilen.split_first() else {
         return Ok(None);
     };
-    if normalform(kopf.wort) != "kennlinie" {
+    if kopf.wort != "curve" {
         return Ok(None);
     }
     if let Some(z) = punkte.iter().find(|z| !ist_stuetzpunkt(z.wort)) {
@@ -2167,7 +2138,7 @@ pub(crate) fn lies_kennlinie_text<'a>(
 }
 
 /// Liest einen Fallblock aus einem Text mit einer Zeile je Fall, etwa für einen
-/// Zusatzblock. `None`, wenn die erste Zeile nicht mit `faelle` oder `stufen` beginnt.
+/// Zusatzblock. `None`, wenn die erste Zeile nicht mit `cases` oder `steps` beginnt.
 ///
 /// # Errors
 /// [`LeseUrsache`] wie beim Lesen eines Modells.
@@ -2179,9 +2150,9 @@ pub(crate) fn lies_fallblock_text<'a>(
     let Some((kopf, rest)) = zeilen.split_first() else {
         return Ok(None);
     };
-    let art = match normalform(kopf.wort) {
-        "faelle" => Blockart::Faelle,
-        "stufen" => Blockart::Stufen,
+    let art = match kopf.wort {
+        "cases" => Blockart::Faelle,
+        "steps" => Blockart::Stufen,
         _ => return Ok(None),
     };
     lies_fallblock(art, kopf, rest, namen)
@@ -2189,10 +2160,10 @@ pub(crate) fn lies_fallblock_text<'a>(
         .map_err(|r| r.ursache)
 }
 
-/// Die Auswahl nach `je` einer Stufentabelle: Name, Kennung und Auswahl.
+/// Die Auswahl nach `per` einer Stufentabelle: Name, Kennung und Auswahl.
 type Je<'a> = (&'a str, AuswahlId, Auswahl);
 
-/// Kopf einer Stufentabelle `ziel ueber groesse` oder `ziel ueber groesse je Auswahl`:
+/// Kopf einer Stufentabelle `goal over groesse` oder `goal over groesse per Auswahl`:
 /// die Kennungen beider Größen und die Auswahl der Spalten.
 fn stufenkopf<'a>(
     text: &'a str,
@@ -2200,7 +2171,7 @@ fn stufenkopf<'a>(
 ) -> Result<(GroesseId, GroesseId, Option<Je<'a>>), Roh<'a>> {
     let woerter: Vec<&str> = text.split_whitespace().collect();
     let (vorn, je) = match woerter.as_slice() {
-        [vorn @ .., je, auswahl] if normalform(je) == "je" => (vorn, Some(*auswahl)),
+        [vorn @ .., je, auswahl] if *je == "per" => (vorn, Some(*auswahl)),
         vorn => (vorn, None),
     };
     let vorn = match (vorn.first(), vorn.last()) {
@@ -2225,8 +2196,8 @@ fn stufenkopf<'a>(
     Ok((ziel, ueber, je))
 }
 
-/// Kopf `y ueber x` einer Stufentabelle oder Kennlinie: die Kennungen beider Größen.
-/// `ganz` ist der ganze Kopf für die Meldung.
+/// Kopf `y over x` einer Stufentabelle oder Kennlinie: die Kennungen beider Größen.
+/// `integer` ist der ganze Kopf für die Meldung.
 fn ueberkopf<'a>(
     text: &'a str,
     ganz: &'a str,
@@ -2249,7 +2220,7 @@ fn ueberkopf<'a>(
     ) else {
         return Err(unlesbar());
     };
-    if normalform(ueber) != "ueber" {
+    if ueber != "over" {
         return Err(unlesbar());
     }
     let id = |name: &'a str| {
@@ -2295,8 +2266,8 @@ fn gleichung<'a>(
     }
 }
 
-/// Liest eine Bedingung: Vergleiche `<`, `<=`, `>`, `>=` und Wahlen `Auswahl ist Zeile`,
-/// mit `und` verbunden. Kein `=`, kein `oder`, je Vergleich genau ein Zeichen.
+/// Liest eine Bedingung: Vergleiche `<`, `<=`, `>`, `>=` und Wahlen `Auswahl is Zeile`,
+/// mit `and` verbunden. Kein `=`, kein `or`, je Vergleich genau ein Zeichen.
 fn lies_bedingung<'a>(
     text: &'a str,
     namen: &Namen<'_>,
@@ -2311,18 +2282,18 @@ fn lies_bedingung<'a>(
             },
         )
     };
-    if let Some(oder) = woerter.iter().find(|w| **w == "oder") {
+    if let Some(oder) = woerter.iter().find(|w| **w == "or") {
         return Err(unlesbar(oder));
     }
     let mut vergleiche = Vec::new();
     let mut ist = Vec::new();
-    for teil in woerter.split(|w| *w == "und") {
+    for teil in woerter.split(|w| *w == "and") {
         let (Some(erstes), Some(letztes)) = (teil.first(), teil.last()) else {
             return Err(unlesbar(text.trim()));
         };
         let stueck = umfasst(text, erstes, letztes);
-        if teil.contains(&"ist") {
-            let [auswahl, "ist", zeile] = teil else {
+        if teil.contains(&"is") {
+            let [auswahl, "is", zeile] = teil else {
                 return Err(unlesbar(stueck));
             };
             let (kennung, a) = (namen.auswahl)(auswahl).ok_or_else(|| {
@@ -2392,20 +2363,19 @@ pub(crate) fn erstes_wort(text: &str) -> (&str, &str) {
     }
 }
 
-/// Rest nach dem Schlüsselwort (in der Schreibweise ohne Umlaut angegeben), wenn `text`
-/// mit ihm in einer seiner Schreibweisen als eigenem Wort beginnt.
+/// Rest nach dem Schlüsselwort, wenn `text` mit ihm als eigenem Wort beginnt.
 fn nach_schluesselwort<'a>(text: &'a str, wort: &str) -> Option<&'a str> {
     let (erstes, rest) = erstes_wort(text);
-    (normalform(erstes) == wort).then_some(rest)
+    (erstes == wort).then_some(rest)
 }
 
-/// Die Stücke einer `groesse`-Zeile, an denen Fehler des Modells hängen.
+/// Die Stücke einer `quantity`-Zeile, an denen Fehler des Modells hängen.
 pub(crate) struct Groessenteile<'a> {
     /// Der Name.
     pub(crate) name: &'a str,
     /// Der Bereich `von..bis`.
     bereich: Option<&'a str>,
-    /// `ganz` oder `aus` mit der Liste.
+    /// `integer` oder `from` mit der Liste.
     menge: Option<&'a str>,
 }
 
@@ -2429,17 +2399,17 @@ impl<'a> Groessenteile<'a> {
     }
 }
 
-/// Liest den Rest einer `groesse`-Zeile.
+/// Liest den Rest einer `quantity`-Zeile.
 pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
     lies_groesse_teile(rest).map(|(groesse, _)| groesse)
 }
 
-/// Die Art, die ein Wort einer `groesse`-Zeile nennt.
+/// Die Art, die ein Wort einer `quantity`-Zeile nennt.
 fn art_von(wort: &str) -> Option<Art> {
-    match normalform(wort) {
-        "waehlbar" => Some(Art::Waehlbar),
-        "abzudecken" => Some(Art::Abzudecken),
-        "unsicher" => Some(Art::Unsicher),
+    match wort {
+        "design" => Some(Art::Waehlbar),
+        "demand" => Some(Art::Abzudecken),
+        "uncertain" => Some(Art::Unsicher),
         _ => None,
     }
 }
@@ -2474,7 +2444,7 @@ fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a st
     Ok((groesse, rest))
 }
 
-/// Liest den Rest einer `groesse`-Zeile; gibt dazu ihre Stücke.
+/// Liest den Rest einer `quantity`-Zeile; gibt dazu ihre Stücke.
 pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'_>), Roh<'_>> {
     let ganz = rest;
     let (name, rest) = erstes_wort(rest);
@@ -2518,11 +2488,11 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
     }
 
     let (wort, danach) = erstes_wort(rest);
-    if wort == "ganz" {
+    if wort == "integer" {
         groesse = groesse.mit_wertemenge(Wertemenge::Ganz);
         teile.menge = Some(wort);
         rest = danach;
-    } else if wort == "aus" {
+    } else if wort == "from" {
         let ende = danach.find('"').unwrap_or(danach.len());
         let (liste, danach) = danach.split_at(ende);
         let liste = liste.trim_end();
@@ -2672,18 +2642,18 @@ fn staerke<'a>(
 }
 
 /// Liest den Inhalt einer `block`-Zeile nach dem Doppelpunkt: Gleichung, Ungleichung,
-/// `abhaengig`, `waage` oder `staerke`. `None` für einen anderen Text.
+/// `depends`, `balance` oder `scaling`. `None` für einen anderen Text.
 pub(crate) fn lies_inhalt<'a>(
     text: &'a str,
     finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
 ) -> Result<Option<Inhalt>, Roh<'a>> {
     Ok(Some(if let Some(inhalt) = lies_vergleich(text, finde)? {
         inhalt
-    } else if let Some(liste_text) = nach_schluesselwort(text, "abhaengig") {
+    } else if let Some(liste_text) = nach_schluesselwort(text, "depends") {
         Inhalt::Abhaengigkeit {
             ports: liste(finde, liste_text)?,
         }
-    } else if let Some(seiten) = nach_schluesselwort(text, "waage") {
+    } else if let Some(seiten) = nach_schluesselwort(text, "balance") {
         let (links, rechts) = seiten
             .split_once('|')
             .ok_or_else(|| roh(seiten, LeseUrsache::WaageOhneTrenner))?;
@@ -2691,7 +2661,7 @@ pub(crate) fn lies_inhalt<'a>(
             links: liste(finde, links)?,
             rechts: liste(finde, rechts)?,
         }
-    } else if let Some(glieder) = nach_schluesselwort(text, "staerke") {
+    } else if let Some(glieder) = nach_schluesselwort(text, "scaling") {
         Inhalt::Staerke {
             ports: staerke(finde, glieder)?,
         }
@@ -2868,7 +2838,7 @@ fn lies_daten<'a>(
     Ok((id, name))
 }
 
-/// Kennung der Datenreihe einer Zeile `unschaerfe` oder `zeile`, ihre Werte als Stücke und
+/// Kennung der Datenreihe einer Zeile `uncertainty` oder `row`, ihre Werte als Stücke und
 /// der Text nach dem Doppelpunkt.
 type Reihe<'a> = (DatenreiheId, Vec<&'a str>, &'a str);
 
@@ -2963,13 +2933,13 @@ mod tests {
         lies_modell(text).unwrap_err()
     }
 
-    const KOPF: &str = "groesse a [1]\ngroesse b [1]\n";
+    const KOPF: &str = "quantity a [1]\nquantity b [1]\n";
 
     #[test]
     fn liest_groesse_mit_allen_teilen() {
         let modell = lies_modell(
-            "# Kommentar\n\ngroesse h_1 [mm] waehlbar 2..30 \"Höhe # mit Raute\" # Rest\n\
-             groesse S [N] abzudecken\ngroesse t [K] 1..2\ngroesse u [N/mm^2] unsicher\n",
+            "# Kommentar\n\nquantity h_1 [mm] design 2..30 \"Höhe # mit Raute\" # Rest\n\
+             quantity S [N] demand\nquantity t [K] 1..2\nquantity u [N/mm^2] uncertain\n",
         )
         .unwrap();
         let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
@@ -2989,12 +2959,12 @@ mod tests {
     #[test]
     fn liest_alle_fuenf_inhalte() {
         let text = format!(
-            "{KOPF}groesse c [1]\n\
+            "{KOPF}quantity c [1]\n\
              block Gleichung eins: a*b = c\n\
              block Ungleichung: a <= 2*b\n\
-             block Abh: abhaengig a, c\n\
-             block Waage: waage a | b, c\n\
-             block Stark: staerke a^1 * b^-0.75 * c\n"
+             block Abh: depends a, c\n\
+             block Waage: balance a | b, c\n\
+             block Stark: scaling a^1 * b^-0.75 * c\n"
         );
         let modell = lies_modell(&text).unwrap();
         let inhalt = |n: &str| {
@@ -3058,13 +3028,13 @@ mod tests {
 
     #[test]
     fn groessen_duerfen_nach_den_bloecken_stehen() {
-        let modell = lies_modell("block B: a = 2*b\ngroesse a [m]\ngroesse b [m]\n").unwrap();
+        let modell = lies_modell("block B: a = 2*b\nquantity a [m]\nquantity b [m]\n").unwrap();
         assert_eq!(modell.bloecke().len(), 1);
     }
 
     #[test]
     fn fehler_doppelte_groesse() {
-        let f = fehler("groesse a [m]\n\ngroesse a [s]\n");
+        let f = fehler("quantity a [m]\n\nquantity a [s]\n");
         assert_eq!(f.stelle.zeile, 3);
         assert!(matches!(
             f.ursache,
@@ -3072,7 +3042,7 @@ mod tests {
         ));
         assert_eq!(
             f.to_string(),
-            "Zeile 3, Spalte 9: Größe \"a\" ist doppelt angelegt"
+            "Zeile 3, Spalte 10: Größe \"a\" ist doppelt angelegt"
         );
     }
 
@@ -3088,8 +3058,8 @@ mod tests {
 
     #[test]
     fn punktwert_braucht_einheit_und_wird_umgerechnet() {
-        let kopf = "groesse F [N]\ngroesse L [m]\ngroesse u [1]\n";
-        let m = lies_modell(&format!("{kopf}punkt P: F = 2[kN], L = 300[mm], u = 3\n"));
+        let kopf = "quantity F [N]\nquantity L [m]\nquantity u [1]\n";
+        let m = lies_modell(&format!("{kopf}point P: F = 2[kN], L = 300[mm], u = 3\n"));
         let m = m.ok();
         let p = m.as_ref().and_then(|m| m.punkt("P"));
         let wert = |n: &str| p?.wert(m.as_ref()?.groesse_id(n)?);
@@ -3097,7 +3067,7 @@ mod tests {
         assert!(wert("L").is_some_and(|l| (l - 0.3).abs() < 1e-12));
         assert_eq!(wert("u"), Some(3.0));
         // Ohne Einheit: ein Fehler für die ganze Zeile, der Ersatz ergänzt alle.
-        let f = fehler(&format!("{kopf}punkt P: F = 2, u = 3, L = 0.3\n"));
+        let f = fehler(&format!("{kopf}point P: F = 2, u = 3, L = 0.3\n"));
         let LeseUrsache::EinheitenFehlen { groessen, ersatz } = f.ursache else {
             panic!("{f}");
         };
@@ -3107,7 +3077,7 @@ mod tests {
 
     #[test]
     fn fehler_doppelter_punkt() {
-        let f = fehler(&format!("{KOPF}punkt P: a = 1\npunkt P: b = 2\n"));
+        let f = fehler(&format!("{KOPF}point P: a = 1\npoint P: b = 2\n"));
         assert_eq!(f.stelle.zeile, 4);
         assert!(matches!(
             f.ursache,
@@ -3131,16 +3101,16 @@ mod tests {
 
     #[test]
     fn fehler_nicht_angelegte_groesse_in_liste() {
-        let f = fehler(&format!("{KOPF}block X: waage a | q\n"));
+        let f = fehler(&format!("{KOPF}block X: balance a | q\n"));
         assert_eq!(f.stelle.zeile, 3);
         assert!(matches!(&f.ursache, LeseUrsache::UnbekannteGroesse { name } if name == "q"));
-        let f = fehler(&format!("{KOPF}block X: staerke a^2 * q^-1\n"));
+        let f = fehler(&format!("{KOPF}block X: scaling a^2 * q^-1\n"));
         assert!(matches!(&f.ursache, LeseUrsache::UnbekannteGroesse { name } if name == "q"));
     }
 
     #[test]
     fn fehler_leerer_block() {
-        let f = fehler(&format!("{KOPF}\nblock Leer: abhaengig\n"));
+        let f = fehler(&format!("{KOPF}\nblock Leer: depends\n"));
         assert_eq!(f.stelle.zeile, 4);
         assert!(matches!(
             f.ursache,
@@ -3156,7 +3126,7 @@ mod tests {
 
     #[test]
     fn fehler_bereich_verkehrt() {
-        let f = fehler("groesse a [m]\ngroesse b [m] 5..1\n");
+        let f = fehler("quantity a [m]\nquantity b [m] 5..1\n");
         assert_eq!(f.stelle.zeile, 2);
         assert!(matches!(
             f.ursache,
@@ -3166,7 +3136,7 @@ mod tests {
 
     #[test]
     fn fehler_punktwert_fuer_unbekannte_groesse() {
-        let f = fehler(&format!("{KOPF}punkt P: a = 1, q = 2\n"));
+        let f = fehler(&format!("{KOPF}point P: a = 1, q = 2\n"));
         assert_eq!(f.stelle.zeile, 3);
         assert!(
             matches!(&f.ursache, LeseUrsache::UnbekannteGroesseImPunkt { name } if name == "q")
@@ -3184,23 +3154,23 @@ mod tests {
             (1, LeseUrsache::UnbekannteZeile { .. })
         ));
         assert!(matches!(
-            zeile_und("groesse a m"),
+            zeile_und("quantity a m"),
             (1, LeseUrsache::EinheitFehlt)
         ));
         assert!(matches!(
-            zeile_und("groesse a [ ]"),
+            zeile_und("quantity a [ ]"),
             (1, LeseUrsache::EinheitLeer)
         ));
         assert!(matches!(
-            zeile_und("groesse a [m] 1..x"),
+            zeile_und("quantity a [m] 1..x"),
             (1, LeseUrsache::BereichUnlesbar { .. })
         ));
         assert!(matches!(
-            zeile_und("groesse a [m] \"offen"),
+            zeile_und("quantity a [m] \"offen"),
             (1, LeseUrsache::BeschreibungOffen)
         ));
         assert!(matches!(
-            zeile_und("groesse a [m] zuviel"),
+            zeile_und("quantity a [m] zuviel"),
             (1, LeseUrsache::UnerwarteterText { .. })
         ));
         assert!(matches!(
@@ -3212,15 +3182,15 @@ mod tests {
             (3, LeseUrsache::UnbekannterInhalt { .. })
         ));
         assert!(matches!(
-            zeile_und(&format!("{KOPF}block X: waage a, b")),
+            zeile_und(&format!("{KOPF}block X: balance a, b")),
             (3, LeseUrsache::WaageOhneTrenner)
         ));
         assert!(matches!(
-            zeile_und(&format!("{KOPF}block X: staerke a^x")),
+            zeile_und(&format!("{KOPF}block X: scaling a^x")),
             (3, LeseUrsache::StaerkeUnlesbar { .. })
         ));
         assert!(matches!(
-            zeile_und(&format!("{KOPF}punkt P: a 1")),
+            zeile_und(&format!("{KOPF}point P: a 1")),
             (3, LeseUrsache::PunktwertUnlesbar { .. })
         ));
     }
@@ -3228,7 +3198,7 @@ mod tests {
     #[test]
     fn liest_datenreihe() {
         let modell = lies_modell(&format!(
-            "{KOPF}daten R: a, b\nunschaerfe R: -, 0.5\nzeile R: 1, 2\nzeile R: 3, 4±0.1\nzeile R: 5+-0.2, 6\n"
+            "{KOPF}data R: a, b\nuncertainty R: -, 0.5\nrow R: 1, 2\nrow R: 3, 4±0.1\nrow R: 5+-0.2, 6\n"
         ))
         .unwrap();
         let reihe = modell
@@ -3257,40 +3227,40 @@ mod tests {
     #[test]
     fn fehler_in_datenreihen() {
         let zeile_und = |rest: &str| {
-            let f = fehler(&format!("{KOPF}daten R: a, b\n{rest}"));
+            let f = fehler(&format!("{KOPF}data R: a, b\n{rest}"));
             (f.stelle.zeile, f.ursache)
         };
         assert!(matches!(
-            zeile_und("zeile Q: 1, 2"),
+            zeile_und("row Q: 1, 2"),
             (4, LeseUrsache::UnbekannteDatenreihe { .. })
         ));
         assert!(matches!(
-            zeile_und("zeile R: 1, x"),
+            zeile_und("row R: 1, x"),
             (4, LeseUrsache::DatenwertUnlesbar { .. })
         ));
         assert!(matches!(
-            zeile_und("zeile R: 1"),
+            zeile_und("row R: 1"),
             (
                 4,
                 LeseUrsache::Modell(ModellFehler::FalscheWertezahl { .. })
             )
         ));
         assert!(matches!(
-            zeile_und("zeile R: 1, 0"),
+            zeile_und("row R: 1, 0"),
             (
                 4,
                 LeseUrsache::Modell(ModellFehler::DatenNichtPositiv { .. })
             )
         ));
         assert!(matches!(
-            zeile_und("unschaerfe R: 1, 1\nunschaerfe R: 1, 1"),
+            zeile_und("uncertainty R: 1, 1\nuncertainty R: 1, 1"),
             (
                 5,
                 LeseUrsache::Modell(ModellFehler::DoppelteUnschaerfe { .. })
             )
         ));
         assert!(matches!(
-            zeile_und("daten S: a, a"),
+            zeile_und("data S: a, a"),
             (4, LeseUrsache::Modell(ModellFehler::DoppelteSpalte { .. }))
         ));
     }

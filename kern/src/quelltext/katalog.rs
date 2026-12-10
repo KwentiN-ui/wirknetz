@@ -1,6 +1,6 @@
 //! Kataloge und Auswahlen bearbeiten: Zellen, Zeilen und Spalten.
 //!
-//! Im Gitter der Kataloge ist jede Zelle ein Wert einer Zeile unter `katalog Name: a, b`.
+//! Im Gitter der Kataloge ist jede Zelle ein Wert einer Zeile unter `catalog Name: a, b`.
 //! Die Befehle ändern nur die Zeilen des Katalogs und in ihnen nur, was sie betrifft; alle
 //! anderen Werte, die Abstände und die Kommentare bleiben zeichengenau:
 //! - [`Quelltext::setze_katalogzelle`] ersetzt einen Wert, so wie er übergeben wird
@@ -11,7 +11,7 @@
 //! - [`Quelltext::fuege_katalogspalte_ein`] und [`Quelltext::entferne_katalogspalte`]
 //!   nehmen eine Größe als Spalte dazu oder heraus (die Größe selbst bleibt).
 //!
-//! Zeilen anlegen und entfernen geht auch für die einfache `auswahl Name: x, y`, deren
+//! Zeilen anlegen und entfernen geht auch für die einfache `choice Name: x, y`, deren
 //! Zeilen die Einträge ihrer einen Zeile sind; Zellen und Spalten hat sie nicht
 //! ([`Aenderungsfehler::KeinKatalog`]). Ein neuer Katalog oder eine neue Auswahl ist ein
 //! Entwurf ([`crate::entwurf::Entwurf::Katalog`]), umbenannt wird mit
@@ -27,14 +27,14 @@
 //!
 //! Kein Befehl hinterlässt einen neuen Lesefehler. Darum ziehen die Befehle für Zeilen mit,
 //! was die Zeilen eines Katalogs nennen muss oder nicht mehr nennen darf:
-//! - Eine Stufentabelle `je Katalog` nennt in ihrer Zeile `je:` genau die Zeilen des
+//! - Eine Stufentabelle `per Katalog` nennt in ihrer Zeile `per:` genau die Zeilen des
 //!   Katalogs. Eine neue Zeile bekommt dort ihre Spalte neben der einer Vorlagezeile, mit
 //!   deren Werten (zum Prüfen genannt in [`Katalogzeile::tabellen`]); mit einer entfernten
 //!   Zeile geht ihre Spalte heraus ([`Zeilenverlust::tabellen`]).
 //! - Ein Punkt, der eine entfernte Zeile wählt, verliert diese Wahl
 //!   ([`Zeilenverlust::wahlen`]). Eine gespeicherte Frage behält ihre; dort ist sie beim
 //!   Lesen ein Hinweis.
-//! - Nennt die Bedingung eines Fallblocks die Zeile (`wenn Werkstoff ist S235`), wird sie
+//! - Nennt die Bedingung eines Fallblocks die Zeile (`if Werkstoff is S235`), wird sie
 //!   nicht entfernt ([`Aenderungsfehler::ZeileInBedingung`]).
 //!
 //! Was das Entfernen einer Zeile nach sich zieht, sagt vorab und ohne Änderung
@@ -45,7 +45,7 @@ use super::teile::ersetzt;
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext, Stueck, gliedere, kopfname_stueck};
 use super::{kopfart, rohzeilen};
 use crate::ausdruck::{gefaltet, lies_zahl};
-use crate::lesen::{erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{erstes_wort, ohne_kommentar};
 use crate::textstelle::{Stelle, Textort};
 use crate::verzeichnis::{Auskunft, Ziel};
 use crate::zeilenname::{
@@ -66,7 +66,7 @@ pub enum Zeilenort<'a> {
 pub struct Katalogzeile {
     /// Platz des Katalogs oder der Auswahl.
     pub platz: Platz,
-    /// Die Namen der Stufentabellen `je Katalog` der Ebene, die eine Spalte für die neue
+    /// Die Namen der Stufentabellen `per Katalog` der Ebene, die eine Spalte für die neue
     /// Zeile bekommen haben, mit den Werten der Vorlagezeile: Diese Werte sind zu prüfen.
     pub tabellen: Vec<String>,
 }
@@ -76,11 +76,11 @@ pub struct Katalogzeile {
 pub enum Wahlort {
     /// Ein Punkt mit diesem Namen wählt sie (`Werkstoff = S235`).
     Punkt(String),
-    /// Eine gespeicherte Frage mit diesem Namen nennt sie (`wahl Werkstoff = S235` oder
+    /// Eine gespeicherte Frage mit diesem Namen nennt sie (`pick Werkstoff = S235` oder
     /// eine Bedingung in einem ihrer Fallblöcke).
     Frage(String),
     /// Ein Block mit diesem Namen nennt sie in der Bedingung eines Falls
-    /// (`wenn Werkstoff ist S235`).
+    /// (`if Werkstoff is S235`).
     Block(String),
 }
 
@@ -106,7 +106,7 @@ pub struct Zeilenverlust {
     /// gespeicherte Fragen ([`Wahlort::Frage`]), die bleiben, wie sie sind; das Lesen
     /// meldet sie dort als Hinweis.
     pub wahlen: Vec<Wahlstelle>,
-    /// Die Namen der Stufentabellen `je Katalog` der Ebene, aus denen die Spalte der
+    /// Die Namen der Stufentabellen `per Katalog` der Ebene, aus denen die Spalte der
     /// Zeile entfernt ist.
     pub tabellen: Vec<String>,
 }
@@ -145,7 +145,7 @@ fn spanne(ganz: &str, teil: &str) -> Bytes {
     (von, von + teil.len())
 }
 
-/// Die Einträge einer Liste `a, b, c` als Bytes von `ganz`; `None` bei einem leeren Eintrag.
+/// Die Einträge einer Liste `a, b, c` als Bytes von `integer`; `None` bei einem leeren Eintrag.
 /// Ein Zeilenname in Anführungszeichen ist mit ihnen ein Eintrag, auch mit Komma darin.
 /// Eine leere Liste hat keine Einträge.
 fn liste(ganz: &str, text: &str) -> Option<Vec<Bytes>> {
@@ -161,7 +161,7 @@ fn liste(ganz: &str, text: &str) -> Option<Vec<Bytes>> {
 }
 
 impl Tabelle {
-    /// Zerlegt den Text eines Stücks `katalog` oder `auswahl`. `None`, wenn der Kopf
+    /// Zerlegt den Text eines Stücks `catalog` oder `choice`. `None`, wenn der Kopf
     /// keinen Doppelpunkt hat, eine Zeile nicht `name: wert, ...` ist, ein Eintrag leer
     /// ist oder eine Zeile nicht einen Wert je Spalte hat.
     fn lies(text: &str) -> Option<Self> {
@@ -181,7 +181,7 @@ impl Tabelle {
                 let (wort, rest) = erstes_wort(inhalt);
                 let (name, nach) = rest.split_once(':')?;
                 tabelle = Some(Self {
-                    ist_katalog: normalform(wort) == "katalog",
+                    ist_katalog: wort == "catalog",
                     name: name.trim().to_owned(),
                     nach_doppelpunkt: spanne(text, nach).0,
                     kopf: liste(text, nach)?,
@@ -268,8 +268,8 @@ fn zeichen(text: &str, von: usize, bis: usize) -> usize {
 }
 
 /// Die Zeilen einer Stufentabelle unter ihrem Kopf: je Zeile ihre Einträge und ob sie die
-/// Zeile `je:` ist. `None`, wenn eine Zeile keinen Doppelpunkt oder einen leeren Eintrag
-/// hat, die Zeile `je:` fehlt oder nicht jede Zeile so viele Einträge hat wie sie.
+/// Zeile `per:` ist. `None`, wenn eine Zeile keinen Doppelpunkt oder einen leeren Eintrag
+/// hat, die Zeile `per:` fehlt oder nicht jede Zeile so viele Einträge hat wie sie.
 fn stufenzeilen(text: &str) -> Option<Vec<(bool, Vec<Bytes>)>> {
     let mut zeilen = Vec::new();
     for zeile in text
@@ -282,7 +282,7 @@ fn stufenzeilen(text: &str) -> Option<Vec<(bool, Vec<Bytes>)>> {
             continue;
         }
         let (vor, nach) = inhalt.split_once(':')?;
-        zeilen.push((normalform(vor.trim()) == "je", liste(text, nach)?));
+        zeilen.push((vor.trim() == "per", liste(text, nach)?));
     }
     let spalten = zeilen.iter().find(|(je, _)| *je)?.1.len();
     zeilen
@@ -474,8 +474,8 @@ impl Quelltext {
         Ok(())
     }
 
-    /// Setzt den Wert der Zeile `zeile` in der Spalte `spalte` (der Name ihrer Größe) des
-    /// Katalogs `katalog` der Ebene (`ebene`: Name des Bausteins oder `None` für die
+    /// Setzt den Wert der Zeile `row` in der Spalte `spalte` (der Name ihrer Größe) des
+    /// Katalogs `catalog` der Ebene (`ebene`: Name des Bausteins oder `None` für die
     /// oberste Ebene der Datei) und gibt den Platz des Katalogs. Der Wert steht danach so
     /// im Text, wie er übergeben wurde; nur er ändert sich. Kein Lesen des Modells, linear
     /// in der Länge des Texts.
@@ -522,7 +522,7 @@ impl Quelltext {
     /// leer). Die Zeile ist eingerückt wie ihre Nachbarzeile, ihre Werte stehen in deren
     /// Spalten, soweit sie hineinpassen.
     ///
-    /// Jede Stufentabelle `je Katalog` der Ebene bekommt eine Spalte für die neue Zeile,
+    /// Jede Stufentabelle `per Katalog` der Ebene bekommt eine Spalte für die neue Zeile,
     /// hinter der Spalte der Vorlagezeile und mit deren Werten ([`Katalogzeile::tabellen`]
     /// nennt sie, die Werte sind zu prüfen). `vorlage` ist der Name der Vorlagezeile; ohne
     /// Angabe ist es die Zeile, hinter der eingefügt wird, bei [`Zeilenort::AmEnde`] die
@@ -695,7 +695,7 @@ impl Quelltext {
         ersetzt(text, stelle, stelle, &zeile)
     }
 
-    /// Platz und Name der Stufentabellen `je <katalog>` der Ebene, in der Reihenfolge des
+    /// Platz und Name der Stufentabellen `per <katalog>` der Ebene, in der Reihenfolge des
     /// Texts.
     fn stufentabellen_je(&self, ebene: Option<&str>, katalog: &str) -> Vec<(usize, String)> {
         let katalog = gefaltet(katalog);
@@ -709,19 +709,19 @@ impl Quelltext {
             .filter_map(|(platz, s)| {
                 let kopf = s.text.lines().map(|z| ohne_kommentar(z).trim()).next()?;
                 let (wort, rest) = erstes_wort(kopf);
-                if normalform(wort) != "stufen" {
+                if wort != "steps" {
                     return None;
                 }
                 let (name, nach) = rest.split_once(':')?;
                 let mut woerter = nach.split_whitespace().rev();
                 let (auswahl, je) = (woerter.next()?, woerter.next()?);
-                (normalform(je) == "je" && gefaltet(auswahl) == katalog)
+                (je == "per" && gefaltet(auswahl) == katalog)
                     .then(|| (platz, name.trim().to_owned()))
             })
             .collect()
     }
 
-    /// Entfernt die Zeile `zeile` des Katalogs oder der Auswahl `katalog`, mit einer
+    /// Entfernt die Zeile `row` des Katalogs oder der Auswahl `catalog`, mit einer
     /// Kommentarzeile direkt über ihr, und zieht mit, was sie nennt: Jeder Punkt der Datei,
     /// der sie wählt, verliert das Paar dieser Wahl, und aus jeder Stufentabelle `je
     /// Katalog` der Ebene geht ihre Spalte heraus. Gespeicherte Fragen, die sie wählen,
@@ -993,7 +993,7 @@ impl Quelltext {
         (wahlen, bedingungen)
     }
 
-    /// Nimmt die Größe `groesse` der Ebene als weitere Spalte in den Katalog, hinter der
+    /// Nimmt die Größe `quantity` der Ebene als weitere Spalte in den Katalog, hinter der
     /// letzten, mit einem Wert je Zeile in der Reihenfolge der Zeilen. Kein Lesen des
     /// Modells, linear in der Länge des Texts. Ob die Größe schon anders bestimmt ist,
     /// sagt die Struktur der nächsten Frage.
@@ -1048,7 +1048,7 @@ impl Quelltext {
         Ok(gefunden.platz)
     }
 
-    /// Nimmt die Spalte `groesse` mit ihren Werten aus dem Katalog; die Größe selbst
+    /// Nimmt die Spalte `quantity` mit ihren Werten aus dem Katalog; die Größe selbst
     /// bleibt stehen. Die letzte Spalte bleibt, weil ein Katalog ohne Spalte nicht lesbar
     /// ist. Kein Lesen des Modells, linear in der Länge des Texts.
     ///

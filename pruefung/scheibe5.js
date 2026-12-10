@@ -25,39 +25,39 @@ if (!ordner) throw new Error('Aufruf: node pruefung/scheibe5.js <basis> <ordner>
 const bild = (p, name) => bilder ? p.screenshot({ path: path.join(bilder, `s5_${name}.png`) }) : null;
 
 const SCHRAUBE = `# Schraube unter Zugkraft: Gewinde und Festigkeitsklasse aus Katalogen.
-groesse F      [N]     abzudecken "Betriebskraft"
-groesse d      [mm]    "Nenndurchmesser"
-groesse A_s    [mm^2]  "Spannungsquerschnitt"
-groesse P      [mm]    "Steigung"
-groesse R_p    [MPa]   "Dehngrenze"
-groesse R_m    [MPa]   "Zugfestigkeit"
-groesse sig    [MPa]   "Zugspannung"
-groesse S      [1]     "Sicherheit gegen Fließen"
+quantity F      [N]     demand "Betriebskraft"
+quantity d      [mm]    "Nenndurchmesser"
+quantity A_s    [mm^2]  "Spannungsquerschnitt"
+quantity P      [mm]    "Steigung"
+quantity R_p    [MPa]   "Dehngrenze"
+quantity R_m    [MPa]   "Zugfestigkeit"
+quantity sig    [MPa]   "Zugspannung"
+quantity S      [1]     "Sicherheit gegen Fließen"
 
 block Spannung: sig = F/A_s
 block Sicherheit: S = R_p/sig
 block Fliessen: S >= 1.5
 
-katalog Gewinde: d, A_s, P
+catalog Gewinde: d, A_s, P
   M6: 6, 20.1, 1.0
   M8: 8, 36.6, 1.25
   M10: 10, 58.0, 1.5
   M12: 12, 84.3, 1.75
 
-katalog Klasse: R_p, R_m
+catalog Klasse: R_p, R_m
   K8_8: 640, 800
   K10_9: 900, 1000
 
-punkt Entwurf: Gewinde = M10, Klasse = K8_8, F = 20000[N]
+point Entwurf: Gewinde = M10, Klasse = K8_8, F = 20000[N]
 `;
-const SPANNUNG = `groesse F [N] "Kraft"
-groesse A [mm^2] "Fläche"
-groesse sig [MPa] "Spannung"
+const SPANNUNG = `quantity F [N] "Kraft"
+quantity A [mm^2] "Fläche"
+quantity sig [MPa] "Spannung"
 
 block Spannung: sig = F/A
 
-punkt Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]
-punkt Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]
+point Passt: F = 500[N], A = 10[mm^2], sig = 50[MPa]
+point Falsch: F = 500[N], A = 10[mm^2], sig = 60[MPa]
 `;
 if (process.argv[5] === 'anlegen') {
   fs.writeFileSync(path.join(ordner, 'schraube5.wn'), SCHRAUBE);
@@ -88,7 +88,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await p.waitForURL(/nachweis=Fliessen/, { timeout: 8000 });
   await p.locator('[data-frage-einstieg]').waitFor({ state: 'detached', timeout: 8000 });
   pruefe(!(await p.locator('[data-gespeichert="Entwurf"]').count()), 'nichts gespeichert');
-  pruefe(!fs.readFileSync(path.join(ordner, 'schraube5.wn'), 'utf8').includes('\nfrage '), 'Datei unverändert');
+  pruefe(!fs.readFileSync(path.join(ordner, 'schraube5.wn'), 'utf8').includes('\nquestion '), 'Datei unverändert');
   await bild(p, '02_vorschlag_gestellt');
 
   schritt = 'P5 Ergebnis je Katalogzeile';
@@ -199,21 +199,21 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await rueck.waitFor({ timeout: 8000 });
   pruefe((await rueck.textContent()).includes('Kein Block braucht die Größe'), `Rückfrage P: ${await rueck.textContent()}`);
   await p.locator('[data-katalog-knopf="entfernen-ja"]').click();
-  await warteDatei(t => /katalog Gewinde: d, A_s\n/.test(t), 'Spalte entfernt');
+  await warteDatei(t => /catalog Gewinde: d, A_s\n/.test(t), 'Spalte entfernt');
   await ruhig();
   // K4: F ist abzudecken; die neue Spalte sagt es.
   await gw().locator('[data-katalog-neue-spalte]').fill('F');
   await gw().locator('[data-katalog-neue-spalte]').press('Enter');
-  await warteDatei(t => /katalog Gewinde: d, A_s, F\n/.test(t), 'Spalte F');
+  await warteDatei(t => /catalog Gewinde: d, A_s, F\n/.test(t), 'Spalte F');
   await p.locator('.gitter-nachricht', { hasText: 'abzudecken' }).waitFor({ timeout: 8000 });
   await ruhig();
   await p.keyboard.press('Control+z');
-  await warteDatei(t => /katalog Gewinde: d, A_s\n/.test(t), 'Spalte F zurück');
+  await warteDatei(t => /catalog Gewinde: d, A_s\n/.test(t), 'Spalte F zurück');
   await ruhig();
   await p.locator('[data-katalog-knopf="neu"]').click();
   await p.locator('[data-katalog-neu-name]').fill('Farbe');
   await p.locator('[data-katalog-knopf="neu-anlegen"]').click();
-  await warteDatei(t => /auswahl Farbe: A, B/.test(t), 'Auswahl angelegt');
+  await warteDatei(t => /choice Farbe: A, B/.test(t), 'Auswahl angelegt');
   await p.locator('[data-gitter-katalog="Farbe"]').waitFor({ timeout: 8000 });
 
   schritt = 'G7 Folge und Widerspruch im Gitter';
@@ -235,7 +235,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   pruefe(await p.evaluate(() => document.activeElement?.dataset?.spalte) === '1', 'Pfeil rechts');
 
   schritt = 'C Hinweise vom Bauen';
-  const BAU = 'groesse F [N] "Kraft"\ngroesse A [mm^2] "Fläche"\ngroesse sig [MPa] "Spannung"\ngroesse x [mm] "Übrig"\n\nblock Spannung: sig = F/A\n';
+  const BAU = 'quantity F [N] "Kraft"\nquantity A [mm^2] "Fläche"\nquantity sig [MPa] "Spannung"\nquantity x [mm] "Übrig"\n\nblock Spannung: sig = F/A\n';
   fs.writeFileSync(path.join(ordner, 'bau5.wn'), BAU);
   await p.waitForTimeout(1500);
   await p.evaluate(() => localStorage.removeItem('wn-bauhinweise-offen'));
@@ -274,7 +274,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await p.locator('[data-bau-satz="in-einem-block"]').waitFor({ timeout: 8000 });
 
   schritt = 'M25 Zeilennamen mit Leerzeichen';
-  fs.writeFileSync(path.join(ordner, 'profil5.wn'), 'groesse W [mm^3] "Widerstandsmoment"\ngroesse M [N*mm] "Moment"\ngroesse sig [MPa] "Biegespannung"\n\nblock Biegung: sig = M/W\n\nkatalog Profil: W\n    "IPE 200": 194000\n    "IPE 240": 324000\n\npunkt Entwurf: M = 1e7[N*mm], Profil = "IPE 200"\n');
+  fs.writeFileSync(path.join(ordner, 'profil5.wn'), 'quantity W [mm^3] "Widerstandsmoment"\nquantity M [N*mm] "Moment"\nquantity sig [MPa] "Biegespannung"\n\nblock Biegung: sig = M/W\n\ncatalog Profil: W\n    "IPE 200": 194000\n    "IPE 240": 324000\n\npoint Entwurf: M = 1e7[N*mm], Profil = "IPE 200"\n');
   await p.waitForTimeout(1500);
   await p.goto(`${basis}/datei/profil5.wn?ansicht=punkte`, { waitUntil: 'networkidle' });
   const wahlZelle = p.locator('select.gitter-wahl').first();
@@ -289,7 +289,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   await bild(p, '08_profil_mit_leerzeichen');
 
   schritt = 'H6 Lücke ohne Punkt';
-  fs.writeFileSync(path.join(ordner, 'leer5.wn'), 'groesse F [N] "Kraft"\n');
+  fs.writeFileSync(path.join(ordner, 'leer5.wn'), 'quantity F [N] "Kraft"\n');
   await p.waitForTimeout(1500);
   await p.goto(`${basis}/modell/leer5`, { waitUntil: 'networkidle' });
   await p.locator('[data-frage-einstieg="luecke"]').waitFor({ timeout: 15000 });

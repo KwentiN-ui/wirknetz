@@ -43,7 +43,7 @@ pub struct Frage {
     /// Gewählte Zeilen von Auswahlen, jede Auswahl höchstens einmal; überschreiben die
     /// Wahl des Startpunkts.
     pub wahlen: Vec<crate::Wahl>,
-    /// Zusatzgrößen der Frage als Text wie eine `groesse`-Zeile ohne Schlüsselwort, etwa
+    /// Zusatzgrößen der Frage als Text wie eine `quantity`-Zeile ohne Schlüsselwort, etwa
     /// `vol [m^3] 1e-6..1 "Bauvolumen"`. Zusatzblöcke dürfen sie nennen, die Frage darf sie
     /// suchen, etwa als zusammengesetztes Ziel.
     pub zusatzgroessen: Vec<String>,
@@ -265,7 +265,7 @@ impl Frage {
 }
 
 /// Name eines Zusatzblocks aus seiner Eingabe `Name: Formel` oder `faelle Name:` bzw.
-/// `stufen Name: y ueber x` mit Zeilen darunter, `None` ohne Doppelpunkt oder ohne Namen.
+/// `steps Name: y over x` mit Zeilen darunter, `None` ohne Doppelpunkt oder ohne Namen.
 /// Den Zusatzblock selbst liest der Server.
 #[must_use]
 pub fn zusatz_name(eingabe: &str) -> Option<&str> {
@@ -275,18 +275,18 @@ pub fn zusatz_name(eingabe: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-/// Schlüsselwort eines Blocks aus mehreren Zeilen (`faelle`, `stufen`, `kennlinie`) am
+/// Schlüsselwort eines Blocks aus mehreren Zeilen (`cases`, `steps`, `curve`) am
 /// Anfang der Eingabe.
 fn zusatz_fallwort(eingabe: &str) -> Option<&'static str> {
     let erstes = eingabe.split_whitespace().next()?;
-    ["faelle", "stufen", "kennlinie"]
+    ["cases", "steps", "curve"]
         .into_iter()
         .find(|w| *w == erstes)
 }
 
 /// `true`, wenn die Eingabe ein Block aus mehreren Zeilen ist: ein Fallblock, eine
-/// Stufentabelle oder eine Kennlinie (`faelle Name:`, `stufen Name: y ueber x`,
-/// `kennlinie Name: y ueber x`, Fälle oder Stützpunkte in den Zeilen darunter).
+/// Stufentabelle oder eine Kennlinie (`cases Name:`, `steps Name: y over x`,
+/// `curve Name: y over x`, Fälle oder Stützpunkte in den Zeilen darunter).
 #[must_use]
 pub fn zusatz_ist_mehrzeilig(eingabe: &str) -> bool {
     zusatz_fallwort(eingabe).is_some()
@@ -359,16 +359,16 @@ mod tests {
 
     #[test]
     fn zusatz_fallblock_name() {
-        let t = "stufen Z: f ueber q\n  bis 1: 5\n  sonst: 7";
+        let t = "steps Z: f over q\n  upto 1: 5\n  else: 7";
         assert_eq!(zusatz_name(t), Some("Z"));
         assert!(zusatz_ist_mehrzeilig(t));
-        let f = "faelle Y:\n  wenn x <= 1: y = 0\n  sonst: y = 1";
+        let f = "cases Y:\n  if x <= 1: y = 0\n  else: y = 1";
         assert_eq!(zusatz_name(f), Some("Y"));
         assert!(!zusatz_ist_ungleichung(f));
         assert_eq!(zusatz_name("Probe: a <= b"), Some("Probe"));
         assert!(zusatz_ist_ungleichung("Probe: a <= b"));
         assert!(!zusatz_ist_mehrzeilig("faellig: a = b"));
-        let k = "kennlinie K: F ueber s\n  0: 0\n  0.01: 100";
+        let k = "curve K: F over s\n  0: 0\n  0.01: 100";
         assert_eq!(zusatz_name(k), Some("K"));
         assert!(zusatz_ist_mehrzeilig(k));
     }

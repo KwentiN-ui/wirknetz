@@ -16,8 +16,8 @@ fn id(modell: &Modell, name: &str) -> GroesseId {
 }
 
 /// Zwei Täler über `x`: bei etwa 1 (s ≈ 1) und bei etwa 5 (s ≈ 5).
-const TAELER: &str = "groesse x [1] 0.1..10\n\
-                      groesse s [1]\n\
+const TAELER: &str = "quantity x [1] 0.1..10\n\
+                      quantity s [1]\n\
                       block S: s = (x - 1)^2*(x - 5)^2/4 + x\n";
 
 fn taeler(x0: Option<f64>) -> (Bestes, Mehrergebnis) {
@@ -224,8 +224,8 @@ fn kran_wie_die_einzelne_suche() {
 fn starts_ohne_loesung_werden_gezaehlt() {
     // Unterhalb von etwa a = 0.1142 hat der Betriebseingriff keine Lösung.
     let text = include_str!("../../modelle/getriebestufe_gerade.wn").replace(
-        "groesse a        [m]    waehlbar",
-        "groesse a        [m]    waehlbar 0.05..0.2",
+        "quantity a        [m]    design",
+        "quantity a        [m]    design 0.05..0.2",
     );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);

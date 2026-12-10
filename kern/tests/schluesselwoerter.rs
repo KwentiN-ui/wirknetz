@@ -6,14 +6,14 @@ use wirknetz_kern::schluesselwoerter;
 fn schluesselwoerter_in_beiden_schreibweisen() {
     let w = schluesselwoerter();
     for wort in [
-        "frage", "groesse", "größe", "bild", "symbol", "gesucht", "fälle",
+        "question", "quantity", "quantity", "layout", "symbol", "find", "cases",
     ] {
         assert!(
             w.zeilenanfang.contains(&wort),
             "{wort} fehlt am Zeilenanfang"
         );
     }
-    for wort in ["waehlbar", "wählbar", "abhängig", "über", "abzudecken"] {
+    for wort in ["design", "design", "depends", "over", "demand"] {
         assert!(w.ueberall.contains(&wort), "{wort} fehlt");
     }
 }

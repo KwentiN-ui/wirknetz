@@ -4,34 +4,34 @@
 //! Anschlusses:
 //!
 //! ```text
-//! baustein Stufe
-//!     anschluss T [N*m] "Drehmoment am Ritzel"
+//! component Stufe
+//!     port T [N*m] "Drehmoment am Ritzel"
 //!     symbol
-//!         rechteck -100, -60, 100, 60
+//!         rect -100, -60, 100, 60
 //!         ellipse  -30, 0, 40, 40
-//!         linie    -100, 0, -70, 0
-//!         vieleck  60, -20, 90, 0, 60, 20 gefuellt
+//!         line    -100, 0, -70, 0
+//!         polygon  60, -20, 90, 0, 60, 20 filled
 //!         text     0, -80, 14 "{name}"
-//!         anschluss T: -100, 0
-//!     ende
-//! ende
+//!         port T: -100, 0
+//!     end
+//! end
 //! ```
 //!
 //! Die Zahlen sind ganze Zahlen im Feld von -100 bis 100 ([`Feldwert`]; `x` nach rechts,
 //! `y` nach unten wie im Bild). Es gibt fünf Formen ([`Form`]), gezeichnet in der
-//! Reihenfolge des Texts; hinter `rechteck`, `ellipse` und `vieleck` darf `gefuellt`
+//! Reihenfolge des Texts; hinter `rect`, `ellipse` und `polygon` darf `filled`
 //! stehen. Halbachsen einer Ellipse und die Schrifthöhe eines Texts sind Maße von 1 bis 200
 //! ([`Feldmass`]). Farben, Strichstärken und Drehung stehen nicht im Text.
 //!
 //! Der Inhalt eines Texts ([`Symboltext`]) trägt Platzhalter in geschweiften Klammern:
-//! `{name}` ist der Name des Teils, `{baustein}` der des Bausteins, `{x}` der Wert der
+//! `{name}` ist der Name des Teils, `{component}` der des Bausteins, `{x}` der Wert der
 //! Größe `x` des Bausteins (diese beiden Wörter gehen vor einer Größe gleichen Namens).
 //! Eine geschweifte Klammer selbst schreibt man doppelt.
 //!
 //! Der Kern liest das Symbol, prüft die Namen und reicht es durch
 //! ([`crate::Baustein::symbol`]); er rechnet nichts damit. Das Modell ist mit und ohne
 //! Abschnitt dasselbe. Eine Zeile, die sich nicht lesen lässt, ein zweiter Abschnitt im
-//! selben Baustein, ein Abschnitt ohne `ende` und ein Abschnitt außerhalb eines Bausteins
+//! selben Baustein, ein Abschnitt ohne `end` und ein Abschnitt außerhalb eines Bausteins
 //! sind Lesefehler ([`SymbolFehler`]); sie lassen Baustein und Modell sonst unberührt. Ein
 //! Platz für eine Größe, die kein Anschluss des Bausteins ist, ein zweiter Platz für
 //! denselben Anschluss und ein Platzhalter ohne Größe sind Hinweise
@@ -55,10 +55,10 @@ use crate::textstelle::{Spanne, Stelle};
 pub const SYMBOL: &str = "symbol";
 
 /// Das Wort hinter einer Form, die gefüllt gezeichnet wird.
-pub const GEFUELLT: &str = "gefuellt";
+pub const GEFUELLT: &str = "filled";
 
 /// Das Wort, mit dem die Zeile für den Platz eines Anschlusses beginnt.
-pub const ANSCHLUSS: &str = "anschluss";
+pub const ANSCHLUSS: &str = "port";
 
 /// Eine Koordinate im Feld des Symbols: eine ganze Zahl von -100 bis 100.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -223,7 +223,7 @@ pub enum Textstueck {
     Fest(String),
     /// `{name}`: der Name des Teils.
     Name,
-    /// `{baustein}`: der Name des Bausteins.
+    /// `{component}`: der Name des Bausteins.
     Baustein,
     /// `{x}`: der Wert der Größe `x` des Bausteins am Ort der Frage (ohne Frage ihr
     /// Formelzeichen). Der Name steht, wie er im Text steht.
@@ -238,7 +238,7 @@ pub struct Symboltext {
 
 impl Symboltext {
     /// Liest den Inhalt, wie er zwischen den Anführungszeichen steht: `{name}`,
-    /// `{baustein}` und `{x}` sind Platzhalter, `{{` und `}}` die Klammern selbst.
+    /// `{component}` und `{x}` sind Platzhalter, `{{` und `}}` die Klammern selbst.
     ///
     /// # Errors
     /// [`SymbolFehler::Klammer`] für eine einzelne Klammer, die nichts öffnet oder
@@ -271,7 +271,7 @@ impl Symboltext {
                 }
                 stuecke.push(match name {
                     "name" => Textstueck::Name,
-                    "baustein" => Textstueck::Baustein,
+                    "component" => Textstueck::Baustein,
                     _ => Textstueck::Groesse(name.to_owned()),
                 });
                 rest = nach;
@@ -315,7 +315,7 @@ impl fmt::Display for Symboltext {
                     }
                 }
                 Textstueck::Name => f.write_str("{name}")?,
-                Textstueck::Baustein => f.write_str("{baustein}")?,
+                Textstueck::Baustein => f.write_str("{component}")?,
                 Textstueck::Groesse(name) => write!(f, "{{{name}}}")?,
             }
         }
@@ -327,7 +327,7 @@ impl fmt::Display for Symboltext {
 /// Einrückung).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Form {
-    /// `rechteck x1, y1, x2, y2`: zwei gegenüberliegende Ecken.
+    /// `rect x1, y1, x2, y2`: zwei gegenüberliegende Ecken.
     Rechteck {
         /// Eine Ecke.
         von: Feldpunkt,
@@ -347,12 +347,12 @@ pub enum Form {
         /// Ob sie gefüllt gezeichnet wird.
         gefuellt: bool,
     },
-    /// `linie x1, y1, x2, y2, …`: ein Linienzug.
+    /// `line x1, y1, x2, y2, …`: ein Linienzug.
     Linie {
         /// Seine Punkte.
         punkte: Punkte<2>,
     },
-    /// `vieleck x1, y1, …`: geschlossen.
+    /// `polygon x1, y1, …`: geschlossen.
     Vieleck {
         /// Seine Ecken.
         punkte: Punkte<3>,
@@ -371,17 +371,17 @@ pub enum Form {
 }
 
 /// Die Wörter der fünf Formen, in der Reihenfolge, in der Vorschläge sie nennen.
-pub const FORMEN: [&str; 5] = ["rechteck", "ellipse", "linie", "vieleck", "text"];
+pub const FORMEN: [&str; 5] = ["rect", "ellipse", "line", "polygon", "text"];
 
 impl Form {
     /// Das Wort, mit dem die Zeile der Form beginnt.
     #[must_use]
     pub fn wort(&self) -> &'static str {
         match self {
-            Self::Rechteck { .. } => "rechteck",
+            Self::Rechteck { .. } => "rect",
             Self::Ellipse { .. } => "ellipse",
-            Self::Linie { .. } => "linie",
-            Self::Vieleck { .. } => "vieleck",
+            Self::Linie { .. } => "line",
+            Self::Vieleck { .. } => "polygon",
             Self::Text { .. } => "text",
         }
     }
@@ -425,9 +425,9 @@ impl Form {
         })
     }
 
-    /// Was hinter dem Wort der Form steht: die Zahlen und `gefuellt` oder der Inhalt.
+    /// Was hinter dem Wort der Form steht: die Zahlen und `filled` oder der Inhalt.
     pub(crate) fn rest(&self) -> String {
-        let fuellung = |gefuellt: &bool| if *gefuellt { " gefuellt" } else { "" };
+        let fuellung = |gefuellt: &bool| if *gefuellt { " filled" } else { "" };
         match self {
             Self::Rechteck { von, bis, gefuellt } => {
                 format!("{von}, {bis}{}", fuellung(gefuellt))
@@ -535,7 +535,7 @@ impl Symbol {
 pub enum SymbolFehler {
     /// Ein zweiter Abschnitt `symbol` im selben Baustein.
     ZweiterAbschnitt,
-    /// Dem Abschnitt fehlt sein `ende`.
+    /// Dem Abschnitt fehlt sein `end`.
     EndeFehlt,
     /// `symbol :` am Zeilenanfang: gemeint ist ein Name, `symbol` ist dort aber das
     /// Schlüsselwort des Abschnitts.
@@ -543,7 +543,7 @@ pub enum SymbolFehler {
     /// Ein Abschnitt `symbol` außerhalb eines Bausteins.
     AusserhalbBaustein,
     /// Eine Zeile im Abschnitt beginnt weder mit einer der fünf Formen noch mit
-    /// `anschluss`.
+    /// `port`.
     UnbekannteForm {
         /// Das erste Wort der Zeile.
         wort: String,
@@ -572,7 +572,7 @@ pub enum SymbolFehler {
         /// Wie viele Zahlen dastehen.
         gelesen: usize,
     },
-    /// `gefuellt` hinter einer Form, die keine Fläche hat.
+    /// `filled` hinter einer Form, die keine Fläche hat.
     NichtFuellbar {
         /// Das Wort der Form.
         form: &'static str,
@@ -597,7 +597,7 @@ impl fmt::Display for SymbolFehler {
             Self::ZweiterAbschnitt => {
                 write!(f, "der Baustein hat schon einen Abschnitt `symbol`")
             }
-            Self::EndeFehlt => write!(f, "dem Abschnitt `symbol` fehlt `ende`"),
+            Self::EndeFehlt => write!(f, "dem Abschnitt `symbol` fehlt `end`"),
             Self::AlsName => write!(
                 f,
                 "`symbol` ist ein Schlüsselwort und beginnt den Abschnitt des Symbols; als \
@@ -629,10 +629,7 @@ impl fmt::Display for SymbolFehler {
                 "`{form}` braucht {erwartet}; hier stehen {gelesen} Zahlen"
             ),
             Self::NichtFuellbar { form } => {
-                write!(
-                    f,
-                    "`{form}` hat keine Fläche und kann nicht `gefuellt` sein"
-                )
+                write!(f, "`{form}` hat keine Fläche und kann nicht `filled` sein")
             }
             Self::TextFehlt => write!(
                 f,
@@ -725,15 +722,13 @@ fn liste(text: &str) -> Vec<&str> {
     }
 }
 
-/// Trennt ein `gefuellt` am Ende ab (beide Schreibweisen).
+/// Trennt ein `filled` am Ende ab.
 fn ohne_fuellung(rest: &str) -> (&str, bool) {
     let rest = rest.trim_end();
-    for wort in [GEFUELLT, "gefüllt"] {
-        if let Some(davor) = rest.strip_suffix(wort)
-            && davor.ends_with(|z: char| z.is_whitespace() || z == ',')
-        {
-            return (davor.trim_end(), true);
-        }
+    if let Some(davor) = rest.strip_suffix(GEFUELLT)
+        && davor.ends_with(|z: char| z.is_whitespace() || z == ',')
+    {
+        return (davor.trim_end(), true);
     }
     (rest, false)
 }
@@ -756,7 +751,7 @@ fn zahlen_fehler<'a>(
     )
 }
 
-/// `anschluss name: x, y`.
+/// `port name: x, y`.
 fn lies_platz<'a>(
     wort: &'a str,
     rest: &'a str,
@@ -794,7 +789,7 @@ fn lies_platz<'a>(
     })
 }
 
-/// `rechteck x1, y1, x2, y2` und `ellipse mx, my, rx, ry`, je mit `gefuellt` dahinter.
+/// `rect x1, y1, x2, y2` und `ellipse mx, my, rx, ry`, je mit `filled` dahinter.
 fn lies_vier<'a>(wort: &'a str, rest: &'a str, ellipse: bool) -> Result<Form, Roh<'a>> {
     let (zahlen, gefuellt) = ohne_fuellung(rest);
     let zahlen = liste(zahlen);
@@ -802,7 +797,7 @@ fn lies_vier<'a>(wort: &'a str, rest: &'a str, ellipse: bool) -> Result<Form, Ro
         let (form, erwartet) = if ellipse {
             ("ellipse", "vier Zahlen `mx, my, rx, ry`")
         } else {
-            ("rechteck", "vier Zahlen `x1, y1, x2, y2`")
+            ("rect", "vier Zahlen `x1, y1, x2, y2`")
         };
         return Err(zahlen_fehler(wort, rest, form, erwartet, zahlen.len()));
     };
@@ -829,18 +824,18 @@ fn lies_vier<'a>(wort: &'a str, rest: &'a str, ellipse: bool) -> Result<Form, Ro
     })
 }
 
-/// `linie x1, y1, …` und `vieleck x1, y1, …` (mit `gefuellt` dahinter).
+/// `line x1, y1, …` und `polygon x1, y1, …` (mit `filled` dahinter).
 fn lies_zug<'a>(wort: &'a str, rest: &'a str, vieleck: bool) -> Result<Form, Roh<'a>> {
     let (zahlen, gefuellt) = ohne_fuellung(rest);
     if gefuellt && !vieleck {
-        return Err(roh(rest, SymbolFehler::NichtFuellbar { form: "linie" }));
+        return Err(roh(rest, SymbolFehler::NichtFuellbar { form: "line" }));
     }
     let zahlen = liste(zahlen);
     let fehler = || {
         let (form, erwartet) = if vieleck {
-            ("vieleck", "mindestens drei Punkte `x1, y1, x2, y2, x3, y3`")
+            ("polygon", "mindestens drei Punkte `x1, y1, x2, y2, x3, y3`")
         } else {
-            ("linie", "mindestens zwei Punkte `x1, y1, x2, y2`")
+            ("line", "mindestens zwei Punkte `x1, y1, x2, y2`")
         };
         zahlen_fehler(wort, rest, form, erwartet, zahlen.len())
     };
@@ -897,10 +892,10 @@ pub(crate) fn lies_symbolzeile(inhalt: &str) -> Result<Symbolzeile<'_>, Roh<'_>>
     let (wort, rest) = erstes_wort(inhalt);
     let form = match wort {
         ANSCHLUSS => return lies_platz(wort, rest, inhalt),
-        "rechteck" => lies_vier(wort, rest, false)?,
+        "rect" => lies_vier(wort, rest, false)?,
         "ellipse" => lies_vier(wort, rest, true)?,
-        "linie" => lies_zug(wort, rest, false)?,
-        "vieleck" => lies_zug(wort, rest, true)?,
+        "line" => lies_zug(wort, rest, false)?,
+        "polygon" => lies_zug(wort, rest, true)?,
         "text" => lies_text(wort, rest)?,
         _ => {
             return Err(roh(
@@ -1015,7 +1010,7 @@ pub(crate) fn lies_symbol(
 }
 
 /// Die Namen in den Platzhaltern einer Zeile `text` des Abschnitts als Stücke der Zeile
-/// (ohne Leerraum am Rand, ohne `name` und `baustein`): für Verweise, Umbenennen und
+/// (ohne Leerraum am Rand, ohne `name` und `component`): für Verweise, Umbenennen und
 /// Auskunft. Leer für jede andere Zeile.
 pub(crate) fn platzhalter_der_zeile(inhalt: &str) -> Vec<&str> {
     let mut namen = Vec::new();
@@ -1037,7 +1032,7 @@ pub(crate) fn platzhalter_der_zeile(inhalt: &str) -> Vec<&str> {
                 break;
             };
             let name = name.trim();
-            if !name.is_empty() && name != "name" && name != "baustein" {
+            if !name.is_empty() && name != "name" && name != "component" {
                 namen.push(name);
             }
             rest = nach;

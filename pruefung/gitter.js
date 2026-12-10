@@ -19,7 +19,7 @@ const bilder = process.argv[4];
 if (!ordner) throw new Error('Aufruf: node pruefung/gitter.js <basis> <kopie von modelle>');
 const lies = () => fs.readFileSync(path.join(ordner, 'messgeraet.wn'), 'utf8');
 const bild = (p, name) => bilder ? p.screenshot({ path: path.join(bilder, `gi_${name}.png`) }) : null;
-const punktzeile = name => (lies().match(new RegExp(`^punkt ${name}:.*$`, 'm')) || [''])[0];
+const punktzeile = name => (lies().match(new RegExp(`^point ${name}:.*$`, 'm')) || [''])[0];
 
 let schritt = '';
 const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); };
@@ -29,7 +29,7 @@ async function warte(bed, was, ms = 8000) {
     if (bed()) return;
     await new Promise(r => setTimeout(r, 100));
   }
-  pruefe(false, `${was}\n--- messgeraet.wn (Punkte) ---\n${lies().split('\n').filter(z => z.startsWith('punkt')).join('\n')}`);
+  pruefe(false, `${was}\n--- messgeraet.wn (Punkte) ---\n${lies().split('\n').filter(z => z.startsWith('point')).join('\n')}`);
 }
 async function ruhig(p) {
   await p.waitForFunction(() => !document.querySelector('.werkzeug-stand.sichtbar'), null, { timeout: 8000 });
@@ -51,7 +51,7 @@ const zelle = (p, zeile, spalte) => p.locator(`tr[data-gitter-zeile="${zeile}"] 
   await p.locator('[data-als-punkt=oeffnen]').click();
   await p.locator('[data-als-punkt-name]').fill('Messung');
   await p.locator('[data-als-punkt=speichern]').click();
-  await warte(() => /^punkt Messung: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, eps = [0-9.e-]+$/.test(punktzeile('Messung')), 'Punkt Messung fehlt oder falsch');
+  await warte(() => /^point Messung: S = 50e3, L = 0.2, c = 0.01, b = 0.076, h = 0.0133, E = 210e9, eps = [0-9.e-]+$/.test(punktzeile('Messung')), 'Punkt Messung fehlt oder falsch');
   await ruhig(p);
 
   schritt = 'B2 Gleicher Name: Rückfrage, dann überschreiben';
@@ -62,7 +62,7 @@ const zelle = (p, zeile, spalte) => p.locator(`tr[data-gitter-zeile="${zeile}"] 
   const vorher = lies();
   await p.locator('[data-als-punkt=ueberschreiben]').click();
   await ruhig(p);
-  pruefe((lies().match(/^punkt Messung:/gm) || []).length === 1, 'Punkt doppelt');
+  pruefe((lies().match(/^point Messung:/gm) || []).length === 1, 'Punkt doppelt');
   void vorher;
 
   schritt = 'B3 Reiter Punkte: Spalten Bezug und Messung, Werte wie im Text mit Komma';
@@ -77,7 +77,7 @@ const zelle = (p, zeile, spalte) => p.locator(`tr[data-gitter-zeile="${zeile}"] 
   schritt = 'B4 Zelle ändern: nur das Paar im Text';
   await zelle(p, 'S', iM).fill('60e3');
   await zelle(p, 'S', iM).press('Enter');
-  await warte(() => /^punkt Messung: S = 60e3, L = 0.2/.test(punktzeile('Messung')), 'S nicht geändert');
+  await warte(() => /^point Messung: S = 60e3, L = 0.2/.test(punktzeile('Messung')), 'S nicht geändert');
   await ruhig(p);
   // Nach dem neuen Laden steht der Fokus in der nächsten Zeile derselben Spalte.
   const fokus = await p.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-zelle'));
@@ -110,18 +110,18 @@ const zelle = (p, zeile, spalte) => p.locator(`tr[data-gitter-zeile="${zeile}"] 
 
   schritt = 'B8 Neuer Punkt, kopieren, umbenennen, entfernen';
   await p.locator('[data-gitter-knopf=punkt-neu]').click();
-  await warte(() => /^punkt Punkt:\s*$/m.test(lies()), 'leerer Punkt fehlt');
+  await warte(() => /^point Punkt:\s*$/m.test(lies()), 'leerer Punkt fehlt');
   await ruhig(p);
   await p.locator('[data-gitter-punkt=Messung] [data-gitter-knopf=kopieren]').click();
-  await warte(() => /^punkt Messung2: S = 60e3/m.test(lies()), 'Kopie fehlt');
+  await warte(() => /^point Messung2: S = 60e3/m.test(lies()), 'Kopie fehlt');
   await ruhig(p);
   await p.locator('[data-gitter-punkt=Messung2] [data-gitter-knopf=umbenennen]').click();
   await p.locator('[data-gitter-umbenennen]').fill('Schwer');
   await p.locator('[data-gitter-umbenennen]').press('Enter');
-  await warte(() => /^punkt Schwer: S = 60e3/m.test(lies()), 'Umbenennen fehlt');
+  await warte(() => /^point Schwer: S = 60e3/m.test(lies()), 'Umbenennen fehlt');
   await ruhig(p);
   await p.locator('[data-gitter-punkt=Punkt] [data-gitter-knopf=entfernen]').click();
-  await warte(() => !/^punkt Punkt:/m.test(lies()), 'Entfernen fehlt');
+  await warte(() => !/^point Punkt:/m.test(lies()), 'Entfernen fehlt');
   await ruhig(p);
 
   schritt = 'B9 Spalte als Start der Frage: Eingänge werden bekannt';

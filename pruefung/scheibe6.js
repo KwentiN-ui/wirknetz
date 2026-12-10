@@ -20,22 +20,22 @@ if (!ordner) throw new Error('Aufruf: node pruefung/scheibe6.js <basis> <ordner>
 const bild = (p, name) => bilder ? p.screenshot({ path: path.join(bilder, `s6_${name}.png`) }) : null;
 
 const SCHRAUBE = `# Schraube unter Zugkraft: Gewinde aus einem Katalog.
-groesse F      [N]     abzudecken "Betriebskraft"
-groesse d      [mm]    "Nenndurchmesser"
-groesse A_s    [mm^2]  "Spannungsquerschnitt"
-groesse R_p    [MPa]   "Dehngrenze"
-groesse sig    [MPa]   "Zugspannung"
+quantity F      [N]     demand "Betriebskraft"
+quantity d      [mm]    "Nenndurchmesser"
+quantity A_s    [mm^2]  "Spannungsquerschnitt"
+quantity R_p    [MPa]   "Dehngrenze"
+quantity sig    [MPa]   "Zugspannung"
 
 block Spannung: sig = F/A_s
 block Fliessen: sig <= R_p
 
-katalog Gewinde: d, A_s
+catalog Gewinde: d, A_s
   M10: 10, 58.0
   M6: 6, 20.1
   M12: 12, 84.3
   M8: 8, 36.6
 
-punkt Entwurf: Gewinde = M10, F = 20000[N], R_p = 640[MPa]
+point Entwurf: Gewinde = M10, F = 20000[N], R_p = 640[MPa]
 `;
 if (process.argv[5] === 'anlegen') {
   fs.writeFileSync(path.join(ordner, 'schraube6.wn'), SCHRAUBE);

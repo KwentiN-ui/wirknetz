@@ -10,7 +10,7 @@
 use super::{Aenderungsfehler, Elementart, Platz, Quelltext, Schluessel, Stueck, Stueckart};
 use crate::ausdruck::gefaltet;
 use crate::formatieren::EINRUECKUNG;
-use crate::lesen::{erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{erstes_wort, ohne_kommentar};
 use crate::symbol::{ANSCHLUSS, Feldpunkt, Form, SYMBOL, Symbolzeile, lies_symbolzeile};
 
 /// Wohin eine Form in der Zeichenfolge rückt. Gezeichnet wird in der Reihenfolge des
@@ -40,9 +40,9 @@ enum Zeilenart {
 /// Der Abschnitt, in Zeilen zerlegt.
 struct Zerlegt<'a> {
     kopf: &'a str,
-    /// Die Zeilen zwischen Kopf und `ende`, mit Zeilenende.
+    /// Die Zeilen zwischen Kopf und `end`, mit Zeilenende.
     zeilen: Vec<(Zeilenart, String)>,
-    /// `ende` und was im Stück danach steht; leer, wenn es fehlt.
+    /// `end` und was im Stück danach steht; leer, wenn es fehlt.
     ende: &'a str,
 }
 
@@ -66,7 +66,7 @@ fn zerlege(text: &str) -> Zerlegt<'_> {
             continue;
         }
         let inhalt = inhalt(zeile);
-        if normalform(erstes_wort(inhalt).0) == "ende" {
+        if erstes_wort(inhalt).0 == "end" {
             let von = zeile.as_ptr().addr().saturating_sub(text.as_ptr().addr());
             ende = text.get(von..).unwrap_or_default();
             break;
@@ -182,7 +182,7 @@ impl Zerlegt<'_> {
         }
         if self.ende.is_empty() {
             aus.push_str(einzug(self.kopf));
-            aus.push_str("ende");
+            aus.push_str("end");
             aus.push_str(zeilenende);
         } else {
             aus.push_str(self.ende);
@@ -192,7 +192,7 @@ impl Zerlegt<'_> {
 }
 
 impl Quelltext {
-    /// Platz des Abschnitts `symbol` des Bausteins `baustein` (gefaltet); der erste, wenn
+    /// Platz des Abschnitts `symbol` des Bausteins `component` (gefaltet); der erste, wenn
     /// es fälschlich mehrere gibt.
     pub(super) fn symbolplatz(&self, baustein: &str) -> Option<usize> {
         self.stuecke.iter().position(|s| {
@@ -211,7 +211,7 @@ impl Quelltext {
             })
     }
 
-    /// Ob `name` (gefaltet) ein Anschluss des Bausteins `baustein` (gefaltet) ist.
+    /// Ob `name` (gefaltet) ein Anschluss des Bausteins `component` (gefaltet) ist.
     fn ist_anschluss(&self, baustein: &str, name: &str) -> bool {
         self.stuecke.iter().any(|s| {
             s.schluessel().is_some_and(|k| {
@@ -234,7 +234,7 @@ impl Quelltext {
         let zeilenende = self.zeilenende;
         let platz = self.symbolplatz(&name);
         let leer_abschnitt =
-            format!("{EINRUECKUNG}{SYMBOL}{zeilenende}{EINRUECKUNG}ende{zeilenende}");
+            format!("{EINRUECKUNG}{SYMBOL}{zeilenende}{EINRUECKUNG}end{zeilenende}");
         let alt = platz
             .and_then(|p| self.stuecke.get(p))
             .map_or(leer_abschnitt.as_str(), |s| s.text.as_str());
@@ -285,11 +285,11 @@ impl Quelltext {
         Ok(ergebnis)
     }
 
-    /// Setzt das Symbol des Bausteins `baustein` in einem Zug: Der Abschnitt `symbol`
+    /// Setzt das Symbol des Bausteins `component` in einem Zug: Der Abschnitt `symbol`
     /// trägt danach genau diese Formen in dieser Reihenfolge und diese Plätze von
     /// Anschlüssen (Name und Punkt), in Spalten wie der Formatierer sie schreibt.
     /// Kommentare und unlesbare Zeilen im alten Abschnitt gehen dabei verloren. Legt den
-    /// Abschnitt an, wenn er fehlt (vor dem Abschnitt `bild`, sonst vor `ende`); mit
+    /// Abschnitt an, wenn er fehlt (vor dem Abschnitt `layout`, sonst vor `end`); mit
     /// leeren Listen wird er entfernt. Nennt die Liste einen Anschluss zweimal, gilt der
     /// letzte Platz. Platzhalter in Texten werden nicht geprüft: Einer ohne Größe ist ein
     /// Hinweis beim Lesen.
@@ -520,9 +520,9 @@ impl Quelltext {
         })
     }
 
-    /// Setzt den Platz des Anschlusses `anschluss` im Symbol des Bausteins oder entfernt
+    /// Setzt den Platz des Anschlusses `port` im Symbol des Bausteins oder entfernt
     /// ihn (`None`: Die Oberfläche verteilt ihn selbst). Ändert die Zeile des Anschlusses
-    /// oder fügt sie vor `ende` an; legt den Abschnitt an, wenn er fehlt. Ein Platz, den
+    /// oder fügt sie vor `end` an; legt den Abschnitt an, wenn er fehlt. Ein Platz, den
     /// es nicht gibt, lässt sich ohne Fehler entfernen.
     ///
     /// # Errors
@@ -583,7 +583,7 @@ impl Quelltext {
     }
 
     /// Entfernt den Platz des Anschlusses `name` (gefaltet) aus dem Symbol des Bausteins
-    /// `baustein` (gefaltet), wenn es ihn gibt: Die Größe geht oder ist kein Anschluss
+    /// `component` (gefaltet), wenn es ihn gibt: Die Größe geht oder ist kein Anschluss
     /// mehr.
     pub(super) fn entferne_platzzeile(&mut self, baustein: &str, name: &str) {
         let Some(platz) = self.symbolplatz(baustein) else {

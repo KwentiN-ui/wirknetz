@@ -28,9 +28,9 @@ fn relativ(ist: f64, soll: f64, toleranz: f64, was: &str) {
 /// Kleines Modell: `s = x + y`, Nachweis `1 <= k*x*y`.
 fn klein(x: (f64, f64), y: (f64, f64), k: f64) -> Modell {
     lies_modell(&format!(
-        "groesse x [1] {}..{}\n\
-         groesse y [1] {}..{}\n\
-         groesse s [1]\n\
+        "quantity x [1] {}..{}\n\
+         quantity y [1] {}..{}\n\
+         quantity s [1]\n\
          block Summe: s = x + y\n\
          block Produkt: 1 <= {k}*x*y\n",
         x.0, x.1, y.0, y.1
@@ -165,12 +165,12 @@ const GETRIEBE: &str = include_str!("../../modelle/getriebestufe_gerade.wn");
 fn getriebe(a: &str) -> Modell {
     let text = GETRIEBE
         .replace(
-            "groesse bw       [m]    waehlbar",
-            "groesse bw       [m]    waehlbar 0.005..0.2",
+            "quantity bw       [m]    design",
+            "quantity bw       [m]    design 0.005..0.2",
         )
         .replace(
-            "groesse a        [m]    waehlbar",
-            &format!("groesse a        [m]    waehlbar {a}"),
+            "quantity a        [m]    design",
+            &format!("quantity a        [m]    design {a}"),
         );
     lies_modell(&text).unwrap()
 }
@@ -539,12 +539,12 @@ fn abnahme_6_leichtester_kran() {
 fn abnahme_7_groesste_dehnung() {
     let text = include_str!("../../modelle/messgeraet_nachweise.wn")
         .replace(
-            "groesse b      [m]       waehlbar",
-            "groesse b      [m]       waehlbar 0.01..0.2",
+            "quantity b      [m]       design",
+            "quantity b      [m]       design 0.01..0.2",
         )
         .replace(
-            "groesse h      [m]       waehlbar",
-            "groesse h      [m]       waehlbar 0.005..0.05",
+            "quantity h      [m]       design",
+            "quantity h      [m]       design 0.005..0.05",
         );
     let modell = lies_modell(&text).unwrap();
     let struktur = Struktur::neu(&modell);
@@ -598,8 +598,8 @@ fn abnahme_7_groesste_dehnung() {
 
 fn tabellen(bw: &str) -> Modell {
     let text = include_str!("../../modelle/getriebestufe_tabellen.wn").replace(
-        "groesse bw       [m]    waehlbar",
-        &format!("groesse bw       [m]    waehlbar {bw}"),
+        "quantity bw       [m]    design",
+        &format!("quantity bw       [m]    design {bw}"),
     );
     lies_modell(&text).unwrap()
 }
@@ -819,7 +819,7 @@ fn fehler(
 
 #[test]
 fn abnahme_11_je_fehler_ein_test() {
-    const GRUND: &str = "groesse x [1] 0.1..10\ngroesse y [1] 0.1..10\ngroesse s [1]\n\
+    const GRUND: &str = "quantity x [1] 0.1..10\nquantity y [1] 0.1..10\nquantity s [1]\n\
                          block Summe: s = x + y\n";
     let xy = [("x", 2.0), ("y", 2.0)];
     assert_eq!(
@@ -830,27 +830,27 @@ fn abnahme_11_je_fehler_ein_test() {
         fehler(GRUND, &["s"], "x", &["y"], &xy),
         BestesFehler::ZielNichtGesucht { name } if name == "x"
     ));
-    let mit_t = format!("{GRUND}groesse t [1]\nblock T: t = 2*s\n");
+    let mit_t = format!("{GRUND}quantity t [1]\nblock T: t = 2*s\n");
     assert!(matches!(
         fehler(&mit_t, &["s", "t"], "t", &["s"], &xy),
         BestesFehler::FreieNichtBekannt { name } if name == "s"
     ));
-    let ohne_bereich = GRUND.replace("groesse y [1] 0.1..10", "groesse y [1]");
+    let ohne_bereich = GRUND.replace("quantity y [1] 0.1..10", "quantity y [1]");
     assert!(matches!(
         fehler(&ohne_bereich, &["s"], "s", &["x", "y"], &xy),
         BestesFehler::FreieOhneBereich { name } if name == "y"
     ));
-    let ganz = GRUND.replace("groesse y [1] 0.1..10", "groesse y [1] 1..10 ganz");
+    let ganz = GRUND.replace("quantity y [1] 0.1..10", "quantity y [1] 1..10 integer");
     assert!(matches!(
         fehler(&ganz, &["s"], "s", &["y"], &xy),
         BestesFehler::FreieDiskret { name } if name == "y"
     ));
-    let getrennt = format!("{GRUND}groesse z [1] 0.1..10\ngroesse t [1]\nblock T: t = 2*z\n");
+    let getrennt = format!("{GRUND}quantity z [1] 0.1..10\nquantity t [1]\nblock T: t = 2*z\n");
     assert!(matches!(
         fehler(&getrennt, &["s", "t"], "t", &["x"], &[("x", 2.0), ("y", 2.0), ("z", 1.0)]),
         BestesFehler::ZielOhneFreie { name } if name == "t"
     ));
-    let schwach = "groesse x [1] 0.1..10\ngroesse s [1]\nblock W: waage s | x\n";
+    let schwach = "quantity x [1] 0.1..10\nquantity s [1]\nblock W: balance s | x\n";
     assert!(matches!(
         fehler(schwach, &["s"], "s", &["x"], &[("x", 2.0)]),
         BestesFehler::UnterStaerke { bloecke } if bloecke.len() == 1
@@ -869,14 +869,14 @@ fn abnahme_11_je_fehler_ein_test() {
 #[test]
 fn abnahme_12_lange_kette() {
     const GLIEDER: usize = 100_000;
-    let mut text = String::from("groesse x0 [1] 0.1..10\n");
+    let mut text = String::from("quantity x0 [1] 0.1..10\n");
     for i in 1..=GLIEDER {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\nblock K{i}: x{i} = x{p}^1.000001").unwrap();
+        writeln!(text, "quantity x{i} [1]\nblock K{i}: x{i} = x{p}^1.000001").unwrap();
     }
     writeln!(
         text,
-        "groesse s [1]\nblock Ziel: s = x{GLIEDER} + 1/x{GLIEDER}\nblock P: 1.5 <= x{GLIEDER}"
+        "quantity s [1]\nblock Ziel: s = x{GLIEDER} + 1/x{GLIEDER}\nblock P: 1.5 <= x{GLIEDER}"
     )
     .unwrap();
     let modell = lies_modell(&text).unwrap();

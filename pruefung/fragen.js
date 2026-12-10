@@ -30,7 +30,7 @@ async function warte(bed, was, ms = 8000) {
     if (await bed()) return;
     await new Promise(r => setTimeout(r, 100));
   }
-  pruefe(false, `${was}\n--- Fragen im Text ---\n${lies().split('\n').filter(z => /^(frage|    |ende)/.test(z)).join('\n')}`);
+  pruefe(false, `${was}\n--- Fragen im Text ---\n${lies().split('\n').filter(z => /^(question|    |end)/.test(z)).join('\n')}`);
 }
 const kopf = async p => {
   await p.locator('.kopf-zahl[data-wert]').first().waitFor({ timeout: 15000 });
@@ -78,7 +78,7 @@ const kopf = async p => {
   await p.locator('[data-frage-name]').fill('Schwer');
   await p.locator('[data-frage-beschreibung]').fill('Dehnung bei 60 kN');
   await p.locator('[data-gespeichert-knopf=anlegen]').click();
-  await warte(() => /^frage Schwer "Dehnung bei 60 kN"$/m.test(lies()), 'Abschnitt frage Schwer fehlt');
+  await warte(() => /^question Schwer "Dehnung bei 60 kN"$/m.test(lies()), 'Abschnitt frage Schwer fehlt');
   await p.locator('[data-gespeichert=Schwer]').waitFor({ timeout: 8000 });
   pruefe(/gespeichert=Schwer/.test(p.url()), `Adresse ${p.url()}`);
 
@@ -117,26 +117,26 @@ const kopf = async p => {
   await schwer.locator('[data-frage-knopf=umbenennen]').click();
   await p.locator('[data-frage-umbenennen]').fill('Schwerlast');
   await p.locator('[data-frage-umbenennen]').press('Enter');
-  await warte(() => /^frage Schwerlast /m.test(lies()), 'nicht umbenannt');
+  await warte(() => /^question Schwerlast /m.test(lies()), 'nicht umbenannt');
   const neu = p.locator('li.baum-frage[data-frage=Schwerlast]');
   await neu.waitFor({ timeout: 8000 });
   await neu.hover();
   await neu.locator('[data-frage-knopf=entfernen]').click();
-  await warte(() => !/^frage Schwerlast/m.test(lies()), 'nicht entfernt');
+  await warte(() => !/^question Schwerlast/m.test(lies()), 'nicht entfernt');
 
   schritt = 'C9 Nicht stellbare Frage: Marke, was fehlt, Vorschlag behebt es';
-  fs.writeFileSync(DATEI, lies().replace(/(frage Betrieb[^\n]*\n    bekannt )L = 0.2/, '$1Lx = 0.2'));
+  fs.writeFileSync(DATEI, lies().replace(/(question Betrieb[^\n]*\n    known )L = 0.2/, '$1Lx = 0.2'));
   await p.goto(`${basis}/datei/messgeraet_nachweise.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
   await p.locator('li.baum-frage.nicht-stellbar[data-frage=Betrieb]').waitFor({ timeout: 10000 });
   await p.locator('li.baum-frage[data-frage=Betrieb] a').click();
   await p.locator('[data-frage-hindernisse]').waitFor({ timeout: 10000 });
   await bild(p, 'hindernis');
   await p.locator('[data-frage-korrektur=L]').click();
-  await warte(() => /frage Betrieb[^\n]*\n    bekannt L = 0.2/.test(lies())[m], 'Vorschlag nicht angewandt');
+  await warte(() => /question Betrieb[^\n]*\n    known L = 0.2/.test(lies())[m], 'Vorschlag nicht angewandt');
   await p.locator('[data-frage-hindernisse]').waitFor({ state: 'detached', timeout: 10000 });
 
   schritt = 'C10 Unbekannter Name ohne Vorschlag: aus der Frage nehmen, speichern';
-  fs.writeFileSync(DATEI, lies().replace(/(frage Betrieb[^\n]*\n    bekannt )/, '$1druck = 3, '));
+  fs.writeFileSync(DATEI, lies().replace(/(question Betrieb[^\n]*\n    known )/, '$1druck = 3, '));
   await p.goto(`${basis}/datei/messgeraet_nachweise.wn?vorwahl=bauen`, { waitUntil: 'networkidle' });
   await p.locator('li.baum-frage.nicht-stellbar[data-frage=Betrieb] a').click();
   await p.locator('[data-frage-heraus=druck]').click();

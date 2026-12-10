@@ -85,7 +85,7 @@ async function nachricht(p, klasse = '') {
   await p.goto(`${basis}/datei/leer.wn?vorwahl=bauen`);
   await p.locator('[data-knopf=erste-groesse]').click();
   await neueGroesse(p, 'Kraft', 'F', 'N');
-  await warteDatei(/groesse F\s+\[N\]\s+"Kraft"[\s\S]*bild[\s\S]*groesse F:/);
+  await warteDatei(/quantity F\s+\[N\]\s+"Kraft"[\s\S]*layout[\s\S]*quantity F:/);
   await knoten(p, 'groesse:F');
 
   schritt = 'S2-2 Doppelklick legt eine zweite Größe an';
@@ -94,16 +94,16 @@ async function nachricht(p, klasse = '') {
   const f = await mitte(await knoten(p, 'groesse:F'));
   await p.mouse.dblclick(f.x + 260, f.y + 10);
   await neueGroesse(p, 'Fläche', 'A', 'mm^2');
-  await warteDatei(/groesse A\s+\[mm\^2\]\s+"Fläche"/);
+  await warteDatei(/quantity A\s+\[mm\^2\]\s+"Fläche"/);
   await knoten(p, 'groesse:A');
-  pruefe(/groesse A:/.test(lies()), 'Lage der neuen Größe fehlt');
+  pruefe(/quantity A:/.test(lies()), 'Lage der neuen Größe fehlt');
 
   schritt = 'S2-3 Taste N legt eine dritte Größe an';
   await ruhig(p);
   await p.mouse.click(feld.x + 30, feld.y + feld.height - 60);
   await p.keyboard.press('n');
   await neueGroesse(p, 'Spannung', 'sig', 'MPa');
-  await warteDatei(/groesse sig\s+\[MPa\]/);
+  await warteDatei(/quantity sig\s+\[MPa\]/);
   await knoten(p, 'groesse:sig');
 
   schritt = 'S2-4 Linie von F nach A zieht einen Block';
@@ -146,10 +146,10 @@ async function nachricht(p, klasse = '') {
   await (await knoten(p, 'groesse:A')).click();
   await p.locator('[data-bearbeiten=groesse] [data-feld=einheit]').fill('m^2');
   await p.locator('[data-bearbeiten=groesse] [data-feld=einheit]').press('Tab');
-  await warteDatei(/groesse A\s+\[m\^2\]/);
+  await warteDatei(/quantity A\s+\[m\^2\]/);
   await ruhig(p);
   await p.locator('[data-bearbeiten=groesse] [data-feld=art]').selectOption('waehlbar');
-  await warteDatei(/groesse A\s+\[m\^2\]\s+waehlbar/);
+  await warteDatei(/quantity A\s+\[m\^2\]\s+design/);
 
   schritt = 'S2-9 Ziehen schreibt die Lage, Strg+Z und Strg+Umschalt+Z';
   await ruhig(p);
@@ -198,7 +198,7 @@ async function nachricht(p, klasse = '') {
   await p.waitForFunction(() => true);
   const ende2 = Date.now() + 8000;
   while (/\bbild\b/.test(lies()) && Date.now() < ende2) await new Promise(r => setTimeout(r, 100));
-  pruefe(!/^\s*bild\s*$/m.test(lies()), 'Abschnitt bild noch da');
+  pruefe(!/^\s*layout\s*$/m.test(lies()), 'Abschnitt bild noch da');
   await knoten(p, 'groesse:F');
   await bild(p, 'ende');
 

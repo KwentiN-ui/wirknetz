@@ -18,7 +18,7 @@
 //!
 //! **Achse.** Über eine positive Größe läuft der Verlauf in Faktoren um den Ort, gerechnet
 //! in `t = ln f`. Über eine Größe mit Vorzeichen läuft er linear in Werten von `von` bis
-//! `bis`, gerechnet in `t = (x - x0) / b` mit der Breite `b` ihres Bereichs. Stellen auf der
+//! `upto`, gerechnet in `t = (x - x0) / b` mit der Breite `b` ihres Bereichs. Stellen auf der
 //! Achse (Punkte, Enden, Grenzen) sind eine [`Stelle`]: Faktor oder Wert.
 //! Gesuchte Größen mit Vorzeichen werden in der Vorhersageprüfung auf ihre Bereichsbreite
 //! bezogen, positive weiter in `ln z`.
@@ -94,7 +94,7 @@ pub enum Spanne {
         /// Oberer Faktor.
         oben: f64,
     },
-    /// Werte im Bereich, die den Ort umschließen (`von <= x0 <= bis`), nur für Größen mit
+    /// Werte im Bereich, die den Ort umschließen (`von <= x0 <= upto`), nur für Größen mit
     /// Vorzeichen.
     Werte {
         /// Unterer Wert.
@@ -114,7 +114,7 @@ pub struct Verlaufsfrage {
 }
 
 impl Verlaufsfrage {
-    /// Verlauf über `ueber` mit den Vorgaben: [`Spanne::Vorgabe`], 41 Punkte.
+    /// Verlauf über `over` mit den Vorgaben: [`Spanne::Vorgabe`], 41 Punkte.
     #[must_use]
     pub fn neu(ueber: GroesseId) -> Self {
         Self {
@@ -132,7 +132,7 @@ impl Verlaufsfrage {
         self
     }
 
-    /// Dieselbe Frage von Wert `von` bis Wert `bis`, für eine Größe mit Vorzeichen.
+    /// Dieselbe Frage von Wert `von` bis Wert `upto`, für eine Größe mit Vorzeichen.
     #[must_use]
     pub fn mit_werten(mut self, von: f64, bis: f64) -> Self {
         self.spanne = Spanne::Werte { von, bis };
@@ -913,7 +913,7 @@ impl Rechner<'_, '_> {
         })
     }
 
-    /// Geht von `von` zum Faktor `ziel` auf demselben Ast. Passt ein Schritt nicht zum Ast
+    /// Geht von `von` zum Faktor `goal` auf demselben Ast. Passt ein Schritt nicht zum Ast
     /// (siehe [`Stand::passt`]), braucht er einen Anlauf oder scheitert er, wird er
     /// halbiert und vom letzten passenden Zwischenpunkt aus weitergegangen, bis
     /// [`KLEINSTER_SCHRITT`] unterschritten ist. Zwischenpunkte dienen nur der Prüfung.

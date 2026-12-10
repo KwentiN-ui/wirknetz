@@ -76,20 +76,17 @@ const tabTasten = [
   { key: "Tab", run: tabEinfuegen, shift: indentLess },
 ];
 
-// Schlüsselwörter: die Liste kommt vom Kern (`/api/editor_schluessel`, beide
-// Schreibweisen); bis sie da ist, gilt diese Grundliste. Zeilenanfänge sind nur als
+// Schlüsselwörter: die Liste kommt vom Kern (`/api/editor_schluessel`); bis sie da ist, gilt diese Grundliste. Zeilenanfänge sind nur als
 // erstes Wort einer Zeile Schlüsselwort, sonst dürfen sie Namen sein.
 let zeilenanfang = new Set([
-  "groesse", "größe", "anschluss", "auswahl", "katalog", "block", "faelle", "fälle",
-  "stufen", "kennlinie", "teil", "punkt", "daten", "unschaerfe", "unschärfe", "zeile",
-  "nutze", "baustein", "frage", "bild", "symbol", "ende", "wenn", "je", "bis", "sonst",
-  "bekannt", "bereich", "gesucht", "nachweise", "start", "wahl", "ziel", "optimiere",
-  "lastfall",
+  "quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve", "part",
+  "point", "data", "uncertainty", "row", "use", "component", "question", "layout",
+  "symbol", "end", "if", "per", "upto", "else", "known", "range", "find", "checks",
+  "start", "pick", "goal", "optimize", "loadcase",
 ]);
 let ueberall = new Set([
-  "ueber", "über", "je", "ist", "und", "oder", "aus", "ganz", "waehlbar", "wählbar",
-  "abzudecken", "unsicher", "abhaengig", "abhängig", "waage", "staerke", "stärke",
-  "wenn", "bis", "sonst", "kleinstes", "groesstes", "größtes",
+  "over", "per", "is", "and", "or", "from", "integer", "design", "demand", "uncertain",
+  "depends", "balance", "scaling", "if", "upto", "else", "min", "max",
 ]);
 const sprachFach = new Compartment();
 const offeneEditoren = new Set();
@@ -119,8 +116,8 @@ function holeSchluessel() {
   return schluesselGeholt;
 }
 
-// Der Zustand zählt, wie tief die Zeile in `baustein … ende` steht: Enter rückt danach
-// ein, eine Zeile `ende` rückt wieder aus.
+// Der Zustand zählt, wie tief die Zeile in `component … end` steht: Enter rückt danach
+// ein, eine Zeile `end` rückt wieder aus.
 const macheSprache = () => StreamLanguage.define({
   name: "wirknetz",
   startState: () => ({ tiefe: 0, erstes: true }),
@@ -144,8 +141,8 @@ const macheSprache = () => StreamLanguage.define({
     if (stream.match(/^-?\d+(\.\d*)?([eE][-+]?\d+)?/)) return "number";
     if (stream.match(/^[\p{L}_][\p{L}\p{N}_]*/u)) {
       const wort = stream.current();
-      if (erstes && wort === "baustein") state.tiefe += 1;
-      if (erstes && wort === "ende") state.tiefe = Math.max(0, state.tiefe - 1);
+      if (erstes && wort === "component") state.tiefe += 1;
+      if (erstes && wort === "end") state.tiefe = Math.max(0, state.tiefe - 1);
       const schluessel = ueberall.has(wort) || (erstes && zeilenanfang.has(wort));
       return schluessel ? "keyword" : "variableName";
     }
@@ -153,10 +150,10 @@ const macheSprache = () => StreamLanguage.define({
     return null;
   },
   indent(state, textAfter, cx) {
-    const tiefe = /^\s*ende\b/.test(textAfter) ? state.tiefe - 1 : state.tiefe;
+    const tiefe = /^\s*end\b/.test(textAfter) ? state.tiefe - 1 : state.tiefe;
     return Math.max(0, tiefe) * cx.unit;
   },
-  languageData: { commentTokens: { line: "#" }, indentOnInput: /^\s*ende$/ },
+  languageData: { commentTokens: { line: "#" }, indentOnInput: /^\s*end$/ },
 });
 
 // Zeichen (wie der Kern zählt) in UTF-16-Einheiten (wie CodeMirror zählt) und zurück.
@@ -330,7 +327,7 @@ function erzeuge(gast) {
           // Nach „Größe … anlegen“ gleich die Einheit überschreiben können.
           const ab = k.text.lastIndexOf("\n", Math.max(c.from - 1, 0)) + 1;
           const ende = c.from + c.insert.length;
-          const neueZeile = /^[ \t]*(groesse|anschluss) \S+ \[(1)\]/gm;
+          const neueZeile = /^[ \t]*(quantity|port) \S+ \[(1)\]/gm;
           neueZeile.lastIndex = ab;
           const m = neueZeile.exec(k.text);
           const einheit = m && m.index <= ende ? m.index + m[0].length - 2 : -1;
@@ -346,7 +343,7 @@ function erzeuge(gast) {
     // Hinweis (kein Fehler): Größe ohne Beschreibung – Beschreibung vor Formelzeichen.
     for (let n = 1; n <= doc.lines; n++) {
       const z = doc.line(n);
-      const m = /^([ \t]*(?:groesse|anschluss)[ \t]+)([^\s\[]+)/.exec(z.text);
+      const m = /^([ \t]*(?:quantity|port)[ \t]+)([^\s\[]+)/.exec(z.text);
       if (!m) continue;
       const ohneKommentar = z.text.replace(/#.*$/, "");
       if (/"[^"]*\S[^"]*"/.test(ohneKommentar)) continue;

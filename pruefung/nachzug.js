@@ -119,7 +119,7 @@ async function ruhig(p) {
   await p.locator('[data-griff="2"]').waitFor({ timeout: 8000 });
   pruefe((await p.locator('[data-griff]').count()) === 4, 'vier Griffe am Rechteck erwartet');
   await ziehe(p, fp(80, 40), fp(60, 70));
-  await warteDatei(/rechteck\s+-80, -40, 60, 70/);
+  await warteDatei(/rect\s+-80, -40, 60, 70/);
   await ruhig(p);
 
   schritt = 'N4 Vieleck Klick für Klick, Doppelklick beendet';
@@ -128,7 +128,7 @@ async function ruhig(p) {
   await p.mouse.click(fp(50, -60).x, fp(50, -60).y);
   await p.locator('[data-zug]').waitFor({ state: 'attached', timeout: 8000 });
   await p.mouse.dblclick(fp(0, -90).x, fp(0, -90).y);
-  await warteDatei(/vieleck\s+-50, -60, 50, -60, 0, -90/);
+  await warteDatei(/polygon\s+-50, -60, 50, -60, 0, -90/);
   await ruhig(p);
 
   schritt = 'N5 Linie mit drei Punkten, Eingabe beendet; Punkt ziehen';
@@ -138,12 +138,12 @@ async function ruhig(p) {
   await p.mouse.click(fp(90, 80).x, fp(90, 80).y);
   await p.locator('[data-symbol-werkstatt]').focus();
   await p.keyboard.press('Enter');
-  await warteDatei(/linie\s+-90, 80, 0, 90, 90, 80/);
+  await warteDatei(/line\s+-90, 80, 0, 90, 90, 80/);
   await ruhig(p);
   await p.locator('[data-symbol-werkzeug=waehlen]').click();
   await p.locator('[data-griff="1"]').waitFor({ timeout: 8000 });
   await ziehe(p, fp(0, 90), fp(0, 100));
-  await warteDatei(/linie\s+-90, 80, 0, 100, 90, 80/);
+  await warteDatei(/line\s+-90, 80, 0, 100, 90, 80/);
   await ruhig(p);
   await bild(p, 'werkstatt');
 
@@ -156,11 +156,11 @@ async function ruhig(p) {
   await p.locator('[data-vorschau] [data-vorschau-text]').waitFor({ timeout: 8000 });
   const vtext = await p.locator('[data-vorschau-text]').textContent();
   pruefe(/Baustein Grenzlast mit 2 Elementen/.test(vtext), `Vorschau sagt: ${vtext}`);
-  pruefe(/1 Zeile außerhalb führt jetzt über grenzlast: Zeile \d+ \(punkt Entwurf\): G\./.test(vtext), `Stellen in der Vorschau: ${vtext}`);
+  pruefe(/1 Zeile außerhalb führt jetzt über grenzlast: Zeile \d+ \(point Entwurf\): G\./.test(vtext), `Stellen in der Vorschau: ${vtext}`);
   const feldWert = await p.locator('[data-feld=baustein-name]').inputValue();
   pruefe(feldWert === 'Grenzlast', `Namensfeld zeigt "${feldWert}"`);
   await p.locator('[data-knopf=vorschau-ja]').click();
-  await warteDatei(/baustein Grenzlast[\s\S]*teil grenzlast: Grenzlast/);
+  await warteDatei(/component Grenzlast[\s\S]*part grenzlast: Grenzlast/);
   await ruhig(p);
   pruefe((await (await knoten(p, 'teil:grenzlast')).locator('[data-teil-nachweise]').count()) === 1, 'Marke am neuen Teil fehlt');
 
@@ -169,14 +169,14 @@ async function ruhig(p) {
   await p.locator('[data-knopf=aufloesen]').click();
   await p.locator('[data-vorschau] [data-vorschau-text]').waitFor({ timeout: 8000 });
   await p.locator('[data-knopf=vorschau-ja]').click();
-  await warteDatei(/^(?![\s\S]*teil grenzlast)/);
+  await warteDatei(/^(?![\s\S]*part grenzlast)/);
   await p.locator('.ebene-nachricht [data-vorschlag="Baustein Grenzlast entfernen"]').click();
-  await warteDatei(/^(?![\s\S]*baustein Grenzlast)/);
+  await warteDatei(/^(?![\s\S]*component Grenzlast)/);
   await ruhig(p);
   pruefe(/block Nachweis Grenzlast/.test(lies()), 'Der Block ist mit verschwunden');
   await bild(p, 'aufgeloest');
   // Der Text weicht nur in Leerraum und Lage ab.
-  const kern = t => t.replace(/\n\s*bild[\s\S]*?\n\s*ende/g, '').replace(/\s+/g, ' ').trim();
+  const kern = t => t.replace(/\n\s*layout[\s\S]*?\n\s*end/g, '').replace(/\s+/g, ' ').trim();
   pruefe(kern(lies()).includes('block Nachweis Grenzlast: F <= G'), 'Block nicht wie vorher');
   void vorher;
 

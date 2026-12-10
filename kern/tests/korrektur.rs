@@ -125,11 +125,11 @@ fn unbekannter_name_in_der_formel() {
             baustein: Some("Stufe".to_owned())
         }
     );
-    assert_eq!(zeile, "    groesse sigHzull [1] \"\"");
+    assert_eq!(zeile, "    quantity sigHzull [1] \"\"");
     let (_, neu) = liste.last().unwrap();
     let nach = neu
         .lines()
-        .position(|z| z.contains("groesse sigH2"))
+        .position(|z| z.contains("quantity sigH2"))
         .unwrap();
     assert_eq!(neu.lines().nth(nach + 1), Some(zeile));
 
@@ -152,7 +152,7 @@ fn unbekannter_name_in_der_formel() {
             baustein: None
         }
     );
-    assert_eq!(zeile, "groesse eta_X [1] \"\"");
+    assert_eq!(zeile, "quantity eta_X [1] \"\"");
 
     // Nichts Ähnliches: nur Anlegen.
     let text = format!("{KRAN}\nblock X: A = voellig_neu\n");
@@ -192,9 +192,9 @@ fn unbekannter_name_im_pfad_und_in_listen() {
 
     // Waage, Katalogspalte und Punkt.
     for zeile in [
-        "block X: waage eta_X | h",
-        "katalog Profil: eta_X\n  P1: 1",
-        "punkt P: eta_X = 1",
+        "block X: balance eta_X | h",
+        "catalog Profil: eta_X\n  P1: 1",
+        "point P: eta_X = 1",
     ] {
         let text = format!("{KRAN}\n{zeile}\n");
         let liste = korrekturen(&text, &Dateien::new());
@@ -207,8 +207,8 @@ fn unbekannter_name_im_pfad_und_in_listen() {
     }
     // Die Zeile eines Katalogs im Punkt und hinter `ist`.
     for zeile in [
-        "punkt P: Werkstoff = S253",
-        "faelle Zuschlag:\n  wenn Werkstoff ist S253: K = 1\n  sonst: K = 2",
+        "point P: Werkstoff = S253",
+        "cases Zuschlag:\n  if Werkstoff is S253: K = 1\n  else: K = 2",
     ] {
         let text = format!("{KRAN}\n{zeile}\n");
         let liste = korrekturen(&text, &Dateien::new());
@@ -223,11 +223,11 @@ fn unbekannter_name_im_pfad_und_in_listen() {
 
 #[test]
 fn zeilenanfang_dezimalkomma_und_ende() {
-    let text = kette("groesse n2 ", "grosse n2 ");
+    let text = kette("quantity n2 ", "quantty n2 ");
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(
         ersetzungen(&liste),
-        [(Ersetzungsart::Zeilenanfang, "groesse")]
+        [(Ersetzungsart::Zeilenanfang, "quantity")]
     );
     let liste = korrekturen(&format!("{KRAN}\nbolck X: A = h\n"), &Dateien::new());
     assert_eq!(
@@ -239,10 +239,10 @@ fn zeilenanfang_dezimalkomma_und_ende() {
     for (zeile, erwartet) in [
         ("block X: A = 2,5*h^2", "block X: A = 2.5*h^2"),
         (
-            "groesse neu [m] 0,5..2 \"Neu\"",
-            "groesse neu [m] 0.5..2 \"Neu\"",
+            "quantity neu [m] 0,5..2 \"Neu\"",
+            "quantity neu [m] 0.5..2 \"Neu\"",
         ),
-        ("punkt P: Q = 2,5[kg]", "punkt P: Q = 2.5[kg]"),
+        ("point P: Q = 2,5[kg]", "point P: Q = 2.5[kg]"),
     ] {
         let text = format!("{KRAN}\n{zeile}\n");
         let liste = korrekturen(&text, &Dateien::new());
@@ -260,42 +260,42 @@ fn zeilenanfang_dezimalkomma_und_ende() {
     assert!(korrekturen(&text, &Dateien::new()).is_empty());
 
     // Fehlendes `ende`: hinter die letzte eingerückte Zeile des Bausteins.
-    let text = KETTE.replacen("\nende\n", "\n", 1);
+    let text = KETTE.replacen("\nend\n", "\n", 1);
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(
         ersetzungen(&liste),
-        [(Ersetzungsart::EndeErgaenzen, "ende\n")]
+        [(Ersetzungsart::EndeErgaenzen, "end\n")]
     );
     assert_eq!(liste.first().unwrap().1, KETTE);
     // Am Ende der Datei, ohne Einrückung und ohne Zeilenende.
-    let text = "groesse a [m]\nbaustein B\ngroesse x [1]\nblock X: x = 1";
+    let text = "quantity a [m]\ncomponent B\nquantity x [1]\nblock X: x = 1";
     let liste = korrekturen(text, &Dateien::new());
-    assert_eq!(liste.first().unwrap().1, format!("{text}\nende"));
+    assert_eq!(liste.first().unwrap().1, format!("{text}\nend"));
     // Ohne Einrückung vor der ersten Zeile, die im Baustein nicht stehen darf.
-    let text = "groesse a [m]\nbaustein B\ngroesse x [1]\n\n# Punkt\npunkt P: a = 1[m]\n";
+    let text = "quantity a [m]\ncomponent B\nquantity x [1]\n\n# Punkt\npoint P: a = 1[m]\n";
     let liste = korrekturen(text, &Dateien::new());
     assert_eq!(
         liste.first().unwrap().1,
-        "groesse a [m]\nbaustein B\ngroesse x [1]\nende\n\n# Punkt\npunkt P: a = 1[m]\n"
+        "quantity a [m]\ncomponent B\nquantity x [1]\nend\n\n# Punkt\npoint P: a = 1[m]\n"
     );
 }
 
 #[test]
 fn baustein_uebergaben_und_datei() {
     // Unbekannter Baustein hinter `teil x:`.
-    let text = format!("{KETTE}\nteil s3: Stuffe (n = n2)\n");
+    let text = format!("{KETTE}\npart s3: Stuffe (n = n2)\n");
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(ersetzungen(&liste), [(AEHNLICH, "Stufe")]);
     assert!(anlegen(&liste).is_none());
 
     // Übergabe an eine Größe, die der Baustein nicht hat.
-    let text = format!("{KETTE}\nteil s3: Stufe (alfa = alpha)\n");
+    let text = format!("{KETTE}\npart s3: Stufe (alfa = alpha)\n");
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(ersetzungen(&liste), [(AEHNLICH, "alpha")]);
     assert!(anlegen(&liste).is_none(), "im Baustein wird nicht angelegt");
 
     // Übergabe von einer Größe, die es außen nicht gibt.
-    let text = format!("{KETTE}\nteil s3: Stufe (n = n3)\n");
+    let text = format!("{KETTE}\npart s3: Stufe (n = n3)\n");
     let liste = korrekturen(&text, &Dateien::new());
     assert_eq!(ersetzungen(&liste), [(AEHNLICH, "n2")]);
     let (ort, zeile) = anlegen(&liste).unwrap();
@@ -306,7 +306,7 @@ fn baustein_uebergaben_und_datei() {
             baustein: None
         }
     );
-    assert_eq!(zeile, "groesse n3 [1] \"\"");
+    assert_eq!(zeile, "quantity n3 [1] \"\"");
 
     // Unbekannte Datei hinter `nutze`; auch der Baustein der genutzten Datei ist gültig.
     let dateien = bibliothek();
@@ -317,7 +317,7 @@ fn baustein_uebergaben_und_datei() {
         [(Ersetzungsart::Datei, "bibliothek/stufe.wn")]
     );
     assert_eq!(liste.first().unwrap().1, KETTE_GETEILT);
-    let text = format!("{KETTE_GETEILT}\nteil s3: Stuffe (n = n2)\n");
+    let text = format!("{KETTE_GETEILT}\npart s3: Stuffe (n = n2)\n");
     let liste = korrekturen(&text, &dateien);
     assert_eq!(ersetzungen(&liste), [(AEHNLICH, "Stufe")]);
 }
@@ -325,7 +325,7 @@ fn baustein_uebergaben_und_datei() {
 #[test]
 fn nichts_zu_folgefehlern_und_fremden_dateien() {
     // Die Größe steht da, ist aber unlesbar: nicht noch einmal anlegen.
-    let text = "groesse a [m]\ngroesse b m\nblock X: a = b\n";
+    let text = "quantity a [m]\nquantity b m\nblock X: a = b\n";
     let alle = fehler(text, &Dateien::new());
     let folge = alle.get(1).unwrap();
     let v = Verzeichnis::neu("modell.wn", text, &Dateien::new());

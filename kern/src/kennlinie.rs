@@ -2,7 +2,7 @@
 //!
 //! In der Modelldatei:
 //! ```text
-//! kennlinie Feder: F ueber s
+//! curve Feder: F over s
 //!   0:    0
 //!   0.01: 120
 //!   0.02: 300

@@ -102,8 +102,8 @@ fn unveraenderte_kette_nennt_die_aussen_benutzten_groessen() {
 fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
     let text = kette_mit_anschluessen();
     // Nur das Wort am Zeilenanfang ändert sich, der Rest bleibt zeichengenau.
-    assert_eq!(text.replace("    anschluss ", "    groesse "), KETTE);
-    assert!(text.contains("    anschluss n        [1/s]  abzudecken  \"Drehzahl des Ritzels\"\n"));
+    assert_eq!(text.replace("    port ", "    quantity "), KETTE);
+    assert!(text.contains("    port n        [1/s]  demand  \"Drehzahl des Ritzels\"\n"));
     let gelesen = lies_modell_alles(&text);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(
@@ -134,7 +134,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
 
     // Ein Pfad von außen auf eine Größe, die kein Anschluss ist: ein Hinweis am Block,
     // kein Fehler, und die Größe steht bei den anderen.
-    let vorbei = format!("{text}groesse d [m]\nblock Durchmesser: d = s1.d1\n");
+    let vorbei = format!("{text}quantity d [m]\nblock Durchmesser: d = s1.d1\n");
     let mut gelesen = lies_modell_alles(&vorbei);
     gelesen.hinweise.retain(|h| !h.ursache.ist_bauhinweis());
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
@@ -177,7 +177,7 @@ fn anschluesse_per_befehl_aendern_die_antwort_nicht() {
 
 #[test]
 fn anschluss_ausserhalb_eines_bausteins() {
-    let text = "groesse a [1]\nanschluss b [1] \"Kraft\"\nblock B: a = 2*b\n";
+    let text = "quantity a [1]\nport b [1] \"Kraft\"\nblock B: a = 2*b\n";
     let gelesen = lies_modell_alles(text);
     assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
     let fehler = &gelesen.fehler[0];
@@ -191,7 +191,7 @@ fn anschluss_ausserhalb_eines_bausteins() {
             fehler.stelle.spalte,
             fehler.stelle.laenge
         ),
-        (2, 1, 9)
+        (2, 1, 4)
     );
     // Die Korrektur macht eine Größe daraus; danach liest die Datei ohne Fehler.
     let dateien = BTreeMap::new();
@@ -208,7 +208,7 @@ fn anschluss_ausserhalb_eines_bausteins() {
     };
     assert_eq!(*art, Ersetzungsart::Zeilenanfang);
     assert_eq!(*stelle, fehler.stelle);
-    let behoben = text.replace("anschluss b", &format!("{neu} b"));
+    let behoben = text.replace("port b", &format!("{neu} b"));
     let gelesen = lies_modell_alles(&behoben);
     assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
     assert!(gelesen.modell.unwrap().groesse_id("b").is_some());
@@ -226,10 +226,10 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
         netz.schreibe(Element::Groesse(netz.groesse_id(name).unwrap()))
             .unwrap()
     };
-    assert!(zeile("n").starts_with("anschluss n "), "{}", zeile("n"));
-    assert!(zeile("d1").starts_with("groesse d1 "), "{}", zeile("d1"));
+    assert!(zeile("n").starts_with("port n "), "{}", zeile("n"));
+    assert!(zeile("d1").starts_with("quantity d1 "), "{}", zeile("d1"));
     let wieder = format!(
-        "baustein B\n    {}\n    {}\nende\n",
+        "component B\n    {}\n    {}\nend\n",
         zeile("n"),
         zeile("d1")
     );
@@ -242,13 +242,13 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     // Formatieren zweimal ist gleich einmal und lässt die Anschlüsse stehen.
     let einmal = Quelltext::lies(&text).formatiert().text;
     assert_eq!(Quelltext::lies(&einmal).formatiert().text, einmal);
-    assert_eq!(einmal.matches("    anschluss ").count(), AN_S1.len());
+    assert_eq!(einmal.matches("    port ").count(), AN_S1.len());
     let formatiert = lies_modell_alles(&einmal).modell.unwrap();
     assert_eq!(am_teil(&formatiert, "s1"), am_teil(&modell, "s1"));
 
     // Umbenennen eines Anschlusses über Dateien, von der Nutzerseite aus (`s1.n`).
-    let stufe = STUFE.replace("groesse n ", "anschluss n ");
-    assert!(stufe.contains("anschluss n "));
+    let stufe = STUFE.replace("quantity n ", "port n ");
+    assert!(stufe.contains("port n "));
     let dateien: BTreeMap<String, String> = [
         ("modell.wn", MIT_NUTZE.to_owned()),
         ("bibliothek/stufe.wn", stufe),
@@ -279,7 +279,7 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     assert!(
         neu.get("bibliothek/stufe.wn")
             .unwrap()
-            .contains("anschluss drehzahl ")
+            .contains("port drehzahl ")
     );
     let haupt = neu.get("modell.wn").unwrap();
     assert!(haupt.contains("s1.drehzahl/s1.u"));
@@ -300,7 +300,7 @@ fn schreiben_formatieren_umbenennen_und_entwurf() {
     let entwurf = Entwurf::Groesse(Groesse::neu("P", "W").mit_anschluss(true));
     q.fuege_entwurf_ein(Some("Stufe"), &entwurf, None).unwrap();
     assert!(
-        q.schreibe().contains("    anschluss P      [W]\n"),
+        q.schreibe().contains("    port     P      [W]\n"),
         "{}",
         q.schreibe()
     );

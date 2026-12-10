@@ -5,37 +5,37 @@
 # E = 210e9 Pa, nu = 0.3, Sicherheit gamma = 1.5, Beulwert K0 = 23.9.
 # Radlast und Kopfträger hängen im Kreis voneinander ab (dort ein Fixpunkt, hier ein Netz).
 
-groesse Q      [kg]   abzudecken           "Nutzlast"
-groesse L      [m]    abzudecken           "Spannweite"
-groesse HK     [1]                         "Hubklassenbeiwert"
-groesse v_h    [m/s]  abzudecken           "Hubgeschwindigkeit"
-groesse R_zul  [N]                         "Zulässige Radlast"
-groesse sig_y  [Pa]                        "Streckgrenze"
-groesse h      [m]    waehlbar 0.3..3      "Trägerhöhe"
-groesse b      [m]    waehlbar 0.1..2      "Gurtbreite"
-groesse a      [m]    waehlbar             "Abstand der Beulsteifen"
-groesse t_w    [m]    waehlbar 0.001..0.1  "Stegdicke"
-groesse t_f    [m]    waehlbar 0.001..0.2  "Gurtdicke"
-groesse n_R    [1]    waehlbar             "Zahl der Räder je Seite (stetig gerechnet)"
+quantity Q      [kg]   demand             "Nutzlast"
+quantity L      [m]    demand             "Spannweite"
+quantity HK     [1]                       "Hubklassenbeiwert"
+quantity v_h    [m/s]  demand             "Hubgeschwindigkeit"
+quantity R_zul  [N]                       "Zulässige Radlast"
+quantity sig_y  [Pa]                      "Streckgrenze"
+quantity h      [m]    design 0.3..3      "Trägerhöhe"
+quantity b      [m]    design 0.1..2      "Gurtbreite"
+quantity a      [m]    design             "Abstand der Beulsteifen"
+quantity t_w    [m]    design 0.001..0.1  "Stegdicke"
+quantity t_f    [m]    design 0.001..0.2  "Gurtdicke"
+quantity n_R    [1]    design             "Zahl der Räder je Seite (stetig gerechnet)"
 
-groesse A         [m^2]  "Querschnittsfläche"
-groesse I_w       [m^4]  "Flächenmoment der Stege"
-groesse I_f       [m^4]  "Flächenmoment der Gurte"
-groesse I         [m^4]  "Flächenmoment"
-groesse W         [m^3]  "Widerstandsmoment"
-groesse m_T       [kg]   "Trägermasse"
-groesse q         [N/m]  "Eigengewicht je Länge"
-groesse phi       [1]    "Hublastbeiwert"
-groesse m_K       [kg]   "Katzmasse"
-groesse F         [N]    "Radkraft der Katze"
-groesse M         [N*m]  "Biegemoment in Feldmitte"
-groesse sig       [Pa]   "Biegespannung"
-groesse f         [m]    "Durchbiegung unter Last"
-groesse k         [1]    "Beulwert"
-groesse sig_krit  [Pa]   "Kritische Beulspannung des Stegs"
-groesse m_KT      [kg]   "Kopfträgermasse"
-groesse m_ges     [kg]   "Gesamtmasse"
-groesse R         [N]    "Radlast"
+quantity A         [m^2]  "Querschnittsfläche"
+quantity I_w       [m^4]  "Flächenmoment der Stege"
+quantity I_f       [m^4]  "Flächenmoment der Gurte"
+quantity I         [m^4]  "Flächenmoment"
+quantity W         [m^3]  "Widerstandsmoment"
+quantity m_T       [kg]   "Trägermasse"
+quantity q         [N/m]  "Eigengewicht je Länge"
+quantity phi       [1]    "Hublastbeiwert"
+quantity m_K       [kg]   "Katzmasse"
+quantity F         [N]    "Radkraft der Katze"
+quantity M         [N*m]  "Biegemoment in Feldmitte"
+quantity sig       [Pa]   "Biegespannung"
+quantity f         [m]    "Durchbiegung unter Last"
+quantity k         [1]    "Beulwert"
+quantity sig_krit  [Pa]   "Kritische Beulspannung des Stegs"
+quantity m_KT      [kg]   "Kopfträgermasse"
+quantity m_ges     [kg]   "Gesamtmasse"
+quantity R         [N]    "Radlast"
 
 block Flaeche:        A = 2*h*t_w + 2*b*t_f
 block Stege:          I_w = 2*t_w*h^3/12
@@ -64,19 +64,19 @@ block Nachweis Radlast:      R <= R_zul
 # Wie BASE im Skript, aber mit einem Entwurf, der alle Nachweise erfüllt (dort ist die
 # Durchbiegung nicht ausgelegt und verletzt): Höhe 1.2 m, Stege 7.5 mm, Gurte 8 mm, zwei Räder.
 # forward() gibt dafür m_ges = 5990.26 kg.
-punkt Beispielkran: Q = 10000[kg], L = 22[m], HK = 1, v_h = 0.13[m/s], R_zul = 80000[N], sig_y = 235e6[Pa], h = 1.2[m], b = 0.5[m], a = 2[m], t_w = 0.0075[m], t_f = 0.008[m], n_R = 2
+point Beispielkran: Q = 10000[kg], L = 22[m], HK = 1, v_h = 0.13[m/s], R_zul = 80000[N], sig_y = 235e6[Pa], h = 1.2[m], b = 0.5[m], a = 2[m], t_w = 0.0075[m], t_f = 0.008[m], n_R = 2
 
 # Frage über einen Bereich: Der Kran soll jede Nutzlast und jede Spannweite der Baureihe
 # abdecken. Die Antwort nennt je Nachweis die schlechteste Stelle; die Mindestradlast
 # (Reibschluss der Antriebsräder) hat sie am leichten, kurzen Kran, die anderen am schweren,
 # langen.
-frage Baureihe "Nachweise über Nutzlast und Spannweite der Baureihe"
-    bekannt   HK = 1, v_h = 0.13[m/s], R_zul = 80000[N], sig_y = 235e6[Pa], h = 1.2[m], b = 0.5[m], a = 2[m]
-    bekannt   t_w = 0.0075[m], t_f = 0.008[m], n_R = 2
-    bereich   Q = 5000..12500[kg], L = 15..25[m]
-    gesucht   sig, f, R, m_ges
-    nachweise Nachweis Spannung, Nachweis Durchbiegung, Nachweis Beulen, Nachweis Radlast
-    nachweise Mindestradlast
-    start     Beispielkran
-    block     Mindestradlast: R >= 20000
-ende
+question Baureihe "Nachweise über Nutzlast und Spannweite der Baureihe"
+    known  HK = 1, v_h = 0.13[m/s], R_zul = 80000[N], sig_y = 235e6[Pa], h = 1.2[m], b = 0.5[m], a = 2[m]
+    known  t_w = 0.0075[m], t_f = 0.008[m], n_R = 2
+    range  Q = 5000..12500[kg], L = 15..25[m]
+    find   sig, f, R, m_ges
+    checks Nachweis Spannung, Nachweis Durchbiegung, Nachweis Beulen, Nachweis Radlast
+    checks Mindestradlast
+    start  Beispielkran
+    block  Mindestradlast: R >= 20000
+end

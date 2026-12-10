@@ -140,7 +140,7 @@ const FOLGEN = [
     const q = new URL(p.url()).searchParams;
     if (q.get('ort') !== 's2') throw new Error('Ort fehlt: ' + p.url());
     await p.waitForTimeout(300);
-    const zeile = lies('getriebe_kette.wn').split('\n').findIndex(z => z.startsWith('baustein Stufe')) + 1;
+    const zeile = lies('getriebe_kette.wn').split('\n').findIndex(z => z.startsWith('component Stufe')) + 1;
     const sicht = await p.evaluate(() => {
       const v = document.querySelector('[data-wn-editor]').wnEditor;
       return v.state.doc.lineAt(v.state.selection.main.head).number;
@@ -202,7 +202,7 @@ const FOLGEN = [
     await warteSpeicher(p, /^gespeichert$/);
     const nachher = lies('getriebe_kette.wn');
     const zeilen = geaendert(vorher, nachher);
-    const punkt = vorher.split('\n').findIndex(z => z.startsWith('punkt AP2_Stufe1')) + 1;
+    const punkt = vorher.split('\n').findIndex(z => z.startsWith('point AP2_Stufe1')) + 1;
     if (!zeilen || zeilen.length !== 1 || zeilen[0] !== punkt) throw new Error('geänderte Zeilen: ' + zeilen);
     if (!nachher.includes('s1.T = 210.0593')) throw new Error('neuer Wert fehlt auf der Platte');
     const f = await p.context().newPage();
@@ -269,7 +269,7 @@ const FOLGEN = [
     await p.goto(`${basis}/datei/getriebe_kette.wn?ebene=Stufe&ansicht=code`, { waitUntil: 'networkidle' });
     await editorBereit(p);
     const vorher = lies('getriebe_kette.wn');
-    const zeile = vorher.split('\n').find(z => /^\s*groesse d1\s/.test(z));
+    const zeile = vorher.split('\n').find(z => /^\s*quantity d1\s/.test(z));
     await ersetze(p, zeile + '\n', '');
     await warteSpeicher(p, /^nicht gespeichert/);
     await p.waitForSelector('.meldungszeile');
@@ -300,7 +300,7 @@ const FOLGEN = [
     if (!fs.existsSync(datei('klein_neu.wn'))) throw new Error('Datei nicht angelegt');
     await p.evaluate(() => document.querySelector('[data-wn-editor]').wnEditor.focus());
     const antwort = p.waitForResponse(r => r.url().includes('text_setzen'));
-    await p.keyboard.type('groesse a [m] "Länge"\ngroesse b [m] "Doppelte Länge"\nblock Doppelt: b = 2*a\npunkt P: a = 3[m]\n');
+    await p.keyboard.type('quantity a [m] "Länge"\nquantity b [m] "Doppelte Länge"\nblock Doppelt: b = 2*a\npoint P: a = 3[m]\n');
     await antwort;
     await warteSpeicher(p, /^gespeichert$/);
     await p.waitForTimeout(300);
@@ -384,7 +384,7 @@ const FOLGEN = [
     if (await speicher(p) !== 'gespeichert') throw new Error('Zustand nach Änderung von außen: ' + await speicher(p));
   }],
   ['12 Datei mit \\r\\n und Tabulatoren: nach einer Änderung bleibt alles andere gleich', async p => {
-    const roh = '# Zeilenenden\r\ngroesse a\t[m]\t"Länge"\r\ngroesse b\t[m]\t"Breite"\r\nblock Fläche:\tb = 2*a\r\npunkt P:\ta = 3\r\n';
+    const roh = '# Zeilenenden\r\nquantity a\t[m]\t"Länge"\r\nquantity b\t[m]\t"Breite"\r\nblock Fläche:\tb = 2*a\r\npoint P:\ta = 3\r\n';
     fs.writeFileSync(datei('zeilenenden.wn'), roh);
     await p.waitForTimeout(1500);
     await p.goto(`${basis}/datei/zeilenenden.wn${CODE}`, { waitUntil: 'networkidle' });
@@ -481,9 +481,9 @@ const FOLGEN = [
       const v = document.querySelector('[data-wn-editor]').wnEditor;
       return v.state.doc.lineAt(v.state.selection.main.head).text.trim();
     });
-    if (!zeile.startsWith('groesse sigH1')) throw new Error('Code steht auf: ' + zeile);
+    if (!zeile.startsWith('quantity sigH1')) throw new Error('Code steht auf: ' + zeile);
     // Zurück: die Schreibmarke im Code wählt das Element im Bild.
-    await waehle(p, 'groesse d1');
+    await waehle(p, 'quantity d1');
     await p.click('button.reiter-knopf[data-ansicht="ebene"]');
     await p.waitForURL(/element=groesse(%3A|:)d1/);
     await p.reload({ waitUntil: 'networkidle' });
@@ -517,7 +517,7 @@ const FOLGEN = [
     await editorBereit(p);
     await p.evaluate(() => {
       const v = document.querySelector('[data-wn-editor]').wnEditor;
-      const i = v.state.doc.toString().indexOf('staerke m_K * Q^') + 'staerke m_K * '.length;
+      const i = v.state.doc.toString().indexOf('scaling m_K * Q^') + 'scaling m_K * '.length;
       v.dispatch({ scrollIntoView: true, selection: { anchor: i } });
     });
     await p.waitForTimeout(200);

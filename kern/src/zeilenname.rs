@@ -13,8 +13,8 @@
 //! Meldungen und die Namen, die Befehle entgegennehmen, sind immer ohne Anführungszeichen.
 //!
 //! Die einzige Stelle dieser Regel. Sie gilt überall, wo der Text eine Zeile nennt: in der
-//! Zeile unter `katalog`, in der Liste nach `auswahl`, als Wahl in `punkt` und in `wahl`
-//! einer Frage, nach `ist` in der Bedingung eines Falls und in der Zeile `je:` einer
+//! Zeile unter `catalog`, in der Liste nach `choice`, als Wahl in `point` und in `pick`
+//! einer Frage, nach `is` in der Bedingung eines Falls und in der Zeile `per:` einer
 //! Stufentabelle. Alle anderen Namen (Größen, Blöcke, Teile, Bausteine, Punkte, Fragen,
 //! Kataloge) stehen nie in Anführungszeichen.
 //!
@@ -44,11 +44,11 @@ pub fn ist_zeilenname(name: &str) -> bool {
 
 /// Wörter, die eine Bedingung gliedern und darum als Zeilenname in Anführungszeichen
 /// stehen.
-const BEDINGUNGSWOERTER: [&str; 3] = ["ist", "und", "oder"];
+const BEDINGUNGSWOERTER: [&str; 3] = ["is", "and", "or"];
 
 /// `true`, wenn der Name im Text in Anführungszeichen steht: Er ist kein Bezeichner, oder
-/// er ist ein Wort, mit dem eine Zeile eigener Art beginnt (`sonst`, `ende`, `block`) oder
-/// das eine Bedingung gliedert (`ist`, `und`, `oder`).
+/// er ist ein Wort, mit dem eine Zeile eigener Art beginnt (`else`, `end`, `block`) oder
+/// das eine Bedingung gliedert (`is`, `and`, `or`).
 #[must_use]
 pub fn braucht_anfuehrungszeichen(name: &str) -> bool {
     let name = name.trim();
@@ -247,7 +247,7 @@ pub(crate) fn woerter(text: &str) -> Vec<&str> {
 }
 
 /// Der Text einer Bedingung in einheitlicher Schreibweise: Wörter durch ein Leerzeichen
-/// getrennt, der Zeilenname nach `ist` mit Anführungszeichen genau dann, wenn er sie
+/// getrennt, der Zeilenname nach `is` mit Anführungszeichen genau dann, wenn er sie
 /// braucht. So heißt ein Fall gleich, ob im Text `"M12"` oder `M12` steht.
 pub(crate) fn bedingung_geschrieben(text: &str) -> String {
     let mut nach_ist = false;
@@ -258,7 +258,7 @@ pub(crate) fn bedingung_geschrieben(text: &str) -> String {
         } else {
             Cow::Borrowed(wort)
         });
-        nach_ist = wort == "ist";
+        nach_ist = wort == "is";
     }
     teile.join(" ")
 }
@@ -275,8 +275,8 @@ mod tests {
             ("8.8", "\"8.8\""),
             ("M10x1,5", "\"M10x1,5\""),
             ("IPE 200", "\"IPE 200\""),
-            ("sonst", "\"sonst\""),
-            ("ist", "\"ist\""),
+            ("else", "\"else\""),
+            ("is", "\"is\""),
         ] {
             assert_eq!(geschrieben(name), text);
             assert_eq!(lies(text).map(|g| g.name), Ok(name));
@@ -311,8 +311,8 @@ mod tests {
         assert_eq!(teile("\"a\",", ',').collect::<Vec<_>>(), ["\"a\"", ""]);
         assert_eq!(teile_einmal("\"a:b\": 1", ':'), Some(("\"a:b\"", " 1")));
         assert_eq!(
-            woerter("A ist \"IPE 200\" und b"),
-            ["A", "ist", "\"IPE 200\"", "und", "b"]
+            woerter("A is \"IPE 200\" and b"),
+            ["A", "is", "\"IPE 200\"", "and", "b"]
         );
     }
 }

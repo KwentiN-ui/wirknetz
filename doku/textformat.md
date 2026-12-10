@@ -5,9 +5,12 @@ einem Schlüsselwort. `#` leitet einen Kommentar bis zum Zeilenende ein, Leerzei
 erlaubt. Die Reihenfolge der Zeilen ist weitgehend frei: Eine Größe darf auch nach dem Block
 stehen, der sie benutzt.
 
-Schlüsselwörter mit Umlaut gehen in beiden Schreibweisen (`groesse` oder `größe`, `waehlbar`
-oder `wählbar`, `faelle` oder `fälle` …). Namen dürfen Umlaute und griechische Buchstaben
-enthalten (`σ_zul`, `µ`).
+Die Schlüsselwörter sind englisch (`quantity`, `block`, `component`, `question` …), damit das
+Format auch außerhalb des deutschen Sprachraums lesbar ist. Namen, Beschreibungen und
+Kommentare sind frei; Namen dürfen Umlaute und griechische Buchstaben enthalten (`σ_zul`,
+`µ`). Ältere Dateien mit deutschen Schlüsselwörtern (`groesse`, `baustein`, `frage` …) stellt
+`python3 werkzeuge/auf_englisch.py <Datei oder Ordner>` um; die Tabelle am Ende dieser Seite
+zeigt die Zuordnung.
 
 Die Oberfläche liest und schreibt genau dieses Format. Ändert sie etwas, ändert sie nur die
 betroffenen Zeilen. Kommentare, Reihenfolge und Ausrichtung des übrigen Texts bleiben stehen.
@@ -20,29 +23,29 @@ der Schreibmarke einfügen lässt.
 ## Größen
 
 ```text
-groesse <Name> [<Einheit>] <Art> <von>..<bis> <ganz | aus …> "<Beschreibung>"
+quantity <Name> [<Einheit>] <Art> <von>..<bis> <integer | from …> "<Beschreibung>"
 ```
 
 Nur Name und Einheit sind Pflicht. Die Einheit steht in eckigen Klammern, dimensionslos ist
 `[1]`. Alles Weitere ist wahlweise und steht in dieser Reihenfolge.
 
 ```text
-groesse F     [N]    abzudecken                "Last"
-groesse d     [m]    waehlbar 0.001..0.1       "Durchmesser"
-groesse z     [1]    waehlbar 12..80 ganz      "Zähnezahl"
-groesse m     [mm]   waehlbar aus 1, 1.5, 2, 3 "Modul (Normreihe)"
-groesse mu    [1]    unsicher 0.1..0.2         "Reibwert"
-groesse sig   [Pa]                             "Spannung"
+quantity F    [N]   demand                    "Last"
+quantity d    [m]   design 0.001..0.1         "Durchmesser"
+quantity z    [1]   design 12..80 integer     "Zähnezahl"
+quantity m    [mm]  design from 1, 1.5, 2, 3  "Modul (Normreihe)"
+quantity mu   [1]   uncertain 0.1..0.2        "Reibwert"
+quantity sig  [Pa]                            "Spannung"
 ```
 
 | Art | Bedeutung |
 | --- | --- |
-| `abzudecken` | Vorgabe, die der Entwurf erfüllen muss (Last, Bauraum). In Fragen meist bekannt. |
-| `waehlbar` | Darf der Entwurf verstellen. Der Bereich begrenzt Schieber und Suche. |
-| `unsicher` | Streut im angegebenen Bereich (Werkstoffkennwert, Reibwert). Die Antwort zeigt das Band. |
+| `demand` | Vorgabe, die der Entwurf erfüllen muss (Last, Bauraum). In Fragen meist bekannt. |
+| `design` | Darf der Entwurf verstellen. Der Bereich begrenzt Schieber und Suche. |
+| `uncertain` | Streut im angegebenen Bereich (Werkstoffkennwert, Reibwert). Die Antwort zeigt das Band. |
 | ohne Art | Folgt aus dem Modell. |
 
-`ganz` lässt nur ganze Zahlen zu, `aus` nur die Werte einer Liste.
+`integer` lässt nur ganze Zahlen zu, `from` nur die Werte einer Liste.
 
 ### Einheiten
 
@@ -52,17 +55,17 @@ Bekannt sind die SI-Einheiten mit Vorsatz (`mm`, `kN`, `MPa`, `GPa`), dazu `min`
 und meint die absolute Temperatur; Temperaturdifferenzen und zusammengesetzte Einheiten
 nehmen `K`.
 
-Ein Wert, den der Text einer Größe gibt (Punkt, `bekannt`, `lastfall`, `bereich`,
-`optimiere`), trägt seine Einheit in eckigen Klammern direkt hinter der Zahl:
+Ein Wert, den der Text einer Größe gibt (`point`, `known`, `loadcase`, `range`,
+`optimize`), trägt seine Einheit in eckigen Klammern direkt hinter der Zahl:
 `S = 20e3[N]`. Es darf jede Einheit derselben Dimension sein, umgerechnet wird von selbst:
 `S = 20[kN]` ist dasselbe. Eine Spanne trägt die Einheit einmal am Ende, sie gilt für beide
-Enden: `bereich Q = 1000..5000[kg/h]`. Nur Werte dimensionsloser Größen (`[1]`, `[%]`,
+Enden: `range Q = 1000..5000[kg/h]`. Nur Werte dimensionsloser Größen (`[1]`, `[%]`,
 `[°]`) dürfen ohne Einheit stehen; sie gelten dann in der Einheit der Größe. Fehlt eine
 Einheit, ist das ein Lesefehler; der Editor bietet an, die Einheit der Größe zu ergänzen,
 für eine Zeile oder die ganze Datei auf einmal.
 
 Werte in Tabellen (Katalog, Stufen, Fälle, Kennlinie, Messdaten) und der Bereich in der
-Zeile `groesse` stehen ohne Einheit in der Einheit der Größe, die dort im Kopf oder in
+Zeile `quantity` stehen ohne Einheit in der Einheit der Größe, die dort im Kopf oder in
 derselben Zeile steht. Gerechnet wird intern in SI. Ein Teil darf eine Größe in `[mm]` an
 eine in `[m]` binden; nur die Dimension muss gleich sein. In der Oberfläche darf man eine
 Einheit dazuschreiben: `3 mm` im Feld einer Größe in `[m]` wird zu `0,003`. Was die
@@ -80,7 +83,7 @@ mit drei Ausnahmen:
   `7850[kg/m^3]`, `210e9[Pa]`.
 
 Für Näherungs- und Zahlenwertgleichungen, deren Einheiten nicht aufgehen, hilft ein Beiwert
-mit passender Einheit oder eine dimensionslose Hilfsgröße: `groesse d_rel [1]` mit
+mit passender Einheit oder eine dimensionslose Hilfsgröße: `quantity d_rel [1]` mit
 `block Bezug: d_rel = d/1[mm]`.
 
 ## Blöcke
@@ -104,27 +107,27 @@ Solange es noch keine Formel gibt, sagen drei Formen, *dass* und *wie* Größen 
 Die Antwort zeigt dann Tendenzen statt Zahlen und nennt, was für Zahlen noch fehlt.
 
 ```text
-block Ahnung: abhaengig a, b, c          # nur: hängt zusammen
-block Moment: waage M | F, L             # links und rechts vom | gleichläufig, auf einer Seite gegenläufig
-block Masse:  staerke m * Q^0.75         # Potenzgesetz um den Bezugspunkt der Frage
+block Ahnung: depends a, b, c     # nur: hängt zusammen
+block Moment: balance M | F, L    # links und rechts vom | gleichläufig, auf einer Seite gegenläufig
+block Masse:  scaling m * Q^0.75  # Potenzgesetz um den Bezugspunkt der Frage
 ```
 
 ## Tabellen, Kennlinien und Fälle
 
 ```text
-stufen Faktor: f ueber q          # Treppe: der Wert gilt bis zur Grenze
-  bis 100: 3.2
-  bis 200: 1.7
-  sonst:   0.7
+steps Faktor: f over q      # Treppe: der Wert gilt bis zur Grenze
+  upto 100: 3.2
+  upto 200: 1.7
+  else:     0.7
 
-kennlinie Feder: F ueber s        # Stützstellen, dazwischen linear
+curve Feder: F over s       # Stützstellen, dazwischen linear
   0:    0
   0.01: 120
   0.02: 300
 
-faelle Anschlag:                  # je Bedingung eine eigene Gleichung
-  wenn x < 1: y = 0
-  sonst:      y = 10
+cases Anschlag:             # je Bedingung eine eigene Gleichung
+  if x < 1: y = 0
+  else:     y = 10
 ```
 
 ## Auswahlen und Kataloge
@@ -134,13 +137,13 @@ Eine **Auswahl** ist eine Größe ohne Zahl: Ihr Wert ist einer ihrer Zeilenname
 Werkstoffe.
 
 ```text
-auswahl Schmierung: Fett, Oel
+choice Schmierung: Fett, Oel
 
-katalog Werkstoff: sig_y, preis
+catalog Werkstoff: sig_y, preis
   S235: 235e6, 1.0
   S355: 355e6, 1.15
 
-katalog Gewinde: d, A_s
+catalog Gewinde: d, A_s
   "M10":    10, 58
   "M10x1,5": 10, 61.2
 ```
@@ -153,100 +156,100 @@ Anführungszeichen. Eine Frage kann eine Zeile fest wählen oder alle Zeilen dur
 Ein Punkt ist ein benannter Arbeitspunkt: Startwerte für das Rechnen und Bezug für Fragen.
 
 ```text
-punkt Beispiel: F = 1000[N], d = 10[mm], Werkstoff = S235
+point Beispiel: F = 1000[N], d = 10[mm], Werkstoff = S235
 ```
 
 ## Bausteine und Teile
 
 Ein **Baustein** ist ein wiederverwendbares Teilnetz mit eigenen Größen und Blöcken.
-`anschluss` statt `groesse` macht eine Größe zum Anschluss, an den das Modell außen etwas
+`port` statt `quantity` macht eine Größe zum Anschluss, an den das Modell außen etwas
 anschließt. Ein **Teil** setzt einen Baustein ein. In den Klammern steht, welche Größe innen
-welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil.name`.
+welcher Größe außen gleich ist. Die Größen eines Teils heißen danach `teil.name`, etwa `s1.T_ab`.
 
 ```text
-baustein Stufe
-    anschluss T_an [N*m] "Drehmoment am Ritzel"
-    anschluss T_ab [N*m] "Drehmoment am Rad"
-    groesse   u    [1]   waehlbar "Übersetzung"
+component Stufe
+    port     T_an  [N*m]          "Drehmoment am Ritzel"
+    port     T_ab  [N*m]          "Drehmoment am Rad"
+    quantity u     [1]    design  "Übersetzung"
     block Moment: T_ab = u*T_an
-ende
+end
 
-groesse T_motor [N*m] abzudecken "Motormoment"
-groesse T_rad   [N*m]            "Moment am Rad"
+quantity T_motor  [N*m]  demand  "Motormoment"
+quantity T_rad    [N*m]          "Moment am Rad"
 
-teil s1: Stufe (T_an = T_motor)
-teil s2: Stufe (T_an = s1.T_ab, T_ab = T_rad)
+part s1: Stufe (T_an = T_motor)
+part s2: Stufe (T_an = s1.T_ab, T_ab = T_rad)
 ```
 
-Bausteine aus anderen Dateien des Modellordners holt `nutze`:
+Bausteine aus anderen Dateien des Modellordners holt `use`:
 
 ```text
-nutze "bibliothek/stufe.wn"
+use "bibliothek/stufe.wn"
 ```
 
 ### Symbol eines Bausteins
 
-Wie ein Teil im Bild aussieht, beschreibt ein Abschnitt `symbol … ende` im Baustein. Die
+Wie ein Teil im Bild aussieht, beschreibt ein Abschnitt `symbol … end` im Baustein. Die
 Koordinaten sind ganze Zahlen von −100 bis 100, `y` zeigt nach unten. `{name}` setzt den
-Namen des Teils ein, `{x}` den Wert der Größe `x`.
+Namen des Teils ein, `{component}` den des Bausteins, `{x}` den Wert der Größe `x`.
 
 ```text
-baustein Rohr
-    anschluss Q  [m^3/s] "Durchfluss"
-    anschluss dp [Pa]    "Druckabfall"
+component Rohr
+    port Q   [m^3/s]  "Durchfluss"
+    port dp  [Pa]     "Druckabfall"
     symbol
-        rechteck -60, -10, 60, 10
-        text     0, -30, 14 "{name}"
-        anschluss Q:  -60, 0
-        anschluss dp:  60, 0
-    ende
-ende
+        rect -60, -10, 60, 10
+        text 0, -30, 14 "{name}"
+        port Q:  -60, 0
+        port dp: 60, 0
+    end
+end
 ```
 
-Formen sind `rechteck`, `ellipse`, `linie`, `vieleck` und `text`, die ersten drei
-geschlossenen wahlweise `gefuellt`.
+Formen sind `rect`, `ellipse`, `line`, `polygon` und `text`; `rect`, `ellipse` und
+`polygon` wahlweise `filled`.
 
 ## Lage im Bild
 
-Wo die Elemente einer Ebene im Bild stehen, steht im Abschnitt `bild`. Die Oberfläche
+Wo die Elemente einer Ebene im Bild stehen, steht im Abschnitt `layout`. Die Oberfläche
 schreibt ihn beim Verschieben selbst. Fehlt er, ordnet der Server das Bild selbst an. Das
 Modell rechnet mit und ohne Abschnitt gleich.
 
 ```text
-bild
-    groesse F:          40, 480
-    block Spannung:     200, 480
-    teil s1:            400, 300
-ende
+layout
+    quantity F:      40, 480
+    block Spannung:  200, 480
+    part s1:         400, 300
+end
 ```
 
 ## Gespeicherte Fragen
 
-Ein Modell bringt seine Fragen mit. Jede Zeile im Abschnitt `frage … ende` beginnt mit einem
+Ein Modell bringt seine Fragen mit. Jede Zeile im Abschnitt `question … end` beginnt mit einem
 Fragewort. Alle Wörter dürfen mehrfach stehen, die Reihenfolge ist frei.
 
 ```text
-frage Auslegung "Balken für gegebene Seilkraft auslegen"
-    bekannt   S = 50e3[N], L = 0.2[m], c = 0.01[m]
-    gesucht   b, h
-    nachweise Spannungsnachweis, Mindestbreite
-    start     Bezug
-    wahl      Werkstoff = S235
-ende
+question Auslegung "Balken für gegebene Seilkraft auslegen"
+    known  S = 50e3[N], L = 0.2[m], c = 0.01[m]
+    find   b, h
+    checks Spannungsnachweis, Mindestbreite
+    start  Bezug
+    pick   Werkstoff = S235
+end
 ```
 
 | Wort | Bedeutung |
 | --- | --- |
-| `bekannt` | Größen mit Wert, die feststehen |
-| `gesucht` | Größen, die die Antwort liefern soll |
-| `bereich` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `bereich Q = 1000..5000[kg/h]` |
-| `nachweise` | Ungleichungen, deren Auslastung die Antwort zeigt |
+| `known` | Größen mit Wert, die feststehen |
+| `find` | Größen, die die Antwort liefern soll |
+| `range` | bekannte Größe, die statt eines Werts eine Spanne durchläuft: `range Q = 1000..5000[kg/h]` |
+| `checks` | Ungleichungen, deren Auslastung die Antwort zeigt |
 | `start` | Punkt mit Startwerten |
-| `wahl` | feste Zeile einer Auswahl oder eines Katalogs |
-| `groesse`, `block`, `faelle`, `stufen`, `kennlinie` | Zusätze, die nur in dieser Frage gelten |
-| `ziel` | für die Suche nach dem Besten: `ziel m kleinstes` oder `ziel P groesstes` |
-| `optimiere` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimiere b 0.03..0.1[m], h` |
-| `lastfall` | weiterer Lastfall mit abweichenden Werten: `lastfall schwer: S = 80e3[N]` |
+| `pick` | feste Zeile einer Auswahl oder eines Katalogs |
+| `quantity`, `block`, `cases`, `steps`, `curve` | Zusätze, die nur in dieser Frage gelten |
+| `goal` | für die Suche nach dem Besten: `goal m min` oder `goal P max` |
+| `optimize` | Größen, die die Suche verändern darf, wahlweise mit Suchbereich: `optimize b 0.03..0.1[m], h` |
+| `loadcase` | weiterer Lastfall mit abweichenden Werten: `loadcase schwer: S = 80e3[N]` |
 
 Ein Fehler in einer Frage macht nie das Modell unlesbar. Nur die Frage fällt weg.
 
@@ -256,10 +259,10 @@ Für den Abgleich mit Messungen nimmt eine Datenreihe Spalten und Zeilen auf. Ei
 ihre eigene Unschärfe tragen.
 
 ```text
-daten Versuch: F, s
-unschaerfe Versuch: 5, -
-zeile Versuch: 100, 0.002
-zeile Versuch: 200, 0.0041±0.0002
+data Versuch: F, s
+uncertainty Versuch: 5, -
+row Versuch: 100, 0.002
+row Versuch: 200, 0.0041±0.0002
 ```
 
 ## Beispiele
@@ -271,3 +274,36 @@ liegen in [`pruefung/modelle/`](../pruefung/modelle).
 Die vollständige und verbindliche Beschreibung steht in den Kommentaren des Kerns, vor allem
 in `kern/src/lesen.rs` (Größen, Blöcke, Tabellen, Bausteine), `kern/src/frage.rs` (Fragen),
 `kern/src/bild.rs` (Lage) und `kern/src/symbol.rs` (Symbole).
+
+## Deutsche Schlüsselwörter (bis Dezember 2026)
+
+Bis Dezember 2026 waren die Schlüsselwörter deutsch. Sie werden nicht mehr gelesen;
+`werkzeuge/auf_englisch.py` stellt alte Dateien nach dieser Tabelle um und lässt Namen,
+Beschreibungen, Kommentare und Text in Anführungszeichen unverändert.
+
+| Deutsch | Englisch | Deutsch | Englisch |
+| --- | --- | --- | --- |
+| `groesse` | `quantity` | `frage` | `question` |
+| `anschluss` | `port` | `bekannt` | `known` |
+| `auswahl` | `choice` | `gesucht` | `find` |
+| `katalog` | `catalog` | `bereich` | `range` |
+| `faelle` | `cases` | `nachweise` | `checks` |
+| `wenn` / `sonst` | `if` / `else` | `wahl` | `pick` |
+| `stufen` | `steps` | `ziel` | `goal` |
+| `bis` / `je` | `upto` / `per` | `kleinstes` / `groesstes` | `min` / `max` |
+| `kennlinie` | `curve` | `optimiere` | `optimize` |
+| `ueber` | `over` | `lastfall` | `loadcase` |
+| `baustein` | `component` | `bild` | `layout` |
+| `teil` | `part` | `rechteck` | `rect` |
+| `nutze` | `use` | `linie` | `line` |
+| `ende` | `end` | `vieleck` | `polygon` |
+| `punkt` | `point` | `gefuellt` | `filled` |
+| `daten` | `data` | `{baustein}` | `{component}` |
+| `unschaerfe` | `uncertainty` | `abhaengig` | `depends` |
+| `zeile` | `row` | `waage` | `balance` |
+| `abzudecken` | `demand` | `staerke` | `scaling` |
+| `waehlbar` | `design` | `ist` / `und` / `oder` | `is` / `and` / `or` |
+| `unsicher` | `uncertain` | `ganz` | `integer` |
+| `aus` | `from` | | |
+
+`block`, `symbol`, `start`, `ellipse` und `text` bleiben, wie sie sind.

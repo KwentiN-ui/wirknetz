@@ -1,6 +1,6 @@
 //! Übergaben: welche Größen und Auswahlen ein Teil mit denen seiner Ebene gleichsetzt.
 //!
-//! Im Bild ist eine Übergabe `teil s1: Stufe (n = n1)` die Linie vom Anschluss `n` des
+//! Im Bild ist eine Übergabe `part s1: Stufe (n = n1)` die Linie vom Anschluss `n` des
 //! Teils `s1` zur Größe `n1` der Ebene; hängen zwei Teile an derselben Größe, ist diese
 //! Größe das Netz zwischen ihnen. [`Modell::uebergaben`] gibt beide Richtungen: je Teil
 //! seine Übergaben als Paare von Kennungen mit der Stelle im Text, und je Größe der Ebene
@@ -26,7 +26,7 @@ pub enum Uebergeben<E: Ebene> {
     Auswahl(AuswahlId<E>),
 }
 
-/// Eine Übergabe eines Teils: das Paar `innen = außen` seiner Zeile `teil`.
+/// Eine Übergabe eines Teils: das Paar `innen = außen` seiner Zeile `part`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Uebergabe<E: Ebene = Modellebene> {
     /// Die Größe oder Auswahl in der Beschreibung des Bausteins.
@@ -134,7 +134,7 @@ impl Modell {
         self.uebergaben_mit(&self.bausteine)
     }
 
-    /// Dasselbe für die Beschreibung des Bausteins `baustein`: die Übergaben seiner Teile
+    /// Dasselbe für die Beschreibung des Bausteins `component`: die Übergaben seiner Teile
     /// an seine Größen. `None` ohne diesen Baustein.
     #[must_use]
     pub fn uebergaben_im_baustein(

@@ -61,7 +61,7 @@ fn gang(
     ziel: &str,
 ) -> Result<RechengangAntwort, FrageFehler> {
     let bestand = Bestand::aus_quellen([(ModellName::neu("m"), Quelle::Text(quelle.into()))]);
-    let start = quelle.contains("punkt AP2_Stufe1").then_some("AP2_Stufe1");
+    let start = quelle.contains("point AP2_Stufe1").then_some("AP2_Stufe1");
     bestand.rechengang(&RechengangAnfrage {
         frage: frage("m", bekannt, gesucht, start),
         ziel: GroesseName::neu(ziel),
@@ -168,8 +168,8 @@ fn rueckwaerts_numerisch_und_nicht_geschlossen() {
 
 #[test]
 fn kleines_modell_geschlossen_eingesetzt() {
-    let quelle = "groesse m [kg]\ngroesse g [m/s^2]\ngroesse A [m^2]\ngroesse F [N]\n\
-                  groesse sig [Pa]\nblock Last: F = m*g\nblock Spannung: sig = F/A";
+    let quelle = "quantity m [kg]\nquantity g [m/s^2]\nquantity A [m^2]\nquantity F [N]\n\
+                  quantity sig [Pa]\nblock Last: F = m*g\nblock Spannung: sig = F/A";
     let g = gang(
         quelle,
         &[("m", "2"), ("g", "9.81"), ("A", "0.01")],
@@ -201,7 +201,7 @@ fn kleines_modell_geschlossen_eingesetzt() {
 
 #[test]
 fn wurzel_auf_dem_ast_des_orts() {
-    let quelle = "groesse x [1] -5..0\ngroesse y [1] -10..30\nblock P: y = x^2 - 4";
+    let quelle = "quantity x [1] -5..0\nquantity y [1] -10..30\nblock P: y = x^2 - 4";
     let g = gang(quelle, &[("y", "5")], &["x"], "x").unwrap();
     let Eingesetzt::Geschlossen {
         formel,

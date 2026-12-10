@@ -48,8 +48,8 @@ async function ruhig(p) {
   await p.waitForTimeout(250);
 }
 const formen = () => {
-  const m = lies().match(/baustein Feder[\s\S]*?\n\s*symbol\n([\s\S]*?)\n\s*ende/);
-  return m ? m[1].split('\n').map(z => z.trim()).filter(z => z && !z.startsWith('anschluss')) : [];
+  const m = lies().match(/component Feder[\s\S]*?\n\s*symbol\n([\s\S]*?)\n\s*end/);
+  return m ? m[1].split('\n').map(z => z.trim()).filter(z => z && !z.startsWith('port')) : [];
 };
 
 async function warteZahl(n, ms = 8000) {
@@ -128,13 +128,13 @@ async function warteZahl(n, ms = 8000) {
   await p.locator('[data-symbol-wahl-anzahl="2"]').waitFor({ timeout: 8000 });
   pruefe((await p.locator('[data-griff]').count()) === 0, 'Griffe bei zwei gewählten Formen');
   await ziehe(p, fp(-80, -20), fp(-80, -30));
-  await warteDatei(/rechteck\s+-80, -50, 80, 30[\s\S]*ellipse\s+-40, 60, 20, 20/);
+  await warteDatei(/rect\s+-80, -50, 80, 30[\s\S]*ellipse\s+-40, 60, 20, 20/);
   await ruhig(p);
 
   schritt = 'A1 Pfeiltaste rückt beide';
   await p.locator('[data-symbol-werkstatt]').focus();
   await p.keyboard.press('ArrowDown');
-  await warteDatei(/rechteck\s+-80, -40, 80, 40[\s\S]*ellipse\s+-40, 70, 20, 20/);
+  await warteDatei(/rect\s+-80, -40, 80, 40[\s\S]*ellipse\s+-40, 70, 20, 20/);
   await ruhig(p);
 
   schritt = 'A1 Kopieren: zwei neue Formen, gewählt';

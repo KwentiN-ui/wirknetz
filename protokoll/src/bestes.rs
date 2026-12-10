@@ -916,7 +916,7 @@ mod tests {
             Bindend::Fallgrenze {
                 block: b(),
                 lastfall: ARBEITSPUNKT.into(),
-                fall: FallName::neu("bis 200"),
+                fall: FallName::neu("upto 200"),
                 nachbar: FallName::neu("sonst"),
             },
             Bindend::Loesbarkeit {

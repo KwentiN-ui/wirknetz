@@ -140,7 +140,7 @@ pub enum Befehl {
     },
     /// Elemente entfernen, mit ihren Lagezeilen.
     Entfernen(Vec<Elementwahl>),
-    /// Größen eines Bausteins zu Anschlüssen machen (`anschluss` statt `groesse`) oder
+    /// Größen eines Bausteins zu Anschlüssen machen (`port` statt `quantity`) oder
     /// zurück. Nur in der Ebene eines Bausteins.
     Anschluss {
         /// Namen der Größen.
@@ -159,7 +159,7 @@ pub enum Befehl {
         /// gleichen Namens hat.
         gleichnamige: bool,
         /// Die Datei des Bausteins, wenn es nicht die Datei der Ebene ist
-        /// ([`crate::Bausteinwahl::aus`]): Die `nutze`-Zeile kommt dazu, wenn nötig.
+        /// ([`crate::Bausteinwahl::aus`]): Die `use`-Zeile kommt dazu, wenn nötig.
         #[serde(default)]
         datei: Option<DateiPfad>,
         /// Ort der Mitte.
@@ -246,7 +246,7 @@ pub enum Befehl {
         /// Einen gleichnamigen Punkt überschreiben.
         ersetzen: bool,
     },
-    /// Eine Frage als Abschnitt `frage` speichern (Scheibe 4, Teil C). Ohne `ersetzen`
+    /// Eine Frage als Abschnitt `question` speichern (Scheibe 4, Teil C). Ohne `ersetzen`
     /// lehnt der Dienst einen vergebenen Namen ab; mit `ersetzen` tritt die Frage an die
     /// Stelle der gleichnamigen. Nur auf der obersten Ebene.
     FrageSpeichern {
@@ -403,22 +403,22 @@ fn namen(s: &str) -> Vec<String> {
 }
 
 impl Blockstufe {
-    /// Liest den Inhalt eines Blocks unterhalb des Verlaufs (`abhaengig a, b`,
-    /// `waage a | b, c`, `staerke a * b^-0.75`); `None` für jeden anderen Inhalt.
+    /// Liest den Inhalt eines Blocks unterhalb des Verlaufs (`depends a, b`,
+    /// `balance a | b, c`, `scaling a * b^-0.75`); `None` für jeden anderen Inhalt.
     #[must_use]
     pub fn aus_text(text: &str) -> Option<Self> {
         let text = text.trim();
         let (wort, inhalt) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
         match wort {
-            "abhaengig" | "abhängig" => Some(Self::Abhaengigkeit(namen(inhalt))),
-            "waage" => {
+            "depends" => Some(Self::Abhaengigkeit(namen(inhalt))),
+            "balance" => {
                 let (l, r) = inhalt.split_once('|').unwrap_or((inhalt, ""));
                 Some(Self::Waage {
                     links: namen(l),
                     rechts: namen(r),
                 })
             }
-            "staerke" | "stärke" => Some(Self::Staerke(
+            "scaling" => Some(Self::Staerke(
                 inhalt
                     .split('*')
                     .filter_map(|t| {
@@ -454,8 +454,10 @@ impl Blockstufe {
                 .join(", ")
         };
         match self {
-            Self::Abhaengigkeit(g) => format!("abhaengig {}", liste(g)),
-            Self::Waage { links, rechts } => format!("waage {} | {}", liste(links), liste(rechts)),
+            Self::Abhaengigkeit(g) => format!("depends {}", liste(g)),
+            Self::Waage { links, rechts } => {
+                format!("balance {} | {}", liste(links), liste(rechts))
+            }
             Self::Staerke(g) => {
                 let terme: Vec<String> = g
                     .iter()
@@ -467,7 +469,7 @@ impl Blockstufe {
                         }
                     })
                     .collect();
-                format!("staerke {}", terme.join(" * "))
+                format!("scaling {}", terme.join(" * "))
             }
             Self::Text(s) => s.trim().to_owned(),
         }
@@ -541,20 +543,21 @@ mod tests {
 
     #[test]
     fn leiter_hin_und_zurueck() {
-        let s = Blockstufe::aus_text("waage I | h, t_w").unwrap_or(Blockstufe::Text(String::new()));
-        assert_eq!(s.text(), "waage I | h, t_w");
-        let s = Blockstufe::aus_text("staerke m_K^1 * Q^-0.75")
+        let s =
+            Blockstufe::aus_text("balance I | h, t_w").unwrap_or(Blockstufe::Text(String::new()));
+        assert_eq!(s.text(), "balance I | h, t_w");
+        let s = Blockstufe::aus_text("scaling m_K^1 * Q^-0.75")
             .unwrap_or(Blockstufe::Text(String::new()));
-        assert_eq!(s.text(), "staerke m_K * Q^-0.75");
+        assert_eq!(s.text(), "scaling m_K * Q^-0.75");
         let s = s
             .verbunden("v", false)
             .unwrap_or(Blockstufe::Text(String::new()));
-        assert_eq!(s.text(), "staerke m_K * Q^-0.75 * v");
-        let a = Blockstufe::aus_text("abhaengig a, b").unwrap_or(Blockstufe::Text(String::new()));
+        assert_eq!(s.text(), "scaling m_K * Q^-0.75 * v");
+        let a = Blockstufe::aus_text("depends a, b").unwrap_or(Blockstufe::Text(String::new()));
         assert!(a.clone().verbunden("A", false).is_none());
         assert_eq!(
             a.verbunden("a", true).map(|s| s.text()).as_deref(),
-            Some("abhaengig b")
+            Some("depends b")
         );
         assert!(Blockstufe::aus_text("F = m*a").is_none());
     }

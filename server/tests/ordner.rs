@@ -58,7 +58,7 @@ impl Drop for Ordnerplatz {
     }
 }
 
-const KLEIN: &str = "groesse a [m]\r\ngroesse b [m]\r\n\tblock B: b = 2*a\r\n";
+const KLEIN: &str = "quantity a [m]\r\nquantity b [m]\r\n\tblock B: b = 2*a\r\n";
 
 fn frage() -> Frage {
     Frage {
@@ -134,7 +134,7 @@ fn abgebrochenes_schreiben_laesst_die_datei_wie_sie_war() {
     // keine Zwischendatei bleibt liegen.
     let ziel = platz.0.join("ordner.wn");
     std::fs::create_dir_all(ziel.join("drin")).unwrap();
-    assert!(server::platte::schreibe_ueber_zwischendatei(&ziel, "groesse x [m]\n").is_err());
+    assert!(server::platte::schreibe_ueber_zwischendatei(&ziel, "quantity x [m]\n").is_err());
     assert!(ziel.is_dir());
     assert!(platz.zwischendateien().is_empty());
     // Ein fehlender Ordner: ebenso nichts geschrieben.
@@ -154,7 +154,7 @@ fn abgleich_nimmt_aenderungen_von_aussen_auf() {
     let vorher = o.stand();
     assert!(!server::platte::gleiche_ab(&o, &platz.0), "nichts geändert");
     std::fs::write(platz.0.join("klein.wn"), KLEIN.replace("2*a", "5*a")).unwrap();
-    std::fs::write(platz.0.join("dazu.wn"), "groesse z [m]\n").unwrap();
+    std::fs::write(platz.0.join("dazu.wn"), "quantity z [m]\n").unwrap();
     assert!(server::platte::gleiche_ab(&o, &platz.0));
     assert!(o.stand() > vorher);
     assert!((b(&o) - 15.0).abs() < 1e-12);
@@ -201,7 +201,7 @@ async fn beobachtung_hebt_den_stand_und_die_frage_rechnet_neu() {
     assert!((b(&o) - 18.0).abs() < 1e-12);
     // Mit Fehler von außen: Text übernommen, gerechnet auf dem letzten guten Stand.
     let s = o.stand();
-    std::fs::write(platz.0.join("klein.wn"), "groesse a [m\n").unwrap();
+    std::fs::write(platz.0.join("klein.wn"), "quantity a [m\n").unwrap();
     assert!(warte(|| o.stand() > s).await);
     assert!((b(&o) - 18.0).abs() < 1e-12);
     assert!(!Path::new(&platz.0).join(".klein.wn.schreiben").exists());

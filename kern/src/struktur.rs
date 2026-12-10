@@ -709,7 +709,7 @@ impl Frage {
     }
 
     /// Dieselbe Frage mit dem Punkt, von dem sie ausgeht. Er ist der Bezug der
-    /// Stärke-Blöcke: Ein Block `staerke Π x_i^e_i` hält das Produkt der Potenzen auf dem
+    /// Stärke-Blöcke: Ein Block `scaling Π x_i^e_i` hält das Produkt der Potenzen auf dem
     /// Wert, den es an diesem Punkt hat. Ersetzt einen früheren Bezug.
     #[must_use]
     pub fn mit_bezug(mut self, punkt: &Punkt) -> Self {
@@ -899,7 +899,7 @@ pub(crate) enum Seiten<'a> {
     Kennlinie(&'a Kennlinie),
     /// Ein Stärke-Block: Größen mit Exponenten, bezogen auf den Punkt der Frage.
     Staerke(&'a [StaerkePort]),
-    /// Eine Katalogspalte: `groesse` ist der Wert der gewählten Zeile.
+    /// Eine Katalogspalte: `quantity` ist der Wert der gewählten Zeile.
     Katalogspalte {
         /// Die Auswahl.
         auswahl: AuswahlId,
@@ -1030,10 +1030,10 @@ impl<'m> GepruefteFrage<'m> {
         self.bezug.as_ref()
     }
 
-    /// Die schwächste Wissensform der Blöcke, von denen `ziel` abhängt, und die Blöcke
+    /// Die schwächste Wissensform der Blöcke, von denen `goal` abhängt, und die Blöcke
     /// dieser Form in Lösungsreihenfolge. Dieselbe Menge wie der Weg im Rechengang
     /// ([`crate::Rechengang::fuer`]). Bei [`Wissensform::Verlauf`] bleibt die Liste leer:
-    /// Der volle Verlauf schränkt nichts ein. `None`, wenn `ziel` keine Unbekannte ist.
+    /// Der volle Verlauf schränkt nichts ein. `None`, wenn `goal` keine Unbekannte ist.
     ///
     /// Aufwand: Ohne Block unterhalb von Verlauf im Ausschnitt ein Durchgang über dessen
     /// Blöcke, sonst zusätzlich linear im Weg.
@@ -1072,7 +1072,7 @@ impl<'m> GepruefteFrage<'m> {
             .unwrap_or(Wissensform::Verlauf)
     }
 
-    /// Die Blöcke, von denen `ziel` abhängt, in Lösungsreihenfolge; `None`, wenn `ziel`
+    /// Die Blöcke, von denen `goal` abhängt, in Lösungsreihenfolge; `None`, wenn `goal`
     /// keine Unbekannte ist. Linear im Ausschnitt.
     #[must_use]
     pub fn bloecke_auf_dem_weg(&self, ziel: GroesseId) -> Option<Vec<Blockkennung>> {
@@ -1143,7 +1143,7 @@ impl<'m> GepruefteFrage<'m> {
     }
 
     /// Dieselbe Frage mit denselben Zuordnungen, beschränkt auf die Teile, von denen
-    /// `gesucht` und die Nachweise `nachweise` abhängen. So bekommen gesuchte Größen eine
+    /// `find` und die Nachweise `checks` abhängen. So bekommen gesuchte Größen eine
     /// Zahl und Nachweise eine Bewertung, deren Weg ohne Waage und Abhängigkeit auskommt,
     /// auch wenn andere einen solchen Block brauchen. `None`, wenn eine Größe keine
     /// Unbekannte oder ein Block kein Nachweis der Frage ist.
@@ -1221,7 +1221,7 @@ impl<'m> GepruefteFrage<'m> {
     }
 
     /// Die Auswahlen, von denen ein Block abhängt: die Auswahl einer Katalogspalte und die
-    /// Auswahlen der Bedingungen `ist` eines Fallblocks. Leer für eine fremde Kennung.
+    /// Auswahlen der Bedingungen `is` eines Fallblocks. Leer für eine fremde Kennung.
     #[must_use]
     pub fn auswahlen_von(&self, block: Blockkennung) -> Vec<AuswahlId> {
         match block {
@@ -1776,7 +1776,7 @@ impl<'s, 'm> Zuordnung<'s, 'm> {
         Ok(None)
     }
 
-    /// Nimmt `block` auf, ordnet ihn `ende` zu und dreht die Zuordnung entlang des Pfads
+    /// Nimmt `block` auf, ordnet ihn `end` zu und dreht die Zuordnung entlang des Pfads
     /// zurück bis `start`. Neue Unbekannte des Blocks kommen in die Warteschlange.
     fn erweitere(
         &mut self,

@@ -213,25 +213,25 @@ fn fall_3_rueckwaerts_ueber_die_teilgrenze() {
 
 /// Der Baustein `Stufe` aus der Kette als Text.
 fn stufe_text() -> &'static str {
-    let start = KETTE.find("baustein Stufe").unwrap();
-    let ende = KETTE[start..].find("\nende").unwrap() + start + "\nende\n".len();
+    let start = KETTE.find("component Stufe").unwrap();
+    let ende = KETTE[start..].find("\nend").unwrap() + start + "\nend\n".len();
     &KETTE[start..ende]
 }
 
 const PAAR: &str = "
-baustein Paar
-groesse alpha   [1]
-groesse KA      [1]
-groesse ZE      [1000*MPa^0.5]
-groesse sigHzul [MPa]
-groesse x_max   [1]
-groesse n2      [1/s]
-teil s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)
-teil s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)
+component Paar
+quantity alpha   [1]
+quantity KA      [1]
+quantity ZE      [1000*MPa^0.5]
+quantity sigHzul [MPa]
+quantity x_max   [1]
+quantity n2      [1/s]
+part s1: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max)
+part s2: Stufe (alpha = alpha, KA = KA, ZE = ZE, sigHzul = sigHzul, x_max = x_max, n = n2)
 block Drehzahl 1-2: n2 = s1.n/s1.u
-ende
+end
 
-teil p: Paar
+part p: Paar
 ";
 
 #[test]
@@ -377,11 +377,11 @@ fn name_in(teil: &str, name: &str) -> String {
 }
 
 /// Ein kleiner Baustein für die Fehlerfälle.
-const GLIED: &str = "baustein Glied
-  groesse x [m] waehlbar 1..10
-  groesse y [m]
+const GLIED: &str = "component Glied
+  quantity x [m] design 1..10
+  quantity y [m]
   block R: y = 2*x
-ende
+end
 ";
 
 fn fehler(text: &str) -> (usize, LeseUrsache) {
@@ -403,68 +403,68 @@ fn fall_6_lesefehler_mit_zeile() {
     let mit = |rest: &str| format!("{GLIED}{rest}");
     // Zeilen 1 bis 5 sind der Baustein, ab Zeile 6 steht `rest`.
     assert!(matches!(
-        baustein_fehler(&mit("teil g: Nix")),
+        baustein_fehler(&mit("part g: Nix")),
         (6, B::UnbekannterBaustein { name }) if name == "Nix"
     ));
     assert!(matches!(
-        baustein_fehler(&format!("teil g: Glied\n{GLIED}")),
+        baustein_fehler(&format!("part g: Glied\n{GLIED}")),
         (1, B::BausteinSpaeter { name, zeile: 2 }) if name == "Glied"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("baustein Glied\nende")),
+        baustein_fehler(&mit("component Glied\nend")),
         (6, B::BausteinDoppelt { name }) if name == "Glied"
     ));
     assert!(matches!(
-        baustein_fehler("groesse a [m]\nbaustein Offen\ngroesse b [m]\n"),
+        baustein_fehler("quantity a [m]\ncomponent Offen\nquantity b [m]\n"),
         (2, B::EndeFehlt { baustein }) if baustein == "Offen"
     ));
-    assert!(matches!(baustein_fehler(&mit("ende")), (6, B::EndeAllein)));
+    assert!(matches!(baustein_fehler(&mit("end")), (6, B::EndeAllein)));
     assert!(matches!(
-        baustein_fehler("baustein A\ngroesse a [m]\npunkt P: a = 1[m]\nende"),
-        (3, B::VerbotenImBaustein { wort, .. }) if wort == "punkt"
+        baustein_fehler("component A\nquantity a [m]\npoint P: a = 1[m]\nend"),
+        (3, B::VerbotenImBaustein { wort, .. }) if wort == "point"
     ));
     assert!(matches!(
-        baustein_fehler("baustein A\nbaustein B\nende\nende"),
-        (2, B::VerbotenImBaustein { wort, .. }) if wort == "baustein"
+        baustein_fehler("component A\ncomponent B\nend\nend"),
+        (2, B::VerbotenImBaustein { wort, .. }) if wort == "component"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("teil g: Glied (z = y)")),
+        baustein_fehler(&mit("part g: Glied (z = y)")),
         (6, B::GleichsetzenInnenUnbekannt { teil, name }) if &*teil == "g" && name == "z"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("teil g: Glied (x = q)")),
+        baustein_fehler(&mit("part g: Glied (x = q)")),
         (6, B::GleichsetzenAussenUnbekannt { teil, name }) if &*teil == "g" && name == "q"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("groesse q [s]\nteil g: Glied (x = q)")),
+        baustein_fehler(&mit("quantity q [s]\npart g: Glied (x = q)")),
         (7, B::EinheitUngleich { innen, aussen, .. }) if innen == "x" && aussen == "q"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("groesse q [m] 20..30\nteil g: Glied (x = q)")),
+        baustein_fehler(&mit("quantity q [m] 20..30\npart g: Glied (x = q)")),
         (7, B::BereichLeer { .. })
     ));
     assert!(matches!(
-        baustein_fehler(&mit("groesse q [m] unsicher\nteil g: Glied (x = q)")),
+        baustein_fehler(&mit("quantity q [m] uncertain\npart g: Glied (x = q)")),
         (7, B::ArtWiderspruch { .. })
     ));
     assert!(matches!(
-        baustein_fehler(&mit("groesse q [m]\nteil g: Glied (x = q, x = q)")),
+        baustein_fehler(&mit("quantity q [m]\npart g: Glied (x = q, x = q)")),
         (7, B::InnenDoppelt { name, .. }) if name == "x"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("groesse g [m]\nteil g: Glied")),
+        baustein_fehler(&mit("quantity g [m]\npart g: Glied")),
         (7, B::TeilWieGroesse { name }) if name == "g"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("teil g: Glied\nteil g: Glied")),
+        baustein_fehler(&mit("part g: Glied\npart g: Glied")),
         (7, B::TeilDoppelt { name }) if name == "g"
     ));
     assert!(matches!(
-        baustein_fehler(&mit("teil g: Glied (x = )")),
+        baustein_fehler(&mit("part g: Glied (x = )")),
         (6, B::TeilUnlesbar { .. })
     ));
     assert!(matches!(
-        baustein_fehler(&mit("teil g: Glied (x = y")),
+        baustein_fehler(&mit("part g: Glied (x = y")),
         (6, B::TeilUnlesbar { .. })
     ));
 }
@@ -472,14 +472,14 @@ fn fall_6_lesefehler_mit_zeile() {
 #[test]
 fn fall_6_kreis_nennt_die_bausteine() {
     let (zeile, f) = baustein_fehler(
-        "baustein A\ngroesse a [m]\nteil b: B\nende\nbaustein B\ngroesse b [m]\nteil a: A\nende",
+        "component A\nquantity a [m]\npart b: B\nend\ncomponent B\nquantity b [m]\npart a: A\nend",
     );
     assert_eq!(zeile, 7);
     let BausteinFehler::BausteinKreis { kreis } = f else {
         panic!("Kreis erwartet");
     };
     assert_eq!(kreis, ["A", "B", "A"]);
-    let (zeile, f) = baustein_fehler("baustein A\ngroesse a [m]\nteil s: A\nende");
+    let (zeile, f) = baustein_fehler("component A\nquantity a [m]\npart s: A\nend");
     assert_eq!(zeile, 3);
     assert!(matches!(f, BausteinFehler::BausteinKreis { kreis } if kreis == ["A", "A"]));
 }
@@ -487,29 +487,30 @@ fn fall_6_kreis_nennt_die_bausteine() {
 #[test]
 fn fall_6_fehler_im_baustein_und_bei_der_verwendung() {
     // Im Baustein: die Zeile im Baustein, auch wenn er nie verwendet wird.
-    let (zeile, f) = fehler("groesse a [m]\nbaustein A\n  groesse x [m]\n  block B: x = 2*a\nende");
+    let (zeile, f) =
+        fehler("quantity a [m]\ncomponent A\n  quantity x [m]\n  block B: x = 2*a\nend");
     assert_eq!(zeile, 4);
     assert!(
         matches!(f, LeseUrsache::Formel { .. }),
         "kein Zugriff nach außen: {f:?}"
     );
-    let (zeile, f) = fehler("baustein A\ngroesse x [m]\ngroesse x [m]\nende");
+    let (zeile, f) = fehler("component A\nquantity x [m]\nquantity x [m]\nend");
     assert_eq!(zeile, 3);
     assert!(matches!(f, LeseUrsache::Modell(_)));
     // Bei der Verwendung: zwei Anschlüsse eines Blocks fallen durch Gleichsetzen zusammen.
     let (zeile, f) = fehler(
-        "baustein W\ngroesse x [m]\ngroesse y [m]\nblock A: abhaengig x, y\nende\n\
-         groesse q [m]\nteil w: W (x = q, y = q)",
+        "component W\nquantity x [m]\nquantity y [m]\nblock A: depends x, y\nend\n\
+         quantity q [m]\npart w: W (x = q, y = q)",
     );
     assert_eq!(zeile, 7);
     assert!(matches!(f, LeseUrsache::Modell(_)), "{f:?}");
     // Pfade: ein Abschnitt hinter dem Punkt beginnt mit einem Buchstaben.
-    let (zeile, _) = fehler(&format!("{GLIED}teil g: Glied\nblock X: g.y = g.5"));
+    let (zeile, _) = fehler(&format!("{GLIED}part g: Glied\nblock X: g.y = g.5"));
     assert_eq!(zeile, 7);
-    let modell = lies_modell(&format!("{GLIED}teil g: Glied\nblock X: g.y = 1.5*g.x")).unwrap();
+    let modell = lies_modell(&format!("{GLIED}part g: Glied\nblock X: g.y = 1.5*g.x")).unwrap();
     assert!(modell.block_id("X").is_some());
     // Unbekanntes Wort im Baustein.
-    let (zeile, f) = fehler("baustein A\ngruesse x [m]\nende");
+    let (zeile, f) = fehler("component A\ngruesse x [m]\nend");
     assert_eq!(zeile, 2);
     assert!(matches!(f, LeseUrsache::UnbekannteZeile { .. }));
 }
@@ -517,7 +518,7 @@ fn fall_6_fehler_im_baustein_und_bei_der_verwendung() {
 #[test]
 fn gleichsetzen_schneidet_bereiche_und_uebernimmt_die_art_von_aussen() {
     let modell = lies_modell(&format!(
-        "{GLIED}groesse q [m] waehlbar 5..20\ngroesse r [m]\nteil g: Glied (x = q)\nteil h: Glied (x = g.y, y = r)"
+        "{GLIED}quantity q [m] design 5..20\nquantity r [m]\npart g: Glied (x = q)\npart h: Glied (x = g.y, y = r)"
     ))
     .unwrap();
     let q = modell.groesse(id(&modell, "g.x")).unwrap();
@@ -540,20 +541,20 @@ fn gleichsetzen_schneidet_bereiche_und_uebernimmt_die_art_von_aussen() {
 /// über Gleichsetzen: `g_i.x = g_(i-1).y`.
 fn kette_aus_teilen(anzahl: usize) -> String {
     let mut text = String::from(
-        "baustein Glied\ngroesse x [1]\ngroesse y [1]\nblock R: y^2 = x\nende\n\
-         groesse x0 [1]\nteil g1: Glied (x = x0)\n",
+        "component Glied\nquantity x [1]\nquantity y [1]\nblock R: y^2 = x\nend\n\
+         quantity x0 [1]\npart g1: Glied (x = x0)\n",
     );
     for i in 2..=anzahl {
-        let _ = writeln!(text, "teil g{i}: Glied (x = g{}.y)", i - 1);
+        let _ = writeln!(text, "part g{i}: Glied (x = g{}.y)", i - 1);
     }
     text
 }
 
 /// Dieselbe Kette flach: `y_i^2 = y_(i-1)`, mit `y0` für `x0`.
 fn kette_flach(anzahl: usize) -> String {
-    let mut text = String::from("groesse y0 [1]\n");
+    let mut text = String::from("quantity y0 [1]\n");
     for i in 1..=anzahl {
-        let _ = writeln!(text, "groesse y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
+        let _ = writeln!(text, "quantity y{i} [1]\nblock R{i}: y{i}^2 = y{}", i - 1);
     }
     text
 }

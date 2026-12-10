@@ -24,41 +24,41 @@ use wirknetz_kern::{
 /// Das Testmodell des Test-Threads (Lagerkatalog), mit den Zeilennamen der Praxis und
 /// jeder Stelle, an der der Text eine Zeile nennt.
 const LAGER: &str = r#"# Rillenkugellager und Schraube: Zeilen heißen wie im Katalog des Herstellers.
-groesse P_r  [N]       abzudecken  "Äquivalente Lagerlast"
-groesse C    [N]                   "Dynamische Tragzahl"
-groesse d_i  [mm]                  "Bohrungsdurchmesser"
-groesse L10  [1]                   "Lebensdauer in Millionen Umdrehungen"
-groesse Re   [N/mm^2]              "Streckgrenze"
-groesse d_g  [mm]                  "Gewindedurchmesser"
-groesse P    [mm]                  "Steigung"
-groesse W    [mm^3]                "Widerstandsmoment"
-groesse fz   [1]                   "Zuschlag"
+quantity P_r  [N]       demand  "Äquivalente Lagerlast"
+quantity C    [N]               "Dynamische Tragzahl"
+quantity d_i  [mm]              "Bohrungsdurchmesser"
+quantity L10  [1]               "Lebensdauer in Millionen Umdrehungen"
+quantity Re   [N/mm^2]          "Streckgrenze"
+quantity d_g  [mm]              "Gewindedurchmesser"
+quantity P    [mm]              "Steigung"
+quantity W    [mm^3]            "Widerstandsmoment"
+quantity fz   [1]               "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
-katalog Lager: C, d_i
+catalog Lager: C, d_i
     "6204": 13500, 20
     "6205": 14800, 25
     L6206:  20300, 30
-auswahl Klasse: "8.8", "10.9"
-katalog Gewinde: d_g, P
+choice Klasse: "8.8", "10.9"
+catalog Gewinde: d_g, P
     "M10x1,5": 10, 1.5
     M12:       12, 1.75
-katalog Profil: W
+catalog Profil: W
     "IPE 200": 194000
     "IPE 220": 252000
-faelle Streckgrenze:
-    wenn Klasse ist "8.8": Re = 640
-    sonst:                 Re = 900
-stufen Zuschlag: fz ueber P_r je Lager
-    je:       "6204", "6205", L6206
-    bis 1000: 1,      1.1,    1.2
-    sonst:    2,      2.1,    2.2
-punkt Entwurf: P_r = 2000[N], Lager = "6204", Klasse = "8.8", Gewinde = "M10x1,5", Profil = "IPE 200"
+cases Streckgrenze:
+    if Klasse is "8.8": Re = 640
+    else:               Re = 900
+steps Zuschlag: fz over P_r per Lager
+    per:       "6204", "6205", L6206
+    upto 1000: 1,      1.1,    1.2
+    else:      2,      2.1,    2.2
+point Entwurf: P_r = 2000[N], Lager = "6204", Klasse = "8.8", Gewinde = "M10x1,5", Profil = "IPE 200"
 
-frage Leben
-    bekannt P_r = 2000[N]
-    gesucht L10
-    wahl    Lager = "6205"
-ende
+question Leben
+    known P_r = 2000[N]
+    find  L10
+    pick  Lager = "6205"
+end
 "#;
 
 /// Das Modell eines Texts ohne Fehler; Schreiben und Lesen geben dasselbe.
@@ -172,7 +172,7 @@ fn formatierer_schreibt_anfuehrungszeichen_genau_wenn_noetig() {
         .replace("L6206:  20300", "\"L6206\":20300")
         .replace("\"6205\", L6206", "\"6205\",\"L6206\"")
         .replace("Klasse = \"8.8\"", "Klasse=\"8.8\"")
-        .replace("ist \"8.8\":", "ist   \"8.8\" :");
+        .replace("is \"8.8\":", "is   \"8.8\" :");
     assert_ne!(roh, LAGER);
     let formatiert = Quelltext::lies(&roh).formatiert().text;
     assert_eq!(formatiert, LAGER);
@@ -195,7 +195,7 @@ fn lesefehler_sind_klar() {
     for (alt, neu) in [
         ("\"6204\": 13500", "\"6204: 13500"),
         ("Profil = \"IPE 200\"", "Profil = \"IPE 200"),
-        ("ist \"8.8\":", "ist \"8.8:"),
+        ("is \"8.8\":", "is \"8.8:"),
     ] {
         let u = fall(alt, neu);
         assert!(
@@ -217,7 +217,7 @@ fn lesefehler_sind_klar() {
         LeseUrsache::Zeilenname(Zeilennamenfehler::Leer)
     );
     assert_eq!(
-        fall("auswahl Klasse: \"8.8\"", "auswahl Klasse: \" \""),
+        fall("choice Klasse: \"8.8\"", "choice Klasse: \" \""),
         LeseUrsache::Zeilenname(Zeilennamenfehler::Leer)
     );
     // Ohne Anführungszeichen gilt die alte Regel; die Meldung nennt die Schreibweise.
@@ -230,7 +230,7 @@ fn lesefehler_sind_klar() {
     );
     assert!(ohne.to_string().contains("\"6204\""), "{ohne}");
     assert!(matches!(
-        fall("auswahl Klasse: \"8.8\"", "auswahl Klasse: 8.8"),
+        fall("choice Klasse: \"8.8\"", "choice Klasse: 8.8"),
         LeseUrsache::Zeilenname(Zeilennamenfehler::OhneAnfuehrungszeichen { .. })
     ));
     // Eine unbekannte Zeile heißt in der Meldung ohne Anführungszeichen.
@@ -263,7 +263,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     let text = q.schreibe();
     assert!(text.contains("    \"6304 2RS\": 15900, 20\n"), "{text}");
     assert!(
-        text.contains("je:       \"6204\", \"6304 2RS\", \"6205\", L6206"),
+        text.contains("per:       \"6204\", \"6304 2RS\", \"6205\", L6206"),
         "{text}"
     );
     let m = modell(&q);
@@ -283,7 +283,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     let text = q.schreibe();
     assert!(text.contains("    M16:       16, 2\n"), "{text}");
     assert!(
-        text.contains("auswahl Klasse: \"8.8\", \"10.9\", \"12.9\"\n"),
+        text.contains("choice Klasse: \"8.8\", \"10.9\", \"12.9\"\n"),
         "{text}"
     );
     // Vergeben ist der Name auch mit der anderen Schreibweise; ungültig nennt die Regel.
@@ -328,7 +328,7 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     assert!(text.contains("    \"M10x1,5\": 10, 1.25\n"), "{text}");
     assert!(
         text.contains(
-            "punkt Entwurf: P_r = 2000[N], Lager = \"6304 2RS\", Klasse = \"8.8\", Gewinde = M16, Profil = \"IPE 200\""
+            "point Entwurf: P_r = 2000[N], Lager = \"6304 2RS\", Klasse = \"8.8\", Gewinde = M16, Profil = \"IPE 200\""
         ),
         "{text}"
     );
@@ -376,11 +376,11 @@ fn befehle_nehmen_den_namen_ohne_anfuehrungszeichen() {
     let text = q.schreibe();
     assert!(text.contains("\"A 8x7x32\": 1\n"), "{text}");
     assert!(
-        text.contains("auswahl Toleranz: \"H7/h6\", frei\n"),
+        text.contains("choice Toleranz: \"H7/h6\", frei\n"),
         "{text}"
     );
     assert!(
-        text.contains("punkt Zweiter: P_r = 1500[N], Passfeder = \"A 8x7x32\", Toleranz = frei"),
+        text.contains("point Zweiter: P_r = 1500[N], Passfeder = \"A 8x7x32\", Toleranz = frei"),
         "{text}"
     );
     let m = modell(&q);
@@ -417,8 +417,8 @@ fn mit_l6204() -> String {
         .replace("\"6204\"", "L6204")
         .replace("Lager = \"6205\"", "Lager = L6204")
         .replace(
-            "sonst:                 Re = 900",
-            "wenn Lager ist L6204:  Re = 700\n    sonst:                 Re = 900",
+            "else:               Re = 900",
+            "if Lager is L6204: Re = 700\n    else:               Re = 900",
         );
     Quelltext::lies(&text).formatiert().text
 }
@@ -447,10 +447,10 @@ fn zeile_umbenennen_wechselt_die_schreibweise() {
     assert_eq!(hin.dateien[0].eingesetzt, "\"6204\"");
     for stelle in [
         "    \"6204\":",
-        "je:       \"6204\",",
-        "wenn Lager ist \"6204\":",
+        "per:       \"6204\",",
+        "if Lager is \"6204\":",
         "P_r = 2000[N], Lager = \"6204\",",
-        "wahl    Lager = \"6204\"",
+        "pick  Lager = \"6204\"",
     ] {
         assert!(neu.contains(stelle), "{stelle}\n{neu}");
     }
@@ -482,8 +482,8 @@ fn zeile_umbenennen_wechselt_die_schreibweise() {
 
 #[test]
 fn zeile_im_baustein_umbenennen_geht_ueber_dateien() {
-    let bibliothek = "baustein Rohr\n    anschluss d [m]\n    katalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nende\n";
-    let anlage = "nutze \"rohre.wn\"\nteil r1: Rohr\nteil r2: Rohr\npunkt P: r1.Reihe = DN25, r2.Reihe = DN50\n";
+    let bibliothek = "component Rohr\n    port d [m]\n    catalog Reihe: d\n        DN25: 0.0285\n        DN50: 0.0545\nend\n";
+    let anlage = "use \"rohre.wn\"\npart r1: Rohr\npart r2: Rohr\npoint P: r1.Reihe = DN25, r2.Reihe = DN50\n";
     let dateien: BTreeMap<String, String> = [
         ("rohre.wn".to_owned(), bibliothek.to_owned()),
         ("anlage.wn".to_owned(), anlage.to_owned()),
@@ -508,7 +508,7 @@ fn zeile_im_baustein_umbenennen_geht_ueber_dateien() {
             .text
     };
     assert!(text("rohre.wn").contains("        \"DN 25\": 0.0285\n"));
-    assert!(text("anlage.wn").contains("punkt P: r1.Reihe = \"DN 25\", r2.Reihe = DN50"));
+    assert!(text("anlage.wn").contains("point P: r1.Reihe = \"DN 25\", r2.Reihe = DN50"));
 }
 
 #[test]
@@ -531,7 +531,7 @@ fn auskunft_vorschlag_und_korrektur() {
     };
     assert_eq!(profil.name, "IPE 200");
     assert_eq!(profil.verwendungen.len(), 1);
-    let Auskunft::Name(klasse) = v.auskunft(ort(LAGER, "ist \"8.8\"", 6)) else {
+    let Auskunft::Name(klasse) = v.auskunft(ort(LAGER, "is \"8.8\"", 6)) else {
         panic!("Auskunft in der Bedingung");
     };
     assert_eq!(klasse.name, "8.8");
@@ -571,30 +571,30 @@ fn auskunft_vorschlag_und_korrektur() {
 /// Text steht.
 fn ueberall(name: &str) -> String {
     let roh = format!(
-        r#"groesse P_r [N] abzudecken "Last"
-groesse C [N] "Tragzahl"
-groesse L10 [1] "Lebensdauer"
-groesse Re [1] "Streckgrenze"
-groesse fz [1] "Zuschlag"
+        r#"quantity P_r [N] demand "Last"
+quantity C [N] "Tragzahl"
+quantity L10 [1] "Lebensdauer"
+quantity Re [1] "Streckgrenze"
+quantity fz [1] "Zuschlag"
 block Lebensdauer: L10 = (C/P_r)^3
-katalog Lager: C
+catalog Lager: C
     {name}: 13500 # erste Zeile
     L2: 14800
-auswahl Art: {name}, glatt
-faelle Streckgrenze:
-    wenn Lager ist {name} und Art ist {name}: Re = 640 # Fall
-    sonst: Re = 900
-stufen Zuschlag: fz ueber P_r je Lager
-    je: {name}, L2
-    bis 1000: 1, 1.1
-    sonst: 2, 2.1
-punkt Entwurf: P_r = 2000[N], Lager = {name}, Art = {name} # Punkt
+choice Art: {name}, glatt
+cases Streckgrenze:
+    if Lager is {name} and Art is {name}: Re = 640 # Fall
+    else: Re = 900
+steps Zuschlag: fz over P_r per Lager
+    per: {name}, L2
+    upto 1000: 1, 1.1
+    else: 2, 2.1
+point Entwurf: P_r = 2000[N], Lager = {name}, Art = {name} # Punkt
 
-frage Leben
-    bekannt P_r = 2000[N]
-    gesucht L10
-    wahl Lager = {name}, Art = {name}
-ende
+question Leben
+    known P_r = 2000[N]
+    find L10
+    pick Lager = {name}, Art = {name}
+end
 "#
     );
     Quelltext::lies(&roh).formatiert().text
@@ -625,8 +625,8 @@ fn text_in_anfuehrungszeichen_teilt_nichts() {
         "a = b",
         "M10x1,5",
         "a ist b und c oder d",
-        "sonst: 1, 2 # x",
-        "wenn Lager ist L2",
+        "else: 1, 2 # x",
+        "if Lager is L2",
     ] {
         let text = ueberall(&format!("\"{name}\""));
         // Lesen: ohne Fehler und ohne Hinweis außer den leisen Bauhinweisen.
@@ -743,9 +743,9 @@ fn text_in_anfuehrungszeichen_teilt_nichts() {
 /// Katalog bleibt mit den guten Zeilen, und wer ihn nutzt, bekommt keinen Folgefehler.
 #[test]
 fn kaputte_katalogzeilen_nehmen_den_katalog_nicht_mit() {
-    let text = r#"groesse C [N] "Tragzahl"
-groesse d [mm] "Bohrung"
-katalog Lager: C, d
+    let text = r#"quantity C [N] "Tragzahl"
+quantity d [mm] "Bohrung"
+catalog Lager: C, d
     6204: 13500, 20
     "": 1, 2
     "offen: 1, 2
@@ -753,9 +753,9 @@ katalog Lager: C, d
     L5: 14800, 25
     L5: 1, 2
     L6: 20300
-punkt Gut: Lager = L5
-punkt Weg: Lager = 6204
-punkt Nach: Lager = "6204"
+point Gut: Lager = L5
+point Weg: Lager = 6204
+point Nach: Lager = "6204"
 "#;
     let gelesen = lies_modell_alles(text);
     // Der Punkt, der die kaputte Zeile richtig geschrieben wählt, ist nur eine Folge.
@@ -827,7 +827,7 @@ punkt Nach: Lager = "6204"
     assert_eq!(wahl(&m, "Nach", "Lager").as_deref(), Some("6204"));
 
     // Bleibt keine Zeile, fehlt der Katalog; der Punkt darauf ist eine Folge und schweigt.
-    let leer = "groesse C [N] \"Tragzahl\"\nkatalog Lager: C\n    6204: 13500\npunkt P: Lager = \"6204\", C = 1\n";
+    let leer = "quantity C [N] \"Tragzahl\"\ncatalog Lager: C\n    6204: 13500\npoint P: Lager = \"6204\", C = 1\n";
     let gelesen = lies_modell_alles(leer);
     let eigen: Vec<usize> = gelesen
         .fehler
@@ -844,29 +844,29 @@ punkt Nach: Lager = "6204"
 #[test]
 fn katalog_ohne_lesbare_zeile_bleibt_als_name_bekannt() {
     for (kopf, kaputt) in [
-        ("katalog Lager: C\n    6204: 13500\n    6205: 14800\n", 2),
-        ("auswahl Lager: 6204, 6205\n", 1),
+        ("catalog Lager: C\n    6204: 13500\n    6205: 14800\n", 2),
+        ("choice Lager: 6204, 6205\n", 1),
     ] {
         let text = format!(
-            r#"groesse C [N] "Tragzahl"
-groesse P [N] "Last"
-groesse Re [1] "Streckgrenze"
-groesse fz [1] "Zuschlag"
-{kopf}faelle S:
-    wenn Lager ist "6204": Re = 1
-    sonst: Re = 2
-stufen Z: fz ueber P je Lager
-    je: "6204", "6205"
-    bis 1: 1, 2
-    sonst: 2, 3
-punkt E: Lager = "6204", P = 3
-punkt F: Lager = 6205, P = 3[N]
+            r#"quantity C [N] "Tragzahl"
+quantity P [N] "Last"
+quantity Re [1] "Streckgrenze"
+quantity fz [1] "Zuschlag"
+{kopf}cases S:
+    if Lager is "6204": Re = 1
+    else: Re = 2
+steps Z: fz over P per Lager
+    per: "6204", "6205"
+    upto 1: 1, 2
+    else: 2, 3
+point E: Lager = "6204", P = 3
+point F: Lager = 6205, P = 3[N]
 
-frage Mit
-    bekannt P = 1[N]
-    gesucht fz
-    wahl Lager = "6204"
-ende
+question Mit
+    known P = 1[N]
+    find fz
+    pick Lager = "6204"
+end
 "#
         );
         let gelesen = lies_modell_alles(&text);
@@ -896,16 +896,16 @@ ende
 /// erste Korrektur sie an allen Stellen zugleich; danach bleibt kein Lesefehler.
 #[test]
 fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
-    let text = "groesse C [N] \"Tragzahl\"\n\
-                groesse P_r [N] \"Last\"\n\
-                groesse fz [1] \"Zuschlag\"\n\
-                groesse Re [MPa] \"Streckgrenze\"\n\
-                katalog Lager: C\n    6204: 12700\n    L5: 14000\n\
-                stufen Zuschlag: fz ueber P_r je Lager\n    je: 6204, L5\n    \
-                bis 1000: 1, 1.1\n    sonst: 2, 2.1\n\
-                faelle Streckgrenze:\n    wenn Lager ist 6204: Re = 640\n    sonst: Re = 900\n\
-                punkt P: Lager = 6204, P_r = 5[N]\n\
-                frage Q\n    bekannt P_r = 2000[N]\n    wahl Lager = 6204\n    gesucht fz\nende\n";
+    let text = "quantity C [N] \"Tragzahl\"\n\
+                quantity P_r [N] \"Last\"\n\
+                quantity fz [1] \"Zuschlag\"\n\
+                quantity Re [MPa] \"Streckgrenze\"\n\
+                catalog Lager: C\n    6204: 12700\n    L5: 14000\n\
+                steps Zuschlag: fz over P_r per Lager\n    per: 6204, L5\n    \
+                upto 1000: 1, 1.1\n    else: 2, 2.1\n\
+                cases Streckgrenze:\n    if Lager is 6204: Re = 640\n    else: Re = 900\n\
+                point P: Lager = 6204, P_r = 5[N]\n\
+                question Q\n    known P_r = 2000[N]\n    pick Lager = 6204\n    find fz\nend\n";
     let gelesen = lies_modell_alles(text);
     let quelle = BTreeMap::<String, String>::new();
     let v = Verzeichnis::neu("m.wn", text, &quelle);
@@ -945,10 +945,10 @@ fn korrektur_setzt_anfuehrungszeichen_an_allen_nennungen() {
 /// nennt; wer die Größe nutzt, meldet keinen eigenen Fehler.
 #[test]
 fn zweite_art_an_einer_groesse() {
-    let text = "groesse p [Pa] unsicher 150e5..170e5 abzudecken \"Betriebsdruck\"\n\
-                groesse q [Pa] \"Folge\"\n\
+    let text = "quantity p [Pa] uncertain 150e5..170e5 demand \"Betriebsdruck\"\n\
+                quantity q [Pa] \"Folge\"\n\
                 block B: q = 2*p\n\
-                punkt P: p = 160e5[Pa]\n";
+                point P: p = 160e5[Pa]\n";
     let gelesen = lies_modell_alles(text);
     let eigene: Vec<_> = gelesen
         .fehler
@@ -958,8 +958,8 @@ fn zweite_art_an_einer_groesse() {
     let [fehler] = eigene.as_slice() else {
         panic!("{:?}", gelesen.fehler);
     };
-    assert_eq!(stueck(text, fehler.stelle), "abzudecken");
-    assert!(matches!(&fehler.ursache, LeseUrsache::ZweiteArt { wort } if wort == "abzudecken"));
+    assert_eq!(stueck(text, fehler.stelle), "demand");
+    assert!(matches!(&fehler.ursache, LeseUrsache::ZweiteArt { wort } if wort == "demand"));
     assert!(
         fehler
             .ursache

@@ -20,16 +20,16 @@ use crate::baustein::VERBOTEN_IM_BAUSTEIN;
 use crate::bibliothek::{Quelle, ordner_von, relativ};
 use crate::bild::Bildart;
 use crate::frage::{FRAGE, Fragewort, glieder, richtungswort};
-use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{Fallzeile, ZEILENANFAENGE, erstes_wort, ohne_kommentar};
 use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::symbol::{ANSCHLUSS, FORMEN};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
 use crate::zeilenname::geschrieben;
 
-/// So viele Teile tief nennen die Vorschläge hinter `nachweise` die Nachweise in Teilen.
+/// So viele Teile tief nennen die Vorschläge hinter `checks` die Nachweise in Teilen.
 const TIEFE_NACHWEISE: usize = 8;
-/// So viele Nachweise des Modells nennen die Vorschläge hinter `nachweise` höchstens.
+/// So viele Nachweise des Modells nennen die Vorschläge hinter `checks` höchstens.
 const GRENZE_NACHWEISE: usize = 200;
 
 /// An was für einem Ort die Vorschläge stehen.
@@ -44,12 +44,12 @@ pub enum Vorschlagsort {
     Formel,
     /// In der Bedingung eines Falls: wie in einer Formel, dazu Auswahlen.
     Bedingung,
-    /// In einer Liste von Größen (Katalogspalten, Datenspalten, `abhaengig`, `waage`,
-    /// `staerke`, Kopf einer Stufentabelle oder Kennlinie).
+    /// In einer Liste von Größen (Katalogspalten, Datenspalten, `depends`, `balance`,
+    /// `scaling`, Kopf einer Stufentabelle oder Kennlinie).
     Groessen,
-    /// Hinter `je`: die Auswahlen der Ebene.
+    /// Hinter `per`: die Auswahlen der Ebene.
     Auswahlen,
-    /// Hinter `teil x:`: die sichtbaren Bausteine.
+    /// Hinter `part x:`: die sichtbaren Bausteine.
     Bausteine,
     /// In den Klammern eines Teils links vom `=`: die Größen und Auswahlen des Bausteins,
     /// die noch nicht übergeben sind.
@@ -58,32 +58,32 @@ pub enum Vorschlagsort {
     UebergabeAussen,
     /// In einem Punkt vor dem `=`: Größen, Auswahlen und Teile, die er noch nicht nennt.
     Punkt,
-    /// Hinter `ist`, in der Zeile `je:` und in einem Punkt hinter `Auswahl =`: die Werte
+    /// Hinter `is`, in der Zeile `per:` und in einem Punkt hinter `Auswahl =`: die Werte
     /// der Auswahl.
     Werte,
-    /// Hinter `nutze "`: die Dateien der Quelle.
+    /// Hinter `use "`: die Dateien der Quelle.
     Dateien,
     /// In den eckigen Klammern einer Größe: die Einheiten, die schon vorkommen.
     Einheiten,
-    /// In einer `groesse`-Zeile hinter der Einheit: Art und Wertemenge.
+    /// In einer `quantity`-Zeile hinter der Einheit: Art und Wertemenge.
     Merkmale,
-    /// Hinter `unschaerfe` und `zeile`: die Datenreihen.
+    /// Hinter `uncertainty` und `row`: die Datenreihen.
     Datenreihen,
-    /// Im Abschnitt `bild` hinter der Art: die Elemente der Ebene dieser Art, die dort
+    /// Im Abschnitt `layout` hinter der Art: die Elemente der Ebene dieser Art, die dort
     /// noch keinen Eintrag haben.
     Bildelemente,
-    /// Im Abschnitt `symbol` hinter `anschluss`: die Anschlüsse des Bausteins, die dort
+    /// Im Abschnitt `symbol` hinter `port`: die Anschlüsse des Bausteins, die dort
     /// noch keinen Platz haben.
     Symbolanschluesse,
-    /// Im Abschnitt `symbol` in einem Text hinter `{`: `name`, `baustein` und die Größen
+    /// Im Abschnitt `symbol` in einem Text hinter `{`: `name`, `component` und die Größen
     /// des Bausteins.
     Platzhalter,
-    /// Im Abschnitt `frage` hinter `nachweise`: die Nachweise des Modells und der Frage,
+    /// Im Abschnitt `question` hinter `checks`: die Nachweise des Modells und der Frage,
     /// die die Zeile noch nicht nennt.
     Nachweise,
-    /// Im Abschnitt `frage` hinter `start`: die Punkte.
+    /// Im Abschnitt `question` hinter `start`: die Punkte.
     Punkte,
-    /// Im Abschnitt `frage` hinter `ziel` und der Größe: `kleinstes`, `groesstes`.
+    /// Im Abschnitt `question` hinter `goal` und der Größe: `min`, `max`.
     Richtung,
 }
 
@@ -108,7 +108,7 @@ pub enum Vorschlagsart {
     Funktion,
     /// Die Konstante `pi`.
     Konstante,
-    /// Ein Schlüsselwort innerhalb einer Zeile (`waehlbar`, `ueber`, `waage`).
+    /// Ein Schlüsselwort innerhalb einer Zeile (`design`, `over`, `balance`).
     Wort,
     /// Eine Datei.
     Datei,
@@ -116,9 +116,9 @@ pub enum Vorschlagsart {
     Einheit,
     /// Eine Datenreihe.
     Datenreihe,
-    /// Ein Block (im Abschnitt `bild`, als Nachweis im Abschnitt `frage`).
+    /// Ein Block (im Abschnitt `layout`, als Nachweis im Abschnitt `question`).
     Block,
-    /// Ein Punkt (im Abschnitt `frage` hinter `start`).
+    /// Ein Punkt (im Abschnitt `question` hinter `start`).
     Punkt,
 }
 
@@ -165,9 +165,9 @@ pub struct Vorschlaege {
     pub liste: Vec<Vorschlag>,
 }
 
-/// Was in einer Zeile des Abschnitts `frage` hinter ihrem Wort vorgeschlagen wird.
+/// Was in einer Zeile des Abschnitts `question` hinter ihrem Wort vorgeschlagen wird.
 enum InFrage {
-    /// Die Zeile ist wie im Modell zu behandeln (`groesse`, `block`, Tabellen).
+    /// Die Zeile ist wie im Modell zu behandeln (`quantity`, `block`, Tabellen).
     WieImModell,
     Nichts,
     Liste(Vorschlagsort, Vec<Vorschlag>),
@@ -180,7 +180,7 @@ struct Namen {
     teile: bool,
 }
 
-/// Einheit und Beschreibung aus dem Rest einer `groesse`-Zeile, ohne sie ganz zu lesen.
+/// Einheit und Beschreibung aus dem Rest einer `quantity`-Zeile, ohne sie ganz zu lesen.
 fn einheit_und_beschreibung(rest: &str) -> (Option<&str>, Option<&str>) {
     let Some((_, nach)) = rest.split_once('[') else {
         return (None, None);
@@ -195,10 +195,10 @@ fn einheit_und_beschreibung(rest: &str) -> (Option<&str>, Option<&str>) {
     (Some(einheit.trim()), beschreibung)
 }
 
-/// Hinter `Auswahl ist`: der Name der Auswahl.
+/// Hinter `Auswahl is`: der Name der Auswahl.
 fn nach_ist(text: &str) -> Option<&str> {
     let mut woerter = text.split_whitespace().rev();
-    (woerter.next() == Some("ist"))
+    (woerter.next() == Some("is"))
         .then(|| woerter.next())
         .flatten()
 }
@@ -209,7 +209,7 @@ pub(crate) fn ist_wortzeichen(z: char) -> bool {
 
 impl Verzeichnis {
     /// Der Sichtbereich, in dem eine Zeile der gelesenen Datei steht: ein Baustein, wenn
-    /// sie nach seiner Kopfzeile bis zu seinem `ende` steht, sonst die Ebene der Datei.
+    /// sie nach seiner Kopfzeile bis zu seinem `end` steht, sonst die Ebene der Datei.
     pub(crate) fn bereich_der_zeile(&self, zeile: usize) -> usize {
         self.bereiche
             .iter()
@@ -219,7 +219,7 @@ impl Verzeichnis {
             .map_or(0, |(i, _)| i)
     }
 
-    /// Der Kopf (`katalog`, `faelle`, `stufen`, `kennlinie`), unter dem die Zeile stehen
+    /// Der Kopf (`catalog`, `cases`, `steps`, `curve`), unter dem die Zeile stehen
     /// kann, mit seiner Zeile: Zwischen ihm und der Zeile stehen nur seine Zeilen.
     fn kopf_ueber(&self, zeile: usize) -> Option<(Reihenart, Zeile<'_>)> {
         let mut dazwischen: Vec<&str> = Vec::new();
@@ -266,7 +266,7 @@ impl Verzeichnis {
     }
 
     /// Die Namen des Sichtbereichs, in den `pfad` (die Glieder vor dem letzten Punkt) von
-    /// `bereich` aus führt: Größen und Auswahlen in der Reihenfolge des Texts, dann Teile.
+    /// `range` aus führt: Größen und Auswahlen in der Reihenfolge des Texts, dann Teile.
     fn namen(
         &self,
         bereich: usize,
@@ -398,8 +398,8 @@ impl Verzeichnis {
     /// Die Schlüsselwörter, mit denen eine Zeile an dieser Stelle beginnen kann.
     fn zeilenanfaenge(bereich: usize, kopf: Option<Reihenart>) -> Vec<Vorschlag> {
         let reihen: &[&str] = match kopf {
-            Some(Reihenart::Faelle) => &["wenn", "sonst"],
-            Some(Reihenart::Stufen) => &["je", "bis", "sonst"],
+            Some(Reihenart::Faelle) => &["if", "else"],
+            Some(Reihenart::Stufen) => &["per", "upto", "else"],
             Some(
                 Reihenart::Katalog
                 | Reihenart::Kennlinie
@@ -413,7 +413,7 @@ impl Verzeichnis {
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
-                    !matches!(**w, "ende" | "anschluss" | "symbol")
+                    !matches!(**w, "end" | "port" | "symbol")
                 } else {
                     !VERBOTEN_IM_BAUSTEIN.contains(w) && **w != FRAGE
                 }
@@ -422,7 +422,7 @@ impl Verzeichnis {
             .collect()
     }
 
-    /// Die Elemente der Art `art` im Sichtbereich, die im Abschnitt `bild` (Zeilen
+    /// Die Elemente der Art `art` im Sichtbereich, die im Abschnitt `layout` (Zeilen
     /// `abschnitt`) noch keinen Eintrag haben, in der Reihenfolge des Texts. Die Zeile
     /// `hier` zählt nicht mit: In ihr wird gerade geschrieben.
     fn ohne_bildeintrag(
@@ -520,7 +520,7 @@ impl Verzeichnis {
             .collect()
     }
 
-    /// Die Vorschläge in einer Zeile des Abschnitts `frage` hinter ihrem Wort. `rest` ist
+    /// Die Vorschläge in einer Zeile des Abschnitts `question` hinter ihrem Wort. `rest` ist
     /// die Zeile nach dem Wort bis zum angefangenen Wort.
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Wort der Frage")]
     fn in_frage(
@@ -688,7 +688,7 @@ impl Verzeichnis {
         liste
     }
 
-    /// Die Namen der eigenen Größen (`groesse`) oder Nachweise (`block` mit `<=`, `>=`)
+    /// Die Namen der eigenen Größen (`quantity`) oder Nachweise (`block` mit `<=`, `>=`)
     /// einer Frage, in der Reihenfolge des Texts; die Zeile `hier` zählt nicht mit.
     fn eigene_der_frage(
         &self,
@@ -715,7 +715,7 @@ impl Verzeichnis {
     }
 
     /// Die Vorschläge an einem Ort der gelesenen Datei, siehe [`crate::vorschlag`].
-    /// `quelle` nennt die Dateien für `nutze`.
+    /// `quelle` nennt die Dateien für `use`.
     #[must_use]
     #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Zeile")]
     pub fn vorschlaege(&self, ort: Textort, quelle: &dyn Quelle) -> Vorschlaege {
@@ -779,7 +779,7 @@ impl Verzeichnis {
                     Bildart::ALLE
                         .iter()
                         .map(|a| a.wort())
-                        .chain(std::iter::once("ende"))
+                        .chain(std::iter::once("end"))
                         .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
                         .collect(),
                 );
@@ -806,7 +806,7 @@ impl Verzeichnis {
                 let mut liste = Vec::new();
                 if pfad.is_none() {
                     liste.extend(
-                        ["name", "baustein"]
+                        ["name", "component"]
                             .iter()
                             .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w)),
                     );
@@ -830,7 +830,7 @@ impl Verzeichnis {
                     Vorschlagsort::Zeilenanfang,
                     FORMEN
                         .iter()
-                        .chain([ANSCHLUSS, "ende"].iter())
+                        .chain([ANSCHLUSS, "end"].iter())
                         .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
                         .collect(),
                 );
@@ -860,8 +860,8 @@ impl Verzeichnis {
                 }
                 // Unter einem Fallblock oder einer Stufentabelle auch deren Zeilen.
                 let reihen: &[&str] = match kopf {
-                    Some((Reihenart::Faelle, _)) => &["wenn", "sonst"],
-                    Some((Reihenart::Stufen, _)) => &["je", "bis", "sonst"],
+                    Some((Reihenart::Faelle, _)) => &["if", "else"],
+                    Some((Reihenart::Stufen, _)) => &["per", "upto", "else"],
                     _ => &[],
                 };
                 return fertig(
@@ -870,7 +870,7 @@ impl Verzeichnis {
                         .iter()
                         .copied()
                         .chain(Fragewort::ALLE.iter().map(|w| w.wort()))
-                        .chain(std::iter::once("ende"))
+                        .chain(std::iter::once("end"))
                         .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
                         .collect(),
                 );
@@ -963,7 +963,7 @@ impl Verzeichnis {
             };
         }
         let nach = rest.split_once(':').map(|(_, n)| n);
-        if normalform(wort) == "nutze" {
+        if wort == "use" {
             let Some((_, pfad)) = vor.rsplit_once('"').filter(|_| in_text) else {
                 return nichts;
             };
@@ -986,8 +986,8 @@ impl Verzeichnis {
         if in_text {
             return nichts;
         }
-        match (normalform(wort), nach) {
-            ("groesse" | "anschluss", _) => {
+        match (wort, nach) {
+            ("quantity" | "port", _) => {
                 // Die Zeile bis zur Schreibmarke, mit dem angefangenen Wort.
                 let bisher = vor.trim_start().get(wort.len()..).unwrap_or_default();
                 match (bisher.rsplit_once('['), bisher.contains(']')) {
@@ -1001,7 +1001,7 @@ impl Verzeichnis {
                     }
                     (Some(_), true) if pfad.is_none() => fertig(
                         Vorschlagsort::Merkmale,
-                        ["waehlbar", "abzudecken", "unsicher", "ganz", "aus"]
+                        ["design", "demand", "uncertain", "integer", "from"]
                             .iter()
                             .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w))
                             .collect(),
@@ -1011,8 +1011,8 @@ impl Verzeichnis {
             }
             ("block", Some(nach)) => {
                 let (erstes, weiter) = erstes_wort(nach);
-                match normalform(erstes) {
-                    "abhaengig" | "waage" | "staerke"
+                match erstes {
+                    "depends" | "balance" | "scaling"
                         if !weiter.is_empty() || nach.ends_with(char::is_whitespace) =>
                     {
                         fertig(
@@ -1024,7 +1024,7 @@ impl Verzeichnis {
                         let mut v = formel(Vorschlagsort::Formel);
                         if nach.trim().is_empty() && pfad.is_none() {
                             v.liste.extend(
-                                ["abhaengig", "waage", "staerke"]
+                                ["depends", "balance", "scaling"]
                                     .iter()
                                     .map(|w| Vorschlag::wort(Vorschlagsart::Wort, w)),
                             );
@@ -1033,7 +1033,7 @@ impl Verzeichnis {
                     }
                 }
             }
-            ("teil", Some(nach)) => {
+            ("part", Some(nach)) => {
                 let Some((baustein, klammer)) = nach.split_once('(') else {
                     if !nach.trim().is_empty() || pfad.is_some() {
                         return nichts;
@@ -1099,7 +1099,7 @@ impl Verzeichnis {
                     ),
                 )
             }
-            ("punkt", Some(nach)) => {
+            ("point", Some(nach)) => {
                 let eintrag = nach.rsplit(',').next().unwrap_or(nach);
                 if let Some((links, wert)) = eintrag.split_once('=') {
                     if !wert.trim().is_empty() || pfad.is_some() {
@@ -1129,7 +1129,7 @@ impl Verzeichnis {
                     self.namen(bereich, pfad, alles, &gesetzt),
                 )
             }
-            ("katalog", Some(_)) => fertig(
+            ("catalog", Some(_)) => fertig(
                 Vorschlagsort::Groessen,
                 self.namen(
                     bereich,
@@ -1141,15 +1141,15 @@ impl Verzeichnis {
                     &[],
                 ),
             ),
-            ("daten", Some(_)) => fertig(
+            ("data", Some(_)) => fertig(
                 Vorschlagsort::Groessen,
                 self.namen(bereich, pfad, groessen, &[]),
             ),
-            ("stufen" | "kennlinie", Some(nach)) => {
+            ("steps" | "curve", Some(nach)) => {
                 let woerter: Vec<&str> = nach.split_whitespace().collect();
-                let stufen = normalform(wort) == "stufen";
+                let stufen = wort == "steps";
                 match woerter.as_slice() {
-                    [.., je] if stufen && *je == "je" && pfad.is_none() => fertig(
+                    [.., je] if stufen && *je == "per" && pfad.is_none() => fertig(
                         Vorschlagsort::Auswahlen,
                         self.namen(bereich, None, alles, &[])
                             .into_iter()
@@ -1160,11 +1160,11 @@ impl Verzeichnis {
                     ),
                     [_] if pfad.is_none() => fertig(
                         Vorschlagsort::Groessen,
-                        vec![Vorschlag::wort(Vorschlagsart::Wort, "ueber")],
+                        vec![Vorschlag::wort(Vorschlagsart::Wort, "over")],
                     ),
                     [_, _, _] if stufen && pfad.is_none() => fertig(
                         Vorschlagsort::Groessen,
-                        vec![Vorschlag::wort(Vorschlagsart::Wort, "je")],
+                        vec![Vorschlag::wort(Vorschlagsart::Wort, "per")],
                     ),
                     [] | [_, _] => fertig(
                         Vorschlagsort::Groessen,
@@ -1173,7 +1173,7 @@ impl Verzeichnis {
                     _ => nichts,
                 }
             }
-            ("unschaerfe" | "zeile", None) if pfad.is_none() && rest.trim().is_empty() => {
+            ("uncertainty" | "row", None) if pfad.is_none() && rest.trim().is_empty() => {
                 let mut reihen: Vec<&Eintrag> = self
                     .daten
                     .values()

@@ -190,7 +190,7 @@ fn abnahme_12_und_13_xs_ueber_a_durch_null() {
 #[test]
 fn abnahme_14_parabel_ueber_werte() {
     let modell =
-        lies_modell("groesse x [1] -5..5\ngroesse y [1] -10..30\nblock P: y = x^2 - 4").unwrap();
+        lies_modell("quantity x [1] -5..5\nquantity y [1] -10..30\nblock P: y = x^2 - 4").unwrap();
     let v = verlaufe(
         &modell,
         &[("x".to_owned(), 0.0)],
@@ -239,7 +239,7 @@ fn abnahme_14_parabel_ueber_werte() {
 #[test]
 fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
     // Positive gesuchte über eine Größe mit Vorzeichen.
-    let modell = lies_modell("groesse p [1]\ngroesse s [1] -1..1\nblock B: p = s + 2").unwrap();
+    let modell = lies_modell("quantity p [1]\nquantity s [1] -1..1\nblock B: p = s + 2").unwrap();
     let v = verlaufe(
         &modell,
         &[("s".to_owned(), 0.0)],
@@ -277,7 +277,7 @@ fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
     assert_eq!(xs, vec![-1.0, -0.5, 0.0, 0.5, 1.0]);
 
     // Gesuchte mit Vorzeichen über eine positive Größe: s = ln q ist eine Gerade in ln f.
-    let modell = lies_modell("groesse q [1]\ngroesse s [1] -10..10\nblock L: s = ln(q)").unwrap();
+    let modell = lies_modell("quantity q [1]\nquantity s [1] -10..10\nblock L: s = ln(q)").unwrap();
     let v = verlaufe(
         &modell,
         &[("q".to_owned(), 1.0)],
@@ -306,7 +306,7 @@ fn abnahme_15_positiv_ueber_vorzeichen_und_umgekehrt() {
 
 #[test]
 fn spanne_passt_zur_wertart() {
-    let modell = lies_modell("groesse p [1]\ngroesse s [1] -1..1\nblock B: p = s + 2").unwrap();
+    let modell = lies_modell("quantity p [1]\nquantity s [1] -1..1\nblock B: p = s + 2").unwrap();
     let fehler = verlaufe(
         &modell,
         &[("s".to_owned(), 0.0)],

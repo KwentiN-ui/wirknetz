@@ -18,7 +18,7 @@ use crate::ausdruck::gefaltet;
 use crate::id::{AuswahlId, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, Modellebene, TeilId};
 
 /// Eine Datei, die ein Modell liest: die gelesene Datei selbst ([`Datei::HAUPT`]) oder eine
-/// über `nutze` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
+/// über `use` genutzte. Ihren Pfad nennen [`crate::Gelesen::dateien`] und
 /// [`crate::Modell::dateien`] unter [`Datei::nummer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Datei(pub(crate) usize);
@@ -300,13 +300,13 @@ pub enum Element<'a, E: Ebene = Modellebene> {
     Block(BlockId<E>),
     /// Ein Punkt, nach seinem Platz in [`crate::Modell::punkte`].
     Punkt(usize),
-    /// Eine Datenreihe (ihre Zeile `daten`).
+    /// Eine Datenreihe (ihre Zeile `data`).
     Datenreihe(DatenreiheId),
     /// Eine Auswahl oder ein Katalog mit seinen Zeilen.
     Auswahl(AuswahlId<E>),
-    /// Ein Teil (seine Zeile `teil`).
+    /// Ein Teil (seine Zeile `part`).
     Teil(TeilId<E>),
-    /// Ein Baustein nach Namen, von `baustein` bis `ende`.
+    /// Ein Baustein nach Namen, von `component` bis `end`.
     Baustein(&'a str),
 }
 
@@ -402,8 +402,8 @@ impl<'a> Karten<'a> {
     }
 }
 
-/// Das Stück von `von` bis zum Ende von `bis` in `ganz`; beide müssen Stücke von `ganz` sein,
-/// sonst `ganz`.
+/// Das Stück von `von` bis zum Ende von `upto` in `integer`; beide müssen Stücke von `integer` sein,
+/// sonst `integer`.
 pub(crate) fn umfasst<'a>(ganz: &'a str, von: &str, bis: &str) -> &'a str {
     let anfang = ganz.as_ptr().addr();
     let a = von.as_ptr().addr().checked_sub(anfang);
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn spalten_in_zeichen() {
-        let text = "groesse a [1]\r\nblock Größe: ä = b\n\tx";
+        let text = "quantity a [1]\r\nblock Größe: ä = b\n\tx";
         let karte = Karten::neu([text]);
         let ae = text.find('ä').unwrap();
         let s = karte.stelle(&text[ae..ae + 'ä'.len_utf8()]);

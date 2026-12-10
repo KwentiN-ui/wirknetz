@@ -15,7 +15,7 @@ use wirknetz_kern::{
 fn modell(groessen: &str, bloecke: &str) -> Modell {
     let mut text = String::new();
     for g in groessen.split_whitespace() {
-        writeln!(text, "groesse {g} [1]").unwrap();
+        writeln!(text, "quantity {g} [1]").unwrap();
     }
     text.push_str(bloecke);
     lies_modell(&text).unwrap()
@@ -76,8 +76,13 @@ fn sackgasse_wird_verlassen() {
 fn sackgasse_in_tiefe_zwei() {
     let modell = modell(
         "x y z q r u v k",
-        "block A: x = y\nblock A2: y = 2*z\nblock C: z = q*r\n\
-         block B: x = u + v\nblock U: u = 2*k\nblock V: v = 3*k\n",
+        "block A: x = y
+block A2: y = 2*z
+block C: z = q*r
+block B: x = u + v
+block U: u = 2*k
+block V: v = 3*k
+",
     );
     let struktur = Struktur::neu(&modell);
     let frage = pruefe(&struktur, &["k"], &["x"]).unwrap();
@@ -90,8 +95,14 @@ fn sackgasse_hinter_einem_ring() {
     // y, w, p bilden einen Ring (R1, R2), hinter dem die Sackgasse C liegt.
     let modell = modell(
         "x y w p q r u v k",
-        "block A: x = y\nblock R1: y*w = 2*p\nblock R2: y + w = 3*p\nblock C: p = q*r\n\
-         block B: x = u + v\nblock U: u = 2*k\nblock V: v = 3*k\n",
+        "block A: x = y
+block R1: y*w = 2*p
+block R2: y + w = 3*p
+block C: p = q*r
+block B: x = u + v
+block U: u = 2*k
+block V: v = 3*k
+",
     );
     let struktur = Struktur::neu(&modell);
     let frage = pruefe(&struktur, &["k"], &["x"]).unwrap();
@@ -129,10 +140,10 @@ fn echte_unbestimmtheit_bleibt_ein_fehler() {
 
 /// Kette `x0 = k`, `x_i = 1.001 * x_(i-1)`, gesucht das letzte Glied.
 fn kette(glieder: usize) -> Modell {
-    let mut text = String::from("groesse k [1]\ngroesse x0 [1]\nblock K: x0 = k\n");
+    let mut text = String::from("quantity k [1]\nquantity x0 [1]\nblock K: x0 = k\n");
     for i in 1..=glieder {
         let p = i - 1;
-        writeln!(text, "groesse x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
+        writeln!(text, "quantity x{i} [1]\nblock G{i}: x{i} = 1.001*x{p}").unwrap();
     }
     lies_modell(&text).unwrap()
 }

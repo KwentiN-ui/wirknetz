@@ -75,7 +75,7 @@ async function ruhig(p) {
   await p.goto(`${basis}/datei/teile.wn?vorwahl=bauen&ebene=Feder`, { waitUntil: 'networkidle' });
   await (await knoten(p, 'groesse:F')).click();
   await p.locator('[data-bearbeiten=groesse] [data-feld=anschluss]').check();
-  await warteDatei(/anschluss F \[N\] "Federkraft"/);
+  await warteDatei(/port F \[N\] "Federkraft"/);
   await ruhig(p);
   await (await knoten(p, 'groesse:F')).locator('[data-anschluss-marke]').waitFor({ timeout: 8000 });
 
@@ -83,7 +83,7 @@ async function ruhig(p) {
   await (await knoten(p, 'groesse:s')).click();
   await (await knoten(p, 'groesse:c')).click({ modifiers: ['Shift'] });
   await p.locator('[data-knopf=anschluesse-an]').click();
-  await warteDatei(/anschluss s[\s\S]*anschluss c/);
+  await warteDatei(/port s[\s\S]*port c/);
   await ruhig(p);
   await bild(p, 'baustein_anschluesse');
 
@@ -96,7 +96,7 @@ async function ruhig(p) {
   await wahl.locator('[data-neu=baustein-suche]').fill('fed');
   await wahl.locator('[data-neu=baustein-suche]').press('Enter');
   await warteDatei(/teil feder: Feder \(F = F\)/);
-  pruefe(/teil feder:/.test(lies().split(/\nbild/)[1] || ''), 'Lage des Teils fehlt');
+  pruefe(/part feder:/.test(lies().split(/\nbild/)[1] || ''), 'Lage des Teils fehlt');
   const teil = await knoten(p, 'teil:feder');
   await ruhig(p);
   const plaetze = await teil.locator('g.platz').count();
@@ -112,10 +112,10 @@ async function ruhig(p) {
   schritt = 'S3-4 Strg+Z nimmt das Teil zurück, Strg+Umschalt+Z bringt es wieder';
   await p.locator('.ebene-feld').click({ position: { x: 900, y: 600 } });
   await p.keyboard.press('Control+z');
-  await warteDatei(/^(?![\s\S]*teil feder)/);
+  await warteDatei(/^(?![\s\S]*part feder)/);
   await ruhig(p);
   await p.keyboard.press('Control+Shift+z');
-  await warteDatei(/teil feder: Feder/);
+  await warteDatei(/part feder: Feder/);
   await ruhig(p);
 
   schritt = 'S3-5 Teil umbenennen in den Eigenschaften';
@@ -143,7 +143,7 @@ async function ruhig(p) {
   const cB = await mitte((await knoten(p, 'teil:feder')).locator('g.platz[data-anschluss=c] rect'));
   await ziehe(p, cA, cB);
   await warteDatei(/teil vorne: Feder \(F = F, s = s, c = c\)[\s\S]*teil feder: Feder \(F = F, s = s, c = c\)/);
-  pruefe(/groesse c\s+\[N\/mm\]/.test(lies()), 'neue Größe c fehlt');
+  pruefe(/quantity c\s+\[N\/mm\]/.test(lies()), 'neue Größe c fehlt');
   await bild(p, 'zwei_teile');
 
   schritt = 'S3-6c Trennen in den Eigenschaften, danach c entfernen lassen';
@@ -156,17 +156,17 @@ async function ruhig(p) {
   await p.locator('[data-trennen=c]').click();
   await warteDatei(/teil vorne: Feder \(F = F, s = s\)/);
   await p.locator('.ebene-nachricht [data-vorschlag="c entfernen"]').click();
-  await warteDatei(/^(?![\s\S]*groesse c)/);
+  await warteDatei(/^(?![\s\S]*quantity c)/);
 
   schritt = 'S3-6d Baustein aus einer anderen Datei: nutze-Zeile dazu';
   await ruhig(p);
   await p.keyboard.press('t');
   await p.locator('form.teil-wahl-form [data-baustein=Stufe]').click();
-  await warteDatei(/nutze "bibliothek\/stufe\.wn"[\s\S]*teil stufe: Stufe/);
+  await warteDatei(/use "bibliothek\/stufe\.wn"[\s\S]*part stufe: Stufe/);
   await knoten(p, 'teil:stufe');
   await ruhig(p);
   await p.keyboard.press('Control+z');
-  await warteDatei(/^(?![\s\S]*nutze)/);
+  await warteDatei(/^(?![\s\S]*use)/);
 
   schritt = 'S3-7 Zwei Teile und s zu einem Baustein machen: Vorschau, Name, Ausführen';
   await ruhig(p);
@@ -184,7 +184,7 @@ async function ruhig(p) {
   await p.waitForFunction(() => /Federpaar/.test(document.querySelector('[data-vorschau-text]')?.textContent || ''), null, { timeout: 8000 });
   await bild(p, 'vorschau_zusammen');
   await p.locator('[data-knopf=vorschau-ja]').click();
-  await warteDatei(/baustein Federpaar[\s\S]*teil federpaar: Federpaar/);
+  await warteDatei(/component Federpaar[\s\S]*part federpaar: Federpaar/);
   await knoten(p, 'teil:federpaar');
   await ruhig(p);
   await bild(p, 'zusammengefasst');
@@ -196,12 +196,12 @@ async function ruhig(p) {
   const atext = await p.locator('[data-vorschau-text]').textContent();
   pruefe(/aufgelöst: 3 Elemente/.test(atext), `Vorschau sagt: ${atext}`);
   await p.locator('[data-knopf=vorschau-ja]').click();
-  await warteDatei(/^(?![\s\S]*teil federpaar)/);
+  await warteDatei(/^(?![\s\S]*part federpaar)/);
   await knoten(p, 'teil:vorne');
   await ruhig(p);
   await p.locator('.ebene-feld').click({ position: { x: 900, y: 600 } });
   await p.keyboard.press('Control+z');
-  await warteDatei(/teil federpaar: Federpaar/);
+  await warteDatei(/part federpaar: Federpaar/);
   await ruhig(p);
   await p.keyboard.press('Control+z');
   await warteDatei(/^(?![\s\S]*Federpaar)/);
@@ -216,7 +216,7 @@ async function ruhig(p) {
   const fp = (x, y) => ({ x: fb.x + (x + 115) / 230 * fb.width, y: fb.y + (y + 115) / 230 * fb.height });
   await p.locator('[data-symbol-werkzeug=rechteck]').click();
   await ziehe(p, fp(-70, -50), fp(70, 50));
-  await warteDatei(/symbol[\s\S]*rechteck\s+-70, -50, 70, 50/);
+  await warteDatei(/symbol[\s\S]*rect\s+-70, -50, 70, 50/);
   await ruhig(p);
   await p.locator('[data-symbol-werkzeug=text]').click();
   await p.locator('[data-symbol-text]').fill('{name}');
@@ -225,33 +225,33 @@ async function ruhig(p) {
   await ruhig(p);
   await p.locator('[data-symbol-anschluss=F]').click();
   await p.mouse.click(fp(-100, 0).x, fp(-100, 0).y);
-  await warteDatei(/anschluss F: -100, 0/);
+  await warteDatei(/port F: -100, 0/);
   await ruhig(p);
   schritt = 'S3-9b Form wählen und verschieben, füllen';
   await p.locator('[data-symbol-werkzeug=waehlen]').click();
   await ziehe(p, fp(-70, 0), fp(-60, 0));
-  await warteDatei(/rechteck\s+-60, -50, 80, 50/);
+  await warteDatei(/rect\s+-60, -50, 80, 50/);
   await ruhig(p);
   await p.locator('[data-symbol=gefuellt]').check();
-  await warteDatei(/rechteck\s+-60, -50, 80, 50 gefuellt/);
+  await warteDatei(/rect\s+-60, -50, 80, 50 filled/);
   await ruhig(p);
   schritt = 'S3-9d Kopieren (Strg+D), Pfeiltaste, nach hinten';
   await p.locator('[data-symbol-werkstatt]').focus();
   await p.keyboard.press('Control+d');
-  await warteDatei(/rechteck\s+-40, -30, 100, 70 gefuellt/);
+  await warteDatei(/rect\s+-40, -30, 100, 70 filled/);
   await ruhig(p);
   await p.locator('[data-symbol-werkstatt]').focus();
   await p.keyboard.press('ArrowLeft');
-  await warteDatei(/rechteck\s+-50, -30, 90, 70 gefuellt/);
+  await warteDatei(/rect\s+-50, -30, 90, 70 filled/);
   await ruhig(p);
   await p.locator('[data-symbol=hinten]').click();
-  await warteDatei(/symbol\s+rechteck\s+-50, -30, 90, 70 gefuellt/);
+  await warteDatei(/symbol\s+rect\s+-50, -30, 90, 70 filled/);
   await ruhig(p);
   schritt = 'S3-9f Zweimal Pfeil hoch ohne Pause: 20 statt 10';
   await p.locator('[data-symbol-werkstatt]').focus();
   await p.keyboard.press('ArrowUp');
   await p.keyboard.press('ArrowUp');
-  await warteDatei(/symbol\s+rechteck\s+-50, -50, 90, 50 gefuellt/);
+  await warteDatei(/symbol\s+rect\s+-50, -50, 90, 50 filled/);
   await ruhig(p);
   await bild(p, 'symbol_werkstatt');
   schritt = 'S3-9e Nach Neuladen ist der Knopf „Symbol …“ da';
@@ -276,7 +276,7 @@ async function ruhig(p) {
   await bild(p, 'kette_gestrichelt');
   await s1.click();
   await p.locator('[data-knopf=zu-anschluessen]').click();
-  await warteDatei(/anschluss alpha/, 'getriebe_kette.wn');
+  await warteDatei(/port alpha/, 'getriebe_kette.wn');
   await ruhig(p);
   const danach = await (await knoten(p, 'teil:s1')).locator('g.platz.gestrichelt').count();
   pruefe(danach === 0, `nach dem Knopf noch ${danach} gestrichelte Plätze`, 'getriebe_kette.wn');

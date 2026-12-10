@@ -1,4 +1,4 @@
-//! Punkte bearbeiten: einzelne Werte und Wahlen in der Zeile `punkt Name: a = 1, W = S235`.
+//! Punkte bearbeiten: einzelne Werte und Wahlen in der Zeile `point Name: a = 1, W = S235`.
 //!
 //! Im Gitter der Punkte ist jede Zelle ein Paar einer solchen Zeile.
 //! [`Quelltext::setze_punktwerte`] wendet eine Liste von [`Punktaenderung`]en auf einen
@@ -101,7 +101,7 @@ fn spanne(ganz: &str, teil: &str) -> (usize, usize) {
 }
 
 impl Punktzeile {
-    /// Zerlegt den Text eines Stücks `punkt`. `None`, wenn der Doppelpunkt fehlt oder ein
+    /// Zerlegt den Text eines Stücks `point`. `None`, wenn der Doppelpunkt fehlt oder ein
     /// Eintrag kein Paar `name = wert` ist.
     pub(super) fn lies(text: &str) -> Option<Self> {
         let inhalt = ohne_kommentar(text.trim_end_matches(['\n', '\r'])).trim();
@@ -143,7 +143,7 @@ impl Punktzeile {
     }
 
     /// Der Text der Zeile ohne das Paar von `name` (gefaltet), mit dem Komma davor oder,
-    /// beim ersten Paar, dem danach; beim einzigen bleibt `punkt Name:`.
+    /// beim ersten Paar, dem danach; beim einzigen bleibt `point Name:`.
     fn ohne(&self, text: &str, name: &str) -> Option<String> {
         let k = self.paare.iter().position(|p| p.name == name)?;
         let (von, bis) = self.bytes_ohne(k)?;
@@ -163,7 +163,7 @@ impl Punktzeile {
     }
 }
 
-/// Die gefalteten Namen (ohne Anführungszeichen) der Zeilen einer Auswahl (`auswahl A: x, y`) oder eines Katalogs
+/// Die gefalteten Namen (ohne Anführungszeichen) der Zeilen einer Auswahl (`choice A: x, y`) oder eines Katalogs
 /// (die Zeilen `x: 1, 2` unter seinem Kopf), aus dem Text ihres Stücks.
 fn zeilen_von(fund: &Fund) -> HashSet<String> {
     let mut zeilen = fund
@@ -241,7 +241,7 @@ impl Quelltext {
         funde
     }
 
-    /// Wendet `aenderungen` der Reihe nach auf den Punkt `punkt` an und gibt seinen Platz,
+    /// Wendet `aenderungen` der Reihe nach auf den Punkt `point` an und gibt seinen Platz,
     /// siehe [`crate::quelltext`] und [`Punktaenderung`]. Nur die Zeile des Punkts ändert
     /// sich, alle anderen Paare bleiben zeichengenau. Kein Lesen des Modells, linear in der
     /// Länge des Texts. Alles oder nichts.

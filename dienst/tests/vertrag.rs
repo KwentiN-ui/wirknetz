@@ -24,7 +24,7 @@ fn bestand() -> Bestand {
         (ModellName::neu("nachweise"), Quelle::Text(NACHWEISE.into())),
         (
             ModellName::neu("kaputt"),
-            Quelle::Text("groesse a [1]\nblock X: a = b\n".into()),
+            Quelle::Text("quantity a [1]\nblock X: a = b\n".into()),
         ),
     ])
 }
@@ -433,7 +433,7 @@ fn ueberbestimmt_mit_widerspruch() {
     let bestand = Bestand::aus_quellen([(
         ModellName::neu("ueber"),
         Quelle::Text(
-            "groesse a [1]\ngroesse b [1]\ngroesse c [1]\ngroesse z [1]\nblock X: a = 2 * b\nblock Y: c = b + 1\n"
+            "quantity a [1]\nquantity b [1]\nquantity c [1]\nquantity z [1]\nblock X: a = 2 * b\nblock Y: c = b + 1\n"
                 .into(),
         ),
     )]);

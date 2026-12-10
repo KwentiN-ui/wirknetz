@@ -1,7 +1,7 @@
-//! Bausteine aus anderen Dateien: `nutze "pfad"`.
+//! Bausteine aus anderen Dateien: `use "pfad"`.
 //!
 //! ```text
-//! nutze "bibliothek/stufe.wn"
+//! use "bibliothek/stufe.wn"
 //! ```
 //! macht die Bausteine einer anderen Datei verwendbar. Der Kern liest selbst keine Dateien:
 //! [`crate::lies_modell_mit`] fragt eine [`Quelle`] nach dem Text zu einem Pfad.
@@ -10,21 +10,21 @@
 //!   `/` (auch unter Windows). `.` und `..` sind erlaubt, aber nicht über den Ordner der
 //!   gelesenen Datei hinaus; absolute Pfade und `\` sind Fehler. Die Quelle bekommt den
 //!   Pfad relativ zum Ordner der gelesenen Datei, ohne `.` und `..`.
-//! - Eine genutzte Datei enthält nur Bausteine und eigene `nutze`-Zeilen.
+//! - Eine genutzte Datei enthält nur Bausteine und eigene `use`-Zeilen.
 //! - Eine Datei sieht ihre eigenen Bausteine (die vor dem Teil stehen) und die Bausteine der
 //!   Dateien, die sie selbst nutzt, nicht die der Dateien, die jene nutzen.
-//! - Kreise aus `nutze` sind ein Fehler, der den Kreis nennt.
+//! - Kreise aus `use` sind ein Fehler, der den Kreis nennt.
 //! - Dieselbe Datei über zwei Wege wird einmal gelesen; ihre Bausteine sind dieselben. Zwei
 //!   verschiedene Bausteine gleichen Namens in zwei Dateien sind ein Fehler, der beide
 //!   Dateien nennt.
-//! - `nutze` steht nur außerhalb von Bausteinen.
+//! - `use` steht nur außerhalb von Bausteinen.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::error::Error;
 use std::fmt;
 
-use crate::lesen::{LeseUrsache, erstes_wort, normalform, ohne_kommentar};
+use crate::lesen::{LeseUrsache, erstes_wort, ohne_kommentar};
 use crate::textstelle::Datei;
 
 /// Woher der Leser den Text einer genutzten Datei bekommt.
@@ -34,7 +34,7 @@ pub trait Quelle {
     fn text(&self, pfad: &str) -> Option<String>;
 
     /// Die Pfade aller `.wn`-Dateien, die die Quelle kennt (wie bei [`Quelle::text`]
-    /// relativ zum Ordner der gelesenen Datei, mit `/`), für Vorschläge hinter `nutze` und
+    /// relativ zum Ordner der gelesenen Datei, mit `/`), für Vorschläge hinter `use` und
     /// Korrekturen eines unbekannten Pfads. Eine Quelle, die ihre Dateien nicht aufzählen
     /// kann, gibt keine.
     fn pfade(&self) -> Vec<String> {
@@ -42,7 +42,7 @@ pub trait Quelle {
     }
 }
 
-/// Eine Quelle ohne Dateien: Jede `nutze`-Zeile nennt eine fehlende Datei.
+/// Eine Quelle ohne Dateien: Jede `use`-Zeile nennt eine fehlende Datei.
 pub struct KeineQuelle;
 
 impl Quelle for KeineQuelle {
@@ -73,10 +73,10 @@ impl Quelle for BTreeMap<String, String> {
     }
 }
 
-/// Fehler an `nutze`-Zeilen und genutzten Dateien, als [`LeseUrsache::Nutze`] gemeldet.
+/// Fehler an `use`-Zeilen und genutzten Dateien, als [`LeseUrsache::Nutze`] gemeldet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NutzeFehler {
-    /// Nach `nutze` steht nicht genau ein Pfad in Anführungszeichen.
+    /// Nach `use` steht nicht genau ein Pfad in Anführungszeichen.
     PfadFehlt,
     /// Der Pfad ist leer, absolut oder enthält `\`.
     UngueltigerPfad {
@@ -105,7 +105,7 @@ pub enum NutzeFehler {
         /// Datei selbst als leerer Pfad), die erste steht auch am Ende.
         dateien: Vec<String>,
     },
-    /// In einer genutzten Datei steht etwas anderes als Bausteine und `nutze`.
+    /// In einer genutzten Datei steht etwas anderes als Bausteine und `use`.
     NurBausteine {
         /// Das erste Wort der Zeile.
         wort: String,
@@ -131,7 +131,7 @@ impl fmt::Display for NutzeFehler {
         match self {
             Self::PfadFehlt => write!(
                 f,
-                "nach nutze fehlt der Pfad in Anführungszeichen, etwa nutze \"bibliothek/stufe.wn\""
+                "nach `use` fehlt der Pfad in Anführungszeichen, etwa `use \"bibliothek/stufe.wn\"`"
             ),
             Self::UngueltigerPfad { pfad } => write!(
                 f,
@@ -155,7 +155,7 @@ impl fmt::Display for NutzeFehler {
             }
             Self::NurBausteine { wort } => write!(
                 f,
-                "\"{wort}\" in einer genutzten Datei: sie darf nur Bausteine und nutze enthalten"
+                "\"{wort}\" in einer genutzten Datei: sie darf nur Bausteine und `use` enthalten"
             ),
             Self::BausteinInZweiDateien { name, dateien } => {
                 let [erste, zweite] = dateien.as_ref();
@@ -227,7 +227,7 @@ impl Sicht {
     }
 }
 
-/// Eine `nutze`-Zeile: das Stück, an dem ein Fehler steht, und der aufgelöste Pfad.
+/// Eine `use`-Zeile: das Stück, an dem ein Fehler steht, und der aufgelöste Pfad.
 struct Verweis {
     von: usize,
     bis: usize,
@@ -239,7 +239,7 @@ fn versatz(text: &str, stueck: &str) -> usize {
     stueck.as_ptr().addr().saturating_sub(text.as_ptr().addr())
 }
 
-/// Die `nutze`-Zeilen außerhalb von Bausteinen, mit den Pfaden aufgelöst gegen den Ordner
+/// Die `use`-Zeilen außerhalb von Bausteinen, mit den Pfaden aufgelöst gegen den Ordner
 /// `ordner` der Datei.
 fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
     let mut verweise = Vec::new();
@@ -248,17 +248,17 @@ fn verweise(text: &str, ordner: &[&str]) -> Vec<Verweis> {
     for zeile in text.lines() {
         let ganz = ohne_kommentar(zeile).trim();
         let (wort, rest) = erstes_wort(ganz);
-        match normalform(wort) {
-            "baustein" => {
+        match wort {
+            "component" => {
                 im_baustein = true;
                 im_bild = false;
             }
             crate::bild::BILD | crate::symbol::SYMBOL => im_bild = true,
             // Das `ende` eines Abschnitts `bild` oder `symbol` schließt den Baustein nicht.
-            "ende" if im_bild => im_bild = false,
+            "end" if im_bild => im_bild = false,
             _ if im_bild => {}
-            "ende" => im_baustein = false,
-            "nutze" if !im_baustein => {
+            "end" => im_baustein = false,
+            "use" if !im_baustein => {
                 let (stueck, pfad) = match in_anfuehrung(rest) {
                     Some(pfad) => (pfad, loese_auf(ordner, pfad)),
                     None if rest.is_empty() => (wort, Err(NutzeFehler::PfadFehlt)),
@@ -316,7 +316,7 @@ pub(crate) fn loese_auf(ordner: &[&str], pfad: &str) -> Result<String, NutzeFehl
     Ok(teile.join("/"))
 }
 
-/// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `nutze`
+/// Der Pfad `pfad` (ab der Wurzel) so, wie ihn eine Datei im Ordner `ordner` nach `use`
 /// schreibt: ohne den gemeinsamen Anfang, mit `../` für jeden Ordner, den sie verlässt.
 pub(crate) fn relativ(ordner: &[&str], pfad: &str) -> String {
     let teile: Vec<&str> = pfad.split('/').collect();
@@ -367,7 +367,7 @@ impl Quelle for Verbund<'_> {
 
 /// Lädt die gelesene Datei und alle, die sie mittelbar nutzt. Jede Datei wird einmal
 /// geladen; Kreise und fehlende Dateien kommen als Fehler mit. Die gelesene Datei hat den
-/// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `nutze`-Zeilen gelten relativ zu ihrem
+/// Pfad `pfad` unter der Wurzel von `quelle`: Ihre `use`-Zeilen gelten relativ zu ihrem
 /// Ordner, und alle Pfade der Ladung zählen ab der Wurzel. Ohne Pfad liegt die Datei in
 /// der Wurzel.
 pub(crate) fn lade_in<'t>(

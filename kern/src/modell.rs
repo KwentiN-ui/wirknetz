@@ -245,7 +245,7 @@ impl Wertemenge {
         }
     }
 
-    /// Alle erlaubten Werte in `von..=bis`, aufsteigend; leer für stetig.
+    /// Alle erlaubten Werte in `von..=upto`, aufsteigend; leer für stetig.
     #[must_use]
     pub fn werte_in(&self, bereich: Option<Bereich>, von: f64, bis: f64) -> Vec<f64> {
         let (von, bis) = (von.min(bis), von.max(bis));
@@ -295,7 +295,7 @@ pub struct Groesse {
     bereich: Option<Bereich>,
     wertemenge: Wertemenge,
     beschreibung: Option<String>,
-    /// Ob der Baustein die Größe nach außen zeigt (`anschluss` statt `groesse`).
+    /// Ob der Baustein die Größe nach außen zeigt (`port` statt `quantity`).
     anschluss: bool,
 }
 
@@ -325,7 +325,7 @@ impl Groesse {
     }
 
     /// Ob die Größe ein Anschluss ihres Bausteins ist: Der Baustein zeigt sie nach außen
-    /// (`anschluss` statt `groesse`). Auch die Größe im Teil trägt das Merkmal.
+    /// (`port` statt `quantity`). Auch die Größe im Teil trägt das Merkmal.
     #[must_use]
     pub fn ist_anschluss(&self) -> bool {
         self.anschluss
@@ -403,7 +403,7 @@ impl Groesse {
         &self.einheit
     }
 
-    /// Wie ein Wert dieser Größe in die Einheit von `ziel` umgerechnet wird; `None`, wenn
+    /// Wie ein Wert dieser Größe in die Einheit von `goal` umgerechnet wird; `None`, wenn
     /// beide verschiedene Dimensionen haben. Ohne lesbare Einheit zählt der Text.
     #[must_use]
     pub fn umrechnung_nach(&self, ziel: &Groesse) -> Option<einheit::Umrechnung> {
@@ -463,11 +463,11 @@ pub struct StaerkePort<E: Ebene = Modellebene> {
 /// schwächster Block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Wissensform {
-    /// Die Größen hängen zusammen, mehr ist nicht bekannt (`abhaengig`).
+    /// Die Größen hängen zusammen, mehr ist nicht bekannt (`depends`).
     Abhaengigkeit,
-    /// Bekannt ist, welche Größen gleich- und welche gegenläufig wirken (`waage`).
+    /// Bekannt ist, welche Größen gleich- und welche gegenläufig wirken (`balance`).
     Richtung,
-    /// Bekannt sind die Exponenten eines Potenzgesetzes um einen Bezugspunkt (`staerke`).
+    /// Bekannt sind die Exponenten eines Potenzgesetzes um einen Bezugspunkt (`scaling`).
     Staerke,
     /// Der volle Verlauf: Gleichung, Ungleichung, Fallblock oder Kennlinie.
     Verlauf,
@@ -522,7 +522,7 @@ pub enum Inhalt<E: Ebene = Modellebene> {
     Faelle(Faelle<E>),
     /// Kennlinie aus Stützpunkten (siehe [`crate::kennlinie`]).
     Kennlinie(Kennlinie<E>),
-    /// Eine Spalte eines Katalogs: `groesse` ist der Wert der gewählten Zeile der Auswahl.
+    /// Eine Spalte eines Katalogs: `quantity` ist der Wert der gewählten Zeile der Auswahl.
     /// Der Katalog als Ganzes steht in [`Modell::kataloge`].
     Katalogspalte {
         /// Die Auswahl des Katalogs.
@@ -565,7 +565,7 @@ impl<E: Ebene> Inhalt<E> {
         }
     }
 
-    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe oder `wahl`
+    /// Derselbe Inhalt mit anderen Kennungen; `None`, wenn `neu` eine Größe oder `pick`
     /// eine Auswahl nicht kennt.
     pub(crate) fn umbenannt<F: Ebene>(
         &self,
@@ -1790,7 +1790,7 @@ impl ModellBauer {
     }
 
     /// Setzt eine Vorlage (das gelesene Netz eines Bausteins) in das schon angelegte Teil
-    /// `teil` ein. `gebunden` gibt je Größe der Vorlage (nach ihrer Nummer) die Größe
+    /// `part` ein. `gebunden` gibt je Größe der Vorlage (nach ihrer Nummer) die Größe
     /// außerhalb, mit der sie gleichgesetzt ist; die übrigen entstehen neu unter dem
     /// Pfadnamen `teil.name`. Blöcke werden nicht neu gelesen, nur umbenannt.
     /// Aufwand linear in der Größe der Vorlage.
@@ -2511,7 +2511,7 @@ pub struct Modell<E: Ebene = Modellebene> {
     auswahl_namen: HashMap<String, AuswahlId<E>>,
     kataloge: Vec<Katalog<E>>,
     fundorte: Fundorte,
-    /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `bild`.
+    /// Die Lage der Elemente dieser Ebene aus dem Abschnitt `layout`.
     lage: crate::bild::Lage<E>,
     /// Die gespeicherten Fragen der gelesenen Datei; leer in der Beschreibung eines
     /// Bausteins.
@@ -2670,7 +2670,7 @@ impl<E: Ebene> Modell<E> {
     /// und ihre Werte, in der Reihenfolge von [`Katalog::spalten`] und
     /// [`Auswahl::zeilen`]. Von einer Zelle im Gitter der Kataloge führt das in den Text.
     /// `None` für eine Auswahl ohne Spalten und für einen Katalog, der nicht aus der Zeile
-    /// `katalog` dieser Ebene gelesen wurde (etwa der eines Teils). Die Zellen ändert
+    /// `catalog` dieser Ebene gelesen wurde (etwa der eines Teils). Die Zellen ändert
     /// [`crate::quelltext::Quelltext::setze_katalogzelle`].
     #[must_use]
     pub fn katalogstellen(
@@ -2682,7 +2682,7 @@ impl<E: Ebene> Modell<E> {
 
     /// Die Pfade der Dateien, aus denen das Modell gelesen wurde, nach
     /// [`crate::textstelle::Datei::nummer`]: die gelesene Datei (leer), dann die über
-    /// `nutze` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
+    /// `use` genutzten. Leer, wenn das Modell nicht aus einem Text stammt.
     #[must_use]
     pub fn dateien(&self) -> &[String] {
         &self.fundorte.dateien
