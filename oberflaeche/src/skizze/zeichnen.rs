@@ -1,0 +1,668 @@
+//! Zeichnen und Bedingen in der Skizze, ohne Oberfläche: Was ein Klick fängt, welche
+//! Zeilen ein Linienzug, Bogen oder Kreis ergibt und welche Bedingung eine Auswahl
+//! zulässt. Die Zeilen gehen über [`protokoll::Werkzeugbefehl::ZeilenEinfuegen`] in den
+//! Text; der Kern legt jede an den Platz ihrer Gruppe.
+
+use protokoll::{Skizzenbild, Skizzenform};
+
+/// Ein Punkt eines Entwurfs: ein vorhandener (Platz in [`Skizzenbild::punkte`]) oder ein
+/// neuer an dieser Lage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Anker {
+    /// Vorhandener Punkt.
+    Alt(usize),
+    /// Neuer Punkt, Lage in der Einheit der Skizze.
+    Neu([f64; 2]),
+}
+
+impl Anker {
+    /// Die Lage, mit den Lagen `l` der vorhandenen Punkte.
+    pub(super) fn lage(self, l: &[[f64; 2]]) -> Option<[f64; 2]> {
+        match self {
+            Self::Alt(nr) => l.get(nr).copied(),
+            Self::Neu(p) => Some(p),
+        }
+    }
+}
+
+/// Was gerade gezeichnet wird.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Zeichenart {
+    /// Einzelne Punkte.
+    Punkt,
+    /// Ein Linienzug, Punkt für Punkt.
+    Linie,
+    /// Ein Bogen: Mitte, Anfang, Ende (gegen den Uhrzeiger).
+    Bogen,
+    /// Ein Kreis: Mitte, Randpunkt.
+    Kreis,
+}
+
+impl Zeichenart {
+    /// Zur Kennung des Modus in der Leiste.
+    pub(super) fn aus_modus(modus: &str) -> Option<Self> {
+        match modus {
+            "punkt" => Some(Self::Punkt),
+            "linie" => Some(Self::Linie),
+            "bogen" => Some(Self::Bogen),
+            "kreis" => Some(Self::Kreis),
+            _ => None,
+        }
+    }
+
+    /// Wie viele Anker das Element braucht; `None` beim Linienzug (beliebig viele).
+    pub(super) fn anker(self) -> Option<usize> {
+        match self {
+            Self::Punkt => Some(1),
+            Self::Linie => None,
+            Self::Bogen => Some(3),
+            Self::Kreis => Some(2),
+        }
+    }
+}
+
+/// Abstand des Rasters: 1, 2 oder 5 mal eine Zehnerpotenz, mindestens 24 Bildpunkte beim
+/// Maßstab `m` (Bildpunkte je Einheit).
+pub(super) fn rasterschritt(m: f64) -> f64 {
+    let roh = 24.0 / m;
+    let p = 10f64.powf(roh.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|f| f * p)
+        .find(|x| *x >= roh)
+        .unwrap_or(10.0 * p)
+}
+
+/// Fängt eine Lage: den nächsten Punkt innerhalb von `fang` Einheiten, sonst den nächsten
+/// Rasterpunkt (halber Rasterabstand), ohne Raster die Lage selbst.
+pub(super) fn fange(l: &[[f64; 2]], lage: [f64; 2], fang: f64, raster: Option<f64>) -> Anker {
+    let naechster = l
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (i, (p[0] - lage[0]).hypot(p[1] - lage[1])))
+        .filter(|(_, d)| *d <= fang)
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    if let Some((i, _)) = naechster {
+        return Anker::Alt(i);
+    }
+    match raster {
+        Some(r) if r > 0.0 => {
+            let f = r / 2.0;
+            Anker::Neu([
+                runde((lage[0] / f).round() * f),
+                runde((lage[1] / f).round() * f),
+            ])
+        }
+        _ => Anker::Neu([runde(lage[0]), runde(lage[1])]),
+    }
+}
+
+/// Auf sechs Nachkommastellen gerundet (die Lage im Text).
+pub(super) fn runde(x: f64) -> f64 {
+    let r = (x * 1e6).round() / 1e6;
+    if r == 0.0 { 0.0 } else { r }
+}
+
+/// Eine Zahl für den Text, ohne überflüssige Nullen.
+pub(super) fn zahltext(x: f64, stellen: usize) -> String {
+    let t = format!("{:.*}", stellen, x);
+    let t = if t.contains('.') {
+        t.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        t
+    };
+    if t == "-0" { "0".to_owned() } else { t }
+}
+
+/// Neue Punktnamen, die es noch nicht gibt: A … Z, dann P1, P2, …
+pub(super) fn neue_namen(vorhanden: &[String], n: usize) -> Vec<String> {
+    let belegt = |s: &str| vorhanden.iter().any(|v| v.eq_ignore_ascii_case(s));
+    let mut namen: Vec<String> = Vec::with_capacity(n);
+    let buchstaben = ('A'..='Z').map(String::from);
+    let nummern = (1..).map(|i| format!("P{i}"));
+    for kandidat in buchstaben.chain(nummern) {
+        if namen.len() == n {
+            break;
+        }
+        if !belegt(&kandidat) && !namen.contains(&kandidat) {
+            namen.push(kandidat);
+        }
+    }
+    namen
+}
+
+/// Die Zeilen für einen fertigen Entwurf: neue Punkte, das Element (beim Linienzug jede
+/// Strecke, `geschlossen` mit der letzten zurück zum ersten) und `horizontal`/`vertical`
+/// für Strecken, die fast waagrecht oder senkrecht liegen. Leer, wenn der Entwurf nichts
+/// ergibt.
+pub(super) fn zeilen_fuer(
+    art: Zeichenart,
+    anker: &[Anker],
+    geschlossen: bool,
+    bild: &Skizzenbild,
+    l: &[[f64; 2]],
+) -> Vec<String> {
+    let vorhanden: Vec<String> = bild.punkte.iter().map(|p| p.name.clone()).collect();
+    let neu_zahl = anker
+        .iter()
+        .filter(|a| matches!(a, Anker::Neu(_)))
+        .count();
+    let mut frische = neue_namen(&vorhanden, neu_zahl).into_iter();
+    let mut zeilen = Vec::new();
+    let mut namen: Vec<(String, [f64; 2])> = Vec::new();
+    for a in anker {
+        match *a {
+            Anker::Alt(nr) => {
+                let (Some(p), Some(lage)) = (bild.punkte.get(nr), l.get(nr)) else {
+                    return Vec::new();
+                };
+                namen.push((p.name.clone(), *lage));
+            }
+            Anker::Neu(p) => {
+                let Some(name) = frische.next() else {
+                    return Vec::new();
+                };
+                zeilen.push(format!(
+                    "point {name} {}, {}",
+                    zahltext(p[0], 6),
+                    zahltext(p[1], 6)
+                ));
+                namen.push((name, p));
+            }
+        }
+    }
+    match art {
+        Zeichenart::Punkt => {}
+        Zeichenart::Linie => {
+            let mut strecken: Vec<(usize, usize)> =
+                (1..namen.len()).map(|i| (i - 1, i)).collect();
+            if geschlossen && namen.len() > 2 {
+                strecken.push((namen.len() - 1, 0));
+            }
+            let mut lagebedingungen = Vec::new();
+            for (i, k) in strecken {
+                let (Some((a, pa)), Some((b, pb))) = (namen.get(i), namen.get(k)) else {
+                    continue;
+                };
+                if a == b {
+                    continue;
+                }
+                zeilen.push(format!("line {a} {b}"));
+                let (dy, dz) = (pb[0] - pa[0], pb[1] - pa[1]);
+                if dz.abs() <= 0.02 * dy.abs() {
+                    lagebedingungen.push(format!("horizontal {a} {b}"));
+                } else if dy.abs() <= 0.02 * dz.abs() {
+                    lagebedingungen.push(format!("vertical {a} {b}"));
+                }
+            }
+            if !zeilen.iter().any(|z| z.starts_with("line ")) {
+                return Vec::new();
+            }
+            zeilen.extend(lagebedingungen);
+        }
+        Zeichenart::Bogen => {
+            let [(m, _), (p, _), (q, _)] = namen.as_slice() else {
+                return Vec::new();
+            };
+            zeilen.push(format!("arc {m} {p} {q}"));
+        }
+        Zeichenart::Kreis => {
+            let [(m, _), (r, _)] = namen.as_slice() else {
+                return Vec::new();
+            };
+            if m == r {
+                return Vec::new();
+            }
+            zeilen.push(format!("circle {m} {r}"));
+        }
+    }
+    zeilen
+}
+
+/// Ende eines Bogens: `ziel` auf den Kreis um `m` durch `p` gelegt.
+pub(super) fn bogenende(m: [f64; 2], p: [f64; 2], ziel: [f64; 2]) -> [f64; 2] {
+    let r = (p[0] - m[0]).hypot(p[1] - m[1]);
+    let w = (ziel[1] - m[1]).atan2(ziel[0] - m[0]);
+    [runde(m[0] + r * w.cos()), runde(m[1] + r * w.sin())]
+}
+
+/// Eine Bedingung aus der Leiste.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Bedingungswahl {
+    Horizontal,
+    Vertikal,
+    Parallel,
+    Senkrecht,
+    Tangential,
+    Gleich,
+    Symmetrisch,
+    Fest,
+    Deckend,
+    Auf,
+    Abstand,
+    Winkel,
+    Radius,
+}
+
+impl Bedingungswahl {
+    /// Zur Kennung des Knopfs.
+    pub(super) fn aus_knopf(id: &str) -> Option<Self> {
+        Some(match id {
+            "horizontal" => Self::Horizontal,
+            "vertical" => Self::Vertikal,
+            "parallel" => Self::Parallel,
+            "perpendicular" => Self::Senkrecht,
+            "tangent" => Self::Tangential,
+            "equal" => Self::Gleich,
+            "symmetric" => Self::Symmetrisch,
+            "fix" => Self::Fest,
+            "coincident" => Self::Deckend,
+            "on" => Self::Auf,
+            "distance" => Self::Abstand,
+            "angle" => Self::Winkel,
+            "radius" => Self::Radius,
+            _ => return None,
+        })
+    }
+}
+
+/// Was gewählt ist, nach Art: Punkte und Elemente (Platz im Bild).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Wahl {
+    pub(super) punkte: Vec<usize>,
+    pub(super) elemente: Vec<usize>,
+}
+
+/// Bezug auf ein Element als Text: zwei Punkte für Linie und Kreis, drei für den Bogen.
+fn bezug(bild: &Skizzenbild, form: Skizzenform) -> Option<String> {
+    let n = |i: usize| bild.punkte.get(i).map(|p| p.name.as_str());
+    Some(match form {
+        Skizzenform::Linie { anfang, ende } => format!("{} {}", n(anfang)?, n(ende)?),
+        Skizzenform::Kreis { mitte, rand } => format!("{} {}", n(mitte)?, n(rand)?),
+        Skizzenform::Bogen {
+            mitte,
+            anfang,
+            ende,
+        } => format!("{} {} {}", n(mitte)?, n(anfang)?, n(ende)?),
+    })
+}
+
+/// Die Zeilen einer Bedingung über die Auswahl, mit gemessenen Werten in der Einheit
+/// `einheit` der Skizze (Winkel in Grad); sonst ein Satz, was zu wählen ist.
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Regel je Bedingung, nebeneinander lesbar"
+)]
+pub(super) fn bedingung(
+    wahl: Bedingungswahl,
+    auswahl: &Wahl,
+    bild: &Skizzenbild,
+    l: &[[f64; 2]],
+    einheit: &str,
+) -> Result<Vec<String>, String> {
+    let name = |i: usize| bild.punkte.get(i).map(|p| p.name.clone());
+    let lage = |i: usize| l.get(i).copied();
+    let formen: Vec<Skizzenform> = auswahl
+        .elemente
+        .iter()
+        .filter_map(|&e| bild.elemente.get(e).map(|e| e.form))
+        .collect();
+    let geraden: Vec<(usize, usize)> = formen
+        .iter()
+        .filter_map(|f| match *f {
+            Skizzenform::Linie { anfang, ende } => Some((anfang, ende)),
+            _ => None,
+        })
+        .collect();
+    let runde_formen: Vec<Skizzenform> = formen
+        .iter()
+        .copied()
+        .filter(|f| !matches!(f, Skizzenform::Linie { .. }))
+        .collect();
+    let punkte = &auswahl.punkte;
+    let gtext = |g: (usize, usize)| Some(format!("{} {}", name(g.0)?, name(g.1)?));
+    let mass = |v: f64| format!("{}[{einheit}]", zahltext(v, 4));
+    let fehlt = || -> String {
+        crate::t!(
+            "Dafür passt die Auswahl nicht: ",
+            "The selection does not fit: "
+        )
+        .to_owned()
+    };
+    let nur = |p: usize, g: usize, r: usize| {
+        punkte.len() == p && geraden.len() == g && runde_formen.len() == r
+    };
+    let zeilen: Option<Vec<String>> = match wahl {
+        Bedingungswahl::Horizontal | Bedingungswahl::Vertikal => {
+            let wort = if wahl == Bedingungswahl::Horizontal {
+                "horizontal"
+            } else {
+                "vertical"
+            };
+            if nur(2, 0, 0) {
+                Some(vec![format!(
+                    "{wort} {} {}",
+                    name(punkte[0])?,
+                    name(punkte[1])?
+                )])
+            } else if punkte.is_empty() && runde_formen.is_empty() && !geraden.is_empty() {
+                geraden
+                    .iter()
+                    .map(|&g| Some(format!("{wort} {}", gtext(g)?)))
+                    .collect()
+            } else {
+                return Err(fehlt()
+                    + crate::t!(
+                        "eine oder mehrere Linien, oder zwei Punkte.",
+                        "one or more lines, or two points."
+                    ));
+            }
+        }
+        Bedingungswahl::Parallel | Bedingungswahl::Senkrecht => {
+            let wort = if wahl == Bedingungswahl::Parallel {
+                "parallel"
+            } else {
+                "perpendicular"
+            };
+            if punkte.is_empty() && runde_formen.is_empty() && geraden.len() >= 2 {
+                let erste = gtext(geraden[0])?;
+                geraden[1..]
+                    .iter()
+                    .map(|&g| Some(format!("{wort} {erste}, {}", gtext(g)?)))
+                    .collect()
+            } else {
+                return Err(fehlt() + crate::t!("zwei Linien.", "two lines."));
+            }
+        }
+        Bedingungswahl::Gleich => {
+            if punkte.is_empty() && formen.len() >= 2 && (runde_formen.is_empty() || geraden.is_empty()) {
+                let erste = bezug(bild, formen[0])?;
+                formen[1..]
+                    .iter()
+                    .map(|&f| Some(format!("equal {erste}, {}", bezug(bild, f)?)))
+                    .collect()
+            } else {
+                return Err(fehlt()
+                    + crate::t!(
+                        "zwei oder mehr Linien, oder zwei oder mehr Kreise und Bögen.",
+                        "two or more lines, or two or more circles and arcs."
+                    ));
+            }
+        }
+        Bedingungswahl::Tangential => {
+            if nur(0, 1, 1) {
+                Some(vec![format!(
+                    "tangent {}, {}",
+                    gtext(geraden[0])?,
+                    bezug(bild, runde_formen[0])?
+                )])
+            } else if nur(0, 0, 2) {
+                Some(vec![format!(
+                    "tangent {}, {}",
+                    bezug(bild, runde_formen[0])?,
+                    bezug(bild, runde_formen[1])?
+                )])
+            } else {
+                return Err(fehlt()
+                    + crate::t!(
+                        "eine Linie und einen Kreis, oder zwei Kreise.",
+                        "a line and a circle, or two circles."
+                    ));
+            }
+        }
+        Bedingungswahl::Symmetrisch => {
+            if nur(2, 1, 0) {
+                Some(vec![format!(
+                    "symmetric {} {}, {}",
+                    name(punkte[0])?,
+                    name(punkte[1])?,
+                    gtext(geraden[0])?
+                )])
+            } else {
+                return Err(fehlt()
+                    + crate::t!(
+                        "zwei Punkte und die Linie, zu der sie spiegeln.",
+                        "two points and the line they mirror about."
+                    ));
+            }
+        }
+        Bedingungswahl::Fest => {
+            if !punkte.is_empty() && formen.is_empty() {
+                punkte
+                    .iter()
+                    .map(|&p| {
+                        let q = lage(p)?;
+                        Some(format!(
+                            "fix {} = {}, {}",
+                            name(p)?,
+                            mass(q[0]),
+                            mass(q[1])
+                        ))
+                    })
+                    .collect()
+            } else {
+                return Err(fehlt() + crate::t!("einen oder mehr Punkte.", "one or more points."));
+            }
+        }
+        Bedingungswahl::Deckend => {
+            if nur(2, 0, 0) {
+                Some(vec![format!(
+                    "coincident {} {}",
+                    name(punkte[0])?,
+                    name(punkte[1])?
+                )])
+            } else {
+                return Err(fehlt() + crate::t!("zwei Punkte.", "two points."));
+            }
+        }
+        Bedingungswahl::Auf => {
+            if punkte.len() == 1 && formen.len() == 1 {
+                Some(vec![format!(
+                    "on {}, {}",
+                    name(punkte[0])?,
+                    bezug(bild, formen[0])?
+                )])
+            } else {
+                return Err(fehlt()
+                    + crate::t!(
+                        "einen Punkt und eine Linie oder einen Kreis.",
+                        "a point and a line or a circle."
+                    ));
+            }
+        }
+        Bedingungswahl::Abstand => {
+            if nur(2, 0, 0) {
+                let (a, b) = (lage(punkte[0])?, lage(punkte[1])?);
+                Some(vec![format!(
+                    "distance {} {} = {}",
+                    name(punkte[0])?,
+                    name(punkte[1])?,
+                    mass((b[0] - a[0]).hypot(b[1] - a[1]))
+                )])
+            } else if nur(0, 1, 0) {
+                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
+                Some(vec![format!(
+                    "distance {} = {}",
+                    gtext(geraden[0])?,
+                    mass((b[0] - a[0]).hypot(b[1] - a[1]))
+                )])
+            } else if nur(1, 1, 0) {
+                let p = lage(punkte[0])?;
+                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
+                Some(vec![format!(
+                    "distance {}, {} = {}",
+                    name(punkte[0])?,
+                    gtext(geraden[0])?,
+                    mass(abstand_gerade(p, a, b))
+                )])
+            } else if nur(0, 2, 0) {
+                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
+                let c = lage(geraden[1].0)?;
+                Some(vec![format!(
+                    "distance {}, {} = {}",
+                    gtext(geraden[0])?,
+                    gtext(geraden[1])?,
+                    mass(abstand_gerade(c, a, b))
+                )])
+            } else {
+                return Err(fehlt()
+                    + crate::t!(
+                        "zwei Punkte, eine Linie, einen Punkt und eine Linie, oder zwei parallele Linien.",
+                        "two points, a line, a point and a line, or two parallel lines."
+                    ));
+            }
+        }
+        Bedingungswahl::Winkel => {
+            if nur(0, 2, 0) {
+                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
+                let (c, d) = (lage(geraden[1].0)?, lage(geraden[1].1)?);
+                let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+                let w = (u[0] * v[1] - u[1] * v[0])
+                    .atan2(u[0] * v[0] + u[1] * v[1])
+                    .to_degrees();
+                Some(vec![format!(
+                    "angle {}, {} = {}[deg]",
+                    gtext(geraden[0])?,
+                    gtext(geraden[1])?,
+                    zahltext(w, 3)
+                )])
+            } else {
+                return Err(fehlt() + crate::t!("zwei Linien.", "two lines."));
+            }
+        }
+        Bedingungswahl::Radius => {
+            if punkte.is_empty() && geraden.is_empty() && !runde_formen.is_empty() {
+                runde_formen
+                    .iter()
+                    .map(|&f| {
+                        let (m, r) = match f {
+                            Skizzenform::Kreis { mitte, rand } => (mitte, rand),
+                            Skizzenform::Bogen { mitte, anfang, .. } => (mitte, anfang),
+                            Skizzenform::Linie { .. } => return None,
+                        };
+                        let (m, r) = (lage(m)?, lage(r)?);
+                        Some(format!(
+                            "radius {} = {}",
+                            bezug(bild, f)?,
+                            mass((r[0] - m[0]).hypot(r[1] - m[1]))
+                        ))
+                    })
+                    .collect()
+            } else {
+                return Err(fehlt()
+                    + crate::t!("einen oder mehr Kreise und Bögen.", "one or more circles and arcs."));
+            }
+        }
+    };
+    zeilen.ok_or_else(fehlt)
+}
+
+/// Abstand des Punkts `p` von der Geraden durch `a` und `b`.
+fn abstand_gerade(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (u, v) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+    let n = u[0].hypot(u[1]);
+    if n == 0.0 {
+        v[0].hypot(v[1])
+    } else {
+        (u[0] * v[1] - u[1] * v[0]).abs() / n
+    }
+}
+
+/// Die Zeile eines Elements mit umgeschaltetem `construction`.
+pub(super) fn umgeschaltet(bild: &Skizzenbild, element: usize) -> Option<String> {
+    let e = bild.elemente.get(element)?;
+    let wort = match e.form {
+        Skizzenform::Linie { .. } => "line",
+        Skizzenform::Bogen { .. } => "arc",
+        Skizzenform::Kreis { .. } => "circle",
+    };
+    let vorne = if e.konstruktion { "" } else { "construction " };
+    Some(format!("{vorne}{wort} {}", bezug(bild, e.form)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protokoll::{Skizzenelement, Skizzenpunkt};
+
+    fn bild(punkte: &[(&str, [f64; 2])], linien: &[(usize, usize)]) -> Skizzenbild {
+        Skizzenbild {
+            punkte: punkte
+                .iter()
+                .enumerate()
+                .map(|(i, (n, l))| Skizzenpunkt {
+                    name: (*n).to_owned(),
+                    lage: *l,
+                    zeile: i,
+                    frei: true,
+                })
+                .collect(),
+            elemente: linien
+                .iter()
+                .enumerate()
+                .map(|(i, &(anfang, ende))| Skizzenelement {
+                    form: Skizzenform::Linie { anfang, ende },
+                    konstruktion: false,
+                    zeile: punkte.len() + i,
+                    bestimmt: Default::default(),
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn linienzug_geschlossen_mit_lage() {
+        let b = bild(&[("A", [0.0, 0.0])], &[]);
+        let l = [[0.0, 0.0]];
+        let anker = [
+            Anker::Alt(0),
+            Anker::Neu([40.0, 0.0]),
+            Anker::Neu([40.0, 30.0]),
+        ];
+        let z = zeilen_fuer(Zeichenart::Linie, &anker, true, &b, &l);
+        assert_eq!(
+            z,
+            [
+                "point B 40, 0",
+                "point C 40, 30",
+                "line A B",
+                "line B C",
+                "line C A",
+                "horizontal A B",
+                "vertical B C",
+            ]
+        );
+    }
+
+    #[test]
+    fn abstand_und_winkel_gemessen() {
+        let b = bild(
+            &[
+                ("A", [0.0, 0.0]),
+                ("B", [3.0, 4.0]),
+                ("C", [0.0, 1.0]),
+                ("D", [1.0, 1.0]),
+            ],
+            &[(0, 1), (2, 3)],
+        );
+        let l: Vec<[f64; 2]> = b.punkte.iter().map(|p| p.lage).collect();
+        let zwei = Wahl {
+            punkte: vec![0, 1],
+            elemente: vec![],
+        };
+        assert_eq!(
+            bedingung(Bedingungswahl::Abstand, &zwei, &b, &l, "mm"),
+            Ok(vec!["distance A B = 5[mm]".to_owned()])
+        );
+        let linien = Wahl {
+            punkte: vec![],
+            elemente: vec![1, 0],
+        };
+        assert_eq!(
+            bedingung(Bedingungswahl::Winkel, &linien, &b, &l, "mm"),
+            Ok(vec!["angle C D, A B = 53.13[deg]".to_owned()])
+        );
+        assert!(bedingung(Bedingungswahl::Radius, &linien, &b, &l, "mm").is_err());
+    }
+}

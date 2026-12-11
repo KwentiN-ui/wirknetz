@@ -323,8 +323,37 @@ fn ebenenbilanz(s: Bildstand) -> Option<String> {
     s.bild.with(|b| {
         let b = b.as_ref()?;
         let im_baustein = matches!(b.kopf.ebene, protokoll::Ebenenwahl::Baustein(_));
-        b.bau.bilanz.map(|z| bilanz_satz(z, im_baustein))
+        b.bau
+            .bilanz
+            .map(|z| bilanz_satz(z, im_baustein) + &werkzeug_anteil(&b.bau.werkzeuge))
     })
+}
+
+/// Was die Werkzeuge zur Bilanz beitragen, als Nachsatz („Davon … in der Skizze Profil.“).
+fn werkzeug_anteil(anteile: &[protokoll::Werkzeuganteil]) -> String {
+    anteile
+        .iter()
+        .filter(|a| a.groessen + a.gleichungen > 0)
+        .map(|a| {
+            let art = crate::werkzeugrahmen::eintrag(a.art);
+            t!(
+                format!(
+                    " Davon {} Größen und {} Gleichungen in der {} {}.",
+                    a.groessen,
+                    a.gleichungen,
+                    (art.name)(),
+                    a.name
+                ),
+                format!(
+                    " Of these, {} quantities and {} equations are in the {} {}.",
+                    a.groessen,
+                    a.gleichungen,
+                    (art.name)().to_lowercase(),
+                    a.name
+                )
+            )
+        })
+        .collect()
 }
 
 /// Die Bilanz einer Ebene als ein Satz: Größen, Gleichungen, Werte vorzugeben.

@@ -88,6 +88,7 @@ pub use diskret::{
     Wirkungsquelle,
 };
 pub use ebene::{
+    Werkzeuganteil,
     Abzweig, Abzweigart, BausteinEintrag, Bausteinwahl, Bauzustand, Bilanz, Dateiuebersicht,
     EbenenAnfrage, EbenenFehler, Ebenenbild, Ebenenelement, Ebeneninhalt, Ebenenknoten, Ebenenkopf,
     Ebenenlage, Ebenenwahl, Einsatz, Elementwert, FUNDE_HOECHSTENS, FindAnfrage, Findvorschlag,

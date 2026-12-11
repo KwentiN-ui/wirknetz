@@ -20,9 +20,10 @@ use wirknetz_kern::id::GroesseId;
 use wirknetz_kern::modell::{Inhalt, Modell};
 use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Quelltext};
 use wirknetz_kern::rechnen::Belegung;
+use wirknetz_kern::Ort;
 use wirknetz_kern::werkzeug::{Bezug, Form, PunktNr, Skizze, Werkzeugblock, Werkzeugeintrag};
 
-use crate::bestand::{Bestand, Datei};
+use crate::bestand::{Bestand, Datei, Geladen};
 
 /// Die Art des Kerns als Art des Protokolls.
 fn art(a: wirknetz_kern::werkzeug::Werkzeugart) -> protokoll::Werkzeugart {
@@ -97,10 +98,50 @@ fn ergebnisname(funktion: &str) -> (String, &'static str) {
     (text.to_owned(), zeichen)
 }
 
+/// Der Anteil jedes Werkzeugs an Größen und Gleichungen der obersten Ebene.
+pub(crate) fn anteile(modell: &Modell) -> Vec<protokoll::Werkzeuganteil> {
+    modell
+        .werkzeuge()
+        .iter()
+        .map(|w| {
+            let gehoert = |e: Option<&Werkzeugeintrag>| e.is_some_and(|e| e.kopf.name == w.kopf.name);
+            protokoll::Werkzeuganteil {
+                art: art(w.kopf.art),
+                name: w.kopf.name.clone(),
+                groessen: modell
+                    .groessen()
+                    .iter()
+                    .filter(|(g, _)| gehoert(modell.werkzeug_von_groesse(*g)))
+                    .count(),
+                gleichungen: modell
+                    .bloecke()
+                    .iter()
+                    .filter(|(b, _)| gehoert(modell.werkzeug_von_block(*b)))
+                    .count(),
+            }
+        })
+        .collect()
+}
+
 /// Werte der inneren Größen nahe der Zeichnung, die alle Bedingungen mit den Werten der
-/// Belegung erfüllen; sonst die Zeichnung selbst und `false`.
-fn geloest(modell: &Modell, eintrag: &Werkzeugeintrag, belegung: &Belegung) -> (Vec<f64>, bool) {
-    let start: Vec<f64> = eintrag
+/// Belegung erfüllen; die Größen des Modells ohne Wert, die dabei mitgelöst werden, stehen
+/// danach in der Belegung. Sonst die Zeichnung selbst und `false`.
+fn geloest(modell: &Modell, eintrag: &Werkzeugeintrag, belegung: &mut Belegung) -> (Vec<f64>, bool) {
+    let start = startwerte(modell, eintrag);
+    match eintrag.ziehe(modell, belegung, &start, &[]) {
+        Some(x) => {
+            for &(g, w) in &x.frei {
+                belegung.setze(g, w);
+            }
+            (x.innen, true)
+        }
+        None => (start, false),
+    }
+}
+
+/// Die Werte der inneren Größen, wie sie gezeichnet sind.
+fn startwerte(modell: &Modell, eintrag: &Werkzeugeintrag) -> Vec<f64> {
+    eintrag
         .groessen
         .iter()
         .map(|&g| {
@@ -109,37 +150,7 @@ fn geloest(modell: &Modell, eintrag: &Werkzeugeintrag, belegung: &Belegung) -> (
                 .and_then(wirknetz_kern::modell::Groesse::start)
                 .unwrap_or(0.0)
         })
-        .collect();
-    // Was das Werkzeug selbst festlegt (Lage im Ganzen: `Größe = Zahl`), bleibt an seinem
-    // Platz; das Ziehen allein dürfte die Skizze als Ganzes verschieben.
-    let fest: Vec<(usize, f64)> = eintrag
-        .bloecke
-        .iter()
-        .zip(&eintrag.blockzeilen)
-        .filter(|(_, z)| z.is_none())
-        .filter_map(|(&b, _)| {
-            let Inhalt::Gleichung { links, rechts } = modell.block(b)?.inhalt() else {
-                return None;
-            };
-            let g = match links {
-                Ausdruck::Groesse(g) => *g,
-                Ausdruck::Umgerechnet { innen, .. } => match **innen {
-                    Ausdruck::Groesse(g) => g,
-                    _ => return None,
-                },
-                _ => return None,
-            };
-            if !rechts.groessen().is_empty() {
-                return None;
-            }
-            let i = eintrag.groessen.iter().position(|&h| h == g)?;
-            Some((i, *start.get(i)?))
-        })
-        .collect();
-    match eintrag.ziehe(modell, belegung, &start, &fest) {
-        Some(x) => (x, true),
-        None => (start, false),
-    }
+        .collect()
 }
 
 /// Der Wert einer Größe: innen aus `x`, sonst aus der Belegung.
@@ -298,16 +309,45 @@ fn bindungen(
     liste
 }
 
-/// Die Belegung einer Wertquelle; `Zeichnung`, wenn es die Frage nicht (mehr) gibt.
-fn belegung(modell: &Modell, quelle: &Wertquelle) -> (Belegung, Wertquelle) {
-    match quelle {
-        Wertquelle::Frage(name) => modell
-            .frage(name)
-            .and_then(|f| f.stellung())
-            .map_or((Belegung::neu(), Wertquelle::Zeichnung), |s| {
-                (s.belegung().clone(), quelle.clone())
-            }),
-        Wertquelle::Zeichnung => (Belegung::neu(), Wertquelle::Zeichnung),
+/// Die Werte der Wertquelle: für eine Frage ihre gelöste Antwort (bekannte und gesuchte
+/// Größen). Lässt sich die Frage nicht lösen, bleiben ihre bekannten Werte, und der dritte
+/// Wert sagt, warum.
+fn belegung(geladen: &Geladen, quelle: &Wertquelle) -> (Belegung, Wertquelle, Option<String>) {
+    let Wertquelle::Frage(name) = quelle else {
+        return (Belegung::neu(), Wertquelle::Zeichnung, None);
+    };
+    let Some(stellung) = geladen.modell().frage(name).and_then(|f| f.stellung()) else {
+        return (Belegung::neu(), Wertquelle::Zeichnung, None);
+    };
+    let mut belegung = stellung.belegung().clone();
+    let geloest = geladen
+        .struktur()
+        .pruefe(stellung.frage())
+        .map_err(|f| f.to_string())
+        .and_then(|geprueft| {
+            Ort::neu(&geprueft, &belegung)
+                .and_then(Ort::loese)
+                .map(|l| l.belegung())
+                .map_err(|f| f.to_string())
+        });
+    match geloest {
+        Ok(werte) => {
+            for (g, w) in werte.iter() {
+                belegung.setze(g, w);
+            }
+            (belegung, quelle.clone(), None)
+        }
+        Err(grund) => (
+            belegung,
+            quelle.clone(),
+            Some(format!(
+                "{} {grund}",
+                t!(
+                    "Die Frage lässt sich nicht lösen; gezeigt sind nur ihre bekannten Werte.",
+                    "The question cannot be solved; only its known values are shown."
+                )
+            )),
+        ),
     }
 }
 
@@ -544,8 +584,8 @@ impl Bestand {
         let Some((kopfzeile, zeilen)) = abschnittszeilen(text, &eintrag.kopf.name) else {
             return Ok(None);
         };
-        let (belegung, werte) = belegung(modell, &anfrage.werte);
-        let (x, erfuellt) = geloest(modell, eintrag, &belegung);
+        let (mut belegung, werte, frage_fehler) = belegung(geladen, &anfrage.werte);
+        let (x, erfuellt) = geloest(modell, eintrag, &mut belegung);
         let wert = wertgeber(eintrag, &x, &belegung);
         let ergebnisse = ergebnisse(modell, eintrag, &wert);
         let inhalt = inhalt(modell, eintrag, &x, &belegung, text, &zeilen, &ergebnisse);
@@ -583,12 +623,14 @@ impl Bestand {
             frei: eintrag.freiheit(modell).frei,
             fragen: modell.fragen().iter().map(|f| f.name().to_owned()).collect(),
             werte,
-            unerfuellbar: (!erfuellt).then(|| {
-                t!(
-                    "Mit diesen Werten lässt sich die Zeichnung nicht erfüllen; gezeigt ist sie, wie sie im Text steht.",
-                    "These values cannot be met by the drawing; it is shown as written in the text."
-                )
-                .to_owned()
+            unerfuellbar: frage_fehler.or_else(|| {
+                (!erfuellt).then(|| {
+                    t!(
+                        "Mit diesen Werten lässt sich die Zeichnung nicht erfüllen; gezeigt ist sie, wie sie im Text steht.",
+                        "These values cannot be met by the drawing; it is shown as written in the text."
+                    )
+                    .to_owned()
+                })
             }),
         }))
     }
@@ -610,8 +652,8 @@ impl Bestand {
         let Some(eintrag) = modell.werkzeug(&anfrage.werkzeug) else {
             return Ok(leer);
         };
-        let (belegung, _) = belegung(modell, &anfrage.werte);
-        let (start, _) = geloest(modell, eintrag, &belegung);
+        let (mut belegung, _, _) = belegung(geladen, &anfrage.werte);
+        let (start, _) = geloest(modell, eintrag, &mut belegung);
         let x = match (&eintrag.block, &anfrage.griff) {
             (Werkzeugblock::Skizze(s), Werkzeuggriff::Skizzenpunkt(name)) => {
                 let Some(k) = s.punkt_nr(name).map(PunktNr::nummer) else {
@@ -624,6 +666,10 @@ impl Bestand {
         let Some(x) = x else {
             return Ok(leer);
         };
+        for &(g, w) in &x.frei {
+            belegung.setze(g, w);
+        }
+        let x = x.innen;
         let wert = wertgeber(eintrag, &x, &belegung);
         let ergebnisse = ergebnisse(modell, eintrag, &wert);
         let lage = match &eintrag.block {
@@ -657,6 +703,17 @@ pub(crate) fn fuehre_aus(
             alle.dedup();
             for z in alle.into_iter().rev() {
                 q.entferne_werkzeugzeile(werkzeug, z)?;
+            }
+        }
+        Werkzeugbefehl::ZeilenErsetzen(ersatz) => {
+            let mut alt: Vec<usize> = ersatz.iter().map(|(z, _)| *z).collect();
+            alt.sort_unstable();
+            alt.dedup();
+            for z in alt.into_iter().rev() {
+                q.entferne_werkzeugzeile(werkzeug, z)?;
+            }
+            for (_, neu) in ersatz {
+                q.fuege_werkzeugzeile_ein(werkzeug, neu)?;
             }
         }
         Werkzeugbefehl::WertSetzen { zeile, wert } => {

@@ -2012,7 +2012,10 @@ impl Bestand {
                     },
                     inhalt,
                     werte,
-                    bau: bauzustand(datei.meldungen.jetzt(), None, bilanz(&modell.freiheiten())),
+                    bau: protokoll::Bauzustand {
+                        werkzeuge: crate::werkzeug::anteile(modell),
+                        ..bauzustand(datei.meldungen.jetzt(), None, bilanz(&modell.freiheiten()))
+                    },
                 })
             }
             Ebenenwahl::Baustein(name) => {

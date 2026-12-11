@@ -652,6 +652,10 @@ pub struct Bauzustand {
     pub nur_aus_katalog: Vec<(String, String)>,
     /// Die Bilanz: Größen, Gleichungen, Werte vorzugeben.
     pub bilanz: Option<Bilanz>,
+    /// Der Anteil der Werkzeuge an Größen und Gleichungen der Bilanz (schon darin
+    /// enthalten), in der Reihenfolge des Texts.
+    #[serde(default)]
+    pub werkzeuge: Vec<Werkzeuganteil>,
 }
 
 /// Bilanz der Freiheiten einer Ebene samt ihrer Teile.
@@ -665,6 +669,19 @@ pub struct Bilanz {
     pub nachweise: usize,
     /// Werte, die man vorgeben muss (Größen minus Gleichungen; negativ: mehr Gleichungen).
     pub vorzugeben: isize,
+}
+
+/// Wie viele Größen und Gleichungen ein Werkzeug (etwa eine Skizze) zur Bilanz beiträgt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Werkzeuganteil {
+    /// Art des Werkzeugs.
+    pub art: crate::Werkzeugart,
+    /// Name des Werkzeugs.
+    pub name: String,
+    /// Innere Größen und Ergebnisse.
+    pub groessen: usize,
+    /// Gleichungen des Werkzeugs.
+    pub gleichungen: usize,
 }
 
 /// Lage einer Ebene oder der Grund, warum keine kommt.
