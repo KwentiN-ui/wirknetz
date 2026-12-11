@@ -867,7 +867,7 @@ fn einheiten_schoen(formel: &str) -> String {
         let zahl = vor.get(zahl_anfang..).unwrap_or_default();
         aus.push_str(vor);
         match zahl.parse::<f64>() {
-            Ok(w) if w == 0.0 => {}
+            Ok(0.0) => {}
             Ok(_) => {
                 aus.push(' ');
                 aus.push_str(&crate::format::einheit_schoen(einheit));
