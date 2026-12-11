@@ -211,6 +211,29 @@ mod endpunkte {
         im_dienst(move |b| b.uebersicht(&anfrage)).await
     }
 
+    /// Öffnet ein Werkzeug (Skizze …): Inhalt, Ergebnisse, Meldungen. `None`, wenn die
+    /// Datei kein gutes Modell oder kein solches Werkzeug hat.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Datei stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn werkzeug_oeffnen(
+        anfrage: protokoll::WerkzeugAnfrage,
+    ) -> Result<Result<Option<protokoll::Werkzeugstand>, DateiFehler>, ServerFnError> {
+        im_dienst(move |b| b.werkzeug(&anfrage)).await
+    }
+
+    /// Zieht am Griff eines Werkzeugs und löst live, ohne zu speichern.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Datei stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn werkzeug_ziehen(
+        anfrage: protokoll::ZiehAnfrage,
+    ) -> Result<Result<protokoll::ZiehAntwort, DateiFehler>, ServerFnError> {
+        im_dienst(move |b| b.ziehe_werkzeug(&anfrage)).await
+    }
+
     /// Vorschläge an der Schreibmarke des Editors. Der Editor ruft das direkt (fester
     /// Endpunkt `/api/editor_vorschlaege`, JSON hin und zurück).
     ///

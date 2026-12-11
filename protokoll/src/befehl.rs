@@ -140,6 +140,21 @@ pub enum Befehl {
     },
     /// Elemente entfernen, mit ihren Lagezeilen.
     Entfernen(Vec<Elementwahl>),
+    /// Ein Befehl an ein Werkzeug (Skizze …) der Datei; Rückgängig wie bei jedem Befehl.
+    Werkzeug {
+        /// Der Name des Werkzeugs.
+        werkzeug: String,
+        /// Der Befehl.
+        befehl: crate::Werkzeugbefehl,
+    },
+    /// Ein neues, leeres Werkzeug am Ende der Datei anlegen. Ist der Name vergeben, nimmt
+    /// der Dienst den nächsten freien.
+    WerkzeugAnlegen {
+        /// Welches Werkzeug.
+        art: crate::Werkzeugart,
+        /// Wunschname.
+        name: String,
+    },
     /// Größen eines Bausteins zu Anschlüssen machen (`port` statt `quantity`) oder
     /// zurück. Nur in der Ebene eines Bausteins.
     Anschluss {

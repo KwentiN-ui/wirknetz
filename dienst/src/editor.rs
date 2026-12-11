@@ -9,7 +9,7 @@ use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::textstelle::{Stelle, Textort};
 use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
 use wirknetz_kern::vorschlag::Vorschlagsart;
-use wirknetz_kern::{Art, Fehlerart, lies_modell_alles_mit};
+use wirknetz_kern::{Art, Fehlerart, Werkzeugart, lies_modell_alles_mit};
 
 use crate::bestand::Bestand;
 use crate::lesen::Ordnerquelle;
@@ -589,6 +589,9 @@ fn bedeutung_text(name: &impl std::fmt::Display, bedeutung: &Bedeutung) -> Strin
             )
         }
         Bedeutung::Baustein => t!(format!("Baustein {}", n), format!("component {}", n)),
+        Bedeutung::Werkzeug(art) => match art {
+            Werkzeugart::Skizze => t!(format!("Skizze {}", n), format!("sketch {}", n)),
+        },
         Bedeutung::Punkt => {
             t!(format!("Punkt {}", n), format!("point {}", n))
         }

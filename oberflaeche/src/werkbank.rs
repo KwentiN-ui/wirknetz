@@ -196,6 +196,8 @@ enum Ansicht {
     Punkte,
     /// Verlauf über x: die gelösten Felder der Frage über ihrer Laufgröße.
     Lauf,
+    /// Ein offenes Werkzeug (Skizze …), Name in der Adresse.
+    Werkzeug,
 }
 
 impl Ansicht {
@@ -209,6 +211,13 @@ impl Ansicht {
         match (abfrage.get_str("ansicht"), vorwahl) {
             (Some("code"), _) => Self::Code,
             (Some("punkte"), _) => Self::Punkte,
+            (Some("werkzeug"), _)
+                if abfrage
+                    .get_str(crate::werkzeugrahmen::WERKZEUG_SCHLUESSEL)
+                    .is_some() =>
+            {
+                Self::Werkzeug
+            }
             (Some("ebene"), _) | (Some("frage" | "lauf"), Vorwahl::Bauen) => Self::Ebene,
             (Some("frage"), Vorwahl::Fragen) => Self::Frage,
             (Some("lauf"), Vorwahl::Fragen) => Self::Lauf,
@@ -223,6 +232,7 @@ impl Ansicht {
             Self::Frage => "frage",
             Self::Punkte => "punkte",
             Self::Lauf => "lauf",
+            Self::Werkzeug => "werkzeug",
         }
     }
 }
@@ -661,6 +671,7 @@ fn Werkbank(
             a == Ansicht::Frage,
             a == Ansicht::Punkte,
             a == Ansicht::Lauf,
+            a == Ansicht::Werkzeug,
         ]
     });
     Effect::new(move |_| {
@@ -670,6 +681,7 @@ fn Werkbank(
             Ansicht::Frage => 2,
             Ansicht::Punkte => 3,
             Ansicht::Lauf => 4,
+            Ansicht::Werkzeug => 5,
         };
         if besucht.with_untracked(|b| b.get(i) == Some(&false)) {
             besucht.update(|b| {
@@ -681,6 +693,9 @@ fn Werkbank(
     });
     let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
     let (ebene_da, code_da, frage_da, punkte_da, lauf_da) = (da(0), da(1), da(2), da(3), da(4));
+    let werkzeug_da = da(5);
+    let werkzeug_name =
+        Memo::new(move |_| abfrage.with(|q| q.get(crate::werkzeugrahmen::WERKZEUG_SCHLUESSEL)));
     let navigate = leptos_router::hooks::use_navigate();
     // Wechsel des Reiters: die Auswahl geht mit. Zum Code springt die Schreibmarke auf die
     // Zeile des gewählten Elements; zurück zum Bild wird das Element unter der
@@ -696,7 +711,7 @@ fn Werkbank(
                 q.insert("ansicht", ziel.wert().to_owned());
             }
             match ziel {
-                Ansicht::Frage | Ansicht::Punkte | Ansicht::Lauf => {}
+                Ansicht::Frage | Ansicht::Punkte | Ansicht::Lauf | Ansicht::Werkzeug => {}
                 Ansicht::Code => {
                     // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
                     let marke = werkstand.marke.get_untracked();
@@ -735,6 +750,7 @@ fn Werkbank(
             move |_| wechsle(ziel)
         }
     };
+    let zum_werkzeug = reiter(Ansicht::Werkzeug);
     let ist_ansicht = move |a: Ansicht| move || ansicht.get() == a;
     // Die Karten der Verläufe im Ergebniskopf öffnen „Verlauf über x“.
     provide_context(crate::lauf::LaufZeigen(Callback::new(move |()| {
@@ -848,6 +864,9 @@ fn Werkbank(
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Ebene) data-ansicht="ebene" on:click=reiter(Ansicht::Ebene)>{t!("Ebene", "Level")}</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Punkte) data-ansicht="punkte" title=t!("Die Punkte des Modells als Gitter: Zeilen sind Größen, Spalten Punkte", "The model's points as a grid: rows are quantities, columns points") on:click=reiter(Ansicht::Punkte)>{t!("Punkte", "Points")}</button>
+                        {let zum_werkzeug = zum_werkzeug.clone(); move || werkzeug_name.get().map(|n| view! {
+                            <button type="button" class="reiter-knopf reiter-werkzeug" class:aktiv=ist_ansicht(Ansicht::Werkzeug) data-ansicht="werkzeug" title=t!("Das offene Werkzeug", "The open tool") on:click=zum_werkzeug.clone()>{format!("⬠ {n}")}</button>
+                        })}
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title=t!("Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten", "Solution path of the question: from the known ones on the left step by step to the sought ones") on:click=reiter(Ansicht::Frage)>{t!("Rechenweg", "Solution path")}</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Lauf) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen || !(hat_lauf.get() || ansicht.get() == Ansicht::Lauf) data-ansicht="lauf" title=t!("Die gelösten Verläufe der Frage über ihrer Laufgröße, untereinander auf einer Achse", "The solved plots of the question over their domain, stacked on one axis") on:click=reiter(Ansicht::Lauf)>{lauf_titel}</button>
                     </nav>
@@ -864,6 +883,11 @@ fn Werkbank(
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Punkte>
                         <Show when=move || punkte_da.get()>
                             <crate::gitter::Gitteransicht datei wahl/>
+                        </Show>
+                    </div>
+                    <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Werkzeug>
+                        <Show when=move || werkzeug_da.get() && werkzeug_name.with(Option::is_some)>
+                            <crate::werkzeugrahmen::Werkzeugansicht datei/>
                         </Show>
                     </div>
                     <div class="reiter-inhalt lauf-reiter" class:verborgen=move || ansicht.get() != Ansicht::Lauf>

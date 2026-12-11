@@ -1,0 +1,772 @@
+//! Werkzeugblöcke (GUI Scheibe 8): Werkzeug öffnen, Befehle am Text, Ziehen.
+//!
+//! Der Rahmen ist für alle Werkzeuge gleich: Kopf, Zeilen des Abschnitts, Ergebnisse mit
+//! Werten, Meldungen an Zeilen, gebundene Größen, Freiheitsgrade, Lösen nahe der
+//! Zeichnung. Was ein Werkzeug darüber hinaus zeigt, baut je ein Zweig von
+//! [`inhalt`] (Skizze: [`skizzenbild`]). Gerechnet wird nur mit dem Kern: Die Lage löst
+//! [`Werkzeugeintrag::ziehe`], die Ergebnisse sind die Formeln seiner Blöcke.
+
+use std::collections::{HashMap, HashSet};
+
+use protokoll::{
+    Bestimmtheit, DateiFehler, DateiPfad, Masswert, Skizzenbedingung, Skizzenbefehl, Skizzenbezug,
+    Skizzenbild, Skizzenelement, Skizzenform, Skizzenkontur, Skizzenpunkt, WerkzeugAnfrage,
+    WerkzeugEintrag, Werkzeugbefehl, Werkzeugbindung, Werkzeugeigen, Werkzeugergebnis,
+    Werkzeuggriff, Werkzeuginhalt, Werkzeugkopf, Werkzeuglage, Werkzeugmeldung, Werkzeugstand,
+    Wertquelle, ZiehAnfrage, ZiehAntwort,
+};
+use wirknetz_kern::ausdruck::Ausdruck;
+use wirknetz_kern::id::GroesseId;
+use wirknetz_kern::modell::{Inhalt, Modell};
+use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Quelltext};
+use wirknetz_kern::rechnen::Belegung;
+use wirknetz_kern::werkzeug::{Bezug, Form, PunktNr, Skizze, Werkzeugblock, Werkzeugeintrag};
+
+use crate::bestand::{Bestand, Datei};
+
+/// Die Art des Kerns als Art des Protokolls.
+fn art(a: wirknetz_kern::werkzeug::Werkzeugart) -> protokoll::Werkzeugart {
+    match a {
+        wirknetz_kern::werkzeug::Werkzeugart::Skizze => protokoll::Werkzeugart::Skizze,
+    }
+}
+
+/// Die Werkzeuge der obersten Ebene eines Modells, für Baum und Übersicht.
+pub(crate) fn eintraege(modell: &Modell) -> Vec<WerkzeugEintrag> {
+    modell
+        .werkzeuge()
+        .iter()
+        .map(|w| WerkzeugEintrag {
+            art: art(w.kopf.art),
+            name: w.kopf.name.clone(),
+            beschreibung: w.kopf.beschreibung.clone(),
+        })
+        .collect()
+}
+
+/// Ob eine Zeile des Texts leer oder nur Kommentar ist.
+fn ist_leer(zeile: &str) -> bool {
+    let z = zeile.trim();
+    z.is_empty() || z.starts_with('#')
+}
+
+/// Zeile des Kopfs (ab 1) und je Zeile des Abschnitts ihre Zeile in der Datei.
+fn abschnittszeilen(text: &str, werkzeug: &str) -> Option<(usize, Vec<usize>)> {
+    let q = Quelltext::lies(text);
+    let platz = q.finde(Elementart::Werkzeug, werkzeug, None)?;
+    let vorher: usize = q
+        .stuecke()
+        .get(..platz.nummer())?
+        .iter()
+        .map(|s| s.text().matches('\n').count())
+        .sum();
+    let stueck = q.stueck(platz)?.text();
+    let mut zeilen = stueck.lines().enumerate();
+    // Vor dem Kopf dürfen Kommentare stehen, die zum Stück gehören.
+    let kopf = zeilen.by_ref().find(|(_, z)| !ist_leer(z))?.0;
+    let innen = zeilen
+        .take_while(|(_, z)| z.trim() != "end")
+        .filter(|(_, z)| !ist_leer(z))
+        .map(|(i, _)| vorher + i + 1)
+        .collect();
+    Some((vorher + kopf + 1, innen))
+}
+
+/// Was ein Ergebnis ist, in der Sprache der Anfrage, und sein kurzes Zeichen.
+fn ergebnisname(funktion: &str) -> (String, &'static str) {
+    let (text, zeichen) = match funktion {
+        "area" => (t!("Fläche", "Area"), "A"),
+        "perimeter" => (t!("Umfang", "Perimeter"), "U"),
+        "centroid_y" => (t!("Schwerpunkt y", "Centroid y"), "y_S"),
+        "centroid_z" => (t!("Schwerpunkt z", "Centroid z"), "z_S"),
+        "inertia_y" => (t!("Flächenmoment um y", "Second moment about y"), "I_y"),
+        "inertia_z" => (t!("Flächenmoment um z", "Second moment about z"), "I_z"),
+        "inertia_yz" => (t!("Deviationsmoment", "Product of inertia"), "I_yz"),
+        "inertia_1" => (t!("größtes Hauptmoment", "Major principal moment"), "I_1"),
+        "inertia_2" => (t!("kleinstes Hauptmoment", "Minor principal moment"), "I_2"),
+        "section_modulus_y" => (
+            t!("Widerstandsmoment um y", "Section modulus about y"),
+            "W_y",
+        ),
+        "section_modulus_z" => (
+            t!("Widerstandsmoment um z", "Section modulus about z"),
+            "W_z",
+        ),
+        _ => return (funktion.to_owned(), ""),
+    };
+    (text.to_owned(), zeichen)
+}
+
+/// Werte der inneren Größen nahe der Zeichnung, die alle Bedingungen mit den Werten der
+/// Belegung erfüllen; sonst die Zeichnung selbst und `false`.
+fn geloest(modell: &Modell, eintrag: &Werkzeugeintrag, belegung: &Belegung) -> (Vec<f64>, bool) {
+    let start: Vec<f64> = eintrag
+        .groessen
+        .iter()
+        .map(|&g| {
+            modell
+                .groesse(g)
+                .and_then(wirknetz_kern::modell::Groesse::start)
+                .unwrap_or(0.0)
+        })
+        .collect();
+    // Was das Werkzeug selbst festlegt (Lage im Ganzen: `Größe = Zahl`), bleibt an seinem
+    // Platz; das Ziehen allein dürfte die Skizze als Ganzes verschieben.
+    let fest: Vec<(usize, f64)> = eintrag
+        .bloecke
+        .iter()
+        .zip(&eintrag.blockzeilen)
+        .filter(|(_, z)| z.is_none())
+        .filter_map(|(&b, _)| {
+            let Inhalt::Gleichung { links, rechts } = modell.block(b)?.inhalt() else {
+                return None;
+            };
+            let g = match links {
+                Ausdruck::Groesse(g) => *g,
+                Ausdruck::Umgerechnet { innen, .. } => match **innen {
+                    Ausdruck::Groesse(g) => g,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            if !rechts.groessen().is_empty() {
+                return None;
+            }
+            let i = eintrag.groessen.iter().position(|&h| h == g)?;
+            Some((i, *start.get(i)?))
+        })
+        .collect();
+    match eintrag.ziehe(modell, belegung, &start, &fest) {
+        Some(x) => (x.innen, true),
+        None => (start, false),
+    }
+}
+
+/// Der Wert einer Größe: innen aus `x`, sonst aus der Belegung.
+fn wertgeber<'a>(
+    eintrag: &'a Werkzeugeintrag,
+    x: &'a [f64],
+    belegung: &'a Belegung,
+) -> impl Fn(GroesseId) -> Option<f64> + 'a {
+    move |g| {
+        eintrag
+            .groessen
+            .iter()
+            .position(|&h| h == g)
+            .and_then(|i| x.get(i).copied())
+            .or_else(|| belegung.wert(g))
+    }
+}
+
+/// Ein Ergebnis: Funktion, innere Größe und Formel in SI mit Faktor und Versatz seiner
+/// Einheit.
+type Ergebnisformel<'m> = (&'static str, GroesseId, Option<(&'m Ausdruck, f64, f64)>);
+
+/// Die Ergebnisse mit ihren Werten. Ergebnisse dürfen andere nutzen (Schwerpunkt aus der
+/// Fläche): ausgewertet wird, bis nichts Neues mehr dazukommt.
+fn ergebnisse(
+    modell: &Modell,
+    eintrag: &Werkzeugeintrag,
+    wert: &dyn Fn(GroesseId) -> Option<f64>,
+) -> Vec<Werkzeugergebnis> {
+    // Jede Gleichung steht in SI: links die Größe (umgerechnet), rechts die Formel.
+    let formeln: Vec<Ergebnisformel<'_>> = eintrag
+        .kopf
+        .art
+        .ergebnisse()
+        .iter()
+        .filter_map(|f| {
+            let g = modell.groesse_id(&eintrag.kopf.innen(f))?;
+            let formel = eintrag.bloecke.iter().find_map(|&b| {
+                let Inhalt::Gleichung { links, rechts } = modell.block(b)?.inhalt() else {
+                    return None;
+                };
+                match links {
+                    Ausdruck::Groesse(h) if *h == g => Some((rechts, 1.0, 0.0)),
+                    Ausdruck::Umgerechnet {
+                        innen,
+                        faktor,
+                        versatz,
+                    } if **innen == Ausdruck::Groesse(g) => Some((rechts, *faktor, *versatz)),
+                    _ => None,
+                }
+            });
+            Some((*f, g, formel))
+        })
+        .collect();
+    let mut werte: HashMap<GroesseId, f64> = HashMap::new();
+    for _ in 0..=formeln.len() {
+        let mut neu = false;
+        for (_, g, formel) in &formeln {
+            if werte.contains_key(g) {
+                continue;
+            }
+            let v = formel.and_then(|(f, faktor, versatz)| {
+                let si = f.wert(&|h: GroesseId| {
+                    if formeln.iter().any(|(_, k, _)| *k == h) {
+                        werte.get(&h).copied()
+                    } else {
+                        wert(h)
+                    }
+                })?;
+                Some((si - versatz) / faktor)
+            });
+            if let Some(v) = v.filter(|v| v.is_finite()) {
+                werte.insert(*g, v);
+                neu = true;
+            }
+        }
+        if !neu {
+            break;
+        }
+    }
+    // Rundungsrauschen (ein Deviationsmoment von 1e-10 neben 4e5) als Null.
+    let gross = |einheit: &str| {
+        formeln
+            .iter()
+            .filter(|(_, g, _)| modell.groesse(*g).is_some_and(|x| x.einheit() == einheit))
+            .filter_map(|(_, g, _)| werte.get(g))
+            .fold(0.0_f64, |m, v| m.max(v.abs()))
+    };
+    formeln
+        .iter()
+        .filter_map(|(funktion, g, _)| {
+            let groesse = modell.groesse(*g)?;
+            let nutzer = modell
+                .bloecke()
+                .iter()
+                .filter(|(b, _)| !modell.ist_innenblock(*b))
+                .filter(|(_, block)| match block.inhalt() {
+                    Inhalt::Gleichung { links, rechts } => {
+                        links.groessen().contains(g) || rechts.groessen().contains(g)
+                    }
+                    _ => false,
+                })
+                .map(|(_, block)| block.name().to_owned())
+                .collect();
+            let (beschreibung, zeichen) = ergebnisname(funktion);
+            Some(Werkzeugergebnis {
+                funktion: (*funktion).to_owned(),
+                beschreibung,
+                zeichen: zeichen.to_owned(),
+                wert: werte.get(g).map(|&v| {
+                    if v.abs() < 1e-12 * gross(groesse.einheit()) {
+                        0.0
+                    } else {
+                        v
+                    }
+                }),
+                einheit: groesse.einheit().to_owned(),
+                nutzer,
+            })
+        })
+        .collect()
+}
+
+/// Die Modellgrößen, die die Zeilen des Werkzeugs nennen.
+fn bindungen(
+    modell: &Modell,
+    eintrag: &Werkzeugeintrag,
+    belegung: &Belegung,
+) -> Vec<Werkzeugbindung> {
+    let mut gesehen = HashSet::new();
+    let mut liste = Vec::new();
+    for (&b, zeile) in eintrag.bloecke.iter().zip(&eintrag.blockzeilen) {
+        if zeile.is_none() {
+            continue;
+        }
+        let Some(Inhalt::Gleichung { links, rechts }) =
+            modell.block(b).map(wirknetz_kern::Block::inhalt)
+        else {
+            continue;
+        };
+        for g in links.groessen().into_iter().chain(rechts.groessen()) {
+            let Some(groesse) = modell.groesse(g) else {
+                continue;
+            };
+            if groesse.ist_innen() || !gesehen.insert(g) {
+                continue;
+            }
+            liste.push(Werkzeugbindung {
+                name: groesse.name().to_owned(),
+                einheit: groesse.einheit().to_owned(),
+                beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
+                wert: belegung.wert(g),
+            });
+        }
+    }
+    liste
+}
+
+/// Die Belegung einer Wertquelle; `Zeichnung`, wenn es die Frage nicht (mehr) gibt.
+fn belegung(modell: &Modell, quelle: &Wertquelle) -> (Belegung, Wertquelle) {
+    match quelle {
+        Wertquelle::Frage(name) => modell
+            .frage(name)
+            .and_then(|f| f.stellung())
+            .map_or((Belegung::neu(), Wertquelle::Zeichnung), |s| {
+                (s.belegung().clone(), quelle.clone())
+            }),
+        Wertquelle::Zeichnung => (Belegung::neu(), Wertquelle::Zeichnung),
+    }
+}
+
+/// Die Formel hinter `=` einer Bedingung mit ihrem Wert.
+/// Der Wert ist in den Einheiten der genannten Größen (die Formel ist noch nicht in SI
+/// umgerechnet).
+fn masswert(modell: &Modell, text: &str, belegung: &Belegung) -> Masswert {
+    let finde = |n: &str| modell.groesse_id(n);
+    let wert = wirknetz_kern::ausdruck::lies::<wirknetz_kern::id::Modellebene, _>(text, &finde)
+        .ok()
+        .and_then(|a| a.wert(&|g| belegung.wert(g)))
+        .filter(|v| v.is_finite());
+    Masswert {
+        text: text.to_owned(),
+        wert,
+    }
+}
+
+/// Der Inhalt je Werkzeug.
+fn inhalt(
+    modell: &Modell,
+    eintrag: &Werkzeugeintrag,
+    x: &[f64],
+    belegung: &Belegung,
+    text: &str,
+    zeilen: &[usize],
+    ergebnisse: &[Werkzeugergebnis],
+) -> Werkzeuginhalt {
+    match &eintrag.block {
+        Werkzeugblock::Skizze(s) => Werkzeuginhalt::Skizze(skizzenbild(
+            modell, eintrag, s, x, belegung, text, zeilen, ergebnisse,
+        )),
+    }
+}
+
+/// Die Lagen der Punkte aus den Werten der inneren Größen.
+fn punktlagen(skizze: &Skizze, x: &[f64]) -> Vec<[f64; 2]> {
+    (0..skizze.punkte().len())
+        .map(|k| {
+            [
+                x.get(2 * k).copied().unwrap_or(0.0),
+                x.get(2 * k + 1).copied().unwrap_or(0.0),
+            ]
+        })
+        .collect()
+}
+
+fn form(f: Form) -> Skizzenform {
+    match f {
+        Form::Linie { anfang, ende } => Skizzenform::Linie {
+            anfang: anfang.nummer(),
+            ende: ende.nummer(),
+        },
+        Form::Bogen {
+            mitte,
+            anfang,
+            ende,
+        } => Skizzenform::Bogen {
+            mitte: mitte.nummer(),
+            anfang: anfang.nummer(),
+            ende: ende.nummer(),
+        },
+        Form::Kreis { mitte, rand } => Skizzenform::Kreis {
+            mitte: mitte.nummer(),
+            rand: rand.nummer(),
+        },
+    }
+}
+
+fn bezug(b: Bezug) -> Skizzenbezug {
+    match b {
+        Bezug::Punkt(p) => Skizzenbezug::Punkt(p.nummer()),
+        Bezug::Gerade(a, b) => Skizzenbezug::Gerade(a.nummer(), b.nummer()),
+        Bezug::Rund { mitte, rand } => Skizzenbezug::Rund {
+            mitte: mitte.nummer(),
+            rand: rand.nummer(),
+        },
+    }
+}
+
+/// Der Wert eines Ergebnisses aus der Liste.
+fn ergebnis(liste: &[Werkzeugergebnis], funktion: &str) -> Option<f64> {
+    liste
+        .iter()
+        .find(|e| e.funktion == funktion)
+        .and_then(|e| e.wert)
+}
+
+/// Die Skizze mit gelösten Lagen, Farben, Konturen, Schwerpunkt und Hauptachse.
+#[expect(clippy::too_many_arguments, reason = "alles, was das Bild braucht")]
+#[expect(clippy::too_many_lines, reason = "ein Abschnitt je Teil des Bilds")]
+fn skizzenbild(
+    modell: &Modell,
+    eintrag: &Werkzeugeintrag,
+    skizze: &Skizze,
+    x: &[f64],
+    belegung: &Belegung,
+    text: &str,
+    zeilen: &[usize],
+    ergebnisse: &[Werkzeugergebnis],
+) -> Skizzenbild {
+    let freiheit = eintrag.freiheit(modell);
+    let freie_punkte = skizze.freie_punkte(eintrag, &freiheit);
+    let freie_elemente = skizze.freie_elemente(&freie_punkte);
+    let ueber = skizze.ueberbestimmte(eintrag, &freiheit);
+    let lagen = punktlagen(skizze, x);
+    let punkte = skizze
+        .punkte()
+        .iter()
+        .enumerate()
+        .map(|(i, p)| Skizzenpunkt {
+            name: p.name.clone(),
+            lage: lagen.get(i).copied().unwrap_or(p.lage),
+            zeile: p.zeile,
+            frei: freie_punkte.contains(&PunktNr::aus(i)),
+        })
+        .collect();
+    let elemente = skizze
+        .elemente()
+        .iter()
+        .enumerate()
+        .map(|(i, e)| Skizzenelement {
+            form: form(e.form),
+            konstruktion: e.konstruktion,
+            zeile: e.zeile,
+            bestimmt: if freie_elemente.contains(&i) {
+                Bestimmtheit::Frei
+            } else {
+                Bestimmtheit::Bestimmt
+            },
+        })
+        .collect();
+    let textzeilen: Vec<&str> = text.lines().collect();
+    let bedingungen = skizze
+        .bedingungen()
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let zeile = zeilen
+                .get(b.zeile)
+                .and_then(|z| textzeilen.get(z.saturating_sub(1)))
+                .map(|z| z.split('#').next().unwrap_or_default().trim())
+                .unwrap_or_default();
+            let werte = b
+                .werte
+                .iter()
+                .map(|o| {
+                    masswert(
+                        modell,
+                        zeile.get(o.von..o.bis).unwrap_or_default(),
+                        belegung,
+                    )
+                })
+                .collect();
+            Skizzenbedingung {
+                wort: b.art.wort().to_owned(),
+                bezuege: b.bezuege.iter().copied().map(bezug).collect(),
+                werte,
+                zeile: b.zeile,
+                ueberbestimmt: ueber.contains(&i),
+            }
+        })
+        .collect();
+    let konturen = skizze
+        .konturen()
+        .iter()
+        .map(|k| Skizzenkontur {
+            kanten: k
+                .kanten
+                .iter()
+                .filter_map(|&(f, richtung)| {
+                    let i = skizze.elemente().iter().position(|e| e.form == f)?;
+                    Some((i, richtung < 0.0))
+                })
+                .collect(),
+            loch: k.ist_loch(),
+        })
+        .collect();
+    let schwerpunkt = ergebnis(ergebnisse, "centroid_y").zip(ergebnis(ergebnisse, "centroid_z"));
+    let hauptachse = match (
+        ergebnis(ergebnisse, "inertia_y"),
+        ergebnis(ergebnisse, "inertia_z"),
+        ergebnis(ergebnisse, "inertia_yz"),
+    ) {
+        // Eigenrichtung von [[I_z, I_yz], [I_yz, I_y]] (Momente zweiten Grades von y, z).
+        (Some(iy), Some(iz), Some(iyz)) => Some(0.5 * (2.0 * iyz).atan2(iz - iy)),
+        _ => None,
+    };
+    let wert = wertgeber(eintrag, x, belegung);
+    let umgeklappt = eintrag
+        .block
+        .pruefe_loesung(eintrag, &wert)
+        .err()
+        .map(|k| k.to_string());
+    Skizzenbild {
+        punkte,
+        elemente,
+        bedingungen,
+        konturen,
+        schwerpunkt: schwerpunkt.map(|(y, z)| [y, z]),
+        hauptachse,
+        umgeklappt,
+    }
+}
+
+impl Bestand {
+    fn werkzeugdatei(&self, pfad: &DateiPfad) -> Result<&Datei, DateiFehler> {
+        self.dateien
+            .get(pfad)
+            .map(AsRef::as_ref)
+            .ok_or_else(|| DateiFehler::Unbekannt {
+                datei: pfad.clone(),
+            })
+    }
+
+    /// Öffnet ein Werkzeug: Inhalt, gelöst mit den Werten der Wertquelle, Ergebnisse,
+    /// Meldungen, Bindungen. `None`, wenn die Datei kein gutes Modell oder kein solches
+    /// Werkzeug hat.
+    ///
+    /// # Errors
+    /// Unbekannte Datei.
+    pub fn werkzeug(
+        &self,
+        anfrage: &WerkzeugAnfrage,
+    ) -> Result<Option<Werkzeugstand>, DateiFehler> {
+        let datei = self.werkzeugdatei(&anfrage.datei)?;
+        let (Some(geladen), Some(text)) = (datei.geladen.as_ref(), datei.text()) else {
+            return Ok(None);
+        };
+        let modell = geladen.modell();
+        let Some(eintrag) = modell.werkzeug(&anfrage.werkzeug) else {
+            return Ok(None);
+        };
+        let Some((kopfzeile, zeilen)) = abschnittszeilen(text, &eintrag.kopf.name) else {
+            return Ok(None);
+        };
+        let (belegung, werte) = belegung(modell, &anfrage.werte);
+        let (x, erfuellt) = geloest(modell, eintrag, &belegung);
+        let wert = wertgeber(eintrag, &x, &belegung);
+        let ergebnisse = ergebnisse(modell, eintrag, &wert);
+        let inhalt = inhalt(modell, eintrag, &x, &belegung, text, &zeilen, &ergebnisse);
+        let meldungen = datei
+            .meldungen
+            .jetzt()
+            .iter()
+            .filter(|m| m.datei == anfrage.datei)
+            .filter_map(|m| {
+                let zeile = if m.stelle.zeile == kopfzeile {
+                    None
+                } else {
+                    Some(zeilen.iter().position(|&z| z == m.stelle.zeile)?)
+                };
+                Some(Werkzeugmeldung {
+                    zeile,
+                    art: m.art,
+                    text: m.satz.clone(),
+                })
+            })
+            .collect();
+        Ok(Some(Werkzeugstand {
+            kopf: Werkzeugkopf {
+                art: art(eintrag.kopf.art),
+                name: eintrag.kopf.name.clone(),
+                einheit: eintrag.kopf.einheit.clone(),
+                beschreibung: eintrag.kopf.beschreibung.clone(),
+                zeile: kopfzeile,
+                zeilen,
+            },
+            inhalt,
+            ergebnisse,
+            meldungen,
+            bindungen: bindungen(modell, eintrag, &belegung),
+            frei: eintrag.freiheit(modell).frei,
+            fragen: modell.fragen().iter().map(|f| f.name().to_owned()).collect(),
+            werte,
+            unerfuellbar: (!erfuellt).then(|| {
+                t!(
+                    "Mit diesen Werten lässt sich die Zeichnung nicht erfüllen; gezeigt ist sie, wie sie im Text steht.",
+                    "These values cannot be met by the drawing; it is shown as written in the text."
+                )
+                .to_owned()
+            }),
+        }))
+    }
+
+    /// Zieht am Griff eines Werkzeugs und löst live, ohne zu speichern.
+    ///
+    /// # Errors
+    /// Unbekannte Datei.
+    pub fn ziehe_werkzeug(&self, anfrage: &ZiehAnfrage) -> Result<ZiehAntwort, DateiFehler> {
+        let leer = ZiehAntwort {
+            lage: None,
+            ergebnisse: Vec::new(),
+        };
+        let datei = self.werkzeugdatei(&anfrage.datei)?;
+        let Some(geladen) = datei.geladen.as_ref() else {
+            return Ok(leer);
+        };
+        let modell = geladen.modell();
+        let Some(eintrag) = modell.werkzeug(&anfrage.werkzeug) else {
+            return Ok(leer);
+        };
+        let (belegung, _) = belegung(modell, &anfrage.werte);
+        let (start, _) = geloest(modell, eintrag, &belegung);
+        let x = match (&eintrag.block, &anfrage.griff) {
+            (Werkzeugblock::Skizze(s), Werkzeuggriff::Skizzenpunkt(name)) => {
+                let Some(k) = s.punkt_nr(name).map(PunktNr::nummer) else {
+                    return Ok(leer);
+                };
+                let gezogen = [(2 * k, anfrage.ziel[0]), (2 * k + 1, anfrage.ziel[1])];
+                eintrag
+                    .ziehe(modell, &belegung, &start, &gezogen)
+                    .map(|g| g.innen)
+            }
+        };
+        let Some(x) = x else {
+            return Ok(leer);
+        };
+        let wert = wertgeber(eintrag, &x, &belegung);
+        let ergebnisse = ergebnisse(modell, eintrag, &wert);
+        let lage = match &eintrag.block {
+            Werkzeugblock::Skizze(s) => Werkzeuglage::Skizze(punktlagen(s, &x)),
+        };
+        Ok(ZiehAntwort {
+            lage: Some(lage),
+            ergebnisse,
+        })
+    }
+}
+
+/// Führt einen Werkzeugbefehl am Quelltext aus.
+///
+/// # Errors
+/// Was der Kern ablehnt.
+pub(crate) fn fuehre_aus(
+    q: &mut Quelltext,
+    werkzeug: &str,
+    befehl: &Werkzeugbefehl,
+) -> Result<(), Aenderungsfehler> {
+    match befehl {
+        Werkzeugbefehl::ZeilenEinfuegen(zeilen) => {
+            for z in zeilen {
+                q.fuege_werkzeugzeile_ein(werkzeug, z)?;
+            }
+        }
+        Werkzeugbefehl::Entfernen(zeilen) => {
+            let mut alle = mitzuentfernen(q, werkzeug, zeilen);
+            alle.sort_unstable();
+            alle.dedup();
+            for z in alle.into_iter().rev() {
+                q.entferne_werkzeugzeile(werkzeug, z)?;
+            }
+        }
+        Werkzeugbefehl::WertSetzen { zeile, wert } => {
+            q.setze_bedingungswert(werkzeug, *zeile, wert)?;
+        }
+        Werkzeugbefehl::Eigen(Werkzeugeigen::Skizze(Skizzenbefehl::Lagen(lagen))) => {
+            let lagen: Vec<(&str, f64, f64)> =
+                lagen.iter().map(|(n, y, z)| (n.as_str(), *y, *z)).collect();
+            q.setze_skizzenpunkte(werkzeug, &lagen)?;
+        }
+    }
+    Ok(())
+}
+
+/// Die Zeilen, die mit `zeilen` gehen: Was einen entfernten Punkt nennt, eine Bedingung an
+/// einer entfernten Linie und Punkte, die danach kein Element mehr nutzt.
+fn mitzuentfernen(q: &Quelltext, werkzeug: &str, zeilen: &[usize]) -> Vec<usize> {
+    let mut alle = zeilen.to_vec();
+    let Some(modell) = q.modell().modell else {
+        return alle;
+    };
+    let Some(eintrag) = modell.werkzeug(werkzeug) else {
+        return alle;
+    };
+    match &eintrag.block {
+        Werkzeugblock::Skizze(s) => {
+            let weg_elemente: Vec<Form> = s
+                .elemente()
+                .iter()
+                .filter(|e| zeilen.contains(&e.zeile))
+                .map(|e| e.form)
+                .collect();
+            let mut weg_punkte: Vec<PunktNr> = (0..s.punkte().len())
+                .map(PunktNr::aus)
+                .filter(|&p| s.punkt(p).is_some_and(|p| zeilen.contains(&p.zeile)))
+                .collect();
+            // Punkte, die nur entfernte Elemente nutzten.
+            for f in &weg_elemente {
+                for p in f.punkte() {
+                    let sonst = s
+                        .elemente()
+                        .iter()
+                        .filter(|e| !zeilen.contains(&e.zeile))
+                        .any(|e| e.form.punkte().contains(&p));
+                    if !sonst && !weg_punkte.contains(&p) {
+                        weg_punkte.push(p);
+                    }
+                }
+            }
+            alle.extend(
+                weg_punkte
+                    .iter()
+                    .filter_map(|&p| s.punkt(p).map(|p| p.zeile)),
+            );
+            alle.extend(
+                s.elemente()
+                    .iter()
+                    .filter(|e| e.form.punkte().iter().any(|p| weg_punkte.contains(p)))
+                    .map(|e| e.zeile),
+            );
+            let linie_weg = |a: PunktNr, b: PunktNr| {
+                weg_elemente.iter().any(|f| {
+                    matches!(*f, Form::Linie { anfang, ende }
+                        if (anfang, ende) == (a, b) || (anfang, ende) == (b, a))
+                })
+            };
+            alle.extend(
+                s.bedingungen()
+                    .iter()
+                    .filter(|b| {
+                        b.bezuege.iter().any(|&z| match z {
+                            Bezug::Gerade(a, e) => linie_weg(a, e),
+                            Bezug::Punkt(_) | Bezug::Rund { .. } => false,
+                        }) || b
+                            .bezuege
+                            .iter()
+                            .flat_map(|z| z.punkte())
+                            .any(|p| weg_punkte.contains(&p))
+                    })
+                    .map(|b| b.zeile),
+            );
+        }
+    }
+    alle
+}
+
+/// Legt ein leeres Werkzeug am Ende des Texts an; gibt den Namen zurück.
+///
+/// # Errors
+/// Was der Kern ablehnt.
+pub(crate) fn lege_an(
+    q: &mut Quelltext,
+    art: protokoll::Werkzeugart,
+    wunsch: &str,
+) -> Result<String, Aenderungsfehler> {
+    let wunsch = if wunsch.trim().is_empty() {
+        match art {
+            protokoll::Werkzeugart::Skizze => "Skizze",
+        }
+    } else {
+        wunsch.trim()
+    };
+    let name = q
+        .freier_name(None, Elementart::Werkzeug, wunsch)
+        .unwrap_or_else(|| wunsch.to_owned());
+    let kopf = match art {
+        protokoll::Werkzeugart::Skizze => format!("{} {name} [mm]\nend\n", art.wort()),
+    };
+    q.fuege_ein(wirknetz_kern::quelltext::Einfuegeort::Dateiende, &kopf)?;
+    Ok(name)
+}

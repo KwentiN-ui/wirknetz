@@ -2221,6 +2221,11 @@ impl Bestand {
         };
         Ok(Dateiuebersicht {
             fragen,
+            werkzeuge: if anfrage.unter.is_none() {
+                crate::werkzeug::eintraege(modell)
+            } else {
+                Vec::new()
+            },
             bausteine: hier
                 .iter()
                 .map(|b| BausteinEintrag {

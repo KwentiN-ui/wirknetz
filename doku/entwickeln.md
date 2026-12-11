@@ -62,6 +62,49 @@ Löser, Einfluss und Rechengang brauchen daher keinen Sonderfall.
    lesen die Wörter und Formelstücke über den Rahmen. Das Testwerkzeug `probe`
    (`kern/src/werkzeug/probe.rs`, nur in Tests) zeigt den kleinsten vollständigen Fall.
 
+## Ein Werkzeug in der Oberfläche anlegen
+
+Im Kern steht ein Werkzeug, sobald die Schritte oben getan sind. In Protokoll, Dienst und
+Oberfläche kommt es über einen gemeinsamen Rahmen dazu. Die Nachrichten sind für alle
+Werkzeuge dieselben:
+
+- **Öffnen**: `WerkzeugAnfrage` → `Werkzeugstand`.
+- **Befehl**: `Befehl::Werkzeug` mit `Werkzeugbefehl` (Zeilen einfügen, Zeilen entfernen,
+  Wert setzen).
+- **Ziehen**: `ZiehAnfrage` → `ZiehAntwort`.
+
+Was je Werkzeug verschieden ist, steht in einem `enum` je Art im gemeinsamen Umschlag
+(`protokoll/src/werkzeug.rs`). Der Compiler zeigt jede Stelle:
+
+1. **Protokoll**: einen Zweig in `Werkzeugart`. Dazu je einen in `Werkzeuginhalt` (was die
+   Arbeitsfläche zeigt), in `Werkzeugeigen` (eigene Befehle, falls die drei allgemeinen
+   nicht reichen), in `Werkzeuggriff` (was sich ziehen lässt) und in `Werkzeuglage` (die
+   Lage beim Ziehen).
+2. **Dienst** (`dienst/src/werkzeug.rs`): je ein Zweig in `art`, `inhalt` (aus dem
+   `Werkzeugblock` des Kerns), `fuehre_aus` für die eigenen Befehle, `mitzuentfernen` und
+   `ziehe_werkzeug`. Kopf, Zeilen, Ergebnisse mit Werten, Meldungen an Zeilen,
+   Bindungen, Freiheitsgrade und das Lösen nahe der Zeichnung sind gemeinsam. Die
+   Wertquelle (Zeichnung oder eine gespeicherte Frage) ist es auch.
+3. **Oberfläche**: ein Modul mit der Arbeitsfläche (Vorbild `oberflaeche/src/skizze.rs`)
+   und ein `Registereintrag`: Name, Symbol, Knöpfe der Werkzeugleiste (Modus, Handlung,
+   Schalter, je mit Taste) und `flaeche`. Dazu ein Zweig in `werkzeugrahmen::eintrag`.
+
+Der Rahmen (`oberflaeche/src/werkzeugrahmen.rs`) bringt für alle Werkzeuge mit:
+
+- den Reiter in der Werkbank (`?ansicht=werkzeug&werkzeug=Name`) und den Eintrag im Baum,
+- den Kopf mit Titel, Einheit, Beschreibung und Freiheitsgraden,
+- die Wertquelle,
+- Rückgängig und Wiederholen über den Text (Strg+Z, Strg+Y),
+- die Werkzeugleiste mit Tasten,
+- den Dialog „Maß binden“ (`Werkzeugkontext::binden`). Er bindet an eine Größe oder legt
+  eine neue an.
+- die Ergebnisliste (Beschreibung vor dem Formelzeichen) und die gebundenen Größen,
+- die Meldungen des Kerns an den gewählten Zeilen.
+
+Die Arbeitsfläche schickt alles über den `Werkzeugkontext`: `sende`, `sende_alle`, `ziehe`
+und `ziehen_vorbei`. Sie meldet ihre möglichen Handlungen (`moeglich`) und die gewählten
+Zeilen (`gewaehlt`).
+
 ## Entwickeln mit Neuladen
 
 ```sh
@@ -118,6 +161,7 @@ node pruefung/zeichnen.js http://127.0.0.1:3010 "$kopie"
 | `diskret.js` | Kataloge, Auswahlen, ganze Zahlen, Nachbarwahl |
 | `bestes.js` | Optimierung, Lastfälle |
 | `teile.js` | Teile, Anschlüsse und Symbole im Bild |
+| `skizze.js` | Skizze öffnen, Werte aus einer Frage, Punkt ziehen, Maß binden, Rückgängig (ändert Dateien) |
 | `bauen.js`, `zeichnen.js` | Bauen in Code und Bild, ein Modell nur aus Gesten |
 | `fragen.js`, `gitter.js` | gespeicherte Fragen, Punkte im Gitter |
 | `nachzug.js`, `scheibe4.js` … `scheibe6.js`, `bereich.js` | Werte an Plätzen, Werkstatt, Einstieg, Kataloge, Streuung, Frage über einen Bereich |
