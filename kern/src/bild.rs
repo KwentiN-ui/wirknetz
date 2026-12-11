@@ -392,6 +392,21 @@ pub enum Hinweisursache {
         /// Name der Größe.
         groesse: String,
     },
+    /// Ein Wert eines Punkts ist null oder negativ, seine Größe hat aber keinen Bereich und
+    /// ist damit positiv: Eine Frage von diesem Punkt aus ist nicht rechenbar. Die Stelle ist
+    /// der Wert. Der Editor bietet an, hinter der Einheit der Größe einen nach oben offenen
+    /// Bereich zu ergänzen (`0..`, bei einem negativen Wert ab diesem Wert).
+    PunktwertNichtPositiv {
+        /// Name des Punkts.
+        punkt: String,
+        /// Name der Größe.
+        groesse: String,
+        /// Der Wert, wie der Kern ihn schreibt.
+        wert: String,
+        /// Der Name der Größe in ihrer Zeile `quantity`; `None`, wenn sie nicht in der
+        /// gelesenen Datei selbst steht (Baustein, genutzte Datei).
+        name: Option<Stelle>,
+    },
     /// Ein Wert eines Katalogs liegt außerhalb des Bereichs oder der Wertemenge der Größe
     /// seiner Spalte: Eine Frage mit dieser Zeile ist nicht rechenbar. Die Stelle ist die
     /// Zelle.
@@ -576,6 +591,20 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "der Wert von \"{groesse}\" im Punkt \"{punkt}\" liegt außerhalb des Bereichs der Größe",
                 "the value of \"{groesse}\" in the point \"{punkt}\" is outside the range of the quantity"
+            ),
+            Self::PunktwertNichtPositiv {
+                punkt,
+                groesse,
+                wert,
+                ..
+            } => schreibe!(
+                f,
+                "der Wert {wert} von \"{groesse}\" im Punkt \"{punkt}\" ist nicht positiv; \
+                 ohne Bereich ist \"{groesse}\" positiv, für null und negative Werte braucht \
+                 sie einen Bereich wie `0..`",
+                "the value {wert} of \"{groesse}\" in the point \"{punkt}\" is not positive; \
+                 without a range \"{groesse}\" is positive, zero and negative values need a \
+                 range like `0..`"
             ),
             Self::KatalogwertAusserhalb {
                 katalog,

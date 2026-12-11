@@ -109,7 +109,7 @@ fn wertart_negative_werte_und_wirkformen() {
     relativ(wert(&a, "x2"), -0.256_749_008_3, 1e-8, "x2");
     let xs = a.verzeichnis.groesse(&GroesseName::neu("xs")).unwrap();
     assert_eq!(xs.wertart, Wertart::MitVorzeichen);
-    assert!(xs.bereich.is_some_and(|b| b.unten < 0.0));
+    assert!(xs.bereich.is_some_and(|b| b.unten.is_some_and(|u| u < 0.0)));
     let m = a.verzeichnis.groesse(&GroesseName::neu("m")).unwrap();
     assert_eq!(m.wertart, Wertart::Positiv);
     // z mit Vorzeichen über x positiv; die Waage summiert in derselben Form.

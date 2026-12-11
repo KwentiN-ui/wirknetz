@@ -108,9 +108,12 @@ impl Zeile {
 
     fn setze_spanne(&self, b: &Bereichsangabe) {
         let (von, bis) = if b.von.trim().is_empty() && b.bis.trim().is_empty() {
-            self.info.bereich.map_or_else(Default::default, |m| {
-                (format!("{}", m.unten), format!("{}", m.oben))
-            })
+            self.info
+                .bereich
+                .and_then(|m| m.geschlossen())
+                .map_or_else(Default::default, |m| {
+                    (format!("{}", m.unten), format!("{}", m.oben))
+                })
         } else {
             (b.von.clone(), b.bis.clone())
         };
@@ -130,23 +133,32 @@ impl Zeile {
     }
 
     /// Beim Wechsel auf über Bereich: leere Felder mit dem Bereich im Modell, sonst um den
-    /// Wert herum (±20 %).
+    /// Wert herum (±20 %). Eine offene Seite des Bereichs (`0..`) füllt die Vorgabespanne um
+    /// den Wert ([`protokoll::Grenzen::spanne_um`]).
     fn spanne_vorbelegen(&self) {
         if !(self.von.get_untracked().trim().is_empty()
             && self.bis.get_untracked().trim().is_empty())
         {
             return;
         }
-        if let Some(m) = self.info.bereich {
-            self.von.set(format!("{}", m.unten));
-            self.bis.set(format!("{}", m.oben));
-        } else if let Some(x) = self
+        let x = self
             .wert
-            .with_untracked(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok())
-        {
-            let (a, b) = (0.8 * x, 1.2 * x);
-            self.von.set(format!("{}", a.min(b)));
-            self.bis.set(format!("{}", a.max(b)));
+            .with_untracked(|t| protokoll::dezimalpunkt(t).trim().parse::<f64>().ok());
+        let spanne = match (self.info.bereich, x) {
+            (Some(m), x) => match (m.geschlossen(), x) {
+                (Some(g), _) => Some((g.unten, g.oben)),
+                (None, Some(x)) => Some(m.spanne_um(x)),
+                (None, None) => None,
+            },
+            (None, Some(x)) => {
+                let (a, b) = (0.8 * x, 1.2 * x);
+                Some((a.min(b), a.max(b)))
+            }
+            (None, None) => None,
+        };
+        if let Some((a, b)) = spanne {
+            self.von.set(format!("{a}"));
+            self.bis.set(format!("{b}"));
         }
     }
 
@@ -2823,7 +2835,7 @@ fn gescheitert_hinweis(g: Gescheitert) -> AnyView {
 #[component]
 fn Schieber(
     name: GroesseName,
-    bereich: Option<protokoll::Bereich>,
+    bereich: Option<protokoll::Grenzen>,
     wertart: protokoll::Wertart,
     menge: protokoll::Wertemenge,
     wert: ArcRwSignal<String>,

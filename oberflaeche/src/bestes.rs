@@ -8,8 +8,8 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
     Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Blockkennung,
-    Frage, GroesseInfo, GroesseName, Guete, Lastfall, Loesbarkeitsgrenze, Nachweiswert, Optimiert,
-    Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag, Zielrichtung,
+    Frage, Grenzen, GroesseInfo, GroesseName, Guete, Lastfall, Loesbarkeitsgrenze, Nachweiswert,
+    Optimiert, Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag, Zielrichtung,
 };
 
 use crate::api;
@@ -127,6 +127,7 @@ pub(crate) fn betroffene_groesse(f: &BestesFehler) -> Option<&GroesseName> {
     match f {
         BestesFehler::FreieNichtBekannt { groesse }
         | BestesFehler::FreieOhneBereich { groesse }
+        | BestesFehler::FreieBereichOffen { groesse }
         | BestesFehler::SuchbereichUngueltig { groesse, .. }
         | BestesFehler::SuchbereichNichtPositiv { groesse, .. }
         | BestesFehler::SuchbereichAusserhalbModell { groesse, .. }
@@ -172,12 +173,21 @@ pub(crate) fn zusatzgroesse_info(text: &str) -> Option<GroesseInfo> {
     let beschreibung = text
         .split_once('"')
         .map_or_else(String::new, |(_, r)| r.trim_end_matches('"').to_owned());
+    // Eine Seite darf fehlen (`0..`, `..50`), nicht beide.
     let bereich = text.split_whitespace().find_map(|w| {
         let (u, o) = w.split_once("..")?;
-        Some(protokoll::Bereich {
-            unten: u.parse().ok()?,
-            oben: o.parse().ok()?,
-        })
+        let seite = |t: &str| -> Option<Option<f64>> {
+            if t.is_empty() {
+                Some(None)
+            } else {
+                t.parse().ok().map(Some)
+            }
+        };
+        let b = protokoll::Grenzen {
+            unten: seite(u)?,
+            oben: seite(o)?,
+        };
+        (b.unten.is_some() || b.oben.is_some()).then_some(b)
     });
     Some(GroesseInfo {
         herkunft: protokoll::Herkunft::direkt(&name),
@@ -187,7 +197,7 @@ pub(crate) fn zusatzgroesse_info(text: &str) -> Option<GroesseInfo> {
         beschreibung,
         bereich,
         wertart: match bereich {
-            Some(b) if b.unten <= 0.0 => protokoll::Wertart::MitVorzeichen,
+            Some(b) if b.unten.is_none_or(|u| u <= 0.0) => protokoll::Wertart::MitVorzeichen,
             _ => protokoll::Wertart::Positiv,
         },
         menge: protokoll::Wertemenge::Stetig,
@@ -289,9 +299,10 @@ pub(crate) struct OptZeile {
 }
 
 impl OptZeile {
-    /// Aus der Vorgabe der Adresse; ohne Suchbereich vorbelegt mit dem Bereich im Modell.
-    pub(crate) fn neu(o: &Optimiert, modell: Option<Bereich>) -> Self {
-        let (von, bis) = match o.suchbereich.or(modell) {
+    /// Aus der Vorgabe der Adresse; ohne Suchbereich vorbelegt mit dem Bereich im Modell,
+    /// wenn er beide Grenzen hat.
+    pub(crate) fn neu(o: &Optimiert, modell: Option<Grenzen>) -> Self {
+        let (von, bis) = match o.suchbereich.or(modell.and_then(|m| m.geschlossen())) {
             Some(b) => (format!("{}", b.unten), format!("{}", b.oben)),
             None => (String::new(), String::new()),
         };
@@ -315,8 +326,9 @@ impl OptZeile {
 
     /// Für die Adresse: Ein Suchbereich gleich dem Bereich im Modell und einer, der nicht
     /// gelesen werden kann, fallen weg (`variiert=h` wie früher).
-    pub(crate) fn optimiert(&self, modell: Option<Bereich>) -> Optimiert {
+    pub(crate) fn optimiert(&self, modell: Option<Grenzen>) -> Optimiert {
         let gelesen = lies_bereich(&self.von.get_untracked(), &self.bis.get_untracked());
+        let modell = modell.and_then(|m| m.geschlossen());
         Optimiert {
             groesse: self.groesse.clone(),
             suchbereich: gelesen.filter(|b| Some(*b) != modell),
@@ -351,16 +363,17 @@ pub(crate) enum Mangel {
     /// Eine positive Größe mit „von“ bei null oder darunter.
     NichtPositiv,
     /// Ganz außerhalb des Bereichs im Modell.
-    AusserhalbModell(Bereich),
+    AusserhalbModell(Grenzen),
 }
 
 /// Prüft einen Suchbereich an der Zeile. `Ok(Some(b))`: Ein Teil liegt außerhalb des
-/// Modellbereichs `b`; die Suche bleibt im Schnitt.
+/// Modellbereichs `b`; die Suche bleibt im Schnitt. Eine offene Seite des Modellbereichs
+/// begrenzt nicht.
 pub(crate) fn pruefe_suchbereich(
     von: &str,
     bis: &str,
     info: &GroesseInfo,
-) -> Result<Option<Bereich>, Mangel> {
+) -> Result<Option<Grenzen>, Mangel> {
     if von.trim().is_empty() || bis.trim().is_empty() {
         return Err(Mangel::Fehlt);
     }
@@ -374,10 +387,12 @@ pub(crate) fn pruefe_suchbereich(
     let Some(m) = info.bereich else {
         return Ok(None);
     };
-    if s.unten.max(m.unten) >= s.oben.min(m.oben) {
+    let unten = m.unten.unwrap_or(f64::NEG_INFINITY);
+    let oben = m.oben.unwrap_or(f64::INFINITY);
+    if s.unten.max(unten) >= s.oben.min(oben) {
         return Err(Mangel::AusserhalbModell(m));
     }
-    Ok((s.unten < m.unten || s.oben > m.oben).then_some(m))
+    Ok((s.unten < unten || s.oben > oben).then_some(m))
 }
 
 impl Mangel {
@@ -1072,6 +1087,7 @@ fn fehler_knoepfe(f: &BestesFehler, h: Handlungen) -> AnyView {
     };
     match f {
         BestesFehler::FreieOhneBereich { .. }
+        | BestesFehler::FreieBereichOffen { .. }
         | BestesFehler::SuchbereichUngueltig { .. }
         | BestesFehler::SuchbereichNichtPositiv { .. } => {
             view! { {vorschlagen()} {nehmen()} }.into_any()

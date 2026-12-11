@@ -58,7 +58,7 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
             None => Art::Folgt,
         },
         beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
-        bereich: groesse.bereich().map(|b| protokoll::Bereich {
+        bereich: groesse.bereich().map(|b| protokoll::Grenzen {
             unten: b.untere(),
             oben: b.obere(),
         }),
@@ -86,7 +86,7 @@ pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInf
             None => Art::Folgt,
         },
         beschreibung: groesse.beschreibung().unwrap_or_default().to_owned(),
-        bereich: groesse.bereich().map(|b| protokoll::Bereich {
+        bereich: groesse.bereich().map(|b| protokoll::Grenzen {
             unten: b.untere(),
             oben: b.obere(),
         }),

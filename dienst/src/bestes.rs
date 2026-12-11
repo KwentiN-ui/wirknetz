@@ -247,8 +247,8 @@ fn herkunft(h: wirknetz_kern::Randherkunft) -> Randherkunft {
     }
 }
 
-fn bereich(b: wirknetz_kern::Bereich) -> protokoll::Bereich {
-    protokoll::Bereich {
+fn bereich(b: wirknetz_kern::Bereich) -> protokoll::Grenzen {
+    protokoll::Grenzen {
         unten: b.untere(),
         oben: b.obere(),
     }
@@ -518,6 +518,7 @@ fn fehler(f: wirknetz_kern::BestesFehler) -> BestesFehler {
         K::ZielNichtGesucht { name } => BestesFehler::ZielNichtGesucht { ziel: g(name) },
         K::FreieNichtBekannt { name } => BestesFehler::FreieNichtBekannt { groesse: g(name) },
         K::FreieOhneBereich { name } => BestesFehler::FreieOhneBereich { groesse: g(name) },
+        K::FreieBereichOffen { name, .. } => BestesFehler::FreieBereichOffen { groesse: g(name) },
         K::FreieDiskret { name } => BestesFehler::FreieDiskret { groesse: g(name) },
         K::ZielOhneFreie { name } => BestesFehler::ZielOhneFreie { ziel: g(name) },
         K::UnterStaerke { bloecke } => BestesFehler::UnterStaerke {

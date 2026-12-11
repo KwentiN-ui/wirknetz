@@ -42,7 +42,8 @@ pub struct Unsichere {
     /// Der Kasten: je unsicherer bekannter Größe mit Bereich ihre Spanne (der Bereich,
     /// erweitert um den Wert der Frage, wenn er außerhalb liegt).
     pub kasten: Vec<Kastengroesse>,
-    /// Unsichere bekannte Größen ohne Bereich: Sie tragen nichts zum Band bei.
+    /// Unsichere bekannte Größen ohne Bereich mit beiden Grenzen (keiner oder ein offener
+    /// wie `0..`): Sie tragen nichts zum Band bei.
     pub ohne_bereich: Vec<GroesseId>,
     /// Größen, deren Wert in der Frage außerhalb ihres Bereichs liegt: Die Spanne einer
     /// bekannten Größe ist um den Wert erweitert; eine Katalogspalte steht nicht im Kasten
@@ -67,11 +68,14 @@ impl Unsichere {
             if groesse.art() != Some(Art::Unsicher) || ohne == Some(g) {
                 continue;
             }
-            let Some(bereich) = groesse.bereich() else {
+            let Some((bereich, (unten, oben))) = groesse
+                .bereich()
+                .and_then(|b| b.geschlossen().map(|grenzen| (b, grenzen)))
+            else {
                 unsichere.ohne_bereich.push(g);
                 continue;
             };
-            let Ok(mut spanne) = Kastengroesse::neu(g, bereich.untere(), bereich.obere()) else {
+            let Ok(mut spanne) = Kastengroesse::neu(g, unten, oben) else {
                 continue;
             };
             if let Some(wert) = belegung.wert(g)
@@ -94,7 +98,10 @@ impl Unsichere {
             let Some(wert) = spaltenwert(frage, belegung, g) else {
                 continue;
             };
-            let Some(bereich) = groesse.bereich() else {
+            let Some((bereich, (unten, oben))) = groesse
+                .bereich()
+                .and_then(|b| b.geschlossen().map(|grenzen| (b, grenzen)))
+            else {
                 unsichere.ohne_bereich.push(g);
                 continue;
             };
@@ -104,7 +111,7 @@ impl Unsichere {
                 unsichere.ausserhalb.push(g);
                 continue;
             }
-            if let Ok(spanne) = Kastengroesse::neu(g, bereich.untere(), bereich.obere()) {
+            if let Ok(spanne) = Kastengroesse::neu(g, unten, oben) {
                 unsichere.kasten.push(spanne);
             }
         }

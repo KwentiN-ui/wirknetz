@@ -161,10 +161,27 @@ fn schnitt_leer() {
     };
     assert_eq!(name, "x");
     assert_eq!(suchbereich, sb(0.1, 1.0));
-    assert_eq!((modell.untere(), modell.obere()), (2.0, 10.0));
+    assert_eq!(modell.geschlossen(), Some((2.0, 10.0)));
     // Berühren ist leer.
     assert!(matches!(
         klein_suche("2..10", Some(sb(0.1, 2.0))),
+        Err(BestesFehler::SuchbereichAusserhalbModell { .. })
+    ));
+}
+
+#[test]
+fn offener_modellbereich_braucht_suchbereich() {
+    let modell = klein("1..");
+    assert!(matches!(
+        klein_suche("1..", None),
+        Err(BestesFehler::FreieBereichOffen { name, modell: m })
+            if name == "x" && m == modell.groesse(id(&modell, "x")).unwrap().bereich().unwrap()
+    ));
+    // Mit Suchbereich: Die offene Seite begrenzt nicht, die vorhandene schon.
+    let mit = klein_suche("1..", Some(sb(0.5, 5.0))).unwrap();
+    assert!(gefunden(&mit).ziel_vorher.is_finite());
+    assert!(matches!(
+        klein_suche("1..", Some(sb(0.1, 0.5))),
         Err(BestesFehler::SuchbereichAusserhalbModell { .. })
     ));
 }

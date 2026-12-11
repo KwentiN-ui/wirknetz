@@ -55,14 +55,15 @@ pub fn form(f: protokoll::Wirkform) -> &'static str {
     }
 }
 
-/// Runder Schritt einer Größe mit Vorzeichen für Sätze: 1 % der Bereichsbreite, auf 1, 2
+/// Runder Schritt einer Größe mit Vorzeichen für Sätze: 1 % der Maßbreite des Bereichs
+/// (geschlossen die Breite, mit offener Seite der Betrag der Grenze, mindestens 1), auf 1, 2
 /// oder 5 mal eine Zehnerpotenz gerundet (nächster im logarithmischen Maß). Ohne Bereich 1.
 #[must_use]
-pub fn schritt(bereich: Option<protokoll::Bereich>) -> f64 {
+pub fn schritt(bereich: Option<protokoll::Grenzen>) -> f64 {
     let Some(b) = bereich else {
         return 1.0;
     };
-    let roh = 0.01 * (b.oben - b.unten);
+    let roh = 0.01 * b.massbreite();
     if !(roh.is_finite() && roh > 0.0) {
         return 1.0;
     }
@@ -77,7 +78,7 @@ pub fn schritt(bereich: Option<protokoll::Bereich>) -> f64 {
 /// Faktor, mit dem der Wert eines Einflusses in das Maß seines Satzes übergeht: 1 für den
 /// Exponenten, 0.01 für „je 1 %“, Δ für „je Δ“, Δ·100 für „% je Δ“.
 #[must_use]
-pub fn mass_faktor(f: protokoll::Wirkform, bereich_x: Option<protokoll::Bereich>) -> f64 {
+pub fn mass_faktor(f: protokoll::Wirkform, bereich_x: Option<protokoll::Grenzen>) -> f64 {
     match f {
         protokoll::Wirkform::Exponent => 1.0,
         protokoll::Wirkform::EinheitenJeRelativ => 0.01,
@@ -106,7 +107,7 @@ fn schritt_text(d: f64) -> String {
 #[must_use]
 pub fn mass_zusatz(
     f: protokoll::Wirkform,
-    bereich_x: Option<protokoll::Bereich>,
+    bereich_x: Option<protokoll::Grenzen>,
     einheit_x: &str,
     einheit_z: &str,
 ) -> String {
@@ -183,7 +184,7 @@ pub struct Satzgroesse<'a> {
     /// Einheit; `1` und leer werden nicht genannt.
     pub einheit: &'a str,
     /// Bereich.
-    pub bereich: Option<protokoll::Bereich>,
+    pub bereich: Option<protokoll::Grenzen>,
     /// Beschreibung; steht im Satz vor dem Zeichen, leer nur das Zeichen.
     pub beschreibung: &'a str,
 }
@@ -848,15 +849,15 @@ mod tests {
     #[test]
     fn saetze_mit_vorzeichen() {
         use protokoll::{
-            Abstand, Bereich, BlockName, Einfluss, GroesseName, Richtung, Wirkform, Zustand,
+            Abstand, BlockName, Einfluss, Grenzen, GroesseName, Richtung, Wirkform, Zustand,
         };
         let (x, z) = (GroesseName::neu("x_min"), GroesseName::neu("z"));
         let mit = Satzgroesse {
             name: &x,
             einheit: "1",
-            bereich: Some(Bereich {
-                unten: -2.0,
-                oben: 2.0,
+            bereich: Some(Grenzen {
+                unten: Some(-2.0),
+                oben: Some(2.0),
             }),
             beschreibung: "",
         };
@@ -868,9 +869,9 @@ mod tests {
         };
         assert!((schritt(mit.bereich) - 0.05).abs() < 1e-15);
         assert!(
-            (schritt(Some(Bereich {
-                unten: -1.0,
-                oben: 10.0
+            (schritt(Some(Grenzen {
+                unten: Some(-1.0),
+                oben: Some(10.0)
             })) - 0.1)
                 .abs()
                 < 1e-15

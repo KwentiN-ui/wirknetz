@@ -400,7 +400,7 @@ pub(crate) fn OhneBereich() -> impl IntoView {
                 .collect_view();
             Some(view! {
                 <p class="rest unschaerfe-ohne-bereich" data-unschaerfe-ohne-bereich="">
-                    {t!("Unsicher, aber ohne Bereich (tragen nichts zur Streuung bei): ", "Uncertain, but without a range (add nothing to the scatter): ")} {knoepfe}
+                    {t!("Unsicher, aber ohne Bereich mit beiden Grenzen (tragen nichts zur Streuung bei): ", "Uncertain, but without a range with both limits (add nothing to the scatter): ")} {knoepfe}
                 </p>
             })
         })

@@ -501,6 +501,12 @@ pub enum BestesFehler {
         /// Die Größe.
         groesse: GroesseName,
     },
+    /// Eine freie Größe hat im Modell einen nach einer Seite offenen Bereich (`0..`) und
+    /// keinen Suchbereich.
+    FreieBereichOffen {
+        /// Die Größe.
+        groesse: GroesseName,
+    },
     /// Ein Suchbereich ist keiner: eine Grenze nicht endlich oder „von“ nicht kleiner als
     /// „bis“.
     SuchbereichUngueltig {
@@ -522,8 +528,8 @@ pub enum BestesFehler {
         groesse: GroesseName,
         /// Der Suchbereich.
         suchbereich: Bereich,
-        /// Der Bereich im Modell.
-        modell: Bereich,
+        /// Der Bereich im Modell; eine Seite darf offen sein.
+        modell: crate::Grenzen,
     },
     /// Eine Größe ist mit verschiedenen Suchbereichen genannt.
     SuchbereichDoppelt {
@@ -669,6 +675,13 @@ impl fmt::Display for BestesFehler {
                     "{groesse} is to be optimised but is not a known quantity of the question."
                 )
             }
+            Self::FreieBereichOffen { groesse } => schreibe!(
+                f,
+                "Suchbereich für {groesse} angeben: Der Bereich im Modell ist zu einer Seite \
+                 offen, und die Suche muss wissen, wie weit sie gehen darf.",
+                "Give a search range for {groesse}: the range in the model is open on one \
+                 side, and the search must know how far it may go."
+            ),
             Self::FreieOhneBereich { groesse } => schreibe!(
                 f,
                 "Suchbereich für {groesse} angeben: Das Modell nennt keinen Bereich, und die \
@@ -707,13 +720,12 @@ impl fmt::Display for BestesFehler {
             } => schreibe!(
                 f,
                 "Der Suchbereich von {groesse} ({} bis {}) liegt außerhalb des Bereichs im \
-                 Modell ({} bis {}); dort gilt das Modell nicht.",
+                 Modell ({}); dort gilt das Modell nicht.",
                 "The search range of {groesse} ({} to {}) lies outside the range in the \
-                 model ({} to {}); the model does not hold there.",
+                 model ({}); the model does not hold there.",
                 suchbereich.unten,
                 suchbereich.oben,
-                modell.unten,
-                modell.oben
+                modell.text(|w| w.to_string())
             ),
             Self::SuchbereichDoppelt { groesse } => {
                 schreibe!(
@@ -859,8 +871,12 @@ mod tests {
             BestesFehler::SuchbereichAusserhalbModell {
                 groesse: g(),
                 suchbereich: sb(),
-                modell: sb(),
+                modell: crate::Grenzen {
+                    unten: Some(0.0),
+                    oben: None,
+                },
             },
+            BestesFehler::FreieBereichOffen { groesse: g() },
             BestesFehler::SuchbereichDoppelt { groesse: g() },
             BestesFehler::FreieDiskret { groesse: g() },
             BestesFehler::ZielOhneFreie { ziel: g() },

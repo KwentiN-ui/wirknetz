@@ -524,12 +524,12 @@ fn gleichsetzen_schneidet_bereiche_und_uebernimmt_die_art_von_aussen() {
     let q = modell.groesse(id(&modell, "g.x")).unwrap();
     assert_eq!(q.name(), "q");
     let bereich = q.bereich().unwrap();
-    assert_eq!((bereich.untere(), bereich.obere()), (5.0, 10.0));
+    assert_eq!(bereich.geschlossen(), Some((5.0, 10.0)));
     // h.x ist g.y: ohne Art außen bleibt sie ohne Art, obwohl x im Baustein waehlbar ist.
     assert_eq!(id(&modell, "h.x"), id(&modell, "g.y"));
     let gy = modell.groesse(id(&modell, "g.y")).unwrap();
     assert_eq!(
-        (gy.art(), gy.bereich().map(|b| b.obere())),
+        (gy.art(), gy.bereich().and_then(|b| b.obere())),
         (None, Some(10.0))
     );
     assert_eq!(id(&modell, "h.y"), id(&modell, "r"));

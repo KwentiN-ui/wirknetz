@@ -505,8 +505,10 @@ fn suchbereich_der_frage() {
     };
     assert!(matches!(
         fehler(mit_bereich("h", 5.0, 6.0)),
-        BestesFehler::SuchbereichAusserhalbModell { modell: Bereich { unten, oben }, .. }
-            if (unten - 0.3).abs() < 1e-12 && (oben - 3.0).abs() < 1e-12
+        BestesFehler::SuchbereichAusserhalbModell {
+            modell: protokoll::Grenzen { unten: Some(unten), oben: Some(oben) },
+            ..
+        } if (unten - 0.3).abs() < 1e-12 && (oben - 3.0).abs() < 1e-12
     ));
     assert!(matches!(
         fehler(mit_bereich("h", 1.3, 1.0)),

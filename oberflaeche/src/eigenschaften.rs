@@ -592,7 +592,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
     let art = RwSignal::new(g.art);
     let bereich = RwSignal::new(
         g.bereich
-            .map(|x| format!("{}..{}", x.unten, x.oben))
+            .map(|x| x.text(|w| w.to_string()))
             .unwrap_or_default(),
     );
     // Rolle für Verläufe: Zahl, Laufgröße mit Grenzen oder Verlauf über einer Laufgröße.
@@ -740,7 +740,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 </select>
             </label>
             {
-                let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1", "from..to, e.g. 0.02..0.1"));
+                let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."));
                 view! { <div style:display=move || if ist_lauf() { "none" } else { "" }>{bereich_feld}</div> }
             }
             // Unsicher ohne Bereich: Die Antwort kann ihre Unschärfe nicht zeigen (Scheibe 6).

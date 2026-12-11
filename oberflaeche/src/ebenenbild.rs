@@ -276,18 +276,8 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                 art.to_owned()
             });
             if let Some(b) = g.bereich {
-                angaben.push(t!(
-                    format!(
-                        "Bereich {} … {}",
-                        crate::format::kurz(b.unten),
-                        crate::format::kurz(b.oben)
-                    ),
-                    format!(
-                        "Range {} … {}",
-                        crate::format::kurz(b.unten),
-                        crate::format::kurz(b.oben)
-                    )
-                ));
+                let text = crate::teile::bereich_mit(b, crate::format::kurz);
+                angaben.push(t!(format!("Bereich {text}"), format!("Range {text}")));
             }
             view! {
                 <p class="kaertchen-titel"><strong>{titel}</strong> " " <code>{g.lauf.zeichen(g.name.als_str())}</code></p>
