@@ -581,7 +581,8 @@ pub fn Werkbankseite() -> impl IntoView {
         <Show
             when=move || pfad.with(Option::is_some)
             fallback=|| view! {
-                <MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Dateipfad in der Adresse", "No valid file path in the address").to_owned()/>
+                <crate::Kopfleiste/>
+                <div class="blatt"><MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Dateipfad in der Adresse", "No valid file path in the address").to_owned()/></div>
             }
         >
             {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Bauen/> })}
@@ -603,7 +604,8 @@ pub fn Modellseite() -> impl IntoView {
         <Show
             when=move || pfad.with(Option::is_some)
             fallback=|| view! {
-                <MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Modellname in der Adresse", "No valid model name in the address").to_owned()/>
+                <crate::Kopfleiste/>
+                <div class="blatt"><MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Modellname in der Adresse", "No valid model name in the address").to_owned()/></div>
             }
         >
             {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Fragen/> })}
@@ -815,7 +817,7 @@ fn Werkbank(
     });
 
     view! {
-        <div class="werkbank-kopf">
+        <crate::Kopfleiste>
             <span class="datei-name">{move || datei.get().to_string()}</span>
             <nav class="vorwahl" aria-label=t!("Vorwahl", "Mode")>
                 <a href=vorwahl_link(Vorwahl::Bauen) class:aktiv=ist(Vorwahl::Bauen) data-vorwahl="bauen">{t!("Bauen", "Build")}</a>
@@ -824,7 +826,7 @@ fn Werkbank(
             <button type="button" class="finder-knopf" title=t!("Größen, Blöcke, Bausteine und Dateien finden", "Find quantities, blocks, components and files") on:click=move |_| finder_offen.set(true)>
                 {t!("Suchen …", "Search …")} <kbd>{t!("Strg+K", "Ctrl+K")}</kbd>
             </button>
-        </div>
+        </crate::Kopfleiste>
         <crate::finder::Finder datei abfrage offen=finder_offen/>
         <Show when=move || vorwahl.get() == Vorwahl::Fragen>
             <crate::werkzeuge::MitErsterAntwort>

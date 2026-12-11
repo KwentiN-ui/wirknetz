@@ -66,6 +66,8 @@ fn abschnitt(
 pub fn Startseite() -> impl IntoView {
     let liste = Resource::new(|| (), |()| dateien_holen());
     view! {
+        <crate::Kopfleiste/>
+        <div class="blatt">
         <h1>{t!("Modellordner", "Model folder")}</h1>
         <div class="start-neu">
             <crate::baum::NeueDatei knopf=t!("Neues Modell", "New model") platzhalter="name.wn"/>
@@ -106,5 +108,6 @@ pub fn Startseite() -> impl IntoView {
                 }
             })}
         </Suspense>
+        </div>
     }
 }
