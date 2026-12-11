@@ -46,6 +46,7 @@ mod gitter;
 mod herkunft;
 mod kasten;
 mod kennung;
+mod lauf;
 mod rechengang;
 mod verlauf;
 
@@ -129,6 +130,9 @@ pub use kasten::{
 pub use kennung::{
     AuswahlName, BausteinName, BlockName, Blockkennung, FallName, GroesseName, ModellName,
     PunktName, ReiheName, TeilName, TeilPfad, ZeilenName,
+};
+pub use lauf::{
+    Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,
