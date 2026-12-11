@@ -48,6 +48,7 @@ use std::fmt;
 use crate::ausdruck::{FormelFehler, gefaltet, lies_zahl};
 use crate::bestes::{BestesFehler, BestesFrage, Lastfall, Suchbereich, Variiert, Ziel};
 use crate::bild::{Hinweis, Hinweisursache};
+use crate::feld::Feldrolle;
 use crate::id::{AuswahlId, GroesseId, Kennung, ZusatzId};
 use crate::kasten::{Kastengroesse, Kastenstelle};
 use crate::lesen::{
@@ -444,6 +445,18 @@ pub enum Fragehindernis {
         /// Der Name, wie er unter `range` steht.
         name: String,
     },
+    /// Ein Verlauf oder eine Laufgröße steht unter `known`: Bekannt sind nur Zahlen; ein
+    /// Verlauf folgt aus seinen Blöcken und Bedingungen.
+    VerlaufBekannt {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
+    /// Eine Laufgröße steht unter `find`: Gesucht werden Verläufe über ihr oder Zahlen
+    /// wie `argmax(w)`.
+    LaufgroesseGesucht {
+        /// Der Name, wie er dasteht.
+        name: String,
+    },
     /// `range` steht zusammen mit `goal`, `optimize` oder `loadcase`: Die Frage über
     /// einen Bereich und die Suche nach dem Besten gehen noch nicht in einer Frage.
     BereichMitBestem {
@@ -463,6 +476,16 @@ impl fmt::Display for Fragehindernis {
                 f,
                 "die Größe \"{name}\" gibt es nicht",
                 "the quantity \"{name}\" does not exist"
+            ),
+            Self::VerlaufBekannt { name } => schreibe!(
+                f,
+                "\"{name}\" ist ein Verlauf und kann nicht bekannt sein; er folgt aus seinen Blöcken und Randbedingungen",
+                "\"{name}\" is a curve and cannot be known; it follows from its blocks and boundary conditions"
+            ),
+            Self::LaufgroesseGesucht { name } => schreibe!(
+                f,
+                "\"{name}\" ist eine Laufgröße; gesucht werden Verläufe über ihr oder Zahlen wie argmax(w)",
+                "\"{name}\" is a domain; find curves over it or numbers like argmax(w)"
             ),
             Self::AuswahlStattGroesse { name } => schreibe!(
                 f,
@@ -1282,6 +1305,21 @@ impl<'a> Bau<'_, '_, '_, '_> {
             Fragezeile::Groesse(_) | Fragezeile::Block(_) | Fragezeile::Tabelle(_) => {}
             Fragezeile::Bekannt(paare) => {
                 for paar in paare {
+                    // Ein Verlauf ist keine Zahl: Er folgt aus seinen Blöcken.
+                    if self
+                        .modell
+                        .groesse_id(paar.name)
+                        .and_then(|g| self.modell.feldrolle(g))
+                        .is_some()
+                    {
+                        self.hindert(
+                            paar.name,
+                            Fragehindernis::VerlaufBekannt {
+                                name: paar.name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
                     let Some((groesse, wert)) = self.wertpaar(&paar)? else {
                         continue;
                     };
@@ -1308,6 +1346,18 @@ impl<'a> Bau<'_, '_, '_, '_> {
                     let Some(groesse) = self.groesse(name) else {
                         continue;
                     };
+                    if matches!(
+                        self.modell.feldrolle(groesse),
+                        Some(Feldrolle::Laufgroesse(_))
+                    ) {
+                        self.hindert(
+                            name,
+                            Fragehindernis::LaufgroesseGesucht {
+                                name: name.to_owned(),
+                            },
+                        );
+                        continue;
+                    }
                     if a.gesucht.iter().all(|(g, _)| *g != groesse) {
                         a.gesucht.push((groesse, name));
                         self.eintrag(Frageinhalt::Gesucht(groesse), name, name, None);

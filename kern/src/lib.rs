@@ -58,6 +58,7 @@ pub mod bild;
 pub mod einheit;
 pub mod entwurf;
 pub mod fall;
+pub mod feld;
 pub mod formatieren;
 pub mod frage;
 pub mod gliederung;
@@ -96,7 +97,10 @@ pub use antwort::{
     NachweisFehler, Reichweite, Richtung, SCHWELLE_EINFLUSS, Segmentstand, Spielraum, Stuetze,
     Stuetzen, Unschaerfe, Wahlpruefung, Wirkform, Wirkung, Zustand,
 };
-pub use ausdruck::{Ausdruck, Extrem, FormelFehler, Funktion, gefaltet, lies_zahl};
+pub use ausdruck::{
+    Ausdruck, Extrem, Feldknoten, FormelFehler, Funktion, Kennart, Ordnung, Schwelle, gefaltet,
+    lies_zahl,
+};
 pub use baustein::BausteinFehler;
 pub use bereichsfrage::{Bereichsantwort, Nachweisstellen, bereichsantwort};
 pub use bestes::{
@@ -115,13 +119,17 @@ pub use fall::{
     Bedingung, Faelle, Fall, FallFehler, Fallvergleich, Fallwahl, Stufe, Stufengrenze,
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
+pub use feld::{
+    Blockart, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf, Laufsystem,
+    Systemfehler, Typ, Typfehler, Verlaufsgrund,
+};
 pub use frage::{
     Frageeintrag, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler, Fragestellung,
     Fragewort, GespeicherteFrage,
 };
 pub use id::{
-    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Modellebene,
-    TeilId, TypVec, ZusatzId,
+    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, LaufId,
+    Modellebene, TeilId, TypVec, ZusatzId,
 };
 pub use kasten::{
     Band, GRENZE_ECKENGROESSEN, GRENZE_KOMBINATIONEN, GRENZE_RECHNUNGEN, KastenFehler,
@@ -150,7 +158,7 @@ pub use rechnen::{
 };
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,
-    UeberbestimmteStelle, Ueberschuss, Vorschlag,
+    UeberbestimmteStelle, Ueberschuss, Verlaufsfehler, Vorschlag,
 };
 pub use symbol::{
     Anschlussplatz, Feldmass, Feldpunkt, Feldwert, Symbol, SymbolFehler, Symbolform, Symboltext,

@@ -6,7 +6,7 @@ use std::fmt;
 
 pub use wirknetz_einheit::{Bruch, Dimension, Einheit, EinheitFehler, Umrechnung, lies};
 
-use crate::ausdruck::{Ausdruck, Funktion, umgerechnet};
+use crate::ausdruck::{Ausdruck, Feldknoten, Funktion, umgerechnet};
 use crate::id::{Ebene, GroesseId};
 
 const LAENGSTER_AUSSCHNITT: usize = 60;
@@ -155,6 +155,8 @@ pub(crate) struct Pruefer<'a, E: Ebene> {
     pub(crate) einheit: &'a dyn Fn(GroesseId<E>) -> Option<Einheit>,
     /// Name einer Größe für Meldungen.
     pub(crate) name: &'a dyn Fn(GroesseId<E>) -> Option<&'a str>,
+    /// Zu einem Verlauf oder einer Laufgröße die Größe der Laufgröße (`x`).
+    pub(crate) lauf: &'a dyn Fn(GroesseId<E>) -> Option<GroesseId<E>>,
 }
 
 /// Steht da eine Größe allein?
@@ -315,6 +317,7 @@ impl<E: Ebene> Pruefer<'_, E> {
                     }
                 }
             }
+            Ausdruck::Feld(k) => self.feld_dim(k)?,
             Ausdruck::Fkt(f, x) => match (f, self.dim(x)?) {
                 (_, Dim::Frei) => Dim::Frei,
                 (Funktion::Abs, d) => d,
@@ -335,13 +338,127 @@ impl<E: Ebene> Pruefer<'_, E> {
     }
 }
 
+impl<E: Ebene> Pruefer<'_, E> {
+    /// Dimension der Laufgröße eines Verlaufs; `Frei`, wenn keine bekannt ist.
+    fn lauf_dim(&self, verlauf: &Ausdruck<E>) -> (Option<GroesseId<E>>, Dim) {
+        let x = verlauf.groessen().into_iter().find_map(|g| (self.lauf)(g));
+        let dim = x
+            .and_then(|x| (self.einheit)(x))
+            .map_or(Dim::Frei, |e| Dim::Fest(e.dimension()));
+        (x, dim)
+    }
+
+    /// Prüft, dass eine Stelle oder Grenze die Dimension der Laufgröße hat.
+    fn stelle(
+        &self,
+        x: Option<GroesseId<E>>,
+        dim_x: Dim,
+        stelle: &Ausdruck<E>,
+    ) -> Result<(), Unstimmigkeit> {
+        let Some(x) = x else {
+            return Ok(());
+        };
+        let lauf = Ausdruck::Groesse(x);
+        self.vereint(Paarart::Seiten, (&lauf, dim_x), (stelle, self.dim(stelle)?))
+            .map(|_| ())
+    }
+
+    fn mal(a: Dim, b: Dim) -> Result<Dim, Unstimmigkeit> {
+        Ok(match (a, b) {
+            (Dim::Frei, _) | (_, Dim::Frei) => Dim::Frei,
+            (Dim::Fest(p), Dim::Fest(q)) => Dim::Fest(p.mal(&q).ok_or(Unstimmigkeit::ZuGross)?),
+        })
+    }
+
+    fn feld_dim(&self, k: &Feldknoten<E>) -> Result<Dim, Unstimmigkeit> {
+        Ok(match k {
+            Feldknoten::Ableitung { feld, ordnung } => {
+                let verlauf = Ausdruck::Groesse(*feld);
+                let (_, dim_x) = self.lauf_dim(&verlauf);
+                match (self.dim(&verlauf)?, dim_x) {
+                    (Dim::Frei, _) | (_, Dim::Frei) => Dim::Frei,
+                    (Dim::Fest(w), Dim::Fest(x)) => {
+                        let n = Bruch::neu(i64::from(ordnung.get()), 1)
+                            .ok_or(Unstimmigkeit::ZuGross)?;
+                        let nenner = x.hoch(n).ok_or(Unstimmigkeit::ZuGross)?;
+                        Dim::Fest(w.durch(&nenner).ok_or(Unstimmigkeit::ZuGross)?)
+                    }
+                }
+            }
+            Feldknoten::Stelle { verlauf, an } => {
+                let (x, dim_x) = self.lauf_dim(verlauf);
+                self.stelle(x, dim_x, an)?;
+                self.dim(verlauf)?
+            }
+            Feldknoten::Kennwert { art, verlauf } => {
+                let d = self.dim(verlauf)?;
+                if art.ist_ort() {
+                    self.lauf_dim(verlauf).1
+                } else {
+                    d
+                }
+            }
+            Feldknoten::Integral { verlauf, grenzen } => {
+                let (x, dim_x) = self.lauf_dim(verlauf);
+                if let Some((a, b)) = grenzen {
+                    self.stelle(x, dim_x, a)?;
+                    self.stelle(x, dim_x, b)?;
+                }
+                Self::mal(self.dim(verlauf)?, dim_x)?
+            }
+            Feldknoten::Erste { links, rechts, .. } => {
+                self.vereint(
+                    Paarart::Seiten,
+                    (links, self.dim(links)?),
+                    (rechts, self.dim(rechts)?),
+                )?;
+                let beide = Ausdruck::Add(Box::new(links.clone()), Box::new(rechts.clone()));
+                self.lauf_dim(&beide).1
+            }
+            Feldknoten::Sprung { feld, an } => {
+                let verlauf = Ausdruck::Groesse(*feld);
+                let (x, dim_x) = self.lauf_dim(&verlauf);
+                self.stelle(x, dim_x, an)?;
+                self.dim(&verlauf)?
+            }
+        })
+    }
+}
+
 /// Setzt jede Größe in `a` in SI um: `einheit` gibt ihre Einheit. Schon umgerechnete
 /// Größen bekommen die Umrechnung ihrer jetzigen Einheit (nach dem Gleichsetzen in einem
 /// Teil die von außen); eine in eine Einheit gesetzte Zahl bleibt, wie sie ist.
 pub(crate) fn in_si<E: Ebene>(
     a: &mut Ausdruck<E>,
     einheit: &dyn Fn(GroesseId<E>) -> Option<Einheit>,
+    lauf: &dyn Fn(GroesseId<E>) -> Option<GroesseId<E>>,
 ) {
+    // `der(w, n)` in SI: Faktor von `w` durch Faktor der Laufgröße hoch `n` (ohne Versatz,
+    // eine Ableitung ist eine Differenz).
+    let ableitung = match a {
+        Ausdruck::Feld(k) => match &**k {
+            Feldknoten::Ableitung { feld, ordnung } => Some((*feld, *ordnung)),
+            _ => None,
+        },
+        Ausdruck::Umgerechnet { innen, .. } => match &**innen {
+            Ausdruck::Feld(k) => match &**k {
+                Feldknoten::Ableitung { feld, ordnung } => Some((*feld, *ordnung)),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some((feld, ordnung)) = ableitung {
+        let fw = einheit(feld).unwrap_or(Einheit::EINS).faktor();
+        let fx = lauf(feld)
+            .and_then(einheit)
+            .unwrap_or(Einheit::EINS)
+            .faktor();
+        let knoten = Ausdruck::Feld(Box::new(Feldknoten::Ableitung { feld, ordnung }));
+        *a = umgerechnet(knoten, fw / fx.powi(i32::from(ordnung.get())), 0.0);
+        return;
+    }
     let groesse = match a {
         Ausdruck::Groesse(g) => Some(*g),
         Ausdruck::Umgerechnet { innen, .. } => match **innen {
@@ -361,7 +478,12 @@ pub(crate) fn in_si<E: Ebene>(
         | Ausdruck::Pi
         | Ausdruck::Groesse(_) => {}
         Ausdruck::Umgerechnet { innen: x, .. } | Ausdruck::Neg(x) | Ausdruck::Fkt(_, x) => {
-            in_si(x, einheit);
+            in_si(x, einheit, lauf);
+        }
+        Ausdruck::Feld(k) => {
+            for t in k.teile_mut() {
+                in_si(t, einheit, lauf);
+            }
         }
         Ausdruck::Add(x, y)
         | Ausdruck::Sub(x, y)
@@ -369,8 +491,8 @@ pub(crate) fn in_si<E: Ebene>(
         | Ausdruck::Div(x, y)
         | Ausdruck::Pot(x, y)
         | Ausdruck::Extrem(_, x, y) => {
-            in_si(x, einheit);
-            in_si(y, einheit);
+            in_si(x, einheit, lauf);
+            in_si(y, einheit, lauf);
         }
         Ausdruck::Zweig {
             links,
@@ -379,7 +501,7 @@ pub(crate) fn in_si<E: Ebene>(
             sonst,
         } => {
             for t in [links, rechts, dann, sonst] {
-                in_si(t, einheit);
+                in_si(t, einheit, lauf);
             }
         }
     }

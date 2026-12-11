@@ -40,10 +40,13 @@ use crate::zusatz::{
 };
 
 mod erklaeren;
+mod feld;
 
 pub use erklaeren::{
     Fehlend, Punktrolle, Punktrollen, UeberbestimmteStelle, Ueberschuss, Vorschlag,
 };
+pub use feld::Verlaufsfehler;
+pub(crate) use feld::laeufe_von;
 
 /// Dünn besetzte Nachbarschaft: zu jeder Kennung `V` eine Liste von `N`.
 #[derive(Debug, Clone)]
@@ -120,7 +123,7 @@ fn name_mit_zusatz(
 ) -> String {
     match zusatzgroessen.and_then(|z| z.name(g)) {
         Some(name) => name.to_owned(),
-        None => modell.name_oder_kennung(g),
+        None => feld::freiheitsname(modell, g).unwrap_or_else(|| modell.name_oder_kennung(g)),
     }
 }
 
@@ -143,6 +146,14 @@ impl<'m> Struktur<'m> {
     pub fn neu(modell: &'m Modell) -> Self {
         let mut paare_b: Vec<(BlockId, GroesseId)> = Vec::new();
         let mut nur_bedingung = HashMap::new();
+        let mit_feldern = !modell.feldsystem().is_empty();
+        let ports = |id: BlockId, block: &Block, eigene: Vec<GroesseId>| {
+            if mit_feldern {
+                feld::ports(modell, id, block, eigene)
+            } else {
+                eigene
+            }
+        };
         for (id, block) in modell.bloecke().iter() {
             match block.inhalt() {
                 Inhalt::Gleichung { .. }
@@ -151,10 +162,11 @@ impl<'m> Struktur<'m> {
                 | Inhalt::Staerke { .. }
                 | Inhalt::Richtung { .. }
                 | Inhalt::Abhaengigkeit { .. } => {
-                    paare_b.extend(block.ports().into_iter().map(|g| (id, g)));
+                    paare_b.extend(ports(id, block, block.ports()).into_iter().map(|g| (id, g)));
                 }
                 Inhalt::Faelle(faelle) => {
-                    paare_b.extend(faelle.gleichungsgroessen().into_iter().map(|g| (id, g)));
+                    let eigene = ports(id, block, faelle.gleichungsgroessen());
+                    paare_b.extend(eigene.into_iter().map(|g| (id, g)));
                     let nur = faelle.nur_in_bedingungen();
                     if !nur.is_empty() {
                         nur_bedingung.insert(id, nur);
@@ -164,9 +176,13 @@ impl<'m> Struktur<'m> {
             }
         }
         let paare_g: Vec<(GroesseId, BlockId)> = paare_b.iter().map(|&(b, g)| (g, b)).collect();
+        let knoten = modell
+            .feldsystem()
+            .naechste_kennung()
+            .max(modell.groessen().len());
         Self {
             modell,
-            groesse_zu_bloecken: Csr::aus_paaren(modell.groessen().len(), &paare_g),
+            groesse_zu_bloecken: Csr::aus_paaren(knoten, &paare_g),
             block_zu_groessen: Csr::aus_paaren(modell.bloecke().len(), &paare_b),
             nur_bedingung,
         }
@@ -249,6 +265,9 @@ impl<'m> Struktur<'m> {
                 frei,
                 lage,
             } => {
+                if let Some(fehler) = feld::unbestimmt(self.modell, &gesucht, &frei, &lage) {
+                    return Err(StrukturFehler::Verlauf(Box::new(fehler)));
+                }
                 let fehlt = if erklaere {
                     erklaeren::fehlende(self, frage, &lage, &gesucht)?
                 } else {
@@ -312,6 +331,10 @@ impl<'m> Struktur<'m> {
 
     /// Wie [`Struktur::pruefe`]; ohne `erklaere` bleibt [`StrukturFehler::Unbestimmt`] ohne
     /// Vorschläge. So prüft die Auskunft ihre eigenen Vorschläge, ohne sich selbst zu rufen.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Ausschnitt, Verläufe und Zuordnung in einem Gang über die Frage"
+    )]
     fn pruefe_mit(
         &self,
         frage: &Frage,
@@ -347,13 +370,32 @@ impl<'m> Struktur<'m> {
         }
         self.pruefe_katalogspalten(frage)?;
         // Ziele: gesuchte Größen und unbekannte Ports der Nachweise. Bekannte Ports der
-        // Nachweise brauchen einen Wert am Ort.
-        let mut ziele = frage.gesucht.clone();
+        // Nachweise brauchen einen Wert am Ort. Ein gesuchter Verlauf bringt die freien
+        // Werte und unbekannten Größen seiner Laufgröße mit.
+        let mit_feldern = !modell.feldsystem().is_empty();
+        let (mut ziele, mut laeufe) = if mit_feldern {
+            feld::ziele(modell, &bekannt, &frage.gesucht).map_err(StrukturFehler::Verlauf)?
+        } else {
+            (frage.gesucht.clone(), Vec::new())
+        };
         let mut ist_ziel: HashSet<GroesseId> = ziele.iter().copied().collect();
         let mut bekannte_ports = Vec::new();
         let mut ist_bekannter_port: HashSet<GroesseId> = HashSet::new();
         for &block in &frage.nachweise {
-            for g in nachweis_ports(modell, &frage.zusatz, block)? {
+            let mut ports = nachweis_ports(modell, &frage.zusatz, block)?;
+            if mit_feldern {
+                for l in feld::laeufe_von(modell, block) {
+                    if !laeufe.contains(&l) {
+                        laeufe.push(l);
+                    }
+                    ports.extend(feld::lauf_ziele(modell, &bekannt, l));
+                    if let Some(s) = modell.feldsystem().system(l) {
+                        ports.extend(s.skalare().iter().filter(|g| bekannt.contains(g)));
+                    }
+                }
+                ports.retain(|g| modell.feldrolle(*g).is_none());
+            }
+            for g in ports {
                 if bekannt.contains(&g) {
                     if ist_bekannter_port.insert(g) {
                         bekannte_ports.push(g);
@@ -368,6 +410,27 @@ impl<'m> Struktur<'m> {
         let zuordnung = self.ordne_zu(frage, &sicht, &bekannt, &ziele, erklaere)?;
         let ringe = self.ringe_von(frage, &zuordnung, erklaere)?;
         let (teile, mut bekannt_im_ausschnitt) = zuordnung.ausschnitt(&ringe, &ziele)?;
+        if mit_feldern {
+            for block in teile.iter().flat_map(Teil::bloecke) {
+                for l in feld::laeufe_von(modell, block) {
+                    if !laeufe.contains(&l) {
+                        laeufe.push(l);
+                    }
+                }
+            }
+            feld::pruefe_systeme(modell, &laeufe).map_err(StrukturFehler::Verlauf)?;
+            // Bekannte Größen der Feldblöcke und Grenzen braucht der Verlauf am Ort.
+            let schon: HashSet<GroesseId> = bekannt_im_ausschnitt.iter().copied().collect();
+            let mut dazu: Vec<GroesseId> = laeufe
+                .iter()
+                .filter_map(|l| modell.feldsystem().system(*l))
+                .flat_map(|s| s.skalare().iter().copied())
+                .filter(|g| bekannt.contains(g) && !schon.contains(g))
+                .collect();
+            dazu.sort_unstable();
+            dazu.dedup();
+            bekannt_im_ausschnitt.extend(dazu);
+        }
         // Unbekannte Größen in Bedingungen von Fallblöcken werden Ziele, damit ihre Vergleiche
         // Grenzabstände über die bekannten Größen haben.
         for block in teile.iter().flat_map(Teil::bloecke) {
@@ -404,6 +467,7 @@ impl<'m> Struktur<'m> {
             teile,
             bekannt_im_ausschnitt,
             besuchte_nachbarn,
+            laeufe,
         })
     }
 }
@@ -930,6 +994,8 @@ pub struct GepruefteFrage<'m> {
     teile: Vec<Teil>,
     bekannt_im_ausschnitt: Vec<GroesseId>,
     besuchte_nachbarn: usize,
+    /// Die Laufgrößen, deren Verläufe die Frage braucht.
+    laeufe: Vec<crate::id::LaufId>,
 }
 
 impl<'m> GepruefteFrage<'m> {
@@ -963,8 +1029,10 @@ impl<'m> GepruefteFrage<'m> {
 
     /// Name für Meldungen; bei fremder Kennung deren Kurzform.
     pub(crate) fn name_oder_kennung(&self, id: GroesseId) -> String {
-        self.name(id)
-            .map_or_else(|| format!("{id:?}"), ToOwned::to_owned)
+        self.name(id).map_or_else(
+            || feld::freiheitsname(self.modell, id).unwrap_or_else(|| format!("{id:?}")),
+            ToOwned::to_owned,
+        )
     }
 
     /// Die Zusatzgrößen der Frage, falls gesetzt.
@@ -1181,6 +1249,26 @@ impl<'m> GepruefteFrage<'m> {
                 }
             }
         }
+        // Verläufe: Ihre bekannten Größen bleiben, solange die Teilfrage die Laufgröße braucht.
+        let laeufe: Vec<crate::id::LaufId> = self
+            .laeufe
+            .iter()
+            .copied()
+            .filter(|l| {
+                teile
+                    .iter()
+                    .flat_map(Teil::bloecke)
+                    .any(|b| laeufe_von(self.modell, b).contains(l))
+                    || gesucht.iter().any(|g| {
+                        self.modell.feldrolle(*g).map(crate::feld::Feldrolle::lauf) == Some(*l)
+                    })
+            })
+            .collect();
+        for l in &laeufe {
+            if let Some(s) = self.modell.feldsystem().system(*l) {
+                ports.extend(s.skalare());
+            }
+        }
         Some(Self {
             modell: self.modell,
             bekannt: self.bekannt.clone(),
@@ -1199,6 +1287,7 @@ impl<'m> GepruefteFrage<'m> {
                 .collect(),
             teile,
             besuchte_nachbarn: self.besuchte_nachbarn,
+            laeufe,
         })
     }
 
@@ -1290,6 +1379,13 @@ impl<'m> GepruefteFrage<'m> {
     #[must_use]
     pub fn ziele(&self) -> &[GroesseId] {
         &self.ziele
+    }
+
+    /// Die Laufgrößen, deren Verläufe die Frage braucht: gesuchte Verläufe, Nachweise
+    /// für alle Stellen und Blöcke mit Bezug im Ausschnitt.
+    #[must_use]
+    pub fn laeufe(&self) -> &[crate::id::LaufId] {
+        &self.laeufe
     }
 
     /// Teile des Ausschnitts in Lösungsreihenfolge.
@@ -1387,6 +1483,8 @@ pub enum StrukturFehler {
         /// Namen der Blöcke, Zusatzblöcke als solche gekennzeichnet.
         bloecke: Vec<Blockname>,
     },
+    /// Etwas an den Verläufen über einer Laufgröße stimmt nicht.
+    Verlauf(Box<Verlaufsfehler>),
     /// Eine innere Annahme der Analyse ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
 }
@@ -1484,6 +1582,7 @@ impl fmt::Display for StrukturFehler {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::Verlauf(fehler) => write!(f, "{fehler}"),
             Self::Intern => schreibe!(
                 f,
                 "innerer Fehler der Strukturanalyse",

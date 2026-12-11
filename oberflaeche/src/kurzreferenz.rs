@@ -108,6 +108,51 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
         ],
     ),
     (
+        zwei!("Verläufe über Ort und Zeit", "Curves over space and time"),
+        &[
+            Eintrag {
+                titel: zwei!("Laufgröße", "Domain"),
+                satz: zwei!(
+                    "Ort oder Zeit, über die Verläufe laufen; Grenzen dürfen Größen sein.",
+                    "Space or time that curves run over; bounds may be quantities."
+                ),
+                text: "domain x [m] 0..L \"Ort längs des Balkens\"",
+            },
+            Eintrag {
+                titel: zwei!("Verlauf", "Curve"),
+                satz: zwei!(
+                    "Eine Größe über der Laufgröße: ein Block mit ihr gilt an jeder Stelle.",
+                    "A quantity over the domain: a block with it holds at every point."
+                ),
+                text: "quantity w(x) [m] \"Durchbiegung\"",
+            },
+            Eintrag {
+                titel: zwei!("Ableitung", "Derivative"),
+                satz: zwei!(
+                    "der(w) und der(w, 2) nach der Laufgröße; die Einheit teilt sich durch ihre.",
+                    "der(w) and der(w, 2) with respect to the domain; the unit is divided by its unit."
+                ),
+                text: "block Biegelinie: der(w) = phi",
+            },
+            Eintrag {
+                titel: zwei!("Randbedingung", "Boundary condition"),
+                satz: zwei!(
+                    "Der Verlauf an einer Stelle ist eine Zahl: w(0), der(w)(L).",
+                    "The curve at one point is a number: w(0), der(w)(L)."
+                ),
+                text: "block Lager: w(L) = 0[m]",
+            },
+            Eintrag {
+                titel: zwei!("Kennwerte", "Characteristics"),
+                satz: zwei!(
+                    "max, min, argmax, argmin, integral(q), integral(q, a, b), first(w > 0[m]), jump(V, a).",
+                    "max, min, argmax, argmin, integral(q), integral(q, a, b), first(w > 0[m]), jump(V, a)."
+                ),
+                text: "block Größte Durchbiegung: f = max(abs(w))",
+            },
+        ],
+    ),
+    (
         zwei!("Blöcke", "Blocks"),
         &[
             Eintrag {
