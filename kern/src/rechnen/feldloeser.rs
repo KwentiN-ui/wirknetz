@@ -28,6 +28,11 @@
 //! Knotenwerten (`dE/dx = 0` bzw. `links - rechts = 0`, höchste Ableitungen aus den
 //! Feldblöcken am Knoten), bis der Schritt unter [`KENNSTELLE_GENAU`] des Bereichs liegt.
 //!
+//! **Anfangswertprobleme (M28 Teil B).** Stehen alle Bedingungen eines Teils am Anfang,
+//! marschiert der Löser vorwärts (Modul `marsch`): Radau IIA, je Schritt ein kleiner Newton
+//! über die Stufen, Schrittweite aus Schritt gegen zwei halbe. Das Netz trägt sein
+//! [`Verfahren`]; alles, was ein Gitter liest, nimmt dessen Stufen und Basis.
+//!
 //! **Kennzahlen.** Stellenwerte am Knoten (rechter Grenzwert, am Ende linker), Maximum und
 //! Minimum über die Nullstellen der Ableitung je Intervall oder am Kennknoten (Ableitung
 //! nach dem Hüllkurvensatz), Integrale per Gauß-Quadratur, `first` am Kennknoten oder per
@@ -39,6 +44,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+mod marsch;
 
 use super::{Mass, Ort, Programm, RechenFehler, Treppe};
 use crate::ausdruck::{Ausdruck, Feldknoten, Kennart, Schwelle};
@@ -79,6 +86,8 @@ const HOECHSTE_ANPASSUNGEN: usize = 12;
 /// Stellen je Intervall, an denen der Rest der Kollokation die Genauigkeit schätzt (an den
 /// Kollokationsstellen ist er null, an den Rändern am größten).
 const PRUEFSTELLEN: [f64; 4] = [0.0, 0.27, 0.73, 1.0];
+/// Prüfstellen für Radau-Netze (Stufen bei 0,155, 0,645 und 1).
+const PRUEFSTELLEN_RADAU: [f64; 3] = [0.0, 0.4, 0.85];
 /// Höchstzahl der Teile, in die ein Intervall in einer Runde zerfällt.
 const HOECHSTE_TEILUNG: usize = 16;
 /// Eine Kennstelle steht, wenn ihr Newton-Schritt unter diesem Anteil des Bereichs liegt.
@@ -89,39 +98,68 @@ const GLEICHE_STELLE: f64 = 1e-12;
 // ---------------------------------------------------------------------------------------
 // Kollokation
 
-/// Gauß-Stellen für drei Stufen auf `[0, 1]`.
-fn stellen() -> [f64; STUFEN] {
-    let w = 15.0_f64.sqrt() / 10.0;
-    [0.5 - w, 0.5, 0.5 + w]
+/// Kollokationsverfahren eines Netzes. Gauß (Ordnung 6 an den Knoten, A-stabil) für
+/// Randwertprobleme, Radau IIA (Ordnung 5, L-stabil, letzte Stufe am Intervallende) für
+/// Anfangswertprobleme, die Schritt für Schritt vorwärts gelöst werden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verfahren {
+    Gauss,
+    Radau,
 }
 
-/// Lagrange-Basis über den Gauß-Stellen bei `t`: Wert `l`, Ableitung `dl`, Integral ab 0
+impl Verfahren {
+    /// Stufen auf `[0, 1]`.
+    fn stellen(self) -> [f64; STUFEN] {
+        match self {
+            Self::Gauss => {
+                let w = 15.0_f64.sqrt() / 10.0;
+                [0.5 - w, 0.5, 0.5 + w]
+            }
+            Self::Radau => {
+                let w = 6.0_f64.sqrt() / 10.0;
+                [0.4 - w, 0.4 + w, 1.0]
+            }
+        }
+    }
+
+    /// Stellen je Intervall, an denen der Rest der Kollokation die Genauigkeit schätzt (an
+    /// den Stufen ist er null).
+    fn pruefstellen(self) -> &'static [f64] {
+        match self {
+            Self::Gauss => &PRUEFSTELLEN,
+            Self::Radau => &PRUEFSTELLEN_RADAU,
+        }
+    }
+
+    /// Lagrange-Basis über den Stufen bei `t`.
+    fn basis(self, t: f64) -> Basis {
+        let [c0, c1, c2] = self.stellen();
+        let eine = |c: f64, a: f64, b: f64| {
+            let d = (c - a) * (c - b);
+            (
+                (t - a) * (t - b) / d,
+                (2.0 * t - a - b) / d,
+                (t * t * t / 3.0 - (a + b) * t * t / 2.0 + a * b * t) / d,
+            )
+        };
+        let (l0, d0, i0) = eine(c0, c1, c2);
+        let (l1, d1, i1) = eine(c1, c0, c2);
+        let (l2, d2, i2) = eine(c2, c0, c1);
+        Basis {
+            l: [l0, l1, l2],
+            dl: [d0, d1, d2],
+            int: [i0, i1, i2],
+        }
+    }
+}
+
+/// Lagrange-Basis über den Stufen bei `t`: Wert `l`, Ableitung `dl`, Integral ab 0
 /// `int` (die Zeile `A` der Butcher-Tafel bei `t = c_q`, die Gewichte `b` bei `t = 1`).
 #[derive(Debug, Clone, Copy)]
 struct Basis {
     l: [f64; STUFEN],
     dl: [f64; STUFEN],
     int: [f64; STUFEN],
-}
-
-fn basis(t: f64) -> Basis {
-    let [c0, c1, c2] = stellen();
-    let eine = |c: f64, a: f64, b: f64| {
-        let d = (c - a) * (c - b);
-        (
-            (t - a) * (t - b) / d,
-            (2.0 * t - a - b) / d,
-            (t * t * t / 3.0 - (a + b) * t * t / 2.0 + a * b * t) / d,
-        )
-    };
-    let (l0, d0, i0) = eine(c0, c1, c2);
-    let (l1, d1, i1) = eine(c1, c0, c2);
-    let (l2, d2, i2) = eine(c2, c0, c1);
-    Basis {
-        l: [l0, l1, l2],
-        dl: [d0, d1, d2],
-        int: [i0, i1, i2],
-    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -334,6 +372,7 @@ struct Netz {
     flach: Vec<(usize, f64, f64)>,
     /// Erstes Intervall je Abschnitt, zuletzt die Zahl der Intervalle.
     start: Vec<usize>,
+    verfahren: Verfahren,
 }
 
 impl Netz {
@@ -341,10 +380,10 @@ impl Netz {
     fn gleich(abschnitte: usize, je: usize) -> Self {
         let je = je.max(1);
         let teile: Vec<f64> = (0..=je).map(|j| anzahl(j) / anzahl(je)).collect();
-        Self::aus(vec![teile; abschnitte])
+        Self::aus(vec![teile; abschnitte], Verfahren::Gauss)
     }
 
-    fn aus(anteile: Vec<Vec<f64>>) -> Self {
+    fn aus(anteile: Vec<Vec<f64>>, verfahren: Verfahren) -> Self {
         let mut flach = Vec::new();
         let mut start = Vec::with_capacity(anteile.len() + 1);
         for (k, a) in anteile.iter().enumerate() {
@@ -360,6 +399,7 @@ impl Netz {
             anteile,
             flach,
             start,
+            verfahren,
         }
     }
 
@@ -394,7 +434,7 @@ impl Netz {
             }
             anteile.push(a);
         }
-        Some(Self::aus(anteile))
+        Some(Self::aus(anteile, self.verfahren))
     }
 
     /// Bruchstelle, die am Knoten liegt (innen: Anfang eines Abschnitts).
@@ -1477,7 +1517,7 @@ impl Laufplan {
     fn punkt(&self, geo: &Geometrie, gitter: &[f64], i: usize, t: f64) -> Option<Punkt> {
         let iv = geo.intervall(i)?;
         let (abschnitt, xi, h) = (iv.abschnitt, iv.x, iv.h);
-        let b = basis(t);
+        let b = geo.netz.verfahren.basis(t);
         let breite = self.breite();
         let mut werte = vec![0.0; breite];
         let mut spalten = vec![Vec::new(); breite];
@@ -1644,7 +1684,7 @@ impl Laufplan {
         }
         for i in 0..n {
             let iv = neu.intervall(i)?;
-            for (q, &cq) in stellen().iter().enumerate() {
+            for (q, &cq) in neu.netz.verfahren.stellen().iter().enumerate() {
                 let (ia, t) = Self::suche(alt, iv.x + cq * iv.h)?;
                 let p = self.punkt(alt, alt_gitter, ia, t)?;
                 let h = alt.intervall(ia)?.h;
@@ -1689,7 +1729,7 @@ fn netz_fuer(alt: &Geometrie, p: &[f64]) -> Option<Netz> {
         teil.push(1.0);
         anteile.push(teil);
     }
-    Some(Netz::aus(anteile))
+    Some(Netz::aus(anteile, alt.netz.verfahren))
 }
 
 /// Erweiterte Belegung mit den Werten eines Punkts.
@@ -1896,7 +1936,8 @@ impl Rechner<'_> {
             }
             let grenze = 0.5 * links.h.min(rechts.h);
             d = d.clamp(-grenze, grenze);
-            if d.abs() <= KENNSTELLE_GENAU * spanne {
+            // Bezogen auf den Bereich, bei langen Bereichen auf die Umgebung des Knotens.
+            if d.abs() <= KENNSTELLE_GENAU * spanne.min(100.0 * (links.h + rechts.h)) {
                 return Ok(Some(anteil));
             }
             return Ok(Some(anteil + d / spanne));
@@ -2064,8 +2105,8 @@ impl Rechner<'_> {
                 let a = self.bruchstelle(nr, *von)?;
                 let b = self.bruchstelle(nr, *bis)?;
                 let (unten, oben, vorzeichen) = if a <= b { (a, b, 1.0) } else { (b, a, -1.0) };
-                let gewichte = basis(1.0).int;
-                let c = stellen();
+                let gewichte = geo.netz.verfahren.basis(1.0).int;
+                let c = geo.netz.verfahren.stellen();
                 let mut summe = 0.0;
                 let mut gradient = Vec::new();
                 for i in geo.netz.knoten(unten)?..geo.netz.knoten(oben)? {
@@ -2396,7 +2437,7 @@ impl Rechner<'_> {
             let iv = geo.intervall(i)?;
             let h = iv.h;
             let mut e = 0.0_f64;
-            for &t in &PRUEFSTELLEN {
+            for &t in geo.netz.verfahren.pruefstellen() {
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 for s in 0..plan.ny() {
                     if plan.oben.contains(&s) || h <= 0.0 {
@@ -2441,11 +2482,11 @@ impl Rechner<'_> {
             groessen: Vec::new(),
             zeilen: Vec::new(),
         };
-        let c = stellen();
-        let gewichte = basis(1.0).int;
         for &(nr, versatz) in &self.aufbau.aktiv {
             let plan = self.plan(nr)?;
             let (gitter, geo) = self.gitter(stand, nr)?;
+            let c = geo.netz.verfahren.stellen();
+            let gewichte = geo.netz.verfahren.basis(1.0).int;
             let massstab = plan.massstaebe(geo, gitter);
             // Größenordnung jedes Feldblocks aus den Maßstäben der Plätze.
             setze_punkt(&mut werte, plan.basis, &massstab)?;
@@ -2982,6 +3023,25 @@ impl Ort<'_, '_> {
             }
         }
         let fest = std::mem::take(&mut self.gitter);
+        // Alle Bedingungen am Anfang: vorwärts Schritt für Schritt (Radau IIA).
+        if let (Some(nr), Some(t)) = (
+            marsch::anfangswertproblem(rechnung, feldteil, &aufbau, &lagen),
+            feldteil,
+        ) {
+            let ergebnis = self.marschiere(
+                rechnung,
+                nr,
+                t,
+                teil,
+                &mut aufbau,
+                &mut lagen,
+                &fest,
+                &mut stand,
+            );
+            self.gitter = fest;
+            let schritte = ergebnis?;
+            return self.uebernimm(rechnung, &aufbau, &lagen, &stand, schritte);
+        }
         // Vorlauf: das Gitter aus den Startwerten am Anfang einmal durchrechnen (Teil und
         // Schwanz fest). Ein konstanter Start macht Kennzahlen wie `max(abs(w))` sonst
         // gleichgültig gegen alles außer dem ersten Knoten.
@@ -3065,7 +3125,22 @@ impl Ort<'_, '_> {
         }
         self.gitter = fest;
         let schritte = ergebnis?;
-        // Übernehmen: Zustände am Anfang in die freien Werte, Gitter speichern.
+        self.uebernimm(rechnung, &aufbau, &lagen, &stand, schritte)
+    }
+
+    /// Übernimmt ein gelöstes Gitter: Zustände am Anfang in die freien Werte, Gitter
+    /// speichern.
+    fn uebernimm(
+        &mut self,
+        rechnung: &Feldrechnung,
+        aufbau: &Aufbau,
+        lagen: &HashMap<usize, Lage>,
+        stand: &Stand,
+        schritte: usize,
+    ) -> Result<usize, RechenFehler> {
+        let index = self.index.clone();
+        let ort_wert =
+            |werte: &[f64], g: GroesseId| index.get(&g).and_then(|&i| werte.get(i)).copied();
         for &(nr, versatz) in &aufbau.aktiv {
             let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;
             let geo = stand
