@@ -35,11 +35,17 @@ use std::fmt;
 use crate::antwort::{Einfluss, Wirkform};
 use crate::ausdruck::{Ausdruck, Extrem, Funktion};
 use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
-use crate::id::{AuswahlId, GroesseId};
+use crate::id::{AuswahlId, GroesseId, LaufId};
 use crate::kennlinie::{Kennlinie, Segmentwahl};
 use crate::modell::{Groesse, Punkt, Rand, StaerkePort, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil, UeberbestimmteStelle};
 use crate::zusatz::{Blockkennung, Blockname};
+
+mod feldloeser;
+mod treppe;
+
+pub use feldloeser::Feldkurve;
+use treppe::Treppe;
 
 /// Höchstzahl der Newton-Schritte je Teil.
 const HOECHSTE_SCHRITTE: usize = 200;
@@ -1320,6 +1326,10 @@ pub struct Ort<'f, 'm> {
     wahlen: Vec<(AuswahlId, usize)>,
     /// Abweichende Werte von Katalogspalten ([`Belegung::setze_katalogwert`]).
     katalogwerte: Vec<(GroesseId, f64)>,
+    /// Gelöste Gitter der Verläufe je Laufgröße.
+    gitter: HashMap<LaufId, feldloeser::Gitterloesung>,
+    /// Die übersetzten Verläufe der Frage, sobald gelöst wird.
+    feld: Option<std::sync::Arc<feldloeser::Feldrechnung>>,
 }
 
 impl<'f, 'm> Ort<'f, 'm> {
@@ -1348,7 +1358,12 @@ impl<'f, 'm> Ort<'f, 'm> {
             let name = || modell.name_oder_kennung(g);
             let groesse = modell.groesse(g);
             let bereich = groesse.and_then(Groesse::bereich);
-            let mass = Mass::von(groesse);
+            // Freie Werte eines Verlaufs (Zustände am Anfang, Sprunghöhen) haben ein Vorzeichen.
+            let mass = if modell.modell().feldsystem().freiheit(g).is_some() {
+                Mass::Linear { breite: 1.0 }
+            } else {
+                Mass::von(groesse)
+            };
             let pruefe = |wert: f64| {
                 if !wert.is_finite() {
                     return Err(RechenFehler::NichtEndlich { name: name() });
@@ -1429,6 +1444,8 @@ impl<'f, 'm> Ort<'f, 'm> {
             herkunft,
             wahlen,
             katalogwerte: belegung.katalogwerte.clone(),
+            gitter: HashMap::new(),
+            feld: None,
         })
     }
 
@@ -1680,8 +1697,21 @@ impl<'f, 'm> Ort<'f, 'm> {
     pub fn loese(mut self) -> Result<Loesung<'f, 'm>, RechenFehler> {
         LOESUNGEN.with(|zahl| zahl.set(zahl.get().saturating_add(1)));
         let frage = self.frage;
+        let rechnung = if frage.laeufe().is_empty() {
+            None
+        } else {
+            Some(std::sync::Arc::new(feldloeser::Feldrechnung::neu(
+                frage,
+                &self.index,
+            )?))
+        };
+        let mit_feld = |nr: usize| rechnung.as_ref().is_some_and(|r| r.hat_teil(nr));
         let mut zeilen: Vec<Vec<Zeile>> = Vec::with_capacity(frage.teile().len());
-        for teil in frage.teile() {
+        for (nr, teil) in frage.teile().iter().enumerate() {
+            if mit_feld(nr) {
+                zeilen.push(Vec::new());
+                continue;
+            }
             zeilen.push(
                 teil.bloecke()
                     .map(|b| self.zeile(b))
@@ -1691,15 +1721,38 @@ impl<'f, 'm> Ort<'f, 'm> {
         let mut schritte = 0;
         let mut starts = Vec::with_capacity(frage.teile().len());
         let mut anlaeufe = 0;
-        for (teil, teil_zeilen) in frage.teile().iter().zip(&zeilen) {
-            let (s, start) = self.loese_teil(teil, teil_zeilen)?;
+        let mut geloest: HashSet<GroesseId> =
+            frage.bekannt_im_ausschnitt().iter().copied().collect();
+        for (nr, (teil, teil_zeilen)) in frage.teile().iter().zip(&zeilen).enumerate() {
+            let art = match &rechnung {
+                Some(r) if r.hat_teil(nr) => Teilart::Feld {
+                    rechnung: r,
+                    nr,
+                    geloest: &geloest,
+                },
+                _ => Teilart::Gewoehnlich(teil_zeilen),
+            };
+            let (s, start) = self.loese_teil(teil, &art)?;
             schritte += s;
             if let Start::Anlauf(n) = start {
                 anlaeufe += n;
             }
             starts.push(start);
+            geloest.extend(teil.groessen());
         }
-        let empfindlichkeit = self.exponenten(&zeilen)?;
+        // Verläufe ohne Bedingung im Ausschnitt (nur algebraisch) rechnen für sich.
+        if let Some(r) = &rechnung {
+            let offen = r.offene_plaene(&self.gitter);
+            if !offen.is_empty() {
+                schritte += self.loese_feldteil(r, None, None, &offen, &geloest)?;
+            }
+        }
+        let empfindlichkeit = if rechnung.is_some() {
+            Empfindlichkeit::offen(frage)
+        } else {
+            self.exponenten(&zeilen)?
+        };
+        self.feld = rechnung;
         // Der Fall der letzten Zeilenrechnung ist der Fall an der Lösung.
         let mut stapel = Vec::new();
         let mut faelle = Vec::new();
@@ -1729,17 +1782,31 @@ impl<'f, 'm> Ort<'f, 'm> {
         })
     }
 
+    /// Ein Teil nach seiner Art gerechnet: gewöhnlicher Newton oder mit Verläufen.
+    fn newton_art(&mut self, teil: &Teil, art: &Teilart<'_>) -> Result<usize, RechenFehler> {
+        match art {
+            Teilart::Gewoehnlich(zeilen) => self.newton(teil, zeilen),
+            Teilart::Feld {
+                rechnung,
+                nr,
+                geloest,
+            } => self.loese_feldteil(rechnung, Some(*nr), Some(teil), &[], geloest),
+        }
+    }
+
     /// Löst einen Teil vom ersten Start aus, bei Scheitern mit weiteren Anläufen.
     fn loese_teil(
         &mut self,
         teil: &Teil,
-        zeilen: &[Zeile],
+        art: &Teilart<'_>,
     ) -> Result<(usize, Start), RechenFehler> {
         let unbekannt: Vec<usize> = teil
             .groessen()
             .map(|g| self.index.get(&g).copied().ok_or(RechenFehler::Intern))
             .collect::<Result<_, _>>()?;
-        self.im_wertebereich(teil, zeilen, &unbekannt)?;
+        if let Teilart::Gewoehnlich(zeilen) = art {
+            self.im_wertebereich(teil, zeilen, &unbekannt)?;
+        }
         let mut erster_start = Vec::with_capacity(unbekannt.len());
         let mut start = Start::Belegung;
         for &i in &unbekannt {
@@ -1750,7 +1817,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 Start::Bereichsmitte | Start::Belegung | Start::Anlauf(_) => {}
             }
         }
-        let erster = match self.newton(teil, zeilen) {
+        let erster = match self.newton_art(teil, art) {
             Ok(s) => return Ok((s, start)),
             Err(f) if wiederholbar(&f) => f,
             Err(f) => return Err(f),
@@ -1762,7 +1829,10 @@ impl<'f, 'm> Ort<'f, 'm> {
             .groessen()
             .any(|g| modell.groesse(g).is_some_and(Groesse::ist_ast_treu))
         {
-            let erster = self.verletzt_bleibt(teil, zeilen, erster);
+            let erster = match art {
+                Teilart::Gewoehnlich(zeilen) => self.verletzt_bleibt(teil, zeilen, erster),
+                Teilart::Feld { .. } => erster,
+            };
             for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
             }
@@ -1794,7 +1864,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                 };
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = mass.x(u);
             }
-            match self.newton(teil, zeilen) {
+            match self.newton_art(teil, art) {
                 Ok(s) => return Ok((s, Start::Anlauf(n))),
                 Err(f) if wiederholbar(&f) => {
                     immer_singulaer &= matches!(f, RechenFehler::Singulaer { .. });
@@ -2286,6 +2356,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             adjungierte,
             zeilenbloecke,
             zeilen_von_bekannt,
+            offen: false,
         })
     }
 }
@@ -2406,6 +2477,18 @@ fn hol_teil(teil_von: &[Option<usize>], i: usize) -> Result<usize, RechenFehler>
         .ok_or(RechenFehler::Intern)
 }
 
+/// Wie ein Teil gerechnet wird.
+enum Teilart<'a> {
+    /// Gewöhnliche Zeilen, dichter Newton.
+    Gewoehnlich(&'a [Zeile]),
+    /// Mit Bedingungen an Verläufe: Gitter und Schwanz in einem Newton.
+    Feld {
+        rechnung: &'a feldloeser::Feldrechnung,
+        nr: usize,
+        geloest: &'a HashSet<GroesseId>,
+    },
+}
+
 /// Exponenten und die Daten ihrer Zerlegung nach Blöcken.
 #[derive(Debug, Clone)]
 struct Empfindlichkeit {
@@ -2421,6 +2504,23 @@ struct Empfindlichkeit {
     zeilenbloecke: Vec<Blockkennung>,
     /// Je bekannter Größe (dichter Index): Zeilennummern und Ableitung des Rests nach `u`.
     zeilen_von_bekannt: HashMap<usize, Vec<(usize, f64)>>,
+    /// `true`, wenn die Exponenten fehlen (Frage mit Verläufen, kommt mit M29).
+    offen: bool,
+}
+
+impl Empfindlichkeit {
+    /// Ohne Exponenten: Bei Verläufen kommt der Einfluss mit M29. Jedes Ziel hat eine
+    /// leere Liste, [`Loesung::einfluss_offen`] sagt es.
+    fn offen(frage: &GepruefteFrage<'_>) -> Self {
+        Self {
+            bekannt: frage.bekannt().iter().copied().collect(),
+            exponenten: frage.ziele().iter().map(|&z| (z, Vec::new())).collect(),
+            adjungierte: frage.ziele().iter().map(|&z| (z, HashMap::new())).collect(),
+            zeilenbloecke: Vec::new(),
+            zeilen_von_bekannt: HashMap::new(),
+            offen: true,
+        }
+    }
 }
 
 /// Die Lösung einer Frage am Ort: Werte aller Größen des Ausschnitts und die lokalen
@@ -2449,6 +2549,55 @@ impl<'f, 'm> Loesung<'f, 'm> {
     #[must_use]
     pub fn wert(&self, groesse: GroesseId) -> Option<f64> {
         self.ort.wert(groesse)
+    }
+
+    /// Ein gelöster Verlauf als Kurve in den Einheiten von Laufgröße und Verlauf; `None`,
+    /// wenn `feld` kein Verlauf der Frage ist.
+    #[must_use]
+    pub fn verlauf(&self, feld: GroesseId) -> Option<Feldkurve> {
+        self.ort
+            .feld
+            .as_ref()?
+            .kurve(self.ort.frage, &self.ort.gitter, &self.ort.werte, feld)
+    }
+
+    /// `true`, wenn die Frage Verläufe hat: Dann fehlen Exponenten und Einflüsse noch
+    /// (kommen mit M29); die Listen der Wirkungen sind leer, nicht null.
+    #[must_use]
+    pub fn einfluss_offen(&self) -> bool {
+        self.empfindlichkeit.offen
+    }
+
+    /// Seiten eines Nachweises über Verläufe: Werte mit Kennzahlen oder, für alle Stellen,
+    /// an der ungünstigsten Stelle (`verhaeltnis`: größtes `links/rechts`, sonst größtes
+    /// `links - rechts`) mit dieser Stelle. Äußeres `None`: kein Verlauf beteiligt.
+    #[expect(
+        clippy::option_option,
+        reason = "außen: Verlauf beteiligt, innen: auswertbar"
+    )]
+    pub(crate) fn seiten_im_verlauf(
+        &self,
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+        verhaeltnis: bool,
+    ) -> Option<Option<(f64, f64, Option<f64>)>> {
+        let rechnung = self.ort.feld.as_ref()?;
+        let modell = self.ort.frage.modell();
+        let mit_verlauf = |a: &Ausdruck| {
+            a.groessen().iter().any(|g| modell.feldrolle(*g).is_some()) || a.hat_feldknoten()
+        };
+        if !mit_verlauf(links) && !mit_verlauf(rechts) {
+            return None;
+        }
+        Some(rechnung.seiten(
+            self.ort.frage,
+            &self.ort.gitter,
+            &self.ort.werte,
+            &self.ort.masse,
+            links,
+            rechts,
+            verhaeltnis,
+        ))
     }
 
     /// Lokaler Exponent `d ln(gesucht) / d ln(bekannt)` zwischen zwei positiven Größen.

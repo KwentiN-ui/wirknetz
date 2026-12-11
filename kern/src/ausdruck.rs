@@ -696,6 +696,27 @@ impl<E: Ebene> Ausdruck<E> {
             Feld(k) => k.knoten(),
         }
     }
+
+    /// `true`, wenn ein Teil über Verläufe (`der`, Stellenwert, Kennwert …) vorkommt.
+    #[must_use]
+    pub fn hat_feldknoten(&self) -> bool {
+        match self {
+            Zahl(_) | Pi | ZahlMitEinheit { .. } | Groesse(_) => false,
+            Umgerechnet { innen: a, .. } | Neg(a) | Fkt(_, a) => a.hat_feldknoten(),
+            Add(a, b) | Sub(a, b) | Mul(a, b) | Div(a, b) | Pot(a, b) | Ext(_, a, b) => {
+                a.hat_feldknoten() || b.hat_feldknoten()
+            }
+            Zweig {
+                links,
+                rechts,
+                dann,
+                sonst,
+            } => [links, rechts, dann, sonst]
+                .into_iter()
+                .any(|t| t.hat_feldknoten()),
+            Feld(_) => true,
+        }
+    }
 }
 
 impl Ausdruck {
