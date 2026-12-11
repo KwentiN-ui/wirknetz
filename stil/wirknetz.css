@@ -1221,3 +1221,5 @@ g.werkzeug-knoten { cursor: pointer; }
 .lauf-band-satz .band-muster { display: inline-block; width: 1.4em; height: 0.8em; margin-right: 0.4em; vertical-align: -0.05em; background: var(--akzent); opacity: 0.3; border: 1px solid var(--akzent); }
 .lauf-svg .lauf-band.jenseits { fill: var(--senkt); fill-opacity: 0.35; stroke: var(--senkt); stroke-opacity: 0.6; }
 .lauf-svg .band-jenseits-text { fill: var(--senkt); font-size: 12px; font-weight: 600; }
+.lauf-svg .band-jenseits-marke circle { fill: #fff; stroke: var(--senkt); stroke-width: 2; }
+.lauf-svg .band-jenseits-text { paint-order: stroke; stroke: #fff; stroke-width: 3px; }

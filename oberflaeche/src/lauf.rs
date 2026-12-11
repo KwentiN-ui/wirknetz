@@ -498,7 +498,7 @@ impl Streifen {
     /// Kleinster und größter Wert der Skala: Kurve, Kurve vor der Geste, Grenze und Band
     /// (Geister nicht: die Skala springt nicht beim Überfahren).
     fn spanne(&self) -> (f64, f64) {
-        spanne(
+        let (lo, hi) = spanne(
             std::iter::once(self.werte.as_slice())
                 .chain(self.alt.as_deref())
                 .chain(self.grenze.as_ref().map(std::slice::from_ref))
@@ -507,7 +507,38 @@ impl Streifen {
                         .iter()
                         .flat_map(|b| [b.unten.as_slice(), b.oben.as_slice()]),
                 ),
-        )
+        );
+        // Geht das Band eines Nachweises über die Grenze, Luft darüber, damit der rote Teil
+        // deutlich zu sehen ist (Auslastung mindestens bis 110 %).
+        match (self.grenze, &self.band) {
+            (Some(g), Some(b)) if self.einheit == "%" => {
+                let groesst = b
+                    .oben
+                    .iter()
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .fold(g, f64::max);
+                if groesst > g {
+                    (lo, hi.max(groesst + 0.25 * (groesst - lo)).max(1.1 * g))
+                } else {
+                    (lo, hi)
+                }
+            }
+            (Some(g), Some(b)) => {
+                let kleinst = b
+                    .unten
+                    .iter()
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .fold(g, f64::min);
+                if kleinst < g {
+                    (lo.min(kleinst - 0.25 * (hi - kleinst)), hi)
+                } else {
+                    (lo, hi)
+                }
+            }
+            _ => (lo, hi),
+        }
     }
 }
 
@@ -982,14 +1013,19 @@ fn streifen_bild(
                     format!("Band bis {} bei {} = {}", mit_einheit(w, &s.einheit, 3), bild.lauf, mit_einheit(x, einheit(v, &bild.lauf), 3)),
                     format!("band up to {} at {} = {}", mit_einheit(w, &s.einheit, 3), bild.lauf, mit_einheit(x, einheit(v, &bild.lauf), 3))
                 );
-                // Oben rechts im Streifen: stößt nicht an Marken an den Enden.
-                let tx = BREITE - RECHTS - 6.0;
+                // An der Stelle selbst, mit Marke; Text zur Mitte des Streifens hin.
+                let (mx, my) = (px(x), py(w));
+                let links_haelfte = mx < (LINKS + BREITE - RECHTS) / 2.0;
+                let (tx, anker) = if links_haelfte { (mx + 9.0, "start") } else { (mx - 9.0, "end") };
                 Some(view! {
                     <clipPath id=id.clone()>
                         <rect x=LINKS y=y0 width=BREITE - LINKS - RECHTS height=(y1 - y0).max(0.0)/>
                     </clipPath>
                     <path class="lauf-band jenseits" data-band-jenseits=s.kennung.clone() d=d.clone() clip-path=format!("url(#{id})")/>
-                    <text class="band-jenseits-text" x=tx y=if auslastung { oben + STREIFEN - 6.0 } else { oben + 14.0 } text-anchor="end">{text}</text>
+                    <g class="band-jenseits-marke" data-marke="band-jenseits">
+                        <circle cx=mx cy=my r="4"/>
+                        <text class="band-jenseits-text" x=tx y=my + 4.0 text-anchor=anker>{text}</text>
+                    </g>
                 })
             });
             view! {
@@ -1040,7 +1076,9 @@ fn streifen_bild(
             "%" => y > g,
             _ => y < g,
         });
-        let ty = if py(y) - oben < 18.0 {
+        // Über dem Punkt, außer am oberen Rand oder auf der Grenzlinie: dann darunter.
+        let auf_grenze = s.grenze.is_some_and(|g| (py(y) - 7.0 - py(g)).abs() < 12.0);
+        let ty = if py(y) - oben < 18.0 || auf_grenze {
             py(y) + 17.0
         } else {
             py(y) - 7.0
