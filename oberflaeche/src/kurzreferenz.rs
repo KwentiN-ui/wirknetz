@@ -90,6 +90,14 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "quantity d [m] design 0.001..0.1 \"Durchmesser\"",
             },
             Eintrag {
+                titel: zwei!("Bereich und Vorzeichen", "Range and sign"),
+                satz: zwei!(
+                    "Ohne Bereich ist eine Größe positiv. von..bis (beide Grenzen nötig, als Zahlen in der Einheit der Größe) setzt Unter- und Obergrenze; eine Untergrenze ≤ 0 erlaubt Vorzeichen.",
+                    "Without a range a quantity is positive. from..to (both bounds required, as numbers in the quantity's unit) sets lower and upper bound; a lower bound ≤ 0 allows a sign."
+                ),
+                text: "quantity v0 [m/s] -50..50 \"Anfangsgeschwindigkeit\"",
+            },
+            Eintrag {
                 titel: zwei!("Ganze Zahl", "Integer"),
                 satz: zwei!(
                     "integer nach dem Bereich: nur ganze Werte (Zahl der Räder, Zähne).",

@@ -709,6 +709,7 @@ table.gewaehlt td.groesse-zelle { overflow-wrap: break-word; hyphens: auto; }
 .leiter .stufe + .stufe { border-left: none; }
 .leiter .stufe.erreicht { background: #eef3fb; }
 .leiter .stufe.aktiv { background: var(--akzent); color: #fff; border-color: var(--akzent); }
+.stufen-editor { display: contents; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 .chip { display: inline-flex; align-items: center; gap: 0.2rem; border: 1px solid var(--linie); border-radius: 10px; padding: 0 0.4rem; background: var(--flaeche); font-family: ui-monospace, monospace; font-size: 0.85rem; cursor: default; }
 button.chip { cursor: pointer; }
@@ -860,6 +861,9 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .gespeichert-offen .geaendert { color: #8a5a00; background: #fff4d6; border-radius: 3px; padding: 0 0.35rem; font-size: 0.8rem; }
 .gespeichert-offen button, .frage-speichern-form button, .frage-speichern, .frage-hindernisse button.korrektur { font-size: 0.8rem; }
 .frage-speichern { align-self: flex-start; }
+.frage-wechsel { display: flex; gap: 0.35rem; align-items: baseline; font-size: 0.85rem; color: #555; }
+.frage-wechsel span { white-space: nowrap; }
+.frage-wechsel select { font-size: 0.8rem; flex: 1 1 auto; min-width: 0; }
 .frage-speichern-form { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .frage-speichern-form input[data-frage-name] { width: 9rem; }
 .frage-speichern-form input[data-frage-beschreibung] { flex: 1 1 12rem; min-width: 8rem; }
