@@ -50,6 +50,7 @@ pub mod freiheit;
 mod probe;
 pub mod skizze;
 mod ziehen;
+pub use ziehen::{Gezogen, Skizzenzug};
 
 pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
 pub use flaeche::{Klappung, Kontur, Konturfehler, OffeneKette};

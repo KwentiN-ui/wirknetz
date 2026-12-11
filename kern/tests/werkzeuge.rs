@@ -732,36 +732,81 @@ fn befehle_am_werkzeug() {
 }
 
 /// Ziehen: Mit allen Maßen bewegt sich die Skizze als Ganzes; ist eine Bemaßung ohne
-/// Wert, ändert das Ziehen sie mit, und der Rest bleibt stehen.
+/// Wert, ändert das Ziehen sie mit, und der Rest bleibt stehen. Eine Größe ohne Wert in
+/// mehreren Bemaßungen (t) ist eine Unbekannte. Ohne gezogenen Punkt hält es die Lage.
 #[test]
+#[expect(clippy::many_single_char_names, reason = "Punkte wie in der Zeichnung")]
 fn ziehen() {
     let modell = lies_modell(ROHR).unwrap();
     let eintrag = modell.werkzeug("Profil").unwrap();
     let Werkzeugblock::Skizze(skizze) = &eintrag.block;
     let id = |n: &str| modell.groesse_id(n).unwrap();
-    let mut belegung = Belegung::default();
-    for (n, w) in [("b", 60.0), ("h", 40.0), ("t", 5.0)] {
-        belegung.setze(id(n), w);
-    }
-    let c = skizze.punkt_nr("C").unwrap();
-    let lagen = skizze
-        .ziehe(&modell, eintrag, &belegung, c, [70.0, 45.0])
-        .unwrap();
+    let belegt = |werte: &[(&str, f64)]| {
+        let mut belegung = Belegung::default();
+        for &(n, w) in werte {
+            belegung.setze(id(n), w);
+        }
+        belegung
+    };
     let nahe = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() + (p[1] - q[1]).abs() < 1e-6;
+    let p = |n: &str| skizze.punkt_nr(n).unwrap();
+
+    let belegung = belegt(&[("b", 60.0), ("h", 40.0), ("t", 5.0)]);
+    let zug = skizze
+        .ziehe(&modell, eintrag, &belegung, Some((p("C"), [70.0, 45.0])))
+        .unwrap();
+    let lagen = &zug.punkte;
     assert!(nahe(lagen[2], [70.0, 45.0]), "{lagen:?}");
     assert!(nahe(lagen[0], [10.0, 5.0]), "{lagen:?}");
     assert!(nahe(lagen[5], [65.0, 10.0]), "{lagen:?}");
+    assert!(zug.frei.is_empty());
 
-    let mut ohne_hoehe = Belegung::default();
-    for (n, w) in [("b", 60.0), ("t", 5.0)] {
-        ohne_hoehe.setze(id(n), w);
-    }
-    let lagen = skizze
-        .ziehe(&modell, eintrag, &ohne_hoehe, c, [60.0, 50.0])
+    // Ohne Wert für h: Die Höhe zieht mit.
+    let ohne_hoehe = belegt(&[("b", 60.0), ("t", 5.0)]);
+    let zug = skizze
+        .ziehe(&modell, eintrag, &ohne_hoehe, Some((p("C"), [60.0, 50.0])))
         .unwrap();
+    let lagen = &zug.punkte;
     assert!(nahe(lagen[2], [60.0, 50.0]), "{lagen:?}");
     assert!(nahe(lagen[0], [0.0, 0.0]), "{lagen:?}");
     assert!(nahe(lagen[6], [55.0, 45.0]), "{lagen:?}");
+    assert_eq!(zug.frei.len(), 1);
+    assert!((zug.frei[0].1 - 50.0).abs() < 1e-6, "{:?}", zug.frei);
+
+    // Ohne Wert für t: t ist eine Größe, alle vier Wände bleiben gleich dick.
+    let ohne_t = belegt(&[("b", 60.0), ("h", 40.0)]);
+    let zug = skizze
+        .ziehe(&modell, eintrag, &ohne_t, Some((p("G"), [50.0, 30.0])))
+        .unwrap();
+    let l = |n: &str| zug.punkte[p(n).nummer()];
+    let (a, c, e, g) = (l("A"), l("C"), l("E"), l("G"));
+    let waende = [e[1] - a[1], c[0] - g[0], c[1] - g[1], e[0] - a[0]];
+    let [(groesse, t)] = zug.frei.as_slice() else {
+        panic!("{:?}", zug.frei);
+    };
+    assert_eq!(*groesse, id("t"));
+    for wand in waende {
+        assert!((wand - t).abs() < 1e-9, "{waende:?} {t}");
+    }
+    assert!(nahe(g, [50.0, 30.0]), "{g:?}");
+    // Das Rohr darf als Ganzes mitgehen: t wächst, aber nicht um den ganzen Weg.
+    assert!(*t > 5.5 && *t < 10.0, "{t}");
+
+    // Ohne gezogenen Punkt: nur lösen, die Lage im Ganzen bleibt.
+    let zug = skizze.ziehe(&modell, eintrag, &ohne_t, None).unwrap();
+    assert!(nahe(zug.punkte[0], [0.0, 0.0]), "{:?}", zug.punkte);
+    assert!(nahe(zug.punkte[2], [60.0, 40.0]), "{:?}", zug.punkte);
+    assert!((zug.frei[0].1 - 5.0).abs() < 1e-9, "{:?}", zug.frei);
+    let zug = skizze
+        .ziehe(
+            &modell,
+            eintrag,
+            &belegt(&[("b", 80.0), ("h", 40.0), ("t", 5.0)]),
+            None,
+        )
+        .unwrap();
+    assert!(nahe(zug.punkte[0], [0.0, 0.0]), "{:?}", zug.punkte);
+    assert!(nahe(zug.punkte[1], [80.0, 0.0]), "{:?}", zug.punkte);
 }
 
 /// Das Beispiel modelle/rechteckrohr.wn: Biegung aus dem Flächenmoment der Skizze und
