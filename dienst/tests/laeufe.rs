@@ -8,7 +8,8 @@
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    BlockName, Eintrag, Frage, GroesseName, Laufbewertung, Markenart, ModellName, Rolle,
+    BlockName, Eintrag, Frage, GeisterAnfrage, GroesseName, Laufbewertung, Markenart, ModellName,
+    Rolle,
 };
 
 fn frage(bekannt: &[(&str, &str)], gesucht: &[&str], nachweise: &[&str]) -> Frage {
@@ -55,7 +56,7 @@ fn balken_liefert_laufbild() {
         &["Nachweis Durchbiegung", "Nachweis Spannung"],
     );
     let a = b.frage(&f).unwrap();
-    assert!(!a.einfluss_offen);
+    assert!(a.einfluss_offen.is_none());
     // Nur f ist eine Zahl; w und M sind Kurven.
     assert_eq!(a.ergebnisse.len(), 1);
     let [bild] = a.laeufe.as_slice() else {
@@ -156,4 +157,51 @@ fn durchbiegung(a: &protokoll::Antwort) -> Option<f64> {
         .iter()
         .find(|m| m.art == Markenart::Groesster)?;
     Some(m.groesse.as_ref()?.1)
+}
+
+#[test]
+fn balken_liefert_geisterkurven() {
+    let b = Bestand::aus_quellen([(
+        ModellName::neu("balken"),
+        Quelle::Text(include_str!("../../modelle/balken.wn").to_owned()),
+    )]);
+    let f = frage(
+        &[
+            ("q", "10000"),
+            ("F", "20000"),
+            ("a", "1.2"),
+            ("L", "2"),
+            ("E", "210e9"),
+            ("b", "0.05"),
+            ("h", "0.1"),
+            ("sig_zul", "160e6"),
+        ],
+        &["f", "w", "M"],
+        &["Nachweis Spannung"],
+    );
+    let a = b.frage(&f).unwrap();
+    let bild = a.laeufe.first().unwrap();
+    let w = bild.kurve(&GroesseName::neu("w")).unwrap();
+    let (i, _) = w.groesster_betrag().unwrap();
+    let geister = |g: &str| {
+        b.geister(&GeisterAnfrage {
+            frage: f.clone(),
+            bekannt: GroesseName::neu(g),
+        })
+        .unwrap()
+    };
+    // w ~ h^-3: +10 % h ändert w um -0,3 w; die Stützstellen bleiben; M hängt nicht von h ab
+    // und bekommt keinen Geist.
+    let h = geister("h");
+    let gh = h.laeufe.first().unwrap();
+    assert_eq!(gh.lauf, bild.lauf);
+    let dw = gh.kurven.iter().find(|k| k.feld.als_str() == "w").unwrap();
+    assert_eq!(dw.dwerte.len(), bild.x.len());
+    assert!((dw.dwerte[i] / w.werte[i] + 0.3).abs() < 1e-6);
+    assert!(dw.dx.iter().all(|d| d.abs() < 1e-12));
+    assert!(gh.kurven.iter().all(|k| k.feld.als_str() != "M"));
+    // +10 % L: das Ende wandert um 0,2 m mit.
+    let l = geister("L");
+    let dl = l.laeufe.first().unwrap().kurven.first().unwrap();
+    assert!((dl.dx.last().unwrap() - 0.2).abs() < 1e-9);
 }

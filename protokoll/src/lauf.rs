@@ -104,6 +104,11 @@ pub struct Laufmarke {
     /// Die Größe, die die Kennzahl trägt (`f` in `f = max(abs(w))`), mit ihrem Wert in ihrer
     /// Einheit; `None`, wenn die Kennzahl in einer längeren Formel steht.
     pub groesse: Option<(GroesseName, f64)>,
+    /// Bei `max`/`min`: Ein zweiter Buckel ist fast gleich hoch, mit diesem Abstand bezogen
+    /// auf den Betrag des Extrems. Der Einfluss gilt dann nur in eine Richtung (springt das
+    /// Extrem auf den anderen Buckel, knickt er).
+    #[serde(default)]
+    pub knapp: Option<f64>,
 }
 
 /// Wie ein Nachweis über alle Stellen bewertet wird.
@@ -140,4 +145,47 @@ pub struct Laufbedingung {
     pub ordnung: u8,
     /// Die Stelle in der Einheit der Laufgröße.
     pub stelle: f64,
+}
+
+/// Anfrage nach Geisterkurven (Scheibe 7 Teil B): wie sich die Verläufe einer Frage
+/// ändern, wenn eine bekannte Größe um 10 % steigt. Auf Anforderung (beim Überfahren der
+/// Größe im Einfluss), nicht Teil der Antwort.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GeisterAnfrage {
+    /// Die Frage, wie sie gestellt wurde.
+    pub frage: crate::Frage,
+    /// Die bekannte Größe, die sich ändert.
+    pub bekannt: GroesseName,
+}
+
+/// Änderung der Verläufe für +10 % einer bekannten Größe, in erster Näherung; die
+/// Geisterkurven für ±10 % sind `(x ± dx, w ± dw)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Geisterantwort {
+    /// Die bekannte Größe.
+    pub bekannt: GroesseName,
+    /// Je Laufbild der Antwort (gleiche Laufgröße, gleiche Stützstellen) die Änderungen.
+    pub laeufe: Vec<Geisterbild>,
+}
+
+/// Änderungen der Verläufe einer Laufgröße.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Geisterbild {
+    /// Die Laufgröße, wie [`Laufbild::lauf`].
+    pub lauf: GroesseName,
+    /// Je Verlauf, auf den die Größe wirkt, die Änderung an den Stützstellen des
+    /// [`Laufbild`]s.
+    pub kurven: Vec<Geisterkurve>,
+}
+
+/// Änderung eines Verlaufs für +10 % der bekannten Größe.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Geisterkurve {
+    /// Der Verlauf.
+    pub feld: GroesseName,
+    /// Verschiebung jeder Stützstelle (wandert mit Grenzen wie `L` und Stellen wie `a`), in
+    /// der Einheit der Laufgröße.
+    pub dx: Vec<f64>,
+    /// Änderung jedes Werts an seiner mitwandernden Stützstelle, in der Einheit des Verlaufs.
+    pub dwerte: Vec<f64>,
 }

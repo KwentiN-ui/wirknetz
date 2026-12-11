@@ -7,15 +7,90 @@
 //! stehen in SI und lesen die Größen in ihren Einheiten, die Kurven sind in diesen Einheiten.
 
 use protokoll::{
-    FrageFehler, Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis,
-    Markenart,
+    FrageFehler, GeisterAnfrage, Geisterantwort, Geisterbild, Geisterkurve, Kennung, Laufbedingung,
+    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 use wirknetz_kern::{
     Ausdruck, Blockart, Blockkennung, Feldknoten, Feldkurve, Feldrolle, GroesseId, Inhalt, Kennart,
     LaufId, Loesung, Modell, Schwelle,
 };
 
-use crate::frage::Uebersetzer;
+use crate::bestand::Bestand;
+use crate::frage::{Uebersetzer, loese};
+
+/// Änderung der bekannten Größe für die Geisterkurven: 10 %.
+const GEISTERSCHRITT: f64 = 0.1;
+
+impl Bestand {
+    /// Geisterkurven: wie sich die Verläufe der Frage ändern, wenn die bekannte Größe um
+    /// 10 % steigt, in erster Näherung aus den Ableitungen des Kerns (ohne neues Lösen am
+    /// geänderten Ort). Die Stützstellen sind die der [`Laufbild`]er der Antwort.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`]; die Größe unbekannt (Kennung).
+    pub fn geister(&self, anfrage: &GeisterAnfrage) -> Result<Geisterantwort, FrageFehler> {
+        let (voll, _) = self.bereite_vor_nachsichtig(&anfrage.frage)?;
+        let modell = voll.geladen.modell();
+        let bekannt = modell
+            .groesse_id(anfrage.bekannt.als_str())
+            .ok_or_else(|| {
+                FrageFehler::UnbekannteKennung(Kennung::Groesse(anfrage.bekannt.clone()))
+            })?;
+        let (loesung, _) = loese(&voll)?;
+        let mut t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
+        let mut laeufe = Vec::new();
+        for (lauf_id, lauf) in modell.laeufe().alle().iter() {
+            let mut kurven = Vec::new();
+            for feld in modell.laeufe().felder(lauf_id) {
+                let Some(ableitung) = loesung
+                    .verlauf_ableitungen(feld)
+                    .and_then(|v| v.into_iter().find(|a| a.bekannt() == bekannt))
+                else {
+                    continue;
+                };
+                // Je relativer Änderung: 10 % sind 0,1; je Einheit: 10 % des Werts.
+                let schritt = if ableitung.je_relativ() {
+                    GEISTERSCHRITT
+                } else {
+                    GEISTERSCHRITT * loesung.wert(bekannt).unwrap_or(0.0).abs()
+                };
+                if schritt == 0.0 || !schritt.is_finite() {
+                    continue;
+                }
+                // Ohne sichtbare Änderung (M hängt nicht von h ab) kein Geist.
+                let groesst = |v: &[f64]| v.iter().fold(0.0_f64, |m, w| m.max(w.abs()));
+                let (bx, bw) = (groesst(ableitung.x()), groesst(ableitung.werte()));
+                if groesst(ableitung.dx()) * schritt <= 1e-6 * bx
+                    && groesst(ableitung.dwerte()) * schritt <= 1e-6 * bw
+                {
+                    continue;
+                }
+                let auswahl = ausduennen(ableitung.x());
+                let mal = |v: &[f64]| -> Vec<f64> {
+                    auswahl
+                        .iter()
+                        .map(|&i| v.get(i).map_or(f64::NAN, |d| d * schritt))
+                        .collect()
+                };
+                kurven.push(Geisterkurve {
+                    feld: t.g(feld)?,
+                    dx: mal(ableitung.dx()),
+                    dwerte: mal(ableitung.dwerte()),
+                });
+            }
+            if !kurven.is_empty() {
+                laeufe.push(Geisterbild {
+                    lauf: t.g(lauf.groesse())?,
+                    kurven,
+                });
+            }
+        }
+        Ok(Geisterantwort {
+            bekannt: anfrage.bekannt.clone(),
+            laeufe,
+        })
+    }
+}
 
 /// Größte Zahl an Stützstellen eines Laufbilds auf der Leitung; feinere Kurven werden
 /// gleichmäßig ausgedünnt (Bruchstellen bleiben).
@@ -166,12 +241,22 @@ impl Uebersetzer<'_> {
                         .transpose()?,
                     _ => None,
                 };
+                let knapp = matches!(art, Markenart::Groesster | Markenart::Kleinster)
+                    .then(|| {
+                        r.loesung
+                            .knappe_extreme()
+                            .iter()
+                            .find(|k| k.block() == kennung)
+                            .map(wirknetz_kern::Knappesextrem::abstand)
+                    })
+                    .flatten();
                 bild.marken.push(Laufmarke {
                     block: self.b(kennung)?,
                     art,
                     feld: feld.map(|f| self.g(f)).transpose()?,
                     stelle,
                     groesse,
+                    knapp,
                 });
             }
         }

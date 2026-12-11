@@ -564,10 +564,11 @@ pub struct Antwort {
     /// Gelöste Verläufe je Laufgröße (Felder wie `w(x)`), leer ohne Verläufe.
     #[serde(default)]
     pub laeufe: Vec<crate::Laufbild>,
-    /// `true`, wenn Einflüsse und Grenzabstände fehlen, weil die Frage Verläufe hat (sie
-    /// kommen mit M29). Die Listen sind dann leer.
+    /// Warum Einflüsse und Grenzabstände fehlen (bei Verläufen: das System ist an der
+    /// Lösung singulär oder nicht ableitbar), in Worten; `None`, wenn sie da sind. Die
+    /// Listen sind dann leer.
     #[serde(default)]
-    pub einfluss_offen: bool,
+    pub einfluss_offen: Option<String>,
     /// Angaben zu allen genannten Größen und Blöcken.
     pub verzeichnis: Verzeichnis,
 }

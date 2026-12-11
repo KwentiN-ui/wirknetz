@@ -54,10 +54,10 @@ mod endpunkte {
     use leptos::server_fn::codec::Json;
     use protokoll::{
         AbgleichAnfrage, AbgleichAntwort, Antwort, BestesAnfrage, BestesAntwort, BestesFehler,
-        BildAnfrage, BlockInfo, Blockbild, Frage, FrageFehler, GroesseInfo, Liste, ModellEintrag,
-        RechengangAnfrage, RechengangAntwort, Stuetzpunkt, StuetzpunktAnfrage, SuchAnfrage,
-        VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage, WahlverlaufAntwort, WirkungAnfrage,
-        WirkungAntwort,
+        BildAnfrage, BlockInfo, Blockbild, Frage, FrageFehler, GeisterAnfrage, Geisterantwort,
+        GroesseInfo, Liste, ModellEintrag, RechengangAnfrage, RechengangAntwort, Stuetzpunkt,
+        StuetzpunktAnfrage, SuchAnfrage, VerlaufAnfrage, VerlaufAntwort, WahlverlaufAnfrage,
+        WahlverlaufAntwort, WirkungAnfrage, WirkungAntwort,
     };
     use protokoll::{
         Angelegt, AnlegeAnfrage, AnlegeFehler, DateiFehler, DateiText, Dateiliste, Gesetzt,
@@ -471,6 +471,18 @@ mod endpunkte {
         anfrage: BildAnfrage,
     ) -> Result<Result<Blockbild, FrageFehler>, ServerFnError> {
         im_dienst(move |b| b.blockbild(&anfrage)).await
+    }
+
+    /// Geisterkurven (Scheibe 7 Teil B): Änderung der Verläufe für +10 % einer bekannten
+    /// Größe.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn geister_holen(
+        anfrage: GeisterAnfrage,
+    ) -> Result<Result<Geisterantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.geister(&anfrage)).await
     }
 
     /// Verlauf einer Frage über einer bekannten Größe.

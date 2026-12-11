@@ -869,8 +869,8 @@ fn Einflussmatrix() -> impl IntoView {
                 let Some(a) = st.antwort.get() else {
                     return view! { <p class="rest">{t!("Die Matrix erscheint mit der ersten Antwort.", "The matrix appears with the first answer.")}</p> }.into_any();
                 };
-                // Fragen mit Verläufen: Der Satz darüber sagt, dass der Einfluss noch kommt.
-                if a.einfluss_offen {
+                // Ohne Einfluss (Verläufe, singulär): Der Satz darüber sagt warum.
+                if a.einfluss_offen.is_some() {
                     return ().into_any();
                 }
                 let g = gewaehlt.get();
@@ -1024,6 +1024,7 @@ fn matrix(
             };
             view! {
                 <tr
+                    data-eingang=b.to_string()
                     class:gewaehlt=move || auswahl.hat_groesse(&b2)
                     on:mouseenter=move |_| auswahl.zeiger.set(Some(b3.clone()))
                     on:mouseleave=move |_| auswahl.zeiger.set(None)

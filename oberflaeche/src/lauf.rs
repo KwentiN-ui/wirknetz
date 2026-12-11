@@ -13,8 +13,8 @@ use std::fmt::Write as _;
 
 use leptos::prelude::*;
 use protokoll::{
-    Antwort, GroesseName, Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Markenart,
-    Verzeichnis,
+    Antwort, GeisterAnfrage, Geisterantwort, GroesseName, Laufbedingung, Laufbewertung, Laufbild,
+    Laufkurve, Laufmarke, Markenart, Verzeichnis,
 };
 
 use crate::format::mit_einheit;
@@ -258,23 +258,22 @@ fn karte(bild: &Laufbild, k: &Laufkurve, v: &Verzeichnis, zeigen: Option<LaufZei
     .into_any()
 }
 
-/// Statt der Waage, solange Fragen mit Verläufen noch keinen Einfluss haben (kommt mit M29).
+/// Statt der Waage, wenn der Kern für eine Frage mit Verläufen keinen Einfluss bestimmen
+/// konnte: warum.
 #[component]
 pub(crate) fn EinflussOffen() -> impl IntoView {
     let Some(st) = use_context::<Antwortstand>() else {
         return ().into_any();
     };
     (move || {
-        let titel = st.antwort.with(|a| {
-            a.as_ref()
-                .filter(|a| a.einfluss_offen)
-                .map(|a| reitertitel(Some(a)))
-        })?;
+        let grund = st
+            .antwort
+            .with(|a| a.as_ref().and_then(|a| a.einfluss_offen.clone()))?;
         Some(view! {
             <p class="lauf-einfluss-offen" data-einfluss-offen="">
                 {t!(
-                    format!("Einfluss und Grenzabstände für Fragen mit Verläufen kommen noch. Bis dahin zeigt die Ansicht „{titel}“, wie sich die Verläufe beim Ziehen einer bekannten Größe ändern."),
-                    format!("Influence and limit margins for questions with plots over a domain are still to come. Until then the view “{titel}” shows how the plots change while you drag a known quantity.")
+                    format!("Einfluss und Grenzabstände fehlen hier: {grund}."),
+                    format!("Influence and limit margins are missing here: {grund}.")
                 )}
             </p>
         })
@@ -289,6 +288,11 @@ pub(crate) fn Laufansicht() -> impl IntoView {
         return ().into_any();
     };
     let erkunden = use_context::<crate::erkunden::Erkunden>();
+    let geister = geister_ressource(st.antwort);
+    // Erst nach dem Hydrieren lesen (Effekte laufen nur im Browser): Die Ressource gibt es
+    // auf dem Server nicht, ein Lesen im Bild ergäbe dort eine andere Gestalt.
+    let geist = RwSignal::new(None::<Geisterantwort>);
+    Effect::new(move |_| geist.set(geister.get().flatten()));
     view! {
         <div class="lauf-ansicht" class:veraltet=move || st.veraltet.get()>
             {move || {
@@ -303,11 +307,17 @@ pub(crate) fn Laufansicht() -> impl IntoView {
                 }
                 // Beim Ziehen einer bekannten Größe: die Kurven vom Beginn der Geste, blass.
                 let vorher = erkunden.and_then(|e| e.lauf_bezug.get()).unwrap_or_default();
+                // Beim Überfahren einer bekannten Größe im Einfluss: Geisterkurven ±10 %.
+                let geist = geist.get();
                 a.laeufe
                     .iter()
                     .map(|bild| {
                         let alt = vorher.iter().find(|b| b.lauf == bild.lauf).cloned();
-                        view! { <LaufBildAnsicht bild=bild.clone() alt v=a.verzeichnis.clone()/> }
+                        let geist = geist.as_ref().and_then(|g| {
+                            let b = g.laeufe.iter().find(|l| l.lauf == bild.lauf)?;
+                            Some((g.bekannt.clone(), b.clone()))
+                        });
+                        view! { <LaufBildAnsicht bild=bild.clone() alt geist v=a.verzeichnis.clone()/> }
                     })
                     .collect_view()
                     .into_any()
@@ -316,6 +326,41 @@ pub(crate) fn Laufansicht() -> impl IntoView {
     }
     .into_any()
 }
+
+/// Geisterkurven der bekannten Größe unter dem Zeiger (Zeile im Einfluss), solange die
+/// Antwort Verläufe hat; ohne Zeiger `None`.
+fn geister_ressource(antwort: RwSignal<Option<Antwort>>) -> LocalResource<Option<Geisterantwort>> {
+    let auswahl = use_context::<crate::auswahl::Auswahl>();
+    let abfrage = leptos_router::hooks::use_query_map();
+    let ziel = Memo::new(move |_| {
+        let bekannt = auswahl?.zeiger.get()?;
+        let modell = antwort.with(|a| {
+            a.as_ref()
+                .filter(|a| !a.laeufe.is_empty() && a.einfluss_offen.is_none())
+                .map(|a| a.modell.clone())
+        })?;
+        let frage = abfrage.with(|q| crate::api::frage_aus(&modell, q));
+        frage
+            .groessen
+            .iter()
+            .any(|e| e.groesse == bekannt && matches!(e.rolle, protokoll::Rolle::Bekannt(_)))
+            .then_some((frage, bekannt))
+    });
+    LocalResource::new(move || {
+        let ziel = ziel.get();
+        async move {
+            let (frage, bekannt) = ziel?;
+            crate::api::geister_holen(GeisterAnfrage { frage, bekannt })
+                .await
+                .ok()?
+                .ok()
+        }
+    })
+}
+
+/// Eine Geisterkurve im Streifen: Stützstellen (Einheit der Laufgröße) und Werte (skaliert
+/// wie der Streifen), für +10 % und −10 %.
+type Geist = [(Vec<f64>, Vec<f64>); 2];
 
 /// Ein Streifen der Ansicht: Kurve eines Verlaufs oder Auslastung eines Nachweises.
 #[derive(Clone)]
@@ -328,6 +373,8 @@ struct Streifen {
     werte: Vec<f64>,
     /// Werte vor der Geste, blass.
     alt: Option<Vec<f64>>,
+    /// Geisterkurven für ±10 % der überfahrenen bekannten Größe.
+    geister: Option<Geist>,
     /// Gesucht: kräftiger gezeichnet.
     gesucht: bool,
     /// Grenzlinie (Auslastung 100 %, Abstand 0).
@@ -341,7 +388,12 @@ struct Streifen {
 }
 
 #[component]
-fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> impl IntoView {
+fn LaufBildAnsicht(
+    bild: Laufbild,
+    alt: Option<Laufbild>,
+    geist: Option<(GroesseName, protokoll::Geisterbild)>,
+    v: Verzeichnis,
+) -> impl IntoView {
     let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
     let breite = BREITE - LINKS - RECHTS;
     let px = move |x: f64| LINKS + breite * (x - x0) / (x1 - x0).max(f64::MIN_POSITIVE);
@@ -367,6 +419,28 @@ fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> imp
                     .and_then(|a| a.kurve(&k.feld))
                     .filter(|_| alt.as_ref().is_some_and(|a| a.x.len() == bild.x.len()))
                     .map(|a| skaliert(&a.werte)),
+                geister: geist
+                    .as_ref()
+                    .and_then(|(_, g)| g.kurven.iter().find(|d| d.feld == k.feld))
+                    .filter(|d| d.dx.len() == bild.x.len() && d.dwerte.len() == k.werte.len())
+                    .map(|d| {
+                        let seite = |vz: f64| {
+                            let x = bild
+                                .x
+                                .iter()
+                                .zip(&d.dx)
+                                .map(|(x, dx)| x + vz * dx)
+                                .collect();
+                            let y = k
+                                .werte
+                                .iter()
+                                .zip(&d.dwerte)
+                                .map(|(w, dw)| (w + vz * dw) * faktor)
+                                .collect();
+                            (x, y)
+                        };
+                        [seite(1.0), seite(-1.0)]
+                    }),
                 gesucht: k.gesucht,
                 grenze: None,
                 kennung: k.feld.to_string(),
@@ -389,6 +463,7 @@ fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> imp
             einheit,
             werte,
             alt: None,
+            geister: None,
             gesucht: false,
             grenze: Some(grenze),
             kennung: format!("nachweis:{}", n.block.name()),
@@ -425,6 +500,19 @@ fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> imp
         .collect_view();
 
     let schema = schema(&bild, &v, px);
+    // Legende der Geisterkurven: welche Größe, welche Linie.
+    let legende = geist.as_ref().map(|(g, _)| {
+        let name = benannt_text(&v, g);
+        let x = BREITE - RECHTS;
+        view! {
+            <g class="geist-legende" data-geist-legende=g.to_string()>
+                <line class="kurve geist plus" x1=x - 250.0 y1="10" x2=x - 226.0 y2="10"/>
+                <text class="geist-text" x=x - 222.0 y="14">{t!(format!("{name} +10 %"), format!("{name} +10 %"))}</text>
+                <line class="kurve geist minus" x1=x - 110.0 y1="10" x2=x - 86.0 y2="10"/>
+                <text class="geist-text" x=x - 82.0 y="14">{t!(format!("{name} −10 %"), format!("{name} −10 %"))}</text>
+            </g>
+        }
+    });
 
     let streifen_ansicht = streifen
         .iter()
@@ -506,6 +594,7 @@ fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> imp
                 on:pointerleave=move |_| zeiger.set(None)
             >
                 {schema}
+                {legende}
                 {bruch}
                 {streifen_ansicht}
                 <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
@@ -643,6 +732,21 @@ fn streifen_bild(
         .alt
         .as_ref()
         .map(|a| view! { <path class="kurve blass" data-blass="" d=pfad(&bild.x, a, px, py)/> });
+    // Geisterkurven bleiben im Streifen (die Skala springt nicht beim Überfahren), wandern
+    // aber über das Ende hinaus, wenn eine Grenze wie L wächst.
+    let geister = s.geister.as_ref().map(|[plus, minus]| {
+        let id = format!("geist-{}-{}", bild.lauf, s.kennung.replace(|c: char| !c.is_ascii_alphanumeric(), "_"));
+        let ausschnitt = format!("url(#{id})");
+        view! {
+            <clipPath id=id.clone()>
+                <rect x=LINKS - 4.0 y=oben - 6.0 width=BREITE - LINKS + 4.0 height=STREIFEN + 12.0/>
+            </clipPath>
+            <g clip-path=ausschnitt>
+                <path class="kurve geist plus" data-geist="plus" d=pfad(&plus.0, &plus.1, px, py)/>
+                <path class="kurve geist minus" data-geist="minus" d=pfad(&minus.0, &minus.1, px, py)/>
+            </g>
+        }
+    });
     // Fläche zur Null wie bei Schnittgrößen.
     let flaeche = {
         let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
@@ -750,6 +854,7 @@ fn streifen_bild(
             {null}
             {grenze}
             {alt}
+            {geister}
             <path class="kurve" d=d/>
             {stelle}
             {marken}
@@ -814,6 +919,19 @@ fn marke(
                 ),
                 None => format!("{block}: {} = {lauf_wert}", bild.lauf),
             };
+            // Ein zweiter Buckel fast gleich hoch: Der Einfluss gilt nur in eine Richtung.
+            let knapp = m.knapp.map(|d| {
+                let prozent = crate::format::kurz(d * 100.0);
+                t!(
+                    format!("Ein zweiter Buckel ist nur {prozent} % niedriger: Wächst er, springt die Stelle dorthin, und der Einfluss gilt nur in eine Richtung."),
+                    format!("A second hump is only {prozent} % lower: if it grows, the location jumps there, and the influence holds in one direction only.")
+                )
+            });
+            let text = if knapp.is_some() {
+                format!("{text} ⚠")
+            } else {
+                text
+            };
             let name = m
                 .groesse
                 .as_ref()
@@ -826,7 +944,7 @@ fn marke(
             let ty = if y >= 0.0 { py(y) - 7.0 } else { py(y) + 15.0 };
             view! {
                 <g class="lauf-marke" data-marke=name>
-                    <title>{format!("{block}: {}", v.block(m.block.name()).map(|b| b.formel.clone()).unwrap_or_default())}</title>
+                    <title>{format!("{block}: {}", v.block(m.block.name()).map(|b| b.formel.clone()).unwrap_or_default())}{knapp.map(|k| format!("\n{k}"))}</title>
                     <circle cx=px(x) cy=py(y) r="4.5"/>
                     <text x=tx y=ty text-anchor=anker>{text}</text>
                 </g>
