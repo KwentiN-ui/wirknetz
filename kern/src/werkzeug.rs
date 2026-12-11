@@ -44,12 +44,15 @@ use crate::modell::{Bereich, Groesse, Inhalt, ModellBauer};
 use crate::textstelle::Element;
 
 pub mod bedingung;
+pub mod flaeche;
 pub mod freiheit;
 #[cfg(test)]
 mod probe;
 pub mod skizze;
+mod ziehen;
 
 pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
+pub use flaeche::{Kontur, Konturfehler};
 pub use freiheit::Werkzeugfreiheit;
 pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
 
@@ -809,6 +812,9 @@ pub(crate) fn formelfunktion<E: Ebene>(
     argumente: &[&str],
     finde: &dyn Fn(&str) -> Option<GroesseId<E>>,
 ) -> Option<Result<Ausdruck<E>, String>> {
+    if name == ABSTAND {
+        return abstand(argumente, finde);
+    }
     if !ergebnisfunktionen().any(|f| f == name) {
         return None;
     }
@@ -822,7 +828,40 @@ pub(crate) fn formelfunktion<E: Ebene>(
 /// Ob ein Formelfehler von einer Ergebnisfunktion kommt, deren Werkzeug fehlt.
 #[must_use]
 pub fn ist_ergebnisfunktion(name: &str) -> bool {
-    ergebnisfunktionen().any(|f| f == name)
+    name == ABSTAND || ergebnisfunktionen().any(|f| f == name)
+}
+
+/// Die Funktion `distance(S.A, S.B)`: Abstand zweier Punkte einer Skizze.
+pub const ABSTAND: &str = "distance";
+
+/// `distance(S.A, S.B)` als `sqrt((B.y − A.y)² + (B.z − A.z)²)`.
+fn abstand<E: Ebene>(
+    argumente: &[&str],
+    finde: &dyn Fn(&str) -> Option<GroesseId<E>>,
+) -> Option<Result<Ausdruck<E>, String>> {
+    let [a, b] = argumente else {
+        return None;
+    };
+    let koordinate = |p: &str, achse: &str| {
+        let voll = format!("{p}.{achse}");
+        finde(&voll).map(Ausdruck::Groesse).ok_or(voll)
+    };
+    let quadrat = |achse: &str| -> Result<Ausdruck<E>, String> {
+        let d = Ausdruck::Sub(
+            Box::new(koordinate(b, achse)?),
+            Box::new(koordinate(a, achse)?),
+        );
+        Ok(Ausdruck::Pot(Box::new(d), Box::new(Ausdruck::Zahl(2.0))))
+    };
+    Some((|| {
+        Ok(Ausdruck::Fkt(
+            crate::ausdruck::Funktion::Sqrt,
+            Box::new(Ausdruck::Add(
+                Box::new(quadrat("y")?),
+                Box::new(quadrat("z")?),
+            )),
+        ))
+    })())
 }
 
 /// Ein Werkzeug nach dem Anlegen seiner inneren Größen, vor seinen Gleichungen.

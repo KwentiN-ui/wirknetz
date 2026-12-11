@@ -361,6 +361,24 @@ keine Lösung, nennt die Meldung die Bedingungen, die verletzt bleiben. Fehlen B
 nennt ein Hinweis die Punkte, die noch frei sind; eine Bedingung, die schon aus früheren
 folgt oder ihnen widerspricht, bekommt einen Hinweis an ihrer Zeile.
 
+Was von geschlossenen Konturen umschlossen ist, ist Fläche; eine Kontur in einer anderen
+ist ein Loch (gerade/ungerade). Hilfselemente (`construction`) zählen nicht. Eine offene
+Kontur, ein Punkt mit mehr als zwei Kanten und sich kreuzende Kanten sind Fehler. Die
+Querschnittswerte sind exakt (Randintegrale über Strecken und Bögen) und stehen als
+Funktionen in Formeln, in der Einheit der Skizze hoch der passenden Potenz:
+
+| Funktion | Bedeutung |
+| --- | --- |
+| `area(S)`, `perimeter(S)` | Fläche, Umfang aller Konturen |
+| `centroid_y(S)`, `centroid_z(S)` | Schwerpunkt |
+| `inertia_y(S)`, `inertia_z(S)`, `inertia_yz(S)` | Flächenmomente um den Schwerpunkt (`inertia_y` = ∫z² dA) |
+| `inertia_1(S)`, `inertia_2(S)` | Hauptträgheitsmomente |
+| `section_modulus_y(S)`, `section_modulus_z(S)` | Widerstandsmomente zur äußersten Faser |
+| `distance(S.A, S.B)` | Abstand zweier Punkte |
+
+Punktkoordinaten heißen `S.A.y`, `S.A.z`. Die Fragerichtung ist frei: Aus `inertia_y`
+gegeben lässt sich etwa die Wanddicke suchen (`modelle/rechteckrohr.wn`).
+
 ## Messdaten
 
 Für den Abgleich mit Messungen nimmt eine Datenreihe Spalten und Zeilen auf. Eine Zelle darf

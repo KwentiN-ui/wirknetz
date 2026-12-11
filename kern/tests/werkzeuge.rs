@@ -9,8 +9,8 @@ use wirknetz_kern::quelltext::{Elementart, Quelltext};
 use wirknetz_kern::textstelle::Textort;
 use wirknetz_kern::verzeichnis::Verzeichnis;
 use wirknetz_kern::{
-    Belegung, Frage, Modell, Ort, Struktur, Werkzeugart, Werkzeugblock, lies_modell,
-    lies_modell_alles,
+    Belegung, Bestes, Frage, Mehrstart, Modell, Ort, Struktur, Werkzeugart, Werkzeugblock,
+    lies_modell, lies_modell_alles,
 };
 
 const SKIZZE: &str = "\
@@ -19,10 +19,10 @@ quantity b [mm] \"Breite\"
 sketch Profil [mm]   \"Winkel\"
     point A 0,   0   # Ursprung
     point B 60, 0
-    point M 30, 20
+    point M 60, 20
     point R 40, 20
     line   A B
-
+    line R A
     construction circle M R
     arc M R B
 end
@@ -40,8 +40,8 @@ fn skizze_wird_gelesen() {
     assert_eq!(eintrag.kopf.art, Werkzeugart::Skizze);
     let Werkzeugblock::Skizze(skizze) = &eintrag.block;
     assert_eq!(skizze.punkte().len(), 4);
-    assert_eq!(skizze.elemente().len(), 3);
-    assert!(skizze.elemente()[1].konstruktion);
+    assert_eq!(skizze.elemente().len(), 4);
+    assert!(skizze.elemente()[2].konstruktion);
     let y = modell.groesse_id("Profil.B.y").unwrap();
     assert_eq!(modell.groesse(y).unwrap().start(), Some(60.0));
     assert!(modell.block_id("Profil: arc M R B").is_some());
@@ -371,4 +371,397 @@ end
             .collect();
         assert!(unnoetig.is_empty(), "{unnoetig:?}");
     }
+}
+
+/// Das Rechteckrohr mit Flächenwerten als Formeln des Modells.
+fn rohr_mit_werten() -> String {
+    format!(
+        "{ROHR}\
+quantity A [mm^2] \"Fläche\"
+quantity I [mm^4] \"Flächenmoment\"
+quantity Iz [mm^4] \"Flächenmoment z\"
+quantity e [mm] \"Diagonale\"
+block Flaeche: A = area(Profil)
+block Moment: I = inertia_y(Profil)
+block Moment_z: Iz = inertia_z(Profil)
+block Diagonale: e = distance(Profil.A, Profil.C)
+"
+    )
+}
+
+fn relativ(ist: f64, soll: f64) -> f64 {
+    ((ist - soll) / soll).abs()
+}
+
+/// Querschnittswerte exakt: Rechteckrohr, Rohr aus zwei Kreisen, L-Profil.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    reason = "drei Profile von Hand"
+)]
+fn querschnittswerte() {
+    let modell = lies_modell(&rohr_mit_werten()).unwrap();
+    let (b, h, t) = (80.0_f64, 50.0_f64, 4.0_f64);
+    let w = loese(
+        &modell,
+        &[("b", b), ("h", h), ("t", t)],
+        &[
+            "A",
+            "I",
+            "Iz",
+            "e",
+            "Profil.centroid_z",
+            "Profil.section_modulus_y",
+        ],
+    )
+    .unwrap();
+    let (bi, hi) = (b - 2.0 * t, h - 2.0 * t);
+    let i_soll = (b * h.powi(3) - bi * hi.powi(3)) / 12.0;
+    assert!(relativ(w[0], b * h - bi * hi) < 1e-14, "{w:?}");
+    assert!(relativ(w[1], i_soll) < 1e-14, "{w:?}");
+    assert!(
+        relativ(w[2], (h * b.powi(3) - hi * bi.powi(3)) / 12.0) < 1e-14,
+        "{w:?}"
+    );
+    assert!(relativ(w[3], b.hypot(h)) < 1e-14, "{w:?}");
+    assert!(relativ(w[4], h / 2.0) < 1e-14, "{w:?}");
+    assert!(relativ(w[5], i_soll / (h / 2.0)) < 1e-14, "{w:?}");
+
+    let rohr = "\
+quantity D [mm] \"Außendurchmesser\"
+quantity d [mm] \"Innendurchmesser\"
+sketch R [mm]
+    point M 0, 0
+    point P 30, 0
+    point Q 25, 0
+    circle M P
+    circle M Q
+    diameter M P = D
+    diameter M Q = d
+end
+";
+    let modell = lies_modell(rohr).unwrap();
+    let (gd, kd) = (60.0_f64, 50.0_f64);
+    let w = loese(
+        &modell,
+        &[("D", gd), ("d", kd)],
+        &["R.area", "R.inertia_y", "R.inertia_1", "R.perimeter"],
+    )
+    .unwrap();
+    let pi = std::f64::consts::PI;
+    assert!(
+        relativ(w[0], pi * (gd * gd - kd * kd) / 4.0) < 1e-14,
+        "{w:?}"
+    );
+    assert!(
+        relativ(w[1], pi * (gd.powi(4) - kd.powi(4)) / 64.0) < 1e-14,
+        "{w:?}"
+    );
+    assert!(relativ(w[2], w[1]) < 1e-14, "{w:?}");
+    assert!(relativ(w[3], pi * (gd + kd)) < 1e-14, "{w:?}");
+
+    let l_profil = "\
+quantity b [mm] \"Schenkel unten\"
+quantity h [mm] \"Schenkel oben\"
+quantity t [mm] \"Dicke\"
+sketch L [mm]
+    point A 0, 0
+    point B 60, 0
+    point C 60, 8
+    point D 8, 8
+    point E 8, 80
+    point F 0, 80
+    line A B
+    line B C
+    line C D
+    line D E
+    line E F
+    line F A
+    horizontal A B
+    vertical B C
+    horizontal C D
+    vertical D E
+    horizontal E F
+    vertical F A
+    distance A B = b
+    distance F A = h
+    distance B C = t
+    distance E F = t
+end
+";
+    let modell = lies_modell(l_profil).unwrap();
+    let (b, h, t) = (60.0_f64, 80.0_f64, 8.0_f64);
+    let w = loese(
+        &modell,
+        &[("b", b), ("h", h), ("t", t)],
+        &[
+            "L.area",
+            "L.centroid_y",
+            "L.centroid_z",
+            "L.inertia_y",
+            "L.inertia_z",
+            "L.inertia_yz",
+            "L.inertia_1",
+            "L.inertia_2",
+        ],
+    )
+    .unwrap();
+    // Von Hand: zwei Rechtecke (Breite, Höhe, Schwerpunkt).
+    let teile = [
+        (b, t, b / 2.0, t / 2.0),
+        (t, h - t, t / 2.0, t + (h - t) / 2.0),
+    ];
+    let a: f64 = teile.iter().map(|r| r.0 * r.1).sum();
+    let cy = teile.iter().map(|r| r.0 * r.1 * r.2).sum::<f64>() / a;
+    let cz = teile.iter().map(|r| r.0 * r.1 * r.3).sum::<f64>() / a;
+    let iy: f64 = teile
+        .iter()
+        .map(|r| r.0 * r.1.powi(3) / 12.0 + r.0 * r.1 * (r.3 - cz).powi(2))
+        .sum();
+    let iz: f64 = teile
+        .iter()
+        .map(|r| r.1 * r.0.powi(3) / 12.0 + r.0 * r.1 * (r.2 - cy).powi(2))
+        .sum();
+    let iyz: f64 = teile
+        .iter()
+        .map(|r| r.0 * r.1 * (r.2 - cy) * (r.3 - cz))
+        .sum();
+    let mitte = f64::midpoint(iy, iz);
+    let r = ((iy - iz) / 2.0).hypot(iyz);
+    for (ist, soll) in w.iter().zip([a, cy, cz, iy, iz, iyz, mitte + r, mitte - r]) {
+        assert!(relativ(*ist, soll) < 1e-12, "{ist} {soll} {w:?}");
+    }
+}
+
+/// Die Wirkung von b, h und t auf das Flächenmoment (adjungiert, exakt abgeleitet) stimmt
+/// mit Differenzen überein; ungerichtet: aus dem Flächenmoment die Wanddicke.
+#[test]
+fn einfluss_und_umkehr() {
+    let modell = lies_modell(&rohr_mit_werten()).unwrap();
+    let id = |n: &str| modell.groesse_id(n).unwrap();
+    let basis = [("b", 80.0), ("h", 50.0), ("t", 4.0)];
+    let struktur = Struktur::neu(&modell);
+    let frage = struktur
+        .pruefe(&Frage::neu(
+            basis.iter().map(|(n, _)| id(n)).collect(),
+            vec![id("I")],
+        ))
+        .unwrap();
+    let mut belegung = Belegung::default();
+    for (n, w) in basis {
+        belegung.setze(id(n), w);
+    }
+    let loesung = Ort::neu(&frage, &belegung).unwrap().loese().unwrap();
+    for (k, (name, wert)) in basis.iter().enumerate() {
+        let exponent = loesung.exponent(id("I"), id(name)).unwrap();
+        let schritt: f64 = 1e-5;
+        let mut werte = basis;
+        let mut ln_i = |faktor: f64| {
+            werte[k].1 = wert * faktor;
+            loese(&modell, &werte, &["I"]).unwrap()[0].ln()
+        };
+        let differenz = (ln_i(schritt.exp()) - ln_i((-schritt).exp())) / (2.0 * schritt);
+        assert!(
+            (exponent - differenz).abs() < 1e-8,
+            "{name}: {exponent} {differenz}"
+        );
+    }
+    let i = loese(&modell, &basis, &["I"]).unwrap()[0];
+    let t = loese(&modell, &[("b", 80.0), ("h", 50.0), ("I", i)], &["t"]).unwrap();
+    assert!(relativ(t[0], 4.0) < 1e-12, "{t:?}");
+}
+
+/// Bögen: Halbkreis aus Bogen und Strecke; offene und sich kreuzende Konturen sind Fehler.
+#[test]
+fn boegen_und_konturfehler() {
+    let halbkreis = "\
+quantity r [mm] \"Radius\"
+sketch H [mm]
+    point M 0, 0
+    point P 20, 0
+    point Q -20, 0
+    arc M P Q
+    line Q P
+    on M, Q P
+    horizontal Q P
+    radius M P = r
+end
+";
+    let modell = lies_modell(halbkreis).unwrap();
+    let r = 20.0_f64;
+    let w = loese(
+        &modell,
+        &[("r", r)],
+        &[
+            "H.area",
+            "H.centroid_z",
+            "H.inertia_z",
+            "H.perimeter",
+            "H.section_modulus_y",
+        ],
+    )
+    .unwrap();
+    let pi = std::f64::consts::PI;
+    let cz = 4.0 * r / (3.0 * pi);
+    let iy = pi * r.powi(4) / 8.0 - pi * r * r / 2.0 * cz * cz;
+    for (ist, soll) in w.iter().zip([
+        pi * r * r / 2.0,
+        cz,
+        pi * r.powi(4) / 8.0,
+        pi * r + 2.0 * r,
+        iy / (r - cz),
+    ]) {
+        assert!(relativ(*ist, soll) < 1e-12, "{ist} {soll} {w:?}");
+    }
+
+    let offen = ROHR.replace("    line H E\n", "");
+    let gelesen = lies_modell_alles(&offen);
+    let [fehler] = gelesen.fehler.as_slice() else {
+        panic!("{:?}", gelesen.fehler);
+    };
+    assert!(fehler.ursache.to_string().contains("offen"), "{fehler:?}");
+
+    let kreuz = ROHR.replace("point C  60,  40", "point C  -20,  40");
+    let gelesen = lies_modell_alles(&kreuz);
+    assert!(
+        gelesen
+            .fehler
+            .iter()
+            .any(|f| f.ursache.to_string().contains("kreuzt")),
+        "{:?}",
+        gelesen.fehler
+    );
+}
+
+/// Befehle der Oberfläche: Punkte setzen, Zeilen einfügen und entfernen, Bemaßung binden;
+/// nur die betroffenen Zeilen ändern sich.
+#[test]
+fn befehle_am_werkzeug() {
+    let mut q = Quelltext::lies(ROHR);
+    q.setze_skizzenpunkte("Profil", &[("F", 56.25, 5.0), ("A", 0.0, 0.0)])
+        .unwrap();
+    let text = q.schreibe();
+    assert!(text.contains("    point F  56.25, 5\n"), "{text}");
+    assert!(text.contains("    point A   0,   0\n"), "{text}");
+    assert_eq!(
+        q.fuege_werkzeugzeile_ein("Profil", "point K 10, 10")
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        q.fuege_werkzeugzeile_ein("Profil", "construction line K A")
+            .unwrap(),
+        17
+    );
+    assert_eq!(
+        q.fuege_werkzeugzeile_ein("Profil", "distance A K = 5[mm]")
+            .unwrap(),
+        28
+    );
+    assert!(
+        q.fuege_werkzeugzeile_ein("Profil", "quantity x [m]")
+            .is_err()
+    );
+    q.setze_bedingungswert("Profil", 28, "t").unwrap();
+    let text = q.schreibe();
+    assert!(
+        text.contains("    point H   5,  35\n    point K 10, 10\n    line A B\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("    line H E\n    construction line K A\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("    distance D A, H E = t\n    distance A K = t\nend\n"),
+        "{text}"
+    );
+    for nummer in [28, 17, 8] {
+        q.entferne_werkzeugzeile("Profil", nummer).unwrap();
+    }
+    assert_eq!(
+        q.schreibe(),
+        ROHR.replace("point F  55,   5", "point F  56.25, 5")
+    );
+    // Den Wert einer Bedingung binden.
+    q.setze_bedingungswert("Profil", 21, "2*t").unwrap();
+    assert!(q.schreibe().contains("    distance B C = 2*t\n"));
+}
+
+/// Ziehen: Mit allen Maßen bewegt sich die Skizze als Ganzes; ist eine Bemaßung ohne
+/// Wert, ändert das Ziehen sie mit, und der Rest bleibt stehen.
+#[test]
+fn ziehen() {
+    let modell = lies_modell(ROHR).unwrap();
+    let eintrag = modell.werkzeug("Profil").unwrap();
+    let Werkzeugblock::Skizze(skizze) = &eintrag.block;
+    let id = |n: &str| modell.groesse_id(n).unwrap();
+    let mut belegung = Belegung::default();
+    for (n, w) in [("b", 60.0), ("h", 40.0), ("t", 5.0)] {
+        belegung.setze(id(n), w);
+    }
+    let c = skizze.punkt_nr("C").unwrap();
+    let lagen = skizze
+        .ziehe(&modell, eintrag, &belegung, c, [70.0, 45.0])
+        .unwrap();
+    let nahe = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() + (p[1] - q[1]).abs() < 1e-6;
+    assert!(nahe(lagen[2], [70.0, 45.0]), "{lagen:?}");
+    assert!(nahe(lagen[0], [10.0, 5.0]), "{lagen:?}");
+    assert!(nahe(lagen[5], [65.0, 10.0]), "{lagen:?}");
+
+    let mut ohne_hoehe = Belegung::default();
+    for (n, w) in [("b", 60.0), ("t", 5.0)] {
+        ohne_hoehe.setze(id(n), w);
+    }
+    let lagen = skizze
+        .ziehe(&modell, eintrag, &ohne_hoehe, c, [60.0, 50.0])
+        .unwrap();
+    assert!(nahe(lagen[2], [60.0, 50.0]), "{lagen:?}");
+    assert!(nahe(lagen[0], [0.0, 0.0]), "{lagen:?}");
+    assert!(nahe(lagen[6], [55.0, 45.0]), "{lagen:?}");
+}
+
+/// Das Beispiel modelle/rechteckrohr.wn: Biegung aus dem Flächenmoment der Skizze und
+/// umgekehrt die Wanddicke aus der Biegung.
+#[test]
+#[expect(clippy::many_single_char_names, reason = "Formelzeichen wie im Modell")]
+fn beispiel_rechteckrohr() {
+    let gelesen = lies_modell_alles(include_str!("../../modelle/rechteckrohr.wn"));
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    assert_eq!(modell.fragen().len(), 3);
+    let bekannt = [
+        ("F", 1000.0),
+        ("L", 1.5),
+        ("E", 210e9),
+        ("rho", 7850.0),
+        ("b", 80.0),
+        ("h", 50.0),
+    ];
+    let mit_t: Vec<(&str, f64)> = bekannt.iter().copied().chain([("t", 4.0)]).collect();
+    let w = loese(&modell, &mit_t, &["f", "m", "I"]).unwrap();
+    let i = (80.0 * 50.0_f64.powi(3) - 72.0 * 42.0_f64.powi(3)) / 12.0;
+    assert!(relativ(w[2], i) < 1e-14, "{w:?}");
+    let f = 1000.0 * 1.5_f64.powi(3) / (3.0 * 210e9 * i * 1e-12) * 1e3;
+    assert!(relativ(w[0], f) < 1e-12, "{w:?}");
+    assert!(relativ(w[1], 7850.0 * 976e-6 * 1.5) < 1e-12, "{w:?}");
+    let mit_f: Vec<(&str, f64)> = bekannt.iter().copied().chain([("f", f)]).collect();
+    let t = loese(&modell, &mit_f, &["t"]).unwrap();
+    assert!(relativ(t[0], 4.0) < 1e-10, "{t:?}");
+
+    // Das leichteste Rohr: Die Suche bleibt auf dem Ast der Skizze und endet an der
+    // zulässigen Durchbiegung.
+    let stellung = modell.frage("Leichtestes").unwrap().stellung().unwrap();
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(stellung.frage()).unwrap();
+    let bestes = Mehrstart::neu(&stellung.bestes(&geprueft).unwrap().unwrap())
+        .unwrap()
+        .loese()
+        .unwrap();
+    let Bestes::Gefunden(g) = &bestes.bestes else {
+        panic!("{:?}", bestes.bestes);
+    };
+    assert!(g.ort.zulaessig());
+    assert!(g.ort.ziel() < 7850.0 * 976e-6 * 1.5, "{}", g.ort.ziel());
 }

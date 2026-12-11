@@ -100,7 +100,8 @@ impl<E: Ebene> Modell<E> {
 
     /// Das Element als Text in der kanonischen Schreibweise, ohne Zeilenende am Schluss;
     /// mehrzeilige Elemente mit `\n` zwischen den Zeilen. `None` für Elemente aus Teilen,
-    /// Spalten eines Katalogs (sie stehen im Katalog, [`Element::Auswahl`]), Bausteine und
+    /// Spalten eines Katalogs (sie stehen im Katalog, [`Element::Auswahl`]), Bausteine, die
+    /// inneren Größen und Blöcke eines Werkzeugs (sie stehen im Werkzeugabschnitt) und
     /// unbekannte Kennungen.
     #[must_use]
     pub fn schreibe(&self, element: Element<'_, E>) -> Option<String> {
@@ -110,6 +111,7 @@ impl<E: Ebene> Modell<E> {
                     .groesse_ursprung
                     .get(id.nummer())
                     .is_some_and(Option::is_some)
+                    || self.werkzeug_je_groesse.contains_key(&id)
                 {
                     return None;
                 }
@@ -120,6 +122,7 @@ impl<E: Ebene> Modell<E> {
                     .block_ursprung
                     .get(id.nummer())
                     .is_some_and(Option::is_some)
+                    || self.werkzeug_je_block.contains_key(&id)
                 {
                     return None;
                 }
