@@ -297,8 +297,8 @@ impl fmt::Display for BildFehler {
             Self::ZweiterAbschnitt => {
                 schreibe!(
                     f,
-                    "die Ebene hat schon einen Abschnitt `layout`",
-                    "the level already has a `layout` section"
+                    "die Ebene hat schon einen Abschnitt `layout`; die Einträge in den ersten verschieben",
+                    "the level already has a `layout` section; move the entries into the first one"
                 )
             }
             Self::EndeFehlt => schreibe!(
@@ -553,8 +553,8 @@ impl fmt::Display for Hinweisursache {
             ),
             Self::BildOhneElement { art, name } => schreibe!(
                 f,
-                "das Bild nennt {art} \"{name}\", das es auf dieser Ebene nicht gibt",
-                "the layout names {art} \"{name}\", which does not exist on this level"
+                "das Bild nennt {art} \"{name}\", das es auf dieser Ebene nicht gibt; den Namen korrigieren oder die Zeile löschen",
+                "the layout names {art} \"{name}\", which does not exist on this level; fix the name or delete the line"
             ),
             Self::BildDoppelt { art, name, erster } => schreibe!(
                 f,

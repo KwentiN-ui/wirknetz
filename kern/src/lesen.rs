@@ -603,8 +603,8 @@ impl fmt::Display for LeseUrsache {
             }
             Self::BeschreibungOffen => schreibe!(
                 f,
-                "Beschreibung endet nicht mit \"",
-                "description does not end with \""
+                "Beschreibung endet nicht mit `\"`, etwa \"Kraft am Rad\"",
+                "description does not end with `\"`, e.g. \"force at the wheel\""
             ),
             Self::ZweiteArt { wort } => schreibe!(
                 f,
@@ -624,13 +624,13 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::UnerwarteterText { text } => schreibe!(
                 f,
-                "unerwarteter Text \"{text}\"",
-                "unexpected text \"{text}\""
+                "unerwarteter Text \"{text}\"; entfernen oder als Kommentar hinter # schreiben",
+                "unexpected text \"{text}\"; remove it or write it as a comment after #"
             ),
             Self::DoppelpunktFehlt => schreibe!(
                 f,
-                "Doppelpunkt nach dem Namen fehlt",
-                "colon after the name is missing"
+                "Doppelpunkt nach dem Namen fehlt; Name und Inhalt trennt ein Doppelpunkt, etwa Name: …",
+                "colon after the name is missing; a colon separates name and content, e.g. Name: …"
             ),
             Self::UnbekannterInhalt { text } => schreibe!(
                 f,
@@ -639,33 +639,35 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::WaageOhneTrenner => schreibe!(
                 f,
-                "Waage braucht | zwischen den Seiten",
-                "balance needs | between the sides"
+                "Waage braucht | zwischen den Seiten, etwa block W: balance I | h, b",
+                "balance needs | between the sides, e.g. block W: balance I | h, b"
             ),
             Self::StaerkeUnlesbar { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist nicht von der Form name^exponent",
-                    "\"{text}\" is not of the form name^exponent"
+                    "\"{text}\" ist nicht von der Form name^exponent, etwa block S: scaling q*A^-1",
+                    "\"{text}\" is not of the form name^exponent, e.g. block S: scaling q*A^-1"
                 )
             }
             Self::UnbekannteGroesse { name } => schreibe!(
                 f,
-                "Größe \"{name}\" ist nicht angelegt",
-                "quantity \"{name}\" is not defined"
+                "Größe \"{name}\" ist nicht angelegt; {}",
+                "quantity \"{name}\" is not defined; {}",
+                crate::ausdruck::anlegen_hinweis(name)
             ),
             Self::UnbekannteGroesseImPunkt { name } => {
                 schreibe!(
                     f,
-                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist",
-                    "point names quantity \"{name}\", which is not defined"
+                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist; {}",
+                    "point names quantity \"{name}\", which is not defined; {}",
+                    crate::ausdruck::anlegen_hinweis(name)
                 )
             }
             Self::PunktwertUnlesbar { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist nicht von der Form name = zahl",
-                    "\"{text}\" is not of the form name = number"
+                    "\"{text}\" ist nicht von der Form name = zahl, etwa a = 2[m]",
+                    "\"{text}\" is not of the form name = number, e.g. a = 2[m]"
                 )
             }
             Self::Wert { groesse, fehler } => schreibe!(
@@ -3332,7 +3334,7 @@ mod tests {
         ));
         assert_eq!(
             f.to_string(),
-            "Zeile 3, Spalte 10: Größe \"a\" ist doppelt angelegt"
+            "Zeile 3, Spalte 10: Größe \"a\" ist doppelt angelegt; eine der beiden Zeilen löschen oder umbenennen"
         );
     }
 
@@ -3385,7 +3387,7 @@ mod tests {
         ));
         assert_eq!(
             f.to_string(),
-            "Zeile 3, Spalte 18: rechte Seite, Zeichen 6: Größe \"q\" ist nicht angelegt"
+            "Zeile 3, Spalte 18: rechte Seite, Zeichen 6: Größe \"q\" ist nicht angelegt; anlegen mit quantity q [Einheit] \"Beschreibung\""
         );
     }
 

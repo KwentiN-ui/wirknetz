@@ -494,8 +494,8 @@ impl fmt::Display for RechenFehler {
         match self {
             Self::FehlenderWert { name } => schreibe!(
                 f,
-                "Größe \"{name}\" hat keinen Wert",
-                "quantity \"{name}\" has no value"
+                "Größe \"{name}\" hat keinen Wert; in der Frage unter known angeben oder im Punkt setzen, etwa {name} = 2[m]",
+                "quantity \"{name}\" has no value; give it under known in the question or set it in the point, e.g. {name} = 2[m]"
             ),
             Self::NichtInMenge {
                 name,
@@ -528,8 +528,8 @@ impl fmt::Display for RechenFehler {
                 bereich,
             } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {}",
-                "value {wert} of \"{name}\" is outside the range {}",
+                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {}; den Wert ändern oder den Bereich in der quantity-Zeile weiter fassen",
+                "value {wert} of \"{name}\" is outside the range {}; change the value or widen the range in the quantity line",
                 bereich.text(|w| w.to_string())
             ),
             Self::KeineLoesung {

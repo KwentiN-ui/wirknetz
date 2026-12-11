@@ -193,8 +193,8 @@ impl fmt::Display for BausteinFehler {
             Self::UnbekannterBaustein { name } => {
                 schreibe!(
                     f,
-                    "Baustein \"{name}\" gibt es nicht",
-                    "component \"{name}\" does not exist"
+                    "Baustein \"{name}\" gibt es nicht; anlegen mit component {name} … end oder mit use \"datei.wn\" einbinden",
+                    "component \"{name}\" does not exist; define it with component {name} … end or include it with use \"file.wn\""
                 )
             }
             Self::BausteinSpaeter { name, zeile } => schreibe!(
@@ -205,21 +205,21 @@ impl fmt::Display for BausteinFehler {
             Self::BausteinDoppelt { name } => {
                 schreibe!(
                     f,
-                    "Baustein \"{name}\" ist doppelt angelegt",
-                    "component \"{name}\" is defined twice"
+                    "Baustein \"{name}\" ist doppelt angelegt; einen der beiden umbenennen",
+                    "component \"{name}\" is defined twice; rename one of the two"
                 )
             }
             Self::EndeFehlt { baustein } => {
                 schreibe!(
                     f,
-                    "Baustein \"{baustein}\" endet nicht mit `end`",
-                    "component \"{baustein}\" does not end with `end`"
+                    "Baustein \"{baustein}\" endet nicht mit `end`; die Zeile end hinter seine letzte Zeile setzen",
+                    "component \"{baustein}\" does not end with `end`; put the line end after its last line"
                 )
             }
             Self::EndeAllein => schreibe!(
                 f,
-                "`end` steht außerhalb eines Bausteins",
-                "`end` is outside a component"
+                "`end` steht außerhalb eines Bausteins; die Zeile löschen oder davor component Name schreiben",
+                "`end` is outside a component; delete the line or write component Name before it"
             ),
             Self::VerbotenImBaustein { wort, baustein } => schreibe!(
                 f,
@@ -304,14 +304,14 @@ impl fmt::Display for BausteinFehler {
             Self::TeilWieGroesse { name } => {
                 schreibe!(
                     f,
-                    "Teil \"{name}\" heißt wie eine Größe",
-                    "part \"{name}\" is named like a quantity"
+                    "Teil \"{name}\" heißt wie eine Größe; Teil oder Größe umbenennen",
+                    "part \"{name}\" is named like a quantity; rename the part or the quantity"
                 )
             }
             Self::TeilDoppelt { name } => schreibe!(
                 f,
-                "Teil \"{name}\" ist doppelt angelegt",
-                "part \"{name}\" is defined twice"
+                "Teil \"{name}\" ist doppelt angelegt; eines der beiden umbenennen",
+                "part \"{name}\" is defined twice; rename one of the two"
             ),
             Self::TeilUnlesbar { text } => schreibe!(
                 f,

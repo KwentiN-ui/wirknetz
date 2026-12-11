@@ -1132,23 +1132,53 @@ impl FormelFehler {
     }
 }
 
+/// Was gegen eine nicht angelegte Größe hilft: anlegen, oder für einen Pfad `s1.n` den
+/// Namen im Baustein des Teils prüfen.
+pub(crate) fn anlegen_hinweis(name: &str) -> String {
+    if name.contains('.') {
+        t!(
+            "den Namen prüfen; die Größen eines Teils stehen in seinem Baustein",
+            "check the name; the quantities of a part are in its component"
+        )
+        .to_owned()
+    } else {
+        formatiere!(
+            "anlegen mit quantity {name} [Einheit] \"Beschreibung\"",
+            "define it with quantity {name} [unit] \"description\""
+        )
+    }
+}
+
 impl fmt::Display for FormelFehler {
+    #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         schreibe!(f, "Zeichen {}: ", "character {}: ", self.stelle() + 1)?;
         match self {
             Self::UnerwartetesZeichen { .. } => {
-                schreibe!(f, "unerwartetes Zeichen", "unexpected character")
+                schreibe!(
+                    f,
+                    "unerwartetes Zeichen; eine Seite einer Formel besteht aus Zahlen, Namen, + - * / ^, runden Klammern, Kommas zwischen Argumenten und Einheiten in [ ], etwa 2*b^2 + max(c, 1[m])",
+                    "unexpected character; one side of a formula consists of numbers, names, + - * / ^, round brackets, commas between arguments and units in [ ], e.g. 2*b^2 + max(c, 1[m])"
+                )
             }
             Self::KlammerFehlt { .. } => {
-                schreibe!(f, "schließende Klammer fehlt", "closing bracket is missing")
+                schreibe!(
+                    f,
+                    "schließende Klammer fehlt; zu jeder ( gehört eine ) und zu jeder [ eine ], etwa a = (b + c)*2[mm]",
+                    "closing bracket is missing; every ( needs a ) and every [ a ], e.g. a = (b + c)*2[mm]"
+                )
             }
             Self::WertErwartet { .. } => schreibe!(
                 f,
-                "Zahl, Größe oder Klammer erwartet",
-                "number, quantity or bracket expected"
+                "Zahl, Größe oder Klammer erwartet; zwischen zwei Rechenzeichen steht ein Wert, etwa a = 2*b",
+                "number, quantity or bracket expected; a value stands between two operators, e.g. a = 2*b"
             ),
             Self::EndeZuFrueh { .. } => {
-                schreibe!(f, "Formel endet zu früh", "formula ends too early")
+                schreibe!(
+                    f,
+                    "Formel endet zu früh; nach dem letzten Rechenzeichen fehlt ein Wert, etwa a = b + c",
+                    "formula ends too early; a value is missing after the last operator, e.g. a = b + c"
+                )
             }
             Self::KommaFehlt { .. } => {
                 schreibe!(
@@ -1174,21 +1204,22 @@ impl fmt::Display for FormelFehler {
             ),
             Self::UnbekannteFunktion { name, .. } => schreibe!(
                 f,
-                "unbekannte Funktion \"{name}\"",
-                "unknown function \"{name}\""
+                "unbekannte Funktion \"{name}\"; bekannt sind etwa sqrt, exp, ln, sin, cos, tan, abs, min, max",
+                "unknown function \"{name}\"; known are e.g. sqrt, exp, ln, sin, cos, tan, abs, min, max"
             ),
             Self::UnbekannteGroesse { name, .. } => {
                 schreibe!(
                     f,
-                    "Größe \"{name}\" ist nicht angelegt",
-                    "quantity \"{name}\" is not defined"
+                    "Größe \"{name}\" ist nicht angelegt; {}",
+                    "quantity \"{name}\" is not defined; {}",
+                    anlegen_hinweis(name)
                 )
             }
             Self::GroesseImWert { name, .. } => {
                 schreibe!(
                     f,
-                    "Wert darf keine Größe enthalten: {name}",
-                    "a value must not contain a quantity: {name}"
+                    "Wert darf keine Größe enthalten: {name}; hier steht eine Zahl mit Einheit, etwa 20[mm]",
+                    "a value must not contain a quantity: {name}; a number with a unit goes here, e.g. 20[mm]"
                 )
             }
             Self::ZusammengesetztesZeichen { name, .. } => schreibe!(
@@ -1733,7 +1764,9 @@ mod tests {
             })
         );
         let text = lies("x + q", &finde).unwrap_err().to_string();
-        assert_eq!(text, "Zeichen 5: Größe \"q\" ist nicht angelegt");
+        assert!(
+            text.starts_with("Zeichen 5: Größe \"q\" ist nicht angelegt; anlegen mit quantity q")
+        );
     }
 
     #[test]
@@ -1985,7 +2018,7 @@ mod tests {
         );
         assert_eq!(
             lies_zahl("+ 2*b").unwrap_err().to_string(),
-            "Zeichen 5: Wert darf keine Größe enthalten: b"
+            "Zeichen 5: Wert darf keine Größe enthalten: b; hier steht eine Zahl mit Einheit, etwa 20[mm]"
         );
         assert!(matches!(
             lies_zahl(""),

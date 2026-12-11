@@ -597,8 +597,8 @@ impl fmt::Display for SymbolFehler {
             Self::ZweiterAbschnitt => {
                 schreibe!(
                     f,
-                    "der Baustein hat schon einen Abschnitt `symbol`",
-                    "the component already has a `symbol` section"
+                    "der Baustein hat schon einen Abschnitt `symbol`; die Zeilen in den ersten verschieben",
+                    "the component already has a `symbol` section; move the lines into the first one"
                 )
             }
             Self::EndeFehlt => schreibe!(

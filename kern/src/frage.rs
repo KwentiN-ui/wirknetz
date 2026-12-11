@@ -268,8 +268,8 @@ impl fmt::Display for FragenFehler {
             ),
             Self::Doppelt { name } => schreibe!(
                 f,
-                "zwei Fragen heißen \"{name}\"",
-                "two questions are named \"{name}\""
+                "zwei Fragen heißen \"{name}\"; eine umbenennen",
+                "two questions are named \"{name}\"; rename one"
             ),
             Self::UnbekanntesWort { wort } => {
                 schreibe!(
@@ -306,8 +306,8 @@ impl fmt::Display for FragenFehler {
             ),
             Self::ZweiterStart => schreibe!(
                 f,
-                "die Frage hat schon eine Zeile `start`",
-                "the question already has a `start` line"
+                "die Frage hat schon eine Zeile `start`; eine der beiden löschen",
+                "the question already has a `start` line; delete one of the two"
             ),
             Self::ZielUnlesbar { text } => schreibe!(
                 f,
@@ -316,8 +316,8 @@ impl fmt::Display for FragenFehler {
             ),
             Self::ZweitesZiel => schreibe!(
                 f,
-                "die Frage hat schon ein Ziel",
-                "the question already has a goal"
+                "die Frage hat schon ein Ziel; eine der beiden Zeilen `goal` löschen",
+                "the question already has a goal; delete one of the two `goal` lines"
             ),
             Self::SuchbereichUnlesbar { text } => schreibe!(
                 f,
@@ -526,32 +526,36 @@ impl fmt::Display for Fragehindernis {
             }
             Self::Doppelt { name } => schreibe!(
                 f,
-                "\"{name}\" steht ein zweites Mal",
-                "\"{name}\" appears a second time"
+                "\"{name}\" steht ein zweites Mal; die zweite Nennung streichen",
+                "\"{name}\" appears a second time; remove the second mention"
             ),
             Self::BekanntUndGesucht { name } => {
                 schreibe!(
                     f,
-                    "\"{name}\" ist zugleich bekannt und gesucht",
-                    "\"{name}\" is both known and sought"
+                    "\"{name}\" ist zugleich bekannt und gesucht; unter `known` oder unter `find` streichen",
+                    "\"{name}\" is both known and sought; remove it from `known` or from `find`"
                 )
             }
             Self::ZielNichtGesucht { name } => {
                 schreibe!(
                     f,
-                    "das Ziel \"{name}\" ist nicht gesucht",
-                    "the goal \"{name}\" is not sought"
+                    "das Ziel \"{name}\" ist nicht gesucht; ergänzen: find {name}",
+                    "the goal \"{name}\" is not sought; add: find {name}"
                 )
             }
             Self::OptimiertUndGesucht { name } => {
                 schreibe!(
                     f,
-                    "\"{name}\" wird optimiert und ist zugleich gesucht",
-                    "\"{name}\" is optimized and sought at the same time"
+                    "\"{name}\" wird optimiert und ist zugleich gesucht; unter `optimize` oder unter `find` streichen",
+                    "\"{name}\" is optimized and sought at the same time; remove it from `optimize` or from `find`"
                 )
             }
             Self::OhneZiel { wort } => {
-                schreibe!(f, "`{wort}` ohne `goal`", "`{wort}` without `goal`")
+                schreibe!(
+                    f,
+                    "`{wort}` ohne `goal`; ein Ziel ergänzen, etwa goal m min",
+                    "`{wort}` without `goal`; add a goal, e.g. goal m min"
+                )
             }
             Self::LastfallArbeitspunkt { name } => schreibe!(
                 f,
