@@ -76,6 +76,32 @@ pub(crate) fn groesse_text(g: &Groesse) -> String {
     text
 }
 
+/// Die Zeile einer Laufgröße (`domain t [s] 0..T "…"`) oder eines Verlaufs
+/// (`quantity x(t) [m] "…"`). Eine Laufgröße hat keine Art und keinen Bereich außer ihren
+/// Grenzen; ein Verlauf schreibt sich wie eine Größe mit `(lauf)` hinter dem Namen.
+pub(crate) fn lauf_text(g: &Groesse, angabe: &crate::entwurf::Laufangabe) -> String {
+    match angabe {
+        crate::entwurf::Laufangabe::Laufgroesse { von, bis } => {
+            let mut text = format!(
+                "domain {} [{}] {}..{}",
+                g.name,
+                g.einheit,
+                von.trim(),
+                bis.trim()
+            );
+            if let Some(beschreibung) = &g.beschreibung {
+                let _ = write!(text, " \"{beschreibung}\"");
+            }
+            text
+        }
+        crate::entwurf::Laufangabe::Feld { lauf } => {
+            let mut feld = g.clone();
+            feld.name = format!("{}({})", g.name, lauf.trim());
+            groesse_text(&feld)
+        }
+    }
+}
+
 impl<E: Ebene> Modell<E> {
     /// Name einer Größe für Text; eine fremde Kennung als `?`.
     fn groessenname(&self, id: GroesseId<E>) -> &str {
@@ -208,7 +234,32 @@ impl<E: Ebene> Modell<E> {
     }
 
     fn schreibe_groesse(&self, id: GroesseId<E>) -> Option<String> {
-        Some(groesse_text(self.groessen.get(id)?))
+        let groesse = self.groessen.get(id)?;
+        Some(match self.laufangabe(id) {
+            Some(angabe) => lauf_text(groesse, &angabe),
+            None => groesse_text(groesse),
+        })
+    }
+
+    /// Die Rolle einer Größe für Verläufe in Namen und Texten: Laufgröße mit den Grenzen,
+    /// wie sie im Text stehen, oder Verlauf über einer Laufgröße. `None` für eine
+    /// gewöhnliche Größe und eine fremde Kennung.
+    #[must_use]
+    pub fn laufangabe(&self, id: GroesseId<E>) -> Option<crate::entwurf::Laufangabe> {
+        let rolle = self.laeufe.rolle(id)?;
+        let lauf = self.laeufe.lauf(rolle.lauf())?;
+        Some(match rolle {
+            crate::feld::Feldrolle::Laufgroesse(_) => {
+                let [von, bis] = lauf.grenztexte();
+                crate::entwurf::Laufangabe::Laufgroesse {
+                    von: von.to_owned(),
+                    bis: bis.to_owned(),
+                }
+            }
+            crate::feld::Feldrolle::Feld(_) => crate::entwurf::Laufangabe::Feld {
+                lauf: self.groessenname(lauf.groesse()).to_owned(),
+            },
+        })
     }
 
     fn schreibe_block(&self, name: &str, inhalt: &Inhalt<E>) -> Option<String> {

@@ -4,6 +4,7 @@
 use protokoll::{
     EditorOrt, Editorersetzung, Editorkorrektur, Editorvorschlaege, Editorvorschlag, PruefAnfrage,
 };
+use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::korrektur::{Ersetzungsart, Korrektur};
 use wirknetz_kern::quelltext::Quelltext;
 use wirknetz_kern::textstelle::{Stelle, Textort};
@@ -181,11 +182,10 @@ impl Bestand {
                     && f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
             })
             .collect();
-        // Hinweise mit Vorschlägen.
         let hinweise: Vec<_> = gelesen
             .hinweise
             .iter()
-            .filter(|h| mit_vorschlag(h))
+            .filter(|h| hat_korrekturen(h))
             .collect();
         if eigene.is_empty() && hinweise.is_empty() {
             return Vec::new();
@@ -264,6 +264,20 @@ impl Bestand {
         }
         liste
     }
+}
+
+/// Ob der Kern zu einem Hinweis Korrekturen geben kann: Namen in gespeicherten Fragen,
+/// doppelte und verwaiste Einträge in `layout` und `symbol`, in der gelesenen Datei.
+fn hat_korrekturen(h: &wirknetz_kern::bild::Hinweis) -> bool {
+    matches!(
+        h.ursache,
+        Hinweisursache::Frage { .. }
+            | Hinweisursache::BildDoppelt { .. }
+            | Hinweisursache::BildOhneElement { .. }
+            | Hinweisursache::SymbolDoppelt { .. }
+            | Hinweisursache::SymbolOhneAnschluss { .. }
+            | Hinweisursache::PunktwertNichtPositiv { .. }
+    ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
 }
 
 fn vorschlagsart(art: Vorschlagsart) -> &'static str {
@@ -393,17 +407,7 @@ fn funktionstext(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Ob der Editor zu einem Hinweis Vorschläge sucht: Namen in gespeicherten Fragen,
-/// Punktwerte von null oder darunter einer Größe ohne Bereich, je in der gelesenen Datei.
-fn mit_vorschlag(h: &wirknetz_kern::bild::Hinweis) -> bool {
-    matches!(
-        h.ursache,
-        wirknetz_kern::bild::Hinweisursache::Frage { .. }
-            | wirknetz_kern::bild::Hinweisursache::PunktwertNichtPositiv { .. }
-    ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
-}
-
-/// Titel einer einfachen Ersetzung im Editor.
+/// Knopftext einer Ersetzung von `alt` durch `neu`.
 fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
     match art {
         Ersetzungsart::AehnlicherName
@@ -428,6 +432,27 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
                 neu.trim()
             ),
             format!("Add range “{}”: allow zero and negative values", neu.trim())
+        ),
+        Ersetzungsart::Schliessen => t!(
+            format!("Fehlendes „{neu}“ ergänzen"),
+            format!("Add missing “{neu}”")
+        ),
+        Ersetzungsart::Doppelpunkt => t!("Doppelpunkt ergänzen", "Add colon").to_owned(),
+        Ersetzungsart::Entfernen => t!(
+            format!("„{}“ entfernen", alt.trim()),
+            format!("Remove “{}”", alt.trim())
+        ),
+        Ersetzungsart::Schreibweise => t!(
+            format!("„{alt}“ als „{neu}“ schreiben"),
+            format!("Write “{alt}” as “{neu}”")
+        ),
+        Ersetzungsart::Zusammensetzen => t!(
+            format!("Als fertige Zeichen schreiben: „{neu}“"),
+            format!("Use precomposed characters: “{neu}”")
+        ),
+        Ersetzungsart::GrenzenTauschen => t!(
+            format!("Grenzen tauschen: „{neu}“"),
+            format!("Swap the limits: “{neu}”")
         ),
     }
 }
@@ -501,6 +526,25 @@ fn anwenden(
                 ),
             };
             Some((titel, ergebnis))
+        }
+        Korrektur::ZeileEntfernen { zeile } => {
+            let mut ergebnis = String::with_capacity(text.len());
+            let mut alt = None;
+            for (nr, z) in text.split_inclusive('\n').enumerate() {
+                if nr + 1 == *zeile {
+                    alt = Some(z.trim());
+                } else {
+                    ergebnis.push_str(z);
+                }
+            }
+            let alt = alt?;
+            Some((
+                t!(
+                    format!("Zeile {zeile} entfernen: „{alt}“"),
+                    format!("Remove line {zeile}: “{alt}”")
+                ),
+                ergebnis,
+            ))
         }
         Korrektur::Anlegen { ort, text: zeile } => {
             let mut q = Quelltext::lies_mit(text, quelle);

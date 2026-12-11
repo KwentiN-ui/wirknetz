@@ -729,6 +729,10 @@ fn FrageBereich(
             let stellen = stellen.clone();
             let h = set_timeout_with_handle(
                 move || {
+                    // Der Frage-Bereich kann inzwischen neu gebaut sein (Modell gespeichert).
+                    if zeilen.try_with_untracked(|_| ()).is_none() {
+                        return;
+                    }
                     let neu = baue();
                     if jetzt.is_some_and(|f| f.with_untracked(|f| *f != neu)) {
                         stellen();
@@ -1546,6 +1550,8 @@ fn GroessenZeile(
             None
         }
     };
+    // Verläufe und Laufgrößen sind nie als Ganzes bekannt.
+    let zahl = zeile.info.lauf == protokoll::Laufrolle::Keine;
     let z_felder = zeile.clone();
     let (zeile_wahl, z_bereich) = (zeile.clone(), zeile.clone());
     let wahl_sperre = wahl.clone();
@@ -1660,10 +1666,10 @@ fn GroessenZeile(
                         wahl_setzen.set(neu);
                     }
                 >
-                    <option value="bekannt">{t!("bekannt", "known")}</option>
+                    <option value="bekannt" prop:disabled=!zahl title=(!zahl).then(|| t!("Ein Verlauf ist nie als Ganzes bekannt: seinen Startwert auf der Karte der Größe im Bild festlegen", "A field is never known as a whole: set its initial value on the quantity's card in the picture"))>{t!("bekannt", "known")}</option>
                     <option
                         value="bereich"
-                        prop:disabled=move || bereich_gesperrt().is_some() && wahl_sperre.get() != Wahl::Bereich
+                        prop:disabled=move || !zahl || (bereich_gesperrt().is_some() && wahl_sperre.get() != Wahl::Bereich)
                         title=move || bereich_gesperrt().unwrap_or(t!("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle", "known over a span from … to …: the answer gives the smallest and largest value and the worst point per check"))
                     >{t!("Bereich", "range")}</option>
                     <option value="gesucht">{t!("gesucht", "sought")}</option>

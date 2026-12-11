@@ -202,6 +202,7 @@ pub(crate) fn zusatzgroesse_info(text: &str) -> Option<GroesseInfo> {
         },
         menge: protokoll::Wertemenge::Stetig,
         anschluss: false,
+        lauf: protokoll::Laufrolle::Keine,
     })
 }
 

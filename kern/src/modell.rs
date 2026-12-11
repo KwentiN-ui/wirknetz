@@ -34,7 +34,7 @@ mod uebergabe;
 pub use anschluss::{Aussennutzung, Aussennutzungen, Nutzer};
 pub use bauhinweise::{Freiheiten, Gleichungszahl, Teilbilanz};
 pub use beschreibung::Baustein;
-pub(crate) use schreiben::groesse_text;
+pub(crate) use schreiben::{groesse_text, lauf_text};
 pub use schreiben::{zahl, zahl_gekuerzt};
 pub use uebergabe::{Anhang, Uebergabe, Uebergaben, Uebergeben};
 
@@ -2667,6 +2667,14 @@ impl ModellBauer {
             if !wert.is_finite() {
                 return Err(ModellFehler::NichtEndlich);
             }
+            if self.modell.laeufe.rolle(*groesse).is_some() {
+                return Err(ModellFehler::Feld(Box::new(
+                    crate::feld::FeldFehler::Punktwert {
+                        punkt: name,
+                        groesse: eintrag.name.clone(),
+                    },
+                )));
+            }
         }
         let mut gewaehlt = BTreeSet::new();
         for &(auswahl, zeile) in &wahlen {
@@ -2856,6 +2864,11 @@ impl ModellBauer {
         let lauf_name = self.pruefe_kennung(groesse)?.name.clone();
         let laeufe = &self.modell.laeufe;
         let groessen = &self.modell.groessen;
+        let name_im_text = |g: GroesseId| groessen.get(g).map(|g| g.name.as_str());
+        let texte = [
+            von.schreibe(&name_im_text).to_string(),
+            bis.schreibe(&name_im_text).to_string(),
+        ];
         let mit_verlauf = |grenze: &Ausdruck| {
             grenze
                 .groessen()
@@ -2896,7 +2909,7 @@ impl ModellBauer {
         }
         self.modell
             .laeufe
-            .lauf_anlegen(crate::feld::Lauf::neu(groesse, von, bis))
+            .lauf_anlegen(crate::feld::Lauf::neu(groesse, von, bis, texte))
             .ok_or(ModellFehler::DoppelteGroesse { name: lauf_name })
     }
 

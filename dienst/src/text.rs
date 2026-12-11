@@ -9,6 +9,7 @@ use protokoll::{
     Katalogtabelle, Katalogzeile, KennlinieInfo, Liste, SKIZZE_PUNKTE, Stuetzpunkt, StufenInfo,
     Stufenzeile, TeilName, Wahl, ZeilenName,
 };
+use wirknetz_kern::entwurf::Laufangabe;
 use wirknetz_kern::{
     Ausdruck, AuswahlId, BlockId, Ebene, Faelle, Fall, GroesseId, Inhalt, Kennlinie, Modell,
     Stufengrenze, Vergleichsart, Zusatzblock, Zusatzinhalt,
@@ -29,10 +30,20 @@ pub(crate) fn herkunft(modell: &Modell, h: wirknetz_kern::Herkunft<'_>) -> Herku
 
 /// Angaben zu einer Größe, `None` bei fremder Kennung.
 pub(crate) fn groesse_info(modell: &Modell, id: GroesseId) -> Option<GroesseInfo> {
-    Some(groesse_angaben(
-        modell.groesse(id)?,
-        herkunft(modell, modell.herkunft(id)?),
-    ))
+    let mut info = groesse_angaben(modell.groesse(id)?, herkunft(modell, modell.herkunft(id)?));
+    info.lauf = laufrolle(modell, id);
+    Some(info)
+}
+
+/// Die Rolle einer Größe für Verläufe im Protokoll.
+pub(crate) fn laufrolle<E: Ebene>(netz: &Modell<E>, id: GroesseId<E>) -> protokoll::Laufrolle {
+    match netz.laufangabe(id) {
+        None => protokoll::Laufrolle::Keine,
+        Some(Laufangabe::Laufgroesse { von, bis }) => {
+            protokoll::Laufrolle::Laufgroesse { von, bis }
+        }
+        Some(Laufangabe::Feld { lauf }) => protokoll::Laufrolle::Verlauf { lauf },
+    }
 }
 
 /// Angaben zu einer Größe jeder Ebene mit gegebener Herkunft.
@@ -59,6 +70,7 @@ pub(crate) fn groesse_angaben(groesse: &wirknetz_kern::Groesse, herkunft: Herkun
             wirknetz_kern::Wertemenge::Liste(werte) => protokoll::Wertemenge::Liste(werte.to_vec()),
         },
         anschluss: groesse.ist_anschluss(),
+        lauf: protokoll::Laufrolle::Keine,
     }
 }
 
@@ -82,6 +94,7 @@ pub(crate) fn zusatzgroesse_info(groesse: &wirknetz_kern::Groesse) -> GroesseInf
         herkunft: Herkunft::direkt(groesse.name()),
         menge: protokoll::Wertemenge::Stetig,
         anschluss: false,
+        lauf: protokoll::Laufrolle::Keine,
     }
 }
 

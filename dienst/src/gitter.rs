@@ -136,7 +136,8 @@ impl Bestand {
         let mut liste: Vec<Gitterzeile> = Vec::new();
         for (id, _) in m.groessen().iter() {
             let zellen = werte.remove(&id);
-            if zellen.is_none() && !klein {
+            // Verläufe und Laufgrößen haben keinen Wert in einem Punkt: keine Zeile.
+            if zellen.is_none() && (!klein || m.feldrolle(id).is_some()) {
                 continue;
             }
             let Some(info) = groesse_info(m, id) else {

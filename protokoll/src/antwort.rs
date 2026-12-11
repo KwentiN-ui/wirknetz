@@ -92,6 +92,44 @@ pub struct GroesseInfo {
     /// sichtbar.
     #[serde(default)]
     pub anschluss: bool,
+    /// Rolle für Verläufe: Laufgröße (`domain t [s] 0..T`), Verlauf über einer
+    /// (`quantity x(t)`) oder keine.
+    #[serde(default)]
+    pub lauf: Laufrolle,
+}
+
+/// Die Rolle einer Größe für Verläufe (Konzept `konzept_dgl.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Laufrolle {
+    /// Eine gewöhnliche Größe: eine Zahl.
+    #[default]
+    Keine,
+    /// Eine Laufgröße (Domain): Verläufe laufen über sie, zwischen den Grenzen `von..bis`
+    /// (Formeln in ihrer Einheit, etwa `0` und `T`).
+    Laufgroesse {
+        /// Untere Grenze als Text.
+        von: String,
+        /// Obere Grenze als Text.
+        bis: String,
+    },
+    /// Ein Verlauf über der Laufgröße dieses Namens (`x(t)`).
+    Verlauf {
+        /// Name der Laufgröße.
+        lauf: String,
+    },
+}
+
+impl Laufrolle {
+    /// Das Zeichen, wie es der Knoten im Bild zeigt: `x(t)` für einen Verlauf,
+    /// `t ∈ 0 … T` für eine Laufgröße, sonst `name`. Der Dienst misst den Kasten danach.
+    #[must_use]
+    pub fn zeichen(&self, name: &str) -> String {
+        match self {
+            Self::Verlauf { lauf } => format!("{name}({lauf})"),
+            Self::Laufgroesse { von, bis } => format!("{name} ∈ {von} … {bis}"),
+            Self::Keine => name.to_owned(),
+        }
+    }
 }
 
 /// Wertart einer Größe.

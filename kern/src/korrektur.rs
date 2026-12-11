@@ -18,10 +18,21 @@
 //!   Größe anlegen ([`Korrektur::Anlegen`]), mit Einheit `[1]` und leerer Beschreibung,
 //!   hinter der letzten Größe des Sichtbereichs.
 //!
+//! - Aus der Zeile des Fehlers ([`weitere`]): `[]` wird `[1]`; das fehlende `"` einer
+//!   Beschreibung, die fehlende `)` einer Formel, der fehlende Doppelpunkt nach einem
+//!   Namen; eine zweite Art oder unerwarteten Text entfernen (Text am Ende einer
+//!   `quantity`-Zeile auch als Beschreibung in Anführungszeichen); `end` außerhalb eines
+//!   Bausteins entfernen; Formelzeichen aus dem Formelsatz (`×`, `·`, `−`, `≤`, `²`, …)
+//!   umschreiben; Buchstabe und kombinierendes Zeichen zusammensetzen; die Grenzen eines
+//!   verkehrten Bereichs tauschen; `\` im Pfad hinter `use` als `/`; ein altes deutsches
+//!   Schlüsselwort am Zeilenanfang durch das englische; das fehlende `end` eines
+//!   Abschnitts `layout`, `symbol`, `question` oder eines Werkzeugs.
+//!
 //! [`Verzeichnis::korrekturen_zu_hinweis`] gibt dasselbe zu einem Hinweis: ähnliche Namen
-//! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt, und für einen
-//! Punktwert von null oder darunter einer Größe ohne Bereich den Bereich `0..` hinter ihrer
-//! Einheit.
+//! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt; die Zeile
+//! entfernen für einen zweiten Eintrag in `layout` oder `symbol` (der erste gilt) und für
+//! einen Eintrag, dessen Element es nicht gibt (in `layout` zuerst ähnliche Namen); für einen Punktwert von null oder darunter einer
+//! Größe ohne Bereich den Bereich `0..` hinter ihrer Einheit.
 //!
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
 //! im Text und hat einen eigenen Fehler.
@@ -39,6 +50,8 @@ use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Info, Verzeichnis};
 use crate::vorschlag::{Vorschlagsart, Vorschlagsort, ist_wortzeichen};
 use crate::zeilenname::{Zeilennamenfehler, ist_zeilenname, ohne_anfuehrungszeichen};
+
+mod weitere;
 
 /// So viele ähnliche Namen nennt [`Verzeichnis::korrekturen`] höchstens.
 pub const HOECHSTENS_AEHNLICHE: usize = 3;
@@ -60,11 +73,27 @@ pub enum Ersetzungsart {
     /// ([`crate::zeilenname`]): `6204` wird `"6204"`.
     Anfuehrungszeichen,
     /// Die Einheit der Größe an Werten ohne Einheit ([`crate::wertangabe`]): `20e3` wird
-    /// `20e3[N]`, für alle solchen Werte einer Zeile auf einmal.
+    /// `20e3[N]`, für alle solchen Werte einer Zeile auf einmal; `[]` wird `[1]`.
     Einheit,
     /// Ein nach oben offener Bereich hinter der Einheit einer Größe ohne Bereich, damit sie
     /// null und negative Werte annehmen darf: ` 0..`, bei einem negativen Wert ab ihm.
     OffenerBereich,
+    /// Ein fehlendes schließendes Zeichen: `"` am Ende einer Beschreibung, `)` in einer
+    /// Formel.
+    Schliessen,
+    /// Der fehlende Doppelpunkt nach dem Namen eines Blocks, Punkts oder Eintrags.
+    Doppelpunkt,
+    /// Überzähliges entfernen: eine zweite Art, unerwarteten Text.
+    Entfernen,
+    /// Eine Schreibweise, die der Kern nicht liest, in eine, die er liest: Formelzeichen
+    /// aus dem Formelsatz (`×` wird `*`, `²` wird `^2`, `≤` wird `<=`), `\` im Pfad wird
+    /// `/`.
+    Schreibweise,
+    /// Buchstabe und kombinierendes Zeichen als ein fertiges Zeichen (`u` mit Trema wird
+    /// `ü`).
+    Zusammensetzen,
+    /// Die Grenzen eines verkehrten Bereichs tauschen: `5..1` wird `1..5`.
+    GrenzenTauschen,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -113,6 +142,11 @@ pub enum Korrektur {
         ort: Anlegeort,
         /// Die Zeile `quantity <name> [1] ""`, im Baustein eingerückt.
         text: String,
+    },
+    /// Eine ganze Zeile der gelesenen Datei entfernen, mit ihrem Zeilenumbruch.
+    ZeileEntfernen {
+        /// Die Zeile, ab 1.
+        zeile: usize,
     },
 }
 
@@ -521,25 +555,134 @@ impl Verzeichnis {
         })
     }
 
+    /// Ähnliche Namen für den Namen `name`, der in der Zeile der Stelle steht (ein
+    /// Eintrag im Abschnitt `layout` oder `symbol`, dessen Stelle die ganze Zeile ist).
+    fn namen_im_eintrag(&self, stelle: Stelle, name: &str, quelle: &dyn Quelle) -> Vec<Korrektur> {
+        let Some((stueck, _)) = self.stueck(stelle) else {
+            return Vec::new();
+        };
+        // Der Name als ganzes Wort im Eintrag.
+        let ist_name = |z: char| ist_wortzeichen(z) || z == '.';
+        let Some(byte) = stueck.match_indices(name).map(|(i, _)| i).find(|i| {
+            let davor = stueck.get(..*i).and_then(|v| v.chars().next_back());
+            let danach = stueck.get(i + name.len()..).and_then(|v| v.chars().next());
+            !davor.is_some_and(ist_name) && !danach.is_some_and(ist_name)
+        }) else {
+            return Vec::new();
+        };
+        let vor = stueck.get(..byte).map_or(0, |v| v.chars().count());
+        let ort = Stelle {
+            spalte: stelle.spalte + vor,
+            laenge: name.chars().count(),
+            ..stelle
+        };
+        self.aehnliche_an(ort, false, false, quelle)
+    }
+
+    /// Korrekturen, die nur aus der Art des Fehlers und dem Text seiner Zeile folgen
+    /// ([`weitere`]).
+    fn aus_der_zeile(&self, fehler: &LeseFehler) -> Vec<Korrektur> {
+        use crate::ModellFehler;
+        use crate::bild::BildFehler;
+        use crate::frage::Fragewort;
+        use crate::lesen::ZEILENANFAENGE;
+        use crate::symbol::{FORMEN, SymbolFehler};
+        use crate::werkzeug::{Rahmenfehler, WerkzeugFehler};
+        let s = fehler.stelle;
+        let mut liste = Vec::new();
+        match &fehler.ursache {
+            LeseUrsache::EinheitLeer => liste.extend(self.einheit_eins(s.zeile)),
+            LeseUrsache::BeschreibungOffen => liste.push(Self::schliessen(s, "\"")),
+            LeseUrsache::ZweiteArt { .. } | LeseUrsache::Baustein(BausteinFehler::EndeAllein) => {
+                if matches!(fehler.ursache, LeseUrsache::ZweiteArt { .. }) {
+                    liste.extend(self.entfernen(s));
+                } else {
+                    liste.push(Korrektur::ZeileEntfernen { zeile: s.zeile });
+                }
+            }
+            LeseUrsache::UnerwarteterText { .. } => {
+                liste.extend(self.als_beschreibung(s));
+                liste.extend(self.entfernen(s));
+            }
+            LeseUrsache::DoppelpunktFehlt => liste.extend(self.doppelpunkt(s)),
+            LeseUrsache::Formel {
+                fehler: FormelFehler::KlammerFehlt { .. },
+                ..
+            } => liste.push(Self::schliessen(s, ")")),
+            LeseUrsache::Formel {
+                fehler: FormelFehler::ZusammengesetztesZeichen { .. },
+                ..
+            }
+            | LeseUrsache::Modell(ModellFehler::ZusammengesetztesZeichen { .. }) => {
+                liste.extend(self.zusammensetzen(s.zeile));
+            }
+            LeseUrsache::Modell(ModellFehler::BereichVerkehrt { .. }) => {
+                liste.extend(self.grenzen_tauschen(s));
+            }
+            LeseUrsache::Nutze(NutzeFehler::UngueltigerPfad { .. }) => {
+                liste.extend(self.schraegstriche(s));
+            }
+            LeseUrsache::UnbekannteZeile { wort } => {
+                liste.extend(self.englisch(s, wort, &ZEILENANFAENGE));
+            }
+            LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort }) => {
+                let erlaubt = Fragewort::ALLE.map(Fragewort::wort);
+                liste.extend(self.englisch(s, wort, &erlaubt));
+            }
+            LeseUrsache::Symbol(SymbolFehler::UnbekannteForm { wort }) => {
+                liste.extend(self.englisch(s, wort, &FORMEN));
+            }
+            LeseUrsache::Bild(BildFehler::EndeFehlt)
+            | LeseUrsache::Symbol(SymbolFehler::EndeFehlt)
+            | LeseUrsache::Frage(FragenFehler::EndeFehlt)
+            | LeseUrsache::Werkzeug(WerkzeugFehler::Rahmen(Rahmenfehler::EndeFehlt { .. })) => {
+                liste.extend(self.abschnittsende(s.zeile));
+            }
+            _ => {}
+        }
+        if weitere::formelartig(&fehler.ursache) {
+            liste.extend(self.schreibweise(s.zeile));
+        }
+        liste
+    }
+
     /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage
     /// einen Namen, den es nicht gibt (Größe, Nachweis, Punkt, Auswahl, Zeile einer
     /// Auswahl), höchstens [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle
-    /// gültig ist, die ähnlichsten zuerst. Zu jedem anderen Hinweis nichts.
+    /// gültig ist, die ähnlichsten zuerst. Ein zweiter Eintrag in `layout` oder `symbol`
+    /// (der erste gilt) und ein `port` im Symbol, das kein Anschluss ist: die Zeile
+    /// entfernen. Ein Eintrag in `layout` für ein Element, das es nicht gibt: ähnliche
+    /// Namen ohne Eintrag, dann die Zeile entfernen. Zu jedem anderen Hinweis nichts.
     #[must_use]
     pub fn korrekturen_zu_hinweis(&self, hinweis: &Hinweis, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if hinweis.stelle.datei != Datei::HAUPT {
             return Vec::new();
         }
-        if let Hinweisursache::PunktwertNichtPositiv {
-            wert,
-            name: Some(name),
-            ..
-        } = &hinweis.ursache
-        {
-            return self.offener_bereich(*name, wert).into_iter().collect();
-        }
-        let Hinweisursache::Frage { hindernis, .. } = &hinweis.ursache else {
-            return Vec::new();
+        let hindernis = match &hinweis.ursache {
+            Hinweisursache::Frage { hindernis, .. } => hindernis,
+            // Der erste Eintrag gilt: Der zweite kann weg, ohne dass sich etwas ändert. Im
+            // Symbol wären ähnliche Namen oft Größen, die auch keine Anschlüsse sind.
+            Hinweisursache::BildDoppelt { .. }
+            | Hinweisursache::SymbolDoppelt { .. }
+            | Hinweisursache::SymbolOhneAnschluss { .. } => {
+                return vec![Korrektur::ZeileEntfernen {
+                    zeile: hinweis.stelle.zeile,
+                }];
+            }
+            // Ein Eintrag für ein Element, das es nicht gibt: vertippt oder übrig.
+            Hinweisursache::BildOhneElement { name, .. } => {
+                let mut liste = self.namen_im_eintrag(hinweis.stelle, name, quelle);
+                liste.push(Korrektur::ZeileEntfernen {
+                    zeile: hinweis.stelle.zeile,
+                });
+                return liste;
+            }
+            Hinweisursache::PunktwertNichtPositiv {
+                wert,
+                name: Some(name),
+                ..
+            } => return self.offener_bereich(*name, wert).into_iter().collect(),
+            _ => return Vec::new(),
         };
         let ganz = match hindernis {
             Fragehindernis::UnbekannteGroesse { .. }
@@ -640,13 +783,22 @@ impl Verzeichnis {
                 text: ersatz.clone(),
             });
         }
+        liste.extend(self.aus_der_zeile(fehler));
         if nennt_unbekanntes(&fehler.ursache) {
             liste.extend(self.aehnliche(fehler, quelle));
         }
         if groesse_fehlt(&fehler.ursache) && fehler.art == Fehlerart::Eigen {
             liste.extend(self.anlegen(fehler.stelle, quelle));
         }
-        liste
+        // Dieselbe Korrektur aus zwei Quellen (altes Schlüsselwort und ähnlicher Name) nur
+        // einmal.
+        let mut einmal = Vec::with_capacity(liste.len());
+        for k in liste {
+            if !einmal.contains(&k) {
+                einmal.push(k);
+            }
+        }
+        einmal
     }
 }
 

@@ -15,7 +15,7 @@ use protokoll::{
     Groessenangaben, Ortwunsch,
 };
 use wirknetz_kern::bild::{Bildart, Bildort};
-use wirknetz_kern::entwurf::Entwurf;
+use wirknetz_kern::entwurf::{Entwurf, Laufangabe};
 use wirknetz_kern::modell::Wissensform;
 use wirknetz_kern::quelltext::{
     Aenderungsfehler, Elementart, Lagewunsch, Platz, Punktaenderung, Quelltext, Teilgroesse,
@@ -278,6 +278,45 @@ fn groesse(name: &str, a: &Groessenangaben, im_baustein: bool) -> Result<Groesse
     Ok(g)
 }
 
+/// Der Entwurf einer Größe mit ihrer Rolle für Verläufe: Eine Laufgröße braucht beide
+/// Grenzen, ein Verlauf den Namen seiner Laufgröße.
+fn groessenentwurf(g: Groesse, lauf: &protokoll::Laufrolle) -> Result<Entwurf, String> {
+    Ok(match lauf {
+        protokoll::Laufrolle::Keine => Entwurf::Groesse(g),
+        protokoll::Laufrolle::Laufgroesse { von, bis } => {
+            if von.trim().is_empty() || bis.trim().is_empty() {
+                return Err(t!(
+                    "Eine Laufgröße braucht beide Grenzen, etwa 0 und T",
+                    "A domain needs both bounds, e.g. 0 and T"
+                )
+                .to_owned());
+            }
+            Entwurf::Lauf {
+                groesse: g,
+                angabe: Laufangabe::Laufgroesse {
+                    von: von.trim().to_owned(),
+                    bis: bis.trim().to_owned(),
+                },
+            }
+        }
+        protokoll::Laufrolle::Verlauf { lauf } => {
+            if lauf.trim().is_empty() {
+                return Err(t!(
+                    "Ein Verlauf braucht seine Laufgröße",
+                    "A field needs its domain"
+                )
+                .to_owned());
+            }
+            Entwurf::Lauf {
+                groesse: g,
+                angabe: Laufangabe::Feld {
+                    lauf: lauf.trim().to_owned(),
+                },
+            }
+        }
+    })
+}
+
 /// Die Blöcke der obersten Ebene, die `groesse` nennen (ohne Katalogspalten).
 fn nutzer_der_groesse(q: &Quelltext, groesse: &str) -> Vec<String> {
     let Some(m) = q.modell().modell else {
@@ -532,7 +571,8 @@ fn eins(
                     ))
                 })?;
             let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
-            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), wunsch_ort(*ort))
+            let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
+            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
         }
@@ -625,6 +665,43 @@ fn eins(
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
+        Befehl::StartwertAnlegen {
+            feld,
+            anfang,
+            angaben,
+        } => {
+            let wunsch = angaben.name.trim();
+            let name = q
+                .freier_name(ebene, Elementart::Groesse, wunsch)
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        format!("„{wunsch}“ ist kein gültiger Name"),
+                        format!("“{wunsch}” is not a valid name")
+                    ))
+                })?;
+            let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
+            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
+                .map_err(|f| aus_kern(&f))?;
+            let block = [
+                t!(format!("Startwert {feld}"), format!("Initial value {feld}")),
+                t!("Startwert", "Initial value").to_owned(),
+            ]
+            .into_iter()
+            .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+            .ok_or_else(|| {
+                abgelehnt(t!(
+                    "Kein freier Name für den Block",
+                    "No free name for the block"
+                ))
+            })?;
+            let entwurf = Entwurf::Formel {
+                name: block,
+                formel: format!("{}({}) = {name}", feld.trim(), anfang.trim()),
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, None)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{name}"))))
+        }
         Befehl::Verbinden {
             block,
             groesse,
@@ -702,7 +779,8 @@ fn eins(
             if let Some(m) = alt_menge {
                 g = g.mit_wertemenge(m);
             }
-            let text = format!("{}{}", einzug(&q, p), Entwurf::Groesse(g).text());
+            let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
+            let text = format!("{}{}", einzug(&q, p), entwurf.text());
             q.ersetze(p, &text).map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
         }
@@ -1682,6 +1760,7 @@ fn teilgroesse_angaben(
             .unwrap_or_default(),
         beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
         anschluss: false,
+        lauf: crate::text::laufrolle(netz, netz.groesse_id(innen)?),
     })
 }
 
