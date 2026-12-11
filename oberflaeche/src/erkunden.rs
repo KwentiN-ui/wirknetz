@@ -79,6 +79,9 @@ pub(crate) struct Erkunden {
     /// Werte der Gesuchten beim Beginn der laufenden Geste; der Kopf zeigt die Änderung
     /// dagegen, bis kurz nach dem Loslassen.
     pub(crate) bezug: RwSignal<Option<Vec<(GroesseName, f64)>>>,
+    /// Verläufe über x beim Beginn der laufenden Geste; die Ansicht „Verlauf über x“ zeigt
+    /// sie blass hinter den neuen, bis losgelassen wird.
+    pub(crate) lauf_bezug: RwSignal<Option<Vec<protokoll::Laufbild>>>,
     /// Nummer der jüngsten Geste und ob sie läuft; das verzögerte Löschen des Bezugs trifft
     /// so keine neue Geste.
     bezug_nr: StoredValue<(u32, bool)>,
@@ -101,6 +104,7 @@ impl Erkunden {
             offen: StoredValue::new(None),
             gescheitert: RwSignal::new(None),
             bezug: RwSignal::new(None),
+            lauf_bezug: RwSignal::new(None),
             bezug_nr: StoredValue::new((0, false)),
         }
     }
@@ -131,10 +135,16 @@ impl Erkunden {
                     .collect()
             });
             self.bezug.set(Some(werte));
+            let laeufe = self
+                .letzte_antwort
+                .with_untracked(|a| a.as_ref().map(|a| a.laeufe.clone()))
+                .filter(|l| !l.is_empty());
+            self.lauf_bezug.set(laeufe);
         }
         let nr = if in_geste { nr } else { nr.wrapping_add(1) };
         self.bezug_nr.set_value((nr, !ende));
         if ende {
+            self.lauf_bezug.set(None);
             let bezug = self.bezug;
             let zaehler = self.bezug_nr;
             set_timeout(

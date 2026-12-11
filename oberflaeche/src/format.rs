@@ -447,7 +447,7 @@ pub fn faktor(x: f64) -> String {
 }
 
 /// Einheiten, vor die ein SI-Vorsatz (k, M, m, µ …) passt.
-const MIT_VORSATZ: [&str; 17] = [
+pub(crate) const MIT_VORSATZ: [&str; 17] = [
     "Pa", "N", "W", "J", "Hz", "V", "A", "Ω", "m", "s", "Nm", "N·m", "N*m", "Wh", "F", "H", "C",
 ];
 

@@ -1011,6 +1011,7 @@ impl<'g> Uebersetzer<'g> {
     /// Die Antwort auf der Leitung. `geloest` ist die Lösung der Größen mit Zahl (`None`,
     /// wenn keine eine hat), `frueh` die Frühantwort, wenn ein Block unterhalb von Stärke
     /// im Ausschnitt liegt. Ergebnisse in der Reihenfolge der Frage.
+    #[expect(clippy::too_many_lines, reason = "ein Abschnitt je Teil der Antwort")]
     fn antwort(
         mut self,
         rechenstand: protokoll::Rechenstand,
@@ -1020,9 +1021,12 @@ impl<'g> Uebersetzer<'g> {
         geloest: Option<(&wirknetz_kern::Loesung<'_, '_>, &wirknetz_kern::Antwort)>,
         frueh: Option<&wirknetz_kern::Fruehantwort>,
     ) -> Result<Antwort, FrageFehler> {
+        // Gesuchte Verläufe stehen als Kurven in den Laufbildern, nicht unter den Ergebnissen.
+        let modell = self.modell();
         let ergebnisse = voll
             .gesucht()
             .iter()
+            .filter(|&&g| modell.feldrolle(g).is_none())
             .map(|&g| {
                 if let Some(e) = geloest.and_then(|(_, a)| a.ergebnis(g)) {
                     return Ok(Fruehergebnis::MitZahl(self.ergebnis(e)?));
@@ -1090,6 +1094,11 @@ impl<'g> Uebersetzer<'g> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let nachbarquellen = self.nachbarquellen(voll)?;
+        let laeufe = match geloest {
+            Some((l, a)) => self.laeufe(l, a)?,
+            None => Vec::new(),
+        };
+        let einfluss_offen = geloest.is_some_and(|(_, a)| a.einfluss_offen());
         let ueberzaehlig = self.ueberzaehlig(voll, geloest.map(|(l, _)| l))?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = self.ungenutzte(voll);
@@ -1119,6 +1128,8 @@ impl<'g> Uebersetzer<'g> {
             ueberzaehlig,
             nicht_auswertbar: Vec::new(),
             unbestimmt: Vec::new(),
+            laeufe,
+            einfluss_offen,
         })
     }
 
@@ -1484,7 +1495,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
-        RechenFehler::Verlauf(_) => rechnen(&[], &[]),
+        RechenFehler::Verlauf(_) | RechenFehler::Umgeklappt { .. } => rechnen(&[], &[]),
         RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
             block: kennung(block),
             von: FallName::neu(von.as_str()),

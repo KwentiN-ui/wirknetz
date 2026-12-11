@@ -26,6 +26,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use super::bedingung::{self, Bedingung, Bedingungsart, Bedingungsfehler, Bezug, lies_bedingung};
+use super::flaeche::{self, Kontur, Konturfehler, Randpunkt, Zahlwerk as _};
 use super::{
     Gelesen, Innengroesse, Kopfeinheit, Senke, Werkzeug, WerkzeugFehler, Werkzeugart,
     Werkzeugeintrag, Werkzeugfehler, Werkzeugfreiheit, Werkzeugkopf, Zeilenort,
@@ -45,6 +46,12 @@ const BEREICH_JE_AUSDEHNUNG: f64 = 1e3;
 pub struct PunktNr(usize);
 
 impl PunktNr {
+    /// Die Nummer `i` (Platz in [`Skizze::punkte`]).
+    #[must_use]
+    pub fn aus(i: usize) -> Self {
+        Self(i)
+    }
+
     /// Die Nummer, ab 0.
     #[must_use]
     pub fn nummer(self) -> usize {
@@ -134,6 +141,8 @@ pub struct Skizze {
     punkte: Vec<Skizzenpunkt>,
     elemente: Vec<Skizzenelement>,
     bedingungen: Vec<Bedingung>,
+    konturen: Vec<Kontur>,
+    randpunkte: Vec<Randpunkt>,
 }
 
 impl Skizze {
@@ -263,6 +272,8 @@ pub enum SkizzenFehler {
     KonstruktionOhneElement,
     /// Fehler einer Bedingung.
     Bedingung(Bedingungsfehler),
+    /// Eine Kontur ist offen, verzweigt oder kreuzt eine andere.
+    Kontur(Konturfehler),
 }
 
 impl fmt::Display for SkizzenFehler {
@@ -313,6 +324,7 @@ impl fmt::Display for SkizzenFehler {
                 "construction is followed by line, arc or circle"
             ),
             Self::Bedingung(fehler) => write!(f, "{fehler}"),
+            Self::Kontur(fehler) => write!(f, "{fehler}"),
         }
     }
 }
@@ -442,7 +454,7 @@ impl Werkzeug for Skizze {
         "radius",
         "diameter",
     ];
-    const ERGEBNISSE: &'static [&'static str] = &[];
+    const ERGEBNISSE: &'static [&'static str] = &flaeche::ERGEBNISSE;
     const EINHEIT: Kopfeinheit = Kopfeinheit::Laenge;
 
     fn lies<'a>(_kopf: &Werkzeugkopf, zeilen: &[&'a str]) -> Gelesen<'a, Self> {
@@ -517,6 +529,19 @@ impl Werkzeug for Skizze {
                 Err(f) => fehlerliste.push(f),
             }
         }
+        // Die Konturen, wenn die Elemente fehlerfrei sind.
+        if fehlerliste.is_empty() {
+            match flaeche::konturen(&skizze) {
+                Ok((konturen, randpunkte)) => {
+                    skizze.konturen = konturen;
+                    skizze.randpunkte = randpunkte;
+                }
+                Err((zeile, f)) => fehlerliste.push(fehler(
+                    zeilen.get(zeile).copied().unwrap_or_default(),
+                    SkizzenFehler::Kontur(f),
+                )),
+            }
+        }
         // Zuletzt die Bedingungen: Sie nennen Punkte und Elemente.
         for (i, zeile) in zeilen.iter().enumerate() {
             let (wort, rest) = erstes_wort(zeile);
@@ -543,6 +568,41 @@ impl Werkzeug for Skizze {
                     start,
                     bereich: Some((-grenze, grenze)),
                     beschreibung: format!("{} {}", punkt.name, achse.wort()),
+                });
+            }
+        }
+        if let Some(w) = flaeche::werte_an_der_zeichnung(self) {
+            let punkt = |p: PunktNr| self.punkt(p).map(|p| p.lage);
+            let (i1, i2) = flaeche::hauptmomente(w.iy, w.iz, w.iyz);
+            let rand = |achse, c: f64| {
+                flaeche::randabstand(&self.randpunkte, achse, &c, &punkt).unwrap_or(1.0)
+            };
+            let starts = [
+                w.flaeche,
+                w.umfang,
+                w.cy,
+                w.cz,
+                w.iy,
+                w.iz,
+                w.iyz,
+                i1,
+                i2,
+                w.iy / rand(Achse::Z, w.cz),
+                w.iz / rand(Achse::Y, w.cy),
+            ];
+            for (ergebnis, start) in flaeche::ERGEBNISSE.into_iter().zip(starts) {
+                let k = flaeche::potenz(ergebnis);
+                let einheit = match k {
+                    1 => einheit.clone(),
+                    k => format!("{einheit}^{k}"),
+                };
+                let g = grenze.powi(k);
+                groessen.push(Innengroesse {
+                    endung: ergebnis.to_owned(),
+                    einheit,
+                    start,
+                    bereich: Some((-g, g)),
+                    beschreibung: ergebnis.to_owned(),
                 });
             }
         }
@@ -585,6 +645,7 @@ impl Werkzeug for Skizze {
             }
         }
         self.feste_lage(senke);
+        self.flaechengleichungen(senke);
     }
 
     fn ast_treu(&self) -> bool {
@@ -756,6 +817,86 @@ impl Skizze {
             .collect()
     }
 
+    /// Die Konturen der Fläche ([`flaeche`]), leer ohne geschlossene Kontur.
+    #[must_use]
+    pub fn konturen(&self) -> &[Kontur] {
+        &self.konturen
+    }
+
+    /// Die Gleichungen der Querschnittswerte, wenn die Skizze Fläche hat.
+    fn flaechengleichungen(&self, senke: &mut Senke<'_>) {
+        if self.konturen.is_empty() {
+            return;
+        }
+        let punkt = |p: PunktNr| -> Option<[Ausdruck; 2]> {
+            Some([
+                self.koord(senke, p, Achse::Y)?,
+                self.koord(senke, p, Achse::Z)?,
+            ])
+        };
+        let Some((i, umfang)) = flaeche::integrale(&self.konturen, &punkt) else {
+            return;
+        };
+        let q = |n: &str| senke.innen(n);
+        let (
+            Some(area),
+            Some(perimeter),
+            Some(cy),
+            Some(cz),
+            Some(iy),
+            Some(iz),
+            Some(iyz),
+            Some(i1),
+            Some(i2),
+            Some(wy),
+            Some(wz),
+        ) = (
+            q("area"),
+            q("perimeter"),
+            q("centroid_y"),
+            q("centroid_z"),
+            q("inertia_y"),
+            q("inertia_z"),
+            q("inertia_yz"),
+            q("inertia_1"),
+            q("inertia_2"),
+            q("section_modulus_y"),
+            q("section_modulus_z"),
+        )
+        else {
+            return;
+        };
+        let rand_z = flaeche::randabstand(&self.randpunkte, Achse::Z, &cz, &punkt);
+        let rand_y = flaeche::randabstand(&self.randpunkte, Achse::Y, &cy, &punkt);
+        let (h1, h2) = flaeche::hauptmomente(iy.clone(), iz.clone(), iyz.clone());
+        let mut gleichungen = vec![
+            ("area", area.clone(), i.a),
+            ("perimeter", perimeter, umfang),
+            ("centroid_y", cy.clone(), i.sy.durch(area.clone())),
+            ("centroid_z", cz.clone(), i.sz.durch(area.clone())),
+            (
+                "inertia_y",
+                iy.clone(),
+                i.izz.minus(area.clone().mal(cz.clone().quadrat())),
+            ),
+            (
+                "inertia_z",
+                iz.clone(),
+                i.iyy.minus(area.clone().mal(cy.clone().quadrat())),
+            ),
+            ("inertia_yz", iyz, i.iyz.minus(area.mal(cy).mal(cz))),
+            ("inertia_1", i1, h1),
+            ("inertia_2", i2, h2),
+        ];
+        if let (Some(ez), Some(ey)) = (rand_z, rand_y) {
+            gleichungen.push(("section_modulus_y", wy, iy.durch(ez)));
+            gleichungen.push(("section_modulus_z", wz, iz.durch(ey)));
+        }
+        for (name, links, rechts) in gleichungen {
+            senke.gleichung(name.to_owned(), None, links, rechts);
+        }
+    }
+
     /// Die Koordinate eines Punkts als Formel.
     pub(crate) fn koord(&self, senke: &Senke<'_>, nr: PunktNr, achse: Achse) -> Option<Ausdruck> {
         senke.innen(&self.koordinate(nr, achse)?)
@@ -773,7 +914,7 @@ impl Skizze {
     }
 
     /// Name eines Elements wie in seiner Zeile: `line A B`.
-    fn elementname(&self, element: &Skizzenelement) -> String {
+    pub(crate) fn elementname(&self, element: &Skizzenelement) -> String {
         let mut name = element.form.wort().to_owned();
         for nr in element.form.punkte() {
             name.push(' ');

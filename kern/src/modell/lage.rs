@@ -24,7 +24,8 @@ impl<E: Ebene> Modell<E> {
     /// Die Elemente, die im Bild dieser Ebene liegen: die Größen, Auswahlen und Kataloge,
     /// Teile und Blöcke, die die Ebene selbst anlegt, in dieser Folge und je Art in der
     /// Reihenfolge der Kennungen. Was in Teilen steckt, gehört zur Ebene ihres Bausteins;
-    /// die Spalten eines Katalogs liegen mit dem Katalog.
+    /// die Spalten eines Katalogs liegen mit dem Katalog; die inneren Größen und Blöcke eines
+    /// Werkzeugs zeigt das Werkzeug selbst.
     pub fn bildelemente(&self) -> impl Iterator<Item = Bildelement<E>> + '_ {
         let eigen = |ursprung: &[Option<_>], nummer: usize| {
             ursprung.get(nummer).is_none_or(Option::is_none)
@@ -32,7 +33,7 @@ impl<E: Ebene> Modell<E> {
         let groessen = self
             .groessen
             .iter()
-            .filter(move |(id, _)| eigen(&self.groesse_ursprung, id.nummer()))
+            .filter(move |(id, g)| eigen(&self.groesse_ursprung, id.nummer()) && !g.ist_innen())
             .map(|(id, _)| Bildelement::Groesse(id));
         let auswahlen = self
             .auswahlen
@@ -46,6 +47,7 @@ impl<E: Ebene> Modell<E> {
             .filter(move |(id, b)| {
                 eigen(&self.block_ursprung, id.nummer())
                     && !matches!(b.inhalt, Inhalt::Katalogspalte { .. })
+                    && !self.werkzeug_je_block.contains_key(id)
             })
             .map(|(id, _)| Bildelement::Block(id));
         groessen.chain(auswahlen).chain(teile).chain(bloecke)
