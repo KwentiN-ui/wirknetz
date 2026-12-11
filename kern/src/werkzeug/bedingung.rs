@@ -121,7 +121,8 @@ impl Bedingungsart {
     }
 
     /// Wie viele Werte hinter `=` stehen.
-    fn werte(self) -> usize {
+    #[must_use]
+    pub fn werte(self) -> usize {
         match self {
             Self::Fest => 2,
             Self::Abstand

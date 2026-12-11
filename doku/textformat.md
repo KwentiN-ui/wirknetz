@@ -157,11 +157,15 @@ braucht, welche gegeben sind und an welchen Verläufen es fehlt. Ein Verlauf kan
 `known` stehen, eine Laufgröße nicht unter `find`; unter `find` darf ein Verlauf stehen. Ein
 Beispiel ist [`modelle/balken.wn`](../modelle/balken.wn).
 
-Der Kern löst Verläufe auf einem festen Gitter (Gauß-Kollokation, Fehler zwischen den
-Gitterpunkten etwa 1e-4 relativ, an Stellen wie `w(L)` deutlich kleiner). Gesuchte Grenzen
+Der Kern löst Verläufe per Gauß-Kollokation und passt das Gitter selbst an, bis jeder
+Verlauf auf etwa 1e-8 relativ genau ist; reicht die Höchstzahl an Intervallen nicht, sagt er
+die erreichte Genauigkeit. Die Stellen von `max`, `min`, `argmax`, `argmin` und `first`
+werden Gitterpunkte, ebenso Fallwechsel (`if x < a`) und Stützstellen einer Kennlinie über
+`x`; Kennzahlen sind dort so genau wie die Werte an den Gitterpunkten. Gesuchte Grenzen
 wie `L` und gesuchte Stellen dürfen sich dabei bewegen. Die Antwort zeigt jeden gesuchten
-Verlauf als Kurve; ein Nachweis über einen Verlauf nennt die ungünstigste Stelle. Noch nicht
-gelöst werden (der Kern sagt es in Worten): Fallblöcke und Kennlinien über der Laufgröße,
+Verlauf als Kurve; ein Nachweis über einen Verlauf nennt die ungünstigste Stelle. Ein
+Fallvergleich über `x` muss `x` allein auf einer Seite haben (`x < a`, nicht `2*x < a`).
+Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über einen Verlauf,
 laufende Integrale, Kennzahlen in Kennzahlen, Ableitungen über der Ordnung der
 Gleichungen, `argmax`/`first` als Bedingung im selben Teil, in dem der Verlauf
 gelöst wird. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
@@ -370,6 +374,24 @@ startet an der Zeichenlage und bleibt auf dem Ast, der ihr am nächsten liegt; f
 keine Lösung, nennt die Meldung die Bedingungen, die verletzt bleiben. Fehlen Bedingungen,
 nennt ein Hinweis die Punkte, die noch frei sind; eine Bedingung, die schon aus früheren
 folgt oder ihnen widerspricht, bekommt einen Hinweis an ihrer Zeile.
+
+Was von geschlossenen Konturen umschlossen ist, ist Fläche; eine Kontur in einer anderen
+ist ein Loch (gerade/ungerade). Hilfselemente (`construction`) zählen nicht. Eine offene
+Kontur, ein Punkt mit mehr als zwei Kanten und sich kreuzende Kanten sind Fehler. Die
+Querschnittswerte sind exakt (Randintegrale über Strecken und Bögen) und stehen als
+Funktionen in Formeln, in der Einheit der Skizze hoch der passenden Potenz:
+
+| Funktion | Bedeutung |
+| --- | --- |
+| `area(S)`, `perimeter(S)` | Fläche, Umfang aller Konturen |
+| `centroid_y(S)`, `centroid_z(S)` | Schwerpunkt |
+| `inertia_y(S)`, `inertia_z(S)`, `inertia_yz(S)` | Flächenmomente um den Schwerpunkt (`inertia_y` = ∫z² dA) |
+| `inertia_1(S)`, `inertia_2(S)` | Hauptträgheitsmomente |
+| `section_modulus_y(S)`, `section_modulus_z(S)` | Widerstandsmomente zur äußersten Faser |
+| `distance(S.A, S.B)` | Abstand zweier Punkte |
+
+Punktkoordinaten heißen `S.A.y`, `S.A.z`. Die Fragerichtung ist frei: Aus `inertia_y`
+gegeben lässt sich etwa die Wanddicke suchen (`modelle/rechteckrohr.wn`).
 
 ## Messdaten
 

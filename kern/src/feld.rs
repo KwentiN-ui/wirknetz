@@ -1367,6 +1367,16 @@ pub enum Verlaufsgrund {
         /// Die Laufgröße.
         lauf: String,
     },
+    /// Das Netz eines Verlaufs bräuchte mehr Intervalle als erlaubt, um die Zielgenauigkeit
+    /// zu erreichen.
+    Ungenau {
+        /// Die Laufgröße.
+        lauf: String,
+        /// Erreichte geschätzte Genauigkeit (relativ).
+        erreicht: f64,
+        /// Zahl der Intervalle beim Abbruch.
+        intervalle: usize,
+    },
 }
 
 /// Was der Löser für Verläufe noch nicht kann.
@@ -1476,6 +1486,15 @@ impl fmt::Display for Verlaufsgrund {
                 f,
                 "Stellen über {lauf} haben beim Lösen ihre Reihenfolge geändert",
                 "positions over {lauf} changed their order while solving"
+            ),
+            Self::Ungenau {
+                lauf,
+                erreicht,
+                intervalle,
+            } => schreibe!(
+                f,
+                "der Verlauf über {lauf} erreicht mit {intervalle} Intervallen nur die relative Genauigkeit {erreicht:.1e} (Ziel 1e-8)",
+                "the field over {lauf} only reaches a relative accuracy of {erreicht:.1e} with {intervalle} intervals (target 1e-8)"
             ),
         }
     }

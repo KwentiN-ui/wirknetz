@@ -81,6 +81,7 @@ mod punkte;
 mod symbol;
 mod teile;
 mod umbau;
+mod werkzeug;
 pub use katalog::{Katalogzeile, Wahlort, Wahlstelle, Zeilenort, Zeilenverlust};
 pub use lage::Lagewunsch;
 pub use punkte::Punktaenderung;
@@ -369,6 +370,22 @@ pub enum Aenderungsfehler {
         /// Was nicht stimmt.
         fehler: Box<crate::wertangabe::Wertfehler>,
     },
+    /// Das Werkzeug hat keine Zeile an diesem Platz (gezählt ohne Leer- und
+    /// Kommentarzeilen, ab 0) oder keinen Punkt dieses Namens.
+    KeineWerkzeugzeile {
+        /// Das Werkzeug.
+        werkzeug: String,
+        /// Die Zeile oder der Punkt.
+        zeile: String,
+    },
+    /// Die neue Zeile beginnt mit keinem Wort dieses Werkzeugs, oder sie ist keine
+    /// Bedingung mit Wert.
+    FremdeWerkzeugzeile {
+        /// Das Werkzeug.
+        werkzeug: String,
+        /// Die Zeile.
+        zeile: String,
+    },
     /// Die Auswahl hat keine Zeile dieses Namens.
     KeineZeile {
         /// Die Auswahl.
@@ -619,6 +636,16 @@ impl fmt::Display for Aenderungsfehler {
                     "value of \"{groesse}\": {fehler}"
                 )
             }
+            Self::KeineWerkzeugzeile { werkzeug, zeile } => schreibe!(
+                f,
+                "{werkzeug} hat keine Zeile \"{zeile}\"",
+                "{werkzeug} has no line \"{zeile}\""
+            ),
+            Self::FremdeWerkzeugzeile { werkzeug, zeile } => schreibe!(
+                f,
+                "\"{zeile}\" passt nicht in {werkzeug}",
+                "\"{zeile}\" does not fit into {werkzeug}"
+            ),
             Self::KeineZeile { auswahl, zeile } => {
                 schreibe!(
                     f,
