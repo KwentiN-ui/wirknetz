@@ -1564,6 +1564,79 @@ fn Lagebild(
             })
         })
         .collect_view();
+    // Blöcke ausgeblendet: Die Größen eines Blocks hängen direkt aneinander (je Paar eine
+    // gerade Linie zwischen den Mitten), damit der Zusammenhang sichtbar bleibt.
+    let direkt = {
+        let mut paare: std::collections::BTreeMap<(usize, usize), Vec<String>> =
+            std::collections::BTreeMap::new();
+        for (b, k) in lage.knoten.iter().enumerate() {
+            let Ebenenelement::Block(info) = &k.element else {
+                continue;
+            };
+            let mut groessen: Vec<usize> = lage
+                .verbindungen
+                .iter()
+                .filter(|v| {
+                    matches!(
+                        v.art,
+                        Verbindungsart::Port | Verbindungsart::Teilgroesse { .. }
+                    )
+                })
+                .filter_map(|v| {
+                    let (x, y) = (v.a.stelle(), v.b.stelle());
+                    let andere = if x == b {
+                        y
+                    } else if y == b {
+                        x
+                    } else {
+                        return None;
+                    };
+                    // Größen der Ebene und Teile (eine Größe in einem Teil).
+                    matches!(
+                        lage.knoten.get(andere).map(|k| &k.element),
+                        Some(Ebenenelement::Groesse(_) | Ebenenelement::Teil { .. })
+                    )
+                    .then_some(andere)
+                })
+                .collect();
+            groessen.sort_unstable();
+            groessen.dedup();
+            for (n, &x) in groessen.iter().enumerate() {
+                for &y in groessen.iter().skip(n + 1) {
+                    paare.entry((x, y)).or_default().push(info.name.to_string());
+                }
+            }
+        }
+        paare
+            .into_iter()
+            .filter_map(|((ia, ib), bloecke)| {
+                let ma = mitte(&lage.knoten.get(ia)?.kasten);
+                let mb = mitte(&lage.knoten.get(ib)?.kasten);
+                let versatz = zeichnen.versatz;
+                let zug = move || {
+                    versatz.with(|v| {
+                        let (da, db) = (v.get(&ia).copied(), v.get(&ib).copied());
+                        let (ax, ay) = da.map_or(ma, |d| (ma.0 + d.0, ma.1 + d.1));
+                        let (bx, by) = db.map_or(mb, |d| (mb.0 + d.0, mb.1 + d.1));
+                        format!("{ax},{ay} {bx},{by}")
+                    })
+                };
+                let weg = unsichtbar.clone();
+                let beide = in_frage.get(ia).copied().unwrap_or(false)
+                    && in_frage.get(ib).copied().unwrap_or(false);
+                Some(view! {
+                    <polyline class="kante direkt" data-direkt="" points=zug
+                        class:in-frage=beide
+                        class:abseits=mit_frage && !beide
+                        class:weg=move || !bloecke_aus.get() || weg(ia) || weg(ib)
+                        class:nah=move || gewaehlt_bei.get().is_some_and(|g| g == ia || g == ib)
+                        class:leuchtet=move || ueber.get().is_some_and(|u| u == ia || u == ib)>
+                        <title>{bloecke.join(", ")}</title>
+                    </polyline>
+                })
+            })
+            .collect_view()
+    };
     // Knotenpunkte gebündelter Stränge; beim Ziehen laufen die Linien gerade, dann fort.
     let ziehen = zeichnen.versatz;
     let abzweige = lage
@@ -2252,6 +2325,7 @@ fn Lagebild(
                 <rect class="grund" x="0" y="0" width="100%" height="100%"/>
                 <g transform=move || { let s = sicht.get(); format!("translate({} {}) scale({})", s.x, s.y, s.massstab) }>
                     {linien}
+                    {direkt}
                     {abzweige}
                     {stummel}
                     {knoten}
