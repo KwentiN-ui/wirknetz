@@ -846,6 +846,41 @@ fn bandsatz(b: &Bandteil, v: &Verzeichnis) -> AnyView {
     }
 }
 
+/// Werte mit Einheit in einer Formel wie überall in der Oberfläche: `0[1/s]` wird `0`,
+/// `20[kN]` wird `20 kN`.
+fn einheiten_schoen(formel: &str) -> String {
+    let mut aus = String::with_capacity(formel.len());
+    let mut rest = formel;
+    while let Some(auf) = rest.find('[') {
+        let (vor, nach) = rest.split_at(auf);
+        let Some(zu) = nach.find(']') else {
+            break;
+        };
+        let einheit = nach.get(1..zu).unwrap_or_default();
+        // Die Zahl unmittelbar davor (Ziffern, Punkt, Exponent).
+        let zahl_anfang = vor
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
+            .last()
+            .map_or(vor.len(), |(i, _)| i);
+        let zahl = vor.get(zahl_anfang..).unwrap_or_default();
+        aus.push_str(vor);
+        match zahl.parse::<f64>() {
+            Ok(w) if w == 0.0 => {}
+            Ok(_) => {
+                aus.push(' ');
+                aus.push_str(&crate::format::einheit_schoen(einheit));
+            }
+            // Keine Zahl davor (etwa ein Index): unverändert.
+            Err(_) => aus.push_str(nach.get(..=zu).unwrap_or_default()),
+        }
+        rest = nach.get(zu + 1..).unwrap_or_default();
+    }
+    aus.push_str(rest);
+    aus
+}
+
 /// Die schematische Linie mit den Bedingungen an Stellen: an jeder Stelle eine neutrale
 /// Marke (gefüllt, wenn ein Wert festliegt; offen, wenn nur Ableitungen), daneben die
 /// Bedingungen als Formeln. Keine Lagerzeichen: Die Laufgröße kann ein Ort, eine Zeit oder
@@ -885,7 +920,7 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> AnyView 
                 .iter()
                 .map(|b| {
                     v.block(b.block.name())
-                        .map(|i| i.formel.clone())
+                        .map(|i| einheiten_schoen(&i.formel))
                         .filter(|f| !f.is_empty())
                         .unwrap_or_else(|| b.block.name().to_string())
                 })
@@ -1230,4 +1265,20 @@ fn zeilen(text: &str, breite: usize) -> Vec<String> {
 /// Eine kleine Anzahl als Zahl für Koordinaten.
 fn anzahl(n: usize) -> f64 {
     f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::einheiten_schoen;
+
+    #[test]
+    fn einheiten_in_formeln() {
+        assert_eq!(einheiten_schoen("omega(0) = 0[1/s]"), "omega(0) = 0");
+        assert_eq!(einheiten_schoen("w(0) = 0"), "w(0) = 0");
+        assert_eq!(
+            einheiten_schoen("V(0) = 20[kN]"),
+            format!("V(0) = 20 {}", crate::format::einheit_schoen("kN"))
+        );
+        assert_eq!(einheiten_schoen("a[i] = 1"), "a[i] = 1");
+    }
 }
