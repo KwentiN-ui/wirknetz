@@ -134,7 +134,8 @@ pub use kennung::{
     PunktName, ReiheName, TeilName, TeilPfad, ZeilenName,
 };
 pub use lauf::{
-    Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
+    GeisterAnfrage, Geisterantwort, Geisterbild, Geisterkurve, Laufbedingung, Laufbewertung,
+    Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,

@@ -1098,7 +1098,9 @@ impl<'g> Uebersetzer<'g> {
             Some((l, a)) => self.laeufe(l, a)?,
             None => Vec::new(),
         };
-        let einfluss_offen = geloest.is_some_and(|(_, a)| a.einfluss_offen());
+        let einfluss_offen = geloest
+            .and_then(|(_, a)| a.einfluss_grund())
+            .map(ToString::to_string);
         let ueberzaehlig = self.ueberzaehlig(voll, geloest.map(|(l, _)| l))?;
         self.merke_ausschnitt(voll);
         let ungenutzte_zusatzbloecke = self.ungenutzte(voll);

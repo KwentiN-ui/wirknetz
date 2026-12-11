@@ -1,4 +1,4 @@
-// Klickfolge "Scheibe 7, Teil A": Verlauf über x (Felder über einer Laufgröße) gegen einen
+// Klickfolge "Scheibe 7" (Teil A und B): Verlauf über x (Felder über einer Laufgröße) gegen einen
 // Server auf einem Ordner mit modelle/balken.wn und pruefung/modelle/hochlauf.wn.
 // Kein Seitenfehler, keine Konsolenfehler.
 //
@@ -8,7 +8,8 @@
 //
 // Balken: zwei Karten (w, M) im Kopf, Klick öffnet die Ansicht mit vier Kurven und der
 // Auslastung der Spannung; Marke f, Lagerzeichen (links Wand, rechts Dreieck), Fadenkreuz
-// mit Werten aller Streifen; Einfluss sagt in einem Satz, dass er noch kommt. Ziehen von h
+// mit Werten aller Streifen; die Waage im Einfluss ist da. Überfahren von h im Einfluss zeigt
+// Geisterkurven ±10 % (w und phi, nicht M), von L auch über das Ende hinaus. Ziehen von h
 // zeigt die Kurven vom Beginn blass, nach dem Loslassen nicht mehr. Hochlauf: Achse t,
 // Marke t_95. Alles in DE und EN.
 const { chromium } = require('playwright');
@@ -45,7 +46,8 @@ async function lauf(sprache) {
   await p.goto(`${basis}/modell/balken?${BALKEN}`, { waitUntil: 'networkidle' });
   await p.locator('[data-lauf-karte]').first().waitFor({ timeout: 20000 });
   pruefe(await p.locator('[data-lauf-karte]').count() === 2, 'zwei Karten (w, M)');
-  pruefe(await p.locator('[data-einfluss-offen]').count() === 1, 'Einfluss: Satz statt leerer Waage');
+  pruefe(await p.locator('[data-einfluss-offen]').count() === 0, 'Einfluss: kein Platzhaltersatz');
+  pruefe(await p.locator('tr[data-eingang]').count() >= 6, 'Einfluss: Waage mit allen Eingängen');
   await bild('1_werkbank');
 
   schritt = 'Ansicht'; console.log(`[${sprache}] ${schritt}`);
@@ -70,6 +72,21 @@ async function lauf(sprache) {
   pruefe(await p.locator('[data-kreuz]').count() === 5, 'Werte aller Streifen am Fadenkreuz');
   await bild('3_fadenkreuz');
 
+  schritt = 'Geister'; console.log(`[${sprache}] ${schritt}`);
+  await p.locator('tr[data-eingang="h"]').hover();
+  await p.locator('[data-geist-legende="h"]').waitFor({ timeout: 10000 });
+  const geister = await p.locator('g.lauf-streifen').evaluateAll(g => g.filter(x => x.querySelector('[data-geist]')).map(x => x.dataset.streifen));
+  pruefe(JSON.stringify(geister.sort()) === JSON.stringify(['phi', 'w']), `Geister h nur auf w und phi ${JSON.stringify(geister)}`);
+  await bild('4_geister_h');
+  await p.mouse.move(5, 5);
+  await p.waitForTimeout(600);
+  pruefe(await p.locator('[data-geist]').count() === 0, 'ohne Zeiger keine Geister');
+  await p.locator('tr[data-eingang="L"]').hover();
+  await p.locator('[data-geist-legende="L"]').waitFor({ timeout: 10000 });
+  pruefe(await p.locator('[data-geist]').count() === 8, 'Geister L auf allen vier Verläufen');
+  await bild('5_geister_L');
+  await p.mouse.move(5, 5);
+
   schritt = 'Ziehen h'; console.log(`[${sprache}] ${schritt}`);
   const name = sprache === 'en' ? 'Adjust h continuously' : 'h stufenlos verstellen';
   const s = await p.locator(`input[aria-label="${name}"]`).boundingBox();
@@ -79,7 +96,7 @@ async function lauf(sprache) {
   for (let i = 1; i <= 8; i++) { await p.mouse.move(x0 - 0.25 * s.width * i / 8, y); await p.waitForTimeout(150); }
   await p.waitForTimeout(1200);
   pruefe(await p.locator('path[data-blass]').count() >= 4, 'beim Ziehen: Kurven vom Beginn blass');
-  await bild('4_ziehen');
+  await bild('6_ziehen');
   await p.mouse.up();
   await ruhig();
   pruefe(await p.locator('path[data-blass]').count() === 0, 'nach dem Loslassen: nichts blass');
@@ -90,7 +107,7 @@ async function lauf(sprache) {
   await ruhig();
   pruefe(await p.locator('[data-lauf-karte]').count() === 0, 'keine Karte ohne gesuchten Verlauf');
   pruefe(await p.locator('g.lauf-streifen').count() === 4, 'Verläufe auch ohne find w');
-  await bild('5_hoehe');
+  await bild('7_hoehe');
 
   schritt = 'Hochlauf'; console.log(`[${sprache}] ${schritt}`);
   await p.goto(`${basis}/modell/hochlauf?${HOCHLAUF}`, { waitUntil: 'networkidle' });
@@ -100,7 +117,7 @@ async function lauf(sprache) {
   await ruhig();
   pruefe(await p.locator('[data-lauf=t]').count() === 1, 'Achse t');
   pruefe(await p.locator('[data-marke=t_95]').count() === 1, 'Marke t_95');
-  await bild('6_hochlauf');
+  await bild('8_hochlauf');
 
   pruefe(fehler.length === 0, `keine Seiten- oder Konsolenfehler ${JSON.stringify(fehler)}`);
   await browser.close();
