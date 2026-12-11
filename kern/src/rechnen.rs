@@ -45,7 +45,8 @@ mod feldloeser;
 mod treppe;
 
 pub use feldloeser::{
-    Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem, Verlaufsableitung,
+    Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem, Nachweisableitung,
+    Verlaufsableitung,
 };
 use treppe::Treppe;
 
@@ -1357,6 +1358,8 @@ pub struct Ort<'f, 'm> {
     feld: Option<std::sync::Arc<feldloeser::Feldrechnung>>,
     /// Gelöste Gitter einer vorigen Lösung als Start ([`Ort::mit_vorlage`]).
     vorlage: Option<std::sync::Arc<HashMap<LaufId, feldloeser::Gitterloesung>>>,
+    /// Ohne Einfluss der Verläufe lösen ([`Ort::ohne_einfluss`]).
+    ohne_einfluss: bool,
 }
 
 impl<'f, 'm> Ort<'f, 'm> {
@@ -1474,6 +1477,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             gitter: HashMap::new(),
             feld: None,
             vorlage: None,
+            ohne_einfluss: false,
         })
     }
 
@@ -1719,6 +1723,16 @@ impl<'f, 'm> Ort<'f, 'm> {
         })
     }
 
+    /// Löst ohne den Einfluss der Verläufe (Exponenten, Waage, Grenzabstände, Ableitungen
+    /// der Verläufe), für Rechnungen, die nur Werte brauchen (Ecken eines Kastens,
+    /// Nachrechnen weiterer Lastfälle). Die Lösung sagt dann
+    /// [`Einflussgrund::NichtVerlangt`]. Ohne Verläufe ändert es nichts.
+    #[must_use]
+    pub fn ohne_einfluss(mut self) -> Self {
+        self.ohne_einfluss = true;
+        self
+    }
+
     /// Startet die Verläufe aus einer vorigen Lösung derselben Frage (live Ziehen): Netz,
     /// Kennstellen und Werte der Gitter. Passt die Vorlage nicht (andere Ordnung der
     /// Stellen) oder scheitert der warme Start, rechnet der Löser kalt wie ohne Vorlage.
@@ -1828,6 +1842,9 @@ impl<'f, 'm> Ort<'f, 'm> {
         }
         self.pruefe_werkzeuge()?;
         let empfindlichkeit = match &rechnung {
+            Some(_) if self.ohne_einfluss => {
+                Empfindlichkeit::offen(frage, Einflussgrund::NichtVerlangt)
+            }
             Some(r) => {
                 let jacobi = self.u_jacobi(&zeilen)?;
                 match self.feld_einfluss(r, &jacobi) {
@@ -2775,6 +2792,27 @@ impl<'f, 'm> Loesung<'f, 'm> {
         let rechnung = self.ort.feld.as_ref()?;
         let einfluss = self.empfindlichkeit.feld.as_ref()?;
         self.ort.verlauf_ableitungen(rechnung, einfluss, feld)
+    }
+
+    /// Ableitungen der Kurve eines Nachweises „für alle Stellen“ (Auslastung oder Abstand
+    /// je Stützstelle, wie die Antwort ihn bewertet) nach jeder bekannten Größe, die auf ihn
+    /// wirkt, für Geisterkurven. `None`, wenn der Block kein solcher Nachweis der Frage ist
+    /// oder der Einfluss fehlt.
+    #[must_use]
+    pub fn nachweis_ableitungen(
+        &self,
+        block: impl Into<Blockkennung>,
+    ) -> Option<Vec<Nachweisableitung>> {
+        let block = block.into();
+        let rechnung = self.ort.feld.as_ref()?;
+        let einfluss = self.empfindlichkeit.feld.as_ref()?;
+        let crate::struktur::Seiten::Ungleichung(links, rechts) = self.ort.frage.seiten(block)?
+        else {
+            return None;
+        };
+        let abstand = crate::antwort::seiten_mit_abstand(self, links, rechts)?;
+        self.ort
+            .nachweis_ableitungen(rechnung, einfluss, block, links, rechts, abstand)
     }
 
     /// Extreme (`max`, `min`) über Verläufen, deren zweiter Buckel fast gleich hoch ist

@@ -1323,6 +1323,29 @@ pub(crate) fn nachweismass(
     miss_seiten(loesung, links, rechts, &|| frage.blockname(block))
 }
 
+/// Ob ein Nachweis `links <= rechts` als Abstand bewertet wird (eine Größe mit Vorzeichen
+/// in den Seiten), sonst als Auslastung. `None`, wenn eine Größe kein Maß am Ort hat.
+pub(crate) fn seiten_mit_abstand(
+    loesung: &Loesung<'_, '_>,
+    links: &Ausdruck,
+    rechts: &Ausdruck,
+) -> Option<bool> {
+    let modell = loesung.ort().frage().modell();
+    let mut ports = BTreeSet::new();
+    links.sammle(&mut ports);
+    rechts.sammle(&mut ports);
+    let mut abstand = false;
+    for p in ports {
+        let mass = match (modell.feldrolle(p), loesung.mass(p)) {
+            (Some(_), _) => Mass::von(modell.groesse(p)),
+            (None, Some(m)) => m,
+            (None, None) => return None,
+        };
+        abstand |= matches!(mass, Mass::Linear { .. });
+    }
+    Some(abstand)
+}
+
 /// Maß von `links <= rechts` am Ort. `name` nennt den Block in Fehlern.
 #[expect(
     clippy::too_many_lines,
@@ -1351,6 +1374,7 @@ fn miss_seiten(
             (None, None) => return nicht_auswertbar(),
         });
     }
+    // Gleiche Regel wie `seiten_mit_abstand`.
     let mit_abstand = masse.iter().any(|m| matches!(m, Mass::Linear { .. }));
     // Über Verläufe: Kennzahlen oder die ungünstigste Stelle.
     if let Some(seiten) = loesung.seiten_im_verlauf(links, rechts, !mit_abstand) {

@@ -783,9 +783,14 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         self.wirkt = Some(wirkt);
     }
 
-    /// Löst die Frage an der Belegung, bei Verläufen warm aus der Lösung am Arbeitspunkt.
+    /// Löst die Frage an der Belegung, bei Verläufen warm aus der Lösung am Arbeitspunkt
+    /// und ohne Einfluss, sobald die Wirkungen bekannt sind.
     fn loese_an(&self, belegung: &Belegung) -> Result<Loesung<'f, 'm>, RechenFehler> {
-        let ort = Ort::neu(self.frage, belegung)?;
+        let mut ort = Ort::neu(self.frage, belegung)?;
+        // Gradienten braucht nur der Arbeitspunkt (Wirkungen, Steigungen).
+        if self.wirkt.is_some() {
+            ort = ort.ohne_einfluss();
+        }
         match &self.vorlage {
             Some(vorlage) => ort.mit_vorlage(vorlage).loese(),
             None => ort.loese(),

@@ -252,7 +252,7 @@ pub fn verlaufsbaender(
             b.setze(g, w);
         }
         let an_ecke = Ort::neu(frage, &b)
-            .map(|o| o.mit_vorlage(&vorlage))
+            .map(|o| o.mit_vorlage(&vorlage).ohne_einfluss())
             .and_then(Ort::loese)
             .map_err(nicht_rechenbar(ecke.clone()))?;
         for band in &mut baender {

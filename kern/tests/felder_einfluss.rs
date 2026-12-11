@@ -549,3 +549,79 @@ fn band_des_verlaufs() {
     let fehler = wirknetz_kern::verlaufsband(&frage, &b, &kasten, id("f"), 21).unwrap_err();
     assert_eq!(fehler, wirknetz_kern::Verlaufsbandfehler::KeinVerlauf);
 }
+
+/// Ableitung der Kurve eines Nachweises für alle Stellen: Spannung `|M|/W <= sig_zul`,
+/// Auslastung `u = |M|·6/(b h² sig_zul)`. Je relativer Änderung: nach `h` `−2u`, nach `b`
+/// `−u`, nach `sig_zul` `−u`, dazu gegen Differenzen nach `h` und `b`. Nach `L`: vor der
+/// Stelle `a` bleiben die Stützstellen stehen, dort gilt mit `M = R(L−x) − q(L−x)²/2`,
+/// `R = 3qL/8` die geschlossene Ableitung.
+#[test]
+fn ableitung_der_nachweiskurve() {
+    let m = modell(BALKEN);
+    let mut bekannt: Vec<(&str, f64)> = STRECKENLAST.to_vec();
+    bekannt.push(("sig_zul", 160e6));
+    let los = loese_mit(m, &bekannt, &["f"], &["Nachweis Spannung"]);
+    let block = m.block_id("Nachweis Spannung").unwrap();
+    let alle = los.nachweis_ableitungen(block).unwrap();
+    let id = |n: &str| m.groesse_id(n).unwrap();
+    let je = |n: &str| alle.iter().find(|a| a.bekannt() == id(n)).unwrap();
+    assert!(!je("h").abstand() && je("h").je_relativ());
+    for (name, faktor) in [("h", -2.0), ("b", -1.0), ("sig_zul", -1.0)] {
+        let a = je(name);
+        for ((u, dx), du) in a.werte().iter().zip(a.dx()).zip(a.dwerte()) {
+            assert!(
+                dx.abs() < 1e-15 && (du - faktor * u).abs() < 1e-8,
+                "{name}: {du} {u}"
+            );
+        }
+    }
+    // Statisch unbestimmt, aber mit gleichem E überall: M hängt nicht von E ab.
+    if let Some(e) = alle.iter().find(|a| a.bekannt() == id("E")) {
+        assert!(
+            e.dwerte().iter().all(|d| d.abs() < 1e-9),
+            "{:?}",
+            e.dwerte()
+        );
+    }
+    let kurve = |name: &str, faktor: f64| {
+        let mut b = bekannt.clone();
+        b.iter_mut().find(|(n, _)| *n == name).unwrap().1 *= faktor;
+        let l = loese_mit(m, &b, &["f"], &["Nachweis Spannung"]);
+        l.nachweis_ableitungen(block)
+            .unwrap()
+            .swap_remove(0)
+            .werte()
+            .to_vec()
+    };
+    let d: f64 = 1e-6;
+    let teiler = (1.0 + d).ln() - (1.0 - d).ln();
+    for name in ["h", "b"] {
+        let a = je(name);
+        let (plus, minus) = (kurve(name, 1.0 + d), kurve(name, 1.0 - d));
+        assert_eq!(plus.len(), a.werte().len(), "{name}");
+        for ((p, q), du) in plus.iter().zip(&minus).zip(a.dwerte()) {
+            assert!(
+                ((p - q) / teiler - du).abs() < 1e-7,
+                "{name}: {} {du}",
+                (p - q) / teiler
+            );
+        }
+    }
+    let (q, l, nenner) = (10e3, 2.0, 0.05 * 0.1 * 0.1 / 6.0 * 160e6);
+    let a = je("L");
+    let mut geprueft = 0;
+    for (((x, u), dx), du) in a.x().iter().zip(a.werte()).zip(a.dx()).zip(a.dwerte()) {
+        let r = 3.0 * q * l / 8.0;
+        let moment = r * (l - x) - q * (l - x) * (l - x) / 2.0;
+        assert!((u - moment.abs() / nenner).abs() < 1e-9, "u {u} bei {x}");
+        if *x >= 1.0 || moment.abs() / nenner < 1e-6 {
+            continue;
+        }
+        assert!(dx.abs() < 1e-15);
+        let nach_l = 3.0 * q * (l - x) / 8.0 + r - q * (l - x);
+        let soll = moment.signum() * l * nach_l / nenner;
+        assert!((du - soll).abs() < 1e-8, "L: du {du}, soll {soll} bei {x}");
+        geprueft += 1;
+    }
+    assert!(geprueft > 50, "{geprueft}");
+}
