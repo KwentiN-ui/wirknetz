@@ -197,3 +197,82 @@ fn first_mit_vergleich_in_einem_block() {
     let frage = pruefe(&m, &BEKANNT, &["xs"]).unwrap();
     assert_eq!(frage.laeufe().len(), 1);
 }
+
+/// Entwürfe für Laufgröße und Verlauf (Oberfläche legt sie im Bild an): Der Text liest
+/// sich, und die Rolle mit den Grenzen kommt als Laufangabe zurück.
+#[test]
+fn laufgroesse_und_verlauf_als_entwurf() {
+    use wirknetz_kern::Groesse;
+    use wirknetz_kern::entwurf::{Entwurf, Laufangabe};
+    use wirknetz_kern::quelltext::Elementart;
+
+    let mut q = Quelltext::lies("quantity T [s] \"Dauer\"\n");
+    let lauf = Entwurf::Lauf {
+        groesse: Groesse::neu("t", "s").mit_beschreibung("Zeit"),
+        angabe: Laufangabe::Laufgroesse {
+            von: "0".into(),
+            bis: "T".into(),
+        },
+    };
+    assert_eq!(lauf.text(), "domain t [s] 0..T \"Zeit\"");
+    q.fuege_entwurf_ein(None, &lauf, None).unwrap();
+    for name in ["x", "v"] {
+        let feld = Entwurf::Lauf {
+            groesse: Groesse::neu(name, "m"),
+            angabe: Laufangabe::Feld { lauf: "t".into() },
+        };
+        q.fuege_entwurf_ein(None, &feld, None).unwrap();
+    }
+    assert!(
+        q.schreibe().contains("quantity x(t)  [m]"),
+        "{}",
+        q.schreibe()
+    );
+    assert!(q.finde(Elementart::Groesse, "x", None).is_some());
+    let m = modell(&q.schreibe());
+    assert_eq!(
+        m.laufangabe(m.groesse_id("t").unwrap()),
+        Some(Laufangabe::Laufgroesse {
+            von: "0".into(),
+            bis: "T".into()
+        })
+    );
+    assert_eq!(
+        m.laufangabe(m.groesse_id("v").unwrap()),
+        Some(Laufangabe::Feld { lauf: "t".into() })
+    );
+    assert_eq!(m.laufangabe(m.groesse_id("T").unwrap()), None);
+    // Grenzen mit Einheit bleiben, wie der Nutzer sie schreibt.
+    let m = modell("domain x [mm] 0..2[m]\n");
+    assert_eq!(
+        m.laufangabe(m.groesse_id("x").unwrap()),
+        Some(Laufangabe::Laufgroesse {
+            von: "0".into(),
+            bis: "2[m]".into()
+        })
+    );
+}
+
+/// Ein Punkt gibt nur Zahlen: Ein Verlauf oder eine Laufgröße hat dort keinen Wert.
+#[test]
+fn punkt_mit_verlauf_ist_fehler() {
+    let text = "quantity T [s]\ndomain t [s] 0..T\nquantity x(t) [m]\nblock B: der(x) = 1[m/s]\nblock S: x(0) = 0[m]\npoint P: x = 1[m], T = 2[s]\n";
+    let gelesen = Quelltext::lies(text).modell();
+    assert!(!gelesen.fehler.is_empty(), "Punktwert für einen Verlauf");
+}
+
+/// Drei Verläufe, zwei Gleichungen über t: Die Meldung nennt alle drei als Kandidaten und
+/// sagt, dass Startwerte keine Gleichung für alle Stellen ersetzen.
+#[test]
+fn fehlende_gleichung_nennt_alle_kandidaten() {
+    let text = "quantity a(t) [m/s^2]\nquantity v(t) [m/s]\nquantity t_max [s]\nquantity x(t) [m]\ndomain t [s] 0..t_max\nquantity a0 [m/s^2]\nquantity v0 [m/s]\nquantity x0 [m]\nblock G: v = der(x)\nblock B: a = der(v)\nblock SA: a(0) = a0\nblock SV: v(0) = v0\nblock SX: x(0) = x0\n";
+    let m = modell(text);
+    let fehler = format!(
+        "{:?}",
+        pruefe(&m, &["a0", "v0", "x0", "t_max"], &["x"]).err()
+    );
+    for name in ["\"a\"", "\"v\"", "\"x\""] {
+        assert!(fehler.contains(name), "{fehler}");
+    }
+    assert!(fehler.contains("fehlen: 1"), "{fehler}");
+}

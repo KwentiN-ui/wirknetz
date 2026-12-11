@@ -737,6 +737,10 @@ button.chip { cursor: pointer; }
 .ebene-svg .knoten.teil .platz .platz-name { font-size: 10px; fill: var(--text, #222); }
 .ebene-svg .knoten.teil .platz.gestrichelt .platz-name { fill: var(--leise); font-style: italic; }
 .ebene-svg .knoten.groesse .anschluss-marke { fill: var(--akzent); stroke: #fff; stroke-width: 1; }
+.ebene-svg .knoten.groesse .rollenbild { fill: none; stroke: var(--text, #333); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ebene-svg .knoten.groesse rect.laufgroesse { stroke-width: 1.6; }
+.rollen-hinweis { font-size: 0.85em; margin: 0.2em 0; }
+.startwert .rest { margin: 0.2em 0 0.4em; }
 .eigenschaften tr.gestrichelt td, .kaertchen-liste li.gestrichelt { color: var(--leise); font-style: italic; }
 .anschluss-schalter { flex-direction: row !important; align-items: center; gap: 0.4rem; }
 .teil-wahl-form { width: 280px; }

@@ -33,8 +33,10 @@ pub enum Verlaufsfehler {
     FelderOhneGleichung {
         /// Die Laufgröße.
         lauf: String,
-        /// Die Verläufe.
+        /// Die Verläufe, von denen `fehlen` keine Gleichung haben.
         felder: Vec<String>,
+        /// Wie viele Gleichungen fehlen.
+        fehlen: usize,
     },
     /// Mehr Gleichungen für alle Stellen als Verläufe.
     ZuVieleGleichungen {
@@ -90,6 +92,47 @@ fn aufzaehlung(namen: &[String]) -> String {
     }
 }
 
+/// Verläufe ohne Gleichung für alle Stellen: alle Kandidaten und wie viele fehlen, dazu
+/// dass ein Start- oder Randwert keine solche Gleichung ist.
+fn schreibe_ohne_gleichung(
+    f: &mut fmt::Formatter<'_>,
+    lauf: &str,
+    felder: &[String],
+    fehlen: usize,
+) -> fmt::Result {
+    if felder.len() <= fehlen {
+        schreibe!(
+            f,
+            "über {lauf} fehlt eine Gleichung für alle Stellen für {}",
+            "over {lauf} an equation for all positions is missing for {}",
+            aufzaehlung(felder)
+        )?;
+    } else {
+        schreibe!(
+            f,
+            "über {lauf} {} für alle Stellen: {} Verläufe ({}), aber nur {} Gleichungen über {lauf}",
+            "over {lauf} {} for all positions: {} fields ({}), but only {} equations over {lauf}",
+            if fehlen == 1 {
+                t!("fehlt eine Gleichung", "an equation is missing").to_owned()
+            } else {
+                t!(
+                    format!("fehlen {fehlen} Gleichungen"),
+                    format!("{fehlen} equations are missing")
+                )
+            },
+            felder.len(),
+            aufzaehlung(felder),
+            felder.len() - fehlen
+        )?;
+    }
+    schreibe!(
+        f,
+        ". Ein Start- oder Randwert wie {}(0) = … gilt nur an einer Stelle und ersetzt keine Gleichung für alle Stellen",
+        ". A start or boundary value such as {}(0) = … holds at one point only and does not replace an equation for all positions",
+        felder.first().map_or("x", String::as_str)
+    )
+}
+
 impl fmt::Display for Verlaufsfehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -103,12 +146,11 @@ impl fmt::Display for Verlaufsfehler {
                 "\"{name}\" ist eine Laufgröße; gesucht werden Verläufe über ihr",
                 "\"{name}\" is a domain; look for the fields over it"
             ),
-            Self::FelderOhneGleichung { lauf, felder } => schreibe!(
-                f,
-                "über {lauf} fehlt eine Gleichung für alle Stellen für {}",
-                "over {lauf} an equation for all positions is missing for {}",
-                aufzaehlung(felder)
-            ),
+            Self::FelderOhneGleichung {
+                lauf,
+                felder,
+                fehlen,
+            } => schreibe_ohne_gleichung(f, lauf, felder, *fehlen),
             Self::ZuVieleGleichungen { lauf, bloecke } => schreibe!(
                 f,
                 "über {lauf} gibt es mehr Gleichungen für alle Stellen als Verläufe: {} zu viel",
@@ -303,10 +345,13 @@ pub(super) fn pruefe_systeme(
             continue;
         };
         return Err(Box::new(match fehler {
-            Systemfehler::FelderOhneGleichung { felder } => Verlaufsfehler::FelderOhneGleichung {
-                lauf,
-                felder: namen(felder),
-            },
+            Systemfehler::FelderOhneGleichung { felder, fehlen } => {
+                Verlaufsfehler::FelderOhneGleichung {
+                    lauf,
+                    felder: namen(felder),
+                    fehlen: *fehlen,
+                }
+            }
             Systemfehler::ZuVieleGleichungen { bloecke } => Verlaufsfehler::ZuVieleGleichungen {
                 lauf,
                 bloecke: bloecke

@@ -115,6 +115,57 @@ impl Bildstand {
         })
     }
 
+    /// Die Laufgrößen (Domains) dieser Ebene, in der Reihenfolge des Bilds: Über sie
+    /// können Verläufe laufen.
+    pub(crate) fn laufgroessen(self) -> Vec<String> {
+        self.bild.with_untracked(|b| {
+            let Some(Ebeneninhalt::Lage(l)) = b.as_ref().map(|b| &b.inhalt) else {
+                return Vec::new();
+            };
+            l.knoten
+                .iter()
+                .filter_map(|k| match &k.element {
+                    Ebenenelement::Groesse(g)
+                        if matches!(g.lauf, protokoll::Laufrolle::Laufgroesse { .. }) =>
+                    {
+                        Some(g.name.to_string())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    /// Die untere Grenze der Laufgröße `lauf` als Text (`0`), wenn sie im Bild steht.
+    pub(crate) fn untere_grenze(self, lauf: &str) -> Option<String> {
+        self.bild.with_untracked(|b| {
+            let Some(Ebeneninhalt::Lage(l)) = b.as_ref().map(|b| &b.inhalt) else {
+                return None;
+            };
+            l.knoten.iter().find_map(|k| match &k.element {
+                Ebenenelement::Groesse(g) if g.name.als_str() == lauf => match &g.lauf {
+                    protokoll::Laufrolle::Laufgroesse { von, .. } => Some(von.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+        })
+    }
+
+    /// Ob im Bild ein Element dieses Namens steht (Größe oder Block).
+    pub(crate) fn hat_namen(self, name: &str) -> bool {
+        self.bild.with_untracked(|b| {
+            let Some(Ebeneninhalt::Lage(l)) = b.as_ref().map(|b| &b.inhalt) else {
+                return false;
+            };
+            l.knoten.iter().any(|k| match &k.element {
+                Ebenenelement::Groesse(g) => g.name.als_str() == name,
+                Ebenenelement::Block(bl) => bl.name.name().als_str() == name,
+                _ => false,
+            })
+        })
+    }
+
     /// Das Element, dessen Zeilen `zeile` enthalten (das engste).
     pub(crate) fn element_auf_zeile(self, zeile: usize) -> Option<Wahl> {
         self.bild.with_untracked(|b| {
@@ -201,6 +252,17 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                 g.beschreibung.clone()
             };
             let mut angaben = Vec::new();
+            match &g.lauf {
+                protokoll::Laufrolle::Keine => {}
+                protokoll::Laufrolle::Laufgroesse { von, bis } => angaben.push(t!(
+                    format!("Laufgröße von {von} bis {bis}"),
+                    format!("Domain from {von} to {bis}")
+                )),
+                protokoll::Laufrolle::Verlauf { lauf } => angaben.push(t!(
+                    format!("Verlauf über {lauf}"),
+                    format!("Field over {lauf}")
+                )),
+            }
             if !g.einheit.is_empty() && g.einheit != "1" {
                 angaben.push(t!(
                     format!("Einheit {}", crate::format::einheit_schoen(&g.einheit)),
@@ -228,7 +290,7 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
                 ));
             }
             view! {
-                <p class="kaertchen-titel"><strong>{titel}</strong> " " <code>{g.name.to_string()}</code></p>
+                <p class="kaertchen-titel"><strong>{titel}</strong> " " <code>{g.lauf.zeichen(g.name.als_str())}</code></p>
                 <p class="kaertchen-angaben">{angaben.join(" · ")}</p>
             }
             .into_any()
@@ -545,7 +607,16 @@ pub(crate) fn Ebenenansicht(
     let abfrage = use_query_map();
     let werkstand = use_context::<Werkstand>();
     let bildstand = use_context::<Bildstand>();
+    // Die Frage der Adresse; mit `fragebild=aus` zeigt das Bild nur den Aufbau (ohne
+    // Rollen und Werte der Frage).
+    let fragebild_aus = Memo::new(move |_| abfrage.with(|q| q.get_str("fragebild") == Some("aus")));
+    let hat_frage = Memo::new(move |_| {
+        abfrage.with(|q| api::frage_aus(&datei.get().modell(), q).sucht_etwas())
+    });
     let frage = Memo::new(move |_| {
+        if fragebild_aus.get() {
+            return None;
+        }
         let f: Frage = abfrage.with(|q| api::frage_aus(&datei.get().modell(), q));
         f.sucht_etwas().then_some(f)
     });
@@ -730,6 +801,12 @@ pub(crate) fn Ebenenansicht(
             <div class="ebene-schalter">
                 {schalter("bloecke", bloecke_aus, t!(" Blöcke", " Blocks"))}
                 {schalter("innen", innen_aus, t!(" innere Größen", " inner quantities"))}
+                {
+                    let schalter = schalter.clone();
+                    move || hat_frage.get().then(|| {
+                        view! { <span title=t!("Rollen und Werte der Frage im Bild zeigen; aus: nur der Aufbau", "Show the question's roles and values in the picture; off: only the structure")>{schalter("fragebild", fragebild_aus, t!(" Frage", " Question"))}</span> }
+                    })
+                }
             </div>
         </div>
     }
@@ -1962,7 +2039,8 @@ fn Lagebild(
         };
         view! {
             <div class="ebene-werkzeug" on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
-                <button type="button" data-werkzeug="groesse" title=t!("Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)", "New quantity (key N, or double-click on a free spot)") on:click=move |_| zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht())))>{t!("+ Größe", "+ Quantity")}</button>
+                <button type="button" data-werkzeug="groesse" title=t!("Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)", "New quantity (key N, or double-click on a free spot)") on:click=move |_| { zeichnen.neu_lauf.set(false); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Größe", "+ Quantity")}</button>
+                <button type="button" data-werkzeug="laufgroesse" title=t!("Neue Laufgröße (Domain): Zeit t, Ort x … mit Grenzen von..bis. Größen können dann als Verlauf über ihr angelegt werden.", "New domain: time t, position x … with bounds from..to. Quantities can then be created as a field over it.") on:click=move |_| { zeichnen.neu_lauf.set(true); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Laufgröße", "+ Domain")}</button>
                 <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
                 <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 {move || (!b.im_baustein_gebunden()).then(|| view! {
@@ -2203,12 +2281,13 @@ fn Lagebild(
                 let links = (s.x + p.0 * s.massstab).clamp(0.0, (w - 260.0).max(0.0));
                 let oben = (s.y + p.1 * s.massstab).clamp(0.0, (h - 220.0).max(0.0));
                 let b = bearbeiten?;
+                let als_lauf = zeichnen.neu_lauf.get();
                 Some(view! {
-                    <crate::zeichnen::NeueGroesse links oben
+                    <crate::zeichnen::NeueGroesse links oben als_lauf
                         anlegen=Callback::new(move |angaben| {
                             b.fuehre(zeichnen.mit_festhalten(Befehl::GroesseAnlegen { angaben, ort: Some(zeichnen.ort(p)) }), t!("Größe angelegt", "Quantity created"));
                         })
-                        schliessen=Callback::new(move |()| zeichnen.neu_an.set(None))
+                        schliessen=Callback::new(move |()| { zeichnen.neu_an.set(None); zeichnen.neu_lauf.set(false); })
                     />
                 })
             })}
@@ -2290,6 +2369,12 @@ fn Lagebild(
                 let Ebenenelement::Groesse(g) = element else {
                     return None;
                 };
+                // Eine Laufgröße ist kein Wert der Frage; ein Verlauf ist nie als Ganzes
+                // bekannt (seinen Startwert legt die Karte fest).
+                if matches!(g.lauf, protokoll::Laufrolle::Laufgroesse { .. }) {
+                    return None;
+                }
+                let zahl = g.lauf == protokoll::Laufrolle::Keine;
                 let ort = schnell_abfrage.with_untracked(|q| q.get_str("ort").map(str::to_owned));
                 let mut info = g.clone();
                 info.herkunft = herkunft_am(ort.as_deref(), g.name.als_str());
@@ -2313,8 +2398,10 @@ fn Lagebild(
                         on:mouseleave=move |_| s.0.set(None)>
                         <button type="button" class="rolle-gesucht" data-schnell="gesucht" title=t!("als gesuchte Größe in die Frage", "into the question as a sought quantity")
                             on:click=move |_| { s.0.set(None); if let Some(g) = gesucht { g.0.set(Some(info.clone())); } }>{t!("? gesucht", "? sought")}</button>
-                        <button type="button" class="rolle-bekannt" data-schnell="bekannt" title=t!("als bekannt in die Frage, mit dem Wert aus dem Punkt", "into the question as known, with the value from the point")
-                            on:click=move |_| { s.0.set(None); if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); } }>{t!("= bekannt", "= known")}</button>
+                        {zahl.then(|| view! {
+                            <button type="button" class="rolle-bekannt" data-schnell="bekannt" title=t!("als bekannt in die Frage, mit dem Wert aus dem Punkt", "into the question as known, with the value from the point")
+                                on:click=move |_| { s.0.set(None); if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); } }>{t!("= bekannt", "= known")}</button>
+                        })}
                     </div>
                 })
             }}
@@ -2430,6 +2517,8 @@ struct Zeichnen {
     gummi: RwSignal<Option<Strecke>>,
     rahmen: RwSignal<Option<Kasten>>,
     neu_an: RwSignal<Option<(f64, f64)>>,
+    /// Die neue Größe an `neu_an` beginnt als Laufgröße (Knopf „+ Laufgröße“).
+    neu_lauf: RwSignal<bool>,
     /// Ort, an dem ein neues Teil entsteht (die Wahl des Bausteins ist offen).
     teil_an: RwSignal<Option<(f64, f64)>>,
     gerade_gezogen: StoredValue<bool>,
@@ -2478,6 +2567,7 @@ impl Zeichnen {
             gummi: RwSignal::new(None),
             rahmen: RwSignal::new(None),
             neu_an: RwSignal::new(None),
+            neu_lauf: RwSignal::new(false),
             teil_an: RwSignal::new(None),
             gerade_gezogen: StoredValue::new(false),
             gummi_ende: StoredValue::new(None),
@@ -3358,14 +3448,23 @@ fn Knotenbild(
         // Beschreibung vor Formelzeichen: die Beschreibung groß, das Zeichen klein darunter.
         Ebenenelement::Groesse(g) => {
             let platz = zeichen_in(k.breite - 8.0);
+            // Verlauf `x(t)` und Laufgröße `t ∈ 0 … T`: das Zeichen mit seiner Rolle, davor
+            // ein kleines Bild (Welle für den Verlauf, Pfeil für die Laufgröße).
+            let zeichen = g.lauf.zeichen(g.name.als_str());
             let zeilen = if g.beschreibung.is_empty() {
-                view! { <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(g.name.als_str(), platz)}</text> }.into_any()
+                view! { <text x=cx y=cy + 4.0 text-anchor="middle">{kurz_auf(&zeichen, platz)}</text> }.into_any()
             } else {
                 view! {
                     <text x=cx y=cy - 1.0 text-anchor="middle">{kurz_auf(&g.beschreibung, platz)}</text>
-                    <text class="zeichen" x=cx y=cy + 11.0 text-anchor="middle">{kurz_auf(g.name.als_str(), platz)}</text>
+                    <text class="zeichen" x=cx y=cy + 11.0 text-anchor="middle">{kurz_auf(&zeichen, platz)}</text>
                 }
                 .into_any()
+            };
+            let rollenbild = rollenbild(&g.lauf, k.x + 12.0, cy);
+            let rollenklasse = match g.lauf {
+                protokoll::Laufrolle::Keine => "",
+                protokoll::Laufrolle::Laufgroesse { .. } => "laufgroesse",
+                protokoll::Laufrolle::Verlauf { .. } => "verlauf",
             };
             let marke = g.anschluss.then(|| view! {
                 <rect class="anschluss-marke" data-anschluss-marke="" x=k.x y=cy - 5.0 width="9" height="10">
@@ -3373,7 +3472,8 @@ fn Knotenbild(
                 </rect>
             });
             view! {
-                <rect x=k.x + 4.0 y=k.y + 2.0 width=k.breite - 8.0 height=k.hoehe - 4.0 rx="10"/>
+                <rect class=rollenklasse x=k.x + 4.0 y=k.y + 2.0 width=k.breite - 8.0 height=k.hoehe - 4.0 rx=if rollenklasse == "laufgroesse" { "3" } else { "10" }/>
+                {rollenbild}
                 {zeilen}
                 {marke}
             }
@@ -4142,9 +4242,22 @@ fn FrageKarte(
                 Some(protokoll::Rolle::Frei) => t!("in der Frage: frei", "in the question: free"),
                 None => t!("nicht in der Frage", "not in the question"),
             };
+            // Verlauf und Laufgröße sind in der Frage nie als Ganzes bekannt: Der Verlauf
+            // bekommt seinen Startwert, die Laufgröße ist nur der Rahmen.
+            let zahl = info.lauf == protokoll::Laufrolle::Keine;
+            let ist_lauf = matches!(info.lauf, protokoll::Laufrolle::Laufgroesse { .. });
+            let startwert = matches!(info.lauf, protokoll::Laufrolle::Verlauf { .. })
+                .then(|| view! { <crate::zeichnen::StartwertAnlegen info=info.clone()/> });
+            let lauf_satz = ist_lauf.then(|| view! {
+                <p class="rest">{t!("Eine Laufgröße ist der Rahmen der Verläufe, kein Wert der Frage. Ihre Grenzen stehen in den Eigenschaften.", "A domain is the frame of the fields, not a value of the question. Its bounds are in the properties.")}</p>
+            });
+            let mit_bereich = mit_bereich && zahl;
+            let stetig_waehlbar = stetig_waehlbar && zahl;
             view! {
                 <p class="karte-rolle" data-karte-rolle="">{rollentext}</p>
-                <div class="karte-wert">
+                {startwert}
+                {lauf_satz}
+                <div class="karte-wert" style:display=if zahl { "" } else { "none" }>
                     <label>
                         {t!("Wert ", "Value ")}
                         <input
@@ -4165,12 +4278,16 @@ fn FrageKarte(
                 </div>
                 {move || einheit_falsch.get().map(|satz| view! { <p class="fehler-satz" data-karte-einheit="">{satz}</p> })}
                 <div class="karte-knoepfe">
-                    <button type="button" data-karte="gesucht" class:aktiv=ist_gesucht on:click=move |_| {
-                        if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }
-                    }>{t!("gesucht", "sought")}</button>
-                    <button type="button" data-karte="bekannt" class:aktiv=ist_bekannt title=t!("als bekannt, mit dem Wert aus dem Punkt", "as known, with the value from the point") on:click=move |_| {
-                        if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
-                    }>{t!("bekannt", "known")}</button>
+                    {(!ist_lauf).then(|| view! {
+                        <button type="button" data-karte="gesucht" class:aktiv=ist_gesucht on:click=move |_| {
+                            if let Some(g) = gesucht { g.0.set(Some(i_g.clone())); }
+                        }>{t!("gesucht", "sought")}</button>
+                    })}
+                    {zahl.then(|| view! {
+                        <button type="button" data-karte="bekannt" class:aktiv=ist_bekannt title=t!("als bekannt, mit dem Wert aus dem Punkt", "as known, with the value from the point") on:click=move |_| {
+                            if let Some(b) = bekannt { b.0.set(Some(vec![i_b.clone()])); }
+                        }>{t!("bekannt", "known")}</button>
+                    })}
                     {mit_bereich.then(|| view! {
                         <button type="button" data-karte="bereich" class:aktiv=move || ist_bereich.get()
                             title=t!("bekannt über einer Spanne von … bis …: die Antwort nennt kleinsten und größten Wert und je Nachweis die schlechteste Stelle", "known over a span from … to …: the answer gives the smallest and largest value and the worst point per check")
@@ -4250,4 +4367,35 @@ fn FrageKarte(
             {knoepfe}
         </div>
     }
+}
+
+/// Das kleine Bild vor dem Zeichen einer Größe mit Rolle, Mitte bei (`x`, `y`): eine Welle
+/// für einen Verlauf, ein Pfeil (die Achse) für eine Laufgröße; nichts für eine Zahl.
+fn rollenbild(rolle: &protokoll::Laufrolle, x: f64, y: f64) -> Option<impl IntoView + use<>> {
+    let (d, titel) = match rolle {
+        protokoll::Laufrolle::Keine => return None,
+        protokoll::Laufrolle::Verlauf { lauf } => (
+            format!("M{:.1},{:.1} q2,-7 4,0 t4,0", x - 4.0, y),
+            t!(
+                format!("Verlauf über {lauf}: ein Wert an jeder Stelle"),
+                format!("Field over {lauf}: a value at every point")
+            ),
+        ),
+        protokoll::Laufrolle::Laufgroesse { von, bis } => (
+            format!(
+                "M{:.1},{:.1} h8 m-3,-3 l3,3 l-3,3 M{:.1},{:.1} v6",
+                x - 4.0,
+                y,
+                x - 4.0,
+                y - 3.0
+            ),
+            t!(
+                format!("Laufgröße (Domain) von {von} bis {bis}: Verläufe laufen über sie"),
+                format!("Domain from {von} to {bis}: fields run over it")
+            ),
+        ),
+    };
+    Some(view! {
+        <path class="rollenbild" data-rollenbild="" d=d><title>{titel}</title></path>
+    })
 }

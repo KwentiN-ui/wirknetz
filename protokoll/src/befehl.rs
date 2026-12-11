@@ -41,6 +41,10 @@ pub struct Groessenangaben {
     /// Anschluss (nur im Baustein).
     #[serde(default)]
     pub anschluss: bool,
+    /// Laufgröße mit Grenzen, Verlauf über einer Laufgröße oder (Vorgabe) eine Zahl.
+    /// Eine Laufgröße schreibt keine Art und keinen Bereich.
+    #[serde(default)]
+    pub lauf: crate::Laufrolle,
 }
 
 /// Die nächste Stufe eines Blocks auf der Leiter der Wissensformen, oder eine Formel.
@@ -93,6 +97,16 @@ pub enum Befehl {
         links: String,
         /// Rechte Seite.
         rechts: String,
+        /// Ort der Mitte.
+        ort: Option<(i32, i32)>,
+    },
+    /// Einen Block mit einer Formel anlegen, etwa die Anfangsbedingung `v(0) = v0` eines
+    /// Verlaufs. Ist der Name vergeben, nimmt der Dienst den nächsten freien.
+    FormelAnlegen {
+        /// Wunschname.
+        name: String,
+        /// Die Formel, wie im Text.
+        formel: String,
         /// Ort der Mitte.
         ort: Option<(i32, i32)>,
     },

@@ -595,27 +595,64 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             .map(|x| format!("{}..{}", x.unten, x.oben))
             .unwrap_or_default(),
     );
+    // Rolle für Verläufe: Zahl, Laufgröße mit Grenzen oder Verlauf über einer Laufgröße.
+    let rolle = RwSignal::new(crate::zeichnen::rolle_wert(&g.lauf));
+    let (von0, bis0) = match &g.lauf {
+        protokoll::Laufrolle::Laufgroesse { von, bis } => (von.clone(), bis.clone()),
+        _ => ("0".to_owned(), String::new()),
+    };
+    let von = RwSignal::new(von0);
+    let bis = RwSignal::new(bis0);
+    let laeufe = use_context::<Bildstand>()
+        .map(Bildstand::laufgroessen)
+        .unwrap_or_default();
+    let ist_lauf = move || {
+        rolle
+            .try_with(|r| r == crate::zeichnen::LAUF_WERT)
+            .unwrap_or(false)
+    };
+    let ist_zahl = move || rolle.try_with(String::is_empty).unwrap_or(true);
     let aendern = {
         let name = name.clone();
         move || {
-            let (Some(einheit), Some(art), Some(bereich), Some(beschreibung)) = (
+            let (
+                Some(einheit),
+                Some(art),
+                Some(bereich),
+                Some(beschreibung),
+                Some(r),
+                Some(v),
+                Some(bi),
+            ) = (
                 einheit.try_get_untracked(),
                 art.try_get_untracked(),
                 bereich.try_get_untracked(),
                 beschreibung.try_get_untracked(),
-            ) else {
+                rolle.try_get_untracked(),
+                von.try_get_untracked(),
+                bis.try_get_untracked(),
+            )
+            else {
                 return;
             };
+            let lauf = crate::zeichnen::rolle_aus(&r, &v, &bi);
+            // Eine Laufgröße ohne beide Grenzen wartet, bis sie eingetragen sind.
+            if matches!(&lauf, protokoll::Laufrolle::Laufgroesse { von, bis } if von.is_empty() || bis.is_empty())
+            {
+                return;
+            }
+            let zahl = lauf == protokoll::Laufrolle::Keine;
             b.fuehre(
                 Befehl::GroesseAendern {
                     name: name.clone(),
                     angaben: Groessenangaben {
                         name: name.clone(),
                         einheit,
-                        art,
-                        bereich,
+                        art: if zahl { art } else { protokoll::Art::Folgt },
+                        bereich: if zahl { bereich } else { String::new() },
                         beschreibung,
                         anschluss,
+                        lauf,
                     },
                 },
                 t!("Größe geändert", "Quantity changed"),
@@ -623,6 +660,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
         }
     };
     let aendern_art = aendern.clone();
+    let aendern_rolle = aendern.clone();
     let feld = move |titel: &'static str,
                      schluessel: &'static str,
                      s: RwSignal<String>,
@@ -680,12 +718,30 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             {feld(t!("Beschreibung", "Description"), "beschreibung", beschreibung, t!("wofür die Größe steht", "what the quantity stands for"))}
             {feld(t!("Einheit", "Unit"), "einheit", einheit, "1")}
             <label class="eigenschaft-feld">
+                <span>{t!("Ist", "Is")}</span>
+                <select data-feld="rolle" on:change=move |ev| { rolle.try_set(event_target_value(&ev)); aendern_rolle(); }>
+                    {crate::zeichnen::rollen_optionen(&laeufe, &name, &rolle.get_untracked())}
+                </select>
+            </label>
+            {
+                let von_feld = feld(t!("von", "from"), "von", von, "0");
+                let bis_feld = feld(t!("bis", "to"), "bis", bis, t!("T oder 10", "T or 10"));
+                view! { <div class="lauf-grenzen" style:display=move || if ist_lauf() { "" } else { "none" }>{von_feld}{bis_feld}</div> }
+            }
+            {
+                let name = name.clone();
+                move || crate::zeichnen::rollen_hinweis(&rolle.try_get().unwrap_or_default(), &name).map(|h| view! { <p class="rest rollen-hinweis">{h}</p> })
+            }
+            <label class="eigenschaft-feld" style:display=move || if ist_zahl() { "" } else { "none" }>
                 <span>{t!("Art", "Kind")}</span>
                 <select data-feld="art" on:change=move |ev| { art.try_set(art_aus(&event_target_value(&ev))); aendern_art(); }>
                     {arten().into_iter().map(|(a, t)| view! { <option value=art_wert(a) selected=a == g.art>{t}</option> }).collect_view()}
                 </select>
             </label>
-            {feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1", "from..to, e.g. 0.02..0.1"))}
+            {
+                let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1", "from..to, e.g. 0.02..0.1"));
+                view! { <div style:display=move || if ist_zahl() { "" } else { "none" }>{bereich_feld}</div> }
+            }
             // Unsicher ohne Bereich: Die Antwort kann ihre Unschärfe nicht zeigen (Scheibe 6).
             {move || (art.try_get() == Some(protokoll::Art::Unsicher) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
                 <p class="rest unsicher-ohne-bereich" data-unsicher-ohne-bereich="">

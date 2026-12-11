@@ -9,7 +9,7 @@
 use leptos::prelude::*;
 use protokoll::{
     Aenderung, Art, Befehl, BefehlAnfrage, Befehlsergebnis, Ebenenwahl, Folgevorschlag,
-    Groessenangaben,
+    Groessenangaben, Laufrolle,
 };
 
 use crate::api;
@@ -550,6 +550,96 @@ pub(crate) fn art_aus(wert: &str) -> Art {
     }
 }
 
+/// Was eine Größe ist, als Wert im Formular: `""` eine Zahl, [`LAUF_WERT`] eine
+/// Laufgröße (Domain), sonst der Name der Laufgröße, über der sie verläuft.
+pub(crate) const LAUF_WERT: &str = "@lauf";
+
+/// Der Wert der Rolle im Formular.
+pub(crate) fn rolle_wert(r: &Laufrolle) -> String {
+    match r {
+        Laufrolle::Keine => String::new(),
+        Laufrolle::Laufgroesse { .. } => LAUF_WERT.to_owned(),
+        Laufrolle::Verlauf { lauf } => lauf.clone(),
+    }
+}
+
+/// Die Rolle aus dem Wert im Formular und den Grenzen.
+pub(crate) fn rolle_aus(wert: &str, von: &str, bis: &str) -> Laufrolle {
+    match wert {
+        "" => Laufrolle::Keine,
+        LAUF_WERT => Laufrolle::Laufgroesse {
+            von: von.trim().to_owned(),
+            bis: bis.trim().to_owned(),
+        },
+        lauf => Laufrolle::Verlauf {
+            lauf: lauf.to_owned(),
+        },
+    }
+}
+
+/// Auswahl „Was ist die Größe?“: eine Zahl, eine Laufgröße (Domain) oder ein Verlauf über
+/// einer der Laufgrößen `laeufe`. `selbst` ist der Name der Größe (nicht über sich selbst).
+pub(crate) fn rollen_optionen(
+    laeufe: &[String],
+    selbst: &str,
+    gewaehlt: &str,
+) -> impl IntoView + use<> {
+    let mut optionen = vec![
+        (String::new(), t!("eine Zahl", "a number").to_owned()),
+        (
+            LAUF_WERT.to_owned(),
+            t!(
+                "Laufgröße (Domain), etwa Zeit t oder Ort x",
+                "domain, e.g. time t or position x"
+            )
+            .to_owned(),
+        ),
+    ];
+    optionen.extend(laeufe.iter().filter(|l| l.as_str() != selbst).map(|l| {
+        (
+            l.clone(),
+            t!(format!("Verlauf über {l}"), format!("field over {l}")),
+        )
+    }));
+    let gewaehlt = gewaehlt.to_owned();
+    optionen
+        .into_iter()
+        .map(|(w, t)| {
+            let an = w == gewaehlt;
+            view! { <option value=w selected=an>{t}</option> }
+        })
+        .collect_view()
+}
+
+/// Ein Satz unter der Auswahl der Rolle: was eine Laufgröße oder ein Verlauf im Modell
+/// tut und wie man ihn benutzt.
+pub(crate) fn rollen_hinweis(wert: &str, name: &str) -> Option<String> {
+    let n = if name.trim().is_empty() {
+        "x"
+    } else {
+        name.trim()
+    };
+    match wert {
+        "" => None,
+        LAUF_WERT => Some(t!(
+            format!(
+                "Über {n} laufen Verläufe, zwischen den Grenzen. Danach eine Größe als „Verlauf über {n}“ anlegen."
+            ),
+            format!(
+                "Fields run over {n}, between the bounds. Then create a quantity as “field over {n}”."
+            )
+        )),
+        lauf => Some(t!(
+            format!(
+                "Ein Verlauf hat an jeder Stelle von {lauf} einen Wert. In Formeln: der({n}) ist die Ableitung nach {lauf}, {n}(0) der Wert am Anfang, max({n}) der größte."
+            ),
+            format!(
+                "A field has a value at every point of {lauf}. In formulas: der({n}) is the derivative with respect to {lauf}, {n}(0) the value at the start, max({n}) the largest."
+            )
+        )),
+    }
+}
+
 /// Wert eines Eingabefelds aus dem Ereignis.
 fn feldwert(ev: &leptos::ev::Event) -> String {
     event_target_value(ev)
@@ -558,6 +648,10 @@ fn feldwert(ev: &leptos::ev::Event) -> String {
 /// Formular für eine neue Größe an einem Ort im Bild: Beschreibung zuerst, dann
 /// Formelzeichen und Einheit. Enter legt an, Esc bricht ab.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Formular: Felder, Rolle, Grenzen und Hinweis nebeneinander lesbar"
+)]
 pub(crate) fn NeueGroesse(
     /// Ort des Formulars im Feld, in Pixeln.
     links: f64,
@@ -567,11 +661,27 @@ pub(crate) fn NeueGroesse(
     /// Vorgegebenes Formelzeichen (etwa aus einer Formel, in der es fehlt).
     #[prop(optional)]
     zeichen: Option<String>,
+    /// Als Laufgröße (Domain) beginnen.
+    #[prop(optional)]
+    als_lauf: bool,
 ) -> impl IntoView {
     let beschreibung = RwSignal::new(String::new());
     let name = RwSignal::new(zeichen.unwrap_or_default());
     let einheit = RwSignal::new(String::new());
     let art = RwSignal::new(Art::Folgt);
+    // Laufgrößen der Ebene: Über sie kann die neue Größe verlaufen.
+    let laeufe = use_context::<Bildstand>()
+        .map(Bildstand::laufgroessen)
+        .unwrap_or_default();
+    let rolle = RwSignal::new(if als_lauf {
+        LAUF_WERT.to_owned()
+    } else {
+        String::new()
+    });
+    let von = RwSignal::new("0".to_owned());
+    let bis = RwSignal::new(String::new());
+    let ist_lauf = move || rolle.with(|r| r == LAUF_WERT);
+    let ist_zahl = move || rolle.with(String::is_empty);
     let erstes = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
         if let Some(e) = erstes.get() {
@@ -579,13 +689,23 @@ pub(crate) fn NeueGroesse(
         }
     });
     let los = move || {
+        let r = rolle_aus(
+            &rolle.get_untracked(),
+            &von.get_untracked(),
+            &bis.get_untracked(),
+        );
         anlegen.run(Groessenangaben {
             name: name.get_untracked(),
             einheit: einheit.get_untracked(),
-            art: art.get_untracked(),
+            art: if r == Laufrolle::Keine {
+                art.get_untracked()
+            } else {
+                Art::Folgt
+            },
             bereich: String::new(),
             beschreibung: beschreibung.get_untracked(),
             anschluss: false,
+            lauf: r,
         });
         schliessen.run(());
     };
@@ -609,7 +729,7 @@ pub(crate) fn NeueGroesse(
             on:pointerdown=|ev| ev.stop_propagation()
             on:dblclick=|ev| ev.stop_propagation()
         >
-            <strong>{t!("Neue Größe", "New quantity")}</strong>
+            <strong>{move || if ist_lauf() { t!("Neue Laufgröße (Domain)", "New domain") } else { t!("Neue Größe", "New quantity") }}</strong>
             <label>{t!("Beschreibung", "Description")}
                 <input type="text" node_ref=erstes data-neu="beschreibung" placeholder="etwa Leistung der Pumpe"
                     prop:value=move || beschreibung.get() on:input=move |ev| beschreibung.set(feldwert(&ev))/>
@@ -624,11 +744,31 @@ pub(crate) fn NeueGroesse(
                         prop:value=move || einheit.get() on:input=move |ev| einheit.set(feldwert(&ev))/>
                 </label>
             </div>
-            <label>{t!("Art", "Kind")}
-                <select data-neu="art" on:change=move |ev| art.set(art_aus(&feldwert(&ev)))>
-                    {arten().into_iter().map(|(a, t)| view! { <option value=art_wert(a) selected=a == Art::Folgt>{t}</option> }).collect_view()}
+            <label>{t!("Ist", "Is")}
+                <select data-neu="rolle" on:change=move |ev| rolle.set(feldwert(&ev))>
+                    {rollen_optionen(&laeufe, "", &rolle.get_untracked())}
                 </select>
             </label>
+            {move || ist_lauf().then(|| view! {
+                <div class="zeile">
+                    <label>{t!("von", "from")}
+                        <input type="text" data-neu="von" placeholder="0" size="6"
+                            prop:value=move || von.get() on:input=move |ev| von.set(feldwert(&ev))/>
+                    </label>
+                    <label>{t!("bis", "to")}
+                        <input type="text" data-neu="bis" placeholder=t!("T oder 10", "T or 10") size="6"
+                            prop:value=move || bis.get() on:input=move |ev| bis.set(feldwert(&ev))/>
+                    </label>
+                </div>
+            })}
+            {move || ist_zahl().then(|| view! {
+                <label>{t!("Art", "Kind")}
+                    <select data-neu="art" on:change=move |ev| art.set(art_aus(&feldwert(&ev)))>
+                        {arten().into_iter().map(|(a, t)| view! { <option value=art_wert(a) selected=a == art.get_untracked()>{t}</option> }).collect_view()}
+                    </select>
+                </label>
+            })}
+            {move || rollen_hinweis(&rolle.get(), &name.get()).map(|h| view! { <p class="rest rollen-hinweis" data-neu="hinweis">{h}</p> })}
             <div class="knoepfe">
                 <button type="submit" data-neu="anlegen">{t!("Anlegen", "Create")}</button>
                 <button type="button" on:click=move |_| schliessen.run(())>{t!("Abbrechen", "Cancel")}</button>
@@ -737,4 +877,138 @@ pub(crate) fn TeilWahl(
             </div>
         </form>
     }
+}
+
+/// Startwert eines Verlaufs festlegen: Ein Verlauf ist in der Frage nie als Ganzes
+/// bekannt; bekannt ist sein Wert am Anfang. Der Knopf legt in einem Schritt die Größe
+/// `v0` und den Block `v(0) = v0` an und setzt `v0` in der Frage als bekannt mit dem Wert.
+#[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Größe, Block und Adresse der Frage in einem Schritt"
+)]
+pub(crate) fn StartwertAnlegen(
+    /// Der Verlauf.
+    info: protokoll::GroesseInfo,
+) -> impl IntoView {
+    let protokoll::GroesseInfo {
+        name,
+        einheit,
+        lauf,
+        ..
+    } = info;
+    let protokoll::Laufrolle::Verlauf { lauf } = lauf else {
+        return None;
+    };
+    let b = use_context::<Bearbeiten>()?;
+    let bildstand = use_context::<Bildstand>()?;
+    // Nur in den Fragen (dort gibt es die Bitte um einen Wert) wird der Startwert bekannt.
+    let in_frage = use_context::<crate::teile::WertAnfrage>().is_some();
+    let ort = leptos_router::hooks::use_location();
+    let gehe = leptos_router::hooks::use_navigate();
+    let name = name.to_string();
+    let anfang = bildstand
+        .untere_grenze(&lauf)
+        .unwrap_or_else(|| "0".to_owned());
+    // Der erste freie Name: v0, v0_2, …
+    let start_name = std::iter::once(format!("{name}0"))
+        .chain((2..1000).map(|i| format!("{name}0_{i}")))
+        .find(|n| !bildstand.hat_namen(n))
+        .unwrap_or_default();
+    let schon = bildstand.hat_namen(&t!(
+        format!("Startwert {name}"),
+        format!("Initial value {name}")
+    ));
+    let wert = RwSignal::new(String::new());
+    let los = {
+        let (name, lauf, anfang, start_name, einheit) = (
+            name.clone(),
+            lauf.clone(),
+            anfang.clone(),
+            start_name.clone(),
+            einheit.clone(),
+        );
+        move || {
+            let w = wert.get_untracked().trim().replace(',', ".");
+            // Ein Startwert ist oft null oder negativ: Dann braucht er einen Bereich mit
+            // unterer Grenze unter null (ohne Bereich nimmt wirknetz nur positive Werte).
+            let bereich = match w.parse::<f64>() {
+                Ok(x) if x <= 0.0 => {
+                    let rand = (x.abs() * 10.0).max(10.0);
+                    format!("{}..{}", -rand, rand)
+                }
+                _ => String::new(),
+            };
+            let angaben = Groessenangaben {
+                name: start_name.clone(),
+                einheit: einheit.clone(),
+                art: Art::Folgt,
+                bereich,
+                beschreibung: t!(
+                    format!("Startwert von {name} bei {lauf} = {anfang}"),
+                    format!("Initial value of {name} at {lauf} = {anfang}")
+                ),
+                anschluss: false,
+                lauf: Laufrolle::Keine,
+            };
+            b.fuehre(
+                Befehl::Mehrere(vec![
+                    Befehl::GroesseAnlegen { angaben, ort: None },
+                    Befehl::FormelAnlegen {
+                        name: t!(format!("Startwert {name}"), format!("Initial value {name}")),
+                        formel: format!("{name}({anfang}) = {start_name}"),
+                        ort: None,
+                    },
+                ]),
+                &t!(
+                    format!("Startwert {start_name} angelegt: {name}({anfang}) = {start_name}"),
+                    format!("Initial value {start_name} created: {name}({anfang}) = {start_name}")
+                ),
+            );
+            // In der Frage bekannt mit dem Wert: über die Adresse, die Quelle der Frage. So
+            // übersteht er den Neubau des Frage-Bereichs, wenn das Modell gespeichert ist.
+            if !w.is_empty() && in_frage {
+                let suche = ort.query.get_untracked().to_query_string();
+                let suche = if suche == "?" { String::new() } else { suche };
+                let trenner = if suche.is_empty() { "?" } else { "&" };
+                let ziel = format!(
+                    "{}{suche}{trenner}bekannt={start_name}:{w}",
+                    ort.pathname.get_untracked()
+                );
+                gehe(
+                    &ziel,
+                    leptos_router::NavigateOptions {
+                        replace: true,
+                        scroll: false,
+                        ..leptos_router::NavigateOptions::default()
+                    },
+                );
+            }
+        }
+    };
+    let los2 = los.clone();
+    Some(view! {
+        <div class="startwert" data-startwert="">
+            <p class="rest">{t!(
+                format!("Ein Verlauf ist nicht als Ganzes bekannt. Bekannt ist sein Wert am Anfang: {name}({anfang})."),
+                format!("A field is not known as a whole. What is known is its value at the start: {name}({anfang}).")
+            )}</p>
+            {(!schon).then(|| view! {
+                <div class="karte-wert">
+                    <label>
+                        {format!("{name}({anfang}) = ")}
+                        <input type="text" inputmode="decimal" data-startwert-wert="" size="6"
+                            prop:value=move || wert.get()
+                            on:input=move |ev| wert.set(event_target_value(&ev))
+                            on:keydown=move |ev| if ev.key() == "Enter" { los2() }/>
+                        " " {crate::format::einheit_schoen(&einheit)}
+                    </label>
+                    <button type="button" data-startwert-knopf="" title=t!(
+                        format!("Legt die Größe {start_name} und den Block {name}({anfang}) = {start_name} an und setzt {start_name} in der Frage als bekannt"),
+                        format!("Creates the quantity {start_name} and the block {name}({anfang}) = {start_name} and sets {start_name} as known in the question")
+                    ) on:click=move |_| los()>{t!("Startwert festlegen", "Set initial value")}</button>
+                </div>
+            })}
+        </div>
+    })
 }

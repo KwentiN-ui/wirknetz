@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use dienst::{Ablage, Ordner, Quelle};
 use protokoll::{
     Art, BausteinName, Befehl, BefehlAnfrage, Befehlsergebnis, Blockstufe, DateiPfad,
-    EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Ortwunsch,
+    EbenenAnfrage, Ebenenelement, Ebeneninhalt, Ebenenwahl, Groessenangaben, Laufrolle, Ortwunsch,
 };
 
 #[derive(Clone, Default)]
@@ -76,6 +76,7 @@ fn angaben(name: &str) -> Groessenangaben {
         bereich: String::new(),
         beschreibung: "Leistung".to_owned(),
         anschluss: false,
+        lauf: Laufrolle::Keine,
     }
 }
 
@@ -599,4 +600,160 @@ fn symbol_setzen_und_am_teil_sehen() {
         }),
     );
     assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
+}
+
+/// Laufgröße und Verläufe aus dem Bild: anlegen, im Bild mit ihrer Rolle sehen, die Grenzen
+/// ändern, ohne dass die Rolle verloren geht.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "ein Ablauf: anlegen, ablehnen, ändern, im Bild sehen, Startwert"
+)]
+fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
+    let (ord, _) = ordner();
+    let mut lauf = angaben("t");
+    lauf.einheit = "s".to_owned();
+    lauf.art = Art::Folgt;
+    lauf.beschreibung = "Zeit".to_owned();
+    lauf.lauf = Laufrolle::Laufgroesse {
+        von: "0".to_owned(),
+        bis: "10".to_owned(),
+    };
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAnlegen {
+            angaben: lauf.clone(),
+            ort: Some((50, 50)),
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    for name in ["x", "v"] {
+        let mut feld = angaben(name);
+        feld.einheit = if name == "x" { "m" } else { "m/s" }.to_owned();
+        feld.art = Art::Folgt;
+        feld.lauf = Laufrolle::Verlauf {
+            lauf: "t".to_owned(),
+        };
+        let erg = befehl(
+            &ord,
+            "m.wn",
+            Ebenenwahl::Oberste,
+            Befehl::GroesseAnlegen {
+                angaben: feld,
+                ort: None,
+            },
+        );
+        assert!(
+            matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+            "{erg:?}"
+        );
+    }
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("domain   t"), "{t}");
+    assert!(t.contains("quantity x(t)"), "{t}");
+    // Ohne Grenzen keine Laufgröße.
+    let mut ohne = lauf.clone();
+    ohne.name = "y".to_owned();
+    ohne.lauf = Laufrolle::Laufgroesse {
+        von: String::new(),
+        bis: "1".to_owned(),
+    };
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAnlegen {
+            angaben: ohne,
+            ort: None,
+        },
+    );
+    assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
+    // Grenze ändern: bleibt Laufgröße; Verläufe bleiben Verläufe.
+    lauf.lauf = Laufrolle::Laufgroesse {
+        von: "0".to_owned(),
+        bis: "20".to_owned(),
+    };
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::GroesseAendern {
+            name: "t".to_owned(),
+            angaben: lauf,
+        },
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("m.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let rolle = |name: &str| {
+        l.knoten
+            .iter()
+            .find_map(|k| match &k.element {
+                Ebenenelement::Groesse(g) if g.name.als_str() == name => Some(g.lauf.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        rolle("t"),
+        Laufrolle::Laufgroesse {
+            von: "0".to_owned(),
+            bis: "20".to_owned()
+        }
+    );
+    assert_eq!(
+        rolle("x"),
+        Laufrolle::Verlauf {
+            lauf: "t".to_owned()
+        }
+    );
+    assert_eq!(rolle("F"), Laufrolle::Keine);
+    // Startwert eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt.
+    let mut v0 = angaben("v0");
+    v0.einheit = "m/s".to_owned();
+    v0.art = Art::Folgt;
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Mehrere(vec![
+            Befehl::GroesseAnlegen {
+                angaben: v0,
+                ort: None,
+            },
+            Befehl::FormelAnlegen {
+                name: "Startwert v".to_owned(),
+                formel: "v(0) = v0".to_owned(),
+                ort: None,
+            },
+        ]),
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord, "m.wn");
+    assert!(
+        t.contains("block Startwert v:") && t.contains("v(0) = v0"),
+        "{t}"
+    );
 }
