@@ -4,7 +4,8 @@
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
-    reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen"
+    clippy::float_cmp,
+    reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen; exakte Grenzen"
 )]
 
 use wirknetz_kern::bibliothek::KeineQuelle;

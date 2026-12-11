@@ -128,6 +128,7 @@ impl Bereich {
     ///
     /// # Errors
     /// Wie [`Bereich::neu`], [`Bereich::ab`] und [`Bereich::bis`].
+    #[must_use]
     pub fn aus_grenzen(
         untere: Option<f64>,
         obere: Option<f64>,
@@ -171,6 +172,12 @@ impl Bereich {
     #[must_use]
     pub fn obere_oder_unendlich(&self) -> f64 {
         self.obere.unwrap_or(f64::INFINITY)
+    }
+
+    /// Beide Grenzen, eine offene Seite unendlich. Nur zum Vergleichen und Begrenzen.
+    #[must_use]
+    pub fn mit_unendlich(&self) -> (f64, f64) {
+        (self.untere_oder_unendlich(), self.obere_oder_unendlich())
     }
 
     /// Beide Grenzen, wenn der Bereich geschlossen ist.

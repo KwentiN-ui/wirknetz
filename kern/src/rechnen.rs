@@ -651,6 +651,12 @@ impl Mass {
         }
     }
 
+    /// Die Grenzen eines Bereichs in `u`; eine offene Seite ist unendlich.
+    pub(crate) fn grenzen(self, bereich: Bereich) -> (f64, f64) {
+        let (unten, oben) = bereich.mit_unendlich();
+        (self.u(unten), self.u(oben))
+    }
+
     /// Die Wertart zu diesem Maß.
     pub(crate) fn wertart(self) -> Wertart {
         match self {
@@ -1450,12 +1456,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             };
             werte.push(wert);
             masse.push(mass);
-            grenzen.push(bereich.map(|b| {
-                (
-                    mass.u(b.untere_oder_unendlich()),
-                    mass.u(b.obere_oder_unendlich()),
-                )
-            }));
+            grenzen.push(bereich.map(|b| mass.grenzen(b)));
             herkunft.push(start);
         }
         let index = groessen.iter().enumerate().map(|(i, g)| (*g, i)).collect();

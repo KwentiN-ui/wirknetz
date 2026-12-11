@@ -574,10 +574,10 @@ impl Verzeichnis {
             _ => "0".to_owned(),
         };
         // Steht eine Art dahinter, kommt der Bereich nach ihr (Reihenfolge der Zeile).
-        let (wort, _) = erstes_wort(dahinter.trim_start());
-        let spalte = if crate::lesen::art_von(wort).is_some() {
+        let (naechstes, _) = erstes_wort(dahinter.trim_start());
+        let spalte = if crate::lesen::art_von(naechstes).is_some() {
             let leer = dahinter.chars().count() - dahinter.trim_start().chars().count();
-            spalte + leer + wort.chars().count()
+            spalte + leer + naechstes.chars().count()
         } else {
             spalte
         };

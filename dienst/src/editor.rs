@@ -181,18 +181,11 @@ impl Bestand {
                     && f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
             })
             .collect();
-        // Hinweise mit Vorschlägen: Namen in gespeicherten Fragen, Punktwerte von null oder
-        // darunter einer Größe ohne Bereich.
+        // Hinweise mit Vorschlägen.
         let hinweise: Vec<_> = gelesen
             .hinweise
             .iter()
-            .filter(|h| {
-                matches!(
-                    h.ursache,
-                    wirknetz_kern::bild::Hinweisursache::Frage { .. }
-                        | wirknetz_kern::bild::Hinweisursache::PunktwertNichtPositiv { .. }
-                ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
-            })
+            .filter(|h| mit_vorschlag(h))
             .collect();
         if eigene.is_empty() && hinweise.is_empty() {
             return Vec::new();
@@ -400,6 +393,45 @@ fn funktionstext(name: &str) -> Option<&'static str> {
     })
 }
 
+/// Ob der Editor zu einem Hinweis Vorschläge sucht: Namen in gespeicherten Fragen,
+/// Punktwerte von null oder darunter einer Größe ohne Bereich, je in der gelesenen Datei.
+fn mit_vorschlag(h: &wirknetz_kern::bild::Hinweis) -> bool {
+    matches!(
+        h.ursache,
+        wirknetz_kern::bild::Hinweisursache::Frage { .. }
+            | wirknetz_kern::bild::Hinweisursache::PunktwertNichtPositiv { .. }
+    ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+}
+
+/// Titel einer einfachen Ersetzung im Editor.
+fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
+    match art {
+        Ersetzungsart::AehnlicherName
+        | Ersetzungsart::Zeilenanfang
+        | Ersetzungsart::Datei
+        | Ersetzungsart::Dezimalpunkt => t!(
+            format!("„{alt}“ durch „{neu}“ ersetzen"),
+            format!("Replace “{alt}” with “{neu}”")
+        ),
+        Ersetzungsart::EndeErgaenzen => t!("Zeile „end“ ergänzen", "Add line “end”").to_owned(),
+        Ersetzungsart::Anfuehrungszeichen => t!(
+            format!("„{alt}“ in Anführungszeichen setzen"),
+            format!("Put “{alt}” in quotes")
+        ),
+        Ersetzungsart::Einheit => t!(
+            format!("Einheit ergänzen: „{neu}“"),
+            format!("Add unit: “{neu}”")
+        ),
+        Ersetzungsart::OffenerBereich => t!(
+            format!(
+                "Bereich „{}“ ergänzen: null und negative Werte erlauben",
+                neu.trim()
+            ),
+            format!("Add range “{}”: allow zero and negative values", neu.trim())
+        ),
+    }
+}
+
 /// Titel und Text nach der Korrektur; `None`, wenn sie sich nicht anwenden lässt.
 fn anwenden(
     text: &str,
@@ -431,33 +463,7 @@ fn anwenden(
         } => {
             let (von, bis) = bytes(text, *stelle)?;
             let alt = text.get(von..bis)?;
-            let titel = match art {
-                Ersetzungsart::AehnlicherName
-                | Ersetzungsart::Zeilenanfang
-                | Ersetzungsart::Datei
-                | Ersetzungsart::Dezimalpunkt => t!(
-                    format!("„{alt}“ durch „{neu}“ ersetzen"),
-                    format!("Replace “{alt}” with “{neu}”")
-                ),
-                Ersetzungsart::EndeErgaenzen => {
-                    t!("Zeile „end“ ergänzen", "Add line “end”").to_owned()
-                }
-                Ersetzungsart::Anfuehrungszeichen => t!(
-                    format!("„{alt}“ in Anführungszeichen setzen"),
-                    format!("Put “{alt}” in quotes")
-                ),
-                Ersetzungsart::Einheit => t!(
-                    format!("Einheit ergänzen: „{neu}“"),
-                    format!("Add unit: “{neu}”")
-                ),
-                Ersetzungsart::OffenerBereich => t!(
-                    format!(
-                        "Bereich „{}“ ergänzen: null und negative Werte erlauben",
-                        neu.trim()
-                    ),
-                    format!("Add range “{}”: allow zero and negative values", neu.trim())
-                ),
-            };
+            let titel = ersetzungstitel(*art, alt, neu);
             let mut ergebnis = String::with_capacity(text.len() + neu.len());
             ergebnis.push_str(text.get(..von)?);
             ergebnis.push_str(neu);
