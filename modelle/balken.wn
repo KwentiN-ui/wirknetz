@@ -5,8 +5,8 @@
 domain x [m] 0..L "Ort entlang des Balkens"
 
 quantity L       [m]     demand           "Länge"
-quantity q       [N/m]   demand           "Streckenlast"
-quantity F       [N]     demand           "Einzellast"
+quantity q       [N/m]   demand 0..1e6    "Streckenlast"
+quantity F       [N]     demand 0..1e7    "Einzellast"
 quantity a       [m]     demand           "Ort der Einzellast"
 quantity E       [Pa]                     "Elastizitätsmodul"
 quantity b       [m]     design 0.01..0.2 "Breite"

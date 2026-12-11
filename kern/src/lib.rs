@@ -119,7 +119,7 @@ pub use fall::{
     Stufenspalten, Stufentabelle, Vergleichsart,
 };
 pub use feld::{
-    Blockart, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf, Laufsystem,
+    Blockart, FeldFehler, Feldfreiheit, Feldrolle, Feldsystem, Laeufe, Lauf, Laufsystem, Spaeter,
     Systemfehler, Typ, Typfehler, Verlaufsgrund,
 };
 pub use frage::{
@@ -152,8 +152,8 @@ pub use rechengang::{
     Schritt, Term, Weg,
 };
 pub use rechnen::{
-    Abweichung, Belegung, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, Widerspruch,
-    loesungen_im_thread,
+    Abweichung, Belegung, Feldkurve, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start,
+    Widerspruch, loesungen_im_thread,
 };
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,

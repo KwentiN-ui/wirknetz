@@ -2767,24 +2767,41 @@ fn formel<'a>(
         .map_err(|fehler| roh(text, LeseUrsache::Formel { seite, fehler }))
 }
 
+/// Teilt `text` am ersten `muster` außerhalb von Klammern: Ein Vergleich in
+/// `first(omega >= 0.95*omega_0)` gehört zur Formel, nicht zum Block.
+fn trenne_oben<'a>(text: &'a str, muster: &str) -> Option<(&'a str, &'a str)> {
+    let mut tiefe: usize = 0;
+    for (stelle, zeichen) in text.char_indices() {
+        match zeichen {
+            '(' | '[' => tiefe += 1,
+            ')' | ']' => tiefe = tiefe.saturating_sub(1),
+            _ if tiefe == 0 && text.get(stelle..).is_some_and(|r| r.starts_with(muster)) => {
+                return Some((text.get(..stelle)?, text.get(stelle + muster.len()..)?));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Liest `a = b`, `a <= b` oder `a >= b` (als `b <= a`). `None`, wenn kein Vergleichszeichen
 /// vorkommt.
 pub(crate) fn lies_vergleich<'a>(
     text: &'a str,
     finde: &dyn Fn(&str) -> Option<crate::id::GroesseId>,
 ) -> Result<Option<Inhalt>, Roh<'a>> {
-    let inhalt = if let Some((links, rechts)) = text.split_once(">=") {
+    let inhalt = if let Some((links, rechts)) = trenne_oben(text, ">=") {
         // a >= b ist b <= a.
         Inhalt::Ungleichung {
             links: formel(finde, rechts, Seite::Rechts)?,
             rechts: formel(finde, links, Seite::Links)?,
         }
-    } else if let Some((links, rechts)) = text.split_once("<=") {
+    } else if let Some((links, rechts)) = trenne_oben(text, "<=") {
         Inhalt::Ungleichung {
             links: formel(finde, links, Seite::Links)?,
             rechts: formel(finde, rechts, Seite::Rechts)?,
         }
-    } else if let Some((links, rechts)) = text.split_once('=') {
+    } else if let Some((links, rechts)) = trenne_oben(text, "=") {
         Inhalt::Gleichung {
             links: formel(finde, links, Seite::Links)?,
             rechts: formel(finde, rechts, Seite::Rechts)?,
