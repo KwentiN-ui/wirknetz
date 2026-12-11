@@ -562,7 +562,10 @@ impl Verzeichnis {
         let dahinter = ab_name.get(bis_klammer + 1..)?;
         // Schon ein Bereich (etwa nach der Art): nichts anzubieten.
         let vor_beschreibung = dahinter.split('"').next().unwrap_or_default();
-        if vor_beschreibung.split_whitespace().any(|w| w.contains("..")) {
+        if vor_beschreibung
+            .split_whitespace()
+            .any(|w| w.contains(".."))
+        {
             return None;
         }
         let spalte = name.spalte + ab_name.get(..=bis_klammer)?.chars().count();

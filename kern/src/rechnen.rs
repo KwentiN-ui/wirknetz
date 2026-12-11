@@ -1442,9 +1442,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .wert(g)
                     .or_else(|| groesse.and_then(Groesse::start));
                 match (wert, bereich) {
-                    (Some(wert), Some(b)) => {
-                        (b.begrenze(pruefe(wert)?), Start::Belegung)
-                    }
+                    (Some(wert), Some(b)) => (b.begrenze(pruefe(wert)?), Start::Belegung),
                     (Some(wert), None) => (pruefe(wert)?, Start::Belegung),
                     (None, Some(b)) => (b.mitte(), Start::Bereichsmitte),
                     (None, None) => (1.0, Start::Eins),

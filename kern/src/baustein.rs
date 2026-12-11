@@ -1278,10 +1278,8 @@ fn innen_in(i: &Groesse, u: crate::einheit::Umrechnung) -> Result<Groesse, LeseU
     }
     let mut neu = i.clone();
     if let Some(b) = i.bereich() {
-        let umgerechnet = Bereich::aus_grenzen(
-            b.untere().map(|w| u.wert(w)),
-            b.obere().map(|w| u.wert(w)),
-        );
+        let umgerechnet =
+            Bereich::aus_grenzen(b.untere().map(|w| u.wert(w)), b.obere().map(|w| u.wert(w)));
         if let Some(bereich) = umgerechnet {
             neu.setze_bereich(bereich?);
         }

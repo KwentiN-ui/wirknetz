@@ -8,8 +8,8 @@ use leptos_router::hooks::{use_navigate, use_query_map};
 use leptos_router::params::ParamsMap;
 use protokoll::{
     Bereich, BestesAnfrage, BestesAntwort, BestesErgebnis, BestesFehler, Bindend, Blockkennung,
-    Frage, Grenzen, GroesseInfo, GroesseName, Guete, Lastfall, Loesbarkeitsgrenze, Nachweiswert, Optimiert,
-    Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag, Zielrichtung,
+    Frage, Grenzen, GroesseInfo, GroesseName, Guete, Lastfall, Loesbarkeitsgrenze, Nachweiswert,
+    Optimiert, Rand, Randherkunft, SUCHE_SCHLUESSEL, Suchvorgabe, Vorschlag, Zielrichtung,
 };
 
 use crate::api;

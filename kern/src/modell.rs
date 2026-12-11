@@ -3143,9 +3143,7 @@ impl Modell {
                             zeile: zeile.clone(),
                             groesse: groesse.name().to_owned(),
                             wert: zahl(wert),
-                            bereich: groesse
-                                .bereich()
-                                .map(|b| b.text(zahl)),
+                            bereich: groesse.bereich().map(|b| b.text(zahl)),
                         },
                     });
                 }

@@ -143,7 +143,9 @@ fn punktwert_null_ohne_bereich_bietet_offenen_bereich_an() {
             .iter()
             .find(|h| matches!(h.ursache, Hinweisursache::PunktwertNichtPositiv { .. }))
             .unwrap_or_else(|| panic!("kein Hinweis: {:?}", gelesen.hinweise));
-        let korrekturen = q.verzeichnis().korrekturen_zu_hinweis(hinweis, &KeineQuelle);
+        let korrekturen = q
+            .verzeichnis()
+            .korrekturen_zu_hinweis(hinweis, &KeineQuelle);
         let [
             Korrektur::Ersetze {
                 stelle, text: neu, ..

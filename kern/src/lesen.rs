@@ -3232,10 +3232,7 @@ mod tests {
         let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
         assert_eq!(h.einheit(), "mm");
         assert_eq!(h.art(), Some(Art::Waehlbar));
-        assert_eq!(
-            h.bereich().and_then(|b| b.geschlossen()),
-            Some((2.0, 30.0))
-        );
+        assert_eq!(h.bereich().and_then(|b| b.geschlossen()), Some((2.0, 30.0)));
         assert_eq!(h.beschreibung(), Some("Höhe # mit Raute"));
         let s = modell.groesse(modell.groesse_id("S").unwrap()).unwrap();
         assert_eq!((s.art(), s.bereich()), (Some(Art::Abzudecken), None));

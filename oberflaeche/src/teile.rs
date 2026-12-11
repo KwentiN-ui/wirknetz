@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 use protokoll::{
-    Art, Blockkennung, Grenzen, FrageFehler, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
+    Art, Blockkennung, FrageFehler, Grenzen, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
     Verzeichnis, Wertart, Zustand,
 };
 

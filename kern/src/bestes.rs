@@ -715,10 +715,9 @@ fn suchgrenzen(
     match (modell, suchbereich) {
         (None, None) => Err(BestesFehler::FreieOhneBereich { name: name() }),
         (Some(m), None) => match m.geschlossen() {
-            Some((unten, oben)) => Ok((
-                (unten, Randherkunft::Modell),
-                (oben, Randherkunft::Modell),
-            )),
+            Some((unten, oben)) => {
+                Ok(((unten, Randherkunft::Modell), (oben, Randherkunft::Modell)))
+            }
             None => Err(BestesFehler::FreieBereichOffen {
                 name: name(),
                 modell: m,
