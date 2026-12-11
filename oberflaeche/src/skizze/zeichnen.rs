@@ -105,7 +105,7 @@ pub(super) fn runde(x: f64) -> f64 {
 
 /// Eine Zahl für den Text, ohne überflüssige Nullen.
 pub(super) fn zahltext(x: f64, stellen: usize) -> String {
-    let t = format!("{:.*}", stellen, x);
+    let t = format!("{x:.stellen$}");
     let t = if t.contains('.') {
         t.trim_end_matches('0').trim_end_matches('.').to_owned()
     } else {
@@ -143,10 +143,7 @@ pub(super) fn zeilen_fuer(
     l: &[[f64; 2]],
 ) -> Vec<String> {
     let vorhanden: Vec<String> = bild.punkte.iter().map(|p| p.name.clone()).collect();
-    let neu_zahl = anker
-        .iter()
-        .filter(|a| matches!(a, Anker::Neu(_)))
-        .count();
+    let neu_zahl = anker.iter().filter(|a| matches!(a, Anker::Neu(_))).count();
     let mut frische = neue_namen(&vorhanden, neu_zahl).into_iter();
     let mut zeilen = Vec::new();
     let mut namen: Vec<(String, [f64; 2])> = Vec::new();
@@ -174,8 +171,7 @@ pub(super) fn zeilen_fuer(
     match art {
         Zeichenart::Punkt => {}
         Zeichenart::Linie => {
-            let mut strecken: Vec<(usize, usize)> =
-                (1..namen.len()).map(|i| (i - 1, i)).collect();
+            let mut strecken: Vec<(usize, usize)> = (1..namen.len()).map(|i| (i - 1, i)).collect();
             if geschlossen && namen.len() > 2 {
                 strecken.push((namen.len() - 1, 0));
             }
@@ -320,6 +316,10 @@ pub(super) fn bedingung(
         .filter(|f| !matches!(f, Skizzenform::Linie { .. }))
         .collect();
     let punkte = &auswahl.punkte;
+    let pu = |i: usize| punkte.get(i).copied();
+    let ge = |i: usize| geraden.get(i).copied();
+    let rf = |i: usize| runde_formen.get(i).copied();
+    let fo = |i: usize| formen.get(i).copied();
     let gtext = |g: (usize, usize)| Some(format!("{} {}", name(g.0)?, name(g.1)?));
     let mass = |v: f64| format!("{}[{einheit}]", zahltext(v, 4));
     let fehlt = || -> String {
@@ -332,229 +332,233 @@ pub(super) fn bedingung(
     let nur = |p: usize, g: usize, r: usize| {
         punkte.len() == p && geraden.len() == g && runde_formen.len() == r
     };
-    let zeilen: Option<Vec<String>> = match wahl {
-        Bedingungswahl::Horizontal | Bedingungswahl::Vertikal => {
-            let wort = if wahl == Bedingungswahl::Horizontal {
-                "horizontal"
-            } else {
-                "vertical"
-            };
-            if nur(2, 0, 0) {
-                Some(vec![format!(
-                    "{wort} {} {}",
-                    name(punkte[0])?,
-                    name(punkte[1])?
-                )])
-            } else if punkte.is_empty() && runde_formen.is_empty() && !geraden.is_empty() {
-                geraden
-                    .iter()
-                    .map(|&g| Some(format!("{wort} {}", gtext(g)?)))
-                    .collect()
-            } else {
-                return Err(fehlt()
-                    + crate::t!(
-                        "eine oder mehrere Linien, oder zwei Punkte.",
-                        "one or more lines, or two points."
+    let regel = || -> Option<Result<Vec<String>, String>> {
+        let zeilen: Option<Vec<String>> = match wahl {
+            Bedingungswahl::Horizontal | Bedingungswahl::Vertikal => {
+                let wort = if wahl == Bedingungswahl::Horizontal {
+                    "horizontal"
+                } else {
+                    "vertical"
+                };
+                if nur(2, 0, 0) {
+                    Some(vec![format!("{wort} {} {}", name(pu(0)?)?, name(pu(1)?)?)])
+                } else if punkte.is_empty() && runde_formen.is_empty() && !geraden.is_empty() {
+                    geraden
+                        .iter()
+                        .map(|&g| Some(format!("{wort} {}", gtext(g)?)))
+                        .collect()
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "eine oder mehrere Linien, oder zwei Punkte.",
+                            "one or more lines, or two points."
+                        )));
+                }
+            }
+            Bedingungswahl::Parallel | Bedingungswahl::Senkrecht => {
+                let wort = if wahl == Bedingungswahl::Parallel {
+                    "parallel"
+                } else {
+                    "perpendicular"
+                };
+                if punkte.is_empty() && runde_formen.is_empty() && geraden.len() >= 2 {
+                    let erste = gtext(ge(0)?)?;
+                    geraden
+                        .get(1..)?
+                        .iter()
+                        .map(|&g| Some(format!("{wort} {erste}, {}", gtext(g)?)))
+                        .collect()
+                } else {
+                    return Some(Err(fehlt() + crate::t!("zwei Linien.", "two lines.")));
+                }
+            }
+            Bedingungswahl::Gleich => {
+                if punkte.is_empty()
+                    && formen.len() >= 2
+                    && (runde_formen.is_empty() || geraden.is_empty())
+                {
+                    let erste = bezug(bild, fo(0)?)?;
+                    formen
+                        .get(1..)?
+                        .iter()
+                        .map(|&f| Some(format!("equal {erste}, {}", bezug(bild, f)?)))
+                        .collect()
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "zwei oder mehr Linien, oder zwei oder mehr Kreise und Bögen.",
+                            "two or more lines, or two or more circles and arcs."
+                        )));
+                }
+            }
+            Bedingungswahl::Tangential => {
+                if nur(0, 1, 1) {
+                    Some(vec![format!(
+                        "tangent {}, {}",
+                        gtext(ge(0)?)?,
+                        bezug(bild, rf(0)?)?
+                    )])
+                } else if nur(0, 0, 2) {
+                    Some(vec![format!(
+                        "tangent {}, {}",
+                        bezug(bild, rf(0)?)?,
+                        bezug(bild, rf(1)?)?
+                    )])
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "eine Linie und einen Kreis, oder zwei Kreise.",
+                            "a line and a circle, or two circles."
+                        )));
+                }
+            }
+            Bedingungswahl::Symmetrisch => {
+                if nur(2, 1, 0) {
+                    Some(vec![format!(
+                        "symmetric {} {}, {}",
+                        name(pu(0)?)?,
+                        name(pu(1)?)?,
+                        gtext(ge(0)?)?
+                    )])
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "zwei Punkte und die Linie, zu der sie spiegeln.",
+                            "two points and the line they mirror about."
+                        )));
+                }
+            }
+            Bedingungswahl::Fest => {
+                if !punkte.is_empty() && formen.is_empty() {
+                    punkte
+                        .iter()
+                        .map(|&p| {
+                            let q = lage(p)?;
+                            Some(format!("fix {} = {}, {}", name(p)?, mass(q[0]), mass(q[1])))
+                        })
+                        .collect()
+                } else {
+                    return Some(Err(
+                        fehlt() + crate::t!("einen oder mehr Punkte.", "one or more points.")
                     ));
+                }
             }
-        }
-        Bedingungswahl::Parallel | Bedingungswahl::Senkrecht => {
-            let wort = if wahl == Bedingungswahl::Parallel {
-                "parallel"
-            } else {
-                "perpendicular"
-            };
-            if punkte.is_empty() && runde_formen.is_empty() && geraden.len() >= 2 {
-                let erste = gtext(geraden[0])?;
-                geraden[1..]
-                    .iter()
-                    .map(|&g| Some(format!("{wort} {erste}, {}", gtext(g)?)))
-                    .collect()
-            } else {
-                return Err(fehlt() + crate::t!("zwei Linien.", "two lines."));
+            Bedingungswahl::Deckend => {
+                if nur(2, 0, 0) {
+                    Some(vec![format!(
+                        "coincident {} {}",
+                        name(pu(0)?)?,
+                        name(pu(1)?)?
+                    )])
+                } else {
+                    return Some(Err(fehlt() + crate::t!("zwei Punkte.", "two points.")));
+                }
             }
-        }
-        Bedingungswahl::Gleich => {
-            if punkte.is_empty() && formen.len() >= 2 && (runde_formen.is_empty() || geraden.is_empty()) {
-                let erste = bezug(bild, formen[0])?;
-                formen[1..]
-                    .iter()
-                    .map(|&f| Some(format!("equal {erste}, {}", bezug(bild, f)?)))
-                    .collect()
-            } else {
-                return Err(fehlt()
-                    + crate::t!(
-                        "zwei oder mehr Linien, oder zwei oder mehr Kreise und Bögen.",
-                        "two or more lines, or two or more circles and arcs."
-                    ));
+            Bedingungswahl::Auf => {
+                if punkte.len() == 1 && formen.len() == 1 {
+                    Some(vec![format!(
+                        "on {}, {}",
+                        name(pu(0)?)?,
+                        bezug(bild, fo(0)?)?
+                    )])
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "einen Punkt und eine Linie oder einen Kreis.",
+                            "a point and a line or a circle."
+                        )));
+                }
             }
-        }
-        Bedingungswahl::Tangential => {
-            if nur(0, 1, 1) {
-                Some(vec![format!(
-                    "tangent {}, {}",
-                    gtext(geraden[0])?,
-                    bezug(bild, runde_formen[0])?
-                )])
-            } else if nur(0, 0, 2) {
-                Some(vec![format!(
-                    "tangent {}, {}",
-                    bezug(bild, runde_formen[0])?,
-                    bezug(bild, runde_formen[1])?
-                )])
-            } else {
-                return Err(fehlt()
-                    + crate::t!(
-                        "eine Linie und einen Kreis, oder zwei Kreise.",
-                        "a line and a circle, or two circles."
-                    ));
+            Bedingungswahl::Abstand => {
+                if nur(2, 0, 0) {
+                    let (a, b) = (lage(pu(0)?)?, lage(pu(1)?)?);
+                    Some(vec![format!(
+                        "distance {} {} = {}",
+                        name(pu(0)?)?,
+                        name(pu(1)?)?,
+                        mass((b[0] - a[0]).hypot(b[1] - a[1]))
+                    )])
+                } else if nur(0, 1, 0) {
+                    let (a, b) = (lage(ge(0)?.0)?, lage(ge(0)?.1)?);
+                    Some(vec![format!(
+                        "distance {} = {}",
+                        gtext(ge(0)?)?,
+                        mass((b[0] - a[0]).hypot(b[1] - a[1]))
+                    )])
+                } else if nur(1, 1, 0) {
+                    let p = lage(pu(0)?)?;
+                    let (a, b) = (lage(ge(0)?.0)?, lage(ge(0)?.1)?);
+                    Some(vec![format!(
+                        "distance {}, {} = {}",
+                        name(pu(0)?)?,
+                        gtext(ge(0)?)?,
+                        mass(abstand_gerade(p, a, b))
+                    )])
+                } else if nur(0, 2, 0) {
+                    let (a, b) = (lage(ge(0)?.0)?, lage(ge(0)?.1)?);
+                    let c = lage(ge(1)?.0)?;
+                    Some(vec![format!(
+                        "distance {}, {} = {}",
+                        gtext(ge(0)?)?,
+                        gtext(ge(1)?)?,
+                        mass(abstand_gerade(c, a, b))
+                    )])
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "zwei Punkte, eine Linie, einen Punkt und eine Linie, oder zwei parallele Linien.",
+                            "two points, a line, a point and a line, or two parallel lines."
+                        )));
+                }
             }
-        }
-        Bedingungswahl::Symmetrisch => {
-            if nur(2, 1, 0) {
-                Some(vec![format!(
-                    "symmetric {} {}, {}",
-                    name(punkte[0])?,
-                    name(punkte[1])?,
-                    gtext(geraden[0])?
-                )])
-            } else {
-                return Err(fehlt()
-                    + crate::t!(
-                        "zwei Punkte und die Linie, zu der sie spiegeln.",
-                        "two points and the line they mirror about."
-                    ));
+            Bedingungswahl::Winkel => {
+                if nur(0, 2, 0) {
+                    let (a, b) = (lage(ge(0)?.0)?, lage(ge(0)?.1)?);
+                    let (c, d) = (lage(ge(1)?.0)?, lage(ge(1)?.1)?);
+                    let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+                    let w = (u[0] * v[1] - u[1] * v[0])
+                        .atan2(u[0] * v[0] + u[1] * v[1])
+                        .to_degrees();
+                    Some(vec![format!(
+                        "angle {}, {} = {}[deg]",
+                        gtext(ge(0)?)?,
+                        gtext(ge(1)?)?,
+                        zahltext(w, 3)
+                    )])
+                } else {
+                    return Some(Err(fehlt() + crate::t!("zwei Linien.", "two lines.")));
+                }
             }
-        }
-        Bedingungswahl::Fest => {
-            if !punkte.is_empty() && formen.is_empty() {
-                punkte
-                    .iter()
-                    .map(|&p| {
-                        let q = lage(p)?;
-                        Some(format!(
-                            "fix {} = {}, {}",
-                            name(p)?,
-                            mass(q[0]),
-                            mass(q[1])
-                        ))
-                    })
-                    .collect()
-            } else {
-                return Err(fehlt() + crate::t!("einen oder mehr Punkte.", "one or more points."));
+            Bedingungswahl::Radius => {
+                if punkte.is_empty() && geraden.is_empty() && !runde_formen.is_empty() {
+                    runde_formen
+                        .iter()
+                        .map(|&f| {
+                            let (m, r) = match f {
+                                Skizzenform::Kreis { mitte, rand } => (mitte, rand),
+                                Skizzenform::Bogen { mitte, anfang, .. } => (mitte, anfang),
+                                Skizzenform::Linie { .. } => return None,
+                            };
+                            let (m, r) = (lage(m)?, lage(r)?);
+                            Some(format!(
+                                "radius {} = {}",
+                                bezug(bild, f)?,
+                                mass((r[0] - m[0]).hypot(r[1] - m[1]))
+                            ))
+                        })
+                        .collect()
+                } else {
+                    return Some(Err(fehlt()
+                        + crate::t!(
+                            "einen oder mehr Kreise und Bögen.",
+                            "one or more circles and arcs."
+                        )));
+                }
             }
-        }
-        Bedingungswahl::Deckend => {
-            if nur(2, 0, 0) {
-                Some(vec![format!(
-                    "coincident {} {}",
-                    name(punkte[0])?,
-                    name(punkte[1])?
-                )])
-            } else {
-                return Err(fehlt() + crate::t!("zwei Punkte.", "two points."));
-            }
-        }
-        Bedingungswahl::Auf => {
-            if punkte.len() == 1 && formen.len() == 1 {
-                Some(vec![format!(
-                    "on {}, {}",
-                    name(punkte[0])?,
-                    bezug(bild, formen[0])?
-                )])
-            } else {
-                return Err(fehlt()
-                    + crate::t!(
-                        "einen Punkt und eine Linie oder einen Kreis.",
-                        "a point and a line or a circle."
-                    ));
-            }
-        }
-        Bedingungswahl::Abstand => {
-            if nur(2, 0, 0) {
-                let (a, b) = (lage(punkte[0])?, lage(punkte[1])?);
-                Some(vec![format!(
-                    "distance {} {} = {}",
-                    name(punkte[0])?,
-                    name(punkte[1])?,
-                    mass((b[0] - a[0]).hypot(b[1] - a[1]))
-                )])
-            } else if nur(0, 1, 0) {
-                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
-                Some(vec![format!(
-                    "distance {} = {}",
-                    gtext(geraden[0])?,
-                    mass((b[0] - a[0]).hypot(b[1] - a[1]))
-                )])
-            } else if nur(1, 1, 0) {
-                let p = lage(punkte[0])?;
-                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
-                Some(vec![format!(
-                    "distance {}, {} = {}",
-                    name(punkte[0])?,
-                    gtext(geraden[0])?,
-                    mass(abstand_gerade(p, a, b))
-                )])
-            } else if nur(0, 2, 0) {
-                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
-                let c = lage(geraden[1].0)?;
-                Some(vec![format!(
-                    "distance {}, {} = {}",
-                    gtext(geraden[0])?,
-                    gtext(geraden[1])?,
-                    mass(abstand_gerade(c, a, b))
-                )])
-            } else {
-                return Err(fehlt()
-                    + crate::t!(
-                        "zwei Punkte, eine Linie, einen Punkt und eine Linie, oder zwei parallele Linien.",
-                        "two points, a line, a point and a line, or two parallel lines."
-                    ));
-            }
-        }
-        Bedingungswahl::Winkel => {
-            if nur(0, 2, 0) {
-                let (a, b) = (lage(geraden[0].0)?, lage(geraden[0].1)?);
-                let (c, d) = (lage(geraden[1].0)?, lage(geraden[1].1)?);
-                let (u, v) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
-                let w = (u[0] * v[1] - u[1] * v[0])
-                    .atan2(u[0] * v[0] + u[1] * v[1])
-                    .to_degrees();
-                Some(vec![format!(
-                    "angle {}, {} = {}[deg]",
-                    gtext(geraden[0])?,
-                    gtext(geraden[1])?,
-                    zahltext(w, 3)
-                )])
-            } else {
-                return Err(fehlt() + crate::t!("zwei Linien.", "two lines."));
-            }
-        }
-        Bedingungswahl::Radius => {
-            if punkte.is_empty() && geraden.is_empty() && !runde_formen.is_empty() {
-                runde_formen
-                    .iter()
-                    .map(|&f| {
-                        let (m, r) = match f {
-                            Skizzenform::Kreis { mitte, rand } => (mitte, rand),
-                            Skizzenform::Bogen { mitte, anfang, .. } => (mitte, anfang),
-                            Skizzenform::Linie { .. } => return None,
-                        };
-                        let (m, r) = (lage(m)?, lage(r)?);
-                        Some(format!(
-                            "radius {} = {}",
-                            bezug(bild, f)?,
-                            mass((r[0] - m[0]).hypot(r[1] - m[1]))
-                        ))
-                    })
-                    .collect()
-            } else {
-                return Err(fehlt()
-                    + crate::t!("einen oder mehr Kreise und Bögen.", "one or more circles and arcs."));
-            }
-        }
+        };
+        zeilen.map(Ok)
     };
-    zeilen.ok_or_else(fehlt)
+    regel().unwrap_or_else(|| Err(fehlt()))
 }
 
 /// Abstand des Punkts `p` von der Geraden durch `a` und `b`.
@@ -604,10 +608,14 @@ mod tests {
                     form: Skizzenform::Linie { anfang, ende },
                     konstruktion: false,
                     zeile: punkte.len() + i,
-                    bestimmt: Default::default(),
+                    bestimmt: protokoll::Bestimmtheit::Frei,
                 })
                 .collect(),
-            ..Default::default()
+            bedingungen: Vec::new(),
+            konturen: Vec::new(),
+            schwerpunkt: None,
+            hauptachse: None,
+            umgeklappt: None,
         }
     }
 

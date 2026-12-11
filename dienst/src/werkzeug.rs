@@ -15,12 +15,12 @@ use protokoll::{
     Werkzeuggriff, Werkzeuginhalt, Werkzeugkopf, Werkzeuglage, Werkzeugmeldung, Werkzeugstand,
     Wertquelle, ZiehAnfrage, ZiehAntwort,
 };
+use wirknetz_kern::Ort;
 use wirknetz_kern::ausdruck::Ausdruck;
 use wirknetz_kern::id::GroesseId;
 use wirknetz_kern::modell::{Inhalt, Modell};
 use wirknetz_kern::quelltext::{Aenderungsfehler, Elementart, Quelltext};
 use wirknetz_kern::rechnen::Belegung;
-use wirknetz_kern::Ort;
 use wirknetz_kern::werkzeug::{Bezug, Form, PunktNr, Skizze, Werkzeugblock, Werkzeugeintrag};
 
 use crate::bestand::{Bestand, Datei, Geladen};
@@ -104,7 +104,8 @@ pub(crate) fn anteile(modell: &Modell) -> Vec<protokoll::Werkzeuganteil> {
         .werkzeuge()
         .iter()
         .map(|w| {
-            let gehoert = |e: Option<&Werkzeugeintrag>| e.is_some_and(|e| e.kopf.name == w.kopf.name);
+            let gehoert =
+                |e: Option<&Werkzeugeintrag>| e.is_some_and(|e| e.kopf.name == w.kopf.name);
             protokoll::Werkzeuganteil {
                 art: art(w.kopf.art),
                 name: w.kopf.name.clone(),
@@ -126,7 +127,11 @@ pub(crate) fn anteile(modell: &Modell) -> Vec<protokoll::Werkzeuganteil> {
 /// Werte der inneren Größen nahe der Zeichnung, die alle Bedingungen mit den Werten der
 /// Belegung erfüllen; die Größen des Modells ohne Wert, die dabei mitgelöst werden, stehen
 /// danach in der Belegung. Sonst die Zeichnung selbst und `false`.
-fn geloest(modell: &Modell, eintrag: &Werkzeugeintrag, belegung: &mut Belegung) -> (Vec<f64>, bool) {
+fn geloest(
+    modell: &Modell,
+    eintrag: &Werkzeugeintrag,
+    belegung: &mut Belegung,
+) -> (Vec<f64>, bool) {
     let start = startwerte(modell, eintrag);
     match eintrag.ziehe(modell, belegung, &start, &[]) {
         Some(x) => {

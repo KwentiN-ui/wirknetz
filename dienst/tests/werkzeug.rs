@@ -129,6 +129,17 @@ fn oeffnen_mit_und_ohne_werte() {
             .all(|e| e.bestimmt == Bestimmtheit::Bestimmt || e.bestimmt == Bestimmtheit::Frei)
     );
 
+    // Die Frage wird gelöst; scheitert das (hier: 5 mm Durchbiegung braucht mehr
+    // Flächenmoment, als das volle Rechteck 80×50 hat), sagt ein Satz es.
+    let s = oeffne(&ord, Wertquelle::Frage("Wanddicke".to_owned()));
+    assert!(
+        s.unerfuellbar
+            .as_deref()
+            .is_some_and(|u| u.contains("nicht lösen") || u.contains("cannot be solved")),
+        "{:?}",
+        s.unerfuellbar
+    );
+
     let u = ord
         .bestand()
         .uebersicht(&UebersichtAnfrage {

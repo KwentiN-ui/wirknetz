@@ -1120,6 +1120,12 @@ mod tests {
                         nachweise: 1,
                         vorzugeben: 2,
                     }),
+                    werkzeuge: vec![crate::Werkzeuganteil {
+                        art: crate::Werkzeugart::Skizze,
+                        name: "Profil".into(),
+                        groessen: 24,
+                        gleichungen: 16,
+                    }],
                 },
             });
         }
