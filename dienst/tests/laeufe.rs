@@ -55,7 +55,7 @@ fn balken_liefert_laufbild() {
         &["Nachweis Durchbiegung", "Nachweis Spannung"],
     );
     let a = b.frage(&f).unwrap();
-    assert!(a.einfluss_offen);
+    assert!(!a.einfluss_offen);
     // Nur f ist eine Zahl; w und M sind Kurven.
     assert_eq!(a.ergebnisse.len(), 1);
     let [bild] = a.laeufe.as_slice() else {

@@ -915,7 +915,8 @@ pub struct Antwort {
     ungenutzt: Vec<ZusatzId>,
     bezug: Option<String>,
     verlaeufe: Vec<crate::rechnen::Feldkurve>,
-    einfluss_offen: bool,
+    einfluss_grund: Option<crate::rechnen::Einflussgrund>,
+    knappe_extreme: Vec<crate::rechnen::Knappesextrem>,
 }
 
 impl Antwort {
@@ -1025,7 +1026,8 @@ impl Antwort {
             .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
             verlaeufe,
-            einfluss_offen: loesung.einfluss_offen(),
+            einfluss_grund: loesung.einfluss_grund().cloned(),
+            knappe_extreme: loesung.knappe_extreme().to_vec(),
             stuetzen,
             nachweise,
             faelle,
@@ -1091,11 +1093,24 @@ impl Antwort {
         &self.verlaeufe
     }
 
-    /// `true`, wenn Einflüsse und Grenzabstände fehlen, weil die Frage Verläufe hat (sie
-    /// kommen mit M29): Die Listen sind dann leer, nicht null.
+    /// `true`, wenn Einflüsse und Grenzabstände fehlen (nur bei Fragen mit Verläufen, Grund
+    /// in [`Antwort::einfluss_grund`]): Die Listen sind dann leer, nicht null.
     #[must_use]
     pub fn einfluss_offen(&self) -> bool {
-        self.einfluss_offen
+        self.einfluss_grund.is_some()
+    }
+
+    /// Warum Einflüsse fehlen; `None`, wenn sie da sind.
+    #[must_use]
+    pub fn einfluss_grund(&self) -> Option<&crate::rechnen::Einflussgrund> {
+        self.einfluss_grund.as_ref()
+    }
+
+    /// Extreme über Verläufen mit einem fast gleich hohen zweiten Buckel: Ihr Einfluss gilt
+    /// nur einseitig ([`crate::Knappesextrem`]).
+    #[must_use]
+    pub fn knappe_extreme(&self) -> &[crate::rechnen::Knappesextrem] {
+        &self.knappe_extreme
     }
 
     /// Nachweise in der Reihenfolge der Frage.
@@ -1337,7 +1352,7 @@ fn miss_seiten(
         });
     }
     let mit_abstand = masse.iter().any(|m| matches!(m, Mass::Linear { .. }));
-    // Über Verläufe: Kennzahlen oder die ungünstigste Stelle. Einflüsse kommen mit M29.
+    // Über Verläufe: Kennzahlen oder die ungünstigste Stelle.
     if let Some(seiten) = loesung.seiten_im_verlauf(links, rechts, !mit_abstand) {
         let Some((l, r, stelle)) = seiten.filter(|(l, r, _)| l.is_finite() && r.is_finite()) else {
             return nicht_auswertbar();
@@ -1355,13 +1370,32 @@ fn miss_seiten(
         } else {
             ((l / r).ln(), 1.0)
         };
+        // Ableitungen über die Vorwärtsrechnung der Verläufe; fehlen sie, keine
+        // Grenzabstände (nie eine falsche Zahl).
+        let je_bekannt = loesung
+            .seiten_einfluss_im_verlauf(links, rechts, !mit_abstand)
+            .map(|liste| {
+                liste
+                    .into_iter()
+                    .map(|(x, dl, dr)| {
+                        let d = if mit_abstand {
+                            dl - dr
+                        } else {
+                            dl / l - dr / r
+                        };
+                        (x, d)
+                    })
+                    .filter(|(_, d)| d.is_finite())
+                    .collect()
+            })
+            .unwrap_or_default();
         return Ok(Ok(Nachweismass {
             links: l,
             rechts: r,
             mit_abstand,
             ueberschuss,
             skala,
-            je_bekannt: HashMap::new(),
+            je_bekannt,
             stelle,
         }));
     }

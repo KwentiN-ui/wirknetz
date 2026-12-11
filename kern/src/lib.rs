@@ -153,8 +153,8 @@ pub use rechengang::{
     Schritt, Term, Weg,
 };
 pub use rechnen::{
-    Abweichung, Belegung, Feldkurve, HOECHSTE_ANLAEUFE, Kennort, Loesung, Ort, RechenFehler, Start,
-    Vorlage, Widerspruch, loesungen_im_thread,
+    Abweichung, Belegung, Einflussgrund, Feldkurve, HOECHSTE_ANLAEUFE, KNAPPER_BUCKEL, Kennort,
+    Knappesextrem, Loesung, Ort, RechenFehler, Start, Vorlage, Widerspruch, loesungen_im_thread,
 };
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,

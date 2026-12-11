@@ -169,7 +169,7 @@ fn antwort_mit_verlauf_und_nachweisen() {
         &["Nachweis Durchbiegung", "Nachweis Spannung"],
     );
     let antwort = Antwort::aus(&los).unwrap();
-    assert!(antwort.einfluss_offen());
+    assert!(!antwort.einfluss_offen(), "{:?}", los.einfluss_grund());
     assert_eq!(antwort.ergebnisse().len(), 1);
     let [w, mm] = antwort.verlaeufe() else {
         panic!("{:?}", antwort.verlaeufe().len());

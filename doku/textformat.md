@@ -168,8 +168,15 @@ Fallvergleich über `x` muss `x` allein auf einer Seite haben (`x < a`, nicht `2
 Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über einen Verlauf,
 laufende Integrale, Kennzahlen in Kennzahlen, Ableitungen über der Ordnung der
 Gleichungen, `argmax`/`first` als Bedingung im selben Teil, in dem der Verlauf
-gelöst wird. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
-„kommt später“).
+gelöst wird.
+
+Einflüsse, Exponenten, Waage und Grenzabstände gibt es auch bei Fragen mit Verläufen. Der Kern
+leitet dazu das ganze diskrete System ab (das Gitter wandert mit Grenzen wie `L` und Stellen
+wie `a`), die Zahlen passen also genau zu den angezeigten Werten. `max` und `min` wirken über
+den Wert an ihrer Stelle, `first` zusätzlich über das Wandern der Stelle. Hat ein `max` einen
+zweiten, fast gleich hohen Buckel, kennzeichnet die Antwort das: Der Einfluss gilt dann nur in
+Richtung des heutigen Buckels. Liest ein Block den Ort eines Extrems (`argmax`, `argmin`),
+fehlt der Einfluss noch, und die Antwort sagt warum.
 
 ## Tabellen, Kennlinien und Fälle
 

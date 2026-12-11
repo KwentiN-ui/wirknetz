@@ -26,7 +26,8 @@ struct Treppenzeile {
     start: usize,
     gitter: Vec<f64>,
     schwanz: Vec<f64>,
-    rechts: f64,
+    /// Je rechter Seite ein Wert.
+    rechts: Vec<f64>,
 }
 
 impl Treppenzeile {
@@ -64,6 +65,19 @@ impl Treppe {
     /// Hängt eine Zeile an: Einträge `(Spalte, Wert)`, Spalten ab `gitter` gehören zum
     /// Schwanz; doppelte Spalten werden addiert. `None` bei einer Spalte außerhalb.
     pub(crate) fn zeile(&mut self, eintraege: &[(usize, f64)], rechts: f64) -> Option<()> {
+        self.zeile_mit(eintraege, vec![rechts])
+    }
+
+    /// Wie [`Self::zeile`], mit mehreren rechten Seiten (alle Zeilen gleich viele): Eine
+    /// Zerlegung löst alle zugleich.
+    pub(crate) fn zeile_mit(&mut self, eintraege: &[(usize, f64)], rechts: Vec<f64>) -> Option<()> {
+        if self
+            .zeilen
+            .first()
+            .is_some_and(|z| z.rechts.len() != rechts.len())
+        {
+            return None;
+        }
         let mut erste = usize::MAX;
         let mut letzte = 0;
         for &(s, _) in eintraege {
@@ -99,11 +113,16 @@ impl Treppe {
     }
 
     /// Löst das System. `None`, wenn es nicht quadratisch, singulär oder nicht endlich ist.
+    pub(crate) fn loese(self) -> Option<Vec<f64>> {
+        self.loese_alle()?.into_iter().next()
+    }
+
+    /// Löst das System für jede rechte Seite. `None` wie bei [`Self::loese`].
     #[expect(
         clippy::too_many_lines,
         reason = "Vorwärts, Schwanz und Rückwärts in einem Zug"
     )]
-    pub(crate) fn loese(self) -> Option<Vec<f64>> {
+    pub(crate) fn loese_alle(self) -> Option<Vec<Vec<f64>>> {
         let Self {
             gitter,
             schwanz,
@@ -174,7 +193,9 @@ impl Treppe {
                 for (x, y) in zeile.schwanz.iter_mut().zip(&pivot.schwanz) {
                     *x -= faktor * y;
                 }
-                zeile.rechts -= faktor * pivot.rechts;
+                for (x, y) in zeile.rechts.iter_mut().zip(&pivot.rechts) {
+                    *x -= faktor * y;
+                }
             }
             *verbraucht.get_mut(p)? = true;
             pivots.push(p);
@@ -189,29 +210,40 @@ impl Treppe {
         if rest.len() != schwanz {
             return None;
         }
-        let x_schwanz = if schwanz == 0 {
-            Vec::new()
-        } else {
-            loese_linear(
-                rest.iter().map(|z| z.schwanz.clone()).collect(),
-                rest.iter().map(|z| z.rechts).collect(),
-            )?
-        };
-        // Rückwärts einsetzen.
-        let mut x = vec![0.0; gitter];
-        for (spalte, &p) in pivots.iter().enumerate().rev() {
-            let zeile = zeilen.get(p)?;
-            let mut summe = zeile.rechts;
-            for s in (spalte + 1)..zeile.ende() {
-                summe -= zeile.bei(s) * x.get(s)?;
+        let seiten = zeilen.first().map_or(0, |z| z.rechts.len());
+        let mut loesungen = Vec::with_capacity(seiten);
+        let matrix: Vec<Vec<f64>> = rest.iter().map(|z| z.schwanz.clone()).collect();
+        for r in 0..seiten {
+            let x_schwanz = if schwanz == 0 {
+                Vec::new()
+            } else {
+                loese_linear(
+                    matrix.clone(),
+                    rest.iter()
+                        .map(|z| z.rechts.get(r).copied())
+                        .collect::<Option<_>>()?,
+                )?
+            };
+            // Rückwärts einsetzen.
+            let mut x = vec![0.0; gitter];
+            for (spalte, &p) in pivots.iter().enumerate().rev() {
+                let zeile = zeilen.get(p)?;
+                let mut summe = *zeile.rechts.get(r)?;
+                for s in (spalte + 1)..zeile.ende() {
+                    summe -= zeile.bei(s) * x.get(s)?;
+                }
+                for (a, xs) in zeile.schwanz.iter().zip(&x_schwanz) {
+                    summe -= a * xs;
+                }
+                *x.get_mut(spalte)? = summe / zeile.bei(spalte);
             }
-            for (a, xs) in zeile.schwanz.iter().zip(&x_schwanz) {
-                summe -= a * xs;
+            x.extend(x_schwanz);
+            if !x.iter().all(|v| v.is_finite()) {
+                return None;
             }
-            *x.get_mut(spalte)? = summe / zeile.bei(spalte);
+            loesungen.push(x);
         }
-        x.extend(x_schwanz);
-        x.iter().all(|v| v.is_finite()).then_some(x)
+        Some(loesungen)
     }
 }
 
