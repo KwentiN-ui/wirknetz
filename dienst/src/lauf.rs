@@ -7,8 +7,9 @@
 //! stehen in SI und lesen die Größen in ihren Einheiten, die Kurven sind in diesen Einheiten.
 
 use protokoll::{
-    FrageFehler, GeisterAnfrage, Geisterantwort, Geisterbild, Geisterkurve, Kennung, Laufbedingung,
-    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
+    BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, FrageFehler, GeisterAnfrage,
+    Geisterantwort, Geisterbild, Geisterkurve, Kennung, Laufband, Laufbedingung, Laufbewertung,
+    Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 use wirknetz_kern::{
     Ausdruck, Blockart, Blockkennung, Feldknoten, Feldkurve, Feldrolle, GroesseId, Inhalt, Kennart,
@@ -90,6 +91,154 @@ impl Bestand {
             laeufe,
         })
     }
+}
+
+/// Gleich verteilte Stellen des Bands über einem Bereich (dazu je Bruchstelle zwei).
+const BANDPUNKTE: usize = 41;
+
+impl Bestand {
+    /// Das Band um die Verläufe der Frage: je Verlauf an [`BANDPUNKTE`] Stellen (und
+    /// beiderseits jeder Bruchstelle) der kleinste und größte Wert, wenn die unsicheren
+    /// Größen mit Bereich und die Größen über einem Bereich der Frage ihre Spannen
+    /// durchlaufen (Ecken des Kastens, [`wirknetz_kern::verlaufsbaender`]). Ohne solche
+    /// Größen ein leerer Kasten, ohne zu rechnen. Ein Band, das sich nicht rechnen lässt,
+    /// steht als Satz in der Antwort.
+    ///
+    /// # Errors
+    /// [`FrageFehler`] wie bei [`Bestand::frage`]; eine Größe unbekannt (Kennung).
+    pub fn band(&self, anfrage: &BandAnfrage) -> Result<Bandantwort, FrageFehler> {
+        let (voll, _) = self.bereite_vor_nachsichtig(&anfrage.frage)?;
+        let modell = voll.geladen.modell();
+        // Kasten: unsichere Größen mit Bereich, darüber die Bereiche der Frage.
+        let mut kasten: Vec<(wirknetz_kern::Kastengroesse, Bandherkunft)> =
+            wirknetz_kern::Unsichere::der_frage(&voll.geprueft, &voll.belegung, None)
+                .kasten
+                .into_iter()
+                .map(|k| (k, Bandherkunft::Unsicher))
+                .collect();
+        for a in &anfrage.frage.bereiche {
+            let id = modell.groesse_id(a.groesse.als_str()).ok_or_else(|| {
+                FrageFehler::UnbekannteKennung(Kennung::Groesse(a.groesse.clone()))
+            })?;
+            let Some(k) = crate::frage::spanne(modell, id, a)
+                .and_then(|(von, bis)| wirknetz_kern::Kastengroesse::neu(id, von, bis).ok())
+            else {
+                // Ohne Spanne meldet die Antwort über den Bereich den Fehler.
+                continue;
+            };
+            kasten.retain(|(u, _)| u.groesse() != id);
+            kasten.push((k, Bandherkunft::Bereich));
+        }
+        if kasten.is_empty() {
+            return Ok(Bandantwort {
+                kasten: Vec::new(),
+                baender: Ok(Vec::new()),
+            });
+        }
+        let (loesung, _) = loese(&voll)?;
+        let vorlage = loesung.vorlage();
+        let mut t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
+        let groessen: Vec<wirknetz_kern::Kastengroesse> = kasten.iter().map(|(k, _)| *k).collect();
+        let mut laeufe = Vec::new();
+        for (lauf_id, lauf) in modell.laeufe().alle().iter() {
+            let felder: Vec<GroesseId> = modell
+                .laeufe()
+                .felder(lauf_id)
+                .into_iter()
+                .filter(|&f| loesung.verlauf(f).is_some())
+                .collect();
+            let Some(x) = felder
+                .first()
+                .and_then(|&f| loesung.verlauf(f))
+                .map(|k| k.x().to_vec())
+            else {
+                continue;
+            };
+            let baender = match wirknetz_kern::verlaufsbaender(
+                &voll.geprueft,
+                &voll.belegung,
+                &groessen,
+                &felder,
+                &bandanteile(&x),
+                Some(&vorlage),
+            ) {
+                Ok(b) => b,
+                Err(f) => {
+                    return Ok(Bandantwort {
+                        kasten: bandkasten(&mut t, &kasten)?,
+                        baender: Err(f.to_string()),
+                    });
+                }
+            };
+            let kurven = baender
+                .iter()
+                .map(|b| {
+                    Ok(Bandkurve {
+                        feld: t.g(b.feld())?,
+                        x: b.x().to_vec(),
+                        unten: b.unten().to_vec(),
+                        oben: b.oben().to_vec(),
+                        wirkende: b
+                            .wirkende()
+                            .iter()
+                            .map(|&g| t.g(g))
+                            .collect::<Result<_, _>>()?,
+                    })
+                })
+                .collect::<Result<Vec<_>, FrageFehler>>()?;
+            laeufe.push(Laufband {
+                lauf: t.g(lauf.groesse())?,
+                kurven,
+            });
+        }
+        Ok(Bandantwort {
+            kasten: bandkasten(&mut t, &kasten)?,
+            baender: Ok(laeufe),
+        })
+    }
+}
+
+/// Der Kasten des Bands in Namen des Protokolls.
+fn bandkasten(
+    t: &mut Uebersetzer<'_>,
+    kasten: &[(wirknetz_kern::Kastengroesse, Bandherkunft)],
+) -> Result<Vec<Bandgroesse>, FrageFehler> {
+    kasten
+        .iter()
+        .map(|(k, herkunft)| {
+            Ok(Bandgroesse {
+                groesse: t.g(k.groesse())?,
+                herkunft: *herkunft,
+                von: k.von(),
+                bis: k.bis(),
+            })
+        })
+        .collect()
+}
+
+/// Anteile des Bereichs für das Band: [`BANDPUNKTE`] gleich verteilt, dazu je innerer
+/// Bruchstelle der Stützstellen `x` eine Stelle knapp links und die Bruchstelle selbst
+/// (der Kern liest dort den Wert rechts), damit Sprünge senkrecht bleiben.
+fn bandanteile(x: &[f64]) -> Vec<f64> {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "Punktzahl klein, exakt als f64 darstellbar"
+    )]
+    let mut anteile: Vec<f64> = (0..BANDPUNKTE)
+        .map(|i| i as f64 / (BANDPUNKTE - 1) as f64)
+        .collect();
+    if let (Some(&x0), Some(&x1)) = (x.first(), x.last())
+        && x1 > x0
+    {
+        for b in bruchstellen(x) {
+            let s = (b - x0) / (x1 - x0);
+            anteile.extend([s - 1e-9, s]);
+        }
+    }
+    anteile.retain(|s| (0.0..=1.0).contains(s));
+    anteile.sort_by(f64::total_cmp);
+    anteile.dedup();
+    anteile
 }
 
 /// Größte Zahl an Stützstellen eines Laufbilds auf der Leitung; feinere Kurven werden
