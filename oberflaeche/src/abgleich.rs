@@ -99,6 +99,8 @@ pub fn Abgleichseite() -> impl IntoView {
     });
 
     view! {
+        <crate::Kopfleiste/>
+        <div class="blatt">
         <h1>{move || t!(format!("Abgleich, Modell {}", modell.get()), format!("Fit, model {}", modell.get()))}</h1>
         <p><a href=move || crate::werkbank::modell_pfad(&modell.get())>{t!("zur Frage an das Modell", "to the question on the model")}</a></p>
         <div class="arbeit">
@@ -147,6 +149,7 @@ pub fn Abgleichseite() -> impl IntoView {
                     })}
                 </Suspense>
             </section>
+        </div>
         </div>
     }
 }

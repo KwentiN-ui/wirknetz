@@ -85,6 +85,24 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
     }
 }
 
+/// Die Kopfleiste jeder Seite: Marke (zur Startseite), was die Seite dazugibt (Datei,
+/// Vorwahl, Suche), rechts die Sprache.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "das Makro component übernimmt must_use nicht auf die erzeugte Funktion"
+)]
+#[component]
+pub(crate) fn Kopfleiste(#[prop(optional)] children: Option<Children>) -> impl IntoView {
+    view! {
+        <header class="kopf">
+            <a href="/" class="marke" title=t!("Zur Startseite: alle Modelle", "To the start page: all models")>"wirknetz"</a>
+            {children.map(|c| c())}
+            <span class="kopf-rest"></span>
+            <sprache::Sprachwahl/>
+        </header>
+    }
+}
+
 /// Die Anwendung mit ihren Seiten: Modellliste, Frage, Abgleich.
 #[expect(
     clippy::must_use_candidate,
@@ -98,13 +116,14 @@ pub fn App() -> impl IntoView {
         <Stylesheet id="wirknetz" href="/pkg/wirknetz.css"/>
         <Title text="wirknetz"/>
         <Router>
-            <header class="kopf">
-                <a href="/">"wirknetz"</a>
-                <sprache::Sprachwahl/>
-            </header>
             <main>
                 <Routes fallback=|| {
-                    view! { <teile::Meldung art=teile::MeldungArt::Fehler text=t!("Seite nicht gefunden", "Page not found").to_owned()/> }
+                    view! {
+                        <Kopfleiste/>
+                        <div class="blatt">
+                            <teile::Meldung art=teile::MeldungArt::Fehler text=t!("Seite nicht gefunden", "Page not found").to_owned()/>
+                        </div>
+                    }
                 }>
                     <Route path=StaticSegment("") view=liste::Startseite/>
                     <Route path=(StaticSegment("datei"), WildcardSegment("pfad")) view=werkbank::Werkbankseite/>

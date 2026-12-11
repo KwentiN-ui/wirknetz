@@ -2061,10 +2061,11 @@ pub(crate) fn GroessenSuche(
         text.set(String::new());
     };
     view! {
-        <label class="suche">
-            {t!("Größe suchen ", "Search quantity ")}
+        <div class="suche suchzeile">
             <input
                 type="search"
+                placeholder=t!("Größe suchen …", "Search quantity …")
+                aria-label=t!("Größe suchen", "Search quantity")
                 prop:value=move || text.get()
                 on:input:target=move |ev| text.set(ev.target().value())
                 on:keydown=move |ev| {
@@ -2076,7 +2077,6 @@ pub(crate) fn GroessenSuche(
                     }
                 }
             />
-            " "
             <select
                 aria-label=t!("Art der Größe", "Kind of quantity")
                 on:change:target=move |ev| art_filter.set(art_aus_text(&ev.target().value()))
@@ -2087,7 +2087,7 @@ pub(crate) fn GroessenSuche(
                 <option value="unsicher">{t!("unsicher", "uncertain")}</option>
                 <option value="folgt">{t!("folgt aus dem Modell", "follows from the model")}</option>
             </select>
-        </label>
+        </div>
         <Transition fallback=|| ()>
             {move || Suspend::new(async move {
                 match treffer.await {
@@ -2329,11 +2329,11 @@ fn NachweisWahl(
             </For>
         </ul>
         {weitere}
-        <label class="suche">
-            {t!("Nachweis suchen ", "Search check ")}
+        <label class="suche suchzeile">
             <input
                 type="search"
-                placeholder="Name oder Formel; leer: alle"
+                aria-label=t!("Nachweis suchen", "Search check")
+                placeholder=t!("Nachweis suchen: Name oder Formel; leer: alle", "Search check: name or formula; empty: all")
                 prop:value=move || text.get()
                 on:input:target=move |ev| text.set(ev.target().value())
                 on:focus=move |_| offen.set(true)

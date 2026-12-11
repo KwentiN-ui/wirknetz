@@ -324,7 +324,21 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     }
                     _ => ().into_any(),
                 };
-                view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{inhalt(&k)}</div> }
+                // Was das Formular schon zeigt, steht nur noch eingeklappt darunter.
+                let doppelt = bearbeiten.is_some()
+                    && matches!(k.element, Ebenenelement::Groesse(_) | Ebenenelement::Block(_));
+                let info = if doppelt {
+                    view! {
+                        <details class="im-text">
+                            <summary>{t!("Wie es im Text steht", "As written in the text")}</summary>
+                            {inhalt(&k)}
+                        </details>
+                    }
+                    .into_any()
+                } else {
+                    inhalt(&k)
+                };
+                view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{info}</div> }
                     .into_any()
             }
             None => {
