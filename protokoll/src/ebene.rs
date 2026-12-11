@@ -117,6 +117,21 @@ pub struct Bausteinwahl {
     pub aus: Option<DateiPfad>,
 }
 
+/// Ein Werkzeug (etwa eine Skizze) als ein Knoten der Ebene; seine inneren Größen und
+/// Blöcke zeigt es nicht einzeln, das Werkzeug selbst öffnet sie.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WerkzeugInfo {
+    /// Art.
+    pub art: crate::Werkzeugart,
+    /// Name in der Ebene.
+    pub name: String,
+    /// Beschreibung aus dem Kopf.
+    pub beschreibung: Option<String>,
+    /// Umriss als Vorschau: Linienzüge im Feld −1..1 (y nach unten, Seitenverhältnis
+    /// erhalten), ohne Hilfslinien.
+    pub umriss: Vec<Vec<[f64; 2]>>,
+}
+
 /// Ein Element der Ebene.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Ebenenelement {
@@ -128,6 +143,8 @@ pub enum Ebenenelement {
     /// Eine Auswahl oder ein Katalog, dieser mit höchstens
     /// [`crate::KATALOG_ZEILEN_BILD`] Zeilen seiner Tabelle.
     Auswahl(AuswahlInfo),
+    /// Ein Werkzeug als ein Knoten mit seinem Umriss.
+    Werkzeug(WerkzeugInfo),
     /// Ein Teil als Kasten.
     Teil {
         /// Name in der Ebene.

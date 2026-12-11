@@ -71,6 +71,21 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
         )
     };
     match &k.element {
+        Ebenenelement::Werkzeug(w) => {
+            let art = crate::werkzeugrahmen::eintrag(w.art);
+            view! {
+                <h3 class="eigenschaft-titel">
+                    <span class="beschreibung">{w.beschreibung.clone().unwrap_or_default()}</span>
+                    " " <span class="name">{w.name.clone()}</span>
+                </h3>
+                <table class="eigenschaften">
+                    {zeile((art.name)(), w.name.clone())}
+                    {zeile(t!("Zeilen", "Lines"), zeilen)}
+                </table>
+                <p class="rest">{t!("Doppelklick auf den Knoten öffnet das Werkzeug.", "Double-click the node to open the tool.")}</p>
+            }
+            .into_any()
+        }
         Ebenenelement::Groesse(g) => view! {
             <h3 class="eigenschaft-titel">
                 <span class="beschreibung">{g.beschreibung.clone()}</span>

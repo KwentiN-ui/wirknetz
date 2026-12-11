@@ -247,6 +247,7 @@ enum Bezug<E: Ebene> {
     Block(BlockId<E>),
     Auswahl(AuswahlId<E>),
     Teil(TeilId<E>),
+    Werkzeug(wirknetz_kern::id::WerkzeugId<E>),
 }
 
 /// Ein Element der Ebene vor der Lage.
@@ -272,6 +273,17 @@ struct Elemente<E: Ebene> {
     bloecke: Vec<BlockId<E>>,
     auswahlen: Vec<AuswahlId<E>>,
     teile: Vec<TeilId<E>>,
+    /// Werkzeuge als je ein Knoten (nur auf der obersten Ebene).
+    werkzeuge: Vec<Werkzeugknoten<E>>,
+}
+
+/// Ein Werkzeug der Ebene mit allem, was der Knoten braucht.
+struct Werkzeugknoten<E: Ebene> {
+    id: wirknetz_kern::id::WerkzeugId<E>,
+    info: protokoll::WerkzeugInfo,
+    zeilen: Option<Zeilen>,
+    gebunden: Vec<GroesseId<E>>,
+    nutzer: Vec<BlockId<E>>,
 }
 
 impl Elemente<Modellebene> {
@@ -284,6 +296,7 @@ impl Elemente<Modellebene> {
                 .iter()
                 .map(|(id, _)| id)
                 .filter(|g| m.herkunft(*g).is_some_and(|h| h.pfad().is_empty()))
+                .filter(|g| m.werkzeug_von_groesse(*g).is_none())
                 .collect(),
             bloecke: m
                 .bloecke()
@@ -291,6 +304,7 @@ impl Elemente<Modellebene> {
                 .filter(|(id, b)| {
                     !matches!(b.inhalt(), Inhalt::Katalogspalte { .. })
                         && m.block_herkunft(*id).is_some_and(|h| h.pfad().is_empty())
+                        && !m.ist_innenblock(*id)
                 })
                 .map(|(id, _)| id)
                 .collect(),
@@ -302,7 +316,33 @@ impl Elemente<Modellebene> {
                 .map(|(id, _)| id)
                 .collect(),
             teile: m.oberste_teile().collect(),
+            werkzeuge: m
+                .werkzeuge()
+                .iter()
+                .filter_map(|w| {
+                    let id = m.werkzeug_id(&w.kopf.name)?;
+                    let kanten = m.werkzeugkanten(id)?;
+                    Some(Werkzeugknoten {
+                        id,
+                        info: crate::werkzeug::knoteninfo(m, w),
+                        zeilen: None,
+                        gebunden: kanten.gebunden,
+                        nutzer: kanten.nutzer,
+                    })
+                })
+                .collect(),
         }
+    }
+
+    /// Die Zeilen der Werkzeuge aus dem Text der Datei.
+    fn mit_zeilen(mut self, text: Option<&str>) -> Self {
+        if let Some(text) = text {
+            for w in &mut self.werkzeuge {
+                w.zeilen = crate::werkzeug::abschnitt_von_bis(text, &w.info.name)
+                    .map(|(erste, letzte)| Zeilen { erste, letzte });
+            }
+        }
+        self
     }
 }
 
@@ -318,6 +358,7 @@ impl Elemente<wirknetz_kern::Bausteinebene> {
                 .collect(),
             auswahlen: b.auswahlen().map(|(id, _)| id).collect(),
             teile: b.teile().map(|(id, _)| id).collect(),
+            werkzeuge: Vec::new(),
         }
     }
 }
@@ -464,11 +505,25 @@ fn zeichne<E: Ebene>(
             },
         ));
     }
+    for w in &el.werkzeuge {
+        let z = w.zeilen.unwrap_or(ersatz);
+        roh.push((
+            z.erste,
+            4,
+            Roh {
+                element: Ebenenelement::Werkzeug(w.info.clone()),
+                zeilen: z,
+                bezug: Bezug::Werkzeug(w.id),
+                groesse: (protokoll::SYMBOL_KASTEN, protokoll::SYMBOL_KASTEN),
+                ort: netz.lage().ort(Bildelement::Werkzeug(w.id)),
+            },
+        ));
+    }
     // Reihenfolge des Texts; der Sortierschlüssel ist eindeutig genug, sort_by_key ist
     // stabil.
     roh.sort_by_key(|(zeile, art, _)| (*zeile, *art));
     let roh: Vec<Roh<E>> = roh.into_iter().map(|(_, _, r)| r).collect();
-    let verbindungen = verbindungen(netz, &roh);
+    let verbindungen = verbindungen(netz, &roh, &el.werkzeuge);
     Gezeichnet { roh, verbindungen }
 }
 
@@ -506,10 +561,16 @@ fn aussen_benutzt<E: Ebene>(
 }
 
 /// Die Verbindungen zwischen den Elementen `roh` der Ebene `netz`, als Nummern in `roh`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Schleife je Art der Verbindung, nebeneinander lesbar"
+)]
 fn verbindungen<E: Ebene>(
     netz: &Modell<E>,
     roh: &[Roh<E>],
+    werkzeuge: &[Werkzeugknoten<E>],
 ) -> BTreeSet<(usize, usize, Verbindungsart)> {
+    let mut werkzeug_nr: HashMap<wirknetz_kern::id::WerkzeugId<E>, usize> = HashMap::new();
     let mut groesse_nr: HashMap<GroesseId<E>, usize> = HashMap::new();
     let mut block_nr: HashMap<BlockId<E>, usize> = HashMap::new();
     let mut auswahl_nr: HashMap<AuswahlId<E>, usize> = HashMap::new();
@@ -527,6 +588,9 @@ fn verbindungen<E: Ebene>(
             }
             Bezug::Teil(t) => {
                 teil_nr.insert(t, i);
+            }
+            Bezug::Werkzeug(w) => {
+                werkzeug_nr.insert(w, i);
             }
         }
     }
@@ -601,6 +665,23 @@ fn verbindungen<E: Ebene>(
                         innen: innen.to_owned(),
                     },
                 ));
+            }
+        }
+    }
+    // Ein Werkzeug ist an die Größen gebunden, die seine Maße nennen; Blöcke nutzen seine
+    // Ergebnisse.
+    for w in werkzeuge {
+        let Some(&i) = werkzeug_nr.get(&w.id) else {
+            continue;
+        };
+        for &g in &w.gebunden {
+            if let Some(j) = ziel(g) {
+                verbindungen.insert((i, j, Verbindungsart::Port));
+            }
+        }
+        for b in &w.nutzer {
+            if let Some(&j) = block_nr.get(b) {
+                verbindungen.insert((j, i, Verbindungsart::Port));
             }
         }
     }
@@ -1445,6 +1526,7 @@ fn adresswert(e: &Ebenenelement) -> String {
         Ebenenelement::Block(b) => format!("block:{}", b.name),
         Ebenenelement::Auswahl(a) => format!("auswahl:{}", a.name),
         Ebenenelement::Teil { name, .. } => format!("teil:{name}"),
+        Ebenenelement::Werkzeug(w) => format!("werkzeug:{}", w.name),
     }
 }
 
@@ -1591,7 +1673,11 @@ fn zeichne_ebene<E: Ebene>(
     anfrage: &EbenenAnfrage,
     lagen: &Lagen,
 ) -> (Ebeneninhalt, Vec<(Bezug<E>, KnotenNr)>) {
-    let elemente = el.groessen.len() + el.bloecke.len() + el.auswahlen.len() + el.teile.len();
+    let elemente = el.groessen.len()
+        + el.bloecke.len()
+        + el.auswahlen.len()
+        + el.teile.len()
+        + el.werkzeuge.len();
     if elemente > GRENZE_EBENE {
         return (
             Ebeneninhalt::EbeneZuGross {
@@ -1753,7 +1839,7 @@ fn verwendungswerte<E: Ebene>(
             let wert = match *bezug {
                 Bezug::Groesse(g) => werte.groesse(modell.name(groesse(g)?)?),
                 Bezug::Block(b) => werte.block(modell.block(block(b)?)?.name()),
-                Bezug::Auswahl(_) | Bezug::Teil(_) => None,
+                Bezug::Auswahl(_) | Bezug::Teil(_) | Bezug::Werkzeug(_) => None,
             }?;
             Some((*nr, wert))
         })
@@ -1980,7 +2066,7 @@ impl Bestand {
                     erste: 1,
                     letzte: datei.text().map_or(1, |t| t.lines().count().max(1)),
                 };
-                let el = Elemente::oberste(modell);
+                let el = Elemente::oberste(modell).mit_zeilen(datei.text().map(AsRef::as_ref));
                 let (inhalt, bezuege) =
                     zeichne_ebene(modell, &el, modell, ersatz, anfrage, &geladen.lagen);
                 let werte = beantwortet.map(|r| {
@@ -2531,6 +2617,7 @@ fn rang(element: &Ebenenelement, nadel: &[String]) -> Option<u16> {
         Ebenenelement::Block(b) => (b.name.to_string(), b.formel.clone()),
         Ebenenelement::Auswahl(a) => (a.name.to_string(), String::new()),
         Ebenenelement::Teil { name, baustein, .. } => (name.to_string(), baustein.to_string()),
+        Ebenenelement::Werkzeug(w) => (w.name.clone(), w.beschreibung.clone().unwrap_or_default()),
     };
     guete(&name, &rest, nadel)
 }

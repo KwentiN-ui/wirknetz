@@ -73,6 +73,95 @@ fn abschnittszeilen(text: &str, werkzeug: &str) -> Option<(usize, Vec<usize>)> {
     Some((vorher + kopf + 1, innen))
 }
 
+/// Erste und letzte Zeile (ab 1) des Abschnitts eines Werkzeugs, vom Kopf bis `end`.
+pub(crate) fn abschnitt_von_bis(text: &str, werkzeug: &str) -> Option<(usize, usize)> {
+    let (kopf, zeilen) = abschnittszeilen(text, werkzeug)?;
+    let letzte = zeilen.last().copied().unwrap_or(kopf);
+    // `end` steht hinter der letzten Zeile des Inhalts.
+    let ende = text
+        .lines()
+        .enumerate()
+        .skip(letzte)
+        .find(|(_, z)| z.trim() == "end")
+        .map_or(letzte, |(i, _)| i + 1);
+    Some((kopf, ende))
+}
+
+/// Der Knoten eines Werkzeugs im Bild der Ebene: Kopf und Umriss der Zeichnung.
+pub(crate) fn knoteninfo(modell: &Modell, eintrag: &Werkzeugeintrag) -> protokoll::WerkzeugInfo {
+    let umriss = match &eintrag.block {
+        Werkzeugblock::Skizze(s) => skizzenumriss(s, &startwerte(modell, eintrag)),
+    };
+    protokoll::WerkzeugInfo {
+        art: art(eintrag.kopf.art),
+        name: eintrag.kopf.name.clone(),
+        beschreibung: eintrag.kopf.beschreibung.clone(),
+        umriss,
+    }
+}
+
+/// Die Elemente einer Skizze als Linienzüge im Feld −1..1 (y nach unten), Bögen und
+/// Kreise in Stücken, ohne Hilfslinien.
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Punkte und Koordinaten heißen wie in der Zeichnung"
+)]
+fn skizzenumriss(s: &Skizze, x: &[f64]) -> Vec<Vec<[f64; 2]>> {
+    let l = punktlagen(s, x);
+    let p = |n: PunktNr| l.get(n.nummer()).copied();
+    let bogen = |m: [f64; 2], a: [f64; 2], w1: f64| -> Vec<[f64; 2]> {
+        let r = (a[0] - m[0]).hypot(a[1] - m[1]);
+        let w0 = (a[1] - m[1]).atan2(a[0] - m[0]);
+        let stuecke = 24_u32;
+        (0..=stuecke)
+            .map(|k| {
+                let w = w0 + w1 * f64::from(k) / f64::from(stuecke);
+                [m[0] + r * w.cos(), m[1] + r * w.sin()]
+            })
+            .collect()
+    };
+    let zuege: Vec<Vec<[f64; 2]>> = s
+        .elemente()
+        .iter()
+        .filter(|e| !e.konstruktion)
+        .filter_map(|e| match e.form {
+            Form::Linie { anfang, ende } => Some(vec![p(anfang)?, p(ende)?]),
+            Form::Kreis { mitte, rand } => Some(bogen(p(mitte)?, p(rand)?, std::f64::consts::TAU)),
+            Form::Bogen {
+                mitte,
+                anfang,
+                ende,
+            } => {
+                let (m, a, b) = (p(mitte)?, p(anfang)?, p(ende)?);
+                let w = ((b[1] - m[1]).atan2(b[0] - m[0]) - (a[1] - m[1]).atan2(a[0] - m[0]))
+                    .rem_euclid(std::f64::consts::TAU);
+                Some(bogen(m, a, w))
+            }
+        })
+        .collect();
+    let alle = zuege.iter().flatten();
+    let (mut y0, mut y1, mut z0, mut z1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for q in alle {
+        y0 = y0.min(q[0]);
+        y1 = y1.max(q[0]);
+        z0 = z0.min(q[1]);
+        z1 = z1.max(q[1]);
+    }
+    let gross = (y1 - y0).max(z1 - z0);
+    if !gross.is_finite() || gross <= 0.0 {
+        return Vec::new();
+    }
+    let (my, mz) = (f64::midpoint(y0, y1), f64::midpoint(z0, z1));
+    zuege
+        .into_iter()
+        .map(|z| {
+            z.into_iter()
+                .map(|q| [2.0 * (q[0] - my) / gross, -2.0 * (q[1] - mz) / gross])
+                .collect()
+        })
+        .collect()
+}
+
 /// Was ein Ergebnis ist, in der Sprache der Anfrage, und sein kurzes Zeichen.
 fn ergebnisname(funktion: &str) -> (String, &'static str) {
     let (text, zeichen) = match funktion {
@@ -353,6 +442,18 @@ fn belegung(geladen: &Geladen, quelle: &Wertquelle) -> (Belegung, Wertquelle, Op
                 )
             )),
         ),
+    }
+}
+
+/// Nur die bekannten Werte der Wertquelle (ohne zu lösen).
+fn bekannte(geladen: &Geladen, quelle: &Wertquelle) -> Belegung {
+    match quelle {
+        Wertquelle::Frage(name) => geladen
+            .modell()
+            .frage(name)
+            .and_then(|f| f.stellung())
+            .map_or_else(Belegung::neu, |s| s.belegung().clone()),
+        Wertquelle::Zeichnung => Belegung::neu(),
     }
 }
 
@@ -657,8 +758,11 @@ impl Bestand {
         let Some(eintrag) = modell.werkzeug(&anfrage.werkzeug) else {
             return Ok(leer);
         };
-        let (mut belegung, _, _) = belegung(geladen, &anfrage.werte);
-        let (start, _) = geloest(modell, eintrag, &mut belegung);
+        // Start ist der gelöste Stand; gezogen wird mit den bekannten Werten allein, so
+        // folgen gesuchte Größen (etwa t) dem Zug.
+        let (mut geloeste, _, _) = belegung(geladen, &anfrage.werte);
+        let (start, _) = geloest(modell, eintrag, &mut geloeste);
+        let mut belegung = bekannte(geladen, &anfrage.werte);
         let x = match (&eintrag.block, &anfrage.griff) {
             (Werkzeugblock::Skizze(s), Werkzeuggriff::Skizzenpunkt(name)) => {
                 let Some(k) = s.punkt_nr(name).map(PunktNr::nummer) else {

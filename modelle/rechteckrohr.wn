@@ -54,8 +54,8 @@ question Durchbiegung "Wie weit biegt sich das Rohr?"
     find  f, m, I
 end
 
-question Wanddicke "Welche Wanddicke gibt 5 mm Durchbiegung?"
-    known F = 1[kN], L = 1.5[m], E = 210[GPa], rho = 7850[kg/m^3], b = 80[mm], h = 50[mm], f = 5[mm]
+question Wanddicke "Welche Wanddicke gibt 8 mm Durchbiegung?"
+    known F = 1[kN], L = 1.5[m], E = 210[GPa], rho = 7850[kg/m^3], b = 80[mm], h = 50[mm], f = 8[mm]
     find  t
 end
 

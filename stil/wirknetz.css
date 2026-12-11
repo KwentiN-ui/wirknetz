@@ -1202,3 +1202,7 @@ button > span.verborgen { display: none; }
 .skizze-entwurf circle { fill: #e37400; }
 .skizze-entwurf .skizze-fang { fill: none; stroke: #e37400; stroke-width: 1.5; }
 .skizze-entwurf .skizze-fang.auf-punkt { stroke-width: 2.5; }
+g.werkzeug-knoten rect { fill: #fff; stroke: #5f6368; stroke-width: 1.2; }
+g.werkzeug-knoten .werkzeug-umriss { fill: none; stroke: #1d1d1f; stroke-width: 1.4; }
+g.werkzeug-knoten text { font-size: 11px; fill: #1d1d1f; }
+g.werkzeug-knoten { cursor: pointer; }

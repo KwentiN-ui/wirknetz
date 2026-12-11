@@ -5,7 +5,7 @@
 //   wirknetz-server --adresse 127.0.0.1:3010 --modelle "$kopie" &
 //   node pruefung/skizze.js http://127.0.0.1:3010 "$kopie" [Ordner für Bilder] [de-DE|en-US]
 //
-// Das Profil des Rechteckrohrs öffnen, Werte aus der Frage „Wanddicke“ (t frei), die innere
+// Das Profil des Rechteckrohrs öffnen, Werte aus der Frage „Wanddicke“ (gelöst; t bleibt beim Ziehen frei), die innere
 // Ecke G ziehen (b und h halten, die Maße t folgen), Strg+Z, ein Maß per Doppelklick an eine Zahl
 // binden, Strg+Z, Schwerpunkt und Hauptachsen einblenden.
 const { chromium } = require('playwright');
@@ -53,7 +53,7 @@ async function warte(bed, ms = 8000) {
     schritt = 'Werte aus der Frage Wanddicke';
     await seite.selectOption('[data-werkzeug-werte]', 'Wanddicke');
     await seite.waitForFunction(() => document.querySelector('[data-bindung=b] td.wert')?.innerText.startsWith('80'));
-    pruefe((await seite.locator('[data-bindung=t] td.wert').innerText()).length > 0, 't steht da');
+    pruefe(/\d/.test(await seite.locator('[data-bindung=t] td.wert').innerText()), 't hat den Wert der gelösten Frage');
     await seite.waitForTimeout(400);
     await bild(seite, '2_wanddicke');
 
@@ -73,8 +73,10 @@ async function warte(bed, ms = 8000) {
     const nach = lies();
     const zeile = (t, n) => t.split('\n').find(z => z.trim().startsWith(`point ${n} `));
     pruefe(zeile(nach, 'G') !== zeile(vorher, 'G'), 'G hat neue Lage');
-    pruefe(zeile(nach, 'B') === zeile(vorher, 'B'), 'B bleibt (b, h gebunden, A fest)');
-    pruefe(zeile(nach, 'C') === zeile(vorher, 'C'), 'C bleibt');
+    // b und h sind gebunden und halten; die Skizze darf sich als Ganzes mitbewegen.
+    await seite.waitForTimeout(800);
+    const masse = await seite.locator('.skizze-masstext').allTextContents();
+    pruefe(masse.some(m => /^b = 80/.test(m)) && masse.some(m => /^h = 50/.test(m)), `b und h halten (${masse.join(', ')})`);
 
     schritt = 'Rückgängig';
     await seite.locator('.skizze-feld').click({ position: { x: 5, y: 5 } });

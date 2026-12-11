@@ -94,8 +94,9 @@ pub use ebene::{
     Fund, GRENZE_EBENE, INNENRAND, Platzlage, SYMBOL_KASTEN, Stummel, Symbolbild, Symbolform,
     Symboltextstueck, TEIL_ANSCHLUSS, TEIL_KOPF, TeilEintrag, Teilanschluss, Teilnachweise,
     UebersichtAnfrage, VORSCHLAEGE_HOECHSTENS, Verbindung, Verbindungsart, Verwendung,
-    Verwendungswerte, Wegpunkt, Werkzeuganteil, ZEICHENBREITE, Zeilen, anschlussplaetze,
-    anschlussplatz, anschlussreihen, breite_fuer, platzenden, symbolpunkt, zeichen_in,
+    Verwendungswerte, Wegpunkt, WerkzeugInfo, Werkzeuganteil, ZEICHENBREITE, Zeilen,
+    anschlussplaetze, anschlussplatz, anschlussreihen, breite_fuer, platzenden, symbolpunkt,
+    zeichen_in,
 };
 pub use editor::{
     EditorOrt, Editorersetzung, Editorkorrektur, Editorschluessel, Editorvorschlaege,

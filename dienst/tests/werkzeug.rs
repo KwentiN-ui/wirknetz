@@ -129,16 +129,21 @@ fn oeffnen_mit_und_ohne_werte() {
             .all(|e| e.bestimmt == Bestimmtheit::Bestimmt || e.bestimmt == Bestimmtheit::Frei)
     );
 
-    // Die Frage wird gelöst; scheitert das (hier: 5 mm Durchbiegung braucht mehr
-    // Flächenmoment, als das volle Rechteck 80×50 hat), sagt ein Satz es.
+    // Ist t gesucht, zeigt die Skizze die gelöste Frage: t folgt aus f = 8 mm, alle vier
+    // Wände gleich dick, der Querschnitt symmetrisch.
     let s = oeffne(&ord, Wertquelle::Frage("Wanddicke".to_owned()));
-    assert!(
-        s.unerfuellbar
-            .as_deref()
-            .is_some_and(|u| u.contains("nicht lösen") || u.contains("cannot be solved")),
-        "{:?}",
-        s.unerfuellbar
-    );
+    assert!(s.unerfuellbar.is_none(), "{:?}", s.unerfuellbar);
+    let t = s
+        .bindungen
+        .iter()
+        .find(|b| b.name == "t")
+        .unwrap()
+        .wert
+        .unwrap();
+    assert!((1.0..20.0).contains(&t), "t = {t}");
+    assert!(ergebnis(&s, "inertia_yz").abs() < 1e-6 * ergebnis(&s, "inertia_y"));
+    let flaeche = 80.0 * 50.0 - (80.0 - 2.0 * t) * (50.0 - 2.0 * t);
+    assert!((ergebnis(&s, "area") - flaeche).abs() < 1e-6 * flaeche);
 
     let u = ord
         .bestand()
@@ -265,4 +270,59 @@ fn anlegen() {
     };
     assert_eq!(waehle.as_deref(), Some("werkzeug:Profil2"));
     assert!(text(&ord).contains("sketch Profil2 [mm]\nend"));
+}
+
+/// Im Bild der Ebene ist die Skizze ein Knoten mit Umriss: Ihre inneren Größen und Blöcke
+/// stehen nicht einzeln da, Kanten führen zu den gebundenen Größen und zu den Blöcken, die
+/// ihre Ergebnisse nutzen. Die Bilanz nennt den Anteil der Skizze.
+#[test]
+fn knoten_in_der_ebene() {
+    use protokoll::{EbenenAnfrage, Ebenenelement, Ebeneninhalt};
+    let ord = ordner();
+    let bild = ord
+        .bestand()
+        .ebene(&EbenenAnfrage {
+            datei: p("rohr.wn"),
+            ebene: Ebenenwahl::Oberste,
+            fenster: None,
+            frage: None,
+            um: None,
+        })
+        .unwrap();
+    let Ebeneninhalt::Lage(l) = bild.inhalt else {
+        panic!("keine Lage");
+    };
+    let name = |e: &Ebenenelement| match e {
+        Ebenenelement::Groesse(g) => g.name.to_string(),
+        Ebenenelement::Block(b) => b.name.to_string(),
+        Ebenenelement::Auswahl(a) => a.name.to_string(),
+        Ebenenelement::Teil { name, .. } => name.to_string(),
+        Ebenenelement::Werkzeug(w) => format!("werkzeug:{}", w.name),
+    };
+    let namen: Vec<String> = l.knoten.iter().map(|k| name(&k.element)).collect();
+    assert!(!namen.iter().any(|n| n.starts_with("Profil")), "{namen:?}");
+    let nr = namen.iter().position(|n| n == "werkzeug:Profil").unwrap();
+    let Ebenenelement::Werkzeug(w) = &l.knoten[nr].element else {
+        panic!("kein Werkzeug")
+    };
+    assert_eq!(w.umriss.len(), 8, "acht Linien");
+    let nachbarn: Vec<&str> = l
+        .verbindungen
+        .iter()
+        .filter_map(|v| {
+            let (a, b) = (v.a.stelle(), v.b.stelle());
+            if a == nr {
+                Some(namen[b].as_str())
+            } else if b == nr {
+                Some(namen[a].as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    for n in ["b", "h", "t", "Flächenmoment", "Fläche"] {
+        assert!(nachbarn.contains(&n), "{n} fehlt in {nachbarn:?}");
+    }
+    assert_eq!(bild.bau.werkzeuge.len(), 1);
+    assert_eq!(bild.bau.werkzeuge[0].name, "Profil");
 }
