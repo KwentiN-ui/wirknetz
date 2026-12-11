@@ -134,6 +134,8 @@ pub struct Kontur {
     pub kanten: Vec<(Form, f64)>,
     /// `+1` für Fläche, `-1` für ein Loch.
     pub vorzeichen: f64,
+    /// Umlaufsinn der Kanten an der Zeichnung: `+1` gegen den Uhrzeiger.
+    pub sinn: f64,
 }
 
 impl Kontur {
@@ -565,6 +567,7 @@ pub(crate) fn konturen(
     skizze: &Skizze,
 ) -> Result<(Vec<Kontur>, Vec<Randpunkt>), (usize, Konturfehler)> {
     let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
+    let zeichnung = |p: PunktNr| skizze.punkt(p).map_or([0.0, 0.0], |p| p.lage);
     let name = |p: PunktNr| skizze.punkt(p).map_or_else(String::new, |p| p.name.clone());
     let elemente: Vec<&Skizzenelement> = skizze
         .elemente()
@@ -636,13 +639,14 @@ pub(crate) fn konturen(
     // Umlaufsinn an der Zeichnung, Vielecke für Schachtelung und Kreuzen.
     let vielecke: Vec<Vec<([f64; 2], usize)>> = konturen
         .iter()
-        .map(|(kanten, _)| vieleck(skizze, kanten))
+        .map(|(kanten, _)| vieleck(skizze, kanten, &zeichnung))
         .collect();
     let mut fertig = Vec::with_capacity(konturen.len());
     for (i, (kanten, _)) in konturen.iter().enumerate() {
         let einzeln = [Kontur {
             kanten: kanten.clone(),
             vorzeichen: 1.0,
+            sinn: 1.0,
         }];
         let flaeche = integrale(&einzeln, &lage).map_or(0.0, |(w, _)| w.a);
         let sinn = if flaeche < 0.0 { -1.0 } else { 1.0 };
@@ -664,6 +668,7 @@ pub(crate) fn konturen(
         fertig.push(Kontur {
             kanten: kanten.clone(),
             vorzeichen: sinn * loch,
+            sinn,
         });
     }
     if let Some((a, b)) = kreuzung(&vielecke) {
@@ -749,9 +754,12 @@ fn randpunkte(skizze: &Skizze, konturen: &[Kontur]) -> Vec<Randpunkt> {
 }
 
 /// Eine Kontur als Vieleck an der Zeichenlage, je Ecke mit der Zeile ihrer Kante.
-fn vieleck(skizze: &Skizze, kanten: &[(Form, f64)]) -> Vec<([f64; 2], usize)> {
+fn vieleck(
+    skizze: &Skizze,
+    kanten: &[(Form, f64)],
+    lage: &dyn Fn(PunktNr) -> [f64; 2],
+) -> Vec<([f64; 2], usize)> {
     const TEILE: usize = 24;
-    let lage = |p: PunktNr| skizze.punkt(p).map_or([0.0, 0.0], |p| p.lage);
     let zeile = |form: Form| {
         skizze
             .elemente()
@@ -814,6 +822,92 @@ fn vieleck(skizze: &Skizze, kanten: &[(Form, f64)]) -> Vec<([f64; 2], usize)> {
 
 fn abstand(a: [f64; 2], b: [f64; 2]) -> f64 {
     (b[0] - a[0]).hypot(b[1] - a[1])
+}
+
+/// Warum eine gelöste Skizze nicht mehr die gezeichnete Fläche hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Klappung {
+    /// Eine Kontur dreht ihren Umlaufsinn.
+    Umlauf {
+        /// Die Punkte der Kontur, wie sie durchlaufen wird.
+        kontur: String,
+    },
+    /// Zwei Kanten kreuzen sich.
+    Kreuzen {
+        /// Das erste Element.
+        erstes: String,
+        /// Das zweite Element.
+        zweites: String,
+    },
+}
+
+impl fmt::Display for Klappung {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Umlauf { kontur } => schreibe!(
+                f,
+                "die Kontur {kontur} dreht ihren Umlaufsinn",
+                "the contour {kontur} reverses its orientation"
+            ),
+            Self::Kreuzen { erstes, zweites } => {
+                schreibe!(f, "{erstes} kreuzt {zweites}", "{erstes} crosses {zweites}")
+            }
+        }
+    }
+}
+
+/// Prüft die gelöste Lage: Jede Kontur behält ihren Umlaufsinn, keine Kanten kreuzen sich.
+/// So zählt die Fläche, wie sie gezeichnet ist. `lage` gibt die gelöste Lage eines Punkts.
+pub(crate) fn pruefe_lage(
+    skizze: &Skizze,
+    lage: &dyn Fn(PunktNr) -> Option<[f64; 2]>,
+) -> Result<(), Klappung> {
+    let name = |p: PunktNr| skizze.punkt(p).map_or("?", |p| p.name.as_str());
+    for kontur in skizze.konturen() {
+        let einzeln = [Kontur {
+            kanten: kontur.kanten.clone(),
+            vorzeichen: 1.0,
+            sinn: 1.0,
+        }];
+        let Some((werte, _)) = integrale(&einzeln, lage) else {
+            continue;
+        };
+        if werte.a * kontur.sinn <= 0.0 {
+            let punkte: Vec<&str> = kontur
+                .kanten
+                .iter()
+                .map(|&(form, richtung)| match form {
+                    Form::Linie { anfang, ende } | Form::Bogen { anfang, ende, .. } => {
+                        name(if richtung > 0.0 { anfang } else { ende })
+                    }
+                    Form::Kreis { mitte, .. } => name(mitte),
+                })
+                .collect();
+            return Err(Klappung::Umlauf {
+                kontur: punkte.join(" "),
+            });
+        }
+    }
+    let fest = |p: PunktNr| lage(p).unwrap_or([0.0, 0.0]);
+    let vielecke: Vec<Vec<([f64; 2], usize)>> = skizze
+        .konturen()
+        .iter()
+        .map(|k| vieleck(skizze, &k.kanten, &fest))
+        .collect();
+    if let Some((a, b)) = kreuzung(&vielecke) {
+        let text = |zeile: usize| {
+            skizze
+                .elemente()
+                .iter()
+                .find(|e| e.zeile == zeile)
+                .map_or_else(String::new, |e| skizze.elementname(e))
+        };
+        return Err(Klappung::Kreuzen {
+            erstes: text(a),
+            zweites: text(b),
+        });
+    }
+    Ok(())
 }
 
 /// Gerade/ungerade-Regel.

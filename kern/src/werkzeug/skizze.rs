@@ -46,6 +46,12 @@ const BEREICH_JE_AUSDEHNUNG: f64 = 1e3;
 pub struct PunktNr(usize);
 
 impl PunktNr {
+    /// Die Nummer `i` (Platz in [`Skizze::punkte`]).
+    #[must_use]
+    pub fn aus(i: usize) -> Self {
+        Self(i)
+    }
+
     /// Die Nummer, ab 0.
     #[must_use]
     pub fn nummer(self) -> usize {

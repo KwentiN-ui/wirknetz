@@ -52,7 +52,7 @@ pub mod skizze;
 mod ziehen;
 
 pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
-pub use flaeche::{Kontur, Konturfehler};
+pub use flaeche::{Klappung, Kontur, Konturfehler};
 pub use freiheit::Werkzeugfreiheit;
 pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
 
@@ -464,6 +464,34 @@ impl Werkzeugblock {
                 .iter()
                 .filter_map(|&g| modell.groesse(g).map(|g| g.name().to_owned()))
                 .collect(),
+        }
+    }
+}
+
+impl Werkzeugblock {
+    /// Prüft eine gelöste Lage des Werkzeugs; `wert` gibt den Wert einer inneren Größe in
+    /// ihrer Einheit. Fehlt ein Wert, gilt die Lage als nicht gelöst und wird nicht geprüft.
+    ///
+    /// # Errors
+    /// [`Klappung`], wenn die Skizze umgeklappt ist.
+    pub fn pruefe_loesung(
+        &self,
+        eintrag: &Werkzeugeintrag,
+        wert: &dyn Fn(GroesseId) -> Option<f64>,
+    ) -> Result<(), Klappung> {
+        match self {
+            Self::Skizze(s) => {
+                let koord = |i: usize| eintrag.groessen.get(i).and_then(|&g| wert(g));
+                let k = |p: skizze::PunktNr| -> Option<[f64; 2]> {
+                    Some([koord(2 * p.nummer())?, koord(2 * p.nummer() + 1)?])
+                };
+                if (0..s.punkte().len()).any(|i| k(skizze::PunktNr::aus(i)).is_none()) {
+                    return Ok(());
+                }
+                flaeche::pruefe_lage(s, &k)
+            }
+            #[cfg(test)]
+            Self::Probe(_) => Ok(()),
         }
     }
 }

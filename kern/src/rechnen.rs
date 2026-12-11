@@ -304,6 +304,15 @@ pub enum RechenFehler {
         /// Name der Auswahl.
         auswahl: String,
     },
+    /// Die gelöste Lage eines Werkzeugs (einer Skizze) hat nicht mehr die gezeichnete
+    /// Fläche: Eine Kontur dreht ihren Umlaufsinn oder Kanten kreuzen sich. Kein Wert, die
+    /// Stelle ist nicht rechenbar.
+    Umgeklappt {
+        /// Name des Werkzeugs.
+        werkzeug: String,
+        /// Was umklappt.
+        klappung: crate::werkzeug::Klappung,
+    },
     /// Ein Verlauf über einer Laufgröße lässt sich nicht rechnen.
     Verlauf(crate::feld::Verlaufsgrund),
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
@@ -587,6 +596,11 @@ impl fmt::Display for RechenFehler {
                 "{groesse} = {wert} lies outside the curve {block}, which reaches from {von} to {bis}"
             ),
             Self::Verlauf(grund) => write!(f, "{grund}"),
+            Self::Umgeklappt { werkzeug, klappung } => schreibe!(
+                f,
+                "Skizze {werkzeug} klappt um: {klappung}",
+                "sketch {werkzeug} flips over: {klappung}"
+            ),
             Self::Intern => schreibe!(
                 f,
                 "innerer Fehler beim Rechnen",
@@ -1478,6 +1492,21 @@ impl<'f, 'm> Ort<'f, 'm> {
         &self.wahlen
     }
 
+    /// Prüft die gelöste Lage jedes Werkzeugs, dessen innere Größen im Ausschnitt liegen.
+    fn pruefe_werkzeuge(&self) -> Result<(), RechenFehler> {
+        let modell = self.frage.modell();
+        for eintrag in modell.werkzeuge() {
+            let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| self.werte.get(i)).copied();
+            if let Err(klappung) = eintrag.block.pruefe_loesung(eintrag, &wert) {
+                return Err(RechenFehler::Umgeklappt {
+                    werkzeug: eintrag.kopf.name.clone(),
+                    klappung,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Für einen ast-treuen Teil (ein Werkzeug): Findet Newton keine Lösung, nennt der
     /// Fehler nur die Blöcke, die am letzten Stand verletzt bleiben, der größte Rest zuerst.
     /// Das ist die Bedingung, an der die Zeichnung scheitert.
@@ -1699,6 +1728,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
             starts.push(start);
         }
+        self.pruefe_werkzeuge()?;
         let empfindlichkeit = self.exponenten(&zeilen)?;
         // Der Fall der letzten Zeilenrechnung ist der Fall an der Lösung.
         let mut stapel = Vec::new();
@@ -2858,6 +2888,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }
         | RechenFehler::Verlauf(_)
+        | RechenFehler::Umgeklappt { .. }
         | RechenFehler::Intern => false,
     }
 }

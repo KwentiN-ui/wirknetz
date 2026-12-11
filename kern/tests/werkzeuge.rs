@@ -2,6 +2,8 @@
 //! Gliederung, Formatierer, Verzeichnis und Vorschläge, ohne dass dort ein Sonderfall für
 //! die Skizze steht.
 
+use std::collections::HashMap;
+
 use wirknetz_kern::bibliothek::KeineQuelle;
 use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::gliederung::Eintragsart;
@@ -764,4 +766,57 @@ fn beispiel_rechteckrohr() {
     };
     assert!(g.ort.zulaessig());
     assert!(g.ort.ziel() < 7850.0 * 976e-6 * 1.5, "{}", g.ort.ziel());
+}
+
+/// Klappt die Skizze beim Lösen um (die Innenkontur dreht ihren Umlaufsinn), ist das ein
+/// Fehler und kein Wert; die Suche nach dem Besten meidet solche Stellen.
+#[test]
+fn umklappen_ist_ein_fehler() {
+    let modell = lies_modell(include_str!("../../modelle/rechteckrohr.wn")).unwrap();
+    let bekannt = |t: f64| {
+        [
+            ("F", 1000.0),
+            ("L", 1.5),
+            ("E", 210e9),
+            ("rho", 7850.0),
+            ("b", 80.0),
+            ("h", 30.0),
+            ("t", t),
+        ]
+    };
+    let fehler = loese(&modell, &bekannt(20.0), &["A", "I"]).unwrap_err();
+    assert!(
+        fehler.contains("klappt um") && fehler.contains("Profil"),
+        "{fehler}"
+    );
+    let w = loese(&modell, &bekannt(14.0), &["A"]).unwrap();
+    assert!(relativ(w[0], 80.0 * 30.0 - 52.0 * 2.0) < 1e-12, "{w:?}");
+
+    let text = include_str!("../../modelle/rechteckrohr.wn")
+        .replace("h 30..100[mm], t 2..8[mm]", "h 20..100[mm], t 2..20[mm]");
+    let modell = lies_modell(&text).unwrap();
+    let stellung = modell.frage("Leichtestes").unwrap().stellung().unwrap();
+    let struktur = Struktur::neu(&modell);
+    let geprueft = struktur.pruefe(stellung.frage()).unwrap();
+    let ergebnis = Mehrstart::neu(&stellung.bestes(&geprueft).unwrap().unwrap())
+        .unwrap()
+        .loese()
+        .unwrap();
+    let Bestes::Gefunden(g) = &ergebnis.bestes else {
+        panic!("{:?}", ergebnis.bestes);
+    };
+    assert!(g.ort.zulaessig());
+    let werte: HashMap<String, f64> = g
+        .ort
+        .frei()
+        .iter()
+        .map(|(id, w)| (modell.groesse(*id).unwrap().name().to_owned(), *w))
+        .collect();
+    let (h, t) = (werte["h"], werte["t"]);
+    assert!(2.0 * t < h, "{werte:?}");
+    // Der gefundene Ort rechnet ohne Umklappen.
+    let mut nach = bekannt(t).to_vec();
+    nach[5] = ("h", h);
+    nach[4] = ("b", werte["b"]);
+    loese(&modell, &nach, &["A"]).unwrap();
 }

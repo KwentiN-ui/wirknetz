@@ -1484,7 +1484,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
-        RechenFehler::Verlauf(_) => rechnen(&[], &[]),
+        RechenFehler::Verlauf(_) | RechenFehler::Umgeklappt { .. } => rechnen(&[], &[]),
         RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
             block: kennung(block),
             von: FallName::neu(von.as_str()),
