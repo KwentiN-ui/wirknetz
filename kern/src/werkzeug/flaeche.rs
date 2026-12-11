@@ -164,11 +164,6 @@ pub(crate) enum Randpunkt {
 /// Fehler der Konturen einer Skizze.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Konturfehler {
-    /// An einem Punkt endet eine Kontur.
-    Offen {
-        /// Der Punkt.
-        punkt: String,
-    },
     /// An einem Punkt treffen mehr als zwei Kanten zusammen.
     Verzweigt {
         /// Der Punkt.
@@ -186,11 +181,6 @@ pub enum Konturfehler {
 impl fmt::Display for Konturfehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Offen { punkt } => schreibe!(
-                f,
-                "die Kontur ist am Punkt {punkt} offen; nur geschlossene Konturen geben Fläche (sonst construction davor)",
-                "the contour is open at point {punkt}; only closed contours give area (else put construction in front)"
-            ),
             Self::Verzweigt { punkt } => schreibe!(
                 f,
                 "am Punkt {punkt} treffen mehr als zwei Kanten zusammen",
@@ -506,6 +496,10 @@ pub(crate) fn potenz(ergebnis: &str) -> i32 {
 
 /// Die Werte der Zeichenlage, für die Startwerte der Ergebnisse.
 pub(crate) fn werte_an_der_zeichnung(skizze: &Skizze) -> Option<Werte<f64>> {
+    // Ohne geschlossene Kontur keine Fläche und keine Ergebnisse.
+    if skizze.konturen().is_empty() {
+        return None;
+    }
     let punkt = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
     let (i, umfang) = integrale(skizze.konturen(), &punkt)?;
     let cy = i.sy / i.a;
@@ -557,15 +551,30 @@ pub(crate) fn randabstand<T: Zahlwerk>(
     groesster
 }
 
+/// Eine offene Kette von Elementen: Sie zählt nicht zur Fläche und ist nur ein Hinweis,
+/// wie beim Zeichnen im CAD.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffeneKette {
+    /// Die Zeile (unter den Zeilen der Skizze) des Elements am ersten Ende.
+    pub zeile: usize,
+    /// Der Punkt am ersten Ende.
+    pub von: PunktNr,
+    /// Der Punkt am anderen Ende.
+    pub bis: PunktNr,
+}
+
+/// Die Konturen einer Skizze, ihre Randpunkte und die offenen Ketten.
+pub(crate) type Konturen = (Vec<Kontur>, Vec<Randpunkt>, Vec<OffeneKette>);
+
 /// Findet die Konturen der Elemente (ohne Hilfselemente), ihren Umlaufsinn und ihre
-/// Schachtelung an der Zeichenlage, und die Randpunkte.
+/// Schachtelung an der Zeichenlage, die Randpunkte und die offenen Ketten. Eine offene
+/// Kette zählt nicht zur Fläche; ein Punkt mit mehr als zwei Kanten und sich kreuzende
+/// Konturen sind Fehler.
 #[expect(
     clippy::too_many_lines,
     reason = "Ketten, Umlauf, Schachtelung, Kreuzen der Reihe nach"
 )]
-pub(crate) fn konturen(
-    skizze: &Skizze,
-) -> Result<(Vec<Kontur>, Vec<Randpunkt>), (usize, Konturfehler)> {
+pub(crate) fn konturen(skizze: &Skizze) -> Result<Konturen, (usize, Konturfehler)> {
     let lage = |p: PunktNr| skizze.punkt(p).map(|p| p.lage);
     let zeichnung = |p: PunktNr| skizze.punkt(p).map_or([0.0, 0.0], |p| p.lage);
     let name = |p: PunktNr| skizze.punkt(p).map_or_else(String::new, |p| p.name.clone());
@@ -596,14 +605,43 @@ pub(crate) fn konturen(
             .first()
             .and_then(|&k| ketten.get(k))
             .map_or(0, |k| k.0);
-        match kanten.len() {
-            2 => {}
-            1 => return Err((zeile, Konturfehler::Offen { punkt: name(p) })),
-            _ => return Err((zeile, Konturfehler::Verzweigt { punkt: name(p) })),
+        if kanten.len() > 2 {
+            return Err((zeile, Konturfehler::Verzweigt { punkt: name(p) }));
         }
     }
-    // Ketten ablaufen.
     let mut besucht = vec![false; ketten.len()];
+    // Offene Ketten von einem Ende zum anderen ablaufen; sie zählen nicht zur Fläche.
+    let mut offene = Vec::new();
+    for (&p, kanten) in &grad {
+        let [erste] = kanten.as_slice() else {
+            continue;
+        };
+        if besucht.get(*erste).copied().unwrap_or(true) {
+            continue;
+        }
+        let (mut k, mut von) = (*erste, p);
+        while let Some(&(_, _, a, b)) = ketten.get(k) {
+            if let Some(v) = besucht.get_mut(k) {
+                *v = true;
+            }
+            let nach = if von == a { b } else { a };
+            let naechste = grad
+                .get(&nach)
+                .and_then(|ks| ks.iter().copied().find(|&j| j != k))
+                .filter(|&j| !besucht.get(j).copied().unwrap_or(true));
+            von = nach;
+            match naechste {
+                Some(j) => k = j,
+                None => break,
+            }
+        }
+        offene.push(OffeneKette {
+            zeile: ketten.get(*erste).map_or(0, |k| k.0),
+            von: p,
+            bis: von,
+        });
+    }
+    // Die übrigen Ketten sind geschlossen.
     for start in 0..ketten.len() {
         if besucht.get(start).copied().unwrap_or(true) {
             continue;
@@ -688,7 +726,7 @@ pub(crate) fn konturen(
         ));
     }
     let randpunkte = randpunkte(skizze, &fertig);
-    Ok((fertig, randpunkte))
+    Ok((fertig, randpunkte, offene))
 }
 
 /// Die Randpunkte: Ecken der Konturen und die Scheitel von Kreisen und Bögen, die der

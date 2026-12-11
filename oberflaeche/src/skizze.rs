@@ -1,0 +1,1109 @@
+//! Die Skizze als erstes Werkzeug (GUI Scheibe 8): Arbeitsfläche im Rahmen von
+//! [`crate::werkzeugrahmen`].
+//!
+//! Gezeichnet wird in SVG mit Bildschirmkoordinaten (Striche bleiben beim Zoomen gleich
+//! dick); `y` läuft nach rechts, `z` nach oben. Farben wie im CAD: bestimmt schwarz, frei
+//! blau, überbestimmt rot. Die Fläche ist gefüllt (Löcher frei), Schwerpunkt und
+//! Hauptachsen stehen in der Skizze. Ziehen eines Punkts löst live auf dem Server; beim
+//! Loslassen gehen nur die geänderten Punkte in den Text. Doppelklick auf ein Maß bindet
+//! es an eine Größe des Modells.
+
+#![expect(
+    clippy::many_single_char_names,
+    reason = "Punkte und Koordinaten heißen wie in der Zeichnung"
+)]
+
+use std::f64::consts::PI;
+use std::fmt::Write as _;
+
+use leptos::prelude::*;
+use protokoll::{
+    Bestimmtheit, Skizzenbedingung, Skizzenbefehl, Skizzenbezug, Skizzenbild, Skizzenform,
+    Werkzeugart, Werkzeugbefehl, Werkzeugeigen, Werkzeuggriff, Werkzeuginhalt, Werkzeuglage,
+};
+
+use crate::format::kurz;
+use crate::werkzeugrahmen::{Knopf, Knopfart, Registereintrag, Werkzeugkontext};
+
+/// Der Eintrag der Skizze im Register.
+pub(crate) const EINTRAG: Registereintrag = Registereintrag {
+    art: Werkzeugart::Skizze,
+    name: || t!("Skizze", "Sketch"),
+    symbol: "⬠",
+    knoepfe: KNOEPFE,
+    flaeche: |k| view! { <Skizzenflaeche kontext=k/> }.into_any(),
+};
+
+/// Die Knöpfe der Werkzeugleiste.
+const KNOEPFE: &[Knopf] = &[
+    Knopf {
+        id: "waehlen",
+        zeichen: "↖",
+        name: || {
+            t!(
+                "Wählen und ziehen: Punkte ziehen löst live, Doppelklick auf ein Maß bindet es",
+                "Select and drag: dragging points solves live, double-click a dimension to bind it"
+            )
+        },
+        taste: Some("escape"),
+        art: Knopfart::Modus,
+        gruppe: false,
+    },
+    Knopf {
+        id: "entfernen",
+        zeichen: "🗑",
+        name: || {
+            t!(
+                "Gewähltes entfernen, mit allem, was daran hängt",
+                "Delete the selection with everything attached to it"
+            )
+        },
+        taste: Some("delete"),
+        art: Knopfart::Handlung,
+        gruppe: true,
+    },
+    Knopf {
+        id: "einpassen",
+        zeichen: "⤢",
+        name: || t!("Ganze Skizze zeigen", "Fit the whole sketch"),
+        taste: Some("f"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "ergebnisse",
+        zeichen: "⊕",
+        name: || {
+            t!(
+                "Schwerpunkt und Hauptachsen in der Skizze zeigen",
+                "Show centroid and principal axes in the sketch"
+            )
+        },
+        taste: None,
+        art: Knopfart::Schalter,
+        gruppe: false,
+    },
+];
+
+/// Farben wie im CAD.
+const BESTIMMT: &str = "#1d1d1f";
+const FREI: &str = "#1565c0";
+const UEBER: &str = "#c62828";
+const GEWAEHLT: &str = "#e37400";
+
+/// Was in der Skizze gewählt sein kann.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Teil {
+    Punkt(usize),
+    Element(usize),
+    Bedingung(usize),
+}
+
+/// Ausschnitt: Bildpunkt = Ursprung + Lage · Maßstab (z nach oben).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Sicht {
+    ox: f64,
+    oy: f64,
+    m: f64,
+}
+
+impl Sicht {
+    fn bild(self, p: [f64; 2]) -> (f64, f64) {
+        (self.ox + p[0] * self.m, self.oy - p[1] * self.m)
+    }
+
+    fn lage(self, x: f64, y: f64) -> [f64; 2] {
+        [(x - self.ox) / self.m, (self.oy - y) / self.m]
+    }
+}
+
+/// Was der Zeiger gerade zieht.
+#[derive(Debug, Clone)]
+enum Zug {
+    /// Einen Punkt (Platz, Name); `bewegt`, sobald er sich bewegt hat.
+    Punkt {
+        nr: usize,
+        name: String,
+        bewegt: bool,
+    },
+    /// Den Ausschnitt.
+    Schwenk {
+        x: f64,
+        y: f64,
+        sicht: Sicht,
+        bewegt: bool,
+    },
+}
+
+fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+fn laenge(a: [f64; 2]) -> f64 {
+    a[0].hypot(a[1])
+}
+
+/// Fußpunkt von `p` auf der Geraden durch `a` und `b`.
+fn fusspunkt(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let d = sub(b, a);
+    let l2 = d[0] * d[0] + d[1] * d[1];
+    if l2 <= 0.0 {
+        return a;
+    }
+    let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2;
+    [a[0] + t * d[0], a[1] + t * d[1]]
+}
+
+/// Die Lagen, die gerade gelten: beim Ziehen die live gelösten, sonst die des Stands.
+fn lagen(kontext: Werkzeugkontext, bild: &Skizzenbild) -> Vec<[f64; 2]> {
+    kontext
+        .live
+        .with(|l| match l.as_ref().and_then(|l| l.lage.as_ref()) {
+            Some(Werkzeuglage::Skizze(v)) if v.len() == bild.punkte.len() => Some(v.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| bild.punkte.iter().map(|p| p.lage).collect())
+}
+
+/// Der gemessene Wert einer Bemaßung an der Lage (Winkel in Grad).
+fn gemessen(b: &Skizzenbedingung, l: &[[f64; 2]]) -> Option<f64> {
+    let p = |i: usize| l.get(i).copied();
+    match (b.wort.as_str(), b.bezuege.as_slice()) {
+        ("distance", [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(c)]) => {
+            Some(laenge(sub(p(*c)?, p(*a)?)))
+        }
+        ("distance", [Skizzenbezug::Punkt(q), Skizzenbezug::Gerade(a, c)]) => {
+            let q = p(*q)?;
+            Some(laenge(sub(q, fusspunkt(q, p(*a)?, p(*c)?))))
+        }
+        ("distance", [Skizzenbezug::Gerade(a, c), Skizzenbezug::Gerade(d, e)]) => {
+            let mitte = mitte(p(*d)?, p(*e)?);
+            Some(laenge(sub(mitte, fusspunkt(mitte, p(*a)?, p(*c)?))))
+        }
+        ("distance_x", [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(c)]) => {
+            Some((p(*c)?[0] - p(*a)?[0]).abs())
+        }
+        ("distance_y", [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(c)]) => {
+            Some((p(*c)?[1] - p(*a)?[1]).abs())
+        }
+        ("radius", [Skizzenbezug::Rund { mitte, rand }]) => {
+            Some(laenge(sub(p(*rand)?, p(*mitte)?)))
+        }
+        ("diameter", [Skizzenbezug::Rund { mitte, rand }]) => {
+            Some(2.0 * laenge(sub(p(*rand)?, p(*mitte)?)))
+        }
+        ("angle", [Skizzenbezug::Gerade(a, c), Skizzenbezug::Gerade(d, e)]) => {
+            let u = sub(p(*c)?, p(*a)?);
+            let v = sub(p(*e)?, p(*d)?);
+            Some(
+                (u[0] * v[1] - u[1] * v[0])
+                    .atan2(u[0] * v[0] + u[1] * v[1])
+                    .to_degrees()
+                    .abs(),
+            )
+        }
+        _ => None,
+    }
+}
+
+fn mitte(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [f64::midpoint(a[0], b[0]), f64::midpoint(a[1], b[1])]
+}
+
+/// Ob eine Bedingung ein Maß ist (hat einen Wert hinter `=`, nicht `fix`).
+fn ist_mass(b: &Skizzenbedingung) -> bool {
+    !b.werte.is_empty() && b.wort != "fix"
+}
+
+/// Das kleine Zeichen einer Bedingung ohne Maß.
+fn zeichen(wort: &str) -> &'static str {
+    match wort {
+        "horizontal" => "—",
+        "vertical" => "|",
+        "parallel" => "∥",
+        "perpendicular" => "⊥",
+        "tangent" => "⌒",
+        "equal" => "=",
+        "symmetric" => "⋈",
+        "fix" => "⚓",
+        "coincident" => "◉",
+        "on" => "∈",
+        _ => "?",
+    }
+}
+
+/// Die Aufschrift eines Maßes: `b = 80`, `b ≈ 60` (ohne Wert: gemessen) oder `40[mm]`.
+fn masstext(b: &Skizzenbedingung, l: &[[f64; 2]]) -> String {
+    let Some(w) = b.werte.first() else {
+        return String::new();
+    };
+    let vor = match b.wort.as_str() {
+        "radius" => "R ",
+        "diameter" => "⌀ ",
+        _ => "",
+    };
+    let zahl = w
+        .text
+        .trim()
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit() || c == '.' || c == '-');
+    match (zahl, w.wert) {
+        (true, _) => format!("{vor}{}", w.text.trim()),
+        (false, Some(v)) => format!("{vor}{} = {}", w.text.trim(), kurz(v)),
+        (false, None) => match gemessen(b, l) {
+            Some(v) => format!("{vor}{} ≈ {}", w.text.trim(), kurz(v)),
+            None => format!("{vor}{}", w.text.trim()),
+        },
+    }
+}
+
+/// Ein SVG-Pfad für ein Element (`umgekehrt`: von hinten durchlaufen, für Konturen).
+fn pfadstueck(
+    form: Skizzenform,
+    l: &[[f64; 2]],
+    s: Sicht,
+    umgekehrt: bool,
+    anfang: bool,
+) -> Option<String> {
+    let p = |i: usize| l.get(i).copied().map(|q| s.bild(q));
+    let mut d = String::new();
+    match form {
+        Skizzenform::Linie { anfang: a, ende: e } => {
+            let (a, e) = if umgekehrt { (e, a) } else { (a, e) };
+            let ((ax, ay), (ex, ey)) = (p(a)?, p(e)?);
+            if anfang {
+                let _ = write!(d, "M{ax:.2},{ay:.2} ");
+            }
+            let _ = write!(d, "L{ex:.2},{ey:.2} ");
+        }
+        Skizzenform::Bogen {
+            mitte: m,
+            anfang: a,
+            ende: e,
+        } => {
+            let (lm, la, le) = (l.get(m)?, l.get(a)?, l.get(e)?);
+            let r = laenge(sub(*la, *lm)) * s.m;
+            let wa = (la[1] - lm[1]).atan2(la[0] - lm[0]);
+            let we = (le[1] - lm[1]).atan2(le[0] - lm[0]);
+            let mut delta = we - wa;
+            while delta <= 0.0 {
+                delta += 2.0 * PI;
+            }
+            let gross = u8::from(delta > PI);
+            // Gegen den Uhrzeiger in der Skizze ist im Bild (z nach unten) im Uhrzeiger.
+            let (von, nach, dreh) = if umgekehrt { (e, a, 0) } else { (a, e, 1) };
+            let ((vx, vy), (nx, ny)) = (p(von)?, p(nach)?);
+            if anfang {
+                let _ = write!(d, "M{vx:.2},{vy:.2} ");
+            }
+            let _ = write!(d, "A{r:.2},{r:.2} 0 {gross} {dreh} {nx:.2},{ny:.2} ");
+        }
+        Skizzenform::Kreis { mitte: m, rand } => {
+            let (mx, my) = p(m)?;
+            let r = laenge(sub(*l.get(rand)?, *l.get(m)?)) * s.m;
+            let _ = write!(
+                d,
+                "M{:.2},{my:.2} A{r:.2},{r:.2} 0 1 1 {:.2},{my:.2} A{r:.2},{r:.2} 0 1 1 {:.2},{my:.2} ",
+                mx - r,
+                mx + r,
+                mx - r
+            );
+        }
+    }
+    Some(d)
+}
+
+/// Die gefüllte Fläche: alle Konturen in einem Pfad (gerade/ungerade).
+fn flaechenpfad(bild: &Skizzenbild, l: &[[f64; 2]], s: Sicht) -> String {
+    let mut d = String::new();
+    for k in &bild.konturen {
+        for (i, (e, umgekehrt)) in k.kanten.iter().enumerate() {
+            if let Some(el) = bild.elemente.get(*e)
+                && let Some(stueck) = pfadstueck(el.form, l, s, *umgekehrt, i == 0)
+            {
+                d.push_str(&stueck);
+            }
+        }
+        d.push('Z');
+    }
+    d
+}
+
+/// Die Punkte, die eine Bedingung nennt.
+fn bezugspunkte(b: &Skizzenbedingung) -> Vec<usize> {
+    b.bezuege
+        .iter()
+        .flat_map(|z| match *z {
+            Skizzenbezug::Punkt(p) => vec![p],
+            Skizzenbezug::Gerade(a, c) => vec![a, c],
+            Skizzenbezug::Rund { mitte, rand } => vec![mitte, rand],
+        })
+        .collect()
+}
+
+/// Die Arbeitsfläche der Skizze.
+#[component]
+fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
+    let bild = Memo::new(move |_| {
+        kontext.stand.with(|s| {
+            s.as_ref().map(|s| match &s.inhalt {
+                Werkzeuginhalt::Skizze(b) => b.clone(),
+            })
+        })
+    });
+    let feld = NodeRef::<leptos::html::Div>::new();
+    let sicht = RwSignal::new(None::<Sicht>);
+    let auswahl = RwSignal::new(Vec::<Teil>::new());
+    let ueber = RwSignal::new(None::<Teil>);
+    let zug = StoredValue::new(None::<Zug>);
+    let masz = RwSignal::new((800.0_f64, 500.0_f64));
+
+    let feldmass = move || {
+        feld.get_untracked().map(|f| {
+            let r = f.get_bounding_client_rect();
+            (
+                r.width().max(100.0),
+                r.height().max(100.0),
+                r.left(),
+                r.top(),
+            )
+        })
+    };
+    // Ganze Skizze in den Ausschnitt.
+    let einpassen = move || {
+        let Some((w, h, _, _)) = feldmass() else {
+            return;
+        };
+        masz.set((w, h));
+        let lagen: Vec<[f64; 2]> = bild.with_untracked(|b| {
+            b.as_ref()
+                .map(|b| b.punkte.iter().map(|p| p.lage).collect())
+                .unwrap_or_default()
+        });
+        let (mut y0, mut y1, mut z0, mut z1) = (-10.0_f64, 10.0_f64, -10.0_f64, 10.0_f64);
+        if let Some(erste) = lagen.first() {
+            (y0, y1, z0, z1) = (erste[0], erste[0], erste[1], erste[1]);
+            for p in &lagen {
+                y0 = y0.min(p[0]);
+                y1 = y1.max(p[0]);
+                z0 = z0.min(p[1]);
+                z1 = z1.max(p[1]);
+            }
+        }
+        let breite = (y1 - y0).max(1.0);
+        let hoehe = (z1 - z0).max(1.0);
+        let m = ((w - 120.0) / breite).min((h - 120.0) / hoehe).max(1e-3);
+        sicht.set(Some(Sicht {
+            ox: w / 2.0 - f64::midpoint(y0, y1) * m,
+            oy: h / 2.0 + f64::midpoint(z0, z1) * m,
+            m,
+        }));
+    };
+    // Beim ersten Bild einpassen, und wenn andere Werte die Skizze neu bemaßen.
+    let neu_einpassen = StoredValue::new(false);
+    Effect::new(move |vorher: Option<protokoll::Wertquelle>| {
+        let w = kontext.werte.get();
+        if vorher.is_some_and(|v| v != w) {
+            neu_einpassen.set_value(true);
+        }
+        w
+    });
+    Effect::new(move |_| {
+        let da = bild.with(|b| b.as_ref().map(|b| b.punkte.len()));
+        if da.is_some() && (sicht.with_untracked(Option::is_none) || neu_einpassen.get_value()) {
+            neu_einpassen.set_value(false);
+            request_animation_frame(einpassen);
+        }
+    });
+    // Handlungen der Leiste.
+    Effect::new(move |_| {
+        let mut moeglich = vec!["einpassen"];
+        if auswahl.with(|a| !a.is_empty()) {
+            moeglich.push("entfernen");
+        }
+        kontext.moeglich.set(moeglich);
+        let zeilen = bild.with(|b| {
+            b.as_ref().map_or_else(Vec::new, |b| {
+                auswahl.with(|a| a.iter().filter_map(|t| zeile_von(b, *t)).collect())
+            })
+        });
+        kontext.gewaehlt.set(zeilen);
+    });
+    Effect::new(move |vorher: Option<Option<(&'static str, u32)>>| {
+        let h = kontext.handlung.get();
+        if vorher.is_some() && h != vorher.flatten() {
+            match h.map(|(id, _)| id) {
+                Some("einpassen") => einpassen(),
+                Some("entfernen") => {
+                    let zeilen = kontext.gewaehlt.get_untracked();
+                    if !zeilen.is_empty() {
+                        kontext.sende(
+                            Werkzeugbefehl::Entfernen(zeilen),
+                            t!(
+                                "Entfernt (Strg+Z holt es zurück)",
+                                "Deleted (Ctrl+Z brings it back)"
+                            ),
+                        );
+                        auswahl.set(Vec::new());
+                    }
+                }
+                _ => {}
+            }
+        }
+        h
+    });
+    // Escape: Auswahl leeren (der Modus „wählen“ kommt vom Rahmen).
+    Effect::new(move |_| {
+        if kontext.modus.get() == "waehlen" {
+            auswahl.set(Vec::new());
+        }
+    });
+    // Eine Ablehnung nimmt die gezogene Lage zurück.
+    if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+        Effect::new(move |vorher: Option<u64>| {
+            let n = b.abgelehnt.get();
+            if vorher.is_some() {
+                kontext.live.set(None);
+            }
+            n
+        });
+    }
+
+    let lage_von = move |cx: i32, cy: i32| -> Option<([f64; 2], (f64, f64))> {
+        let (_, _, l, o) = feldmass()?;
+        let s = sicht.get_untracked()?;
+        let (x, y) = (f64::from(cx) - l, f64::from(cy) - o);
+        Some((s.lage(x, y), (x, y)))
+    };
+    let teil_unter = |ev: &leptos::ev::PointerEvent| -> Option<Teil> {
+        use web_sys::wasm_bindgen::JsCast as _;
+        let mut el = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        while let Some(e) = el {
+            if let Some(v) = e.get_attribute("data-teil") {
+                let (art, nr) = v.split_once(':')?;
+                let nr: usize = nr.parse().ok()?;
+                return match art {
+                    "p" => Some(Teil::Punkt(nr)),
+                    "e" => Some(Teil::Element(nr)),
+                    "b" => Some(Teil::Bedingung(nr)),
+                    _ => None,
+                };
+            }
+            el = e.parent_element();
+        }
+        None
+    };
+    let fassen = move |ev: leptos::ev::PointerEvent| {
+        if ev.button() > 1 {
+            return;
+        }
+        let Some(f) = feld.get_untracked() else {
+            return;
+        };
+        let teil = teil_unter(&ev);
+        // Gefangen wird der Zeiger nur zum Ziehen (Punkt, Ausschnitt): Sonst landete der
+        // Doppelklick auf einem Maß beim Feld statt beim Maß.
+        if ev.button() == 1 || matches!(teil, None | Some(Teil::Punkt(_))) {
+            let _ = f.set_pointer_capture(ev.pointer_id());
+        }
+        if ev.button() == 1 || teil.is_none() {
+            if let Some(s) = sicht.get_untracked() {
+                zug.set_value(Some(Zug::Schwenk {
+                    x: f64::from(ev.client_x()),
+                    y: f64::from(ev.client_y()),
+                    sicht: s,
+                    bewegt: false,
+                }));
+            }
+            return;
+        }
+        let Some(teil) = teil else {
+            return;
+        };
+        if ev.shift_key() || ev.ctrl_key() {
+            auswahl.update(|a| {
+                if let Some(i) = a.iter().position(|t| *t == teil) {
+                    a.remove(i);
+                } else {
+                    a.push(teil);
+                }
+            });
+        } else if !auswahl.with_untracked(|a| a.contains(&teil)) {
+            auswahl.set(vec![teil]);
+        }
+        if let Teil::Punkt(nr) = teil
+            && let Some(name) = bild.with_untracked(|b| {
+                b.as_ref()
+                    .and_then(|b| b.punkte.get(nr).map(|p| p.name.clone()))
+            })
+        {
+            zug.set_value(Some(Zug::Punkt {
+                nr,
+                name,
+                bewegt: false,
+            }));
+        }
+    };
+    let bewegen = move |ev: leptos::ev::PointerEvent| {
+        let Some(z) = zug.get_value() else {
+            ueber.set(teil_unter(&ev));
+            return;
+        };
+        match z {
+            Zug::Schwenk { x, y, sicht: s, .. } => {
+                let (dx, dy) = (f64::from(ev.client_x()) - x, f64::from(ev.client_y()) - y);
+                if dx.abs() + dy.abs() > 2.0 {
+                    zug.set_value(Some(Zug::Schwenk {
+                        x,
+                        y,
+                        sicht: s,
+                        bewegt: true,
+                    }));
+                    sicht.set(Some(Sicht {
+                        ox: s.ox + dx,
+                        oy: s.oy + dy,
+                        m: s.m,
+                    }));
+                }
+            }
+            Zug::Punkt { nr, name, .. } => {
+                if let Some((ziel, _)) = lage_von(ev.client_x(), ev.client_y()) {
+                    zug.set_value(Some(Zug::Punkt {
+                        nr,
+                        name: name.clone(),
+                        bewegt: true,
+                    }));
+                    kontext.ziehe(Werkzeuggriff::Skizzenpunkt(name), ziel);
+                }
+            }
+        }
+    };
+    let loslassen = move |_ev: leptos::ev::PointerEvent| {
+        let Some(z) = zug.try_update_value(Option::take).flatten() else {
+            return;
+        };
+        match z {
+            Zug::Schwenk { bewegt: false, .. } => auswahl.set(Vec::new()),
+            Zug::Schwenk { .. } | Zug::Punkt { bewegt: false, .. } => {}
+            Zug::Punkt { .. } => {
+                kontext.ziehen_vorbei();
+                let geaendert: Vec<(String, f64, f64)> = bild.with_untracked(|b| {
+                    let Some(b) = b.as_ref() else {
+                        return Vec::new();
+                    };
+                    let neu = lagen(kontext, b);
+                    b.punkte
+                        .iter()
+                        .zip(neu)
+                        .filter(|(p, n)| laenge(sub(p.lage, *n)) > 1e-7)
+                        .map(|(p, n)| (p.name.clone(), runde(n[0]), runde(n[1])))
+                        .collect()
+                });
+                if geaendert.is_empty() {
+                    kontext.live.set(None);
+                } else {
+                    kontext.sende(
+                        Werkzeugbefehl::Eigen(Werkzeugeigen::Skizze(Skizzenbefehl::Lagen(
+                            geaendert,
+                        ))),
+                        t!(
+                            "Gezogen (Strg+Z holt die Lage zurück)",
+                            "Dragged (Ctrl+Z restores the position)"
+                        ),
+                    );
+                }
+            }
+        }
+    };
+    let rad = move |ev: leptos::ev::WheelEvent| {
+        ev.prevent_default();
+        let (Some((_, _, l, o)), Some(s)) = (feldmass(), sicht.get_untracked()) else {
+            return;
+        };
+        let (px, py) = (f64::from(ev.client_x()) - l, f64::from(ev.client_y()) - o);
+        let faktor = (-ev.delta_y() * 0.0015).exp();
+        let m = (s.m * faktor).clamp(1e-4, 1e5);
+        let k = m / s.m;
+        sicht.set(Some(Sicht {
+            ox: px - (px - s.ox) * k,
+            oy: py - (py - s.oy) * k,
+            m,
+        }));
+    };
+    let doppelklick = move |ev: leptos::ev::MouseEvent| {
+        use web_sys::wasm_bindgen::JsCast as _;
+        let mut el = ev
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        while let Some(e) = el {
+            if let Some(v) = e.get_attribute("data-mass") {
+                if let Ok(nr) = v.parse::<usize>()
+                    && let Some((zeile, text)) = bild.with_untracked(|b| {
+                        b.as_ref().and_then(|b| {
+                            b.bedingungen.get(nr).map(|c| {
+                                (
+                                    c.zeile,
+                                    c.werte.first().map(|w| w.text.clone()).unwrap_or_default(),
+                                )
+                            })
+                        })
+                    })
+                {
+                    kontext.binden.set(Some((zeile, text)));
+                }
+                return;
+            }
+            el = e.parent_element();
+        }
+    };
+    // Größe des Felds verfolgen.
+    Effect::new(move |_| {
+        if let Some((w, h, _, _)) = feld.get().and_then(|_| feldmass()) {
+            masz.set((w, h));
+        }
+    });
+
+    view! {
+        <div class="skizze-feld" node_ref=feld on:pointerdown=fassen on:pointermove=bewegen on:pointerup=loslassen on:pointercancel=loslassen on:wheel=rad on:dblclick=doppelklick>
+            {move || {
+                let b = bild.get()?;
+                let s = sicht.get()?;
+                let (w, h) = masz.get();
+                let l = lagen(kontext, &b);
+                let gewaehlt = auswahl.get();
+                let hover = ueber.get();
+                Some(view! {
+                    <svg class="skizze-bild" width=w height=h>
+                        <defs>
+                            <marker id="skizze-pfeil" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+                                <path d="M0,1 L10,5 L0,9 z" fill="#5f6368"/>
+                            </marker>
+                        </defs>
+                        {raster(s, w, h)}
+                        <path class="skizze-flaeche" d=flaechenpfad(&b, &l, s) fill-rule="evenodd"/>
+                        {elemente(&b, &l, s, &gewaehlt, hover)}
+                        {kontext.an("ergebnisse").then(|| schwerpunkt(&b, &l, s))}
+                        {bedingungen(&b, &l, s, &gewaehlt, hover)}
+                        {punkte(&b, &l, s, &gewaehlt, hover)}
+                    </svg>
+                })
+            }}
+            {move || bild.with(|b| b.as_ref().and_then(|b| b.umgeklappt.clone())).map(|u| view! {
+                <p class="skizze-umgeklappt meldung fehler">{u}</p>
+            })}
+            {move || bild.with(|b| b.as_ref().is_some_and(|b| b.punkte.is_empty())).then(|| view! {
+                <p class="skizze-leer rest">{t!("Die Skizze ist leer.", "The sketch is empty.")}</p>
+            })}
+        </div>
+    }
+}
+
+/// Eine Anzahl als Zahl (Anzahlen hier sind klein).
+fn zahl(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// Rundet eine Lage für den Text (der Kern rundet auf 1e-6).
+fn runde(x: f64) -> f64 {
+    (x * 1e6).round() / 1e6
+}
+
+/// Die Zeile des Abschnitts zu einem gewählten Teil.
+fn zeile_von(b: &Skizzenbild, t: Teil) -> Option<usize> {
+    match t {
+        Teil::Punkt(i) => b.punkte.get(i).map(|p| p.zeile),
+        Teil::Element(i) => b.elemente.get(i).map(|e| e.zeile),
+        Teil::Bedingung(i) => b.bedingungen.get(i).map(|c| c.zeile),
+    }
+}
+
+/// Raster und Achsen.
+fn raster(s: Sicht, w: f64, h: f64) -> impl IntoView {
+    // Abstand 1, 2 oder 5 mal einer Zehnerpotenz, mindestens 24 Bildpunkte.
+    let roh = 24.0 / s.m;
+    let p = 10f64.powf(roh.log10().floor());
+    let schritt = [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|f| f * p)
+        .find(|x| *x >= roh)
+        .unwrap_or(10.0 * p);
+    let [y0, z1] = s.lage(0.0, 0.0);
+    let [y1, z0] = s.lage(w, h);
+    let mut d = String::new();
+    let mut y = (y0 / schritt).floor() * schritt;
+    let mut n = 0;
+    while y <= y1 && n < 400 {
+        let (x, _) = s.bild([y, 0.0]);
+        let _ = write!(d, "M{x:.1},0 V{h:.1} ");
+        y += schritt;
+        n += 1;
+    }
+    let mut z = (z0 / schritt).floor() * schritt;
+    while z <= z1 && n < 800 {
+        let (_, yy) = s.bild([0.0, z]);
+        let _ = write!(d, "M0,{yy:.1} H{w:.1} ");
+        z += schritt;
+        n += 1;
+    }
+    let (ax, ay) = s.bild([0.0, 0.0]);
+    view! {
+        <path class="skizze-raster" d=d/>
+        <line class="skizze-achse" x1="0" x2=w y1=ay y2=ay/>
+        <line class="skizze-achse" x1=ax x2=ax y1="0" y2=h/>
+        <text class="skizze-achsname" x=w - 14.0 y=ay - 4.0>"y"</text>
+        <text class="skizze-achsname" x=ax + 4.0 y="12">"z"</text>
+    }
+}
+
+/// Farbe eines Elements oder Punkts.
+fn farbe(gewaehlt: bool, ueber: bool, frei: bool) -> &'static str {
+    if gewaehlt {
+        GEWAEHLT
+    } else if ueber {
+        UEBER
+    } else if frei {
+        FREI
+    } else {
+        BESTIMMT
+    }
+}
+
+/// Punkte, die eine überbestimmte Bedingung nennt.
+fn ueberbestimmte_punkte(b: &Skizzenbild) -> Vec<usize> {
+    b.bedingungen
+        .iter()
+        .filter(|c| c.ueberbestimmt)
+        .flat_map(bezugspunkte)
+        .collect()
+}
+
+fn elemente(
+    b: &Skizzenbild,
+    l: &[[f64; 2]],
+    s: Sicht,
+    gewaehlt: &[Teil],
+    hover: Option<Teil>,
+) -> impl IntoView + use<> {
+    let ueber = ueberbestimmte_punkte(b);
+    b.elemente
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let d = pfadstueck(e.form, l, s, false, true).unwrap_or_default();
+            let rot = e.form.punkte().iter().all(|p| ueber.contains(p));
+            let f = farbe(
+                gewaehlt.contains(&Teil::Element(i)),
+                rot,
+                e.bestimmt == Bestimmtheit::Frei,
+            );
+            let dick = if hover == Some(Teil::Element(i)) { 3.2 } else { 2.0 };
+            let strich = if e.konstruktion { "6 4" } else { "none" };
+            view! {
+                <g class="skizze-element" data-teil=format!("e:{i}") data-zeile=e.zeile>
+                    <path d=d.clone() fill="none" stroke="transparent" stroke-width="12"/>
+                    <path d=d fill="none" stroke=f stroke-width=dick stroke-dasharray=strich stroke-linecap="round"/>
+                </g>
+            }
+        })
+        .collect_view()
+}
+
+fn punkte(
+    b: &Skizzenbild,
+    l: &[[f64; 2]],
+    s: Sicht,
+    gewaehlt: &[Teil],
+    hover: Option<Teil>,
+) -> impl IntoView + use<> {
+    let ueber = ueberbestimmte_punkte(b);
+    b.punkte
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            let (x, y) = s.bild(*l.get(i)?);
+            let f = farbe(
+                gewaehlt.contains(&Teil::Punkt(i)),
+                ueber.contains(&i),
+                p.frei,
+            );
+            let r = if hover == Some(Teil::Punkt(i)) {
+                5.5
+            } else {
+                3.8
+            };
+            Some(view! {
+                <g class="skizze-punkt" data-teil=format!("p:{i}") data-punkt=p.name.clone()>
+                    <circle cx=x cy=y r="10" fill="transparent"/>
+                    <circle cx=x cy=y r=r fill=f stroke="#fff" stroke-width="1.2"/>
+                    <text class="skizze-punktname" x=x + 6.0 y=y - 6.0>{p.name.clone()}</text>
+                </g>
+            })
+        })
+        .collect_view()
+}
+
+/// Schwerpunkt als Kreuz, Hauptachsen als Linien.
+fn schwerpunkt(b: &Skizzenbild, l: &[[f64; 2]], s: Sicht) -> Option<impl IntoView + use<>> {
+    let c = b.schwerpunkt?;
+    let (x, y) = s.bild(c);
+    let ausdehnung = l.iter().map(|p| laenge(sub(*p, c))).fold(0.0_f64, f64::max) * s.m * 1.15;
+    let achsen = b.hauptachse.map(|w| {
+        [(w, "1"), (w + PI / 2.0, "2")]
+            .into_iter()
+            .map(|(w, n)| {
+                // z nach oben: im Bild geht die Richtung (cos, −sin).
+                let (dx, dy) = (w.cos() * ausdehnung, -w.sin() * ausdehnung);
+                view! {
+                    <line class="skizze-hauptachse" x1=x - dx y1=y - dy x2=x + dx y2=y + dy/>
+                    <text class="skizze-achsname haupt" x=x + dx + 3.0 y=y + dy>{n}</text>
+                }
+            })
+            .collect_view()
+    });
+    Some(view! {
+        <g class="skizze-schwerpunkt" data-schwerpunkt="">
+            {achsen}
+            <circle cx=x cy=y r="5" fill="none" stroke="#2e7d32" stroke-width="1.5"/>
+            <line x1=x - 9.0 x2=x + 9.0 y1=y y2=y stroke="#2e7d32" stroke-width="1.5"/>
+            <line x1=x x2=x y1=y - 9.0 y2=y + 9.0 stroke="#2e7d32" stroke-width="1.5"/>
+        </g>
+    })
+}
+
+/// Maßlinie mit Pfeilen von `a` nach `e` (Bildpunkte) und Aufschrift.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "eine Maßlinie hat so viele Angaben"
+)]
+fn masslinie(
+    nr: usize,
+    zeile: usize,
+    a: (f64, f64),
+    e: (f64, f64),
+    hilfen: Vec<((f64, f64), (f64, f64))>,
+    text: String,
+    farbe: &'static str,
+    titel: String,
+) -> AnyView {
+    let (mx, my) = (f64::midpoint(a.0, e.0), f64::midpoint(a.1, e.1));
+    let breite = 7.0 * zahl(text.chars().count()) + 8.0;
+    view! {
+        <g class="skizze-mass" data-teil=format!("b:{nr}") data-mass=nr data-zeile=zeile>
+            <title>{titel}</title>
+            {hilfen.into_iter().map(|(p, q)| view! { <line class="skizze-masshilfe" x1=p.0 y1=p.1 x2=q.0 y2=q.1/> }).collect_view()}
+            <line class="skizze-masslinie" x1=a.0 y1=a.1 x2=e.0 y2=e.1 marker-start="url(#skizze-pfeil)" marker-end="url(#skizze-pfeil)"/>
+            <rect class="skizze-massfeld" x=mx - breite / 2.0 y=my - 9.0 width=breite height="16" rx="3" stroke=farbe/>
+            <text class="skizze-masstext" x=mx y=my + 3.5 fill=farbe>{text}</text>
+        </g>
+    }
+    .into_any()
+}
+
+/// Maße und Zeichen der Bedingungen.
+#[expect(clippy::too_many_lines, reason = "ein Zweig je Maßform")]
+fn bedingungen(
+    b: &Skizzenbild,
+    l: &[[f64; 2]],
+    s: Sicht,
+    gewaehlt: &[Teil],
+    hover: Option<Teil>,
+) -> impl IntoView + use<> {
+    let p = |i: usize| l.get(i).copied();
+    // Mitte der Skizze: Maße liegen außen.
+    let n = zahl(l.len().max(1));
+    let schwer = [
+        l.iter().map(|q| q[0]).sum::<f64>() / n,
+        l.iter().map(|q| q[1]).sum::<f64>() / n,
+    ];
+    let mut zeichen_je_ort: std::collections::HashMap<(String, String), usize> =
+        std::collections::HashMap::new();
+    let mut ansichten = Vec::new();
+    for (nr, c) in b.bedingungen.iter().enumerate() {
+        let f = if gewaehlt.contains(&Teil::Bedingung(nr)) {
+            GEWAEHLT
+        } else if c.ueberbestimmt {
+            UEBER
+        } else if hover == Some(Teil::Bedingung(nr)) {
+            FREI
+        } else {
+            "#3c4043"
+        };
+        let titel = format!(
+            "{} {}",
+            c.wort,
+            t!(
+                "(Doppelklick: an eine Größe binden)",
+                "(double-click: bind to a quantity)"
+            )
+        );
+        if ist_mass(c) {
+            let text = masstext(c, l);
+            let abstand = 22.0;
+            let v = match (c.wort.as_str(), c.bezuege.as_slice()) {
+                (
+                    "distance" | "distance_x" | "distance_y",
+                    [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(e)],
+                ) => (|| {
+                    let (pa, pe) = (p(*a)?, p(*e)?);
+                    let (qa, qe) = match c.wort.as_str() {
+                        "distance_x" => {
+                            let z = if mitte(pa, pe)[1] < schwer[1] {
+                                pa[1].min(pe[1])
+                            } else {
+                                pa[1].max(pe[1])
+                            };
+                            ([pa[0], z], [pe[0], z])
+                        }
+                        "distance_y" => {
+                            let y = if mitte(pa, pe)[0] < schwer[0] {
+                                pa[0].min(pe[0])
+                            } else {
+                                pa[0].max(pe[0])
+                            };
+                            ([y, pa[1]], [y, pe[1]])
+                        }
+                        _ => (pa, pe),
+                    };
+                    let (ba, be) = (s.bild(qa), s.bild(qe));
+                    let d = (be.0 - ba.0, be.1 - ba.1);
+                    let lg = d.0.hypot(d.1).max(1e-9);
+                    let mut nrm = (-d.1 / lg, d.0 / lg);
+                    let mb = s.bild(mitte(qa, qe));
+                    let sb = s.bild(schwer);
+                    if nrm.0 * (mb.0 - sb.0) + nrm.1 * (mb.1 - sb.1) < 0.0 {
+                        nrm = (-nrm.0, -nrm.1);
+                    }
+                    let (oa, oe) = (
+                        (ba.0 + nrm.0 * abstand, ba.1 + nrm.1 * abstand),
+                        (be.0 + nrm.0 * abstand, be.1 + nrm.1 * abstand),
+                    );
+                    let ua = s.bild(pa);
+                    let ue = s.bild(pe);
+                    Some(masslinie(
+                        nr,
+                        c.zeile,
+                        oa,
+                        oe,
+                        vec![(ua, oa), (ue, oe)],
+                        text.clone(),
+                        f,
+                        titel.clone(),
+                    ))
+                })(),
+                ("distance", [Skizzenbezug::Punkt(q), Skizzenbezug::Gerade(a, e)]) => (|| {
+                    let q = p(*q)?;
+                    let fp = fusspunkt(q, p(*a)?, p(*e)?);
+                    Some(masslinie(
+                        nr,
+                        c.zeile,
+                        s.bild(fp),
+                        s.bild(q),
+                        Vec::new(),
+                        text.clone(),
+                        f,
+                        titel.clone(),
+                    ))
+                })(
+                ),
+                ("distance", [Skizzenbezug::Gerade(a, e), Skizzenbezug::Gerade(g, h)]) => (|| {
+                    let m2 = mitte(p(*g)?, p(*h)?);
+                    let fp = fusspunkt(m2, p(*a)?, p(*e)?);
+                    Some(masslinie(
+                        nr,
+                        c.zeile,
+                        s.bild(fp),
+                        s.bild(m2),
+                        Vec::new(),
+                        text.clone(),
+                        f,
+                        titel.clone(),
+                    ))
+                })(
+                ),
+                ("radius" | "diameter", [Skizzenbezug::Rund { mitte: m, rand }]) => (|| {
+                    let (pm, pr) = (p(*m)?, p(*rand)?);
+                    let r = laenge(sub(pr, pm));
+                    // Schräg nach rechts oben, damit es nicht auf einer Kante liegt.
+                    let w = PI / 4.0;
+                    let rand = [pm[0] + r * w.cos(), pm[1] + r * w.sin()];
+                    let von = if c.wort == "diameter" {
+                        [pm[0] - r * w.cos(), pm[1] - r * w.sin()]
+                    } else {
+                        pm
+                    };
+                    Some(masslinie(
+                        nr,
+                        c.zeile,
+                        s.bild(von),
+                        s.bild(rand),
+                        Vec::new(),
+                        text.clone(),
+                        f,
+                        titel.clone(),
+                    ))
+                })(
+                ),
+                ("angle", [Skizzenbezug::Gerade(a, e), Skizzenbezug::Gerade(g, h)]) => (|| {
+                    let m1 = mitte(p(*a)?, p(*e)?);
+                    let m2 = mitte(p(*g)?, p(*h)?);
+                    Some(masslinie(
+                        nr,
+                        c.zeile,
+                        s.bild(m1),
+                        s.bild(m2),
+                        Vec::new(),
+                        text.clone(),
+                        f,
+                        titel.clone(),
+                    ))
+                })(
+                ),
+                _ => None,
+            };
+            if let Some(v) = v {
+                ansichten.push(v);
+            }
+            continue;
+        }
+        // Zeichen ohne Maß: zwei Punkte (horizontal A B) in ihrer Mitte, an jeder Geraden
+        // ihre Mitte, sonst am Punkt oder an der Mitte des Kreises.
+        let orte: Vec<[f64; 2]> = match c.bezuege.as_slice() {
+            [Skizzenbezug::Punkt(a), Skizzenbezug::Punkt(e)] if c.wort != "coincident" => p(*a)
+                .zip(p(*e))
+                .map(|(a, e)| mitte(a, e))
+                .into_iter()
+                .collect(),
+            bezuege => bezuege
+                .iter()
+                .filter_map(|z| match *z {
+                    Skizzenbezug::Gerade(a, e) => Some(mitte(p(a)?, p(e)?)),
+                    Skizzenbezug::Punkt(q) => p(q),
+                    Skizzenbezug::Rund { mitte: m, .. } => p(m),
+                })
+                .take(if c.wort == "symmetric" { 1 } else { 2 })
+                .collect(),
+        };
+        for o in orte {
+            let (x, y) = s.bild(o);
+            let schluessel = (format!("{:.0}", x / 4.0), format!("{:.0}", y / 4.0));
+            let schon = zeichen_je_ort.entry(schluessel).or_insert(0);
+            let versatz = 16.0 * zahl(*schon);
+            *schon += 1;
+            let (gx, gy) = (x + 8.0 + versatz, y - 16.0);
+            ansichten.push(
+                view! {
+                    <g class="skizze-zeichen" data-teil=format!("b:{nr}") data-zeile=c.zeile data-bedingung=c.wort.clone()>
+                        <title>{c.wort.clone()}</title>
+                        <rect x=gx y=gy width="14" height="14" rx="3" stroke=f/>
+                        <text x=gx + 7.0 y=gy + 11.0 fill=f>{zeichen(&c.wort)}</text>
+                    </g>
+                }
+                .into_any(),
+            );
+        }
+    }
+    ansichten.collect_view()
+}

@@ -647,7 +647,9 @@ fn vorschlaege_im_abschnitt() {
     let woerter: Vec<_> = anfang.liste.iter().map(|v| v.text.as_str()).collect();
     assert_eq!(
         woerter,
-        ["quantity", "block", "part", "choice", "catalog", "end"]
+        [
+            "quantity", "block", "part", "choice", "catalog", "sketch", "end"
+        ]
     );
     // Hinter der Art die Elemente der Ebene ohne Eintrag (die eigene Zeile zählt nicht).
     let nach = v.vorschlaege(Textort { zeile, spalte: 18 }, &keine);

@@ -50,15 +50,16 @@ pub mod freiheit;
 mod probe;
 pub mod skizze;
 mod ziehen;
+pub use ziehen::{Gezogen, Skizzenzug};
 
 pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
-pub use flaeche::{Klappung, Kontur, Konturfehler};
+pub use flaeche::{Klappung, Kontur, Konturfehler, OffeneKette};
 pub use freiheit::Werkzeugfreiheit;
 pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
 
 /// Die Werkzeuge, die es gibt: die geschlossene Liste. Jedes hat ein Schlüsselwort, mit dem
 /// sein Abschnitt beginnt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Werkzeugart {
     /// Die ebene Skizze `sketch` ([`skizze`]).
     Skizze,
@@ -382,9 +383,25 @@ pub trait Werkzeug: Sized + Clone + fmt::Debug + PartialEq {
         false
     }
 
+    /// Hinweise des fehlerfrei gelesenen Werkzeugs (bei der Skizze offene Ketten).
+    fn hinweise(&self, _kopf: &Werkzeugkopf) -> Vec<Werkzeughinweis> {
+        Vec::new()
+    }
+
     /// Die Stücke einer Zeile (Bytes), die Formeln über Größen des Modells sind: für
     /// Verzeichnis, Umbenennen und Hervorhebung.
     fn formelstuecke(zeile: &str) -> Vec<(usize, usize)>;
+}
+
+/// Ein Hinweis eines Werkzeugs zu einer seiner Zeilen, siehe [`Werkzeug::hinweise`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Werkzeughinweis {
+    /// Die Zeile (unter den gelesenen Zeilen des Abschnitts).
+    pub zeile: usize,
+    /// Das Wort der Zeile, auf das er zeigt; die ganze Zeile, wenn es dort nicht steht.
+    pub wort: String,
+    /// Warum er steht.
+    pub ursache: crate::bild::Hinweisursache,
 }
 
 /// Ein gelesenes Werkzeug, welcher Art auch immer.
@@ -434,6 +451,16 @@ impl Werkzeugblock {
             Self::Skizze(w) => w.ast_treu(),
             #[cfg(test)]
             Self::Probe(w) => w.ast_treu(),
+        }
+    }
+
+    /// Siehe [`Werkzeug::hinweise`].
+    #[must_use]
+    pub fn hinweise(&self, kopf: &Werkzeugkopf) -> Vec<Werkzeughinweis> {
+        match self {
+            Self::Skizze(w) => w.hinweise(kopf),
+            #[cfg(test)]
+            Self::Probe(w) => w.hinweise(kopf),
         }
     }
 }
@@ -493,6 +520,68 @@ impl Werkzeugblock {
             #[cfg(test)]
             Self::Probe(_) => Ok(()),
         }
+    }
+}
+
+/// Die Verbindungen eines Werkzeugs zur Ebene: für die Kanten des Werkzeugknotens im Bild.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Werkzeugkanten {
+    /// Die Größen des Modells, die das Werkzeug bindet (sie stehen in seinen Bedingungen,
+    /// etwa `distance A B = b`), in der Reihenfolge der Kennungen.
+    pub gebunden: Vec<GroesseId>,
+    /// Die Blöcke außerhalb des Werkzeugs, die seine Ergebnisse oder Koordinaten nutzen
+    /// (etwa `I = inertia_y(Profil)`), in der Reihenfolge der Kennungen.
+    pub nutzer: Vec<BlockId>,
+}
+
+impl crate::modell::Modell {
+    /// Das Werkzeug mit dieser Kennung.
+    #[must_use]
+    pub fn werkzeug_nach_id(&self, id: crate::id::WerkzeugId) -> Option<&Werkzeugeintrag> {
+        use crate::id::Kennung as _;
+        self.werkzeuge().get(id.nummer())
+    }
+
+    /// Die Kennung des Werkzeugs mit diesem Namen.
+    #[must_use]
+    pub fn werkzeug_id(&self, name: &str) -> Option<crate::id::WerkzeugId> {
+        use crate::id::Kennung as _;
+        let name = crate::ausdruck::gefaltet(name.trim());
+        self.werkzeuge()
+            .iter()
+            .position(|w| w.kopf.name == name)
+            .and_then(crate::id::WerkzeugId::aus_nummer)
+    }
+
+    /// Die Kanten des Werkzeugs `id` im Bild der Ebene.
+    #[must_use]
+    pub fn werkzeugkanten(&self, id: crate::id::WerkzeugId) -> Option<Werkzeugkanten> {
+        let eintrag = self.werkzeug_nach_id(id)?;
+        let innen: std::collections::HashSet<GroesseId> =
+            eintrag.groessen.iter().copied().collect();
+        let mut gebunden = std::collections::BTreeSet::new();
+        for &b in &eintrag.bloecke {
+            for g in self
+                .block(b)
+                .map(|b| b.inhalt().ports())
+                .unwrap_or_default()
+            {
+                if !innen.contains(&g) {
+                    gebunden.insert(g);
+                }
+            }
+        }
+        let nutzer = self
+            .bloecke()
+            .iter()
+            .filter(|(b, _)| !self.ist_innenblock(*b))
+            .filter(|(_, block)| block.inhalt().ports().iter().any(|g| innen.contains(g)))
+            .map(|(b, _)| b)
+            .collect();
+        Some(Werkzeugkanten {
+            gebunden: gebunden.into_iter().collect(),
+            nutzer,
+        })
     }
 }
 
@@ -947,6 +1036,19 @@ pub(crate) fn lies_groessen<'r, 'a>(
         .iter()
         .filter_map(|&i| alle.get(i).copied())
         .collect();
+    for h in block.hinweise(&kopf) {
+        let Some(zeile) = texte.get(h.zeile) else {
+            continue;
+        };
+        let stueck = zeile
+            .split(|z: char| !(z.is_alphanumeric() || z == '_'))
+            .find(|w| *w == h.wort)
+            .unwrap_or(zeile);
+        sammler.hinweis(crate::bild::Hinweis {
+            stelle: sammler.karten.stelle(stueck),
+            ursache: h.ursache,
+        });
+    }
     let nummern: Vec<usize> = lesbar
         .iter()
         .filter_map(|&i| roh.zeilen.get(i).map(|z| z.nummer))
