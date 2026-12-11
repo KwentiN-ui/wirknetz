@@ -1576,7 +1576,12 @@ fn Lagebild(
             let mut groessen: Vec<usize> = lage
                 .verbindungen
                 .iter()
-                .filter(|v| matches!(v.art, Verbindungsart::Port))
+                .filter(|v| {
+                    matches!(
+                        v.art,
+                        Verbindungsart::Port | Verbindungsart::Teilgroesse { .. }
+                    )
+                })
                 .filter_map(|v| {
                     let (x, y) = (v.a.stelle(), v.b.stelle());
                     let andere = if x == b {
@@ -1586,9 +1591,10 @@ fn Lagebild(
                     } else {
                         return None;
                     };
+                    // Größen der Ebene und Teile (eine Größe in einem Teil).
                     matches!(
                         lage.knoten.get(andere).map(|k| &k.element),
-                        Some(Ebenenelement::Groesse(_))
+                        Some(Ebenenelement::Groesse(_) | Ebenenelement::Teil { .. })
                     )
                     .then_some(andere)
                 })
@@ -1616,8 +1622,12 @@ fn Lagebild(
                     })
                 };
                 let weg = unsichtbar.clone();
+                let beide = in_frage.get(ia).copied().unwrap_or(false)
+                    && in_frage.get(ib).copied().unwrap_or(false);
                 Some(view! {
                     <polyline class="kante direkt" data-direkt="" points=zug
+                        class:in-frage=beide
+                        class:abseits=mit_frage && !beide
                         class:weg=move || !bloecke_aus.get() || weg(ia) || weg(ib)
                         class:nah=move || gewaehlt_bei.get().is_some_and(|g| g == ia || g == ib)
                         class:leuchtet=move || ueber.get().is_some_and(|u| u == ia || u == ib)>
