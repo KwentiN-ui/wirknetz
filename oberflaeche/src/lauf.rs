@@ -846,8 +846,10 @@ fn bandsatz(b: &Bandteil, v: &Verzeichnis) -> AnyView {
     }
 }
 
-/// Die schematische Linie mit den Bedingungen an Stellen: an jeder Stelle ein Zeichen nach
-/// dem, was dort festliegt, darunter die festgelegten Größen.
+/// Die schematische Linie mit den Bedingungen an Stellen: an jeder Stelle eine neutrale
+/// Marke (gefüllt, wenn ein Wert festliegt; offen, wenn nur Ableitungen), daneben die
+/// Bedingungen als Formeln. Keine Lagerzeichen: Die Laufgröße kann ein Ort, eine Zeit oder
+/// etwas anderes sein, die Bedingung ein Lager, ein Anfangswert oder eine Temperatur.
 fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> AnyView {
     let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
     let y = 26.0;
@@ -862,52 +864,14 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> AnyView 
             None => gruppen.push((b.stelle, vec![b])),
         }
     }
-    let stufe_von = |b: &Laufbedingung| {
-        bild.kurve(&b.feld)
-            .and_then(|k| k.stufe)
-            .map(|s| s.saturating_add(b.ordnung))
-    };
     let zeichen = gruppen
         .into_iter()
         .map(|(stelle, liste)| {
             let x = px(stelle);
-            let stufen: Vec<Option<u8>> = liste.iter().map(|b| stufe_von(b)).collect();
-            let lage = stufen.contains(&Some(0));
-            let neigung = stufen.contains(&Some(1));
-            // Links offen nach rechts, rechts offen nach links: die Wand steht außen.
-            let aussen = if (stelle - x0).abs() <= (x1 - stelle).abs() { -1.0 } else { 1.0 };
-            let form = match (lage, neigung) {
-                (true, true) => {
-                    // Wert und Neigung fest: eine Wand mit Schraffur.
-                    let striche = (0..5)
-                        .map(|i| {
-                            let yy = y - 14.0 + f64::from(i) * 7.0;
-                            view! { <line class="lager" x1=x y1=yy x2=x + aussen * 7.0 y2=yy + 6.0/> }
-                        })
-                        .collect_view();
-                    view! {
-                        <line class="lager wand" x1=x y1=y - 15.0 x2=x y2=y + 15.0/>
-                        {striche}
-                    }
-                    .into_any()
-                }
-                (true, false) => view! {
-                    // Nur der Wert fest: ein Dreieck, die Neigung bleibt frei.
-                    <polygon class="lager" points=format!("{x},{y} {},{} {},{}", x - 8.0, y + 13.0, x + 8.0, y + 13.0)/>
-                    <line class="lager" x1=x - 11.0 y1=y + 16.0 x2=x + 11.0 y2=y + 16.0/>
-                }
-                .into_any(),
-                (false, true) => view! {
-                    // Nur die Neigung fest: eine Führung.
-                    <rect class="lager" x=x - 7.0 y=y - 7.0 width="14" height="14"/>
-                }
-                .into_any(),
-                (false, false) => view! {
-                    <circle class="lager offen" cx=x cy=y r="5"/>
-                }
-                .into_any(),
-            };
-            let texte: Vec<String> = liste
+            let wert_fest = liste.iter().any(|b| b.ordnung == 0);
+            // Text zur Mitte hin: an der linken Hälfte nach rechts, sonst nach links.
+            let links = (stelle - x0).abs() <= (x1 - stelle).abs();
+            let namen: Vec<String> = liste
                 .iter()
                 .map(|b| {
                     if b.ordnung == 0 {
@@ -917,24 +881,28 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> AnyView 
                     }
                 })
                 .collect();
-            let titel = liste
+            let formeln: Vec<String> = liste
                 .iter()
                 .map(|b| {
-                    let formel = v
-                        .block(b.block.name())
+                    v.block(b.block.name())
                         .map(|i| i.formel.clone())
-                        .unwrap_or_default();
-                    format!("{}: {formel}", b.block.name())
+                        .filter(|f| !f.is_empty())
+                        .unwrap_or_else(|| b.block.name().to_string())
                 })
+                .collect();
+            let titel = liste
+                .iter()
+                .zip(&formeln)
+                .map(|(b, f)| format!("{}: {f}", b.block.name()))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let anker = if aussen < 0.0 { "start" } else { "end" };
-            let tx = x - aussen * 4.0;
+            let (anker, tx) = if links { ("start", x + 2.0) } else { ("end", x - 2.0) };
             view! {
-                <g class="lauf-bedingung" data-bedingung=texte.join(",") data-stelle=stelle.to_string()>
+                <g class="lauf-bedingung" class:wert-fest=wert_fest data-bedingung=namen.join(",") data-stelle=stelle.to_string()>
                     <title>{titel}</title>
-                    {form}
-                    <text class="bedingung-text" x=tx y=y + 34.0 text-anchor=anker>{format!("{} {}", texte.join(", "), t!("fest", "fixed"))}</text>
+                    <line class="bedingung-strich" x1=x y1=y - 9.0 x2=x y2=y + 9.0/>
+                    <circle class="bedingung-marke" cx=x cy=y r="5"/>
+                    <text class="bedingung-text" x=tx y=y + 24.0 text-anchor=anker>{formeln.join(", ")}</text>
                 </g>
             }
         })
