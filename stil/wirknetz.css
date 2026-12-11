@@ -1093,3 +1093,50 @@ button > span.verborgen { display: none; }
 .schnellwahl button.rolle-gesucht { background: #e3ecfa; border-color: var(--akzent); color: #174ea6; }
 .schnellwahl button.rolle-bekannt { border-color: #3c4043; }
 .schnellwahl button:hover { border-color: #f29900; }
+
+/* Verlauf über x (Scheibe 7) */
+.lauf-karte { align-items: center; }
+.lauf-karte svg.lauf-klein { display: block; }
+.lauf-klein .null { stroke: var(--linie); stroke-width: 1; }
+.lauf-klein .kurve { fill: none; stroke: var(--akzent); stroke-width: 1.6; }
+.lauf-klein .marke { fill: var(--akzent); }
+.lauf-groesst .lauf-art { font-weight: 400; color: var(--leise); font-size: 0.8em; }
+.lauf-einfluss-offen { margin: 0.4rem 0 0.8rem; padding: 0.5rem 0.7rem; border-left: 3px solid var(--linie); color: var(--leise); }
+.lauf-reiter { overflow: auto; }
+.lauf-ansicht { padding: 0.6rem 0.8rem 1rem; }
+.lauf-bild { max-width: 1100px; margin: 0 0 1.2rem; }
+.lauf-svg { display: block; width: 100%; height: auto; touch-action: none; user-select: none; cursor: crosshair; font-size: 13px; }
+.lauf-svg text { fill: var(--text); }
+.lauf-svg .streifen-grund { fill: #fbfbfc; stroke: var(--linie); stroke-width: 0.6; }
+.lauf-svg .streifen-titel { font-weight: 600; }
+.lauf-svg .gesucht .streifen-titel { fill: var(--akzent); }
+.lauf-svg .streifen-einheit, .lauf-svg .skala, .lauf-svg .achse-text, .lauf-svg .grenze-text { fill: var(--leise); font-size: 12px; }
+.lauf-svg .skala { font-size: 11px; }
+.lauf-svg .achse-titel { fill: var(--leise); }
+.lauf-svg .achse, .lauf-svg .teilstrich { stroke: var(--leise); }
+.lauf-svg .null { stroke: var(--leise); stroke-width: 0.8; }
+.lauf-svg .kurve { fill: none; stroke: #5f6f86; stroke-width: 1.8; stroke-linejoin: round; }
+.lauf-svg .gesucht .kurve { stroke: var(--akzent); stroke-width: 2.2; }
+.lauf-svg .kurve-flaeche { fill: #5f6f86; fill-opacity: 0.08; stroke: none; }
+.lauf-svg .gesucht .kurve-flaeche { fill: var(--akzent); fill-opacity: 0.1; }
+.lauf-svg .kurve.blass { stroke: var(--leise); stroke-opacity: 0.35; stroke-width: 1.6; stroke-dasharray: 5 3; }
+.lauf-svg .lauf-grenze { stroke: var(--senkt); stroke-width: 1.2; stroke-dasharray: 6 3; }
+.lauf-svg .lauf-bruch { stroke: var(--linie); stroke-width: 1; stroke-dasharray: 2 4; }
+.lauf-svg .lauf-marke circle { fill: #fff; stroke: var(--akzent); stroke-width: 2; }
+.lauf-svg .lauf-marke text { fill: var(--akzent); font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.lauf-svg .lauf-marke .marke-linie { stroke: var(--akzent); stroke-dasharray: 3 3; }
+.lauf-svg .sprung-marke text { fill: var(--leise); font-weight: 400; }
+.lauf-svg .nachweis-marke circle { stroke: var(--steigt); }
+.lauf-svg .nachweis-marke text { fill: var(--steigt); }
+.lauf-svg .nachweis-marke.verletzt circle { stroke: var(--senkt); }
+.lauf-svg .nachweis-marke.verletzt text { fill: var(--senkt); }
+.lauf-svg .schema-linie { stroke: var(--text); stroke-width: 4; stroke-linecap: round; }
+.lauf-svg .lager { fill: #fff; stroke: var(--text); stroke-width: 1.5; }
+.lauf-svg .lager.wand { stroke-width: 3; }
+.lauf-svg .lager.offen { fill: #fff; }
+.lauf-svg .bedingung-text { fill: var(--leise); font-size: 12px; }
+.lauf-svg .lauf-bedingung { cursor: help; }
+.lauf-svg .kreuz { stroke: var(--text); stroke-opacity: 0.45; stroke-width: 1; pointer-events: none; }
+.lauf-svg .kreuz-punkt { fill: var(--text); pointer-events: none; }
+.lauf-svg .kreuz-wert, .lauf-svg .kreuz-stelle { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; pointer-events: none; }
+.lauf-svg .gitter { stroke: var(--linie); stroke-width: 0.5; stroke-opacity: 0.7; }

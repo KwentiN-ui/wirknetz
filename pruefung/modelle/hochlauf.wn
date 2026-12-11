@@ -1,0 +1,20 @@
+# Hochlauf eines Antriebs aus dem Stillstand (Konzept konzept_dgl.md, 2.4).
+# Ein Verlauf über der Zeit t: die Winkelgeschwindigkeit omega(t).
+
+domain t [s] 0..t_end "Zeit"
+
+quantity t_end   [s]      demand "betrachtete Dauer"
+quantity J       [kg*m^2] design "Trägheitsmoment"
+quantity T_k     [N*m]    demand "Kippmoment (vereinfacht)"
+quantity omega_0 [1/s]    demand "Leerlaufdrehzahl"
+quantity t_95    [s]             "Hochlaufzeit bis 95 %"
+quantity omega(t) [1/s]          "Winkelgeschwindigkeit"
+
+block Bewegung:     J*der(omega) = T_k*(1 - omega/omega_0)
+block Stillstand:   omega(0) = 0[1/s]
+block Hochlaufzeit: t_95 = first(omega >= 0.95*omega_0)
+
+question Hochlauf "Wie lange dauert der Hochlauf?"
+    known t_end = 30[s], J = 2[kg*m^2], T_k = 50[N*m], omega_0 = 150[1/s]
+    find  t_95, omega
+end
