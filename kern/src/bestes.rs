@@ -1562,7 +1562,11 @@ impl<'f, 'm> Suche<'f, 'm> {
                 continue;
             }
             self.loesungen += 1;
-            let Ok(loesung) = Ort::neu(self.frage.frage, belegung).and_then(Ort::loese) else {
+            // Nur Werte der Nachweise: ohne Einfluss.
+            let Ok(loesung) = Ort::neu(self.frage.frage, belegung)
+                .map(Ort::ohne_einfluss)
+                .and_then(Ort::loese)
+            else {
                 continue;
             };
             for n in self.aktuell.neben.iter().filter(|n| n.lastfall == k) {
