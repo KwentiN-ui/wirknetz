@@ -129,7 +129,7 @@ pub use frage::{
 };
 pub use id::{
     AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, LaufId,
-    Modellebene, TeilId, TypVec, ZusatzId,
+    Modellebene, TeilId, TypVec, WerkzeugId, ZusatzId,
 };
 pub use kasten::{
     Band, GRENZE_ECKENGROESSEN, GRENZE_KOMBINATIONEN, GRENZE_RECHNUNGEN, KastenFehler,
@@ -182,7 +182,8 @@ pub use wahl::{
 };
 pub use werkzeug::{
     Innengleichung, Innengroesse, Kopfeinheit, Rahmenfehler, Senke, Werkzeug, WerkzeugFehler,
-    Werkzeugart, Werkzeugblock, Werkzeugeintrag, Werkzeugfreiheit, Werkzeugkopf, Zeilenort,
+    Werkzeugart, Werkzeugblock, Werkzeugeintrag, Werkzeugfreiheit, Werkzeugkanten, Werkzeugkopf,
+    Zeilenort,
 };
 pub use wertangabe::Wertfehler;
 pub use zusatz::{

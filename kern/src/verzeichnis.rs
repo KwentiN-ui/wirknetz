@@ -81,6 +81,14 @@ pub enum Ziel {
         /// Sein Name.
         name: String,
     },
+    /// Ein Werkzeug (`sketch`): sein Name steht im Kopf, in `f(Name)`, vor den Pfaden
+    /// seiner inneren Größen (`Name.P.y`) und im Abschnitt `layout`.
+    Werkzeug {
+        /// Wo es festgelegt ist.
+        bereich: Sichtbereich,
+        /// Sein Name.
+        name: String,
+    },
     /// Ein Baustein.
     Baustein {
         /// Pfad seiner Datei.
@@ -149,7 +157,7 @@ fn element_in<'a, E: Ebene>(netz: &Modell<E>, ziel: &'a Ziel) -> Option<Element<
             .map(Element::Punkt),
         Ziel::Datenreihe { name, .. } => netz.datenreihe_id(name).map(Element::Datenreihe),
         Ziel::Baustein { name, .. } => Some(Element::Baustein(name)),
-        Ziel::Wert { .. } | Ziel::Datei { .. } | Ziel::Frage { .. } => None,
+        Ziel::Wert { .. } | Ziel::Datei { .. } | Ziel::Frage { .. } | Ziel::Werkzeug { .. } => None,
     }
 }
 
@@ -163,7 +171,8 @@ impl Ziel {
             | Self::Auswahl { bereich, .. }
             | Self::Wert { bereich, .. }
             | Self::Block { bereich, .. }
-            | Self::Teil { bereich, .. } => Some(bereich),
+            | Self::Teil { bereich, .. }
+            | Self::Werkzeug { bereich, .. } => Some(bereich),
             Self::Baustein { .. }
             | Self::Punkt { .. }
             | Self::Datenreihe { .. }
@@ -228,6 +237,8 @@ pub enum Bedeutung {
     },
     /// Ein Baustein.
     Baustein,
+    /// Ein Werkzeug dieser Art.
+    Werkzeug(Werkzeugart),
     /// Ein Punkt.
     Punkt,
     /// Eine Datenreihe.
@@ -309,6 +320,7 @@ pub(crate) enum Info {
     Baustein {
         bereich: usize,
     },
+    Werkzeug(Werkzeugart),
     Punkt,
     Datenreihe,
     Frage,
@@ -689,7 +701,11 @@ impl Verzeichnis {
         }
         if !matches!(
             info,
-            Info::Groesse | Info::Auswahl { .. } | Info::Teil { .. } | Info::Block { .. }
+            Info::Groesse
+                | Info::Auswahl { .. }
+                | Info::Teil { .. }
+                | Info::Block { .. }
+                | Info::Werkzeug(_)
         ) {
             return None;
         }
@@ -776,6 +792,10 @@ impl Verzeichnis {
                 name,
             },
             Info::Teil { .. } => Ziel::Teil {
+                bereich: sicht(),
+                name,
+            },
+            Info::Werkzeug(_) => Ziel::Werkzeug {
                 bereich: sicht(),
                 name,
             },
@@ -1006,6 +1026,12 @@ impl Verzeichnis {
                     let nachweis = wort == "block" && (nach.contains("<=") || nach.contains(">="));
                     let info = Info::Block { nachweis };
                     self.benenne(bereich, name, z.stelle(datei, name), info);
+                }
+                w if Werkzeugart::von(w).is_some() => {
+                    if let Some(art) = Werkzeugart::von(w) {
+                        let name = erstes_wort(z.rest).0;
+                        self.benenne(bereich, name, z.stelle(datei, name), Info::Werkzeug(art));
+                    }
                 }
                 "point" | "data" if haupt && bereich == 0 => {
                     let Some((name, _)) = z.benannt() else {
@@ -1500,6 +1526,11 @@ impl Verzeichnis {
                         }
                     }
                 }
+                w if Werkzeugart::von(w).is_some() => {
+                    let name = erstes_wort(z.rest).0;
+                    let e = name_in(self, name);
+                    fest(self, e, name);
+                }
                 "choice" => {
                     let Some((name, nach)) = z.benannt() else {
                         continue;
@@ -1610,6 +1641,7 @@ impl Verzeichnis {
             (Info::Groesse, Bildart::Groesse)
             | (Info::Teil { .. }, Bildart::Teil)
             | (Info::Block { .. }, Bildart::Block) => true,
+            (Info::Werkzeug(a), Bildart::Werkzeug(b)) => *a == b,
             (Info::Auswahl { katalog, .. }, Bildart::Auswahl) => !katalog,
             (Info::Auswahl { katalog, .. }, Bildart::Katalog) => *katalog,
             _ => false,
@@ -1670,6 +1702,7 @@ impl Verzeichnis {
                 baustein: geschrieben.clone(),
             },
             Info::Baustein { .. } => Bedeutung::Baustein,
+            Info::Werkzeug(art) => Bedeutung::Werkzeug(*art),
             Info::Punkt => Bedeutung::Punkt,
             Info::Datenreihe => Bedeutung::Datenreihe,
             Info::Frage => Bedeutung::Frage,

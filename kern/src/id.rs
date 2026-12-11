@@ -169,6 +169,12 @@ ebenenkennung!(
     "T"
 );
 ebenenkennung!(
+    /// Kennung eines Werkzeugs (`sketch …`) in einem [`crate::Modell`]: sein Platz in
+    /// [`crate::Modell::werkzeuge`].
+    WerkzeugId,
+    "W"
+);
+ebenenkennung!(
     /// Kennung einer Laufgröße (`domain x [m] 0..L`) in einem [`crate::Modell`].
     LaufId,
     "L"
