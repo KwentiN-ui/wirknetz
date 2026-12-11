@@ -2012,7 +2012,7 @@ impl Bestand {
                     },
                     inhalt,
                     werte,
-                    bau: bauzustand(&datei.meldungen, None, bilanz(&modell.freiheiten())),
+                    bau: bauzustand(datei.meldungen.jetzt(), None, bilanz(&modell.freiheiten())),
                 })
             }
             Ebenenwahl::Baustein(name) => {
@@ -2051,7 +2051,7 @@ impl Bestand {
                     inhalt,
                     werte,
                     bau: bauzustand(
-                        &datei.meldungen,
+                        datei.meldungen.jetzt(),
                         Some(baustein.name()),
                         modell
                             .baustein_id(name.als_str())

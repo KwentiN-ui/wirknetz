@@ -147,14 +147,14 @@ impl Ordner {
                 stand: alt.stand,
                 neu_gelesen: vec![Neugelesen {
                     datei: anfrage.datei.clone(),
-                    meldungen: datei.meldungen.clone(),
+                    meldungen: datei.meldungen.jetzt().clone(),
                 }],
             });
         }
         let lesung = lies(&anfrage.datei, &anfrage.text, &alt.texte());
         if lesung.hat_eigene_fehler(&anfrage.datei) {
             return Ok(Gesetzt::EigeneFehler {
-                meldungen: lesung.meldungen,
+                meldungen: lesung.meldungen.in_jetzt(),
             });
         }
         ablage
@@ -201,14 +201,21 @@ impl Ordner {
         let ausgefuehrt =
             match befehl::fuehre_aus(&alt, &anfrage.datei, &anfrage.ebene, &anfrage.befehl) {
                 Ok(a) => a,
-                Err(Befehlsergebnis::Abgelehnt {
-                    grund,
-                    meldungen,
-                    mut vorschlaege,
-                    zeige,
+                Err(befehl::Abgewiesen {
+                    ergebnis:
+                        Befehlsergebnis::Abgelehnt {
+                            grund,
+                            meldungen,
+                            mut vorschlaege,
+                            zeige,
+                        },
+                    fehlende_groesse,
                 }) => {
                     if vorschlaege.is_empty() {
-                        vorschlaege.extend(anlegen_vorschlag(&grund, &anfrage.befehl));
+                        vorschlaege.extend(anlegen_vorschlag(
+                            fehlende_groesse.as_deref(),
+                            &anfrage.befehl,
+                        ));
                     }
                     return Ok(Befehlsergebnis::Abgelehnt {
                         grund,
@@ -217,7 +224,7 @@ impl Ordner {
                         zeige,
                     });
                 }
-                Err(e) => return Ok(e),
+                Err(e) => return Ok(e.ergebnis),
             };
         // Nur, was sich wirklich ändert; jede geänderte Datei ohne eigenen Fehler.
         let mut texte = alt.texte();
@@ -241,21 +248,23 @@ impl Ordner {
         for (pfad, _, text) in &geaendert {
             let lesung = lies(pfad, text, &texte);
             if lesung.hat_eigene_fehler(pfad) {
+                let vorschlaege =
+                    anlegen_vorschlag(lesung.fehlende_groesse.as_deref(), &anfrage.befehl)
+                        .into_iter()
+                        .collect();
                 let erste = lesung
                     .meldungen
+                    .jetzt()
                     .iter()
                     .find(|m| m.art == Meldungsart::Eigen && &m.datei == pfad)
                     .map(|m| m.satz.clone())
                     .unwrap_or_default();
-                let vorschlaege = anlegen_vorschlag(&erste, &anfrage.befehl)
-                    .into_iter()
-                    .collect();
                 return Ok(Befehlsergebnis::Abgelehnt {
                     grund: t!(
                         format!("Das ergäbe einen Fehler in {pfad}: {erste}"),
                         format!("That would give an error in {pfad}: {erste}")
                     ),
-                    meldungen: lesung.meldungen,
+                    meldungen: lesung.meldungen.in_jetzt(),
                     vorschlaege,
                     zeige: Vec::new(),
                 });
@@ -418,7 +427,11 @@ impl Bestand {
                 self.dateien
                     .iter()
                     .filter(|(p, d)| {
-                        *p != pfad && d.meldungen.iter().any(|m| m.art == Meldungsart::Eigen)
+                        *p != pfad
+                            && d.meldungen
+                                .jetzt()
+                                .iter()
+                                .any(|m| m.art == Meldungsart::Eigen)
                     })
                     .map(|(p, _)| p),
             );
@@ -429,7 +442,7 @@ impl Bestand {
             .filter_map(|p| {
                 Some(Neugelesen {
                     datei: p.clone(),
-                    meldungen: neu.dateien.get(p)?.meldungen.clone(),
+                    meldungen: neu.dateien.get(p)?.meldungen.jetzt().clone(),
                 })
             })
             .collect();
@@ -495,6 +508,7 @@ impl Bestand {
                 .map(|(pfad, d)| {
                     let eigene = |art: Meldungsart| {
                         d.meldungen
+                            .jetzt()
                             .iter()
                             .filter(|m| m.art == art && &m.datei == pfad)
                             .count()
@@ -521,7 +535,7 @@ impl Bestand {
                 datei: anfrage.datei.clone(),
                 stand: self.stand,
                 text: t.to_string(),
-                meldungen: d.meldungen.clone(),
+                meldungen: d.meldungen.jetzt().clone(),
             }),
             Dateiinhalt::Unlesbar(t) => Err(DateiFehler::Unlesbar { text: t.clone() }),
         }
@@ -533,7 +547,9 @@ impl Bestand {
     pub fn pruefe(&self, anfrage: &PruefAnfrage) -> Pruefung {
         Pruefung {
             stand: self.stand,
-            meldungen: lies(&anfrage.datei, &anfrage.text, &self.texte()).meldungen,
+            meldungen: lies(&anfrage.datei, &anfrage.text, &self.texte())
+                .meldungen
+                .in_jetzt(),
         }
     }
 
@@ -545,7 +561,7 @@ impl Bestand {
         let d = self.datei_unter(&anfrage.modell)?;
         Ok(Modellmeldungen {
             stand: self.stand,
-            meldungen: d.meldungen.clone(),
+            meldungen: d.meldungen.jetzt().clone(),
         })
     }
 
@@ -573,17 +589,11 @@ impl Bestand {
     }
 }
 
-/// Der Name aus einem Satz „… Größe "x" ist nicht angelegt“.
-fn fehlende_groesse(satz: &str) -> Option<String> {
-    let (vorne, _) = satz.split_once("\" ist nicht angelegt")?;
-    let (_, name) = vorne.rsplit_once("Größe \"")?;
-    (!name.is_empty()).then(|| name.to_owned())
-}
-
-/// Fehlt in `satz` eine Größe: der Vorschlag, sie anzulegen und `befehl` dann noch einmal
-/// auszuführen (in einem Schritt, also ein Rückgängig).
-fn anlegen_vorschlag(satz: &str, befehl: &Befehl) -> Option<Folgevorschlag> {
-    let name = fehlende_groesse(satz)?;
+/// Fehlt eine Größe (`fehlende_groesse`, aus der Art des Fehlers): der Vorschlag, sie
+/// anzulegen und `befehl` dann noch einmal auszuführen (in einem Schritt, also ein
+/// Rückgängig).
+fn anlegen_vorschlag(fehlende_groesse: Option<&str>, befehl: &Befehl) -> Option<Folgevorschlag> {
+    let name = fehlende_groesse.filter(|n| !n.is_empty())?.to_owned();
     let mut befehle = vec![Befehl::GroesseAnlegen {
         angaben: Groessenangaben {
             name: name.clone(),

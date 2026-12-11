@@ -6,20 +6,25 @@ use std::collections::BTreeMap;
 use protokoll::{DateiPfad, Dateiart, LadeFehler, Meldung, Meldungsart, Textstelle};
 use wirknetz_kern::quelltext::{Elementart, Quelltext, Stueckart};
 use wirknetz_kern::{Fehlerart, LeseFehler, Modell, lies_modell_alles_mit};
+use wirknetz_sprache::Beide;
 
 use crate::bestand::lade_fehler;
 
 /// Was das Lesen einer Datei ergibt.
 pub(crate) struct Lesung {
     pub(crate) art: Dateiart,
-    /// Alle Meldungen, die der gelesenen Datei zuerst, dann nach Datei und Stelle.
-    pub(crate) meldungen: Vec<Meldung>,
-    /// Der erste Fehler für die Modellliste.
-    pub(crate) erster: Option<LadeFehler>,
+    /// Alle Meldungen, die der gelesenen Datei zuerst, dann nach Datei und Stelle; in
+    /// beiden Sprachen.
+    pub(crate) meldungen: Beide<Vec<Meldung>>,
+    /// Der erste Fehler für die Modellliste, in beiden Sprachen.
+    pub(crate) erster: Beide<Option<LadeFehler>>,
     /// Die Dateien, die das Lesen (auch mittelbar) geladen hat, ohne die gelesene.
     pub(crate) nutzt: Vec<DateiPfad>,
     /// Das Modell, nur wenn es keine Meldung gibt.
     pub(crate) modell: Option<Modell>,
+    /// Ist der erste eigene Fehler der gelesenen Datei eine Größe, die nicht angelegt ist:
+    /// ihr Name (für das Angebot, sie anzulegen; aus der Art des Fehlers, nicht aus dem Satz).
+    pub(crate) fehlende_groesse: Option<String>,
 }
 
 impl Lesung {
@@ -27,6 +32,7 @@ impl Lesung {
     /// gespeichert.
     pub(crate) fn hat_eigene_fehler(&self, pfad: &DateiPfad) -> bool {
         self.meldungen
+            .jetzt()
             .iter()
             .any(|m| m.art == Meldungsart::Eigen && &m.datei == pfad)
     }
@@ -75,56 +81,65 @@ pub(crate) fn lies(pfad: &DateiPfad, text: &str, texte: &BTreeMap<&DateiPfad, &s
             .and_then(|relativ| quelle.pfad(relativ))
             .unwrap_or_else(|| pfad.clone())
     };
-    let meldungen: Vec<Meldung> = gelesen
-        .fehler
-        .iter()
-        .map(|f| {
-            let mut m = meldung(f, datei_von(f.stelle.datei.nummer()));
-            if f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
-                && let Some(hinweis) = text
-                    .lines()
-                    .nth(f.stelle.zeile.saturating_sub(1))
-                    .and_then(komma_hinweis)
-                && !m.satz.contains("Dezimalpunkt")
-            {
-                m.satz.push_str(&hinweis);
-            }
-            m
-        })
-        .collect();
     let nutzt = gelesen
         .dateien
         .iter()
         .skip(1)
         .filter_map(|relativ| quelle.pfad(relativ))
         .collect();
-    let erster = gelesen.fehler.first().map(lade_fehler);
-    let mut meldungen = meldungen;
+    let fehlende_groesse = gelesen
+        .fehler
+        .iter()
+        .find(|f| {
+            f.art == Fehlerart::Eigen && f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+        })
+        .and_then(|f| f.ursache.fehlende_groesse())
+        .map(str::to_owned);
     let gelesenes = gelesen.modell.as_ref();
-    meldungen.extend(gelesen.hinweise.iter().map(|h| {
-        Meldung {
-            datei: datei_von(h.stelle.datei.nummer()),
-            stelle: Textstelle {
-                zeile: h.stelle.zeile,
-                spalte: h.stelle.spalte,
-                laenge: h.stelle.laenge,
-            },
-            art: Meldungsart::Hinweis,
-            satz: gelesenes
-                .and_then(|m| bausatz(m, &h.ursache))
-                .unwrap_or_else(|| h.ursache.to_string()),
-            bau: bauhinweis(gelesenes, &h.ursache),
-        }
-    }));
-    let modell = gelesen
-        .modell
-        .filter(|_| meldungen.iter().all(|m| m.art == Meldungsart::Hinweis));
+    // Die Sätze in jeder Sprache; gelesen wird nur einmal.
+    let meldungen = Beide::bilde(|| {
+        let mut meldungen: Vec<Meldung> = gelesen
+            .fehler
+            .iter()
+            .map(|f| {
+                let mut m = meldung(f, datei_von(f.stelle.datei.nummer()));
+                if f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+                    && let Some(hinweis) = text
+                        .lines()
+                        .nth(f.stelle.zeile.saturating_sub(1))
+                        .and_then(komma_hinweis)
+                {
+                    m.satz.push_str(&hinweis);
+                }
+                m
+            })
+            .collect();
+        meldungen.extend(gelesen.hinweise.iter().map(|h| {
+            Meldung {
+                datei: datei_von(h.stelle.datei.nummer()),
+                stelle: Textstelle {
+                    zeile: h.stelle.zeile,
+                    spalte: h.stelle.spalte,
+                    laenge: h.stelle.laenge,
+                },
+                art: Meldungsart::Hinweis,
+                satz: gelesenes
+                    .and_then(|m| bausatz(m, &h.ursache))
+                    .unwrap_or_else(|| h.ursache.to_string()),
+                bau: bauhinweis(gelesenes, &h.ursache),
+            }
+        }));
+        meldungen
+    });
+    let erster = Beide::bilde(|| gelesen.fehler.first().map(lade_fehler));
+    let modell = gelesen.modell.filter(|_| gelesen.fehler.is_empty());
     Lesung {
         art: art(text),
         meldungen,
         erster,
         nutzt,
         modell,
+        fehlende_groesse,
     }
 }
 

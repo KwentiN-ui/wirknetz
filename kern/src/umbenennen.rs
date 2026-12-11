@@ -128,30 +128,46 @@ pub enum Umbenennfehler {
 impl fmt::Display for Umbenennfehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UngueltigerName { name } => write!(f, "\"{name}\" ist kein gültiger Name"),
-            Self::UngueltigerZeilenname { name } => write!(
+            Self::UngueltigerName { name } => schreibe!(
+                f,
+                "\"{name}\" ist kein gültiger Name",
+                "\"{name}\" is not a valid name"
+            ),
+            Self::UngueltigerZeilenname { name } => schreibe!(
                 f,
                 "\"{}\" ist kein gültiger Zeilenname ({})",
+                "\"{}\" is not a valid row name ({})",
                 name.escape_debug(),
-                crate::zeilenname::REGEL
+                crate::zeilenname::regel()
             ),
-            Self::UnbekanntesZiel => write!(f, "nichts dieses Namens im Modellordner"),
+            Self::UnbekanntesZiel => schreibe!(
+                f,
+                "nichts dieses Namens im Modellordner",
+                "nothing of this name in the model folder"
+            ),
             Self::Verhindert(h) => {
-                write!(f, "Umbenennen nicht möglich:")?;
+                schreibe!(f, "Umbenennen nicht möglich:", "renaming not possible:")?;
                 for hindernis in h.alle() {
                     match hindernis {
-                        Hindernis::NameVergeben { datei, stelle } => write!(
+                        Hindernis::NameVergeben { datei, stelle } => schreibe!(
                             f,
                             " der Name ist in \"{datei}\" Zeile {} schon vergeben;",
+                            " the name is already taken in \"{datei}\" line {};",
                             stelle.zeile
                         )?,
-                        Hindernis::Lesefehler { datei, fehler } => write!(
+                        Hindernis::Lesefehler { datei, fehler } => schreibe!(
                             f,
                             " \"{datei}\" hat in Zeile {} einen Fehler ({});",
-                            fehler.stelle.zeile, fehler.ursache
+                            " \"{datei}\" has an error in line {} ({});",
+                            fehler.stelle.zeile,
+                            fehler.ursache
                         )?,
                         Hindernis::DateiVorhanden { pfad } => {
-                            write!(f, " die Datei \"{pfad}\" gibt es schon;")?;
+                            schreibe!(
+                                f,
+                                " die Datei \"{pfad}\" gibt es schon;",
+                                " the file \"{pfad}\" already exists;"
+                            )?;
                         }
                     }
                 }

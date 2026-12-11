@@ -280,14 +280,24 @@ pub enum FallFehler {
 impl fmt::Display for FallFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Leer => write!(f, "Fallblock ohne Fall, mindestens ein `if` oder `else`"),
-            Self::SonstNichtZuletzt { fall } => write!(
+            Self::Leer => schreibe!(
+                f,
+                "Fallblock ohne Fall, mindestens ein `if` oder `else`",
+                "case block without a case, at least one `if` or `else`"
+            ),
+            Self::SonstNichtZuletzt { fall } => schreibe!(
                 f,
                 "`else` steht als Fall {} und nicht als letzter Fall",
+                "`else` is case {} and not the last case",
                 fall + 1
             ),
             Self::BedingungLeer { fall } => {
-                write!(f, "Fall {} hat eine Bedingung ohne Vergleich", fall + 1)
+                schreibe!(
+                    f,
+                    "Fall {} hat eine Bedingung ohne Vergleich",
+                    "case {} has a condition without a comparison",
+                    fall + 1
+                )
             }
         }
     }

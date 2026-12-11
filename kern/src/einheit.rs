@@ -89,18 +89,29 @@ impl fmt::Display for Unstimmigkeit {
                 rechts_dim,
             } => {
                 let (wort, hinten) = match was {
-                    Paarart::Seiten => ("Die Seiten", "auf der rechten Seite"),
-                    Paarart::Summanden => ("Die Summanden", "am rechten Summanden"),
-                    Paarart::Arme => ("Die Arme von min/max", "am rechten Arm"),
+                    Paarart::Seiten => (
+                        t!("Die Seiten", "The sides"),
+                        t!("auf der rechten Seite", "on the right side"),
+                    ),
+                    Paarart::Summanden => (
+                        t!("Die Summanden", "The summands"),
+                        t!("am rechten Summanden", "on the right summand"),
+                    ),
+                    Paarart::Arme => (
+                        t!("Die Arme von min/max", "The arms of min/max"),
+                        t!("am rechten Arm", "on the right arm"),
+                    ),
                 };
-                write!(
+                schreibe!(
                     f,
-                    "{wort} haben verschiedene Dimensionen: {links} hat {links_dim}, {rechts} hat {rechts_dim}"
+                    "{wort} haben verschiedene Dimensionen: {links} hat {links_dim}, {rechts} hat {rechts_dim}",
+                    "{wort} have different dimensions: {links} has {links_dim}, {rechts} has {rechts_dim}"
                 )?;
                 if let Some(fehlt) = links_dim.durch(rechts_dim) {
-                    write!(
+                    schreibe!(
                         f,
-                        ". Ist es eine Näherungsformel, macht sie ein Beiwert mit Einheit {fehlt} {hinten} stimmig; eine Konstante schreibt sich mit Einheit, etwa 9.81[m/s^2]"
+                        ". Ist es eine Näherungsformel, macht sie ein Beiwert mit Einheit {fehlt} {hinten} stimmig; eine Konstante schreibt sich mit Einheit, etwa 9.81[m/s^2]",
+                        ". If it is an approximation formula, a coefficient with unit {fehlt} {hinten} makes it consistent; a constant is written with a unit, e.g. 9.81[m/s^2]"
                     )?;
                 }
                 Ok(())
@@ -109,23 +120,30 @@ impl fmt::Display for Unstimmigkeit {
                 funktion,
                 argument,
                 dim,
-            } => write!(
+            } => schreibe!(
                 f,
-                "{funktion}({argument}): das Argument hat {dim}, braucht aber keine Dimension (Einheit 1, rad oder °)"
+                "{funktion}({argument}): das Argument hat {dim}, braucht aber keine Dimension (Einheit 1, rad oder °)",
+                "{funktion}({argument}): the argument has {dim} but needs no dimension (unit 1, rad or °)"
             ),
-            Self::ExponentMitDimension { exponent, dim } => write!(
+            Self::ExponentMitDimension { exponent, dim } => schreibe!(
                 f,
-                "der Exponent {exponent} hat {dim}, braucht aber keine Dimension"
+                "der Exponent {exponent} hat {dim}, braucht aber keine Dimension",
+                "the exponent {exponent} has {dim} but needs no dimension"
             ),
             Self::ExponentNichtFest {
                 basis,
                 dim,
                 exponent,
-            } => write!(
+            } => schreibe!(
                 f,
-                "{basis} hat {dim}; ihr Exponent {exponent} muss dann eine feste Zahl sein (etwa 2, 0.5 oder 1/3)"
+                "{basis} hat {dim}; ihr Exponent {exponent} muss dann eine feste Zahl sein (etwa 2, 0.5 oder 1/3)",
+                "{basis} has {dim}; its exponent {exponent} must then be a fixed number (e.g. 2, 0.5 or 1/3)"
             ),
-            Self::ZuGross => write!(f, "die Dimension der Formel ist zu verwickelt"),
+            Self::ZuGross => schreibe!(
+                f,
+                "die Dimension der Formel ist zu verwickelt",
+                "the dimension of the formula is too convoluted"
+            ),
         }
     }
 }

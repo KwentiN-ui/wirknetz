@@ -84,8 +84,8 @@ pub enum Vorgabe {
 impl fmt::Display for Vorgabe {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Fest => write!(f, "fester Wert"),
-            Self::Frei => write!(f, "Startwert"),
+            Self::Fest => schreibe!(f, "fester Wert", "fixed value"),
+            Self::Frei => schreibe!(f, "Startwert", "start value"),
         }
     }
 }
@@ -291,95 +291,144 @@ pub enum AbgleichFehler {
 }
 
 impl fmt::Display for AbgleichFehler {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "eine Meldung je Fall, in zwei Sprachen"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnbekannteDatenreihe { name } => {
-                write!(f, "Datenreihe \"{name}\" ist nicht angelegt")
+                schreibe!(
+                    f,
+                    "Datenreihe \"{name}\" ist nicht angelegt",
+                    "data series \"{name}\" is not defined"
+                )
             }
-            Self::FremdeDatenreihe => write!(f, "Datenreihe gehört nicht zu diesem Modell"),
-            Self::UnbekannteGroesse { name } => write!(f, "Größe \"{name}\" ist nicht angelegt"),
-            Self::KeineSpalte { name } => {
-                write!(f, "\"{name}\" ist keine Spalte der Datenreihe")
-            }
-            Self::OhneRolle { name } => write!(
+            Self::FremdeDatenreihe => schreibe!(
                 f,
-                "Spalte \"{name}\" braucht eine Rolle: eingestellt oder gemessen"
+                "Datenreihe gehört nicht zu diesem Modell",
+                "data series does not belong to this model"
+            ),
+            Self::UnbekannteGroesse { name } => schreibe!(
+                f,
+                "Größe \"{name}\" ist nicht angelegt",
+                "quantity \"{name}\" is not defined"
+            ),
+            Self::KeineSpalte { name } => {
+                schreibe!(
+                    f,
+                    "\"{name}\" ist keine Spalte der Datenreihe",
+                    "\"{name}\" is not a column of the data series"
+                )
+            }
+            Self::OhneRolle { name } => schreibe!(
+                f,
+                "Spalte \"{name}\" braucht eine Rolle: eingestellt oder gemessen",
+                "column \"{name}\" needs a role: set or measured"
             ),
             Self::MehrfachAngegeben { name } => {
-                write!(f, "Größe \"{name}\" ist mehrfach angegeben")
+                schreibe!(
+                    f,
+                    "Größe \"{name}\" ist mehrfach angegeben",
+                    "quantity \"{name}\" is given more than once"
+                )
             }
-            Self::SpalteFreiOderFest { name } => write!(
+            Self::SpalteFreiOderFest { name } => schreibe!(
                 f,
-                "Spalte \"{name}\" kommt aus der Datenreihe und kann nicht zugleich frei oder fest sein"
+                "Spalte \"{name}\" kommt aus der Datenreihe und kann nicht zugleich frei oder fest sein",
+                "column \"{name}\" comes from the data series and cannot also be free or fixed"
             ),
-            Self::KeineGemesseneSpalte => write!(f, "keine Spalte ist gemessen"),
-            Self::KeineFreieGroesse => {
-                write!(f, "keine Größe ist frei, es gibt nichts abzugleichen")
+            Self::KeineGemesseneSpalte => {
+                schreibe!(f, "keine Spalte ist gemessen", "no column is measured")
             }
-            Self::FallblockNochNicht { bloecke } => write!(
+            Self::KeineFreieGroesse => {
+                schreibe!(
+                    f,
+                    "keine Größe ist frei, es gibt nichts abzugleichen",
+                    "no quantity is free, there is nothing to fit"
+                )
+            }
+            Self::FallblockNochNicht { bloecke } => schreibe!(
                 f,
                 "Fallblöcke und Kennlinien im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                "the fit does not support case blocks and curves in the excerpt yet: {}",
                 bloecke
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::WissensformNochNicht { bloecke } => write!(
+            Self::WissensformNochNicht { bloecke } => schreibe!(
                 f,
                 "Stärke, Waage und Abhängigkeit im Ausschnitt unterstützt der Abgleich noch nicht: {}",
+                "the fit does not support scaling, balance and dependency in the excerpt yet: {}",
                 bloecke
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            Self::DiskretNochNicht { namen } => write!(
+            Self::DiskretNochNicht { namen } => schreibe!(
                 f,
                 "Auswahlen und Größen mit Wertemenge (ganz, aus) unterstützt der Abgleich noch nicht: {}",
+                "the fit does not support choices and quantities with a value set (integer, from) yet: {}",
                 namen.join(", ")
             ),
-            Self::VorzeichenNochNicht { name } => write!(
+            Self::VorzeichenNochNicht { name } => schreibe!(
                 f,
-                "Größe \"{name}\" hat ein Vorzeichen; frei, eingestellt oder gemessen unterstützt der Abgleich solche Größen noch nicht, fest vorgegeben schon"
+                "Größe \"{name}\" hat ein Vorzeichen; frei, eingestellt oder gemessen unterstützt der Abgleich solche Größen noch nicht, fest vorgegeben schon",
+                "quantity \"{name}\" has a sign; the fit does not support such quantities as free, set or measured yet, only as fixed"
             ),
             Self::UngueltigerWert {
                 name,
                 vorgabe,
                 wert,
-            } => write!(
+            } => schreibe!(
                 f,
-                "{vorgabe} von \"{name}\" ist {wert}, er muss positiv und endlich sein"
+                "{vorgabe} von \"{name}\" ist {wert}, er muss positiv und endlich sein",
+                "{vorgabe} of \"{name}\" is {wert}, it must be positive and finite"
             ),
             Self::KeineEingestellteWirkt {
                 spalten,
                 abgeschnitten_durch,
             } => {
-                write!(
+                schreibe!(
                     f,
                     "eingestellte Spalten {} wirken auf keine gemessene Spalte, das Modell gibt für jede Zeile denselben Wert",
+                    "set columns {} act on no measured column, the model gives the same value for every row",
                     liste(spalten)
                 )?;
                 if !abgeschnitten_durch.is_empty() {
-                    write!(
+                    schreibe!(
                         f,
                         "; den Weg schneidet {} ab, diese Größen nicht fest vorgeben",
+                        "; {} cut off the path, do not fix these quantities",
                         liste(abgeschnitten_durch)
                     )?;
                 }
                 Ok(())
             }
-            Self::ZuWenigMesswerte { messwerte, freie } => write!(
+            Self::ZuWenigMesswerte { messwerte, freie } => schreibe!(
                 f,
-                "{messwerte} Messwerte reichen nicht für {freie} freie Größen"
+                "{messwerte} Messwerte reichen nicht für {freie} freie Größen",
+                "{messwerte} measured values are not enough for {freie} free quantities"
             ),
-            Self::TeilweiseUnschaerfe { mit, ohne } => write!(
+            Self::TeilweiseUnschaerfe { mit, ohne } => schreibe!(
                 f,
-                "{mit} gemessene Werte haben eine Unschärfe, {ohne} nicht; entweder alle oder keiner"
+                "{mit} gemessene Werte haben eine Unschärfe, {ohne} nicht; entweder alle oder keiner",
+                "{mit} measured values have an uncertainty, {ohne} do not; either all or none"
             ),
             Self::Struktur(fehler) => write!(f, "{fehler}"),
-            Self::Rechnen { zeile, fehler } => write!(f, "Zeile {zeile} der Reihe: {fehler}"),
-            Self::Intern => write!(f, "interner Fehler im Abgleich"),
+            Self::Rechnen { zeile, fehler } => schreibe!(
+                f,
+                "Zeile {zeile} der Reihe: {fehler}",
+                "row {zeile} of the series: {fehler}"
+            ),
+            Self::Intern => schreibe!(
+                f,
+                "interner Fehler im Abgleich",
+                "internal error in the fit"
+            ),
         }
     }
 }

@@ -69,20 +69,32 @@ impl Fehlend {
 
 impl fmt::Display for Fehlend {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unbestimmt: {}; ", self.name)?;
+        schreibe!(f, "unbestimmt: {}; ", "underdetermined: {}; ", self.name)?;
         let mut vorschlaege = self.vorschlaege.iter();
         let Some(erster) = vorschlaege.next() else {
-            return write!(f, "keine Gleichung legt die Größe fest");
+            return schreibe!(
+                f,
+                "keine Gleichung legt die Größe fest",
+                "no equation fixes the quantity"
+            );
         };
         let n = erster.groessen.len();
         if n == 1 {
-            write!(f, "es fehlt 1 Gleichung oder bekannte Größe, etwa: ")?;
+            schreibe!(
+                f,
+                "es fehlt 1 Gleichung oder bekannte Größe, etwa: ",
+                "1 equation or known quantity is missing, e.g.: "
+            )?;
         } else {
-            write!(f, "es fehlen {n} Gleichungen oder bekannte Größen, etwa: ")?;
+            schreibe!(
+                f,
+                "es fehlen {n} Gleichungen oder bekannte Größen, etwa: ",
+                "{n} equations or known quantities are missing, e.g.: "
+            )?;
         }
         write!(f, "{}", erster.namen.join(", "))?;
         for weiterer in vorschlaege {
-            write!(f, "; oder {}: ", weiterer.groessen.len())?;
+            schreibe!(f, "; oder {}: ", "; or {}: ", weiterer.groessen.len())?;
             write!(f, "{}", weiterer.namen.join(", "))?;
         }
         Ok(())

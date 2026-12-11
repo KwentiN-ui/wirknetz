@@ -780,37 +780,55 @@ pub enum VerlaufFehler {
 impl fmt::Display for VerlaufFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NichtBekannt { name } => write!(
+            Self::NichtBekannt { name } => schreibe!(
                 f,
-                "Größe \"{name}\" ist in der Frage nicht bekannt, ein Verlauf braucht eine bekannte Größe"
+                "Größe \"{name}\" ist in der Frage nicht bekannt, ein Verlauf braucht eine bekannte Größe",
+                "quantity \"{name}\" is not known in the question, a plot needs a known quantity"
             ),
-            Self::KeinEinfluss { name } => write!(
+            Self::KeinEinfluss { name } => schreibe!(
                 f,
-                "Größe \"{name}\" wirkt in dieser Frage nicht, ihr Verlauf wäre waagerecht"
+                "Größe \"{name}\" wirkt in dieser Frage nicht, ihr Verlauf wäre waagerecht",
+                "quantity \"{name}\" has no effect in this question, its plot would be flat"
             ),
-            Self::FaktorenUngueltig { unten, oben } => write!(
+            Self::FaktorenUngueltig { unten, oben } => schreibe!(
                 f,
-                "Faktoren {unten} bis {oben} ungültig: beide positiv, unten höchstens 1, oben mindestens 1"
+                "Faktoren {unten} bis {oben} ungültig: beide positiv, unten höchstens 1, oben mindestens 1",
+                "factors {unten} to {oben} invalid: both positive, lower at most 1, upper at least 1"
             ),
             Self::Punktzahl { punkte } => {
-                write!(f, "{punkte} Punkte: erlaubt sind 1 bis {PUNKTE_HOECHSTENS}")
+                schreibe!(
+                    f,
+                    "{punkte} Punkte: erlaubt sind 1 bis {PUNKTE_HOECHSTENS}",
+                    "{punkte} points: allowed are 1 to {PUNKTE_HOECHSTENS}"
+                )
             }
-            Self::WerteUngueltig { von, bis, ort } => write!(
+            Self::WerteUngueltig { von, bis, ort } => schreibe!(
                 f,
-                "Werte {von} bis {bis} ungültig: endlich, im Bereich der Größe und um den Wert {ort} am Ort"
+                "Werte {von} bis {bis} ungültig: endlich, im Bereich der Größe und um den Wert {ort} am Ort",
+                "values {von} to {bis} invalid: finite, within the range of the quantity and around the value {ort} at the location"
             ),
             Self::SpanneUnpassend { name, wertart } => match wertart {
-                Wertart::Positiv => write!(
+                Wertart::Positiv => schreibe!(
                     f,
-                    "Größe \"{name}\" ist positiv, ihr Verlauf geht über Faktoren, nicht über Werte"
+                    "Größe \"{name}\" ist positiv, ihr Verlauf geht über Faktoren, nicht über Werte",
+                    "quantity \"{name}\" is positive, its plot goes over factors, not over values"
                 ),
-                Wertart::MitVorzeichen => write!(
+                Wertart::MitVorzeichen => schreibe!(
                     f,
-                    "Größe \"{name}\" hat ein Vorzeichen, ihr Verlauf geht über Werte, nicht über Faktoren"
+                    "Größe \"{name}\" hat ein Vorzeichen, ihr Verlauf geht über Werte, nicht über Faktoren",
+                    "quantity \"{name}\" has a sign, its plot goes over values, not over factors"
                 ),
             },
-            Self::Ort(fehler) => write!(f, "am Ort nicht lösbar: {fehler}"),
-            Self::Intern => write!(f, "innerer Fehler des Verlaufs"),
+            Self::Ort(fehler) => schreibe!(
+                f,
+                "am Ort nicht lösbar: {fehler}",
+                "not solvable at the location: {fehler}"
+            ),
+            Self::Intern => schreibe!(
+                f,
+                "innerer Fehler des Verlaufs",
+                "internal error of the plot"
+            ),
         }
     }
 }

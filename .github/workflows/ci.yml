@@ -1,6 +1,6 @@
-# Rechenkern. Läuft nur, wenn sich der Kern, die Modelle oder der Bau ändern; Änderungen
-# nur an Server und Oberfläche lösen ihn nicht aus. Protokoll, Dienst und Server werden
-# dabei nur gebaut (`cargo check`), damit ein Kern-PR deren Bau nicht unbemerkt bricht.
+# Rechenkern. Läuft nur, wenn sich der Kern (mit Einheiten und Sprache), die Modelle oder
+# der Bau ändern; Änderungen nur an Server und Oberfläche lösen ihn nicht aus. Protokoll,
+# Dienst und Server werden dabei nur gebaut (`cargo check`), damit ein Kern-PR deren Bau nicht unbemerkt bricht.
 #
 # Drei Jobs laufen gleichzeitig: Format und Clippy, die Tests im Debug-Profil (mit
 # Überlaufprüfung) und die Tests im Release-Profil (mit den Zeitgrenzen, die nur ohne
@@ -14,6 +14,7 @@ on:
     paths:
       - "kern/**"
       - "einheit/**"
+      - "sprache/**"
       - "modelle/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -24,6 +25,7 @@ on:
     paths:
       - "kern/**"
       - "einheit/**"
+      - "sprache/**"
       - "modelle/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -56,9 +58,9 @@ jobs:
           key: kern-statisch
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
-        run: cargo fmt -p wirknetz-kern -p wirknetz-einheit --check
+        run: cargo fmt -p wirknetz-kern -p wirknetz-einheit -p wirknetz-sprache --check
       - name: Clippy
-        run: cargo clippy -p wirknetz-kern -p wirknetz-einheit --all-targets -- -D warnings
+        run: cargo clippy -p wirknetz-kern -p wirknetz-einheit -p wirknetz-sprache --all-targets -- -D warnings
       - name: Arbeitsbereich bauen (Verträge des Kerns mit Protokoll, Dienst und Server)
         run: cargo check -p protokoll -p dienst -p server --all-targets
 
@@ -85,7 +87,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: Tests
-        run: cargo nextest run -p wirknetz-kern -p wirknetz-einheit ${{ matrix.flag }} --no-fail-fast
+        run: cargo nextest run -p wirknetz-kern -p wirknetz-einheit -p wirknetz-sprache ${{ matrix.flag }} --no-fail-fast
       - name: Doku-Tests
         if: matrix.profil == 'debug'
-        run: cargo test -p wirknetz-kern -p wirknetz-einheit --doc
+        run: cargo test -p wirknetz-kern -p wirknetz-einheit -p wirknetz-sprache --doc

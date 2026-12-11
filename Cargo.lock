@@ -2520,6 +2520,7 @@ name = "wirknetz-kern"
 version = "0.1.0"
 dependencies = [
  "wirknetz-einheit",
+ "wirknetz-sprache",
 ]
 
 [[package]]

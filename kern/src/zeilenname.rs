@@ -28,10 +28,16 @@ use std::fmt;
 use crate::ausdruck::{gefaltet, ist_groessenname, kombinierendes_zeichen};
 use crate::lesen::ist_schluesselwort;
 
-/// Die Regel für Zeilennamen in einem Satz, für Meldungen.
-pub const REGEL: &str = "ohne Anführungszeichen ein Buchstabe, dann Buchstaben, Ziffern und \
-     Unterstrich; in Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch, \
-     etwa \"6204\"";
+/// Die Regel für Zeilennamen in einem Satz, für Meldungen (in der Sprache der Meldungen).
+#[must_use]
+pub fn regel() -> &'static str {
+    t!(
+        "ohne Anführungszeichen ein Buchstabe, dann Buchstaben, Ziffern und Unterstrich; in \
+         Anführungszeichen jeder Text ohne Anführungszeichen und Zeilenumbruch, etwa \"6204\"",
+        "without quotes a letter, then letters, digits and underscore; in quotes any text \
+         without quotes and line breaks, e.g. \"6204\""
+    )
+}
 
 /// `true`, wenn `name` (ohne Anführungszeichen angegeben) eine Zeile benennen kann: nicht
 /// leer, ohne Anführungszeichen, ohne Zeilenumbruch und, wie alle Namen, ohne
@@ -94,20 +100,34 @@ pub enum Zeilennamenfehler {
 impl fmt::Display for Zeilennamenfehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Offen { text } => write!(
+            Self::Offen { text } => schreibe!(
                 f,
-                "dem Zeilennamen {text} fehlt das schließende Anführungszeichen"
+                "dem Zeilennamen {text} fehlt das schließende Anführungszeichen",
+                "the row name {text} lacks the closing quote"
             ),
-            Self::Leer => write!(f, "der Zeilenname \"\" ist leer"),
-            Self::Unlesbar { text } => write!(
+            Self::Leer => schreibe!(
                 f,
-                "{text} ist kein Zeilenname: Die Anführungszeichen umschließen den ganzen \
-                 Namen ({REGEL})"
+                "der Zeilenname \"\" ist leer",
+                "the row name \"\" is empty"
             ),
-            Self::OhneAnfuehrungszeichen { name } => write!(
-                f,
-                "der Zeilenname {name} braucht Anführungszeichen: \"{name}\" ({REGEL})"
-            ),
+            Self::Unlesbar { text } => {
+                let regel = regel();
+                schreibe!(
+                    f,
+                    "{text} ist kein Zeilenname: Die Anführungszeichen umschließen den ganzen \
+                 Namen ({regel})",
+                    "{text} is not a row name: the quotes enclose the whole \
+                 name ({regel})"
+                )
+            }
+            Self::OhneAnfuehrungszeichen { name } => {
+                let regel = regel();
+                schreibe!(
+                    f,
+                    "der Zeilenname {name} braucht Anführungszeichen: \"{name}\" ({regel})",
+                    "the row name {name} needs quotes: \"{name}\" ({regel})"
+                )
+            }
         }
     }
 }

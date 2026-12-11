@@ -349,6 +349,18 @@ fn fehler_nur_im_nutzer_wird_gespeichert_nutzer_behaelt_letzten_guten_stand() {
         })
         .unwrap();
     assert_eq!(meldungen.meldungen, nutzer.meldungen);
+    // Einmal gelesen, in jeder Sprache: eine englische Anfrage bekommt englische Sätze.
+    let englisch = wirknetz_sprache::mit(wirknetz_sprache::Sprache::En, || {
+        o.bestand()
+            .meldungen(&MeldungsAnfrage {
+                modell: p("kette_mit_nutze.wn"),
+            })
+            .unwrap()
+    });
+    let (de, en) = (&meldungen.meldungen[0], &englisch.meldungen[0]);
+    assert_eq!(de.stelle, en.stelle);
+    assert_ne!(de.satz, en.satz);
+    assert!(en.satz.contains("component"), "{}", en.satz);
     // Zurück: wieder fehlerfrei.
     setze(&o, stufe.als_str(), &text);
     assert_eq!(

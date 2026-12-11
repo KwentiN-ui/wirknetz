@@ -139,22 +139,37 @@ impl fmt::Display for KastenFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::SpanneVerkehrt { von, bis, .. } => {
-                write!(f, "die Spanne {von}..{bis} ist verkehrt oder nicht endlich")
-            }
-            Self::NichtBekannt { name } => {
-                write!(
+                schreibe!(
                     f,
-                    "{name} ist in der Frage nicht bekannt und kann keine Spanne durchlaufen"
+                    "die Spanne {von}..{bis} ist verkehrt oder nicht endlich",
+                    "the span {von}..{bis} is reversed or not finite"
                 )
             }
-            Self::Doppelt { name } => write!(f, "{name} steht zweimal im Kasten"),
-            Self::KeinWert { name } => {
-                write!(f, "die Spanne von {name} enthält keinen erlaubten Wert")
+            Self::NichtBekannt { name } => {
+                schreibe!(
+                    f,
+                    "{name} ist in der Frage nicht bekannt und kann keine Spanne durchlaufen",
+                    "{name} is not known in the question and cannot run through a span"
+                )
             }
-            Self::ZuVieleKombinationen { anzahl } => write!(
+            Self::Doppelt { name } => schreibe!(
+                f,
+                "{name} steht zweimal im Kasten",
+                "{name} appears twice in the box"
+            ),
+            Self::KeinWert { name } => {
+                schreibe!(
+                    f,
+                    "die Spanne von {name} enthält keinen erlaubten Wert",
+                    "the span of {name} contains no allowed value"
+                )
+            }
+            Self::ZuVieleKombinationen { anzahl } => schreibe!(
                 f,
                 "die diskreten Größen haben {anzahl} Kombinationen, mehr als \
-                 {GRENZE_KOMBINATIONEN}; engere Spannen oder weniger diskrete Größen wählen"
+                 {GRENZE_KOMBINATIONEN}; engere Spannen oder weniger diskrete Größen wählen",
+                "the discrete quantities have {anzahl} combinations, more than \
+                 {GRENZE_KOMBINATIONEN}; choose narrower spans or fewer discrete quantities"
             ),
         }
     }

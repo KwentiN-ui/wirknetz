@@ -49,7 +49,13 @@ pub struct Stelle {
 
 impl fmt::Display for Stelle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Zeile {}, Spalte {}", self.zeile, self.spalte)
+        schreibe!(
+            f,
+            "Zeile {}, Spalte {}",
+            "line {}, column {}",
+            self.zeile,
+            self.spalte
+        )
     }
 }
 

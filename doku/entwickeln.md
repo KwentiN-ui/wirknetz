@@ -15,6 +15,12 @@
 - **Feste Versionen.** Die Toolchain steht in `rust-toolchain.toml`, Abhängigkeiten sind mit
   `=` festgelegt, damit lokal und in der CI dieselben Lints greifen.
 - **Bezeichner sind deutsch**, wie das Textformat.
+- **Jeder Text für Menschen steht deutsch und englisch** (Crate `sprache`). Kern, Protokoll
+  und Dienst schreiben Meldungen mit `t!(de, en)` und `schreibe!(f, de, en, …)` (im Kern
+  auch `formatiere!` und `schreibe_zeile!`); die Sprache kommt aus `wirknetz_sprache::jetzt()`,
+  die der Server je Anfrage mit `mit` setzt. Fehlt eine Übersetzung, baut der Code nicht.
+  Was der Dienst aufhebt (Meldungen einer Datei), hält er als `Beide<T>` in jeder Sprache.
+  Code liest nie den Satz einer Meldung, um etwas zu entscheiden, sondern ihre Art.
 
 ## Vor jedem Push
 

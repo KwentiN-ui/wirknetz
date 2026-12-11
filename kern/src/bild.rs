@@ -279,21 +279,33 @@ impl fmt::Display for BildFehler {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ZweiterAbschnitt => {
-                write!(f, "die Ebene hat schon einen Abschnitt `layout`")
+                schreibe!(
+                    f,
+                    "die Ebene hat schon einen Abschnitt `layout`",
+                    "the level already has a `layout` section"
+                )
             }
-            Self::EndeFehlt => write!(f, "dem Abschnitt `layout` fehlt `end`"),
-            Self::AlsName => write!(
+            Self::EndeFehlt => schreibe!(
                 f,
-                "`bild` ist ein Schlüsselwort und beginnt den Abschnitt der Lage; als Name \
-                 steht es direkt vor dem Doppelpunkt (`bild:`)"
+                "dem Abschnitt `layout` fehlt `end`",
+                "the section `layout` lacks `end`"
             ),
-            Self::UnbekannteArt { wort } => write!(
+            Self::AlsName => schreibe!(
                 f,
-                "\"{wort}\" ist keine Art im Abschnitt `layout` (quantity, block, part, choice, catalog)"
+                "`layout` ist ein Schlüsselwort und beginnt den Abschnitt der Lage; als Name \
+                 steht es direkt vor dem Doppelpunkt (`layout:`)",
+                "`layout` is a keyword and starts the section of the layout; as a name \
+                 it stands directly before the colon (`layout:`)"
             ),
-            Self::OrtUnlesbar { text } => write!(
+            Self::UnbekannteArt { wort } => schreibe!(
                 f,
-                "\"{text}\" ist kein Ort; erwartet sind zwei ganze Zahlen `x, y`"
+                "\"{wort}\" ist keine Art im Abschnitt `layout` (quantity, block, part, choice, catalog)",
+                "\"{wort}\" is not a kind in the section `layout` (quantity, block, part, choice, catalog)"
+            ),
+            Self::OrtUnlesbar { text } => schreibe!(
+                f,
+                "\"{text}\" ist kein Ort; erwartet sind zwei ganze Zahlen `x, y`",
+                "\"{text}\" is not a location; expected are two integers `x, y`"
             ),
         }
     }
@@ -455,39 +467,46 @@ pub struct Hinweis {
 impl fmt::Display for Hinweisursache {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::BildOhneElement { art, name } => write!(
+            Self::BildOhneElement { art, name } => schreibe!(
                 f,
-                "das Bild nennt {art} \"{name}\", das es auf dieser Ebene nicht gibt"
+                "das Bild nennt {art} \"{name}\", das es auf dieser Ebene nicht gibt",
+                "the layout names {art} \"{name}\", which does not exist on this level"
             ),
-            Self::BildDoppelt { art, name, erster } => write!(
+            Self::BildDoppelt { art, name, erster } => schreibe!(
                 f,
                 "das Bild nennt {art} \"{name}\" schon in Zeile {}; der erste Eintrag gilt",
+                "the layout already names {art} \"{name}\" in line {}; the first entry applies",
                 erster.zeile
             ),
             Self::VorbeiAmAnschluss {
                 baustein,
                 teil,
                 groesse,
-            } => write!(
+            } => schreibe!(
                 f,
-                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\", der Anschlüsse hat"
+                "\"{teil}.{groesse}\" ist kein Anschluss des Bausteins \"{baustein}\", der Anschlüsse hat",
+                "\"{teil}.{groesse}\" is not a port of the component \"{baustein}\", which has ports"
             ),
-            Self::SymbolOhneAnschluss { name } => write!(
+            Self::SymbolOhneAnschluss { name } => schreibe!(
                 f,
-                "das Symbol nennt einen Platz für \"{name}\", das kein Anschluss des Bausteins ist"
+                "das Symbol nennt einen Platz für \"{name}\", das kein Anschluss des Bausteins ist",
+                "the symbol names a place for \"{name}\", which is not a port of the component"
             ),
-            Self::SymbolDoppelt { name, erster } => write!(
+            Self::SymbolDoppelt { name, erster } => schreibe!(
                 f,
                 "das Symbol nennt den Platz von \"{name}\" schon in Zeile {}; der erste gilt",
+                "the symbol already names the place of \"{name}\" in line {}; the first applies",
                 erster.zeile
             ),
-            Self::SymbolOhneGroesse { name } => write!(
+            Self::SymbolOhneGroesse { name } => schreibe!(
                 f,
-                "der Platzhalter \"{{{name}}}\" nennt keine Größe des Bausteins"
+                "der Platzhalter \"{{{name}}}\" nennt keine Größe des Bausteins",
+                "the placeholder \"{{{name}}}\" names no quantity of the component"
             ),
-            Self::PunktwertAusserhalb { punkt, groesse } => write!(
+            Self::PunktwertAusserhalb { punkt, groesse } => schreibe!(
                 f,
-                "der Wert von \"{groesse}\" im Punkt \"{punkt}\" liegt außerhalb des Bereichs der Größe"
+                "der Wert von \"{groesse}\" im Punkt \"{punkt}\" liegt außerhalb des Bereichs der Größe",
+                "the value of \"{groesse}\" in the point \"{punkt}\" is outside the range of the quantity"
             ),
             Self::KatalogwertAusserhalb {
                 katalog,
@@ -496,29 +515,52 @@ impl fmt::Display for Hinweisursache {
                 wert,
                 bereich,
             } => {
-                write!(
+                schreibe!(
                     f,
-                    "der Wert {wert} von \"{groesse}\" in der Zeile \"{zeile}\" des Katalogs \"{katalog}\" liegt außerhalb "
+                    "der Wert {wert} von \"{groesse}\" in der Zeile \"{zeile}\" des Katalogs \"{katalog}\" liegt außerhalb ",
+                    "the value {wert} of \"{groesse}\" in the row \"{zeile}\" of the catalog \"{katalog}\" is outside "
                 )?;
                 match bereich {
-                    Some(bereich) => write!(f, "des Bereichs {bereich} der Größe")?,
-                    None => write!(f, "der erlaubten Werte der Größe")?,
+                    Some(bereich) => schreibe!(
+                        f,
+                        "des Bereichs {bereich} der Größe",
+                        "the range {bereich} of the quantity"
+                    )?,
+                    None => schreibe!(
+                        f,
+                        "der erlaubten Werte der Größe",
+                        "the allowed values of the quantity"
+                    )?,
                 }
-                write!(f, "; Fragen mit dieser Zeile sind nicht rechenbar")
+                schreibe!(
+                    f,
+                    "; Fragen mit dieser Zeile sind nicht rechenbar",
+                    "; questions with this row cannot be calculated"
+                )
             }
             Self::Frage { frage, hindernis } => {
-                write!(f, "Frage \"{frage}\" ist nicht stellbar: {hindernis}")
+                schreibe!(
+                    f,
+                    "Frage \"{frage}\" ist nicht stellbar: {hindernis}",
+                    "question \"{frage}\" cannot be asked: {hindernis}"
+                )
             }
-            Self::GroesseOhneVerwendung { groesse, .. } => write!(
+            Self::GroesseOhneVerwendung { groesse, .. } => schreibe!(
                 f,
-                "kein Block und kein Teil nennt \"{groesse}\"; hier fehlt wohl noch ein Block"
+                "kein Block und kein Teil nennt \"{groesse}\"; hier fehlt wohl noch ein Block",
+                "no block and no part names \"{groesse}\"; a block is probably still missing here"
             ),
-            Self::GroesseInEinemBlock { groesse, block, .. } => write!(
+            Self::GroesseInEinemBlock { groesse, block, .. } => schreibe!(
                 f,
-                "\"{groesse}\" steht nur im Block \"{block}\" und hat keine Gegenwirkung (Eingang oder Ergebnis)"
+                "\"{groesse}\" steht nur im Block \"{block}\" und hat keine Gegenwirkung (Eingang oder Ergebnis)",
+                "\"{groesse}\" is only in the block \"{block}\" and has no counter-effect (input or result)"
             ),
             Self::BausteinOhneVerwendung { baustein } => {
-                write!(f, "kein Teil verwendet den Baustein \"{baustein}\"")
+                schreibe!(
+                    f,
+                    "kein Teil verwendet den Baustein \"{baustein}\"",
+                    "no part uses the component \"{baustein}\""
+                )
             }
         }
     }
