@@ -155,8 +155,8 @@ pub use rechengang::{
 };
 pub use rechnen::{
     Abweichung, Belegung, Einflussgrund, Feldkurve, HOECHSTE_ANLAEUFE, KNAPPER_BUCKEL, Kennort,
-    Knappesextrem, Loesung, Ort, RechenFehler, Start, Verlaufsableitung, Vorlage, Widerspruch,
-    loesungen_im_thread,
+    Knappesextrem, Loesung, Nachweisableitung, Ort, RechenFehler, Start, Verlaufsableitung,
+    Vorlage, Widerspruch, loesungen_im_thread,
 };
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,

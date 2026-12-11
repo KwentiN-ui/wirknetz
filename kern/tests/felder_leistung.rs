@@ -258,3 +258,65 @@ fn warm_bei_verschobener_bruchstelle() {
         kalt.schritte()
     );
 }
+
+/// M29: Zeiten von Unschärfe, Bereich und Bestes mit Verläufen am Balken.
+#[test]
+#[ignore = "Zeitmessung, nur release"]
+fn kasten_und_bestes_zeiten() {
+    let text = BALKEN
+        .replace(
+            "quantity E       [Pa]                     \"Elastizitätsmodul\"",
+            "quantity E       [Pa]    uncertain 200e9..215e9 \"Elastizitätsmodul\"",
+        )
+        .replace(
+            "quantity q       [N/m]   demand 0..1e6    \"Streckenlast\"",
+            "quantity q       [N/m]   uncertain 9e3..11e3 \"Streckenlast\"",
+        );
+    let m = modell(&text);
+    let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h", "sig_zul"], &["f"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(m, &["Nachweis Durchbiegung", "Nachweis Spannung"])
+        .unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = s.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    for (n, w) in [
+        ("q", 10e3),
+        ("F", 0.0),
+        ("a", 1.0),
+        ("L", 2.0),
+        ("E", 210e9),
+        ("b", 0.05),
+        ("h", 0.1),
+        ("sig_zul", 160e6),
+    ] {
+        b.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let start = Instant::now();
+    let u = wirknetz_kern::unschaerfe(&gf, &b).unwrap();
+    let unschaerfe = start.elapsed();
+
+    let m = modell(BALKEN);
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let stellung = m.frage("Baureihe").unwrap().stellung().unwrap();
+    let gf = s.pruefe(stellung.frage()).unwrap();
+    let start = Instant::now();
+    let bereich =
+        wirknetz_kern::bereichsantwort(&gf, stellung.belegung(), stellung.bereiche()).unwrap();
+    let bereich_zeit = start.elapsed();
+
+    let stellung = m.frage("Leichtester").unwrap().stellung().unwrap();
+    let gf = s.pruefe(stellung.frage()).unwrap();
+    let start = Instant::now();
+    let bestes = wirknetz_kern::Mehrstart::neu(&stellung.bestes(&gf).unwrap().unwrap())
+        .unwrap()
+        .loese()
+        .unwrap();
+    let bestes_zeit = start.elapsed();
+    assert!(matches!(bestes.bestes, wirknetz_kern::Bestes::Gefunden(_)));
+    eprintln!(
+        "Unschärfe {unschaerfe:?} ({} Rechnungen gesamt), Bereich {bereich_zeit:?} ({} Rechnungen), Leichtester {bestes_zeit:?}",
+        u.gesamt().rechnungen(),
+        bereich.ergebnis().rechnungen()
+    );
+}

@@ -208,7 +208,7 @@ pub fn verlaufsband(
             b.setze(g, w);
         }
         let werte = Ort::neu(frage, &b)
-            .map(|o| o.mit_vorlage(&vorlage))
+            .map(|o| o.mit_vorlage(&vorlage).ohne_einfluss())
             .and_then(Ort::loese)
             .map_err(nicht_rechenbar(ecke.clone()))?
             .verlauf_an_anteilen(feld, &anteil)

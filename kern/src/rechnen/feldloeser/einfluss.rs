@@ -41,6 +41,8 @@ pub enum Einflussgrund {
     Singulaer,
     /// Eine Zeile ließ sich am gelösten Ort nicht ableiten.
     NichtAbleitbar,
+    /// Die Rechnung hat den Einfluss nicht verlangt ([`crate::Ort::ohne_einfluss`]).
+    NichtVerlangt,
 }
 
 impl fmt::Display for Einflussgrund {
@@ -55,6 +57,11 @@ impl fmt::Display for Einflussgrund {
                 f,
                 "eine Gleichung der Verläufe lässt sich an der Lösung nicht ableiten",
                 "an equation of the fields cannot be differentiated at the solution"
+            ),
+            Self::NichtVerlangt => schreibe!(
+                f,
+                "der Einfluss wurde für diese Rechnung nicht verlangt",
+                "the influence was not requested for this computation"
             ),
         }
     }
@@ -784,6 +791,148 @@ impl Ort<'_, '_> {
             .collect()
     }
 
+    /// Ableitungen der Kurve eines Nachweises `links <= rechts` für alle Stellen nach jeder
+    /// bekannten Größe, die auf ihn wirkt (Auslastung oder mit `abstand` der Abstand). `None`,
+    /// wenn keine Seite einen Verlauf an der Stelle liest (Kennzahlen) oder sich eine Seite
+    /// nicht ableiten lässt.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Seiten, Bewertung und Einfluss gehören zu einer Kurve"
+    )]
+    pub(in crate::rechnen) fn nachweis_ableitungen(
+        &self,
+        rechnung: &Feldrechnung,
+        einfluss: &Feldeinfluss,
+        block: Blockkennung,
+        links: &crate::ausdruck::Ausdruck,
+        rechts: &crate::ausdruck::Ausdruck,
+        abstand: bool,
+    ) -> Option<Vec<Nachweisableitung>> {
+        let modell = self.frage.modell();
+        // Die Laufgröße: die eines Verlaufs, den eine Seite an der Stelle liest.
+        let l = links
+            .groessen()
+            .iter()
+            .chain(rechts.groessen().iter())
+            .find_map(|g| match modell.feldrolle(*g) {
+                Some(crate::feld::Feldrolle::Feld(l)) => Some(l),
+                _ => None,
+            })?;
+        let nr = rechnung.plaene.iter().position(|p| p.lauf == l)?;
+        let plan = rechnung.plaene.get(nr)?;
+        let n_ort = self.werte.len();
+        let formeln: Vec<super::Formel> = [links, rechts]
+            .iter()
+            .map(|seite| {
+                Feldrechnung::punktformel(modell, plan, &rechnung.index, n_ort, seite, "").ok()
+            })
+            .collect::<Option<_>>()?;
+        let Umgebung {
+            aufbau,
+            lagen,
+            stand,
+            eingaenge,
+            quadrat,
+        } = self.umgebung(rechnung, &[], &[], &[nr]).ok()?;
+        let rechner = Rechner {
+            rechnung,
+            aufbau: &aufbau,
+            masse: &self.masse,
+            fest: &self.gitter,
+            lagen: &lagen,
+        };
+        let (gitter, geo) = rechner.gitter(&stand, nr)?;
+        let bekannt = self.bekannte_indizes();
+        let (fx, vx) = super::eigene(modell.groesse(plan.x));
+        let mut werte = vec![0.0; rechnung.laenge.max(n_ort)];
+        werte.get_mut(..n_ort)?.copy_from_slice(&self.werte);
+        let mut stapel = Vec::new();
+        let mut x = Vec::new();
+        let mut kurve = Vec::new();
+        let mut je: HashMap<usize, Kurvenpaar> = HashMap::new();
+        let mut probe = |i: usize, t: f64| -> Option<()> {
+            let punkt = plan.punkt(geo, gitter, i, t)?;
+            let n = x.len();
+            x.push((punkt.werte.first()? - vx) / fx);
+            let mut seiten = Vec::with_capacity(2);
+            for f in &formeln {
+                let (w, g) = rechner.am_punkt(nr, geo, &punkt, f, &mut werte, &mut stapel, true)?;
+                seiten.push((w, je_bekannt(einfluss, &bekannt, &eingaenge, quadrat, &g)?));
+            }
+            let [(lw, dl), (rw, dr)] = <[_; 2]>::try_from(seiten).ok()?;
+            // Ableitung des Werts aus denen der Seiten.
+            let (wert, nach_l, nach_r) = if abstand {
+                (rw - lw, -1.0, 1.0)
+            } else {
+                (lw / rw, 1.0 / rw, -lw / (rw * rw))
+            };
+            if !wert.is_finite() {
+                return None;
+            }
+            kurve.push(wert);
+            for (liste, faktor) in [(dl, nach_l), (dr, nach_r)] {
+                for (k, d) in liste {
+                    let (_, dw) = je.entry(k).or_default();
+                    dw.resize(n + 1, 0.0);
+                    *dw.get_mut(n)? += faktor * d;
+                }
+            }
+            let mut g = Vec::new();
+            rechner.kette(
+                nr,
+                geo,
+                &punkt,
+                &[(Platz::Punkt(0), 1.0)],
+                1.0,
+                &self.werte,
+                &mut g,
+            )?;
+            for (k, d) in je_bekannt(einfluss, &bekannt, &eingaenge, quadrat, &g)? {
+                let (dx, _) = je.entry(k).or_default();
+                dx.resize(n + 1, 0.0);
+                *dx.get_mut(n)? += d;
+            }
+            Some(())
+        };
+        let n = geo.intervalle();
+        for i in 0..n {
+            for p in 0..super::KURVENPROBEN {
+                probe(i, super::anzahl(p) / super::anzahl(super::KURVENPROBEN))?;
+            }
+            if geo.netz.bruch_am_knoten(i + 1).is_some() {
+                probe(i, 1.0)?;
+            }
+        }
+        let mut liste: Vec<(usize, Kurvenpaar)> = je.into_iter().collect();
+        liste.sort_unstable_by_key(|(k, _)| *k);
+        liste
+            .into_iter()
+            .map(|(k, (mut dx, mut dw))| {
+                let mass = *self.masse.get(k)?;
+                let bekannte = *self.groessen.get(k)?;
+                let faktor = match mass {
+                    crate::rechnen::Mass::Log => 1.0,
+                    crate::rechnen::Mass::Linear { breite } => {
+                        super::eigene(modell.groesse(bekannte)).0 / breite
+                    }
+                };
+                dx.resize(x.len(), 0.0);
+                dw.resize(x.len(), 0.0);
+                Some(Nachweisableitung {
+                    block,
+                    lauf: l,
+                    bekannt: bekannte,
+                    je_relativ: matches!(mass, crate::rechnen::Mass::Log),
+                    abstand,
+                    x: x.clone(),
+                    werte: kurve.clone(),
+                    dx: dx.iter().map(|d| d * faktor / fx).collect(),
+                    dwerte: dw.iter().map(|d| d * faktor).collect(),
+                })
+            })
+            .collect()
+    }
+
     /// Dichte Indizes der bekannten Größen des Ausschnitts.
     fn bekannte_indizes(&self) -> HashSet<usize> {
         self.frage
@@ -1118,6 +1267,81 @@ fn je_bekannt(
         }
     }
     Some(summen)
+}
+
+/// Ableitung der Kurve eines Nachweises „für alle Stellen“ nach einer bekannten Größe, an
+/// denselben Stützstellen wie die Verläufe seiner Laufgröße (`Loesung::verlauf`): die
+/// Auslastung `links/rechts` oder, bei Größen mit Vorzeichen, der Abstand
+/// `rechts − links` (SI) je Stelle, mit Ableitungen wie [`Verlaufsableitung`]. Abgeleitete
+/// Größen in den Seiten (`W` aus `b`, `h`) wirken mit. An einem Knick der Seiten (`abs(M)`
+/// bei `M = 0`) ist die Ableitung die einer Seite des Knicks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nachweisableitung {
+    block: Blockkennung,
+    lauf: LaufId,
+    bekannt: GroesseId,
+    je_relativ: bool,
+    abstand: bool,
+    x: Vec<f64>,
+    werte: Vec<f64>,
+    dx: Vec<f64>,
+    dwerte: Vec<f64>,
+}
+
+impl Nachweisableitung {
+    /// Der Nachweis.
+    #[must_use]
+    pub fn block(&self) -> Blockkennung {
+        self.block
+    }
+
+    /// Die Laufgröße, über der er gilt.
+    #[must_use]
+    pub fn lauf(&self) -> LaufId {
+        self.lauf
+    }
+
+    /// Die bekannte Größe, nach der abgeleitet ist.
+    #[must_use]
+    pub fn bekannt(&self) -> GroesseId {
+        self.bekannt
+    }
+
+    /// `true`: je relativer Änderung der bekannten Größe (`d/d ln p`); `false`: je Einheit.
+    #[must_use]
+    pub fn je_relativ(&self) -> bool {
+        self.je_relativ
+    }
+
+    /// `true`: Werte sind Abstände `rechts − links` (SI); `false`: Auslastungen.
+    #[must_use]
+    pub fn abstand(&self) -> bool {
+        self.abstand
+    }
+
+    /// Stützstellen der Laufgröße (wie die Kurven der Verläufe).
+    #[must_use]
+    pub fn x(&self) -> &[f64] {
+        &self.x
+    }
+
+    /// Auslastung oder Abstand je Stützstelle.
+    #[must_use]
+    pub fn werte(&self) -> &[f64] {
+        &self.werte
+    }
+
+    /// Ableitung jeder Stützstelle.
+    #[must_use]
+    pub fn dx(&self) -> &[f64] {
+        &self.dx
+    }
+
+    /// Ableitung jedes Werts an seiner (mitwandernden) Stützstelle.
+    #[must_use]
+    pub fn dwerte(&self) -> &[f64] {
+        &self.dwerte
+    }
 }
 
 /// Ableitungen von Ort und Wert je Probe eines Verlaufs.

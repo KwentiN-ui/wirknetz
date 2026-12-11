@@ -49,7 +49,9 @@ mod einfluss;
 mod marsch;
 
 pub(super) use einfluss::Feldeinfluss;
-pub use einfluss::{Einflussgrund, KNAPPER_BUCKEL, Knappesextrem, Verlaufsableitung};
+pub use einfluss::{
+    Einflussgrund, KNAPPER_BUCKEL, Knappesextrem, Nachweisableitung, Verlaufsableitung,
+};
 
 use super::{Mass, Ort, Programm, RechenFehler, Treppe};
 use crate::ausdruck::{Ausdruck, Feldknoten, Kennart, Schwelle};
