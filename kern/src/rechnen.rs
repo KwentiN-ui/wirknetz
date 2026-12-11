@@ -1495,6 +1495,53 @@ impl<'f, 'm> Ort<'f, 'm> {
         &self.wahlen
     }
 
+    /// Für einen ast-treuen Teil (ein Werkzeug): Findet Newton keine Lösung, nennt der
+    /// Fehler nur die Blöcke, die am letzten Stand verletzt bleiben, der größte Rest zuerst.
+    /// Das ist die Bedingung, an der die Zeichnung scheitert.
+    fn verletzt_bleibt(&self, teil: &Teil, zeilen: &[Zeile], fehler: RechenFehler) -> RechenFehler {
+        let RechenFehler::KeineKonvergenz {
+            bloecke,
+            rest,
+            am_rand,
+        } = fehler
+        else {
+            return fehler;
+        };
+        let mut stapel = Vec::new();
+        let mut verletzt: Vec<(f64, Blockname)> = teil
+            .bloecke()
+            .zip(zeilen)
+            .filter_map(|(b, z)| {
+                let r = z.rest(&self.werte, &mut stapel)?;
+                let gross = r.wert.abs() >= (1e3 * TOLERANZ).max(64.0 * r.rauschen);
+                gross.then(|| (r.wert.abs(), self.frage.blockname(b)))
+            })
+            .collect();
+        verletzt.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let bloecke = if verletzt.is_empty() {
+            bloecke
+        } else {
+            verletzt.into_iter().map(|(_, name)| name).collect()
+        };
+        // Der Bereich innerer Größen gibt nur den Maßstab; dass der Löser an ihn stößt, sagt
+        // nichts über die Lösung.
+        let modell = self.frage;
+        let am_rand = am_rand
+            .into_iter()
+            .filter(|(name, _)| {
+                !modell
+                    .groesse_id(name)
+                    .and_then(|g| modell.groesse(g))
+                    .is_some_and(Groesse::ist_innen)
+            })
+            .collect();
+        RechenFehler::KeineKonvergenz {
+            bloecke,
+            rest,
+            am_rand,
+        }
+    }
+
     fn blocknamen(&self, teil: &Teil) -> Vec<Blockname> {
         teil.bloecke().map(|b| self.frage.blockname(b)).collect()
     }
@@ -1782,6 +1829,10 @@ impl<'f, 'm> Ort<'f, 'm> {
             .groessen()
             .any(|g| modell.groesse(g).is_some_and(Groesse::ist_ast_treu))
         {
+            let erster = match art {
+                Teilart::Gewoehnlich(zeilen) => self.verletzt_bleibt(teil, zeilen, erster),
+                Teilart::Feld { .. } => erster,
+            };
             for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
             }

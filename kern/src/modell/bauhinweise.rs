@@ -216,12 +216,17 @@ impl<E: Ebene> Modell<E> {
         for (id, groesse) in self.groessen.iter() {
             let g = id.nummer();
             let eigen = self.groesse_ursprung.get(g).is_none_or(Option::is_none);
-            // Eine Laufgröße nennen ihre Verläufe, auch ohne Block.
+            // Eine Laufgröße nennen ihre Verläufe, auch ohne Block. Die inneren Größen eines
+            // Werkzeugs zeigt das Werkzeug, nicht die Ebene.
             let laufgroesse = matches!(
                 self.laeufe.rolle(id),
                 Some(crate::feld::Feldrolle::Laufgroesse(_))
             );
-            if !eigen || laufgroesse || uebergeben.get(g).copied().unwrap_or(true) {
+            if !eigen
+                || laufgroesse
+                || groesse.ist_innen()
+                || uebergeben.get(g).copied().unwrap_or(true)
+            {
                 continue;
             }
             let ursache = match zahl.get(g) {
