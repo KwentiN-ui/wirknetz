@@ -1322,6 +1322,15 @@ impl Gleichungszeile {
     }
 }
 
+/// Gelöste Verläufe einer Lösung als Start für die nächste ([`Loesung::vorlage`],
+/// [`Ort::mit_vorlage`]).
+#[derive(Debug, Clone)]
+pub struct Vorlage {
+    gitter: std::sync::Arc<HashMap<LaufId, feldloeser::Gitterloesung>>,
+    /// Werte aller Größen der Lösung.
+    werte: std::sync::Arc<HashMap<GroesseId, f64>>,
+}
+
 /// Ein Ort: eine geprüfte Frage mit einem endlichen Wert für jede Größe ihres Ausschnitts
 /// (bekannte Werte und Startwerte der Unbekannten), positiv für positive Größen.
 #[derive(Debug, Clone)]
@@ -1344,6 +1353,8 @@ pub struct Ort<'f, 'm> {
     gitter: HashMap<LaufId, feldloeser::Gitterloesung>,
     /// Die übersetzten Verläufe der Frage, sobald gelöst wird.
     feld: Option<std::sync::Arc<feldloeser::Feldrechnung>>,
+    /// Gelöste Gitter einer vorigen Lösung als Start ([`Ort::mit_vorlage`]).
+    vorlage: Option<std::sync::Arc<HashMap<LaufId, feldloeser::Gitterloesung>>>,
 }
 
 impl<'f, 'm> Ort<'f, 'm> {
@@ -1460,6 +1471,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             katalogwerte: belegung.katalogwerte.clone(),
             gitter: HashMap::new(),
             feld: None,
+            vorlage: None,
         })
     }
 
@@ -1703,6 +1715,41 @@ impl<'f, 'm> Ort<'f, 'm> {
             rechts: Programm::aus(rechts, &self.index)?,
             ableitungen,
         })
+    }
+
+    /// Startet die Verläufe aus einer vorigen Lösung derselben Frage (live Ziehen): Netz,
+    /// Kennstellen und Werte der Gitter. Passt die Vorlage nicht (andere Ordnung der
+    /// Stellen) oder scheitert der warme Start, rechnet der Löser kalt wie ohne Vorlage.
+    ///
+    /// Unbekannte Größen starten an ihrem Wert in der Vorlage (im Bereich, bei Größen ohne
+    /// Vorzeichen nur ein positiver Wert); das geht einer Belegung als Start vor.
+    #[must_use]
+    pub fn mit_vorlage(mut self, vorlage: &Vorlage) -> Self {
+        self.vorlage = Some(std::sync::Arc::clone(&vorlage.gitter));
+        let bekannt = self.frage.bekannt_im_ausschnitt().len();
+        for (position, g) in self.groessen.iter().enumerate().skip(bekannt) {
+            let Some(&wert) = vorlage.werte.get(g) else {
+                continue;
+            };
+            let (Some(mass), Some(grenze), Some(ziel), Some(start)) = (
+                self.masse.get(position),
+                self.grenzen.get(position),
+                self.werte.get_mut(position),
+                self.herkunft.get_mut(position),
+            ) else {
+                continue;
+            };
+            if !wert.is_finite() || (*mass == Mass::Log && wert <= 0.0) {
+                continue;
+            }
+            let u = mass.u(wert);
+            if grenze.is_some_and(|(a, b)| u < a || u > b) {
+                continue;
+            }
+            *ziel = wert;
+            *start = Start::Belegung;
+        }
+        self
     }
 
     /// Löst alle Teile der Frage nacheinander und bestimmt die Exponenten.
@@ -2580,6 +2627,22 @@ impl<'f, 'm> Loesung<'f, 'm> {
     #[must_use]
     pub fn wert(&self, groesse: GroesseId) -> Option<f64> {
         self.ort.wert(groesse)
+    }
+
+    /// Die gelösten Verläufe als Vorlage für die nächste Lösung derselben Frage.
+    #[must_use]
+    pub fn vorlage(&self) -> Vorlage {
+        Vorlage {
+            gitter: std::sync::Arc::new(self.ort.gitter.clone()),
+            werte: std::sync::Arc::new(
+                self.ort
+                    .groessen
+                    .iter()
+                    .copied()
+                    .zip(self.ort.werte.iter().copied())
+                    .collect(),
+            ),
+        }
     }
 
     /// Ein gelöster Verlauf als Kurve in den Einheiten von Laufgröße und Verlauf; `None`,
