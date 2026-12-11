@@ -106,3 +106,58 @@ block Ende: yL = y(L)
     let soll = a * (-a * l / c).exp();
     assert!((yl / soll - 1.0).abs() < 1e-8, "yL = {yl}, soll {soll}");
 }
+
+const HOCHLAUF: &str = "domain t [s] 0..t_end \"Zeit\"
+quantity t_end [s] \"betrachtete Dauer\"
+quantity J [kg*m^2] 1e-6..1e3 \"Trägheitsmoment\"
+quantity T_k [N*m] \"Kippmoment\"
+quantity omega_0 [1/s] \"Leerlaufdrehzahl\"
+quantity t_95 [s] \"Hochlaufzeit bis 95 %\"
+quantity omega(t) [1/s] \"Winkelgeschwindigkeit\"
+block Bewegung: J*der(omega) = T_k*(1 - omega/omega_0)
+block Stillstand: omega(0[s]) = 0[1/s]
+block Hochlaufzeit: t_95 = first(omega >= 0.95*omega_0)
+";
+
+/// `first` als Bedingung: Welches Trägheitsmoment braucht 2 s bis 95 %?
+#[test]
+fn first_als_bedingung() {
+    let m = modell(HOCHLAUF);
+    let (tk, w0, t95) = (50.0_f64, 150.0, 2.0);
+    let los = loese(
+        m,
+        &[("t_end", 10.0), ("T_k", tk), ("omega_0", w0), ("t_95", t95)],
+        &["J"],
+    );
+    let j = wert(&los, m, "J");
+    let soll = t95 * tk / (w0 * 20.0_f64.ln());
+    assert!((j / soll - 1.0).abs() < 1e-8, "J = {j}, soll {soll}");
+}
+
+const BALKEN: &str = include_str!("../../modelle/balken.wn");
+
+/// `argmax` als Bedingung: Wie groß muss die Streckenlast sein, damit die größte
+/// Durchbiegung bei `xf` liegt? Gegenprobe vorwärts.
+#[test]
+fn argmax_als_bedingung() {
+    let text = format!(
+        "{BALKEN}\nquantity xf [m] \"Ort der größten Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
+    );
+    let m = modell(&text);
+    let fest = [
+        ("F", 20e3),
+        ("a", 1.2),
+        ("L", 2.0),
+        ("E", 210e9),
+        ("b", 0.05),
+        ("h", 0.1),
+    ];
+    let mut vor = fest.to_vec();
+    vor.push(("q", 10e3));
+    let xf = wert(&loese(m, &vor, &["xf"]), m, "xf");
+    let mut um = fest.to_vec();
+    um.push(("xf", xf));
+    let los = loese(m, &um, &["q"]);
+    let q = wert(&los, m, "q");
+    assert!((q / 10e3 - 1.0).abs() < 1e-7, "q = {q}, xf = {xf}");
+}

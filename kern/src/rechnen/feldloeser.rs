@@ -592,15 +592,6 @@ impl Kennzahl {
             | Self::Sprung { plan, .. } => *plan,
         }
     }
-
-    /// `true` für Kennzahlen, deren Wert ein Ort ist.
-    fn ist_ort(&self) -> bool {
-        match self {
-            Self::Extrem { art, .. } => art.ist_ort(),
-            Self::Erste { .. } => true,
-            Self::Stelle { .. } | Self::Integral { .. } | Self::Sprung { .. } => false,
-        }
-    }
 }
 
 /// Eine Zeile eines Teils mit Verlauf: `links - rechts` über Größen und Kennzahlen.
@@ -2187,6 +2178,106 @@ impl Rechner<'_> {
         Some((wert, gradient))
     }
 
+    /// Ort eines Extrems (`dE/dx = 0`) oder einer ersten Stelle (`g = 0`) am gefundenen
+    /// Punkt `(i, t)`, um einen Newton-Schritt aus den Werten daneben verbessert, mit dem
+    /// Gradienten über die Spalten (implizite Ableitung: `dξ = dx - dE'/E''` bzw.
+    /// `dx - dg/g'`). Am Rand des Bereichs und an einer Bruchstelle, die kein Kennknoten ist
+    /// (Knick), bleibt der Ort der Punkt selbst.
+    fn genauer_ort(
+        &self,
+        ort: &Ortsuche<'_>,
+        i: usize,
+        t: f64,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+        mit_gradient: bool,
+    ) -> Option<(f64, Gradient)> {
+        let (nr, geo, gitter) = (ort.nr, ort.geo, ort.gitter);
+        let plan = self.plan(nr)?;
+        let n = geo.intervalle();
+        let punkt = plan.punkt(geo, gitter, i, t)?;
+        let x = *punkt.werte.first()?;
+        let mut gradient = Vec::new();
+        if mit_gradient {
+            self.kette(
+                nr,
+                geo,
+                &punkt,
+                &[(Platz::Punkt(0), 1.0)],
+                1.0,
+                werte,
+                &mut gradient,
+            )?;
+        }
+        // Nachbarn links und rechts.
+        let knoten =
+            (t <= ORT_EPS || t >= 1.0 - ORT_EPS).then_some(if t <= ORT_EPS { i } else { i + 1 });
+        let nachbarn = if knoten.is_none() {
+            Some(((i, t - ORT_EPS), (i, t + ORT_EPS)))
+        } else {
+            let k = if t <= ORT_EPS { i } else { i + 1 };
+            let kennknoten = self.kennknoten(nr, ort.kennstelle, geo);
+            let knick = geo.netz.bruch_am_knoten(k).is_some() && kennknoten != Some(k);
+            (k > 0 && k < n && !knick).then(|| ((k - 1, 1.0 - ORT_EPS), (k, ORT_EPS)))
+        };
+        let Some(((il, tl), (ir, tr))) = nachbarn else {
+            return Some((x, gradient));
+        };
+        let wert_bei = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
+            let p = plan.punkt(geo, gitter, i, t)?;
+            setze_punkt(werte, plan.basis, &p.werte)?;
+            let e = ort.formel.wert(werte, stapel)?;
+            let mut g = Vec::new();
+            if mit_gradient {
+                let d = ort.formel.ableitungen(werte, stapel)?;
+                self.kette(nr, geo, &p, &d, 1.0, werte, &mut g)?;
+            }
+            Some((*p.werte.first()?, e, g))
+        };
+        let (xl, el, gl) = wert_bei(il, tl, werte, stapel)?;
+        let (_, e0, g0) = wert_bei(i, t, werte, stapel)?;
+        let (xr, er, gr) = wert_bei(ir, tr, werte, stapel)?;
+        let (dl, dr) = (x - xl, xr - x);
+        if !(dl > 0.0 && dr > 0.0) {
+            return Some((x, gradient));
+        }
+        // Ableitungen aus drei Punkten (ungleiche Abstände).
+        let a_r = dl / (dr * (dl + dr));
+        let a_l = -dr / (dl * (dl + dr));
+        let a_0 = (dr - dl) / (dl * dr);
+        let strich = a_r * er + a_0 * e0 + a_l * el;
+        let zwei = 2.0 * (dl * (er - e0) - dr * (e0 - el)) / (dl * dr * (dl + dr));
+        let (rest, nenner) = if ort.extrem {
+            (strich, zwei)
+        } else {
+            (e0, strich)
+        };
+        // Am Knoten Wert und Ableitung aus den Feldblöcken (genauer als die Stufen).
+        let (rest, nenner) = match knoten
+            .and_then(|k| self.am_knoten(nr, geo, gitter, k, ort.formel, werte, stapel))
+        {
+            Some((_, abl)) if ort.extrem => (abl, nenner),
+            Some((w, abl)) => (w, abl),
+            None => (rest, nenner),
+        };
+        let korrektur = -rest / nenner;
+        let grenze = 0.5 * geo.intervall(i)?.h;
+        if !korrektur.is_finite() || korrektur.abs() > grenze {
+            return Some((x, gradient));
+        }
+        if mit_gradient {
+            let f = -1.0 / nenner;
+            if ort.extrem {
+                for (g, a) in [(gl, a_l), (g0, a_0), (gr, a_r)] {
+                    gradient.extend(g.into_iter().map(|(s, w)| (s, f * a * w)));
+                }
+            } else {
+                gradient.extend(g0.into_iter().map(|(s, w)| (s, f * w)));
+            }
+        }
+        Some((x + korrektur, gradient))
+    }
+
     /// Intervall und `t` der Stelle, an der eine Kennzahl liest: die Stelle eines
     /// Stellenwerts, das Extrem, die erste Stelle; an einem Kennknoten der Knoten selbst.
     /// `None` für Integrale und Sprünge.
@@ -2233,6 +2324,7 @@ impl Rechner<'_> {
     }
 
     /// Wert, Maßstab und Gradient einer Kennzahl.
+    #[expect(clippy::too_many_lines, reason = "eine Auswertung je Art der Kennzahl")]
     fn kennzahl(
         &self,
         stand: &Stand,
@@ -2258,12 +2350,25 @@ impl Rechner<'_> {
                 let massstab = betrag_von(formel, werte, stapel)?.max(wert.abs());
                 Some((wert, massstab, g))
             }
-            Kennzahl::Extrem { formel, art, .. } => {
+            Kennzahl::Extrem {
+                formel,
+                art,
+                kennstelle,
+                ..
+            } => {
                 let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 if art.ist_ort() {
-                    let x = *punkt.werte.first()?;
-                    return Some((x, geo.spanne().abs().max(x.abs()), Vec::new()));
+                    let ort = Ortsuche {
+                        nr,
+                        geo,
+                        gitter,
+                        formel,
+                        extrem: true,
+                        kennstelle: *kennstelle,
+                    };
+                    let (x, g) = self.genauer_ort(&ort, i, t, werte, stapel, mit_gradient)?;
+                    return Some((x, geo.spanne().abs().max(x.abs()), g));
                 }
                 let (wert, g) =
                     self.am_punkt(nr, geo, &punkt, formel, werte, stapel, mit_gradient)?;
@@ -2314,11 +2419,20 @@ impl Rechner<'_> {
                     (betrag_von(formel, werte, stapel)? * geo.spanne().abs()).max(wert.abs());
                 Some((wert, massstab, gradient))
             }
-            Kennzahl::Erste { .. } => {
+            Kennzahl::Erste {
+                formel, kennstelle, ..
+            } => {
                 let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
-                let punkt = plan.punkt(geo, gitter, i, t)?;
-                let x = *punkt.werte.first()?;
-                Some((x, geo.spanne().abs().max(x.abs()), Vec::new()))
+                let ort = Ortsuche {
+                    nr,
+                    geo,
+                    gitter,
+                    formel,
+                    extrem: false,
+                    kennstelle: *kennstelle,
+                };
+                let (x, g) = self.genauer_ort(&ort, i, t, werte, stapel, mit_gradient)?;
+                Some((x, geo.spanne().abs().max(x.abs()), g))
             }
             Kennzahl::Sprung { freiheit, .. } => {
                 let index = *self.rechnung.index.get(freiheit)?;
@@ -2833,6 +2947,20 @@ impl Rechner<'_> {
     }
 }
 
+/// Schritt in `t` für die Ableitungen am Ort einer Kennzahl.
+const ORT_EPS: f64 = 1e-4;
+
+/// Was [`Rechner::genauer_ort`] über eine Kennzahl braucht.
+struct Ortsuche<'a> {
+    nr: usize,
+    geo: &'a Geometrie,
+    gitter: &'a [f64],
+    formel: &'a Formel,
+    /// `true`: Extrem (`dE/dx = 0`), sonst erste Stelle (`g = 0`).
+    extrem: bool,
+    kennstelle: Option<usize>,
+}
+
 /// Liegt `(i, t)` an einem Kennknoten (in einem seiner beiden Intervalle), der Knoten selbst.
 fn am_kennknoten(knoten: Option<usize>, n: usize, i: usize, t: f64) -> Option<(usize, f64)> {
     match knoten {
@@ -3084,7 +3212,6 @@ impl Ort<'_, '_> {
             Some(nr) => Some(rechnung.teile.get(&nr).ok_or(RechenFehler::Intern)?),
             None => None,
         };
-        let blockname = |b: Blockkennung| self.frage.blockname(b).to_string();
         let unbekannt: Vec<GroesseId> = teil.map(|t| t.groessen().collect()).unwrap_or_default();
         let unbekannt_menge: HashSet<GroesseId> = unbekannt.iter().copied().collect();
         // Aktive Pläne: gelesen und noch ohne Gitter.
@@ -3208,35 +3335,6 @@ impl Ort<'_, '_> {
             spalte_von,
             nutzbar,
         };
-        // Orte als Kennzahl dürfen nicht von Unbekannten dieses Teils abhängen.
-        if let Some(t) = feldteil {
-            for (k, kennzahl) in t.kennzahlen.iter().enumerate() {
-                if !kennzahl.ist_ort() {
-                    continue;
-                }
-                let aktiv_plan = aufbau.aktiv.iter().any(|(p, _)| *p == kennzahl.plan());
-                let (Kennzahl::Extrem { formel, .. } | Kennzahl::Erste { formel, .. }) = kennzahl
-                else {
-                    continue;
-                };
-                let mit_unbekannter = formel.ableitungen.iter().any(
-                    |(p, _)| matches!(p, Platz::Skalar(i) if aufbau.spalte_von.contains_key(i)),
-                );
-                let im_teil = t.zeilen.iter().any(|z| {
-                    z.formel
-                        .ableitungen
-                        .iter()
-                        .any(|(p, _)| *p == Platz::Kennzahl(k))
-                });
-                if (aktiv_plan || mit_unbekannter) && im_teil {
-                    let block = teil
-                        .and_then(|t| t.bloecke().next())
-                        .map(blockname)
-                        .unwrap_or_default();
-                    return Err(spaeter(&block, Spaeter::OrtAlsBedingung));
-                }
-            }
-        }
         // Startwerte: Zustände am Anfang überall, Steigungen null.
         let mut stand = Stand {
             gitter: vec![0.0; aufbau.gitter],
