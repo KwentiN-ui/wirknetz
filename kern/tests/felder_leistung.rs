@@ -1,0 +1,153 @@
+//! M28 Leistung: warmer Start aus einer Vorlage (Vertrag) und Zeiten der Balkenfragen
+//! (release, `--ignored --nocapture`).
+#![expect(
+    clippy::many_single_char_names,
+    reason = "kurze Namen wie in den anderen Tests"
+)]
+#![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
+
+use std::time::{Duration, Instant};
+
+use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::{Belegung, Frage, Modell, Ort, Struktur, Vorlage};
+
+const BALKEN: &str = include_str!("../../modelle/balken.wn");
+
+fn modell(text: &str) -> &'static Modell {
+    let gelesen = Quelltext::lies(text).modell();
+    assert!(gelesen.fehler.is_empty(), "{:#?}", gelesen.fehler);
+    Box::leak(Box::new(gelesen.modell.unwrap()))
+}
+
+/// Mittlere Zeit je Lösung über `n` Läufe nach einem Aufwärmlauf: kalt, und warm (beim
+/// Ziehen: `ziehe` ändert sich je Lauf um 0,5 %, Start aus der vorigen Lösung).
+fn zeit(
+    m: &'static Modell,
+    bekannt: &[(&str, f64)],
+    gesucht: &[&str],
+    ziehe: &str,
+    n: u32,
+) -> (Duration, Duration) {
+    let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
+    let frage = Frage::aus_namen(m, &namen, gesucht).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
+    let belegung = |faktor: f64| {
+        let mut b = Belegung::neu();
+        for (name, w) in bekannt {
+            let w = if *name == ziehe { w * faktor } else { *w };
+            b.setze(m.groesse_id(name).unwrap(), w);
+        }
+        b
+    };
+    let b = belegung(1.0);
+    Ort::neu(gf, &b).unwrap().loese().unwrap();
+    let start = Instant::now();
+    for _ in 0..n {
+        Ort::neu(gf, &b).unwrap().loese().unwrap();
+    }
+    let kalt = start.elapsed() / n;
+    let mut vorlage: Vorlage = Ort::neu(gf, &b).unwrap().loese().unwrap().vorlage();
+    let mut werte: Vec<(wirknetz_kern::GroesseId, f64)> = Vec::new();
+    let start = Instant::now();
+    for k in 1..=n {
+        let mut b = belegung(1.0 + 0.005 * f64::from(k));
+        for &(g, w) in &werte {
+            b.setze(g, w);
+        }
+        let los = Ort::neu(gf, &b)
+            .unwrap()
+            .mit_vorlage(&vorlage)
+            .loese()
+            .unwrap();
+        vorlage = los.vorlage();
+        werte = gesucht
+            .iter()
+            .map(|g| {
+                let id = m.groesse_id(g).unwrap();
+                (id, los.wert(id).unwrap())
+            })
+            .collect();
+    }
+    (kalt, start.elapsed() / n)
+}
+
+#[test]
+#[ignore = "Zeitmessung, nur release"]
+fn balken_zeiten() {
+    let m = modell(BALKEN);
+    let vor = zeit(
+        m,
+        &[
+            ("q", 10e3),
+            ("F", 20e3),
+            ("a", 1.2),
+            ("L", 2.0),
+            ("E", 210e9),
+            ("b", 0.05),
+            ("h", 0.1),
+        ],
+        &["f"],
+        "q",
+        20,
+    );
+    let um = zeit(
+        m,
+        &[
+            ("q", 10e3),
+            ("F", 0.0),
+            ("a", 1.0),
+            ("L", 2.0),
+            ("E", 210e9),
+            ("b", 0.05),
+            ("f", 0.004),
+        ],
+        &["h"],
+        "f",
+        20,
+    );
+    eprintln!("vorwärts f (kalt, warm): {vor:?}, umgekehrt h: {um:?}");
+}
+
+/// Warm aus der Vorlage einer Nachbarlösung gibt dasselbe wie kalt.
+#[test]
+fn warm_wie_kalt() {
+    let m = modell(BALKEN);
+    let bekannt = |f: f64| {
+        [
+            ("q", 10e3),
+            ("F", 0.0),
+            ("a", 1.0),
+            ("L", 2.0),
+            ("E", 210e9),
+            ("b", 0.05),
+            ("f", f),
+        ]
+    };
+    let namen: Vec<&str> = bekannt(0.0).iter().map(|(n, _)| *n).collect();
+    let frage = Frage::aus_namen(m, &namen, &["h"]).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
+    let belegung = |f: f64| {
+        let mut b = Belegung::neu();
+        for (name, w) in bekannt(f) {
+            b.setze(m.groesse_id(name).unwrap(), w);
+        }
+        b
+    };
+    let h = m.groesse_id("h").unwrap();
+    let vorlage = Ort::neu(gf, &belegung(0.004))
+        .unwrap()
+        .loese()
+        .unwrap()
+        .vorlage();
+    let kalt = Ort::neu(gf, &belegung(0.0041)).unwrap().loese().unwrap();
+    let warm = Ort::neu(gf, &belegung(0.0041))
+        .unwrap()
+        .mit_vorlage(&vorlage)
+        .loese()
+        .unwrap();
+    let (hk, hw) = (kalt.wert(h).unwrap(), warm.wert(h).unwrap());
+    assert!((hw / hk - 1.0).abs() < 1e-10, "warm {hw}, kalt {hk}");
+    assert!(warm.schritte() < kalt.schritte());
+}
