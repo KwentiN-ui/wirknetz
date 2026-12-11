@@ -582,7 +582,7 @@ pub fn Werkbankseite() -> impl IntoView {
             when=move || pfad.with(Option::is_some)
             fallback=|| view! {
                 <crate::Kopfleiste/>
-                <MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Dateipfad in der Adresse", "No valid file path in the address").to_owned()/>
+                <div class="blatt"><MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Dateipfad in der Adresse", "No valid file path in the address").to_owned()/></div>
             }
         >
             {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Bauen/> })}
@@ -605,7 +605,7 @@ pub fn Modellseite() -> impl IntoView {
             when=move || pfad.with(Option::is_some)
             fallback=|| view! {
                 <crate::Kopfleiste/>
-                <MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Modellname in der Adresse", "No valid model name in the address").to_owned()/>
+                <div class="blatt"><MeldungZeile art=MeldungArt::Fehler text=t!("Kein gültiger Modellname in der Adresse", "No valid model name in the address").to_owned()/></div>
             }
         >
             {move || pfad.get_untracked().map(|start| view! { <Werkbank start pfad abfrage standard=Vorwahl::Fragen/> })}

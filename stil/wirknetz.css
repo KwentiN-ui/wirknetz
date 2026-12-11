@@ -71,10 +71,11 @@ input.wert { width: 8rem; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 3px rgba(31,95,191,0.18); }
 input[type=checkbox], input[type=radio] { accent-color: var(--akzent); min-height: 0; margin: 0 0.3rem 0 0; vertical-align: -2px; }
 input[type=checkbox]:focus, input[type=radio]:focus { box-shadow: none; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
-button { border: 1px solid var(--linie); border-radius: var(--r-klein); background: #fff; padding: 0.2rem 0.65rem; min-height: var(--hoehe); cursor: pointer; line-height: 1.25; color: var(--text); white-space: nowrap; transition: background-color 0.08s, border-color 0.08s; }
-button:hover:not(:disabled) { background: var(--flaeche); border-color: #b9c1ca; }
-button:active:not(:disabled) { background: var(--flaeche-2); }
+button:focus-visible, a:focus-visible, input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline: 2px solid var(--akzent); outline-offset: 1px; }
+button { border: 1px solid var(--linie); border-radius: var(--r-klein); background: #fff; padding: 0.2rem 0.65rem; min-height: var(--hoehe); cursor: pointer; line-height: 1.25; color: var(--text); transition: background-color 0.08s, border-color 0.08s; }
+/* :where hält den Vorrang niedrig: farbige Knöpfe behalten beim Überfahren ihre Farbe. */
+:where(button:not(:disabled)):hover { background: var(--flaeche); border-color: #b9c1ca; }
+:where(button:not(:disabled)):active { background: var(--flaeche-2); }
 button:disabled { opacity: 0.45; cursor: default; }
 /* Hauptknopf: eine Handlung je Bereich */
 button.primaer, button.fragen, a.knopf { background: var(--akzent); border-color: var(--akzent); color: #fff; font-weight: 600; }
@@ -326,7 +327,7 @@ ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
 .vorwahl a.aktiv { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.14); }
 /* Reiter: Text mit Strich unter dem gewählten */
 .reiter { display: flex; align-items: stretch; gap: 0; margin: 0; border-bottom: 1px solid var(--linie); padding: 0 0.25rem; flex: none; min-height: 34px; }
-.reiter-knopf, button.reiter-knopf { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; min-height: 0; padding: 0 0.75rem; margin-bottom: -1px; color: var(--leise); font-weight: 500; font-size: 13px; text-decoration: none; }
+.reiter-knopf, button.reiter-knopf { white-space: nowrap; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; min-height: 0; padding: 0 0.75rem; margin-bottom: -1px; color: var(--leise); font-weight: 500; font-size: 13px; text-decoration: none; }
 .reiter-knopf:hover:not(:disabled), button.reiter-knopf:hover:not(:disabled) { background: none; color: var(--text); }
 .reiter-knopf.aktiv, button.reiter-knopf.aktiv { color: var(--text); border-bottom-color: var(--akzent); font-weight: 600; }
 .reiter.klein { min-height: 30px; padding: 0; margin: -0.5rem -0.75rem 0.5rem; }
@@ -341,10 +342,10 @@ main:has(> .werkbank) { flex: 1; min-height: 0; display: flex; flex-direction: c
 .werkbank .feld.rechts { grid-column: 5; grid-row: 1 / span 3; }
 .werkbank .feld.unten { grid-column: 3; grid-row: 3; }
 /* Trenner: 6 px zum Greifen, sichtbar nur eine Linie; beim Überfahren blau */
-.werkbank .trenner { background: linear-gradient(var(--linie), var(--linie)) center / 1px 100% no-repeat; }
-.werkbank .trenner.waagrecht { background-size: 100% 1px; }
-.werkbank .trenner:hover, .werkbank .trenner:active { background-image: linear-gradient(var(--akzent), var(--akzent)); background-size: 3px 100%; }
-.werkbank .trenner.waagrecht:hover, .werkbank .trenner.waagrecht:active { background-size: 100% 3px; }
+.werkbank > .trenner { background: linear-gradient(var(--linie), var(--linie)) center / 1px 100% no-repeat; }
+.werkbank > .trenner.waagrecht { background-size: 100% 1px; }
+.werkbank > .trenner:hover, .werkbank > .trenner:active { background-image: linear-gradient(var(--akzent), var(--akzent)); background-size: 3px 100%; }
+.werkbank > .trenner.waagrecht:hover, .werkbank > .trenner.waagrecht:active { background-size: 100% 3px; }
 .werkbank .trenner.senkrecht { grid-row: 1 / span 3; cursor: col-resize; }
 .werkbank .trenner[data-trenner="links"] { grid-column: 2; }
 .werkbank .trenner[data-trenner="rechts"] { grid-column: 4; }
@@ -1314,5 +1315,5 @@ table.eigenschaften th { font-weight: 500; font-size: 12px; width: 6.5rem; }
 .frage-abschnitt > summary, details > summary { font-size: 13px; }
 .frage-abschnitt > summary { color: var(--text); padding: 0.25rem 0; }
 /* In Tabellen und Bildern bleiben Bedienelemente kompakt. */
-table input, table select, table button, svg button, .gitter-punktknoepfe button, .kurzreferenz button, .chip, button.aufnehmen, button.kopf-hinweis { min-height: 0; }
+table input, table input[type=text], table input[type=number], table select, table button, svg button, .gitter-punktknoepfe button, .kurzreferenz button, .chip, button.aufnehmen, button.kopf-hinweis { min-height: 0; }
 table button { padding: 0.05rem 0.4rem; }

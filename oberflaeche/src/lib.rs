@@ -94,7 +94,7 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 #[component]
 pub(crate) fn Kopfleiste(#[prop(optional)] children: Option<Children>) -> impl IntoView {
     view! {
-        <header class="kopf">
+        <header class="kopf" role="banner">
             <a href="/" class="marke" title=t!("Zur Startseite: alle Modelle", "To the start page: all models")>"wirknetz"</a>
             {children.map(|c| c())}
             <span class="kopf-rest"></span>

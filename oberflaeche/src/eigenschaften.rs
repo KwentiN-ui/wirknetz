@@ -232,6 +232,8 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
 )]
 pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
     let bildstand = use_context::<Bildstand>();
+    // Ob „Wie es im Text steht“ offen ist; übersteht das Neuzeichnen nach jeder Änderung.
+    let text_offen = RwSignal::new(false);
     move || {
         if let Some(b) = use_context::<Bearbeiten>() {
             let liste = b.mehrfach.get();
@@ -326,10 +328,20 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                 };
                 // Was das Formular schon zeigt, steht nur noch eingeklappt darunter.
                 let doppelt = bearbeiten.is_some()
-                    && matches!(k.element, Ebenenelement::Groesse(_) | Ebenenelement::Block(_));
+                    && match &k.element {
+                        Ebenenelement::Groesse(_) => true,
+                        Ebenenelement::Block(b) => matches!(b.inhalt, Blockinhalt::Formel),
+                        _ => false,
+                    };
                 let info = if doppelt {
                     view! {
-                        <details class="im-text">
+                        <details class="im-text" prop:open=move || text_offen.get()
+                            on:toggle=move |ev| {
+                                use web_sys::wasm_bindgen::JsCast as _;
+                                if let Some(d) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                                    text_offen.set(d.has_attribute("open"));
+                                }
+                            }>
                             <summary>{t!("Wie es im Text steht", "As written in the text")}</summary>
                             {inhalt(&k)}
                         </details>
