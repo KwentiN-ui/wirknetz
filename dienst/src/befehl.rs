@@ -182,6 +182,10 @@ fn bildart(q: &Quelltext, art: Elementart, name: &str, ebene: Option<&str>) -> O
     if art == Elementart::Auswahl && q.finde(Elementart::Auswahl, name, ebene).is_none() {
         return Some(Bildart::Katalog);
     }
+    if art == Elementart::Werkzeug {
+        let platz = q.finde(art, name, ebene)?;
+        return q.stuecke().get(platz.nummer())?.bildart();
+    }
     Bildart::von_elementart(art)
 }
 
@@ -741,6 +745,14 @@ fn eins(
                 angebote: Vec::new(),
                 name: None,
             })
+        }
+        Befehl::Werkzeug { werkzeug, befehl } => {
+            crate::werkzeug::fuehre_aus(&mut q, werkzeug, befehl).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::WerkzeugAnlegen { art, name } => {
+            let name = crate::werkzeug::lege_an(&mut q, *art, name).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("werkzeug:{name}"))))
         }
         Befehl::Entfernen(liste) => {
             // Eine Größe, die ein Block benutzt, der bleibt: sagen, welche Blöcke es sind.

@@ -4,7 +4,7 @@
 use super::{Inhalt, Modell};
 use crate::ausdruck::gefaltet;
 use crate::bild::{Bildart, Bildelement, Lage};
-use crate::id::{Ebene, Kennung};
+use crate::id::{Ebene, Kennung, WerkzeugId};
 
 impl<E: Ebene> Modell<E> {
     /// Die Lage der Elemente dieser Ebene, wie sie im Abschnitt `layout` steht: für das
@@ -50,7 +50,14 @@ impl<E: Ebene> Modell<E> {
                     && !self.werkzeug_je_block.contains_key(id)
             })
             .map(|(id, _)| Bildelement::Block(id));
-        groessen.chain(auswahlen).chain(teile).chain(bloecke)
+        let werkzeuge = (0..self.werkzeuge.len())
+            .filter_map(WerkzeugId::aus_nummer)
+            .map(Bildelement::Werkzeug);
+        groessen
+            .chain(auswahlen)
+            .chain(teile)
+            .chain(bloecke)
+            .chain(werkzeuge)
     }
 
     /// Die Elemente dieser Ebene, für die der Text keinen Ort nennt, in der Folge von
@@ -77,6 +84,10 @@ impl<E: Ebene> Modell<E> {
                     Bildart::Auswahl
                 };
                 Some((art, self.auswahl(id)?.name.as_str()))
+            }
+            Bildelement::Werkzeug(id) => {
+                let w = self.werkzeuge.get(id.nummer())?;
+                Some((Bildart::Werkzeug(w.kopf.art), w.kopf.name.as_str()))
             }
         }
     }
@@ -106,6 +117,14 @@ impl<E: Ebene> Modell<E> {
                 let katalog = self.kataloge.iter().any(|k| k.auswahl == id);
                 let eigen = !self.auswahl(id)?.name.contains('.');
                 (eigen && katalog == (art == Bildart::Katalog)).then_some(Bildelement::Auswahl(id))
+            }
+            Bildart::Werkzeug(werkzeugart) => {
+                let name = gefaltet(name.trim());
+                self.werkzeuge
+                    .iter()
+                    .position(|w| w.kopf.art == werkzeugart && w.kopf.name == name)
+                    .and_then(WerkzeugId::aus_nummer)
+                    .map(Bildelement::Werkzeug)
             }
             Bildart::Teil => {
                 let name = gefaltet(name.trim());

@@ -826,6 +826,9 @@ pub struct Dateiuebersicht {
     /// Die gespeicherten Fragen der Datei (nur ohne [`UebersichtAnfrage::unter`]).
     #[serde(default)]
     pub fragen: Vec<crate::GespeicherteFrage>,
+    /// Die Werkzeuge der obersten Ebene der Datei (Skizzen …), in der Reihenfolge des Texts.
+    #[serde(default)]
+    pub werkzeuge: Vec<crate::WerkzeugEintrag>,
 }
 
 #[cfg(test)]
@@ -1126,6 +1129,11 @@ mod tests {
         }
         hin_und_zurueck(&Dateiuebersicht {
             fragen: Vec::new(),
+            werkzeuge: vec![crate::WerkzeugEintrag {
+                art: crate::Werkzeugart::Skizze,
+                name: "Profil".into(),
+                beschreibung: None,
+            }],
             bausteine: vec![BausteinEintrag {
                 name: BausteinName::neu("Stufe"),
                 zeilen: Zeilen {

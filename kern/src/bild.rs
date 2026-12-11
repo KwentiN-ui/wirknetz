@@ -38,11 +38,12 @@ use std::error::Error;
 use std::fmt;
 
 use crate::ausdruck::gefaltet;
-use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId};
+use crate::id::{AuswahlId, BlockId, Ebene, GroesseId, Modellebene, TeilId, WerkzeugId};
 use crate::lesen::{Abbruch, LeseUrsache, Sammler, Zeile, roh};
 use crate::modell::Modell;
 use crate::quelltext::Elementart;
 use crate::textstelle::{Datei, Spanne, Stelle};
+use crate::werkzeug::Werkzeugart;
 
 /// Das Schlüsselwort, mit dem der Abschnitt beginnt.
 pub const BILD: &str = "layout";
@@ -61,16 +62,19 @@ pub enum Bildart {
     Auswahl,
     /// `catalog`.
     Katalog,
+    /// Ein Werkzeug mit seinem Wort (`sketch`).
+    Werkzeug(Werkzeugart),
 }
 
 impl Bildart {
     /// Alle Arten in der Reihenfolge, in der Vorschläge sie nennen.
-    pub const ALLE: [Self; 5] = [
+    pub const ALLE: [Self; 6] = [
         Self::Groesse,
         Self::Block,
         Self::Teil,
         Self::Auswahl,
         Self::Katalog,
+        Self::Werkzeug(Werkzeugart::Skizze),
     ];
 
     /// Das Schlüsselwort der Art.
@@ -82,13 +86,17 @@ impl Bildart {
             Self::Teil => "part",
             Self::Auswahl => "choice",
             Self::Katalog => "catalog",
+            Self::Werkzeug(art) => art.wort(),
         }
     }
 
     /// Die Art zu einem ersten Wort.
     #[must_use]
     pub fn von(wort: &str) -> Option<Self> {
-        Self::ALLE.into_iter().find(|a| a.wort() == wort)
+        Self::ALLE
+            .into_iter()
+            .find(|a| a.wort() == wort)
+            .or_else(|| Werkzeugart::von(wort).map(Self::Werkzeug))
     }
 }
 
@@ -102,13 +110,18 @@ impl Bildart {
             Self::Teil => Elementart::Teil,
             Self::Auswahl => Elementart::Auswahl,
             Self::Katalog => Elementart::Katalog,
+            Self::Werkzeug(_) => Elementart::Werkzeug,
         }
     }
 
     /// Die Art des Eintrags für ein Element des Quelltexts; `None` für Elemente, die nicht
-    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `use`).
+    /// im Bild liegen (Punkte, Datenreihen, Bausteine, `use`), und für Werkzeuge: Deren
+    /// Art steht erst im Wort der Kopfzeile, siehe [`crate::quelltext::Stueck::bildart`].
     #[must_use]
     pub fn von_elementart(art: Elementart) -> Option<Self> {
+        if art == Elementart::Werkzeug {
+            return None;
+        }
         Self::ALLE.into_iter().find(|a| a.elementart() == art)
     }
 }
@@ -147,6 +160,8 @@ pub enum Bildelement<E: Ebene = Modellebene> {
     Teil(TeilId<E>),
     /// Eine Auswahl oder ein Katalog der Ebene.
     Auswahl(AuswahlId<E>),
+    /// Ein Werkzeug der Ebene (`sketch`); seine inneren Größen und Blöcke liegen in ihm.
+    Werkzeug(WerkzeugId<E>),
 }
 
 impl<E: Ebene> Bildelement<E> {
@@ -157,6 +172,7 @@ impl<E: Ebene> Bildelement<E> {
             Self::Block(id) => Bildelement::Block(id.auf()),
             Self::Teil(id) => Bildelement::Teil(id.auf()),
             Self::Auswahl(id) => Bildelement::Auswahl(id.auf()),
+            Self::Werkzeug(id) => Bildelement::Werkzeug(id.auf()),
         }
     }
 }
@@ -448,6 +464,16 @@ pub enum Hinweisursache {
         /// Die Bedingung, wie sie dasteht.
         bedingung: String,
     },
+    /// Eine Kette von Elementen einer Skizze ist offen: Sie zählt nicht zur Fläche. Die
+    /// Stelle ist der Punkt am ersten Ende in der Zeile seines Elements.
+    KonturOffen {
+        /// Name des Werkzeugs.
+        werkzeug: String,
+        /// Der Punkt am ersten Ende.
+        von: String,
+        /// Der Punkt am anderen Ende.
+        bis: String,
+    },
 }
 
 impl Hinweisursache {
@@ -504,6 +530,11 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "{werkzeug}: die Bedingung \"{bedingung}\" folgt schon aus den früheren oder widerspricht ihnen",
                 "{werkzeug}: the constraint \"{bedingung}\" already follows from the earlier ones or contradicts them"
+            ),
+            Self::KonturOffen { werkzeug, von, bis } => schreibe!(
+                f,
+                "{werkzeug}: die Kontur ist zwischen {von} und {bis} offen und zählt nicht zur Fläche",
+                "{werkzeug}: the contour is open between {von} and {bis} and does not count towards the area"
             ),
             Self::BildOhneElement { art, name } => schreibe!(
                 f,
@@ -710,9 +741,11 @@ pub(crate) fn lies_lage(
             }
         };
         let element = match eintrag.art {
-            Bildart::Groesse | Bildart::Block | Bildart::Auswahl | Bildart::Katalog => {
-                netz.bildelement(eintrag.art, eintrag.name)
-            }
+            Bildart::Groesse
+            | Bildart::Block
+            | Bildart::Auswahl
+            | Bildart::Katalog
+            | Bildart::Werkzeug(_) => netz.bildelement(eintrag.art, eintrag.name),
             Bildart::Teil => teile
                 .get_or_insert_with(|| {
                     netz.oberste_teile()
