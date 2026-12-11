@@ -79,6 +79,12 @@ impl Bestand {
                 .into_iter()
                 .map(|x| {
                     let info = match (&x.beschreibung, &x.einheit, &x.baustein) {
+                        _ if x.art == Vorschlagsart::Funktion => {
+                            funktionstext(&x.text).unwrap_or_default().to_owned()
+                        }
+                        _ if x.art == Vorschlagsart::Werkzeug => {
+                            t!("Werkzeug im Modell", "tool in the model").to_owned()
+                        }
                         (_, _, Some(b)) => t!(format!("Baustein {b}"), format!("component {b}")),
                         (Some(b), Some(e), None) if !b.is_empty() => format!("{b} [{e}]"),
                         (_, Some(e), None) => format!("[{e}]"),
@@ -115,7 +121,11 @@ impl Bestand {
                 format!("keyword {wort}")
             )),
             Auskunft::Funktion { name, .. } => {
-                Some(t!(format!("Funktion {name}"), format!("function {name}")))
+                let was = t!(format!("Funktion {name}"), format!("function {name}"));
+                Some(match funktionstext(&name) {
+                    Some(satz) => format!("{was}: {satz}"),
+                    None => was,
+                })
             }
             Auskunft::Name(n) => {
                 let hier = n
@@ -279,7 +289,115 @@ fn vorschlagsart(art: Vorschlagsart) -> &'static str {
         Vorschlagsart::Einheit => t!("Einheit", "unit"),
         Vorschlagsart::Datenreihe => t!("Datenreihe", "data series"),
         Vorschlagsart::Punkt => t!("Punkt", "point"),
+        Vorschlagsart::Werkzeug => t!("Werkzeug", "tool"),
     }
+}
+
+/// Ein Satz zu einer Funktion des Textformats (Kärtchen beim Überfahren, Liste der
+/// Vorschläge); `None` für einen unbekannten Namen.
+#[expect(clippy::too_many_lines, reason = "ein Satz je Funktion")]
+fn funktionstext(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "sin" | "cos" | "tan" => t!(
+            "Winkelfunktion, Winkel im Bogenmaß",
+            "trigonometric function, angle in radians"
+        ),
+        "asin" | "acos" | "atan" => t!(
+            "Umkehrung der Winkelfunktion, Ergebnis im Bogenmaß",
+            "inverse trigonometric function, result in radians"
+        ),
+        "exp" => t!(
+            "e hoch x; x dimensionslos",
+            "e to the power of x; x dimensionless"
+        ),
+        "ln" => t!(
+            "natürlicher Logarithmus; x dimensionslos",
+            "natural logarithm; x dimensionless"
+        ),
+        "sqrt" => t!("Quadratwurzel", "square root"),
+        "abs" => t!("Betrag", "absolute value"),
+        "max" => t!(
+            "max(a, b): der größere Wert; max(w): größter Wert eines Verlaufs",
+            "max(a, b): the larger value; max(w): largest value of a curve"
+        ),
+        "min" => t!(
+            "min(a, b): der kleinere Wert; min(w): kleinster Wert eines Verlaufs",
+            "min(a, b): the smaller value; min(w): smallest value of a curve"
+        ),
+        "argmax" => t!(
+            "argmax(w): Stelle, an der der Verlauf am größten ist",
+            "argmax(w): position where the curve is largest"
+        ),
+        "argmin" => t!(
+            "argmin(w): Stelle, an der der Verlauf am kleinsten ist",
+            "argmin(w): position where the curve is smallest"
+        ),
+        "der" => t!(
+            "der(w), der(w, 2): Ableitung nach der Laufgröße; der(w)(L) an einer Stelle",
+            "der(w), der(w, 2): derivative with respect to the domain; der(w)(L) at one point"
+        ),
+        "integral" => t!(
+            "integral(q) über die ganze Laufgröße, integral(q, a, b) von a bis b, integral(q, 0, x) als laufendes Integral",
+            "integral(q) over the whole domain, integral(q, a, b) from a to b, integral(q, 0, x) as a running integral"
+        ),
+        "first" => t!(
+            "first(w > 0[m]): erste Stelle, an der die Bedingung gilt",
+            "first(w > 0[m]): first position where the condition holds"
+        ),
+        "jump" => t!(
+            "jump(V, a): Sprung des Verlaufs an der Stelle a (Einzellast)",
+            "jump(V, a): step of the curve at position a (point load)"
+        ),
+        "area" => t!(
+            "area(S): Fläche der geschlossenen Konturen der Skizze S",
+            "area(S): area of the closed contours of sketch S"
+        ),
+        "perimeter" => t!(
+            "perimeter(S): Umfang der Konturen der Skizze S",
+            "perimeter(S): perimeter of the contours of sketch S"
+        ),
+        "centroid_y" => t!(
+            "centroid_y(S): Schwerpunkt der Fläche in y (nach rechts)",
+            "centroid_y(S): centroid of the area in y (to the right)"
+        ),
+        "centroid_z" => t!(
+            "centroid_z(S): Schwerpunkt der Fläche in z (nach oben)",
+            "centroid_z(S): centroid of the area in z (upwards)"
+        ),
+        "inertia_y" => t!(
+            "inertia_y(S): Flächenmoment 2. Grades um die y-Achse durch den Schwerpunkt",
+            "inertia_y(S): second moment of area about the y axis through the centroid"
+        ),
+        "inertia_z" => t!(
+            "inertia_z(S): Flächenmoment 2. Grades um die z-Achse durch den Schwerpunkt",
+            "inertia_z(S): second moment of area about the z axis through the centroid"
+        ),
+        "inertia_yz" => t!(
+            "inertia_yz(S): Deviationsmoment im Schwerpunkt",
+            "inertia_yz(S): product of inertia at the centroid"
+        ),
+        "inertia_1" => t!(
+            "inertia_1(S): größtes Hauptträgheitsmoment",
+            "inertia_1(S): largest principal moment of area"
+        ),
+        "inertia_2" => t!(
+            "inertia_2(S): kleinstes Hauptträgheitsmoment",
+            "inertia_2(S): smallest principal moment of area"
+        ),
+        "section_modulus_y" => t!(
+            "section_modulus_y(S): Widerstandsmoment um y, zur äußersten Faser",
+            "section_modulus_y(S): section modulus about y, to the outermost fibre"
+        ),
+        "section_modulus_z" => t!(
+            "section_modulus_z(S): Widerstandsmoment um z, zur äußersten Faser",
+            "section_modulus_z(S): section modulus about z, to the outermost fibre"
+        ),
+        "distance" => t!(
+            "distance(S.A, S.B): Abstand zweier Punkte der Skizze S",
+            "distance(S.A, S.B): distance between two points of sketch S"
+        ),
+        _ => return None,
+    })
 }
 
 /// Titel und Text nach der Korrektur; `None`, wenn sie sich nicht anwenden lässt.
