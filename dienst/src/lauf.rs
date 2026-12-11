@@ -225,8 +225,23 @@ impl Stellenrechner<'_, '_> {
         x.is_finite().then_some(x)
     }
 
-    /// Art, Verlauf und Stelle einer Kennzahl.
+    /// Die genaue Stelle einer Kennzahl aus dem Kern (ein Knoten des Gitters), wenn sie
+    /// auf dieser Laufgröße liegt.
+    fn kennort(&self, k: &Feldknoten) -> Option<f64> {
+        let o = self.loesung.kennort(k)?;
+        let hier = self.modell.feldrolle(self.lauf)?.lauf();
+        (o.lauf() == hier && o.ort().is_finite()).then(|| o.ort())
+    }
+
+    /// Art, Verlauf und Stelle einer Kennzahl. Die Stelle kommt genau aus dem Kern; nur
+    /// wenn er keine meldet, wird sie auf den Stützstellen gesucht.
     fn kennstelle(&self, k: &Feldknoten) -> Option<(Markenart, Option<GroesseId>, f64)> {
+        let (art, feld, gesucht) = self.gesuchte_kennstelle(k)?;
+        Some((art, feld, self.kennort(k).unwrap_or(gesucht)))
+    }
+
+    /// Art, Verlauf und Stelle einer Kennzahl, auf den Stützstellen gesucht.
+    fn gesuchte_kennstelle(&self, k: &Feldknoten) -> Option<(Markenart, Option<GroesseId>, f64)> {
         match k {
             Feldknoten::Kennwert { art, verlauf } => {
                 let werte: Vec<(usize, f64)> = (0..self.x.len())
