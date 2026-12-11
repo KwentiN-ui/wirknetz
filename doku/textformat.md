@@ -157,11 +157,15 @@ braucht, welche gegeben sind und an welchen Verläufen es fehlt. Ein Verlauf kan
 `known` stehen, eine Laufgröße nicht unter `find`; unter `find` darf ein Verlauf stehen. Ein
 Beispiel ist [`modelle/balken.wn`](../modelle/balken.wn).
 
-Der Kern löst Verläufe auf einem festen Gitter (Gauß-Kollokation, Fehler zwischen den
-Gitterpunkten etwa 1e-4 relativ, an Stellen wie `w(L)` deutlich kleiner). Gesuchte Grenzen
+Der Kern löst Verläufe per Gauß-Kollokation und passt das Gitter selbst an, bis jeder
+Verlauf auf etwa 1e-8 relativ genau ist; reicht die Höchstzahl an Intervallen nicht, sagt er
+die erreichte Genauigkeit. Die Stellen von `max`, `min`, `argmax`, `argmin` und `first`
+werden Gitterpunkte, ebenso Fallwechsel (`if x < a`) und Stützstellen einer Kennlinie über
+`x`; Kennzahlen sind dort so genau wie die Werte an den Gitterpunkten. Gesuchte Grenzen
 wie `L` und gesuchte Stellen dürfen sich dabei bewegen. Die Antwort zeigt jeden gesuchten
-Verlauf als Kurve; ein Nachweis über einen Verlauf nennt die ungünstigste Stelle. Noch nicht
-gelöst werden (der Kern sagt es in Worten): Fallblöcke und Kennlinien über der Laufgröße,
+Verlauf als Kurve; ein Nachweis über einen Verlauf nennt die ungünstigste Stelle. Ein
+Fallvergleich über `x` muss `x` allein auf einer Seite haben (`x < a`, nicht `2*x < a`).
+Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über einen Verlauf,
 laufende Integrale, Kennzahlen in Kennzahlen, Ableitungen über der Ordnung der
 Gleichungen, `argmax`/`first` als Bedingung im selben Teil, in dem der Verlauf
 gelöst wird. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
