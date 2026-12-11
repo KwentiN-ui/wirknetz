@@ -6,7 +6,7 @@
 #![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
 use wirknetz_kern::quelltext::Quelltext;
-use wirknetz_kern::{Belegung, Frage, Loesung, Modell, Ort, Struktur};
+use wirknetz_kern::{Antwort, Ausdruck, Belegung, Frage, Inhalt, Loesung, Modell, Ort, Struktur};
 
 const BALKEN: &str = include_str!("../../modelle/balken.wn");
 
@@ -21,8 +21,20 @@ fn loese(
     bekannt: &[(&str, f64)],
     gesucht: &[&str],
 ) -> Loesung<'static, 'static> {
+    loese_mit(m, bekannt, gesucht, &[])
+}
+
+fn loese_mit(
+    m: &'static Modell,
+    bekannt: &[(&str, f64)],
+    gesucht: &[&str],
+    nachweise: &[&str],
+) -> Loesung<'static, 'static> {
     let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
-    let frage = Frage::aus_namen(m, &namen, gesucht).unwrap();
+    let frage = Frage::aus_namen(m, &namen, gesucht)
+        .unwrap()
+        .mit_nachweisen_aus_namen(m, nachweise)
+        .unwrap();
     let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
     let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
     let mut b = Belegung::neu();
@@ -65,6 +77,62 @@ fn streckenlast_groesste_durchbiegung_und_ort() {
     let xf = wert(&los, m, "xf");
     assert!((f / f_soll - 1.0).abs() < 1e-8, "f = {f}, soll {f_soll}");
     assert!((xf / x_soll - 1.0).abs() < 1e-8, "xf = {xf}, soll {x_soll}");
+}
+
+/// Nachweis über einem Verlauf: die ungünstigste Stelle ist ein Knoten und genau; die
+/// Kennstelle eines `max` liefert Ort und Wert (Schnittstelle für die Oberfläche).
+#[test]
+fn ungunstige_stelle_und_kennort_genau() {
+    let text = format!(
+        "{BALKEN}\nquantity w_zul [m] \"zulässige Durchbiegung\"\nblock Nachweis frei: abs(w) <= w_zul\n"
+    );
+    let m = modell(&text);
+    let (q, l, e, b, h) = (10e3, 2.0_f64, 210e9, 0.05, 0.1);
+    let bekannt = [
+        ("q", q),
+        ("F", 0.0),
+        ("a", 1.0),
+        ("L", l),
+        ("E", e),
+        ("b", b),
+        ("h", h),
+        ("w_zul", 0.01),
+    ];
+    let i = b * h * h * h / 12.0;
+    let s33 = 33.0_f64.sqrt();
+    let f_soll = q * l.powi(4) / (e * i) * (39.0 + 55.0 * s33) / 65536.0;
+    let x_soll = (15.0 - s33) / 16.0 * l;
+    // Nur der Nachweis legt die Kennstelle an.
+    let los = loese_mit(m, &bekannt, &["w"], &["Nachweis frei"]);
+    let antwort = Antwort::aus(&los).unwrap();
+    let n = antwort
+        .nachweis(m.block_id("Nachweis frei").unwrap())
+        .unwrap();
+    let stelle = n.stelle().unwrap();
+    assert!(
+        (stelle / x_soll - 1.0).abs() < 1e-8,
+        "Stelle {stelle}, soll {x_soll}"
+    );
+    let Ok(wirknetz_kern::Bewertung::Auslastung(r)) = n.bewertung() else {
+        panic!("{:?}", n.bewertung());
+    };
+    assert!((r.links() / f_soll - 1.0).abs() < 1e-8, "{}", r.links());
+    // Kennort des `max(abs(w))` aus dem Block "Größte Durchbiegung".
+    let los = loese(m, &bekannt, &["f"]);
+    let block = m.block(m.block_id("Größte Durchbiegung").unwrap()).unwrap();
+    let Inhalt::Gleichung { rechts, .. } = block.inhalt() else {
+        panic!("Gleichung erwartet");
+    };
+    let Ausdruck::Feld(k) = rechts else {
+        panic!("Feldknoten erwartet: {rechts:?}");
+    };
+    let ort = los.kennort(k).unwrap();
+    assert!((ort.ort() / x_soll - 1.0).abs() < 1e-8, "Ort {}", ort.ort());
+    assert!(
+        (ort.wert_si() / f_soll - 1.0).abs() < 1e-8,
+        "Wert {}",
+        ort.wert_si()
+    );
 }
 
 const EINFELD: &str = "domain x [m] 0..L \"Ort\"

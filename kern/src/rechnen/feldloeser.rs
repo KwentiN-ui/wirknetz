@@ -1035,17 +1035,112 @@ impl Feldrechnung {
             }
         }
         // Teile mit Bezug.
+        let n_ort = ort_index.len();
         for (nr, teil) in frage.teile().iter().enumerate() {
             let hat_bezug = teil.bloecke().any(|b| match b {
                 Blockkennung::Modell(b) => matches!(system.blockart(b), Blockart::Bezug(_)),
                 Blockkennung::Zusatz(_) => false,
             });
             if hat_bezug {
-                let feldteil = aus.uebersetze_teil(frage, teil, ort_index.len())?;
+                let feldteil = aus.uebersetze_teil(frage, teil, n_ort)?;
                 aus.teile.insert(nr, feldteil);
             }
         }
+        // Kennstellen der Nachweise, damit ihre Werte und Orte Knoten sind.
+        for &block in frage.nachweise() {
+            let Blockkennung::Modell(b) = block else {
+                continue;
+            };
+            if !matches!(
+                system.blockart(b),
+                Blockart::Bezug(_) | Blockart::Feldblock(_)
+            ) {
+                continue;
+            }
+            if let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) {
+                let name = modell.blockname_oder_kennung(b);
+                aus.melde_nachweis(modell, n_ort, &name, links, rechts)?;
+            }
+        }
         Ok(aus)
+    }
+
+    /// Ungünstigste Stelle eines Nachweises für alle Stellen als Kennstelle: das Extrem
+    /// der Seite mit Verlauf, wenn die andere keinen hat (bei fester anderer Seite liegt
+    /// das größte `links / rechts` wie das größte `links - rechts` beim größten `links`
+    /// bzw. kleinsten `rechts`). Liest eine Seite beide, sucht [`Self::seiten`] ohne Knoten.
+    fn ungunst(
+        modell: &crate::Modell,
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+    ) -> Option<(Kennziel, Ausdruck)> {
+        match (lauf_in(modell, links), lauf_in(modell, rechts)) {
+            (Some(_), None) => Some((Kennziel::Extrem(true), links.clone())),
+            (None, Some(_)) => Some((Kennziel::Extrem(false), rechts.clone())),
+            _ => None,
+        }
+    }
+
+    /// Legt die Kennstellen eines Nachweises an: je `max`/`min`/`argmax`/`argmin`/`first`,
+    /// und ohne Kennzahlen die ungünstigste Stelle.
+    fn melde_nachweis(
+        &mut self,
+        modell: &crate::Modell,
+        n_ort: usize,
+        name: &str,
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+    ) -> Result<(), RechenFehler> {
+        let mut gesucht: Vec<(Kennziel, Ausdruck)> = Vec::new();
+        if hat_kennzahl(links) || hat_kennzahl(rechts) {
+            let mut suche = |x: &Ausdruck| -> Result<Option<Ausdruck>, RechenFehler> {
+                if let Ausdruck::Feld(k) = x {
+                    match &**k {
+                        Feldknoten::Kennwert { art, verlauf } => {
+                            gesucht
+                                .push((Kennziel::Extrem(art.sucht_groesstes()), verlauf.clone()));
+                        }
+                        Feldknoten::Erste {
+                            links,
+                            schwelle,
+                            rechts,
+                        } => gesucht.push((
+                            Kennziel::Erste(*schwelle),
+                            Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone())),
+                        )),
+                        Feldknoten::Stelle { .. }
+                        | Feldknoten::Integral { .. }
+                        | Feldknoten::Sprung { .. }
+                        | Feldknoten::Ableitung { .. } => {}
+                    }
+                    return Ok(Some(x.clone()));
+                }
+                Ok(None)
+            };
+            abbilde(links, &mut suche)?;
+            abbilde(rechts, &mut suche)?;
+        } else if let Some(u) = Self::ungunst(modell, links, rechts) {
+            gesucht.push(u);
+        }
+        for (ziel, quelle) in gesucht {
+            let Some(l) = lauf_in(modell, &quelle) else {
+                continue;
+            };
+            let Some(plan) = self.plaene.iter_mut().find(|p| p.lauf == l) else {
+                continue;
+            };
+            if plan.kennstelle(ziel, &quelle).is_some() {
+                continue;
+            }
+            let formel = Self::punktformel(modell, plan, &self.index, n_ort, &quelle, name)?;
+            plan.kennstellen.push(Kennstelle {
+                ziel,
+                quelle,
+                formel,
+                block: name.to_owned(),
+            });
+        }
+        Ok(())
     }
 
     /// Sammelt Stellen und Sprünge eines Bezugsblocks in die Pläne.
@@ -2092,8 +2187,52 @@ impl Rechner<'_> {
         Some((wert, gradient))
     }
 
+    /// Intervall und `t` der Stelle, an der eine Kennzahl liest: die Stelle eines
+    /// Stellenwerts, das Extrem, die erste Stelle; an einem Kennknoten der Knoten selbst.
+    /// `None` für Integrale und Sprünge.
+    fn kennpunkt(
+        &self,
+        stand: &Stand,
+        kennzahl: &Kennzahl,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+    ) -> Option<(usize, f64)> {
+        let nr = kennzahl.plan();
+        let (gitter, geo) = self.gitter(stand, nr)?;
+        let n = geo.intervalle();
+        match kennzahl {
+            Kennzahl::Stelle { stelle, .. } => {
+                let k = self.bruchstelle(nr, *stelle)?;
+                let knoten = geo.netz.knoten(k)?;
+                if knoten >= n {
+                    Some((n.checked_sub(1)?, 1.0))
+                } else {
+                    Some((knoten, 0.0))
+                }
+            }
+            Kennzahl::Extrem {
+                formel,
+                art,
+                kennstelle,
+                ..
+            } => {
+                let (i, t, _) = self.extrem(nr, geo, gitter, formel, *art, werte, stapel)?;
+                am_kennknoten(self.kennknoten(nr, *kennstelle, geo), n, i, t)
+            }
+            Kennzahl::Erste {
+                formel,
+                schwelle,
+                kennstelle,
+                ..
+            } => {
+                let (i, t) = self.erste(nr, geo, gitter, formel, *schwelle, werte, stapel)?;
+                am_kennknoten(self.kennknoten(nr, *kennstelle, geo), n, i, t)
+            }
+            Kennzahl::Integral { .. } | Kennzahl::Sprung { .. } => None,
+        }
+    }
+
     /// Wert, Maßstab und Gradient einer Kennzahl.
-    #[expect(clippy::too_many_lines, reason = "eine Auswertung je Art der Kennzahl")]
     fn kennzahl(
         &self,
         stand: &Stand,
@@ -2105,35 +2244,22 @@ impl Rechner<'_> {
         let nr = kennzahl.plan();
         let plan = self.plan(nr)?;
         let (gitter, geo) = self.gitter(stand, nr)?;
-        let n = geo.intervalle();
         let massstab_punkt = plan.massstaebe(geo, gitter);
         let betrag_von = |formel: &Formel, werte: &mut [f64], stapel: &mut Vec<f64>| {
             setze_punkt(werte, plan.basis, &massstab_punkt)?;
             formel.betrag.wert(werte, stapel)
         };
         match kennzahl {
-            Kennzahl::Stelle { formel, stelle, .. } => {
-                let k = self.bruchstelle(nr, *stelle)?;
-                let knoten = geo.netz.knoten(k)?;
-                let (i, t) = if knoten >= n {
-                    (n.checked_sub(1)?, 1.0)
-                } else {
-                    (knoten, 0.0)
-                };
+            Kennzahl::Stelle { formel, .. } => {
+                let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 let (wert, g) =
                     self.am_punkt(nr, geo, &punkt, formel, werte, stapel, mit_gradient)?;
                 let massstab = betrag_von(formel, werte, stapel)?.max(wert.abs());
                 Some((wert, massstab, g))
             }
-            Kennzahl::Extrem {
-                formel,
-                art,
-                kennstelle,
-                ..
-            } => {
-                let (i, t, _) = self.extrem(nr, geo, gitter, formel, *art, werte, stapel)?;
-                let (i, t) = am_kennknoten(self.kennknoten(nr, *kennstelle, geo), n, i, t)?;
+            Kennzahl::Extrem { formel, art, .. } => {
+                let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 if art.ist_ort() {
                     let x = *punkt.werte.first()?;
@@ -2188,14 +2314,8 @@ impl Rechner<'_> {
                     (betrag_von(formel, werte, stapel)? * geo.spanne().abs()).max(wert.abs());
                 Some((wert, massstab, gradient))
             }
-            Kennzahl::Erste {
-                formel,
-                schwelle,
-                kennstelle,
-                ..
-            } => {
-                let (i, t) = self.erste(nr, geo, gitter, formel, *schwelle, werte, stapel)?;
-                let (i, t) = am_kennknoten(self.kennknoten(nr, *kennstelle, geo), n, i, t)?;
+            Kennzahl::Erste { .. } => {
+                let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 let x = *punkt.werte.first()?;
                 Some((x, geo.spanne().abs().max(x.abs()), Vec::new()))
@@ -3850,6 +3970,37 @@ impl Feldkurve {
     }
 }
 
+/// Die genaue Stelle einer Kennzahl über einem gelösten Verlauf (`max`, `min`, `argmax`,
+/// `argmin`, `first`, Stellenwert `w(a)`): so, wie der Löser sie als Knoten gesetzt hat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Kennort {
+    lauf: LaufId,
+    ort: f64,
+    wert: f64,
+}
+
+impl Kennort {
+    /// Die Laufgröße.
+    #[must_use]
+    pub fn lauf(&self) -> LaufId {
+        self.lauf
+    }
+
+    /// Die Stelle in der Einheit der Laufgröße (wie [`Feldkurve::x`]).
+    #[must_use]
+    pub fn ort(&self) -> f64 {
+        self.ort
+    }
+
+    /// Der Wert an der Stelle in SI (wie [`crate::Loesung::wert`]): bei `max`/`min` der
+    /// Kennwert, bei `argmax`/`argmin` und Stellenwerten der Verlauf dort, bei `first` die
+    /// linke Seite der Bedingung dort.
+    #[must_use]
+    pub fn wert_si(&self) -> f64 {
+        self.wert
+    }
+}
+
 /// Umrechnung SI → eigene Einheit einer Größe.
 fn eigene(groesse: Option<&Groesse>) -> (f64, f64) {
     groesse
@@ -3936,16 +4087,67 @@ impl Feldrechnung {
         })
     }
 
+    /// Genaue Stelle und Wert einer Kennzahl über den gelösten Verläufen. `None` für
+    /// Integrale, Sprünge, Ableitungen und Kennzahlen, die die Frage nicht löst.
+    pub(crate) fn kennort(
+        &self,
+        frage: &GepruefteFrage<'_>,
+        fest: &HashMap<LaufId, Gitterloesung>,
+        ort_werte: &[f64],
+        masse: &[Mass],
+        knoten: &Feldknoten,
+    ) -> Option<Kennort> {
+        let modell = frage.modell();
+        let n_ort = ort_werte.len();
+        let ausdruck = Ausdruck::Feld(Box::new(knoten.clone()));
+        let kennzahl = self
+            .gelesene_kennzahl(modell, n_ort, &ausdruck, knoten)
+            .ok()?;
+        let nr = kennzahl.plan();
+        let plan = self.plaene.get(nr)?;
+        let loesung = fest.get(&plan.lauf)?;
+        // Was am Ort als Wert gilt.
+        let lese = match knoten {
+            Feldknoten::Stelle { verlauf, .. } | Feldknoten::Kennwert { verlauf, .. } => verlauf,
+            Feldknoten::Erste { links, .. } => links,
+            Feldknoten::Integral { .. }
+            | Feldknoten::Sprung { .. }
+            | Feldknoten::Ableitung { .. } => {
+                return None;
+            }
+        };
+        let formel = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, lese, "").ok()?;
+        let aufbau = Aufbau {
+            aktiv: Vec::new(),
+            gitter: 0,
+            schwanz: Vec::new(),
+            spalte_von: HashMap::new(),
+            nutzbar: HashMap::new(),
+        };
+        let lagen = HashMap::new();
+        let stand = self.fester_stand(fest);
+        let rechner = self.rechner(&aufbau, masse, fest, &lagen);
+        let mut werte = vec![0.0; self.laenge];
+        werte.get_mut(..n_ort)?.copy_from_slice(ort_werte);
+        let mut stapel = Vec::new();
+        let (i, t) = rechner.kennpunkt(&stand, &kennzahl, &mut werte, &mut stapel)?;
+        let punkt = plan.punkt(&loesung.geometrie, &loesung.werte, i, t)?;
+        setze_punkt(&mut werte, plan.basis, &punkt.werte)?;
+        let wert = formel.wert(&werte, &mut stapel)?;
+        let (fx, vx) = eigene(modell.groesse(plan.x));
+        Some(Kennort {
+            lauf: plan.lauf,
+            ort: (punkt.werte.first()? - vx) / fx,
+            wert,
+        })
+    }
+
     /// Wert eines Ausdrucks mit Kennzahlen über gelösten Verläufen (Nachweis mit Bezug)
     /// oder, für einen Ausdruck über Verläufe, die ungünstigste Stelle von `links - rechts`
     /// bzw. `links / rechts`: `(links, rechts, Stelle in der Einheit der Laufgröße)`.
     #[expect(
         clippy::too_many_arguments,
         reason = "Frage, Gitter, Belegung und beide Seiten eines Nachweises"
-    )]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Kennzahlen und ungünstigste Stelle in einem Zug"
     )]
     pub(crate) fn seiten(
         &self,
@@ -4002,6 +4204,15 @@ impl Feldrechnung {
                 &mut werte,
                 &mut stapel,
             )?;
+            // Am Kennknoten der ungünstigsten Stelle genau dort.
+            let kenn = Feldrechnung::ungunst(modell, links, rechts)
+                .and_then(|(ziel, quelle)| plan.kennstelle(ziel, &quelle));
+            let (i, t) = am_kennknoten(
+                rechner.kennknoten(nr, kenn, &lg.geometrie),
+                lg.geometrie.intervalle(),
+                i,
+                t,
+            )?;
             let punkt = plan.punkt(&lg.geometrie, &lg.werte, i, t)?;
             setze_punkt(&mut werte, plan.basis, &punkt.werte)?;
             let l_wert = fl.wert(&werte, &mut stapel)?;
@@ -4018,65 +4229,7 @@ impl Feldrechnung {
                 let Ausdruck::Feld(k) = x else {
                     return Ok(None);
                 };
-                let l = lauf_in(modell, x).ok_or(RechenFehler::Intern)?;
-                let plan_nr = kopie
-                    .plaene
-                    .iter()
-                    .position(|p| p.lauf == l)
-                    .ok_or(RechenFehler::Intern)?;
-                let plan = kopie.plaene.get(plan_nr).ok_or(RechenFehler::Intern)?;
-                let stelle_von = |an: &Ausdruck| {
-                    plan.stellen
-                        .iter()
-                        .position(|s| s == an)
-                        .ok_or(RechenFehler::Intern)
-                };
-                let formel = |a: &Ausdruck| {
-                    Feldrechnung::punktformel(modell, plan, &kopie.index, n_ort, a, "")
-                };
-                let kennzahl = match &**k {
-                    Feldknoten::Stelle { verlauf, an } => Kennzahl::Stelle {
-                        plan: plan_nr,
-                        formel: formel(verlauf)?,
-                        stelle: stelle_von(an)?,
-                    },
-                    Feldknoten::Kennwert { art, verlauf } => Kennzahl::Extrem {
-                        plan: plan_nr,
-                        formel: formel(verlauf)?,
-                        art: *art,
-                        kennstelle: plan
-                            .kennstelle(Kennziel::Extrem(art.sucht_groesstes()), verlauf),
-                    },
-                    Feldknoten::Integral { verlauf, grenzen } => {
-                        let (von, bis) = match grenzen {
-                            Some((a, b)) => (stelle_von(a)?, stelle_von(b)?),
-                            None => (0, 1),
-                        };
-                        Kennzahl::Integral {
-                            plan: plan_nr,
-                            formel: formel(verlauf)?,
-                            von,
-                            bis,
-                        }
-                    }
-                    Feldknoten::Erste {
-                        links,
-                        schwelle,
-                        rechts,
-                    } => {
-                        let quelle =
-                            Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()));
-                        Kennzahl::Erste {
-                            plan: plan_nr,
-                            formel: formel(&quelle)?,
-                            schwelle: *schwelle,
-                            kennstelle: plan.kennstelle(Kennziel::Erste(*schwelle), &quelle),
-                        }
-                    }
-                    Feldknoten::Sprung { .. } | Feldknoten::Ableitung { .. } => {
-                        return Err(RechenFehler::Intern);
-                    }
-                };
+                let kennzahl = kopie.gelesene_kennzahl(modell, n_ort, x, k)?;
                 let position = basis + kennzahlen.len();
                 kennzahlen.push(kennzahl);
                 Ok(Some(Ausdruck::Groesse(
@@ -4105,6 +4258,74 @@ impl Feldrechnung {
             [l, r] => Some((*l, *r, None)),
             _ => None,
         }
+    }
+
+    /// Eine Kennzahl über einem gelösten Verlauf zum Auswerten, ohne neue Kennstellen
+    /// anzulegen (vorhandene werden genutzt). `x` ist der Feldknoten als Ausdruck.
+    fn gelesene_kennzahl(
+        &self,
+        modell: &crate::Modell,
+        n_ort: usize,
+        x: &Ausdruck,
+        k: &Feldknoten,
+    ) -> Result<Kennzahl, RechenFehler> {
+        let l = lauf_in(modell, x).ok_or(RechenFehler::Intern)?;
+        let plan_nr = self
+            .plaene
+            .iter()
+            .position(|p| p.lauf == l)
+            .ok_or(RechenFehler::Intern)?;
+        let plan = self.plaene.get(plan_nr).ok_or(RechenFehler::Intern)?;
+        let stelle_von = |an: &Ausdruck| {
+            plan.stellen
+                .iter()
+                .position(|s| s == an)
+                .ok_or(RechenFehler::Intern)
+        };
+        let formel =
+            |a: &Ausdruck| Feldrechnung::punktformel(modell, plan, &self.index, n_ort, a, "");
+        let kennzahl = match k {
+            Feldknoten::Stelle { verlauf, an } => Kennzahl::Stelle {
+                plan: plan_nr,
+                formel: formel(verlauf)?,
+                stelle: stelle_von(an)?,
+            },
+            Feldknoten::Kennwert { art, verlauf } => Kennzahl::Extrem {
+                plan: plan_nr,
+                formel: formel(verlauf)?,
+                art: *art,
+                kennstelle: plan.kennstelle(Kennziel::Extrem(art.sucht_groesstes()), verlauf),
+            },
+            Feldknoten::Integral { verlauf, grenzen } => {
+                let (von, bis) = match grenzen {
+                    Some((a, b)) => (stelle_von(a)?, stelle_von(b)?),
+                    None => (0, 1),
+                };
+                Kennzahl::Integral {
+                    plan: plan_nr,
+                    formel: formel(verlauf)?,
+                    von,
+                    bis,
+                }
+            }
+            Feldknoten::Erste {
+                links,
+                schwelle,
+                rechts,
+            } => {
+                let quelle = Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()));
+                Kennzahl::Erste {
+                    plan: plan_nr,
+                    formel: formel(&quelle)?,
+                    schwelle: *schwelle,
+                    kennstelle: plan.kennstelle(Kennziel::Erste(*schwelle), &quelle),
+                }
+            }
+            Feldknoten::Sprung { .. } | Feldknoten::Ableitung { .. } => {
+                return Err(RechenFehler::Intern);
+            }
+        };
+        Ok(kennzahl)
     }
 }
 
