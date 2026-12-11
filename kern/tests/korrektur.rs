@@ -61,6 +61,12 @@ fn angewendet(text: &str, korrektur: &Korrektur, dateien: &Dateien) -> String {
             quelltext.fuege_ein(ort, neu).unwrap();
             quelltext.schreibe()
         }
+        Korrektur::ZeileEntfernen { zeile } => text
+            .split_inclusive('\n')
+            .enumerate()
+            .filter(|(nr, _)| nr + 1 != *zeile)
+            .map(|(_, z)| z)
+            .collect(),
     }
 }
 
@@ -90,7 +96,9 @@ fn ersetzungen(liste: &[(Korrektur, String)]) -> Vec<(Ersetzungsart, &str)> {
         .iter()
         .filter_map(|(k, _)| match k {
             Korrektur::Ersetze { art, text, .. } => Some((*art, text.as_str())),
-            Korrektur::ErsetzeAlle { .. } | Korrektur::Anlegen { .. } => None,
+            Korrektur::ErsetzeAlle { .. }
+            | Korrektur::Anlegen { .. }
+            | Korrektur::ZeileEntfernen { .. } => None,
         })
         .collect()
 }
@@ -98,7 +106,9 @@ fn ersetzungen(liste: &[(Korrektur, String)]) -> Vec<(Ersetzungsart, &str)> {
 fn anlegen(liste: &[(Korrektur, String)]) -> Option<(&Anlegeort, &str)> {
     liste.iter().find_map(|(k, _)| match k {
         Korrektur::Anlegen { ort, text } => Some((ort, text.as_str())),
-        Korrektur::Ersetze { .. } | Korrektur::ErsetzeAlle { .. } => None,
+        Korrektur::Ersetze { .. }
+        | Korrektur::ErsetzeAlle { .. }
+        | Korrektur::ZeileEntfernen { .. } => None,
     })
 }
 
@@ -338,4 +348,97 @@ fn nichts_zu_folgefehlern_und_fremden_dateien() {
         v.korrekturen(alle.first().unwrap(), &Dateien::new())
             .is_empty()
     );
+}
+
+/// Korrekturen, die aus der Art des Fehlers und seiner Zeile folgen: Jede behebt den
+/// Fehler (geprüft in [`korrekturen`]); erwartet ist der Text danach.
+#[test]
+fn korrekturen_aus_der_zeile() {
+    const AB: &str = "quantity a [m] \"x\"\nquantity b [m] \"y\"\n";
+    let faelle: [(String, &str); 16] = [
+        ("quantity a [] \"x\"".into(), "quantity a [1] \"x\""),
+        ("quantity a [m] \"x".into(), "quantity a [m] \"x\""),
+        (
+            "quantity a [m] design demand \"x\"".into(),
+            "quantity a [m] design \"x\"",
+        ),
+        (
+            "quantity a [m] Kraft am Rad".into(),
+            "quantity a [m] \"Kraft am Rad\"",
+        ),
+        (format!("{AB}block B a = 2*b"), "block B: a = 2*b"),
+        (format!("{AB}point P a = 2[m]"), "point P: a = 2[m]"),
+        (format!("{AB}block B: a = (2*b"), "block B: a = (2*b)"),
+        (format!("{AB}block B: a = 2×b·b"), "block B: a = 2*b*b"),
+        (format!("{AB}block B: a = b²"), "block B: a = b^2"),
+        (format!("{AB}block B: a ≤ b"), "block B: a <= b"),
+        (
+            "quantity a [m] 5..1 \"x\"".into(),
+            "quantity a [m] 1..5 \"x\"",
+        ),
+        (
+            "quantity ga\u{308} [m] \"x\"".into(),
+            "quantity gä [m] \"x\"",
+        ),
+        ("größe a [m] \"x\"".into(), "quantity a [m] \"x\""),
+        (
+            format!("{AB}block B: a = b\nquestion Q\n  known b = 2[m]\n  find a"),
+            "  find a\nend",
+        ),
+        (
+            format!("{AB}block B: a = b\nquestion Q\n  bekannt b = 2[m]\n  find a\nend"),
+            "  known b = 2[m]",
+        ),
+        (
+            format!("{AB}block B: a = b\nlayout\n  quantity a 1, 2\nend"),
+            "  quantity a: 1, 2",
+        ),
+    ];
+    for (text, erwartet) in &faelle {
+        let liste = korrekturen(text, &Dateien::new());
+        assert!(
+            liste.iter().any(|(_, neu)| neu.contains(erwartet)),
+            "{text:?}: keine Korrektur ergibt {erwartet:?}: {liste:?}"
+        );
+    }
+    // `end` außerhalb eines Bausteins: die Zeile entfernen.
+    let liste = korrekturen("quantity a [m] \"x\"\nend\n", &Dateien::new());
+    assert!(matches!(
+        liste.first(),
+        Some((Korrektur::ZeileEntfernen { zeile: 2 }, _))
+    ));
+    // `\\` im Pfad.
+    let liste = korrekturen("use \"bibliothek\\stufe.wn\"\n", &bibliothek());
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Schreibweise, "bibliothek/stufe.wn")]
+    );
+}
+
+/// Hinweise am Abschnitt `layout`: ein doppelter Eintrag kann weg, ein Eintrag für ein
+/// Element, das es nicht gibt, bekommt ähnliche Namen (ohne Eintrag) und das Entfernen.
+#[test]
+fn korrekturen_zu_hinweisen_im_bild() {
+    use wirknetz_kern::bild::Hinweisursache;
+    let text = "quantity alpha [m] \"x\"\nquantity b [m] \"y\"\nblock B: alpha = b\nlayout\n  quantity alpha: 1, 2\n  quantity alpha: 3, 4\n  quantity bb: 5, 6\nend\n";
+    let gelesen = lies_modell_alles_mit(text, &Dateien::new());
+    let verzeichnis = Verzeichnis::neu("modell.wn", text, &Dateien::new());
+    let zu = |pruefe: fn(&Hinweisursache) -> bool| {
+        let h = gelesen
+            .hinweise
+            .iter()
+            .find(|h| pruefe(&h.ursache))
+            .unwrap();
+        verzeichnis.korrekturen_zu_hinweis(h, &Dateien::new())
+    };
+    let doppelt = zu(|u| matches!(u, Hinweisursache::BildDoppelt { .. }));
+    assert_eq!(doppelt, [Korrektur::ZeileEntfernen { zeile: 6 }]);
+    let ohne = zu(|u| matches!(u, Hinweisursache::BildOhneElement { .. }));
+    assert!(matches!(
+        ohne.as_slice(),
+        [
+            Korrektur::Ersetze { art: AEHNLICH, text, .. },
+            Korrektur::ZeileEntfernen { zeile: 7 }
+        ] if text == "b"
+    ));
 }
