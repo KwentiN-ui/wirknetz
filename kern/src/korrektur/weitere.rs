@@ -392,7 +392,11 @@ impl Verzeichnis {
     pub(super) fn grenzen_tauschen(&self, s: Stelle) -> Option<Korrektur> {
         let (stueck, _) = self.stueck(s)?;
         let (unten, oben) = stueck.split_once("..")?;
-        if unten.trim().is_empty() || oben.trim().is_empty() || oben.contains("..") {
+        if unten.trim().is_empty()
+            || oben.trim().is_empty()
+            || oben.contains("..")
+            || unten.trim() == oben.trim()
+        {
             return None;
         }
         Some(Korrektur::Ersetze {

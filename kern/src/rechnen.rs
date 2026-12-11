@@ -565,8 +565,8 @@ impl fmt::Display for RechenFehler {
             Self::Singulaer { bloecke } => {
                 schreibe!(
                     f,
-                    "Jacobi-Matrix singulär in: {} (am Startpunkt hängen diese Gleichungen nicht unabhängig von den gesuchten Größen ab); einen anderen Startpunkt wählen oder prüfen, ob zwei Gleichungen dasselbe sagen",
-                    "Jacobian matrix singular in: {} (at the starting point these equations do not depend independently on the sought quantities); choose another starting point or check whether two equations say the same",
+                    "Jacobi-Matrix singulär in: {}",
+                    "Jacobian matrix singular in: {}",
                     namen(bloecke)
                 )
             }
@@ -577,8 +577,8 @@ impl fmt::Display for RechenFehler {
             } => {
                 schreibe!(
                     f,
-                    "keine Lösung gefunden (Rest {rest:.1e}) in: {}; einen Startpunkt näher an der Lösung wählen oder die Bereiche der Größen enger fassen",
-                    "no solution found (residual {rest:.1e}) in: {}; choose a starting point closer to the solution or narrow the ranges of the quantities",
+                    "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
+                    "no solution found (residual {rest:.1e}) in: {}",
                     namen(bloecke)
                 )?;
                 schreibe_am_rand(f, am_rand)

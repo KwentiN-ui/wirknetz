@@ -1204,8 +1204,8 @@ impl fmt::Display for ModellFehler {
             Self::BereichVerkehrt { untere, obere } => {
                 schreibe!(
                     f,
-                    "Bereich {untere}..{obere}: untere Grenze liegt über der oberen; die kleinere zuerst, etwa {obere}..{untere}",
-                    "range {untere}..{obere}: lower limit is above the upper one; the smaller first, e.g. {obere}..{untere}"
+                    "Bereich {untere}..{obere}: untere Grenze liegt über der oberen; die untere Grenze steht zuerst und ist die kleinere",
+                    "range {untere}..{obere}: lower limit is above the upper one; the lower limit comes first and is the smaller one"
                 )
             }
             Self::NichtEndlich => schreibe!(f, "Zahl ist nicht endlich", "number is not finite"),

@@ -556,8 +556,8 @@ impl fmt::Display for LeseUrsache {
             Self::FallOhneGleichung { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist keine Gleichung a = b, etwa if v < 1[m/s]: c = 2*v",
-                    "\"{text}\" is not an equation a = b, e.g. if v < 1[m/s]: c = 2*v"
+                    "\"{text}\" ist keine Gleichung a = b",
+                    "\"{text}\" is not an equation a = b"
                 )
             }
             Self::FallzeileOhneBlock { wort } => schreibe!(
@@ -577,11 +577,7 @@ impl fmt::Display for LeseUrsache {
                 "\"{text}\" is not below a curve (`curve Name: quantity over quantity`)"
             ),
             Self::NameFehlt => {
-                schreibe!(
-                    f,
-                    "Name der Größe fehlt, etwa quantity F [N] \"Kraft\"",
-                    "name of the quantity is missing, e.g. quantity F [N] \"force\""
-                )
+                schreibe!(f, "Name der Größe fehlt", "name of the quantity is missing")
             }
             Self::LaufOhneBereich { name } => schreibe!(
                 f,
@@ -607,8 +603,8 @@ impl fmt::Display for LeseUrsache {
             }
             Self::BeschreibungOffen => schreibe!(
                 f,
-                "Beschreibung endet nicht mit \"; etwa \"Kraft am Rad\"",
-                "description does not end with \"; e.g. \"force at the wheel\""
+                "Beschreibung endet nicht mit `\"`, etwa \"Kraft am Rad\"",
+                "description does not end with `\"`, e.g. \"force at the wheel\""
             ),
             Self::ZweiteArt { wort } => schreibe!(
                 f,
@@ -633,8 +629,8 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::DoppelpunktFehlt => schreibe!(
                 f,
-                "Doppelpunkt nach dem Namen fehlt, etwa block B: a = 2*b oder point P: a = 2[m]",
-                "colon after the name is missing, e.g. block B: a = 2*b or point P: a = 2[m]"
+                "Doppelpunkt nach dem Namen fehlt; Name und Inhalt trennt ein Doppelpunkt, etwa Name: …",
+                "colon after the name is missing; a colon separates name and content, e.g. Name: …"
             ),
             Self::UnbekannterInhalt { text } => schreibe!(
                 f,
@@ -655,14 +651,16 @@ impl fmt::Display for LeseUrsache {
             }
             Self::UnbekannteGroesse { name } => schreibe!(
                 f,
-                "Größe \"{name}\" ist nicht angelegt; anlegen mit quantity {name} [Einheit] \"Beschreibung\"",
-                "quantity \"{name}\" is not defined; define it with quantity {name} [unit] \"description\""
+                "Größe \"{name}\" ist nicht angelegt; {}",
+                "quantity \"{name}\" is not defined; {}",
+                crate::ausdruck::anlegen_hinweis(name)
             ),
             Self::UnbekannteGroesseImPunkt { name } => {
                 schreibe!(
                     f,
-                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist; anlegen mit quantity {name} [Einheit] \"Beschreibung\" oder den Namen korrigieren",
-                    "point names quantity \"{name}\", which is not defined; define it with quantity {name} [unit] \"description\" or fix the name"
+                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist; {}",
+                    "point names quantity \"{name}\", which is not defined; {}",
+                    crate::ausdruck::anlegen_hinweis(name)
                 )
             }
             Self::PunktwertUnlesbar { text } => {

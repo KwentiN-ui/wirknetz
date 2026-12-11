@@ -1132,6 +1132,23 @@ impl FormelFehler {
     }
 }
 
+/// Was gegen eine nicht angelegte Größe hilft: anlegen, oder für einen Pfad `s1.n` den
+/// Namen im Baustein des Teils prüfen.
+pub(crate) fn anlegen_hinweis(name: &str) -> String {
+    if name.contains('.') {
+        t!(
+            "den Namen prüfen; die Größen eines Teils stehen in seinem Baustein",
+            "check the name; the quantities of a part are in its component"
+        )
+        .to_owned()
+    } else {
+        formatiere!(
+            "anlegen mit quantity {name} [Einheit] \"Beschreibung\"",
+            "define it with quantity {name} [unit] \"description\""
+        )
+    }
+}
+
 impl fmt::Display for FormelFehler {
     #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -1140,15 +1157,15 @@ impl fmt::Display for FormelFehler {
             Self::UnerwartetesZeichen { .. } => {
                 schreibe!(
                     f,
-                    "unerwartetes Zeichen; Formeln schreiben + - * / ^, runde Klammern und Vergleiche wie <=, etwa a = 2*b^2",
-                    "unexpected character; formulas use + - * / ^, round brackets and comparisons such as <=, e.g. a = 2*b^2"
+                    "unerwartetes Zeichen; eine Seite einer Formel besteht aus Zahlen, Namen, + - * / ^, runden Klammern, Kommas zwischen Argumenten und Einheiten in [ ], etwa 2*b^2 + max(c, 1[m])",
+                    "unexpected character; one side of a formula consists of numbers, names, + - * / ^, round brackets, commas between arguments and units in [ ], e.g. 2*b^2 + max(c, 1[m])"
                 )
             }
             Self::KlammerFehlt { .. } => {
                 schreibe!(
                     f,
-                    "schließende Klammer fehlt; zu jeder ( gehört eine ), etwa a = (b + c)*d",
-                    "closing bracket is missing; every ( needs a ), e.g. a = (b + c)*d"
+                    "schließende Klammer fehlt; zu jeder ( gehört eine ) und zu jeder [ eine ], etwa a = (b + c)*2[mm]",
+                    "closing bracket is missing; every ( needs a ) and every [ a ], e.g. a = (b + c)*2[mm]"
                 )
             }
             Self::WertErwartet { .. } => schreibe!(
@@ -1193,8 +1210,9 @@ impl fmt::Display for FormelFehler {
             Self::UnbekannteGroesse { name, .. } => {
                 schreibe!(
                     f,
-                    "Größe \"{name}\" ist nicht angelegt; anlegen mit quantity {name} [Einheit] \"Beschreibung\"",
-                    "quantity \"{name}\" is not defined; define it with quantity {name} [unit] \"description\""
+                    "Größe \"{name}\" ist nicht angelegt; {}",
+                    "quantity \"{name}\" is not defined; {}",
+                    anlegen_hinweis(name)
                 )
             }
             Self::GroesseImWert { name, .. } => {
