@@ -182,7 +182,7 @@ pub use wahl::{
 };
 pub use werkzeug::{
     Innengleichung, Innengroesse, Kopfeinheit, Rahmenfehler, Senke, Werkzeug, WerkzeugFehler,
-    Werkzeugart, Werkzeugblock, Werkzeugeintrag, Werkzeugkopf, Zeilenort,
+    Werkzeugart, Werkzeugblock, Werkzeugeintrag, Werkzeugfreiheit, Werkzeugkopf, Zeilenort,
 };
 pub use wertangabe::Wertfehler;
 pub use zusatz::{
