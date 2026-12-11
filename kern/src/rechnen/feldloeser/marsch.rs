@@ -166,7 +166,7 @@ impl Marsch<'_> {
                     }
                     let mut zeile = vec![0.0; m];
                     *zeile.get_mut(plan.spalte_k(0, q, s) - ny)? += 1.0;
-                    for &(spalte, f) in punkt.spalten.get(2 + s)? {
+                    for &(spalte, f) in plan.spalten(&punkt, 2 + s).iter() {
                         if let Some(z) = spalte.checked_sub(ny).and_then(|j| zeile.get_mut(j)) {
                             *z -= f;
                         }
@@ -182,7 +182,7 @@ impl Marsch<'_> {
                     for (platz, d) in formel.ableitungen(&self.werte, &mut self.stapel)? {
                         match platz {
                             Platz::Punkt(o) => {
-                                for &(spalte, f) in punkt.spalten.get(o)? {
+                                for &(spalte, f) in plan.spalten(&punkt, o).iter() {
                                     if let Some(z) =
                                         spalte.checked_sub(ny).and_then(|j| zeile.get_mut(j))
                                     {

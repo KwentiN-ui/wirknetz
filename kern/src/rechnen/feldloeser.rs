@@ -75,7 +75,7 @@ const REST_RAUSCHEN: f64 = 1e-9;
 /// Proben je Intervall für die Suche nach Extremen und ersten Stellen.
 const PROBEN: usize = 8;
 /// Halbierungen bei der Suche nach einer Nullstelle.
-const BISEKTIONEN: usize = 60;
+const BISEKTIONEN: usize = 48;
 /// Ziel der geschätzten relativen Genauigkeit jedes Verlaufs.
 const GENAUIGKEIT: f64 = 1e-8;
 /// Höchstzahl der Intervalle eines Netzes; darüber meldet der Löser die erreichte
@@ -639,8 +639,10 @@ pub(crate) struct Feldrechnung {
 struct Punkt {
     /// Werte der Plätze (x, Zustände, höchste Ableitungen, algebraische).
     werte: Vec<f64>,
-    /// Je Platz: (lokale Gitterspalte, Faktor).
-    spalten: Vec<Vec<(usize, f64)>>,
+    /// Intervall, Breite und Basis am Punkt (für die Gitterspalten der Plätze).
+    intervall: usize,
+    h: f64,
+    basis: Basis,
     /// Je Platz: Ableitung nach der Intervallbreite `h`.
     dh: Vec<f64>,
     /// Je Platz: Ableitung nach `t`.
@@ -650,6 +652,26 @@ struct Punkt {
     abschnitt: usize,
     dtau: f64,
     dx_dp: (f64, f64),
+}
+
+/// Gitterspalten eines Platzes am Punkt: höchstens ein Knoten und die Stufen.
+#[derive(Debug, Clone, Copy)]
+struct Spalten {
+    liste: [(usize, f64); STUFEN + 1],
+    n: usize,
+}
+
+impl Spalten {
+    fn schiebe(&mut self, spalte: usize, faktor: f64) {
+        if let Some(e) = self.liste.get_mut(self.n) {
+            *e = (spalte, faktor);
+            self.n += 1;
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &(usize, f64)> {
+        self.liste.iter().take(self.n)
+    }
 }
 
 /// Gradient über die Spalten des Systems.
@@ -1520,7 +1542,6 @@ impl Laufplan {
         let b = geo.netz.verfahren.basis(t);
         let breite = self.breite();
         let mut werte = vec![0.0; breite];
-        let mut spalten = vec![Vec::new(); breite];
         let mut dh = vec![0.0; breite];
         let mut ddt = vec![0.0; breite];
         let anteil = iv.tau + t * iv.dtau;
@@ -1531,15 +1552,10 @@ impl Laufplan {
             let y = wert(self.spalte_y(i, s))?;
             let mut summe = 0.0;
             let mut steigung = 0.0;
-            let platz_spalten = spalten.get_mut(1 + s)?;
-            platz_spalten.push((self.spalte_y(i, s), 1.0));
             for q in 0..STUFEN {
-                let spalte = self.spalte_k(i, q, s);
-                let k = wert(spalte)?;
-                let int = *b.int.get(q)?;
-                summe += int * k;
+                let k = wert(self.spalte_k(i, q, s))?;
+                summe += b.int.get(q)? * k;
                 steigung += b.l.get(q)? * k;
-                platz_spalten.push((spalte, h * int));
             }
             *werte.get_mut(1 + s)? = y + h * summe;
             *dh.get_mut(1 + s)? = summe;
@@ -1550,11 +1566,9 @@ impl Laufplan {
             let mut summe = 0.0;
             let mut steigung = 0.0;
             for q in 0..STUFEN {
-                let spalte = self.spalte_k(i, q, oben);
-                let k = wert(spalte)?;
+                let k = wert(self.spalte_k(i, q, oben))?;
                 summe += b.l.get(q)? * k;
                 steigung += b.dl.get(q)? * k;
-                spalten.get_mut(platz)?.push((spalte, *b.l.get(q)?));
             }
             *werte.get_mut(platz)? = summe;
             *ddt.get_mut(platz)? = steigung;
@@ -1564,24 +1578,51 @@ impl Laufplan {
             let mut summe = 0.0;
             let mut steigung = 0.0;
             for q in 0..STUFEN {
-                let spalte = self.spalte_z(i, q, a);
-                let z = wert(spalte)?;
+                let z = wert(self.spalte_z(i, q, a))?;
                 summe += b.l.get(q)? * z;
                 steigung += b.dl.get(q)? * z;
-                spalten.get_mut(platz)?.push((spalte, *b.l.get(q)?));
             }
             *werte.get_mut(platz)? = summe;
             *ddt.get_mut(platz)? = steigung;
         }
         Some(Punkt {
             werte,
-            spalten,
+            intervall: i,
+            h,
+            basis: b,
             dh,
             ddt,
             abschnitt,
             dtau: iv.dtau,
             dx_dp: (1.0 - anteil, anteil),
         })
+    }
+
+    /// Gitterspalten eines Platzes am Punkt mit ihren Faktoren (lokal im Gitter des Plans).
+    fn spalten(&self, punkt: &Punkt, o: usize) -> Spalten {
+        let mut aus = Spalten {
+            liste: [(0, 0.0); STUFEN + 1],
+            n: 0,
+        };
+        let i = punkt.intervall;
+        let b = &punkt.basis;
+        let ny = self.ny();
+        if (1..=ny).contains(&o) {
+            let s = o - 1;
+            aus.schiebe(self.spalte_y(i, s), 1.0);
+            for (q, int) in b.int.iter().enumerate() {
+                aus.schiebe(self.spalte_k(i, q, s), punkt.h * int);
+            }
+        } else if let Some(&oben) = o.checked_sub(1 + ny).and_then(|f| self.oben.get(f)) {
+            for (q, l) in b.l.iter().enumerate() {
+                aus.schiebe(self.spalte_k(i, q, oben), *l);
+            }
+        } else if let Some(a) = o.checked_sub(1 + ny + self.nf()).filter(|&a| a < self.alg) {
+            for (q, l) in b.l.iter().enumerate() {
+                aus.schiebe(self.spalte_z(i, q, a), *l);
+            }
+        }
+        aus
     }
 
     /// Maßstab jedes Platzes am Stand (für die Beträge der Zeilen).
@@ -1759,8 +1800,12 @@ impl Formel {
     /// Ableitung nach `t` am Punkt.
     fn nach_t(&self, werte: &[f64], punkt: &Punkt, stapel: &mut Vec<f64>) -> Option<f64> {
         let mut summe = 0.0;
-        for (p, d) in self.ableitungen(werte, stapel)? {
-            if let Platz::Punkt(o) = p {
+        for (p, prog) in &self.ableitungen {
+            if let Platz::Punkt(o) = *p {
+                let d = prog.wert(werte, stapel)?;
+                if !d.is_finite() {
+                    return None;
+                }
                 summe += d * punkt.ddt.get(o)?;
             }
         }
@@ -1991,7 +2036,7 @@ impl Rechner<'_> {
             match platz {
                 Platz::Punkt(o) => {
                     if let Some(v) = versatz {
-                        for &(s, c) in punkt.spalten.get(o)? {
+                        for &(s, c) in self.plan(nr)?.spalten(punkt, o).iter() {
                             ziel.push((v + s, faktor * wert * c));
                         }
                     }
@@ -2194,16 +2239,44 @@ impl Rechner<'_> {
         let wert_bei = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
             let punkt = plan.punkt(geo, gitter, i, t)?;
             setze_punkt(werte, plan.basis, &punkt.werte)?;
-            let e = formel.wert(werte, stapel)?;
-            let d = formel.nach_t(werte, &punkt, stapel)?;
-            Some((vorzeichen * e, vorzeichen * d))
+            Some(vorzeichen * formel.wert(werte, stapel)?)
         };
-        for i in 0..geo.intervalle() {
-            let mut kandidaten = vec![0.0, 1.0];
+        let steigung_bei = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
+            let punkt = plan.punkt(geo, gitter, i, t)?;
+            setze_punkt(werte, plan.basis, &punkt.werte)?;
+            Some(vorzeichen * formel.nach_t(werte, &punkt, stapel)?)
+        };
+        // Erst nur Werte an den Proben: Ein Intervall kommt in Frage, wenn sein größter
+        // Probenwert plus die größte Änderung zwischen zwei Proben das beste erreicht.
+        let n = geo.intervalle();
+        let mut grob = Vec::with_capacity(n);
+        let mut oben = f64::NEG_INFINITY;
+        for i in 0..n {
+            let mut groesster = f64::NEG_INFINITY;
+            let mut schwankung = 0.0_f64;
+            let mut vorher: Option<f64> = None;
+            for p in 0..=PROBEN {
+                let e = wert_bei(i, anzahl(p) / anzahl(PROBEN), werte, stapel)?;
+                groesster = groesster.max(e);
+                if let Some(v) = vorher {
+                    schwankung = schwankung.max((e - v).abs());
+                }
+                vorher = Some(e);
+            }
+            oben = oben.max(groesster);
+            grob.push(groesster + schwankung);
+        }
+        let mut kandidaten = Vec::with_capacity(4);
+        for (i, &grenze) in grob.iter().enumerate() {
+            if grenze < oben {
+                continue;
+            }
+            kandidaten.clear();
+            kandidaten.extend([0.0, 1.0]);
             let mut vorher: Option<(f64, f64)> = None;
             for p in 0..=PROBEN {
                 let t = anzahl(p) / anzahl(PROBEN);
-                let (_, d) = wert_bei(i, t, werte, stapel)?;
+                let d = steigung_bei(i, t, werte, stapel)?;
                 if let Some((t0, d0)) = vorher
                     && d0 > 0.0
                     && d <= 0.0
@@ -2212,7 +2285,7 @@ impl Rechner<'_> {
                     let (mut a, mut b) = (t0, t);
                     for _ in 0..BISEKTIONEN {
                         let mitte = 0.5 * (a + b);
-                        let (_, dm) = wert_bei(i, mitte, werte, stapel)?;
+                        let dm = steigung_bei(i, mitte, werte, stapel)?;
                         if dm > 0.0 {
                             a = mitte;
                         } else {
@@ -2223,8 +2296,8 @@ impl Rechner<'_> {
                 }
                 vorher = Some((t, d));
             }
-            for t in kandidaten {
-                let (e, _) = wert_bei(i, t, werte, stapel)?;
+            for &t in &kandidaten {
+                let e = wert_bei(i, t, werte, stapel)?;
                 if bestes.is_none_or(|(_, _, b)| e > b) {
                     bestes = Some((i, t, e));
                 }
@@ -2852,10 +2925,6 @@ impl Feldrechnung {
 impl Ort<'_, '_> {
     /// Löst einen Teil mit Bedingungen an Verläufe (oder, ohne `teil_nr`, nur die Gitter
     /// der Pläne `nur`). `geloest` sind die Größen, die schon Werte haben.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "Aufbau, Newton mit Dämpfung und Übernahme in einem Gang"
-    )]
     pub(super) fn loese_feldteil(
         &mut self,
         rechnung: &Feldrechnung,
@@ -2863,6 +2932,33 @@ impl Ort<'_, '_> {
         teil: Option<&Teil>,
         nur: &[usize],
         geloest: &HashSet<GroesseId>,
+    ) -> Result<usize, RechenFehler> {
+        // Warm aus der Vorlage (voriger Lösung); scheitert das, kalt wie ohne.
+        if let Some(vorlage) = self.vorlage.clone() {
+            let sicherung = self.werte.clone();
+            if let Ok(s) =
+                self.loese_feldteil_mit(rechnung, teil_nr, teil, nur, geloest, Some(&vorlage))
+            {
+                return Ok(s);
+            }
+            self.werte = sicherung;
+        }
+        self.loese_feldteil_mit(rechnung, teil_nr, teil, nur, geloest, None)
+    }
+
+    /// Wie [`Self::loese_feldteil`], mit oder ohne Vorlage.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Aufbau, Newton mit Dämpfung und Übernahme in einem Gang"
+    )]
+    fn loese_feldteil_mit(
+        &mut self,
+        rechnung: &Feldrechnung,
+        teil_nr: Option<usize>,
+        teil: Option<&Teil>,
+        nur: &[usize],
+        geloest: &HashSet<GroesseId>,
+        vorlage: Option<&HashMap<LaufId, Gitterloesung>>,
     ) -> Result<usize, RechenFehler> {
         let feldteil = match teil_nr {
             Some(nr) => Some(rechnung.teile.get(&nr).ok_or(RechenFehler::Intern)?),
@@ -2878,6 +2974,7 @@ impl Ort<'_, '_> {
         plaene.dedup();
         let mut aktiv = Vec::new();
         let mut gitter = 0;
+        let mut warm: Vec<(usize, Vec<f64>)> = Vec::new();
         let mut lagen: HashMap<usize, Lage> = HashMap::new();
         let mut freiheiten: HashSet<GroesseId> = HashSet::new();
         let mut schwanz: Vec<Schwanzspalte> = Vec::new();
@@ -2914,8 +3011,25 @@ impl Ort<'_, '_> {
                 }
             }
             let werte = &self.werte;
-            let kein: Vec<Option<f64>> = vec![None; plan.kennstellen.len()];
-            let (lage, _) = rechnung.lage(nr, &|g| ort_wert(werte, g), &kein)?;
+            let alt = vorlage.and_then(|v| v.get(&plan.lauf));
+            let kenn: Vec<Option<f64>> = match alt {
+                Some(v) => v.lage.kennanteile(),
+                None => vec![None; plan.kennstellen.len()],
+            };
+            let (mut lage, _) = rechnung.lage(nr, &|g| ort_wert(werte, g), &kenn)?;
+            if let Some(v) = alt {
+                // Gleiche Ordnung der Bruchstellen: Netz und Werte der Vorlage.
+                if lage.platz != v.lage.platz
+                    || lage.kenn != v.lage.kenn
+                    || lage.traeger.len() != v.lage.traeger.len()
+                    || v.geometrie.netz.verfahren != Verfahren::Gauss
+                    || v.werte.len() != plan.gitterspalten(v.geometrie.intervalle())
+                {
+                    return Err(RechenFehler::Intern);
+                }
+                lage.netz = Arc::clone(&v.geometrie.netz);
+                warm.push((gitter, v.werte.clone()));
+            }
             let intervalle = lage.netz.intervalle();
             aktiv.push((nr, gitter));
             gitter += plan.gitterspalten(intervalle);
@@ -3046,7 +3160,22 @@ impl Ort<'_, '_> {
         // Schwanz fest). Ein konstanter Start macht Kennzahlen wie `max(abs(w))` sonst
         // gleichgültig gegen alles außer dem ersten Knoten.
         let mut projektion = false;
-        if !aufbau.aktiv.is_empty() && feldteil.is_some() {
+        let ist_warm = vorlage.is_some();
+        if ist_warm {
+            if warm.len() != aufbau.aktiv.len() {
+                self.gitter = fest;
+                return Err(RechenFehler::Intern);
+            }
+            for (versatz, werte) in &warm {
+                let ziel = stand.gitter.get_mut(*versatz..*versatz + werte.len());
+                let Some(ziel) = ziel else {
+                    self.gitter = fest;
+                    return Err(RechenFehler::Intern);
+                };
+                ziel.copy_from_slice(werte);
+            }
+        }
+        if !ist_warm && !aufbau.aktiv.is_empty() && feldteil.is_some() {
             let mut ziele = Vec::new();
             for &(nr, versatz) in &aufbau.aktiv {
                 let plan = rechnung.plaene.get(nr).ok_or(RechenFehler::Intern)?;

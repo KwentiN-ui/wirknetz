@@ -153,7 +153,7 @@ pub use rechengang::{
     Schritt, Term, Weg,
 };
 pub use rechnen::{
-    Abweichung, Belegung, Feldkurve, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start,
+    Abweichung, Belegung, Feldkurve, HOECHSTE_ANLAEUFE, Loesung, Ort, RechenFehler, Start, Vorlage,
     Widerspruch, loesungen_im_thread,
 };
 pub use struktur::{
