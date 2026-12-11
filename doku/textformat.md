@@ -165,10 +165,13 @@ werden Gitterpunkte, ebenso Fallwechsel (`if x < a`) und Stützstellen einer Ken
 wie `L` und gesuchte Stellen dürfen sich dabei bewegen. Die Antwort zeigt jeden gesuchten
 Verlauf als Kurve; ein Nachweis über einen Verlauf nennt die ungünstigste Stelle. Ein
 Fallvergleich über `x` muss `x` allein auf einer Seite haben (`x < a`, nicht `2*x < a`).
-Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über einen Verlauf,
-laufende Integrale, Kennzahlen in Kennzahlen, Ableitungen über der Ordnung der
-Gleichungen, `argmax`/`first` als Bedingung im selben Teil, in dem der Verlauf
-gelöst wird. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
+Eine Kennzahl darf auch in einem Block für alle Stellen stehen (`der(w) = phi*max(V)/V0`)
+und in einer anderen Kennzahl (`max(w - w(0[m]))`); ein laufendes Integral
+`integral(q, 0[m], x)` ist ein Verlauf. Der Kern macht daraus innere Größen mit eigener
+Bedingung (`max(V) = max(V)`, bzw. ein Verlauf `I` mit `der(I) = q` und `I(0[m]) = 0`), die
+im Bild nicht erscheinen. Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über
+einen Verlauf, Ableitungen über der Ordnung der Gleichungen, `argmax`/`first` als Bedingung
+im selben Teil, in dem der Verlauf gelöst wird. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
 „kommt später“).
 
 ## Tabellen, Kennlinien und Fälle

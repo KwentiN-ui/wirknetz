@@ -112,6 +112,7 @@ impl<E: Ebene> Modell<E> {
                     .get(id.nummer())
                     .is_some_and(Option::is_some)
                     || self.werkzeug_je_groesse.contains_key(&id)
+                    || self.groessen.get(id).is_some_and(Groesse::ist_innen)
                 {
                     return None;
                 }
@@ -123,6 +124,7 @@ impl<E: Ebene> Modell<E> {
                     .get(id.nummer())
                     .is_some_and(Option::is_some)
                     || self.werkzeug_je_block.contains_key(&id)
+                    || self.abgesenkt.contains(&id)
                 {
                     return None;
                 }

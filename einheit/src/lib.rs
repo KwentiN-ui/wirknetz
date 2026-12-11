@@ -206,7 +206,8 @@ impl Dimension {
 
     /// Die Dimension in SI-Basiseinheiten geschrieben, etwa `kg*m/s^2`; dimensionslos `1`.
     /// Mit [`Dimension::name`] steht davor ein abgeleiteter Name, wenn es einen gibt.
-    fn basisform(&self) -> String {
+    #[must_use]
+    pub fn basisform(&self) -> String {
         let potenz = |zeichen: &str, e: Bruch| {
             if e == Bruch::ganz(1) {
                 zeichen.to_owned()

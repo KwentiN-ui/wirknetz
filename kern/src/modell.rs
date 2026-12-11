@@ -24,6 +24,7 @@ use crate::id::{
 use crate::kennlinie::Kennlinie;
 use crate::textstelle::{Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
 
+mod absenken;
 mod anschluss;
 mod bauhinweise;
 mod beschreibung;
@@ -2201,10 +2202,16 @@ impl ModellBauer {
         inhalt: Inhalt,
     ) -> Result<BlockId, ModellFehler> {
         let name = pruefe_blockname(&name.into())?;
-        let mut inhalt = inhalt;
+        self.block_geprueft(name, inhalt)
+    }
+
+    /// Wie [`Self::block`] mit schon geprüftem Namen: Zahlen aus Verläufen in Feldblöcken
+    /// und laufende Integrale werden innere Größen (siehe `absenken`).
+    fn block_geprueft(&mut self, name: String, inhalt: Inhalt) -> Result<BlockId, ModellFehler> {
         pruefe_inhalt(&name, &inhalt, &|g| {
             self.modell.groessen.get(g).map(Groesse::name)
         })?;
+        let mut inhalt = self.senke(inhalt)?;
         if !self.modell.laeufe.is_empty() {
             let laeufe = &self.modell.laeufe;
             let groessen = &self.modell.groessen;
@@ -2856,6 +2863,8 @@ pub struct Modell<E: Ebene = Modellebene> {
     werkzeug_je_groesse: HashMap<GroesseId<E>, usize>,
     /// Zu jedem Block eines Werkzeugs dessen Platz in `werkzeuge`.
     werkzeug_je_block: HashMap<BlockId<E>, usize>,
+    /// Innere Blöcke abgesenkter Kennzahlen und laufender Integrale (`absenken`).
+    abgesenkt: std::collections::HashSet<BlockId<E>>,
 }
 
 impl Modell {
@@ -2947,7 +2956,7 @@ impl Modell {
     /// Oberfläche zeigt ihn im Werkzeug, nicht als eigenen Knoten der Ebene.
     #[must_use]
     pub fn ist_innenblock(&self, block: BlockId) -> bool {
-        self.werkzeug_je_block.contains_key(&block)
+        self.werkzeug_je_block.contains_key(&block) || self.abgesenkt.contains(&block)
     }
 
     /// Die gespeicherte Frage mit diesem Namen.
