@@ -173,8 +173,15 @@ im Bild nicht erscheinen. Noch nicht gelöst werden (der Kern sagt es in Worten)
 einen Verlauf und Ableitungen über der Ordnung der Gleichungen. `argmax`, `argmin` und
 `first` dürfen auch Bedingung sein (`t_95 = first(omega >= 0.95*omega_0)` mit bekanntem
 `t_95` und gesuchtem `J`); eine Stelle von `jump` oder `w(a)` mit gesuchtem `a` im selben
-Teil geht noch nicht. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
-„kommt später“).
+Teil geht noch nicht.
+
+Einflüsse, Exponenten, Waage und Grenzabstände gibt es auch bei Fragen mit Verläufen. Der Kern
+leitet dazu das ganze diskrete System ab (das Gitter wandert mit Grenzen wie `L` und Stellen
+wie `a`), die Zahlen passen also genau zu den angezeigten Werten. `max` und `min` wirken über
+den Wert an ihrer Stelle, `argmax`, `argmin` und `first` über das Wandern der Stelle. Hat ein
+`max` einen zweiten, fast gleich hohen Buckel, kennzeichnet die Antwort das: Der Einfluss gilt
+dann nur in Richtung des heutigen Buckels. Ist das System an der Lösung singulär, fehlt der
+Einfluss, und die Antwort sagt warum.
 
 ## Tabellen, Kennlinien und Fälle
 

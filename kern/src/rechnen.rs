@@ -44,7 +44,7 @@ use crate::zusatz::{Blockkennung, Blockname};
 mod feldloeser;
 mod treppe;
 
-pub use feldloeser::{Feldkurve, Kennort};
+pub use feldloeser::{Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem};
 use treppe::Treppe;
 
 /// Höchstzahl der Newton-Schritte je Teil.
@@ -1825,10 +1825,15 @@ impl<'f, 'm> Ort<'f, 'm> {
             }
         }
         self.pruefe_werkzeuge()?;
-        let empfindlichkeit = if rechnung.is_some() {
-            Empfindlichkeit::offen(frage)
-        } else {
-            self.exponenten(&zeilen)?
+        let empfindlichkeit = match &rechnung {
+            Some(r) => {
+                let jacobi = self.u_jacobi(&zeilen)?;
+                match self.feld_einfluss(r, &jacobi) {
+                    Ok(e) => Empfindlichkeit::aus_feld(frage, &self.index, e),
+                    Err(grund) => Empfindlichkeit::offen(frage, grund),
+                }
+            }
+            None => self.exponenten(&zeilen)?,
         };
         self.feld = rechnung;
         // Der Fall der letzten Zeilenrechnung ist der Fall an der Lösung.
@@ -2434,7 +2439,9 @@ impl<'f, 'm> Ort<'f, 'm> {
             adjungierte,
             zeilenbloecke,
             zeilen_von_bekannt,
-            offen: false,
+            waage: None,
+            offen: None,
+            feld: None,
         })
     }
 }
@@ -2567,6 +2574,9 @@ enum Teilart<'a> {
     },
 }
 
+/// Je bekannter Größe (dichter Index): Beiträge der Blöcke zu einer Wirkung.
+type Waage = HashMap<usize, Vec<(Blockkennung, f64)>>;
+
 /// Exponenten und die Daten ihrer Zerlegung nach Blöcken.
 #[derive(Debug, Clone)]
 struct Empfindlichkeit {
@@ -2582,21 +2592,77 @@ struct Empfindlichkeit {
     zeilenbloecke: Vec<Blockkennung>,
     /// Je bekannter Größe (dichter Index): Zeilennummern und Ableitung des Rests nach `u`.
     zeilen_von_bekannt: HashMap<usize, Vec<(usize, f64)>>,
-    /// `true`, wenn die Exponenten fehlen (Frage mit Verläufen, kommt mit M29).
-    offen: bool,
+    /// Bei Fragen mit Verläufen: je Ziel, je bekannter Größe (dichter Index) die Beiträge
+    /// der Blöcke aus der Vorwärtsrechnung. Dann gelten `adjungierte` und
+    /// `zeilen_von_bekannt` nicht.
+    waage: Option<HashMap<GroesseId, Waage>>,
+    /// Warum die Exponenten fehlen (nur bei Fragen mit Verläufen möglich).
+    offen: Option<Einflussgrund>,
+    /// Die Vorwärtsrechnung über Verläufe (für Nachweise über Verläufe).
+    feld: Option<std::sync::Arc<feldloeser::Feldeinfluss>>,
 }
 
 impl Empfindlichkeit {
-    /// Ohne Exponenten: Bei Verläufen kommt der Einfluss mit M29. Jedes Ziel hat eine
-    /// leere Liste, [`Loesung::einfluss_offen`] sagt es.
-    fn offen(frage: &GepruefteFrage<'_>) -> Self {
+    /// Ohne Exponenten: Jedes Ziel hat eine leere Liste, [`Loesung::einfluss_offen`] sagt
+    /// warum.
+    fn offen(frage: &GepruefteFrage<'_>, grund: Einflussgrund) -> Self {
         Self {
             bekannt: frage.bekannt().iter().copied().collect(),
             exponenten: frage.ziele().iter().map(|&z| (z, Vec::new())).collect(),
             adjungierte: frage.ziele().iter().map(|&z| (z, HashMap::new())).collect(),
             zeilenbloecke: Vec::new(),
             zeilen_von_bekannt: HashMap::new(),
-            offen: true,
+            waage: Some(HashMap::new()),
+            offen: Some(grund),
+            feld: None,
+        }
+    }
+
+    /// Aus der Vorwärtsrechnung über Verläufe: Wirkung = Summe der Beiträge aller Blöcke.
+    fn aus_feld(
+        frage: &GepruefteFrage<'_>,
+        index: &HashMap<GroesseId, usize>,
+        e: feldloeser::Feldeinfluss,
+    ) -> Self {
+        let mut exponenten = HashMap::new();
+        let mut waage = HashMap::new();
+        for &ziel in frage.ziele() {
+            let Some(&z) = index.get(&ziel) else {
+                exponenten.insert(ziel, Vec::new());
+                waage.insert(ziel, HashMap::new());
+                continue;
+            };
+            let mut je_bekannt: HashMap<usize, Vec<(Blockkennung, f64)>> = HashMap::new();
+            for (s, &(k, block)) in e.saaten.iter().enumerate() {
+                let hin = e
+                    .erreicht
+                    .get(s)
+                    .and_then(|r| r.get(z))
+                    .copied()
+                    .unwrap_or(false);
+                if !hin {
+                    continue;
+                }
+                let d = e.du.get(s).and_then(|r| r.get(z)).copied().unwrap_or(0.0);
+                je_bekannt.entry(k).or_default().push((block, d));
+            }
+            let mut liste: Vec<(usize, f64)> = je_bekannt
+                .iter()
+                .map(|(&k, beitraege)| (k, beitraege.iter().map(|(_, d)| d).sum()))
+                .collect();
+            liste.sort_unstable_by_key(|(i, _)| *i);
+            exponenten.insert(ziel, liste);
+            waage.insert(ziel, je_bekannt);
+        }
+        Self {
+            bekannt: frage.bekannt().iter().copied().collect(),
+            exponenten,
+            adjungierte: HashMap::new(),
+            zeilenbloecke: Vec::new(),
+            zeilen_von_bekannt: HashMap::new(),
+            waage: Some(waage),
+            offen: None,
+            feld: Some(std::sync::Arc::new(e)),
         }
     }
 }
@@ -2670,11 +2736,27 @@ impl<'f, 'm> Loesung<'f, 'm> {
         )
     }
 
-    /// `true`, wenn die Frage Verläufe hat: Dann fehlen Exponenten und Einflüsse noch
-    /// (kommen mit M29); die Listen der Wirkungen sind leer, nicht null.
+    /// `true`, wenn Exponenten und Einflüsse fehlen (nur bei Fragen mit Verläufen, siehe
+    /// [`Loesung::einfluss_grund`]); die Listen der Wirkungen sind dann leer, nicht null.
     #[must_use]
     pub fn einfluss_offen(&self) -> bool {
-        self.empfindlichkeit.offen
+        self.empfindlichkeit.offen.is_some()
+    }
+
+    /// Extreme (`max`, `min`) über Verläufen, deren zweiter Buckel fast gleich hoch ist
+    /// (bezogen unter [`KNAPPER_BUCKEL`]): Ihr Einfluss gilt nur einseitig.
+    #[must_use]
+    pub fn knappe_extreme(&self) -> &[Knappesextrem] {
+        self.empfindlichkeit
+            .feld
+            .as_ref()
+            .map_or(&[], |f| f.knapp.as_slice())
+    }
+
+    /// Warum Exponenten und Einflüsse fehlen; `None`, wenn sie da sind.
+    #[must_use]
+    pub fn einfluss_grund(&self) -> Option<&Einflussgrund> {
+        self.empfindlichkeit.offen.as_ref()
     }
 
     /// Seiten eines Nachweises über Verläufe: Werte mit Kennzahlen oder, für alle Stellen,
@@ -2707,6 +2789,24 @@ impl<'f, 'm> Loesung<'f, 'm> {
             rechts,
             verhaeltnis,
         ))
+    }
+
+    /// Ableitungen beider Seiten eines Nachweises über Verläufe nach `u` jeder bekannten
+    /// Größe, die auf sie wirkt (wie [`Loesung::seiten_im_verlauf`] die Werte). `None`, wenn
+    /// der Einfluss fehlt oder eine Seite nicht ableitbar ist.
+    pub(crate) fn seiten_einfluss_im_verlauf(
+        &self,
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+        verhaeltnis: bool,
+    ) -> Option<Vec<(GroesseId, f64, f64)>> {
+        let rechnung = self.ort.feld.as_ref()?;
+        let einfluss = self.empfindlichkeit.feld.as_ref()?;
+        self.ort
+            .seiten_einfluss(rechnung, einfluss, links, rechts, verhaeltnis)?
+            .into_iter()
+            .map(|(i, l, r)| Some((*self.ort.groessen.get(i)?, l, r)))
+            .collect()
     }
 
     /// Lokaler Exponent `d ln(gesucht) / d ln(bekannt)` zwischen zwei positiven Größen.
@@ -2802,6 +2902,17 @@ impl<'f, 'm> Loesung<'f, 'm> {
         bekannt: GroesseId,
     ) -> Option<Vec<(Blockkennung, f64)>> {
         let e = &self.empfindlichkeit;
+        if let Some(waage) = &e.waage {
+            let je_bekannt = waage.get(&gesucht)?;
+            return Some(
+                self.ort
+                    .index
+                    .get(&bekannt)
+                    .and_then(|i| je_bekannt.get(i))
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+        }
         let lambda = e.adjungierte.get(&gesucht)?;
         let Some(zeilen) = self
             .ort

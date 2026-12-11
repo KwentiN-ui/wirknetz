@@ -45,7 +45,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+mod einfluss;
 mod marsch;
+
+pub(super) use einfluss::Feldeinfluss;
+pub use einfluss::{Einflussgrund, KNAPPER_BUCKEL, Knappesextrem};
 
 use super::{Mass, Ort, Programm, RechenFehler, Treppe};
 use crate::ausdruck::{Ausdruck, Feldknoten, Kennart, Schwelle};
@@ -597,6 +601,8 @@ impl Kennzahl {
 /// Eine Zeile eines Teils mit Verlauf: `links - rechts` über Größen und Kennzahlen.
 #[derive(Debug, Clone)]
 struct Teilzeile {
+    /// Block, aus dem die Zeile stammt.
+    block: Blockkennung,
     formel: Formel,
     /// Eine Rand- oder Übergangsbedingung: liest nur Stellenwerte und Sprünge.
     bedingung: bool,
@@ -681,6 +687,9 @@ struct Aufbau {
     /// Je aktivem Plan: welche Kennstellen beim Lösen Knoten werden können (ihre Größen sind
     /// bekannt oder Unbekannte dieses Teils).
     nutzbar: HashMap<usize, Vec<bool>>,
+    /// Nur für Ableitungen (Einfluss): feste Pläne, deren Gitter als Eingang zählt, mit
+    /// der ersten Spalte ihres Gitters hinter dem Schwanz.
+    eingang: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -714,6 +723,21 @@ struct Auswertung {
     reste: Vec<f64>,
     groessen: Vec<f64>,
     zeilen: Vec<Gradient>,
+    /// Woher jede Zeile stammt (für die Waage des Einflusses).
+    herkunft: Vec<Herkunft>,
+}
+
+/// Herkunft einer Zeile des diskreten Systems.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Herkunft {
+    /// Kinematik oder Stetigkeit eines Zustands eines Plans.
+    Zustand { plan: usize, zustand: usize },
+    /// Ein Feldblock an einer Stufe (Nummer im Plan).
+    Feldblock { plan: usize, block: usize },
+    /// Eine Zeile des Teils (Nummer im Teil).
+    Teil(usize),
+    /// Eine Zeile des Vorlaufs.
+    Vorlauf,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1453,8 +1477,10 @@ impl Feldrechnung {
         let zeilen = roh
             .iter()
             .zip(bedingungen)
-            .map(|(a, bedingung)| {
+            .zip(teil.bloecke())
+            .map(|((a, bedingung), block)| {
                 Ok(Teilzeile {
+                    block,
                     formel: Self::formel(a, &self.index, n_ort, |p| {
                         (p >= basis && p < basis + anzahl_kennzahlen)
                             .then(|| Platz::Kennzahl(p - basis))
@@ -1927,6 +1953,18 @@ impl Rechner<'_> {
             .map(|(_, v)| *v)
     }
 
+    /// Erste Spalte des Gitters eines Plans unter den Spalten der Ableitungen: aktiv oder
+    /// (nur beim Einfluss) Eingang.
+    fn spalten_versatz(&self, nr: usize) -> Option<usize> {
+        self.versatz(nr).or_else(|| {
+            self.aufbau
+                .eingang
+                .iter()
+                .find(|(p, _)| *p == nr)
+                .map(|(_, v)| *v)
+        })
+    }
+
     /// Gitterwerte und Geometrie eines Plans am Stand.
     fn gitter<'s>(&'s self, stand: &'s Stand, nr: usize) -> Option<(&'s [f64], &'s Geometrie)> {
         let plan = self.plan(nr)?;
@@ -2115,7 +2153,7 @@ impl Rechner<'_> {
         werte: &[f64],
         ziel: &mut Gradient,
     ) -> Option<()> {
-        let versatz = self.versatz(nr);
+        let versatz = self.spalten_versatz(nr);
         let mut d_pk = 0.0;
         let mut d_pk1 = 0.0;
         for &(platz, wert) in d {
@@ -2252,6 +2290,25 @@ impl Rechner<'_> {
         } else {
             (e0, strich)
         };
+        // Extrem am Knoten: Steigung, zweite Ableitung und Gradient aus den Feldblöcken.
+        // Die Kollokationspolynome links und rechts haben dort verschiedene Steigungen, ihre
+        // Differenzen taugen nicht für die zweite Ableitung.
+        if ort.extrem
+            && let Some(k) = knoten
+            && let Some((rest, nenner, d)) =
+                self.steigung_am_knoten(nr, geo, gitter, k, ort.formel, werte, stapel)
+        {
+            let korrektur = -rest / nenner;
+            let grenze = 0.5 * geo.intervall(i)?.h;
+            if !korrektur.is_finite() || korrektur.abs() > grenze {
+                return Some((x, gradient));
+            }
+            if mit_gradient {
+                let am_knoten = Self::knotenpunkt(plan, geo, gitter, k)?;
+                self.kette(nr, geo, &am_knoten, &d, -1.0 / nenner, werte, &mut gradient)?;
+            }
+            return Some((x + korrektur, gradient));
+        }
         // Am Knoten Wert und Ableitung aus den Feldblöcken (genauer als die Stufen).
         let (rest, nenner) = match knoten
             .and_then(|k| self.am_knoten(nr, geo, gitter, k, ort.formel, werte, stapel))
@@ -2452,6 +2509,84 @@ impl Rechner<'_> {
         }
     }
 
+    /// Bezogener Abstand des zweithöchsten Buckels (lokales Extrem an anderer Stelle, auch am
+    /// Rand) zum Extrem, wenn er unter [`KNAPPER_BUCKEL`] liegt; sonst `None`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Plan, Gitter, Formel und Belegung gehören zu einer Suche"
+    )]
+    fn knapper_buckel(
+        &self,
+        nr: usize,
+        geo: &Geometrie,
+        gitter: &[f64],
+        formel: &Formel,
+        art: Kennart,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+    ) -> Option<f64> {
+        let plan = self.plan(nr)?;
+        let (bi, bt, bestes) = self.extrem(nr, geo, gitter, formel, art, werte, stapel)?;
+        let vorzeichen = if art.sucht_groesstes() { 1.0 } else { -1.0 };
+        let x_von = |i: usize, t: f64| Some(geo.intervall(i)?.x + t * geo.intervall(i)?.h);
+        let x_bestes = x_von(bi, bt)?;
+        let nahe = 1e-6 * geo.spanne().abs();
+        let wert_bei = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
+            let punkt = plan.punkt(geo, gitter, i, t)?;
+            setze_punkt(werte, plan.basis, &punkt.werte)?;
+            Some(vorzeichen * formel.wert(werte, stapel)?)
+        };
+        let steigung_bei = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
+            let punkt = plan.punkt(geo, gitter, i, t)?;
+            setze_punkt(werte, plan.basis, &punkt.werte)?;
+            Some(vorzeichen * formel.nach_t(werte, &punkt, stapel)?)
+        };
+        let n = geo.intervalle();
+        let mut zweites = f64::NEG_INFINITY;
+        let mut merke = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
+            let x = x_von(i, t)?;
+            if (x - x_bestes).abs() > nahe {
+                zweites = zweites.max(wert_bei(i, t, werte, stapel)?);
+            }
+            Some(())
+        };
+        // Ränder, wenn die Steigung nach außen zeigt.
+        if steigung_bei(0, 0.0, werte, stapel)? < 0.0 {
+            merke(0, 0.0, werte, stapel)?;
+        }
+        let letztes = n.checked_sub(1)?;
+        if steigung_bei(letztes, 1.0, werte, stapel)? > 0.0 {
+            merke(letztes, 1.0, werte, stapel)?;
+        }
+        // Innen: Steigung wechselt von + nach -.
+        for i in 0..n {
+            let mut vorher: Option<(f64, f64)> = None;
+            for p in 0..=PROBEN {
+                let t = anzahl(p) / anzahl(PROBEN);
+                let d = steigung_bei(i, t, werte, stapel)?;
+                if let Some((t0, d0)) = vorher
+                    && d0 > 0.0
+                    && d <= 0.0
+                {
+                    let (mut a, mut b) = (t0, t);
+                    for _ in 0..BISEKTIONEN {
+                        let mitte = 0.5 * (a + b);
+                        if steigung_bei(i, mitte, werte, stapel)? > 0.0 {
+                            a = mitte;
+                        } else {
+                            b = mitte;
+                        }
+                    }
+                    merke(i, 0.5 * (a + b), werte, stapel)?;
+                }
+                vorher = Some((t, d));
+            }
+        }
+        let oben = vorzeichen * bestes;
+        let abstand = (oben - zweites) / oben.abs().max(f64::MIN_POSITIVE);
+        (zweites.is_finite() && abstand <= KNAPPER_BUCKEL).then_some(abstand.max(0.0))
+    }
+
     /// Intervall und `t` des größten (oder kleinsten) Werts einer Formel.
     #[expect(
         clippy::too_many_arguments,
@@ -2613,14 +2748,47 @@ impl Rechner<'_> {
         stapel: &mut Vec<f64>,
     ) -> Option<(f64, f64)> {
         let plan = self.plan(nr)?;
+        let punkt = Self::knotenpunkt(plan, geo, gitter, knoten)?;
+        let (wert, ableitung, ..) = Self::steigung_bei(
+            plan,
+            geo,
+            punkt.abschnitt,
+            punkt.werte,
+            formel,
+            werte,
+            stapel,
+        )?;
+        Some((wert, ableitung))
+    }
+
+    /// Der Punkt am Knoten `knoten` (am letzten Knoten das Ende des letzten Intervalls).
+    fn knotenpunkt(
+        plan: &Laufplan,
+        geo: &Geometrie,
+        gitter: &[f64],
+        knoten: usize,
+    ) -> Option<Punkt> {
         let n = geo.intervalle();
-        let punkt = if knoten >= n {
-            plan.punkt(geo, gitter, n.checked_sub(1)?, 1.0)?
+        if knoten >= n {
+            plan.punkt(geo, gitter, n.checked_sub(1)?, 1.0)
         } else {
-            plan.punkt(geo, gitter, knoten, 0.0)?
-        };
-        let abschnitt = punkt.abschnitt;
-        let mut p = punkt.werte;
+            plan.punkt(geo, gitter, knoten, 0.0)
+        }
+    }
+
+    /// Wert und Ableitung nach der Laufgröße einer Formel aus Laufgröße und Zuständen `p`
+    /// (die ersten `1 + ny` Plätze) im Abschnitt `abschnitt`: höchste Ableitungen und
+    /// algebraische Werte aus den Feldblöcken, ihre Ableitungen aus den abgeleiteten
+    /// Feldblöcken. Dazu die Ableitung jedes Platzes nach der Laufgröße.
+    fn steigung_bei(
+        plan: &Laufplan,
+        geo: &Geometrie,
+        abschnitt: usize,
+        mut p: Vec<f64>,
+        formel: &Formel,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+    ) -> Option<(f64, f64, Vec<f64>, Vec<usize>)> {
         let anfang = 1 + plan.ny();
         let m = plan.nf() + plan.alg;
         if plan.bloecke.len() != m {
@@ -2678,13 +2846,14 @@ impl Rechner<'_> {
         }
         let a = jacobi(werte, stapel)?;
         let mut rechts = Vec::with_capacity(m);
+        let mut skalare = Vec::new();
         for f in &bloecke {
             let mut summe = 0.0;
             for (platz, d) in f.ableitungen(werte, stapel)? {
-                if let Platz::Punkt(o) = platz
-                    && o < anfang
-                {
-                    summe += d * strich.get(o)?;
+                match platz {
+                    Platz::Punkt(o) if o < anfang => summe += d * strich.get(o)?,
+                    Platz::Skalar(i) => skalare.push(i),
+                    _ => {}
                 }
             }
             rechts.push(-summe);
@@ -2696,11 +2865,69 @@ impl Rechner<'_> {
         let wert = formel.wert(werte, stapel)?;
         let mut ableitung = 0.0;
         for (platz, d) in formel.ableitungen(werte, stapel)? {
-            if let Platz::Punkt(o) = platz {
-                ableitung += d * strich.get(o)?;
+            match platz {
+                Platz::Punkt(o) => ableitung += d * strich.get(o)?,
+                Platz::Skalar(i) => skalare.push(i),
+                Platz::Kennzahl(_) => {}
             }
         }
-        Some((wert, ableitung))
+        skalare.sort_unstable();
+        skalare.dedup();
+        Some((wert, ableitung, strich, skalare))
+    }
+
+    /// Steigung `S = dE/dx` einer Formel am Knoten (aus den Feldblöcken wie
+    /// [`Self::am_knoten`]), ihre Ableitung nach der Laufgröße und ihre Ableitungen nach den
+    /// Plätzen, von denen sie abhängt: Laufgröße und Zustände am Knoten sowie Größen des Orts
+    /// (bezogene Differenzen, die Feldblöcke liefern die höchsten Ableitungen). Ohne
+    /// Ableitungen der Kollokationspolynome, die am Knoten springen.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Plan, Gitter, Knoten, Formel und Belegung gehören zu einer Auswertung"
+    )]
+    fn steigung_am_knoten(
+        &self,
+        nr: usize,
+        geo: &Geometrie,
+        gitter: &[f64],
+        knoten: usize,
+        formel: &Formel,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+    ) -> Option<Knotensteigung> {
+        const SCHRITT: f64 = 1e-5;
+        let plan = self.plan(nr)?;
+        let punkt = Self::knotenpunkt(plan, geo, gitter, knoten)?;
+        let anfang = 1 + plan.ny();
+        let massstab = plan.massstaebe(geo, gitter);
+        let mut steigung = |p: Vec<f64>, werte: &mut [f64]| {
+            Self::steigung_bei(plan, geo, punkt.abschnitt, p, formel, werte, stapel)
+        };
+        let (_, s0, strich, skalare) = steigung(punkt.werte.clone(), werte)?;
+        let mut zweite = 0.0;
+        let mut d = Vec::new();
+        for o in 0..anfang {
+            let h = SCHRITT * massstab.get(o)?;
+            let mut p = punkt.werte.clone();
+            *p.get_mut(o)? += h;
+            let (_, plus, ..) = steigung(p.clone(), werte)?;
+            *p.get_mut(o)? -= 2.0 * h;
+            let (_, minus, ..) = steigung(p, werte)?;
+            let ds = (plus - minus) / (2.0 * h);
+            zweite += ds * strich.get(o)?;
+            d.push((Platz::Punkt(o), ds));
+        }
+        for i in skalare {
+            let alt = *werte.get(i)?;
+            let h = SCHRITT * if alt == 0.0 { 1.0 } else { alt.abs() };
+            *werte.get_mut(i)? = alt + h;
+            let plus = steigung(punkt.werte.clone(), werte).map(|s| s.1);
+            *werte.get_mut(i)? = alt - h;
+            let minus = steigung(punkt.werte.clone(), werte).map(|s| s.1);
+            *werte.get_mut(i)? = alt;
+            d.push((Platz::Skalar(i), (plus? - minus?) / (2.0 * h)));
+        }
+        Some((s0, zweite, d))
     }
 
     /// Geschätzter relativer Fehler je Intervall eines aktiven Plans: Rest der Kollokation
@@ -2788,6 +3015,7 @@ impl Rechner<'_> {
             reste: Vec::new(),
             groessen: Vec::new(),
             zeilen: Vec::new(),
+            herkunft: Vec::new(),
         };
         for &(nr, versatz) in &self.aufbau.aktiv {
             let plan = self.plan(nr)?;
@@ -2835,6 +3063,10 @@ impl Rechner<'_> {
                             )?;
                         }
                         aus.zeilen.push(g);
+                        aus.herkunft.push(Herkunft::Zustand {
+                            plan: nr,
+                            zustand: s,
+                        });
                     }
                     // Feldblöcke.
                     for (b, &groesse) in block_groesse.iter().enumerate() {
@@ -2851,6 +3083,8 @@ impl Rechner<'_> {
                         aus.reste.push(wert);
                         aus.groessen.push(groesse);
                         aus.zeilen.push(g);
+                        aus.herkunft
+                            .push(Herkunft::Feldblock { plan: nr, block: b });
                     }
                 }
                 // Stetigkeit und Sprünge am Ende des Intervalls.
@@ -2894,6 +3128,10 @@ impl Rechner<'_> {
                         }
                     }
                     aus.zeilen.push(g);
+                    aus.herkunft.push(Herkunft::Zustand {
+                        plan: nr,
+                        zustand: s,
+                    });
                 }
             }
         }
@@ -2914,10 +3152,11 @@ impl Rechner<'_> {
         for (k, m) in massstaebe.iter().enumerate() {
             *betraege.get_mut(teil.basis + k)? = *m;
         }
-        for zeile in teil
+        for (nummer, zeile) in teil
             .zeilen
             .iter()
-            .filter(|z| !nur_bedingungen || z.bedingung)
+            .enumerate()
+            .filter(|(_, z)| !nur_bedingungen || z.bedingung)
         {
             let rest = zeile.formel.wert(&werte, &mut stapel)?;
             let betrag = zeile.formel.betrag.wert(&betraege, &mut stapel)?;
@@ -2942,6 +3181,7 @@ impl Rechner<'_> {
                 }
             }
             aus.zeilen.push(g);
+            aus.herkunft.push(Herkunft::Teil(nummer));
         }
         Some(aus)
     }
@@ -2949,6 +3189,10 @@ impl Rechner<'_> {
 
 /// Schritt in `t` für die Ableitungen am Ort einer Kennzahl.
 const ORT_EPS: f64 = 1e-4;
+
+/// Steigung einer Formel am Knoten, ihre Ableitung nach der Laufgröße und ihre Ableitungen
+/// nach den Plätzen ([`Rechner::steigung_am_knoten`]).
+type Knotensteigung = (f64, f64, Vec<(Platz, f64)>);
 
 /// Was [`Rechner::genauer_ort`] über eine Kennzahl braucht.
 struct Ortsuche<'a> {
@@ -3114,12 +3358,13 @@ impl Feldrechnung {
     }
 
     /// Geometrie aus einer Lage: Bruchstellen und ihre Ableitungen nach dem Schwanz.
+    /// `schwanz(stelle, groesse)` gibt Spalte und `dx/du` einer Größe in einer Stelle.
     fn geometrie(
         &self,
         nr: usize,
         lage: &Lage,
         ort_werte: &[f64],
-        schwanz: &dyn Fn(usize) -> Option<(usize, f64)>,
+        schwanz: &dyn Fn(usize, usize) -> Option<(usize, f64)>,
     ) -> Option<Geometrie> {
         let plan = self.plaene.get(nr)?;
         let wert = |g: GroesseId| self.index.get(&g).and_then(|&i| ort_werte.get(i)).copied();
@@ -3129,7 +3374,7 @@ impl Feldrechnung {
             let mut d = Vec::new();
             for g in a.groessen() {
                 let i = *self.index.get(&g)?;
-                if let Some((spalte, dx_du)) = schwanz(i) {
+                if let Some((spalte, dx_du)) = schwanz(s, i) {
                     let ab = a.ableitung(g).wert(&wert)?;
                     if ab != 0.0 {
                         d.push((spalte, ab * dx_du));
@@ -3334,6 +3579,7 @@ impl Ort<'_, '_> {
             schwanz,
             spalte_von,
             nutzbar,
+            eingang: Vec::new(),
         };
         // Startwerte: Zustände am Anfang überall, Steigungen null.
         let mut stand = Stand {
@@ -3915,7 +4161,7 @@ impl Ort<'_, '_> {
         stand.geometrie.clear();
         for (nr, plan) in rechnung.plaene.iter().enumerate() {
             if let Some(lage) = lagen.get(&nr) {
-                let schwanz = |i: usize| {
+                let schwanz = |_: usize, i: usize| {
                     let spalte = *aufbau.spalte_von.get(&i)?;
                     match aufbau.schwanz.get(spalte)? {
                         Schwanzspalte::Skalar { index } => Some((
@@ -4014,6 +4260,7 @@ fn mit_vorlauf(
         a.reste.push(wert - ziel);
         a.groessen.push(fest(ziel.abs()));
         a.zeilen.push(vec![(spalte, 1.0)]);
+        a.herkunft.push(Herkunft::Vorlauf);
     }
     for (j, s) in aufbau.schwanz.iter().enumerate() {
         if nur_skalare && matches!(s, Schwanzspalte::Sprung { .. }) {
@@ -4022,6 +4269,7 @@ fn mit_vorlauf(
         a.reste.push(0.0);
         a.groessen.push(1.0);
         a.zeilen.push(vec![(aufbau.gitter + j, 1.0)]);
+        a.herkunft.push(Herkunft::Vorlauf);
     }
 }
 
@@ -4221,6 +4469,7 @@ impl Feldrechnung {
             schwanz: Vec::new(),
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
+            eingang: Vec::new(),
         };
         let lagen = HashMap::new();
         let stand = self.fester_stand(fest);
@@ -4238,6 +4487,75 @@ impl Feldrechnung {
             ort: (punkt.werte.first()? - vx) / fx,
             wert,
         })
+    }
+
+    /// Bei einem Nachweis für alle Stellen eines Verlaufs (keine Kennzahl, ein Verlauf
+    /// beteiligt): Plan, Intervall und `t` der ungünstigsten Stelle (größtes `links/rechts`
+    /// oder `links - rechts`), am Kennknoten genau dort. `None` sonst.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Frage, Lösung und beide Seiten gehören zu einer Suche"
+    )]
+    pub(crate) fn ungunstigste_stelle(
+        &self,
+        frage: &GepruefteFrage<'_>,
+        fest: &HashMap<LaufId, Gitterloesung>,
+        ort_werte: &[f64],
+        masse: &[Mass],
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+        verhaeltnis: bool,
+    ) -> Option<(usize, usize, f64)> {
+        let modell = frage.modell();
+        let l = lauf_in(
+            modell,
+            &Ausdruck::Add(Box::new(links.clone()), Box::new(rechts.clone())),
+        )?;
+        if hat_kennzahl(links) || hat_kennzahl(rechts) {
+            return None;
+        }
+        let n_ort = ort_werte.len();
+        let aufbau = Aufbau {
+            aktiv: Vec::new(),
+            gitter: 0,
+            schwanz: Vec::new(),
+            spalte_von: HashMap::new(),
+            nutzbar: HashMap::new(),
+            eingang: Vec::new(),
+        };
+        let lagen = HashMap::new();
+        let nr = self.plaene.iter().position(|p| p.lauf == l)?;
+        let plan = self.plaene.get(nr)?;
+        let lg = fest.get(&l)?;
+        let mass_ausdruck = if verhaeltnis {
+            Ausdruck::Div(Box::new(links.clone()), Box::new(rechts.clone()))
+        } else {
+            Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()))
+        };
+        let f =
+            Feldrechnung::punktformel(modell, plan, &self.index, n_ort, &mass_ausdruck, "").ok()?;
+        let rechner = self.rechner(&aufbau, masse, fest, &lagen);
+        let mut werte = vec![0.0; self.laenge];
+        werte.get_mut(..n_ort)?.copy_from_slice(ort_werte);
+        let mut stapel = Vec::new();
+        let (i, t, _) = rechner.extrem(
+            nr,
+            &lg.geometrie,
+            &lg.werte,
+            &f,
+            Kennart::Max,
+            &mut werte,
+            &mut stapel,
+        )?;
+        let kenn = Feldrechnung::ungunst(modell, links, rechts)
+            .and_then(|(ziel, quelle)| plan.kennstelle(ziel, &quelle));
+        let (i, t) = am_kennknoten(
+            rechner.kennknoten(nr, kenn, &lg.geometrie),
+            lg.geometrie.intervalle(),
+            i,
+            t,
+        )?;
+        Some((nr, i, t))
     }
 
     /// Wert eines Ausdrucks mit Kennzahlen über gelösten Verläufen (Nachweis mit Bezug)
@@ -4266,51 +4584,21 @@ impl Feldrechnung {
             schwanz: Vec::new(),
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
+            eingang: Vec::new(),
         };
         let lagen = HashMap::new();
         let stand = self.fester_stand(fest);
-        if let Some(l) = lauf_in(
-            modell,
-            &Ausdruck::Add(Box::new(links.clone()), Box::new(rechts.clone())),
-        ) && !hat_kennzahl(links)
-            && !hat_kennzahl(rechts)
+        if let Some((nr, i, t)) =
+            self.ungunstigste_stelle(frage, fest, ort_werte, masse, links, rechts, verhaeltnis)
         {
-            // Für alle Stellen: ungünstigste Stelle suchen.
-            let nr = self.plaene.iter().position(|p| p.lauf == l)?;
             let plan = self.plaene.get(nr)?;
-            let lg = fest.get(&l)?;
-            let mass_ausdruck = if verhaeltnis {
-                Ausdruck::Div(Box::new(links.clone()), Box::new(rechts.clone()))
-            } else {
-                Ausdruck::Sub(Box::new(links.clone()), Box::new(rechts.clone()))
-            };
-            let f = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, &mass_ausdruck, "")
-                .ok()?;
+            let lg = fest.get(&plan.lauf)?;
             let fl = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, links, "").ok()?;
             let fr =
                 Feldrechnung::punktformel(modell, plan, &self.index, n_ort, rechts, "").ok()?;
-            let rechner = self.rechner(&aufbau, masse, fest, &lagen);
             let mut werte = vec![0.0; self.laenge];
             werte.get_mut(..n_ort)?.copy_from_slice(ort_werte);
             let mut stapel = Vec::new();
-            let (i, t, _) = rechner.extrem(
-                nr,
-                &lg.geometrie,
-                &lg.werte,
-                &f,
-                Kennart::Max,
-                &mut werte,
-                &mut stapel,
-            )?;
-            // Am Kennknoten der ungünstigsten Stelle genau dort.
-            let kenn = Feldrechnung::ungunst(modell, links, rechts)
-                .and_then(|(ziel, quelle)| plan.kennstelle(ziel, &quelle));
-            let (i, t) = am_kennknoten(
-                rechner.kennknoten(nr, kenn, &lg.geometrie),
-                lg.geometrie.intervalle(),
-                i,
-                t,
-            )?;
             let punkt = plan.punkt(&lg.geometrie, &lg.werte, i, t)?;
             setze_punkt(&mut werte, plan.basis, &punkt.werte)?;
             let l_wert = fl.wert(&werte, &mut stapel)?;
