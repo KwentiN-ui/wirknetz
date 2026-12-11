@@ -1829,7 +1829,10 @@ impl<'f, 'm> Ort<'f, 'm> {
             .groessen()
             .any(|g| modell.groesse(g).is_some_and(Groesse::ist_ast_treu))
         {
-            let erster = self.verletzt_bleibt(teil, zeilen, erster);
+            let erster = match art {
+                Teilart::Gewoehnlich(zeilen) => self.verletzt_bleibt(teil, zeilen, erster),
+                Teilart::Feld { .. } => erster,
+            };
             for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
             }
