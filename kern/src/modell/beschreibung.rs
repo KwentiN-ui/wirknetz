@@ -400,6 +400,16 @@ impl Modell {
             bausteine: TypVec::neu(),
             laeufe: self.laeufe.umbenannt(&g)?,
             feldsystem: crate::feld::Feldsystem::default(),
+            werkzeuge: self
+                .werkzeuge
+                .into_iter()
+                .map(|w| crate::werkzeug::Werkzeugeintrag {
+                    kopf: w.kopf,
+                    block: w.block,
+                    groessen: w.groessen.into_iter().map(GroesseId::auf).collect(),
+                    bloecke: w.bloecke.into_iter().map(BlockId::auf).collect(),
+                })
+                .collect(),
         })
     }
 }

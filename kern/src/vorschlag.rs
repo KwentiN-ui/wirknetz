@@ -229,9 +229,15 @@ impl Verzeichnis {
                 continue;
             }
             if let Some(art) = Reihenart::von(z.wort) {
-                return dazwischen.iter().all(|w| art.nimmt(w)).then_some((art, z));
+                // Ein Werkzeugabschnitt endet mit seinem `end`.
+                let beendet = matches!(art, Reihenart::Werkzeug(_)) && dazwischen.contains(&"end");
+                return (!beendet && dazwischen.iter().all(|w| art.nimmt(w))).then_some((art, z));
             }
-            if kopfart(z.wort) != Elementart::Unbekannt {
+            // Zeilen eines Werkzeugs dürfen mit Wörtern beginnen, die außen Elemente sind
+            // (`point`).
+            if kopfart(z.wort) != Elementart::Unbekannt
+                && !crate::werkzeug::zeilenwoerter().any(|w| w == z.wort)
+            {
                 return None;
             }
             dazwischen.push(z.wort);
@@ -397,6 +403,14 @@ impl Verzeichnis {
 
     /// Die Schlüsselwörter, mit denen eine Zeile an dieser Stelle beginnen kann.
     fn zeilenanfaenge(bereich: usize, kopf: Option<Reihenart>) -> Vec<Vorschlag> {
+        if let Some(Reihenart::Werkzeug(art)) = kopf {
+            return art
+                .zeilenwoerter()
+                .iter()
+                .chain(&["end"])
+                .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
+                .collect();
+        }
         let reihen: &[&str] = match kopf {
             Some(Reihenart::Faelle) => &["if", "else"],
             Some(Reihenart::Stufen) => &["per", "upto", "else"],
@@ -405,11 +419,12 @@ impl Verzeichnis {
                 | Reihenart::Kennlinie
                 | Reihenart::Bild
                 | Reihenart::Symbol
-                | Reihenart::Frage,
+                | Reihenart::Frage
+                | Reihenart::Werkzeug(_),
             )
             | None => &[],
         };
-        reihen
+        let mut woerter: Vec<&str> = reihen
             .iter()
             .chain(ZEILENANFAENGE.iter().filter(|w| {
                 if bereich == 0 {
@@ -418,6 +433,18 @@ impl Verzeichnis {
                     !VERBOTEN_IM_BAUSTEIN.contains(w) && **w != FRAGE
                 }
             }))
+            .copied()
+            .collect();
+        // Die Werkzeuge vor `end`.
+        let ende = woerter
+            .iter()
+            .position(|w| *w == "end")
+            .unwrap_or(woerter.len());
+        let nach: Vec<&str> = woerter.split_off(ende);
+        woerter.extend(crate::werkzeug::woerter());
+        woerter.extend(nach);
+        woerter
+            .into_iter()
             .map(|w| Vorschlag::wort(Vorschlagsart::Zeilenanfang, w))
             .collect()
     }

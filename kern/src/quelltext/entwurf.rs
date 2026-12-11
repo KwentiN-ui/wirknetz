@@ -216,12 +216,17 @@ impl Quelltext {
         let wunsch = wunsch.trim();
         let ebene = ebene.map(|e| gefaltet(e.trim()).into_owned());
         let (arten, in_ebene): (&[Elementart], bool) = match art {
-            Elementart::Groesse | Elementart::Auswahl | Elementart::Katalog | Elementart::Teil => (
+            Elementart::Groesse
+            | Elementart::Auswahl
+            | Elementart::Katalog
+            | Elementart::Teil
+            | Elementart::Werkzeug => (
                 &[
                     Elementart::Groesse,
                     Elementart::Auswahl,
                     Elementart::Katalog,
                     Elementart::Teil,
+                    Elementart::Werkzeug,
                 ],
                 true,
             ),
@@ -239,7 +244,11 @@ impl Quelltext {
             | Elementart::Unbekannt => return None,
         };
         let gueltig = match art {
-            Elementart::Groesse | Elementart::Teil | Elementart::Baustein | Elementart::Frage => {
+            Elementart::Groesse
+            | Elementart::Teil
+            | Elementart::Baustein
+            | Elementart::Frage
+            | Elementart::Werkzeug => {
                 pruefe_groessenname(wunsch).is_ok()
                     && !FUNKTIONEN.contains(&gefaltet(wunsch).as_ref())
             }

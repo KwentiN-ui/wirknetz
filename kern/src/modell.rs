@@ -297,6 +297,12 @@ pub struct Groesse {
     beschreibung: Option<String>,
     /// Ob der Baustein die Größe nach außen zeigt (`port` statt `quantity`).
     anschluss: bool,
+    /// Startwert in der Einheit der Größe, wenn sie unbekannt ist und keinen Wert hat (die
+    /// Zeichenlage eines Werkzeugs, [`crate::werkzeug`]).
+    start: Option<f64>,
+    /// Der Löser sucht für den Teil dieser Größe nur vom Startwert aus, ohne gestreute
+    /// weitere Anläufe ([`crate::werkzeug::Werkzeug::ast_treu`]).
+    ast_treu: bool,
 }
 
 impl Groesse {
@@ -313,7 +319,30 @@ impl Groesse {
             wertemenge: Wertemenge::Stetig,
             beschreibung: None,
             anschluss: false,
+            start: None,
+            ast_treu: false,
         }
+    }
+
+    /// Setzt den Startwert (in der Einheit der Größe) für den Löser.
+    #[must_use]
+    pub(crate) fn mit_start(mut self, start: f64, ast_treu: bool) -> Self {
+        self.start = Some(start).filter(|s| s.is_finite());
+        self.ast_treu = ast_treu;
+        self
+    }
+
+    /// Der Startwert für den Löser, wenn die Größe unbekannt ist und keinen Wert hat
+    /// (die Zeichenlage eines Werkzeugs).
+    #[must_use]
+    pub fn start(&self) -> Option<f64> {
+        self.start
+    }
+
+    /// Ob der Löser für den Teil dieser Größe nur vom Startwert aus sucht.
+    #[must_use]
+    pub fn ist_ast_treu(&self) -> bool {
+        self.ast_treu
     }
 
     /// Macht die Größe zum Anschluss ihres Bausteins oder nimmt das zurück. Gilt nur in
@@ -2266,6 +2295,39 @@ impl ModellBauer {
         Ok(id)
     }
 
+    /// Legt die innere Größe eines Werkzeugs an: Ihr Name ist ein Pfad `Name.…` und wird
+    /// nicht als einfacher Name geprüft.
+    pub(crate) fn innengroesse(&mut self, mut groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+        pruefe_einheit(&groesse)?;
+        pruefe_wertemenge(&mut groesse)?;
+        self.groesse_anlegen(groesse, None)
+    }
+
+    /// Legt einen Block eines Werkzeugs an: Sein Name `Name: …` wird nicht als einfacher
+    /// Name geprüft, sein Inhalt und seine Dimensionen schon.
+    pub(crate) fn innenblock(
+        &mut self,
+        name: String,
+        inhalt: Inhalt,
+    ) -> Result<BlockId, ModellFehler> {
+        let mut inhalt = inhalt;
+        pruefe_inhalt(&name, &inhalt, &|g| {
+            self.modell.groessen.get(g).map(Groesse::name)
+        })?;
+        self.pruefe_dimensionen(&name, &mut inhalt)?;
+        self.block_anlegen(name, inhalt, None, false)
+    }
+
+    /// Ob schon ein Werkzeug diesen (gefalteten) Namen trägt.
+    pub(crate) fn hat_werkzeug(&self, name: &str) -> bool {
+        self.modell.werkzeuge.iter().any(|w| w.kopf.name == name)
+    }
+
+    /// Vermerkt ein abgesenktes Werkzeug.
+    pub(crate) fn werkzeug(&mut self, eintrag: crate::werkzeug::Werkzeugeintrag) {
+        self.modell.werkzeuge.push(eintrag);
+    }
+
     /// Kennung einer schon angelegten Auswahl.
     #[must_use]
     pub fn auswahl_id(&self, name: &str) -> Option<AuswahlId> {
@@ -2769,6 +2831,9 @@ pub struct Modell<E: Ebene = Modellebene> {
     /// Die Feldsysteme der Laufgrößen; gebaut von [`ModellBauer::fertig`], leer in der
     /// Beschreibung eines Bausteins.
     feldsystem: crate::feld::Feldsystem,
+    /// Die Werkzeuge dieser Ebene ([`crate::werkzeug`]), auch in der Beschreibung eines
+    /// Bausteins.
+    werkzeuge: Vec<crate::werkzeug::Werkzeugeintrag<E>>,
 }
 
 impl Modell {
@@ -2824,6 +2889,36 @@ impl Modell {
     #[must_use]
     pub fn fragen(&self) -> &[crate::frage::GespeicherteFrage] {
         &self.fragen
+    }
+
+    /// Die Werkzeuge dieser Ebene in der Reihenfolge des Texts ([`crate::werkzeug`]).
+    #[must_use]
+    pub fn werkzeuge(&self) -> &[crate::werkzeug::Werkzeugeintrag] {
+        &self.werkzeuge
+    }
+
+    /// Das Werkzeug mit diesem Namen.
+    #[must_use]
+    pub fn werkzeug(&self, name: &str) -> Option<&crate::werkzeug::Werkzeugeintrag> {
+        let name = gefaltet(name.trim());
+        self.werkzeuge.iter().find(|w| w.kopf.name == name)
+    }
+
+    /// Das Werkzeug, zu dem eine Größe gehört (als innere Größe oder Ergebnis).
+    #[must_use]
+    pub fn werkzeug_von_groesse(
+        &self,
+        groesse: GroesseId,
+    ) -> Option<&crate::werkzeug::Werkzeugeintrag> {
+        self.werkzeuge
+            .iter()
+            .find(|w| w.groessen.contains(&groesse))
+    }
+
+    /// Das Werkzeug, zu dem ein Block gehört.
+    #[must_use]
+    pub fn werkzeug_von_block(&self, block: BlockId) -> Option<&crate::werkzeug::Werkzeugeintrag> {
+        self.werkzeuge.iter().find(|w| w.bloecke.contains(&block))
     }
 
     /// Die gespeicherte Frage mit diesem Namen.

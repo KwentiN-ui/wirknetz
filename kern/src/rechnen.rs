@@ -1403,7 +1403,11 @@ impl<'f, 'm> Ort<'f, 'm> {
                 }
                 (wert, Start::Belegung)
             } else {
-                match (belegung.wert(g), bereich) {
+                // Ohne Wert startet die innere Größe eines Werkzeugs in der Zeichenlage.
+                let wert = belegung
+                    .wert(g)
+                    .or_else(|| groesse.and_then(Groesse::start));
+                match (wert, bereich) {
                     (Some(wert), Some(b)) => {
                         (pruefe(wert)?.clamp(b.untere(), b.obere()), Start::Belegung)
                     }
@@ -1771,6 +1775,18 @@ impl<'f, 'm> Ort<'f, 'm> {
             Err(f) if wiederholbar(&f) => f,
             Err(f) => return Err(f),
         };
+        // Ast-Treue (ein Werkzeug wie die Skizze): kein gestreuter Anlauf, der Fehler des
+        // ersten Starts ist die Meldung.
+        let modell = self.frage;
+        if teil
+            .groessen()
+            .any(|g| modell.groesse(g).is_some_and(Groesse::ist_ast_treu))
+        {
+            for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
+                *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
+            }
+            return Err(erster);
+        }
         // Der erste Sprung zwischen Fällen; scheitern alle Anläufe, ist er die Meldung.
         let mut sprung = matches!(erster, RechenFehler::Fallsprung { .. }).then(|| erster.clone());
         let mut immer_singulaer = matches!(erster, RechenFehler::Singulaer { .. });

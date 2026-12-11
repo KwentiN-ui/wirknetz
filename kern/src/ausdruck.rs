@@ -1526,6 +1526,44 @@ where
         Ok(zahl)
     }
 
+    /// Liest die Argumente einer Ergebnisfunktion eines Werkzeugs, etwa `area(Profil)`
+    /// ([`crate::werkzeug`]); `self.pos` steht auf `(`. Argumente sind Namen oder Pfade.
+    fn werkzeugfunktion(&mut self, name: String, start: usize) -> Result<Knoten<E>, FormelFehler> {
+        self.pos += 1;
+        let mut argumente: Vec<(usize, usize)> = Vec::new();
+        loop {
+            self.leerraum();
+            let anfang = self.pos;
+            while self
+                .zeichen()
+                .is_some_and(|z| ist_namenszeichen(z) || z == '.')
+            {
+                self.pos += self.zeichen().map_or(1, char::len_utf8);
+            }
+            argumente.push((anfang, self.pos));
+            if !self.nimm(b',') {
+                break;
+            }
+        }
+        self.klammer_zu()?;
+        let texte: Vec<&str> = argumente
+            .iter()
+            .map(|&(a, b)| self.text.get(a..b).unwrap_or_default())
+            .collect();
+        let finde = |n: &str| (self.finde)(n);
+        match crate::werkzeug::formelfunktion(&name, &texte, &finde) {
+            Some(Ok(ausdruck)) => self.knoten(ausdruck, 1),
+            Some(Err(voll)) => Err(FormelFehler::UnbekannteGroesse {
+                stelle: argumente.first().map_or(start, |a| a.0),
+                name: voll,
+            }),
+            None => Err(FormelFehler::UnbekannteFunktion {
+                stelle: start,
+                name,
+            }),
+        }
+    }
+
     /// Liest einen Namen, auch einen Pfad wie `s1.z1` oder `p.s1.z1`: Jeder Abschnitt
     /// hinter einem Punkt beginnt mit einem Buchstaben, sonst endet der Name vor dem Punkt.
     fn name(&mut self) -> Result<Knoten<E>, FormelFehler> {
@@ -1560,6 +1598,9 @@ where
         }
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
+                if crate::werkzeug::ist_ergebnisfunktion(&name) {
+                    return self.werkzeugfunktion(name, start);
+                }
                 return Err(FormelFehler::UnbekannteFunktion {
                     stelle: start,
                     name,

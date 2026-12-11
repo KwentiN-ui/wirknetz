@@ -71,6 +71,7 @@ use crate::lesen::{
 use crate::modell::{pruefe_groessenname, pruefe_wertemenge};
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Stelle};
+use crate::werkzeug::Werkzeugart;
 
 mod entwurf;
 mod frage;
@@ -123,6 +124,9 @@ pub enum Elementart {
     /// Der Abschnitt `question` von der Kopfzeile bis zu seinem `end`, mit dem Namen der
     /// Frage ([`crate::frage`]); nur in der obersten Ebene.
     Frage,
+    /// Ein Werkzeugabschnitt wie `sketch` von der Kopfzeile bis zu seinem `end`, mit dem
+    /// Namen des Werkzeugs ([`crate::werkzeug`]).
+    Werkzeug,
     /// `use` mit dem Pfad als Name (wie er dasteht, ohne Anführungszeichen).
     Nutze,
     /// Eine Zeile, die der Leser nicht annimmt (sie bleibt erhalten).
@@ -768,6 +772,7 @@ pub(crate) fn kopfart(wort: &str) -> Elementart {
         SYMBOL => Elementart::Symbol,
         FRAGE => Elementart::Frage,
         "use" => Elementart::Nutze,
+        w if Werkzeugart::von(w).is_some() => Elementart::Werkzeug,
         _ => Elementart::Unbekannt,
     }
 }
@@ -786,7 +791,7 @@ pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
             let wort = erstes_wort(rest).0;
             wort.split_once('(').map_or(wort, |(name, _)| name)
         }
-        Elementart::Baustein | Elementart::Frage => erstes_wort(rest).0,
+        Elementart::Baustein | Elementart::Frage | Elementart::Werkzeug => erstes_wort(rest).0,
         Elementart::Ende | Elementart::Bild | Elementart::Symbol | Elementart::Unbekannt => {
             rest.get(..0).unwrap_or_default()
         }
@@ -829,7 +834,7 @@ fn gliedere(zeilen: &[Rohzeile<'_>], mut baustein: Option<String>) -> Vec<Stueck
         let (wort, rest) = erstes_wort(zeile.inhalt);
         let mut text = zeile.ganz.to_owned();
         let abschnitt = wort;
-        if matches!(abschnitt, BILD | SYMBOL | FRAGE) {
+        if matches!(abschnitt, BILD | SYMBOL | FRAGE) || Werkzeugart::von(abschnitt).is_some() {
             // Der Abschnitt reicht bis zu seinem `ende`; fehlt es, bis vor den nächsten
             // Baustein (eine Frage auch bis vor die nächste Frage) oder zur letzten Zeile
             // mit Inhalt.
@@ -1567,6 +1572,17 @@ fn bezuege<'a>(inhalt: &'a str, kopf: &str) -> Vec<(&'a str, Bezug)> {
         return platzhalter_der_zeile(inhalt)
             .into_iter()
             .map(|name| (name, Bezug::Groessen))
+            .collect();
+    }
+    // Zeilen eines Werkzeugs: die Formeln über Größen des Modells, die das Werkzeug nennt.
+    if let Some(art) = Werkzeugart::von(erstes_wort(kopf).0) {
+        if std::ptr::eq(inhalt, kopf) {
+            return Vec::new();
+        }
+        return crate::werkzeug::formelstuecke(art, inhalt)
+            .into_iter()
+            .filter_map(|(von, bis)| inhalt.get(von..bis))
+            .map(|stueck| (stueck, Bezug::Groessen))
             .collect();
     }
     // Zeilen des Abschnitts `frage`: die Größen und Nachweise des Modells, die sie nennen.
