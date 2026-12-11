@@ -9,7 +9,13 @@
 //! konsistent mit dem angezeigten Wert. Grenzen und Bruchstellen (`L`, `a`) wirken über die
 //! bezogenen Koordinaten des Gitters (`Geometrie::dp`), Kennstellen über ihren festen Anteil
 //! am Bereich: Für `max`/`min` an einem Knoten ist das nach dem Hüllkurvensatz die Ableitung
-//! des Verlaufs an der festen Stelle, für `first` kommt `-dg / g'` dazu.
+//! des Verlaufs an der festen Stelle; Orte (`argmax`, `argmin`, `first`) leitet
+//! `Rechner::genauer_ort` implizit ab (`dx - dE'/E''` bzw. `dx - dg/g'`).
+//!
+//! **Grenze.** Der Aufwand wächst mit der Zahl der bekannten Größen (eine rechte Seite je
+//! bekannter Größe und Block, eine Zerlegung für alle). Bei Modellen mit sehr vielen
+//! bekannten und wenigen gesuchten Kennzahlen wäre die Adjungierte günstiger; vorwärts
+//! liefert dafür die Ableitungen des ganzen Verlaufs (Geisterkurven) ohne Mehraufwand.
 //!
 //! **Waage.** Jede rechte Seite gehört zu einem Paar (bekannte Größe, Block): nur die
 //! Zeilen dieses Blocks nach dieser Größe. Die Summe über die Blöcke ist die Wirkung, jeder
@@ -30,12 +36,6 @@ use crate::zusatz::Blockkennung;
 /// Warum der Einfluss einer Frage mit Verläufen fehlt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Einflussgrund {
-    /// Ein Block liest den Ort eines Extrems (`argmax`, `argmin`); seine Ableitung kommt
-    /// später.
-    OrtEinesExtrems {
-        /// Der Block.
-        block: String,
-    },
     /// Das diskrete System ist am gelösten Ort singulär (etwa ein Maximum auf zwei gleich
     /// hohen Buckeln oder ein Verlauf, der nicht von allen Unbekannten abhängt).
     Singulaer,
@@ -46,11 +46,6 @@ pub enum Einflussgrund {
 impl fmt::Display for Einflussgrund {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OrtEinesExtrems { block } => schreibe!(
-                f,
-                "Block \"{block}\" liest den Ort eines Extrems; dessen Einfluss kommt später",
-                "block \"{block}\" reads the location of an extremum; its influence comes later"
-            ),
             Self::Singulaer => schreibe!(
                 f,
                 "das System der Verläufe ist an der Lösung singulär, der Einfluss ist dort nicht bestimmt",
@@ -288,27 +283,6 @@ impl Ort<'_, '_> {
             Some(nr) => Some(rechnung.teile.get(&nr).ok_or_else(intern)?),
             None => None,
         };
-        // Orte von Extremen: Ableitung kommt später.
-        if let Some(t) = feldteil {
-            for (k, kennzahl) in t.kennzahlen.iter().enumerate() {
-                if let super::Kennzahl::Extrem { art, .. } = kennzahl
-                    && art.ist_ort()
-                {
-                    let block = t
-                        .zeilen
-                        .iter()
-                        .find(|z| {
-                            z.formel
-                                .ableitungen
-                                .iter()
-                                .any(|(p, _)| *p == Platz::Kennzahl(k))
-                        })
-                        .map(|z| self.frage.blockname(z.block).to_string())
-                        .unwrap_or_default();
-                    return Err(Einflussgrund::OrtEinesExtrems { block });
-                }
-            }
-        }
         let Umgebung {
             aufbau,
             lagen,
@@ -791,7 +765,6 @@ impl Ort<'_, '_> {
             spalte_von,
             nutzbar: HashMap::new(),
             eingang: eingang_versatz,
-            orte_ableiten: true,
         };
         for &nr in &plaene_mit_lage {
             let lage = lagen.get(&nr).ok_or_else(intern)?;

@@ -596,15 +596,6 @@ impl Kennzahl {
             | Self::Sprung { plan, .. } => *plan,
         }
     }
-
-    /// `true` für Kennzahlen, deren Wert ein Ort ist.
-    fn ist_ort(&self) -> bool {
-        match self {
-            Self::Extrem { art, .. } => art.ist_ort(),
-            Self::Erste { .. } => true,
-            Self::Stelle { .. } | Self::Integral { .. } | Self::Sprung { .. } => false,
-        }
-    }
 }
 
 /// Eine Zeile eines Teils mit Verlauf: `links - rechts` über Größen und Kennzahlen.
@@ -699,9 +690,6 @@ struct Aufbau {
     /// Nur für Ableitungen (Einfluss): feste Pläne, deren Gitter als Eingang zählt, mit
     /// der ersten Spalte ihres Gitters hinter dem Schwanz.
     eingang: Vec<(usize, usize)>,
-    /// Nur für den Einfluss: Orte als Kennzahl (`first`) mit Ableitung. Beim Lösen nicht
-    /// nötig (ein Ort darf dort nicht von Unbekannten des Teils abhängen).
-    orte_ableiten: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2228,6 +2216,125 @@ impl Rechner<'_> {
         Some((wert, gradient))
     }
 
+    /// Ort eines Extrems (`dE/dx = 0`) oder einer ersten Stelle (`g = 0`) am gefundenen
+    /// Punkt `(i, t)`, um einen Newton-Schritt aus den Werten daneben verbessert, mit dem
+    /// Gradienten über die Spalten (implizite Ableitung: `dξ = dx - dE'/E''` bzw.
+    /// `dx - dg/g'`). Am Rand des Bereichs und an einer Bruchstelle, die kein Kennknoten ist
+    /// (Knick), bleibt der Ort der Punkt selbst.
+    fn genauer_ort(
+        &self,
+        ort: &Ortsuche<'_>,
+        i: usize,
+        t: f64,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+        mit_gradient: bool,
+    ) -> Option<(f64, Gradient)> {
+        let (nr, geo, gitter) = (ort.nr, ort.geo, ort.gitter);
+        let plan = self.plan(nr)?;
+        let n = geo.intervalle();
+        let punkt = plan.punkt(geo, gitter, i, t)?;
+        let x = *punkt.werte.first()?;
+        let mut gradient = Vec::new();
+        if mit_gradient {
+            self.kette(
+                nr,
+                geo,
+                &punkt,
+                &[(Platz::Punkt(0), 1.0)],
+                1.0,
+                werte,
+                &mut gradient,
+            )?;
+        }
+        // Nachbarn links und rechts.
+        let knoten =
+            (t <= ORT_EPS || t >= 1.0 - ORT_EPS).then_some(if t <= ORT_EPS { i } else { i + 1 });
+        let nachbarn = if knoten.is_none() {
+            Some(((i, t - ORT_EPS), (i, t + ORT_EPS)))
+        } else {
+            let k = if t <= ORT_EPS { i } else { i + 1 };
+            let kennknoten = self.kennknoten(nr, ort.kennstelle, geo);
+            let knick = geo.netz.bruch_am_knoten(k).is_some() && kennknoten != Some(k);
+            (k > 0 && k < n && !knick).then(|| ((k - 1, 1.0 - ORT_EPS), (k, ORT_EPS)))
+        };
+        let Some(((il, tl), (ir, tr))) = nachbarn else {
+            return Some((x, gradient));
+        };
+        let wert_bei = |i: usize, t: f64, werte: &mut [f64], stapel: &mut Vec<f64>| {
+            let p = plan.punkt(geo, gitter, i, t)?;
+            setze_punkt(werte, plan.basis, &p.werte)?;
+            let e = ort.formel.wert(werte, stapel)?;
+            let mut g = Vec::new();
+            if mit_gradient {
+                let d = ort.formel.ableitungen(werte, stapel)?;
+                self.kette(nr, geo, &p, &d, 1.0, werte, &mut g)?;
+            }
+            Some((*p.werte.first()?, e, g))
+        };
+        let (xl, el, gl) = wert_bei(il, tl, werte, stapel)?;
+        let (_, e0, g0) = wert_bei(i, t, werte, stapel)?;
+        let (xr, er, gr) = wert_bei(ir, tr, werte, stapel)?;
+        let (dl, dr) = (x - xl, xr - x);
+        if !(dl > 0.0 && dr > 0.0) {
+            return Some((x, gradient));
+        }
+        // Ableitungen aus drei Punkten (ungleiche Abstände).
+        let a_r = dl / (dr * (dl + dr));
+        let a_l = -dr / (dl * (dl + dr));
+        let a_0 = (dr - dl) / (dl * dr);
+        let strich = a_r * er + a_0 * e0 + a_l * el;
+        let zwei = 2.0 * (dl * (er - e0) - dr * (e0 - el)) / (dl * dr * (dl + dr));
+        let (rest, nenner) = if ort.extrem {
+            (strich, zwei)
+        } else {
+            (e0, strich)
+        };
+        // Extrem am Knoten: Steigung, zweite Ableitung und Gradient aus den Feldblöcken.
+        // Die Kollokationspolynome links und rechts haben dort verschiedene Steigungen, ihre
+        // Differenzen taugen nicht für die zweite Ableitung.
+        if ort.extrem
+            && let Some(k) = knoten
+            && let Some((rest, nenner, d)) =
+                self.steigung_am_knoten(nr, geo, gitter, k, ort.formel, werte, stapel)
+        {
+            let korrektur = -rest / nenner;
+            let grenze = 0.5 * geo.intervall(i)?.h;
+            if !korrektur.is_finite() || korrektur.abs() > grenze {
+                return Some((x, gradient));
+            }
+            if mit_gradient {
+                let am_knoten = Self::knotenpunkt(plan, geo, gitter, k)?;
+                self.kette(nr, geo, &am_knoten, &d, -1.0 / nenner, werte, &mut gradient)?;
+            }
+            return Some((x + korrektur, gradient));
+        }
+        // Am Knoten Wert und Ableitung aus den Feldblöcken (genauer als die Stufen).
+        let (rest, nenner) = match knoten
+            .and_then(|k| self.am_knoten(nr, geo, gitter, k, ort.formel, werte, stapel))
+        {
+            Some((_, abl)) if ort.extrem => (abl, nenner),
+            Some((w, abl)) => (w, abl),
+            None => (rest, nenner),
+        };
+        let korrektur = -rest / nenner;
+        let grenze = 0.5 * geo.intervall(i)?.h;
+        if !korrektur.is_finite() || korrektur.abs() > grenze {
+            return Some((x, gradient));
+        }
+        if mit_gradient {
+            let f = -1.0 / nenner;
+            if ort.extrem {
+                for (g, a) in [(gl, a_l), (g0, a_0), (gr, a_r)] {
+                    gradient.extend(g.into_iter().map(|(s, w)| (s, f * a * w)));
+                }
+            } else {
+                gradient.extend(g0.into_iter().map(|(s, w)| (s, f * w)));
+            }
+        }
+        Some((x + korrektur, gradient))
+    }
+
     /// Intervall und `t` der Stelle, an der eine Kennzahl liest: die Stelle eines
     /// Stellenwerts, das Extrem, die erste Stelle; an einem Kennknoten der Knoten selbst.
     /// `None` für Integrale und Sprünge.
@@ -2274,7 +2381,7 @@ impl Rechner<'_> {
     }
 
     /// Wert, Maßstab und Gradient einer Kennzahl.
-    #[expect(clippy::too_many_lines, reason = "ein Zweig je Art von Kennzahl")]
+    #[expect(clippy::too_many_lines, reason = "eine Auswertung je Art der Kennzahl")]
     fn kennzahl(
         &self,
         stand: &Stand,
@@ -2300,12 +2407,25 @@ impl Rechner<'_> {
                 let massstab = betrag_von(formel, werte, stapel)?.max(wert.abs());
                 Some((wert, massstab, g))
             }
-            Kennzahl::Extrem { formel, art, .. } => {
+            Kennzahl::Extrem {
+                formel,
+                art,
+                kennstelle,
+                ..
+            } => {
                 let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
                 let punkt = plan.punkt(geo, gitter, i, t)?;
                 if art.ist_ort() {
-                    let x = *punkt.werte.first()?;
-                    return Some((x, geo.spanne().abs().max(x.abs()), Vec::new()));
+                    let ort = Ortsuche {
+                        nr,
+                        geo,
+                        gitter,
+                        formel,
+                        extrem: true,
+                        kennstelle: *kennstelle,
+                    };
+                    let (x, g) = self.genauer_ort(&ort, i, t, werte, stapel, mit_gradient)?;
+                    return Some((x, geo.spanne().abs().max(x.abs()), g));
                 }
                 let (wert, g) =
                     self.am_punkt(nr, geo, &punkt, formel, werte, stapel, mit_gradient)?;
@@ -2356,51 +2476,20 @@ impl Rechner<'_> {
                     (betrag_von(formel, werte, stapel)? * geo.spanne().abs()).max(wert.abs());
                 Some((wert, massstab, gradient))
             }
-            Kennzahl::Erste { formel, .. } => {
+            Kennzahl::Erste {
+                formel, kennstelle, ..
+            } => {
                 let (i, t) = self.kennpunkt(stand, kennzahl, werte, stapel)?;
-                let punkt = plan.punkt(geo, gitter, i, t)?;
-                let x = *punkt.werte.first()?;
-                let mut gradient = Vec::new();
-                if mit_gradient && self.aufbau.orte_ableiten {
-                    // Der Ort ξ selbst bei festem Anteil; an einem Wechsel `g(ξ) = 0` dazu
-                    // `-dg / g'` (Satz über implizite Funktionen). Gilt die Bedingung schon
-                    // am Anfang, ist ξ der Anfang.
-                    self.kette(
-                        nr,
-                        geo,
-                        &punkt,
-                        &[(Platz::Punkt(0), 1.0)],
-                        1.0,
-                        werte,
-                        &mut gradient,
-                    )?;
-                    if i > 0 || t > 0.0 {
-                        let (_, dg) =
-                            self.am_punkt(nr, geo, &punkt, formel, werte, stapel, true)?;
-                        // Am Knoten die Steigung aus den Feldblöcken (genau wie die
-                        // Knotenwerte), sonst aus dem Polynom des Intervalls.
-                        let knoten = if t <= 0.0 {
-                            Some(i)
-                        } else if t >= 1.0 {
-                            Some(i + 1)
-                        } else {
-                            None
-                        };
-                        let steigung = if let Some((_, abl)) = knoten.and_then(|kn| {
-                            self.am_knoten(nr, geo, gitter, kn, formel, werte, stapel)
-                        }) {
-                            abl
-                        } else {
-                            setze_punkt(werte, plan.basis, &punkt.werte)?;
-                            formel.nach_t(werte, &punkt, stapel)? / punkt.h
-                        };
-                        if steigung == 0.0 || !steigung.is_finite() {
-                            return None;
-                        }
-                        gradient.extend(dg.into_iter().map(|(c, v)| (c, -v / steigung)));
-                    }
-                }
-                Some((x, geo.spanne().abs().max(x.abs()), gradient))
+                let ort = Ortsuche {
+                    nr,
+                    geo,
+                    gitter,
+                    formel,
+                    extrem: false,
+                    kennstelle: *kennstelle,
+                };
+                let (x, g) = self.genauer_ort(&ort, i, t, werte, stapel, mit_gradient)?;
+                Some((x, geo.spanne().abs().max(x.abs()), g))
             }
             Kennzahl::Sprung { freiheit, .. } => {
                 let index = *self.rechnung.index.get(freiheit)?;
@@ -2659,14 +2748,47 @@ impl Rechner<'_> {
         stapel: &mut Vec<f64>,
     ) -> Option<(f64, f64)> {
         let plan = self.plan(nr)?;
+        let punkt = Self::knotenpunkt(plan, geo, gitter, knoten)?;
+        let (wert, ableitung, ..) = Self::steigung_bei(
+            plan,
+            geo,
+            punkt.abschnitt,
+            punkt.werte,
+            formel,
+            werte,
+            stapel,
+        )?;
+        Some((wert, ableitung))
+    }
+
+    /// Der Punkt am Knoten `knoten` (am letzten Knoten das Ende des letzten Intervalls).
+    fn knotenpunkt(
+        plan: &Laufplan,
+        geo: &Geometrie,
+        gitter: &[f64],
+        knoten: usize,
+    ) -> Option<Punkt> {
         let n = geo.intervalle();
-        let punkt = if knoten >= n {
-            plan.punkt(geo, gitter, n.checked_sub(1)?, 1.0)?
+        if knoten >= n {
+            plan.punkt(geo, gitter, n.checked_sub(1)?, 1.0)
         } else {
-            plan.punkt(geo, gitter, knoten, 0.0)?
-        };
-        let abschnitt = punkt.abschnitt;
-        let mut p = punkt.werte;
+            plan.punkt(geo, gitter, knoten, 0.0)
+        }
+    }
+
+    /// Wert und Ableitung nach der Laufgröße einer Formel aus Laufgröße und Zuständen `p`
+    /// (die ersten `1 + ny` Plätze) im Abschnitt `abschnitt`: höchste Ableitungen und
+    /// algebraische Werte aus den Feldblöcken, ihre Ableitungen aus den abgeleiteten
+    /// Feldblöcken. Dazu die Ableitung jedes Platzes nach der Laufgröße.
+    fn steigung_bei(
+        plan: &Laufplan,
+        geo: &Geometrie,
+        abschnitt: usize,
+        mut p: Vec<f64>,
+        formel: &Formel,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+    ) -> Option<(f64, f64, Vec<f64>, Vec<usize>)> {
         let anfang = 1 + plan.ny();
         let m = plan.nf() + plan.alg;
         if plan.bloecke.len() != m {
@@ -2724,13 +2846,14 @@ impl Rechner<'_> {
         }
         let a = jacobi(werte, stapel)?;
         let mut rechts = Vec::with_capacity(m);
+        let mut skalare = Vec::new();
         for f in &bloecke {
             let mut summe = 0.0;
             for (platz, d) in f.ableitungen(werte, stapel)? {
-                if let Platz::Punkt(o) = platz
-                    && o < anfang
-                {
-                    summe += d * strich.get(o)?;
+                match platz {
+                    Platz::Punkt(o) if o < anfang => summe += d * strich.get(o)?,
+                    Platz::Skalar(i) => skalare.push(i),
+                    _ => {}
                 }
             }
             rechts.push(-summe);
@@ -2742,11 +2865,69 @@ impl Rechner<'_> {
         let wert = formel.wert(werte, stapel)?;
         let mut ableitung = 0.0;
         for (platz, d) in formel.ableitungen(werte, stapel)? {
-            if let Platz::Punkt(o) = platz {
-                ableitung += d * strich.get(o)?;
+            match platz {
+                Platz::Punkt(o) => ableitung += d * strich.get(o)?,
+                Platz::Skalar(i) => skalare.push(i),
+                Platz::Kennzahl(_) => {}
             }
         }
-        Some((wert, ableitung))
+        skalare.sort_unstable();
+        skalare.dedup();
+        Some((wert, ableitung, strich, skalare))
+    }
+
+    /// Steigung `S = dE/dx` einer Formel am Knoten (aus den Feldblöcken wie
+    /// [`Self::am_knoten`]), ihre Ableitung nach der Laufgröße und ihre Ableitungen nach den
+    /// Plätzen, von denen sie abhängt: Laufgröße und Zustände am Knoten sowie Größen des Orts
+    /// (bezogene Differenzen, die Feldblöcke liefern die höchsten Ableitungen). Ohne
+    /// Ableitungen der Kollokationspolynome, die am Knoten springen.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Plan, Gitter, Knoten, Formel und Belegung gehören zu einer Auswertung"
+    )]
+    fn steigung_am_knoten(
+        &self,
+        nr: usize,
+        geo: &Geometrie,
+        gitter: &[f64],
+        knoten: usize,
+        formel: &Formel,
+        werte: &mut [f64],
+        stapel: &mut Vec<f64>,
+    ) -> Option<Knotensteigung> {
+        const SCHRITT: f64 = 1e-5;
+        let plan = self.plan(nr)?;
+        let punkt = Self::knotenpunkt(plan, geo, gitter, knoten)?;
+        let anfang = 1 + plan.ny();
+        let massstab = plan.massstaebe(geo, gitter);
+        let mut steigung = |p: Vec<f64>, werte: &mut [f64]| {
+            Self::steigung_bei(plan, geo, punkt.abschnitt, p, formel, werte, stapel)
+        };
+        let (_, s0, strich, skalare) = steigung(punkt.werte.clone(), werte)?;
+        let mut zweite = 0.0;
+        let mut d = Vec::new();
+        for o in 0..anfang {
+            let h = SCHRITT * massstab.get(o)?;
+            let mut p = punkt.werte.clone();
+            *p.get_mut(o)? += h;
+            let (_, plus, ..) = steigung(p.clone(), werte)?;
+            *p.get_mut(o)? -= 2.0 * h;
+            let (_, minus, ..) = steigung(p, werte)?;
+            let ds = (plus - minus) / (2.0 * h);
+            zweite += ds * strich.get(o)?;
+            d.push((Platz::Punkt(o), ds));
+        }
+        for i in skalare {
+            let alt = *werte.get(i)?;
+            let h = SCHRITT * if alt == 0.0 { 1.0 } else { alt.abs() };
+            *werte.get_mut(i)? = alt + h;
+            let plus = steigung(punkt.werte.clone(), werte).map(|s| s.1);
+            *werte.get_mut(i)? = alt - h;
+            let minus = steigung(punkt.werte.clone(), werte).map(|s| s.1);
+            *werte.get_mut(i)? = alt;
+            d.push((Platz::Skalar(i), (plus? - minus?) / (2.0 * h)));
+        }
+        Some((s0, zweite, d))
     }
 
     /// Geschätzter relativer Fehler je Intervall eines aktiven Plans: Rest der Kollokation
@@ -3006,6 +3187,24 @@ impl Rechner<'_> {
     }
 }
 
+/// Schritt in `t` für die Ableitungen am Ort einer Kennzahl.
+const ORT_EPS: f64 = 1e-4;
+
+/// Steigung einer Formel am Knoten, ihre Ableitung nach der Laufgröße und ihre Ableitungen
+/// nach den Plätzen ([`Rechner::steigung_am_knoten`]).
+type Knotensteigung = (f64, f64, Vec<(Platz, f64)>);
+
+/// Was [`Rechner::genauer_ort`] über eine Kennzahl braucht.
+struct Ortsuche<'a> {
+    nr: usize,
+    geo: &'a Geometrie,
+    gitter: &'a [f64],
+    formel: &'a Formel,
+    /// `true`: Extrem (`dE/dx = 0`), sonst erste Stelle (`g = 0`).
+    extrem: bool,
+    kennstelle: Option<usize>,
+}
+
 /// Liegt `(i, t)` an einem Kennknoten (in einem seiner beiden Intervalle), der Knoten selbst.
 fn am_kennknoten(knoten: Option<usize>, n: usize, i: usize, t: f64) -> Option<(usize, f64)> {
     match knoten {
@@ -3258,7 +3457,6 @@ impl Ort<'_, '_> {
             Some(nr) => Some(rechnung.teile.get(&nr).ok_or(RechenFehler::Intern)?),
             None => None,
         };
-        let blockname = |b: Blockkennung| self.frage.blockname(b).to_string();
         let unbekannt: Vec<GroesseId> = teil.map(|t| t.groessen().collect()).unwrap_or_default();
         let unbekannt_menge: HashSet<GroesseId> = unbekannt.iter().copied().collect();
         // Aktive Pläne: gelesen und noch ohne Gitter.
@@ -3382,37 +3580,7 @@ impl Ort<'_, '_> {
             spalte_von,
             nutzbar,
             eingang: Vec::new(),
-            orte_ableiten: false,
         };
-        // Orte als Kennzahl dürfen nicht von Unbekannten dieses Teils abhängen.
-        if let Some(t) = feldteil {
-            for (k, kennzahl) in t.kennzahlen.iter().enumerate() {
-                if !kennzahl.ist_ort() {
-                    continue;
-                }
-                let aktiv_plan = aufbau.aktiv.iter().any(|(p, _)| *p == kennzahl.plan());
-                let (Kennzahl::Extrem { formel, .. } | Kennzahl::Erste { formel, .. }) = kennzahl
-                else {
-                    continue;
-                };
-                let mit_unbekannter = formel.ableitungen.iter().any(
-                    |(p, _)| matches!(p, Platz::Skalar(i) if aufbau.spalte_von.contains_key(i)),
-                );
-                let im_teil = t.zeilen.iter().any(|z| {
-                    z.formel
-                        .ableitungen
-                        .iter()
-                        .any(|(p, _)| *p == Platz::Kennzahl(k))
-                });
-                if (aktiv_plan || mit_unbekannter) && im_teil {
-                    let block = teil
-                        .and_then(|t| t.bloecke().next())
-                        .map(blockname)
-                        .unwrap_or_default();
-                    return Err(spaeter(&block, Spaeter::OrtAlsBedingung));
-                }
-            }
-        }
         // Startwerte: Zustände am Anfang überall, Steigungen null.
         let mut stand = Stand {
             gitter: vec![0.0; aufbau.gitter],
@@ -4302,7 +4470,6 @@ impl Feldrechnung {
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
             eingang: Vec::new(),
-            orte_ableiten: false,
         };
         let lagen = HashMap::new();
         let stand = self.fester_stand(fest);
@@ -4355,7 +4522,6 @@ impl Feldrechnung {
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
             eingang: Vec::new(),
-            orte_ableiten: false,
         };
         let lagen = HashMap::new();
         let nr = self.plaene.iter().position(|p| p.lauf == l)?;
@@ -4419,7 +4585,6 @@ impl Feldrechnung {
             spalte_von: HashMap::new(),
             nutzbar: HashMap::new(),
             eingang: Vec::new(),
-            orte_ableiten: false,
         };
         let lagen = HashMap::new();
         let stand = self.fester_stand(fest);

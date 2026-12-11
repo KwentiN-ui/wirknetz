@@ -285,3 +285,48 @@ fn zwei_gleich_hohe_buckel_sind_knapp() {
     let los = loese(m, &[("L", 3.0), ("k", 1.0)], &["s"]);
     assert!(los.knappe_extreme().is_empty());
 }
+
+/// Ort eines Extrems: `argmax(w) = π/(2k)` für `w = sin(k x)/k`, also Exponent −1 nach `k`.
+#[test]
+fn ort_des_maximums_nach_wellenzahl() {
+    let text =
+        format!("{SCHWINGUNG}quantity xs [m] \"Ort der Spitze\"\nblock Ort: xs = argmax(w)\n");
+    let m = modell(&text);
+    let los = loese(m, &[("L", 3.0), ("k", 1.0)], &["xs"]);
+    let e = exponent(m, &los, "xs", "k");
+    assert!((e + 1.0).abs() < 1e-10, "xs nach k: {e}");
+    assert!(exponent(m, &los, "xs", "L").abs() < 1e-10);
+}
+
+/// Ort der größten Durchbiegung unter einer Einzellast nach dem Ort der Last, gegen
+/// Differenzen.
+#[test]
+fn ort_der_groessten_durchbiegung_nach_ort_der_last() {
+    let text = format!(
+        "{BALKEN}\nquantity xf [m] \"Ort der Durchbiegung\"\nblock Ort: xf = argmax(abs(w))\n"
+    );
+    let m = modell(&text);
+    let mut bekannt = vec![
+        ("q", 0.0),
+        ("F", 20e3),
+        ("a", 0.6),
+        ("L", 2.0),
+        ("E", 210e9),
+        ("b", 0.05),
+        ("h", 0.1),
+    ];
+    let los = loese(m, &bekannt, &["xf"]);
+    let e = exponent(m, &los, "xf", "a");
+    let xf = |a: f64, bekannt: &mut Vec<(&str, f64)>| {
+        bekannt[2].1 = a;
+        loese(m, bekannt, &["xf"])
+            .wert(m.groesse_id("xf").unwrap())
+            .unwrap()
+    };
+    let d = 1e-5;
+    let differenz = (xf(0.6 * (1.0 + d), &mut bekannt).ln()
+        - xf(0.6 * (1.0 - d), &mut bekannt).ln())
+        / ((1.0 + d).ln() - (1.0 - d).ln());
+    eprintln!("xf nach a: {e}, Differenzen {differenz}");
+    assert!(e.abs() > 0.01 && (e - differenz).abs() < 1e-6);
+}

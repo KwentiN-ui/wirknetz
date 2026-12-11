@@ -170,16 +170,18 @@ und in einer anderen Kennzahl (`max(w - w(0[m]))`); ein laufendes Integral
 `integral(q, 0[m], x)` ist ein Verlauf. Der Kern macht daraus innere Größen mit eigener
 Bedingung (`max(V) = max(V)`, bzw. ein Verlauf `I` mit `der(I) = q` und `I(0[m]) = 0`), die
 im Bild nicht erscheinen. Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über
-einen Verlauf, Ableitungen über der Ordnung der Gleichungen, `argmax`/`first` als Bedingung
-im selben Teil, in dem der Verlauf gelöst wird.
+einen Verlauf und Ableitungen über der Ordnung der Gleichungen. `argmax`, `argmin` und
+`first` dürfen auch Bedingung sein (`t_95 = first(omega >= 0.95*omega_0)` mit bekanntem
+`t_95` und gesuchtem `J`); eine Stelle von `jump` oder `w(a)` mit gesuchtem `a` im selben
+Teil geht noch nicht.
 
 Einflüsse, Exponenten, Waage und Grenzabstände gibt es auch bei Fragen mit Verläufen. Der Kern
 leitet dazu das ganze diskrete System ab (das Gitter wandert mit Grenzen wie `L` und Stellen
 wie `a`), die Zahlen passen also genau zu den angezeigten Werten. `max` und `min` wirken über
-den Wert an ihrer Stelle, `first` zusätzlich über das Wandern der Stelle. Hat ein `max` einen
-zweiten, fast gleich hohen Buckel, kennzeichnet die Antwort das: Der Einfluss gilt dann nur in
-Richtung des heutigen Buckels. Liest ein Block den Ort eines Extrems (`argmax`, `argmin`),
-fehlt der Einfluss noch, und die Antwort sagt warum.
+den Wert an ihrer Stelle, `argmax`, `argmin` und `first` über das Wandern der Stelle. Hat ein
+`max` einen zweiten, fast gleich hohen Buckel, kennzeichnet die Antwort das: Der Einfluss gilt
+dann nur in Richtung des heutigen Buckels. Ist das System an der Lösung singulär, fehlt der
+Einfluss, und die Antwort sagt warum.
 
 ## Tabellen, Kennlinien und Fälle
 

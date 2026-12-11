@@ -296,8 +296,8 @@ impl fmt::Display for Typfehler {
             ),
             Self::KennwertImVerlauf { funktion, groesse } => schreibe!(
                 f,
-                "{funktion}(...) über \"{groesse}\" in einem Block, der für alle Stellen gilt, kommt später; lege die Zahl als eigene Größe an",
-                "{funktion}(...) of \"{groesse}\" in a block that holds at every position comes later; introduce the number as a quantity of its own"
+                "{funktion}(...) über \"{groesse}\" in einem Block eines Bausteins, der für alle Stellen gilt, kann der Kern noch nicht (kommt später; im Modell selbst geht es); lege die Zahl im Baustein als eigene Größe mit eigenem Block an",
+                "{funktion}(...) of \"{groesse}\" in a block of a building block that holds at every position is not supported yet (coming later; it works in the model itself); introduce the number as a quantity with its own block inside the building block"
             ),
             Self::NurInFormeln { groesse } => schreibe!(
                 f,
