@@ -401,6 +401,12 @@ fn korrekturen_aus_der_zeile() {
             "{text:?}: keine Korrektur ergibt {erwartet:?}: {liste:?}"
         );
     }
+    // Altes Schlüsselwort, das auch ein ähnlicher Name wäre: nur einmal.
+    let liste = korrekturen("quantity a [m] \"x\"\npunkt P: a = 2[m]\n", &Dateien::new());
+    assert_eq!(
+        ersetzungen(&liste),
+        [(Ersetzungsart::Zeilenanfang, "point")]
+    );
     // `end` außerhalb eines Bausteins: die Zeile entfernen.
     let liste = korrekturen("quantity a [m] \"x\"\nend\n", &Dateien::new());
     assert!(matches!(

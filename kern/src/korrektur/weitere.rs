@@ -55,7 +55,7 @@ const ALTE_WOERTER: [(&str, &str); 38] = [
 
 /// Zeichen, die man aus Textverarbeitung und Formelsatz mitbringt, und ihre Schreibweise
 /// in Formeln.
-const SCHREIBWEISEN: [(char, &str); 16] = [
+const SCHREIBWEISEN: [(char, &str); 15] = [
     ('×', "*"),
     ('·', "*"),
     ('⋅', "*"),
@@ -71,7 +71,6 @@ const SCHREIBWEISEN: [(char, &str); 16] = [
     ('²', "^2"),
     ('³', "^3"),
     ('¹', "^1"),
-    ('√', "sqrt"),
 ];
 
 /// Buchstabe, kombinierendes Zeichen und das fertige Zeichen.
@@ -201,6 +200,19 @@ fn ist_code(zeichen: &[char]) -> Vec<bool> {
     code
 }
 
+/// Ob Zeichen `i` außerhalb von Anführungszeichen und vor einem Kommentar steht.
+fn ausserhalb_text(zeichen: &[char], i: usize) -> bool {
+    let mut in_text = false;
+    for z in zeichen.iter().take(i) {
+        match z {
+            '"' => in_text = !in_text,
+            '#' if !in_text => return false,
+            _ => {}
+        }
+    }
+    !in_text
+}
+
 impl Verzeichnis {
     /// Die Zeichen von Zeile `nummer`.
     fn zeichen(&self, nummer: usize) -> Option<Vec<char>> {
@@ -326,7 +338,6 @@ impl Verzeichnis {
     /// `[]` in der Zeile: `[1]`.
     pub(super) fn einheit_eins(&self, nummer: usize) -> Option<Korrektur> {
         let zeichen = self.zeichen(nummer)?;
-        let code = ist_code(&zeichen);
         let i = (0..zeichen.len()).find(|i| {
             zeichen.get(*i) == Some(&'[')
                 && zeichen
@@ -334,7 +345,7 @@ impl Verzeichnis {
                     .skip(i + 1)
                     .find(|z| !z.is_whitespace())
                     .is_some_and(|z| *z == ']')
-                && (*i == 0 || code.get(i - 1).copied().unwrap_or(true))
+                && ausserhalb_text(&zeichen, *i)
         })?;
         let laenge = zeichen.iter().skip(i).position(|z| *z == ']')? + 1;
         Some(Korrektur::Ersetze {
@@ -412,9 +423,10 @@ impl Verzeichnis {
         })
     }
 
-    /// Das englische Schlüsselwort für ein altes deutsches an der Stelle.
-    pub(super) fn englisch(&self, s: Stelle, wort: &str) -> Option<Korrektur> {
-        let neu = englisches_wort(wort)?;
+    /// Das englische Schlüsselwort für ein altes deutsches an der Stelle, wenn es unter
+    /// `erlaubt` ist (was an der Stelle eine Zeile beginnen darf).
+    pub(super) fn englisch(&self, s: Stelle, wort: &str, erlaubt: &[&str]) -> Option<Korrektur> {
+        let neu = englisches_wort(wort).filter(|neu| erlaubt.contains(neu))?;
         let (stueck, _) = self.stueck(s)?;
         (stueck == wort).then(|| Korrektur::Ersetze {
             art: Ersetzungsart::Zeilenanfang,

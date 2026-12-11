@@ -30,8 +30,8 @@
 //!
 //! [`Verzeichnis::korrekturen_zu_hinweis`] gibt dasselbe zu einem Hinweis: ähnliche Namen
 //! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt; die Zeile
-//! entfernen für einen zweiten Eintrag in `layout` oder `symbol` (der erste gilt); für
-//! einen Eintrag, dessen Element es nicht gibt, ähnliche Namen und das Entfernen.
+//! entfernen für einen zweiten Eintrag in `layout` oder `symbol` (der erste gilt) und für
+//! einen Eintrag, dessen Element es nicht gibt (in `layout` zuerst ähnliche Namen).
 //!
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
 //! im Text und hat einen eigenen Fehler.
@@ -580,7 +580,9 @@ impl Verzeichnis {
     fn aus_der_zeile(&self, fehler: &LeseFehler) -> Vec<Korrektur> {
         use crate::ModellFehler;
         use crate::bild::BildFehler;
-        use crate::symbol::SymbolFehler;
+        use crate::frage::Fragewort;
+        use crate::lesen::ZEILENANFAENGE;
+        use crate::symbol::{FORMEN, SymbolFehler};
         use crate::werkzeug::{Rahmenfehler, WerkzeugFehler};
         let s = fehler.stelle;
         let mut liste = Vec::new();
@@ -616,10 +618,15 @@ impl Verzeichnis {
             LeseUrsache::Nutze(NutzeFehler::UngueltigerPfad { .. }) => {
                 liste.extend(self.schraegstriche(s));
             }
-            LeseUrsache::UnbekannteZeile { wort }
-            | LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort })
-            | LeseUrsache::Symbol(SymbolFehler::UnbekannteForm { wort }) => {
-                liste.extend(self.englisch(s, wort));
+            LeseUrsache::UnbekannteZeile { wort } => {
+                liste.extend(self.englisch(s, wort, &ZEILENANFAENGE));
+            }
+            LeseUrsache::Frage(FragenFehler::UnbekanntesWort { wort }) => {
+                let erlaubt = Fragewort::ALLE.map(Fragewort::wort);
+                liste.extend(self.englisch(s, wort, &erlaubt));
+            }
+            LeseUrsache::Symbol(SymbolFehler::UnbekannteForm { wort }) => {
+                liste.extend(self.englisch(s, wort, &FORMEN));
             }
             LeseUrsache::Bild(BildFehler::EndeFehlt)
             | LeseUrsache::Symbol(SymbolFehler::EndeFehlt)
@@ -638,7 +645,10 @@ impl Verzeichnis {
     /// Die Korrekturvorschläge zu einem Hinweis der gelesenen Datei: Nennt eine Frage
     /// einen Namen, den es nicht gibt (Größe, Nachweis, Punkt, Auswahl, Zeile einer
     /// Auswahl), höchstens [`HOECHSTENS_AEHNLICHE`] ähnliche unter dem, was an der Stelle
-    /// gültig ist, die ähnlichsten zuerst. Zu jedem anderen Hinweis nichts.
+    /// gültig ist, die ähnlichsten zuerst. Ein zweiter Eintrag in `layout` oder `symbol`
+    /// (der erste gilt) und ein `port` im Symbol, das kein Anschluss ist: die Zeile
+    /// entfernen. Ein Eintrag in `layout` für ein Element, das es nicht gibt: ähnliche
+    /// Namen ohne Eintrag, dann die Zeile entfernen. Zu jedem anderen Hinweis nichts.
     #[must_use]
     pub fn korrekturen_zu_hinweis(&self, hinweis: &Hinweis, quelle: &dyn Quelle) -> Vec<Korrektur> {
         if hinweis.stelle.datei != Datei::HAUPT {
@@ -646,15 +656,17 @@ impl Verzeichnis {
         }
         let hindernis = match &hinweis.ursache {
             Hinweisursache::Frage { hindernis, .. } => hindernis,
-            // Der erste Eintrag gilt: Der zweite kann weg, ohne dass sich etwas ändert.
-            Hinweisursache::BildDoppelt { .. } | Hinweisursache::SymbolDoppelt { .. } => {
+            // Der erste Eintrag gilt: Der zweite kann weg, ohne dass sich etwas ändert. Im
+            // Symbol wären ähnliche Namen oft Größen, die auch keine Anschlüsse sind.
+            Hinweisursache::BildDoppelt { .. }
+            | Hinweisursache::SymbolDoppelt { .. }
+            | Hinweisursache::SymbolOhneAnschluss { .. } => {
                 return vec![Korrektur::ZeileEntfernen {
                     zeile: hinweis.stelle.zeile,
                 }];
             }
             // Ein Eintrag für ein Element, das es nicht gibt: vertippt oder übrig.
-            Hinweisursache::BildOhneElement { name, .. }
-            | Hinweisursache::SymbolOhneAnschluss { name } => {
+            Hinweisursache::BildOhneElement { name, .. } => {
                 let mut liste = self.namen_im_eintrag(hinweis.stelle, name, quelle);
                 liste.push(Korrektur::ZeileEntfernen {
                     zeile: hinweis.stelle.zeile,
@@ -722,7 +734,15 @@ impl Verzeichnis {
         if groesse_fehlt(&fehler.ursache) && fehler.art == Fehlerart::Eigen {
             liste.extend(self.anlegen(fehler.stelle, quelle));
         }
-        liste
+        // Dieselbe Korrektur aus zwei Quellen (altes Schlüsselwort und ähnlicher Name) nur
+        // einmal.
+        let mut einmal = Vec::with_capacity(liste.len());
+        for k in liste {
+            if !einmal.contains(&k) {
+                einmal.push(k);
+            }
+        }
+        einmal
     }
 }
 
