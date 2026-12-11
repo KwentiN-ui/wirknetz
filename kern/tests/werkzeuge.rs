@@ -617,12 +617,52 @@ end
         assert!(relativ(*ist, soll) < 1e-12, "{ist} {soll} {w:?}");
     }
 
-    let offen = ROHR.replace("    line H E\n", "");
-    let gelesen = lies_modell_alles(&offen);
-    let [fehler] = gelesen.fehler.as_slice() else {
-        panic!("{:?}", gelesen.fehler);
-    };
-    assert!(fehler.ursache.to_string().contains("offen"), "{fehler:?}");
+    // Offene Ketten sind ein Hinweis, kein Fehler: Ein halb gezeichnetes Rechteck liest
+    // sich, hat aber keine Fläche; `area(Profil)` bleibt dann ein Fehler an der Formel.
+    let halb = ROHR
+        .replace("    line H E\n", "")
+        .replace("    line D A\n", "");
+    let gelesen = lies_modell_alles(&halb);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let offen: Vec<_> = gelesen
+        .hinweise
+        .iter()
+        .filter_map(|h| match &h.ursache {
+            Hinweisursache::KonturOffen { von, bis, .. } => {
+                Some((h.stelle.zeile, von.as_str(), bis.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    // Die Kette A-B-C-D endet an A und D, die Kette E-F-G-H an E und H; der Hinweis
+    // steht am ersten Ende in der Zeile seines Elements.
+    assert_eq!(
+        offen,
+        [(14, "A", "D"), (17, "E", "H")],
+        "{:?}",
+        gelesen.hinweise
+    );
+    let modell = gelesen.modell.unwrap();
+    let Werkzeugblock::Skizze(skizze) = &modell.werkzeug("Profil").unwrap().block;
+    assert!(skizze.konturen().is_empty());
+    assert!(modell.groesse_id("Profil.area").is_none());
+    let mit_flaeche = format!("{halb}quantity A [mm^2]\nblock Flaeche: A = area(Profil)\n");
+    assert!(!lies_modell_alles(&mit_flaeche).fehler.is_empty());
+
+    // Eine zusätzliche offene Kette neben dem Rohr ändert die Fläche nicht.
+    let mit_kette = rohr_mit_werten().replace(
+        "    line A B\n",
+        "    point X 80, 0\n    point Y 80, 40\n    point Z 90, 40\n    line X Y\n    line Y Z\n    line A B\n",
+    );
+    let gelesen = lies_modell_alles(&mit_kette);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(gelesen.hinweise.iter().any(|h| matches!(
+        &h.ursache,
+        Hinweisursache::KonturOffen { von, bis, .. } if von == "X" && bis == "Z"
+    )));
+    let modell = gelesen.modell.unwrap();
+    let w = loese(&modell, &[("b", 60.0), ("h", 40.0), ("t", 5.0)], &["A"]).unwrap();
+    assert!(relativ(w[0], 60.0 * 40.0 - 50.0 * 30.0) < 1e-12, "{w:?}");
 
     let kreuz = ROHR.replace("point C  60,  40", "point C  -20,  40");
     let gelesen = lies_modell_alles(&kreuz);

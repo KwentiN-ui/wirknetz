@@ -52,7 +52,7 @@ pub mod skizze;
 mod ziehen;
 
 pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
-pub use flaeche::{Klappung, Kontur, Konturfehler};
+pub use flaeche::{Klappung, Kontur, Konturfehler, OffeneKette};
 pub use freiheit::Werkzeugfreiheit;
 pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
 
@@ -382,9 +382,25 @@ pub trait Werkzeug: Sized + Clone + fmt::Debug + PartialEq {
         false
     }
 
+    /// Hinweise des fehlerfrei gelesenen Werkzeugs (bei der Skizze offene Ketten).
+    fn hinweise(&self, _kopf: &Werkzeugkopf) -> Vec<Werkzeughinweis> {
+        Vec::new()
+    }
+
     /// Die Stücke einer Zeile (Bytes), die Formeln über Größen des Modells sind: für
     /// Verzeichnis, Umbenennen und Hervorhebung.
     fn formelstuecke(zeile: &str) -> Vec<(usize, usize)>;
+}
+
+/// Ein Hinweis eines Werkzeugs zu einer seiner Zeilen, siehe [`Werkzeug::hinweise`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Werkzeughinweis {
+    /// Die Zeile (unter den gelesenen Zeilen des Abschnitts).
+    pub zeile: usize,
+    /// Das Wort der Zeile, auf das er zeigt; die ganze Zeile, wenn es dort nicht steht.
+    pub wort: String,
+    /// Warum er steht.
+    pub ursache: crate::bild::Hinweisursache,
 }
 
 /// Ein gelesenes Werkzeug, welcher Art auch immer.
@@ -434,6 +450,16 @@ impl Werkzeugblock {
             Self::Skizze(w) => w.ast_treu(),
             #[cfg(test)]
             Self::Probe(w) => w.ast_treu(),
+        }
+    }
+
+    /// Siehe [`Werkzeug::hinweise`].
+    #[must_use]
+    pub fn hinweise(&self, kopf: &Werkzeugkopf) -> Vec<Werkzeughinweis> {
+        match self {
+            Self::Skizze(w) => w.hinweise(kopf),
+            #[cfg(test)]
+            Self::Probe(w) => w.hinweise(kopf),
         }
     }
 }
@@ -1009,6 +1035,19 @@ pub(crate) fn lies_groessen<'r, 'a>(
         .iter()
         .filter_map(|&i| alle.get(i).copied())
         .collect();
+    for h in block.hinweise(&kopf) {
+        let Some(zeile) = texte.get(h.zeile) else {
+            continue;
+        };
+        let stueck = zeile
+            .split(|z: char| !(z.is_alphanumeric() || z == '_'))
+            .find(|w| *w == h.wort)
+            .unwrap_or(zeile);
+        sammler.hinweis(crate::bild::Hinweis {
+            stelle: sammler.karten.stelle(stueck),
+            ursache: h.ursache,
+        });
+    }
     let nummern: Vec<usize> = lesbar
         .iter()
         .filter_map(|&i| roh.zeilen.get(i).map(|z| z.nummer))

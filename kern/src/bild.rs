@@ -464,6 +464,16 @@ pub enum Hinweisursache {
         /// Die Bedingung, wie sie dasteht.
         bedingung: String,
     },
+    /// Eine Kette von Elementen einer Skizze ist offen: Sie zählt nicht zur Fläche. Die
+    /// Stelle ist der Punkt am ersten Ende in der Zeile seines Elements.
+    KonturOffen {
+        /// Name des Werkzeugs.
+        werkzeug: String,
+        /// Der Punkt am ersten Ende.
+        von: String,
+        /// Der Punkt am anderen Ende.
+        bis: String,
+    },
 }
 
 impl Hinweisursache {
@@ -520,6 +530,11 @@ impl fmt::Display for Hinweisursache {
                 f,
                 "{werkzeug}: die Bedingung \"{bedingung}\" folgt schon aus den früheren oder widerspricht ihnen",
                 "{werkzeug}: the constraint \"{bedingung}\" already follows from the earlier ones or contradicts them"
+            ),
+            Self::KonturOffen { werkzeug, von, bis } => schreibe!(
+                f,
+                "{werkzeug}: die Kontur ist zwischen {von} und {bis} offen und zählt nicht zur Fläche",
+                "{werkzeug}: the contour is open between {von} and {bis} and does not count towards the area"
             ),
             Self::BildOhneElement { art, name } => schreibe!(
                 f,
