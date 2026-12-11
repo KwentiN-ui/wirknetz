@@ -3,7 +3,8 @@
 //!
 //! Das Lesen gibt dazu drei Hinweise ([`crate::Gelesen::hinweise`]), nie Fehler:
 //! - [`Hinweisursache::GroesseOhneVerwendung`]: Kein Block (auch kein Nachweis) und kein
-//!   Teil der Ebene nennt die Größe. Punkte, Fragen und die Lage zählen nicht. Ein Anschluss
+//!   Teil der Ebene nennt die Größe (die Grenzen eines `domain` zählen). Punkte, Fragen
+//!   und die Lage zählen nicht. Ein Anschluss
 //!   zählt nur als verwendet, wenn der Baustein ihn innen verwendet.
 //! - [`Hinweisursache::GroesseInEinemBlock`]: Genau ein Block nennt die Größe, sie ist
 //!   kein Anschluss, keinem Teil übergeben und hat keine Art (`design`, `demand`,
@@ -202,6 +203,19 @@ impl<E: Ebene> Modell<E> {
                 {
                     *z += 1;
                     *l = id.nummer();
+                }
+            }
+        }
+        // Die Grenzen eines Bereichs (`domain t 0..t_end`) verwenden ihre Größen.
+        for (_, lauf) in self.laeufe.alle().iter() {
+            for groesse in lauf
+                .von()
+                .groessen()
+                .into_iter()
+                .chain(lauf.bis().groessen())
+            {
+                if let Some(z) = zahl.get_mut(groesse.nummer()) {
+                    *z += 1;
                 }
             }
         }
