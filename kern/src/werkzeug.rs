@@ -58,7 +58,7 @@ pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, S
 
 /// Die Werkzeuge, die es gibt: die geschlossene Liste. Jedes hat ein Schlüsselwort, mit dem
 /// sein Abschnitt beginnt.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Werkzeugart {
     /// Die ebene Skizze `sketch` ([`skizze`]).
     Skizze,
@@ -493,6 +493,68 @@ impl Werkzeugblock {
             #[cfg(test)]
             Self::Probe(_) => Ok(()),
         }
+    }
+}
+
+/// Die Verbindungen eines Werkzeugs zur Ebene: für die Kanten des Werkzeugknotens im Bild.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Werkzeugkanten {
+    /// Die Größen des Modells, die das Werkzeug bindet (sie stehen in seinen Bedingungen,
+    /// etwa `distance A B = b`), in der Reihenfolge der Kennungen.
+    pub gebunden: Vec<GroesseId>,
+    /// Die Blöcke außerhalb des Werkzeugs, die seine Ergebnisse oder Koordinaten nutzen
+    /// (etwa `I = inertia_y(Profil)`), in der Reihenfolge der Kennungen.
+    pub nutzer: Vec<BlockId>,
+}
+
+impl crate::modell::Modell {
+    /// Das Werkzeug mit dieser Kennung.
+    #[must_use]
+    pub fn werkzeug_nach_id(&self, id: crate::id::WerkzeugId) -> Option<&Werkzeugeintrag> {
+        use crate::id::Kennung as _;
+        self.werkzeuge().get(id.nummer())
+    }
+
+    /// Die Kennung des Werkzeugs mit diesem Namen.
+    #[must_use]
+    pub fn werkzeug_id(&self, name: &str) -> Option<crate::id::WerkzeugId> {
+        use crate::id::Kennung as _;
+        let name = crate::ausdruck::gefaltet(name.trim());
+        self.werkzeuge()
+            .iter()
+            .position(|w| w.kopf.name == name)
+            .and_then(crate::id::WerkzeugId::aus_nummer)
+    }
+
+    /// Die Kanten des Werkzeugs `id` im Bild der Ebene.
+    #[must_use]
+    pub fn werkzeugkanten(&self, id: crate::id::WerkzeugId) -> Option<Werkzeugkanten> {
+        let eintrag = self.werkzeug_nach_id(id)?;
+        let innen: std::collections::HashSet<GroesseId> =
+            eintrag.groessen.iter().copied().collect();
+        let mut gebunden = std::collections::BTreeSet::new();
+        for &b in &eintrag.bloecke {
+            for g in self
+                .block(b)
+                .map(|b| b.inhalt().ports())
+                .unwrap_or_default()
+            {
+                if !innen.contains(&g) {
+                    gebunden.insert(g);
+                }
+            }
+        }
+        let nutzer = self
+            .bloecke()
+            .iter()
+            .filter(|(b, _)| !self.ist_innenblock(*b))
+            .filter(|(_, block)| block.inhalt().ports().iter().any(|g| innen.contains(g)))
+            .map(|(b, _)| b)
+            .collect();
+        Some(Werkzeugkanten {
+            gebunden: gebunden.into_iter().collect(),
+            nutzer,
+        })
     }
 }
 

@@ -128,6 +128,14 @@ pub enum Umbauhindernis {
         /// Die Verwendung auf der anderen Seite.
         stelle: Stelle,
     },
+    /// Ein Werkzeug würde über die Grenze des Bausteins hinweg gebraucht: Seine Ergebnisse
+    /// und Koordinaten sind keine Anschlüsse.
+    WerkzeugUeberGrenze {
+        /// Das Werkzeug.
+        name: String,
+        /// Die Verwendung auf der anderen Seite.
+        stelle: Stelle,
+    },
     /// Etwas in der Menge nennt über ein Teil außerhalb etwas anderes als eine Größe.
     PfadNachAussen {
         /// Die Stelle des Pfads.
@@ -189,6 +197,11 @@ impl fmt::Display for Umbauhindernis {
                 f,
                 "der Katalog \"{name}\" würde innen und außen gebraucht ({stelle})",
                 "the catalog \"{name}\" would be needed inside and outside ({stelle})"
+            ),
+            Self::WerkzeugUeberGrenze { name, stelle } => schreibe!(
+                f,
+                "das Werkzeug \"{name}\" würde innen und außen gebraucht ({stelle})",
+                "the tool \"{name}\" would be needed inside and outside ({stelle})"
             ),
             Self::PfadNachAussen { stelle } => schreibe!(
                 f,
@@ -874,6 +887,10 @@ impl Quelltext {
                     }
                 }
                 (_, Info::Auswahl { katalog: true, .. }) => hindernisse.push(katalog()),
+                (_, Info::Werkzeug(_)) => hindernisse.push(Umbauhindernis::WerkzeugUeberGrenze {
+                    name: eintrag.name.clone(),
+                    stelle: vorkommen.stelle,
+                }),
                 ((false, true), Info::Teil { .. }) => {
                     ersetzungen.setze(vorkommen.stelle, 0, format!("{teil}."));
                     umgeschrieben.push(vorkommen.stelle);
@@ -1039,7 +1056,7 @@ impl Quelltext {
             }
             entfernt.insert(*platz);
             if let Some(k) = lage.schluessel(*platz)
-                && let Some(art) = Bildart::von_elementart(k.art)
+                && let Some(art) = self.stuecke.get(*platz).and_then(Stueck::bildart)
             {
                 let eintrag = v.bereiche.get(lage.bereich).and_then(|b| match art {
                     Bildart::Block => b.bloecke.get(&k.name),

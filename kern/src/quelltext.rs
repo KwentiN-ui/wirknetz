@@ -178,6 +178,17 @@ impl Stueck {
         &self.text
     }
 
+    /// Die Art seines Eintrags im Abschnitt `layout`, wenn das Stück ein Element ist, das
+    /// im Bild liegt; für ein Werkzeug nach dem Wort seiner Kopfzeile.
+    #[must_use]
+    pub fn bildart(&self) -> Option<Bildart> {
+        let schluessel = self.schluessel()?;
+        if schluessel.art == Elementart::Werkzeug {
+            return Werkzeugart::von(erstes_wort(&self.text).0).map(Bildart::Werkzeug);
+        }
+        Bildart::von_elementart(schluessel.art)
+    }
+
     fn schluessel(&self) -> Option<&Schluessel> {
         match &self.art {
             Stueckart::Element(s) => Some(s),
@@ -1390,7 +1401,10 @@ impl Quelltext {
         {
             von -= 1;
         }
-        let lagezeile = Bildart::von_elementart(schluessel.art)
+        let lagezeile = self
+            .stuecke
+            .get(platz.0)
+            .and_then(Stueck::bildart)
             .map(|art| (art, schluessel.name.clone(), schluessel.baustein.clone()));
         self.stuecke.drain(von..bis.min(self.stuecke.len()));
         if let Some((art, name, ebene)) = lagezeile {

@@ -820,3 +820,135 @@ fn umklappen_ist_ein_fehler() {
     nach[4] = ("b", werte["b"]);
     loese(&modell, &nach, &["A"]).unwrap();
 }
+
+/// Das Werkzeug ist im Bild ein Knoten: Der Abschnitt `layout` nennt seinen Ort, und die
+/// Kanten führen zu den Größen, die es bindet, und zu den Blöcken, die seine Ergebnisse
+/// nutzen. Seine inneren Größen und Blöcke sind keine eigenen Knoten.
+#[test]
+fn werkzeug_im_bild() {
+    use wirknetz_kern::bild::{Bildart, Bildelement, Bildort};
+    let text = format!(
+        "{}\nlayout\n    sketch Profil: 300, 200\n    quantity b: 10, 20\nend\n",
+        include_str!("../../modelle/rechteckrohr.wn")
+    );
+    let gelesen = lies_modell_alles(&text);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let id = modell.werkzeug_id("Profil").unwrap();
+    let knoten = Bildelement::Werkzeug(id);
+    assert_eq!(modell.lage().ort(knoten), Some(Bildort { x: 300, y: 200 }));
+    assert_eq!(
+        modell.bildname(knoten),
+        Some((Bildart::Werkzeug(Werkzeugart::Skizze), "Profil"))
+    );
+    let elemente: Vec<_> = modell.bildelemente().collect();
+    assert!(elemente.contains(&knoten));
+    let innen = modell.groesse_id("Profil.C.y").unwrap();
+    assert!(!elemente.contains(&Bildelement::Groesse(innen)));
+
+    let kanten = modell.werkzeugkanten(id).unwrap();
+    let namen: Vec<&str> = kanten
+        .gebunden
+        .iter()
+        .map(|&g| modell.groesse(g).unwrap().name())
+        .collect();
+    assert_eq!(namen, ["b", "h", "t"]);
+    let nutzer: Vec<&str> = kanten
+        .nutzer
+        .iter()
+        .map(|&b| modell.block(b).unwrap().name())
+        .collect();
+    assert_eq!(nutzer, ["Flächenmoment", "Fläche"]);
+
+    // Der Editor: Die Zeile `sketch` im Abschnitt `layout` beginnt kein Werkzeug; den Ort
+    // setzt und entfernt der Quelltext wie bei jedem anderen Element.
+    let mut q = Quelltext::lies(&text);
+    assert_eq!(
+        q.formatiert().text,
+        Quelltext::lies(&q.formatiert().text).formatiert().text
+    );
+    q.setze_lage(
+        None,
+        &[wirknetz_kern::quelltext::Lagewunsch {
+            art: Bildart::Werkzeug(Werkzeugart::Skizze),
+            name: "Profil",
+            ort: Bildort { x: 40, y: 50 },
+        }],
+    )
+    .unwrap();
+    let geschrieben = q.schreibe();
+    assert!(
+        geschrieben.contains("    sketch Profil: 40, 50\n"),
+        "{geschrieben}"
+    );
+    let platz = q.finde(Elementart::Werkzeug, "Profil", None).unwrap();
+    q.entferne(platz).unwrap();
+    assert!(!q.schreibe().contains("sketch Profil"), "{}", q.schreibe());
+
+    // Ein unbekanntes Werkzeug in der Lage ist ein Hinweis wie eine unbekannte Größe.
+    let falsch = text.replace("sketch Profil:", "sketch Profill:");
+    let gelesen = lies_modell_alles(&falsch);
+    assert!(gelesen.fehler.is_empty());
+    assert!(gelesen.hinweise.iter().any(|h| h.ursache
+        == Hinweisursache::BildOhneElement {
+            art: Bildart::Werkzeug(Werkzeugart::Skizze),
+            name: "Profill".into()
+        }));
+}
+
+/// Ein Werkzeug umbenennen: Kopfzeile, `f(Name)`, die Pfade seiner inneren Größen
+/// (`Name.P.y`) und seine Zeile im Abschnitt `layout`, gleich von welcher Stelle aus.
+#[test]
+fn werkzeug_umbenennen() {
+    use std::collections::BTreeMap;
+    use wirknetz_kern::textstelle::Textort;
+    use wirknetz_kern::umbenennen::benenne_um;
+    use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
+
+    let text = format!(
+        "{}\nquantity zc [mm] \"Höhe der Ecke C\"\nblock Ecke: zc = Profil.C.z\n\nlayout\n    sketch Profil: 300, 200\nend\n",
+        include_str!("../../modelle/rechteckrohr.wn")
+    );
+    let dateien: BTreeMap<String, String> = BTreeMap::from([("rohr.wn".to_owned(), text.clone())]);
+    let auskunft = |zeile: &str, wort: &str| {
+        let (nummer, inhalt) = text
+            .lines()
+            .enumerate()
+            .find(|(_, z)| z.trim_start().starts_with(zeile))
+            .unwrap();
+        let byte = inhalt.find(wort).unwrap();
+        let ort = Textort {
+            zeile: nummer + 1,
+            spalte: inhalt[..byte].chars().count() + 1,
+        };
+        let Auskunft::Name(n) = Verzeichnis::neu("rohr.wn", &text, &dateien).auskunft(ort) else {
+            panic!("kein Name bei {wort}");
+        };
+        n
+    };
+    let kopf = auskunft("sketch Profil [mm]", "Profil");
+    assert_eq!(kopf.bedeutung, Bedeutung::Werkzeug(Werkzeugart::Skizze));
+    // Kopf (Festlegung), zwei Funktionen, ein Pfad, die Lage.
+    assert_eq!(kopf.verwendungen.len(), 4, "{:?}", kopf.verwendungen);
+    for (zeile, wort) in [
+        ("sketch Profil [mm]", "Profil"),
+        ("block Flächenmoment", "Profil"),
+        ("block Ecke", "Profil"),
+        ("sketch Profil:", "Profil"),
+    ] {
+        let n = auskunft(zeile, wort);
+        let neu = benenne_um(&dateien, &n.ziel, "Rohr").unwrap();
+        let neu = &neu.dateien.first().unwrap().text;
+        assert!(neu.contains("sketch Rohr [mm] \"Rechteckrohr\""), "{neu}");
+        assert!(neu.contains("I = inertia_y(Rohr)"), "{neu}");
+        assert!(neu.contains("A = area(Rohr)"), "{neu}");
+        assert!(neu.contains("zc = Rohr.C.z"), "{neu}");
+        assert!(neu.contains("    sketch Rohr: 300, 200"), "{neu}");
+        assert_eq!(neu.matches("Profil").count(), 1, "{neu}"); // nur im Kommentar
+        let gelesen = lies_modell_alles(neu);
+        assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+        assert!(gelesen.modell.unwrap().werkzeug("Rohr").is_some());
+    }
+    // Der Name einer Größe ist vergeben.
+    assert!(benenne_um(&dateien, &kopf.ziel, "b").is_err());
+}

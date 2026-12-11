@@ -279,8 +279,14 @@ layout
     quantity F:      40, 480
     block Spannung:  200, 480
     part s1:         400, 300
+    sketch Profil:   300, 200
 end
 ```
+
+Ein Werkzeug wie eine Skizze steht mit seinem Wort (`sketch`) im Abschnitt; im Bild ist es
+ein Knoten, verbunden mit den Größen, die seine Bedingungen nennen, und den Blöcken, die
+seine Ergebnisse (`area(Profil)`) oder Koordinaten (`Profil.C.z`) nutzen. Seine inneren
+Größen und Blöcke haben keine eigene Zeile.
 
 ## Gespeicherte Fragen
 

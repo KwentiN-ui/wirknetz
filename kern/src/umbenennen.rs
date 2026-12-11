@@ -188,7 +188,8 @@ fn name_und_reichweite(ziel: &Ziel) -> (&str, Option<&str>) {
         | Ziel::Auswahl { bereich, name }
         | Ziel::Wert { bereich, name, .. }
         | Ziel::Block { bereich, name }
-        | Ziel::Teil { bereich, name } => (
+        | Ziel::Teil { bereich, name }
+        | Ziel::Werkzeug { bereich, name } => (
             name,
             bereich.baustein.is_none().then_some(bereich.datei.as_str()),
         ),
@@ -219,7 +220,9 @@ fn gueltig(ziel: &Ziel, neu: &str) -> bool {
 fn vergeben(v: &Verzeichnis, nummer: usize, eintrag: &Eintrag, neu: &str) -> Option<usize> {
     let bereich = v.bereiche.get(eintrag.bereich)?;
     let schon = match &eintrag.info {
-        Info::Groesse | Info::Auswahl { .. } | Info::Teil { .. } => bereich.namen.get(neu).copied(),
+        Info::Groesse | Info::Auswahl { .. } | Info::Teil { .. } | Info::Werkzeug(_) => {
+            bereich.namen.get(neu).copied()
+        }
         Info::Block { .. } => bereich.bloecke.get(neu).copied(),
         Info::Wert { auswahl } => v.wert_von(*auswahl, neu),
         Info::Baustein { .. } => v.bausteine.get(neu).copied(),
