@@ -18,7 +18,7 @@ use crate::ausdruck::Ausdruck;
 use crate::einheit::{self, Einheit, EinheitFehler, Unstimmigkeit};
 use crate::fall::Faelle;
 use crate::id::{
-    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Kennung,
+    AuswahlId, BausteinId, Bausteinebene, BlockId, DatenreiheId, Ebene, GroesseId, Kennung, LaufId,
     Modellebene, TeilId, TypVec,
 };
 use crate::kennlinie::Kennlinie;
@@ -1130,6 +1130,8 @@ pub enum ModellFehler {
         /// Was nicht passt.
         unstimmigkeit: Box<Unstimmigkeit>,
     },
+    /// Laufgrößen und Verläufe (`domain`, `quantity w(x)`, `der(w)` …) passen nicht.
+    Feld(Box<crate::feld::FeldFehler>),
 }
 
 impl fmt::Display for ModellFehler {
@@ -1273,6 +1275,7 @@ impl fmt::Display for ModellFehler {
             | Self::FalscheWahl { .. }
             | Self::EinheitUnlesbar { .. }
             | Self::DimensionUnstimmig { .. } => self.schreibe_diskret(f),
+            Self::Feld(fehler) => write!(f, "{fehler}"),
         }
     }
 }
@@ -1412,7 +1415,8 @@ impl ModellFehler {
             | ModellFehler::FalscheWertezahl { .. }
             | ModellFehler::DatenNichtPositiv { .. }
             | ModellFehler::DoppelteUnschaerfe { .. }
-            | ModellFehler::StaerkeMitVorzeichen { .. } => Ok(()),
+            | ModellFehler::StaerkeMitVorzeichen { .. }
+            | ModellFehler::Feld(_) => Ok(()),
         }
     }
 }
@@ -2003,6 +2007,27 @@ impl ModellBauer {
                 self.alias(pfadname(praefix, name), *id)?;
             }
         }
+        // Laufgrößen und Verläufe des Bausteins: je Teil eigene.
+        if !netz.laeufe.is_empty() {
+            let laeufe = netz
+                .laeufe
+                .umbenannt(&|g: GroesseId<Bausteinebene>| neu.get(g.nummer()).copied())
+                .ok_or(ModellFehler::ZuVieleEintraege)?;
+            let mut neue_laeufe = Vec::new();
+            for (alt, lauf) in laeufe.alle().iter() {
+                let id = self
+                    .modell
+                    .laeufe
+                    .lauf_anlegen(lauf.clone())
+                    .ok_or(ModellFehler::ZuVieleEintraege)?;
+                neue_laeufe.push((alt, id));
+            }
+            for (alt, id) in neue_laeufe {
+                for feld in laeufe.felder(alt) {
+                    self.modell.laeufe.feld_anlegen(feld, id);
+                }
+            }
+        }
         let wahl = self.setze_auswahlen_ein(netz, praefix, gebunden_wahl, teil)?;
         for ((lokal, _), ziel) in netz.auswahlen.iter().zip(&wahl) {
             let eigen = gebunden_wahl
@@ -2170,6 +2195,21 @@ impl ModellBauer {
         pruefe_inhalt(&name, &inhalt, &|g| {
             self.modell.groessen.get(g).map(Groesse::name)
         })?;
+        if !self.modell.laeufe.is_empty() {
+            let laeufe = &self.modell.laeufe;
+            let groessen = &self.modell.groessen;
+            crate::feld::blockart(&inhalt, &|g| laeufe.rolle(g), &|g| {
+                groessen
+                    .get(g)
+                    .map_or_else(|| format!("{g:?}"), |gr| gr.name.clone())
+            })
+            .map_err(|fehler| {
+                ModellFehler::Feld(Box::new(crate::feld::FeldFehler::Typ {
+                    block: name.clone(),
+                    fehler,
+                }))
+            })?;
+        }
         self.pruefe_dimensionen(&name, &mut inhalt)?;
         self.block_anlegen(name, inhalt, None, false)
     }
@@ -2180,9 +2220,15 @@ impl ModellBauer {
         let groessen = &self.modell.groessen;
         let einheit = |g: GroesseId| groessen.get(g).and_then(Groesse::gelesene_einheit);
         let name = |g: GroesseId| groessen.get(g).map(Groesse::name);
+        let laeufe = &self.modell.laeufe;
+        let lauf = |g: GroesseId| {
+            let l = laeufe.rolle(g)?.lauf();
+            laeufe.lauf(l).map(crate::feld::Lauf::groesse)
+        };
         let pruefer = einheit::Pruefer {
             einheit: &einheit,
             name: &name,
+            lauf: &lauf,
         };
         let fehler = |fall: Option<&str>, unstimmigkeit| ModellFehler::DimensionUnstimmig {
             block: block.to_owned(),
@@ -2620,7 +2666,108 @@ impl ModellBauer {
     #[must_use]
     pub fn fertig(mut self) -> Modell {
         self.modell.formeln_in_si();
+        self.modell.feldsystem = crate::feld::Feldsystem::neu(
+            &self.modell.laeufe,
+            &self.modell.groessen,
+            &self.modell.bloecke,
+        );
         self.modell
+    }
+
+    /// Macht die schon angelegte Größe `groesse` zur Laufgröße mit dem Bereich
+    /// `von..bis` (`domain x [m] 0..L`). Die Grenzen sind Formeln über gewöhnliche Größen in
+    /// der Einheit der Laufgröße.
+    ///
+    /// # Errors
+    /// Fremde Kennung, Größe schon Laufgröße oder Verlauf, Grenze ist ein Verlauf oder
+    /// passt nicht zur Einheit.
+    pub fn lauf(
+        &mut self,
+        groesse: GroesseId,
+        mut von: Ausdruck,
+        mut bis: Ausdruck,
+    ) -> Result<LaufId, ModellFehler> {
+        let lauf_name = self.pruefe_kennung(groesse)?.name.clone();
+        let laeufe = &self.modell.laeufe;
+        let groessen = &self.modell.groessen;
+        let mit_verlauf = |grenze: &Ausdruck| {
+            grenze
+                .groessen()
+                .iter()
+                .any(|g| *g == groesse || laeufe.rolle(*g).is_some())
+        };
+        if mit_verlauf(&von) || mit_verlauf(&bis) {
+            return Err(ModellFehler::Feld(Box::new(
+                crate::feld::FeldFehler::GrenzeLaeuft { lauf: lauf_name },
+            )));
+        }
+        // `0..2[m]`: Die Einheit hinter der oberen Grenze gilt für eine bloße Zahl unten.
+        if let (Ausdruck::Zahl(z), Ausdruck::ZahlMitEinheit { einheit: e, .. }) = (&von, &bis)
+            && let Ok(gelesen) = einheit::lies(e)
+        {
+            von = Ausdruck::ZahlMitEinheit {
+                zahl: *z,
+                einheit: Arc::clone(e),
+                si: gelesen.in_si(*z),
+            };
+        }
+        let einheit_von = |g: GroesseId| groessen.get(g).and_then(Groesse::gelesene_einheit);
+        let name_von = |g: GroesseId| groessen.get(g).map(Groesse::name);
+        let ohne_lauf = |_: GroesseId| None;
+        let pruefer = einheit::Pruefer {
+            einheit: &einheit_von,
+            name: &name_von,
+            lauf: &ohne_lauf,
+        };
+        for grenze in [&mut von, &mut bis] {
+            let mut x = Ausdruck::Groesse(groesse);
+            pruefer.beziehung(&mut x, grenze).map_err(|u| {
+                ModellFehler::Feld(Box::new(crate::feld::FeldFehler::GrenzeEinheit {
+                    lauf: lauf_name.clone(),
+                    unstimmigkeit: Box::new(u),
+                }))
+            })?;
+        }
+        self.modell
+            .laeufe
+            .lauf_anlegen(crate::feld::Lauf::neu(groesse, von, bis))
+            .ok_or(ModellFehler::DoppelteGroesse { name: lauf_name })
+    }
+
+    /// Macht die schon angelegte Größe `feld` zum Verlauf über der Laufgröße `lauf`
+    /// (`quantity w(x)`).
+    ///
+    /// # Errors
+    /// Fremde Kennung, `lauf` ist keine Laufgröße, `feld` ist schon Laufgröße oder Verlauf
+    /// oder ein Anschluss.
+    pub fn feld(&mut self, feld: GroesseId, lauf: GroesseId) -> Result<(), ModellFehler> {
+        let g = self.pruefe_kennung(feld)?;
+        let feld_name = g.name.clone();
+        if g.anschluss {
+            return Err(ModellFehler::Feld(Box::new(
+                crate::feld::FeldFehler::FeldAlsAnschluss { feld: feld_name },
+            )));
+        }
+        let lauf_name = self.pruefe_kennung(lauf)?.name.clone();
+        let Some(crate::feld::Feldrolle::Laufgroesse(l)) = self.modell.laeufe.rolle(lauf) else {
+            return Err(ModellFehler::Feld(Box::new(
+                crate::feld::FeldFehler::KeineLaufgroesse {
+                    feld: feld_name,
+                    name: lauf_name,
+                },
+            )));
+        };
+        if self.modell.laeufe.feld_anlegen(feld, l) {
+            Ok(())
+        } else {
+            Err(ModellFehler::DoppelteGroesse { name: feld_name })
+        }
+    }
+
+    /// Rolle einer schon angelegten Größe für Verläufe.
+    #[must_use]
+    pub fn feldrolle(&self, groesse: GroesseId) -> Option<crate::feld::Feldrolle> {
+        self.modell.laeufe.rolle(groesse)
     }
 }
 
@@ -2679,6 +2826,11 @@ pub struct Modell<E: Ebene = Modellebene> {
     fragen: Vec<crate::frage::GespeicherteFrage>,
     /// Die gelesenen Bausteine; leer in der Beschreibung eines Bausteins.
     bausteine: TypVec<BausteinId, Baustein>,
+    /// Laufgrößen und Verläufe (`domain`, `quantity w(x)`).
+    laeufe: crate::feld::Laeufe<E>,
+    /// Die Feldsysteme der Laufgrößen; gebaut von [`ModellBauer::fertig`], leer in der
+    /// Beschreibung eines Bausteins.
+    feldsystem: crate::feld::Feldsystem,
     /// Die Werkzeuge dieser Ebene ([`crate::werkzeug`]), auch in der Beschreibung eines
     /// Bausteins.
     werkzeuge: Vec<crate::werkzeug::Werkzeugeintrag<E>>,
@@ -2690,16 +2842,26 @@ impl Modell {
     fn formeln_in_si(&mut self) {
         let groessen = &self.groessen;
         let einheit = |g: GroesseId| groessen.get(g).and_then(Groesse::gelesene_einheit);
+        let rollen = self.laeufe.clone();
+        let lauf = |g: GroesseId| {
+            let l = rollen.rolle(g)?.lauf();
+            rollen.lauf(l).map(crate::feld::Lauf::groesse)
+        };
+        for l in self.laeufe.laeufe_mut() {
+            for grenze in l.grenzen_mut() {
+                einheit::in_si(grenze, &einheit, &lauf);
+            }
+        }
         for block in self.bloecke.werte_mut() {
             match &mut block.inhalt {
                 Inhalt::Gleichung { links, rechts } | Inhalt::Ungleichung { links, rechts } => {
-                    einheit::in_si(links, &einheit);
-                    einheit::in_si(rechts, &einheit);
+                    einheit::in_si(links, &einheit, &lauf);
+                    einheit::in_si(rechts, &einheit, &lauf);
                 }
                 Inhalt::Faelle(faelle) => {
                     for (_, links, rechts) in faelle.beziehungen_mut() {
-                        einheit::in_si(links, &einheit);
-                        einheit::in_si(rechts, &einheit);
+                        einheit::in_si(links, &einheit, &lauf);
+                        einheit::in_si(rechts, &einheit, &lauf);
                     }
                 }
                 Inhalt::Abhaengigkeit { .. }
@@ -2933,6 +3095,25 @@ impl<E: Ebene> Modell<E> {
     #[must_use]
     pub fn groessen(&self) -> &TypVec<GroesseId<E>, Groesse> {
         &self.groessen
+    }
+
+    /// Laufgrößen und Verläufe (`domain`, `quantity w(x)`).
+    #[must_use]
+    pub fn laeufe(&self) -> &crate::feld::Laeufe<E> {
+        &self.laeufe
+    }
+
+    /// Rolle einer Größe für Verläufe; `None` für eine gewöhnliche Größe.
+    #[must_use]
+    pub fn feldrolle(&self, groesse: GroesseId<E>) -> Option<crate::feld::Feldrolle<E>> {
+        self.laeufe.rolle(groesse)
+    }
+
+    /// Die Feldsysteme der Laufgrößen mit ihren freien Werten (leer in der Beschreibung
+    /// eines Bausteins).
+    #[must_use]
+    pub fn feldsystem(&self) -> &crate::feld::Feldsystem {
+        &self.feldsystem
     }
 
     /// Alle Blöcke.

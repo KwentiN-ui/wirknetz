@@ -398,6 +398,8 @@ impl Modell {
             lage: self.lage.auf(),
             fragen: Vec::new(),
             bausteine: TypVec::neu(),
+            laeufe: self.laeufe.umbenannt(&g)?,
+            feldsystem: crate::feld::Feldsystem::default(),
             werkzeuge: self
                 .werkzeuge
                 .into_iter()

@@ -1284,7 +1284,8 @@ pub(crate) fn struktur_fehler(f: &StrukturFehler, modell: Option<&Modell>) -> Fr
             FrageFehler::UnbekannteKennung(Kennung::Block(BlockName::neu(name.as_str())))
         }
         StrukturFehler::KeineUngleichung { block } => struktur(&[], &[block]),
-        StrukturFehler::NichtsGesucht => struktur(&[], &[]),
+        // Verläufe: Die Meldung nennt Bedingungen und Verläufe in Worten.
+        StrukturFehler::NichtsGesucht | StrukturFehler::Verlauf(_) => struktur(&[], &[]),
         StrukturFehler::GesuchtIstBekannt { name } => struktur(&[name], &[]),
         StrukturFehler::Unbestimmt {
             gesucht,
@@ -1483,6 +1484,7 @@ pub(crate) fn rechen_fehler(f: &RechenFehler) -> FrageFehler {
             rechnen(&g, &b)
         }
         RechenFehler::KeineGleichung { block } => rechnen(&[], &[block]),
+        RechenFehler::Verlauf(_) => rechnen(&[], &[]),
         RechenFehler::Fallsprung { block, von, nach } => FrageFehler::Fallsprung {
             block: kennung(block),
             von: FallName::neu(von.as_str()),

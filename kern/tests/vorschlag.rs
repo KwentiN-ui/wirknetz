@@ -73,6 +73,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         texte(&v),
         [
             "quantity",
+            "domain",
             "choice",
             "catalog",
             "block",
@@ -99,8 +100,8 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
     assert_eq!(
         texte(&v),
         [
-            "quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve", "part",
-            "layout", "symbol", "sketch", "end"
+            "quantity", "domain", "port", "choice", "catalog", "block", "cases", "steps", "curve",
+            "part", "layout", "symbol", "sketch", "end"
         ]
     );
 }
@@ -118,7 +119,7 @@ fn unfertige_formel_am_dateiende_und_im_baustein() {
     let m = v.liste.iter().find(|v| v.text == "M").unwrap();
     assert_eq!(m.beschreibung.as_deref(), Some("Biegemoment"));
     assert_eq!(m.einheit.as_deref(), Some("N*m"));
-    assert_eq!(von_art(&v, Vorschlagsart::Funktion).len(), 12);
+    assert_eq!(von_art(&v, Vorschlagsart::Funktion).len(), 18);
     assert_eq!(von_art(&v, Vorschlagsart::Konstante), ["pi"]);
     // Der Katalog ist kein Glied einer Formel.
     assert!(!texte(&v).contains(&"Werkstoff"));
@@ -355,7 +356,7 @@ fn zeitmass() {
     let beginn = Instant::now();
     let v = verzeichnis.vorschlaege(ort, &dateien);
     let vorschlag = beginn.elapsed();
-    assert_eq!(v.liste.len(), n + 1 + 13);
+    assert_eq!(v.liste.len(), n + 1 + 19);
     println!(
         "Kran {kran:?}; Kette: Lesen {lesen:?}, Verzeichnis {aufbau:?}, Vorschlag {vorschlag:?}"
     );

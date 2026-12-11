@@ -443,7 +443,8 @@ fn rang<E: Ebene>(a: &Ausdruck<E>) -> u8 {
         | Ausdruck::Groesse(_)
         | Ausdruck::Fkt(..)
         | Ausdruck::Extrem(..)
-        | Ausdruck::Zweig { .. } => 5,
+        | Ausdruck::Zweig { .. }
+        | Ausdruck::Feld(_) => 5,
         Ausdruck::Pot(..) => 4,
         Ausdruck::Neg(_) => 3,
         Ausdruck::Mul(..) | Ausdruck::Div(..) => 2,
@@ -509,7 +510,7 @@ fn schreibe<E: Ebene>(modell: &Modell<E>, a: &Ausdruck<E>, text: &mut String) {
             schreibe(modell, r, text);
             text.push(')');
         }
-        Ausdruck::Zweig { .. } => {
+        Ausdruck::Zweig { .. } | Ausdruck::Feld(_) => {
             let _ = write!(text, "{}", a.schreibe(&|g| modell.name(g)));
         }
     }

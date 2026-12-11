@@ -757,7 +757,7 @@ fn rohzeilen(text: &str) -> Vec<Rohzeile<'_>> {
 /// Art einer nicht leeren Zeile als Kopf eines Elements.
 pub(crate) fn kopfart(wort: &str) -> Elementart {
     match wort {
-        "quantity" | "port" => Elementart::Groesse,
+        "quantity" | "port" | "domain" => Elementart::Groesse,
         "choice" => Elementart::Auswahl,
         "catalog" => Elementart::Katalog,
         "block" | "cases" | "steps" | "curve" => Elementart::Block,
@@ -786,9 +786,12 @@ fn kopfname(art: Elementart, rest: &str) -> String {
 /// Schlüsselwort); bei `use` der Pfad zwischen den Anführungszeichen. Leer ohne Namen.
 pub(crate) fn kopfname_stueck(art: Elementart, rest: &str) -> &str {
     match art {
-        Elementart::Groesse | Elementart::Baustein | Elementart::Frage | Elementart::Werkzeug => {
-            erstes_wort(rest).0
+        // `quantity w(x) [m]`: der Name ohne die Laufgröße.
+        Elementart::Groesse => {
+            let wort = erstes_wort(rest).0;
+            wort.split_once('(').map_or(wort, |(name, _)| name)
         }
+        Elementart::Baustein | Elementart::Frage | Elementart::Werkzeug => erstes_wort(rest).0,
         Elementart::Ende | Elementart::Bild | Elementart::Symbol | Elementart::Unbekannt => {
             rest.get(..0).unwrap_or_default()
         }
@@ -1512,8 +1515,9 @@ pub(crate) const RESERVIERT: [&str; 12] = [
 
 /// Namen der Funktionen in Formeln: kein neuer Name, und ein Name vor `(` ist nie ein
 /// Verweis.
-pub(crate) const FUNKTIONEN: [&str; 12] = [
-    "sin", "cos", "tan", "exp", "ln", "sqrt", "asin", "acos", "atan", "abs", "min", "max",
+pub(crate) const FUNKTIONEN: [&str; 18] = [
+    "sin", "cos", "tan", "exp", "ln", "sqrt", "asin", "acos", "atan", "abs", "min", "max", "der",
+    "argmax", "argmin", "integral", "first", "jump",
 ];
 
 /// Was umbenannt wird, gefaltet.

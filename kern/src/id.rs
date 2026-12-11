@@ -168,6 +168,11 @@ ebenenkennung!(
     TeilId,
     "T"
 );
+ebenenkennung!(
+    /// Kennung einer Laufgröße (`domain x [m] 0..L`) in einem [`crate::Modell`].
+    LaufId,
+    "L"
+);
 kennung!(
     /// Kennung eines Bausteins in einem [`crate::Modell`], in der Reihenfolge, in der der
     /// Leser die Bausteine liest (siehe [`crate::Modell::bausteine`]).

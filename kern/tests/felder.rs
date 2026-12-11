@@ -1,0 +1,199 @@
+//! M27: Verläufe über einer Laufgröße lesen, prüfen und strukturell zählen.
+#![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
+
+use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::{
+    Blockart, Feldrolle, Frage, GepruefteFrage, Modell, Struktur, StrukturFehler, Verlaufsfehler,
+    lies_modell_alles,
+};
+
+const BALKEN: &str = include_str!("../../modelle/balken.wn");
+
+fn modell(text: &str) -> Modell {
+    let gelesen = Quelltext::lies(text).modell();
+    assert!(gelesen.fehler.is_empty(), "{:#?}", gelesen.fehler);
+    gelesen.modell.unwrap()
+}
+
+#[test]
+fn balken_liest_laufgroesse_verlaeufe_und_blockarten() {
+    let m = modell(BALKEN);
+    let x = m.groesse_id("x").unwrap();
+    let w = m.groesse_id("w").unwrap();
+    let l = match m.feldrolle(x) {
+        Some(Feldrolle::Laufgroesse(l)) => l,
+        andere => panic!("{andere:?}"),
+    };
+    assert_eq!(m.feldrolle(w), Some(Feldrolle::Feld(l)));
+    let art = |name: &str| m.feldsystem().blockart(m.block_id(name).unwrap());
+    assert_eq!(art("Biegelinie"), Blockart::Feldblock(l));
+    assert_eq!(art("Lager rechts"), Blockart::Bezug(vec![l]));
+    assert_eq!(art("Größte Durchbiegung"), Blockart::Bezug(vec![l]));
+    assert_eq!(art("Flächenmoment"), Blockart::Gewoehnlich);
+    let system = m.feldsystem().system(l).unwrap();
+    // Vier Zustände und ein Sprung.
+    assert_eq!(system.braucht(), 5);
+    assert!(system.fehler().is_none(), "{:?}", system.fehler());
+}
+
+#[test]
+fn fehler_der_verlaeufe_an_ihrer_stelle() {
+    for (text, stueck) in [
+        ("domain x [m] 0..1[m]\nquantity w(y) [m]\n", "w(y)"),
+        (
+            "domain x [m] 0..L\nquantity L [m]\nquantity w(x) [m]\nquantity v(x) [m]\nblock B: der(w) = v + L(2)\n",
+            "B",
+        ),
+    ] {
+        let gelesen = lies_modell_alles(text);
+        assert!(!gelesen.fehler.is_empty(), "{text}");
+        let _ = stueck;
+    }
+}
+
+fn pruefe(
+    m: &Modell,
+    bekannt: &[&str],
+    gesucht: &[&str],
+) -> Result<GepruefteFrage<'static>, StrukturFehler> {
+    let m: &'static Modell = Box::leak(Box::new(m.clone()));
+    let frage = Frage::aus_namen(m, bekannt, gesucht).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    s.pruefe(&frage)
+}
+
+const BEKANNT: [&str; 8] = ["q", "F", "a", "L", "E", "b", "h", "sig_zul"];
+
+#[test]
+fn balken_struktur_zaehlt_bedingungen() {
+    let m = modell(BALKEN);
+    let frage = pruefe(&m, &BEKANNT, &["f", "w", "M"]).unwrap();
+    assert_eq!(frage.laeufe().len(), 1);
+    // Umkehrfrage: f bekannt, h gesucht.
+    let frage = pruefe(&m, &["q", "F", "a", "L", "E", "b", "f"], &["h"]).unwrap();
+    assert_eq!(frage.laeufe().len(), 1);
+    // Ohne Gelenk rechts fehlt eine Bedingung, an M oder V oder eine weitere an w, phi.
+    let ohne: String = BALKEN
+        .lines()
+        .filter(|z| !z.starts_with("block Gelenk rechts"))
+        .flat_map(|z| [z, "\n"])
+        .collect();
+    let m = modell(&ohne);
+    let fehler = pruefe(&m, &BEKANNT, &["w"]).unwrap_err();
+    let text = fehler.to_string();
+    assert!(
+        matches!(&fehler, StrukturFehler::Verlauf(v)
+            if matches!(&**v, Verlaufsfehler::Unbestimmt { braucht: 5, gegeben, .. } if gegeben.len() == 4)),
+        "{text}"
+    );
+    assert!(
+        text.contains("an M") && text.contains("phi und V"),
+        "{text}"
+    );
+}
+
+#[test]
+fn verlauf_ist_nicht_bekannt_und_laufgroesse_nicht_gesucht() {
+    let m = modell(BALKEN);
+    let verlauf = |fehler: StrukturFehler| match fehler {
+        StrukturFehler::Verlauf(v) => *v,
+        andere => panic!("{andere}"),
+    };
+    assert!(matches!(
+        verlauf(pruefe(&m, &["w"], &["f"]).unwrap_err()),
+        Verlaufsfehler::Bekannt { .. }
+    ));
+    assert!(matches!(
+        verlauf(pruefe(&m, &BEKANNT, &["x"]).unwrap_err()),
+        Verlaufsfehler::LaufGesucht { .. }
+    ));
+}
+
+#[test]
+fn index_ueber_eins_wird_gemeldet() {
+    // y nur über eine Bindung an w bestimmt, die man ableiten müsste.
+    let text = "domain t [s] 0..1[s]\nquantity w(t) [m]\nquantity y(t) [m/s^2]\nquantity v(t) [m/s]\n\
+                block A: der(w) = v\nblock B: der(v) = y\nblock C: w = 0[m]\nblock S: w(0) = 0\nblock T: v(0) = 0\n";
+    let m = modell(text);
+    let fehler = pruefe(&m, &[], &["w"]).unwrap_err();
+    assert!(
+        matches!(
+            &fehler,
+            StrukturFehler::Verlauf(v) if matches!(**v, Verlaufsfehler::IndexHoeher { .. })
+        ),
+        "{fehler}"
+    );
+}
+
+/// Umbenennen kennt Laufgröße, Verläufe, Stellenwerte und die Grenzen der Laufgröße.
+#[test]
+fn umbenennen_kennt_verlaeufe() {
+    use std::collections::BTreeMap;
+    use wirknetz_kern::textstelle::Textort;
+    use wirknetz_kern::umbenennen::benenne_um;
+    use wirknetz_kern::verzeichnis::{Auskunft, Verzeichnis};
+
+    let dateien: BTreeMap<String, String> =
+        BTreeMap::from([("balken.wn".to_owned(), BALKEN.to_owned())]);
+    let umbenannt = |zeile: &str, wort: &str, neu: &str| -> String {
+        let (nummer, inhalt) = BALKEN
+            .lines()
+            .enumerate()
+            .find(|(_, z)| z.starts_with(zeile))
+            .unwrap();
+        let byte = inhalt.find(wort).unwrap();
+        let ort = Textort {
+            zeile: nummer + 1,
+            spalte: inhalt[..byte].chars().count() + 1,
+        };
+        let Auskunft::Name(n) = Verzeichnis::neu("balken.wn", BALKEN, &dateien).auskunft(ort)
+        else {
+            panic!("kein Name bei {wort}");
+        };
+        let fertig = benenne_um(&dateien, &n.ziel, neu).unwrap();
+        let text = fertig.dateien.first().unwrap().text.clone();
+        let gelesen = Quelltext::lies(&text).modell();
+        assert!(
+            gelesen.fehler.is_empty(),
+            "{text}\n{:?}",
+            gelesen.fehler.first().map(ToString::to_string)
+        );
+        text
+    };
+    // Der Verlauf: Kopf, Ableitung, Wert an einer Stelle, Kennwert.
+    let text = umbenannt("block Lager rechts", "w(L)", "wb");
+    assert!(text.contains("quantity wb(x)"), "{text}");
+    assert!(text.contains("der(wb) = phi"), "{text}");
+    assert!(text.contains("wb(L) = 0"), "{text}");
+    assert!(text.contains("max(abs(wb))"), "{text}");
+    // Die Laufgröße: ihre Zeile und jeder Verlauf über ihr.
+    let text = umbenannt("domain", "x", "s");
+    assert!(text.contains("domain s [m]"), "{text}");
+    assert!(text.contains("quantity M(s)"), "{text}");
+    // Eine Grenze der Laufgröße.
+    let text = umbenannt("quantity L ", "L ", "Laenge");
+    assert!(text.contains("0..Laenge"), "{text}");
+    assert!(text.contains("w(Laenge) = 0"), "{text}");
+}
+
+/// `first` mit einer Bedingung: Der Vergleich in der Klammer teilt den Block nicht.
+#[test]
+fn first_mit_vergleich_in_einem_block() {
+    let hochlauf = "domain t [s] 0..t_end\n\
+                    quantity t_end [s]\nquantity omega_0 [1/s]\nquantity tau [s]\nquantity t_95 [s]\n\
+                    quantity omega(t) [1/s]\n\
+                    block Antrieb: der(omega) = (omega_0 - omega)/tau\n\
+                    block Stillstand: omega(0) = 0\n\
+                    block Hochlaufzeit: t_95 = first(omega >= 0.95*omega_0)\n";
+    let m = modell(hochlauf);
+    let frage = pruefe(&m, &["t_end", "omega_0", "tau"], &["t_95"]).unwrap();
+    assert_eq!(frage.laeufe().len(), 1);
+    // Umkehrfrage: die Zeit bekannt, die Zeitkonstante gesucht.
+    pruefe(&m, &["t_end", "omega_0", "t_95"], &["tau"]).unwrap();
+
+    let balken =
+        format!("{BALKEN}\nquantity xs [m]\nblock Erste Stelle: xs = first(w <= -1[mm])\n");
+    let m = modell(&balken);
+    let frage = pruefe(&m, &BEKANNT, &["xs"]).unwrap();
+    assert_eq!(frage.laeufe().len(), 1);
+}

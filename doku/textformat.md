@@ -98,7 +98,8 @@ block Nachweis Spannung: sig <= sig_zul
 ```
 
 Formeln kennen `+ - * / ^`, Klammern, `sqrt`, `sin`, `cos`, `tan`, `exp`, `ln`, `abs`,
-`min`, `max` und `pi`. Eine **Ungleichung** (`<=` oder `>=`) ist ein **Nachweis**: Die
+`min`, `max` und `pi`; für Verläufe auch `der`, `integral` und weitere (siehe
+[Verläufe über Ort und Zeit](#verläufe-über-ort-und-zeit)). Eine **Ungleichung** (`<=` oder `>=`) ist ein **Nachweis**: Die
 Antwort zeigt ihre Auslastung, die Optimierung hält sie ein.
 
 ### Frühe Auslegung, ohne Formel
@@ -111,6 +112,50 @@ block Ahnung: depends a, b, c     # nur: hängt zusammen
 block Moment: balance M | F, L    # links und rechts vom | gleichläufig, auf einer Seite gegenläufig
 block Masse:  scaling m * Q^0.75  # Potenzgesetz um den Bezugspunkt der Frage
 ```
+
+## Verläufe über Ort und Zeit
+
+Eine **Laufgröße** ist der Ort oder die Zeit, über der Größen verlaufen. Ihre Grenzen sind
+Zahlen mit Einheit oder Formeln aus gewöhnlichen Größen; eine Grenze wie `L` kann gesucht
+sein. Ein Modell darf mehrere Laufgrößen haben.
+
+```text
+domain x [m] 0..L "Ort entlang des Balkens"
+
+quantity w(x) [m]   "Durchbiegung"
+quantity M(x) [N*m] "Biegemoment"
+```
+
+Ein **Verlauf** `quantity w(x)` ist eine Größe an jeder Stelle von `x`, auch in Bausteinen.
+Als Anschluss (`port`) geht ein Verlauf noch nicht. In Formeln stehen:
+
+| Schreibweise           | Bedeutung                                                    | Art     |
+|------------------------|--------------------------------------------------------------|---------|
+| `der(w)`, `der(w, 2)`  | erste, zweite Ableitung nach der Laufgröße (Einheit `m/m`, `m/m^2`) | Verlauf |
+| `x`                    | die Laufgröße selbst, etwa in `q0*x/L`                        | Verlauf |
+| `w(L)`, `der(w)(0)`    | Wert an einer Stelle                                          | Zahl    |
+| `max(w)`, `min(w)`     | größter, kleinster Wert (mit einem Argument)                  | Zahl    |
+| `argmax(w)`, `argmin(w)` | Stelle des größten, kleinsten Werts                         | Zahl    |
+| `integral(q)`          | Integral über die ganze Laufgröße (Einheit mal `m`)           | Zahl    |
+| `integral(q, a, b)`    | Integral von `a` bis `b`                                     | Zahl    |
+| `integral(q, 0, x)`    | laufendes Integral                                            | Verlauf |
+| `first(w > 2[mm])`     | erste Stelle, an der die Bedingung gilt                       | Zahl    |
+| `jump(V, a)`           | Sprung des Verlaufs `V` an der Stelle `a`                     | Zahl    |
+
+Was ein Block ist, folgt aus seiner Formel:
+
+- Eine Gleichung mit einem Verlauf (`der(M) = V`) gilt an **jeder Stelle**. Ein Fallblock
+  über `x` und eine Kennlinie über `x` (`curve q over x`) ebenso.
+- Eine Gleichung nur aus Zahlen (`w(0) = 0`, `jump(V, a) = -F`, `f = max(abs(w))`) ist eine
+  gewöhnliche Gleichung: eine Rand- oder Übergangsbedingung oder eine Kennzahl.
+- Eine Ungleichung mit einem Verlauf (`abs(M)/W <= sig_zul`) ist ein Nachweis an jeder
+  Stelle.
+
+Jede Ableitung braucht eine Bedingung: `der(w)`, `der(phi)`, `der(M)` und `der(V)` des Balkens
+brauchen vier, jeder `jump` eine weitere. Fehlt eine, sagt der Kern in Worten, wie viele er
+braucht, welche gegeben sind und an welchen Verläufen es fehlt. Ein Verlauf kann nicht unter
+`known` stehen, eine Laufgröße nicht unter `find`; unter `find` darf ein Verlauf stehen. Ein
+Beispiel ist [`modelle/balken.wn`](../modelle/balken.wn).
 
 ## Tabellen, Kennlinien und Fälle
 
