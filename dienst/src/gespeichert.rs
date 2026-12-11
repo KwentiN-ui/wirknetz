@@ -305,7 +305,9 @@ pub(crate) fn gespeicherte_fragen(
                                 })
                             }
                             // Eine Stelle je Vorschlag: mehrere Stellen zugleich behebt der Editor.
-                            Korrektur::Anlegen { .. } | Korrektur::ErsetzeAlle { .. } => None,
+                            Korrektur::Anlegen { .. }
+                            | Korrektur::ErsetzeAlle { .. }
+                            | Korrektur::ZeileEntfernen { .. } => None,
                         })
                         .take(KORREKTUREN_JE_HINDERNIS)
                         .collect();
