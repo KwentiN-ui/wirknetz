@@ -25,9 +25,10 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use super::bedingung::{self, Bedingung, Bedingungsart, Bedingungsfehler, Bezug, lies_bedingung};
 use super::{
     Gelesen, Innengroesse, Kopfeinheit, Senke, Werkzeug, WerkzeugFehler, Werkzeugart,
-    Werkzeugfehler, Werkzeugkopf, Zeilenort,
+    Werkzeugeintrag, Werkzeugfehler, Werkzeugfreiheit, Werkzeugkopf, Zeilenort,
 };
 use crate::ausdruck::{Ausdruck, gefaltet, ist_groessenname};
 use crate::lesen::{LeseUrsache, erstes_wort};
@@ -132,6 +133,7 @@ pub struct Skizzenelement {
 pub struct Skizze {
     punkte: Vec<Skizzenpunkt>,
     elemente: Vec<Skizzenelement>,
+    bedingungen: Vec<Bedingung>,
 }
 
 impl Skizze {
@@ -145,6 +147,30 @@ impl Skizze {
     #[must_use]
     pub fn elemente(&self) -> &[Skizzenelement] {
         &self.elemente
+    }
+
+    /// Die Bedingungen in der Reihenfolge des Texts.
+    #[must_use]
+    pub fn bedingungen(&self) -> &[Bedingung] {
+        &self.bedingungen
+    }
+
+    /// Ob die Bedingungen eine Verschiebung der ganzen Skizze verbieten (`fix`).
+    fn haelt_verschiebung(&self) -> bool {
+        self.bedingungen
+            .iter()
+            .any(|b| b.art == Bedingungsart::Fest)
+    }
+
+    /// Ob die Bedingungen eine Drehung der ganzen Skizze verbieten: eine Bedingung zu den
+    /// Achsen oder zwei feste Punkte.
+    fn haelt_drehung(&self) -> bool {
+        let feste = self
+            .bedingungen
+            .iter()
+            .filter(|b| b.art == Bedingungsart::Fest)
+            .count();
+        feste >= 2 || self.bedingungen.iter().any(|b| b.art.haelt_drehung())
     }
 
     /// Der Punkt mit dieser Nummer.
@@ -235,6 +261,8 @@ pub enum SkizzenFehler {
     },
     /// `construction` ohne Element dahinter.
     KonstruktionOhneElement,
+    /// Fehler einer Bedingung.
+    Bedingung(Bedingungsfehler),
 }
 
 impl fmt::Display for SkizzenFehler {
@@ -284,6 +312,7 @@ impl fmt::Display for SkizzenFehler {
                 "nach construction folgt line, arc oder circle",
                 "construction is followed by line, arc or circle"
             ),
+            Self::Bedingung(fehler) => write!(f, "{fehler}"),
         }
     }
 }
@@ -390,8 +419,29 @@ const ELEMENTWOERTER: [&str; 3] = ["line", "arc", "circle"];
 impl Werkzeug for Skizze {
     const ART: Werkzeugart = Werkzeugart::Skizze;
     const WORT: &'static str = SKIZZE;
-    const ZEILENWOERTER: &'static [&'static str] =
-        &["point", "line", "arc", "circle", "construction"];
+    const ZEILENWOERTER: &'static [&'static str] = &[
+        "point",
+        "line",
+        "arc",
+        "circle",
+        "construction",
+        "fix",
+        "coincident",
+        "on",
+        "horizontal",
+        "vertical",
+        "parallel",
+        "perpendicular",
+        "tangent",
+        "equal",
+        "symmetric",
+        "distance",
+        "distance_x",
+        "distance_y",
+        "angle",
+        "radius",
+        "diameter",
+    ];
     const ERGEBNISSE: &'static [&'static str] = &[];
     const EINHEIT: Kopfeinheit = Kopfeinheit::Laenge;
 
@@ -467,6 +517,17 @@ impl Werkzeug for Skizze {
                 Err(f) => fehlerliste.push(f),
             }
         }
+        // Zuletzt die Bedingungen: Sie nennen Punkte und Elemente.
+        for (i, zeile) in zeilen.iter().enumerate() {
+            let (wort, rest) = erstes_wort(zeile);
+            let Some(art) = Bedingungsart::von(wort) else {
+                continue;
+            };
+            match lies_bedingung(&skizze, art, zeile, rest, i) {
+                Ok(b) => skizze.bedingungen.push(b),
+                Err(f) => fehlerliste.push(f),
+            }
+        }
         (skizze, fehlerliste)
     }
 
@@ -511,18 +572,190 @@ impl Werkzeug for Skizze {
                 senke.gleichung(self.elementname(element), Some(ort), e, a);
             }
         }
+        for b in &self.bedingungen {
+            let ort = Zeilenort {
+                zeile: b.zeile,
+                von: 0,
+                bis: 0,
+            };
+            if let Some(paare) = bedingung::gleichungen(self, b, senke) {
+                for (links, rechts) in paare {
+                    senke.gleichung(b.name.clone(), Some(ort), links, rechts);
+                }
+            }
+        }
+        self.feste_lage(senke);
     }
 
     fn ast_treu(&self) -> bool {
         true
     }
 
-    fn formelstuecke(_zeile: &str) -> Vec<(usize, usize)> {
-        Vec::new()
+    fn formelstuecke(zeile: &str) -> Vec<(usize, usize)> {
+        let (wort, rest) = erstes_wort(zeile);
+        if Bedingungsart::von(wort).is_none() {
+            return Vec::new();
+        }
+        let Some((_, nach)) = rest.split_once('=') else {
+            return Vec::new();
+        };
+        nach.split(',')
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(|w| {
+                let ort = Zeilenort::von(0, zeile, w);
+                (ort.von, ort.bis)
+            })
+            .collect()
     }
 }
 
 impl Skizze {
+    /// Legt fest, was nach den Bedingungen von der Lage der ganzen Skizze noch frei ist: die
+    /// Verschiebung am ersten Punkt, die Drehung an der Richtung der ersten Strecke (ohne
+    /// Strecke an den ersten beiden Punkten). Beides wie gezeichnet.
+    fn feste_lage(&self, senke: &mut Senke<'_>) {
+        let Some(erster) = self.punkte.first() else {
+            return;
+        };
+        let p0 = PunktNr(0);
+        if !self.haelt_verschiebung() {
+            for (achse, wert) in [Achse::Y, Achse::Z].into_iter().zip(erster.lage) {
+                if let Some(k) = self.koord(senke, p0, achse) {
+                    senke.gleichung(
+                        format!("{} {}", erster.name, achse.wort()),
+                        None,
+                        k,
+                        Ausdruck::Zahl(wert),
+                    );
+                }
+            }
+        }
+        // Ein Randpunkt, der nur seinen Kreis trägt: Sein Winkel ist keine Freiheit der
+        // Geometrie, er bleibt wie gezeichnet.
+        let raender = self.nur_randpunkte();
+        for &(m, p) in &raender {
+            self.richtung_wie_gezeichnet(senke, m, p);
+        }
+        if self.haelt_drehung() {
+            return;
+        }
+        let strecke = self.elemente.iter().find_map(|e| match e.form {
+            Form::Linie { anfang, ende } => Some((anfang, ende)),
+            Form::Bogen { .. } | Form::Kreis { .. } => None,
+        });
+        let Some((a, b)) = strecke.or_else(|| (self.punkte.len() >= 2).then_some((p0, PunktNr(1))))
+        else {
+            return;
+        };
+        if raender.contains(&(a, b)) {
+            return;
+        }
+        self.richtung_wie_gezeichnet(senke, a, b);
+    }
+
+    /// Die Kreise `M P`, deren Randpunkt `P` nirgends sonst vorkommt (kein anderes Element,
+    /// keine Bedingung außer über den Kreis selbst).
+    fn nur_randpunkte(&self) -> Vec<(PunktNr, PunktNr)> {
+        let mut raender = Vec::new();
+        for (i, e) in self.elemente.iter().enumerate() {
+            let Form::Kreis { mitte, rand } = e.form else {
+                continue;
+            };
+            let in_element = self
+                .elemente
+                .iter()
+                .enumerate()
+                .any(|(j, f)| j != i && f.form.punkte().contains(&rand));
+            let in_bedingung = self.bedingungen.iter().any(|b| {
+                b.bezuege.iter().any(|z| match *z {
+                    Bezug::Punkt(p) => p == rand,
+                    Bezug::Gerade(a, b) => a == rand || b == rand,
+                    Bezug::Rund { mitte: m, rand: r } => r == rand && m != mitte,
+                })
+            });
+            if !in_element && !in_bedingung && !raender.contains(&(mitte, rand)) {
+                raender.push((mitte, rand));
+            }
+        }
+        raender
+    }
+
+    /// `(B − A) × Richtung wie gezeichnet = 0`.
+    fn richtung_wie_gezeichnet(&self, senke: &mut Senke<'_>, a: PunktNr, b: PunktNr) {
+        let (Some(pa), Some(pb)) = (self.punkt(a), self.punkt(b)) else {
+            return;
+        };
+        let richtung = [pb.lage[0] - pa.lage[0], pb.lage[1] - pa.lage[1]];
+        let d = |achse| -> Option<Ausdruck> {
+            Some(sub(
+                self.koord(senke, b, achse)?,
+                self.koord(senke, a, achse)?,
+            ))
+        };
+        let (Some(dy), Some(dz)) = (d(Achse::Y), d(Achse::Z)) else {
+            return;
+        };
+        // (B - A) × Richtung = 0
+        let kreuz = sub(
+            Ausdruck::Mul(Box::new(dy), Box::new(Ausdruck::Zahl(richtung[1]))),
+            Ausdruck::Mul(Box::new(dz), Box::new(Ausdruck::Zahl(richtung[0]))),
+        );
+        senke.gleichung(
+            format!("{} {}", pa.name, pb.name),
+            None,
+            kreuz,
+            Ausdruck::Zahl(0.0),
+        );
+    }
+
+    /// Die Punkte, die nach `freiheit` noch beweglich sind.
+    #[must_use]
+    pub fn freie_punkte(
+        &self,
+        eintrag: &Werkzeugeintrag,
+        freiheit: &Werkzeugfreiheit,
+    ) -> Vec<PunktNr> {
+        let frei = |i: usize| {
+            eintrag
+                .groessen
+                .get(i)
+                .is_some_and(|g| freiheit.freie.contains(g))
+        };
+        (0..self.punkte.len())
+            .filter(|&k| frei(2 * k) || frei(2 * k + 1))
+            .map(PunktNr)
+            .collect()
+    }
+
+    /// Die Elemente (Plätze in [`Skizze::elemente`]), die einen freien Punkt haben.
+    #[must_use]
+    pub fn freie_elemente(&self, freie: &[PunktNr]) -> Vec<usize> {
+        self.elemente
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.form.punkte().iter().any(|p| freie.contains(p)))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Die Bedingungen (Plätze in [`Skizze::bedingungen`]), die nach `freiheit` von
+    /// früheren abhängen: überbestimmt.
+    #[must_use]
+    pub fn ueberbestimmte(
+        &self,
+        eintrag: &Werkzeugeintrag,
+        freiheit: &Werkzeugfreiheit,
+    ) -> Vec<usize> {
+        let zeilen = eintrag.abhaengige_zeilen(freiheit);
+        self.bedingungen
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| zeilen.contains(&b.zeile))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     /// Die Koordinate eines Punkts als Formel.
     pub(crate) fn koord(&self, senke: &Senke<'_>, nr: PunktNr, achse: Achse) -> Option<Ausdruck> {
         senke.innen(&self.koordinate(nr, achse)?)
