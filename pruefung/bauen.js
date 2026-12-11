@@ -27,6 +27,12 @@ const datei = name => path.join(ordner, name);
 const CODE = '?ansicht=code';
 const lies = name => fs.readFileSync(datei(name), 'utf8');
 
+// Datei wechseln: über die Dateiwahl in der Kopfleiste, den einen Ort dafür.
+async function oeffne(p, name) {
+  await p.click('[data-dateiwahl]');
+  await p.click(`.dateiwahl [data-datei="${name}"] a`);
+}
+
 // --- Helfer für die Codeansicht -------------------------------------------------------
 const speicher = p => p.locator('.code-kopf .speicher').innerText();
 async function warteSpeicher(p, muster, ms = 8000) {
@@ -155,8 +161,8 @@ const FOLGEN = [
     // Ungespeicherter Fehler in A, dann sofort B und C.
     await ersetze(p, 'n2 = s1.n/s1.u', 'n2 = s1.n/s1.uu');
     await warteSpeicher(p, /^nicht gespeichert/);
-    await p.click(`.baum-datei[data-datei="${b}"] > .baum-zeile > a`);
-    await p.click(`.baum-datei[data-datei="${c}"] > .baum-zeile > a`);
+    await oeffne(p, b);
+    await oeffne(p, c);
     await p.waitForURL(new RegExp(c.replace('.', '\\.')));
     await editorBereit(p);
     for (const n of [a, b, c]) if (lies(n) !== vorher[n]) throw new Error(`${n} auf der Platte geändert`);
@@ -165,7 +171,7 @@ const FOLGEN = [
     await p.keyboard.press('End');
     const antwort = p.waitForResponse(r => r.url().includes('text_setzen'), { timeout: 8000 });
     await p.keyboard.type(' # Wechsel');
-    await p.click(`.baum-datei[data-datei="${a}"] > .baum-zeile > a`);
+    await oeffne(p, a);
     await antwort;
     await p.waitForURL(new RegExp(a.replace('.', '\\.')));
     // Der ungespeicherte Fehler in A kommt als Entwurf zurück; verwerfen zeigt die Datei.
@@ -292,7 +298,8 @@ const FOLGEN = [
     if (fs.existsSync(datei('klein_neu.wn'))) throw new Error('klein_neu.wn gibt es schon: bitte eine frische Kopie');
     await p.goto(`${basis}/datei/getriebe_kette.wn${CODE}`, { waitUntil: 'networkidle' });
     await editorBereit(p);
-    await p.click('button.neue-datei-knopf');
+    await p.click('[data-dateiwahl]');
+    await p.click('.dateiwahl button.neue-datei-knopf');
     await p.fill('input.neue-datei-name', 'klein_neu');
     await p.click('button.anlegen');
     await p.waitForURL(/\/datei\/klein_neu\.wn/);

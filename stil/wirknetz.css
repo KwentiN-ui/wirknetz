@@ -319,7 +319,6 @@ ul.optimiert { margin: 0.2rem 0; padding-left: 1.2rem; }
 .vorschlag .start-unzulaessig { color: #9a6409; font-weight: bold; margin: 0 0 0.2rem; }
 
 /* Werkbank (M18): vier Felder, Trenner ziehbar, Felder zuklappbar. */
-.kopf .datei-name { font-family: var(--mono); font-weight: 600; font-size: 13px; color: var(--text); padding-left: 0.75rem; border-left: 1px solid var(--linie); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 28rem; }
 /* Vorwahl Bauen/Fragen: ein Umschalter */
 .vorwahl { display: inline-flex; padding: 2px; border-radius: var(--r); background: var(--flaeche-2); }
 .vorwahl a { display: inline-flex; align-items: center; height: 26px; padding: 0 0.85rem; border-radius: var(--r-klein); text-decoration: none; color: var(--leise); font-weight: 600; font-size: 13px; }
@@ -405,8 +404,47 @@ button.bild-gross:hover:not(:disabled), button.bild-gross.aktiv { background: va
 .meldungszeile.folge .art { color: #b26a00; }
 
 /* Startseite */
-.startseite { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.5rem; }
-.startseite .fehler-text { color: var(--fehler); }
+.startseite { display: flex; flex-direction: column; gap: 1.25rem; max-width: 52rem; }
+.startseite section { border: 1px solid var(--linie); border-radius: var(--r); overflow: hidden; }
+.startseite h2 { font-size: 13px; font-weight: 650; color: var(--leise); margin: 0; padding: 0.55rem 0.9rem; background: var(--flaeche); border-bottom: 1px solid var(--linie); }
+.startseite section > p.rest { margin: 0; padding: 0.6rem 0.9rem; }
+table.dateitabelle { width: 100%; margin: 0; border-collapse: collapse; }
+table.dateitabelle td { padding: 0 0.9rem; height: 38px; border-bottom: 1px solid var(--linie-leise); }
+table.dateitabelle tr:last-child td { border-bottom: 0; }
+table.dateitabelle tr:hover td { background: var(--flaeche); }
+table.dateitabelle a.bauen { font-family: var(--mono); font-size: 13px; color: var(--text); text-decoration: none; font-weight: 500; }
+table.dateitabelle a.bauen:hover { color: var(--akzent); text-decoration: underline; }
+table.dateitabelle .fehler-text { color: var(--fehler); font-size: 12px; }
+table.dateitabelle td.aktionen { text-align: right; white-space: nowrap; width: 1%; }
+a.knopf-klein { display: inline-flex; align-items: center; height: 26px; padding: 0 0.65rem; margin-left: 0.3rem; border: 1px solid var(--linie); border-radius: var(--r-klein); color: var(--text); text-decoration: none; font-size: 12px; font-weight: 500; background: #fff; }
+a.knopf-klein:hover { background: var(--flaeche-2); border-color: #b9c1ca; }
+.start-neu { margin: 0 0 1.25rem; }
+.start-neu .neue-datei { margin: 0; }
+.start-neu .neue-datei-name { width: 18rem; }
+
+/* Dateiwahl in der Kopfleiste: der eine Ort zum Wechseln und Anlegen von Dateien */
+.kopf button.datei-name { display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid transparent; background: none; min-height: 30px; padding: 0 0.5rem; margin-left: 0.25rem; border-radius: var(--r); font-family: var(--mono); font-weight: 600; font-size: 13px; max-width: 30rem; }
+.kopf button.datei-name::before { content: ""; width: 1px; height: 20px; background: var(--linie); margin: 0 0.4rem 0 -0.6rem; }
+.kopf button.datei-name .datei-text { overflow: hidden; text-overflow: ellipsis; }
+.kopf button.datei-name .pfeil { color: var(--blass); font-size: 10px; }
+.kopf button.datei-name:hover:not(:disabled), .kopf button.datei-name.aktiv { background: var(--flaeche); border-color: var(--linie); }
+.dateiwahl-grund { position: fixed; inset: 0; z-index: 40; }
+.dateiwahl { position: fixed; top: 40px; left: 7rem; z-index: 41; width: min(30rem, 92vw); max-height: min(36rem, 80vh); display: flex; flex-direction: column; background: #fff; border: 1px solid var(--linie); border-radius: var(--r); box-shadow: 0 8px 28px rgba(31,35,40,0.18); }
+.dateiwahl-kopf { padding: 0.5rem; border-bottom: 1px solid var(--linie-leise); }
+.dateiwahl-filter { width: 100%; }
+.dateiwahl-liste { list-style: none; margin: 0; padding: 0.3rem; overflow-y: auto; flex: 1; min-height: 0; }
+.dateiwahl-zeile a { display: flex; align-items: center; gap: 0.6rem; min-height: 30px; padding: 0 0.55rem; border-radius: var(--r-klein); color: var(--text); text-decoration: none; font-size: 13px; }
+.dateiwahl-zeile.markiert a { background: var(--akzent-leise); }
+.dateiwahl-zeile.offen .dateiwahl-name { font-weight: 600; color: var(--akzent-dunkel); }
+.dateiwahl-zeile.offen .dateiwahl-name::after { content: " ●"; font-size: 8px; vertical-align: 2px; color: var(--akzent); }
+.dateiwahl-name { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dateiwahl-art { color: var(--blass); font-size: 11px; margin-left: auto; }
+.dateiwahl-zeile .fehlerzahl { margin-left: 0; }
+.dateiwahl > p.rest { margin: 0.4rem 0.9rem; }
+.dateiwahl-fuss { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; padding: 0.5rem; border-top: 1px solid var(--linie-leise); background: var(--flaeche); border-radius: 0 0 var(--r) var(--r); }
+.dateiwahl-fuss .neue-datei { margin: 0; flex: 1; flex-wrap: nowrap; }
+.dateiwahl-fuss .neue-datei-name { width: auto; flex: 1; }
+.dateiwahl-fuss .alle-modelle { font-size: 12px; line-height: 28px; white-space: nowrap; }
 
 /* Bild der Ebene (M18 B4) */
 .feld.mitte { display: flex; flex-direction: column; }

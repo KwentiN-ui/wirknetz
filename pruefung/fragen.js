@@ -95,7 +95,7 @@ const kopf = async p => {
 
   schritt = 'C6 Neu laden, aus dem Baum öffnen: gleiche Antwort';
   await p.goto(`${basis}/modell/messgeraet_nachweise`, { waitUntil: 'networkidle' });
-  await p.locator('[data-links=dateien]').click();
+  await p.locator('[data-links=modell]').click();
   const knoten = p.locator('[data-datei="messgeraet_nachweise.wn"] li.baum-frage[data-frage=Schwer] a');
   await knoten.waitFor({ timeout: 8000 });
   await bild(p, 'baum');
@@ -132,7 +132,7 @@ const kopf = async p => {
   await p.locator('[data-frage-hindernisse]').waitFor({ timeout: 10000 });
   await bild(p, 'hindernis');
   await p.locator('[data-frage-korrektur=L]').click();
-  await warte(() => /question Betrieb[^\n]*\n    known L = 0.2/.test(lies())[m], 'Vorschlag nicht angewandt');
+  await warte(() => /question Betrieb[^\n]*\n    known L = 0.2/m.test(lies()), 'Vorschlag nicht angewandt');
   await p.locator('[data-frage-hindernisse]').waitFor({ state: 'detached', timeout: 10000 });
 
   schritt = 'C10 Unbekannter Name ohne Vorschlag: aus der Frage nehmen, speichern';

@@ -1,6 +1,7 @@
-//! Baum der Werkbank (M18 B2): die Dateien des Modellordners mit Fehlerzahl, darunter je
-//! Datei ihre Bausteine und, bei Modellen, die Teile. Kinder kommen erst beim Aufklappen
-//! vom Server. "Neue Datei" legt eine an.
+//! Baum der Werkbank (M18 B2): die offene Datei mit Fehlerzahl, darunter ihre Fragen,
+//! Werkzeuge, Bausteine und, bei Modellen, die Teile. Kinder kommen erst beim Aufklappen vom
+//! Server. Die Datei wechselt und anlegt man in der [`Dateiwahl`] der Kopfleiste (Strg+O),
+//! dem einzigen Ort dafür.
 //!
 //! Aufgeklappt wird nur im Browser (Klick oder Effekt nach dem Hydrieren); was der Server
 //! rendert, ist die Dateiliste allein.
@@ -99,7 +100,8 @@ fn fehlerzahl(e: &DateiEintrag) -> Option<String> {
     }
 }
 
-/// Der Baum; `datei` ist die offene Datei, sie wird aufgeklappt.
+/// Der Baum der offenen Datei `datei`: ihre Fragen, Werkzeuge, Bausteine und Teile. Andere
+/// Dateien öffnet die [`Dateiwahl`] in der Kopfleiste.
 #[component]
 pub fn Baum(datei: Memo<DateiPfad>) -> impl IntoView {
     let werkstand = use_context::<Werkstand>();
@@ -109,17 +111,22 @@ pub fn Baum(datei: Memo<DateiPfad>) -> impl IntoView {
         |_| api::dateien_holen(),
     );
     view! {
-        <NeueDatei/>
         <Transition fallback=|| view! { <p class="rest">{t!("Lade …", "Loading …")}</p> }>
             {move || Suspend::new(async move {
                 match liste.await {
                     Err(f) => view! { <Meldung art=MeldungArt::Fehler text=f.to_string()/> }.into_any(),
-                    Ok(l) => view! {
-                        <ul class="baum" role="tree">
-                            {l.dateien.into_iter().map(|e| view! { <Dateiknoten eintrag=e offen=datei/> }).collect_view()}
-                        </ul>
+                    Ok(l) => {
+                        let dateien = l.dateien;
+                        view! {
+                            <ul class="baum" role="tree">
+                                {move || {
+                                    datei.with(|d| dateien.iter().find(|e| &e.pfad == d).cloned())
+                                        .map(|e| view! { <Dateiknoten eintrag=e offen=datei/> })
+                                }}
+                            </ul>
+                        }
+                        .into_any()
                     }
-                    .into_any(),
                 }
             })}
         </Transition>
@@ -192,7 +199,7 @@ fn Dateiknoten(eintrag: DateiEintrag, offen: Memo<DateiPfad>) -> impl IntoView {
         <li class="baum-datei" role="treeitem" data-datei=pfad.to_string() class:offen=ist_offen>
             <span class="baum-zeile">
                 {lesbar.then(|| view! {
-                    <button type="button" class=t!("aufklappen", "expand") aria-label=t!("aufklappen", "expand") on:click=umschalten>
+                    <button type="button" class="aufklappen" aria-label=t!("aufklappen", "expand") on:click=umschalten>
                         {move || if kinder.get().is_some() { "▾" } else { "▸" }}
                     </button>
                 })}
@@ -335,7 +342,7 @@ fn Teilknoten(datei: DateiPfad, teil: TeilEintrag) -> impl IntoView {
         <li class="baum-teil" role="treeitem" data-teil=teil.pfad.to_string()>
             <span class="baum-zeile">
                 {(teil.kinder > 0).then(|| view! {
-                    <button type="button" class=t!("aufklappen", "expand") aria-label=t!("aufklappen", "expand") on:click=umschalten>
+                    <button type="button" class="aufklappen" aria-label=t!("aufklappen", "expand") on:click=umschalten>
                         {move || if kinder.get().is_some() { "▾" } else { "▸" }}
                     </button>
                 })}
@@ -433,9 +440,192 @@ pub(crate) fn NeueDatei(
                         }
                     }
                 />
-                <button type="button" class=t!("anlegen", "create") on:click=anlegen_klick.clone()>{t!("anlegen", "create")}</button>
+                <button type="button" class="anlegen primaer" on:click=anlegen_klick.clone()>{t!("anlegen", "create")}</button>
             </Show>
             {move || fehler.get().map(|f| view! { <Meldung art=MeldungArt::Fehler text=f/> })}
         </div>
+    }
+}
+
+/// Eine Zeile der Dateiwahl: Pfad, Art, Fehlerzahl.
+fn dateiwahl_zeile(
+    e: &DateiEintrag,
+    href: String,
+    ist_offen: bool,
+    i: usize,
+    markiert: RwSignal<usize>,
+    offen: RwSignal<bool>,
+) -> impl IntoView + use<> {
+    let ist_markiert = markiert.get_untracked() == i;
+    let art = match e.art {
+        Dateiart::Modell => t!("Modell", "Model"),
+        Dateiart::Bibliothek => t!("Bibliothek", "Library"),
+        Dateiart::Unlesbar { .. } => t!("unlesbar", "unreadable"),
+    };
+    let schlecht = e.eigene_fehler > 0 || matches!(e.art, Dateiart::Unlesbar { .. });
+    let fehler = fehlerzahl(e);
+    view! {
+        <li class="dateiwahl-zeile" class:offen=ist_offen class:markiert=ist_markiert data-datei=e.pfad.to_string()
+            on:mouseenter=move |_| markiert.set(i)>
+            <a href=href on:click=move |_| offen.set(false)>
+                <span class="dateiwahl-name">{e.pfad.to_string()}</span>
+                <span class="dateiwahl-art">{art}</span>
+                {fehler.map(|f| view! { <span class="fehlerzahl" class:schlecht=schlecht>{f}</span> })}
+            </a>
+        </li>
+    }
+}
+
+/// Höchstens so viele Dateien zeigt die Dateiwahl auf einmal; mehr findet das Filterfeld.
+const DATEIWAHL_HOECHSTENS: usize = 100;
+
+/// Die Dateiwahl in der Kopfleiste: der einzige Ort, an dem man die Datei wechselt. Der Knopf
+/// trägt den Namen der offenen Datei; Klick oder Strg+O öffnet die Liste des Modellordners
+/// mit Filter, Fehlerzahl und „Neue Datei“. Pfeiltasten und Eingabe wählen, Esc schließt.
+/// Der Wechsel behält Vorwahl und Ansicht.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Knopf, Liste, Tasten und Fuß einer Auswahl, zusammen lesbar"
+)]
+#[component]
+pub(crate) fn Dateiwahl(datei: Memo<DateiPfad>) -> impl IntoView {
+    let offen = RwSignal::new(false);
+    let filter = RwSignal::new(String::new());
+    let markiert = RwSignal::new(0_usize);
+    let liste = RwSignal::new(None::<Result<Vec<DateiEintrag>, String>>);
+    let feld = NodeRef::<leptos::html::Input>::new();
+    let abfrage = use_query_map();
+    let hin = adresser();
+    let navigate = use_navigate();
+    // Bei jedem Öffnen die Liste frisch holen (Fehlerzahlen ändern sich beim Bauen).
+    Effect::new(move |_| {
+        if offen.get() {
+            filter.set(String::new());
+            markiert.set(0);
+            leptos::task::spawn_local(async move {
+                let l = match api::dateien_holen().await {
+                    Ok(l) => Ok(l.dateien),
+                    Err(f) => Err(f.to_string()),
+                };
+                let _ = liste.try_set(Some(l));
+            });
+            request_animation_frame(move || {
+                if let Some(f) = feld.get_untracked() {
+                    let _ = f.focus();
+                }
+            });
+        }
+    });
+    // Eine andere Datei ist offen (auch nach „Neue Datei“): Liste zu.
+    Effect::new(move |alt: Option<DateiPfad>| {
+        let jetzt = datei.get();
+        if alt.is_some_and(|a| a != jetzt) {
+            offen.set(false);
+        }
+        jetzt
+    });
+    // Strg+O öffnet und schließt, überall in der Werkbank.
+    Effect::new(move |_| {
+        let h = window_event_listener(leptos::ev::keydown, move |ev| {
+            if (ev.ctrl_key() || ev.meta_key())
+                && !ev.shift_key()
+                && ev.key().eq_ignore_ascii_case("o")
+            {
+                ev.prevent_default();
+                offen.update(|o| *o = !*o);
+            }
+        });
+        on_cleanup(move || h.remove());
+    });
+    let treffer = Memo::new(move |_| {
+        let f = filter.get().to_lowercase();
+        liste.with(|l| match l {
+            Some(Ok(d)) => d
+                .iter()
+                .filter(|e| f.is_empty() || e.pfad.to_string().to_lowercase().contains(&f))
+                .cloned()
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+    });
+    let ziel = {
+        let hin = hin.clone();
+        move |pfad: &DateiPfad| abfrage.with_untracked(|q| adresse(&hin, pfad, &[], q))
+    };
+    let taste = {
+        let ziel = ziel.clone();
+        move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+            "Escape" => offen.set(false),
+            "ArrowDown" => {
+                ev.prevent_default();
+                let n = treffer.with_untracked(Vec::len).min(DATEIWAHL_HOECHSTENS);
+                markiert.update(|m| *m = (*m + 1).min(n.saturating_sub(1)));
+            }
+            "ArrowUp" => {
+                ev.prevent_default();
+                markiert.update(|m| *m = m.saturating_sub(1));
+            }
+            "Enter" => {
+                ev.prevent_default();
+                let wahl = treffer
+                    .with_untracked(|t| t.get(markiert.get_untracked()).map(|e| e.pfad.clone()));
+                if let Some(p) = wahl {
+                    offen.set(false);
+                    navigate(&ziel(&p), NavigateOptions::default());
+                }
+            }
+            _ => {}
+        }
+    };
+    let zeilen = move || {
+        let jetzt = datei.get();
+        let alle = treffer.get();
+        let gesamt = alle.len();
+        markiert.track();
+        let zeilen = alle
+            .into_iter()
+            .take(DATEIWAHL_HOECHSTENS)
+            .enumerate()
+            .map(|(i, e)| {
+                let href = ziel(&e.pfad);
+                dateiwahl_zeile(&e, href, e.pfad == jetzt, i, markiert, offen)
+            })
+            .collect_view();
+        let rest = gesamt.saturating_sub(DATEIWAHL_HOECHSTENS);
+        view! {
+            <ul class="dateiwahl-liste" role="listbox">{zeilen}</ul>
+            {(rest > 0).then(|| view! { <p class="rest">{t!(format!("… und {rest} weitere: Filter eingeben"), format!("… and {rest} more: type to filter"))}</p> })}
+            {(gesamt == 0 && liste.with(|l| matches!(l, Some(Ok(_))))).then(|| view! { <p class="rest">{t!("Keine Datei passt.", "No file matches.")}</p> })}
+        }
+    };
+    view! {
+        <button type="button" class="datei-name" data-dateiwahl="" class:aktiv=move || offen.get()
+            title=t!("Datei wechseln oder anlegen (Strg+O)", "Switch or create a file (Ctrl+O)")
+            on:click=move |_| offen.update(|o| *o = !*o)>
+            <span class="datei-text">{move || datei.get().to_string()}</span>
+            <span class="pfeil" aria-hidden="true">"▾"</span>
+        </button>
+        <Show when=move || offen.get()>
+            <div class="dateiwahl-grund" on:click=move |_| offen.set(false)></div>
+            <div class="dateiwahl" role="dialog" aria-label=t!("Datei wechseln", "Switch file")>
+                <div class="dateiwahl-kopf">
+                    <input type="search" class="dateiwahl-filter" node_ref=feld
+                        placeholder=t!("Datei filtern …", "Filter files …")
+                        aria-label=t!("Datei filtern", "Filter files")
+                        prop:value=move || filter.get()
+                        on:input=move |ev| { filter.set(event_target_value(&ev)); markiert.set(0); }
+                        on:keydown=taste.clone()/>
+                </div>
+                {let zeilen = zeilen.clone(); move || match liste.get() {
+                    None => view! { <p class="rest dateiwahl-laedt">{t!("Lade …", "Loading …")}</p> }.into_any(),
+                    Some(Err(f)) => view! { <Meldung art=MeldungArt::Fehler text=f/> }.into_any(),
+                    Some(Ok(_)) => zeilen().into_any(),
+                }}
+                <div class="dateiwahl-fuss">
+                    <NeueDatei/>
+                    <a href="/" class="alle-modelle" on:click=move |_| offen.set(false)>{t!("Startseite", "Start page")}</a>
+                </div>
+            </div>
+        </Show>
     }
 }
