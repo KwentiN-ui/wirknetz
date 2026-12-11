@@ -194,6 +194,8 @@ enum Ansicht {
     Frage,
     /// Das Gitter der Punkte.
     Punkte,
+    /// Verlauf über x: die gelösten Felder der Frage über ihrer Laufgröße.
+    Lauf,
 }
 
 impl Ansicht {
@@ -207,8 +209,9 @@ impl Ansicht {
         match (abfrage.get_str("ansicht"), vorwahl) {
             (Some("code"), _) => Self::Code,
             (Some("punkte"), _) => Self::Punkte,
-            (Some("ebene"), _) | (Some("frage"), Vorwahl::Bauen) => Self::Ebene,
+            (Some("ebene"), _) | (Some("frage" | "lauf"), Vorwahl::Bauen) => Self::Ebene,
             (Some("frage"), Vorwahl::Fragen) => Self::Frage,
+            (Some("lauf"), Vorwahl::Fragen) => Self::Lauf,
             (Some(_) | None, v) => Self::standard(v),
         }
     }
@@ -219,6 +222,7 @@ impl Ansicht {
             Self::Code => "code",
             Self::Frage => "frage",
             Self::Punkte => "punkte",
+            Self::Lauf => "lauf",
         }
     }
 }
@@ -656,6 +660,7 @@ fn Werkbank(
             bauen || a == Ansicht::Code,
             a == Ansicht::Frage,
             a == Ansicht::Punkte,
+            a == Ansicht::Lauf,
         ]
     });
     Effect::new(move |_| {
@@ -664,6 +669,7 @@ fn Werkbank(
             Ansicht::Code => 1,
             Ansicht::Frage => 2,
             Ansicht::Punkte => 3,
+            Ansicht::Lauf => 4,
         };
         if besucht.with_untracked(|b| b.get(i) == Some(&false)) {
             besucht.update(|b| {
@@ -674,14 +680,13 @@ fn Werkbank(
         }
     });
     let da = move |i: usize| Memo::new(move |_| besucht.with(|b| b.get(i) == Some(&true)));
-    let (ebene_da, code_da, frage_da, punkte_da) = (da(0), da(1), da(2), da(3));
+    let (ebene_da, code_da, frage_da, punkte_da, lauf_da) = (da(0), da(1), da(2), da(3), da(4));
     let navigate = leptos_router::hooks::use_navigate();
     // Wechsel des Reiters: die Auswahl geht mit. Zum Code springt die Schreibmarke auf die
     // Zeile des gewählten Elements; zurück zum Bild wird das Element unter der
     // Schreibmarke gewählt.
-    let reiter = move |ziel: Ansicht| {
-        let navigate = navigate.clone();
-        move |_| {
+    let wechsle = move |ziel: Ansicht| {
+        {
             if ansicht.get_untracked() == ziel {
                 return;
             }
@@ -691,7 +696,7 @@ fn Werkbank(
                 q.insert("ansicht", ziel.wert().to_owned());
             }
             match ziel {
-                Ansicht::Frage | Ansicht::Punkte => {}
+                Ansicht::Frage | Ansicht::Punkte | Ansicht::Lauf => {}
                 Ansicht::Code => {
                     // Steht die Schreibmarke schon im gewählten Element, bleibt sie dort.
                     let marke = werkstand.marke.get_untracked();
@@ -723,7 +728,29 @@ fn Werkbank(
             );
         }
     };
+    let reiter = {
+        let wechsle = wechsle.clone();
+        move |ziel: Ansicht| {
+            let wechsle = wechsle.clone();
+            move |_| wechsle(ziel)
+        }
+    };
     let ist_ansicht = move |a: Ansicht| move || ansicht.get() == a;
+    // Die Karten der Verläufe im Ergebniskopf öffnen „Verlauf über x“.
+    provide_context(crate::lauf::LaufZeigen(Callback::new(move |()| {
+        wechsle(Ansicht::Lauf);
+    })));
+    // Titel des Reiters „Verlauf über x“, solange die Antwort Verläufe hat; die Karten im
+    // Ergebniskopf setzen ihn (die Antwort steht erst unterhalb der Werkbank bereit).
+    let lauf_reiter = crate::lauf::LaufReiter(RwSignal::new(None));
+    provide_context(lauf_reiter);
+    let hat_lauf = Memo::new(move |_| lauf_reiter.0.with(Option::is_some));
+    let lauf_titel = move || {
+        lauf_reiter
+            .0
+            .get()
+            .unwrap_or_else(|| crate::lauf::reitertitel(None))
+    };
     // Wechsel der Datei: der Entwurf gehört zur alten.
     Effect::new(move |_| {
         datei.track();
@@ -822,6 +849,7 @@ fn Werkbank(
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Code) data-ansicht="code" on:click=reiter(Ansicht::Code)>"Code"</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Punkte) data-ansicht="punkte" title=t!("Die Punkte des Modells als Gitter: Zeilen sind Größen, Spalten Punkte", "The model's points as a grid: rows are quantities, columns points") on:click=reiter(Ansicht::Punkte)>{t!("Punkte", "Points")}</button>
                         <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Frage) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen data-ansicht="frage" title=t!("Rechenweg der Frage: von den Bekannten links Schritt für Schritt zu den Gesuchten", "Solution path of the question: from the known ones on the left step by step to the sought ones") on:click=reiter(Ansicht::Frage)>{t!("Rechenweg", "Solution path")}</button>
+                        <button type="button" class="reiter-knopf" class:aktiv=ist_ansicht(Ansicht::Lauf) class:verborgen=move || vorwahl.get() != Vorwahl::Fragen || !(hat_lauf.get() || ansicht.get() == Ansicht::Lauf) data-ansicht="lauf" title=t!("Die gelösten Verläufe der Frage über ihrer Laufgröße, untereinander auf einer Achse", "The solved plots of the question over their domain, stacked on one axis") on:click=reiter(Ansicht::Lauf)>{lauf_titel}</button>
                     </nav>
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Ebene>
                         <Show when=move || ebene_da.get()>
@@ -836,6 +864,13 @@ fn Werkbank(
                     <div class="reiter-inhalt" class:verborgen=move || ansicht.get() != Ansicht::Punkte>
                         <Show when=move || punkte_da.get()>
                             <crate::gitter::Gitteransicht datei wahl/>
+                        </Show>
+                    </div>
+                    <div class="reiter-inhalt lauf-reiter" class:verborgen=move || ansicht.get() != Ansicht::Lauf>
+                        <Show when=move || lauf_da.get()>
+                            <crate::werkzeuge::MitErsterAntwort>
+                                <crate::lauf::Laufansicht/>
+                            </crate::werkzeuge::MitErsterAntwort>
                         </Show>
                     </div>
                     <div class="reiter-inhalt frage-bild" class:verborgen=move || ansicht.get() != Ansicht::Frage>

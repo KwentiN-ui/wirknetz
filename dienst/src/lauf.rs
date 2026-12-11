@@ -1,0 +1,466 @@
+//! Verläufe über einer Laufgröße (Scheibe 7): die gelösten Felder einer Frage als
+//! [`Laufbild`] mit Kennzahlen, Nachweisen für alle Stellen und Bedingungen an Stellen.
+//!
+//! Der Kern liefert die Kurven ([`wirknetz_kern::Loesung::verlauf`]) und die ungünstigste
+//! Stelle eines Nachweises. Kennstellen (`max`, `first`) und die Auslastung je Stelle wertet
+//! der Dienst auf den Stützstellen der Kurven aus, ohne neu zu lösen: Die Formeln des Kerns
+//! stehen in SI und lesen die Größen in ihren Einheiten, die Kurven sind in diesen Einheiten.
+
+use protokoll::{
+    FrageFehler, Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis,
+    Markenart,
+};
+use wirknetz_kern::{
+    Ausdruck, Blockart, Blockkennung, Feldknoten, Feldkurve, Feldrolle, GroesseId, Inhalt, Kennart,
+    LaufId, Loesung, Modell, Schwelle,
+};
+
+use crate::frage::Uebersetzer;
+
+/// Größte Zahl an Stützstellen eines Laufbilds auf der Leitung; feinere Kurven werden
+/// gleichmäßig ausgedünnt (Bruchstellen bleiben).
+const HOECHSTENS: usize = 2000;
+
+impl Uebersetzer<'_> {
+    /// Die Laufbilder einer gelösten Frage, eines je Laufgröße mit gelösten Verläufen.
+    pub(crate) fn laeufe(
+        &mut self,
+        loesung: &Loesung<'_, '_>,
+        antwort: &wirknetz_kern::Antwort,
+    ) -> Result<Vec<Laufbild>, FrageFehler> {
+        let modell = self.modell();
+        let gesucht = loesung.ort().frage().gesucht().to_vec();
+        let mut bilder = Vec::new();
+        for (lauf_id, lauf) in modell.laeufe().alle().iter() {
+            let mut felder: Vec<GroesseId> = modell.laeufe().felder(lauf_id);
+            // Gesuchte zuerst, in der Reihenfolge der Frage.
+            felder.sort_by_key(|f| gesucht.iter().position(|g| g == f).unwrap_or(usize::MAX));
+            let kurven: Vec<Feldkurve> =
+                felder.iter().filter_map(|&f| loesung.verlauf(f)).collect();
+            let Some(erste) = kurven.first() else {
+                continue;
+            };
+            let x = erste.x().to_vec();
+            let kurven: Vec<&Feldkurve> =
+                kurven.iter().filter(|k| k.x().len() == x.len()).collect();
+            let auswahl = ausduennen(&x);
+            let rechner = Stellenrechner {
+                modell,
+                loesung,
+                lauf: lauf.groesse(),
+                x: &x,
+                kurven: &kurven,
+            };
+            let mut bild = Laufbild {
+                lauf: self.g(lauf.groesse())?,
+                x: auswahl.iter().filter_map(|&i| x.get(i).copied()).collect(),
+                kurven: Vec::with_capacity(kurven.len()),
+                marken: Vec::new(),
+                nachweise: Vec::new(),
+                bedingungen: Vec::new(),
+                bruchstellen: bruchstellen(&x),
+            };
+            let stufen = stufen(modell, lauf_id);
+            for k in &kurven {
+                bild.kurven.push(Laufkurve {
+                    feld: self.g(k.feld())?,
+                    gesucht: gesucht.contains(&k.feld()),
+                    stufe: stufen.iter().find(|(f, _)| *f == k.feld()).map(|(_, s)| *s),
+                    werte: auswahl
+                        .iter()
+                        .map(|&i| k.werte().get(i).copied().unwrap_or(f64::NAN))
+                        .collect(),
+                });
+            }
+            self.bezuege(&rechner, lauf_id, &mut bild)?;
+            for n in antwort.nachweise() {
+                let Some(inhalt) = self.inhalt(n.block()) else {
+                    continue;
+                };
+                let Inhalt::Ungleichung { links, rechts } = inhalt else {
+                    continue;
+                };
+                if !rechner.liest_lauf(links) && !rechner.liest_lauf(rechts) {
+                    continue;
+                }
+                let bewertung = match n.bewertung() {
+                    Ok(wirknetz_kern::Bewertung::Abstand(_)) => Laufbewertung::Abstand,
+                    _ => Laufbewertung::Auslastung,
+                };
+                let werte = auswahl
+                    .iter()
+                    .map(|&i| {
+                        let l = rechner.an(links, i).unwrap_or(f64::NAN);
+                        let r = rechner.an(rechts, i).unwrap_or(f64::NAN);
+                        match bewertung {
+                            Laufbewertung::Auslastung => l / r,
+                            Laufbewertung::Abstand => r - l,
+                        }
+                    })
+                    .collect();
+                bild.nachweise.push(Laufnachweis {
+                    block: self.b(n.block())?,
+                    bewertung,
+                    werte,
+                    stelle: n.stelle(),
+                });
+            }
+            bilder.push(bild);
+        }
+        Ok(bilder)
+    }
+
+    fn inhalt(&self, block: Blockkennung) -> Option<&Inhalt> {
+        match block {
+            Blockkennung::Modell(id) => self.modell().block(id).map(wirknetz_kern::Block::inhalt),
+            Blockkennung::Zusatz(_) => None,
+        }
+    }
+
+    /// Bedingungen an Stellen und Kennzahlen aus den Blöcken, die die Verläufe der
+    /// Laufgröße lesen.
+    fn bezuege(
+        &mut self,
+        r: &Stellenrechner<'_, '_>,
+        lauf: LaufId,
+        bild: &mut Laufbild,
+    ) -> Result<(), FrageFehler> {
+        let modell = self.modell();
+        for (id, block) in modell.bloecke().iter() {
+            if !matches!(modell.feldsystem().blockart(id), Blockart::Bezug(l) if l.contains(&lauf))
+            {
+                continue;
+            }
+            let Inhalt::Gleichung { links, rechts } = block.inhalt() else {
+                continue;
+            };
+            let kennung = Blockkennung::Modell(id);
+            // Bedingung: eine Seite ist ein Stellenwert, die andere enthält keinen Verlauf.
+            for (seite, andere) in [(links, rechts), (rechts, links)] {
+                if let Some((feld, ordnung, an)) = stellenwert(seite)
+                    && !andere.hat_feldknoten()
+                    && let Some(stelle) = r.stelle(an)
+                {
+                    bild.bedingungen.push(Laufbedingung {
+                        block: self.b(kennung)?,
+                        feld: self.g(feld)?,
+                        ordnung,
+                        stelle,
+                    });
+                }
+            }
+            // Kennzahlen: alle Feldknoten des Blocks, die eine Stelle haben.
+            let mut knoten = Vec::new();
+            sammle(links, &mut knoten);
+            sammle(rechts, &mut knoten);
+            let traeger = traeger(links, rechts);
+            for k in knoten {
+                let Some((art, feld, stelle)) = r.kennstelle(k) else {
+                    continue;
+                };
+                let groesse = match traeger {
+                    Some(g) if !matches!(art, Markenart::Sprung) => r
+                        .loesung
+                        .wert(g)
+                        .map(|w| Ok::<_, FrageFehler>((self.g(g)?, w)))
+                        .transpose()?,
+                    _ => None,
+                };
+                bild.marken.push(Laufmarke {
+                    block: self.b(kennung)?,
+                    art,
+                    feld: feld.map(|f| self.g(f)).transpose()?,
+                    stelle,
+                    groesse,
+                });
+            }
+        }
+        bild.bedingungen
+            .sort_by(|a, b| a.stelle.total_cmp(&b.stelle));
+        Ok(())
+    }
+}
+
+/// Wertet Formeln an den Stützstellen der Kurven aus.
+struct Stellenrechner<'a, 'l> {
+    modell: &'a Modell,
+    loesung: &'a Loesung<'l, 'l>,
+    lauf: GroesseId,
+    x: &'a [f64],
+    kurven: &'a [&'a Feldkurve],
+}
+
+impl Stellenrechner<'_, '_> {
+    /// Ob ein Ausdruck einen Verlauf oder die Laufgröße liest.
+    fn liest_lauf(&self, a: &Ausdruck) -> bool {
+        a.hat_feldknoten()
+            || a.groessen()
+                .iter()
+                .any(|g| *g == self.lauf || self.kurven.iter().any(|k| k.feld() == *g))
+    }
+
+    /// Wert (SI) eines Ausdrucks ohne Feldknoten an der Stützstelle `i`.
+    fn an(&self, a: &Ausdruck, i: usize) -> Option<f64> {
+        let x = *self.x.get(i)?;
+        let v = a.wert(&|g| {
+            if g == self.lauf {
+                return Some(x);
+            }
+            if let Some(k) = self.kurven.iter().find(|k| k.feld() == g) {
+                return k.werte().get(i).copied();
+            }
+            if self.modell.feldrolle(g).is_some() {
+                return None;
+            }
+            self.loesung.wert(g)
+        })?;
+        v.is_finite().then_some(v)
+    }
+
+    /// Eine Stelle aus einem skalaren Ausdruck (SI) in der Einheit der Laufgröße.
+    fn stelle(&self, a: &Ausdruck) -> Option<f64> {
+        let si = a.wert(&|g| self.loesung.wert(g))?;
+        let e = self.modell.groesse(self.lauf)?.gelesene_einheit()?;
+        let x = (si - e.versatz()) / e.faktor();
+        x.is_finite().then_some(x)
+    }
+
+    /// Art, Verlauf und Stelle einer Kennzahl.
+    fn kennstelle(&self, k: &Feldknoten) -> Option<(Markenart, Option<GroesseId>, f64)> {
+        match k {
+            Feldknoten::Kennwert { art, verlauf } => {
+                let werte: Vec<(usize, f64)> = (0..self.x.len())
+                    .filter_map(|i| self.an(verlauf, i).map(|v| (i, v)))
+                    .collect();
+                let gross = matches!(art, Kennart::Max | Kennart::ArgMax);
+                let (i, _) = werte.into_iter().max_by(|a, b| {
+                    if gross {
+                        a.1.total_cmp(&b.1)
+                    } else {
+                        b.1.total_cmp(&a.1)
+                    }
+                })?;
+                let art = match art {
+                    Kennart::Max => Markenart::Groesster,
+                    Kennart::Min => Markenart::Kleinster,
+                    Kennart::ArgMax => Markenart::OrtGroesster,
+                    Kennart::ArgMin => Markenart::OrtKleinster,
+                };
+                Some((art, self.ein_feld(verlauf), *self.x.get(i)?))
+            }
+            Feldknoten::Erste {
+                links,
+                schwelle,
+                rechts,
+            } => {
+                let gilt = |i: usize| -> Option<bool> {
+                    let l = self.an(links, i)?;
+                    let r = self.an(rechts, i)?;
+                    Some(match schwelle {
+                        Schwelle::AbGleich => l >= r,
+                        Schwelle::Ueber => l > r,
+                        Schwelle::BisGleich => l <= r,
+                        Schwelle::Unter => l < r,
+                    })
+                };
+                let i = (0..self.x.len()).find(|&i| gilt(i) == Some(true))?;
+                // Linear zwischen der letzten Stelle ohne und der ersten mit Treffer.
+                let x = match i.checked_sub(1) {
+                    Some(j) => {
+                        let d = |n: usize| Some(self.an(links, n)? - self.an(rechts, n)?);
+                        let (dj, di) = (d(j)?, d(i)?);
+                        let (xj, xi) = (*self.x.get(j)?, *self.x.get(i)?);
+                        if (di - dj).abs() > 0.0 {
+                            xj + (xi - xj) * (-dj / (di - dj)).clamp(0.0, 1.0)
+                        } else {
+                            xi
+                        }
+                    }
+                    None => *self.x.get(i)?,
+                };
+                let feld = self.ein_feld(links).or_else(|| self.ein_feld(rechts));
+                Some((Markenart::Erste, feld, x))
+            }
+            Feldknoten::Sprung { feld, an } => {
+                Some((Markenart::Sprung, Some(*feld), self.stelle(an)?))
+            }
+            Feldknoten::Ableitung { .. }
+            | Feldknoten::Stelle { .. }
+            | Feldknoten::Integral { .. } => None,
+        }
+    }
+
+    /// Der einzige Verlauf, den ein Ausdruck liest; `None` bei keinem oder mehreren.
+    fn ein_feld(&self, a: &Ausdruck) -> Option<GroesseId> {
+        let mut felder: Vec<GroesseId> = a
+            .groessen()
+            .into_iter()
+            .filter(|g| matches!(self.modell.feldrolle(*g), Some(Feldrolle::Feld(_))))
+            .collect();
+        felder.dedup();
+        match felder.as_slice() {
+            [f] => Some(*f),
+            _ => None,
+        }
+    }
+}
+
+/// Stufe jedes Verlaufs in der Kette der Ableitungen: Aus `der(a, n) = …b…` folgt
+/// `stufe(b) = stufe(a) + n`, ausgehend von Verläufen, die nie rechts einer solchen
+/// Gleichung stehen.
+fn stufen(modell: &Modell, lauf: LaufId) -> Vec<(GroesseId, u8)> {
+    let Some(system) = modell.feldsystem().system(lauf) else {
+        return Vec::new();
+    };
+    // Kanten (a, n, b): b ist n-te Ableitung von a.
+    let mut kanten: Vec<(GroesseId, u8, GroesseId)> = Vec::new();
+    for &id in system.feldbloecke() {
+        let Some(Inhalt::Gleichung { links, rechts }) =
+            modell.block(id).map(wirknetz_kern::Block::inhalt)
+        else {
+            continue;
+        };
+        for (seite, andere) in [(links, rechts), (rechts, links)] {
+            let Ausdruck::Feld(k) = roh(seite) else {
+                continue;
+            };
+            let Feldknoten::Ableitung { feld, ordnung } = &**k else {
+                continue;
+            };
+            for g in andere.groessen() {
+                if g != *feld
+                    && matches!(modell.feldrolle(g), Some(Feldrolle::Feld(l)) if l == lauf)
+                {
+                    kanten.push((*feld, ordnung.get(), g));
+                }
+            }
+        }
+    }
+    let felder = modell.laeufe().felder(lauf);
+    let mut stufe: Vec<(GroesseId, u8)> = felder
+        .iter()
+        .filter(|f| {
+            kanten.iter().any(|(a, _, _)| a == *f) && !kanten.iter().any(|(_, _, b)| b == *f)
+        })
+        .map(|f| (*f, 0))
+        .collect();
+    // Höchstens so viele Runden wie Verläufe: Kreise brechen ab.
+    for _ in 0..felder.len() {
+        let mut neu = false;
+        for (a, n, b) in &kanten {
+            let Some(sa) = stufe.iter().find(|(f, _)| f == a).map(|(_, s)| *s) else {
+                continue;
+            };
+            if !stufe.iter().any(|(f, _)| f == b) {
+                stufe.push((*b, sa.saturating_add(*n)));
+                neu = true;
+            }
+        }
+        if !neu {
+            break;
+        }
+    }
+    stufe
+}
+
+/// Ohne Umrechnung: der innere Ausdruck.
+fn roh(a: &Ausdruck) -> &Ausdruck {
+    match a {
+        Ausdruck::Umgerechnet { innen, .. } => roh(innen),
+        andere => andere,
+    }
+}
+
+/// `w(a)` oder `der(w, n)(a)`: Verlauf, Ordnung und Stelle.
+fn stellenwert(a: &Ausdruck) -> Option<(GroesseId, u8, &Ausdruck)> {
+    let Ausdruck::Feld(k) = roh(a) else {
+        return None;
+    };
+    let Feldknoten::Stelle { verlauf, an } = &**k else {
+        return None;
+    };
+    match roh(verlauf) {
+        Ausdruck::Groesse(g) => Some((*g, 0, an)),
+        Ausdruck::Feld(innen) => match &**innen {
+            Feldknoten::Ableitung { feld, ordnung } => Some((*feld, ordnung.get(), an)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Die Größe, die eine Kennzahl trägt: eine Seite ist nur eine Größe, die andere nur ein
+/// Feldknoten.
+fn traeger(links: &Ausdruck, rechts: &Ausdruck) -> Option<GroesseId> {
+    for (g, k) in [(links, rechts), (rechts, links)] {
+        if let (Ausdruck::Groesse(g), Ausdruck::Feld(_)) = (roh(g), roh(k)) {
+            return Some(*g);
+        }
+    }
+    None
+}
+
+/// Alle Feldknoten eines Ausdrucks, äußere zuerst.
+fn sammle<'a>(a: &'a Ausdruck, aus: &mut Vec<&'a Feldknoten>) {
+    match a {
+        Ausdruck::Zahl(_)
+        | Ausdruck::Pi
+        | Ausdruck::ZahlMitEinheit { .. }
+        | Ausdruck::Groesse(_) => {}
+        Ausdruck::Neg(x) | Ausdruck::Fkt(_, x) | Ausdruck::Umgerechnet { innen: x, .. } => {
+            sammle(x, aus);
+        }
+        Ausdruck::Add(x, y)
+        | Ausdruck::Sub(x, y)
+        | Ausdruck::Mul(x, y)
+        | Ausdruck::Div(x, y)
+        | Ausdruck::Pot(x, y)
+        | Ausdruck::Extrem(_, x, y) => {
+            sammle(x, aus);
+            sammle(y, aus);
+        }
+        Ausdruck::Zweig {
+            links,
+            rechts,
+            dann,
+            sonst,
+        } => {
+            for t in [links, rechts, dann, sonst] {
+                sammle(t, aus);
+            }
+        }
+        Ausdruck::Feld(k) => aus.push(k),
+    }
+}
+
+/// Innere Stellen, die doppelt vorkommen (links und rechts eines Abschnittsendes), und an
+/// denen eine Kurve springen darf.
+fn bruchstellen(x: &[f64]) -> Vec<f64> {
+    let mut aus: Vec<f64> = x
+        .windows(2)
+        .enumerate()
+        .filter_map(|(i, w)| match w {
+            [a, b] if i > 0 && i + 2 < x.len() && a.to_bits() == b.to_bits() => Some(*a),
+            _ => None,
+        })
+        .collect();
+    aus.dedup();
+    aus
+}
+
+/// Indizes der Stützstellen auf der Leitung: alle, oder gleichmäßig ausgedünnt mit allen
+/// doppelten Stellen und beiden Enden.
+fn ausduennen(x: &[f64]) -> Vec<usize> {
+    if x.len() <= HOECHSTENS {
+        return (0..x.len()).collect();
+    }
+    let schritt = x.len().div_ceil(HOECHSTENS);
+    (0..x.len())
+        .filter(|&i| {
+            i % schritt == 0
+                || i + 1 == x.len()
+                || x.get(i + 1) == x.get(i)
+                || (i > 0 && x.get(i - 1) == x.get(i))
+        })
+        .collect()
+}

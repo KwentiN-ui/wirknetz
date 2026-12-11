@@ -1,0 +1,857 @@
+//! Verlauf über x (Scheibe 7): gelöste Felder einer Frage als Kurven über ihrer Laufgröße.
+//!
+//! Zwei Teile: eine Karte je gesuchtem Verlauf im Ergebniskopf (kleine Kurve, Größtwert)
+//! und die Ansicht in der Mitte: alle Verläufe einer Laufgröße untereinander über einer
+//! gemeinsamen Achse wie Schnittgrößenverläufe, darüber eine schematische Linie mit den
+//! Bedingungen an Stellen, darunter die Nachweise für alle Stellen als Auslastung. Ein
+//! Fadenkreuz zeigt die Werte aller Verläufe an derselben Stelle.
+//!
+//! Begriff: „Verlauf über x“ (über `t`) ist die Kurve eines Felds über seiner Laufgröße;
+//! „Verlauf“ allein bleibt die Kurve einer gesuchten Größe über einer bekannten.
+
+use std::fmt::Write as _;
+
+use leptos::prelude::*;
+use protokoll::{
+    Antwort, GroesseName, Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Markenart,
+    Verzeichnis,
+};
+
+use crate::format::mit_einheit;
+use crate::werkzeuge::Antwortstand;
+
+/// Öffnet die Ansicht „Verlauf über x“ in der Mitte; die Werkbank stellt es bereit.
+#[derive(Clone, Copy)]
+pub(crate) struct LaufZeigen(pub(crate) Callback<()>);
+
+/// Titel des Reiters „Verlauf über x“, `None` ohne Verläufe; die Werkbank stellt ihn
+/// bereit, [`LaufKarten`] setzt ihn aus der Antwort.
+#[derive(Clone, Copy)]
+pub(crate) struct LaufReiter(pub(crate) RwSignal<Option<String>>);
+
+/// Breite des Bilds in Einheiten der viewBox.
+const BREITE: f64 = 800.0;
+/// Rand links für die Beschriftung der Streifen.
+const LINKS: f64 = 190.0;
+/// Platz der Skala links vom Streifen.
+const SKALA: f64 = 44.0;
+/// Rand rechts.
+const RECHTS: f64 = 64.0;
+/// Höhe eines Streifens.
+const STREIFEN: f64 = 92.0;
+/// Abstand zwischen zwei Streifen.
+const LUECKE: f64 = 14.0;
+/// Höhe der schematischen Linie oben.
+const SCHEMA: f64 = 66.0;
+/// Höhe der Achse unten.
+const ACHSE: f64 = 40.0;
+
+/// Titel des Reiters: „Verlauf über x“, bei mehreren Laufgrößen „Verläufe über x, t“.
+pub(crate) fn reitertitel(a: Option<&Antwort>) -> String {
+    let namen: Vec<String> = a
+        .map(|a| a.laeufe.iter().map(|l| l.lauf.to_string()).collect())
+        .unwrap_or_default();
+    match namen.as_slice() {
+        [] => t!("Verlauf über x", "Plot over x").to_owned(),
+        [n] => t!(format!("Verlauf über {n}"), format!("Plot over {n}")),
+        _ => t!(
+            format!("Verläufe über {}", namen.join(", ")),
+            format!("Plots over {}", namen.join(", "))
+        ),
+    }
+}
+
+fn einheit<'v>(v: &'v Verzeichnis, n: &GroesseName) -> &'v str {
+    v.groesse(n).map_or("", |g| g.einheit.as_str())
+}
+
+/// Beschreibung vor dem Zeichen: „Durchbiegung w“, ohne Beschreibung nur „w“.
+fn benannt_text(v: &Verzeichnis, n: &GroesseName) -> String {
+    match v.groesse(n).map(|g| g.beschreibung.as_str()) {
+        Some(b) if !b.is_empty() => format!("{b} {n}"),
+        _ => n.to_string(),
+    }
+}
+
+fn wert(v: &Verzeichnis, n: &GroesseName, x: f64) -> String {
+    mit_einheit(x, einheit(v, n), 4)
+}
+
+/// Pfad einer Kurve; Lücken (`NaN`) unterbrechen ihn, an doppelten Stellen fällt er
+/// senkrecht.
+fn pfad(x: &[f64], y: &[f64], px: impl Fn(f64) -> f64, py: impl Fn(f64) -> f64) -> String {
+    let mut d = String::new();
+    let mut neu = true;
+    for (xi, yi) in x.iter().zip(y) {
+        if !yi.is_finite() {
+            neu = true;
+            continue;
+        }
+        let befehl = if neu { 'M' } else { 'L' };
+        let _ = write!(d, "{befehl}{:.1},{:.1} ", px(*xi), py(*yi));
+        neu = false;
+    }
+    d
+}
+
+/// Kleinster und größter Wert über mehreren Reihen, immer mit der Null.
+fn spanne<'a>(reihen: impl Iterator<Item = &'a [f64]>) -> (f64, f64) {
+    let (mut lo, mut hi) = (0.0f64, 0.0f64);
+    for r in reihen {
+        for v in r.iter().filter(|v| v.is_finite()) {
+            lo = lo.min(*v);
+            hi = hi.max(*v);
+        }
+    }
+    if hi - lo <= f64::EPSILON * hi.abs().max(lo.abs()).max(1e-300) {
+        // Flach (auch ganz null): eine Einheit Luft um die Null.
+        let m = hi.abs().max(lo.abs()).max(1.0);
+        return (lo - m, hi + m);
+    }
+    // Luft nur auf der Seite, auf der der Verlauf von der Null weg reicht.
+    let luft = 0.08 * (hi - lo);
+    (
+        if lo < 0.0 { lo - luft } else { lo },
+        if hi > 0.0 { hi + luft } else { hi },
+    )
+}
+
+/// Einheit mit Vorsatz für einen Streifen, passend zum größten Betrag (`m` → `mm`,
+/// `N*m` → `kN*m`), und der Faktor, mit dem die Werte in sie umgerechnet werden.
+fn mit_vorsatz(einheit: &str, groesst: f64) -> (f64, String) {
+    if !crate::format::MIT_VORSATZ.contains(&einheit)
+        || !groesst.is_finite()
+        || groesst == 0.0
+        || (0.1..1e4).contains(&groesst)
+    {
+        return (1.0, einheit.to_owned());
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Zehnerpotenz eines endlichen Werts, klein"
+    )]
+    let hoch = ((groesst.log10() / 3.0).floor() as i32 * 3).clamp(-12, 12);
+    let vorsatz = match hoch {
+        -12 => "p",
+        -9 => "n",
+        -6 => "µ",
+        -3 => "m",
+        3 => "k",
+        6 => "M",
+        9 => "G",
+        12 => "T",
+        _ => return (1.0, einheit.to_owned()),
+    };
+    (10f64.powi(-hoch), format!("{vorsatz}{einheit}"))
+}
+
+/// Wert einer Reihe an der Stelle `x` (linear; an einer doppelten Stelle der linke Wert).
+fn an_stelle(xs: &[f64], ys: &[f64], x: f64) -> Option<f64> {
+    let i = xs.partition_point(|v| *v < x);
+    if i == 0 {
+        return ys.first().copied().filter(|v| v.is_finite());
+    }
+    if i >= xs.len() {
+        return ys.last().copied().filter(|v| v.is_finite());
+    }
+    let (x0, x1, y0, y1) = (*xs.get(i - 1)?, *xs.get(i)?, *ys.get(i - 1)?, *ys.get(i)?);
+    let y = if x1 > x0 {
+        y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    } else {
+        y0
+    };
+    y.is_finite().then_some(y)
+}
+
+/// Sprung einer Reihe an einer doppelten Stelle: rechts minus links.
+fn sprung(xs: &[f64], ys: &[f64], x: f64) -> Option<f64> {
+    let i = xs.windows(2).position(|w| match w {
+        [a, b] => a.to_bits() == b.to_bits() && (a - x).abs() <= 1e-9 * x.abs().max(1.0),
+        _ => false,
+    })?;
+    Some(ys.get(i + 1)? - ys.get(i)?)
+}
+
+/// Karten im Ergebniskopf: je gesuchtem Verlauf eine kleine Kurve mit Größtwert. Ein Klick
+/// öffnet die Ansicht „Verlauf über x“.
+#[component]
+pub(crate) fn LaufKarten() -> impl IntoView {
+    let Some(st) = use_context::<Antwortstand>() else {
+        return ().into_any();
+    };
+    let zeigen = use_context::<LaufZeigen>();
+    if let Some(reiter) = use_context::<LaufReiter>() {
+        Effect::new(move |_| {
+            let titel = st.antwort.with(|a| {
+                a.as_ref()
+                    .filter(|a| !a.laeufe.is_empty())
+                    .map(|a| reitertitel(Some(a)))
+            });
+            if reiter.0.get_untracked() != titel {
+                reiter.0.set(titel);
+            }
+        });
+    }
+    (move || {
+        let a = st.antwort.get()?;
+        let v = a.verzeichnis.clone();
+        Some(
+            a.laeufe
+                .iter()
+                .flat_map(|bild| {
+                    bild.kurven
+                        .iter()
+                        .filter(|k| k.gesucht)
+                        .map(|k| karte(bild, k, &v, zeigen))
+                        .collect::<Vec<_>>()
+                })
+                .collect_view(),
+        )
+    })
+    .into_any()
+}
+
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Koordinaten x, y wie in den Nachbarn"
+)]
+fn karte(bild: &Laufbild, k: &Laufkurve, v: &Verzeichnis, zeigen: Option<LaufZeigen>) -> AnyView {
+    let (w, h) = (96.0, 28.0);
+    let (lo, hi) = spanne(std::iter::once(k.werte.as_slice()));
+    let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+    let sx = |x: f64| 2.0 + (w - 4.0) * (x - x0) / (x1 - x0).max(f64::MIN_POSITIVE);
+    let sy = |y: f64| h - 2.0 - (h - 4.0) * (y - lo) / (hi - lo);
+    let d = pfad(&bild.x, &k.werte, sx, sy);
+    let null = sy(0.0);
+    let gross = k.groesster_betrag();
+    let groesst = gross.map(|(_, y)| wert(v, &k.feld, y)).unwrap_or_default();
+    let punkt = gross.and_then(|(i, y)| Some((sx(*bild.x.get(i)?), sy(y))));
+    let name = benannt_text(v, &k.feld);
+    let lauf = bild.lauf.to_string();
+    let titel = t!(
+        format!("{name} über {lauf}; Klick öffnet die Ansicht „Verlauf über {lauf}“"),
+        format!("{name} over {lauf}; click opens the view “Plot over {lauf}”")
+    );
+    view! {
+        <button
+            type="button"
+            class="kopf-wert lauf-karte"
+            data-lauf-karte=k.feld.to_string()
+            title=titel
+            on:click=move |_| {
+                if let Some(z) = zeigen {
+                    z.0.run(());
+                }
+            }
+        >
+            <span class="kopf-name">{crate::werkzeuge::benannt(&k.feld, v)}</span>
+            <svg class="lauf-klein" width=w height=h viewBox=format!("0 0 {w} {h}") aria-hidden="true">
+                <line class="null" x1="2" y1=null x2=w - 2.0 y2=null/>
+                <path class="kurve" d=d/>
+                {punkt.map(|(cx, cy)| view! { <circle class="marke" cx=cx cy=cy r="2.5"/> })}
+            </svg>
+            <span class="kopf-zahl lauf-groesst" data-groesst="">
+                <span class="lauf-art">{t!("größter Betrag ", "peak ")}</span>{groesst}
+            </span>
+        </button>
+    }
+    .into_any()
+}
+
+/// Statt der Waage, solange Fragen mit Verläufen noch keinen Einfluss haben (kommt mit M29).
+#[component]
+pub(crate) fn EinflussOffen() -> impl IntoView {
+    let Some(st) = use_context::<Antwortstand>() else {
+        return ().into_any();
+    };
+    (move || {
+        let titel = st.antwort.with(|a| {
+            a.as_ref()
+                .filter(|a| a.einfluss_offen)
+                .map(|a| reitertitel(Some(a)))
+        })?;
+        Some(view! {
+            <p class="lauf-einfluss-offen" data-einfluss-offen="">
+                {t!(
+                    format!("Einfluss und Grenzabstände für Fragen mit Verläufen kommen noch. Bis dahin zeigt die Ansicht „{titel}“, wie sich die Verläufe beim Ziehen einer bekannten Größe ändern."),
+                    format!("Influence and limit margins for questions with plots over a domain are still to come. Until then the view “{titel}” shows how the plots change while you drag a known quantity.")
+                )}
+            </p>
+        })
+    })
+    .into_any()
+}
+
+/// Die Ansicht „Verlauf über x“: je Laufgröße ein Bild mit allen Verläufen untereinander.
+#[component]
+pub(crate) fn Laufansicht() -> impl IntoView {
+    let Some(st) = use_context::<Antwortstand>() else {
+        return ().into_any();
+    };
+    let erkunden = use_context::<crate::erkunden::Erkunden>();
+    view! {
+        <div class="lauf-ansicht" class:veraltet=move || st.veraltet.get()>
+            {move || {
+                let Some(a) = st.antwort.get() else {
+                    return view! { <p class="rest">{t!("Die Verläufe erscheinen mit der ersten Antwort.", "The plots appear with the first answer.")}</p> }.into_any();
+                };
+                if a.laeufe.is_empty() {
+                    return view! { <p class="rest">{t!(
+                        "Diese Frage hat keine Verläufe. Ein Verlauf entsteht, wenn das Modell eine Laufgröße hat (domain x …) und die Frage nach einem Feld wie w sucht.",
+                        "This question has no plots over a domain. One appears when the model has a domain (domain x …) and the question seeks a field such as w."
+                    )}</p> }.into_any();
+                }
+                // Beim Ziehen einer bekannten Größe: die Kurven vom Beginn der Geste, blass.
+                let vorher = erkunden.and_then(|e| e.lauf_bezug.get()).unwrap_or_default();
+                a.laeufe
+                    .iter()
+                    .map(|bild| {
+                        let alt = vorher.iter().find(|b| b.lauf == bild.lauf).cloned();
+                        view! { <LaufBildAnsicht bild=bild.clone() alt v=a.verzeichnis.clone()/> }
+                    })
+                    .collect_view()
+                    .into_any()
+            }}
+        </div>
+    }
+    .into_any()
+}
+
+/// Ein Streifen der Ansicht: Kurve eines Verlaufs oder Auslastung eines Nachweises.
+#[derive(Clone)]
+struct Streifen {
+    /// Beschriftung links.
+    titel: String,
+    /// Einheit der Werte (Auslastung: `%`).
+    einheit: String,
+    /// Werte an den Stützstellen.
+    werte: Vec<f64>,
+    /// Werte vor der Geste, blass.
+    alt: Option<Vec<f64>>,
+    /// Gesucht: kräftiger gezeichnet.
+    gesucht: bool,
+    /// Grenzlinie (Auslastung 100 %, Abstand 0).
+    grenze: Option<f64>,
+    /// Kennung für Skripte.
+    kennung: String,
+    /// Der Verlauf, falls es einer ist (für Marken).
+    feld: Option<GroesseName>,
+    /// Ungünstigste Stelle eines Nachweises.
+    stelle: Option<f64>,
+}
+
+#[component]
+fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> impl IntoView {
+    let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+    let breite = BREITE - LINKS - RECHTS;
+    let px = move |x: f64| LINKS + breite * (x - x0) / (x1 - x0).max(f64::MIN_POSITIVE);
+    let lauf_einheit = einheit(&v, &bild.lauf).to_owned();
+
+    // Streifen: Verläufe nach Stufe absteigend (V, M, phi, w), ohne Stufe am Ende; dann die
+    // Nachweise.
+    let mut kurven: Vec<&Laufkurve> = bild.kurven.iter().collect();
+    kurven.sort_by_key(|k| std::cmp::Reverse(k.stufe.map_or(-1, i16::from)));
+    let mut streifen: Vec<Streifen> = kurven
+        .iter()
+        .map(|k| {
+            // Werte in einer Einheit mit passendem Vorsatz, wie in den Karten.
+            let groesst = k.groesster_betrag().map_or(0.0, |(_, y)| y.abs());
+            let (faktor, einheit) = mit_vorsatz(einheit(&v, &k.feld), groesst);
+            let skaliert = |w: &[f64]| w.iter().map(|y| y * faktor).collect::<Vec<_>>();
+            Streifen {
+                titel: benannt_text(&v, &k.feld),
+                einheit,
+                werte: skaliert(&k.werte),
+                alt: alt
+                    .as_ref()
+                    .and_then(|a| a.kurve(&k.feld))
+                    .filter(|_| alt.as_ref().is_some_and(|a| a.x.len() == bild.x.len()))
+                    .map(|a| skaliert(&a.werte)),
+                gesucht: k.gesucht,
+                grenze: None,
+                kennung: k.feld.to_string(),
+                feld: Some(k.feld.clone()),
+                stelle: None,
+            }
+        })
+        .collect();
+    for n in &bild.nachweise {
+        let (werte, einheit, grenze) = match n.bewertung {
+            Laufbewertung::Auslastung => (
+                n.werte.iter().map(|w| w * 100.0).collect::<Vec<_>>(),
+                "%".to_owned(),
+                100.0,
+            ),
+            Laufbewertung::Abstand => (n.werte.clone(), String::new(), 0.0),
+        };
+        streifen.push(Streifen {
+            titel: n.block.name().to_string(),
+            einheit,
+            werte,
+            alt: None,
+            gesucht: false,
+            grenze: Some(grenze),
+            kennung: format!("nachweis:{}", n.block.name()),
+            feld: None,
+            stelle: n.stelle,
+        });
+    }
+    let hoehe = SCHEMA + anzahl(streifen.len()) * (STREIFEN + LUECKE) + ACHSE;
+    let oben = |i: usize| SCHEMA + anzahl(i) * (STREIFEN + LUECKE);
+
+    // Zeiger: Stelle unter dem Fadenkreuz.
+    let zeiger = RwSignal::new(None::<f64>);
+    let svg_ref = NodeRef::<leptos::svg::Svg>::new();
+    let bewege = move |ev: leptos::ev::PointerEvent| {
+        let Some(svg) = svg_ref.get() else {
+            return;
+        };
+        let r = svg.get_bounding_client_rect();
+        if r.width() <= 0.0 {
+            return;
+        }
+        let vx = (f64::from(ev.client_x()) - r.left()) * BREITE / r.width();
+        let x = x0 + (vx - LINKS) / breite * (x1 - x0);
+        zeiger.set((x0..=x1).contains(&x).then_some(x));
+    };
+
+    let bruch = bild
+        .bruchstellen
+        .iter()
+        .map(|b| {
+            let x = px(*b);
+            view! { <line class="lauf-bruch" x1=x y1=SCHEMA - 8.0 x2=x y2=hoehe - ACHSE/> }
+        })
+        .collect_view();
+
+    let schema = schema(&bild, &v, px);
+
+    let streifen_ansicht = streifen
+        .iter()
+        .enumerate()
+        .map(|(i, s)| streifen_bild(s, oben(i), &bild, &v, px))
+        .collect_view();
+
+    // Achse unten.
+    let unten = hoehe - ACHSE;
+    let teile = crate::achsen::linear(x0, x1)
+        .into_iter()
+        .map(|t| {
+            let x = px(t.wert);
+            view! {
+                <line class="teilstrich" x1=x y1=unten x2=x y2=unten + 5.0/>
+                <text class="achse-text" x=x y=unten + 18.0 text-anchor="middle">{t.text}</text>
+            }
+        })
+        .collect_view();
+    let achsentitel = {
+        let e = crate::format::einheit_schoen(&lauf_einheit);
+        let n = benannt_text(&v, &bild.lauf);
+        if e.is_empty() || e == "1" {
+            n
+        } else {
+            format!("{n} [{e}]")
+        }
+    };
+
+    // Fadenkreuz mit Werten aller Streifen.
+    let xs = bild.x.clone();
+    let st2 = streifen.clone();
+    let lauf_name = bild.lauf.clone();
+    let v2 = v.clone();
+    let kreuz = move || {
+        let x = zeiger.get()?;
+        let sx = px(x);
+        let werte = st2
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let y = an_stelle(&xs, &s.werte, x)?;
+                let (lo, hi) = spanne(std::iter::once(s.werte.as_slice()).chain(s.alt.as_deref()).chain(s.grenze.as_ref().map(std::slice::from_ref)));
+                let py = oben(i) + STREIFEN - STREIFEN * (y - lo) / (hi - lo);
+                let text = mit_einheit(y, &s.einheit, 4);
+                Some(view! {
+                    <circle class="kreuz-punkt" cx=sx cy=py r="3"/>
+                    <text class="kreuz-wert" x=sx + 6.0 y=py - 5.0 data-kreuz=s.kennung.clone()>{text}</text>
+                })
+            })
+            .collect_view();
+        let stelle = format!(
+            "{lauf_name} = {}",
+            mit_einheit(x, einheit(&v2, &lauf_name), 4)
+        );
+        Some(view! {
+            <g class="lauf-kreuz">
+                <line class="kreuz" x1=sx y1=SCHEMA - 10.0 x2=sx y2=hoehe - ACHSE/>
+                <text class="kreuz-stelle" x=sx y=SCHEMA - 14.0 text-anchor="middle" data-kreuz-stelle="">{stelle}</text>
+                {werte}
+            </g>
+        })
+    };
+
+    let aria = t!(
+        format!("Verläufe über {}", bild.lauf),
+        format!("Plots over {}", bild.lauf)
+    );
+    view! {
+        <div class="lauf-bild" data-lauf=bild.lauf.to_string()>
+            <svg
+                node_ref=svg_ref
+                class="lauf-svg"
+                width="100%"
+                viewBox=format!("0 0 {BREITE} {hoehe}")
+                role="img"
+                aria-label=aria
+                on:pointermove=bewege
+                on:pointerleave=move |_| zeiger.set(None)
+            >
+                {schema}
+                {bruch}
+                {streifen_ansicht}
+                <line class="achse" x1=LINKS y1=unten x2=BREITE - RECHTS y2=unten/>
+                {teile}
+                <text class="achse-titel" x=(LINKS + BREITE - RECHTS) / 2.0 y=hoehe - 4.0 text-anchor="middle">{achsentitel}</text>
+                {kreuz}
+            </svg>
+        </div>
+    }
+}
+
+/// Die schematische Linie mit den Bedingungen an Stellen: an jeder Stelle ein Zeichen nach
+/// dem, was dort festliegt, darunter die festgelegten Größen.
+fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> AnyView {
+    let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+    let y = 26.0;
+    // Bedingungen nach Stelle gruppiert.
+    let mut gruppen: Vec<(f64, Vec<&Laufbedingung>)> = Vec::new();
+    for b in &bild.bedingungen {
+        match gruppen
+            .iter_mut()
+            .find(|(s, _)| (s - b.stelle).abs() <= 1e-9 * (x1 - x0).abs().max(1e-300))
+        {
+            Some((_, l)) => l.push(b),
+            None => gruppen.push((b.stelle, vec![b])),
+        }
+    }
+    let stufe_von = |b: &Laufbedingung| {
+        bild.kurve(&b.feld)
+            .and_then(|k| k.stufe)
+            .map(|s| s.saturating_add(b.ordnung))
+    };
+    let zeichen = gruppen
+        .into_iter()
+        .map(|(stelle, liste)| {
+            let x = px(stelle);
+            let stufen: Vec<Option<u8>> = liste.iter().map(|b| stufe_von(b)).collect();
+            let lage = stufen.contains(&Some(0));
+            let neigung = stufen.contains(&Some(1));
+            // Links offen nach rechts, rechts offen nach links: die Wand steht außen.
+            let aussen = if (stelle - x0).abs() <= (x1 - stelle).abs() { -1.0 } else { 1.0 };
+            let form = match (lage, neigung) {
+                (true, true) => {
+                    // Wert und Neigung fest: eine Wand mit Schraffur.
+                    let striche = (0..5)
+                        .map(|i| {
+                            let yy = y - 14.0 + f64::from(i) * 7.0;
+                            view! { <line class="lager" x1=x y1=yy x2=x + aussen * 7.0 y2=yy + 6.0/> }
+                        })
+                        .collect_view();
+                    view! {
+                        <line class="lager wand" x1=x y1=y - 15.0 x2=x y2=y + 15.0/>
+                        {striche}
+                    }
+                    .into_any()
+                }
+                (true, false) => view! {
+                    // Nur der Wert fest: ein Dreieck, die Neigung bleibt frei.
+                    <polygon class="lager" points=format!("{x},{y} {},{} {},{}", x - 8.0, y + 13.0, x + 8.0, y + 13.0)/>
+                    <line class="lager" x1=x - 11.0 y1=y + 16.0 x2=x + 11.0 y2=y + 16.0/>
+                }
+                .into_any(),
+                (false, true) => view! {
+                    // Nur die Neigung fest: eine Führung.
+                    <rect class="lager" x=x - 7.0 y=y - 7.0 width="14" height="14"/>
+                }
+                .into_any(),
+                (false, false) => view! {
+                    <circle class="lager offen" cx=x cy=y r="5"/>
+                }
+                .into_any(),
+            };
+            let texte: Vec<String> = liste
+                .iter()
+                .map(|b| {
+                    if b.ordnung == 0 {
+                        b.feld.to_string()
+                    } else {
+                        format!("{}{}", b.feld, "′".repeat(usize::from(b.ordnung)))
+                    }
+                })
+                .collect();
+            let titel = liste
+                .iter()
+                .map(|b| {
+                    let formel = v
+                        .block(b.block.name())
+                        .map(|i| i.formel.clone())
+                        .unwrap_or_default();
+                    format!("{}: {formel}", b.block.name())
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let anker = if aussen < 0.0 { "start" } else { "end" };
+            let tx = x - aussen * 4.0;
+            view! {
+                <g class="lauf-bedingung" data-bedingung=texte.join(",") data-stelle=stelle.to_string()>
+                    <title>{titel}</title>
+                    {form}
+                    <text class="bedingung-text" x=tx y=y + 34.0 text-anchor=anker>{format!("{} {}", texte.join(", "), t!("fest", "fixed"))}</text>
+                </g>
+            }
+        })
+        .collect_view();
+    view! {
+        <g class="lauf-schema">
+            <line class="schema-linie" x1=px(x0) y1=y x2=px(x1) y2=y/>
+            <text class="streifen-titel" x=LINKS - 10.0 y=y + 4.0 text-anchor="end">{t!("Bedingungen", "Conditions")}</text>
+            {zeichen}
+        </g>
+    }
+    .into_any()
+}
+
+#[expect(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    reason = "ein Streifen mit Kurve, Skala, Grenze und Marken; Koordinaten x, y"
+)]
+fn streifen_bild(
+    s: &Streifen,
+    oben: f64,
+    bild: &Laufbild,
+    v: &Verzeichnis,
+    px: impl Fn(f64) -> f64 + Copy,
+) -> AnyView {
+    let (lo, hi) = spanne(
+        std::iter::once(s.werte.as_slice())
+            .chain(s.alt.as_deref())
+            .chain(s.grenze.as_ref().map(std::slice::from_ref)),
+    );
+    let py = move |y: f64| oben + STREIFEN - STREIFEN * (y - lo) / (hi - lo);
+    let d = pfad(&bild.x, &s.werte, px, py);
+    let alt = s
+        .alt
+        .as_ref()
+        .map(|a| view! { <path class="kurve blass" data-blass="" d=pfad(&bild.x, a, px, py)/> });
+    // Fläche zur Null wie bei Schnittgrößen.
+    let flaeche = {
+        let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+        let null = py(0.0).clamp(oben, oben + STREIFEN);
+        let rand = format!("L{:.1},{null:.1} L{:.1},{null:.1} Z", px(x1), px(x0));
+        let innen = d.trim_start_matches('M');
+        (!innen.is_empty() && !s.werte.iter().any(|v| !v.is_finite()))
+            .then(|| view! { <path class="kurve-flaeche" d=format!("M{:.1},{null:.1} L{innen}{rand}", px(x0))/> })
+    };
+    let null = (lo < 0.0 && hi > 0.0).then(|| {
+        let y = py(0.0);
+        view! { <line class="null" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/> }
+    });
+    let grenze = s.grenze.map(|g| {
+        let y = py(g);
+        let text = mit_einheit(g, &s.einheit, 3);
+        view! {
+            <line class="lauf-grenze" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/>
+            <text class="grenze-text" x=BREITE - RECHTS + 4.0 y=y + 4.0>{text}</text>
+        }
+    });
+    // Ungünstigste Stelle eines Nachweises.
+    let stelle = s.stelle.and_then(|x| {
+        let y = an_stelle(&bild.x, &s.werte, x)?;
+        let text = t!(
+            format!(
+                "{} bei {} = {}",
+                mit_einheit(y, &s.einheit, 3),
+                bild.lauf,
+                mit_einheit(x, einheit(v, &bild.lauf), 3)
+            ),
+            format!(
+                "{} at {} = {}",
+                mit_einheit(y, &s.einheit, 3),
+                bild.lauf,
+                mit_einheit(x, einheit(v, &bild.lauf), 3)
+            )
+        );
+        let verletzt = s.grenze.is_some_and(|g| match s.einheit.as_str() {
+            "%" => y > g,
+            _ => y < g,
+        });
+        let ty = if py(y) - oben < 18.0 {
+            py(y) + 17.0
+        } else {
+            py(y) - 7.0
+        };
+        Some(view! {
+            <g class="lauf-marke nachweis-marke" class:verletzt=verletzt data-marke="ungünstigste">
+                <circle cx=px(x) cy=py(y) r="4.5"/>
+                <text x=px(x) + 8.0 y=ty>{text}</text>
+                <title>{t!("ungünstigste Stelle", "least favourable location")}</title>
+            </g>
+        })
+    });
+    let marken = s.feld.as_ref().map(|f| {
+        bild.marken
+            .iter()
+            .filter(|m| m.feld.as_ref() == Some(f))
+            .map(|m| marke(m, bild, s, v, px, py))
+            .collect_view()
+    });
+    let e = crate::format::einheit_schoen(&s.einheit);
+    let einheit_text = (!e.is_empty() && e != "1").then(|| format!("[{e}]"));
+    // Beschriftung in Zeilen, damit lange Beschreibungen nicht aus dem Rand laufen.
+    let zeilen = zeilen(&s.titel, 20);
+    let zeilen_n = zeilen.len();
+    let mitte = oben + STREIFEN / 2.0 - (anzahl(zeilen.len()) - 1.0) * 7.5;
+    let titel = zeilen
+        .into_iter()
+        .enumerate()
+        .map(|(i, z)| view! { <tspan x=LINKS - SKALA y=mitte - 2.0 + anzahl(i) * 15.0>{z}</tspan> })
+        .collect_view();
+    // Runde Teilstriche mit Beschriftung, die Null immer dabei, wenn sie im Bereich liegt.
+    let striche: Vec<crate::achsen::Teilstrich> = crate::achsen::linear(lo, hi)
+        .into_iter()
+        .filter(|t| t.wert >= lo && t.wert <= hi)
+        .collect();
+    // Höchstens vier beschriftete Striche; ausgedünnt um die Null herum.
+    let jeder = striche.len().div_ceil(4).max(1);
+    let null_strich = striche
+        .iter()
+        .position(|t| t.wert.abs() < f64::MIN_POSITIVE)
+        .unwrap_or(0);
+    let skala = striche
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i.abs_diff(null_strich) % jeder == 0)
+        .map(|(_, t)| t)
+        .map(|t| {
+            let y = py(t.wert);
+            view! {
+                <line class="gitter" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/>
+                <text class="skala" x=LINKS - 4.0 y=y + 4.0 text-anchor="end">{t.text}</text>
+            }
+        })
+        .collect_view();
+    view! {
+        <g class="lauf-streifen" class:gesucht=s.gesucht data-streifen=s.kennung.clone()>
+            <rect class="streifen-grund" x=LINKS y=oben width=BREITE - LINKS - RECHTS height=STREIFEN/>
+            <text class="streifen-titel" text-anchor="end">{titel}</text>
+            <text class="streifen-einheit" x=LINKS - SKALA y=mitte + anzahl(zeilen_n) * 15.0 - 1.0 text-anchor="end">{einheit_text}</text>
+            {skala}
+            {flaeche}
+            {null}
+            {grenze}
+            {alt}
+            <path class="kurve" d=d/>
+            {stelle}
+            {marken}
+        </g>
+    }
+    .into_any()
+}
+
+#[expect(
+    clippy::many_single_char_names,
+    reason = "Koordinaten x, y wie in den Nachbarn"
+)]
+fn marke(
+    m: &Laufmarke,
+    bild: &Laufbild,
+    s: &Streifen,
+    v: &Verzeichnis,
+    px: impl Fn(f64) -> f64,
+    py: impl Fn(f64) -> f64,
+) -> AnyView {
+    let x = m.stelle;
+    let lauf_wert = mit_einheit(x, einheit(v, &bild.lauf), 3);
+    let block = m.block.name().to_string();
+    match m.art {
+        Markenart::Sprung => {
+            let Some(d) = sprung(&bild.x, &s.werte, x) else {
+                return ().into_any();
+            };
+            let y = an_stelle(&bild.x, &s.werte, x).unwrap_or(0.0);
+            let text = format!("Δ{} = {}", s.kennung, mit_einheit(d, &s.einheit, 3));
+            view! {
+                <g class="lauf-marke sprung-marke" data-marke="sprung">
+                    <title>{format!("{block}: {} {} = {lauf_wert}", t!("Sprung bei", "jump at"), bild.lauf)}</title>
+                    <text x=px(x) + 6.0 y=py(y) + 14.0>{text}</text>
+                </g>
+            }
+            .into_any()
+        }
+        Markenart::Erste | Markenart::OrtGroesster | Markenart::OrtKleinster => {
+            let y = an_stelle(&bild.x, &s.werte, x).unwrap_or(0.0);
+            let name = m
+                .groesse
+                .as_ref()
+                .map_or_else(|| block.clone(), |(g, _)| g.to_string());
+            let text = format!("{name} = {lauf_wert}");
+            view! {
+                <g class="lauf-marke" data-marke=name.clone()>
+                    <title>{block.clone()}</title>
+                    <line class="marke-linie" x1=px(x) y1=py(y) x2=px(x) y2=py(0.0)/>
+                    <circle cx=px(x) cy=py(y) r="4"/>
+                    <text x=px(x) + 7.0 y=py(y) - 6.0>{text}</text>
+                </g>
+            }
+            .into_any()
+        }
+        Markenart::Groesster | Markenart::Kleinster => {
+            let y = an_stelle(&bild.x, &s.werte, x).unwrap_or(0.0);
+            let text = match &m.groesse {
+                Some((g, w)) => t!(
+                    format!("{g} = {} bei {} = {lauf_wert}", wert(v, g, *w), bild.lauf),
+                    format!("{g} = {} at {} = {lauf_wert}", wert(v, g, *w), bild.lauf)
+                ),
+                None => format!("{block}: {} = {lauf_wert}", bild.lauf),
+            };
+            let name = m
+                .groesse
+                .as_ref()
+                .map_or_else(|| block.clone(), |(g, _)| g.to_string());
+            // Beschriftung zur Mitte hin, damit sie nicht aus dem Bild läuft.
+            let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
+            let rechts = x > f64::midpoint(x0, x1);
+            let tx = if rechts { px(x) - 7.0 } else { px(x) + 7.0 };
+            let anker = if rechts { "end" } else { "start" };
+            let ty = if y >= 0.0 { py(y) - 7.0 } else { py(y) + 15.0 };
+            view! {
+                <g class="lauf-marke" data-marke=name>
+                    <title>{format!("{block}: {}", v.block(m.block.name()).map(|b| b.formel.clone()).unwrap_or_default())}</title>
+                    <circle cx=px(x) cy=py(y) r="4.5"/>
+                    <text x=tx y=ty text-anchor=anker>{text}</text>
+                </g>
+            }
+            .into_any()
+        }
+    }
+}
+
+/// Bricht einen Text an Leerzeichen in Zeilen von höchstens etwa `breite` Zeichen.
+fn zeilen(text: &str, breite: usize) -> Vec<String> {
+    let mut aus: Vec<String> = Vec::new();
+    for wort in text.split_whitespace() {
+        match aus.last_mut() {
+            Some(z) if z.chars().count() + 1 + wort.chars().count() <= breite => {
+                z.push(' ');
+                z.push_str(wort);
+            }
+            _ => aus.push(wort.to_owned()),
+        }
+    }
+    aus
+}
+
+/// Eine kleine Anzahl als Zahl für Koordinaten.
+fn anzahl(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}

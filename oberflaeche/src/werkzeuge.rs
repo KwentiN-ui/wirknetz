@@ -563,7 +563,7 @@ pub(crate) fn Ergebniskopf() -> impl IntoView {
                 }
             })
             .collect_view();
-        view! { {ergebnisse} {unbestimmt} }.into_any()
+        view! { {ergebnisse} <crate::lauf::LaufKarten/> {unbestimmt} }.into_any()
     };
     let bereich = use_context::<crate::bereich::Bereichsstand>();
     let bindet = move || {
@@ -760,7 +760,7 @@ pub(crate) fn Werkzeugfeld() -> impl IntoView {
     };
     view! {
         <nav class="reiter werkzeug-reiter" aria-label=t!("Werkzeuge", "Tools")>{reiter}</nav>
-        {teil(Werkzeug::Einfluss, view! { <Einflussmatrix/> }.into_any())}
+        {teil(Werkzeug::Einfluss, view! { <crate::lauf::EinflussOffen/> <Einflussmatrix/> }.into_any())}
         {teil(Werkzeug::Nachweise, view! { <Nachweisliste/> }.into_any())}
         {teil(Werkzeug::Rechengang, view! { <Rechengaenge/> }.into_any())}
         {teil(Werkzeug::Bestes, view! { <crate::bestes::VorschlagBereich/> }.into_any())}
@@ -869,6 +869,10 @@ fn Einflussmatrix() -> impl IntoView {
                 let Some(a) = st.antwort.get() else {
                     return view! { <p class="rest">{t!("Die Matrix erscheint mit der ersten Antwort.", "The matrix appears with the first answer.")}</p> }.into_any();
                 };
+                // Fragen mit Verläufen: Der Satz darüber sagt, dass der Einfluss noch kommt.
+                if a.einfluss_offen {
+                    return ().into_any();
+                }
                 let g = gewaehlt.get();
                 let n = nachweis.get();
                 let u = unschaerfe.and_then(|u| u.antwort.get());
