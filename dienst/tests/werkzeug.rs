@@ -326,3 +326,32 @@ fn knoten_in_der_ebene() {
     assert_eq!(bild.bau.werkzeuge.len(), 1);
     assert_eq!(bild.bau.werkzeuge[0].name, "Profil");
 }
+
+/// Umbenennen eines Werkzeugs aus der Oberfläche: Kopf und alle Verweise (`f(Name)`) folgen.
+#[test]
+fn umbenennen() {
+    let ord = ordner();
+    let erg = ord
+        .befehl(&BefehlAnfrage {
+            datei: p("rohr.wn"),
+            ebene: Ebenenwahl::Oberste,
+            stand: ord.stand(),
+            befehl: Befehl::Umbenennen {
+                element: "werkzeug:Profil".to_owned(),
+                neu: "Querschnitt".to_owned(),
+            },
+            nur_vorschau: false,
+        })
+        .unwrap();
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    let t = text(&ord);
+    assert!(t.contains("sketch Querschnitt [mm]"), "{t}");
+    assert!(t.contains("inertia_y(Querschnitt)"), "{t}");
+    assert!(
+        !t.contains("(Profil)") && !t.contains("sketch Profil"),
+        "{t}"
+    );
+}

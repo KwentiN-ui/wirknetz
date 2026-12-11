@@ -353,6 +353,12 @@ enum Zug {
         name: String,
         bewegt: bool,
     },
+    /// Einen Rahmen zum Wählen (Umschalt + Ziehen auf freier Fläche), in Bildpunkten des
+    /// Felds.
+    Rahmen {
+        start: (f64, f64),
+        jetzt: (f64, f64),
+    },
     /// Den Ausschnitt.
     Schwenk {
         x: f64,
@@ -596,6 +602,7 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
     let auswahl = RwSignal::new(Vec::<Teil>::new());
     let ueber = RwSignal::new(None::<Teil>);
     let zug = StoredValue::new(None::<Zug>);
+    let rahmen = RwSignal::new(None::<((f64, f64), (f64, f64))>);
     let masz = RwSignal::new((800.0_f64, 500.0_f64));
     // Der Entwurf, der gerade gezeichnet wird, und wo der Zeiger gefangen ist.
     let entwurf = RwSignal::new(Vec::<Anker>::new());
@@ -943,6 +950,15 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
         if ev.button() == 1 || matches!(teil, None | Some(Teil::Punkt(_))) {
             let _ = f.set_pointer_capture(ev.pointer_id());
         }
+        if ev.button() == 0
+            && teil.is_none()
+            && ev.shift_key()
+            && let Some((_, p)) = lage_von(ev.client_x(), ev.client_y())
+        {
+            zug.set_value(Some(Zug::Rahmen { start: p, jetzt: p }));
+            rahmen.set(Some((p, p)));
+            return;
+        }
         if ev.button() == 1 || teil.is_none() {
             if let Some(s) = sicht.get_untracked() {
                 zug.set_value(Some(Zug::Schwenk {
@@ -1000,6 +1016,12 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
             return;
         };
         match z {
+            Zug::Rahmen { start, .. } => {
+                if let Some((_, p)) = lage_von(ev.client_x(), ev.client_y()) {
+                    zug.set_value(Some(Zug::Rahmen { start, jetzt: p }));
+                    rahmen.set(Some((start, p)));
+                }
+            }
             Zug::Schwenk { x, y, sicht: s, .. } => {
                 let (dx, dy) = (f64::from(ev.client_x()) - x, f64::from(ev.client_y()) - y);
                 if dx.abs() + dy.abs() > 2.0 {
@@ -1033,6 +1055,23 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
             return;
         };
         match z {
+            Zug::Rahmen { start, jetzt } => {
+                rahmen.set(None);
+                let neu = sicht.get_untracked().map_or_else(Vec::new, |s| {
+                    bild.with_untracked(|b| {
+                        b.as_ref().map_or_else(Vec::new, |b| {
+                            im_rahmen(b, &lagen(kontext, b), s, start, jetzt)
+                        })
+                    })
+                });
+                auswahl.update(|a| {
+                    for t in neu {
+                        if !a.contains(&t) {
+                            a.push(t);
+                        }
+                    }
+                });
+            }
             Zug::Schwenk { bewegt: false, .. } => auswahl.set(Vec::new()),
             Zug::Schwenk { .. } | Zug::Punkt { bewegt: false, .. } => {}
             Zug::Punkt { .. } => {
@@ -1142,6 +1181,9 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
                         {bedingungen(&b, &l, s, &gewaehlt, hover)}
                         {punkte(&b, &l, s, &gewaehlt, hover)}
                         {entwurfsbild(&entwurf.get(), zeiger.get(), zeichenart.get(), &l, s)}
+                        {rahmen.get().map(|(a, b)| view! {
+                            <rect class="skizze-rahmen" x=a.0.min(b.0) y=a.1.min(b.1) width=(a.0 - b.0).abs() height=(a.1 - b.1).abs()/>
+                        })}
                     </svg>
                 })
             }}
@@ -1153,6 +1195,33 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
             })}
         </div>
     }
+}
+
+/// Was ganz im Rahmen (Bildpunkte `a`, `b`) liegt: Punkte und Elemente, deren Punkte alle
+/// darin liegen.
+fn im_rahmen(
+    bild: &Skizzenbild,
+    l: &[[f64; 2]],
+    s: Sicht,
+    a: (f64, f64),
+    b: (f64, f64),
+) -> Vec<Teil> {
+    let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+    let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+    let drin = |i: usize| {
+        l.get(i).is_some_and(|p| {
+            let (x, y) = s.bild(*p);
+            (x0..=x1).contains(&x) && (y0..=y1).contains(&y)
+        })
+    };
+    let punkte = (0..bild.punkte.len()).filter(|&i| drin(i)).map(Teil::Punkt);
+    let elemente = bild
+        .elemente
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.form.punkte().iter().all(|&i| drin(i)))
+        .map(|(i, _)| Teil::Element(i));
+    punkte.chain(elemente).collect()
 }
 
 /// Der Entwurf in Arbeit: gestrichelte Vorschau bis zum Zeiger, gefangene Punkte als Ring.

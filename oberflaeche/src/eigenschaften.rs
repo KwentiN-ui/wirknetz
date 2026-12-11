@@ -226,6 +226,10 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
 
 /// Eigenschaften des gewählten Elements.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Abzweigung je Art des gewählten Elements, nebeneinander lesbar"
+)]
 pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
     let bildstand = use_context::<Bildstand>();
     move || {
@@ -315,6 +319,9 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                         <TeilBearbeiten name=name.to_string() baustein=baustein.to_string() anschluesse=anschluesse.clone() b/>
                     }
                     .into_any(),
+                    (Ebenenelement::Werkzeug(w), Some(b)) => {
+                        view! { <WerkzeugBearbeiten name=w.name.clone() b/> }.into_any()
+                    }
                     _ => ().into_any(),
                 };
                 view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{inhalt(&k)}</div> }
@@ -497,6 +504,16 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
         }
         .into_any()
     })
+}
+
+/// Ein Werkzeug bearbeiten: sein Name (Kopf und alle Verweise folgen).
+#[component]
+fn WerkzeugBearbeiten(name: String, b: Bearbeiten) -> impl IntoView {
+    view! {
+        <div class="bearbeiten" data-bearbeiten="werkzeug">
+            <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="werkzeug" name b/></label>
+        </div>
+    }
 }
 
 /// Name eines Elements, änderbar: Enter oder Verlassen des Felds benennt um, überall.
