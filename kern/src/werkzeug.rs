@@ -43,10 +43,14 @@ use crate::lesen::{Abbruch, LeseUrsache, Sammler, Seite};
 use crate::modell::{Bereich, Groesse, Inhalt, ModellBauer};
 use crate::textstelle::Element;
 
+pub mod bedingung;
+pub mod freiheit;
 #[cfg(test)]
 mod probe;
 pub mod skizze;
 
+pub use bedingung::{Bedingung, Bedingungsart, Bedingungsfehler, Bezug};
+pub use freiheit::Werkzeugfreiheit;
 pub use skizze::{Form, PunktNr, SKIZZE, Skizze, SkizzenFehler, Skizzenelement, Skizzenpunkt};
 
 /// Die Werkzeuge, die es gibt: die geschlossene Liste. Jedes hat ein Schlüsselwort, mit dem
@@ -431,6 +435,36 @@ impl Werkzeugblock {
     }
 }
 
+impl Werkzeugblock {
+    /// Was nach `freiheit` an diesem Werkzeug noch frei ist, in den Namen des Werkzeugs
+    /// (bei der Skizze die Punkte).
+    #[must_use]
+    #[cfg_attr(
+        not(test),
+        expect(unused_variables, reason = "nur die Probe nennt Größen des Modells")
+    )]
+    pub fn freie_namen(
+        &self,
+        eintrag: &Werkzeugeintrag,
+        freiheit: &Werkzeugfreiheit,
+        modell: &crate::modell::Modell,
+    ) -> Vec<String> {
+        match self {
+            Self::Skizze(s) => s
+                .freie_punkte(eintrag, freiheit)
+                .into_iter()
+                .filter_map(|p| s.punkt(p).map(|p| p.name.clone()))
+                .collect(),
+            #[cfg(test)]
+            Self::Probe(_) => freiheit
+                .freie
+                .iter()
+                .filter_map(|&g| modell.groesse(g).map(|g| g.name().to_owned()))
+                .collect(),
+        }
+    }
+}
+
 /// Die Stücke einer Zeile eines Abschnitts dieser Art, die Formeln über Größen des Modells
 /// sind, siehe [`Werkzeug::formelstuecke`].
 #[must_use]
@@ -453,6 +487,9 @@ pub struct Werkzeugeintrag<E: Ebene = Modellebene> {
     pub groessen: Vec<GroesseId<E>>,
     /// Die Blöcke der Gleichungen in der Reihenfolge von [`Werkzeug::gleichungen`].
     pub bloecke: Vec<BlockId<E>>,
+    /// Zu jedem Block in `bloecke` die Zeile im Abschnitt (ab 0), aus der er stammt;
+    /// `None` für eine Gleichung, die das Werkzeug selbst setzt (etwa die feste Lage).
+    pub blockzeilen: Vec<Option<usize>>,
 }
 
 /// Ein Werkzeugabschnitt, wie ihn die Gliederung findet: Kopf, Zeilen bis vor `end`.
@@ -913,6 +950,7 @@ pub(crate) fn lies_gleichungen(
         sammler.melde(crate::lesen::roh(ort.in_zeilen(&texte), ursache))?;
     }
     let mut bloecke = Vec::with_capacity(gleichungen.len());
+    let mut blockzeilen = Vec::with_capacity(gleichungen.len());
     let mut namen: HashMap<String, usize> = HashMap::new();
     for g in gleichungen {
         let zaehler = namen.entry(g.name.clone()).or_insert(0);
@@ -921,6 +959,7 @@ pub(crate) fn lies_gleichungen(
             1 => format!("{}: {}", kopf.name, g.name),
             n => format!("{}: {} ({n})", kopf.name, g.name),
         };
+        let g_zeile = g.ort.map(|o| o.zeile);
         let (stueck, zeile) = match g.ort {
             Some(ort) => (
                 texte.get(ort.zeile).copied().unwrap_or(name_stueck),
@@ -937,6 +976,7 @@ pub(crate) fn lies_gleichungen(
                 let fundort = sammler.fundort(stueck, zeile, zeile);
                 bauer.fundort(Element::Block(id), fundort);
                 bloecke.push(id);
+                blockzeilen.push(g_zeile);
             }
             Err(f) => {
                 gut = false;
@@ -952,6 +992,7 @@ pub(crate) fn lies_gleichungen(
         block,
         groessen,
         bloecke,
+        blockzeilen,
     });
     Ok(())
 }

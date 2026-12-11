@@ -429,6 +429,25 @@ pub enum Hinweisursache {
         /// Name des Bausteins.
         baustein: String,
     },
+    /// Ein Werkzeug (etwa eine Skizze) lässt Teile frei beweglich: Es fehlen Bedingungen.
+    /// Eine Frage, die das Werkzeug braucht, ist dann unterbestimmt. Die Stelle ist der
+    /// Name des Werkzeugs.
+    WerkzeugFrei {
+        /// Name des Werkzeugs.
+        werkzeug: String,
+        /// Was noch frei ist (bei der Skizze die Punkte).
+        frei: Vec<String>,
+        /// Zahl der freien Richtungen.
+        anzahl: usize,
+    },
+    /// Eine Bedingung eines Werkzeugs hängt von früheren ab: Sie widerspricht ihnen oder
+    /// wiederholt sie. Die Stelle ist ihre Zeile.
+    WerkzeugUeberbestimmt {
+        /// Name des Werkzeugs.
+        werkzeug: String,
+        /// Die Bedingung, wie sie dasteht.
+        bedingung: String,
+    },
 }
 
 impl Hinweisursache {
@@ -465,8 +484,27 @@ pub struct Hinweis {
 }
 
 impl fmt::Display for Hinweisursache {
+    #[expect(clippy::too_many_lines, reason = "eine Meldung je Variante")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::WerkzeugFrei {
+                werkzeug,
+                frei,
+                anzahl,
+            } => schreibe!(
+                f,
+                "{werkzeug} ist noch nicht ganz bestimmt ({anzahl} frei): es fehlen Bedingungen an {}",
+                "{werkzeug} is not fully constrained yet ({anzahl} free): constraints are missing at {}",
+                frei.join(", ")
+            ),
+            Self::WerkzeugUeberbestimmt {
+                werkzeug,
+                bedingung,
+            } => schreibe!(
+                f,
+                "{werkzeug}: die Bedingung \"{bedingung}\" folgt schon aus den früheren oder widerspricht ihnen",
+                "{werkzeug}: the constraint \"{bedingung}\" already follows from the earlier ones or contradicts them"
+            ),
             Self::BildOhneElement { art, name } => schreibe!(
                 f,
                 "das Bild nennt {art} \"{name}\", das es auf dieser Ebene nicht gibt",
