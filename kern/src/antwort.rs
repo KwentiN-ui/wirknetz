@@ -813,6 +813,7 @@ impl Segmentstand {
 pub struct Nachweis {
     block: Blockkennung,
     bewertung: Result<Bewertung, NachweisFehler>,
+    stelle: Option<f64>,
 }
 
 impl Nachweis {
@@ -828,6 +829,13 @@ impl Nachweis {
     /// [`NachweisFehler`], wenn der Nachweis am Ort nicht auswertbar ist.
     pub fn bewertung(&self) -> Result<&Bewertung, &NachweisFehler> {
         self.bewertung.as_ref()
+    }
+
+    /// Bei einem Nachweis für alle Stellen eines Verlaufs (`abs(M)/W <= sig_zul`): die
+    /// ungünstigste Stelle in der Einheit der Laufgröße, an der die Bewertung gilt.
+    #[must_use]
+    pub fn stelle(&self) -> Option<f64> {
+        self.stelle
     }
 }
 
@@ -906,6 +914,8 @@ pub struct Antwort {
     segmente: Vec<Segmentstand>,
     ungenutzt: Vec<ZusatzId>,
     bezug: Option<String>,
+    verlaeufe: Vec<crate::rechnen::Feldkurve>,
+    einfluss_offen: bool,
 }
 
 impl Antwort {
@@ -916,11 +926,18 @@ impl Antwort {
     ///
     /// # Errors
     /// [`AntwortFehler::Intern`], wenn die Lösung nicht zu ihrer Frage passt.
+    #[expect(clippy::too_many_lines, reason = "ein Abschnitt je Teil der Antwort")]
     pub fn aus(loesung: &Loesung<'_, '_>) -> Result<Self, AntwortFehler> {
         let frage = loesung.ort().frage();
         let mut ergebnisse = Vec::with_capacity(frage.gesucht().len());
         let mut stuetzen = Vec::with_capacity(frage.gesucht().len());
+        let mut verlaeufe = Vec::new();
         for &gesucht in frage.gesucht() {
+            // Ein gesuchter Verlauf ist eine Kurve, keine Zahl.
+            if frage.modell().feldrolle(gesucht).is_some() {
+                verlaeufe.push(loesung.verlauf(gesucht).ok_or(AntwortFehler::Intern)?);
+                continue;
+            }
             let wirkend = loesung.wirkungen(gesucht).ok_or(AntwortFehler::Intern)?;
             let mut wirkungen = Vec::with_capacity(wirkend.len());
             let mass_z = loesung.mass(gesucht).ok_or(AntwortFehler::Intern)?;
@@ -974,9 +991,14 @@ impl Antwort {
             .nachweise()
             .iter()
             .map(|&block| {
+                let (bewertung, stelle) = match bewerte_mit_stelle(loesung, block)? {
+                    Ok((b, s)) => (Ok(b), s),
+                    Err(f) => (Err(f), None),
+                };
                 Ok(Nachweis {
                     block,
-                    bewertung: bewerte(loesung, block)?,
+                    bewertung,
+                    stelle,
                 })
             })
             .collect::<Result<_, AntwortFehler>>()?;
@@ -1002,6 +1024,8 @@ impl Antwort {
             })
             .collect::<Result<_, AntwortFehler>>()?;
         Ok(Self {
+            verlaeufe,
+            einfluss_offen: loesung.einfluss_offen(),
             stuetzen,
             nachweise,
             faelle,
@@ -1058,6 +1082,20 @@ impl Antwort {
     #[must_use]
     pub fn stuetzen_von(&self, gesucht: GroesseId) -> Option<&Stuetzen> {
         self.stuetzen.iter().find(|s| s.gesucht == gesucht)
+    }
+
+    /// Gesuchte Verläufe als Kurven, in der Reihenfolge der Frage. Sie stehen nicht unter
+    /// [`Antwort::ergebnisse`].
+    #[must_use]
+    pub fn verlaeufe(&self) -> &[crate::rechnen::Feldkurve] {
+        &self.verlaeufe
+    }
+
+    /// `true`, wenn Einflüsse und Grenzabstände fehlen, weil die Frage Verläufe hat (sie
+    /// kommen mit M29): Die Listen sind dann leer, nicht null.
+    #[must_use]
+    pub fn einfluss_offen(&self) -> bool {
+        self.einfluss_offen
     }
 
     /// Nachweise in der Reihenfolge der Frage.
@@ -1220,11 +1258,19 @@ pub(crate) fn bewerte(
     loesung: &Loesung<'_, '_>,
     block: Blockkennung,
 ) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
+    Ok(bewerte_mit_stelle(loesung, block)?.map(|(b, _)| b))
+}
+
+/// Wie [`bewerte`], dazu die ungünstigste Stelle eines Nachweises für alle Stellen.
+fn bewerte_mit_stelle(
+    loesung: &Loesung<'_, '_>,
+    block: Blockkennung,
+) -> Result<Result<(Bewertung, Option<f64>), NachweisFehler>, AntwortFehler> {
     let frage = loesung.ort().frage();
     let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
         return Err(AntwortFehler::Intern);
     };
-    bewerte_seiten(loesung, links, rechts, false, &|| frage.blockname(block))
+    bewerte_seiten_mit_stelle(loesung, links, rechts, false, &|| frage.blockname(block))
 }
 
 /// Maß eines Nachweises am Ort: die Seiten, sein Überschuss (`ln(links/rechts)` oder
@@ -1244,6 +1290,9 @@ pub(crate) struct Nachweismass {
     pub(crate) skala: f64,
     /// Ableitung des Überschusses nach `u` je bekannter Größe.
     pub(crate) je_bekannt: HashMap<GroesseId, f64>,
+    /// Bei einem Nachweis für alle Stellen eines Verlaufs: die ungünstigste Stelle in der
+    /// Einheit der Laufgröße.
+    pub(crate) stelle: Option<f64>,
 }
 
 /// Maß eines Nachweises der Frage am Ort. Der äußere Fehler ist ein innerer Fehler, der
@@ -1260,6 +1309,10 @@ pub(crate) fn nachweismass(
 }
 
 /// Maß von `links <= rechts` am Ort. `name` nennt den Block in Fehlern.
+#[expect(
+    clippy::too_many_lines,
+    reason = "gewöhnliche Seiten und Seiten über Verläufe"
+)]
 fn miss_seiten(
     loesung: &Loesung<'_, '_>,
     links: &Ausdruck,
@@ -1268,12 +1321,7 @@ fn miss_seiten(
 ) -> Result<Result<Nachweismass, NachweisFehler>, AntwortFehler> {
     let nicht_auswertbar = || Ok(Err(NachweisFehler::NichtAuswertbar { block: name() }));
     let wert = |g: GroesseId| loesung.wert(g);
-    let (Some(l), Some(r)) = (links.wert(&wert), rechts.wert(&wert)) else {
-        return nicht_auswertbar();
-    };
-    if !(l.is_finite() && r.is_finite()) {
-        return nicht_auswertbar();
-    }
+    let modell = loesung.ort().frage().modell();
     let ports = {
         let mut menge = BTreeSet::new();
         links.sammle(&mut menge);
@@ -1282,9 +1330,47 @@ fn miss_seiten(
     };
     let mut masse = Vec::with_capacity(ports.len());
     for &p in &ports {
-        masse.push(loesung.mass(p).ok_or(AntwortFehler::Intern)?);
+        masse.push(match (modell.feldrolle(p), loesung.mass(p)) {
+            (Some(_), _) => Mass::von(modell.groesse(p)),
+            (None, Some(m)) => m,
+            (None, None) => return nicht_auswertbar(),
+        });
     }
     let mit_abstand = masse.iter().any(|m| matches!(m, Mass::Linear { .. }));
+    // Über Verläufe: Kennzahlen oder die ungünstigste Stelle. Einflüsse kommen mit M29.
+    if let Some(seiten) = loesung.seiten_im_verlauf(links, rechts, !mit_abstand) {
+        let Some((l, r, stelle)) = seiten.filter(|(l, r, _)| l.is_finite() && r.is_finite()) else {
+            return nicht_auswertbar();
+        };
+        if !mit_abstand && (l <= 0.0 || r <= 0.0) {
+            return Ok(Err(NachweisFehler::SeiteNichtPositiv {
+                block: name(),
+                links: l,
+                rechts: r,
+            }));
+        }
+        let (ueberschuss, skala) = if mit_abstand {
+            let groesste = l.abs().max(r.abs());
+            (l - r, if groesste > 0.0 { groesste } else { 1.0 })
+        } else {
+            ((l / r).ln(), 1.0)
+        };
+        return Ok(Ok(Nachweismass {
+            links: l,
+            rechts: r,
+            mit_abstand,
+            ueberschuss,
+            skala,
+            je_bekannt: HashMap::new(),
+            stelle,
+        }));
+    }
+    let (Some(l), Some(r)) = (links.wert(&wert), rechts.wert(&wert)) else {
+        return nicht_auswertbar();
+    };
+    if !(l.is_finite() && r.is_finite()) {
+        return nicht_auswertbar();
+    }
     if !mit_abstand && (l <= 0.0 || r <= 0.0) {
         return Ok(Err(NachweisFehler::SeiteNichtPositiv {
             block: name(),
@@ -1342,6 +1428,7 @@ fn miss_seiten(
         ueberschuss,
         skala,
         je_bekannt: summen,
+        stelle: None,
     }))
 }
 
@@ -1354,6 +1441,18 @@ fn bewerte_seiten(
     streng: bool,
     name: &dyn Fn() -> Blockname,
 ) -> Result<Result<Bewertung, NachweisFehler>, AntwortFehler> {
+    Ok(bewerte_seiten_mit_stelle(loesung, links, rechts, streng, name)?.map(|(b, _)| b))
+}
+
+/// Wie [`bewerte_seiten`], dazu bei einem Nachweis für alle Stellen eines Verlaufs die
+/// ungünstigste Stelle.
+fn bewerte_seiten_mit_stelle(
+    loesung: &Loesung<'_, '_>,
+    links: &Ausdruck,
+    rechts: &Ausdruck,
+    streng: bool,
+    name: &dyn Fn() -> Blockname,
+) -> Result<Result<(Bewertung, Option<f64>), NachweisFehler>, AntwortFehler> {
     let Nachweismass {
         links: l,
         rechts: r,
@@ -1361,6 +1460,7 @@ fn bewerte_seiten(
         ueberschuss,
         skala,
         je_bekannt: summen,
+        stelle,
     } = match miss_seiten(loesung, links, rechts, name)? {
         Ok(mass) => mass,
         Err(fehler) => return Ok(Err(fehler)),
@@ -1372,7 +1472,7 @@ fn bewerte_seiten(
     } else {
         Zustand::Verletzt
     };
-    Ok(Ok(if mit_abstand {
+    let bewertung = if mit_abstand {
         Bewertung::Abstand(Spielraum {
             links: l,
             rechts: r,
@@ -1387,5 +1487,6 @@ fn bewerte_seiten(
             zustand,
             abstaende,
         })
-    }))
+    };
+    Ok(Ok((bewertung, stelle)))
 }

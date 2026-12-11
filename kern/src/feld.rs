@@ -1323,11 +1323,120 @@ fn zuordnung(kanten: &[Vec<usize>], felder: usize) -> Vec<Option<usize>> {
 }
 
 /// Warum ein Verlauf nicht gerechnet werden kann.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Verlaufsgrund {
     /// Der Löser für Verläufe ist für diese Rechnung nicht zuständig: Ein Ausdruck über
     /// Verläufe kam an eine Stelle, die nur Zahlen rechnet.
     OhneLoeser,
+    /// Etwas, das der Löser für Verläufe noch nicht kann (kommt mit M28).
+    KommtSpaeter {
+        /// Der Block.
+        block: String,
+        /// Was fehlt.
+        was: Spaeter,
+    },
+    /// Eine Stelle (`w(a)`, `jump(V, a)`, Grenze eines Integrals) liegt außerhalb des
+    /// Bereichs der Laufgröße, ein Sprung auf seinem Rand.
+    StelleAusserhalb {
+        /// Der Block.
+        block: String,
+        /// Die Stelle in SI.
+        stelle: f64,
+        /// Untere Grenze in SI.
+        von: f64,
+        /// Obere Grenze in SI.
+        bis: f64,
+    },
+    /// Die Grenzen der Laufgröße sind nicht aufsteigend.
+    BereichLeer {
+        /// Die Laufgröße.
+        lauf: String,
+        /// Untere Grenze in SI.
+        von: f64,
+        /// Obere Grenze in SI.
+        bis: f64,
+    },
+    /// `first(...)` trifft im ganzen Bereich nicht zu.
+    NieErfuellt {
+        /// Der Block.
+        block: String,
+    },
+    /// Zwei Stellen, die zu Beginn zusammenfielen oder in einer Reihenfolge lagen, haben
+    /// beim Lösen ihre Lage zueinander geändert.
+    StellenVerschoben {
+        /// Die Laufgröße.
+        lauf: String,
+    },
+}
+
+/// Was der Löser für Verläufe noch nicht kann.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spaeter {
+    /// `cases` mit einem Verlauf.
+    Faelle,
+    /// `curve … over x` mit einem Verlauf.
+    Kennlinie,
+    /// `integral(q, 0, x)` als Verlauf.
+    LaufendesIntegral,
+    /// Ein Stellen- oder Kennwert in einem anderen (etwa `max(w - w(L))`, `w(argmax(M))`).
+    Verschachtelt,
+    /// Eine Ableitung über der Ordnung der Gleichungen oder von einem Verlauf ohne
+    /// Ableitung in den Gleichungen.
+    HoehereAbleitung,
+    /// `argmax`, `argmin` oder `first` als Bedingung, die den Verlauf oder eine Größe im
+    /// selben Teil festlegt.
+    OrtAlsBedingung,
+    /// Eine Stelle, die erst nach dem Verlauf bekannt ist (`w(s) = 1[mm]`, `s` gesucht);
+    /// `first(w >= 1[mm])` fragt das.
+    StelleSpaeter,
+    /// Eine Größe, von der eine Kennzahl abhängt, folgt erst nach dem Verlauf (`max(w/s)`,
+    /// `s` gesucht).
+    KennzahlMitUnbekannter,
+}
+
+impl fmt::Display for Spaeter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Faelle => schreibe!(
+                f,
+                "Fallunterscheidung über einen Verlauf",
+                "cases over a field"
+            ),
+            Self::Kennlinie => {
+                schreibe!(f, "Kennlinie über der Laufgröße", "curve over the domain")
+            }
+            Self::LaufendesIntegral => schreibe!(
+                f,
+                "laufendes Integral integral(q, a, x)",
+                "running integral integral(q, a, x)"
+            ),
+            Self::Verschachtelt => schreibe!(
+                f,
+                "Stellen- oder Kennwert innerhalb eines anderen",
+                "point value or characteristic inside another one"
+            ),
+            Self::HoehereAbleitung => schreibe!(
+                f,
+                "Ableitung über der Ordnung der Gleichungen",
+                "derivative above the order of the equations"
+            ),
+            Self::OrtAlsBedingung => schreibe!(
+                f,
+                "argmax, argmin oder first als Bedingung an den Verlauf",
+                "argmax, argmin or first as a condition on the field"
+            ),
+            Self::StelleSpaeter => schreibe!(
+                f,
+                "Stelle, die erst aus dem Verlauf folgt (dafür gibt es first(...))",
+                "a position that only follows from the field (use first(...))"
+            ),
+            Self::KennzahlMitUnbekannter => schreibe!(
+                f,
+                "Kennzahl über eine Größe, die erst danach bestimmt wird",
+                "characteristic over a quantity that is determined only afterwards"
+            ),
+        }
+    }
 }
 
 impl fmt::Display for Verlaufsgrund {
@@ -1337,6 +1446,36 @@ impl fmt::Display for Verlaufsgrund {
                 f,
                 "Verläufe über einer Laufgröße rechnet hier noch nichts",
                 "fields over a domain are not calculated here yet"
+            ),
+            Self::KommtSpaeter { block, was } => schreibe!(
+                f,
+                "Block \"{block}\": {was} kann der Löser für Verläufe noch nicht (kommt später)",
+                "block \"{block}\": the field solver cannot do {was} yet (coming later)"
+            ),
+            Self::StelleAusserhalb {
+                block,
+                stelle,
+                von,
+                bis,
+            } => schreibe!(
+                f,
+                "Block \"{block}\": die Stelle {stelle} liegt nicht im Bereich {von}..{bis} (ein Sprung braucht eine Stelle innen)",
+                "block \"{block}\": the position {stelle} is not inside the range {von}..{bis} (a jump needs an inner position)"
+            ),
+            Self::BereichLeer { lauf, von, bis } => schreibe!(
+                f,
+                "der Bereich von {lauf} ist leer: {von}..{bis}",
+                "the range of {lauf} is empty: {von}..{bis}"
+            ),
+            Self::NieErfuellt { block } => schreibe!(
+                f,
+                "Block \"{block}\": die Bedingung in first(...) gilt nirgends im Bereich",
+                "block \"{block}\": the condition in first(...) holds nowhere in the range"
+            ),
+            Self::StellenVerschoben { lauf } => schreibe!(
+                f,
+                "Stellen über {lauf} haben beim Lösen ihre Reihenfolge geändert",
+                "positions over {lauf} changed their order while solving"
             ),
         }
     }
