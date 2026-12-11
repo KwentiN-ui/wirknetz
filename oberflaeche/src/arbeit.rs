@@ -2550,6 +2550,8 @@ fn mit_ansicht(frage: &Frage, abfrage: &ParamsMap) -> ParamsMap {
         // Arbeitsplatz der Werkbank: Auswahl, Ansicht, Ebene bleiben beim Rechnen stehen.
         crate::auswahl::AUSWAHL_SCHLUESSEL,
         crate::werkzeuge::WERKZEUG_SCHLUESSEL,
+        crate::werkzeugrahmen::WERKZEUG_SCHLUESSEL,
+        crate::werkzeugrahmen::WERTE_SCHLUESSEL,
         crate::unschaerfe::SCHLAUCH_SCHLUESSEL,
         "vorwahl",
         "ansicht",

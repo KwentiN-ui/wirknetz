@@ -338,6 +338,7 @@ pub(crate) fn FrageKopf() -> impl IntoView {
             );
         }
     };
+    let wechsel = einstieg.clone();
     // Ohne gespeicherte Frage: Vorschläge aus Punkten und Nachweisen (H6), nur geholt,
     // wenn sie zu sehen sind, und neu bei jedem Stand.
     let vorschlaege = RwSignal::new(None::<protokoll::Einstieg>);
@@ -534,6 +535,39 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                     }.into_any(),
                 })
             })}
+            {move || {
+                // Wechsel zu einer anderen gespeicherten Frage, solange eine Frage steht (bei
+                // leerer Frage zeigt der Einstieg sie schon als Liste).
+                let jetzt = offen_name.get();
+                let andere: Vec<GespeicherteFrage> = fragen.with(|l| {
+                    l.iter().filter(|f| Some(&f.name) != jetzt.as_ref()).cloned().collect()
+                });
+                (!leer.get() && !andere.is_empty()).then(|| {
+                    let wechsel = wechsel.clone();
+                    let liste = andere.clone();
+                    view! {
+                        <label class="frage-wechsel">
+                            <span>{t!("Andere Frage:", "Other question:")}</span>
+                            <select data-frage-wechsel
+                                title=t!("Eine andere gespeicherte Frage dieses Modells öffnen", "Open another saved question of this model")
+                                on:change=move |ev| {
+                                    let el = event_target::<web_sys::HtmlSelectElement>(&ev);
+                                    let n = el.value();
+                                    el.set_value("");
+                                    if let Some(f) = liste.iter().find(|f| f.name == n) {
+                                        wechsel(f.clone());
+                                    }
+                                }>
+                                <option value="" selected>{t!("wählen …", "choose …")}</option>
+                                {andere.into_iter().map(|f| {
+                                    let text = f.beschreibung.as_ref().map_or_else(|| f.name.clone(), |b| format!("{}: {b}", f.name));
+                                    view! { <option value=f.name.clone()>{text}</option> }
+                                }).collect_view()}
+                            </select>
+                        </label>
+                    }
+                })
+            }}
             {nachricht}
         </div>
     }

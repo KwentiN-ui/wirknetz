@@ -860,6 +860,8 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .gespeichert-offen .geaendert { color: #8a5a00; background: #fff4d6; border-radius: 3px; padding: 0 0.35rem; font-size: 0.8rem; }
 .gespeichert-offen button, .frage-speichern-form button, .frage-speichern, .frage-hindernisse button.korrektur { font-size: 0.8rem; }
 .frage-speichern { align-self: flex-start; }
+.frage-wechsel { display: flex; gap: 0.35rem; align-items: baseline; font-size: 0.85rem; color: #555; }
+.frage-wechsel select { font-size: 0.8rem; max-width: 100%; }
 .frage-speichern-form { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .frage-speichern-form input[data-frage-name] { width: 9rem; }
 .frage-speichern-form input[data-frage-beschreibung] { flex: 1 1 12rem; min-width: 8rem; }
