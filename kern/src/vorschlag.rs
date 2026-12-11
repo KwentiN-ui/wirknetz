@@ -25,6 +25,7 @@ use crate::quelltext::{Elementart, FUNKTIONEN, kopfart};
 use crate::symbol::{ANSCHLUSS, FORMEN};
 use crate::textstelle::{Datei, Stelle, Textort};
 use crate::verzeichnis::{Eintrag, Info, Reihenart, Sichtbereich, Verzeichnis, Zeile};
+use crate::werkzeug::Werkzeugart;
 use crate::zeilenname::geschrieben;
 
 /// So viele Teile tief nennen die Vorschläge hinter `checks` die Nachweise in Teilen.
@@ -120,6 +121,8 @@ pub enum Vorschlagsart {
     Block,
     /// Ein Punkt (im Abschnitt `question` hinter `start`).
     Punkt,
+    /// Ein Werkzeug (`sketch`), in den Klammern einer Ergebnisfunktion wie `area(…)`.
+    Werkzeug,
 }
 
 /// Ein Vorschlag.
@@ -201,6 +204,39 @@ fn nach_ist(text: &str) -> Option<&str> {
     (woerter.next() == Some("is"))
         .then(|| woerter.next())
         .flatten()
+}
+
+/// `distance(S.A, S.B)` gehört zur Skizze: Abstand zweier ihrer Punkte.
+fn abstand_von(art: Werkzeugart) -> &'static [&'static str] {
+    match art {
+        Werkzeugart::Skizze => &[crate::werkzeug::ABSTAND],
+        #[cfg(test)]
+        Werkzeugart::Probe => &[],
+    }
+}
+
+/// Der Name der Funktion, in deren noch offener Klammer `davor` endet (`area(`,
+/// `distance(S.A, `); `None` außerhalb jeder Klammer.
+fn offene_funktion(davor: &str) -> Option<&str> {
+    let mut tiefe = 0usize;
+    for (i, z) in davor.char_indices().rev() {
+        match z {
+            ')' => tiefe += 1,
+            '(' if tiefe > 0 => tiefe -= 1,
+            '(' => {
+                let vorher = davor.get(..i)?.trim_end();
+                let anfang = vorher
+                    .char_indices()
+                    .rev()
+                    .take_while(|(_, z)| ist_wortzeichen(*z))
+                    .last()
+                    .map_or(vorher.len(), |(i, _)| i);
+                return vorher.get(anfang..).filter(|n| !n.is_empty());
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 pub(crate) fn ist_wortzeichen(z: char) -> bool {
@@ -373,6 +409,65 @@ impl Verzeichnis {
                     .first()
                     .map(|k| Vorschlag::wort(Vorschlagsart::Konstante, k)),
             )
+    }
+
+    /// Die Werkzeuge des Sichtbereichs mit ihrer Art, in der Reihenfolge des Texts.
+    fn werkzeuge(&self, bereich: usize) -> Vec<(&Eintrag, Werkzeugart)> {
+        let Some(b) = self.bereiche.get(bereich) else {
+            return Vec::new();
+        };
+        b.folge
+            .iter()
+            .filter_map(|e| self.eintraege.get(*e))
+            .filter_map(|e| match e.info {
+                Info::Werkzeug(art) => Some((e, art)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Die Ergebnisfunktionen (`area`, `inertia_y`, `distance`) der Werkzeugarten, die im
+    /// Sichtbereich vorkommen: Ohne Skizze wäre `area` nur Rauschen in der Liste.
+    fn ergebnisfunktionen(&self, bereich: usize) -> Vec<Vorschlag> {
+        let mut arten: Vec<Werkzeugart> = Vec::new();
+        for (_, art) in self.werkzeuge(bereich) {
+            if !arten.contains(&art) {
+                arten.push(art);
+            }
+        }
+        let mut namen: Vec<&str> = Vec::new();
+        for art in arten {
+            for f in art.ergebnisse().iter().chain(abstand_von(art)).copied() {
+                if !namen.contains(&f) {
+                    namen.push(f);
+                }
+            }
+        }
+        namen
+            .into_iter()
+            .map(|f| Vorschlag::wort(Vorschlagsart::Funktion, f))
+            .collect()
+    }
+
+    /// In den Klammern der Ergebnisfunktion `funktion`: die Werkzeuge des Sichtbereichs,
+    /// die sie liefern; `None`, wenn `funktion` keine Ergebnisfunktion ist.
+    fn werkzeuge_fuer(&self, bereich: usize, funktion: &str) -> Option<Vec<Vorschlag>> {
+        if !crate::werkzeug::ist_ergebnisfunktion(funktion) {
+            return None;
+        }
+        let herkunft = self.bereiche.get(bereich).map(|b| b.sicht.clone());
+        Some(
+            self.werkzeuge(bereich)
+                .into_iter()
+                .filter(|(_, art)| {
+                    art.ergebnisse().contains(&funktion) || abstand_von(*art).contains(&funktion)
+                })
+                .map(|(e, _)| Vorschlag {
+                    herkunft: herkunft.clone(),
+                    ..Vorschlag::wort(Vorschlagsart::Werkzeug, &e.name)
+                })
+                .collect(),
+        )
     }
 
     /// Die Einheiten aller Größen, die häufigste zuerst, bei Gleichstand die frühere.
@@ -952,9 +1047,17 @@ impl Verzeichnis {
             teile: true,
         };
         let formel = |ort: Vorschlagsort| {
+            // In `area(…)`, `distance(…)`: die Werkzeuge, die die Funktion liefern.
+            if pfad.is_none()
+                && let Some(liste) =
+                    offene_funktion(davor).and_then(|f| self.werkzeuge_fuer(bereich, f))
+            {
+                return fertig(ort, liste);
+            }
             let mut liste = self.namen(bereich, pfad, groessen, &[]);
             if pfad.is_none() {
                 liste.extend(Self::funktionen());
+                liste.extend(self.ergebnisfunktionen(bereich));
             }
             fertig(ort, liste)
         };
@@ -973,6 +1076,7 @@ impl Verzeichnis {
                         let mut liste = self.namen(bereich, pfad, alles, &[]);
                         if pfad.is_none() {
                             liste.extend(Self::funktionen());
+                            liste.extend(self.ergebnisfunktionen(bereich));
                         }
                         fertig(Vorschlagsort::Bedingung, liste)
                     }
