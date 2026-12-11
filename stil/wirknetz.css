@@ -1099,7 +1099,8 @@ button > span.verborgen { display: none; }
 .werkzeug-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie); flex-wrap: wrap; }
 .werkzeug-symbol { font-size: 1.1rem; color: var(--akzent); }
 .werkzeug-art { color: var(--leise); font-size: 0.85rem; }
-.werkzeug-name { font-size: 1rem; }
+.werkzeug-name { font-size: 1rem; font-weight: 600; border: 1px solid transparent; border-radius: 4px; padding: 0 0.2rem; background: transparent; font-family: inherit; }
+.werkzeug-name:hover, .werkzeug-name:focus { border-color: #c8ccd0; background: #fff; }
 .werkzeug-beschreibung { color: var(--leise); }
 .werkzeug-frei { font-size: 0.8rem; padding: 0 0.4rem; border-radius: 8px; }
 .werkzeug-frei.bestimmt { background: #eef3ee; color: #2e7d32; }
@@ -1207,3 +1208,4 @@ g.werkzeug-knoten rect { fill: #fff; stroke: #5f6368; stroke-width: 1.2; }
 g.werkzeug-knoten .werkzeug-umriss { fill: none; stroke: #1d1d1f; stroke-width: 1.4; }
 g.werkzeug-knoten text { font-size: 11px; fill: #1d1d1f; }
 g.werkzeug-knoten { cursor: pointer; }
+.skizze-rahmen { fill: rgba(227, 116, 0, 0.08); stroke: #e37400; stroke-width: 1; stroke-dasharray: 4 3; }

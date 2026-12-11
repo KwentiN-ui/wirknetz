@@ -162,7 +162,7 @@ node pruefung/zeichnen.js http://127.0.0.1:3010 "$kopie"
 | `bestes.js` | Optimierung, Lastfälle |
 | `teile.js` | Teile, Anschlüsse und Symbole im Bild |
 | `skizze.js` | Skizze öffnen, Werte aus einer Frage, Punkt ziehen, Maß binden, Rückgängig (ändert Dateien) |
-| `skizze_zeichnen.js` | „+ Skizze“ in der Ebene, L-Profil zeichnen und bemaßen (voll bestimmt, überbestimmt rot), Maß an eine Größe binden, Kreisrohr (ändert Dateien) |
+| `skizze_zeichnen.js` | „+ Skizze“ in der Ebene, L-Profil zeichnen und bemaßen (voll bestimmt, überbestimmt rot), Maß an eine Größe binden, Kreisrohr, Rahmenauswahl, Umbenennen (ändert Dateien) |
 | `bauen.js`, `zeichnen.js` | Bauen in Code und Bild, ein Modell nur aus Gesten |
 | `fragen.js`, `gitter.js` | gespeicherte Fragen, Punkte im Gitter |
 | `nachzug.js`, `scheibe4.js` … `scheibe6.js`, `bereich.js` | Werte an Plätzen, Werkstatt, Einstieg, Kataloge, Streuung, Frage über einen Bereich |

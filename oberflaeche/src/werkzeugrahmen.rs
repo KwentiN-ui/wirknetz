@@ -360,6 +360,53 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
     });
     on_cleanup(move || tasten.remove());
 
+    // Umbenennen im Kopf: Der Kern benennt Kopf und alle Verweise um. Ist der Befehl durch,
+    // wählt das Bild der Ebene das Werkzeug unter neuem Namen (`element=werkzeug:Neu`);
+    // dann folgt auch die Adresse des Werkzeugs.
+    let umbenannt = StoredValue::new(None::<(String, u64)>);
+    if let Some(b) = bearbeiten {
+        let navigate = navigate.clone();
+        Effect::new(move |_| {
+            let gewaehlt = abfrage.with(|q| q.get(crate::ebenenbild::ELEMENT));
+            let Some((neu, abgelehnt)) = umbenannt.get_value() else {
+                return;
+            };
+            if b.abgelehnt.get() != abgelehnt {
+                umbenannt.set_value(None);
+                return;
+            }
+            if gewaehlt.as_deref() == Some(format!("werkzeug:{neu}").as_str()) {
+                umbenannt.set_value(None);
+                let ziel = abfrage.with_untracked(|q| {
+                    adresse_mit(vorwahl, &datei.get_untracked(), q, Some(&neu))
+                });
+                navigate(&ziel, NavigateOptions::default());
+            }
+        });
+    }
+    let benenne = move |neu: String| {
+        let alt = name.get_untracked();
+        let neu = neu.trim().to_owned();
+        let Some(b) = bearbeiten else {
+            return;
+        };
+        if neu.is_empty() || neu == alt || umbenannt.with_value(Option::is_some) {
+            return;
+        }
+        umbenannt.set_value(Some((neu.clone(), b.abgelehnt.get_untracked())));
+        b.fuehre_in(
+            datei.get_untracked(),
+            Befehl::Umbenennen {
+                element: format!("werkzeug:{alt}"),
+                neu,
+            },
+            t!(
+                "Umbenannt, auch überall, wo der Name vorkommt",
+                "Renamed, also everywhere the name occurs"
+            ),
+        );
+    };
+
     let schliessen = {
         let navigate = navigate.clone();
         move |_| {
@@ -404,7 +451,11 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
                     <div class="werkzeug-kopf">
                         <span class="werkzeug-symbol" aria-hidden="true">{e.symbol}</span>
                         <span class="werkzeug-art" data-wort=e.art.wort()>{(e.name)()}</span>
-                        <strong class="werkzeug-name">{kopf.name.clone()}</strong>
+                        <input type="text" class="werkzeug-name" data-werkzeug-name="" size=kopf.name.chars().count().max(4)
+                            title=t!("Name: Enter benennt um, auch überall, wo er vorkommt", "Name: Enter renames, also everywhere it occurs")
+                            prop:value=kopf.name.clone()
+                            on:change=move |ev| benenne(event_target_value(&ev))
+                            on:keydown=move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" { ev.prevent_default(); benenne(event_target_value(&ev)); }/>
                         {kopf.einheit.clone().map(|u| view! { <span class="einheit">{format!("[{u}]")}</span> })}
                         {kopf.beschreibung.clone().map(|b| view! { <span class="werkzeug-beschreibung">{b}</span> })}
                         {freiheit}

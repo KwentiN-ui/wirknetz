@@ -167,6 +167,27 @@ async function warte(bed, ms = 8000) {
     await seite.waitForTimeout(300);
     await bild(seite, '5_kreisrohr');
 
+    schritt = 'Rahmenauswahl';
+    const f3 = await seite.locator('.skizze-feld').boundingBox();
+    await seite.keyboard.press('Escape');
+    await seite.keyboard.down('Shift');
+    await seite.mouse.move(f3.x + 10, f3.y + 10);
+    await seite.mouse.down();
+    await seite.mouse.move(f3.x + f3.width / 2, f3.y + f3.height / 2, { steps: 4 });
+    await seite.mouse.move(f3.x + f3.width - 10, f3.y + f3.height - 10, { steps: 4 });
+    await seite.mouse.up();
+    await seite.keyboard.up('Shift');
+    pruefe(await warte(async () => (await seite.locator('.skizze-feld [stroke="#e37400"]').count()) >= 2), 'beide Kreise gewählt');
+    await seite.keyboard.press('Escape');
+
+    schritt = 'Umbenennen';
+    const vorUm = lies();
+    await seite.fill('[data-werkzeug-name]', 'Rohr');
+    await seite.keyboard.press('Enter');
+    pruefe(await warte(() => lies() !== vorUm && /sketch Rohr \[mm\]/.test(lies())), 'Kopf heißt Rohr');
+    pruefe(await warte(() => seite.url().includes('werkzeug=Rohr')), `Adresse folgt dem Namen (${seite.url()})`);
+    await seite.waitForSelector('.skizze-punkt[data-punkt=A]', { timeout: 8000 });
+
     pruefe(fehler.length === 0, fehler.join('\n'));
     console.log('alles gut');
   } catch (e) {
