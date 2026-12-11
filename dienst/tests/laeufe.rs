@@ -200,13 +200,21 @@ fn balken_liefert_geisterkurven() {
     assert!((dw.dwerte[i] / w.werte[i] + 0.3).abs() < 1e-6);
     assert!(dw.dx.iter().all(|d| d.abs() < 1e-12));
     assert!(gh.kurven.iter().all(|k| k.feld.als_str() != "M"));
+    // Auslastung ~ 1/W ~ h^-2: +10 % h ändert sie um -0,2 je Stelle.
+    let n = bild.nachweise.first().unwrap();
+    let gn = gh.nachweise.first().unwrap();
+    assert_eq!(gn.block, n.block);
+    assert_eq!(gn.dwerte.len(), bild.x.len());
+    for (d, w) in gn.dwerte.iter().zip(&n.werte) {
+        assert!((d + 0.2 * w).abs() < 1e-6 * w.abs().max(1e-3), "{d} {w}");
+    }
     // +10 % L: das Ende wandert um 0,2 m mit.
     let l = geister("L");
     let dl = l.laeufe.first().unwrap().kurven.first().unwrap();
     assert!((dl.dx.last().unwrap() - 0.2).abs() < 1e-9);
 }
 
-/// Band um die Verläufe (Scheibe 7 Teil B): Mit `F = 0` ist `w` linear in `q`, über
+/// Band um die Verläufe und den Nachweis für alle Stellen (Scheibe 7 Teil B): Mit `F = 0` ist `w` linear in `q`, über
 /// `q = 5..15 kN/m` also zwischen 0,5 und 1,5 mal dem Verlauf am Arbeitspunkt. Ohne
 /// Bereich und ohne unsichere Größen gibt es keinen Kasten.
 #[test]
@@ -224,9 +232,10 @@ fn balken_liefert_band_ueber_bereich() {
             ("E", "210e9"),
             ("b", "0.05"),
             ("h", "0.1"),
+            ("sig_zul", "160e6"),
         ],
         &["w", "M"],
-        &[],
+        &["Nachweis Spannung", "Nachweis Durchbiegung"],
     );
     let leer = b.band(&BandAnfrage { frage: f.clone() }).unwrap();
     assert!(leer.kasten.is_empty());
@@ -257,5 +266,13 @@ fn balken_liefert_band_ueber_bereich() {
         // Mitte des Bands = Wert am Arbeitspunkt, halbe Breite = halber Wert.
         let mitte = (u + o) / 2.0;
         assert!(((o - u) - mitte.abs()).abs() < 1e-6 * skala, "{u} {o}");
+    }
+    // Der Nachweis für alle Stellen bekommt sein Band (Auslastung ∝ q), der über die
+    // Kennzahl f nicht.
+    assert_eq!(laeufe[0].nachweise.len(), 1);
+    let n = &laeufe[0].nachweise[0];
+    assert_eq!(n.block.name().als_str(), "Nachweis Spannung");
+    for (u, o) in n.unten.iter().zip(&n.oben) {
+        assert!((o - 3.0 * u).abs() < 1e-6 * o.abs().max(1e-3), "{u} {o}");
     }
 }

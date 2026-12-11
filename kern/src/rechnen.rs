@@ -2761,6 +2761,41 @@ impl<'f, 'm> Loesung<'f, 'm> {
             .an_anteilen(self.ort.frage, &self.ort.gitter, feld, anteile)
     }
 
+    /// Bewertung eines Nachweises „für alle Stellen“ an Anteilen `s` des Bereichs seiner
+    /// Laufgröße (wie [`Loesung::verlauf_an_anteilen`]): Laufgröße, Stellen, Werte und ob
+    /// die Werte Abstände `rechts − links` (SI) sind, sonst Auslastungen (gleiche Regel wie
+    /// [`Loesung::nachweis_ableitungen`]). `None`, wenn der Block kein solcher Nachweis der
+    /// Frage ist.
+    #[must_use]
+    pub fn nachweis_an_anteilen(
+        &self,
+        block: impl Into<Blockkennung>,
+        anteile: &[f64],
+    ) -> Option<Nachweisanteile> {
+        let block = block.into();
+        let rechnung = self.ort.feld.as_ref()?;
+        let crate::struktur::Seiten::Ungleichung(links, rechts) = self.ort.frage.seiten(block)?
+        else {
+            return None;
+        };
+        let abstand = crate::antwort::seiten_mit_abstand(self, links, rechts)?;
+        let (lauf, x, werte) = rechnung.nachweis_an_anteilen(
+            self.ort.frage,
+            &self.ort.gitter,
+            &self.ort.werte,
+            links,
+            rechts,
+            abstand,
+            anteile,
+        )?;
+        Some(Nachweisanteile {
+            lauf,
+            x,
+            werte,
+            abstand,
+        })
+    }
+
     /// Genaue Stelle und Wert einer Kennzahl (`max`, `min`, `argmax`, `argmin`, `first`,
     /// Stellenwert) über den gelösten Verläufen, wie sie der Löser als Knoten gesetzt hat.
     /// `None` für Integrale, Sprünge und Ableitungen oder wenn die Frage den Verlauf nicht
@@ -3417,4 +3452,18 @@ mod tests {
         assert!(loese_linear(vec![vec![1.0, 2.0], vec![2.0, 4.0]], vec![1.0, 2.0]).is_none());
         assert!(loese_linear(vec![vec![1.0]], vec![1.0, 2.0]).is_none());
     }
+}
+
+/// Bewertung eines Nachweises für alle Stellen an Anteilen des Bereichs
+/// ([`Loesung::nachweis_an_anteilen`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nachweisanteile {
+    /// Die Laufgröße.
+    pub lauf: LaufId,
+    /// Stellen in der Einheit der Laufgröße.
+    pub x: Vec<f64>,
+    /// Auslastung oder Abstand (SI) je Stelle.
+    pub werte: Vec<f64>,
+    /// `true`: Abstände `rechts − links`; `false`: Auslastungen.
+    pub abstand: bool,
 }

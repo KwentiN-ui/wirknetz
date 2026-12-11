@@ -409,6 +409,7 @@ type Bandstand = (Frage, Bandantwort);
 struct Bandteil {
     kasten: Vec<protokoll::Bandgroesse>,
     kurven: Result<Vec<protokoll::Bandkurve>, String>,
+    nachweise: Result<Vec<protokoll::Bandnachweis>, String>,
 }
 
 impl Bandteil {
@@ -425,6 +426,12 @@ impl Bandteil {
                     .map(|l| l.kurven.clone())
                     .unwrap_or_default()
             }),
+            nachweise: b.baender.as_ref().map_err(Clone::clone).map(|l| {
+                l.iter()
+                    .find(|l| &l.lauf == lauf)
+                    .map(|l| l.nachweise.clone())
+                    .unwrap_or_default()
+            }),
         })
     }
 }
@@ -436,6 +443,24 @@ struct Band {
     x: Vec<f64>,
     unten: Vec<f64>,
     oben: Vec<f64>,
+}
+
+/// Geisterkurven ±10 % aus den Änderungen `dx`, `dwerte` an den Stützstellen `x` mit
+/// Werten `werte`, skaliert mit `faktor`; `None`, wenn die Längen nicht passen.
+fn geist_aus(x: &[f64], werte: &[f64], dx: &[f64], dwerte: &[f64], faktor: f64) -> Option<Geist> {
+    if dx.len() != x.len() || dwerte.len() != werte.len() {
+        return None;
+    }
+    let seite = |vz: f64| {
+        let xs = x.iter().zip(dx).map(|(x, d)| x + vz * d).collect();
+        let ys = werte
+            .iter()
+            .zip(dwerte)
+            .map(|(w, d)| (w + vz * d) * faktor)
+            .collect();
+        (xs, ys)
+    };
+    Some([seite(1.0), seite(-1.0)])
 }
 
 /// Eine Geisterkurve im Streifen: Stützstellen (Einheit der Laufgröße) und Werte (skaliert
@@ -473,7 +498,7 @@ impl Streifen {
     /// Kleinster und größter Wert der Skala: Kurve, Kurve vor der Geste, Grenze und Band
     /// (Geister nicht: die Skala springt nicht beim Überfahren).
     fn spanne(&self) -> (f64, f64) {
-        spanne(
+        let (lo, hi) = spanne(
             std::iter::once(self.werte.as_slice())
                 .chain(self.alt.as_deref())
                 .chain(self.grenze.as_ref().map(std::slice::from_ref))
@@ -482,7 +507,38 @@ impl Streifen {
                         .iter()
                         .flat_map(|b| [b.unten.as_slice(), b.oben.as_slice()]),
                 ),
-        )
+        );
+        // Geht das Band eines Nachweises über die Grenze, Luft darüber, damit der rote Teil
+        // deutlich zu sehen ist (Auslastung mindestens bis 110 %).
+        match (self.grenze, &self.band) {
+            (Some(g), Some(b)) if self.einheit == "%" => {
+                let groesst = b
+                    .oben
+                    .iter()
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .fold(g, f64::max);
+                if groesst > g {
+                    (lo, hi.max(groesst + 0.25 * (groesst - lo)).max(1.1 * g))
+                } else {
+                    (lo, hi)
+                }
+            }
+            (Some(g), Some(b)) => {
+                let kleinst = b
+                    .unten
+                    .iter()
+                    .copied()
+                    .filter(|v| v.is_finite())
+                    .fold(g, f64::min);
+                if kleinst < g {
+                    (lo.min(kleinst - 0.25 * (hi - kleinst)), hi)
+                } else {
+                    (lo, hi)
+                }
+            }
+            _ => (lo, hi),
+        }
     }
 }
 
@@ -526,25 +582,7 @@ fn LaufBildAnsicht(
                 geister: geist
                     .as_ref()
                     .and_then(|(_, g)| g.kurven.iter().find(|d| d.feld == k.feld))
-                    .filter(|d| d.dx.len() == bild.x.len() && d.dwerte.len() == k.werte.len())
-                    .map(|d| {
-                        let seite = |vz: f64| {
-                            let x = bild
-                                .x
-                                .iter()
-                                .zip(&d.dx)
-                                .map(|(x, dx)| x + vz * dx)
-                                .collect();
-                            let y = k
-                                .werte
-                                .iter()
-                                .zip(&d.dwerte)
-                                .map(|(w, dw)| (w + vz * dw) * faktor)
-                                .collect();
-                            (x, y)
-                        };
-                        [seite(1.0), seite(-1.0)]
-                    }),
+                    .and_then(|d| geist_aus(&bild.x, &k.werte, &d.dx, &d.dwerte, faktor)),
                 band: bandkurven
                     .iter()
                     .find(|b| b.feld == k.feld)
@@ -562,22 +600,34 @@ fn LaufBildAnsicht(
             }
         })
         .collect();
+    let bandnachweise: &[protokoll::Bandnachweis] = band
+        .as_ref()
+        .and_then(|b| b.nachweise.as_deref().ok())
+        .unwrap_or_default();
     for n in &bild.nachweise {
-        let (werte, einheit, grenze) = match n.bewertung {
-            Laufbewertung::Auslastung => (
-                n.werte.iter().map(|w| w * 100.0).collect::<Vec<_>>(),
-                "%".to_owned(),
-                100.0,
-            ),
-            Laufbewertung::Abstand => (n.werte.clone(), String::new(), 0.0),
+        let (faktor, einheit, grenze) = match n.bewertung {
+            Laufbewertung::Auslastung => (100.0, "%".to_owned(), 100.0),
+            Laufbewertung::Abstand => (1.0, String::new(), 0.0),
         };
+        let skaliert = |w: &[f64]| w.iter().map(|y| y * faktor).collect::<Vec<_>>();
         streifen.push(Streifen {
             titel: n.block.name().to_string(),
             einheit,
-            werte,
+            werte: skaliert(&n.werte),
             alt: None,
-            geister: None,
-            band: None,
+            geister: geist
+                .as_ref()
+                .and_then(|(_, g)| g.nachweise.iter().find(|d| d.block == n.block))
+                .and_then(|d| geist_aus(&bild.x, &n.werte, &d.dx, &d.dwerte, faktor)),
+            band: bandnachweise
+                .iter()
+                .find(|b| b.block == n.block)
+                .filter(|b| b.unten.len() == b.x.len() && b.oben.len() == b.x.len())
+                .map(|b| Band {
+                    x: b.x.clone(),
+                    unten: skaliert(&b.unten),
+                    oben: skaliert(&b.oben),
+                }),
             gesucht: false,
             grenze: Some(grenze),
             kennung: format!("nachweis:{}", n.block.name()),
@@ -754,7 +804,13 @@ fn bandsatz(b: &Bandteil, v: &Verzeichnis) -> AnyView {
             let ohne: Vec<String> = b
                 .kasten
                 .iter()
-                .filter(|k| !kurven.iter().any(|c| c.wirkende.contains(&k.groesse)))
+                .filter(|k| {
+                    !kurven.iter().any(|c| c.wirkende.contains(&k.groesse))
+                        && !b
+                            .nachweise
+                            .as_ref()
+                            .is_ok_and(|n| n.iter().any(|c| c.wirkende.contains(&k.groesse)))
+                })
                 .map(|k| k.groesse.to_string())
                 .collect();
             let ohne = (!ohne.is_empty()).then(|| {
@@ -936,7 +992,46 @@ fn streifen_bild(
         let ganz = b.unten.iter().chain(&b.oben).all(|v| v.is_finite());
         (ganz && !hin.is_empty()).then(|| {
             let d = format!("{hin}L{}Z", zurueck.trim_start_matches('M'));
-            view! { <path class="lauf-band" data-band=s.kennung.clone() d=d/> }
+            // Bei einem Nachweis: der Teil jenseits der Grenze rot, mit der schlechtesten
+            // Stelle des Bands.
+            let jenseits = s.grenze.and_then(|g| {
+                let auslastung = s.einheit == "%";
+                let schlimm = if auslastung { &b.oben } else { &b.unten };
+                let (i, w) = schlimm
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .filter(|(_, w)| if auslastung { *w > g } else { *w < g })
+                    .max_by(|a, c| {
+                        if auslastung { a.1.total_cmp(&c.1) } else { c.1.total_cmp(&a.1) }
+                    })?;
+                let x = *b.x.get(i)?;
+                let yg = py(g).clamp(oben - 6.0, oben + STREIFEN + 6.0);
+                let (y0, y1) = if auslastung { (oben - 6.0, yg) } else { (yg, oben + STREIFEN + 6.0) };
+                let id = format!("jenseits-{}-{}", bild.lauf, s.kennung.replace(|c: char| !c.is_ascii_alphanumeric(), "_"));
+                let text = t!(
+                    format!("Band bis {} bei {} = {}", mit_einheit(w, &s.einheit, 3), bild.lauf, mit_einheit(x, einheit(v, &bild.lauf), 3)),
+                    format!("band up to {} at {} = {}", mit_einheit(w, &s.einheit, 3), bild.lauf, mit_einheit(x, einheit(v, &bild.lauf), 3))
+                );
+                // An der Stelle selbst, mit Marke; Text zur Mitte des Streifens hin.
+                let (mx, my) = (px(x), py(w));
+                let links_haelfte = mx < (LINKS + BREITE - RECHTS) / 2.0;
+                let (tx, anker) = if links_haelfte { (mx + 9.0, "start") } else { (mx - 9.0, "end") };
+                Some(view! {
+                    <clipPath id=id.clone()>
+                        <rect x=LINKS y=y0 width=BREITE - LINKS - RECHTS height=(y1 - y0).max(0.0)/>
+                    </clipPath>
+                    <path class="lauf-band jenseits" data-band-jenseits=s.kennung.clone() d=d.clone() clip-path=format!("url(#{id})")/>
+                    <g class="band-jenseits-marke" data-marke="band-jenseits">
+                        <circle cx=mx cy=my r="4"/>
+                        <text class="band-jenseits-text" x=tx y=my + 4.0 text-anchor=anker>{text}</text>
+                    </g>
+                })
+            });
+            view! {
+                <path class="lauf-band" data-band=s.kennung.clone() d=d.clone()/>
+                {jenseits}
+            }
         })
     });
     // Fläche zur Null wie bei Schnittgrößen.
@@ -981,7 +1076,9 @@ fn streifen_bild(
             "%" => y > g,
             _ => y < g,
         });
-        let ty = if py(y) - oben < 18.0 {
+        // Über dem Punkt, außer am oberen Rand oder auf der Grenzlinie: dann darunter.
+        let auf_grenze = s.grenze.is_some_and(|g| (py(y) - 7.0 - py(g)).abs() < 12.0);
+        let ty = if py(y) - oben < 18.0 || auf_grenze {
             py(y) + 17.0
         } else {
             py(y) - 7.0

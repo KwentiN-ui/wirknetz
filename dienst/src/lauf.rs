@@ -7,9 +7,9 @@
 //! stehen in SI und lesen die Größen in ihren Einheiten, die Kurven sind in diesen Einheiten.
 
 use protokoll::{
-    BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, FrageFehler, GeisterAnfrage,
-    Geisterantwort, Geisterbild, Geisterkurve, Kennung, Laufband, Laufbedingung, Laufbewertung,
-    Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
+    BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, Bandnachweis, FrageFehler,
+    GeisterAnfrage, Geisterantwort, Geisterbild, Geisterkurve, Geisternachweis, Kennung, Laufband,
+    Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 use wirknetz_kern::{
     Ausdruck, Blockart, Blockkennung, Feldknoten, Feldkurve, Feldrolle, GroesseId, Inhalt, Kennart,
@@ -39,50 +39,71 @@ impl Bestand {
             })?;
         let (loesung, _) = loese(&voll)?;
         let mut t = Uebersetzer::neu(voll.geladen, &voll.geprueft);
+        let wert = loesung.wert(bekannt).unwrap_or(0.0).abs();
+        // Je relativer Änderung: 10 % sind 0,1; je Einheit: 10 % des Werts. Ohne sichtbare
+        // Änderung (M hängt nicht von h ab) kein Geist.
+        let schritt_fuer = |je_relativ: bool, x: &[f64], w: &[f64], dx: &[f64], dw: &[f64]| {
+            let schritt = if je_relativ {
+                GEISTERSCHRITT
+            } else {
+                GEISTERSCHRITT * wert
+            };
+            let groesst = |v: &[f64]| {
+                v.iter()
+                    .filter(|w| w.is_finite())
+                    .fold(0.0_f64, |m, w| m.max(w.abs()))
+            };
+            let sichtbar = groesst(dx) * schritt > 1e-6 * groesst(x)
+                || groesst(dw) * schritt > 1e-6 * groesst(w);
+            (schritt != 0.0 && schritt.is_finite() && sichtbar).then_some(schritt)
+        };
         let mut laeufe = Vec::new();
         for (lauf_id, lauf) in modell.laeufe().alle().iter() {
             let mut kurven = Vec::new();
             for feld in modell.laeufe().felder(lauf_id) {
-                let Some(ableitung) = loesung
+                let Some(a) = loesung
                     .verlauf_ableitungen(feld)
                     .and_then(|v| v.into_iter().find(|a| a.bekannt() == bekannt))
                 else {
                     continue;
                 };
-                // Je relativer Änderung: 10 % sind 0,1; je Einheit: 10 % des Werts.
-                let schritt = if ableitung.je_relativ() {
-                    GEISTERSCHRITT
-                } else {
-                    GEISTERSCHRITT * loesung.wert(bekannt).unwrap_or(0.0).abs()
-                };
-                if schritt == 0.0 || !schritt.is_finite() {
+                let Some(schritt) =
+                    schritt_fuer(a.je_relativ(), a.x(), a.werte(), a.dx(), a.dwerte())
+                else {
                     continue;
-                }
-                // Ohne sichtbare Änderung (M hängt nicht von h ab) kein Geist.
-                let groesst = |v: &[f64]| v.iter().fold(0.0_f64, |m, w| m.max(w.abs()));
-                let (bx, bw) = (groesst(ableitung.x()), groesst(ableitung.werte()));
-                if groesst(ableitung.dx()) * schritt <= 1e-6 * bx
-                    && groesst(ableitung.dwerte()) * schritt <= 1e-6 * bw
-                {
-                    continue;
-                }
-                let auswahl = ausduennen(ableitung.x());
-                let mal = |v: &[f64]| -> Vec<f64> {
-                    auswahl
-                        .iter()
-                        .map(|&i| v.get(i).map_or(f64::NAN, |d| d * schritt))
-                        .collect()
                 };
+                let auswahl = ausduennen(a.x());
                 kurven.push(Geisterkurve {
                     feld: t.g(feld)?,
-                    dx: mal(ableitung.dx()),
-                    dwerte: mal(ableitung.dwerte()),
+                    dx: mal(&auswahl, a.dx(), schritt),
+                    dwerte: mal(&auswahl, a.dwerte(), schritt),
                 });
             }
-            if !kurven.is_empty() {
+            let mut nachweise = Vec::new();
+            for &block in loesung.ort().frage().nachweise() {
+                let Some(a) = loesung.nachweis_ableitungen(block).and_then(|v| {
+                    v.into_iter()
+                        .find(|a| a.bekannt() == bekannt && a.lauf() == lauf_id)
+                }) else {
+                    continue;
+                };
+                let Some(schritt) =
+                    schritt_fuer(a.je_relativ(), a.x(), a.werte(), a.dx(), a.dwerte())
+                else {
+                    continue;
+                };
+                let auswahl = ausduennen(a.x());
+                nachweise.push(Geisternachweis {
+                    block: t.b(block)?,
+                    dx: mal(&auswahl, a.dx(), schritt),
+                    dwerte: mal(&auswahl, a.dwerte(), schritt),
+                });
+            }
+            if !kurven.is_empty() || !nachweise.is_empty() {
                 laeufe.push(Geisterbild {
                     lauf: t.g(lauf.groesse())?,
                     kurven,
+                    nachweise,
                 });
             }
         }
@@ -91,6 +112,14 @@ impl Bestand {
             laeufe,
         })
     }
+}
+
+/// Ausgewählte Stützstellen einer Ableitung, mal dem Schritt.
+fn mal(auswahl: &[usize], v: &[f64], schritt: f64) -> Vec<f64> {
+    auswahl
+        .iter()
+        .map(|&i| v.get(i).map_or(f64::NAN, |d| d * schritt))
+        .collect()
 }
 
 /// Gleich verteilte Stellen des Bands über einem Bereich (dazu je Bruchstelle zwei).
@@ -154,11 +183,13 @@ impl Bestand {
             else {
                 continue;
             };
+            let nachweise: Vec<wirknetz_kern::Blockkennung> = voll.geprueft.nachweise().to_vec();
             let baender = match wirknetz_kern::verlaufsbaender(
                 &voll.geprueft,
                 &voll.belegung,
                 &groessen,
                 &felder,
+                &nachweise,
                 &bandanteile(&x),
                 Some(&vorlage),
             ) {
@@ -170,32 +201,52 @@ impl Bestand {
                     });
                 }
             };
-            let kurven = baender
-                .iter()
-                .map(|b| {
-                    Ok(Bandkurve {
-                        feld: t.g(b.feld())?,
-                        x: b.x().to_vec(),
-                        unten: b.unten().to_vec(),
-                        oben: b.oben().to_vec(),
-                        wirkende: b
-                            .wirkende()
-                            .iter()
-                            .map(|&g| t.g(g))
-                            .collect::<Result<_, _>>()?,
-                    })
-                })
-                .collect::<Result<Vec<_>, FrageFehler>>()?;
-            laeufe.push(Laufband {
-                lauf: t.g(lauf.groesse())?,
-                kurven,
-            });
+            laeufe.push(laufband(&mut t, &baender, lauf_id, lauf.groesse())?);
         }
         Ok(Bandantwort {
             kasten: bandkasten(&mut t, &kasten)?,
             baender: Ok(laeufe),
         })
     }
+}
+
+/// Die Bänder einer Laufgröße in Namen des Protokolls.
+fn laufband(
+    t: &mut Uebersetzer<'_>,
+    baender: &wirknetz_kern::Verlaufsbaender,
+    lauf_id: LaufId,
+    lauf: GroesseId,
+) -> Result<Laufband, FrageFehler> {
+    let mut namen = |g: &[GroesseId]| g.iter().map(|&g| t.g(g)).collect::<Result<Vec<_>, _>>();
+    let mut kurven = Vec::with_capacity(baender.verlaeufe.len());
+    for b in &baender.verlaeufe {
+        kurven.push(Bandkurve {
+            feld: namen(&[b.feld()])?.remove(0),
+            x: b.x().to_vec(),
+            unten: b.unten().to_vec(),
+            oben: b.oben().to_vec(),
+            wirkende: namen(b.wirkende())?,
+        });
+    }
+    let mut nachweise = Vec::new();
+    for b in baender.nachweise.iter().filter(|b| b.lauf() == lauf_id) {
+        nachweise.push(Bandnachweis {
+            block: t.b(b.block())?,
+            x: b.x().to_vec(),
+            unten: b.unten().to_vec(),
+            oben: b.oben().to_vec(),
+            wirkende: b
+                .wirkende()
+                .iter()
+                .map(|&g| t.g(g))
+                .collect::<Result<_, _>>()?,
+        });
+    }
+    Ok(Laufband {
+        lauf: t.g(lauf)?,
+        kurven,
+        nachweise,
+    })
 }
 
 /// Der Kasten des Bands in Namen des Protokolls.

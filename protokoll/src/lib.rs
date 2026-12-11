@@ -134,9 +134,9 @@ pub use kennung::{
     PunktName, ReiheName, TeilName, TeilPfad, ZeilenName,
 };
 pub use lauf::{
-    BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, GeisterAnfrage, Geisterantwort,
-    Geisterbild, Geisterkurve, Laufband, Laufbedingung, Laufbewertung, Laufbild, Laufkurve,
-    Laufmarke, Laufnachweis, Markenart,
+    BandAnfrage, Bandantwort, Bandgroesse, Bandherkunft, Bandkurve, Bandnachweis, GeisterAnfrage,
+    Geisterantwort, Geisterbild, Geisterkurve, Geisternachweis, Laufband, Laufbedingung,
+    Laufbewertung, Laufbild, Laufkurve, Laufmarke, Laufnachweis, Markenart,
 };
 pub use rechengang::{
     Eingesetzt, Formel, FormelStueck, GANG_SCHLUESSEL, Grund, Gueltigkeit, Naeherung, Paar,

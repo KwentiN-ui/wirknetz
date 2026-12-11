@@ -4467,6 +4467,59 @@ impl Feldrechnung {
         Some((x, werte))
     }
 
+    /// Bewertung eines Nachweises für alle Stellen (`links <= rechts`, eine Seite liest einen
+    /// Verlauf an der Stelle) an Anteilen des Bereichs seiner Laufgröße: Auslastung
+    /// `links / rechts` oder mit `abstand` der Abstand `rechts − links` (SI). Liefert die
+    /// Laufgröße, die Stellen (ihre Einheit) und die Bewertungen. `None`, wenn keine Seite
+    /// einen gelösten Verlauf an der Stelle liest (Kennzahlen wie `max`).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Lösung, Seiten und Anteile wie `seiten`"
+    )]
+    pub(crate) fn nachweis_an_anteilen(
+        &self,
+        frage: &GepruefteFrage<'_>,
+        fest: &HashMap<LaufId, Gitterloesung>,
+        ort_werte: &[f64],
+        links: &Ausdruck,
+        rechts: &Ausdruck,
+        abstand: bool,
+        anteile: &[f64],
+    ) -> Option<(LaufId, Vec<f64>, Vec<f64>)> {
+        let modell = frage.modell();
+        let l = links
+            .groessen()
+            .iter()
+            .chain(rechts.groessen().iter())
+            .find_map(|g| match modell.feldrolle(*g) {
+                Some(Feldrolle::Feld(l)) => Some(l),
+                _ => None,
+            })?;
+        let plan = self.plaene.iter().find(|p| p.lauf == l)?;
+        let lg = fest.get(&l)?;
+        let n_ort = ort_werte.len();
+        let fl = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, links, "").ok()?;
+        let fr = Feldrechnung::punktformel(modell, plan, &self.index, n_ort, rechts, "").ok()?;
+        let mut werte = vec![0.0; self.laenge.max(n_ort)];
+        werte.get_mut(..n_ort)?.copy_from_slice(ort_werte);
+        let mut stapel = Vec::new();
+        let (fx, vx) = eigene(modell.groesse(plan.x));
+        let geo = &lg.geometrie;
+        let (anfang, ende) = (*geo.p.first()?, *geo.p.last()?);
+        let mut x = Vec::with_capacity(anteile.len());
+        let mut kurve = Vec::with_capacity(anteile.len());
+        for &s in anteile {
+            let (i, t) = Laufplan::suche(geo, anfang + s * (ende - anfang))?;
+            let punkt = plan.punkt(geo, &lg.werte, i, t)?;
+            setze_punkt(&mut werte, plan.basis, &punkt.werte)?;
+            let lw = fl.wert(&werte, &mut stapel)?;
+            let rw = fr.wert(&werte, &mut stapel)?;
+            x.push((punkt.werte.first()? - vx) / fx);
+            kurve.push(if abstand { rw - lw } else { lw / rw });
+        }
+        Some((l, x, kurve))
+    }
+
     /// Genaue Stelle und Wert einer Kennzahl über den gelösten Verläufen. `None` für
     /// Integrale, Sprünge, Ableitungen und Kennzahlen, die die Frage nicht löst.
     pub(crate) fn kennort(
