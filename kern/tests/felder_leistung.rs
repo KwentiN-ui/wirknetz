@@ -106,7 +106,19 @@ fn balken_zeiten() {
         "f",
         20,
     );
+    let vorwaerts = [
+        ("q", 10e3),
+        ("F", 20e3),
+        ("a", 1.2),
+        ("L", 2.0),
+        ("E", 210e9),
+        ("b", 0.05),
+        ("h", 0.1),
+    ];
+    let a = zeit(m, &vorwaerts, &["f"], "a", 20);
+    let l = zeit(m, &vorwaerts, &["f"], "L", 20);
     eprintln!("vorwärts f (kalt, warm): {vor:?}, umgekehrt h: {um:?}");
+    eprintln!("a ziehen: {a:?}, L ziehen: {l:?}");
 }
 
 /// Warm aus der Vorlage einer Nachbarlösung gibt dasselbe wie kalt.
@@ -150,4 +162,53 @@ fn warm_wie_kalt() {
     let (hk, hw) = (kalt.wert(h).unwrap(), warm.wert(h).unwrap());
     assert!((hw / hk - 1.0).abs() < 1e-10, "warm {hw}, kalt {hk}");
     assert!(warm.schritte() < kalt.schritte());
+}
+
+/// Warm auch bei verschobener Bruchstelle (Einzellast bei `a` gezogen): gleiche Zahl und
+/// Ordnung der Bruchstellen, das Netz gilt bezogen je Abschnitt weiter.
+#[test]
+fn warm_bei_verschobener_bruchstelle() {
+    let m = modell(BALKEN);
+    let bekannt = |a: f64| {
+        [
+            ("q", 10e3),
+            ("F", 20e3),
+            ("a", a),
+            ("L", 2.0),
+            ("E", 210e9),
+            ("b", 0.05),
+            ("h", 0.1),
+        ]
+    };
+    let namen: Vec<&str> = bekannt(0.0).iter().map(|(n, _)| *n).collect();
+    let frage = Frage::aus_namen(m, &namen, &["f"]).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
+    let belegung = |a: f64| {
+        let mut b = Belegung::neu();
+        for (name, w) in bekannt(a) {
+            b.setze(m.groesse_id(name).unwrap(), w);
+        }
+        b
+    };
+    let f = m.groesse_id("f").unwrap();
+    let vorlage = Ort::neu(gf, &belegung(1.2))
+        .unwrap()
+        .loese()
+        .unwrap()
+        .vorlage();
+    let kalt = Ort::neu(gf, &belegung(1.25)).unwrap().loese().unwrap();
+    let warm = Ort::neu(gf, &belegung(1.25))
+        .unwrap()
+        .mit_vorlage(&vorlage)
+        .loese()
+        .unwrap();
+    let (fk, fw) = (kalt.wert(f).unwrap(), warm.wert(f).unwrap());
+    assert!((fw / fk - 1.0).abs() < 1e-10, "warm {fw}, kalt {fk}");
+    assert!(
+        warm.schritte() < kalt.schritte(),
+        "warm {}, kalt {}",
+        warm.schritte(),
+        kalt.schritte()
+    );
 }

@@ -242,6 +242,17 @@ impl<E: Ebene> Pruefer<'_, E> {
         }
     }
 
+    /// Dimension eines Ausdrucks; `None`, wenn sie frei ist (die Zahl `0`).
+    ///
+    /// # Errors
+    /// [`Unstimmigkeit`] mit dem ersten Teil, der nicht passt.
+    pub(crate) fn dimension(&self, a: &Ausdruck<E>) -> Result<Option<Dimension>, Unstimmigkeit> {
+        Ok(match self.dim(a)? {
+            Dim::Fest(d) => Some(d),
+            Dim::Frei => None,
+        })
+    }
+
     fn dim(&self, ausdruck: &Ausdruck<E>) -> Result<Dim, Unstimmigkeit> {
         let eins = Dim::Fest(Dimension::EINS);
         Ok(match ausdruck {
