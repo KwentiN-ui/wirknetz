@@ -15,6 +15,8 @@ quantity I       [m^4]                    "Flächenmoment"
 quantity W       [m^3]                    "Widerstandsmoment"
 quantity f       [m]                      "größte Durchbiegung"
 quantity sig_zul [Pa]                     "zulässige Spannung"
+quantity rho     [kg/m^3]                 "Dichte"
+quantity m       [kg]                     "Masse"
 
 quantity w(x)    [m]     "Durchbiegung"
 quantity phi(x)  [1]     "Neigung"
@@ -23,6 +25,7 @@ quantity V(x)    [N]     "Querkraft"
 
 block Flächenmoment:      I = b*h^3/12
 block Widerstandsmoment:  W = b*h^2/6
+block Masse:              m = rho*b*h*L
 block Biegelinie:         der(w) = phi
 block Krümmung:           der(phi) = M/(E*I)
 block Momentenverlauf:    der(M) = V
@@ -47,4 +50,19 @@ end
 question Hoehe "Welche Höhe hält L/500?"
     known q = 10[kN/m], F = 0[N], a = 1[m], L = 2[m], E = 210[GPa], b = 50[mm], f = 4[mm]
     find  h
+end
+
+question Leichtester "Leichtester Balken, der hält und höchstens L/300 durchbiegt"
+    known    q = 10[kN/m], F = 0[N], a = 1[m], L = 2[m], E = 210[GPa], rho = 7850[kg/m^3], sig_zul = 160[MPa], b = 50[mm], h = 100[mm]
+    find     m, f
+    checks   Nachweis Durchbiegung, Nachweis Spannung
+    goal     m min
+    optimize b 10..200[mm], h 10..300[mm]
+end
+
+question Baureihe "Hält die Baureihe über alle Längen und Lasten?"
+    known  F = 0[N], a = 1[m], E = 210[GPa], b = 50[mm], h = 100[mm], sig_zul = 160[MPa]
+    find   f
+    checks Nachweis Durchbiegung, Nachweis Spannung
+    range  q = 5..15[kN/m], L = 1.5..2.5[m]
 end

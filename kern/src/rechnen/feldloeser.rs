@@ -4433,6 +4433,38 @@ impl Feldrechnung {
         })
     }
 
+    /// Ein gelöster Verlauf an Anteilen `s` seines Bereichs (`x = Anfang + s·Spanne`), in
+    /// den Einheiten von Laufgröße und Verlauf: Stellen und Werte. An einer Bruchstelle der
+    /// Wert rechts davon. `None`, wenn `feld` kein gelöster Verlauf der Frage ist.
+    pub(crate) fn an_anteilen(
+        &self,
+        frage: &GepruefteFrage<'_>,
+        fest: &HashMap<LaufId, Gitterloesung>,
+        feld: GroesseId,
+        anteile: &[f64],
+    ) -> Option<(Vec<f64>, Vec<f64>)> {
+        let modell = frage.modell();
+        let Some(Feldrolle::Feld(l)) = modell.feldrolle(feld) else {
+            return None;
+        };
+        let plan = self.plaene.iter().find(|p| p.lauf == l)?;
+        let loesung = fest.get(&l)?;
+        let o = plan.platz(feld, 0, "").ok()?;
+        let (fx, vx) = eigene(modell.groesse(plan.x));
+        let (fw, vw) = eigene(modell.groesse(feld));
+        let geo = &loesung.geometrie;
+        let (anfang, ende) = (*geo.p.first()?, *geo.p.last()?);
+        let mut x = Vec::with_capacity(anteile.len());
+        let mut werte = Vec::with_capacity(anteile.len());
+        for &s in anteile {
+            let (i, t) = Laufplan::suche(geo, anfang + s * (ende - anfang))?;
+            let punkt = plan.punkt(geo, &loesung.werte, i, t)?;
+            x.push((punkt.werte.first()? - vx) / fx);
+            werte.push((punkt.werte.get(o)? - vw) / fw);
+        }
+        Some((x, werte))
+    }
+
     /// Genaue Stelle und Wert einer Kennzahl über den gelösten Verläufen. `None` für
     /// Integrale, Sprünge, Ableitungen und Kennzahlen, die die Frage nicht löst.
     pub(crate) fn kennort(

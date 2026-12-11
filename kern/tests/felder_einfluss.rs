@@ -390,3 +390,162 @@ fn ableitung_des_verlaufs_mit_wandernden_stellen() {
         assert!((dw - soll).abs() < 1e-7, "k: dw {dw}, soll {soll} bei {x}");
     }
 }
+
+/// Teil 3: Das leichteste Rechteck unter Streckenlast. Die Spannung an der Einspannung
+/// (`M = qL²/8`) bindet, die Breite liegt am unteren Rand: `h = sqrt(6 M / (b σ))`.
+#[test]
+fn leichtester_balken() {
+    let m = modell(BALKEN);
+    let stellung = m.frage("Leichtester").unwrap().stellung().unwrap();
+    let struktur = Struktur::neu(m);
+    let geprueft = struktur.pruefe(stellung.frage()).unwrap();
+    let ergebnis = wirknetz_kern::Mehrstart::neu(&stellung.bestes(&geprueft).unwrap().unwrap())
+        .unwrap()
+        .loese()
+        .unwrap();
+    let wirknetz_kern::Bestes::Gefunden(g) = &ergebnis.bestes else {
+        panic!("{:?}", ergebnis.bestes);
+    };
+    let werte: std::collections::HashMap<&str, f64> = g
+        .ort
+        .frei()
+        .iter()
+        .map(|(id, w)| (m.groesse(*id).unwrap().name(), *w))
+        .collect();
+    let (b, h) = (werte["b"], werte["h"]);
+    let moment: f64 = 10e3 * 2.0 * 2.0 / 8.0;
+    let soll = (6.0 * moment / (0.01 * 160e6)).sqrt();
+    eprintln!("b {b}, h {h}, soll h {soll}");
+    assert!((b - 0.01).abs() < 1e-9 && (h / soll - 1.0).abs() < 1e-6);
+}
+
+/// Teil 3: Frage über einen Bereich mit Verläufen. `f ∝ q L^4`, Spannung `∝ q L^2`: Beide
+/// am schweren, langen Balken; die Durchbiegung `L/300` am schweren, kurzen nicht.
+#[test]
+fn baureihe_ueber_einen_bereich() {
+    let m = modell(BALKEN);
+    let stellung = m.frage("Baureihe").unwrap().stellung().unwrap();
+    let struktur = Struktur::neu(m);
+    let frage = struktur.pruefe(stellung.frage()).unwrap();
+    let antwort =
+        wirknetz_kern::bereichsantwort(&frage, stellung.belegung(), stellung.bereiche()).unwrap();
+    let ergebnis = antwort.ergebnis();
+    assert!(!ergebnis.abgebrochen() && ergebnis.nicht_rechenbar().is_none());
+    let (q, l) = (m.groesse_id("q").unwrap(), m.groesse_id("L").unwrap());
+    let f = antwort.gesucht(m.groesse_id("f").unwrap()).unwrap();
+    let band = f.band().unwrap();
+    let gross = band.groesster();
+    assert_eq!(gross.stelle().wert(q), Some(15e3));
+    assert_eq!(gross.stelle().wert(l), Some(2.5));
+    let f0 = loese(
+        m,
+        &[
+            ("q", 10e3),
+            ("F", 0.0),
+            ("a", 1.0),
+            ("L", 2.0),
+            ("E", 210e9),
+            ("b", 0.05),
+            ("h", 0.1),
+        ],
+        &["f"],
+    )
+    .wert(m.groesse_id("f").unwrap())
+    .unwrap();
+    let soll = f0 * 1.5 * 1.25_f64.powi(4);
+    assert!(
+        (gross.wert() / soll - 1.0).abs() < 1e-9,
+        "{} {soll}",
+        gross.wert()
+    );
+    // Der Nachweis über alle Stellen zählt mit: `M = qL²/8` an der Einspannung.
+    let spannung = antwort
+        .nachweis(m.block_id("Nachweis Spannung").unwrap())
+        .unwrap();
+    let soll = 15e3 * 2.5 * 2.5 / 8.0 / (0.05 * 0.1 * 0.1 / 6.0) / 160e6;
+    assert!((spannung.schlechteste.wert() / soll - 1.0).abs() < 1e-9);
+    assert_eq!(spannung.schlechteste.stelle().wert(l), Some(2.5));
+    assert_eq!(antwort.nachweise().len(), 2);
+}
+
+/// Teil 3: Unschärfe über Verläufe. `f ∝ q/E`, Spannung hängt nicht von `E` ab.
+#[test]
+fn unschaerfe_mit_verlaeufen() {
+    let text = BALKEN
+        .replace(
+            "quantity E       [Pa]                     \"Elastizitätsmodul\"",
+            "quantity E       [Pa]    uncertain 200e9..215e9 \"Elastizitätsmodul\"",
+        )
+        .replace(
+            "quantity q       [N/m]   demand 0..1e6    \"Streckenlast\"",
+            "quantity q       [N/m]   uncertain 9e3..11e3 \"Streckenlast\"",
+        );
+    let m = modell(&text);
+    let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h", "sig_zul"], &["f"])
+        .unwrap()
+        .mit_nachweisen_aus_namen(m, &["Nachweis Durchbiegung", "Nachweis Spannung"])
+        .unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let frage = s.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    for (n, w) in STRECKENLAST.iter().chain(&[("sig_zul", 160e6)]) {
+        b.setze(m.groesse_id(n).unwrap(), *w);
+    }
+    let u = wirknetz_kern::unschaerfe(&frage, &b).unwrap();
+    let f = m.groesse_id("f").unwrap();
+    let band = u.band(f).unwrap();
+    let f0 = band.am_wert().unwrap();
+    let b = band.band().unwrap();
+    let (klein, gross) = (b.kleinster().wert(), b.groesster().wert());
+    assert!(
+        (klein / (f0 * 0.9 * 210.0 / 215.0) - 1.0).abs() < 1e-9,
+        "{klein}"
+    );
+    assert!(
+        (gross / (f0 * 1.1 * 210.0 / 200.0) - 1.0).abs() < 1e-9,
+        "{gross}"
+    );
+    let spannung =
+        wirknetz_kern::Kastenziel::Nachweis(m.block_id("Nachweis Spannung").unwrap().into());
+    let nur_e = u.anteil(spannung, m.groesse_id("E").unwrap()).unwrap();
+    assert!(nur_e.breite() < 1e-9, "{nur_e:?}");
+}
+
+/// Teil 3: Band des ganzen Verlaufs. Nur Streckenlast: `w(s·L) ∝ q L^4 / E` an jedem
+/// Anteil `s`. `a` verschiebt nur die Stützstellen (ohne Einzellast) und ändert das Band nicht.
+#[test]
+fn band_des_verlaufs() {
+    let m = modell(BALKEN);
+    let frage = Frage::aus_namen(m, &["q", "F", "a", "L", "E", "b", "h"], &["f", "w"]).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let frage = s.pruefe(&frage).unwrap();
+    let mut b = Belegung::neu();
+    for (n, w) in STRECKENLAST {
+        b.setze(m.groesse_id(n).unwrap(), w);
+    }
+    let id = |n: &str| m.groesse_id(n).unwrap();
+    let kasten = [
+        wirknetz_kern::Kastengroesse::neu(id("q"), 9e3, 11e3).unwrap(),
+        wirknetz_kern::Kastengroesse::neu(id("L"), 1.8, 2.2).unwrap(),
+        wirknetz_kern::Kastengroesse::neu(id("E"), 200e9, 215e9).unwrap(),
+        wirknetz_kern::Kastengroesse::neu(id("a"), 0.5, 1.5).unwrap(),
+    ];
+    let band = wirknetz_kern::verlaufsband(&frage, &b, &kasten, id("w"), 21).unwrap();
+    assert_eq!(band.wirkende(), [id("q"), id("L"), id("E"), id("a")]);
+    assert_eq!(band.ecken(), 16);
+    assert!((band.x()[20] - 2.0).abs() < 1e-12 && (band.x()[10] - 1.0).abs() < 1e-12);
+    let faktoren = [
+        0.9 * 0.9_f64.powi(4) * 210.0 / 215.0,
+        1.1 * 1.1_f64.powi(4) * 210.0 / 200.0,
+    ];
+    let skala = band.am_wert().iter().fold(0.0_f64, |a, w| a.max(w.abs()));
+    for ((w, u), o) in band.am_wert().iter().zip(band.unten()).zip(band.oben()) {
+        let (k, g) = (w * faktoren[0], w * faktoren[1]);
+        let (soll_u, soll_o) = (k.min(g).min(*w), k.max(g).max(*w));
+        assert!((u - soll_u).abs() < 1e-8 * skala, "{u} {soll_u}");
+        assert!((o - soll_o).abs() < 1e-8 * skala, "{o} {soll_o}");
+    }
+    // Kein Verlauf: Fehler statt eines Bands.
+    let fehler = wirknetz_kern::verlaufsband(&frage, &b, &kasten, id("f"), 21).unwrap_err();
+    assert_eq!(fehler, wirknetz_kern::Verlaufsbandfehler::KeinVerlauf);
+}
