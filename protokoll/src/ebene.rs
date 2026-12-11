@@ -975,6 +975,7 @@ mod tests {
                 herkunft: Herkunft::direkt("Q"),
                 menge: crate::Wertemenge::Stetig,
                 anschluss: false,
+                lauf: crate::Laufrolle::Verlauf { lauf: "t".into() },
             }),
             Ebenenelement::Block(BlockInfo {
                 name: Blockkennung::Modell(BlockName::neu("B")),
@@ -1198,6 +1199,7 @@ mod tests {
                 herkunft: Herkunft::direkt("Q"),
                 menge: crate::Wertemenge::Stetig,
                 anschluss: false,
+                lauf: crate::Laufrolle::Keine,
             }],
         });
     }

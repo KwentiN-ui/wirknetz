@@ -39,11 +39,31 @@ pub struct Lauf<E: Ebene = Modellebene> {
     groesse: GroesseId<E>,
     von: Ausdruck<E>,
     bis: Ausdruck<E>,
+    /// Die Grenzen als Text in der Einheit der Laufgröße, so wie der Nutzer sie schreibt
+    /// (`0`, `L`, `2[m]`): für die Oberfläche, die sie zum Bearbeiten zeigt.
+    texte: [String; 2],
 }
 
 impl<E: Ebene> Lauf<E> {
-    pub(crate) fn neu(groesse: GroesseId<E>, von: Ausdruck<E>, bis: Ausdruck<E>) -> Self {
-        Self { groesse, von, bis }
+    pub(crate) fn neu(
+        groesse: GroesseId<E>,
+        von: Ausdruck<E>,
+        bis: Ausdruck<E>,
+        texte: [String; 2],
+    ) -> Self {
+        Self {
+            groesse,
+            von,
+            bis,
+            texte,
+        }
+    }
+
+    /// Die Grenzen `von` und `bis` als Text, wie sie in der Zeile `domain` stehen
+    /// (kanonisch geschrieben, nicht in SI).
+    #[must_use]
+    pub fn grenztexte(&self) -> [&str; 2] {
+        [&self.texte[0], &self.texte[1]]
     }
 
     /// Die Größe der Laufgröße (`x`).
@@ -76,6 +96,7 @@ impl<E: Ebene> Lauf<E> {
             groesse: neu(self.groesse)?,
             von: self.von.umbenannt(neu)?,
             bis: self.bis.umbenannt(neu)?,
+            texte: self.texte.clone(),
         })
     }
 }
@@ -323,6 +344,15 @@ pub enum FeldFehler {
         /// Der Name in der Klammer.
         name: String,
     },
+    /// `point P: w = 1`: Ein Punkt gibt Zahlen; ein Verlauf oder eine Laufgröße hat dort
+    /// keinen Wert (bekannt ist etwa der Startwert über eine eigene Größe `w0` und den
+    /// Block `w(0) = w0`).
+    Punktwert {
+        /// Der Punkt.
+        punkt: String,
+        /// Der Verlauf oder die Laufgröße.
+        groesse: String,
+    },
     /// `port w(x)`: Verläufe als Anschluss kommen später.
     FeldAlsAnschluss {
         /// Der Verlauf.
@@ -361,6 +391,11 @@ impl fmt::Display for FeldFehler {
                 f,
                 "\"{feld}\": Verläufe als Anschluss (port) kommen später; nimm quantity",
                 "\"{feld}\": fields as ports come later; use quantity"
+            ),
+            Self::Punktwert { punkt, groesse } => schreibe!(
+                f,
+                "Punkt \"{punkt}\": \"{groesse}\" ist ein Verlauf oder eine Laufgröße und hat keinen einzelnen Wert. Bekannt sind Zahlen: für einen Verlauf etwa ein Startwert {groesse}0 mit dem Block {groesse}(0) = {groesse}0, für eine Laufgröße ihre Grenzen",
+                "point \"{punkt}\": \"{groesse}\" is a field or domain and has no single value. Known are numbers: for a field e.g. an initial value {groesse}0 with the block {groesse}(0) = {groesse}0, for a domain its bounds"
             ),
             Self::GrenzeLaeuft { lauf } => schreibe!(
                 f,
@@ -925,8 +960,11 @@ pub enum Systemfehler {
     /// Verläufe ohne eigene Gleichung: weniger Feldblöcke als Verläufe, oder Verläufe,
     /// die keine Gleichung bestimmen kann.
     FelderOhneGleichung {
-        /// Die Verläufe ohne Gleichung.
+        /// Die Verläufe, von denen `fehlen` ohne Gleichung bleiben: alle, die eine andere
+        /// Zuordnung freilassen könnte (welcher frei bleibt, sagt das Modell nicht).
         felder: Vec<GroesseId>,
+        /// Wie viele Gleichungen fehlen.
+        fehlen: usize,
     },
     /// Mehr Feldblöcke als Verläufe.
     ZuVieleGleichungen {
@@ -1257,7 +1295,41 @@ fn pruefe_index(
         .map(|(_, g)| *g)
         .collect();
     if !ohne_block.is_empty() {
-        return Some(Systemfehler::FelderOhneGleichung { felder: ohne_block });
+        // Jeder Verlauf, den ein Tausch entlang der Zuordnung freimachen kann, kommt in
+        // Frage: von einem freien Verlauf über einen Block, der ihn nennt, zu dem Verlauf,
+        // dem dieser Block zugeordnet ist.
+        let kanten = kanten(false);
+        let mut kandidat = vec![false; felder.len()];
+        let mut offen: Vec<usize> = felder
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !alle.contains(&Some(*i)))
+            .map(|(i, _)| i)
+            .collect();
+        while let Some(f) = offen.pop() {
+            if kandidat.get(f).copied().unwrap_or(true) {
+                continue;
+            }
+            if let Some(k) = kandidat.get_mut(f) {
+                *k = true;
+            }
+            for (b, nennt) in kanten.iter().enumerate() {
+                if nennt.contains(&f)
+                    && let Some(Some(g)) = alle.get(b)
+                {
+                    offen.push(*g);
+                }
+            }
+        }
+        return Some(Systemfehler::FelderOhneGleichung {
+            felder: felder
+                .iter()
+                .zip(&kandidat)
+                .filter(|(_, k)| **k)
+                .map(|(g, _)| *g)
+                .collect(),
+            fehlen: ohne_block.len(),
+        });
     }
     let ohne_feld: Vec<BlockId> = system
         .feldbloecke

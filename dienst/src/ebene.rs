@@ -60,8 +60,14 @@ fn nach_text(grund: (f64, f64), zeichen: usize, einzug: f64) -> (f64, f64) {
 
 /// Kasten einer Größe: Die Beschreibung steht darin über dem Zeichen; sehr lange kürzt der
 /// Browser (die ganze steht im Kärtchen).
-fn groesse_masse(g: &wirknetz_kern::Groesse) -> (f64, f64) {
-    let zeichen = g.name().chars().count().max(
+fn groesse_masse(g: &wirknetz_kern::Groesse, rolle: &protokoll::Laufrolle) -> (f64, f64) {
+    // Ein Verlauf und eine Laufgröße tragen vor dem Zeichen ein kleines Bild (zwei Zeichen).
+    let bild = if *rolle == protokoll::Laufrolle::Keine {
+        0
+    } else {
+        2
+    };
+    let zeichen = (rolle.zeichen(g.name()).chars().count() + bild).max(
         g.beschreibung()
             .map_or(0, |b| b.chars().count().min(BESCHREIBUNG_ZEICHEN)),
     );
@@ -399,17 +405,19 @@ fn zeichne<E: Ebene>(
             continue;
         };
         let z = stelle(Element::Groesse(g));
+        let lauf = crate::text::laufrolle(netz, g);
+        let masse = groesse_masse(groesse, &lauf);
         roh.push((
             z.erste,
             0,
             Roh {
-                element: Ebenenelement::Groesse(groesse_angaben(
-                    groesse,
-                    Herkunft::direkt(groesse.name()),
-                )),
+                element: Ebenenelement::Groesse(protokoll::GroesseInfo {
+                    lauf,
+                    ..groesse_angaben(groesse, Herkunft::direkt(groesse.name()))
+                }),
                 zeilen: z,
                 bezug: Bezug::Groesse(g),
-                groesse: groesse_masse(groesse),
+                groesse: masse,
                 ort: netz.lage().ort(Bildelement::Groesse(g)),
             },
         ));

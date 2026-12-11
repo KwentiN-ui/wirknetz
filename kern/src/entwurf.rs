@@ -18,7 +18,7 @@
 use crate::bild::Bildart;
 use std::borrow::Cow;
 
-use crate::modell::{Groesse, Wissensform, groesse_text};
+use crate::modell::{Groesse, Wissensform, groesse_text, lauf_text};
 use crate::quelltext::Elementart;
 #[cfg(doc)]
 use crate::quelltext::Quelltext;
@@ -31,6 +31,14 @@ pub enum Entwurf {
     /// Eine Größe mit Name, Einheit, Art, Bereich, Wertemenge und Beschreibung, in einem
     /// Baustein auch als Anschluss ([`Groesse::mit_anschluss`]).
     Groesse(Groesse),
+    /// Eine Laufgröße (`domain t [s] 0..T`) oder ein Verlauf über einer
+    /// (`quantity x(t) [m]`): die Größe mit ihrer Rolle.
+    Lauf {
+        /// Name, Einheit und Beschreibung (beim Verlauf auch Art und Bereich).
+        groesse: Groesse,
+        /// Laufgröße mit Grenzen oder Verlauf über einer Laufgröße.
+        angabe: Laufangabe,
+    },
     /// Ein Block als Abhängigkeit zwischen Größen (`depends a, b`): Ein im Bild
     /// gezogener Block ist eine Abhängigkeit.
     Abhaengigkeit {
@@ -47,6 +55,13 @@ pub enum Entwurf {
         links: String,
         /// Die rechte Seite.
         rechts: String,
+    },
+    /// Ein Block mit einer Formel, wie der Nutzer sie schreibt (`v(0) = v0`).
+    Formel {
+        /// Name des Blocks.
+        name: String,
+        /// Die Formel.
+        formel: String,
     },
     /// Ein Teil eines Bausteins.
     Teil {
@@ -93,13 +108,34 @@ pub enum Entwurf {
     },
 }
 
+/// Die Rolle einer Größe für Verläufe, in Namen und Texten: was die Zeile einer Größe
+/// über `quantity name [einheit]` hinaus sagt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Laufangabe {
+    /// Die Größe ist eine Laufgröße mit den Grenzen `von..bis` (Formeln in ihrer Einheit,
+    /// etwa `0` und `T`).
+    Laufgroesse {
+        /// Untere Grenze als Text.
+        von: String,
+        /// Obere Grenze als Text.
+        bis: String,
+    },
+    /// Die Größe verläuft über der Laufgröße dieses Namens (`x(t)`).
+    Feld {
+        /// Name der Laufgröße.
+        lauf: String,
+    },
+}
+
 impl Entwurf {
     /// Die Art des Elements im Bild; `None` für einen Punkt, der nicht im Bild liegt.
     #[must_use]
     pub fn art(&self) -> Option<Bildart> {
         match self {
-            Self::Groesse(_) => Some(Bildart::Groesse),
-            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Some(Bildart::Block),
+            Self::Groesse(_) | Self::Lauf { .. } => Some(Bildart::Groesse),
+            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } | Self::Formel { .. } => {
+                Some(Bildart::Block)
+            }
             Self::Teil { .. } => Some(Bildart::Teil),
             Self::Katalog { .. } => Some(Bildart::Katalog),
             Self::Auswahl { .. } => Some(Bildart::Auswahl),
@@ -111,8 +147,10 @@ impl Entwurf {
     #[must_use]
     pub fn elementart(&self) -> Elementart {
         match self {
-            Self::Groesse(_) => Elementart::Groesse,
-            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } => Elementart::Block,
+            Self::Groesse(_) | Self::Lauf { .. } => Elementart::Groesse,
+            Self::Abhaengigkeit { .. } | Self::Nachweis { .. } | Self::Formel { .. } => {
+                Elementart::Block
+            }
             Self::Teil { .. } => Elementart::Teil,
             Self::Punkt { .. } => Elementart::Punkt,
             Self::Katalog { .. } => Elementart::Katalog,
@@ -124,9 +162,10 @@ impl Entwurf {
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
-            Self::Groesse(groesse) => groesse.name(),
+            Self::Groesse(groesse) | Self::Lauf { groesse, .. } => groesse.name(),
             Self::Abhaengigkeit { name, .. }
             | Self::Nachweis { name, .. }
+            | Self::Formel { name, .. }
             | Self::Teil { name, .. }
             | Self::Punkt { name, .. }
             | Self::Katalog { name, .. }
@@ -141,6 +180,7 @@ impl Entwurf {
     pub fn text(&self) -> String {
         match self {
             Self::Groesse(groesse) => groesse_text(groesse),
+            Self::Lauf { groesse, angabe } => lauf_text(groesse, angabe),
             Self::Abhaengigkeit { name, groessen } => {
                 let liste: Vec<&str> = groessen.iter().map(|g| g.trim()).collect();
                 format!("block {}: depends {}", name.trim(), liste.join(", "))
@@ -155,6 +195,7 @@ impl Entwurf {
                 links.trim(),
                 rechts.trim()
             ),
+            Self::Formel { name, formel } => format!("block {}: {}", name.trim(), formel.trim()),
             Self::Teil {
                 name,
                 baustein,

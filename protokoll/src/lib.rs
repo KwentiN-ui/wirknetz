@@ -57,9 +57,9 @@ pub use abgleich::{
 };
 pub use antwort::{
     Abstand, AbstandErsterOrdnung, Antwort, Art, Ausschnitt, Beitrag, Bereich, Bewertung,
-    BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Liste, ModellEintrag,
-    ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert, Reichweite,
-    Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
+    BlockForm, BlockInfo, Einfluss, Ergebnis, GroesseInfo, LadeFehler, Laufrolle, Liste,
+    ModellEintrag, ModellZustand, Nachweis, NachweisStand, NichtAuswertbar, PunktInfo, PunktWert,
+    Reichweite, Richtung, Spielraum, Startauskunft, Stuetze, Stuetzen, Ueberbestimmt, Ueberzaehlig,
     Verzeichnis, Wertart, Widerspruchsstand, Wirkform, Wirkung, Zustand,
 };
 pub use befehl::{

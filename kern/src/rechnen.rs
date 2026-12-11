@@ -511,8 +511,8 @@ impl fmt::Display for RechenFehler {
             ),
             Self::NichtPositiv { name, wert } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" ist nicht positiv; null und negative Werte brauchen einen Bereich mit unterer Grenze von null oder darunter",
-                "value {wert} of \"{name}\" is not positive; zero and negative values need a range with a lower limit of zero or below"
+                "Wert {wert} von \"{name}\" ist nicht positiv. Ohne Bereich nimmt wirknetz nur positive Werte an; für null oder negative Werte einen Bereich mit unterer Grenze 0 oder darunter an die Größe schreiben, etwa: quantity {name} [Einheit] -10..10",
+                "value {wert} of \"{name}\" is not positive. Without a range, wirknetz only takes positive values; for zero or negative values give the quantity a range with a lower limit of 0 or below, e.g.: quantity {name} [unit] -10..10"
             ),
             Self::AusserhalbBereich {
                 name,
