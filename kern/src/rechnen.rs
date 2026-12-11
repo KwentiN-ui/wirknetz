@@ -304,6 +304,8 @@ pub enum RechenFehler {
         /// Name der Auswahl.
         auswahl: String,
     },
+    /// Ein Verlauf über einer Laufgröße lässt sich nicht rechnen.
+    Verlauf(crate::feld::Verlaufsgrund),
     /// Eine innere Annahme ist verletzt (Fehler im Kern, nicht im Modell).
     Intern,
 }
@@ -584,6 +586,7 @@ impl fmt::Display for RechenFehler {
                 "{groesse} = {wert} liegt außerhalb der Kennlinie {block}, die von {von} bis {bis} reicht",
                 "{groesse} = {wert} lies outside the curve {block}, which reaches from {von} to {bis}"
             ),
+            Self::Verlauf(grund) => write!(f, "{grund}"),
             Self::Intern => schreibe!(
                 f,
                 "innerer Fehler beim Rechnen",
@@ -736,6 +739,11 @@ impl Programm {
                 ziel.push(Befehl::Abs);
             }
             Ausdruck::Neg(a) => Self::schreibe_betrag(a, index, ziel)?,
+            Ausdruck::Feld(_) => {
+                return Err(RechenFehler::Verlauf(
+                    crate::feld::Verlaufsgrund::OhneLoeser,
+                ));
+            }
             Ausdruck::Umgerechnet {
                 innen,
                 faktor,
@@ -787,6 +795,11 @@ impl Programm {
             Ausdruck::Pi => ziel.push(Befehl::Zahl(std::f64::consts::PI)),
             Ausdruck::Groesse(g) => {
                 ziel.push(Befehl::Wert(*index.get(g).ok_or(RechenFehler::Intern)?));
+            }
+            Ausdruck::Feld(_) => {
+                return Err(RechenFehler::Verlauf(
+                    crate::feld::Verlaufsgrund::OhneLoeser,
+                ));
             }
             Ausdruck::Neg(a) => {
                 Self::schreibe(a, index, ziel)?;
@@ -2780,6 +2793,7 @@ fn wiederholbar(fehler: &RechenFehler) -> bool {
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }
+        | RechenFehler::Verlauf(_)
         | RechenFehler::Intern => false,
     }
 }

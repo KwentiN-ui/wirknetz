@@ -310,6 +310,7 @@ fn grund(g: wirknetz_kern::Grund) -> Grund {
         wirknetz_kern::Grund::ProbeGescheitert => Grund::ProbeGescheitert,
         wirknetz_kern::Grund::Knick => Grund::Knick,
         wirknetz_kern::Grund::KeineGleichung => Grund::KeineGleichung,
-        wirknetz_kern::Grund::Intern => Grund::Intern,
+        // Verläufe zeigt der Rechengang noch nicht; der Kern rechnet sie in einem eigenen Teil.
+        wirknetz_kern::Grund::Intern | wirknetz_kern::Grund::Verlauf => Grund::Intern,
     }
 }

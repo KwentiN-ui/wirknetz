@@ -1,0 +1,50 @@
+# Balken, links eingespannt, rechts gelenkig gelagert, mit Streckenlast q und Einzellast F
+# bei a. Statisch unbestimmt: Die Lagerkraft rechts folgt erst aus der Verformung.
+# Der Verlauf über x wird im Kern per Kollokation gelöst (Konzept konzept_dgl.md, 2.3).
+
+domain x [m] 0..L "Ort entlang des Balkens"
+
+quantity L       [m]     demand           "Länge"
+quantity q       [N/m]   demand           "Streckenlast"
+quantity F       [N]     demand           "Einzellast"
+quantity a       [m]     demand           "Ort der Einzellast"
+quantity E       [Pa]                     "Elastizitätsmodul"
+quantity b       [m]     design 0.01..0.2 "Breite"
+quantity h       [m]     design 0.01..0.3 "Höhe"
+quantity I       [m^4]                    "Flächenmoment"
+quantity W       [m^3]                    "Widerstandsmoment"
+quantity f       [m]                      "größte Durchbiegung"
+quantity sig_zul [Pa]                     "zulässige Spannung"
+
+quantity w(x)    [m]     "Durchbiegung"
+quantity phi(x)  [1]     "Neigung"
+quantity M(x)    [N*m]   "Biegemoment"
+quantity V(x)    [N]     "Querkraft"
+
+block Flächenmoment:      I = b*h^3/12
+block Widerstandsmoment:  W = b*h^2/6
+block Biegelinie:         der(w) = phi
+block Krümmung:           der(phi) = M/(E*I)
+block Momentenverlauf:    der(M) = V
+block Gleichgewicht:      der(V) = -q
+block Einzellast:         jump(V, a) = -F
+
+block Einspannung Lage:   w(0) = 0
+block Einspannung Winkel: phi(0) = 0
+block Lager rechts:       w(L) = 0
+block Gelenk rechts:      M(L) = 0
+
+block Größte Durchbiegung:   f = max(abs(w))
+block Nachweis Durchbiegung: f <= L/300
+block Nachweis Spannung:     abs(M)/W <= sig_zul
+
+question Durchbiegung "Wie weit biegt sich der Balken?"
+    known q = 10[kN/m], F = 20[kN], a = 1.2[m], L = 2[m], E = 210[GPa], b = 50[mm], h = 100[mm], sig_zul = 160[MPa]
+    find  f, w, M
+    checks Nachweis Durchbiegung, Nachweis Spannung
+end
+
+question Hoehe "Welche Höhe hält L/500?"
+    known q = 10[kN/m], F = 0[N], a = 1[m], L = 2[m], E = 210[GPa], b = 50[mm], f = 4[mm]
+    find  h
+end

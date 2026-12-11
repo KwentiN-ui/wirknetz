@@ -892,6 +892,7 @@ fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(Gro
         | RechenFehler::OhneBezug { .. }
         | RechenFehler::NichtInMenge { .. }
         | RechenFehler::WahlFehlt { .. }
+        | RechenFehler::Verlauf(_)
         | RechenFehler::Intern => None,
     }
 }

@@ -528,7 +528,10 @@ impl Zusatzgroessen {
     #[must_use]
     pub fn neu(modell: &Modell) -> Self {
         Self {
-            erste: modell.groessen().len(),
+            erste: modell
+                .feldsystem()
+                .naechste_kennung()
+                .max(modell.groessen().len()),
             groessen: Vec::new(),
         }
     }
@@ -594,7 +597,11 @@ impl Zusatzgroessen {
 
     /// `true`, wenn die Kennungen für dieses Modell angelegt sind.
     pub(crate) fn passt_zu(&self, modell: &Modell) -> bool {
-        self.erste == modell.groessen().len()
+        self.erste
+            == modell
+                .feldsystem()
+                .naechste_kennung()
+                .max(modell.groessen().len())
     }
 
     /// Zahl der Zusatzgrößen.

@@ -54,6 +54,9 @@ pub enum Grund {
     Knick,
     /// Der Block ist keine Gleichung. Kommt in einer gelösten Frage nicht vor.
     KeineGleichung,
+    /// Der Weg zur Unbekannten führt durch einen Verlauf (`der(w)`, `w(L)`, `max(w)` …);
+    /// der Rechengang für Verläufe kommt später.
+    Verlauf,
     /// Das Umstellen fand die Unbekannte nicht, obwohl sie einmal vorkommt. Kommt nicht vor.
     Intern,
 }
@@ -87,6 +90,11 @@ impl fmt::Display for Grund {
                 f,
                 "der Block ist keine Gleichung",
                 "the block is not an equation"
+            ),
+            Self::Verlauf => schreibe!(
+                f,
+                "der Weg führt durch einen Verlauf; der Rechengang für Verläufe kommt später",
+                "the way leads through a field; the derivation for fields comes later"
             ),
             Self::Intern => schreibe!(
                 f,
@@ -721,6 +729,10 @@ fn gewichtet(ausdruck: &Ausdruck, je: &impl Fn(GroesseId) -> u64) -> u64 {
         } => [links, rechts, dann, sonst]
             .into_iter()
             .fold(1_u64, |summe, t| summe.saturating_add(gewichtet(t, je))),
+        Ausdruck::Feld(k) => k
+            .teile()
+            .into_iter()
+            .fold(1_u64, |summe, t| summe.saturating_add(gewichtet(t, je))),
     }
 }
 
@@ -758,6 +770,13 @@ fn ersetzt(ausdruck: &Ausdruck, neu: &impl Fn(GroesseId) -> Option<Ausdruck>) ->
             dann: b(dann),
             sonst: b(sonst),
         },
+        Ausdruck::Feld(k) => {
+            let mut neu_k = (**k).clone();
+            for t in neu_k.teile_mut() {
+                *t = ersetzt(t, neu);
+            }
+            Ausdruck::Feld(Box::new(neu_k))
+        }
     }
 }
 
@@ -965,6 +984,7 @@ fn stelle_um(
             | Ausdruck::Groesse(_) => {
                 return Err(Grund::Intern);
             }
+            Ausdruck::Feld(_) => return Err(Grund::Verlauf),
             Ausdruck::Neg(a) => (&**a, Ausdruck::Neg(kiste(andere))),
             // faktor * a + versatz = andere: a = (andere - versatz) / faktor, unsichtbar
             // wie die Umrechnung selbst.

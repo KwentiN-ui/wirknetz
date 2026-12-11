@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use crate::ausdruck::{KONSTANTEN, gefaltet, ist_kombinierend};
+use crate::ausdruck::{KONSTANTEN, gefaltet, ist_funktionsname, ist_kombinierend};
 use crate::bibliothek::{Fehlend, Quelle, lade_in, loese_auf, ordner_von};
 use crate::bild::{BILD, Bildart};
 use crate::frage::{FRAGE, Fragewort, Fragezeile, wahlpaare, zerlege_zeile};
@@ -525,7 +525,8 @@ pub(crate) fn namen_in(text: &str) -> Vec<&str> {
                 let aufruf = text
                     .get(i..)
                     .is_some_and(|danach| danach.trim_start().starts_with('('));
-                if !aufruf && wort.starts_with(char::is_alphabetic) {
+                // `w(L)`: der Wert eines Verlaufs an einer Stelle nennt `w`.
+                if !(aufruf && ist_funktionsname(wort)) && wort.starts_with(char::is_alphabetic) {
                     woerter.push(wort);
                 }
             }
@@ -959,8 +960,8 @@ impl Verzeichnis {
             }
             let Some(bereich) = aktuell else { continue };
             match wort {
-                "quantity" | "port" => {
-                    let name = erstes_wort(z.rest).0;
+                "quantity" | "port" | "domain" => {
+                    let name = kopfname_stueck(Elementart::Groesse, z.rest);
                     self.benenne(bereich, name, z.stelle(datei, name), Info::Groesse);
                 }
                 "choice" | "catalog" => {
@@ -1461,10 +1462,28 @@ impl Verzeichnis {
                     .copied()
             };
             match wort {
-                "quantity" | "port" => {
-                    let name = erstes_wort(z.rest).0;
+                "quantity" | "port" | "domain" => {
+                    let name = kopfname_stueck(Elementart::Groesse, z.rest);
                     let e = name_in(self, name);
                     fest(self, e, name);
+                    // `quantity w(x)` nennt die Laufgröße, `domain x [m] 0..L` die Grenzen.
+                    let kopf = erstes_wort(z.rest).0;
+                    if let Some(lauf) = kopf
+                        .strip_prefix(name)
+                        .and_then(|r| r.strip_prefix('('))
+                        .and_then(|r| r.strip_suffix(')'))
+                    {
+                        self.formel(bereich, &z, lauf);
+                    }
+                    if wort == "domain"
+                        && let Some((_, nach)) = z.rest.split_once(']')
+                    {
+                        // `0..L`: Der Punkt gehört sonst zum Namen (`s1.n`).
+                        let grenzen = nach.split('"').next().unwrap_or_default();
+                        for grenze in grenzen.split("..") {
+                            self.formel(bereich, &z, grenze);
+                        }
+                    }
                 }
                 "choice" => {
                     let Some((name, nach)) = z.benannt() else {

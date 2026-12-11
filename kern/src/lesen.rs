@@ -83,12 +83,15 @@
 use std::error::Error;
 use std::fmt;
 
+mod feld;
+
 /// Die Schlüsselwörter, mit denen eine Zeile beginnen kann, in der Reihenfolge, in der
 /// Meldungen und Vorschläge sie nennen. Die einzige Stelle dieser Liste: Die Meldung
 /// [`LeseUrsache::UnbekannteZeile`] und [`crate::vorschlag`] nehmen sie von hier. Zeilen
 /// unter `cases` und `steps` beginnen dazu mit `if`, `per`, `upto` oder `else`.
-pub const ZEILENANFAENGE: [&str; 19] = [
+pub const ZEILENANFAENGE: [&str; 20] = [
     "quantity",
+    "domain",
     "port",
     "choice",
     "catalog",
@@ -204,6 +207,11 @@ pub enum LeseUrsache {
     },
     /// Nach `quantity` fehlt der Name.
     NameFehlt,
+    /// Eine Laufgröße (`domain`) braucht einen Bereich `von..bis`.
+    LaufOhneBereich {
+        /// Name der Laufgröße.
+        name: String,
+    },
     /// Die Einheit in eckigen Klammern fehlt oder ist nicht geschlossen.
     EinheitFehlt,
     /// Die Einheit ist leer; dimensionslose Größen haben `[1]`.
@@ -469,6 +477,7 @@ impl LeseUrsache {
             | Self::UnbekannteZeile { .. }
             | Self::StuetzpunktOhneKennlinie { .. }
             | Self::NameFehlt
+            | Self::LaufOhneBereich { .. }
             | Self::EinheitFehlt
             | Self::EinheitLeer
             | Self::BereichUnlesbar { .. }
@@ -564,6 +573,11 @@ impl fmt::Display for LeseUrsache {
             Self::NameFehlt => {
                 schreibe!(f, "Name der Größe fehlt", "name of the quantity is missing")
             }
+            Self::LaufOhneBereich { name } => schreibe!(
+                f,
+                "Laufgröße \"{name}\" braucht einen Bereich, etwa domain {name} [m] 0..L",
+                "domain \"{name}\" needs a range, e.g. domain {name} [m] 0..L"
+            ),
             Self::EinheitFehlt => schreibe!(
                 f,
                 "Einheit in eckigen Klammern fehlt, etwa [m] oder [1]",
@@ -775,6 +789,7 @@ impl Error for LeseFehler {
             LeseUrsache::UnbekannteZeile { .. }
             | LeseUrsache::StuetzpunktOhneKennlinie { .. }
             | LeseUrsache::NameFehlt
+            | LeseUrsache::LaufOhneBereich { .. }
             | LeseUrsache::EinheitFehlt
             | LeseUrsache::EinheitLeer
             | LeseUrsache::BereichUnlesbar { .. }
@@ -1013,7 +1028,13 @@ impl<'k, 'a> Sammler<'k, 'a> {
     fn fehlt(&mut self, zeile: &Zeile<'_>) {
         let nach_doppelpunkt = || zeile.rest.split_once(':').map_or("", |(n, _)| n.trim());
         let (art, name) = match zeile.wort {
-            "quantity" | "port" => (Namensart::Groesse, erstes_wort(zeile.rest).0),
+            "quantity" | "port" | "domain" => {
+                let wort = erstes_wort(zeile.rest).0;
+                (
+                    Namensart::Groesse,
+                    feld::name_und_lauf(wort).map_or(wort, |(name, _)| name),
+                )
+            }
             "choice" | "catalog" => (Namensart::Auswahl, nach_doppelpunkt()),
             "data" => (Namensart::Datenreihe, nach_doppelpunkt()),
             "part" => {
@@ -1107,7 +1128,11 @@ fn formel_laenge(fehler: &FormelFehler) -> usize {
         | FormelFehler::ZuTief { .. }
         | FormelFehler::ZusammengesetztesZeichen { .. }
         | FormelFehler::EinheitUnlesbar { .. }
-        | FormelFehler::EinheitImWert { .. } => 1,
+        | FormelFehler::EinheitImWert { .. }
+        | FormelFehler::VerlaufErwartet { .. }
+        | FormelFehler::VergleichFehlt { .. }
+        | FormelFehler::GrenzeFehlt { .. } => 1,
+        FormelFehler::OrdnungUngueltig { text, .. } => text.chars().count().max(1),
     }
 }
 
@@ -1375,6 +1400,7 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
     im_baustein: bool,
     bauer: &mut ModellBauer,
     sammler: &mut Sammler<'_, '_>,
+    offen: &mut Vec<feld::Offen<'a>>,
 ) -> Result<Vec<RohKatalog<'z, 'a>>, Abbruch> {
     let mut kataloge = Vec::new();
     let mut naechste = 0;
@@ -1389,15 +1415,31 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
                     sammler.melde(roh(zeile.wort, BausteinFehler::AnschlussAusserhalb))?;
                 }
                 let ergebnis = lies_groesse_teile(zeile.rest).and_then(|(groesse, teile)| {
+                    if let (Some((_, stueck)), true) = (teile.lauf, anschluss) {
+                        return Err(roh(
+                            stueck,
+                            ModellFehler::Feld(Box::new(
+                                crate::feld::FeldFehler::FeldAlsAnschluss {
+                                    feld: teile.name.to_owned(),
+                                },
+                            )),
+                        ));
+                    }
                     bauer
                         .groesse(groesse.mit_anschluss(anschluss && im_baustein))
                         .map_err(|f| roh(teile.stueck_fuer(&f), f))
-                        .map(|id| (id, teile.name))
+                        .map(|id| (id, teile.name, teile.lauf))
                 });
-                if let Some((id, name)) = sammler.element(zeile, ergebnis)? {
+                if let Some((id, name, lauf)) = sammler.element(zeile, ergebnis)? {
                     let fundort = sammler.fundort(name, zeile.nummer, zeile.nummer);
                     bauer.fundort(Element::Groesse(id), fundort);
+                    if let Some((lauf, stueck)) = lauf {
+                        offen.push(feld::Offen::feld(id, lauf, stueck, *zeile));
+                    }
                 }
+            }
+            "domain" => {
+                feld::lies_lauf(zeile, bauer, sammler, offen)?;
             }
             "choice" => {
                 let ergebnis = lies_auswahl(zeile.rest, bauer);
@@ -1440,7 +1482,10 @@ fn lies_bereich(
     vorlagen: &Vorlagen,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
-    let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler)?;
+    let mut offen = Vec::new();
+    let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler, &mut offen)?;
+    // Laufgrößen und Verläufe: ihre Rollen vor den Blöcken.
+    feld::setze_offene(offen, bauer, sammler)?;
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     for (kopf, reihen) in kataloge {
         let mut zeilenfehler = Vec::new();
@@ -1635,6 +1680,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
         wort,
         "quantity"
             | "port"
+            | "domain"
             | "choice"
             | "catalog"
             | "block"
@@ -2527,6 +2573,8 @@ fn nach_schluesselwort<'a>(text: &'a str, wort: &str) -> Option<&'a str> {
 pub(crate) struct Groessenteile<'a> {
     /// Der Name.
     pub(crate) name: &'a str,
+    /// Bei einem Verlauf `w(x)`: der Name der Laufgröße und das ganze Stück `w(x)`.
+    pub(crate) lauf: Option<(&'a str, &'a str)>,
     /// Der Bereich `von..bis`.
     bereich: Option<&'a str>,
     /// `integer` oder `from` mit der Liste.
@@ -2601,12 +2649,17 @@ fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a st
 /// Liest den Rest einer `quantity`-Zeile; gibt dazu ihre Stücke.
 pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'_>), Roh<'_>> {
     let ganz = rest;
-    let (name, rest) = erstes_wort(rest);
+    let (wort, rest) = erstes_wort(rest);
+    let (name, lauf) = match feld::name_und_lauf(wort) {
+        Some((name, lauf)) => (name, Some((lauf, wort))),
+        None => (wort, None),
+    };
     if name.is_empty() {
         return Err(roh(ganz, LeseUrsache::NameFehlt));
     }
     let mut teile = Groessenteile {
         name,
+        lauf,
         bereich: None,
         menge: None,
     };

@@ -929,7 +929,7 @@ fn forme(text: &str) -> Form {
         }
     };
     match art {
-        "quantity" | "port" => {
+        "quantity" | "port" | "domain" => {
             groesse(wort, rest).map_or(Form::Wie, |s| Form::Groesse(s, kommentar.into()))
         }
         "block" => benannt().map_or(Form::Wie, |(kopf, nach)| {

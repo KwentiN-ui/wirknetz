@@ -11,6 +11,7 @@
 //! potenz    = atom ("^" vorzeichen)?          rechtsassoziativ, bindet stärker als "-"
 //! atom      = zahl | konstante | name | funktion "(" summe ")" | "(" summe ")"
 //!           | ("min" | "max") "(" summe "," summe ")"
+//!           | feldteil                       siehe [`Feldknoten`]
 //! name      = buchstabe (buchstabe | ziffer | "_")*
 //! ```
 //! Buchstaben und Ziffern sind die von Unicode ([`char::is_alphabetic`],
@@ -29,8 +30,21 @@ use std::sync::Arc;
 
 use crate::id::{Ebene, GroesseId, Modellebene};
 
+mod feld;
+
+pub use feld::{FELDFUNKTIONEN, Feldknoten, HOECHSTE_ORDNUNG, Kennart, Ordnung, Schwelle};
+
 /// Namen, die in Formeln die Konstante π sind und daher keine Größe benennen können.
 pub const KONSTANTEN: [&str; 2] = ["pi", "π"];
+
+/// Ob ein Name vor `(` eine Funktion ist; sonst ist `w(L)` der Wert eines Verlaufs an einer
+/// Stelle.
+#[must_use]
+pub fn ist_funktionsname(name: &str) -> bool {
+    Funktion::aus_name(name).is_some()
+        || Extrem::aus_name(name).is_some()
+        || FELDFUNKTIONEN.contains(&name)
+}
 
 /// `true` für ein kombinierendes Zeichen (U+0300 bis U+036F), das in Namen verboten ist.
 #[must_use]
@@ -290,10 +304,13 @@ pub enum Ausdruck<E: Ebene = Modellebene> {
         /// Versatz (nur bei `°C` nicht null).
         versatz: f64,
     },
+    /// Ein Teil über Verläufe: Ableitung, Wert an einer Stelle, Kennwert, Integral,
+    /// erste Stelle, Sprung (siehe [`Feldknoten`]).
+    Feld(Box<Feldknoten<E>>),
 }
 
 use Ausdruck::{
-    Add, Div, Extrem as Ext, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Umgerechnet, Zahl,
+    Add, Div, Extrem as Ext, Feld, Fkt, Groesse, Mul, Neg, Pi, Pot, Sub, Umgerechnet, Zahl,
     ZahlMitEinheit, Zweig,
 };
 
@@ -469,6 +486,8 @@ impl<E: Ebene> Ausdruck<E> {
                 faktor,
                 versatz,
             } => faktor * innen.wert(belegung)? + versatz,
+            // Ein Teil über Verläufe hat ohne gelösten Verlauf keinen Wert.
+            Feld(_) => return None,
         })
     }
 }
@@ -547,6 +566,9 @@ impl Ausdruck {
                 sonst.ableitung(nach),
             ),
             Umgerechnet { innen, faktor, .. } => mul(Zahl(*faktor), innen.ableitung(nach)),
+            // Ableitungen über Verläufe rechnet der Löser der Verläufe selbst; hier gibt es
+            // keine, also auch keine falsche Zahl.
+            Feld(_) => Zahl(f64::NAN),
         }
     }
 }
@@ -605,6 +627,7 @@ impl<E: Ebene> Ausdruck<E> {
                 faktor: *faktor,
                 versatz: *versatz,
             },
+            Feld(k) => Feld(Box::new(k.umbenannt(neu)?)),
         })
     }
 
@@ -624,6 +647,7 @@ impl<E: Ebene> Ausdruck<E> {
                 dann,
                 sonst,
             } => [links, rechts, dann, sonst].iter().any(|t| t.hat_einheit()),
+            Feld(k) => k.hat_einheit(),
         }
     }
 
@@ -648,6 +672,7 @@ impl<E: Ebene> Ausdruck<E> {
                     + dann.vorkommen(groesse)
                     + sonst.vorkommen(groesse)
             }
+            Feld(k) => k.vorkommen(groesse),
         }
     }
 
@@ -668,6 +693,7 @@ impl<E: Ebene> Ausdruck<E> {
                 dann,
                 sonst,
             } => 1 + links.knoten() + rechts.knoten() + dann.knoten() + sonst.knoten(),
+            Feld(k) => k.knoten(),
         }
     }
 }
@@ -728,6 +754,7 @@ impl Ausdruck {
                 faktor,
                 versatz,
             } => umgerechnet(innen.vereinfacht(), *faktor, *versatz),
+            Feld(k) => Feld(Box::new(k.vereinfacht())),
         }
     }
 }
@@ -754,6 +781,7 @@ impl<E: Ebene> Ausdruck<E> {
                     teil.sammle(ziel);
                 }
             }
+            Feld(k) => k.sammle(ziel),
         }
     }
 
@@ -783,7 +811,14 @@ fn rang<E: Ebene>(a: &Ausdruck<E>) -> u8 {
     match a {
         Umgerechnet { innen, .. } => rang(innen),
         Zahl(x) if x.is_sign_negative() => 3,
-        Zahl(_) | ZahlMitEinheit { .. } | Pi | Groesse(_) | Fkt(..) | Ext(..) | Zweig { .. } => 5,
+        Zahl(_)
+        | ZahlMitEinheit { .. }
+        | Pi
+        | Groesse(_)
+        | Fkt(..)
+        | Ext(..)
+        | Zweig { .. }
+        | Feld(_) => 5,
         Pot(..) => 4,
         Neg(_) => 3,
         Mul(..) | Div(..) => 2,
@@ -887,6 +922,17 @@ where
                 self.ohne(rechts),
                 self.ohne(sonst)
             ),
+            Feld(k) => {
+                feld::schreibe(
+                    f,
+                    k,
+                    &|f, a| write!(f, "{}", self.ohne(a)),
+                    &|f, g| match (self.name)(g) {
+                        Some(n) => write!(f, "{n}"),
+                        None => write!(f, "{g:?}"),
+                    },
+                )
+            }
         }
     }
 }
@@ -980,6 +1026,28 @@ pub enum FormelFehler {
         /// Stelle der öffnenden Klammer.
         stelle: usize,
     },
+    /// `der(...)` und `jump(...)` nennen einen Verlauf mit seinem Namen.
+    VerlaufErwartet {
+        /// Stelle.
+        stelle: usize,
+    },
+    /// Die Ordnung in `der(w, n)` ist keine ganze Zahl von 1 bis 9.
+    OrdnungUngueltig {
+        /// Stelle.
+        stelle: usize,
+        /// Der Text.
+        text: String,
+    },
+    /// In `first(...)` fehlt der Vergleich.
+    VergleichFehlt {
+        /// Stelle.
+        stelle: usize,
+    },
+    /// `integral(q, a, b)` braucht beide Grenzen.
+    GrenzeFehlt {
+        /// Stelle.
+        stelle: usize,
+    },
 }
 
 impl FormelFehler {
@@ -1000,6 +1068,10 @@ impl FormelFehler {
             | Self::GroesseImWert { stelle, .. }
             | Self::ZusammengesetztesZeichen { stelle, .. }
             | Self::EinheitUnlesbar { stelle, .. }
+            | Self::VerlaufErwartet { stelle }
+            | Self::OrdnungUngueltig { stelle, .. }
+            | Self::VergleichFehlt { stelle }
+            | Self::GrenzeFehlt { stelle }
             | Self::EinheitImWert { stelle } => *stelle,
         }
     }
@@ -1029,6 +1101,10 @@ impl FormelFehler {
             | Self::GroesseImWert { stelle, .. }
             | Self::ZusammengesetztesZeichen { stelle, .. }
             | Self::EinheitUnlesbar { stelle, .. }
+            | Self::VerlaufErwartet { stelle }
+            | Self::OrdnungUngueltig { stelle, .. }
+            | Self::VergleichFehlt { stelle }
+            | Self::GrenzeFehlt { stelle }
             | Self::EinheitImWert { stelle } => *stelle = neu(*stelle),
         }
         self
@@ -1100,6 +1176,26 @@ impl fmt::Display for FormelFehler {
                 "\"{name}\" contains a combining character; please use the precomposed character (e.g. ü instead of u with diaeresis)"
             ),
             Self::EinheitUnlesbar { fehler, .. } => write!(f, "{fehler}"),
+            Self::VerlaufErwartet { .. } => schreibe!(
+                f,
+                "hier steht der Name eines Verlaufs, etwa der(w)",
+                "the name of a field is expected here, e.g. der(w)"
+            ),
+            Self::OrdnungUngueltig { text, .. } => schreibe!(
+                f,
+                "\"{text}\" ist keine Ordnung von 1 bis {HOECHSTE_ORDNUNG}, etwa der(w, 2)",
+                "\"{text}\" is not an order from 1 to {HOECHSTE_ORDNUNG}, e.g. der(w, 2)"
+            ),
+            Self::VergleichFehlt { .. } => schreibe!(
+                f,
+                "first braucht einen Vergleich, etwa first(omega >= 0.95*omega_0)",
+                "first needs a comparison, e.g. first(omega >= 0.95*omega_0)"
+            ),
+            Self::GrenzeFehlt { .. } => schreibe!(
+                f,
+                "integral braucht keine oder zwei Grenzen: integral(q) oder integral(q, a, b)",
+                "integral takes no or two bounds: integral(q) or integral(q, a, b)"
+            ),
             Self::EinheitImWert { .. } => schreibe!(
                 f,
                 "ein Wert steht in der Einheit seiner Größe, ohne eigene Einheit",
@@ -1437,17 +1533,9 @@ where
             self.pos += 1;
         }
         let name = self.stueck(start).to_owned();
-        if self.naechstes() == Some(b'(')
-            && let Some(extrem) = Extrem::aus_name(&name)
-        {
-            self.pos += 1;
-            let (a, ta) = self.tiefer(Self::summe)?;
-            if !self.nimm(b',') {
-                return Err(FormelFehler::KommaFehlt { stelle: self.pos });
-            }
-            let (b, tb) = self.tiefer(Self::summe)?;
-            self.klammer_zu()?;
-            return self.knoten(Ext(extrem, Box::new(a), Box::new(b)), 1 + ta.max(tb));
+        // Verläufe (`der(w)`, `w(L)`, `max(w)` …) und `min`/`max` mit zwei Werten.
+        if let Some(knoten) = self.feldteil(&name)? {
+            return Ok(knoten);
         }
         if self.naechstes() == Some(b'(') {
             let Some(funktion) = Funktion::aus_name(&name) else {
@@ -1743,10 +1831,9 @@ mod tests {
             .to_string();
         assert_eq!(text, "max(x, -y) + min(2, x*y) - abs(x - y)");
         assert_eq!(lies_test(&text), ausdruck);
-        assert_eq!(
-            lies("min(x)", &finde),
-            Err(FormelFehler::KommaFehlt { stelle: 5 })
-        );
+        // Mit einem Argument ist `min` der kleinste Wert eines Verlaufs; ob `x` einer ist,
+        // prüft das Modell.
+        assert!(matches!(lies("min(x)", &finde), Ok(Ausdruck::Feld(_))));
         // Die Ableitung folgt dem Zweig: links vom Knick, rechts davon.
         let d = lies_test("abs(x) + max(x, y)").ableitung(id(0));
         assert_eq!(wert(&d, &[-1.0, 0.0]), -1.0);

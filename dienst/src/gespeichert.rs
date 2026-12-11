@@ -210,7 +210,9 @@ fn hindernisname(h: &wirknetz_kern::Fragehindernis) -> Option<String> {
         | H::OptimiertUndGesucht { name }
         | H::OhneBereich { name }
         | H::BereichAusserhalb { name }
-        | H::BekanntUndBereich { name } => Some(name.clone()),
+        | H::BekanntUndBereich { name }
+        | H::VerlaufBekannt { name }
+        | H::LaufgroesseGesucht { name } => Some(name.clone()),
         H::UnbekannteZeile { auswahl, .. } => Some(auswahl.clone()),
         H::Doppelt { .. }
         | H::ZielNichtGesucht { .. }
