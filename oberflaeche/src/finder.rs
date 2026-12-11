@@ -101,6 +101,13 @@ fn beschriftung(f: &Fund) -> (String, String, String, &'static str) {
                     ort(ebene),
                     t!("Teil", "Part"),
                 ),
+
+                Ebenenelement::Werkzeug(w) => (
+                    w.beschreibung.clone().unwrap_or_else(|| w.name.clone()),
+                    w.name.clone(),
+                    ort(ebene),
+                    (crate::werkzeugrahmen::eintrag(w.art).name)(),
+                ),
             }
         }
         Fund::Baustein { name, verwendungen } => (

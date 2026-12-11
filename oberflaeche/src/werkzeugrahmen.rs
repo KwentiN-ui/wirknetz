@@ -388,14 +388,15 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
     view! {
         <div class="werkzeug-ansicht" data-werkzeugansicht=move || name.get()>
             {move || fehler.get().map(|f| view! { <p class="meldung fehler">{f}</p> })}
-            {move || stand.with(|s| s.as_ref().map(|s| (s.kopf.clone(), s.fragen.clone(), s.werte.clone(), s.frei)))
-                .map(|(kopf, fragen, quelle, frei)| {
+            {move || stand.with(|s| s.as_ref().map(|s| (s.kopf.clone(), s.fragen.clone(), s.werte.clone(), s.frei, s.inhalt.ueberbestimmt())))
+                .map(|(kopf, fragen, quelle, frei, ueber)| {
                 let e = eintrag(kopf.art);
                 let gewaehlt_frage = match &quelle {
                     Wertquelle::Frage(f) => f.clone(),
                     Wertquelle::Zeichnung => String::new(),
                 };
                 let freiheit = match frei {
+                    _ if ueber => view! { <span class="werkzeug-frei ueber" title=t!("Eine Bedingung folgt schon aus den anderen oder widerspricht ihnen; sie ist rot", "A constraint already follows from the others or contradicts them; it is red")>{t!("überbestimmt", "over-constrained")}</span> }.into_any(),
                     0 => view! { <span class="werkzeug-frei bestimmt" title=t!("Alle Freiheitsgrade sind durch Bedingungen festgelegt", "All degrees of freedom are fixed by constraints")>{t!("voll bestimmt", "fully constrained")}</span> }.into_any(),
                     n => view! { <span class="werkzeug-frei offen" title=t!("So viele Freiheitsgrade sind noch offen; freie Elemente sind blau", "This many degrees of freedom are still open; free elements are blue")>{t!(format!("{n} frei"), format!("{n} free"))}</span> }.into_any(),
                 };
