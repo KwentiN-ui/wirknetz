@@ -1732,6 +1732,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             Some(std::sync::Arc::new(feldloeser::Feldrechnung::neu(
                 frage,
                 &self.index,
+                &|a| self.wahl(a),
             )?))
         };
         let mit_feld = |nr: usize| rechnung.as_ref().is_some_and(|r| r.hat_teil(nr));
