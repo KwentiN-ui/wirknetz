@@ -49,6 +49,9 @@ pub(crate) struct Geladen {
     /// Gerechnete Lagen der Ebenen dieses Modells; sie hängen nur vom Modell ab und
     /// gelten, solange es gilt.
     pub(crate) lagen: crate::ebene::Lagen,
+    /// Gelöste Verläufe der zuletzt gerechneten Frage als warmer Start der nächsten
+    /// (Ziehen); der Schlüssel ist der Aufbau der Frage.
+    pub(crate) vorlage: std::sync::Mutex<Option<(String, wirknetz_kern::Vorlage)>>,
 }
 
 impl Geladen {
@@ -102,6 +105,7 @@ impl Geladen {
             suchtext_groessen,
             suchtext_nachweise,
             lagen: crate::ebene::Lagen::default(),
+            vorlage: std::sync::Mutex::new(None),
         }
     }
 

@@ -1413,13 +1413,46 @@ impl Weggelassen {
 pub(crate) fn loese<'v>(
     v: &'v Vorbereitet<'_>,
 ) -> Result<(wirknetz_kern::Loesung<'v, 'v>, wirknetz_kern::Antwort), FrageFehler> {
+    // Verläufe warm aus der vorigen Lösung derselben Frage starten: beim Ziehen ändert
+    // sich nur die Belegung, Netz und Werte der Gitter passen dann fast. Nur Modelle mit
+    // Verläufen; reine Größenmodelle rechnen wie bisher.
+    let warm = !v.geladen.modell().laeufe().is_empty();
+    let schluessel = warm.then(|| vorlagenschluessel(&v.geprueft));
+    let vorlage = schluessel.as_ref().and_then(|s| {
+        let gemerkt = v.geladen.vorlage.lock().ok()?;
+        gemerkt
+            .as_ref()
+            .filter(|(k, _)| k == s)
+            .map(|(_, vorlage)| vorlage.clone())
+    });
     let loesung = Ort::neu(&v.geprueft, &v.belegung)
+        .map(|ort| match &vorlage {
+            Some(vorlage) => ort.mit_vorlage(vorlage),
+            None => ort,
+        })
         .and_then(Ort::loese)
         .map_err(|f| mit_passendem_punkt(rechen_fehler(&f), v))?;
+    if let Some(s) = schluessel
+        && let Ok(mut gemerkt) = v.geladen.vorlage.lock()
+    {
+        *gemerkt = Some((s, loesung.vorlage()));
+    }
     let antwort = wirknetz_kern::Antwort::aus(&loesung).map_err(|f| FrageFehler::Intern {
         text: f.to_string(),
     })?;
     Ok((loesung, antwort))
+}
+
+/// Der Aufbau einer Frage (Bekanntes, Gesuchtes, Nachweise, Zusatzblöcke) als Schlüssel
+/// der gemerkten [`Vorlage`](wirknetz_kern::Vorlage): sie dient nur derselben Frage.
+fn vorlagenschluessel(frage: &wirknetz_kern::GepruefteFrage<'_>) -> String {
+    format!(
+        "{:?}|{:?}|{:?}|{:?}",
+        frage.bekannt(),
+        frage.gesucht(),
+        frage.nachweise(),
+        frage.zusatzbloecke()
+    )
 }
 
 /// Ergänzt [`FrageFehler::OhneBezug`] um einen Punkt des Modells, der alle Größen des
