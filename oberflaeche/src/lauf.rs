@@ -32,7 +32,9 @@ pub(crate) struct LaufReiter(pub(crate) RwSignal<Option<String>>);
 /// Breite des Bilds in Einheiten der viewBox.
 const BREITE: f64 = 800.0;
 /// Rand links für die Beschriftung der Streifen.
-const LINKS: f64 = 165.0;
+const LINKS: f64 = 190.0;
+/// Platz der Skala links vom Streifen.
+const SKALA: f64 = 44.0;
 /// Rand rechts.
 const RECHTS: f64 = 64.0;
 /// Höhe eines Streifens.
@@ -106,8 +108,41 @@ fn spanne<'a>(reihen: impl Iterator<Item = &'a [f64]>) -> (f64, f64) {
         let m = hi.abs().max(lo.abs()).max(1.0);
         return (lo - m, hi + m);
     }
+    // Luft nur auf der Seite, auf der der Verlauf von der Null weg reicht.
     let luft = 0.08 * (hi - lo);
-    (lo - luft, hi + luft)
+    (
+        if lo < 0.0 { lo - luft } else { lo },
+        if hi > 0.0 { hi + luft } else { hi },
+    )
+}
+
+/// Einheit mit Vorsatz für einen Streifen, passend zum größten Betrag (`m` → `mm`,
+/// `N*m` → `kN*m`), und der Faktor, mit dem die Werte in sie umgerechnet werden.
+fn mit_vorsatz(einheit: &str, groesst: f64) -> (f64, String) {
+    if !crate::format::MIT_VORSATZ.contains(&einheit)
+        || !groesst.is_finite()
+        || groesst == 0.0
+        || (0.1..1e4).contains(&groesst)
+    {
+        return (1.0, einheit.to_owned());
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Zehnerpotenz eines endlichen Werts, klein"
+    )]
+    let hoch = ((groesst.log10() / 3.0).floor() as i32 * 3).clamp(-12, 12);
+    let vorsatz = match hoch {
+        -12 => "p",
+        -9 => "n",
+        -6 => "µ",
+        -3 => "m",
+        3 => "k",
+        6 => "M",
+        9 => "G",
+        12 => "T",
+        _ => return (1.0, einheit.to_owned()),
+    };
+    (10f64.powi(-hoch), format!("{vorsatz}{einheit}"))
 }
 
 /// Wert einer Reihe an der Stelle `x` (linear; an einer doppelten Stelle der linke Wert).
@@ -230,16 +265,19 @@ pub(crate) fn EinflussOffen() -> impl IntoView {
         return ().into_any();
     };
     (move || {
-        st.antwort
-            .with(|a| a.as_ref().is_some_and(|a| a.einfluss_offen))
-            .then(|| view! {
-                <p class="lauf-einfluss-offen" data-einfluss-offen="">
-                    {t!(
-                        "Einfluss und Grenzabstände für Fragen mit Verläufen kommen noch. Bis dahin zeigt die Ansicht „Verlauf über x“, wie sich die Verläufe beim Ziehen einer bekannten Größe ändern.",
-                        "Influence and limit margins for questions with plots over a domain are still to come. Until then the view “Plot over x” shows how the plots change while you drag a known quantity."
-                    )}
-                </p>
-            })
+        let titel = st.antwort.with(|a| {
+            a.as_ref()
+                .filter(|a| a.einfluss_offen)
+                .map(|a| reitertitel(Some(a)))
+        })?;
+        Some(view! {
+            <p class="lauf-einfluss-offen" data-einfluss-offen="">
+                {t!(
+                    format!("Einfluss und Grenzabstände für Fragen mit Verläufen kommen noch. Bis dahin zeigt die Ansicht „{titel}“, wie sich die Verläufe beim Ziehen einer bekannten Größe ändern."),
+                    format!("Influence and limit margins for questions with plots over a domain are still to come. Until then the view “{titel}” shows how the plots change while you drag a known quantity.")
+                )}
+            </p>
+        })
     })
     .into_any()
 }
@@ -315,20 +353,26 @@ fn LaufBildAnsicht(bild: Laufbild, alt: Option<Laufbild>, v: Verzeichnis) -> imp
     kurven.sort_by_key(|k| std::cmp::Reverse(k.stufe.map_or(-1, i16::from)));
     let mut streifen: Vec<Streifen> = kurven
         .iter()
-        .map(|k| Streifen {
-            titel: benannt_text(&v, &k.feld),
-            einheit: einheit(&v, &k.feld).to_owned(),
-            werte: k.werte.clone(),
-            alt: alt
-                .as_ref()
-                .and_then(|a| a.kurve(&k.feld))
-                .filter(|_| alt.as_ref().is_some_and(|a| a.x.len() == bild.x.len()))
-                .map(|a| a.werte.clone()),
-            gesucht: k.gesucht,
-            grenze: None,
-            kennung: k.feld.to_string(),
-            feld: Some(k.feld.clone()),
-            stelle: None,
+        .map(|k| {
+            // Werte in einer Einheit mit passendem Vorsatz, wie in den Karten.
+            let groesst = k.groesster_betrag().map_or(0.0, |(_, y)| y.abs());
+            let (faktor, einheit) = mit_vorsatz(einheit(&v, &k.feld), groesst);
+            let skaliert = |w: &[f64]| w.iter().map(|y| y * faktor).collect::<Vec<_>>();
+            Streifen {
+                titel: benannt_text(&v, &k.feld),
+                einheit,
+                werte: skaliert(&k.werte),
+                alt: alt
+                    .as_ref()
+                    .and_then(|a| a.kurve(&k.feld))
+                    .filter(|_| alt.as_ref().is_some_and(|a| a.x.len() == bild.x.len()))
+                    .map(|a| skaliert(&a.werte)),
+                gesucht: k.gesucht,
+                grenze: None,
+                kennung: k.feld.to_string(),
+                feld: Some(k.feld.clone()),
+                stelle: None,
+            }
         })
         .collect();
     for n in &bild.nachweise {
@@ -576,6 +620,11 @@ fn schema(bild: &Laufbild, v: &Verzeichnis, px: impl Fn(f64) -> f64) -> AnyView 
     .into_any()
 }
 
+#[expect(
+    clippy::too_many_lines,
+    clippy::many_single_char_names,
+    reason = "ein Streifen mit Kurve, Skala, Grenze und Marken; Koordinaten x, y"
+)]
 fn streifen_bild(
     s: &Streifen,
     oben: f64,
@@ -665,17 +714,38 @@ fn streifen_bild(
     let titel = zeilen
         .into_iter()
         .enumerate()
-        .map(|(i, z)| view! { <tspan x=LINKS - 10.0 y=mitte - 2.0 + anzahl(i) * 15.0>{z}</tspan> })
+        .map(|(i, z)| view! { <tspan x=LINKS - SKALA y=mitte - 2.0 + anzahl(i) * 15.0>{z}</tspan> })
         .collect_view();
-    let skala_oben = mit_einheit(hi, "", 3);
-    let skala_unten = mit_einheit(lo, "", 3);
+    // Runde Teilstriche mit Beschriftung, die Null immer dabei, wenn sie im Bereich liegt.
+    let striche: Vec<crate::achsen::Teilstrich> = crate::achsen::linear(lo, hi)
+        .into_iter()
+        .filter(|t| t.wert >= lo && t.wert <= hi)
+        .collect();
+    // Höchstens vier beschriftete Striche; ausgedünnt um die Null herum.
+    let jeder = striche.len().div_ceil(4).max(1);
+    let null_strich = striche
+        .iter()
+        .position(|t| t.wert.abs() < f64::MIN_POSITIVE)
+        .unwrap_or(0);
+    let skala = striche
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i.abs_diff(null_strich) % jeder == 0)
+        .map(|(_, t)| t)
+        .map(|t| {
+            let y = py(t.wert);
+            view! {
+                <line class="gitter" x1=LINKS y1=y x2=BREITE - RECHTS y2=y/>
+                <text class="skala" x=LINKS - 4.0 y=y + 4.0 text-anchor="end">{t.text}</text>
+            }
+        })
+        .collect_view();
     view! {
         <g class="lauf-streifen" class:gesucht=s.gesucht data-streifen=s.kennung.clone()>
             <rect class="streifen-grund" x=LINKS y=oben width=BREITE - LINKS - RECHTS height=STREIFEN/>
             <text class="streifen-titel" text-anchor="end">{titel}</text>
-            <text class="streifen-einheit" x=LINKS - 10.0 y=mitte + anzahl(zeilen_n) * 15.0 - 1.0 text-anchor="end">{einheit_text}</text>
-            <text class="skala" x=LINKS - 4.0 y=oben + 9.0 text-anchor="end">{skala_oben}</text>
-            <text class="skala" x=LINKS - 4.0 y=oben + STREIFEN text-anchor="end">{skala_unten}</text>
+            <text class="streifen-einheit" x=LINKS - SKALA y=mitte + anzahl(zeilen_n) * 15.0 - 1.0 text-anchor="end">{einheit_text}</text>
+            {skala}
             {flaeche}
             {null}
             {grenze}
