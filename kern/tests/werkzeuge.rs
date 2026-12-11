@@ -3,11 +3,15 @@
 //! die Skizze steht.
 
 use wirknetz_kern::bibliothek::KeineQuelle;
+use wirknetz_kern::bild::Hinweisursache;
 use wirknetz_kern::gliederung::Eintragsart;
 use wirknetz_kern::quelltext::{Elementart, Quelltext};
 use wirknetz_kern::textstelle::Textort;
 use wirknetz_kern::verzeichnis::Verzeichnis;
-use wirknetz_kern::{Werkzeugart, Werkzeugblock, lies_modell, lies_modell_alles};
+use wirknetz_kern::{
+    Belegung, Frage, Modell, Ort, Struktur, Werkzeugart, Werkzeugblock, lies_modell,
+    lies_modell_alles,
+};
 
 const SKIZZE: &str = "\
 quantity b [mm] \"Breite\"
@@ -118,4 +122,190 @@ fn fehler_in_der_skizze() {
     let gelesen = lies_modell_alles(&SKIZZE.replace("[mm]   \"Winkel\"", "\"Winkel\""));
     assert_eq!(gelesen.fehler.len(), 1, "{:?}", gelesen.fehler);
     assert_eq!(gelesen.fehler[0].stelle.zeile, 3);
+}
+
+/// Das Rechteckrohr aus dem Konzept (4.2): außen b × h, Wand t.
+const ROHR: &str = "\
+quantity b [mm] \"Breite\"
+quantity h [mm] \"Höhe\"
+quantity t [mm] \"Wanddicke\"
+
+sketch Profil [mm] \"Rechteckrohr\"
+    point A   0,   0
+    point B  60,   0
+    point C  60,  40
+    point D   0,  40
+    point E   5,   5
+    point F  55,   5
+    point G  55,  35
+    point H   5,  35
+    line A B
+    line B C
+    line C D
+    line D A
+    line E F
+    line F G
+    line G H
+    line H E
+    horizontal A B
+    vertical   B C
+    horizontal C D
+    vertical   D A
+    distance A B = b
+    distance B C = h
+    distance A B, E F = t
+    distance B C, F G = t
+    distance C D, G H = t
+    distance D A, H E = t
+end
+";
+
+/// Löst eine Frage: bekannte Werte in der Einheit ihrer Größe, gesucht sind `gesucht`.
+fn loese(modell: &Modell, bekannt: &[(&str, f64)], gesucht: &[&str]) -> Result<Vec<f64>, String> {
+    let id = |n: &str| modell.groesse_id(n).ok_or_else(|| format!("{n} fehlt"));
+    let struktur = Struktur::neu(modell);
+    let frage = struktur
+        .pruefe(&Frage::neu(
+            bekannt
+                .iter()
+                .map(|(n, _)| id(n))
+                .collect::<Result<_, _>>()?,
+            gesucht.iter().map(|n| id(n)).collect::<Result<_, _>>()?,
+        ))
+        .map_err(|f| format!("{f:?}"))?;
+    let mut belegung = Belegung::default();
+    for (n, w) in bekannt {
+        belegung.setze(id(n)?, *w);
+    }
+    let loesung = Ort::neu(&frage, &belegung)
+        .map_err(|f| f.to_string())?
+        .loese()
+        .map_err(|f| f.to_string())?;
+    gesucht
+        .iter()
+        .map(|n| loesung.wert(id(n)?).ok_or_else(|| format!("{n} ohne Wert")))
+        .collect()
+}
+
+/// Die Bedingungen legen die Skizze fest, die Lage im Ganzen bleibt wie gezeichnet. Die
+/// Richtung ist frei: aus einer Koordinate die Bemaßung.
+#[test]
+fn rechteckrohr_wird_geloest() {
+    let gelesen = lies_modell_alles(ROHR);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let werkzeug_hinweise = gelesen
+        .hinweise
+        .iter()
+        .filter(|h| {
+            matches!(
+                h.ursache,
+                Hinweisursache::WerkzeugFrei { .. } | Hinweisursache::WerkzeugUeberbestimmt { .. }
+            )
+        })
+        .count();
+    assert_eq!(werkzeug_hinweise, 0, "{:?}", gelesen.hinweise);
+    let eintrag = modell.werkzeug("Profil").unwrap();
+    assert!(eintrag.freiheit(&modell).ist_bestimmt());
+
+    let werte = loese(
+        &modell,
+        &[("b", 80.0), ("h", 50.0), ("t", 4.0)],
+        &["Profil.F.y", "Profil.F.z", "Profil.G.z", "Profil.A.y"],
+    )
+    .unwrap();
+    for (w, soll) in werte.iter().zip([76.0, 4.0, 46.0, 0.0]) {
+        assert!((w - soll).abs() < 1e-9, "{werte:?}");
+    }
+    // Ungerichtet: aus der Lage der Innenecke die Wanddicke.
+    let t = loese(
+        &modell,
+        &[("b", 80.0), ("h", 50.0), ("Profil.F.y", 77.0)],
+        &["t"],
+    )
+    .unwrap();
+    assert!((t[0] - 3.0).abs() < 1e-9, "{t:?}");
+
+    // Innere Größen und Blöcke gehören zum Werkzeug.
+    let f_y = modell.groesse_id("Profil.F.y").unwrap();
+    assert!(modell.groesse(f_y).unwrap().ist_innen());
+    assert_eq!(modell.werkzeug_von_groesse(f_y), Some(eintrag));
+    let block = modell.block_id("Profil: distance A B").unwrap();
+    assert!(modell.ist_innenblock(block));
+    assert_eq!(modell.werkzeug_von_block(block), Some(eintrag));
+    let b = modell.groesse_id("b").unwrap();
+    assert!(!modell.groesse(b).unwrap().ist_innen());
+}
+
+/// Fehlt eine Bedingung, nennt ein Hinweis die freien Punkte; eine doppelte Bedingung
+/// steht als überbestimmt an ihrer Zeile.
+#[test]
+fn freiheitsgrade_der_skizze() {
+    let ohne_hoehe = ROHR.replace("    distance B C = h\n", "");
+    let gelesen = lies_modell_alles(&ohne_hoehe);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let eintrag = modell.werkzeug("Profil").unwrap();
+    let freiheit = eintrag.freiheit(&modell);
+    assert_eq!(freiheit.frei, 1);
+    let Werkzeugblock::Skizze(skizze) = &eintrag.block;
+    let freie: Vec<&str> = skizze
+        .freie_punkte(eintrag, &freiheit)
+        .into_iter()
+        .map(|p| skizze.punkt(p).unwrap().name.as_str())
+        .collect();
+    assert_eq!(freie, ["C", "D", "G", "H"]);
+    let hinweis = gelesen
+        .hinweise
+        .iter()
+        .find(|h| matches!(h.ursache, Hinweisursache::WerkzeugFrei { .. }))
+        .unwrap();
+    assert_eq!(hinweis.stelle.zeile, 5);
+
+    let doppelt = ROHR.replace(
+        "    distance B C = h\n",
+        "    distance B C = h\n    distance D C = b\n",
+    );
+    let gelesen = lies_modell_alles(&doppelt);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let eintrag = modell.werkzeug("Profil").unwrap();
+    let freiheit = eintrag.freiheit(&modell);
+    assert_eq!(freiheit.frei, 0);
+    let Werkzeugblock::Skizze(skizze) = &eintrag.block;
+    let ueber = skizze.ueberbestimmte(eintrag, &freiheit);
+    assert_eq!(ueber.len(), 1);
+    assert_eq!(skizze.bedingungen()[ueber[0]].art.wort(), "distance");
+    let hinweis = gelesen
+        .hinweise
+        .iter()
+        .find(|h| matches!(h.ursache, Hinweisursache::WerkzeugUeberbestimmt { .. }))
+        .unwrap();
+    assert_eq!(hinweis.stelle.zeile, 28);
+    assert!(hinweis.ursache.to_string().contains("distance D C"));
+}
+
+/// Eine Zeichnung, die die Bedingungen nicht erfüllen können, scheitert vom Startwert aus
+/// ohne Umklappen; die Meldung nennt die verletzte Bedingung.
+#[test]
+fn unerfuellbar_nennt_die_bedingung() {
+    let text = "\
+quantity x [mm] \"Spitze\"
+sketch Dreieck [mm]
+    point A 0, 0
+    point B 10, 0
+    point C 5, 3
+    line A B
+    line B C
+    line C A
+    distance A B = 10[mm]
+    distance B C = 3[mm]
+    distance C A = 4[mm]
+end
+block Spitze: x = Dreieck.C.z
+";
+    let modell = lies_modell(text).unwrap();
+    let fehler = loese(&modell, &[], &["x"]).unwrap_err();
+    assert!(fehler.contains("distance"), "{fehler}");
+    assert!(!fehler.contains("Dreieck: A y"), "{fehler}");
 }

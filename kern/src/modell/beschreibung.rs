@@ -406,7 +406,18 @@ impl Modell {
                     block: w.block,
                     groessen: w.groessen.into_iter().map(GroesseId::auf).collect(),
                     bloecke: w.bloecke.into_iter().map(BlockId::auf).collect(),
+                    blockzeilen: w.blockzeilen,
                 })
+                .collect(),
+            werkzeug_je_groesse: self
+                .werkzeug_je_groesse
+                .into_iter()
+                .map(|(g, nr)| (GroesseId::auf(g), nr))
+                .collect(),
+            werkzeug_je_block: self
+                .werkzeug_je_block
+                .into_iter()
+                .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
         })
     }

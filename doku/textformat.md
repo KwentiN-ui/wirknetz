@@ -284,6 +284,36 @@ end
 | `circle M P` | Kreis um `M` durch `P` |
 | `construction …` | Hilfselement, zählt nicht zur Fläche |
 
+Bedingungen legen die Skizze fest. Rechts vom `=` steht eine Formel über Größen des Modells
+oder eine Zahl mit Einheit (`distance A B = b`, `radius M R = 5[mm]`). Ein Bezug auf ein
+Element sind seine Punkte: zwei für eine Gerade (`A B`) oder einen Kreis (`M R`), drei für
+einen Bogen (`M P Q`). Mehrere Bezüge trennt ein Komma.
+
+| Zeile | Bedeutung |
+| --- | --- |
+| `fix P = y, z` | Punkt fest |
+| `coincident P Q` | Punkte fallen zusammen |
+| `on P, A B` / `on P, M R` | Punkt auf der Geraden / auf dem Kreis |
+| `horizontal A B`, `vertical A B` | waagerecht / senkrecht |
+| `parallel A B, C D`, `perpendicular A B, C D` | parallel / rechtwinklig |
+| `tangent A B, M R` / `tangent M R, N S` | Gerade berührt Kreis / Kreise berühren sich (außen oder innen wie gezeichnet) |
+| `equal A B, C D` / `equal M R, N S` | gleich lang / gleicher Radius |
+| `symmetric P Q, A B` | `P` und `Q` spiegelbildlich zur Geraden `A B` |
+| `distance P Q = e` | Abstand zweier Punkte |
+| `distance P, A B = e` | Abstand Punkt–Gerade (auf der Seite wie gezeichnet) |
+| `distance A B, C D = e` | `C D` parallel zu `A B` im Abstand `e` |
+| `distance_x P Q = e`, `distance_y P Q = e` | `Q.y - P.y = e` / `Q.z - P.z = e` |
+| `angle A B, C D = a` | Winkel von `A B` nach `C D` gegen den Uhrzeiger |
+| `radius M R = r`, `diameter M R = d` | Radius / Durchmesser eines Kreises oder Bogens |
+
+Was die Bedingungen von der Lage der ganzen Skizze freilassen, bleibt wie gezeichnet: Ohne
+`fix` liegt der erste Punkt fest, ohne Bedingung zur Richtung (`horizontal`, `vertical`,
+`distance_x`, `distance_y` oder zwei `fix`) die Richtung der ersten Strecke. Der Löser
+startet an der Zeichenlage und bleibt auf dem Ast, der ihr am nächsten liegt; findet er
+keine Lösung, nennt die Meldung die Bedingungen, die verletzt bleiben. Fehlen Bedingungen,
+nennt ein Hinweis die Punkte, die noch frei sind; eine Bedingung, die schon aus früheren
+folgt oder ihnen widerspricht, bekommt einen Hinweis an ihrer Zeile.
+
 ## Messdaten
 
 Für den Abgleich mit Messungen nimmt eine Datenreihe Spalten und Zeilen auf. Eine Zelle darf

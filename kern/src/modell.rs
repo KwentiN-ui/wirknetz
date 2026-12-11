@@ -303,6 +303,8 @@ pub struct Groesse {
     /// Der Löser sucht für den Teil dieser Größe nur vom Startwert aus, ohne gestreute
     /// weitere Anläufe ([`crate::werkzeug::Werkzeug::ast_treu`]).
     ast_treu: bool,
+    /// Die Größe ist die innere Unbekannte eines Werkzeugs ([`crate::werkzeug`]).
+    innen: bool,
 }
 
 impl Groesse {
@@ -321,6 +323,7 @@ impl Groesse {
             anschluss: false,
             start: None,
             ast_treu: false,
+            innen: false,
         }
     }
 
@@ -343,6 +346,13 @@ impl Groesse {
     #[must_use]
     pub fn ist_ast_treu(&self) -> bool {
         self.ast_treu
+    }
+
+    /// Ob die Größe die innere Unbekannte eines Werkzeugs ist ([`crate::werkzeug`]): Die
+    /// Oberfläche zeigt sie im Werkzeug, nicht als eigenen Knoten der Ebene.
+    #[must_use]
+    pub fn ist_innen(&self) -> bool {
+        self.innen
     }
 
     /// Macht die Größe zum Anschluss ihres Bausteins oder nimmt das zurück. Gilt nur in
@@ -2252,6 +2262,7 @@ impl ModellBauer {
     /// Legt die innere Größe eines Werkzeugs an: Ihr Name ist ein Pfad `Name.…` und wird
     /// nicht als einfacher Name geprüft.
     pub(crate) fn innengroesse(&mut self, mut groesse: Groesse) -> Result<GroesseId, ModellFehler> {
+        groesse.innen = true;
         pruefe_einheit(&groesse)?;
         pruefe_wertemenge(&mut groesse)?;
         self.groesse_anlegen(groesse, None)
@@ -2279,6 +2290,13 @@ impl ModellBauer {
 
     /// Vermerkt ein abgesenktes Werkzeug.
     pub(crate) fn werkzeug(&mut self, eintrag: crate::werkzeug::Werkzeugeintrag) {
+        let nr = self.modell.werkzeuge.len();
+        for &g in &eintrag.groessen {
+            self.modell.werkzeug_je_groesse.insert(g, nr);
+        }
+        for &b in &eintrag.bloecke {
+            self.modell.werkzeug_je_block.insert(b, nr);
+        }
         self.modell.werkzeuge.push(eintrag);
     }
 
@@ -2682,6 +2700,10 @@ pub struct Modell<E: Ebene = Modellebene> {
     /// Die Werkzeuge dieser Ebene ([`crate::werkzeug`]), auch in der Beschreibung eines
     /// Bausteins.
     werkzeuge: Vec<crate::werkzeug::Werkzeugeintrag<E>>,
+    /// Zu jeder inneren Größe eines Werkzeugs dessen Platz in `werkzeuge`.
+    werkzeug_je_groesse: HashMap<GroesseId<E>, usize>,
+    /// Zu jedem Block eines Werkzeugs dessen Platz in `werkzeuge`.
+    werkzeug_je_block: HashMap<BlockId<E>, usize>,
 }
 
 impl Modell {
@@ -2748,15 +2770,22 @@ impl Modell {
         &self,
         groesse: GroesseId,
     ) -> Option<&crate::werkzeug::Werkzeugeintrag> {
-        self.werkzeuge
-            .iter()
-            .find(|w| w.groessen.contains(&groesse))
+        let nr = self.werkzeug_je_groesse.get(&groesse)?;
+        self.werkzeuge.get(*nr)
     }
 
     /// Das Werkzeug, zu dem ein Block gehört.
     #[must_use]
     pub fn werkzeug_von_block(&self, block: BlockId) -> Option<&crate::werkzeug::Werkzeugeintrag> {
-        self.werkzeuge.iter().find(|w| w.bloecke.contains(&block))
+        let nr = self.werkzeug_je_block.get(&block)?;
+        self.werkzeuge.get(*nr)
+    }
+
+    /// Ob der Block eine Gleichung eines Werkzeugs ist ([`crate::werkzeug`]): Die
+    /// Oberfläche zeigt ihn im Werkzeug, nicht als eigenen Knoten der Ebene.
+    #[must_use]
+    pub fn ist_innenblock(&self, block: BlockId) -> bool {
+        self.werkzeug_je_block.contains_key(&block)
     }
 
     /// Die gespeicherte Frage mit diesem Namen.
