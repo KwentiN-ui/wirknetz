@@ -217,16 +217,20 @@ fn blockrest(q: &Quelltext, platz: Platz) -> Option<String> {
     Some(ohne.split_once(':')?.1.trim().to_owned())
 }
 
-/// Bereich `a..b` aus Text.
+/// Bereich `a..b` aus Text; eine Seite darf fehlen (`0..`, `..50`).
 fn bereich(text: &str) -> Result<Option<Bereich>, String> {
     let t = text.trim();
     if t.is_empty() {
         return Ok(None);
     }
-    let zahl = |s: &str| -> Result<f64, String> {
+    let zahl = |s: &str| -> Result<Option<f64>, String> {
+        if s.trim().is_empty() {
+            return Ok(None);
+        }
         protokoll::dezimalpunkt(s.trim())
             .trim()
             .parse::<f64>()
+            .map(Some)
             .map_err(|_| {
                 t!(
                     format!("„{}“ ist keine Zahl", s.trim()),
@@ -234,14 +238,18 @@ fn bereich(text: &str) -> Result<Option<Bereich>, String> {
                 )
             })
     };
-    let (a, b) = t.split_once("..").ok_or_else(|| {
+    let form = || {
         t!(
-            "Bereich bitte als „von..bis“ schreiben, etwa 0.02..0.1",
-            "Please write the range as “from..to”, e.g. 0.02..0.1"
+            "Bereich bitte als „von..bis“ schreiben, etwa 0.02..0.1; eine Seite darf fehlen \
+             (0.. oder ..50)",
+            "Please write the range as “from..to”, e.g. 0.02..0.1; one side may be left out \
+             (0.. or ..50)"
         )
         .to_owned()
-    })?;
-    Bereich::neu(zahl(a)?, zahl(b)?)
+    };
+    let (a, b) = t.split_once("..").ok_or_else(form)?;
+    Bereich::aus_grenzen(zahl(a)?, zahl(b)?)
+        .ok_or_else(form)?
         .map(Some)
         .map_err(|f| f.to_string())
 }
@@ -1685,14 +1693,12 @@ fn aufgeloest_satz(
         );
     }
     for v in verloren {
-        let innen = format!("{}..{}", v.bereich_innen.untere(), v.bereich_innen.obere());
+        let innen = v.bereich_innen.text(|w| w.to_string());
         let aussen = v.bereich_aussen.as_ref().map_or_else(
             || t!("keinen Bereich", "no range").to_owned(),
             |b| {
-                t!(
-                    format!("den Bereich {}..{}", b.untere(), b.obere()),
-                    format!("the range {}..{}", b.untere(), b.obere())
-                )
+                let b = b.text(|w| w.to_string());
+                t!(format!("den Bereich {b}"), format!("the range {b}"))
             },
         );
         let _ = t!(
@@ -1750,7 +1756,7 @@ fn teilgroesse_angaben(
         },
         bereich: g
             .bereich()
-            .map(|b| format!("{}..{}", b.untere(), b.obere()))
+            .map(|b| b.text(|w| w.to_string()))
             .unwrap_or_default(),
         beschreibung: g.beschreibung().unwrap_or_default().to_owned(),
         anschluss: false,

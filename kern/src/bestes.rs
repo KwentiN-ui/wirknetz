@@ -212,6 +212,14 @@ pub enum BestesFehler {
         /// Name der Größe.
         name: String,
     },
+    /// Eine freie Größe hat im Modell einen nach einer Seite offenen Bereich (`0..`) und
+    /// keinen Suchbereich: Die Suche weiß nicht, wie weit sie gehen darf.
+    FreieBereichOffen {
+        /// Name der Größe.
+        name: String,
+        /// Der Bereich im Modell.
+        modell: Bereich,
+    },
     /// Eine freie Größe ist mit verschiedenen Suchbereichen genannt.
     SuchbereichDoppelt {
         /// Name der Größe.
@@ -317,6 +325,14 @@ impl fmt::Display for BestesFehler {
                 "freie Größe {name} hat weder einen Bereich im Modell noch einen Suchbereich",
                 "free quantity {name} has neither a range in the model nor a search range"
             ),
+            Self::FreieBereichOffen { name, modell } => schreibe!(
+                f,
+                "freie Größe {name} hat im Modell den offenen Bereich {}; die Suche braucht \
+                 einen Suchbereich mit beiden Grenzen",
+                "free quantity {name} has the open range {} in the model; the search needs \
+                 a search range with both limits",
+                modell.text(|w| w.to_string())
+            ),
             Self::SuchbereichDoppelt { name } => schreibe!(
                 f,
                 "freie Größe {name} ist mit verschiedenen Suchbereichen genannt",
@@ -337,12 +353,11 @@ impl fmt::Display for BestesFehler {
                 modell,
             } => schreibe!(
                 f,
-                "Suchbereich {} .. {} von {name} liegt außerhalb des Bereichs im Modell {} .. {}",
-                "search range {} .. {} of {name} is outside the range in the model {} .. {}",
+                "Suchbereich {} .. {} von {name} liegt außerhalb des Bereichs im Modell {}",
+                "search range {} .. {} of {name} is outside the range in the model {}",
                 suchbereich.untere(),
                 suchbereich.obere(),
-                modell.untere(),
-                modell.obere()
+                modell.text(|w| w.to_string())
             ),
             Self::FreieDiskret { name } => schreibe!(
                 f,
@@ -424,6 +439,7 @@ impl Error for BestesFehler {
             | Self::ZielNichtGesucht { .. }
             | Self::FreieNichtBekannt { .. }
             | Self::FreieOhneBereich { .. }
+            | Self::FreieBereichOffen { .. }
             | Self::SuchbereichDoppelt { .. }
             | Self::SuchbereichNichtPositiv { .. }
             | Self::SuchbereichAusserhalbModell { .. }
@@ -697,10 +713,15 @@ fn suchgrenzen(
 ) -> Result<Grenzen, BestesFehler> {
     match (modell, suchbereich) {
         (None, None) => Err(BestesFehler::FreieOhneBereich { name: name() }),
-        (Some(m), None) => Ok((
-            (m.untere(), Randherkunft::Modell),
-            (m.obere(), Randherkunft::Modell),
-        )),
+        (Some(m), None) => match m.geschlossen() {
+            Some((unten, oben)) => {
+                Ok(((unten, Randherkunft::Modell), (oben, Randherkunft::Modell)))
+            }
+            None => Err(BestesFehler::FreieBereichOffen {
+                name: name(),
+                modell: m,
+            }),
+        },
         (modell, Some(s)) => {
             // Ohne Bereich im Modell ist eine Größe positiv.
             let wertart = modell.map_or(Wertart::Positiv, |m| m.wertart());
@@ -719,15 +740,14 @@ fn suchgrenzen(
                     (s.obere(), Randherkunft::Frage),
                 ));
             };
-            let unten = if s.untere() > m.untere() {
-                (s.untere(), Randherkunft::Frage)
-            } else {
-                (m.untere(), Randherkunft::Modell)
+            // Eine offene Seite im Modell begrenzt nicht; dort gilt der Suchbereich.
+            let unten = match m.untere() {
+                Some(mu) if s.untere() <= mu => (mu, Randherkunft::Modell),
+                _ => (s.untere(), Randherkunft::Frage),
             };
-            let oben = if s.obere() < m.obere() {
-                (s.obere(), Randherkunft::Frage)
-            } else {
-                (m.obere(), Randherkunft::Modell)
+            let oben = match m.obere() {
+                Some(mo) if s.obere() >= mo => (mo, Randherkunft::Modell),
+                _ => (s.obere(), Randherkunft::Frage),
             };
             if unten.0 >= oben.0 {
                 return Err(BestesFehler::SuchbereichAusserhalbModell {
@@ -866,9 +886,11 @@ impl Loesbarkeitsgrenze {
 fn bereich_aus(frage: &GepruefteFrage<'_>, fehler: &RechenFehler) -> Option<(GroesseId, Rand)> {
     match fehler {
         RechenFehler::AusserhalbBereich {
-            name, wert, untere, ..
+            name,
+            wert,
+            bereich,
         } => {
-            let rand = if wert < untere {
+            let rand = if bereich.untere().is_some_and(|u| *wert < u) {
                 Rand::Unten
             } else {
                 Rand::Oben

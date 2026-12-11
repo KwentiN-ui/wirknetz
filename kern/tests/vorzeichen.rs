@@ -519,8 +519,8 @@ end
     ))
     .unwrap();
     let q = modell.groesse(id(&modell, "q")).unwrap();
-    assert_eq!(q.bereich().unwrap().untere(), -0.5);
-    assert_eq!(q.bereich().unwrap().obere(), 1.0);
+    assert_eq!(q.bereich().unwrap().untere(), Some(-0.5));
+    assert_eq!(q.bereich().unwrap().obere(), Some(1.0));
     let r = rechne(&modell, &[("q".to_owned(), -0.5)], &["g.y"], &[]).unwrap();
     absolut(r.werte[0], 1.5, 1e-12, "g.y");
 }

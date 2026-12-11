@@ -2,7 +2,7 @@
 
 use leptos::prelude::*;
 use protokoll::{
-    Art, Bereich, Blockkennung, FrageFehler, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
+    Art, Blockkennung, FrageFehler, Grenzen, GroesseInfo, GroesseName, Herkunft, PFAD_TRENNER,
     Verzeichnis, Wertart, Zustand,
 };
 
@@ -285,7 +285,7 @@ pub fn gezeigt(wert: f64, info: Option<&GroesseInfo>) -> f64 {
             wertart: Wertart::MitVorzeichen,
             bereich: Some(b),
             ..
-        }) if wert.abs() < NULL_IM_BEREICH * (b.oben - b.unten) => 0.0,
+        }) if wert.abs() < NULL_IM_BEREICH * b.massbreite() => 0.0,
         _ => wert,
     }
 }
@@ -294,25 +294,48 @@ pub fn gezeigt(wert: f64, info: Option<&GroesseInfo>) -> f64 {
 /// Kern löst auf 1e-10 genau.
 pub const NULL_IM_BEREICH: f64 = 1e-9;
 
-/// Bereich einer Größe als Text, etwa `-1 … 2`; leer ohne Bereich.
+/// Bereich einer Größe als Text, etwa `-1 … 2`, offen `≥ 0` oder `≤ 50`; leer ohne Bereich.
 #[must_use]
-pub fn bereich_text(bereich: Option<Bereich>) -> String {
+pub fn bereich_text(bereich: Option<Grenzen>) -> String {
     // Wie im Modell geschrieben, ohne aufgefüllte Stellen.
-    bereich.map_or_else(String::new, |b| format!("{} … {}", b.unten, b.oben))
+    match bereich.map(|b| (b.unten, b.oben)) {
+        Some((Some(u), Some(o))) => format!("{u} … {o}"),
+        Some((Some(u), None)) => format!("≥ {u}"),
+        Some((None, Some(o))) => format!("≤ {o}"),
+        Some((None, None)) | None => String::new(),
+    }
 }
 
-/// Bereich lesbar mit Einheit, etwa `200 … 215 GPa` (U3); gleiche Einheit nur einmal.
+/// Bereich mit eigener Zahlform: `a … b`, offen `≥ a` oder `≤ b`.
 #[must_use]
-pub fn bereich_lesbar(b: Bereich, einheit: &str) -> String {
-    let (u, o) = (mit_einheit(b.unten, einheit), mit_einheit(b.oben, einheit));
+pub fn bereich_mit(b: Grenzen, zahl: impl Fn(f64) -> String) -> String {
+    match (b.unten, b.oben) {
+        (Some(u), Some(o)) => format!("{} … {}", zahl(u), zahl(o)),
+        (Some(u), None) => format!("≥ {}", zahl(u)),
+        (None, Some(o)) => format!("≤ {}", zahl(o)),
+        (None, None) => String::new(),
+    }
+}
+
+/// Bereich lesbar mit Einheit, etwa `200 … 215 GPa` (U3); gleiche Einheit nur einmal. Offen
+/// `≥ 0 m/s` oder `≤ 50 m/s`.
+#[must_use]
+pub fn bereich_lesbar(b: Grenzen, einheit: &str) -> String {
+    let (unten, oben) = match (b.unten, b.oben) {
+        (Some(u), Some(o)) => (u, o),
+        (Some(u), None) => return format!("≥ {}", mit_einheit(u, einheit)),
+        (None, Some(o)) => return format!("≤ {}", mit_einheit(o, einheit)),
+        (None, None) => return String::new(),
+    };
+    let (u, o) = (mit_einheit(unten, einheit), mit_einheit(oben, einheit));
     match (u.split_once(' '), o.split_once(' ')) {
         (Some((zu, eu)), Some((_, eo))) if eu == eo => format!("{zu} … {o}"),
         // Verschiedene Vorsätze an den Enden (40 mm … 0,2 m): beide in der Einheit des
         // Modells (C8).
         (Some(_), Some(_)) => format!(
             "{} … {} {}",
-            crate::format::kurz(b.unten),
-            crate::format::kurz(b.oben),
+            crate::format::kurz(unten),
+            crate::format::kurz(oben),
             crate::format::einheit_schoen(einheit)
         ),
         _ => format!("{u} … {o}"),

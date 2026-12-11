@@ -60,7 +60,7 @@ pub(crate) fn groesse_text(g: &Groesse) -> String {
         });
     }
     if let Some(b) = g.bereich {
-        let _ = write!(text, " {}..{}", zahl(b.untere()), zahl(b.obere()));
+        let _ = write!(text, " {}", b.text(zahl));
     }
     match &g.wertemenge {
         Wertemenge::Stetig => {}

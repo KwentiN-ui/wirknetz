@@ -47,6 +47,40 @@ quantity sig  [Pa]                            "Spannung"
 
 `integer` lässt nur ganze Zahlen zu, `from` nur die Werte einer Liste.
 
+### Bereich und Vorzeichen
+
+Ohne Bereich ist eine Größe **positiv**: Der Kern rechnet sie in `ln x`, ihre Einflüsse sind
+Exponenten (Potenzgesetz). Null und negative Werte gehen dann nicht, auch nicht als Startwert.
+Ein Bereich mit unterer Grenze von null oder darunter macht die Größe zu einer **mit
+Vorzeichen**; sie darf null und negativ werden, ihre Einflüsse sind Steigungen.
+
+Eine Seite des Bereichs darf fehlen:
+
+```text
+quantity v0 [m/s] 0..     "Anfangsgeschwindigkeit, ab null, nach oben offen"
+quantity dv [m/s] ..50    "Zuwachs, bis 50, nach unten offen (immer mit Vorzeichen)"
+quantity d  [mm]  2..     "Durchmesser, ab 2 mm, positiv"
+```
+
+Was eine offene Seite bedeutet:
+
+- **Maßstab**: Eine Größe mit Vorzeichen rechnet der Kern bezogen auf die Breite ihres
+  Bereichs. Mit offener Seite gilt der Betrag der vorhandenen Grenze, mindestens 1 in der
+  Einheit der Größe (`0..` gibt 1, `..50` gibt 50).
+- **Start ohne Wert**: einen solchen Maßstab von der Grenze in die offene Richtung (`0..`
+  startet bei 1, `..50` bei 0, `2..` bei 4).
+- **Schieber**: Er verstellt um den Wert herum und hält an der vorhandenen Grenze; mit
+  offener Seite reicht er ±10 % des Werts (mindestens ±10 % des Maßstabs).
+- **Suche nach dem Besten**: Sie braucht beide Grenzen. Fehlt eine im Modell, nennt die
+  Frage einen Suchbereich: `optimize v0 0..30[m/s]`. Die vorhandene Grenze des Modells gilt
+  weiter.
+- **`range` und `uncertain`** brauchen eine Spanne mit beiden Enden: Ohne Spanne in der Frage
+  geht `range` nur über einen geschlossenen Bereich; eine unsichere Größe mit offenem
+  Bereich trägt nichts zum Band bei.
+
+Steht in einem Punkt der Wert null (oder ein negativer) einer Größe ohne Bereich, zeigt der
+Editor einen Hinweis und bietet an, `0..` hinter ihrer Einheit zu ergänzen.
+
 ### Einheiten
 
 Bekannt sind die SI-Einheiten mit Vorsatz (`mm`, `kN`, `MPa`, `GPa`), dazu `min`, `h`, `bar`,

@@ -2655,7 +2655,7 @@ pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
 }
 
 /// Die Art, die ein Wort einer `quantity`-Zeile nennt.
-fn art_von(wort: &str) -> Option<Art> {
+pub(crate) fn art_von(wort: &str) -> Option<Art> {
     match wort {
         "design" => Some(Art::Waehlbar),
         "demand" => Some(Art::Abzudecken),
@@ -2694,6 +2694,29 @@ fn groesse_mit_einheit<'a>(name: &str, rest: &'a str) -> Result<(Groesse, &'a st
     Ok((groesse, rest))
 }
 
+/// Der Bereich `von..bis` einer Zeile `quantity`; eine Seite darf fehlen: `0..` ist nach
+/// oben offen, `..50` nach unten.
+fn lies_groessenbereich<'a>(wort: &'a str, von: &str, bis: &str) -> Result<Bereich, Roh<'a>> {
+    let unlesbar = || {
+        roh(
+            wort,
+            LeseUrsache::BereichUnlesbar {
+                text: wort.to_owned(),
+            },
+        )
+    };
+    let grenze = |text: &str| {
+        if text.is_empty() {
+            Ok(None)
+        } else {
+            text.parse().map(Some).map_err(|_| unlesbar())
+        }
+    };
+    Bereich::aus_grenzen(grenze(von)?, grenze(bis)?)
+        .ok_or_else(unlesbar)?
+        .an(wort)
+}
+
 /// Liest den Rest einer `quantity`-Zeile; gibt dazu ihre Stücke.
 pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'_>), Roh<'_>> {
     let ganz = rest;
@@ -2724,17 +2747,7 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
 
     let (wort, danach) = erstes_wort(rest);
     if let Some((von, bis)) = wort.split_once("..") {
-        let unlesbar = || {
-            roh(
-                wort,
-                LeseUrsache::BereichUnlesbar {
-                    text: wort.to_owned(),
-                },
-            )
-        };
-        let von: f64 = von.parse().map_err(|_| unlesbar())?;
-        let bis: f64 = bis.parse().map_err(|_| unlesbar())?;
-        groesse = groesse.mit_bereich(Bereich::neu(von, bis).an(wort)?);
+        groesse = groesse.mit_bereich(lies_groessenbereich(wort, von, bis)?);
         teile.bereich = Some(wort);
         rest = danach;
         if art.is_some() {
@@ -3225,10 +3238,7 @@ mod tests {
         let h = modell.groesse(modell.groesse_id("h_1").unwrap()).unwrap();
         assert_eq!(h.einheit(), "mm");
         assert_eq!(h.art(), Some(Art::Waehlbar));
-        assert_eq!(
-            h.bereich().map(|b| (b.untere(), b.obere())),
-            Some((2.0, 30.0))
-        );
+        assert_eq!(h.bereich().and_then(|b| b.geschlossen()), Some((2.0, 30.0)));
         assert_eq!(h.beschreibung(), Some("Höhe # mit Raute"));
         let s = modell.groesse(modell.groesse_id("S").unwrap()).unwrap();
         assert_eq!((s.art(), s.bereich()), (Some(Art::Abzudecken), None));

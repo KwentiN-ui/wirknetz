@@ -98,7 +98,7 @@ fn zufallsstarts(
             let wahr = loesung.wert(g).unwrap();
             let mut x = wahr * 10_f64.powf(dekaden * (2.0 * zufall.gleich() - 1.0));
             if let Some(b) = modell.groesse(g).unwrap().bereich() {
-                x = x.clamp(b.untere(), b.obere());
+                x = b.begrenze(x);
             }
             belegung.setze(g, x);
         }
@@ -293,7 +293,7 @@ fn ring_ohne_bereich_weit_von_eins() {
     };
     assert_eq!(ohne_bereich, &vec!["x".to_owned()]);
     assert!(
-        fehler.to_string().contains("Bereich oder Startwert"),
+        fehler.to_string().contains("Bereich oder ein Startwert"),
         "{fehler}"
     );
 }
@@ -312,7 +312,7 @@ fn weiterer_anlauf_wird_genannt() {
         for &g in &unbekannte {
             let mut x = a.wert(g).unwrap() * 10_f64.powf(6.0 * (2.0 * zufall.gleich() - 1.0));
             if let Some(b) = modell.groesse(g).unwrap().bereich() {
-                x = x.clamp(b.untere(), b.obere());
+                x = b.begrenze(x);
             }
             belegung.setze(g, x);
         }

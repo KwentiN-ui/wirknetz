@@ -80,7 +80,7 @@ fn zellen_der_punkte(
                     }
                     zelle.ausserhalb = wert
                         .zip(m.groesse(g).and_then(wirknetz_kern::Groesse::bereich))
-                        .is_some_and(|(w, b)| w < b.untere() || w > b.obere());
+                        .is_some_and(|(w, b)| !b.enthaelt(w));
                     zelle.folge = rollen.as_ref().and_then(|r| r.rolle(g))
                         == Some(wirknetz_kern::Punktrolle::Folge);
                     if let Some(z) = werte.entry(g).or_insert_with(|| vec![None; n]).get_mut(i) {

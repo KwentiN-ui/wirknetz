@@ -220,10 +220,7 @@ fn feiner_bereich(
             let x0 = v.ort()?.x();
             let (vu, vo) = match verlangt {
                 S::Werte { von, bis } => (von, bis),
-                S::Vorgabe | S::Faktoren { .. } => {
-                    let b = modell.groesse(ueber)?.bereich()?;
-                    (b.untere(), b.obere())
-                }
+                S::Vorgabe | S::Faktoren { .. } => modell.groesse(ueber)?.bereich()?.spanne_um(x0),
             };
             let (u, o) = (u.min(x0), o.max(x0));
             let breit = vo - vu;

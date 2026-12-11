@@ -92,10 +92,18 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Bereich und Vorzeichen", "Range and sign"),
                 satz: zwei!(
-                    "Ohne Bereich ist eine Größe positiv. von..bis (beide Grenzen nötig, als Zahlen in der Einheit der Größe) setzt Unter- und Obergrenze; eine Untergrenze ≤ 0 erlaubt Vorzeichen.",
-                    "Without a range a quantity is positive. from..to (both bounds required, as numbers in the quantity's unit) sets lower and upper bound; a lower bound ≤ 0 allows a sign."
+                    "Ohne Bereich ist eine Größe positiv. von..bis (Zahlen in der Einheit der Größe) setzt Unter- und Obergrenze; eine Untergrenze ≤ 0 erlaubt null und Vorzeichen.",
+                    "Without a range a quantity is positive. from..to (numbers in the quantity's unit) sets lower and upper bound; a lower bound ≤ 0 allows zero and a sign."
                 ),
                 text: "quantity v0 [m/s] -50..50 \"Anfangsgeschwindigkeit\"",
+            },
+            Eintrag {
+                titel: zwei!("Offene Grenze", "Open bound"),
+                satz: zwei!(
+                    "Eine Seite darf fehlen: 0.. heißt ab null, nach oben offen (Startwert 0 erlaubt); ..50 heißt bis 50, nach unten offen (mit Vorzeichen). Die Suche nach dem Besten braucht dann einen Suchbereich.",
+                    "One side may be left out: 0.. means from zero, open upwards (start value 0 allowed); ..50 means up to 50, open downwards (with sign). The search for the best then needs a search range."
+                ),
+                text: "quantity v0 [m/s] 0.. \"Anfangsgeschwindigkeit\"",
             },
             Eintrag {
                 titel: zwei!("Ganze Zahl", "Integer"),

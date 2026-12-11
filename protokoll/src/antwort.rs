@@ -79,9 +79,10 @@ pub struct GroesseInfo {
     pub art: Art,
     /// Beschreibung, leer wenn keine angegeben ist.
     pub beschreibung: String,
-    /// Bereich, falls im Modell angegeben.
-    pub bereich: Option<Bereich>,
-    /// Wertart: positiv oder mit Vorzeichen (Bereich mit unterer Grenze ≤ 0).
+    /// Bereich, falls im Modell angegeben; eine Seite darf offen sein.
+    pub bereich: Option<Grenzen>,
+    /// Wertart: positiv oder mit Vorzeichen (Bereich mit unterer Grenze ≤ 0 oder nach
+    /// unten offen).
     pub wertart: Wertart,
     /// Herkunft aus Teilen.
     pub herkunft: Herkunft,
@@ -148,6 +149,69 @@ pub struct Bereich {
     pub unten: f64,
     /// Obere Grenze.
     pub oben: f64,
+}
+
+/// Bereich einer Größe im Modell: zwei Grenzen, von denen eine fehlen darf (`0..` ist nach
+/// oben offen, `..50` nach unten). Mindestens eine ist da.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Grenzen {
+    /// Untere Grenze; `None`, wenn der Bereich nach unten offen ist.
+    pub unten: Option<f64>,
+    /// Obere Grenze; `None`, wenn der Bereich nach oben offen ist.
+    pub oben: Option<f64>,
+}
+
+impl Grenzen {
+    /// Beide Grenzen als geschlossener Bereich; `None`, wenn eine Seite offen ist.
+    #[must_use]
+    pub fn geschlossen(&self) -> Option<Bereich> {
+        Some(Bereich {
+            unten: self.unten?,
+            oben: self.oben?,
+        })
+    }
+
+    /// `true`, wenn der Wert im Bereich liegt (Grenzen eingeschlossen).
+    #[must_use]
+    pub fn enthaelt(&self, wert: f64) -> bool {
+        self.unten.is_none_or(|u| u <= wert) && self.oben.is_none_or(|o| wert <= o)
+    }
+
+    /// Maßstab einer Größe mit Vorzeichen wie im Kern (`Bereich::massbreite`): die Breite
+    /// eines geschlossenen Bereichs, bei einer offenen Seite der Betrag der vorhandenen
+    /// Grenze, mindestens 1.
+    #[must_use]
+    pub fn massbreite(&self) -> f64 {
+        match (self.unten, self.oben) {
+            (Some(u), Some(o)) => o - u,
+            (Some(g), None) | (None, Some(g)) => g.abs().max(1.0),
+            (None, None) => 1.0,
+        }
+    }
+
+    /// Vorgabespanne um `x0` wie im Kern (`Bereich::spanne_um`): geschlossen der ganze
+    /// Bereich, eine offene Seite so weit über `x0` hinaus wie die vorhandene Grenze auf der
+    /// anderen Seite entfernt ist, mindestens eine [`Grenzen::massbreite`].
+    #[must_use]
+    pub fn spanne_um(&self, x0: f64) -> (f64, f64) {
+        let weit = |grenze: f64| (x0 - grenze).abs().max(self.massbreite());
+        match (self.unten, self.oben) {
+            (Some(u), Some(o)) => (u, o),
+            (Some(u), None) => (u, x0.max(u) + weit(u)),
+            (None, Some(o)) => (x0.min(o) - weit(o), o),
+            (None, None) => (x0 - self.massbreite(), x0 + self.massbreite()),
+        }
+    }
+
+    /// Als Text `von..bis` mit `zahl`; eine offene Seite bleibt leer (`0..`, `..50`).
+    #[must_use]
+    pub fn text(&self, zahl: impl Fn(f64) -> String) -> String {
+        format!(
+            "{}..{}",
+            self.unten.map(&zahl).unwrap_or_default(),
+            self.oben.map(&zahl).unwrap_or_default()
+        )
+    }
 }
 
 /// Wissensform eines Blocks.

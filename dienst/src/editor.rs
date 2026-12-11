@@ -276,6 +276,7 @@ fn hat_korrekturen(h: &wirknetz_kern::bild::Hinweis) -> bool {
             | Hinweisursache::BildOhneElement { .. }
             | Hinweisursache::SymbolDoppelt { .. }
             | Hinweisursache::SymbolOhneAnschluss { .. }
+            | Hinweisursache::PunktwertNichtPositiv { .. }
     ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
 }
 
@@ -424,6 +425,13 @@ fn ersetzungstitel(art: Ersetzungsart, alt: &str, neu: &str) -> String {
         Ersetzungsart::Einheit => t!(
             format!("Einheit ergänzen: „{neu}“"),
             format!("Add unit: “{neu}”")
+        ),
+        Ersetzungsart::OffenerBereich => t!(
+            format!(
+                "Bereich „{}“ ergänzen: null und negative Werte erlauben",
+                neu.trim()
+            ),
+            format!("Add range “{}”: allow zero and negative values", neu.trim())
         ),
         Ersetzungsart::Schliessen => t!(
             format!("Fehlendes „{neu}“ ergänzen"),

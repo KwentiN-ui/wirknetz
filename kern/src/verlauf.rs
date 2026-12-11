@@ -1186,9 +1186,12 @@ impl Rechner<'_, '_> {
                 let bereich = g.bereich()?;
                 let mass = Mass::von(Some(g));
                 let u = mass.u(belegung.wert(groesse)?);
-                let rand = if (u - mass.u(bereich.untere())).abs() <= NAEHE_RAND {
+                let nahe = |grenze: Option<f64>| {
+                    grenze.is_some_and(|grenze| (u - mass.u(grenze)).abs() <= NAEHE_RAND)
+                };
+                let rand = if nahe(bereich.untere()) {
                     Rand::Unten
-                } else if (mass.u(bereich.obere()) - u).abs() <= NAEHE_RAND {
+                } else if nahe(bereich.obere()) {
                     Rand::Oben
                 } else {
                     return None;
@@ -1352,8 +1355,9 @@ fn weite(
             };
             // Beschnitt auf den Bereich der Größe.
             if let Some(b) = bereich {
-                let grenze_unten = achse.t(b.untere() / x0);
-                let grenze_oben = achse.t(b.obere() / x0);
+                // Eine offene Seite ist unendlich und beschneidet nicht.
+                let grenze_unten = achse.t(b.untere_oder_unendlich() / x0);
+                let grenze_oben = achse.t(b.obere_oder_unendlich() / x0);
                 if grenze_unten > weite.t_unten {
                     weite.t_unten = grenze_unten.min(0.0);
                     weite.beschnitten_unten = true;
@@ -1369,14 +1373,14 @@ fn weite(
             let b = bereich.ok_or(VerlaufFehler::Intern)?;
             let (von, bis) = match auftrag.spanne {
                 Spanne::Werte { von, bis } => (von, bis),
-                Spanne::Vorgabe | Spanne::Faktoren { .. } => (b.untere(), b.obere()),
+                Spanne::Vorgabe | Spanne::Faktoren { .. } => b.spanne_um(x0),
             };
             if !(b.enthaelt(von) && b.enthaelt(bis) && von <= x0 && x0 <= bis) {
                 return Err(VerlaufFehler::WerteUngueltig { von, bis, ort: x0 });
             }
             let achse = Achse::Werte {
                 x0,
-                breite: b.breite(),
+                breite: b.massbreite(),
             };
             Ok(Weite {
                 achse,

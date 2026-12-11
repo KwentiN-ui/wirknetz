@@ -1404,9 +1404,7 @@ impl Quelltext {
                 continue;
             };
             let bereich_aussen = groesse_am_pfad(v, lage.bereich, aussen).and_then(|g| g.bereich());
-            let enger = bereich_aussen.is_none_or(|a| {
-                bereich_innen.untere() > a.untere() || bereich_innen.obere() < a.obere()
-            });
+            let enger = bereich_aussen.is_none_or(|a| !bereich_innen.umfasst(&a));
             if enger {
                 bereich_verloren.push(Bereichsverlust {
                     innen: innen.name.clone(),
