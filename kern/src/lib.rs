@@ -178,7 +178,9 @@ pub use verlauf::{
     Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wahlpunkt, Wahlstand,
     Wahlverlauf, verlauf, wahlverlauf,
 };
-pub use verlaufsband::{GRENZE_BANDECKEN, Verlaufsband, Verlaufsbandfehler, verlaufsband};
+pub use verlaufsband::{
+    GRENZE_BANDECKEN, Verlaufsband, Verlaufsbandfehler, verlaufsbaender, verlaufsband,
+};
 pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
     Zeilenwirkung,

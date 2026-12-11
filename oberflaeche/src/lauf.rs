@@ -13,8 +13,9 @@ use std::fmt::Write as _;
 
 use leptos::prelude::*;
 use protokoll::{
-    Antwort, GeisterAnfrage, Geisterantwort, GroesseName, Laufbedingung, Laufbewertung, Laufbild,
-    Laufkurve, Laufmarke, Markenart, Verzeichnis,
+    Antwort, BandAnfrage, Bandantwort, Bandherkunft, Frage, GeisterAnfrage, Geisterantwort,
+    GroesseName, Laufbedingung, Laufbewertung, Laufbild, Laufkurve, Laufmarke, Markenart,
+    Verzeichnis,
 };
 
 use crate::format::mit_einheit;
@@ -293,6 +294,10 @@ pub(crate) fn Laufansicht() -> impl IntoView {
     // auf dem Server nicht, ein Lesen im Bild ergäbe dort eine andere Gestalt.
     let geist = RwSignal::new(None::<Geisterantwort>);
     Effect::new(move |_| geist.set(geister.get().flatten()));
+    // Band um die Verläufe: im Hintergrund nach der Antwort, gezeigt nur zur selben Frage.
+    let (band_frage, band_ressource) = band_ressource(st.antwort);
+    let band = RwSignal::new(None::<Bandstand>);
+    Effect::new(move |_| band.set(band_ressource.get().flatten()));
     view! {
         <div class="lauf-ansicht" class:veraltet=move || st.veraltet.get()>
             {move || {
@@ -309,6 +314,7 @@ pub(crate) fn Laufansicht() -> impl IntoView {
                 let vorher = erkunden.and_then(|e| e.lauf_bezug.get()).unwrap_or_default();
                 // Beim Überfahren einer bekannten Größe im Einfluss: Geisterkurven ±10 %.
                 let geist = geist.get();
+                let band = band.get().filter(|(f, _)| band_frage.with(|z| z.as_ref() == Some(f))).map(|(_, b)| b);
                 a.laeufe
                     .iter()
                     .map(|bild| {
@@ -317,7 +323,8 @@ pub(crate) fn Laufansicht() -> impl IntoView {
                             let b = g.laeufe.iter().find(|l| l.lauf == bild.lauf)?;
                             Some((g.bekannt.clone(), b.clone()))
                         });
-                        view! { <LaufBildAnsicht bild=bild.clone() alt geist v=a.verzeichnis.clone()/> }
+                        let band = band.as_ref().and_then(|b| Bandteil::aus(b, &bild.lauf));
+                        view! { <LaufBildAnsicht bild=bild.clone() alt geist band v=a.verzeichnis.clone()/> }
                     })
                     .collect_view()
                     .into_any()
@@ -358,6 +365,79 @@ fn geister_ressource(antwort: RwSignal<Option<Antwort>>) -> LocalResource<Option
     })
 }
 
+/// Das Band um die Verläufe zur Frage der Antwort, solange keine Geste läuft: die Frage,
+/// für die gerechnet wird (`None` ohne Verläufe oder während einer Geste), und die
+/// Ressource mit Frage und Antwort.
+fn band_ressource(
+    antwort: RwSignal<Option<Antwort>>,
+) -> (Memo<Option<Frage>>, LocalResource<Option<Bandstand>>) {
+    let erkunden = use_context::<crate::erkunden::Erkunden>();
+    let abfrage = leptos_router::hooks::use_query_map();
+    let ziel = Memo::new(move |_| {
+        if erkunden.is_some_and(|e| e.lauf_bezug.with(Option::is_some)) {
+            return None;
+        }
+        let modell = antwort.with(|a| {
+            a.as_ref()
+                .filter(|a| !a.laeufe.is_empty())
+                .map(|a| a.modell.clone())
+        })?;
+        Some(abfrage.with(|q| crate::api::frage_aus(&modell, q)))
+    });
+    let ressource = LocalResource::new(move || {
+        let frage = ziel.get();
+        async move {
+            let frage = frage?;
+            let antwort = crate::api::band_holen(BandAnfrage {
+                frage: frage.clone(),
+            })
+            .await
+            .ok()?
+            .ok()?;
+            Some((frage, antwort))
+        }
+    });
+    (ziel, ressource)
+}
+
+/// Ein geholtes Band mit der Frage, für die es gerechnet ist.
+type Bandstand = (Frage, Bandantwort);
+
+/// Was ein Laufbild vom Band braucht: der Kasten (für den Satz unter dem Bild) und die
+/// Bänder seiner Laufgröße, oder warum es keine gibt.
+#[derive(Clone, PartialEq)]
+struct Bandteil {
+    kasten: Vec<protokoll::Bandgroesse>,
+    kurven: Result<Vec<protokoll::Bandkurve>, String>,
+}
+
+impl Bandteil {
+    /// `None` ohne Kasten (die Frage hat nichts Unsicheres und keinen Bereich).
+    fn aus(b: &Bandantwort, lauf: &GroesseName) -> Option<Self> {
+        if b.kasten.is_empty() {
+            return None;
+        }
+        Some(Self {
+            kasten: b.kasten.clone(),
+            kurven: b.baender.as_ref().map_err(Clone::clone).map(|l| {
+                l.iter()
+                    .find(|l| &l.lauf == lauf)
+                    .map(|l| l.kurven.clone())
+                    .unwrap_or_default()
+            }),
+        })
+    }
+}
+
+/// Ein Band im Streifen: Stellen (Einheit der Laufgröße), unten und oben (skaliert wie der
+/// Streifen).
+#[derive(Clone)]
+struct Band {
+    x: Vec<f64>,
+    unten: Vec<f64>,
+    oben: Vec<f64>,
+}
+
 /// Eine Geisterkurve im Streifen: Stützstellen (Einheit der Laufgröße) und Werte (skaliert
 /// wie der Streifen), für +10 % und −10 %.
 type Geist = [(Vec<f64>, Vec<f64>); 2];
@@ -375,6 +455,8 @@ struct Streifen {
     alt: Option<Vec<f64>>,
     /// Geisterkurven für ±10 % der überfahrenen bekannten Größe.
     geister: Option<Geist>,
+    /// Band über die unsicheren Größen und Bereiche der Frage.
+    band: Option<Band>,
     /// Gesucht: kräftiger gezeichnet.
     gesucht: bool,
     /// Grenzlinie (Auslastung 100 %, Abstand 0).
@@ -387,13 +469,35 @@ struct Streifen {
     stelle: Option<f64>,
 }
 
+impl Streifen {
+    /// Kleinster und größter Wert der Skala: Kurve, Kurve vor der Geste, Grenze und Band
+    /// (Geister nicht: die Skala springt nicht beim Überfahren).
+    fn spanne(&self) -> (f64, f64) {
+        spanne(
+            std::iter::once(self.werte.as_slice())
+                .chain(self.alt.as_deref())
+                .chain(self.grenze.as_ref().map(std::slice::from_ref))
+                .chain(
+                    self.band
+                        .iter()
+                        .flat_map(|b| [b.unten.as_slice(), b.oben.as_slice()]),
+                ),
+        )
+    }
+}
+
 #[component]
 fn LaufBildAnsicht(
     bild: Laufbild,
     alt: Option<Laufbild>,
     geist: Option<(GroesseName, protokoll::Geisterbild)>,
+    band: Option<Bandteil>,
     v: Verzeichnis,
 ) -> impl IntoView {
+    let bandkurven: &[protokoll::Bandkurve] = band
+        .as_ref()
+        .and_then(|b| b.kurven.as_deref().ok())
+        .unwrap_or_default();
     let (x0, x1) = bild.bereich().unwrap_or((0.0, 1.0));
     let breite = BREITE - LINKS - RECHTS;
     let px = move |x: f64| LINKS + breite * (x - x0) / (x1 - x0).max(f64::MIN_POSITIVE);
@@ -441,6 +545,15 @@ fn LaufBildAnsicht(
                         };
                         [seite(1.0), seite(-1.0)]
                     }),
+                band: bandkurven
+                    .iter()
+                    .find(|b| b.feld == k.feld)
+                    .filter(|b| b.unten.len() == b.x.len() && b.oben.len() == b.x.len())
+                    .map(|b| Band {
+                        x: b.x.clone(),
+                        unten: skaliert(&b.unten),
+                        oben: skaliert(&b.oben),
+                    }),
                 gesucht: k.gesucht,
                 grenze: None,
                 kennung: k.feld.to_string(),
@@ -464,6 +577,7 @@ fn LaufBildAnsicht(
             werte,
             alt: None,
             geister: None,
+            band: None,
             gesucht: false,
             grenze: Some(grenze),
             kennung: format!("nachweis:{}", n.block.name()),
@@ -555,9 +669,15 @@ fn LaufBildAnsicht(
             .enumerate()
             .filter_map(|(i, s)| {
                 let y = an_stelle(&xs, &s.werte, x)?;
-                let (lo, hi) = spanne(std::iter::once(s.werte.as_slice()).chain(s.alt.as_deref()).chain(s.grenze.as_ref().map(std::slice::from_ref)));
+                let (lo, hi) = s.spanne();
                 let py = oben(i) + STREIFEN - STREIFEN * (y - lo) / (hi - lo);
-                let text = mit_einheit(y, &s.einheit, 4);
+                let mut text = mit_einheit(y, &s.einheit, 4);
+                // Mit Band: die Spanne an dieser Stelle dahinter.
+                if let Some(b) = &s.band
+                    && let (Some(u), Some(o)) = (an_stelle(&b.x, &b.unten, x), an_stelle(&b.x, &b.oben, x))
+                {
+                    let _ = write!(text, " ({} … {})", mit_einheit(u, "", 3), mit_einheit(o, "", 3));
+                }
                 Some(view! {
                     <circle class="kreuz-punkt" cx=sx cy=py r="3"/>
                     <text class="kreuz-wert" x=sx + 6.0 y=py - 5.0 data-kreuz=s.kennung.clone()>{text}</text>
@@ -577,6 +697,7 @@ fn LaufBildAnsicht(
         })
     };
 
+    let bandsatz = band.as_ref().map(|b| bandsatz(b, &v));
     let aria = t!(
         format!("Verläufe über {}", bild.lauf),
         format!("Plots over {}", bild.lauf)
@@ -602,7 +723,70 @@ fn LaufBildAnsicht(
                 <text class="achse-titel" x=(LINKS + BREITE - RECHTS) / 2.0 y=hoehe - 4.0 text-anchor="middle">{achsentitel}</text>
                 {kreuz}
             </svg>
+            {bandsatz}
         </div>
+    }
+}
+
+/// Der Satz unter dem Bild zum Band: welche Größen über welche Spanne laufen, oder warum
+/// es kein Band gibt.
+fn bandsatz(b: &Bandteil, v: &Verzeichnis) -> AnyView {
+    let groessen = b
+        .kasten
+        .iter()
+        .map(|k| {
+            let woher = match k.herkunft {
+                Bandherkunft::Unsicher => t!("unsicher", "uncertain"),
+                Bandherkunft::Bereich => t!("Bereich der Frage", "range of the question"),
+            };
+            format!(
+                "{} {} … {} ({woher})",
+                benannt_text(v, &k.groesse),
+                wert(v, &k.groesse, k.von),
+                wert(v, &k.groesse, k.bis)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    match &b.kurven {
+        Ok(kurven) if !kurven.is_empty() => {
+            // Größen, die keinen Verlauf ändern, eigens nennen: Ihr Band ist nur die Kurve.
+            let ohne: Vec<String> = b
+                .kasten
+                .iter()
+                .filter(|k| !kurven.iter().any(|c| c.wirkende.contains(&k.groesse)))
+                .map(|k| k.groesse.to_string())
+                .collect();
+            let ohne = (!ohne.is_empty()).then(|| {
+                let n = ohne.join(", ");
+                t!(
+                    format!(" {n} ändert keinen Verlauf."),
+                    format!(" {n} changes no plot.")
+                )
+            });
+            view! {
+                <p class="lauf-band-satz" data-band-satz="">
+                    <span class="band-muster"></span>
+                    {t!(
+                        format!("Band: kleinster und größter Wert jedes Verlaufs, wenn diese Größen ihre Spanne durchlaufen: {groessen}."),
+                        format!("Band: smallest and largest value of each plot while these quantities run through their span: {groessen}.")
+                    )}
+                    {ohne}
+                    <span class="leise">{t!(
+                        " Gerechnet an allen Ecken; ein Extrem im Inneren der Spannen fehlt darin.",
+                        " Computed at all corners; an extreme inside the spans is not included."
+                    )}</span>
+                </p>
+            }
+            .into_any()
+        }
+        Ok(_) => ().into_any(),
+        Err(grund) => view! {
+            <p class="lauf-band-satz fehler" data-band-fehler="">
+                {t!(format!("Kein Band um die Verläufe: {grund}."), format!("No band around the plots: {grund}."))}
+            </p>
+        }
+        .into_any(),
     }
 }
 
@@ -721,11 +905,7 @@ fn streifen_bild(
     v: &Verzeichnis,
     px: impl Fn(f64) -> f64 + Copy,
 ) -> AnyView {
-    let (lo, hi) = spanne(
-        std::iter::once(s.werte.as_slice())
-            .chain(s.alt.as_deref())
-            .chain(s.grenze.as_ref().map(std::slice::from_ref)),
-    );
+    let (lo, hi) = s.spanne();
     let py = move |y: f64| oben + STREIFEN - STREIFEN * (y - lo) / (hi - lo);
     let d = pfad(&bild.x, &s.werte, px, py);
     let alt = s
@@ -746,6 +926,18 @@ fn streifen_bild(
                 <path class="kurve geist minus" data-geist="minus" d=pfad(&minus.0, &minus.1, px, py)/>
             </g>
         }
+    });
+    // Band als Fläche: unten hin, oben zurück.
+    let band = s.band.as_ref().and_then(|b| {
+        let hin = pfad(&b.x, &b.unten, px, py);
+        let rx: Vec<f64> = b.x.iter().rev().copied().collect();
+        let ro: Vec<f64> = b.oben.iter().rev().copied().collect();
+        let zurueck = pfad(&rx, &ro, px, py);
+        let ganz = b.unten.iter().chain(&b.oben).all(|v| v.is_finite());
+        (ganz && !hin.is_empty()).then(|| {
+            let d = format!("{hin}L{}Z", zurueck.trim_start_matches('M'));
+            view! { <path class="lauf-band" data-band=s.kennung.clone() d=d/> }
+        })
     });
     // Fläche zur Null wie bei Schnittgrößen.
     let flaeche = {
@@ -853,6 +1045,7 @@ fn streifen_bild(
             {flaeche}
             {null}
             {grenze}
+            {band}
             {alt}
             {geister}
             <path class="kurve" d=d/>

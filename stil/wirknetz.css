@@ -1213,3 +1213,9 @@ g.werkzeug-knoten .werkzeug-umriss { fill: none; stroke: #1d1d1f; stroke-width: 
 g.werkzeug-knoten text { font-size: 11px; fill: #1d1d1f; }
 g.werkzeug-knoten { cursor: pointer; }
 .skizze-rahmen { fill: rgba(227, 116, 0, 0.08); stroke: #e37400; stroke-width: 1; stroke-dasharray: 4 3; }
+/* Scheibe 7 Teil B: Band um die Verläufe (Unschärfe, Bereich der Frage). */
+.lauf-svg .lauf-band { fill: var(--akzent); fill-opacity: 0.18; stroke: var(--akzent); stroke-opacity: 0.45; stroke-width: 0.8; }
+.lauf-band-satz { margin: 0.3rem 0 0 190px; font-size: 0.9rem; max-width: 60rem; }
+.lauf-band-satz .leise { color: var(--leise); }
+.lauf-band-satz.fehler { color: var(--senkt); }
+.lauf-band-satz .band-muster { display: inline-block; width: 1.4em; height: 0.8em; margin-right: 0.4em; vertical-align: -0.05em; background: var(--akzent); opacity: 0.3; border: 1px solid var(--akzent); }

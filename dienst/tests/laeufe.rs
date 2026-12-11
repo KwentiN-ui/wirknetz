@@ -8,8 +8,8 @@
 
 use dienst::{Bestand, Quelle};
 use protokoll::{
-    BlockName, Eintrag, Frage, GeisterAnfrage, GroesseName, Laufbewertung, Markenart, ModellName,
-    Rolle,
+    BandAnfrage, Bandherkunft, Bereichsangabe, BlockName, Eintrag, Frage, GeisterAnfrage,
+    GroesseName, Laufbewertung, Markenart, ModellName, Rolle,
 };
 
 fn frage(bekannt: &[(&str, &str)], gesucht: &[&str], nachweise: &[&str]) -> Frage {
@@ -204,4 +204,58 @@ fn balken_liefert_geisterkurven() {
     let l = geister("L");
     let dl = l.laeufe.first().unwrap().kurven.first().unwrap();
     assert!((dl.dx.last().unwrap() - 0.2).abs() < 1e-9);
+}
+
+/// Band um die Verläufe (Scheibe 7 Teil B): Mit `F = 0` ist `w` linear in `q`, über
+/// `q = 5..15 kN/m` also zwischen 0,5 und 1,5 mal dem Verlauf am Arbeitspunkt. Ohne
+/// Bereich und ohne unsichere Größen gibt es keinen Kasten.
+#[test]
+fn balken_liefert_band_ueber_bereich() {
+    let b = Bestand::aus_quellen([(
+        ModellName::neu("balken"),
+        Quelle::Text(include_str!("../../modelle/balken.wn").to_owned()),
+    )]);
+    let mut f = frage(
+        &[
+            ("q", "10000"),
+            ("F", "0"),
+            ("a", "1"),
+            ("L", "2"),
+            ("E", "210e9"),
+            ("b", "0.05"),
+            ("h", "0.1"),
+        ],
+        &["w", "M"],
+        &[],
+    );
+    let leer = b.band(&BandAnfrage { frage: f.clone() }).unwrap();
+    assert!(leer.kasten.is_empty());
+    assert_eq!(leer.baender, Ok(Vec::new()));
+
+    f.bereiche.push(Bereichsangabe {
+        groesse: GroesseName::neu("q"),
+        von: "5000".to_owned(),
+        bis: "15000".to_owned(),
+    });
+    let antwort = b.band(&BandAnfrage { frage: f }).unwrap();
+    assert_eq!(antwort.kasten.len(), 1);
+    assert_eq!(antwort.kasten[0].herkunft, Bandherkunft::Bereich);
+    let laeufe = antwort.baender.unwrap();
+    let w = laeufe[0]
+        .kurven
+        .iter()
+        .find(|k| k.feld.als_str() == "w")
+        .unwrap();
+    assert_eq!(w.wirkende, [GroesseName::neu("q")]);
+    assert!((w.x.last().unwrap() - 2.0).abs() < 1e-12);
+    let skala = w
+        .oben
+        .iter()
+        .chain(&w.unten)
+        .fold(0.0_f64, |m, v| m.max(v.abs()));
+    for (u, o) in w.unten.iter().zip(&w.oben) {
+        // Mitte des Bands = Wert am Arbeitspunkt, halbe Breite = halber Wert.
+        let mitte = (u + o) / 2.0;
+        assert!(((o - u) - mitte.abs()).abs() < 1e-6 * skala, "{u} {o}");
+    }
 }

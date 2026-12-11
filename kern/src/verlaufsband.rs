@@ -154,42 +154,86 @@ pub fn verlaufsband(
     let anteil: Vec<f64> = (0..punkte)
         .map(|i| i as f64 / (punkte - 1) as f64)
         .collect();
+    let mut baender = verlaufsbaender(frage, belegung, kasten, &[feld], &anteil, None)?;
+    baender.pop().ok_or(Verlaufsbandfehler::KeinVerlauf)
+}
+
+/// Die Bänder mehrerer Verläufe über demselben Kasten an den Anteilen `anteil` (aus
+/// `0..=1`, aufsteigend) ihres Bereichs: jede Ecke wird nur einmal gelöst und liefert alle
+/// Verläufe. Gerechnet wird über die Ecken der Größen, die einen der Verläufe berühren;
+/// [`Verlaufsband::wirkende`] nennt je Verlauf die, die ihn berühren (die übrigen Ecken
+/// ändern ihn nicht). `vorlage` startet den Arbeitspunkt warm (Lösung derselben Frage).
+///
+/// # Errors
+/// Wie [`verlaufsband`]; [`Verlaufsbandfehler::KeinVerlauf`], wenn einer der Verläufe
+/// nicht gelöst ist oder `anteil` leer ist.
+pub fn verlaufsbaender(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    kasten: &[Kastengroesse],
+    felder: &[GroesseId],
+    anteil: &[f64],
+    vorlage: Option<&Vorlage>,
+) -> Result<Vec<Verlaufsband>, Verlaufsbandfehler> {
+    if anteil.is_empty() {
+        return Err(Verlaufsbandfehler::KeinVerlauf);
+    }
     let nicht_rechenbar = |ecke: Vec<(GroesseId, f64)>| {
         move |fehler: RechenFehler| Verlaufsbandfehler::NichtRechenbar { ecke, fehler }
     };
     let loesung = Ort::neu(frage, belegung)
+        .map(|o| match vorlage {
+            Some(v) => o.mit_vorlage(v),
+            None => o,
+        })
         .and_then(Ort::loese)
         .map_err(nicht_rechenbar(Vec::new()))?;
-    let lauf = loesung
-        .verlauf(feld)
-        .ok_or(Verlaufsbandfehler::KeinVerlauf)?
-        .lauf();
-    let (x, am_wert) = loesung
-        .verlauf_an_anteilen(feld, &anteil)
-        .ok_or(Verlaufsbandfehler::KeinVerlauf)?;
-    // Wirkende Größen aus den Ableitungen am Arbeitspunkt; fehlen sie, alle.
-    let wirkende: Vec<&Kastengroesse> = match loesung.verlauf_ableitungen(feld) {
-        Some(ableitungen) => kasten
-            .iter()
-            .filter(|k| {
-                ableitungen.iter().any(|a| {
-                    a.bekannt() == k.groesse() && a.dx().iter().chain(a.dwerte()).any(|d| *d != 0.0)
+    let mut baender = Vec::with_capacity(felder.len());
+    for &feld in felder {
+        let lauf = loesung
+            .verlauf(feld)
+            .ok_or(Verlaufsbandfehler::KeinVerlauf)?
+            .lauf();
+        let (x, am_wert) = loesung
+            .verlauf_an_anteilen(feld, anteil)
+            .ok_or(Verlaufsbandfehler::KeinVerlauf)?;
+        // Wirkende Größen aus den Ableitungen am Arbeitspunkt; fehlen sie, alle.
+        let wirkende: Vec<GroesseId> = match loesung.verlauf_ableitungen(feld) {
+            Some(ableitungen) => kasten
+                .iter()
+                .map(Kastengroesse::groesse)
+                .filter(|&g| {
+                    ableitungen.iter().any(|a| {
+                        a.bekannt() == g && a.dx().iter().chain(a.dwerte()).any(|d| *d != 0.0)
+                    })
                 })
-            })
-            .collect(),
-        None => kasten.iter().collect(),
-    };
-    let ecken = u32::try_from(wirkende.len())
-        .ok()
-        .and_then(|n| 1_usize.checked_shl(n))
+                .collect(),
+            None => kasten.iter().map(Kastengroesse::groesse).collect(),
+        };
+        baender.push(Verlaufsband {
+            feld,
+            lauf,
+            anteil: anteil.to_vec(),
+            x,
+            unten: am_wert.clone(),
+            oben: am_wert.clone(),
+            am_wert,
+            wirkende,
+            ecken: 0,
+        });
+    }
+    // Die Ecken laufen über alle Größen, die irgendeinen der Verläufe berühren.
+    let wirkende: Vec<&Kastengroesse> = kasten
+        .iter()
+        .filter(|k| baender.iter().any(|b| b.wirkende.contains(&k.groesse())))
+        .collect();
+    let zahl = |n: usize| u32::try_from(n).ok().and_then(|n| 1_usize.checked_shl(n));
+    let ecken = zahl(wirkende.len())
         .filter(|&n| n <= GRENZE_BANDECKEN)
         .ok_or(Verlaufsbandfehler::ZuVieleEcken {
-            anzahl: 1_usize
-                .checked_shl(u32::try_from(wirkende.len()).unwrap_or(u32::MAX))
-                .unwrap_or(usize::MAX),
+            anzahl: zahl(wirkende.len()).unwrap_or(usize::MAX),
         })?;
     let vorlage: Vorlage = loesung.vorlage();
-    let (mut unten, mut oben) = (am_wert.clone(), am_wert.clone());
     for maske in 0..ecken {
         let ecke: Vec<(GroesseId, f64)> = wirkende
             .iter()
@@ -207,27 +251,24 @@ pub fn verlaufsband(
         for &(g, w) in &ecke {
             b.setze(g, w);
         }
-        let werte = Ort::neu(frage, &b)
+        let an_ecke = Ort::neu(frage, &b)
             .map(|o| o.mit_vorlage(&vorlage).ohne_einfluss())
             .and_then(Ort::loese)
-            .map_err(nicht_rechenbar(ecke.clone()))?
-            .verlauf_an_anteilen(feld, &anteil)
-            .ok_or(Verlaufsbandfehler::KeinVerlauf)?
-            .1;
-        for ((w, u), o) in werte.iter().zip(&mut unten).zip(&mut oben) {
-            *u = u.min(*w);
-            *o = o.max(*w);
+            .map_err(nicht_rechenbar(ecke.clone()))?;
+        for band in &mut baender {
+            let werte = an_ecke
+                .verlauf_an_anteilen(band.feld, anteil)
+                .ok_or(Verlaufsbandfehler::KeinVerlauf)?
+                .1;
+            for ((w, u), o) in werte.iter().zip(&mut band.unten).zip(&mut band.oben) {
+                *u = u.min(*w);
+                *o = o.max(*w);
+            }
         }
     }
-    Ok(Verlaufsband {
-        feld,
-        lauf,
-        anteil,
-        x,
-        am_wert,
-        unten,
-        oben,
-        wirkende: wirkende.iter().map(|k| k.groesse()).collect(),
-        ecken,
-    })
+    // Je Verlauf zählen die Ecken seiner eigenen wirkenden Größen.
+    for band in &mut baender {
+        band.ecken = zahl(band.wirkende.len()).unwrap_or(usize::MAX);
+    }
+    Ok(baender)
 }

@@ -189,3 +189,69 @@ pub struct Geisterkurve {
     /// Änderung jedes Werts an seiner mitwandernden Stützstelle, in der Einheit des Verlaufs.
     pub dwerte: Vec<f64>,
 }
+
+/// Anfrage nach dem Band um die Verläufe (Scheibe 7 Teil B): kleinster und größter Wert
+/// jedes Verlaufs, wenn die unsicheren Größen mit Bereich und die Größen über einem
+/// Bereich der Frage (`range`) ihre Spannen durchlaufen. Im Hintergrund nach der Antwort.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BandAnfrage {
+    /// Die Frage, wie sie gestellt wurde.
+    pub frage: crate::Frage,
+}
+
+/// Woher eine Größe im Kasten des Bands kommt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bandherkunft {
+    /// Im Modell `unsicher` mit Bereich.
+    Unsicher,
+    /// Über einen Bereich der Frage (`range Q = a..b`).
+    Bereich,
+}
+
+/// Eine Größe, über deren Spanne das Band läuft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bandgroesse {
+    /// Die Größe.
+    pub groesse: GroesseName,
+    /// Unsicher oder über einen Bereich der Frage.
+    pub herkunft: Bandherkunft,
+    /// Untere Grenze der Spanne in der Einheit der Größe.
+    pub von: f64,
+    /// Obere Grenze der Spanne in der Einheit der Größe.
+    pub bis: f64,
+}
+
+/// Das Band um die Verläufe einer Frage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bandantwort {
+    /// Der Kasten: alle Größen mit Spanne. Leer, wenn die Frage keine hat (dann auch
+    /// keine Bänder).
+    pub kasten: Vec<Bandgroesse>,
+    /// Die Bänder, oder warum es keine gibt (Satz in der Sprache der Anfrage).
+    pub baender: Result<Vec<Laufband>, String>,
+}
+
+/// Die Bänder der Verläufe einer Laufgröße.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Laufband {
+    /// Die Laufgröße, wie [`Laufbild::lauf`].
+    pub lauf: GroesseName,
+    /// Je Verlauf sein Band.
+    pub kurven: Vec<Bandkurve>,
+}
+
+/// Das Band eines Verlaufs: an Stellen `x` (Arbeitspunkt, Einheit der Laufgröße) der
+/// kleinste und größte Wert über alle Ecken des Kastens (Einheit des Verlaufs).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bandkurve {
+    /// Der Verlauf.
+    pub feld: GroesseName,
+    /// Stellen am Arbeitspunkt, aufsteigend.
+    pub x: Vec<f64>,
+    /// Kleinster Wert je Stelle.
+    pub unten: Vec<f64>,
+    /// Größter Wert je Stelle.
+    pub oben: Vec<f64>,
+    /// Die Größen des Kastens, die diesen Verlauf ändern.
+    pub wirkende: Vec<GroesseName>,
+}

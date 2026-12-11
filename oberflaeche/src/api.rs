@@ -485,6 +485,18 @@ mod endpunkte {
         im_dienst(move |b| b.geister(&anfrage)).await
     }
 
+    /// Band um die Verläufe (Scheibe 7 Teil B): über die unsicheren Größen und die Bereiche
+    /// der Frage.
+    ///
+    /// # Errors
+    /// Nur Fehler der Übertragung; Fehler der Frage stehen im inneren `Result`.
+    #[server(input = Json)]
+    pub async fn band_holen(
+        anfrage: protokoll::BandAnfrage,
+    ) -> Result<Result<protokoll::Bandantwort, FrageFehler>, ServerFnError> {
+        im_dienst(move |b| b.band(&anfrage)).await
+    }
+
     /// Verlauf einer Frage über einer bekannten Größe.
     ///
     /// # Errors
