@@ -657,27 +657,42 @@ fn eins(
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
-        Befehl::FormelAnlegen { name, formel, ort } => {
-            let wunsch = if name.trim().is_empty() {
-                t!("Formel", "Formula")
-            } else {
-                name.trim()
-            };
+        Befehl::StartwertAnlegen {
+            feld,
+            anfang,
+            angaben,
+        } => {
+            let wunsch = angaben.name.trim();
             let name = q
-                .freier_name(ebene, Elementart::Block, wunsch)
+                .freier_name(ebene, Elementart::Groesse, wunsch)
                 .ok_or_else(|| {
                     abgelehnt(t!(
-                        format!("„{wunsch}“ ist kein gültiger Blockname"),
-                        format!("“{wunsch}” is not a valid block name")
+                        format!("„{wunsch}“ ist kein gültiger Name"),
+                        format!("“{wunsch}” is not a valid name")
                     ))
                 })?;
-            let entwurf = Entwurf::Formel {
-                name: name.clone(),
-                formel: formel.clone(),
-            };
-            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+            let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
+            q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
                 .map_err(|f| aus_kern(&f))?;
-            Ok(einzeln(q, Some(format!("block:{name}"))))
+            let block = [
+                t!(format!("Startwert {feld}"), format!("Initial value {feld}")),
+                t!("Startwert", "Initial value").to_owned(),
+            ]
+            .into_iter()
+            .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+            .ok_or_else(|| {
+                abgelehnt(t!(
+                    "Kein freier Name für den Block",
+                    "No free name for the block"
+                ))
+            })?;
+            let entwurf = Entwurf::Formel {
+                name: block,
+                formel: format!("{}({}) = {name}", feld.trim(), anfang.trim()),
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, None)
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("groesse:{name}"))))
         }
         Befehl::Verbinden {
             block,

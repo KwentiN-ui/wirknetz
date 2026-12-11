@@ -727,33 +727,30 @@ fn laufgroesse_und_verlaeufe_anlegen_und_aendern() {
         }
     );
     assert_eq!(rolle("F"), Laufrolle::Keine);
-    // Startwert eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt.
+    // Startwert eines Verlaufs: Größe v0 und Block `v(0) = v0` in einem Schritt; ist v0
+    // vergeben, nimmt der Server den nächsten freien Namen und nennt ihn im Block.
     let mut v0 = angaben("v0");
     v0.einheit = "m/s".to_owned();
     v0.art = Art::Folgt;
-    let erg = befehl(
-        &ord,
-        "m.wn",
-        Ebenenwahl::Oberste,
-        Befehl::Mehrere(vec![
-            Befehl::GroesseAnlegen {
-                angaben: v0,
-                ort: None,
-            },
-            Befehl::FormelAnlegen {
-                name: "Startwert v".to_owned(),
-                formel: "v(0) = v0".to_owned(),
-                ort: None,
-            },
-        ]),
-    );
+    let startwert = || Befehl::StartwertAnlegen {
+        feld: "v".to_owned(),
+        anfang: "0".to_owned(),
+        angaben: v0.clone(),
+    };
+    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, startwert());
     assert!(
-        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        matches!(&erg, Befehlsergebnis::Gespeichert { waehle: Some(w), .. } if w == "groesse:v0"),
         "{erg:?}"
     );
+    let erg = befehl(&ord, "m.wn", Ebenenwahl::Oberste, startwert());
+    let Befehlsergebnis::Gespeichert {
+        waehle: Some(w), ..
+    } = erg
+    else {
+        panic!("{erg:?}");
+    };
+    let neu = w.strip_prefix("groesse:").unwrap().to_owned();
+    assert_ne!(neu, "v0");
     let t = text(&ord, "m.wn");
-    assert!(
-        t.contains("block Startwert v:") && t.contains("v(0) = v0"),
-        "{t}"
-    );
+    assert!(t.contains(&format!("v(0) = {neu}")), "{t}");
 }

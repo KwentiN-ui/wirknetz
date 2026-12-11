@@ -394,8 +394,8 @@ impl fmt::Display for FeldFehler {
             ),
             Self::Punktwert { punkt, groesse } => schreibe!(
                 f,
-                "Punkt \"{punkt}\": \"{groesse}\" ist ein Verlauf oder eine Laufgröße und hat keinen einzelnen Wert; für einen Startwert eine Größe {groesse}0 mit dem Block {groesse}(0) = {groesse}0 anlegen",
-                "point \"{punkt}\": \"{groesse}\" is a field or domain and has no single value; for an initial value create a quantity {groesse}0 with the block {groesse}(0) = {groesse}0"
+                "Punkt \"{punkt}\": \"{groesse}\" ist ein Verlauf oder eine Laufgröße und hat keinen einzelnen Wert. Bekannt sind Zahlen: für einen Verlauf etwa ein Startwert {groesse}0 mit dem Block {groesse}(0) = {groesse}0, für eine Laufgröße ihre Grenzen",
+                "point \"{punkt}\": \"{groesse}\" is a field or domain and has no single value. Known are numbers: for a field e.g. an initial value {groesse}0 with the block {groesse}(0) = {groesse}0, for a domain its bounds"
             ),
             Self::GrenzeLaeuft { lauf } => schreibe!(
                 f,

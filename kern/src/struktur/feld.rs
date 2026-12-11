@@ -110,8 +110,8 @@ fn schreibe_ohne_gleichung(
     } else {
         schreibe!(
             f,
-            "über {lauf} {} für alle Stellen: {} Verläufe ({}), aber nur {} Gleichungen über {lauf}",
-            "over {lauf} {} for all positions: {} fields ({}), but only {} equations over {lauf}",
+            "über {lauf} {} für alle Stellen: {} von {} haben keine eigene Gleichung",
+            "over {lauf} {} for all positions: {} of {} have no equation of their own",
             if fehlen == 1 {
                 t!("fehlt eine Gleichung", "an equation is missing").to_owned()
             } else {
@@ -120,9 +120,8 @@ fn schreibe_ohne_gleichung(
                     format!("{fehlen} equations are missing")
                 )
             },
-            felder.len(),
-            aufzaehlung(felder),
-            felder.len() - fehlen
+            fehlen,
+            aufzaehlung(felder)
         )?;
     }
     schreibe!(

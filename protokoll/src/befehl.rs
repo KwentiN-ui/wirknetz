@@ -100,15 +100,16 @@ pub enum Befehl {
         /// Ort der Mitte.
         ort: Option<(i32, i32)>,
     },
-    /// Einen Block mit einer Formel anlegen, etwa die Anfangsbedingung `v(0) = v0` eines
-    /// Verlaufs. Ist der Name vergeben, nimmt der Dienst den nächsten freien.
-    FormelAnlegen {
-        /// Wunschname.
-        name: String,
-        /// Die Formel, wie im Text.
-        formel: String,
-        /// Ort der Mitte.
-        ort: Option<(i32, i32)>,
+    /// Den Startwert eines Verlaufs anlegen: eine neue Größe (Wunschname in `angaben`; ist
+    /// er vergeben, der nächste freie) und den Block `feld(anfang) = neu`, in einem Schritt.
+    /// Gewählt ist danach die neue Größe (`groesse:name`).
+    StartwertAnlegen {
+        /// Der Verlauf.
+        feld: String,
+        /// Die Stelle, etwa die untere Grenze der Laufgröße (`0`).
+        anfang: String,
+        /// Die neue Größe.
+        angaben: Groessenangaben,
     },
     /// Eine Größe an einen Block hängen (Abhängigkeit, Waage auf der linken Seite, Stärke
     /// mit Exponent 1) oder sie lösen.

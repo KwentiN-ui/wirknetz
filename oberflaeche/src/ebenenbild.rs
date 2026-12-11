@@ -719,7 +719,26 @@ pub(crate) fn Ebenenansicht(
                 .filter(|w| !w.starts_with("katalogzeile:") && !w.starts_with("katalogzelle:"))
             {
                 b.waehle.set(None);
-                steuer.gehe(&[(ELEMENT, Some(w))], true);
+                // Ein neuer Startwert: in der Frage bekannt mit seinem Wert (die Adresse ist
+                // die Quelle der Frage).
+                let bekannt = b.neben.try_update(|n| n.startwert_bekannt.take()).flatten();
+                match bekannt {
+                    Some(eintrag) => {
+                        let mut q = steuer.abfrage.get_untracked();
+                        q.replace(ELEMENT, w);
+                        q.insert("bekannt", eintrag);
+                        let ziel = steuer.hin(&steuer.datei.get_untracked(), &q);
+                        (steuer.navigate)(
+                            &ziel,
+                            NavigateOptions {
+                                replace: true,
+                                scroll: false,
+                                ..NavigateOptions::default()
+                            },
+                        );
+                    }
+                    None => steuer.gehe(&[(ELEMENT, Some(w))], true),
+                }
             }
         });
     }
@@ -2041,7 +2060,7 @@ fn Lagebild(
             <div class="ebene-werkzeug" on:pointerdown=|ev| ev.stop_propagation() on:dblclick=|ev| ev.stop_propagation()>
                 <button type="button" data-werkzeug="groesse" title=t!("Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)", "New quantity (key N, or double-click on a free spot)") on:click=move |_| { zeichnen.neu_lauf.set(false); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Größe", "+ Quantity")}</button>
                 <button type="button" data-werkzeug="laufgroesse" title=t!("Neue Laufgröße (Domain): Zeit t, Ort x … mit Grenzen von..bis. Größen können dann als Verlauf über ihr angelegt werden.", "New domain: time t, position x … with bounds from..to. Quantities can then be created as a field over it.") on:click=move |_| { zeichnen.neu_lauf.set(true); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Laufgröße", "+ Domain")}</button>
-                <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
+                <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.neu_lauf.set(false); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
                 <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
                 {move || (!b.im_baustein_gebunden()).then(|| view! {
                     <button type="button" data-werkzeug="skizze" title=t!("Neue Skizze: ebene Geometrie mit Bedingungen; Maße, Abstände, Koordinaten und Flächenwerte stehen dem Modell zur Verfügung. Doppelklick auf den Knoten öffnet sie", "New sketch: planar geometry with constraints; dimensions, distances, coordinates and area values are available to the model. Double-click the node to open it") on:click=move |_| b.fuehre(Befehl::WerkzeugAnlegen { art: protokoll::Werkzeugart::Skizze, name: t!("Skizze", "Sketch").to_owned() }, t!("Skizze angelegt (Doppelklick öffnet sie)", "Sketch created (double-click opens it)"))>{t!("+ Skizze", "+ Sketch")}</button>

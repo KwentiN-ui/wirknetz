@@ -98,9 +98,30 @@ pub(crate) struct Neben {
     /// Ein neues Element (`art:name`), das nicht auf anderen liegen soll: Das nächste Bild
     /// rückt es frei.
     pub(crate) frei_legen: Option<String>,
+    /// Ein Startwert wird angelegt: der Wert, den seine neue Größe in der Frage bekommen
+    /// soll; nach dem Speichern `name:wert` für die Adresse (Name vom Server).
+    pub(crate) startwert: Option<String>,
+    /// Nach dem Speichern eines Startwerts: `name:wert`, den die Ebene als bekannt in die
+    /// Adresse schreibt.
+    pub(crate) startwert_bekannt: Option<String>,
 }
 
 impl Bearbeiten {
+    /// Nach dem Speichern eines Startwerts: `name:wert` für die Adresse, mit dem Namen,
+    /// den der Server gewählt hat.
+    fn nach_startwert(self, befehl: &Befehl, waehle: Option<&str>) {
+        if !matches!(befehl, Befehl::StartwertAnlegen { .. }) {
+            return;
+        }
+        let name = waehle
+            .and_then(|w| w.strip_prefix("groesse:"))
+            .map(str::to_owned);
+        self.neben.update(|n| {
+            let wert = n.startwert.take();
+            n.startwert_bekannt = name.zip(wert).map(|(g, w)| format!("{g}:{w}"));
+        });
+    }
+
     /// Legt den Zustand an und stellt ihn bereit.
     pub(crate) fn bereitstellen(werkstand: Werkstand, bildstand: Bildstand) -> Self {
         let b = Self {
@@ -270,6 +291,7 @@ impl Bearbeiten {
                 })) => {
                     let _ = self.vorschau.try_set(None);
                     let _ = self.zeige.try_set(zeige);
+                    self.neben.update(|n| n.startwert = None);
                     self.melde_mit(grund, true, vorschlaege);
                 }
                 Ok(Ok(Befehlsergebnis::Unveraendert)) => {
@@ -431,6 +453,7 @@ impl Bearbeiten {
                         let w = waehle.clone();
                         self.neben.update(|n| n.frei_legen = w);
                     }
+                    self.nach_startwert(&befehl, waehle.as_deref());
                     self.werkstand.gesehen(stand);
                     if waehle.is_some() {
                         self.waehle.set(waehle);
@@ -883,10 +906,6 @@ pub(crate) fn TeilWahl(
 /// bekannt; bekannt ist sein Wert am Anfang. Der Knopf legt in einem Schritt die Größe
 /// `v0` und den Block `v(0) = v0` an und setzt `v0` in der Frage als bekannt mit dem Wert.
 #[component]
-#[expect(
-    clippy::too_many_lines,
-    reason = "Größe, Block und Adresse der Frage in einem Schritt"
-)]
 pub(crate) fn StartwertAnlegen(
     /// Der Verlauf.
     info: protokoll::GroesseInfo,
@@ -904,22 +923,17 @@ pub(crate) fn StartwertAnlegen(
     let bildstand = use_context::<Bildstand>()?;
     // Nur in den Fragen (dort gibt es die Bitte um einen Wert) wird der Startwert bekannt.
     let in_frage = use_context::<crate::teile::WertAnfrage>().is_some();
-    let ort = leptos_router::hooks::use_location();
-    let gehe = leptos_router::hooks::use_navigate();
     let name = name.to_string();
     let anfang = bildstand
         .untere_grenze(&lauf)
         .unwrap_or_else(|| "0".to_owned());
-    // Der erste freie Name: v0, v0_2, …
-    let start_name = std::iter::once(format!("{name}0"))
-        .chain((2..1000).map(|i| format!("{name}0_{i}")))
-        .find(|n| !bildstand.hat_namen(n))
-        .unwrap_or_default();
+    let start_name = format!("{name}0");
     let schon = bildstand.hat_namen(&t!(
         format!("Startwert {name}"),
         format!("Initial value {name}")
     ));
     let wert = RwSignal::new(String::new());
+    let fehler = RwSignal::new(false);
     let los = {
         let (name, lauf, anfang, start_name, einheit) = (
             name.clone(),
@@ -930,10 +944,17 @@ pub(crate) fn StartwertAnlegen(
         );
         move || {
             let w = wert.get_untracked().trim().replace(',', ".");
+            // Nur eine Zahl (oder leer: dann bleibt der Wert offen).
+            let zahl = w.parse::<f64>().ok().filter(|x| x.is_finite());
+            if !w.is_empty() && zahl.is_none() {
+                fehler.set(true);
+                return;
+            }
+            fehler.set(false);
             // Ein Startwert ist oft null oder negativ: Dann braucht er einen Bereich mit
             // unterer Grenze unter null (ohne Bereich nimmt wirknetz nur positive Werte).
-            let bereich = match w.parse::<f64>() {
-                Ok(x) if x <= 0.0 => {
+            let bereich = match zahl {
+                Some(x) if x <= 0.0 => {
                     let rand = (x.abs() * 10.0).max(10.0);
                     format!("{}..{}", -rand, rand)
                 }
@@ -951,39 +972,21 @@ pub(crate) fn StartwertAnlegen(
                 anschluss: false,
                 lauf: Laufrolle::Keine,
             };
+            // Den Wert schreibt die Ebene nach dem Speichern als bekannt in die Adresse,
+            // unter dem Namen, den der Server gewählt hat.
+            let neu = (in_frage && zahl.is_some()).then(|| w.clone());
+            b.neben.update(|n| n.startwert = neu);
             b.fuehre(
-                Befehl::Mehrere(vec![
-                    Befehl::GroesseAnlegen { angaben, ort: None },
-                    Befehl::FormelAnlegen {
-                        name: t!(format!("Startwert {name}"), format!("Initial value {name}")),
-                        formel: format!("{name}({anfang}) = {start_name}"),
-                        ort: None,
-                    },
-                ]),
+                Befehl::StartwertAnlegen {
+                    feld: name.clone(),
+                    anfang: anfang.clone(),
+                    angaben,
+                },
                 &t!(
-                    format!("Startwert {start_name} angelegt: {name}({anfang}) = {start_name}"),
-                    format!("Initial value {start_name} created: {name}({anfang}) = {start_name}")
+                    format!("Startwert angelegt: {name}({anfang}) = {start_name}"),
+                    format!("Initial value created: {name}({anfang}) = {start_name}")
                 ),
             );
-            // In der Frage bekannt mit dem Wert: über die Adresse, die Quelle der Frage. So
-            // übersteht er den Neubau des Frage-Bereichs, wenn das Modell gespeichert ist.
-            if !w.is_empty() && in_frage {
-                let suche = ort.query.get_untracked().to_query_string();
-                let suche = if suche == "?" { String::new() } else { suche };
-                let trenner = if suche.is_empty() { "?" } else { "&" };
-                let ziel = format!(
-                    "{}{suche}{trenner}bekannt={start_name}:{w}",
-                    ort.pathname.get_untracked()
-                );
-                gehe(
-                    &ziel,
-                    leptos_router::NavigateOptions {
-                        replace: true,
-                        scroll: false,
-                        ..leptos_router::NavigateOptions::default()
-                    },
-                );
-            }
         }
     };
     let los2 = los.clone();
@@ -1008,6 +1011,7 @@ pub(crate) fn StartwertAnlegen(
                         format!("Creates the quantity {start_name} and the block {name}({anfang}) = {start_name} and sets {start_name} as known in the question")
                     ) on:click=move |_| los()>{t!("Startwert festlegen", "Set initial value")}</button>
                 </div>
+                {move || fehler.get().then(|| view! { <p class="fehler-satz">{t!("Bitte eine Zahl eingeben, etwa 0 oder 1,5", "Please enter a number, e.g. 0 or 1.5")}</p> })}
             })}
         </div>
     })

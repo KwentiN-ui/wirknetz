@@ -611,7 +611,6 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             .try_with(|r| r == crate::zeichnen::LAUF_WERT)
             .unwrap_or(false)
     };
-    let ist_zahl = move || rolle.try_with(String::is_empty).unwrap_or(true);
     let aendern = {
         let name = name.clone();
         move || {
@@ -641,7 +640,9 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             {
                 return;
             }
-            let zahl = lauf == protokoll::Laufrolle::Keine;
+            // Eine Laufgröße hat keine Art und keinen Bereich außer ihren Grenzen; ein
+            // Verlauf behält beide.
+            let zahl = !matches!(lauf, protokoll::Laufrolle::Laufgroesse { .. });
             b.fuehre(
                 Befehl::GroesseAendern {
                     name: name.clone(),
@@ -732,7 +733,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 let name = name.clone();
                 move || crate::zeichnen::rollen_hinweis(&rolle.try_get().unwrap_or_default(), &name).map(|h| view! { <p class="rest rollen-hinweis">{h}</p> })
             }
-            <label class="eigenschaft-feld" style:display=move || if ist_zahl() { "" } else { "none" }>
+            <label class="eigenschaft-feld" style:display=move || if ist_lauf() { "none" } else { "" }>
                 <span>{t!("Art", "Kind")}</span>
                 <select data-feld="art" on:change=move |ev| { art.try_set(art_aus(&event_target_value(&ev))); aendern_art(); }>
                     {arten().into_iter().map(|(a, t)| view! { <option value=art_wert(a) selected=a == g.art>{t}</option> }).collect_view()}
@@ -740,7 +741,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             </label>
             {
                 let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1", "from..to, e.g. 0.02..0.1"));
-                view! { <div style:display=move || if ist_zahl() { "" } else { "none" }>{bereich_feld}</div> }
+                view! { <div style:display=move || if ist_lauf() { "none" } else { "" }>{bereich_feld}</div> }
             }
             // Unsicher ohne Bereich: Die Antwort kann ihre Unschärfe nicht zeigen (Scheibe 6).
             {move || (art.try_get() == Some(protokoll::Art::Unsicher) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
