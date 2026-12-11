@@ -132,4 +132,28 @@ fn balken_liefert_laufbild() {
     assert!((bild.x[groesste.0] - n.stelle.unwrap()).abs() < 0.05);
     // Der Nachweis über f ist kein Lauf-Nachweis.
     assert_eq!(bild.nachweise.len(), 1);
+
+    // Warmer Start beim Ziehen: nach einer Frage mit anderem h liefert dieselbe Frage
+    // dieselbe Durchbiegung wie kalt.
+    let mut gezogen = f.clone();
+    for e in &mut gezogen.groessen {
+        if e.groesse.als_str() == "h" {
+            e.rolle = Rolle::Bekannt("0.12".to_owned());
+        }
+    }
+    let kalt = m.groesse.as_ref().unwrap().1;
+    let bei_h12 = durchbiegung(&b.frage(&gezogen).unwrap()).unwrap();
+    let warm = durchbiegung(&b.frage(&f).unwrap()).unwrap();
+    assert!(bei_h12 < kalt);
+    assert!((warm / kalt - 1.0).abs() < 1e-9, "warm {warm}, kalt {kalt}");
+}
+
+fn durchbiegung(a: &protokoll::Antwort) -> Option<f64> {
+    let m = a
+        .laeufe
+        .first()?
+        .marken
+        .iter()
+        .find(|m| m.art == Markenart::Groesster)?;
+    Some(m.groesse.as_ref()?.1)
 }
