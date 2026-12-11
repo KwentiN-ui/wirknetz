@@ -8,7 +8,7 @@
 //   node pruefung/scheibe7.js http://127.0.0.1:3017 [Ordner für Bilder]
 //
 // Balken: zwei Karten (w, M) im Kopf, Klick öffnet die Ansicht mit vier Kurven und der
-// Auslastung der Spannung; Marke f, Lagerzeichen (links Wand, rechts Dreieck), Fadenkreuz
+// Auslastung der Spannung; Marke f, Bedingungen als neutrale Marken mit Formeln (keine Lagerzeichen), Fadenkreuz
 // mit Werten aller Streifen; die Waage im Einfluss ist da. Überfahren von h im Einfluss zeigt
 // Geisterkurven ±10 % (w und phi, nicht M), von L auch über das Ende hinaus. Ziehen von h
 // zeigt die Kurven vom Beginn blass, nach dem Loslassen nicht mehr. Hochlauf: Achse t,
@@ -65,8 +65,9 @@ async function lauf(sprache) {
   pruefe(await p.locator('[data-marke=f]').count() === 1, 'Marke f');
   pruefe(await p.locator('[data-marke="ungünstigste"]').count() === 1, 'ungünstigste Stelle der Spannung');
   pruefe(await p.locator('[data-marke=sprung]').count() === 1, 'Sprung der Querkraft');
-  const bed = await p.locator('g.lauf-bedingung').evaluateAll(g => g.map(x => [x.dataset.bedingung, x.querySelector('.wand') ? 'wand' : x.querySelector('polygon') ? 'dreieck' : '?']));
-  pruefe(JSON.stringify(bed) === JSON.stringify([['w,phi', 'wand'], ['w,M', 'dreieck']]), `Lagerzeichen ${JSON.stringify(bed)}`);
+  const bed = await p.locator('g.lauf-bedingung').evaluateAll(g => g.map(x => [x.dataset.bedingung, x.classList.contains('wert-fest'), x.querySelector('.bedingung-text').textContent]));
+  pruefe(JSON.stringify(bed) === JSON.stringify([['w,phi', true, 'w(0) = 0, phi(0) = 0'], ['w,M', true, 'w(L) = 0, M(L) = 0']]), `Bedingungen als Formeln ${JSON.stringify(bed)}`);
+  pruefe(await p.locator('g.lauf-schema polygon, g.lauf-schema .wand').count() === 0, 'keine Lagerzeichen');
   await bild('2_ansicht');
 
   schritt = 'Fadenkreuz'; console.log(`[${sprache}] ${schritt}`);

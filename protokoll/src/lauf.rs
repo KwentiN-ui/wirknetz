@@ -53,7 +53,7 @@ pub struct Laufkurve {
     /// Stufe in der Kette der Ableitungen (`der(w) = phi`, `der(phi) = M/(E*I)`): 0 für
     /// einen Verlauf, der selbst nicht Ableitung eines anderen ist, sonst eins mehr als
     /// der abgeleitete. `None`, wenn die Feldblöcke keine Kette ergeben. Die Oberfläche
-    /// ordnet danach und zeichnet Bedingungen der Stufen 0 und 1 als Lagerzeichen.
+    /// ordnet die Streifen danach.
     pub stufe: Option<u8>,
     /// Werte in der Einheit des Verlaufs, so viele wie Stützstellen.
     pub werte: Vec<f64>,

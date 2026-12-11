@@ -1192,9 +1192,9 @@ button > span.verborgen { display: none; }
 .lauf-svg .nachweis-marke.verletzt circle { stroke: var(--senkt); }
 .lauf-svg .nachweis-marke.verletzt text { fill: var(--senkt); }
 .lauf-svg .schema-linie { stroke: var(--text); stroke-width: 4; stroke-linecap: round; }
-.lauf-svg .lager { fill: #fff; stroke: var(--text); stroke-width: 1.5; }
-.lauf-svg .lager.wand { stroke-width: 3; }
-.lauf-svg .lager.offen { fill: #fff; }
+.lauf-svg .bedingung-strich { stroke: var(--text); stroke-width: 1.5; }
+.lauf-svg .bedingung-marke { fill: #fff; stroke: var(--text); stroke-width: 1.5; }
+.lauf-svg .wert-fest .bedingung-marke { fill: var(--text); }
 .lauf-svg .bedingung-text { fill: var(--leise); font-size: 12px; }
 .lauf-svg .lauf-bedingung { cursor: help; }
 .lauf-svg .kreuz { stroke: var(--text); stroke-opacity: 0.45; stroke-width: 1; pointer-events: none; }
