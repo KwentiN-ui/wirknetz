@@ -1257,8 +1257,13 @@ pub(crate) fn nachweiswert(
         let Some(Seiten::Ungleichung(links, rechts)) = frage.seiten(block) else {
             return None;
         };
-        let wert = |g: GroesseId| loesung.wert(g);
-        let (l, r) = (links.wert(&wert)?, rechts.wert(&wert)?);
+        // Über Verläufe: Kennzahlen oder die ungünstigste Stelle.
+        let (l, r) = if let Some(seiten) = loesung.seiten_im_verlauf(links, rechts, !mit_abstand) {
+            seiten.map(|(l, r, _)| (l, r))?
+        } else {
+            let wert = |g: GroesseId| loesung.wert(g);
+            (links.wert(&wert)?, rechts.wert(&wert)?)
+        };
         (l.is_finite() && r.is_finite()).then_some((l, r))
     };
     let wert = if mit_abstand {

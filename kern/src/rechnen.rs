@@ -2723,6 +2723,27 @@ impl<'f, 'm> Loesung<'f, 'm> {
             .kurve(self.ort.frage, &self.ort.gitter, &self.ort.werte, feld)
     }
 
+    /// Die Frage löst Verläufe (dann lohnt eine [`Vorlage`] für Nachbarpunkte).
+    pub(crate) fn hat_verlaeufe(&self) -> bool {
+        self.ort.feld.is_some()
+    }
+
+    /// Ein gelöster Verlauf an Anteilen `s` seines Bereichs (`x = Anfang + s·Spanne`):
+    /// Stellen und Werte in den Einheiten von Laufgröße und Verlauf; an einer Bruchstelle
+    /// der Wert rechts davon. Gleiche Anteile treffen bei anderer Länge dieselbe Stelle des
+    /// Bauteils (für Bänder über einen Kasten). `None`, wenn `feld` kein gelöster Verlauf ist.
+    #[must_use]
+    pub fn verlauf_an_anteilen(
+        &self,
+        feld: GroesseId,
+        anteile: &[f64],
+    ) -> Option<(Vec<f64>, Vec<f64>)> {
+        self.ort
+            .feld
+            .as_ref()?
+            .an_anteilen(self.ort.frage, &self.ort.gitter, feld, anteile)
+    }
+
     /// Genaue Stelle und Wert einer Kennzahl (`max`, `min`, `argmax`, `argmin`, `first`,
     /// Stellenwert) über den gelösten Verläufen, wie sie der Löser als Knoten gesetzt hat.
     /// `None` für Integrale, Sprünge und Ableitungen oder wenn die Frage den Verlauf nicht

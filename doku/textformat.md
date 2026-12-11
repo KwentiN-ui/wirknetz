@@ -183,6 +183,12 @@ den Wert an ihrer Stelle, `argmax`, `argmin` und `first` über das Wandern der S
 dann nur in Richtung des heutigen Buckels. Ist das System an der Lösung singulär, fehlt der
 Einfluss, und die Antwort sagt warum.
 
+Damit gehen auch `goal`/`optimize`, `range` und `uncertain` mit Verläufen: Kennzahlen dürfen Ziel
+sein, und ein Nachweis „für alle x“ zählt mit seiner ungünstigsten Stelle (Frage
+`Leichtester` und `Baureihe` in `modelle/balken.wn`). Für die Oberfläche gibt es auf Anforderung
+das Band eines ganzen Verlaufs über einen Kasten: an gleich verteilten Anteilen des Bereichs der
+kleinste und größte Wert über die Ecken.
+
 ## Tabellen, Kennlinien und Fälle
 
 ```text

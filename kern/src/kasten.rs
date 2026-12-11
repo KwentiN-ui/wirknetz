@@ -25,7 +25,7 @@ use crate::antwort::nachweismass;
 use crate::bestes::mehrstart::einheitsraster;
 use crate::id::GroesseId;
 use crate::modell::{Groesse, Wertemenge};
-use crate::rechnen::{Belegung, Ort, RechenFehler};
+use crate::rechnen::{Belegung, Loesung, Ort, RechenFehler, Vorlage};
 use crate::struktur::{GepruefteFrage, Seiten, Teil};
 use crate::verlauf::{Nachweiswert, nachweiswert};
 use crate::zusatz::Blockkennung;
@@ -535,6 +535,8 @@ enum Phase {
 pub struct Kastensuche<'f, 'm> {
     frage: &'f GepruefteFrage<'m>,
     arbeitspunkt: Belegung,
+    /// Warmer Start für Fragen mit Verläufen: die Lösung am Arbeitspunkt.
+    vorlage: Option<Vorlage>,
     groessen: Vec<Kastengroesse>,
     /// Je Kastengröße des Ausschnitts ihre Achse.
     achsen: Vec<(GroesseId, Achse)>,
@@ -625,6 +627,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let mut suche = Self {
             frage,
             arbeitspunkt: belegung.clone(),
+            vorlage: None,
             groessen: kasten.to_vec(),
             achsen,
             spalten,
@@ -780,6 +783,15 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         self.wirkt = Some(wirkt);
     }
 
+    /// Löst die Frage an der Belegung, bei Verläufen warm aus der Lösung am Arbeitspunkt.
+    fn loese_an(&self, belegung: &Belegung) -> Result<Loesung<'f, 'm>, RechenFehler> {
+        let ort = Ort::neu(self.frage, belegung)?;
+        match &self.vorlage {
+            Some(vorlage) => ort.mit_vorlage(vorlage).loese(),
+            None => ort.loese(),
+        }
+    }
+
     /// Rechnet den Arbeitspunkt; er zählt zum Band, wenn er im Kasten liegt. Gibt je Ziel
     /// und stetiger Achse zurück, ob das Ziel dort mit der Größe steigt.
     fn rechne_arbeitspunkt(&mut self) -> Vec<Vec<bool>> {
@@ -788,6 +800,9 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let Ok(loesung) = Ort::neu(frage, &self.arbeitspunkt).and_then(Ort::loese) else {
             return Vec::new();
         };
+        if loesung.hat_verlaeufe() {
+            self.vorlage = Some(loesung.vorlage());
+        }
         let stetig: Vec<GroesseId> = self
             .achsen
             .iter()
@@ -867,7 +882,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
             let mut belegung = self.arbeitspunkt.clone();
             belegung.setze_katalogwert(g, probe);
             self.rechnungen += 1;
-            let Ok(loesung) = Ort::neu(frage, &belegung).and_then(Ort::loese) else {
+            let Ok(loesung) = self.loese_an(&belegung) else {
                 continue;
             };
             let Some(wirkt) = self.wirkt.as_mut() else {
@@ -980,7 +995,7 @@ impl<'f, 'm> Kastensuche<'f, 'm> {
         let stelle = self.stelle(punkt);
         let belegung = stelle.in_belegung(&self.arbeitspunkt);
         let frage = self.frage;
-        match Ort::neu(frage, &belegung).and_then(Ort::loese) {
+        match self.loese_an(&belegung) {
             Ok(loesung) => {
                 self.merke_wirkungen(&loesung);
                 let werte: Vec<Option<f64>> = self
