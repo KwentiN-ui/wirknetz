@@ -143,12 +143,177 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
                 text: "block Lager: w(L) = 0[m]",
             },
             Eintrag {
-                titel: zwei!("Kennwerte", "Characteristics"),
+                titel: zwei!("Ableitung an einer Stelle", "Derivative at one point"),
                 satz: zwei!(
-                    "max, min, argmax, argmin, integral(q), integral(q, a, b), first(w > 0[m]), jump(V, a).",
-                    "max, min, argmax, argmin, integral(q), integral(q, a, b), first(w > 0[m]), jump(V, a)."
+                    "der(w)(L): die Ableitung an der Stelle L, etwa für ein Gelenk oder eine Einspannung.",
+                    "der(w)(L): the derivative at position L, e.g. for a hinge or a clamped end."
+                ),
+                text: "block Einspannung Winkel: der(w)(0[m]) = 0",
+            },
+            Eintrag {
+                titel: zwei!("Größter und kleinster Wert", "Largest and smallest value"),
+                satz: zwei!(
+                    "max(w), min(w) mit einem Verlauf: sein größter oder kleinster Wert im Bereich.",
+                    "max(w), min(w) with one curve: its largest or smallest value in the domain."
                 ),
                 text: "block Größte Durchbiegung: f = max(abs(w))",
+            },
+            Eintrag {
+                titel: zwei!("Stelle des Größten", "Position of the largest"),
+                satz: zwei!(
+                    "argmax(w), argmin(w): die Stelle, an der der Verlauf am größten oder kleinsten ist.",
+                    "argmax(w), argmin(w): the position where the curve is largest or smallest."
+                ),
+                text: "block Ort des größten Moments: x_M = argmax(abs(M))",
+            },
+            Eintrag {
+                titel: zwei!("Integral", "Integral"),
+                satz: zwei!(
+                    "integral(q): über den ganzen Bereich; die Einheit wird mit der der Laufgröße malgenommen.",
+                    "integral(q): over the whole domain; the unit is multiplied by the domain's unit."
+                ),
+                text: "block Gesamtlast: Q = integral(q)",
+            },
+            Eintrag {
+                titel: zwei!("Integral in Grenzen", "Integral between bounds"),
+                satz: zwei!(
+                    "integral(q, a, b): von a bis b; die Grenzen dürfen Größen sein.",
+                    "integral(q, a, b): from a to b; the bounds may be quantities."
+                ),
+                text: "block Teillast: Q_1 = integral(q, 0[m], a)",
+            },
+            Eintrag {
+                titel: zwei!("Laufendes Integral", "Running integral"),
+                satz: zwei!(
+                    "integral(q, 0, x) mit der Laufgröße als oberer Grenze ist wieder ein Verlauf.",
+                    "integral(q, 0, x) with the domain as upper bound is a curve again."
+                ),
+                text: "block Querkraft aus Last: V = V_0 - integral(q, 0[m], x)",
+            },
+            Eintrag {
+                titel: zwei!("Erste Stelle", "First position"),
+                satz: zwei!(
+                    "first(Bedingung): die erste Stelle, an der die Bedingung gilt (Anschlag, Grenze).",
+                    "first(condition): the first position where the condition holds (stop, limit)."
+                ),
+                text: "block Anschlag: t_a = first(s >= s_max)",
+            },
+            Eintrag {
+                titel: zwei!("Sprung", "Step"),
+                satz: zwei!(
+                    "jump(V, a): Sprung des Verlaufs an der Stelle a, etwa unter einer Einzellast.",
+                    "jump(V, a): step of the curve at position a, e.g. under a point load."
+                ),
+                text: "block Einzellast: jump(V, a) = -F",
+            },
+        ],
+    ),
+    (
+        zwei!("Skizzen", "Sketches"),
+        &[
+            Eintrag {
+                titel: zwei!("Skizze", "Sketch"),
+                satz: zwei!(
+                    "Ebene Geometrie mit Bedingungen, endet mit end: beliebige geometrische Beziehungen zwischen Größen des Modells (hier b und h). Die Zahlen hinter point sind nur die Zeichenlage.",
+                    "Planar geometry with constraints, ends with end: any geometric relations between quantities of the model (here b and h). The numbers after point are only the drawn position."
+                ),
+                text: "sketch Profil [mm] \"Rechteck\"\n    point A  0,  0\n    point B 60,  0\n    point C 60, 40\n    point D  0, 40\n    line A B\n    line B C\n    line C D\n    line D A\n    horizontal A B\n    vertical   B C\n    horizontal C D\n    vertical   D A\n    distance A B = b\n    distance B C = h\nend",
+            },
+            Eintrag {
+                titel: zwei!("Punkt", "Point"),
+                satz: zwei!(
+                    "point P y, z: y nach rechts, z nach oben, in der Einheit der Skizze.",
+                    "point P y, z: y to the right, z upwards, in the sketch's unit."
+                ),
+                text: "    point P 10, 20",
+            },
+            Eintrag {
+                titel: zwei!("Strecke", "Line"),
+                satz: zwei!(
+                    "line P Q: Strecke von P nach Q.",
+                    "line P Q: line from P to Q."
+                ),
+                text: "    line P Q",
+            },
+            Eintrag {
+                titel: zwei!("Bogen", "Arc"),
+                satz: zwei!(
+                    "arc M P Q: Bogen um M von P nach Q gegen den Uhrzeiger.",
+                    "arc M P Q: arc around M from P to Q counter-clockwise."
+                ),
+                text: "    arc M P Q",
+            },
+            Eintrag {
+                titel: zwei!("Kreis", "Circle"),
+                satz: zwei!(
+                    "circle M P: Kreis um M durch den Randpunkt P.",
+                    "circle M P: circle around M through the rim point P."
+                ),
+                text: "    circle M P",
+            },
+            Eintrag {
+                titel: zwei!("Hilfselement", "Construction element"),
+                satz: zwei!(
+                    "construction vor line, arc oder circle: zählt nicht zur Fläche.",
+                    "construction before line, arc or circle: does not count towards the area."
+                ),
+                text: "    construction line A C",
+            },
+            Eintrag {
+                titel: zwei!("Lagebedingungen", "Geometric constraints"),
+                satz: zwei!(
+                    "horizontal, vertical, coincident (zwei Punkte); parallel, perpendicular, equal (zwei Elemente); on P, A B; tangent; symmetric P Q, A B; fix P = y, z.",
+                    "horizontal, vertical, coincident (two points); parallel, perpendicular, equal (two elements); on P, A B; tangent; symmetric P Q, A B; fix P = y, z."
+                ),
+                text: "    parallel A B, C D",
+            },
+            Eintrag {
+                titel: zwei!("Maße", "Dimensions"),
+                satz: zwei!(
+                    "distance (Punkte, Punkt zu Gerade, zwei Geraden), distance_x, distance_y, angle, radius, diameter; = Größe oder Zahl mit Einheit.",
+                    "distance (points, point to line, two lines), distance_x, distance_y, angle, radius, diameter; = quantity or number with unit."
+                ),
+                text: "    distance A B, C D = t",
+            },
+            Eintrag {
+                titel: zwei!("Fläche und Umfang", "Area and perimeter"),
+                satz: zwei!(
+                    "area(S), perimeter(S): aus den geschlossenen Konturen der Skizze S (offene Linien zählen nicht).",
+                    "area(S), perimeter(S): from the closed contours of sketch S (open lines do not count)."
+                ),
+                text: "block Fläche: A = area(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Schwerpunkt", "Centroid"),
+                satz: zwei!(
+                    "centroid_y(S), centroid_z(S): Lage des Flächenschwerpunkts.",
+                    "centroid_y(S), centroid_z(S): position of the centroid."
+                ),
+                text: "block Schwerpunkt: e = centroid_z(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Flächenmomente", "Second moments of area"),
+                satz: zwei!(
+                    "inertia_y(S), inertia_z(S), inertia_yz(S) um den Schwerpunkt; inertia_1(S), inertia_2(S): größtes und kleinstes Hauptmoment.",
+                    "inertia_y(S), inertia_z(S), inertia_yz(S) about the centroid; inertia_1(S), inertia_2(S): largest and smallest principal moment."
+                ),
+                text: "block Flächenmoment: I = inertia_y(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Widerstandsmoment", "Section modulus"),
+                satz: zwei!(
+                    "section_modulus_y(S), section_modulus_z(S): Flächenmoment durch den Abstand der äußersten Faser.",
+                    "section_modulus_y(S), section_modulus_z(S): second moment of area divided by the distance of the outermost fibre."
+                ),
+                text: "block Widerstandsmoment: W = section_modulus_y(Profil)",
+            },
+            Eintrag {
+                titel: zwei!("Abstand und Koordinate", "Distance and coordinate"),
+                satz: zwei!(
+                    "distance(S.A, S.B): Abstand zweier Punkte; S.A.y, S.A.z: Koordinate eines Punkts.",
+                    "distance(S.A, S.B): distance between two points; S.A.y, S.A.z: coordinate of a point."
+                ),
+                text: "block Diagonale: d = distance(Profil.A, Profil.C)",
             },
         ],
     ),

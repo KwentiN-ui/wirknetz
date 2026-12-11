@@ -10,6 +10,7 @@ use wirknetz_kern::gliederung::Eintragsart;
 use wirknetz_kern::quelltext::{Elementart, Quelltext};
 use wirknetz_kern::textstelle::Textort;
 use wirknetz_kern::verzeichnis::Verzeichnis;
+use wirknetz_kern::vorschlag::Vorschlagsart;
 use wirknetz_kern::{
     Belegung, Bestes, Frage, Mehrstart, Modell, Ort, Struktur, Werkzeugart, Werkzeugblock,
     lies_modell, lies_modell_alles,
@@ -109,6 +110,63 @@ fn vorschlaege() {
         &KeineQuelle,
     );
     assert!(aussen.liste.iter().any(|v| v.text == "sketch"));
+}
+
+/// In Formeln schlägt der Editor die Ergebnisfunktionen der Werkzeuge im Modell vor, in
+/// ihren Klammern die Werkzeuge; das Überfahren erkennt sie als Funktion.
+#[test]
+fn ergebnisfunktionen_vorschlagen() {
+    let vorschlag = |zeile: &str| {
+        let text = format!("{SKIZZE}{zeile}");
+        let ort = Textort {
+            zeile: text.lines().count(),
+            spalte: zeile.chars().count() + 1,
+        };
+        Verzeichnis::neu("", &text, &KeineQuelle).vorschlaege(ort, &KeineQuelle)
+    };
+    let texte = |v: &wirknetz_kern::vorschlag::Vorschlaege| -> Vec<String> {
+        v.liste.iter().map(|v| v.text.clone()).collect()
+    };
+    let formel = vorschlag("block X: b = ");
+    let woerter = texte(&formel);
+    for f in ["area", "inertia_y", "section_modulus_z", "distance", "sqrt"] {
+        assert!(woerter.iter().any(|w| w == f), "{f} fehlt: {woerter:?}");
+    }
+    assert!(!woerter.iter().any(|w| w == "Profil"), "{woerter:?}");
+    let klammer = vorschlag("block X: b = 2*inertia_y(Pro");
+    assert_eq!(texte(&klammer), ["Profil"]);
+    assert_eq!(klammer.ersetzt.laenge, 3);
+    assert_eq!(klammer.liste[0].art, Vorschlagsart::Werkzeug);
+    assert_eq!(
+        texte(&vorschlag("block X: b = distance(Profil.A, ")),
+        ["Profil"]
+    );
+    // Hinter der geschlossenen Klammer wieder Größen und Funktionen.
+    assert!(texte(&vorschlag("block X: b = area(Profil)/")).len() > 1);
+    // Ohne Skizze keine Ergebnisfunktionen.
+    let ohne = Verzeichnis::neu("", "quantity b [mm] \"B\"\nblock X: b = ", &KeineQuelle)
+        .vorschlaege(
+            Textort {
+                zeile: 2,
+                spalte: 14,
+            },
+            &KeineQuelle,
+        );
+    assert!(
+        !texte(&ohne).iter().any(|w| w == "area"),
+        "{:?}",
+        texte(&ohne)
+    );
+
+    let text = format!("{SKIZZE}quantity A [mm^2] \"A\"\nblock F: A = area(Profil)\n");
+    let auskunft = Verzeichnis::neu("", &text, &KeineQuelle).auskunft(Textort {
+        zeile: text.lines().count(),
+        spalte: 14,
+    });
+    assert!(
+        matches!(&auskunft, wirknetz_kern::verzeichnis::Auskunft::Funktion { name, .. } if name == "area"),
+        "{auskunft:?}"
+    );
 }
 
 /// Fehler: unbekannte Zeile, unbekannter Punkt, falsche Lage, keine Längeneinheit.
