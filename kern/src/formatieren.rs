@@ -956,11 +956,43 @@ fn forme(text: &str) -> Form {
         BILD => forme_bild(inhalt, kommentar, zeilen),
         SYMBOL => forme_symbol(inhalt, kommentar, zeilen),
         FRAGE => forme_frage(wort, rest, kommentar, zeilen),
+        w if crate::werkzeug::Werkzeugart::von(w).is_some() => {
+            forme_werkzeug(wort, rest, kommentar, zeilen)
+        }
         "catalog" | "cases" | "steps" | "curve" => benannt()
             .and_then(|(kopf, nach)| forme_tabelle(art, kopf, nach, kommentar, zeilen))
             .unwrap_or(Form::Wie),
         _ => Form::Wie,
     }
+}
+
+/// Ein Werkzeugabschnitt ([`crate::werkzeug`]): Kopf mit Name, Einheit und Beschreibung (diese
+/// zeichengenau), die Zeilen eingerückt mit einfachem Leerraum zwischen den Wörtern, `end`.
+fn forme_werkzeug<'a>(
+    wort: &str,
+    rest: &str,
+    kommentar: &str,
+    zeilen: impl Iterator<Item = &'a str>,
+) -> Form {
+    let (vorn, beschreibung) = rest.split_at(rest.find('"').unwrap_or(rest.len()));
+    let kopf = format!("{wort} {} {}", woerter(vorn), beschreibung.trim());
+    let mut fertig = vec![Zeile::ganz(0, kopf.trim_end().to_owned(), kommentar)];
+    let mut davor_leer = false;
+    for zeile in zeilen {
+        let (inhalt, kommentar) = teile(zeile);
+        if inhalt.is_empty() {
+            if kommentar.is_empty() && davor_leer {
+                continue;
+            }
+            davor_leer = kommentar.is_empty();
+            fertig.push(Zeile::kommentar(1, kommentar));
+            continue;
+        }
+        davor_leer = false;
+        let tiefe = usize::from(erstes_wort(inhalt).0 != "end");
+        fertig.push(Zeile::ganz(tiefe, woerter(inhalt), kommentar));
+    }
+    Form::Zeilen(fertig)
 }
 
 /// Katalog, Fallblock, Stufentabelle und Kennlinie: der Kopf und die Zeilen darunter in

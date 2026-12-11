@@ -298,6 +298,37 @@ end
 
 Ein Fehler in einer Frage macht nie das Modell unlesbar. Nur die Frage fällt weg.
 
+## Werkzeuge und Skizzen
+
+Manche Blöcke bearbeitet die Oberfläche in einem eigenen Werkzeug statt als Formel. Im Text
+ist jedes ein Abschnitt derselben Form: `<wort> Name [Einheit] "Beschreibung" … end`. Für
+alle gilt: Zahlen, die nur die Zeichenlage angeben, sind keine Bedingungen. Bezüge auf
+Größen des Modells sind Formeln mit Einheitenprüfung. Ergebnisse stehen als Funktion
+`f(Name)` in Formeln, innere Größen als `Name.teil.größe`. Ein Werkzeug darf in einem
+Baustein stehen.
+
+Das erste Werkzeug ist die ebene Skizze:
+
+```text
+sketch Profil [mm] "Winkel"
+    point A 0, 0
+    point B 60, 0
+    point M 30, 20
+    point R 40, 20
+    line A B
+    arc M R B
+    construction circle M R
+end
+```
+
+| Zeile | Bedeutung |
+| --- | --- |
+| `point P y, z` | Punkt mit seiner Zeichenlage (`y` nach rechts, `z` nach oben); die Koordinaten heißen `Profil.P.y`, `Profil.P.z` |
+| `line P Q` | Strecke |
+| `arc M P Q` | Kreisbogen um `M` von `P` nach `Q` gegen den Uhrzeiger |
+| `circle M P` | Kreis um `M` durch `P` |
+| `construction …` | Hilfselement, zählt nicht zur Fläche |
+
 ## Messdaten
 
 Für den Abgleich mit Messungen nimmt eine Datenreihe Spalten und Zeilen auf. Eine Zelle darf

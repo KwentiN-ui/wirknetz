@@ -175,3 +175,25 @@ fn umbenennen_kennt_verlaeufe() {
     assert!(text.contains("0..Laenge"), "{text}");
     assert!(text.contains("w(Laenge) = 0"), "{text}");
 }
+
+/// `first` mit einer Bedingung: Der Vergleich in der Klammer teilt den Block nicht.
+#[test]
+fn first_mit_vergleich_in_einem_block() {
+    let hochlauf = "domain t [s] 0..t_end\n\
+                    quantity t_end [s]\nquantity omega_0 [1/s]\nquantity tau [s]\nquantity t_95 [s]\n\
+                    quantity omega(t) [1/s]\n\
+                    block Antrieb: der(omega) = (omega_0 - omega)/tau\n\
+                    block Stillstand: omega(0) = 0\n\
+                    block Hochlaufzeit: t_95 = first(omega >= 0.95*omega_0)\n";
+    let m = modell(hochlauf);
+    let frage = pruefe(&m, &["t_end", "omega_0", "tau"], &["t_95"]).unwrap();
+    assert_eq!(frage.laeufe().len(), 1);
+    // Umkehrfrage: die Zeit bekannt, die Zeitkonstante gesucht.
+    pruefe(&m, &["t_end", "omega_0", "t_95"], &["tau"]).unwrap();
+
+    let balken =
+        format!("{BALKEN}\nquantity xs [m]\nblock Erste Stelle: xs = first(w <= -1[mm])\n");
+    let m = modell(&balken);
+    let frage = pruefe(&m, &BEKANNT, &["xs"]).unwrap();
+    assert_eq!(frage.laeufe().len(), 1);
+}
