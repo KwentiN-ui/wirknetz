@@ -170,8 +170,10 @@ und in einer anderen Kennzahl (`max(w - w(0[m]))`); ein laufendes Integral
 `integral(q, 0[m], x)` ist ein Verlauf. Der Kern macht daraus innere Größen mit eigener
 Bedingung (`max(V) = max(V)`, bzw. ein Verlauf `I` mit `der(I) = q` und `I(0[m]) = 0`), die
 im Bild nicht erscheinen. Noch nicht gelöst werden (der Kern sagt es in Worten): Fälle über
-einen Verlauf, Ableitungen über der Ordnung der Gleichungen, `argmax`/`first` als Bedingung
-im selben Teil, in dem der Verlauf gelöst wird. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
+einen Verlauf und Ableitungen über der Ordnung der Gleichungen. `argmax`, `argmin` und
+`first` dürfen auch Bedingung sein (`t_95 = first(omega >= 0.95*omega_0)` mit bekanntem
+`t_95` und gesuchtem `J`); eine Stelle von `jump` oder `w(a)` mit gesuchtem `a` im selben
+Teil geht noch nicht. Einflüsse und Exponenten fehlen bei Fragen mit Verläufen noch (die Antwort sagt
 „kommt später“).
 
 ## Tabellen, Kennlinien und Fälle
