@@ -1164,23 +1164,23 @@ impl fmt::Display for ModellFehler {
             ),
             Self::ReservierterName { name } => schreibe!(
                 f,
-                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen",
-                "\"{name}\" is a constant in formulas and cannot name a quantity"
+                "\"{name}\" ist in Formeln eine Konstante und kann keine Größe benennen; einen anderen Namen wählen, etwa {name}_1",
+                "\"{name}\" is a constant in formulas and cannot name a quantity; choose another name, e.g. {name}_1"
             ),
             Self::DoppelteGroesse { name } => schreibe!(
                 f,
-                "Größe \"{name}\" ist doppelt angelegt",
-                "quantity \"{name}\" is defined twice"
+                "Größe \"{name}\" ist doppelt angelegt; eine der beiden Zeilen löschen oder umbenennen",
+                "quantity \"{name}\" is defined twice; delete or rename one of the two lines"
             ),
             Self::DoppelterBlock { name } => schreibe!(
                 f,
-                "Block \"{name}\" ist doppelt angelegt",
-                "block \"{name}\" is defined twice"
+                "Block \"{name}\" ist doppelt angelegt; einen der beiden Blöcke umbenennen",
+                "block \"{name}\" is defined twice; rename one of the two blocks"
             ),
             Self::DoppelterPunkt { name } => schreibe!(
                 f,
-                "Punkt \"{name}\" ist doppelt angelegt",
-                "point \"{name}\" is defined twice"
+                "Punkt \"{name}\" ist doppelt angelegt; einen der beiden Punkte umbenennen",
+                "point \"{name}\" is defined twice; rename one of the two points"
             ),
             Self::FremdeKennung { groesse } => {
                 schreibe!(
@@ -1191,29 +1191,29 @@ impl fmt::Display for ModellFehler {
             }
             Self::LeererBlock { name } => schreibe!(
                 f,
-                "Block \"{name}\" hat keine Größe",
-                "block \"{name}\" has no quantity"
+                "Block \"{name}\" hat keine Größe; seine Formel nennt mindestens eine, etwa block {name}: a = 2*b",
+                "block \"{name}\" has no quantity; its formula names at least one, e.g. block {name}: a = 2*b"
             ),
             Self::DoppelterPort { block, groesse } => {
                 schreibe!(
                     f,
-                    "Block \"{block}\" nennt Größe \"{groesse}\" mehrfach",
-                    "block \"{block}\" names quantity \"{groesse}\" more than once"
+                    "Block \"{block}\" nennt Größe \"{groesse}\" mehrfach; jede Größe nur einmal nennen",
+                    "block \"{block}\" names quantity \"{groesse}\" more than once; name each quantity only once"
                 )
             }
             Self::BereichVerkehrt { untere, obere } => {
                 schreibe!(
                     f,
-                    "Bereich {untere}..{obere}: untere Grenze liegt über der oberen",
-                    "range {untere}..{obere}: lower limit is above the upper one"
+                    "Bereich {untere}..{obere}: untere Grenze liegt über der oberen; die kleinere zuerst, etwa {obere}..{untere}",
+                    "range {untere}..{obere}: lower limit is above the upper one; the smaller first, e.g. {obere}..{untere}"
                 )
             }
             Self::NichtEndlich => schreibe!(f, "Zahl ist nicht endlich", "number is not finite"),
             Self::DoppelterPunktwert { punkt, groesse } => {
                 schreibe!(
                     f,
-                    "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach",
-                    "point \"{punkt}\" names quantity \"{groesse}\" more than once"
+                    "Punkt \"{punkt}\" nennt Größe \"{groesse}\" mehrfach; jede Größe nur einmal nennen",
+                    "point \"{punkt}\" names quantity \"{groesse}\" more than once; name each quantity only once"
                 )
             }
             Self::ZuVieleEintraege => schreibe!(
@@ -1224,8 +1224,8 @@ impl fmt::Display for ModellFehler {
             Self::DoppelteDatenreihe { name } => {
                 schreibe!(
                     f,
-                    "Datenreihe \"{name}\" ist doppelt angelegt",
-                    "data series \"{name}\" is defined twice"
+                    "Datenreihe \"{name}\" ist doppelt angelegt; eine der beiden umbenennen",
+                    "data series \"{name}\" is defined twice; rename one of the two"
                 )
             }
             Self::DatenreiheOhneSpalte { name } => {

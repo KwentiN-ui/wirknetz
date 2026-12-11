@@ -556,8 +556,8 @@ impl fmt::Display for LeseUrsache {
             Self::FallOhneGleichung { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist keine Gleichung a = b",
-                    "\"{text}\" is not an equation a = b"
+                    "\"{text}\" ist keine Gleichung a = b, etwa if v < 1[m/s]: c = 2*v",
+                    "\"{text}\" is not an equation a = b, e.g. if v < 1[m/s]: c = 2*v"
                 )
             }
             Self::FallzeileOhneBlock { wort } => schreibe!(
@@ -577,7 +577,11 @@ impl fmt::Display for LeseUrsache {
                 "\"{text}\" is not below a curve (`curve Name: quantity over quantity`)"
             ),
             Self::NameFehlt => {
-                schreibe!(f, "Name der Größe fehlt", "name of the quantity is missing")
+                schreibe!(
+                    f,
+                    "Name der Größe fehlt, etwa quantity F [N] \"Kraft\"",
+                    "name of the quantity is missing, e.g. quantity F [N] \"force\""
+                )
             }
             Self::LaufOhneBereich { name } => schreibe!(
                 f,
@@ -603,8 +607,8 @@ impl fmt::Display for LeseUrsache {
             }
             Self::BeschreibungOffen => schreibe!(
                 f,
-                "Beschreibung endet nicht mit \"",
-                "description does not end with \""
+                "Beschreibung endet nicht mit \"; etwa \"Kraft am Rad\"",
+                "description does not end with \"; e.g. \"force at the wheel\""
             ),
             Self::ZweiteArt { wort } => schreibe!(
                 f,
@@ -624,13 +628,13 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::UnerwarteterText { text } => schreibe!(
                 f,
-                "unerwarteter Text \"{text}\"",
-                "unexpected text \"{text}\""
+                "unerwarteter Text \"{text}\"; entfernen oder als Kommentar hinter # schreiben",
+                "unexpected text \"{text}\"; remove it or write it as a comment after #"
             ),
             Self::DoppelpunktFehlt => schreibe!(
                 f,
-                "Doppelpunkt nach dem Namen fehlt",
-                "colon after the name is missing"
+                "Doppelpunkt nach dem Namen fehlt, etwa block B: a = 2*b oder point P: a = 2[m]",
+                "colon after the name is missing, e.g. block B: a = 2*b or point P: a = 2[m]"
             ),
             Self::UnbekannterInhalt { text } => schreibe!(
                 f,
@@ -639,33 +643,33 @@ impl fmt::Display for LeseUrsache {
             ),
             Self::WaageOhneTrenner => schreibe!(
                 f,
-                "Waage braucht | zwischen den Seiten",
-                "balance needs | between the sides"
+                "Waage braucht | zwischen den Seiten, etwa block W: balance I | h, b",
+                "balance needs | between the sides, e.g. block W: balance I | h, b"
             ),
             Self::StaerkeUnlesbar { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist nicht von der Form name^exponent",
-                    "\"{text}\" is not of the form name^exponent"
+                    "\"{text}\" ist nicht von der Form name^exponent, etwa block S: scaling q*A^-1",
+                    "\"{text}\" is not of the form name^exponent, e.g. block S: scaling q*A^-1"
                 )
             }
             Self::UnbekannteGroesse { name } => schreibe!(
                 f,
-                "Größe \"{name}\" ist nicht angelegt",
-                "quantity \"{name}\" is not defined"
+                "Größe \"{name}\" ist nicht angelegt; anlegen mit quantity {name} [Einheit] \"Beschreibung\"",
+                "quantity \"{name}\" is not defined; define it with quantity {name} [unit] \"description\""
             ),
             Self::UnbekannteGroesseImPunkt { name } => {
                 schreibe!(
                     f,
-                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist",
-                    "point names quantity \"{name}\", which is not defined"
+                    "Punkt nennt Größe \"{name}\", die nicht angelegt ist; anlegen mit quantity {name} [Einheit] \"Beschreibung\" oder den Namen korrigieren",
+                    "point names quantity \"{name}\", which is not defined; define it with quantity {name} [unit] \"description\" or fix the name"
                 )
             }
             Self::PunktwertUnlesbar { text } => {
                 schreibe!(
                     f,
-                    "\"{text}\" ist nicht von der Form name = zahl",
-                    "\"{text}\" is not of the form name = number"
+                    "\"{text}\" ist nicht von der Form name = zahl, etwa a = 2[m]",
+                    "\"{text}\" is not of the form name = number, e.g. a = 2[m]"
                 )
             }
             Self::Wert { groesse, fehler } => schreibe!(
@@ -3322,7 +3326,7 @@ mod tests {
         ));
         assert_eq!(
             f.to_string(),
-            "Zeile 3, Spalte 10: Größe \"a\" ist doppelt angelegt"
+            "Zeile 3, Spalte 10: Größe \"a\" ist doppelt angelegt; eine der beiden Zeilen löschen oder umbenennen"
         );
     }
 
@@ -3375,7 +3379,7 @@ mod tests {
         ));
         assert_eq!(
             f.to_string(),
-            "Zeile 3, Spalte 18: rechte Seite, Zeichen 6: Größe \"q\" ist nicht angelegt"
+            "Zeile 3, Spalte 18: rechte Seite, Zeichen 6: Größe \"q\" ist nicht angelegt; anlegen mit quantity q [Einheit] \"Beschreibung\""
         );
     }
 

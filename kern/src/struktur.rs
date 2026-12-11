@@ -1531,15 +1531,15 @@ impl fmt::Display for StrukturFehler {
             Self::NichtsGesucht => {
                 schreibe!(
                     f,
-                    "die Frage sucht keine Größe und nennt keinen Nachweis",
-                    "the question looks for no quantity and names no check"
+                    "die Frage sucht keine Größe und nennt keinen Nachweis; etwa find a oder checks N ergänzen",
+                    "the question looks for no quantity and names no check; add e.g. find a or checks N"
                 )
             }
             Self::GesuchtIstBekannt { name } => {
                 schreibe!(
                     f,
-                    "Größe \"{name}\" ist zugleich gesucht und bekannt",
-                    "quantity \"{name}\" is both sought and known"
+                    "Größe \"{name}\" ist zugleich gesucht und bekannt; unter known oder unter find streichen",
+                    "quantity \"{name}\" is both sought and known; remove it from known or from find"
                 )
             }
             Self::Unbestimmt {

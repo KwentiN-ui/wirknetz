@@ -490,8 +490,8 @@ impl fmt::Display for RechenFehler {
         match self {
             Self::FehlenderWert { name } => schreibe!(
                 f,
-                "Größe \"{name}\" hat keinen Wert",
-                "quantity \"{name}\" has no value"
+                "Größe \"{name}\" hat keinen Wert; in der Frage unter known angeben oder im Punkt setzen, etwa {name} = 2[m]",
+                "quantity \"{name}\" has no value; give it under known in the question or set it in the point, e.g. {name} = 2[m]"
             ),
             Self::NichtInMenge {
                 name,
@@ -521,8 +521,8 @@ impl fmt::Display for RechenFehler {
                 obere,
             } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {untere}..{obere}",
-                "value {wert} of \"{name}\" is outside the range {untere}..{obere}"
+                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {untere}..{obere}; den Wert ändern oder den Bereich in der quantity-Zeile weiter fassen",
+                "value {wert} of \"{name}\" is outside the range {untere}..{obere}; change the value or widen the range in the quantity line"
             ),
             Self::KeineLoesung {
                 bloecke,
@@ -565,8 +565,8 @@ impl fmt::Display for RechenFehler {
             Self::Singulaer { bloecke } => {
                 schreibe!(
                     f,
-                    "Jacobi-Matrix singulär in: {}",
-                    "Jacobian matrix singular in: {}",
+                    "Jacobi-Matrix singulär in: {} (am Startpunkt hängen diese Gleichungen nicht unabhängig von den gesuchten Größen ab); einen anderen Startpunkt wählen oder prüfen, ob zwei Gleichungen dasselbe sagen",
+                    "Jacobian matrix singular in: {} (at the starting point these equations do not depend independently on the sought quantities); choose another starting point or check whether two equations say the same",
                     namen(bloecke)
                 )
             }
@@ -577,8 +577,8 @@ impl fmt::Display for RechenFehler {
             } => {
                 schreibe!(
                     f,
-                    "keine Lösung gefunden (Rest {rest:.1e}) in: {}",
-                    "no solution found (residual {rest:.1e}) in: {}",
+                    "keine Lösung gefunden (Rest {rest:.1e}) in: {}; einen Startpunkt näher an der Lösung wählen oder die Bereiche der Größen enger fassen",
+                    "no solution found (residual {rest:.1e}) in: {}; choose a starting point closer to the solution or narrow the ranges of the quantities",
                     namen(bloecke)
                 )?;
                 schreibe_am_rand(f, am_rand)

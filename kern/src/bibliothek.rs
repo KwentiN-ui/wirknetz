@@ -146,8 +146,8 @@ impl fmt::Display for NutzeFehler {
             ),
             Self::DateiFehlt { pfad } => schreibe!(
                 f,
-                "Datei \"{pfad}\" gibt es nicht",
-                "file \"{pfad}\" does not exist"
+                "Datei \"{pfad}\" gibt es nicht; der Pfad gilt relativ zur gelesenen Datei, etwa use \"bibliothek/stufe.wn\"",
+                "file \"{pfad}\" does not exist; the path is relative to the file being read, e.g. use \"bibliothek/stufe.wn\""
             ),
             Self::DateiNichtGeladen { pfad } => schreibe!(
                 f,
