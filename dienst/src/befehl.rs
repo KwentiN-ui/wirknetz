@@ -746,6 +746,14 @@ fn eins(
                 name: None,
             })
         }
+        Befehl::Werkzeug { werkzeug, befehl } => {
+            crate::werkzeug::fuehre_aus(&mut q, werkzeug, befehl).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, None))
+        }
+        Befehl::WerkzeugAnlegen { art, name } => {
+            let name = crate::werkzeug::lege_an(&mut q, *art, name).map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("werkzeug:{name}"))))
+        }
         Befehl::Entfernen(liste) => {
             // Eine Größe, die ein Block benutzt, der bleibt: sagen, welche Blöcke es sind.
             let mut nutzer: Vec<String> = Vec::new();
