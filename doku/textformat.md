@@ -308,7 +308,9 @@ einen Bogen (`M P Q`). Mehrere Bezüge trennt ein Komma.
 
 Was die Bedingungen von der Lage der ganzen Skizze freilassen, bleibt wie gezeichnet: Ohne
 `fix` liegt der erste Punkt fest, ohne Bedingung zur Richtung (`horizontal`, `vertical`,
-`distance_x`, `distance_y` oder zwei `fix`) die Richtung der ersten Strecke. Der Löser
+`distance_x`, `distance_y` oder zwei `fix`) die Richtung der ersten Strecke. Ebenso bleibt der
+Winkel eines Randpunkts wie gezeichnet, der nur seinen Kreis trägt (`circle M R` mit
+höchstens `radius`, `diameter`, `equal` oder `tangent` über den Kreis). Der Löser
 startet an der Zeichenlage und bleibt auf dem Ast, der ihr am nächsten liegt; findet er
 keine Lösung, nennt die Meldung die Bedingungen, die verletzt bleiben. Fehlen Bedingungen,
 nennt ein Hinweis die Punkte, die noch frei sind; eine Bedingung, die schon aus früheren

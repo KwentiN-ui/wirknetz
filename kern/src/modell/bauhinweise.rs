@@ -216,7 +216,8 @@ impl<E: Ebene> Modell<E> {
         for (id, groesse) in self.groessen.iter() {
             let g = id.nummer();
             let eigen = self.groesse_ursprung.get(g).is_none_or(Option::is_none);
-            if !eigen || uebergeben.get(g).copied().unwrap_or(true) {
+            // Die inneren Größen eines Werkzeugs zeigt das Werkzeug, nicht die Ebene.
+            if !eigen || groesse.ist_innen() || uebergeben.get(g).copied().unwrap_or(true) {
                 continue;
             }
             let ursache = match zahl.get(g) {

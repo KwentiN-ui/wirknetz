@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
-use super::bedingung::{self, Bedingung, Bedingungsart, Bedingungsfehler, lies_bedingung};
+use super::bedingung::{self, Bedingung, Bedingungsart, Bedingungsfehler, Bezug, lies_bedingung};
 use super::{
     Gelesen, Innengroesse, Kopfeinheit, Senke, Werkzeug, WerkzeugFehler, Werkzeugart,
     Werkzeugeintrag, Werkzeugfehler, Werkzeugfreiheit, Werkzeugkopf, Zeilenort,
@@ -631,6 +631,12 @@ impl Skizze {
                 }
             }
         }
+        // Ein Randpunkt, der nur seinen Kreis trägt: Sein Winkel ist keine Freiheit der
+        // Geometrie, er bleibt wie gezeichnet.
+        let raender = self.nur_randpunkte();
+        for &(m, p) in &raender {
+            self.richtung_wie_gezeichnet(senke, m, p);
+        }
         if self.haelt_drehung() {
             return;
         }
@@ -642,6 +648,41 @@ impl Skizze {
         else {
             return;
         };
+        if raender.contains(&(a, b)) {
+            return;
+        }
+        self.richtung_wie_gezeichnet(senke, a, b);
+    }
+
+    /// Die Kreise `M P`, deren Randpunkt `P` nirgends sonst vorkommt (kein anderes Element,
+    /// keine Bedingung außer über den Kreis selbst).
+    fn nur_randpunkte(&self) -> Vec<(PunktNr, PunktNr)> {
+        let mut raender = Vec::new();
+        for (i, e) in self.elemente.iter().enumerate() {
+            let Form::Kreis { mitte, rand } = e.form else {
+                continue;
+            };
+            let in_element = self
+                .elemente
+                .iter()
+                .enumerate()
+                .any(|(j, f)| j != i && f.form.punkte().contains(&rand));
+            let in_bedingung = self.bedingungen.iter().any(|b| {
+                b.bezuege.iter().any(|z| match *z {
+                    Bezug::Punkt(p) => p == rand,
+                    Bezug::Gerade(a, b) => a == rand || b == rand,
+                    Bezug::Rund { mitte: m, rand: r } => r == rand && m != mitte,
+                })
+            });
+            if !in_element && !in_bedingung && !raender.contains(&(mitte, rand)) {
+                raender.push((mitte, rand));
+            }
+        }
+        raender
+    }
+
+    /// `(B − A) × Richtung wie gezeichnet = 0`.
+    fn richtung_wie_gezeichnet(&self, senke: &mut Senke<'_>, a: PunktNr, b: PunktNr) {
         let (Some(pa), Some(pb)) = (self.punkt(a), self.punkt(b)) else {
             return;
         };

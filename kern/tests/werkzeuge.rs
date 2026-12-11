@@ -309,3 +309,66 @@ block Spitze: x = Dreieck.C.z
     assert!(fehler.contains("distance"), "{fehler}");
     assert!(!fehler.contains("Dreieck: A y"), "{fehler}");
 }
+
+/// Der Winkel eines Randpunkts, der nur seinen Kreis trägt, ist keine Freiheit: Rohr und
+/// Lochplatte sind ohne Hinweis bestimmt. Innere Größen geben keine Bauhinweise.
+#[test]
+fn randpunkte_von_kreisen() {
+    let rohr = "\
+quantity b [mm] \"Außenradius\"
+quantity r [mm] \"Innenradius\"
+sketch P [mm]
+    point M 0, 0
+    point R 30, 0
+    point Q 25, 0
+    circle M R
+    circle M Q
+    radius M R = b
+    radius M Q = r
+end
+";
+    let platte = "\
+quantity b [mm] \"Breite\"
+quantity d [mm] \"Lochdurchmesser\"
+sketch P [mm]
+    point A 0, 0
+    point B 80, 0
+    point C 80, 40
+    point D 0, 40
+    point M 40, 20
+    point R 50, 20
+    line A B
+    line B C
+    line C D
+    line D A
+    circle M R
+    horizontal A B
+    vertical B C
+    horizontal C D
+    vertical D A
+    distance A B = b
+    distance B C = 40[mm]
+    distance_x A M = 40[mm]
+    distance_y A M = 20[mm]
+    diameter M R = d
+end
+";
+    for text in [rohr, platte] {
+        let gelesen = lies_modell_alles(text);
+        assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+        let modell = gelesen.modell.unwrap();
+        let eintrag = modell.werkzeug("P").unwrap();
+        assert!(eintrag.freiheit(&modell).ist_bestimmt(), "{text}");
+        let unnoetig: Vec<_> = gelesen
+            .hinweise
+            .iter()
+            .filter(|h| match &h.ursache {
+                Hinweisursache::WerkzeugFrei { .. }
+                | Hinweisursache::WerkzeugUeberbestimmt { .. } => true,
+                Hinweisursache::GroesseInEinemBlock { groesse, .. } => groesse.contains('.'),
+                _ => false,
+            })
+            .collect();
+        assert!(unnoetig.is_empty(), "{unnoetig:?}");
+    }
+}
