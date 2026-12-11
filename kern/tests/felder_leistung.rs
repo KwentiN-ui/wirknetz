@@ -6,6 +6,7 @@
 )]
 #![expect(clippy::unwrap_used, reason = "Tests: Abbruch bei verletzter Annahme")]
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use wirknetz_kern::quelltext::Quelltext;
@@ -144,12 +145,14 @@ fn balken_zeiten() {
     let faktoren: Vec<String> = (1..=23).map(|i| format!("e{i}")).collect();
     let mut text = String::from(BALKEN);
     for e in &faktoren {
-        text.push_str(&format!("quantity {e} [1] \"Faktor\"\n"));
+        writeln!(text, "quantity {e} [1] \"Faktor\"").unwrap();
     }
-    text.push_str(&format!(
-        "quantity E0 [Pa] \"Grundmodul\"\nblock Modul: E = E0*{}\n",
+    writeln!(
+        text,
+        "quantity E0 [Pa] \"Grundmodul\"\nblock Modul: E = E0*{}",
         faktoren.join("*")
-    ));
+    )
+    .unwrap();
     let viele = modell(&text);
     let mut bekannt: Vec<(&str, f64)> = vorwaerts
         .iter()
