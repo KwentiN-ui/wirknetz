@@ -42,7 +42,7 @@ async function warte(bed, ms = 8000) {
   seite.on('console', m => { if (m.type() === 'error') fehler.push(`Konsole: ${m.text()}`); });
   try {
     schritt = 'öffnen';
-    await seite.goto(`${basis}/datei/rechteckrohr.wn?vorwahl=bauen&ansicht=werkzeug&werkzeug=Profil`);
+    await seite.goto(`${basis}/datei/rechteckrohr.wn?vorwahl=bauen&ansicht=werkzeug&werkzeugname=Profil`);
     await seite.waitForSelector('.skizze-bild', { timeout: 20000 });
     pruefe(await seite.locator('.skizze-punkt').count() === 8, 'acht Punkte');
     pruefe(await seite.locator('[data-ergebnis=area] td.wert').innerText() !== '–', 'Fläche hat einen Wert');

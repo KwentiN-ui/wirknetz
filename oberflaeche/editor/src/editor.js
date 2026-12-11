@@ -40,7 +40,7 @@ import {
 } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
 import { StreamLanguage, syntaxHighlighting, HighlightStyle, indentUnit, indentOnInput } from "@codemirror/language";
-import { autocompletion, completionKeymap, acceptCompletion } from "@codemirror/autocomplete";
+import { autocompletion, completionKeymap, acceptCompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import { setDiagnostics, lintGutter } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
@@ -156,7 +156,13 @@ const macheSprache = () => StreamLanguage.define({
     const tiefe = /^\s*end\b/.test(textAfter) ? state.tiefe - 1 : state.tiefe;
     return Math.max(0, tiefe) * cx.unit;
   },
-  languageData: { commentTokens: { line: "#" }, indentOnInput: /^\s*end$/ },
+  languageData: {
+    commentTokens: { line: "#" },
+    indentOnInput: /^\s*end$/,
+    // Klammern und Anführungszeichen schließen sich selbst; die schließende wird beim
+    // Tippen übersprungen, Rücktaste löscht das leere Paar.
+    closeBrackets: { brackets: ["(", "[", '"'] },
+  },
 });
 
 // Zeichen (wie der Kern zählt) in UTF-16-Einheiten (wie CodeMirror zählt) und zurück.
@@ -346,7 +352,9 @@ function erzeuge(gast) {
     // Hinweis (kein Fehler): Größe ohne Beschreibung – Beschreibung vor Formelzeichen.
     for (let n = 1; n <= doc.lines; n++) {
       const z = doc.line(n);
-      const m = /^([ \t]*(?:quantity|port)[ \t]+)([^\s\[]+)/.exec(z.text);
+      // Nur Deklarationen: Zeilen der Lage (`quantity a: 0, 0` im Abschnitt `layout`) haben
+      // nach dem Namen einen Doppelpunkt und keine Beschreibung.
+      const m = /^([ \t]*(?:quantity|port)[ \t]+)([^\s\[:]+)(?![^\s\[:]|[^\S\n]*:)/.exec(z.text);
       if (!m) continue;
       const ohneKommentar = z.text.replace(/#.*$/, "");
       if (/"[^"]*\S[^"]*"/.test(ohneKommentar)) continue;
@@ -518,6 +526,7 @@ function erzeuge(gast) {
         hinweis,
         autocompletion({ override: [vorschlaege], activateOnTypingDelay: 150 }),
         indentOnInput(),
+        closeBrackets(),
         zuhoeren,
         EditorState.tabSize.of(TABWEITE),
         indentUnit.of(" ".repeat(TABWEITE)),
@@ -531,6 +540,7 @@ function erzeuge(gast) {
           ...formatTasten,
           ...completionKeymap,
           { key: "Tab", run: acceptCompletion },
+          ...closeBracketsKeymap,
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,

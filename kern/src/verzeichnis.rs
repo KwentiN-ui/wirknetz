@@ -1781,7 +1781,9 @@ impl Verzeichnis {
             });
         }
         let aufruf = zeichen.get(ende..)?.iter().find(|z| !z.is_whitespace()) == Some(&'(');
-        if aufruf && FUNKTIONEN.contains(&wort.as_str()) {
+        if aufruf
+            && (FUNKTIONEN.contains(&wort.as_str()) || crate::werkzeug::ist_ergebnisfunktion(&wort))
+        {
             return Some(Auskunft::Funktion { name: wort, stelle });
         }
         KONSTANTEN

@@ -185,7 +185,7 @@ async function warte(bed, ms = 8000) {
     await seite.fill('[data-werkzeug-name]', 'Rohr');
     await seite.keyboard.press('Enter');
     pruefe(await warte(() => lies() !== vorUm && /sketch Rohr \[mm\]/.test(lies())), 'Kopf heißt Rohr');
-    pruefe(await warte(() => seite.url().includes('werkzeug=Rohr')), `Adresse folgt dem Namen (${seite.url()})`);
+    pruefe(await warte(() => seite.url().includes('werkzeugname=Rohr')), `Adresse folgt dem Namen (${seite.url()})`);
     await seite.waitForSelector('.skizze-punkt[data-punkt=A]', { timeout: 8000 });
 
     pruefe(fehler.length === 0, fehler.join('\n'));
