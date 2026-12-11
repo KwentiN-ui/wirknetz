@@ -41,6 +41,10 @@ pub struct Groessenangaben {
     /// Anschluss (nur im Baustein).
     #[serde(default)]
     pub anschluss: bool,
+    /// Laufgröße mit Grenzen, Verlauf über einer Laufgröße oder (Vorgabe) eine Zahl.
+    /// Eine Laufgröße schreibt keine Art und keinen Bereich.
+    #[serde(default)]
+    pub lauf: crate::Laufrolle,
 }
 
 /// Die nächste Stufe eines Blocks auf der Leiter der Wissensformen, oder eine Formel.
@@ -95,6 +99,17 @@ pub enum Befehl {
         rechts: String,
         /// Ort der Mitte.
         ort: Option<(i32, i32)>,
+    },
+    /// Den Startwert eines Verlaufs anlegen: eine neue Größe (Wunschname in `angaben`; ist
+    /// er vergeben, der nächste freie) und den Block `feld(anfang) = neu`, in einem Schritt.
+    /// Gewählt ist danach die neue Größe (`groesse:name`).
+    StartwertAnlegen {
+        /// Der Verlauf.
+        feld: String,
+        /// Die Stelle, etwa die untere Grenze der Laufgröße (`0`).
+        anfang: String,
+        /// Die neue Größe.
+        angaben: Groessenangaben,
     },
     /// Eine Größe an einen Block hängen (Abhängigkeit, Waage auf der linken Seite, Stärke
     /// mit Exponent 1) oder sie lösen.
