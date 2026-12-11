@@ -27,8 +27,10 @@ use crate::format::mit_einheit;
 use crate::werkbank::{Vorwahlstand, Werkstand};
 use crate::zeichnen::Bearbeiten;
 
-/// Schlüssel der Adresse: der Name des offenen Werkzeugs.
-pub(crate) const WERKZEUG_SCHLUESSEL: &str = "werkzeug";
+/// Schlüssel der Adresse: der Name des offenen Werkzeugs. Nicht `werkzeug`: den nutzt der
+/// Reiter des rechten Felds (Einfluss, Bestes …); beide in einem Schlüssel machten aus
+/// dem gewählten Reiter einen Werkzeugnamen („bestes“) und umgekehrt.
+pub(crate) const WERKZEUG_SCHLUESSEL: &str = "werkzeugname";
 /// Schlüssel der Adresse: die Wertquelle (Name einer gespeicherten Frage).
 pub(crate) const WERTE_SCHLUESSEL: &str = "werkzeugwerte";
 

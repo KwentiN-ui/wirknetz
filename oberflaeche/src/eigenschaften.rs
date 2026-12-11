@@ -949,6 +949,18 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                 "The full relation as an equation or check."
             ),
         ];
+        // Blau ist der Reiter, dessen Editor offen ist: „Formel“ öffnet erst das Feld und
+        // ändert den Block beim Übernehmen; bis dahin ist die alte Stufe nur noch erreicht.
+        let aktiv = move |i: usize| {
+            if i == 3 {
+                formel_offen.get()
+            } else {
+                Some(i) == jetzt && !formel_offen.get()
+            }
+        };
+        let erreicht = move |i: usize| {
+            jetzt.is_some_and(|j| i < j) || (i != 3 && Some(i) == jetzt && formel_offen.get())
+        };
         namen
             .iter()
             .enumerate()
@@ -997,7 +1009,7 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
                     }
                 };
                 view! {
-                    <button type="button" class="stufe" class:aktiv=Some(i) == jetzt class:erreicht=jetzt.is_some_and(|j| i < j) data-stufe=i title=hilfe.get(i).copied().unwrap_or_default() on:click=klick>{*t}</button>
+                    <button type="button" class="stufe" class:aktiv=move || aktiv(i) class:erreicht=move || erreicht(i) data-stufe=i title=hilfe.get(i).copied().unwrap_or_default() on:click=klick>{*t}</button>
                 }
             })
             .collect_view()
@@ -1124,7 +1136,8 @@ fn BlockBearbeiten(blk: BlockInfo, b: Bearbeiten) -> impl IntoView {
         <div class="bearbeiten" data-bearbeiten="block">
             <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="block" name=name.clone() b/></label>
             {jetzt.is_some().then(|| view! { <div class="leiter" role="group" aria-label=t!("Wissensform", "Form of knowledge")>{leiter}</div> })}
-            {editor}
+            // Offen ist nur der Editor des blauen Reiters.
+            <div class="stufen-editor" style:display=move || (formel_offen.get() && jetzt != Some(3)).then_some("none")>{editor}</div>
             {formel_editor}
             <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Block entfernen", "Remove block")}</button>
         </div>

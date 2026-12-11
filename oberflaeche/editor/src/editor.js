@@ -346,7 +346,9 @@ function erzeuge(gast) {
     // Hinweis (kein Fehler): Größe ohne Beschreibung – Beschreibung vor Formelzeichen.
     for (let n = 1; n <= doc.lines; n++) {
       const z = doc.line(n);
-      const m = /^([ \t]*(?:quantity|port)[ \t]+)([^\s\[]+)/.exec(z.text);
+      // Nur Deklarationen: Zeilen der Lage (`quantity a: 0, 0` im Abschnitt `layout`) haben
+      // nach dem Namen einen Doppelpunkt und keine Beschreibung.
+      const m = /^([ \t]*(?:quantity|port)[ \t]+)([^\s\[:]+)(?![^\s\[:]|[^\S\n]*:)/.exec(z.text);
       if (!m) continue;
       const ohneKommentar = z.text.replace(/#.*$/, "");
       if (/"[^"]*\S[^"]*"/.test(ohneKommentar)) continue;
