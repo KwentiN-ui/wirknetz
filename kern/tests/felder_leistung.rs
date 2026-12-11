@@ -119,6 +119,49 @@ fn balken_zeiten() {
     let l = zeit(m, &vorwaerts, &["f"], "L", 20);
     eprintln!("vorwärts f (kalt, warm): {vor:?}, umgekehrt h: {um:?}");
     eprintln!("a ziehen: {a:?}, L ziehen: {l:?}");
+    // M29 Teil 2: Ableitungen des ganzen Verlaufs nach allen bekannten Größen.
+    let namen: Vec<&str> = vorwaerts.iter().map(|(n, _)| *n).collect();
+    let frage = Frage::aus_namen(m, &namen, &["f", "w"]).unwrap();
+    let s: &'static Struktur<'static> = Box::leak(Box::new(Struktur::neu(m)));
+    let gf = Box::leak(Box::new(s.pruefe(&frage).unwrap()));
+    let mut b = Belegung::neu();
+    for (name, w) in vorwaerts {
+        b.setze(m.groesse_id(name).unwrap(), w);
+    }
+    let los = Ort::neu(gf, &b).unwrap().loese().unwrap();
+    let w = m.groesse_id("w").unwrap();
+    let start = Instant::now();
+    let mut anzahl = 0;
+    for _ in 0..20 {
+        anzahl = los.verlauf_ableitungen(w).unwrap().len();
+    }
+    eprintln!(
+        "Ableitungen von w nach {anzahl} Größen: {:?}",
+        start.elapsed() / 20
+    );
+    // M29: Aufwand der Vorwärtsableitung mit vielen bekannten Größen (30 statt 7): E ist
+    // ein Produkt aus E0 und 23 Faktoren.
+    let faktoren: Vec<String> = (1..=23).map(|i| format!("e{i}")).collect();
+    let mut text = String::from(BALKEN);
+    for e in &faktoren {
+        text.push_str(&format!("quantity {e} [1] \"Faktor\"\n"));
+    }
+    text.push_str(&format!(
+        "quantity E0 [Pa] \"Grundmodul\"\nblock Modul: E = E0*{}\n",
+        faktoren.join("*")
+    ));
+    let viele = modell(&text);
+    let mut bekannt: Vec<(&str, f64)> = vorwaerts
+        .iter()
+        .map(|&(n, w)| if n == "E" { ("E0", w) } else { (n, w) })
+        .collect();
+    bekannt.extend(faktoren.iter().map(|e| (e.as_str(), 1.0)));
+    let dreissig = zeit(viele, &bekannt, &["f"], "q", 20);
+    let sieben = zeit(m, &vorwaerts, &["f"], "q", 20);
+    eprintln!(
+        "{} bekannte Größen: {dreissig:?}, 7 bekannte: {sieben:?}",
+        bekannt.len()
+    );
 }
 
 /// Warm aus der Vorlage einer Nachbarlösung gibt dasselbe wie kalt.

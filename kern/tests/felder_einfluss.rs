@@ -330,3 +330,63 @@ fn ort_der_groessten_durchbiegung_nach_ort_der_last() {
     eprintln!("xf nach a: {e}, Differenzen {differenz}");
     assert!(e.abs() > 0.01 && (e - differenz).abs() < 1e-6);
 }
+
+/// Teil 2: Ableitung des ganzen Verlaufs. Unter Streckenlast ist `w ∝ q / (E h^3)`: je
+/// relativer Änderung `dw = w` nach `q`, `-w` nach `E`, `-3w` nach `h`; die Stützstellen
+/// bleiben stehen.
+#[test]
+fn ableitung_des_verlaufs() {
+    let m = modell(BALKEN);
+    let los = loese(m, &STRECKENLAST, &["f", "w"]);
+    let w = m.groesse_id("w").unwrap();
+    let alle = los.verlauf_ableitungen(w).unwrap();
+    let skala = los
+        .verlauf(w)
+        .unwrap()
+        .werte()
+        .iter()
+        .fold(0.0_f64, |a, b| a.max(b.abs()));
+    for (name, soll) in [("q", 1.0), ("E", -1.0), ("h", -3.0)] {
+        let id = m.groesse_id(name).unwrap();
+        let a = alle.iter().find(|a| a.bekannt() == id).unwrap();
+        // Je Einheit bei Größen mit Vorzeichen (q hat den Bereich 0..1e6): mal dem Wert.
+        let wert_p = STRECKENLAST.iter().find(|(n, _)| *n == name).unwrap().1;
+        let relativ = if a.je_relativ() { 1.0 } else { wert_p };
+        for ((wert, dx), dw) in a.werte().iter().zip(a.dx()).zip(a.dwerte()) {
+            assert!(dx.abs() < 1e-15, "{name}: dx {dx}");
+            let dw = dw * relativ;
+            assert!(
+                (dw - soll * wert).abs() < 1e-9 * skala,
+                "{name}: dw {dw}, w {wert}"
+            );
+        }
+    }
+}
+
+/// Wandernde Stützstellen: `w = sin(k x)/k` über `0..L`. Nach `L` wandern alle Stellen mit
+/// (`dx = x` je relativer Änderung), der Wert an der wandernden Stelle ändert sich um
+/// `w'(x)·x = cos(k x)·x`; nach `k` bleiben sie stehen, `dw = x cos(k x) - sin(k x)/k`.
+#[test]
+fn ableitung_des_verlaufs_mit_wandernden_stellen() {
+    let m = modell(SCHWINGUNG);
+    let (l, k) = (3.0, 1.3);
+    let los = loese(m, &[("L", l), ("k", k)], &["s", "w"]);
+    let w = m.groesse_id("w").unwrap();
+    let alle = los.verlauf_ableitungen(w).unwrap();
+    let nach = |n: &str| {
+        let id = m.groesse_id(n).unwrap();
+        alle.iter().find(|a| a.bekannt() == id).unwrap()
+    };
+    let a = nach("L");
+    for ((x, dx), dw) in a.x().iter().zip(a.dx()).zip(a.dwerte()) {
+        assert!((dx - x).abs() < 1e-12, "dx {dx} bei {x}");
+        let soll = (k * x).cos() * x;
+        assert!((dw - soll).abs() < 1e-7, "L: dw {dw}, soll {soll} bei {x}");
+    }
+    let a = nach("k");
+    for ((x, dx), dw) in a.x().iter().zip(a.dx()).zip(a.dwerte()) {
+        assert!(dx.abs() < 1e-15);
+        let soll = x * (k * x).cos() - (k * x).sin() / k;
+        assert!((dw - soll).abs() < 1e-7, "k: dw {dw}, soll {soll} bei {x}");
+    }
+}

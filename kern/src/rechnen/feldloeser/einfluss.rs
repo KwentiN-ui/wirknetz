@@ -29,7 +29,7 @@ use std::sync::Arc;
 use super::{
     Aufbau, Feldinfo, Feldrechnung, Herkunft, Laufplan, Platz, Rechner, Schwanzspalte, Stand,
 };
-use crate::id::GroesseId;
+use crate::id::{GroesseId, LaufId};
 use crate::rechnen::{Ort, Treppe, loese_linear};
 use crate::zusatz::Blockkennung;
 
@@ -96,6 +96,77 @@ impl Knappesextrem {
     #[must_use]
     pub fn abstand(&self) -> f64 {
         self.abstand
+    }
+}
+
+/// Ableitung eines gelösten Verlaufs nach einer bekannten Größe, an denselben Stützstellen
+/// wie [`super::Feldkurve`] (`Loesung::verlauf`): Ort und Wert jeder Stützstelle und ihre
+/// Ableitungen, alles in den Einheiten von Laufgröße und Verlauf. Die Stützstellen wandern
+/// mit (eine Grenze wie `L` verschiebt sie): Die Geisterkurve für eine Änderung `d` der
+/// bekannten Größe ist `(x + d·dx, w + d·dw)`.
+///
+/// Je was abgeleitet ist, sagt [`Verlaufsableitung::je_relativ`]: bei positiven Größen je
+/// relativer Änderung (`d/d ln p`), bei Größen mit Vorzeichen je Einheit der Größe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verlaufsableitung {
+    feld: GroesseId,
+    lauf: LaufId,
+    bekannt: GroesseId,
+    je_relativ: bool,
+    x: Vec<f64>,
+    werte: Vec<f64>,
+    dx: Vec<f64>,
+    dwerte: Vec<f64>,
+}
+
+impl Verlaufsableitung {
+    /// Der Verlauf.
+    #[must_use]
+    pub fn feld(&self) -> GroesseId {
+        self.feld
+    }
+
+    /// Seine Laufgröße.
+    #[must_use]
+    pub fn lauf(&self) -> LaufId {
+        self.lauf
+    }
+
+    /// Die bekannte Größe, nach der abgeleitet ist.
+    #[must_use]
+    pub fn bekannt(&self) -> GroesseId {
+        self.bekannt
+    }
+
+    /// `true`: je relativer Änderung der bekannten Größe (`d/d ln p`, positive Größe);
+    /// `false`: je Einheit der Größe (Größe mit Vorzeichen).
+    #[must_use]
+    pub fn je_relativ(&self) -> bool {
+        self.je_relativ
+    }
+
+    /// Stützstellen der Laufgröße (wie die Kurve).
+    #[must_use]
+    pub fn x(&self) -> &[f64] {
+        &self.x
+    }
+
+    /// Werte des Verlaufs (wie die Kurve).
+    #[must_use]
+    pub fn werte(&self) -> &[f64] {
+        &self.werte
+    }
+
+    /// Ableitung jeder Stützstelle (sie wandert mit Grenzen und Stellen).
+    #[must_use]
+    pub fn dx(&self) -> &[f64] {
+        &self.dx
+    }
+
+    /// Ableitung jedes Werts an seiner (mitwandernden) Stützstelle.
+    #[must_use]
+    pub fn dwerte(&self) -> &[f64] {
+        &self.dwerte
     }
 }
 
@@ -592,52 +663,15 @@ impl Ort<'_, '_> {
                 gradienten.push(g);
             }
         }
-        // Je bekannter Größe: direkt und über alle Saaten dieser Größe.
-        let bekannt: HashSet<usize> = self
-            .frage
-            .bekannt_im_ausschnitt()
-            .iter()
-            .filter_map(|g| self.index.get(g).copied())
-            .collect();
+        let bekannt = self.bekannte_indizes();
         let mut summen: HashMap<usize, (f64, f64)> = HashMap::new();
         for (seite, g) in gradienten.iter().enumerate() {
-            for &(c, w) in g {
-                let e = *eingaenge.get(c.checked_sub(quadrat)?)?;
-                let mut trage = |k: usize, d: f64| {
-                    let eintrag = summen.entry(k).or_insert((0.0, 0.0));
-                    if seite == 0 {
-                        eintrag.0 += d;
-                    } else {
-                        eintrag.1 += d;
-                    }
-                };
-                match e {
-                    Eingang::Skalar(i) | Eingang::Stelle { groesse: i, .. } => {
-                        if bekannt.contains(&i) {
-                            trage(i, w);
-                            continue;
-                        }
-                        for (s, &(k, _)) in einfluss.saaten.iter().enumerate() {
-                            let hin = einfluss
-                                .erreicht
-                                .get(s)
-                                .and_then(|r| r.get(i))
-                                .copied()
-                                .unwrap_or(false);
-                            if hin {
-                                let d = einfluss.du.get(s).and_then(|r| r.get(i)).copied()?;
-                                trage(k, w * d);
-                            }
-                        }
-                    }
-                    Eingang::Gitter { plan, spalte } => {
-                        let je_saat = einfluss.gitter.get(&plan)?;
-                        for (s, &(k, _)) in einfluss.saaten.iter().enumerate() {
-                            if let Some(d) = je_saat.get(s).and_then(|g| g.get(spalte)) {
-                                trage(k, w * d);
-                            }
-                        }
-                    }
+            for (k, d) in je_bekannt(einfluss, &bekannt, &eingaenge, quadrat, g)? {
+                let eintrag = summen.entry(k).or_insert((0.0, 0.0));
+                if seite == 0 {
+                    eintrag.0 += d;
+                } else {
+                    eintrag.1 += d;
                 }
             }
         }
@@ -645,6 +679,118 @@ impl Ort<'_, '_> {
             summen.into_iter().map(|(k, (l, r))| (k, l, r)).collect();
         liste.sort_unstable_by_key(|(k, _, _)| *k);
         Some(liste)
+    }
+
+    /// Ableitungen des gelösten Verlaufs `feld` nach jeder bekannten Größe, die auf ihn
+    /// wirkt, in der Reihenfolge des Ausschnitts. `None`, wenn `feld` kein gelöster Verlauf
+    /// ist.
+    pub(in crate::rechnen) fn verlauf_ableitungen(
+        &self,
+        rechnung: &Feldrechnung,
+        einfluss: &Feldeinfluss,
+        feld: GroesseId,
+    ) -> Option<Vec<Verlaufsableitung>> {
+        let modell = self.frage.modell();
+        let Some(crate::feld::Feldrolle::Feld(l)) = modell.feldrolle(feld) else {
+            return None;
+        };
+        let nr = rechnung.plaene.iter().position(|p| p.lauf == l)?;
+        let plan = rechnung.plaene.get(nr)?;
+        let o = plan.platz(feld, 0, "").ok()?;
+        let Umgebung {
+            aufbau,
+            lagen,
+            stand,
+            eingaenge,
+            quadrat,
+        } = self.umgebung(rechnung, &[], &[], &[nr]).ok()?;
+        let rechner = Rechner {
+            rechnung,
+            aufbau: &aufbau,
+            masse: &self.masse,
+            fest: &self.gitter,
+            lagen: &lagen,
+        };
+        let (gitter, geo) = rechner.gitter(&stand, nr)?;
+        let bekannt = self.bekannte_indizes();
+        let (fx, vx) = super::eigene(modell.groesse(plan.x));
+        let (fw, vw) = super::eigene(modell.groesse(feld));
+        let mut x = Vec::new();
+        let mut werte = Vec::new();
+        let mut je: HashMap<usize, Kurvenpaar> = HashMap::new();
+        let mut probe = |i: usize, t: f64| -> Option<()> {
+            let punkt = plan.punkt(geo, gitter, i, t)?;
+            let n = x.len();
+            x.push((punkt.werte.first()? - vx) / fx);
+            werte.push((punkt.werte.get(o)? - vw) / fw);
+            for (platz, wahl) in [(0, true), (o, false)] {
+                let mut g = Vec::new();
+                rechner.kette(
+                    nr,
+                    geo,
+                    &punkt,
+                    &[(Platz::Punkt(platz), 1.0)],
+                    1.0,
+                    &self.werte,
+                    &mut g,
+                )?;
+                for (k, d) in je_bekannt(einfluss, &bekannt, &eingaenge, quadrat, &g)? {
+                    let (dx, dw) = je.entry(k).or_default();
+                    let liste = if wahl { dx } else { dw };
+                    liste.resize(n + 1, 0.0);
+                    if let Some(z) = liste.get_mut(n) {
+                        *z += d;
+                    }
+                }
+            }
+            Some(())
+        };
+        let n = geo.intervalle();
+        for i in 0..n {
+            for p in 0..super::KURVENPROBEN {
+                probe(i, super::anzahl(p) / super::anzahl(super::KURVENPROBEN))?;
+            }
+            if geo.netz.bruch_am_knoten(i + 1).is_some() {
+                probe(i, 1.0)?;
+            }
+        }
+        let mut liste: Vec<(usize, Kurvenpaar)> = je.into_iter().collect();
+        liste.sort_unstable_by_key(|(k, _)| *k);
+        liste
+            .into_iter()
+            .map(|(k, (mut dx, mut dw))| {
+                let mass = *self.masse.get(k)?;
+                let bekannte = *self.groessen.get(k)?;
+                // d/du -> je relativ (Log) oder je Einheit der Größe (Linear).
+                let faktor = match mass {
+                    crate::rechnen::Mass::Log => 1.0,
+                    crate::rechnen::Mass::Linear { breite } => {
+                        super::eigene(modell.groesse(bekannte)).0 / breite
+                    }
+                };
+                dx.resize(x.len(), 0.0);
+                dw.resize(x.len(), 0.0);
+                Some(Verlaufsableitung {
+                    feld,
+                    lauf: l,
+                    bekannt: bekannte,
+                    je_relativ: matches!(mass, crate::rechnen::Mass::Log),
+                    x: x.clone(),
+                    werte: werte.clone(),
+                    dx: dx.iter().map(|d| d * faktor / fx).collect(),
+                    dwerte: dw.iter().map(|d| d * faktor / fw).collect(),
+                })
+            })
+            .collect()
+    }
+
+    /// Dichte Indizes der bekannten Größen des Ausschnitts.
+    fn bekannte_indizes(&self) -> HashSet<usize> {
+        self.frage
+            .bekannt_im_ausschnitt()
+            .iter()
+            .filter_map(|g| self.index.get(g).copied())
+            .collect()
     }
 
     /// Spalten für Ableitungen über gelösten Verläufen: Gitter der Pläne `aktiv` und der
@@ -927,3 +1073,52 @@ fn zustandsblock(plan: &Laufplan, s: usize) -> Option<Blockkennung> {
         .or_else(|| plan.bloecke.first())
         .map(|(id, _)| Blockkennung::Modell(*id))
 }
+
+/// Ein Gradient über die Eingangsspalten, verkettet auf die bekannten Größen: direkt und
+/// über alle Saaten jeder Größe (Ableitungen nach `u`).
+fn je_bekannt(
+    einfluss: &Feldeinfluss,
+    bekannt: &HashSet<usize>,
+    eingaenge: &[Eingang],
+    quadrat: usize,
+    gradient: &[(usize, f64)],
+) -> Option<HashMap<usize, f64>> {
+    let mut summen: HashMap<usize, f64> = HashMap::new();
+    for &(c, w) in gradient {
+        match *eingaenge.get(c.checked_sub(quadrat)?)? {
+            Eingang::Skalar(i) | Eingang::Stelle { groesse: i, .. } => {
+                if bekannt.contains(&i) {
+                    *summen.entry(i).or_insert(0.0) += w;
+                    continue;
+                }
+                for (s, &(k, _)) in einfluss.saaten.iter().enumerate() {
+                    let hin = einfluss
+                        .erreicht
+                        .get(s)
+                        .and_then(|r| r.get(i))
+                        .copied()
+                        .unwrap_or(false);
+                    if hin {
+                        let d = einfluss.du.get(s).and_then(|r| r.get(i)).copied()?;
+                        *summen.entry(k).or_insert(0.0) += w * d;
+                    }
+                }
+            }
+            Eingang::Gitter { plan, spalte } => {
+                // Ohne Eintrag hängt das Gitter von keiner bekannten Größe ab.
+                let Some(je_saat) = einfluss.gitter.get(&plan) else {
+                    continue;
+                };
+                for (s, &(k, _)) in einfluss.saaten.iter().enumerate() {
+                    if let Some(d) = je_saat.get(s).and_then(|g| g.get(spalte)) {
+                        *summen.entry(k).or_insert(0.0) += w * d;
+                    }
+                }
+            }
+        }
+    }
+    Some(summen)
+}
+
+/// Ableitungen von Ort und Wert je Probe eines Verlaufs.
+type Kurvenpaar = (Vec<f64>, Vec<f64>);

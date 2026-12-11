@@ -44,7 +44,9 @@ use crate::zusatz::{Blockkennung, Blockname};
 mod feldloeser;
 mod treppe;
 
-pub use feldloeser::{Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem};
+pub use feldloeser::{
+    Einflussgrund, Feldkurve, KNAPPER_BUCKEL, Kennort, Knappesextrem, Verlaufsableitung,
+};
 use treppe::Treppe;
 
 /// Höchstzahl der Newton-Schritte je Teil.
@@ -2741,6 +2743,17 @@ impl<'f, 'm> Loesung<'f, 'm> {
     #[must_use]
     pub fn einfluss_offen(&self) -> bool {
         self.empfindlichkeit.offen.is_some()
+    }
+
+    /// Ableitungen des gelösten Verlaufs `feld` nach jeder bekannten Größe, die auf ihn
+    /// wirkt (für Geisterkurven ohne neues Lösen). Auf Anforderung, nicht Teil der Antwort;
+    /// der Aufwand ist eine Auswertung der Stützstellen, die Zerlegung stammt vom Lösen.
+    /// `None`, wenn `feld` kein gelöster Verlauf ist oder der Einfluss fehlt.
+    #[must_use]
+    pub fn verlauf_ableitungen(&self, feld: GroesseId) -> Option<Vec<Verlaufsableitung>> {
+        let rechnung = self.ort.feld.as_ref()?;
+        let einfluss = self.empfindlichkeit.feld.as_ref()?;
+        self.ort.verlauf_ableitungen(rechnung, einfluss, feld)
     }
 
     /// Extreme (`max`, `min`) über Verläufen, deren zweiter Buckel fast gleich hoch ist
