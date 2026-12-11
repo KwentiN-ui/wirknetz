@@ -87,7 +87,8 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
             "use",
             "component",
             "question",
-            "layout"
+            "layout",
+            "sketch"
         ]
     );
     // Ort 2: angefangenes Wort im Baustein; der Kern filtert nicht, nennt aber das Wort.
@@ -99,7 +100,7 @@ fn zeilenanfang_auf_der_ebene_und_im_baustein() {
         texte(&v),
         [
             "quantity", "port", "choice", "catalog", "block", "cases", "steps", "curve", "part",
-            "layout", "symbol", "end"
+            "layout", "symbol", "sketch", "end"
         ]
     );
 }

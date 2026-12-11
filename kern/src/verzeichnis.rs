@@ -28,6 +28,7 @@ use crate::modell::{Groesse, Modell};
 use crate::quelltext::{Elementart, FUNKTIONEN, Quelltext, RESERVIERT, kopfart, kopfname_stueck};
 use crate::symbol::{ANSCHLUSS, SYMBOL, platzhalter_der_zeile};
 use crate::textstelle::{Datei, Element, Stelle, Textort};
+use crate::werkzeug::Werkzeugart;
 use crate::zeilenname::{ohne_anfuehrungszeichen, teile, teile_einmal, woerter};
 
 /// Ein Sichtbereich: die Ebene einer Datei selbst oder ein Baustein in ihr.
@@ -452,6 +453,8 @@ pub(crate) enum Reihenart {
     Symbol,
     /// Im Abschnitt `question`, bis zu seinem `end` (eingeschlossen).
     Frage,
+    /// In einem Werkzeugabschnitt, bis zu seinem `end` (eingeschlossen).
+    Werkzeug(Werkzeugart),
 }
 
 impl Reihenart {
@@ -464,7 +467,7 @@ impl Reihenart {
             BILD => Some(Self::Bild),
             SYMBOL => Some(Self::Symbol),
             FRAGE => Some(Self::Frage),
-            _ => None,
+            w => Werkzeugart::von(w).map(Self::Werkzeug),
         }
     }
 
@@ -475,7 +478,7 @@ impl Reihenart {
             Self::Faelle => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Faelle)),
             Self::Stufen => Fallzeile::von(wort).is_some_and(|z| z.passt_zu(Blockart::Stufen)),
             Self::Kennlinie => ist_stuetzpunkt(wort),
-            Self::Bild | Self::Symbol => wort != "component",
+            Self::Bild | Self::Symbol | Self::Werkzeug(_) => wort != "component",
             Self::Frage => !matches!(wort, "component" | FRAGE),
         }
     }
@@ -492,8 +495,10 @@ pub(crate) fn gang(text: &str) -> impl Iterator<Item = (Zeile<'_>, Option<Reihen
         if let Some(art) = kopf
             && art.nimmt(zeile.wort)
         {
-            if matches!(art, Reihenart::Bild | Reihenart::Symbol | Reihenart::Frage)
-                && zeile.wort == "end"
+            if matches!(
+                art,
+                Reihenart::Bild | Reihenart::Symbol | Reihenart::Frage | Reihenart::Werkzeug(_)
+            ) && zeile.wort == "end"
             {
                 kopf = None;
             }
@@ -1381,6 +1386,16 @@ impl Verzeichnis {
                 Some(Reihenart::Frage) => {
                     if aktuell == Some(0) {
                         self.fragezeile(&z, &mut tabelle, &mut auswahl);
+                    }
+                    continue;
+                }
+                Some(Reihenart::Werkzeug(art)) => {
+                    // Die Größen des Modells in den Formeln des Werkzeugs.
+                    let Some(bereich) = aktuell else { continue };
+                    for (von, bis) in crate::werkzeug::formelstuecke(art, z.inhalt) {
+                        for name in namen_in(z.inhalt.get(von..bis).unwrap_or_default()) {
+                            self.pfad(bereich, &z, name);
+                        }
                     }
                     continue;
                 }
