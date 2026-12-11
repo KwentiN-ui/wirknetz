@@ -137,7 +137,7 @@ fn geloest(modell: &Modell, eintrag: &Werkzeugeintrag, belegung: &Belegung) -> (
         })
         .collect();
     match eintrag.ziehe(modell, belegung, &start, &fest) {
-        Some(x) => (x, true),
+        Some(x) => (x.innen, true),
         None => (start, false),
     }
 }
@@ -618,7 +618,9 @@ impl Bestand {
                     return Ok(leer);
                 };
                 let gezogen = [(2 * k, anfrage.ziel[0]), (2 * k + 1, anfrage.ziel[1])];
-                eintrag.ziehe(modell, &belegung, &start, &gezogen)
+                eintrag
+                    .ziehe(modell, &belegung, &start, &gezogen)
+                    .map(|g| g.innen)
             }
         };
         let Some(x) = x else {
