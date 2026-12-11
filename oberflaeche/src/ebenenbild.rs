@@ -51,6 +51,7 @@ pub(crate) enum Wahl {
     Block(String),
     Auswahl(String),
     Teil(String),
+    Werkzeug(String),
 }
 
 impl Wahl {
@@ -62,6 +63,7 @@ impl Wahl {
             "block" => Some(Self::Block(name)),
             "auswahl" => Some(Self::Auswahl(name)),
             "teil" => Some(Self::Teil(name)),
+            "werkzeug" => Some(Self::Werkzeug(name)),
             _ => None,
         }
     }
@@ -72,6 +74,7 @@ impl Wahl {
             Self::Block(n) => format!("block:{n}"),
             Self::Auswahl(n) => format!("auswahl:{n}"),
             Self::Teil(n) => format!("teil:{n}"),
+            Self::Werkzeug(n) => format!("werkzeug:{n}"),
         }
     }
 
@@ -81,6 +84,7 @@ impl Wahl {
             Ebenenelement::Block(b) => Self::Block(b.name.to_string()),
             Ebenenelement::Auswahl(a) => Self::Auswahl(a.name.to_string()),
             Ebenenelement::Teil { name, .. } => Self::Teil(name.to_string()),
+            Ebenenelement::Werkzeug(w) => Self::Werkzeug(w.name.clone()),
         }
     }
 }
@@ -182,6 +186,14 @@ fn kaertchen(element: &Ebenenelement, wert: Option<&Elementwert>) -> AnyView {
         view! { <p class="kaertchen-wert">{text}</p> }
     });
     let inhalt = match element {
+        Ebenenelement::Werkzeug(w) => {
+            let art = crate::werkzeugrahmen::eintrag(w.art);
+            view! {
+                <p class="kaertchen-titel"><strong>{w.beschreibung.clone().unwrap_or_else(|| w.name.clone())}</strong> " " <code>{w.name.clone()}</code></p>
+                <p class="kaertchen-angaben">{format!("{} {}", art.symbol, (art.name)())} " · " {t!("Doppelklick öffnet", "Double-click opens")}</p>
+            }
+            .into_any()
+        }
         Ebenenelement::Groesse(g) => {
             let titel = if g.beschreibung.is_empty() {
                 g.name.to_string()
@@ -1953,6 +1965,9 @@ fn Lagebild(
                 <button type="button" data-werkzeug="groesse" title=t!("Neue Größe (Taste N, oder Doppelklick auf eine freie Stelle)", "New quantity (key N, or double-click on a free spot)") on:click=move |_| zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht())))>{t!("+ Größe", "+ Quantity")}</button>
                 <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
                 <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
+                {move || (!b.im_baustein_gebunden()).then(|| view! {
+                    <button type="button" data-werkzeug="skizze" title=t!("Neue Skizze: ein Querschnitt, dessen Fläche und Flächenmomente das Modell nutzen kann; Doppelklick auf den Knoten öffnet sie", "New sketch: a cross-section whose area and moments the model can use; double-click the node to open it") on:click=move |_| b.fuehre(Befehl::WerkzeugAnlegen { art: protokoll::Werkzeugart::Skizze, name: t!("Skizze", "Sketch").to_owned() }, t!("Skizze angelegt (Doppelklick öffnet sie)", "Sketch created (double-click opens it)"))>{t!("+ Skizze", "+ Sketch")}</button>
+                })}
                 <button type="button" data-werkzeug="entfernen" title=t!("Gewählte entfernen (Entf)", "Remove selected (Del)") prop:disabled=move || zeichnen.markiert.with(std::collections::BTreeSet::is_empty) on:click=move |_| entferne_wahl()>{t!("Entfernen", "Remove")}</button>
                 <span class="trenner"></span>
                 <button type="button" data-werkzeug="zurueck" title=t!("Rückgängig (Strg+Z)", "Undo (Ctrl+Z)") prop:disabled=move || !b.kann_zurueck() on:click=move |_| b.rueckgaengig()>"↶"</button>
@@ -2338,7 +2353,9 @@ fn legende(lage: &Ebenenlage) -> Option<impl IntoView + use<>> {
                     katalog: a.katalog.clone(),
                     gewaehlt: None,
                 },
-                Ebenenelement::Groesse(_) | Ebenenelement::Teil { .. } => return None,
+                Ebenenelement::Groesse(_)
+                | Ebenenelement::Teil { .. }
+                | Ebenenelement::Werkzeug(_) => return None,
             };
             Some(Knoten {
                 art,
@@ -2441,6 +2458,7 @@ impl Zeichnen {
                     Ebenenelement::Block(b) => (Knotenart::Block, b.name.to_string()),
                     Ebenenelement::Auswahl(a) => (Knotenart::Andere, a.name.to_string()),
                     Ebenenelement::Teil { name, .. } => (Knotenart::Teil, name.to_string()),
+                    Ebenenelement::Werkzeug(w) => (Knotenart::Andere, w.name.clone()),
                 };
                 Knotendaten {
                     wahl: Wahl::von(&k.element).als_wert(),
@@ -3290,6 +3308,53 @@ fn Knotenbild(
         (c, (!t.is_empty()).then_some(t))
     });
     let form = match &knoten.element {
+        Ebenenelement::Werkzeug(w) => {
+            let oeffne = {
+                let steuer = steuer.clone();
+                let name = w.name.clone();
+                move |ev: leptos::ev::MouseEvent| {
+                    ev.stop_propagation();
+                    steuer.gehe(
+                        &[
+                            ("ansicht", Some("werkzeug".to_owned())),
+                            (
+                                crate::werkzeugrahmen::WERKZEUG_SCHLUESSEL,
+                                Some(name.clone()),
+                            ),
+                        ],
+                        false,
+                    );
+                }
+            };
+            // Der Umriss im Kasten, darunter der Name.
+            let rand = 10.0;
+            let halb = (k.breite.min(k.hoehe - 16.0) / 2.0 - rand).max(4.0);
+            let (mx, my) = (k.x + k.breite / 2.0, k.y + (k.hoehe - 16.0) / 2.0);
+            let mut d = String::new();
+            for zug in &w.umriss {
+                for (n, p) in zug.iter().enumerate() {
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut d,
+                        format_args!(
+                            "{}{:.1},{:.1} ",
+                            if n == 0 { "M" } else { "L" },
+                            mx + p[0] * halb,
+                            my + p[1] * halb
+                        ),
+                    );
+                }
+            }
+            let art = crate::werkzeugrahmen::eintrag(w.art);
+            view! {
+                <g class="werkzeug-knoten" data-werkzeug-knoten=w.name.clone() on:dblclick=oeffne>
+                    <rect x=k.x y=k.y width=k.breite height=k.hoehe rx="4"/>
+                    <path class="werkzeug-umriss" d=d/>
+                    <text x=k.x + k.breite / 2.0 y=k.y + k.hoehe - 5.0 text-anchor="middle">{format!("{} {}", art.symbol, kurz_auf(&w.name, zeichen_in(k.breite) - 2))}</text>
+                    <title>{format!("{} {}: {}", (art.name)(), w.name, t!("Doppelklick öffnet das Werkzeug", "Double-click opens the tool"))}</title>
+                </g>
+            }
+            .into_any()
+        }
         // Beschreibung vor Formelzeichen: die Beschreibung groß, das Zeichen klein darunter.
         Ebenenelement::Groesse(g) => {
             let platz = zeichen_in(k.breite - 8.0);
@@ -3569,6 +3634,7 @@ fn Knotenbild(
         Ebenenelement::Block(_) => "block",
         Ebenenelement::Auswahl(_) => "auswahl",
         Ebenenelement::Teil { .. } => "teil",
+        Ebenenelement::Werkzeug(_) => "werkzeug",
     };
     let bis = nachweis_voll
         .clone()

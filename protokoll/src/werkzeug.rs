@@ -165,6 +165,21 @@ pub enum Werkzeuginhalt {
 }
 
 impl Werkzeuginhalt {
+    /// Ob eine Bedingung schon aus den anderen folgt oder ihnen widerspricht (rot).
+    #[must_use]
+    pub fn ueberbestimmt(&self) -> bool {
+        match self {
+            Self::Skizze(b) => {
+                b.bedingungen.iter().any(|c| c.ueberbestimmt)
+                    || b.elemente
+                        .iter()
+                        .any(|e| e.bestimmt == Bestimmtheit::Ueberbestimmt)
+            }
+        }
+    }
+}
+
+impl Werkzeuginhalt {
     /// Welches Werkzeug.
     #[must_use]
     pub const fn art(&self) -> Werkzeugart {
@@ -332,6 +347,9 @@ pub enum Werkzeugbefehl {
     /// Zeilen entfernen (im Abschnitt, ab 0). Was nur von ihnen lebt (Bedingungen an einem
     /// Punkt, verwaiste Punkte), entfernt das Werkzeug mit.
     Entfernen(Vec<usize>),
+    /// Zeilen durch neue ersetzen (im Abschnitt, ab 0), ohne mitzuentfernen; die neue Zeile
+    /// kommt an den Platz ihrer Gruppe (etwa `construction line A B` für `line A B`).
+    ZeilenErsetzen(Vec<(usize, String)>),
     /// Den Wert hinter `=` einer Zeile setzen: eine Bemaßung an eine Größe binden (`b`) oder
     /// ihr eine Zahl geben (`40[mm]`).
     WertSetzen {
