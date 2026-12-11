@@ -617,12 +617,52 @@ end
         assert!(relativ(*ist, soll) < 1e-12, "{ist} {soll} {w:?}");
     }
 
-    let offen = ROHR.replace("    line H E\n", "");
-    let gelesen = lies_modell_alles(&offen);
-    let [fehler] = gelesen.fehler.as_slice() else {
-        panic!("{:?}", gelesen.fehler);
-    };
-    assert!(fehler.ursache.to_string().contains("offen"), "{fehler:?}");
+    // Offene Ketten sind ein Hinweis, kein Fehler: Ein halb gezeichnetes Rechteck liest
+    // sich, hat aber keine Fläche; `area(Profil)` bleibt dann ein Fehler an der Formel.
+    let halb = ROHR
+        .replace("    line H E\n", "")
+        .replace("    line D A\n", "");
+    let gelesen = lies_modell_alles(&halb);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let offen: Vec<_> = gelesen
+        .hinweise
+        .iter()
+        .filter_map(|h| match &h.ursache {
+            Hinweisursache::KonturOffen { von, bis, .. } => {
+                Some((h.stelle.zeile, von.as_str(), bis.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    // Die Kette A-B-C-D endet an A und D, die Kette E-F-G-H an E und H; der Hinweis
+    // steht am ersten Ende in der Zeile seines Elements.
+    assert_eq!(
+        offen,
+        [(14, "A", "D"), (17, "E", "H")],
+        "{:?}",
+        gelesen.hinweise
+    );
+    let modell = gelesen.modell.unwrap();
+    let Werkzeugblock::Skizze(skizze) = &modell.werkzeug("Profil").unwrap().block;
+    assert!(skizze.konturen().is_empty());
+    assert!(modell.groesse_id("Profil.area").is_none());
+    let mit_flaeche = format!("{halb}quantity A [mm^2]\nblock Flaeche: A = area(Profil)\n");
+    assert!(!lies_modell_alles(&mit_flaeche).fehler.is_empty());
+
+    // Eine zusätzliche offene Kette neben dem Rohr ändert die Fläche nicht.
+    let mit_kette = rohr_mit_werten().replace(
+        "    line A B\n",
+        "    point X 80, 0\n    point Y 80, 40\n    point Z 90, 40\n    line X Y\n    line Y Z\n    line A B\n",
+    );
+    let gelesen = lies_modell_alles(&mit_kette);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    assert!(gelesen.hinweise.iter().any(|h| matches!(
+        &h.ursache,
+        Hinweisursache::KonturOffen { von, bis, .. } if von == "X" && bis == "Z"
+    )));
+    let modell = gelesen.modell.unwrap();
+    let w = loese(&modell, &[("b", 60.0), ("h", 40.0), ("t", 5.0)], &["A"]).unwrap();
+    assert!(relativ(w[0], 60.0 * 40.0 - 50.0 * 30.0) < 1e-12, "{w:?}");
 
     let kreuz = ROHR.replace("point C  60,  40", "point C  -20,  40");
     let gelesen = lies_modell_alles(&kreuz);
@@ -692,36 +732,81 @@ fn befehle_am_werkzeug() {
 }
 
 /// Ziehen: Mit allen Maßen bewegt sich die Skizze als Ganzes; ist eine Bemaßung ohne
-/// Wert, ändert das Ziehen sie mit, und der Rest bleibt stehen.
+/// Wert, ändert das Ziehen sie mit, und der Rest bleibt stehen. Eine Größe ohne Wert in
+/// mehreren Bemaßungen (t) ist eine Unbekannte. Ohne gezogenen Punkt hält es die Lage.
 #[test]
+#[expect(clippy::many_single_char_names, reason = "Punkte wie in der Zeichnung")]
 fn ziehen() {
     let modell = lies_modell(ROHR).unwrap();
     let eintrag = modell.werkzeug("Profil").unwrap();
     let Werkzeugblock::Skizze(skizze) = &eintrag.block;
     let id = |n: &str| modell.groesse_id(n).unwrap();
-    let mut belegung = Belegung::default();
-    for (n, w) in [("b", 60.0), ("h", 40.0), ("t", 5.0)] {
-        belegung.setze(id(n), w);
-    }
-    let c = skizze.punkt_nr("C").unwrap();
-    let lagen = skizze
-        .ziehe(&modell, eintrag, &belegung, c, [70.0, 45.0])
-        .unwrap();
+    let belegt = |werte: &[(&str, f64)]| {
+        let mut belegung = Belegung::default();
+        for &(n, w) in werte {
+            belegung.setze(id(n), w);
+        }
+        belegung
+    };
     let nahe = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() + (p[1] - q[1]).abs() < 1e-6;
+    let p = |n: &str| skizze.punkt_nr(n).unwrap();
+
+    let belegung = belegt(&[("b", 60.0), ("h", 40.0), ("t", 5.0)]);
+    let zug = skizze
+        .ziehe(&modell, eintrag, &belegung, Some((p("C"), [70.0, 45.0])))
+        .unwrap();
+    let lagen = &zug.punkte;
     assert!(nahe(lagen[2], [70.0, 45.0]), "{lagen:?}");
     assert!(nahe(lagen[0], [10.0, 5.0]), "{lagen:?}");
     assert!(nahe(lagen[5], [65.0, 10.0]), "{lagen:?}");
+    assert!(zug.frei.is_empty());
 
-    let mut ohne_hoehe = Belegung::default();
-    for (n, w) in [("b", 60.0), ("t", 5.0)] {
-        ohne_hoehe.setze(id(n), w);
-    }
-    let lagen = skizze
-        .ziehe(&modell, eintrag, &ohne_hoehe, c, [60.0, 50.0])
+    // Ohne Wert für h: Die Höhe zieht mit.
+    let ohne_hoehe = belegt(&[("b", 60.0), ("t", 5.0)]);
+    let zug = skizze
+        .ziehe(&modell, eintrag, &ohne_hoehe, Some((p("C"), [60.0, 50.0])))
         .unwrap();
+    let lagen = &zug.punkte;
     assert!(nahe(lagen[2], [60.0, 50.0]), "{lagen:?}");
     assert!(nahe(lagen[0], [0.0, 0.0]), "{lagen:?}");
     assert!(nahe(lagen[6], [55.0, 45.0]), "{lagen:?}");
+    assert_eq!(zug.frei.len(), 1);
+    assert!((zug.frei[0].1 - 50.0).abs() < 1e-6, "{:?}", zug.frei);
+
+    // Ohne Wert für t: t ist eine Größe, alle vier Wände bleiben gleich dick.
+    let ohne_t = belegt(&[("b", 60.0), ("h", 40.0)]);
+    let zug = skizze
+        .ziehe(&modell, eintrag, &ohne_t, Some((p("G"), [50.0, 30.0])))
+        .unwrap();
+    let l = |n: &str| zug.punkte[p(n).nummer()];
+    let (a, c, e, g) = (l("A"), l("C"), l("E"), l("G"));
+    let waende = [e[1] - a[1], c[0] - g[0], c[1] - g[1], e[0] - a[0]];
+    let [(groesse, t)] = zug.frei.as_slice() else {
+        panic!("{:?}", zug.frei);
+    };
+    assert_eq!(*groesse, id("t"));
+    for wand in waende {
+        assert!((wand - t).abs() < 1e-9, "{waende:?} {t}");
+    }
+    assert!(nahe(g, [50.0, 30.0]), "{g:?}");
+    // Das Rohr darf als Ganzes mitgehen: t wächst, aber nicht um den ganzen Weg.
+    assert!(*t > 5.5 && *t < 10.0, "{t}");
+
+    // Ohne gezogenen Punkt: nur lösen, die Lage im Ganzen bleibt.
+    let zug = skizze.ziehe(&modell, eintrag, &ohne_t, None).unwrap();
+    assert!(nahe(zug.punkte[0], [0.0, 0.0]), "{:?}", zug.punkte);
+    assert!(nahe(zug.punkte[2], [60.0, 40.0]), "{:?}", zug.punkte);
+    assert!((zug.frei[0].1 - 5.0).abs() < 1e-9, "{:?}", zug.frei);
+    let zug = skizze
+        .ziehe(
+            &modell,
+            eintrag,
+            &belegt(&[("b", 80.0), ("h", 40.0), ("t", 5.0)]),
+            None,
+        )
+        .unwrap();
+    assert!(nahe(zug.punkte[0], [0.0, 0.0]), "{:?}", zug.punkte);
+    assert!(nahe(zug.punkte[1], [80.0, 0.0]), "{:?}", zug.punkte);
 }
 
 /// Das Beispiel modelle/rechteckrohr.wn: Biegung aus dem Flächenmoment der Skizze und
@@ -819,4 +904,136 @@ fn umklappen_ist_ein_fehler() {
     nach[5] = ("h", h);
     nach[4] = ("b", werte["b"]);
     loese(&modell, &nach, &["A"]).unwrap();
+}
+
+/// Das Werkzeug ist im Bild ein Knoten: Der Abschnitt `layout` nennt seinen Ort, und die
+/// Kanten führen zu den Größen, die es bindet, und zu den Blöcken, die seine Ergebnisse
+/// nutzen. Seine inneren Größen und Blöcke sind keine eigenen Knoten.
+#[test]
+fn werkzeug_im_bild() {
+    use wirknetz_kern::bild::{Bildart, Bildelement, Bildort};
+    let text = format!(
+        "{}\nlayout\n    sketch Profil: 300, 200\n    quantity b: 10, 20\nend\n",
+        include_str!("../../modelle/rechteckrohr.wn")
+    );
+    let gelesen = lies_modell_alles(&text);
+    assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+    let modell = gelesen.modell.unwrap();
+    let id = modell.werkzeug_id("Profil").unwrap();
+    let knoten = Bildelement::Werkzeug(id);
+    assert_eq!(modell.lage().ort(knoten), Some(Bildort { x: 300, y: 200 }));
+    assert_eq!(
+        modell.bildname(knoten),
+        Some((Bildart::Werkzeug(Werkzeugart::Skizze), "Profil"))
+    );
+    let elemente: Vec<_> = modell.bildelemente().collect();
+    assert!(elemente.contains(&knoten));
+    let innen = modell.groesse_id("Profil.C.y").unwrap();
+    assert!(!elemente.contains(&Bildelement::Groesse(innen)));
+
+    let kanten = modell.werkzeugkanten(id).unwrap();
+    let namen: Vec<&str> = kanten
+        .gebunden
+        .iter()
+        .map(|&g| modell.groesse(g).unwrap().name())
+        .collect();
+    assert_eq!(namen, ["b", "h", "t"]);
+    let nutzer: Vec<&str> = kanten
+        .nutzer
+        .iter()
+        .map(|&b| modell.block(b).unwrap().name())
+        .collect();
+    assert_eq!(nutzer, ["Flächenmoment", "Fläche"]);
+
+    // Der Editor: Die Zeile `sketch` im Abschnitt `layout` beginnt kein Werkzeug; den Ort
+    // setzt und entfernt der Quelltext wie bei jedem anderen Element.
+    let mut q = Quelltext::lies(&text);
+    assert_eq!(
+        q.formatiert().text,
+        Quelltext::lies(&q.formatiert().text).formatiert().text
+    );
+    q.setze_lage(
+        None,
+        &[wirknetz_kern::quelltext::Lagewunsch {
+            art: Bildart::Werkzeug(Werkzeugart::Skizze),
+            name: "Profil",
+            ort: Bildort { x: 40, y: 50 },
+        }],
+    )
+    .unwrap();
+    let geschrieben = q.schreibe();
+    assert!(
+        geschrieben.contains("    sketch Profil: 40, 50\n"),
+        "{geschrieben}"
+    );
+    let platz = q.finde(Elementart::Werkzeug, "Profil", None).unwrap();
+    q.entferne(platz).unwrap();
+    assert!(!q.schreibe().contains("sketch Profil"), "{}", q.schreibe());
+
+    // Ein unbekanntes Werkzeug in der Lage ist ein Hinweis wie eine unbekannte Größe.
+    let falsch = text.replace("sketch Profil:", "sketch Profill:");
+    let gelesen = lies_modell_alles(&falsch);
+    assert!(gelesen.fehler.is_empty());
+    assert!(gelesen.hinweise.iter().any(|h| h.ursache
+        == Hinweisursache::BildOhneElement {
+            art: Bildart::Werkzeug(Werkzeugart::Skizze),
+            name: "Profill".into()
+        }));
+}
+
+/// Ein Werkzeug umbenennen: Kopfzeile, `f(Name)`, die Pfade seiner inneren Größen
+/// (`Name.P.y`) und seine Zeile im Abschnitt `layout`, gleich von welcher Stelle aus.
+#[test]
+fn werkzeug_umbenennen() {
+    use std::collections::BTreeMap;
+    use wirknetz_kern::textstelle::Textort;
+    use wirknetz_kern::umbenennen::benenne_um;
+    use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Verzeichnis};
+
+    let text = format!(
+        "{}\nquantity zc [mm] \"Höhe der Ecke C\"\nblock Ecke: zc = Profil.C.z\n\nlayout\n    sketch Profil: 300, 200\nend\n",
+        include_str!("../../modelle/rechteckrohr.wn")
+    );
+    let dateien: BTreeMap<String, String> = BTreeMap::from([("rohr.wn".to_owned(), text.clone())]);
+    let auskunft = |zeile: &str, wort: &str| {
+        let (nummer, inhalt) = text
+            .lines()
+            .enumerate()
+            .find(|(_, z)| z.trim_start().starts_with(zeile))
+            .unwrap();
+        let byte = inhalt.find(wort).unwrap();
+        let ort = Textort {
+            zeile: nummer + 1,
+            spalte: inhalt[..byte].chars().count() + 1,
+        };
+        let Auskunft::Name(n) = Verzeichnis::neu("rohr.wn", &text, &dateien).auskunft(ort) else {
+            panic!("kein Name bei {wort}");
+        };
+        n
+    };
+    let kopf = auskunft("sketch Profil [mm]", "Profil");
+    assert_eq!(kopf.bedeutung, Bedeutung::Werkzeug(Werkzeugart::Skizze));
+    // Kopf (Festlegung), zwei Funktionen, ein Pfad, die Lage.
+    assert_eq!(kopf.verwendungen.len(), 4, "{:?}", kopf.verwendungen);
+    for (zeile, wort) in [
+        ("sketch Profil [mm]", "Profil"),
+        ("block Flächenmoment", "Profil"),
+        ("block Ecke", "Profil"),
+        ("sketch Profil:", "Profil"),
+    ] {
+        let n = auskunft(zeile, wort);
+        let neu = benenne_um(&dateien, &n.ziel, "Rohr").unwrap();
+        let neu = &neu.dateien.first().unwrap().text;
+        assert!(neu.contains("sketch Rohr [mm] \"Rechteckrohr\""), "{neu}");
+        assert!(neu.contains("I = inertia_y(Rohr)"), "{neu}");
+        assert!(neu.contains("A = area(Rohr)"), "{neu}");
+        assert!(neu.contains("zc = Rohr.C.z"), "{neu}");
+        assert!(neu.contains("    sketch Rohr: 300, 200"), "{neu}");
+        assert_eq!(neu.matches("Profil").count(), 1, "{neu}"); // nur im Kommentar
+        let gelesen = lies_modell_alles(neu);
+        assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+        assert!(gelesen.modell.unwrap().werkzeug("Rohr").is_some());
+    }
+    // Der Name einer Größe ist vergeben.
+    assert!(benenne_um(&dateien, &kopf.ziel, "b").is_err());
 }

@@ -205,6 +205,22 @@ impl<E: Ebene> Modell<E> {
                 }
             }
         }
+        // Die Grenzen einer Laufgröße (`domain t [s] 0..t_end`) nennen ihre Größen wie ein
+        // Block.
+        for (id, lauf) in self.laeufe.alle().iter() {
+            let mut genannt = lauf.von().groessen();
+            genannt.extend(lauf.bis().groessen());
+            for groesse in genannt {
+                let g = groesse.nummer();
+                let kennung = usize::MAX - 1 - id.nummer();
+                if let (Some(z), Some(l)) = (zahl.get_mut(g), letzter.get_mut(g))
+                    && *l != kennung
+                {
+                    *z += 1;
+                    *l = kennung;
+                }
+            }
+        }
         let mut uebergeben = vec![false; anzahl];
         for (_, teil) in self.teile.iter() {
             for (_, aussen) in &teil.gleichgesetzt {

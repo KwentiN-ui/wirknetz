@@ -143,6 +143,7 @@ pub struct Skizze {
     bedingungen: Vec<Bedingung>,
     konturen: Vec<Kontur>,
     randpunkte: Vec<Randpunkt>,
+    offene: Vec<flaeche::OffeneKette>,
 }
 
 impl Skizze {
@@ -532,9 +533,10 @@ impl Werkzeug for Skizze {
         // Die Konturen, wenn die Elemente fehlerfrei sind.
         if fehlerliste.is_empty() {
             match flaeche::konturen(&skizze) {
-                Ok((konturen, randpunkte)) => {
+                Ok((konturen, randpunkte, offene)) => {
                     skizze.konturen = konturen;
                     skizze.randpunkte = randpunkte;
+                    skizze.offene = offene;
                 }
                 Err((zeile, f)) => fehlerliste.push(fehler(
                     zeilen.get(zeile).copied().unwrap_or_default(),
@@ -650,6 +652,22 @@ impl Werkzeug for Skizze {
 
     fn ast_treu(&self) -> bool {
         true
+    }
+
+    fn hinweise(&self, kopf: &Werkzeugkopf) -> Vec<super::Werkzeughinweis> {
+        let name = |p: PunktNr| self.punkt(p).map_or_else(String::new, |p| p.name.clone());
+        self.offene
+            .iter()
+            .map(|k| super::Werkzeughinweis {
+                zeile: k.zeile,
+                wort: name(k.von),
+                ursache: crate::bild::Hinweisursache::KonturOffen {
+                    werkzeug: kopf.name.clone(),
+                    von: name(k.von),
+                    bis: name(k.bis),
+                },
+            })
+            .collect()
     }
 
     fn formelstuecke(zeile: &str) -> Vec<(usize, usize)> {
@@ -815,6 +833,12 @@ impl Skizze {
             .filter(|(_, b)| zeilen.contains(&b.zeile))
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// Die offenen Ketten: Sie zählen nicht zur Fläche ([`flaeche::konturen`]).
+    #[must_use]
+    pub fn offene_ketten(&self) -> &[flaeche::OffeneKette] {
+        &self.offene
     }
 
     /// Die Konturen der Fläche ([`flaeche`]), leer ohne geschlossene Kontur.

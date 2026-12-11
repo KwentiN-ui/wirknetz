@@ -279,8 +279,14 @@ layout
     quantity F:      40, 480
     block Spannung:  200, 480
     part s1:         400, 300
+    sketch Profil:   300, 200
 end
 ```
+
+Ein Werkzeug wie eine Skizze steht mit seinem Wort (`sketch`) im Abschnitt; im Bild ist es
+ein Knoten, verbunden mit den Größen, die seine Bedingungen nennen, und den Blöcken, die
+seine Ergebnisse (`area(Profil)`) oder Koordinaten (`Profil.C.z`) nutzen. Seine inneren
+Größen und Blöcke haben keine eigene Zeile.
 
 ## Gespeicherte Fragen
 
@@ -377,7 +383,9 @@ folgt oder ihnen widerspricht, bekommt einen Hinweis an ihrer Zeile.
 
 Was von geschlossenen Konturen umschlossen ist, ist Fläche; eine Kontur in einer anderen
 ist ein Loch (gerade/ungerade). Hilfselemente (`construction`) zählen nicht. Eine offene
-Kontur, ein Punkt mit mehr als zwei Kanten und sich kreuzende Kanten sind Fehler. Die
+Kette ist ein Hinweis und zählt nicht zur Fläche, wie beim Zeichnen; ohne geschlossene
+Kontur hat die Skizze keine Ergebnisse, `area(Profil)` ist dann ein Fehler an der Formel.
+Ein Punkt mit mehr als zwei Kanten und sich kreuzende Konturen sind Fehler. Die
 Querschnittswerte sind exakt (Randintegrale über Strecken und Bögen) und stehen als
 Funktionen in Formeln, in der Einheit der Skizze hoch der passenden Potenz:
 
