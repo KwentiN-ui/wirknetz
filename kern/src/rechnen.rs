@@ -44,7 +44,7 @@ use crate::zusatz::{Blockkennung, Blockname};
 mod feldloeser;
 mod treppe;
 
-pub use feldloeser::Feldkurve;
+pub use feldloeser::{Feldkurve, Kennort};
 use treppe::Treppe;
 
 /// Höchstzahl der Newton-Schritte je Teil.
@@ -2653,6 +2653,21 @@ impl<'f, 'm> Loesung<'f, 'm> {
             .feld
             .as_ref()?
             .kurve(self.ort.frage, &self.ort.gitter, &self.ort.werte, feld)
+    }
+
+    /// Genaue Stelle und Wert einer Kennzahl (`max`, `min`, `argmax`, `argmin`, `first`,
+    /// Stellenwert) über den gelösten Verläufen, wie sie der Löser als Knoten gesetzt hat.
+    /// `None` für Integrale, Sprünge und Ableitungen oder wenn die Frage den Verlauf nicht
+    /// löst.
+    #[must_use]
+    pub fn kennort(&self, knoten: &crate::Feldknoten) -> Option<Kennort> {
+        self.ort.feld.as_ref()?.kennort(
+            self.ort.frage,
+            &self.ort.gitter,
+            &self.ort.werte,
+            &self.ort.masse,
+            knoten,
+        )
     }
 
     /// `true`, wenn die Frage Verläufe hat: Dann fehlen Exponenten und Einflüsse noch
