@@ -34,6 +34,7 @@ use crate::modell::{
 };
 use crate::symbol::{SYMBOL, Symbol, SymbolFehler};
 use crate::textstelle::{Datei, Element, Fundort, Karten, Spanne, umfasst};
+use crate::werkzeug::{Rahmenfehler, RohWerkzeug, Werkzeugart};
 
 /// Fehler an Bausteinen und Teilen, als [`LeseUrsache::Baustein`] gemeldet.
 #[derive(Debug, Clone, PartialEq)]
@@ -377,6 +378,8 @@ pub(crate) struct RohBaustein<'a> {
     pub(crate) bild: RohBild<'a>,
     /// Sein Abschnitt `symbol`.
     pub(crate) symbol: RohBild<'a>,
+    /// Seine Werkzeugabschnitte.
+    pub(crate) werkzeuge: Vec<RohWerkzeug<'a>>,
     /// Der Baustein hat einen Fehler in seiner Gliederung (Kopf, `end`, Verbotenes, Kreis)
     /// und wird nicht verwendet.
     pub(crate) kaputt: bool,
@@ -392,6 +395,8 @@ pub(crate) struct Gliederung<'a> {
     pub(crate) bild: RohBild<'a>,
     /// Die Abschnitte `question` außerhalb aller Bausteine, in der Reihenfolge der Datei.
     pub(crate) fragen: Vec<RohFrage<'a>>,
+    /// Die Werkzeugabschnitte außerhalb aller Bausteine, in der Reihenfolge der Datei.
+    pub(crate) werkzeuge: Vec<RohWerkzeug<'a>>,
 }
 
 /// Was in einem Baustein nicht stehen darf.
@@ -518,7 +523,10 @@ pub(crate) fn gliedere<'a>(
         wurzel: Vec::new(),
         bild: RohBild::default(),
         fragen: Vec::new(),
+        werkzeuge: Vec::new(),
     };
+    // Der offene Werkzeugabschnitt.
+    let mut offenes_werkzeug: Option<RohWerkzeug<'a>> = None;
     // Der offene Baustein und ob er ein zweiter gleichen Namens ist.
     let mut offen: Option<(RohBaustein<'a>, bool)> = None;
     let mut namen = HashSet::new();
@@ -561,6 +569,60 @@ pub(crate) fn gliedere<'a>(
                 }
                 continue;
             }
+        }
+        if let Some(mut werkzeug) = offenes_werkzeug.take() {
+            if let Some((baustein, _)) = &mut offen {
+                baustein.ende = zeile.nummer;
+            }
+            if wort_normal == "component" {
+                // Ohne `end` endet der Abschnitt vor dem nächsten Baustein.
+                werkzeug.kaputt = true;
+                sammler.melde(roh(
+                    werkzeug.kopf.wort,
+                    Rahmenfehler::EndeFehlt {
+                        wort: werkzeug.art.wort(),
+                    },
+                ))?;
+                lege_werkzeug_ab(werkzeug, &mut offen, &mut gliederung);
+            } else {
+                werkzeug.ende = zeile.nummer;
+                if wort_normal == "end" {
+                    if !zeile.rest.is_empty() {
+                        werkzeug.kaputt = true;
+                        sammler.melde(roh(
+                            zeile.rest,
+                            LeseUrsache::UnerwarteterText {
+                                text: zeile.rest.to_owned(),
+                            },
+                        ))?;
+                    }
+                    lege_werkzeug_ab(werkzeug, &mut offen, &mut gliederung);
+                } else {
+                    werkzeug.zeilen.push(*zeile);
+                    offenes_werkzeug = Some(werkzeug);
+                }
+                continue;
+            }
+        }
+        if im_abschnitt.is_none()
+            && let Some(art) = Werkzeugart::von(wort_normal)
+        {
+            if zeile.rest.starts_with(':') {
+                // Gemeint ist eine Zeile dieses Namens, kein Abschnitt.
+                sammler.melde(roh(zeile.wort, Rahmenfehler::AlsName { wort: art.wort() }))?;
+                continue;
+            }
+            if let Some((baustein, _)) = &mut offen {
+                baustein.ende = zeile.nummer;
+            }
+            offenes_werkzeug = Some(RohWerkzeug {
+                art,
+                kopf: *zeile,
+                zeilen: Vec::new(),
+                ende: zeile.nummer,
+                kaputt: false,
+            });
+            continue;
         }
         if im_abschnitt.is_none() && wort_normal == FRAGE {
             if zeile.rest.starts_with(':') {
@@ -666,6 +728,7 @@ pub(crate) fn gliedere<'a>(
                         zeilen: Vec::new(),
                         bild: RohBild::default(),
                         symbol: RohBild::default(),
+                        werkzeuge: Vec::new(),
                         kaputt,
                     },
                     doppelt,
@@ -693,6 +756,16 @@ pub(crate) fn gliedere<'a>(
     if let Some((kopf, _, art)) = im_abschnitt {
         sammler.melde(roh(kopf.wort, art.ende_fehlt()))?;
     }
+    if let Some(mut werkzeug) = offenes_werkzeug {
+        werkzeug.kaputt = true;
+        sammler.melde(roh(
+            werkzeug.kopf.wort,
+            Rahmenfehler::EndeFehlt {
+                wort: werkzeug.art.wort(),
+            },
+        ))?;
+        lege_werkzeug_ab(werkzeug, &mut offen, &mut gliederung);
+    }
     if let Some((mut frage, zaehlt)) = offene_frage {
         sammler.melde(roh(frage.kopf.wort, FragenFehler::EndeFehlt))?;
         frage.kaputt = true;
@@ -713,6 +786,18 @@ pub(crate) fn gliedere<'a>(
         }
     }
     Ok(gliederung)
+}
+
+/// Legt einen geschlossenen Werkzeugabschnitt in den offenen Baustein oder ins Modell.
+fn lege_werkzeug_ab<'a>(
+    werkzeug: RohWerkzeug<'a>,
+    offen: &mut Option<(RohBaustein<'a>, bool)>,
+    gliederung: &mut Gliederung<'a>,
+) {
+    match offen {
+        Some((baustein, _)) => baustein.werkzeuge.push(werkzeug),
+        None => gliederung.werkzeuge.push(werkzeug),
+    }
 }
 
 /// Name nach `component`: ein gültiger Name ohne weiteren Text. Gibt ihn gefaltet und als

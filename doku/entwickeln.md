@@ -42,6 +42,26 @@ Nebensächlichkeiten. Beide Workflows in `.github/workflows/` haben Pfadfilter. 
 nur an der Oberfläche startet die Tests des Kerns nicht. Eine Änderung am Kern prüft auch den
 Bau von Protokoll, Dienst und Server.
 
+## Ein neues Werkzeug anlegen
+
+Ein Werkzeug ist ein Block, den die Oberfläche mit einem eigenen Werkzeug bearbeitet (die
+Skizze `sketch` ist das erste). Im Text ist es ein Abschnitt `<wort> Name [Einheit] "…" … end`.
+Der Rahmen steht in `kern/src/werkzeug.rs`. Der Kern senkt jedes Werkzeug ab: Seine inneren
+Unbekannten werden Größen `Name.…`, seine Bedingungen und Ergebnisse Blöcke. Struktur,
+Löser, Einfluss und Rechengang brauchen daher keinen Sonderfall.
+
+1. Modul `kern/src/werkzeug/<name>.rs` mit einem Typ, der `Werkzeug` umsetzt: `WORT`,
+   `ZEILENWOERTER`, `ERGEBNISSE` (Funktionen `f(Name)`, jede ist die innere Größe `Name.f`),
+   `EINHEIT` (was im Kopf in eckigen Klammern steht), `lies` (nur die Zeilen innen),
+   `innengroessen` (mit Startwert aus der Zeichenlage), `gleichungen` (über `Senke`:
+   `innen`, `formel` für Bezüge auf Modellgrößen, `gleichung`), `ast_treu` und
+   `formelstuecke` (welche Stücke einer Zeile Formeln über Modellgrößen sind).
+2. Einen Zweig in `Werkzeugart` und `Werkzeugblock` und in deren `match`es; der Compiler
+   zeigt jede Stelle. Fehler des Werkzeugs als eigenes `enum` mit Zweig in `WerkzeugFehler`.
+3. Sonst nichts: Leser, Gliederung, Formatierer, Verzeichnis, Vorschläge und Umbenennen
+   lesen die Wörter und Formelstücke über den Rahmen. Das Testwerkzeug `probe`
+   (`kern/src/werkzeug/probe.rs`, nur in Tests) zeigt den kleinsten vollständigen Fall.
+
 ## Entwickeln mit Neuladen
 
 ```sh

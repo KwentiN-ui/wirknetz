@@ -398,6 +398,16 @@ impl Modell {
             lage: self.lage.auf(),
             fragen: Vec::new(),
             bausteine: TypVec::neu(),
+            werkzeuge: self
+                .werkzeuge
+                .into_iter()
+                .map(|w| crate::werkzeug::Werkzeugeintrag {
+                    kopf: w.kopf,
+                    block: w.block,
+                    groessen: w.groessen.into_iter().map(GroesseId::auf).collect(),
+                    bloecke: w.bloecke.into_iter().map(BlockId::auf).collect(),
+                })
+                .collect(),
         })
     }
 }

@@ -131,6 +131,8 @@ fn zeilenanfangswoerter() -> impl Iterator<Item = &'static str> {
         .chain(crate::frage::Fragewort::ALLE.map(crate::frage::Fragewort::wort))
         .chain(crate::symbol::FORMEN)
         .chain([crate::symbol::GEFUELLT, crate::symbol::ANSCHLUSS])
+        .chain(crate::werkzeug::woerter())
+        .chain(crate::werkzeug::zeilenwoerter())
         .chain(FALLWOERTER)
 }
 
@@ -182,6 +184,7 @@ use crate::textstelle::{
     Datei, Element, Fundort, Karten, Katalogstellen, Katalogzeilenstellen, Punkteintrag, Punktpaar,
     Spanne, Stelle, umfasst,
 };
+use crate::werkzeug::{RohWerkzeug, WerkzeugFehler};
 use crate::wertangabe::{self, Wertfehler};
 use crate::zeilenname::{self, Geschrieben, Zeilennamenfehler, teile, teile_einmal, woerter};
 
@@ -394,6 +397,8 @@ pub enum LeseUrsache {
     Bild(BildFehler),
     /// Fehler am Abschnitt `symbol`.
     Symbol(SymbolFehler),
+    /// Fehler in einem Werkzeugabschnitt ([`crate::werkzeug`]).
+    Werkzeug(WerkzeugFehler),
     /// Fehler an einem Abschnitt `question`.
     Frage(FragenFehler),
     /// Ab [`HOECHSTENS_FEHLER`] Fehlern liest [`lies_modell_alles`] nicht weiter; dieser
@@ -463,6 +468,7 @@ impl LeseUrsache {
             | Self::Nutze(_)
             | Self::Bild(_)
             | Self::Symbol(_)
+            | Self::Werkzeug(_)
             | Self::Frage(_)
             | Self::Kennlinie(_)
             | Self::Zeilenname(_)
@@ -742,6 +748,7 @@ impl fmt::Display for LeseUrsache {
             Self::Nutze(fehler) => write!(f, "{fehler}"),
             Self::Bild(fehler) => write!(f, "{fehler}"),
             Self::Symbol(fehler) => write!(f, "{fehler}"),
+            Self::Werkzeug(fehler) => write!(f, "{fehler}"),
             Self::Frage(fehler) => write!(f, "{fehler}"),
             Self::WeitereAusgelassen => {
                 schreibe!(f, "weitere Fehler ausgelassen", "further errors omitted")
@@ -769,6 +776,7 @@ impl Error for LeseFehler {
             LeseUrsache::Nutze(fehler) => Some(fehler),
             LeseUrsache::Bild(fehler) => Some(fehler),
             LeseUrsache::Symbol(fehler) => Some(fehler),
+            LeseUrsache::Werkzeug(fehler) => Some(fehler),
             LeseUrsache::Frage(fehler) => Some(fehler),
             LeseUrsache::Kennlinie(fehler) => Some(fehler),
             LeseUrsache::Zeilenname(fehler) => Some(fehler),
@@ -1030,6 +1038,14 @@ impl<'k, 'a> Sammler<'k, 'a> {
         }
     }
 
+    /// Vermerkt ein Werkzeug als fehlerhaft: Seine inneren Größen `Name.…` fehlen als
+    /// Folge.
+    pub(crate) fn werkzeug_fehlt(&mut self, name: &str) {
+        if !name.is_empty() {
+            self.teile.push(format!("{}.", gefaltet(name)));
+        }
+    }
+
     /// Vermerkt einen Baustein als fehlerhaft.
     pub(crate) fn baustein_fehlt(&mut self, name: &str) {
         self.bausteine.insert(gefaltet(name.trim()).into_owned());
@@ -1221,6 +1237,7 @@ type Gegliedert<'a> = (
     Vec<Zeile<'a>>,
     RohBild<'a>,
     Vec<RohFrage<'a>>,
+    Vec<RohWerkzeug<'a>>,
 );
 
 /// Teilt jede Datei in Bausteine und Zeilen außerhalb. Gibt die Bausteine aller Dateien
@@ -1236,6 +1253,7 @@ fn gliedere_alle<'a>(
     let mut wurzel = Vec::new();
     let mut bild = RohBild::default();
     let mut fragen = Vec::new();
+    let mut werkzeuge = Vec::new();
     for &nummer in &ladung.reihenfolge {
         let Some(datei) = ladung.dateien.get(nummer) else {
             continue;
@@ -1246,7 +1264,16 @@ fn gliedere_alle<'a>(
             wurzel = gliederung.wurzel;
             bild = gliederung.bild;
             fragen = gliederung.fragen;
+            werkzeuge = gliederung.werkzeuge;
         } else {
+            for werkzeug in &gliederung.werkzeuge {
+                sammler.melde(roh(
+                    werkzeug.kopf.wort,
+                    NutzeFehler::NurBausteine {
+                        wort: werkzeug.kopf.wort.to_owned(),
+                    },
+                ))?;
+            }
             for frage in &gliederung.fragen {
                 sammler.melde(roh(
                     frage.kopf.wort,
@@ -1294,7 +1321,7 @@ fn gliedere_alle<'a>(
             bausteine.push(gelesen);
         }
     }
-    Ok((bausteine, wurzel, bild, fragen))
+    Ok((bausteine, wurzel, bild, fragen, werkzeuge))
 }
 
 fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell, Abbruch> {
@@ -1306,7 +1333,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
             .unwrap_or_default();
         sammler.melde(roh(stueck, fehler.ursache.clone()))?;
     }
-    let (mut bausteine, wurzel, bild, fragen) = gliedere_alle(ladung, sammler)?;
+    let (mut bausteine, wurzel, bild, fragen, werkzeuge) = gliedere_alle(ladung, sammler)?;
     let sicht = ladung.sicht();
     baustein::pruefe_kreise(&mut bausteine, &sicht, sammler)?;
     let mut vorlagen = Vorlagen::neu(&bausteine, sicht);
@@ -1315,7 +1342,14 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         let vorher = sammler.anzahl();
         let mut bauer = ModellBauer::neu();
         let verdorben = std::mem::replace(&mut sammler.verdorben, false);
-        lies_bereich(&roh.zeilen, true, &mut bauer, &vorlagen, sammler)?;
+        lies_bereich(
+            &roh.zeilen,
+            &roh.werkzeuge,
+            true,
+            &mut bauer,
+            &vorlagen,
+            sammler,
+        )?;
         sammler.verdorben = verdorben;
         let fundort = sammler.fundort(roh.name_stueck, roh.zeile, roh.ende);
         // Die Lage ändert nichts am Baustein: Ihre Fehler lassen ihn bestehen.
@@ -1337,7 +1371,7 @@ fn lies_mit(ladung: &Ladung<'_>, sammler: &mut Sammler<'_, '_>) -> Result<Modell
         );
     }
     let vorher = sammler.anzahl();
-    lies_bereich(&wurzel, false, &mut bauer, &vorlagen, sammler)?;
+    lies_bereich(&wurzel, &werkzeuge, false, &mut bauer, &vorlagen, sammler)?;
     let ganz = sammler.anzahl() == vorher;
     let mut modell = bauer.fertig();
     let lage = lies_lage(&bild, &modell, ganz, sammler)?;
@@ -1435,12 +1469,20 @@ fn lies_groessen_und_auswahlen<'z, 'a>(
 #[expect(clippy::too_many_lines, reason = "die Durchgänge in ihrer Reihenfolge")]
 fn lies_bereich(
     zeilen: &[Zeile<'_>],
+    werkzeuge: &[RohWerkzeug<'_>],
     im_baustein: bool,
     bauer: &mut ModellBauer,
     vorlagen: &Vorlagen,
     sammler: &mut Sammler<'_, '_>,
 ) -> Result<(), Abbruch> {
     let kataloge = lies_groessen_und_auswahlen(zeilen, im_baustein, bauer, sammler)?;
+    // Werkzeuge: ihre inneren Größen, damit Formeln `f(Name)` sie finden.
+    let mut gelesene_werkzeuge = Vec::with_capacity(werkzeuge.len());
+    for werkzeug in werkzeuge {
+        if let Some(gelesen) = crate::werkzeug::lies_groessen(werkzeug, bauer, sammler)? {
+            gelesene_werkzeuge.push(gelesen);
+        }
+    }
     // Kataloge: Ihre Spalten sind jetzt alle angelegt, ihre Auswahlen stehen vor den Teilen.
     for (kopf, reihen) in kataloge {
         let mut zeilenfehler = Vec::new();
@@ -1491,6 +1533,10 @@ fn lies_bereich(
             sammler.verdorben |= verdorben;
             sammler.element(zeile, ergebnis)?;
         }
+    }
+    // Werkzeuge: ihre Gleichungen, jetzt kennen sie alle Größen, auch die der Teile.
+    for gelesen in gelesene_werkzeuge {
+        crate::werkzeug::lies_gleichungen(gelesen, bauer, sammler)?;
     }
     // Dritter Durchgang: Blöcke, Punkte und Datenreihen. Ein Fallblock nimmt die direkt
     // folgenden Fallzeilen mit.
@@ -1654,6 +1700,7 @@ pub(crate) fn ist_schluesselwort(wort: &str) -> bool {
             | "use"
     ) || Fallzeile::von(wort).is_some()
         || ist_stuetzpunkt(wort)
+        || crate::werkzeug::Werkzeugart::von(wort).is_some()
 }
 
 /// Ob eine Zeile mit diesem ersten Wort unter einem Katalog seine Zeile ist: jede, die
