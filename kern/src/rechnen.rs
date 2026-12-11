@@ -1703,6 +1703,7 @@ impl<'f, 'm> Ort<'f, 'm> {
             Some(std::sync::Arc::new(feldloeser::Feldrechnung::neu(
                 frage,
                 &self.index,
+                &|a| self.wahl(a),
             )?))
         };
         let mit_feld = |nr: usize| rechnung.as_ref().is_some_and(|r| r.hat_teil(nr));
@@ -1829,7 +1830,10 @@ impl<'f, 'm> Ort<'f, 'm> {
             .groessen()
             .any(|g| modell.groesse(g).is_some_and(Groesse::ist_ast_treu))
         {
-            let erster = self.verletzt_bleibt(teil, zeilen, erster);
+            let erster = match art {
+                Teilart::Gewoehnlich(zeilen) => self.verletzt_bleibt(teil, zeilen, erster),
+                Teilart::Feld { .. } => erster,
+            };
             for (&i, &x0) in unbekannt.iter().zip(&erster_start) {
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = x0;
             }
