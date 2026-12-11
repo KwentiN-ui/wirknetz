@@ -165,6 +165,21 @@ pub enum Werkzeuginhalt {
 }
 
 impl Werkzeuginhalt {
+    /// Ob eine Bedingung schon aus den anderen folgt oder ihnen widerspricht (rot).
+    #[must_use]
+    pub fn ueberbestimmt(&self) -> bool {
+        match self {
+            Self::Skizze(b) => {
+                b.bedingungen.iter().any(|c| c.ueberbestimmt)
+                    || b.elemente
+                        .iter()
+                        .any(|e| e.bestimmt == Bestimmtheit::Ueberbestimmt)
+            }
+        }
+    }
+}
+
+impl Werkzeuginhalt {
     /// Welches Werkzeug.
     #[must_use]
     pub const fn art(&self) -> Werkzeugart {

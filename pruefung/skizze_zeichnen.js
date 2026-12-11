@@ -113,6 +113,9 @@ async function warte(bed, ms = 8000) {
     schritt = 'überzähliges Maß';
     await bedinge('d', [await zwischen('C', 'D')], /distance C D = /);
     pruefe(await warte(async () => (await seite.locator('.skizze-feld [stroke="#c62828"]').count()) > 0), 'rot markiert');
+    pruefe(await warte(async () => (await seite.locator('.werkzeug-frei.ueber').count()) === 1), 'Abzeichen überbestimmt');
+    const masse = await seite.locator('.skizze-masstext').allTextContents();
+    pruefe(masse.some(m => /^\d+(\.\d+)? mm$/.test(m)), `Maße als „2 mm“ (${masse.join(', ')})`);
     await seite.waitForTimeout(300);
     await bild(seite, '3_ueberbestimmt');
     const mitCd = lies();

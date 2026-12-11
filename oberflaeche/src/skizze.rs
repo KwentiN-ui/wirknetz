@@ -476,12 +476,24 @@ fn masstext(b: &Skizzenbedingung, l: &[[f64; 2]]) -> String {
         .next()
         .is_some_and(|c| c.is_ascii_digit() || c == '.' || c == '-');
     match (zahl, w.wert) {
-        (true, _) => format!("{vor}{}", w.text.trim()),
+        (true, _) => format!("{vor}{}", mit_leerzeichen(w.text.trim())),
         (false, Some(v)) => format!("{vor}{} = {}", w.text.trim(), kurz(v)),
         (false, None) => match gemessen(b, l) {
             Some(v) => format!("{vor}{} ≈ {}", w.text.trim(), kurz(v)),
             None => format!("{vor}{}", w.text.trim()),
         },
+    }
+}
+
+/// `2[mm]` wie sonst in der Oberfläche als `2 mm`; anderes bleibt.
+fn mit_leerzeichen(text: &str) -> String {
+    match text.strip_suffix(']').and_then(|r| r.split_once('[')) {
+        Some((zahl, einheit)) => format!(
+            "{} {}",
+            zahl.trim(),
+            crate::format::einheit_schoen(einheit.trim())
+        ),
+        None => text.to_owned(),
     }
 }
 
