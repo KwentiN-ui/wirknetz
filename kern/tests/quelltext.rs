@@ -323,7 +323,7 @@ fn gestalt(m: &Modell) -> String {
 }
 
 /// Schreibt alle Elemente eines Modells, die außerhalb von Bausteinen stehen, und dazu die
-/// Bausteine aus dem Quelltext wörtlich.
+/// Bausteine und Werkzeuge aus dem Quelltext wörtlich.
 fn neu_geschrieben(text: &str, m: &Modell) -> String {
     let q = Quelltext::lies(text);
     let mut neu = String::new();
@@ -333,7 +333,7 @@ fn neu_geschrieben(text: &str, m: &Modell) -> String {
             if k.art == Elementart::Baustein {
                 im_baustein = true;
             }
-            if im_baustein {
+            if im_baustein || k.art == Elementart::Werkzeug {
                 neu.push_str(stueck.text());
             }
             if k.art == Elementart::Ende {

@@ -1,0 +1,68 @@
+# Kragarm aus einem Rechteckrohr: Das Profil ist eine Skizze (Konzept konzept_dgl.md, 4.2).
+# Ihre Querschnittswerte gehen als Funktionen in die Formeln der Biegung und der Masse.
+
+quantity F     [N]       demand            "Last am Ende"
+quantity L     [m]       demand            "Länge des Kragarms"
+quantity E     [Pa]                        "Elastizitätsmodul"
+quantity rho   [kg/m^3]                    "Dichte"
+quantity b     [mm]      design 20..200    "Breite des Rohrs"
+quantity h     [mm]      design 20..200    "Höhe des Rohrs"
+quantity t     [mm]      design 1..20      "Wanddicke"
+quantity I     [mm^4]                      "Flächenmoment"
+quantity A     [mm^2]                      "Querschnittsfläche"
+quantity f     [mm]                        "Durchbiegung am Ende"
+quantity f_zul [mm]                        "zulässige Durchbiegung"
+quantity m     [kg]                        "Masse"
+
+sketch Profil [mm] "Rechteckrohr"
+    point A   0,   0
+    point B  60,   0
+    point C  60,  40
+    point D   0,  40
+    point E   5,   5
+    point F  55,   5
+    point G  55,  35
+    point H   5,  35
+    line A B
+    line B C
+    line C D
+    line D A
+    line E F
+    line F G
+    line G H
+    line H E
+    horizontal A B
+    vertical   B C
+    horizontal C D
+    vertical   D A
+    distance A B = b
+    distance B C = h
+    distance A B, E F = t
+    distance B C, F G = t
+    distance C D, G H = t
+    distance D A, H E = t
+end
+
+block Flächenmoment:         I = inertia_y(Profil)
+block Fläche:                A = area(Profil)
+block Biegung:               f = F*L^3/(3*E*I)
+block Masse:                 m = rho*A*L
+block Nachweis Durchbiegung: f <= f_zul
+
+question Durchbiegung "Wie weit biegt sich das Rohr?"
+    known F = 1[kN], L = 1.5[m], E = 210[GPa], rho = 7850[kg/m^3], b = 80[mm], h = 50[mm], t = 4[mm]
+    find  f, m, I
+end
+
+question Wanddicke "Welche Wanddicke gibt 5 mm Durchbiegung?"
+    known F = 1[kN], L = 1.5[m], E = 210[GPa], rho = 7850[kg/m^3], b = 80[mm], h = 50[mm], f = 5[mm]
+    find  t
+end
+
+question Leichtestes "Leichtestes Rohr, das höchstens 5 mm durchbiegt"
+    known    F = 1[kN], L = 1.5[m], E = 210[GPa], rho = 7850[kg/m^3], f_zul = 5[mm], b = 80[mm], h = 50[mm], t = 4[mm]
+    find     m, f
+    checks   Nachweis Durchbiegung
+    goal     m min
+    optimize b 40..120[mm], h 30..100[mm], t 2..8[mm]
+end
