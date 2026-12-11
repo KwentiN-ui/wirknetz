@@ -78,6 +78,7 @@ pub mod textstelle;
 pub mod umbenennen;
 pub mod unschaerfe;
 pub mod verlauf;
+pub mod verlaufsband;
 pub mod verzeichnis;
 pub mod vorschlag;
 pub mod wahl;
@@ -177,6 +178,7 @@ pub use verlauf::{
     Uebergang, Verlauf, VerlaufFehler, Verlaufsfrage, Verlaufspunkt, Wahlpunkt, Wahlstand,
     Wahlverlauf, verlauf, wahlverlauf,
 };
+pub use verlaufsband::{GRENZE_BANDECKEN, Verlaufsband, Verlaufsbandfehler, verlaufsband};
 pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,
     Zeilenwirkung,
