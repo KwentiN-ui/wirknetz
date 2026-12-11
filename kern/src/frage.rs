@@ -430,7 +430,8 @@ pub enum Fragehindernis {
         /// Der Name.
         name: String,
     },
-    /// `range` ohne Spanne für eine Größe, die im Modell keinen Bereich hat.
+    /// `range` ohne Spanne für eine Größe, die im Modell keinen Bereich mit beiden Grenzen
+    /// hat (keinen oder einen offenen wie `0..`).
     OhneBereich {
         /// Der Name, wie er dasteht.
         name: String,
@@ -564,8 +565,10 @@ impl fmt::Display for Fragehindernis {
             ),
             Self::OhneBereich { name } => schreibe!(
                 f,
-                "\"{name}\" hat im Modell keinen Bereich; die Zeile braucht `{name} = von..bis`",
-                "\"{name}\" has no range in the model; the line needs `{name} = from..to`"
+                "\"{name}\" hat im Modell keinen Bereich mit beiden Grenzen; die Zeile braucht \
+                 `{name} = von..bis`",
+                "\"{name}\" has no range with both limits in the model; the line needs \
+                 `{name} = from..to`"
             ),
             Self::BereichAusserhalb { name } => schreibe!(
                 f,
@@ -1544,7 +1547,7 @@ impl<'a> Bau<'_, '_, '_, '_> {
                         .groesse(groesse)
                         .or_else(|| self.zusatzgroessen.groesse(groesse))
                         .and_then(Groesse::bereich);
-                    let Some((von, bis)) = spanne.or(im_modell.map(|b| (b.untere(), b.obere())))
+                    let Some((von, bis)) = spanne.or(im_modell.and_then(|b| b.geschlossen()))
                     else {
                         self.hindert(
                             frei.name,

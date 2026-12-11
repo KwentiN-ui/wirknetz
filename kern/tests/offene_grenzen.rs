@@ -1,0 +1,171 @@
+//! Bereiche mit einer offenen Seite: `0..` (nach oben offen) und `..50` (nach unten offen).
+//! Lesen und Schreiben, Wertart, Lösen mit Startwert null, Meldungen und die Korrektur am
+//! Punktwert null einer Größe ohne Bereich.
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "Hilfsfunktionen der Tests dürfen bei verletzter Annahme abbrechen"
+)]
+
+use wirknetz_kern::bibliothek::KeineQuelle;
+use wirknetz_kern::bild::Hinweisursache;
+use wirknetz_kern::korrektur::Korrektur;
+use wirknetz_kern::quelltext::Quelltext;
+use wirknetz_kern::textstelle::Element;
+use wirknetz_kern::{
+    Belegung, Frage, GroesseId, Modell, Ort, RechenFehler, Struktur, Wertart, lies_modell,
+};
+
+fn id(modell: &Modell, name: &str) -> GroesseId {
+    modell
+        .groesse_id(name)
+        .unwrap_or_else(|| panic!("Größe {name} fehlt"))
+}
+
+/// Ein Fahrzeug, das aus `v0` um `dv` schneller wird; `v0` darf null sein.
+const FAHRT: &str = "quantity v0 [m/s] 0.. \"Anfangsgeschwindigkeit\"\n\
+                     quantity dv [m/s] ..50 \"Zuwachs\"\n\
+                     quantity v  [m/s] 0..\n\
+                     quantity t  [s]   1..\n\
+                     block Ende: v = v0 + dv\n";
+
+fn rechne(modell: &Modell, bekannt: &[(&str, f64)], gesucht: &str) -> Result<f64, RechenFehler> {
+    let struktur = Struktur::neu(modell);
+    let namen: Vec<&str> = bekannt.iter().map(|(n, _)| *n).collect();
+    let frage = Frage::aus_namen(modell, &namen, &[gesucht]).unwrap();
+    let frage = struktur.pruefe(&frage).unwrap();
+    let mut belegung = Belegung::neu();
+    for (name, wert) in bekannt {
+        belegung.setze(id(modell, name), *wert);
+    }
+    let loesung = Ort::neu(&frage, &belegung)?.loese()?;
+    Ok(loesung.wert(id(modell, gesucht)).unwrap())
+}
+
+#[test]
+fn liest_und_schreibt_offene_seiten() {
+    let modell = lies_modell(FAHRT).unwrap();
+    let bereich = |n: &str| modell.groesse(id(&modell, n)).unwrap().bereich().unwrap();
+    let wertart = |n: &str| modell.groesse(id(&modell, n)).unwrap().wertart();
+    assert_eq!(
+        (bereich("v0").untere(), bereich("v0").obere()),
+        (Some(0.0), None)
+    );
+    assert_eq!(
+        (bereich("dv").untere(), bereich("dv").obere()),
+        (None, Some(50.0))
+    );
+    // Untere Grenze ≤ 0 oder offen: mit Vorzeichen; `1..` bleibt positiv.
+    assert_eq!(wertart("v0"), Wertart::MitVorzeichen);
+    assert_eq!(wertart("dv"), Wertart::MitVorzeichen);
+    assert_eq!(wertart("t"), Wertart::Positiv);
+    // Der Kern schreibt die offene Seite leer, wie sie dasteht.
+    let text = modell
+        .schreibe(Element::Groesse(id(&modell, "v0")))
+        .unwrap();
+    assert_eq!(text, "quantity v0 [m/s] 0.. \"Anfangsgeschwindigkeit\"");
+    let text = modell
+        .schreibe(Element::Groesse(id(&modell, "dv")))
+        .unwrap();
+    assert_eq!(text, "quantity dv [m/s] ..50 \"Zuwachs\"");
+    // Beide Seiten offen ist kein Bereich.
+    assert!(lies_modell("quantity x [1] ..\n").is_err());
+}
+
+#[test]
+fn massbreite_und_start_einer_offenen_seite() {
+    let modell = lies_modell(FAHRT).unwrap();
+    let bereich = |n: &str| modell.groesse(id(&modell, n)).unwrap().bereich().unwrap();
+    // `0..`: Maßstab 1 in der Einheit, Start bei 1; `..50`: Maßstab 50, Start bei 0.
+    assert_eq!(bereich("v0").massbreite(), 1.0);
+    assert_eq!(bereich("v0").mitte(), 1.0);
+    assert_eq!(bereich("dv").massbreite(), 50.0);
+    assert_eq!(bereich("dv").mitte(), 0.0);
+    assert_eq!(bereich("t").mitte(), 2.0);
+    assert!(bereich("v0").enthaelt(1e30) && !bereich("v0").enthaelt(-1e-9));
+    assert!(bereich("dv").enthaelt(-1e30) && !bereich("dv").enthaelt(50.1));
+    // Vorgabespanne um 20 für `0..`: so weit nach oben wie die Grenze unten entfernt ist.
+    assert_eq!(bereich("v0").spanne_um(20.0), (0.0, 40.0));
+    assert_eq!(bereich("v0").spanne_um(0.0), (0.0, 1.0));
+}
+
+#[test]
+fn rechnet_mit_null_und_negativ_im_offenen_bereich() {
+    let modell = lies_modell(FAHRT).unwrap();
+    let v = rechne(&modell, &[("v0", 0.0), ("dv", 12.5)], "v").unwrap();
+    assert!((v - 12.5).abs() < 1e-9, "{v}");
+    let v = rechne(&modell, &[("v0", 3.0), ("dv", -3.0)], "v").unwrap();
+    assert!(v.abs() < 1e-9, "{v}");
+    // Rückwärts: gesucht ist `v0` ohne Wert, Start bei 1 im offenen Bereich.
+    let v0 = rechne(&modell, &[("v", 30.0), ("dv", 30.0)], "v0").unwrap();
+    assert!(v0.abs() < 1e-9, "{v0}");
+    // Unter der unteren Grenze: außerhalb, die Meldung nennt den offenen Bereich.
+    let fehler = rechne(&modell, &[("v0", -1.0), ("dv", 1.0)], "v").unwrap_err();
+    assert!(
+        matches!(fehler, RechenFehler::AusserhalbBereich { .. }),
+        "{fehler:?}"
+    );
+    assert!(fehler.to_string().contains("0.."), "{fehler}");
+}
+
+#[test]
+fn null_ohne_bereich_sagt_wie() {
+    let modell = lies_modell(
+        "quantity a [m] \"positiv\"\nquantity b [m]\nquantity c [m]\nblock S: c = a + b\n",
+    )
+    .unwrap();
+    let fehler = rechne(&modell, &[("a", 0.0), ("b", 1.0)], "c").unwrap_err();
+    assert!(
+        matches!(fehler, RechenFehler::NichtPositiv { .. }),
+        "{fehler:?}"
+    );
+    assert!(fehler.to_string().contains("`0..`"), "{fehler}");
+}
+
+#[test]
+fn punktwert_null_ohne_bereich_bietet_offenen_bereich_an() {
+    for (zeile, erwartet) in [
+        (
+            "quantity a [m] \"Abstand\"",
+            "quantity a [m] 0.. \"Abstand\"",
+        ),
+        ("quantity a [m] demand", "quantity a [m] demand 0.."),
+    ] {
+        let text = format!(
+            "{zeile}\nquantity b [m]\nquantity c [m]\nblock S: c = a + b\n\
+             point P: a = 0[m], b = 1[m]\n"
+        );
+        let q = Quelltext::lies(&text);
+        let gelesen = q.modell();
+        assert!(gelesen.fehler.is_empty(), "{:?}", gelesen.fehler);
+        let hinweis = gelesen
+            .hinweise
+            .iter()
+            .find(|h| matches!(h.ursache, Hinweisursache::PunktwertNichtPositiv { .. }))
+            .unwrap_or_else(|| panic!("kein Hinweis: {:?}", gelesen.hinweise));
+        let korrekturen = q.verzeichnis().korrekturen_zu_hinweis(hinweis, &KeineQuelle);
+        let [
+            Korrektur::Ersetze {
+                stelle, text: neu, ..
+            },
+        ] = korrekturen.as_slice()
+        else {
+            panic!("eine Ersetzung erwartet: {korrekturen:?}");
+        };
+        let erste = text.lines().next().unwrap();
+        let vorn: String = erste.chars().take(stelle.spalte - 1).collect();
+        let hinten: String = erste.chars().skip(stelle.spalte - 1).collect();
+        assert_eq!(format!("{vorn}{neu}{hinten}"), erwartet);
+        // Mit dem Bereich ist der Hinweis weg.
+        let behoben = text.replacen(zeile, erwartet, 1);
+        let gelesen = Quelltext::lies(&behoben).modell();
+        assert!(
+            !gelesen
+                .hinweise
+                .iter()
+                .any(|h| matches!(h.ursache, Hinweisursache::PunktwertNichtPositiv { .. })),
+            "{:?}",
+            gelesen.hinweise
+        );
+    }
+}

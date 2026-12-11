@@ -487,7 +487,7 @@ impl Bestand {
 }
 
 /// Die Spanne einer Größe über einem Bereich: wie angegeben, ohne Angabe der Bereich der
-/// Größe im Modell; `None`, wenn beides fehlt.
+/// Größe im Modell; `None`, wenn beides fehlt oder der Bereich im Modell offen ist.
 pub(crate) fn spanne(
     modell: &Modell,
     id: GroesseId,
@@ -497,7 +497,7 @@ pub(crate) fn spanne(
         modell
             .groesse(id)
             .and_then(wirknetz_kern::Groesse::bereich)
-            .map(|b| (b.untere(), b.obere()))
+            .and_then(|b| b.geschlossen())
     })
 }
 

@@ -22,7 +22,7 @@ use crate::id::{
     Modellebene, TeilId, TypVec,
 };
 use crate::kennlinie::Kennlinie;
-use crate::textstelle::{Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
+use crate::textstelle::{Datei, Element, Fundort, Fundorte, Punkteintrag, Punktpaar};
 
 mod absenken;
 mod anschluss;
@@ -52,9 +52,9 @@ pub enum Art {
 /// Wertart einer Größe: ob sie nur positive Werte hat oder auch null und negative.
 ///
 /// Eine Größe ist [`Wertart::MitVorzeichen`] genau dann, wenn ihr Bereich eine untere
-/// Grenze von null oder darunter hat; ohne Bereich ist sie [`Wertart::Positiv`]. Der Löser
-/// rechnet positive Größen in `ln x`, Größen mit Vorzeichen in `x` bezogen auf die Breite
-/// ihres Bereichs.
+/// Grenze von null oder darunter hat oder nach unten offen ist; ohne Bereich ist sie
+/// [`Wertart::Positiv`]. Der Löser rechnet positive Größen in `ln x`, Größen mit Vorzeichen
+/// in `x` bezogen auf die Maßbreite ihres Bereichs ([`Bereich::massbreite`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Wertart {
     /// Nur positive Werte (der Normalfall).
@@ -63,16 +63,21 @@ pub enum Wertart {
     MitVorzeichen,
 }
 
-/// Geschlossener Bereich mit endlichen Grenzen. Mit positiver unterer Grenze gilt
-/// `untere <= obere` (Wertart positiv), sonst `untere < obere` (Wertart mit Vorzeichen).
+/// Bereich einer Größe mit endlichen Grenzen, von denen eine fehlen darf: `1..5`
+/// ([`Bereich::neu`]), `0..` (nach oben offen, [`Bereich::ab`]) oder `..50` (nach unten
+/// offen, [`Bereich::bis`]). Mindestens eine Grenze ist immer da.
+///
+/// Geschlossen gilt mit positiver unterer Grenze `untere <= obere` (Wertart positiv), sonst
+/// `untere < obere` (Wertart mit Vorzeichen). Ein nach unten offener Bereich hat immer die
+/// Wertart mit Vorzeichen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bereich {
-    untere: f64,
-    obere: f64,
+    untere: Option<f64>,
+    obere: Option<f64>,
 }
 
 impl Bereich {
-    /// Prüft und legt einen Bereich an.
+    /// Prüft und legt einen geschlossenen Bereich an.
     ///
     /// # Errors
     /// [`ModellFehler::BereichVerkehrt`], wenn `untere > obere` oder, bei einer unteren
@@ -85,51 +90,179 @@ impl Bereich {
         if untere > obere || (untere <= 0.0 && untere >= obere) {
             return Err(ModellFehler::BereichVerkehrt { untere, obere });
         }
-        Ok(Self { untere, obere })
+        Ok(Self {
+            untere: Some(untere),
+            obere: Some(obere),
+        })
+    }
+
+    /// Bereich ab `untere`, nach oben offen (`0..`).
+    ///
+    /// # Errors
+    /// [`ModellFehler::NichtEndlich`], wenn die Grenze nicht endlich ist.
+    pub fn ab(untere: f64) -> Result<Self, ModellFehler> {
+        if !untere.is_finite() {
+            return Err(ModellFehler::NichtEndlich);
+        }
+        Ok(Self {
+            untere: Some(untere),
+            obere: None,
+        })
+    }
+
+    /// Bereich bis `obere`, nach unten offen (`..50`); immer mit Vorzeichen.
+    ///
+    /// # Errors
+    /// [`ModellFehler::NichtEndlich`], wenn die Grenze nicht endlich ist.
+    pub fn bis(obere: f64) -> Result<Self, ModellFehler> {
+        if !obere.is_finite() {
+            return Err(ModellFehler::NichtEndlich);
+        }
+        Ok(Self {
+            untere: None,
+            obere: Some(obere),
+        })
+    }
+
+    /// Bereich aus zwei wahlweisen Grenzen; `None`, wenn beide fehlen.
+    ///
+    /// # Errors
+    /// Wie [`Bereich::neu`], [`Bereich::ab`] und [`Bereich::bis`].
+    pub fn aus_grenzen(
+        untere: Option<f64>,
+        obere: Option<f64>,
+    ) -> Option<Result<Self, ModellFehler>> {
+        match (untere, obere) {
+            (Some(u), Some(o)) => Some(Self::neu(u, o)),
+            (Some(u), None) => Some(Self::ab(u)),
+            (None, Some(o)) => Some(Self::bis(o)),
+            (None, None) => None,
+        }
     }
 
     /// Wertart der Größen mit diesem Bereich.
     #[must_use]
     pub fn wertart(&self) -> Wertart {
-        if self.untere > 0.0 {
-            Wertart::Positiv
-        } else {
-            Wertart::MitVorzeichen
+        match self.untere {
+            Some(u) if u > 0.0 => Wertart::Positiv,
+            _ => Wertart::MitVorzeichen,
         }
     }
 
-    /// Breite `obere - untere`.
+    /// Untere Grenze; `None`, wenn der Bereich nach unten offen ist.
     #[must_use]
-    pub fn breite(&self) -> f64 {
-        self.obere - self.untere
-    }
-
-    /// Untere Grenze.
-    #[must_use]
-    pub fn untere(&self) -> f64 {
+    pub fn untere(&self) -> Option<f64> {
         self.untere
     }
 
-    /// Obere Grenze.
+    /// Obere Grenze; `None`, wenn der Bereich nach oben offen ist.
     #[must_use]
-    pub fn obere(&self) -> f64 {
+    pub fn obere(&self) -> Option<f64> {
         self.obere
     }
 
-    /// Mitte im Maß der Wertart: geometrisches Mittel der Grenzen für positive Größen,
-    /// arithmetisches für Größen mit Vorzeichen.
+    /// Untere Grenze, nach unten offen `-∞`. Nur zum Vergleichen und Begrenzen.
+    #[must_use]
+    pub fn untere_oder_unendlich(&self) -> f64 {
+        self.untere.unwrap_or(f64::NEG_INFINITY)
+    }
+
+    /// Obere Grenze, nach oben offen `+∞`. Nur zum Vergleichen und Begrenzen.
+    #[must_use]
+    pub fn obere_oder_unendlich(&self) -> f64 {
+        self.obere.unwrap_or(f64::INFINITY)
+    }
+
+    /// Beide Grenzen, wenn der Bereich geschlossen ist.
+    #[must_use]
+    pub fn geschlossen(&self) -> Option<(f64, f64)> {
+        self.untere.zip(self.obere)
+    }
+
+    /// `true`, wenn beide Grenzen da sind.
+    #[must_use]
+    pub fn ist_geschlossen(&self) -> bool {
+        self.geschlossen().is_some()
+    }
+
+    /// Breite `obere - untere` eines geschlossenen Bereichs; `None`, wenn eine Seite offen
+    /// ist.
+    #[must_use]
+    pub fn breite(&self) -> Option<f64> {
+        self.geschlossen().map(|(u, o)| o - u)
+    }
+
+    /// Maßstab einer Größe mit Vorzeichen, positiv: die Breite eines geschlossenen
+    /// Bereichs, bei einer offenen Seite der Betrag der vorhandenen Grenze, mindestens 1 in
+    /// der Einheit der Größe (`0..` und `..0` geben 1, `..50` gibt 50).
+    #[must_use]
+    pub fn massbreite(&self) -> f64 {
+        match (self.untere, self.obere) {
+            (Some(u), Some(o)) => o - u,
+            (Some(g), None) | (None, Some(g)) => g.abs().max(1.0),
+            (None, None) => 1.0,
+        }
+    }
+
+    /// Wo der Löser ohne Wert startet. Geschlossen die Mitte im Maß der Wertart:
+    /// geometrisches Mittel der Grenzen für positive Größen, arithmetisches für Größen mit
+    /// Vorzeichen. Mit einer offenen Seite eine [`Bereich::massbreite`] von der vorhandenen
+    /// Grenze in die offene Richtung: `0..` startet bei 1, `5..` bei 10, `..50` bei 0.
     #[must_use]
     pub fn mitte(&self) -> f64 {
-        match self.wertart() {
-            Wertart::Positiv => (self.untere * self.obere).sqrt(),
-            Wertart::MitVorzeichen => 0.5 * (self.untere + self.obere),
+        match (self.untere, self.obere) {
+            (Some(u), Some(o)) => match self.wertart() {
+                Wertart::Positiv => (u * o).sqrt(),
+                Wertart::MitVorzeichen => 0.5 * (u + o),
+            },
+            (Some(u), None) => u + self.massbreite(),
+            (None, Some(o)) => o - self.massbreite(),
+            (None, None) => 0.0,
+        }
+    }
+
+    /// Vorgabespanne einer Größe mit Vorzeichen um `x0` (Verlauf, Schieber): geschlossen der
+    /// ganze Bereich. Eine offene Seite reicht so weit über `x0` hinaus, wie die vorhandene
+    /// Grenze auf der anderen Seite entfernt ist, mindestens eine [`Bereich::massbreite`]:
+    /// `0..` um 20 gibt `0..40`, um 0 gibt `0..1`.
+    #[must_use]
+    pub fn spanne_um(&self, x0: f64) -> (f64, f64) {
+        let weit = |grenze: f64| (x0 - grenze).abs().max(self.massbreite());
+        match (self.untere, self.obere) {
+            (Some(u), Some(o)) => (u, o),
+            (Some(u), None) => (u, x0.max(u) + weit(u)),
+            (None, Some(o)) => (x0.min(o) - weit(o), o),
+            (None, None) => (x0 - self.massbreite(), x0 + self.massbreite()),
         }
     }
 
     /// `true`, wenn der Wert im Bereich liegt (Grenzen eingeschlossen).
     #[must_use]
     pub fn enthaelt(&self, wert: f64) -> bool {
-        (self.untere..=self.obere).contains(&wert)
+        (self.untere_oder_unendlich()..=self.obere_oder_unendlich()).contains(&wert)
+    }
+
+    /// Der Wert, auf den nächsten Rand gesetzt, wenn er außerhalb liegt.
+    #[must_use]
+    pub fn begrenze(&self, wert: f64) -> f64 {
+        wert.clamp(self.untere_oder_unendlich(), self.obere_oder_unendlich())
+    }
+
+    /// `true`, wenn `innen` ganz in diesem Bereich liegt.
+    #[must_use]
+    pub fn umfasst(&self, innen: &Bereich) -> bool {
+        self.untere_oder_unendlich() <= innen.untere_oder_unendlich()
+            && innen.obere_oder_unendlich() <= self.obere_oder_unendlich()
+    }
+
+    /// Der Bereich als Text in `zahl`: `1..5`, `0..` oder `..50`.
+    #[must_use]
+    pub fn text(&self, zahl: impl Fn(f64) -> String) -> String {
+        format!(
+            "{}..{}",
+            self.untere.map(&zahl).unwrap_or_default(),
+            self.obere.map(&zahl).unwrap_or_default()
+        )
     }
 }
 
@@ -277,10 +410,11 @@ impl Wertemenge {
     }
 }
 
-/// Kleinste und größte ganze Zahl im Bereich, `None`, wenn keine darin liegt.
+/// Kleinste und größte ganze Zahl im Bereich, `None`, wenn keine darin liegt. Eine offene
+/// Seite ist unendlich.
 fn ganze_grenzen(bereich: Bereich) -> Option<(f64, f64)> {
-    let unten = (bereich.untere() - TOLERANZ_MENGE).ceil();
-    let oben = (bereich.obere() + TOLERANZ_MENGE).floor();
+    let unten = (bereich.untere_oder_unendlich() - TOLERANZ_MENGE).ceil();
+    let oben = (bereich.obere_oder_unendlich() + TOLERANZ_MENGE).floor();
     (unten <= oben).then_some((unten, oben))
 }
 
@@ -3011,7 +3145,7 @@ impl Modell {
                             wert: zahl(wert),
                             bereich: groesse
                                 .bereich()
-                                .map(|b| format!("{}..{}", zahl(b.untere()), zahl(b.obere()))),
+                                .map(|b| b.text(zahl)),
                         },
                     });
                 }
@@ -3021,7 +3155,8 @@ impl Modell {
     }
 
     /// Die Hinweise zu Punktwerten außerhalb des Bereichs oder der Wertemenge ihrer
-    /// Größe, je an der Stelle des Werts. Ein solcher Punkt ist kein Fehler: Er darf
+    /// Größe und zu Werten von null oder darunter einer Größe ohne Bereich, je an der Stelle
+    /// des Werts. Ein solcher Punkt ist kein Fehler: Er darf
     /// bewusst außerhalb liegen.
     pub(crate) fn hinweise_an_punktwerten(&self) -> Vec<crate::bild::Hinweis> {
         let mut hinweise = Vec::new();
@@ -3033,7 +3168,21 @@ impl Modell {
                 let (Some(groesse), Some(wert)) = (self.groesse(id), punkt.wert(id)) else {
                     continue;
                 };
-                if groesse
+                if groesse.bereich().is_none() && wert <= 0.0 {
+                    let name = self
+                        .stelle(Element::Groesse(id))
+                        .filter(|f| f.teile.is_empty() && f.name.datei == Datei::HAUPT)
+                        .map(|f| f.name);
+                    hinweise.push(crate::bild::Hinweis {
+                        stelle: paar.wert,
+                        ursache: crate::bild::Hinweisursache::PunktwertNichtPositiv {
+                            punkt: punkt.name().to_owned(),
+                            groesse: groesse.name().to_owned(),
+                            wert: zahl(wert),
+                            name,
+                        },
+                    });
+                } else if groesse
                     .wertemenge()
                     .trifft(wert, groesse.bereich())
                     .is_none()

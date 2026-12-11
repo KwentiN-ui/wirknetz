@@ -37,7 +37,7 @@ use crate::ausdruck::{Ausdruck, Extrem, Funktion};
 use crate::fall::{Bedingung, Fallwahl, Vergleichsart};
 use crate::id::{AuswahlId, GroesseId, LaufId};
 use crate::kennlinie::{Kennlinie, Segmentwahl};
-use crate::modell::{Groesse, Punkt, Rand, StaerkePort, Wertart};
+use crate::modell::{Bereich, Groesse, Punkt, Rand, StaerkePort, Wertart};
 use crate::struktur::{GepruefteFrage, Seiten, Teil, UeberbestimmteStelle};
 use crate::zusatz::{Blockkennung, Blockname};
 
@@ -201,10 +201,8 @@ pub enum RechenFehler {
         name: String,
         /// Der Wert.
         wert: f64,
-        /// Untere Grenze des Bereichs.
-        untere: f64,
-        /// Obere Grenze des Bereichs.
-        obere: f64,
+        /// Der Bereich der Größe.
+        bereich: Bereich,
     },
     /// Ein Teil scheitert vom ersten Start aus und bei allen weiteren Anläufen.
     KeineLoesung {
@@ -511,18 +509,22 @@ impl fmt::Display for RechenFehler {
             ),
             Self::NichtPositiv { name, wert } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" ist nicht positiv; null und negative Werte brauchen einen Bereich mit unterer Grenze von null oder darunter",
-                "value {wert} of \"{name}\" is not positive; zero and negative values need a range with a lower limit of zero or below"
+                "Wert {wert} von \"{name}\" ist nicht positiv: Ohne Bereich ist eine Größe positiv. \
+                 Für null und negative Werte hinter der Einheit von \"{name}\" einen Bereich \
+                 angeben, etwa `0..` (ab null, nach oben offen) oder `-10..`",
+                "value {wert} of \"{name}\" is not positive: without a range a quantity is \
+                 positive. For zero and negative values give a range after the unit of \
+                 \"{name}\", e.g. `0..` (from zero, open upwards) or `-10..`"
             ),
             Self::AusserhalbBereich {
                 name,
                 wert,
-                untere,
-                obere,
+                bereich,
             } => schreibe!(
                 f,
-                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {untere}..{obere}",
-                "value {wert} of \"{name}\" is outside the range {untere}..{obere}"
+                "Wert {wert} von \"{name}\" liegt außerhalb des Bereichs {}",
+                "value {wert} of \"{name}\" is outside the range {}",
+                bereich.text(|w| w.to_string())
             ),
             Self::KeineLoesung {
                 bloecke,
@@ -626,9 +628,10 @@ impl Error for RechenFehler {}
 pub(crate) enum Mass {
     /// Positive Größe, `u = ln x`.
     Log,
-    /// Größe mit Vorzeichen, `u = x / breite` mit der Breite ihres Bereichs.
+    /// Größe mit Vorzeichen, `u = x / breite` mit der Maßbreite ihres Bereichs
+    /// ([`crate::Bereich::massbreite`]).
     Linear {
-        /// Breite des Bereichs, positiv.
+        /// Maßbreite des Bereichs, positiv.
         breite: f64,
     },
 }
@@ -640,7 +643,9 @@ impl Mass {
         match groesse.and_then(Groesse::bereich) {
             Some(b) => match b.wertart() {
                 Wertart::Positiv => Self::Log,
-                Wertart::MitVorzeichen => Self::Linear { breite: b.breite() },
+                Wertart::MitVorzeichen => Self::Linear {
+                    breite: b.massbreite(),
+                },
             },
             None => Self::Log,
         }
@@ -1415,8 +1420,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                     return Err(RechenFehler::AusserhalbBereich {
                         name: name(),
                         wert,
-                        untere: b.untere(),
-                        obere: b.obere(),
+                        bereich: b,
                     });
                 }
                 if let Some(menge) = groesse.map(Groesse::wertemenge)
@@ -1439,7 +1443,7 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .or_else(|| groesse.and_then(Groesse::start));
                 match (wert, bereich) {
                     (Some(wert), Some(b)) => {
-                        (pruefe(wert)?.clamp(b.untere(), b.obere()), Start::Belegung)
+                        (b.begrenze(pruefe(wert)?), Start::Belegung)
                     }
                     (Some(wert), None) => (pruefe(wert)?, Start::Belegung),
                     (None, Some(b)) => (b.mitte(), Start::Bereichsmitte),
@@ -1448,7 +1452,12 @@ impl<'f, 'm> Ort<'f, 'm> {
             };
             werte.push(wert);
             masse.push(mass);
-            grenzen.push(bereich.map(|b| (mass.u(b.untere()), mass.u(b.obere()))));
+            grenzen.push(bereich.map(|b| {
+                (
+                    mass.u(b.untere_oder_unendlich()),
+                    mass.u(b.obere_oder_unendlich()),
+                )
+            }));
             herkunft.push(start);
         }
         let index = groessen.iter().enumerate().map(|(i, g)| (*g, i)).collect();
@@ -1952,17 +1961,25 @@ impl<'f, 'm> Ort<'f, 'm> {
                 let h = van_der_corput(n, basis);
                 let grenzen = self.grenzen.get(i).copied().ok_or(RechenFehler::Intern)?;
                 let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
-                let u = if let Some((u, o)) = grenzen {
-                    u + h * (o - u)
-                } else {
-                    let stufe = usize::try_from((n - 1) / ANLAEUFE_JE_STUFE)
-                        .map_err(|_| RechenFehler::Intern)?;
-                    let streuung = STREUUNG_OHNE_BEREICH
-                        .get(stufe)
-                        .or(STREUUNG_OHNE_BEREICH.last())
-                        .copied()
-                        .ok_or(RechenFehler::Intern)?;
-                    mass.u(x0) + (2.0 * h - 1.0) * streuung
+                let u = match grenzen {
+                    Some((u, o)) if u.is_finite() && o.is_finite() => u + h * (o - u),
+                    // Ohne Bereich oder mit offener Seite: um den ersten Start streuen, an
+                    // einer vorhandenen Grenze nach innen gespiegelt.
+                    _ => {
+                        let stufe = usize::try_from((n - 1) / ANLAEUFE_JE_STUFE)
+                            .map_err(|_| RechenFehler::Intern)?;
+                        let streuung = STREUUNG_OHNE_BEREICH
+                            .get(stufe)
+                            .or(STREUUNG_OHNE_BEREICH.last())
+                            .copied()
+                            .ok_or(RechenFehler::Intern)?;
+                        let roh = mass.u(x0) + (2.0 * h - 1.0) * streuung;
+                        match grenzen {
+                            Some((u, _)) if roh < u => u + (u - roh),
+                            Some((_, o)) if roh > o => o - (roh - o),
+                            Some(_) | None => roh,
+                        }
+                    }
                 };
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = mass.x(u);
             }

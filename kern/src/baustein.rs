@@ -1278,7 +1278,13 @@ fn innen_in(i: &Groesse, u: crate::einheit::Umrechnung) -> Result<Groesse, LeseU
     }
     let mut neu = i.clone();
     if let Some(b) = i.bereich() {
-        neu.setze_bereich(Bereich::neu(u.wert(b.untere()), u.wert(b.obere()))?);
+        let umgerechnet = Bereich::aus_grenzen(
+            b.untere().map(|w| u.wert(w)),
+            b.obere().map(|w| u.wert(w)),
+        );
+        if let Some(bereich) = umgerechnet {
+            neu.setze_bereich(bereich?);
+        }
     }
     if let Wertemenge::Liste(werte) = i.wertemenge() {
         neu.setze_wertemenge(Wertemenge::Liste(
@@ -1302,8 +1308,8 @@ fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, Lese
                 }
                 .into());
             }
-            let untere = bi.untere().max(ba.untere());
-            let obere = bi.obere().min(ba.obere());
+            let untere = bi.untere_oder_unendlich().max(ba.untere_oder_unendlich());
+            let obere = bi.obere_oder_unendlich().min(ba.obere_oder_unendlich());
             // Mit Vorzeichen braucht der Schnitt eine Breite, sonst gibt er keinen Maßstab.
             let leer = match bi.wertart() {
                 Wertart::Positiv => untere > obere,
@@ -1317,7 +1323,8 @@ fn schnitt(teil: &str, i: &Groesse, a: &Groesse) -> Result<Option<Bereich>, Lese
                 }
                 .into());
             }
-            Some(Bereich::neu(untere, obere)?)
+            let endlich = |w: f64| w.is_finite().then_some(w);
+            Bereich::aus_grenzen(endlich(untere), endlich(obere)).transpose()?
         }
         (Some(bi), None) => Some(bi),
         (None, Some(_) | None) => None,

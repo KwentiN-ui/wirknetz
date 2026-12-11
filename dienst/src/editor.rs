@@ -171,13 +171,17 @@ impl Bestand {
                     && f.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
             })
             .collect();
-        // Hinweise mit Vorschlägen: Namen in gespeicherten Fragen.
+        // Hinweise mit Vorschlägen: Namen in gespeicherten Fragen, Punktwerte von null oder
+        // darunter einer Größe ohne Bereich.
         let hinweise: Vec<_> = gelesen
             .hinweise
             .iter()
             .filter(|h| {
-                matches!(h.ursache, wirknetz_kern::bild::Hinweisursache::Frage { .. })
-                    && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
+                matches!(
+                    h.ursache,
+                    wirknetz_kern::bild::Hinweisursache::Frage { .. }
+                        | wirknetz_kern::bild::Hinweisursache::PunktwertNichtPositiv { .. }
+                ) && h.stelle.datei == wirknetz_kern::textstelle::Datei::HAUPT
             })
             .collect();
         if eigene.is_empty() && hinweise.is_empty() {
@@ -327,6 +331,13 @@ fn anwenden(
                 Ersetzungsart::Einheit => t!(
                     format!("Einheit ergänzen: „{neu}“"),
                     format!("Add unit: “{neu}”")
+                ),
+                Ersetzungsart::OffenerBereich => t!(
+                    format!(
+                        "Bereich „{}“ ergänzen: null und negative Werte erlauben",
+                        neu.trim()
+                    ),
+                    format!("Add range “{}”: allow zero and negative values", neu.trim())
                 ),
             };
             let mut ergebnis = String::with_capacity(text.len() + neu.len());

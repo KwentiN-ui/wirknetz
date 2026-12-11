@@ -87,7 +87,7 @@ fn abnahme_1_lesen() {
     );
     // Ohne Bereich folgt er aus der Liste.
     let bereich = m.bereich().unwrap();
-    assert_eq!((bereich.untere(), bereich.obere()), (0.002, 0.003));
+    assert_eq!(bereich.geschlossen(), Some((0.002, 0.003)));
 
     let q = auswahl(&modell, "Qualitaet");
     assert_eq!(modell.auswahl(q).unwrap().zeilen(), ["Q8", "Q10", "Q12"]);

@@ -2655,7 +2655,7 @@ pub(crate) fn lies_groesse(rest: &str) -> Result<Groesse, Roh<'_>> {
 }
 
 /// Die Art, die ein Wort einer `quantity`-Zeile nennt.
-fn art_von(wort: &str) -> Option<Art> {
+pub(crate) fn art_von(wort: &str) -> Option<Art> {
     match wort {
         "design" => Some(Art::Waehlbar),
         "demand" => Some(Art::Abzudecken),
@@ -2732,9 +2732,16 @@ pub(crate) fn lies_groesse_teile(rest: &str) -> Result<(Groesse, Groessenteile<'
                 },
             )
         };
-        let von: f64 = von.parse().map_err(|_| unlesbar())?;
-        let bis: f64 = bis.parse().map_err(|_| unlesbar())?;
-        groesse = groesse.mit_bereich(Bereich::neu(von, bis).an(wort)?);
+        // Eine Seite darf fehlen: `0..` ist nach oben offen, `..50` nach unten.
+        let grenze = |text: &str| -> Result<Option<f64>, Roh<'_>> {
+            if text.is_empty() {
+                Ok(None)
+            } else {
+                text.parse().map(Some).map_err(|_| unlesbar())
+            }
+        };
+        let bereich = Bereich::aus_grenzen(grenze(von)?, grenze(bis)?).ok_or_else(unlesbar)?;
+        groesse = groesse.mit_bereich(bereich.an(wort)?);
         teile.bereich = Some(wort);
         rest = danach;
         if art.is_some() {
@@ -3226,7 +3233,7 @@ mod tests {
         assert_eq!(h.einheit(), "mm");
         assert_eq!(h.art(), Some(Art::Waehlbar));
         assert_eq!(
-            h.bereich().map(|b| (b.untere(), b.obere())),
+            h.bereich().and_then(|b| b.geschlossen()),
             Some((2.0, 30.0))
         );
         assert_eq!(h.beschreibung(), Some("Höhe # mit Raute"));

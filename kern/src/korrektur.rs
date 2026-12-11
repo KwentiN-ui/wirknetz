@@ -19,7 +19,9 @@
 //!   hinter der letzten Größe des Sichtbereichs.
 //!
 //! [`Verzeichnis::korrekturen_zu_hinweis`] gibt dasselbe zu einem Hinweis: ähnliche Namen
-//! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt.
+//! für einen Namen, den eine gespeicherte Frage nennt und den es nicht gibt, und für einen
+//! Punktwert von null oder darunter einer Größe ohne Bereich den Bereich `0..` hinter ihrer
+//! Einheit.
 //!
 //! Zu einem Folgefehler ([`Fehlerart::Folge`]) gibt es nichts anzulegen: Das Element steht
 //! im Text und hat einen eigenen Fehler.
@@ -60,6 +62,9 @@ pub enum Ersetzungsart {
     /// Die Einheit der Größe an Werten ohne Einheit ([`crate::wertangabe`]): `20e3` wird
     /// `20e3[N]`, für alle solchen Werte einer Zeile auf einmal.
     Einheit,
+    /// Ein nach oben offener Bereich hinter der Einheit einer Größe ohne Bereich, damit sie
+    /// null und negative Werte annehmen darf: ` 0..`, bei einem negativen Wert ab ihm.
+    OffenerBereich,
 }
 
 /// Wo eine neue Größe angelegt wird.
@@ -525,6 +530,14 @@ impl Verzeichnis {
         if hinweis.stelle.datei != Datei::HAUPT {
             return Vec::new();
         }
+        if let Hinweisursache::PunktwertNichtPositiv {
+            wert,
+            name: Some(name),
+            ..
+        } = &hinweis.ursache
+        {
+            return self.offener_bereich(*name, wert).into_iter().collect();
+        }
         let Hinweisursache::Frage { hindernis, .. } = &hinweis.ursache else {
             return Vec::new();
         };
@@ -537,6 +550,44 @@ impl Verzeichnis {
             _ => return Vec::new(),
         };
         self.aehnliche_an(hinweis.stelle, ganz, false, quelle)
+    }
+
+    /// ` 0..` (bei einem negativen `wert` ab ihm) direkt hinter der Einheit in der Zeile
+    /// `quantity`, deren Name an `name` steht; `None`, wenn die Zeile schon einen Bereich
+    /// hat oder keine Einheit in eckigen Klammern trägt.
+    fn offener_bereich(&self, name: Stelle, wert: &str) -> Option<Korrektur> {
+        let zeile = ohne_kommentar(self.zeile(name.zeile)?);
+        let ab_name: String = zeile.chars().skip(name.spalte - 1).collect();
+        let bis_klammer = ab_name.find(']')?;
+        let dahinter = ab_name.get(bis_klammer + 1..)?;
+        // Schon ein Bereich (etwa nach der Art): nichts anzubieten.
+        let vor_beschreibung = dahinter.split('"').next().unwrap_or_default();
+        if vor_beschreibung.split_whitespace().any(|w| w.contains("..")) {
+            return None;
+        }
+        let spalte = name.spalte + ab_name.get(..=bis_klammer)?.chars().count();
+        let unten = match wert.parse::<f64>() {
+            Ok(w) if w < 0.0 => wert.to_owned(),
+            _ => "0".to_owned(),
+        };
+        // Steht eine Art dahinter, kommt der Bereich nach ihr (Reihenfolge der Zeile).
+        let (wort, _) = erstes_wort(dahinter.trim_start());
+        let spalte = if crate::lesen::art_von(wort).is_some() {
+            let leer = dahinter.chars().count() - dahinter.trim_start().chars().count();
+            spalte + leer + wort.chars().count()
+        } else {
+            spalte
+        };
+        Some(Korrektur::Ersetze {
+            art: Ersetzungsart::OffenerBereich,
+            stelle: Stelle {
+                datei: Datei::HAUPT,
+                zeile: name.zeile,
+                spalte,
+                laenge: 0,
+            },
+            text: format!(" {unten}.."),
+        })
     }
 
     /// Die Korrekturvorschläge zu einem Lesefehler der gelesenen Datei, siehe

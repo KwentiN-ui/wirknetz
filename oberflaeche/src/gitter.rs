@@ -453,18 +453,8 @@ fn Gittertabelle(
                     format!("[{}]", crate::format::einheit_schoen(&g.einheit))
                 };
                 let bereich = g.bereich.map(|b| {
-                    t!(
-                        format!(
-                            "Bereich {} bis {}",
-                            crate::format::zahl(b.unten),
-                            crate::format::zahl(b.oben)
-                        ),
-                        format!(
-                            "Range {} to {}",
-                            crate::format::zahl(b.unten),
-                            crate::format::zahl(b.oben)
-                        )
-                    )
+                    let text = crate::teile::bereich_mit(b, crate::format::zahl);
+                    t!(format!("Bereich {text}"), format!("Range {text}"))
                 });
                 let kurz = g
                     .name

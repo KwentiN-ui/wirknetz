@@ -9,7 +9,7 @@
 
 use leptos::prelude::*;
 use protokoll::{
-    Antwort, Bereich, Frage, FrageFehler, GroesseName, Rolle, VerlaufAntwort, Wertart,
+    Antwort, Frage, FrageFehler, Grenzen, GroesseName, Rolle, VerlaufAntwort, Wertart,
 };
 
 /// Kürzester Abstand zweier Neuberechnungen während einer Geste.
@@ -222,7 +222,9 @@ pub(crate) fn gleich(a: f64, b: f64) -> bool {
 /// Skala eines Schiebers, relativ zum Wert beim Beginn der Geste: der Anker steht in der
 /// Mitte. Für eine positive Größe logarithmisch, die Enden sind Anker durch und mal
 /// [`SPANNE`]; für eine Größe mit Vorzeichen linear, die Enden liegen [`SPANNE_LINEAR`] mal
-/// der Bereichsbreite neben dem Anker. Werte außerhalb des Bereichs werden auf ihn begrenzt.
+/// einer Breite neben dem Anker: der Bereichsbreite, bei einem zu einer Seite offenen Bereich
+/// (`0..`) dem Betrag des Ankers, mindestens der Maßbreite ([`Grenzen::massbreite`]). Werte
+/// außerhalb des Bereichs werden auf ihn begrenzt.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Skala {
     /// Logarithmisch um den Anker.
@@ -231,26 +233,42 @@ pub(crate) enum Skala {
         anker: f64,
         /// Untere Grenze.
         unten: f64,
-        /// Obere Grenze.
+        /// Obere Grenze, nach oben offen unendlich.
         oben: f64,
     },
     /// Linear um den Anker.
     Linear {
         /// Wert beim Beginn der Geste.
         anker: f64,
-        /// Bereich der Größe.
-        bereich: Bereich,
+        /// Untere Grenze, nach unten offen minus unendlich.
+        unten: f64,
+        /// Obere Grenze, nach oben offen unendlich.
+        oben: f64,
+        /// Breite, auf die sich [`SPANNE_LINEAR`] bezieht; positiv.
+        breite: f64,
     },
 }
 
 impl Skala {
     #[must_use]
-    pub(crate) fn neu(bereich: Option<Bereich>, wertart: Wertart, anker: f64) -> Option<Self> {
+    pub(crate) fn neu(bereich: Option<Grenzen>, wertart: Wertart, anker: f64) -> Option<Self> {
+        let unten = bereich.and_then(|b| b.unten);
+        let oben = bereich.and_then(|b| b.oben).unwrap_or(f64::INFINITY);
         match (wertart, bereich) {
-            (Wertart::MitVorzeichen, Some(b)) => (anker.is_finite() && b.oben > b.unten)
-                .then_some(Self::Linear { anker, bereich: b }),
+            (Wertart::MitVorzeichen, Some(b)) => {
+                let breite = match b.geschlossen() {
+                    Some(g) => g.oben - g.unten,
+                    None => b.massbreite().max(anker.abs()),
+                };
+                (anker.is_finite() && breite > 0.0).then_some(Self::Linear {
+                    anker,
+                    unten: unten.unwrap_or(f64::NEG_INFINITY),
+                    oben,
+                    breite,
+                })
+            }
             (Wertart::MitVorzeichen, None) | (Wertart::Positiv, _) => {
-                let (unten, oben) = bereich.map_or((0.0, f64::INFINITY), |b| (b.unten, b.oben));
+                let unten = unten.unwrap_or(0.0);
                 (anker.is_finite() && anker > 0.0 && oben >= unten).then_some(Self::Log {
                     anker,
                     unten,
@@ -265,9 +283,7 @@ impl Skala {
     pub(crate) fn stellung(self, wert: f64) -> f64 {
         let t = match self {
             Self::Log { anker, .. } => (wert / anker).ln() / SPANNE.ln(),
-            Self::Linear { anker, bereich } => {
-                (wert - anker) / (SPANNE_LINEAR * (bereich.oben - bereich.unten))
-            }
+            Self::Linear { anker, breite, .. } => (wert - anker) / (SPANNE_LINEAR * breite),
         };
         ((0.5 + t / 2.0).clamp(0.0, 1.0) * STUFEN).round()
     }
@@ -278,9 +294,12 @@ impl Skala {
         let t = (stellung / STUFEN).clamp(0.0, 1.0) * 2.0 - 1.0;
         match self {
             Self::Log { anker, unten, oben } => (anker * SPANNE.powf(t)).clamp(unten, oben),
-            Self::Linear { anker, bereich } => (anker
-                + t * SPANNE_LINEAR * (bereich.oben - bereich.unten))
-                .clamp(bereich.unten, bereich.oben),
+            Self::Linear {
+                anker,
+                unten,
+                oben,
+                breite,
+            } => (anker + t * SPANNE_LINEAR * breite).clamp(unten, oben),
         }
     }
 }
@@ -298,9 +317,9 @@ mod tests {
         assert!((s.wert(STUFEN) - 6.0).abs() < 1e-9);
         assert!((s.wert(s.stellung(3.5)) / 3.5 - 1.0).abs() < 2e-3);
         let b = Skala::neu(
-            Some(Bereich {
-                unten: 0.01,
-                oben: 4.0,
+            Some(Grenzen {
+                unten: Some(0.01),
+                oben: Some(4.0),
             }),
             Wertart::Positiv,
             3.0,
@@ -310,9 +329,9 @@ mod tests {
         assert!(Skala::neu(None, Wertart::Positiv, 0.0).is_none());
         // Mit Vorzeichen linear: ±10 % der Bereichsbreite, null als Anker erlaubt.
         let l = Skala::neu(
-            Some(Bereich {
-                unten: -2.0,
-                oben: 2.0,
+            Some(Grenzen {
+                unten: Some(-2.0),
+                oben: Some(2.0),
             }),
             Wertart::MitVorzeichen,
             -0.3,
@@ -322,9 +341,9 @@ mod tests {
         assert!((l.wert(0.0) + 0.7).abs() < 1e-9);
         assert!((l.stellung(-0.3) - STUFEN / 2.0).abs() < 1e-9);
         let null = Skala::neu(
-            Some(Bereich {
-                unten: -2.0,
-                oben: 2.0,
+            Some(Grenzen {
+                unten: Some(-2.0),
+                oben: Some(2.0),
             }),
             Wertart::MitVorzeichen,
             0.0,
@@ -332,15 +351,27 @@ mod tests {
         .unwrap();
         assert!((null.wert(STUFEN) - 0.4).abs() < 1e-9);
         let rand = Skala::neu(
-            Some(Bereich {
-                unten: -2.0,
-                oben: 2.0,
+            Some(Grenzen {
+                unten: Some(-2.0),
+                oben: Some(2.0),
             }),
             Wertart::MitVorzeichen,
             1.9,
         )
         .unwrap();
         assert!((rand.wert(STUFEN) - 2.0).abs() < 1e-9);
+        // Nach oben offen (`0..`): bei 0 ±10 % der Maßbreite 1, nie unter null; bei 20 ±10 %
+        // des Ankers.
+        let ab_null = Some(Grenzen {
+            unten: Some(0.0),
+            oben: None,
+        });
+        let null = Skala::neu(ab_null, Wertart::MitVorzeichen, 0.0).unwrap();
+        assert!((null.wert(STUFEN) - 0.1).abs() < 1e-9);
+        assert!(null.wert(0.0).abs() < 1e-12);
+        let zwanzig = Skala::neu(ab_null, Wertart::MitVorzeichen, 20.0).unwrap();
+        assert!((zwanzig.wert(STUFEN) - 22.0).abs() < 1e-9);
+        assert!((zwanzig.wert(0.0) - 18.0).abs() < 1e-9);
         assert!((gerundet(51234.567) - 51230.0).abs() < 1e-9);
     }
 }

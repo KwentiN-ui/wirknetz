@@ -576,7 +576,7 @@ where
 fn einheiten<'v>(
     v: &'v VerlaufAntwort,
     gesucht: &GroesseName,
-) -> (Option<protokoll::Bereich>, &'v str, &'v str) {
+) -> (Option<protokoll::Grenzen>, &'v str, &'v str) {
     let x = v.verzeichnis.groesse(&v.ueber);
     (
         x.and_then(|g| g.bereich),

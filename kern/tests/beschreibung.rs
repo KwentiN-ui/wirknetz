@@ -72,7 +72,7 @@ fn abnahme_1_baustein_ohne_verwendung() {
     assert_eq!(groessen, ["F", "s", "c"]);
     let s = netz.groesse(netz.groesse_id("s").unwrap()).unwrap();
     assert_eq!(s.einheit(), "m");
-    assert_eq!(s.bereich().map(|b| b.obere()), Some(0.1));
+    assert_eq!(s.bereich().and_then(|b| b.obere()), Some(0.1));
     assert_eq!(
         netz.groesse(netz.groesse_id("F").unwrap())
             .unwrap()

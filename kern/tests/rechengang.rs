@@ -431,7 +431,7 @@ fn abweichungen(modell: &Modell, werte: &[(String, f64)], gesucht: &str, schritt
         let groesse = modell.groesse(g).unwrap();
         match groesse.wertart() {
             Wertart::Positiv => None,
-            Wertart::MitVorzeichen => Some(groesse.bereich().unwrap().breite()),
+            Wertart::MitVorzeichen => Some(groesse.bereich().unwrap().massbreite()),
         }
     };
     assert!(!n.terme().is_empty());

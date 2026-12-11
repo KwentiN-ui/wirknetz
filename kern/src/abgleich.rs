@@ -766,7 +766,7 @@ impl Aufbau<'_> {
     fn wert(&self, j: usize, theta: f64) -> f64 {
         let wert = theta.exp();
         match self.bereiche.get(j).copied().flatten() {
-            Some(b) => wert.clamp(b.untere(), b.obere()),
+            Some(b) => b.begrenze(wert),
             None => wert,
         }
     }
@@ -907,11 +907,18 @@ fn baue_auf<'m>(modell: &'m Modell, frage: &Abgleichsfrage) -> Result<Aufbau<'m>
     })
 }
 
-/// Grenzen der freien Größen in `ln`.
+/// Grenzen der freien Größen in `ln`; eine offene Seite ist unendlich.
 fn grenzen(bereiche: &[Option<Bereich>]) -> Vec<Option<(f64, f64)>> {
     bereiche
         .iter()
-        .map(|b| b.map(|b| (b.untere().ln(), b.obere().ln())))
+        .map(|b| {
+            b.map(|b| {
+                (
+                    b.untere_oder_unendlich().ln(),
+                    b.obere_oder_unendlich().ln(),
+                )
+            })
+        })
         .collect()
 }
 

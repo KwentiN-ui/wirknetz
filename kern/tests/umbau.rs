@@ -605,13 +605,10 @@ fn aufloesen_meldet_einen_engeren_bereich() {
         ("F", "F")
     );
     assert_eq!(
-        (
-            verlust.bereich_innen.untere(),
-            verlust.bereich_innen.obere()
-        ),
-        (1.0, 100.0)
+        verlust.bereich_innen.geschlossen(),
+        Some((1.0, 100.0))
     );
-    assert_eq!(verlust.bereich_aussen.map(|b| b.obere()), Some(1000.0));
+    assert_eq!(verlust.bereich_aussen.and_then(|b| b.obere()), Some(1000.0));
     // Der Abschnitt `bild` steht danach in Spalten, alte wie neue Zeilen.
     let neu = aufgeloest.quelltext.schreibe();
     assert!(
