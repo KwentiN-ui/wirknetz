@@ -71,6 +71,21 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
         )
     };
     match &k.element {
+        Ebenenelement::Werkzeug(w) => {
+            let art = crate::werkzeugrahmen::eintrag(w.art);
+            view! {
+                <h3 class="eigenschaft-titel">
+                    <span class="beschreibung">{w.beschreibung.clone().unwrap_or_default()}</span>
+                    " " <span class="name">{w.name.clone()}</span>
+                </h3>
+                <table class="eigenschaften">
+                    {zeile((art.name)(), w.name.clone())}
+                    {zeile(t!("Zeilen", "Lines"), zeilen)}
+                </table>
+                <p class="rest">{t!("Doppelklick auf den Knoten öffnet das Werkzeug.", "Double-click the node to open the tool.")}</p>
+            }
+            .into_any()
+        }
         Ebenenelement::Groesse(g) => view! {
             <h3 class="eigenschaft-titel">
                 <span class="beschreibung">{g.beschreibung.clone()}</span>
@@ -211,6 +226,10 @@ fn inhalt(k: &Ebenenknoten) -> AnyView {
 
 /// Eigenschaften des gewählten Elements.
 #[component]
+#[expect(
+    clippy::too_many_lines,
+    reason = "eine Abzweigung je Art des gewählten Elements, nebeneinander lesbar"
+)]
 pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
     let bildstand = use_context::<Bildstand>();
     move || {
@@ -300,6 +319,9 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                         <TeilBearbeiten name=name.to_string() baustein=baustein.to_string() anschluesse=anschluesse.clone() b/>
                     }
                     .into_any(),
+                    (Ebenenelement::Werkzeug(w), Some(b)) => {
+                        view! { <WerkzeugBearbeiten name=w.name.clone() b/> }.into_any()
+                    }
                     _ => ().into_any(),
                 };
                 view! { <div class="eigenschaft" data-eigenschaft=w.als_wert()>{teil}{inhalt(&k)}</div> }
@@ -323,8 +345,37 @@ fn ebenenbilanz(s: Bildstand) -> Option<String> {
     s.bild.with(|b| {
         let b = b.as_ref()?;
         let im_baustein = matches!(b.kopf.ebene, protokoll::Ebenenwahl::Baustein(_));
-        b.bau.bilanz.map(|z| bilanz_satz(z, im_baustein))
+        b.bau
+            .bilanz
+            .map(|z| bilanz_satz(z, im_baustein) + &werkzeug_anteil(&b.bau.werkzeuge))
     })
+}
+
+/// Was die Werkzeuge zur Bilanz beitragen, als Nachsatz („Davon … in der Skizze Profil.“).
+fn werkzeug_anteil(anteile: &[protokoll::Werkzeuganteil]) -> String {
+    anteile
+        .iter()
+        .filter(|a| a.groessen + a.gleichungen > 0)
+        .map(|a| {
+            let art = crate::werkzeugrahmen::eintrag(a.art);
+            t!(
+                format!(
+                    " Davon {} Größen und {} Gleichungen in der {} {}.",
+                    a.groessen,
+                    a.gleichungen,
+                    (art.name)(),
+                    a.name
+                ),
+                format!(
+                    " Of these, {} quantities and {} equations are in the {} {}.",
+                    a.groessen,
+                    a.gleichungen,
+                    (art.name)().to_lowercase(),
+                    a.name
+                )
+            )
+        })
+        .collect()
 }
 
 /// Die Bilanz einer Ebene als ein Satz: Größen, Gleichungen, Werte vorzugeben.
@@ -453,6 +504,16 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
         }
         .into_any()
     })
+}
+
+/// Ein Werkzeug bearbeiten: sein Name (Kopf und alle Verweise folgen).
+#[component]
+fn WerkzeugBearbeiten(name: String, b: Bearbeiten) -> impl IntoView {
+    view! {
+        <div class="bearbeiten" data-bearbeiten="werkzeug">
+            <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="werkzeug" name b/></label>
+        </div>
+    }
 }
 
 /// Name eines Elements, änderbar: Enter oder Verlassen des Felds benennt um, überall.

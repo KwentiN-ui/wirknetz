@@ -113,6 +113,7 @@ fn element(wahl: &str) -> Option<(Elementart, &str)> {
         "baustein" => Elementart::Baustein,
         "punkt" => Elementart::Punkt,
         "frage" => Elementart::Frage,
+        "werkzeug" => Elementart::Werkzeug,
         _ => return None,
     };
     Some((art, name))

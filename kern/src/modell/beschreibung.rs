@@ -421,6 +421,7 @@ impl Modell {
                 .into_iter()
                 .map(|(b, nr)| (BlockId::auf(b), nr))
                 .collect(),
+            abgesenkt: self.abgesenkt.into_iter().map(BlockId::auf).collect(),
         })
     }
 }

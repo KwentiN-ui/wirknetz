@@ -117,6 +117,21 @@ pub struct Bausteinwahl {
     pub aus: Option<DateiPfad>,
 }
 
+/// Ein Werkzeug (etwa eine Skizze) als ein Knoten der Ebene; seine inneren Größen und
+/// Blöcke zeigt es nicht einzeln, das Werkzeug selbst öffnet sie.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WerkzeugInfo {
+    /// Art.
+    pub art: crate::Werkzeugart,
+    /// Name in der Ebene.
+    pub name: String,
+    /// Beschreibung aus dem Kopf.
+    pub beschreibung: Option<String>,
+    /// Umriss als Vorschau: Linienzüge im Feld −1..1 (y nach unten, Seitenverhältnis
+    /// erhalten), ohne Hilfslinien.
+    pub umriss: Vec<Vec<[f64; 2]>>,
+}
+
 /// Ein Element der Ebene.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Ebenenelement {
@@ -128,6 +143,8 @@ pub enum Ebenenelement {
     /// Eine Auswahl oder ein Katalog, dieser mit höchstens
     /// [`crate::KATALOG_ZEILEN_BILD`] Zeilen seiner Tabelle.
     Auswahl(AuswahlInfo),
+    /// Ein Werkzeug als ein Knoten mit seinem Umriss.
+    Werkzeug(WerkzeugInfo),
     /// Ein Teil als Kasten.
     Teil {
         /// Name in der Ebene.
@@ -652,6 +669,10 @@ pub struct Bauzustand {
     pub nur_aus_katalog: Vec<(String, String)>,
     /// Die Bilanz: Größen, Gleichungen, Werte vorzugeben.
     pub bilanz: Option<Bilanz>,
+    /// Der Anteil der Werkzeuge an Größen und Gleichungen der Bilanz (schon darin
+    /// enthalten), in der Reihenfolge des Texts.
+    #[serde(default)]
+    pub werkzeuge: Vec<Werkzeuganteil>,
 }
 
 /// Bilanz der Freiheiten einer Ebene samt ihrer Teile.
@@ -665,6 +686,19 @@ pub struct Bilanz {
     pub nachweise: usize,
     /// Werte, die man vorgeben muss (Größen minus Gleichungen; negativ: mehr Gleichungen).
     pub vorzugeben: isize,
+}
+
+/// Wie viele Größen und Gleichungen ein Werkzeug (etwa eine Skizze) zur Bilanz beiträgt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Werkzeuganteil {
+    /// Art des Werkzeugs.
+    pub art: crate::Werkzeugart,
+    /// Name des Werkzeugs.
+    pub name: String,
+    /// Innere Größen und Ergebnisse.
+    pub groessen: usize,
+    /// Gleichungen des Werkzeugs.
+    pub gleichungen: usize,
 }
 
 /// Lage einer Ebene oder der Grund, warum keine kommt.
@@ -1103,6 +1137,12 @@ mod tests {
                         nachweise: 1,
                         vorzugeben: 2,
                     }),
+                    werkzeuge: vec![crate::Werkzeuganteil {
+                        art: crate::Werkzeugart::Skizze,
+                        name: "Profil".into(),
+                        groessen: 24,
+                        gleichungen: 16,
+                    }],
                 },
             });
         }

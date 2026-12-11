@@ -22,8 +22,11 @@ use protokoll::{
     Werkzeugart, Werkzeugbefehl, Werkzeugeigen, Werkzeuggriff, Werkzeuginhalt, Werkzeuglage,
 };
 
+mod zeichnen;
+
 use crate::format::kurz;
 use crate::werkzeugrahmen::{Knopf, Knopfart, Registereintrag, Werkzeugkontext};
+use zeichnen::{Anker, Bedingungswahl, Wahl, Zeichenart};
 
 /// Der Eintrag der Skizze im Register.
 pub(crate) const EINTRAG: Registereintrag = Registereintrag {
@@ -47,6 +50,230 @@ const KNOEPFE: &[Knopf] = &[
         },
         taste: Some("escape"),
         art: Knopfart::Modus,
+        gruppe: false,
+    },
+    Knopf {
+        id: "punkt",
+        zeichen: "•",
+        name: || t!("Punkt setzen (P)", "Place a point (P)"),
+        taste: Some("p"),
+        art: Knopfart::Modus,
+        gruppe: false,
+    },
+    Knopf {
+        id: "linie",
+        zeichen: "╱",
+        name: || {
+            t!(
+                "Linienzug: Punkt für Punkt klicken, auf den ersten Punkt schließt, Doppelklick oder Esc beendet (L)",
+                "Polyline: click point by point, clicking the first point closes, double-click or Esc finishes (L)"
+            )
+        },
+        taste: Some("l"),
+        art: Knopfart::Modus,
+        gruppe: false,
+    },
+    Knopf {
+        id: "bogen",
+        zeichen: "◠",
+        name: || {
+            t!(
+                "Bogen: Mitte, Anfang, Ende gegen den Uhrzeiger (A)",
+                "Arc: centre, start, end counter-clockwise (A)"
+            )
+        },
+        taste: Some("a"),
+        art: Knopfart::Modus,
+        gruppe: false,
+    },
+    Knopf {
+        id: "kreis",
+        zeichen: "○",
+        name: || {
+            t!(
+                "Kreis: Mitte, dann Randpunkt (C)",
+                "Circle: centre, then rim point (C)"
+            )
+        },
+        taste: Some("c"),
+        art: Knopfart::Modus,
+        gruppe: false,
+    },
+    Knopf {
+        id: "konstruktion",
+        zeichen: "┄",
+        name: || {
+            t!(
+                "Gewählte Elemente zu Hilfslinien machen und zurück (K)",
+                "Toggle construction geometry for the selected elements (K)"
+            )
+        },
+        taste: Some("k"),
+        art: Knopfart::Handlung,
+        gruppe: true,
+    },
+    Knopf {
+        id: "horizontal",
+        zeichen: "━",
+        name: || {
+            t!(
+                "Waagrecht: Linien oder zwei Punkte (H)",
+                "Horizontal: lines or two points (H)"
+            )
+        },
+        taste: Some("h"),
+        art: Knopfart::Handlung,
+        gruppe: true,
+    },
+    Knopf {
+        id: "vertical",
+        zeichen: "┃",
+        name: || {
+            t!(
+                "Senkrecht: Linien oder zwei Punkte (V)",
+                "Vertical: lines or two points (V)"
+            )
+        },
+        taste: Some("v"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "parallel",
+        zeichen: "∥",
+        name: || t!("Parallel: zwei Linien (U)", "Parallel: two lines (U)"),
+        taste: Some("u"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "perpendicular",
+        zeichen: "⊥",
+        name: || {
+            t!(
+                "Rechtwinklig: zwei Linien (N)",
+                "Perpendicular: two lines (N)"
+            )
+        },
+        taste: Some("n"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "tangent",
+        zeichen: "⌒",
+        name: || {
+            t!(
+                "Tangential: Linie und Kreis oder zwei Kreise (T)",
+                "Tangent: line and circle or two circles (T)"
+            )
+        },
+        taste: Some("t"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "equal",
+        zeichen: "=",
+        name: || {
+            t!(
+                "Gleich lang oder gleicher Radius (E)",
+                "Equal length or equal radius (E)"
+            )
+        },
+        taste: Some("e"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "symmetric",
+        zeichen: "⇹",
+        name: || {
+            t!(
+                "Symmetrisch: zwei Punkte und die Spiegellinie (S)",
+                "Symmetric: two points and the mirror line (S)"
+            )
+        },
+        taste: Some("s"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "coincident",
+        zeichen: "◉",
+        name: || {
+            t!(
+                "Deckungsgleich: zwei Punkte (O)",
+                "Coincident: two points (O)"
+            )
+        },
+        taste: Some("o"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "on",
+        zeichen: "⊙",
+        name: || {
+            t!(
+                "Punkt auf Linie oder Kreis (I)",
+                "Point on line or circle (I)"
+            )
+        },
+        taste: Some("i"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "fix",
+        zeichen: "⚓",
+        name: || {
+            t!(
+                "Punkt an seiner Lage festhalten (X)",
+                "Fix a point at its position (X)"
+            )
+        },
+        taste: Some("x"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "distance",
+        zeichen: "↔",
+        name: || {
+            t!(
+                "Abstand bemaßen, mit dem gemessenen Wert (D); Doppelklick auf das Maß bindet es an eine Größe",
+                "Dimension a distance with the measured value (D); double-click the dimension to bind it to a quantity"
+            )
+        },
+        taste: Some("d"),
+        art: Knopfart::Handlung,
+        gruppe: true,
+    },
+    Knopf {
+        id: "angle",
+        zeichen: "∠",
+        name: || {
+            t!(
+                "Winkel zwischen zwei Linien bemaßen (W)",
+                "Dimension the angle between two lines (W)"
+            )
+        },
+        taste: Some("w"),
+        art: Knopfart::Handlung,
+        gruppe: false,
+    },
+    Knopf {
+        id: "radius",
+        zeichen: "R",
+        name: || {
+            t!(
+                "Radius eines Kreises oder Bogens bemaßen (R)",
+                "Dimension the radius of a circle or arc (R)"
+            )
+        },
+        taste: Some("r"),
+        art: Knopfart::Handlung,
         gruppe: false,
     },
     Knopf {
@@ -125,6 +352,12 @@ enum Zug {
         nr: usize,
         name: String,
         bewegt: bool,
+    },
+    /// Einen Rahmen zum Wählen (Umschalt + Ziehen auf freier Fläche), in Bildpunkten des
+    /// Felds.
+    Rahmen {
+        start: (f64, f64),
+        jetzt: (f64, f64),
     },
     /// Den Ausschnitt.
     Schwenk {
@@ -249,12 +482,24 @@ fn masstext(b: &Skizzenbedingung, l: &[[f64; 2]]) -> String {
         .next()
         .is_some_and(|c| c.is_ascii_digit() || c == '.' || c == '-');
     match (zahl, w.wert) {
-        (true, _) => format!("{vor}{}", w.text.trim()),
+        (true, _) => format!("{vor}{}", mit_leerzeichen(w.text.trim())),
         (false, Some(v)) => format!("{vor}{} = {}", w.text.trim(), kurz(v)),
         (false, None) => match gemessen(b, l) {
             Some(v) => format!("{vor}{} ≈ {}", w.text.trim(), kurz(v)),
             None => format!("{vor}{}", w.text.trim()),
         },
+    }
+}
+
+/// `2[mm]` wie sonst in der Oberfläche als `2 mm`; anderes bleibt.
+fn mit_leerzeichen(text: &str) -> String {
+    match text.strip_suffix(']').and_then(|r| r.split_once('[')) {
+        Some((zahl, einheit)) => format!(
+            "{} {}",
+            zahl.trim(),
+            crate::format::einheit_schoen(einheit.trim())
+        ),
+        None => text.to_owned(),
     }
 }
 
@@ -357,7 +602,72 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
     let auswahl = RwSignal::new(Vec::<Teil>::new());
     let ueber = RwSignal::new(None::<Teil>);
     let zug = StoredValue::new(None::<Zug>);
+    let rahmen = RwSignal::new(None::<((f64, f64), (f64, f64))>);
     let masz = RwSignal::new((800.0_f64, 500.0_f64));
+    // Der Entwurf, der gerade gezeichnet wird, und wo der Zeiger gefangen ist.
+    let entwurf = RwSignal::new(Vec::<Anker>::new());
+    let zeiger = RwSignal::new(None::<Anker>);
+    let zeichenart = Memo::new(move |_| kontext.modus.with(|m| Zeichenart::aus_modus(m)));
+    let melde = move |text: String| {
+        if let Some(b) = use_context::<crate::zeichnen::Bearbeiten>() {
+            b.melde(text, true);
+        }
+    };
+    // Einen Entwurf abschließen: seine Zeilen gehen in den Text.
+    let fertig = move |geschlossen: bool| {
+        let anker = entwurf.get_untracked();
+        entwurf.set(Vec::new());
+        let Some(art) = zeichenart.get_untracked() else {
+            return;
+        };
+        let zeilen = bild.with_untracked(|b| {
+            b.as_ref().map_or_else(Vec::new, |b| {
+                let l = lagen(kontext, b);
+                zeichnen::zeilen_fuer(art, &anker, geschlossen, b, &l)
+            })
+        });
+        if !zeilen.is_empty() {
+            kontext.sende(
+                Werkzeugbefehl::ZeilenEinfuegen(zeilen),
+                t!(
+                    "Gezeichnet (Strg+Z nimmt es zurück)",
+                    "Drawn (Ctrl+Z takes it back)"
+                ),
+            );
+        }
+    };
+    // Wechsel des Modus schließt einen Linienzug ab; anderes Halbfertiges fällt weg.
+    Effect::new(move |vorher: Option<Option<Zeichenart>>| {
+        let jetzt = zeichenart.get();
+        if vorher.is_some() {
+            if vorher.flatten() == Some(Zeichenart::Linie)
+                && entwurf.with_untracked(|e| e.len() >= 2)
+            {
+                // Der Modus ist schon umgestellt: mit der Art des Entwurfs abschließen.
+                let anker = entwurf.get_untracked();
+                entwurf.set(Vec::new());
+                let zeilen = bild.with_untracked(|b| {
+                    b.as_ref().map_or_else(Vec::new, |b| {
+                        let l = lagen(kontext, b);
+                        zeichnen::zeilen_fuer(Zeichenart::Linie, &anker, false, b, &l)
+                    })
+                });
+                if !zeilen.is_empty() {
+                    kontext.sende(
+                        Werkzeugbefehl::ZeilenEinfuegen(zeilen),
+                        t!(
+                            "Gezeichnet (Strg+Z nimmt es zurück)",
+                            "Drawn (Ctrl+Z takes it back)"
+                        ),
+                    );
+                }
+            } else {
+                entwurf.set(Vec::new());
+            }
+            zeiger.set(None);
+        }
+        jetzt
+    });
 
     let feldmass = move || {
         feld.get_untracked().map(|f| {
@@ -420,7 +730,23 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
     Effect::new(move |_| {
         let mut moeglich = vec!["einpassen"];
         if auswahl.with(|a| !a.is_empty()) {
-            moeglich.push("entfernen");
+            moeglich.extend([
+                "entfernen",
+                "konstruktion",
+                "horizontal",
+                "vertical",
+                "parallel",
+                "perpendicular",
+                "tangent",
+                "equal",
+                "symmetric",
+                "coincident",
+                "on",
+                "fix",
+                "distance",
+                "angle",
+                "radius",
+            ]);
         }
         kontext.moeglich.set(moeglich);
         let zeilen = bild.with(|b| {
@@ -448,7 +774,80 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
                         auswahl.set(Vec::new());
                     }
                 }
-                _ => {}
+                Some("konstruktion") => {
+                    let ersatz: Vec<(usize, String)> = bild.with_untracked(|b| {
+                        b.as_ref().map_or_else(Vec::new, |b| {
+                            auswahl.with_untracked(|a| {
+                                a.iter()
+                                    .filter_map(|t| match *t {
+                                        Teil::Element(e) => Some((
+                                            b.elemente.get(e)?.zeile,
+                                            zeichnen::umgeschaltet(b, e)?,
+                                        )),
+                                        _ => None,
+                                    })
+                                    .collect()
+                            })
+                        })
+                    });
+                    if ersatz.is_empty() {
+                        melde(
+                            t!(
+                                "Erst Linien, Bögen oder Kreise wählen.",
+                                "Select lines, arcs or circles first."
+                            )
+                            .to_owned(),
+                        );
+                    } else {
+                        kontext.sende(
+                            Werkzeugbefehl::ZeilenErsetzen(ersatz),
+                            t!("Hilfslinie umgeschaltet", "Construction toggled"),
+                        );
+                        auswahl.set(Vec::new());
+                    }
+                }
+                Some(id) => {
+                    if let Some(w) = Bedingungswahl::aus_knopf(id) {
+                        let wahl = auswahl.with_untracked(|a| Wahl {
+                            punkte: a
+                                .iter()
+                                .filter_map(|t| match *t {
+                                    Teil::Punkt(p) => Some(p),
+                                    _ => None,
+                                })
+                                .collect(),
+                            elemente: a
+                                .iter()
+                                .filter_map(|t| match *t {
+                                    Teil::Element(e) => Some(e),
+                                    _ => None,
+                                })
+                                .collect(),
+                        });
+                        let einheit = kontext.einheit();
+                        let ergebnis = bild.with_untracked(|b| {
+                            b.as_ref().map(|b| {
+                                let l = lagen(kontext, b);
+                                zeichnen::bedingung(w, &wahl, b, &l, &einheit)
+                            })
+                        });
+                        match ergebnis {
+                            Some(Ok(zeilen)) => {
+                                kontext.sende(
+                                    Werkzeugbefehl::ZeilenEinfuegen(zeilen),
+                                    t!(
+                                        "Bedingung gesetzt (Strg+Z nimmt sie zurück)",
+                                        "Constraint added (Ctrl+Z takes it back)"
+                                    ),
+                                );
+                                auswahl.set(Vec::new());
+                            }
+                            Some(Err(text)) => melde(text),
+                            None => {}
+                        }
+                    }
+                }
+                None => {}
             }
         }
         h
@@ -504,10 +903,61 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
             return;
         };
         let teil = teil_unter(&ev);
+        if ev.button() == 0
+            && let Some(art) = zeichenart.get_untracked()
+        {
+            let Some((lage, _)) = lage_von(ev.client_x(), ev.client_y()) else {
+                return;
+            };
+            let Some(s) = sicht.get_untracked() else {
+                return;
+            };
+            let raster = (!ev.alt_key()).then(|| zeichnen::rasterschritt(s.m));
+            let mut a = bild.with_untracked(|b| {
+                let l = b.as_ref().map(|b| lagen(kontext, b)).unwrap_or_default();
+                zeichnen::fange(&l, lage, 8.0 / s.m, raster)
+            });
+            let jetzt = entwurf.get_untracked();
+            // Bogen: das Ende liegt auf dem Kreis durch den Anfang.
+            if art == Zeichenart::Bogen
+                && jetzt.len() == 2
+                && let Anker::Neu(p) = a
+            {
+                let l = bild
+                    .with_untracked(|b| b.as_ref().map(|b| lagen(kontext, b)).unwrap_or_default());
+                if let (Some(m), Some(q)) = (
+                    jetzt.first().and_then(|x| x.lage(&l)),
+                    jetzt.get(1).and_then(|x| x.lage(&l)),
+                ) {
+                    a = Anker::Neu(zeichnen::bogenende(m, q, p));
+                }
+            }
+            if jetzt.last() == Some(&a) {
+                return;
+            }
+            if art == Zeichenart::Linie && jetzt.len() >= 3 && jetzt.first() == Some(&a) {
+                fertig(true);
+                return;
+            }
+            entwurf.update(|e| e.push(a));
+            if art.anker() == Some(entwurf.with_untracked(Vec::len)) {
+                fertig(false);
+            }
+            return;
+        }
         // Gefangen wird der Zeiger nur zum Ziehen (Punkt, Ausschnitt): Sonst landete der
         // Doppelklick auf einem Maß beim Feld statt beim Maß.
         if ev.button() == 1 || matches!(teil, None | Some(Teil::Punkt(_))) {
             let _ = f.set_pointer_capture(ev.pointer_id());
+        }
+        if ev.button() == 0
+            && teil.is_none()
+            && ev.shift_key()
+            && let Some((_, p)) = lage_von(ev.client_x(), ev.client_y())
+        {
+            zug.set_value(Some(Zug::Rahmen { start: p, jetzt: p }));
+            rahmen.set(Some((p, p)));
+            return;
         }
         if ev.button() == 1 || teil.is_none() {
             if let Some(s) = sicht.get_untracked() {
@@ -550,9 +1000,28 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
     let bewegen = move |ev: leptos::ev::PointerEvent| {
         let Some(z) = zug.get_value() else {
             ueber.set(teil_unter(&ev));
+            if zeichenart.get_untracked().is_some()
+                && let (Some((lage, _)), Some(s)) = (
+                    lage_von(ev.client_x(), ev.client_y()),
+                    sicht.get_untracked(),
+                )
+            {
+                let raster = (!ev.alt_key()).then(|| zeichnen::rasterschritt(s.m));
+                let a = bild.with_untracked(|b| {
+                    let l = b.as_ref().map(|b| lagen(kontext, b)).unwrap_or_default();
+                    zeichnen::fange(&l, lage, 8.0 / s.m, raster)
+                });
+                zeiger.set(Some(a));
+            }
             return;
         };
         match z {
+            Zug::Rahmen { start, .. } => {
+                if let Some((_, p)) = lage_von(ev.client_x(), ev.client_y()) {
+                    zug.set_value(Some(Zug::Rahmen { start, jetzt: p }));
+                    rahmen.set(Some((start, p)));
+                }
+            }
             Zug::Schwenk { x, y, sicht: s, .. } => {
                 let (dx, dy) = (f64::from(ev.client_x()) - x, f64::from(ev.client_y()) - y);
                 if dx.abs() + dy.abs() > 2.0 {
@@ -586,6 +1055,23 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
             return;
         };
         match z {
+            Zug::Rahmen { start, jetzt } => {
+                rahmen.set(None);
+                let neu = sicht.get_untracked().map_or_else(Vec::new, |s| {
+                    bild.with_untracked(|b| {
+                        b.as_ref().map_or_else(Vec::new, |b| {
+                            im_rahmen(b, &lagen(kontext, b), s, start, jetzt)
+                        })
+                    })
+                });
+                auswahl.update(|a| {
+                    for t in neu {
+                        if !a.contains(&t) {
+                            a.push(t);
+                        }
+                    }
+                });
+            }
             Zug::Schwenk { bewegt: false, .. } => auswahl.set(Vec::new()),
             Zug::Schwenk { .. } | Zug::Punkt { bewegt: false, .. } => {}
             Zug::Punkt { .. } => {
@@ -635,6 +1121,12 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
     };
     let doppelklick = move |ev: leptos::ev::MouseEvent| {
         use web_sys::wasm_bindgen::JsCast as _;
+        if zeichenart.get_untracked() == Some(Zeichenart::Linie) {
+            if entwurf.with_untracked(|e| e.len() >= 2) {
+                fertig(false);
+            }
+            return;
+        }
         let mut el = ev
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -667,7 +1159,7 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
     });
 
     view! {
-        <div class="skizze-feld" node_ref=feld on:pointerdown=fassen on:pointermove=bewegen on:pointerup=loslassen on:pointercancel=loslassen on:wheel=rad on:dblclick=doppelklick>
+        <div class="skizze-feld" class:zeichnen=move || zeichenart.get().is_some() node_ref=feld on:pointerdown=fassen on:pointermove=bewegen on:pointerup=loslassen on:pointercancel=loslassen on:wheel=rad on:dblclick=doppelklick>
             {move || {
                 let b = bild.get()?;
                 let s = sicht.get()?;
@@ -688,6 +1180,10 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
                         {kontext.an("ergebnisse").then(|| schwerpunkt(&b, &l, s))}
                         {bedingungen(&b, &l, s, &gewaehlt, hover)}
                         {punkte(&b, &l, s, &gewaehlt, hover)}
+                        {entwurfsbild(&entwurf.get(), zeiger.get(), zeichenart.get(), &l, s)}
+                        {rahmen.get().map(|(a, b)| view! {
+                            <rect class="skizze-rahmen" x=a.0.min(b.0) y=a.1.min(b.1) width=(a.0 - b.0).abs() height=(a.1 - b.1).abs()/>
+                        })}
                     </svg>
                 })
             }}
@@ -699,6 +1195,82 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
             })}
         </div>
     }
+}
+
+/// Was ganz im Rahmen (Bildpunkte `a`, `b`) liegt: Punkte und Elemente, deren Punkte alle
+/// darin liegen.
+fn im_rahmen(
+    bild: &Skizzenbild,
+    l: &[[f64; 2]],
+    s: Sicht,
+    a: (f64, f64),
+    b: (f64, f64),
+) -> Vec<Teil> {
+    let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+    let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+    let drin = |i: usize| {
+        l.get(i).is_some_and(|p| {
+            let (x, y) = s.bild(*p);
+            (x0..=x1).contains(&x) && (y0..=y1).contains(&y)
+        })
+    };
+    let punkte = (0..bild.punkte.len()).filter(|&i| drin(i)).map(Teil::Punkt);
+    let elemente = bild
+        .elemente
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.form.punkte().iter().all(|&i| drin(i)))
+        .map(|(i, _)| Teil::Element(i));
+    punkte.chain(elemente).collect()
+}
+
+/// Der Entwurf in Arbeit: gestrichelte Vorschau bis zum Zeiger, gefangene Punkte als Ring.
+fn entwurfsbild(
+    entwurf: &[Anker],
+    zeiger: Option<Anker>,
+    art: Option<Zeichenart>,
+    l: &[[f64; 2]],
+    s: Sicht,
+) -> Option<impl IntoView + use<>> {
+    let art = art?;
+    let mut anker: Vec<[f64; 2]> = entwurf.iter().filter_map(|a| a.lage(l)).collect();
+    if let Some(z) = zeiger.and_then(|z| z.lage(l)) {
+        anker.push(z);
+    }
+    let bilder: Vec<(f64, f64)> = anker.iter().map(|p| s.bild(*p)).collect();
+    let mut d = String::new();
+    match art {
+        Zeichenart::Punkt => {}
+        Zeichenart::Linie => {
+            for (i, (x, y)) in bilder.iter().enumerate() {
+                let _ = write!(d, "{}{x:.1},{y:.1} ", if i == 0 { "M" } else { "L" });
+            }
+        }
+        Zeichenart::Kreis | Zeichenart::Bogen => {
+            if let (Some(m), Some(r)) = (anker.first(), anker.get(1)) {
+                let (mx, my) = s.bild(*m);
+                let rad = (r[0] - m[0]).hypot(r[1] - m[1]) * s.m;
+                let _ = write!(
+                    d,
+                    "M{:.1},{my:.1} a{rad:.1},{rad:.1} 0 1,0 {:.1},0 a{rad:.1},{rad:.1} 0 1,0 {:.1},0 ",
+                    mx - rad,
+                    2.0 * rad,
+                    -2.0 * rad
+                );
+            }
+        }
+    }
+    let gefangen = zeiger.map(|z| (matches!(z, Anker::Alt(_)), z.lage(l)));
+    Some(view! {
+        <g class="skizze-entwurf">
+            <path d=d/>
+            {bilder.iter().take(entwurf.len()).map(|(x, y)| view! { <circle cx=*x cy=*y r="3"/> }).collect_view()}
+            {gefangen.and_then(|(alt, p)| p.map(|p| {
+                let (x, y) = s.bild(p);
+                view! { <circle class="skizze-fang" class:auf-punkt=alt cx=x cy=y r=if alt { "7" } else { "4" }/> }
+            }))}
+        </g>
+    })
 }
 
 /// Eine Anzahl als Zahl (Anzahlen hier sind klein).

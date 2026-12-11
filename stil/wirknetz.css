@@ -1099,11 +1099,13 @@ button > span.verborgen { display: none; }
 .werkzeug-kopf { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(--linie); flex-wrap: wrap; }
 .werkzeug-symbol { font-size: 1.1rem; color: var(--akzent); }
 .werkzeug-art { color: var(--leise); font-size: 0.85rem; }
-.werkzeug-name { font-size: 1rem; }
+.werkzeug-name { font-size: 1rem; font-weight: 600; border: 1px solid transparent; border-radius: 4px; padding: 0 0.2rem; background: transparent; font-family: inherit; }
+.werkzeug-name:hover, .werkzeug-name:focus { border-color: #c8ccd0; background: #fff; }
 .werkzeug-beschreibung { color: var(--leise); }
 .werkzeug-frei { font-size: 0.8rem; padding: 0 0.4rem; border-radius: 8px; }
 .werkzeug-frei.bestimmt { background: #eef3ee; color: #2e7d32; }
 .werkzeug-frei.offen { background: #e8f0fb; color: #1565c0; }
+.werkzeug-frei.ueber { background: #fdecea; color: #c62828; }
 .werkzeug-werte { font-size: 0.85rem; color: var(--leise); }
 .werkzeug-luecke { flex: 1; }
 .werkzeug-knopf { min-width: 1.9rem; padding: 0.1rem 0.4rem; background: #fff; }
@@ -1195,3 +1197,15 @@ button > span.verborgen { display: none; }
 .lauf-svg .kreuz-punkt { fill: var(--text); pointer-events: none; }
 .lauf-svg .kreuz-wert, .lauf-svg .kreuz-stelle { font-size: 12.5px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; pointer-events: none; }
 .lauf-svg .gitter { stroke: var(--linie); stroke-width: 0.5; stroke-opacity: 0.7; }
+
+/* Skizze: Zeichnen (Scheibe 8 Teil B) */
+.skizze-feld.zeichnen { cursor: crosshair; }
+.skizze-entwurf path { fill: none; stroke: #e37400; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.skizze-entwurf circle { fill: #e37400; }
+.skizze-entwurf .skizze-fang { fill: none; stroke: #e37400; stroke-width: 1.5; }
+.skizze-entwurf .skizze-fang.auf-punkt { stroke-width: 2.5; }
+g.werkzeug-knoten rect { fill: #fff; stroke: #5f6368; stroke-width: 1.2; }
+g.werkzeug-knoten .werkzeug-umriss { fill: none; stroke: #1d1d1f; stroke-width: 1.4; }
+g.werkzeug-knoten text { font-size: 11px; fill: #1d1d1f; }
+g.werkzeug-knoten { cursor: pointer; }
+.skizze-rahmen { fill: rgba(227, 116, 0, 0.08); stroke: #e37400; stroke-width: 1; stroke-dasharray: 4 3; }

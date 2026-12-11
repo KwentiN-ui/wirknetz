@@ -360,6 +360,53 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
     });
     on_cleanup(move || tasten.remove());
 
+    // Umbenennen im Kopf: Der Kern benennt Kopf und alle Verweise um. Ist der Befehl durch,
+    // wählt das Bild der Ebene das Werkzeug unter neuem Namen (`element=werkzeug:Neu`);
+    // dann folgt auch die Adresse des Werkzeugs.
+    let umbenannt = StoredValue::new(None::<(String, u64)>);
+    if let Some(b) = bearbeiten {
+        let navigate = navigate.clone();
+        Effect::new(move |_| {
+            let gewaehlt = abfrage.with(|q| q.get(crate::ebenenbild::ELEMENT));
+            let Some((neu, abgelehnt)) = umbenannt.get_value() else {
+                return;
+            };
+            if b.abgelehnt.get() != abgelehnt {
+                umbenannt.set_value(None);
+                return;
+            }
+            if gewaehlt.as_deref() == Some(format!("werkzeug:{neu}").as_str()) {
+                umbenannt.set_value(None);
+                let ziel = abfrage.with_untracked(|q| {
+                    adresse_mit(vorwahl, &datei.get_untracked(), q, Some(&neu))
+                });
+                navigate(&ziel, NavigateOptions::default());
+            }
+        });
+    }
+    let benenne = move |neu: String| {
+        let alt = name.get_untracked();
+        let neu = neu.trim().to_owned();
+        let Some(b) = bearbeiten else {
+            return;
+        };
+        if neu.is_empty() || neu == alt || umbenannt.with_value(Option::is_some) {
+            return;
+        }
+        umbenannt.set_value(Some((neu.clone(), b.abgelehnt.get_untracked())));
+        b.fuehre_in(
+            datei.get_untracked(),
+            Befehl::Umbenennen {
+                element: format!("werkzeug:{alt}"),
+                neu,
+            },
+            t!(
+                "Umbenannt, auch überall, wo der Name vorkommt",
+                "Renamed, also everywhere the name occurs"
+            ),
+        );
+    };
+
     let schliessen = {
         let navigate = navigate.clone();
         move |_| {
@@ -388,14 +435,15 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
     view! {
         <div class="werkzeug-ansicht" data-werkzeugansicht=move || name.get()>
             {move || fehler.get().map(|f| view! { <p class="meldung fehler">{f}</p> })}
-            {move || stand.with(|s| s.as_ref().map(|s| (s.kopf.clone(), s.fragen.clone(), s.werte.clone(), s.frei)))
-                .map(|(kopf, fragen, quelle, frei)| {
+            {move || stand.with(|s| s.as_ref().map(|s| (s.kopf.clone(), s.fragen.clone(), s.werte.clone(), s.frei, s.inhalt.ueberbestimmt())))
+                .map(|(kopf, fragen, quelle, frei, ueber)| {
                 let e = eintrag(kopf.art);
                 let gewaehlt_frage = match &quelle {
                     Wertquelle::Frage(f) => f.clone(),
                     Wertquelle::Zeichnung => String::new(),
                 };
                 let freiheit = match frei {
+                    _ if ueber => view! { <span class="werkzeug-frei ueber" title=t!("Eine Bedingung folgt schon aus den anderen oder widerspricht ihnen; sie ist rot", "A constraint already follows from the others or contradicts them; it is red")>{t!("überbestimmt", "over-constrained")}</span> }.into_any(),
                     0 => view! { <span class="werkzeug-frei bestimmt" title=t!("Alle Freiheitsgrade sind durch Bedingungen festgelegt", "All degrees of freedom are fixed by constraints")>{t!("voll bestimmt", "fully constrained")}</span> }.into_any(),
                     n => view! { <span class="werkzeug-frei offen" title=t!("So viele Freiheitsgrade sind noch offen; freie Elemente sind blau", "This many degrees of freedom are still open; free elements are blue")>{t!(format!("{n} frei"), format!("{n} free"))}</span> }.into_any(),
                 };
@@ -403,7 +451,11 @@ pub(crate) fn Werkzeugansicht(datei: Memo<DateiPfad>) -> impl IntoView {
                     <div class="werkzeug-kopf">
                         <span class="werkzeug-symbol" aria-hidden="true">{e.symbol}</span>
                         <span class="werkzeug-art" data-wort=e.art.wort()>{(e.name)()}</span>
-                        <strong class="werkzeug-name">{kopf.name.clone()}</strong>
+                        <input type="text" class="werkzeug-name" data-werkzeug-name="" size=kopf.name.chars().count().max(4)
+                            title=t!("Name: Enter benennt um, auch überall, wo er vorkommt", "Name: Enter renames, also everywhere it occurs")
+                            prop:value=kopf.name.clone()
+                            on:change=move |ev| benenne(event_target_value(&ev))
+                            on:keydown=move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" { ev.prevent_default(); benenne(event_target_value(&ev)); }/>
                         {kopf.einheit.clone().map(|u| view! { <span class="einheit">{format!("[{u}]")}</span> })}
                         {kopf.beschreibung.clone().map(|b| view! { <span class="werkzeug-beschreibung">{b}</span> })}
                         {freiheit}

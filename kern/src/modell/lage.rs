@@ -48,6 +48,7 @@ impl<E: Ebene> Modell<E> {
                 eigen(&self.block_ursprung, id.nummer())
                     && !matches!(b.inhalt, Inhalt::Katalogspalte { .. })
                     && !self.werkzeug_je_block.contains_key(id)
+                    && !self.abgesenkt.contains(id)
             })
             .map(|(id, _)| Bildelement::Block(id));
         let werkzeuge = (0..self.werkzeuge.len())
