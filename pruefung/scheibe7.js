@@ -14,7 +14,8 @@
 // zeigt die Kurven vom Beginn blass, nach dem Loslassen nicht mehr. Hochlauf: Achse t,
 // Marke t_95. Band: Balken mit unsicherem q und E und Bereich L zeigt um jeden Verlauf ein
 // Band, darunter den Satz mit den drei Größen; das Fadenkreuz nennt die Spanne; beim Ziehen
-// verschwindet das Band und kommt nach dem Loslassen wieder. Alles in DE und EN.
+// verschwindet das Band und kommt nach dem Loslassen wieder. Der Nachweis-Streifen hat Band
+// (rot über 100 %) und Geister. Alles in DE und EN.
 const { chromium } = require('playwright');
 const path = require('path');
 
@@ -79,14 +80,14 @@ async function lauf(sprache) {
   await p.locator('tr[data-eingang="h"]').hover();
   await p.locator('[data-geist-legende="h"]').waitFor({ timeout: 10000 });
   const geister = await p.locator('g.lauf-streifen').evaluateAll(g => g.filter(x => x.querySelector('[data-geist]')).map(x => x.dataset.streifen));
-  pruefe(JSON.stringify(geister.sort()) === JSON.stringify(['phi', 'w']), `Geister h nur auf w und phi ${JSON.stringify(geister)}`);
+  pruefe(JSON.stringify(geister.sort()) === JSON.stringify(['nachweis:Nachweis Spannung', 'phi', 'w']), `Geister h nur auf w, phi und dem Nachweis ${JSON.stringify(geister)}`);
   await bild('4_geister_h');
   await p.mouse.move(5, 5);
   await p.waitForTimeout(600);
   pruefe(await p.locator('[data-geist]').count() === 0, 'ohne Zeiger keine Geister');
   await p.locator('tr[data-eingang="L"]').hover();
   await p.locator('[data-geist-legende="L"]').waitFor({ timeout: 10000 });
-  pruefe(await p.locator('[data-geist]').count() === 8, 'Geister L auf allen vier Verläufen');
+  pruefe(await p.locator('[data-geist]').count() === 10, 'Geister L auf allen vier Verläufen und dem Nachweis');
   await bild('5_geister_L');
   await p.mouse.move(5, 5);
 
@@ -126,11 +127,13 @@ async function lauf(sprache) {
   await p.goto(`${basis}/modell/balken_unsicher?${BALKEN}&bereich=L:1.8..2.2&ansicht=lauf`, { waitUntil: 'networkidle' });
   await p.locator('[data-band-satz]').waitFor({ timeout: 20000 });
   await ruhig();
-  const baender = await p.locator('path.lauf-band').evaluateAll(b => b.map(x => x.dataset.band).sort());
-  pruefe(JSON.stringify(baender) === JSON.stringify(['M', 'V', 'phi', 'w']), `Band um alle vier Verläufe ${JSON.stringify(baender)}`);
+  const baender = await p.locator('path[data-band]').evaluateAll(b => b.map(x => x.dataset.band).sort());
+  pruefe(JSON.stringify(baender) === JSON.stringify(['M', 'V', 'nachweis:Nachweis Spannung', 'phi', 'w']), `Band um alle vier Verläufe und den Nachweis ${JSON.stringify(baender)}`);
   const satz = await p.locator('[data-band-satz]').innerText();
   pruefe(['q', 'E', 'L'].every(g => satz.includes(` ${g} `)), `Satz nennt q, E, L: ${satz}`);
   pruefe(await p.locator('[data-band-fehler]').count() === 0, 'kein Fehlersatz');
+  pruefe(await p.locator('[data-band="nachweis:Nachweis Spannung"]').count() === 1, 'Band auf dem Nachweis-Streifen');
+  pruefe(await p.locator('[data-band-jenseits="nachweis:Nachweis Spannung"]').count() === 1, 'Band über 100 % rot');
   const svg2 = await p.locator('svg.lauf-svg').boundingBox();
   await p.mouse.move(svg2.x + svg2.width * 0.62, svg2.y + svg2.height * 0.5);
   await p.waitForTimeout(300);
@@ -149,7 +152,7 @@ async function lauf(sprache) {
   pruefe(await p.locator('path.lauf-band').count() === 0, 'beim Ziehen kein Band');
   await p.mouse.up();
   await p.locator('path.lauf-band').first().waitFor({ timeout: 20000 });
-  pruefe(await p.locator('path.lauf-band').count() === 4, 'nach dem Loslassen Band wieder da');
+  pruefe(await p.locator('path[data-band]').count() === 5, 'nach dem Loslassen Band wieder da');
 
   pruefe(fehler.length === 0, `keine Seiten- oder Konsolenfehler ${JSON.stringify(fehler)}`);
   await browser.close();

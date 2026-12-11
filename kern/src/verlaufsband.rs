@@ -15,6 +15,7 @@ use crate::id::{GroesseId, LaufId};
 use crate::kasten::Kastengroesse;
 use crate::rechnen::{Belegung, Ort, RechenFehler, Vorlage};
 use crate::struktur::GepruefteFrage;
+use crate::zusatz::Blockkennung;
 
 /// Höchstens so viele Ecken rechnet ein Band (2^8: acht wirkende Größen).
 pub const GRENZE_BANDECKEN: usize = 256;
@@ -154,15 +155,110 @@ pub fn verlaufsband(
     let anteil: Vec<f64> = (0..punkte)
         .map(|i| i as f64 / (punkte - 1) as f64)
         .collect();
-    let mut baender = verlaufsbaender(frage, belegung, kasten, &[feld], &anteil, None)?;
-    baender.pop().ok_or(Verlaufsbandfehler::KeinVerlauf)
+    verlaufsbaender(frage, belegung, kasten, &[feld], &[], &anteil, None)?
+        .verlaeufe
+        .pop()
+        .ok_or(Verlaufsbandfehler::KeinVerlauf)
 }
 
-/// Die Bänder mehrerer Verläufe über demselben Kasten an den Anteilen `anteil` (aus
-/// `0..=1`, aufsteigend) ihres Bereichs: jede Ecke wird nur einmal gelöst und liefert alle
-/// Verläufe. Gerechnet wird über die Ecken der Größen, die einen der Verläufe berühren;
-/// [`Verlaufsband::wirkende`] nennt je Verlauf die, die ihn berühren (die übrigen Ecken
-/// ändern ihn nicht). `vorlage` startet den Arbeitspunkt warm (Lösung derselben Frage).
+/// Band eines Nachweises für alle Stellen über einem Kasten: Auslastung oder Abstand an
+/// den Anteilen, am Arbeitspunkt und als Hülle über die Ecken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Nachweisband {
+    block: Blockkennung,
+    lauf: LaufId,
+    abstand: bool,
+    x: Vec<f64>,
+    am_wert: Vec<f64>,
+    unten: Vec<f64>,
+    oben: Vec<f64>,
+    wirkende: Vec<GroesseId>,
+}
+
+impl Nachweisband {
+    /// Der Nachweis.
+    #[must_use]
+    pub fn block(&self) -> Blockkennung {
+        self.block
+    }
+
+    /// Seine Laufgröße.
+    #[must_use]
+    pub fn lauf(&self) -> LaufId {
+        self.lauf
+    }
+
+    /// `true`: Werte sind Abstände `rechts − links` (SI, erfüllt ab 0); `false`:
+    /// Auslastungen (erfüllt bis 1).
+    #[must_use]
+    pub fn abstand(&self) -> bool {
+        self.abstand
+    }
+
+    /// Stellen am Arbeitspunkt (Einheit der Laufgröße).
+    #[must_use]
+    pub fn x(&self) -> &[f64] {
+        &self.x
+    }
+
+    /// Werte am Arbeitspunkt.
+    #[must_use]
+    pub fn am_wert(&self) -> &[f64] {
+        &self.am_wert
+    }
+
+    /// Kleinster Wert je Stelle über die Ecken.
+    #[must_use]
+    pub fn unten(&self) -> &[f64] {
+        &self.unten
+    }
+
+    /// Größter Wert je Stelle über die Ecken.
+    #[must_use]
+    pub fn oben(&self) -> &[f64] {
+        &self.oben
+    }
+
+    /// Größen des Kastens, die den Nachweis ändern.
+    #[must_use]
+    pub fn wirkende(&self) -> &[GroesseId] {
+        &self.wirkende
+    }
+}
+
+/// Bänder von Verläufen und Nachweisen über demselben Kasten ([`verlaufsbaender`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Verlaufsbaender {
+    /// Je verlangtem Verlauf sein Band, in der Reihenfolge der Anfrage.
+    pub verlaeufe: Vec<Verlaufsband>,
+    /// Je verlangtem Nachweis für alle Stellen sein Band; Nachweise über Kennzahlen
+    /// (`f <= L/300`) fehlen.
+    pub nachweise: Vec<Nachweisband>,
+}
+
+/// Wirkende Größen des Kastens aus Ableitungen `(bekannt, Ableitungen)`; ohne Ableitungen
+/// alle.
+fn wirkende_aus<'a>(
+    kasten: &[Kastengroesse],
+    ableitungen: Option<impl Iterator<Item = (GroesseId, &'a [f64], &'a [f64])> + Clone>,
+) -> Vec<GroesseId> {
+    let alle = kasten.iter().map(Kastengroesse::groesse);
+    match ableitungen {
+        Some(a) => alle
+            .filter(|&g| {
+                a.clone()
+                    .any(|(b, dx, dw)| b == g && dx.iter().chain(dw).any(|d| *d != 0.0))
+            })
+            .collect(),
+        None => alle.collect(),
+    }
+}
+
+/// Die Bänder mehrerer Verläufe und Nachweise über demselben Kasten an den Anteilen
+/// `anteil` (aus `0..=1`, aufsteigend) des Bereichs ihrer Laufgröße: jede Ecke wird nur
+/// einmal gelöst und liefert alle. Gerechnet wird über die Ecken der Größen, die einen von
+/// ihnen berühren; `wirkende` nennt je Band die, die es berühren (die übrigen Ecken ändern
+/// es nicht). `vorlage` startet den Arbeitspunkt warm (Lösung derselben Frage).
 ///
 /// # Errors
 /// Wie [`verlaufsband`]; [`Verlaufsbandfehler::KeinVerlauf`], wenn einer der Verläufe
@@ -172,9 +268,10 @@ pub fn verlaufsbaender(
     belegung: &Belegung,
     kasten: &[Kastengroesse],
     felder: &[GroesseId],
+    nachweise: &[Blockkennung],
     anteil: &[f64],
     vorlage: Option<&Vorlage>,
-) -> Result<Vec<Verlaufsband>, Verlaufsbandfehler> {
+) -> Result<Verlaufsbaender, Verlaufsbandfehler> {
     if anteil.is_empty() {
         return Err(Verlaufsbandfehler::KeinVerlauf);
     }
@@ -188,7 +285,7 @@ pub fn verlaufsbaender(
         })
         .and_then(Ort::loese)
         .map_err(nicht_rechenbar(Vec::new()))?;
-    let mut baender = Vec::with_capacity(felder.len());
+    let mut aus = Verlaufsbaender::default();
     for &feld in felder {
         let lauf = loesung
             .verlauf(feld)
@@ -197,20 +294,14 @@ pub fn verlaufsbaender(
         let (x, am_wert) = loesung
             .verlauf_an_anteilen(feld, anteil)
             .ok_or(Verlaufsbandfehler::KeinVerlauf)?;
-        // Wirkende Größen aus den Ableitungen am Arbeitspunkt; fehlen sie, alle.
-        let wirkende: Vec<GroesseId> = match loesung.verlauf_ableitungen(feld) {
-            Some(ableitungen) => kasten
-                .iter()
-                .map(Kastengroesse::groesse)
-                .filter(|&g| {
-                    ableitungen.iter().any(|a| {
-                        a.bekannt() == g && a.dx().iter().chain(a.dwerte()).any(|d| *d != 0.0)
-                    })
-                })
-                .collect(),
-            None => kasten.iter().map(Kastengroesse::groesse).collect(),
-        };
-        baender.push(Verlaufsband {
+        let ableitungen = loesung.verlauf_ableitungen(feld);
+        let wirkende = wirkende_aus(
+            kasten,
+            ableitungen
+                .as_ref()
+                .map(|v| v.iter().map(|a| (a.bekannt(), a.dx(), a.dwerte()))),
+        );
+        aus.verlaeufe.push(Verlaufsband {
             feld,
             lauf,
             anteil: anteil.to_vec(),
@@ -222,10 +313,36 @@ pub fn verlaufsbaender(
             ecken: 0,
         });
     }
-    // Die Ecken laufen über alle Größen, die irgendeinen der Verläufe berühren.
+    for &block in nachweise {
+        let Some(n) = loesung.nachweis_an_anteilen(block, anteil) else {
+            continue;
+        };
+        let ableitungen = loesung.nachweis_ableitungen(block);
+        let wirkende = wirkende_aus(
+            kasten,
+            ableitungen
+                .as_ref()
+                .map(|v| v.iter().map(|a| (a.bekannt(), a.dx(), a.dwerte()))),
+        );
+        aus.nachweise.push(Nachweisband {
+            block,
+            lauf: n.lauf,
+            abstand: n.abstand,
+            x: n.x,
+            unten: n.werte.clone(),
+            oben: n.werte.clone(),
+            am_wert: n.werte,
+            wirkende,
+        });
+    }
+    // Die Ecken laufen über alle Größen, die irgendeines der Bänder berühren.
     let wirkende: Vec<&Kastengroesse> = kasten
         .iter()
-        .filter(|k| baender.iter().any(|b| b.wirkende.contains(&k.groesse())))
+        .filter(|k| {
+            let g = k.groesse();
+            aus.verlaeufe.iter().any(|b| b.wirkende.contains(&g))
+                || aus.nachweise.iter().any(|b| b.wirkende.contains(&g))
+        })
         .collect();
     let zahl = |n: usize| u32::try_from(n).ok().and_then(|n| 1_usize.checked_shl(n));
     let ecken = zahl(wirkende.len())
@@ -233,7 +350,39 @@ pub fn verlaufsbaender(
         .ok_or(Verlaufsbandfehler::ZuVieleEcken {
             anzahl: zahl(wirkende.len()).unwrap_or(usize::MAX),
         })?;
-    let vorlage: Vorlage = loesung.vorlage();
+    huelle_ueber_ecken(
+        frage,
+        belegung,
+        &wirkende,
+        ecken,
+        anteil,
+        &loesung.vorlage(),
+        &mut aus,
+    )?;
+    // Je Verlauf zählen die Ecken seiner eigenen wirkenden Größen.
+    for band in &mut aus.verlaeufe {
+        band.ecken = zahl(band.wirkende.len()).unwrap_or(usize::MAX);
+    }
+    Ok(aus)
+}
+
+/// Rechnet jede Ecke der `wirkende`n Größen (warm aus `vorlage`, ohne Einfluss) und
+/// erweitert die Hüllen aller Bänder in `aus`.
+fn huelle_ueber_ecken(
+    frage: &GepruefteFrage<'_>,
+    belegung: &Belegung,
+    wirkende: &[&Kastengroesse],
+    ecken: usize,
+    anteil: &[f64],
+    vorlage: &Vorlage,
+    aus: &mut Verlaufsbaender,
+) -> Result<(), Verlaufsbandfehler> {
+    let huelle = |werte: &[f64], unten: &mut [f64], oben: &mut [f64]| {
+        for ((w, u), o) in werte.iter().zip(unten).zip(oben) {
+            *u = u.min(*w);
+            *o = o.max(*w);
+        }
+    };
     for maske in 0..ecken {
         let ecke: Vec<(GroesseId, f64)> = wirkende
             .iter()
@@ -252,23 +401,26 @@ pub fn verlaufsbaender(
             b.setze(g, w);
         }
         let an_ecke = Ort::neu(frage, &b)
-            .map(|o| o.mit_vorlage(&vorlage).ohne_einfluss())
+            .map(|o| o.mit_vorlage(vorlage).ohne_einfluss())
             .and_then(Ort::loese)
-            .map_err(nicht_rechenbar(ecke.clone()))?;
-        for band in &mut baender {
+            .map_err(|fehler| Verlaufsbandfehler::NichtRechenbar {
+                ecke: ecke.clone(),
+                fehler,
+            })?;
+        for band in &mut aus.verlaeufe {
             let werte = an_ecke
                 .verlauf_an_anteilen(band.feld, anteil)
                 .ok_or(Verlaufsbandfehler::KeinVerlauf)?
                 .1;
-            for ((w, u), o) in werte.iter().zip(&mut band.unten).zip(&mut band.oben) {
-                *u = u.min(*w);
-                *o = o.max(*w);
-            }
+            huelle(&werte, &mut band.unten, &mut band.oben);
+        }
+        for band in &mut aus.nachweise {
+            let werte = an_ecke
+                .nachweis_an_anteilen(band.block, anteil)
+                .ok_or(Verlaufsbandfehler::KeinVerlauf)?
+                .werte;
+            huelle(&werte, &mut band.unten, &mut band.oben);
         }
     }
-    // Je Verlauf zählen die Ecken seiner eigenen wirkenden Größen.
-    for band in &mut baender {
-        band.ecken = zahl(band.wirkende.len()).unwrap_or(usize::MAX);
-    }
-    Ok(baender)
+    Ok(())
 }

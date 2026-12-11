@@ -155,8 +155,8 @@ pub use rechengang::{
 };
 pub use rechnen::{
     Abweichung, Belegung, Einflussgrund, Feldkurve, HOECHSTE_ANLAEUFE, KNAPPER_BUCKEL, Kennort,
-    Knappesextrem, Loesung, Nachweisableitung, Ort, RechenFehler, Start, Verlaufsableitung,
-    Vorlage, Widerspruch, loesungen_im_thread,
+    Knappesextrem, Loesung, Nachweisableitung, Nachweisanteile, Ort, RechenFehler, Start,
+    Verlaufsableitung, Vorlage, Widerspruch, loesungen_im_thread,
 };
 pub use struktur::{
     Fehlend, Frage, GepruefteFrage, Punktrolle, Punktrollen, Struktur, StrukturFehler, Teil,
@@ -179,7 +179,8 @@ pub use verlauf::{
     Wahlverlauf, verlauf, wahlverlauf,
 };
 pub use verlaufsband::{
-    GRENZE_BANDECKEN, Verlaufsband, Verlaufsbandfehler, verlaufsbaender, verlaufsband,
+    GRENZE_BANDECKEN, Nachweisband, Verlaufsbaender, Verlaufsband, Verlaufsbandfehler,
+    verlaufsbaender, verlaufsband,
 };
 pub use wahl::{
     GRENZE_WAHLWIRKUNG, Nachbar, Nachbarn, Nachgerechnet, Schrittwirkung, Wahlwirkung, Wirkungen,

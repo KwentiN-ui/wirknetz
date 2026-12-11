@@ -176,6 +176,21 @@ pub struct Geisterbild {
     /// Je Verlauf, auf den die Größe wirkt, die Änderung an den Stützstellen des
     /// [`Laufbild`]s.
     pub kurven: Vec<Geisterkurve>,
+    /// Je Nachweis für alle Stellen, auf den die Größe wirkt, die Änderung seiner Bewertung
+    /// (wie [`Laufnachweis::werte`]) an den Stützstellen.
+    #[serde(default)]
+    pub nachweise: Vec<Geisternachweis>,
+}
+
+/// Änderung der Bewertung eines Nachweises für alle Stellen für +10 % der bekannten Größe.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Geisternachweis {
+    /// Der Nachweis, wie [`Laufnachweis::block`].
+    pub block: Blockkennung,
+    /// Verschiebung jeder Stützstelle in der Einheit der Laufgröße.
+    pub dx: Vec<f64>,
+    /// Änderung der Auslastung (Anteil, nicht %) oder des Abstands (SI) je Stützstelle.
+    pub dwerte: Vec<f64>,
 }
 
 /// Änderung eines Verlaufs für +10 % der bekannten Größe.
@@ -238,6 +253,25 @@ pub struct Laufband {
     pub lauf: GroesseName,
     /// Je Verlauf sein Band.
     pub kurven: Vec<Bandkurve>,
+    /// Je Nachweis für alle Stellen sein Band (Auslastung als Anteil, nicht %, oder Abstand
+    /// in SI, wie [`Laufnachweis::werte`]).
+    #[serde(default)]
+    pub nachweise: Vec<Bandnachweis>,
+}
+
+/// Das Band eines Nachweises für alle Stellen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bandnachweis {
+    /// Der Nachweis, wie [`Laufnachweis::block`].
+    pub block: Blockkennung,
+    /// Stellen am Arbeitspunkt, aufsteigend.
+    pub x: Vec<f64>,
+    /// Kleinste Bewertung je Stelle.
+    pub unten: Vec<f64>,
+    /// Größte Bewertung je Stelle.
+    pub oben: Vec<f64>,
+    /// Die Größen des Kastens, die diesen Nachweis ändern.
+    pub wirkende: Vec<GroesseName>,
 }
 
 /// Das Band eines Verlaufs: an Stellen `x` (Arbeitspunkt, Einheit der Laufgröße) der
