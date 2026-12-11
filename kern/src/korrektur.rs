@@ -581,6 +581,12 @@ impl Verzeichnis {
         } else {
             spalte
         };
+        // Folgt gleich ein Zeichen (etwa `"` der Beschreibung), trennt ein Leerzeichen.
+        let folgt = ab_name
+            .chars()
+            .nth(spalte - name.spalte)
+            .is_some_and(|c| !c.is_whitespace());
+        let nach = if folgt { " " } else { "" };
         Some(Korrektur::Ersetze {
             art: Ersetzungsart::OffenerBereich,
             stelle: Stelle {
@@ -589,7 +595,7 @@ impl Verzeichnis {
                 spalte,
                 laenge: 0,
             },
-            text: format!(" {unten}.."),
+            text: format!(" {unten}..{nach}"),
         })
     }
 

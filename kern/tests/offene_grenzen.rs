@@ -109,6 +109,19 @@ fn rechnet_mit_null_und_negativ_im_offenen_bereich() {
     assert!(fehler.to_string().contains("0.."), "{fehler}");
 }
 
+/// Mit offener Seite wächst eine Größe mit Vorzeichen über viele Maßbreiten: `F` liegt bei
+/// rund 31623 bei Maßbreite 1, vorwärts wie rückwärts.
+#[test]
+fn offene_seite_erreicht_grosse_werte() {
+    let modell =
+        lies_modell("quantity F [N] 0..\nquantity G [N] 0..\nquantity k [N]\nblock A: F*F = k*G\n")
+            .unwrap();
+    let f = rechne(&modell, &[("G", 5e4), ("k", 2e4)], "F").unwrap();
+    assert!((f / 1e9_f64.sqrt() - 1.0).abs() < 1e-9, "{f}");
+    let g = rechne(&modell, &[("F", 5e4), ("k", 2e4)], "G").unwrap();
+    assert!((g / 1.25e5 - 1.0).abs() < 1e-9, "{g}");
+}
+
 #[test]
 fn null_ohne_bereich_sagt_wie() {
     let modell = lies_modell(
@@ -131,6 +144,7 @@ fn punktwert_null_ohne_bereich_bietet_offenen_bereich_an() {
             "quantity a [m] 0.. \"Abstand\"",
         ),
         ("quantity a [m] demand", "quantity a [m] demand 0.."),
+        ("quantity a [m]\"dicht\"", "quantity a [m] 0.. \"dicht\""),
     ] {
         let text = format!(
             "{zeile}\nquantity b [m]\nquantity c [m]\nblock S: c = a + b\n\

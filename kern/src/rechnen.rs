@@ -57,7 +57,10 @@ const HOECHSTE_HALBIERUNGEN: usize = 60;
 /// Ein Teil gilt als gelöst, wenn jede skalierte Zeile kleiner ist.
 const TOLERANZ: f64 = 1e-13;
 /// Ein Schritt in `u` wird auf diese Länge begrenzt (Faktor e^3 je Schritt in `ln x`, drei
-/// Bereichsbreiten für Größen mit Vorzeichen, die der Bereich ohnehin enger hält).
+/// Bereichsbreiten für Größen mit Vorzeichen, die der Bereich ohnehin enger hält). Bei einer
+/// Größe mit Vorzeichen und offener Seite (`0..`) zählt der Schritt bezogen auf
+/// `max(1, |u|)`: Sie wächst je Schritt höchstens etwa auf das Vierfache, wie eine positive
+/// Größe in `ln x` ([`Ort::schrittmass`]).
 const HOECHSTER_SCHRITT: f64 = 3.0;
 /// Höchstzahl weiterer Anläufe für einen Teil, der vom ersten Start aus scheitert.
 pub const HOECHSTE_ANLAEUFE: u32 = 16;
@@ -210,7 +213,8 @@ pub enum RechenFehler {
         bloecke: Vec<Blockname>,
         /// Zahl der weiteren Anläufe nach dem ersten Start.
         anlaeufe: u32,
-        /// Unbekannte des Teils ohne Bereich. Für sie hilft ein Bereich oder ein Startwert.
+        /// Unbekannte des Teils ohne Bereich oder mit offener Seite (`0..`). Für sie hilft
+        /// ein geschlossener Bereich oder ein Startwert.
         ohne_bereich: Vec<String>,
         /// Fehler des ersten Starts.
         erster: Box<RechenFehler>,
@@ -357,8 +361,10 @@ fn schreibe_keine_loesung(
     if !ohne_bereich.is_empty() {
         schreibe!(
             f,
-            "; ohne Bereich sind {}, ein Bereich oder Startwert dafür hilft",
-            "; without a range they are {}, a range or start value for it helps",
+            "; ohne Bereich mit beiden Grenzen sind {}, ein solcher Bereich oder ein \
+             Startwert dafür hilft",
+            "; without a range with both limits they are {}, such a range or a start value \
+             for it helps",
             ohne_bereich.join(", ")
         )?;
     }
@@ -1958,28 +1964,8 @@ impl<'f, 'm> Ort<'f, 'm> {
                     .copied()
                     .ok_or(RechenFehler::Intern)?;
                 let h = van_der_corput(n, basis);
-                let grenzen = self.grenzen.get(i).copied().ok_or(RechenFehler::Intern)?;
                 let mass = self.masse.get(i).copied().ok_or(RechenFehler::Intern)?;
-                let u = match grenzen {
-                    Some((u, o)) if u.is_finite() && o.is_finite() => u + h * (o - u),
-                    // Ohne Bereich oder mit offener Seite: um den ersten Start streuen, an
-                    // einer vorhandenen Grenze nach innen gespiegelt.
-                    _ => {
-                        let stufe = usize::try_from((n - 1) / ANLAEUFE_JE_STUFE)
-                            .map_err(|_| RechenFehler::Intern)?;
-                        let streuung = STREUUNG_OHNE_BEREICH
-                            .get(stufe)
-                            .or(STREUUNG_OHNE_BEREICH.last())
-                            .copied()
-                            .ok_or(RechenFehler::Intern)?;
-                        let roh = mass.u(x0) + (2.0 * h - 1.0) * streuung;
-                        match grenzen {
-                            Some((u, _)) if roh < u => u + (u - roh),
-                            Some((_, o)) if roh > o => o - (roh - o),
-                            Some(_) | None => roh,
-                        }
-                    }
-                };
+                let u = self.anlauf_u(i, x0, n, h)?;
                 *self.werte.get_mut(i).ok_or(RechenFehler::Intern)? = mass.x(u);
             }
             match self.newton_art(teil, art) {
@@ -2003,7 +1989,11 @@ impl<'f, 'm> Ort<'f, 'm> {
         let ohne_bereich = unbekannt
             .iter()
             .filter(|_| !immer_singulaer)
-            .filter(|&&i| matches!(self.grenzen.get(i), Some(None)))
+            .filter(|&&i| match self.grenzen.get(i) {
+                Some(None) => true,
+                Some(Some((u, o))) => !(u.is_finite() && o.is_finite()),
+                None => false,
+            })
             .filter_map(|&i| self.groessen.get(i))
             .map(|&g| modell.name_oder_kennung(g))
             .collect();
@@ -2096,7 +2086,12 @@ impl<'f, 'm> Ort<'f, 'm> {
         for d in delta.iter_mut() {
             *d *= rand;
         }
-        let laenge = groesster_betrag(delta.iter().copied());
+        let laenge = groesster_betrag(
+            unbekannt
+                .iter()
+                .zip(delta.iter())
+                .map(|(&i, d)| d / self.schrittmass(i)),
+        );
         let begrenzung = if laenge > HOECHSTER_SCHRITT {
             HOECHSTER_SCHRITT / laenge
         } else {
@@ -2106,6 +2101,77 @@ impl<'f, 'm> Ort<'f, 'm> {
             *d *= begrenzung;
         }
         (rand, begrenzung)
+    }
+
+    /// `u` einer Unbekannten (dichter Index `stelle`) im Anlauf `anlauf` mit dem Halton-Wert
+    /// `halton`:
+    /// geschlossen gleich verteilt im Bereich, sonst um den ersten Start `x0` gestreut.
+    fn anlauf_u(
+        &self,
+        stelle: usize,
+        x0: f64,
+        anlauf: u32,
+        halton: f64,
+    ) -> Result<f64, RechenFehler> {
+        let grenzen = self
+            .grenzen
+            .get(stelle)
+            .copied()
+            .ok_or(RechenFehler::Intern)?;
+        let mass = self
+            .masse
+            .get(stelle)
+            .copied()
+            .ok_or(RechenFehler::Intern)?;
+        let wert = match grenzen {
+            Some((unten, oben)) if unten.is_finite() && oben.is_finite() => {
+                unten + halton * (oben - unten)
+            }
+            // Ohne Bereich oder mit offener Seite: um den ersten Start streuen, an
+            // einer vorhandenen Grenze nach innen gespiegelt.
+            _ => {
+                let stufe = usize::try_from((anlauf - 1) / ANLAEUFE_JE_STUFE)
+                    .map_err(|_| RechenFehler::Intern)?;
+                let streuung = STREUUNG_OHNE_BEREICH
+                    .get(stufe)
+                    .or(STREUUNG_OHNE_BEREICH.last())
+                    .copied()
+                    .ok_or(RechenFehler::Intern)?;
+                let schritt = (2.0 * halton - 1.0) * streuung;
+                // Mit Vorzeichen und offener Seite: die Streuung als Faktor wie in
+                // `ln x` (±3 Dekaden sind ±1000 Maßbreiten), nicht als Maßbreiten.
+                let schritt = if Self::offen_linear(mass, grenzen) {
+                    schritt.signum() * schritt.abs().exp_m1()
+                } else {
+                    schritt
+                };
+                let roh = mass.u(x0) + schritt;
+                match grenzen {
+                    Some((unten, _)) if roh < unten => unten + (unten - roh),
+                    Some((_, oben)) if roh > oben => oben - (roh - oben),
+                    Some(_) | None => roh,
+                }
+            }
+        };
+        Ok(wert)
+    }
+
+    /// `true` für eine Größe mit Vorzeichen, deren Bereich eine offene Seite hat.
+    fn offen_linear(mass: Mass, grenzen: Option<(f64, f64)>) -> bool {
+        matches!(mass, Mass::Linear { .. })
+            && grenzen.is_some_and(|(u, o)| !(u.is_finite() && o.is_finite()))
+    }
+
+    /// Bezug der Schrittlänge einer Unbekannten (dichter Index): 1, bei einer Größe mit
+    /// Vorzeichen und offener Seite `max(1, |u|)`, damit sie über viele Maßbreiten wachsen
+    /// kann ([`HOECHSTER_SCHRITT`]).
+    fn schrittmass(&self, i: usize) -> f64 {
+        match (self.masse.get(i), self.grenzen.get(i), self.werte.get(i)) {
+            (Some(&mass), Some(&grenzen), Some(&x)) if Self::offen_linear(mass, grenzen) => {
+                mass.u(x).abs().max(1.0)
+            }
+            _ => 1.0,
+        }
     }
 
     /// Namen und Ränder der Unbekannten, deren Bereich zuletzt begrenzt hat.

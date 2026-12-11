@@ -293,7 +293,7 @@ fn ring_ohne_bereich_weit_von_eins() {
     };
     assert_eq!(ohne_bereich, &vec!["x".to_owned()]);
     assert!(
-        fehler.to_string().contains("Bereich oder Startwert"),
+        fehler.to_string().contains("Bereich oder ein Startwert"),
         "{fehler}"
     );
 }

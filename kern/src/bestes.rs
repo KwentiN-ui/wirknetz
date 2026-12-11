@@ -353,12 +353,11 @@ impl fmt::Display for BestesFehler {
                 modell,
             } => schreibe!(
                 f,
-                "Suchbereich {} .. {} von {name} liegt außerhalb des Bereichs im Modell {} .. {}",
-                "search range {} .. {} of {name} is outside the range in the model {} .. {}",
+                "Suchbereich {} .. {} von {name} liegt außerhalb des Bereichs im Modell {}",
+                "search range {} .. {} of {name} is outside the range in the model {}",
                 suchbereich.untere(),
                 suchbereich.obere(),
-                modell.untere().map(|w| w.to_string()).unwrap_or_default(),
-                modell.obere().map(|w| w.to_string()).unwrap_or_default()
+                modell.text(|w| w.to_string())
             ),
             Self::FreieDiskret { name } => schreibe!(
                 f,
