@@ -43,6 +43,7 @@ mod liste;
 mod meldungen;
 mod potenz;
 mod rechengang;
+mod skizze;
 mod sortierung;
 mod symbol;
 mod teile;
@@ -51,6 +52,7 @@ mod verlauf;
 mod wahlverlauf;
 mod werkbank;
 mod werkzeuge;
+mod werkzeugrahmen;
 mod zeichnen;
 
 use leptos::prelude::*;

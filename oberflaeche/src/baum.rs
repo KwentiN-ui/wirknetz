@@ -222,7 +222,35 @@ fn Inhalt(datei: DateiPfad, uebersicht: Dateiuebersicht) -> impl IntoView {
         .into_iter()
         .map(|f| view! { <crate::gespeichert::Frageknoten datei=datei.clone() frage=f/> })
         .collect_view();
-    view! { <ul role="group">{fragen}{bausteine}{teile}</ul> }
+    let werkzeuge = uebersicht
+        .werkzeuge
+        .into_iter()
+        .map(|w| view! { <Werkzeugknoten datei=datei.clone() werkzeug=w/> })
+        .collect_view();
+    view! { <ul role="group">{fragen}{werkzeuge}{bausteine}{teile}</ul> }
+}
+
+/// Ein Werkzeug der Datei (Skizze …): öffnet es in der Mitte.
+#[component]
+fn Werkzeugknoten(datei: DateiPfad, werkzeug: protokoll::WerkzeugEintrag) -> impl IntoView {
+    let e = crate::werkzeugrahmen::eintrag(werkzeug.art);
+    let href = {
+        let abfrage = use_query_map();
+        let vorwahl = use_context::<crate::werkbank::Vorwahlstand>();
+        let name = werkzeug.name.clone();
+        move || {
+            abfrage.with(|q| crate::werkzeugrahmen::adresse_mit(vorwahl, &datei, q, Some(&name)))
+        }
+    };
+    view! {
+        <li class="baum-werkzeug" role="treeitem" data-werkzeug=werkzeug.name.clone()>
+            <span class="baum-zeile">
+                <span class="art">{format!("{} {} ", e.symbol, (e.name)())}</span>
+                <a href=href>{werkzeug.name.clone()}</a>
+                {werkzeug.beschreibung.map(|b| view! { <span class="rest">{format!(" · {b}")}</span> })}
+            </span>
+        </li>
+    }
 }
 
 #[component]
