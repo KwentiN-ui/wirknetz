@@ -859,3 +859,67 @@ fn verlaeufe_aus_dem_bild() {
     assert!(t.contains("quantity t_max"), "{t}");
     assert!(t.contains("block Geschwindigkeit: v = der(x)"), "{t}");
 }
+
+/// Eine Auswahl aus dem Blockeditor anlegen und als Text zum Katalog umschreiben; eine
+/// Größe aus den Eigenschaften als Spalte dazunehmen; ein falscher Kopf wird abgelehnt.
+#[test]
+fn auswahl_im_blockeditor() {
+    let (ord, _) = ordner();
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Katalog(protokoll::Katalogaenderung::Neu {
+            name: "Werkstoff".to_owned(),
+            spalten: Vec::new(),
+        }),
+    );
+    let Befehlsergebnis::Gespeichert { waehle, .. } = &erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(waehle.as_deref(), Some("auswahl:Werkstoff"));
+
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Auswahltext {
+            auswahl: "Werkstoff".to_owned(),
+            text: "block Werkstoff: sig = 1".to_owned(),
+        },
+    );
+    assert!(matches!(erg, Befehlsergebnis::Abgelehnt { .. }), "{erg:?}");
+
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Auswahltext {
+            auswahl: "Werkstoff".to_owned(),
+            text: "catalog Stahl: F\n    S235: 235\n    S355: 355".to_owned(),
+        },
+    );
+    let Befehlsergebnis::Gespeichert { waehle, .. } = &erg else {
+        panic!("{erg:?}");
+    };
+    assert_eq!(waehle.as_deref(), Some("auswahl:Stahl"));
+    let t = text(&ord, "m.wn");
+    assert!(t.contains("catalog Stahl: F\n    S235: 235\n"), "{t}");
+    assert!(!t.contains("choice Werkstoff"), "{t}");
+
+    let erg = befehl(
+        &ord,
+        "m.wn",
+        Ebenenwahl::Oberste,
+        Befehl::Katalog(protokoll::Katalogaenderung::SpalteAnlegen {
+            katalog: "Stahl".to_owned(),
+            groesse: "A".to_owned(),
+            werte: vec!["1".to_owned(); 2],
+        }),
+    );
+    assert!(
+        matches!(erg, Befehlsergebnis::Gespeichert { .. }),
+        "{erg:?}"
+    );
+    assert!(text(&ord, "m.wn").contains("catalog Stahl: F, A"));
+}

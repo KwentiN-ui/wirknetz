@@ -95,6 +95,19 @@ pub(crate) struct Bildstand {
     pub(crate) bild: RwSignal<Option<Ebenenbild>>,
 }
 
+/// Eine Auswahl oder ein Katalog der Ebene, kurz: für die Eigenschaften einer Größe.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Katalogkurz {
+    /// Name.
+    pub name: String,
+    /// Spaltengrößen; leer bei einer einfachen Auswahl.
+    pub spalten: Vec<String>,
+    /// Zeilennamen.
+    pub zeilen: Vec<String>,
+    /// Ob es ein Katalog ist (sonst eine einfache Auswahl).
+    pub katalog: bool,
+}
+
 impl Bildstand {
     pub(crate) fn neu() -> Self {
         Self {
@@ -117,6 +130,34 @@ impl Bildstand {
 
     /// Die Laufgrößen (Domains) dieser Ebene, in der Reihenfolge des Bilds: Über sie
     /// können Verläufe laufen.
+    /// Die Auswahlen und Kataloge der gezeigten Ebene.
+    pub(crate) fn kataloge(self) -> Vec<Katalogkurz> {
+        self.bild.with_untracked(|b| {
+            let Some(Ebeneninhalt::Lage(l)) = b.as_ref().map(|b| &b.inhalt) else {
+                return Vec::new();
+            };
+            l.knoten
+                .iter()
+                .filter_map(|k| match &k.element {
+                    Ebenenelement::Auswahl(a) => Some(Katalogkurz {
+                        name: a.name.to_string(),
+                        spalten: a.katalog.as_ref().map_or_else(Vec::new, |t| {
+                            t.spalten.iter().map(ToString::to_string).collect()
+                        }),
+                        zeilen: a
+                            .zeilen
+                            .eintraege()
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect(),
+                        katalog: a.katalog.is_some(),
+                    }),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
     pub(crate) fn laufgroessen(self) -> Vec<String> {
         self.bild.with_untracked(|b| {
             let Some(Ebeneninhalt::Lage(l)) = b.as_ref().map(|b| &b.inhalt) else {
@@ -2137,6 +2178,16 @@ fn Lagebild(
                 <button type="button" data-werkzeug="laufgroesse" title=t!("Neue Laufgröße (Domain): Zeit t, Ort x … mit Grenzen von..bis. Größen können dann als Verlauf über ihr angelegt werden.", "New domain: time t, position x … with bounds from..to. Quantities can then be created as a field over it.") on:click=move |_| { zeichnen.neu_lauf.set(true); zeichnen.neu_an.set(Some(frei_fuer_groesse(mitte_der_sicht()))); }>{t!("+ Laufgröße", "+ Domain")}</button>
                 <button type="button" data-werkzeug="teil" title=t!("Neues Teil eines Bausteins (Taste T)", "New part of a component (key T)") on:click=move |_| { zeichnen.neu_an.set(None); zeichnen.neu_lauf.set(false); zeichnen.teil_an.set(Some(zeichnen.freier_platz_fuer(mitte_der_sicht(), 90.0, 40.0))); }>{t!("+ Teil", "+ Part")}</button>
                 <button type="button" data-werkzeug="block" title=t!("Block aus den gewählten Größen (Taste B). Oder: vom Punkt am Rand einer Größe eine Linie zur anderen ziehen.", "Block from the selected quantities (key B). Or: drag a line from the dot at a quantity's edge to another.") prop:disabled=move || groessen_gewaehlt() < 2 on:click=move |_| block_aus_wahl()>"+ Block"</button>
+                <button type="button" data-werkzeug="auswahl"
+                    title=move || { if groessen_gewaehlt() > 0 { t!("Katalog mit den gewählten Größen als Spalten: je Zeile ein Satz Werte, etwa Normteile oder Werkstoffe. Rechts die Zeilen eintragen.", "Catalog with the selected quantities as columns: one set of values per row, e.g. standard parts or materials. Enter the rows on the right.") } else { t!("Neue Auswahl: eine Größe ohne Zahl, ihr Wert ist einer ihrer Zeilennamen. Mit gewählten Größen wird es ein Katalog.", "New choice: a quantity without a number, its value is one of its row names. With selected quantities it becomes a catalog.") } }
+                    on:click=move |_| {
+                        let (spalten, _) = zeichnen.gewaehlte_groessen();
+                        let katalog = !spalten.is_empty();
+                        b.fuehre(
+                            zeichnen.mit_festhalten(Befehl::Katalog(protokoll::Katalogaenderung::Neu { name: String::new(), spalten })),
+                            if katalog { t!("Katalog angelegt: rechts die Zeilen eintragen (Strg+Z holt es zurück)", "Catalog created: enter the rows on the right (Ctrl+Z brings it back)") } else { t!("Auswahl angelegt: rechts Name und Zeilen eintragen (Strg+Z holt es zurück)", "Choice created: enter name and rows on the right (Ctrl+Z brings it back)") },
+                        );
+                    }>{move || if groessen_gewaehlt() > 0 { t!("+ Katalog", "+ Catalog") } else { t!("+ Auswahl", "+ Choice") }}</button>
                 {move || (!b.im_baustein_gebunden()).then(|| view! {
                     <button type="button" data-werkzeug="skizze" title=t!("Neue Skizze: ebene Geometrie mit Bedingungen; Maße, Abstände, Koordinaten und Flächenwerte stehen dem Modell zur Verfügung. Doppelklick auf den Knoten öffnet sie", "New sketch: planar geometry with constraints; dimensions, distances, coordinates and area values are available to the model. Double-click the node to open it") on:click=move |_| b.fuehre(Befehl::WerkzeugAnlegen { art: protokoll::Werkzeugart::Skizze, name: t!("Skizze", "Sketch").to_owned() }, t!("Skizze angelegt (Doppelklick öffnet sie)", "Sketch created (double-click opens it)"))>{t!("+ Skizze", "+ Sketch")}</button>
                 })}

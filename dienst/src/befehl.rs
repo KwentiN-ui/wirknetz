@@ -901,6 +901,31 @@ fn eins(
             let name = blockname_im_kopf(&text).unwrap_or(block);
             Ok(einzeln(q, Some(format!("block:{name}"))))
         }
+        Befehl::Auswahltext { auswahl, text } => {
+            let p = platz(&q, Elementart::Auswahl, auswahl, ebene).ok_or_else(|| {
+                abgelehnt(t!(
+                    format!("Keine Auswahl „{auswahl}“ auf dieser Ebene"),
+                    format!("No choice “{auswahl}” on this level")
+                ))
+            })?;
+            let text = text.trim_end();
+            let kopf = text
+                .lines()
+                .map(str::trim_start)
+                .find(|z| !z.is_empty() && !z.starts_with('#'))
+                .unwrap_or_default();
+            let wort = kopf.split_whitespace().next().unwrap_or_default();
+            if wort != "choice" && wort != "catalog" {
+                return Err(abgelehnt(t!(
+                    "Der Text muss mit choice oder catalog beginnen, etwa: choice Schmierung: Fett, Oel",
+                    "The text must start with choice or catalog, e.g.: choice Lubrication: Grease, Oil"
+                )));
+            }
+            let neu = eingerueckt(text, &einzug(&q, p));
+            q.ersetze(p, &neu).map_err(|f| aus_kern(&f))?;
+            let name = blockname_im_kopf(kopf).unwrap_or(auswahl);
+            Ok(einzeln(q, Some(format!("auswahl:{name}"))))
+        }
         Befehl::GroesseAendern { name, angaben } => {
             let p = q.finde(Elementart::Groesse, name, ebene).ok_or_else(|| {
                 abgelehnt(t!(
