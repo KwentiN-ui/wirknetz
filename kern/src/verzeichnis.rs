@@ -1348,7 +1348,7 @@ impl Verzeichnis {
                     self.pfad(0, z, frei.name);
                 }
             }
-            Fragezeile::Lastfall { werte, .. } => {
+            Fragezeile::Auslegungsfall { werte, .. } => {
                 for paar in werte {
                     self.pfad(0, z, paar.name);
                 }

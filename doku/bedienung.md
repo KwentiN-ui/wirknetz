@@ -75,7 +75,7 @@ den Größen, an jedem Nachweis ein Balken mit seiner Auslastung. Rechts gibt es
 | **Einfluss** | Matrix der lokalen Exponenten: Um wie viel Prozent ändert sich jede gesuchte Größe, wenn ein Eingang um 1 % steigt? Das ist der Kern der Intuition: Was groß ist, treibt das Ergebnis. |
 | **Nachweise** | Auslastung jedes Nachweises; 100 % ist die Grenze. |
 | **Rechengang** | Wie die Zahl entsteht, Block für Block mit eingesetzten Werten und dem Potenzgesetz am Arbeitspunkt. |
-| **Bestes** | Vorschlag der Optimierung: Ziel und erlaubte Größen stehen in der Frage unter „Optimierung“, alle Nachweise werden eingehalten, auch über mehrere Lastfälle. |
+| **Bestes** | Vorschlag der Optimierung: Ziel und erlaubte Größen stehen in der Frage unter „Optimierung“, alle Nachweise werden eingehalten, auch über mehrere Auslegungsfälle. |
 | **Rechnung** | Was gerechnet wurde: Ausschnitt des Modells, Startwerte, gewählte Fälle, Hinweise. |
 
 Unten zeigt der **Verlauf** eine gesuchte Größe über einem Eingang, mit den Grenzen der

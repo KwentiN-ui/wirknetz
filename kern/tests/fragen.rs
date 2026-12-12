@@ -21,8 +21,8 @@ use wirknetz_kern::umbenennen::benenne_um;
 use wirknetz_kern::verzeichnis::{Auskunft, Bedeutung, Ziel as Namensziel};
 use wirknetz_kern::vorschlag::{Vorschlaege, Vorschlagsort};
 use wirknetz_kern::{
-    Belegung, BestesFrage, Frage, Frageentwurf, Fragehindernis, Frageinhalt, FragenFehler,
-    GroesseId, Lastfall, LeseUrsache, Mehrstart, Modell, Ort, Struktur, Suchbereich, Variiert,
+    Auslegungsfall, Belegung, BestesFrage, Frage, Frageentwurf, Fragehindernis, Frageinhalt,
+    FragenFehler, GroesseId, LeseUrsache, Mehrstart, Modell, Ort, Struktur, Suchbereich, Variiert,
     Ziel, Zielrichtung, lies_modell, lies_modell_alles,
 };
 
@@ -195,7 +195,7 @@ fn messgeraet_fragen_antworten_wie_von_hand() {
     }));
 }
 
-/// Abnahme: Die Frage des Krans mit Wahl, Ziel, Optimieren und Lastfall sucht wie von Hand.
+/// Abnahme: Die Frage des Krans mit Wahl, Ziel, Optimieren und Auslegungsfall sucht wie von Hand.
 #[test]
 fn kran_frage_sucht_wie_von_hand() {
     let m = lies_modell(KRAN).unwrap();
@@ -246,15 +246,15 @@ fn kran_frage_sucht_wie_von_hand() {
     };
     let bestes = BestesFrage::neu(&von_hand, ziel, &frei, start)
         .unwrap()
-        .mit_lastfaellen(vec![
-            Lastfall::neu("Arbeitspunkt", Vec::new()),
-            Lastfall::neu("schwer", vec![(id(&m, "Q"), 12500.0)]),
+        .mit_auslegungsfaellen(vec![
+            Auslegungsfall::neu("Arbeitspunkt", Vec::new()),
+            Auslegungsfall::neu("schwer", vec![(id(&m, "Q"), 12500.0)]),
         ])
         .unwrap();
     let erwartet = Mehrstart::neu(&bestes).unwrap().loese().unwrap();
     assert_eq!(aus_text, erwartet);
     assert_eq!(stellung.ziel(), Some(ziel));
-    assert_eq!(stellung.lastfaelle().len(), 1);
+    assert_eq!(stellung.auslegungsfaelle().len(), 1);
     assert!(aus_text.bestes.ort().ziel() < 3565.0);
 }
 
@@ -658,23 +658,23 @@ fn frage_setzen_und_zuruecklesen() {
         ],
         ziel: Some(("m".to_owned(), Zielrichtung::Kleinstes)),
         optimiert: vec![("b".to_owned(), Some(("0.03".to_owned(), "0.1".to_owned())))],
-        lastfaelle: vec![("schwer".to_owned(), paare(&[("S", "60e3")]))],
+        auslegungsfaelle: vec![("schwer".to_owned(), paare(&[("S", "60e3")]))],
         ..Frageentwurf::default()
     };
     let platz = q.setze_frage(&entwurf).unwrap();
     let erwartet = "\
 question Leicht \"Leichtesten Rücken finden\"
-    known    S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
-    known    sig_zul = 250e6[Pa], b_min = 0.030[m]
-    find     m, vol, eps
-    checks   Spannungsnachweis, Schlank
-    start    Bezug
-    quantity vol [m^3] 1e-9..1 \"Bauvolumen\"
-    block    Volumen: vol = b*h*L
-    block    Schlank: h <= 0.5*b
-    goal     m min
-    optimize b 0.03..0.1[m]
-    loadcase schwer: S = 60e3[N]
+    known      S = 50e3[N], L = 0.2[m], c = 0.01[m], E = 210e9[Pa], rho = 7850[kg/m^3], h = 0.0133[m]
+    known      sig_zul = 250e6[Pa], b_min = 0.030[m]
+    find       m, vol, eps
+    checks     Spannungsnachweis, Schlank
+    start      Bezug
+    quantity   vol [m^3] 1e-9..1 \"Bauvolumen\"
+    block      Volumen: vol = b*h*L
+    block      Schlank: h <= 0.5*b
+    goal       m min
+    optimize   b 0.03..0.1[m]
+    designcase schwer: S = 60e3[N]
 end
 ";
     assert_eq!(q.schreibe(), format!("{ohne}\n{erwartet}"));
@@ -717,7 +717,7 @@ end
         "b".to_owned(),
         Some(("0.03".to_owned(), "0.1[m]".to_owned())),
     )];
-    entwurf.lastfaelle = vec![("schwer".to_owned(), paare(&[("S", "60e3[N]")]))];
+    entwurf.auslegungsfaelle = vec![("schwer".to_owned(), paare(&[("S", "60e3[N]")]))];
     assert_eq!(gelesen, entwurf);
 
     // Ersetzen: der Kommentar über der Kopfzeile bleibt, eine zweite Frage kommt dahinter.
@@ -734,14 +734,14 @@ end
     };
     q.setze_frage(&zweite).unwrap();
     entwurf.beschreibung = None;
-    entwurf.lastfaelle.clear();
+    entwurf.auslegungsfaelle.clear();
     let platz = q.setze_frage(&entwurf).unwrap();
     let text = q.schreibe();
     assert!(
         text.contains("# Vom Versuch 3\nquestion Leicht\n    known"),
         "{text}"
     );
-    assert!(!text.contains("loadcase"));
+    assert!(!text.contains("designcase"));
     assert!(
         text.ends_with(
             "end
@@ -906,14 +906,27 @@ fn schreibfehler_treffen_nur_die_frage() {
 /// Nachweise, Punkte, Auswahlen und ihre Zeilen.
 #[test]
 fn vorschlaege_im_abschnitt() {
-    let mit = |zeile: &str| KRAN.replace("    goal      K min\n", &format!("{zeile}\n"));
+    let mit = |zeile: &str| KRAN.replace("    goal       K min\n", &format!("{zeile}\n"));
     let v = vorschlaege(&mit("    "), "    ");
     assert_eq!(v.ort, Vorschlagsort::Zeilenanfang);
     assert_eq!(
         texte(&v),
         [
-            "known", "range", "find", "checks", "start", "pick", "quantity", "block", "cases",
-            "steps", "curve", "goal", "optimize", "loadcase", "end"
+            "known",
+            "range",
+            "find",
+            "checks",
+            "start",
+            "pick",
+            "quantity",
+            "block",
+            "cases",
+            "steps",
+            "curve",
+            "goal",
+            "optimize",
+            "designcase",
+            "end"
         ]
     );
     let v = vorschlaege(&mit("    find   K, eta"), "    find   K, eta");
