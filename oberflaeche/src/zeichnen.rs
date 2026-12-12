@@ -1067,41 +1067,96 @@ fn ableitung_zwischen(
 
 /// Vorschlag für die Formel eines neuen Blocks mit Verläufen (`beteiligt`, in der
 /// Reihenfolge der Wahl): eine Ableitung, wenn die Einheiten sie nahelegen
-/// (`v = der(x)`), eine Gleichsetzung bei gleicher Einheit, sonst der Anfang `v = `.
-/// Bei einer einzigen Größe sucht er unter den übrigen `alle` der Ebene einen Partner.
+/// (`v = der(x)`), eine Gleichsetzung bei gleicher Einheit, sonst keiner. Bei einer
+/// einzigen Größe sucht er unter den übrigen `alle` der Ebene einen Partner.
 pub(crate) fn formel_vorschlag(
     beteiligt: &[protokoll::GroesseInfo],
     alle: &[protokoll::GroesseInfo],
-) -> String {
-    let Some(erste) = beteiligt.first() else {
-        return String::new();
-    };
+) -> Option<String> {
+    let erste = beteiligt.first()?;
     let paar = |a: &protokoll::GroesseInfo, b: &protokoll::GroesseInfo| {
         ableitung_zwischen(a, b, alle).or_else(|| ableitung_zwischen(b, a, alle))
     };
     if let [a, b] = beteiligt {
         if let Some(f) = paar(a, b) {
-            return f;
+            return Some(f);
         }
         let gleich = dimension_von(a).is_some() && dimension_von(a) == dimension_von(b);
         // Gleichsetzen nur bei gleicher Rolle (zwei Zahlen oder zwei Verläufe derselben
         // Laufgröße), nie mit einer Laufgröße.
         let lauf = |g: &protokoll::GroesseInfo| matches!(g.lauf, Laufrolle::Laufgroesse { .. });
         if gleich && a.lauf == b.lauf && !lauf(a) {
-            return format!("{} = {}", a.name, b.name);
+            return Some(format!("{} = {}", a.name, b.name));
         }
     }
     if beteiligt.len() == 1 {
-        let partner = alle
+        return alle
             .iter()
             // Allein gewählt: nur andere Verläufe als Partner, keine Zahl wie `v0`.
             .filter(|g| g.name != erste.name && matches!(g.lauf, Laufrolle::Verlauf { .. }))
             .find_map(|g| paar(erste, g));
-        if let Some(f) = partner {
-            return f;
-        }
     }
-    format!("{} = ", erste.name)
+    None
+}
+
+/// Eingabe der Formel eines neuen Blocks. Ein Vorschlag aus den Einheiten steht nur grau
+/// im leeren Feld und darunter als „Vorschlag“: Tab oder ein Klick übernimmt ihn, von
+/// selbst steht nichts im Feld, was der Nutzer nicht geschrieben hat.
+#[component]
+pub(crate) fn FormelMitVorschlag(
+    /// Die Formel, wie sie im Feld steht.
+    formel: RwSignal<String>,
+    /// Vorschlag aus den Einheiten, wenn es einen gibt.
+    vorschlag: Option<String>,
+    /// Enter im Feld.
+    los: Callback<()>,
+    /// `data-feld` des Felds.
+    kennung: &'static str,
+    /// Das Feld, etwa für den Fokus.
+    #[prop(optional)]
+    feld: Option<NodeRef<leptos::html::Input>>,
+) -> impl IntoView {
+    let feld = feld.unwrap_or_default();
+    let platzhalter = vorschlag
+        .clone()
+        .unwrap_or_else(|| t!("etwa v = der(x)", "e.g. v = der(x)").to_owned());
+    let uebernehmen = {
+        let vorschlag = vorschlag.clone();
+        move || {
+            if let Some(v) = &vorschlag {
+                formel.set(v.clone());
+                if let Some(e) = feld.get_untracked() {
+                    let _ = e.focus();
+                }
+            }
+        }
+    };
+    let uebernehmen2 = uebernehmen.clone();
+    let mit_vorschlag = vorschlag.is_some();
+    let taste = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+        "Tab" if mit_vorschlag && formel.with_untracked(|f| f.trim().is_empty()) => {
+            ev.prevent_default();
+            uebernehmen();
+        }
+        "Enter" => {
+            ev.prevent_default();
+            los.run(());
+        }
+        _ => {}
+    };
+    view! {
+        <input type="text" node_ref=feld data-feld=kennung data-neu=kennung placeholder=platzhalter
+            prop:value=move || formel.get()
+            on:input=move |ev| formel.set(feldwert(&ev))
+            on:keydown=taste/>
+        {vorschlag.map(|v| view! {
+            <p class="formel-vorschlag" data-formel-vorschlag="">
+                {t!("Vorschlag aus den Einheiten: ", "Suggestion from the units: ")}
+                <button type="button" class="vorschlag-knopf" title=t!("Vorschlag ins Feld übernehmen (Tab)", "Put the suggestion into the field (Tab)") on:click=move |_| uebernehmen2()><code>{v}</code></button>
+                {t!(" (Tab oder Klick übernimmt)", " (Tab or click adopts)")}
+            </p>
+        })}
+    }
 }
 
 /// Ein Block mit Formel, wo eine Abhängigkeit nicht geht (Verläufe): das Formular mit
@@ -1117,19 +1172,16 @@ pub(crate) fn NeuerFormelblock(
     oben: f64,
     /// Die beteiligten Größen, wie im Bild (`v(t)`), für den Satz unter der Formel.
     zeichen: Vec<String>,
-    /// Vorschlag für die Formel.
-    vorschlag: String,
+    /// Vorschlag für die Formel aus den Einheiten.
+    vorschlag: Option<String>,
     anlegen: Callback<String>,
     schliessen: Callback<()>,
 ) -> impl IntoView {
-    let formel = RwSignal::new(vorschlag);
+    let formel = RwSignal::new(String::new());
     let feld = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
         if let Some(e) = feld.get() {
             let _ = e.focus();
-            // Den Cursor ans Ende: Ein Vorschlag wie `v = ` wartet auf die rechte Seite.
-            let n = u32::try_from(e.value().len()).unwrap_or(0);
-            let _ = e.set_selection_range(n, n);
         }
     });
     let los = move || {
@@ -1139,16 +1191,11 @@ pub(crate) fn NeuerFormelblock(
             schliessen.run(());
         }
     };
-    let taste = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
-        "Enter" => {
-            ev.prevent_default();
-            los();
-        }
-        "Escape" => {
+    let taste = move |ev: leptos::ev::KeyboardEvent| {
+        if ev.key() == "Escape" {
             ev.prevent_default();
             schliessen.run(());
         }
-        _ => {}
     };
     let satz = t!(
         format!(
@@ -1171,8 +1218,7 @@ pub(crate) fn NeuerFormelblock(
         >
             <strong>{t!("Neuer Block", "New block")}</strong>
             <label>{t!("Formel", "Formula")}
-                <input type="text" node_ref=feld data-neu="formel" placeholder=t!("etwa v = der(x)", "e.g. v = der(x)")
-                    prop:value=move || formel.get() on:input=move |ev| formel.set(feldwert(&ev))/>
+                <FormelMitVorschlag formel vorschlag los=Callback::new(move |()| los()) kennung="formel" feld/>
             </label>
             <p class="rest">{satz}</p>
             <div class="knoepfe">

@@ -487,7 +487,8 @@ fn bilanz_satz(z: protokoll::Bilanz, im_baustein: bool) -> String {
 /// Ein Verlauf, den noch kein Block nennt: Block mit Formel anlegen (Verläufe kennen keine
 /// Abhängigkeit), mit einem Vorschlag aus den Einheiten, etwa `v = der(x)`.
 fn formelblock_satz(selbst: &[GroesseInfo], alle: &[GroesseInfo], b: Bearbeiten) -> AnyView {
-    let formel = RwSignal::new(crate::zeichnen::formel_vorschlag(selbst, alle));
+    let vorschlag = crate::zeichnen::formel_vorschlag(selbst, alle);
+    let formel = RwSignal::new(String::new());
     let los = move || {
         let Some(f) = formel.try_get_untracked().filter(|f| !f.trim().is_empty()) else {
             return;
@@ -505,10 +506,7 @@ fn formelblock_satz(selbst: &[GroesseInfo], alle: &[GroesseInfo], b: Bearbeiten)
         <div class="bau-satz" data-bau-satz="ohne-verwendung">
             <p>{t!("Kein Block nennt diesen Verlauf; er wirkt noch nicht. Ein Block mit Verläufen braucht eine Formel:", "No block names this field; it has no effect yet. A block with fields needs a formula:")}</p>
             <div class="formel-zeile">
-                <input type="text" data-feld="neue-formel" placeholder=t!("etwa v = der(x)", "e.g. v = der(x)")
-                    prop:value=move || formel.get()
-                    on:input=move |ev| formel.set(event_target_value(&ev))
-                    on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); los(); }/>
+                <crate::zeichnen::FormelMitVorschlag formel vorschlag los=Callback::new(move |()| los()) kennung="neue-formel"/>
                 <button type="button" data-bau-knopf="formelblock" on:click=move |_| los()>{t!("Block anlegen", "Create block")}</button>
             </div>
         </div>

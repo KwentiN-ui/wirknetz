@@ -1029,7 +1029,11 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .bau-satz { color: var(--leise); font-size: 0.9em; margin: 0.3rem 0; }
 .bau-satz button { margin-left: 0.4rem; font-size: 0.9em; }
 .bau-satz p { margin: 0 0 0.3rem; }
-.bau-satz .formel-zeile { display: flex; gap: 0.3rem; }
+.bau-satz .formel-zeile { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.formel-zeile .formel-vorschlag { flex-basis: 100%; order: 3; }
+.formel-vorschlag { margin: 0.15rem 0 0; font-size: 0.85em; color: var(--leise); }
+.formel-vorschlag .vorschlag-knopf, .bau-satz .formel-vorschlag .vorschlag-knopf { margin: 0; padding: 0 0.3rem; border: 1px dashed var(--akzent); border-radius: 3px; background: transparent; color: var(--akzent); cursor: pointer; font-size: 1em; }
+.formel-vorschlag .vorschlag-knopf code { color: inherit; }
 .bau-satz .formel-zeile input { flex: 1; min-width: 0; font-family: var(--mono, monospace); }
 .bau-satz .formel-zeile button { margin-left: 0; }
 .neuer-formelblock { width: 290px; }
