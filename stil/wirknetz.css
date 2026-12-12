@@ -1386,3 +1386,4 @@ details.blocktext .vorlagen { display: flex; gap: 0.3rem; align-items: center; f
 details.blocktext .vorlagen button { min-height: 24px; padding: 0 0.5rem; font-size: 12px; }
 details.blocktext textarea { display: block; width: calc(100% - 1.2rem); margin: 0.45rem 0.6rem; font-family: var(--mono); font-size: 12px; resize: vertical; }
 details.blocktext .blocktext-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0 0.6rem 0.5rem; }
+.skizze-ursprung circle { fill: #fff; stroke: #5f6368; stroke-width: 1.5; }

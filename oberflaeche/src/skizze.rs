@@ -624,7 +624,7 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
         let zeilen = bild.with_untracked(|b| {
             b.as_ref().map_or_else(Vec::new, |b| {
                 let l = lagen(kontext, b);
-                zeichnen::zeilen_fuer(art, &anker, geschlossen, b, &l)
+                zeichnen::zeilen_fuer(art, &anker, geschlossen, b, &l, &kontext.einheit())
             })
         });
         if !zeilen.is_empty() {
@@ -650,7 +650,14 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
                 let zeilen = bild.with_untracked(|b| {
                     b.as_ref().map_or_else(Vec::new, |b| {
                         let l = lagen(kontext, b);
-                        zeichnen::zeilen_fuer(Zeichenart::Linie, &anker, false, b, &l)
+                        zeichnen::zeilen_fuer(
+                            Zeichenart::Linie,
+                            &anker,
+                            false,
+                            b,
+                            &l,
+                            &kontext.einheit(),
+                        )
                     })
                 });
                 if !zeilen.is_empty() {
@@ -1279,7 +1286,7 @@ fn entwurfsbild(
             }
         }
     }
-    let gefangen = zeiger.map(|z| (matches!(z, Anker::Alt(_)), z.lage(l)));
+    let gefangen = zeiger.map(|z| (matches!(z, Anker::Alt(_) | Anker::Ursprung), z.lage(l)));
     Some(view! {
         <g class="skizze-entwurf">
             <path d=d/>
@@ -1346,6 +1353,13 @@ fn raster(s: Sicht, w: f64, h: f64) -> impl IntoView {
         <line class="skizze-achse" x1=ax x2=ax y1="0" y2=h/>
         <text class="skizze-achsname" x=w - 14.0 y=ay - 4.0>"y"</text>
         <text class="skizze-achsname" x=ax + 4.0 y="12">"z"</text>
+        <g class="skizze-ursprung" data-ursprung="">
+            <title>{t!(
+                "Ursprung (0, 0): Zeichenwerkzeuge fangen hier und legen einen festen Punkt an, gegen den man bemaßen kann",
+                "Origin (0, 0): drawing tools snap here and add a fixed point to dimension against"
+            )}</title>
+            <circle cx=ax cy=ay r="3.5"/>
+        </g>
     }
 }
 
