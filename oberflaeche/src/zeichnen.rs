@@ -612,7 +612,7 @@ pub(crate) fn rollen_optionen(
         (
             LAUF_WERT.to_owned(),
             t!(
-                "Laufgröße (Domain), etwa Zeit t oder Ort x",
+                "Laufgröße (Domain), z. B. Zeit t oder Ort x",
                 "domain, e.g. time t or position x"
             )
             .to_owned(),
@@ -755,7 +755,7 @@ pub(crate) fn NeueGroesse(
         >
             <strong>{move || if ist_lauf() { t!("Neue Laufgröße (Domain)", "New domain") } else { t!("Neue Größe", "New quantity") }}</strong>
             <label>{t!("Beschreibung", "Description")}
-                <input type="text" node_ref=erstes data-neu="beschreibung" placeholder=t!("etwa Leistung der Pumpe", "e.g. power of the pump")
+                <input type="text" node_ref=erstes data-neu="beschreibung" placeholder=t!("z. B. Leistung der Pumpe", "e.g. power of the pump")
                     prop:value=move || beschreibung.get() on:input=move |ev| beschreibung.set(feldwert(&ev))/>
             </label>
             <div class="zeile">
@@ -1019,7 +1019,7 @@ pub(crate) fn StartwertAnlegen(
                         format!("Creates the quantity {start_name} and the block {name}({anfang}) = {start_name} and sets {start_name} as known in the question")
                     ) on:click=move |_| los()>{t!("Startwert festlegen", "Set initial value")}</button>
                 </div>
-                {move || fehler.get().then(|| view! { <p class="fehler-satz">{t!("Bitte eine Zahl eingeben, etwa 0 oder 1,5", "Please enter a number, e.g. 0 or 1.5")}</p> })}
+                {move || fehler.get().then(|| view! { <p class="fehler-satz">{t!("Bitte eine Zahl eingeben, z. B. 0 oder 1,5", "Please enter a number, e.g. 0 or 1.5")}</p> })}
             })}
         </div>
     })
@@ -1171,7 +1171,7 @@ pub(crate) fn NeuerFormelblock(
         >
             <strong>{t!("Neuer Block", "New block")}</strong>
             <label>{t!("Formel", "Formula")}
-                <input type="text" node_ref=feld data-neu="formel" placeholder=t!("etwa v = der(x)", "e.g. v = der(x)")
+                <input type="text" node_ref=feld data-neu="formel" placeholder=t!("z. B. v = der(x)", "e.g. v = der(x)")
                     prop:value=move || formel.get() on:input=move |ev| formel.set(feldwert(&ev))/>
             </label>
             <p class="rest">{satz}</p>

@@ -169,7 +169,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Ableitung an einer Stelle", "Derivative at one point"),
                 satz: zwei!(
-                    "der(w)(L): die Ableitung an der Stelle L, etwa für ein Gelenk oder eine Einspannung.",
+                    "der(w)(L): die Ableitung an der Stelle L, z. B. für ein Gelenk oder eine Einspannung.",
                     "der(w)(L): the derivative at position L, e.g. for a hinge or a clamped end."
                 ),
                 text: "block Einspannung Winkel: der(w)(0[m]) = 0",
@@ -225,7 +225,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Sprung", "Step"),
                 satz: zwei!(
-                    "jump(V, a): Sprung des Verlaufs an der Stelle a, etwa unter einer Einzellast.",
+                    "jump(V, a): Sprung des Verlaufs an der Stelle a, z. B. unter einer Einzellast.",
                     "jump(V, a): step of the curve at position a, e.g. under a point load."
                 ),
                 text: "block Einzellast: jump(V, a) = -F",
@@ -432,7 +432,7 @@ const ABSCHNITTE: &[(Text, &[Eintrag])] = &[
             Eintrag {
                 titel: zwei!("Auswahl", "Choice"),
                 satz: zwei!(
-                    "Diskrete Wahl ohne Werte: nur Namen, etwa für Fälle oder Kataloge.",
+                    "Diskrete Wahl ohne Werte: nur Namen, z. B. für Fälle oder Kataloge.",
                     "Discrete pick without values: names only, e.g. for cases or catalogs."
                 ),
                 text: "choice Qualitaet: Q8, Q10, Q12",

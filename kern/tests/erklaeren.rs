@@ -58,7 +58,7 @@ fn druckfeder_nennt_den_nahen_und_den_weiten_weg() {
     let fehler = struktur.pruefe(&frage).unwrap_err();
     assert_eq!(
         fehler.to_string(),
-        "unbestimmt: s; es fehlt 1 Gleichung oder bekannte Größe, etwa: R; oder 4: d, D, n, G"
+        "unbestimmt: s; es fehlt 1 Gleichung oder bekannte Größe, z. B.: R; oder 4: d, D, n, G"
     );
     let fehlt = fehlt(&struktur, &["F"], &["s"]);
     assert_eq!(fehlt.len(), 1);
@@ -80,7 +80,7 @@ fn satz_in_einzahl_und_mehrzahl() {
     let fehler = struktur.pruefe(&frage).unwrap_err();
     assert_eq!(
         fehler.to_string(),
-        "unbestimmt: tau; es fehlen 3 Gleichungen oder bekannte Größen, etwa: d, D, F"
+        "unbestimmt: tau; es fehlen 3 Gleichungen oder bekannte Größen, z. B.: d, D, F"
     );
     pruefe_vorschlaege(&struktur, &[], &fehlt(&struktur, &[], &["tau"])[0]);
     // Nur in einer Ungleichung: Nichts kann die Größe bestimmen.

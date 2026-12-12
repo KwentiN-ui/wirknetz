@@ -505,7 +505,7 @@ fn formelblock_satz(selbst: &[GroesseInfo], alle: &[GroesseInfo], b: Bearbeiten)
         <div class="bau-satz" data-bau-satz="ohne-verwendung">
             <p>{t!("Kein Block nennt diesen Verlauf; er wirkt noch nicht. Ein Block mit Verläufen braucht eine Formel:", "No block names this field; it has no effect yet. A block with fields needs a formula:")}</p>
             <div class="formel-zeile">
-                <input type="text" data-feld="neue-formel" placeholder=t!("etwa v = der(x)", "e.g. v = der(x)")
+                <input type="text" data-feld="neue-formel" placeholder=t!("z. B. v = der(x)", "e.g. v = der(x)")
                     prop:value=move || formel.get()
                     on:input=move |ev| formel.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); los(); }/>
@@ -563,9 +563,9 @@ fn bau_satz(s: Bildstand, name: &str, b: Bearbeiten) -> Option<AnyView> {
     }
     block.map(|(blk, katalog)| {
         let satz = if katalog {
-            t!(format!("Die Größe kommt nur aus dem Katalog {blk} und steht sonst nirgends. Das ist oft gewollt, etwa für einen Wert zum Ablesen."), format!("The quantity comes only from the catalog {blk} and appears nowhere else. That is often intended, e.g. for a value to read off."))
+            t!(format!("Die Größe kommt nur aus dem Katalog {blk} und steht sonst nirgends. Das ist oft gewollt, z. B. für einen Wert zum Ablesen."), format!("The quantity comes only from the catalog {blk} and appears nowhere else. That is often intended, e.g. for a value to read off."))
         } else {
-            t!(format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, etwa für ein Ergebnis zum Ablesen."), format!("Only block “{blk}” names this quantity: it is attached to nothing else. That is often intended, e.g. for a result to read off."))
+            t!(format!("Nur der Block „{blk}“ nennt diese Größe: Sie hängt an nichts sonst. Das ist oft gewollt, z. B. für ein Ergebnis zum Ablesen."), format!("Only block “{blk}” names this quantity: it is attached to nothing else. That is often intended, e.g. for a result to read off."))
         };
         view! {
             <p class="bau-satz" data-bau-satz="in-einem-block">
@@ -859,11 +859,11 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 </select>
             </label>
             {
-                let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, etwa 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."));
+                let bereich_feld = feld(t!("Bereich", "Range"), "bereich", bereich, t!("von..bis, z. B. 0.02..0.1 oder offen 0..", "from..to, e.g. 0.02..0.1 or open 0.."));
                 view! { <div style:display=move || if ist_lauf() { "none" } else { "" }>{bereich_feld}</div> }
             }
             {
-                let liste_feld = feld(t!("Werte", "Values"), "liste", liste, t!("etwa 1, 2, 5, 10", "e.g. 1, 2, 5, 10"));
+                let liste_feld = feld(t!("Werte", "Values"), "liste", liste, t!("z. B. 1, 2, 5, 10", "e.g. 1, 2, 5, 10"));
                 view! {
                     <div style:display=move || if ist_lauf() { "none" } else { "" }>
                         <label class="eigenschaft-feld">
@@ -876,10 +876,10 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                         </label>
                         <div style:display=move || if menge_art.try_with(|m| m == "liste").unwrap_or(false) { "" } else { "none" }>{liste_feld}</div>
                         {move || (menge_art.try_with(|m| m == "liste").unwrap_or(false) && liste.try_with(|l| menge_aus("liste", l).is_none()).unwrap_or(false)).then(|| view! {
-                            <p class="rest">{t!("Die Liste braucht steigende Zahlen mit Komma dazwischen, etwa 1, 2, 5.", "The list needs rising numbers separated by commas, e.g. 1, 2, 5.")}</p>
+                            <p class="rest">{t!("Die Liste braucht steigende Zahlen mit Komma dazwischen, z. B. 1, 2, 5.", "The list needs rising numbers separated by commas, e.g. 1, 2, 5.")}</p>
                         })}
                         {move || (menge_art.try_with(|m| m == "ganz").unwrap_or(false) && bereich.try_with(|b| b.trim().is_empty()).unwrap_or(false)).then(|| view! {
-                            <p class="rest">{t!("Ganze Zahlen brauchen einen Bereich, etwa 1..10.", "Whole numbers need a range, e.g. 1..10.")}</p>
+                            <p class="rest">{t!("Ganze Zahlen brauchen einen Bereich, z. B. 1..10.", "Whole numbers need a range, e.g. 1..10.")}</p>
                         })}
                     </div>
                 }
@@ -898,7 +898,7 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
             <div class="eigenschaft-feld nachweis-neu">
                 <span>{t!("Nachweis", "Check")}</span>
                 <span class="name">{name.clone()}</span>" ≤ "
-                <input type="text" data-feld="nachweis" placeholder=t!("Grenze, etwa tau_zul", "Limit, e.g. tau_zul")
+                <input type="text" data-feld="nachweis" placeholder=t!("Grenze, z. B. tau_zul", "Limit, e.g. tau_zul")
                     prop:value=move || rechts.get()
                     on:input=move |ev| rechts.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); nachweis(); }
@@ -1500,7 +1500,7 @@ fn BlockBearbeiten(blk: BlockInfo, zeilen: protokoll::Zeilen, b: Bearbeiten) -> 
             formel_offen.get().then(|| view! {
                 <label class="eigenschaft-feld formel">
                     <span>{t!("Formel", "Formula")}</span>
-                    <input type="text" data-feld="formel" node_ref=formel_feld placeholder=t!("etwa P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul")
+                    <input type="text" data-feld="formel" node_ref=formel_feld placeholder=t!("z. B. P = M*om oder tau <= tau_zul", "e.g. P = M*om or tau <= tau_zul")
                         prop:value=move || formel.get()
                         on:input=move |ev| formel.set(event_target_value(&ev))
                         on:keydown=move |ev| if ev.key() == "Enter" { ev.prevent_default(); if let Some(f) = formel.try_get_untracked() { setze(Blockstufe::Text(f), t!("Formel gespeichert", "Formula saved")); } }
@@ -1642,7 +1642,7 @@ fn GroesseImKatalog(name: String, b: Bearbeiten) -> impl IntoView {
         }
     };
     view! {
-        <div class="eigenschaft-feld katalog-wahl" title=t!("Die Größe als Spalte eines Katalogs: Ihr Wert kommt dann aus der gewählten Zeile, etwa die Streckgrenze aus dem Werkstoff.", "The quantity as a column of a catalog: its value then comes from the chosen row, e.g. the yield strength from the material.")>
+        <div class="eigenschaft-feld katalog-wahl" title=t!("Die Größe als Spalte eines Katalogs: Ihr Wert kommt dann aus der gewählten Zeile, z. B. die Streckgrenze aus dem Werkstoff.", "The quantity as a column of a catalog: its value then comes from the chosen row, e.g. the yield strength from the material.")>
             <span>{t!("Katalog", "Catalog")}</span>
             <select data-feld="katalog" on:change=move |ev| aufnehmen(event_target_value(&ev))>
                 <option value="" selected=true>{t!("Wert aus einem Katalog …", "Value from a catalog …")}</option>

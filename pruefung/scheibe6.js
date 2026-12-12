@@ -62,7 +62,7 @@ const pruefe = (bed, was) => { if (!bed) throw new Error(`${schritt}: ${was}`); 
   const a = Number(await balken.first().getAttribute('data-auslastung'));
   pruefe(Math.abs(a - 20000 / 58 / 640) < 1e-3, `Auslastung ${a}`);
   const wert = await p.locator('[data-feld=mitte] g.knoten.nachweis text.wert').first().textContent();
-  pruefe(/hält · 53,9/.test(wert), `Wert am Knoten: ${wert}`);
+  pruefe(/erfüllt · 53,9/.test(wert), `Wert am Knoten: ${wert}`);
   // D1: Der Nachweis liegt im Ausschnitt.
   const imFeld = await p.evaluate(() => {
     const f = document.querySelector('[data-feld=mitte] .ebene-feld').getBoundingClientRect();

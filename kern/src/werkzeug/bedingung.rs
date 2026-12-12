@@ -251,7 +251,7 @@ impl fmt::Display for Bedingungsfehler {
             ),
             Self::WerteFalsch { wort, noetig: 1 } => schreibe!(
                 f,
-                "{wort} braucht einen Wert hinter =, etwa = 10[mm] oder = b",
+                "{wort} braucht einen Wert hinter =, z. B. = 10[mm] oder = b",
                 "{wort} needs a value after =, such as = 10[mm] or = b"
             ),
             Self::WerteFalsch { wort, noetig } => schreibe!(

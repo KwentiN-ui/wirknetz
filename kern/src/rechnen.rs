@@ -494,7 +494,7 @@ impl fmt::Display for RechenFehler {
         match self {
             Self::FehlenderWert { name } => schreibe!(
                 f,
-                "Größe \"{name}\" hat keinen Wert; in der Frage unter known angeben oder im Punkt setzen, etwa {name} = 2[m]",
+                "Größe \"{name}\" hat keinen Wert; in der Frage unter known angeben oder im Punkt setzen, z. B. {name} = 2[m]",
                 "quantity \"{name}\" has no value; give it under known in the question or set it in the point, e.g. {name} = 2[m]"
             ),
             Self::NichtInMenge {
@@ -505,7 +505,7 @@ impl fmt::Display for RechenFehler {
             } => schreibe_nicht_in_menge(f, name, *wert, *darunter, *darueber),
             Self::WahlFehlt { auswahl } => schreibe!(
                 f,
-                "Auswahl \"{auswahl}\" hat keine Wahl, etwa {auswahl} = Zeilenname im Punkt",
+                "Auswahl \"{auswahl}\" hat keine Wahl, z. B. {auswahl} = Zeilenname im Punkt",
                 "choice \"{auswahl}\" has no pick, e.g. {auswahl} = row name in the point"
             ),
             Self::NichtEndlich { name } => schreibe!(
@@ -517,7 +517,7 @@ impl fmt::Display for RechenFehler {
                 f,
                 "Wert {wert} von \"{name}\" ist nicht positiv: Ohne Bereich ist eine Größe positiv. \
                  Für null und negative Werte hinter der Einheit von \"{name}\" einen Bereich \
-                 angeben, etwa `0..` (ab null, nach oben offen) oder `-10..`",
+                 angeben, z. B. `0..` (ab null, nach oben offen) oder `-10..`",
                 "value {wert} of \"{name}\" is not positive: without a range a quantity is \
                  positive. For zero and negative values give a range after the unit of \
                  \"{name}\", e.g. `0..` (from zero, open upwards) or `-10..`"
@@ -566,7 +566,7 @@ impl fmt::Display for RechenFehler {
                 schreibe_werte(f, werte)?;
                 schreibe!(
                     f,
-                    " (etwa Wurzel oder ln einer negativen Zahl, ln(0), Teilen durch null)",
+                    " (z. B. Wurzel oder ln einer negativen Zahl, ln(0), Teilen durch null)",
                     " (e.g. root or ln of a negative number, ln(0), division by zero)"
                 )
             }

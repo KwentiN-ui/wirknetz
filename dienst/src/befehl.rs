@@ -241,7 +241,7 @@ fn bereich(text: &str) -> Result<Option<Bereich>, String> {
     };
     let form = || {
         t!(
-            "Bereich bitte als „von..bis“ schreiben, etwa 0.02..0.1; eine Seite darf fehlen \
+            "Bereich bitte als „von..bis“ schreiben, z. B. 0.02..0.1; eine Seite darf fehlen \
              (0.. oder ..50)",
             "Please write the range as “from..to”, e.g. 0.02..0.1; one side may be left out \
              (0.. or ..50)"
@@ -287,7 +287,7 @@ fn groessenentwurf(g: Groesse, lauf: &protokoll::Laufrolle) -> Result<Entwurf, S
         protokoll::Laufrolle::Laufgroesse { von, bis } => {
             if von.trim().is_empty() || bis.trim().is_empty() {
                 return Err(t!(
-                    "Eine Laufgröße braucht beide Grenzen, etwa 0 und T",
+                    "Eine Laufgröße braucht beide Grenzen, z. B. 0 und T",
                     "A domain needs both bounds, e.g. 0 and T"
                 )
                 .to_owned());
@@ -739,7 +739,7 @@ fn eins(
             let formel = formel.trim();
             if formel.is_empty() {
                 return Err(abgelehnt(t!(
-                    "Der Block braucht eine Formel, etwa v = der(x)",
+                    "Der Block braucht eine Formel, z. B. v = der(x)",
                     "The block needs a formula, e.g. v = der(x)"
                 )));
             }
@@ -917,7 +917,7 @@ fn eins(
             let wort = kopf.split_whitespace().next().unwrap_or_default();
             if wort != "choice" && wort != "catalog" {
                 return Err(abgelehnt(t!(
-                    "Der Text muss mit choice oder catalog beginnen, etwa: choice Schmierung: Fett, Oel",
+                    "Der Text muss mit choice oder catalog beginnen, z. B.: choice Schmierung: Fett, Oel",
                     "The text must start with choice or catalog, e.g.: choice Lubrication: Grease, Oil"
                 )));
             }
