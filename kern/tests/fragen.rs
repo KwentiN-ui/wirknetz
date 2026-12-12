@@ -906,7 +906,7 @@ fn schreibfehler_treffen_nur_die_frage() {
 /// Nachweise, Punkte, Auswahlen und ihre Zeilen.
 #[test]
 fn vorschlaege_im_abschnitt() {
-    let mit = |zeile: &str| KRAN.replace("    goal      K min\n", &format!("{zeile}\n"));
+    let mit = |zeile: &str| KRAN.replace("    goal       K min\n", &format!("{zeile}\n"));
     let v = vorschlaege(&mit("    "), "    ");
     assert_eq!(v.ort, Vorschlagsort::Zeilenanfang);
     assert_eq!(
