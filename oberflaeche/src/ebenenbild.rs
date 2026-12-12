@@ -4512,9 +4512,11 @@ fn FrageKarte(
                     {move || rolle.get().is_some().then(|| {
                         let n_e = n_e.clone();
                         view! {
-                            <button type="button" data-karte="heraus" on:click=move |_| {
+                            <button type="button" data-karte="heraus"
+                                title=t!("Die Größe ist dann weder bekannt noch gesucht; die Antwort rechnet sie mit, wo sie aus dem Modell folgt.", "The quantity is then neither known nor sought; the answer still computes it where it follows from the model.")
+                                on:click=move |_| {
                                 if let Some(e) = entfernen { e.0.set(Some(vec![n_e.clone()])); }
-                            }>{t!("aus der Frage", "out of the question")}</button>
+                            }>{t!("aus der Frage nehmen", "remove from the question")}</button>
                         }
                     })}
                 </div>
@@ -4546,7 +4548,7 @@ fn FrageKarte(
                         view! {
                             <button type="button" data-karte="nachweis-weg" on:click=move |_| {
                                 if let Some(a) = anfrage { a.0.set(Some(crate::teile::NachweisBitte::Weg(voll.clone()))); }
-                            }>{t!("Nachweis aus der Frage", "Check out of the question")}</button>
+                            }>{t!("Nachweis aus der Frage nehmen", "remove check from the question")}</button>
                         }.into_any()
                     } else {
                         let info = info.clone();
