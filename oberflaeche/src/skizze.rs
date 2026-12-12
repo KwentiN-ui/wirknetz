@@ -78,8 +78,8 @@ const KNOEPFE: &[Knopf] = &[
         zeichen: "◠",
         name: || {
             t!(
-                "Bogen: Mitte, Anfang, Ende gegen den Uhrzeiger (A)",
-                "Arc: centre, start, end counter-clockwise (A)"
+                "Bogen durch drei Punkte: Anfang klicken, Ende klicken, dann mit der Maus die Wölbung legen und klicken (A)",
+                "Three-point arc: click the start, click the end, then move the mouse to shape the arc and click (A)"
             )
         },
         taste: Some("a"),
@@ -536,8 +536,9 @@ fn pfadstueck(
                 delta += 2.0 * PI;
             }
             let gross = u8::from(delta > PI);
-            // Gegen den Uhrzeiger in der Skizze ist im Bild (z nach unten) im Uhrzeiger.
-            let (von, nach, dreh) = if umgekehrt { (e, a, 0) } else { (a, e, 1) };
+            // Das Bild kehrt z um, Drehsinn auf dem Schirm bleibt: gegen den Uhrzeiger ist
+            // im SVG (y nach unten) der negative Drehsinn, Flag 0.
+            let (von, nach, dreh) = if umgekehrt { (e, a, 1) } else { (a, e, 0) };
             let ((vx, vy), (nx, ny)) = (p(von)?, p(nach)?);
             if anfang {
                 let _ = write!(d, "M{vx:.2},{vy:.2} ");
@@ -913,23 +914,29 @@ fn Skizzenflaeche(kontext: Werkzeugkontext) -> impl IntoView {
                 return;
             };
             let raster = (!ev.alt_key()).then(|| zeichnen::rasterschritt(s.m));
-            let mut a = bild.with_untracked(|b| {
+            let a = bild.with_untracked(|b| {
                 let l = b.as_ref().map(|b| lagen(kontext, b)).unwrap_or_default();
                 zeichnen::fange(&l, lage, 8.0 / s.m, raster)
             });
             let jetzt = entwurf.get_untracked();
-            // Bogen: das Ende liegt auf dem Kreis durch den Anfang.
-            if art == Zeichenart::Bogen
-                && jetzt.len() == 2
-                && let Anker::Neu(p) = a
-            {
+            // Bogen: der dritte Klick muss mit Anfang und Ende einen Bogen ergeben.
+            if art == Zeichenart::Bogen && jetzt.len() == 2 {
                 let l = bild
                     .with_untracked(|b| b.as_ref().map(|b| lagen(kontext, b)).unwrap_or_default());
-                if let (Some(m), Some(q)) = (
+                let lagen3 = (
                     jetzt.first().and_then(|x| x.lage(&l)),
                     jetzt.get(1).and_then(|x| x.lage(&l)),
-                ) {
-                    a = Anker::Neu(zeichnen::bogenende(m, q, p));
+                    a.lage(&l),
+                );
+                if let (Some(p), Some(q), Some(c)) = lagen3
+                    && zeichnen::dreipunktbogen(p, q, c).is_none()
+                {
+                    melde(t!(
+                        "Der dritte Punkt liegt auf der Geraden durch Anfang und Ende: Maus zur Seite bewegen, um den Bogen zu wölben.",
+                        "The third point lies on the line through start and end: move the mouse sideways to bend the arc."
+                    )
+                    .to_owned());
+                    return;
                 }
             }
             if jetzt.last() == Some(&a) {
@@ -1246,7 +1253,19 @@ fn entwurfsbild(
                 let _ = write!(d, "{}{x:.1},{y:.1} ", if i == 0 { "M" } else { "L" });
             }
         }
-        Zeichenart::Kreis | Zeichenart::Bogen => {
+        Zeichenart::Bogen => {
+            // Anfang und Ende als Strecke, mit dem dritten Punkt der Bogen durch ihn.
+            let weg = match anker.as_slice() {
+                [a, b] => vec![*a, *b],
+                [a, b, c, ..] => zeichnen::bogenpunkte(*a, *b, *c),
+                _ => Vec::new(),
+            };
+            for (i, p) in weg.iter().enumerate() {
+                let (x, y) = s.bild(*p);
+                let _ = write!(d, "{}{x:.1},{y:.1} ", if i == 0 { "M" } else { "L" });
+            }
+        }
+        Zeichenart::Kreis => {
             if let (Some(m), Some(r)) = (anker.first(), anker.get(1)) {
                 let (mx, my) = s.bild(*m);
                 let rad = (r[0] - m[0]).hypot(r[1] - m[1]) * s.m;
