@@ -777,7 +777,7 @@ fn Gittertabelle(
                         <button type="button" data-katalog-knopf="neu" title=t!("Einen Katalog (Tabelle mit Spalten) oder eine einfache Auswahl anlegen", "Create a catalog (table with columns) or a simple choice") on:click=move |_| offen.set(true)>{t!("+ Katalog oder Auswahl", "+ Catalog or choice")}</button>
                     }>
                         <form on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen(); }>
-                            <input type="text" data-katalog-neu-name placeholder=t!("Name (leer: Katalog)", "Name (empty: Catalog)") autofocus prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
+                            <input type="text" data-katalog-neu-name placeholder=t!("Name (leer: Katalog)", "Name (empty: catalog)") autofocus prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
                             <input type="text" data-katalog-neu-spalten placeholder=t!("Spalten: Größen mit Komma; leer: einfache Auswahl", "Columns: quantities separated by commas; empty: simple choice") prop:value=move || spalten.get() on:input=move |ev| spalten.set(event_target_value(&ev))/>
                             <button type="submit" data-katalog-knopf="neu-anlegen">{t!("anlegen", "create")}</button>
                             <button type="button" on:click=move |_| offen.set(false)>{t!("abbrechen", "cancel")}</button>

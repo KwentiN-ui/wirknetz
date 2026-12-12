@@ -1361,9 +1361,11 @@ table button { padding: 0.05rem 0.4rem; }
 .eigenschaft-feld.formel button { width: auto; }
 /* Kopf der Antwort: alle Knöpfe und Kärtchen gleich hoch */
 .ergebniskopf .kopf-wert, .ergebniskopf .kopf-bindet, .ergebniskopf .kopf-vorschlag, .ergebniskopf button.kopf-hinweis { min-height: 30px; display: inline-flex; align-items: center; border-radius: var(--r-klein); }
-.ergebniskopf .kopf-wert { background: #fff; }
-.ergebniskopf button.kopf-hinweis { font-size: 12px; padding: 0 0.6rem; color: var(--leise); border-color: var(--linie); }
-.ergebniskopf button.kopf-hinweis:hover:not(:disabled) { color: var(--text); background: #fff; }
+.ergebniskopf .kopf-wert:not(.gewaehlt) { background: #fff; }
+.ergebniskopf .kopf-vorschlag.verborgen { display: none; }
+.ergebniskopf button.kopf-hinweis { font-size: 12px; padding: 0 0.6rem; }
+.ergebniskopf button.kopf-hinweis:not(.widerspruch) { color: var(--leise); border-color: var(--linie); }
+.ergebniskopf button.kopf-hinweis:not(.widerspruch):hover:not(:disabled) { color: var(--text); background: #fff; }
 /* Frage-Tabelle: Rolle und Wert auf einer Linie */
 table.gewaehlt th { font-size: 12px; font-weight: 600; color: var(--leise); }
 table.gewaehlt td { vertical-align: top; padding-top: 0.35rem; padding-bottom: 0.35rem; }
