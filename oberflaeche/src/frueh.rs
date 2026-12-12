@@ -176,14 +176,14 @@ fn tendenz(
         Tendenz::Gegenlaeufig { steigend, fallend } => (
             t!("gegenläufig", "opposing"),
             view! {
-                t!("steigt über ", "rises via ") {block_liste(steigend, v)}
+                {t!("steigt über ", "rises via ")} {block_liste(steigend, v)}
                 {t!("; fällt über ", "; falls via ")} {block_liste(fallend, v)}
             }
             .into_any(),
         ),
         Tendenz::Offen { wegen } => (
             t!("offen", "open"),
-            view! { t!("offen wegen ", "open because of ") {block_liste(wegen, v)} }.into_any(),
+            view! { {t!("offen wegen ", "open because of ")} {block_liste(wegen, v)} }.into_any(),
         ),
     }
 }

@@ -253,7 +253,7 @@ pub(crate) fn VerlaufStreifen(modell: ModellName) -> impl IntoView {
             return view! {
                 <p class="leer-hinweis">
                     {t!("Für einen Verlauf eine bekannte Größe wählen: Klick auf einen Eingang in „Einfluss“ ", "For a plot choose a known quantity: click an input in “Influence” ")}
-                    t!("oder auf den Namen einer bekannten Größe in der Frage. Alle gesuchten Größen ", "or the name of a known quantity in the question. All sought quantities ")
+                    {t!("oder auf den Namen einer bekannten Größe in der Frage. Alle gesuchten Größen ", "or the name of a known quantity in the question. All sought quantities ")}
                     {t!("erscheinen dann als Streifen über ihr.", "then appear as strips over it.")}
                 </p>
             }

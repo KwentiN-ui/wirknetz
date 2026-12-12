@@ -1355,3 +1355,19 @@ table.eigenschaften th { font-weight: 500; font-size: 12px; width: 6.5rem; }
 /* In Tabellen und Bildern bleiben Bedienelemente kompakt. */
 table input, table input[type=text], table input[type=number], table select, table button, svg button, .gitter-punktknoepfe button, .kurzreferenz button, .chip, button.aufnehmen, button.kopf-hinweis { min-height: 0; }
 table button { padding: 0.05rem 0.4rem; }
+/* Formel im Eigenschaftenfeld: Feld und Knopf in einer Zeile */
+.eigenschaft-feld.formel { grid-template-columns: minmax(0, 1fr) auto; }
+.eigenschaft-feld.formel > span:first-child { grid-column: 1 / -1; }
+.eigenschaft-feld.formel button { width: auto; }
+/* Kopf der Antwort: alle Knöpfe und Kärtchen gleich hoch */
+.ergebniskopf .kopf-wert, .ergebniskopf .kopf-bindet, .ergebniskopf .kopf-vorschlag, .ergebniskopf button.kopf-hinweis { min-height: 30px; display: inline-flex; align-items: center; border-radius: var(--r-klein); }
+.ergebniskopf .kopf-wert:not(.gewaehlt) { background: #fff; }
+.ergebniskopf .kopf-vorschlag.verborgen { display: none; }
+.ergebniskopf button.kopf-hinweis { font-size: 12px; padding: 0 0.6rem; }
+.ergebniskopf button.kopf-hinweis:not(.widerspruch) { color: var(--leise); border-color: var(--linie); }
+.ergebniskopf button.kopf-hinweis:not(.widerspruch):hover:not(:disabled) { color: var(--text); background: #fff; }
+/* Frage-Tabelle: Rolle und Wert auf einer Linie */
+table.gewaehlt th { font-size: 12px; font-weight: 600; color: var(--leise); }
+table.gewaehlt td { vertical-align: top; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+table.gewaehlt select.rolle, table.gewaehlt input.wert { min-height: 26px; }
+.groesse-zelle .beschr { font-size: 13px; }

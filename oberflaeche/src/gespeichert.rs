@@ -448,10 +448,10 @@ pub(crate) fn FrageKopf() -> impl IntoView {
                         }
                     >
                         <form class="frage-speichern-form" on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen.run(false); }>
-                            <input type="text" data-frage-name placeholder="Name (ein Wort)" autofocus
+                            <input type="text" data-frage-name placeholder=t!("Name (ein Wort)", "Name (one word)") autofocus
                                 prop:value=move || name.get()
                                 on:input=move |ev| { name.set(event_target_value(&ev)); rueckfrage.set(false); }/>
-                            <input type="text" data-frage-beschreibung placeholder="Beschreibung (was sie fragt)"
+                            <input type="text" data-frage-beschreibung placeholder=t!("Beschreibung (was sie fragt)", "Description (what it asks)")
                                 prop:value=move || beschreibung.get()
                                 on:input=move |ev| beschreibung.set(event_target_value(&ev))/>
                             <button type="submit" data-gespeichert-knopf="anlegen">{t!("speichern", "save")}</button>

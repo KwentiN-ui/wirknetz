@@ -236,7 +236,7 @@ pub(crate) fn Gitteransicht(datei: Memo<DateiPfad>, wahl: Memo<Option<Wahl>>) ->
                 }
             }>
             <div class="gitter-werkzeuge">
-                <input type="search" class="gitter-filter" data-gitter-filter placeholder="Zeilen filtern: Beschreibung, Zeichen, Einheit, Teil"
+                <input type="search" class="gitter-filter" data-gitter-filter placeholder=t!("Zeilen filtern: Beschreibung, Zeichen, Einheit, Teil", "Filter rows: description, symbol, unit, part")
                     prop:value=move || filter.get() on:input=move |ev| filter.set(event_target_value(&ev))/>
                 <label class="schalter" title=t!("Nur Zeilen, in denen sich die Punkte unterscheiden", "Only rows in which the points differ")>
                     <input type="checkbox" data-gitter-unterschiede prop:checked=move || nur_unterschiede.get() on:change=move |ev| nur_unterschiede.set(event_target_checked(&ev))/>
@@ -703,7 +703,7 @@ fn Gittertabelle(
         view! {
             <p class="rest gitter-weitere">
                 {t!(format!("{} weitere Größen und Auswahlen nennt noch kein Punkt. ", gitter.weitere), format!("{} more quantities and choices are not named by any point yet. ", gitter.weitere))}
-                <input type="text" data-gitter-weitere placeholder="Name oder Pfad dazunehmen" prop:value=move || neu_zeile.get()
+                <input type="text" data-gitter-weitere placeholder=t!("Name oder Pfad dazunehmen", "Add a name or path") prop:value=move || neu_zeile.get()
                     on:input=move |ev| neu_zeile.set(event_target_value(&ev))
                     on:keydown=move |ev| {
                         if ev.key() == "Enter" {
@@ -777,8 +777,8 @@ fn Gittertabelle(
                         <button type="button" data-katalog-knopf="neu" title=t!("Einen Katalog (Tabelle mit Spalten) oder eine einfache Auswahl anlegen", "Create a catalog (table with columns) or a simple choice") on:click=move |_| offen.set(true)>{t!("+ Katalog oder Auswahl", "+ Catalog or choice")}</button>
                     }>
                         <form on:submit=move |ev: leptos::ev::SubmitEvent| { ev.prevent_default(); anlegen(); }>
-                            <input type="text" data-katalog-neu-name placeholder="Name (leer: Katalog)" autofocus prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
-                            <input type="text" data-katalog-neu-spalten placeholder="Spalten: Größen mit Komma; leer: einfache Auswahl" prop:value=move || spalten.get() on:input=move |ev| spalten.set(event_target_value(&ev))/>
+                            <input type="text" data-katalog-neu-name placeholder=t!("Name (leer: Katalog)", "Name (empty: catalog)") autofocus prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
+                            <input type="text" data-katalog-neu-spalten placeholder=t!("Spalten: Größen mit Komma; leer: einfache Auswahl", "Columns: quantities separated by commas; empty: simple choice") prop:value=move || spalten.get() on:input=move |ev| spalten.set(event_target_value(&ev))/>
                             <button type="submit" data-katalog-knopf="neu-anlegen">{t!("anlegen", "create")}</button>
                             <button type="button" on:click=move |_| offen.set(false)>{t!("abbrechen", "cancel")}</button>
                         </form>
@@ -1455,7 +1455,7 @@ fn Katalogtabelle(
                 <button type="button" data-katalog-knopf="zeile-ende" title=t!("Neue Zeile am Ende, mit den Werten der letzten", "New row at the end, with the values of the last one")
                     on:click=move |_| befehl(protokoll::Katalogaenderung::ZeileAnlegen { katalog: k1.clone(), name: String::new(), werte: letzte.clone(), nach: None }, t!("Zeile angelegt (Strg+Z holt es zurück)", "Row created (Ctrl+Z brings it back)"))>{t!("+ Zeile", "+ Row")}</button>
                 {ist_katalog.then(|| view! {
-                    <input type="text" class="katalog-neue-spalte" data-katalog-neue-spalte list=liste_id.clone() placeholder="+ Spalte: Größe"
+                    <input type="text" class="katalog-neue-spalte" data-katalog-neue-spalte list=liste_id.clone() placeholder=t!("+ Spalte: Größe", "+ Column: quantity")
                         prop:value=move || neue_spalte.get()
                         on:input=move |ev| neue_spalte.set(event_target_value(&ev))
                         on:keydown=move |ev| {

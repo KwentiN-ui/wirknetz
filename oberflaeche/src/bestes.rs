@@ -270,7 +270,7 @@ pub(crate) fn ZusatzgroessenWahl(
             <input
                 class="zusatzgroesse"
                 aria-label=t!("Zusatzgröße", "Extra quantity")
-                placeholder="Name [Einheit] von..bis, etwa vol [m^3]"
+                placeholder=t!("Name [Einheit] von..bis, etwa vol [m^3]", "Name [unit] from..to, e.g. vol [m^3]")
                 prop:value=move || eingabe.get()
                 on:input:target=move |ev| eingabe.set(ev.target().value())
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| {
