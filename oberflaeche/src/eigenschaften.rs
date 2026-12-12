@@ -324,12 +324,15 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                     (Ebenenelement::Werkzeug(w), Some(b)) => {
                         view! { <WerkzeugBearbeiten name=w.name.clone() b/> }.into_any()
                     }
+                    (Ebenenelement::Auswahl(a), Some(b)) => {
+                        view! { <AuswahlBearbeiten a=a.clone() zeilen=k.zeilen b/> }.into_any()
+                    }
                     _ => ().into_any(),
                 };
                 // Was das Formular schon zeigt, steht nur noch eingeklappt darunter.
                 let doppelt = bearbeiten.is_some()
                     && match &k.element {
-                        Ebenenelement::Groesse(_) => true,
+                        Ebenenelement::Groesse(_) | Ebenenelement::Auswahl(_) => true,
                         Ebenenelement::Block(b) => matches!(b.inhalt, Blockinhalt::Formel),
                         _ => false,
                     };
@@ -843,6 +846,10 @@ fn GroesseBearbeiten(g: GroesseInfo, b: Bearbeiten) -> impl IntoView {
                 </p>
             })}
             {schalter}
+            {
+                let katalog = view! { <GroesseImKatalog name=name.clone() b/> };
+                view! { <div style:display=move || if ist_lauf() { "none" } else { "" }>{katalog}</div> }
+            }
             <div class="eigenschaft-feld nachweis-neu">
                 <span>{t!("Nachweis", "Check")}</span>
                 <span class="name">{name.clone()}</span>" ≤ "
@@ -1078,18 +1085,32 @@ fn blockvorlage(art: &str, name: &str, groessen: &[String]) -> String {
     match art {
         "steps" => format!("steps {name}: {y} over {x}\n    upto 1: 0\n    upto 2: 1\n"),
         "curve" => format!("curve {name}: {y} over {x}\n    0: 0\n    1: 1\n    2: 4\n"),
+        "choice" => format!("choice {name}: A, B, C\n"),
+        "catalog" => {
+            let spalten = if groessen.is_empty() {
+                "d, m".to_owned()
+            } else {
+                groessen.join(", ")
+            };
+            let n = groessen.len().max(2);
+            let eins = vec!["1"; n].join(", ");
+            let zwei = vec!["2"; n].join(", ");
+            format!("catalog {name}: {spalten}\n    Z1: {eins}\n    Z2: {zwei}\n")
+        }
         _ => format!("cases {name}:\n    if {x} < 1: {y} = 0\n    else:   {y} = 1\n"),
     }
 }
 
 /// Einen Block als Text schreiben, Kopf und Zeilen wie in der Datei: Stufentabelle,
 /// Kennlinie oder Fälle, für die es kein eigenes Formular gibt. Bei solchen Blöcken offen.
+/// Mit `auswahl` dasselbe für eine Auswahl oder einen Katalog (`choice`, `catalog`).
 #[component]
 fn Blocktext(
     name: String,
     zeilen: protokoll::Zeilen,
     groessen: Vec<String>,
     tabelle: bool,
+    #[prop(optional)] auswahl: bool,
     b: Bearbeiten,
 ) -> impl IntoView {
     let text = RwSignal::new(String::new());
@@ -1138,13 +1159,23 @@ fn Blocktext(
             let Some(t) = text.try_get_untracked() else {
                 return;
             };
-            b.fuehre(
-                Befehl::Blocktext {
-                    block: name.clone(),
-                    text: t,
-                },
-                t!("Block geschrieben", "Block written"),
-            );
+            if auswahl {
+                b.fuehre(
+                    Befehl::Auswahltext {
+                        auswahl: name.clone(),
+                        text: t,
+                    },
+                    t!("Zeilen geschrieben", "Rows written"),
+                );
+            } else {
+                b.fuehre(
+                    Befehl::Blocktext {
+                        block: name.clone(),
+                        text: t,
+                    },
+                    t!("Block geschrieben", "Block written"),
+                );
+            }
         }
     };
     let uebernehmen2 = uebernehmen.clone();
@@ -1163,21 +1194,32 @@ fn Blocktext(
                     offen.set(e.has_attribute("open"));
                 }
             }>
-            <summary>{if tabelle { t!("Zeilen bearbeiten", "Edit rows") } else { t!("Als Tabelle, Kennlinie oder Fälle schreiben", "Write as table, curve or cases") }}</summary>
+            <summary>{if tabelle || auswahl { t!("Zeilen bearbeiten", "Edit rows") } else { t!("Als Tabelle, Kennlinie oder Fälle schreiben", "Write as table, curve or cases") }}</summary>
             <div class="vorlagen">
                 <span class="rest">{t!("Vorlage:", "Template:")}</span>
-                {vorlage("steps", t!("Stufen", "Steps"))}
-                {vorlage("curve", t!("Kennlinie", "Curve"))}
-                {vorlage("cases", t!("Fälle", "Cases"))}
+                {if auswahl {
+                    view! {
+                        {vorlage("choice", t!("Auswahl", "Choice"))}
+                        {vorlage("catalog", t!("Katalog", "Catalog"))}
+                    }
+                    .into_any()
+                } else {
+                    view! {
+                        {vorlage("steps", t!("Stufen", "Steps"))}
+                        {vorlage("curve", t!("Kennlinie", "Curve"))}
+                        {vorlage("cases", t!("Fälle", "Cases"))}
+                    }
+                    .into_any()
+                }}
             </div>
-            {move || veraltet.get().then(|| view! { <p class="rest">{t!("Das Bild ist älter als die Datei; nach dem Speichern im Code neu wählen.", "The picture is older than the file; pick the block again after saving the code.")}</p> })}
+            {move || veraltet.get().then(|| view! { <p class="rest">{t!("Das Bild ist älter als die Datei; nach dem Speichern im Code neu wählen.", "The picture is older than the file; pick the element again after saving the code.")}</p> })}
             <textarea data-feld="blocktext" rows="7" spellcheck="false"
                 prop:value=move || text.get()
                 on:input:target=move |ev| { angefasst.set(true); text.set(ev.target().value()); }
                 on:keydown=move |ev: leptos::ev::KeyboardEvent| if ev.key() == "Enter" && (ev.ctrl_key() || ev.meta_key()) { ev.prevent_default(); uebernehmen(); }
             ></textarea>
             <div class="blocktext-fuss">
-                <span class="rest">{t!("Wie in der Datei; Strg+Eingabe übernimmt.", "As in the file; Ctrl+Enter applies.")}</span>
+                <span class="rest">{if auswahl { t!("Je Zeile ein Name und die Werte der Spalten, wie in der Datei; Strg+Eingabe übernimmt.", "Per row a name and the column values, as in the file; Ctrl+Enter applies.") } else { t!("Wie in der Datei; Strg+Eingabe übernimmt.", "As in the file; Ctrl+Enter applies.") }}</span>
                 <button type="button" class="primaer" data-knopf="blocktext" on:click=move |_| uebernehmen2()>{t!("übernehmen", "apply")}</button>
             </div>
         </details>
@@ -1444,6 +1486,224 @@ fn BlockBearbeiten(blk: BlockInfo, zeilen: protokoll::Zeilen, b: Bearbeiten) -> 
             {formel_editor}
             {(blk.form != BlockForm::Katalog).then(|| view! { <Blocktext name=name.clone() zeilen groessen=groessen.clone() tabelle=matches!(blk.form, BlockForm::Fallblock | BlockForm::Kennlinie) b/> })}
             <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{t!("Block entfernen", "Remove block")}</button>
+        </div>
+    }
+}
+
+/// Ein Zeilenname, wie er in der Datei steht: in Anführungszeichen, wenn er kein
+/// Bezeichner ist (`"6204"`, `"M10x1,5"`).
+fn zeilenname_im_text(z: &str) -> String {
+    let mut zeichen = z.chars();
+    let bezeichner = zeichen
+        .next()
+        .is_some_and(|c| c.is_alphabetic() || c == '_')
+        && zeichen.all(|c| c.is_alphanumeric() || c == '_');
+    if bezeichner {
+        z.to_owned()
+    } else {
+        format!("\"{z}\"")
+    }
+}
+
+/// Der Text eines Katalogs aus einer einfachen Auswahl mit `groesse` als einziger Spalte;
+/// jede Zeile bekommt den Wert 1.
+fn katalog_aus_auswahl(name: &str, zeilen: &[String], groesse: &str) -> String {
+    use std::fmt::Write as _;
+    let mut text = format!("catalog {name}: {groesse}\n");
+    for z in zeilen {
+        let _ = writeln!(text, "    {}: 1", zeilenname_im_text(z));
+    }
+    text
+}
+
+/// Der erste freie Zeilenname `Z1`, `Z2` … neben `zeilen`.
+fn freie_zeile(zeilen: &[String]) -> String {
+    (1..=zeilen.len() + 1)
+        .map(|i| format!("Z{i}"))
+        .find(|z| !zeilen.contains(z))
+        .unwrap_or_default()
+}
+
+/// Was eine Größe mit den Katalogen der Ebene zu tun hat: aus welchem sie kommt, oder in
+/// welchen (bestehenden oder neuen) sie als Spalte gehen kann.
+#[component]
+fn GroesseImKatalog(name: String, b: Bearbeiten) -> impl IntoView {
+    let kataloge = use_context::<Bildstand>()
+        .map(Bildstand::kataloge)
+        .unwrap_or_default();
+    if let Some(k) = kataloge.iter().find(|k| k.spalten.contains(&name)) {
+        return view! {
+            <p class="rest" data-groesse-katalog=k.name.clone()>
+                {t!(format!("Kommt aus dem Katalog {}: Ihr Wert ist der der gewählten Zeile. Die Zeilen bearbeitet man beim Katalog.", k.name), format!("Comes from the catalog {}: its value is that of the chosen row. Rows are edited at the catalog.", k.name))}
+            </p>
+        }
+        .into_any();
+    }
+    let optionen = kataloge
+        .iter()
+        .map(|k| {
+            let titel = if k.katalog {
+                t!(format!("Katalog {}", k.name), format!("catalog {}", k.name))
+            } else {
+                t!(
+                    format!("Auswahl {} (wird Katalog)", k.name),
+                    format!("choice {} (becomes a catalog)", k.name)
+                )
+            };
+            view! { <option value=k.name.clone()>{titel}</option> }
+        })
+        .collect_view();
+    let aufnehmen = move |z: String| {
+        if z.is_empty() {
+            return;
+        }
+        if z == "+neu" {
+            b.fuehre(
+                Befehl::Katalog(protokoll::Katalogaenderung::Neu {
+                    name: String::new(),
+                    spalten: vec![name.clone()],
+                }),
+                t!(
+                    "Katalog angelegt: rechts die Zeilen eintragen (Strg+Z holt es zurück)",
+                    "Catalog created: enter the rows on the right (Ctrl+Z brings it back)"
+                ),
+            );
+            return;
+        }
+        let Some(k) = kataloge.iter().find(|k| k.name == z) else {
+            return;
+        };
+        let text = t!(
+            "Spalte angelegt, alle Werte stehen auf 1 und sind einzutragen (Strg+Z nimmt sie zurück)",
+            "Column created, all values are 1 and need to be filled in (Ctrl+Z takes it back)"
+        );
+        if k.katalog {
+            b.fuehre(
+                Befehl::Katalog(protokoll::Katalogaenderung::SpalteAnlegen {
+                    katalog: k.name.clone(),
+                    groesse: name.clone(),
+                    werte: vec!["1".to_owned(); k.zeilen.len()],
+                }),
+                text,
+            );
+        } else {
+            b.fuehre(
+                Befehl::Auswahltext {
+                    auswahl: k.name.clone(),
+                    text: katalog_aus_auswahl(&k.name, &k.zeilen, &name),
+                },
+                text,
+            );
+        }
+    };
+    view! {
+        <div class="eigenschaft-feld katalog-wahl" title=t!("Die Größe als Spalte eines Katalogs: Ihr Wert kommt dann aus der gewählten Zeile, etwa die Streckgrenze aus dem Werkstoff.", "The quantity as a column of a catalog: its value then comes from the chosen row, e.g. the yield strength from the material.")>
+            <span>{t!("Katalog", "Catalog")}</span>
+            <select data-feld="katalog" on:change=move |ev| aufnehmen(event_target_value(&ev))>
+                <option value="" selected=true>{t!("Wert aus einem Katalog …", "Value from a catalog …")}</option>
+                {optionen}
+                <option value="+neu">{t!("neuer Katalog", "new catalog")}</option>
+            </select>
+        </div>
+    }
+    .into_any()
+}
+
+/// Eine Auswahl oder einen Katalog bearbeiten: Name, Zeilen als Text, eine Zeile dazu,
+/// entfernen.
+#[component]
+fn AuswahlBearbeiten(
+    a: protokoll::AuswahlInfo,
+    zeilen: protokoll::Zeilen,
+    b: Bearbeiten,
+) -> impl IntoView {
+    let name = a.name.to_string();
+    let spalten: Vec<String> = a.katalog.as_ref().map_or_else(Vec::new, |t| {
+        t.spalten.iter().map(ToString::to_string).collect()
+    });
+    let reihen: Vec<String> = a
+        .zeilen
+        .eintraege()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let ist_katalog = a.katalog.is_some();
+    let satz = if ist_katalog {
+        t!(
+            format!(
+                "Katalog: {}, je Zeile ein Wert für {}. Ein Punkt oder eine Frage wählt eine Zeile.",
+                if reihen.len() == 1 {
+                    "1 Zeile".to_owned()
+                } else {
+                    format!("{} Zeilen", reihen.len())
+                },
+                spalten.join(", ")
+            ),
+            format!(
+                "Catalog: {}, each with a value for {}. A point or a question picks a row.",
+                if reihen.len() == 1 {
+                    "1 row".to_owned()
+                } else {
+                    format!("{} rows", reihen.len())
+                },
+                spalten.join(", ")
+            )
+        )
+    } else {
+        t!(
+            format!(
+                "Auswahl ohne Zahl: {}. Mit Spalten wird sie ein Katalog (Vorlage Katalog, oder bei einer Größe „Katalog“).",
+                reihen.join(", ")
+            ),
+            format!(
+                "Choice without numbers: {}. With columns it becomes a catalog (template Catalog, or “Catalog” at a quantity).",
+                reihen.join(", ")
+            )
+        )
+    };
+    // Eine neue Zeile bekommt die Werte der letzten (wie im Reiter Punkte).
+    let letzte: Vec<String> = a
+        .katalog
+        .as_ref()
+        .and_then(|t| t.zeilen.eintraege().last())
+        .map_or_else(Vec::new, |z| z.werte.iter().map(|w| kurz(*w)).collect());
+    let zeile_dazu = {
+        let name = name.clone();
+        let neu = freie_zeile(&reihen);
+        move |_| {
+            b.fuehre(
+                Befehl::Katalog(protokoll::Katalogaenderung::ZeileAnlegen {
+                    katalog: name.clone(),
+                    name: neu.clone(),
+                    werte: letzte.clone(),
+                    nach: None,
+                }),
+                t!(
+                    "Zeile angelegt (Strg+Z holt es zurück)",
+                    "Row created (Ctrl+Z brings it back)"
+                ),
+            );
+        }
+    };
+    let entfernen = {
+        let name = name.clone();
+        move |_| {
+            b.fuehre(
+                Befehl::Entfernen(vec![format!("auswahl:{name}")]),
+                t!(
+                    "Entfernt (Strg+Z holt es zurück)",
+                    "Removed (Ctrl+Z brings it back)"
+                ),
+            );
+        }
+    };
+    view! {
+        <div class="bearbeiten" data-bearbeiten="auswahl">
+            <label class="eigenschaft-feld"><span>"Name"</span><Namensfeld art="auswahl" name=name.clone() b/></label>
+            <p class="rest">{satz}</p>
+            <Blocktext name=name.clone() zeilen groessen=spalten tabelle=true auswahl=true b/>
+            <p><button type="button" data-knopf="zeile-dazu" title=t!("Neue Zeile am Ende, mit den Werten der letzten", "New row at the end, with the values of the last one") on:click=zeile_dazu>{t!("+ Zeile", "+ Row")}</button></p>
+            <button type="button" class="entfernen" data-knopf="entfernen" on:click=entfernen>{if ist_katalog { t!("Katalog entfernen", "Remove catalog") } else { t!("Auswahl entfernen", "Remove choice") }}</button>
         </div>
     }
 }

@@ -141,6 +141,15 @@ pub enum Befehl {
         /// Der neue Text, erste Zeile ohne Einrückung.
         text: String,
     },
+    /// Den ganzen Text einer Auswahl oder eines Katalogs ersetzen, Kopf und Zeilen, wie in
+    /// der Datei (`choice …` oder `catalog …`). Die Einrückung der Ebene setzt der Dienst
+    /// davor. Gewählt ist danach die Auswahl mit dem Namen aus dem neuen Kopf.
+    Auswahltext {
+        /// Die Auswahl oder der Katalog.
+        auswahl: String,
+        /// Der neue Text, erste Zeile ohne Einrückung.
+        text: String,
+    },
     /// Die Angaben einer Größe ändern (nicht den Namen).
     GroesseAendern {
         /// Name der Größe.
