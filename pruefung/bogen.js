@@ -40,6 +40,11 @@ async function warte(bed, ms = 8000) {
   const fehler = [];
   seite.on('pageerror', e => fehler.push(`Seitenfehler: ${e.message}`));
   seite.on('console', m => { if (m.type() === 'error') fehler.push(`Konsole: ${m.text()}`); });
+  // Mitte eines Punkts der Skizze auf dem Bildschirm (die Ansicht passt sich dem Inhalt an).
+  const punkt = async name => {
+    const b = await seite.locator(`.skizze-punkt[data-punkt="${name}"] circle`).first().boundingBox();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
   try {
     schritt = 'Skizze anlegen';
     await seite.goto(`${basis}/datei/leer.wn?vorwahl=bauen`);
@@ -63,24 +68,25 @@ async function warte(bed, ms = 8000) {
     await seite.waitForSelector('.skizze-punkt[data-punkt=B]', { timeout: 8000 });
     await seite.waitForTimeout(400);
 
-    schritt = 'Bogen oben herum';
+    schritt = 'Bogen rechts herum';
+    const b = await punkt('B');
     await seite.keyboard.press('a');
-    await seite.mouse.move(ox + 201, oy + 1);
-    await seite.mouse.click(ox + 201, oy + 1); // auf B gefangen
+    await seite.mouse.move(b.x + 2, b.y + 1);
+    await seite.mouse.click(b.x + 2, b.y + 1); // auf B gefangen
     await seite.waitForTimeout(80);
-    await seite.mouse.click(ox + 200, oy - 200);
+    await seite.mouse.click(b.x, b.y - 200);
     await seite.waitForTimeout(80);
     // Auf der Geraden: abgelehnt, nichts geschrieben.
     const vorher = lies();
-    await seite.mouse.click(ox + 200, oy - 100);
+    await seite.mouse.click(b.x, b.y - 100);
     await seite.waitForTimeout(400);
     pruefe(lies() === vorher, 'kein Bogen aus drei Punkten auf einer Geraden');
-    await seite.mouse.move(ox + 280, oy - 100, { steps: 5 });
+    await seite.mouse.move(b.x + 80, b.y - 100, { steps: 5 });
     await seite.waitForTimeout(200);
     const d = await seite.locator('.skizze-entwurf path').first().getAttribute('d');
     pruefe((d.match(/L/g) || []).length > 20, `Vorschau ist ein Bogen (${d.slice(0, 60)}…)`);
     await bild(seite, '1_vorschau');
-    await seite.mouse.click(ox + 300, oy - 100);
+    await seite.mouse.click(b.x + 100, b.y - 100);
     pruefe(await warte(() => /arc \w+ B C|arc \w+ C B/.test(lies())), `arc im Text:\n${lies()}`);
     const t = lies();
     pruefe(/point C /.test(t) && /point D /.test(t), 'Ende C und Mitte D');
@@ -91,14 +97,15 @@ async function warte(bed, ms = 8000) {
     await bild(seite, '2_gezeichnet');
 
     schritt = 'Bogen durch vorhandenen Punkt';
+    const [pa, pb] = [await punkt('A'), await punkt('B')];
     await seite.keyboard.press('a');
-    await seite.mouse.click(ox, oy); // A
+    await seite.mouse.click(pa.x, pa.y); // A
     await seite.waitForTimeout(80);
-    await seite.mouse.click(ox - 100, oy - 100);
+    await seite.mouse.click(pa.x - 100, pa.y - 100);
     await seite.waitForTimeout(80);
     const vor2 = lies();
-    await seite.mouse.move(ox + 199, oy + 1, { steps: 3 });
-    await seite.mouse.click(ox + 199, oy + 1); // auf B gefangen
+    await seite.mouse.move(pb.x - 1, pb.y + 1, { steps: 3 });
+    await seite.mouse.click(pb.x - 1, pb.y + 1); // auf B gefangen
     pruefe(await warte(() => lies() !== vor2 && (lies().match(/^\s*arc /gm) || []).length === 2), 'zweiter Bogen');
     pruefe(/on B, /.test(lies()), `on B für den Bogen durch B:\n${lies()}`);
     await seite.keyboard.press('Escape');

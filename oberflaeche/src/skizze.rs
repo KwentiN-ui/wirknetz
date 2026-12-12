@@ -536,8 +536,9 @@ fn pfadstueck(
                 delta += 2.0 * PI;
             }
             let gross = u8::from(delta > PI);
-            // Gegen den Uhrzeiger in der Skizze ist im Bild (z nach unten) im Uhrzeiger.
-            let (von, nach, dreh) = if umgekehrt { (e, a, 0) } else { (a, e, 1) };
+            // Das Bild kehrt z um, Drehsinn auf dem Schirm bleibt: gegen den Uhrzeiger ist
+            // im SVG (y nach unten) der negative Drehsinn, Flag 0.
+            let (von, nach, dreh) = if umgekehrt { (e, a, 1) } else { (a, e, 0) };
             let ((vx, vy), (nx, ny)) = (p(von)?, p(nach)?);
             if anfang {
                 let _ = write!(d, "M{vx:.2},{vy:.2} ");
