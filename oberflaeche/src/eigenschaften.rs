@@ -1539,7 +1539,6 @@ fn GroesseImKatalog(name: String, b: Bearbeiten) -> impl IntoView {
         }
         .into_any();
     }
-    let ziel = RwSignal::new(String::new());
     let optionen = kataloge
         .iter()
         .map(|k| {
@@ -1554,10 +1553,7 @@ fn GroesseImKatalog(name: String, b: Bearbeiten) -> impl IntoView {
             view! { <option value=k.name.clone()>{titel}</option> }
         })
         .collect_view();
-    let aufnehmen = move || {
-        let Some(z) = ziel.try_get_untracked() else {
-            return;
-        };
+    let aufnehmen = move |z: String| {
         if z.is_empty() {
             return;
         }
@@ -1603,12 +1599,11 @@ fn GroesseImKatalog(name: String, b: Bearbeiten) -> impl IntoView {
     view! {
         <div class="eigenschaft-feld katalog-wahl" title=t!("Die Größe als Spalte eines Katalogs: Ihr Wert kommt dann aus der gewählten Zeile, etwa die Streckgrenze aus dem Werkstoff.", "The quantity as a column of a catalog: its value then comes from the chosen row, e.g. the yield strength from the material.")>
             <span>{t!("Katalog", "Catalog")}</span>
-            <select data-feld="katalog" on:change=move |ev| ziel.set(event_target_value(&ev))>
+            <select data-feld="katalog" on:change=move |ev| aufnehmen(event_target_value(&ev))>
                 <option value="" selected=true>{t!("Wert aus einem Katalog …", "Value from a catalog …")}</option>
                 {optionen}
                 <option value="+neu">{t!("neuer Katalog", "new catalog")}</option>
             </select>
-            <button type="button" data-knopf="katalog" prop:disabled=move || ziel.with(String::is_empty) on:click=move |_| aufnehmen()>{t!("aufnehmen", "add")}</button>
         </div>
     }
     .into_any()
@@ -1636,13 +1631,21 @@ fn AuswahlBearbeiten(
     let satz = if ist_katalog {
         t!(
             format!(
-                "Katalog: {} Zeilen, je Zeile ein Wert für {}. Ein Punkt oder eine Frage wählt eine Zeile.",
-                reihen.len(),
+                "Katalog: {}, je Zeile ein Wert für {}. Ein Punkt oder eine Frage wählt eine Zeile.",
+                if reihen.len() == 1 {
+                    "1 Zeile".to_owned()
+                } else {
+                    format!("{} Zeilen", reihen.len())
+                },
                 spalten.join(", ")
             ),
             format!(
-                "Catalog: {} rows, each with a value for {}. A point or a question picks a row.",
-                reihen.len(),
+                "Catalog: {}, each with a value for {}. A point or a question picks a row.",
+                if reihen.len() == 1 {
+                    "1 row".to_owned()
+                } else {
+                    format!("{} rows", reihen.len())
+                },
                 spalten.join(", ")
             )
         )
