@@ -14,6 +14,7 @@ use protokoll::{
     Art, Befehl, Befehlsergebnis, Blockstufe, DateiPfad, Ebenenwahl, Folgevorschlag,
     Groessenangaben, Ortwunsch,
 };
+use wirknetz_kern::ausdruck::{KONSTANTEN, ist_funktionsname};
 use wirknetz_kern::bild::{Bildart, Bildort};
 use wirknetz_kern::entwurf::{Entwurf, Laufangabe};
 use wirknetz_kern::modell::Wissensform;
@@ -317,6 +318,74 @@ fn groessenentwurf(g: Groesse, lauf: &protokoll::Laufrolle) -> Result<Entwurf, S
     })
 }
 
+/// Der erste Name einer Formel, der eine Größe sein kann: keine Funktion (`der(`, `sin(`)
+/// und keine Konstante.
+fn erste_groesse(formel: &str) -> String {
+    let mut rest = formel;
+    loop {
+        rest = rest.trim_start_matches(|c: char| !c.is_alphabetic());
+        if rest.is_empty() {
+            return String::new();
+        }
+        let laenge = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .unwrap_or(rest.len());
+        let (name, danach) = rest.split_at(laenge);
+        let funktion = danach.trim_start().starts_with('(') && ist_funktionsname(name);
+        if !funktion && !KONSTANTEN.contains(&name) {
+            return name.to_owned();
+        }
+        rest = danach;
+    }
+}
+
+/// Eine neue Laufgröße darf als Grenze eine Größe nennen, die es noch nicht gibt
+/// (`0..t_max` als erstes Element einer Datei): Sie entsteht mit der Einheit der
+/// Laufgröße, damit man im Bild nicht erst die Grenze und dann die Laufgröße anlegen muss.
+fn grenzgroessen_anlegen(
+    q: &mut Quelltext,
+    ebene: Option<&str>,
+    lauf: &str,
+    angaben: &Groessenangaben,
+    im_baustein: bool,
+) -> Result<(), Abgewiesen> {
+    let protokoll::Laufrolle::Laufgroesse { von, bis } = &angaben.lauf else {
+        return Ok(());
+    };
+    let ist_name = |t: &str| {
+        let mut z = t.chars();
+        z.next().is_some_and(char::is_alphabetic) && z.all(|c| c.is_alphanumeric() || c == '_')
+    };
+    for (grenze, unten) in [(von.trim(), true), (bis.trim(), false)] {
+        if !ist_name(grenze)
+            || KONSTANTEN.contains(&grenze)
+            || grenze == lauf
+            || q.finde(Elementart::Groesse, grenze, ebene).is_some()
+        {
+            continue;
+        }
+        let neu = Groessenangaben {
+            name: grenze.to_owned(),
+            einheit: angaben.einheit.clone(),
+            art: Art::Folgt,
+            bereich: String::new(),
+            beschreibung: if unten {
+                t!(format!("Anfang von {lauf}"), format!("Start of {lauf}"))
+            } else {
+                t!(format!("Ende von {lauf}"), format!("End of {lauf}"))
+            },
+            // Im Baustein ist die Grenze ein Anschluss: Außen legt man sie fest.
+            anschluss: im_baustein,
+            lauf: protokoll::Laufrolle::Keine,
+            menge: None,
+        };
+        let g = groesse(grenze, &neu, im_baustein).map_err(abgelehnt)?;
+        q.fuege_entwurf_ein(ebene, &Entwurf::Groesse(g), None)
+            .map_err(|f| aus_kern(&f))?;
+    }
+    Ok(())
+}
+
 /// Die Blöcke der obersten Ebene, die `groesse` nennen (ohne Katalogspalten).
 fn nutzer_der_groesse(q: &Quelltext, groesse: &str) -> Vec<String> {
     let Some(m) = q.modell().modell else {
@@ -572,6 +641,7 @@ fn eins(
                 })?;
             let g = groesse(&name, angaben, im_baustein).map_err(abgelehnt)?;
             let entwurf = groessenentwurf(g, &angaben.lauf).map_err(abgelehnt)?;
+            grenzgroessen_anlegen(&mut q, ebene, &name, angaben, im_baustein)?;
             q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
                 .map_err(|f| aus_kern(&f))?;
             Ok(einzeln(q, Some(format!("groesse:{name}"))))
@@ -660,6 +730,51 @@ fn eins(
                 name: name.clone(),
                 links: links.clone(),
                 rechts: rechts.clone(),
+            };
+            q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
+                .map_err(|f| aus_kern(&f))?;
+            Ok(einzeln(q, Some(format!("block:{name}"))))
+        }
+        Befehl::FormelblockAnlegen { name, formel, ort } => {
+            let formel = formel.trim();
+            if formel.is_empty() {
+                return Err(abgelehnt(t!(
+                    "Der Block braucht eine Formel, etwa v = der(x)",
+                    "The block needs a formula, e.g. v = der(x)"
+                )));
+            }
+            let name = if name.trim().is_empty() {
+                // Vorgabe: die Beschreibung der ersten Größe (links), sonst ihr Name.
+                let erste = erste_groesse(formel);
+                let beschreibung = alte_beschreibung(&q, ebene, &erste);
+                [
+                    beschreibung,
+                    (!erste.is_empty())
+                        .then(|| t!(format!("Zusammenhang {erste}"), format!("Relation {erste}"))),
+                    Some(t!("Zusammenhang", "Relation").to_owned()),
+                ]
+                .into_iter()
+                .flatten()
+                .find_map(|w| q.freier_name(ebene, Elementart::Block, &w))
+                .ok_or_else(|| {
+                    abgelehnt(t!(
+                        "Kein freier Name für den Block",
+                        "No free name for the block"
+                    ))
+                })?
+            } else {
+                let wunsch = name.trim();
+                q.freier_name(ebene, Elementart::Block, wunsch)
+                    .ok_or_else(|| {
+                        abgelehnt(t!(
+                            format!("„{wunsch}“ ist kein gültiger Blockname"),
+                            format!("“{wunsch}” is not a valid block name")
+                        ))
+                    })?
+            };
+            let entwurf = Entwurf::Formel {
+                name: name.clone(),
+                formel: formel.to_owned(),
             };
             q.fuege_entwurf_ein(ebene, &entwurf, wunsch_ort(*ort))
                 .map_err(|f| aus_kern(&f))?;

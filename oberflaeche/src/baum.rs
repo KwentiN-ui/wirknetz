@@ -79,7 +79,12 @@ fn adresse(
         }
     }
     for (k, v) in schluessel {
-        q.insert((*k).to_owned(), (*v).to_owned());
+        // Leer: der Schlüssel fällt weg (etwa die Ansicht: dann das Bild).
+        if v.is_empty() {
+            q.remove(k);
+        } else {
+            q.insert((*k).to_owned(), (*v).to_owned());
+        }
     }
     hin(datei, &q)
 }
@@ -402,7 +407,9 @@ pub(crate) fn NeueDatei(
                         &adresse(
                             &crate::werkbank::datei_adresse,
                             &a.pfad,
-                            &[("ansicht", "code")],
+                            // Das Bild der leeren Ebene: Von dort lässt sich alles anlegen,
+                            // „Im Code beginnen“ steht daneben.
+                            &[("ansicht", "")],
                             &abfrage.get_untracked(),
                         ),
                         NavigateOptions::default(),

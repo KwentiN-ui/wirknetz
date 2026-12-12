@@ -1028,6 +1028,13 @@ tr.gitter-zeile.folgt th.gitter-groesse { color: #5f6b78; }
 .bauhinweise .bau-angebot { margin-left: 0.5rem; font-size: 0.85em; }
 .bau-satz { color: var(--leise); font-size: 0.9em; margin: 0.3rem 0; }
 .bau-satz button { margin-left: 0.4rem; font-size: 0.9em; }
+.bau-satz p { margin: 0 0 0.3rem; }
+.bau-satz .formel-zeile { display: flex; gap: 0.3rem; }
+.bau-satz .formel-zeile input { flex: 1; min-width: 0; font-family: var(--mono, monospace); }
+.bau-satz .formel-zeile button { margin-left: 0; }
+.neuer-formelblock { width: 290px; }
+.neuer-formelblock input { font-family: var(--mono, monospace); }
+.leer-fehler { margin-top: 0.5rem; }
 .bilanz { color: var(--leise); font-size: 0.9em; }
 .gitter-katalog th.gitter-katalog-name { white-space: nowrap; }
 .bauhinweise.nur-leise > summary { opacity: 0.75; }

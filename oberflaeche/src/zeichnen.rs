@@ -903,6 +903,20 @@ pub(crate) fn TeilWahl(
     }
 }
 
+/// Bereich der neuen Größe eines Startwerts: Ohne Bereich nimmt wirknetz nur positive
+/// Werte. Null öffnet nach oben (`0..`), ein negativer Wert bekommt Platz um sich.
+fn startwert_bereich(zahl: Option<f64>) -> String {
+    match zahl {
+        Some(x) if x < 0.0 => {
+            let rand = (x.abs() * 10.0).max(10.0);
+            format!("{}..{}", -rand, rand)
+        }
+        Some(x) if x > 0.0 => String::new(),
+        Some(_) => "0..".to_owned(),
+        None => String::new(),
+    }
+}
+
 /// Startwert eines Verlaufs festlegen: Ein Verlauf ist in der Frage nie als Ganzes
 /// bekannt; bekannt ist sein Wert am Anfang. Der Knopf legt in einem Schritt die Größe
 /// `v0` und den Block `v(0) = v0` an und setzt `v0` in der Frage als bekannt mit dem Wert.
@@ -952,15 +966,7 @@ pub(crate) fn StartwertAnlegen(
                 return;
             }
             fehler.set(false);
-            // Ein Startwert ist oft null oder negativ: Dann braucht er einen Bereich mit
-            // unterer Grenze unter null (ohne Bereich nimmt wirknetz nur positive Werte).
-            let bereich = match zahl {
-                Some(x) if x <= 0.0 => {
-                    let rand = (x.abs() * 10.0).max(10.0);
-                    format!("{}..{}", -rand, rand)
-                }
-                _ => String::new(),
-            };
+            let bereich = startwert_bereich(zahl);
             let angaben = Groessenangaben {
                 name: start_name.clone(),
                 einheit: einheit.clone(),
@@ -1017,4 +1023,162 @@ pub(crate) fn StartwertAnlegen(
             })}
         </div>
     })
+}
+
+/// Dimension der Einheit einer Größe (leer heißt `1`).
+fn dimension_von(g: &protokoll::GroesseInfo) -> Option<wirknetz_einheit::Dimension> {
+    let text = g.einheit.trim();
+    let text = if text.is_empty() { "1" } else { text };
+    wirknetz_einheit::lies(text).ok().map(|e| e.dimension())
+}
+
+/// Ob ein Block mit diesen Größen eine Formel braucht: Verläufe und Laufgrößen kennen
+/// keine Abhängigkeit (`depends`), nur Formeln.
+pub(crate) fn braucht_formel(groessen: &[protokoll::GroesseInfo]) -> bool {
+    groessen.iter().any(|g| g.lauf != Laufrolle::Keine)
+}
+
+/// Eine Formel aus der Ableitung, wenn die Einheiten passen: `a = der(b)` oder
+/// `a = der(b, 2)`, wenn `b` ein Verlauf ist und `a` die Einheit von `b` durch die der
+/// Laufgröße (hoch eins oder zwei) hat.
+fn ableitung_zwischen(
+    a: &protokoll::GroesseInfo,
+    b: &protokoll::GroesseInfo,
+    alle: &[protokoll::GroesseInfo],
+) -> Option<String> {
+    let Laufrolle::Verlauf { lauf } = &b.lauf else {
+        return None;
+    };
+    // Links ein Verlauf derselben Laufgröße oder eine Zahl (`a = der(v)`: die Ableitung
+    // ist an jeder Stelle gleich), nie die Laufgröße selbst.
+    match &a.lauf {
+        Laufrolle::Laufgroesse { .. } => return None,
+        Laufrolle::Verlauf { lauf: anderer } if anderer != lauf => return None,
+        _ => {}
+    }
+    let l = alle.iter().find(|g| g.name.als_str() == lauf)?;
+    let (da, db, dl) = (dimension_von(a)?, dimension_von(b)?, dimension_von(l)?);
+    let einmal = db.durch(&dl)?;
+    if da == einmal {
+        return Some(format!("{} = der({})", a.name, b.name));
+    }
+    (da == einmal.durch(&dl)?).then(|| format!("{} = der({}, 2)", a.name, b.name))
+}
+
+/// Vorschlag für die Formel eines neuen Blocks mit Verläufen (`beteiligt`, in der
+/// Reihenfolge der Wahl): eine Ableitung, wenn die Einheiten sie nahelegen
+/// (`v = der(x)`), eine Gleichsetzung bei gleicher Einheit, sonst der Anfang `v = `.
+/// Bei einer einzigen Größe sucht er unter den übrigen `alle` der Ebene einen Partner.
+pub(crate) fn formel_vorschlag(
+    beteiligt: &[protokoll::GroesseInfo],
+    alle: &[protokoll::GroesseInfo],
+) -> String {
+    let Some(erste) = beteiligt.first() else {
+        return String::new();
+    };
+    let paar = |a: &protokoll::GroesseInfo, b: &protokoll::GroesseInfo| {
+        ableitung_zwischen(a, b, alle).or_else(|| ableitung_zwischen(b, a, alle))
+    };
+    if let [a, b] = beteiligt {
+        if let Some(f) = paar(a, b) {
+            return f;
+        }
+        let gleich = dimension_von(a).is_some() && dimension_von(a) == dimension_von(b);
+        // Gleichsetzen nur bei gleicher Rolle (zwei Zahlen oder zwei Verläufe derselben
+        // Laufgröße), nie mit einer Laufgröße.
+        let lauf = |g: &protokoll::GroesseInfo| matches!(g.lauf, Laufrolle::Laufgroesse { .. });
+        if gleich && a.lauf == b.lauf && !lauf(a) {
+            return format!("{} = {}", a.name, b.name);
+        }
+    }
+    if beteiligt.len() == 1 {
+        let partner = alle
+            .iter()
+            // Allein gewählt: nur andere Verläufe als Partner, keine Zahl wie `v0`.
+            .filter(|g| g.name != erste.name && matches!(g.lauf, Laufrolle::Verlauf { .. }))
+            .find_map(|g| paar(erste, g));
+        if let Some(f) = partner {
+            return f;
+        }
+    }
+    format!("{} = ", erste.name)
+}
+
+/// Ein Block mit Formel, wo eine Abhängigkeit nicht geht (Verläufe): das Formular mit
+/// einem Vorschlag aus den Einheiten, etwa `v = der(x)`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Leptos-Komponenten erhalten ihre Eigenschaften als Wert"
+)]
+#[component]
+pub(crate) fn NeuerFormelblock(
+    /// Ort des Formulars im Feld, in Pixeln.
+    links: f64,
+    oben: f64,
+    /// Die beteiligten Größen, wie im Bild (`v(t)`), für den Satz unter der Formel.
+    zeichen: Vec<String>,
+    /// Vorschlag für die Formel.
+    vorschlag: String,
+    anlegen: Callback<String>,
+    schliessen: Callback<()>,
+) -> impl IntoView {
+    let formel = RwSignal::new(vorschlag);
+    let feld = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(e) = feld.get() {
+            let _ = e.focus();
+            // Den Cursor ans Ende: Ein Vorschlag wie `v = ` wartet auf die rechte Seite.
+            let n = u32::try_from(e.value().len()).unwrap_or(0);
+            let _ = e.set_selection_range(n, n);
+        }
+    });
+    let los = move || {
+        let f = formel.get_untracked();
+        if !f.trim().is_empty() {
+            anlegen.run(f);
+            schliessen.run(());
+        }
+    };
+    let taste = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+        "Enter" => {
+            ev.prevent_default();
+            los();
+        }
+        "Escape" => {
+            ev.prevent_default();
+            schliessen.run(());
+        }
+        _ => {}
+    };
+    let satz = t!(
+        format!(
+            "Mit Verläufen braucht ein Block eine Formel ({}). der(x) ist die Ableitung nach der Laufgröße, x(0) der Wert am Anfang.",
+            zeichen.join(", ")
+        ),
+        format!(
+            "With fields a block needs a formula ({}). der(x) is the derivative along the domain, x(0) the value at the start.",
+            zeichen.join(", ")
+        )
+    );
+    view! {
+        <form
+            class="neue-groesse neuer-formelblock"
+            style=format!("left: {links:.0}px; top: {oben:.0}px;")
+            on:submit=move |ev| { ev.prevent_default(); los(); }
+            on:keydown=taste
+            on:pointerdown=|ev| ev.stop_propagation()
+            on:dblclick=|ev| ev.stop_propagation()
+        >
+            <strong>{t!("Neuer Block", "New block")}</strong>
+            <label>{t!("Formel", "Formula")}
+                <input type="text" node_ref=feld data-neu="formel" placeholder=t!("etwa v = der(x)", "e.g. v = der(x)")
+                    prop:value=move || formel.get() on:input=move |ev| formel.set(feldwert(&ev))/>
+            </label>
+            <p class="rest">{satz}</p>
+            <div class="knoepfe">
+                <button type="submit" data-neu="anlegen">{t!("Anlegen", "Create")}</button>
+                <button type="button" on:click=move |_| schliessen.run(())>{t!("Abbrechen", "Cancel")}</button>
+            </div>
+        </form>
+    }
 }
