@@ -847,6 +847,10 @@ button.chip { cursor: pointer; }
 .teil-wahl-form .baustein-liste button:hover, .teil-wahl-form .baustein-liste li:first-child button { border-color: var(--linie); background: var(--flaeche); }
 .teil-wahl-form .baustein-liste .rest { font-size: 0.75rem; }
 .teil-wahl-form .gleichnamig { flex-direction: row !important; align-items: center; color: var(--text, #222) !important; }
+.teil-wahl-form button.aus-wahl { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 0.1rem; padding: 0.35rem 0.45rem; margin: 0.25rem 0; font-family: inherit; background: var(--akzent-leise); border: 1px solid var(--akzent); border-radius: 4px; cursor: pointer; }
+.teil-wahl-form button.aus-wahl:hover { background: #d6e4fa; }
+.teil-wahl-form button.aus-wahl .name { font-family: inherit; font-weight: 600; color: var(--akzent-dunkel); }
+.teil-wahl-form button.aus-wahl .rest { font-size: 0.75rem; }
 .ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz { cursor: crosshair; }
 .ebene-feld.bearbeitbar .ebene-svg .knoten.teil .platz:hover .platz-marke { stroke: #f29900; stroke-width: 2.5; }
 .eigenschaften button.trennen, .plaetze button.trennen { border: none; background: none; color: var(--fehler); cursor: pointer; padding: 0 0.2rem; font-size: 0.9rem; }

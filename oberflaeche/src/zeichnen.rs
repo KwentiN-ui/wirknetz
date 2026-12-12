@@ -31,10 +31,20 @@ pub(crate) struct Nachricht {
 }
 
 /// Rückmeldung nach „Zu Baustein machen“.
-pub(crate) const ZU_BAUSTEIN: &str = "Zu Baustein gemacht (Strg+Z holt alles zurück)";
+pub(crate) fn zu_baustein() -> &'static str {
+    t!(
+        "Zu Baustein gemacht: an Stelle der Auswahl steht ein Teil; Doppelklick öffnet seinen Baustein (Strg+Z holt alles zurück)",
+        "Made into a component: a part stands in place of the selection; double-click opens its component (Ctrl+Z brings everything back)"
+    )
+}
 
 /// Rückmeldung nach „Auflösen“.
-pub(crate) const AUFGELOEST: &str = "Aufgelöst (Strg+Z holt das Teil zurück)";
+pub(crate) fn aufgeloest() -> &'static str {
+    t!(
+        "Aufgelöst (Strg+Z holt das Teil zurück)",
+        "Dissolved (Ctrl+Z brings the part back)"
+    )
+}
 
 /// Ein Befehl, der erst eine Vorschau zeigt (Zusammenfassen, Auflösen): was geschähe und
 /// der Befehl selbst, bis er ausgeführt oder verworfen ist.
@@ -814,6 +824,13 @@ pub(crate) fn TeilWahl(
     /// Gewählt: der Baustein und ob gleichnamige Größen übergeben werden.
     waehle: Callback<(String, bool)>,
     schliessen: Callback<()>,
+    /// Wie viele Elemente im Bild gewählt sind; mit `aus_wahl` bietet die Wahl an, aus
+    /// ihnen einen neuen Baustein zu machen (an ihrer Stelle steht dann ein Teil).
+    #[prop(optional)]
+    gewaehlt: usize,
+    /// Macht aus der Auswahl einen neuen Baustein (erst mit Vorschau).
+    #[prop(optional)]
+    aus_wahl: Option<Callback<()>>,
 ) -> impl IntoView {
     let suche = RwSignal::new(String::new());
     let gleichnamige = RwSignal::new(true);
@@ -861,8 +878,14 @@ pub(crate) fn TeilWahl(
             on:dblclick=|ev| ev.stop_propagation()
         >
             <strong>{t!("Neues Teil", "New part")}</strong>
+            {aus_wahl.filter(|_| gewaehlt > 0).map(|aus_wahl| teil_aus_wahl_knopf(gewaehlt, aus_wahl, schliessen))}
             {if leer {
-                view! { <p class="rest">{t!("Kein Baustein zum Einsetzen. Einen Baustein schreibt man im Code (baustein Name … ende) oder holt ihn mit nutze aus einer Bibliothek.", "No component to insert. A component is written in code (component Name … end) or brought in from a library with use.")}</p> }.into_any()
+                let text = if gewaehlt > 0 && aus_wahl.is_some() {
+                    t!("Sonst gibt es noch keinen Baustein zum Einsetzen.", "Otherwise there is no component to insert yet.")
+                } else {
+                    t!("Noch kein Baustein zum Einsetzen. Größen und Blöcke wählen (Umschalt+Klick oder Rahmen ziehen), dann T oder Strg+G: sie wandern in einen neuen Baustein, an ihrer Stelle steht ein Teil. Im Code: component Name … end, aus einer anderen Datei mit use.", "No component to insert yet. Select quantities and blocks (Shift+click or drag a frame), then T or Ctrl+G: they move into a new component and a part takes their place. In code: component Name … end, from another file with use.")
+                };
+                view! { <p class="rest" data-neu="kein-baustein">{text}</p> }.into_any()
             } else {
                 view! {
                     <input type="text" node_ref=erstes data-neu="baustein-suche" placeholder=t!("Baustein suchen", "Search component")
@@ -900,6 +923,34 @@ pub(crate) fn TeilWahl(
                 <button type="button" on:click=move |_| schliessen.run(())>{t!("Abbrechen", "Cancel")}</button>
             </div>
         </form>
+    }
+}
+
+/// Knopf der Teilwahl: aus den gewählten Elementen ein Teil machen (neuer Baustein).
+fn teil_aus_wahl_knopf(
+    gewaehlt: usize,
+    aus_wahl: Callback<()>,
+    schliessen: Callback<()>,
+) -> impl IntoView {
+    let text = if gewaehlt == 1 {
+        t!(
+            "Aus dem gewählten Element ein Teil machen …",
+            "Make a part from the selected element …"
+        )
+        .to_owned()
+    } else {
+        t!(
+            format!("Aus den {gewaehlt} gewählten Elementen ein Teil machen …"),
+            format!("Make a part from the {gewaehlt} selected elements …")
+        )
+    };
+    view! {
+        <button type="button" class="aus-wahl" data-knopf="teil-aus-wahl"
+            title=t!("Die gewählten Größen und Blöcke wandern in einen neuen Baustein; an ihrer Stelle steht ein Teil, Verbindungen nach außen werden Anschlüsse. Erst kommt eine Vorschau (Strg+G).", "The selected quantities and blocks move into a new component; a part takes their place, connections to the outside become ports. A preview comes first (Ctrl+G).")
+            on:click=move |_| { schliessen.run(()); aus_wahl.run(()); }>
+            <span class="name">{text}</span>
+            <span class="rest">{t!("neuer Baustein aus der Auswahl (Strg+G)", "new component from the selection (Ctrl+G)")}</span>
+        </button>
     }
 }
 

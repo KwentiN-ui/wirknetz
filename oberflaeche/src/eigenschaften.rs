@@ -265,7 +265,7 @@ pub(crate) fn Eigenschaften(wahl: Memo<Option<Wahl>>) -> impl IntoView {
                                 baustein: String::new(),
                                 teil: String::new(),
                             },
-                            crate::zeichnen::ZU_BAUSTEIN,
+                            crate::zeichnen::zu_baustein(),
                         );
                     }
                 };
@@ -957,7 +957,7 @@ fn TeilBearbeiten(
         move |_| {
             b.pruefe(
                 Befehl::Aufloesen { teil: teil.clone() },
-                crate::zeichnen::AUFGELOEST,
+                crate::zeichnen::aufgeloest(),
             );
         }
     };

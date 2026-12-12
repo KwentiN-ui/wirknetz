@@ -230,13 +230,13 @@ pub(crate) fn blockinhalt(info: &BlockInfo) -> AnyView {
     };
     match info.form {
         BlockForm::Waage => view! {
-            <code>{ohne("waage")}</code>
+            <code>{ohne("balance")}</code>
             <span class="rest">{t!(" verschiedene Seiten gleichläufig, dieselbe Seite gegenläufig", " different sides move together, the same side opposite")}</span>
         }
         .into_any(),
-        BlockForm::Staerke => view! { <code>{ohne("staerke").replace(" * ", " · ")}</code> }.into_any(),
+        BlockForm::Staerke => view! { <code>{ohne("scaling").replace(" * ", " · ")}</code> }.into_any(),
         BlockForm::Abhaengigkeit => {
-            view! { {t!("hängen zusammen: ", "are related: ")} <code>{ohne("abhaengig")}</code> }.into_any()
+            view! { {t!("hängen zusammen: ", "are related: ")} <code>{ohne("depends")}</code> }.into_any()
         }
         BlockForm::Gleichung
         | BlockForm::Ungleichung
